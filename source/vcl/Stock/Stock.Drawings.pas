@@ -19,12 +19,21 @@ uses
 {$ENDREGION}
 
 type
+  /// <summary>그리기 도구.</summary>
+  /// <remarks>
+  ///   <para>dkLongPosition 과 dkShortPosition 의 점은 차례로 들어간 값, 목표, 손절이다. 손절 점은 값만 쓴다. 이익과 손실의 상자는
+  ///   차트의 오름색과 내림색으로 칠한다.</para>
+  ///   <para>dkPriceSteps 는 점의 값과 그 ±5%, ±10% 에 수평선을 긋는다. dkGannAngle 이 적는 각도는 화면에서 잰 것이라 차트를
+  ///   늘이거나 줄이면 달라진다.</para>
+  /// </remarks>
   TStockDrawingKind = (
     dkTrendLine, dkRay, dkExtendedLine, dkArrow, dkHorizontalLine, dkVerticalLine, dkCrossLine,
     dkParallelChannel, dkRegressionChannel, dkPitchfork, dkRectangle, dkEllipse,
     dkFibRetracement, dkFibExtension, dkFibFan, dkFibArc, dkFibTimeZone,
     dkGannFan, dkSpeedFan, dkCycle, dkThirds, dkQuarters, dkElliottWave,
-    dkAnchoredVwap, dkFreehand, dkText, dkCallout, dkPriceLabel, dkMeasure);
+    dkAnchoredVwap, dkFreehand, dkText, dkCallout, dkPriceLabel, dkMeasure,
+    dkRegressionLine, dkPriceSteps, dkBarPrice, dkCircle, dkArc, dkGannBox, dkPercentRetracement, dkGannAngle,
+    dkSchiffPitchfork, dkInsidePitchfork, dkSpeedArc, dkLongPosition, dkShortPosition);
 
   TStockDrawingKindHelper = record helper for TStockDrawingKind
     /// <summary>찍을 점의 수. 0 이면 누른 채 그어 만든다(손으로 긋는 선).</summary>
@@ -40,15 +49,20 @@ type
 
   TStockDash = (sdSolid, sdDash, sdDot);
 
+  /// <summary>모양의 한 부분을 칠할 색: 도구의 색, 이익, 손실.</summary>
+  TStockShapeInk = (siOwn, siGain, siLoss);
+
   TStockStroke = record
     Points: TArray<TPointF>;
     Dash: TStockDash;
     Opacity: Single;
+    Ink: TStockShapeInk;
   end;
 
   TStockFill = record
     Points: TArray<TPointF>;
     Opacity: Single;
+    Ink: TStockShapeInk;
   end;
 
   TStockLabel = record
@@ -58,6 +72,7 @@ type
     Align: TAlignment;
     /// <summary>색을 채운 상자에 적는다.</summary>
     IsBoxed: Boolean;
+    Ink: TStockShapeInk;
     /// <summary>그릴 때 정해지는 자리.</summary>
     Bounds: TRectF;
   end;
@@ -67,13 +82,16 @@ type
     Strokes: TArray<TStockStroke>;
     Fills: TArray<TStockFill>;
     Labels: TArray<TStockLabel>;
-    procedure AddPath(const APoints: TArray<TPointF>; AOpacity: Single = 1; ADash: TStockDash = sdSolid);
+    procedure AddPath(const APoints: TArray<TPointF>; AOpacity: Single = 1; ADash: TStockDash = sdSolid; AInk: TStockShapeInk = siOwn);
     procedure AddLine(const AFrom, ATo: TPointF; AOpacity: Single = 1; ADash: TStockDash = sdSolid);
-    procedure AddFill(const APoints: TArray<TPointF>; AOpacity: Single);
-    procedure AddLabel(const AText: string; AX, AY: Single; AAlign: TAlignment = taLeftJustify; AIsBoxed: Boolean = False);
+    procedure AddFill(const APoints: TArray<TPointF>; AOpacity: Single; AInk: TStockShapeInk = siOwn);
+    procedure AddLabel(const AText: string; AX, AY: Single; AAlign: TAlignment = taLeftJustify; AIsBoxed: Boolean = False;
+      AInk: TStockShapeInk = siOwn);
     /// <summary>자리가 선에 닿거나 글 상자 안인가.</summary>
     function IsAt(AX, AY, ATolerance: Single): Boolean;
-    procedure Paint(const ACanvas: TCanvasBase; const AColor: TColorArgb; AWidth: Single; const AFontName: string;
+    /// <param name="AGain">이익을 칠할 색.</param>
+    /// <param name="ALoss">손실을 칠할 색.</param>
+    procedure Paint(const ACanvas: TCanvasBase; const AColor, AGain, ALoss: TColorArgb; AWidth: Single; const AFontName: string;
       AFontSize: Single);
   end;
 
@@ -151,9 +169,26 @@ resourcestring
   SStockPriceLabel = '가격표';
   SStockMeasure = '측정';
   SStockMeasuredFmt = '%s (%s)' + #10 + '봉 %d개, %d일';
+  SStockRegressionLine = '회귀선';
+  SStockPriceSteps = '가격 변화선';
+  SStockBarPrice = '봉 가격선';
+  SStockCircle = '원';
+  SStockArc = '호';
+  SStockGannBox = '갠 상자';
+  SStockPercentRetracement = '백분율 되돌림';
+  SStockGannAngle = '갠 각도';
+  SStockSchiffPitchfork = '시프 피치포크';
+  SStockInsidePitchfork = '안쪽 피치포크';
+  SStockSpeedArc = '속도 저항 호';
+  SStockLongPosition = '매수 포지션';
+  SStockShortPosition = '매도 포지션';
+  SStockTargetFmt = '목표 %s (%s)';
+  SStockStopFmt = '손절 %s (%s)';
+  SStockLongFmt = '매수 %s, 손익비 %s';
+  SStockShortFmt = '매도 %s, 손익비 %s';
 
 var
-  DrawingsResStrings: array[0..29] of TResStringItem;
+  DrawingsResStrings: array[0..46] of TResStringItem;
 
 const
   KIND_NAMES: array[TStockDrawingKind] of string = (
@@ -161,7 +196,9 @@ const
     'parallelChannel', 'regressionChannel', 'pitchfork', 'rectangle', 'ellipse',
     'fibRetracement', 'fibExtension', 'fibFan', 'fibArc', 'fibTimeZone',
     'gannFan', 'speedFan', 'cycle', 'thirds', 'quarters', 'elliottWave',
-    'anchoredVwap', 'freehand', 'text', 'callout', 'priceLabel', 'measure');
+    'anchoredVwap', 'freehand', 'text', 'callout', 'priceLabel', 'measure',
+    'regressionLine', 'priceSteps', 'barPrice', 'circle', 'arc', 'gannBox', 'percentRetracement', 'gannAngle',
+    'schiffPitchfork', 'insidePitchfork', 'speedArc', 'longPosition', 'shortPosition');
 
   DASH_NAMES: array[TStockDash] of string = ('solid', 'dash', 'dot');
 
@@ -171,9 +208,9 @@ const
 function TStockDrawingKindHelper.PointsNeeded: Integer;
 begin
   case Self of
-    dkHorizontalLine, dkVerticalLine, dkCrossLine, dkAnchoredVwap, dkText, dkPriceLabel:
+    dkHorizontalLine, dkVerticalLine, dkCrossLine, dkAnchoredVwap, dkText, dkPriceLabel, dkPriceSteps, dkBarPrice:
       Result := 1;
-    dkParallelChannel, dkPitchfork, dkFibExtension:
+    dkParallelChannel, dkPitchfork, dkFibExtension, dkSchiffPitchfork, dkInsidePitchfork, dkLongPosition, dkShortPosition:
       Result := 3;
     dkElliottWave:
       Result := 6;
@@ -220,6 +257,19 @@ begin
     dkText: Result := SStockText;
     dkCallout: Result := SStockCallout;
     dkPriceLabel: Result := SStockPriceLabel;
+    dkRegressionLine: Result := SStockRegressionLine;
+    dkPriceSteps: Result := SStockPriceSteps;
+    dkBarPrice: Result := SStockBarPrice;
+    dkCircle: Result := SStockCircle;
+    dkArc: Result := SStockArc;
+    dkGannBox: Result := SStockGannBox;
+    dkPercentRetracement: Result := SStockPercentRetracement;
+    dkGannAngle: Result := SStockGannAngle;
+    dkSchiffPitchfork: Result := SStockSchiffPitchfork;
+    dkInsidePitchfork: Result := SStockInsidePitchfork;
+    dkSpeedArc: Result := SStockSpeedArc;
+    dkLongPosition: Result := SStockLongPosition;
+    dkShortPosition: Result := SStockShortPosition;
   else
     Result := SStockMeasure;
   end;
@@ -246,12 +296,13 @@ end;
 {$ENDREGION}
 
 {$REGION 'TStockShape'}
-procedure TStockShape.AddPath(const APoints: TArray<TPointF>; AOpacity: Single; ADash: TStockDash);
+procedure TStockShape.AddPath(const APoints: TArray<TPointF>; AOpacity: Single; ADash: TStockDash; AInk: TStockShapeInk);
 begin
   var LStroke: TStockStroke;
   LStroke.Points := APoints;
   LStroke.Opacity := AOpacity;
   LStroke.Dash := ADash;
+  LStroke.Ink := AInk;
   Strokes := Strokes + [LStroke];
 end;
 
@@ -260,21 +311,24 @@ begin
   AddPath([AFrom, ATo], AOpacity, ADash);
 end;
 
-procedure TStockShape.AddFill(const APoints: TArray<TPointF>; AOpacity: Single);
+procedure TStockShape.AddFill(const APoints: TArray<TPointF>; AOpacity: Single; AInk: TStockShapeInk);
 begin
   var LFill: TStockFill;
   LFill.Points := APoints;
   LFill.Opacity := AOpacity;
+  LFill.Ink := AInk;
   Fills := Fills + [LFill];
 end;
 
-procedure TStockShape.AddLabel(const AText: string; AX, AY: Single; AAlign: TAlignment; AIsBoxed: Boolean);
+procedure TStockShape.AddLabel(const AText: string; AX, AY: Single; AAlign: TAlignment; AIsBoxed: Boolean;
+  AInk: TStockShapeInk);
 begin
   var LLabel := Default(TStockLabel);
   LLabel.Text := AText;
   LLabel.At := TPointF.Create(AX, AY);
   LLabel.Align := AAlign;
   LLabel.IsBoxed := AIsBoxed;
+  LLabel.Ink := AInk;
   Labels := Labels + [LLabel];
 end;
 
@@ -333,14 +387,18 @@ begin
   end;
 end;
 
-procedure TStockShape.Paint(const ACanvas: TCanvasBase; const AColor: TColorArgb; AWidth: Single;
+procedure TStockShape.Paint(const ACanvas: TCanvasBase; const AColor, AGain, ALoss: TColorArgb; AWidth: Single;
   const AFontName: string; AFontSize: Single);
 begin
+  var LInks: array[TStockShapeInk] of TColorArgb;
+  LInks[siOwn] := AColor;
+  LInks[siGain] := AGain;
+  LInks[siLoss] := ALoss;
   for var LFill in Fills do
   begin
     TracePath(ACanvas, LFill.Points);
     ACanvas.ClosePath;
-    ACanvas.FillPath(AColor.WithAlphaF(LFill.Opacity));
+    ACanvas.FillPath(LInks[LFill.Ink].WithAlphaF(LFill.Opacity));
   end;
 
   for var LStroke in Strokes do
@@ -353,11 +411,11 @@ begin
     TracePath(ACanvas, LStroke.Points);
     if LStroke.Dash = sdSolid then
     begin
-      ACanvas.StrokePath(AColor.WithAlphaF(LStroke.Opacity), AWidth);
+      ACanvas.StrokePath(LInks[LStroke.Ink].WithAlphaF(LStroke.Opacity), AWidth);
     end
     else
     begin
-      ACanvas.StrokePathDashed(AColor.WithAlphaF(LStroke.Opacity), AWidth, LStroke.Dash = sdDot);
+      ACanvas.StrokePathDashed(LInks[LStroke.Ink].WithAlphaF(LStroke.Opacity), AWidth, LStroke.Dash = sdDot);
     end;
   end;
 
@@ -385,12 +443,12 @@ begin
 
     var LTall := LHeight * Length(LLines) + (if LLabel.IsBoxed then 4 else 0);
     Labels[I].Bounds := TRectF.Create(LLeft, LLabel.At.Y - LTall / 2, LLeft + LFull, LLabel.At.Y + LTall / 2);
-    var LInk := AColor;
+    var LInk := LInks[LLabel.Ink];
     if LLabel.IsBoxed then
     begin
-      ACanvas.FillRect(Labels[I].Bounds, AColor);
+      ACanvas.FillRect(Labels[I].Bounds, LInk);
       // 상자의 색 위에서 읽히는 쪽
-      var LLight := 0.299 * AColor.RedF + 0.587 * AColor.GreenF + 0.114 * AColor.BlueF;
+      var LLight := 0.299 * LInk.RedF + 0.587 * LInk.GreenF + 0.114 * LInk.BlueF;
       LInk := if LLight > 0.6 then TColorArgb.Black else TColorArgb.White;
     end;
 
@@ -451,8 +509,9 @@ begin
   end;
 end;
 
-{ 두 점 사이 봉들의 종가에 맞춘 직선과, 위아래로 표준편차 두 배 }
-procedure AddRegression(var AShape: TStockShape; const AMap: TStockMap; AFrom, ATo: Double);
+{ 두 점 사이 봉들의 종가에 맞춘 직선과, 채널이면 위아래로 표준편차 두 배 }
+procedure AddRegression(var AShape: TStockShape; const AMap: TStockMap; AFrom, ATo: Double; AIsChannel: Boolean;
+  ADash: TStockDash);
 begin
   var LFirst := Max(0, Ceil(Min(AFrom, ATo)));
   var LLast := Min(AMap.Bars.Count - 1, Floor(Max(AFrom, ATo)));
@@ -490,12 +549,80 @@ begin
   var LEnd := LStart + LSlope * (LCount - 1);
   var LLeft := AMap.X(LFirst);
   var LRight := AMap.X(LLast);
+  if not AIsChannel then
+  begin
+    AShape.AddLine(TPointF.Create(LLeft, AMap.Y(LStart)), TPointF.Create(LRight, AMap.Y(LEnd)), 1, ADash);
+    Exit;
+  end;
+
   var LUpper: TArray<TPointF> := [TPointF.Create(LLeft, AMap.Y(LStart + LSpread)), TPointF.Create(LRight, AMap.Y(LEnd + LSpread))];
   var LLower: TArray<TPointF> := [TPointF.Create(LLeft, AMap.Y(LStart - LSpread)), TPointF.Create(LRight, AMap.Y(LEnd - LSpread))];
   AShape.AddFill([LUpper[0], LUpper[1], LLower[1], LLower[0]], 0.08);
   AShape.AddPath(LUpper);
   AShape.AddPath(LLower);
   AShape.AddLine(TPointF.Create(LLeft, AMap.Y(LStart)), TPointF.Create(LRight, AMap.Y(LEnd)), 0.8, sdDash);
+end;
+
+{ 피치포크: ATail 에서 두 점의 가운데를 지나는 선과, 두 점에서 나란히 나가는 선 }
+procedure AddFork(var AShape: TStockShape; const ATail, AUpper, ALower: TPointF; const APlot: TRectF; ADash: TStockDash);
+begin
+  var LFar := Beyond(ATail, Between(AUpper, ALower, 0.5), APlot);
+  var LX: Double := LFar.X - ATail.X;
+  var LY: Double := LFar.Y - ATail.Y;
+  AShape.AddLine(ATail, LFar, 1, ADash);
+  AShape.AddLine(AUpper, Moved(AUpper, LX, LY), 1, ADash);
+  AShape.AddLine(ALower, Moved(ALower, LX, LY), 1, ADash);
+  AShape.AddLine(AUpper, ALower, 0.6);
+end;
+
+function CornersOf(const AFrom, ATo: TPointF): TArray<TPointF>;
+begin
+  Result := [AFrom, TPointF.Create(ATo.X, AFrom.Y), ATo, TPointF.Create(AFrom.X, ATo.Y), AFrom];
+end;
+
+{ 들어간 값에서 목표와 손절까지의 상자 }
+procedure AddPosition(var AShape: TStockShape; const AMap: TStockMap; const APoints: TStockPoints; const AMask: string;
+  AIsLong: Boolean; ADash: TStockDash);
+const
+  { 변에서 글 상자의 가운데까지 }
+  OUTSIDE = LINE_HEIGHT / 2 + 4;
+
+  function PercentOf(APrice: Double): string;
+  begin
+    var LEntry := APoints[0].Price;
+    if LEntry = 0 then
+    begin
+      Exit('-');
+    end;
+
+    Result := FormatFloat('+0.00%;-0.00%', (if AIsLong then APrice - LEntry else LEntry - APrice) / LEntry * 100);
+  end;
+
+begin
+  var LEntry := AMap.PointOf(APoints[0]);
+  var LTarget := AMap.PointOf(APoints[1]);
+  var LStop := TPointF.Create(LTarget.X, AMap.Y(APoints[2].Price));
+  var LGain := CornersOf(LEntry, LTarget);
+  var LLoss := CornersOf(LEntry, LStop);
+  AShape.AddFill(LGain, 0.15, siGain);
+  AShape.AddFill(LLoss, 0.15, siLoss);
+  AShape.AddPath(LGain, 0.9, sdSolid, siGain);
+  AShape.AddPath(LLoss, 0.9, sdSolid, siLoss);
+  AShape.AddLine(LEntry, TPointF.Create(LTarget.X, LEntry.Y), 1, ADash);
+
+  // 글은 상자의 바깥쪽 변 너머에: 상자가 낮아도 서로 겹치지 않는다
+  var LLeft := Min(LEntry.X, LTarget.X);
+  var LTargetOut := if LTarget.Y < LEntry.Y then -OUTSIDE else OUTSIDE;
+  var LStopOut := if LStop.Y < LEntry.Y then -OUTSIDE else OUTSIDE;
+  AShape.AddLabel(Format(SStockTargetFmt, [FormatFloat(AMask, APoints[1].Price), PercentOf(APoints[1].Price)]), LLeft,
+    LTarget.Y + LTargetOut, taLeftJustify, True, siGain);
+  AShape.AddLabel(Format(SStockStopFmt, [FormatFloat(AMask, APoints[2].Price), PercentOf(APoints[2].Price)]), LLeft,
+    LStop.Y + LStopOut, taLeftJustify, True, siLoss);
+
+  var LRisk := Abs(APoints[2].Price - APoints[0].Price);
+  var LRatio := if LRisk > 0 then FormatFloat('0.00', Abs(APoints[1].Price - APoints[0].Price) / LRisk) else '-';
+  AShape.AddLabel(Format(if AIsLong then SStockLongFmt else SStockShortFmt, [FormatFloat(AMask, APoints[0].Price), LRatio]),
+    Max(LEntry.X, LTarget.X) + 4, LEntry.Y, taLeftJustify, True);
 end;
 
 procedure AddVwap(var AShape: TStockShape; const AMap: TStockMap; AFrom: Double);
@@ -530,6 +657,8 @@ const
   ZONES: array[0..9] of Integer = (0, 1, 2, 3, 5, 8, 13, 21, 34, 55);
   GANN: array[0..8] of Double = (1 / 8, 1 / 4, 1 / 3, 1 / 2, 1, 2, 3, 4, 8);
   SPEEDS: array[0..2] of Double = (1 / 3, 2 / 3, 1);
+  STEPS: array[0..4] of Double = (-10, -5, 0, 5, 10);
+  PERCENTS: array[0..4] of Double = (0, 100 / 3, 50, 200 / 3, 100);
 begin
   Result := Default(TStockShape);
   var LPlot := AMap.Plot;
@@ -603,24 +732,137 @@ begin
       end;
 
     dkRegressionChannel:
-      AddRegression(Result, AMap, AMap.BarOf(Points[0]), AMap.BarOf(Points[1]));
+      AddRegression(Result, AMap, AMap.BarOf(Points[0]), AMap.BarOf(Points[1]), True, Dash);
+
+    dkRegressionLine:
+      begin
+        AddRegression(Result, AMap, AMap.BarOf(Points[0]), AMap.BarOf(Points[1]), False, Dash);
+        if Result.Strokes = nil then
+        begin
+          // 맞출 봉이 모자란다: 고를 수는 있게 두 점을 잇는다
+          Result.AddLine(LAt[0], LAt[1], 1, Dash);
+        end;
+      end;
 
     dkPitchfork:
+      AddFork(Result, LAt[0], LAt[1], LAt[2], LPlot, Dash);
+
+    dkSchiffPitchfork:
       begin
-        var LMiddle := Between(LAt[1], LAt[2], 0.5);
-        var LFar := Beyond(LAt[0], LMiddle, LPlot);
-        var LX: Double := LFar.X - LAt[0].X;
-        var LY: Double := LFar.Y - LAt[0].Y;
-        Result.AddLine(LAt[0], LFar, 1, Dash);
-        Result.AddLine(LAt[1], Moved(LAt[1], LX, LY), 1, Dash);
-        Result.AddLine(LAt[2], Moved(LAt[2], LX, LY), 1, Dash);
-        Result.AddLine(LAt[1], LAt[2], 0.6);
+        // 첫 두 점의 가운데에서 나간다
+        var LTail := Between(LAt[0], LAt[1], 0.5);
+        AddFork(Result, LTail, LAt[1], LAt[2], LPlot, Dash);
+        Result.AddLine(LAt[0], LAt[1], 0.5, sdDot);
       end;
+
+    dkInsidePitchfork:
+      begin
+        AddFork(Result, LAt[0], LAt[1], LAt[2], LPlot, Dash);
+        var LFar := Beyond(LAt[0], Between(LAt[1], LAt[2], 0.5), LPlot);
+        for var LPart in [0.25, 0.75] do
+        begin
+          var LFrom := Between(LAt[1], LAt[2], LPart);
+          Result.AddLine(LFrom, Moved(LFrom, LFar.X - LAt[0].X, LFar.Y - LAt[0].Y), 0.6, sdDash);
+        end;
+      end;
+
+    dkPriceSteps:
+      for var LStep in STEPS do
+      begin
+        var LPrice := Points[0].Price * (1 + LStep / 100);
+        var LY := AMap.Y(LPrice);
+        Result.AddLine(TPointF.Create(LPlot.Left, LY), TPointF.Create(LPlot.Right, LY), if LStep = 0 then 1 else 0.7,
+          if LStep = 0 then Dash else sdDash);
+        var LText := FormatFloat(AMask, LPrice);
+        if LStep <> 0 then
+        begin
+          LText := FormatFloat('+0%;-0%', LStep) + '  ' + LText;
+        end;
+
+        Result.AddLabel(LText, LPlot.Left + 4, LY - LINE_HEIGHT / 2);
+      end;
+
+    dkBarPrice:
+      begin
+        var LHalf: Single := Max(4, AMap.Pitch / 2);
+        Result.AddLine(Moved(LAt[0], -LHalf, 0), Moved(LAt[0], LHalf, 0), 1, Dash);
+        Result.AddLabel(FormatFloat(AMask, Points[0].Price), LAt[0].X + LHalf + 4, LAt[0].Y);
+      end;
+
+    dkCircle, dkArc:
+      begin
+        // 두 점이 지름의 끝이다
+        var LCenter := Between(LAt[0], LAt[1], 0.5);
+        var LRadius := Hypot(LAt[1].X - LAt[0].X, LAt[1].Y - LAt[0].Y) / 2;
+        if FKind = dkCircle then
+        begin
+          var LRing := ArcPoints(LCenter, LRadius, LRadius, 0, 2 * Pi);
+          Result.AddFill(LRing, 0.12);
+          Result.AddPath(LRing, 1, Dash);
+          Exit;
+        end;
+
+        // 위로 볼록하게
+        var LFrom := ArcTan2(LAt[0].Y - LCenter.Y, LAt[0].X - LCenter.X);
+        Result.AddPath(ArcPoints(LCenter, LRadius, LRadius, LFrom, if LAt[0].X <= LCenter.X then Pi else -Pi), 1, Dash);
+      end;
+
+    dkGannBox:
+      begin
+        var LCorners := CornersOf(LAt[0], LAt[1]);
+        Result.AddFill(LCorners, 0.08);
+        Result.AddPath(LCorners, 1, Dash);
+        for var LPart in [0.25, 0.5, 0.75] do
+        begin
+          var LInner := Between(LAt[0], LAt[1], LPart);
+          Result.AddLine(TPointF.Create(LAt[0].X, LInner.Y), TPointF.Create(LAt[1].X, LInner.Y), 0.5, sdDash);
+          Result.AddLine(TPointF.Create(LInner.X, LAt[0].Y), TPointF.Create(LInner.X, LAt[1].Y), 0.5, sdDash);
+        end;
+
+        Result.AddLine(LCorners[0], LCorners[2], 0.6);
+        Result.AddLine(LCorners[1], LCorners[3], 0.6);
+      end;
+
+    dkPercentRetracement:
+      for var LPercent in PERCENTS do
+      begin
+        // 움직임의 끝에서 되돌아간 만큼
+        var LPrice := Points[1].Price + (Points[0].Price - Points[1].Price) * LPercent / 100;
+        var LY := AMap.Y(LPrice);
+        var LIsEnd := (LPercent = 0) or (LPercent = 100);
+        Result.AddLine(TPointF.Create(LAt[0].X, LY), TPointF.Create(LAt[1].X, LY), if LIsEnd then 1 else 0.7,
+          if LIsEnd then Dash else sdDash);
+        Result.AddLabel(Format('%s  %s', [FormatFloat('0.#%', LPercent), FormatFloat(AMask, LPrice)]),
+          Max(LAt[0].X, LAt[1].X) + 4, LY);
+      end;
+
+    dkGannAngle:
+      begin
+        Result.AddLine(LAt[0], Beyond(LAt[0], LAt[1], LPlot), 1, Dash);
+        var LAngle := RadToDeg(ArcTan2(LAt[0].Y - LAt[1].Y, LAt[1].X - LAt[0].X));
+        Result.AddLabel(FormatFloat('0.0', LAngle) + '°', LAt[1].X + 8, LAt[1].Y + LINE_HEIGHT / 2);
+      end;
+
+    dkSpeedArc:
+      begin
+        // 움직임이 간 쪽의 사분원
+        Result.AddLine(LAt[0], LAt[1], 0.6, sdDash);
+        var LRadius := Hypot(LAt[1].X - LAt[0].X, LAt[1].Y - LAt[0].Y);
+        var LIsRight := LAt[1].X >= LAt[0].X;
+        var LIsDown := LAt[1].Y >= LAt[0].Y;
+        for var LPart in SPEEDS do
+        begin
+          Result.AddPath(ArcPoints(LAt[0], LRadius * LPart, LRadius * LPart, if LIsRight then 0 else Pi,
+            if LIsRight = LIsDown then Pi / 2 else -Pi / 2), 1, Dash);
+        end;
+      end;
+
+    dkLongPosition, dkShortPosition:
+      AddPosition(Result, AMap, Points, AMask, FKind = dkLongPosition, Dash);
 
     dkRectangle, dkMeasure:
       begin
-        var LCorners: TArray<TPointF> := [LAt[0], TPointF.Create(LAt[1].X, LAt[0].Y), LAt[1],
-          TPointF.Create(LAt[0].X, LAt[1].Y), LAt[0]];
+        var LCorners := CornersOf(LAt[0], LAt[1]);
         Result.AddFill(LCorners, 0.12);
         if FKind = dkRectangle then
         begin
@@ -948,6 +1190,23 @@ initialization
   DrawingsResStrings[27].Res := @SStockPriceLabel; DrawingsResStrings[27].Name := 'SStockPriceLabel';
   DrawingsResStrings[28].Res := @SStockMeasure; DrawingsResStrings[28].Name := 'SStockMeasure';
   DrawingsResStrings[29].Res := @SStockMeasuredFmt; DrawingsResStrings[29].Name := 'SStockMeasuredFmt';
+  DrawingsResStrings[30].Res := @SStockRegressionLine; DrawingsResStrings[30].Name := 'SStockRegressionLine';
+  DrawingsResStrings[31].Res := @SStockPriceSteps; DrawingsResStrings[31].Name := 'SStockPriceSteps';
+  DrawingsResStrings[32].Res := @SStockBarPrice; DrawingsResStrings[32].Name := 'SStockBarPrice';
+  DrawingsResStrings[33].Res := @SStockCircle; DrawingsResStrings[33].Name := 'SStockCircle';
+  DrawingsResStrings[34].Res := @SStockArc; DrawingsResStrings[34].Name := 'SStockArc';
+  DrawingsResStrings[35].Res := @SStockGannBox; DrawingsResStrings[35].Name := 'SStockGannBox';
+  DrawingsResStrings[36].Res := @SStockPercentRetracement; DrawingsResStrings[36].Name := 'SStockPercentRetracement';
+  DrawingsResStrings[37].Res := @SStockGannAngle; DrawingsResStrings[37].Name := 'SStockGannAngle';
+  DrawingsResStrings[38].Res := @SStockSchiffPitchfork; DrawingsResStrings[38].Name := 'SStockSchiffPitchfork';
+  DrawingsResStrings[39].Res := @SStockInsidePitchfork; DrawingsResStrings[39].Name := 'SStockInsidePitchfork';
+  DrawingsResStrings[40].Res := @SStockSpeedArc; DrawingsResStrings[40].Name := 'SStockSpeedArc';
+  DrawingsResStrings[41].Res := @SStockLongPosition; DrawingsResStrings[41].Name := 'SStockLongPosition';
+  DrawingsResStrings[42].Res := @SStockShortPosition; DrawingsResStrings[42].Name := 'SStockShortPosition';
+  DrawingsResStrings[43].Res := @SStockTargetFmt; DrawingsResStrings[43].Name := 'SStockTargetFmt';
+  DrawingsResStrings[44].Res := @SStockStopFmt; DrawingsResStrings[44].Name := 'SStockStopFmt';
+  DrawingsResStrings[45].Res := @SStockLongFmt; DrawingsResStrings[45].Name := 'SStockLongFmt';
+  DrawingsResStrings[46].Res := @SStockShortFmt; DrawingsResStrings[46].Name := 'SStockShortFmt';
   RegisterLangStrings('Stock.Drawings', DrawingsResStrings);
 
 finalization

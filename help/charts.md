@@ -270,11 +270,12 @@ StockChart1.Bars.SetData(Bars);
 
 | 속성·함수 | 뜻 |
 |---|---|
-| `Kind` | 봉의 모양(`Stock.Scene`): `sckCandle`, `sckBar`, `sckHlcBar`, `sckHeikinAshi`, `sckLine`, `sckArea`, `sckRenko`, `sckLineBreak` |
+| `Kind` | 봉의 모양(`Stock.Scene`): `sckCandle`, `sckBar`, `sckHlcBar`, `sckHeikinAshi`, `sckLine`, `sckArea`, `sckRenko`, `sckLineBreak`, `sckKagi`(카기), `sckPointFigure`(점수도), `sckEnvelope`(종가선을 고저 띠로 감싸기), `sckEquiVolume`(폭이 거래량인 상자), `sckCandleVolume`(봉 아래에 거래량), `sckFlow`(시가에서 종가로 잇는 선), `sckScatter`(종가마다 점), `sckMesh`(시고저종 선 넷), `sckSwing`(꺾인 자리 사이의 상자), `sckZigZag`(꺾인 자리를 잇는 선) |
 | `Frame`, `FrameCount` | 봉을 모으는 주기: 틱, 초, 분, 일, 주, 월, 년과 그 개수(5분봉은 `stfMinute`와 5) |
 | `LogScale` | 가격 축을 로그로 |
 | `ShowVolume` | 거래량 영역 |
-| `BoxSize` | 렌코의 상자 크기 |
+| `BoxSize` | 렌코와 점수도의 상자 크기, 카기가 꺾이는 되돌림. 0이면 봉에서 정합니다. 점수도의 열은 `ReversalBoxes`칸(기본 3)을 되돌면 바뀝니다 |
+| `SwingPercent` | `sckSwing`과 `sckZigZag`가 꺾이는 되돌림(%). 기본 5는 일봉에 맞춘 값이라 분봉에는 작게 줍니다 |
 | `PriceFormat` | 가격의 서식 |
 | `ShowCrosshair` | 마우스 자리의 십자선과 값 |
 | `Colors`, `BarStyle` | 오른 봉과 내린 봉의 색, 봉의 모양 |
@@ -285,6 +286,7 @@ StockChart1.Bars.SetData(Bars);
 | `ShowAutoTrends` | 추세선을 스스로 찾아 그리기. 저점끼리 이은 지지선과 고점끼리 이은 저항선 가운데 아직 뚫리지 않고 가장 많이 닿은 것을 하나씩 긋습니다. 조건은 `TrendParams`, 찾은 선은 `AutoTrends` |
 | `Session` | 정규장의 시간. `TStockSession.Korea`(09:00~15:30)나 `TStockSession.Make(시, 분, 시, 분)`으로 줍니다. 정해 두면 등락률이 전날 장중 종가에 견주어지고, `AddTick`이 종가 단일가 체결을 마지막 장중 봉에 합칩니다. `ShowSessionShade`는 장 밖 봉의 뒤를 옅게 칠하고, `ShowSessionPrices`는 날마다 정규장 시가·종가에 선을 긋고, `RegularOnly`는 장 밖 체결을 버립니다 |
 | `ShowLastChange` | 현재가 꼬리표 옆에 등락률 적기. 분봉이면 전날 마지막 종가에, 일봉 이상이면 앞 봉의 종가에 견줍니다 |
+| `SetPriceLimits(상한가, 하한가)` | 오늘의 상한가와 하한가에 선 긋기. 값이 보이는 범위에 들 때만 그려집니다. `ShowLimitGauge`를 켜면 범위 밖이어도 지금 값이 둘 사이의 어디인지를 가격 영역 오른쪽 위에 막대로 보입니다. 값은 앱이 받아 와 넘기고, 종목이나 날이 바뀌면 다시 넘기거나 `ClearPriceLimits`로 지웁니다 |
 | `ShowBarTip` | 마우스가 봉 위에 있을 때 그 봉의 일시·시가·고가·저가·종가·등락·거래량을 상자로 보이기(십자선이 켜져 있어야 함) |
 | `HighlightBar(시각, 방법, 색, 깜박임, 지속 ms, 글자)` | 알림이나 신호가 난 봉을 눈에 띄게 하기. 방법은 테두리(`sheOutline`)·채움(`sheFill`)·봉 위의 동그란 표(`sheMarker`)·고리(`sheRing`). 지속 시간이 지나면 5초에 걸쳐 흐려지다 없어지고, 0이면 `RemoveHighlight`나 `ClearHighlights`로 지울 때까지 남습니다 |
 | `AddTick(시간, 가격, 거래량)` | 실시간 체결 하나를 더하기. 마지막 봉이 바뀌거나 새 봉이 생깁니다. 이미 지난 봉의 늦은 체결과 잘못된 값(가격 0 이하, 음수 거래량)은 버리며, 결과(`strIgnored`·`strUpdated`·`strAppended`)를 돌려줍니다. 체결의 수량은 마지막 봉 옆에서 떠오르며 사라집니다 — 앞 체결보다 오른 값이면 봉 위로, 내린 값이면 아래로(`ShowTickEffect`로 끄고 `TickEffectMs`로 시간을 정함) |
@@ -360,7 +362,9 @@ Stock.AddCompare('경쟁사', OtherBars, clOlive);
 StockChart1.StartDrawing(dkTrendLine);      // 종류는 Stock.Drawings, 점(TStockPoint)은 Stock.Map
 ```
 
-도구는 추세선, 반직선, 수평선, 수직선, 평행 채널, 회귀 채널, 피치포크, 사각형, 타원, 피보나치(되돌림, 확장, 팬, 호, 시간대), 갠 팬, 엘리엇 파동, 고정 VWAP, 자유 곡선, 글, 말풍선, 가격 이름표, 재기 등 29가지입니다(`TStockDrawingKind`).
+도구는 추세선, 반직선, 수평선, 수직선, 평행 채널, 회귀선과 회귀 채널, 피치포크(시프, 안쪽 포함), 사각형, 타원, 원, 호, 피보나치(되돌림, 확장, 팬, 호, 시간대), 백분율 되돌림, 갠(팬, 상자, 각도), 속도 저항(팬, 호), 엘리엇 파동, 고정 VWAP, 자유 곡선, 글, 말풍선, 가격 이름표, 가격 변화선, 재기, 매수·매도 포지션 등 42가지입니다(`TStockDrawingKind`).
+
+매수·매도 포지션(`dkLongPosition`, `dkShortPosition`)은 들어간 값, 목표, 손절의 차례로 세 점을 받습니다. 목표와 손절까지의 등락률과 손익비를 적고, 이익과 손실의 상자를 차트의 오름색과 내림색으로 칠합니다.
 
 코드로 놓으려면 `Drawings.Add`에 종류와 점을 넘깁니다. 점은 봉의 시간과 가격이어서 봉이 더해지거나 주기가 바뀌어도 제자리에 있습니다.
 

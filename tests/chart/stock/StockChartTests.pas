@@ -51,6 +51,8 @@ type
     procedure RenkoStepsByItsBox;
     procedure RenkoTakesOddPrices;
     procedure LineBreakTurnsOnlyPastThreeLines;
+    procedure KagiTurnsByItsReversal;
+    procedure ColumnsOfCrossesAndNoughts;
     procedure LiveBarsMatchJoinedOnes;
     procedure CsvReadsKoreanNewestFirst;
     procedure IndicatorsKnownValues;
@@ -67,6 +69,7 @@ type
     procedure EveryKindDraws;
     procedure LogAxisHasNames;
     procedure EveryToolIsHitWhereItIsDrawn;
+    procedure WhatTheNewToolsTell;
     procedure ToolsStayAtTheirBars;
     procedure SettingsComeBack;
     procedure TheControlsSettingsAsJson;
@@ -84,6 +87,7 @@ type
     procedure LevelsThePriceKeepsComingBackTo;
     procedure TrendLinesNotYetBroken;
     procedure TheHoursOfTheMarket;
+    procedure TheLimitsOfTheDay;
     procedure TheChangeAndTheBarUnderTheMouse;
     procedure DrawnWithTheMouse;
     procedure KeysAndSplitter;
@@ -240,6 +244,49 @@ begin
   AssertEquals('turned from', 110.0, LBricks[2].Open, 0);
   AssertEquals('turned to', 100.0, LBricks[2].Close, 0);
   AssertTrue('a box is chosen', TStockPeriods.BoxOf(Sample(50)) > 0);
+end;
+
+procedure TStockChartTests.KagiTurnsByItsReversal;
+begin
+  var LBars: TStockBarArray := nil;
+  for var LClose in [100.0, 102, 110, 107, 112, 105, 103, 104, 109, 120] do
+  begin
+    LBars := LBars + [TStockBar.Make(20250301000000 + Length(LBars) * 1000000, LClose, LClose, LClose, LClose, 10)];
+  end;
+
+  // up to 112 (a fall of 3 does not turn it), down to 103, up to 120
+  var LLines := TStockPeriods.Kagi(LBars, 5);
+  AssertEquals('three lines', 3, Length(LLines));
+  AssertTrue('the first', (LLines[0].Open = 100) and (LLines[0].Close = 112));
+  AssertTrue('the second starts where it ended', (LLines[1].Open = 112) and (LLines[1].Close = 103));
+  AssertTrue('the third', (LLines[2].Open = 103) and (LLines[2].Close = 120));
+  AssertEquals('time of the turn', LBars[5].Time, LLines[1].Time);
+  AssertEquals('no volume is lost', 100, LLines[0].Volume + LLines[1].Volume + LLines[2].Volume, 0);
+  AssertEquals('never far enough: one line', 1, Length(TStockPeriods.Kagi(LBars, 1000)));
+  AssertEquals('two in a hundred', 2.4, TStockPeriods.ReversalOf(LBars), 1E-9);
+  AssertEquals('no reversal', 0, Length(TStockPeriods.Kagi(LBars, 0)));
+end;
+
+procedure TStockChartTests.ColumnsOfCrossesAndNoughts;
+begin
+  var LBars: TStockBarArray := nil;
+  for var LClose in [100.0, 104.9, 131, 112, 108, 95, 101, 126] do
+  begin
+    LBars := LBars + [TStockBar.Make(20250301000000 + Length(LBars) * 1000000, LClose, LClose, LClose, LClose, 10)];
+  end;
+
+  // boxes of ten: crosses at 100..130; 112 is one box down, 108 two, 95 three: noughts at 120..100; 126 is two boxes up only
+  var LColumns := TStockPeriods.PointFigure(LBars, 10, 3);
+  AssertEquals('two columns', 2, Length(LColumns));
+  AssertTrue('crosses', (LColumns[0].Low = 100) and (LColumns[0].High = 130) and (LColumns[0].Close = 130));
+  AssertTrue('noughts, one box below the top', (LColumns[1].High = 120) and (LColumns[1].Low = 100) and (LColumns[1].Close = 100));
+  AssertEquals('time of the turn', LBars[5].Time, LColumns[1].Time);
+
+  // two boxes are enough when asked: down at 108, up again at 126
+  LColumns := TStockPeriods.PointFigure(LBars, 10, 2);
+  AssertEquals('three columns', 3, Length(LColumns));
+  AssertTrue('one box above the bottom', (LColumns[2].Low = 110) and (LColumns[2].High = 120));
+  AssertEquals('no box', 0, Length(TStockPeriods.PointFigure(LBars, 0)));
 end;
 
 procedure TStockChartTests.LineBreakTurnsOnlyPastThreeLines;
@@ -611,6 +658,24 @@ begin
     Picture('kind-' + STOCK_CHART_KIND_NAMES[LKind]);
   end;
 
+  // a pixel for several bars, and prices that never move
+  for var LKind := Low(TStockChartKind) to High(TStockChartKind) do
+  begin
+    FScene.Kind := LKind;
+    FScene.Bars.SetData(Sample(6000));
+    FScene.ShowLast(0);
+    AssertFalse(STOCK_CHART_KIND_NAMES[LKind] + ': many', Draw.Contains('NAN'));
+    var LFlat: TStockBarArray := nil;
+    for var I := 0 to 9 do
+    begin
+      LFlat := LFlat + [TStockBar.Make(20250301000000 + I * 1000000, 100, 100, 100, 100, 0)];
+    end;
+
+    FScene.Bars.SetData(LFlat);
+    AssertFalse(STOCK_CHART_KIND_NAMES[LKind] + ': flat', Draw.Contains('NAN'));
+  end;
+
+  FScene.Bars.SetData(Sample(400));
   FScene.Kind := sckCandle;
   FScene.Frame := stfWeek;
   Draw;
@@ -635,6 +700,56 @@ begin
   Result := Default(TStockPoint);
   Result.Time := ABar.Time;
   Result.Price := APrice;
+end;
+
+procedure TStockChartTests.WhatTheNewToolsTell;
+
+  function TextOf(AKind: TStockDrawingKind; const APrices: array of Double): string;
+  begin
+    FScene.Drawings.Clear;
+    var LPoints: TStockPoints := nil;
+    for var I := 0 to High(APrices) do
+    begin
+      LPoints := LPoints + [PointAt(FScene.Shown[320 + I * 20], APrices[I])];
+    end;
+
+    Result := '';
+    for var LLabel in FScene.Drawings.Add(AKind, LPoints).ShapeOn(FScene.Panes[0].Map, '0').Labels do
+    begin
+      Result := Result + LLabel.Text + '|';
+    end;
+  end;
+
+begin
+  FScene.ShowLast(100);
+  Draw;
+  var LText := TextOf(dkLongPosition, [100, 120, 90]);
+  AssertTrue('gain: ' + LText, LText.Contains('120 (+20.00%)') and LText.Contains('90 (-10.00%)') and LText.Contains('2.00|'));
+  LText := TextOf(dkShortPosition, [100, 80, 110]);
+  AssertTrue('sold first: ' + LText, LText.Contains('80 (+20.00%)') and LText.Contains('110 (-10.00%)'));
+  AssertTrue('no risk, no ratio', TextOf(dkLongPosition, [100, 120, 100]).EndsWith('-|'));
+  AssertEquals('steps', '-10%  900|-5%  950|1000|+5%  1050|+10%  1100|', TextOf(dkPriceSteps, [1000]));
+  AssertEquals('back from the end', '0%  400|33.3%  300|50%  250|66.7%  200|100%  100|', TextOf(dkPercentRetracement, [100, 400]));
+
+  // the fitted line is the middle of the channel
+  var LFrom := PointAt(FScene.Shown[320], 100);
+  var LTo := PointAt(FScene.Shown[360], 100);
+  var LMap := FScene.Panes[0].Map;
+  var LLine := FScene.Drawings.Add(dkRegressionLine, [LFrom, LTo]).ShapeOn(LMap, '0').Strokes[0];
+  var LMiddle := FScene.Drawings.Add(dkRegressionChannel, [LFrom, LTo]).ShapeOn(LMap, '0').Strokes[2];
+  AssertEquals('starts', LMiddle.Points[0].Y, LLine.Points[0].Y, 0.01);
+  AssertEquals('ends', LMiddle.Points[1].Y, LLine.Points[1].Y, 0.01);
+  AssertTrue('too few bars still draw', FScene.Drawings.Add(dkRegressionLine, [LFrom, LFrom]).ShapeOn(LMap, '0').Strokes <> nil);
+
+  // an arc bulges upwards whichever end comes first
+  for var LIsBack in [False, True] do
+  begin
+    var LLeft := PointAt(FScene.Shown[330], LMap.Low);
+    var LRight := PointAt(FScene.Shown[350], LMap.Low);
+    var LEnds: TStockPoints := if LIsBack then [LRight, LLeft] else [LLeft, LRight];
+    var LArc := FScene.Drawings.Add(dkArc, LEnds).ShapeOn(LMap, '0').Strokes[0].Points;
+    AssertTrue('upwards', LArc[32].Y < LArc[0].Y - 5);
+  end;
 end;
 
 procedure TStockChartTests.EveryToolIsHitWhereItIsDrawn;
@@ -1058,6 +1173,41 @@ begin
   FScene.ShowBarTip := False;
   FScene.LoadJson(LKept);
   AssertTrue('kept', FScene.ShowLastChange and FScene.ShowBarTip);
+end;
+
+procedure TStockChartTests.TheLimitsOfTheDay;
+begin
+  FScene.ShowLast(60);
+  var LPlain := Draw;
+  var LLast := FScene.Shown[FScene.Shown.Count - 1].Close;
+  var LBase := FScene.Shown[FScene.Shown.Count - 2].Close;
+
+  // far from the bars: no line, but the gauge tells
+  FScene.SetPriceLimits(LBase * 3, LBase / 3);
+  AssertEquals('out of sight', LPlain, Draw);
+  FScene.ShowLimitGauge := True;
+  var LGauge := Draw;
+  AssertTrue('both ends', LGauge.Contains(FormatFloat('#,##0', LBase * 3)));
+  AssertTrue('the price and its change', LGauge.Contains(FormatFloat('+0.00;-0.00;0.00', (LLast - LBase) / LBase * 100) + '%)'));
+  Picture('limits');
+  FScene.Frame := stfWeek;
+  AssertFalse('the bar before is not the day before', Draw.Contains('%)'));
+  FScene.Frame := stfTick;
+  FScene.ShowLast(60);
+  FScene.ShowLimitGauge := False;
+
+  // in sight: a line each
+  FScene.SetPriceLimits(LLast + 1, LLast - 1);
+  var LLines := Draw;
+  AssertTrue('two lines', LLines.Contains('상한가') and LLines.Contains('하한가'));
+
+  // one of them, none of them
+  FScene.SetPriceLimits(LLast + 1, NaN);
+  FScene.ShowLimitGauge := True;
+  LLines := Draw;
+  AssertTrue('only the upper', LLines.Contains('상한가') and not LLines.Contains('하한가') and not LLines.Contains('%)'));
+  FScene.ClearPriceLimits;
+  AssertEquals('gone', LPlain, Draw);
 end;
 
 procedure TStockChartTests.TheHoursOfTheMarket;

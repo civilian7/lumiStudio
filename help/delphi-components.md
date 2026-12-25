@@ -137,6 +137,10 @@ With `--lib` and `--adapters` together, the units of those folders that your pro
 `lib` of the new project. The ones nobody uses stay behind. Each is compiled:
 
 - One that compiles here is converted like a unit of your own, and does its work.
+- Where the compiler stops at something with only one way out, that is changed and the unit keeps its own code: a
+  property shown again that the platform's class does not have is left out, and a method that overrides nothing here
+  stays without `override`. The report names both. Nothing calls such a method by itself: if it draws or sizes the
+  control, call it from the event or method lumi has for that.
 - Of any other you get a **stand-in**: a unit of the same name with the same classes, types and functions, so that the
   units using it compile. Its properties hold their values, its routines do nothing yet. Components that draw
   themselves with Delphi's own means mostly end here.

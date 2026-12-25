@@ -270,11 +270,12 @@ StockChart1.Bars.SetData(Bars);
 
 | Property or function | Meaning |
 |---|---|
-| `Kind` | The shape of the bars (`Stock.Scene`): `sckCandle`, `sckBar`, `sckHlcBar`, `sckHeikinAshi`, `sckLine`, `sckArea`, `sckRenko`, `sckLineBreak` |
+| `Kind` | The shape of the bars (`Stock.Scene`): `sckCandle`, `sckBar`, `sckHlcBar`, `sckHeikinAshi`, `sckLine`, `sckArea`, `sckRenko`, `sckLineBreak`, `sckKagi`, `sckPointFigure`, `sckEnvelope` (the closes wrapped in a band from high to low), `sckEquiVolume` (boxes as wide as their volume), `sckCandleVolume` (the volume under the candles), `sckFlow` (a line from open to close), `sckScatter` (a dot at each close), `sckMesh` (four lines: open, high, low, close), `sckSwing` (boxes between the turns), `sckZigZag` (lines between the turns) |
 | `Frame`, `FrameCount` | The period bars are gathered by: tick, second, minute, day, week, month, year, and how many (five-minute bars are `stfMinute` and 5) |
 | `LogScale` | A logarithmic price axis |
 | `ShowVolume` | The volume pane |
-| `BoxSize` | The box size of Renko |
+| `BoxSize` | The box size of Renko and point and figure, and the reversal of Kagi; 0 takes it from the bars. A point and figure column changes after `ReversalBoxes` boxes (3) |
+| `SwingPercent` | How far back (%) the price goes before `sckSwing` and `sckZigZag` turn. The default of 5 is for daily bars; give minutes less |
 | `PriceFormat` | The format of prices |
 | `ShowCrosshair` | The crosshair and values at the mouse |
 | `Colors`, `BarStyle` | The colours of rising and falling bars, the look of the bars |
@@ -285,6 +286,7 @@ StockChart1.Bars.SetData(Bars);
 | `ShowAutoTrends` | Finds trend lines by itself: of the lines through two lows (support) and through two highs (resistance), the one of each that has not been broken and that the most turns lie on. `TrendParams` holds the conditions and `AutoTrends` returns what was found |
 | `Session` | The hours of the market: `TStockSession.Korea` (09:00 to 15:30) or `TStockSession.Make(hour, minute, hour, minute)`. With it the change is taken against the close of the session the day before, and `AddTick` puts the closing auction into the last bar of the session. `ShowSessionShade` shades behind the bars outside the hours, `ShowSessionPrices` draws the open and the close of each day's session, and `RegularOnly` leaves out trades outside the hours |
 | `ShowLastChange` | Writes the change in percent beside the tag of the last price: against the last close of the day before with bars inside a day, against the close of the bar before otherwise |
+| `SetPriceLimits(upper, lower)` | Lines at the highest and lowest prices allowed today, drawn when they are in sight. With `ShowLimitGauge` a small bar at the top right shows where the price is between them, in sight or not. The app supplies the values; pass them again or call `ClearPriceLimits` when the stock or the day changes |
 | `ShowBarTip` | With the mouse on a bar, shows its date, open, high, low, close, change and volume in a box (the crosshair has to be on) |
 | `HighlightBar(time, way, colour, blinks, lasting ms, glyph)` | Makes a bar stand out, such as one an alert or a signal fired on. The ways are an outline (`sheOutline`), a fill (`sheFill`), a round mark over the bar (`sheMarker`) and a ring (`sheRing`). Once its time is over it fades for five seconds and goes; with 0 it stays until `RemoveHighlight` or `ClearHighlights` |
 | `AddTick(time, price, volume)` | Adds one trade as it happens; the last bar changes, or a new one begins. A late trade of a bar that has passed and a value that makes no sense (a price of 0 or less, a volume below 0) are left out; the result tells which (`strIgnored`, `strUpdated`, `strAppended`). The volume of the trade rises beside the last bar and fades: above it for a price higher than the trade before, below it for a lower one (`ShowTickEffect` turns it off, `TickEffectMs` sets how long) |
@@ -360,7 +362,9 @@ Call `StartDrawing` to have the user put down a tool. Once the user has clicked 
 StockChart1.StartDrawing(dkTrendLine);      // kinds are in Stock.Drawings, points (TStockPoint) in Stock.Map
 ```
 
-There are 29 tools (`TStockDrawingKind`): trend line, ray, horizontal and vertical lines, parallel and regression channels, pitchfork, rectangle, ellipse, Fibonacci (retracement, extension, fan, arc, time zones), Gann fan, Elliott wave, anchored VWAP, freehand, text, callout, price label, measure and others.
+There are 42 tools (`TStockDrawingKind`): trend line, ray, horizontal and vertical lines, parallel channel, regression line and channel, pitchforks (Schiff and inside too), rectangle, ellipse, circle, arc, Fibonacci (retracement, extension, fan, arc, time zones), percent retracement, Gann (fan, box, angle), speed resistance (fan, arcs), Elliott wave, anchored VWAP, freehand, text, callout, price label, price change lines, measure, long and short positions and others.
+
+A long or short position (`dkLongPosition`, `dkShortPosition`) takes three points in this order: entry, target, stop. It tells the change to the target and to the stop and the ratio of reward to risk, and paints the two boxes in the chart's up and down colours.
 
 To place one in code, pass the kind and its points to `Drawings.Add`. A point is a bar's time and a price, so it stays in place when bars are added or the period changes.
 
