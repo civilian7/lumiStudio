@@ -143,7 +143,7 @@ Layout.TitleFontSize := 18;
 
 Layout.ShowLegend := True;
 Layout.LegendPosition := cplpTopRight;          // cplpTopLeft, cplpBottomLeft, cplpBottomRight
-Layout.LegendOrientation := cploVertical;       // cploHorizontal
+Layout.LegendOrientation := cploVertical;       // cploHorizontal wraps into rows when wider than the plot
 ```
 
 The title, subtitle, legend, axis titles and tick labels each have a font, size and colour of their own.
@@ -214,6 +214,27 @@ Chart1.CopyToClipboard;
 | `OnViewChanged` | After the user has changed the range in view |
 | `ResetView` | Back to the first range |
 | `SetViewRangeX`, `SetViewAutoX`, `ViewRangeX` | Set or read the range across |
+| `OnPartClick` | A part of the picture was clicked (pressed and released without dragging) |
+| `PartAt`, `PartRect` | The part at a point, and the place a part takes |
+| `SelectedPart`, `SelectedTrace` | The part and the series that are picked |
+
+### Picking a part by clicking
+
+`TChartPart` names the parts that can be clicked: the paper (`chpPaper`), the title (`chpTitle`), the subtitle (`chpSubtitle`), the legend (`chpLegend`), the plot (`chpPlot`), the four axes (`chpXAxis`, `chpYAxis`, `chpXAxisTop`, `chpYAxisRight`) and a series (`chpTrace`). `OnPartClick` passes the part with the series and the number of the point. A series is found at its points, its line and the body of its bars; a click on an item of the legend keeps the part `chpLegend` and brings the series of that item with it.
+
+Nothing is marked by itself: the event sets it. A series put in `SelectedTrace` stands out while the others fade, and any other part put in `SelectedPart` gets a dashed outline. The mark is on the screen only, never in an exported picture.
+
+```pascal
+procedure TForm1.ChartPartClick(ASender: TObject; APart: TChartPart; ATrace: TChartTrace; APoint: Integer);
+begin
+  if ATrace <> nil then
+    Chart1.SelectedTrace := ATrace       // a series, or its item in the legend
+  else
+    Chart1.SelectedPart := APart;        // title, legend, an axis, the plot, the paper
+end;
+```
+
+`chartexplorer` takes this event and opens the settings of the picked part at the top of its settings pane.
 
 A chart is a target of the view commands (zoom in, zoom out, reset), of Copy, and of exporting to a file. Where the program has the standard actions, they reach the chart that has the focus.
 
