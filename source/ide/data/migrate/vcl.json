@@ -899,6 +899,16 @@
       "props": {"IncrementalDisplay": "drop", "OnProgress": "drop", "DrawingStyle": "drop"}
     },
     {
+      "unit": "DelphiButton",
+      "base": "TButton",
+      "words": ["tbitbtn"],
+      "classes": ["TBitBtn"],
+      "aliases": {},
+      "types": ["TBitBtnKind", "TButtonLayout", "TNumGlyphs", "blGlyphLeft", "blGlyphRight", "blGlyphTop", "blGlyphBottom", "bkCustom", "bkOK", "bkCancel", "bkHelp", "bkYes", "bkNo", "bkClose", "bkAbort", "bkRetry", "bkIgnore", "bkAll"],
+      "schema": [{"name": "Glyph", "kind": "glyph"}, {"name": "IconSize", "kind": "integer"}, {"name": "Layout", "kind": "enum", "values": ["blGlyphLeft", "blGlyphRight", "blGlyphTop", "blGlyphBottom"]}, {"name": "Kind", "kind": "enum", "values": ["bkCustom", "bkOK", "bkCancel", "bkHelp", "bkYes", "bkNo", "bkClose", "bkAbort", "bkRetry", "bkIgnore", "bkAll"]}, {"name": "Margin", "kind": "integer"}, {"name": "Spacing", "kind": "integer"}],
+      "props": {"Glyph": {"dropIf": ["nil"]}, "NumGlyphs": "drop", "Style": "drop", "DoubleBuffered": "drop"}
+    },
+    {
       "unit": "DelphiMetafile",
       "words": ["tmetafile"],
       "classes": [],

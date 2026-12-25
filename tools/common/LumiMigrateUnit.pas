@@ -1783,7 +1783,9 @@ begin
   for var I := ForImplementation.Count - 1 downto 0 do
     if ForInterface.IndexOf(ForImplementation[I]) >= 0 then
       ForImplementation.Delete(I);
-  if FNeedsAdapters and (ForInterface.IndexOf(FContext.AdaptersUnit) < 0) then
+  { the unit is only written when there is something in it }
+  var Adapters := FContext.Resolver.Adapters;
+  if FNeedsAdapters and (Adapters.Classes.Count + Adapters.Wanted.Count > 0) and (ForInterface.IndexOf(FContext.AdaptersUnit) < 0) then
     ForInterface.Add(FContext.AdaptersUnit);
   { a unit the project's come after stays before them }
   for var List in [ForInterface, ForImplementation] do

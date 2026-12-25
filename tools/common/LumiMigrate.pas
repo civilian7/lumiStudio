@@ -35,7 +35,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.Generics.Collections, System.Json, LumiDfm, LumiAdapters;
+  System.SysUtils, System.Classes, System.Generics.Collections, System.Json, LumiDfm, LumiAdapters, LumiTrace;
 {$ENDREGION}
 
 type
@@ -120,6 +120,8 @@ type
     function MayHave(const AClass, AProperty: string): Boolean;
     { it, or one it comes from by the sources, declares the property: more than showing its ancestor's }
     function DeclaresItself(const AClass, AProperty: string): Boolean;
+    { the type of a property a library's class, or one it comes from by the sources, declares; '' not known }
+    function TypeOfProperty(const AClass, AProperty: string): string;
     { the class a library's comes from in the end, by the sources }
     function RootOf(const AClass: string): string;
     { a library's class that a table puts on a platform's class its source does not come from (a label of a maker's own,
@@ -186,6 +188,14 @@ type
     { the component being written }
     FComponent: string;
     FComponentLine: Integer;
+    { the shapes made of pictures, and the file each is in }
+    FShapes: TStringList;
+    FShapeFiles: TArray<string>;
+    { the image list with the pictures of the form's buttons: its name, their files }
+    FButtonList: string;
+    FButtonFiles: TArray<string>;
+    { the largest side of a picture in it }
+    FButtonSize: Integer;
     procedure Note(AGrade: TMigrateGrade; ALine: Integer; const ASubject, AText: string);
     function SchemaOf(const AClass: string; out AName: string): TJsonObject;
     function PropertyOf(ASchema: TJsonObject; const AName: string): TJsonObject;
@@ -206,6 +216,12 @@ type
     procedure WriteProperties(AObject: TDfmObject; const AClass: string; ASchema: TJsonObject; AIsRoot: Boolean; AIndent: Integer);
     procedure WriteObject(AObject: TDfmObject; AIndent: Integer);
     procedure WriteChildren(AObject: TDfmObject; AIndent: Integer);
+    { a picture as shapes in a file beside the form; '': there is nothing in it }
+    function ShapeFile(const APicture: TPointPicture): string;
+    function UsesGlyph(const AName: string): Boolean;
+    procedure ShapeGlyph(AObject: TDfmObject; ASchema: TJsonObject);
+    function ImagesOf(AObject: TDfmObject): TArray<string>;
+    procedure WriteImages(const AFiles: TArray<string>; AIndent: Integer);
     procedure WriteUnknown(AObject: TDfmObject; AIndent: Integer);
   public
     Notes: TList<TMigrateNote>;
@@ -378,7 +394,9 @@ begin
         { "property Name;" only shows what the ancestor has: 'class.member^' }
         else if (Depth = 1) and ((Tokens[At].IsWord('property') and not Tokens[At + 2].IsWord(';')) or Tokens[At].IsWord('function') or
           Tokens[At].IsWord('procedure')) and (Tokens[At + 1].Kind = tkIdentifier) then
-          ADeclared.AddOrSetValue(LowerCase(AClass + '.' + Tokens[At + 1].Text), '')
+          { a property with its type }
+          ADeclared.AddOrSetValue(LowerCase(AClass + '.' + Tokens[At + 1].Text),
+            if Tokens[At].IsWord('property') and Tokens[At + 2].IsWord(':') then Tokens[Min(At + 3, High(Tokens))].Text else '')
         else if (Depth = 1) and Tokens[At].IsWord('property') then
           ADeclared.AddOrSetValue(LowerCase(AClass + '.' + Tokens[At + 1].Text + '^'), '');
         Inc(At);
@@ -545,6 +563,138 @@ begin
     Result := Copy(AData, Start, Length(AData) - Start);
 end;
 
+{ a bitmap file as the platform reads it: 24 bits a point, or 32 with the points that are seen through. AGlyphs: that
+  many pictures side by side (a button's states), of which the first is taken; 0: no glyph. A glyph is seen through where it has the color of its
+  lowest left point. nil: a bitmap this does not read (compressed) }
+function PointsOf(const AData: TBytes; AGlyphs: Integer; out APicture: TPointPicture): Boolean;
+
+  function Whole(AAt, ACount: Integer): Cardinal;
+  begin
+    Result := 0;
+    for var I := ACount - 1 downto 0 do
+      Result := (Result shl 8) or AData[AAt + I];
+  end;
+
+  { the value of a mask's bits as 0..255 }
+  function Part(AValue, AMask: Cardinal): Byte;
+  begin
+    if AMask = 0 then
+      Exit(0);
+    while (AMask and 1) = 0 do
+    begin
+      AMask := AMask shr 1;
+      AValue := AValue shr 1;
+    end;
+    Result := Byte(UInt64(AValue and AMask) * 255 div AMask);
+  end;
+
+begin
+  Result := False;
+  APicture := Default(TPointPicture);
+  if (Length(AData) < 54) or (Whole(14, 4) < 40) then
+    Exit;
+  var DataAt := Integer(Whole(10, 4));
+  var HeaderSize := Integer(Whole(14, 4));
+  var FullWidth := Integer(Whole(18, 4));
+  var SignedHeight := Integer(Whole(22, 4));
+  var RowCount := Abs(SignedHeight);
+  var Bits := Integer(Whole(28, 2));
+  var Compression := Whole(30, 4);
+  if not (Bits in [1, 4, 8, 16, 24, 32]) or not ((Compression = 0) or ((Compression = 3) and (Bits in [16, 32]))) then
+    Exit;
+  var RowBytes := (Int64(FullWidth) * Bits + 31) div 32 * 4;
+  if (FullWidth <= 0) or (RowCount <= 0) or (FullWidth > 32767) or (RowCount > 32767) or (DataAt < 54) or (DataAt + RowBytes * RowCount > Length(AData)) then
+    Exit;
+
+  { what stands in 16 bits when nothing says it: 5 bits each }
+  var MaskRed: Cardinal := if Bits = 16 then $7C00 else $FF0000;
+  var MaskGreen: Cardinal := if Bits = 16 then $03E0 else $FF00;
+  var MaskBlue: Cardinal := if Bits = 16 then $001F else $FF;
+  if (Compression = 3) and (Length(AData) >= 66) then
+  begin
+    MaskRed := Whole(54, 4);
+    MaskGreen := Whole(58, 4);
+    MaskBlue := Whole(62, 4);
+  end;
+
+  var Width := if (AGlyphs > 1) and (FullWidth mod AGlyphs = 0) then FullWidth div AGlyphs else FullWidth;
+  var Points: TArray<Cardinal> := nil;
+  SetLength(Points, Width * RowCount);
+  var HasAlpha := False;
+  for var Row := 0 to RowCount - 1 do
+    for var Column := 0 to Width - 1 do
+    begin
+      var RowAt := DataAt + Integer(RowBytes) * Row;
+      var Point: Cardinal := 0;
+      if Bits <= 8 then
+      begin
+        var Shift := 8 - Bits - (Column * Bits) mod 8;
+        var Color := 14 + HeaderSize + 4 * ((AData[RowAt + Column * Bits div 8] shr Shift) and ((1 shl Bits) - 1));
+        Point := if Color + 4 <= DataAt then Whole(Color, 3) else 0;
+      end
+      else if Bits = 24 then
+        Point := Whole(RowAt + Column * 3, 3)
+      else
+      begin
+        var Value := Whole(RowAt + Column * (Bits div 8), Bits div 8);
+        Point := (Cardinal(Part(Value, MaskRed)) shl 16) or (Cardinal(Part(Value, MaskGreen)) shl 8) or Part(Value, MaskBlue);
+        if (Bits = 32) and (Compression = 0) then
+          Point := Point or (Value and $FF000000);
+      end;
+      HasAlpha := HasAlpha or ((Point shr 24) <> 0);
+      Points[(if SignedHeight > 0 then RowCount - 1 - Row else Row) * Width + Column] := Point;
+    end;
+
+  if (AGlyphs > 0) and not HasAlpha then
+  begin
+    var Clear := Points[(RowCount - 1) * Width];
+    for var I := 0 to High(Points) do
+      if Points[I] <> Clear then
+        Points[I] := Points[I] or $FF000000;
+  end;
+  APicture.Width := Width;
+  APicture.Height := RowCount;
+  APicture.Points := Points;
+  Result := True;
+end;
+
+{ the points as a bitmap the platform reads: 24 bits, or 32 with how much each is seen when one is }
+function PlainBitmap(const APicture: TPointPicture): TBytes;
+
+  procedure Put(AAt: Integer; AValue: Cardinal; ACount: Integer);
+  begin
+    for var I := 0 to ACount - 1 do
+      Result[AAt + I] := Byte(AValue shr (8 * I));
+  end;
+
+begin
+  Result := nil;
+  var HasAlpha := False;
+  for var Point in APicture.Points do
+    HasAlpha := HasAlpha or ((Point shr 24) <> 0);
+  var Width := APicture.Width;
+  var RowCount := APicture.Height;
+
+  var Size := if HasAlpha then 4 else 3;
+  var OutRow := (Width * Size + 3) div 4 * 4;
+  SetLength(Result, 54 + OutRow * RowCount);
+  FillChar(Result[0], Length(Result), 0);
+  Result[0] := Ord('B');
+  Result[1] := Ord('M');
+  Put(2, Length(Result), 4);
+  Put(10, 54, 4);
+  Put(14, 40, 4);
+  Put(18, Width, 4);
+  Put(22, RowCount, 4);
+  Put(26, 1, 2);
+  Put(28, Size * 8, 2);
+  Put(34, OutRow * RowCount, 4);
+  for var Row := 0 to RowCount - 1 do
+    for var Column := 0 to Width - 1 do
+      { from the lowest row up }
+      Put(54 + OutRow * Row + Column * Size, APicture.Points[(RowCount - 1 - Row) * Width + Column], Size);
+end;
+
 { Delphi's TShortCut: a virtual key in the low byte, Shift $2000, Ctrl $4000, Alt $8000 }
 function ShortCutText(ACode: Integer): string;
 begin
@@ -704,6 +854,23 @@ begin
     var Above: string;
     if not FDeclared.TryGetValue(LowerCase(Name), Above) then
       Break;
+    Name := Above;
+  end;
+end;
+
+function TMigrateRules.TypeOfProperty(const AClass, AProperty: string): string;
+begin
+  Result := '';
+  if not Assigned(FDeclared) then
+    Exit;
+  var Name := AClass;
+  for var Depth := 0 to 30 do
+  begin
+    if FDeclared.TryGetValue(LowerCase(Name + '.' + AProperty), Result) then
+      Exit;
+    var Above: string;
+    if not FDeclared.TryGetValue(LowerCase(Name), Above) then
+      Exit('');
     Name := Above;
   end;
 end;
@@ -1052,6 +1219,8 @@ begin
   FLines := TStringList.Create;
   FNames := TStringList.Create;
   FComponents := TStringList.Create;
+  FShapes := TStringList.Create;
+  FShapes.CaseSensitive := True;
   Notes := TList<TMigrateNote>.Create;
 end;
 
@@ -1060,6 +1229,7 @@ begin
   FLines.Free;
   FNames.Free;
   FComponents.Free;
+  FShapes.Free;
   Notes.Free;
   inherited;
 end;
@@ -1426,7 +1596,8 @@ begin
     AText := AText + '"';
     Exit;
   end;
-  if (Value.Kind = dvBinary) and (Kind <> 'picture') then
+  var IsGlyph := (Kind = 'glyph') or ((Kind = 'object') and SameText(AName, 'Glyph'));
+  if (Value.Kind = dvBinary) and (Kind <> 'picture') and not IsGlyph then
   begin
     Refuse(if AProperty.Name.StartsWith('Glyph') then 'the picture of a button: IconName, or Images with ImageIndex' else 'binary data');
     Exit;
@@ -1439,6 +1610,19 @@ begin
     begin
       Refuse('binary data that is no picture');
       Exit;
+    end;
+    { what the platform's bitmaps do not read: a palette, 16 bits }
+    if (Extension = 'bmp') and (IsGlyph or (Length(Picture) < 30) or not (Picture[28] in [24, 32]) or (Picture[30] <> 0)) then
+    begin
+      var Glyphs := AObject.Find('NumGlyphs');
+      var Points: TPointPicture;
+      var IsRead := PointsOf(Picture, if not IsGlyph then 0 else if Assigned(Glyphs) then StrToIntDef(Glyphs.Text, 1) else 1, Points);
+      Picture := PlainBitmap(Points);
+      if not IsRead then
+      begin
+        Refuse('a bitmap in a format that is not read here (compressed)');
+        Exit;
+      end;
     end;
     var Extracted: TMigrateFile;
     Extracted.Name := FStem + '.' + FComponent + '.' + AName + '.' + Extension;
@@ -1885,6 +2069,17 @@ begin
         end;
         if Item.Value.Kind = dvBinary then
         begin
+          { a picture is a file beside the form, which the form's file names }
+          if IsIn(FResolver.TypeOfProperty(DelphiClass, Written), ['TPicture', 'TBitmap']) then
+          begin
+            var AsFile := autofree JsonObjectOf(['kind', 'picture']);
+            if CheckedValue(AObject, Item, Written, AsFile, Subject, AIndent, Text) then
+            begin
+              FLines.Add(Pad(AIndent) + Written + ' = ' + Text);
+              Inc(Carried);
+            end;
+            Continue;
+          end;
           Note(mgTodo, Item.Line, Subject, 'binary data');
           Continue;
         end;
@@ -2064,6 +2259,171 @@ begin
   WriteChildren(AObject, AIndent);
 end;
 
+{ ---- small pictures as shapes: they stay sharp at any scale ---- }
+
+function TFormMigration.ShapeFile(const APicture: TPointPicture): string;
+begin
+  Result := '';
+  { as high as it is wide: an image list's are }
+  var Side := Max(APicture.Width, APicture.Height);
+  var Square := APicture.Part(-((Side - APicture.Width) div 2), -((Side - APicture.Height) div 2), Side, Side);
+  var Shape := TraceSvg(Square);
+  if Shape = '' then
+    Exit;
+  var At := FShapes.IndexOf(Shape);
+  if At >= 0 then
+    Exit(FShapeFiles[At]);
+  Result := FStem + '.shape' + IntToStr(FShapes.Count + 1) + '.svg';
+  FShapes.Add(Shape);
+  FShapeFiles := FShapeFiles + [Result];
+  var Extracted: TMigrateFile;
+  Extracted.Name := Result;
+  Extracted.Data := TEncoding.UTF8.GetBytes(Shape);
+  Files := Files + [Extracted];
+end;
+
+{ whether the unit may use the picture of this button: it has to stay a Glyph then }
+function TFormMigration.UsesGlyph(const AName: string): Boolean;
+
+  function IsLetter(AAt: Integer): Boolean;
+  begin
+    Result := (AAt >= 1) and (AAt <= Length(UnitText)) and (CharInSet(UnitText[AAt], ['A'..'Z', 'a'..'z', '0'..'9', '_']) or (Ord(UnitText[AAt]) > 127));
+  end;
+
+begin
+  Result := False;
+  var Lower := LowerCase(UnitText);
+  var At := Pos('glyph', Lower);
+  while At > 0 do
+  begin
+    if not IsLetter(At - 1) and not IsLetter(At + 5) then
+    begin
+      var Finish := At - 1;
+      while (Finish >= 1) and (UnitText[Finish] <= ' ') do
+        Dec(Finish);
+      if (Finish < 1) or (UnitText[Finish] <> '.') then
+        Exit(True);
+      Dec(Finish);
+      while (Finish >= 1) and (UnitText[Finish] <= ' ') do
+        Dec(Finish);
+      var Start := Finish;
+      while IsLetter(Start) do
+        Dec(Start);
+      var Owner := Copy(UnitText, Start + 1, Finish - Start);
+      { of another component by its name: not this one's }
+      if SameText(Owner, AName) or (FComponents.IndexOf(Owner) < 0) then
+        Exit(True);
+    end;
+    At := Pos('glyph', Lower, At + 5);
+  end;
+end;
+
+{ the picture of a button, in the form's image list }
+procedure TFormMigration.ShapeGlyph(AObject: TDfmObject; ASchema: TJsonObject);
+const
+  { larger than an icon: it stays a picture }
+  LargestIcon = 64;
+begin
+  var Entry := PropertyOf(ASchema, 'Glyph');
+  if FIsOnlyLike or Assigned(FAdapter) or (Entry = nil) or (PropertyOf(ASchema, 'Images') = nil) or (PropertyOf(ASchema, 'ImageIndex') = nil) or
+    Assigned(AObject.Find('Images')) then
+    Exit;
+  var At := -1;
+  for var I := 0 to AObject.Properties.Count - 1 do
+    if SameText(AObject.Properties[I].Name, 'Glyph.Data') and (AObject.Properties[I].Value.Kind = dvBinary) then
+      At := I;
+  if (At < 0) or UsesGlyph(AObject.Name) then
+    Exit;
+  var Extension: string;
+  var Data := PictureIn(AObject.Properties[At].Value.Data, Extension);
+  var Picture: TPointPicture;
+  var Glyphs := AObject.Find('NumGlyphs');
+  if (Extension <> 'bmp') or not PointsOf(Data, if Assigned(Glyphs) then StrToIntDef(Glyphs.Text, 1) else 1, Picture) or
+    (Max(Picture.Width, Picture.Height) > LargestIcon) then
+    Exit;
+  var FileName := ShapeFile(Picture);
+  if FileName = '' then
+    Exit;
+
+  var Index := 0;
+  while (Index < Length(FButtonFiles)) and (FButtonFiles[Index] <> FileName) do
+    Inc(Index);
+  if Index = Length(FButtonFiles) then
+    FButtonFiles := FButtonFiles + [FileName];
+  var Side := Max(Picture.Width, Picture.Height);
+  FButtonSize := Max(FButtonSize, Side);
+  var Line := AObject.Properties[At].Line;
+  AObject.Properties.Delete(At);
+  AObject.Properties.Insert(At, TDfmProperty.Create('ImageIndex', TDfmValue.Create(dvNumber, IntToStr(Index)), Line));
+  AObject.Properties.Insert(At, TDfmProperty.Create('Images', TDfmValue.Create(dvName, FButtonList), Line));
+  if (Side <> 16) and Assigned(PropertyOf(ASchema, 'IconSize')) then
+    AObject.Properties.Insert(At, TDfmProperty.Create('IconSize', TDfmValue.Create(dvNumber, IntToStr(Side)), Line));
+end;
+
+{ the pictures of an image list, which a .dfm has as Windows writes them: a head, a strip of the pictures, a strip of
+  what is seen of them. A file for each, '' for one with nothing in it: the next ones keep their number }
+function TFormMigration.ImagesOf(AObject: TDfmObject): TArray<string>;
+const
+  HeadSize = 28;
+begin
+  Result := nil;
+  for var I := AObject.Properties.Count - 1 downto 0 do
+  begin
+    var Item := AObject.Properties[I];
+    if not SameText(Item.Name, 'Bitmap') or (Item.Value.Kind <> dvBinary) then
+      Continue;
+    var Data := Item.Value.Data;
+    if (Length(Data) < HeadSize + 54) or (Data[0] <> Ord('I')) or (Data[1] <> Ord('L')) then
+      Exit;
+    var Count := Data[4] or (Data[5] shl 8);
+    var Width := Data[10] or (Data[11] shl 8);
+    var Height := Data[12] or (Data[13] shl 8);
+    var Strip, Mask: TPointPicture;
+    if (Width = 0) or (Height = 0) or not PointsOf(Copy(Data, HeadSize, MaxInt), 0, Strip) or (Strip.Width < Width) then
+      Exit;
+    { where the first strip ends the second begins }
+    var Bits := Data[HeadSize + 28];
+    var Finish := HeadSize + PCardinal(@Data[HeadSize + 10])^ + Int64((Strip.Width * Bits + 31) div 32 * 4) * Strip.Height;
+    var HasMask := (Finish < Length(Data)) and PointsOf(Copy(Data, Finish, MaxInt), 0, Mask) and (Mask.Width = Strip.Width) and (Mask.Height = Strip.Height);
+    var Across := Strip.Width div Width;
+    if ((Count + Across - 1) div Across) * Height > Strip.Height then
+      Exit;
+
+    for var J := 0 to Count - 1 do
+    begin
+      var Left := (J mod Across) * Width;
+      var Top := (J div Across) * Height;
+      var Picture := Strip.Part(Left, Top, Width, Height);
+      var HasAlpha := False;
+      for var Point in Picture.Points do
+        HasAlpha := HasAlpha or ((Point shr 24) <> 0);
+      if not HasAlpha then
+        for var K := 0 to High(Picture.Points) do
+          if not HasMask or ((Mask.Points[(Top + K div Width) * Mask.Width + Left + K mod Width] and $FFFFFF) = 0) then
+            Picture.Points[K] := Picture.Points[K] or $FF000000;
+      Result := Result + [ShapeFile(Picture)];
+    end;
+    Note(mgCheck, Item.Line, 'TImageList.Bitmap', 'the pictures, made into shapes: look at them');
+    AObject.Properties.Delete(I);
+  end;
+end;
+
+procedure TFormMigration.WriteImages(const AFiles: TArray<string>; AIndent: Integer);
+begin
+  if Length(AFiles) = 0 then
+    Exit;
+  FLines.Add(Pad(AIndent) + 'Items = [');
+  for var FileName in AFiles do
+  begin
+    FLines.Add(Pad(AIndent + 1) + '{');
+    if FileName <> '' then
+      FLines.Add(Pad(AIndent + 2) + 'SvgText = file(' + Quote(FileName) + ')');
+    FLines.Add(Pad(AIndent + 1) + '}');
+  end;
+  FLines.Add(Pad(AIndent) + ']');
+  Inc(Carried);
+end;
+
 procedure TFormMigration.WriteObject(AObject: TDfmObject; AIndent: Integer);
 begin
   var Name := AObject.Name;
@@ -2133,7 +2493,10 @@ begin
   if AObject.Kind <> doInherited then
     AddDefaults(AObject);
   Normalize(AObject, Schema);
+  ShapeGlyph(AObject, Schema);
+  var Images := if SameText(Canonical, 'TImageList') then ImagesOf(AObject) else nil;
   WriteProperties(AObject, Canonical, Schema, False, AIndent + 1);
+  WriteImages(Images, AIndent + 1);
   WriteChildren(AObject, AIndent + 1);
   FLines.Add(Pad(AIndent) + '}');
   Inc(Carried);
@@ -2196,6 +2559,10 @@ begin
   FStem := ChangeFileExt(ExtractFileName(ATarget), '');
   FLines.Clear;
   FNames.Clear;
+  FShapes.Clear;
+  FShapeFiles := nil;
+  FButtonFiles := nil;
+  FButtonSize := 16;
   FComponent := ARoot.Name;
   FComponentLine := 3;
   FPixelsPerInch := ARoot.Number('PixelsPerInch', 96);
@@ -2207,6 +2574,9 @@ begin
   if Assigned(Facts) then
     GatherFacts(ARoot, Facts);
   ReadMenus(ARoot);
+  FButtonList := ARoot.Name + 'Glyphs';
+  while FComponents.IndexOf(FButtonList) >= 0 do
+    FButtonList := FButtonList + '_';
   FComponent := ARoot.Name;
   FLines.Add('format 1');
   FLines.Add('');
@@ -2230,6 +2600,22 @@ begin
   FAdapter := nil;
   WriteProperties(ARoot, Name, Schema, True, 1);
   WriteChildren(ARoot, 1);
+  if Length(FButtonFiles) > 0 then
+  begin
+    FComponent := FButtonList;
+    FComponentLine := FLines.Count + 1;
+    FLines.Add(Pad(1) + FButtonList + ': TImageList {');
+    if FButtonSize <> 16 then
+      FLines.Add(Pad(2) + 'Size = ' + IntToStr(FButtonSize));
+    WriteImages(FButtonFiles, 2);
+    FLines.Add(Pad(1) + '}');
+    if Assigned(Facts) then
+    begin
+      Facts.Fields.AddOrSetValue(LowerCase(FButtonList), 'TImageList');
+      Facts.Added.Add(FButtonList + ': TImageList;');
+    end;
+    Note(mgCheck, ARoot.Line, 'Glyph', 'the pictures of the buttons, made into shapes: look at them, and at code of another unit that uses a Glyph');
+  end;
   FLines.Add('}');
 
   Result := '';
