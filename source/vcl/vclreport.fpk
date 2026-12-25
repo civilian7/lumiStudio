@@ -16,14 +16,12 @@ requires
   barcode,
   reportbarcode,
   vclchartbase,
-  vclchart,
-  vclinspector;
+  vclchart;
 
 contains
   Vcl.Report.Chart,
   Vcl.ReportPrompt,
   Vcl.Report,
-  Vcl.ReportViewer,
-  Vcl.ReportDesigner;
+  Vcl.ReportViewer;
 
 end.
