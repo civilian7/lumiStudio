@@ -48,7 +48,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiStandIn, LumiAdapters, Insight.Inspections, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiStandIn, LumiAdapters, Insight.Inspections, Insight.Format;
 
 type
   TDiag = record
@@ -5813,6 +5813,8 @@ type
     Gone: Integer;
     { why its own code is not there: the errors of the compiler }
     Errors: TArray<string>;
+    { what had to change for its own code to compile: properties not shown, methods the platform never calls }
+    NotShown, NotCalled: TArray<string>;
   end;
 
   { the library units an application uses: as they are where that compiles, or what they declare (LumiStandIn) }
@@ -5832,6 +5834,8 @@ type
     procedure Work;
     function IsReady(const ANames: TArray<string>): Boolean;
     function Compile(AUnit: TBroughtUnit): TArray<string>;
+    { the lines the compiler blames changed where there is only one thing to do; False: there was none }
+    function Repair(AUnit: TBroughtUnit): Boolean;
     procedure StandIn(AUnit: TBroughtUnit);
     procedure Bring(AUnit: TBroughtUnit);
   public
@@ -5976,6 +5980,78 @@ begin
   end;
 end;
 
+function TLibraryBringer.Repair(AUnit: TBroughtUnit): Boolean;
+begin
+  Result := False;
+  var Lines := autofree TStringList.Create;
+  Lines.Text := ReadSourceText(AUnit.Target, 65001);
+  for var Text in AUnit.Errors do
+  begin
+    var Mark := Pos('.pas(', LowerCase(Text));
+    if (Mark = 0) or not SameText(ExtractFileName(Copy(Text, 1, Mark + 3)), ExtractFileName(AUnit.Target)) then
+      Continue;
+    var At := StrToIntDef(Copy(Text, Mark + 5, 12).Split([',', ')'])[0], 0) - 1;
+    if (At < 0) or (At >= Lines.Count) then
+      Continue;
+    var Line := Lines[At];
+    { a property of the base's shown again, and the base has none }
+    if Pos('No property found to override', Text) > 0 then
+    begin
+      var Shown := TRegEx.Match(Line, '^\s*property\s+(\w+)\s*(default\s+[^;]+|stored\s+[^;]+|nodefault)?;', [roIgnoreCase]);
+      if not Shown.Success then
+        Continue;
+      AUnit.NotShown := AUnit.NotShown + [Shown.Groups[1].Value];
+      Lines[At] := '//' + Line;
+    end
+    { a control's border has another type than a form's }
+    else if Pos('"TFormBorderStyle"', Text) > 0 then
+    begin
+      if Pos('"TBorderLineStyle"', Text) = 0 then
+        Continue;
+      Lines[At] := TRegEx.Replace(TRegEx.Replace(Line, '\bbsNone\b', 'blsNone', [roIgnoreCase]), '\bbsSingle\b', 'blsSolid', [roIgnoreCase]);
+    end
+    { the class has a property Transparent here: it hides the constant }
+    else if (Pos('Got "Boolean", expected "LongInt"', Text) > 0) and (Pos('setbkmode', LowerCase(Line)) > 0) then
+      Lines[At] := TRegEx.Replace(Line, '(?<=,)\s*TRANSPARENT(?=\s*\))', ' 1{TRANSPARENT}', [roIgnoreCase])
+    { Delphi does not miss the semicolon after "external" }
+    else if (Pos('";" expected but "FUNCTION" found', Text) > 0) or (Pos('";" expected but "PROCEDURE" found', Text) > 0) then
+    begin
+      Dec(At);
+      while (At > 0) and ((Trim(Lines[At]) = '') or Trim(Lines[At]).StartsWith('//') or TRegEx.IsMatch(Lines[At], '^\s*\{[^}]*\}\s*$')) do
+        Dec(At);
+      if (At < 0) or not TRegEx.IsMatch(Lines[At], '\bexternal\b[^;]*$', [roIgnoreCase]) or (Pos('//', Lines[At]) > 0) then
+        Continue;
+      Line := Lines[At];
+      Lines[At] := TrimRight(Line) + ';';
+    end
+    { a method the platform's class never calls: it stays, for the code that calls it }
+    else if Pos('There is no method in an ancestor class to be overridden', Text) > 0 then
+    begin
+      var Method := TRegEx.Match(Line, '^\s*(class\s+)?(procedure|function)\s+(\w+)', [roIgnoreCase]);
+      if not Method.Success then
+        Continue;
+      { the word may stand some lines on }
+      var Last := Min(At + 4, Lines.Count - 1);
+      while (At <= Last) and not TRegEx.IsMatch(Lines[At], '\boverride\s*;', [roIgnoreCase]) do
+      begin
+        Inc(At);
+        if (At <= Last) and TRegEx.IsMatch(Lines[At], '^\s*(procedure|function|constructor|destructor|property|end)\b', [roIgnoreCase]) then
+          At := Last + 1;
+      end;
+      if At > Last then
+        Continue;
+      Line := Lines[At];
+      Lines[At] := TRegEx.Replace(Line, '\boverride\s*;', 'virtual;', [roIgnoreCase]);
+      AUnit.NotCalled := AUnit.NotCalled + [Method.Groups[3].Value];
+    end
+    else
+      Continue;
+    Result := Result or (Lines[At] <> Line);
+  end;
+  if Result then
+    WriteUtf8(AUnit.Target, Lines.Text);
+end;
+
 procedure TLibraryBringer.StandIn(AUnit: TBroughtUnit);
 begin
   AUnit.IsStandIn := True;
@@ -6042,6 +6118,21 @@ begin
     Exit;
   end;
   AUnit.Errors := Compile(AUnit);
+  if Length(AUnit.Errors) > 0 then
+  begin
+    { a fatal error hides the next one: some rounds }
+    var Before := ReadSourceText(AUnit.Target, 65001);
+    for var Round := 1 to 30 do
+    begin
+      if not Repair(AUnit) then
+        Break;
+      AUnit.Errors := Compile(AUnit);
+      if Length(AUnit.Errors) = 0 then
+        Break;
+    end;
+    if Length(AUnit.Errors) > 0 then
+      WriteUtf8(AUnit.Target, Before);
+  end;
   if Length(AUnit.Errors) = 0 then
   begin
     var Missing := ObjectNotHere(AUnit.Target);
@@ -6156,6 +6247,18 @@ begin
           Inc(Count);
       if not Item.IsAsked then
         Note.Text := Note.Text + '. ' + (if Count > 1 then Format('The first of %d errors: ', [Count]) else 'The error: ') + Item.Errors[0];
+      ANotes.Add(Note);
+    end
+    else if Length(Item.NotShown + Item.NotCalled) > 0 then
+    begin
+      var Note := Default(TMigrateNote);
+      Note.Grade := if Length(Item.NotCalled) > 0 then mgTodo else mgCheck;
+      Note.Source := Item.Source;
+      Note.Target := Item.Target;
+      Note.Subject := Item.Name;
+      Note.Text := 'its own code, but for what the platform''s classes do not have.' +
+        (if Length(Item.NotCalled) > 0 then ' Methods that nothing calls by itself: ' + string.Join(', ', Item.NotCalled) + '.' else '') +
+        (if Length(Item.NotShown) > 0 then ' Properties left out: ' + string.Join(', ', Item.NotShown) + '.' else '');
       ANotes.Add(Note);
     end;
 end;

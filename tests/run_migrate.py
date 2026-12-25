@@ -838,6 +838,34 @@ def named_like_checks():
     check(code == 0, 'a member the library declares itself: the project builds', result['diagnostics'])
 
 
+# a unit of a library that compiles once the lines with only one way out are changed; one that does not stays a stand-in, as it was
+@side_by_side
+def repaired_checks():
+    vendor = source('repaired-lib', {
+        'VendorGauge.pas': 'unit VendorGauge;\ninterface\nuses Windows, Classes, Controls, Graphics, StdCtrls;\n'
+                           'function lstrlenA(Text: PAnsiChar): Integer; stdcall; external \'kernel32.dll\'\n\n{ the next }\nfunction GetTickCount: Cardinal; stdcall; external \'kernel32.dll\';\n'
+                           'type\n  TVendorGauge = class(TCustomLabel)\n  protected\n    procedure NowhereCalled(const Text: string;\n      Count: Integer); override;\n  public\n    function Twice(Value: Integer): Integer;\n'
+                           '    procedure Ink(DC: HDC);\n  published\n    property NowhereShown;\n    property Caption;\n  end;\nimplementation\n'
+                           'procedure TVendorGauge.NowhereCalled(const Text: string; Count: Integer);\nbegin\n  inherited;\nend;\n'
+                           'function TVendorGauge.Twice(Value: Integer): Integer;\nbegin\n  Result := Value * 2;\nend;\n'
+                           'procedure TVendorGauge.Ink(DC: HDC);\nbegin\n  SetBkMode(DC, TRANSPARENT);\nend;\nend.\n',
+        'VendorBroken.pas': 'unit VendorBroken;\ninterface\nuses Classes, Controls;\ntype\n  TVendorBroken = class(TCustomControl)\n  protected\n    procedure NowhereCalled; override;\n  public\n    procedure Go;\n  end;\n'
+                            'implementation\nprocedure TVendorBroken.NowhereCalled;\nbegin\nend;\nprocedure TVendorBroken.Go;\nbegin\n  NowhereAtAll;\nend;\nend.\n'})
+    code, result = lumi('migrate', source('repaired', {
+        'Fix.dpr': "program Fix; uses VendorGauge, VendorBroken; begin Halt(TVendorGauge.Create(nil).Twice(21)); end."}), f'--lib={vendor}', '--adapters', f'--out={WORK / "repaired-out"}')
+    told = result['migrate']
+    notes = {note['subject']: note['text'] for note in told['notes'] if note['grade'] == 'todo'}
+    unit = (WORK / 'repaired-out/lib/VendorGauge.pas').read_text('utf-8-sig')
+    check(told['standIns'] == 1 and 'NowhereCalled' in notes['VendorGauge'] and 'NowhereShown' in notes['VendorGauge'] and 'NowhereAtAll' in notes['VendorBroken'],
+          'a unit of a library, changed where there is one way: told', (told, unit))
+    check('Result := Value * 2' in unit and '//    property NowhereShown' in unit and 'Count: Integer); virtual;' in unit and "'kernel32.dll';\n\n{ the next }" in unit.replace('\r', '') and
+          'SetBkMode(DC, 1{TRANSPARENT})' in unit, 'a unit of a library, changed where there is one way: its own code', unit)
+    code, result = lumi('build', WORK / 'repaired-out')
+    check(code == 0, 'a unit of a library, changed where there is one way: the project builds', result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'repaired-out').rglob('Fix.exe'))], timeout=30).returncode == 42, 'a unit of a library, changed where there is one way: it runs')
+
+
 # a library without a source: Delphi writes down what it declares (interfaces, made by it from the sources in library), stand-ins
 # of that; the values a form leaves out, a part of a control, a class with the name of one here
 ASKED = SAMPLES / 'asked'
