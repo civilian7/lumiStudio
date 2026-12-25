@@ -1,0 +1,304 @@
+# 차트: 프로그래머 안내서
+
+차트 컨트롤은 셋입니다. 화면에서 차트를 다루는 방법은 [차트: 사용자 안내서](charts-user.md)에 있습니다.
+
+| 컨트롤 | 패키지 | 유닛 | 쓰는 곳 |
+|---|---|---|---|
+| `TChart` | vclchart | `Vcl.Chart` | 선, 막대, 원, 분포, 계층, 지도, 계기, 3D 등 일반 차트 |
+| `TStockChart` | vclstock | `Vcl.StockChart` | 봉, 거래량, 지표, 그리기 도구가 있는 주식 차트 |
+| `TMapView` | vclchart | `Vcl.MapView` | 구역을 색으로 칠하는 지도 |
+
+셋 다 팔레트의 Chart 페이지에 있습니다. 예제는 샘플 저장소의 `chartexplorer`에 150개가 있고 차트마다 자료를 넘기는 방법과 소스를 보여 줍니다.
+
+## 시작하기
+
+1. 팔레트의 Chart 페이지에서 `TChart`를 폼에 놓습니다.
+2. 코드에서 `Figure`에 자료를 더합니다.
+
+```pascal
+uses
+  Vcl.Chart, Charting.Types, Charting.Figure, Charting.Trace;
+
+procedure TForm1.FormCreate(Sender: TObject);
+begin
+  Chart1.Figure.AddScatter([2020, 2021, 2022, 2023], [83.5, 83.6, 82.7, 83.5], '기대수명');
+
+  Chart1.Figure.Layout.Title := '한국인의 기대수명';
+  Chart1.Figure.Layout.XAxis.TickFormat := '0';
+  Chart1.Figure.Layout.YAxis.LabelFormat := '{value}세';
+end;
+```
+
+그림은 `Figure` 하나로 이루어집니다. `Figure.Data`는 자료 한 벌(트레이스)의 목록이고 `Figure.Layout`은 제목, 범례, 축, 여백 같은 나머지 모두입니다. `Add…` 함수는 트레이스를 더하고 그것을 돌려주므로, 받아서 모양을 고칩니다.
+
+그림을 통째로 바꾸려면 새 `TChartFigure`를 넣습니다. 앞의 것은 차트가 해제합니다. 이미 그려진 그림의 값을 고쳤다면 `Invalidate`를 부릅니다.
+
+```pascal
+Chart1.Figure := TChartFigure.Create;
+Chart1.Figure.AddBar([0, 1, 2], [12, 30, 21], '판매');
+Chart1.Invalidate;
+```
+
+폼 디자이너에서는 컴포넌트를 두 번 눌러 편집 창을 엽니다. 그림의 JSON 을 고치면 옆에서 차트가 바로 그려지고 확인을 누르면 `FigureJson`에 저장됩니다.
+
+## 트레이스 더하기
+
+`TChartFigure`의 `Add…` 함수가 차트 종류마다 하나씩 있습니다. 숫자는 모두 `TArray<Double>`로 넘깁니다. 이름이 있는 자리(범주)는 0, 1, 2…를 넘기고 축의 `Categories`에 이름을 적습니다.
+
+| 묶음 | 함수 |
+|---|---|
+| 선과 영역 | `AddScatter`, `AddFastLine`, `AddArea`, `AddAreaH`, `AddAreaRange`, `AddBump`, `AddThemeRiver`, `AddTrendline` |
+| 막대 | `AddBar`, `AddBarH`, `AddBarStacked`, `AddBarRange`, `AddLollipop`, `AddDumbbell`, `AddWaterfall`, `AddWing`, `AddEqualizer`, `AddPareto`, `AddGantt` |
+| 점과 통계 | `AddBubble`, `AddEffectScatter`, `AddHistogram`, `AddBellCurve`, `AddBoxPlot`, `AddViolin`, `AddBeeswarm`, `AddErrorBars`, `AddDensity2D`, `AddSplom`, `AddArrows` |
+| 시세 | `AddCandlestick`, `AddOHLC`, `AddRenko`, `AddKagi`, `AddPointFigure`, `AddEquiVolume`, `AddDarvas` |
+| 비율과 관계 | `AddPie`, `AddFunnel`, `AddTreemap`, `AddTreemapTree`, `AddSunburst`, `AddSunburstTree`, `AddIcicle`, `AddSankey`, `AddTree`, `AddGraph`, `AddParallelCoords`, `AddParallelCategories`, `AddWordcloud` |
+| 격자와 특수 좌표 | `AddHeatmap`, `AddContour`, `AddCalendar`, `AddImage`, `AddTable`, `AddPolar`, `AddPolarBar`, `AddRadar`, `AddTernary`, `AddSmith`, `AddCarpet`, `AddPolygon` |
+| 지도 | `AddMap`, `AddGeoSvg` |
+| 계기 | `AddGauge`, `AddGaugeCircular`, `AddGaugeLinear`, `AddBulletGauge`, `AddIndicator`, `AddIndicatorDelta` |
+| 3차원 | `AddSurface3D`, `AddScatter3D`, `AddLine3D`, `AddBubble3D`, `AddBar3D`, `AddMesh3D`, `AddCone3D` |
+| 많은 점 | `AddScatterGL`, `AddLinesGL`, `AddGraphGL` |
+
+선 차트는 `AddScatter`로 만듭니다. 선만, 점만, 둘 다는 `Mode`로 고릅니다.
+
+```pascal
+var Trace := Chart1.Figure.AddScatter(Months, Temperatures, '평균 기온');
+Trace.Mode := cptmLinesMarkers;       // cptmLines, cptmMarkers
+Trace.Smooth := True;                 // 부드러운 선
+Trace.Line.Width := 2;
+Trace.Line.Color := ParseColor('#D62728', Trace.Line.Color);   // Charting.Color
+Trace.Marker.Size := 6;
+```
+
+트레이스에서 자주 쓰는 속성입니다.
+
+| 속성 | 뜻 |
+|---|---|
+| `Name` | 범례와 값 표시에 나오는 이름 |
+| `Visible` | 그릴지 |
+| `Mode` | 선, 점, 선과 점 |
+| `Line` | 선의 색(`Color`), 굵기(`Width`), 모양(`Dash`), 그라디언트 |
+| `Marker` | 점의 색, 크기, 모양(`Shape`), 테두리. `ColorArray`와 `SizeArray`로 점마다 다르게 |
+| `Fill` | 영역을 채우는 색 |
+| `Bar` | 막대의 너비 비율, 값 이름표, 바탕, 쌓는 묶음 |
+| `Smooth`, `Step` | 부드러운 선, 계단 선 |
+| `EndLabel` | 선 끝에 이름 쓰기 |
+| `HAxis`, `VAxis` | 쓸 축. 아래 "축 네 개" 참고 |
+
+색을 정하지 않으면 `Layout.Colorway`의 색이 트레이스 순서대로 쓰입니다.
+
+## 축
+
+`Layout`에 축이 넷 있습니다. `XAxis`(아래), `XAxisTop`(위), `YAxis`(왼쪽), `YAxisRight`(오른쪽)입니다.
+
+```pascal
+var Axis := Chart1.Figure.Layout.XAxis;
+Axis.AxisType := cpatCategory;                    // cpatLinear, cpatLog, cpatDate, cpatCategory
+Axis.Categories := ['1월', '2월', '3월'];
+Axis.Title := '월';
+Axis.LabelAngle := -45;
+
+Chart1.Figure.Layout.YAxis.SetRange(0, 100);      // 범위를 직접 정한다. AutoRange 가 꺼진다
+Chart1.Figure.Layout.YAxis.TickFormat := '#,##0';
+```
+
+| 속성 | 뜻 |
+|---|---|
+| `AxisType` | 숫자, 로그, 날짜, 범주. 날짜 축의 값은 `TDateTime`입니다 |
+| `SetRange`, `AutoRange` | 범위를 정하거나 자료에서 구하기 |
+| `Inverse` | 뒤집기 |
+| `Position` | 축의 자리. 가로축은 `cpapBottom`·`cpapTop`, 세로축은 `cpapLeft`·`cpapRight` |
+| `TickFormat` | 눈금 숫자의 서식(`'0'`, `'#,##0'`, `'0.0'`) |
+| `LabelFormat` | 눈금 글의 틀. `{value}` 자리에 숫자가 들어갑니다(`'{value}세'`) |
+| `TickUnit` | 천, 백만, 십억 단위로 줄여 쓰기 |
+| `IntegerTicks`, `LabelInterval` | 정수 눈금만, 몇 개마다 이름표 |
+| `Title`, `TitleFontName`, `TitleFontSize`, `TitleBold`, `TitleColor` | 축 제목과 글꼴 |
+| `LabelFontName`, `LabelFontSize`, `LabelBold`, `LabelColor`, `LabelAngle` | 눈금 글의 글꼴과 각도 |
+| `ShowLine`, `ShowTicks`, `ShowGrid`, `ShowLabels`, `ShowMinorTicks`, `ShowMinorGrid` | 축 선, 눈금, 격자, 글을 그릴지 |
+| `Breaks` | 축을 끊는 자리 |
+
+### 축 네 개
+
+단위가 다른 두 자료는 트레이스의 `VAxis`를 오른쪽으로 돌려 한 그림에 그립니다. 위쪽 가로축은 `HAxis`로 고릅니다.
+
+```pascal
+Chart1.Figure.AddBar(Positions, Rain, '강수량');
+
+var Trace := Chart1.Figure.AddScatter(Positions, Temperatures, '기온');
+Trace.VAxis := cvaRight;      // 가로축을 위로 돌리려면 Trace.HAxis := chaTop
+
+Chart1.Figure.Layout.YAxis.LabelFormat := '{value}mm';
+Chart1.Figure.Layout.YAxisRight.LabelFormat := '{value}°C';
+```
+
+마우스로 확대하거나 끌면 네 축이 함께 움직입니다.
+
+## 제목, 범례, 표시
+
+```pascal
+var Layout := Chart1.Figure.Layout;
+Layout.Title := '월별 강수량과 기온';
+Layout.Subtitle := '서울, 2025년';
+Layout.TitleAlign := ctaCenter;
+Layout.TitleFontSize := 18;
+
+Layout.ShowLegend := True;
+Layout.LegendPosition := cplpTopRight;          // cplpTopLeft, cplpBottomLeft, cplpBottomRight
+Layout.LegendOrientation := cploVertical;       // cploHorizontal
+```
+
+제목, 부제목, 범례, 축 제목, 눈금 글은 글꼴과 크기, 색을 저마다 정합니다.
+
+그림 위에 기준을 표시하는 함수입니다.
+
+```pascal
+Layout.AddMarkLine(cpmlHorizontal, 50, '목표', LineColor);      // 가로 또는 세로 기준선
+Layout.AddMarkArea(2008, 2009, '금융위기', AreaColor);          // 가로축의 구간
+Layout.AddMarkPoint(2021, 83.6, '최고', PointColor);            // 한 점
+```
+
+그 밖의 `Layout` 속성입니다.
+
+| 속성 | 뜻 |
+|---|---|
+| `PaperColor`, `PlotColor` | 그림 전체의 바탕과 자료가 그려지는 자리의 바탕 |
+| `Colorway` | 트레이스에 차례로 쓰이는 색 |
+| `Margin`, `AutoMargin`, `OuterMargin` | 여백 |
+| `ShowBorder`, `BorderColor`, `BorderWidth` | 테두리 |
+| `ShowDataZoom`, `DataZoomStart`, `DataZoomEnd` | 아래에 범위 막대를 두기. 값은 0~100의 백분율입니다 |
+| `AxisPointer` | 마우스 자리에 축 안내선 |
+| `Animation` | 그릴 때 움직임 |
+| `Draggable` | 사용자가 점을 끌어 값을 고치게 하기 |
+| `DrawMode` | 사용자가 눌러서 점을 더하게 하기 |
+
+## JSON 으로 그리기
+
+`FigureJson`에 그림 전체를 JSON 으로 넣을 수 있습니다. Plotly 의 figure(`data`와 `layout`)와 ECharts 의 option 을 읽습니다. 읽은 뒤에는 코드로 만든 그림과 같아서 `Figure`로 더 고칠 수 있습니다.
+
+```pascal
+Chart1.FigureJson.Text := TFile.ReadAllText('figure.json');
+Chart1.Figure.Layout.XAxis.TickFormat := '0';
+```
+
+JSON 을 읽지 못하면 앞의 그림이 그대로 남습니다. 폼에 저장되는 것도 이 속성입니다.
+
+JSON 의 `layout`에 `css`를 적으면 그림의 부분에 스타일을 줍니다. 코드에서는 `Layout.Css`입니다.
+
+```css
+.title { color: #5B3F57; font-size: 24px; font-weight: bold }
+.paper { background-color: #FBF7F4 }
+.plot  { background-color: #F3EAF1 }
+```
+
+선택자는 `.title`, `.subtitle`, `.paper`, `.plot`, `.legend`, `.axis-title`, `.axis-label`, `.x-axis-title`, `.y-axis-title`, `.x-axis-label`, `.y-axis-label`이고, 속성은 `color`, `background-color`, `border-color`, `border-width`, `font-family`, `font-size`, `font-weight`입니다.
+
+## 색과 테마
+
+`ThemeColors`가 켜져 있으면(기본) 바탕, 글, 격자, 범례의 색을 프로그램의 테마에서 가져오므로 밝은 테마와 어두운 테마에 맞춰 바뀝니다. 그림에 적은 색을 그대로 쓰려면 끕니다.
+
+## 그림으로 내보내기
+
+```pascal
+Chart1.SaveToPng('C:\work\chart.png');         // 둘째 인자는 배율. 2 를 주면 가로세로 두 배
+Chart1.SaveToSvg('C:\work\chart.svg');
+Chart1.CopyToClipboard;
+```
+
+`TStockChart`에도 같은 세 함수가 있습니다.
+
+## 사용자 조작 다루기
+
+| 속성·이벤트 | 뜻 |
+|---|---|
+| `Interactive` | 마우스로 확대하고 옮기게 할지(기본 켬) |
+| `ShowTooltip` | 마우스 자리의 값을 보여 줄지(기본 켬) |
+| `OnViewChanged` | 사용자가 보는 범위를 바꾼 뒤 |
+| `ResetView` | 범위를 처음으로 |
+| `SetViewRangeX`, `SetViewAutoX`, `ViewRangeX` | 가로 범위를 정하거나 읽기 |
+
+차트는 보기 명령(확대, 축소, 원래대로)과 편집의 복사, 파일 내보내기의 대상이 됩니다. 프로그램에 표준 액션이 있으면 차트에 포커스가 있을 때 그 명령이 차트에 닿습니다.
+
+## 영역 나누기
+
+가로축은 같고 세로축은 다른 그림 여럿을 위아래로 쌓으려면 `Charting.Panes`의 `TChartPanes`를 씁니다. 그림(`TChartFigure`)을 영역마다 하나씩 만들고 높이의 비중과 함께 `TChartPanes.Render`에 넘겨 캔버스에 그립니다. 가로축의 눈금과 제목은 맨 아래 영역에만 그려지며 가로 범위는 부르는 쪽에서 모든 그림에 같게 정해 둡니다. 경계를 끌어 높이를 바꾸는 계산은 `SplitterAt`과 `DragSplitter`가 합니다.
+
+이것을 컨트롤로 감싼 예가 `chartexplorer`의 `PanesView.pas`입니다. 봉과 지표를 나누는 주식 화면이라면 아래의 `TStockChart`가 이미 영역을 나눕니다.
+
+## 주식 차트
+
+`TStockChart`는 봉(시간, 시가, 고가, 저가, 종가, 거래량)을 받아 가격, 거래량, 지표를 영역으로 나누어 그립니다.
+
+```pascal
+uses
+  Vcl.StockChart, Stock.Types, Stock.Scene, Stock.Csv;
+
+StockChart1.Bars.SetData(TStockCsv.LoadFromFile('C:\work\prices.csv'));
+StockChart1.IndicatorList.Text := 'PriceMA';
+StockChart1.ShowLast(120);          // 마지막 120개 봉을 보여 준다
+```
+
+CSV 는 첫 줄이 열 이름이어야 하고, `time`/`date`, `open`, `high`, `low`, `close`, `volume`과 한국어 이름(일자, 시가, 고가, 저가, 종가, 거래량)을 알아봅니다. 줄의 순서는 상관없습니다.
+
+봉을 직접 만들 때는 `TStockBar.Make`를 씁니다. 시간은 `StockTime(날짜)`로 바꿉니다.
+
+```pascal
+var Bars: TStockBarArray := [
+  TStockBar.Make(StockTime(EncodeDate(2026, 12, 23)), 71000, 71900, 70600, 71500, 12500000),
+  TStockBar.Make(StockTime(EncodeDate(2026, 12, 24)), 71500, 72300, 71200, 72100, 14100000)];
+StockChart1.Bars.SetData(Bars);
+```
+
+| 속성·함수 | 뜻 |
+|---|---|
+| `Kind` | 봉의 모양(`Stock.Scene`): `sckCandle`, `sckBar`, `sckHlcBar`, `sckHeikinAshi`, `sckLine`, `sckArea`, `sckRenko`, `sckLineBreak` |
+| `Frame`, `FrameCount` | 봉을 모으는 주기: 틱, 초, 분, 일, 주, 월, 년과 그 개수(5분봉은 `stfMinute`와 5) |
+| `LogScale` | 가격 축을 로그로 |
+| `ShowVolume` | 거래량 영역 |
+| `BoxSize` | 렌코의 상자 크기 |
+| `PriceFormat` | 가격의 서식 |
+| `ShowCrosshair` | 마우스 자리의 십자선과 값 |
+| `Colors`, `BarStyle` | 오른 봉과 내린 봉의 색, 봉의 모양 |
+| `ShowLast(개수)` | 마지막 봉들이 보이게 |
+| `AddTick(시간, 가격, 거래량)` | 실시간 체결 하나를 더하기. 마지막 봉이 바뀌거나 새 봉이 생깁니다 |
+| `Bars.Append`, `Bars.UpdateLast`, `Bars.UpdateOrInsert` | 봉을 더하거나 고치기 |
+| `SettingsToJson`, `LoadSettings` | 지표와 그린 도구, 화면 설정을 저장하고 되살리기. 봉은 들지 않습니다 |
+
+### 지표
+
+`IndicatorList`에 한 줄에 하나씩 적습니다. 이름 뒤에 `이름=값`으로 인자를 줍니다. 가격 위에 겹치는 지표는 가격 영역에, 그 밖의 것은 아래에 새 영역으로 들어갑니다.
+
+```pascal
+StockChart1.IndicatorList.Add('BollingerBands period=20');
+StockChart1.IndicatorList.Add('RSI period=14');
+StockChart1.IndicatorList.Add('MACD');
+```
+
+자주 쓰는 이름은 `PriceMA`, `SMA`, `EMA`, `BollingerBands`, `Envelope`, `Ichimoku`, `VWAP`, `PSAR`, `Supertrend`, `RSI`, `MACD`, `Stochastic`, `CCI`, `WilliamsR`, `ROC`, `Momentum`, `ATR`, `ADX`, `DMI`, `OBV`, `MFI`, `CMF`, `Disparity`, `PsychLine`, `VR`입니다. 이를 포함해 백여 가지가 있고, 전체는 `Stock.Indicators.pas`의 등록 목록에 있습니다. 코드로 다루려면 `Indicators`를 씁니다.
+
+### 그리기 도구
+
+사용자가 도구를 놓게 하려면 `StartDrawing`을 부릅니다. 사용자가 필요한 수만큼 점을 누르면 도구가 놓이고 `OnDrawn`이 납니다.
+
+```pascal
+StockChart1.StartDrawing(dkTrendLine);      // 종류는 Stock.Drawings, 점(TStockPoint)은 Stock.Map
+```
+
+도구는 추세선, 반직선, 수평선, 수직선, 평행 채널, 회귀 채널, 피치포크, 사각형, 타원, 피보나치(되돌림, 확장, 팬, 호, 시간대), 갠 팬, 엘리엇 파동, 고정 VWAP, 자유 곡선, 글, 말풍선, 가격 이름표, 재기 등 29가지입니다(`TStockDrawingKind`).
+
+코드로 놓으려면 `Drawings.Add`에 종류와 점을 넘깁니다. 점은 봉의 시간과 가격이어서 봉이 더해지거나 주기가 바뀌어도 제자리에 있습니다.
+
+```pascal
+var First, Last: TStockPoint;
+First := Default(TStockPoint);
+First.Time := Bars[0].Time;
+First.Price := Bars[0].Low;
+Last := Default(TStockPoint);
+Last.Time := Bars[High(Bars)].Time;
+Last.Price := Bars[High(Bars)].Low;
+StockChart1.Drawings.Add(dkTrendLine, [First, Last]);
+```
+
+고른 도구는 `Selected`, 지우기는 `DeleteSelected`, 놓다가 그만두기는 `CancelDrawing`입니다.
+
+## 접근성
+
+차트는 화면 낭독기에 그림으로 알려지고 제목과 트레이스 구성을 이름과 값으로 내놓습니다. 점 하나하나를 따로 내놓지는 않습니다.
