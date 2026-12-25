@@ -339,7 +339,7 @@
     "TStatusBar": {"Panels[].Width": "50"}
   },
   "repeated": {"TQR*": ["Size.Values", "FontSize"], "TQuickRep": ["Size.Values"]},
-  "form": ["Name", "Tag", "Left", "Top", "Width", "Height", "Visible", "Enabled", "Hint", "Cursor", "StyleClass", "Style", "Caption", "Constraints", "BorderStyle", "FormStyle", "StartPosition", "OnClick", "OnDblClick", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseEnter", "OnMouseLeave", "OnMouseWheel", "OnKeyDown", "OnKeyUp", "OnKeyPress", "OnResize", "OnContextPopup", "OnCreate", "OnShow", "OnClose", "OnCloseQuery", "OnDestroy", "OnHide", "OnActivate", "OnDeactivate"],
+  "form": ["Name", "Tag", "Left", "Top", "Width", "Height", "Visible", "Enabled", "Hint", "Cursor", "StyleClass", "Style", "Caption", "Constraints", "BorderStyle", "BorderIcons", "KeyPreview", "AlphaBlend", "AlphaBlendValue", "FormStyle", "StartPosition", "OnClick", "OnDblClick", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseEnter", "OnMouseLeave", "OnMouseWheel", "OnKeyDown", "OnKeyUp", "OnKeyPress", "OnResize", "OnContextPopup", "OnCreate", "OnShow", "OnClose", "OnCloseQuery", "OnDestroy", "OnHide", "OnActivate", "OnDeactivate"],
   "props": {
     "*": {
       "Ctl3D": "drop",
@@ -370,14 +370,14 @@
       "Top": "drop",
       "Style": {"report": "the control has another set of styles"},
       "OnDrawItem": {"check": "the drawing handler's parameters are the platform's"},
+      "OnMouseWheelDown": {"check": "a handler that scrolls by itself has to set Handled: the control scrolls as well without it"},
+      "OnMouseWheelUp": {"check": "a handler that scrolls by itself has to set Handled: the control scrolls as well without it"},
       "BevelOuter": "drop"
     },
     "TForm": {
       "Color": {"dropIf": ["clBtnFace", "clWindow"], "style": "background-color"},
-      "KeyPreview": {"dropIf": ["False"], "report": "no KeyPreview: see that the form's OnKeyDown still gets the keys"},
       "ActiveControl": {"report": "set in OnShow: ActiveControl.SetFocus"},
       "WindowState": {"dropIf": ["wsNormal"], "report": "set in code when the form is shown"},
-      "BorderIcons": {"report": "the window's buttons follow BorderStyle"},
       "BorderWidth": {"dropIf": ["0"]},
       "Scaled": "drop",
       "AutoScroll": {"dropIf": ["False"], "report": "a form does not scroll: put a TScrollBox in it"},
@@ -476,6 +476,7 @@
     },
     "TSpeedButton": {
       "Flat": "drop",
+      "Layout": {"to": "IconPosition", "values": {"blGlyphLeft": "ipLeft", "blGlyphRight": "ipRight", "blGlyphTop": "ipTop"}},
       "NumGlyphs": "drop",
       "Margin": "drop",
       "Spacing": "drop",
