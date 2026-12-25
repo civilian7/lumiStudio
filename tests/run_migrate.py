@@ -269,7 +269,7 @@ if '--accept' in sys.argv:
 check(made == expected.read_text('utf-8'), 'text .dfm: the expected form')
 check(code == 3 and result['ok'], 'something left to a person: exit code 3', code)
 check(result['migrate']['loadable'] == 1, 'the result loads in the designer', result['migrate']['notes'])
-check(subjects(result, 'todo') == {'TForm.BorderIcons', 'TThirdPartyBox'}, 'told: to do', subjects(result, 'todo'))
+check(subjects(result, 'todo') == {'TThirdPartyBox'}, 'told: to do', subjects(result, 'todo'))
 check(subjects(result, 'check') == {'TMainMenu', 'TMenuItem', 'TPageControl.OnChange'}, 'told: to check', subjects(result, 'check'))
 notes = {note['subject']: note for note in result['migrate']['notes']}
 lines = (SAMPLES / 'Order.dfm').read_text('utf-8').splitlines()
@@ -302,7 +302,7 @@ check('Caption = "주문"' in (WORK / 'scaled-out' / 'Korean.form').read_text('u
 # 5. a project's own rules
 code, result = own_run.result()
 check('  Extra: TPanel {' in (WORK / 'own-out' / 'Order.form').read_text('utf-8') and
-      subjects(result, 'todo') == {'TForm.BorderIcons'}, '--rules: a component of their own', subjects(result, 'todo'))
+      subjects(result, 'todo') == set(), '--rules: a component of their own', subjects(result, 'todo'))
 
 # 6. components of others: with their source, without it, and the project's table
 code, result = third_run.result()
@@ -626,8 +626,9 @@ def shapes_checks():
     code, result = lumi('migrate', source('shapes', {
         'Shapes.dpr': "program Shapes; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); MainForm.Go; end.",
         'Main.dfm': form('MainForm', '  object Press: TBitBtn\n' + place.format(0) + "    Caption = 'Go'\n    Layout = blGlyphTop\n" + glyph + '  end\n  object Fast: TSpeedButton\n' + place.format(100) + glyph +
-                         '  end\n  object Kept: TBitBtn\n' + place.format(200) + glyph + '  end\n  object Sheet: TImageList\n    Left = 8\n    Top = 80\n    Bitmap = {' + squares.hex().upper() + '}\n  end\n'),
-        'Main.pas': 'unit Main; interface uses Windows, Classes, SysUtils, Graphics, Controls, Buttons, ImgList, Forms; type TMainForm = class(TForm) Press: TBitBtn; Fast: TSpeedButton; Kept: TBitBtn; Sheet: TImageList; public procedure Go; end;\n'
+                         '    Layout = blGlyphRight\n  end\n  object Kept: TBitBtn\n' + place.format(200) + glyph + '  end\n  object Menu: TPopupMenu\n    object Paint: TMenuItem\n      Caption = \'Paint\'\n      ImageIndex = 7\n' + glyph.replace('Glyph.', 'Bitmap.') + '    end\n  end\n'
+                         '  object Listed: TPopupMenu\n    Images = Sheet\n    object Third: TMenuItem\n      Caption = \'Third\'\n      ImageIndex = 2\n' + glyph.replace('Glyph.', 'Bitmap.') + '    end\n  end\n  object Sheet: TImageList\n    Left = 8\n    Top = 80\n    Bitmap = {' + squares.hex().upper() + '}\n  end\n'),
+        'Main.pas': 'unit Main; interface uses Windows, Classes, SysUtils, Graphics, Controls, Buttons, ImgList, Menus, Forms; type TMainForm = class(TForm) Press: TBitBtn; Fast: TSpeedButton; Kept: TBitBtn; Menu, Listed: TPopupMenu; Sheet: TImageList; public procedure Go; end;\n'
                     'var MainForm: TMainForm; implementation {$R *.dfm}\n'
                     'function Points(Control: TControl; Shot: TBitmap; Color: TColor): Integer; var X, Y: Integer; begin Result := 0;\n'
                     'for Y := 0 to Control.Height - 1 do for X := 0 to Control.Width - 1 do if Shot.Canvas.Pixels[Control.Left + X, Control.Top + Y] = Color then Inc(Result); end;\n'
@@ -637,10 +638,11 @@ def shapes_checks():
                     'Shot.SaveToFile(ParamStr(1) + \'.bmp\'); Said.SaveToFile(ParamStr(1)); Said.Free; Shot.Free; end; end.'}), '--adapters', f'--out={WORK / "shapes-out"}')
     written = (WORK / 'shapes-out/Main.form').read_text('utf-8-sig') if code == 0 else ''
     drawings = sorted(path.name for path in (WORK / 'shapes-out').glob('*.svg')) if code == 0 else []
-    texts = [re.findall(r'file\("([^"]*)"\)|(\{)', part) for part in re.findall(r'Items = \[(.*?)\n    \]', written, re.S)]
+    texts = [re.findall(r'file\("([^"]*)"\)|(\{)', part) for part in re.findall(r'Items = \[(.*?)\n    \]', written[written.find('  Sheet: TImageList'):], re.S)]
     check(code == 0 and not result['migrate'].get('todo') and len(drawings) == 2 and [len([1 for item in part if item[1]]) for part in texts] == [3, 1] and
           [item[0] for item in texts[0]] == ['', drawings[0], '', '', drawings[1]] and texts[1][1][0] == drawings[0] and 'MainFormGlyphs: TImageList {' in written and
-          written.count('Images = MainFormGlyphs') == 2 and 'Glyph = file("Main.Kept.Glyph.bmp")' in written,
+          written.count('Images = MainFormGlyphs') == 3 and written.count('ImageIndex = 0') == 3 and 'Images = Sheet' in written and 'ImageIndex = 2' in written and
+          'ImageIndex = 7' not in written and 'IconPosition = ipRight' in written and 'Glyph = file("Main.Kept.Glyph.bmp")' in written,
           'small pictures as shapes: one file for the same picture, an empty one keeps its number', (drawings, texts, written, result))
     check(code == 0 and 'fill="#FF0000"' in (WORK / 'shapes-out' / drawings[0]).read_text('utf-8') and (WORK / 'shapes-out' / drawings[0]).read_text('utf-8').count('<path') == 1,
           'small pictures as shapes: what is clear is not drawn', drawings)
