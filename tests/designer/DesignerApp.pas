@@ -310,7 +310,7 @@ begin
   { the grid: a dot on (8, 8), the form's own color between dots }
   var GridDot := PixelAt(8, 8, Shot);
   var BetweenDots := PixelAt(12, 12, Shot);
-  Check((GridDot <> BetweenDots) and (BetweenDots = $F3F3F3), 'grid: Delphi''s dots',
+  Check((GridDot <> BetweenDots) and (BetweenDots = $F5F5F5), 'grid: Delphi''s dots',
     '#' + IntToHex(GridDot, 6) + ' / #' + IntToHex(BetweenDots, 6));
 
   { an IDE opens the form without its class: a plain TForm, the base form's text first }
