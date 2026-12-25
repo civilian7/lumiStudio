@@ -444,9 +444,16 @@ begin
   AParams.WindowClass.Style := AParams.WindowClass.Style or CS_DROPSHADOW;
 end;
 
+function DwmSetWindowAttribute(AWindow: HWND; AAttribute: DWORD; AValue: Pointer; ASize: DWORD): HRESULT; stdcall;
+  external 'dwmapi.dll';
+
 procedure TUpdateCard.DoShow;
 begin
   inherited;
+  { round corners, as the windows of Windows 11 have them (DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND); before
+    Windows 11 the call fails and the card stays square }
+  var Corner: Integer := 2;
+  DwmSetWindowAttribute(Handle, 33, @Corner, SizeOf(Corner));
   { it measures nothing before there is a window }
   if FBox <> nil then
   begin
