@@ -9,6 +9,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.DateUtils,
   System.Diagnostics,
   System.Generics.Collections,
   Data.Sql.Provider,
@@ -329,7 +330,16 @@ begin
         LumiOracle_BindNull(AStmt, APos);
       end;
     end;
-    pkDateTime, pkText:
+    pkDateTime:
+    begin
+      { 주의: 글로 바인드하면 세션 형식을 거친다 — 밀리초가 붙은 값은 DATE 열이 거부했고(ORA-01830),
+        TIMESTAMP WITH TIME ZONE 열은 형식이 없어 실패했다(ORA-01843). TIMESTAMP 값으로 넘기면 서버가
+        열 타입에 맞춘다. }
+      var LYear, LMonth, LDay, LHour, LMinute, LSecond, LMilliSecond: Word;
+      DecodeDateTime(AParam.DateValue, LYear, LMonth, LDay, LHour, LMinute, LSecond, LMilliSecond);
+      LumiOracle_BindTimestamp(AStmt, APos, LYear, LMonth, LDay, LHour, LMinute, LSecond, LMilliSecond);
+    end;
+    pkText:
       LumiOracle_BindText(AStmt, APos, PWideChar(AParam.Value));
   end;
 end;
@@ -708,27 +718,11 @@ begin
 
     try
       { 파라미터 바인딩 — Kind 별 디스패치 (공통 헬퍼). LOrdered = SQL :N 출현 순서. }
-      TConnectionCommon.BindParams(LOrdered,
-        procedure(AIdx: Integer)
-        begin
-          LumiOracle_BindNull(LStmt, AIdx);
-        end,
-        procedure(AIdx: Integer; AValue: Int64)
-        begin
-          LumiOracle_BindInt64(LStmt, AIdx, AValue);
-        end,
-        procedure(AIdx: Integer; AValue: Double)
-        begin
-          LumiOracle_BindDouble(LStmt, AIdx, AValue);
-        end,
-        procedure(AIdx: Integer; AData: TBytes)
-        begin
-          LumiOracle_BindBlob(LStmt, AIdx, @AData[0], Length(AData));
-        end,
-        procedure(AIdx: Integer; AValue: string)
-        begin
-          LumiOracle_BindText(LStmt, AIdx, PWideChar(AValue));
-        end);
+      { 주의: 공통 BindParams 가 아니라 제 것으로 바인드한다 — 날짜는 글이 아니라 값으로 가야 한다(BindOneInParam) }
+      for var LParamIndex := 0 to High(LOrdered) do
+      begin
+        BindOneInParam(LStmt, LParamIndex + 1, LOrdered[LParamIndex]);
+      end;
 
       LColCount := LumiOracle_ColumnCount(LStmt);
 

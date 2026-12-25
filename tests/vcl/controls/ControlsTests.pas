@@ -28,6 +28,9 @@ uses
   Vcl.WinForms,
   Vcl.Controls,
   Vcl.Forms,
+  Vcl.DialogFooter,
+  Vcl.Frame,
+  Vcl.SettingsForm,
   Vcl.FormFile,
   Vcl.Canvas,
   Vcl.Printers,
@@ -253,6 +256,8 @@ type
     { the on-screen keyboard composes Korean by itself: its keys pressed one by one }
     procedure VirtualKeyboard_TypesKoreanAndEnglish;
     procedure VirtualKeyboard_MaxLengthAndPassword;
+    procedure Button_ConfirmNeedsASecondPress;
+    procedure Settings_CategoriesAreFrames;
   end;
 
 implementation
@@ -3681,6 +3686,95 @@ begin
     end;
 end;
 
+type
+  { a settings category: a frame that loads and saves its own values }
+  TCountedPage = class(Vcl.Frame.TFrame, ISettingsPage, ISettingsPageValidation)
+  public
+    class var Made, Loads, Saves, Asked: Integer;
+    class var Valid: Boolean;
+    constructor Create(AOwner: TComponent); override;
+    procedure LoadSettings;
+    procedure SaveSettings;
+    function ValidateSettings: Boolean;
+  end;
+
+  TUnseenPage = class(TCountedPage);
+
+constructor TCountedPage.Create(AOwner: TComponent);
+begin
+  inherited;
+  Inc(Made);
+  Height := 900;
+  var Note := TLabel.Create(Self);
+  Note.Parent := Self;
+  Note.SetBounds(16, 16, 300, 20);
+  Note.Caption := ClassName;
+end;
+
+procedure TCountedPage.LoadSettings;
+begin
+  Inc(Loads);
+end;
+
+procedure TCountedPage.SaveSettings;
+begin
+  Inc(Saves);
+end;
+
+function TCountedPage.ValidateSettings: Boolean;
+begin
+  Inc(Asked);
+  Result := Valid;
+  Valid := True;
+end;
+
+procedure TControlsTests.Settings_CategoriesAreFrames;
+begin
+  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'settingsframes.bmp');
+  var Shown := '';
+  var Dialog: TSettingsForm := nil;
+  var Enter: TProc := procedure
+    begin
+      if (Dialog = nil) or not Dialog.Visible then
+        Exit;
+      Shown := Dialog.Caption;
+      Dialog.SaveScreenshot(Picture);
+      for var J := 0 to Dialog.ComponentCount - 1 do
+        if Dialog.Components[J] is TDialogFooter then
+        begin
+          TDialogFooter(Dialog.Components[J]).BtnOK.Click;
+          Break;
+        end;
+    end;
+
+  TCountedPage.Made := 0;
+  TCountedPage.Loads := 0;
+  TCountedPage.Saves := 0;
+  TCountedPage.Asked := 0;
+  TCountedPage.Valid := False;
+  RegisterClass(TUnseenPage);
+
+  { the first Enter is refused by the page, the second goes through }
+  var Steps := autofree TStepper.Create([Enter, Enter]);
+  var Applied := TSettingsForm.Execute(
+    procedure(AForm: TSettingsForm)
+    begin
+      Dialog := AForm;
+      AForm.SetTitle('Options');
+      AForm.DefaultsButton := True;
+      AForm.AddCategory('General', TCountedPage);
+      AForm.AddCategory('Never opened', 'TUnseenPage');
+    end);
+
+  Chk.IsTrue(Applied, 'applied');
+  Chk.AreEqual('Options', Shown, 'the title the application gave');
+  Chk.AreEqual(1, TCountedPage.Made, 'a page is made when it is first shown');
+  Chk.AreEqual(1, TCountedPage.Loads, 'and loaded once');
+  Chk.AreEqual(2, TCountedPage.Asked, 'asked at each OK');
+  Chk.AreEqual(1, TCountedPage.Saves, 'saved when it passed');
+  Chk.IsTrue(TFile.Exists(Picture));
+end;
+
 procedure TControlsTests.MessageDlg_DefaultButton;
 begin
   var Enter: TProc := procedure
@@ -4186,6 +4280,56 @@ begin
     Application.ProcessMessages;
     Host.SaveScreenshot(Picture);
     AssertTrue(TFile.Exists(Picture));
+  finally
+    Host.Free;
+  end;
+end;
+
+{ a button that asks to be pressed again: the first press only starts the wait }
+procedure TControlsTests.Button_ConfirmNeedsASecondPress;
+begin
+  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'buttonconfirm.bmp');
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 420, 160);
+    var Delete := TButton.Create(Host);
+    Delete.Parent := Host;
+    Delete.SetBounds(20, 20, 80, 28);
+    Delete.Caption := 'Delete';
+    Delete.OnClick := Counted;
+    Delete.Confirm := True;
+    AssertEquals(10, Delete.ConfirmSeconds);
+    Host.Show;
+    Application.ProcessMessages;
+
+    FRuns := 0;
+    Delete.Click;
+    AssertEquals('the first press does nothing', 0, FRuns);
+    AssertTrue(Delete.Confirming);
+    AssertTrue('wide enough for the notice', Delete.Width > 80);
+    Delete.Repaint;
+    Application.ProcessMessages;
+    Host.SaveScreenshot(Picture);
+    AssertTrue(TFile.Exists(Picture));
+
+    Delete.Click;
+    AssertEquals('the second press does it', 1, FRuns);
+    AssertFalse(Delete.Confirming);
+    AssertEquals('and the button is as it was', 80, Delete.Width);
+
+    { given up: the next press is a first press again }
+    Delete.Click;
+    Delete.CancelConfirm;
+    AssertEquals(80, Delete.Width);
+    Delete.Click;
+    AssertEquals(1, FRuns);
+    AssertTrue(Delete.Confirming);
+
+    { without the option a press is a press }
+    Delete.Confirm := False;
+    AssertFalse(Delete.Confirming);
+    Delete.Click;
+    AssertEquals(2, FRuns);
   finally
     Host.Free;
   end;

@@ -137,9 +137,23 @@ bool ParseURI(const wchar_t* AURI, URIParams& AOut)
 
 /* ---- Build ODBC connection string from URI params ---- */
 
+/* Whether an ODBC driver of this name is installed (the 64 bit list). */
+static bool OdbcDriverInstalled(const wchar_t* AName)
+{
+    HKEY LKey = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ODBC\\ODBCINST.INI\\ODBC Drivers", 0,
+            KEY_QUERY_VALUE | KEY_WOW64_64KEY, &LKey) != ERROR_SUCCESS)
+        return false;
+    LSTATUS LFound = RegQueryValueExW(LKey, AName, nullptr, nullptr, nullptr, nullptr);
+    RegCloseKey(LKey);
+    return LFound == ERROR_SUCCESS;
+}
+
 std::wstring BuildOdbcConnStr(const URIParams& AParams)
 {
     std::wstring LCS;
+    /* true when no driver was named and Microsoft's ODBC Driver 18 was picked */
+    bool LPicked18 = false;
 
     /* Driver */
     auto LDriverIt = AParams.options.find("driver");
@@ -160,7 +174,18 @@ std::wstring BuildOdbcConnStr(const URIParams& AParams)
         }
         else
         {
-            LCS = L"Driver={SQL Server};";
+            /* No driver named: the newest of Microsoft's that is installed. The old
+               "SQL Server" driver (in Windows since 2000) knows nothing after SQL
+               Server 2005: date, time and datetime2 columns come as text from it. */
+            if (OdbcDriverInstalled(L"ODBC Driver 18 for SQL Server"))
+            {
+                LCS = L"Driver={ODBC Driver 18 for SQL Server};";
+                LPicked18 = true;
+            }
+            else if (OdbcDriverInstalled(L"ODBC Driver 17 for SQL Server"))
+                LCS = L"Driver={ODBC Driver 17 for SQL Server};";
+            else
+                LCS = L"Driver={SQL Server};";
         }
     }
 
@@ -191,6 +216,14 @@ std::wstring BuildOdbcConnStr(const URIParams& AParams)
     auto LEncIt = AParams.options.find("encrypt");
     if (LEncIt != AParams.options.end())
         LCS += L"Encrypt=" + Utf8ToWide(LEncIt->second.c_str()) + L";";
+    else if (LPicked18 && !AParams.options.count("trustservercertificate"))
+    {
+        /* Driver 18 encrypts unless told otherwise, and refuses a server whose
+           certificate it cannot check. A connection that names neither a driver
+           nor encrypt= worked unencrypted until now: it stays so. Give encrypt=yes
+           (and trustservercertificate=yes for a self-signed one) to encrypt. */
+        LCS += L"Encrypt=no;";
+    }
 
     /* TrustServerCertificate */
     auto LTscIt = AParams.options.find("trustservercertificate");

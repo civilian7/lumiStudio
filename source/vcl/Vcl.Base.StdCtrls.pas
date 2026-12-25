@@ -17,6 +17,8 @@ type
   private
     FPicture: TPicture;
     FProportional: Boolean;
+    FParentShowHint: Boolean;
+    FShowHint: Boolean;
     procedure SetPicture(AValue: TPicture);
     procedure SetProportional(AValue: Boolean);
     procedure PictureChanged(Sender: TObject);
@@ -28,9 +30,13 @@ type
   published
     property Picture: TPicture read FPicture write SetPicture;
     property Proportional: Boolean read FProportional write SetProportional default True;
+    { Delphi's: the Hint shows when ShowHint is set (ParentShowHint is kept for the form file) }
+    property ParentShowHint: Boolean read FParentShowHint write FParentShowHint default True;
+    property ShowHint: Boolean read FShowHint write FShowHint default False;
 
   public
     function AutomationKind: TAutomationKind; override;
+    function HintShown: Boolean; override;
   end;
 
 implementation
@@ -44,6 +50,7 @@ constructor TImage.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FProportional := True;
+  FParentShowHint := True;
   FPicture := TPicture.Create;
   FPicture.OnChange := PictureChanged;
 end;
@@ -99,6 +106,11 @@ end;
 function TImage.AutomationKind: TAutomationKind;
 begin
   Result := akImage;
+end;
+
+function TImage.HintShown: Boolean;
+begin
+  Result := FShowHint;
 end;
 
 initialization

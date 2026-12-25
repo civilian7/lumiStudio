@@ -37,6 +37,7 @@ EXPORTS
     LumiOracle_BindText
     LumiOracle_BindBlob
     LumiOracle_BindNull
+    LumiOracle_BindTimestamp
 
     ; OUT Parameter Binding (RETURNING / PL-SQL OUT)
     LumiOracle_BindOutInt64

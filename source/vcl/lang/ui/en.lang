@@ -89,6 +89,7 @@ pivot.showas.rank=Rank
 # 리본
 ribbon.appbutton=File
 ribbon.menu.minimize=Mi&nimize the ribbon
+ribbon.menu.qat.customize=Customize Quick Access Toolbar
 ribbon.menu.qat.hide=&Hide the Quick Access Toolbar
 ribbon.menu.qat.remove=&Remove from Quick Access Toolbar
 ribbon.menu.qat.add=&Add to Quick Access Toolbar

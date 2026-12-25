@@ -116,6 +116,8 @@ function LumiOracle_BindText(AStmt: HOracleStmt; AIdx: Integer; AValue: PWideCha
 function LumiOracle_BindBlob(AStmt: HOracleStmt; AIdx: Integer; AData: Pointer; ASize: Integer): Integer; stdcall; external OracleDll delayed;
 /// <summary>1부터 시작하는 입력 바인드 위치에 SQL NULL을 등록한다.</summary>
 function LumiOracle_BindNull(AStmt: HOracleStmt; AIdx: Integer): Integer; stdcall; external OracleDll delayed;
+/// <summary>날짜·시각을 TIMESTAMP 로 바인드합니다(DATE·TIMESTAMP·TIMESTAMP WITH TIME ZONE 열 모두 서버가 맞춰 받음).</summary>
+function LumiOracle_BindTimestamp(AStmt: HOracleStmt; AIdx: Integer; AYear, AMonth, ADay, AHour, AMinute, ASecond, AMilliSecond: Integer): Integer; stdcall; external OracleDll delayed;
 
 { ---- OUT Parameter Binding (RETURNING / PL-SQL OUT) ---- }
 
