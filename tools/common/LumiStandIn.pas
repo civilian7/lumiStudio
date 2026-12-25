@@ -57,7 +57,6 @@ type
   TStandIn = class
   private
     FTokens: TArray<TToken>;
-    FRead: TList<TToken>;
     FName: string;
     FUses: TStringList;
     FParts: TObjectList<TStandInPart>;
@@ -70,7 +69,6 @@ type
     procedure TakeOut(APart: TStandInPart);
     function KeyOf(APart: TStandInPart): string;
     function Weaken(APart: TStandInPart): Boolean;
-    procedure Preprocess(const AText: string; const AInclude: TIncludeText; ADefines: TStringList; ADepth: Integer);
     function Token(AOffset: Integer = 0): TToken;
     function Render(AFirst, ALast: Integer): string;
     function SkipTo(const AEnd: string): Integer;
@@ -107,6 +105,9 @@ type
     { the declarations that had to go }
     property Gone: TStringList read FGone;
   end;
+
+{ the tokens Delphi 11 would see in a program for 64-bit Windows }
+function DelphiTokens(const AText: string; const AInclude: TIncludeText): TArray<TToken>;
 
 implementation
 
@@ -193,8 +194,7 @@ begin
   Result := Either();
 end;
 
-{ the tokens Delphi 11 would see in a program for 64-bit Windows }
-procedure TStandIn.Preprocess(const AText: string; const AInclude: TIncludeText; ADefines: TStringList; ADepth: Integer);
+procedure Preprocess(const AText: string; const AInclude: TIncludeText; ADefines: TStringList; ADepth: Integer; ARead: TList<TToken>);
 begin
   { for each open condition: it holds now; one branch of it held already }
   var IsOn: TArray<Boolean> := nil;
@@ -209,7 +209,7 @@ begin
     if Item.Kind <> tkDirective then
     begin
       if Live then
-        FRead.Add(Item);
+        ARead.Add(Item);
       Continue;
     end;
     var Text := Item.Text;
@@ -243,8 +243,21 @@ begin
     else if Live and (Word = 'undef') and (ADefines.IndexOf(Name) >= 0) then
       ADefines.Delete(ADefines.IndexOf(Name))
     else if Live and Among(Word, ['i', 'include']) and (Name <> '') and not CharInSet(Rest[1], ['+', '-', '%']) and (ADepth < 8) then
-      Preprocess(AInclude(Name.Replace('''', '')), AInclude, ADefines, ADepth + 1);
+      Preprocess(AInclude(Name.Replace('''', '')), AInclude, ADefines, ADepth + 1, ARead);
   end;
+end;
+
+function DelphiTokens(const AText: string; const AInclude: TIncludeText): TArray<TToken>;
+begin
+  var Defines := autofree TStringList.Create;
+  Defines.CaseSensitive := False;
+  Defines.Sorted := True;
+  Defines.Duplicates := dupIgnore;
+  for var Name in ['MSWINDOWS', 'WIN64', 'CPUX64', 'CPU64BITS', 'UNICODE', 'VER350', 'CONDITIONALEXPRESSIONS', 'NATIVECODE', 'ASSEMBLER', 'DCC'] do
+    Defines.Add(Name);
+  var Read := autofree TList<TToken>.Create;
+  Preprocess(AText, AInclude, Defines, 0, Read);
+  Result := Read.ToArray;
 end;
 
 { ---- reading ---- }
@@ -258,16 +271,7 @@ begin
   FBodyLines := TDictionary<Integer, Boolean>.Create;
   FGone := TStringList.Create;
   FAbsent := TStringList.Create;
-  var Defines := autofree TStringList.Create;
-  Defines.CaseSensitive := False;
-  Defines.Sorted := True;
-  Defines.Duplicates := dupIgnore;
-  for var Name in ['MSWINDOWS', 'WIN64', 'CPUX64', 'CPU64BITS', 'UNICODE', 'VER350', 'CONDITIONALEXPRESSIONS', 'NATIVECODE', 'ASSEMBLER', 'DCC'] do
-    Defines.Add(Name);
-  FRead := TList<TToken>.Create;
-  Preprocess(AText, AInclude, Defines, 0);
-  FTokens := FRead.ToArray;
-  FRead.Free;
+  FTokens := DelphiTokens(AText, AInclude);
   ReadInterface;
 end;
 

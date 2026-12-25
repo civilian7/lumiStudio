@@ -188,7 +188,9 @@ function ClassesMadeIn(const AText: string): TArray<string>;
 function UnitFilesIn(const AText: string): TArray<string>;
 { the units a text uses, as they are written, in small letters }
 { AAsWritten: not in small letters }
-function UsedUnits(const AText: string; AAsWritten: Boolean = False): TArray<string>;
+function UsedUnits(const AText: string): TArray<string>;
+{ the same as they are written there, of a text that is read already }
+function UnitsUsedIn(const ATokens: TArray<TToken>): TArray<string>;
 
 { a unit of Delphi's, or of a library there is a rule for, by its name with or without what stands before }
 function IsUnitOfDelphi(ARules: TJsonObject; const AName: string): Boolean;
@@ -365,13 +367,29 @@ begin
       Result := Result + [Tokens[I].Text.Replace('''', '')];
 end;
 
+const
+  { units of Delphi's no rule speaks of: old ones, those of the designer, the BDE, a browser }
+  OtherUnits: array of string = ['System', 'SysInit', 'WinTypes', 'WinProcs', 'Bde', 'BdeConst', 'DBTables', 'DbiTypes', 'DbiProcs', 'DbiErrs', 'SMIntf',
+    'DBCtrls', 'DBGrids', 'DBCGrids', 'DBActns', 'VDBConsts', 'SHDocVw', 'MSHTML', 'ActiveX', 'HTTPApp', 'HTTPProd', 'DBWeb', 'CGIApp', 'ISAPIApp',
+    'WebBroker', 'WebReq', 'DesignIntf', 'DesignEditors', 'DesignMenus', 'DesignWindows', 'DesignConst', 'DsgnIntf', 'DsgnWnds', 'VCLEditors', 'VCLSprigs',
+    'ToolsAPI', 'ToolIntf', 'ExptIntf', 'EditIntf', 'ColnEdit', 'StrEdit', 'PicEdit', 'FiltEdit', 'DBReg', 'DSDesign', 'TreeIntf', 'LibHelp', 'LibConst',
+    'BindConst', 'DsnDbCst', 'DsnConst', 'Proxies', 'PropertyCategories'];
+  OtherScopes: array of string = ['Data.Bind.', 'Vcl.Bind.', 'Vcl.DB', 'Web.', 'REST.', 'FireDAC.', 'IBX.', 'FMX.', 'Posix.', 'Macapi.', 'Androidapi.', 'iOSapi.',
+    'DesignIntf.', 'Bde.'];
+
 function IsUnitOfDelphi(ARules: TJsonObject; const AName: string): Boolean;
 begin
-  if SameText(AName, 'System') or SameText(AName, 'SysInit') then
+  if Among(AName, OtherUnits) then
+    Exit(True);
+  for var Scope in OtherScopes do
+    if AName.StartsWith(Scope, True) then
+      Exit(True);
+  { Indy's, however its first letters are written }
+  if (Length(AName) > 2) and SameText(Copy(AName, 1, 2), 'Id') and CharInSet(AName[3], ['A'..'Z']) then
     Exit(True);
   var Known := ARules.O['units'];
   var Names := [AName];
-  for var Scope in Scopes + ['Datasnap.', 'Xml.', 'Bde.', 'Soap.'] do
+  for var Scope in Scopes + ['Datasnap.', 'Datasnap.Win.', 'Xml.', 'Xml.Win.', 'Bde.', 'Soap.'] do
     for var List in ['here', 'delphi'] do
       for var I := 0 to Known.A[List].Count - 1 do
         if SameText(Known.A[List].S[I], Scope + AName) then
@@ -389,10 +407,17 @@ begin
   Result := False;
 end;
 
-function UsedUnits(const AText: string; AAsWritten: Boolean): TArray<string>;
+function UsedUnits(const AText: string): TArray<string>;
+begin
+  Result := UnitsUsedIn(Tokenize(AText));
+  for var I := 0 to High(Result) do
+    Result[I] := LowerCase(Result[I]);
+end;
+
+function UnitsUsedIn(const ATokens: TArray<TToken>): TArray<string>;
 begin
   Result := nil;
-  var Tokens := Tokenize(AText);
+  var Tokens := ATokens;
   var I := 0;
   while I < High(Tokens) do
   begin
@@ -405,7 +430,7 @@ begin
         if Tokens[I].IsWord(',') or Tokens[I].IsWord(';') or Tokens[I].IsWord('in') then
         begin
           if Name <> '' then
-            Result := Result + [if AAsWritten then Name else LowerCase(Name)];
+            Result := Result + [Name];
           Name := '';
           if Tokens[I].IsWord(';') then
             Break;

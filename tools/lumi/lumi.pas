@@ -6662,11 +6662,10 @@ begin
   FindDelphiFiles(ASource, '.pas', Files);
   FindDelphiFiles(ASource, '.dpr', Files);
   FindDelphiFiles(ASource, '.dpk', Files);
-  { those there is a source of }
-  var Here := autofree TStringList.Create;
-  Here.CaseSensitive := False;
-  for var FileName in Files do
-    Here.Add(ChangeFileExt(ExtractFileName(FileName), ''));
+  { those there is a source of, and the texts they include }
+  var Places := autofree TDictionary<string, string>.Create;
+  var Texts := autofree TStringList.Create;
+  FindDelphiFiles(ASource, '.inc', Texts);
   for var Item in MigrateLib.Split([';']) do
     if Trim(Item) <> '' then
     begin
@@ -6675,18 +6674,51 @@ begin
       var Found := autofree TStringList.Create;
       FindDelphiFiles(ExpandFileName(Trim(Item)), '.pas', Found);
       for var FileName in Found do
-        Here.Add(ChangeFileExt(ExtractFileName(FileName), ''));
-      { a library may use another one that has none }
-      Files.AddStrings(Found);
+        Places.TryAdd(LowerCase(ChangeFileExt(ExtractFileName(FileName), '')), FileName);
+      FindDelphiFiles(ExpandFileName(Trim(Item)), '.inc', Texts);
     end;
+  for var FileName in Files do
+    Places.AddOrSetValue(LowerCase(ChangeFileExt(ExtractFileName(FileName), '')), '');
+  var Included := autofree TDictionary<string, string>.Create;
+  for var FileName in Texts do
+    Included.TryAdd(LowerCase(ExtractFileName(FileName)), FileName);
   var Wanted := autofree TStringList.Create;
   Wanted.CaseSensitive := False;
   Wanted.Sorted := True;
   Wanted.Duplicates := dupIgnore;
-  for var FileName in Files do
-    for var Name in UsedUnits(ReadSourceText(FileName, MigrateCodePage), True) do
-      if (Here.IndexOf(Name) < 0) and (Wanted.IndexOf(Name) < 0) and not IsUnitOfDelphi(Rules, Name) then
+  { from the project on: a unit of a library that is used may use another one that has none. What only another
+    compiler or system would see is not used }
+  var Next := 0;
+  while Next < Files.Count do
+  begin
+    var Beside := ExtractFilePath(Files[Next]);
+    var Tokens := DelphiTokens(ReadSourceText(Files[Next], MigrateCodePage), function(const AName: string): string
+      begin
+        var FileName := ExpandFileName(Beside + AName);
+        if not FileExists(FileName) and not Included.TryGetValue(LowerCase(ExtractFileName(AName)), FileName) then
+          Exit('');
+        Result := ReadSourceText(FileName, MigrateCodePage);
+      end);
+    for var Name in UnitsUsedIn(Tokens) do
+    begin
+      var FileName: string;
+      if Places.TryGetValue(LowerCase(Name), FileName) then
+      begin
+        if FileName <> '' then
+          Files.Add(FileName);
+        Places.AddOrSetValue(LowerCase(Name), '');
+      end
+      { made from a type library, which has it all }
+      else if Name.EndsWith('_TLB', True) then
+      begin
+        Say('  ' + Name + ': not asked about, import its type library into the new project');
+        Places.AddOrSetValue(LowerCase(Name), '');
+      end
+      else if (Wanted.IndexOf(Name) < 0) and not IsUnitOfDelphi(Rules, Name) then
         Wanted.Add(Name);
+    end;
+    Inc(Next);
+  end;
   if Wanted.Count = 0 then
   begin
     Say('  no unit without a source: nothing to ask Delphi');
