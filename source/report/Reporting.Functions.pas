@@ -120,6 +120,45 @@ begin
     end;
 end;
 
+{ 123456789 -> 1억 2,345만 6,789: the figures, with the names of the ten-thousands }
+function NumberInKoreanUnits(AValue: Int64): string;
+const
+  Groups: array[0..4] of string = ('', '만', '억', '조', '경');
+begin
+  if AValue = 0 then
+    Exit('0');
+  if AValue < 0 then
+    Exit('-' + NumberInKoreanUnits(-AValue));
+
+  Result := '';
+  var Group := 0;
+  while (AValue > 0) and (Group <= High(Groups)) do
+  begin
+    var Part := Integer(AValue mod 10000);
+    if Part > 0 then
+      Result := FormatFloat('#,##0', Part) + Groups[Group] + (if Result = '' then '' else ' ' + Result);
+    AValue := AValue div 10000;
+    Inc(Group);
+  end;
+end;
+
+{ 1234.5 -> one thousand two hundred thirty-four dollars and fifty cents; the units as given, in the singular }
+function MoneyInEnglish(AValue: Double; const AMajor, AMinor: string): string;
+
+  function Counted(ACount: Int64; const AUnit: string): string;
+  begin
+    Result := NumberInEnglish(ACount) + ' ' + AUnit + (if (ACount = 1) or (AUnit = '') then '' else 's');
+  end;
+
+begin
+  var Cents: Int64 := Round(Abs(AValue) * 100);
+  Result := Counted(Cents div 100, AMajor);
+  if (Cents mod 100 > 0) and (AMinor <> '') then
+    Result := Result + ' and ' + Counted(Cents mod 100, AMinor);
+  if AValue < 0 then
+    Result := 'minus ' + Result;
+end;
+
 { 1 -> A, 26 -> Z, 27 -> AA }
 function NumberInLetters(AValue: Integer): string;
 begin
@@ -836,6 +875,39 @@ begin
     begin
       Result := if ReportValueIsNull(A[0]) then '' else '금 ' + NumberInKorean(Trunc(NumberAt(A, 0))) + '원';
     end, fkConvert, 'KOREANWON(number)');
+  { 일금 일만이천원정: as a receipt or a contract writes it. The words before and after may be given }
+  RegisterReportFunction('KOREANMONEY', 1, 3,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := if ReportValueIsNull(A[0]) then '' else
+        TextAt(A, 1, '일금 ') + NumberInKorean(Trunc(NumberAt(A, 0))) + TextAt(A, 2, '원정');
+    end, fkConvert, 'KOREANMONEY(number, before, after)');
+  { 金壹萬貳阡원整 }
+  RegisterReportFunction('HANJAMONEY', 1, 3,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := if ReportValueIsNull(A[0]) then '' else
+        TextAt(A, 1, '金') + NumberInHanja(Trunc(NumberAt(A, 0))) + TextAt(A, 2, '원整');
+    end, fkConvert, 'HANJAMONEY(number, before, after)');
+  { 1억 2,345만 6,789 }
+  RegisterReportFunction('KOREANUNIT', 1, 1,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := if ReportValueIsNull(A[0]) then '' else NumberInKoreanUnits(Trunc(NumberAt(A, 0)));
+    end, fkConvert, 'KOREANUNIT(number)');
+  { 12,000원 }
+  RegisterReportFunction('WON', 1, 2,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := if ReportValueIsNull(A[0]) then '' else Grouped(NumberAt(A, 0), 0) + TextAt(A, 1, '원');
+    end, fkConvert, 'WON(number, unit)');
+  { twelve dollars and fifty cents; the units in the singular, dollar and cent without them }
+  RegisterReportFunction('MONEYWORDS', 1, 3,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := if ReportValueIsNull(A[0]) then '' else
+        MoneyInEnglish(NumberAt(A, 0), TextAt(A, 1, 'dollar'), TextAt(A, 2, 'cent'));
+    end, fkConvert, 'MONEYWORDS(number, major, minor)');
   RegisterReportFunction('HANJA', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin

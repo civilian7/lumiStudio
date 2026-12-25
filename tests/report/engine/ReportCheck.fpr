@@ -416,6 +416,21 @@ begin
   Expect('HANJA(12345)', '壹萬貳阡參佰肆拾伍');
   Expect('HANJA(100000000)', '壹億');
   Expect('HANJA(0)', '零');
+  Expect('KOREANMONEY(12000)', '일금 일만이천원정');
+  Expect('KOREANMONEY(1234567, "금 ", "원")', '금 일백이십삼만사천오백육십칠원');
+  Expect('KOREANMONEY(Nothing)', '');
+  Expect('HANJAMONEY(12000)', '金壹萬貳阡원整');
+  Expect('KOREANUNIT(123456789)', '1억 2,345만 6,789');
+  Expect('KOREANUNIT(100000000)', '1억');
+  Expect('KOREANUNIT(-12000)', '-1만 2,000');
+  Expect('KOREANUNIT(0)', '0');
+  Expect('WON(1234567.6)', '1,234,568원');
+  Expect('WON(500, " KRW")', '500 KRW');
+  Expect('MONEYWORDS(1234.5)', 'one thousand two hundred thirty-four dollars and fifty cents');
+  Expect('MONEYWORDS(1)', 'one dollar');
+  Expect('MONEYWORDS(0.01)', 'zero dollars and one cent');
+  Expect('MONEYWORDS(21.2, "euro", "cent")', 'twenty-one euros and twenty cents');
+  Expect('MONEYWORDS(-5, "won", "")', 'minus five wons');
 
   { each is listed with how it is called, by its kind }
   var Listed := ReportFunctions;
