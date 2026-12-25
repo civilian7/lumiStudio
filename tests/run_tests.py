@@ -316,7 +316,7 @@ ribbon_report.unlink(missing_ok=True)
 run = subprocess.run([str(TEST_OUT / 'ribbon' / 'RibbonApp.exe'), str(ribbon_report)],
                      capture_output=True, timeout=60, creationflags=FLAGS)
 lines = ribbon_report.read_text(encoding='utf-8').splitlines() if ribbon_report.exists() else []
-check(len(lines) == 26 and all(line.startswith('ok') for line in lines), 'ribbon: shrinking, keytips, quick access, colors',
+check(len(lines) == 29 and all(line.startswith('ok') for line in lines), 'ribbon: shrinking, keytips, quick access, colors',
       '; '.join(line for line in lines if not line.startswith('ok')) or str(run.returncode))
 # 2e''''-. the form manager: a business package (.fpl) opened by name, unloaded when its last form is gone, with a
 #            hook before it is loaded (version control point)
