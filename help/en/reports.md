@@ -249,7 +249,7 @@ What an expression cannot work out goes into the template's `script` as a JavaSc
 
 An item's and a band's `onBeforePrint`, and the report's `onStart` and `onStartPage`, name a function of the script. The engine calls it each time.
 
-```json
+```text
 "script": [
   "function amountBeforePrint(item) {",
   "  if (item.value < 0) { item.color = '#C00000'; item.bold = true; }",

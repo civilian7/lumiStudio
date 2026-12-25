@@ -249,7 +249,7 @@ Report1.ExportPdf('C:\work\ledger.pdf', Protection);
 
 항목과 밴드의 `onBeforePrint`, 리포트의 `onStart`와 `onStartPage`에는 스크립트 함수 이름을 적습니다. 엔진은 그때마다 그 함수를 부릅니다.
 
-```json
+```text
 "script": [
   "function amountBeforePrint(item) {",
   "  if (item.value < 0) { item.color = '#C00000'; item.bold = true; }",
