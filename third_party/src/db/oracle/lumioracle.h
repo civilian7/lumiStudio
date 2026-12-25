@@ -101,6 +101,8 @@ LUMI_API int __stdcall LumiOracle_BindText(HOracleStmt AStmt, int AIdx, const wc
 LUMI_API int __stdcall LumiOracle_BindBlob(HOracleStmt AStmt, int AIdx,
     const void* AData, int ASize);
 LUMI_API int __stdcall LumiOracle_BindNull(HOracleStmt AStmt, int AIdx);
+LUMI_API int __stdcall LumiOracle_BindTimestamp(HOracleStmt AStmt, int AIdx,
+    int AYear, int AMonth, int ADay, int AHour, int AMinute, int ASecond, int AMilliSecond);
 
 /* ---- OUT Parameter Binding (RETURNING / PL-SQL OUT) ---- */
 

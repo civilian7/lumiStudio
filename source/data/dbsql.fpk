@@ -59,6 +59,7 @@ contains
   Data.Sql.Odbc.Api,
   Data.Sql.Odbc.Types,
   Data.Sql.Odbc.Database,
+  Data.Sql.Odbc.Drivers,
   Data.Sql.Odbc.Connection,
   Data.Sql.Odbc.Provider,
   Data.Sql.SQLServer.Dialect,

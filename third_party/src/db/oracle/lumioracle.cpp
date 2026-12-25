@@ -265,8 +265,15 @@ int __stdcall LumiOracle_Open(const wchar_t* AURI, HOracleDB* AOutDB)
         L"ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD HH24:MI:SS'");
     SimpleExec(LDB, LDB->svcPrimary, LDB->errPrimary,
         L"ALTER SESSION SET NLS_TIMESTAMP_FORMAT = 'YYYY-MM-DD HH24:MI:SS.FF'");
+    /* Without this a TIMESTAMP WITH TIME ZONE (systimestamp, current_timestamp)
+       came as an empty text. It is given as the local time of the value, in the
+       same form as a TIMESTAMP: the caller reads both as a date and time. */
+    SimpleExec(LDB, LDB->svcPrimary, LDB->errPrimary,
+        L"ALTER SESSION SET NLS_TIMESTAMP_TZ_FORMAT = 'YYYY-MM-DD HH24:MI:SS.FF'");
     if (LDB->svcWorker != LDB->svcPrimary)
     {
+        SimpleExec(LDB, LDB->svcWorker, LDB->errWorker,
+            L"ALTER SESSION SET NLS_TIMESTAMP_TZ_FORMAT = 'YYYY-MM-DD HH24:MI:SS.FF'");
         SimpleExec(LDB, LDB->svcWorker, LDB->errWorker,
             L"ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD HH24:MI:SS'");
         SimpleExec(LDB, LDB->svcWorker, LDB->errWorker,
@@ -415,8 +422,22 @@ int64_t __stdcall LumiOracle_AffectedRows(HOracleDB ADB)
 /*                      Prepared Statement                           */
 /* ================================================================ */
 
+/* The TIMESTAMP descriptors of the bound parameters (LumiOracle_BindTimestamp). */
+static void FreeBindDescriptors(OracleStmt* AStmt)
+{
+    for (auto& LBind : AStmt->binds)
+    {
+        if (LBind.tsVal)
+        {
+            OCIDescriptorFree(LBind.tsVal, OCI_DTYPE_TIMESTAMP);
+            LBind.tsVal = nullptr;
+        }
+    }
+}
+
 static void FreeStmtBuffers(OracleStmt* AStmt)
 {
+    FreeBindDescriptors(AStmt);
     if (AStmt->defines)
     {
         for (int i = 0; i < AStmt->colCount; i++)
@@ -467,14 +488,20 @@ static int MapOCIType(ub2 AOCIType)
 }
 
 /* Map OCI type to declaration type string */
-static std::wstring MapDeclType(ub2 AOCIType, ub2 AScale, ub2 APrecision)
+/* The scale is signed: FLOAT comes as -127, number(5,-2) as -2 (an integer of
+   up to 7 digits). Taken as unsigned they read as huge scales, and every NUMBER
+   fell to the caller's text type. A NUMBER without a precision (count(*), sum,
+   an expression) says nothing about its digits and stays "NUMBER". */
+static std::wstring MapDeclType(ub2 AOCIType, int AScale, int APrecision)
 {
     switch (AOCIType)
     {
     case SQLT_NUM:
-        if (AScale == 0 && APrecision > 0)
-            return L"NUMBER(" + std::to_wstring(APrecision) + L")";
-        if (AScale > 0)
+        if (AScale == -127)
+            return L"FLOAT";
+        if (APrecision > 0 && AScale <= 0)
+            return L"NUMBER(" + std::to_wstring(APrecision - AScale) + L")";
+        if (APrecision > 0 && AScale > 0)
             return L"NUMBER(" + std::to_wstring(APrecision) + L"," + std::to_wstring(AScale) + L")";
         return L"NUMBER";
     case SQLT_INT: return L"INTEGER";
@@ -485,8 +512,9 @@ static std::wstring MapDeclType(ub2 AOCIType, ub2 AScale, ub2 APrecision)
     case SQLT_IBDOUBLE: return L"BINARY_DOUBLE";
     case SQLT_CHR: return L"VARCHAR2";
     case SQLT_AFC: return L"CHAR";
+    /* Oracle's DATE carries a time of day: the caller's "DATE" is a day only. */
     case SQLT_DAT:
-    case SQLT_DATE: return L"DATE";
+    case SQLT_DATE: return L"DATETIME";
     case SQLT_TIMESTAMP: return L"TIMESTAMP";
     case SQLT_TIMESTAMP_TZ: return L"TIMESTAMP WITH TIME ZONE";
     case SQLT_TIMESTAMP_LTZ: return L"TIMESTAMP WITH LOCAL TIME ZONE";
@@ -546,7 +574,8 @@ static int SetupSelectDefines(OracleStmt* ASt)
             OCI_ATTR_DATA_TYPE, LDB->errWorker);
 
         /* Precision and scale */
-        ub2 LPrecision = 0;
+        /* implicit describe: the precision is an sb2, the scale an sb1 */
+        sb2 LPrecision = 0;
         sb1 LScale = 0;
         OCIAttrGet(LParam, OCI_DTYPE_PARAM, &LPrecision, nullptr,
             OCI_ATTR_PRECISION, LDB->errWorker);
@@ -560,7 +589,7 @@ static int SetupSelectDefines(OracleStmt* ASt)
 
         ASt->defines[i].ociType = LOCIType;
         ASt->defines[i].csForm = LCsForm;
-        ASt->colDeclTypes[i] = MapDeclType(LOCIType, (ub2)LScale, LPrecision);
+        ASt->colDeclTypes[i] = MapDeclType(LOCIType, (int)LScale, (int)LPrecision);
         if (LOCIType == SQLT_CLOB && LCsForm == SQLCS_NCHAR)
             ASt->colDeclTypes[i] = L"NCLOB";
 
@@ -746,6 +775,48 @@ int __stdcall LumiOracle_Prepare(HOracleDB ADB, const wchar_t* ASQL, HOracleStmt
     return LumiOracle_OK;
 }
 
+/* The whole text of a CLOB/NCLOB column of the fetched row (UTF-16). False with
+   the error set when it cannot be read: a part of a text is not handed out. */
+static bool ReadClobText(OraColDef& ADef, OracleDB* ADB, std::wstring& AText)
+{
+    AText.clear();
+    if (!ADef.lobLocator)
+        return true;
+
+    /* in characters (UTF-16 code units for a varying width character set) */
+    oraub8 LChars = 0;
+    sword LRC = OCILobGetLength2(ADB->svcWorker, ADB->errWorker, ADef.lobLocator, &LChars);
+    if (LRC != OCI_SUCCESS && LRC != OCI_SUCCESS_WITH_INFO)
+    {
+        SetErrorFromOCI(ADB, ADB->errWorker);
+        return false;
+    }
+    if (LChars == 0)
+        return true;
+    if (LChars > 0x3FFFFFFF)
+    {
+        SetError(ADB, LumiOracle_ERROR, L"The CLOB is too long to read as one text");
+        return false;
+    }
+
+    AText.resize((size_t)LChars);
+    oraub8 LByteAmt = 0;
+    oraub8 LCharAmt = LChars;
+    LRC = OCILobRead2(ADB->svcWorker, ADB->errWorker, ADef.lobLocator,
+        &LByteAmt, &LCharAmt, 1,
+        &AText[0], (oraub8)LChars * sizeof(wchar_t),
+        OCI_ONE_PIECE, nullptr, nullptr, (ub2)OCI_UTF16ID, ADef.csForm);
+    if (LRC != OCI_SUCCESS && LRC != OCI_SUCCESS_WITH_INFO)
+    {
+        SetErrorFromOCI(ADB, ADB->errWorker);
+        AText.clear();
+        return false;
+    }
+
+    AText.resize((size_t)LCharAmt);
+    return true;
+}
+
 int __stdcall LumiOracle_Step(HOracleStmt AStmt)
 {
     if (!AStmt) return LumiOracle_MISUSE;
@@ -780,11 +851,13 @@ int __stdcall LumiOracle_Step(HOracleStmt AStmt)
             }
             else if (LSt->defines[i].isLob)
             {
-                /* LOB: placeholder text; bytes read via LumiOracle_ColumnBlob/ReadLob */
+                /* BLOB: placeholder text; bytes read via LumiOracle_ColumnBlob/ReadLob.
+                   CLOB/NCLOB: the text itself, all of it. A placeholder here was
+                   taken for the value and written back over the real one. */
                 if (LSt->defines[i].ociType == SQLT_BLOB)
                     LSt->rowTexts[i] = L"(BLOB)";
-                else
-                    LSt->rowTexts[i] = L"(CLOB)";
+                else if (!ReadClobText(LSt->defines[i], LSt->db, LSt->rowTexts[i]))
+                    return LumiOracle_ERROR;
             }
             else if (LSt->defines[i].isBinary)
             {
@@ -826,7 +899,10 @@ int __stdcall LumiOracle_Reset(HOracleStmt AStmt)
     if (!AStmt) return LumiOracle_MISUSE;
     auto* LSt = static_cast<OracleStmt*>(AStmt);
     LSt->rowFetched = false;
-    LSt->binds.clear();
+    FreeBindDescriptors(LSt);
+    /* Emptied, not cleared: OCI keeps pointers into these, and a vector that
+       grows one bind at a time moves the earlier ones away from under it. */
+    LSt->binds.assign((size_t)LSt->bindCount, OracleStmt::BindParam());
     LSt->outs.clear();   /* OUT 슬롯도 초기화 */
     /* OCI does not have a direct "reset" — finalize + re-prepare is standard.
        For simplicity, we just clear local state. */
@@ -1103,6 +1179,64 @@ int __stdcall LumiOracle_BindText(HOracleStmt AStmt, int AIdx, const wchar_t* AV
     return DoBindByPos(LSt, AIdx, SQLT_STR,
         (void*)LBind.textVal.c_str(),
         (sb4)((LBind.textVal.size() + 1) * sizeof(wchar_t)), &LBind.indicator);
+}
+
+/* A date and time, bound as a TIMESTAMP. As a text it went through the session's
+   formats: with milliseconds a DATE column refused it (ORA-01830), and a
+   TIMESTAMP WITH TIME ZONE column had no format at all (ORA-01843). The server
+   converts a TIMESTAMP to either. */
+int __stdcall LumiOracle_BindTimestamp(HOracleStmt AStmt, int AIdx,
+    int AYear, int AMonth, int ADay, int AHour, int AMinute, int ASecond, int AMilliSecond)
+{
+    if (!AStmt || AIdx < 1) return LumiOracle_MISUSE;
+    auto* LSt = static_cast<OracleStmt*>(AStmt);
+    auto* LDB = LSt->db;
+
+    if ((int)LSt->binds.size() < AIdx)
+        LSt->binds.resize(AIdx);
+
+    auto& LBind = LSt->binds[AIdx - 1];
+    LBind.type = 5;
+    LBind.indicator = 0;
+
+    /* Whole seconds go as a DATE (the 7 byte form): compared with a DATE column
+       it leaves the column as it is, so its index is used. A TIMESTAMP bind
+       would make the server convert the column instead. */
+    if (AMilliSecond == 0)
+    {
+        LBind.blobVal.resize(7);
+        auto* LDate = (unsigned char*)LBind.blobVal.data();
+        LDate[0] = (unsigned char)(AYear / 100 + 100);
+        LDate[1] = (unsigned char)(AYear % 100 + 100);
+        LDate[2] = (unsigned char)AMonth;
+        LDate[3] = (unsigned char)ADay;
+        LDate[4] = (unsigned char)(AHour + 1);
+        LDate[5] = (unsigned char)(AMinute + 1);
+        LDate[6] = (unsigned char)(ASecond + 1);
+        return DoBindByPos(LSt, AIdx, SQLT_DAT, LDate, 7, &LBind.indicator);
+    }
+
+    if (!LBind.tsVal)
+    {
+        if (OCIDescriptorAlloc(LDB->env, (void**)&LBind.tsVal, OCI_DTYPE_TIMESTAMP, 0, nullptr) != OCI_SUCCESS)
+        {
+            LBind.tsVal = nullptr;
+            SetError(LDB, LumiOracle_ERROR, L"OCIDescriptorAlloc(TIMESTAMP) failed");
+            return LumiOracle_ERROR;
+        }
+    }
+
+    sword LRC = OCIDateTimeConstruct(LDB->env, LDB->errWorker, LBind.tsVal,
+        (sb2)AYear, (ub1)AMonth, (ub1)ADay, (ub1)AHour, (ub1)AMinute, (ub1)ASecond,
+        (ub4)AMilliSecond * 1000000u, nullptr, 0);
+    if (LRC != OCI_SUCCESS && LRC != OCI_SUCCESS_WITH_INFO)
+    {
+        SetErrorFromOCI(LDB, LDB->errWorker);
+        return LumiOracle_ERROR;
+    }
+
+    return DoBindByPos(LSt, AIdx, SQLT_TIMESTAMP,
+        (void*)&LBind.tsVal, (sb4)sizeof(OCIDateTime*), &LBind.indicator);
 }
 
 int __stdcall LumiOracle_BindBlob(HOracleStmt AStmt, int AIdx,

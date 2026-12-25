@@ -1352,6 +1352,16 @@ begin
   if (LT = 'BOOL') or (LT = 'BOOLEAN') or (LT = 'BIT') then
     Result := ftBoolean
   else
+  { Oracle: 소수 자리가 없는 NUMBER(p) 는 정수(우리 bigint 가 number(19)), 소수가 있으면 실수.
+    주의: 자릿수 없는 NUMBER(count(*)·sum·식)는 실수로 둔다 — 값에 따라 타입을 고르면 같은 조회의 필드 타입이
+      날마다 달라진다. 소수 없는 값은 AsLargeInt 로 읽힌다. 2^53 을 넘는 합계는 정밀도를 잃으니 그런 열은
+      cast(... as number(19)) 로 쓴다. }
+  if LT.StartsWith('NUMBER(') and not LT.Contains(',') then
+    Result := ftLargeint
+  else
+  if (LT = 'NUMBER') or LT.StartsWith('NUMBER(') or (LT = 'BINARY_FLOAT') or (LT = 'BINARY_DOUBLE') then
+    Result := ftFloat
+  else
   if (LT = 'REAL') or (LT = 'FLOAT') or (LT = 'DOUBLE') or (LT = 'NUMERIC') or (LT = 'DECIMAL') or LT.StartsWith('NUMERIC') or LT.StartsWith('DECIMAL') or LT.StartsWith('DOUBLE') or LT.StartsWith('FLOAT') then
     Result := ftFloat
   else
@@ -2352,6 +2362,19 @@ end;
 // TParam → TParamValue 변환(DataType 기준 팩토리 디스패치). BuildExecutionSQL 이 사용한다.
 function ParamToSCValue(AParam: TParam): TParamValue;
 begin
+  { 나오는 값을 받는 파라미터(insert ... returning id into :id): 받을 타입만 알린다 }
+  if AParam.ParamType in [ptOutput, ptResult] then
+  begin
+    case AParam.DataType of
+      ftSmallint, ftInteger, ftWord, ftLargeint, ftAutoInc, ftByte, ftShortint, ftLongWord:
+        Exit(TParamValue.FromOut(AParam.Name, pkInteger));
+      ftFloat, ftCurrency, ftSingle, ftBCD, ftFMTBcd, ftExtended:
+        Exit(TParamValue.FromOut(AParam.Name, pkFloat));
+    else
+      Exit(TParamValue.FromOut(AParam.Name, pkText));
+    end;
+  end;
+
   if AParam.IsNull then
   begin
     Exit(TParamValue.FromNull(AParam.Name));
@@ -3436,6 +3459,60 @@ begin
   // 부분 fetch 중이던 페이징 커서가 남아있으면 이 연결의 다음 실행을 방해하지 않도록 정리한다
   //   (연결당 커서 1개 규약).
   CloseServerCursor;
+
+  { 델파이처럼 ParamByName('id').ParamType := ptOutput 뒤 ExecSQL 하면 값이 그 파라미터로 돌아온다
+    (Oracle 의 returning ... into, PL/SQL 의 out). 받는 길은 연결의 ExecuteBound 다 — 지원하지 않는
+    드라이버는 거기서 예외를 낸다. }
+  var LHasOutput := False;
+  for var I := 0 to FParams.Count - 1 do
+  begin
+    if FParams[I].ParamType in [ptOutput, ptResult] then
+    begin
+      LHasOutput := True;
+      Break;
+    end;
+  end;
+
+  if LHasOutput then
+  begin
+    var LConn := FConnection.Connection;
+    if LConn = nil then
+    begin
+      raise EDatabaseError.Create('TQuery: Connection.Connection is nil');
+    end;
+
+    var LParams: TArray<TParamValue>;
+    var LSQL := BuildExecutionSQL(LParams);
+    FRowsAffected := LConn.ExecuteBound(LSQL, LParams);
+
+    for var I := 0 to High(LParams) do
+    begin
+      if LParams[I].Direction = pdIn then
+      begin
+        Continue;
+      end;
+
+      var LParam := FParams.FindParam(LParams[I].Name);
+      if LParam = nil then
+      begin
+        Continue;
+      end;
+
+      if LParams[I].IsNull then
+        LParam.Clear
+      else
+        case LParams[I].Kind of
+          pkInteger:
+            LParam.AsLargeInt := LParams[I].IntValue;
+          pkFloat:
+            LParam.AsFloat := LParams[I].FloatValue;
+        else
+          LParam.AsString := LParams[I].Value;
+        end;
+    end;
+
+    Exit;
+  end;
 
   // 연결 획득 + SQL/파라미터 빌드는 ExecuteSQLToResult 와 동일 경로를 재사용한다.
   LQR := ExecuteSQLToResult;

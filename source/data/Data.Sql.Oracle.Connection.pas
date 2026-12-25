@@ -9,6 +9,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.DateUtils,
   System.Diagnostics,
   System.Generics.Collections,
   Data.Sql.Provider,
@@ -329,7 +330,16 @@ begin
         LumiOracle_BindNull(AStmt, APos);
       end;
     end;
-    pkDateTime, pkText:
+    pkDateTime:
+    begin
+      { 주의: 글로 바인드하면 세션 형식을 거친다 — 밀리초가 붙은 값은 DATE 열이 거부했고(ORA-01830),
+        TIMESTAMP WITH TIME ZONE 열은 형식이 없어 실패했다(ORA-01843). TIMESTAMP 값으로 넘기면 서버가
+        열 타입에 맞춘다. }
+      var LYear, LMonth, LDay, LHour, LMinute, LSecond, LMilliSecond: Word;
+      DecodeDateTime(AParam.DateValue, LYear, LMonth, LDay, LHour, LMinute, LSecond, LMilliSecond);
+      LumiOracle_BindTimestamp(AStmt, APos, LYear, LMonth, LDay, LHour, LMinute, LSecond, LMilliSecond);
+    end;
+    pkText:
       LumiOracle_BindText(AStmt, APos, PWideChar(AParam.Value));
   end;
 end;
