@@ -81,6 +81,8 @@ type
     FOnAlert: TStockAlertEvent;
     procedure CheckAlerts;
     function GetAlerts: TStockAlerts;
+    function GetLongerBars: string;
+    procedure SetLongerBars(const AValue: string);
     procedure TakeThemeColors;
     function GetTickEffectMs: Integer;
     procedure SetTickEffectMs(AValue: Integer);
@@ -340,6 +342,10 @@ type
     property Frame: TStockTimeFrame read GetFrame write SetFrame default stfTick;
     /// <summary>초와 분에서 묶을 수 — 5분봉은 5.</summary>
     property FrameCount: Integer read GetFrameCount write SetFrameCount default 1;
+    /// <summary>봉 뒤에 옅게 겹쳐 그릴 더 긴 기간의 봉. 쉼표로 나눈다: 5분봉에 <c>30m, 1h</c>, 일봉에 <c>1w, 1mo</c>.</summary>
+    /// <remarks>단위는 s 초, m 분, h 시간, d 일, w 주, mo 달, y 해이고 일 이상은 하나씩만 된다. 읽지 못하면 EArgumentException.
+    ///   지금 보는 봉보다 길지 않은 기간과 렌코·삼선전환·카기·점수도에서는 그려지지 않는다.</remarks>
+    property LongerBars: string read GetLongerBars write SetLongerBars;
     property LogScale: Boolean read GetLogScale write SetLogScale default False;
     property ShowVolume: Boolean read GetShowVolume write SetShowVolume default True;
     /// <summary>보이는 봉의 최고가와 최저가에 이름표를 단다.</summary>
@@ -602,6 +608,17 @@ begin
       FOnAlert(Self, LHit);
     end;
   end;
+end;
+
+function TStockChart.GetLongerBars: string;
+begin
+  Result := FScene.LongerBars;
+end;
+
+procedure TStockChart.SetLongerBars(const AValue: string);
+begin
+  FScene.LongerBars := AValue;
+  Invalidate;
 end;
 
 function TStockChart.GetAlerts: TStockAlerts;

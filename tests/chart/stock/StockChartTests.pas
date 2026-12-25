@@ -78,6 +78,7 @@ type
     procedure TheControlsSettingsAsJson;
     procedure TheMenuFitsThePlace;
     procedure AlertsRingOnce;
+    procedure LongerBarsLieBehind;
     procedure OldSettingsAreStillRead;
     procedure WhatCouldNotBeRead;
     procedure VolumeIsSharedOverItsPrices;
@@ -998,6 +999,62 @@ begin
     AssertEquals('the right one is in', 1, LChart.Alerts.Count);
   finally
     LLog.Free;
+    LForm.Free;
+  end;
+end;
+
+procedure TStockChartTests.LongerBarsLieBehind;
+
+  function Boxes: Integer;
+  begin
+    var LSvg := Draw;
+    { the areas drawing is kept to are not boxes }
+    Result := Length(LSvg.Split(['<rect'])) - Length(LSvg.Split(['<clipPath']));
+  end;
+
+begin
+  var LPeriods := TStockPeriod.ParseList(' 5m, 4h,w ,1MO');
+  AssertEquals('four', 4, Length(LPeriods));
+  AssertTrue('hours are minutes', (LPeriods[1].Frame = stfMinute) and (LPeriods[1].Count = 240));
+  AssertTrue('a month, not a minute', LPeriods[3].Frame = stfMonth);
+  var LRefused := 0;
+  for var LBad in ['2d', '5', '0m', '5x'] do
+  begin
+    try
+      TStockPeriod.ParseList(LBad);
+    except
+      on EArgumentException do
+      begin
+        Inc(LRefused);
+      end;
+    end;
+  end;
+
+  AssertEquals('refused', 4, LRefused);
+
+  FScene.Bars.SetData(Sample(200));
+  FScene.ShowLast(60);
+  var LPlain := Boxes;
+  FScene.LongerBars := '1d';
+  AssertEquals('no longer than the bars: nothing', LPlain, Boxes);
+  FScene.LongerBars := '1w, 1mo';
+  { sixty weekdays: twelve weeks and three months or so, each a body and what sticks out of it }
+  AssertTrue('more is drawn', Boxes >= LPlain + 15 * 3);
+  AssertFalse('a number', Draw.Contains('NAN'));
+  Picture('longer');
+  FScene.Kind := sckRenko;
+  var LRenko := Boxes;
+  FScene.LongerBars := '';
+  AssertEquals('not without time', Boxes, LRenko);
+
+  var LForm := TForm.CreateNew(nil);
+  try
+    var LChart := TStockChart.Create(LForm);
+    AssertEquals('read', 0, Length(LChart.LoadSettings('{"LongerBars":"1h, 1d"}')));
+    AssertEquals('kept', '1h, 1d', LChart.LongerBars);
+    AssertEquals('a wrong one is told', 1, Length(LChart.LoadSettings('{"LongerBars":"7q"}')));
+    AssertEquals('and leaves it', '1h, 1d', LChart.LongerBars);
+  finally
     LForm.Free;
   end;
 end;

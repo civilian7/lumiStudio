@@ -19,6 +19,7 @@ uses
   Charting.Pipeline,
   Stock.Types,
   Stock.Bars,
+  Stock.Periods,
   Stock.Map,
   Stock.Indicators.Types,
   Stock.Indicators,
@@ -198,6 +199,8 @@ type
     FAsks, FBids: TStockBookLevels;
     FHighlights: TArray<TStockHighlight>;
     FShowLastChange: Boolean;
+    FLongerBars: string;
+    FLongerPeriods: TArray<TStockPeriod>;
     FAlerts: TStockAlerts;
     { 지표 알림의 기준을 잡은 봉의 모양과 기간. 달라지면 다시 잡는다 }
     FAlertBasis: string;
@@ -215,6 +218,8 @@ type
     FLastTickUp: Boolean;
     FOverAt: Int64;
     FCompares: TArray<TStockCompare>;
+    procedure SetLongerBars(const AValue: string);
+    procedure PaintLongerBars(const ACanvas: TCanvasBase);
     procedure BaseAlerts;
     function SeriesOf(const AIndicator, AOutput: string; out AValues: TArray<Double>): Boolean;
     function AlertMeets(AAlert: TStockAlert; out AIsKnown: Boolean): Boolean;
@@ -489,6 +494,9 @@ type
     property SwingPercent: Double read FSwingPercent write SetSwingPercent;
     property Colors: TStockColors read FColors write FColors;
     property BarStyle: TStockBarStyle read FBarStyle write FBarStyle;
+    /// <summary>봉 뒤에 겹쳐 그릴 더 긴 기간의 봉. 쉼표로 나눈다(<c>5m, 1h</c>). 비면 없다.</summary>
+    /// <remarks>읽지 못하면 EArgumentException. 지금 보는 봉보다 길지 않은 기간과 시간을 버린 봉에서는 그려지지 않는다.</remarks>
+    property LongerBars: string read FLongerBars write SetLongerBars;
     /// <summary>값의 형식(<c>#,##0.00</c>). 비면(기본) 봉의 값에서 정한다.</summary>
     property PriceFormat: string read FPriceFormat write FPriceFormat;
     property FontSize: Single read FFontSize write FFontSize;
@@ -538,7 +546,6 @@ uses
   System.ObjectJson,
   Charting.Panes,
   Charting.Candles,
-  Stock.Periods,
   Stock.Settings;
 {$ENDREGION}
 
@@ -2063,6 +2070,83 @@ begin
         end;
       end;
     end;
+  end;
+end;
+
+procedure TStockScene.SetLongerBars(const AValue: string);
+begin
+  FLongerPeriods := TStockPeriod.ParseList(AValue);
+  FLongerBars := AValue;
+end;
+
+{ 더 긴 기간의 봉: 그 기간이 덮는 봉들의 폭만큼 넓은 봉을 뒤에 옅게. 몸통이 가장 긴 것부터 그려 짧은 것이 위에 온다 }
+procedure TStockScene.PaintLongerBars(const ACanvas: TCanvasBase);
+begin
+  if (FLongerPeriods = nil) or (Length(FPanes) = 0) or (FPanes[0].Id <> PRICE_PANE) or (FShown.Count = 0) or
+    (FKind in STOCK_TIMELESS_KINDS) then
+  begin
+    Exit;
+  end;
+
+  var LMap := FPanes[0].Map;
+  var LFrom := Max(0, Floor(FFirst) - 1);
+  var LTo := Min(FShown.Count - 1, Ceil(FFirst + FVisible) + 1);
+  ACanvas.PushClip(LMap.Plot);
+  try
+    for var LAt := High(FLongerPeriods) downto 0 do
+    begin
+      var LPeriod := FLongerPeriods[LAt];
+      var LIndex := LFrom;
+      if LIndex > LTo then
+      begin
+        Break;
+      end;
+
+      // 왼쪽 끝에 걸친 봉은 보이지 않는 데서 시작한다
+      var LKey := TStockPeriods.StartOf(FShown[LIndex].Time, LPeriod.Frame, LPeriod.Count);
+      while (LIndex > 0) and (TStockPeriods.StartOf(FShown[LIndex - 1].Time, LPeriod.Frame, LPeriod.Count) = LKey) do
+      begin
+        Dec(LIndex);
+      end;
+
+      while LIndex <= LTo do
+      begin
+        LKey := TStockPeriods.StartOf(FShown[LIndex].Time, LPeriod.Frame, LPeriod.Count);
+        var LStart := LIndex;
+        var LBar := FShown[LIndex];
+        Inc(LIndex);
+        while (LIndex < FShown.Count) and (TStockPeriods.StartOf(FShown[LIndex].Time, LPeriod.Frame, LPeriod.Count) = LKey) do
+        begin
+          LBar.High := Max(LBar.High, FShown[LIndex].High);
+          LBar.Low := Min(LBar.Low, FShown[LIndex].Low);
+          LBar.Close := FShown[LIndex].Close;
+          Inc(LIndex);
+        end;
+
+        // 봉 하나뿐이면 앞의 봉과 같은 그림이다
+        if LIndex - LStart < 2 then
+        begin
+          Continue;
+        end;
+
+        var LInk := LineInk(if LBar.Close >= LBar.Open then FColors.UpColor else FColors.DownColor);
+        var LBody := TRectF.Create(LMap.X(LStart) - LMap.Pitch / 2 + 0.5, LMap.Y(Max(LBar.Open, LBar.Close)),
+          LMap.X(LIndex - 1) + LMap.Pitch / 2 - 0.5, LMap.Y(Min(LBar.Open, LBar.Close)));
+        if LBody.Height < 1 then
+        begin
+          LBody.Bottom := LBody.Top + 1;
+        end;
+
+        var LMiddle := (LBody.Left + LBody.Right) / 2;
+        var LWick := EnsureRange(LBody.Width / 12, 1, 4) / 2;
+        ACanvas.FillRect(TRectF.Create(LMiddle - LWick, LMap.Y(LBar.High), LMiddle + LWick, LBody.Top), LInk.WithAlphaF(0.35));
+        ACanvas.FillRect(TRectF.Create(LMiddle - LWick, LBody.Bottom, LMiddle + LWick, LMap.Y(LBar.Low)), LInk.WithAlphaF(0.35));
+        ACanvas.FillRect(LBody, LInk.WithAlphaF(0.13));
+        ACanvas.StrokeRect(LBody, LInk.WithAlphaF(0.45), 1);
+      end;
+    end;
+  finally
+    ACanvas.PopClip;
   end;
 end;
 
@@ -4301,6 +4385,7 @@ begin
   end;
 
   PaintSession(ACanvas);
+  PaintLongerBars(ACanvas);
   PaintAutoLevels(ACanvas);
   PaintAutoTrends(ACanvas);
   PaintPriceLines(ACanvas, AArea);
