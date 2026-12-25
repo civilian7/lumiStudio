@@ -28,6 +28,7 @@ uses
   Stock.Map,
   Stock.Indicators.Types,
   Stock.Indicators,
+  Stock.Alerts,
   Stock.Drawings,
   Stock.Scene,
   Vcl.StockChart,
@@ -76,6 +77,7 @@ type
     procedure SettingsComeBack;
     procedure TheControlsSettingsAsJson;
     procedure TheMenuFitsThePlace;
+    procedure AlertsRingOnce;
     procedure OldSettingsAreStillRead;
     procedure WhatCouldNotBeRead;
     procedure VolumeIsSharedOverItsPrices;
@@ -900,6 +902,106 @@ begin
   Result.SaveToSvg(TPath.Combine(TPath.GetTempPath, 'lumi-stock-test.svg'));
 end;
 
+type
+  TAlertLog = class
+    Hits: TArray<string>;
+    procedure Note(ASender: TObject; const AHit: TStockAlertHit);
+  end;
+
+procedure TAlertLog.Note(ASender: TObject; const AHit: TStockAlertHit);
+begin
+  Hits := Hits + [AHit.Alert.Text];
+end;
+
+procedure TStockChartTests.AlertsRingOnce;
+begin
+  var LForm := TForm.CreateNew(nil);
+  var LLog := TAlertLog.Create;
+  try
+    var LChart := TStockChart.Create(LForm);
+    LChart.OnAlert := LLog.Note;
+    { minutes; the last one has been as high as 120 and is at 100 }
+    LChart.Bars.SetData([TStockBar.Make(20250303090000, 100, 100, 100, 100, 1), TStockBar.Make(20250303090100, 100, 120, 80, 100, 1)]);
+    var LUpper := LChart.AddAlert(110, 'up');
+    var LLower := LChart.AddAlert(90, 'down');
+    AssertTrue('the side', (LUpper.Op = saoAbove) and (LLower.Op = saoBelow));
+
+    var LTime := EncodeDate(2025, 3, 3) + EncodeTime(9, 1, 30, 0);
+    LChart.AddTick(LTime, 105);
+    AssertEquals('what the bar saw before is not counted', 0, Length(LLog.Hits));
+    LChart.AddTick(LTime, 110);
+    LChart.AddTick(LTime, 115);
+    AssertEquals('once', 'up', string.Join(',', LLog.Hits));
+    AssertEquals('the bar stands out', 1, Length(LChart.Scene.Highlights));
+    LChart.RearmAlert(LUpper);
+    LChart.AddTick(LTime, 112);
+    AssertEquals('again once armed', 'up,up', string.Join(',', LLog.Hits));
+
+    { a whole bar at a time: a low passed inside the new one counts }
+    LChart.Bars.Append(TStockBar.Make(20250303090200, 100, 101, 89, 100, 1));
+    AssertEquals('the low of a later bar', 'up,up,down', string.Join(',', LLog.Hits));
+
+    { other bars altogether ring nothing }
+    LChart.RearmAlert(LUpper);
+    LChart.Bars.SetData([TStockBar.Make(20250304090000, 200, 200, 200, 200, 1)]);
+    AssertEquals('not by new data', 3, Length(LLog.Hits));
+
+    { an indicator: a moving average of three, over 100 already }
+    LLog.Hits := nil;
+    LChart.ClearAlerts;
+    LChart.Bars.SetData(Sample(60));
+    LChart.Indicators.Add('RSI').SetParam('period', 5);
+    LChart.Changed;
+    LChart.AddIndicatorAlert('RSI', '', saoAbove, 0, '', 'always');
+    LChart.AddIndicatorAlert('RSI', 'RSI', saoCrossDown, 50, '', 'low');
+    var LLast := LChart.Bars[59];
+    LChart.Bars.UpdateLast(LLast);
+    AssertEquals('true already: not on this bar', 0, Length(LLog.Hits));
+    var LNext := TStockPeriods.StartOf(StockTime(StockDate(LLast.Time) + 1), stfDay);
+    LChart.Bars.Append(TStockBar.Make(LNext, LLast.Close, LLast.Close * 2, LLast.Close, LLast.Close * 2, 1));
+    LChart.Bars.UpdateLast(TStockBar.Make(LNext, LLast.Close, LLast.Close * 2, LLast.Close, LLast.Close * 2, 1));
+    AssertEquals('once a bar', 'always', string.Join(',', LLog.Hits));
+    LNext := TStockPeriods.StartOf(StockTime(StockDate(LNext) + 1), stfDay);
+    LChart.Bars.Append(TStockBar.Make(LNext, LLast.Close, LLast.Close, LLast.Close * 0.01, LLast.Close * 0.01, 1));
+    AssertEquals('the cross', 'always,always,low', string.Join(',', LLog.Hits));
+
+    var LRefused := 0;
+    try
+      LChart.AddIndicatorAlert('RSI', 'Signal', saoAbove, 1);
+    except
+      on EArgumentException do
+      begin
+        Inc(LRefused);
+      end;
+    end;
+
+    try
+      LChart.AddIndicatorAlert('Nothing', '', saoAbove, 1);
+    except
+      on EArgumentException do
+      begin
+        Inc(LRefused);
+      end;
+    end;
+
+    AssertEquals('wrong names are refused', 2, LRefused);
+
+    { kept with the settings }
+    LChart.AddAlert(LLast.Close * 3, 'far').Triggered := True;
+    var LJson := LChart.SettingsToJson;
+    LChart.ClearAlerts;
+    AssertEquals('read back', 0, Length(LChart.LoadSettings(LJson)));
+    AssertEquals('all of them', 3, LChart.Alerts.Count);
+    AssertTrue('as they were', LChart.Alerts[2].Triggered and LChart.Alerts[2].IsPrice and (LChart.Alerts[1].Op = saoCrossDown) and
+      (LChart.Alerts[1].Value = 50));
+    AssertEquals('a wrong one is told', 1, Length(LChart.LoadSettings('{"alerts":[{"price":5,"op":"crossUp"},{"price":5,"op":"above"}]}')));
+    AssertEquals('the right one is in', 1, LChart.Alerts.Count);
+  finally
+    LLog.Free;
+    LForm.Free;
+  end;
+end;
+
 procedure TStockChartTests.TheMenuFitsThePlace;
 var
   LChart: TStockChart;
@@ -956,6 +1058,14 @@ begin
     AssertFalse('on the line', Has('AddLine'));
     ClickItem('RemoveLine');
     AssertEquals('no line', 0, Length(LChart.Scene.PriceLines));
+
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    ClickItem('AddAlert');
+    AssertEquals('an alert', 1, LChart.Alerts.Count);
+    TStockMenu.Fill(LChart, LMenu, TPointF.Create(LAt.X, LMap.Y(LChart.Alerts[0].Value)), True);
+    AssertFalse('it has not rung', Has('RearmAlert'));
+    ClickItem('RemoveAlert');
+    AssertEquals('no alert', 0, LChart.Alerts.Count);
 
     { the bar }
     TStockMenu.Fill(LChart, LMenu, LAt, True);

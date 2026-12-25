@@ -23,6 +23,7 @@ uses
   Stock.Indicators.Types,
   Stock.Indicators,
   Stock.Drawings,
+  Stock.Alerts,
   Stock.Levels;
 {$ENDREGION}
 
@@ -197,6 +198,9 @@ type
     FAsks, FBids: TStockBookLevels;
     FHighlights: TArray<TStockHighlight>;
     FShowLastChange: Boolean;
+    FAlerts: TStockAlerts;
+    { 지표 알림의 기준을 잡은 봉의 모양과 기간. 달라지면 다시 잡는다 }
+    FAlertBasis: string;
     FShowAutoLevels: Boolean;
     FLevelParams: TStockLevelParams;
     FShowAutoTrends: Boolean;
@@ -211,6 +215,10 @@ type
     FLastTickUp: Boolean;
     FOverAt: Int64;
     FCompares: TArray<TStockCompare>;
+    procedure BaseAlerts;
+    function SeriesOf(const AIndicator, AOutput: string; out AValues: TArray<Double>): Boolean;
+    function AlertMeets(AAlert: TStockAlert; out AIsKnown: Boolean): Boolean;
+    procedure PaintAlerts(const ACanvas: TCanvasBase; const AArea: TRectF);
     procedure AlignCompares;
     function CompareBase(const ACompare: TStockCompare): Integer;
     function CompareColor(AIndex: Integer): TColor;
@@ -409,6 +417,29 @@ type
     /// <summary>가격선을 다른 값으로 옮긴다. 번호가 없으면 아무 일도 없다.</summary>
     procedure MovePriceLine(AIndex: Integer; APrice: Double);
     procedure RemovePriceLine(AIndex: Integer);
+
+    /// <summary>가격 알림을 건다. 체결가(마지막 봉의 종가)가 닿으면 한 번 울리고, RearmAlert 할 때까지 쉰다.</summary>
+    /// <param name="AOp">saoAbove(이상)나 saoBelow(이하). 다른 것이면 EArgumentException.</param>
+    function AddAlert(APrice: Double; AOp: TStockAlertOp; const AText: string = ''): TStockAlert;
+    /// <summary>지표 알림을 건다. 조건에 맞는 봉마다 한 번 울린다. 걸 때 이미 맞아 있던 봉에서는 울리지 않는다.</summary>
+    /// <param name="AIndicator">지표의 이름. 없는 이름이면 EArgumentException.</param>
+    /// <param name="AOutput">지표의 어느 값인지. 비면 첫째 것. 차트에 그 지표가 있는데 이 값이 없으면 EArgumentException.</param>
+    /// <param name="AOther">교차에서 AValue 대신 견줄 같은 지표의 다른 값.</param>
+    /// <remarks>주의: 그 지표가 차트에 있어야 판정한다. 같은 지표가 여럿이면 첫째 것을 본다.</remarks>
+    function AddIndicatorAlert(const AIndicator, AOutput: string; AOp: TStockAlertOp; AValue: Double; const AOther: string = '';
+      const AText: string = ''): TStockAlert;
+    /// <summary>울린 가격 알림을 다시 건다.</summary>
+    procedure RearmAlert(AAlert: TStockAlert);
+    /// <summary>자리에 있는 가격 알림. 없으면 nil.</summary>
+    function AlertAt(AX, AY: Single): TStockAlert;
+    /// <summary>알림의 조건을 사람이 읽는 글로.</summary>
+    function AlertText(AAlert: TStockAlert): string;
+    /// <summary>마지막 봉으로 판정해 이번에 울린 것을 돌려준다. 마지막 봉이 바뀔 때마다 부른다 — TStockChart 는 스스로 부른다.</summary>
+    function CheckAlerts: TArray<TStockAlertHit>;
+    /// <summary>봉을 통째로 바꾼 뒤에 부른다: 지금의 봉에서 이미 맞아 있는 것은 울리지 않게 기준을 다시 잡는다.</summary>
+    procedure ResetAlerts;
+    /// <summary>걸어 둔 알림. 지우려면 Remove 나 Clear.</summary>
+    property Alerts: TStockAlerts read FAlerts;
     /// <summary>
     ///   견줄 종목을 더한다. 그 종가를 선으로 가격 위에 겹치는데, 보이는 첫 봉에서 두 종목의 값이 같도록 맞춘다 —
     ///   그래서 선이 봉보다 위에 있으면 그동안 더 올랐다는 뜻이다. 영역의 이름 줄에는 그 첫 봉부터의 등락률을 적는다.
@@ -493,6 +524,8 @@ const
     'candle', 'bar', 'hlcBar', 'heikinAshi', 'line', 'area', 'renko', 'lineBreak', 'envelope',
     'equiVolume', 'candleVolume', 'flow', 'scatter', 'mesh', 'swing', 'zigZag', 'kagi', 'pointFigure');
   /// <summary>시간을 버리고 봉을 새로 만드는 모양.</summary>
+  { 알림의 색(주황) }
+  STOCK_ALERT_COLOR = TColor($001A7FE0);
   STOCK_TIMELESS_KINDS = [sckRenko, sckLineBreak, sckKagi, sckPointFigure];
   STOCK_MARK_KIND_NAMES: array[TStockMarkKind] of string = ('buy', 'sell', 'note');
   STOCK_FRAME_NAMES: array[TStockTimeFrame] of string = ('', 'second', 'minute', 'day', 'week', 'month', 'year');
@@ -526,9 +559,14 @@ resourcestring
   SStockSessionClose = '정규장 종가';
   SStockUpperLimit = '상한가';
   SStockLowerLimit = '하한가';
+  SStockAlert = '알림';
+  SStockAlertAboveFmt = '%s 이상';
+  SStockAlertBelowFmt = '%s 이하';
+  SStockAlertCrossUpFmt = '%s 상향 교차';
+  SStockAlertCrossDownFmt = '%s 하향 교차';
 
 var
-  SceneResStrings: array[0..15] of TResStringItem;
+  SceneResStrings: array[0..20] of TResStringItem;
 
 const
   PRICE_PANE = 0;
@@ -557,6 +595,7 @@ begin
   FLastTickPrice := NaN;
   FLastTickUp := True;
   FDrawings := TStockDrawings.Create;
+  FAlerts := TStockAlerts.Create;
   FIndicators := TStockIndicatorManager.Create;
   FReversalBoxes := 3;
   FSwingPercent := 5;
@@ -577,6 +616,7 @@ begin
   FShapes.Free;
   FHeights.Free;
   FIndicators.Free;
+  FAlerts.Free;
   FDrawings.Free;
   FShown.Free;
   FBars.Free;
@@ -2689,7 +2729,8 @@ begin
   begin
     ACanvas.SetFont(FColors.FontName, FFontSize);
     var LSize := ACanvas.MeasureText(AText);
-    var LTextY := if LY - LSize.Height - 1 >= LMap.Plot.Top then LY - LSize.Height - 1 else LY + 1;
+    // 영역의 맨 윗줄은 시고저종의 자리다: 거기 걸리면 선 아래에 적는다
+    var LTextY := if LY - LSize.Height - 1 >= LMap.Plot.Top + LSize.Height + 6 then LY - LSize.Height - 1 else LY + 1;
     ACanvas.DrawText(AText, LMap.Plot.Left + 6, LTextY, AInk);
   end;
 
@@ -2718,6 +2759,272 @@ begin
     PaintPriceLine(ACanvas, AArea, LLine.Price, LLine.Text, LineInk(if LLine.Color = clNone then FColors.TextColor else LLine.Color));
   end;
 end;
+
+{$REGION '알림'}
+function TStockScene.AddAlert(APrice: Double; AOp: TStockAlertOp; const AText: string): TStockAlert;
+begin
+  if not (AOp in [saoAbove, saoBelow]) or IsNan(APrice) or IsInfinite(APrice) or (APrice <= 0) then
+  begin
+    raise EArgumentException.Create('TStockScene.AddAlert: a price above 0, and saoAbove or saoBelow');
+  end;
+
+  Result := TStockAlert.Create;
+  Result.Value := APrice;
+  Result.Op := AOp;
+  Result.Text := AText;
+  FAlerts.Add(Result);
+  RearmAlert(Result);
+end;
+
+function TStockScene.AddIndicatorAlert(const AIndicator, AOutput: string; AOp: TStockAlertOp; AValue: Double;
+  const AOther, AText: string): TStockAlert;
+begin
+  var LDef: TStockIndicatorDef;
+  if not FIndicators.TryGetDef(AIndicator, LDef) then
+  begin
+    raise EArgumentException.CreateFmt('TStockScene.AddIndicatorAlert: unknown indicator "%s"', [AIndicator]);
+  end;
+
+  // 차트에 있는 지표이면 값의 이름도 본다: 틀린 이름은 영영 울리지 않는다
+  Refresh;
+  var LValues: TArray<Double>;
+  if SeriesOf(AIndicator, '', LValues) then
+  begin
+    for var LName in [AOutput, AOther] do
+    begin
+      if not SeriesOf(AIndicator, LName, LValues) then
+      begin
+        raise EArgumentException.CreateFmt('TStockScene.AddIndicatorAlert: %s has no output "%s"', [AIndicator, LName]);
+      end;
+    end;
+  end;
+
+  Result := TStockAlert.Create;
+  Result.Indicator := AIndicator;
+  Result.Output := AOutput;
+  Result.Other := AOther;
+  Result.Op := AOp;
+  Result.Value := AValue;
+  Result.Text := AText;
+  FAlerts.Add(Result);
+  BaseAlerts;
+end;
+
+procedure TStockScene.RearmAlert(AAlert: TStockAlert);
+begin
+  AAlert.Triggered := False;
+  AAlert.ArmedBar := if FBars.Count > 0 then FBars[FBars.Count - 1].Time else 0;
+end;
+
+function TStockScene.AlertAt(AX, AY: Single): TStockAlert;
+const
+  REACH = 4;
+begin
+  Result := nil;
+  if (Length(FPanes) = 0) or not FPanes[0].Map.Plot.Contains(TPointF.Create(AX, AY)) then
+  begin
+    Exit;
+  end;
+
+  var LNearest: Single := REACH;
+  for var LAlert in FAlerts do
+  begin
+    if LAlert.IsPrice and (Abs(FPanes[0].Map.Y(LAlert.Value) - AY) < LNearest) then
+    begin
+      LNearest := Abs(FPanes[0].Map.Y(LAlert.Value) - AY);
+      Result := LAlert;
+    end;
+  end;
+end;
+
+function TStockScene.AlertText(AAlert: TStockAlert): string;
+begin
+  var LAgainst := if AAlert.IsPrice then PriceText(AAlert.Value)
+    else if AAlert.Other <> '' then AAlert.Other else FormatFloat('0.######', AAlert.Value);
+  case AAlert.Op of
+    saoAbove: Result := Format(SStockAlertAboveFmt, [LAgainst]);
+    saoBelow: Result := Format(SStockAlertBelowFmt, [LAgainst]);
+    saoCrossUp: Result := Format(SStockAlertCrossUpFmt, [LAgainst]);
+  else
+    Result := Format(SStockAlertCrossDownFmt, [LAgainst]);
+  end;
+
+  if AAlert.IsPrice then
+  begin
+    Exit;
+  end;
+
+  var LSubject := AAlert.Indicator;
+  if (AAlert.Output <> '') and not SameText(AAlert.Output, AAlert.Indicator) then
+  begin
+    LSubject := LSubject + ' ' + AAlert.Output;
+  end;
+
+  Result := LSubject + ' ' + Result;
+end;
+
+function TStockScene.SeriesOf(const AIndicator, AOutput: string; out AValues: TArray<Double>): Boolean;
+begin
+  AValues := nil;
+  for var LIndicator in FIndicators.Instances do
+  begin
+    if not SameText(LIndicator.IndicatorType, AIndicator) then
+    begin
+      Continue;
+    end;
+
+    for var LSeries in LIndicator.Series do
+    begin
+      if (AOutput = '') or SameText(LSeries.Name, AOutput) then
+      begin
+        AValues := LSeries.Values;
+        Exit(AValues <> nil);
+      end;
+    end;
+
+    Exit(False);
+  end;
+
+  Result := False;
+end;
+
+function TStockScene.AlertMeets(AAlert: TStockAlert; out AIsKnown: Boolean): Boolean;
+begin
+  var LValues, LOthers: TArray<Double>;
+  LOthers := nil;
+  AIsKnown := (FShown.Count > 0) and SeriesOf(AAlert.Indicator, AAlert.Output, LValues) and
+    ((AAlert.Other = '') or SeriesOf(AAlert.Indicator, AAlert.Other, LOthers));
+  Result := AIsKnown and AAlert.Meets(LValues, LOthers, FShown.Count - 1);
+end;
+
+{ 아직 기준을 잡지 않은 지표 알림: 지금 맞아 있으면 이 봉에서는 이미 울린 것으로 친다 }
+procedure TStockScene.BaseAlerts;
+begin
+  var LBasis := Format('%d/%d/%d', [Ord(FFrame), FFrameCount, Ord(FKind)]);
+  var LIsOther := LBasis <> FAlertBasis;
+  FAlertBasis := LBasis;
+  for var LAlert in FAlerts do
+  begin
+    if LAlert.IsPrice or (LAlert.IsBased and not LIsOther) then
+    begin
+      Continue;
+    end;
+
+    Refresh;
+    var LIsKnown: Boolean;
+    LAlert.LastBar := if AlertMeets(LAlert, LIsKnown) then FShown[FShown.Count - 1].Time else 0;
+    LAlert.IsBased := LIsKnown;
+  end;
+end;
+
+procedure TStockScene.ResetAlerts;
+begin
+  for var LAlert in FAlerts do
+  begin
+    LAlert.IsBased := False;
+    LAlert.ArmedBar := if FBars.Count > 0 then FBars[FBars.Count - 1].Time else 0;
+  end;
+
+  BaseAlerts;
+end;
+
+function TStockScene.CheckAlerts: TArray<TStockAlertHit>;
+
+  procedure AddHit(AAlert: TStockAlert; ATime: Int64; APrice: Double);
+  begin
+    var LHit: TStockAlertHit;
+    LHit.Alert := AAlert;
+    LHit.Time := ATime;
+    LHit.Price := APrice;
+    LHit.Text := AlertText(AAlert);
+    if AAlert.Text <> '' then
+    begin
+      LHit.Text := LHit.Text + ' — ' + AAlert.Text;
+    end;
+
+    Result := Result + [LHit];
+  end;
+
+begin
+  Result := nil;
+  if (FAlerts.Count = 0) or (FBars.Count = 0) then
+  begin
+    Exit;
+  end;
+
+  BaseAlerts;
+  var LBar := FBars[FBars.Count - 1];
+  for var LAlert in FAlerts do
+  begin
+    if not LAlert.Active then
+    begin
+      Continue;
+    end;
+
+    if not LAlert.IsPrice then
+    begin
+      Refresh;
+      var LIsKnown: Boolean;
+      if AlertMeets(LAlert, LIsKnown) and (LAlert.LastBar <> FShown[FShown.Count - 1].Time) then
+      begin
+        LAlert.LastBar := FShown[FShown.Count - 1].Time;
+        AddHit(LAlert, LAlert.LastBar, LBar.Close);
+      end;
+
+      Continue;
+    end;
+
+    if LAlert.Triggered then
+    begin
+      Continue;
+    end;
+
+    // 건 뒤에 시작한 봉이면 고가와 저가도 본다: 체결을 하나씩 받지 않는 앱에서 봉 안에 스친 값을 놓치지 않는다
+    var LSeen := LBar.Close;
+    if LBar.Time > LAlert.ArmedBar then
+    begin
+      LSeen := if LAlert.Op = saoAbove then LBar.High else LBar.Low;
+    end;
+
+    if (LAlert.Op = saoAbove) and (LSeen >= LAlert.Value) or (LAlert.Op = saoBelow) and (LSeen <= LAlert.Value) then
+    begin
+      LAlert.Triggered := True;
+      AddHit(LAlert, LBar.Time, LSeen);
+    end;
+  end;
+end;
+
+procedure TStockScene.PaintAlerts(const ACanvas: TCanvasBase; const AArea: TRectF);
+begin
+  if Length(FPanes) = 0 then
+  begin
+    Exit;
+  end;
+
+  for var LAlert in FAlerts do
+  begin
+    if not LAlert.IsPrice then
+    begin
+      Continue;
+    end;
+
+    // 울렸거나 꺼 둔 것은 바탕 쪽으로 흐리게
+    var LInk := LineInk(STOCK_ALERT_COLOR);
+    if LAlert.Triggered or not LAlert.Active then
+    begin
+      LInk := LInk.Blend(Ink(FColors.Background), 0.55);
+    end;
+
+    var LText := SStockAlert + ': ' + AlertText(LAlert);
+    if LAlert.Text <> '' then
+    begin
+      LText := LText + ' — ' + LAlert.Text;
+    end;
+
+    PaintPriceLine(ACanvas, AArea, LAlert.Value, LText, LInk);
+  end;
+end;
+{$ENDREGION}
 
 procedure TStockScene.PaintLimitGauge(const ACanvas: TCanvasBase);
 const
@@ -3997,6 +4304,7 @@ begin
   PaintAutoLevels(ACanvas);
   PaintAutoTrends(ACanvas);
   PaintPriceLines(ACanvas, AArea);
+  PaintAlerts(ACanvas, AArea);
   PaintLastPrice(ACanvas, AArea);
   PaintLimitGauge(ACanvas);
 end;
@@ -4249,6 +4557,11 @@ initialization
   SceneResStrings[13].Res := @SStockSessionClose; SceneResStrings[13].Name := 'SStockSessionClose';
   SceneResStrings[14].Res := @SStockUpperLimit; SceneResStrings[14].Name := 'SStockUpperLimit';
   SceneResStrings[15].Res := @SStockLowerLimit; SceneResStrings[15].Name := 'SStockLowerLimit';
+  SceneResStrings[16].Res := @SStockAlert; SceneResStrings[16].Name := 'SStockAlert';
+  SceneResStrings[17].Res := @SStockAlertAboveFmt; SceneResStrings[17].Name := 'SStockAlertAboveFmt';
+  SceneResStrings[18].Res := @SStockAlertBelowFmt; SceneResStrings[18].Name := 'SStockAlertBelowFmt';
+  SceneResStrings[19].Res := @SStockAlertCrossUpFmt; SceneResStrings[19].Name := 'SStockAlertCrossUpFmt';
+  SceneResStrings[20].Res := @SStockAlertCrossDownFmt; SceneResStrings[20].Name := 'SStockAlertCrossDownFmt';
   RegisterLangStrings('Stock.Scene', SceneResStrings);
 
 finalization

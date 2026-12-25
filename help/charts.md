@@ -343,6 +343,26 @@ Stock.AddPriceLine(101688, '목표가', clRed);
 
 `MovablePriceLines`를 켜면 사용자가 가격선을 끌어 다른 값으로 옮길 수 있습니다. 선 위에서는 커서가 위아래 화살표로 바뀌고, 옮기고 떼면 `OnPriceLineMoved`가 선의 번호와 함께 납니다. 새 값은 `Scene.PriceLines[번호].Price`에 있습니다. 코드에서는 `Scene.PriceLineAt`, `MovePriceLine`, `RemovePriceLine`으로 찾고 옮기고 지웁니다.
 
+### 알림
+
+`AddAlert`는 가격 알림을 겁니다. 마지막 종가보다 높은 값이면 그 이상, 낮은 값이면 그 이하가 될 때 `OnAlert`가 납니다. `AddIndicatorAlert`는 차트에 있는 지표에 조건을 겁니다. 조건은 `saoAbove`, `saoBelow`, `saoCrossUp`, `saoCrossDown`이고 `Stock.Alerts`에 있습니다.
+
+```pascal
+Stock.AddAlert(101688, '목표가');
+Stock.AddIndicatorAlert('RSI', '', saoCrossDown, 30);
+Stock.AddIndicatorAlert('MACD', 'MACD', saoCrossUp, 0, 'Signal');
+Stock.OnAlert := StockAlert;
+
+procedure TMainForm.StockAlert(ASender: TObject; const AHit: TStockAlertHit);
+begin
+  StatusBar.SimpleText := AHit.Text;
+end;
+```
+
+가격 알림은 한 번 울리면 선이 흐려지고 `RearmAlert`를 부를 때까지 쉽니다. 지표 알림은 조건에 맞는 봉마다 한 번 울리며, 걸 때 이미 맞아 있던 봉에서는 울리지 않습니다. 울린 봉에는 고리가 10초 동안 깜박입니다. `HighlightAlerts`를 끄면 고리가 없어집니다. 소리나 메시지는 `OnAlert`에서 앱이 냅니다.
+
+판정은 `AddTick`, `Bars.Append`, `Bars.UpdateLast`로 마지막 봉이 바뀔 때 합니다. `Bars.SetData`로 봉을 통째로 바꿀 때에는 울리지 않습니다. 걸어 둔 알림은 `Alerts`에 있고 `SettingsToJson`에 함께 담깁니다. 오른쪽 단추 메뉴에서도 누른 값에 알림을 걸 수 있습니다.
+
 ### 다른 종목과 견주기
 
 `AddCompare`는 다른 종목의 봉을 받아 그 종가를 가격 위에 선으로 겹칩니다. 보이는 첫 봉에서 두 종목의 높이를 맞추므로, 선이 봉보다 위에 있으면 그동안 그 종목이 더 올랐다는 뜻입니다. 영역의 이름 줄에는 종목 이름과 그 첫 봉부터의 등락률이 적힙니다.

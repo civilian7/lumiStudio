@@ -43,7 +43,8 @@ uses
   Stock.Types,
   Stock.Map,
   Stock.Indicators.Types,
-  Stock.Drawings;
+  Stock.Drawings,
+  Stock.Alerts;
 {$ENDREGION}
 
 resourcestring
@@ -73,6 +74,9 @@ resourcestring
   SStockMenuDelete = '삭제';
   SStockMenuAddLineFmt = '%s에 선 긋기';
   SStockMenuRemoveLineFmt = '%s 선 지우기';
+  SStockMenuAddAlertFmt = '%s에 알림 걸기';
+  SStockMenuRearmAlert = '알림 다시 걸기';
+  SStockMenuRemoveAlert = '알림 지우기';
   SStockMenuHighlight = '이 봉 강조';
   SStockMenuUnhighlight = '이 봉 강조 지우기';
   SStockMenuRemoveFmt = '%s 지우기';
@@ -105,7 +109,7 @@ resourcestring
   SStockMenuSaveFilter = 'PNG 그림|*.png|SVG 그림|*.svg';
 
 var
-  MenuResStrings: array[0..55] of TResStringItem;
+  MenuResStrings: array[0..58] of TResStringItem;
 
 type
   TToggle = reference to procedure(AIsOn: Boolean);
@@ -248,8 +252,42 @@ end;
 
 {$REGION '누른 자리'}
 procedure AddPriceItems(AChart: TStockChart; AItems: TMenuPlace; const AAt: TPointF);
+
+  { 메뉴가 떠 있는 동안 사라졌으면 하지 않는다 }
+  procedure AddAlertWork(const AName, ACaption: string; AAlert: TStockAlert; AWork: TWork);
+  begin
+    AddWork(AItems, AName, ACaption,
+      procedure
+      begin
+        if AChart.Alerts.IndexOf(AAlert) >= 0 then
+        begin
+          AWork();
+        end;
+      end);
+  end;
+
 begin
   var LScene := AChart.Scene;
+  var LAlert := LScene.AlertAt(AAt.X, AAt.Y);
+  if LAlert <> nil then
+  begin
+    if LAlert.Triggered then
+    begin
+      AddAlertWork('RearmAlert', SStockMenuRearmAlert, LAlert,
+        procedure
+        begin
+          AChart.RearmAlert(LAlert);
+        end);
+    end;
+
+    AddAlertWork('RemoveAlert', SStockMenuRemoveAlert, LAlert,
+      procedure
+      begin
+        AChart.RemoveAlert(LAlert);
+      end);
+    Exit;
+  end;
+
   var LLine := LScene.PriceLineAt(AAt.X, AAt.Y);
   if LLine >= 0 then
   begin
@@ -271,6 +309,14 @@ begin
     begin
       AChart.AddPriceLine(LPrice);
     end);
+  if LPrice > 0 then
+  begin
+    AddWork(AItems, 'AddAlert', Format(SStockMenuAddAlertFmt, [LScene.PriceText(LPrice)]),
+      procedure
+      begin
+        AChart.AddAlert(LPrice);
+      end);
+  end;
 end;
 
 procedure AddBarItems(AChart: TStockChart; AItems: TMenuPlace; const AAt: TPointF);
@@ -757,6 +803,9 @@ initialization
   MenuResStrings[53].Res := @SStockMenuCopy; MenuResStrings[53].Name := 'SStockMenuCopy';
   MenuResStrings[54].Res := @SStockMenuSave; MenuResStrings[54].Name := 'SStockMenuSave';
   MenuResStrings[55].Res := @SStockMenuSaveFilter; MenuResStrings[55].Name := 'SStockMenuSaveFilter';
+  MenuResStrings[56].Res := @SStockMenuAddAlertFmt; MenuResStrings[56].Name := 'SStockMenuAddAlertFmt';
+  MenuResStrings[57].Res := @SStockMenuRearmAlert; MenuResStrings[57].Name := 'SStockMenuRearmAlert';
+  MenuResStrings[58].Res := @SStockMenuRemoveAlert; MenuResStrings[58].Name := 'SStockMenuRemoveAlert';
   RegisterLangStrings('Stock.Menu', MenuResStrings);
 
 finalization

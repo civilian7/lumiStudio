@@ -343,6 +343,26 @@ The profile and the extremes are counted from the bars in sight, so they change 
 
 With `MovablePriceLines` on, the user drags a price line to another price. The cursor turns into an up-and-down arrow over a line, and `OnPriceLineMoved` fires with the number of the line once it is let go; the new price is in `Scene.PriceLines[number].Price`. In code, `Scene.PriceLineAt`, `MovePriceLine` and `RemovePriceLine` find, move and remove a line.
 
+### Alerts
+
+`AddAlert` sets an alert on a price. A price above the last close rings when the stock is at or above it, one below when it is at or below, and `OnAlert` fires. `AddIndicatorAlert` puts a condition on an indicator that is on the chart. The conditions are `saoAbove`, `saoBelow`, `saoCrossUp` and `saoCrossDown`, declared in `Stock.Alerts`.
+
+```pascal
+Stock.AddAlert(101688, 'target');
+Stock.AddIndicatorAlert('RSI', '', saoCrossDown, 30);
+Stock.AddIndicatorAlert('MACD', 'MACD', saoCrossUp, 0, 'Signal');
+Stock.OnAlert := StockAlert;
+
+procedure TMainForm.StockAlert(ASender: TObject; const AHit: TStockAlertHit);
+begin
+  StatusBar.SimpleText := AHit.Text;
+end;
+```
+
+A price alert rings once; its line then fades, and it rests until `RearmAlert`. An indicator alert rings once for each bar that meets the condition, but not on a bar that met it already when the alert was set. A ring blinks around the bar for ten seconds; turn `HighlightAlerts` off to leave it out. Sounds and messages are up to the app, in `OnAlert`.
+
+The alerts are checked when the last bar changes, by `AddTick`, `Bars.Append` or `Bars.UpdateLast`. Nothing rings when `Bars.SetData` replaces all the bars. The alerts are in `Alerts`, and `SettingsToJson` keeps them. The right-click menu also sets one at the price clicked.
+
 ### Against another stock
 
 `AddCompare` takes the bars of another stock and draws its closes as a line over the prices. The two are brought to the same height at the first bar in sight, so a line above the bars means that the other one has gained more since. The legend of the pane tells its name and its change from that first bar.

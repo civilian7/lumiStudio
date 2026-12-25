@@ -27,6 +27,7 @@ uses
   Stock.Map,
   Stock.Indicators,
   Stock.Drawings,
+  Stock.Alerts,
   Stock.Scene,
   Stock.Levels;
 {$ENDREGION}
@@ -37,6 +38,9 @@ type
   TStockTickResult = (strIgnored, strUpdated, strAppended);
   /// <summary>가격선이 옮겨졌을 때. AIndex 는 Scene.PriceLines 의 번호.</summary>
   TStockPriceLineEvent = procedure(ASender: TObject; AIndex: Integer) of object;
+
+  /// <summary>알림이 울렸을 때. 소리나 메시지는 여기서 낸다.</summary>
+  TStockAlertEvent = procedure(ASender: TObject; const AHit: TStockAlertHit) of object;
 
   /// <summary>주식 차트. 휠로 넓히고 좁히며, 끌어서 옮긴다. 영역의 경계도 끈다.</summary>
   /// <remarks>글쇠: 왼쪽·오른쪽 옮기기, +·- 넓히고 좁히기, Home·End 처음과 끝, Delete 고른 도구 지우기, Esc 그만두기.</remarks>
@@ -73,6 +77,10 @@ type
     FIsOverLine: Boolean;
     FPlainCursor: TCursor;
     FOnPriceLineMoved: TStockPriceLineEvent;
+    FHighlightAlerts: Boolean;
+    FOnAlert: TStockAlertEvent;
+    procedure CheckAlerts;
+    function GetAlerts: TStockAlerts;
     procedure TakeThemeColors;
     function GetTickEffectMs: Integer;
     procedure SetTickEffectMs(AValue: Integer);
@@ -237,6 +245,19 @@ type
     /// <summary>값 하나를 가로지르는 선(매입가·목표가 따위)을 더한다. 이름은 왼쪽에, 값은 값축에 적힌다.</summary>
     procedure AddPriceLine(APrice: Double; const AText: string = ''; AColor: TColor = clNone);
     procedure ClearPriceLines;
+    /// <summary>가격 알림을 건다. 마지막 종가보다 높은 값이면 그 이상, 낮은 값이면 그 이하가 될 때 OnAlert 가 한 번 난다.
+    ///   쪽을 정하려면 Scene.AddAlert.</summary>
+    /// <remarks>울린 알림은 흐려진 채 남고, RearmAlert 하면 다시 듣는다. Bars.SetData 로 봉을 통째로 바꾼 때에는 판정하지 않는다.</remarks>
+    function AddAlert(APrice: Double; const AText: string = ''): TStockAlert;
+    /// <summary>지표 알림을 건다: <c>AddIndicatorAlert('RSI', '', saoCrossDown, 30)</c>. 조건에 맞는 봉마다 한 번 난다.</summary>
+    /// <param name="AOutput">지표의 어느 값인지(MACD 의 Signal 따위). 비면 첫째 것.</param>
+    /// <param name="AOther">교차에서 AValue 대신 견줄 같은 지표의 다른 값.</param>
+    /// <remarks>주의: 그 지표가 차트에 있어야 한다. 없는 지표나 값의 이름이면 EArgumentException.</remarks>
+    function AddIndicatorAlert(const AIndicator, AOutput: string; AOp: TStockAlertOp; AValue: Double; const AOther: string = '';
+      const AText: string = ''): TStockAlert;
+    procedure RearmAlert(AAlert: TStockAlert);
+    procedure RemoveAlert(AAlert: TStockAlert);
+    procedure ClearAlerts;
     /// <summary>견줄 종목을 더한다 — 종가를 선으로 가격 위에 겹치고, 보이는 첫 봉부터의 등락률을 이름 옆에 적는다.</summary>
     procedure AddCompare(const AName: string; const ABars: TStockBarArray; AColor: TColor = clNone);
     procedure ClearCompares;
@@ -304,6 +325,8 @@ type
     property Bars: TStockBars read GetBars;
     property Indicators: TStockIndicatorManager read GetIndicators;
     property Drawings: TStockDrawings read GetDrawings;
+    /// <summary>걸어 둔 알림. 값을 고쳤으면 Changed 를 부른다.</summary>
+    property Alerts: TStockAlerts read GetAlerts;
     /// <summary>고른 도구. 없으면 nil.</summary>
     property Selected: TStockDrawing read GetSelected write SetSelected;
     property IsDrawing: Boolean read FIsDrawing;
@@ -386,6 +409,9 @@ type
     ///   있으면 그쪽에 맡긴다. OnContextPopup 에서 Handled 를 True 로 하면 아무것도 뜨지 않는다.</para></remarks>
     property ChartMenu: Boolean read FChartMenu write FChartMenu default True;
 
+    /// <summary>알림이 울린 봉을 10초 동안 깜박이는 고리로 보일지(기본 켬). 하는 일이 더 필요하면 OnAlert 에서.</summary>
+    property HighlightAlerts: Boolean read FHighlightAlerts write FHighlightAlerts default True;
+
     property Align;
     property Anchors;
     property Constraints;
@@ -403,6 +429,9 @@ type
     property OnDrawn: TStockDrawingEvent read FOnDrawn write FOnDrawn;
     /// <summary>사용자가 가격선을 끌어 옮기고 뗐을 때. 새 값은 Scene.PriceLines[AIndex].Price.</summary>
     property OnPriceLineMoved: TStockPriceLineEvent read FOnPriceLineMoved write FOnPriceLineMoved;
+    /// <summary>알림이 울렸을 때(AddTick 이나 Bars 를 고치는 호출 안에서 난다). 한 번에 여럿이면 하나씩 난다.</summary>
+    /// <remarks>주의: 여기서 알림을 지우거나 더해도 된다. 봉을 고치면 그 안에서 다시 판정한다.</remarks>
+    property OnAlert: TStockAlertEvent read FOnAlert write FOnAlert;
     /// <summary>보이는 범위가 바뀐 뒤.</summary>
     property OnViewChanged: TNotifyEvent read FOnViewChanged write FOnViewChanged;
     property OnClick;
@@ -458,6 +487,7 @@ begin
   TabStop := True;
   FInteractive := True;
   FChartMenu := True;
+  FHighlightAlerts := True;
   FShowCrosshair := True;
   FShowTickEffect := True;
   FHeldLine := -1;
@@ -542,8 +572,71 @@ begin
   begin
     FScene.ClearTickEffects;
     FScene.ClearOrderBook;
+    FScene.ResetAlerts;
+  end
+  else if (AToIndex = Bars.Count - 1) and (AChange in [sbcAppend, sbcUpdate]) then
+  begin
+    CheckAlerts;
   end;
 
+  Invalidate;
+end;
+
+procedure TStockChart.CheckAlerts;
+begin
+  for var LHit in FScene.CheckAlerts do
+  begin
+    // 앞의 처리기가 지운 알림이면 알리지 않는다
+    if FScene.Alerts.IndexOf(LHit.Alert) < 0 then
+    begin
+      Continue;
+    end;
+
+    if FHighlightAlerts then
+    begin
+      HighlightBar(StockDate(LHit.Time), sheRing, STOCK_ALERT_COLOR, True, 10000);
+    end;
+
+    if Assigned(FOnAlert) then
+    begin
+      FOnAlert(Self, LHit);
+    end;
+  end;
+end;
+
+function TStockChart.GetAlerts: TStockAlerts;
+begin
+  Result := FScene.Alerts;
+end;
+
+function TStockChart.AddAlert(APrice: Double; const AText: string): TStockAlert;
+begin
+  var LIsBelow := (Bars.Count > 0) and (APrice < Bars[Bars.Count - 1].Close);
+  Result := FScene.AddAlert(APrice, if LIsBelow then saoBelow else saoAbove, AText);
+  Invalidate;
+end;
+
+function TStockChart.AddIndicatorAlert(const AIndicator, AOutput: string; AOp: TStockAlertOp; AValue: Double;
+  const AOther, AText: string): TStockAlert;
+begin
+  Result := FScene.AddIndicatorAlert(AIndicator, AOutput, AOp, AValue, AOther, AText);
+end;
+
+procedure TStockChart.RearmAlert(AAlert: TStockAlert);
+begin
+  FScene.RearmAlert(AAlert);
+  Invalidate;
+end;
+
+procedure TStockChart.RemoveAlert(AAlert: TStockAlert);
+begin
+  FScene.Alerts.Remove(AAlert);
+  Invalidate;
+end;
+
+procedure TStockChart.ClearAlerts;
+begin
+  FScene.Alerts.Clear;
   Invalidate;
 end;
 

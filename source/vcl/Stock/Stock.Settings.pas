@@ -52,6 +52,7 @@ uses
   Vcl.ObjectJsonTypes,
   Stock.Levels,
   Stock.Drawings,
+  Stock.Alerts,
   Stock.Indicators.Types,
   Stock.Indicators;
 {$ENDREGION}
@@ -171,6 +172,31 @@ begin
   if LIsAll or (AScene.Drawings.Count > 0) then
   begin
     AJson.A['drawings'] := AScene.Drawings.ToJson;
+  end;
+
+  if LIsAll or (AScene.Alerts.Count > 0) then
+  begin
+    var LItems := AJson.A['alerts'];
+    for var LAlert in AScene.Alerts do
+    begin
+      var LItem := LItems.AddObject;
+      if LAlert.IsPrice then
+      begin
+        LItem.F['price'] := LAlert.Value;
+        LItem.B['triggered'] := LAlert.Triggered;
+      end
+      else
+      begin
+        LItem.S['indicator'] := LAlert.Indicator;
+        LItem.S['output'] := LAlert.Output;
+        LItem.S['other'] := LAlert.Other;
+        LItem.F['value'] := LAlert.Value;
+      end;
+
+      LItem.S['op'] := STOCK_ALERT_OP_NAMES[LAlert.Op];
+      LItem.S['text'] := LAlert.Text;
+      LItem.B['active'] := LAlert.Active;
+    end;
   end;
 
   if LIsAll or AScene.Session.IsOn then
@@ -432,6 +458,65 @@ begin
   end;
 end;
 
+procedure ApplyAlert(AScene: TStockScene; AJson: TJsonObject; const APath: string; AIsCheck: Boolean;
+  var AProblems: TJsonProblems);
+begin
+  var LOp := IndexText(AJson.S['op'], STOCK_ALERT_OP_NAMES);
+  var LIsPrice := not AJson.Contains('indicator');
+  if (LOp < 0) or LIsPrice and (LOp > Ord(saoBelow)) then
+  begin
+    TStockSettings.AddProblem(AProblems, APath + '.op', jpBadValue, $'unknown condition "{AJson.S['op']}"',
+      if LIsPrice then 'above or below' else 'one of above, below, crossUp, crossDown');
+    Exit;
+  end;
+
+  var LKey := if LIsPrice then 'price' else 'value';
+  var LAt := AJson.IndexOf(LKey);
+  if LAt >= 0 then
+  begin
+    if not IsNumberAt(AJson, LAt, APath, AProblems) then
+    begin
+      Exit;
+    end;
+  end
+  else if LIsPrice or (AJson.S['other'] = '') then
+  begin
+    TStockSettings.AddProblem(AProblems, APath + '.' + LKey, jpBadValue, 'no ' + LKey, 'a number');
+    Exit;
+  end;
+
+  if LIsPrice and not (AJson.F['price'] > 0) then
+  begin
+    TStockSettings.AddProblem(AProblems, APath + '.price', jpBadValue, 'not above 0', 'a price');
+    Exit;
+  end;
+
+  var LDef: TStockIndicatorDef;
+  if not LIsPrice and not AScene.Indicators.TryGetDef(AJson.S['indicator'], LDef) then
+  begin
+    TStockSettings.AddProblem(AProblems, APath + '.indicator', jpBadValue, $'unknown indicator "{AJson.S['indicator']}"',
+      'an indicator''s name');
+    Exit;
+  end;
+
+  if AIsCheck then
+  begin
+    Exit;
+  end;
+
+  // 울린 표시까지 되살리므로 하나씩 채운다. 기준은 다 읽은 뒤에 잡는다
+  var LAlert := TStockAlert.Create;
+  LAlert.Op := TStockAlertOp(LOp);
+  LAlert.Value := if LAt >= 0 then AJson.F[LKey] else 0;
+  LAlert.Indicator := AJson.S['indicator'];
+  LAlert.Output := AJson.S['output'];
+  LAlert.Other := AJson.S['other'];
+  LAlert.Text := AJson.S['text'];
+  LAlert.Active := not AJson.Contains('active') or AJson.B['active'];
+  LAlert.Triggered := AJson.B['triggered'];
+  AScene.Alerts.Add(LAlert);
+end;
+
 type
   TApplyItem = procedure(AScene: TStockScene; AJson: TJsonObject; const APath: string; AIsCheck: Boolean;
     var AProblems: TJsonProblems);
@@ -487,10 +572,11 @@ end;
 class procedure TStockSettings.Apply(AScene: TStockScene; AJson: TJsonObject; AOptions: TObjectJsonOptions;
   var AProblems: TJsonProblems; var AHandledKeys: TArray<string>);
 const
-  KEYS: array[0..7] of string = (
-    'indicators', 'heights', 'priceLines', 'marks', 'drawings', 'session', 'levelParams', 'trendParams');
+  KEYS: array[0..8] of string = (
+    'indicators', 'heights', 'priceLines', 'marks', 'drawings', 'session', 'levelParams', 'trendParams',
+    'alerts');
   { 앞의 것 가운데 목록인 것 }
-  LISTS = [0, 2, 3, 4];
+  LISTS = [0, 2, 3, 4, 8];
 begin
   var LIsCheck := ojCheckOnly in AOptions;
   for var I := 0 to High(KEYS) do
@@ -576,12 +662,22 @@ begin
             AScene.TrendParams := LParams;
           end;
         end;
+      8:
+        begin
+          if not LIsCheck then
+          begin
+            AScene.Alerts.Clear;
+          end;
+
+          ApplyItems(AScene, AJson.A[LName], KEYS[I], LIsCheck, ApplyAlert, AProblems);
+        end;
     end;
   end;
 
   if not LIsCheck then
   begin
     AScene.Changed;
+    AScene.ResetAlerts;
   end;
 end;
 
