@@ -97,6 +97,8 @@ type
     procedure SetShowSessionShade(AValue: Boolean);
     function GetShowSessionPrices: Boolean;
     procedure SetShowSessionPrices(AValue: Boolean);
+    function GetShowLimitGauge: Boolean;
+    procedure SetShowLimitGauge(AValue: Boolean);
     function GetShowAutoTrends: Boolean;
     procedure SetShowAutoTrends(AValue: Boolean);
     function GetTrendParams: TStockLevelParams;
@@ -172,6 +174,14 @@ type
     ///   <para>주의: ShowTodayBar 가 켜져 있고 하루 안의 봉을 볼 때만 보인다. 받아 오는 일은 부르는 쪽의 몫이다.</para></remarks>
     procedure SetOrderBook(const AAsks, ABids: TStockBookLevels);
     procedure ClearOrderBook;
+    /// <summary>오늘의 상한가와 하한가를 넘긴다. 그 값이 보이는 범위에 들면 선이 그어지고, ShowLimitGauge 를 켜면 범위 밖이어도
+    ///   지금 값이 둘 사이의 어디인지 보인다.</summary>
+    /// <param name="AUpper">상한가. 0 이하이거나 NaN 이면 없는 것이다.</param>
+    /// <param name="ALower">하한가. 마찬가지.</param>
+    /// <remarks>값은 종목과 날마다 다르므로 부르는 쪽이 받아 온 것을 넘긴다(차트가 어림하지 않는다). 설정 JSON 에는 들지 않는다.
+    ///   <para>주의: 종목이나 날이 바뀌면 다시 넘기거나 ClearPriceLimits 로 지운다. 값축의 범위는 이 값에 맞춰 넓어지지 않는다.</para></remarks>
+    procedure SetPriceLimits(AUpper, ALower: Double);
+    procedure ClearPriceLimits;
     /// <summary>지금 그리는 봉에서 찾은 지지·저항선(값이 낮은 것부터). ShowAutoLevels 가 꺼져 있어도 찾는다.</summary>
     function AutoLevels: TArray<TStockLevel>;
     /// <summary>지지·저항을 찾는 조건: 꺾였다고 보는 되돌림, 같은 가격대로 묶는 거리, 닿아야 하는 횟수, 선의 수, 볼 봉의 수.</summary>
@@ -320,6 +330,10 @@ type
     property ShowSessionShade: Boolean read GetShowSessionShade write SetShowSessionShade default False;
     /// <summary>날마다 정규장의 시가와 종가에 가로선을 그을지(기본 끔). Session 이 정해져 있어야 한다.</summary>
     property ShowSessionPrices: Boolean read GetShowSessionPrices write SetShowSessionPrices default False;
+    /// <summary>지금 값이 상한가와 하한가 사이의 어디인지를 가격 영역의 오른쪽 위에 작은 막대로 보일지(기본 끔). 왼쪽 끝이
+    ///   상한가, 오른쪽 끝이 하한가이고 눈금은 앞 날의 종가다.</summary>
+    /// <remarks>주의: SetPriceLimits 로 두 값을 다 넘겨야 보인다. 주봉 이상으로 묶어 볼 때와 렌코·삼선전환에서는 보이지 않는다.</remarks>
+    property ShowLimitGauge: Boolean read GetShowLimitGauge write SetShowLimitGauge default False;
     /// <summary>AddTick 이 장 밖의 체결을 버릴지(기본 끔). Session 이 정해져 있어야 한다.</summary>
     property RegularOnly: Boolean read FRegularOnly write FRegularOnly default False;
     /// <summary>마우스가 봉 위에 있을 때 그 봉의 일시·시가·고가·저가·종가·등락·거래량을 상자로 보일지(기본 끔).</summary>
@@ -1412,6 +1426,29 @@ begin
   Changed;
 end;
 
+procedure TStockChart.SetPriceLimits(AUpper, ALower: Double);
+begin
+  FScene.SetPriceLimits(AUpper, ALower);
+  Invalidate;
+end;
+
+procedure TStockChart.ClearPriceLimits;
+begin
+  FScene.ClearPriceLimits;
+  Invalidate;
+end;
+
+function TStockChart.GetShowLimitGauge: Boolean;
+begin
+  Result := FScene.ShowLimitGauge;
+end;
+
+procedure TStockChart.SetShowLimitGauge(AValue: Boolean);
+begin
+  FScene.ShowLimitGauge := AValue;
+  Invalidate;
+end;
+
 function TStockChart.GetShowSessionPrices: Boolean;
 begin
   Result := FScene.ShowSessionPrices;
@@ -1937,6 +1974,7 @@ initialization
   TObjectJson.RegisterAlias(TStockChart, 'autoLevels', 'ShowAutoLevels');
   TObjectJson.RegisterAlias(TStockChart, 'autoTrends', 'ShowAutoTrends');
   TObjectJson.RegisterAlias(TStockChart, 'barTip', 'ShowBarTip');
+  TObjectJson.RegisterAlias(TStockChart, 'limitGauge', 'ShowLimitGauge');
   TObjectJson.RegisterAlias(TStockChart, 'profile', 'ShowVolumeProfile');
 
 finalization

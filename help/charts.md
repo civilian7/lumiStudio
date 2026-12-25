@@ -285,6 +285,7 @@ StockChart1.Bars.SetData(Bars);
 | `ShowAutoTrends` | 추세선을 스스로 찾아 그리기. 저점끼리 이은 지지선과 고점끼리 이은 저항선 가운데 아직 뚫리지 않고 가장 많이 닿은 것을 하나씩 긋습니다. 조건은 `TrendParams`, 찾은 선은 `AutoTrends` |
 | `Session` | 정규장의 시간. `TStockSession.Korea`(09:00~15:30)나 `TStockSession.Make(시, 분, 시, 분)`으로 줍니다. 정해 두면 등락률이 전날 장중 종가에 견주어지고, `AddTick`이 종가 단일가 체결을 마지막 장중 봉에 합칩니다. `ShowSessionShade`는 장 밖 봉의 뒤를 옅게 칠하고, `ShowSessionPrices`는 날마다 정규장 시가·종가에 선을 긋고, `RegularOnly`는 장 밖 체결을 버립니다 |
 | `ShowLastChange` | 현재가 꼬리표 옆에 등락률 적기. 분봉이면 전날 마지막 종가에, 일봉 이상이면 앞 봉의 종가에 견줍니다 |
+| `SetPriceLimits(상한가, 하한가)` | 오늘의 상한가와 하한가에 선 긋기. 값이 보이는 범위에 들 때만 그려집니다. `ShowLimitGauge`를 켜면 범위 밖이어도 지금 값이 둘 사이의 어디인지를 가격 영역 오른쪽 위에 막대로 보입니다. 값은 앱이 받아 와 넘기고, 종목이나 날이 바뀌면 다시 넘기거나 `ClearPriceLimits`로 지웁니다 |
 | `ShowBarTip` | 마우스가 봉 위에 있을 때 그 봉의 일시·시가·고가·저가·종가·등락·거래량을 상자로 보이기(십자선이 켜져 있어야 함) |
 | `HighlightBar(시각, 방법, 색, 깜박임, 지속 ms, 글자)` | 알림이나 신호가 난 봉을 눈에 띄게 하기. 방법은 테두리(`sheOutline`)·채움(`sheFill`)·봉 위의 동그란 표(`sheMarker`)·고리(`sheRing`). 지속 시간이 지나면 5초에 걸쳐 흐려지다 없어지고, 0이면 `RemoveHighlight`나 `ClearHighlights`로 지울 때까지 남습니다 |
 | `AddTick(시간, 가격, 거래량)` | 실시간 체결 하나를 더하기. 마지막 봉이 바뀌거나 새 봉이 생깁니다. 이미 지난 봉의 늦은 체결과 잘못된 값(가격 0 이하, 음수 거래량)은 버리며, 결과(`strIgnored`·`strUpdated`·`strAppended`)를 돌려줍니다. 체결의 수량은 마지막 봉 옆에서 떠오르며 사라집니다 — 앞 체결보다 오른 값이면 봉 위로, 내린 값이면 아래로(`ShowTickEffect`로 끄고 `TickEffectMs`로 시간을 정함) |

@@ -179,6 +179,8 @@ type
     FPriceLines: TArray<TStockPriceLine>;
     FTickEffects: TArray<TStockTickEffect>;
     FShowTodayBar: Boolean;
+    FUpperLimit, FLowerLimit: Double;
+    FShowLimitGauge: Boolean;
     FAsks, FBids: TStockBookLevels;
     FHighlights: TArray<TStockHighlight>;
     FShowLastChange: Boolean;
@@ -234,7 +236,9 @@ type
     procedure PaintProfile(const ACanvas: TCanvasBase; const AMap: TStockMap);
     procedure PaintExtremes(const ACanvas: TCanvasBase; const AMap: TStockMap);
     procedure PaintMarks(const ACanvas: TCanvasBase; const AMap: TStockMap);
+    procedure PaintPriceLine(const ACanvas: TCanvasBase; const AArea: TRectF; APrice: Double; const AText: string; const AInk: TColorArgb);
     procedure PaintPriceLines(const ACanvas: TCanvasBase; const AArea: TRectF);
+    procedure PaintLimitGauge(const ACanvas: TCanvasBase);
     procedure PaintAutoLevels(const ACanvas: TCanvasBase);
     procedure PaintAutoTrends(const ACanvas: TCanvasBase);
     procedure PaintSession(const ACanvas: TCanvasBase);
@@ -324,6 +328,14 @@ type
     ///   아닌 단계는 건너뛴다. 받아 오는 일은 부르는 쪽의 몫이다 — 새로 받을 때마다 다시 넘긴다.</remarks>
     procedure SetOrderBook(const AAsks, ABids: TStockBookLevels);
     procedure ClearOrderBook;
+    /// <summary>오늘의 상한가와 하한가를 넘긴다. 0 이하이거나 NaN 이면 그쪽은 없는 것이다. 선은 그 값이 보일 때만 그려진다.</summary>
+    procedure SetPriceLimits(AUpper, ALower: Double);
+    procedure ClearPriceLimits;
+    /// <summary>넘겨받은 상한가와 하한가. 없으면 0.</summary>
+    property UpperLimit: Double read FUpperLimit;
+    property LowerLimit: Double read FLowerLimit;
+    /// <summary>상한가와 하한가 사이의 어디에 있는지를 가격 영역의 오른쪽 위에 작은 막대로 보일지. 두 값이 다 있어야 한다.</summary>
+    property ShowLimitGauge: Boolean read FShowLimitGauge write FShowLimitGauge;
     /// <summary>호가 잔량 막대들이 놓인 자리. 그리지 않으면 비어 있다.</summary>
     function OrderBookBars: TArray<TStockBookBar>;
     /// <summary>앞서 넘긴 호가에서 달라진 합계 잔량. 달라지지 않았으면 마지막으로 달라진 값이 남는다.</summary>
@@ -479,9 +491,11 @@ resourcestring
   SStockTrend = '추세';
   SStockSessionOpen = '정규장 시가';
   SStockSessionClose = '정규장 종가';
+  SStockUpperLimit = '상한가';
+  SStockLowerLimit = '하한가';
 
 var
-  SceneResStrings: array[0..13] of TResStringItem;
+  SceneResStrings: array[0..15] of TResStringItem;
 
 const
   PRICE_PANE = 0;
@@ -2260,6 +2274,31 @@ begin
 end;
 
 { 값을 가로지르는 선: 끊긴 선, 왼쪽에 이름, 값축에 값 }
+procedure TStockScene.PaintPriceLine(const ACanvas: TCanvasBase; const AArea: TRectF; APrice: Double; const AText: string;
+  const AInk: TColorArgb);
+begin
+  var LMap := FPanes[0].Map;
+  var LY := LMap.Y(APrice);
+  if IsNan(APrice) or (LY < LMap.Plot.Top) or (LY > LMap.Plot.Bottom) then
+  begin
+    Exit;
+  end;
+
+  ACanvas.BeginPath;
+  ACanvas.MoveTo(LMap.Plot.Left, LY);
+  ACanvas.LineTo(LMap.Plot.Right, LY);
+  ACanvas.StrokePathDashed(AInk, 1, False);
+  if AText <> '' then
+  begin
+    ACanvas.SetFont(FColors.FontName, FFontSize);
+    var LSize := ACanvas.MeasureText(AText);
+    var LTextY := if LY - LSize.Height - 1 >= LMap.Plot.Top then LY - LSize.Height - 1 else LY + 1;
+    ACanvas.DrawText(AText, LMap.Plot.Left + 6, LTextY, AInk);
+  end;
+
+  PaintTag(ACanvas, FormatFloat(MaskOf, APrice), LMap.Plot.Right, LY, False, AArea, AInk);
+end;
+
 procedure TStockScene.PaintPriceLines(const ACanvas: TCanvasBase; const AArea: TRectF);
 begin
   if Length(FPanes) = 0 then
@@ -2267,30 +2306,119 @@ begin
     Exit;
   end;
 
-  var LMap := FPanes[0].Map;
+  if FUpperLimit > 0 then
+  begin
+    PaintPriceLine(ACanvas, AArea, FUpperLimit, SStockUpperLimit, LineInk(FColors.UpColor));
+  end;
+
+  if FLowerLimit > 0 then
+  begin
+    PaintPriceLine(ACanvas, AArea, FLowerLimit, SStockLowerLimit, LineInk(FColors.DownColor));
+  end;
+
   for var LLine in FPriceLines do
   begin
-    var LY := LMap.Y(LLine.Price);
-    if IsNan(LLine.Price) or (LY < LMap.Plot.Top) or (LY > LMap.Plot.Bottom) then
-    begin
-      Continue;
-    end;
-
-    var LInk := LineInk(if LLine.Color = clNone then FColors.TextColor else LLine.Color);
-    ACanvas.BeginPath;
-    ACanvas.MoveTo(LMap.Plot.Left, LY);
-    ACanvas.LineTo(LMap.Plot.Right, LY);
-    ACanvas.StrokePathDashed(LInk, 1, False);
-    if LLine.Text <> '' then
-    begin
-      ACanvas.SetFont(FColors.FontName, FFontSize);
-      var LSize := ACanvas.MeasureText(LLine.Text);
-      var LTextY := if LY - LSize.Height - 1 >= LMap.Plot.Top then LY - LSize.Height - 1 else LY + 1;
-      ACanvas.DrawText(LLine.Text, LMap.Plot.Left + 6, LTextY, LInk);
-    end;
-
-    PaintTag(ACanvas, FormatFloat(MaskOf, LLine.Price), LMap.Plot.Right, LY, False, AArea, LInk);
+    PaintPriceLine(ACanvas, AArea, LLine.Price, LLine.Text, LineInk(if LLine.Color = clNone then FColors.TextColor else LLine.Color));
   end;
+end;
+
+procedure TStockScene.PaintLimitGauge(const ACanvas: TCanvasBase);
+const
+  PAD = 6;
+  WIDEST = 80;
+  NARROWEST = 36;
+  { 막대의 두께의 반, 지금 값을 가리키는 마름모의 반 }
+  BAR_HALF = 2;
+  MARK_HALF = 5;
+begin
+  // 주봉 이상과 시간을 버린 봉에서는 앞 봉이 앞 날이 아니다
+  if not FShowLimitGauge or (FLowerLimit <= 0) or (FUpperLimit <= FLowerLimit) or (FShown.Count = 0) or
+    (Length(FPanes) = 0) or (FPanes[0].Id <> PRICE_PANE) or (FFrame in [stfWeek, stfMonth, stfYear]) or
+    (FKind in [sckRenko, sckLineBreak]) then
+  begin
+    Exit;
+  end;
+
+  // 오늘의 봉과 호가의 자리는 비켜 선다
+  var LPlot := FPanes[0].Map.Plot;
+  var LEdge := LPlot.Right;
+  var LSlot: TRectF;
+  var LCenter, LBody: Single;
+  if TodayBarPlace(LSlot, LCenter, LBody) then
+  begin
+    LEdge := LSlot.Left;
+  end;
+
+  ACanvas.SetFont(FColors.FontName, FFontSize - 1);
+  var LUpper := FormatFloat(MaskOf, FUpperLimit);
+  var LLower := FormatFloat(MaskOf, FLowerLimit);
+  var LUpperSize := ACanvas.MeasureText(LUpper);
+  var LLowerSize := ACanvas.MeasureText(LLower);
+  var LRow := LUpperSize.Height;
+  var LTexts := LUpperSize.Width + LLowerSize.Width + 4 * PAD;
+  var LTrack := Min(WIDEST, LEdge - LPlot.Left - 2 * PAD - LTexts);
+  var LHeight := 2 * LRow + 8;
+  if (LTrack < NARROWEST) or (LPlot.Height < LHeight + 26) then
+  begin
+    Exit;
+  end;
+
+  var LBox := TRectF.Create(LEdge - PAD - LTexts - LTrack, LPlot.Top + PAD, LEdge - PAD, LPlot.Top + PAD + LHeight);
+  ACanvas.FillRect(LBox, Ink(FColors.Background, 0.94));
+  ACanvas.StrokeRect(LBox, Ink(FColors.TextColor, 0.4), 1);
+
+  // 왼쪽이 상한가, 오른쪽이 하한가
+  var LUpInk := LineInk(FColors.UpColor);
+  var LDownInk := LineInk(FColors.DownColor);
+  var LTop := LBox.Top + 3;
+  var LMiddle := LTop + LRow / 2;
+  var LLeft := LBox.Left + PAD + LUpperSize.Width + PAD;
+  var LRight := LLeft + LTrack;
+  ACanvas.DrawText(LUpper, LBox.Left + PAD, LTop, LUpInk);
+  ACanvas.DrawText(LLower, LRight + PAD, LTop, LDownInk);
+
+  // 막대는 앞 날의 종가에서 색이 갈린다
+  var LSpan := FUpperLimit - FLowerLimit;
+  var LBase := LastBase;
+  var LHasBase := IsNumber(LBase) and (LBase > 0);
+  var LSplit := LRight;
+  if LHasBase then
+  begin
+    LSplit := LLeft + LTrack * EnsureRange((FUpperLimit - LBase) / LSpan, 0, 1);
+  end;
+
+  ACanvas.FillRect(TRectF.Create(LLeft, LMiddle - BAR_HALF, LSplit, LMiddle + BAR_HALF), LUpInk.WithAlphaF(0.7));
+  ACanvas.FillRect(TRectF.Create(LSplit, LMiddle - BAR_HALF, LRight, LMiddle + BAR_HALF), LDownInk.WithAlphaF(0.7));
+  if LHasBase then
+  begin
+    ACanvas.FillRect(TRectF.Create(LSplit - 0.5, LMiddle - MARK_HALF, LSplit + 0.5, LMiddle + MARK_HALF), Ink(FColors.TextColor));
+  end;
+
+  // 지금 값: 범위를 벗어나면 끝에 붙는다
+  var LPrice := FShown[FShown.Count - 1].Close;
+  var LAt := LLeft + LTrack * EnsureRange((FUpperLimit - LPrice) / LSpan, 0, 1);
+  var LInk := Ink(FColors.TextColor);
+  var LText := FormatFloat(MaskOf, LPrice);
+  if LHasBase then
+  begin
+    LText := LText + ' (' + FormatFloat('+0.00;-0.00;0.00', (LPrice - LBase) / LBase * 100) + '%)';
+    if LPrice <> LBase then
+    begin
+      LInk := if LPrice > LBase then LUpInk else LDownInk;
+    end;
+  end;
+
+  ACanvas.BeginPath;
+  ACanvas.MoveTo(LAt, LMiddle - MARK_HALF);
+  ACanvas.LineTo(LAt + MARK_HALF, LMiddle);
+  ACanvas.LineTo(LAt, LMiddle + MARK_HALF);
+  ACanvas.LineTo(LAt - MARK_HALF, LMiddle);
+  ACanvas.ClosePath;
+  ACanvas.FillPath(LInk);
+
+  var LWidth := ACanvas.MeasureText(LText).Width;
+  var LTextLeft := Max(LBox.Left + PAD, Min(LAt - LWidth / 2, LBox.Right - PAD - LWidth));
+  ACanvas.DrawText(LText, LTextLeft, LTop + LRow + 2, LInk);
 end;
 
 function TStockScene.AutoTrends: TArray<TStockTrendLine>;
@@ -2645,6 +2773,18 @@ begin
   FAsks := Copy(AAsks);
   FBids := Copy(ABids);
   FIsStale := True;
+end;
+
+procedure TStockScene.SetPriceLimits(AUpper, ALower: Double);
+begin
+  FUpperLimit := if IsNumber(AUpper) and (AUpper > 0) then AUpper else 0;
+  FLowerLimit := if IsNumber(ALower) and (ALower > 0) then ALower else 0;
+end;
+
+procedure TStockScene.ClearPriceLimits;
+begin
+  FUpperLimit := 0;
+  FLowerLimit := 0;
 end;
 
 procedure TStockScene.ClearOrderBook;
@@ -3461,6 +3601,7 @@ begin
   PaintAutoTrends(ACanvas);
   PaintPriceLines(ACanvas, AArea);
   PaintLastPrice(ACanvas, AArea);
+  PaintLimitGauge(ACanvas);
 end;
 
 function TStockScene.PaneAt(AX, AY: Single): Integer;
@@ -3589,6 +3730,11 @@ begin
       LJson.B['barTip'] := True;
     end;
 
+    if FShowLimitGauge then
+    begin
+      LJson.B['limitGauge'] := True;
+    end;
+
     if FShowProfile then
     begin
       LJson.B['profile'] := True;
@@ -3655,6 +3801,7 @@ begin
     FShowAutoLevels := LJson.B['autoLevels'];
     FShowAutoTrends := LJson.B['autoTrends'];
     FShowBarTip := LJson.B['barTip'];
+    FShowLimitGauge := LJson.B['limitGauge'];
     FShowProfile := LJson.B['profile'];
     FProfileRows := if LJson.Contains('profileRows') then EnsureRange(LJson.I['profileRows'], 2, 200) else 24;
 
@@ -3691,6 +3838,8 @@ initialization
   SceneResStrings[11].Res := @SStockTrend; SceneResStrings[11].Name := 'SStockTrend';
   SceneResStrings[12].Res := @SStockSessionOpen; SceneResStrings[12].Name := 'SStockSessionOpen';
   SceneResStrings[13].Res := @SStockSessionClose; SceneResStrings[13].Name := 'SStockSessionClose';
+  SceneResStrings[14].Res := @SStockUpperLimit; SceneResStrings[14].Name := 'SStockUpperLimit';
+  SceneResStrings[15].Res := @SStockLowerLimit; SceneResStrings[15].Name := 'SStockLowerLimit';
   RegisterLangStrings('Stock.Scene', SceneResStrings);
 
 finalization
