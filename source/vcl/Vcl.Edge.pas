@@ -748,6 +748,7 @@ type
     procedure DoWebMessage(const AJson: string); virtual;
     /// <summary>크기 변경 시 네이티브 웹뷰를 함께 조정합니다.</summary>
     procedure Resize; override;
+    procedure ShowingChanged; override;
     /// <summary>테마가 바뀌면 웹뷰 배경색을 새 테마색으로 갱신합니다.</summary>
     /// <remarks>
     ///   주의: <b>전역과 이 인스턴스를 둘 다 갱신한다</b> — 전역만 고치면 이미 떠 있는 웹뷰가
@@ -4927,6 +4928,14 @@ begin
   begin
     Result := Handle;
   end;
+end;
+
+{ 주의: 숨겨진 컨트롤은 그려지지도 크기가 바뀌지도 않는다 — 여기서 맞추지 않으면 탭이 닫힌 뒤에도 네이티브 창이
+  남아 다른 탭을 덮는다. }
+procedure TWebView.ShowingChanged;
+begin
+  inherited;
+  SyncHostWindow;
 end;
 
 procedure TWebView.SyncHostWindow;

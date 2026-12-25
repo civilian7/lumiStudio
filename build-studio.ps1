@@ -264,7 +264,13 @@ if ($Studio) {
       if ($pkgLog | Select-String -Pattern '(Error|Fatal):') { $pkgLog | Select-String -Pattern '(Error|Fatal):' | Select-Object -First 5 | ForEach-Object { "designpkg: $($_.Line)" } }
     }
   }
-  Copy-Item (Join-Path $Root 'third_party\win64\*.dll') $Bin -Force
+  # a library that is the same is left alone: a program running on bin (a sample open while the IDE is built) holds it,
+  # and the copy stopped the build before the runtime data
+  foreach ($native in Get-ChildItem (Join-Path $Root 'third_party\win64\*.dll')) {
+    $placed = Join-Path $Bin $native.Name
+    if ((Test-Path $placed) -and ((Get-FileHash $placed).Hash -eq (Get-FileHash $native.FullName).Hash)) { continue }
+    Copy-Item $native.FullName $placed -Force
+  }
   Install-RuntimeData $Bin
   "built: $StudioExe"
   if (-not $NoLaunch) {

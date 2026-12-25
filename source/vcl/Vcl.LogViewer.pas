@@ -60,7 +60,9 @@ type
   TLogSearchFields = set of TLogSearchField;
 
   /// <summary>로그 뷰어의 열.</summary>
-  TLogColumn = (lcTimestamp, lcLevel, lcTag, lcMessage);
+  TLogColumn = (lcDate, lcTimestamp, lcLevel, lcTag, lcMessage);
+  /// <summary>열에 일이 있었을 때(너비를 끌어 바꿨다).</summary>
+  TLogColumnEvent = procedure(ASender: TObject; AColumn: TLogColumn) of object;
   /// <summary>머리글을 눌렀을 때. <paramref name="ARect"/> 는 그 열 머리글의 자리(컨트롤 좌표).</summary>
   TLogHeaderClickEvent = procedure(ASender: TObject; AColumn: TLogColumn; const ARect: TRect) of object;
 
@@ -78,6 +80,8 @@ type
     function  GetShowLevel: Boolean;
     function  GetShowLineNumbers: Boolean;
     function  GetShowTag: Boolean;
+    function  GetShowDate: Boolean;
+    procedure SetShowDate(const AValue: Boolean);
     function  GetShowTimestamp: Boolean;
     function  GetShowHeaderFilters: Boolean;
     procedure SetShowHeaderFilters(const AValue: Boolean);
@@ -109,6 +113,8 @@ type
     property ShowLineNumbers: Boolean read GetShowLineNumbers write SetShowLineNumbers default False;
     /// <summary>태그 컬럼 표시 여부.</summary>
     property ShowTag: Boolean read GetShowTag write SetShowTag default False;
+    /// <summary>날짜 열 표시 여부(시각 열 앞, 서식은 <c>DateFormat</c>).</summary>
+    property ShowDate: Boolean read GetShowDate write SetShowDate default False;
     /// <summary>타임스탬프 컬럼 표시 여부.</summary>
     property ShowTimestamp: Boolean read GetShowTimestamp write SetShowTimestamp default True;
     /// <summary>
@@ -219,6 +225,16 @@ type
     FHideSelection: Boolean;
     FTimestampFormat: string;
     FTimestampWidth: Integer;
+    FShowDate: Boolean;
+    FDateFormat: string;
+    FDateWidth: Integer;
+    { 사용자가 정한 열 너비(96DPI px, 0 = 내용에 맞춤) }
+    FColumnWidths: array[TLogColumn] of Integer;
+    FColumnDragging: Boolean;
+    FDragColumn: TLogColumn;
+    FDragStartX: Integer;
+    FDragStartWidth: Integer;
+    FOnColumnResized: TLogColumnEvent;
     FScrollHover: Boolean;   // 스크롤바 띠 위 호버 — 공용 규격의 확장(2단계) 조건
     FHotIndex: Integer;      // 마우스가 얹힌 로그 행(필터된 인덱스, -1=없음)
     FTopIndex: Integer;
@@ -297,6 +313,12 @@ type
     procedure SetSyntaxHighlight(AValue: Boolean);
     procedure SetHideSelection(AValue: Boolean);
     procedure SetTimestampFormat(const AValue: string);
+    procedure SetShowDate(AValue: Boolean);
+    procedure SetDateFormat(const AValue: string);
+    function  IsDateFormatStored: Boolean;
+    function  GetColumnWidth(AColumn: TLogColumn): Integer;
+    procedure SetColumnWidth(AColumn: TLogColumn; AValue: Integer);
+    function  HeaderEdgeAt(AX: Integer; out AColumn: TLogColumn): Boolean;
     procedure ClearSegCache;
     function  GetHighlightRules: TLogHighlightRules;
     function  GetSegments(const AText: string): TArray<TLogSegment>;
@@ -331,6 +353,8 @@ type
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
+    function CursorAt(X, Y: Single): TCursor; override;
+    procedure CancelPointerTracking; override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure ApplyLanguage; override;
@@ -435,6 +459,11 @@ type
     property SearchFields: TLogSearchFields read FSearchFields write FSearchFields;
     /// <summary>지금 찾은 줄(화면 순서, <see cref="GetEntry"/> 의 번호). 없으면 -1.</summary>
     property SearchIndex: Integer read FSearchIndex;
+    /// <summary>
+    ///   사용자가 정한 열 너비(96DPI 의 px). 0 이면 내용에 맞춥니다(기본). 머리글의 열 경계를 끌면 바뀌고,
+    ///   경계를 두 번 누르면 0 으로 돌아갑니다. 메시지 열은 남는 자리라 너비가 없습니다.
+    /// </summary>
+    property ColumnWidth[AColumn: TLogColumn]: Integer read GetColumnWidth write SetColumnWidth;
     /// <summary>그 열 머리글의 자리(컨트롤 좌표). 보이지 않는 열은 빈 사각형.</summary>
     function  HeaderColumnRect(AColumn: TLogColumn): TRect;
     /// <summary>
@@ -620,6 +649,8 @@ type
     ///   시각 컬럼의 표시 서식(<c>FormatDateTime</c> 규칙). 비우면 기본 서식을 씁니다.
     /// </summary>
     property TimestampFormat: string read FTimestampFormat write SetTimestampFormat stored IsTimestampFormatStored;
+    /// <summary>날짜 열의 표시 서식(<c>FormatDateTime</c> 규칙, 기본 yyyy-mm-dd). <c>Visibility.ShowDate</c> 로 켭니다.</summary>
+    property DateFormat: string read FDateFormat write SetDateFormat stored IsDateFormatStored;
     property Visible;
 
     /// <summary>항목이 하나 추가될 때마다 발생합니다. 추가된 항목이 인자로 넘어옵니다.</summary>
@@ -635,6 +666,8 @@ type
     property OnSelectionChanged: TNotifyEvent read FOnSelectionChanged write FOnSelectionChanged;
     /// <summary>거르는 조건(레벨·태그·글·제외한 태그)이 바뀐 뒤. <see cref="FilteredCount"/> 는 이미 새 값입니다.</summary>
     property OnFilterChanged: TNotifyEvent read FOnFilterChanged write FOnFilterChanged;
+    /// <summary>사용자가 머리글 경계를 끌어(또는 두 번 눌러) 열 너비를 바꾼 뒤. 새 값은 <c>ColumnWidth</c>.</summary>
+    property OnColumnResized: TLogColumnEvent read FOnColumnResized write FOnColumnResized;
     /// <summary>머리글을 눌렀을 때(필터 단추가 켜진 열은 목록이 뜨기 전에).</summary>
     property OnHeaderClick: TLogHeaderClickEvent read FOnHeaderClick write FOnHeaderClick;
   end;
@@ -808,6 +841,8 @@ const
   BookmarkColWidth    = 22;
   ColPadding          = 10;
   ColTextPad          = 6;
+  MinColumnWidth      = 24;   { 끌어 줄일 수 있는 가장 좁은 열 }
+  ColumnEdgeGrip      = 3;    { 머리글 경계 양쪽으로 끌 수 있는 자리 }
   LevelBadgePadH      = 4;
   LevelBadgePadV      = 1;
   LevelBadgeRadius    = 4;
@@ -963,6 +998,16 @@ begin
   FLog.SetShowHeaderFilters(AValue);
 end;
 
+function TLogVisibility.GetShowDate: Boolean;
+begin
+  Result := FLog.FShowDate;
+end;
+
+procedure TLogVisibility.SetShowDate(const AValue: Boolean);
+begin
+  FLog.SetShowDate(AValue);
+end;
+
 function TLogVisibility.GetShowTimestamp: Boolean;
 begin
   Result := FLog.FShowTimestamp;
@@ -1089,6 +1134,7 @@ begin
   FShowLineNumbers := False;
   FShowHeader := True;
   FTimestampFormat := 'hh:nn:ss.zzz';
+  FDateFormat := 'yyyy-mm-dd';
   FFilterLevels := AllLogLevels;
   FTopIndex := 0;
   FSelStart := -1;
@@ -1975,6 +2021,14 @@ begin
         LD2D.TextWidth(SLangDef('log.header.timestamp', '시각'))) + Sc(ColPadding);
     end;
 
+    FDateWidth := 0;
+    if FShowDate then
+    begin
+      FDateWidth := Max(
+        LD2D.TextWidth(FormatDateTime(FDateFormat, EncodeDate(2026, 12, 30))),
+        LD2D.TextWidth(SLangDef('log.header.date', '날짜'))) + Sc(ColPadding);
+    end;
+
     FLevelWidth := 0;
     if FShowLevel then
       FLevelWidth := LD2D.TextWidth('W') + Sc(LevelBadgePadH) * 2 + Sc(ColPadding) + Sc(4);
@@ -1996,7 +2050,28 @@ begin
       Inc(FTagWidth, Sc(HeaderFilterButton));
     end;
 
-    FTextLeft := FBookmarkWidth + FIndicatorWidth + Sc(BarGap) + FTimestampWidth + FLevelWidth + FTagWidth;
+    { 사용자가 정한 너비는 잰 값을 이긴다 }
+    if FShowDate and (FColumnWidths[lcDate] > 0) then
+    begin
+      FDateWidth := Max(Sc(MinColumnWidth), Sc(FColumnWidths[lcDate]));
+    end;
+
+    if FShowTimestamp and (FColumnWidths[lcTimestamp] > 0) then
+    begin
+      FTimestampWidth := Max(Sc(MinColumnWidth), Sc(FColumnWidths[lcTimestamp]));
+    end;
+
+    if FShowLevel and (FColumnWidths[lcLevel] > 0) then
+    begin
+      FLevelWidth := Max(Sc(MinColumnWidth), Sc(FColumnWidths[lcLevel]));
+    end;
+
+    if FShowTag and (FColumnWidths[lcTag] > 0) then
+    begin
+      FTagWidth := Max(Sc(MinColumnWidth), Sc(FColumnWidths[lcTag]));
+    end;
+
+    FTextLeft := FBookmarkWidth + FIndicatorWidth + Sc(BarGap) + FDateWidth + FTimestampWidth + FLevelWidth + FTagWidth;
   finally
     LD2D.Free;
   end;
@@ -2335,6 +2410,13 @@ begin
 Result := BuildString(
   procedure(LSB: TStringBuilder)
   begin
+    if FShowDate and FShowTimestamp then
+      LSB.Append('[').Append(FormatDateTime(FDateFormat, AEntry.Timestamp)).Append(' ')
+        .Append(FormatDateTime(FTimestampFormat, AEntry.Timestamp)).Append('] ')
+    else
+    if FShowDate then
+      LSB.Append('[').Append(FormatDateTime(FDateFormat, AEntry.Timestamp)).Append('] ')
+    else
     if FShowTimestamp then
       LSB.Append('[').Append(FormatDateTime(FTimestampFormat, AEntry.Timestamp)).Append('] ');
 
@@ -2747,6 +2829,30 @@ begin
   { 머리글 }
   if FShowHeader and (AY < FHeaderHeight) and (AX < ScrollBarHitLeft) then
   begin
+    { 열 경계: 끌면 너비, 두 번 누르면 내용에 맞춤. 필터 단추보다 먼저다(경계 양쪽 몇 px 뿐이라 단추는 남는다). }
+    var LEdge: TLogColumn;
+    if HeaderEdgeAt(AX, LEdge) then
+    begin
+      if ssDouble in AShift then
+      begin
+        SetColumnWidth(LEdge, 0);
+        if Assigned(FOnColumnResized) then
+        begin
+          FOnColumnResized(Self, LEdge);
+        end;
+      end
+      else
+      begin
+        FColumnDragging := True;
+        FDragColumn := LEdge;
+        FDragStartX := AX;
+        FDragStartWidth := HeaderColumnRect(LEdge).Width;
+        MouseCapture := True;
+      end;
+
+      Exit;
+    end;
+
     HeaderPress(AX);
     Exit;
   end;
@@ -2855,6 +2961,13 @@ var
 begin
   inherited;
 
+  if FColumnDragging then
+  begin
+    var LDragged := Max(Sc(MinColumnWidth), FDragStartWidth + AX - FDragStartX);
+    SetColumnWidth(FDragColumn, Max(1, MulDiv(LDragged, 96, CurrentPPI)));
+    Exit;
+  end;
+
   { 스크롤바 띠 호버 — 공용 규격의 2단계(트랙+화살표) 전환 조건 }
   var LOnBar := AX >= ScrollBarHitLeft;
   if LOnBar <> FScrollHover then
@@ -2933,6 +3046,16 @@ begin
 
   if AButton = mbLeft then
   begin
+    if FColumnDragging then
+    begin
+      FColumnDragging := False;
+      MouseCapture := False;
+      if Assigned(FOnColumnResized) then
+      begin
+        FOnColumnResized(Self, FDragColumn);
+      end;
+    end;
+
     if FScrollDragging then
     begin
       FScrollDragging := False;
@@ -3009,6 +3132,13 @@ begin
       { 인디케이터 구분선 }
       if FShowIndicator then
         LD.DrawVLine(FBookmarkWidth + FIndicatorWidth - 1, 0, FHeaderHeight, LHdrLine);
+
+      if FShowDate then
+      begin
+        LD.DrawText(SLangDef('log.header.date', '날짜'), LX + Sc(ColTextPad), LHdrY, LHdrFont);
+        Inc(LX, FDateWidth);
+        LD.DrawVLine(LX - 1, 0, FHeaderHeight, LHdrLine);
+      end;
 
       if FShowTimestamp then
       begin
@@ -3090,6 +3220,12 @@ begin
       if FShowGridVLines then
       begin
         var LX := FBookmarkWidth + Sc(BarGap);
+        if FShowDate then
+        begin
+          LD.DrawVLine(LX + FDateWidth - 1, FHeaderHeight, ClientHeight, LGridLineColor, 0.5);
+          Inc(LX, FDateWidth);
+        end;
+
         if FShowTimestamp then
         begin
           LD.DrawVLine(LX + FTimestampWidth - 1, FHeaderHeight, ClientHeight, LGridLineColor, 0.5);
@@ -3199,10 +3335,21 @@ begin
   var LTextY := AY + (FLineHeight - AD2D.TextHeight('Wg')) div 2;
 
   { 타임스탬프 }
+  { 주의: 사용자가 좁힌 열의 글은 그 칸에서 잘린다 — 안 자르면 옆 열 위로 넘친다. }
+  if FShowDate then
+  begin
+    AD2D.PushClip(TRectF.Create(LX, AY, LX + FDateWidth - 1, AY + FLineHeight));
+    AD2D.DrawText(FormatDateTime(FDateFormat, LEntry.Timestamp), LX + Sc(ColTextPad), LTextY, LAccessoryFg);
+    AD2D.PopClip;
+    Inc(LX, FDateWidth);
+  end;
+
   if FShowTimestamp then
   begin
     LText := FormatDateTime(FTimestampFormat, LEntry.Timestamp);
+    AD2D.PushClip(TRectF.Create(LX, AY, LX + FTimestampWidth - 1, AY + FLineHeight));
     AD2D.DrawText(LText, LX + Sc(ColTextPad), LTextY, LAccessoryFg);
+    AD2D.PopClip;
     Inc(LX, FTimestampWidth);
   end;
 
@@ -3231,7 +3378,9 @@ begin
   begin
     if LEntry.Tag <> '' then
     begin
+      AD2D.PushClip(TRectF.Create(LX, AY, LX + FTagWidth - 1, AY + FLineHeight));
       AD2D.DrawText(LEntry.Tag, LX + Sc(ColTextPad), LTextY, LAccessoryFg);
+      AD2D.PopClip;
     end;
 
     Inc(LX, FTagWidth);
@@ -3705,10 +3854,11 @@ begin
 
   var LLeft := FBookmarkWidth + FIndicatorWidth + Sc(BarGap);
   var LWidths: array[TLogColumn] of Integer;
+  LWidths[lcDate] := if FShowDate then FDateWidth else 0;
   LWidths[lcTimestamp] := if FShowTimestamp then FTimestampWidth else 0;
   LWidths[lcLevel] := if FShowLevel then FLevelWidth else 0;
   LWidths[lcTag] := if FShowTag then FTagWidth else 0;
-  for var LColumn := lcTimestamp to lcTag do
+  for var LColumn := lcDate to lcTag do
   begin
     if LColumn = AColumn then
     begin
@@ -3788,6 +3938,95 @@ begin
   var LMarkWidth := AD2D.TextWidth(LMark);
   AD2D.DrawText(LMark, LRect.Right - Sc(HeaderFilterButton) + (Sc(HeaderFilterButton) - LMarkWidth) div 2 - 1,
     (FHeaderHeight - AD2D.TextHeight(LMark)) div 2, LColor);
+end;
+
+{ 머리글에서 AX 가 어느 열의 오른쪽 경계 위인지. 메시지 열은 경계가 없다. }
+function TLogViewer.HeaderEdgeAt(AX: Integer; out AColumn: TLogColumn): Boolean;
+begin
+  Result := False;
+  AColumn := lcDate;
+
+  { 좁은 열이 붙어 있으면 오른쪽 열의 경계가 이긴다(왼쪽 열은 제 오른쪽 경계의 왼쪽 자리로도 잡힌다) }
+  for var LColumn := lcTag downto lcDate do
+  begin
+    var LRect := HeaderColumnRect(LColumn);
+    if (not LRect.IsEmpty) and (Abs(AX - LRect.Right) <= Sc(ColumnEdgeGrip)) then
+    begin
+      AColumn := LColumn;
+      Exit(True);
+    end;
+  end;
+end;
+
+function TLogViewer.CursorAt(X, Y: Single): TCursor;
+begin
+  var LEdge: TLogColumn;
+  if FColumnDragging or
+     (FShowHeader and (Y < FHeaderHeight) and (X < ScrollBarHitLeft) and HeaderEdgeAt(Round(X), LEdge)) then
+  begin
+    Exit(crSizeWE);
+  end;
+
+  Result := inherited CursorAt(X, Y);
+end;
+
+procedure TLogViewer.CancelPointerTracking;
+begin
+  inherited;
+  FColumnDragging := False;
+end;
+
+function TLogViewer.GetColumnWidth(AColumn: TLogColumn): Integer;
+begin
+  Result := FColumnWidths[AColumn];
+end;
+
+procedure TLogViewer.SetColumnWidth(AColumn: TLogColumn; AValue: Integer);
+begin
+  { 메시지 열은 남는 자리다 }
+  if AColumn = lcMessage then
+  begin
+    Exit;
+  end;
+
+  AValue := Max(0, AValue);
+  if FColumnWidths[AColumn] <> AValue then
+  begin
+    FColumnWidths[AColumn] := AValue;
+    CalcMetrics;
+    Invalidate;
+  end;
+end;
+
+procedure TLogViewer.SetShowDate(AValue: Boolean);
+begin
+  if FShowDate <> AValue then
+  begin
+    FShowDate := AValue;
+    CalcMetrics;
+    Invalidate;
+  end;
+end;
+
+procedure TLogViewer.SetDateFormat(const AValue: string);
+begin
+  var LFormat := AValue;
+  if LFormat = '' then
+  begin
+    LFormat := 'yyyy-mm-dd';
+  end;
+
+  if FDateFormat <> LFormat then
+  begin
+    FDateFormat := LFormat;
+    CalcMetrics;
+    Invalidate;
+  end;
+end;
+
+function TLogViewer.IsDateFormatStored: Boolean;
+begin
+  Result := FDateFormat <> 'yyyy-mm-dd';
 end;
 
 procedure TLogViewer.HeaderPress(AX: Integer);

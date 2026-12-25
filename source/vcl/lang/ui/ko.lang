@@ -869,3 +869,14 @@ nav.delete.confirm=이 레코드를 지울까요?
 # 정보 창
 about.title=%s 정보
 about.version=버전 %s
+
+# 로그 뷰어
+log.header.date=날짜
+log.header.timestamp=시각
+log.header.level=레벨
+log.header.tag=태그
+log.header.message=메시지
+log.filter.all=(모두 선택)
+log.filter.notag=(태그 없음)
+log.copy_selected=선택 복사
+log.clear=지우기

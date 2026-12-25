@@ -625,6 +625,28 @@ begin
           if LumiOdbc_ColumnIsNull(LStmt, I) <> 0 then
             LRow[I] := NULL_MARKER
           else
+          if LumiOdbc_ColumnType(LStmt, I) = LumiOdbc_BLOB then
+          begin
+            { 바이너리 열은 바이트로: 글로 읽으면 16진 글자가 와서 AsBytes 가 길이도 내용도 틀렸다(파라미터가 없는
+              조회와 같은 길) }
+            var LBlobPtr := LumiOdbc_ColumnBlob(LStmt, I);
+            var LBlobSize := LumiOdbc_ColumnBytes(LStmt, I);
+            if (LBlobPtr <> nil) and (LBlobSize > 0) then
+            begin
+              LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(LBlobSize)]);
+              var LBlob := Default(TSqlBlobData);
+              LBlob.Row := Result.Rows.Count;
+              LBlob.Col := I;
+              LBlob.Size := LBlobSize;
+              LBlob.SourceColumn := LCols[I].Name;
+              SetLength(LBlob.Data, LBlobSize);
+              Move(LBlobPtr^, LBlob.Data[0], LBlobSize);
+              Result.BlobList.Add(LBlob);
+            end
+            else
+              LRow[I] := '(BLOB)';
+          end
+          else
           begin
             LText := LumiOdbc_ColumnText(LStmt, I);
             if LText <> nil then
