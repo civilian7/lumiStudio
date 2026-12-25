@@ -19,6 +19,10 @@
 ///     if not Valid then ModalResult := mrNone;
 ///   (<c>TButton.DoClick</c> 이 <c>OnClick</c> <b>앞에</b> 세우므로 그것이 이긴다 —
 ///    VCL <c>TCustomButton</c> 과 같은 순서다.)
+///
+///   주의: 까닭을 알리고 그 칸에 포커스까지 주려면 폼의 <c>OnValidate</c> 에 규칙을 둔다 — 확인·예가
+///   닫기 전에 그것을 지나고, 어긋나면 창이 그대로 남는다(<c>TCustomForm.ValidateAccept</c>). 칸 하나의
+///   규칙(<c>Required</c>·<c>Rule</c>)만이면 <c>BtnOK.Validates := True</c> 로 충분하다.
 /// </remarks>
 unit Vcl.DialogFooter;
 

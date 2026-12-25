@@ -17,6 +17,7 @@ contains
   Stock.Types,
   Stock.Bars,
   Stock.Periods,
+  Stock.Levels,
   Stock.Realtime,
   Stock.Csv,
   Stock.Managers,

@@ -119,6 +119,7 @@ type
     function  _CheckRequestStructure(const AData: Pointer; const ASize: Integer; out AError: string): Integer;
 
     procedure _Reset;
+    procedure SetMaxBodyDataSize(const AValue: Int64);
   public
     constructor Create;
     destructor Destroy; override;
@@ -155,7 +156,10 @@ type
     /// <summary>메시지 사이(다음 메시지의 첫 바이트를 아직 받지 않은 상태)인가.</summary>
     function IsIdle: Boolean;
     /// <summary>본문 상한(바이트, 압축 해제 후 포함). 0 이하면 제한 없음.</summary>
-    property MaxBodyDataSize: Int64 read FMaxBodyDataSize write FMaxBodyDataSize;
+    /// <remarks>본문 시작 콜백(OnBodyBegin) 안에서 바꾸면 그 메시지부터 적용된다(압축 해제 상한 포함).</remarks>
+    property MaxBodyDataSize: Int64 read FMaxBodyDataSize write SetMaxBodyDataSize;
+    /// <summary>파싱이 실패로 끝났는가 — 그 뒤의 입력은 모두 버린다.</summary>
+    property Failed: Boolean read FFailed;
 
     /// <summary>응답을 파싱하는가(클라이언트). 길이 없는 본문을 닫힘까지 읽는 것은 응답뿐이다.</summary>
     property IsResponse: Boolean read FIsResponse write FIsResponse;
@@ -596,7 +600,8 @@ begin
                 Exit;
               end;
 
-              if (not FNoBody) and (FMaxBodyDataSize > 0) and (FContentLength > FMaxBodyDataSize) then
+              // 주의: 요청은 본문 시작 콜백 <b>뒤에</b> 본다(아래) — 그 콜백이 이 요청만의 상한을 정할 수 있다.
+              if FIsResponse and (not FNoBody) and (FMaxBodyDataSize > 0) and (FContentLength > FMaxBodyDataSize) then
               begin
                 _OnBodyTooLarge;
                 Exit;
@@ -626,6 +631,13 @@ begin
                   FParseState := psBodyData;
 
                 _OnBodyBegin();
+
+                // 콜백이 정한(또는 그대로 둔) 상한으로 Content-Length 를 본다 — 본문 바이트를 받기 전이다.
+                if (not FIsResponse) and (FMaxBodyDataSize > 0) and (FContentLength > FMaxBodyDataSize) then
+                begin
+                  _OnBodyTooLarge;
+                  Exit;
+                end;
               end
               else
               if FIsResponse and (LContentLength = '') then
@@ -996,6 +1008,20 @@ begin
     begin
       Result := False;
     end;
+  end;
+end;
+
+procedure THttpParser.SetMaxBodyDataSize(const AValue: Int64);
+begin
+  FMaxBodyDataSize := AValue;
+
+  // 본문을 받는 중이면(OnBodyBegin 안) 이미 만든 디코더의 해제 상한도 따라간다. 0 은 코덱의 안전 상한이다.
+  if (FDecoder <> nil) and (FParseState <> psIdle) then
+  begin
+    if (AValue > 0) then
+      FDecoder.SetMaxOutput(AValue)
+    else
+      FDecoder.SetMaxOutput(0);
   end;
 end;
 

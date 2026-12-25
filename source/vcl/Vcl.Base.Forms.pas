@@ -75,6 +75,8 @@ type
     FShowActivated: Boolean;
     { shown without being activated: its first control takes the focus when it is }
     FFocusWhenActive: Boolean;
+    { ActiveControl := nil was asked for: the form is shown with no control focused }
+    FNoFirstFocus: Boolean;
     procedure ShowInactive;
     function GetFormLeft: Single;
     function GetFormTop: Single;
@@ -142,6 +144,8 @@ type
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
 
   public
+    { shown with no control focused (ActiveControl := nil sets it) }
+    property NoFirstFocus: Boolean read FNoFirstFocus write FNoFirstFocus;
     { UI work from any thread, tied to this form's life (Vcl.UiThread): a value wanted back from the UI -
       RunOnUiAndWait, else RunOnUi; long work - RunInBackground (its AWork may use the form: freed, it waits for it) }
     procedure RunOnUi(const AProc: TProc);
@@ -1405,7 +1409,7 @@ begin
   FRestoreMaximized := False;
   UpdateWindow(FHandle);
   FFocusWhenActive := not FShowActivated and (GetActiveWindow <> FHandle);
-  if not FFocusWhenActive and not Assigned(FocusedControl) then
+  if not FFocusWhenActive and not FNoFirstFocus and not Assigned(FocusedControl) then
     FocusNext(False);
   DoShow;
 end;
@@ -2035,7 +2039,7 @@ begin
         if FFocusWhenActive and (LoWord(AWParam) <> WA_INACTIVE) then
         begin
           FFocusWhenActive := False;
-          if not Assigned(FocusedControl) then
+          if not FNoFirstFocus and not Assigned(FocusedControl) then
             FocusNext(False);
         end;
         if (LoWord(AWParam) <> WA_INACTIVE) and Assigned(FOnActivate) then

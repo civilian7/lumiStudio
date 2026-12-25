@@ -1281,7 +1281,7 @@ begin
     Result := Theme('bg')
   else
   if APressed then
-    Result := Theme('button.bg').AdjustBrightness(-12 * LDelta)
+    Result := Theme('button.pressed')
   else
   if AHot then
     Result := Theme('button.bg').AdjustBrightness(18 * LDelta)
@@ -1448,6 +1448,13 @@ begin
     if LOvAlpha > 0.01 then
     begin
       D2D.FillRoundRect(Rect(1, 1, Width - 1, Height - 1), LOvRadius, LOverlay, LOvAlpha);
+    end;
+
+    { 주의: 토글로 켜진 단추(Down)는 마우스가 떠난 뒤에도 켜진 줄 알아야 한다 — 눌린 바탕색만으로는
+      바탕과 거의 같은 테마가 있어(밝은 테마의 옅은 회색) 테두리를 함께 그린다. }
+    if FDown and Enabled then
+    begin
+      D2D.DrawRoundRectOutline(Rect(1, 1, Width - 1, Height - 1), LOvRadius, Theme('border.strong'), 1.0, 1.0);
     end;
   end;
 

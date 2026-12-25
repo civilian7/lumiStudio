@@ -59,7 +59,20 @@ type
   TGridComboInplaceEdit = class(TComboBox, IGridInplaceEditor)
   private
     FSelectionOnly: Boolean;
+    { 이번 편집의 열이 「고르면 확정」인가(TGridColumn.CommitOnPick) }
+    FCommitOnPick: Boolean;
+    { 미뤄 둔 확정이 이미 줄을 섰는가 — Enter 한 번에 둘이 서지 않게 }
+    FCommitQueued: Boolean;
+    { 미뤄 둔 확정이 Enter 의 것인가 — 그러면 편집 중 Enter 처럼 옮긴다 }
+    FCommitByEnter: Boolean;
+    { 열린 목록의 Enter 를 처리하는 중 — 그 안의 「골랐다」는 Enter 쪽이 맡는다 }
+    FEnterPicking: Boolean;
     procedure SetSelectionOnly(AValue: Boolean);
+    procedure QueueCommit(AByEnter: Boolean);
+    procedure CommitPicked;
+  protected
+    procedure DoListPicked; override;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
   public
     /// <summary>룩업 명칭을 우선해 목록을 채우고, 룩업 항목이 없으면 선택 목록을 쓴다. 초기 텍스트를 표시하고 포커스를 준다.</summary>
     procedure Activate(const ACellRect: TRect; const AContext: TInplaceEditContext;
@@ -136,7 +149,9 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  System.Math;
+  System.Math,
+  System.Async,
+  Winapi.Windows;
 {$ENDREGION}
 
 { ISO 꼴 날짜(YYYY-MM-DD, 뒤에 시각이 붙을 수 있다)를 읽는다. 시각 부분은 구분 문자까지 그대로 ASuffix 로 돌려준다. }
@@ -367,6 +382,7 @@ begin
   begin
     Items.Clear;
   end;
+  FCommitOnPick := AContext.CommitOnPick;
   SetBounds(ACellRect.Left, ACellRect.Top, ACellRect.Width + 1, ACellRect.Height + 1);
   Text := AText;
   Visible := True;
@@ -376,6 +392,89 @@ end;
 procedure TGridComboInplaceEdit.PostActivate;
 begin
   ShowDropdown;
+end;
+
+procedure TGridComboInplaceEdit.DoListPicked;
+begin
+  inherited;
+
+  { 마우스로 줄을 눌렀다 — 확정하고 그 칸에 머문다. Enter 로 고른 것은 KeyDown 이 맡는다. }
+  if FCommitOnPick and not FEnterPicking then
+  begin
+    QueueCommit(False);
+  end;
+end;
+
+procedure TGridComboInplaceEdit.KeyDown(var Key: Word; Shift: TShiftState);
+begin
+  { 열린 목록의 Enter: 조상이 고른 줄을 넣고(없으면 친 글자 그대로) 목록을 닫는다. 「고르면 확정」인 열은 그 Enter 가
+    편집까지 끝낸다 — 이름을 치고 Enter 한 번이다. }
+  var LEnterOnList := FCommitOnPick and (Key = VK_RETURN) and (Shift = []) and IsDropdownOpen;
+  if not LEnterOnList then
+  begin
+    inherited;
+
+    Exit;
+  end;
+
+  FEnterPicking := True;
+  try
+    inherited;
+  finally
+    FEnterPicking := False;
+  end;
+
+  Key := 0;
+  QueueCommit(True);
+end;
+
+procedure TGridComboInplaceEdit.QueueCommit(AByEnter: Boolean);
+begin
+  if FCommitQueued then
+  begin
+    Exit;
+  end;
+
+  FCommitQueued := True;
+  FCommitByEnter := AByEnter;
+
+  { 주의: 지금은 목록의 처리기 안이다 — 목록은 제 메시지 루프를 돌고 있고, 그것이 끝나야 그리드가 편집을 닫을 수 있다
+    (열려 있는 동안 그리드는 Enter·포커스 이탈을 목록의 것으로 보고 넘긴다). 다음 메시지로 미룬다.
+    주의: 그 사이 그리드가 사라질 수 있다 — 표식을 함께 넘겨 그때는 아무것도 하지 않는다. }
+  TAsync.PostAlive(FAlive,
+    procedure
+    begin
+      CommitPicked;
+    end);
+end;
+
+procedure TGridComboInplaceEdit.CommitPicked;
+begin
+  FCommitQueued := False;
+
+  { 그 사이 편집이 끝났거나(Esc·다른 곳 누름) 목록이 다시 열렸으면 할 일이 없다. }
+  if (not Visible) or IsDropdownOpen or not (Parent is TCustomGrid) then
+  begin
+    Exit;
+  end;
+
+  var LGrid := TCustomGrid(Parent);
+  if not LGrid.EditorMode then
+  begin
+    Exit;
+  end;
+
+  { Enter: 그리드가 편집 중 Enter 에 하는 일(확정·설정에 따른 이동·선택 알림)을 그대로 시킨다 — 그 처리기가
+    이 편집기의 OnKeyDown 에 걸려 있다. }
+  if FCommitByEnter and Assigned(OnKeyDown) then
+  begin
+    var LKey: Word := VK_RETURN;
+    OnKeyDown(Self, LKey, []);
+
+    Exit;
+  end;
+
+  LGrid.CloseEdit(True);
 end;
 
 function TGridComboInplaceEdit.GetValue(out AAccepted: Boolean): string;
