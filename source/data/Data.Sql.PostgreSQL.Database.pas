@@ -209,7 +209,8 @@ implementation
 {$REGION 'uses'}
 uses
   Data.Sql.Connection.Common,
-  Data.Sql.DialectVersion;
+  Data.Sql.DialectVersion,
+  Data.Sql.Redact;
 {$ENDREGION}
 
 { TPgDatabase }
@@ -349,8 +350,11 @@ begin
       LumiPgsql_Close(LHandle);
     end;
 
+    { 주의: 주소에는 비밀번호가 들어 있다 — 가려서 넣는다. 드라이버가 준 글도 주소의 조각을 담을 수 있어 거른다. }
     if LMsg = '' then
-      LMsg := 'Failed to connect to PostgreSQL: ' + AURI;
+      LMsg := 'Failed to connect to PostgreSQL: ' + RedactConnectionString(AURI)
+    else
+      LMsg := RedactConnectionError(LMsg, AURI);
 
     raise EPgError.Create(LRC, LMsg);
   end;
@@ -359,7 +363,7 @@ begin
   if ParsePgURI(AURI, LParams) then
     FConnectionURI := BuildPgURI(LParams.Host, LParams.Port, LParams.User, LParams.Database)
   else
-    FConnectionURI := AURI;
+    FConnectionURI := RedactConnectionString(AURI);
 
   { 핸들 게시 — Interrupt/GetMetaHandle 의 무락 읽기와 경쟁하지 않도록 락 안에서 대입. }
   FHandleLock.Enter;

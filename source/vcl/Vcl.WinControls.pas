@@ -892,12 +892,15 @@ end;
 
 function TControlHelper.GetLeftI: Integer;
 begin
-  Result := Round(inherited Left);
+  { a form in a frame inside another window (an MDI child): its place is the frame's }
+  var Holder := PlaceControl;
+  Result := if Holder = Self then Round(inherited Left) else Holder.Left;
 end;
 
 function TControlHelper.GetTopI: Integer;
 begin
-  Result := Round(inherited Top);
+  var Holder := PlaceControl;
+  Result := if Holder = Self then Round(inherited Top) else Holder.Top;
 end;
 
 function TControlHelper.GetWidthI: Integer;
@@ -912,12 +915,20 @@ end;
 
 procedure TControlHelper.SetLeftI(AValue: Integer);
 begin
-  inherited Left := AValue;
+  var Holder := PlaceControl;
+  if Holder = Self then
+    inherited Left := AValue
+  else
+    Holder.Left := AValue;
 end;
 
 procedure TControlHelper.SetTopI(AValue: Integer);
 begin
-  inherited Top := AValue;
+  var Holder := PlaceControl;
+  if Holder = Self then
+    inherited Top := AValue
+  else
+    Holder.Top := AValue;
 end;
 
 procedure TControlHelper.SetWidthI(AValue: Integer);
@@ -947,6 +958,15 @@ end;
 
 procedure TControlHelper.SetBounds(ALeft, ATop, AWidth, AHeight: Integer);
 begin
+  { a form in a frame inside another window (an MDI child): the place is the frame's, the size the form's own -
+    its SetBounds makes the frame follow }
+  var Holder := PlaceControl;
+  if Holder <> Self then
+  begin
+    Holder.SetBounds(ALeft, ATop, Holder.Width, Holder.Height);
+    inherited SetBounds(inherited Left, inherited Top, Single(AWidth), Single(AHeight));
+    Exit;
+  end;
   { an SC control: its virtual SetBounds (SC overrides it) }
   if Self is TCustomWinControl then
     TCustomWinControl(Self).SetBounds(ALeft, ATop, AWidth, AHeight)

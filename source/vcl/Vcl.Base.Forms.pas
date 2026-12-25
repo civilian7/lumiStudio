@@ -21,7 +21,9 @@ type
 
   { the window frame: none (a popup), fixed, sizeable, a dialog's, a tool window's }
   TFormBorderStyle = (bsNone, bsSingle, bsSizeable, bsDialog, bsToolWindow, bsSizeToolWin);
-  TFormStyle = (fsNormal, fsStayOnTop);
+  { fsMDIForm: the main form, whose client area holds the fsMDIChild forms (Delphi's MDI; Vcl.Mdi). The two came
+    after the others: their numbers are not Delphi's, a form file names them }
+  TFormStyle = (fsNormal, fsStayOnTop, fsMDIChild, fsMDIForm);
   { where the window first appears (Delphi's Position): where Windows puts it, the designed place (DesignedLeft,
     DesignedTop - the IDE's form positioner), the middle of the screen }
   TFormStartPosition = (spDefault, spDesigned, spScreenCenter);
@@ -98,6 +100,8 @@ type
   protected
     { the Caption is another one: a form that draws it itself shows it. UI thread }
     procedure CaptionChanged; virtual;
+    { FormStyle has changed at run time (Delphi makes the window again): an MDI child leaves the MDI area }
+    procedure FormStyleChanged(AOld: TFormStyle); virtual;
     { a dialog draws its own title bar, as the main window does (Windows' caption is lower and its height is the
       system's, the same for every window): a top-level dialog frame (bsDialog). A form that draws a caption of its
       own another way says False }
@@ -142,6 +146,12 @@ type
     { WM_CLOSE has come this far: whether the form closes. A form that has asked before it came here says True }
     function CloseMessageAllowed: Boolean; virtual;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+    { A form that lives inside another window in a frame, without a window of its own (an MDI child): Show, Hide and
+      Close ask these first - True: what holds the form did it, the form's own window is left alone. False by
+      default. }
+    function ShowHosted: Boolean; virtual;
+    function HideHosted: Boolean; virtual;
+    function CloseHosted: Boolean; virtual;
 
   public
     { shown with no control focused (ActiveControl := nil sets it) }
@@ -1373,6 +1383,8 @@ procedure TForm.Show;
 var
   H: Single;
 begin
+  if ShowHosted then
+    Exit;
   EnsureDialogTitleBar;
   { the title bar's height is CSS: the height of TitleBar }
   if Assigned(TitleBar) then
@@ -1444,40 +1456,71 @@ begin
     AParams.Owner := Application.MainForm.Handle;
 end;
 
+function TForm.ShowHosted: Boolean;
+begin
+  Result := False;
+end;
+
+function TForm.HideHosted: Boolean;
+begin
+  Result := False;
+end;
+
+function TForm.CloseHosted: Boolean;
+begin
+  Result := False;
+end;
+
 function TForm.GetFormLeft: Single;
 begin
+  { in a frame inside another window (an MDI child): the frame's place }
+  var Frame := PlaceControl;
   if FInDesign then
     Result := FDesignLeft
+  else if Frame <> Self then
+    Result := Frame.Left
   else
     Result := inherited Left;
 end;
 
 function TForm.GetFormTop: Single;
 begin
+  { in a frame inside another window (an MDI child): the frame's place }
+  var Frame := PlaceControl;
   if FInDesign then
     Result := FDesignTop
+  else if Frame <> Self then
+    Result := Frame.Top
   else
     Result := inherited Top;
 end;
 
 procedure TForm.SetFormLeft(AValue: Single);
 begin
+  { in a frame inside another window (an MDI child): the frame's place }
+  var Frame := PlaceControl;
   if FInDesign then
   begin
     FDesignLeft := AValue;
     Changed;
   end
+  else if Frame <> Self then
+    Frame.Left := AValue
   else
     inherited Left := AValue;
 end;
 
 procedure TForm.SetFormTop(AValue: Single);
 begin
+  { in a frame inside another window (an MDI child): the frame's place }
+  var Frame := PlaceControl;
   if FInDesign then
   begin
     FDesignTop := AValue;
     Changed;
   end
+  else if Frame <> Self then
+    Frame.Top := AValue
   else
     inherited Top := AValue;
 end;
@@ -1514,10 +1557,16 @@ procedure TForm.SetFormStyle(AValue: TFormStyle);
 begin
   if FFormStyle = AValue then
     Exit;
+  var Old := FFormStyle;
   FFormStyle := AValue;
   if FHandle <> 0 then
     SetWindowPos(FHandle, if AValue = fsStayOnTop then HWND_TOPMOST else HWND_NOTOPMOST, 0, 0, 0, 0,
       SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+  FormStyleChanged(Old);
+end;
+
+procedure TForm.FormStyleChanged(AOld: TFormStyle);
+begin
 end;
 
 function TForm.ShowInside(AHost: TWinControl; ALeft, ATop: Single): Boolean;
@@ -1556,6 +1605,8 @@ end;
 
 procedure TForm.Hide;
 begin
+  if HideHosted then
+    Exit;
   if Assigned(FInsideHost) then
   begin
     var WasShown := FInsideHost.IsOverlay(Self);
@@ -1840,6 +1891,8 @@ begin
       FModalResult := IDCANCEL;
     Exit;
   end;
+  if CloseHosted then
+    Exit;
   if Assigned(FInsideHost) and not ModalCloseQuery then
     Exit;
   { inside another window: no WM_CLOSE to go through }

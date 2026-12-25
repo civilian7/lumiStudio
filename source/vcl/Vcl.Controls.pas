@@ -2379,8 +2379,20 @@ uses
   Vcl.StyleBridge,   { OverlayAuthoredStyle — 앱 CSS 를 SC 해석 위에 }
   Vcl.HtmlText,   { HtmlTextToPlain — 아래 initialization 이 UIA 태그 제거기로 등록한다 }
   System.Lang,
+  System.ObjectJson,   { RegisterUpdateScope — JSON 적용을 BeginUpdate/EndUpdate 로 묶는다(아래 initialization) }
   Vcl.UIAutomation;   { UIA_*PropertyId — 변경 통지에 쓰는 속성 Id }
 {$ENDREGION}
+
+{ TObjectJson.RegisterUpdateScope 에 넘기는 짝 — 대상은 언제나 TCustomControl 이나 그 후손이다. }
+procedure JsonUpdateBegin(AObject: TObject);
+begin
+  TCustomControl(AObject).BeginUpdate;
+end;
+
+procedure JsonUpdateEnd(AObject: TObject);
+begin
+  TCustomControl(AObject).EndUpdate;
+end;
 
 {$embedstr ControlsLangKorean 'lang\ui\ko.lang'}
 {$embedstr ControlsLangEnglish 'lang\ui\en.lang'}
@@ -6699,7 +6711,12 @@ initialization
     위 GAnimInvalidateProc 와 같은 근거로 Vcl.Controls 가 등록 위치다. }
   UIASetPlainTextFunc(HtmlTextToPlain);
 
+  { TObjectJson.Apply 가 컨트롤의 속성 여러 개를 바꾸는 동안 다시 그리기를 한 번으로 묶는다. }
+  TObjectJson.RegisterUpdateScope(TCustomControl, JsonUpdateBegin, JsonUpdateEnd);
+
 finalization
+  { 주의: 이 패키지의 코드 주소를 rtl 의 등록 표에 남긴 채 내려가지 않는다. }
+  TObjectJson.Unregister(TCustomControl);
   { 주의: 훅을 건 채로 끝나지 않게 한다 — 남기면 이미 사라진 객체의 메서드가
     Application.OnMessage 에 걸린 채로 남는다. }
   FreeAndNil(GWheelDelivery);

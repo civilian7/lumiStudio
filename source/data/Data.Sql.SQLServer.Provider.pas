@@ -109,6 +109,7 @@ uses
   System.Lang,
   System.Log,
   Data.Sql.Odbc.Api,
+  Data.Sql.Redact,
   Data.Sql.UpsertBuilder,
   System.Utils;
 {$ENDREGION}
@@ -585,7 +586,7 @@ end;
 function TMssqlProviderFactory.CreateProvider(const AFilePath: string; const APassword: string): IDatabaseProvider;
 begin
   if not AFilePath.StartsWith('mssql://', True) then
-    raise EOdbcError.Create(LumiOdbc_MISUSE, 'Invalid MSSQL URI: ' + AFilePath);
+    raise EOdbcError.Create(LumiOdbc_MISUSE, 'Invalid MSSQL URI: ' + RedactConnectionString(AFilePath));
 
   var LDB := TOdbcDatabase.Create;
   try

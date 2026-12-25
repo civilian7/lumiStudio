@@ -326,7 +326,9 @@ implementation
 uses
   Winapi.Windows,
   System.Math,
-  System.Log;
+  System.Log,
+  Data.Sql.Redact,
+  Data.Sql.Trace;
 {$ENDREGION}
 
 var
@@ -624,7 +626,18 @@ end;
 
 function TConnectionPool.CreateItem: TPoolItem;
 begin
-  Result.Provider := FFactory.CreateProvider(FURI, FPassword);
+  try
+    Result.Provider := FFactory.CreateProvider(FURI, FPassword);
+  except
+    on E: Exception do
+    begin
+      { 주의: 접속 실패 글은 화면·로그로 간다 — 드라이버(등록된 다른 팩토리 포함)가 주소나 비밀번호를 글에 넣었어도
+        여기서 가린다. 예외의 종류와 오류 번호는 그대로다. }
+      E.Message := RedactConnectionError(E.Message, FURI, FPassword);
+      raise;
+    end;
+  end;
+
   if Result.Provider = nil then
     raise EConnectionPoolError.Create('Factory returned nil provider');
 
@@ -678,6 +691,13 @@ begin
         end;
 
         Result.Provider := nil;
+        { 주의: 암호를 다루는 문(PRAGMA key, IDENTIFIED BY …)은 그 뒤를 가리고 오류 글도 싣지 않는다(SQL 추적과 같은 규칙). }
+        var LLiterals: TArray<string>;
+        var LHasSecret: Boolean;
+        var LSafeSql := TSqlTrace.SafeSql(FConfig.InitSQL[I], LLiterals, LHasSecret);
+        if LHasSecret then
+          raise EConnectionPoolError.CreateFmt('InitSQL[%d] failed — %s', [I, LSafeSql]);
+
         raise EConnectionPoolError.CreateFmt('InitSQL[%d] failed: %s — %s', [I, E.Message, FConfig.InitSQL[I]]);
       end;
     end;
@@ -770,12 +790,18 @@ begin
   if Supports(AItem.Connection, IDbCommandTimeout, LLimit) and LLimit.IsBroken then
     raise EConnectionPoolError.Create('The connection got no answer within its command timeout; it is not reused');
 
+  // 빌려 간 쪽이 제한 시간을 바꿨으면(TDatabase.CommandTimeoutMs) 풀의 값으로 되돌린다.
+  //   주의: 정리(롤백)보다 먼저 한다 — 빌린 쪽이 0 으로 제한을 푼 연결이 답 없는 서버에 걸려 있으면, 제한 없이 보낸
+  //   롤백이 돌아오지 않아 반납이 멈춘다.
+  if (LLimit <> nil) and (LLimit.GetCommandTimeoutMs <> FConfig.CommandTimeoutMs) then
+    LLimit.SetCommandTimeoutMs(FConfig.CommandTimeoutMs);
+
   if Supports(AItem.Connection, IDbPoolable, LPoolable) then
     LPoolable.ResetForReuse;
 
-  // 빌려 간 쪽이 제한 시간을 바꿨으면(TDatabase.CommandTimeoutMs) 풀의 값으로 되돌린다.
-  if (LLimit <> nil) and (LLimit.GetCommandTimeoutMs <> FConfig.CommandTimeoutMs) then
-    LLimit.SetCommandTimeoutMs(FConfig.CommandTimeoutMs);
+  // 정리하다 제한 시간을 넘겼으면 버린다(예외 → ReturnLease 가 폐기).
+  if (LLimit <> nil) and LLimit.IsBroken then
+    raise EConnectionPoolError.Create('The connection got no answer within its command timeout; it is not reused');
 end;
 
 /// <summary>

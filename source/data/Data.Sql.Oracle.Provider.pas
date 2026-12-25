@@ -104,6 +104,7 @@ uses
   System.Lang,
   System.Log,
   Data.Sql.Oracle.Api,
+  Data.Sql.Redact,
   Data.Sql.UpsertBuilder,
   System.Utils;
 {$ENDREGION}
@@ -559,7 +560,7 @@ var
   LDB: TOracleDatabase;
 begin
   if not AFilePath.StartsWith('oracle://', True) then
-    raise EOracleError.Create(LumiOracle_MISUSE, 'Invalid Oracle URI: ' + AFilePath);
+    raise EOracleError.Create(LumiOracle_MISUSE, 'Invalid Oracle URI: ' + RedactConnectionString(AFilePath));
 
   LDB := TOracleDatabase.Create;
   try

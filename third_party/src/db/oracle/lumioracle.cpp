@@ -168,6 +168,38 @@ static bool SimpleExec(OracleDB* ADB, OCISvcCtx* ASvc, OCIError* AErr,
 /*                         Lifecycle                                 */
 /* ================================================================ */
 
+/* ---- Helper: a failed open ----
+ * The handle goes back to the caller with the error in it (ORA-01017, ORA-12541 ...): the caller reads the
+ * message and closes the handle. Before, the handle was deleted here and the error with it, so the caller could
+ * say no more than "failed to connect" (and named the address it had, password included). The OCI handles are
+ * released here; LumiOracle_Close then only frees the object. */
+static int FailOpen(OracleDB* ADB, HOracleDB* AOutDB)
+{
+    int LCode = ADB->lastErrorCode;
+
+    /* a worker of its own (dual=1), possibly half made, then the primary (DisconnectOne takes nil) */
+    if (ADB->errWorker != ADB->errPrimary)
+        DisconnectOne(ADB, ADB->errWorker, ADB->srvWorker, ADB->svcWorker, ADB->sesWorker);
+    DisconnectOne(ADB, ADB->errPrimary, ADB->srvPrimary, ADB->svcPrimary, ADB->sesPrimary);
+    ADB->errWorker = nullptr;
+    ADB->srvWorker = nullptr;
+    ADB->svcWorker = nullptr;
+    ADB->sesWorker = nullptr;
+    ADB->errPrimary = nullptr;
+    ADB->srvPrimary = nullptr;
+    ADB->svcPrimary = nullptr;
+    ADB->sesPrimary = nullptr;
+
+    if (ADB->env)
+    {
+        OCIHandleFree(ADB->env, OCI_HTYPE_ENV);
+        ADB->env = nullptr;
+    }
+
+    *AOutDB = static_cast<HOracleDB>(ADB);
+    return LCode ? LCode : LumiOracle_ERROR;
+}
+
 int __stdcall LumiOracle_Open(const wchar_t* AURI, HOracleDB* AOutDB)
 {
     if (!AOutDB) return LumiOracle_MISUSE;
@@ -208,21 +240,16 @@ int __stdcall LumiOracle_Open(const wchar_t* AURI, HOracleDB* AOutDB)
     if (LRC != OCI_SUCCESS || !LDB->env)
     {
         SetError(LDB, LumiOracle_ERROR, L"OCIEnvNlsCreate failed");
-        delete LDB;
-        return LumiOracle_ERROR;
+        LDB->env = nullptr;
+        return FailOpen(LDB, AOutDB);
     }
 
     /* Primary connection (metadata, UI thread) */
     if (!ConnectOne(LDB, LConnW.c_str(), LUserW.c_str(), LPassW.c_str(), LFlags,
         &LDB->errPrimary, &LDB->srvPrimary, &LDB->svcPrimary, &LDB->sesPrimary))
     {
-        int LCode = LDB->lastErrorCode;
-        /* 부분 할당된 primary 핸들 역순 정리 (DisconnectOne 이 nil 을 허용). */
-        DisconnectOne(LDB, LDB->errPrimary, LDB->srvPrimary,
-            LDB->svcPrimary, LDB->sesPrimary);
-        OCIHandleFree(LDB->env, OCI_HTYPE_ENV);
-        delete LDB;
-        return LCode ? LCode : LumiOracle_ERROR;
+        /* 부분 할당된 primary 핸들을 정리하고, 오류를 든 핸들을 돌려준다(호출자가 글을 읽고 닫는다). */
+        return FailOpen(LDB, AOutDB);
     }
 
     /* Worker connection (queries, background thread).
@@ -234,15 +261,8 @@ int __stdcall LumiOracle_Open(const wchar_t* AURI, HOracleDB* AOutDB)
         if (!ConnectOne(LDB, LConnW.c_str(), LUserW.c_str(), LPassW.c_str(), LFlags,
             &LDB->errWorker, &LDB->srvWorker, &LDB->svcWorker, &LDB->sesWorker))
         {
-            int LCode = LDB->lastErrorCode;
-            /* worker 부분 할당분 + 정상 primary 를 역순 정리. */
-            DisconnectOne(LDB, LDB->errWorker, LDB->srvWorker,
-                LDB->svcWorker, LDB->sesWorker);
-            DisconnectOne(LDB, LDB->errPrimary, LDB->srvPrimary,
-                LDB->svcPrimary, LDB->sesPrimary);
-            OCIHandleFree(LDB->env, OCI_HTYPE_ENV);
-            delete LDB;
-            return LCode ? LCode : LumiOracle_ERROR;
+            /* worker 부분 할당분 + 정상 primary 를 역순 정리하고, 오류를 든 핸들을 돌려준다. */
+            return FailOpen(LDB, AOutDB);
         }
     }
     else

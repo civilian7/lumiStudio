@@ -7908,6 +7908,18 @@ begin
     var LIndex := FindItemAt(AX, AY);
     if LIndex >= 0 then
     begin
+      { 하위 메뉴가 없는 맨 위 항목은 누르면 바로 실행한다(델파이의 메뉴 막대도 그렇다) —
+        MDI 의 최대화한 자식 창 버튼이 이런 항목이다. }
+      var LItem := FItems[LIndex];
+      if not LItem.HasChildren then
+      begin
+        if LItem.Enabled and LItem.HasExecutableTarget then
+        begin
+          LItem.DoClick(LItem);
+        end;
+        Exit;
+      end;
+
       GMenuOpenedByKey := False;
       OpenMenu(LIndex);
     end;

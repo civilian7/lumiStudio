@@ -212,6 +212,9 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
   migration given to `LoadSettings`. Wrong keys and values are listed in
   `Problems`. A file changed outside is read again when the application is
   activated (`OnChanged`). `ObjectToJson` / `JsonToObject` use the same rules.
+  The values themselves are read and written by `System.ObjectJson`, which
+  does the same for any object's published properties (a control's options,
+  a saved layout): `help\object-json.md`.
 - **Command line**: split by Windows' rule (`CommandLineToArgvW`), GNU
   syntax (`--name=value`, `--name value`, `-n value`, `-abc`, `--no-flag`,
   `--`). Options are an object's published properties: `[Option('o',
@@ -255,6 +258,47 @@ that carries a password (`PRAGMA key`, `ATTACH ... KEY`, `ALTER USER ... PASSWOR
 `IDENTIFIED BY`) everything after that word is hidden, and its error as well.
 Numbers and double-quoted text (names; MySQL takes it for text) stay: pass values
 as parameters.
+
+## Passwords in connection errors
+
+The error of a connection that failed does not hold the password: the drivers
+hide it in the address they name and in what the database's library answered.
+For an address of your own in a log, `RedactConnectionText` (`Data.Sql.Redact`)
+writes `***` for the password of `scheme://user:password@host` and for the value
+of `password=`, `pwd=`, `sslpassword=`, `sslkey=`, `key=` and the like, in a URI's
+query or an ODBC connection string (`PWD={...};`); the user, the host and the
+database stay. `RedactConnectionString` takes a text that is one address whole,
+`RedactConnectionError` a driver's error with the address it belongs to.
+
+## Command timeout
+
+`TDatabase.CommandTimeoutMs`, `TDbPool.CommandTimeoutMs` and
+`TConnectionPoolConfig.CommandTimeoutMs` end a statement the server does not
+answer in that many milliseconds; 0 is no limit. While a `TDatabase` is open the
+property reads the limit on the connection it holds, the pool's when the
+component has none of its own. Setting 0 lifts the pool's limit for as long as
+the component holds the connection (a long job); the pool puts its own back when
+the connection returns.
+
+## Log relay
+
+`TLogRelay.Install` (`System.Log.Relay`) sends the program's log (`TLog`) to a
+log viewer as it is written: over the named pipe `LumiLogRelay` on the same
+PC, or elsewhere with `LUMI_LOG_RELAY=pipe://name` or `udp://host:port`.
+
+`TLogRelayOptions.Mask`, or the environment variable `LUMI_LOG_MASK=1` (`true`,
+`on`, `yes`), replaces sensitive values by stars before an entry leaves the
+program. It is off by default. Masked are: JWTs, the value after `Bearer` or
+`Basic`, the value of anything named `password`, `passwd`, `pwd`, `secret`,
+`token`, `api_key`, `access_key`, `private_key`, `authorization` or
+`credential` (`name=value`, `"name":"value"`), an e-mail address before the
+`@` (its first character stays), the last six digits of a resident
+registration number, the first twelve of a card number and the middle of a
+mobile phone number. The text of an entry is always masked, its detail unless
+it is bytes (`binary`). The relay's own thread does it, so the thread that
+logs is not slowed; other log handlers (a file) still get the text as it was
+written. `TLogRelay.MaskText` is the same function for the program's own use.
+The rules are those of the other lumiLog clients.
 
 ## Korean holidays
 

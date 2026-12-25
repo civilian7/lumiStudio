@@ -94,7 +94,8 @@ implementation
 uses
   Data.Sql.Manager,
   Data.Sql.Dialect.Generic,   // dialect-중립 폴백 — ANSI 표준 SQL(식별자 인용/OFFSET-FETCH 등)
-  Data.Sql.Odbc.Api;
+  Data.Sql.Odbc.Api,
+  Data.Sql.Redact;
 {$ENDREGION}
 
 {$REGION 'TOdbcProvider'}
@@ -330,7 +331,7 @@ var
   LURI: string;
 begin
   if not AFilePath.StartsWith('odbc://', True) then
-    raise EOdbcError.Create(LumiOdbc_MISUSE, 'Invalid ODBC URI: ' + AFilePath);
+    raise EOdbcError.Create(LumiOdbc_MISUSE, 'Invalid ODBC URI: ' + RedactConnectionString(AFilePath));
 
   LDB := TOdbcDatabase.Create;
   try

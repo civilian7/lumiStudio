@@ -93,7 +93,11 @@ uses
   Vcl.ImgList,
   Vcl.ButtonTypes,
   System.Variants,
-  Vcl.Mask;
+  Vcl.Mask,
+  System.Json,
+  System.ObjectJson,
+  Vcl.Chart,
+  Vcl.StockChart;
 {$ENDREGION}
 
 type
@@ -136,6 +140,10 @@ type
     { events, not tests }
     procedure PathClicked(ASender: TObject; AIndex: Integer; AItem: TBreadcrumbItem);
     procedure RefuseCell(ASender: TObject; AItem: TGridPlacementItem; var AText: string; var AAccept: Boolean);
+    { the paths where two JSON objects differ, added to ADifferences }
+    procedure JsonDifferences(AFirst, ASecond: TJsonObject; const APath: string; ADifferences: TStrings);
+    { a control as JSON, into a new one of its class, and as JSON again: what did not come back the same }
+    procedure JsonThereAndBack(AClass: TControlClass; AOptions: TObjectJsonOptions; AChange: Boolean; AReport: TStrings);
   private
     FWheelLog: string;
     FWheelHandles: Boolean;
@@ -284,6 +292,10 @@ type
     procedure Ported_DelphiNamesOfTheAncestors;
     procedure Tree_ExpandMenuJoinsTheApplicationsMenu;
     procedure Settings_CategoriesAreFrames;
+    { a control's published properties as JSON (System.ObjectJson) and into another: the same control again }
+    procedure Json_ControlsThereAndBack;
+    procedure Json_ColorsAreWrittenAsColors;
+    procedure Json_ApplyUpdatesAControlOnce;
     { what an application had written for itself (2026-12-25) }
     procedure Grid_ComboPickCommitsAtOnce;
     procedure AmountEdit_KeepsItsCommas;
@@ -5589,6 +5601,194 @@ begin
     var Value: Variant;
     VarCopy(Value, 5);
     Chk.IsTrue(Value = 5);
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.JsonDifferences(AFirst, ASecond: TJsonObject; const APath: string; ADifferences: TStrings);
+begin
+  for var I := 0 to AFirst.Count - 1 do
+  begin
+    var Key := AFirst.Names[I];
+    var KeyPath := if APath = '' then Key else APath + '.' + Key;
+    if not ASecond.Contains(Key) then
+      ADifferences.Add(KeyPath + ': missing after')
+    else if (AFirst.Types[Key] = jdtObject) and (ASecond.Types[Key] = jdtObject) and not AFirst.IsNull(Key) and
+      not ASecond.IsNull(Key) then
+      JsonDifferences(AFirst.O[Key], ASecond.O[Key], KeyPath, ADifferences)
+    else
+    begin
+      var Before := autofree TJsonObject.Create;
+      var After := autofree TJsonObject.Create;
+      Before[Key] := AFirst[Key];
+      After[Key] := ASecond[Key];
+      if Before.ToJSON(True) <> After.ToJSON(True) then
+        ADifferences.Add(Format('%s: %s -> %s', [KeyPath, Copy(Before.ToJSON(True), Length(Key) + 5, 80),
+          Copy(After.ToJSON(True), Length(Key) + 5, 80)]));
+    end;
+  end;
+  for var I := 0 to ASecond.Count - 1 do
+    if not AFirst.Contains(ASecond.Names[I]) then
+      ADifferences.Add((if APath = '' then '' else APath + '.') + ASecond.Names[I] + ': only after');
+end;
+
+procedure TControlsTests.JsonThereAndBack(AClass: TControlClass; AOptions: TObjectJsonOptions; AChange: Boolean;
+  AReport: TStrings);
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Source := AClass.Create(Host);
+    Source.Parent := Host;
+    if AChange then
+    begin
+      { what most controls have, set away from what a new one has }
+      Source.SetBounds(31, 17, Source.Width + 23, Source.Height + 11);
+      Source.Hint := 'a hint';
+      Source.Tag := 7;
+      Source.Enabled := False;
+      for var Wanted in ['Caption', 'Text', 'Color', 'TabOrder', 'ShowHint', 'ReadOnly', 'Font'] do
+      begin
+        var Info := GetPropInfo(Source, Wanted);
+        if (Info = nil) or (Info^.SetProc = nil) then
+          Continue;
+        if Info^.PropType^.Kind in [tkUString, tkAString, tkLString, tkWString] then
+          SetStrProp(Source, Info, 'text "set" \ here')
+        else if Info^.PropType = TypeInfo(TColor) then
+          SetOrdProp(Source, Info, $00C08040)
+        else if Info^.PropType^.Kind = tkBool then
+          SetOrdProp(Source, Info, 1 - GetOrdProp(Source, Info))
+        else if Info^.PropType^.Kind = tkInteger then
+          SetOrdProp(Source, Info, 3)
+        else if (Info^.PropType^.Kind = tkClass) and (GetObjectProp(Source, Info) is TFont) then
+        begin
+          var Font := TFont(GetObjectProp(Source, Info));
+          Font.Size := 14;
+          Font.Style := [fsBold, fsItalic];
+          Font.Color := clMaroon;
+        end;
+      end;
+    end;
+    var First := autofree TObjectJson.Save(Source, AOptions);
+    { on a form of its own: two controls aligned to one form's edge would push each other }
+    var OtherHost := TForm.CreateNew(Host);
+    var Target := AClass.Create(OtherHost);
+    Target.Parent := OtherHost;
+    var Text := autofree ParseJsonObject(First.ToJSON(False));
+    var Problems := TObjectJson.Apply(Target, Text);
+    var Title := Format('%s%s%s', [AClass.ClassName, if AChange then ' changed' else '',
+      if ojSkipDefaults in AOptions then ' (without defaults)' else '']);
+    for var I := 0 to High(Problems) do
+      AReport.Add(Format('%s: problem %s %s: %s', [Title, Problems[I].Code, Problems[I].Path, Problems[I].Text]));
+    var Second := autofree TObjectJson.Save(Target, AOptions);
+    var Differences := autofree TStringList.Create;
+    JsonDifferences(First, Second, '', Differences);
+    for var I := 0 to Differences.Count - 1 do
+      AReport.Add(Title + ': ' + Differences[I]);
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Json_ControlsThereAndBack;
+const
+  Sampled: array[0..26] of TControlClass = (TButton, Vcl.Edit.TEdit, TPanel, TGrid, TLabel, TCheckBox, TRadioButton,
+    TGroupBox, TComboBox, TPageControl, TTabControl, TTreeView, TListBox, TListView, TMemo, TStatusBar, TRadioGroup,
+    TDateTimePicker, TMonthCalendar, TSplitter, TScrollBox, TProgressBar, TUpDown, TNavView, TSpinEdit, TStockChart,
+    TChart);
+begin
+  var Report := autofree TStringList.Create;
+  for var I := Low(Sampled) to High(Sampled) do
+  begin
+    { every property as it is in a new control; then some changed, every property; then only what differs }
+    JsonThereAndBack(Sampled[I], [], False, Report);
+    JsonThereAndBack(Sampled[I], [], True, Report);
+    JsonThereAndBack(Sampled[I], [ojSkipDefaults], True, Report);
+  end;
+  Report.SaveToFile(ExtractFilePath(ParamStr(0)) + 'json-roundtrip.txt');
+  Chk.AreEqual('', Copy(Report.Text, 1, 1500), Format('%d differences in %d controls', [Report.Count, Length(Sampled)]));
+end;
+
+{ JSON text set into an object: the problems }
+function JsonApplied(AObject: TObject; const AJsonText: string): TJsonProblems;
+begin
+  var Json := autofree ParseJsonObject(AJsonText);
+  Result := TObjectJson.Apply(AObject, Json);
+end;
+
+procedure TControlsTests.Json_ColorsAreWrittenAsColors;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Panel := TPanel.Create(Host);
+    Panel.Parent := Host;
+    Panel.Color := TColor($00C08040);
+    Panel.Font.Color := clBtnText;
+    var Json := autofree TObjectJson.Save(Panel, []);
+    Chk.AreEqual('#4080C0', Json.S['Color'], 'red first, as on the web');
+    Chk.AreEqual('clBtnText', Json.O['Font'].S['Color'], 'a system color by its name');
+    var Problems := JsonApplied(Panel, '{"Color":"#f00","Font":{"Color":"rebeccapurple"}}');
+    Chk.AreEqual(0, Length(Problems), 'short hex and a CSS name');
+    Chk.AreEqual(Integer(clRed), Integer(Panel.Color));
+    Chk.AreEqual($00993366, Integer(Panel.Font.Color), 'rebeccapurple is #663399');
+    Problems := JsonApplied(Panel, '{"Color":"clNone","Font":{"Color":255}}');
+    Chk.AreEqual(0, Length(Problems), 'an identifier and a number');
+    Chk.AreEqual(Integer(clNone), Integer(Panel.Color));
+    Chk.AreEqual(255, Integer(Panel.Font.Color));
+    Problems := JsonApplied(Panel, '{"Color":"#80102030"}');
+    Chk.AreEqual(0, Length(Problems));
+    Chk.AreEqual(Integer($80302010), Integer(Panel.Color), 'eight digits: the high byte first');
+    var Again := autofree TObjectJson.Save(Panel, []);
+    Chk.AreEqual('#80102030', Again.S['Color']);
+    Problems := JsonApplied(Panel, '{"Color":"no such color"}');
+    Chk.AreEqual(1, Length(Problems));
+    Chk.AreEqual(jpBadValue, Problems[0].Code);
+    Chk.Contains(Problems[0].Expected, '#RRGGBB');
+    var Schema := autofree TObjectJson.Schema(TPanel);
+    Chk.AreEqual('color', Schema.O['properties'].O['Color'].S['kind']);
+  finally
+    Host.Free;
+  end;
+end;
+
+type
+  { counts the repaints it is asked for: those held back by BeginUpdate apart }
+  TCountingPanel = class(TPanel)
+  public
+    AtOnce, HeldBack: Integer;
+    procedure Invalidate; override;
+  end;
+
+procedure TCountingPanel.Invalidate;
+begin
+  if UpdateLocked then
+    HeldBack += 1
+  else
+    AtOnce += 1;
+  inherited Invalidate;
+end;
+
+procedure TControlsTests.Json_ApplyUpdatesAControlOnce;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Panel := TCountingPanel.Create(Host);
+    Panel.Parent := Host;
+    Panel.Caption := 'before';
+    { changed one by one: a repaint asked for at each }
+    Panel.AtOnce := 0;
+    Panel.Caption := 'one';
+    Panel.Color := clRed;
+    Chk.IsTrue(Panel.AtOnce >= 2, Format('set one by one the panel asked to be painted %d times', [Panel.AtOnce]));
+    Panel.AtOnce := 0;
+    Panel.HeldBack := 0;
+    var Problems := JsonApplied(Panel, '{"Caption":"two","Color":"#00ff00","Nope":1}');
+    Chk.AreEqual(1, Length(Problems), 'a problem does not leave the control locked');
+    Chk.AreEqual('two', Panel.Caption);
+    Chk.AreEqual(Integer(clLime), Integer(Panel.Color));
+    Chk.AreEqual(0, Panel.AtOnce, 'through Apply no repaint is asked for while the keys are set');
+    Chk.IsTrue(Panel.HeldBack >= 2, 'they are held back to the end');
+    Chk.IsFalse(Panel.UpdateLocked, 'and the update is ended');
   finally
     Host.Free;
   end;

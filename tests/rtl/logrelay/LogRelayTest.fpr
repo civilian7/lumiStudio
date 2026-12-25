@@ -1,0 +1,15 @@
+program LogRelayTest;
+
+{ The log relay (System.Log.Relay): what it masks before an entry leaves the program, and that it does so on the way out. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  LogRelayTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

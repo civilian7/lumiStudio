@@ -750,11 +750,13 @@ def across_checks():
         'Side.dfm': form('SideForm', '  object Note: TMemo\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 40\n  end\n  object Choice: TListBox\n    Left = 1\n    Top = 60\n    Width = 30\n    Height = 40\n  end\n'),
         'Side.pas': 'unit Side; interface uses Classes, Controls, StdCtrls, Forms; type TSideForm = class(TForm) Note: TMemo; Choice: TListBox; end; var SideForm: TSideForm; implementation {$R *.dfm} end.',
         'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, Side; type TMainForm = class(TForm) public procedure Go(AForm: TForm; AStyle: TFormStyle); end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
-                    'procedure TMainForm.Go; begin SideForm.Note.BorderStyle := bsNone; SideForm.Choice.ItemIndex := 1;\nAForm.FormStyle := fsMDIChild;\nAForm.FormStyle := AStyle; end; end.'}),
+                    'procedure TMainForm.Go; begin SideForm.Note.BorderStyle := bsNone; SideForm.Choice.ItemIndex := 1;\nAForm.Align := alCustom;\nAForm.FormStyle := fsMDIChild;\nAForm.FormStyle := AStyle; end; end.'}),
         '--adapters', f'--out={WORK / "across-out"}')
     text = (WORK / 'across-out/Main.pas').read_text('utf-8-sig')
     check('{ migrate: SideForm.Note.BorderStyle := bsNone }' in text and 'SideForm.Choice.SelectedIndex := 1' in text, "a component of another form's", text)
-    check('{ migrate: AForm.FormStyle := fsMDIChild }' in text and 'AForm.FormStyle := AStyle' in text and any(note['subject'] == 'fsMDIChild' for note in result['migrate']['notes']), 'a value that is not here', text)
+    check('{ migrate: AForm.Align := alCustom }' in text and 'AForm.FormStyle := AStyle' in text and any(note['subject'] == 'alCustom' for note in result['migrate']['notes']), 'a value that is not here', text)
+    # MDI is here (2026-12-25): the styles of Delphi's MDI stay as they are
+    check('\nAForm.FormStyle := fsMDIChild;' in text and not any(note['subject'] == 'fsMDIChild' for note in result['migrate']['notes']), 'MDI: fsMDIChild is kept', text)
     code, result = lumi('build', WORK / 'across-out')
     check(code == 0, "a component of another form's: the project builds", result['diagnostics'])
 

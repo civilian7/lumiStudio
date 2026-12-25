@@ -83,6 +83,8 @@ type
     function ReadExactly(ABuffer: Pointer; ACount: Integer): Boolean;
     procedure SendBytes(const ABytes: TBytes);
     function Silent: Boolean;
+    { waits as long as the server was told to take over a statement }
+    procedure TakeTime;
     procedure Execute; override;
     { the protocol: returns when the client is gone }
     procedure Serve; virtual; abstract;
@@ -100,6 +102,7 @@ type
     FAccepted: Integer;
     FSilentBelow: Integer;
     FSilentAfterLogin: Boolean;
+    FAnswerDelayMs: Integer;
     FStatements: Integer;
   protected
     procedure Execute; override;
@@ -110,6 +113,8 @@ type
     procedure SilenceConnections;
     { every connection answers the login and nothing after it }
     property SilentAfterLogin: Boolean read FSilentAfterLogin write FSilentAfterLogin;
+    { every statement is answered this much later: a slow statement on a server that is alive }
+    property AnswerDelayMs: Integer read FAnswerDelayMs write FAnswerDelayMs;
     property Port: Integer read FPort;
     { connections accepted so far }
     property Accepted: Integer read FAccepted;
@@ -167,6 +172,13 @@ end;
 function TStandInSession.Silent: Boolean;
 begin
   Result := FServer.FSilentAfterLogin or (FSerial < FServer.FSilentBelow);
+end;
+
+procedure TStandInSession.TakeTime;
+begin
+  var DelayMs := FServer.FAnswerDelayMs;
+  if DelayMs > 0 then
+    Sleep(DelayMs);
 end;
 
 procedure TStandInSession.Execute;
@@ -285,7 +297,10 @@ begin
         begin
           AtomicIncrement(FServer.FStatements);
           if not Silent then
+          begin
+            TakeTime;
             SendBytes(PostgresMessage('C', TEncoding.ASCII.GetBytes('SET'#0)) + PostgresMessage('Z', [Ord('I')]));
+          end;
         end;
     end;
   end;
@@ -349,6 +364,8 @@ begin
     AtomicIncrement(FServer.FStatements);
     if Silent then
       Continue;
+
+    TakeTime;
 
     { COM_STMT_PREPARE: refused (error 1295, "not supported in the prepared statement protocol") - the client asks
       for the server's version this way when it connects and goes on without it }
@@ -418,7 +435,10 @@ begin
         { a batch, a call, a transaction request, or the "attention" that cancels one }
         AtomicIncrement(FServer.FStatements);
         if not Silent then
+        begin
+          TakeTime;
           SendBytes(TdsAnswer(DoneBytes));
+        end;
       end;
     end;
   end;
@@ -586,6 +606,94 @@ begin
   end;
 end;
 
+{ A component that borrows from a pool with a command timeout. It reads the limit the pool put on its connection, and
+  setting 0 lifts it for as long as the component holds the connection: a slow statement runs to its end. The pool
+  puts its own limit back when the connection returns, so the next borrower is limited again. }
+procedure CheckLiftedLimit(const AName, ADialect, AScheme: string; ASessionClass: TStandInSessionClass;
+  ASlackMs: Integer = 2500);
+const
+  { the pool's limit, and how long the server takes over a slow statement }
+  PoolLimitMs = 1000;
+  SlowMs = 2500;
+var
+  Elapsed: Int64;
+  Lease: IDbLease;
+  Limit: IDbCommandTimeout;
+begin
+  var Server := TStandInServer.Create(ASessionClass);
+  var Pool := TDbPool.Create(nil);
+  var Database := TDatabase.Create(nil);
+  var Other := TDatabase.Create(nil);
+  try
+    { one connection only: every borrower gets the same one }
+    Pool.URI := Format('%s://tester@127.0.0.1:%d/standin?sslmode=disable', [AScheme, Server.Port]);
+    Pool.Dialect := ADialect;
+    Pool.Password := 'secret';
+    Pool.MaxTotal := 1;
+    Pool.CommandTimeoutMs := PoolLimitMs;
+
+    Database.Pool := Pool;
+    Database.Connected := True;
+    Check(Database.CommandTimeoutMs = PoolLimitMs,
+      AName + ': TDatabase.CommandTimeoutMs reads the limit the pool put on the connection',
+      IntToStr(Database.CommandTimeoutMs));
+
+    { the component's own value was 0 all along: setting 0 must still reach the connection }
+    Database.CommandTimeoutMs := 0;
+    Check((Database.CommandTimeoutMs = 0) and Supports(Database.Connection, IDbCommandTimeout, Limit) and
+      (Limit.GetCommandTimeoutMs = 0), AName + ': setting 0 lifts the pool''s limit from the borrowed connection',
+      IntToStr(Database.CommandTimeoutMs));
+    Limit := nil;
+
+    Server.AnswerDelayMs := SlowMs;
+    var Error := RunTimed(Database.Connection, 'SELECT 1', Elapsed);
+    Check((Error = '') and (Elapsed >= SlowMs - 200),
+      AName + ': a slow statement runs to its end on the connection without a limit',
+      Format('%d ms, %s', [Elapsed, Error]));
+    Server.AnswerDelayMs := 0;
+
+    { back to the pool: the same connection, with the pool's limit again }
+    Database.Connected := False;
+    Check((Pool.Stats.Idle = 1) and (Pool.Stats.CreateCount = 1), AName + ': the connection goes back to the pool',
+      Format('idle %d, created %d', [Pool.Stats.Idle, Pool.Stats.CreateCount]));
+
+    Other.Pool := Pool;
+    Other.Connected := True;
+    Check((Other.CommandTimeoutMs = PoolLimitMs) and (Pool.Stats.CreateCount = 1),
+      AName + ': the next borrower gets that connection with the pool''s limit back',
+      Format('%d ms, created %d', [Other.CommandTimeoutMs, Pool.Stats.CreateCount]));
+
+    Server.AnswerDelayMs := SlowMs;
+    Error := RunTimed(Other.Connection, 'SELECT 1', Elapsed);
+    Check((Error <> '') and (Elapsed >= PoolLimitMs - 200) and (Elapsed < PoolLimitMs + ASlackMs),
+      AName + ': the next borrower''s slow statement ends at the pool''s limit',
+      Format('%d ms, %s', [Elapsed, Error]));
+    Server.AnswerDelayMs := 0;
+    Other.Connected := False;
+
+    { the component keeps its 0: the next connection it takes has no limit either, and the pool's comes back after }
+    Database.Connected := True;
+    Check(Database.CommandTimeoutMs = 0, AName + ': the component that set 0 has no limit on its next connection',
+      IntToStr(Database.CommandTimeoutMs));
+    Database.Connected := False;
+
+    Lease := Pool.Acquire;
+    Check(Supports(Lease.Connection, IDbCommandTimeout, Limit) and (Limit.GetCommandTimeoutMs = PoolLimitMs),
+      AName + ': and the pool''s limit is back again when it returns');
+    Limit := nil;
+    Lease := nil;
+  finally
+    Limit := nil;
+    Lease := nil;
+    Other.Free;
+    Database.Free;
+    Pool.Free;
+    { the session that was told to take its time may still be at it }
+    Sleep(SlowMs + 300);
+    Server.Free;
+  end;
+end;
+
 { a server that takes the login and then says nothing: opening sends statements of its own (the character set, the
   server's version), which the connect timeout does not cover - they must give up too }
 procedure CheckSilentAfterLogin(const AName, ADialect, AScheme: string; ASessionClass: TStandInSessionClass);
@@ -630,9 +738,39 @@ begin
     var Error := RunTimed(Database.Connection, 'CREATE TABLE t (a INTEGER)', Elapsed);
     Check((Error = '') and Supports(Database.Connection, IDbCommandTimeout, Limit) and not Limit.IsBroken,
       'sqlite: the command timeout is accepted and changes nothing', Error);
+    Check(Database.CommandTimeoutMs = 1000, 'sqlite: the value set is the value read');
   finally
     Limit := nil;
     Database.Free;
+  end;
+
+  { the pool's limit and the component's value, without a server: read, lifted with 0, back when returned }
+  var Pool := TDbPool.Create(nil);
+  var Borrower := TDatabase.Create(nil);
+  try
+    { an address of its own: a pool is shared by its address, and ':memory:' already has one from the check above }
+    Pool.URI := 'file:liftcheck?mode=memory';
+    Pool.MaxTotal := 1;
+    Pool.CommandTimeoutMs := 700;
+
+    Borrower.Pool := Pool;
+    Check(Borrower.CommandTimeoutMs = 0, 'sqlite: closed, the component reads its own value');
+    Borrower.Connected := True;
+    Check(Borrower.CommandTimeoutMs = 700, 'sqlite: open, it reads the limit the pool put on the connection',
+      IntToStr(Borrower.CommandTimeoutMs));
+    Borrower.CommandTimeoutMs := 0;
+    Check(Borrower.CommandTimeoutMs = 0, 'sqlite: setting 0 lifts the pool''s limit', IntToStr(Borrower.CommandTimeoutMs));
+    Borrower.Connected := False;
+
+    var Lease := Pool.Acquire;
+    Check(Supports(Lease.Connection, IDbCommandTimeout, Limit) and (Limit.GetCommandTimeoutMs = 700),
+      'sqlite: the pool''s limit is back on the returned connection');
+    Limit := nil;
+    Lease := nil;
+  finally
+    Limit := nil;
+    Borrower.Free;
+    Pool.Free;
   end;
 end;
 {$ENDREGION}
@@ -650,9 +788,14 @@ begin
     CheckSqlite;
     CheckDriver('postgresql', TDialects.PostgreSQL, 'postgresql', TPostgresSession);
     CheckDriver('mysql', TDialects.MySQL, 'mysql', TMySqlSession);
+    CheckLiftedLimit('postgresql', TDialects.PostgreSQL, 'postgresql', TPostgresSession);
+    CheckLiftedLimit('mysql', TDialects.MySQL, 'mysql', TMySqlSession);
     CheckSilentAfterLogin('mysql', TDialects.MySQL, 'mysql', TMySqlSession);
     if GetEnvironmentVariable('LUMI_TEST_TDS') <> '' then
+    begin
       CheckDriver('sqlserver', TDialects.MSSQL, 'mssql', TSqlServerSession, 5000);
+      CheckLiftedLimit('sqlserver', TDialects.MSSQL, 'mssql', TSqlServerSession, 5000);
+    end;
   except
     on E: Exception do
     begin

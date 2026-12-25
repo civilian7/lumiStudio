@@ -254,6 +254,9 @@ type
   strict private
     FActive: Boolean;
     FCommandTimeoutMs: Integer;
+    // CommandTimeoutMs 에 값을 넣은 적이 있는가. 넣었으면 0 도 받은 연결에 건다(풀이 건 제한을 푼다),
+    //   넣지 않았으면 풀이 건 값을 그대로 둔다.
+    FCommandTimeoutAssigned: Boolean;
     // Pooling.Enabled=False 일 때 사용하는 이 컴포넌트 전용 풀(매니저 공유 풀 우회).
     FDedicatedPool: TConnectionPool;
     FDatabaseName: string;
@@ -276,6 +279,7 @@ type
     FTxLease: IDbLease;
 
     procedure ApplyCommandTimeout;
+    function  GetCommandTimeoutMs: Integer;
     function  LeaseBroken: Boolean;
     function  PoolConfig: TConnectionPoolConfig;
     procedure ReplaceBrokenLease;
@@ -355,8 +359,12 @@ type
     ///   연결은 열려 있는데 서버가 답하지 않을 때(장비 전원 차단, 방화벽) 그 시간 뒤 명령이 예외로 끝나고
     ///   그 연결은 버려집니다(다음에 열 때 새 연결). 오래 걸리는 정상 쿼리도 끊기므로 가장 긴 쿼리보다 크게
     ///   잡으십시오. SQLite 는 해당이 없습니다. 열려 있는 동안 바꾸면 바로 적용됩니다.
+    ///   열려 있는 동안 읽으면 지금 쓰는 연결에 실제로 걸린 값입니다 — 값을 넣지 않았으면 풀
+    ///   (<c>TDbPool.CommandTimeoutMs</c>, <c>TConnectionPoolConfig.CommandTimeoutMs</c>)이 건 값이 나옵니다.
+    ///   0 을 넣으면 풀이 건 제한도 이 컴포넌트가 쓰는 동안은 풀립니다(오래 걸리는 작업용). 연결을 돌려주면 풀이
+    ///   제 값으로 되돌리므로 다른 대여자에게는 번지지 않습니다.
     /// </remarks>
-    property CommandTimeoutMs: Integer read FCommandTimeoutMs write SetCommandTimeoutMs default 0;
+    property CommandTimeoutMs: Integer read GetCommandTimeoutMs write SetCommandTimeoutMs default 0;
     /// <summary>
     ///   데이터베이스. SQLite 는 파일 경로, Oracle 은 서비스 이름, 나머지는 데이터베이스 이름.
     /// </summary>
@@ -2021,7 +2029,8 @@ begin
   end;
 
   { 주의: 풀은 (URI, Dialect) 로 공유된다 — 먼저 연 쪽의 설정으로 만들어진 풀이나 TDbPool 의 풀에서 받은 연결에도
-    이 컴포넌트의 제한 시간을 건다(풀은 돌려받을 때 제 값으로 되돌린다). 걸지 못하면 연결을 돌려주고 알린다. }
+    이 컴포넌트의 제한 시간을 건다(풀은 돌려받을 때 제 값으로 되돌린다). 걸지 못하면 연결을 돌려주고 알린다.
+    값을 넣은 적이 없으면 풀이 건 값을 그대로 쓴다. }
   try
     ApplyCommandTimeout;
   except
@@ -2043,11 +2052,26 @@ procedure TDatabase.ApplyCommandTimeout;
 var
   LLimit: IDbCommandTimeout;
 begin
-  if (FCommandTimeoutMs <= 0) or (FLease = nil) then
+  { 주의: 0 도 넣은 값이면 건다 — 풀이 제한을 건 연결에서 0 은 "제한 없음"이다. 전에는 0 이면 건너뛰어, 풀의 제한이
+    걸린 연결을 받은 컴포넌트는 제한을 풀 길이 없었다. }
+  if not FCommandTimeoutAssigned or (FLease = nil) then
     Exit;
 
   if Supports(FLease.Connection, IDbCommandTimeout, LLimit) then
     LLimit.SetCommandTimeoutMs(FCommandTimeoutMs);
+end;
+
+function TDatabase.GetCommandTimeoutMs: Integer;
+var
+  LLimit: IDbCommandTimeout;
+begin
+  { 열려 있으면 연결이 실제로 쥔 값 — 풀이 건 제한은 이 컴포넌트의 필드에 없다. 폼에 쓸 때는 넣은 값만 쓴다
+    (풀의 값이 폼에 박히지 않게). }
+  if (FLease <> nil) and not (csWriting in ComponentState) and
+    Supports(FLease.Connection, IDbCommandTimeout, LLimit) then
+    Result := LLimit.GetCommandTimeoutMs
+  else
+    Result := FCommandTimeoutMs;
 end;
 
 procedure TDatabase.SetCommandTimeoutMs(AValue: Integer);
@@ -2057,10 +2081,10 @@ begin
   if AValue < 0 then
     AValue := 0;
 
-  if AValue = FCommandTimeoutMs then
-    Exit;
-
+  { 주의: 필드와 같다고 건너뛰지 않는다 — 풀에서 받은 연결에는 풀의 제한이 걸려 있어, 필드가 0 인 채로 0 을 넣어도
+    연결의 제한은 풀어야 한다. 같은 값인지는 연결이 실제로 쥔 값으로 가린다(연결의 SetCommandTimeoutMs). }
   FCommandTimeoutMs := AValue;
+  FCommandTimeoutAssigned := True;
 
   { 열려 있으면 지금 쓰는 연결에 바로 건다(0 으로 바꾸면 제한을 푼다). }
   if (FLease <> nil) and Supports(FLease.Connection, IDbCommandTimeout, LLimit) then

@@ -818,8 +818,10 @@ end;
 
 function TRegExExt.Match: Boolean;
 begin
+  // 주의: RTL 의 MatchAgain 은 앞선 일치가 없으면 찾지 않고 False 를 준다 — 새 검색은 Match 로 시작한다.
+  //   Match 는 Start 자리부터 찾는다(Subject 를 넣으면 Start 는 처음으로 돌아가므로 여기서 다시 넣는다).
   FRegEx.Start := FStartPos;
-  Result := FRegEx.MatchAgain; // MatchAgain 이라야 StartPos 를 처리함
+  Result := FRegEx.Match;
 end;
 
 function TRegExExt.MatchAgain: Boolean;

@@ -2012,6 +2012,9 @@ begin
         Written := Rule.S['form']
       else if Rule.S['to'] <> '' then
         Written := Rule.S['to'];
+      { "text": a name written as a text (WindowMenu = Window1: the menu item's Name) }
+      if Rule.B['text'] and (Item.Value.Kind = dvName) then
+        Item.Value.Kind := dvText;
     end
     { a control's own color; the usual ones are the platform's look }
     else if SameText(Name, 'Color') and not HasStyle and IsIn(Item.Value.Text, ['clBtnFace', 'clWindow']) then

@@ -1,0 +1,28 @@
+plain text stays	plain text stays
+order 12345 took 250 ms	order 12345 took 250 ms
+jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcDEF123_-x end	jwt **** end
+Authorization: Bearer abcdef0123456789	Authorization: **** ****
+header Basic dXNlcjpwYXNzd29yZA== sent	header Basic **** sent
+password=hunter2 user=kim	password=**** user=kim
+PWD: s3cret!	PWD: ****
+{"user":"kim","password":"p@ss w0rd","n":1}	{"user":"kim","password":"****","n":1}
+secret: 'two words' next	secret: '****' next
+{"api_key": "AKIA1234567890", "retries": 3}	{"api_key": "****", "retries": 3}
+url https://h/x?access_token=abc123&page=2	url https://h/x?access_token=****&page=2
+client_secret='zzz', ok	client_secret='****', ok
+mail to hong.gildong@example.co.kr done	mail to h***@example.co.kr done
+a@b.com,c@d.org	a***@b.com,c***@d.org
+주민번호 900101-1234567 확인	주민번호 900101-1****** 확인
+주민번호900101-2234567입니다	주민번호900101-2******입니다
+id 20261225-1234567890 is no number of a person	id 20261225-1234567890 is no number of a person
+card 1234-5678-9012-3456 paid	card ****-****-****-3456 paid
+card 1234 5678 9012 3456.	card **** **** **** 3456.
+전화번호010-1234-5678로	전화번호010-****-5678로
+tel 01012345678, 011-234-5678	tel 010****5678, 011-****-5678
+010-1111-2222,010-3333-4444	010-****-2222,010-****-4444
+time 1766666666010 12345678901234	time 1766666666010 12345678901234
+cards 1234-5678-9012-3456 8765-4321-8765-4321 two	cards ****-****-****-3456 ****-****-****-4321 two
+cards 1234 5678 9012 3456 8765 4321 8765 4321	cards **** **** **** 3456 **** **** **** 4321
+tel 010-1111-2222 010-3333-4444	tel 010-****-2222 010-****-4444
+900101-1234567 900101-2234567	900101-1****** 900101-2******
+card 1234-5678-9012-34567 is longer	card 1234-5678-9012-34567 is longer

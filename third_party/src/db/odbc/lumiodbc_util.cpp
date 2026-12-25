@@ -153,6 +153,29 @@ static bool OdbcDriverInstalled(const wchar_t* AName)
     return LFound == ERROR_SUCCESS;
 }
 
+/* A value as the connection string takes it. One with a ';' in it, a '{' at its start or a blank at either end
+   goes inside braces, a '}' in it doubled: bare, the string ended at the ';' and the rest of the value was read
+   as the next attributes (a password like "ab;cd" could not log in). Other values stay as they were, for drivers
+   that do not read braces. */
+static std::wstring OdbcValue(const std::wstring& AValue)
+{
+    if (AValue.empty())
+        return AValue;
+    if (AValue.find(L';') == std::wstring::npos && AValue.front() != L'{' &&
+        AValue.front() != L' ' && AValue.back() != L' ')
+        return AValue;
+
+    std::wstring LQuoted = L"{";
+    for (wchar_t LChar : AValue)
+    {
+        if (LChar == L'}')
+            LQuoted += L'}';
+        LQuoted += LChar;
+    }
+    LQuoted += L'}';
+    return LQuoted;
+}
+
 std::wstring BuildOdbcConnStr(const URIParams& AParams)
 {
     std::wstring LCS;
@@ -211,9 +234,9 @@ std::wstring BuildOdbcConnStr(const URIParams& AParams)
     else
     {
         if (!AParams.user.empty())
-            LCS += L"UID=" + Utf8ToWide(AParams.user.c_str()) + L";";
+            LCS += L"UID=" + OdbcValue(Utf8ToWide(AParams.user.c_str())) + L";";
         if (!AParams.password.empty())
-            LCS += L"PWD=" + Utf8ToWide(AParams.password.c_str()) + L";";
+            LCS += L"PWD=" + OdbcValue(Utf8ToWide(AParams.password.c_str())) + L";";
     }
 
     /* Encrypt */

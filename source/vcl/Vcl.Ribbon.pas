@@ -7294,8 +7294,10 @@ begin
       FGroupAreaRect.Right - Sc(4), FGroupAreaRect.Bottom - Sc(3));
 
     D2D.FillRect(FGroupAreaRect, ColorOf(rcBackground));
-    D2D.FillRoundRect(LCard, Sc(6), ColorOf(rcCard));
-    D2D.DrawRoundRectOutline(LCard, Sc(6), ColorOf(rcCardBorder));
+    { 판은 살짝 떠 있다(Word) — 아래로 옅은 그림자. 판 아래 여백(3)을 넘지 않게 번짐을 작게 둔다. }
+    D2D.DrawShadow(LCard, Sc(8), Sc(3), 0, Sc(1), clBlack, 0.16);
+    D2D.FillRoundRect(LCard, Sc(8), ColorOf(rcCard));
+    D2D.DrawRoundRectOutline(LCard, Sc(8), ColorOf(rcCardBorder));
   end;
 
   for var LGrp in ShownGroups do

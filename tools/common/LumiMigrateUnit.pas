@@ -1438,7 +1438,7 @@ begin
     Edit(AFirst, ALast, '{ migrate: ' + Text + ' }');
 end;
 
-{ "noValues" of the rules: values Delphi has and lumi has not (fsMDIChild). A line that sets one goes out; False: no rule }
+{ "noValues" of the rules: values Delphi has and lumi has not (alCustom). A line that sets one goes out; False: no rule }
 function TUnitMigration.TakeValueOut(const AName: string): Boolean;
 begin
   Result := False;

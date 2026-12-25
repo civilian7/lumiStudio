@@ -35,6 +35,8 @@ type
   TBorderStyle = bsNone..bsSingle;
   TPosition = (poDesigned, poDefault, poDefaultPosOnly, poDefaultSizeOnly, poScreenCenter,
     poDesktopCenter, poMainFormCenter, poOwnerFormCenter);
+  { Delphi's: how Tile lays the MDI children out - tbHorizontal one above the other, tbVertical side by side }
+  TTileMode = (tbHorizontal, tbVertical);
   TWindowState = System.UITypes.TWindowState;
 const
   wsNormal = System.UITypes.wsNormal;
@@ -129,8 +131,9 @@ type
     procedure InitializeNewForm; virtual;
     { what both constructors do after the platform's own }
     procedure PrepareNewForm;
-    function GetWindowState: TWindowState;
-    procedure SetWindowState(AValue: TWindowState);
+    { virtual: a form in a frame inside another window (an MDI child) has that frame's state }
+    function GetWindowState: TWindowState; virtual;
+    procedure SetWindowState(AValue: TWindowState); virtual;
     procedure CreateParams(var Params: TCreateParams); virtual;
     { the window exists: the base makes sure of it (Handle) }
     procedure CreateWnd; virtual;
@@ -183,8 +186,8 @@ type
     function GetActiveControl: Vcl.Base.Controls.TControl;
     procedure SetActiveControl(AValue: Vcl.Base.Controls.TControl);
     property ActiveControl: Vcl.Base.Controls.TControl read GetActiveControl write SetActiveControl;
-    { the form's window is the active one }
-    function Active: Boolean;
+    { the form's window is the active one (an MDI child: the active child) }
+    function Active: Boolean; virtual;
     { apply CreateParams again: the window's styles and owner (VCL makes a new window) }
     procedure RecreateWnd;
     { focus the first control in tab order }
@@ -798,10 +801,12 @@ end;
 procedure TCustomWinForm.DoShow;
 begin
   inherited DoShow;
-  case FWindowState of
-    wsMaximized: ShowWindow(Handle, SW_MAXIMIZE);
-    wsMinimized: ShowWindow(Handle, if ShowActivated then SW_MINIMIZE else SW_SHOWMINNOACTIVE);
-  end;
+  { FHandle, not Handle: for a form shown inside another, Handle is its host's - that window was maximized }
+  if FHandle <> 0 then
+    case FWindowState of
+      wsMaximized: ShowWindow(FHandle, SW_MAXIMIZE);
+      wsMinimized: ShowWindow(FHandle, if ShowActivated then SW_MINIMIZE else SW_SHOWMINNOACTIVE);
+    end;
 end;
 
 { FHandle, not Handle: a form shown inside another has no window of its own, and Handle is its host's }

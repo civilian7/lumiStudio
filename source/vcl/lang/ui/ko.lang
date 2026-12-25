@@ -28,6 +28,17 @@ common.save=저장(&S)
 # DB 연결 대화상자
 adddb.test=연결 테스트(&T)
 
+# MDI 자식 창의 시스템 메뉴와 창 목록(Vcl.Mdi)
+mdi.close=닫기(&C)
+mdi.maximize=최대화(&X)
+mdi.minimize=최소화(&N)
+mdi.more_windows=기타 창(&M)...
+mdi.move=이동(&M)
+mdi.next=다음(&T)
+mdi.restore=이전 크기로(&R)
+mdi.select_window=창 선택
+mdi.size=크기 조정(&S)
+
 # 툴바
 toolbar.overflow=나머지 도구
 

@@ -125,6 +125,7 @@ uses
   System.Lang,
   System.Log,
   Data.Sql.PostgreSQL.Api,
+  Data.Sql.Redact,
   Data.Sql.UpsertBuilder,
   System.Utils;
 {$ENDREGION}
@@ -595,7 +596,7 @@ var
 begin
   if not AFilePath.StartsWith('postgresql://', True) then
     raise EPgError.Create(LumiPgsql_MISUSE,
-      'Invalid PostgreSQL URI: ' + AFilePath);
+      'Invalid PostgreSQL URI: ' + RedactConnectionString(AFilePath));
 
   LDB := TPgDatabase.Create;
   try

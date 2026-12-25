@@ -229,6 +229,17 @@ run = subprocess.run([str(TEST_OUT / 'dbtimeout' / 'DbTimeoutTest.exe')], captur
 db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
 check(run.returncode == 0 and len(db_lines) >= 30 and all(line.startswith('ok ') for line in db_lines),
       'dbtimeout: a statement the server does not answer ends at the limit', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
+# 2e'''-a2. passwords stay out of a failed connection's error: the function that hides them (Data.Sql.Redact) and each
+#       driver's failure on a closed port or an address it cannot read (no database needed; SQL Server's and ODBC's
+#       closed-port cases only with LUMI_TEST_TDS=1)
+code, result = lumi('build', ROOT / 'tests' / 'dbredact')
+check(code == 0 and result.get('ok'), 'dbredact: the connection error test builds',
+      str([d['message'] for d in result.get('diagnostics', [])]))
+run = subprocess.run([str(TEST_OUT / 'dbredact' / 'DbRedactTest.exe')], capture_output=True, timeout=300,
+                     creationflags=FLAGS, env=db_env)
+db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
+check(run.returncode == 0 and len(db_lines) >= 80 and all(line.startswith('ok ') for line in db_lines),
+      'dbredact: a failed connection does not name the password', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
 # 2e'''-b. lumi sqlmapper: the 2-way .sql files of a folder as the mapper XML (namespace = folder, id = file)
 sql_xml = TEST_OUT / 'shop.mapper.xml'
 run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'sqlmapper', str(ROOT / 'tests' / 'dbsql' / 'sql' / 'shop'), str(sql_xml)],
@@ -281,7 +292,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
-for project in ['ai', 'net/adopt', 'net/bodybegin', 'net/pipe', 'db/jsondataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
+for project in ['ai', 'net/adopt', 'net/bodybegin', 'net/pipe', 'net/params', 'db/jsondataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
                 'vcl/cssbridge', 'vcl/hint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/htmltext', 'vcl/aichat',
                 'vcl/photos', 'vcl/imagebox', 'vcl/wizard', 'vcl/about', 'vcl/edits', 'vcl/drag', 'chart/base', 'chart/render', 'chart/stock',
                 'report/screen']:

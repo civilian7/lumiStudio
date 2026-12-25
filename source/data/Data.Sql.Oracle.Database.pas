@@ -203,38 +203,9 @@ implementation
 uses
   System.RegularExpressions,
   Data.Sql.Connection.Common,
-  Data.Sql.DialectVersion;
+  Data.Sql.DialectVersion,
+  Data.Sql.Redact;
 {$ENDREGION}
-
-{ URI 의 password 부분을 마스킹한 안전 문자열을 반환한다.
-  oracle://user:password@host... 형식에서 첫 '@' 앞 user:password 의 password 만 '***' 로 치환.
-  password 가 없거나 '@' 가 없으면 원본 그대로 반환. 표시/로그용으로만 사용. }
-function MaskOracleURIPassword(const AURI: string): string;
-begin
-  Result := AURI;
-
-  var LSchemeEnd := 0;
-  if AURI.StartsWith('oracle://', True) then
-  begin
-    LSchemeEnd := Length('oracle://');
-  end;
-
-  var LAtPos := AURI.IndexOf('@', LSchemeEnd);
-  if LAtPos < 0 then
-  begin
-    Exit;
-  end;
-
-  { user:password 영역(스킴 이후 ~ '@' 직전)에서 password 구분자 ':' 탐색. }
-  var LColonPos := AURI.IndexOf(':', LSchemeEnd);
-  if (LColonPos < 0) or (LColonPos >= LAtPos) then
-  begin
-    Exit;
-  end;
-
-  { IndexOf 는 0-based, Substring 도 0-based — [0..LColonPos] 유지 + '***' + ['@'..] }
-  Result := AURI.Substring(0, LColonPos + 1) + '***' + AURI.Substring(LAtPos);
-end;
 
 {$REGION 'TOracleDatabase'}
 
@@ -329,9 +300,14 @@ begin
       LHandle := nil;
     end;
 
+    { 주의: 주소에는 비밀번호가 들어 있다 — 가려서 넣는다. 드라이버가 준 글도 주소의 조각을 담을 수 있어 거른다. }
     if LMsg = '' then
     begin
-      LMsg := 'Failed to connect to Oracle: ' + AURI;
+      LMsg := 'Failed to connect to Oracle: ' + RedactConnectionString(AURI);
+    end
+    else
+    begin
+      LMsg := RedactConnectionError(LMsg, AURI);
     end;
 
     raise EOracleError.Create(LRC, LMsg);
@@ -345,7 +321,7 @@ begin
   else
   begin
     { 파싱 실패 시에도 password 가 노출되지 않도록 마스킹한 URI 를 보관. }
-    FConnectionURI := MaskOracleURIPassword(AURI);
+    FConnectionURI := RedactConnectionString(AURI);
   end;
 
   { Meta handle for metadata queries — failure is non-fatal }
@@ -359,7 +335,7 @@ begin
       LMeta := nil;
     end;
 
-    ODS('[Oracle] Meta open failed: ' + MaskOracleURIPassword(AURI));
+    ODS('[Oracle] Meta open failed: ' + RedactConnectionString(AURI));
   end;
 
   { 핸들 게시 — read(GetMetaHandle)/Close(nil 대입+native close)/Interrupt 와 직렬화. }

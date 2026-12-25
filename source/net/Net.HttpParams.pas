@@ -24,7 +24,6 @@ uses
 
   Net.HttpUtils,
 
-  System.RegExExt,
   System.IOUtilsExt,
   System.DateUtilsExt,
   System.SyncObjsExt,
@@ -2095,6 +2094,11 @@ var
   LName: string;
   LValue: string;
 begin
+  // 주의: 레코드의 문자열 아닌 필드(MaxAge·HttpOnly·Secure·SameSite)는 저절로 0 이 되지 않는다 —
+  //   헤더에 없는 속성이 스택에 남은 값으로 읽혔다(평문 응답의 쿠키가 Secure 로 보여 저장소가 버렸다).
+  //   아무것도 읽지 못하고 나가는 경로도 있으므로 맨 먼저 비운다.
+  Self := Default(TResponseCookie);
+
   LHasMaxAge := False;
   LValues := ACookieData.Split([Char(';')], Char('"'));
   if Length(LValues) = 0 then Exit;
@@ -2108,8 +2112,6 @@ begin
   Self.Value := LValues[0].Substring(LPos + 1).Trim;
   Self.Path := '/';
   Self.Domain := ADomain;
-  // 주의: 필드 순서가 나중에 바뀌어도 조용히 어긋나지 않도록 명시한다.
-  Self.SameSite := ssmUnset;
 
   for I := 1 to High(LValues) do
   begin
@@ -2599,6 +2601,240 @@ begin
   end;
 end;
 
+// RFC 5987 확장 값(charset'language'퍼센트 인코딩)을 푼다 — filename*=UTF-8''%ED%95%9C.txt
+//   모르는 문자셋, 잘못된 %XX, 문자셋에 맞지 않는 바이트는 실패로 돌려준다(호출자가 일반 filename 을 쓴다).
+function DecodeExtendedHeaderValue(const AValue: string; out ADecoded: string): Boolean;
+
+  function HexDigit(const ADigit: Char; out ANibble: Integer): Boolean;
+  begin
+    case ADigit of
+      '0'..'9': ANibble := Ord(ADigit) - Ord('0');
+      'A'..'F': ANibble := Ord(ADigit) - Ord('A') + 10;
+      'a'..'f': ANibble := Ord(ADigit) - Ord('a') + 10;
+    else
+      ANibble := 0;
+      Exit(False);
+    end;
+
+    Result := True;
+  end;
+
+var
+  LBytes: TBytes;
+  LHigh, LLow: Integer;
+begin
+  ADecoded := '';
+
+  var LCharsetEnd := AValue.IndexOf('''');
+  if (LCharsetEnd <= 0) then
+  begin
+    Exit(False);
+  end;
+
+  var LLanguageEnd := AValue.IndexOf('''', LCharsetEnd + 1);
+  if (LLanguageEnd < 0) then
+  begin
+    Exit(False);
+  end;
+
+  var LCharset := AValue.Substring(0, LCharsetEnd).Trim;
+  var LEncoded := AValue.Substring(LLanguageEnd + 1);
+
+  SetLength(LBytes, Length(LEncoded));
+  var LCount := 0;
+  var LAt := 1;
+  while (LAt <= Length(LEncoded)) do
+  begin
+    var LChar := LEncoded[LAt];
+    if (LChar = '%') then
+    begin
+      if (LAt + 2 > Length(LEncoded)) or not HexDigit(LEncoded[LAt + 1], LHigh)
+        or not HexDigit(LEncoded[LAt + 2], LLow) then
+      begin
+        Exit(False);
+      end;
+
+      LBytes[LCount] := Byte(LHigh * 16 + LLow);
+      Inc(LAt, 3);
+    end
+    else
+    begin
+      // 확장 값은 ASCII 로만 쓴다 — 그 밖의 글자는 퍼센트 인코딩되어 와야 한다
+      if (LChar < ' ') or (LChar > '~') then
+      begin
+        Exit(False);
+      end;
+
+      LBytes[LCount] := Byte(Ord(LChar));
+      Inc(LAt);
+    end;
+
+    Inc(LCount);
+  end;
+
+  SetLength(LBytes, LCount);
+
+  if SameText(LCharset, 'UTF-8') then
+  begin
+    // 주의: 잘못된 UTF-8 을 대체 문자로 바꿔 받지 않는다 — 다시 바이트로 옮겨 같아야 바른 값이다.
+    try
+      ADecoded := TEncoding.UTF8.GetString(LBytes);
+    except
+      on EEncodingError do
+      begin
+        ADecoded := '';
+        Exit(False);
+      end;
+    end;
+
+    var LBack := TEncoding.UTF8.GetBytes(ADecoded);
+    if (Length(LBack) <> LCount) or ((LCount > 0) and not CompareMem(@LBack[0], @LBytes[0], LCount)) then
+    begin
+      ADecoded := '';
+      Exit(False);
+    end;
+  end
+  else
+  if SameText(LCharset, 'ISO-8859-1') then
+  begin
+    SetLength(ADecoded, LCount);
+    for var I := 0 to LCount - 1 do
+    begin
+      ADecoded[I + 1] := Char(LBytes[I]);
+    end;
+  end
+  else
+  begin
+    Exit(False);
+  end;
+
+  Result := True;
+end;
+
+// Content-Disposition 값에서 name·filename 매개변수를 읽는다(RFC 7578·6266).
+//   - 매개변수 이름은 대소문자를 가리지 않는다. 같은 이름이 거듭 오면 처음 것을 쓴다.
+//   - 값은 따옴표 문자열이거나 따옴표 없는 토큰이다. 따옴표 안의 ';'·'=' 는 값의 일부다.
+//   - 따옴표 안에서는 \" 와 \\ 만 푼다. 그 밖의 '\' 는 글자 그대로 둔다 — 경로를 통째로 보내는
+//     클라이언트의 «C:\dir\a.txt» 를 깨지 않는다.
+//   - filename*(RFC 5987)이 바르게 풀리면 순서와 무관하게 filename 보다 앞선다.
+// AHasFileName 은 filename 이나 filename* 이 있었는지다(값이 빈 글이어도 True).
+procedure ParseContentDisposition(const AValue: string; out AName, AFileName: string;
+  out AHasFileName: Boolean);
+var
+  LHasName, LHasPlain, LHasExtended: Boolean;
+  LPlainFileName, LExtendedFileName, LDecoded: string;
+begin
+  AName := '';
+  AFileName := '';
+  LHasName := False;
+  LHasPlain := False;
+  LHasExtended := False;
+
+  var LLength := Length(AValue);
+  var LAt := 1;
+
+  // 첫 조각은 처분 종류(form-data)다
+  while (LAt <= LLength) and (AValue[LAt] <> ';') do
+  begin
+    Inc(LAt);
+  end;
+
+  while (LAt <= LLength) do
+  begin
+    Inc(LAt);   // ';'
+
+    var LKeyStart := LAt;
+    while (LAt <= LLength) and (AValue[LAt] <> '=') and (AValue[LAt] <> ';') do
+    begin
+      Inc(LAt);
+    end;
+
+    var LKey := Copy(AValue, LKeyStart, LAt - LKeyStart).Trim;
+    var LText := '';
+
+    if (LAt <= LLength) and (AValue[LAt] = '=') then
+    begin
+      Inc(LAt);
+      while (LAt <= LLength) and ((AValue[LAt] = ' ') or (AValue[LAt] = #9)) do
+      begin
+        Inc(LAt);
+      end;
+
+      if (LAt <= LLength) and (AValue[LAt] = '"') then
+      begin
+        Inc(LAt);
+        var LRunStart := LAt;
+        while (LAt <= LLength) and (AValue[LAt] <> '"') do
+        begin
+          if (AValue[LAt] = '\') and (LAt < LLength) and ((AValue[LAt + 1] = '"') or (AValue[LAt + 1] = '\')) then
+          begin
+            LText := LText + Copy(AValue, LRunStart, LAt - LRunStart);
+            Inc(LAt);
+            LRunStart := LAt;
+          end;
+
+          Inc(LAt);
+        end;
+
+        LText := LText + Copy(AValue, LRunStart, LAt - LRunStart);
+
+        // 닫는 따옴표와 다음 ';' 사이는 버린다
+        while (LAt <= LLength) and (AValue[LAt] <> ';') do
+        begin
+          Inc(LAt);
+        end;
+      end
+      else
+      begin
+        var LValueStart := LAt;
+        while (LAt <= LLength) and (AValue[LAt] <> ';') do
+        begin
+          Inc(LAt);
+        end;
+
+        LText := Copy(AValue, LValueStart, LAt - LValueStart).Trim;
+      end;
+    end;
+
+    if SameText(LKey, 'name') then
+    begin
+      if not LHasName then
+      begin
+        AName := LText;
+        LHasName := True;
+      end;
+    end
+    else
+    if SameText(LKey, 'filename') then
+    begin
+      if not LHasPlain then
+      begin
+        LPlainFileName := LText;
+        LHasPlain := True;
+      end;
+    end
+    else
+    if SameText(LKey, 'filename*') then
+    begin
+      if (not LHasExtended) and DecodeExtendedHeaderValue(LText, LDecoded) then
+      begin
+        LExtendedFileName := LDecoded;
+        LHasExtended := True;
+      end;
+    end;
+  end;
+
+  AHasFileName := LHasPlain or LHasExtended;
+  if LHasExtended then
+  begin
+    AFileName := LExtendedFileName;
+  end
+  else
+  begin
+    AFileName := LPlainFileName;
+  end;
+end;
+
 function THttpMultiPartFormData.Decode(const ABuf: Pointer; ALen: Integer): TFormDataDecodeResult;
   function __NewFileID: string;
   begin
@@ -2610,7 +2846,8 @@ function THttpMultiPartFormData.Decode(const ABuf: Pointer; ALen: Integer): TFor
   var
     LFieldHeader: THttpHeader;
     LContentDisposition: string;
-    LMatch: TMatch;
+    LName, LFileName: string;
+    LHasFileName: Boolean;
   begin
     Result := False;
 
@@ -2625,9 +2862,8 @@ function THttpMultiPartFormData.Decode(const ABuf: Pointer; ALen: Integer): TFor
 
       AFormField.FContentType := LFieldHeader['Content-Type'];
 
-      LMatch := TRegExExt.Match(LContentDisposition, '\bname="(.*?)"(?=;|$)', [TRegExOption.roIgnoreCase]);
-      if LMatch.Success then
-        AFormField.FName := LMatch.Groups[1].Value;
+      ParseContentDisposition(LContentDisposition, LName, LFileName, LHasFileName);
+      AFormField.FName := LName;
 
       // Content-Type을 사용하여 파일로 저장해야 하는지 판단하는 것이 더 정확합니다
       // 프런트엔드가 스트림 방식으로 제출하는 경우, filename 속성을 전달하지 않을 수 있으며,
@@ -2639,15 +2875,14 @@ function THttpMultiPartFormData.Decode(const ABuf: Pointer; ALen: Integer): TFor
       //   Content-Disposition: form-data; name="test_text"
       if (AFormField.FContentType <> '') then
       begin
-        LMatch := TRegExExt.Match(LContentDisposition, '\bfilename="(.*?)"(?=;|$)', [TRegExOption.roIgnoreCase]);
         // filename 속성이 있는 헤더:
         //   Content-Disposition: form-data; name="content"; filename="test.json"
         //   Content-Type: application/json
-        if LMatch.Success then
+        if LHasFileName then
         begin
           // 주의: 클라이언트가 준 이름은 경로를 담을 수 있다(«../../x»·«C:\x»). 마지막 조각만 남긴다 —
           //   이 값을 그대로 저장 경로에 쓰는 앱이 있으면 곧 경로 탈출이다. '/' 도 구분자로 본다.
-          var LFileName := LMatch.Groups[1].Value.Replace('/', '\');
+          LFileName := LFileName.Replace('/', '\');
           LFileName := TPathUtils.GetFileName(LFileName);
           for var LIdx := 1 to Length(LFileName) do
           begin

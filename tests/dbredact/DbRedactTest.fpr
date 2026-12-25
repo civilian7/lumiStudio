@@ -1,0 +1,331 @@
+program DbRedactTest;
+
+{ Passwords stay out of what a failed connection says. Two parts: the function that hides them
+  (RedactConnectionText and its companions, form by form), and each driver's connection failure - a closed port, an
+  address the driver cannot read, a password with an '@' written as it is - whose error text must not hold the
+  password given. No database is needed. Prints one "ok ..." or "FAIL ..." line per check.
+
+  LUMI_TEST_VERBOSE=1 adds the error text to each line. LUMI_TEST_TDS=1 also runs SQL Server's and ODBC's
+  connections to the closed port (Microsoft's ODBC driver takes its login timeout over each one). }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  Data.Sql.Components,
+  Data.Sql.Provider,
+  Data.Sql.Manager,
+  Data.Sql.Connection.Pool,
+  Data.Sql.Redact;
+{$ENDREGION}
+
+const
+  { the password under test: a text no error message holds by chance }
+  Marker = 'Zq7Secret9Mark';
+  { one with an '@' in it, written into the address as it is: the drivers cut the address at the first '@' }
+  MarkerHead = 'Zq7Head';
+  MarkerTail = 'Secret9Tail';
+  { nothing listens here }
+  ClosedPort = 1;
+
+var
+  Failures: Integer = 0;
+  Verbose: Boolean = False;
+
+procedure Check(ACondition: Boolean; const AName: string; const ADetail: string = '');
+begin
+  if ACondition then
+  begin
+    if Verbose and (ADetail <> '') then
+      WriteLn('ok ', AName, ' | ', ADetail.Replace(#13, ' ').Replace(#10, ' '))
+    else
+      WriteLn('ok ', AName);
+  end
+  else
+  begin
+    if ADetail <> '' then
+      WriteLn('FAIL ', AName, ' (', ADetail.Replace(#13, ' ').Replace(#10, ' '), ')')
+    else
+      WriteLn('FAIL ', AName);
+    Inc(Failures);
+  end;
+end;
+
+{$REGION 'the function'}
+procedure CheckText(const AName, AText, AExpected: string);
+begin
+  var Got := RedactConnectionText(AText);
+  Check(Got = AExpected, 'text: ' + AName, Got);
+  { hiding twice changes nothing more }
+  Check(RedactConnectionText(Got) = Got, 'text: ' + AName + ', again', RedactConnectionText(Got));
+end;
+
+procedure CheckString(const AName, AConnection, AExpected: string);
+begin
+  var Got := RedactConnectionString(AConnection);
+  Check(Got = AExpected, 'string: ' + AName, Got);
+end;
+
+procedure CheckFunction;
+begin
+  { the user's part of an address }
+  CheckText('a password in an address', 'oracle://scott:Tiger1@db.example.com:1521/XE',
+    'oracle://scott:***@db.example.com:1521/XE');
+  CheckText('an address inside a sentence',
+    'Failed to connect to Oracle: oracle://scott:Tiger1@db:1521/XE (ORA-12541), then mysql://root:pw@h/d too',
+    'Failed to connect to Oracle: oracle://scott:***@db:1521/XE (ORA-12541), then mysql://root:***@h/d too');
+  CheckText('a password with @ : / written as they are',
+    'postgresql://app:p@ss:w/rd@10.0.0.5:5432/shop?sslmode=require',
+    'postgresql://app:***@10.0.0.5:5432/shop?sslmode=require');
+  CheckText('a percent-encoded password', 'mysql://root:p%40ss%2Fword@localhost/db', 'mysql://root:***@localhost/db');
+  CheckText('a password with a ?', 'mysql://u:what?now@h/db', 'mysql://u:***@h/db');
+  CheckText('a password with a blank', 'oracle://scott:my pass@db/XE', 'oracle://scott:***@db/XE');
+  CheckText('no user name', 'mssql://:pw123@h/db', 'mssql://:***@h/db');
+  CheckText('an IPv6 host', 'postgresql://app:pw123@[::1]:5432/db', 'postgresql://app:***@[::1]:5432/db');
+  CheckText('each line of a text', 'a mysql://u:one@h/d'#13#10'b mysql://u:two@h/d',
+    'a mysql://u:***@h/d'#13#10'b mysql://u:***@h/d');
+
+  { what stays as it is: the user, the host, the database - and texts with nothing to hide }
+  CheckText('an address without a password', 'postgresql://app@host:5432/db', 'postgresql://app@host:5432/db');
+  CheckText('a host and its port', 'http://example.com:8080/x', 'http://example.com:8080/x');
+  CheckText('an IPv6 host and its port', 'postgresql://[::1]:5432/db', 'postgresql://[::1]:5432/db');
+  CheckText('a file', 'C:\data\app.db', 'C:\data\app.db');
+  CheckText('a mail address', 'tell user@example.com about it', 'tell user@example.com about it');
+  CheckText('an empty text', '', '');
+
+  { name=value in an address's query }
+  CheckText('password and key arguments',
+    'postgresql://app@host/db?sslmode=verify-full&sslpassword=abc&sslkey=C:%5Ckeys%5Cc.key&PassWord=x%20y&connect_timeout=5',
+    'postgresql://app@host/db?sslmode=verify-full&sslpassword=***&sslkey=***&PassWord=***&connect_timeout=5');
+  CheckText('both places', 'mysql://root:one@h/d?pwd=two&charset=utf8', 'mysql://root:***@h/d?pwd=***&charset=utf8');
+  CheckText('SQLite''s key', 'file:app.db?mode=rwc&key=abc123', 'file:app.db?mode=rwc&key=***');
+  CheckText('SQLite''s key in hex', 'file:app.db?hexkey=0A0B0C&cache=shared', 'file:app.db?hexkey=***&cache=shared');
+
+  { ODBC's connection string }
+  CheckText('PWD', 'Driver={ODBC Driver 18 for SQL Server};Server=h,1433;UID=sa;PWD=S3cret!;Encrypt=yes',
+    'Driver={ODBC Driver 18 for SQL Server};Server=h,1433;UID=sa;PWD=***;Encrypt=yes');
+  CheckText('a value in braces', 'DSN=x;Uid=sa;Pwd={a;b}}c};Database=d', 'DSN=x;Uid=sa;Pwd={***};Database=d');
+  CheckText('Password with blanks around =, an @ in it', 'Server=tcp:h;Password = p@ss;Database=d',
+    'Server=tcp:h;Password = ***;Database=d');
+  CheckText('a password with an & in it', 'DSN=x;PWD=a&b;UID=u', 'DSN=x;PWD=***;UID=u');
+  CheckText('the last attribute', 'DSN=x;UID=u;pwd=last one', 'DSN=x;UID=u;pwd=***');
+  CheckText('a connection string behind a scheme', 'odbc://Server=tcp:h;PWD=p@ss;UID=u', 'odbc://Server=tcp:h;PWD=***;UID=u');
+  CheckText('a quoted value', 'host=h password=''a b''''c'' user=u', 'host=h password=''***'' user=u');
+
+  { one address, whole }
+  CheckString('a password with a blank and an @', 'oracle://scott:my p@ss word@db/XE', 'oracle://scott:***@db/XE');
+  CheckString('an ordinary address', 'postgresql://app:pw@host:5432/db?sslmode=require',
+    'postgresql://app:***@host:5432/db?sslmode=require');
+  CheckString('nothing to hide', 'mssql://sa@host:1433/db', 'mssql://sa@host:1433/db');
+
+  { a driver's error text }
+  var Got := RedactConnectionError('could not translate host name "Secret9Tail@127.0.0.1" to address',
+    'postgresql://tester:Zq7Head@Secret9Tail@127.0.0.1:1/db');
+  Check(Got = 'could not translate host name "***@127.0.0.1" to address', 'error: a piece of the password read as a host',
+    Got);
+  Got := RedactConnectionError('Login failed for sa (Hunter2pw)', 'mssql://sa@h/db', 'Hunter2pw');
+  Check(Got = 'Login failed for sa (***)', 'error: the password given beside the address', Got);
+  Got := RedactConnectionError('Access denied (using p@ss/word)', 'mysql://root:p%40ss%2Fword@h/db');
+  Check(Got = 'Access denied (using ***)', 'error: the password as the driver decoded it', Got);
+  Got := RedactConnectionError('bad attribute in DSN=x;PWD=abc;UID=u', 'odbc://u@h/d');
+  Check(Got = 'bad attribute in DSN=x;PWD=***;UID=u', 'error: a connection string in the text', Got);
+  Got := RedactConnectionError('ORA-12541: TNS:no listener', 'oracle://scott:Tiger1@db:1521/XE', 'Tiger1');
+  Check(Got = 'ORA-12541: TNS:no listener', 'error: a text with nothing to hide stays', Got);
+end;
+{$ENDREGION}
+
+{$REGION 'the drivers'}
+function HoldsSecret(const AText: string): Boolean;
+begin
+  Result := AText.Contains(Marker) or AText.Contains(MarkerHead) or AText.Contains(MarkerTail);
+end;
+
+{ opens through the driver's factory and returns the error text ('' when it opened, which is a failure of the test) }
+function FactoryError(const ADialect, AAddress, APassword: string): string;
+begin
+  Result := '';
+  var Factory := TDatabaseManager.Instance.GetFactory(ADialect);
+  if Factory = nil then
+    Exit('(no factory)');
+
+  try
+    var Provider := Factory.CreateProvider(AAddress, APassword);
+    Provider.Close;
+  except
+    on E: Exception do
+      Result := string(E.ClassName) + ': ' + E.Message;
+  end;
+end;
+
+{ the same through a pool, which is how TDatabase and a server's code open }
+function PoolError(const ADialect, AAddress, APassword: string): string;
+begin
+  Result := '';
+  var Factory := TDatabaseManager.Instance.GetFactory(ADialect);
+  if Factory = nil then
+    Exit('(no factory)');
+
+  var Pool := TConnectionPool.Create(AAddress, ADialect, APassword, Factory, TConnectionPoolConfig.Default);
+  try
+    try
+      var Lease := Pool.Acquire;
+      Lease := nil;
+    except
+      on E: Exception do
+        Result := string(E.ClassName) + ': ' + E.Message;
+    end;
+  finally
+    Pool.Free;
+  end;
+end;
+
+procedure CheckFailure(const AName, AError: string);
+begin
+  Check((AError <> '') and not HoldsSecret(AError), AName, AError);
+end;
+
+{ ANetwork: also the cases that wait for the network (a closed port, a host that does not exist) }
+procedure CheckServerDriver(const AName, ADialect, AScheme: string; ADriver: TDatabaseDriver; ANetwork: Boolean);
+begin
+  { not this driver's address: the error names the address, the user and the host in it }
+  var Error := FactoryError(ADialect, Format('nosuch://tester:%s@127.0.0.1:%d/nodb', [Marker, ClosedPort]), '');
+  CheckFailure(AName + ': another driver''s address', Error);
+  Check(Error.Contains('tester:***@127.0.0.1'), AName + ': ... and the user and the host stay', Error);
+
+  Error := PoolError(ADialect, Format('nosuch://tester@127.0.0.1:%d/nodb?password=%s', [ClosedPort, Marker]), Marker);
+  CheckFailure(AName + ': another driver''s address through a pool, the password beside it', Error);
+
+  if not ANetwork then
+    Exit;
+
+  { a closed port: the driver's own error }
+  Error := FactoryError(ADialect, Format('%s://tester:%s@127.0.0.1:%d/nodb', [AScheme, Marker, ClosedPort]), '');
+  CheckFailure(AName + ': a closed port, the password in the address', Error);
+
+  Error := PoolError(ADialect, Format('%s://tester@127.0.0.1:%d/nodb', [AScheme, ClosedPort]), Marker);
+  CheckFailure(AName + ': a closed port, the password beside the address', Error);
+
+  { an '@' in the password, not encoded: the driver reads the rest of it as the host's name }
+  Error := FactoryError(ADialect,
+    Format('%s://tester:%s@%s@127.0.0.1:%d/nodb', [AScheme, MarkerHead, MarkerTail, ClosedPort]), '');
+  CheckFailure(AName + ': an @ in the password, written as it is', Error);
+
+  { the component }
+  Error := '';
+  var Database := TDatabase.Create(nil);
+  try
+    Database.Driver := ADriver;
+    Database.Server := '127.0.0.1';
+    Database.Port := ClosedPort;
+    Database.DatabaseName := 'nodb';
+    Database.UserName := 'tester';
+    Database.Password := Marker + '@/:;';
+    Database.Pooling.Enabled := False;
+    try
+      Database.Connected := True;
+    except
+      on E: Exception do
+        Error := string(E.ClassName) + ': ' + E.Message;
+    end;
+  finally
+    Database.Free;
+  end;
+  CheckFailure(AName + ': TDatabase, a closed port', Error);
+end;
+
+procedure CheckSqlite;
+begin
+  { a folder that does not exist, the key in the path }
+  var Error := FactoryError(TDialects.SQLite, 'file:///Z:/no/such/folder/app.db?mode=rw&key=' + Marker, '');
+  CheckFailure('sqlite: a file that cannot be opened, the key in its path', Error);
+
+  Error := PoolError(TDialects.SQLite, 'Z:\no\such\folder\app.db', Marker);
+  CheckFailure('sqlite: a file that cannot be opened, the key beside it', Error);
+
+  Error := '';
+  var Database := TDatabase.Create(nil);
+  try
+    Database.DatabaseName := 'Z:\no\such\folder\app.db';
+    Database.Params.Add('key=' + Marker);
+    Database.Password := Marker;
+    Database.Pooling.Enabled := False;
+    try
+      Database.Connected := True;
+    except
+      on E: Exception do
+        Error := string(E.ClassName) + ': ' + E.Message;
+    end;
+  finally
+    Database.Free;
+  end;
+  CheckFailure('sqlite: TDatabase, a file that cannot be opened', Error);
+end;
+
+{ a statement of the pool's InitSQL that sets a password fails: the pool's error leaves the password out }
+procedure CheckInitSql;
+begin
+  var Config := TConnectionPoolConfig.Default;
+  Config.InitSQL := ['SELECT 1', 'ALTER USER app IDENTIFIED BY ' + Marker];
+  var Error := '';
+  var Pool := TConnectionPool.Create(':memory:', TDialects.SQLite, '', TDatabaseManager.Instance.GetFactory(TDialects.SQLite),
+    Config);
+  try
+    try
+      var Lease := Pool.Acquire;
+      Lease := nil;
+    except
+      on E: Exception do
+        Error := string(E.ClassName) + ': ' + E.Message;
+    end;
+  finally
+    Pool.Free;
+  end;
+  CheckFailure('pool: an InitSQL statement with a password in it fails', Error);
+
+  { an ordinary statement is still named whole, with the database's error }
+  Config.InitSQL := ['SELECT nothing FROM nowhere'];
+  Error := '';
+  Pool := TConnectionPool.Create(':memory:', TDialects.SQLite, '', TDatabaseManager.Instance.GetFactory(TDialects.SQLite),
+    Config);
+  try
+    try
+      var Lease := Pool.Acquire;
+      Lease := nil;
+    except
+      on E: Exception do
+        Error := string(E.ClassName) + ': ' + E.Message;
+    end;
+  finally
+    Pool.Free;
+  end;
+  Check(Error.Contains('SELECT nothing FROM nowhere') and Error.Contains('nowhere'),
+    'pool: an ordinary InitSQL statement that fails is named whole', Error);
+end;
+{$ENDREGION}
+
+begin
+  try
+    Verbose := GetEnvironmentVariable('LUMI_TEST_VERBOSE') <> '';
+    var WithTds := GetEnvironmentVariable('LUMI_TEST_TDS') <> '';
+
+    CheckFunction;
+    CheckSqlite;
+    CheckInitSql;
+    CheckServerDriver('postgresql', TDialects.PostgreSQL, 'postgresql', dbPostgreSQL, True);
+    CheckServerDriver('mysql', TDialects.MySQL, 'mysql', dbMySQL, True);
+    CheckServerDriver('oracle', TDialects.Oracle, 'oracle', dbOracle, True);
+    CheckServerDriver('sqlserver', TDialects.MSSQL, 'mssql', dbSQLServer, WithTds);
+    CheckServerDriver('odbc', TDialects.ODBC, 'odbc', dbODBC, WithTds);
+  except
+    on E: Exception do
+    begin
+      WriteLn('FAIL exception ', E.ClassName, ': ', E.Message);
+      Inc(Failures);
+    end;
+  end;
+
+  if Failures > 0 then
+    ExitCode := 1;
+end.

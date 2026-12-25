@@ -189,7 +189,8 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Generics.Defaults;
+  System.Generics.Defaults,
+  Data.Sql.Redact;
 {$ENDREGION}
 
 { TDatabaseManager }
@@ -328,7 +329,16 @@ begin
   end;
 
   try
-    Result := LFactory.CreateProvider(AFilePath, APassword);
+    try
+      Result := LFactory.CreateProvider(AFilePath, APassword);
+    except
+      on E: Exception do
+      begin
+        // 주의: 접속 실패 글은 화면·로그로 간다 — 드라이버가 주소나 비밀번호를 글에 넣었어도 여기서 가린다.
+        E.Message := RedactConnectionError(E.Message, AFilePath, APassword);
+        raise;
+      end;
+    end;
   except
     // 실패 경로 — 예약 마커만 제거(FProviders.Add 없음). 대기 중이던 다른 스레드가
     // 이 provider 를 재사용할 수 없으므로 각자 다시 CreateProvider 를 시도하게 된다.

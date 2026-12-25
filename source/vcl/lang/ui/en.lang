@@ -21,6 +21,17 @@ common.save=&Save
 # DB 연결 대화상자
 adddb.test=&Test Connection
 
+# MDI: the system menu of a child window and the window list (Vcl.Mdi)
+mdi.close=&Close
+mdi.maximize=Ma&ximize
+mdi.minimize=Mi&nimize
+mdi.more_windows=&More Windows...
+mdi.move=&Move
+mdi.next=Nex&t
+mdi.restore=&Restore
+mdi.select_window=Select Window
+mdi.size=&Size
+
 # 툴바
 toolbar.overflow=More tools
 

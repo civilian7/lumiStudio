@@ -247,7 +247,8 @@ implementation
 {$REGION 'uses'}
 uses
   Data.Sql.Connection.Common,
-  Data.Sql.DialectVersion;
+  Data.Sql.DialectVersion,
+  Data.Sql.Redact;
 {$ENDREGION}
 
 const
@@ -433,8 +434,11 @@ begin
       LumiOdbc_Close(LHandle);
     end;
 
+    { 주의: 주소에는 비밀번호가 들어 있다 — 가려서 넣는다. 드라이버가 준 글도 주소의 조각을 담을 수 있어 거른다. }
     if LMsg = '' then
-      LMsg := 'Failed to connect via ODBC: ' + AURI;
+      LMsg := 'Failed to connect via ODBC: ' + RedactConnectionString(AURI)
+    else
+      LMsg := RedactConnectionError(LMsg, AURI);
 
     raise EOdbcError.Create(LRC, LMsg);
   end;
@@ -443,7 +447,7 @@ begin
   if ParseOdbcURI(AURI, LParams) then
     FConnectionURI := BuildOdbcURI(LParams.Scheme, LParams.Host, LParams.Port, LParams.User, LParams.Database)
   else
-    FConnectionURI := AURI;
+    FConnectionURI := RedactConnectionString(AURI);
 
   { Meta handle for metadata queries — failure is non-fatal }
   { 주의: 메타 연결은 URI 에 meta=1 일 때만 연다(DbUriWantsMeta) — 기본은 연결 하나다.

@@ -485,6 +485,7 @@ uses
   Data.Sql.Connection.Common,
   Data.Sql.Provider,
   Data.Sql.DialectVersion,
+  Data.Sql.Redact,
   System.Log,
   System.Utils;
 {$ENDREGION}
@@ -598,8 +599,11 @@ begin
       FHandle := nil;
     end;
 
+    { 주의: 경로에 열쇠가 붙어 있을 수 있다(file:…?key=…) — 가려서 넣는다. }
     if LMsg = '' then
-      LMsg := 'Failed to open database: ' + AFilePath;
+      LMsg := 'Failed to open database: ' + RedactConnectionString(AFilePath)
+    else
+      LMsg := RedactConnectionError(LMsg, AFilePath);
 
     raise ESQLiteError.Create(LRC, LMsg);
   end;

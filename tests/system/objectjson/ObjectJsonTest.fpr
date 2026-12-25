@@ -1,0 +1,19 @@
+program ObjectJsonTest;
+
+{ System.ObjectJson: an object's published properties as JSON and back - every kind of value there and back, a part
+  applied, each problem's code, enumerations without their prefix, both forms of a set, strings and collections
+  replaced, components by name, a key that depends on a later one, checking without setting, defaults left out,
+  old keys, an object's own keys, the update scope, the depth limit, the cache. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  WideSample,
+  ObjectJsonTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

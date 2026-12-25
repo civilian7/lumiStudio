@@ -417,7 +417,9 @@ function PaintFrameFor(ADC: HDC; out ATarget: IUnknown): Boolean;
 implementation
 
 uses
-  Vcl.FormFile;
+  Vcl.FormFile,
+  { a TColor property as JSON ("#RRGGBB"): registered with whatever has one }
+  Vcl.ObjectJsonTypes;
 
 threadvar
   PaintFrameDC: HDC;

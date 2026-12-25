@@ -40,7 +40,6 @@ uses
   System.IOUtilsExt,
   System.Hash.Crypto,
   System.Hash.IO,
-  System.RegExExt,
   System.SyncObjsExt,
   System.ArrayUtils,
   System.TimerQueue,

@@ -34,8 +34,7 @@
     "HTTPDecode": {"to": "TNetEncoding.URL.Decode"}
   },
   "noValues": {
-    "fsMDIChild": "no MDI: a window of its own, or a page of a TPageControl",
-    "fsMDIForm": "no MDI: a window of its own, or a page of a TPageControl"
+    "alCustom": "no alCustom (OnAlignPosition): place the control in the OnResize of what it is on"
   },
   "types": {
     "TGridDrawState": ["TGridDrawStateKind = (gdSelected, gdFocused, gdFixed, gdRowSelected, gdHotTrack, gdPressed)", "TGridDrawState = set of TGridDrawStateKind"],
@@ -339,7 +338,7 @@
     "TStatusBar": {"Panels[].Width": "50"}
   },
   "repeated": {"TQR*": ["Size.Values", "FontSize"], "TQuickRep": ["Size.Values"]},
-  "form": ["Name", "Tag", "Left", "Top", "Width", "Height", "Visible", "Enabled", "Hint", "Cursor", "StyleClass", "Style", "Caption", "Constraints", "BorderStyle", "FormStyle", "StartPosition", "OnClick", "OnDblClick", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseEnter", "OnMouseLeave", "OnMouseWheel", "OnKeyDown", "OnKeyUp", "OnKeyPress", "OnResize", "OnContextPopup", "OnCreate", "OnShow", "OnClose", "OnCloseQuery", "OnDestroy", "OnHide", "OnActivate", "OnDeactivate"],
+  "form": ["Name", "Tag", "Left", "Top", "Width", "Height", "Visible", "Enabled", "Hint", "Cursor", "StyleClass", "Style", "Caption", "Constraints", "BorderStyle", "FormStyle", "WindowMenuName", "StartPosition", "OnClick", "OnDblClick", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseEnter", "OnMouseLeave", "OnMouseWheel", "OnKeyDown", "OnKeyUp", "OnKeyPress", "OnResize", "OnContextPopup", "OnCreate", "OnShow", "OnClose", "OnCloseQuery", "OnDestroy", "OnHide", "OnActivate", "OnDeactivate"],
   "props": {
     "*": {
       "Ctl3D": "drop",
@@ -391,7 +390,9 @@
       "PrintScale": "drop",
       "PopupMode": "drop",
       "Icon": {"report": "the program's icon is the project's (\"icon\")"},
-      "FormStyle": {"dropIf": ["fsNormal"], "values": {"fsStayOnTop": "fsStayOnTop"}, "report": "no MDI: a window of its own, or a page of a TPageControl"},
+      "FormStyle": {"dropIf": ["fsNormal"]},
+      "WindowMenu": {"form": "WindowMenuName", "text": true, "check": "the menu item by its Name (WindowMenuName): the list of the MDI children goes under it"},
+      "ObjectMenuItem": "drop",
       "OnPaint": {"report": "draw in the OnPaint of a TPaintBox on the form"},
       "OnMouseWheelDown": {"report": "OnMouseWheel, by the sign of its delta"},
       "OnMouseWheelUp": {"report": "OnMouseWheel, by the sign of its delta"},

@@ -62,6 +62,7 @@ contains
   System.Pivot.Engine,
   System.Json,
   System.JsonMapper,
+  System.ObjectJson,
   System.Utils,
   System.Log,
   System.Base64,

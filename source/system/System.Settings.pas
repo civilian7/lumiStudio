@@ -43,27 +43,22 @@ unit System.Settings;
 interface
 
 uses
-  SysUtils, Classes, TypInfo, SyncObjs, System.AppInfo;
+  SysUtils, Classes, TypInfo, SyncObjs, System.AppInfo, System.ObjectJson;
 
 type
-  { [Persistent('name')] on a published property: its key in the file
+  { The attributes are System.ObjectJson's (an object's published properties as JSON: the values here are read
+    and written by it).
+
+    [Persistent('name')] on a published property: its key in the file
     (default: the property's name). On a class: the file's name (default
     'settings') and the settings' version. }
-  PersistentAttribute = class(TCustomAttribute)
-  private
-    FName: string;
-    FVersion: Integer;
-  public
-    constructor Create(const AName: string; AVersion: Integer = 1);
-    property Name: string read FName;
-    property Version: Integer read FVersion;
-  end;
+  PersistentAttribute = System.ObjectJson.PersistentAttribute;
 
   { [Transient]: a published property that is not a setting }
-  TransientAttribute = class(TCustomAttribute);
+  TransientAttribute = System.ObjectJson.TransientAttribute;
 
   { [Secret]: a string property kept in the Windows Credential Manager }
-  SecretAttribute = class(TCustomAttribute);
+  SecretAttribute = System.ObjectJson.SecretAttribute;
 
   { the folders: System.AppInfo's (Application.Paths is TAppInfo.Paths) }
   TAppPaths = System.AppInfo.TAppPaths;
@@ -244,12 +239,6 @@ uses
   Variants, System.TypInfoExt, System.CommandLine, System.Json,
   Win32.Foundation, Win32.UI.Shell, Win32.System.Com, Win32.Storage.FileSystem, Win32.Security.Credentials;
 
-constructor PersistentAttribute.Create(const AName: string; AVersion: Integer);
-begin
-  inherited Create;
-  FName := AName;
-  FVersion := AVersion;
-end;
 var
   Invariant: TFormatSettings;
 
@@ -347,6 +336,22 @@ begin
     else JsonValueText(AValue);
 end;
 
+{ One value of a JSON object as the text a TFlatJson keeps (an object is not one value: its members are). What is
+  read from a file and what an object's property gives go through here, so that the same value is the same text. }
+function MemberJson(AObject: TJsonObject; const AMember: string): string;
+begin
+  if AObject.Values[AMember].IsNull then
+    Exit('null');
+  Result := case AObject.Types[AMember] of
+    jdtArray: AObject.A[AMember].ToJSON(True);
+    jdtString: JsonQuote(AObject.S[AMember]);
+    jdtBool: JsonBool[AObject.B[AMember]];
+    jdtInt, jdtLong, jdtULong: IntToStr(AObject.L[AMember]);
+    jdtFloat: FloatToStr(AObject.F[AMember], Invariant);
+  else
+    JsonQuote(AObject.S[AMember]);
+end;
+
 procedure TFlatJson.LoadJson(const AText: string);
 
   procedure Walk(AObject: TJsonObject; const APrefix: string);
@@ -355,19 +360,10 @@ procedure TFlatJson.LoadJson(const AText: string);
     begin
       var Name := AObject.Names[Index];
       var ItemPath := APrefix + Name;
-      if AObject.Values[Name].IsNull then
-        Put(ItemPath, 'null')
+      if not AObject.Values[Name].IsNull and (AObject.Types[Name] = jdtObject) then
+        Walk(AObject.O[Name], ItemPath + '.')
       else
-        case AObject.Types[Name] of
-          jdtObject: Walk(AObject.O[Name], ItemPath + '.');
-          jdtArray: Put(ItemPath, AObject.A[Name].ToJSON(True));
-          jdtString: Put(ItemPath, JsonQuote(AObject.S[Name]));
-          jdtBool: Put(ItemPath, JsonBool[AObject.B[Name]]);
-          jdtInt, jdtLong, jdtULong: Put(ItemPath, IntToStr(AObject.L[Name]));
-          jdtFloat: Put(ItemPath, FloatToStr(AObject.F[Name], Invariant));
-        else
-          Put(ItemPath, JsonQuote(AObject.S[Name]));
-        end;
+        Put(ItemPath, MemberJson(AObject, Name));
     end;
   end;
 
@@ -483,15 +479,6 @@ type
   TPropRole = (prSetting, prSecret);
   TPropVisitor = reference to procedure(AOwner: TObject; AProp: PPropInfo; const APath: string; ARole: TPropRole);
 
-{ the property's key: [Persistent('key')] or its name }
-function KeyOf(AProp: PPropInfo): string;
-begin
-  var Attribute := FindAttribute(AProp^.AttributeTable, PersistentAttribute);
-  defer Attribute.Free;
-  Result := if Assigned(Attribute) and (PersistentAttribute(Attribute).Name <> '') then
-    PersistentAttribute(Attribute).Name else string(AProp^.Name);
-end;
-
 { published objects that are part of their owner (groups), not references to
   other components }
 function IsGroup(AObject: TObject): Boolean;
@@ -499,42 +486,31 @@ begin
   Result := (AObject is TPersistent) and not (AObject is TComponent);
 end;
 
-{ every setting and secret of AObject, groups included, with its dotted path }
+{ every setting and secret of AObject, groups included, with its dotted path (the properties and their keys are
+  System.ObjectJson's, kept by class) }
 procedure VisitProps(AObject: TObject; const APrefix: string; const AVisit: TPropVisitor);
-var
-  PropList: PPropList;
 begin
-  var PropCount := GetPropList(AObject, PropList);
-  defer FreeMem(PropList);
-  for var Index := 0 to PropCount - 1 do
+  for var Entry in TObjectJson.Properties(AObject.ClassType) do
   begin
-    var Prop := PropList^[Index];
-    if HasAttribute(Prop^.AttributeTable, TransientAttribute) then
+    if Entry.Transient then
       Continue;
-    var PropPath := APrefix + KeyOf(Prop);
-    if Prop^.PropType^.Kind = tkClass then
+    var PropPath := APrefix + Entry.Key;
+    if Entry.Info^.PropType^.Kind = tkClass then
     begin
-      var Group := GetObjectProp(AObject, Prop);
+      var Group := GetObjectProp(AObject, Entry.Info);
       if IsGroup(Group) then
         VisitProps(Group, PropPath + '.', AVisit);
     end
-    else if (Prop^.GetProc <> nil) and (Prop^.SetProc <> nil) then
-      AVisit(AObject, Prop, PropPath,
-        if HasAttribute(Prop^.AttributeTable, SecretAttribute) then prSecret else prSetting);
+    else if (Entry.Info^.GetProc <> nil) and (Entry.Info^.SetProc <> nil) then
+      AVisit(AObject, Entry.Info, PropPath, if Entry.Secret then prSecret else prSetting);
   end;
 end;
 
+{ a property's value as JSON text ('' for a kind that is not a value) }
 function PropToJson(AObject: TObject; AProp: PPropInfo): string;
 begin
-  Result := case AProp^.PropType^.Kind of
-    tkInteger, tkInt64, tkQWord, tkChar, tkWChar: IntToStr(GetInt64Prop(AObject, AProp));
-    tkBool: JsonBool[GetOrdProp(AObject, AProp) <> 0];
-    tkEnumeration: JsonQuote(GetEnumProp(AObject, AProp));
-    tkSet: JsonQuote(GetSetProp(AObject, AProp, True));
-    tkFloat: FloatToStr(GetFloatProp(AObject, AProp), Invariant);
-    tkUString, tkAString, tkSString, tkLString, tkWString: JsonQuote(GetTextProp(AObject, AProp));
-  else
-    '';
+  var Holder := autofree TJsonObject.Create;
+  Result := if TObjectJson.SaveProperty(AObject, AProp, Holder, 'v') then MemberJson(Holder, 'v') else '';
 end;
 
 procedure ReadObject(AObject: TObject; AValues: TFlatJson);
@@ -557,25 +533,32 @@ end;
 function ResolveProp(AObject: TObject; const APath: string; AIncludeSecrets: Boolean; out AOwner: TObject;
   out AProp: PPropInfo): Boolean;
 var
-  Wanted: string;
-  FoundOwner: TObject;
-  FoundProp: PPropInfo;
+  Entry: TJsonPropertyInfo;
 begin
-  Wanted := APath;
-  FoundOwner := nil;
-  FoundProp := nil;
-  VisitProps(AObject, '',
-    procedure(AOwner: TObject; AProp: PPropInfo; const APath: string; ARole: TPropRole)
+  AOwner := nil;
+  AProp := nil;
+  { the whole path as one key of this object, then group by group }
+  if TObjectJson.FindProperty(AObject.ClassType, APath, Entry) and (Entry.Info^.PropType^.Kind <> tkClass) then
+  begin
+    if (Entry.Info^.GetProc = nil) or (Entry.Info^.SetProc = nil) or (Entry.Secret and not AIncludeSecrets) then
+      Exit(False);
+    AOwner := AObject;
+    AProp := Entry.Info;
+    Exit(True);
+  end;
+  var Dot := Pos('.', APath);
+  while Dot > 0 do
+  begin
+    if TObjectJson.FindProperty(AObject.ClassType, Copy(APath, 1, Dot - 1), Entry) and
+      (Entry.Info^.PropType^.Kind = tkClass) then
     begin
-      if ((ARole = prSetting) or AIncludeSecrets) and (FoundProp = nil) and SameText(APath, Wanted) then
-      begin
-        FoundOwner := AOwner;
-        FoundProp := AProp;
-      end;
-    end);
-  AOwner := FoundOwner;
-  AProp := FoundProp;
-  Result := FoundProp <> nil;
+      var Group := GetObjectProp(AObject, Entry.Info);
+      if IsGroup(Group) and ResolveProp(Group, Copy(APath, Dot + 1, MaxInt), AIncludeSecrets, AOwner, AProp) then
+        Exit(True);
+    end;
+    Dot := Pos('.', APath, Dot + 1);
+  end;
+  Result := False;
 end;
 
 { One JSON value (true, 7, 1.5, "text", null) as a variant; Unassigned when
@@ -608,59 +591,28 @@ begin
   end;
 end;
 
-{ set one property from JSON text; AError says why not }
+{ set one property from JSON text; AError says why not (System.ObjectJson reads the value: a lone value is not a
+  document, so it goes inside an array to be parsed) }
 function WriteProp(AOwner: TObject; AProp: PPropInfo; const AJson: string; out AError: string): Boolean;
 begin
   AError := '';
-  var Value := ParseJsonValue(AJson);
-  var IsText := VarIsStr(Value);
-  var Text := if IsText then string(Value) else '';
-  var IsNumber := VarIsNumeric(Value) and not VarIsType(Value, varBoolean);
+  var Holder: TJsonBaseObject := nil;
   try
-    case AProp^.PropType^.Kind of
-      tkInteger, tkInt64, tkQWord, tkChar, tkWChar:
-        if IsNumber and VarIsOrdinal(Value) then
-          SetInt64Prop(AOwner, AProp, Value)
-        else
-          AError := 'an integer was expected';
-      tkBool:
-        if VarIsType(Value, varBoolean) then
-          SetOrdProp(AOwner, AProp, Ord(Boolean(Value)))
-        else
-          AError := 'true or false was expected';
-      tkEnumeration:
-        begin
-          var Ordinal := if IsText then GetEnumValue(AProp^.PropType, Text) else -1;
-          if Ordinal >= 0 then
-            SetOrdProp(AOwner, AProp, Ordinal)
-          else
-            AError := 'one of ' + string.Join(', ', EnumNames(AProp^.PropType)) + ' was expected';
-        end;
-      tkSet:
-        if IsText then
-          SetSetProp(AOwner, AProp, Text)
-        else
-          AError := 'a set "[a,b]" was expected';
-      tkFloat:
-        if IsNumber then
-          SetFloatProp(AOwner, AProp, Value)
-        else
-          AError := 'a number was expected';
-      tkUString, tkAString, tkSString, tkLString, tkWString:
-        if IsText then
-          SetTextProp(AOwner, AProp, Text)
-        else
-          AError := 'a string was expected';
-    else
-      AError := 'this kind of property cannot be a setting';
-    end;
+    Holder := TJsonBaseObject.Parse('[' + AJson + ']');
   except
-    on E: Exception do
-      AError := E.Message;
+    on EJsonException do
+      Holder := nil;
   end;
-  if AError <> '' then
-    AError += $', not {AJson}';
-  Result := AError = '';
+  defer Holder.Free;
+  if not (Holder is TJsonArray) or (TJsonArray(Holder).Count <> 1) then
+  begin
+    AError := $'a JSON value was expected, not {AJson}';
+    Exit(False);
+  end;
+  var Problem: TJsonProblem;
+  Result := TObjectJson.ApplyProperty(AOwner, AProp, TJsonArray(Holder).Items[0], Problem, [ojIncludeSecrets]);
+  if not Result then
+    AError := Problem.Text;
 end;
 
 function WriteValue(AObject: TObject; const APath, AJson: string; out AError: string;

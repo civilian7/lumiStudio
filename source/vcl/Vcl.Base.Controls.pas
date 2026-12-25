@@ -232,6 +232,12 @@ type
     { After Enabled / Visible changed. }
     procedure EnabledChanged; virtual;
     procedure VisibleChanged; virtual;
+    { A mouse button went down on ATarget - this control or one inside it: told from the target outwards, before
+      the target gets the press (the frame of an MDI child comes to the front). Nothing by default. }
+    procedure PressedInside(ATarget: TControl); virtual;
+    { The focus came to ATarget - this control or one inside it: told from the target outwards, after OnEnter (an MDI
+      child whose control takes the focus becomes the active one). Nothing by default. }
+    procedure FocusedInside(ATarget: TControl); virtual;
     { After Visible changed here or in a control this one is in: what follows whether it shows (a native window
       over the control) hides or shows with it. }
     procedure ShowingChanged; virtual;
@@ -275,6 +281,9 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Single); virtual;
+    { the control whose place this one's Left and Top are for its user: itself - or, for a form that lives in a
+      frame inside another window (an MDI child), that frame }
+    function PlaceControl: TControl; virtual;
     { Draw over (BringToFront) or under (SendToBack) the parent's other children. }
     procedure BringToFront;
     procedure SendToBack;
@@ -301,6 +310,8 @@ type
       it was, as Windows' do - their keys (F10, Alt, Tab) still reach them (user 2026-12-09: Edit > XML Documentation
       Comment from the menu, the editor did not get what was typed next) }
     function FocusOnClick: Boolean; virtual;
+    { Tab goes round inside it only, while the focus is in it (the frame of an MDI child); False by default }
+    function KeepsTab: Boolean; virtual;
     { other controls go inside it in a designer (a form, a panel, a group box) }
     function AcceptsControls: Boolean; virtual;
     { position of this control relative to its window's client area }
@@ -802,6 +813,11 @@ begin
   end;
 end;
 
+function TControl.PlaceControl: TControl;
+begin
+  Result := Self;
+end;
+
 procedure TControl.BoundsChanged(AMoved, AResized: Boolean);
 begin
 end;
@@ -897,6 +913,19 @@ begin
   Result := True;
 end;
 
+function TControl.KeepsTab: Boolean;
+begin
+  Result := False;
+end;
+
+procedure TControl.PressedInside(ATarget: TControl);
+begin
+end;
+
+procedure TControl.FocusedInside(ATarget: TControl);
+begin
+end;
+
 function TControl.HoldsControl(AControl: TControl): Boolean;
 begin
   var Around := AControl;
@@ -936,6 +965,14 @@ begin
   Changed;
   if Assigned(AutomationNotify) then
     AutomationNotify(Self, anFocus);
+  { what it is in hears of it, the innermost first - while the focus is still here (a handler may move it on) }
+  var Around: TControl := Self;
+  while Assigned(Around) and (W.FFocused = Self) do
+  begin
+    var Outer := Around.FParent;
+    Around.FocusedInside(Self);
+    Around := Outer;
+  end;
 end;
 
 procedure TControl.FormOrigin(out X, Y: Single);
@@ -2046,6 +2083,9 @@ begin
     for I := 0 to AControl.FChildren.Count - 1 do
     begin
       C := TControl(AControl.FChildren[I]);
+      { what keeps the Tab to itself is not part of the round outside it (an MDI child, seen from the main form) }
+      if C.KeepsTab then
+        Continue;
       J := 0;
       while (J < Sorted.Count) and (TControl(Sorted[J]).FTabOrder <= C.FTabOrder) do
         Inc(J);
@@ -2080,7 +2120,18 @@ var
 begin
   L := TList.Create;
   try
-    CollectTabStops(if Assigned(FModalScope) then FModalScope else Self, L);
+    { inside a dialog shown in this window; else inside what keeps the Tab around the focused control (an MDI
+      child); else the whole window }
+    var Scope := FModalScope;
+    if not Assigned(Scope) then
+    begin
+      var Holder := FFocused;
+      while Assigned(Holder) and (Holder <> Self) and not Holder.KeepsTab do
+        Holder := Holder.FParent;
+      if Assigned(Holder) and (Holder <> Self) then
+        Scope := Holder;
+    end;
+    CollectTabStops(if Assigned(Scope) then Scope else Self, L);
     if L.Count = 0 then
       Exit;
     var Cells: ITabCells;
@@ -2310,6 +2361,14 @@ begin
             IntToStr(Round(LX)) + ',' + IntToStr(Round(LY)));
         if C.FEnabled then
         begin
+          { what the target is in hears of the press first, the innermost first }
+          var Pressed := C;
+          while Assigned(Pressed) do
+          begin
+            var Outer := Pressed.FParent;
+            Pressed.PressedInside(C);
+            Pressed := Outer;
+          end;
           if (Button = mbLeft) and C.FocusOnClick and C.CanFocus then C.SetFocus;
           FCapture := C;
           SetCapture(FHandle);

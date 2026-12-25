@@ -303,6 +303,7 @@ uses
   System.StrUtils,
   Data.Sql.Connection.Common,
   Data.Sql.DialectVersion,
+  Data.Sql.Redact,
   System.Utils;
 {$ENDREGION}
 
@@ -493,8 +494,11 @@ begin
       LHandle := nil;
     end;
 
+    { 주의: 주소에는 비밀번호가 들어 있다 — 가려서 넣는다. 드라이버가 준 글도 주소의 조각을 담을 수 있어 거른다. }
     if LMsg = '' then
-      LMsg := 'Failed to connect to MySQL: ' + AURI;
+      LMsg := 'Failed to connect to MySQL: ' + RedactConnectionString(AURI)
+    else
+      LMsg := RedactConnectionError(LMsg, AURI);
 
     raise EMySQLError.Create(LRC, LMsg);
   end;
@@ -503,7 +507,7 @@ begin
   if ParseMySQLURI(AURI, LParams) then
     FConnectionURI := BuildMySQLURI(LParams.Host, LParams.Port, LParams.User, LParams.Database)
   else
-    FConnectionURI := AURI;
+    FConnectionURI := RedactConnectionString(AURI);
 
   { Meta handle for metadata queries — failure is non-fatal but observable.
     실패 원인(권한/maxconn 등) 추적을 위해 핸들을 닫기 '전에' 에러 메시지를 수집한다. }
@@ -526,7 +530,7 @@ begin
     end;
 
     ODS('[MySQL] worker connection open failed (rc=%d): %s — metadata queries will share primary handle',
-      [LMetaRC, LMetaMsg]);
+      [LMetaRC, RedactConnectionError(LMetaMsg, AURI)]);
   end;
 
   { 핸들 게시 — 락 안에서 FHandle/FMetaHandle 대입 (GetMetaHandle/Close 와 직렬화). }

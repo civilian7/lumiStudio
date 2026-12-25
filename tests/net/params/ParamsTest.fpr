@@ -1,0 +1,16 @@
+﻿program ParamsTest;
+
+{ What the net layer reads out of header values: multipart part names, Set-Cookie attributes, and the routes matched
+  with a regular expression. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  ParamsTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

@@ -75,6 +75,8 @@ contains
   Vcl.ListView,
   Vcl.MarkdownTypes,
   Vcl.Mask,
+  Vcl.Mdi,
+  Vcl.MdiWindows,
   Vcl.Memo,
   Vcl.MenuForms,
   Vcl.MenuManager,

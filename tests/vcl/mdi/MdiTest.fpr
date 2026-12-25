@@ -1,0 +1,17 @@
+program MdiTest;
+
+{ MDI as Delphi's: a main form (fsMDIForm) holding child forms (fsMDIChild) inside its client area, without
+  windows of their own. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  MdiTests,
+  MdiParityTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

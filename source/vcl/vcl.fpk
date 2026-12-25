@@ -54,6 +54,7 @@ contains
   Vcl.Jobs,
   Vcl.Labels,
   Vcl.Menus,
+  Vcl.ObjectJsonTypes,
   Vcl.Palette,
   Vcl.Panel,
   Vcl.PixelBuffer,

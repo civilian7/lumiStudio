@@ -108,6 +108,7 @@ uses
   System.Lang,
   System.Log,
   Data.Sql.MySQL.Api,
+  Data.Sql.Redact,
   Data.Sql.UpsertBuilder,
   System.Utils;
 {$ENDREGION}
@@ -555,7 +556,7 @@ var
   LDB: TMySQLDatabase;
 begin
   if not AFilePath.StartsWith('mysql://', True) then
-    raise EMySQLError.Create(LumiMysql_MISUSE, 'Invalid MySQL URI: ' + AFilePath);
+    raise EMySQLError.Create(LumiMysql_MISUSE, 'Invalid MySQL URI: ' + RedactConnectionString(AFilePath));
 
   LDB := TMySQLDatabase.Create;
   try

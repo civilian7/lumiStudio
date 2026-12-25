@@ -23,6 +23,7 @@ uses
   Winapi.Windows,
   Vcl.Bar,
   Vcl.Controls,
+  Vcl.Mdi,
   Vcl.TitleBarCtrls,
   System.Embeddable,
   Vcl.CommandManager,
@@ -122,10 +123,34 @@ type
 
     FCaptionButtons: TCaptionButtonItems;
 
+    { MDI — 메인 폼(fsMDIForm)의 작업 영역, 자식 폼(fsMDIChild)을 두른 틀 }
+    FMdiClient: TMdiClient;
+    FMdiFrame: TMdiChildFrame;
+    FTileMode: TTileMode;
+    FWindowMenu: TMenuItem;
+    FWindowMenuName: string;
+    FMdiOptions: TMdiOptions;
+    FMdiDeferShow: Boolean;
+
     FOnCaptionLanguage: TProc<string>;
     FOnCaptionSettings: TNotifyEvent;
     FOnValidate: TFormValidateEvent;
 
+    function  GetActiveMDIChild: TCustomForm;
+    function  GetMdiClient: TMdiClient;
+    function  GetMDIChildCount: Integer;
+    function  GetMDIChildren(AIndex: Integer): TCustomForm;
+    function  GetWindowMenu: TMenuItem;
+    function  MdiMainForm: TCustomForm;
+    procedure SetWindowMenu(AValue: TMenuItem);
+    procedure SetWindowMenuName(const AValue: string);
+    procedure WMKeyDown(var AMessage: TWMKey); message WM_KEYDOWN;
+    procedure WMSysChar(var AMessage: TWMKey); message WM_SYSCHAR;
+    procedure MdiChanged(ASender: TObject);
+    procedure MdiMoreWindows(ASender: TObject);
+    procedure SetMdiOptions(AValue: TMdiOptions);
+    function  GetMdiAutoShow: Boolean;
+    procedure SetMdiAutoShow(AValue: Boolean);
     function  GetActiveSCControl: TCustomControl;
     procedure HostButtonClick(Sender: TObject; AItem: TCaptionButtonItem);
     procedure SetActiveSCControl(AValue: TCustomControl);
@@ -153,6 +178,18 @@ type
     procedure WMEnsureOnScreen(var AMessage: TMessage); message WM_ENSUREONSCREEN;
   protected
     procedure WMStartUp(var AMessage: TMessage); message WM_STARTUP;
+  protected
+    { MDI 자식: 제 창 없이 메인 폼의 작업 영역에 뜬다 }
+    function  ShowHosted: Boolean; override;
+    function  HideHosted: Boolean; override;
+    function  CloseHosted: Boolean; override;
+    function  ShortCutForm: Vcl.Base.Forms.TForm; override;
+    function  GetWindowState: TWindowState; override;
+    procedure SetWindowState(AValue: TWindowState); override;
+    procedure CaptionChanged; override;
+    procedure FormStyleChanged(AOld: TFormStyle); override;
+    /// <summary>창의 제목에 보이는 글이 바뀌었다(<see cref="DisplayTitle"/>) — 캡션을 직접 그리는 폼이 따라간다.</summary>
+    procedure TitleChanged; virtual;
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     /// <summary>
@@ -338,6 +375,48 @@ type
     ///   가드보다 정확하다. 다시 적으면 조상이 고쳐져도 그 폼만 옛 판정을 쓴다.
     /// </remarks>
     procedure SetFocus; override;
+
+    { ---- MDI (델파이의 이름 그대로) ---- }
+    /// <summary>MDI 자식이면 메인 폼의 활성 자식인지, 아니면 제 창이 활성 창인지.</summary>
+    function  Active: Boolean; override;
+    /// <summary>닫아도 되는지 묻는다. MDI 메인 폼은 자식마다 먼저 묻는다 — 하나라도 거절하면 닫지 않는다.</summary>
+    function  CloseQuery: Boolean; override;
+    /// <summary>MDI 자식이면 틀이 그 크기에 맞춘다(폼의 크기는 틀 안쪽의 크기다). 자리는 틀의 것이다.</summary>
+    procedure SetBounds(ALeft, ATop, AWidth, AHeight: Single); overload; override;
+    /// <summary>자리와 크기를 한 번에 정한다. MDI 자식이면 자리는 틀의 자리, 크기는 폼 안쪽의 크기다.</summary>
+    procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); reintroduce; overload;
+    /// <summary>MDI 자식의 Left·Top 은 틀의 자리다.</summary>
+    function  PlaceControl: Vcl.Base.Controls.TControl; override;
+    /// <summary>자식 창을 계단식으로 늘어놓는다.</summary>
+    procedure Cascade;
+    /// <summary>자식 창을 겹치지 않게 나누어 놓는다 — 방향은 <see cref="TileMode"/>.</summary>
+    procedure Tile;
+    /// <summary>최소화한 자식 창을 아래 가장자리에 가지런히 놓는다.</summary>
+    procedure ArrangeIcons;
+    /// <summary>다음 자식 창을 활성으로 만든다(Ctrl+F6).</summary>
+    procedure Next;
+    /// <summary>이전 자식 창을 활성으로 만든다(Ctrl+Shift+F6).</summary>
+    procedure Previous;
+    /// <summary>활성 자식 창. 없으면 nil.</summary>
+    property ActiveMDIChild: TCustomForm read GetActiveMDIChild;
+    /// <summary>열려 있는 자식 창의 수.</summary>
+    property MDIChildCount: Integer read GetMDIChildCount;
+    /// <summary>열려 있는 자식 창. [0] 이 활성 창이고 그 뒤로 겹친 순서다.</summary>
+    property MDIChildren[AIndex: Integer]: TCustomForm read GetMDIChildren;
+    /// <summary><see cref="Tile"/> 의 방향. tbHorizontal 은 위아래로, tbVertical 은 옆으로 나란히.</summary>
+    property TileMode: TTileMode read FTileMode write FTileMode default tbHorizontal;
+    /// <summary>이 메뉴 항목 아래에 열린 자식 창의 목록이 붙는다(활성 창에 체크).</summary>
+    property WindowMenu: TMenuItem read GetWindowMenu write SetWindowMenu;
+    /// <summary>
+    ///   창의 제목에 보이는 글. MDI 메인 폼에서 자식 창을 최대화하면 Windows 처럼 「제목 - [자식 제목]」이다.
+    ///   <c>Caption</c> 자체는 바뀌지 않는다.
+    /// </summary>
+    function DisplayTitle: string;
+    /// <summary>MDI 메인 폼의 작업 영역. 메인 폼이 아니면 nil.</summary>
+    property MdiClient: TMdiClient read GetMdiClient;
+    /// <summary>MDI 자식 폼을 두른 틀. 자식으로 떠 있지 않으면 nil.</summary>
+    property MdiFrame: TMdiChildFrame read FMdiFrame;
+
     /// <summary>
     ///   밀도를 3단 해석해 지정된 것이 있으면 자식 컨트롤을 갱신한다.
     ///   지정이 없으면 아무것도 하지 않는다.
@@ -592,6 +671,18 @@ type
     /// </remarks>
     property OnValidate: TFormValidateEvent read FOnValidate write FOnValidate;
     /// <summary>
+    ///   <see cref="WindowMenu"/> 를 폼 파일에서 이름으로 가리킨다 — 메뉴 항목은 컴포넌트가 아니라서 폼 파일이
+    ///   참조로 적지 못한다. 이 폼의 메뉴 막대들에서 그 <c>Name</c> 의 항목을 찾는다.
+    /// </summary>
+    property WindowMenuName: string read FWindowMenuName write SetWindowMenuName;
+    /// <summary>MDI 메인 폼: Windows 의 MDI 와 달리 할 것들. 기본은 <c>[mdoIconsFollowResize]</c>.</summary>
+    property MDIOptions: TMdiOptions read FMdiOptions write SetMdiOptions default [mdoIconsFollowResize];
+    /// <summary>
+    ///   MDI 자식 폼: 만들어지면 곧 보인다(델파이). False 로 두면 — 폼 파일이나 <c>OnCreate</c> 에서 —
+    ///   <c>Show</c> 를 부를 때까지 보이지 않는다: 준비가 끝난 뒤에 띄울 수 있다.
+    /// </summary>
+    property MDIAutoShow: Boolean read GetMdiAutoShow write SetMdiAutoShow default True;
+    /// <summary>
     ///   UI 자동화(UIA)에서 이 창을 지목할 안정적 식별자. UIA AutomationId 속성으로 그대로
     ///   노출되어 <c>findWindow({ automationId: '...' })</c> 셀렉터의 대상이 된다.
     ///   <b>비워 두면 컴포넌트 <c>Name</c>(예: <c>frmLogin</c>)이 자동으로 쓰인다</b> — 따라서 대부분의
@@ -689,6 +780,7 @@ type
     procedure InitializeNewForm; override;
     procedure UpdateFrameMargins; virtual;
     procedure InvalidateCaptionBar; override;
+    procedure TitleChanged; override;
     procedure SetCaptionStyleClass(const AValue: string); override;
   public
     /// <summary>팝업을 띄울 캡션 단추의 왼쪽 아래 꼭짓점을 화면 좌표로 구한다.</summary>
@@ -961,6 +1053,7 @@ implementation
 {$REGION 'uses'}
 uses
   Vcl.DialogFooter,
+  Vcl.MdiWindows,
   Vcl.TopMostGuard,    { 「항상 위」 창 밑에 모달이 깔려 앱이 멈추는 것을 막는다 — SC 폼을 쓰는 앱이면 따로 켜지 않아도 돈다 }
   Winapi.MultiMon,   { MonitorFromRect·GetMonitorInfo — 모니터를 뺀 뒤 창을 데려온다(EnsureOnScreen) }
   System.IOUtils,
@@ -1356,6 +1449,14 @@ begin
     FControlsCreated := True;
     CreateControls;
   end;
+
+  { 델파이: MDI 자식은 만들어지면 곧 보인다(MDIAutoShow 를 끄면 Show 를 부를 때까지 기다린다).
+    MDI 메인 폼이 없으면 그대로 둔다 — Show 가 제 창으로 띄운다. }
+  if (FormStyle = fsMDIChild) and not FMdiDeferShow and not (csDesigning in ComponentState) and
+     Assigned(MdiMainForm) then
+  begin
+    Show;
+  end;
 end;
 
 constructor TCustomForm.Create(AOwner: TComponent);
@@ -1498,6 +1599,14 @@ end;
 
 destructor TCustomForm.Destroy;
 begin
+  { MDI 자식: 틀이 먼저 간다 — 작업 영역이 다음 창을 활성으로 만든다 }
+  if Assigned(FMdiFrame) then
+  begin
+    var LFrame := FMdiFrame;
+    FMdiFrame := nil;
+    LFrame.Free;
+  end;
+
   { UIA 프로바이더 무효화 — 폼이 사라진 뒤 UIA 클라이언트가 죽은 폼을 통해 접근하는 것을 막는다.
     프로바이더 객체는 UIA 가 참조를 놓을 때 RC 로 해제된다(여기서 Free 하지 않는다).
     주의: TUIAHost.Release 가 UiaDisconnectProvider(SendMessage 컨텍스트 가드 포함)까지 부른다 —
@@ -1816,6 +1925,7 @@ begin
     스크롤이 필요한 콘텐츠는 자식 TScrollBox 가 담당. }
   AutoScroll := False;
   FCaptionBarHeight := CAPTION_BAR_H_DEFAULT;
+  FMdiOptions := [mdoIconsFollowResize];
   FZoomPercent := 100;
 
   { 첫 페인트 전에 폼 배경을 현재 테마 색으로 미리 지정 — 흰색 플래시 방지.
@@ -2600,6 +2710,13 @@ end;
 procedure TCustomForm.DoShow;
 begin
   inherited;
+
+  { MDI 메인 폼: 자식이 없어도 작업 영역은 보인다 }
+  if FormStyle = fsMDIForm then
+  begin
+    GetMdiClient;
+  end;
+
   { 창 안에 뜬 작은 대화상자(제 창 없음)는 메시지 전용 창으로 받는다 — 첫 포커스(DoStartUp)가 거기서 정해진다 }
   { 주의: <c>HandleAllocated</c>·<c>Handle</c> 로 가르지 않는다 — 창 안에 뜬 폼에는 호환 도우미(TControlHelper)가
     <b>주인 창</b>의 핸들을 돌려주어, 시작 메시지가 주인 창으로 가고 이 폼의 DoStartUp 은 불리지 않았다(구성 관리자에서
@@ -2725,6 +2842,480 @@ begin
   begin
     FActiveSCControl := nil;
   end;
+
+  if (AOperation = opRemove) and (AComponent = FMdiClient) then
+  begin
+    FMdiClient := nil;
+  end;
+
+  if (AOperation = opRemove) and (AComponent = FMdiFrame) then
+  begin
+    FMdiFrame := nil;
+  end;
+end;
+
+{ ---- MDI ---- }
+
+function TCustomForm.MdiMainForm: TCustomForm;
+begin
+  Result := nil;
+
+  if not Assigned(Application) or not (Application.MainForm is TCustomForm) or (Application.MainForm = Self) then
+  begin
+    Exit;
+  end;
+
+  var LMain := TCustomForm(Application.MainForm);
+  if (LMain.FormStyle = fsMDIForm) and not (csDestroying in LMain.ComponentState) then
+  begin
+    Result := LMain;
+  end;
+end;
+
+function TCustomForm.GetMdiClient: TMdiClient;
+begin
+  if (FMdiClient = nil) and (FormStyle = fsMDIForm) and
+     (ComponentState * [csDesigning, csDestroying] = []) then
+  begin
+    FMdiClient := TMdiClient.Create(Self);
+
+    { 본문 패널이 있는 폼(캡션을 직접 그리는 폼)은 그 안이 작업 영역이다 }
+    if Assigned(FPanelMain) then
+      FMdiClient.Parent := FPanelMain
+    else
+      FMdiClient.Parent := Self;
+
+    FMdiClient.Options := FMdiOptions;
+    FMdiClient.OnActiveChanged := MdiChanged;
+    FMdiClient.OnMoreWindows := MdiMoreWindows;
+    FMdiClient.WindowMenu := GetWindowMenu;
+  end;
+
+  Result := FMdiClient;
+end;
+
+function TCustomForm.ShowHosted: Boolean;
+begin
+  Result := False;
+
+  if (FormStyle <> fsMDIChild) or (csDesigning in ComponentState) then
+  begin
+    Exit;
+  end;
+
+  if Assigned(FMdiFrame) then
+  begin
+    FMdiFrame.Client.ShowChild(FMdiFrame);
+    Exit(True);
+  end;
+
+  { 이미 제 창으로 떠 있는 폼은 그대로 둔다 }
+  if Vcl.Base.Controls.TWinControl(Self).Handle <> 0 then
+  begin
+    Exit;
+  end;
+
+  { 주의: 델파이는 MDI 메인 폼이 없으면 예외를 낸다. 여기서는 제 창으로 띄운다 — 폼 하나만 따로 띄워 보는
+    도구(미리 보기·검사)가 MDI 자식 폼에서 멈추지 않게. }
+  var LMain := MdiMainForm;
+  if LMain = nil then
+  begin
+    Exit;
+  end;
+
+  var LClient := LMain.MdiClient;
+  if LClient = nil then
+  begin
+    Exit;
+  end;
+
+  FMdiFrame := LClient.Adopt(Self);
+  FMdiFrame.FreeNotification(Self);
+  LClient.ShowChild(FMdiFrame);
+  Result := True;
+end;
+
+function TCustomForm.HideHosted: Boolean;
+begin
+  Result := Assigned(FMdiFrame);
+
+  if Result then
+  begin
+    FMdiFrame.Client.HideChild(FMdiFrame);
+  end;
+end;
+
+function TCustomForm.CloseHosted: Boolean;
+begin
+  Result := Assigned(FMdiFrame);
+
+  if Result then
+  begin
+    FMdiFrame.CloseChild;
+  end;
+end;
+
+function TCustomForm.PlaceControl: Vcl.Base.Controls.TControl;
+begin
+  { 틀이 폼을 제 안에 놓는 동안에는 폼 자신의 자리다 }
+  if Assigned(FMdiFrame) and not FMdiFrame.PlacingForm then
+    Result := FMdiFrame
+  else
+    Result := Self;
+end;
+
+function TCustomForm.ShortCutForm: Vcl.Base.Forms.TForm;
+begin
+  { MDI 메인 폼: 활성 자식의 액션 단축키도 먹는다 }
+  Result := GetActiveMDIChild;
+
+  if Result = nil then
+  begin
+    Result := inherited ShortCutForm;
+  end;
+end;
+
+function TCustomForm.GetWindowState: System.UITypes.TWindowState;
+begin
+  if Assigned(FMdiFrame) then
+    Result := FMdiFrame.State
+  else
+    Result := inherited GetWindowState;
+end;
+
+procedure TCustomForm.SetWindowState(AValue: System.UITypes.TWindowState);
+begin
+  if Assigned(FMdiFrame) then
+    FMdiFrame.State := AValue
+  else
+    inherited SetWindowState(AValue);
+end;
+
+procedure TCustomForm.CaptionChanged;
+begin
+  inherited;
+
+  if Assigned(FMdiFrame) then
+  begin
+    FMdiFrame.FormChanged;
+  end;
+
+  { 자식 창을 최대화한 메인 폼: Caption 을 바꿔도 제목에는 자식의 제목이 붙어 있다 }
+  if Assigned(FMdiClient) then
+  begin
+    MdiChanged(Self);
+  end;
+end;
+
+function TCustomForm.DisplayTitle: string;
+begin
+  Result := Caption;
+
+  if Assigned(FMdiClient) then
+  begin
+    var LZoomed := FMdiClient.ZoomedFrame;
+    if Assigned(LZoomed) and Assigned(LZoomed.Form) then
+    begin
+      Result := Format('%s - [%s]', [Caption, LZoomed.Form.Caption]);
+    end;
+  end;
+end;
+
+procedure TCustomForm.TitleChanged;
+begin
+end;
+
+procedure TCustomForm.MdiChanged(ASender: TObject);
+begin
+  if csDestroying in ComponentState then
+  begin
+    Exit;
+  end;
+
+  var LWindow := Vcl.Base.Controls.TWinControl(Self).Handle;
+  if LWindow <> 0 then
+  begin
+    SetWindowTextW(LWindow, PWideChar(DisplayTitle));
+  end;
+
+  TitleChanged;
+end;
+
+procedure TCustomForm.MdiMoreWindows(ASender: TObject);
+begin
+  if Assigned(FMdiClient) then
+  begin
+    var LChosen := SelectMdiWindow(FMdiClient);
+    if Assigned(LChosen) then
+    begin
+      FMdiClient.Activate(LChosen);
+    end;
+  end;
+end;
+
+procedure TCustomForm.SetMdiOptions(AValue: TMdiOptions);
+begin
+  FMdiOptions := AValue;
+
+  if Assigned(FMdiClient) then
+  begin
+    FMdiClient.Options := AValue;
+  end;
+end;
+
+function TCustomForm.GetMdiAutoShow: Boolean;
+begin
+  Result := not FMdiDeferShow;
+end;
+
+procedure TCustomForm.SetMdiAutoShow(AValue: Boolean);
+begin
+  FMdiDeferShow := not AValue;
+end;
+
+procedure TCustomForm.FormStyleChanged(AOld: TFormStyle);
+begin
+  inherited;
+
+  { 델파이는 FormStyle 이 바뀌면 창을 다시 만든다: MDI 자식이던 폼은 영역을 떠나 제 창이 된다 }
+  if (AOld = fsMDIChild) and Assigned(FMdiFrame) and (ComponentState * [csDestroying, csLoading] = []) then
+  begin
+    var LFrame := FMdiFrame;
+    var LWasShown := LFrame.Visible;
+    FMdiFrame := nil;
+    LFrame.Free;
+
+    if LWasShown then
+    begin
+      Show;
+    end;
+  end;
+
+  if (FormStyle = fsMDIChild) and (ComponentState * [csDestroying, csLoading, csDesigning] = []) then
+  begin
+    { TForm 은 화면 가운데에 뜨는 것이 기본이다. MDI 자식에게는 그것이 기본일 수 없다 — 여는 창마다 한자리에
+      겹친다. 델파이의 기본(poDefaultPosOnly: 자리는 계단식, 크기는 디자인한 대로)으로 돌린다. 가운데에 띄우려면
+      FormStyle 다음에 Position 을 정하거나 폼 파일에 StartPosition = spScreenCenter 를 둔다 }
+    if Position = poScreenCenter then
+    begin
+      Position := poDefaultPosOnly;
+    end;
+
+    { 델파이: FormStyle 을 fsMDIChild 로 바꾸면 곧 보인다. 생성자 안이면 AfterConstruction 이 띄운다.
+      이미 제 창으로 떠 있는 폼은 그대로 둔다 }
+    if FControlsCreated and not FMdiDeferShow and Assigned(MdiMainForm) and
+       (Vcl.Base.Controls.TWinControl(Self).Handle = 0) then
+    begin
+      Show;
+    end;
+  end;
+end;
+
+function TCustomForm.Active: Boolean;
+begin
+  if Assigned(FMdiFrame) then
+    Result := FMdiFrame.Client.ActiveFrame = FMdiFrame
+  else
+    Result := inherited Active;
+end;
+
+function TCustomForm.CloseQuery: Boolean;
+begin
+  { 델파이: MDI 메인 폼은 자식들에게 먼저 묻는다 }
+  if Assigned(FMdiClient) then
+  begin
+    for var I := 0 to FMdiClient.ChildCount - 1 do
+    begin
+      var LChild := FMdiClient.Children[I].Form;
+      if Assigned(LChild) and not LChild.CloseQuery then
+      begin
+        Exit(False);
+      end;
+    end;
+  end;
+
+  Result := inherited CloseQuery;
+end;
+
+procedure TCustomForm.SetBounds(ALeft, ATop, AWidth, AHeight: Single);
+begin
+  if Assigned(FMdiFrame) and not FMdiFrame.PlacingForm and not (csDestroying in ComponentState) then
+    { 주의: 여기로 오는 자리는 폼이 틀 안에서 놓인 자리다(Width 만 바꾸는 호출이 들고 온다) — 크기만 본다.
+      자리를 바꾸는 길(Left·Top·정수 SetBounds)은 PlaceControl 을 거쳐 틀로 간다. }
+    FMdiFrame.FormSizeAsked(Round(AWidth), Round(AHeight))
+  else
+    inherited SetBounds(ALeft, ATop, AWidth, AHeight);
+end;
+
+procedure TCustomForm.SetBounds(ALeft, ATop, AWidth, AHeight: Integer);
+begin
+  if Assigned(FMdiFrame) and not FMdiFrame.PlacingForm and not (csDestroying in ComponentState) then
+    FMdiFrame.FormBoundsAsked(ALeft, ATop, AWidth, AHeight)
+  else
+    inherited SetBounds(Single(ALeft), Single(ATop), Single(AWidth), Single(AHeight));
+end;
+
+procedure TCustomForm.Cascade;
+begin
+  if Assigned(MdiClient) then
+  begin
+    FMdiClient.Cascade;
+  end;
+end;
+
+procedure TCustomForm.Tile;
+begin
+  if Assigned(MdiClient) then
+  begin
+    FMdiClient.Tile(FTileMode);
+  end;
+end;
+
+procedure TCustomForm.ArrangeIcons;
+begin
+  if Assigned(MdiClient) then
+  begin
+    FMdiClient.ArrangeIcons;
+  end;
+end;
+
+procedure TCustomForm.Next;
+begin
+  if Assigned(MdiClient) then
+  begin
+    FMdiClient.ActivateNext;
+  end;
+end;
+
+procedure TCustomForm.Previous;
+begin
+  if Assigned(MdiClient) then
+  begin
+    FMdiClient.ActivatePrevious;
+  end;
+end;
+
+function TCustomForm.GetActiveMDIChild: TCustomForm;
+begin
+  Result := nil;
+
+  if Assigned(FMdiClient) and Assigned(FMdiClient.ActiveFrame) and
+     (FMdiClient.ActiveFrame.Form is TCustomForm) then
+  begin
+    Result := TCustomForm(FMdiClient.ActiveFrame.Form);
+  end;
+end;
+
+function TCustomForm.GetMDIChildCount: Integer;
+begin
+  if Assigned(FMdiClient) then
+    Result := FMdiClient.ChildCount
+  else
+    Result := 0;
+end;
+
+function TCustomForm.GetMDIChildren(AIndex: Integer): TCustomForm;
+begin
+  if not Assigned(FMdiClient) then
+  begin
+    raise EListError.CreateFmt('List index out of bounds (%d)', [AIndex]);
+  end;
+
+  Result := FMdiClient.Children[AIndex].Form as TCustomForm;
+end;
+
+function TCustomForm.GetWindowMenu: TMenuItem;
+begin
+  { 폼 파일이 이름으로 가리킨 항목: 메뉴가 다 읽힌 뒤인 처음 쓸 때 찾는다 }
+  if (FWindowMenu = nil) and (FWindowMenuName <> '') then
+  begin
+    for var I := 0 to ComponentCount - 1 do
+    begin
+      if Components[I] is TMenuBar then
+      begin
+        FWindowMenu := TMenuBar(Components[I]).Items.FindByName(FWindowMenuName);
+        if Assigned(FWindowMenu) then
+        begin
+          Break;
+        end;
+      end;
+    end;
+  end;
+
+  Result := FWindowMenu;
+end;
+
+procedure TCustomForm.SetWindowMenu(AValue: TMenuItem);
+begin
+  FWindowMenu := AValue;
+
+  if Assigned(FMdiClient) then
+  begin
+    FMdiClient.WindowMenu := AValue;
+  end;
+end;
+
+procedure TCustomForm.SetWindowMenuName(const AValue: string);
+begin
+  if FWindowMenuName = AValue then
+  begin
+    Exit;
+  end;
+
+  FWindowMenuName := AValue;
+  FWindowMenu := nil;
+
+  if Assigned(FMdiClient) then
+  begin
+    FMdiClient.WindowMenu := GetWindowMenu;
+  end;
+end;
+
+procedure TCustomForm.WMKeyDown(var AMessage: TWMKey);
+begin
+  { Windows 의 MDI 글쇠: Ctrl+F6·Ctrl+Tab 다음 창, Shift 를 더하면 이전 창, Ctrl+F4 활성 창 닫기 }
+  if Assigned(FMdiClient) and (FMdiClient.ChildCount > 0) and not Assigned(ModalScope) and
+     (GetKeyState(VK_CONTROL) < 0) and (GetKeyState(VK_MENU) >= 0) then
+  begin
+    case AMessage.CharCode of
+      VK_F6, VK_TAB:
+        begin
+          if GetKeyState(VK_SHIFT) < 0 then
+            Previous
+          else
+            Next;
+          AMessage.Result := 0;
+          Exit;
+        end;
+      VK_F4:
+        if Assigned(FMdiClient.ActiveFrame) then
+        begin
+          FMdiClient.ActiveFrame.CloseChild;
+          AMessage.Result := 0;
+          Exit;
+        end;
+    end;
+  end;
+
+  inherited;
+end;
+
+procedure TCustomForm.WMSysChar(var AMessage: TWMKey);
+begin
+  { Windows 의 MDI 글쇠: Alt+- 는 활성 자식 창의 시스템 메뉴 }
+  if (AMessage.CharCode = Ord('-')) and Assigned(FMdiClient) and Assigned(FMdiClient.ActiveFrame) and
+     not Assigned(ModalScope) then
+  begin
+    var LFrame := FMdiClient.ActiveFrame;
+    if Assigned(LFrame.Form) and (biSystemMenu in LFrame.Form.BorderIcons) then
+    begin
+      FMdiClient.PopupSystemMenu(LFrame, LFrame.ClientToScreen(Point(0, MDI_CAPTION_HEIGHT)));
+      AMessage.Result := 0;
+      Exit;
+    end;
+  end;
+
+  inherited;
 end;
 
 { 빌려 쓰는 창: 해제되면 놓는다 — 놓지 않으면 다음 ShowModal 이 해제된 창을 주인으로 삼는다 }
@@ -3000,7 +3591,7 @@ begin
   FCaptionBar.OnHostButtonClick := HostButtonClick;
 
   { 초기 Caption 동기 — 디자인/생성 시점에 이미 설정된 Caption 반영 }
-  FCaptionBar.Title := Caption;
+  FCaptionBar.Title := DisplayTitle;
 
   { 콘텐츠 패널 }
   FPanelMain := TPanel.Create(Self);
@@ -3128,7 +3719,17 @@ begin
   inherited;
   if FCaptionBar <> nil then
   begin
-    FCaptionBar.Title := Caption;
+    FCaptionBar.Title := DisplayTitle;
+  end;
+end;
+
+procedure TFramelessForm.TitleChanged;
+begin
+  inherited;
+
+  if FCaptionBar <> nil then
+  begin
+    FCaptionBar.Title := DisplayTitle;
   end;
 end;
 
