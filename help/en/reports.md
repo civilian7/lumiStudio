@@ -168,6 +168,40 @@ A `stamp` item presses a seal on a name. The text under the ink shows, the ink i
 | `tilt` | Degrees, a little different for each name; 0 is straight |
 | `wear` | How uneven the ink is, 0 to 100 |
 
+## Signed QR
+
+Values such as a number, a name or an amount go into a QR code with the issuer's signature, and whoever has the public key can tell that they are as issued. `signedFields` of a barcode item has one `name=value` a line. A value may hold expressions, and it is signed as it is printed.
+
+```json
+{"type": "barcode", "symbology": "qrcode", "left": 0, "top": 212, "width": 34, "height": 34,
+ "signedFields": ["No.=[no]", "Name=[name]", "Amount=[amount|#,##0]"]}
+```
+
+The key that signs is not in the template: the program gives it. Make the key files with **Report > Make a Signing Key** in lumiReport, or with `TReportSigningKey.Create` and `ToPem(Password)`.
+
+```pascal
+uses Reporting.Signature;
+
+FKey := TReportSigningKey.CreateFromFile('C:\keys\company.key.pem', Password);
+Report1.SigningKey := FKey;
+Report1.Print;
+```
+
+The report does not free the key; the program does. Without a key, or when the values do not fit in the code, an exception is raised and no report is made, so that a document never goes out unsigned. A code whose modules are smaller than 0.25 mm is noted in `Pages.Warnings`: make the item larger or sign fewer values. Leave more than four modules of empty paper around the code.
+
+The receiver checks the text of the code with the public key.
+
+```pascal
+var Found := TReportSignature.Check(CodeText, [TReportPublicKey.FromFile('company.pub.pem')]);
+if Found.State = ssGenuine then
+  for var Field in Found.Fields do
+    Memo1.Lines.Add(Field.Name + ': ' + Field.Value);
+```
+
+`State` is `ssGenuine`, `ssAltered` (the values were changed), `ssUnknownKey` (no public key for it) or `ssUnreadable` (not a signed code). `Fields` has values only when the signature is valid. Show them, and let a person compare them with the paper. A copy of the whole document, or a change in what was not signed, is not found out.
+
+The code holds a standard JWS (RFC 7515, ES256) and the keys are PEM files like OpenSSL's, so other languages and web pages can check it too. With an address in the barcode's `text` the code becomes `address#signed values`, and a telephone opens that address. The page that checks is yours to make.
+
 ## Where an item is shown
 
 `showOn` of an item names where it is drawn: `preview`, `print` and `export` (PDF, Excel, picture files). Without it, everywhere. Its room stays where it is not drawn, so the pages are the same everywhere.

@@ -38,6 +38,7 @@ uses
   Reporting.Model,
   Reporting.Pages,
   Reporting.Engine,
+  Reporting.Signature,
   Reporting.Pdf,
   Vcl.Report,
   Vcl.ReportPrompt,
@@ -69,6 +70,7 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
+    procedure SignedCode_TakesTheReportsKey;
     procedure Painter_InkIsWhereTheEngineSays;
     procedure Painter_PictureOfAPage;
     procedure Barcodes_HaveBars;
@@ -211,6 +213,26 @@ begin
   FreeAndNil(FReport);
   FreeAndNil(FRows);
   inherited;
+end;
+
+procedure TReportScreenTests.SignedCode_TakesTheReportsKey;
+begin
+  FReport.Template.Text := '{"report":1,"bands":[{"type":"title","height":40,"items":[{"type":"barcode","name":"code",' +
+    '"symbology":"qrcode","width":34,"height":34,"signedFields":["No=[1+1]"]}]}]}';
+  var Raised := False;
+  try
+    FReport.Prepare.Free;
+  except
+    on Error: EReportEngine do
+      Raised := True;
+  end;
+  Chk.IsTrue(Raised, 'nothing goes out unsigned');
+
+  var Key := autofree TReportSigningKey.Create;
+  FReport.SigningKey := Key;
+  var Pages := autofree FReport.Prepare;
+  Chk.AreEqual('', Trim(Pages.Warnings.Text));
+  Chk.AreEqual(1, Pages[0].Marks.Count, 'the code');
 end;
 
 procedure TReportScreenTests.BandPrinted(ASender: TObject; ABand: TReportBand; var APrint: Boolean);

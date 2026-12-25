@@ -16,7 +16,8 @@ uses
   Reporting.Fonts,
   Reporting.TextLayout,
   Reporting.Html,
-  Reporting.Pages;
+  Reporting.Pages,
+  Reporting.Signature;
 {$ENDREGION}
 
 type
@@ -213,6 +214,7 @@ type
     FTotalPages: Integer;
     FTotalPagesUsed: Boolean;
     FStarted: TDateTime;
+    FSigningKey: TReportSigningKey;
     FDesigning: Boolean;
     FEventSender: TObject;
     FRole: TReportMarkRole;
@@ -265,6 +267,7 @@ type
     procedure AddCaption(AImage: TBandImage; AItem: TReportItem; const ABounds: TReportRect; const AText: string);
     procedure AddShape(AImage: TBandImage; AItem: TReportShapeItem; const ABounds: TReportRect);
     procedure AddImage(AImage: TBandImage; AItem: TReportImageItem; const ABounds: TReportRect);
+    function SignedText(AItem: TReportBarcodeItem; const AAddress: string): string;
     procedure AddBarcode(AImage: TBandImage; AItem: TReportBarcodeItem; const ABounds: TReportRect);
     procedure AddCheck(AImage: TBandImage; AItem: TReportCheckItem; const ABounds: TReportRect);
     procedure AddChart(AImage: TBandImage; AItem: TReportChartItem; const ABounds: TReportRect);
@@ -329,6 +332,9 @@ type
     property OnBandPrint: TReportBandEvent read FOnBandPrint write FOnBandPrint;
     { what the events get as their sender: the component over the engine }
     property EventSender: TObject read FEventSender write FEventSender;
+    { what signs the barcodes with SignedFields; the caller's. Without it such a report does not run: a document that
+      should be signed is not printed unsigned }
+    property SigningKey: TReportSigningKey read FSigningKey write FSigningKey;
   end;
 
 var
@@ -369,10 +375,14 @@ resourcestring
   SReportImageBad = '그림을 읽을 수 없습니다: %s';
   SReportNoStamps = '도장을 그리는 라이브러리가 연결되지 않아 도장을 찍지 않았습니다';
   SReportNoCharts = '차트 라이브러리가 연결되지 않아 차트를 그리지 않았습니다';
+  SReportNoSigningKey = '서명할 키가 없습니다(SigningKey): %s';
+  SReportSmallCode = '%s: 코드의 한 칸이 %.2f mm 여서 읽히지 않을 수 있습니다. %.0f mm 이상으로 키우거나 서명할 값을 줄이십시오';
   SReportNoBarcodes = '바코드 라이브러리가 연결되지 않아 바코드를 그리지 않았습니다';
 
 const
   Tolerance = 0.01;
+  { millimetres: three dots of a printer of 300 an inch, about the least a telephone reads }
+  SmallestModule = 0.25;
   TotalKinds: array[TReportTotalKind] of TReportAggregate = (raSum, raAvg, raMin, raMax, raCount);
 
 {$REGION 'helpers'}
@@ -1628,6 +1638,28 @@ begin
   AddMark(AImage, Mark, Place.Top, Place.Bottom);
 end;
 
+{ what a signed code says: its values as they are printed, and the signature }
+function TReportEngine.SignedText(AItem: TReportBarcodeItem; const AAddress: string): string;
+begin
+  var Fields: TArray<TReportSignedField> := nil;
+  for var Line in AItem.SignedFields do
+  begin
+    var FieldName, FieldText: string;
+    if TReportSignature.SplitField(Line, FieldName, FieldText) then
+      Fields := Fields + [TReportSignedField.Make(FieldName, if FDesigning then FieldText else
+        TemplateOf(FieldText).Evaluate(Self, ''))];
+  end;
+
+  if FDesigning then
+    Result := TReportSignature.Sample(Fields)
+  else if FSigningKey = nil then
+    raise EReportEngine.CreateFmt(SRes(@SReportNoSigningKey), [AItem.Name])
+  else
+    Result := TReportSignature.Encode(FSigningKey, Fields);
+  if AAddress <> '' then
+    Result := AAddress + '#' + Result;
+end;
+
 procedure TReportEngine.AddBarcode(AImage: TBandImage; AItem: TReportBarcodeItem; const ABounds: TReportRect);
 begin
   var Look := LookOf(AItem);
@@ -1635,10 +1667,15 @@ begin
   { designed: a code that every symbology takes, unless the text is a fixed one }
   var Text := if not FDesigning then TemplateOf(AItem.Text).Evaluate(Self, '') else
     if Pos('[', AItem.Text) > 0 then '0123456789' else AItem.Text;
+  var IsSigned := AItem.SignedFields.Count > 0;
+  if IsSigned then
+    Text := SignedText(AItem, Text);
   if Text = '' then
     Exit;
   if not Assigned(ReportBarcodeEncoder) then
   begin
+    if IsSigned and not FDesigning then
+      raise EReportEngine.Create(SRes(@SReportNoBarcodes));
     FPages.Warnings.Add(SRes(@SReportNoBarcodes));
     Exit;
   end;
@@ -1647,7 +1684,9 @@ begin
   if (Code.Error <> '') or (Code.Width <= 0) or (Code.Height <= 0) then
   begin
     if FDesigning then
-      AddCaption(AImage, AItem, ABounds, AItem.Symbology);
+      AddCaption(AImage, AItem, ABounds, AItem.Symbology)
+    else if IsSigned then
+      raise EReportEngine.CreateFmt(SRes(@SReportItemError), [AItem.Name, Code.Error]);
     FPages.Warnings.Add(SRes(@SReportItemError, [AItem.Name, Code.Error]));
     Exit;
   end;
@@ -1671,6 +1710,8 @@ begin
     Room.Top := Room.Top + (Room.Height - Code.Height * ScaleY) / 2;
     Room.Width := Code.Width * ScaleX;
     Room.Height := Code.Height * ScaleY;
+    if IsSigned and (ScaleX < SmallestModule) then
+      FPages.Warnings.Add(SRes(@SReportSmallCode, [AItem.Name, ScaleX, Code.Width * SmallestModule]));
   end;
 
   var Mark := NewMark(rmBars, Room, AItem);
@@ -3990,7 +4031,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingEngineResStrings: array[0..12] of TResStringItem;
+  ReportingEngineResStrings: array[0..14] of TResStringItem;
 
 initialization
   ReportingEngineResStrings[0].Res := @SReportNoSuchTable; ReportingEngineResStrings[0].Name := 'SReportNoSuchTable';
@@ -4006,6 +4047,8 @@ initialization
   ReportingEngineResStrings[8].Res := @SReportNoScript; ReportingEngineResStrings[8].Name := 'SReportNoScript';
   ReportingEngineResStrings[9].Res := @SReportFormDepth; ReportingEngineResStrings[9].Name := 'SReportFormDepth';
   ReportingEngineResStrings[10].Res := @SReportNoHandler; ReportingEngineResStrings[10].Name := 'SReportNoHandler';
+  ReportingEngineResStrings[13].Res := @SReportNoSigningKey; ReportingEngineResStrings[13].Name := 'SReportNoSigningKey';
+  ReportingEngineResStrings[14].Res := @SReportSmallCode; ReportingEngineResStrings[14].Name := 'SReportSmallCode';
   RegisterLangStrings('Reporting.Engine', ReportingEngineResStrings);
 
 finalization
