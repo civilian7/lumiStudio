@@ -310,6 +310,8 @@ Stock.AddPriceLine(101688, 'target', clRed);
 
 The profile and the extremes are counted from the bars in sight, so they change as the view is moved or zoomed. The percentage in an extreme's label is the change from that price to the last close. The kinds of marks are `smkBuy`, `smkSell` and `smkNote`, declared in `Stock.Scene`. A price line does not widen the price axis: a line outside the range of the bars in sight is not shown. `ClearMarks` and `ClearPriceLines` remove them, and all four are kept by `SettingsToJson`.
 
+With `MovablePriceLines` on, the user drags a price line to another price. The cursor turns into an up-and-down arrow over a line, and `OnPriceLineMoved` fires with the number of the line once it is let go; the new price is in `Scene.PriceLines[number].Price`. In code, `Scene.PriceLineAt`, `MovePriceLine` and `RemovePriceLine` find, move and remove a line.
+
 ### Against another stock
 
 `AddCompare` takes the bars of another stock and draws its closes as a line over the prices. The two are brought to the same height at the first bar in sight, so a line above the bars means that the other one has gained more since. The legend of the pane tells its name and its change from that first bar.

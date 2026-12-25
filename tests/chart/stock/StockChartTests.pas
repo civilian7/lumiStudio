@@ -69,6 +69,7 @@ type
     procedure VolumeIsSharedOverItsPrices;
     procedure MarksLinesAndExtremes;
     procedure AnotherStockBesideIt;
+    procedure PriceLinesAreFoundAndMoved;
     procedure DrawnWithTheMouse;
     procedure KeysAndSplitter;
     procedure ATickGrowsTheLastBar;
@@ -853,6 +854,34 @@ begin
 
   FScene.ClearCompares;
   AssertEquals('gone', 0, Length(FScene.Compares));
+end;
+
+procedure TStockChartTests.PriceLinesAreFoundAndMoved;
+begin
+  FScene.ShowLast(60);
+  Draw;
+  var LMap := FScene.Panes[0].Map;
+  var LMiddle := LMap.ValueAt((LMap.Plot.Top + LMap.Plot.Bottom) / 2);
+  var LAbove := LMap.ValueAt(LMap.Plot.Top + LMap.Plot.Height / 4);
+  FScene.AddPriceLine(LMiddle, 'middle');
+  FScene.AddPriceLine(LAbove, 'above');
+  Draw;
+  LMap := FScene.Panes[0].Map;
+  var LX := (LMap.Plot.Left + LMap.Plot.Right) / 2;
+  AssertEquals('the first', 0, FScene.PriceLineAt(LX, LMap.Y(LMiddle) + 2));
+  AssertEquals('the second', 1, FScene.PriceLineAt(LX, LMap.Y(LAbove) - 3));
+  AssertEquals('none between them', -1, FScene.PriceLineAt(LX, (LMap.Y(LMiddle) + LMap.Y(LAbove)) / 2));
+  AssertEquals('none beside the plot', -1, FScene.PriceLineAt(LMap.Plot.Right + 20, LMap.Y(LMiddle)));
+
+  FScene.MovePriceLine(0, LAbove);
+  AssertEquals('moved', LAbove, FScene.PriceLines[0].Price, 1E-9);
+  AssertEquals('the later one first where they meet', 1, FScene.PriceLineAt(LX, LMap.Y(LAbove)));
+  FScene.MovePriceLine(5, 1);
+  FScene.RemovePriceLine(5);
+  AssertEquals('nothing for a number that is not there', 2, Length(FScene.PriceLines));
+  FScene.RemovePriceLine(0);
+  AssertEquals('one left', 1, Length(FScene.PriceLines));
+  AssertEquals('the other one', 'above', FScene.PriceLines[0].Text);
 end;
 
 procedure TStockChartTests.MarksLinesAndExtremes;

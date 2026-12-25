@@ -310,6 +310,8 @@ Stock.AddPriceLine(101688, '목표가', clRed);
 
 매물대와 최고·최저는 보이는 봉으로 셉니다. 화면을 옮기거나 키우면 함께 바뀝니다. 최고·최저 이름표의 괄호 안은 그 값에서 마지막 종가까지의 등락률입니다. 표시의 종류는 `smkBuy`, `smkSell`, `smkNote`이고 `Stock.Scene`에 있습니다. 가격선은 값축의 범위를 바꾸지 않으므로 보이는 봉의 범위를 벗어난 선은 나타나지 않습니다. `ClearMarks`와 `ClearPriceLines`로 지우며, 넷 다 `SettingsToJson`에 함께 담깁니다.
 
+`MovablePriceLines`를 켜면 사용자가 가격선을 끌어 다른 값으로 옮길 수 있습니다. 선 위에서는 커서가 위아래 화살표로 바뀌고, 옮기고 떼면 `OnPriceLineMoved`가 선의 번호와 함께 납니다. 새 값은 `Scene.PriceLines[번호].Price`에 있습니다. 코드에서는 `Scene.PriceLineAt`, `MovePriceLine`, `RemovePriceLine`으로 찾고 옮기고 지웁니다.
+
 ### 다른 종목과 견주기
 
 `AddCompare`는 다른 종목의 봉을 받아 그 종가를 가격 위에 선으로 겹칩니다. 보이는 첫 봉에서 두 종목의 높이를 맞추므로, 선이 봉보다 위에 있으면 그동안 그 종목이 더 올랐다는 뜻입니다. 영역의 이름 줄에는 종목 이름과 그 첫 봉부터의 등락률이 적힙니다.

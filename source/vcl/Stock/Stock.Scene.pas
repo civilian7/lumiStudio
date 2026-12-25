@@ -184,6 +184,11 @@ type
     /// <summary>값 하나를 가로지르는 선을 더한다. 값축의 범위는 선을 따라가지 않는다 — 보이는 봉 밖의 선은 안 보인다.</summary>
     procedure AddPriceLine(APrice: Double; const AText: string = ''; AColor: TColor = clNone);
     procedure ClearPriceLines;
+    /// <summary>자리에 있는 가격선의 번호(PriceLines 의 순서). 나중에 더한 것이 먼저다. 없으면 -1.</summary>
+    function PriceLineAt(AX, AY: Single): Integer;
+    /// <summary>가격선을 다른 값으로 옮긴다. 번호가 없으면 아무 일도 없다.</summary>
+    procedure MovePriceLine(AIndex: Integer; APrice: Double);
+    procedure RemovePriceLine(AIndex: Integer);
     /// <summary>
     ///   견줄 종목을 더한다. 그 종가를 선으로 가격 위에 겹치는데, 보이는 첫 봉에서 두 종목의 값이 같도록 맞춘다 —
     ///   그래서 선이 봉보다 위에 있으면 그동안 더 올랐다는 뜻이다. 영역의 이름 줄에는 그 첫 봉부터의 등락률을 적는다.
@@ -1387,6 +1392,51 @@ procedure TStockScene.ClearPriceLines;
 begin
   FPriceLines := nil;
   FIsStale := True;
+end;
+
+function TStockScene.PriceLineAt(AX, AY: Single): Integer;
+const
+  REACH = 4;
+begin
+  Result := -1;
+  if (Length(FPanes) = 0) or not FPanes[0].Map.Plot.Contains(TPointF.Create(AX, AY)) then
+  begin
+    Exit;
+  end;
+
+  var LNearest: Single := REACH;
+  for var I := High(FPriceLines) downto 0 do
+  begin
+    if IsNan(FPriceLines[I].Price) then
+    begin
+      Continue;
+    end;
+
+    var LAway := Abs(FPanes[0].Map.Y(FPriceLines[I].Price) - AY);
+    if LAway < LNearest then
+    begin
+      LNearest := LAway;
+      Result := I;
+    end;
+  end;
+end;
+
+procedure TStockScene.MovePriceLine(AIndex: Integer; APrice: Double);
+begin
+  if (AIndex >= 0) and (AIndex <= High(FPriceLines)) and not IsNan(APrice) then
+  begin
+    FPriceLines[AIndex].Price := APrice;
+    FIsStale := True;
+  end;
+end;
+
+procedure TStockScene.RemovePriceLine(AIndex: Integer);
+begin
+  if (AIndex >= 0) and (AIndex <= High(FPriceLines)) then
+  begin
+    Delete(FPriceLines, AIndex, 1);
+    FIsStale := True;
+  end;
 end;
 
 procedure TStockScene.AddCompare(const AName: string; const ABars: TStockBarArray; AColor: TColor);

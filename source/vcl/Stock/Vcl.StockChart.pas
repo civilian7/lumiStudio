@@ -30,13 +30,15 @@ uses
 
 type
   TStockDrawingEvent = procedure(ASender: TObject; ADrawing: TStockDrawing) of object;
+  /// <summary>가격선이 옮겨졌을 때. AIndex 는 Scene.PriceLines 의 번호.</summary>
+  TStockPriceLineEvent = procedure(ASender: TObject; AIndex: Integer) of object;
 
   /// <summary>주식 차트. 휠로 넓히고 좁히며, 끌어서 옮긴다. 영역의 경계도 끈다.</summary>
   /// <remarks>글쇠: 왼쪽·오른쪽 옮기기, +·- 넓히고 좁히기, Home·End 처음과 끝, Delete 고른 도구 지우기, Esc 그만두기.</remarks>
   [ComponentPlatforms(pfidWindows)]
   TStockChart = class(TChartControl, IAccessibleControl, IViewTarget, IEditTarget, IExportTarget)
   private type
-    TDragMode = (sdmNone, sdmPan, sdmSplitter, sdmDrawing, sdmPlacing);
+    TDragMode = (sdmNone, sdmPan, sdmSplitter, sdmDrawing, sdmPlacing, sdmPriceLine);
   private
     FScene: TStockScene;
     FIndicatorList: TStrings;
@@ -54,6 +56,11 @@ type
     FPlacing: TStockDrawing;
     FOnDrawn: TStockDrawingEvent;
     FOnViewChanged: TNotifyEvent;
+    FMovablePriceLines: Boolean;
+    FHeldLine: Integer;
+    FIsOverLine: Boolean;
+    FPlainCursor: TCursor;
+    FOnPriceLineMoved: TStockPriceLineEvent;
     procedure TakeThemeColors;
     procedure BarsChanged(ASender: TObject; AChange: TStockBarStoreChange; AFromIndex, AToIndex: Integer);
     procedure IndicatorListChanged(ASender: TObject);
@@ -219,6 +226,9 @@ type
     property ShowExtremes: Boolean read GetShowExtremes write SetShowExtremes default False;
     /// <summary>매물대 — 보이는 봉의 거래량을 값의 구간별로 모아 가격 영역 왼쪽에 그린다.</summary>
     property ShowVolumeProfile: Boolean read GetShowVolumeProfile write SetShowVolumeProfile default False;
+    /// <summary>가격선을 마우스로 끌어 옮기게 할지(기본 끔). 옮기고 떼면 OnPriceLineMoved 가 난다.</summary>
+    /// <remarks>주의: Interactive 가 꺼져 있으면 이것도 듣지 않는다. 선 위에서는 커서가 위아래 화살표로 바뀐다.</remarks>
+    property MovablePriceLines: Boolean read FMovablePriceLines write FMovablePriceLines default False;
     /// <summary>매물대의 구간 수(2~200).</summary>
     property ProfileRows: Integer read GetProfileRows write SetProfileRows default 24;
     /// <summary>렌코 벽돌의 크기. 0 이면 봉의 평균 폭에서 정한다.</summary>
@@ -248,6 +258,8 @@ type
 
     /// <summary>도구를 다 그렸을 때. 글 도구이면 여기서 글을 받는다.</summary>
     property OnDrawn: TStockDrawingEvent read FOnDrawn write FOnDrawn;
+    /// <summary>사용자가 가격선을 끌어 옮기고 뗐을 때. 새 값은 Scene.PriceLines[AIndex].Price.</summary>
+    property OnPriceLineMoved: TStockPriceLineEvent read FOnPriceLineMoved write FOnPriceLineMoved;
     /// <summary>보이는 범위가 바뀐 뒤.</summary>
     property OnViewChanged: TNotifyEvent read FOnViewChanged write FOnViewChanged;
     property OnClick;
@@ -297,6 +309,7 @@ begin
   TabStop := True;
   FInteractive := True;
   FShowCrosshair := True;
+  FHeldLine := -1;
   FThemeColors := True;
   FScene := TStockScene.Create;
   FScene.Bars.OnChange := BarsChanged;
@@ -660,10 +673,15 @@ begin
   end;
 
   FScene.Selected := FScene.DrawingAt(LAt.X, LAt.Y, FHeldPoint);
+  FHeldLine := if FMovablePriceLines and (FScene.Selected = nil) then FScene.PriceLineAt(LAt.X, LAt.Y) else -1;
   if FScene.Selected <> nil then
   begin
     FMode := sdmDrawing;
     FHeldStart := Copy(FScene.Selected.Points);
+  end
+  else if FHeldLine >= 0 then
+  begin
+    FMode := sdmPriceLine;
   end
   else if FScene.PaneAt(LAt.X, LAt.Y) >= 0 then
   begin
@@ -694,6 +712,13 @@ begin
         FScene.DragSplitter(FSplitter, LAt.Y);
         Invalidate;
       end;
+    sdmPriceLine:
+      if Abs(LAt.Y - FDownAt.Y) >= 2 then
+      begin
+        var LMap := FScene.Panes[0].Map;
+        FScene.MovePriceLine(FHeldLine, LMap.ValueAt(EnsureRange(LAt.Y, LMap.Plot.Top, LMap.Plot.Bottom)));
+        Invalidate;
+      end;
     sdmDrawing:
       if (FScene.Selected <> nil) and (Hypot(LAt.X - FDownAt.X, LAt.Y - FDownAt.Y) >= 2) then
       begin
@@ -714,6 +739,27 @@ begin
       end;
 
       Invalidate;
+    end;
+  end;
+
+  // 옮길 수 있는 선 위에서는 위아래 화살표
+  if FMovablePriceLines then
+  begin
+    var LIsOver := (FMode = sdmPriceLine) or
+      ((FMode = sdmNone) and not FIsDrawing and (FScene.PriceLineAt(LAt.X, LAt.Y) >= 0));
+    if LIsOver <> FIsOverLine then
+    begin
+      if LIsOver then
+      begin
+        FPlainCursor := Cursor;
+        Cursor := crSizeNS;
+      end
+      else
+      begin
+        Cursor := FPlainCursor;
+      end;
+
+      FIsOverLine := LIsOver;
     end;
   end;
 
@@ -742,7 +788,15 @@ begin
     end;
   end;
 
+  var LMoved := (FMode = sdmPriceLine) and (Abs(LogicalOf(AX, AY).Y - FDownAt.Y) >= 2);
+  var LLine := FHeldLine;
   FMode := sdmNone;
+  FHeldLine := -1;
+  // 끌기를 접은 뒤에 알린다
+  if LMoved and Assigned(FOnPriceLineMoved) then
+  begin
+    FOnPriceLineMoved(Self, LLine);
+  end;
 end;
 
 procedure TStockChart.CMMouseLeave(var AMessage: TMessage);
