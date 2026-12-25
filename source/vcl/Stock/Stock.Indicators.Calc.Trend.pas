@@ -821,6 +821,8 @@ begin
   SetLength(AShortStop, LCount);
   if (APeriod <= 0) or (AStopPeriod <= 0) or (LCount = 0) then
   begin
+    ALongStop := StockNoValues(LCount);
+    AShortStop := StockNoValues(LCount);
     Exit;
   end;
 
@@ -905,7 +907,7 @@ begin
   SetLength(Result, LCount);
   if (APeriod <= 0) or (LCount = 0) then
   begin
-    Exit;
+    Exit(StockNoValues(LCount));
   end;
 
   for var I := 0 to LCount - 1 do

@@ -403,7 +403,7 @@ begin
   SetLength(Result, LCount);
   if (APeriod <= 0) or (LCount = 0) then
   begin
-    Exit;
+    Exit(StockNoValues(LCount));
   end;
 
   LATR := ATR(ABarStore, APeriod);

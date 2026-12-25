@@ -27,6 +27,8 @@ uses
   Stock.Csv,
   Stock.Map,
   Stock.Indicators.Types,
+  Stock.Indicators.MA,
+  Stock.Indicators.Calc,
   Stock.Indicators,
   Stock.Alerts,
   Stock.Drawings,
@@ -82,6 +84,7 @@ type
     procedure LongerBarsLieBehind;
     procedure TheMinimapMovesTheView;
     procedure AReplayKnowsNothingLater;
+    procedure APeriodOutOfRangeGivesNoValues;
     procedure OldSettingsAreStillRead;
     procedure WhatCouldNotBeRead;
     procedure VolumeIsSharedOverItsPrices;
@@ -1119,6 +1122,36 @@ begin
     LLog.Free;
     LForm.Free;
   end;
+end;
+
+{ not zeros, which would draw a line along the bottom, nor what was left of the values worked out before }
+procedure TStockChartTests.APeriodOutOfRangeGivesNoValues;
+
+  procedure NothingIn(const AName: string; const AValues: TArray<Double>);
+  begin
+    AssertEquals(AName + ': one a bar', 100, Length(AValues));
+    for var LValue in AValues do
+    begin
+      AssertTrue(AName, IsNaN(LValue));
+    end;
+  end;
+
+begin
+  FScene.Bars.SetData(Sample(100));
+  var LBars := FScene.Bars;
+  var LCloses := TStockIndicatorCalc.Closes(LBars);
+  AssertFalse('a value before', IsNaN(TStockMACalc.T3(LCloses, 1)[99]));
+  NothingIn('VIDYA', TStockMACalc.VIDYA(LCloses, 1));
+  NothingIn('FRAMA', TStockMACalc.FRAMA(LBars, 3));
+  NothingIn('SMA', TStockMACalc.SMA(LCloses, 0));
+  NothingIn('EMA', TStockMACalc.EMA(LCloses, -1));
+  NothingIn('TII', TStockIndicatorCalc.TII(LCloses, 0, 5));
+  NothingIn('NATR', TStockIndicatorCalc.NATR(LBars, 0));
+  NothingIn('VWMA', TStockIndicatorCalc.VWMA(LBars, 0));
+  var LLong, LShort: TArray<Double>;
+  TStockIndicatorCalc.ChandeKrollStop(LBars, 0, 1, 9, LLong, LShort);
+  NothingIn('long stop', LLong);
+  NothingIn('short stop', LShort);
 end;
 
 type
