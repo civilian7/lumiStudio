@@ -57,6 +57,7 @@ uses
   Charting.Traces.Beeswarm,
   Charting.Traces.EffectScatter,
   Charting.Traces.Funnel,
+  Charting.Traces.RadialBar,
   Charting.Traces.Sankey,
   Charting.Traces.Candlestick,
   Charting.Traces.OHLC,
