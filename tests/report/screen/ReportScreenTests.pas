@@ -112,6 +112,7 @@ type
     procedure Prompt_AsksTheParameters;
     procedure Prompt_ShowsTheDesignedDialog;
     procedure Prompt_ButtonsOfItsOwn;
+    procedure Prompt_EveryInputTellsItsChange;
     procedure Prompt_ScriptEvents;
     procedure Prompt_SeveralDialogs;
     procedure Prompt_ByTheApplication;
@@ -1141,6 +1142,69 @@ begin
       begin
         Dialog.FireEvent('nobody', 'go');
       end, EReportEngine, 'a handler the script does not have');
+  finally
+    Dialog.Free;
+    Values.Free;
+    Document.Free;
+  end;
+end;
+
+procedure TReportViewerTests.Prompt_EveryInputTellsItsChange;
+const
+  Kinds: array[0..5] of string = ('edit', 'date', 'check', 'choice', 'radio', 'list');
+begin
+  var Text := '{"report":1,"parameters":[{"name":"count","kind":"number","value":"0"}';
+  for var Kind in Kinds do
+    Text := Text + Format(',{"name":"p%s","kind":"%s","choices":["a=A","b=B"]}', [Kind,
+      if Kind = 'date' then 'date' else if Kind = 'check' then 'check' else 'text']);
+  Text := Text + '],"script":["function changed(d) { d.count = d.count + 1; }"],"dialog":{"width":300,"height":400,' +
+    '"controls":[{"name":"countEdit","kind":"edit","left":8,"top":8,"parameter":"count"}';
+  for var I := 0 to High(Kinds) do
+    Text := Text + Format(',{"name":"c%s","kind":"%s","left":8,"top":%d,"width":200,"height":40,"parameter":"p%s",' +
+      '"onChange":"changed"}', [Kinds[I], Kinds[I], 48 + I * 48, Kinds[I]]);
+  Text := Text + ']},"bands":[]}';
+
+  var Document := TReportDocument.Create;
+  var Values := TDictionary<string, Variant>.Create;
+  var Dialog := TReportPromptDialog.CreateNew(nil);
+  try
+    Document.LoadFromText(Text);
+    Dialog.Fill(Document, nil, Values);
+    var Count := Dialog.EditorOf('count') as TEdit;
+    var Told := 0;
+    var Silent := '';
+    for var Kind in Kinds do
+    begin
+      var Editor := Dialog.EditorOf('p' + Kind);
+      Chk.IsNotNull(Editor, Kind);
+      { as the reader would: the control's own way of saying it changed }
+      if Editor is TEdit then
+        TEdit(Editor).Text := 'x'
+      else if Editor is TDateTimePicker then
+        TDateTimePicker(Editor).Date := EncodeDate(2026, 5, 1)
+      else if Editor is TCheckBox then
+        TCheckBox(Editor).Checked := True
+      else if Editor is TComboBox then
+        TComboBox(Editor).ItemIndex := 1
+      else if Editor is TRadioGroup then
+        TRadioGroup(Editor).ItemIndex := 1
+      else
+        TListBox(Editor).SelectedIndex := 1;
+      if Count.Text = IntToStr(Told + 1) then
+        Inc(Told)
+      else
+      begin
+        { what the program sets is not told by these (as in Delphi): the reader's own change is, by this event }
+        var Heard := (Editor is TDateTimePicker) and Assigned(TDateTimePicker(Editor).OnChange) or
+          (Editor is TComboBox) and Assigned(TComboBox(Editor).OnChange) or
+          (Editor is TRadioGroup) and Assigned(TRadioGroup(Editor).OnClick) or
+          (Editor is TListBox) and Assigned(TListBox(Editor).OnSelect);
+        if not Heard then
+          Silent := Silent + Kind + ' ';
+      end;
+    end;
+    Chk.AreEqual(2, Told, 'an edit and a check box tell what the program sets too');
+    Chk.AreEqual('', Silent, 'every kind of input has its change heard');
   finally
     Dialog.Free;
     Values.Free;

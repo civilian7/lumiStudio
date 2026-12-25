@@ -78,7 +78,6 @@ implementation
 {$REGION 'uses'}
 uses
   System.Lang,
-  System.TypInfo,
   System.Variants,
   System.Math,
   System.UITypes,
@@ -615,17 +614,20 @@ begin
   if Trim(AModel.OnChange) = '' then
     Exit;
   FHandlers.AddOrSetValue(AControl, AModel.OnChange);
+  { each kind's own way of saying the reader changed it; what the program sets is not told (as in Delphi), except
+    by an edit and a check box, and FFiring keeps those from calling the function again }
   if AControl is TListBox then
     TListBox(AControl).OnSelect := ListChanged
-  else
-  begin
-    var Changed: TNotifyEvent := EditorChanged;
-    var Event := GetPropInfo(AControl, 'OnChange');
-    if Event = nil then
-      Event := GetPropInfo(AControl, 'OnClick');
-    if Event <> nil then
-      SetMethodProp(AControl, Event, TMethod(Changed));
-  end;
+  else if AControl is TRadioGroup then
+    TRadioGroup(AControl).OnClick := EditorChanged
+  else if AControl is TComboBox then
+    TComboBox(AControl).OnChange := EditorChanged
+  else if AControl is TDateTimePicker then
+    TDateTimePicker(AControl).OnChange := EditorChanged
+  else if AControl is TCheckBox then
+    TCheckBox(AControl).OnChange := EditorChanged
+  else if AControl is TEdit then
+    TEdit(AControl).OnChange := EditorChanged;
 end;
 
 function TReportPromptDialog.Read(AValues: TDictionary<string, Variant>; out AProblem: string): Boolean;
