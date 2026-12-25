@@ -59,6 +59,8 @@ uses
   Vcl.Edit,
   Vcl.ComboBox,
   Vcl.CheckControls,
+  Vcl.RadioGroup,
+  Vcl.ListBox,
   Vcl.DateTimePicker,
   Vcl.DialogFooter,
   Vcl.MessageDialog;
@@ -164,6 +166,39 @@ begin
             Combo.ItemIndex := I;
         end;
         Result := Combo;
+      end;
+    dkRadio:
+      begin
+        var Group := TRadioGroup.Create(Self);
+        Group.Caption := ACaption;
+        var Values, Captions: TArray<string>;
+        AParameter.ChoiceList(AData, Values, Captions);
+        var Kept := TStringList.Create;
+        FChoiceValues.Add(Group, Kept);
+        for var I := 0 to High(Values) do
+        begin
+          Kept.Add(Values[I]);
+          Group.Items.Add(Captions[I]);
+          if IsGiven and (VarToStr(AGiven) = Values[I]) then
+            Group.ItemIndex := I;
+        end;
+        Result := Group;
+      end;
+    dkList:
+      begin
+        var List := TListBox.Create(Self);
+        var Values, Captions: TArray<string>;
+        AParameter.ChoiceList(AData, Values, Captions);
+        var Kept := TStringList.Create;
+        FChoiceValues.Add(List, Kept);
+        for var I := 0 to High(Values) do
+        begin
+          Kept.Add(Values[I]);
+          List.Add(Captions[I]);
+          if IsGiven and (VarToStr(AGiven) = Values[I]) then
+            List.SelectedIndex := I;
+        end;
+        Result := List;
       end;
   else
     var Edit := TEdit.Create(Self);
@@ -310,6 +345,16 @@ begin
     begin
       if TComboBox(Editor).ItemIndex >= 0 then
         Answer := ReportParameterValue(FChoiceValues[Editor][TComboBox(Editor).ItemIndex]);
+    end
+    else if Editor is TRadioGroup then
+    begin
+      if TRadioGroup(Editor).ItemIndex >= 0 then
+        Answer := ReportParameterValue(FChoiceValues[Editor][TRadioGroup(Editor).ItemIndex]);
+    end
+    else if Editor is TListBox then
+    begin
+      if TListBox(Editor).SelectedIndex >= 0 then
+        Answer := ReportParameterValue(FChoiceValues[Editor][TListBox(Editor).SelectedIndex]);
     end
     else if Parameter.Kind = pkNumber then
     begin

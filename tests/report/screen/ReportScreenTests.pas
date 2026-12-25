@@ -40,6 +40,8 @@ uses
   Vcl.Edit,
   Vcl.ComboBox,
   Vcl.CheckControls,
+  Vcl.RadioGroup,
+  Vcl.ListBox,
   Vcl.DateTimePicker,
   Vcl.ReportViewer,
   Reporting.PdfCrypt,
@@ -968,8 +970,12 @@ const
     '{"name":"who","caption":"담당","prompt":true},' +
     '{"name":"from","kind":"date","value":"2026-07-01","required":true},' +
     '{"name":"dept","kind":"choice","choices":["10|영업","20|개발"],"value":"20"},' +
-    '{"name":"total","kind":"check"},{"name":"year","kind":"number","value":"2026"}],' +
-    '"dialog":{"caption":"매출 조건","width":360,"height":170,"controls":[' +
+    '{"name":"total","kind":"check"},{"name":"year","kind":"number","value":"2026"},' +
+    '{"name":"unit","kind":"choice","choices":["1|원","1000|천원","1000000|백만원"],"value":"1000"},' +
+    '{"name":"region","kind":"choice","choices":["S|서울","B|부산","D|대구"]}],' +
+    '"dialog":{"caption":"매출 조건","width":360,"height":290,"controls":[' +
+    '{"name":"unitRadio","kind":"radio","left":10,"top":160,"width":160,"height":110,"caption":"단위","parameter":"unit"},' +
+    '{"name":"regionList","kind":"list","left":180,"top":168,"width":170,"height":102,"parameter":"region"},' +
     '{"name":"frame","kind":"group","left":10,"top":8,"width":340,"height":110,"caption":"기간과 부서"},' +
     '{"name":"fromLabel","left":24,"top":34,"width":70,"caption":"시작일"},' +
     '{"name":"fromPick","kind":"date","left":100,"top":34,"width":150,"parameter":"from"},' +
@@ -1003,8 +1009,22 @@ begin
     TEdit(Dialog.EditorOf('year')).Text := '2027';
     TCheckBox(Dialog.EditorOf('total')).Checked := True;
     TComboBox(Dialog.EditorOf('dept')).ItemIndex := 0;
+
+    { the choices shown at once: radio buttons, a list }
+    var Radio := Dialog.EditorOf('unit') as TRadioGroup;
+    Chk.AreEqual('단위', Radio.Caption, 'the frame`s title is the control`s caption');
+    Chk.AreEqual(3, Radio.Items.Count);
+    Chk.AreEqual(1, Radio.ItemIndex, 'the template`s value is the button that is on');
+    Radio.ItemIndex := 2;
+    var Regions := Dialog.EditorOf('region') as TListBox;
+    Chk.AreEqual(3, Regions.Items.Count);
+    Chk.AreEqual(-1, Regions.SelectedIndex, 'nothing chosen without a value');
+    Regions.SelectedIndex := 1;
+
     var Problem: string;
     Chk.IsTrue(Dialog.Read(Values, Problem), 'answered: ' + Problem);
+    Chk.AreEqual(1000000, Integer(Values['unit']), 'the radio button`s value');
+    Chk.AreEqual('B', VarToStr(Values['region']), 'the list`s');
     Chk.AreEqual(2027, Integer(Values['year']), 'a number from an edit');
     Chk.AreEqual(10, Integer(Values['dept']), 'the choice`s value');
     Chk.IsTrue(Boolean(Values['total']), 'checked');
