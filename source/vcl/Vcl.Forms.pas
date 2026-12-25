@@ -266,6 +266,8 @@ type
     procedure InvalidateCaptionBar; virtual;
     /// <summary>캡션바에 StyleClass 를 전파합니다. 기본은 no-op.</summary>
     procedure SetCaptionStyleClass(const AValue: string); virtual;
+    /// <summary>캡션바 높이를 정한다. 캡션바를 가진 파생 폼은 그 높이도 함께 바꾼다.</summary>
+    procedure SetCaptionBarHeight(AValue: Integer); virtual;
 
     /// <summary>
     ///   <b>코드로 화면을 짓는 자리.</b> 파생 폼이 재정의하면 프레임워크가 한 번 불러 줍니다.
@@ -589,9 +591,9 @@ type
       거슬러 올라가며 이것을 찾아 <b>폼별 명령을 전역보다 먼저</b> 해석한다. }
     /// <summary>명령 액션이 전역 명령보다 이 폼의 명령을 먼저 찾도록 폼 전용 명령 매니저를 반환한다.</summary>
     function CommandScope: TCommandManager;
-    /// <summary>커스텀 캡션바의 초기 높이와 창을 끌 수 있는 영역을 정하는 데 쓰는 높이 값.</summary>
-    /// <remarks>주의: 캡션바가 만들어진 뒤 이 값을 바꾸면 표시 높이가 그대로여서 드래그 영역과 어긋날 수 있다.</remarks>
-    property CaptionBarHeight: Integer read FCaptionBarHeight write FCaptionBarHeight;
+    /// <summary>커스텀 캡션바의 높이. 창을 끌 수 있는 영역도 이 높이를 따른다.</summary>
+    /// <remarks>캡션바가 이미 있으면 그 높이도 함께 바뀐다. 창의 크기는 그대로라 콘텐츠 영역이 그만큼 줄거나 는다.</remarks>
+    property CaptionBarHeight: Integer read FCaptionBarHeight write SetCaptionBarHeight;
     /// <summary>폼의 본문 영역을 채우는 패널. 본문 패널을 따로 만들지 않는 폼에서는 <c>nil</c>.</summary>
     property ContentPanel: TPanel read FPanelMain;
     /// <summary>처리 오류 코드(0=정상).</summary>
@@ -782,6 +784,7 @@ type
     procedure InvalidateCaptionBar; override;
     procedure TitleChanged; override;
     procedure SetCaptionStyleClass(const AValue: string); override;
+    procedure SetCaptionBarHeight(AValue: Integer); override;
   public
     /// <summary>팝업을 띄울 캡션 단추의 왼쪽 아래 꼭짓점을 화면 좌표로 구한다.</summary>
     /// <param name="AItem">팝업을 띄울 캡션 단추.</param>
@@ -790,6 +793,9 @@ type
     function  TryCaptionButtonScreenPos(AItem: TCaptionButtonItem; out APos: TPoint): Boolean; override;
     /// <summary>폼 위쪽에 제목과 창 제어 단추, 커스텀 단추를 표시하는 컨트롤.</summary>
     property CaptionBar: TCaptionBar read FCaptionBar;
+  published
+    { 기본값은 CAPTION_BAR_H_DEFAULT 와 같아야 한다 }
+    property CaptionBarHeight default 34;
   end;
 
   /// <summary>
@@ -2047,6 +2053,11 @@ end;
 procedure TCustomForm.InvalidateCaptionBar;
 begin
   { 기본: no-op(파생이 override). }
+end;
+
+procedure TCustomForm.SetCaptionBarHeight(AValue: Integer);
+begin
+  FCaptionBarHeight := Max(0, AValue);
 end;
 
 procedure TCustomForm.SetCaptionStyleClass(const AValue: string);
@@ -3493,6 +3504,16 @@ begin
     begin
       Application.Minimize;
     end;
+end;
+
+procedure TFramelessForm.SetCaptionBarHeight(AValue: Integer);
+begin
+  inherited;
+
+  { 폼 파일은 캡션바가 만들어진 뒤에 읽힌다 — 표시 높이를 함께 바꾸지 않으면 드래그 띠(WMNCHitTest)와 어긋난다.
+    단추 자리는 캡션바가 Resize 에서 다시 잡는다. }
+  if FCaptionBar <> nil then
+    FCaptionBar.Height := CaptionBarHeight;
 end;
 
 procedure TFramelessForm.FormFileApplied(ASizeFromFile: Boolean);

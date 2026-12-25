@@ -326,7 +326,7 @@ frameless_report = TEST_OUT / 'framelesssize' / 'report.txt'
 run = subprocess.run([str(TEST_OUT / 'framelesssize' / 'FramelessSizeApp.exe'), str(frameless_report)],
                      capture_output=True, timeout=60, creationflags=FLAGS)
 lines = frameless_report.read_text(encoding='utf-8').splitlines() if frameless_report.exists() else []
-check(len(lines) == 3 and all(line.startswith('ok') for line in lines), 'frameless size: caption bar added to the file size',
+check(len(lines) == 9 and all(line.startswith('ok') for line in lines), 'frameless size: caption bar added to the file size',
       '; '.join(line for line in lines if not line.startswith('ok')) or str(run.returncode))
 # 2e''''+. the ribbon: groups shrink from the right one at a time (or by ShrinkPriority), keytips to an item and to a
 #           dialog launcher, the minimized height, the quick access tool bar, colors from 'ribbon.*' tokens

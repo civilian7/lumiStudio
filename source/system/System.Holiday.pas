@@ -52,6 +52,12 @@ resourcestring
   SHolidaySubstitute = '대체공휴일';
 
 type
+  { TEMPORARY, to be removed with the compiler fix: the list of listeners in the implementation is the only
+    TArray<TNotifyEvent> of the rtl package, and a specialization met only in an implementation is not
+    exported by its package - while an application that needs the same one is told to import it from here
+    (LUMI0011). Named in the interface, it is exported. }
+  THolidayListeners = TArray<TNotifyEvent>;
+
   /// <summary>공휴일 조회에서 범위를 벗어난 경우 발생합니다.</summary>
   EHolidayError = class(Exception);
 
@@ -358,7 +364,7 @@ var
       initialization 이 돌지 않는다. }
   AddedLock: TLightweightMREW;
   AddedDays: TArray<THoliday>;
-  Listeners: TArray<TNotifyEvent>;
+  Listeners: THolidayListeners;
 
 { AddedDays 안의 자리. 없으면 -1. 잠근 채 부른다. }
 function IndexOfAdded(ADate: TDate): Integer;
