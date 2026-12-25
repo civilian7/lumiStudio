@@ -1,0 +1,23 @@
+package vclsheet;
+
+{ A spreadsheet on the screen: TSpreadsheet (Vcl.Sheet), its cells over the grid of vclgrid (Vcl.SheetGrid); the
+  workbook is the sheet package's. }
+
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  vcl,
+  vclctrls,
+  vclgrid,
+  vclx,
+  dataexport,
+  sheet;
+
+contains
+  Vcl.SheetGrid,
+  Vcl.Sheet;
+
+end.

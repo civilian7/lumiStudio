@@ -4617,6 +4617,7 @@ Vcl.ControlsReg.SShellTreeViewDescription=Shows the file system's folders as a t
 Vcl.ControlsReg.SShellListViewDescription=Shows a folder's files as a list.
 Vcl.ControlsReg.SShellTreeComboBoxDescription=A drop-down for choosing a folder.
 Vcl.GridReg.SGridDescription=A grid of rows and columns: editing, sorting, filtering.
+Vcl.SheetReg.SSpreadsheetDescription=A spreadsheet that works as Excel does: formulas, formats, .xlsx files read and written.
 Vcl.DBReg.SMemTableDescription=An in-memory table; its field definitions and rows are kept in the form file as text.
 Vcl.DBReg.SDbGridDescription=Shows and edits a dataset's rows in a grid.
 Vcl.DBReg.SDbNavigatorDescription=Buttons to move through and edit a dataset.

@@ -37,6 +37,7 @@ uses
   Vcl.Frame,
   Vcl.SettingsForm,
   Vcl.FormFile,
+  Vcl.FormFile.Design,
   Vcl.Canvas,
   Vcl.Printers,
   Vcl.ActionList,
@@ -330,6 +331,9 @@ type
       (2026-12-25) }
     procedure Picker_RequiredIsAskedWhenEmpty;
     procedure Inputs_RequiredAndErrorBordersAreTheEdits;
+    { the room around a memo's text was 8 and 4 for ever: a cell's editor had to be cut to fit by a panel (2026-12-26) }
+    procedure Memo_ContentPaddingPlacesTheText;
+    procedure Memo_ContentPaddingIsWrittenWhenChanged;
     { the command palette: Korean initials found nothing, the category was a piece of the command's name and a
       description was not drawn (2026-12-26) }
     procedure CommandView_FindsByKoreanInitials;
@@ -6160,6 +6164,176 @@ begin
   end;
 end;
 
+{ ContentPadding is the room around a memo's text: the text's place, the width lines are folded at and the place a
+  point falls on all follow it; left alone it is the 8 and 4 it always was, or what the style sheet says }
+procedure TControlsTests.Memo_ContentPaddingPlacesTheText;
+
+  function At(ALine, ACol: Integer): TMemoPos;
+  begin
+    Result.Line := ALine;
+    Result.Col := ACol;
+  end;
+
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 420, 260);
+    var Memo := TMemoAccess.Create(Host);
+    Memo.Parent := Host;
+    Memo.SetBounds(10, 10, 200, 100);
+    Memo.Lines.Text := 'abcdef';
+    Host.Show;
+    Application.ProcessMessages;
+
+    var Ppi := Memo.CurrentPPI;
+    var Whole := Memo.ClientRect;
+
+    { untouched: as before the property was there }
+    Chk.AreEqual(8, Memo.ContentPadding.Left);
+    Chk.AreEqual(4, Memo.ContentPadding.Top);
+    Chk.AreEqual(8, Memo.ContentPadding.Right);
+    Chk.AreEqual(4, Memo.ContentPadding.Bottom);
+    var View := Memo.ScrollViewportRect;
+    Chk.AreEqual(MulDiv(8, Ppi, 96), View.Left, 'the usual left');
+    Chk.AreEqual(MulDiv(4, Ppi, 96), View.Top, 'the usual top');
+    Chk.AreEqual(Whole.Right - MulDiv(8, Ppi, 96), View.Right, 'the usual right');
+    Chk.AreEqual(Whole.Bottom - MulDiv(4, Ppi, 96), View.Bottom, 'the usual bottom');
+    var Start := Memo.CaretToPixel(At(0, 0));
+    Chk.AreEqual(View.Left, Start.X, 'the text begins at the left');
+    Chk.AreEqual(View.Top, Start.Y, 'and at the top');
+    var Third := Memo.CaretToPixel(At(0, 3));
+    Chk.IsTrue(Third.X > Start.X, 'three letters on');
+    Chk.AreEqual(3, Memo.PixelToCaret(Third.X, Third.Y + 2).Col, 'the point back to its letter');
+
+    { each side its own }
+    Memo.ContentPadding.SetBounds(20, 10, 30, 12);
+    View := Memo.ScrollViewportRect;
+    Chk.AreEqual(MulDiv(20, Ppi, 96), View.Left, 'left');
+    Chk.AreEqual(MulDiv(10, Ppi, 96), View.Top, 'top');
+    Chk.AreEqual(Whole.Right - MulDiv(30, Ppi, 96), View.Right, 'right');
+    Chk.AreEqual(Whole.Bottom - MulDiv(12, Ppi, 96), View.Bottom, 'bottom');
+    var Moved := Memo.CaretToPixel(At(0, 3));
+    Chk.AreEqual(Third.X + MulDiv(20, Ppi, 96) - MulDiv(8, Ppi, 96), Moved.X, 'the caret moved with the text');
+    Chk.AreEqual(Third.Y + MulDiv(10, Ppi, 96) - MulDiv(4, Ppi, 96), Moved.Y);
+    Chk.AreEqual(3, Memo.PixelToCaret(Moved.X, Moved.Y + 2).Col, 'the same letter under the moved point');
+    Chk.AreEqual(0, Memo.PixelToCaret(1, Moved.Y + 2).Col, 'inside the padding: the first letter');
+
+    { one side set by itself }
+    Memo.ContentPadding.Left := 40;
+    Chk.AreEqual(MulDiv(40, Ppi, 96), Memo.CaretToPixel(At(0, 0)).X, 'one side');
+    Chk.AreEqual(MulDiv(10, Ppi, 96), Memo.CaretToPixel(At(0, 0)).Y, 'the others kept');
+
+    { none: the text at the very edge, the margins still added to it }
+    Memo.ContentPadding.SetBounds(0, 0, 0, 0);
+    Chk.IsTrue(Memo.ScrollViewportRect = Whole, 'no padding: the whole control');
+    Start := Memo.CaretToPixel(At(0, 0));
+    Chk.AreEqual(0, Start.X, 'at the edge');
+    Chk.AreEqual(0, Start.Y);
+    Chk.AreEqual(0, Memo.PixelToCaret(0, 0).Col);
+    Chk.AreEqual(3, Memo.PixelToCaret(Third.X - MulDiv(8, Ppi, 96), 2).Col, 'the letters where they are drawn');
+    Memo.LeftMargin := 5;
+    Chk.AreEqual(MulDiv(5, Ppi, 96), Memo.CaretToPixel(At(0, 0)).X, 'LeftMargin over no padding');
+    Memo.LeftMargin := 0;
+
+    { lines fold at the width that is left }
+    var Words := '';
+    for var I := 1 to 60 do
+      Words := Words + 'word ';
+    Memo.Lines.Text := Words.Trim;
+    var Wide := Memo.RowCount;
+    Chk.IsTrue(Wide > 1, 'folded');
+    Memo.ContentPadding.SetBounds(60, 0, 60, 0);
+    var Narrow := Memo.RowCount;
+    Chk.IsTrue(Narrow > Wide, Format('more rows in less room: %d, then %d', [Wide, Narrow]));
+    Chk.AreEqual(Memo.ScrollViewportRect.Width, Memo.ContentWidth, 'the scroll range is the room that is left');
+    Memo.ContentPadding.SetBounds(0, 0, 0, 0);
+    Chk.AreEqual(Wide, Memo.RowCount, 'and back');
+
+    { the defaults again: what the style sheet says of a side, the rest as it was }
+    Memo.ContentPadding.SetBounds(8, 4, 8, 4);
+    var Usual := Memo.RowCount;
+    Memo.Style := 'padding: 2px';
+    View := Memo.ScrollViewportRect;
+    Chk.AreEqual(MulDiv(2, Ppi, 96), View.Left, 'the style''s padding');
+    Chk.AreEqual(MulDiv(2, Ppi, 96), View.Top);
+    Chk.AreEqual(Whole.Right - MulDiv(2, Ppi, 96), View.Right);
+    Chk.AreEqual(Whole.Bottom - MulDiv(2, Ppi, 96), View.Bottom);
+    Memo.Style := 'padding: 60px';
+    Memo.Repaint;
+    for var I := 1 to 10 do
+      Application.ProcessMessages;
+    Chk.IsTrue(Memo.RowCount > Usual, 'the style''s padding folds the lines when it is painted');
+    { the property over the style }
+    Memo.ContentPadding.Left := 0;
+    View := Memo.ScrollViewportRect;
+    Chk.AreEqual(0, View.Left, 'the property wins');
+    Chk.AreEqual(MulDiv(4, Ppi, 96), View.Top, 'on every side');
+    Memo.Style := '';
+    Memo.ContentPadding.Left := 8;
+    Chk.AreEqual(MulDiv(8, Ppi, 96), Memo.ScrollViewportRect.Left, 'and the usual again');
+    Chk.AreEqual(Usual, Memo.RowCount);
+  finally
+    Host.Free;
+  end;
+end;
+
+{ the default padding is not written, neither to a form file nor to a stream; a changed side is, and is read back }
+procedure TControlsTests.Memo_ContentPaddingIsWrittenWhenChanged;
+begin
+  var Host := TForm.CreateNew(nil);
+  var Stream := TMemoryStream.Create;
+  var Words := TStringStream.Create('');
+  var Again := TMemo.Create(nil);
+  try
+    Host.Name := 'PaddingHost';
+    var Memo := TMemo.Create(Host);
+    Memo.Name := 'Notes';
+    Memo.Parent := Host;
+    Memo.SetBounds(10, 10, 200, 100);
+
+    var Saved := SaveFormFile(Host);
+    Chk.IsTrue(Saved.Contains('Notes'), 'the memo is in the file');
+    Chk.IsFalse(Saved.Contains('ContentPadding'), 'the default is not written: ' + Saved);
+    Stream.WriteComponent(Memo);
+    Stream.Position := 0;
+    ObjectBinaryToText(Stream, Words);
+    Chk.IsFalse(Words.DataString.Contains('ContentPadding'), 'nor to a stream');
+
+    Memo.ContentPadding.SetBounds(0, 4, 3, 4);
+    Saved := SaveFormFile(Host);
+    Chk.IsTrue(Saved.Contains('ContentPadding'), 'a changed one is written: ' + Saved);
+    Chk.IsTrue(Saved.Contains('Left = 0'), 'the side that changed');
+    Chk.IsTrue(Saved.Contains('Right = 3'));
+    Chk.IsFalse(Saved.Contains('Bottom = 4'), 'not the sides left alone');
+
+    Stream.Clear;
+    Stream.WriteComponent(Memo);
+    Stream.Position := 0;
+    Stream.ReadComponent(Again);
+    Chk.AreEqual(0, Again.ContentPadding.Left, 'read back');
+    Chk.AreEqual(4, Again.ContentPadding.Top);
+    Chk.AreEqual(3, Again.ContentPadding.Right);
+    Chk.AreEqual(4, Again.ContentPadding.Bottom);
+
+    { a whole padding given: its values, the memo's own object kept }
+    var Given := TPadding.Create;
+    try
+      Given.SetBounds(1, 2, 3, 4);
+      var Own := Memo.ContentPadding;
+      Memo.ContentPadding := Given;
+      Chk.IsTrue(Memo.ContentPadding = Own, 'assigned, not replaced');
+      Chk.AreEqual(2, Memo.ContentPadding.Top);
+    finally
+      Given.Free;
+    end;
+  finally
+    Again.Free;
+    Words.Free;
+    Stream.Free;
+    Host.Free;
+  end;
+end;
+
 procedure TControlsTests.Icons_HeartIsRegistered;
 begin
   Chk.IsTrue(SvgIcons.Contains('heart'), 'among the platform''s icons');
@@ -6767,20 +6941,40 @@ begin
   end;
 end;
 
-{ Windows closes on the double click although the first click opened the menu: the second click closes the menu,
-  comes to the button, and is the close command (the form is asked) }
+{ Windows closes on the double click although the first click opened the menu: the second press closes the menu,
+  comes to the button, and is the close command (the form is asked).
+  The presses are the window's messages, in the order the mouse sends them (down, up, and the click from the up):
+  called as methods in another order, the second click showed the menu again on a window that was closing, and a
+  press still held down never closed (the window holds the mouse then, and Windows drops WM_SYSCOMMAND) }
 procedure TControlsTests.CaptionBar_IconClosesOnADoubleClick;
 var
   Shown: Integer;
+  Linger: Cardinal;
+  Host: TForm;
+
+  procedure Down(AX: Integer = 5);
+  begin
+    SendMessage(Host.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(AX, 5));
+  end;
+
+  procedure Up(AX: Integer = 5; AY: Integer = 5);
+  begin
+    SendMessage(Host.Handle, WM_LBUTTONUP, 0, MakeLParam(AX, AY));
+  end;
+
 begin
   Application.Unattended := True;
+  { in place of the menu's own loop; Linger: how long the menu stays up before it is closed without a choice }
   SystemMenuPopupHook :=
     function(AWindow: HWND; AMenu: HMENU; const AScreenPos: TPoint): Cardinal
     begin
       Inc(Shown);
+      if Linger > 0 then
+        Sleep(Linger);
+      Linger := 0;
       Result := 0;
     end;
-  var Host := TForm.CreateNew(nil);
+  Host := TForm.CreateNew(nil);
   try
     Host.Position := poDesigned;
     Host.SetBounds(-20000, 0, 600, 300);
@@ -6790,50 +6984,108 @@ begin
     Bar.SetBounds(0, 0, 600, 34);
     Host.Show;
     PaintsIn(200);
-    var Icon := TCaptionBarButtonAccess(Bar.BtnMenu);
     Shown := 0;
+    Linger := 0;
     FCloseAsked := 0;
+    var LaterThanADoubleClick := GetDoubleClickTime + 100;
 
-    { the first click: the menu, closed again by the second press (here at once) }
-    Icon.MouseDown(mbLeft, [], 5, 5);
-    Icon.MouseUp(mbLeft, [], 5, 5);
-    Icon.Click;
+    { the first click: the menu, closed again (here at once) }
+    Down;
+    Up;
     PaintsIn(50);
     Chk.AreEqual(1, Shown, 'the first click shows the menu');
     Chk.AreEqual(0, FCloseAsked, 'and closes nothing');
 
     { the second, at the same place within the double click time }
-    Icon.MouseDown(mbLeft, [], 6, 5);
-    Icon.Click;
-    Icon.MouseUp(mbLeft, [], 6, 5);
+    Down(6);
+    Chk.IsTrue(GetCapture <> Host.Handle, 'the window does not hold the mouse: it would not hear the close command');
+    Up(6);
     PaintsIn(100);
     Chk.AreEqual(1, FCloseAsked, 'the double click asks the form to close, once');
     Chk.AreEqual(1, Shown, 'and does not show the menu again');
     Chk.IsTrue(Host.Visible, 'the form refused: still there');
 
     { a third press is a first one again }
-    Icon.MouseDown(mbLeft, [], 6, 5);
-    Icon.MouseUp(mbLeft, [], 6, 5);
-    Icon.Click;
+    Down(6);
+    Up(6);
     PaintsIn(50);
     Chk.AreEqual(2, Shown, 'a click after the double click');
     Chk.AreEqual(1, FCloseAsked);
 
-    { the press that closed the menu, elsewhere on the button (no double click): the menu stays closed }
-    Icon.MouseDown(mbLeft, [], 30, 30);
-    Icon.Click;
-    Icon.MouseUp(mbLeft, [], 30, 30);
+    { it closes on the second press, not on its release }
+    Sleep(LaterThanADoubleClick);
+    Down;
+    Up;
     PaintsIn(50);
-    Chk.AreEqual(2, Shown, 'pressing the icon closes its menu');
-    Chk.AreEqual(1, FCloseAsked);
+    Chk.AreEqual(3, Shown);
+    Down;
+    PaintsIn(100);
+    Chk.AreEqual(2, FCloseAsked, 'asked while the button is still down');
+    Up;
+    PaintsIn(100);
+    Chk.AreEqual(3, Shown, 'the release shows no menu');
+    Chk.AreEqual(2, FCloseAsked);
+
+    { both presses before the menu of the first came up: the close only }
+    Sleep(LaterThanADoubleClick);
+    Down;
+    Up;
+    Down;
+    Up;
+    PaintsIn(100);
+    Chk.AreEqual(3, FCloseAsked, 'two presses in a row close');
+    Chk.AreEqual(3, Shown, 'and the menu of the first does not come up after it');
+
+    { the second press as Windows' own double click message }
+    Sleep(LaterThanADoubleClick);
+    Down;
+    Up;
+    PaintsIn(50);
+    Chk.AreEqual(4, Shown);
+    SendMessage(Host.Handle, WM_LBUTTONDBLCLK, MK_LBUTTON, MakeLParam(5, 5));
+    Up;
+    PaintsIn(100);
+    Chk.AreEqual(4, FCloseAsked, 'WM_LBUTTONDBLCLK closes');
+    Chk.AreEqual(4, Shown);
+
+    { the press that closed the menu, later than a double click: the menu stays closed }
+    Sleep(LaterThanADoubleClick);
+    Linger := LaterThanADoubleClick;
+    Down;
+    Up;
+    PaintsIn(50);
+    Chk.AreEqual(5, Shown, 'the menu, up for longer than a double click');
+    Down;
+    Up;
+    PaintsIn(50);
+    Chk.AreEqual(5, Shown, 'pressing the icon closes its menu');
+    Chk.AreEqual(4, FCloseAsked);
 
     { later it is a click as any other }
-    Sleep(GetDoubleClickTime + 100);
-    Icon.MouseDown(mbLeft, [], 30, 30);
-    Icon.Click;
-    Icon.MouseUp(mbLeft, [], 30, 30);
+    Sleep(LaterThanADoubleClick);
+    Down;
+    Up;
     PaintsIn(50);
-    Chk.AreEqual(3, Shown, 'a click later');
+    Chk.AreEqual(6, Shown, 'a click later');
+
+    { a second press let go elsewhere leaves nothing behind: UI Automation's Invoke shows the menu }
+    Down;
+    Up(300, 200);
+    PaintsIn(100);
+    Chk.AreEqual(5, FCloseAsked, 'asked although let go elsewhere');
+    Chk.AreEqual(6, Shown, 'and no menu');
+    (Bar.BtnMenu as IAccessibleControl).UIAInvoke;
+    PaintsIn(50);
+    Chk.AreEqual(7, Shown, 'Invoke after a press let go elsewhere');
+
+    { a form hidden before the menu came up (closing) gets none }
+    Sleep(LaterThanADoubleClick);
+    Down;
+    Up;
+    Host.Hide;
+    PaintsIn(100);
+    Chk.AreEqual(7, Shown, 'no menu on a hidden form');
+    Chk.AreEqual(5, FCloseAsked, 'nor a close');
   finally
     Host.Free;
     SystemMenuPopupHook := nil;

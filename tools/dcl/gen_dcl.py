@@ -70,6 +70,9 @@ PACKAGES = [
         # Delphi's StringGrid place
         ('Additional', [('Vcl.Grid', 'TGrid', 'Grid')]),
     ]),
+    ('vclsheet', 'source/vcl/vclsheet.fpk', 'Vcl.SheetReg', [
+        ('Additional', [('Vcl.Sheet', 'TSpreadsheet', 'Grid')]),
+    ]),
     ('vcldb', 'source/vcl/vcldb.fpk', 'Vcl.DBReg', [
         # a dataset (Data.DB): with the data controls, not in vclctrls
         ('Data Access', [('Vcl.MemTable', 'TMemTable', 'MemDataSet')]),
@@ -269,6 +272,9 @@ DESCRIPTIONS = {
                   'An in-memory table; its field definitions and rows are kept in the form file as text.'),
     # vclgrid
     'TGrid': ('행과 열의 표입니다. 편집, 정렬, 필터를 지원합니다.', 'A grid of rows and columns: editing, sorting, filtering.'),
+    # vclsheet
+    'TSpreadsheet': ('엑셀처럼 쓰는 표 계산 화면입니다. 수식과 서식이 있고 .xlsx 파일을 읽고 씁니다.',
+                     'A spreadsheet that works as Excel does: formulas, formats, .xlsx files read and written.'),
     # vcldb
     'TDbGrid': ('데이터셋의 행을 표로 보여 주고 편집합니다.', "Shows and edits a dataset's rows in a grid."),
     'TDbNavigator': ('데이터셋을 옮겨 다니고 편집하는 단추 줄입니다.', 'Buttons to move through and edit a dataset.'),

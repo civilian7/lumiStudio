@@ -4440,6 +4440,7 @@ Vcl.ControlsReg.SShellTreeViewDescription=파일 시스템의 폴더를 트리�
 Vcl.ControlsReg.SShellListViewDescription=폴더 안의 파일을 목록으로 보여 줍니다.
 Vcl.ControlsReg.SShellTreeComboBoxDescription=폴더를 고르는 펼침 상자입니다.
 Vcl.GridReg.SGridDescription=행과 열의 표입니다. 편집, 정렬, 필터를 지원합니다.
+Vcl.SheetReg.SSpreadsheetDescription=엑셀처럼 쓰는 표 계산 화면입니다. 수식과 서식이 있고 .xlsx 파일을 읽고 씁니다.
 Vcl.DBReg.SMemTableDescription=메모리 안의 표입니다. 필드 정의와 행을 폼 파일에 글자로 담습니다.
 Vcl.DBReg.SDbGridDescription=데이터셋의 행을 표로 보여 주고 편집합니다.
 Vcl.DBReg.SDbNavigatorDescription=데이터셋을 옮겨 다니고 편집하는 단추 줄입니다.

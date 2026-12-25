@@ -1,0 +1,900 @@
+unit Data.Sheet.Calc;
+
+{ Working out a formula: the values its tree gives. What a sheet holds is asked of TSheetCells, the rest of the workbook
+  of TFormulaHost; the functions are in Data.Sheet.Functions. An error is a value like any other and raises nothing. }
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Generics.Collections,
+  Data.Sheet.Types,
+  Data.Sheet.Formulas;
+{$ENDREGION}
+
+type
+  { a sheet as a formula sees it }
+  TSheetCells = class abstract
+  public
+    { never nil }
+    function ValueAt(ARow, ACol: Integer): PSheetValue; virtual; abstract;
+    { nothing is beyond them }
+    function UsedRows: Integer; virtual; abstract;
+    function UsedCols: Integer; virtual; abstract;
+    { its formula is a SUBTOTAL, which another one leaves out }
+    function IsSubtotal(ARow, ACol: Integer): Boolean; virtual; abstract;
+    function IsHiddenRow(ARow: Integer): Boolean; virtual; abstract;
+    function HasFormula(ARow, ACol: Integer): Boolean; virtual; abstract;
+  end;
+
+  TOperandKind = (okMissing, okValue, okArea, okArray);
+
+  { what a part of a formula gives: a value, cells, or an array }
+  TOperand = record
+    Kind: TOperandKind;
+    Value: TSheetValue;
+    Cells: TSheetCells;
+    Area: TSheetArea;
+    Items: TArray<TSheetValue>;
+    ArrayCols: Integer;
+    class function Missing: TOperand; static;
+    class function OfValue(const AValue: TSheetValue): TOperand; static;
+    class function OfError(const ACode: string): TOperand; static;
+    class function OfArea(ACells: TSheetCells; const AArea: TSheetArea): TOperand; static;
+    class function OfArray(ARows, ACols: Integer): TOperand; static;
+    function RowCount: Integer;
+    function ColCount: Integer;
+    { as far as there is something }
+    function FilledRows: Integer;
+    function FilledCols: Integer;
+    { from 0; an empty one beyond the end. The pointer is good as long as the operand }
+    function At(ARow, ACol: Integer): PSheetValue;
+    function IsMany: Boolean;
+  end;
+
+  TFormulaHost = class abstract
+  public
+    function FindSheet(const AName: string): TSheetCells; virtual; abstract;
+    function SheetNameOf(ACells: TSheetCells): string; virtual; abstract;
+    { nil when there is no such name }
+    function FindName(const AName: string; ACells: TSheetCells): TFormulaTree; virtual; abstract;
+    { the cells of a place that only the calculation finds (INDIRECT) are up to date }
+    procedure Prepare(ACells: TSheetCells; const AArea: TSheetArea); virtual; abstract;
+    function CurrentTime: TDateTime; virtual;
+  end;
+
+  TFormulaCalculator = class;
+
+  { a function at work: its arguments, and what it gives }
+  TSheetCall = record
+    Args: TArray<TOperand>;
+    { set once: the first thing that went wrong is the result }
+    Error: string;
+    Output: TOperand;
+    Calculator: TFormulaCalculator;
+    { which of several like functions it is }
+    Mode: Integer;
+    function Count: Integer;
+    { it is there and not left empty }
+    function Has(AIndex: Integer): Boolean;
+    procedure Fail(const ACode: string);
+    function Value(AIndex: Integer): TSheetValue;
+    function Num(AIndex: Integer): Double; overload;
+    function Num(AIndex: Integer; AUsual: Double): Double; overload;
+    { cut to a whole number }
+    function Int(AIndex: Integer): Int64; overload;
+    function Int(AIndex: Integer; AUsual: Int64): Int64; overload;
+    function Str(AIndex: Integer): string;
+    function Bool(AIndex: Integer): Boolean; overload;
+    function Bool(AIndex: Integer; AUsual: Boolean): Boolean; overload;
+    { the numbers of the arguments from AFrom to ATo (-1 the last); texts among cells do not count }
+    function Numbers(AFrom: Integer = 0; ATo: Integer = -1): TArray<Double>;
+    procedure Give(AValue: Double); overload;
+    procedure Give(const AValue: string); overload;
+    procedure Give(AValue: Boolean); overload;
+    procedure Give(const AValue: TSheetValue); overload;
+  end;
+
+  TSheetFunction = procedure(var ACall: TSheetCall);
+
+  TSheetFunctionInfo = record
+    Name: string;
+    MinCount: Integer;
+    MaxCount: Integer;
+    { an argument a letter, the last for all that follow: v one value, e one value or an error, r cells or an array as
+      they are, a the same worked out item by item, c a range
+      and its condition by turns }
+    Kinds: string;
+    Mode: Integer;
+    Action: TSheetFunction;
+    { it chooses which of its arguments are worked out: IF }
+    IsLazy: Boolean;
+    IsVolatile: Boolean;
+    { it came after Excel 2007, and a file writes _xlfn. before it }
+    IsLater: Boolean;
+  end;
+
+  PSheetFunctionInfo = ^TSheetFunctionInfo;
+
+  TFormulaCalculator = class
+  strict private
+    FHost: TFormulaHost;
+    FCells: TSheetCells;
+    FRow: Integer;
+    FCol: Integer;
+    FDepth: Integer;
+    function Work(ANode: TFormulaNode; AByItem: Boolean): TOperand;
+    function WorkReference(const AReference: TSheetReference): TOperand;
+    function WorkRange(ANode: TFormulaNode): TOperand;
+    function WorkCall(ANode: TFormulaNode; AByItem: Boolean): TOperand;
+    function WorkLazy(ANode: TFormulaNode; AByItem: Boolean): TOperand;
+    function Apply(AInfo: PSheetFunctionInfo; const AArgs: TArray<TOperand>): TOperand;
+    function Binary(const ASign: string; const ALeft, ARight: TSheetValue): TSheetValue;
+  public
+    constructor Create(AHost: TFormulaHost);
+    { of the cell at ARow, ACol; for an array formula AByItem, and the result may be many }
+    function Calculate(ATree: TFormulaTree; ACells: TSheetCells; ARow, ACol: Integer; AByItem: Boolean): TOperand;
+    { the one value of cells that stand where one is wanted: that in the row or the column of the formula }
+    function One(const AOperand: TOperand): TSheetValue;
+    property Host: TFormulaHost read FHost;
+    property Cells: TSheetCells read FCells;
+    property Row: Integer read FRow;
+    property Col: Integer read FCol;
+  end;
+
+{ '' or the error }
+function ToNumber(const AValue: TSheetValue; out ANumber: Double): string;
+function ToBoolean(const AValue: TSheetValue; out AIsTrue: Boolean): string;
+{ numbers, then texts, then booleans; an empty one is as the other's nothing }
+function CompareValues(const ALeft, ARight: TSheetValue): Integer;
+function CompareNumbers(ALeft, ARight: Double): Integer;
+{ the formula is worked out item by item, as Excel does since 2019: SUM(A1:A3*B1:B3) }
+function NeedsArray(ATree: TFormulaTree): Boolean;
+
+implementation
+
+{$REGION 'uses'}
+uses
+  System.Math,
+  Data.Sheet.Formats,
+  Data.Sheet.Functions;
+{$ENDREGION}
+
+const
+  EmptyValue: TSheetValue = (Kind: svEmpty; Number: 0; Text: '');
+
+{ ---- values ---- }
+
+function ToNumber(const AValue: TSheetValue; out ANumber: Double): string;
+begin
+  Result := '';
+  ANumber := 0;
+  case AValue.Kind of
+    svNumber, svBoolean:
+      ANumber := AValue.Number;
+    svError:
+      Result := AValue.Text;
+    svText:
+      if not TryPlainNumber(AValue.Text, ANumber) then
+      begin
+        var Shown: string;
+        var Read := ReadTyped(AValue.Text, Shown);
+        if Read.IsNumber then
+          ANumber := Read.Number
+        else
+          Result := ErrorValue;
+      end;
+  end;
+end;
+
+function ToBoolean(const AValue: TSheetValue; out AIsTrue: Boolean): string;
+begin
+  Result := '';
+  AIsTrue := AValue.Number <> 0;
+  if AValue.IsError then
+    Result := AValue.Text
+  else if AValue.Kind = svText then
+  begin
+    AIsTrue := SameText(AValue.Text, 'TRUE');
+    if not AIsTrue and not SameText(AValue.Text, 'FALSE') then
+      Result := ErrorValue;
+  end;
+end;
+
+{ 0.1 + 0.2 is 0.3: fifteen digits count }
+function CompareNumbers(ALeft, ARight: Double): Integer;
+begin
+  var Off := ALeft - ARight;
+  if (Off = 0) or (Abs(Off) <= Abs(ALeft) * 5E-16) then
+    Result := 0
+  else
+    Result := if Off < 0 then -1 else 1;
+end;
+
+function CompareValues(const ALeft, ARight: TSheetValue): Integer;
+
+  function Rank(AKind: TSheetValueKind): Integer;
+  begin
+    case AKind of
+      svText: Result := 1;
+      svBoolean: Result := 2;
+      svError: Result := 3;
+    else
+      Result := 0;
+    end;
+  end;
+
+begin
+  var Left := if ALeft.IsEmpty then ARight.Kind else ALeft.Kind;
+  var Right := if ARight.IsEmpty then ALeft.Kind else ARight.Kind;
+  if Rank(Left) <> Rank(Right) then
+    Exit(Sign(Rank(Left) - Rank(Right)));
+  if Rank(Left) in [1, 3] then
+    Result := Sign(AnsiCompareText(ALeft.Text, ARight.Text))
+  else
+    Result := CompareNumbers(ALeft.Number, ARight.Number);
+end;
+
+{ ---- operands ---- }
+
+class function TOperand.Missing: TOperand;
+begin
+  Result := Default(TOperand);
+end;
+
+class function TOperand.OfValue(const AValue: TSheetValue): TOperand;
+begin
+  Result := Default(TOperand);
+  Result.Kind := okValue;
+  Result.Value := AValue;
+end;
+
+class function TOperand.OfError(const ACode: string): TOperand;
+begin
+  Result := OfValue(TSheetValue.OfError(ACode));
+end;
+
+class function TOperand.OfArea(ACells: TSheetCells; const AArea: TSheetArea): TOperand;
+begin
+  Result := Default(TOperand);
+  Result.Kind := okArea;
+  Result.Cells := ACells;
+  Result.Area := AArea;
+end;
+
+class function TOperand.OfArray(ARows, ACols: Integer): TOperand;
+begin
+  Result := Default(TOperand);
+  Result.Kind := okArray;
+  Result.ArrayCols := ACols;
+  SetLength(Result.Items, ARows * ACols);
+end;
+
+function TOperand.RowCount: Integer;
+begin
+  case Kind of
+    okArea: Result := Area.RowCount;
+    okArray: Result := if ArrayCols = 0 then 0 else Length(Items) div ArrayCols;
+  else
+    Result := 1;
+  end;
+end;
+
+function TOperand.ColCount: Integer;
+begin
+  case Kind of
+    okArea: Result := Area.ColCount;
+    okArray: Result := ArrayCols;
+  else
+    Result := 1;
+  end;
+end;
+
+function TOperand.FilledRows: Integer;
+begin
+  Result := RowCount;
+  if Kind = okArea then
+    Result := EnsureRange(Cells.UsedRows - Area.Top, 0, Result);
+end;
+
+function TOperand.FilledCols: Integer;
+begin
+  Result := ColCount;
+  if Kind = okArea then
+    Result := EnsureRange(Cells.UsedCols - Area.Left, 0, Result);
+end;
+
+function TOperand.At(ARow, ACol: Integer): PSheetValue;
+begin
+  case Kind of
+    okArea:
+      if (ARow < Area.RowCount) and (ACol < Area.ColCount) then
+        Exit(Cells.ValueAt(Area.Top + ARow, Area.Left + ACol));
+    okArray:
+      if (ACol < ArrayCols) and (ARow * ArrayCols + ACol < Length(Items)) then
+        Exit(@Items[ARow * ArrayCols + ACol]);
+    okValue:
+      Exit(@Value);
+  end;
+  Result := @EmptyValue;
+end;
+
+function TOperand.IsMany: Boolean;
+begin
+  Result := (Kind = okArray) or ((Kind = okArea) and not Area.IsCell);
+end;
+
+function TFormulaHost.CurrentTime: TDateTime;
+begin
+  Result := Now;
+end;
+
+{ ---- a call ---- }
+
+function TSheetCall.Count: Integer;
+begin
+  Result := Length(Args);
+end;
+
+function TSheetCall.Has(AIndex: Integer): Boolean;
+begin
+  Result := (AIndex < Length(Args)) and (Args[AIndex].Kind <> okMissing);
+end;
+
+procedure TSheetCall.Fail(const ACode: string);
+begin
+  if Error = '' then
+    Error := ACode;
+end;
+
+function TSheetCall.Value(AIndex: Integer): TSheetValue;
+begin
+  if Has(AIndex) then
+    Result := Calculator.One(Args[AIndex])
+  else
+    Result := EmptyValue;
+end;
+
+function TSheetCall.Num(AIndex: Integer): Double;
+begin
+  var Problem := ToNumber(Value(AIndex), Result);
+  if Problem <> '' then
+    Fail(Problem);
+end;
+
+function TSheetCall.Num(AIndex: Integer; AUsual: Double): Double;
+begin
+  Result := if Has(AIndex) then Num(AIndex) else AUsual;
+end;
+
+function TSheetCall.Int(AIndex: Integer): Int64;
+begin
+  var Number := Num(AIndex);
+  if Abs(Number) > 9E15 then
+  begin
+    Fail(ErrorNumber);
+    Exit(0);
+  end;
+  { 2.9999999999999996 is a 3 that was worked out }
+  Result := Trunc(Number + Sign(Number) * Abs(Number) * 4E-16);
+end;
+
+function TSheetCall.Int(AIndex: Integer; AUsual: Int64): Int64;
+begin
+  Result := if Has(AIndex) then Int(AIndex) else AUsual;
+end;
+
+function TSheetCall.Str(AIndex: Integer): string;
+begin
+  var Item := Value(AIndex);
+  if Item.IsError then
+    Fail(Item.Text);
+  Result := Item.AsText;
+end;
+
+function TSheetCall.Bool(AIndex: Integer): Boolean;
+begin
+  var Problem := ToBoolean(Value(AIndex), Result);
+  if Problem <> '' then
+    Fail(Problem);
+end;
+
+function TSheetCall.Bool(AIndex: Integer; AUsual: Boolean): Boolean;
+begin
+  Result := if Has(AIndex) then Bool(AIndex) else AUsual;
+end;
+
+function TSheetCall.Numbers(AFrom, ATo: Integer): TArray<Double>;
+begin
+  var Found: TArray<Double> := nil;
+  var FoundCount := 0;
+  for var I := AFrom to (if ATo < 0 then High(Args) else ATo) do
+  begin
+    var Rows := Args[I].FilledRows;
+    var Cols := Args[I].FilledCols;
+    var IsDirect := Args[I].Kind = okValue;
+    if Args[I].Kind = okMissing then
+      Continue;
+    if FoundCount + Rows * Cols > Length(Found) then
+      SetLength(Found, FoundCount + Rows * Cols);
+    for var J := 0 to Rows - 1 do
+      for var K := 0 to Cols - 1 do
+      begin
+        var Item := Args[I].At(J, K);
+        if Item^.Kind = svError then
+        begin
+          Fail(Item^.Text);
+          Exit(nil);
+        end;
+        if Item^.Kind = svNumber then
+          Found[FoundCount] := Item^.Number
+        else if IsDirect then
+          Found[FoundCount] := Num(I)
+        else
+          Continue;
+        Inc(FoundCount);
+      end;
+  end;
+  SetLength(Found, FoundCount);
+  Result := Found;
+end;
+
+procedure TSheetCall.Give(AValue: Double);
+begin
+  if IsNan(AValue) or IsInfinite(AValue) then
+    Fail(ErrorNumber)
+  else
+    Output := TOperand.OfValue(TSheetValue.OfNumber(AValue));
+end;
+
+procedure TSheetCall.Give(const AValue: string);
+begin
+  Output := TOperand.OfValue(TSheetValue.OfText(AValue));
+end;
+
+procedure TSheetCall.Give(AValue: Boolean);
+begin
+  Output := TOperand.OfValue(TSheetValue.OfBoolean(AValue));
+end;
+
+procedure TSheetCall.Give(const AValue: TSheetValue);
+begin
+  Output := TOperand.OfValue(AValue);
+end;
+
+{ ---- the calculator ---- }
+
+constructor TFormulaCalculator.Create(AHost: TFormulaHost);
+begin
+  inherited Create;
+  FHost := AHost;
+end;
+
+function TFormulaCalculator.Calculate(ATree: TFormulaTree; ACells: TSheetCells; ARow, ACol: Integer; AByItem: Boolean): TOperand;
+begin
+  { a function that asks for a cell not ready yet comes here again }
+  var OldCells := FCells;
+  var OldRow := FRow;
+  var OldCol := FCol;
+  FCells := ACells;
+  FRow := ARow;
+  FCol := ACol;
+  try
+    Result := Work(ATree.Root, AByItem);
+    if not AByItem or (Result.Kind = okMissing) then
+      Result := TOperand.OfValue(One(Result));
+  finally
+    FCells := OldCells;
+    FRow := OldRow;
+    FCol := OldCol;
+  end;
+end;
+
+function TFormulaCalculator.One(const AOperand: TOperand): TSheetValue;
+begin
+  case AOperand.Kind of
+    okValue:
+      Result := AOperand.Value;
+    okArray:
+      Result := AOperand.At(0, 0)^;
+    okArea:
+      if AOperand.Area.IsCell then
+        Result := AOperand.At(0, 0)^
+      else if (AOperand.Area.Left = AOperand.Area.Right) and (FRow >= AOperand.Area.Top) and (FRow <= AOperand.Area.Bottom) then
+        Result := AOperand.Cells.ValueAt(FRow, AOperand.Area.Left)^
+      else if (AOperand.Area.Top = AOperand.Area.Bottom) and (FCol >= AOperand.Area.Left) and (FCol <= AOperand.Area.Right) then
+        Result := AOperand.Cells.ValueAt(AOperand.Area.Top, FCol)^
+      else
+        Result := TSheetValue.OfError(ErrorValue);
+  else
+    Result := EmptyValue;
+  end;
+end;
+
+function TFormulaCalculator.WorkReference(const AReference: TSheetReference): TOperand;
+begin
+  if AReference.IsLost then
+    Exit(TOperand.OfError(ErrorRef));
+  var Target := FCells;
+  if AReference.SheetName <> '' then
+    Target := FHost.FindSheet(AReference.SheetName);
+  Result := if Target = nil then TOperand.OfError(ErrorRef) else TOperand.OfArea(Target, AReference.Area);
+end;
+
+{ A1:INDEX(A:A,5) }
+function TFormulaCalculator.WorkRange(ANode: TFormulaNode): TOperand;
+begin
+  var Left := Work(ANode.Items[0], False);
+  var Right := Work(ANode.Items[1], False);
+  if (Left.Kind <> okArea) or (Right.Kind <> okArea) or (Left.Cells <> Right.Cells) then
+    Exit(TOperand.OfError(ErrorValue));
+  Result := TOperand.OfArea(Left.Cells, TSheetArea.Make(Min(Left.Area.Top, Right.Area.Top), Min(Left.Area.Left, Right.Area.Left),
+    Max(Left.Area.Bottom, Right.Area.Bottom), Max(Left.Area.Right, Right.Area.Right)));
+  FHost.Prepare(Result.Cells, Result.Area);
+end;
+
+function TFormulaCalculator.Binary(const ASign: string; const ALeft, ARight: TSheetValue): TSheetValue;
+var
+  Left, Right: Double;
+begin
+  if ALeft.IsError then
+    Exit(ALeft);
+  if ARight.IsError then
+    Exit(ARight);
+  case ASign of
+    '&': Exit(TSheetValue.OfText(ALeft.AsText + ARight.AsText));
+    '=': Exit(TSheetValue.OfBoolean(CompareValues(ALeft, ARight) = 0));
+    '<>': Exit(TSheetValue.OfBoolean(CompareValues(ALeft, ARight) <> 0));
+    '<': Exit(TSheetValue.OfBoolean(CompareValues(ALeft, ARight) < 0));
+    '>': Exit(TSheetValue.OfBoolean(CompareValues(ALeft, ARight) > 0));
+    '<=': Exit(TSheetValue.OfBoolean(CompareValues(ALeft, ARight) <= 0));
+    '>=': Exit(TSheetValue.OfBoolean(CompareValues(ALeft, ARight) >= 0));
+  end;
+  var Problem := ToNumber(ALeft, Left);
+  if Problem = '' then
+    Problem := ToNumber(ARight, Right);
+  if Problem <> '' then
+    Exit(TSheetValue.OfError(Problem));
+  var Number := 0.0;
+  case ASign of
+    '+', '-':
+      begin
+        Number := if ASign = '+' then Left + Right else Left - Right;
+        { what is left of 0.3 - 0.1 - 0.2 is nothing }
+        if Abs(Number) <= Abs(Left) * 5E-16 then
+          Number := 0;
+      end;
+    '*': Number := Left * Right;
+    '/':
+      begin
+        if Right = 0 then
+          Exit(TSheetValue.OfError(ErrorDiv));
+        Number := Left / Right;
+      end;
+    '^':
+      begin
+        if (Left = 0) and (Right <= 0) then
+          Exit(TSheetValue.OfError(if Right = 0 then ErrorNumber else ErrorDiv));
+        if (Left < 0) and (Frac(Right) <> 0) then
+          Exit(TSheetValue.OfError(ErrorNumber));
+        Number := Power(Left, Right);
+      end;
+  end;
+  Result := if IsNan(Number) or IsInfinite(Number) then TSheetValue.OfError(ErrorNumber) else TSheetValue.OfNumber(Number);
+end;
+
+{ the size of what is worked out item by item from operands of several sizes }
+procedure Widen(const AOperand: TOperand; var ARows, ACols: Integer);
+begin
+  if AOperand.IsMany then
+  begin
+    { whole columns end where the sheet does }
+    ARows := Max(ARows, if AOperand.RowCount = SheetRowLimit then Max(1, AOperand.FilledRows) else AOperand.RowCount);
+    ACols := Max(ACols, if AOperand.ColCount = SheetColLimit then Max(1, AOperand.FilledCols) else AOperand.ColCount);
+  end;
+end;
+
+{ one row or column goes for all of them }
+function Spread(const AOperand: TOperand; ARow, ACol: Integer): TSheetValue;
+begin
+  var Rows := AOperand.RowCount;
+  var Cols := AOperand.ColCount;
+  if ((Rows > 1) and (ARow >= Rows)) or ((Cols > 1) and (ACol >= Cols)) then
+    Result := TSheetValue.OfError(ErrorMissing)
+  else
+    Result := AOperand.At(if Rows = 1 then 0 else ARow, if Cols = 1 then 0 else ACol)^;
+end;
+
+function TFormulaCalculator.Work(ANode: TFormulaNode; AByItem: Boolean): TOperand;
+begin
+  case ANode.Kind of
+    nkValue:
+      Result := TOperand.OfValue(ANode.Value);
+    nkReference:
+      Result := WorkReference(ANode.Reference);
+    nkArray:
+      begin
+        Result := TOperand.OfArray(Length(ANode.Items) div ANode.ColCount, ANode.ColCount);
+        for var I := 0 to High(ANode.Items) do
+          Result.Items[I] := ANode.Items[I].Value;
+      end;
+    nkName:
+      begin
+        var Tree := FHost.FindName(ANode.Text, FCells);
+        if (Tree = nil) or (FDepth > 50) then
+          Exit(TOperand.OfError(ErrorName));
+        Inc(FDepth);
+        try
+          Result := Work(Tree.Root, AByItem);
+        finally
+          Dec(FDepth);
+        end;
+      end;
+    nkCall:
+      Result := WorkCall(ANode, AByItem);
+    nkNegative, nkPercent, nkBinary:
+      begin
+        if ANode.Text = ':' then
+          Exit(WorkRange(ANode));
+        var Left, Right: TOperand;
+        Left := Work(ANode.Items[0], AByItem);
+        var Sign := ANode.Text;
+        case ANode.Kind of
+          nkNegative:
+            begin
+              Right := TOperand.OfValue(TSheetValue.OfNumber(-1));
+              Sign := '*';
+            end;
+          nkPercent:
+            begin
+              Right := TOperand.OfValue(TSheetValue.OfNumber(100));
+              Sign := '/';
+            end;
+        else
+          Right := Work(ANode.Items[1], AByItem);
+        end;
+        if not AByItem or not (Left.IsMany or Right.IsMany) then
+          Exit(TOperand.OfValue(Binary(Sign, One(Left), One(Right))));
+        var Rows := 1;
+        var Cols := 1;
+        Widen(Left, Rows, Cols);
+        Widen(Right, Rows, Cols);
+        Result := TOperand.OfArray(Rows, Cols);
+        for var I := 0 to Rows - 1 do
+          for var J := 0 to Cols - 1 do
+            Result.Items[I * Cols + J] := Binary(Sign, Spread(Left, I, J), Spread(Right, I, J));
+      end;
+  else
+    Result := TOperand.Missing;
+  end;
+end;
+
+function KindOf(AInfo: PSheetFunctionInfo; AIndex: Integer): Char;
+begin
+  Result := AInfo^.Kinds[Min(AIndex + 1, Length(AInfo^.Kinds))];
+  if Result = 'c' then
+    Result := if Odd(AIndex + 1 - Length(AInfo^.Kinds)) then 'v' else 'r';
+end;
+
+function TFormulaCalculator.Apply(AInfo: PSheetFunctionInfo; const AArgs: TArray<TOperand>): TOperand;
+begin
+  for var I := 0 to High(AArgs) do
+    if (KindOf(AInfo, I) = 'v') and (AArgs[I].Kind = okValue) and AArgs[I].Value.IsError then
+      Exit(AArgs[I]);
+  var Call := Default(TSheetCall);
+  Call.Args := AArgs;
+  Call.Calculator := Self;
+  Call.Mode := AInfo^.Mode;
+  try
+    AInfo^.Action(Call);
+  except
+    { too large for a number, and what a function did not think of }
+    on Problem: EMathError do
+      Call.Error := ErrorNumber;
+    on Problem: EConvertError do
+      Call.Error := ErrorValue;
+  end;
+  Result := if Call.Error <> '' then TOperand.OfError(Call.Error) else Call.Output;
+end;
+
+function TFormulaCalculator.WorkCall(ANode: TFormulaNode; AByItem: Boolean): TOperand;
+begin
+  var Info := PSheetFunctionInfo(ANode.Link);
+  if Info = nil then
+  begin
+    Info := FindSheetFunction(ANode.Text);
+    ANode.Link := Info;
+  end;
+  if Info = nil then
+    Exit(TOperand.OfError(ErrorName));
+  if (Length(ANode.Items) < Info^.MinCount) or (Length(ANode.Items) > Info^.MaxCount) then
+    Exit(TOperand.OfError(ErrorValue));
+  if Info^.IsLazy then
+    Exit(WorkLazy(ANode, AByItem));
+
+  var Args: TArray<TOperand>;
+  SetLength(Args, Length(ANode.Items));
+  var Rows := 1;
+  var Cols := 1;
+  var IsLifted := False;
+  for var I := 0 to High(Args) do
+  begin
+    var Kind := KindOf(Info, I);
+    Args[I] := Work(ANode.Items[I], AByItem or (Kind = 'a'));
+    if (Kind in ['r', 'a']) or (Args[I].Kind = okMissing) then
+      Continue;
+    if AByItem and Args[I].IsMany then
+    begin
+      IsLifted := True;
+      Widen(Args[I], Rows, Cols);
+    end
+    else
+      Args[I] := TOperand.OfValue(One(Args[I]));
+  end;
+  if not IsLifted then
+    Exit(Apply(Info, Args));
+
+  Result := TOperand.OfArray(Rows, Cols);
+  for var I := 0 to Rows - 1 do
+    for var J := 0 to Cols - 1 do
+    begin
+      var Alone := Copy(Args);
+      for var K := 0 to High(Args) do
+        if (KindOf(Info, K) in ['v', 'e']) and Args[K].IsMany then
+          Alone[K] := TOperand.OfValue(Spread(Args[K], I, J));
+      Result.Items[I * Cols + J] := One(Apply(Info, Alone));
+    end;
+end;
+
+function TFormulaCalculator.WorkLazy(ANode: TFormulaNode; AByItem: Boolean): TOperand;
+
+  { an argument left empty is a zero }
+  function Branch(AIndex: Integer): TOperand;
+  begin
+    Result := Work(ANode.Items[AIndex], AByItem);
+    if Result.Kind = okMissing then
+      Result := TOperand.OfValue(TSheetValue.OfNumber(0));
+  end;
+
+begin
+  var Name := ANode.Text;
+  var Last := High(ANode.Items);
+  var First := Work(ANode.Items[0], AByItem);
+  if AByItem and First.IsMany and (Name <> 'CHOOSE') and (Name <> 'SWITCH') and (Name <> 'IFS') then
+  begin
+    { every one of them may be wanted }
+    var Others: TArray<TOperand>;
+    SetLength(Others, Length(ANode.Items));
+    var Rows := 1;
+    var Cols := 1;
+    Widen(First, Rows, Cols);
+    for var I := 1 to Last do
+    begin
+      Others[I] := Branch(I);
+      Widen(Others[I], Rows, Cols);
+    end;
+    Result := TOperand.OfArray(Rows, Cols);
+    for var I := 0 to Rows - 1 do
+      for var J := 0 to Cols - 1 do
+      begin
+        var Item := Spread(First, I, J);
+        if Name = 'IF' then
+        begin
+          var IsTrue: Boolean;
+          var Problem := ToBoolean(Item, IsTrue);
+          if Problem <> '' then
+            Item := TSheetValue.OfError(Problem)
+          else if IsTrue then
+            Item := Spread(Others[1], I, J)
+          else
+            Item := if Last >= 2 then Spread(Others[2], I, J) else TSheetValue.OfBoolean(False);
+        end
+        else if Item.IsError and ((Name = 'IFERROR') or (Item.Text = ErrorMissing)) then
+          Item := Spread(Others[1], I, J);
+        Result.Items[I * Cols + J] := Item;
+      end;
+    Exit;
+  end;
+
+  var Value := One(First);
+  var IsTrue := False;
+  case Name of
+    'IF':
+      begin
+        var Problem := ToBoolean(Value, IsTrue);
+        if Problem <> '' then
+          Result := TOperand.OfError(Problem)
+        else if IsTrue then
+          Result := Branch(1)
+        else
+          Result := if Last >= 2 then Branch(2) else TOperand.OfValue(TSheetValue.OfBoolean(False));
+      end;
+    'IFERROR':
+      Result := if Value.IsError then Branch(1) else First;
+    'IFNA':
+      Result := if Value.IsError and (Value.Text = ErrorMissing) then Branch(1) else First;
+    'IFS':
+      begin
+        var I := 0;
+        while I < Last do
+        begin
+          if I > 0 then
+            Value := One(Work(ANode.Items[I], AByItem));
+          var Problem := ToBoolean(Value, IsTrue);
+          if Problem <> '' then
+            Exit(TOperand.OfError(Problem));
+          if IsTrue then
+            Exit(Branch(I + 1));
+          Inc(I, 2);
+        end;
+        Result := TOperand.OfError(ErrorMissing);
+      end;
+    'SWITCH':
+      begin
+        if Value.IsError then
+          Exit(TOperand.OfValue(Value));
+        var I := 1;
+        while I < Last do
+        begin
+          if CompareValues(Value, One(Work(ANode.Items[I], AByItem))) = 0 then
+            Exit(Branch(I + 1));
+          Inc(I, 2);
+        end;
+        Result := if I = Last then Branch(I) else TOperand.OfError(ErrorMissing);
+      end;
+  else
+    { CHOOSE }
+    var Number: Double;
+    var Problem := ToNumber(Value, Number);
+    if Problem = '' then
+      if (Number < 1) or (Number >= Last + 1) then
+        Problem := ErrorValue;
+    Result := if Problem <> '' then TOperand.OfError(Problem) else Branch(Trunc(Number));
+  end;
+end;
+
+{ ---- by item or not ---- }
+
+function NeedsArray(ATree: TFormulaTree): Boolean;
+
+  { cells or an array where a sign or a function takes one value }
+  function IsManyIn(ANode: TFormulaNode): Boolean;
+  begin
+    Result := ((ANode.Kind = nkReference) and not ANode.Reference.IsLost and not ANode.Reference.Area.IsCell) or
+      (ANode.Kind = nkArray);
+  end;
+
+  function HasItems(ANode: TFormulaNode): Boolean;
+  begin
+    Result := False;
+    if (ANode.Kind in [nkNegative, nkPercent]) or ((ANode.Kind = nkBinary) and (ANode.Text <> ':')) then
+    begin
+      for var Item in ANode.Items do
+        Result := Result or IsManyIn(Item) or HasItems(Item);
+      Exit;
+    end;
+    if ANode.Kind <> nkCall then
+      Exit;
+    var Info := FindSheetFunction(ANode.Text);
+    if Info = nil then
+      Exit;
+    for var I := 0 to High(ANode.Items) do
+      if Info^.IsLazy or (KindOf(Info, I) in ['v', 'e']) then
+        Result := Result or HasItems(ANode.Items[I]) or ((not Info^.IsLazy or (I = 0)) and IsManyIn(ANode.Items[I]));
+  end;
+
+begin
+  Result := False;
+  for var Node in ATree.Nodes do
+    if Node.Kind = nkCall then
+    begin
+      var Info := FindSheetFunction(Node.Text);
+      if Info <> nil then
+        for var I := 0 to High(Node.Items) do
+          if not Info^.IsLazy and (KindOf(Info, I) = 'r') then
+            Result := Result or HasItems(Node.Items[I]);
+    end;
+end;
+
+end.

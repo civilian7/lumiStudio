@@ -35,6 +35,11 @@ uses
   Vcl.UITypes;
 {$ENDREGION}
 
+const
+  /// <summary>메모의 글 둘레 안쪽 여백 기본값(96DPI 논리 px) — 좌우는 <c>Vcl.Edit</c> 의 좌우 여백(8)과 맞춘 값이다.</summary>
+  CMemoPaddingX = 8;
+  CMemoPaddingY = 4;
+
 type
   /// <summary>커서 위치 — 논리 줄(Line) + 열(Col, 0-based 문자 인덱스).</summary>
   TMemoPos = record
@@ -96,6 +101,20 @@ type
   end;
 
   /// <summary>
+  ///   메모의 글 둘레 안쪽 여백 — 기본은 좌우 8·위아래 4(96DPI 논리 px). 그룹 상자의
+  ///   <c>TGroupBoxPadding</c> 과 같은 방식이다(기본값인 변은 폼 파일에 실리지 않는다).
+  /// </summary>
+  TMemoPadding = class(TPadding)
+  protected
+    class procedure InitDefaults(Margins: TMargins); override;
+  published
+    property Left default CMemoPaddingX;
+    property Top default CMemoPaddingY;
+    property Right default CMemoPaddingX;
+    property Bottom default CMemoPaddingY;
+  end;
+
+  /// <summary>
   ///   테마 지원 Direct2D 멀티라인 텍스트 편집 컨트롤.
   ///   Task 1 범위: TStrings 저장소, 읽기전용 표시, 수직 스크롤, 가시행 가상화.
   ///   Task 2 범위: 캐럿/선택 필드, 좌표 변환, 키보드 내비, 마우스 hit-test, 깜빡임.
@@ -125,6 +144,9 @@ type
     FHideSelection: Boolean;
     FLeftMargin: Integer;
     FRightMargin: Integer;
+    FContentPadding: TPadding;
+    { 지금의 줄 배치(RebuildLayout)가 쓴 뷰포트 폭 — 스타일시트가 여백을 바꾸면 그릴 때 알아채 다시 배치한다. }
+    FLayoutWidth: Integer;
     FImeMode: TImeMode;
     /// imDisable 로 떼어낸 입력 컨텍스트(복원용)
     FImeSavedContext: HIMC;
@@ -180,6 +202,8 @@ type
     function  IsLocked: Boolean;
     procedure SetLeftMargin(AValue: Integer);
     procedure SetRightMargin(AValue: Integer);
+    procedure SetContentPadding(const AValue: TPadding);
+    procedure ContentPaddingChanged(ASender: TObject);
     procedure SetHideSelection(AValue: Boolean);
     procedure SetScrollStyle(AValue: System.UITypes.TScrollStyle);
     procedure ApplyScrollBars;
@@ -289,6 +313,16 @@ type
     function  ScrollViewportRect: TRect; override;
     /// <summary>스크롤바 영역 — 텍스트 패딩과 무관하게 테두리 안쪽 가장자리에 배치.</summary>
     function  ScrollBarBoundsRect: TRect; override;
+    /// <summary>
+    ///   글 둘레 안쪽 여백을 지금 DPI 의 픽셀로 돌려줍니다(<c>Left</c>·<c>Top</c>·<c>Right</c>·<c>Bottom</c> 이 각 변의 여백).
+    /// </summary>
+    /// <remarks>
+    ///   주의: <b>여백을 정하는 곳은 여기 하나다.</b> 줄바꿈 폭·스크롤 범위·캐럿·선택·좌표 변환·IME 자리는 모두
+    ///   <c>ScrollViewportRect</c> 를 거치고, 그것이 이 값을 쓴다.
+    ///   주의: <c>ContentPadding</c> 을 기본값 그대로 두었으면 스타일시트의 <c>padding</c> 이 정한 변은 그 값을 따른다.
+    ///   <c>ContentPadding</c> 을 한 변이라도 바꾸면 네 변 모두 속성 값이다.
+    /// </remarks>
+    function  ContentPaddingPx: TRect;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure PaintMemoD2D(ACanvas: TD2DCanvas);
     procedure Resize; override;
@@ -691,6 +725,18 @@ type
     /// <summary>글의 왼쪽·오른쪽에 더 두는 자리(96DPI 논리 픽셀).</summary>
     property LeftMargin: Integer read FLeftMargin write SetLeftMargin default 0;
     property RightMargin: Integer read FRightMargin write SetRightMargin default 0;
+    /// <summary>
+    ///   글 둘레의 안쪽 여백(96DPI 논리 px). 기본은 좌우 8·위아래 4 이고, 0 이면 글이 가장자리에 붙는다.
+    /// </summary>
+    /// <remarks>
+    ///   주의: 줄바꿈 폭·스크롤 범위·캐럿·선택·누른 자리 찾기가 모두 이 여백을 따른다. <c>LeftMargin</c>·
+    ///   <c>RightMargin</c> 은 이 여백에 <b>더해진다</b>.
+    ///   주의: 기본값 그대로 두면 스타일시트의 <c>padding</c> 을 따른다(스타일이 정하지 않은 변은 기본값).
+    ///   한 변이라도 바꾸면 스타일보다 이 속성이 이긴다.
+    ///   주의: 테두리(1px)는 여백 밖이 아니라 안에 그려진다 — 0 으로 두면 글이 테두리 선과 닿으므로,
+    ///   셀 편집기처럼 쓸 때는 <c>Border.Visible</c> 도 끄는 것이 보통이다.
+    /// </remarks>
+    property ContentPadding: TPadding read FContentPadding write SetContentPadding;
     property WantTabs: Boolean read FWantTabs write FWantTabs default False;
     /// <summary>
     ///   줄 사이에 <b>더</b> 벌릴 여백(96DPI 논리 px). 기본 0 — 글꼴 높이 그대로.
@@ -758,10 +804,6 @@ uses
 {$ENDREGION}
 
 const
-  // 96DPI 기준 좌우 안쪽 패딩(논리값) — Vcl.Edit 의 PAD(8) 와 일치시켜 좌측 여백을 맞춘다.
-  MEMO_PAD_X_96 = 8;
-  // 96DPI 기준 상하 패딩(논리값).
-  MEMO_PAD_Y_96 = 4;
   // 캐럿 깜빡임 타이머 ID
   CARET_TIMER_ID = 1;
   // 끌어서 고르는 중 컨트롤 밖에서 자동 스크롤하는 타이머 ID와 간격(ms)
@@ -878,9 +920,19 @@ end;
 
 {$REGION 'TMemo'}
 
+class procedure TMemoPadding.InitDefaults(Margins: TMargins);
+begin
+  Margins.SetBounds(CMemoPaddingX, CMemoPaddingY, CMemoPaddingX, CMemoPaddingY);
+end;
+
 constructor TCustomMemo.Create(AOwner: TComponent);
 begin
   inherited;
+
+  { 주의: 뷰포트(ScrollViewportRect)가 이 값을 읽는다 — 아래의 배치보다 먼저 만든다.
+    조상 생성자 안에서 불릴 때는 아직 없으므로 ContentPaddingPx 가 기본값으로 답한다. }
+  FContentPadding := TMemoPadding.Create(Self);
+  FContentPadding.OnChange := ContentPaddingChanged;
 
   { 주의: <b>「그린다」가 이 컨트롤의 기본이다.</b> <c>TBorder</c> 의 공장 기본은
     <c>Visible = False</c> 인데 여기는 늘 그려 왔다 — Paint 가 그 값을 보게 되면서
@@ -936,6 +988,7 @@ begin
   FreeAndNil(FWrapCache);
   FreeAndNil(FWidthCache);
   FreeAndNil(FLines);
+  FreeAndNil(FContentPadding);
   inherited;
 end;
 
@@ -1049,6 +1102,9 @@ begin
     캔버스를 만들던 내용 폭 계산을 건너뛰는 줄바꿈 모드에서는 그리기까지 캔버스 없이 들어갔다. }
   InitD2D;
 
+  { 줄마다 묻지 않고 한 번만 잰다 — WrapLine 이 이 폭으로 접는다. }
+  FLayoutWidth := ScrollViewportRect.Width;
+
   FRows.Clear;
 
   for var I := 0 to FLines.Count - 1 do
@@ -1087,7 +1143,7 @@ begin
   var LContentW: Integer;
   if FWordWrap then
   begin
-    LContentW := ScrollViewportRect.Width;
+    LContentW := FLayoutWidth;
   end
   else
   begin
@@ -1140,7 +1196,7 @@ begin
   end;
 
   D2D.SetFont(Font.Name, Font.Size, fsBold in Font.Style, fsItalic in Font.Style);
-  var LMaxW := ScrollViewportRect.Width;
+  var LMaxW := FLayoutWidth;   // RebuildLayout 이 잰 뷰포트 폭
 
   // 빠른 경로: 빈 줄 · 전체 폭이 들어오는 줄 · 뷰포트 폭 ≤ 0
   if (LLine = '') or (LMaxW <= 0) or (LineWidth(LLine) <= LMaxW) then
@@ -1509,11 +1565,58 @@ begin
     Result := Rect(0, 0, Width, Height);
   end;
 
-  var LPadX := MulDiv(MEMO_PAD_X_96, CurrentPPI, 96);
-  var LPadY := MulDiv(MEMO_PAD_Y_96, CurrentPPI, 96);
-  InflateRect(Result, -LPadX, -LPadY);
-  Inc(Result.Left, MulDiv(FLeftMargin, CurrentPPI, 96));
-  Dec(Result.Right, MulDiv(FRightMargin, CurrentPPI, 96));
+  var LPadding := ContentPaddingPx;
+  Inc(Result.Left, LPadding.Left + MulDiv(FLeftMargin, CurrentPPI, 96));
+  Inc(Result.Top, LPadding.Top);
+  Dec(Result.Right, LPadding.Right + MulDiv(FRightMargin, CurrentPPI, 96));
+  Dec(Result.Bottom, LPadding.Bottom);
+end;
+
+function TCustomMemo.ContentPaddingPx: TRect;
+begin
+  var LLeft := CMemoPaddingX;
+  var LTop := CMemoPaddingY;
+  var LRight := CMemoPaddingX;
+  var LBottom := CMemoPaddingY;
+
+  // 조상 생성자 안·해제 중에는 아직(이미) 없다 — 그때는 기본값이다.
+  if FContentPadding <> nil then
+  begin
+    LLeft := FContentPadding.Left;
+    LTop := FContentPadding.Top;
+    LRight := FContentPadding.Right;
+    LBottom := FContentPadding.Bottom;
+
+    { 속성을 손대지 않았으면 스타일시트의 padding 을 따른다(정하지 않은 변은 < 0 — 기본값 그대로). }
+    if (LLeft = CMemoPaddingX) and (LTop = CMemoPaddingY) and (LRight = CMemoPaddingX) and (LBottom = CMemoPaddingY) then
+    begin
+      var LSheet := ResolvedStyle(ssNormal);
+      if LSheet.PadLeft >= 0 then
+      begin
+        LLeft := LSheet.PadLeft;
+      end;
+
+      if LSheet.PadTop >= 0 then
+      begin
+        LTop := LSheet.PadTop;
+      end;
+
+      if LSheet.PadRight >= 0 then
+      begin
+        LRight := LSheet.PadRight;
+      end;
+
+      if LSheet.PadBottom >= 0 then
+      begin
+        LBottom := LSheet.PadBottom;
+      end;
+    end;
+  end;
+
+  Result.Left := MulDiv(Max(0, LLeft), CurrentPPI, 96);
+  Result.Top := MulDiv(Max(0, LTop), CurrentPPI, 96);
+  Result.Right := MulDiv(Max(0, LRight), CurrentPPI, 96);
+  Result.Bottom := MulDiv(Max(0, LBottom), CurrentPPI, 96);
 end;
 
 function TCustomMemo.ScrollBarBoundsRect: TRect;
@@ -2516,6 +2619,14 @@ begin
   D2D.SetFont(Font.Name, Font.Size, fsBold in Font.Style, fsItalic in Font.Style);
 
   var LVP := ScrollViewportRect;
+
+  { 스타일시트가 여백을 바꾸면 알림 없이 뷰포트 폭만 달라진다 — 접은 줄을 그 폭으로 다시 배치한다.
+    (속성·크기·배율이 바뀔 때는 이미 배치를 다시 했으므로 폭이 같아 지나간다.) }
+  if FWordWrap and (LVP.Width <> FLayoutWidth) then
+  begin
+    RebuildLayout;
+  end;
+
   var LLineH := LineHeight;
 
   D2D.PushClip(LVP);
@@ -3837,6 +3948,17 @@ begin
     RebuildLayout;
     Invalidate;
   end;
+end;
+
+procedure TCustomMemo.SetContentPadding(const AValue: TPadding);
+begin
+  FContentPadding.Assign(AValue);
+end;
+
+procedure TCustomMemo.ContentPaddingChanged(ASender: TObject);
+begin
+  RebuildLayout;
+  Invalidate;
 end;
 
 procedure TCustomMemo.SetHideSelection(AValue: Boolean);

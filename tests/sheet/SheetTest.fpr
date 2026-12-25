@@ -1,0 +1,17 @@
+program SheetTest;
+
+{ Data.Sheet.*: a workbook without the screen. What is expected was measured in Excel (Korean, 16.0): what a typed text
+  becomes, the formats formulas take over, how rows go on when they are filled, what formulas become when cells are
+  moved, copied, inserted or deleted; undo; names; circles; .xlsx files there and back. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  SheetTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

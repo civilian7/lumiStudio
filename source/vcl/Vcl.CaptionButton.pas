@@ -56,6 +56,8 @@ type
   /// <remarks>
   ///   앱 아이콘 버튼(<c>cbkAppIcon</c>)은 Windows 의 창 아이콘처럼 군다 — 누르면(UIA Invoke 도) 버튼 아래에 창의 시스템 메뉴가
   ///   뜨고, 두 번 누르면 창을 닫는다(<c>WM_SYSCOMMAND SC_CLOSE</c> — <c>OnCloseQuery</c> 가 돈다).
+  ///   닫기는 Windows 처럼 두 번째로 <b>누를 때</b> 간다(뗄 때가 아니다). 그 누름은 메뉴를 띄우지 않고, 첫 누름의 메뉴가
+  ///   아직 뜨지 않았으면 버리고, 떠 있으면 닫는다.
   ///   <c>OnAction</c> 이나 <c>OnClick</c> 을 주면 그것이 대신한다.
   /// </remarks>
   TCaptionBarButton = class(TCustomControl, IAccessibleControl)
@@ -67,8 +69,18 @@ type
     FLastDownPos: TPoint;
     { 앱 아이콘: 시스템 메뉴가 닫힌 때. 메뉴를 닫은 바로 그 누름이면 다시 띄우지 않는다. }
     FMenuClosedTick: Cardinal;
-    { 앱 아이콘: 이번 누름은 Click 에서 메뉴를 띄우지 않는다(두 번째 누름·메뉴를 닫은 누름). }
+    { 앱 아이콘: 이번 누름은 메뉴를 띄우지 않는다(두 번째 누름·메뉴를 닫은 누름). MouseDown 이 누름마다 정한다. }
     FSwallowClick: Boolean;
+    { 앱 아이콘: 지금 떼는 누름의 Click 은 메뉴를 띄우지 않는다 — MouseButtonUp 안에서만 선다.
+      주의: Click 은 MouseUp 이 끝난 <b>뒤</b>에 온다(MouseButtonUp). MouseUp 에서 FSwallowClick 을 내리면 Click 은 늘
+      꺼진 값을 본다 — 두 번째 누름과 메뉴를 닫은 누름이 메뉴를 다시 띄웠다. }
+    FClickSwallowed: Boolean;
+    { 앱 아이콘: 미뤄 둔 메뉴 띄우기의 차례 번호. 그 뒤에 닫기로 간 누름이나 더 새 요청이 있으면 옛 것은 건너뛴다. }
+    FMenuRequest: Cardinal;
+    { 앱 아이콘: 시스템 메뉴가 떠 있다(메뉴의 모달 루프 안). }
+    FMenuShowing: Boolean;
+    { 앱 아이콘: 떠 있는 메뉴가 닫히면 창을 닫는다(메뉴가 떠 있는 동안 온 두 번째 누름). }
+    FCloseAfterMenu: Boolean;
     FAppIconBmp: ID2D1Bitmap;
     FAppIconHandle: HICON;
     FAppIconSize: Integer;
@@ -100,6 +112,11 @@ type
     function  KindName: string;
     /// <summary>앱 아이콘 버튼이 창의 시스템 메뉴를 맡는가 — 앱이 <c>OnAction</c>·<c>OnClick</c> 을 주지 않았을 때.</summary>
     function  OpensSystemMenu: Boolean;
+    /// <summary>
+    ///   앱 아이콘을 두 번 누른 때: 폼에 닫기를 청한다(<c>WM_SYSCOMMAND SC_CLOSE</c>). 미뤄 둔 메뉴는 버리고, 떠 있는
+    ///   메뉴는 닫은 뒤에 청한다. 시스템 메뉴가 없는 폼(<c>biSystemMenu</c> 없음)에는 청하지 않는다.
+    /// </summary>
+    procedure RequestFormClose;
     /// <summary>버튼 아래 왼쪽에 창의 시스템 메뉴를 띄운다. 지금 처리 중인 마우스·UIA 호출이 끝난 뒤에 뜬다.</summary>
     procedure PostSystemMenu;
     procedure SetKind(AValue: TCaptionBarButtonKind);
@@ -110,6 +127,8 @@ type
     procedure CMMouseEnter(var AMessage: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
     procedure Click; override;
+    procedure DblClick; override;
+    procedure MouseButtonUp(AButton: TMouseButton; X, Y: Single; AShift: TShiftState); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -188,7 +207,8 @@ type
 /// <remarks>
 ///   항목은 띄우기 전에 창 상태와 스타일에 맞춘다 — 최대화한 창은 복원만, 보통 창은 최대화만, <c>BorderIcons</c> 에 없는
 ///   최소화·최대화와 크기를 못 바꾸는 창의 크기 조정은 꺼진다. 닫기는 앱이 꺼 두었으면 그대로 둔다.
-///   <c>BorderIcons</c> 에 <c>biSystemMenu</c> 가 없는 폼과 창이 아직 없는 폼에는 아무 일도 하지 않는다.
+///   <c>BorderIcons</c> 에 <c>biSystemMenu</c> 가 없는 폼과 창이 아직 없는 폼, 보이지 않는(닫힌) 폼과 해제 중인 폼에는
+///   아무 일도 하지 않는다.
 ///   주의: 메뉴가 닫힐 때까지 돌아오지 않는다.
 /// </remarks>
 /// <param name="AForm">폼.</param>
@@ -238,6 +258,14 @@ begin
   end;
 
   var LWindow := AForm.Handle;
+
+  { 주의: 메뉴는 미뤄서 뜬다(PostAlive) — 그 사이에 폼이 닫혔을 수 있다. 주 폼은 닫히면 숨고 WM_QUIT 를 보내는데,
+    숨은 창에 메뉴를 띄우면 창 없이 메뉴만 남고 메뉴의 모달 루프가 프로그램 종료를 붙잡는다. }
+  if (csDestroying in AForm.ComponentState) or not IsWindowVisible(LWindow) then
+  begin
+    Exit;
+  end;
+
   var LStyle := NativeUInt(GetWindowLongPtr(LWindow, GWL_STYLE));
 
   var LMenu := GetSystemMenu(LWindow, False);
@@ -331,12 +359,9 @@ begin
   else
   if OpensSystemMenu then
   begin
-    { 두 번 누르기의 두 번째 누름과 떠 있던 메뉴를 닫은 누름은 메뉴를 다시 띄우지 않는다(MouseDown). }
-    if FSwallowClick then
-    begin
-      FSwallowClick := False;
-    end
-    else
+    { 두 번 누르기의 두 번째 누름과 떠 있던 메뉴를 닫은 누름은 메뉴를 다시 띄우지 않는다(MouseDown·MouseButtonUp).
+      마우스가 아닌 Click(UIA Invoke)은 늘 띄운다. }
+    if not FClickSwallowed then
     begin
       PostSystemMenu;
     end;
@@ -354,9 +379,20 @@ procedure TCaptionBarButton.PostSystemMenu;
 begin
   { 주의: Click 은 MouseUp(또는 UIA Invoke) 처리 중에 온다 — 여기서 바로 띄우면 메뉴의 모달 루프가 그 처리를 붙잡는다
     (UIA 클라이언트는 메뉴가 닫힐 때까지 Invoke 에서 돌아오지 못한다). 처리가 끝난 뒤로 미룬다. }
+  Inc(FMenuRequest);
+  var LRequest := FMenuRequest;
+  var LAlive := FAlive;
+
   TAsync.PostAlive(FAlive,
     procedure
     begin
+      { 미뤄 둔 사이에 사정이 바뀌었다 — 두 번째 누름이 닫기로 갔거나(RequestFormClose) 더 새 요청이 있다.
+        떠 있는 메뉴 위에 또 띄우지도 않는다. }
+      if (LRequest <> FMenuRequest) or FMenuShowing then
+      begin
+        Exit;
+      end;
+
       var LForm := FindParentForm;
       if LForm = nil then
       begin
@@ -364,7 +400,23 @@ begin
       end;
 
       var LBelow := ClientToScreen(Point(0, Height));
-      PopupFormSystemMenu(LForm, LBelow);
+
+      FMenuShowing := True;
+      try
+        PopupFormSystemMenu(LForm, LBelow);
+      finally
+        { 주의: 메뉴가 떠 있는 동안 버튼이 해제될 수 있다(고른 명령·다른 메시지가 폼을 없앤 때) — 그 뒤로는 제 필드를
+          만지지 않는다. }
+        if LAlive.Alive then
+        begin
+          FMenuShowing := False;
+        end;
+      end;
+
+      if not LAlive.Alive then
+      begin
+        Exit;
+      end;
 
       { 0 은 「닫힌 적 없음」이다 }
       FMenuClosedTick := GetTickCount;
@@ -372,7 +424,67 @@ begin
       begin
         FMenuClosedTick := 1;
       end;
+
+      { 메뉴가 떠 있는 동안 온 두 번째 누름 — 메뉴가 닫힌 지금 닫기를 청한다. }
+      if FCloseAfterMenu then
+      begin
+        FCloseAfterMenu := False;
+        RequestFormClose;
+      end;
     end);
+end;
+
+procedure TCaptionBarButton.RequestFormClose;
+begin
+  { 첫 누름이 미뤄 둔 메뉴는 버린다 — 닫기 뒤에 뜨면 닫히는 창에 메뉴가 남는다. }
+  Inc(FMenuRequest);
+
+  var LForm := FindParentForm;
+  if not FormHasSystemMenu(LForm) then
+  begin
+    Exit;
+  end;
+
+  { 주의: 누르는 동안에는 폼의 창이 마우스를 잡고 있고(WM_LBUTTONDOWN 의 SetCapture), 마우스를 잡은 창의
+    WM_SYSCOMMAND 는 DefWindowProc 가 버린다 — 누른 채로는 닫기가 가지 않았다(실제 마우스는 메시지가 처리될 때까지
+    누르고 있다). 닫기는 누를 때 가므로 먼저 놓는다. }
+  MouseCapture := False;
+
+  { 메뉴의 모달 루프 안이다(창 메시지로 온 누름) — 메뉴도 마우스를 잡고 있다. 메뉴를 닫고, 닫힌 뒤에 청한다(PostSystemMenu). }
+  if FMenuShowing then
+  begin
+    FCloseAfterMenu := True;
+    SendMessage(LForm.Handle, WM_CANCELMODE, 0, 0);
+    Exit;
+  end;
+
+  { 주의: 폼의 Close 를 직접 부르지 않고 시스템 명령으로 보낸다 — Alt+F4·닫기 단추와 같은 길(OnCloseQuery)이다. }
+  PostMessage(LForm.Handle, WM_SYSCOMMAND, SC_CLOSE, 0);
+end;
+
+procedure TCaptionBarButton.DblClick;
+begin
+  { 두 번째 누름이 Windows 의 두 번 누르기 메시지(WM_LBUTTONDBLCLK)로 온 때 — 이때는 MouseDown 이 오지 않는다. }
+  if OpensSystemMenu then
+  begin
+    FLastDownTick := 0;
+    FMenuClosedTick := 0;
+    RequestFormClose;
+  end;
+
+  inherited;
+end;
+
+procedure TCaptionBarButton.MouseButtonUp(AButton: TMouseButton; X, Y: Single; AShift: TShiftState);
+begin
+  { 주의: 이번에 떼는 누름에만 건다 — 밖에서 떼어 Click 없이 끝난 누름의 표시가 다음 Click(UIA Invoke)을 삼키지 않게. }
+  FClickSwallowed := FSwallowClick and (AButton = mbLeft);
+  FSwallowClick := False;
+  try
+    inherited;
+  finally
+    FClickSwallowed := False;
+  end;
 end;
 
 procedure TCaptionBarButton.CMMouseEnter(var AMessage: TMessage);
@@ -509,13 +621,11 @@ begin
         FMenuClosedTick := 0;
         FSwallowClick := True;
 
-        { 주의: 폼의 Close 를 직접 부르지 않고 시스템 명령으로 보낸다 — Alt+F4·닫기 단추와 같은 길(OnCloseQuery)이다.
-          시스템 메뉴가 없는 창(biSystemMenu 없음)은 닫지 않는다. }
-        var LForm := FindParentForm;
-        if FormHasSystemMenu(LForm) then
-        begin
-          PostMessage(LForm.Handle, WM_SYSCOMMAND, SC_CLOSE, 0);
-        end;
+        { 마우스를 놓으므로 떼기가 이 버튼에 오지 않을 수 있다 — 눌린 모양을 남기지 않는다. }
+        FPressed := False;
+
+        { Windows 처럼 누를 때 닫는다(창 아이콘은 두 번째 누름인 WM_NCLBUTTONDBLCLK 에서 닫힌다). }
+        RequestFormClose;
       end
       else
       begin
@@ -529,6 +639,18 @@ begin
 
         { 떠 있던 메뉴를 닫은 누름이다 — 다시 띄우면 아이콘을 눌러 메뉴를 닫을 수 없다. }
         FSwallowClick := (FMenuClosedTick <> 0) and (LTick - FMenuClosedTick <= MENU_DISMISS_MS);
+
+        { 메뉴가 아직 떠 있는데 온 누름(창 메시지로 보낸 누름 — 실제 마우스는 메뉴가 먼저 닫힌다)도 메뉴를 닫을 뿐이다. }
+        if FMenuShowing then
+        begin
+          FSwallowClick := True;
+
+          var LForm := FindParentForm;
+          if (LForm <> nil) and LForm.HandleAllocated then
+          begin
+            SendMessage(LForm.Handle, WM_CANCELMODE, 0, 0);
+          end;
+        end;
       end;
     end;
   end;
@@ -568,9 +690,6 @@ begin
   end;
 
   inherited;
-
-  { Click 없이 끝난 누름(밖에서 뗌)의 표시가 다음 UIA Invoke 를 삼키지 않게 }
-  FSwallowClick := False;
 end;
 
 procedure TCaptionBarButton.DoPaintD2D(ACanvas: TD2DCanvas);

@@ -79,14 +79,15 @@ const
     vclboards, vcldock, vclinspector, vclreport (reports: the component, the preview, the designer; over report), vclapp (an application's frame), appshell and vclshell (a business application's shell), vclai (a chat with an AI service, over ai), vclphonelink (a phone in the same network: the QR code of its address, over netserver and vclbarcode) by feature; designide the form designer (a design host's, an application's with a designer);
     dbsql the database components (TDatabase, TQuery, TTable over the drivers' native libraries); dbrest the REST data
     components (TRestConnection, TRestDataSet over net); dataexport exporting rows and the xlsx engine;
-    dataexcel Excel and a database (import, link, sync, XLReport); compress the codecs
+    dataexcel Excel and a database (import, link, sync, XLReport); sheet a spreadsheet's workbook without the screen (formulas, .xlsx),
+    vclsheet its control; compress the codecs
     and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); audio recording and playing speech (lumiaudio.dll); script JavaScript without the screen (lumiquickjs.dll), reportscript a report's script (over report and script); barcode a symbol's bars without the screen (lumibarcode.dll), reportbarcode a report's barcodes (over report and barcode), reportdata a report's data module (its own connections and queries, over report, dbsql and nethttp); net the sockets, nettls TLS (OpenSSL), nethttp the
     clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's, scriptnet a script's WebSocket
     (over script and nethttp); ai asking an AI service (over nethttp), aitesting the pretended one for tests; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..57] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'report', 'compress', 'ripgrep', 'audio', 'script', 'reportscript', 'barcode', 'reportbarcode', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'reportdata', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..59] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'sheet', 'report', 'compress', 'ripgrep', 'audio', 'script', 'reportscript', 'barcode', 'reportbarcode', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'reportdata', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
-    'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchartbase', 'vclchart', 'vclstock', 'vclx',
+    'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchartbase', 'vclchart', 'vclstock', 'vclx', 'vclsheet',
     'vclinspector', 'vclreport', 'vclapp', 'appshell', 'vclshell', 'vclxweb', 'vclai', 'vclphonelink', 'designide', 'testing');
 
 type
@@ -103,13 +104,13 @@ const
 
   { the visual library's packages (source\vcl\<name>.fpk), in the order lumi lib builds them (each after what it
     requires), with their base addresses: vcl the base; vclctrls the standard controls; then a package a feature -
-    the grid, pivot, barcode (lumibarcode.dll), boards, docking, the text editor by what it does, Lottie, web pages,
+    the grid, the spreadsheet, pivot, barcode (lumibarcode.dll), boards, docking, the text editor by what it does, Lottie, web pages,
     the terminal, Mermaid, JavaScript, the charts' base, the chart, the stock chart -, the data-aware ones in vcldb, or with their feature's; vclx the
     other widgets; the inspector; vclreport reports on the screen and their designer (over report); vclapp an application's frame; appshell a business shell's contracts
     and state without a window, vclshell its form and screens; vclxweb what draws with web pages over those;
     vclai a chat with an AI service (over ai); vclphonelink a phone in the same network (over netserver and
     vclbarcode); designide the form designer }
-  ControlPackages: array[0..31] of TControlPackage = ((Name: 'vcl'; Base: '120000000'),
+  ControlPackages: array[0..32] of TControlPackage = ((Name: 'vcl'; Base: '120000000'),
     (Name: 'vclctrls'; Base: '148000000'), (Name: 'vclgrid'; Base: '170000000'), (Name: 'vcldb'; Base: '130000000'),
     (Name: 'vclpivot'; Base: '161000000'), (Name: 'vclbarcode'; Base: '162000000'),
     (Name: 'vclboards'; Base: '164000000'), (Name: 'vcldock'; Base: '166000000'),
@@ -119,7 +120,7 @@ const
     (Name: 'vcllottie'; Base: '14C000000'), (Name: 'vclwebview'; Base: '14E000000'),
     (Name: 'vclterminal'; Base: '154000000'), (Name: 'vclmermaid'; Base: '155000000'),
     (Name: 'vclscript'; Base: '156000000'), (Name: 'vclchartbase'; Base: '163000000'),
-    (Name: 'vclchart'; Base: '160000000'), (Name: 'vclstock'; Base: '169000000'), (Name: 'vclx'; Base: '150000000'),
+    (Name: 'vclchart'; Base: '160000000'), (Name: 'vclstock'; Base: '169000000'), (Name: 'vclx'; Base: '150000000'), (Name: 'vclsheet'; Base: '127000000'),
     (Name: 'vclinspector'; Base: '167000000'), (Name: 'vclreport'; Base: '172000000'), (Name: 'vclapp'; Base: '168000000'),
     (Name: 'appshell'; Base: '16A000000'), (Name: 'vclshell'; Base: '16C000000'),
     (Name: 'vclxweb'; Base: '15F000000'), (Name: 'vclai'; Base: '165000000'),
@@ -128,9 +129,9 @@ const
   { the places of the other packages (their image bases, with NetPackages' and ControlPackages'); a new package takes
     one that "lumi lib places" gives as free. The design-time packages are from 180000000 up. The last two are
     build-studio.ps1's }
-  OtherPackages: array[0..21] of TControlPackage = ((Name: 'rtlwin'; Base: '104000000'), (Name: 'rtl'; Base: '110000000'),
+  OtherPackages: array[0..22] of TControlPackage = ((Name: 'rtlwin'; Base: '104000000'), (Name: 'rtl'; Base: '110000000'),
     (Name: 'rtlwinx'; Base: '114000000'), (Name: 'dbrtl'; Base: '118000000'), (Name: 'dbsql'; Base: '13C000000'),
-    (Name: 'dataexport'; Base: '11A000000'), (Name: 'dataexcel'; Base: '140000000'), (Name: 'report'; Base: '176000000'),
+    (Name: 'dataexport'; Base: '11A000000'), (Name: 'dataexcel'; Base: '140000000'), (Name: 'sheet'; Base: '126000000'), (Name: 'report'; Base: '176000000'),
     (Name: 'compress'; Base: '11E000000'), (Name: 'ripgrep'; Base: '11F000000'), (Name: 'audio'; Base: '174000000'),
     (Name: 'script'; Base: '144000000'), (Name: 'reportscript'; Base: '121000000'),
     (Name: 'barcode'; Base: '122000000'), (Name: 'reportbarcode'; Base: '123000000'),
@@ -2173,7 +2174,7 @@ begin
     ClearDir(LibDir + 'rtl\');
     ClearDir(RedistDir);
   end;
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, report, compress, ripgrep, audio, script, reportscript, barcode, reportbarcode, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, reportdata, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclstock, vclx, vclreport, appshell, vclshell, vclai, vclphonelink, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, sheet, report, compress, ripgrep, audio, script, reportscript, barcode, reportbarcode, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, reportdata, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclstock, vclx, vclsheet, vclreport, appshell, vclshell, vclai, vclphonelink, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := True;
   if not LibIncremental then
@@ -2249,6 +2250,9 @@ begin
   { Excel and a database (Data.Excel.*, SC's): over dbsql and dataexport }
   if Result then
     Result := BuildPackage(DataDir + '\dataexcel.fpk', PackageBase('dataexcel'), ['@' + NetDir + '\net.cfg'], [LibDir, DataDir]);
+  { spreadsheets without the screen (Data.Sheet.*): over dataexport's xlsx engine; vclsheet is over it }
+  if Result then
+    Result := BuildPackage(DataDir + '\sheet.fpk', PackageBase('sheet'), ['@' + NetDir + '\net.cfg'], [LibDir, DataDir]);
   { reports (source\report's Reporting.*): the engine and the PDF, over rtl and dbrtl; vclreport is over it }
   if Result then
     Result := BuildPackage(PlatformDir + 'source\report\report.fpk', PackageBase('report'), ['@' + NetDir + '\net.cfg'],
@@ -2376,6 +2380,7 @@ begin
     for var IndexedUnit in ControlUnits +
       PackageUnits(PlatformDir + 'source\data\dbsql.fpk') + PackageUnits(PlatformDir + 'source\data\dbrest.fpk') +
       PackageUnits(PlatformDir + 'source\data\dataexport.fpk') + PackageUnits(PlatformDir + 'source\data\dataexcel.fpk') +
+      PackageUnits(PlatformDir + 'source\data\sheet.fpk') +
       PackageUnits(PlatformDir + 'source\net\net.fpk') + PackageUnits(PlatformDir + 'source\net\nettls.fpk') +
       PackageUnits(PlatformDir + 'source\net\nethttp.fpk') + PackageUnits(PlatformDir + 'source\net\netserver.fpk') +
       PackageUnits(PlatformDir + 'source\rtl\compress.fpk') + PackageUnits(PlatformDir + 'source\rtl\ripgrep.fpk') +

@@ -1,0 +1,22 @@
+package sheet;
+
+{ Spreadsheets without the screen (Data.Sheet.*): a workbook of sheets with cells, styles, number formats and formulas
+  that are worked out, undo, and .xlsx files read and written. Its control is TSpreadsheet in vclsheet. Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  dataexport;
+
+contains
+  Data.Sheet.Types,
+  Data.Sheet.Formats,
+  Data.Sheet.Formulas,
+  Data.Sheet.Calc,
+  Data.Sheet.Functions,
+  Data.Sheet.Book,
+  Data.Sheet.Xlsx;
+
+end.

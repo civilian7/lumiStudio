@@ -1,0 +1,247 @@
+{ TSpreadsheet driven by messages: typing, pointing, the mouse on the cells and their edges. Says what differs and ends with
+  the number of failures. }
+program SheetUi;
+
+{$APPTYPE CONSOLE}
+
+uses
+  Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, System.Types, System.UITypes, Vcl.Controls, Vcl.WinControls, Vcl.Forms, Vcl.ExtCtrls,
+  Vcl.Sheet, Vcl.SheetGrid, Data.Sheet.Types, Data.Sheet.Book;
+
+type
+  TDriver = class(TComponent)
+  public
+    S: TSpreadsheet;
+    Form: TForm;
+    Fails: Integer;
+    procedure Go(Sender: TObject);
+    procedure Key(AKey: Word; const AShift: TShiftState = []);
+    procedure Text(const AText: string);
+    procedure Drag(ARow, ACol, AToRow, AToCol: Integer; const AShift: TShiftState = []);
+    procedure MouseAt(AMsg: Cardinal; AX, AY: Integer; AKeys: WPARAM);
+    procedure Check(const AWhat, AExpected, AActual: string);
+    function At(const ACell: string): string;
+  end;
+
+procedure Mods(const AShift: TShiftState; AIsDown: Boolean);
+begin
+  var Keys: TKeyboardState;
+  GetKeyboardState(Keys);
+  var Value: Byte := if AIsDown then $80 else 0;
+  if ssShift in AShift then Keys[VK_SHIFT] := Value;
+  if ssCtrl in AShift then Keys[VK_CONTROL] := Value;
+  if ssAlt in AShift then Keys[VK_MENU] := Value;
+  SetKeyboardState(Keys);
+end;
+
+procedure TDriver.Key(AKey: Word; const AShift: TShiftState);
+begin
+  Mods(AShift, True);
+  SendMessage(GetFocus, if ssAlt in AShift then WM_SYSKEYDOWN else WM_KEYDOWN, AKey, if ssAlt in AShift then $20000001 else 1);
+  if (AKey = VK_BACK) and (AShift = []) then
+    SendMessage(GetFocus, WM_CHAR, 8, 1);
+  Mods(AShift, False);
+  Application.ProcessMessages;
+end;
+
+procedure TDriver.Text(const AText: string);
+begin
+  for var Letter in AText do
+    SendMessage(GetFocus, WM_CHAR, Ord(Letter), 1);
+  Application.ProcessMessages;
+end;
+
+procedure TDriver.MouseAt(AMsg: Cardinal; AX, AY: Integer; AKeys: WPARAM);
+begin
+  var Spot := Form.ScreenToClient(S.Grid.ClientToScreen(Point(AX, AY)));
+  SendMessage(Form.Handle, AMsg, AKeys, MakeLParam(Spot.X, Spot.Y));
+end;
+
+procedure TDriver.Drag(ARow, ACol, AToRow, AToCol: Integer; const AShift: TShiftState);
+begin
+  var A := S.Grid.CellRect(ACol, ARow);
+  var B := S.Grid.CellRect(AToCol, AToRow);
+  var Keys: WPARAM := MK_LBUTTON or (if ssCtrl in AShift then MK_CONTROL else 0) or (if ssShift in AShift then MK_SHIFT else 0);
+  MouseAt(WM_LBUTTONDOWN, A.CenterPoint.X, A.CenterPoint.Y, Keys);
+  MouseAt(WM_MOUSEMOVE, B.CenterPoint.X, B.CenterPoint.Y, Keys);
+  MouseAt(WM_LBUTTONUP, B.CenterPoint.X, B.CenterPoint.Y, Keys and not MK_LBUTTON);
+end;
+
+procedure TDriver.Check(const AWhat, AExpected, AActual: string);
+begin
+  if AExpected <> AActual then
+  begin
+    Inc(Fails);
+    Writeln('FAIL ', AWhat, ': expected ', AExpected, ' got ', AActual);
+  end
+  else
+    Writeln('ok   ', AWhat);
+end;
+
+function TDriver.At(const ACell: string): string;
+begin
+  var Area: TSheetArea;
+  TryArea(ACell, Area);
+  Result := S.Book.EditText(S.Sheet, Area.Top, Area.Left) + '|' + S.Sheet.ShownText(Area.Top, Area.Left);
+end;
+
+procedure TDriver.Go(Sender: TObject);
+begin
+  TTimer(Sender).Enabled := False;
+  try
+    var G := S.Grid;
+    G.SetFocus;
+    Text('품목');
+    Key(VK_TAB);
+    Text('수량');
+    Key(VK_TAB);
+    Text('단가');
+    Key(VK_TAB);
+    Text('금액');
+    Key(VK_RETURN);
+    Check('enter after tabs', 'A2', CellName(G.ActiveRow, G.ActiveCol));
+    Text('연필'); Key(VK_TAB); Text('10'); Key(VK_TAB); Text('1,500'); Key(VK_TAB);
+    Text('='); Key(VK_LEFT); Key(VK_LEFT); Text('*'); Key(VK_LEFT);
+    Key(VK_RETURN);
+    Check('pointed formula', '=B2*C2|15000', At('D2'));
+    Check('next row', 'A3', CellName(G.ActiveRow, G.ActiveCol));
+    Text('공책'); Key(VK_TAB); Text('3'); Key(VK_TAB); Text('2,000'); Key(VK_RETURN);
+    Text('지우개'); Key(VK_TAB); Text('20'); Key(VK_TAB); Text('300'); Key(VK_RETURN);
+    { fill with the handle }
+    S.GoToPlace('D2');
+    var R := G.CellRect(3, 1);
+    var E := G.CellRect(3, 3);
+    MouseAt(WM_LBUTTONDOWN, R.Right - 1, R.Bottom - 1, MK_LBUTTON);
+    MouseAt(WM_MOUSEMOVE, E.CenterPoint.X, E.CenterPoint.Y, MK_LBUTTON);
+    MouseAt(WM_LBUTTONUP, E.CenterPoint.X, E.CenterPoint.Y, 0);
+    Check('filled by the handle', '=B4*C4|6000', At('D4'));
+    S.GoToPlace('D5');
+    Key(VK_OEM_PLUS, [ssAlt]);
+    Key(VK_RETURN);
+    Check('alt =', '=SUM(D2:D4)|27000', At('D5'));
+    { select and style }
+    Drag(0, 0, 0, 3);
+    Check('dragged', 'A1:D1', G.CurrentArea.Address);
+    Key(Ord('B'), [ssCtrl]);
+    Check('bold', 'True', BoolToStr(S.Sheet.Style[0, 2].Bold, True));
+    Key(VK_HOME, [ssCtrl]);
+    Key(Ord('A'), [ssCtrl]);
+    Check('ctrl a', 'A1:D5', G.CurrentArea.Address);
+    G.BorderSelected(bpAll);
+    G.StyleSelected(procedure(var AStyle: TSheetStyle) begin if AStyle.Bold then AStyle.Fill := $DDEBF7; end);
+    Key(VK_DOWN, [ssCtrl]);
+    Check('ctrl down', 'A4', CellName(G.ActiveRow, G.ActiveCol));
+    Key(VK_RIGHT, [ssCtrl, ssShift]);
+    Check('ctrl shift right', 'A4:D4', G.CurrentArea.Address);
+    { copy, paste, cut, undo }
+    Drag(1, 3, 1, 3);
+    Key(Ord('C'), [ssCtrl]);
+    S.GoToPlace('F2');
+    G.SetFocus;
+    Key(Ord('V'), [ssCtrl]);
+    Check('pasted', '=D2*E2|0', At('F2'));
+    Key(VK_ESCAPE);
+    Key(Ord('Z'), [ssCtrl]);
+    Check('undone', '|', At('F2'));
+    Key(Ord('Y'), [ssCtrl]);
+    Check('redone', '=D2*E2|0', At('F2'));
+    Key(VK_DELETE);
+    { F2 edits }
+    S.GoToPlace('A2');
+    G.SetFocus;
+    Key(VK_F2);
+    Text('깎이');
+    Key(VK_RETURN);
+    Check('f2', '연필깎이|연필깎이', At('A2'));
+    { move by its edge }
+    Drag(1, 0, 1, 0);
+    R := G.CellRect(0, 1);
+    E := G.CellRect(0, 7);
+    MouseAt(WM_MOUSEMOVE, R.Left + 20, R.Top, 0);
+    MouseAt(WM_LBUTTONDOWN, R.Left + 20, R.Top, MK_LBUTTON);
+    MouseAt(WM_MOUSEMOVE, E.Left + 20, E.CenterPoint.Y, MK_LBUTTON);
+    MouseAt(WM_LBUTTONUP, E.Left + 20, E.CenterPoint.Y, 0);
+    Check('moved', '연필깎이|연필깎이', At('A8'));
+    Key(Ord('Z'), [ssCtrl]);
+    Check('moved back', '연필깎이|연필깎이', At('A2'));
+    { whole column, its width }
+    R := G.CellRect(1, 0);
+    MouseAt(WM_LBUTTONDOWN, R.CenterPoint.X, 8, MK_LBUTTON);
+    MouseAt(WM_LBUTTONUP, R.CenterPoint.X, 8, 0);
+    Check('column', 'B1:B1048576', G.CurrentArea.Address);
+    MouseAt(WM_LBUTTONDOWN, R.Right - 1, 8, MK_LBUTTON);
+    MouseAt(WM_MOUSEMOVE, R.Right + 39, 8, MK_LBUTTON);
+    MouseAt(WM_LBUTTONUP, R.Right + 39, 8, 0);
+    Check('wider', '1', IntToStr(Ord(S.Sheet.ColWidth(1) > 90)));
+    { over other cells, wrapped, merged, too narrow }
+    S.GoToPlace('F2'); G.SetFocus;
+    Text('이 글은 옆의 빈 셀 위로 넘쳐서 끝까지 보입니다'); Key(VK_RETURN);
+    Text('이 글은 셀 안에서 줄이 바뀝니다'); Key(VK_RETURN);
+    S.GoToPlace('F3');
+    G.StyleSelected(procedure(var AStyle: TSheetStyle) begin AStyle.Wrap := True; end);
+    S.GoToPlace('F5:H6'); G.SetFocus;
+    Text('병합'); Key(VK_RETURN);
+    S.GoToPlace('F5:H6');
+    G.ToggleMerge;
+    S.GoToPlace('F8'); G.SetFocus;
+    Text('1234567890123'); Key(VK_RETURN);
+    Text('=1/3'); Key(VK_RETURN);
+    Text('2026-12-26'); Key(VK_RETURN);
+    S.Book.SetColWidth(S.Sheet, 5, 5, 60);
+    G.StyleSelected(procedure(var AStyle: TSheetStyle) begin AStyle.FontSize := 20; AStyle.FontColor := $C00000; end);
+    Text('큰 글자'); Key(VK_RETURN);
+    S.GoToPlace('B2:D4');
+    { frozen, scrolled }
+    S.GoToPlace('B2');
+    G.FreezeHere;
+    S.GoToPlace('K120');
+    { another sheet, a formula that points at it }
+    S.AddNewSheet;
+    G.SetFocus;
+    Text('=');
+    S.Grid.ShowSheet(S.Book.Sheet(0));
+    R := G.CellRect(3, 0);
+    S.GoToPlace('A1');
+    Check('one more sheet', '2', IntToStr(S.Book.SheetCount));
+    Key(VK_ESCAPE);
+    { zoom, everything selected }
+    S.Sheet := S.Book.Sheet(0);
+    S.GoToPlace('A1');
+    G.FreezeHere;
+    S.Zoom := 150;
+    S.Zoom := 100;
+    S.SaveToFile(ExtractFilePath(ParamStr(0)) + 'SheetUi.xlsx');
+    S.LoadFromFile(ExtractFilePath(ParamStr(0)) + 'SheetUi.xlsx');
+    Check('loaded', '=SUM(D2:D4)|27000', At('D5'));
+  except
+    on Problem: Exception do
+    begin
+      Inc(Fails);
+      Writeln('RAISED ', Problem.ClassName, ' ', Problem.Message);
+      Writeln(BackTraceStrFunc(ExceptAddr));
+    end;
+  end;
+  Writeln('DONE fails ', Fails);
+  Flush(Output);
+  Application.Terminate;
+end;
+
+begin
+  SetConsoleOutputCP(65001);
+  Application.Initialize;
+  var Form: TForm;
+  Application.CreateForm(TForm, Form);
+  Form.Caption := 'Sheet test';
+  Form.SetBounds(60, 60, 1000, 640);
+  var S := TSpreadsheet.Create(Form);
+  S.Parent := Form;
+  S.Align := alClient;
+  var Driver := TDriver.Create(Form);
+  Driver.S := S;
+  Driver.Form := Form;
+  var Clock := TTimer.Create(Form);
+  Clock.Interval := 500;
+  Clock.OnTimer := Driver.Go;
+  Application.Run;
+  Halt(Driver.Fails);
+end.
