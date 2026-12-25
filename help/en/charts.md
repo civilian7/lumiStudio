@@ -47,14 +47,14 @@ In the form designer, double-click the component to open its editor. It shows th
 
 | Group | Functions |
 |---|---|
-| Lines and areas | `AddScatter`, `AddFastLine`, `AddArea`, `AddAreaH`, `AddAreaRange`, `AddBump`, `AddThemeRiver`, `AddTrendline` |
-| Bars | `AddBar`, `AddBarH`, `AddBarStacked`, `AddBarRange`, `AddLollipop`, `AddDumbbell`, `AddWaterfall`, `AddWing`, `AddEqualizer`, `AddPareto`, `AddGantt` |
+| Lines and areas | `AddScatter`, `AddFastLine`, `AddArea`, `AddAreaH`, `AddAreaStacked`, `AddAreaStackedPercent`, `AddAreaRange`, `AddBump`, `AddThemeRiver`, `AddTrendline` |
+| Bars | `AddBar`, `AddBarH`, `AddBarStacked`, `AddBarStackedPercent`, `AddBarRange`, `AddLollipop`, `AddDumbbell`, `AddWaterfall`, `AddWing`, `AddEqualizer`, `AddPareto`, `AddGantt` |
 | Points and statistics | `AddBubble`, `AddEffectScatter`, `AddHistogram`, `AddBellCurve`, `AddBoxPlot`, `AddViolin`, `AddBeeswarm`, `AddErrorBars`, `AddDensity2D`, `AddSplom`, `AddArrows` |
 | Prices | `AddCandlestick`, `AddOHLC`, `AddRenko`, `AddKagi`, `AddPointFigure`, `AddEquiVolume`, `AddDarvas` |
 | Shares and relations | `AddPie`, `AddFunnel`, `AddTreemap`, `AddTreemapTree`, `AddSunburst`, `AddSunburstTree`, `AddIcicle`, `AddSankey`, `AddTree`, `AddGraph`, `AddParallelCoords`, `AddParallelCategories`, `AddWordcloud` |
 | Grids and other coordinates | `AddHeatmap`, `AddContour`, `AddCalendar`, `AddImage`, `AddTable`, `AddPolar`, `AddPolarBar`, `AddRadar`, `AddTernary`, `AddSmith`, `AddCarpet`, `AddPolygon` |
 | Maps | `AddMap`, `AddGeoSvg` |
-| Gauges | `AddGauge`, `AddGaugeCircular`, `AddGaugeLinear`, `AddBulletGauge`, `AddIndicator`, `AddIndicatorDelta` |
+| Gauges | `AddGauge`, `AddGaugeCircular`, `AddGaugeLinear`, `AddBulletGauge`, `AddRadialBar`, `AddSparkline`, `AddIndicator`, `AddIndicatorDelta` |
 | Three dimensions | `AddSurface3D`, `AddScatter3D`, `AddLine3D`, `AddBubble3D`, `AddBar3D`, `AddMesh3D`, `AddCone3D` |
 | Many points | `AddScatterGL`, `AddLinesGL`, `AddGraphGL` |
 

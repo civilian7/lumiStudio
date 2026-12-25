@@ -45,6 +45,7 @@ contains
   Charting.Traces.Arrow,
   Charting.Traces.Waterfall,
   Charting.Traces.Funnel,
+  Charting.Traces.RadialBar,
   Charting.Traces.Gantt,
   Charting.Traces.Heatmap,
   Charting.Traces.Box,
