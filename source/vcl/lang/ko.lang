@@ -396,6 +396,7 @@ Reporting.Engine.SReportNoRoom=쪽에 내용을 둘 자리가 없습니다. 여�
 Reporting.Engine.SReportNoScript=리포트에 스크립트가 있지만 이 프로그램에는 스크립트 엔진이 없습니다
 Reporting.Engine.SReportNoSuchRange=집계 범위를 알 수 없습니다: %s
 Reporting.Engine.SReportNoSuchTable=리포트 데이터에 표가 없습니다: %s
+Reporting.Engine.SReportTableNotSet=데이터 표를 정하지 않았습니다(Table 속성): %s
 Reporting.Excel.SReportExcelOverlap=다른 글과 겹쳐 엑셀에 넣지 못한 글이 있습니다: %s
 Reporting.Excel.SReportExcelTooLarge=엑셀 시트에 담을 수 없는 크기입니다: %d행 %d열
 Reporting.Expressions.SReportExprAggregate=여기에서는 집계 함수를 쓸 수 없습니다

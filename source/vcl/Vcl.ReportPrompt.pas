@@ -30,13 +30,16 @@ type
       const AGiven: Variant; const ACaption: string): TControl;
     procedure AddRow(AParameter: TReportParam; AData: TReportData; const AGiven: Variant; var ATop: Integer);
     { the template's own dialog, as its designer laid it out }
-    procedure FillDesigned(ADocument: TReportDocument; AData: TReportData; AValues: TDictionary<string, Variant>);
+    procedure FillDesigned(ADocument: TReportDocument; ALayout: TReportDialog; AData: TReportData;
+      AValues: TDictionary<string, Variant>);
     procedure CloseAsked(ASender: TObject; var ACanClose: Boolean);
   public
     constructor CreateNew(AOwner: TComponent; ADummy: Integer = 0); override;
     destructor Destroy; override;
     { the rows; AValues: what the application or an earlier answer gave, by the lower-case name }
-    procedure Fill(ADocument: TReportDocument; AData: TReportData; AValues: TDictionary<string, Variant>);
+    { ALayout: which of the template's dialogs; nil: the first with controls, or rows made from the parameters }
+    procedure Fill(ADocument: TReportDocument; AData: TReportData; AValues: TDictionary<string, Variant>;
+      ALayout: TReportDialog = nil);
     function EditorOf(const AParameter: string): TControl;
     { what the editors hold. False: AProblem says which is empty or wrong, and AValues is as it was }
     function Read(AValues: TDictionary<string, Variant>; out AProblem: string): Boolean;
@@ -246,10 +249,10 @@ begin
   Inc(ATop, ScaleValue(RowHeight + RowGap));
 end;
 
-procedure TReportPromptDialog.FillDesigned(ADocument: TReportDocument; AData: TReportData;
+procedure TReportPromptDialog.FillDesigned(ADocument: TReportDocument; ALayout: TReportDialog; AData: TReportData;
   AValues: TDictionary<string, Variant>);
 begin
-  var Layout := ADocument.Dialog;
+  var Layout := ALayout;
   if Layout.Caption <> '' then
     Caption := Layout.Caption;
   ClientWidth := ScaleValue(Layout.Width);
@@ -323,11 +326,14 @@ begin
 end;
 
 procedure TReportPromptDialog.Fill(ADocument: TReportDocument; AData: TReportData;
-  AValues: TDictionary<string, Variant>);
+  AValues: TDictionary<string, Variant>; ALayout: TReportDialog);
 begin
-  if ADocument.Dialog.IsDesigned then
+  var Designed := ADocument.DesignedDialogs;
+  if (ALayout = nil) and (Length(Designed) > 0) then
+    ALayout := Designed[0];
+  if ALayout <> nil then
   begin
-    FillDesigned(ADocument, AData, AValues);
+    FillDesigned(ADocument, ALayout, AData, AValues);
     Exit;
   end;
 
@@ -442,15 +448,26 @@ begin
   if not ReportAsksParameters(ADocument) then
     Exit(True);
 
-  var Dialog := TReportPromptDialog.CreateNew(nil);
-  try
-    Dialog.Fill(ADocument, AData, AValues);
-    Result := Dialog.ShowModal = mrOk;
-    var Problem: string;
-    if Result then
-      Result := Dialog.Read(AValues, Problem);
-  finally
-    Dialog.Free;
+  { the template's dialogs one after another, each with the answers of those before it; without one, a dialog made
+    from the parameters. Closing any of them gives the report up }
+  var Layouts: TArray<TReportDialog> := ADocument.DesignedDialogs;
+  if Length(Layouts) = 0 then
+    Layouts := [nil];
+  Result := True;
+  for var Layout in Layouts do
+  begin
+    var Dialog := TReportPromptDialog.CreateNew(nil);
+    try
+      Dialog.Fill(ADocument, AData, AValues, Layout);
+      Result := Dialog.ShowModal = mrOk;
+      var Problem: string;
+      if Result then
+        Result := Dialog.Read(AValues, Problem);
+    finally
+      Dialog.Free;
+    end;
+    if not Result then
+      Break;
   end;
 end;
 

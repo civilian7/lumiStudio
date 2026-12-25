@@ -195,6 +195,8 @@ To lay the dialog out yourself, place controls on the **Dialog** tab of lumiRepo
 </dialog>
 ```
 
+Several dialogs are `<dialog name="..">` elements inside `<dialogs>`. They are shown one after another in that order; closing any of them gives the report up. A parameter is asked by one dialog only.
+
 | `kind` | |
 |---|---|
 | `label` | A text |

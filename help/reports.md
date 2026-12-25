@@ -195,6 +195,8 @@ if Report1.AskParameters then
 </dialog>
 ```
 
+대화상자가 여러 개면 `<dialogs>` 안에 `<dialog name="..">`를 차례로 둡니다. 적힌 순서대로 하나씩 뜨고, 어느 하나를 닫으면 리포트를 만들지 않습니다. 한 매개변수는 한 대화상자에서만 묻습니다.
+
 | `kind` | |
 |---|---|
 | `label` | 글 |
