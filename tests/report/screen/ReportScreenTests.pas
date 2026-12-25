@@ -21,6 +21,7 @@ uses
   TestChk,
   Vcl.Controls,
   Vcl.Forms,
+  Vcl.Panel,
   Vcl.Direct2D,
   Vcl.Printers,
   Vcl.PrintExport,
@@ -121,6 +122,8 @@ type
     procedure Chart_InsertShowsASample;
     procedure Text_SurvivesTheDesigner;
     procedure EmptyTemplate_StartsWithBands;
+    procedure File_IsKeptAndSaved;
+    procedure Embed_PutsThePartsInAnotherWindow;
     procedure PictureOfTheDesigner;
   end;
 
@@ -1047,6 +1050,81 @@ procedure TReportDesignerTests.EmptyTemplate_StartsWithBands;
 begin
   FForm.Open('', nil);
   Chk.AreEqual(3, FForm.Document.Bands.Count, 'a header, rows, a footer');
+end;
+
+procedure TReportDesignerTests.Embed_PutsThePartsInAnotherWindow;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.Width := 900;
+    Host.Height := 600;
+    var Places: array[0..3] of TPanel;
+    for var I := 0 to 3 do
+    begin
+      Places[I] := TPanel.Create(Host);
+      Places[I].Parent := Host;
+      Places[I].SetBounds(I * 220, 0, 210, 500);
+    end;
+    FForm.Hide;
+    FForm.Embed(Places[0], Places[1], Places[2], Places[3]);
+    Host.Show;
+    Application.ProcessMessages;
+
+    Chk.IsTrue(FForm.Surface.Parent = Places[0], 'the sheet is the host''s');
+    Chk.IsTrue(FForm.Inspector.Parent = Places[3], 'and the properties');
+    Chk.AreEqual(210, FForm.Surface.Width, 'filling its place');
+
+    FForm.Surface.Select(FForm.Document.Bands[0].Items[0]);
+    FForm.DeleteSelected;
+    Chk.IsTrue(FForm.Changed, 'it works as before');
+    FForm.PartsVisible := False;
+    Chk.IsFalse(FForm.Inspector.Visible, 'another document''s turn');
+    FForm.PartsVisible := True;
+
+    { the parts go with the designer, not with the host }
+    FreeAndNil(FForm);
+    Chk.AreEqual(0, Places[0].ControlCount, 'nothing is left behind');
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TReportDesignerTests.File_IsKeptAndSaved;
+begin
+  var Folder := TPath.Combine(TPath.GetTempPath, 'lumi-report-app-' + IntToStr(GetCurrentProcessId));
+  ForceDirectories(Folder);
+  try
+    var FileName := TPath.Combine(Folder, 'one.lumireport');
+    TFile.WriteAllText(FileName, Template, TEncoding.UTF8);
+
+    FForm.LoadFile(FileName);
+    Chk.AreEqual(FileName, FForm.FileName, 'the file is kept');
+    Chk.IsFalse(FForm.Changed, 'as it was read');
+    Chk.IsTrue(FForm.CanLeave, 'nothing to ask');
+    Chk.AreEqual(IncludeTrailingPathDelimiter(Folder), FForm.Document.BaseFolder, 'forms and images are found beside it');
+
+    FForm.Surface.Select(FForm.Document.Bands[0].Items[0]);
+    FForm.DeleteSelected;
+    Chk.IsTrue(FForm.Changed, 'changed');
+    Chk.IsTrue(FForm.CanUndo, 'and can be taken back');
+
+    Chk.IsTrue(FForm.Save, 'saved to its file, without a dialog');
+    Chk.IsFalse(FForm.Changed, 'nothing left to save');
+    var Again := TReportDocument.Create;
+    try
+      Again.LoadFromFile(FileName);
+      Chk.AreEqual(FForm.Document.Bands[0].Items.Count, Again.Bands[0].Items.Count, 'the file has the change');
+    finally
+      Again.Free;
+    end;
+
+    FForm.Undo;
+    Chk.IsTrue(FForm.Changed, 'a step back is a change too');
+    FForm.Redo;
+    Chk.IsFalse(FForm.Changed, 'and forward again is the saved one');
+  finally
+    TDirectory.Delete(Folder, True);
+  end;
 end;
 
 procedure TReportDesignerTests.PictureOfTheDesigner;
