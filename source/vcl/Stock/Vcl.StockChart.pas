@@ -30,6 +30,8 @@ uses
 
 type
   TStockDrawingEvent = procedure(ASender: TObject; ADrawing: TStockDrawing) of object;
+  /// <summary>체결 하나가 어떻게 들어갔는지: 버림(잘못된 값, 이미 지난 봉의 늦은 체결), 마지막 봉에 더함, 새 봉을 시작함.</summary>
+  TStockTickResult = (strIgnored, strUpdated, strAppended);
   /// <summary>가격선이 옮겨졌을 때. AIndex 는 Scene.PriceLines 의 번호.</summary>
   TStockPriceLineEvent = procedure(ASender: TObject; AIndex: Integer) of object;
 
@@ -57,11 +59,17 @@ type
     FOnDrawn: TStockDrawingEvent;
     FOnViewChanged: TNotifyEvent;
     FMovablePriceLines: Boolean;
+    FShowTickEffect: Boolean;
+    FTickAnimation: Integer;
+    FTickFrameAt: Int64;
     FHeldLine: Integer;
     FIsOverLine: Boolean;
     FPlainCursor: TCursor;
     FOnPriceLineMoved: TStockPriceLineEvent;
     procedure TakeThemeColors;
+    function GetTickEffectMs: Integer;
+    procedure SetTickEffectMs(AValue: Integer);
+    procedure AnimateTicks;
     procedure BarsChanged(ASender: TObject; AChange: TStockBarStoreChange; AFromIndex, AToIndex: Integer);
     procedure IndicatorListChanged(ASender: TObject);
     function GetBars: TStockBars;
@@ -128,8 +136,11 @@ type
     destructor Destroy; override;
 
     /// <summary>체결 하나를 마지막 봉에 더하거나 새 봉을 시작한다.</summary>
-    /// <remarks>봉의 기간은 있는 봉들의 간격이다. 봉이 둘보다 적으면 1분.</remarks>
-    procedure AddTick(ATime: TDateTime; APrice: Double; AVolume: Double = 0);
+    /// <returns>버렸는지, 마지막 봉에 더했는지, 새 봉을 시작했는지.</returns>
+    /// <remarks>봉의 기간은 있는 봉들의 간격이다. 봉이 둘보다 적으면 1분.
+    ///   <para>주의: 지난 봉은 고치지 않는다. 마지막 봉보다 이른 기간의 체결은 버린다 — 빠진 체결은 봉을 다시 받아
+    ///   <c>Bars</c> 에 넣어 고친다. 가격이 0 이하이거나 수가 아니면, 거래량이 음수이면 버린다.</para></remarks>
+    function AddTick(ATime: TDateTime; APrice: Double; AVolume: Double = 0): TStockTickResult;
     /// <summary>마지막 봉 ACount 개를 보인다. 0 이면 모두.</summary>
     procedure ShowLast(ACount: Integer);
 
@@ -226,6 +237,12 @@ type
     property ShowExtremes: Boolean read GetShowExtremes write SetShowExtremes default False;
     /// <summary>매물대 — 보이는 봉의 거래량을 값의 구간별로 모아 가격 영역 왼쪽에 그린다.</summary>
     property ShowVolumeProfile: Boolean read GetShowVolumeProfile write SetShowVolumeProfile default False;
+    /// <summary>AddTick 으로 들어온 체결의 수량을 마지막 봉 옆에 띄울지(기본 켬). 오른 체결은 봉 위로, 내린 체결은 아래로
+    ///   떠오르며 사라진다.</summary>
+    /// <remarks>주의: Windows 의 애니메이션 효과가 꺼져 있으면 띄우지 않는다. 렌코·삼선전환에는 없다.</remarks>
+    property ShowTickEffect: Boolean read FShowTickEffect write FShowTickEffect default True;
+    /// <summary>체결 효과 하나가 보이는 시간(ms). 기본 1200, 300~5000.</summary>
+    property TickEffectMs: Integer read GetTickEffectMs write SetTickEffectMs default 1200;
     /// <summary>가격선을 마우스로 끌어 옮기게 할지(기본 끔). 옮기고 떼면 OnPriceLineMoved 가 난다.</summary>
     /// <remarks>주의: Interactive 가 꺼져 있으면 이것도 듣지 않는다. 선 위에서는 커서가 위아래 화살표로 바뀐다.</remarks>
     property MovablePriceLines: Boolean read FMovablePriceLines write FMovablePriceLines default False;
@@ -283,6 +300,8 @@ implementation
 uses
   System.Lang,
   System.Generics.Collections,
+  Vcl.AnimTypes,
+  Vcl.AnimEngine,
   Vcl.Clipbrd,
   Vcl.Svg,
   Stock.Periods,
@@ -309,6 +328,7 @@ begin
   TabStop := True;
   FInteractive := True;
   FShowCrosshair := True;
+  FShowTickEffect := True;
   FHeldLine := -1;
   FThemeColors := True;
   FScene := TStockScene.Create;
@@ -385,6 +405,12 @@ end;
 
 procedure TStockChart.BarsChanged(ASender: TObject; AChange: TStockBarStoreChange; AFromIndex, AToIndex: Integer);
 begin
+  // 다른 자료다: 앞 종목의 체결은 잊는다
+  if AChange = sbcReset then
+  begin
+    FScene.ClearTickEffects;
+  end;
+
   Invalidate;
 end;
 
@@ -440,12 +466,47 @@ end;
 
 procedure TStockChart.PaintOver(const ACanvas: TCanvasBase; AWidth, AHeight: Single);
 begin
+  FScene.OverAt := GetTickCount64;
   FScene.RenderOver(ACanvas, TRectF.Create(0, 0, AWidth, AHeight));
 end;
 
 function TStockChart.HasOver: Boolean;
 begin
-  Result := FScene.Cross.IsOn;
+  Result := FScene.Cross.IsOn or FScene.HasTickEffects(GetTickCount64);
+end;
+
+function TStockChart.GetTickEffectMs: Integer;
+begin
+  Result := FScene.TickEffectMs;
+end;
+
+procedure TStockChart.SetTickEffectMs(AValue: Integer);
+begin
+  FScene.TickEffectMs := EnsureRange(AValue, 300, 5000);
+end;
+
+procedure TStockChart.AnimateTicks;
+const
+  { 위층을 다시 그리는 간격(ms): 초당 30번이면 넉넉하다 }
+  FRAME = 33;
+begin
+  // 마지막 체결이 사라질 때까지 돈다
+  TAnimEngine.Cancel(FTickAnimation);
+  FTickAnimation := TAnimEngine.Start(Self, FScene.TickEffectMs, ekLinear,
+    procedure(AProgress: Single)
+    begin
+      var LNow := GetTickCount64;
+      if LNow - FTickFrameAt >= FRAME then
+      begin
+        FTickFrameAt := LNow;
+        InvalidateOver;
+      end;
+    end,
+    procedure
+    begin
+      FTickAnimation := 0;
+      InvalidateOver;
+    end, 0, False);
 end;
 
 function TStockChart.NeedsGround: Boolean;
@@ -458,8 +519,14 @@ begin
   Result := FScene.Colors.Background;
 end;
 
-procedure TStockChart.AddTick(ATime: TDateTime; APrice, AVolume: Double);
+function TStockChart.AddTick(ATime: TDateTime; APrice, AVolume: Double): TStockTickResult;
 begin
+  Result := strIgnored;
+  if IsNan(APrice) or IsInfinite(APrice) or IsNan(AVolume) or IsInfinite(AVolume) or (APrice <= 0) or (AVolume < 0) then
+  begin
+    Exit;
+  end;
+
   var LFrame := stfMinute;
   var LCount := 1;
   var LBars := Bars;
@@ -477,8 +544,16 @@ begin
   end;
 
   var LStart := TStockPeriods.StartOf(StockTime(ATime), LFrame, LCount);
-  if (LBars.Count > 0) and (LBars[LBars.Count - 1].Time >= LStart) then
+  // 마지막 봉의 시각이 기간의 처음이 아닐 수 있다(주봉·월봉의 첫 거래일): 같은 잣대로 견준다
+  var LLastStart := if LBars.Count > 0 then TStockPeriods.StartOf(LBars[LBars.Count - 1].Time, LFrame, LCount) else 0;
+  if (LBars.Count > 0) and (LStart < LLastStart) then
   begin
+    Exit;
+  end;
+
+  if (LBars.Count > 0) and (LStart = LLastStart) then
+  begin
+    Result := strUpdated;
     var LBar := LBars[LBars.Count - 1];
     LBar.High := Max(LBar.High, APrice);
     LBar.Low := Min(LBar.Low, APrice);
@@ -488,7 +563,14 @@ begin
   end
   else
   begin
+    Result := strAppended;
     LBars.Append(TStockBar.Make(LStart, APrice, APrice, APrice, APrice, AVolume));
+  end;
+
+  if FShowTickEffect and HandleAllocated and not TAnimEngine.ReducedMotion then
+  begin
+    FScene.NoteTick(APrice, AVolume, GetTickCount64);
+    AnimateTicks;
   end;
 end;
 

@@ -279,7 +279,7 @@ StockChart1.Bars.SetData(Bars);
 | `ShowCrosshair` | The crosshair and values at the mouse |
 | `Colors`, `BarStyle` | The colours of rising and falling bars, the look of the bars |
 | `ShowLast(count)` | Brings the last bars into view |
-| `AddTick(time, price, volume)` | Adds one trade as it happens; the last bar changes, or a new one begins |
+| `AddTick(time, price, volume)` | Adds one trade as it happens; the last bar changes, or a new one begins. A late trade of a bar that has passed and a value that makes no sense (a price of 0 or less, a volume below 0) are left out; the result tells which (`strIgnored`, `strUpdated`, `strAppended`). The volume of the trade rises beside the last bar and fades: above it for a price higher than the trade before, below it for a lower one (`ShowTickEffect` turns it off, `TickEffectMs` sets how long) |
 | `Bars.Append`, `Bars.UpdateLast`, `Bars.UpdateOrInsert` | Add or change a bar |
 | `SettingsToJson`, `LoadSettings` | Save and restore the settings, indicators and drawings; the bars are not included |
 

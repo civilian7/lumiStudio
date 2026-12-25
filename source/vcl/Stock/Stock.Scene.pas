@@ -52,6 +52,27 @@ type
     Color: TColor;
   end;
 
+  /// <summary>방금 들어온 체결 하나 — 수량이 마지막 봉 옆에서 떠오르며 사라진다.</summary>
+  TStockTickEffect = record
+    /// <summary>들어온 때(ms, 부르는 쪽의 시계).</summary>
+    At: Int64;
+    Volume: Double;
+    /// <summary>앞 체결보다 값이 올랐는지(사는 쪽). 같으면 앞 체결의 쪽.</summary>
+    IsUp: Boolean;
+  end;
+
+  /// <summary>체결 효과 하나가 지금 놓일 자리.</summary>
+  TStockTickEffectPlace = record
+    Text: string;
+    /// <summary>글의 가로 가운데와 세로 가운데.</summary>
+    X, Y: Single;
+    /// <summary>봉에서 떨어진 거리(px).</summary>
+    Rise: Single;
+    /// <summary>0(사라짐) ~ 1.</summary>
+    Alpha: Single;
+    IsUp: Boolean;
+  end;
+
   /// <summary>견주는 종목 하나 — 가격 위에 선으로 겹쳐 그린다.</summary>
   TStockCompare = record
     Name: string;
@@ -110,6 +131,11 @@ type
     FProfileRows: Integer;
     FMarks: TArray<TStockMark>;
     FPriceLines: TArray<TStockPriceLine>;
+    FTickEffects: TArray<TStockTickEffect>;
+    FTickEffectMs: Integer;
+    FLastTickPrice: Double;
+    FLastTickUp: Boolean;
+    FOverAt: Int64;
     FCompares: TArray<TStockCompare>;
     procedure AlignCompares;
     function CompareBase(const ACompare: TStockCompare): Integer;
@@ -160,6 +186,21 @@ type
     procedure RenderOver(const ACanvas: TCanvasBase; const AArea: TRectF);
     /// <summary>자료나 지표가 바뀌어 RenderGround 를 다시 해야 하는지.</summary>
     function NeedsGround: Boolean;
+
+    /// <summary>체결 하나를 효과로 적어 둔다. 수량이 0 이하이면 적지 않는다. 한꺼번에 12개까지이고 넘으면 오래된 것부터 버린다.</summary>
+    /// <param name="ANow">지금(ms). RenderOver 에 주는 OverAt 과 같은 시계여야 한다.</param>
+    procedure NoteTick(APrice, AVolume: Double; ANow: Int64);
+    /// <summary>아직 사라지지 않은 체결 효과가 있는지. 다 사라진 것은 치운다.</summary>
+    function HasTickEffects(ANow: Int64): Boolean;
+    /// <summary>체결 효과들이 지금 놓일 자리. 마지막 봉이 보이지 않거나 렌코·삼선전환이면 없다.</summary>
+    /// <remarks>오른 체결은 봉의 고가 위로, 내린 체결은 저가 아래로 22px 을 느려지며 가고(ease-out), 그동안 고르게 흐려진다.
+    ///   같은 쪽의 것끼리는 12px 씩 떨어진다.</remarks>
+    function TickEffectPlaces(ANow: Int64): TArray<TStockTickEffectPlace>;
+    procedure ClearTickEffects;
+    /// <summary>체결 효과 하나가 보이는 시간(ms). 기본 1200, 300~5000.</summary>
+    property TickEffectMs: Integer read FTickEffectMs write FTickEffectMs;
+    /// <summary>RenderOver 가 체결 효과를 그릴 때의 지금(ms).</summary>
+    property OverAt: Int64 read FOverAt write FOverAt;
 
     /// <summary>마지막 봉 ACount 개를 보인다. 0 이면 모두.</summary>
     procedure ShowLast(ACount: Integer);
@@ -303,6 +344,9 @@ begin
   inherited Create;
   FBars := TStockBars.Create;
   FShown := TStockBars.Create;
+  FTickEffectMs := 1200;
+  FLastTickPrice := NaN;
+  FLastTickUp := True;
   FDrawings := TStockDrawings.Create;
   FIndicators := TStockIndicatorManager.Create;
   FHeights := TDictionary<Integer, Single>.Create;
@@ -1798,7 +1842,30 @@ end;
 
 procedure TStockScene.RenderOver(const ACanvas: TCanvasBase; const AArea: TRectF);
 begin
-  if not FCross.IsOn or NeedsGround then
+  if NeedsGround then
+  begin
+    Exit;
+  end;
+
+  // 체결 효과: 떠오르며 흐려지는 수량
+  var LPlaces := TickEffectPlaces(FOverAt);
+  if (LPlaces <> nil) and (Length(FPanes) > 0) then
+  begin
+    ACanvas.PushClip(FPanes[0].Map.Plot);
+    try
+      ACanvas.SetFont(FColors.FontName, FFontSize);
+      for var LPlace in LPlaces do
+      begin
+        var LSize := ACanvas.MeasureText(LPlace.Text);
+        var LInk := Ink(if LPlace.IsUp then FColors.UpColor else FColors.DownColor).WithAlphaF(LPlace.Alpha);
+        ACanvas.DrawText(LPlace.Text, LPlace.X - LSize.Width / 2, LPlace.Y - LSize.Height / 2, LInk);
+      end;
+    finally
+      ACanvas.PopClip;
+    end;
+  end;
+
+  if not FCross.IsOn then
   begin
     Exit;
   end;
@@ -1814,6 +1881,103 @@ begin
   end;
 
   PaintCross(ACanvas, AArea);
+end;
+
+procedure TStockScene.NoteTick(APrice, AVolume: Double; ANow: Int64);
+const
+  MOST = 12;
+begin
+  if IsNan(APrice) then
+  begin
+    Exit;
+  end;
+
+  // 쪽은 수량이 없는 체결도 잇는다
+  if not IsNan(FLastTickPrice) and (APrice <> FLastTickPrice) then
+  begin
+    FLastTickUp := APrice > FLastTickPrice;
+  end;
+
+  FLastTickPrice := APrice;
+  if IsNan(AVolume) or (AVolume <= 0) then
+  begin
+    Exit;
+  end;
+
+  if Length(FTickEffects) >= MOST then
+  begin
+    Delete(FTickEffects, 0, Length(FTickEffects) - MOST + 1);
+  end;
+
+  var LEffect: TStockTickEffect;
+  LEffect.At := ANow;
+  LEffect.Volume := AVolume;
+  LEffect.IsUp := FLastTickUp;
+  FTickEffects := FTickEffects + [LEffect];
+end;
+
+function TStockScene.HasTickEffects(ANow: Int64): Boolean;
+begin
+  var LSpan := EnsureRange(FTickEffectMs, 300, 5000);
+  while (Length(FTickEffects) > 0) and (ANow - FTickEffects[0].At >= LSpan) do
+  begin
+    Delete(FTickEffects, 0, 1);
+  end;
+
+  Result := Length(FTickEffects) > 0;
+end;
+
+procedure TStockScene.ClearTickEffects;
+begin
+  FTickEffects := nil;
+  FLastTickPrice := NaN;
+end;
+
+function TStockScene.TickEffectPlaces(ANow: Int64): TArray<TStockTickEffectPlace>;
+const
+  BASE = 8;
+  TRAVEL = 22;
+  APART = 12;
+begin
+  Result := nil;
+  if (Length(FTickEffects) = 0) or (Length(FPanes) = 0) or (FShown.Count = 0) or (FKind in [sckRenko, sckLineBreak]) then
+  begin
+    Exit;
+  end;
+
+  var LMap := FPanes[0].Map;
+  var LLast := FShown.Count - 1;
+  var LX := LMap.X(LLast);
+  if (LX < LMap.Plot.Left) or (LX > LMap.Plot.Right) then
+  begin
+    Exit;
+  end;
+
+  var LBar := BarAt(LLast);
+  var LSpan := EnsureRange(FTickEffectMs, 300, 5000);
+  // 새것이 봉에 가깝다: 같은 쪽의 앞엣것보다 APART 는 더 멀리
+  var LPrevious: array[Boolean] of Single;
+  LPrevious[False] := -APART;
+  LPrevious[True] := -APART;
+  for var I := High(FTickEffects) downto 0 do
+  begin
+    var LEffect := FTickEffects[I];
+    var LPassed: Single := EnsureRange((ANow - LEffect.At) / LSpan, 0, 1);
+    if LPassed >= 1 then
+    begin
+      Continue;
+    end;
+
+    var LPlace: TStockTickEffectPlace;
+    LPlace.Rise := Max(BASE + TRAVEL * (1 - Sqr(1 - LPassed)), LPrevious[LEffect.IsUp] + APART);
+    LPrevious[LEffect.IsUp] := LPlace.Rise;
+    LPlace.Alpha := 1 - LPassed;
+    LPlace.IsUp := LEffect.IsUp;
+    LPlace.Text := FormatFloat('#,##0.########', LEffect.Volume);
+    LPlace.X := LX;
+    LPlace.Y := if LEffect.IsUp then LMap.Y(LBar.High) - LPlace.Rise else LMap.Y(LBar.Low) + LPlace.Rise;
+    Result := Result + [LPlace];
+  end;
 end;
 
 procedure TStockScene.RenderGround(const ACanvas: TCanvasBase; const AArea: TRectF);
