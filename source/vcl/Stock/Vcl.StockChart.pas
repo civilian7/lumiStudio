@@ -8,6 +8,7 @@ uses
   System.Types,
   System.Classes,
   System.SysUtils,
+  System.Math,
   Winapi.Windows,
   Winapi.Messages,
   Vcl.Controls,
@@ -71,6 +72,12 @@ type
     procedure SetLogScale(AValue: Boolean);
     function GetShowVolume: Boolean;
     procedure SetShowVolume(AValue: Boolean);
+    function GetShowExtremes: Boolean;
+    procedure SetShowExtremes(AValue: Boolean);
+    function GetShowVolumeProfile: Boolean;
+    procedure SetShowVolumeProfile(AValue: Boolean);
+    function GetProfileRows: Integer;
+    procedure SetProfileRows(AValue: Integer);
     function GetBoxSize: Double;
     procedure SetBoxSize(AValue: Double);
     function IsBoxSizeStored: Boolean;
@@ -127,6 +134,14 @@ type
     procedure DeleteSelected;
     /// <summary>지표나 그린 것의 값을 고친 뒤에 부른다.</summary>
     procedure Changed;
+    /// <summary>봉에 표시를 붙인다 — 산 자리(위를 가리키는 세모), 판 자리(아래를 가리키는 세모), 메모(점).</summary>
+    /// <param name="ATime">봉의 시각(yyyymmddhhnnss).</param>
+    /// <param name="APrice">표시가 가리키는 값. 주지 않으면 봉의 저가(산 자리)나 고가.</param>
+    procedure AddMark(ATime: Int64; AKind: TStockMarkKind; const AText: string = ''; APrice: Double = NaN);
+    procedure ClearMarks;
+    /// <summary>값 하나를 가로지르는 선(매입가·목표가 따위)을 더한다. 이름은 왼쪽에, 값은 값축에 적힌다.</summary>
+    procedure AddPriceLine(APrice: Double; const AText: string = ''; AColor: TColor = clNone);
+    procedure ClearPriceLines;
 
     /// <summary>설정, 지표, 그린 것을 JSON 으로. 봉은 들지 않는다.</summary>
     function SettingsToJson: string;
@@ -197,6 +212,12 @@ type
     property FrameCount: Integer read GetFrameCount write SetFrameCount default 1;
     property LogScale: Boolean read GetLogScale write SetLogScale default False;
     property ShowVolume: Boolean read GetShowVolume write SetShowVolume default True;
+    /// <summary>보이는 봉의 최고가와 최저가에 이름표를 단다.</summary>
+    property ShowExtremes: Boolean read GetShowExtremes write SetShowExtremes default False;
+    /// <summary>매물대 — 보이는 봉의 거래량을 값의 구간별로 모아 가격 영역 왼쪽에 그린다.</summary>
+    property ShowVolumeProfile: Boolean read GetShowVolumeProfile write SetShowVolumeProfile default False;
+    /// <summary>매물대의 구간 수(2~200).</summary>
+    property ProfileRows: Integer read GetProfileRows write SetProfileRows default 24;
     /// <summary>렌코 벽돌의 크기. 0 이면 봉의 평균 폭에서 정한다.</summary>
     property BoxSize: Double read GetBoxSize write SetBoxSize stored IsBoxSizeStored;
     /// <summary>값의 형식. 비면 봉의 값에서 정한다.</summary>
@@ -245,7 +266,6 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Math,
   System.Lang,
   System.Generics.Collections,
   Vcl.Clipbrd,
@@ -906,6 +926,63 @@ end;
 procedure TStockChart.SetShowVolume(AValue: Boolean);
 begin
   FScene.ShowVolume := AValue;
+  Invalidate;
+end;
+
+function TStockChart.GetShowExtremes: Boolean;
+begin
+  Result := FScene.ShowExtremes;
+end;
+
+procedure TStockChart.SetShowExtremes(AValue: Boolean);
+begin
+  FScene.ShowExtremes := AValue;
+  Changed;
+end;
+
+function TStockChart.GetShowVolumeProfile: Boolean;
+begin
+  Result := FScene.ShowProfile;
+end;
+
+procedure TStockChart.SetShowVolumeProfile(AValue: Boolean);
+begin
+  FScene.ShowProfile := AValue;
+  Changed;
+end;
+
+function TStockChart.GetProfileRows: Integer;
+begin
+  Result := FScene.ProfileRows;
+end;
+
+procedure TStockChart.SetProfileRows(AValue: Integer);
+begin
+  FScene.ProfileRows := EnsureRange(AValue, 2, 200);
+  Changed;
+end;
+
+procedure TStockChart.AddMark(ATime: Int64; AKind: TStockMarkKind; const AText: string; APrice: Double);
+begin
+  FScene.AddMark(ATime, AKind, AText, APrice);
+  Invalidate;
+end;
+
+procedure TStockChart.ClearMarks;
+begin
+  FScene.ClearMarks;
+  Invalidate;
+end;
+
+procedure TStockChart.AddPriceLine(APrice: Double; const AText: string; AColor: TColor);
+begin
+  FScene.AddPriceLine(APrice, AText, AColor);
+  Invalidate;
+end;
+
+procedure TStockChart.ClearPriceLines;
+begin
+  FScene.ClearPriceLines;
   Invalidate;
 end;
 

@@ -274,6 +274,21 @@ StockChart1.IndicatorList.Add('MACD');
 
 자주 쓰는 이름은 `PriceMA`, `SMA`, `EMA`, `BollingerBands`, `Envelope`, `Ichimoku`, `VWAP`, `PSAR`, `Supertrend`, `RSI`, `MACD`, `Stochastic`, `CCI`, `WilliamsR`, `ROC`, `Momentum`, `ATR`, `ADX`, `DMI`, `OBV`, `MFI`, `CMF`, `Disparity`, `PsychLine`, `VR`입니다. 이를 포함해 백여 가지가 있고, 전체는 `Stock.Indicators.pas`의 등록 목록에 있습니다. 코드로 다루려면 `Indicators`를 씁니다.
 
+### 매물대, 최고·최저, 표시와 가격선
+
+```pascal
+Stock.ShowVolumeProfile := True;   // 매물대: 보이는 봉의 거래량을 가격 구간별로
+Stock.ProfileRows := 30;           // 구간 수(기본 24)
+Stock.ShowExtremes := True;        // 보이는 구간의 최고가와 최저가에 이름표
+
+Stock.AddMark(20251121000000, smkBuy, '매수');            // 봉의 저가 아래에 위를 가리키는 세모
+Stock.AddMark(20251203000000, smkSell, '매도', 93500);    // 값을 주면 그 값에
+Stock.AddPriceLine(84740, '매입가');
+Stock.AddPriceLine(101688, '목표가', clRed);
+```
+
+매물대와 최고·최저는 보이는 봉으로 셉니다. 화면을 옮기거나 키우면 함께 바뀝니다. 최고·최저 이름표의 괄호 안은 그 값에서 마지막 종가까지의 등락률입니다. 표시의 종류는 `smkBuy`, `smkSell`, `smkNote`이고 `Stock.Scene`에 있습니다. 가격선은 값축의 범위를 바꾸지 않으므로 보이는 봉의 범위를 벗어난 선은 나타나지 않습니다. `ClearMarks`와 `ClearPriceLines`로 지우며, 넷 다 `SettingsToJson`에 함께 담깁니다.
+
 ### 그리기 도구
 
 사용자가 도구를 놓게 하려면 `StartDrawing`을 부릅니다. 사용자가 필요한 수만큼 점을 누르면 도구가 놓이고 `OnDrawn`이 납니다.

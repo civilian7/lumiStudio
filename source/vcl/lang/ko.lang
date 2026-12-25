@@ -4272,6 +4272,8 @@ Stock.Indicators.SStockMaAlignment=MA 정배열/역배열
 Stock.Indicators.SStockTimeDisparity=시간이격도
 Stock.Scene.SStockVolume=거래량
 Stock.Scene.SStockBarFmt=시 %s  고 %s  저 %s  종 %s
+Stock.Scene.SStockHighest=최고
+Stock.Scene.SStockLowest=최저
 Vcl.StockChart.SStockChartName=주식 차트
 Vcl.StockChart.SStockLastBarFmt=%s 시가 %s, 고가 %s, 저가 %s, 종가 %s
 

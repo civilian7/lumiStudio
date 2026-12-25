@@ -274,6 +274,21 @@ StockChart1.IndicatorList.Add('MACD');
 
 Names used often: `PriceMA`, `SMA`, `EMA`, `BollingerBands`, `Envelope`, `Ichimoku`, `VWAP`, `PSAR`, `Supertrend`, `RSI`, `MACD`, `Stochastic`, `CCI`, `WilliamsR`, `ROC`, `Momentum`, `ATR`, `ADX`, `DMI`, `OBV`, `MFI`, `CMF`, `Disparity`, `PsychLine`, `VR`. There are more than a hundred in all; the whole list is where they are registered in `Stock.Indicators.pas`. In code, use `Indicators`.
 
+### Volume profile, extremes, marks and price lines
+
+```pascal
+Stock.ShowVolumeProfile := True;   // the volume of the bars in sight, gathered by price
+Stock.ProfileRows := 30;           // number of rows (24 by default)
+Stock.ShowExtremes := True;        // labels at the highest and the lowest price in sight
+
+Stock.AddMark(20251121000000, smkBuy, 'buy');             // a triangle pointing up, under the bar's low
+Stock.AddMark(20251203000000, smkSell, 'sell', 93500);    // at the price, when one is given
+Stock.AddPriceLine(84740, 'my price');
+Stock.AddPriceLine(101688, 'target', clRed);
+```
+
+The profile and the extremes are counted from the bars in sight, so they change as the view is moved or zoomed. The percentage in an extreme's label is the change from that price to the last close. The kinds of marks are `smkBuy`, `smkSell` and `smkNote`, declared in `Stock.Scene`. A price line does not widen the price axis: a line outside the range of the bars in sight is not shown. `ClearMarks` and `ClearPriceLines` remove them, and all four are kept by `SettingsToJson`.
+
 ### Drawing tools
 
 Call `StartDrawing` to have the user put down a tool. Once the user has clicked as many points as it needs, the tool is placed and `OnDrawn` fires.
