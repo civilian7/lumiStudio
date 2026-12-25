@@ -1,0 +1,117 @@
+program ReportBarcodeCheck;
+
+{ A report's barcodes in a program without a screen (Reporting.Barcode over the barcode package): no Vcl unit is
+  used here. Needs lumibarcode.dll beside it or on the path. Prints one "ok ..." or "FAIL ..." line per check; the
+  exit code is the number of failures. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  Reporting.Data,
+  Reporting.Model,
+  Reporting.Pages,
+  Reporting.Engine,
+  Reporting.Pdf,
+  Reporting.Barcode;
+{$ENDREGION}
+
+var
+  Failures: Integer = 0;
+
+procedure Check(const ACaption: string; APassed: Boolean; const ADetail: string = '');
+begin
+  if APassed then
+    WriteLn('ok   ', ACaption)
+  else
+  begin
+    Inc(Failures);
+    WriteLn('FAIL ', ACaption, if ADetail = '' then '' else ': ' + ADetail.Replace(#10, '\n'));
+  end;
+end;
+
+function Run(const ATemplate: string): TReportPages;
+begin
+  var Document := TReportDocument.Create;
+  var Rows := TReportData.Create;
+  try
+    Document.LoadFromText(ATemplate.Replace('''', '"'));
+    Rows.AddJson('{"t":[{"code":"8801234567893"}]}');
+    var Engine := TReportEngine.Create(Document, Rows);
+    try
+      Result := Engine.Run;
+    finally
+      Engine.Free;
+    end;
+  finally
+    Rows.Free;
+    Document.Free;
+  end;
+end;
+
+function BarsOf(APages: TReportPages; out AMark: TReportMark): Integer;
+begin
+  Result := 0;
+  for var Mark in APages[0].Marks do
+    if Mark.Kind = rmBars then
+    begin
+      Inc(Result);
+      AMark := Mark;
+    end;
+end;
+
+const
+  Template = '{''report'':1,''bands'':[{''type'':''data'',''table'':''t'',''height'':40,''items'':[' +
+    '{''type'':''barcode'',''left'':10,''top'':5,''width'':%d,''height'':30,''symbology'':''%s'',''text'':''[code]''}]}]}';
+
+begin
+  try
+    var Mark: TReportMark;
+    var Pages := Run(Format(Template, [60, 'ean13']));
+    try
+      Check('a barcode is drawn without a screen', BarsOf(Pages, Mark) = 1, Pages.Warnings.Text);
+      Check('with its bars', Length(Mark.Bars) > 20, IntToStr(Length(Mark.Bars)));
+      Check('and no warning', Pages.Warnings.Count = 0, Pages.Warnings.Text);
+
+      var Stream := TMemoryStream.Create;
+      try
+        TReportPdf.SaveToStream(Pages, Stream);
+        Check('the PDF is written', Stream.Size > 1000, IntToStr(Stream.Size));
+      finally
+        Stream.Free;
+      end;
+    finally
+      Pages.Free;
+    end;
+
+    Pages := Run(Format(Template, [30, 'qrcode']));
+    try
+      Check('a QR code too', (BarsOf(Pages, Mark) = 1) and (Length(Mark.Bars) > 20));
+      Check('square', Abs(Mark.Bounds.Width - Mark.Bounds.Height) < 0.01);
+    finally
+      Pages.Free;
+    end;
+
+    Pages := Run(Format(Template, [30, 'nothing']));
+    try
+      Check('a symbology that is not one is a warning, not bars', (BarsOf(Pages, Mark) = 0) and
+        (Pages.Warnings.Count = 1), Pages.Warnings.Text);
+    finally
+      Pages.Free;
+    end;
+  except
+    on Error: Exception do
+    begin
+      Inc(Failures);
+      WriteLn('FAIL ', Error.ClassName, ': ', Error.Message);
+    end;
+  end;
+
+  if Failures = 0 then
+    WriteLn('PASS')
+  else
+    WriteLn(Failures, ' FAILED');
+  ExitCode := Failures;
+end.

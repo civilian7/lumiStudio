@@ -1,0 +1,21 @@
+package reportbarcode;
+
+{ A report's barcodes (Reporting.Barcode), over report and barcode (lumibarcode.dll). A package of its own, so that
+  report itself needs no native library: a program that uses Reporting.Barcode draws the barcode items of its
+  templates, with or without a screen; one that does not leaves them out with a warning. Vcl.Report uses it. No
+  screen. Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  dbrtl,
+  report,
+  barcode;
+
+contains
+  Reporting.Barcode;
+
+end.

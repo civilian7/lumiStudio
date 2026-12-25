@@ -34,6 +34,7 @@ uses
 type
   { the rows to design and preview with; the caller frees them }
   TReportDataLoader = reference to function(ADocument: TReportDocument): TReportData;
+  TReportDesignerMessage = procedure(ASender: TObject; const AText: string; AIsProblem: Boolean) of object;
 
   TReportDragMode = (dmNone, dmMove, dmResize, dmBandHeight, dmRubber, dmInsert, dmColumnEdge,
     dmRowEdge);
@@ -159,6 +160,13 @@ type
     FUndo: TList<string>;
     FRedo: TList<string>;
     FFilling: Boolean;
+    FFileName: string;
+    FHosted: Boolean;
+    FOnChange: TNotifyEvent;
+    FOnMessage: TReportDesignerMessage;
+    procedure Changing;
+    procedure SetPartsVisible(AValue: Boolean);
+    function GetPartsVisible: Boolean;
     procedure BuildControls;
     procedure BuildToolBar;
     procedure BuildMenu;
@@ -223,6 +231,29 @@ type
     procedure PreviewTemplate;
     procedure OpenFile;
     procedure SaveFile;
+    { In a window of the application's own (a program that is a designer): the sheet, the fields, the structure and
+      the properties go into the four places given, and this form is never shown. The application has the menus and
+      the bars, and calls the designer's methods; a key of the sheet it passes to HandleKey }
+    procedure Embed(ASheet, AFields, AStructure, AProperties: TWinControl);
+    { of an embedded designer: one of several documents shows its parts }
+    property PartsVisible: Boolean read GetPartsVisible write SetPartsVisible;
+    procedure HandleKey(var AKey: Word; AShift: TShiftState);
+    function CanUndo: Boolean;
+    function CanRedo: Boolean;
+    { the template or what is saved of it changed, or another file }
+    property OnChange: TNotifyEvent read FOnChange write FOnChange;
+    { what the designer has to say (a check's findings, a preview's warnings, an error); without it, a message box }
+    property OnMessage: TReportDesignerMessage read FOnMessage write FOnMessage;
+    { the file that is open; empty: a new template }
+    property FileName: string read FFileName;
+    procedure LoadFile(const AFileName: string);
+    { False: not saved (the dialog closed) }
+    function Save: Boolean;
+    function SaveAs: Boolean;
+    { True: nothing changed, saved, or the reader lets the changes go }
+    function CanLeave: Boolean;
+    { a JSON file becomes the template's sampleData: the fields to design with }
+    procedure LoadSampleData;
     function TemplateText: string;
     { since Open }
     function Changed: Boolean;
@@ -237,6 +268,9 @@ function EditReportTemplate(var ATemplate: string; const ALoader: TReportDataLoa
   const AFolder: string = ''): Boolean;
 { the report's own template, with its data }
 function DesignReport(AReport: TReport): Boolean;
+
+{ the band kind's name in the language of the program }
+function BandCaption(AKind: TReportBandKind): string;
 
 implementation
 
@@ -282,6 +316,9 @@ resourcestring
   SDesignerCrossTab = '교차표';
   SDesignerChart = '차트';
   SDesignerForm = '공통 서식';
+  SDesignerSampleData = '예시 데이터 불러오기';
+  SDesignerJsonFilter = 'JSON (*.json)|*.json|모든 파일 (*.*)|*.*';
+  SDesignerSaveChanges = '바꾼 내용을 저장할까요?';
   SDesignerTable = '표';
   SDesignerMerge = '셀 병합';
   SDesignerSplit = '셀 나누기';
@@ -1622,6 +1659,7 @@ begin
 
   Bar.AddButton('file-open', OpenFile).Hint := SRes(@SDesignerOpen);
   Bar.AddButton('file-saveas', SaveFile).Hint := SRes(@SDesignerSave);
+  Bar.AddButton('database-add', LoadSampleData).Hint := SRes(@SDesignerSampleData);
   Bar.AddSeparator;
   Bar.AddButton('undo', Undo).Hint := SRes(@SDesignerUndo);
   Bar.AddButton('redo', Redo).Hint := SRes(@SDesignerRedo);
@@ -1717,7 +1755,10 @@ end;
 
 procedure TReportDesignerForm.ShowProblem(const AText: string);
 begin
-  TMessageDialog.Error(AText);
+  if Assigned(FOnMessage) then
+    FOnMessage(Self, AText, True)
+  else
+    TMessageDialog.Error(AText);
 end;
 
 procedure TReportDesignerForm.LoadData;
@@ -1857,6 +1898,7 @@ begin
   FRedo.Clear;
   FCurrent := Text;
   FillStructure;
+  Changing;
 end;
 
 procedure TReportDesignerForm.SurfaceModified(ASender: TObject);
@@ -1964,6 +2006,7 @@ begin
     FSurface.Selected.Add(FDocument);
   SurfaceSelect(nil);
   FSurface.Invalidate;
+  Changing;
 end;
 
 procedure TReportDesignerForm.Undo;
@@ -2569,7 +2612,9 @@ begin
   var Issues := TReportIssues.Create;
   try
     FDocument.Validate(Issues, if FData.Tables.Count > 0 then FData else nil);
-    if Issues.Count = 0 then
+    if Assigned(FOnMessage) then
+      FOnMessage(Self, if Issues.Count = 0 then SRes(@SDesignerValid) else Issues.ToText, Issues.Count > 0)
+    else if Issues.Count = 0 then
       TMessageDialog.Info(SRes(@SDesignerValid))
     else
       TMessageDialog.Warning(Issues.ToText);
@@ -2588,7 +2633,9 @@ begin
     finally
       Engine.Free;
     end;
-    if Pages.Warnings.Count > 0 then
+    if Assigned(FOnMessage) then
+      FOnMessage(Self, Pages.Warnings.Text, Pages.Warnings.Count > 0)
+    else if Pages.Warnings.Count > 0 then
       TMessageDialog.Warning(Pages.Warnings.Text);
     PreviewReportPages(Pages);
   except
@@ -2597,6 +2644,116 @@ begin
       ShowProblem(Error.Message);
   end;
   Pages.Free;
+end;
+
+procedure TReportDesignerForm.Changing;
+begin
+  if Assigned(FOnChange) then
+    FOnChange(Self);
+end;
+
+procedure TReportDesignerForm.Embed(ASheet, AFields, AStructure, AProperties: TWinControl);
+begin
+  FHosted := True;
+  FSurface.Parent := ASheet;
+  FFields.Parent := AFields;
+  FStructure.Parent := AStructure;
+  FInspector.Parent := AProperties;
+  for var Part in [TControl(FSurface), FFields, FStructure, FInspector] do
+    Part.Align := alClient;
+end;
+
+function TReportDesignerForm.GetPartsVisible: Boolean;
+begin
+  Result := FSurface.Visible;
+end;
+
+procedure TReportDesignerForm.SetPartsVisible(AValue: Boolean);
+begin
+  for var Part in [TControl(FSurface), FFields, FStructure, FInspector] do
+    Part.Visible := AValue;
+end;
+
+function TReportDesignerForm.CanUndo: Boolean;
+begin
+  Result := FUndo.Count > 0;
+end;
+
+function TReportDesignerForm.CanRedo: Boolean;
+begin
+  Result := FRedo.Count > 0;
+end;
+
+function TReportDesignerForm.CanLeave: Boolean;
+begin
+  if not Changed then
+    Exit(True);
+  case TMessageDialog.YesNoCancel(SRes(@SDesignerSaveChanges)) of
+    mrYes: Result := Save;
+    mrNo: Result := True;
+  else
+    Result := False;
+  end;
+end;
+
+procedure TReportDesignerForm.LoadFile(const AFileName: string);
+begin
+  var Full := ExpandFileName(AFileName);
+  var Text := TFile.ReadAllText(Full, TEncoding.UTF8);
+  FDocument.BaseFolder := ExtractFilePath(Full);
+  FFileName := Full;
+  Open(Text, FLoader);
+  Changing;
+end;
+
+function TReportDesignerForm.Save: Boolean;
+begin
+  if FFileName = '' then
+    Exit(SaveAs);
+  Commit;
+  FDocument.SaveToFile(FFileName);
+  FOpened := FCurrent;
+  Changing;
+  Result := True;
+end;
+
+function TReportDesignerForm.SaveAs: Boolean;
+begin
+  var Dialog := TSaveDialog.Create(Self);
+  try
+    Dialog.Filter := SRes(@SDesignerFilter);
+    Dialog.DefaultExt := Copy(ReportFileExtension, 2, MaxInt);
+    Dialog.FileName := FFileName;
+    Result := Dialog.Execute;
+    if not Result then
+      Exit;
+    FFileName := ExpandFileName(Dialog.FileName);
+    FDocument.BaseFolder := ExtractFilePath(FFileName);
+    Result := Save;
+  finally
+    Dialog.Free;
+  end;
+end;
+
+procedure TReportDesignerForm.LoadSampleData;
+begin
+  var Dialog := TOpenDialog.Create(Self);
+  try
+    Dialog.Filter := SRes(@SDesignerJsonFilter);
+    if not Dialog.Execute then
+      Exit;
+    try
+      FDocument.SetSampleData(TFile.ReadAllText(Dialog.FileName, TEncoding.UTF8));
+      Commit;
+      LoadData;
+      FillFields;
+    except
+      on Error: Exception do
+        ShowProblem(Error.Message);
+    end;
+  finally
+    Dialog.Free;
+  end;
 end;
 
 procedure TReportDesignerForm.OpenFile;
@@ -2643,6 +2800,11 @@ begin
 end;
 
 procedure TReportDesignerForm.FormKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
+begin
+  HandleKey(AKey, AShift);
+end;
+
+procedure TReportDesignerForm.HandleKey(var AKey: Word; AShift: TShiftState);
 begin
   { the keys of the sheet; an edit box of the inspector keeps its own }
   if not FSurface.Focused then
@@ -2709,7 +2871,7 @@ begin
 end;
 
 var
-  ReportDesignerResStrings: array[0..68] of TResStringItem;
+  ReportDesignerResStrings: array[0..71] of TResStringItem;
 
 initialization
   ReportDesignerResStrings[0].Res := @SDesignerCaption; ReportDesignerResStrings[0].Name := 'SDesignerCaption';
@@ -2781,6 +2943,9 @@ initialization
   ReportDesignerResStrings[66].Res := @SDesignerFields; ReportDesignerResStrings[66].Name := 'SDesignerFields';
   ReportDesignerResStrings[67].Res := @SDesignerChart; ReportDesignerResStrings[67].Name := 'SDesignerChart';
   ReportDesignerResStrings[68].Res := @SDesignerForm; ReportDesignerResStrings[68].Name := 'SDesignerForm';
+  ReportDesignerResStrings[69].Res := @SDesignerSampleData; ReportDesignerResStrings[69].Name := 'SDesignerSampleData';
+  ReportDesignerResStrings[70].Res := @SDesignerJsonFilter; ReportDesignerResStrings[70].Name := 'SDesignerJsonFilter';
+  ReportDesignerResStrings[71].Res := @SDesignerSaveChanges; ReportDesignerResStrings[71].Name := 'SDesignerSaveChanges';
   RegisterLangStrings('Vcl.ReportDesigner', ReportDesignerResStrings);
 
 finalization

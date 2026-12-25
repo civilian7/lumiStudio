@@ -21,8 +21,8 @@ uses
   System.UITypes,
   Vcl.WinControls,
   Vcl.Graphics,
-  Vcl.Barcode.Types,
-  Vcl.Barcode.Options,
+  System.Barcode.Types,
+  System.Barcode.Options,
   Vcl.Controls,
   Vcl.Canvas,
   Vcl.Direct2D,
@@ -409,7 +409,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math,
-  Vcl.Barcode.Engine,
+  System.Barcode.Engine,
   Vcl.BitmapRaster,   { RasterizeGraphic — 옮길 수 없는 GDI 가 모여 있는 자리 }
   System.Lang,
   System.Log,

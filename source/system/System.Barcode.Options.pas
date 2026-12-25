@@ -18,14 +18,14 @@
 ///   <para>각 레코드는 <c>Create</c> 로 만들고 <c>ToOptions</c> 로 엔진 옵션을 얻는다.
 ///   <c>ToOptions</c> 는 <b>지정하지 않은 값을 건드리지 않는다</b> — 기본은 zint 자동이다.</para>
 /// </remarks>
-unit Vcl.Barcode.Options;
+unit System.Barcode.Options;
 
 interface
 
 {$REGION 'uses'}
 uses
   System.Classes,
-  Vcl.Barcode.Types;
+  System.Barcode.Types;
 {$ENDREGION}
 
 type
