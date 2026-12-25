@@ -694,6 +694,27 @@ begin
           if LumiMysql_ColumnIsNull(LStmt, I) = 1 then
             LRow[I] := NULL_MARKER
           else
+          if LumiMysql_ColumnType(LStmt, I) = LumiMysql_BLOB then
+          begin
+            { 바이너리 열은 바이트로(파라미터가 없는 조회와 같은 길): 글로만 읽어 AsBytes 가 비거나 틀렸다 }
+            var LBlobPtr := LumiMysql_ColumnBlob(LStmt, I);
+            var LBlobSize := LumiMysql_ColumnBytes(LStmt, I);
+            if (LBlobPtr <> nil) and (LBlobSize > 0) then
+            begin
+              LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(LBlobSize)]);
+              var LBlob := Default(TSqlBlobData);
+              LBlob.Row := Result.Rows.Count;
+              LBlob.Col := I;
+              LBlob.Size := LBlobSize;
+              LBlob.SourceColumn := LCols[I].Name;
+              SetLength(LBlob.Data, LBlobSize);
+              Move(LBlobPtr^, LBlob.Data[0], LBlobSize);
+              Result.BlobList.Add(LBlob);
+            end
+            else
+              LRow[I] := '(BLOB)';
+          end
+          else
           begin
             LText := LumiMysql_ColumnText(LStmt, I);
             if LText <> nil then
