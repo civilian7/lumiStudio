@@ -91,10 +91,24 @@ type
 
   TReportFunction = reference to function(const AArguments: TArray<Variant>): Variant;
 
+  { what a function is for: a designer lists them by it }
+  TReportFunctionKind = (fkLogic, fkNumber, fkText, fkDate, fkFormat, fkConvert, fkTotal, fkOther);
+
+  TReportFunctionInfo = record
+    Name: string;
+    { as it is called: ROUND(number, digits); the name with () when none was given }
+    Signature: string;
+    Kind: TReportFunctionKind;
+  end;
+
 { A function of the application's own; one of the same name is replaced }
 procedure RegisterReportFunction(const AName: string; AMinArguments, AMaxArguments: Integer;
-  const AFunction: TReportFunction);
+  const AFunction: TReportFunction; AKind: TReportFunctionKind = fkOther; const ASignature: string = '');
 function ReportFunctionNames: TArray<string>;
+{ all of them with the totals, by kind and then by name }
+function ReportFunctions: TArray<TReportFunctionInfo>;
+{ a date of a date, or of a text that is one (ISO first) }
+function ReportDateOf(const AValue: Variant): TDateTime;
 
 { "#,##0.00", "yyyy-mm-dd" by the value's type; without a format the value as it is }
 function FormatReportValue(const AValue: Variant; const AFormat: string): string;
@@ -113,9 +127,11 @@ implementation
 uses
   System.Lang,
   System.Variants,
+  System.Generics.Defaults,
   System.Math,
   System.DateUtils,
-  System.Character;
+  System.Character,
+  Reporting.Functions;
 {$ENDREGION}
 
 resourcestring
@@ -133,6 +149,8 @@ type
     MinArguments: Integer;
     MaxArguments: Integer;
     Body: TReportFunction;
+    Kind: TReportFunctionKind;
+    Signature: string;
   end;
 
   TTokenKind = (tkEnd, tkNumber, tkText, tkName, tkSymbol);
@@ -334,7 +352,7 @@ end;
 
 {$REGION 'functions'}
 procedure RegisterReportFunction(const AName: string; AMinArguments, AMaxArguments: Integer;
-  const AFunction: TReportFunction);
+  const AFunction: TReportFunction; AKind: TReportFunctionKind; const ASignature: string);
 begin
   if Functions = nil then
     Functions := TDictionary<string, TFunctionEntry>.Create;
@@ -343,13 +361,17 @@ begin
   Entry.MinArguments := AMinArguments;
   Entry.MaxArguments := AMaxArguments;
   Entry.Body := AFunction;
+  Entry.Kind := AKind;
   var Key := UpperCase(AName);
   { a copy: the literal may live in a package that is unloaded before this one }
   UniqueString(Key);
+  Entry.Signature := if ASignature = '' then Key + '()' else ASignature;
+  UniqueString(Entry.Signature);
   Functions.AddOrSetValue(Key, Entry);
 end;
 
 procedure RegisterStandardFunctions; forward;
+function DateArgument(const AValue: Variant): TDateTime; forward;
 
 procedure NeedFunctions;
 begin
@@ -364,6 +386,43 @@ begin
   Result := Functions.Keys.ToArray;
   TArray.Sort<string>(Result);
   Result := Result + ['SUM', 'AVG', 'MIN', 'MAX', 'COUNT'];
+end;
+
+function ReportFunctions: TArray<TReportFunctionInfo>;
+const
+  Totals: array[0..4] of string = ('SUM(expression)', 'AVG(expression)', 'MIN(expression)', 'MAX(expression)',
+    'COUNT()');
+begin
+  NeedFunctions;
+  Result := nil;
+  for var Pair in Functions do
+  begin
+    var Info: TReportFunctionInfo;
+    Info.Name := Pair.Key;
+    Info.Signature := Pair.Value.Signature;
+    Info.Kind := Pair.Value.Kind;
+    Result := Result + [Info];
+  end;
+  for var Total in Totals do
+  begin
+    var Info: TReportFunctionInfo;
+    Info.Name := Copy(Total, 1, Pos('(', Total) - 1);
+    Info.Signature := Total;
+    Info.Kind := fkTotal;
+    Result := Result + [Info];
+  end;
+  TArray.Sort<TReportFunctionInfo>(Result, TComparer<TReportFunctionInfo>.Construct(
+    function(const ALeft, ARight: TReportFunctionInfo): Integer
+    begin
+      Result := Ord(ALeft.Kind) - Ord(ARight.Kind);
+      if Result = 0 then
+        Result := CompareStr(ALeft.Name, ARight.Name);
+    end));
+end;
+
+function ReportDateOf(const AValue: Variant): TDateTime;
+begin
+  Result := DateArgument(AValue);
 end;
 
 function DateArgument(const AValue: Variant): TDateTime;
@@ -400,27 +459,27 @@ begin
     function(const A: TArray<Variant>): Variant
     begin
       Result := if ReportValueIsTrue(A[0]) then A[1] else A[2];
-    end);
+    end, fkLogic, 'IF(condition, then, else)');
   RegisterReportFunction('IIF', 3, 3,
     function(const A: TArray<Variant>): Variant
     begin
       Result := if ReportValueIsTrue(A[0]) then A[1] else A[2];
-    end);
+    end, fkLogic, 'IIF(condition, then, else)');
   RegisterReportFunction('ISNULL', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
       Result := ReportValueIsNull(A[0]);
-    end);
+    end, fkLogic, 'ISNULL(value)');
   RegisterReportFunction('NVL', 2, 2,
     function(const A: TArray<Variant>): Variant
     begin
       Result := if ReportValueIsNull(A[0]) then A[1] else A[0];
-    end);
+    end, fkLogic, 'NVL(value, default)');
   RegisterReportFunction('FORMAT', 2, 2,
     function(const A: TArray<Variant>): Variant
     begin
       Result := FormatReportValue(A[0], VarToStr(A[1]));
-    end);
+    end, fkFormat, 'FORMAT(value, format)');
 
   { numbers }
   RegisterReportFunction('ABS', 1, 1,
@@ -428,62 +487,62 @@ begin
     begin
       var Number := ReportNumberOf(A[0]);
       Result := if ReportValueIsNull(Number) then Null else (if Number < 0 then -Number else Number);
-    end);
+    end, fkNumber, 'ABS(number)');
   RegisterReportFunction('ROUND', 1, 2,
     function(const A: TArray<Variant>): Variant
     begin
       if ReportValueIsNull(A[0]) then
         Exit(Null);
       Result := RoundHalfUp(Double(ReportNumberOf(A[0])), if Length(A) > 1 then Integer(A[1]) else 0);
-    end);
+    end, fkNumber, 'ROUND(number, digits)');
   RegisterReportFunction('TRUNC', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
       Result := if ReportValueIsNull(A[0]) then Null else Variant(Trunc(Double(ReportNumberOf(A[0]))));
-    end);
+    end, fkNumber, 'TRUNC(number)');
   RegisterReportFunction('KOREAN', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
       Result := if ReportValueIsNull(A[0]) then '' else NumberInKorean(Trunc(Double(ReportNumberOf(A[0]))));
-    end);
+    end, fkConvert, 'KOREAN(number)');
 
   { text }
   RegisterReportFunction('UPPER', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
       Result := VarToStr(A[0]).ToUpper;
-    end);
+    end, fkText, 'UPPER(text)');
   RegisterReportFunction('LOWER', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
       Result := VarToStr(A[0]).ToLower;
-    end);
+    end, fkText, 'LOWER(text)');
   RegisterReportFunction('TRIM', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
       Result := Trim(VarToStr(A[0]));
-    end);
+    end, fkText, 'TRIM(text)');
   RegisterReportFunction('LENGTH', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
       Result := Int64(Length(VarToStr(A[0])));
-    end);
+    end, fkText, 'LENGTH(text)');
   { SUBSTR(text, first (1-based), count) }
   RegisterReportFunction('SUBSTR', 2, 3,
     function(const A: TArray<Variant>): Variant
     begin
       Result := Copy(VarToStr(A[0]), Integer(A[1]), if Length(A) > 2 then Integer(A[2]) else MaxInt);
-    end);
+    end, fkText, 'SUBSTR(text, first, count)');
   RegisterReportFunction('REPLACE', 3, 3,
     function(const A: TArray<Variant>): Variant
     begin
       Result := StringReplace(VarToStr(A[0]), VarToStr(A[1]), VarToStr(A[2]), [rfReplaceAll]);
-    end);
+    end, fkText, 'REPLACE(text, old, new)');
   RegisterReportFunction('CONTAINS', 2, 2,
     function(const A: TArray<Variant>): Variant
     begin
       Result := Pos(VarToStr(A[1]), VarToStr(A[0])) > 0;
-    end);
+    end, fkText, 'CONTAINS(text, part)');
 
   { dates }
   RegisterReportFunction('DATE', 1, 3,
@@ -492,27 +551,28 @@ begin
       if Length(A) = 3 then
         Exit(VarFromDateTime(EncodeDate(Integer(A[0]), Integer(A[1]), Integer(A[2]))));
       Result := if ReportValueIsNull(A[0]) then Null else VarFromDateTime(DateArgument(A[0]));
-    end);
+    end, fkDate, 'DATE(year, month, day)');
   RegisterReportFunction('YEAR', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
       Result := if ReportValueIsNull(A[0]) then Null else Variant(Int64(YearOf(DateArgument(A[0]))));
-    end);
+    end, fkDate, 'YEAR(date)');
   RegisterReportFunction('MONTH', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
       Result := if ReportValueIsNull(A[0]) then Null else Variant(Int64(MonthOf(DateArgument(A[0]))));
-    end);
+    end, fkDate, 'MONTH(date)');
   RegisterReportFunction('DAY', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
       Result := if ReportValueIsNull(A[0]) then Null else Variant(Int64(DayOf(DateArgument(A[0]))));
-    end);
+    end, fkDate, 'DAY(date)');
   RegisterReportFunction('ADDDAYS', 2, 2,
     function(const A: TArray<Variant>): Variant
     begin
       Result := if ReportValueIsNull(A[0]) then Null else VarFromDateTime(DateArgument(A[0]) + Double(A[1]));
-    end);
+    end, fkDate, 'ADDDAYS(date, days)');
+  RegisterMoreReportFunctions;
 end;
 {$ENDREGION}
 

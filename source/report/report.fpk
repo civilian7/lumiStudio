@@ -13,6 +13,7 @@ requires
 
 contains
   Reporting.Expressions,
+  Reporting.Functions,
   Reporting.Data,
   Reporting.Model,
   Reporting.Fonts,

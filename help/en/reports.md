@@ -216,11 +216,31 @@ Write `[expression]` or `[expression|format]` in a text.
 
 | Functions | |
 |---|---|
-| Conditions | `IF` `IIF` `ISNULL` `NVL` |
-| Numbers | `ABS` `ROUND` `TRUNC` `KOREAN` |
-| Texts | `UPPER` `LOWER` `TRIM` `LENGTH` `SUBSTR` `REPLACE` `CONTAINS` `FORMAT` |
-| Dates | `DATE` `YEAR` `MONTH` `DAY` `ADDDAYS` |
+| Conditions | `IF` `IIF` `ISNULL` `NVL` `COALESCE` `NULLIF` `CHOOSE` `SWITCH` `DECODE` `BETWEEN` `INLIST` `ISEMPTY` `ISNUMBER` `ISDATE` `ALLOF` `ANYOF` |
+| Numbers | `ABS` `ROUND` `ROUNDUP` `ROUNDDOWN` `TRUNC` `INT` `CEILING` `FLOOR` `SIGN` `MOD` `DIV` `SAFEDIV` `PERCENT` `POWER` `SQRT` `EXP` `LN` `LOG` `LOG10` `PI` `SIN` `COS` `TAN` `ASIN` `ACOS` `ATAN` `DEGREES` `RADIANS` `MAXIMUM` `MINIMUM` |
+| Texts | `UPPER` `LOWER` `PROPER` `TRIM` `LTRIM` `RTRIM` `LENGTH` `SUBSTR` `LEFT` `RIGHT` `MID` `INSTR` `CONTAINS` `STARTSWITH` `ENDSWITH` `OCCURS` `WORD` `REPLACE` `INSERT` `REMOVE` `MASK` `LPAD` `RPAD` `REPEAT` `SPACE` `CONCAT` `JOIN` `REVERSE` `ASC` `CHR` `NEWLINE` |
+| Dates | `DATE` `TIME` `YEAR` `MONTH` `DAY` `HOUR` `MINUTE` `SECOND` `QUARTER` `WEEK` `DAYOFWEEK` `DAYOFYEAR` `DAYSINMONTH` `ISLEAPYEAR` `MONTHNAME` `DAYNAME` `KOREANDAY` `ADDDAYS` `ADDWEEKS` `ADDMONTHS` `ADDYEARS` `ADDHOURS` `ADDMINUTES` `ADDSECONDS` `DATEDIFF` `DAYSBETWEEN` `MONTHSBETWEEN` `YEARSBETWEEN` `AGE` `FIRSTDAY` `LASTDAY` `EOMONTH` `FIRSTDAYOFYEAR` `LASTDAYOFYEAR` `DATEONLY` `TIMEONLY` |
+| Formats | `FORMAT` `FORMATNUMBER` `FORMATCURRENCY` `FORMATPERCENT` `FORMATDATE` |
+| Conversions | `TONUMBER` `TOINT` `TOTEXT` `TOBOOL` `TODATE` `TOROMAN` `TOLETTERS` `TOWORDS` `HEX` `KOREAN` `KOREANWON` `HANJA` |
 | Totals | `SUM` `AVG` `MIN` `MAX` `COUNT` |
+```text
+[SWITCH(amount >= 1000, 'good', amount >= 0, 'fair', 'refund')]
+[SAFEDIV(amount, qty, 0)|#,##0.0]
+[MASK(resident_no, 9)]
+[JOIN(' ', city, district, street)]
+[AGE(birthday)]
+[TOWORDS(total)]
+```
+
+- A null argument gives null, except in the functions that are there for nulls: `NVL`, `COALESCE`, `ISEMPTY`, `SAFEDIV`.
+- `MOD`, `DIV` and `PERCENT` give null instead of an error when dividing by zero; `SAFEDIV` gives its third argument.
+- The second argument of `CEILING`, `FLOOR`, `ROUNDUP` and `ROUNDDOWN` is the number of decimals; `-2` rounds to hundreds.
+- The unit of `DATEDIFF(from, to, unit)` is `y` `m` `w` `d` `h` `n` `s`, days without one. Months and years go by the calendar: the 24th to the next 24th is a month.
+- `DAYOFWEEK` counts Sunday as 1. `WEEK` is the ISO 8601 week. `MONTHNAME` and `DAYNAME` are in the language of Windows.
+- `MASK(text, first, count, letter)` hides the letters from that place on, to the end without a count.
+- `TOWORDS` writes a number in English, `KOREAN` in Korean, `HANJA` in the formal numerals 壹貳參.
+- `MAXIMUM` and `MINIMUM` choose among their arguments; `MAX` and `MIN` are totals over rows.
+- How each is called (`ROUND(number, digits)`) is listed by kind in lumiReport's data panel; code reads it from `ReportFunctions`.
 
 The band a total stands on decides its range: the group in a group footer, the page in a page footer. A second argument changes it: `page`, `running`, `group` or `all`. Totals work in headers too.
 

@@ -200,6 +200,240 @@ begin
   ExpectError('[(1 + 2]');
   ExpectError('[NoSuchFunction(1)]');
 end;
+{ the functions other report tools give: each by a value worked out by hand }
+procedure CheckMoreFunctions;
+
+  procedure Expect(const AExpression, AExpected: string);
+  begin
+    var Scope := TFixedScope.Create;
+    try
+      try
+        var Template := TReportTextTemplate.Create('[' + AExpression + ']');
+        try
+          CheckText('function ' + AExpression, Template.Evaluate(Scope, ''), AExpected);
+        finally
+          Template.Free;
+        end;
+      except
+        on Error: Exception do
+          CheckText('function ' + AExpression, 'error: ' + Error.Message, AExpected);
+      end;
+    finally
+      Scope.Free;
+    end;
+  end;
+
+begin
+  { choosing }
+  Expect('CHOOSE(2, "a", "b", "c")', 'b');
+  Expect('CHOOSE(9, "a", "b")', '');
+  Expect('SWITCH(Qty > 5, "many", Qty > 2, "some", "few")', 'some');
+  Expect('SWITCH(Qty > 5, "many")', '');
+  Expect('DECODE(Qty, 1, "one", 3, "three", "other")', 'three');
+  Expect('DECODE(Qty, 1, "one", "other")', 'other');
+  Expect('COALESCE(Nothing, Nothing, Who)', '홍길동');
+  Expect('NULLIF(Qty, 3)', '');
+  Expect('NULLIF(Qty, 4)', '3');
+  Expect('BETWEEN(Qty, 1, 3)', 'true');
+  Expect('BETWEEN(Qty, 4, 9)', 'false');
+  Expect('BETWEEN(Nothing, 1, 3)', 'false');
+  Expect('INLIST(Who, "김", "홍길동")', 'true');
+  Expect('INLIST(Qty, 1, 2)', 'false');
+  Expect('ISEMPTY("  ")', 'true');
+  Expect('ISEMPTY(Nothing)', 'true');
+  Expect('ISEMPTY(Who)', 'false');
+  Expect('ISNUMBER("12.5")', 'true');
+  Expect('ISNUMBER(Who)', 'false');
+  Expect('ISDATE("2026-02-30")', 'false');
+  Expect('ISDATE("2026-02-28")', 'true');
+  Expect('ALLOF(Qty > 1, Price > 1000)', 'true');
+  Expect('ALLOF(Qty > 1, Price > 9000)', 'false');
+  Expect('ANYOF(Qty > 9, Price > 1000)', 'true');
+  Expect('ANYOF(Qty > 9, Nothing)', 'false');
+
+  { numbers }
+  Expect('CEILING(1.2)', '2');
+  Expect('CEILING(-1.2)', '-1');
+  Expect('CEILING(1.101, 2)', '1.11');
+  Expect('CEILING(1.1, 2)', '1.1');
+  Expect('FLOOR(-1.2)', '-2');
+  Expect('FLOOR(1.199, 2)', '1.19');
+  Expect('ROUNDUP(-1.2)', '-2');
+  Expect('ROUNDUP(1234, -2)', '1300');
+  Expect('ROUNDDOWN(-1.8)', '-1');
+  Expect('ROUNDDOWN(1299, -2)', '1200');
+  Expect('INT(-1.5)', '-2');
+  Expect('SIGN(-7)', '-1');
+  Expect('SQRT(81)', '9');
+  Expect('POWER(2, 10)', '1024');
+  Expect('ROUND(EXP(1), 4)', '2.7183');
+  Expect('ROUND(LN(10), 4)', '2.3026');
+  Expect('LOG10(1000)', '3');
+  Expect('ROUND(LOG(8, 2), 6)', '3');
+  Expect('ROUND(LOG(100), 6)', '2');
+  Expect('ROUND(PI(), 5)', '3.14159');
+  Expect('ROUND(SIN(PI() / 2), 6)', '1');
+  Expect('ROUND(COS(0), 6)', '1');
+  Expect('ROUND(DEGREES(PI()), 6)', '180');
+  Expect('ROUND(ATAN(1) * 4, 5)', '3.14159');
+  Expect('MOD(7, 3)', '1');
+  Expect('MOD(-7, 3)', '2');
+  Expect('MOD(7, 0)', '');
+  Expect('DIV(7, 2)', '3');
+  Expect('DIV(-7, 2)', '-3');
+  Expect('SAFEDIV(10, 4)', '2.5');
+  Expect('SAFEDIV(10, 0)', '');
+  Expect('SAFEDIV(10, 0, 0)', '0');
+  Expect('SAFEDIV(10, Nothing, "-")', '-');
+  Expect('PERCENT(30, 120)', '25');
+  Expect('PERCENT(1, 3)', '33.33');
+  Expect('PERCENT(1, 3, 0)', '33');
+  Expect('PERCENT(1, 0)', '');
+  Expect('MAXIMUM(3, Nothing, 12, 7)', '12');
+  Expect('MINIMUM(3, Nothing, 12, 7)', '3');
+  Expect('MINIMUM(Nothing)', '');
+  Expect('SQRT(Nothing)', '');
+
+  { text }
+  Expect('LEFT("report", 3)', 'rep');
+  Expect('RIGHT("report", 3)', 'ort');
+  Expect('RIGHT("ab", 9)', 'ab');
+  Expect('MID("report", 2, 3)', 'epo');
+  Expect('MID("report", 4)', 'ort');
+  Expect('INSTR("a-b-c", "-")', '2');
+  Expect('INSTR("a-b-c", "-", 3)', '4');
+  Expect('INSTR("abc", "x")', '0');
+  Expect('STARTSWITH(Who, "홍")', 'true');
+  Expect('ENDSWITH(Who, "홍")', 'false');
+  Expect('LPAD(Qty, 5, "0")', '00003');
+  Expect('LPAD("123456", 3, "0")', '123456');
+  Expect('RPAD("ab", 5, ".") + "|"', 'ab...|');
+  Expect('LPAD("7", 4, "ab")', 'bab7');
+  Expect('REPEAT("ab", 3)', 'ababab');
+  Expect('"[" + SPACE(3) + "]"', '[   ]');
+  Expect('CONCAT(Who, " ", Qty, Nothing)', '홍길동 3');
+  Expect('JOIN(", ", "서울", "", Nothing, "중구")', '서울, 중구');
+  Expect('INSERT("abef", 3, "cd")', 'abcdef');
+  Expect('REMOVE("abcdef", 2, 3)', 'aef');
+  Expect('REMOVE("abcdef", 4)', 'abc');
+  Expect('MASK("900101-1234567", 9)', '900101-1******');
+  Expect('MASK("010-1234-5678", 5, 4)', '010-****-5678');
+  Expect('MASK("secret", 2, 3, "#")', 's###et');
+  Expect('LTRIM("  a ") + "|"', 'a |');
+  Expect('RTRIM("  a ") + "|"', '  a|');
+  Expect('PROPER("hello WORLD-wide web")', 'Hello World-Wide Web');
+  Expect('REVERSE("abc")', 'cba');
+  Expect('ASC("A")', '65');
+  Expect('CHR(65) + CHR(54620)', 'A한');
+  Expect('LENGTH(NEWLINE())', '1');
+  Expect('OCCURS("a,b,,c", ",")', '3');
+  Expect('WORD("a,b,c", 2, ",")', 'b');
+  Expect('WORD("one two three", 3)', 'three');
+  Expect('WORD("a,b", 5, ",")', '');
+
+  { dates: 2026-12-24 is a Thursday }
+  Expect('FORMATDATE(ADDMONTHS({납품 일자}, 2))', '2027-02-24');
+  Expect('FORMATDATE(ADDMONTHS(DATE(2026, 1, 31), 1))', '2026-02-28');
+  Expect('FORMATDATE(ADDYEARS(DATE(2024, 2, 29), 1))', '2025-02-28');
+  Expect('FORMATDATE(ADDWEEKS({납품 일자}, 1))', '2026-12-31');
+  Expect('FORMATDATE(ADDHOURS({납품 일자}, 25), "yyyy-mm-dd hh:nn")', '2026-12-25 01:00');
+  Expect('FORMATDATE(ADDMINUTES({납품 일자}, 90), "hh:nn")', '01:30');
+  Expect('FORMATDATE(ADDSECONDS({납품 일자}, 61), "hh:nn:ss")', '00:01:01');
+  Expect('HOUR(DATE("2026-07-01T13:45:10"))', '13');
+  Expect('MINUTE(DATE("2026-07-01T13:45:10"))', '45');
+  Expect('SECOND(DATE("2026-07-01T13:45:10"))', '10');
+  Expect('DAYOFWEEK({납품 일자})', '5');
+  Expect('KOREANDAY({납품 일자})', '목');
+  Expect('DAYOFYEAR({납품 일자})', '358');
+  Expect('WEEK({납품 일자})', '52');
+  Expect('WEEK(DATE(2027, 1, 1))', '53');
+  Expect('QUARTER({납품 일자})', '4');
+  Expect('QUARTER(DATE(2026, 4, 1))', '2');
+  Expect('DAYSINMONTH(DATE(2024, 2, 10))', '29');
+  Expect('ISLEAPYEAR(DATE(2024, 1, 1))', 'true');
+  Expect('ISLEAPYEAR({납품 일자})', 'false');
+  Expect('FORMATDATE(FIRSTDAY({납품 일자}))', '2026-12-01');
+  Expect('FORMATDATE(LASTDAY(DATE(2026, 2, 10)), "yyyy-mm-dd hh:nn")', '2026-02-28 00:00');
+  Expect('FORMATDATE(FIRSTDAYOFYEAR({납품 일자}))', '2026-01-01');
+  Expect('FORMATDATE(LASTDAYOFYEAR({납품 일자}))', '2026-12-31');
+  Expect('FORMATDATE(EOMONTH({납품 일자}, 2))', '2027-02-28');
+  Expect('FORMATDATE(EOMONTH({납품 일자}))', '2026-12-31');
+  Expect('FORMATDATE(DATEONLY(DATE("2026-07-01T13:45:00")), "yyyy-mm-dd hh:nn")', '2026-07-01 00:00');
+  Expect('FORMATDATE(TIMEONLY(DATE("2026-07-01T13:45:00")), "hh:nn")', '13:45');
+  Expect('FORMATDATE(TIME(9, 5, 7), "hh:nn:ss")', '09:05:07');
+  Expect('DATEDIFF(DATE(2026, 1, 31), {납품 일자})', '327');
+  Expect('DATEDIFF({납품 일자}, DATE(2026, 1, 31))', '-327');
+  Expect('DATEDIFF(DATE(2026, 1, 31), {납품 일자}, "m")', '10');
+  Expect('DATEDIFF(DATE(2020, 12, 25), {납품 일자}, "y")', '5');
+  Expect('DATEDIFF(DATE("2026-12-23T23:00:00"), DATE("2026-12-24T01:00:00"))', '1');
+  Expect('DATEDIFF(DATE("2026-12-23T23:00:00"), DATE("2026-12-24T01:00:00"), "h")', '2');
+  Expect('DATEDIFF({납품 일자}, ADDWEEKS({납품 일자}, 3), "w")', '3');
+  Expect('DAYSBETWEEN(DATE(2026, 12, 1), {납품 일자})', '23');
+  Expect('MONTHSBETWEEN(DATE(2026, 1, 24), {납품 일자})', '11');
+  Expect('YEARSBETWEEN(DATE(2000, 12, 24), {납품 일자})', '26');
+  Expect('AGE(DATE(2000, 12, 25), {납품 일자})', '25');
+  Expect('AGE(DATE(2000, 12, 24), {납품 일자})', '26');
+  Expect('AGE(DATE(2000, 2, 29), DATE(2026, 2, 28))', '25');
+  Expect('AGE(Nothing)', '');
+  Expect('ADDMONTHS(Nothing, 1)', '');
+  Expect('LENGTH(MONTHNAME({납품 일자})) > 0', 'true');
+  Expect('LENGTH(DAYNAME({납품 일자})) > 0', 'true');
+
+  { formats }
+  Expect('FORMATNUMBER(1234567.891)', '1,234,568');
+  Expect('FORMATNUMBER(1234567.891, 2)', '1,234,567.89');
+  Expect('FORMATNUMBER(Nothing)', '');
+  Expect('FORMATPERCENT(0.256, 1)', '25.6%');
+  Expect('FORMATPERCENT(0.5)', '50%');
+  Expect('ENDSWITH(FORMATCURRENCY(1234.5, 2), "1,234.50")', 'true');
+  Expect('FORMATDATE({납품 일자}, "yyyy.mm.dd")', '2026.12.24');
+  Expect('FORMATDATE("2026-03-05")', '2026-03-05');
+
+  { conversions }
+  Expect('TONUMBER("12.5") + 1', '13.5');
+  Expect('TONUMBER("1,234.50") * 2', '2469');
+  Expect('TONUMBER("abc")', '');
+  Expect('TONUMBER("abc", 0)', '0');
+  Expect('TOINT("12.9")', '12');
+  Expect('TOINT(Who)', '');
+  Expect('TOTEXT(Qty) + "개"', '3개');
+  Expect('TOTEXT(Price, "#,##0.0")', '1,234.5');
+  Expect('TOBOOL("n")', 'false');
+  Expect('TOBOOL(1)', 'true');
+  Expect('YEAR(TODATE("2026-03-05"))', '2026');
+  Expect('TODATE("not a day")', '');
+  Expect('TOROMAN(1994)', 'MCMXCIV');
+  Expect('TOROMAN(0)', '');
+  Expect('TOLETTERS(1) + TOLETTERS(26) + TOLETTERS(27) + TOLETTERS(703)', 'AZAAAAA');
+  Expect('TOWORDS(0)', 'zero');
+  Expect('TOWORDS(12345)', 'twelve thousand three hundred forty-five');
+  Expect('TOWORDS(1000001)', 'one million one');
+  Expect('TOWORDS(-115)', 'minus one hundred fifteen');
+  Expect('TOWORDS(2000300)', 'two million three hundred');
+  Expect('HEX(255)', 'FF');
+  Expect('HEX(10, 4)', '000A');
+  Expect('KOREANWON(12000)', '금 일만이천원');
+  Expect('HANJA(12345)', '壹萬貳阡參佰肆拾伍');
+  Expect('HANJA(100000000)', '壹億');
+  Expect('HANJA(0)', '零');
+
+  { each is listed with how it is called, by its kind }
+  var Listed := ReportFunctions;
+  Check('over a hundred functions', Length(Listed) > 120, IntToStr(Length(Listed)));
+  var Kinds := '';
+  var Shown := '';
+  for var Info in Listed do
+  begin
+    if (Kinds = '') or (Kinds[Length(Kinds)] <> Chr(Ord('0') + Ord(Info.Kind))) then
+      Kinds := Kinds + Chr(Ord('0') + Ord(Info.Kind));
+    Check('how ' + Info.Name + ' is called', Info.Signature.StartsWith(Info.Name + '(') and
+      Info.Signature.EndsWith(')'), Info.Signature);
+    if Info.Name = 'SAFEDIV' then
+      Shown := Info.Signature;
+  end;
+  CheckText('by kind, each kind once', Kinds, '0123456');
+  CheckText('with its arguments', Shown, 'SAFEDIV(number, divisor, default)');
+end;
 {$ENDREGION}
 
 {$REGION 'bands'}
@@ -1485,6 +1719,7 @@ begin
     ForceDirectories(OutputFolder);
   end;
   Section('expressions', CheckExpressions);
+  Section('functions', CheckMoreFunctions);
   Section('bands', CheckBands);
   Section('details', CheckDetails);
   Section('items', CheckItems);

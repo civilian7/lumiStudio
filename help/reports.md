@@ -216,11 +216,31 @@ Report1.ExportPdf('C:\work\ledger.pdf', Protection);
 
 | 함수 | |
 |---|---|
-| 조건 | `IF` `IIF` `ISNULL` `NVL` |
-| 숫자 | `ABS` `ROUND` `TRUNC` `KOREAN` |
-| 글자 | `UPPER` `LOWER` `TRIM` `LENGTH` `SUBSTR` `REPLACE` `CONTAINS` `FORMAT` |
-| 날짜 | `DATE` `YEAR` `MONTH` `DAY` `ADDDAYS` |
+| 조건 | `IF` `IIF` `ISNULL` `NVL` `COALESCE` `NULLIF` `CHOOSE` `SWITCH` `DECODE` `BETWEEN` `INLIST` `ISEMPTY` `ISNUMBER` `ISDATE` `ALLOF` `ANYOF` |
+| 숫자 | `ABS` `ROUND` `ROUNDUP` `ROUNDDOWN` `TRUNC` `INT` `CEILING` `FLOOR` `SIGN` `MOD` `DIV` `SAFEDIV` `PERCENT` `POWER` `SQRT` `EXP` `LN` `LOG` `LOG10` `PI` `SIN` `COS` `TAN` `ASIN` `ACOS` `ATAN` `DEGREES` `RADIANS` `MAXIMUM` `MINIMUM` |
+| 글자 | `UPPER` `LOWER` `PROPER` `TRIM` `LTRIM` `RTRIM` `LENGTH` `SUBSTR` `LEFT` `RIGHT` `MID` `INSTR` `CONTAINS` `STARTSWITH` `ENDSWITH` `OCCURS` `WORD` `REPLACE` `INSERT` `REMOVE` `MASK` `LPAD` `RPAD` `REPEAT` `SPACE` `CONCAT` `JOIN` `REVERSE` `ASC` `CHR` `NEWLINE` |
+| 날짜 | `DATE` `TIME` `YEAR` `MONTH` `DAY` `HOUR` `MINUTE` `SECOND` `QUARTER` `WEEK` `DAYOFWEEK` `DAYOFYEAR` `DAYSINMONTH` `ISLEAPYEAR` `MONTHNAME` `DAYNAME` `KOREANDAY` `ADDDAYS` `ADDWEEKS` `ADDMONTHS` `ADDYEARS` `ADDHOURS` `ADDMINUTES` `ADDSECONDS` `DATEDIFF` `DAYSBETWEEN` `MONTHSBETWEEN` `YEARSBETWEEN` `AGE` `FIRSTDAY` `LASTDAY` `EOMONTH` `FIRSTDAYOFYEAR` `LASTDAYOFYEAR` `DATEONLY` `TIMEONLY` |
+| 서식 | `FORMAT` `FORMATNUMBER` `FORMATCURRENCY` `FORMATPERCENT` `FORMATDATE` |
+| 변환 | `TONUMBER` `TOINT` `TOTEXT` `TOBOOL` `TODATE` `TOROMAN` `TOLETTERS` `TOWORDS` `HEX` `KOREAN` `KOREANWON` `HANJA` |
 | 집계 | `SUM` `AVG` `MIN` `MAX` `COUNT` |
+```text
+[SWITCH(amount >= 1000, '우수', amount >= 0, '보통', '환불')]
+[SAFEDIV(amount, qty, 0)|#,##0.0]
+[MASK(resident_no, 9)]
+[JOIN(' ', city, district, street)]
+[AGE(birthday)]세
+[KOREANWON(total)]
+```
+
+- 인자가 비어 있으면(null) 결과도 비어 있습니다. `NVL`, `COALESCE`, `ISEMPTY`, `SAFEDIV`처럼 빈 값을 다루려고 있는 함수는 예외입니다.
+- 0으로 나누는 `MOD`, `DIV`, `PERCENT`는 오류 대신 빈 값을 냅니다. `SAFEDIV`는 셋째 인자를 대신 냅니다.
+- `CEILING`, `FLOOR`, `ROUNDUP`, `ROUNDDOWN`의 둘째 인자는 소수 자릿수입니다. `-2`면 백 단위입니다.
+- `DATEDIFF(시작, 끝, 단위)`의 단위는 `y` `m` `w` `d` `h` `n` `s`이고 생략하면 일수입니다. 달과 해는 달력으로 셉니다. 24일에서 다음 달 24일이 한 달입니다.
+- `DAYOFWEEK`는 일요일이 1입니다. `WEEK`는 ISO 8601 주차입니다. `MONTHNAME`과 `DAYNAME`은 Windows에 설정된 언어로 나옵니다.
+- `MASK(글, 첫 자리, 글자 수, 가릴 글자)`는 그 자리부터 가립니다. 글자 수를 빼면 끝까지입니다.
+- `TOWORDS`는 영어로, `KOREAN`은 한글로, `HANJA`는 壹貳參 갖은자로 수를 적습니다.
+- `MAXIMUM`과 `MINIMUM`은 인자들 가운데에서 고릅니다. `MAX`와 `MIN`은 행들의 집계입니다.
+- 함수를 부르는 형태(`ROUND(number, digits)`)는 lumiReport의 데이터 패널에 종류별로 나옵니다. 코드에서는 `ReportFunctions`로 읽습니다.
 
 집계의 범위는 놓인 밴드가 정합니다. 그룹 바닥글이면 그 그룹, 쪽 바닥글이면 그 쪽입니다. 둘째 인자로 `page`, `running`, `group`, `all`을 적어 바꿀 수 있습니다. 머리글에서도 합계를 쓸 수 있습니다.
 
