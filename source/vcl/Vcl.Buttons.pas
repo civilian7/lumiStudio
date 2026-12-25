@@ -1441,7 +1441,11 @@ begin
   begin
     { 옛 폼 호환 경로 — 원본 크기 그대로, 세로만 가운데. 늘리면 계단이 진다. }
     var LGY := (Height - FGlyph.Height) div 2;
-    D2D.DrawBitmap(FGlyph, Rect(LX, LGY, LX + FGlyph.Width, LGY + FGlyph.Height));
+    { 알파를 실은 그림(폼의 file("a.bmp") 로 읽은 32비트)은 알파대로 }
+    if (FGlyph.PixelFormat = pf32bit) and (FGlyph.AlphaFormat <> afIgnored) then
+      D2D.DrawBitmapAlpha(FGlyph, Rect(LX, LGY, LX + FGlyph.Width, LGY + FGlyph.Height))
+    else
+      D2D.DrawBitmap(FGlyph, Rect(LX, LGY, LX + FGlyph.Width, LGY + FGlyph.Height));
     LX := LX + FGlyph.Width + Sc(4);
   end;
 

@@ -84,7 +84,6 @@ type
     function  GetShowHeader: Boolean;
     function  GetShowIndicator: Boolean;
     function  GetShowLevel: Boolean;
-    function  GetShowLineNumbers: Boolean;
     function  GetShowTag: Boolean;
     function  GetShowSource: Boolean;
     function  GetShowDate: Boolean;
@@ -98,7 +97,6 @@ type
     procedure SetShowHeader(const AValue: Boolean);
     procedure SetShowIndicator(const AValue: Boolean);
     procedure SetShowLevel(const AValue: Boolean);
-    procedure SetShowLineNumbers(const AValue: Boolean);
     procedure SetShowTag(const AValue: Boolean);
     procedure SetShowSource(const AValue: Boolean);
     procedure SetShowTimestamp(const AValue: Boolean);
@@ -117,8 +115,6 @@ type
     property ShowIndicator: Boolean read GetShowIndicator write SetShowIndicator default False;
     /// <summary>레벨 배지 컬럼 표시 여부.</summary>
     property ShowLevel: Boolean read GetShowLevel write SetShowLevel default False;
-    /// <summary>줄 번호 표시 여부.</summary>
-    property ShowLineNumbers: Boolean read GetShowLineNumbers write SetShowLineNumbers default False;
     /// <summary>태그 컬럼 표시 여부.</summary>
     property ShowTag: Boolean read GetShowTag write SetShowTag default False;
     /// <summary>출처 열(<c>TLogEntry.Source</c>: 프로그램, 파일) 표시 여부. 레벨과 태그 사이에 놓입니다.</summary>
@@ -237,7 +233,6 @@ type
     FShowBookmarks: Boolean;
     FShowIndicator: Boolean;
     FShowLevel: Boolean;
-    FShowLineNumbers: Boolean;
     FHighlighter: TLogHighlighter;
     FSegCache: TDictionary<string, TArray<TLogSegment>>;
     FSyntaxHighlight: Boolean;
@@ -344,7 +339,6 @@ type
     procedure SetNewestFirst(AValue: Boolean);
     procedure SetShowHeader(AValue: Boolean);
     procedure SetShowLevel(AValue: Boolean);
-    procedure SetShowLineNumbers(AValue: Boolean);
     procedure SetShowTag(AValue: Boolean);
     procedure SetShowSource(AValue: Boolean);
     procedure SetShowTimestamp(AValue: Boolean);
@@ -1053,11 +1047,6 @@ begin
   Result := FLog.FShowLevel;
 end;
 
-function TLogVisibility.GetShowLineNumbers: Boolean;
-begin
-  Result := FLog.FShowLineNumbers;
-end;
-
 function TLogVisibility.GetShowSource: Boolean;
 begin
   Result := FLog.FShowSource;
@@ -1126,11 +1115,6 @@ end;
 procedure TLogVisibility.SetShowLevel(const AValue: Boolean);
 begin
   FLog.SetShowLevel(AValue);
-end;
-
-procedure TLogVisibility.SetShowLineNumbers(const AValue: Boolean);
-begin
-  FLog.SetShowLineNumbers(AValue);
 end;
 
 procedure TLogVisibility.SetShowTag(const AValue: Boolean);
@@ -1226,7 +1210,6 @@ begin
   FShowTimestamp := True;
   FShowLevel := False;
   FShowTag := False;
-  FShowLineNumbers := False;
   FShowHeader := True;
   FTimestampFormat := 'hh:nn:ss.zzz';
   FDateFormat := 'yyyy-mm-dd';
@@ -4691,15 +4674,6 @@ begin
   if FShowLevel <> AValue then
   begin
     FShowLevel := AValue;
-    Invalidate;
-  end;
-end;
-
-procedure TLogViewer.SetShowLineNumbers(AValue: Boolean);
-begin
-  if FShowLineNumbers <> AValue then
-  begin
-    FShowLineNumbers := AValue;
     Invalidate;
   end;
 end;

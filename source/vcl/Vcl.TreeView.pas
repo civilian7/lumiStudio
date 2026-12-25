@@ -304,6 +304,7 @@ type
     FExpandGlyphStrong: Boolean;
     FExpandGlyphSize: Integer;      // 확장/축소 토글 한 변(96DPI 논리 px). 0=TV_TOGGLE_SIZE
     FExpandGlyphGap: Integer;       // 토글 우측 ~ 아이콘 시작 간격(96DPI 논리 px). 0=TV_TOGGLE_GAP
+    FExpandGlyphMargin: Integer;    // 루트 토글 왼쪽 여백(96DPI 논리 px). 0=TV_TOGGLE_MARGIN
     FFilterText: string;
     FFilteredNodes: TList<TTreeNode>;
     FFlatNodes: TList<TTreeNode>;
@@ -410,6 +411,7 @@ type
     procedure SetExpandGlyphKind(AValue: TExpandGlyphKind);
     procedure SetExpandGlyphSize(AValue: Integer);
     procedure SetExpandGlyphGap(AValue: Integer);
+    procedure SetExpandGlyphMargin(AValue: Integer);
     procedure SetImages(AValue: TImageList);
     procedure SetMultiSelect(AValue: Boolean);
     procedure SetRootNodes(AValue: TTreeNodes);
@@ -462,6 +464,7 @@ type
     function EffectiveExpandGlyphSize: Integer;
     /// <summary>실제로 쓸 토글~아이콘 간격. <c>ExpandGlyphGap</c> 이 0 이면 <c>TV_TOGGLE_GAP</c>.</summary>
     function EffectiveExpandGlyphGap: Integer;
+    function EffectiveExpandGlyphMargin: Integer;
     /// <summary>글자(아이콘)가 시작하는 왼쪽 여백 — <b>토글이 들어갈 자리를 늘 확보</b>한다(px).</summary>
     /// <remarks>주의: 그리기·히트 테스트·토글 영역이 모두 이 하나를 쓴다 — 옛 상수를 쓰는 곳이
     ///   하나라도 남으면 그린 자리와 누르는 자리가 갈린다.</remarks>
@@ -758,7 +761,7 @@ type
     property ExpandGlyphSize: Integer read FExpandGlyphSize write SetExpandGlyphSize default 0;
     /// <summary>
     ///   펼치기/접기 토글의 오른쪽 끝과 아이콘·텍스트 시작 사이의 간격(96DPI 논리 px).
-    ///   0(기본)이면 컨트롤 기본값(<c>TV_TOGGLE_GAP</c> = 2)을 씁니다.
+    ///   0(기본)이면 컨트롤 기본값(<c>TV_TOGGLE_GAP</c> = 6)을 씁니다.
     /// </summary>
     /// <remarks>
     ///   주의: 기본값 2 는 <b>둘레가 있는 토글</b>(원·사각)을 전제로 한 값입니다. 둘레 없는
@@ -768,6 +771,11 @@ type
     ///   넓히면 강조 막대도 그만큼 왼쪽으로 넓어집니다.</para>
     /// </remarks>
     property ExpandGlyphGap: Integer read FExpandGlyphGap write SetExpandGlyphGap default 0;
+    /// <summary>
+    ///   최상위 노드의 펼치기/접기 토글 왼쪽에 남기는 여백(96DPI 논리 px).
+    ///   0(기본)이면 컨트롤 기본값(<c>TV_TOGGLE_MARGIN</c> = 6)을 씁니다.
+    /// </summary>
+    property ExpandGlyphMargin: Integer read FExpandGlyphMargin write SetExpandGlyphMargin default 0;
     /// <summary>
     ///   노드의 <b>아무 자리나</b> 눌러도 펼침이 뒤집히는가. 기본 True.
     /// </summary>
@@ -1166,6 +1174,7 @@ type
     property ExpandGlyphKind;
     property ExpandGlyphSize;
     property ExpandGlyphGap;
+    property ExpandGlyphMargin;
     property ToggleOnNodeClick;
     property IconTogglesExpand;
     property ExpandGlyphStrong;
@@ -1223,8 +1232,8 @@ const
   TV_ICON_SIZE = 14;
   TV_TEXT_LEFT = 20;  // 루트 노드(Depth 0) 확장 토글(원, TV_TOGGLE_SIZE)이 화면 밖으로 잘리지 않도록 좌측 거터 확보
   TV_TOGGLE_SIZE = 12;        // 확장/축소 토글 한 변의 기본값(96DPI 기준 px). ExpandGlyphSize>0 이면 그 값을 쓴다
-  TV_TOGGLE_GAP = 2;          // 토글 우측 가장자리 ~ 아이콘/텍스트 시작(LX) 사이 간격 (96DPI 기준 px)
-  TV_TOGGLE_MARGIN = 2;       // 루트 토글 왼쪽에 남길 최소 여백(96DPI 기준 px) — TextLeftPx 가 쓴다
+  TV_TOGGLE_GAP = 6;          // 토글 우측 가장자리 ~ 아이콘/텍스트 시작(LX) 사이 간격 (96DPI 기준 px)
+  TV_TOGGLE_MARGIN = 6;       // 루트 토글 왼쪽에 남길 최소 여백(96DPI 기준 px) — TextLeftPx 가 쓴다
   TV_LINE_ALPHA = 0.35;       // 트리 연결선 알파 — 본문 텍스트를 누르지 않을 만큼 옅게
   TV_SEL_BG_LEFT_INSET = 4;   // DrawSelectionBg 좌측 인셋 (96DPI 기준 px)
   TV_SEL_BG_TOP_INSET = 1;    // DrawSelectionBg 상단 인셋 (96DPI 기준 px)
@@ -1747,7 +1756,7 @@ begin
   { 주의: 기본은 행 아무 데나 눌러도 펼쳐진다(ToggleOnNodeClick 주석). }
   FToggleOnNodeClick := True;
   FExpandGlyphSize := 0;      // 0 = TV_TOGGLE_SIZE(12)
-  FExpandGlyphGap := 0;       // 0 = TV_TOGGLE_GAP(2)
+  FExpandGlyphGap := 0;       // 0 = TV_TOGGLE_GAP(6)
   FShowTreeLines := False;    // 연결선은 옵트인 — TTreeList 와 같은 기본값
   { 잎 노드의 기본 아이콘. 빈 문자열로 두면 아이콘도 그 자리도 사라진다. }
   FDefaultLeafIcon := 'file';
@@ -2519,6 +2528,18 @@ begin
   Invalidate;
 end;
 
+procedure TCustomTreeView.SetExpandGlyphMargin(AValue: Integer);
+begin
+  AValue := System.Math.Max(0, AValue);
+  if FExpandGlyphMargin = AValue then
+  begin
+    Exit;
+  end;
+
+  FExpandGlyphMargin := AValue;
+  Invalidate;
+end;
+
 procedure TCustomTreeView.SetExpandGlyphSize(AValue: Integer);
 begin
   if AValue < 0 then
@@ -2874,6 +2895,11 @@ begin
   Result := TV_TOGGLE_SIZE;
 end;
 
+function TCustomTreeView.EffectiveExpandGlyphMargin: Integer;
+begin
+  Result := if FExpandGlyphMargin > 0 then FExpandGlyphMargin else TV_TOGGLE_MARGIN;
+end;
+
 function TCustomTreeView.EffectiveExpandGlyphGap: Integer;
 begin
   if FExpandGlyphGap > 0 then
@@ -2892,7 +2918,7 @@ begin
     주의: <b>기본 크기에서는 20 이다</b>(12+2+2 = 16 &lt; 20).
     주의: <b>이 한 곳에서만</b> 잰다 — 그리기·히트 테스트·토글 영역·가로 폭 셈이 전부 이것을 쓴다.
       한 곳이라도 옛 상수를 쓰면 그린 자리와 누르는 자리가 갈린다. }
-  var LNeeded := EffectiveExpandGlyphSize + EffectiveExpandGlyphGap + TV_TOGGLE_MARGIN;
+  var LNeeded := EffectiveExpandGlyphSize + EffectiveExpandGlyphGap + EffectiveExpandGlyphMargin;
 
   Result := MulDiv(System.Math.Max(TV_TEXT_LEFT, LNeeded), CurrentPPI, 96);
 end;

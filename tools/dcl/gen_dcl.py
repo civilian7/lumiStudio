@@ -148,7 +148,8 @@ PACKAGES = [
     ]),
     ('vclx', 'source/vcl/vclx.fpk', 'Vcl.ExtraReg', [
         ('Additional', [('Vcl.Tabs', 'TTabSet', 'TabControl'), ('Vcl.TableSizePicker', 'TTableSizePicker', 'Grid'),
-                        ('Vcl.Wizard', 'TWizard', 'Wizard')]),
+                        ('Vcl.Wizard', 'TWizard', 'Wizard'),
+                        ('Vcl.Touch.Keyboard', 'TVirtualKeyboard', 'Keyboard')]),
         ('ActiveX', [('Vcl.OleControl', 'TOleControl', 'Panel')]),
     ]),
     ('vclinspector', 'source/vcl/vclinspector.fpk', 'Vcl.InspectorReg', [
@@ -235,6 +236,8 @@ DESCRIPTIONS = {
     'TValueListEditor': ('이름=값 쌍을 표로 편집합니다.', 'Edits name=value pairs in a grid.'),
     'TOtpInput': ('인증 코드나 PIN 을 한 칸에 한 자리씩 받는 입력 칸입니다. 다 채우면 OnComplete 를 실행합니다.',
                   'A box for each digit of a code or a PIN; OnComplete runs when all are filled.'),
+    'TVirtualKeyboard': ('화면에 그려 누르는 키보드입니다. 한글은 두벌식으로 직접 조합하며, Execute 로 창을 띄워 글을 받을 수도 있습니다.',
+                         'An on-screen keyboard. It composes Hangul itself; Execute shows it in a window and returns the text.'),
     'TWizard': ('정해진 순서대로 단계를 넘기며 입력을 받습니다. 단계마다 페이지가 하나입니다.',
                 'Takes input step by step in a set order, a page for each step.'),
     'TSpinEdit': ('위아래 단추로 숫자를 바꾸는 입력 칸입니다.', 'A number box with up and down buttons.'),

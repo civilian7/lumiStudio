@@ -271,7 +271,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
-for project in ['ai', 'net/adopt', 'net/pipe', 'db/jsondataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
+for project in ['ai', 'net/adopt', 'net/pipe', 'db/jsondataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
                 'vcl/cssbridge', 'vcl/hint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/htmltext', 'vcl/aichat',
                 'vcl/photos', 'vcl/imagebox', 'vcl/wizard', 'vcl/about', 'vcl/edits', 'vcl/drag', 'chart/base', 'chart/render', 'chart/stock',
                 'report/screen']:
@@ -515,7 +515,7 @@ import tempfile
 image_report = Path(tempfile.mkdtemp(prefix='image-', dir=TEST_OUT)) / 'report.txt'
 run = subprocess.run([str(TEST_OUT / 'image' / 'ImageApp.exe'), str(image_report)], timeout=120, creationflags=FLAGS)
 image_lines = image_report.read_text(encoding='utf-8-sig').splitlines() if image_report.exists() else []
-check(run.returncode == 0 and len(image_lines) == 7 and all(line.startswith('ok') for line in image_lines),
+check(run.returncode == 0 and len(image_lines) == 8 and all(line.startswith('ok') for line in image_lines),
       'image: the picture is painted fitted and stretched', '; '.join(image_lines) or 'exit %d' % run.returncode)
 # 2e'''. lumi migrate: Delphi's forms to form files, and the rules against the schema (tests/run_migrate.py)
 run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / 'run_migrate.py')], capture_output=True, timeout=120, creationflags=FLAGS)

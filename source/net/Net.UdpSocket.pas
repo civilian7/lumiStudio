@@ -161,6 +161,7 @@ type
     FQueue: TQueue<TUdpDatagram>;
     FQueueEvent: TEvent;
     FMaxQueued: Integer;
+    FSocketReceiveBuffer: Integer;
     FCloseLock: TObject;      // Close 를 한 번에 하나만(TMonitor)
 
     FOnReceived: TUdpDataProc;
@@ -179,6 +180,7 @@ type
     procedure SetOnReceived(const AValue: TUdpDataProc);
     function  GetOnError: TUdpErrorProc;
     procedure SetOnError(const AValue: TUdpErrorProc);
+    procedure SetSocketReceiveBuffer(const AValue: Integer);
   protected
     /// <summary>소켓을 IOCP 에 연결하고 IO 스레드 시작 + N개 WSARecvFrom 게시. 파생이 소켓 준비 후 호출.</summary>
     /// <remarks>주의: 소켓의 소유권을 넘겨받는다. 실패하면 소켓까지 닫고 스레드·IOCP 를 모두 정리하므로
@@ -213,6 +215,10 @@ type
     /// <remarks>주의: 넘치면 <b>가장 오래된 데이터그램부터 버린다</b>(ReceiveSync 로 꺼내 가지 않아도
     ///   메모리가 끝없이 늘지 않게). 0 이하면 상한이 없다.</remarks>
     property MaxQueued: Integer read FMaxQueued write FMaxQueued;
+    /// <summary>운영체제가 이 소켓에 쌓아 두는 수신 버퍼(SO_RCVBUF, 바이트). 0(기본)이면 운영체제 기본값.</summary>
+    /// <remarks>한꺼번에 몰려오는 데이터그램은 이 버퍼가 차면 운영체제가 버린다 — 받는 쪽이 빨라도
+    ///   소용없다. 폭주를 받아야 하면 몇 MB 로 키운다. 여는 중인 소켓에도 바로 적용된다.</remarks>
+    property SocketReceiveBuffer: Integer read FSocketReceiveBuffer write SetSocketReceiveBuffer;
   end;
 
   {$REGION 'Documentation'}
@@ -285,6 +291,13 @@ end;
 {$ENDREGION}
 
 {$REGION 'TUdpBase'}
+
+procedure TUdpBase.SetSocketReceiveBuffer(const AValue: Integer);
+begin
+  FSocketReceiveBuffer := AValue;
+  if (AValue > 0) and FActive and (FSocket <> INVALID_SOCKET) then
+    TSocketAPI.SetRcvBuf(FSocket, AValue);
+end;
 
 constructor TUdpBase.Create(const AIoThreads, APendingRecvs, ARecvBufSize: Integer);
 begin
@@ -427,6 +440,9 @@ begin
 
   if AReuse then
     TSocketAPI.SetSockOpt<Integer>(ASocket, SOL_SOCKET, SO_REUSEADDR, 1);
+
+  if (FSocketReceiveBuffer > 0) then
+    TSocketAPI.SetRcvBuf(ASocket, FSocketReceiveBuffer);
 
   // 와일드카드: IPv4='0.0.0.0', IPv6='::'
   LHost := AHost;

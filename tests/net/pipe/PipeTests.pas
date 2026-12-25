@@ -15,6 +15,8 @@ type
   published
     procedure Name_StaysWhileClientsLeaveAtOnce;
     procedure Stop_EndsAWaitingServer;
+    { a client that connects, writes once and closes at once: its message is still read }
+    procedure Message_OfAClientThatLeftAtOnceIsRead;
     procedure Client_LetsTheServerSeeButNotActAsIt;
   end;
 
@@ -148,6 +150,74 @@ begin
       Client.Free;
       Answered.Free;
     end;
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure TPipeTests.Message_OfAClientThatLeftAtOnceIsRead;
+const
+  WRITER_COUNT = 8;
+  ROUNDS = 300;
+var
+  Written: Integer;
+  Received: Integer;
+begin
+  Written := 0;
+  Received := 0;
+  var Server := TIpcPipeServer.Create('lumi.test.pipe.left.' + GetCurrentProcessId.ToString);
+  try
+    Server.OnMessage := procedure(const AConnId: UInt64; const AData: TBytes)
+      begin
+        if Length(AData) = 1500 then
+          TInterlocked.Increment(Received);
+      end;
+    Server.Start;
+
+    var Writers: TArray<TThread> := nil;
+    for var I := 1 to WRITER_COUNT do
+    begin
+      var Writer := TThread.CreateAnonymousThread(procedure
+        begin
+          var Data: TBytes;
+          SetLength(Data, 1500);
+          for var J := 1 to ROUNDS do
+          begin
+            var Pipe := INVALID_HANDLE_VALUE;
+            for var K := 1 to 200 do
+            begin
+              Pipe := CreateFile(PChar(Server.FullName), GENERIC_WRITE, 0, nil, OPEN_EXISTING, 0, 0);
+              if (Pipe <> INVALID_HANDLE_VALUE) or (GetLastError <> ERROR_PIPE_BUSY) then
+                Break;
+              WaitNamedPipe(PChar(Server.FullName), 50);
+            end;
+
+            if Pipe = INVALID_HANDLE_VALUE then
+              Continue;
+
+            var Done: DWORD := 0;
+            if WriteFile(Pipe, Data[0], Length(Data), Done, nil) and (Done = DWORD(Length(Data))) then
+              TInterlocked.Increment(Written);
+            CloseHandle(Pipe);
+          end;
+        end);
+      Writer.FreeOnTerminate := False;
+      Writers := Writers + [Writer];
+      Writer.Start;
+    end;
+
+    for var Writer in Writers do
+    begin
+      Writer.WaitFor;
+      Writer.Free;
+    end;
+
+    var Ends := GetTickCount64 + 5000;
+    while (Received < Written) and (GetTickCount64 < Ends) do
+      Sleep(20);
+
+    AssertTrue('written: ' + Written.ToString, Written > WRITER_COUNT * ROUNDS div 2);
+    AssertEquals('every message written is read', Written, Received);
   finally
     Server.Free;
   end;

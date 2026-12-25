@@ -4501,6 +4501,7 @@ Vcl.StockChartReg.SStockChartDescription=A stock chart: bars, volume and indicat
 Vcl.ExtraReg.STabSetDescription=A row of tabs; fits in a tool bar or a status bar too.
 Vcl.ExtraReg.STableSizePickerDescription=Picks a table size by moving over a grid.
 Vcl.ExtraReg.SWizardDescription=Takes input step by step in a set order, a page for each step.
+Vcl.ExtraReg.SVirtualKeyboardDescription=An on-screen keyboard. It composes Hangul itself; Execute shows it in a window and returns the text.
 Vcl.ExtraReg.SOleControlDescription=Hosts an ActiveX control (.ocx) on the form. ClassId is the class id or the ProgID.
 Vcl.InspectorReg.SObjectInspectorDescription=Shows and edits an object's properties.
 Vcl.ReportReg.SReportDescription=A report: pages from a template and datasets, to preview, print or write as PDF.

@@ -4324,6 +4324,7 @@ Vcl.StockChartReg.SStockChartDescription=주식 차트입니다. 봉, 거래량,
 Vcl.ExtraReg.STabSetDescription=탭 줄입니다. 도구 모음이나 상태 표시줄에도 넣을 수 있습니다.
 Vcl.ExtraReg.STableSizePickerDescription=격자 위를 지나가며 표의 행과 열 수를 고릅니다.
 Vcl.ExtraReg.SWizardDescription=정해진 순서대로 단계를 넘기며 입력을 받습니다. 단계마다 페이지가 하나입니다.
+Vcl.ExtraReg.SVirtualKeyboardDescription=화면에 그려 누르는 키보드입니다. 한글은 두벌식으로 직접 조합하며, Execute 로 창을 띄워 글을 받을 수도 있습니다.
 Vcl.ExtraReg.SOleControlDescription=ActiveX 컨트롤(.ocx)을 폼에 올립니다. ClassId 에 클래스 ID 나 ProgID 를 적습니다.
 Vcl.InspectorReg.SObjectInspectorDescription=객체의 속성을 보여 주고 고칩니다.
 Vcl.ReportReg.SReportDescription=리포트입니다. 템플릿과 데이터셋으로 쪽을 만들어 미리보기, 인쇄, PDF 로 냅니다.

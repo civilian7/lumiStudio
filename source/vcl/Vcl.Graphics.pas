@@ -1814,8 +1814,35 @@ begin
   end;
 end;
 
+{ a form file's file("a.bmp") for a TBitmap property (a Delphi button's Glyph). A 32 bit file that carries an alpha
+  is drawn with it; one whose fourth bytes are all 0 has none (it would be invisible) and is drawn opaque }
+procedure LoadBitmapFileValue(AObject: TObject; const ABytes: TBytes; const AName: string);
+begin
+  var Target := TBitmap(AObject);
+  var Stream := TBytesStream.Create(ABytes);
+  try
+    Target.LoadFromStream(Stream);
+  finally
+    Stream.Free;
+  end;
+
+  Target.AlphaFormat := afIgnored;
+  if Target.PixelFormat = pf32bit then
+    for var Row := 0 to Target.Height - 1 do
+    begin
+      var Line := PByte(Target.ScanLine[Row]);
+      for var Column := 0 to Target.Width - 1 do
+        if Line[Column * 4 + 3] <> 0 then
+        begin
+          Target.AlphaFormat := afDefined;
+          Exit;
+        end;
+    end;
+end;
+
 initialization
   RegisterFileValueClass(TPicture, @LoadPictureFileValue);
+  RegisterFileValueClass(TBitmap, @LoadBitmapFileValue);
   TPicture.RegisterFileFormat('bmp', 'Bitmaps', TBitmap);
   TPicture.RegisterFileFormat('ico', 'Icons', TIcon);
   { System.UITypes leaves the system color lookup to a graphics unit (Delphi's Vcl.Graphics) }
