@@ -239,6 +239,19 @@ begin
   end;
 end;
 
+procedure CheckSyntax;
+begin
+  var Message: string;
+  var Line, Column: Integer;
+  Check('a script that compiles', CheckReportScript('function a() { return 1; }'#10'var b = a();', Message, Line,
+    Column) and (Message = ''));
+  Check('it is not run', CheckReportScript('for (;;) {}', Message, Line, Column));
+  Check('one that does not', not CheckReportScript('function a() {'#10'  return 1;'#10'}'#10'var b = = 2;', Message,
+    Line, Column));
+  Check('its line', Line = 4, IntToStr(Line) + ':' + IntToStr(Column) + ' ' + Message);
+  Check('its message', Message.Contains('SyntaxError'), Message);
+end;
+
 procedure CheckDates;
 begin
   CheckText('a date is a Date', Printed(Template(5,
@@ -319,6 +332,7 @@ begin
   Section('value', CheckValue);
   Section('bands', CheckBands);
   Section('events', CheckEvents);
+  Section('syntax', CheckSyntax);
   Section('dates', CheckDates);
   Section('limits', CheckLimits);
   Section('template', CheckTemplate);

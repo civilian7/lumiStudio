@@ -35,6 +35,10 @@ var
   ReportScriptTimeLimit: Cardinal = 5000;
   ReportScriptMemoryLimit: NativeUInt = 64 * 1024 * 1024;
 
+{ The script compiled and not run (an editor's check as it is written): False with what is wrong and where, counted
+  from 1; 0: the place is not known. May be called from a thread of its own }
+function CheckReportScript(const ASource: string; out AMessage: string; out ALine, AColumn: Integer): Boolean;
+
 implementation
 
 {$REGION 'uses'}
@@ -317,6 +321,86 @@ begin
   finally
     JS_FreeValue(Context, Answer);
     JS_FreeValue(Context, Subject);
+  end;
+end;
+
+function CheckReportScript(const ASource: string; out AMessage: string; out ALine, AColumn: Integer): Boolean;
+const
+  FileName: UTF8String = 'script';
+var
+  Handle: PJSContext;
+
+  function TextOf(const AValue: JSValueConst): string;
+  begin
+    var Text := JS_ToCString(Handle, AValue);
+    if Text = nil then
+    begin
+      JS_FreeValue(Handle, JS_GetException(Handle));
+      Exit('');
+    end;
+    Result := string(UTF8String(Text));
+    JS_FreeCString(Handle, Text);
+  end;
+
+  function NumberOf(const AError: JSValueConst; AName: PAnsiChar): Integer;
+  begin
+    Result := 0;
+    var Named := JS_GetPropertyStr(Handle, AError, AName);
+    if JS_IsException_(Named) then
+      JS_FreeValue(Handle, JS_GetException(Handle))
+    else if not JS_IsUndefined_(Named) then
+    begin
+      var Number: Int32 := 0;
+      if JS_ToInt32(Handle, @Number, Named) = 0 then
+        Result := Number;
+    end;
+    JS_FreeValue(Handle, Named);
+  end;
+
+begin
+  AMessage := '';
+  ALine := 0;
+  AColumn := 0;
+  var Runtime: IQuickJSRuntime := TQuickJSRuntime.Create;
+  var Context: IQuickJSContext := TQuickJSContext.Create(Runtime);
+  Handle := Context.Handle;
+
+  var Source := UTF8String(ASource);
+  var Compiled := JS_Eval(Handle, PAnsiChar(Source), NativeUInt(Length(Source)), PAnsiChar(FileName),
+    JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_COMPILE_ONLY);
+  Result := not JS_IsException_(Compiled);
+  if Result then
+  begin
+    JS_FreeValue(Handle, Compiled);
+    Exit;
+  end;
+
+  var Error := JS_GetException(Handle);
+  try
+    AMessage := TextOf(Error);
+    if JS_IsObject_(Error) then
+    begin
+      ALine := NumberOf(Error, 'lineNumber');
+      AColumn := NumberOf(Error, 'columnNumber');
+      if ALine = 0 then
+      begin
+        { "    at script:3:14" }
+        var Stack := JS_GetPropertyStr(Handle, Error, 'stack');
+        var Text := if JS_IsException_(Stack) or JS_IsUndefined_(Stack) then '' else TextOf(Stack);
+        JS_FreeValue(Handle, Stack);
+        var Found := Pos(string(FileName) + ':', Text);
+        if Found > 0 then
+        begin
+          var Parts := Text.Substring(Found + Length(FileName)).Split([':', ')', #10, ' ']);
+          if Length(Parts) > 0 then
+            ALine := StrToIntDef(Parts[0], 0);
+          if Length(Parts) > 1 then
+            AColumn := StrToIntDef(Parts[1], 0);
+        end;
+      end;
+    end;
+  finally
+    JS_FreeValue(Handle, Error);
   end;
 end;
 
