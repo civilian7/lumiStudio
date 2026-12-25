@@ -56,7 +56,7 @@ static void SetPluginDir(MYSQL* AConn)
 /* ---- Helper: connect one MYSQL* ---- */
 static MYSQL* ConnectOne(const char* AHost, int APort,
     const char* AUser, const char* APass, const char* ADB,
-    int AFlags, MySQLDB* AOwner)
+    int AFlags, MySQLDB* AOwner, const char* ASslCa = nullptr)
 {
     EnsureLibraryInit();
 
@@ -82,17 +82,29 @@ static MYSQL* ConnectOne(const char* AHost, int APort,
          끔: 되면 TLS, 안 되면 평문(MySQL 클라이언트의 PREFERRED).
          끔: 먼저 3.4 기본(TLS·검증)으로 붙고, 서버가 TLS 를 못 한다고 할 때만(CR_SSL_CONNECTION_ERROR) 평문으로
              다시 붙는다 — 처음부터 검증을 끄면 TLS 를 할 수 있는 서버에도 평문으로 붙는다(실측). */
-    if (AFlags & LumiMysql_FLAG_SSL)
+    /* sslca=<PEM 파일>: 그 CA 로 검증(자체 서명 인증서를 쓰는 MySQL 8 이상의 기본 설치).
+       sslverify=0: 암호화는 하되 인증서를 확인하지 않는다 — 평문으로 내려가지 않게 TLS 를 강제한다. */
+    const bool LHasCa = ASslCa && *ASslCa;
+    const bool LNoVerify = (AFlags & LumiMysql_FLAG_SSL_NOVERIFY) != 0;
+    const bool LTlsOnly = (AFlags & LumiMysql_FLAG_SSL) || LHasCa || LNoVerify;
+    if (LTlsOnly)
     {
         my_bool LEnforce = 1;
         mysql_options(LConn, MYSQL_OPT_SSL_ENFORCE, &LEnforce);
+    }
+    if (LHasCa)
+        mysql_options(LConn, MYSQL_OPT_SSL_CA, ASslCa);
+    if (LNoVerify)
+    {
+        my_bool LOff = 0;
+        mysql_options(LConn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &LOff);
     }
 
     if (!mysql_real_connect(LConn, AHost, AUser, APass, ADB, APort, nullptr, CLIENT_MULTI_STATEMENTS))
     {
         const bool LNoTls = mysql_errno(LConn) == 2026 /* CR_SSL_CONNECTION_ERROR */ &&
             std::strstr(mysql_error(LConn), "does not support") != nullptr;
-        if (!(AFlags & LumiMysql_FLAG_SSL) && LNoTls)
+        if (!LTlsOnly && LNoTls)
         {
             mysql_close(LConn);
             LConn = mysql_init(nullptr);
@@ -115,6 +127,18 @@ static MYSQL* ConnectOne(const char* AHost, int APort,
         }
 
         SetErrorFromConn(AOwner, LConn);
+        /* 인증서를 믿지 못해 끊긴 것이면 길을 알려 준다(MySQL 8 이상은 자체 서명 인증서를 스스로 만든다) */
+        if (mysql_errno(LConn) == 2026 && !LNoVerify &&
+            (std::strstr(mysql_error(LConn), "ertificate") != nullptr || std::strstr(mysql_error(LConn), "CERT_") != nullptr))
+        {
+            /* 이름이 안 맞는 것은 CA 를 줘도 풀리지 않는다(MySQL 이 스스로 만든 인증서에는 호스트 이름이 없다) */
+            if (std::strstr(mysql_error(LConn), "CN_NO_MATCH") != nullptr)
+                AOwner->lastError += L" - the certificate does not name this host: use one that does, or add sslverify=0 "
+                    L"to the address to encrypt without checking the certificate";
+            else
+                AOwner->lastError += L" - add sslca=<the server's CA, a PEM file> to the address to trust it, or "
+                    L"sslverify=0 to encrypt without checking the certificate";
+        }
         mysql_close(LConn);
         return nullptr;
     }
@@ -144,6 +168,9 @@ int __stdcall LumiMysql_Open(const wchar_t* AURI, HMySQLDB* AOutDB)
     int LFlags = 0;
     if (LP.options.count("ssl") && LP.options["ssl"] == "1")
         LFlags |= LumiMysql_FLAG_SSL;
+    if (LP.options.count("sslverify") && LP.options["sslverify"] == "0")
+        LFlags |= LumiMysql_FLAG_SSL_NOVERIFY;
+    const std::string LSslCa = LP.options.count("sslca") ? LP.options["sslca"] : std::string();
 
     auto* LDB = new MySQLDB();
     LDB->host = Utf8ToWide(LP.host.c_str());
@@ -154,7 +181,7 @@ int __stdcall LumiMysql_Open(const wchar_t* AURI, HMySQLDB* AOutDB)
 
     /* Primary connection (metadata) */
     LDB->primary = ConnectOne(LP.host.c_str(), LP.port,
-        LP.user.c_str(), LP.password.c_str(), LP.database.c_str(), LFlags, LDB);
+        LP.user.c_str(), LP.password.c_str(), LP.database.c_str(), LFlags, LDB, LSslCa.c_str());
     if (!LDB->primary)
     {
         /* 실패해도 핸들을 반환한다 — Delphi(SCMySQL.Database.pas Open)는 실패 시 반환 핸들에서
@@ -170,6 +197,7 @@ int __stdcall LumiMysql_Open(const wchar_t* AURI, HMySQLDB* AOutDB)
     LDB->connPass = LP.password;
     LDB->connDb = LP.database;
     LDB->connFlags = LFlags;
+    LDB->connSslCa = LSslCa;
 
     /* Worker connection (queries).
        주의: 기본은 primary 를 함께 쓴다(서버 연결 1개). 연결 풀은 항목마다 이 핸들을 하나씩 들고 있어,
@@ -178,7 +206,7 @@ int __stdcall LumiMysql_Open(const wchar_t* AURI, HMySQLDB* AOutDB)
     if (LP.options.count("dual") && LP.options["dual"] == "1")
     {
         LDB->worker = ConnectOne(LP.host.c_str(), LP.port,
-            LP.user.c_str(), LP.password.c_str(), LP.database.c_str(), LFlags, LDB);
+            LP.user.c_str(), LP.password.c_str(), LP.database.c_str(), LFlags, LDB, LSslCa.c_str());
         if (!LDB->worker)
         {
             /* primary 는 열려 있으나 worker 실패 — 핸들 반환(LumiMysql_Close 가 primary 를 정리).
@@ -361,7 +389,11 @@ static void SetupStmtResultBinds(MySQLStmt* LSt)
             case MYSQL_TYPE_BLOB:
             case MYSQL_TYPE_TINY_BLOB:
             case MYSQL_TYPE_MEDIUM_BLOB:
-            case MYSQL_TYPE_LONG_BLOB: LSt->colDeclTypes[i] = L"BLOB"; break;
+            case MYSQL_TYPE_LONG_BLOB:
+                /* text·longtext 도 이 타입으로 온다 — 문자 집합이 binary(63)일 때만 바이너리다. 가리지 않아 긴 글
+                   칸이 Blob 필드가 되고, 글로 읽으면 UTF-8 바이트를 두 바이트씩 읽은 글이 됐다. */
+                LSt->colDeclTypes[i] = (LFields[i].charsetnr == 63) ? L"BLOB" : L"TEXT";
+                break;
             case MYSQL_TYPE_DATE:     LSt->colDeclTypes[i] = L"DATE"; break;
             case MYSQL_TYPE_TIME:     LSt->colDeclTypes[i] = L"TIME"; break;
             case MYSQL_TYPE_DATETIME: LSt->colDeclTypes[i] = L"DATETIME"; break;
@@ -436,6 +468,8 @@ int __stdcall LumiMysql_Prepare(HMySQLDB ADB, const wchar_t* ASQL, HMySQLStmt* A
         LSt->paramLens.assign(LSt->paramCount, 0);
         LSt->paramNull.assign(LSt->paramCount, 1);   /* 미바인딩 파라미터는 NULL */
         LSt->paramIsBlob.assign(LSt->paramCount, 0);
+        /* 열은 준비한 때부터 알 수 있다 — 부르는 쪽은 첫 Step 전에 열 수를 묻는다(미루면 필드 0개) */
+        SetupStmtResultBinds(LSt);
         *AOutStmt = static_cast<HMySQLStmt>(LSt);
         return LumiMysql_OK;
     }
@@ -869,7 +903,7 @@ int __stdcall LumiMysql_Kill(HMySQLDB ADB)
     {
         MySQLDB LTmp{};
         MYSQL* LKill = ConnectOne(LDB->connHost.c_str(), LDB->connPort, LDB->connUser.c_str(),
-            LDB->connPass.c_str(), LDB->connDb.c_str(), LDB->connFlags, &LTmp);
+            LDB->connPass.c_str(), LDB->connDb.c_str(), LDB->connFlags, &LTmp, LDB->connSslCa.c_str());
         if (!LKill)
         {
             LDB->lastError = LTmp.lastError;

@@ -23,6 +23,7 @@ struct MySQLDB {
     std::string  connPass;
     std::string  connDb;
     int          connFlags = 0;
+    std::string  connSslCa;            /* sslca=<PEM>: 서버 인증서를 이 CA 로 검증 */
 
     std::wstring host;
     int          port;

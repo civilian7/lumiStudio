@@ -47,6 +47,7 @@ typedef void* HMySQLStmt;
 
 /* ---- Flags for LumiMysql_Open ---- */
 #define LumiMysql_FLAG_SSL   0x0001
+#define LumiMysql_FLAG_SSL_NOVERIFY 0x0002   /* sslverify=0: encrypted, the server's certificate not checked */
 
 /* ---- Lifecycle ---- */
 
