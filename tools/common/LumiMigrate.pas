@@ -1905,7 +1905,7 @@ begin
     { a library's class with a source that is only like the platform's: Delphi's base shows nothing by itself but a place }
     var IsOnlyLike := FOwn and not AIsRoot and not Assigned(FAdapter) and FIsOnlyLike;
     if IsOnlyLike and not FResolver.MayHave(DelphiClass, First) and
-      not IsIn(First, ['Name', 'Tag', 'Left', 'Top', 'Width', 'Height', 'Cursor', 'Hint', 'HelpContext', 'Font', 'Color', 'Style']) then
+      not IsIn(First, ['Name', 'Tag', 'Left', 'Top', 'Width', 'Height', 'Cursor', 'Hint', 'ShowHint', 'ParentShowHint', 'HelpContext', 'AlignWithMargins', 'Margins', 'Font', 'Color', 'Style']) then
     begin
       if FResolver.IsRepeated(DelphiClass, Name) then
         Inc(Dropped)
