@@ -109,10 +109,10 @@ broken_run = start('migrate', broken, '--check')
 refused_run = start('migrate', text)
 with_project = source('with', {
     'Main.dfm': form('Main', '  object Grid: TStringGrid\n    Left = 1\n    Top = 1\n    Width = 90\n    Height = 40\n  end\n'
-                             '  object Kind: TComboBox\n    Left = 1\n    Top = 50\n    Width = 90\n    Height = 21\n  end\n'),
+                             '  object Kind: TComboBox\n    Style = csOwnerDrawFixed\n    Left = 1\n    Top = 50\n    Width = 90\n    Height = 21\n  end\n'),
     'Main.pas': 'unit Main; interface uses Windows, Classes, Forms, Grids, StdCtrls, Jpeg; type TMain = class(TForm) Grid: TStringGrid; Kind: TComboBox; '
                 'procedure Fill; end; implementation {$R *.dfm}\nprocedure TMain.Fill; var Total: Integer; Photo: TJPEGImage; begin\n'
-                'with Grid do begin Total := 3; Width := Total; ColWidths[0] := 40; end;\nwith Self.Grid do RowHeights[0] := 20;\n'
+                'with Grid do begin Total := 3; Width := Total; ColWidths[0] := 40; end;\nwith Self.Grid do RowHeights[0] := 20;\nwith Self.Grid do NoMemberOfOurs := 20; NoNameAtAll := 1;\n'
                 'with Kind do Style := csDropDownList;\nPhoto := TJPEGImage.Create; Photo.Free; end; end.'})
 with_run = start('migrate', with_project, f'--out={WORK / "with-out"}')
 coded = source('coded', {'Coded.dpr': 'program Coded; uses Windows, Classes, IniFiles, Registry, IdHTTP; var Http: TIdHTTP; Data: TWMCopyData; Ini: TIniFile; Keys: TRegistry; begin '
@@ -133,15 +133,24 @@ vendor = source('library/vendor', {
     'VendorAges.pas': 'unit VendorAges; interface uses Classes, Controls; {$IFDEF FPC} type TOther = class(TNowhere) end; {$ENDIF}\n'
                       '{$IFNDEF VER350} type TOlder = class(TNowhere) end; {$ENDIF} {$IF CompilerVersion < 20} type TOldest = class(TNowhere) end; {$IFEND}\n'
                       'type TVendorAges = class(TComponent) public Images: TImageList; end; implementation uses SysUtils,\n  ImgList; end.',
+    # units that are gone between conditions, a unit's name before one of its names, words of 16 bits, a Western letter before a quote
+    'VendorOld.pas': ("unit VendorOld; interface uses Classes {$IFNDEF VER350}, OleAuto{$ENDIF}, { data } DBTables; function Half(A: Integer): Integer; forward;\n"
+                      "const Accents: array[0..1] of string = ('\xe9','b'); function Wide: Boolean;\nfunction Fourth: Integer; stdcall; far\nfunction Fifth: Integer;\n"
+                      "implementation uses Forms, Controls; type TOldBox = class(TWinControl) published property Ctl3D; property DragMode; property PopupMenu; end; function Fourth: Integer; begin Result := 4; end; function Fifth: Integer; begin Result := 5; end; function Third: Integer; far; begin Result := 1; end;\n"
+                      "function Half(A: Integer): Integer; begin Result := A div 2 + Third - 1; end;\n"
+                      "function Wide: Boolean; begin Result := forms.Screen.Width > 0; end; end.").encode('cp1252'),
+    # compiles, and its function is in an object file of 32 bits
+    'VendorLinked.pas': 'unit VendorLinked; interface function Packed16: Integer; implementation\n{$L packed.obj}\nfunction Packed16: Integer; external;\nend.',
+    'packed.obj': b'\x80\x08\x00\x06packed',
     'VendorLost.pas': 'unit VendorLost; interface uses Forms, StdCtrls, Classes; type TVendorLostForm = class(TForm) Answer: TEdit; end; implementation {$R *.dfm} '
                       'initialization NowhereRegister; end.',
     'VendorLost.dfm': "object VendorLostForm: TVendorLostForm\n  Caption = 'Lost'\n  object Answer: TEdit\n    Nonsense = 5\n  end\nend\n",
     'VendorUnused.dfm': 'object Unused: TUnused\nend\n',
     'VendorUnused.pas': 'unit VendorUnused; interface implementation end.'})
-user = source('library/app', {'LibraryApp.dpr': 'program LibraryApp; uses Forms, VendorMath, VendorPanels, VendorAsk, VendorLost, VendorAges; var Panel: TVendorPanel; Ask: TVendorAskForm; begin '
+user = source('library/app', {'LibraryApp.dpr': 'program LibraryApp; uses Forms, VendorMath, VendorPanels, VendorAsk, VendorLost, VendorAges, VendorOld, VendorLinked; var Panel: TVendorPanel; Ask: TVendorAskForm; begin '
     'Panel := TVendorPanel.Create(nil); Panel.Depth := 5; ExitCode := Twice(21) + Panel.Depth; Panel.Free; '
-    'Ask := TVendorAskForm.Create(nil); if (Ask.Answer.Text = \'seven\') and Ask.Answer.AlignWithMargins and (Ask.Answer.Margins.Left = 9) and Ask.Answer.ShowHint then ExitCode := ExitCode + 100; Ask.Free; end.'})
-library_run = start('migrate', user, f'--lib={vendor}', '--adapters', f'--out={WORK / "library-out"}')
+    'if Wide and (Packed16 = 0) and (Half(4) = 2) and (Accents[0] = #$E9) and (Accents[1] = \'b\') then ExitCode := ExitCode + 50; Ask := TVendorAskForm.Create(nil); if (Ask.Answer.Text = \'seven\') and Ask.Answer.AlignWithMargins and (Ask.Answer.Margins.Left = 9) and Ask.Answer.ShowHint then ExitCode := ExitCode + 100; Ask.Free; end.'})
+library_run = start('migrate', user, f'--lib={vendor}', '--codepage=949', '--adapters', f'--out={WORK / "library-out"}')
 # a package: the units it names, those they use, and the packages of the platform they come from
 # a red point, as a .dfm has a TPicture: the class, the size, the file
 red_point = (b'BM' + struct.pack('<IHHI', 58, 0, 0, 54) + struct.pack('<IiiHHIIiiII', 40, 1, 1, 1, 24, 0, 4, 0, 0, 0, 0) + bytes([0, 0, 255, 0]))
@@ -192,7 +201,7 @@ gridded = source('gridded', {
     'Gridded.dpr': "program Gridded; uses Forms, Main in 'Main.pas' {MainForm}; {$R *.res} begin Application.Initialize; "
                    'Application.CreateForm(TMainForm, MainForm); MainForm.Tell; end.',
     'Main.dfm': form('MainForm', '  object Grid: TStringGrid\n    Left = 1\n    Top = 1\n    Width = 390\n    Height = 140\n    ColCount = 3\n'
-                                 '    DefaultRowHeight = 20\n    RowCount = 4\n    Options = [goVertLine, goHorzLine, goEditing]\n    ScrollBars = ssBoth\n'
+                                 '    DefaultRowHeight = 20\n    GridLineWidth = 0\n    RowCount = 4\n    Options = [goVertLine, goHorzLine, goEditing]\n    ScrollBars = ssBoth\n'
                                  '    OnSelectCell = GridSelectCell\n    OnDrawCell = GridDrawCell\n    ColWidths = (\n      40\n      -1\n      90)\n  end\n'),
     'Main.pas': 'unit Main; interface uses Windows, SysUtils, Classes, Graphics, Forms, Grids; type TRowGrid = class(TStringGrid) end; '
                 'TMainForm = class(TForm) Grid: TStringGrid; '
@@ -367,6 +376,9 @@ within = (WORK / 'with-out' / 'Main.pas').read_text('utf-8-sig')
 check('Style := cbsDropDownList' in within, 'with: a value', within)
 check({'TStringGrid.ColWidths', 'TStringGrid.RowHeights'} <= subjects(result, 'todo') and 'TStringGrid.Width' not in subjects(result, 'todo'),
       'with: members told as after a dot, others left alone', result['migrate']['notes'])
+check('NoNameAtAll' in subjects(result, 'todo') and 'NoMemberOfOurs' not in subjects(result, 'todo'), 'with: a name may be a member of what stands there', subjects(result, 'todo'))
+drawn_by_hand = (WORK / 'with-out' / 'Main.form').read_text('utf-8-sig')
+check('Style = cbsDropDownList' in drawn_by_hand and 'OwnerDraw = true' in drawn_by_hand and 'LUMI1002' not in subjects(result, 'todo'), 'a combo box drawn by hand', (drawn_by_hand, subjects(result, 'todo')))
 check('TImageGraphic.Create' in within and 'Vcl.Image.Bridge.Graphic' in within, 'names: a picture class', within)
 
 code, result = coded_run.result()
@@ -576,7 +588,7 @@ def glyphs_checks():
     code, result = lumi('migrate', source('glyphs', {
         'Main.pas': 'unit Main; interface uses Forms, Buttons, Graphics; type TMainForm = class(TForm) Press: TSpeedButton; procedure Go; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
                     'procedure TMainForm.Go; begin Press.Glyph.Canvas.Pixels[0, 0] := clRed; end; end.',
-        'Main.dfm': form('MainForm', '  object Press: TSpeedButton\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 30\n    Glyph.Data = {' +
+        'Main.dfm': form('MainForm', '  object Press: TSpeedButton\n    Layout = blGlyphTop\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 30\n    Glyph.Data = {' +
                          (struct.pack('<I', len(two_states)) + two_states).hex().upper() + '}\n    NumGlyphs = 2\n  end\n')}), f'--out={WORK / "glyphs-out"}')
     drawn = WORK / 'glyphs-out/Main.Press.Glyph.bmp'
     clear_blue, solid_red = bytes([255, 0, 0, 0]), bytes([0, 0, 255, 255])
@@ -810,8 +822,8 @@ def named_like_checks():
         'Like.dpr': "program Like; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); end.",
         'Main.dfm': form('MainForm', '  object Pages: TVendorPageControl\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 40\n    AlignWithMargins = True\n    Margins.Left = 7\n    ShowHint = True\n    HotTrack = True\n    TabPosition = vaFar\n  end\n'
                          '  object Title: TQRVendorLabel\n    Left = 1\n    Top = 50\n    Width = 30\n    Height = 40\n    Size.Values = (\n      1.5\n      2.5)\n    Auto = True\n    FontSize = 10\n  end\n'
-                         '  object Dots: TShape\n    Left = 50\n    Top = 50\n    Width = 30\n    Height = 1\n    Pen.Style = psDot\n  end\n').replace('  object Pages', '  TransparentColorValue = clGreen\n  object Pages', 1),
-        'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, Graphics, ExtCtrls, VendorTabs, VendorPages; type TMainForm = class(TForm) Pages: TVendorPageControl; Title: TQRVendorLabel; Dots: TShape; public procedure Go; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                         '  object Edge: TShape\n    Left = 90\n    Top = 50\n    Width = 30\n    Height = 30\n    Pen.Style = psInsideFrame\n  end\n  object Dots: TShape\n    Left = 50\n    Top = 50\n    Width = 30\n    Height = 1\n    Pen.Style = psDot\n  end\n').replace('  object Pages', '  TransparentColorValue = clGreen\n  object Pages', 1),
+        'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, Graphics, ExtCtrls, VendorTabs, VendorPages; type TMainForm = class(TForm) Pages: TVendorPageControl; Title: TQRVendorLabel; Dots, Edge: TShape; public procedure Go; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
                     'procedure TMainForm.Go; begin Pages.ActivePageIndex := 1; Pages.Top := Pages.Left + 3; Dots.Pen.Style := psDash; end; end.'}), f'--lib={vendor_pages}', '--adapters', f'--out={WORK / "named-like-out"}')
     text = (WORK / 'named-like-out/Main.pas').read_text('utf-8-sig')
     check(code == 0 and 'Pages.ActivePageIndex := 1' in text, 'a member the library declares itself stays', text)
@@ -825,11 +837,11 @@ def named_like_checks():
 # 9. a library with its source: what compiles comes along, of the rest the declarations; what nobody uses stays
 code, result = library_run.result()
 told = result.get('migrate', result)
-check(told.get('library') == 5 and told.get('standIns') == 2, 'library: the units in use, two of them stand-ins', told)
+check(told.get('library') == 7 and told.get('standIns') == 3, 'library: the units in use, three of them stand-ins', told)
 check(any(note['subject'] == 'VendorPanels' and 'NowhereDraw' in note['text'] for note in told.get('notes', [])), 'library: why a unit is a stand-in', told.get('notes'))
 check(not any('Nonsense' in note['subject'] + note['text'] for note in told.get('notes', [])), "library: nothing to do in a stand-in's form", told.get('notes'))
 brought = WORK / 'library-out' / 'lib'
-check(sorted(item.name.lower() for item in brought.iterdir() if item.is_file()) == ['vendorages.pas', 'vendorask.form', 'vendorask.pas', 'vendorlost.pas', 'vendormath.pas', 'vendorpanels.pas', 'vendortwice.pas'], 'library: only what is used',
+check(sorted(item.name.lower() for item in brought.iterdir() if item.is_file()) == ['packed.obj', 'vendorages.pas', 'vendorask.form', 'vendorask.pas', 'vendorlinked.pas', 'vendorlost.pas', 'vendormath.pas', 'vendorold.pas', 'vendorpanels.pas', 'vendortwice.pas'], 'library: only what is used',
       list(brought.glob('*')))
 check('procedure &Lock' in (brought / 'VendorMath.pas').read_text('utf-8-sig'), 'library: a unit that compiles is itself', (brought / 'VendorMath.pas').read_text('utf-8-sig'))
 panels = (brought / 'VendorPanels.pas').read_text('utf-8-sig')
@@ -838,7 +850,7 @@ code, result = lumi('build', WORK / 'library-out')
 check(code == 0, 'library: the project builds with it', result['diagnostics'])
 if code == 0:
     ran = subprocess.run([next((WORK / 'library-out').rglob('LibraryApp.exe'))], timeout=30)
-    check(ran.returncode == 147, 'library: the code runs, its form is loaded, a stand-in keeps its values', ran.returncode)
+    check(ran.returncode == 197, 'library: the code runs, its form is loaded, a stand-in keeps its values', ran.returncode)
 
 code, result = second_run.result()
 check(subjects(result, 'todo') == {'$I vendor.inc'} and subjects(result, 'check') == {'$I own.inc', '$I factor.inc'},
@@ -903,7 +915,11 @@ for name, items in rules['props'].items():
         if target is None:
             wrong.append(f'{name}.{key}')
         elif target['kind'] == 'enum':
-            wrong += [f'{name}.{key}: {value}' for value in rule.get('values', {}).values() if value not in target['values']]
+            for value in rule.get('values', {}).values():
+                # "a value; another property = its value"
+                value, *others = value.split(';')
+                wrong += [f'{name}.{key}: {value}'] if value not in target['values'] else []
+                wrong += [f'{name}.{key}: {other}' for other in others if other.split(' = ')[0].lower() not in has]
 for name, items in rules['defaults'].items():
     if name == 'about':
         continue

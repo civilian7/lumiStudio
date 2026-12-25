@@ -111,6 +111,10 @@ type
     FMembers: TStringList;
     { units that stand before a name }
     FQualified: TStringList;
+    { a unit by the name the source has for it: the one here }
+    FRenamed: TDictionary<string, string>;
+    { by the token: within a "with" }
+    FInWith: TArray<Boolean>;
     { the units as its uses clauses had them, in order, in small letters }
     FUsesBefore: TStringList;
     { the names of the project's that the code uses, in small letters; nil: not looked for yet }
@@ -459,6 +463,7 @@ begin
   FTold := TStringList.Create;
   FTold.Sorted := True;
   FQualified := TStringList.Create;
+  FRenamed := TDictionary<string, string>.Create;
   FUsesBefore := TStringList.Create;
   FMembers := TStringList.Create;
   Notes := TList<TMigrateNote>.Create;
@@ -489,6 +494,18 @@ begin
   ReadMembers;
   if FIsProgram then
     ReadProgram;
+  { a class of its own on TWinControl: here that is the name for a parent of any kind, the properties are TCustomControl's }
+  for var I := 0 to High(FTokens) - 3 do
+    if FTokens[I].IsWord('=') and FTokens[I + 1].IsWord('class') and FTokens[I + 2].IsWord('(') and FTokens[I + 3].IsWord('TWinControl') then
+      Edit(I + 3, I + 3, 'TCustomControl');
+  { words of 16 bits, and a "forward" the interface needs none of }
+  for var I := 1 to High(FTokens) - 1 do
+    if FTokens[I - 1].IsWord(';') and FTokens[I + 1].IsWord(';') and
+      (FTokens[I].IsWord('far') or FTokens[I].IsWord('near') or (FTokens[I].IsWord('forward') and (I < FImplementation) and not FIsProgram)) then
+      TakeOut(I, I + 1)
+    { Delphi does without the semicolon behind it }
+    else if FTokens[I - 1].IsWord(';') and (FTokens[I].IsWord('far') or FTokens[I].IsWord('near')) and (FTokens[I + 1].IsWord('function') or FTokens[I + 1].IsWord('procedure')) then
+      TakeOut(I, I);
   { the names it says that nothing in it declares }
   for var I := 0 to High(FTokens) do
     if (FTokens[I].Kind = tkIdentifier) and ((I = 0) or not FTokens[I - 1].IsWord('.')) and not Among(FTokens[I].Text, Keywords) and
@@ -512,6 +529,7 @@ begin
   FLocal.Free;
   FTold.Free;
   FQualified.Free;
+  FRenamed.Free;
   FUsesBefore.Free;
   FProjectWords.Free;
   FMembers.Free;
@@ -721,6 +739,8 @@ begin
       if Keep and (Seen.IndexOf(LowerCase(Full)) >= 0) then
         Keep := False;
       Seen.Add(LowerCase(Full));
+      if Keep and not SameText(Full, Name) then
+        FRenamed.AddOrSetValue(LowerCase(Name), Full);
       Firsts := Firsts + [First];
       Lasts := Lasts + [Last - 1];
       Written := Written + [if Keep then Full else ''];
@@ -776,32 +796,42 @@ begin
     end
     else if Changed then
     begin
-      { conditions in it: each entry on its own. The last ones go with the comma before them }
+      { conditions in it: each entry on its own; one that is out goes with the comma behind it, or with that before it }
+      var Taken := -1;
       var Final := High(Firsts);
       while (Final >= 0) and (Written[Final] = '') do
         Dec(Final);
-      for var I := 0 to Final do
+      var IsPlain := (Final >= 0) and (Final < High(Firsts)) and FTokens[Lasts[Final] + 1].IsWord(',');
+      if IsPlain then
+        for var I := Lasts[Final] + 1 to Last - 1 do
+          IsPlain := IsPlain and (FTokens[I].Kind <> tkDirective);
+      for var I := 0 to if IsPlain then Final else High(Firsts) do
         if Written[I] <> '' then
           Edit(Firsts[I], Lasts[I], Written[I])
-        else if FTokens[Lasts[I] + 1].IsWord(',') then
-          TakeOut(Firsts[I], Lasts[I] + 1)
-        else
-          Tell(mgTodo, Firsts[I], 'uses', 'a unit that is not here, between conditions: take it out by hand');
-      if Final < High(Firsts) then
-      begin
-        var IsPlain := (Final >= 0) and FTokens[Lasts[Final] + 1].IsWord(',');
-        if IsPlain then
-          for var I := Lasts[Final] + 1 to Last - 1 do
-            IsPlain := IsPlain and (FTokens[I].Kind <> tkDirective);
-        if IsPlain then
+        else if (I < Final) and FTokens[Lasts[I] + 1].IsWord(',') then
         begin
-          { the comma ends the clause; what stands between as a comment stays }
-          Edit(Lasts[Final] + 1, Lasts[Final] + 1, ';');
-          for var I := Final + 1 to High(Firsts) do
-            TakeOut(Firsts[I], Lasts[I] + 1);
+          Taken := Lasts[I] + 1;
+          TakeOut(Firsts[I], Taken);
+        end
+        else if FTokens[Firsts[I] - 1].IsWord(',') and (Firsts[I] - 1 > Taken) then
+        begin
+          { apart: a comment between them stays }
+          Edit(Firsts[I] - 1, Firsts[I] - 1, '');
+          Edit(Firsts[I], Lasts[I], '');
+        end
+        else if FTokens[Lasts[I] + 1].IsWord(',') then
+        begin
+          Taken := Lasts[I] + 1;
+          TakeOut(Firsts[I], Taken);
         end
         else
-          Tell(mgTodo, Firsts[Final + 1], 'uses', 'units that are not here, between conditions: take them out by hand');
+          Tell(mgTodo, Firsts[I], 'uses', 'a unit that is not here, between conditions: take it out by hand');
+      if IsPlain then
+      begin
+        { the comma ends the clause; what stands between as a comment stays }
+        Edit(Lasts[Final] + 1, Lasts[Final] + 1, ';');
+        for var I := Final + 1 to High(Firsts) do
+          TakeOut(Firsts[I], Lasts[I] + 1);
       end;
     end;
     At := Last + 1;
@@ -1186,6 +1216,37 @@ begin
       if FQualified.IndexOf(Home) < 0 then
         FQualified.Add(Home);
     end;
+  { Forms.Screen: the unit by the name it has here, where the word is no variable's }
+  var Variables := autofree TStringList.Create;
+  for var I := 0 to High(FTokens) - 1 do
+    if (FTokens[I].Kind = tkIdentifier) and (FTokens[I + 1].IsWord(':') or FTokens[I + 1].IsWord(',')) and FRenamed.ContainsKey(FTokens[I].Lower) then
+    begin
+      { an entry of uses is followed by a comma, too }
+      var IsUse := False;
+      for var J := I downto 0 do
+      begin
+        if FTokens[J].IsWord(';') or FTokens[J].IsWord('(') or FTokens[J].IsWord('var') then
+          Break;
+        IsUse := FTokens[J].IsWord('uses');
+        if IsUse then
+          Break;
+      end;
+      if not IsUse then
+        Variables.Add(FTokens[I].Lower);
+    end;
+  for var I := 1 to High(FTokens) - 2 do
+  begin
+    var Full: string;
+    if (FTokens[I].Kind <> tkIdentifier) or not FTokens[I + 1].IsWord('.') or (FTokens[I + 2].Kind <> tkIdentifier) or FTokens[I - 1].IsWord('.') or
+      not FRenamed.TryGetValue(FTokens[I].Lower, Full) or (Variables.IndexOf(FTokens[I].Lower) >= 0) then
+      Continue;
+    { the unit of a type is another one here, maybe: that is written already }
+    var IsWritten := False;
+    for var Item in FEdits do
+      IsWritten := IsWritten or (Item.Offset = FTokens[I].Offset);
+    if not IsWritten then
+      Edit(I, I, Full);
+  end;
   for var I := 1 to High(FTokens) - 2 do
   begin
     if not FTokens[I + 1].IsWord('.') or (FTokens[I + 2].Kind <> tkIdentifier) then
@@ -1329,6 +1390,9 @@ begin
       Scopes[J].Depth := Depth;
     end;
   end;
+  SetLength(FInWith, Length(FTokens));
+  for var I := 0 to High(FTokens) do
+    FInWith[I] := Scopes[I].Depth > 0;
 
   for var I := 1 to High(FTokens) - 1 do
     if (Scopes[I].ClassName <> '') and (FTokens[I].Kind = tkIdentifier) and not FTokens[I - 1].IsWord('.') and not Among(FTokens[I].Text, Keywords) then
@@ -1863,8 +1927,12 @@ begin
       Continue;
     if Found = '' then
     begin
-      { nothing here has it: a library's, or a base's }
-      if (First >= 0) and (FContext.Resolver.Resolve(FTokens[First].Text).State = 'unknown') and not FContext.Resolver.IsAdapter(FTokens[First].Text) and
+      { nothing here has it: a library's, or a base's. Within a "with" it may be a member of what stands there }
+      var IsMember := True;
+      for var I := 0 to High(FTokens) do
+        if (FTokens[I].Lower = Name) and ((I = 0) or not FTokens[I - 1].IsWord('.')) then
+          IsMember := IsMember and (I <= High(FInWith)) and FInWith[I];
+      if (First >= 0) and not IsMember and (FContext.Resolver.Resolve(FTokens[First].Text).State = 'unknown') and not FContext.Resolver.IsAdapter(FTokens[First].Text) and
         FContext.Resolver.First('name ' + Name) then
         Tell(mgTodo, First, FTokens[First].Text, 'declared nowhere here');
       Continue;

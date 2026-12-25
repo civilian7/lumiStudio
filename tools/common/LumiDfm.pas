@@ -655,6 +655,40 @@ begin
   Result := if ACodePage > 0 then ACodePage else TEncoding.ANSI.CodePage;
 end;
 
+{ bytes that are not all of the code page: an e with an accent of a Western text read as Korean takes the quote behind it
+  along. What is no character of the code page is a Western one, by itself }
+function DecodeMixed(const AData: TBytes; AEncoding: TEncoding): string;
+begin
+  var Western := autofree TEncoding.GetEncoding(1252);
+  var Text := autofree TStringBuilder.Create;
+  var At := 0;
+  while At < Length(AData) do
+  begin
+    var Size := 1;
+    while (AData[At] >= $80) and (Size <= 2) and (At + Size <= Length(AData)) do
+    begin
+      var Part := Copy(AData, At, Size);
+      var One := AEncoding.GetString(Part);
+      var Again := AEncoding.GetBytes(One);
+      if (Length(One) = 1) and (Length(Again) = Size) and CompareMem(@Again[0], @Part[0], Size) then
+      begin
+        Text.Append(One);
+        Break;
+      end;
+      Inc(Size);
+    end;
+    if AData[At] < $80 then
+      Text.Append(Char(AData[At]))
+    else if (Size > 2) or (At + Size > Length(AData)) then
+    begin
+      Size := 1;
+      Text.Append(Western.GetString(Copy(AData, At, 1)));
+    end;
+    Inc(At, Size);
+  end;
+  Result := Text.ToString;
+end;
+
 function DecodeText(const AData: TBytes; ACodePage: Integer): string;
 begin
   var Count := Length(AData);
@@ -670,6 +704,9 @@ begin
   var Encoding := TEncoding.GetEncoding(CodePageOf(ACodePage));
   try
     Result := Encoding.GetString(AData);
+    Again := Encoding.GetBytes(Result);
+    if (Length(Again) <> Count) or not CompareMem(@Again[0], @AData[0], Count) then
+      Result := DecodeMixed(AData, Encoding);
   finally
     Encoding.Free;
   end;

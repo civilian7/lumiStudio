@@ -41,6 +41,7 @@ type
   private
     FOptions: TGridOptions;
     FFixedRows: Integer;
+    FGridLineWidth: Integer;
     FDefaultDrawing: Boolean;
     FDrawn: TBitmap;
     FDrawnCol, FDrawnRow: Integer;
@@ -71,6 +72,7 @@ type
     function GetLeftCol: Integer;
     procedure SetLeftCol(AValue: Integer);
     procedure SetOptions(AValue: TGridOptions);
+    procedure SetGridLineWidth(AValue: Integer);
     function GetRow: Integer;
     procedure SetRow(AValue: Integer);
     function GetRowCount: Integer;
@@ -113,6 +115,8 @@ type
     property DefaultColWidth: Integer read GetDefaultColWidth write SetDefaultColWidth default 64;
     property DefaultRowHeight: Integer read GetDefaultRowHeight write SetDefaultRowHeight default 24;
     property FixedRows: Integer read FFixedRows write SetFixedRows default 1;
+    { 0: no lines; they are a point wide otherwise }
+    property GridLineWidth: Integer read FGridLineWidth write SetGridLineWidth default 1;
     property ColCount: Integer read GetColCount write SetColCount default 5;
     property RowCount: Integer read GetRowCount write SetRowCount default 5;
     { ColWidths and RowHeights as the form keeps them: numbers, from the first on }
@@ -190,6 +194,7 @@ begin
   AllowRowMove := False;
   inherited OnEdit := AskText;
   inherited OnEditCommitted := TellText;
+  FGridLineWidth := 1;
   SetOptions([goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goRangeSelect]);
   ColCount := 5;
   RowCount := 5;
@@ -362,13 +367,19 @@ begin
     Include(Ours, goColResize);
   if goRangeSelect in AValue then
     Include(Ours, goMultiSelect);
-  if AValue * [goVertLine, goHorzLine] <> [] then
+  if (FGridLineWidth > 0) and (AValue * [goVertLine, goHorzLine] <> []) then
     Include(Ours, goGridLines);
-  if AValue * [goVertLine, goHorzLine] = [goHorzLine] then
+  if (FGridLineWidth > 0) and (AValue * [goVertLine, goHorzLine] = [goHorzLine]) then
     Include(Ours, goGridLinesHorzOnly);
   inherited Options := Ours;
   RowResizable := goRowSizing in AValue;
   SelectionMode := if goRowSelect in AValue then smRow else smCell;
+end;
+
+procedure TDrawGrid.SetGridLineWidth(AValue: Integer);
+begin
+  FGridLineWidth := AValue;
+  SetOptions(FOptions);
 end;
 
 function TDrawGrid.GetRow: Integer;

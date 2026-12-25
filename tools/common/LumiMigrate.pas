@@ -1700,7 +1700,8 @@ begin
       else if Item.Value.Text <> '0' then
         Note(mgTodo, Item.Line, 'TMenuItem.ShortCut', 'a key with no name: ' + Item.Value.Text);
     end
-    else
+    { letters to press that a menu here never makes up }
+    else if not IsIn(Item.Name, ['AutoHotkeys', 'AutoLineReduction']) then
       Note(mgTodo, Item.Line, 'TMenuItem.' + Item.Name, 'a menu item has no ' + Item.Name);
   if AItem.Name <> '' then
   begin
@@ -1879,6 +1880,14 @@ begin
       Continue;
     end;
 
+    { where a picture stands beside no caption }
+    if SameText(Name, 'Layout') and FResolver.Descends(DelphiClass, 'TSpeedButton') and (PropertyOf(ASchema, 'Layout') = nil) and
+      ((AObject.Find('Caption') = nil) or (AObject.Find('Caption').Text = '')) then
+    begin
+      Inc(Dropped);
+      Continue;
+    end;
+
     { the font, whole: below }
     if Name.StartsWith('Font.') and (HasStyle or Assigned(PropertyOf(ASchema, 'Font'))) then
     begin
@@ -1970,8 +1979,12 @@ begin
       end;
       if (Rule.Types['values'] = jdtObject) and Rule.O['values'].Contains(Plain) then
       begin
-        Item.Value.Text := Rule.O['values'].S[Plain];
+        { "cbsDropDownList;OwnerDraw = true": what else says it here }
+        var Says := Rule.O['values'].S[Plain].Split([';']);
+        Item.Value.Text := Says[0];
         Item.Value.Kind := dvName;
+        for var I := 1 to High(Says) do
+          FLines.Add(Pad(AIndent) + Says[I]);
       end
       else if Rule.S['report'] <> '' then
       begin

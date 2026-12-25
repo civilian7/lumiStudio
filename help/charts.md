@@ -280,6 +280,8 @@ StockChart1.Bars.SetData(Bars);
 | `Colors`, `BarStyle` | 오른 봉과 내린 봉의 색, 봉의 모양 |
 | `ShowLast(개수)` | 마지막 봉들이 보이게 |
 | `ShowTodayBar` | 분봉처럼 하루 안의 봉을 볼 때, 가격 영역의 오른쪽 끝에 오늘 하루를 큰 봉 하나로 그리기. 고가·저가에 값과 처음 나온 시각이 붙고, 앞 봉의 종가에서 지금 값까지는 진한 색으로 덧칠됩니다. 체결 효과는 이 봉의 몸통 위아래에서 뜹니다 |
+| `SetOrderBook(매도 호가들, 매수 호가들)` | 호가 잔량을 당일 봉 오른쪽에 단계마다 가로 막대로 그리기. 위아래에 쪽마다의 합계와 앞서 넘긴 것에서 달라진 양이, 왼쪽에 매도:매수 비율이 붙습니다. `ShowTodayBar`가 켜져 있어야 보이며, 받아 오는 일은 앱의 몫입니다(`ClearOrderBook`으로 지움) |
+| `HighlightBar(시각, 방법, 색, 깜박임, 지속 ms, 글자)` | 알림이나 신호가 난 봉을 눈에 띄게 하기. 방법은 테두리(`sheOutline`)·채움(`sheFill`)·봉 위의 동그란 표(`sheMarker`)·고리(`sheRing`). 지속 시간이 지나면 5초에 걸쳐 흐려지다 없어지고, 0이면 `RemoveHighlight`나 `ClearHighlights`로 지울 때까지 남습니다 |
 | `AddTick(시간, 가격, 거래량)` | 실시간 체결 하나를 더하기. 마지막 봉이 바뀌거나 새 봉이 생깁니다. 이미 지난 봉의 늦은 체결과 잘못된 값(가격 0 이하, 음수 거래량)은 버리며, 결과(`strIgnored`·`strUpdated`·`strAppended`)를 돌려줍니다. 체결의 수량은 마지막 봉 옆에서 떠오르며 사라집니다 — 앞 체결보다 오른 값이면 봉 위로, 내린 값이면 아래로(`ShowTickEffect`로 끄고 `TickEffectMs`로 시간을 정함) |
 | `Bars.Append`, `Bars.UpdateLast`, `Bars.UpdateOrInsert` | 봉을 더하거나 고치기 |
 | `SettingsToJson`, `LoadSettings` | 지표와 그린 도구, 화면 설정을 저장하고 되살리기. 봉은 들지 않습니다 |

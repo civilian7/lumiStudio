@@ -73,6 +73,8 @@ type
     procedure PanesTouchAndTheirBorderIsDragged;
     procedure TradesRiseAndFade;
     procedure TheDayAsOneBar;
+    procedure OrdersBesideTheDaysBar;
+    procedure BarsThatStandOut;
     procedure DrawnWithTheMouse;
     procedure KeysAndSplitter;
     procedure ATickGrowsTheLastBar;
@@ -857,6 +859,122 @@ begin
 
   FScene.ClearCompares;
   AssertEquals('gone', 0, Length(FScene.Compares));
+end;
+
+procedure TStockChartTests.BarsThatStandOut;
+begin
+  FScene.ShowLast(60);
+  Draw;
+  var LTime := FScene.Shown[FScene.Shown.Count - 5].Time;
+  AssertFalse('none yet', FScene.HasHighlights(0));
+
+  // one that stays, one that blinks, one that goes after two seconds
+  FScene.AddHighlight(LTime, sheOutline, clRed, 1000);
+  FScene.AddHighlight(LTime, sheRing, clBlue, 1000, True);
+  FScene.AddHighlight(LTime + 1, sheMarker, clGreen, 1000, False, 2000, 'A');
+  AssertEquals('three', 3, Length(FScene.Highlights));
+  AssertTrue('some move', FScene.HighlightsMove);
+  AssertEquals('whole', 1, FScene.HighlightAlpha(0, 5000), 0.001);
+
+  // blinking: 0.7 at the start of a second, 1 a quarter in, 0.4 three quarters in
+  AssertEquals('start', 0.7, FScene.HighlightAlpha(1, 1000), 0.001);
+  AssertEquals('brightest', 1.0, FScene.HighlightAlpha(1, 1250), 0.001);
+  AssertEquals('dimmest', 0.4, FScene.HighlightAlpha(1, 1750), 0.001);
+
+  // fading over five seconds once its time is over
+  AssertEquals('still whole', 1, FScene.HighlightAlpha(2, 3000), 0.001);
+  AssertEquals('half gone', 0.5, FScene.HighlightAlpha(2, 5500), 0.001);
+  AssertTrue('there', FScene.HasHighlights(7900));
+  AssertEquals('three still', 3, Length(FScene.Highlights));
+  AssertTrue('swept', FScene.HasHighlights(8100));
+  AssertEquals('two left', 2, Length(FScene.Highlights));
+
+  // the same bar and way again takes the place of the first
+  FScene.AddHighlight(LTime, sheOutline, clGreen, 9000);
+  AssertEquals('still two', 2, Length(FScene.Highlights));
+  AssertTrue('the new colour', FScene.Highlights[0].Color = clGreen);
+
+  // drawing them does not fail, on a bar in sight or one that is not there
+  FScene.AddHighlight(19000101000000, sheFill, clRed, 9000);
+  FScene.OverAt := 9000;
+  Draw;
+
+  FScene.RemoveHighlights(LTime);
+  AssertEquals('one left', 1, Length(FScene.Highlights));
+  AssertFalse('nothing moves', FScene.HighlightsMove);
+  FScene.ClearHighlights;
+  AssertFalse('none', FScene.HasHighlights(9000));
+end;
+
+procedure TStockChartTests.OrdersBesideTheDaysBar;
+begin
+  FScene.Bars.SetData(Sample(60, True));
+  FScene.ShowLast(30);
+  FScene.ShowTodayBar := True;
+  Draw;
+  var LSlot: TRectF;
+  var LCenter, LBodyWidth: Single;
+  AssertTrue('the day''s bar', FScene.TodayBarPlace(LSlot, LCenter, LBodyWidth));
+  var LNarrow := LSlot.Width;
+  AssertEquals('no orders, no bars', 0, Length(FScene.OrderBookBars));
+
+  // three steps a side around the last price; one of them has nothing, one is far above what is in sight
+  var LPrice := FScene.Shown[FScene.Shown.Count - 1].Close;
+  var LFar := LPrice + 5000;
+  FScene.SetOrderBook(
+    [TStockBookLevel.Make(LPrice + 100, 300), TStockBookLevel.Make(LPrice + 200, 0), TStockBookLevel.Make(LFar, 600)],
+    [TStockBookLevel.Make(LPrice - 100, 150), TStockBookLevel.Make(LPrice - 200, 450), TStockBookLevel.Make(LPrice - 300, NaN)]);
+  AssertTrue('to be drawn again', FScene.NeedsGround);
+  Draw;
+  var LMap := FScene.Panes[0].Map;
+  AssertTrue('the strip is wider', FScene.TodayBarPlace(LSlot, LCenter, LBodyWidth) and (LSlot.Width > LNarrow));
+  AssertTrue('the axis holds the far step', LMap.Y(LFar) >= LMap.Plot.Top - 0.5);
+
+  var LBars := FScene.OrderBookBars;
+  AssertEquals('the steps that have something', 4, Length(LBars));
+  var LLongest: Single := 0;
+  for var LBar in LBars do
+  begin
+    AssertTrue('right of the body', LBar.Rect.Left > LCenter + LBodyWidth / 2);
+    AssertTrue('inside the prices', LBar.Rect.Right <= LMap.Plot.Right);
+    AssertEquals('at its price', LMap.Y(LBar.Level.Price), (LBar.Rect.Top + LBar.Rect.Bottom) / 2, 1.5);
+    AssertEquals('asks above the price', LBar.Level.Price > LPrice, LBar.IsAsk);
+    LLongest := Max(LLongest, LBar.Rect.Width);
+  end;
+
+  for var LBar in LBars do
+  begin
+    // lengths in proportion to the largest of both sides (600)
+    AssertEquals('as long as its volume', LLongest * LBar.Level.Volume / 600, LBar.Rect.Width, 1);
+  end;
+
+  // the first has nothing to differ from; the next tells how much the totals moved
+  AssertEquals('nothing yet', 0, FScene.AskChange, 0);
+  FScene.SetOrderBook([TStockBookLevel.Make(LPrice + 100, 1000)], [TStockBookLevel.Make(LPrice - 100, 600)]);
+  AssertEquals('asks grew', 100, FScene.AskChange, 0);
+  AssertEquals('bids did not move', 0, FScene.BidChange, 0);
+  FScene.SetOrderBook([TStockBookLevel.Make(LPrice + 100, 1000)], [TStockBookLevel.Make(LPrice - 100, 500)]);
+  AssertEquals('the last change stays', 100, FScene.AskChange, 0);
+  AssertEquals('bids shrank', -100, FScene.BidChange, 0);
+
+  // a trade rises outside the totals written over the bars, not over them
+  Draw;
+  LBars := FScene.OrderBookBars;
+  FScene.NoteTick(LPrice, 5, 0);
+  var LPlaces := FScene.TickEffectPlaces(0);
+  var LTop := LBars[0].Rect.Top;
+  for var LBar in LBars do
+  begin
+    LTop := Min(LTop, LBar.Rect.Top);
+  end;
+
+  AssertTrue('over the bars', LPlaces[0].X > LCenter + LBodyWidth / 2);
+  AssertTrue('above the totals of the asks', LPlaces[0].Y < LTop - 8 - 12);
+
+  FScene.ClearOrderBook;
+  Draw;
+  AssertEquals('cleared', 0, Length(FScene.OrderBookBars));
+  AssertTrue('narrow again', FScene.TodayBarPlace(LSlot, LCenter, LBodyWidth) and (Abs(LSlot.Width - LNarrow) < 0.01));
 end;
 
 procedure TStockChartTests.TheDayAsOneBar;
