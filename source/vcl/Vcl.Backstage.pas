@@ -308,7 +308,8 @@ uses
   Vcl.Canvas,
   Vcl.CommandManager,
   Vcl.Svg,
-  Vcl.Themes;
+  Vcl.Themes,
+  Vcl.Ribbon.Theme;    { 'ribbon.backstage.*' 토큰 }
 {$ENDREGION}
 
 const
@@ -1226,7 +1227,7 @@ function TBackstage.PaintedBgColor: TColor;
 begin
   { 리본과 같은 이유 — Color 를 놔둔 채 테마색을 칠하므로 알려 주어야 한다.
     페이지의 Content 컨트롤은 내용 판(FContentRect) 위에 놓인다. }
-  Result := Theme('bg');
+  Result := RibbonColor(rcBackstage);
 end;
 
 function TBackstage.KeepsFontOffsets: Boolean;
@@ -1244,7 +1245,7 @@ begin
   end;
 
   { --- 오른쪽 내용 배경 --- }
-  D2D.FillRect(FContentRect, Theme('bg'));
+  D2D.FillRect(FContentRect, RibbonColor(rcBackstage));
 
   { --- 왼쪽 명령 열 ---
     주의: Word 의 백스테이지 왼쪽 열은 <b>강조색 판이 아니라 앱과 같은 바탕</b>이다.
@@ -1255,14 +1256,14 @@ begin
 
   if LMenuBg = clNone then
   begin
-    LMenuBg := Theme('bg.secondary');
+    LMenuBg := RibbonColor(rcBackstageMenu);
   end;
 
   D2D.FillRect(Rect(0, 0, LMenuW, Height), LMenuBg);
-  D2D.DrawVLine(LMenuW - 1, 0, Height, Theme('border.subtle'), 0.7, 1.0);
+  D2D.DrawVLine(LMenuW - 1, 0, Height, RibbonColor(rcBackstageSeparator), 0.7, 1.0);
 
   { 글자색은 테마의 본문색을 쓴다 — 열이 더 이상 강조색 판이 아니다. }
-  var LBackFg := Theme('text');
+  var LBackFg := RibbonColor(rcBackstageText);
 
   { 돌아가기 — 동그란 테두리 안에 왼쪽 화살표(Word 와 같다). }
   if FHotBack then
@@ -1299,7 +1300,7 @@ begin
     if LItem.Kind = bikSeparator then
     begin
       D2D.DrawHLine(LR.Left + Sc(6), LR.Right - Sc(6), LR.CenterPoint.Y,
-        Theme('border.subtle'), 1.0, 1.0);
+        RibbonColor(rcBackstageSeparator), 1.0, 1.0);
       Continue;
     end;
 
@@ -1326,10 +1327,10 @@ begin
         LSelFade := 0.45;
       end;
 
-      D2D.FillRoundRect(LR, Sc(CITEM_RADIUS), Theme('accent'), 0.12 * LSelFade);
-      D2D.DrawRoundRectOutline(LR, Sc(CITEM_RADIUS), Theme('accent'), 0.55 * LSelFade);
+      D2D.FillRoundRect(LR, Sc(CITEM_RADIUS), RibbonColor(rcBackstageSelection), 0.12 * LSelFade);
+      D2D.DrawRoundRectOutline(LR, Sc(CITEM_RADIUS), RibbonColor(rcBackstageSelection), 0.55 * LSelFade);
       D2D.FillRect(Rect(LR.Left + Sc(1), LR.Top + Sc(4),
-        LR.Left + Sc(1) + Sc(CSEL_BAR), LR.Bottom - Sc(4)), Theme('accent'), LSelFade);
+        LR.Left + Sc(1) + Sc(CSEL_BAR), LR.Bottom - Sc(4)), RibbonColor(rcBackstageSelection), LSelFade);
 
       { 키보드 커서 — 지금 열려 있는 항목을 점선으로 두른다. Focused 일 때만. }
       if Focused then
@@ -1372,7 +1373,7 @@ begin
     D2D.SetFont(Font.Name, Font.Size + 12, True);
     D2D.DrawText(LActive.Caption,
       FContentRect.Left + Sc(CCONTENT_PAD),
-      FContentRect.Top + Sc(CCONTENT_PAD), Theme('text'));
+      FContentRect.Top + Sc(CCONTENT_PAD), RibbonColor(rcBackstageText));
   end;
 
   { 주의: BeginD2DPaint 로 연 배치는 반드시 EndDraw 로 닫는다 — 안 닫으면 아무것도 나오지 않는다. }

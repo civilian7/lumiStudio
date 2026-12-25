@@ -1,6 +1,6 @@
 ﻿unit Vcl.Ribbon.Theme;
 
-{ 리본의 색 — 리본이 칠하는 모든 색을 'ribbon.*' 토큰으로 묶은 곳이다.
+{ 리본의 색 — 리본과 백스테이지가 칠하는 모든 색을 'ribbon.*' 토큰으로 묶은 곳이다.
 
   테마 파일(JSON)이나 SetThemeColor 가 'ribbon.*' 키를 정하면 그 색을 쓴다. 정하지 않았으면
   이 유닛의 표가 정한 밝은/어두운 테마 기본색을, 그것도 없으면 공용 토큰('bg', 'accent' 등)을 따른다.
@@ -61,7 +61,17 @@ type
     /// <summary>키팁 배지의 테두리.</summary>
     rcKeyTipBorder,
     /// <summary>키팁 배지의 글자.</summary>
-    rcKeyTipText
+    rcKeyTipText,
+    /// <summary>백스테이지의 내용 쪽 바탕.</summary>
+    rcBackstage,
+    /// <summary>백스테이지 왼쪽 메뉴 열의 바탕.</summary>
+    rcBackstageMenu,
+    /// <summary>백스테이지의 구분선.</summary>
+    rcBackstageSeparator,
+    /// <summary>백스테이지의 글자와 그림.</summary>
+    rcBackstageText,
+    /// <summary>백스테이지에서 고른 항목의 표시.</summary>
+    rcBackstageSelection
   );
 
 /// <summary>지금 테마에서 리본의 그 색.</summary>
@@ -114,7 +124,12 @@ const
     (Key: 'ribbon.gallery.cell.bg';  Fallback: 'bg';             Dark: '';        Light: ''),
     (Key: 'ribbon.keytip.bg';        Fallback: 'tooltip.bg';     Dark: '';        Light: ''),
     (Key: 'ribbon.keytip.border';    Fallback: 'tooltip.border'; Dark: '';        Light: ''),
-    (Key: 'ribbon.keytip.fg';        Fallback: 'tooltip.fg';     Dark: '';        Light: '')
+    (Key: 'ribbon.keytip.fg';        Fallback: 'tooltip.fg';     Dark: '';        Light: ''),
+    (Key: 'ribbon.backstage.bg';        Fallback: 'bg';            Dark: ''; Light: ''),
+    (Key: 'ribbon.backstage.menu.bg';   Fallback: 'bg.secondary';  Dark: ''; Light: ''),
+    (Key: 'ribbon.backstage.separator'; Fallback: 'border.subtle'; Dark: ''; Light: ''),
+    (Key: 'ribbon.backstage.fg';        Fallback: 'text';          Dark: ''; Light: ''),
+    (Key: 'ribbon.backstage.selection'; Fallback: 'accent';        Dark: ''; Light: '')
   );
 
   { '테마가 정하지 않았다'를 알아보는 값 — 실제 색으로는 나오지 않는다 }
