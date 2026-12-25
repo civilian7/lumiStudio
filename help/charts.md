@@ -284,6 +284,8 @@ StockChart1.Bars.SetData(Bars);
 | `SetOrderBook(매도 호가들, 매수 호가들)` | 호가 잔량을 당일 봉 오른쪽에 단계마다 가로 막대로 그리기. 위아래에 쪽마다의 합계와 앞서 넘긴 것에서 달라진 양이, 왼쪽에 매도:매수 비율이 붙습니다. `ShowTodayBar`가 켜져 있어야 보이며, 받아 오는 일은 앱의 몫입니다(`ClearOrderBook`으로 지움) |
 | `ShowAutoLevels` | 지지·저항선을 스스로 찾아 그리기. 고점과 저점이 여러 번 닿은 가격대에 점선을 긋고 값과 닿은 횟수를 적습니다. 조건은 `LevelParams`(되돌림 %, 묶는 거리 %, 닿은 횟수, 선의 수)로 바꾸고, 찾은 선은 `AutoLevels`로 읽습니다. 기본 조건은 일봉에 맞춘 것이라 분봉에는 되돌림을 작게 줍니다 |
 | `ShowAutoTrends` | 추세선을 스스로 찾아 그리기. 저점끼리 이은 지지선과 고점끼리 이은 저항선 가운데 아직 뚫리지 않고 가장 많이 닿은 것을 하나씩 긋습니다. 조건은 `TrendParams`, 찾은 선은 `AutoTrends` |
+| `ShowMinimap` | 맨 아래에 전체 기간을 작게 보이고 지금 보는 범위를 표시합니다. 범위를 끌면 옮겨지고, 양 끝을 끌면 넓어지거나 좁아지며, 바깥을 누르면 그리로 갑니다. 높이가 240보다 낮은 차트와 저장한 그림에는 나오지 않습니다 |
+| `LongerBars` | 봉 뒤에 옅게 겹쳐 그릴 더 긴 기간의 봉. 일봉에 `1w, 1mo`, 5분봉에 `30m, 1h`처럼 쉼표로 나눠 적습니다. 단위는 `s`, `m`, `h`, `d`, `w`, `mo`, `y`이고 일 이상은 하나씩만 됩니다 |
 | `Session` | 정규장의 시간. `TStockSession.Korea`(09:00~15:30)나 `TStockSession.Make(시, 분, 시, 분)`으로 줍니다. 정해 두면 등락률이 전날 장중 종가에 견주어지고, `AddTick`이 종가 단일가 체결을 마지막 장중 봉에 합칩니다. `ShowSessionShade`는 장 밖 봉의 뒤를 옅게 칠하고, `ShowSessionPrices`는 날마다 정규장 시가·종가에 선을 긋고, `RegularOnly`는 장 밖 체결을 버립니다 |
 | `ShowLastChange` | 현재가 꼬리표 옆에 등락률 적기. 분봉이면 전날 마지막 종가에, 일봉 이상이면 앞 봉의 종가에 견줍니다 |
 | `SetPriceLimits(상한가, 하한가)` | 오늘의 상한가와 하한가에 선 긋기. 값이 보이는 범위에 들 때만 그려집니다. `ShowLimitGauge`를 켜면 범위 밖이어도 지금 값이 둘 사이의 어디인지를 가격 영역 오른쪽 위에 막대로 보입니다. 값은 앱이 받아 와 넘기고, 종목이나 날이 바뀌면 다시 넘기거나 `ClearPriceLimits`로 지웁니다 |
@@ -343,6 +345,26 @@ Stock.AddPriceLine(101688, '목표가', clRed);
 
 `MovablePriceLines`를 켜면 사용자가 가격선을 끌어 다른 값으로 옮길 수 있습니다. 선 위에서는 커서가 위아래 화살표로 바뀌고, 옮기고 떼면 `OnPriceLineMoved`가 선의 번호와 함께 납니다. 새 값은 `Scene.PriceLines[번호].Price`에 있습니다. 코드에서는 `Scene.PriceLineAt`, `MovePriceLine`, `RemovePriceLine`으로 찾고 옮기고 지웁니다.
 
+### 알림
+
+`AddAlert`는 가격 알림을 겁니다. 마지막 종가보다 높은 값이면 그 이상, 낮은 값이면 그 이하가 될 때 `OnAlert`가 납니다. `AddIndicatorAlert`는 차트에 있는 지표에 조건을 겁니다. 조건은 `saoAbove`, `saoBelow`, `saoCrossUp`, `saoCrossDown`이고 `Stock.Alerts`에 있습니다.
+
+```pascal
+Stock.AddAlert(101688, '목표가');
+Stock.AddIndicatorAlert('RSI', '', saoCrossDown, 30);
+Stock.AddIndicatorAlert('MACD', 'MACD', saoCrossUp, 0, 'Signal');
+Stock.OnAlert := StockAlert;
+
+procedure TMainForm.StockAlert(ASender: TObject; const AHit: TStockAlertHit);
+begin
+  StatusBar.SimpleText := AHit.Text;
+end;
+```
+
+가격 알림은 한 번 울리면 선이 흐려지고 `RearmAlert`를 부를 때까지 쉽니다. 지표 알림은 조건에 맞는 봉마다 한 번 울리며, 걸 때 이미 맞아 있던 봉에서는 울리지 않습니다. 울린 봉에는 고리가 10초 동안 깜박입니다. `HighlightAlerts`를 끄면 고리가 없어집니다. 소리나 메시지는 `OnAlert`에서 앱이 냅니다.
+
+판정은 `AddTick`, `Bars.Append`, `Bars.UpdateLast`로 마지막 봉이 바뀔 때 합니다. `Bars.SetData`로 봉을 통째로 바꿀 때에는 울리지 않습니다. 걸어 둔 알림은 `Alerts`에 있고 `SettingsToJson`에 함께 담깁니다. 오른쪽 단추 메뉴에서도 누른 값에 알림을 걸 수 있습니다.
+
 ### 다른 종목과 견주기
 
 `AddCompare`는 다른 종목의 봉을 받아 그 종가를 가격 위에 선으로 겹칩니다. 보이는 첫 봉에서 두 종목의 높이를 맞추므로, 선이 봉보다 위에 있으면 그동안 그 종목이 더 올랐다는 뜻입니다. 영역의 이름 줄에는 종목 이름과 그 첫 봉부터의 등락률이 적힙니다.
@@ -380,6 +402,12 @@ StockChart1.Drawings.Add(dkTrendLine, [First, Last]);
 ```
 
 고른 도구는 `Selected`, 지우기는 `DeleteSelected`, 놓다가 그만두기는 `CancelDrawing`입니다.
+
+### 오른쪽 단추 메뉴
+
+차트를 오른쪽 단추로 누르면 누른 자리에 맞는 메뉴가 뜹니다. 가격 영역에서는 그 가격에 선 긋기와 봉 강조가, 지표 영역에서는 지표 지우기가 맨 앞에 옵니다. 그 뒤로 차트 종류, 그리기 도구, 지표, 표시, 그림 복사와 저장이 이어집니다. 그린 도구 위에서 누르면 복제, 잠금, 순서 바꾸기, 삭제가 나옵니다.
+
+앱의 항목을 더하려면 `PopupMenu`에 `TPopupMenu`를 겁니다. 앱의 항목이 먼저 오고 차트의 항목이 구분선 뒤에 붙습니다. 차트의 항목이 필요 없으면 `ChartMenu`를 끕니다. `Interactive`를 끈 차트에는 나오지 않습니다.
 
 ## 접근성
 

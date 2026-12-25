@@ -284,6 +284,8 @@ StockChart1.Bars.SetData(Bars);
 | `SetOrderBook(asks, bids)` | Draws the order book beside the day's bar, a bar across for each step. Above and below are the totals of each side and how much they moved since the book before; at the left, the proportion of the two. Seen only with `ShowTodayBar` on, and fetching the book is the application's part (`ClearOrderBook` removes it) |
 | `ShowAutoLevels` | Finds support and resistance by itself: a dashed line at each price the highs and lows came back to several times, with the price and the number of touches. `LevelParams` holds the conditions (the turn in percent, how near counts as the same price, the touches needed, how many lines) and `AutoLevels` returns what was found. The defaults suit daily bars; give a smaller turn for minutes |
 | `ShowAutoTrends` | Finds trend lines by itself: of the lines through two lows (support) and through two highs (resistance), the one of each that has not been broken and that the most turns lie on. `TrendParams` holds the conditions and `AutoTrends` returns what was found |
+| `ShowMinimap` | The whole time in a strip at the bottom, with the part in sight marked. Drag the part to move, drag either end to widen or narrow it, click elsewhere to go there. Left out of charts lower than 240 and of saved pictures |
+| `LongerBars` | Bars of longer periods drawn faintly behind the bars: `1w, 1mo` over days, `30m, 1h` over five minutes, separated by commas. The units are `s`, `m`, `h`, `d`, `w`, `mo` and `y`; days and longer come one at a time |
 | `Session` | The hours of the market: `TStockSession.Korea` (09:00 to 15:30) or `TStockSession.Make(hour, minute, hour, minute)`. With it the change is taken against the close of the session the day before, and `AddTick` puts the closing auction into the last bar of the session. `ShowSessionShade` shades behind the bars outside the hours, `ShowSessionPrices` draws the open and the close of each day's session, and `RegularOnly` leaves out trades outside the hours |
 | `ShowLastChange` | Writes the change in percent beside the tag of the last price: against the last close of the day before with bars inside a day, against the close of the bar before otherwise |
 | `SetPriceLimits(upper, lower)` | Lines at the highest and lowest prices allowed today, drawn when they are in sight. With `ShowLimitGauge` a small bar at the top right shows where the price is between them, in sight or not. The app supplies the values; pass them again or call `ClearPriceLimits` when the stock or the day changes |
@@ -343,6 +345,26 @@ The profile and the extremes are counted from the bars in sight, so they change 
 
 With `MovablePriceLines` on, the user drags a price line to another price. The cursor turns into an up-and-down arrow over a line, and `OnPriceLineMoved` fires with the number of the line once it is let go; the new price is in `Scene.PriceLines[number].Price`. In code, `Scene.PriceLineAt`, `MovePriceLine` and `RemovePriceLine` find, move and remove a line.
 
+### Alerts
+
+`AddAlert` sets an alert on a price. A price above the last close rings when the stock is at or above it, one below when it is at or below, and `OnAlert` fires. `AddIndicatorAlert` puts a condition on an indicator that is on the chart. The conditions are `saoAbove`, `saoBelow`, `saoCrossUp` and `saoCrossDown`, declared in `Stock.Alerts`.
+
+```pascal
+Stock.AddAlert(101688, 'target');
+Stock.AddIndicatorAlert('RSI', '', saoCrossDown, 30);
+Stock.AddIndicatorAlert('MACD', 'MACD', saoCrossUp, 0, 'Signal');
+Stock.OnAlert := StockAlert;
+
+procedure TMainForm.StockAlert(ASender: TObject; const AHit: TStockAlertHit);
+begin
+  StatusBar.SimpleText := AHit.Text;
+end;
+```
+
+A price alert rings once; its line then fades, and it rests until `RearmAlert`. An indicator alert rings once for each bar that meets the condition, but not on a bar that met it already when the alert was set. A ring blinks around the bar for ten seconds; turn `HighlightAlerts` off to leave it out. Sounds and messages are up to the app, in `OnAlert`.
+
+The alerts are checked when the last bar changes, by `AddTick`, `Bars.Append` or `Bars.UpdateLast`. Nothing rings when `Bars.SetData` replaces all the bars. The alerts are in `Alerts`, and `SettingsToJson` keeps them. The right-click menu also sets one at the price clicked.
+
 ### Against another stock
 
 `AddCompare` takes the bars of another stock and draws its closes as a line over the prices. The two are brought to the same height at the first bar in sight, so a line above the bars means that the other one has gained more since. The legend of the pane tells its name and its change from that first bar.
@@ -380,6 +402,12 @@ StockChart1.Drawings.Add(dkTrendLine, [First, Last]);
 ```
 
 `Selected` is the tool chosen, `DeleteSelected` removes it, and `CancelDrawing` gives up one half drawn.
+
+### The right-click menu
+
+A right click opens a menu that fits the place. On the prices it starts with a line at that price and highlighting the bar; on the pane of an indicator, with removing the indicator. The chart type, the drawing tools, the indicators, what to show, and copying or saving the picture follow. On a drawing it offers to duplicate, lock, reorder or delete it.
+
+To add items of your own, set `PopupMenu` to a `TPopupMenu`: yours come first and the chart's follow after a separator. Turn `ChartMenu` off to leave the chart's out. A chart with `Interactive` off has none.
 
 ## Accessibility
 

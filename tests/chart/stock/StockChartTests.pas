@@ -28,9 +28,12 @@ uses
   Stock.Map,
   Stock.Indicators.Types,
   Stock.Indicators,
+  Stock.Alerts,
   Stock.Drawings,
   Stock.Scene,
   Vcl.StockChart,
+  Vcl.Bar,
+  Stock.Menu,
   fpcunit,
   testregistry;
 {$ENDREGION}
@@ -73,6 +76,10 @@ type
     procedure ToolsStayAtTheirBars;
     procedure SettingsComeBack;
     procedure TheControlsSettingsAsJson;
+    procedure TheMenuFitsThePlace;
+    procedure AlertsRingOnce;
+    procedure LongerBarsLieBehind;
+    procedure TheMinimapMovesTheView;
     procedure OldSettingsAreStillRead;
     procedure WhatCouldNotBeRead;
     procedure VolumeIsSharedOverItsPrices;
@@ -895,6 +902,384 @@ begin
   Result.Bars.SetData(Sample(400));
   AForm.Show;
   Result.SaveToSvg(TPath.Combine(TPath.GetTempPath, 'lumi-stock-test.svg'));
+end;
+
+type
+  { the mouse, without a window under it }
+  TChartMouse = class(TStockChart);
+
+procedure TStockChartTests.TheMinimapMovesTheView;
+var
+  LChart: TChartMouse;
+
+  { from one place to another over the minimap, in pixels of a chart at 96 dots per inch }
+  procedure Drag(AFrom, ATo: Single);
+  begin
+    var LFrom := Round(AFrom * LChart.CurrentPPI / 96);
+    var LTo := Round(ATo * LChart.CurrentPPI / 96);
+    var LAtY := MulDiv(380, LChart.CurrentPPI, 96);
+    LChart.MouseDown(mbLeft, [], LFrom, LAtY);
+    LChart.MouseMove([ssLeft], LTo, LAtY);
+    LChart.MouseUp(mbLeft, [], LTo, LAtY);
+  end;
+
+  procedure Render;
+  begin
+    var LSvg := TSvgCanvas.Create(600, 400);
+    try
+      LSvg.BeginDraw;
+      LChart.Scene.Render(LSvg, TRectF.Create(0, 0, 600, 400));
+      LSvg.EndDraw;
+    finally
+      LSvg.Free;
+    end;
+  end;
+
+begin
+  { in the scene: where things are }
+  FScene.Bars.SetData(Sample(400));
+  FScene.ShowLast(100);
+  Draw;
+  AssertTrue('none', FScene.MinimapAt(300, PICTURE_HEIGHT - 20) = smpNone);
+  var LTall := FScene.Panes[High(FScene.Panes)].Map.Plot.Bottom;
+  FScene.ShowMinimap := True;
+  AssertFalse('a number', Draw.Contains('NAN'));
+  Picture('minimap');
+  AssertTrue('room is made', FScene.Panes[High(FScene.Panes)].Map.Plot.Bottom < LTall - 40);
+  AssertTrue('outside the view', FScene.MinimapAt(100, PICTURE_HEIGHT - 20) = smpElsewhere);
+  var LJson := FScene.ToJson;
+  FScene.LongerBars := '1w';
+  FScene.AddAlert(1, saoBelow);
+  FScene.ShowMinimap := False;
+  FScene.LoadJson(LJson);
+  AssertTrue('read back', FScene.ShowMinimap and (FScene.LongerBars = '') and (FScene.Alerts.Count = 0));
+
+  var LForm := TForm.CreateNew(nil);
+  try
+    LChart := TChartMouse.Create(LForm);
+    LChart.Parent := LForm;
+    LChart.SetBounds(0, 0, MulDiv(600, LChart.CurrentPPI, 96), MulDiv(400, LChart.CurrentPPI, 96));
+    LChart.Bars.SetData(Sample(400));
+    LChart.ShowMinimap := True;
+    LChart.Scene.SetView(99.5, 100);
+    Render;
+    var LPlot := LChart.Scene.Panes[0].Map.Plot;
+    var LEach := LPlot.Width / 400;
+    AssertTrue('its left end', LChart.Scene.MinimapAt(LPlot.Left + 100 * LEach, 380) = smpLeft);
+    AssertTrue('its right end', LChart.Scene.MinimapAt(LPlot.Left + 200 * LEach, 380) = smpRight);
+    Drag(LPlot.Left + 150 * LEach, LPlot.Left + 200 * LEach);
+    AssertEquals('moved', 149.5, LChart.Scene.First, 1.5);
+    AssertEquals('as wide', 100, LChart.Scene.VisibleCount, 0.01);
+    Drag(LPlot.Left + 150 * LEach, LPlot.Left + 50 * LEach);
+    AssertEquals('wider on the left', 49.5, LChart.Scene.First, 1.5);
+    AssertEquals('the right end stays', 249.5, LChart.Scene.First + LChart.Scene.VisibleCount, 1.5);
+    Drag(LPlot.Left + 250 * LEach, LPlot.Left + 10 * LEach);
+    AssertEquals('five bars at the least', 5, LChart.Scene.VisibleCount, 0.01);
+    LChart.Scene.SetView(49.5, 100);
+    Render;
+    Drag(LPlot.Left + 300 * LEach, LPlot.Left + 300 * LEach);
+    AssertEquals('there at once', 249.5, LChart.Scene.First, 1.5);
+
+    { not in a picture }
+    LChart.SaveToSvg(TPath.Combine(TPath.GetTempPath, 'lumi-stock-minimap.svg'));
+    AssertTrue('left out', LChart.Scene.MinimapAt(LPlot.Left + 300 * LEach, 380) = smpNone);
+    AssertTrue('still on', LChart.ShowMinimap);
+  finally
+    LForm.Free;
+  end;
+end;
+
+type
+  TAlertLog = class
+    Hits: TArray<string>;
+    procedure Note(ASender: TObject; const AHit: TStockAlertHit);
+  end;
+
+procedure TAlertLog.Note(ASender: TObject; const AHit: TStockAlertHit);
+begin
+  Hits := Hits + [AHit.Alert.Text];
+end;
+
+procedure TStockChartTests.AlertsRingOnce;
+begin
+  var LForm := TForm.CreateNew(nil);
+  var LLog := TAlertLog.Create;
+  try
+    var LChart := TStockChart.Create(LForm);
+    LChart.OnAlert := LLog.Note;
+    { minutes; the last one has been as high as 120 and is at 100 }
+    LChart.Bars.SetData([TStockBar.Make(20250303090000, 100, 100, 100, 100, 1), TStockBar.Make(20250303090100, 100, 120, 80, 100, 1)]);
+    var LUpper := LChart.AddAlert(110, 'up');
+    var LLower := LChart.AddAlert(90, 'down');
+    AssertTrue('the side', (LUpper.Op = saoAbove) and (LLower.Op = saoBelow));
+
+    var LTime := EncodeDate(2025, 3, 3) + EncodeTime(9, 1, 30, 0);
+    LChart.AddTick(LTime, 105);
+    AssertEquals('what the bar saw before is not counted', 0, Length(LLog.Hits));
+    LChart.AddTick(LTime, 110);
+    LChart.AddTick(LTime, 115);
+    AssertEquals('once', 'up', string.Join(',', LLog.Hits));
+    AssertEquals('the bar stands out', 1, Length(LChart.Scene.Highlights));
+    LChart.RearmAlert(LUpper);
+    LChart.AddTick(LTime, 112);
+    AssertEquals('again once armed', 'up,up', string.Join(',', LLog.Hits));
+
+    { a whole bar at a time: a low passed inside the new one counts }
+    LChart.Bars.Append(TStockBar.Make(20250303090200, 100, 101, 89, 100, 1));
+    AssertEquals('the low of a later bar', 'up,up,down', string.Join(',', LLog.Hits));
+
+    { other bars altogether ring nothing }
+    LChart.RearmAlert(LUpper);
+    LChart.Bars.SetData([TStockBar.Make(20250304090000, 200, 200, 200, 200, 1)]);
+    AssertEquals('not by new data', 3, Length(LLog.Hits));
+
+    { an indicator: a moving average of three, over 100 already }
+    LLog.Hits := nil;
+    LChart.ClearAlerts;
+    LChart.Bars.SetData(Sample(60));
+    LChart.Indicators.Add('RSI').SetParam('period', 5);
+    LChart.Changed;
+    LChart.AddIndicatorAlert('RSI', '', saoAbove, 0, '', 'always');
+    LChart.AddIndicatorAlert('RSI', 'RSI', saoCrossDown, 50, '', 'low');
+    var LLast := LChart.Bars[59];
+    LChart.Bars.UpdateLast(LLast);
+    AssertEquals('true already: not on this bar', 0, Length(LLog.Hits));
+    var LNext := TStockPeriods.StartOf(StockTime(StockDate(LLast.Time) + 1), stfDay);
+    LChart.Bars.Append(TStockBar.Make(LNext, LLast.Close, LLast.Close * 2, LLast.Close, LLast.Close * 2, 1));
+    LChart.Bars.UpdateLast(TStockBar.Make(LNext, LLast.Close, LLast.Close * 2, LLast.Close, LLast.Close * 2, 1));
+    AssertEquals('once a bar', 'always', string.Join(',', LLog.Hits));
+    LNext := TStockPeriods.StartOf(StockTime(StockDate(LNext) + 1), stfDay);
+    LChart.Bars.Append(TStockBar.Make(LNext, LLast.Close, LLast.Close, LLast.Close * 0.01, LLast.Close * 0.01, 1));
+    AssertEquals('the cross', 'always,always,low', string.Join(',', LLog.Hits));
+
+    var LRefused := 0;
+    try
+      LChart.AddIndicatorAlert('RSI', 'Signal', saoAbove, 1);
+    except
+      on EArgumentException do
+      begin
+        Inc(LRefused);
+      end;
+    end;
+
+    try
+      LChart.AddIndicatorAlert('Nothing', '', saoAbove, 1);
+    except
+      on EArgumentException do
+      begin
+        Inc(LRefused);
+      end;
+    end;
+
+    AssertEquals('wrong names are refused', 2, LRefused);
+
+    { kept with the settings }
+    LChart.AddAlert(LLast.Close * 3, 'far').Triggered := True;
+    var LJson := LChart.SettingsToJson;
+    LChart.ClearAlerts;
+    AssertEquals('read back', 0, Length(LChart.LoadSettings(LJson)));
+    AssertEquals('all of them', 3, LChart.Alerts.Count);
+    AssertTrue('as they were', LChart.Alerts[2].Triggered and LChart.Alerts[2].IsPrice and (LChart.Alerts[1].Op = saoCrossDown) and
+      (LChart.Alerts[1].Value = 50));
+    AssertEquals('a wrong one is told', 1, Length(LChart.LoadSettings('{"alerts":[{"price":5,"op":"crossUp"},{"price":5,"op":"above"}]}')));
+    AssertEquals('the right one is in', 1, LChart.Alerts.Count);
+  finally
+    LLog.Free;
+    LForm.Free;
+  end;
+end;
+
+procedure TStockChartTests.LongerBarsLieBehind;
+
+  function Boxes: Integer;
+  begin
+    var LSvg := Draw;
+    { the areas drawing is kept to are not boxes }
+    Result := Length(LSvg.Split(['<rect'])) - Length(LSvg.Split(['<clipPath']));
+  end;
+
+begin
+  var LPeriods := TStockPeriod.ParseList(' 5m, 4h,w ,1MO');
+  AssertEquals('four', 4, Length(LPeriods));
+  AssertTrue('hours are minutes', (LPeriods[1].Frame = stfMinute) and (LPeriods[1].Count = 240));
+  AssertTrue('a month, not a minute', LPeriods[3].Frame = stfMonth);
+  var LRefused := 0;
+  for var LBad in ['2d', '5', '0m', '5x'] do
+  begin
+    try
+      TStockPeriod.ParseList(LBad);
+    except
+      on EArgumentException do
+      begin
+        Inc(LRefused);
+      end;
+    end;
+  end;
+
+  AssertEquals('refused', 4, LRefused);
+
+  FScene.Bars.SetData(Sample(200));
+  FScene.ShowLast(60);
+  var LPlain := Boxes;
+  FScene.LongerBars := '1d';
+  AssertEquals('no longer than the bars: nothing', LPlain, Boxes);
+  FScene.LongerBars := '1w, 1mo';
+  { sixty weekdays: twelve weeks and three months or so, each a body and what sticks out of it }
+  AssertTrue('more is drawn', Boxes >= LPlain + 15 * 3);
+  AssertFalse('a number', Draw.Contains('NAN'));
+  Picture('longer');
+  FScene.Kind := sckRenko;
+  var LRenko := Boxes;
+  FScene.LongerBars := '';
+  AssertEquals('not without time', Boxes, LRenko);
+
+  var LForm := TForm.CreateNew(nil);
+  try
+    var LChart := TStockChart.Create(LForm);
+    AssertEquals('read', 0, Length(LChart.LoadSettings('{"LongerBars":"1h, 1d"}')));
+    AssertEquals('kept', '1h, 1d', LChart.LongerBars);
+    AssertEquals('a wrong one is told', 1, Length(LChart.LoadSettings('{"LongerBars":"7q"}')));
+    AssertEquals('and leaves it', '1h, 1d', LChart.LongerBars);
+  finally
+    LForm.Free;
+  end;
+end;
+
+procedure TStockChartTests.TheMenuFitsThePlace;
+var
+  LChart: TStockChart;
+  LMenu: TPopupMenu;
+
+  procedure Render;
+  begin
+    var LSvg := TSvgCanvas.Create(PICTURE_WIDTH, PICTURE_HEIGHT);
+    try
+      LSvg.BeginDraw;
+      LChart.Scene.Render(LSvg, TRectF.Create(0, 0, PICTURE_WIDTH, PICTURE_HEIGHT));
+      LSvg.EndDraw;
+    finally
+      LSvg.Free;
+    end;
+  end;
+
+  function Has(const AName: string): Boolean;
+  begin
+    Result := LMenu.FindByName(TStockMenu.PREFIX + AName) <> nil;
+  end;
+
+  procedure ClickItem(const AName: string);
+  begin
+    AssertTrue(AName, Has(AName));
+    var LItem := LMenu.FindByName(TStockMenu.PREFIX + AName);
+    LItem.DoClick(LItem);
+  end;
+
+begin
+  var LForm := TForm.CreateNew(nil);
+  try
+    LChart := TStockChart.Create(LForm);
+    LMenu := TPopupMenu.Create(LForm);
+    LMenu.AddItem('mine');
+    LChart.Bars.SetData(Sample(200));
+    LChart.Indicators.Add('RSI');
+    LChart.ShowLast(100);
+
+    Render;
+
+    { on the prices: a line at that price, and gone again }
+    var LMap := LChart.Scene.Panes[0].Map;
+    var LAt := TPointF.Create(LMap.X(150), LMap.Plot.Top + 40);
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    var LCount := LMenu.Items.Count;
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    AssertEquals('filled again, not twice', LCount, LMenu.Items.Count);
+    AssertEquals('the app''s own is first', 'mine', LMenu.Items[0].Caption);
+    ClickItem('AddLine');
+    AssertEquals('a line', 1, Length(LChart.Scene.PriceLines));
+    AssertEquals('of a price as it is written', Round(LChart.Scene.PriceLines[0].Price), LChart.Scene.PriceLines[0].Price, 1E-9);
+    TStockMenu.Fill(LChart, LMenu, TPointF.Create(LAt.X, LMap.Y(LChart.Scene.PriceLines[0].Price)), True);
+    AssertFalse('on the line', Has('AddLine'));
+    ClickItem('RemoveLine');
+    AssertEquals('no line', 0, Length(LChart.Scene.PriceLines));
+
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    ClickItem('AddAlert');
+    AssertEquals('an alert', 1, LChart.Alerts.Count);
+    TStockMenu.Fill(LChart, LMenu, TPointF.Create(LAt.X, LMap.Y(LChart.Alerts[0].Value)), True);
+    AssertFalse('it has not rung', Has('RearmAlert'));
+    ClickItem('RemoveAlert');
+    AssertEquals('no alert', 0, LChart.Alerts.Count);
+
+    { the bar }
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    ClickItem('Highlight');
+    AssertEquals('that bar', LChart.Scene.Shown[150].Time, LChart.Scene.Highlights[0].Time);
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    ClickItem('Unhighlight');
+    AssertEquals('no highlight', 0, Length(LChart.Scene.Highlights));
+
+    { each item does its own, not the last one's }
+    ClickItem('Kind_kagi');
+    AssertTrue('kind', LChart.Kind = sckKagi);
+    ClickItem('Kind_candle');
+    AssertTrue('kind again', LChart.Kind = sckCandle);
+    ClickItem('Tool_ray');
+    AssertTrue('drawing', LChart.IsDrawing);
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    AssertFalse('only a way out while drawing', Has('Kind'));
+    ClickItem('StopDrawing');
+    AssertFalse('stopped', LChart.IsDrawing);
+    Render;
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    ClickItem('Log');
+    AssertTrue('log', LChart.LogScale);
+    ClickItem('Indicator_MACD');
+    AssertEquals('one more', 2, LChart.Indicators.Count);
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    AssertTrue('checked', LMenu.FindByName(TStockMenu.PREFIX + 'Indicator_MACD').Checked);
+    ClickItem('Indicator_MACD');
+    AssertEquals('one less', 1, LChart.Indicators.Count);
+
+    { every tool is in the menu }
+    for var LTool := Low(TStockDrawingKind) to High(TStockDrawingKind) do
+    begin
+      AssertTrue(LTool.Name, Has('Tool_' + LTool.Name));
+    end;
+
+    { the pane of an indicator }
+    Render;
+    var LPane := LChart.Scene.Panes[High(LChart.Scene.Panes)].Map.Plot;
+    TStockMenu.Fill(LChart, LMenu, LPane.CenterPoint, True);
+    AssertFalse('no price here', Has('AddLine'));
+    ClickItem('RemoveIndicator');
+    AssertEquals('no indicator', 0, LChart.Indicators.Count);
+
+    { on a drawing }
+    Render;
+    LMap := LChart.Scene.Panes[0].Map;
+    LChart.Drawings.Add(dkHorizontalLine, [LMap.PointAt(LAt.X, LAt.Y)]);
+    Render;
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    AssertTrue('picked', LChart.Selected = LChart.Drawings[0]);
+    AssertFalse('nothing of the chart', Has('Kind'));
+    ClickItem('Duplicate');
+    AssertEquals('two', 2, LChart.Drawings.Count);
+    AssertTrue('beside it', LChart.Drawings[1].Points[0].Price <> LChart.Drawings[0].Points[0].Price);
+    ClickItem('Locked');
+    AssertTrue('locked', LChart.Drawings[0].Locked);
+    TStockMenu.Fill(LChart, LMenu, LAt, False);
+    AssertTrue('by key: the one picked', Has('Delete'));
+    LChart.Selected := nil;
+    TStockMenu.Fill(LChart, LMenu, LAt, False);
+    AssertFalse('by key: no place', Has('AddLine'));
+    ClickItem('ClearTools');
+    AssertEquals('the locked one stays', 1, LChart.Drawings.Count);
+
+    TStockMenu.Clear(LMenu);
+    AssertEquals('only the app''s own is left', 1, LMenu.Items.Count);
+  finally
+    LForm.Free;
+  end;
 end;
 
 procedure TStockChartTests.TheControlsSettingsAsJson;

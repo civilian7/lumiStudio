@@ -19,10 +19,12 @@ uses
   Charting.Pipeline,
   Stock.Types,
   Stock.Bars,
+  Stock.Periods,
   Stock.Map,
   Stock.Indicators.Types,
   Stock.Indicators,
   Stock.Drawings,
+  Stock.Alerts,
   Stock.Levels;
 {$ENDREGION}
 
@@ -60,6 +62,9 @@ type
     /// <summary>clNone 이면 글자 색.</summary>
     Color: TColor;
   end;
+
+  /// <summary>미니맵의 어디인지: 밖, 보이는 범위의 왼쪽 끝과 오른쪽 끝, 그 안, 그 밖의 자리.</summary>
+  TStockMinimapPart = (smpNone, smpLeft, smpRight, smpInside, smpElsewhere);
 
   /// <summary>오늘 하루를 봉 하나로 본 것 — 마지막 봉과 같은 날의 봉들을 합친다.</summary>
   TStockTodayBar = record
@@ -197,6 +202,14 @@ type
     FAsks, FBids: TStockBookLevels;
     FHighlights: TArray<TStockHighlight>;
     FShowLastChange: Boolean;
+    FShowMinimap: Boolean;
+    { 미니맵의 자리. 그리지 않았으면 비어 있다 }
+    FMinimap: TRectF;
+    FLongerBars: string;
+    FLongerPeriods: TArray<TStockPeriod>;
+    FAlerts: TStockAlerts;
+    { 지표 알림의 기준을 잡은 봉의 모양과 기간. 달라지면 다시 잡는다 }
+    FAlertBasis: string;
     FShowAutoLevels: Boolean;
     FLevelParams: TStockLevelParams;
     FShowAutoTrends: Boolean;
@@ -211,6 +224,14 @@ type
     FLastTickUp: Boolean;
     FOverAt: Int64;
     FCompares: TArray<TStockCompare>;
+    function MinimapX(ABar: Double): Single;
+    procedure PaintMinimap(const ACanvas: TCanvasBase; ATop: Single);
+    procedure SetLongerBars(const AValue: string);
+    procedure PaintLongerBars(const ACanvas: TCanvasBase);
+    procedure BaseAlerts;
+    function SeriesOf(const AIndicator, AOutput: string; out AValues: TArray<Double>): Boolean;
+    function AlertMeets(AAlert: TStockAlert; out AIsKnown: Boolean): Boolean;
+    procedure PaintAlerts(const ACanvas: TCanvasBase; const AArea: TRectF);
     procedure AlignCompares;
     function CompareBase(const ACompare: TStockCompare): Integer;
     function CompareColor(AIndex: Integer): TColor;
@@ -384,6 +405,10 @@ type
     /// <summary>보이는 범위를 봉 ABars 개만큼 뒤로(음수면 앞으로).</summary>
     procedure Pan(ABars: Double);
 
+    /// <summary>값을 축과 꼬리표에 적는 모양으로.</summary>
+    function PriceText(APrice: Double): string;
+    /// <summary>값을 적히는 자릿수로 맞춘 것.</summary>
+    function RoundPrice(APrice: Double): Double;
     /// <summary>자리가 든 영역의 순서. 없으면 -1.</summary>
     function PaneAt(AX, AY: Single): Integer;
     /// <summary>자리에 있는 그린 것. 위의 것이 먼저다.</summary>
@@ -405,6 +430,29 @@ type
     /// <summary>가격선을 다른 값으로 옮긴다. 번호가 없으면 아무 일도 없다.</summary>
     procedure MovePriceLine(AIndex: Integer; APrice: Double);
     procedure RemovePriceLine(AIndex: Integer);
+
+    /// <summary>가격 알림을 건다. 체결가(마지막 봉의 종가)가 닿으면 한 번 울리고, RearmAlert 할 때까지 쉰다.</summary>
+    /// <param name="AOp">saoAbove(이상)나 saoBelow(이하). 다른 것이면 EArgumentException.</param>
+    function AddAlert(APrice: Double; AOp: TStockAlertOp; const AText: string = ''): TStockAlert;
+    /// <summary>지표 알림을 건다. 조건에 맞는 봉마다 한 번 울린다. 걸 때 이미 맞아 있던 봉에서는 울리지 않는다.</summary>
+    /// <param name="AIndicator">지표의 이름. 없는 이름이면 EArgumentException.</param>
+    /// <param name="AOutput">지표의 어느 값인지. 비면 첫째 것. 차트에 그 지표가 있는데 이 값이 없으면 EArgumentException.</param>
+    /// <param name="AOther">교차에서 AValue 대신 견줄 같은 지표의 다른 값.</param>
+    /// <remarks>주의: 그 지표가 차트에 있어야 판정한다. 같은 지표가 여럿이면 첫째 것을 본다.</remarks>
+    function AddIndicatorAlert(const AIndicator, AOutput: string; AOp: TStockAlertOp; AValue: Double; const AOther: string = '';
+      const AText: string = ''): TStockAlert;
+    /// <summary>울린 가격 알림을 다시 건다.</summary>
+    procedure RearmAlert(AAlert: TStockAlert);
+    /// <summary>자리에 있는 가격 알림. 없으면 nil.</summary>
+    function AlertAt(AX, AY: Single): TStockAlert;
+    /// <summary>알림의 조건을 사람이 읽는 글로.</summary>
+    function AlertText(AAlert: TStockAlert): string;
+    /// <summary>마지막 봉으로 판정해 이번에 울린 것을 돌려준다. 마지막 봉이 바뀔 때마다 부른다 — TStockChart 는 스스로 부른다.</summary>
+    function CheckAlerts: TArray<TStockAlertHit>;
+    /// <summary>봉을 통째로 바꾼 뒤에 부른다: 지금의 봉에서 이미 맞아 있는 것은 울리지 않게 기준을 다시 잡는다.</summary>
+    procedure ResetAlerts;
+    /// <summary>걸어 둔 알림. 지우려면 Remove 나 Clear.</summary>
+    property Alerts: TStockAlerts read FAlerts;
     /// <summary>
     ///   견줄 종목을 더한다. 그 종가를 선으로 가격 위에 겹치는데, 보이는 첫 봉에서 두 종목의 값이 같도록 맞춘다 —
     ///   그래서 선이 봉보다 위에 있으면 그동안 더 올랐다는 뜻이다. 영역의 이름 줄에는 그 첫 봉부터의 등락률을 적는다.
@@ -454,6 +502,9 @@ type
     property SwingPercent: Double read FSwingPercent write SetSwingPercent;
     property Colors: TStockColors read FColors write FColors;
     property BarStyle: TStockBarStyle read FBarStyle write FBarStyle;
+    /// <summary>봉 뒤에 겹쳐 그릴 더 긴 기간의 봉. 쉼표로 나눈다(<c>5m, 1h</c>). 비면 없다.</summary>
+    /// <remarks>읽지 못하면 EArgumentException. 지금 보는 봉보다 길지 않은 기간과 시간을 버린 봉에서는 그려지지 않는다.</remarks>
+    property LongerBars: string read FLongerBars write SetLongerBars;
     /// <summary>값의 형식(<c>#,##0.00</c>). 비면(기본) 봉의 값에서 정한다.</summary>
     property PriceFormat: string read FPriceFormat write FPriceFormat;
     property FontSize: Single read FFontSize write FFontSize;
@@ -463,6 +514,14 @@ type
     property Selected: TStockDrawing read FSelected write FSelected;
     property Cross: TStockCross read FCross write FCross;
     /// <summary>보이는 봉 가운데 가장 높은 값과 가장 낮은 값에 이름표를 단다. 괄호 안은 그 값에서 마지막 종가까지의 등락.</summary>
+    /// <summary>맨 아래에 전체 기간을 작게 보이고, 그 가운데 보이는 범위를 표시할지(기본 끔). 높이가 240 보다 낮으면 그리지 않는다.</summary>
+    property ShowMinimap: Boolean read FShowMinimap write FShowMinimap;
+    /// <summary>자리가 미니맵의 어디인지. 미니맵이 없으면 smpNone.</summary>
+    function MinimapAt(AX, AY: Single): TStockMinimapPart;
+    /// <summary>미니맵의 가로 자리에 있는 봉 번호(소수).</summary>
+    function MinimapBar(AX: Single): Double;
+    /// <summary>보이는 범위를 한 번에 정한다. 봉 다섯보다 좁아지지 않는다.</summary>
+    procedure SetView(AFirst, ACount: Double);
     property ShowExtremes: Boolean read FShowExtremes write FShowExtremes;
     /// <summary>매물대 — 보이는 봉의 거래량을 값의 구간별로 모아 가격 영역 왼쪽에 가로 막대로 그린다.</summary>
     property ShowProfile: Boolean read FShowProfile write FShowProfile;
@@ -489,6 +548,8 @@ const
     'candle', 'bar', 'hlcBar', 'heikinAshi', 'line', 'area', 'renko', 'lineBreak', 'envelope',
     'equiVolume', 'candleVolume', 'flow', 'scatter', 'mesh', 'swing', 'zigZag', 'kagi', 'pointFigure');
   /// <summary>시간을 버리고 봉을 새로 만드는 모양.</summary>
+  { 알림의 색(주황) }
+  STOCK_ALERT_COLOR = TColor($001A7FE0);
   STOCK_TIMELESS_KINDS = [sckRenko, sckLineBreak, sckKagi, sckPointFigure];
   STOCK_MARK_KIND_NAMES: array[TStockMarkKind] of string = ('buy', 'sell', 'note');
   STOCK_FRAME_NAMES: array[TStockTimeFrame] of string = ('', 'second', 'minute', 'day', 'week', 'month', 'year');
@@ -501,7 +562,6 @@ uses
   System.ObjectJson,
   Charting.Panes,
   Charting.Candles,
-  Stock.Periods,
   Stock.Settings;
 {$ENDREGION}
 
@@ -522,9 +582,14 @@ resourcestring
   SStockSessionClose = '정규장 종가';
   SStockUpperLimit = '상한가';
   SStockLowerLimit = '하한가';
+  SStockAlert = '알림';
+  SStockAlertAboveFmt = '%s 이상';
+  SStockAlertBelowFmt = '%s 이하';
+  SStockAlertCrossUpFmt = '%s 상향 교차';
+  SStockAlertCrossDownFmt = '%s 하향 교차';
 
 var
-  SceneResStrings: array[0..15] of TResStringItem;
+  SceneResStrings: array[0..20] of TResStringItem;
 
 const
   PRICE_PANE = 0;
@@ -538,6 +603,10 @@ const
   EMPTY_BARS = 100;
   { 두 값의 차가 값의 이 비율 아래면 같은 값으로 본다 }
   SAME_VALUE = 1e-9;
+  { 미니맵의 높이, 시간축과의 사이, 이보다 낮은 차트에는 그리지 않는다 }
+  MINIMAP_HEIGHT = 40;
+  MINIMAP_GAP = 4;
+  MINIMAP_LEAST = 240;
   { 값축에 놓는 눈금의 상한 }
   MOST_TICKS = 200;
 
@@ -553,6 +622,7 @@ begin
   FLastTickPrice := NaN;
   FLastTickUp := True;
   FDrawings := TStockDrawings.Create;
+  FAlerts := TStockAlerts.Create;
   FIndicators := TStockIndicatorManager.Create;
   FReversalBoxes := 3;
   FSwingPercent := 5;
@@ -573,6 +643,7 @@ begin
   FShapes.Free;
   FHeights.Free;
   FIndicators.Free;
+  FAlerts.Free;
   FDrawings.Free;
   FShown.Free;
   FBars.Free;
@@ -832,6 +903,26 @@ begin
   end;
 
   Result := '#,##0' + (if LPlaces > 0 then '.' + StringOfChar('0', LPlaces) else '');
+end;
+
+function TStockScene.PriceText(APrice: Double): string;
+begin
+  Result := FormatFloat(MaskOf, APrice);
+end;
+
+function TStockScene.RoundPrice(APrice: Double): Double;
+begin
+  var LMask := MaskOf.Split([';'])[0];
+  var LPlaces := 0;
+  for var I := LMask.IndexOf('.') + 1 to LMask.Length - 1 do
+  begin
+    if LMask.Contains('.') and CharInSet(LMask.Chars[I], ['0', '#']) then
+    begin
+      Inc(LPlaces);
+    end;
+  end;
+
+  Result := SimpleRoundTo(APrice, -LPlaces);
 end;
 
 function TStockScene.MaskAt(APane: Integer): string;
@@ -2002,6 +2093,208 @@ begin
   end;
 end;
 
+{$REGION '미니맵'}
+function TStockScene.MinimapX(ABar: Double): Single;
+begin
+  Result := FMinimap.Left + (ABar + 0.5) / Max(1, FShown.Count) * FMinimap.Width;
+end;
+
+function TStockScene.MinimapBar(AX: Single): Double;
+begin
+  Result := if FMinimap.Width > 0 then (AX - FMinimap.Left) / FMinimap.Width * FShown.Count - 0.5 else 0;
+end;
+
+function TStockScene.MinimapAt(AX, AY: Single): TStockMinimapPart;
+const
+  REACH = 6;
+begin
+  var LLeft := Max(FMinimap.Left, MinimapX(FFirst));
+  var LRight := Min(FMinimap.Right, MinimapX(FFirst + FVisible));
+  // 끝을 잡을 자리는 테두리 밖으로도 조금 나간다
+  if FMinimap.IsEmpty or (AY < FMinimap.Top) or (AY > FMinimap.Bottom) or (AX < FMinimap.Left - REACH) or
+    (AX > FMinimap.Right + REACH) then
+  begin
+    Exit(smpNone);
+  end;
+
+  // 범위가 좁으면 가운데도 잡을 수 있게 끝의 몫을 줄인다
+  var LReach := Min(REACH, (LRight - LLeft) / 4);
+  if (AX >= LLeft + LReach) and (AX <= LRight - LReach) then
+  begin
+    Exit(smpInside);
+  end;
+
+  if Abs(AX - LLeft) <= REACH then
+  begin
+    Exit(smpLeft);
+  end;
+
+  Result := if Abs(AX - LRight) <= REACH then smpRight else smpElsewhere;
+end;
+
+procedure TStockScene.SetView(AFirst, ACount: Double);
+begin
+  Refresh;
+  FFirst := AFirst;
+  FVisible := ACount;
+  KeepInside;
+end;
+
+{ 전체 기간의 종가를 가로 px 마다 하나씩, 보이는 범위에는 창을 }
+procedure TStockScene.PaintMinimap(const ACanvas: TCanvasBase; ATop: Single);
+begin
+  if Length(FPanes) = 0 then
+  begin
+    Exit;
+  end;
+
+  var LPlot := FPanes[0].Map.Plot;
+  FMinimap := TRectF.Create(LPlot.Left, ATop, LPlot.Right, ATop + MINIMAP_HEIGHT);
+  var LLow := MaxDouble;
+  var LHigh := -MaxDouble;
+  for var I := 0 to FShown.Count - 1 do
+  begin
+    var LClose := FShown[I].Close;
+    LLow := Min(LLow, LClose);
+    LHigh := Max(LHigh, LClose);
+  end;
+
+  var LSpan := if LHigh > LLow then LHigh - LLow else 1;
+  var LPoints: TArray<TPointF> := nil;
+  SetLength(LPoints, Min(FShown.Count, Ceil(FMinimap.Width) + 2));
+  var LCount := 0;
+  for var I := 0 to FShown.Count - 1 do
+  begin
+    var LPoint := TPointF.Create(MinimapX(I), FMinimap.Bottom - 3 - (FShown[I].Close - LLow) / LSpan * (FMinimap.Height - 6));
+    // 같은 px 에 든 봉은 뒤의 것이 갈음한다
+    if (LCount > 0) and ((Floor(LPoint.X) = Floor(LPoints[LCount - 1].X)) or (LCount = Length(LPoints))) then
+    begin
+      LPoints[LCount - 1] := LPoint;
+    end
+    else
+    begin
+      LPoints[LCount] := LPoint;
+      Inc(LCount);
+    end;
+  end;
+
+  ACanvas.PushClip(FMinimap);
+  try
+    ACanvas.BeginPath;
+    ACanvas.MoveTo(LPoints[0].X, FMinimap.Bottom);
+    for var I := 0 to LCount - 1 do
+    begin
+      ACanvas.LineTo(LPoints[I].X, LPoints[I].Y);
+    end;
+
+    ACanvas.LineTo(LPoints[LCount - 1].X, FMinimap.Bottom);
+    ACanvas.ClosePath;
+    ACanvas.FillPath(Ink(FColors.TextColor, 0.12));
+
+    ACanvas.BeginPath;
+    ACanvas.MoveTo(LPoints[0].X, LPoints[0].Y);
+    for var I := 1 to LCount - 1 do
+    begin
+      ACanvas.LineTo(LPoints[I].X, LPoints[I].Y);
+    end;
+
+    ACanvas.StrokePath(Ink(FColors.TextColor, 0.6), 1);
+
+    var LInk := LineInk(TStockMAPalette.ForTheme(FColors).ColorAt(5));
+    var LWindow := TRectF.Create(Max(FMinimap.Left, MinimapX(FFirst)), FMinimap.Top, Min(FMinimap.Right, MinimapX(FFirst + FVisible)),
+      FMinimap.Bottom);
+    // 봉이 아주 많아도 잡을 만한 폭은 보인다
+    LWindow.Right := Max(LWindow.Right, LWindow.Left + 2);
+    ACanvas.FillRect(LWindow, LInk.WithAlphaF(0.16));
+    for var LEdge in [LWindow.Left + 1, LWindow.Right - 1] do
+    begin
+      ACanvas.FillRect(TRectF.Create(LEdge - 1, LWindow.Top, LEdge + 1, LWindow.Bottom), LInk.WithAlphaF(0.8));
+    end;
+  finally
+    ACanvas.PopClip;
+  end;
+
+  ACanvas.StrokeRect(FMinimap, Ink(FColors.GridColor), 1);
+end;
+{$ENDREGION}
+
+procedure TStockScene.SetLongerBars(const AValue: string);
+begin
+  FLongerPeriods := TStockPeriod.ParseList(AValue);
+  FLongerBars := AValue;
+end;
+
+{ 더 긴 기간의 봉: 그 기간이 덮는 봉들의 폭만큼 넓은 봉을 뒤에 옅게. 몸통이 가장 긴 것부터 그려 짧은 것이 위에 온다 }
+procedure TStockScene.PaintLongerBars(const ACanvas: TCanvasBase);
+begin
+  if (FLongerPeriods = nil) or (Length(FPanes) = 0) or (FPanes[0].Id <> PRICE_PANE) or (FShown.Count = 0) or
+    (FKind in STOCK_TIMELESS_KINDS) then
+  begin
+    Exit;
+  end;
+
+  var LMap := FPanes[0].Map;
+  var LFrom := Max(0, Floor(FFirst) - 1);
+  var LTo := Min(FShown.Count - 1, Ceil(FFirst + FVisible) + 1);
+  ACanvas.PushClip(LMap.Plot);
+  try
+    for var LAt := High(FLongerPeriods) downto 0 do
+    begin
+      var LPeriod := FLongerPeriods[LAt];
+      var LIndex := LFrom;
+      if LIndex > LTo then
+      begin
+        Break;
+      end;
+
+      // 왼쪽 끝에 걸친 봉은 보이지 않는 데서 시작한다
+      var LKey := TStockPeriods.StartOf(FShown[LIndex].Time, LPeriod.Frame, LPeriod.Count);
+      while (LIndex > 0) and (TStockPeriods.StartOf(FShown[LIndex - 1].Time, LPeriod.Frame, LPeriod.Count) = LKey) do
+      begin
+        Dec(LIndex);
+      end;
+
+      while LIndex <= LTo do
+      begin
+        LKey := TStockPeriods.StartOf(FShown[LIndex].Time, LPeriod.Frame, LPeriod.Count);
+        var LStart := LIndex;
+        var LBar := FShown[LIndex];
+        Inc(LIndex);
+        while (LIndex < FShown.Count) and (TStockPeriods.StartOf(FShown[LIndex].Time, LPeriod.Frame, LPeriod.Count) = LKey) do
+        begin
+          LBar.High := Max(LBar.High, FShown[LIndex].High);
+          LBar.Low := Min(LBar.Low, FShown[LIndex].Low);
+          LBar.Close := FShown[LIndex].Close;
+          Inc(LIndex);
+        end;
+
+        // 봉 하나뿐이면 앞의 봉과 같은 그림이다
+        if LIndex - LStart < 2 then
+        begin
+          Continue;
+        end;
+
+        var LInk := LineInk(if LBar.Close >= LBar.Open then FColors.UpColor else FColors.DownColor);
+        var LBody := TRectF.Create(LMap.X(LStart) - LMap.Pitch / 2 + 0.5, LMap.Y(Max(LBar.Open, LBar.Close)),
+          LMap.X(LIndex - 1) + LMap.Pitch / 2 - 0.5, LMap.Y(Min(LBar.Open, LBar.Close)));
+        if LBody.Height < 1 then
+        begin
+          LBody.Bottom := LBody.Top + 1;
+        end;
+
+        var LMiddle := (LBody.Left + LBody.Right) / 2;
+        var LWick := EnsureRange(LBody.Width / 12, 1, 4) / 2;
+        ACanvas.FillRect(TRectF.Create(LMiddle - LWick, LMap.Y(LBar.High), LMiddle + LWick, LBody.Top), LInk.WithAlphaF(0.35));
+        ACanvas.FillRect(TRectF.Create(LMiddle - LWick, LBody.Bottom, LMiddle + LWick, LMap.Y(LBar.Low)), LInk.WithAlphaF(0.35));
+        ACanvas.FillRect(LBody, LInk.WithAlphaF(0.13));
+        ACanvas.StrokeRect(LBody, LInk.WithAlphaF(0.45), 1);
+      end;
+    end;
+  finally
+    ACanvas.PopClip;
+  end;
+end;
+
 procedure TStockScene.PaintSession(const ACanvas: TCanvasBase);
 const
   DAY = 1000000;
@@ -2665,7 +2958,8 @@ begin
   begin
     ACanvas.SetFont(FColors.FontName, FFontSize);
     var LSize := ACanvas.MeasureText(AText);
-    var LTextY := if LY - LSize.Height - 1 >= LMap.Plot.Top then LY - LSize.Height - 1 else LY + 1;
+    // 영역의 맨 윗줄은 시고저종의 자리다: 거기 걸리면 선 아래에 적는다
+    var LTextY := if LY - LSize.Height - 1 >= LMap.Plot.Top + LSize.Height + 6 then LY - LSize.Height - 1 else LY + 1;
     ACanvas.DrawText(AText, LMap.Plot.Left + 6, LTextY, AInk);
   end;
 
@@ -2694,6 +2988,272 @@ begin
     PaintPriceLine(ACanvas, AArea, LLine.Price, LLine.Text, LineInk(if LLine.Color = clNone then FColors.TextColor else LLine.Color));
   end;
 end;
+
+{$REGION '알림'}
+function TStockScene.AddAlert(APrice: Double; AOp: TStockAlertOp; const AText: string): TStockAlert;
+begin
+  if not (AOp in [saoAbove, saoBelow]) or IsNan(APrice) or IsInfinite(APrice) or (APrice <= 0) then
+  begin
+    raise EArgumentException.Create('TStockScene.AddAlert: a price above 0, and saoAbove or saoBelow');
+  end;
+
+  Result := TStockAlert.Create;
+  Result.Value := APrice;
+  Result.Op := AOp;
+  Result.Text := AText;
+  FAlerts.Add(Result);
+  RearmAlert(Result);
+end;
+
+function TStockScene.AddIndicatorAlert(const AIndicator, AOutput: string; AOp: TStockAlertOp; AValue: Double;
+  const AOther, AText: string): TStockAlert;
+begin
+  var LDef: TStockIndicatorDef;
+  if not FIndicators.TryGetDef(AIndicator, LDef) then
+  begin
+    raise EArgumentException.CreateFmt('TStockScene.AddIndicatorAlert: unknown indicator "%s"', [AIndicator]);
+  end;
+
+  // 차트에 있는 지표이면 값의 이름도 본다: 틀린 이름은 영영 울리지 않는다
+  Refresh;
+  var LValues: TArray<Double>;
+  if SeriesOf(AIndicator, '', LValues) then
+  begin
+    for var LName in [AOutput, AOther] do
+    begin
+      if not SeriesOf(AIndicator, LName, LValues) then
+      begin
+        raise EArgumentException.CreateFmt('TStockScene.AddIndicatorAlert: %s has no output "%s"', [AIndicator, LName]);
+      end;
+    end;
+  end;
+
+  Result := TStockAlert.Create;
+  Result.Indicator := AIndicator;
+  Result.Output := AOutput;
+  Result.Other := AOther;
+  Result.Op := AOp;
+  Result.Value := AValue;
+  Result.Text := AText;
+  FAlerts.Add(Result);
+  BaseAlerts;
+end;
+
+procedure TStockScene.RearmAlert(AAlert: TStockAlert);
+begin
+  AAlert.Triggered := False;
+  AAlert.ArmedBar := if FBars.Count > 0 then FBars[FBars.Count - 1].Time else 0;
+end;
+
+function TStockScene.AlertAt(AX, AY: Single): TStockAlert;
+const
+  REACH = 4;
+begin
+  Result := nil;
+  if (Length(FPanes) = 0) or not FPanes[0].Map.Plot.Contains(TPointF.Create(AX, AY)) then
+  begin
+    Exit;
+  end;
+
+  var LNearest: Single := REACH;
+  for var LAlert in FAlerts do
+  begin
+    if LAlert.IsPrice and (Abs(FPanes[0].Map.Y(LAlert.Value) - AY) < LNearest) then
+    begin
+      LNearest := Abs(FPanes[0].Map.Y(LAlert.Value) - AY);
+      Result := LAlert;
+    end;
+  end;
+end;
+
+function TStockScene.AlertText(AAlert: TStockAlert): string;
+begin
+  var LAgainst := if AAlert.IsPrice then PriceText(AAlert.Value)
+    else if AAlert.Other <> '' then AAlert.Other else FormatFloat('0.######', AAlert.Value);
+  case AAlert.Op of
+    saoAbove: Result := Format(SStockAlertAboveFmt, [LAgainst]);
+    saoBelow: Result := Format(SStockAlertBelowFmt, [LAgainst]);
+    saoCrossUp: Result := Format(SStockAlertCrossUpFmt, [LAgainst]);
+  else
+    Result := Format(SStockAlertCrossDownFmt, [LAgainst]);
+  end;
+
+  if AAlert.IsPrice then
+  begin
+    Exit;
+  end;
+
+  var LSubject := AAlert.Indicator;
+  if (AAlert.Output <> '') and not SameText(AAlert.Output, AAlert.Indicator) then
+  begin
+    LSubject := LSubject + ' ' + AAlert.Output;
+  end;
+
+  Result := LSubject + ' ' + Result;
+end;
+
+function TStockScene.SeriesOf(const AIndicator, AOutput: string; out AValues: TArray<Double>): Boolean;
+begin
+  AValues := nil;
+  for var LIndicator in FIndicators.Instances do
+  begin
+    if not SameText(LIndicator.IndicatorType, AIndicator) then
+    begin
+      Continue;
+    end;
+
+    for var LSeries in LIndicator.Series do
+    begin
+      if (AOutput = '') or SameText(LSeries.Name, AOutput) then
+      begin
+        AValues := LSeries.Values;
+        Exit(AValues <> nil);
+      end;
+    end;
+
+    Exit(False);
+  end;
+
+  Result := False;
+end;
+
+function TStockScene.AlertMeets(AAlert: TStockAlert; out AIsKnown: Boolean): Boolean;
+begin
+  var LValues, LOthers: TArray<Double>;
+  LOthers := nil;
+  AIsKnown := (FShown.Count > 0) and SeriesOf(AAlert.Indicator, AAlert.Output, LValues) and
+    ((AAlert.Other = '') or SeriesOf(AAlert.Indicator, AAlert.Other, LOthers));
+  Result := AIsKnown and AAlert.Meets(LValues, LOthers, FShown.Count - 1);
+end;
+
+{ 아직 기준을 잡지 않은 지표 알림: 지금 맞아 있으면 이 봉에서는 이미 울린 것으로 친다 }
+procedure TStockScene.BaseAlerts;
+begin
+  var LBasis := Format('%d/%d/%d', [Ord(FFrame), FFrameCount, Ord(FKind)]);
+  var LIsOther := LBasis <> FAlertBasis;
+  FAlertBasis := LBasis;
+  for var LAlert in FAlerts do
+  begin
+    if LAlert.IsPrice or (LAlert.IsBased and not LIsOther) then
+    begin
+      Continue;
+    end;
+
+    Refresh;
+    var LIsKnown: Boolean;
+    LAlert.LastBar := if AlertMeets(LAlert, LIsKnown) then FShown[FShown.Count - 1].Time else 0;
+    LAlert.IsBased := LIsKnown;
+  end;
+end;
+
+procedure TStockScene.ResetAlerts;
+begin
+  for var LAlert in FAlerts do
+  begin
+    LAlert.IsBased := False;
+    LAlert.ArmedBar := if FBars.Count > 0 then FBars[FBars.Count - 1].Time else 0;
+  end;
+
+  BaseAlerts;
+end;
+
+function TStockScene.CheckAlerts: TArray<TStockAlertHit>;
+
+  procedure AddHit(AAlert: TStockAlert; ATime: Int64; APrice: Double);
+  begin
+    var LHit: TStockAlertHit;
+    LHit.Alert := AAlert;
+    LHit.Time := ATime;
+    LHit.Price := APrice;
+    LHit.Text := AlertText(AAlert);
+    if AAlert.Text <> '' then
+    begin
+      LHit.Text := LHit.Text + ' — ' + AAlert.Text;
+    end;
+
+    Result := Result + [LHit];
+  end;
+
+begin
+  Result := nil;
+  if (FAlerts.Count = 0) or (FBars.Count = 0) then
+  begin
+    Exit;
+  end;
+
+  BaseAlerts;
+  var LBar := FBars[FBars.Count - 1];
+  for var LAlert in FAlerts do
+  begin
+    if not LAlert.Active then
+    begin
+      Continue;
+    end;
+
+    if not LAlert.IsPrice then
+    begin
+      Refresh;
+      var LIsKnown: Boolean;
+      if AlertMeets(LAlert, LIsKnown) and (LAlert.LastBar <> FShown[FShown.Count - 1].Time) then
+      begin
+        LAlert.LastBar := FShown[FShown.Count - 1].Time;
+        AddHit(LAlert, LAlert.LastBar, LBar.Close);
+      end;
+
+      Continue;
+    end;
+
+    if LAlert.Triggered then
+    begin
+      Continue;
+    end;
+
+    // 건 뒤에 시작한 봉이면 고가와 저가도 본다: 체결을 하나씩 받지 않는 앱에서 봉 안에 스친 값을 놓치지 않는다
+    var LSeen := LBar.Close;
+    if LBar.Time > LAlert.ArmedBar then
+    begin
+      LSeen := if LAlert.Op = saoAbove then LBar.High else LBar.Low;
+    end;
+
+    if (LAlert.Op = saoAbove) and (LSeen >= LAlert.Value) or (LAlert.Op = saoBelow) and (LSeen <= LAlert.Value) then
+    begin
+      LAlert.Triggered := True;
+      AddHit(LAlert, LBar.Time, LSeen);
+    end;
+  end;
+end;
+
+procedure TStockScene.PaintAlerts(const ACanvas: TCanvasBase; const AArea: TRectF);
+begin
+  if Length(FPanes) = 0 then
+  begin
+    Exit;
+  end;
+
+  for var LAlert in FAlerts do
+  begin
+    if not LAlert.IsPrice then
+    begin
+      Continue;
+    end;
+
+    // 울렸거나 꺼 둔 것은 바탕 쪽으로 흐리게
+    var LInk := LineInk(STOCK_ALERT_COLOR);
+    if LAlert.Triggered or not LAlert.Active then
+    begin
+      LInk := LInk.Blend(Ink(FColors.Background), 0.55);
+    end;
+
+    var LText := SStockAlert + ': ' + AlertText(LAlert);
+    if LAlert.Text <> '' then
+    begin
+      LText := LText + ' — ' + LAlert.Text;
+    end;
+
+    PaintPriceLine(ACanvas, AArea, LAlert.Value, LText, LInk);
+  end;
+end;
+{$ENDREGION}
 
 procedure TStockScene.PaintLimitGauge(const ACanvas: TCanvasBase);
 const
@@ -3882,14 +4442,21 @@ begin
     ACanvas.FillRect(AArea, Ink(FColors.Background));
   end;
 
+  FMinimap := TRectF.Empty;
+  var LArea := AArea;
+  if FShowMinimap and (FShown.Count > 1) and (AArea.Height >= MINIMAP_LEAST) then
+  begin
+    LArea.Bottom := LArea.Bottom - MINIMAP_HEIGHT - MINIMAP_GAP;
+  end;
+
   var LIds := PaneIds;
   var LFigures: TArray<TChartFigure> := nil;
   var LWeights: TArray<Single> := nil;
   try
-    var LTimes := TimeTicks(AArea.Width);
+    var LTimes := TimeTicks(LArea.Width);
     for var LId in LIds do
     begin
-      LFigures := LFigures + [MakeFigure(LId, LTimes, AArea.Height / Length(LIds))];
+      LFigures := LFigures + [MakeFigure(LId, LTimes, LArea.Height / Length(LIds))];
       var LWeight: Single;
       if not FHeights.TryGetValue(LId, LWeight) then
       begin
@@ -3899,7 +4466,7 @@ begin
       LWeights := LWeights + [LWeight];
     end;
 
-    var LInfos := TChartPanes.Render(LFigures, LWeights, ACanvas, AArea, 0);
+    var LInfos := TChartPanes.Render(LFigures, LWeights, ACanvas, LArea, 0);
     SetLength(FPanes, Length(LIds));
     for var I := 0 to High(LIds) do
     begin
@@ -3970,11 +4537,17 @@ begin
   end;
 
   PaintSession(ACanvas);
+  PaintLongerBars(ACanvas);
   PaintAutoLevels(ACanvas);
   PaintAutoTrends(ACanvas);
-  PaintPriceLines(ACanvas, AArea);
-  PaintLastPrice(ACanvas, AArea);
+  PaintPriceLines(ACanvas, LArea);
+  PaintAlerts(ACanvas, LArea);
+  PaintLastPrice(ACanvas, LArea);
   PaintLimitGauge(ACanvas);
+  if LArea.Bottom < AArea.Bottom then
+  begin
+    PaintMinimap(ACanvas, LArea.Bottom + MINIMAP_GAP);
+  end;
 end;
 
 function TStockScene.PaneAt(AX, AY: Single): Integer;
@@ -4088,6 +4661,16 @@ begin
       LJson.B['extremes'] := True;
     end;
 
+    if FShowMinimap then
+    begin
+      LJson.B['minimap'] := True;
+    end;
+
+    if FLongerBars <> '' then
+    begin
+      LJson.S['longerBars'] := FLongerBars;
+    end;
+
     if FShowTodayBar then
     begin
       LJson.B['todayBar'] := True;
@@ -4180,6 +4763,8 @@ begin
     ReversalBoxes := if LJson.Contains('reversalBoxes') then LJson.I['reversalBoxes'] else 3;
     SwingPercent := if LJson.Contains('swingPercent') then LJson.F['swingPercent'] else 5;
 
+    LongerBars := LJson.S['longerBars'];
+    FShowMinimap := LJson.B['minimap'];
     FShowExtremes := LJson.B['extremes'];
     FShowTodayBar := LJson.B['todayBar'];
     FShowLastChange := LJson.B['lastChange'];
@@ -4195,6 +4780,7 @@ begin
     FHeights.Clear;
     FPriceLines := nil;
     FMarks := nil;
+    FAlerts.Clear;
     ClearDrawings;
     FSession := TStockSession.None;
     FLevelParams := TStockLevelParams.Default;
@@ -4225,6 +4811,11 @@ initialization
   SceneResStrings[13].Res := @SStockSessionClose; SceneResStrings[13].Name := 'SStockSessionClose';
   SceneResStrings[14].Res := @SStockUpperLimit; SceneResStrings[14].Name := 'SStockUpperLimit';
   SceneResStrings[15].Res := @SStockLowerLimit; SceneResStrings[15].Name := 'SStockLowerLimit';
+  SceneResStrings[16].Res := @SStockAlert; SceneResStrings[16].Name := 'SStockAlert';
+  SceneResStrings[17].Res := @SStockAlertAboveFmt; SceneResStrings[17].Name := 'SStockAlertAboveFmt';
+  SceneResStrings[18].Res := @SStockAlertBelowFmt; SceneResStrings[18].Name := 'SStockAlertBelowFmt';
+  SceneResStrings[19].Res := @SStockAlertCrossUpFmt; SceneResStrings[19].Name := 'SStockAlertCrossUpFmt';
+  SceneResStrings[20].Res := @SStockAlertCrossDownFmt; SceneResStrings[20].Name := 'SStockAlertCrossDownFmt';
   RegisterLangStrings('Stock.Scene', SceneResStrings);
 
 finalization

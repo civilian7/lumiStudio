@@ -35,8 +35,10 @@ contains
   Stock.Indicators,
   Stock.Map,
   Stock.Drawings,
+  Stock.Alerts,
   Stock.Scene,
   Stock.Settings,
-  Vcl.StockChart;
+  Vcl.StockChart,
+  Stock.Menu;
 
 end.

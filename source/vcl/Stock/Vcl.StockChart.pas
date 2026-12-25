@@ -27,6 +27,7 @@ uses
   Stock.Map,
   Stock.Indicators,
   Stock.Drawings,
+  Stock.Alerts,
   Stock.Scene,
   Stock.Levels;
 {$ENDREGION}
@@ -38,16 +39,22 @@ type
   /// <summary>가격선이 옮겨졌을 때. AIndex 는 Scene.PriceLines 의 번호.</summary>
   TStockPriceLineEvent = procedure(ASender: TObject; AIndex: Integer) of object;
 
+  /// <summary>알림이 울렸을 때. 소리나 메시지는 여기서 낸다.</summary>
+  TStockAlertEvent = procedure(ASender: TObject; const AHit: TStockAlertHit) of object;
+
   /// <summary>주식 차트. 휠로 넓히고 좁히며, 끌어서 옮긴다. 영역의 경계도 끈다.</summary>
   /// <remarks>글쇠: 왼쪽·오른쪽 옮기기, +·- 넓히고 좁히기, Home·End 처음과 끝, Delete 고른 도구 지우기, Esc 그만두기.</remarks>
   [ComponentPlatforms(pfidWindows)]
   TStockChart = class(TChartControl, IAccessibleControl, IViewTarget, IEditTarget, IExportTarget, IJsonExtras)
   private type
-    TDragMode = (sdmNone, sdmPan, sdmSplitter, sdmDrawing, sdmPlacing, sdmPriceLine);
+    TDragMode = (sdmNone, sdmPan, sdmSplitter, sdmDrawing, sdmPlacing, sdmPriceLine, sdmMinimap);
   private
     FScene: TStockScene;
     FIndicatorList: TStrings;
     FInteractive: Boolean;
+    FChartMenu: Boolean;
+    { PopupMenu 가 없을 때 띄우는 것(TPopupMenu) }
+    FOwnMenu: TComponent;
     FShowCrosshair: Boolean;
     FThemeColors: Boolean;
     FMode: TDragMode;
@@ -67,9 +74,21 @@ type
     FTickFrameAt: Int64;
     FRegularOnly: Boolean;
     FHeldLine: Integer;
-    FIsOverLine: Boolean;
+    { 바꿔 놓은 커서(crDefault 이면 바꾸지 않았다) }
+    FOverCursor: TCursor;
+    FMinimapPart: TStockMinimapPart;
+    FHeldFirst, FHeldCount: Double;
     FPlainCursor: TCursor;
     FOnPriceLineMoved: TStockPriceLineEvent;
+    FHighlightAlerts: Boolean;
+    FOnAlert: TStockAlertEvent;
+    procedure CheckAlerts;
+    function GetAlerts: TStockAlerts;
+    function GetShowMinimap: Boolean;
+    procedure SetShowMinimap(AValue: Boolean);
+    procedure DragMinimap(AX: Single);
+    function GetLongerBars: string;
+    procedure SetLongerBars(const AValue: string);
     procedure TakeThemeColors;
     function GetTickEffectMs: Integer;
     procedure SetTickEffectMs(AValue: Integer);
@@ -162,6 +181,7 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     function DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
+    procedure DoContextPopup(AMousePos: TPoint; var AHandled: Boolean); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -233,6 +253,19 @@ type
     /// <summary>값 하나를 가로지르는 선(매입가·목표가 따위)을 더한다. 이름은 왼쪽에, 값은 값축에 적힌다.</summary>
     procedure AddPriceLine(APrice: Double; const AText: string = ''; AColor: TColor = clNone);
     procedure ClearPriceLines;
+    /// <summary>가격 알림을 건다. 마지막 종가보다 높은 값이면 그 이상, 낮은 값이면 그 이하가 될 때 OnAlert 가 한 번 난다.
+    ///   쪽을 정하려면 Scene.AddAlert.</summary>
+    /// <remarks>울린 알림은 흐려진 채 남고, RearmAlert 하면 다시 듣는다. Bars.SetData 로 봉을 통째로 바꾼 때에는 판정하지 않는다.</remarks>
+    function AddAlert(APrice: Double; const AText: string = ''): TStockAlert;
+    /// <summary>지표 알림을 건다: <c>AddIndicatorAlert('RSI', '', saoCrossDown, 30)</c>. 조건에 맞는 봉마다 한 번 난다.</summary>
+    /// <param name="AOutput">지표의 어느 값인지(MACD 의 Signal 따위). 비면 첫째 것.</param>
+    /// <param name="AOther">교차에서 AValue 대신 견줄 같은 지표의 다른 값.</param>
+    /// <remarks>주의: 그 지표가 차트에 있어야 한다. 없는 지표나 값의 이름이면 EArgumentException.</remarks>
+    function AddIndicatorAlert(const AIndicator, AOutput: string; AOp: TStockAlertOp; AValue: Double; const AOther: string = '';
+      const AText: string = ''): TStockAlert;
+    procedure RearmAlert(AAlert: TStockAlert);
+    procedure RemoveAlert(AAlert: TStockAlert);
+    procedure ClearAlerts;
     /// <summary>견줄 종목을 더한다 — 종가를 선으로 가격 위에 겹치고, 보이는 첫 봉부터의 등락률을 이름 옆에 적는다.</summary>
     procedure AddCompare(const AName: string; const ABars: TStockBarArray; AColor: TColor = clNone);
     procedure ClearCompares;
@@ -300,6 +333,8 @@ type
     property Bars: TStockBars read GetBars;
     property Indicators: TStockIndicatorManager read GetIndicators;
     property Drawings: TStockDrawings read GetDrawings;
+    /// <summary>걸어 둔 알림. 값을 고쳤으면 Changed 를 부른다.</summary>
+    property Alerts: TStockAlerts read GetAlerts;
     /// <summary>고른 도구. 없으면 nil.</summary>
     property Selected: TStockDrawing read GetSelected write SetSelected;
     property IsDrawing: Boolean read FIsDrawing;
@@ -313,8 +348,16 @@ type
     property Frame: TStockTimeFrame read GetFrame write SetFrame default stfTick;
     /// <summary>초와 분에서 묶을 수 — 5분봉은 5.</summary>
     property FrameCount: Integer read GetFrameCount write SetFrameCount default 1;
+    /// <summary>봉 뒤에 옅게 겹쳐 그릴 더 긴 기간의 봉. 쉼표로 나눈다: 5분봉에 <c>30m, 1h</c>, 일봉에 <c>1w, 1mo</c>.</summary>
+    /// <remarks>단위는 s 초, m 분, h 시간, d 일, w 주, mo 달, y 해이고 일 이상은 하나씩만 된다. 읽지 못하면 EArgumentException.
+    ///   지금 보는 봉보다 길지 않은 기간과 렌코·삼선전환·카기·점수도에서는 그려지지 않는다.</remarks>
+    property LongerBars: string read GetLongerBars write SetLongerBars;
     property LogScale: Boolean read GetLogScale write SetLogScale default False;
     property ShowVolume: Boolean read GetShowVolume write SetShowVolume default True;
+    /// <summary>맨 아래에 전체 기간을 작게 보이는 띠를 둘지(기본 끔). 표시된 범위를 끌면 옮겨지고, 그 끝을 끌면 넓어지거나
+    ///   좁아지며, 바깥을 누르면 그리로 간다.</summary>
+    /// <remarks>주의: 차트의 높이가 240 보다 낮으면 보이지 않는다. 그림 파일(SaveToPng·SaveToSvg)과 복사에는 들지 않는다.</remarks>
+    property ShowMinimap: Boolean read GetShowMinimap write SetShowMinimap default False;
     /// <summary>보이는 봉의 최고가와 최저가에 이름표를 단다.</summary>
     property ShowExtremes: Boolean read GetShowExtremes write SetShowExtremes default False;
     /// <summary>하루 안의 봉(분봉 따위)을 볼 때 가격 영역의 오른쪽 끝에 오늘 하루를 큰 봉 하나로 그릴지(기본 끔).
@@ -374,6 +417,16 @@ type
     property ThemeColors: Boolean read FThemeColors write SetThemeColors default True;
     /// <summary>마우스와 글쇠로 옮기고 그린다.</summary>
     property Interactive: Boolean read FInteractive write FInteractive default True;
+    /// <summary>오른쪽 단추 메뉴에 차트의 항목(선 긋기, 봉 강조, 차트 종류, 그리기 도구, 지표, 표시, 그림 복사와 저장)을
+    ///   넣을지. 기본 True.</summary>
+    /// <remarks>PopupMenu 가 없으면 이 항목들만으로 뜨고, 있으면 그 메뉴의 끝에 구분선과 함께 덧붙는다. 앱의 항목이 먼저다.
+    ///   PopupMenu 의 OnPopup 은 항목을 넣은 뒤에 나므로 거기서 걸러 낼 수 있다(이름이 TStockMenu.PREFIX 로 시작한다).
+    ///   <para>주의: Interactive 가 꺼져 있으면 넣지 않는다. PopupMenu 가 없고 부모 쪽에 PopupMenu 나 OnContextPopup 이
+    ///   있으면 그쪽에 맡긴다. OnContextPopup 에서 Handled 를 True 로 하면 아무것도 뜨지 않는다.</para></remarks>
+    property ChartMenu: Boolean read FChartMenu write FChartMenu default True;
+
+    /// <summary>알림이 울린 봉을 10초 동안 깜박이는 고리로 보일지(기본 켬). 하는 일이 더 필요하면 OnAlert 에서.</summary>
+    property HighlightAlerts: Boolean read FHighlightAlerts write FHighlightAlerts default True;
 
     property Align;
     property Anchors;
@@ -392,6 +445,9 @@ type
     property OnDrawn: TStockDrawingEvent read FOnDrawn write FOnDrawn;
     /// <summary>사용자가 가격선을 끌어 옮기고 뗐을 때. 새 값은 Scene.PriceLines[AIndex].Price.</summary>
     property OnPriceLineMoved: TStockPriceLineEvent read FOnPriceLineMoved write FOnPriceLineMoved;
+    /// <summary>알림이 울렸을 때(AddTick 이나 Bars 를 고치는 호출 안에서 난다). 한 번에 여럿이면 하나씩 난다.</summary>
+    /// <remarks>주의: 여기서 알림을 지우거나 더해도 된다. 봉을 고치면 그 안에서 다시 판정한다.</remarks>
+    property OnAlert: TStockAlertEvent read FOnAlert write FOnAlert;
     /// <summary>보이는 범위가 바뀐 뒤.</summary>
     property OnViewChanged: TNotifyEvent read FOnViewChanged write FOnViewChanged;
     property OnClick;
@@ -418,6 +474,9 @@ uses
   Vcl.AnimTypes,
   Vcl.AnimEngine,
   Vcl.Clipbrd,
+  Vcl.Forms,
+  Vcl.Bar,
+  Stock.Menu,
   Vcl.Svg,
   Stock.Periods,
   Stock.Settings,
@@ -443,6 +502,8 @@ begin
   Height := 360;
   TabStop := True;
   FInteractive := True;
+  FChartMenu := True;
+  FHighlightAlerts := True;
   FShowCrosshair := True;
   FShowTickEffect := True;
   FHeldLine := -1;
@@ -456,6 +517,7 @@ end;
 
 destructor TStockChart.Destroy;
 begin
+  FreeAndNil(FOwnMenu);
   FreeAndNil(FIndicatorList);
   FreeAndNil(FScene);
   inherited;
@@ -526,8 +588,115 @@ begin
   begin
     FScene.ClearTickEffects;
     FScene.ClearOrderBook;
+    FScene.ResetAlerts;
+  end
+  else if (AToIndex = Bars.Count - 1) and (AChange in [sbcAppend, sbcUpdate]) then
+  begin
+    CheckAlerts;
   end;
 
+  Invalidate;
+end;
+
+procedure TStockChart.CheckAlerts;
+begin
+  for var LHit in FScene.CheckAlerts do
+  begin
+    // 앞의 처리기가 지운 알림이면 알리지 않는다
+    if FScene.Alerts.IndexOf(LHit.Alert) < 0 then
+    begin
+      Continue;
+    end;
+
+    if FHighlightAlerts then
+    begin
+      HighlightBar(StockDate(LHit.Time), sheRing, STOCK_ALERT_COLOR, True, 10000);
+    end;
+
+    if Assigned(FOnAlert) then
+    begin
+      FOnAlert(Self, LHit);
+    end;
+  end;
+end;
+
+function TStockChart.GetShowMinimap: Boolean;
+begin
+  Result := FScene.ShowMinimap;
+end;
+
+procedure TStockChart.SetShowMinimap(AValue: Boolean);
+begin
+  FScene.ShowMinimap := AValue;
+  Invalidate;
+end;
+
+{ 누른 때의 범위에서 다시 센다: 끝에 닿았다 돌아와도 잡은 자리가 어긋나지 않는다 }
+procedure TStockChart.DragMinimap(AX: Single);
+const
+  FEWEST = 5;
+begin
+  var LMoved := FScene.MinimapBar(AX) - FScene.MinimapBar(FDownAt.X);
+  case FMinimapPart of
+    smpLeft:
+      begin
+        LMoved := Min(LMoved, FHeldCount - FEWEST);
+        LMoved := Max(LMoved, -0.5 - FHeldFirst);
+        FScene.SetView(FHeldFirst + LMoved, FHeldCount - LMoved);
+      end;
+    smpRight:
+      FScene.SetView(FHeldFirst, Max(FEWEST, FHeldCount + LMoved));
+  else
+    FScene.SetView(FHeldFirst + LMoved, FHeldCount);
+  end;
+
+  ViewChanged;
+end;
+
+function TStockChart.GetLongerBars: string;
+begin
+  Result := FScene.LongerBars;
+end;
+
+procedure TStockChart.SetLongerBars(const AValue: string);
+begin
+  FScene.LongerBars := AValue;
+  Invalidate;
+end;
+
+function TStockChart.GetAlerts: TStockAlerts;
+begin
+  Result := FScene.Alerts;
+end;
+
+function TStockChart.AddAlert(APrice: Double; const AText: string): TStockAlert;
+begin
+  var LIsBelow := (Bars.Count > 0) and (APrice < Bars[Bars.Count - 1].Close);
+  Result := FScene.AddAlert(APrice, if LIsBelow then saoBelow else saoAbove, AText);
+  Invalidate;
+end;
+
+function TStockChart.AddIndicatorAlert(const AIndicator, AOutput: string; AOp: TStockAlertOp; AValue: Double;
+  const AOther, AText: string): TStockAlert;
+begin
+  Result := FScene.AddIndicatorAlert(AIndicator, AOutput, AOp, AValue, AOther, AText);
+end;
+
+procedure TStockChart.RearmAlert(AAlert: TStockAlert);
+begin
+  FScene.RearmAlert(AAlert);
+  Invalidate;
+end;
+
+procedure TStockChart.RemoveAlert(AAlert: TStockAlert);
+begin
+  FScene.Alerts.Remove(AAlert);
+  Invalidate;
+end;
+
+procedure TStockChart.ClearAlerts;
+begin
+  FScene.Alerts.Clear;
   Invalidate;
 end;
 
@@ -877,6 +1046,22 @@ begin
   FDownAt := LAt;
   FLastAt := LAt;
   FMode := sdmNone;
+  FMinimapPart := FScene.MinimapAt(LAt.X, LAt.Y);
+  if FMinimapPart <> smpNone then
+  begin
+    FMode := sdmMinimap;
+    FHeldCount := FScene.VisibleCount;
+    FHeldFirst := if FMinimapPart = smpElsewhere then FScene.MinimapBar(LAt.X) - FHeldCount / 2 else FScene.First;
+    // 바깥을 누르면 그리로 가고, 그대로 끌 수 있다
+    if FMinimapPart = smpElsewhere then
+    begin
+      DragMinimap(LAt.X);
+      FHeldFirst := FScene.First;
+    end;
+
+    Exit;
+  end;
+
   if FIsDrawing then
   begin
     // 도구는 가격 영역에 놓는다
@@ -934,6 +1119,8 @@ begin
         FScene.Pan((FLastAt.X - LAt.X) / Max(FScene.Panes[0].Map.Pitch, 0.0001));
         ViewChanged;
       end;
+    sdmMinimap:
+      DragMinimap(LAt.X);
     sdmSplitter:
       begin
         FScene.DragSplitter(FSplitter, LAt.Y);
@@ -969,25 +1156,28 @@ begin
     end;
   end;
 
-  // 영역의 경계와 옮길 수 있는 선 위에서는 위아래 화살표
+  // 영역의 경계와 옮길 수 있는 선 위에서는 위아래, 미니맵에 표시된 범위의 끝에서는 양옆 화살표
+  var LWanted: TCursor := crDefault;
+  if (FMode in [sdmPriceLine, sdmSplitter]) or ((FMode = sdmNone) and not FIsDrawing and
+    ((FScene.SplitterAt(LAt.X, LAt.Y) >= 0) or (FMovablePriceLines and (FScene.PriceLineAt(LAt.X, LAt.Y) >= 0)))) then
   begin
-    var LIsOver := (FMode in [sdmPriceLine, sdmSplitter]) or
-      ((FMode = sdmNone) and not FIsDrawing and ((FScene.SplitterAt(LAt.X, LAt.Y) >= 0) or
-      (FMovablePriceLines and (FScene.PriceLineAt(LAt.X, LAt.Y) >= 0))));
-    if LIsOver <> FIsOverLine then
-    begin
-      if LIsOver then
-      begin
-        FPlainCursor := Cursor;
-        Cursor := crSizeNS;
-      end
-      else
-      begin
-        Cursor := FPlainCursor;
-      end;
+    LWanted := crSizeNS;
+  end
+  else if (FMode in [sdmNone, sdmMinimap]) and
+    ((if FMode = sdmMinimap then FMinimapPart else FScene.MinimapAt(LAt.X, LAt.Y)) in [smpLeft, smpRight]) then
+  begin
+    LWanted := crSizeWE;
+  end;
 
-      FIsOverLine := LIsOver;
+  if LWanted <> FOverCursor then
+  begin
+    if FOverCursor = crDefault then
+    begin
+      FPlainCursor := Cursor;
     end;
+
+    Cursor := if LWanted = crDefault then FPlainCursor else LWanted;
+    FOverCursor := LWanted;
   end;
 
   FLastAt := LAt;
@@ -1103,6 +1293,72 @@ begin
   AKey := 0;
 end;
 {$ENDREGION}
+
+type
+  { PopupMenu 와 OnContextPopup 은 protected 다 }
+  TParentAccess = class(TCustomWinControl);
+
+{ 위쪽 컨트롤이 문맥 메뉴를 맡고 있는지 — 그러면 나서지 않는다. 먼저 띄우면 그 메뉴가 가려진다 }
+function AncestorHasMenu(AControl: TControl): Boolean;
+begin
+  var LParent := AControl.Parent;
+  while LParent <> nil do
+  begin
+    if (LParent is TCustomWinControl) and ((TParentAccess(LParent).PopupMenu <> nil) or
+      Assigned(TParentAccess(LParent).OnContextPopup)) then
+    begin
+      Exit(True);
+    end;
+
+    if (LParent is TCustomWinForm) and Assigned(TCustomWinForm(LParent).OnContextPopup) then
+    begin
+      Exit(True);
+    end;
+
+    LParent := LParent.Parent;
+  end;
+
+  Result := False;
+end;
+
+procedure TStockChart.DoContextPopup(AMousePos: TPoint; var AHandled: Boolean);
+begin
+  var LOwn: TPopupMenu := nil;
+  if not (csDesigning in ComponentState) then
+  begin
+    var LIsOn := FChartMenu and FInteractive;
+    // 글쇠로 띄우면 (-1, -1)이다
+    var LHasPlace := (AMousePos.X <> -1) or (AMousePos.Y <> -1);
+    if PopupMenu is TPopupMenu then
+    begin
+      if LIsOn then
+      begin
+        TStockMenu.Fill(Self, TPopupMenu(PopupMenu), LogicalOf(AMousePos.X, AMousePos.Y), LHasPlace);
+      end
+      else
+      begin
+        TStockMenu.Clear(TPopupMenu(PopupMenu));
+      end;
+    end
+    else if (PopupMenu = nil) and LIsOn and not AncestorHasMenu(Self) then
+    begin
+      if FOwnMenu = nil then
+      begin
+        FOwnMenu := TPopupMenu.Create(nil);
+      end;
+
+      LOwn := TPopupMenu(FOwnMenu);
+      TStockMenu.Fill(Self, LOwn, LogicalOf(AMousePos.X, AMousePos.Y), LHasPlace);
+    end;
+  end;
+
+  { OnContextPopup, 그리고 PopupMenu 가 있으면 그것 }
+  inherited DoContextPopup(AMousePos, AHandled);
+  if not AHandled and (LOwn <> nil) then
+  begin
+    AHandled := PopupContextMenu(Self, LOwn, AMousePos);
+  end;
+end;
 
 procedure TStockChart.DeleteSelected;
 begin
@@ -1732,6 +1988,8 @@ procedure TStockChart.PaintStill(const ACanvas: TCanvasBase);
 begin
   var LCross := FScene.Cross;
   var LSelected := FScene.Selected;
+  var LHasMinimap := FScene.ShowMinimap;
+  FScene.ShowMinimap := False;
   FScene.Cross := Default(TStockCross);
   FScene.Selected := nil;
   try
@@ -1739,6 +1997,12 @@ begin
   finally
     FScene.Cross := LCross;
     FScene.Selected := LSelected;
+    // 미니맵이 없는 배치로 그렸다: 화면의 자리로 되돌린다
+    if LHasMinimap then
+    begin
+      FScene.ShowMinimap := True;
+      Invalidate;
+    end;
   end;
 end;
 

@@ -6,6 +6,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  System.StrUtils,
   System.DateUtils,
   System.Math,
   System.Generics.Collections,
@@ -14,6 +15,15 @@ uses
 {$ENDREGION}
 
 type
+  /// <summary>봉 하나의 기간: 5분이면 stfMinute 와 5.</summary>
+  TStockPeriod = record
+    Frame: TStockTimeFrame;
+    Count: Integer;
+    /// <summary>쉼표로 나눈 기간(<c>5m, 1h, 1d</c>)을 읽는다. 단위는 s 초, m 분, h 시간, d 일, w 주, mo 달, y 해.</summary>
+    /// <remarks>읽지 못하면 EArgumentException. 일 이상은 하나씩만 된다(2d 는 안 된다).</remarks>
+    class function ParseList(const AText: string): TArray<TStockPeriod>; static;
+  end;
+
   /// <summary>봉 변환 — 상태 없음, 클래스 메서드. 들어오는 봉은 시간순이다.</summary>
   TStockPeriods = class
   public
@@ -67,6 +77,46 @@ begin
   ABar.Close := ANext.Close;
   ABar.Volume := ABar.Volume + ANext.Volume;
 end;
+
+{$REGION 'TStockPeriod'}
+class function TStockPeriod.ParseList(const AText: string): TArray<TStockPeriod>;
+const
+  UNITS: array[0..6] of string = ('s', 'm', 'h', 'd', 'w', 'mo', 'y');
+  FRAMES: array[0..6] of TStockTimeFrame = (stfSecond, stfMinute, stfMinute, stfDay, stfWeek, stfMonth, stfYear);
+begin
+  Result := nil;
+  for var LPart in AText.Split([',']) do
+  begin
+    var LText := LPart.Trim;
+    if LText = '' then
+    begin
+      Continue;
+    end;
+
+    var LDigits := 0;
+    while (LDigits < LText.Length) and CharInSet(LText.Chars[LDigits], ['0'..'9']) do
+    begin
+      Inc(LDigits);
+    end;
+
+    var LUnit := IndexText(LText.Substring(LDigits).Trim, UNITS);
+    var LPeriod: TStockPeriod;
+    LPeriod.Count := if LDigits = 0 then 1 else StrToIntDef(LText.Substring(0, LDigits), 0);
+    if (LUnit < 0) or (LPeriod.Count < 1) or (LPeriod.Count > 86400) or (LUnit > 2) and (LPeriod.Count > 1) then
+    begin
+      raise EArgumentException.CreateFmt('not a period: "%s" (30s, 5m, 1h, 1d, 1w, 1mo, 1y)', [LText]);
+    end;
+
+    LPeriod.Frame := FRAMES[LUnit];
+    if LUnit = 2 then
+    begin
+      LPeriod.Count := LPeriod.Count * 60;
+    end;
+
+    Result := Result + [LPeriod];
+  end;
+end;
+{$ENDREGION}
 
 class function TStockPeriods.StartOf(ATime: Int64; AFrame: TStockTimeFrame; ACount: Integer): Int64;
 begin
