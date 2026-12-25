@@ -111,8 +111,10 @@ coded = source('coded', {'Coded.dpr': 'program Coded; uses Windows, Classes, Ini
     "Http := TIdHTTP.Create; Http.Free; Http := TIdHTTP.Create(nil); Http.ReadTimeout := 5; Http.Get('x'); Data.Msg := 1; Http.Free; end."})
 coded_run = start('migrate', coded, '--adapters', f'--out={WORK / "coded-out"}')
 vendor = source('library/vendor', {
-    'VendorMath.pas': 'unit VendorMath; interface function Twice(AValue: Integer): Integer; implementation\n'
-                      'function Twice(AValue: Integer): Integer; begin Result := AValue * 2; end; end.',
+    # Lock is a word here; a part of the unit is in a file that is named like one
+    'VendorMath.pas': 'unit VendorMath; interface function Twice(AValue: Integer): Integer; type TGuard = class procedure Lock; end; implementation\n'
+                      'procedure TGuard.Lock; begin end;\n{$I VendorTwice.PAS}\nend.',
+    'VendorTwice.pas': 'function Twice(AValue: Integer): Integer; begin Result := AValue * 2; end;\n',
     'VendorPanels.pas': 'unit VendorPanels; interface uses Classes, ExtCtrls, VendorMath; type TVendorPanel = class(TPanel) private FDepth: Integer; '
                         'public function Draw: Boolean; published property Depth: Integer read FDepth write FDepth; end; implementation\n'
                         'function TVendorPanel.Draw: Boolean; begin Result := NowhereDraw(Self); end; end.',
@@ -723,14 +725,21 @@ check(code == 0 and subprocess.run([next((WORK / 'words-out').rglob('Named.exe')
 # a library's control that is only named like one of ours, with the member itself
 vendor_pages = source('named-lib', {
     'VendorTabs.pas': 'unit VendorTabs; interface uses Classes, Controls; type TVendorTabs = class(TCustomControl) private FAt: Integer; public property ActivePageIndex: Integer read FAt write FAt; end; '
-                      'TVendorPageControl = class(TVendorTabs) private FHot: Boolean; published property HotTrack: Boolean read FHot write FHot; end; implementation end.'})
+                      'TVendorAlign = (vaNear, vaFar); TVendorPageControl = class(TVendorTabs) private FHot: Boolean; FAlign: TVendorAlign; published property HotTrack: Boolean read FHot write FHot; '
+                      'property TabPosition: TVendorAlign read FAlign write FAlign; end; implementation end.',
+    'VendorPages.pas': 'unit VendorPages; interface uses Classes, Controls; type TQRVendorLabel = class(TCustomControl) private FAuto: Boolean; published property Auto: Boolean read FAuto write FAuto; end; implementation end.'})
 code, result = lumi('migrate', source('named-like', {
     'Like.dpr': "program Like; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); end.",
-    'Main.dfm': form('MainForm', '  object Pages: TVendorPageControl\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 40\n    HotTrack = True\n  end\n'),
-    'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, VendorTabs; type TMainForm = class(TForm) Pages: TVendorPageControl; public procedure Go; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
-                'procedure TMainForm.Go; begin Pages.ActivePageIndex := 1; end; end.'}), f'--lib={vendor_pages}', '--adapters', f'--out={WORK / "named-like-out"}')
+    'Main.dfm': form('MainForm', '  object Pages: TVendorPageControl\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 40\n    HotTrack = True\n    TabPosition = vaFar\n  end\n'
+                     '  object Title: TQRVendorLabel\n    Left = 1\n    Top = 50\n    Width = 30\n    Height = 40\n    Size.Values = (\n      1.5\n      2.5)\n    Auto = True\n    FontSize = 10\n  end\n'
+                     '  object Dots: TShape\n    Left = 50\n    Top = 50\n    Width = 30\n    Height = 1\n    Pen.Style = psDot\n  end\n').replace('  object Pages', '  TransparentColorValue = clGreen\n  object Pages', 1),
+    'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, Graphics, ExtCtrls, VendorTabs, VendorPages; type TMainForm = class(TForm) Pages: TVendorPageControl; Title: TQRVendorLabel; Dots: TShape; public procedure Go; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                'procedure TMainForm.Go; begin Pages.ActivePageIndex := 1; Pages.Top := Pages.Left + 3; Dots.Pen.Style := psDash; end; end.'}), f'--lib={vendor_pages}', '--adapters', f'--out={WORK / "named-like-out"}')
 text = (WORK / 'named-like-out/Main.pas').read_text('utf-8-sig')
 check(code == 0 and 'Pages.ActivePageIndex := 1' in text, 'a member the library declares itself stays', text)
+written = (WORK / 'named-like-out/Main.form').read_text('utf-8-sig')
+check(not result['migrate'].get('todo') and 'Pages.Top := Pages.Left + 3' in text and 'Dots.LineStyle := slsDash' in text and 'LineStyle = slsDot' in written and
+      'TabPosition = vaFar' in written and 'Auto = true' in written and 'Size' not in written, 'what a component says twice goes, its place and its own values stay', (result, text, written))
 code, result = lumi('build', WORK / 'named-like-out')
 check(code == 0, 'a member the library declares itself: the project builds', result['diagnostics'])
 
@@ -738,10 +747,11 @@ check(code == 0, 'a member the library declares itself: the project builds', res
 code, result = library_run.result()
 told = result.get('migrate', result)
 check(told.get('library') == 2 and told.get('standIns') == 1, 'library: the units in use, one of them a stand-in', told)
+check(any(note['subject'] == 'VendorPanels' and 'NowhereDraw' in note['text'] for note in told.get('notes', [])), 'library: why a unit is a stand-in', told.get('notes'))
 brought = WORK / 'library-out' / 'lib'
-check(sorted(item.name for item in brought.glob('*.pas')) == ['VendorMath.pas', 'VendorPanels.pas'], 'library: only what is used',
+check(sorted(item.name.lower() for item in brought.iterdir() if item.is_file()) == ['vendormath.pas', 'vendorpanels.pas', 'vendortwice.pas'], 'library: only what is used',
       list(brought.glob('*')))
-check('Result := AValue * 2' in (brought / 'VendorMath.pas').read_text('utf-8-sig'), 'library: a unit that compiles is itself')
+check('procedure &Lock' in (brought / 'VendorMath.pas').read_text('utf-8-sig'), 'library: a unit that compiles is itself', (brought / 'VendorMath.pas').read_text('utf-8-sig'))
 panels = (brought / 'VendorPanels.pas').read_text('utf-8-sig')
 check('NowhereDraw' not in panels and 'property Depth: Integer' in panels, 'library: a stand-in has the declarations', panels)
 code, result = lumi('build', WORK / 'library-out')

@@ -235,7 +235,7 @@ end;
 
 function EscapeWords(const AText: string): string;
 const
-  Words: array of string = ['autofree', 'bitpacked', 'constref', 'defer', 'match', 'operator', 'otherwise'];
+  Words: array of string = ['autofree', 'bitpacked', 'constref', 'defer', 'lock', 'match', 'operator', 'otherwise', 'trylock'];
 begin
   Result := '';
   var Tokens := Tokenize(AText);
@@ -1343,6 +1343,11 @@ begin
     if Assigned(Rule) and (Rule.S['to'] <> '') then
     begin
       Edit(AUse.Member, Final, Rule.S['to']);
+      if (Rule.Types['values'] = jdtObject) and (Final + 2 <= High(FTokens)) and (FTokens[Final + 1].IsWord(':=') or FTokens[Final + 1].IsWord('=') or FTokens[Final + 1].IsWord('<>')) then
+        if Rule.O['values'].Contains(FTokens[Final + 2].Text) then
+          Edit(Final + 2, Final + 2, Rule.O['values'].S[FTokens[Final + 2].Text])
+        else
+          Tell(mgTodo, Final + 2, Subject + '.' + FTokens[Final].Text, Rule.S['report']);
       Exit;
     end;
   end;
@@ -1370,6 +1375,11 @@ begin
       PutAfter(Matching(AUse.Member + 1), Rule.S['index'].Split(['[]'])[1]);
       Exit;
     end;
+    { the place of a component that is not seen says nothing; a control's does }
+    if IsDropped and Among(Member, ['left', 'top']) and Assigned(Found.Schema) then
+      for var I := 0 to Found.Schema.A['props'].Count - 1 do
+        if SameText(Found.Schema.A['props'].O[I].S['name'], Member) then
+          Exit;
     if IsDropped then
     begin
       { it says nothing here: the line may go }

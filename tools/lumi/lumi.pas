@@ -5801,6 +5801,8 @@ type
     { someone has it; done; made of its declarations }
     IsTaken, IsDone, IsStandIn: Boolean;
     Gone: Integer;
+    { why its own code is not there: the errors of the compiler }
+    Errors: TArray<string>;
   end;
 
   { the library units an application uses: as they are where that compiles, or what they declare (LumiStandIn) }
@@ -5993,7 +5995,8 @@ end;
 
 procedure TLibraryBringer.Bring(AUnit: TBroughtUnit);
 begin
-  if Length(Compile(AUnit)) > 0 then
+  AUnit.Errors := Compile(AUnit);
+  if Length(AUnit.Errors) > 0 then
     StandIn(AUnit);
 end;
 
@@ -6094,6 +6097,12 @@ begin
       Note.Text := if Item.Gone < 0 then 'a unit of a library that does not compile, and neither does what it declares' else
         'a unit of a library whose code does not compile here: what it declares is there, with nothing behind it' +
         (if Item.Gone > 0 then Format(' (%d declarations left out)', [Item.Gone]) else '');
+      { the last line only says that there were errors }
+      var Count := 0;
+      for var Text in Item.Errors do
+        if (Pos('There were ', Text) = 0) and (Pos('Compilation aborted', Text) = 0) then
+          Inc(Count);
+      Note.Text := Note.Text + '. ' + (if Count > 1 then Format('The first of %d errors: ', [Count]) else 'The error: ') + Item.Errors[0];
       ANotes.Add(Note);
     end;
 end;
@@ -6380,7 +6389,13 @@ begin
     ForceDirectories(ExtractFilePath(Place));
     if SameText(ExtractFileExt(FileName), '.inc') then
       WriteUtf8(Place, ReadSourceText(FileName, MigrateCodePage))
-    else if not SameText(ExtractFileExt(FileName), '.pas') then
+    { a part of a unit under a unit's name; the units themselves are there }
+    else if SameText(ExtractFileExt(FileName), '.pas') then
+    begin
+      if not FileExists(Place) then
+        WriteUtf8(Place, ReadSourceText(FileName, MigrateCodePage));
+    end
+    else
       TFile.Copy(FileName, Place, True);
   end;
 end;

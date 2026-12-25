@@ -338,6 +338,7 @@
     "TStackPanel": {"Orientation": "spoVertical"},
     "TStatusBar": {"Panels[].Width": "50"}
   },
+  "repeated": {"TQR*": ["Size.Values", "FontSize"], "TQuickRep": ["Size.Values"]},
   "form": ["Name", "Tag", "Left", "Top", "Width", "Height", "Visible", "Enabled", "Hint", "Cursor", "StyleClass", "Style", "Caption", "Constraints", "BorderStyle", "FormStyle", "StartPosition", "OnClick", "OnDblClick", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseEnter", "OnMouseLeave", "OnMouseWheel", "OnKeyDown", "OnKeyUp", "OnKeyPress", "OnResize", "OnContextPopup", "OnCreate", "OnShow", "OnClose", "OnCloseQuery", "OnDestroy", "OnHide", "OnActivate", "OnDeactivate"],
   "props": {
     "*": {
@@ -383,6 +384,8 @@
       "HorzScrollBar": "drop",
       "VertScrollBar": "drop",
       "GlassFrame": "drop",
+      "TransparentColorValue": "drop",
+      "TransparentColor": {"dropIf": ["False"], "report": "no color of a form is seen through: a form without a border and Opacity, or its own drawing"},
       "CustomTitleBar": "drop",
       "SnapBuffer": "drop",
       "PrintScale": "drop",
@@ -527,7 +530,8 @@
       "Shape": {"values": {"stRectangle": "sckRectangle", "stSquare": "sckSquare", "stRoundRect": "sckRoundRect", "stRoundSquare": "sckRoundSquare", "stEllipse": "sckEllipse", "stCircle": "sckCircle"}},
       "Brush.Color": {"to": "FillColor"},
       "Pen.Color": {"to": "LineColor"},
-      "Pen.Width": {"to": "LineWidth"}
+      "Pen.Width": {"to": "LineWidth"},
+      "Pen.Style": {"to": "LineStyle", "values": {"psSolid": "slsSolid", "psDash": "slsDash", "psDot": "slsDot", "psDashDot": "slsDash", "psDashDotDot": "slsDot"}, "report": "a line of a shape is slsSolid, slsDash or slsDot"}
     },
     "TSplitter": {
       "Beveled": "drop",
