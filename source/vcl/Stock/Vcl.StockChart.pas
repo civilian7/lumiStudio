@@ -143,6 +143,25 @@ type
     ///   <para>주의: 지난 봉은 고치지 않는다. 마지막 봉보다 이른 기간의 체결은 버린다 — 빠진 체결은 봉을 다시 받아
     ///   <c>Bars</c> 에 넣어 고친다. 가격이 0 이하이거나 수가 아니면, 거래량이 음수이면 버린다.</para></remarks>
     function AddTick(ATime: TDateTime; APrice: Double; AVolume: Double = 0): TStockTickResult;
+    /// <summary>호가 잔량을 넘긴다. 오늘의 봉(ShowTodayBar) 오른쪽에 단계마다 가로 막대로 그려진다.</summary>
+    /// <param name="AAsks">파는 쪽. 낮은 값부터.</param>
+    /// <param name="ABids">사는 쪽. 높은 값부터.</param>
+    /// <remarks>막대의 위아래에 쪽마다의 합계와 앞서 넘긴 것에서 달라진 양이, 왼쪽에 두 합계의 비율이 그려진다.
+    ///   <para>주의: ShowTodayBar 가 켜져 있고 하루 안의 봉을 볼 때만 보인다. 받아 오는 일은 부르는 쪽의 몫이다.</para></remarks>
+    procedure SetOrderBook(const AAsks, ABids: TStockBookLevels);
+    procedure ClearOrderBook;
+    /// <summary>봉 하나를 눈에 띄게 한다 — 알림이나 신호가 난 봉 따위. 테두리, 채움, 봉 위의 동그란 표, 봉을 두른 고리 가운데
+    ///   하나로, 그대로 두거나 깜박이게 한다. 같은 봉에 같은 방법이 이미 있으면 그것을 바꾼다.</summary>
+    /// <param name="ATime">봉의 시각. 더 긴 기간으로 묶어 보면 그 시각이 든 봉이다.</param>
+    /// <param name="ADurationMs">이만큼 지나면 5초에 걸쳐 흐려지다 없어진다. 0 이면 지울 때까지 있다.</param>
+    /// <param name="AGlyph">동그란 표(sheMarker) 안의 글자. 비우면 ★.</param>
+    /// <remarks>주의: Windows 의 애니메이션 효과가 꺼져 있으면 깜박이지 않고 그대로 보이며, 흐려지는 것은 다시 그려질 때만
+    ///   나아간다. 그림 파일(SaveToPng·SaveToSvg)에는 들지 않는다.</remarks>
+    procedure HighlightBar(ATime: TDateTime; AEffect: TStockHighlightEffect; AColor: TColor; ABlinks: Boolean = False;
+      ADurationMs: Integer = 0; const AGlyph: string = '');
+    /// <summary>그 봉을 눈에 띄게 한 것을 모두 지운다.</summary>
+    procedure RemoveHighlight(ATime: TDateTime);
+    procedure ClearHighlights;
     /// <summary>마지막 봉 ACount 개를 보인다. 0 이면 모두.</summary>
     procedure ShowLast(ACount: Integer);
 
@@ -416,6 +435,7 @@ begin
   if AChange = sbcReset then
   begin
     FScene.ClearTickEffects;
+    FScene.ClearOrderBook;
   end;
 
   Invalidate;
@@ -479,7 +499,7 @@ end;
 
 function TStockChart.HasOver: Boolean;
 begin
-  Result := FScene.Cross.IsOn or FScene.HasTickEffects(GetTickCount64);
+  Result := FScene.Cross.IsOn or FScene.HasTickEffects(GetTickCount64) or FScene.HasHighlights(GetTickCount64);
 end;
 
 function TStockChart.GetTickEffectMs: Integer;
@@ -497,9 +517,20 @@ const
   { 위층을 다시 그리는 간격(ms): 초당 30번이면 넉넉하다 }
   FRAME = 33;
 begin
-  // 마지막 체결이 사라질 때까지 돈다
-  TAnimEngine.Cancel(FTickAnimation);
-  FTickAnimation := TAnimEngine.Start(Self, FScene.TickEffectMs, ekLinear,
+  // 움직일 것이 없거나 움직임을 줄였으면 돌지 않는다(그 자리에서 끝났다고 알려 와 되풀이된다)
+  if (FTickAnimation <> 0) or TAnimEngine.ReducedMotion or not HandleAllocated then
+  begin
+    Exit;
+  end;
+
+  var LNow0 := GetTickCount64;
+  if not FScene.HasTickEffects(LNow0) and not (FScene.HasHighlights(LNow0) and FScene.HighlightsMove) then
+  begin
+    Exit;
+  end;
+
+  // 한 토막씩 돌고, 끝날 때 아직 움직일 것이 있으면 또 돈다
+  FTickAnimation := TAnimEngine.Start(Self, 500, ekLinear,
     procedure(AProgress: Single)
     begin
       var LNow := GetTickCount64;
@@ -513,6 +544,7 @@ begin
     begin
       FTickAnimation := 0;
       InvalidateOver;
+      AnimateTicks;
     end, 0, False);
 end;
 
@@ -577,6 +609,7 @@ begin
   if FShowTickEffect and HandleAllocated and not TAnimEngine.ReducedMotion then
   begin
     FScene.NoteTick(APrice, AVolume, GetTickCount64);
+    InvalidateOver;
     AnimateTicks;
   end;
 end;
@@ -1072,6 +1105,38 @@ end;
 procedure TStockChart.SetShowVolume(AValue: Boolean);
 begin
   FScene.ShowVolume := AValue;
+  Invalidate;
+end;
+
+procedure TStockChart.HighlightBar(ATime: TDateTime; AEffect: TStockHighlightEffect; AColor: TColor; ABlinks: Boolean;
+  ADurationMs: Integer; const AGlyph: string);
+begin
+  FScene.AddHighlight(StockTime(ATime), AEffect, AColor, GetTickCount64, ABlinks, ADurationMs, AGlyph);
+  InvalidateOver;
+  AnimateTicks;
+end;
+
+procedure TStockChart.RemoveHighlight(ATime: TDateTime);
+begin
+  FScene.RemoveHighlights(StockTime(ATime));
+  InvalidateOver;
+end;
+
+procedure TStockChart.ClearHighlights;
+begin
+  FScene.ClearHighlights;
+  InvalidateOver;
+end;
+
+procedure TStockChart.SetOrderBook(const AAsks, ABids: TStockBookLevels);
+begin
+  FScene.SetOrderBook(AAsks, ABids);
+  Invalidate;
+end;
+
+procedure TStockChart.ClearOrderBook;
+begin
+  FScene.ClearOrderBook;
   Invalidate;
 end;
 
