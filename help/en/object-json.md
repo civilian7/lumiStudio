@@ -110,7 +110,7 @@ They are the attributes of `System.Settings`. `Application.LoadSettings` and `Ap
 When a property was renamed, or was saved under another key before, register the old key. It is only read; writing uses the new key.
 
 ```pascal
-TObjectJson.RegisterAlias(TStockChart, 'kind', 'ChartKind');
+TObjectJson.RegisterAlias(TStockChart, 'log', 'LogScale');
 ```
 
 ## Keys that are not published properties

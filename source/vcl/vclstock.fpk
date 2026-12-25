@@ -36,6 +36,7 @@ contains
   Stock.Map,
   Stock.Drawings,
   Stock.Scene,
+  Stock.Settings,
   Vcl.StockChart;
 
 end.

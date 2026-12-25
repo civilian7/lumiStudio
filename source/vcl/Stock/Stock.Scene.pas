@@ -384,7 +384,11 @@ type
     /// <summary>보이는 첫 봉부터 그리는 봉 AIndex 까지의 등락률(%). 없으면 NaN.</summary>
     function CompareChange(ACompare, AIndex: Integer): Double;
 
+    /// <summary>그린 도구를 모두 지운다. 고른 것도 풀린다.</summary>
+    procedure ClearDrawings;
+
     /// <summary>설정, 지표, 그린 것을 적는다. 봉은 적지 않는다.</summary>
+    /// <remarks>화면 없이 그릴 때의 것이다. TStockChart 의 설정은 그쪽의 SettingsToJson 이 적고, 여기서 적은 것도 읽는다.</remarks>
     function ToJson: string;
     /// <summary>적은 것을 읽는다. JSON 이 아니면 EArgumentException.</summary>
     procedure LoadJson(const AText: string);
@@ -427,6 +431,8 @@ type
     /// <summary>매물대의 구간 수(2~200, 기본 24).</summary>
     property ProfileRows: Integer read FProfileRows write FProfileRows;
     property Marks: TArray<TStockMark> read FMarks;
+    /// <summary>사용자가 정한 영역의 높이. 키는 영역의 번호이고, 값은 서로의 비중이다.</summary>
+    property PaneHeights: TDictionary<Integer, Single> read FHeights;
     property PriceLines: TArray<TStockPriceLine> read FPriceLines;
     property Compares: TArray<TStockCompare> read FCompares;
   end;
@@ -451,9 +457,11 @@ implementation
 {$REGION 'uses'}
 uses
   System.Lang,
+  System.ObjectJson,
   Charting.Panes,
   Charting.Candles,
-  Stock.Periods;
+  Stock.Periods,
+  Stock.Settings;
 {$ENDREGION}
 
 resourcestring
@@ -3551,28 +3559,6 @@ begin
       LJson.F['boxSize'] := FBoxSize;
     end;
 
-    for var LIndicator in FIndicators.Instances do
-    begin
-      var LItem := LJson.A['indicators'].AddObject;
-      LItem.S['type'] := LIndicator.IndicatorType;
-      LItem.I['pane'] := LIndicator.PanelIndex;
-      LItem.B['visible'] := LIndicator.Visible;
-      var LDef: TStockIndicatorDef;
-      if FIndicators.TryGetDef(LIndicator.IndicatorType, LDef) then
-      begin
-        for var LParam in LDef.DefaultParams do
-        begin
-          LItem.O['params'].F[LParam.Key] := LIndicator.GetParam(LParam.Key, LParam.Value);
-        end;
-      end;
-    end;
-
-    // 영역의 높이: 이름은 영역의 번호
-    for var LHeight in FHeights do
-    begin
-      LJson.O['heights'].F[LHeight.Key.ToString] := LHeight.Value;
-    end;
-
     if FShowExtremes then
     begin
       LJson.B['extremes'] := True;
@@ -3609,34 +3595,18 @@ begin
       LJson.I['profileRows'] := FProfileRows;
     end;
 
-    for var LLine in FPriceLines do
-    begin
-      var LItem := LJson.A['priceLines'].AddObject;
-      LItem.F['price'] := LLine.Price;
-      LItem.S['text'] := LLine.Text;
-      if LLine.Color <> clNone then
-      begin
-        LItem.I['color'] := LLine.Color;
-      end;
-    end;
-
-    for var LMark in FMarks do
-    begin
-      var LItem := LJson.A['marks'].AddObject;
-      LItem.L['time'] := LMark.Time;
-      LItem.S['kind'] := STOCK_MARK_KIND_NAMES[LMark.Kind];
-      LItem.S['text'] := LMark.Text;
-      if not IsNan(LMark.Price) then
-      begin
-        LItem.F['price'] := LMark.Price;
-      end;
-    end;
-
-    LJson.A['drawings'] := FDrawings.ToJson;
+    TStockSettings.Save(Self, LJson, [ojSkipDefaults]);
     Result := LJson.ToJSON(False);
   finally
     LJson.Free;
   end;
+end;
+
+procedure TStockScene.ClearDrawings;
+begin
+  FSelected := nil;
+  FShapes.Clear;
+  FDrawings.Clear;
 end;
 
 procedure TStockScene.LoadJson(const AText: string);
@@ -3679,34 +3649,6 @@ begin
     FShowVolume := not LJson.Contains('volume') or LJson.B['volume'];
     BoxSize := LJson.F['boxSize'];
 
-    FIndicators.Clear;
-    var LItems := LJson.A['indicators'];
-    for var I := 0 to LItems.Count - 1 do
-    begin
-      var LItem := LItems.O[I];
-      var LDef: TStockIndicatorDef;
-      // 이 판에 없는 지표는 건너뛴다
-      if not FIndicators.TryGetDef(LItem.S['type'], LDef) then
-      begin
-        Continue;
-      end;
-
-      var LIndicator := FIndicators.Add(LItem.S['type']);
-      LIndicator.Visible := not LItem.Contains('visible') or LItem.B['visible'];
-      if LItem.Contains('pane') then
-      begin
-        LIndicator.PanelIndex := Max(0, LItem.I['pane']);
-      end;
-
-      for var LParam in LDef.DefaultParams do
-      begin
-        if LItem.O['params'].Contains(LParam.Key) then
-        begin
-          LIndicator.SetParam(LParam.Key, LItem.O['params'].F[LParam.Key]);
-        end;
-      end;
-    end;
-
     FShowExtremes := LJson.B['extremes'];
     FShowTodayBar := LJson.B['todayBar'];
     FShowLastChange := LJson.B['lastChange'];
@@ -3716,42 +3658,18 @@ begin
     FShowProfile := LJson.B['profile'];
     FProfileRows := if LJson.Contains('profileRows') then EnsureRange(LJson.I['profileRows'], 2, 200) else 24;
 
-    FPriceLines := nil;
-    var LLines := LJson.A['priceLines'];
-    for var I := 0 to LLines.Count - 1 do
-    begin
-      var LItem := LLines.O[I];
-      AddPriceLine(LItem.F['price'], LItem.S['text'], if LItem.Contains('color') then TColor(LItem.I['color']) else clNone);
-    end;
-
-    FMarks := nil;
-    var LMarks := LJson.A['marks'];
-    for var I := 0 to LMarks.Count - 1 do
-    begin
-      var LItem := LMarks.O[I];
-      var LKind := smkNote;
-      for var LEach := Low(TStockMarkKind) to High(TStockMarkKind) do
-      begin
-        if SameText(LItem.S['kind'], STOCK_MARK_KIND_NAMES[LEach]) then
-        begin
-          LKind := LEach;
-        end;
-      end;
-
-      AddMark(LItem.L['time'], LKind, LItem.S['text'], if LItem.Contains('price') then LItem.F['price'] else NaN);
-    end;
-
+    // 적히지 않은 것은 처음 상태다
+    FIndicators.Clear;
     FHeights.Clear;
-    var LHeights := LJson.O['heights'];
-    for var I := 0 to LHeights.Count - 1 do
-    begin
-      FHeights.AddOrSetValue(StrToIntDef(LHeights.Names[I], 0), LHeights.F[LHeights.Names[I]]);
-    end;
-
-    FSelected := nil;
-    FShapes.Clear;
-    FDrawings.LoadJson(LJson.A['drawings']);
-    FIsStale := True;
+    FPriceLines := nil;
+    FMarks := nil;
+    ClearDrawings;
+    FSession := TStockSession.None;
+    FLevelParams := TStockLevelParams.Default;
+    FTrendParams := TStockLevelParams.TrendDefault;
+    var LProblems: TJsonProblems := nil;
+    var LHandled: TArray<string> := nil;
+    TStockSettings.Apply(Self, LJson, [], LProblems, LHandled);
   finally
     LParsed.Free;
   end;

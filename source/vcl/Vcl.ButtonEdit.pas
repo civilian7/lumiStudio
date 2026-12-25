@@ -279,6 +279,8 @@ type
     /// </summary>
     procedure PaintButton(AIndex: Integer; const ARect: TRect; AD2D: TD2DCanvas); virtual;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
+    /// <summary>툴팁 — 마우스 아래 버튼의 <see cref="TButtonEditItem.Hint"/> 를 그 버튼 사각형에 건다. 없으면 에디트 자신의 것.</summary>
+    procedure CMHintShow(var AMsg: TCMHintShow); message CM_HINTSHOW;
     procedure ThemeChanged; override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -1133,6 +1135,26 @@ begin
   end;
 
   inherited;
+end;
+
+procedure TButtonEdit.CMHintShow(var AMsg: TCMHintShow);
+begin
+  var LIndex := HitButton(AMsg.HintInfo.CursorPos.X, AMsg.HintInfo.CursorPos.Y);
+
+  var LHint := '';
+  if LIndex >= 0 then
+  begin
+    LHint := GetShortHint(FButtons[LIndex].Hint);
+  end;
+
+  if LHint = '' then
+  begin
+    inherited;
+
+    Exit;
+  end;
+
+  AnswerPartHint(AMsg, LHint, ButtonRect(LIndex));
 end;
 
 procedure TButtonEdit.MouseMove(AShift: TShiftState; AX, AY: Integer);

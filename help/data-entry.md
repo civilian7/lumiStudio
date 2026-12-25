@@ -95,6 +95,8 @@ end;
 
 칸 하나의 규칙(`Required`, `Rule`, 칸의 `OnValidate`)이 먼저 평가되고 모두 통과했을 때 폼의 `OnValidate`가 불립니다. 칸의 규칙만 있으면 `OnValidate` 없이 단추의 `Validates`를 켭니다.
 
+`Required`를 켠 칸(`TEdit`, `TComboBox`, `TMemo`, `TDateTimePicker` 등)은 테두리가 필수 색(테마 토큰 `required.border`)이 됩니다. 값이 있어도, 포커스 중에도 그대로이고, 검증에 걸린 칸은 오류 색이 대신하며, 비활성 칸에는 표시하지 않습니다. 날짜 칸은 값을 비웠을 때(`IsEmpty`) 필수 검증에 걸립니다.
+
 ```pascal
 Footer.BtnOK.Validates := True;
 ```

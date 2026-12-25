@@ -308,7 +308,30 @@ if not SavePrintableToPdf(Grid1, 'C:\work\ledger.pdf', Options, True) then   // 
   ShowMessage('저장하지 못했습니다');
 ```
 
-용지는 A4입니다. 다른 크기는 그 뒤의 인자에 너비와 높이를 mm로 주고, 해상도는 마지막 인자(기본 150 dpi)로 정합니다. 쪽 범위는 `Options.FromPage`와 `Options.ToPage`로 정합니다. 컨트롤의 쪽은 그림으로 들어가므로 PDF에서 글자를 고를 수 없습니다. 리포트 전체는 글자로 들어갑니다.
+용지는 A4입니다. 다른 크기는 그 뒤의 인자에 너비와 높이를 mm로 줍니다. 쪽 범위는 `Options.FromPage`와 `Options.ToPage`로 정합니다.
+
+쪽은 화면에 그리는 그대로 들어갑니다. 글자는 글자로 들어가서 PDF에서 찾고 복사할 수 있고 선과 면은 확대해도 선명합니다. 글꼴은 쓴 글자만 추려 넣고 같은 그림은 여러 번 그려도 파일에 한 번만 들어갑니다. 줄바꿈과 쪽 나눔은 미리보기와 같습니다.
+
+PDF로 옮길 수 없는 것은 그 부분만 그림으로 들어갑니다. 그림 붓으로 칠한 면, 이모지 같은 색 글리프, 가변 글꼴이나 OpenType(CFF) 글꼴의 글자(도형으로 들어가 찾기와 복사가 안 됩니다)가 그렇습니다. 마지막 인자(기본 150 dpi)가 이런 그림의 해상도입니다. 무엇이 바뀌었는지는 저장한 뒤 `TPrintPdf.LastResult`(`Vcl.PrintPdf`)의 `Notes`에 쪽 번호와 함께 남고 로그의 `PRINT` 태그에도 나옵니다.
+
+```pascal
+if not TPrintPdf.LastResult.IsVector then
+  ShowMessage(string.Join(#13#10, TPrintPdf.LastResult.Notes));
+```
+
+쪽마다 그림 한 장으로 넣으려면(글자를 고를 수 없게 하려는 경우) `Options.ExportOptions := [peoRasterPages]`로 정합니다. 그때는 마지막 인자가 쪽 그림의 해상도입니다. 미리보기 창의 PDF 저장도 같은 방식으로 글자와 선을 넣습니다.
+
+암호를 걸거나 만든 이를 적으려면 `TPrintPdf.SaveToFile`을 씁니다.
+
+```pascal
+var Settings := TPrintPdfSettings.Default;
+Settings.Protection := TReportPdfProtection.WithPassword('1234');
+Settings.Author := '한빛상사';
+if TPrintPdf.SaveToFile(Grid1, 'C:\work\ledger.pdf', Options, Settings).Pages = 0 then
+  ShowMessage('저장하지 못했습니다');
+```
+
+`Settings.Created`에 시각을 정해 두면 같은 내용은 언제 저장해도 같은 파일이 됩니다(암호를 건 파일은 저장할 때마다 다릅니다).
 
 PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁니다. 파일의 확장자로 형식을 고릅니다.
 

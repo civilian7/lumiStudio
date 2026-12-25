@@ -15,7 +15,8 @@
 ///
 ///   <para>주의: 래스터가 아닌 필터(벡터 PDF 따위)는 스스로 굽되
 ///   <c>AContext.PageInfo.Watermark</c> 를 <b>반드시 그려야 한다</b> — 그 값은 이미
-///   확정된 것이라 다시 판정하지 않는다.</para>
+///   확정된 것이라 다시 판정하지 않는다. PDF 필터(<c>Vcl.Report</c>·<c>Vcl.PrintPdf</c>)가 그렇게 한다:
+///   쪽을 <c>TD2DPageRecorder</c> 로 받아 글자는 글자로, 선·면은 벡터로 쓰고 도장도 같이 받는다.</para>
 /// </remarks>
 unit Vcl.PrintExport;
 
@@ -47,7 +48,7 @@ type
     ToPage: Integer;
     /// <summary>사용자가 고른 파일 경로.</summary>
     FileName: string;
-    /// <summary>굽는 해상도(dpi).</summary>
+    /// <summary>굽는 해상도(dpi). 벡터로 쓰는 필터(PDF)에서는 그림으로 대신 넣는 부분의 해상도다.</summary>
     Dpi: Integer;
 
     /// <summary>이 페이지가 저장될 실제 경로.</summary>
@@ -160,6 +161,8 @@ type
     ///   바뀌면 같은 파일이 달라진다. 이 함수는 프린터를 읽지 않으므로 어느 컴퓨터에서나 같은 파일이 나온다.
     ///   주의: PDF 필터는 <c>Vcl.Report</c> 가 등록한다 — 그 유닛을 쓰지 않는 앱에는 PDF 필터가 없다
     ///   (<c>Vcl.Report.SavePrintableToPdf</c> 를 쓰면 저절로 딸려 온다).
+    ///   주의: PDF 는 기본이 벡터다(글자를 찾고 복사할 수 있다). 쪽을 그림으로 넣으려면
+    ///   <c>AOptions.ExportOptions</c> 에 <c>peoRasterPages</c> 를 넣는다 — 그때 <c>ADpi</c> 가 쪽 그림의 해상도다.
     /// </remarks>
     class function  SaveToFile(const ADoc: IPrintable; const AFileName: string;
       const AOptions: TPrintOptions; APaperWidthMM: Single = 0; APaperHeightMM: Single = 0;

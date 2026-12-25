@@ -292,6 +292,18 @@ type
     function GetPaperSizeMM(out AWidthMM, AHeightMM: Single): Boolean;
   end;
 
+  /// <summary>파일로 내보낼 때만 뜻이 있는 선택.</summary>
+  TPrintExportOption = (
+    /// <summary>쪽을 글자·선이 아니라 <b>그림 한 장</b>으로 넣는다(PDF).</summary>
+    /// <remarks>
+    ///   주의: 기본은 벡터다 — 글자는 찾고 복사할 수 있고 선은 확대해도 선명하다. 그림 방식은 글자를 고를 수 없게
+    ///   하려는 경우나, 벡터로 옮긴 결과가 화면과 달라 보일 때의 비상구로만 쓴다.
+    /// </remarks>
+    peoRasterPages
+  );
+  /// <summary>내보내기 선택의 집합. 비어 있으면 기본(벡터).</summary>
+  TPrintExportOptions = set of TPrintExportOption;
+
   /// <summary>인쇄 여백·제목 등 잡 설정.</summary>
   TPrintOptions = record
     /// <summary>사방 여백(mm). 기본 12.7mm(0.5인치).</summary>
@@ -326,6 +338,8 @@ type
     Copies: Integer;
     /// <summary>한 부씩(1·2·3, 1·2·3) 인쇄할지. False 면 쪽마다 매수만큼(1·1, 2·2, 3·3).</summary>
     Collate: Boolean;
+    /// <summary>파일 내보내기의 선택. 기본은 빈 집합 — PDF 는 글자·선(벡터)으로 나간다.</summary>
+    ExportOptions: TPrintExportOptions;
     /// <summary>기본값을 채운 옵션.</summary>
     class function Default: TPrintOptions; static;
   end;
@@ -646,6 +660,37 @@ type
     /// <returns>기록한 페이지 수.</returns>
     class function ExportToXps(const ADoc: IPrintable; const AOptions: TPrintOptions;
       const AFileName: string): Integer;
+  end;
+
+  /// <summary>
+  ///   쪽을 <b>그리기 명령의 목록</b>(<c>ID2D1CommandList</c>)으로 받아 낸다 — 화면·종이와 <b>같은 캔버스</b>
+  ///   (<c>TD2DCanvas</c>)로 그리므로 글자 폭·줄바꿈·쪽 나눔이 그대로다.
+  /// </summary>
+  /// <remarks>
+  ///   주의: 벡터 인쇄(<see cref="TD2DPrinter"/>)가 쓰는 것과 같은 길이다. 받은 목록은 <c>Stream</c> 으로 다시
+  ///   흘려 다른 형식(PDF: <c>Vcl.PrintPdf</c>)으로 옮긴다.
+  ///   주의: D3D11 장치가 없으면(<see cref="IsReady"/> = False) 쓸 수 없다 — 부르는 쪽이 그림 방식으로 내려간다.
+  /// </remarks>
+  TD2DPageRecorder = class
+  private
+    FCanvas: TD2DCanvas;
+    FContext: ID2D1DeviceContext;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    /// <summary>장치와 컨텍스트가 준비됐는지.</summary>
+    function IsReady: Boolean;
+
+    /// <summary>한 쪽을 그려 닫힌 명령 목록으로 돌려준다. 도장(워터마크)까지 얹는다.</summary>
+    /// <param name="ADoc">그릴 문서. <c>PreparePrint</c> 는 부르는 쪽이 이미 했어야 한다.</param>
+    /// <param name="APage">쪽 정보(<c>PageIndex</c> 포함). 좌표는 96DPI 논리 단위.</param>
+    /// <returns>명령 목록. 그리지 못했으면 <c>nil</c>.</returns>
+    /// <remarks>주의: 바탕을 칠하지 않는다 — 종이 색은 받는 쪽이 정한다.</remarks>
+    function RecordPage(const ADoc: IPrintable; const APage: TPrintPageInfo): ID2D1CommandList;
+
+    /// <summary>명령을 받은 컨텍스트. 목록 속 붓·그림은 이 컨텍스트의 장치에 매여 있다.</summary>
+    property Context: ID2D1DeviceContext read FContext;
   end;
 
 
@@ -1149,6 +1194,7 @@ begin
   Result.ToPage := 0;
   Result.Copies := 1;
   Result.Collate := True;
+  Result.ExportOptions := [];
 end;
 
 {$ENDREGION}
@@ -2148,6 +2194,86 @@ begin
   end;
 
   Result := RunPrintJob(ADoc, AOptions, LName, AFileName);
+end;
+
+{$ENDREGION}
+
+{$REGION 'TD2DPageRecorder'}
+
+constructor TD2DPageRecorder.Create;
+begin
+  inherited Create;
+
+  var LDevice := CreateD2DPrintDevice;
+  if LDevice = nil then
+  begin
+    Exit;
+  end;
+
+  if not Succeeded(LDevice.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, FContext)) then
+  begin
+    FContext := nil;
+
+    Exit;
+  end;
+
+  { 주의: DPI 를 96 으로 고정한다 — 그리기 좌표가 그대로 IPrintable 의 논리 단위다(RunPrintJob 과 같다). }
+  FContext.SetDpi(CLogicalPPI, CLogicalPPI);
+  FCanvas := TD2DPrintCanvas.Create(FContext);
+end;
+
+destructor TD2DPageRecorder.Destroy;
+begin
+  FCanvas.Free;
+  FContext := nil;
+
+  inherited;
+end;
+
+function TD2DPageRecorder.IsReady: Boolean;
+begin
+  Result := (FContext <> nil) and (FCanvas <> nil);
+end;
+
+function TD2DPageRecorder.RecordPage(const ADoc: IPrintable; const APage: TPrintPageInfo): ID2D1CommandList;
+begin
+  Result := nil;
+
+  if not IsReady or not Assigned(ADoc) then
+  begin
+    Exit;
+  end;
+
+  var LCommands: ID2D1CommandList;
+  if not Succeeded(FContext.CreateCommandList(LCommands)) then
+  begin
+    Exit;
+  end;
+
+  FContext.SetTarget(LCommands);
+  var LDrawn := False;
+  try
+    if FCanvas.BeginDraw then
+    begin
+      try
+        ADoc.PrintPage(FCanvas, APage);
+
+        { 주의: 문서 <b>뒤</b>에 얹는다 — 인쇄·미리보기와 같은 차례다. 빠뜨리면 도장이 이 길로만 사라진다. }
+        APage.Watermark.Draw(FCanvas, APage.PageRect);
+        LDrawn := True;
+      finally
+        FCanvas.EndDraw;
+      end;
+    end;
+  finally
+    { 주의: 타깃을 먼저 떼야 목록을 닫을 수 있다. }
+    FContext.SetTarget(nil);
+  end;
+
+  if LDrawn and Succeeded(LCommands.Close) then
+  begin
+    Result := LCommands;
+  end;
 end;
 
 {$ENDREGION}

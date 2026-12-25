@@ -10,6 +10,8 @@ uses
   System.Classes,
   System.IOUtils,
   System.Math,
+  System.Json,
+  System.ObjectJson,
   Winapi.Windows,
   Winapi.Messages,
   Vcl.Controls,
@@ -67,6 +69,9 @@ type
     procedure EveryToolIsHitWhereItIsDrawn;
     procedure ToolsStayAtTheirBars;
     procedure SettingsComeBack;
+    procedure TheControlsSettingsAsJson;
+    procedure OldSettingsAreStillRead;
+    procedure WhatCouldNotBeRead;
     procedure VolumeIsSharedOverItsPrices;
     procedure MarksLinesAndExtremes;
     procedure AnotherStockBesideIt;
@@ -775,6 +780,138 @@ begin
   Result.Bars.SetData(Sample(400));
   AForm.Show;
   Result.SaveToSvg(TPath.Combine(TPath.GetTempPath, 'lumi-stock-test.svg'));
+end;
+
+procedure TStockChartTests.TheControlsSettingsAsJson;
+begin
+  var LForm := TForm.CreateNew(nil);
+  try
+    var LChart := TStockChart.Create(LForm);
+    var LOther := TStockChart.Create(LForm);
+    LChart.Kind := sckHlcBar;
+    LChart.Frame := stfMinute;
+    LChart.FrameCount := 5;
+    LChart.LogScale := True;
+    LChart.ShowVolume := False;
+    LChart.ShowAutoLevels := True;
+    LChart.RegularOnly := True;
+    LChart.TickEffectMs := 900;
+    LChart.PriceFormat := '#,##0.0';
+    LChart.Session := TStockSession.Korea;
+    var LParams := LChart.LevelParams;
+    LParams.SwingPercent := 0.3;
+    LChart.LevelParams := LParams;
+    LChart.IndicatorList.Add('RSI period=9');
+    LChart.AddPriceLine(50000, 'mine', $3366CC);
+    LChart.AddMark(20250303090000, smkBuy, 'bought');
+    var LPoint := Default(TStockPoint);
+    LPoint.Time := 20250303090000;
+    LPoint.Price := 50000;
+    LChart.Drawings.Add(dkHorizontalLine, [LPoint]).Color := $112233;
+    var LColors := TStockColors.DefaultDark;
+    LColors.UpColor := $0000FF;
+    LChart.Colors := LColors;
+    var LStyle := LChart.BarStyle;
+    LStyle.FillUpBody := False;
+    LChart.BarStyle := LStyle;
+    LChart.Visible := False;
+
+    var LJson := LChart.SettingsToJson;
+    AssertFalse('not the control''s own', LJson.Contains('"Visible"') or LJson.Contains('"Width"') or LJson.Contains('"IndicatorList"') or
+      LJson.Contains('"Tag"') or LJson.Contains('"Font"') or LJson.Contains('"Style"'));
+    AssertEquals('all of it is read', 0, Length(LOther.LoadSettings(LJson)));
+    AssertEquals('the same again', LJson, LOther.SettingsToJson);
+    AssertTrue('session', LOther.Session.IsOn and (LOther.Session.EndMinute = 930));
+    AssertEquals('swing', 0.3, LOther.LevelParams.SwingPercent, 0);
+    AssertEquals('parameter', 9.0, LOther.Indicators.Instances[0].GetParam('period', 0), 0);
+    AssertTrue('colours', not LOther.ThemeColors and (LOther.Colors.UpColor = $0000FF) and not LOther.BarStyle.FillUpBody);
+
+    { one key changes one thing }
+    LOther.LoadSettings('{"ShowVolume": true}');
+    AssertTrue('only that', LOther.ShowVolume and LOther.LogScale and (LOther.Drawings.Count = 1));
+
+    { the example in help/charts.md }
+    AssertEquals('as in the manual', 0, Length(LOther.LoadSettings('{"Kind":"candle","Frame":"minute","FrameCount":5,' +
+      '"LogScale":true,"ShowAutoLevels":true,"levelParams":{"swingPercent":0.3},' +
+      '"session":{"startMinute":540,"endMinute":930,"foldUntilMinute":931},' +
+      '"indicators":[{"type":"RSI","pane":2,"params":{"period":9}}],' +
+      '"priceLines":[{"price":52000,"text":"mine","color":"#CC6633"}]}')));
+    AssertEquals('its colour', $3366CC, Integer(LOther.Scene.PriceLines[0].Color));
+
+    { and the settings of a plain chart bring a changed one back to plain }
+    var LPlain := TStockChart.Create(LForm);
+    var LPlainJson := LPlain.SettingsToJson;
+    AssertEquals('read', 0, Length(LOther.LoadSettings(LPlainJson)));
+    AssertEquals('plain again', LPlainJson, LOther.SettingsToJson);
+  finally
+    LForm.Free;
+  end;
+end;
+
+procedure TStockChartTests.OldSettingsAreStillRead;
+begin
+  FScene.Kind := sckHlcBar;
+  FScene.Frame := stfWeek;
+  FScene.IsLog := True;
+  FScene.ShowProfile := True;
+  FScene.Indicators.Add('RSI').SetParam('period', 9);
+  var LForm := TForm.CreateNew(nil);
+  try
+    var LChart := TStockChart.Create(LForm);
+    LChart.ShowExtremes := True;
+    LChart.AddPriceLine(1, 'goes');
+    AssertEquals('all of it is read', 0, Length(LChart.LoadSettings(FScene.ToJson)));
+    AssertTrue('kind and frame', (LChart.Kind = sckHlcBar) and (LChart.Frame = stfWeek));
+    AssertTrue('switches', LChart.LogScale and LChart.ShowVolume and LChart.ShowVolumeProfile);
+    AssertEquals('indicator', 1, LChart.Indicators.Instances.Count);
+    AssertFalse('what it left out is off', LChart.ShowExtremes);
+    AssertEquals('and empty', 0, Length(LChart.Scene.PriceLines));
+
+    { as written before: a colour was a number }
+    LChart.LoadSettings('{"priceLines":[{"price":5,"text":"","color":3368652}]}');
+    AssertEquals('colour', $3366CC, Integer(LChart.Scene.PriceLines[0].Color));
+  finally
+    LForm.Free;
+  end;
+end;
+
+procedure TStockChartTests.WhatCouldNotBeRead;
+const
+  MIXED = '{"LogScale":true,"Knd":"sckLine","indicators":[{"type":"NoSuch"},{"type":"RSI"}],"marks":7,' +
+    '"drawings":[{"kind":"horizontalLine","points":[]}],"session":{"startMinute":"nine"}}';
+begin
+  var LForm := TForm.CreateNew(nil);
+  try
+    var LChart := TStockChart.Create(LForm);
+    var LJson := TJsonObject.Parse(MIXED) as TJsonObject;
+    try
+      var LFound := TObjectJson.Apply(LChart, LJson, [ojCheckOnly]);
+      AssertEquals('found without setting', 5, Length(LFound));
+      AssertFalse('nothing is set', LChart.LogScale or (LChart.Indicators.Instances.Count > 0));
+    finally
+      LJson.Free;
+    end;
+
+    var LProblems := LChart.LoadSettings(MIXED);
+    var LPaths := '';
+    for var LProblem in LProblems do
+    begin
+      LPaths := LPaths + LProblem.Path + ' ' + LProblem.Code + ';';
+    end;
+
+    AssertEquals('where and what', 'indicators[0].type badValue;marks badValue;drawings[0] badValue;session.startMinute badValue;' +
+      'Knd unknownKey;', LPaths);
+    AssertTrue('the rest is in', LChart.LogScale and (LChart.Indicators.Instances.Count = 1));
+    try
+      LChart.LoadSettings('[1]');
+      Fail('not an object is refused');
+    except
+      on E: EArgumentException do
+        AssertTrue('refused', LChart.LogScale);
+    end;
+  finally
+    LForm.Free;
+  end;
 end;
 
 procedure Redraw(AChart: TStockChart);

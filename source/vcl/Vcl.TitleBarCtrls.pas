@@ -272,6 +272,8 @@ type
     function  IsColorStored: Boolean;
   protected
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
+    /// <summary>툴팁 — 마우스 아래 호스트 단추의 <see cref="TCaptionButtonItem.Hint"/> 를 그 단추 사각형에 건다.</summary>
+    procedure CMHintShow(var AMessage: TCMHintShow); message CM_HINTSHOW;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -1463,6 +1465,26 @@ begin
       Invalidate;
     end;
   end;
+end;
+
+procedure TCaptionBar.CMHintShow(var AMessage: TCMHintShow);
+begin
+  var LItem := ItemAtPos(AMessage.HintInfo.CursorPos.X, AMessage.HintInfo.CursorPos.Y);
+
+  var LHint := '';
+  if Assigned(LItem) then
+  begin
+    LHint := GetShortHint(LItem.Hint);
+  end;
+
+  if LHint = '' then
+  begin
+    inherited;
+
+    Exit;
+  end;
+
+  AnswerPartHint(AMessage, LHint, LItem.FRect);
 end;
 
 procedure TCaptionBar.MouseMove(AShift: TShiftState; AX, AY: Integer);

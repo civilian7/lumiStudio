@@ -6669,10 +6669,7 @@ begin
 
     if LHint <> '' then
     begin
-      AMsg.HintInfo.HintStr := LHint;
-      AMsg.HintInfo.CursorRect := LItem.Bounds;
-      AMsg.HintInfo.ReshowTimeout := 0;
-      AMsg.Result := 0;
+      AnswerPartHint(AMsg, LHint, LItem.Bounds);
       Exit;
     end;
   end;

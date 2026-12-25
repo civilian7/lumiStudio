@@ -110,7 +110,7 @@ type
 속성 이름을 바꿨거나 예전에 다른 키로 저장했다면 옛 키를 등록합니다. 읽을 때만 쓰이고 쓸 때는 새 키로 적습니다.
 
 ```pascal
-TObjectJson.RegisterAlias(TStockChart, 'kind', 'ChartKind');
+TObjectJson.RegisterAlias(TStockChart, 'log', 'LogScale');
 ```
 
 ## published가 아닌 키

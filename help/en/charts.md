@@ -289,7 +289,28 @@ StockChart1.Bars.SetData(Bars);
 | `HighlightBar(time, way, colour, blinks, lasting ms, glyph)` | Makes a bar stand out, such as one an alert or a signal fired on. The ways are an outline (`sheOutline`), a fill (`sheFill`), a round mark over the bar (`sheMarker`) and a ring (`sheRing`). Once its time is over it fades for five seconds and goes; with 0 it stays until `RemoveHighlight` or `ClearHighlights` |
 | `AddTick(time, price, volume)` | Adds one trade as it happens; the last bar changes, or a new one begins. A late trade of a bar that has passed and a value that makes no sense (a price of 0 or less, a volume below 0) are left out; the result tells which (`strIgnored`, `strUpdated`, `strAppended`). The volume of the trade rises beside the last bar and fades: above it for a price higher than the trade before, below it for a lower one (`ShowTickEffect` turns it off, `TickEffectMs` sets how long) |
 | `Bars.Append`, `Bars.UpdateLast`, `Bars.UpdateOrInsert` | Add or change a bar |
-| `SettingsToJson`, `LoadSettings` | Save and restore the settings, indicators and drawings; the bars are not included |
+| `SettingsToJson`, `LoadSettings` | Save and restore the settings, indicators and drawings as JSON; the bars are not included. See "Settings as JSON" below |
+
+### Settings as JSON
+
+`LoadSettings` sets many settings at once. Only the keys in the JSON change; the rest stay as they are.
+
+```pascal
+StockChart1.LoadSettings('''
+  {
+    "Kind": "candle", "Frame": "minute", "FrameCount": 5,
+    "LogScale": true, "ShowAutoLevels": true,
+    "levelParams": { "swingPercent": 0.3 },
+    "session": { "startMinute": 540, "endMinute": 930, "foldUntilMinute": 931 },
+    "indicators": [ { "type": "RSI", "pane": 2, "params": { "period": 9 } } ],
+    "priceLines": [ { "price": 52000, "text": "my price", "color": "#CC6633" } ]
+  }
+  ''');
+```
+
+A key is the property's name, in any case. What is not one property goes into `indicators`, `heights`, `priceLines`, `marks`, `drawings`, `session`, `levelParams`, `trendParams`, `colors` and `barStyle`. A list replaces the whole list.
+
+`LoadSettings` returns the keys and values it could not read; the rest are set. `SettingsToJson` writes the defaults too, so reading it back restores the state that was saved. The bars, the compared stocks, the highlighted bars and the order book are not included. Values are written as described in [An object as JSON](object-json.md).
 
 ### Indicators
 

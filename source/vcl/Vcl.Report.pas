@@ -159,8 +159,11 @@ function ReportPrintable(APages: TReportPages): IPrintable;
 { the options that place a report on the paper: a report has its margins in itself }
 function ReportPrintOptions(APages: TReportPages): TPrintOptions;
 { anything that prints (a grid, a control, a report) as one PDF file: no dialog, and no printer is read. The
-  paper is the one given, else the document's own, else A4; ALandscape lays its long side down. A control's
-  pages go in as pictures of ADpi, a whole report as text. False: nothing was written }
+  paper is the one given, else the document's own, else A4; ALandscape lays its long side down. The pages go in as
+  they are drawn: text as text (found, copied), lines and fills as shapes, a picture once however often it is drawn.
+  What a PDF cannot say goes in as a picture of ADpi, that part alone; TPrintPdf.LastResult (Vcl.PrintPdf) names it.
+  AOptions.ExportOptions with peoRasterPages: every page as one picture of ADpi, as it was before. For a password,
+  the author or a fixed date: TPrintPdf.SaveToFile. False: nothing was written }
 function SavePrintableToPdf(const ADocument: IPrintable; const AFileName: string; const AOptions: TPrintOptions;
   ALandscape: Boolean = False; APaperWidthMM: Single = 0; APaperHeightMM: Single = 0; ADpi: Integer = 150): Boolean;
 
@@ -178,6 +181,7 @@ uses
   Vcl.Wic,
   Vcl.PrintPreview,
   Vcl.PrintExport,
+  Vcl.PrintPdf,
   Vcl.ReportPrompt,
   { gives the engine the barcodes }
   Reporting.Barcode,
@@ -622,15 +626,16 @@ begin
     Exit(1);
   end;
 
-  { some of the pages, a stamp over them, or a control's print }
-  var Pictures := PagesAsPictures(AContext);
+  { some of the pages, a stamp over them, or a control's print: as they are drawn, text as text (Vcl.PrintPdf).
+    Pictures of the pages where the options ask for them, or where there is no device to draw into }
+  var Buffer := TMemoryStream.Create;
   try
-    if Pictures.Count = 0 then
+    if TPrintPdf.Write(AContext, Buffer, TPrintPdfSettings.Default).Pages = 0 then
       Exit(0);
-    TReportPdf.SaveToFile(Pictures, AContext.FileName);
+    Buffer.SaveToFile(AContext.FileName);
     Result := 1;
   finally
-    Pictures.Free;
+    Buffer.Free;
   end;
 end;
 

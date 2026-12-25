@@ -782,6 +782,9 @@ function KeyDataToShiftState(AKeyData: NativeInt): TShiftState;
 { a hint's parts: "short|long" (no bar: both are the whole) }
 function GetShortHint(const Hint: string): string;
 function GetLongHint(const Hint: string): string;
+{ CM_HINTSHOW answered for a part of a control (a bar's item, a status panel, a tab): the part's hint over the part's
+  rectangle, so that the pointer on another part asks again }
+procedure AnswerPartHint(var AMsg: TCMHintShow; const AHint: string; const APartRect: TRect);
 
 var
   Mouse: TMouse;
@@ -1811,6 +1814,14 @@ function GetLongHint(const Hint: string): string;
 begin
   var Bar := Pos('|', Hint);
   Result := if Bar = 0 then Hint else Copy(Hint, Bar + 1, MaxInt);
+end;
+
+procedure AnswerPartHint(var AMsg: TCMHintShow; const AHint: string; const APartRect: TRect);
+begin
+  AMsg.HintInfo.HintStr := AHint;
+  AMsg.HintInfo.CursorRect := APartRect;
+  AMsg.HintInfo.ReshowTimeout := 0;
+  AMsg.Result := 0;
 end;
 
 function TControlHelper.HandleAllocated: Boolean;
