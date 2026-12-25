@@ -329,7 +329,8 @@ procedure AddBarItems(AChart: TStockChart; AItems: TMenuPlace; const AAt: TPoint
 begin
   var LScene := AChart.Scene;
   var LIndex := Round(LScene.Panes[0].Map.BarAt(AAt.X));
-  if (LIndex < 0) or (LIndex >= LScene.Shown.Count) or (LScene.Kind in STOCK_TIMELESS_KINDS) then
+  if (LIndex < 0) or (LIndex >= LScene.Shown.Count) or (LScene.Kind in STOCK_TIMELESS_KINDS) or
+    (AAt.X > LScene.BarsRight) then
   begin
     Exit;
   end;

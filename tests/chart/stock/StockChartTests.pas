@@ -2129,6 +2129,26 @@ begin
   AssertTrue('the high is in sight', LMap.Y(LToday.High) >= LMap.Plot.Top - 0.5);
   AssertTrue('the low is in sight', LMap.Y(LToday.Low) <= LMap.Plot.Bottom + 0.5);
 
+  // the last bar stands left of the strip, and going back leaves no bar under it
+  AssertEquals('the bars end at the strip', LSlot.Left, FScene.BarsRight, 0.01);
+  AssertTrue('the last bar beside the strip', (LMap.X(89) < LSlot.Left) and (LMap.X(89) > LSlot.Left - 5 * LMap.Pitch));
+  AssertEquals('as many bars as asked for', LMap.Plot.Left + FScene.VisibleCount * LMap.Pitch, LSlot.Left, 6);
+  FScene.First := 40;
+  Draw;
+  LMap := FScene.Panes[0].Map;
+  var LHidden := Round(LMap.BarAt((LSlot.Left + LSlot.Right) / 2));
+  AssertTrue('there would be a bar', (LHidden > 40) and (LHidden < 90));
+  var LCross: TStockCross;
+  LCross.IsOn := True;
+  LCross.X := LMap.X(LHidden);
+  LCross.Y := LMap.Y((LBars[LHidden].High + LBars[LHidden].Low) / 2);
+  FScene.Cross := LCross;
+  AssertEquals('no bar to point at in the strip', -1, FScene.BarUnderCross);
+  FScene.Cross := Default(TStockCross);
+  FScene.ShowLast(20);
+  Draw;
+  LMap := FScene.Panes[0].Map;
+
   // a trade rises from the body of the day's bar
   FScene.NoteTick(LToday.Close, 5, 0);
   var LPlaces := FScene.TickEffectPlaces(0);

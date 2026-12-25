@@ -200,6 +200,8 @@ type
     FTickEffects: TArray<TStockTickEffect>;
     FShowTodayBar: Boolean;
     FShowTodayVolume: Boolean;
+    { 오늘의 봉의 몸통 너비: 그릴 때 정해지고, 자리가 없으면 0 }
+    FTodayBody: Integer;
     FUpperLimit, FLowerLimit: Double;
     FShowLimitGauge: Boolean;
     FAsks, FBids: TStockBookLevels;
@@ -267,6 +269,9 @@ type
     function BarAt(AIndex: Integer): TStockBar;
     procedure PaintTodayBar(const ACanvas: TCanvasBase; const AMap: TStockMap);
     procedure PaintTodaySides(const ACanvas: TCanvasBase);
+    function BarsPlot(const APlot: TRectF): TRectF;
+    function TodayWidth(ABody: Integer): Single;
+    function SpanFor(AWidth: Single): Double;
     procedure PaintOrderBook(const ACanvas: TCanvasBase; const AMap: TStockMap);
     procedure PaintBarTip(const ACanvas: TCanvasBase);
     procedure PaintHighlights(const ACanvas: TCanvasBase; const AMap: TStockMap; ANow: Int64);
@@ -315,7 +320,7 @@ type
     /// <summary>오늘 하루의 봉. 하루 안의 봉(분봉 따위)을 보고 있을 때만 있다 — 일봉 이상이거나 렌코·삼선전환이면 False.</summary>
     function TodayBar(out AToday: TStockTodayBar): Boolean;
     /// <summary>오늘의 봉이 그려지는 자리: 가격 영역의 오른쪽 끝. 그리지 않으면 False.</summary>
-    /// <param name="ASlot">봉이 차지하는 띠 — 그 아래의 봉은 흐려진다.</param>
+    /// <param name="ASlot">봉이 차지하는 띠 — 기간의 봉들은 이 왼쪽까지만 그린다.</param>
     /// <param name="ACenter">몸통의 가로 가운데.</param>
     /// <param name="ABodyWidth">몸통의 너비(9~21px, 홀수).</param>
     function TodayBarPlace(out ASlot: TRectF; out ACenter, ABodyWidth: Single): Boolean;
@@ -323,6 +328,8 @@ type
     ///   값과 그 값이 처음 나온 시각을 적고, 앞 봉의 종가에서 지금 값까지는 진한 색으로 덧칠한다.</summary>
     /// <remarks>주의: 값축의 범위가 오늘의 고가와 저가를 담도록 넓어진다.</remarks>
     property ShowTodayBar: Boolean read FShowTodayBar write FShowTodayBar;
+    /// <summary>봉들이 그려지는 자리의 오른쪽 끝: 오늘의 봉이 있으면 그 띠의 왼쪽, 아니면 영역의 오른쪽 끝.</summary>
+    function BarsRight: Single;
     /// <summary>오늘의 봉 왼쪽에 놓이는 봉마다의 거래량. 아래가 그날의 첫 봉, 위가 마지막 봉이고, 가장 많은 봉이 띠의 왼쪽 끝까지
     ///   닿는다. 한 줄(1px)에 여러 봉이 겹치면 가장 많은 것을 쓴다. 그리지 않으면 nil.</summary>
     function TodayVolumeRows: TArray<TRectF>;
@@ -866,7 +873,7 @@ begin
   end;
 
   var LPlot := FPanes[0].Map.Plot;
-  var LPart: Double := EnsureRange((AX - LPlot.Left) / Max(LPlot.Width, 1), 0.0, 1.0);
+  var LPart: Double := EnsureRange((AX - LPlot.Left) / Max(BarsPlot(LPlot).Width, 1), 0.0, 1.0);
   var LHeld := FFirst + FVisible * LPart;
   FVisible := EnsureRange(FVisible * AFactor, FEWEST_BARS, Max(FEWEST_BARS, FShown.Count + ROOM_AFTER));
   FFirst := LHeld - FVisible * LPart;
@@ -1893,7 +1900,7 @@ begin
   var LIndex := FShown.Count - 1;
   if FCross.IsOn then
   begin
-    LIndex := EnsureRange(Round(APane.Map.BarAt(FCross.X)), 0, FShown.Count - 1);
+    LIndex := EnsureRange(Round(APane.Map.BarAt(Min(FCross.X, BarsRight))), 0, FShown.Count - 1);
   end;
 
   if LIndex < 0 then
@@ -2332,7 +2339,7 @@ begin
   var LMap := FPanes[0].Map;
   var LFrom := Max(0, Floor(FFirst) - 1);
   var LTo := Min(FShown.Count - 1, Ceil(FFirst + FVisible) + 1);
-  ACanvas.PushClip(LMap.Plot);
+  ACanvas.PushClip(BarsPlot(LMap.Plot));
   try
     for var LAt := High(FLongerPeriods) downto 0 do
     begin
@@ -2422,7 +2429,7 @@ begin
       begin
         for var LPane in FPanes do
         begin
-          var LPlot := LPane.Map.Plot;
+          var LPlot := BarsPlot(LPane.Map.Plot);
           var LLeft := Max(LPlot.Left, LMap.X(LStart) - LHalf);
           var LRight := Min(LPlot.Right, LMap.X(I - 1) + LHalf);
           if LRight > LLeft then
@@ -2443,7 +2450,7 @@ begin
 
   // 날마다: 장의 첫 봉과 마지막 봉, 그날의 마지막 봉
   var LInkLine := Ink(FColors.TextColor, 0.55);
-  var LPlot := LMap.Plot;
+  var LPlot := BarsPlot(LMap.Plot);
   ACanvas.PushClip(LPlot);
   try
     ACanvas.SetFont(FColors.FontName, FFontSize - 1);
@@ -2535,7 +2542,7 @@ begin
 
   var LMap := FPanes[0].Map;
   var LIndex := Round(LMap.BarAt(FCross.X));
-  if (LIndex < 0) or (LIndex >= FShown.Count) then
+  if (LIndex < 0) or (LIndex >= FShown.Count) or (FCross.X > BarsRight) then
   begin
     Exit;
   end;
@@ -2960,6 +2967,7 @@ begin
   end;
 
   var LClose := BarAt(FShown.Count - 1).Close;
+  var LRight := BarsRight;
   ACanvas.SetFont(FColors.FontName, FFontSize);
   var LPut :=
     procedure(AIndex: Integer; AValue: Double; const AName: string; AColor: TColor)
@@ -2974,7 +2982,7 @@ begin
       var LX := AMap.X(AIndex);
       var LY := AMap.Y(AValue);
       // 글은 봉의 오른쪽에, 자리가 없으면 왼쪽에, 값의 높이에 맞춰: 봉 위아래는 표시(AddMark)의 자리다
-      var LIsLeft := LX + 14 + LSize.Width > AMap.Plot.Right;
+      var LIsLeft := LX + 14 + LSize.Width > LRight;
       var LTextX := if LIsLeft then LX - 14 - LSize.Width else LX + 14;
       var LTextY := EnsureRange(LY - LSize.Height / 2, AMap.Plot.Top, AMap.Plot.Bottom - LSize.Height);
       var LInk := LineInk(AColor);
@@ -3649,9 +3657,10 @@ begin
 
   var LColor := Ink(FColors.CrosshairColor);
   var LMap := FPanes[LPane].Map;
-  var LIndex := EnsureRange(Round(LMap.BarAt(FCross.X)), 0, FShown.Count - 1);
+  var LRight := BarsRight;
+  var LIndex := EnsureRange(Round(LMap.BarAt(Min(FCross.X, LRight))), 0, FShown.Count - 1);
   var LX := LMap.X(LIndex);
-  if (LX >= LMap.Plot.Left) and (LX <= LMap.Plot.Right) then
+  if (LX >= LMap.Plot.Left) and (LX <= LRight) then
   begin
     for var LEach in FPanes do
     begin
@@ -3695,7 +3704,7 @@ begin
 
   if (Length(FPanes) > 0) and (Length(FHighlights) > 0) then
   begin
-    ACanvas.PushClip(FPanes[0].Map.Plot);
+    ACanvas.PushClip(BarsPlot(FPanes[0].Map.Plot));
     try
       PaintHighlights(ACanvas, FPanes[0].Map, FOverAt);
     finally
@@ -4085,38 +4094,71 @@ begin
   Result := True;
 end;
 
-function TStockScene.TodayBarPlace(out ASlot: TRectF; out ACenter, ABodyWidth: Single): Boolean;
+{ 오늘의 봉이 차지하는 띠의 너비 }
+function TStockScene.TodayWidth(ABody: Integer): Single;
+begin
+  // 호가 막대의 자리: 몸통의 세 배에 비율 막대
+  Result := Max(30, 6 * ABody) + (if HasOrderBook then 3 * ABody + RATIO_WIDTH + RATIO_GAP else 0);
+end;
+
+{ 영역의 너비가 덮는 봉의 수: 오늘의 봉이 있으면 보이는 봉들이 그 띠의 왼쪽에 다 들도록 그만큼 늘어난다. 몸통의 너비도 정한다 }
+function TStockScene.SpanFor(AWidth: Single): Double;
 const
   NARROWEST = 9;
   WIDEST = 21;
+begin
+  FTodayBody := 0;
+  var LToday: TStockTodayBar;
+  if not FShowTodayBar or not TodayBar(LToday) or (AWidth < TodayWidth(NARROWEST) * 2) then
+  begin
+    Exit(FVisible);
+  end;
+
+  // 봉의 너비의 70%, 홀수. 띠가 넓으면 봉이 좁아지므로 넓은 것부터 맞는지 본다
+  var LBody := WIDEST;
+  while (LBody > NARROWEST) and ((AWidth < TodayWidth(LBody) * 2) or
+    ((AWidth - TodayWidth(LBody)) / FVisible * 0.7 < LBody - 1)) do
+  begin
+    Dec(LBody, 2);
+  end;
+
+  FTodayBody := LBody;
+  Result := FVisible * AWidth / (AWidth - TodayWidth(LBody));
+end;
+
+function TStockScene.BarsRight: Single;
+begin
+  Result := if Length(FPanes) > 0 then BarsPlot(FPanes[0].Map.Plot).Right else 0;
+end;
+
+{ 영역에서 기간의 봉들이 그려지는 자리 }
+function TStockScene.BarsPlot(const APlot: TRectF): TRectF;
+begin
+  Result := APlot;
+  var LSlot: TRectF;
+  var LCenter, LBodyWidth: Single;
+  if TodayBarPlace(LSlot, LCenter, LBodyWidth) then
+  begin
+    Result.Right := LSlot.Left;
+  end;
+end;
+
+function TStockScene.TodayBarPlace(out ASlot: TRectF; out ACenter, ABodyWidth: Single): Boolean;
 begin
   ASlot := TRectF.Empty;
   ACenter := 0;
   ABodyWidth := 0;
   var LToday: TStockTodayBar;
-  if not FShowTodayBar or (Length(FPanes) = 0) or not TodayBar(LToday) then
+  if not FShowTodayBar or (FTodayBody = 0) or (Length(FPanes) = 0) or not TodayBar(LToday) then
   begin
     Exit(False);
   end;
 
   var LPlot := FPanes[0].Map.Plot;
-  var LBody := EnsureRange(Trunc(FPanes[0].Map.Pitch * 0.7), NARROWEST, WIDEST);
-  if not Odd(LBody) then
-  begin
-    Inc(LBody);
-  end;
-
-  // 호가 막대의 자리: 몸통의 세 배에 비율 막대
-  var LBook := if HasOrderBook then 3 * LBody + RATIO_WIDTH + RATIO_GAP else 0;
-  var LWidth := Max(30, 6 * LBody) + LBook;
-  if LPlot.Width < LWidth * 2 then
-  begin
-    Exit(False);
-  end;
-
-  ABodyWidth := LBody;
+  var LWidth := TodayWidth(FTodayBody);
+  ABodyWidth := FTodayBody;
   ASlot := TRectF.Create(LPlot.Right - LWidth, LPlot.Top, LPlot.Right, LPlot.Bottom);
-  ACenter := LPlot.Right - LBook - LBody - LBody div 2;
+  ACenter := ASlot.Left + Max(30, 6 * FTodayBody) - FTodayBody - FTodayBody div 2;
   Result := True;
 end;
 
@@ -4225,7 +4267,7 @@ begin
     Exit;
   end;
 
-  // 띠 아래의 거래량은 흐리게
+  // 띠 아래의 격자는 흐리게
   ACanvas.FillRect(TRectF.Create(LSlot.Left, LSell.Top - 18, LSlot.Right, LBuy.Bottom), Ink(FColors.Background, 0.8));
   ACanvas.FillRect(LSell, Ink(FColors.DownColor));
   ACanvas.FillRect(LBuy, Ink(FColors.UpColor));
@@ -4315,7 +4357,7 @@ begin
     Exit;
   end;
 
-  // 띠 아래의 봉은 흐리게
+  // 띠 아래의 격자는 흐리게
   ACanvas.FillRect(LSlot, Ink(FColors.Background, 0.8));
   for var LRow in TodayVolumeRows do
   begin
@@ -4708,6 +4750,30 @@ begin
       LWeights := LWeights + [LWeight];
     end;
 
+    // 오늘의 봉의 띠만큼 시간축이 뒤로 늘어난다. 영역의 너비는 값축의 이름에 달려 있어 먼저 재 본다
+    var LWidth: Single := LArea.Width;
+    if FShowTodayBar then
+    begin
+      for var LFigure in LFigures do
+      begin
+        LWidth := Min(LWidth, TChartPipeline.MeasureAt(LFigure, ACanvas, LArea).PlotRect.Width);
+      end;
+    end;
+
+    var LSpan := SpanFor(LWidth);
+    if FTodayBody > 0 then
+    begin
+      LTimes := TimeTicks(LArea.Width * FVisible / LSpan);
+      for var LFigure in LFigures do
+      begin
+        LFigure.Layout.XAxis.SetRange(FFirst, FFirst + LSpan);
+        if LTimes <> nil then
+        begin
+          LFigure.Layout.XAxis.Ticks := LTimes;
+        end;
+      end;
+    end;
+
     var LInfos := TChartPanes.Render(LFigures, LWeights, ACanvas, LArea, 0);
     SetLength(FPanes, Length(LIds));
     for var I := 0 to High(LIds) do
@@ -4716,7 +4782,7 @@ begin
       FPanes[I].Map.Bars := FShown;
       FPanes[I].Map.Plot := LInfos[I].PlotRect;
       FPanes[I].Map.First := FFirst;
-      FPanes[I].Map.Last := FFirst + FVisible;
+      FPanes[I].Map.Last := FFirst + LSpan;
       FPanes[I].Map.Low := LInfos[I].YMin;
       FPanes[I].Map.High := LInfos[I].YMax;
       FPanes[I].Map.IsLog := LInfos[I].YAxisType = cpatLog;
@@ -4730,7 +4796,7 @@ begin
 
   for var LPane in FPanes do
   begin
-    ACanvas.PushClip(LPane.Map.Plot);
+    ACanvas.PushClip(BarsPlot(LPane.Map.Plot));
     try
       if (LPane.Id = PRICE_PANE) and FShowProfile then
       begin
@@ -4760,12 +4826,21 @@ begin
         PaintCompares(ACanvas, LPane.Map);
         PaintDrawings(ACanvas);
         PaintMarks(ACanvas, LPane.Map);
-        PaintTodayBar(ACanvas, LPane.Map);
-        PaintOrderBook(ACanvas, LPane.Map);
         if FShowExtremes then
         begin
           PaintExtremes(ACanvas, LPane.Map);
         end;
+      end;
+    finally
+      ACanvas.PopClip;
+    end;
+
+    ACanvas.PushClip(LPane.Map.Plot);
+    try
+      if LPane.Id = PRICE_PANE then
+      begin
+        PaintTodayBar(ACanvas, LPane.Map);
+        PaintOrderBook(ACanvas, LPane.Map);
       end
       else if LPane.Id = VOLUME_PANE then
       begin
@@ -4814,7 +4889,7 @@ function TStockScene.DrawingAt(AX, AY: Single; out APoint: Integer): TStockDrawi
 begin
   APoint := -1;
   Result := nil;
-  if PaneAt(AX, AY) <> 0 then
+  if (PaneAt(AX, AY) <> 0) or (AX > BarsRight) then
   begin
     Exit;
   end;
