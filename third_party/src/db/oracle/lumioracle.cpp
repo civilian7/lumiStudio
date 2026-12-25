@@ -1297,6 +1297,8 @@ static int RegisterOutBind(OracleStmt* AStmt, int AIdx, int AType, int AWChars)
     auto& LOut = AStmt->outs.back();
     LOut.pos = AIdx;
     LOut.type = AType;
+    /* NULL until the server writes a value: a returning ... into that touched no row leaves it so */
+    LOut.indicator = -1;
     LOut.textBuf.assign((size_t)AWChars, L'\0');
 
     OCIBind* LBind = nullptr;

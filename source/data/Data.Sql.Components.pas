@@ -1356,7 +1356,9 @@ begin
     주의: 자릿수 없는 NUMBER(count(*)·sum·식)는 실수로 둔다 — 값에 따라 타입을 고르면 같은 조회의 필드 타입이
       날마다 달라진다. 소수 없는 값은 AsLargeInt 로 읽힌다. 2^53 을 넘는 합계는 정밀도를 잃으니 그런 열은
       cast(... as number(19)) 로 쓴다. }
-  if LT.StartsWith('NUMBER(') and not LT.Contains(',') then
+  { NUMBER(19) 까지만 정수(우리 bigint) — 그보다 긴 것은 Int64 에 안 들어가니 실수로 받는다 }
+  if LT.StartsWith('NUMBER(') and not LT.Contains(',')
+    and (StrToIntDef(Copy(LT, 8, Length(LT) - 8), 99) <= 19) then
     Result := ftLargeint
   else
   if (LT = 'NUMBER') or LT.StartsWith('NUMBER(') or (LT = 'BINARY_FLOAT') or (LT = 'BINARY_DOUBLE') then
@@ -2359,6 +2361,31 @@ begin
   end;
 end;
 
+// 정수 필드에 온 값이 숫자인데 Int64 에 안 들어가면 알린다 — 조용히 빈 값이 되면 틀린 합계가 그대로 쓰인다.
+//   숫자가 아닌 글(SQLite 의 느슨한 열)은 지금처럼 빈 값으로 둔다.
+procedure RaiseIfIntegerOverflow(const ACell: string);
+begin
+  var LDigits := 0;
+
+  for var I := 1 to Length(ACell) do
+  begin
+    if CharInSet(ACell[I], ['0'..'9']) then
+    begin
+      Inc(LDigits);
+    end
+    else
+    if not ((I = 1) and CharInSet(ACell[I], ['-', '+'])) then
+    begin
+      Exit;
+    end;
+  end;
+
+  if LDigits > 0 then
+  begin
+    raise EDatabaseError.CreateFmt('The value %s does not fit an integer field (Int64)', [ACell]);
+  end;
+end;
+
 // TParam → TParamValue 변환(DataType 기준 팩토리 디스패치). BuildExecutionSQL 이 사용한다.
 function ParamToSCValue(AParam: TParam): TParamValue;
 begin
@@ -3215,7 +3242,10 @@ begin
                 if TryStrToInt64(LCell, LIn) then
                   LValues[LSchemaIdx] := LIn
                 else
+                begin
+                  RaiseIfIntegerOverflow(LCell);
                   LValues[LSchemaIdx] := Null;
+                end;
               end;
             ftFloat, ftCurrency, ftBCD:
               begin
@@ -3483,7 +3513,15 @@ begin
 
     var LParams: TArray<TParamValue>;
     var LSQL := BuildExecutionSQL(LParams);
-    FRowsAffected := LConn.ExecuteBound(LSQL, LParams);
+    { 실패는 출력 파라미터가 없는 ExecSQL 과 같은 타입으로 }
+    try
+      FRowsAffected := LConn.ExecuteBound(LSQL, LParams);
+    except
+      on E: EDatabaseError do
+        raise;
+      on E: Exception do
+        raise EDatabaseError.Create(SRes(@SExecSqlFailed, [E.Message]));
+    end;
 
     for var I := 0 to High(LParams) do
     begin
@@ -4878,7 +4916,10 @@ begin
             if TryStrToInt64(LCell, LIn) then
               LRow[LSchemaIdx] := LIn
             else
+            begin
+              RaiseIfIntegerOverflow(LCell);
               LRow[LSchemaIdx] := Null;
+            end;
           end;
         ftFloat, ftCurrency, ftBCD:
           begin

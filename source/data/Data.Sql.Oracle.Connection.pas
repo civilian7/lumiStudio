@@ -718,27 +718,11 @@ begin
 
     try
       { 파라미터 바인딩 — Kind 별 디스패치 (공통 헬퍼). LOrdered = SQL :N 출현 순서. }
-      TConnectionCommon.BindParams(LOrdered,
-        procedure(AIdx: Integer)
-        begin
-          LumiOracle_BindNull(LStmt, AIdx);
-        end,
-        procedure(AIdx: Integer; AValue: Int64)
-        begin
-          LumiOracle_BindInt64(LStmt, AIdx, AValue);
-        end,
-        procedure(AIdx: Integer; AValue: Double)
-        begin
-          LumiOracle_BindDouble(LStmt, AIdx, AValue);
-        end,
-        procedure(AIdx: Integer; AData: TBytes)
-        begin
-          LumiOracle_BindBlob(LStmt, AIdx, @AData[0], Length(AData));
-        end,
-        procedure(AIdx: Integer; AValue: string)
-        begin
-          LumiOracle_BindText(LStmt, AIdx, PWideChar(AValue));
-        end);
+      { 주의: 공통 BindParams 가 아니라 제 것으로 바인드한다 — 날짜는 글이 아니라 값으로 가야 한다(BindOneInParam) }
+      for var LParamIndex := 0 to High(LOrdered) do
+      begin
+        BindOneInParam(LStmt, LParamIndex + 1, LOrdered[LParamIndex]);
+      end;
 
       LColCount := LumiOracle_ColumnCount(LStmt);
 
