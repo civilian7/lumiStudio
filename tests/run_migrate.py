@@ -774,17 +774,17 @@ def menus_checks():
         'Picks.dpr': "program Picks; uses Forms, Main in 'Main.pas' {MainForm}, Side in 'Side.pas' {SideForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); MainForm.Go; end.",
         'Side.dfm': form('SideForm', '  object Sheet: TVendorSheet\n  end\n  object Menu: TVendorMenu\n    object Third: TMenuItem\n      Caption = \'three\'\n    end\n  end\n'),
         'Side.pas': 'unit Side; interface uses Classes, Controls, Forms, Menus, VendorSheets; type TSideForm = class(TForm) Sheet: TVendorSheet; Menu: TVendorMenu; Third: TMenuItem; procedure Go; end; var SideForm: TSideForm; implementation {$R *.dfm} uses SysUtils; procedure TSideForm.Go; begin Third.Visible := False; end; end.',
-        'Main.dfm': form('MainForm', '  object Sheet: TVendorFormSheet\n  end\n  object Popup: TPopupMenu\n    object First: TMenuItem\n      Caption = \'one\'\n      object Second: TMenuItem\n        Caption = \'two\'\n      end\n    end\n'
+        'Main.dfm': form('MainForm', '  WindowState = wsMaximized\n  object Sheet: TVendorFormSheet\n  end\n  object Popup: TPopupMenu\n    object First: TMenuItem\n      Caption = \'one\'\n      object Second: TMenuItem\n        Caption = \'two\'\n      end\n    end\n'
                                      '    object Unnamed: TMenuItem\n      Caption = \'three\'\n    end\n  end\n'),
         'Main.pas': 'unit Main;\ninterface\nuses Classes, SysUtils, Controls, Forms, Menus, VendorSheets, Side;\ntype\n  TMainForm = class(TForm)\n    Popup: TPopupMenu;\n    First, Second: TMenuItem;\n'
                     '    Unnamed: TMenuItem;\n    Sheet: TVendorFormSheet;\n    procedure Go;\n  private\n    FCount: Integer;\n  end;\nvar MainForm: TMainForm;\nimplementation\n{$R *.dfm}\n'
-                    'procedure TMainForm.Go;\nbegin\n  Second.Enabled := False;\n  First.Caption := \'changed\';\n  Halt(Ord((Popup.Items[0].Caption = \'changed\') and not Second.Enabled and Assigned(Sheet)) + 6);\nend;\nend.\n'}),
+                    'procedure TMainForm.Go;\nvar Added: TMenuItem;\nbegin\n  Added := TMenuItem.Create(Self);\n  Added.Caption := \'added\';\n  Popup.Items.Add(Added);\n  Second.Enabled := False;\n  First.Caption := \'changed\';\n  Halt(Ord((Popup.Items[0].Caption = \'changed\') and not Second.Enabled and Assigned(Sheet) and (Popup.Items[2].Caption = \'added\') and (WindowState = wsMaximized)) + 6);\nend;\nend.\n'}),
         f'--lib={menus_lib}', '--adapters', f'--out={WORK / "menus-out"}')
     text = (WORK / 'menus-out/Main.pas').read_text('utf-8-sig')
     check(code in (0, 3) and 'function Second: TMenuItem;' in text and 'function Unnamed' not in text, 'items of a menu that code names', text)
     code, result = lumi('build', WORK / 'menus-out')
     check(code == 0, 'items of a menu: the project builds', result['diagnostics'])
-    check(code == 0 and subprocess.run([next((WORK / 'menus-out').rglob('Picks.exe'))], timeout=30).returncode == 7, 'items of a menu: they are those of the menu')
+    check(code == 0 and subprocess.run([next((WORK / 'menus-out').rglob('Picks.exe'))], timeout=30).returncode == 7, 'items of a menu: they are those of the menu, one made in code too, and the form keeps its WindowState')
 
 
 # names that are words of the language here, also in a library's unit that becomes a stand-in; what a form has no more

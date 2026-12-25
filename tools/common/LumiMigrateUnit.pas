@@ -1257,6 +1257,15 @@ end;
 
 procedure TUnitMigration.ReadMembers;
 begin
+  { TMenuItem.Create(Self): an item is of its menu here, and of nobody before it is added }
+  if FContext.ProjectNames.IndexOf('tmenuitem') < 0 then
+    for var I := 0 to High(FTokens) - 5 do
+      if FTokens[I].IsWord('TMenuItem') and FTokens[I + 1].IsWord('.') and FTokens[I + 2].IsWord('Create') and FTokens[I + 3].IsWord('(') then
+      begin
+        var Last := Matching(I + 3) - 1;
+        if (Last > I + 3) and not ((Last = I + 4) and FTokens[Last].IsWord('nil')) then
+          Edit(I + 4, Last, 'nil');
+      end;
   { StdCtrls.TEdit: the unit that has it here }
   for var I := 0 to High(FTokens) - 2 do
     if FTokens[I + 1].IsWord('.') and (FTokens[I].Kind = tkIdentifier) and (FTokens[I + 2].Kind = tkIdentifier) and FTokens[I + 2].Text.StartsWith('T') and

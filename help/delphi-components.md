@@ -107,7 +107,8 @@ others. The nodes a form keeps in `Items.NodeData` come along.
 ## Menu items
 
 A menu item is an item of its menu here, not a component of the form. Where your code names one, the form's class gets a
-function of that name, which finds the item in the menu: `Copy1.Enabled := False` works as before.
+function of that name, which finds the item in the menu: `Copy1.Enabled := False` works as before. An item made in code
+belongs to nobody until it is added, so `TMenuItem.Create(Self)` becomes `TMenuItem.Create(nil)`.
 
 ## Names that are words of the language
 
