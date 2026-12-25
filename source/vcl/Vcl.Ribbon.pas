@@ -575,6 +575,9 @@ type
     FPendingChoice: Integer;
     { 키팁으로 지금까지 친 글자(여러 글자 키팁: 'ZC', 'JT'). }
     FKeyTipTyped: string;
+    { 탭 줄의 키팁 — 판을 그린 뒤에 얹으려고 모아 둔다 }
+    FTabKeyTipRects: TArray<TRect>;
+    FTabKeyTipTexts: TArray<string>;
 
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
     procedure CMDialogChar(var AMsg: TCMDialogChar); message CM_DIALOGCHAR;
@@ -687,8 +690,12 @@ type
     procedure PaintGroupArea;
     procedure PaintGroup(AGroup: TRibbonGroup);
     procedure PaintItem(AItem: TRibbonItem; AGroup: TRibbonGroup);
+    function KeyTipShown(const AText: string; AStage: TRibbonKeyTipStage): Boolean;
     procedure PaintKeyTip(const ARect: TRect; const AText: string;
       AStage: TRibbonKeyTipStage);
+    procedure DrawKeyTipBox(const ARect: TRect; const AText: string; AOnBottomEdge: Boolean);
+    procedure AddTabKeyTip(const ARect: TRect; const AText: string);
+    procedure PaintTabKeyTips;
 
     { --- 동작 --- }
     function  BuildItemHint(AItem: TRibbonItem): string;
@@ -1163,9 +1170,12 @@ const
   CTIP_DELAY = 500;       // 큰 툴팁이 뜨기까지(ms)
 
   { UIA 요소 Id 대역. 대역이 곧 요소의 종류다(UIAElements 주석 참조). }
+  CUIA_APP = 50;          // 애플리케이션 단추('파일')
+  CUIA_MINIMIZE = 51;     // 접기 단추
   CUIA_QAT = 100;         // 빠른 실행 도구 모음
   CUIA_TAB = 1000;        // 탭 머리
   CUIA_GROUP = 2000;      // 그룹
+  CUIA_LAUNCHER = 5000;   // 그룹의 대화상자 런처(+ 그룹 인덱스)
   CUIA_ITEM = 10000;      // 아이템
   CUIA_ITEM_SPAN = 100;   // 그룹 하나가 쓰는 아이템 Id 폭
 
@@ -2738,7 +2748,8 @@ begin
       { 제목 표시줄에는 그림만 올린다 — 그림이 없는 아이템만 글자를 남긴다(빈 칸이 되지 않게). 이름은 접근성과 툴팁에 남는다. }
       LButton.Caption := if (LItem.DisplayIcon <> '') or (LItem.ImageIndex >= 0) then '' else LItem.DisplayCaption;
       LButton.AccessibleName := LItem.DisplayCaption;
-      LButton.Hint := LItem.DisplayCaption;
+      { 리본 안의 단추와 같은 큰 툴팁(이름·단축키·설명) — 접근성 이름은 위의 평문이다 }
+      LButton.Hint := BuildItemHint(LItem);
 
       FCaptionQatButtons.Add(LButton);
       FCaptionQatItems.Add(LItem);
@@ -5502,6 +5513,7 @@ end;
   Id 대역을 겹치지 않게 나눈다. 대역이 곧 요소의 종류다.
     QAT 아이템 : CUIA_QAT   + 순번
     탭         : CUIA_TAB   + 탭 인덱스
+    런처       : CUIA_LAUNCHER + 그룹 인덱스 (그룹 범위 안이지만 그룹 수보다 커서 그룹으로 읽히지 않는다)
     그룹       : CUIA_GROUP + 그룹 인덱스
     아이템     : CUIA_ITEM  + 그룹 인덱스 * CUIA_ITEM_SPAN + 아이템 인덱스
   주의: 탭·QAT 만 ParentId=-1(루트)이고, 그룹은 활성 탭의 자식, 아이템은 그룹의 자식이다.
@@ -5591,12 +5603,9 @@ end;
 
 function TRibbon.UIAName: string;
 begin
-  Result := Hint;
-
-  if Result = '' then
-  begin
-    Result := Name;
-  end;
+  { 주의: Hint 를 쓰지 않는다 — 마우스가 올라간 단추의 큰 툴팁(HTML)으로 갈아 끼우는 값이라
+    (HotTrack) 리본의 이름이 '<b>복사</b>…' 로 읽힌다. }
+  Result := Name;
 end;
 
 function TRibbon.UIAValue: string;
@@ -5734,6 +5743,40 @@ begin
       end;
     end;
 
+    { --- 애플리케이션 단추(루트) --- }
+    if FShowApplicationButton and not FAppRect.IsEmpty then
+    begin
+      var LE := Default(TUIAElement);
+      LE.Id := CUIA_APP;
+      LE.Role := urButton;
+      LE.Name := UIACaptionName(DisplayApplicationCaption);
+      LE.Bounds := UIAScreenRect(FAppRect);
+      LE.Patterns := [upInvoke];
+      LE.Row := -1;
+      LE.Col := -1;
+      LE.Level := 0;
+      LE.ParentId := -1;
+      LE.Enabled := Enabled;
+      LList.Add(LE);
+    end;
+
+    { --- 접기 단추(루트) --- }
+    if not FMinButtonRect.IsEmpty then
+    begin
+      var LE := Default(TUIAElement);
+      LE.Id := CUIA_MINIMIZE;
+      LE.Role := urButton;
+      LE.Name := UIACaptionName(SLang('ribbon.menu.minimize'));
+      LE.Bounds := UIAScreenRect(FMinButtonRect);
+      LE.Patterns := [upInvoke];
+      LE.Row := -1;
+      LE.Col := -1;
+      LE.Level := 0;
+      LE.ParentId := -1;
+      LE.Enabled := Enabled;
+      LList.Add(LE);
+    end;
+
     { --- 탭 머리(루트) --- }
     for var T := 0 to FTabs.Count - 1 do
     begin
@@ -5867,6 +5910,23 @@ begin
 
           LList.Add(LE);
         end;
+
+        { 대화상자 런처 — 그룹 아래의 단추. 이름은 그룹 이름이다(여는 것이 그 그룹의 대화상자다). }
+        if LGrp.ShowLauncher and not LGrp.FLauncherRect.IsEmpty then
+        begin
+          var LLauncher := Default(TUIAElement);
+          LLauncher.Id := CUIA_LAUNCHER + G;
+          LLauncher.Role := urButton;
+          LLauncher.Name := UIACaptionName(LGrp.Caption);
+          LLauncher.Bounds := UIAScreenRect(LGrp.FLauncherRect);
+          LLauncher.Patterns := [upInvoke];
+          LLauncher.Row := -1;
+          LLauncher.Col := -1;
+          LLauncher.Level := 2;
+          LLauncher.ParentId := CUIA_GROUP + G;
+          LLauncher.Enabled := Enabled;
+          LList.Add(LLauncher);
+        end;
       end;
     end;
 
@@ -5878,6 +5938,31 @@ end;
 
 procedure TRibbon.UIAElementInvoke(const AId: Integer);
 begin
+  if AId = CUIA_APP then
+  begin
+    ApplicationButtonClick;
+    Exit;
+  end;
+
+  if AId = CUIA_MINIMIZE then
+  begin
+    Minimized := not Minimized;
+    Exit;
+  end;
+
+  if (AId >= CUIA_LAUNCHER) and (AId < CUIA_ITEM) then
+  begin
+    var LTab := GetActiveTab;
+    var LGroupIndex := AId - CUIA_LAUNCHER;
+
+    if Assigned(LTab) and (LGroupIndex < LTab.Groups.Count) then
+    begin
+      LauncherClick(LTab.Groups[LGroupIndex]);
+    end;
+
+    Exit;
+  end;
+
   var LGrp := UIAGroupById(AId);
 
   if Assigned(LGrp) then
@@ -6281,9 +6366,10 @@ begin
   inherited;
 end;
 
-procedure TRibbon.PaintKeyTip(const ARect: TRect; const AText: string;
-  AStage: TRibbonKeyTipStage);
+function TRibbon.KeyTipShown(const AText: string; AStage: TRibbonKeyTipStage): Boolean;
 begin
+  Result := False;
+
   if AText = '' then
   begin
     Exit;
@@ -6312,6 +6398,45 @@ begin
     Exit;
   end;
 
+  Result := True;
+end;
+
+procedure TRibbon.PaintKeyTip(const ARect: TRect; const AText: string;
+  AStage: TRibbonKeyTipStage);
+begin
+  if not KeyTipShown(AText, AStage) then
+  begin
+    Exit;
+  end;
+
+  DrawKeyTipBox(ARect, AText, False);
+end;
+
+procedure TRibbon.AddTabKeyTip(const ARect: TRect; const AText: string);
+begin
+  if KeyTipShown(AText, ktsTabs) then
+  begin
+    FTabKeyTipRects := FTabKeyTipRects + [ARect];
+    FTabKeyTipTexts := FTabKeyTipTexts + [AText];
+  end;
+end;
+
+procedure TRibbon.PaintTabKeyTips;
+begin
+  { 탭은 글자뿐이라 배지를 안에 얹으면 이름이 가려진다. Word 처럼 탭 아래 변에 걸쳐 놓는다 —
+    아래 절반이 판 위로 나가므로 판을 다 그린 뒤에 그린다. }
+  for var I := 0 to High(FTabKeyTipRects) do
+  begin
+    DrawKeyTipBox(FTabKeyTipRects[I], FTabKeyTipTexts[I], True);
+  end;
+
+  FTabKeyTipRects := nil;
+  FTabKeyTipTexts := nil;
+  D2D.SetFont(Font.Name, Font.Size);
+end;
+
+procedure TRibbon.DrawKeyTipBox(const ARect: TRect; const AText: string; AOnBottomEdge: Boolean);
+begin
   D2D.SetFont(Font.Name, Font.Size - 1, True);
   var LTs := D2D.MeasureText(AText);
   var LPad := Sc(CKEYTIP_PAD);
@@ -6320,9 +6445,14 @@ begin
   var LH := Round(LTs.cy) + LPad;
 
   { 주의: 배지는 대상 사각형 '안' 아래쪽에 얹는다. 아래 변에 가운데를 맞추면
-    (ARect.Bottom - LH div 2) 절반이 밖으로 나가 잘려 보인다. }
+    (ARect.Bottom - LH div 2) 절반이 밖으로 나가 잘려 보인다. 탭 줄만 예외다(PaintTabKeyTips). }
   var LX := ARect.Left + (ARect.Width - LW) div 2;
   var LY := ARect.Bottom - LH - Sc(1);
+
+  if AOnBottomEdge then
+  begin
+    LY := Min(ARect.Bottom - LH div 2, Height - LH - Sc(1));
+  end;
 
   if LY < ARect.Top then
   begin
@@ -6461,7 +6591,7 @@ begin
       FAppRect.Top + (FAppRect.Height - Round(LTs.cy)) div 2,
       ColorOf(rcTabText));
 
-    PaintKeyTip(FAppRect, FApplicationKeyTip, ktsTabs);
+    AddTabKeyTip(FAppRect, FApplicationKeyTip);
     D2D.SetFont(Font.Name, Font.Size);
   end;
 
@@ -6532,7 +6662,7 @@ begin
       D2D.DrawFocusRect(LTab.FTabRect, ColorOf(rcFocus));
     end;
 
-    PaintKeyTip(LTab.FTabRect, LTab.KeyTip, ktsTabs);
+    AddTabKeyTip(LTab.FTabRect, LTab.KeyTip);
   end;
 
 end;
@@ -7230,6 +7360,19 @@ begin
         begin
           LButton.Enabled := LEnabled;
         end;
+
+        { 키팁 — 제목 표시줄은 다른 컨트롤이라 여기서 그리지 못하고 단추의 배지로 넘긴다. 번호는 자리 순서다. }
+        var LBadge := '';
+
+        if (I < 9) and KeyTipShown(IntToStr(I + 1), ktsTabs) then
+        begin
+          LBadge := IntToStr(I + 1);
+        end;
+
+        if LButton.Badge <> LBadge then
+        begin
+          LButton.Badge := LBadge;
+        end;
       end;
     end;
   end;
@@ -7263,6 +7406,7 @@ begin
   PaintGroupArea;
   PopPartStyleFont(D2D, Font.Name, Font.Size);
   PaintMinimizeButton;
+  PaintTabKeyTips;
 
   { 주의: BeginD2DPaint 로 연 배치는 반드시 EndDraw 로 닫는다 — 안 닫으면 아무것도 나오지 않는다. }
 end;
@@ -7454,10 +7598,9 @@ begin
 
       { 주의: 그리지 않더라도 <b>이름은 남긴다</b> — 아이콘만 있는 단추가 화면 리더·자동화에
         '이름 없는 단추' 로 나가지 않도록.
-        AccessibleName 은 평문(접근성), Hint 는 툴팁이다. QAT 는 둘이 같은 글이지만
-        역할이 다르므로 각각 채운다 — 나중에 툴팁을 HTML 로 꾸며도 이름은 평문으로 남는다. }
+        AccessibleName 은 평문(접근성), Hint 는 툴팁이다 — 툴팁은 HTML(큰 툴팁)이라 이름으로 쓸 수 없다. }
       LBtn.AccessibleName := LQ.DisplayCaption;
-      LBtn.Hint := LQ.DisplayCaption;
+      LBtn.Hint := FRibbon.BuildItemHint(LQ);
     end;
   finally
     CaptionButtons.EndUpdate;

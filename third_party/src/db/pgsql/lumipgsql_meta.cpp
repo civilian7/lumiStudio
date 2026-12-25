@@ -18,7 +18,7 @@ static bool QueryPrimary(PgDB* ADB, const char* ASQL, SimpleResult& AOut)
     AOut.rows.clear();
     AOut.colCount = 0;
 
-    PGresult* LRes = PQexec(ADB->primary, ASQL);
+    PGresult* LRes = PgExec(ADB, ADB->primary, ASQL);
     if (!LRes)
     {
         SetErrorFromConn(ADB, ADB->primary);

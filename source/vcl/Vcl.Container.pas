@@ -39,8 +39,8 @@ type
     컨트롤(툴바 등)도 "상하좌우 중 원하는 곳만"이 필요하기 때문이다.
     Vcl.Container 만 uses 하는 소비처도 [beTop] 같은 set 리터럴을 쓸 수 있도록
     타입과 열거 멤버를 여기서 재노출한다. }
-  TBorderEdge = Vcl.Controls.TBorderEdge;
-  TBorderEdges = Vcl.Controls.TBorderEdges;
+  TBorderEdge = Vcl.WinControls.TBorderEdge;
+  TBorderEdges = Vcl.WinControls.TBorderEdges;
 
   /// <summary>
   ///   모든 SC 컨테이너 컨트롤의 공통 base 클래스.

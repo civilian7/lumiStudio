@@ -50,6 +50,11 @@ function LumiOdbc_GetErrorCode(ADB: HOdbcDB): Integer; stdcall; external OdbcDll
 function LumiOdbc_GetSqlState(ADB: HOdbcDB): PWideChar; stdcall; external OdbcDll delayed;
 /// <summary>SELECT 1을 실행해 연결이 응답하는지 확인한다.</summary>
 function LumiOdbc_Ping(ADB: HOdbcDB): Integer; stdcall; external OdbcDll delayed;
+/// <summary>명령 하나의 답을 기다리는 최대 시간(ms)을 정한다. 0 은 제한 없음.</summary>
+/// <remarks>그 시간 동안 서버가 답하지 않으면 그 호출은 오류로 끝나고 연결은 망가진 것으로 표시된다(<c>LumiOdbc_IsBroken</c>).</remarks>
+function LumiOdbc_SetCommandTimeout(ADB: HOdbcDB; ATimeoutMs: Integer): Integer; stdcall; external OdbcDll delayed;
+/// <summary>답이 없어 버린 연결이면 1 을 돌려준다. 그런 연결은 닫는 것 말고는 쓸 수 없다.</summary>
+function LumiOdbc_IsBroken(ADB: HOdbcDB): Integer; stdcall; external OdbcDll delayed;
 /// <summary>접속할 때 ODBC에서 읽어 둔 DBMS 버전 문자열을 반환한다.</summary>
 function LumiOdbc_ServerVersion(ADB: HOdbcDB): PWideChar; stdcall; external OdbcDll delayed;
 

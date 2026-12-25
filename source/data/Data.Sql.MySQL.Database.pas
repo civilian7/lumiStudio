@@ -41,6 +41,8 @@ type
     FCache: TSchemaCache;
     FConnectionURI: string;
     FHandle: HMySQLDB;
+    { 명령 하나의 답을 기다리는 최대 시간(ms, 0 = 제한 없음). 다시 열어도 유지된다. }
+    FCommandTimeoutMs: Integer;
 
     { 핸들 필드(FHandle/FMetaHandle)의 read/write/native-close 직렬화 전용 락.
       ODBC(Data.Sql.Odbc.Database)의 검증된 패턴 — 임계영역은 핸들 접근/native close 로만
@@ -69,6 +71,7 @@ type
     FServerVersionMinor: Integer;
     FServerVersionPatch: Integer;
 
+    procedure ApplyCommandTimeout;
     function  GetConnected: Boolean;
     function  GetMetaHandle: HMySQLDB;
     /// <summary>
@@ -214,6 +217,22 @@ type
     ///   AcquireMetaHandle 의 주석을 참조하십시오.
     /// </remarks>
     procedure Interrupt;
+    /// <summary>
+    ///   명령 하나의 답을 기다리는 최대 시간(ms)을 정합니다. 0 은 제한 없음(기본).
+    ///   그 시간 동안 서버가 답하지 않으면 그 호출은 예외로 끝나고 연결은 망가진 것으로 표시됩니다(<see cref="Broken"/>).
+    /// </summary>
+    /// <param name="ATimeoutMs">
+    ///   제한 시간(ms). 0 이하는 제한 없음
+    /// </param>
+    procedure SetCommandTimeout(ATimeoutMs: Integer);
+    /// <summary>
+    ///   답이 없어 버린 연결인지. True 면 닫는 것 말고는 쓸 수 없습니다(이후의 호출은 서버에 가지 않고 바로 실패).
+    /// </summary>
+    function Broken: Boolean;
+    /// <summary>
+    ///   <see cref="SetCommandTimeout"/> 으로 정한 제한 시간(ms). 0 은 제한 없음.
+    /// </summary>
+    property CommandTimeoutMs: Integer read FCommandTimeoutMs;
 
     /// <summary>주 연결 핸들이 nil이 아니면 True를 반환합니다.</summary>
     property Connected: Boolean read GetConnected;
@@ -295,6 +314,8 @@ const
     native close 는 강제 진행되므로, 그 경우 in-flight 호출측은 stale-handle
     오류를 받을 수 있다(완화이지 완전한 차단이 아님, ODBC 와 동일 정책). }
   MYSQL_CLOSE_DRAIN_TIMEOUT_MS = 5000;
+  { 접속 직후 Open 이 스스로 보내는 문장(서버 종류 확인)의 답을 기다리는 시간(ms) — 드라이버의 접속 제한과 같다. }
+  ConnectStatementTimeoutMs = 10000;
 
 {$REGION 'TMySQLDatabase'}
 constructor TMySQLDatabase.Create;
@@ -517,8 +538,25 @@ begin
     FHandleLock.Leave;
   end;
 
-  { 서버 종류 / 버전 자동 감지 — SELECT VERSION() 한번. }
+  { 서버 종류 / 버전 자동 감지 — SELECT VERSION() 한번.
+    주의: 이 문장도 접속 제한 시간(10초) 안에서 보낸다 — 접속 제한은 로그인까지만 듣는다. 제한이 없으면 로그인만 받고
+    멈춘 서버에서 Open 이 영영 돌아오지 않는다. 답이 없었으면 연결을 닫고 알린다. }
+  LumiMysql_SetCommandTimeout(FHandle, ConnectStatementTimeoutMs);
   DetectServerKind;
+  if Broken then
+  begin
+    var LSilent := string(LumiMysql_GetErrorMessage(FHandle));
+    Close;
+    raise EMySQLError.Create(LumiMysql_ERROR, LSilent);
+  end;
+
+  { 앞서 정한 제한 시간을 건다(다시 여는 연결에도 유지된다, 0 이면 제한을 푼다). 걸지 못하면 연 것을 닫고 알린다. }
+  try
+    ApplyCommandTimeout;
+  except
+    Close;
+    raise;
+  end;
 
   { 최소 지원 버전 검증 — 미달 시 차단 안 함, 등록된 콜백으로 토스트 (30일 throttle). }
   if FServerKind <> skUnknown then
@@ -1180,6 +1218,42 @@ begin
         ReleaseMetaHandle;
       end;
     end);
+end;
+
+procedure TMySQLDatabase.ApplyCommandTimeout;
+begin
+  { 주의: 핸들은 이 객체를 쓰는 스레드만 바꾼다(Interrupt 는 읽기만) — 여기서는 락 없이 읽는다. }
+  var LHandle := FHandle;
+  if LHandle = nil then
+    Exit;
+
+  if LumiMysql_SetCommandTimeout(LHandle, FCommandTimeoutMs) <> LumiMysql_OK then
+    raise EMySQLError.Create(LumiMysql_ERROR, 'The command timeout could not be set: ' + string(LumiMysql_GetErrorMessage(LHandle)));
+
+  var LMeta := FMetaHandle;
+  if (LMeta <> nil) and (LMeta <> LHandle) then
+    LumiMysql_SetCommandTimeout(LMeta, FCommandTimeoutMs);
+end;
+
+procedure TMySQLDatabase.SetCommandTimeout(ATimeoutMs: Integer);
+begin
+  if ATimeoutMs < 0 then
+    ATimeoutMs := 0;
+
+  var LPrevious := FCommandTimeoutMs;
+  FCommandTimeoutMs := ATimeoutMs;
+  try
+    ApplyCommandTimeout;
+  except
+    FCommandTimeoutMs := LPrevious;
+    raise;
+  end;
+end;
+
+function TMySQLDatabase.Broken: Boolean;
+begin
+  var LHandle := FHandle;
+  Result := (LHandle <> nil) and (LumiMysql_IsBroken(LHandle) <> 0);
 end;
 
 procedure TMySQLDatabase.Interrupt;

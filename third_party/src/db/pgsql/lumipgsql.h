@@ -59,6 +59,10 @@ LUMI_API int __stdcall LumiPgsql_GetErrorCode(HPgDB ADB);
 LUMI_API int __stdcall LumiPgsql_Ping(HPgDB ADB);
 LUMI_API const wchar_t* __stdcall LumiPgsql_ServerVersion(HPgDB ADB);
 
+/* 명령 하나의 답을 기다리는 최대 시간(ms, 0 = 제한 없음). 넘기면 그 호출은 오류로 끝나고 연결은 broken 이 된다. */
+LUMI_API int __stdcall LumiPgsql_SetCommandTimeout(HPgDB ADB, int ATimeoutMs);
+LUMI_API int __stdcall LumiPgsql_IsBroken(HPgDB ADB);
+
 /* ---- Query Execution ---- */
 
 LUMI_API int __stdcall LumiPgsql_Execute(HPgDB ADB, const wchar_t* ASQL);

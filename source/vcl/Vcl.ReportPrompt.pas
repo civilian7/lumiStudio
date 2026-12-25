@@ -24,6 +24,7 @@ type
     FEditors: TList<TControl>;
     { of a choice's editor, by its place in the list }
     FChoiceValues: TObjectDictionary<TControl, TStringList>;
+    FFooter: TControl;
     { the editor of a kind, filled with what was given; not placed yet }
     function NewEditor(AKind: TReportDialogControlKind; AParameter: TReportParam; AData: TReportData;
       const AGiven: Variant; const ACaption: string): TControl;
@@ -46,6 +47,8 @@ type
 function AskReportParameters(ADocument: TReportDocument; AData: TReportData; AValues: TDictionary<string, Variant>):
   Boolean;
 function ReportAsksParameters(ADocument: TReportDocument): Boolean;
+{ what a button of the dialog says: its caption, or its role's word in the reader's language }
+function ReportDialogButtonCaption(AControl: TReportDialogControl): string;
 
 implementation
 
@@ -59,6 +62,8 @@ uses
   Vcl.Edit,
   Vcl.ComboBox,
   Vcl.CheckControls,
+  Vcl.Buttons,
+  System.CommonStrings,
   Vcl.RadioGroup,
   Vcl.ListBox,
   Vcl.DateTimePicker,
@@ -83,6 +88,12 @@ const
 function CaptionOf(AParameter: TReportParam): string;
 begin
   Result := if AParameter.Caption <> '' then AParameter.Caption else AParameter.Name;
+end;
+
+function ReportDialogButtonCaption(AControl: TReportDialogControl): string;
+begin
+  Result := if AControl.Caption <> '' then AControl.Caption else if AControl.Role = brCancel then SRes(@SCommonCancel)
+    else SRes(@SCommonOK);
 end;
 
 function ReportAsksParameters(ADocument: TReportDocument): Boolean;
@@ -113,7 +124,7 @@ begin
   Width := ScaleValue(DialogWidth);
   Position := poScreenCenter;
   BorderStyle := bsDialog;
-  TDialogFooter.Create(Self, [dbOK, dbCancel]);
+  FFooter := TDialogFooter.Create(Self, [dbOK, dbCancel]);
   OnCloseQuery := CloseAsked;
 end;
 
@@ -242,8 +253,16 @@ begin
   if Layout.Caption <> '' then
     Caption := Layout.Caption;
   ClientWidth := ScaleValue(Layout.Width);
-  ClientHeight := ScaleValue(Layout.Height) + ScaleValue(FooterRoom - Margin);
+  if Layout.HasButtons then
+  begin
+    { its own buttons end it: nothing is added under the controls }
+    FreeAndNil(FFooter);
+    ClientHeight := ScaleValue(Layout.Height);
+  end
+  else
+    ClientHeight := ScaleValue(Layout.Height) + ScaleValue(FooterRoom - Margin);
 
+  var HasDefault := False;
   { the frames first: what stands in them is drawn over them }
   for var Pass := 0 to 1 do
     for var Control in Layout.Controls do
@@ -266,6 +285,20 @@ begin
             Title.Caption := Control.Caption;
             Placed := Title;
           end;
+        dkButton:
+          begin
+            var Button := TButton.Create(Self);
+            Button.Caption := ReportDialogButtonCaption(Control);
+            Button.ModalResult := if Control.Role = brCancel then mrCancel else mrOk;
+            Button.Cancel := Control.Role = brCancel;
+            if (Control.Role = brOk) and not HasDefault then
+            begin
+              Button.Default := True;
+              HasDefault := True;
+            end;
+            Button.Name := 'Button' + Control.Name;
+            Placed := Button;
+          end;
       else
         var Parameter := ADocument.FindParameter(Control.Parameter);
         { one editor a parameter: a second control of it, or one of no parameter, is left out }
@@ -281,7 +314,7 @@ begin
       Placed.Parent := Self;
       Placed.SetBounds(ScaleValue(Control.Left), ScaleValue(Control.Top), ScaleValue(Control.Width),
         ScaleValue(Control.Height));
-      if (Placed is TWinControl) and (Control.Kind <> dkGroup) then
+      if (Placed is TWinControl) and not (Control.Kind in [dkGroup, dkButton]) then
         TWinControl(Placed).TabOrder := FEditors.Count - 1;
     end;
 

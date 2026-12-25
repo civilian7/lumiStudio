@@ -286,6 +286,8 @@ type
     procedure MoveCaret(ANew: Integer; AExtend: Boolean);
     procedure EnsureCaretVisible;
     procedure DoChange; virtual;
+    { Delphi's: the text changed - fires OnChange. A ported edit overrides it. }
+    procedure Change; virtual;
     { 화면의 글을 바꾸기만 한다 — 알리는 일은 부른 쪽의 몫이다 }
     procedure AssignText(const AValue: string);
     { 프로그램이 Text 를 바꿨다. 사람의 편집(DoChange)과 달리 Modified 를 켜지 않는다 }
@@ -1885,6 +1887,11 @@ begin
     FUIAValueLast := LValue;
   end;
 
+  Change;
+end;
+
+procedure TCustomEdit.Change;
+begin
   if Assigned(FOnChange) then
   begin
     FOnChange(Self);

@@ -137,7 +137,7 @@ type
     /// </remarks>
     function  FinishOnClose: Boolean;
 
-    /// <summary>본문 콜백 안에서 이 메시지를 거절한다.</summary>
+    /// <summary>본문 콜백(시작·조각·끝) 안에서 이 메시지를 거절한다.</summary>
     /// <param name="ACode">OnParseFailed 로 넘길 상태 코드(보통 400).</param>
     /// <param name="AError">OnParseFailed 로 넘길 사유.</param>
     /// <remarks>
@@ -909,6 +909,13 @@ begin
 
   if Assigned(FOnBodyBegin) then
     FOnBodyBegin();
+
+  // 주의: 본문 시작 콜백의 거절은 <b>본문 바이트를 기다리지 않고</b> 여기서 끝낸다. 다음 본문 조각에서야
+  //   보면 Expect: 100-continue 로 본문을 미루고 있는 상대에게는 그 조각이 오지 않는다.
+  if (FRejectCode <> 0) then
+  begin
+    _OnParseFailed(FRejectCode, FRejectText);
+  end;
 end;
 
 procedure THttpParser._OnBodyData(const ADataPtr: Pointer;

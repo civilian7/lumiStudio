@@ -219,6 +219,16 @@ run = subprocess.run([str(TEST_OUT / 'dbsql' / 'DbSqlTest.exe')], capture_output
 db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
 check(run.returncode == 0 and len(db_lines) >= 22 and all(line.startswith('ok ') for line in db_lines),
       'dbsql: database, query and table on SQLite', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
+# 2e'''-a. the command timeout (CommandTimeoutMs) against stand-in servers the test runs itself, which stop answering:
+#       PostgreSQL and MySQL (no database needed, the driver DLLs from third_party\win64)
+code, result = lumi('build', ROOT / 'tests' / 'dbtimeout')
+check(code == 0 and result.get('ok'), 'dbtimeout: the command timeout test builds',
+      str([d['message'] for d in result.get('diagnostics', [])]))
+run = subprocess.run([str(TEST_OUT / 'dbtimeout' / 'DbTimeoutTest.exe')], capture_output=True, timeout=180,
+                     creationflags=FLAGS, env=db_env)
+db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
+check(run.returncode == 0 and len(db_lines) >= 30 and all(line.startswith('ok ') for line in db_lines),
+      'dbtimeout: a statement the server does not answer ends at the limit', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
 # 2e'''-b. lumi sqlmapper: the 2-way .sql files of a folder as the mapper XML (namespace = folder, id = file)
 sql_xml = TEST_OUT / 'shop.mapper.xml'
 run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'sqlmapper', str(ROOT / 'tests' / 'dbsql' / 'sql' / 'shop'), str(sql_xml)],
@@ -271,7 +281,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
-for project in ['ai', 'net/adopt', 'net/pipe', 'db/jsondataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
+for project in ['ai', 'net/adopt', 'net/bodybegin', 'net/pipe', 'db/jsondataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
                 'vcl/cssbridge', 'vcl/hint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/htmltext', 'vcl/aichat',
                 'vcl/photos', 'vcl/imagebox', 'vcl/wizard', 'vcl/about', 'vcl/edits', 'vcl/drag', 'chart/base', 'chart/render', 'chart/stock',
                 'report/screen']:
@@ -316,7 +326,7 @@ ribbon_report.unlink(missing_ok=True)
 run = subprocess.run([str(TEST_OUT / 'ribbon' / 'RibbonApp.exe'), str(ribbon_report)],
                      capture_output=True, timeout=60, creationflags=FLAGS)
 lines = ribbon_report.read_text(encoding='utf-8').splitlines() if ribbon_report.exists() else []
-check(len(lines) == 29 and all(line.startswith('ok') for line in lines), 'ribbon: shrinking, keytips, quick access, colors',
+check(len(lines) == 33 and all(line.startswith('ok') for line in lines), 'ribbon: shrinking, keytips, quick access, colors',
       '; '.join(line for line in lines if not line.startswith('ok')) or str(run.returncode))
 # 2e''''-. the form manager: a business package (.fpl) opened by name, unloaded when its last form is gone, with a
 #            hook before it is loaded (version control point)

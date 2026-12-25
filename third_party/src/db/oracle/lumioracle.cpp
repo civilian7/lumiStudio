@@ -96,7 +96,8 @@ static bool ConnectOne(OracleDB* ADB, const wchar_t* AConnStr,
 static void DisconnectOne(OracleDB* ADB,
     OCIError* AErr, OCIServer* ASrv, OCISvcCtx* ASvc, OCISession* ASes)
 {
-    if (ASes && ASvc && AErr)
+    /* 주의: 답이 없어 버린 연결은 세션을 끝낸다고 서버에 알리지 않는다 — 그 왕복이 또 답을 기다린다. */
+    if (ASes && ASvc && AErr && !ADB->broken)
         OCISessionEnd(ASvc, AErr, ASes, OCI_DEFAULT);
     if (ASrv && AErr)
         OCIServerDetach(ASrv, AErr, OCI_DEFAULT);
@@ -331,6 +332,7 @@ int __stdcall LumiOracle_Ping(HOracleDB ADB)
 {
     if (!ADB) return LumiOracle_MISUSE;
     auto* LDB = static_cast<OracleDB*>(ADB);
+    if (LDB->broken) return LumiOracle_ERROR;
     sword LRC = OCIPing(LDB->svcPrimary, LDB->errPrimary, OCI_DEFAULT);
     if (LRC != OCI_SUCCESS)
     {
@@ -338,6 +340,46 @@ int __stdcall LumiOracle_Ping(HOracleDB ADB)
         return LumiOracle_ERROR;
     }
     return LumiOracle_OK;
+}
+
+/* 명령 하나의 답을 기다리는 최대 시간(ms). 0 = 제한 없음(기본). 서버와의 왕복 하나가 그 시간을 넘기면
+   그 호출은 ORA-03156 으로 끝나고 연결은 broken 이 된다.
+   주의: OCI_ATTR_CALL_TIMEOUT 은 Oracle 클라이언트 18c 부터 있다 — 그보다 옛 클라이언트에서는 이 함수가
+   오류를 돌려주고(ORA-24315) 제한은 걸리지 않는다. */
+int __stdcall LumiOracle_SetCommandTimeout(HOracleDB ADB, int ATimeoutMs)
+{
+    if (!ADB) return LumiOracle_MISUSE;
+    auto* LDB = static_cast<OracleDB*>(ADB);
+    ub4 LTimeout = (ATimeoutMs > 0) ? static_cast<ub4>(ATimeoutMs) : 0;
+
+    sword LRC = OCIAttrSet(LDB->svcPrimary, OCI_HTYPE_SVCCTX, &LTimeout, 0,
+        OCI_ATTR_CALL_TIMEOUT, LDB->errPrimary);
+    if (LRC != OCI_SUCCESS)
+    {
+        SetErrorFromOCI(LDB, LDB->errPrimary);
+        return LumiOracle_ERROR;
+    }
+
+    if (LDB->svcWorker != LDB->svcPrimary)
+    {
+        LRC = OCIAttrSet(LDB->svcWorker, OCI_HTYPE_SVCCTX, &LTimeout, 0,
+            OCI_ATTR_CALL_TIMEOUT, LDB->errWorker);
+        if (LRC != OCI_SUCCESS)
+        {
+            SetErrorFromOCI(LDB, LDB->errWorker);
+            return LumiOracle_ERROR;
+        }
+    }
+
+    LDB->commandTimeoutMs = static_cast<int>(LTimeout);
+    return LumiOracle_OK;
+}
+
+/* 1 = 답이 없어 버린 연결(닫는 것 말고는 쓸 수 없다). */
+int __stdcall LumiOracle_IsBroken(HOracleDB ADB)
+{
+    if (!ADB) return 0;
+    return static_cast<OracleDB*>(ADB)->broken ? 1 : 0;
 }
 
 const wchar_t* __stdcall LumiOracle_ServerVersion(HOracleDB ADB)
@@ -1397,6 +1439,8 @@ int __stdcall LumiOracle_Commit(HOracleDB ADB)
 {
     if (!ADB) return LumiOracle_MISUSE;
     auto* LDB = static_cast<OracleDB*>(ADB);
+    /* 답이 없어 버린 연결 — 서버에 가지 않는다(마지막 오류는 그대로 둔다). */
+    if (LDB->broken) return LumiOracle_ERROR;
     sword LRC = OCITransCommit(LDB->svcWorker, LDB->errWorker, OCI_DEFAULT);
     if (LRC != OCI_SUCCESS && LRC != OCI_SUCCESS_WITH_INFO)
     {
@@ -1411,6 +1455,8 @@ int __stdcall LumiOracle_Rollback(HOracleDB ADB)
 {
     if (!ADB) return LumiOracle_MISUSE;
     auto* LDB = static_cast<OracleDB*>(ADB);
+    /* 답이 없어 버린 연결 — 서버에 가지 않는다(마지막 오류는 그대로 둔다). */
+    if (LDB->broken) return LumiOracle_ERROR;
     sword LRC = OCITransRollback(LDB->svcWorker, LDB->errWorker, OCI_DEFAULT);
     if (LRC != OCI_SUCCESS && LRC != OCI_SUCCESS_WITH_INFO)
     {
@@ -1441,6 +1487,8 @@ int __stdcall LumiOracle_Cancel(HOracleDB ADB)
        for the in-flight statement. Fall back to errWorker only if errCancel could
        not be allocated. */
     OCIError* LErr = LDB->errCancel ? LDB->errCancel : LDB->errWorker;
+
+    if (LDB->broken) return LumiOracle_ERROR;
 
     /* OCIBreak is thread-safe: can be called from UI thread to cancel worker */
     sword LRC = OCIBreak(LDB->svcWorker, LErr);

@@ -116,6 +116,7 @@ type
     FNavClicks: string;
     procedure NavChosen(ASender: TObject; AItem: TNavItem);
     procedure Counted(ASender: TObject);
+    procedure KeepMenuClosed(ASender: TObject; AMousePos: TPoint; var AHandled: Boolean);
     procedure Refuse(ASender: TObject; var AAllowChange: Boolean);
     procedure RefuseEdit(ASender: TObject; AItem: TListItem; var AAllowEdit: Boolean);
     procedure Edited(ASender: TObject; AItem: TListItem; var AText: string);
@@ -257,6 +258,8 @@ type
     procedure VirtualKeyboard_TypesKoreanAndEnglish;
     procedure VirtualKeyboard_MaxLengthAndPassword;
     procedure Button_ConfirmNeedsASecondPress;
+    procedure Ported_DelphiVirtualsAreCalled;
+    procedure Tree_ExpandMenuJoinsTheApplicationsMenu;
     procedure Settings_CategoriesAreFrames;
   end;
 
@@ -3733,16 +3736,26 @@ begin
   var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'settingsframes.bmp');
   var Shown := '';
   var Dialog: TSettingsForm := nil;
+  var RightGap := -1;
+  var LeftGap := -1;
+  var FirstFocus := '';
   var Enter: TProc := procedure
     begin
       if (Dialog = nil) or not Dialog.Visible then
         Exit;
       Shown := Dialog.Caption;
+      if (FirstFocus = '') and (Dialog.ActiveControl <> nil) then
+        FirstFocus := Dialog.ActiveControl.ClassName;
       Dialog.SaveScreenshot(Picture);
       for var J := 0 to Dialog.ComponentCount - 1 do
         if Dialog.Components[J] is TDialogFooter then
         begin
-          TDialogFooter(Dialog.Components[J]).BtnOK.Click;
+          var Footer := TDialogFooter(Dialog.Components[J]);
+          RightGap := Footer.ClientWidth - Footer.BtnCancel.BoundsRect.Right;
+          for var K := 0 to Footer.ControlCount - 1 do
+            if (Footer.Controls[K] <> Footer.BtnOK) and (Footer.Controls[K] <> Footer.BtnCancel) then
+              LeftGap := Footer.Controls[K].Left;
+          Footer.BtnOK.Click;
           Break;
         end;
     end;
@@ -3762,12 +3775,16 @@ begin
       Dialog := AForm;
       AForm.SetTitle('Options');
       AForm.DefaultsButton := True;
+      AForm.Width := 720;
       AForm.AddCategory('General', TCountedPage);
       AForm.AddCategory('Never opened', 'TUnseenPage');
     end);
 
   Chk.IsTrue(Applied, 'applied');
   Chk.AreEqual('Options', Shown, 'the title the application gave');
+  Chk.IsTrue((RightGap >= 0) and (RightGap <= 24), Format('OK and Cancel stand at the right end: %d', [RightGap]));
+  Chk.AreEqual('TNavView', FirstFocus, 'the category list has the focus first, not a button');
+  Chk.IsTrue((LeftGap >= 0) and (LeftGap <= 24), Format('Defaults stands at the left end: %d', [LeftGap]));
   Chk.AreEqual(1, TCountedPage.Made, 'a page is made when it is first shown');
   Chk.AreEqual(1, TCountedPage.Loads, 'and loaded once');
   Chk.AreEqual(2, TCountedPage.Asked, 'asked at each OK');
@@ -4286,6 +4303,124 @@ begin
 end;
 
 { a button that asks to be pressed again: the first press only starts the wait }
+type
+  { what a control ported from Delphi overrides }
+  TPortedEdit = class(Vcl.Edit.TEdit)
+  public
+    Changes: Integer;
+    Enables: Integer;
+  protected
+    procedure Change; override;
+    procedure SetEnabled(AValue: Boolean); override;
+    function GetClientRect: TRect; override;
+    function GetControlsAlignment: TAlignment; override;
+  published
+    property BevelEdges;
+    property BevelInner;
+    property BevelOuter;
+  end;
+
+procedure TPortedEdit.Change;
+begin
+  Inc(Changes);
+  inherited;
+end;
+
+procedure TPortedEdit.SetEnabled(AValue: Boolean);
+begin
+  Inc(Enables);
+  inherited;
+end;
+
+function TPortedEdit.GetClientRect: TRect;
+begin
+  Result := inherited;
+  Result.Inflate(-2, -2);
+end;
+
+function TPortedEdit.GetControlsAlignment: TAlignment;
+begin
+  Result := taCenter;
+end;
+
+type
+  TTreeMenuAccess = class(TTreeView);
+
+procedure TControlsTests.KeepMenuClosed(ASender: TObject; AMousePos: TPoint; var AHandled: Boolean);
+begin
+  AHandled := True;
+end;
+
+procedure TControlsTests.Tree_ExpandMenuJoinsTheApplicationsMenu;
+begin
+  var Host := TForm.CreateNew(nil);
+  var Menu := TPopupMenu.Create(nil);
+  try
+    Host.SetBounds(0, 0, 300, 200);
+    var Tree := TTreeView.Create(Host);
+    Tree.Parent := Host;
+    Tree.SetBounds(0, 0, 200, 120);
+    var Pear := Tree.AddNode('Pear');
+    Pear.AddChild('Seed');
+    Tree.AddNode('Leaf');
+    { the menu is filled, the event keeps it from showing }
+    Tree.OnContextPopup := KeepMenuClosed;
+    Menu.AddItem('Mine');
+    Tree.PopupMenu := Menu;
+    AssertTrue('on by default', Tree.ExpandMenu);
+
+    var Handled := False;
+    TTreeMenuAccess(Tree).DoContextPopup(Point(-1, -1), Handled);
+    AssertEquals('the application''s item, a line, expand all, collapse all', 4, Menu.Items.Count);
+    AssertEquals('the application''s item stays first', 'Mine', Menu.Items[0].Caption);
+
+    Handled := False;
+    TTreeMenuAccess(Tree).DoContextPopup(Point(-1, -1), Handled);
+    AssertEquals('not added twice', 4, Menu.Items.Count);
+
+    Menu.Items[2].DoClick(Menu.Items[2]);
+    AssertTrue('expand all expands', Pear.Expanded);
+    Menu.Items[3].DoClick(Menu.Items[3]);
+    AssertFalse('collapse all collapses', Pear.Expanded);
+
+    Tree.ExpandMenu := False;
+    Handled := False;
+    TTreeMenuAccess(Tree).DoContextPopup(Point(-1, -1), Handled);
+    AssertEquals('off: only the application''s item', 1, Menu.Items.Count);
+  finally
+    Host.Free;
+    Menu.Free;
+  end;
+end;
+
+procedure TControlsTests.Ported_DelphiVirtualsAreCalled;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Edit := TPortedEdit.Create(Host);
+    Edit.Parent := Host;
+    Edit.SetBounds(10, 10, 100, 24);
+    Edit.OnChange := Counted;
+    FRuns := 0;
+
+    Edit.Text := 'a';
+    AssertEquals('Change runs', 1, Edit.Changes);
+    AssertEquals('and fires OnChange', 1, FRuns);
+
+    Edit.Enabled := False;
+    AssertEquals('SetEnabled runs', 1, Edit.Enables);
+    AssertFalse('and disables', Edit.Enabled);
+
+    AssertEquals('ClientRect reads the override', 96, Edit.ClientRect.Width);
+
+    Edit.BevelOuter := bvNone;
+    Edit.BevelEdges := [beLeft, beTop];
+    AssertTrue('bevel values are kept', (Edit.BevelOuter = bvNone) and (Edit.BevelEdges = [beLeft, beTop]));
+  finally
+    Host.Free;
+  end;
+end;
+
 procedure TControlsTests.Button_ConfirmNeedsASecondPress;
 begin
   var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'buttonconfirm.bmp');

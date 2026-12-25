@@ -799,6 +799,11 @@ texteditor.ctx.selectall=Select &All
 
 # Settings dialog(Vcl.SettingsForm·Vcl.Forms)
 settings.title=Settings
+settings.defaults=Defaults
+tree.expand=Expand
+tree.collapse=Collapse
+tree.expand_all=Expand All
+tree.collapse_all=Collapse All
 settings.editor.keymap.press=Press a key combination...
 
 # Status bar(Vcl.StatusBar)

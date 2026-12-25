@@ -233,6 +233,13 @@ void SetErrorFromOCI(OracleDB* ADB, OCIError* AErr)
         ADB->lastErrorCode = (int)LErrCode;
         ADB->lastError = LBuf;
 
+        /* 제한 시간을 둔 연결이 그 시간을 넘겼거나 서버를 잃었으면 다시 쓰지 않는다.
+           ORA-03156: OCI call timed out. 03113·03114·03135: 연결이 끊김. 12170·12608·12609: TNS 시간 초과. */
+        if (ADB->commandTimeoutMs > 0 &&
+            (LErrCode == 3156 || LErrCode == 3113 || LErrCode == 3114 || LErrCode == 3135 ||
+             LErrCode == 12170 || LErrCode == 12608 || LErrCode == 12609))
+            ADB->broken = true;
+
         /* Trim trailing newline */
         while (!ADB->lastError.empty() &&
             (ADB->lastError.back() == L'\n' || ADB->lastError.back() == L'\r'))

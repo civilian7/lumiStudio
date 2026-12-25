@@ -113,6 +113,8 @@ type
     FQualified: TStringList;
     { a unit by the name the source has for it: the one here }
     FRenamed: TDictionary<string, string>;
+    { by the token: within a "with" }
+    FInWith: TArray<Boolean>;
     { the units as its uses clauses had them, in order, in small letters }
     FUsesBefore: TStringList;
     { the names of the project's that the code uses, in small letters; nil: not looked for yet }
@@ -1388,6 +1390,9 @@ begin
       Scopes[J].Depth := Depth;
     end;
   end;
+  SetLength(FInWith, Length(FTokens));
+  for var I := 0 to High(FTokens) do
+    FInWith[I] := Scopes[I].Depth > 0;
 
   for var I := 1 to High(FTokens) - 1 do
     if (Scopes[I].ClassName <> '') and (FTokens[I].Kind = tkIdentifier) and not FTokens[I - 1].IsWord('.') and not Among(FTokens[I].Text, Keywords) then
@@ -1922,8 +1927,12 @@ begin
       Continue;
     if Found = '' then
     begin
-      { nothing here has it: a library's, or a base's }
-      if (First >= 0) and (FContext.Resolver.Resolve(FTokens[First].Text).State = 'unknown') and not FContext.Resolver.IsAdapter(FTokens[First].Text) and
+      { nothing here has it: a library's, or a base's. Within a "with" it may be a member of what stands there }
+      var IsMember := True;
+      for var I := 0 to High(FTokens) do
+        if (FTokens[I].Lower = Name) and ((I = 0) or not FTokens[I - 1].IsWord('.')) then
+          IsMember := IsMember and (I <= High(FInWith)) and FInWith[I];
+      if (First >= 0) and not IsMember and (FContext.Resolver.Resolve(FTokens[First].Text).State = 'unknown') and not FContext.Resolver.IsAdapter(FTokens[First].Text) and
         FContext.Resolver.First('name ' + Name) then
         Tell(mgTodo, First, FTokens[First].Text, 'declared nowhere here');
       Continue;

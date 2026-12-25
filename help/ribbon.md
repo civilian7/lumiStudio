@@ -41,6 +41,7 @@ Alt를 누르면 탭마다 글자가 나타나고 그 글자를 누르면 그 �
 - 그룹의 `LauncherKeyTip`은 그룹 오른쪽 아래의 작은 화살표(대화상자 런처)의 키팁입니다.
 - "파일" 단추의 키팁은 리본의 `ApplicationKeyTip`이고 빠른 실행 도구 모음의 단추는 1, 2, 3… 숫자입니다.
 - Esc는 한 단계 뒤로 갑니다. 화살표와 Tab으로 단추 사이를 옮기고 Enter나 Space로 실행합니다.
+- 리본 위에서 마우스 휠을 돌리면 탭이 바뀝니다. 갤러리 위에서는 갤러리가 한 줄씩 넘어갑니다.
 - Ctrl+F1이나 탭을 두 번 누르면 리본이 접혀 탭만 남습니다. 접힌 상태에서 탭을 누르면 명령을 하나 고를 때까지만 펼쳐집니다.
 
 ## 빠른 실행 도구 모음
@@ -91,7 +92,7 @@ Alt를 누르면 탭마다 글자가 나타나고 그 글자를 누르면 그 �
 | `ribbon.backstage.bg`, `ribbon.backstage.menu.bg` | 백스테이지의 내용 쪽과 왼쪽 메뉴 |
 | `ribbon.backstage.separator`, `ribbon.backstage.fg`, `ribbon.backstage.selection` | 백스테이지의 선, 글자, 고른 항목 |
 
-테마가 정하지 않은 색은 공용 색(`bg`, `text`, `accent` 등)을 따릅니다. 코드에서는 `Vcl.Ribbon.Theme` 유닛의 `RibbonColor`로 지금 색을 읽고 `SetThemeColor('ribbon.card.bg', …)`로 바꿉니다.
+테마가 정하지 않은 색은 공용 색(`bg`, `text`, `accent` 등)을 따릅니다. 키팁은 제목 표시줄로 올린 단추에도 뜨므로, 리본과 제목 표시줄의 키팁 색을 함께 바꾸려면 `ribbon.keytip.*` 대신 공용 이름 `keytip.bg`, `keytip.border`, `keytip.fg`를 정합니다. 코드에서는 `Vcl.Ribbon.Theme` 유닛의 `RibbonColor`로 지금 색을 읽고 `SetThemeColor('ribbon.card.bg', …)`로 바꿉니다.
 
 ## 스타일시트
 

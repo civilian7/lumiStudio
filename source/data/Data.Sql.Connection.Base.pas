@@ -42,8 +42,12 @@ type
   ///   메서드가 인터페이스 메서드를 그대로 충족하므로 매핑은 문제없다.
   ///   추가로 IDbPoolable 옵션 인터페이스를 구현(풀 환원 시 자동 호출).
   /// </summary>
-  TBaseConnection = class(TInterfacedObject, IDbPoolable)
+  TBaseConnection = class(TInterfacedObject, IDbPoolable, IDbCommandTimeout)
   protected
+    /// <summary>
+    ///   명령 하나의 답을 기다리는 최대 시간(ms). 0 은 제한 없음.
+    /// </summary>
+    FCommandTimeoutMs: Integer;
     /// <summary>
     ///   BeginTransaction 호출 시 +1, Commit/Rollback 시 -1.
     ///   풀 반납 시 dangling tx 감지(InTransaction)에 사용.
@@ -79,6 +83,15 @@ type
     ///   파생 클래스가 구현.
     /// </summary>
     procedure DoDatabaseInterrupt; virtual; abstract;
+    /// <summary>
+    ///   명령 하나의 답을 기다리는 최대 시간(ms, 0 = 제한 없음)을 드라이버에 건다.
+    ///   기본은 아무것도 하지 않는다(SQLite — 서버가 없다). 걸지 못하면 예외.
+    /// </summary>
+    procedure DoSetCommandTimeout(ATimeoutMs: Integer); virtual;
+    /// <summary>
+    ///   제한 시간을 넘겨 드라이버가 버린 연결이면 True. 기본은 False.
+    /// </summary>
+    function DoDatabaseBroken: Boolean; virtual;
     /// <summary>
     ///   열려 있는 페이징 커서를 finalize 합니다.
     ///   엔진별 stmt 타입이라 파생 클래스가 구현.
@@ -189,6 +202,26 @@ type
     ///   SELECT 문 실행이 거부되는 엔진은 override.
     /// </summary>
     function Ping: Boolean; virtual;
+
+    { IDbCommandTimeout }
+    /// <summary>
+    ///   명령 하나의 답을 기다리는 최대 시간(ms). 0 은 제한 없음(기본).
+    /// </summary>
+    function GetCommandTimeoutMs: Integer;
+    /// <summary>
+    ///   명령 하나의 답을 기다리는 최대 시간(ms)을 정한다. 0 은 제한 없음.
+    ///   그 시간 동안 서버가 답하지 않으면 그 명령은 예외로 끝나고 연결은 망가진 것으로 표시된다.
+    /// </summary>
+    procedure SetCommandTimeoutMs(AValue: Integer);
+    /// <summary>
+    ///   제한 시간을 넘겨 버린 연결인지. True 면 닫는 것 말고는 쓸 수 없다.
+    /// </summary>
+    function IsBroken: Boolean;
+
+    /// <summary>
+    ///   명령 하나의 답을 기다리는 최대 시간(ms). 0 은 제한 없음(기본).
+    /// </summary>
+    property CommandTimeoutMs: Integer read GetCommandTimeoutMs write SetCommandTimeoutMs;
   end;
 
 implementation
@@ -492,6 +525,14 @@ const
 var
   I: Integer;
 begin
+  { 주의: 제한 시간을 넘긴 연결은 서버가 답하지 않는다 — 커서를 닫거나 롤백을 보내며 또 기다리지 않고 바로 알린다.
+    예외를 내면 풀(ReturnLease)이 연결을 버린다. }
+  if DoDatabaseBroken then
+  begin
+    FTxDepth := 0;
+    raise EDatabaseError.Create('The connection got no answer within its command timeout; it is not reused');
+  end;
+
   try
     CloseCursor;
   except
@@ -530,12 +571,47 @@ begin
   if not DoDatabaseConnected then
     Exit(False);
 
+  if DoDatabaseBroken then
+    Exit(False);
+
   try
     DoDatabaseExecute(PingSQL);
-    Result := True;
+    Result := not DoDatabaseBroken;
   except
     Result := False;
   end;
+end;
+
+procedure TBaseConnection.DoSetCommandTimeout(ATimeoutMs: Integer);
+begin
+  { 서버가 없는 엔진(SQLite): 기다릴 답이 없다. }
+end;
+
+function TBaseConnection.DoDatabaseBroken: Boolean;
+begin
+  Result := False;
+end;
+
+function TBaseConnection.GetCommandTimeoutMs: Integer;
+begin
+  Result := FCommandTimeoutMs;
+end;
+
+procedure TBaseConnection.SetCommandTimeoutMs(AValue: Integer);
+begin
+  if AValue < 0 then
+    AValue := 0;
+
+  if AValue = FCommandTimeoutMs then
+    Exit;
+
+  DoSetCommandTimeout(AValue);
+  FCommandTimeoutMs := AValue;
+end;
+
+function TBaseConnection.IsBroken: Boolean;
+begin
+  Result := DoDatabaseBroken;
 end;
 
 {$ENDREGION}
