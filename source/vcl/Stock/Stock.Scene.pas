@@ -52,6 +52,17 @@ type
     Color: TColor;
   end;
 
+  /// <summary>견주는 종목 하나 — 가격 위에 선으로 겹쳐 그린다.</summary>
+  TStockCompare = record
+    Name: string;
+    /// <summary>그 종목의 봉. 시각의 순서대로이고, 기간은 보이는 기간(Frame)보다 짧거나 같다.</summary>
+    Bars: TStockBarArray;
+    /// <summary>clNone 이면 차례대로 고른다.</summary>
+    Color: TColor;
+    /// <summary>그리는 봉(Shown)마다 그 봉이 끝날 때까지의 마지막 종가. 아직 없으면 NaN. 장면이 채운다.</summary>
+    Closes: TArray<Double>;
+  end;
+
   /// <summary>위아래로 나눈 영역 하나.</summary>
   TStockPane = record
     /// <summary>0 가격, 1 거래량, 2 부터 지표.</summary>
@@ -99,6 +110,11 @@ type
     FProfileRows: Integer;
     FMarks: TArray<TStockMark>;
     FPriceLines: TArray<TStockPriceLine>;
+    FCompares: TArray<TStockCompare>;
+    procedure AlignCompares;
+    function CompareBase(const ACompare: TStockCompare): Integer;
+    function CompareColor(AIndex: Integer): TColor;
+    procedure PaintCompares(const ACanvas: TCanvasBase; const AMap: TStockMap);
     procedure SetKind(AValue: TStockChartKind);
     procedure SetFrame(AValue: TStockTimeFrame);
     procedure SetFrameCount(AValue: Integer);
@@ -168,6 +184,17 @@ type
     /// <summary>값 하나를 가로지르는 선을 더한다. 값축의 범위는 선을 따라가지 않는다 — 보이는 봉 밖의 선은 안 보인다.</summary>
     procedure AddPriceLine(APrice: Double; const AText: string = ''; AColor: TColor = clNone);
     procedure ClearPriceLines;
+    /// <summary>
+    ///   견줄 종목을 더한다. 그 종가를 선으로 가격 위에 겹치는데, 보이는 첫 봉에서 두 종목의 값이 같도록 맞춘다 —
+    ///   그래서 선이 봉보다 위에 있으면 그동안 더 올랐다는 뜻이다. 영역의 이름 줄에는 그 첫 봉부터의 등락률을 적는다.
+    /// </summary>
+    /// <remarks>주의: 맞추는 자리가 보이는 첫 봉이라, 옮기거나 넓히면 선의 높이가 달라진다. 봉은 ToJson 에 들지 않는다.</remarks>
+    procedure AddCompare(const AName: string; const ABars: TStockBarArray; AColor: TColor = clNone);
+    procedure ClearCompares;
+    /// <summary>견주는 종목의 값을 가격축에 맞춘 것: 그리는 봉 AIndex 에서의 높이. 없으면 NaN.</summary>
+    function CompareValue(ACompare, AIndex: Integer): Double;
+    /// <summary>보이는 첫 봉부터 그리는 봉 AIndex 까지의 등락률(%). 없으면 NaN.</summary>
+    function CompareChange(ACompare, AIndex: Integer): Double;
 
     /// <summary>설정, 지표, 그린 것을 적는다. 봉은 적지 않는다.</summary>
     function ToJson: string;
@@ -213,6 +240,7 @@ type
     property ProfileRows: Integer read FProfileRows write FProfileRows;
     property Marks: TArray<TStockMark> read FMarks;
     property PriceLines: TArray<TStockPriceLine> read FPriceLines;
+    property Compares: TArray<TStockCompare> read FCompares;
   end;
 
 /// <summary>
@@ -415,6 +443,7 @@ begin
   FShown.SetData(LBars);
   FHeikin := if FKind = sckHeikinAshi then TStockPeriods.HeikinAshi(LBars) else nil;
   FIndicators.Recalculate(FShown);
+  AlignCompares;
   FIsStale := False;
   FSeenRevision := FBars.Revision;
 
@@ -570,6 +599,22 @@ begin
           LLow := 0;
           LHigh := Max(LHigh, FShown[I].Volume);
         end;
+    end;
+  end;
+
+  if APane = PRICE_PANE then
+  begin
+    for var K := 0 to High(FCompares) do
+    begin
+      for var I := LFrom to LTo do
+      begin
+        var LValue := CompareValue(K, I);
+        if IsNumber(LValue) then
+        begin
+          LLow := Min(LLow, LValue);
+          LHigh := Max(LHigh, LValue);
+        end;
+      end;
     end;
   end;
 
@@ -1143,6 +1188,23 @@ begin
       LPut(FormatFloat('+0.00%;-0.00%', LChange), LineInk(if LChange >= 0 then FColors.UpColor else FColors.DownColor));
     end;
 
+    // 견주는 종목: 선의 색, 이름, 보이는 첫 봉부터의 등락
+    for var K := 0 to High(FCompares) do
+    begin
+      var LGain := CompareChange(K, LIndex);
+      var LNamed := FCompares[K].Name + ' ' + (if IsNumber(LGain) then FormatFloat('+0.00%;-0.00%', LGain) else '-');
+      if LX + 14 + ACanvas.MeasureText(LNamed).Width > APane.Map.Plot.Right then
+      begin
+        LX := APane.Map.Plot.Left + 6;
+        LY := LY + LLine;
+      end;
+
+      ACanvas.FillRect(TRectF.Create(LX - 6, LY, LX + 14, LY + LLine), Ink(FColors.Background, 0.7));
+      ACanvas.FillRect(TRectF.Create(LX, LY + LLine / 2 - 1.5, LX + 11, LY + LLine / 2 + 1.5), LineInk(CompareColor(K)));
+      LX := LX + 14;
+      LPut(LNamed, Ink(FColors.TextColor));
+    end;
+
     LX := APane.Map.Plot.Left + 6;
     LY := LY + LLine;
   end
@@ -1325,6 +1387,145 @@ procedure TStockScene.ClearPriceLines;
 begin
   FPriceLines := nil;
   FIsStale := True;
+end;
+
+procedure TStockScene.AddCompare(const AName: string; const ABars: TStockBarArray; AColor: TColor);
+begin
+  var LCompare: TStockCompare;
+  LCompare.Name := AName;
+  LCompare.Bars := ABars;
+  LCompare.Color := AColor;
+  LCompare.Closes := nil;
+  FCompares := FCompares + [LCompare];
+  FIsStale := True;
+end;
+
+procedure TStockScene.ClearCompares;
+begin
+  FCompares := nil;
+  FIsStale := True;
+end;
+
+{ 그리는 봉마다 그 봉이 끝나기 전의 마지막 종가: 봉의 시각은 그 기간의 처음이므로 다음 봉의 시각 앞까지다 }
+procedure TStockScene.AlignCompares;
+begin
+  for var K := 0 to High(FCompares) do
+  begin
+    var LCloses: TArray<Double>;
+    SetLength(LCloses, FShown.Count);
+    var LNext := 0;
+    var LLast: Double := NaN;
+    for var I := 0 to FShown.Count - 1 do
+    begin
+      var LUntil: Int64 := if I < FShown.Count - 1 then FShown[I + 1].Time else High(Int64);
+      while (LNext <= High(FCompares[K].Bars)) and (FCompares[K].Bars[LNext].Time < LUntil) do
+      begin
+        LLast := FCompares[K].Bars[LNext].Close;
+        Inc(LNext);
+      end;
+
+      LCloses[I] := LLast;
+    end;
+
+    FCompares[K].Closes := LCloses;
+  end;
+end;
+
+{ 두 종목의 값을 맞추는 봉: 보이는 봉 가운데 둘 다 값이 있는 첫 봉. 없으면 -1 }
+function TStockScene.CompareBase(const ACompare: TStockCompare): Integer;
+begin
+  for var I := Max(0, Floor(FFirst)) to Min(FShown.Count, Length(ACompare.Closes)) - 1 do
+  begin
+    if IsNumber(ACompare.Closes[I]) and (ACompare.Closes[I] <> 0) and (FShown[I].Close <> 0) then
+    begin
+      Exit(I);
+    end;
+  end;
+
+  Result := -1;
+end;
+
+function TStockScene.CompareValue(ACompare, AIndex: Integer): Double;
+begin
+  Result := NaN;
+  if (ACompare < 0) or (ACompare > High(FCompares)) or (AIndex < 0) or (AIndex > High(FCompares[ACompare].Closes)) then
+  begin
+    Exit;
+  end;
+
+  var LBase := CompareBase(FCompares[ACompare]);
+  if (LBase >= 0) and IsNumber(FCompares[ACompare].Closes[AIndex]) then
+  begin
+    Result := FShown[LBase].Close * FCompares[ACompare].Closes[AIndex] / FCompares[ACompare].Closes[LBase];
+  end;
+end;
+
+function TStockScene.CompareChange(ACompare, AIndex: Integer): Double;
+begin
+  Result := NaN;
+  if (ACompare < 0) or (ACompare > High(FCompares)) or (AIndex < 0) or (AIndex > High(FCompares[ACompare].Closes)) then
+  begin
+    Exit;
+  end;
+
+  var LBase := CompareBase(FCompares[ACompare]);
+  if (LBase >= 0) and IsNumber(FCompares[ACompare].Closes[AIndex]) then
+  begin
+    Result := (FCompares[ACompare].Closes[AIndex] / FCompares[ACompare].Closes[LBase] - 1) * 100;
+  end;
+end;
+
+function TStockScene.CompareColor(AIndex: Integer): TColor;
+const
+  // 오르내림의 빨강·파랑과 헷갈리지 않는 색
+  USUAL: array[0..3] of TColor = (TColor($00A06A00), TColor($00009C6B), TColor($00B0508C), TColor($00008CC8));
+begin
+  Result := FCompares[AIndex].Color;
+  if Result = clNone then
+  begin
+    Result := USUAL[AIndex mod Length(USUAL)];
+  end;
+end;
+
+procedure TStockScene.PaintCompares(const ACanvas: TCanvasBase; const AMap: TStockMap);
+begin
+  var LFrom := Max(0, Floor(FFirst) - 1);
+  for var K := 0 to High(FCompares) do
+  begin
+    var LBase := CompareBase(FCompares[K]);
+    if LBase < 0 then
+    begin
+      Continue;
+    end;
+
+    var LCloses := FCompares[K].Closes;
+    var LScale := FShown[LBase].Close / LCloses[LBase];
+    var LTo := Min(High(LCloses), Ceil(FFirst + FVisible) + 1);
+    var LIsOpen := False;
+    ACanvas.BeginPath;
+    for var I := LFrom to LTo do
+    begin
+      if not IsNumber(LCloses[I]) then
+      begin
+        Continue;
+      end;
+
+      if LIsOpen then
+      begin
+        ACanvas.LineTo(AMap.X(I), AMap.Y(LCloses[I] * LScale));
+      end
+      else
+      begin
+        ACanvas.MoveTo(AMap.X(I), AMap.Y(LCloses[I] * LScale));
+        LIsOpen := True;
+      end;
+    end;
+
+    if LIsOpen then
+    begin
+      ACanvas.StrokePath(LineInk(CompareColor(K)), 1.5);
+    end;
+  end;
 end;
 
 { 매물대: 봉 뒤에, 가격 영역의 왼쪽 삼분의 일까지 }
@@ -1638,6 +1839,7 @@ begin
 
       if LPane.Id = PRICE_PANE then
       begin
+        PaintCompares(ACanvas, LPane.Map);
         PaintDrawings(ACanvas);
         PaintMarks(ACanvas, LPane.Map);
         if FShowExtremes then
