@@ -1,0 +1,19 @@
+program NetConformance;
+
+{ Black-box conformance of the network layer: the same tests must pass before and after the rewrite.
+  Only ConfAdapter knows the names of the implementation - docs\design\net-rewrite\tests.md. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  ConfPureTests,
+  ConfCodecTests,
+  ConfHttpServerTests,
+  ConfHttpClientTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.
