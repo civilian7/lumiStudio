@@ -17,6 +17,13 @@ type
     Face: TReportFace;
     { millimetres }
     Width: Double;
+    { of a rich layout alone; else the text has one look }
+    FontSize: Double;
+    Color, Fill: TReportColor;
+    Underline, Strikeout: Boolean;
+    { above the baseline }
+    Rise: Double;
+    Link: string;
   end;
 
   TReportTextLine = record
@@ -24,6 +31,12 @@ type
     Width: Double;
     { the paragraph ends here: a justified text leaves the line as it is }
     EndsParagraph: Boolean;
+    { of a rich layout alone: its height, its baseline from its top, the space above it, where it begins }
+    Height, Ascent, Gap, Indent: Double;
+    { its own place across, and a rule in place of a text }
+    HasAlign: Boolean;
+    Align: TReportHorzAlign;
+    IsRule: Boolean;
     function Text: string;
     function SpaceCount: Integer;
   end;
@@ -34,6 +47,9 @@ type
     LineHeight: Double;
     { from a line's top to its baseline }
     Ascent: Double;
+    { the lines and the runs have their own looks and heights (Reporting.Html) }
+    IsRich: Boolean;
+    function HeightOf(ALine: Integer): Double;
     function Height: Double;
   end;
 
@@ -41,6 +57,11 @@ type
 function LayoutReportText(AFonts: TReportFonts; AFace: TReportFace; ASize: Double; const AText: string; AWidth: Double;
   AWrap: TReportWrap; ALineSpacing: Double = 1): TReportTextLayout;
 function ReportTextWidth(AFonts: TReportFonts; AFace: TReportFace; ASize: Double; const AText: string): Double;
+
+{ the character at a place, one letter or two }
+function ReportCodeAt(const AText: string; APosition: Integer; out ALength: Integer): Cardinal;
+{ may a line end between the two? }
+function ReportCanBreak(ABefore, AAfter: Cardinal; AWrap: TReportWrap): Boolean;
 
 implementation
 
@@ -72,14 +93,26 @@ begin
         Inc(Result);
 end;
 
+function TReportTextLayout.HeightOf(ALine: Integer): Double;
+begin
+  Result := if IsRich then Lines[ALine].Gap + Lines[ALine].Height else LineHeight;
+end;
+
 function TReportTextLayout.Height: Double;
 begin
+  if IsRich then
+  begin
+    Result := 0;
+    for var I := 0 to High(Lines) do
+      Result := Result + HeightOf(I);
+    Exit;
+  end;
   Result := Length(Lines) * LineHeight;
 end;
 {$ENDREGION}
 
 {$REGION 'characters'}
-function CodeAt(const AText: string; APosition: Integer; out ALength: Integer): Cardinal;
+function ReportCodeAt(const AText: string; APosition: Integer; out ALength: Integer): Cardinal;
 begin
   ALength := 1;
   Result := Ord(AText[APosition]);
@@ -103,8 +136,7 @@ begin
     (ACode >= $20000) and (ACode <= $3FFFF);
 end;
 
-{ may a line end between the two? }
-function CanBreak(ABefore, AAfter: Cardinal; AWrap: TReportWrap): Boolean;
+function ReportCanBreak(ABefore, AAfter: Cardinal; AWrap: TReportWrap): Boolean;
 begin
   if ABefore = 32 then
     Exit(AAfter <> 32);
@@ -123,14 +155,12 @@ end;
 
 function MakeLine(AFonts: TReportFonts; AFace: TReportFace; ASize: Double; const AText: string): TReportTextLine;
 begin
-  Result.Runs := nil;
-  Result.Width := 0;
-  Result.EndsParagraph := False;
+  Result := Default(TReportTextLine);
   var Position := 1;
   while Position <= Length(AText) do
   begin
     var Size: Integer;
-    var Code := CodeAt(AText, Position, Size);
+    var Code := ReportCodeAt(AText, Position, Size);
     var Face := AFonts.FaceFor(AFace, Code);
     if (Result.Runs = nil) or (Result.Runs[High(Result.Runs)].Face <> Face) then
     begin
@@ -157,7 +187,7 @@ end;
 function LayoutReportText(AFonts: TReportFonts; AFace: TReportFace; ASize: Double; const AText: string; AWidth: Double;
   AWrap: TReportWrap; ALineSpacing: Double): TReportTextLayout;
 begin
-  Result.Lines := nil;
+  Result := Default(TReportTextLayout);
   Result.LineHeight := AFace.LineHeight * ASize * MmPerPoint * (if ALineSpacing > 0 then ALineSpacing else 1);
   { the extra of a wide spacing half above, half below }
   Result.Ascent := AFace.Ascent * ASize * MmPerPoint +
@@ -187,8 +217,8 @@ begin
       while Position <= Length(Paragraph) do
       begin
         var Size: Integer;
-        var Code := CodeAt(Paragraph, Position, Size);
-        if (Position > Start) and CanBreak(Before, Code, AWrap) then
+        var Code := ReportCodeAt(Paragraph, Position, Size);
+        if (Position > Start) and ReportCanBreak(Before, Code, AWrap) then
           BreakAt := Position;
         var Face := AFonts.FaceFor(AFace, Code);
         Used := Used + Face.GlyphWidth(Face.GlyphOf(Code)) / 1000 * ASize * MmPerPoint;

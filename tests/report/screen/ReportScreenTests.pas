@@ -25,6 +25,7 @@ uses
   Vcl.Controls,
   Vcl.Forms,
   Vcl.Panel,
+  Vcl.Graphics,
   Vcl.Direct2D,
   Vcl.Printers,
   Vcl.PrintExport,
@@ -120,6 +121,8 @@ type
     procedure FreedReport_LeavesThePages;
     procedure Export_WritesThePages;
     procedure Language_ChangesTheHints;
+    procedure Stamp_LooksPressed;
+    procedure ShowOn_IsKeptByThePainter;
     procedure WithoutTheBar_AllIsPages;
     procedure Stream_KeepsTheProperties;
     procedure Links_AreToldToTheApplication;
@@ -1323,6 +1326,88 @@ begin
     TLang.Instance.Change('ko');
     TLang.Instance.RemoveFolder(Folder);
   end;
+end;
+
+{ the pages of a template, one drawn at ADpi }
+function DrawnPage(const ATemplate, AFileName: string; ADpi: Integer; AOutput: TReportOutput): Cardinal;
+begin
+  var Report := autofree TReport.Create(nil);
+  Report.Template.Text := ATemplate.Replace('''', '"');
+  var Pages := autofree Report.Prepare;
+  if Pages.Warnings.Count > 0 then
+    raise Exception.Create(Pages.Warnings.Text);
+  var Painter := autofree TReportPainter.Create(Pages);
+  var PerMm := 96 / 25.4;
+  var Canvas := autofree TD2DBitmapCanvas.Create(Round(Pages[0].Width / 25.4 * ADpi), Round(Pages[0].Height / 25.4 * ADpi),
+    ADpi);
+  Canvas.BeginDraw;
+  Canvas.FillRect(RectF(0, 0, Pages[0].Width * PerMm + 1, Pages[0].Height * PerMm + 1), TColorArgb.FromRGB(255, 255, 255));
+  Painter.Paint(Canvas, Pages[0], TPointF.Create(0, 0), PerMm, AOutput);
+  Canvas.EndDraw;
+  if AFileName <> '' then
+  begin
+    Canvas.SaveToPng(ChangeFileExt(AFileName, '.png'));
+    TReportPdf.SaveToFile(Pages, ChangeFileExt(AFileName, '.pdf'));
+  end;
+  { the middle of the page }
+  Result := Canvas.SnapshotPixel(Round(Pages[0].Width / 50.8 * ADpi), Round(Pages[0].Height / 50.8 * ADpi));
+end;
+
+procedure TReportViewerTests.Stamp_LooksPressed;
+const
+  Sheet = '{''report'':1,''paper'':''custom'',''paperWidth'':150,''paperHeight'':100,''bands'':[{''type'':''title'',''height'':78,' +
+    '''items'':[{''type'':''text'',''name'':''a'',''left'':5,''top'':8,''width'':60,''height'':8,''fontSize'':13,''text'':''대표이사  홍 길 동 (인)''},' +
+    '{''type'':''stamp'',''left'':44,''top'':3,''width'':15,''height'':15,''text'':''홍길동'',''over'':''a''},' +
+    '{''type'':''text'',''left'':5,''top'':32,''width'':60,''height'':8,''fontSize'':13,''text'':''담당자  남궁민수''},' +
+    '{''type'':''stamp'',''kind'':''oval'',''left'':37,''top'':26,''width'':11,''height'':16,''text'':''남궁민수'',''wear'':70},' +
+    '{''type'':''text'',''left'':5,''top'':58,''width'':60,''height'':8,''fontSize'':14,''bold'':true,''text'':''한빛산업협회장''},' +
+    '{''type'':''stamp'',''kind'':''square'',''left'':34,''top'':48,''width'':24,''height'':24,''text'':''한빛산업협회장''},' +
+    '{''type'':''text'',''left'':70,''top'':14,''width'':60,''height'':8,''fontSize'':14,''bold'':true,''text'':''주식회사 한빛상사''},' +
+    '{''type'':''stamp'',''kind'':''company'',''left'':98,''top'':3,''width'':28,''height'':28,''text'':''주식회사 한빛상사''},' +
+    '{''type'':''text'',''left'':70,''top'':55,''width'':60,''height'':8,''fontSize'':14,''text'':''인감 그대로 Lumi Inc.''},' +
+    '{''type'':''stamp'',''left'':100,''top'':46,''width'':26,''height'':26,''text'':''이순신'',''tilt'':0,''wear'':0}]}]}';
+begin
+  var Folder := GetEnvironmentVariable('LUMI_REPORT_SHOTS');
+  DrawnPage(Sheet, if Folder = '' then '' else TPath.Combine(Folder, 'stamps'), 300, roPrint);
+
+  DrawnPage(Sheet, if Folder = '' then '' else TPath.Combine(Folder, 'stamps-screen'), 120, roPreview);
+
+  { a scan on paper that is not quite white: the paper is taken out, the ink is not }
+  var Scan := autofree TBitmap.Create;
+  Scan.SetSize(200, 200);
+  Scan.Canvas.Brush.Color := TColor($E8F0F2);
+  Scan.Canvas.FillRect(Rect(0, 0, 200, 200));
+  Scan.Canvas.Pen.Color := TColor($2030C0);
+  Scan.Canvas.Pen.Width := 14;
+  Scan.Canvas.Ellipse(20, 20, 180, 180);
+  var Stream := autofree TBytesStream.Create;
+  Scan.SaveToStream(Stream);
+  var Scanned := '{''report'':1,''paper'':''custom'',''paperWidth'':40,''paperHeight'':40,''bands'':[{''type'':''background'',' +
+    '''height'':40,''items'':[{''type'':''shape'',''width'':40,''height'':40,''fill'':''#A0C0FF''},{''type'':''stamp'',''left'':%d,' +
+    '''width'':40,''height'':40,''tilt'':0,''wear'':0,''data'':''' + ReportBytesToText(Copy(Stream.Bytes, 0, Stream.Size)) + '''}]}]}';
+  Chk.AreEqual(Integer($A0C0FF), Integer(DrawnPage(Format(Scanned, [0]), if Folder = '' then '' else
+    TPath.Combine(Folder, 'stamp-scan'), 96, roPrint) and $FFFFFF), 'inside the ring there is the page');
+  var OnRing := DrawnPage(Format(Scanned, [16]), '', 96, roPrint);
+  Chk.IsTrue(((OnRing shr 16) and $FF > 150) and (OnRing and $FF < 130), 'and on it the ink: ' + IntToHex(OnRing, 8));
+
+  { black under the ink stays darker than the ink alone, and neither is the paper }
+  var Page := '{''report'':1,''paper'':''custom'',''paperWidth'':40,''paperHeight'':40,''bands'':[{''type'':''background'',''height'':40,' +
+    '''items'':[%s{''type'':''stamp'',''kind'':''square'',''left'':-20,''top'':-20,''width'':80,''height'':80,''text'':''-'',''tilt'':0,''wear'':0}]}]}';
+  var Black := '{''type'':''shape'',''width'':40,''height'':40,''fill'':''#000000''},';
+  var OnPaper := DrawnPage(Page.Replace('%s', ''), '', 96, roPrint);
+  var OnBlack := DrawnPage(Page.Replace('%s', Black), '', 96, roPrint);
+  Chk.IsTrue((OnPaper shr 16) and $FF > 170, 'red: ' + IntToHex(OnPaper, 8));
+  Chk.IsTrue((OnPaper shr 8) and $FF < 90, 'not pink: ' + IntToHex(OnPaper, 8));
+  Chk.IsTrue((OnBlack shr 16) and $FF < (OnPaper shr 16) and $FF, 'what is under it shows: ' + IntToHex(OnBlack, 8));
+end;
+
+procedure TReportViewerTests.ShowOn_IsKeptByThePainter;
+const
+  Page = '{''report'':1,''paper'':''custom'',''paperWidth'':40,''paperHeight'':40,''bands'':[{''type'':''background'',''height'':40,' +
+    '''items'':[{''type'':''shape'',''width'':40,''height'':40,''fill'':''#0000FF'',''showOn'':[''preview'']}]}]}';
+begin
+  Chk.AreEqual(Integer($0000FF), Integer(DrawnPage(Page, '', 96, roPreview) and $FFFFFF), 'on the screen');
+  Chk.AreEqual(Integer($FFFFFF), Integer(DrawnPage(Page, '', 96, roPrint) and $FFFFFF), 'not on paper');
 end;
 
 procedure TReportViewerTests.WithoutTheBar_AllIsPages;

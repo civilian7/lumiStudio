@@ -1435,6 +1435,248 @@ begin
   end;
 end;
 
+var
+  Pressed: TReportStampData;
+  PressedCount: Integer;
+
+function KeepStamp(const AStamp: TReportStampData): TBytes;
+begin
+  Pressed := AStamp;
+  Inc(PressedCount);
+  Result := KeepChart(Default(TReportChartData));
+end;
+
+{ where a seal goes and what is on it; how it looks is the screen tests' }
+procedure CheckStamp;
+const
+  Names = '{''type'':''data'',''table'':''t'',''height'':10,''items'':[{''type'':''text'',''name'':''signer'',''width'':60,' +
+    '''height'':8,''text'':''[n] (인)''},{''type'':''stamp'',''left'':20,''width'':8,''height'':8,''text'':''[n]''%s}]}';
+
+  { from the end of each row's text to the seal's middle }
+  function Distances(APages: TReportPages): string;
+  begin
+    Result := '';
+    for var I := 0 to APages[0].Marks.Count - 1 do
+      if APages[0].Marks[I].Kind = rmImage then
+      begin
+        var TextRight: Double := 0;
+        for var Mark in APages[0].Marks do
+          if (Mark.Kind = rmText) and (Abs(Mark.Bounds.Top - APages[0].Marks[I].Bounds.Top - 4.8) < 5) then
+            TextRight := Max(TextRight, Mark.Bounds.Right);
+        Result := Result + FormatFloat('0.0', APages[0].Marks[I].Bounds.Left + APages[0].Marks[I].Bounds.Width / 2 -
+          TextRight) + ';';
+      end;
+  end;
+
+begin
+  ReportStampDrawer := nil;
+  var Rows := '{''t'':[{''n'':''김솔''},{''n'':''주식회사 한빛상사''},{''n'':''김솔''}]}';
+  var Pages := Run(Paper(8, Format(Names, [''])), Rows);
+  CheckText('a seal without its library', IntToStr(Pages.Warnings.Count), '1');
+  Pages.Free;
+
+  ReportStampDrawer := KeepStamp;
+  try
+    PressedCount := 0;
+    Pages := Run(Paper(8, Format(Names, [',''over'':''signer'''])), Rows);
+    CheckText('one drawing for a name', IntToStr(PressedCount), '2');
+    CheckText('its letters', Pressed.Text, '주식회사 한빛상사');
+    var Each := Distances(Pages).Split([';']);
+    Check('as far from the end of each name', (Length(Each) = 4) and (Each[0] = Each[1]) and (Each[1] = Each[2]),
+      string.Join(' ', Each));
+    Pages.Free;
+
+    Pages := Run(Paper(8, Format(Names, [''])), Rows);
+    Each := Distances(Pages).Split([';']);
+    Check('else where it was put', Each[0] <> Each[1], string.Join(' ', Each));
+    Pages.Free;
+
+    PressedCount := 0;
+    Run(Paper(8, Format(Names, [''])), '{''t'':[{''n'':''''}]}').Free;
+    CheckText('no name, no seal', IntToStr(PressedCount), '0');
+  finally
+    ReportStampDrawer := nil;
+  end;
+
+  var Failed := '';
+  try
+    Run(Paper(8, Format(Names, [',''over'':''nobody'''])), Rows).Free;
+  except
+    on Error: Exception do
+      Failed := Error.Message;
+  end;
+  Check('a text that is not there is said', Failed.Contains('nobody'), Failed);
+end;
+
+{ for the screen, for paper, for a file }
+procedure CheckHtml;
+
+  function Html(const AText: string; const AMore: string = ''; AWidth: Integer = 100): string;
+  begin
+    Result := Paper(12, Format('{''type'':''title'',''height'':10,''items'':[{''type'':''html'',''name'':''h'',' +
+      '''width'':%d,''height'':6,''canGrow'':true%s,''text'':''%s''}]}', [AWidth, AMore, AText]));
+  end;
+
+  function Texts(APages: TReportPages): string;
+  begin
+    Result := '';
+    for var Mark in APages[0].Marks do
+      if Mark.Kind = rmText then
+        Result := Result + (if Result = '' then '' else '|') + Mark.Text;
+  end;
+
+  function MarkOf(APages: TReportPages; const AText: string): TReportMark;
+  begin
+    for var Mark in APages[0].Marks do
+      if (Mark.Kind = rmText) and (Mark.Text = AText) then
+        Exit(Mark);
+    raise Exception.Create('no text: ' + AText + ' in ' + Texts(APages));
+  end;
+
+const
+  Data = '{''t'':{''name'':''<b>A&B</b>'',''n'':1200}}';
+begin
+  { looks }
+  var Pages := autofree Run(Html('plain <b>bold <i>both</i></b> <u>under</u> <s>gone</s> <font color=#FF0000 size=18pt>red</font>' +
+    ' <span style=background-color:yellow;font-size:120%%>lit</span> x<sup>2</sup>y<sub>1</sub>').Replace('%%', '%'), '{}');
+  Check('bold', MarkOf(Pages, 'bold ').Face.Bold and not MarkOf(Pages, 'bold ').Face.Italic);
+  Check('in one another', MarkOf(Pages, 'both').Face.Bold and MarkOf(Pages, 'both').Face.Italic);
+  Check('ended', not MarkOf(Pages, 'plain ').Face.Bold);
+  Check('underlined', MarkOf(Pages, 'under').Underline and not MarkOf(Pages, 'plain ').Underline);
+  Check('struck out', MarkOf(Pages, 'gone').Strikeout);
+  Check('a colour', MarkOf(Pages, 'red').Color = $FFFF0000);
+  Check('a size', SameValue(MarkOf(Pages, 'red').FontSize, 18, 0.001));
+  Check('part of the size', SameValue(MarkOf(Pages, 'lit').FontSize, 12, 0.01), FloatToStr(MarkOf(Pages, 'lit').FontSize));
+  Check('on one baseline', SameValue(MarkOf(Pages, 'red').Bounds.Top, MarkOf(Pages, 'plain ').Bounds.Top, 0.001));
+  Check('raised and lowered', (MarkOf(Pages, '2').Bounds.Top < MarkOf(Pages, 'red').Bounds.Top) and
+    (MarkOf(Pages, '1').Bounds.Top > MarkOf(Pages, 'red').Bounds.Top));
+  var IsLit := False;
+  for var Mark in Pages[0].Marks do
+    IsLit := IsLit or (Mark.Kind = rmFill) and (Mark.Fill = $FFFFFF00) and
+      SameValue(Mark.Bounds.Left, MarkOf(Pages, 'lit').Bounds.Left, 0.001);
+  Check('a ground behind the letters', IsLit);
+
+  { values are text, not tags }
+  var Values := autofree Run(Html('<b>[t.name]</b> [t.n|#,##0]'), Data);
+  CheckText('a value with tags as it is', Texts(Values).Replace('| ', ' '), '<b>A&B</b> 1,200');
+  var Tagged := autofree Run(Html('[t.name]', ',''tagsInData'':true'), Data);
+  CheckText('unless they are asked for', Texts(Tagged), 'A&B');
+  Check('then it is bold', MarkOf(Tagged, 'A&B').Face.Bold);
+  var Plain := autofree Run(Html('1 < 2 &amp; 3 &gt; 2 &#44032; &nosuch; <x>kept</x>'), '{}');
+  CheckText('what is no tag', Texts(Plain).Replace('|', ''), '1 < 2 & 3 > 2 가 &nosuch; kept');
+
+  { lines, lists, places across }
+  var Lines := autofree Run(Html('one<br>two\nthree<ul>\n<li>a</li>\n<li>b</li></ul><ol><li>c<li>d</ol><p align=center>mid</p>' +
+    '<hr>end'), '{}');
+  CheckText('lines', Texts(Lines), 'one|two|three|'#$2022'|a|'#$2022'|b|1.|c|2.|d|mid|end');
+  Check('a line each', (MarkOf(Lines, 'one').Bounds.Top < MarkOf(Lines, 'two').Bounds.Top) and
+    (MarkOf(Lines, 'three').Bounds.Top < MarkOf(Lines, 'a').Bounds.Top));
+  Check('a list further in', MarkOf(Lines, 'a').Bounds.Left > MarkOf(Lines, 'one').Bounds.Left + 2);
+  var Middle := MarkOf(Lines, 'mid');
+  Check('in the middle', SameValue(Middle.Bounds.Left + Middle.Bounds.Width / 2, 60, 0.05));
+  Check('a gap around a paragraph', Middle.Bounds.Top - MarkOf(Lines, 'd').Bounds.Top > 1.2 * (MarkOf(Lines, 'two').Bounds.Top -
+    MarkOf(Lines, 'one').Bounds.Top));
+
+  { broken at the width, whatever the looks }
+  var Broken := autofree Run(Html('aaaa <b>bbbb</b> cccc <i>dddd</i> eeee ffff gggg hhhh', '', 30), '{}');
+  var IsWithin := True;
+  var LastTop: Double := 0;
+  for var Mark in Broken[0].Marks do
+    if Mark.Kind = rmText then
+    begin
+      IsWithin := IsWithin and (Mark.Bounds.Left + Mark.Bounds.Width < 40.1);
+      LastTop := Mark.Bounds.Top;
+    end;
+  Check('broken', IsWithin and (MarkOf(Broken, 'aaaa ').Bounds.Top < LastTop), Texts(Broken));
+
+  { a link, a workbook with the looks, and unknown tags told }
+  var Linked := autofree Run(Html('see <a href=https://example.com>here</a> <b>now</b>'), '{}');
+  Check('a link', (Linked[0].Links.Count = 1) and (Linked[0].Links[0].Target = 'https://example.com') and
+    SameValue(Linked[0].Links[0].Bounds.Left, MarkOf(Linked, 'here').Bounds.Left, 0.001));
+  var IsKept := False;
+  for var Mark in Linked[0].Marks do
+    if (Mark.Kind = rmCell) and (Mark.Cell <> nil) then
+      IsKept := (Mark.Cell[0].Text = 'see here now') and (Length(Mark.Cell[0].Parts) = 4) and Mark.Cell[0].Parts[3].Bold;
+  Check('a cell without tags, its looks beside it', IsKept);
+  if OutputFolder <> '' then
+    TReportExcel.SaveToFile(Pages, TPath.Combine(OutputFolder, 'html.xlsx'));
+
+  var Document := autofree TReportDocument.Create;
+  Document.LoadFromText(Html('<blink>a</blink> [IIF(1 < 2, `<q>`, ``)]').Replace('''', '"').Replace('`', ''''));
+  var Issues := autofree TReportIssues.Create;
+  Document.Validate(Issues, nil);
+  Check('an unknown tag is told', Issues.ToText.Contains('<blink>') and not Issues.ToText.Contains('<q>') and not Issues.HasErrors,
+    Issues.ToText);
+  Check('written as html', Document.ToText.Contains('"html"'));
+
+  { a font as one thing is a view: the template has its parts }
+  var Styled := Document.Bands[0].Items[0];
+  Styled.Font.Bold := True;
+  Styled.Font.Size := 14;
+  Check('a font writes through', Styled.Bold and SameValue(Styled.FontSize, 14) and Document.ToText.Contains('"fontSize"') and
+    not Document.ToText.Contains('"font"') and not Document.ToXml.Contains('font=') , Document.ToText);
+end;
+
+procedure CheckShowOn;
+
+  function CountOf(APages: TReportPages; AOutput: TReportOutput): Integer;
+  begin
+    Result := 0;
+    for var Page in APages.Pages do
+      for var Mark in Page.Marks do
+        if not (AOutput in Mark.HiddenOn) then
+          Inc(Result);
+  end;
+
+const
+  Picture = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+begin
+  var Pages := Run(Paper(8, '{''type'':''title'',''height'':40,''items'':[' +
+    '{''type'':''text'',''width'':40,''height'':6,''text'':''everywhere''},' +
+    '{''type'':''text'',''top'':8,''width'':40,''height'':6,''text'':''screen'',''showOn'':[''preview''],''target'':''https://example.com''},' +
+    '{''type'':''table'',''top'':16,''width'':40,''showOn'':[''print'',''export''],''columns'':[40],''rows'':[{''height'':6,' +
+    '''frame'':''all'',''cells'':[''paper'']}]},' +
+    '{''type'':''image'',''top'':24,''width'':10,''height'':10,''showOn'':[''preview'',''print''],''data'':''' + Picture + '''}]}'), '{}');
+  var Stream := TMemoryStream.Create;
+  try
+    Check('less on paper than there is', CountOf(Pages, roPrint) < Pages[0].Marks.Count);
+    for var Mark in Pages[0].Marks do
+      if Mark.Kind = rmText then
+      begin
+        Check(Mark.Text + ' on the screen', (roPreview in Mark.HiddenOn) = (Mark.Text = 'paper'));
+        Check(Mark.Text + ' on paper', (roPrint in Mark.HiddenOn) = (Mark.Text = 'screen'));
+      end
+      else if Mark.Kind in [rmLine, rmFrame] then
+        Check('a cell`s frame too', roPreview in Mark.HiddenOn);
+
+    TReportPdf.SaveToStream(Pages, Stream);
+    var Bytes: TBytes;
+    SetLength(Bytes, Stream.Size);
+    Stream.Position := 0;
+    Stream.ReadBuffer(Bytes[0], Length(Bytes));
+    var Written := TEncoding.ANSI.GetString(Bytes);
+    Check('a picture not for a file is not in it', not Written.Contains('/Subtype/Image'));
+    Check('nor a link', not Written.Contains('example.com'));
+
+    { what is on all of them is not written; the rest is, and read again }
+    var Document := TReportDocument.Create;
+    try
+      Document.LoadFromText('{"report":1,"bands":[{"type":"title","height":9,"items":[{"type":"text","text":"a"},' +
+        '{"type":"text","text":"b","showOn":["print"]}]}]}');
+      var Text := Document.ToText;
+      Check('written where it says something', Text.Contains('showOn') and (Text.IndexOf('showOn') = Text.LastIndexOf('showOn')),
+        Text);
+      Document.LoadFromText(Text);
+      Check('and read', Document.Bands[0].Items[1].ShowOn = [roPrint]);
+    finally
+      Document.Free;
+    end;
+  finally
+    Stream.Free;
+    Pages.Free;
+  end;
+end;
+
 { where the groups begin }
 procedure CheckOutline;
 
@@ -1897,6 +2139,9 @@ begin
   Section('table', CheckTable);
   Section('table edits', CheckTableEdits);
   Section('chart', CheckChart);
+  Section('stamp', CheckStamp);
+  Section('show on', CheckShowOn);
+  Section('html', CheckHtml);
   Section('outline', CheckOutline);
   Section('links', CheckLinks);
   Section('cover', CheckCover);

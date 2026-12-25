@@ -28,6 +28,17 @@ type
   { why it is on this page: a file without pages leaves out what only a page needs again }
   TReportMarkRole = (mrContent, mrPageHeader, mrPageFooter, mrRepeated, mrBackground);
 
+  { a part of a cell's text with a look of its own }
+  TReportCellPart = record
+    Text: string;
+    FontName: string;
+    FontSize: Double;
+    Bold, Italic, Underline, Strikeout: Boolean;
+    Color: TReportColor;
+    { 1 above the line, -1 below it }
+    Rise: Integer;
+  end;
+
   TReportCell = record
     { as printed }
     Text: string;
@@ -45,6 +56,8 @@ type
     VertAlign: TReportVertAlign;
     Wrap: Boolean;
     Angle: Double;
+    { nil: the text has one look }
+    Parts: TArray<TReportCellPart>;
   end;
 
   TReportMark = record
@@ -81,6 +94,8 @@ type
     Cell: TArray<TReportCell>;
     Role: TReportMarkRole;
 
+    { where it is not drawn }
+    HiddenOn: TReportOutputs;
     { which item it came from, to compare alone - the template may be gone; 0: a band's own }
     Source: NativeUInt;
   end;
@@ -89,6 +104,7 @@ type
   TReportLink = record
     Bounds: TReportRect;
     Target: string;
+    HiddenOn: TReportOutputs;
     { it names a page of the web or a mail address: a PDF can open it }
     function IsAddress: Boolean;
   end;
@@ -104,7 +120,7 @@ type
     destructor Destroy; override;
     { the texts in reading order (top to bottom, left to right), a line each: for a test and a search }
     function ToText: string;
-    { what is pressed at a place in millimetres; the innermost: a cell before its table. False: nothing }
+    { what is pressed at a place in millimetres on the screen; the innermost: a cell before its table. False: nothing }
     function LinkAt(ALeft, ATop: Double; out ALink: TReportLink): Boolean;
     property Marks: TList<TReportMark> read FMarks;
     property Links: TList<TReportLink> read FLinks;
@@ -213,8 +229,8 @@ begin
   for var I := FLinks.Count - 1 downto 0 do
   begin
     ALink := FLinks[I];
-    if (ALeft >= ALink.Bounds.Left) and (ALeft < ALink.Bounds.Right) and (ATop >= ALink.Bounds.Top) and
-      (ATop < ALink.Bounds.Bottom) then
+    if not (roPreview in ALink.HiddenOn) and (ALeft >= ALink.Bounds.Left) and (ALeft < ALink.Bounds.Right) and
+      (ATop >= ALink.Bounds.Top) and (ATop < ALink.Bounds.Bottom) then
       Exit(True);
   end;
   ALink := Default(TReportLink);

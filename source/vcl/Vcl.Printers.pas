@@ -218,8 +218,13 @@ type
     procedure Draw(ACanvas: TCanvasBase; const ARect: TRectF);
   end;
 
+  /// <summary>쪽을 어디에 쓰는가 — 종이, 미리보기 화면, 파일.</summary>
+  TPrintPurpose = (ppPrint, ppPreview, ppExport);
+
   /// <summary>한 페이지를 그리는 데 필요한 정보. 좌표는 96DPI 논리 단위다.</summary>
   TPrintPageInfo = record
+    /// <summary>쪽을 어디에 쓰는가. 미리보기 창과 파일 내보내기가 채우고, 그 밖에는 인쇄다.</summary>
+    Purpose: TPrintPurpose;
     /// <summary>1부터 시작하는 페이지 번호.</summary>
     PageIndex: Integer;
     /// <summary>전체 페이지 수. <c>PreparePrint</c> 가 돌려준 값이 채워진다.</summary>

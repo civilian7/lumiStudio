@@ -41,7 +41,9 @@ type
     constructor Create(APages: TReportPages);
     destructor Destroy; override;
     { the paper's corner at AOrigin; APerMm: the canvas' units in a millimetre }
-    procedure Paint(ACanvas: TCanvasBase; APage: TReportPage; const AOrigin: TPointF; APerMm: Double);
+    { AOutput: what is not for it is left out }
+    procedure Paint(ACanvas: TCanvasBase; APage: TReportPage; const AOrigin: TPointF; APerMm: Double;
+      AOutput: TReportOutput = roPreview);
     property Pages: TReportPages read FPages;
   end;
 
@@ -187,6 +189,8 @@ uses
   Reporting.Barcode,
   { draws the charts }
   Vcl.Report.Chart,
+  { and the seals }
+  Vcl.Report.Stamp,
   Reporting.Pdf;
 {$ENDREGION}
 
@@ -217,14 +221,16 @@ begin
   inherited;
 end;
 
-procedure TReportPainter.Paint(ACanvas: TCanvasBase; APage: TReportPage; const AOrigin: TPointF; APerMm: Double);
+procedure TReportPainter.Paint(ACanvas: TCanvasBase; APage: TReportPage; const AOrigin: TPointF; APerMm: Double;
+  AOutput: TReportOutput);
 begin
   { everything below is in millimetres }
   ACanvas.TranslateBy(AOrigin.X, AOrigin.Y);
   ACanvas.ScaleBy(APerMm, APerMm);
   try
     for var Mark in APage.Marks do
-      PaintMark(ACanvas, Mark);
+      if not (AOutput in Mark.HiddenOn) then
+        PaintMark(ACanvas, Mark);
   finally
     ACanvas.PopTransform;
     ACanvas.PopTransform;
@@ -524,7 +530,8 @@ begin
   var Scale := Min(PaperWidth / Page.Width, PaperHeight / Page.Height);
   if Scale > 0.99 then
     Scale := 1;
-  FPainter.Paint(ACanvas, Page, Origin, UnitsPerMm * Scale);
+  FPainter.Paint(ACanvas, Page, Origin, UnitsPerMm * Scale, if APage.Purpose = ppPreview then roPreview else
+    if APage.Purpose = ppExport then roExport else roPrint);
 end;
 
 function ReportPrintable(APages: TReportPages): IPrintable;
