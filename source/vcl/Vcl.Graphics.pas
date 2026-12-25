@@ -1407,6 +1407,8 @@ begin
     Rebuild;
     if (FBits <> nil) and (Other.FBits <> nil) then
       Move(Other.FBits^, FBits^, Stride * FHeight);
+    { as Delphi's: Button.Glyph.Assign(Bitmap) tells the button, which draws again }
+    Changed(Self);
   end
   else if Source = nil then
     SetSize(0, 0)
@@ -1455,6 +1457,7 @@ begin
   else
     for var Row := 0 to FHeight - 1 do
       AStream.ReadBuffer(GetScanLine(Row)^, Stride);
+  Changed(Self);
 end;
 
 procedure TBitmap.SaveToStream(AStream: TStream);

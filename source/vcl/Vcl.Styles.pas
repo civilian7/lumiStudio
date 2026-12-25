@@ -195,11 +195,14 @@ implementation
 const
   DefaultSheet =
     ':root {' + LineEnding +
-    '  --accent: AccentColor;' + LineEnding +
-    '  --text: light-dark(#202020, #f3f3f3); --muted: light-dark(#a0a0a0, #7c7c7c);' + LineEnding +
-    '  --border: light-dark(#c8c8c8, #474747); --window: light-dark(#ffffff, #2b2b2b);' + LineEnding +
-    '  --face: light-dark(#f3f3f3, #202020); --control: light-dark(#fdfdfd, #2d2d2d);' + LineEnding +
-    '  --control-hover: light-dark(#f0f6fc, #383838); --control-active: light-dark(#dcebfa, #444444);' + LineEnding +
+    { Office's (Fluent 2) colors. The accent is Office's blue, not Windows' accent color: a strong system accent
+      made every primary button, selection and focus border as loud as the user's wallpaper color. An application
+      that wants the system's writes --accent: AccentColor in its own sheet. }
+    '  --accent: light-dark(#0f6cbd, #2675c9);' + LineEnding +
+    '  --text: light-dark(#242424, #f5f5f5); --muted: light-dark(#a6a6a6, #7c7c7c);' + LineEnding +
+    '  --border: light-dark(#d1d1d1, #525252); --window: light-dark(#ffffff, #292929);' + LineEnding +
+    '  --face: light-dark(#f5f5f5, #1f1f1f); --control: light-dark(#ffffff, #2e2e2e);' + LineEnding +
+    '  --control-hover: light-dark(#f5f5f5, #3d3d3d); --control-active: light-dark(#e0e0e0, #1f1f1f);' + LineEnding +
     '  background-color: var(--face); color: var(--text);' + LineEnding +
     '  font-family: "Malgun Gothic", "Segoe UI"; font-size: 13px;' + LineEnding +
     '}' + LineEnding +
@@ -232,7 +235,7 @@ const
     'Grid { background-color: var(--window); border: 1px solid var(--border); }' + LineEnding +
     'Grid::header { background-color: light-dark(#f5f5f5, #262626); font-weight: bold; border-color: var(--border); }' + LineEnding +
     'Grid::gridline { border-color: light-dark(#ececec, #333333); }' + LineEnding +
-    'Grid::row-selected { background-color: light-dark(#e8f1fb, #1d3552); }' + LineEnding +
+    'Grid::row-selected { background-color: light-dark(#ebf3fc, #0c3b5e); }' + LineEnding +
     'Grid::row-modified { background-color: light-dark(#fff8e6, #3b331f); }' + LineEnding +
     'Grid::indicator { color: var(--accent); }' + LineEnding +
     'Grid::indicator-modified { color: light-dark(#b07000, #e2a33a); font-weight: bold; }' + LineEnding +

@@ -61,6 +61,9 @@ type
 
   /// <summary>로그 뷰어의 열.</summary>
   TLogColumn = (lcDate, lcTimestamp, lcLevel, lcSource, lcTag, lcMessage);
+
+  /// <summary>뷰어 안의 한 점이 놓인 자리(<c>TLogViewer.HitTest</c>).</summary>
+  TLogHitArea = (lhNone, lhHeader, lhRow, lhScrollBar);
   /// <summary>열에 일이 있었을 때(너비를 끌어 바꿨다).</summary>
   /// <summary>가상 모드: 줄 하나의 내용을 묻습니다. <c>AIndex</c> 는 0..VirtualCount-1, 오래된 것이 0 입니다.</summary>
   TLogGetEntryEvent = procedure(ASender: TObject; AIndex: Integer; var AEntry: TLogEntry) of object;
@@ -637,6 +640,11 @@ type
     /// <summary>현재 필터를 통과해 <b>화면에 보이는</b> 항목 수.</summary>
     property FilteredCount: Integer read GetFilteredCount;
     /// <summary>선택 구간의 시작 행(필터 적용 후 기준). 선택이 없으면 -1.</summary>
+    /// <summary>뷰어 좌표의 한 점이 머리글·줄·스크롤 막대 중 어디인지 알려 줍니다.</summary>
+    /// <param name="ARow">줄이면 그 줄(<c>SelectedStart</c> 와 같은 화면 줄 번호), 아니면 -1</param>
+    /// <param name="AColumn">머리글이나 줄이면 그 열(열 밖이면 <c>lcMessage</c>)</param>
+    /// <remarks>앱이 만든 문맥 메뉴가 "누른 줄"을 알 때 씁니다. 마지막 줄 아래 빈 자리는 <c>lhNone</c> 입니다.</remarks>
+    function HitTest(AX, AY: Integer; out ARow: Integer; out AColumn: TLogColumn): TLogHitArea;
     property SelectedStart: Integer read FSelStart;
     /// <summary>선택 구간의 끝 행(필터 적용 후 기준). 선택이 없으면 -1.</summary>
     property SelectedEnd: Integer read FSelEnd;
@@ -2685,6 +2693,58 @@ begin
   end;
 end;
 
+function TLogViewer.HitTest(AX, AY: Integer; out ARow: Integer; out AColumn: TLogColumn): TLogHitArea;
+begin
+  ARow := -1;
+  AColumn := lcMessage;
+
+  if (AX < 0) or (AY < 0) or (AX >= ClientWidth) or (AY >= ClientHeight) then
+  begin
+    Exit(lhNone);
+  end;
+
+  if AX >= ScrollBarHitLeft then
+  begin
+    Exit(lhScrollBar);
+  end;
+
+  for var LColumn := Low(TLogColumn) to High(TLogColumn) do
+  begin
+    var LRect := HeaderColumnRect(LColumn);
+
+    if (LRect.Right > LRect.Left) and (AX >= LRect.Left) and (AX < LRect.Right) then
+    begin
+      AColumn := LColumn;
+      Break;
+    end;
+  end;
+
+  if FShowHeader and (AY < FHeaderHeight) then
+  begin
+    Exit(lhHeader);
+  end;
+
+  FLock.Enter;
+  try
+    if FLineHeight <= 0 then
+    begin
+      Exit(lhNone);
+    end;
+
+    var LRow := FTopIndex + (AY - FHeaderHeight) div FLineHeight;
+
+    if (LRow < 0) or (LRow >= RowCount) then
+    begin
+      Exit(lhNone);
+    end;
+
+    ARow := LRow;
+    Result := lhRow;
+  finally
+    FLock.Leave;
+  end;
+end;
+
 function TLogViewer.IndexAtY(AY: Integer): Integer;
 begin
   FLock.Enter;
@@ -3149,6 +3209,33 @@ begin
     except
       on EInvalidOperation do;
     end;
+  end;
+
+  { 오른쪽 단추: 누른 줄이 선택 밖이면 그 줄을 고른다(안이면 그대로) — 문맥 메뉴가 누른 줄을 두고 나온다 }
+  if AButton = mbRight then
+  begin
+    var LRow: Integer;
+    var LColumn: TLogColumn;
+
+    if HitTest(AX, AY, LRow, LColumn) = lhRow then
+    begin
+      var LFirst := Min(FSelStart, FSelEnd);
+      var LLast := Max(FSelStart, FSelEnd);
+
+      if (FSelStart < 0) or (FSelEnd < 0) or (LRow < LFirst) or (LRow > LLast) then
+      begin
+        FSelStart := LRow;
+        FSelEnd := LRow;
+        Invalidate;
+
+        if Assigned(FOnSelectionChanged) then
+        begin
+          FOnSelectionChanged(Self);
+        end;
+      end;
+    end;
+
+    Exit;
   end;
 
   if AButton <> mbLeft then

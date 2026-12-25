@@ -5170,6 +5170,13 @@ begin
       LSheetColor := FTabs[AIndex].FilledColor;
     end;
 
+    { 주의: 채운 컨트롤이 없으면 시트가 실제로 칠하는 색이다 — 스타일의 탭 색(tab.active)이나 이 컨트롤의
+      바탕색을 쓰면, 부모 바탕을 따르는 시트(회색 대화상자) 위에서 탭만 흰 상자로 떠 보인다. }
+    if LSheetColor = clNone then
+    begin
+      LSheetColor := FTabs[AIndex].PaintedBgColor;
+    end;
+
     if FActiveTabColor <> clNone then
     begin
       LTabOverlay.Bg := FActiveTabColor;

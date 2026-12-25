@@ -257,6 +257,8 @@ type
       Called from any thread (UIA calls come from its own threads): read
       thread-safe properties only. The actions run on the UI thread. }
     function AutomationKind: TAutomationKind; virtual;
+    { whether the control's Hint is shown (a windowed control answers with its ShowHint) }
+    function HintShown: Boolean; virtual;
     { The accessible name: a caption, or empty. }
     function AutomationName: string; virtual;
     { A value (the Value pattern): False when the control has none. }
@@ -1317,6 +1319,7 @@ procedure TControl.FocusChanged(AFocused: Boolean); begin end;
 procedure TControl.Tick; begin end;
 
 function TControl.AutomationKind: TAutomationKind; begin Result := akCustom; end;
+function TControl.HintShown: Boolean; begin Result := False; end;
 function TControl.AutomationName: string; begin Result := ''; end;
 function TControl.AutomationValue(out AValue: string): Boolean; begin AValue := ''; Result := False; end;
 function TControl.AutomationReadOnly: Boolean; begin Result := True; end;
