@@ -4235,6 +4235,7 @@ Stock.Scene.SStockTipClose=종가
 Stock.Scene.SStockTipHigh=고가
 Stock.Scene.SStockTipLow=저가
 Stock.Scene.SStockTipOpen=시가
+Stock.Scene.SStockTrend=추세
 Vcl.StockChart.SStockChartName=주식 차트
 Vcl.StockChart.SStockLastBarFmt=%s 시가 %s, 고가 %s, 저가 %s, 종가 %s
 

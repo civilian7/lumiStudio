@@ -88,6 +88,10 @@ type
     procedure SetLogScale(AValue: Boolean);
     function GetShowVolume: Boolean;
     procedure SetShowVolume(AValue: Boolean);
+    function GetShowAutoTrends: Boolean;
+    procedure SetShowAutoTrends(AValue: Boolean);
+    function GetTrendParams: TStockLevelParams;
+    procedure SetTrendParams(const AValue: TStockLevelParams);
     function GetShowAutoLevels: Boolean;
     procedure SetShowAutoLevels(AValue: Boolean);
     function GetLevelParams: TStockLevelParams;
@@ -165,6 +169,11 @@ type
     /// <remarks>주의: 기본값(되돌림 3%)은 일봉에 맞춘 것이다. 분봉은 작게(0.3 안팎), 주봉·월봉은 크게 주지 않으면 선이 없거나
     ///   쏟아진다.</remarks>
     property LevelParams: TStockLevelParams read GetLevelParams write SetLevelParams;
+    /// <summary>지금 그리는 봉에서 찾은, 아직 뚫리지 않은 추세선(지지 하나, 저항 하나까지).</summary>
+    function AutoTrends: TArray<TStockTrendLine>;
+    /// <summary>추세선을 찾는 조건: 꺾였다고 보는 되돌림, 선에 닿았다고 보는 거리, 닿아야 하는 횟수, 볼 봉의 수.</summary>
+    /// <remarks>주의: 기본값(되돌림 3%)은 일봉에 맞춘 것이다. MaxCount 와 RangePercent 는 쓰지 않는다.</remarks>
+    property TrendParams: TStockLevelParams read GetTrendParams write SetTrendParams;
     /// <summary>봉 하나를 눈에 띄게 한다 — 알림이나 신호가 난 봉 따위. 테두리, 채움, 봉 위의 동그란 표, 봉을 두른 고리 가운데
     ///   하나로, 그대로 두거나 깜박이게 한다. 같은 봉에 같은 방법이 이미 있으면 그것을 바꾼다.</summary>
     /// <param name="ATime">봉의 시각. 더 긴 기간으로 묶어 보면 그 시각이 든 봉이다.</param>
@@ -282,6 +291,9 @@ type
     /// <summary>지지·저항선을 스스로 찾아 그릴지(기본 끔). 고점과 저점이 여러 번 닿은 가격대에 점선을 긋고 값과 닿은 횟수를
     ///   적는다. 조건은 LevelParams.</summary>
     property ShowAutoLevels: Boolean read GetShowAutoLevels write SetShowAutoLevels default False;
+    /// <summary>추세선을 스스로 찾아 그릴지(기본 끔). 저점끼리 이은 지지선과 고점끼리 이은 저항선 가운데 아직 뚫리지 않고 가장
+    ///   많이 닿은 것을 하나씩 긋는다. 조건은 TrendParams.</summary>
+    property ShowAutoTrends: Boolean read GetShowAutoTrends write SetShowAutoTrends default False;
     /// <summary>마우스가 봉 위에 있을 때 그 봉의 일시·시가·고가·저가·종가·등락·거래량을 상자로 보일지(기본 끔).</summary>
     /// <remarks>주의: 십자선(ShowCrosshair)이 켜져 있어야 보인다.</remarks>
     property ShowBarTip: Boolean read GetShowBarTip write SetShowBarTip default False;
@@ -1162,6 +1174,33 @@ procedure TStockChart.ClearOrderBook;
 begin
   FScene.ClearOrderBook;
   Invalidate;
+end;
+
+function TStockChart.GetShowAutoTrends: Boolean;
+begin
+  Result := FScene.ShowAutoTrends;
+end;
+
+procedure TStockChart.SetShowAutoTrends(AValue: Boolean);
+begin
+  FScene.ShowAutoTrends := AValue;
+  Changed;
+end;
+
+function TStockChart.GetTrendParams: TStockLevelParams;
+begin
+  Result := FScene.TrendParams;
+end;
+
+procedure TStockChart.SetTrendParams(const AValue: TStockLevelParams);
+begin
+  FScene.TrendParams := AValue;
+  Changed;
+end;
+
+function TStockChart.AutoTrends: TArray<TStockTrendLine>;
+begin
+  Result := FScene.AutoTrends;
 end;
 
 function TStockChart.GetShowAutoLevels: Boolean;

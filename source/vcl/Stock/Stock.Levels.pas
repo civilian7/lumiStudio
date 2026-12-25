@@ -39,6 +39,8 @@ type
     RangePercent: Double;
     /// <summary>되돌림 3%, 묶는 거리 0.8%, 세 번 이상, 여섯 개까지, 뒤의 250봉.</summary>
     class function Default: TStockLevelParams; static;
+    /// <summary>추세선의 기본 조건: 되돌림 3%, 선에서 0.5% 안이면 닿은 것, 세 번 이상, 뒤의 250봉.</summary>
+    class function TrendDefault: TStockLevelParams; static;
   end;
 
   /// <summary>지지선이나 저항선 하나.</summary>
@@ -53,6 +55,21 @@ type
     IsResistance: Boolean;
   end;
 
+  /// <summary>스스로 찾은 추세선 하나 — 저점끼리(지지)나 고점끼리(저항) 이은 곧은 선.</summary>
+  TStockTrendLine = record
+    /// <summary>고점을 이은 저항선인지. 아니면 저점을 이은 지지선이다.</summary>
+    IsResistance: Boolean;
+    /// <summary>선을 정한 두 점(봉의 번호와 값). 앞의 것이 먼저다.</summary>
+    Bar1, Bar2: Integer;
+    Price1, Price2: Double;
+    /// <summary>봉 하나에 값이 바뀌는 크기.</summary>
+    Slope: Double;
+    /// <summary>선에 닿은 꺾인 자리의 수(정한 두 점도 센다).</summary>
+    Touches: Integer;
+    /// <summary>그 봉에서의 선의 값.</summary>
+    function ValueAt(ABar: Integer): Double;
+  end;
+
   TStockLevels = class
   public
     /// <summary>꺾인 자리들: 고점에서 APercent 넘게 내리면 그 고점이, 저점에서 그만큼 오르면 그 저점이 굳는다.</summary>
@@ -61,6 +78,11 @@ type
     /// <summary>지지·저항선을 값이 낮은 것부터 낸다. 고점과 저점을 섞어 묶으므로, 뚫린 저항이 지지가 되어도 한 선이다.</summary>
     /// <remarks>굳은 자리만 쓴다 — 아직 가고 있는 마지막 흐름의 끝은 뺀다.</remarks>
     class function Find(ABars: TStockBars; const AParams: TStockLevelParams): TArray<TStockLevel>; static;
+    /// <summary>아직 뚫리지 않은 추세선을 지지와 저항에서 하나씩 낸다(없으면 빠진다, 지지가 먼저). 같은 쪽의 굳은 자리 가운데
+    ///   뒤의 여덟을 둘씩 이어 보고, 가장 많이 닿은 것을, 같으면 긴 것을, 또 같으면 늦은 것을 고른다.</summary>
+    /// <remarks>첫 점 뒤의 봉 가운데 하나라도 저가가 지지선 아래로, 고가가 저항선 위로 TolerancePercent 넘게 나갔으면 뚫린
+    ///   것이다. MaxCount 와 RangePercent 는 쓰지 않는다.</remarks>
+    class function Trends(ABars: TStockBars; const AParams: TStockLevelParams): TArray<TStockTrendLine>; static;
   end;
 
 implementation
@@ -73,6 +95,118 @@ begin
   Result.MaxCount := 6;
   Result.Lookback := 250;
   Result.RangePercent := 0;
+end;
+
+class function TStockLevelParams.TrendDefault: TStockLevelParams;
+begin
+  Result := Default;
+  Result.TolerancePercent := 0.5;
+end;
+
+function TStockTrendLine.ValueAt(ABar: Integer): Double;
+begin
+  Result := Price1 + Slope * (ABar - Bar1);
+end;
+
+class function TStockLevels.Trends(ABars: TStockBars; const AParams: TStockLevelParams): TArray<TStockTrendLine>;
+const
+  { 같은 쪽에서 이어 보는 자리의 수(뒤에서부터) }
+  CANDIDATES = 8;
+begin
+  Result := nil;
+  var LCount := ABars.Count;
+  var LFrom := if AParams.Lookback > 0 then Max(0, LCount - AParams.Lookback) else 0;
+  if LCount - LFrom < 3 then
+  begin
+    Exit;
+  end;
+
+  var LPivots := Pivots(ABars, LFrom, AParams.SwingPercent);
+  var LNear := AParams.TolerancePercent / 100;
+  var LNeeded := Max(2, AParams.MinTouches);
+  for var LIsPeak := False to True do
+  begin
+    // 굳은 자리 가운데 같은 쪽의 것, 뒤에서 여덟
+    var LPoints: TArray<TStockPivot> := nil;
+    for var I := High(LPivots) - 1 downto 0 do
+    begin
+      if (LPivots[I].IsPeak = LIsPeak) and not IsNan(LPivots[I].Price) and (LPivots[I].Price > 0) and
+        (Length(LPoints) < CANDIDATES) then
+      begin
+        Insert(LPivots[I], LPoints, 0);
+      end;
+    end;
+
+    var LBest: TStockTrendLine;
+    var LHasBest := False;
+    for var LA := 0 to High(LPoints) - 1 do
+    begin
+      for var LB := LA + 1 to High(LPoints) do
+      begin
+        var LLine: TStockTrendLine;
+        LLine.IsResistance := LIsPeak;
+        LLine.Bar1 := LPoints[LA].Bar;
+        LLine.Price1 := LPoints[LA].Price;
+        LLine.Bar2 := LPoints[LB].Bar;
+        LLine.Price2 := LPoints[LB].Price;
+        if LLine.Bar2 = LLine.Bar1 then
+        begin
+          Continue;
+        end;
+
+        LLine.Slope := (LLine.Price2 - LLine.Price1) / (LLine.Bar2 - LLine.Bar1);
+
+        // 첫 점 뒤로 한 번이라도 뚫렸으면 버린다
+        var LIsBroken := False;
+        for var K := LLine.Bar1 to LCount - 1 do
+        begin
+          var LValue := LLine.ValueAt(K);
+          if not (LValue > 0) or
+            (LIsPeak and (ABars[K].High > LValue * (1 + LNear))) or
+            (not LIsPeak and (ABars[K].Low < LValue * (1 - LNear))) then
+          begin
+            LIsBroken := True;
+            Break;
+          end;
+        end;
+
+        if LIsBroken then
+        begin
+          Continue;
+        end;
+
+        LLine.Touches := 0;
+        for var LPoint in LPoints do
+        begin
+          var LValue := LLine.ValueAt(LPoint.Bar);
+          if (LPoint.Bar >= LLine.Bar1) and (Abs(LPoint.Price - LValue) <= LValue * LNear) then
+          begin
+            Inc(LLine.Touches);
+          end;
+        end;
+
+        if LLine.Touches < LNeeded then
+        begin
+          Continue;
+        end;
+
+        var LSpan := LLine.Bar2 - LLine.Bar1;
+        var LBestSpan := LBest.Bar2 - LBest.Bar1;
+        if not LHasBest or (LLine.Touches > LBest.Touches) or
+          ((LLine.Touches = LBest.Touches) and
+          ((LSpan > LBestSpan) or ((LSpan = LBestSpan) and (LLine.Bar2 > LBest.Bar2)))) then
+        begin
+          LBest := LLine;
+          LHasBest := True;
+        end;
+      end;
+    end;
+
+    if LHasBest then
+    begin
+      Result := Result + [LBest];
+    end;
+  end;
 end;
 
 class function TStockLevels.Pivots(ABars: TStockBars; AFrom: Integer; APercent: Double): TArray<TStockPivot>;

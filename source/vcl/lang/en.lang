@@ -4412,6 +4412,7 @@ Stock.Scene.SStockTipClose=Close
 Stock.Scene.SStockTipHigh=High
 Stock.Scene.SStockTipLow=Low
 Stock.Scene.SStockTipOpen=Open
+Stock.Scene.SStockTrend=Trend
 Vcl.StockChart.SStockChartName=Stock chart
 Vcl.StockChart.SStockLastBarFmt=%s open %s, high %s, low %s, close %s
 
