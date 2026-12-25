@@ -109,10 +109,10 @@ broken_run = start('migrate', broken, '--check')
 refused_run = start('migrate', text)
 with_project = source('with', {
     'Main.dfm': form('Main', '  object Grid: TStringGrid\n    Left = 1\n    Top = 1\n    Width = 90\n    Height = 40\n  end\n'
-                             '  object Kind: TComboBox\n    Left = 1\n    Top = 50\n    Width = 90\n    Height = 21\n  end\n'),
+                             '  object Kind: TComboBox\n    Style = csOwnerDrawFixed\n    Left = 1\n    Top = 50\n    Width = 90\n    Height = 21\n  end\n'),
     'Main.pas': 'unit Main; interface uses Windows, Classes, Forms, Grids, StdCtrls, Jpeg; type TMain = class(TForm) Grid: TStringGrid; Kind: TComboBox; '
                 'procedure Fill; end; implementation {$R *.dfm}\nprocedure TMain.Fill; var Total: Integer; Photo: TJPEGImage; begin\n'
-                'with Grid do begin Total := 3; Width := Total; ColWidths[0] := 40; end;\nwith Self.Grid do RowHeights[0] := 20;\n'
+                'with Grid do begin Total := 3; Width := Total; ColWidths[0] := 40; end;\nwith Self.Grid do RowHeights[0] := 20;\nwith Self.Grid do NoMemberOfOurs := 20; NoNameAtAll := 1;\n'
                 'with Kind do Style := csDropDownList;\nPhoto := TJPEGImage.Create; Photo.Free; end; end.'})
 with_run = start('migrate', with_project, f'--out={WORK / "with-out"}')
 coded = source('coded', {'Coded.dpr': 'program Coded; uses Windows, Classes, IniFiles, Registry, IdHTTP; var Http: TIdHTTP; Data: TWMCopyData; Ini: TIniFile; Keys: TRegistry; begin '
@@ -201,7 +201,7 @@ gridded = source('gridded', {
     'Gridded.dpr': "program Gridded; uses Forms, Main in 'Main.pas' {MainForm}; {$R *.res} begin Application.Initialize; "
                    'Application.CreateForm(TMainForm, MainForm); MainForm.Tell; end.',
     'Main.dfm': form('MainForm', '  object Grid: TStringGrid\n    Left = 1\n    Top = 1\n    Width = 390\n    Height = 140\n    ColCount = 3\n'
-                                 '    DefaultRowHeight = 20\n    RowCount = 4\n    Options = [goVertLine, goHorzLine, goEditing]\n    ScrollBars = ssBoth\n'
+                                 '    DefaultRowHeight = 20\n    GridLineWidth = 0\n    RowCount = 4\n    Options = [goVertLine, goHorzLine, goEditing]\n    ScrollBars = ssBoth\n'
                                  '    OnSelectCell = GridSelectCell\n    OnDrawCell = GridDrawCell\n    ColWidths = (\n      40\n      -1\n      90)\n  end\n'),
     'Main.pas': 'unit Main; interface uses Windows, SysUtils, Classes, Graphics, Forms, Grids; type TRowGrid = class(TStringGrid) end; '
                 'TMainForm = class(TForm) Grid: TStringGrid; '
@@ -376,6 +376,9 @@ within = (WORK / 'with-out' / 'Main.pas').read_text('utf-8-sig')
 check('Style := cbsDropDownList' in within, 'with: a value', within)
 check({'TStringGrid.ColWidths', 'TStringGrid.RowHeights'} <= subjects(result, 'todo') and 'TStringGrid.Width' not in subjects(result, 'todo'),
       'with: members told as after a dot, others left alone', result['migrate']['notes'])
+check('NoNameAtAll' in subjects(result, 'todo') and 'NoMemberOfOurs' not in subjects(result, 'todo'), 'with: a name may be a member of what stands there', subjects(result, 'todo'))
+drawn_by_hand = (WORK / 'with-out' / 'Main.form').read_text('utf-8-sig')
+check('Style = cbsDropDownList' in drawn_by_hand and 'OwnerDraw = true' in drawn_by_hand and 'LUMI1002' not in subjects(result, 'todo'), 'a combo box drawn by hand', (drawn_by_hand, subjects(result, 'todo')))
 check('TImageGraphic.Create' in within and 'Vcl.Image.Bridge.Graphic' in within, 'names: a picture class', within)
 
 code, result = coded_run.result()
@@ -585,7 +588,7 @@ def glyphs_checks():
     code, result = lumi('migrate', source('glyphs', {
         'Main.pas': 'unit Main; interface uses Forms, Buttons, Graphics; type TMainForm = class(TForm) Press: TSpeedButton; procedure Go; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
                     'procedure TMainForm.Go; begin Press.Glyph.Canvas.Pixels[0, 0] := clRed; end; end.',
-        'Main.dfm': form('MainForm', '  object Press: TSpeedButton\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 30\n    Glyph.Data = {' +
+        'Main.dfm': form('MainForm', '  object Press: TSpeedButton\n    Layout = blGlyphTop\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 30\n    Glyph.Data = {' +
                          (struct.pack('<I', len(two_states)) + two_states).hex().upper() + '}\n    NumGlyphs = 2\n  end\n')}), f'--out={WORK / "glyphs-out"}')
     drawn = WORK / 'glyphs-out/Main.Press.Glyph.bmp'
     clear_blue, solid_red = bytes([255, 0, 0, 0]), bytes([0, 0, 255, 255])
@@ -819,8 +822,8 @@ def named_like_checks():
         'Like.dpr': "program Like; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); end.",
         'Main.dfm': form('MainForm', '  object Pages: TVendorPageControl\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 40\n    AlignWithMargins = True\n    Margins.Left = 7\n    ShowHint = True\n    HotTrack = True\n    TabPosition = vaFar\n  end\n'
                          '  object Title: TQRVendorLabel\n    Left = 1\n    Top = 50\n    Width = 30\n    Height = 40\n    Size.Values = (\n      1.5\n      2.5)\n    Auto = True\n    FontSize = 10\n  end\n'
-                         '  object Dots: TShape\n    Left = 50\n    Top = 50\n    Width = 30\n    Height = 1\n    Pen.Style = psDot\n  end\n').replace('  object Pages', '  TransparentColorValue = clGreen\n  object Pages', 1),
-        'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, Graphics, ExtCtrls, VendorTabs, VendorPages; type TMainForm = class(TForm) Pages: TVendorPageControl; Title: TQRVendorLabel; Dots: TShape; public procedure Go; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                         '  object Edge: TShape\n    Left = 90\n    Top = 50\n    Width = 30\n    Height = 30\n    Pen.Style = psInsideFrame\n  end\n  object Dots: TShape\n    Left = 50\n    Top = 50\n    Width = 30\n    Height = 1\n    Pen.Style = psDot\n  end\n').replace('  object Pages', '  TransparentColorValue = clGreen\n  object Pages', 1),
+        'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, Graphics, ExtCtrls, VendorTabs, VendorPages; type TMainForm = class(TForm) Pages: TVendorPageControl; Title: TQRVendorLabel; Dots, Edge: TShape; public procedure Go; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
                     'procedure TMainForm.Go; begin Pages.ActivePageIndex := 1; Pages.Top := Pages.Left + 3; Dots.Pen.Style := psDash; end; end.'}), f'--lib={vendor_pages}', '--adapters', f'--out={WORK / "named-like-out"}')
     text = (WORK / 'named-like-out/Main.pas').read_text('utf-8-sig')
     check(code == 0 and 'Pages.ActivePageIndex := 1' in text, 'a member the library declares itself stays', text)
@@ -912,7 +915,11 @@ for name, items in rules['props'].items():
         if target is None:
             wrong.append(f'{name}.{key}')
         elif target['kind'] == 'enum':
-            wrong += [f'{name}.{key}: {value}' for value in rule.get('values', {}).values() if value not in target['values']]
+            for value in rule.get('values', {}).values():
+                # "a value; another property = its value"
+                value, *others = value.split(';')
+                wrong += [f'{name}.{key}: {value}'] if value not in target['values'] else []
+                wrong += [f'{name}.{key}: {other}' for other in others if other.split(' = ')[0].lower() not in has]
 for name, items in rules['defaults'].items():
     if name == 'about':
         continue
