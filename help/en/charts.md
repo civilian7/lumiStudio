@@ -270,11 +270,12 @@ StockChart1.Bars.SetData(Bars);
 
 | Property or function | Meaning |
 |---|---|
-| `Kind` | The shape of the bars (`Stock.Scene`): `sckCandle`, `sckBar`, `sckHlcBar`, `sckHeikinAshi`, `sckLine`, `sckArea`, `sckRenko`, `sckLineBreak` |
+| `Kind` | The shape of the bars (`Stock.Scene`): `sckCandle`, `sckBar`, `sckHlcBar`, `sckHeikinAshi`, `sckLine`, `sckArea`, `sckRenko`, `sckLineBreak`, `sckKagi`, `sckPointFigure`, `sckEnvelope` (the closes wrapped in a band from high to low), `sckEquiVolume` (boxes as wide as their volume), `sckCandleVolume` (the volume under the candles), `sckFlow` (a line from open to close), `sckScatter` (a dot at each close), `sckMesh` (four lines: open, high, low, close), `sckSwing` (boxes between the turns), `sckZigZag` (lines between the turns) |
 | `Frame`, `FrameCount` | The period bars are gathered by: tick, second, minute, day, week, month, year, and how many (five-minute bars are `stfMinute` and 5) |
 | `LogScale` | A logarithmic price axis |
 | `ShowVolume` | The volume pane |
-| `BoxSize` | The box size of Renko |
+| `BoxSize` | The box size of Renko and point and figure, and the reversal of Kagi; 0 takes it from the bars. A point and figure column changes after `ReversalBoxes` boxes (3) |
+| `SwingPercent` | How far back (%) the price goes before `sckSwing` and `sckZigZag` turn. The default of 5 is for daily bars; give minutes less |
 | `PriceFormat` | The format of prices |
 | `ShowCrosshair` | The crosshair and values at the mouse |
 | `Colors`, `BarStyle` | The colours of rising and falling bars, the look of the bars |

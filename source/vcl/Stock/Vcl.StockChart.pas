@@ -122,6 +122,11 @@ type
     function GetBoxSize: Double;
     procedure SetBoxSize(AValue: Double);
     function IsBoxSizeStored: Boolean;
+    function GetReversalBoxes: Integer;
+    procedure SetReversalBoxes(AValue: Integer);
+    function GetSwingPercent: Double;
+    procedure SetSwingPercent(AValue: Double);
+    function IsSwingPercentStored: Boolean;
     function GetPriceFormat: string;
     procedure SetPriceFormat(const AValue: string);
     function GetColors: TStockColors;
@@ -314,7 +319,7 @@ type
     property ShowExtremes: Boolean read GetShowExtremes write SetShowExtremes default False;
     /// <summary>하루 안의 봉(분봉 따위)을 볼 때 가격 영역의 오른쪽 끝에 오늘 하루를 큰 봉 하나로 그릴지(기본 끔).
     ///   고가와 저가에는 값과 처음 나온 시각이 붙고, 앞 봉의 종가에서 지금 값까지는 진한 색으로 덧칠된다.</summary>
-    /// <remarks>주의: 일봉 이상, 렌코·삼선전환에서는 그려지지 않는다. 값축의 범위가 오늘의 고가와 저가를 담도록 넓어진다.
+    /// <remarks>주의: 일봉 이상, 렌코·삼선전환·카기·점수도에서는 그려지지 않는다. 값축의 범위가 오늘의 고가와 저가를 담도록 넓어진다.
     ///   체결 효과(ShowTickEffect)는 이 봉의 몸통 위아래에서 뜬다.</remarks>
     property ShowTodayBar: Boolean read GetShowTodayBar write SetShowTodayBar default False;
     /// <summary>현재가 꼬리표 옆에 등락률을 적을지(기본 끔). 하루 안의 봉이면 앞 날의 마지막 종가에, 아니면 앞 봉의 종가에
@@ -332,7 +337,7 @@ type
     property ShowSessionPrices: Boolean read GetShowSessionPrices write SetShowSessionPrices default False;
     /// <summary>지금 값이 상한가와 하한가 사이의 어디인지를 가격 영역의 오른쪽 위에 작은 막대로 보일지(기본 끔). 왼쪽 끝이
     ///   상한가, 오른쪽 끝이 하한가이고 눈금은 앞 날의 종가다.</summary>
-    /// <remarks>주의: SetPriceLimits 로 두 값을 다 넘겨야 보인다. 주봉 이상으로 묶어 볼 때와 렌코·삼선전환에서는 보이지 않는다.</remarks>
+    /// <remarks>주의: SetPriceLimits 로 두 값을 다 넘겨야 보인다. 주봉 이상으로 묶어 볼 때와 렌코·삼선전환·카기·점수도에서는 보이지 않는다.</remarks>
     property ShowLimitGauge: Boolean read GetShowLimitGauge write SetShowLimitGauge default False;
     /// <summary>AddTick 이 장 밖의 체결을 버릴지(기본 끔). Session 이 정해져 있어야 한다.</summary>
     property RegularOnly: Boolean read FRegularOnly write FRegularOnly default False;
@@ -343,7 +348,7 @@ type
     property ShowVolumeProfile: Boolean read GetShowVolumeProfile write SetShowVolumeProfile default False;
     /// <summary>AddTick 으로 들어온 체결의 수량을 마지막 봉 옆에 띄울지(기본 켬). 오른 체결은 봉 위로, 내린 체결은 아래로
     ///   떠오르며 사라진다.</summary>
-    /// <remarks>주의: Windows 의 애니메이션 효과가 꺼져 있으면 띄우지 않는다. 렌코·삼선전환에는 없다.</remarks>
+    /// <remarks>주의: Windows 의 애니메이션 효과가 꺼져 있으면 띄우지 않는다. 렌코·삼선전환·카기·점수도에는 없다.</remarks>
     property ShowTickEffect: Boolean read FShowTickEffect write FShowTickEffect default True;
     /// <summary>체결 효과 하나가 보이는 시간(ms). 기본 1200, 300~5000.</summary>
     property TickEffectMs: Integer read GetTickEffectMs write SetTickEffectMs default 1200;
@@ -352,8 +357,14 @@ type
     property MovablePriceLines: Boolean read FMovablePriceLines write FMovablePriceLines default False;
     /// <summary>매물대의 구간 수(2~200).</summary>
     property ProfileRows: Integer read GetProfileRows write SetProfileRows default 24;
-    /// <summary>렌코 벽돌의 크기. 0 이면 봉의 평균 폭에서 정한다.</summary>
+    /// <summary>렌코 벽돌과 점수도 칸의 크기, 카기가 꺾이는 되돌림(값 그대로, % 아님). 0 이면 렌코와 점수도는 봉의 평균 폭에서,
+    ///   카기는 마지막 종가의 2%로 정한다.</summary>
     property BoxSize: Double read GetBoxSize write SetBoxSize stored IsBoxSizeStored;
+    /// <summary>점수도(sckPointFigure)에서 다음 열로 가는 데 되돌아야 하는 칸의 수. 기본 3, 1~20.</summary>
+    property ReversalBoxes: Integer read GetReversalBoxes write SetReversalBoxes default 3;
+    /// <summary>스윙과 지그재그(sckSwing, sckZigZag)가 꺾이는 되돌림(%). 기본 5, 0.1~50.</summary>
+    /// <remarks>주의: 기본값은 일봉에 맞춘 것이다. 분봉에는 작게(0.3 안팎) 주지 않으면 꺾이지 않아 거의 그려지지 않는다.</remarks>
+    property SwingPercent: Double read GetSwingPercent write SetSwingPercent stored IsSwingPercentStored;
     /// <summary>값의 형식. 비면 봉의 값에서 정한다.</summary>
     property PriceFormat: string read GetPriceFormat write SetPriceFormat;
     /// <summary>지표를 한 줄에 하나씩: <c>RSI period=9</c>. 모르는 이름은 건너뛴다.</summary>
@@ -1625,6 +1636,33 @@ procedure TStockChart.SetBoxSize(AValue: Double);
 begin
   FScene.BoxSize := AValue;
   Invalidate;
+end;
+
+function TStockChart.GetReversalBoxes: Integer;
+begin
+  Result := FScene.ReversalBoxes;
+end;
+
+procedure TStockChart.SetReversalBoxes(AValue: Integer);
+begin
+  FScene.ReversalBoxes := AValue;
+  Invalidate;
+end;
+
+function TStockChart.GetSwingPercent: Double;
+begin
+  Result := FScene.SwingPercent;
+end;
+
+procedure TStockChart.SetSwingPercent(AValue: Double);
+begin
+  FScene.SwingPercent := AValue;
+  Invalidate;
+end;
+
+function TStockChart.IsSwingPercentStored: Boolean;
+begin
+  Result := FScene.SwingPercent <> 5;
 end;
 
 function TStockChart.IsBoxSizeStored: Boolean;

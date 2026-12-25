@@ -270,11 +270,12 @@ StockChart1.Bars.SetData(Bars);
 
 | 속성·함수 | 뜻 |
 |---|---|
-| `Kind` | 봉의 모양(`Stock.Scene`): `sckCandle`, `sckBar`, `sckHlcBar`, `sckHeikinAshi`, `sckLine`, `sckArea`, `sckRenko`, `sckLineBreak` |
+| `Kind` | 봉의 모양(`Stock.Scene`): `sckCandle`, `sckBar`, `sckHlcBar`, `sckHeikinAshi`, `sckLine`, `sckArea`, `sckRenko`, `sckLineBreak`, `sckKagi`(카기), `sckPointFigure`(점수도), `sckEnvelope`(종가선을 고저 띠로 감싸기), `sckEquiVolume`(폭이 거래량인 상자), `sckCandleVolume`(봉 아래에 거래량), `sckFlow`(시가에서 종가로 잇는 선), `sckScatter`(종가마다 점), `sckMesh`(시고저종 선 넷), `sckSwing`(꺾인 자리 사이의 상자), `sckZigZag`(꺾인 자리를 잇는 선) |
 | `Frame`, `FrameCount` | 봉을 모으는 주기: 틱, 초, 분, 일, 주, 월, 년과 그 개수(5분봉은 `stfMinute`와 5) |
 | `LogScale` | 가격 축을 로그로 |
 | `ShowVolume` | 거래량 영역 |
-| `BoxSize` | 렌코의 상자 크기 |
+| `BoxSize` | 렌코와 점수도의 상자 크기, 카기가 꺾이는 되돌림. 0이면 봉에서 정합니다. 점수도의 열은 `ReversalBoxes`칸(기본 3)을 되돌면 바뀝니다 |
+| `SwingPercent` | `sckSwing`과 `sckZigZag`가 꺾이는 되돌림(%). 기본 5는 일봉에 맞춘 값이라 분봉에는 작게 줍니다 |
 | `PriceFormat` | 가격의 서식 |
 | `ShowCrosshair` | 마우스 자리의 십자선과 값 |
 | `Colors`, `BarStyle` | 오른 봉과 내린 봉의 색, 봉의 모양 |

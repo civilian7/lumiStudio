@@ -1,4 +1,4 @@
-﻿/// <summary>봉을 더 긴 기간의 봉으로 — 분·일·주·월·년, 틱 수, 거래량. 렌코와 삼선전환처럼 시간을 버리는 봉도 여기서 만든다.</summary>
+﻿/// <summary>봉을 더 긴 기간의 봉으로 — 분·일·주·월·년, 틱 수, 거래량. 렌코·삼선전환·카기·점수도처럼 시간을 버리는 봉도 여기서 만든다.</summary>
 unit Stock.Periods;
 
 interface
@@ -36,6 +36,16 @@ type
     class function Renko(const ABars: TStockBarArray; ABox: Double): TStockBarArray; static;
     /// <summary>삼선전환도 — 종가가 새 고가나 저가를 만들 때마다 선 하나. 되돌 때는 앞의 ALines 개를 넘어야 한다.</summary>
     class function LineBreak(const ABars: TStockBarArray; ALines: Integer = 3): TStockBarArray; static;
+    /// <summary>카기 — 종가가 가던 쪽의 끝에서 AReversal 만큼 되돌 때마다 선이 꺾인다. 선 하나가 봉 하나이고, 시가가 꺾인 자리,
+    ///   종가가 그 선의 끝이다.</summary>
+    /// <remarks>시각은 그 선을 시작한 봉의 것이다. 한 번도 꺾일 만큼 가지 않았으면 첫 값에서 마지막 값까지의 선 하나.</remarks>
+    class function Kagi(const ABars: TStockBarArray; AReversal: Double): TStockBarArray; static;
+    /// <summary>카기의 알맞은 되돌림 — 마지막 종가의 2%.</summary>
+    class function ReversalOf(const ABars: TStockBarArray): Double; static;
+    /// <summary>점수도(P&amp;F) — 고가와 저가가 ABox 의 배수를 지날 때마다 칸을 쌓고, ABoxes 칸을 되돌면 다음 열로 간다. 열 하나가
+    ///   봉 하나이고, 오르는 열(×)은 종가가 시가보다 높거나 같다.</summary>
+    /// <remarks>고가와 저가는 끝 칸의 값(ABox 의 배수)이다. 한 봉이 양쪽을 다 지나면 가던 쪽만 센다.</remarks>
+    class function PointFigure(const ABars: TStockBarArray; ABox: Double; ABoxes: Integer = 3): TStockBarArray; static;
     /// <summary>렌코 벽돌의 알맞은 크기 — 봉의 평균 폭을 1·2·5 로 맞춘 값.</summary>
     class function BoxOf(const ABars: TStockBarArray): Double; static;
     /// <summary>장중의 봉만 남긴다. 종가 단일가 구간의 봉은 버리지 않고 같은 날 마지막으로 남은 봉에 합친다.</summary>
@@ -348,6 +358,166 @@ begin
   end;
 
   SetLength(Result, LCount);
+end;
+
+class function TStockPeriods.ReversalOf(const ABars: TStockBarArray): Double;
+begin
+  Result := 0;
+  for var I := High(ABars) downto 0 do
+  begin
+    if not IsNan(ABars[I].Close) and (ABars[I].Close > 0) then
+    begin
+      Exit(ABars[I].Close * 0.02);
+    end;
+  end;
+end;
+
+class function TStockPeriods.Kagi(const ABars: TStockBarArray; AReversal: Double): TStockBarArray;
+begin
+  Result := nil;
+  if (Length(ABars) = 0) or not (AReversal > 0) or IsInfinite(AReversal) then
+  begin
+    Exit;
+  end;
+
+  var LMade := TList<TStockBar>.Create;
+  try
+    // 그리는 중인 선: 시가에서 나와 종가까지 갔다
+    var LLine := Default(TStockBar);
+    var LWay := 0;
+    for var LBar in ABars do
+    begin
+      var LClose := LBar.Close;
+      if IsNan(LClose) or IsInfinite(LClose) then
+      begin
+        Continue;
+      end;
+
+      if LLine.Time = 0 then
+      begin
+        LLine := TStockBar.Make(LBar.Time, LClose, LClose, LClose, LClose, 0);
+      end;
+
+      if LWay = 0 then
+      begin
+        // 처음으로 그만큼 간 쪽이 첫 선의 방향이다
+        LLine.Close := LClose;
+        if Abs(LClose - LLine.Open) >= AReversal then
+        begin
+          LWay := Sign(LClose - LLine.Open);
+        end;
+      end
+      else if (LClose - LLine.Close) * LWay > 0 then
+      begin
+        LLine.Close := LClose;
+      end
+      else if (LLine.Close - LClose) * LWay >= AReversal then
+      begin
+        LMade.Add(LLine);
+        LLine := TStockBar.Make(LBar.Time, LLine.Close, LClose, LClose, LClose, 0);
+        LWay := -LWay;
+      end;
+
+      LLine.High := Max(LLine.Open, LLine.Close);
+      LLine.Low := Min(LLine.Open, LLine.Close);
+      LLine.Volume := LLine.Volume + LBar.Volume;
+    end;
+
+    if LLine.Time <> 0 then
+    begin
+      LMade.Add(LLine);
+    end;
+
+    Result := LMade.ToArray;
+  finally
+    LMade.Free;
+  end;
+end;
+
+class function TStockPeriods.PointFigure(const ABars: TStockBarArray; ABox: Double; ABoxes: Integer): TStockBarArray;
+const
+  // 값이 칸의 이 배수를 넘으면 칸의 자리를 셀 수 없다
+  FARTHEST = 1e15;
+begin
+  Result := nil;
+  if (Length(ABars) = 0) or not (ABox > 0) or IsInfinite(ABox) then
+  begin
+    Exit;
+  end;
+
+  var LTurn := Max(1, ABoxes);
+  var LMade := TList<TStockBar>.Create;
+  try
+    // 쌓는 중인 열의 맨 위와 맨 아래 칸(ABox 의 배수)
+    var LTop: Int64 := 0;
+    var LBottom: Int64 := 0;
+    var LWay := 0;
+    var LColumn := Default(TStockBar);
+    for var LBar in ABars do
+    begin
+      // NaN 은 견주면 거짓이라 함께 걸러진다
+      if not (Abs(LBar.High) < ABox * FARTHEST) or not (Abs(LBar.Low) < ABox * FARTHEST) or not (Abs(LBar.Close) < ABox * FARTHEST) then
+      begin
+        Continue;
+      end;
+
+      if LColumn.Time = 0 then
+      begin
+        LColumn.Time := LBar.Time;
+        LTop := Round(LBar.Close / ABox);
+        LBottom := LTop;
+      end
+      else
+      begin
+        // 지난 칸: 오를 때는 다 채운 것만, 내릴 때도 마찬가지
+        var LHigh := Floor64(LBar.High / ABox);
+        var LLow := Ceil64(LBar.Low / ABox);
+        if (LWay >= 0) and (LHigh > LTop) then
+        begin
+          LTop := LHigh;
+          LWay := 1;
+        end
+        else if (LWay <= 0) and (LLow < LBottom) then
+        begin
+          LBottom := LLow;
+          LWay := -1;
+        end
+        else if ((LWay > 0) and (LLow <= LTop - LTurn)) or ((LWay < 0) and (LHigh >= LBottom + LTurn)) then
+        begin
+          LMade.Add(LColumn);
+          LColumn := Default(TStockBar);
+          LColumn.Time := LBar.Time;
+          if LWay > 0 then
+          begin
+            Dec(LTop);
+            LBottom := LLow;
+          end
+          else
+          begin
+            Inc(LBottom);
+            LTop := LHigh;
+          end;
+
+          LWay := -LWay;
+        end;
+      end;
+
+      LColumn.High := LTop * ABox;
+      LColumn.Low := LBottom * ABox;
+      LColumn.Open := if LWay < 0 then LColumn.High else LColumn.Low;
+      LColumn.Close := if LWay < 0 then LColumn.Low else LColumn.High;
+      LColumn.Volume := LColumn.Volume + LBar.Volume;
+    end;
+
+    if LColumn.Time <> 0 then
+    begin
+      LMade.Add(LColumn);
+    end;
+
+    Result := LMade.ToArray;
+  finally
+    LMade.Free;
+  end;
 end;
 
 class function TStockPeriods.BoxOf(const ABars: TStockBarArray): Double;

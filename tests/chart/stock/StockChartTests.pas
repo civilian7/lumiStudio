@@ -51,6 +51,8 @@ type
     procedure RenkoStepsByItsBox;
     procedure RenkoTakesOddPrices;
     procedure LineBreakTurnsOnlyPastThreeLines;
+    procedure KagiTurnsByItsReversal;
+    procedure ColumnsOfCrossesAndNoughts;
     procedure LiveBarsMatchJoinedOnes;
     procedure CsvReadsKoreanNewestFirst;
     procedure IndicatorsKnownValues;
@@ -241,6 +243,49 @@ begin
   AssertEquals('turned from', 110.0, LBricks[2].Open, 0);
   AssertEquals('turned to', 100.0, LBricks[2].Close, 0);
   AssertTrue('a box is chosen', TStockPeriods.BoxOf(Sample(50)) > 0);
+end;
+
+procedure TStockChartTests.KagiTurnsByItsReversal;
+begin
+  var LBars: TStockBarArray := nil;
+  for var LClose in [100.0, 102, 110, 107, 112, 105, 103, 104, 109, 120] do
+  begin
+    LBars := LBars + [TStockBar.Make(20250301000000 + Length(LBars) * 1000000, LClose, LClose, LClose, LClose, 10)];
+  end;
+
+  // up to 112 (a fall of 3 does not turn it), down to 103, up to 120
+  var LLines := TStockPeriods.Kagi(LBars, 5);
+  AssertEquals('three lines', 3, Length(LLines));
+  AssertTrue('the first', (LLines[0].Open = 100) and (LLines[0].Close = 112));
+  AssertTrue('the second starts where it ended', (LLines[1].Open = 112) and (LLines[1].Close = 103));
+  AssertTrue('the third', (LLines[2].Open = 103) and (LLines[2].Close = 120));
+  AssertEquals('time of the turn', LBars[5].Time, LLines[1].Time);
+  AssertEquals('no volume is lost', 100, LLines[0].Volume + LLines[1].Volume + LLines[2].Volume, 0);
+  AssertEquals('never far enough: one line', 1, Length(TStockPeriods.Kagi(LBars, 1000)));
+  AssertEquals('two in a hundred', 2.4, TStockPeriods.ReversalOf(LBars), 1E-9);
+  AssertEquals('no reversal', 0, Length(TStockPeriods.Kagi(LBars, 0)));
+end;
+
+procedure TStockChartTests.ColumnsOfCrossesAndNoughts;
+begin
+  var LBars: TStockBarArray := nil;
+  for var LClose in [100.0, 104.9, 131, 112, 108, 95, 101, 126] do
+  begin
+    LBars := LBars + [TStockBar.Make(20250301000000 + Length(LBars) * 1000000, LClose, LClose, LClose, LClose, 10)];
+  end;
+
+  // boxes of ten: crosses at 100..130; 112 is one box down, 108 two, 95 three: noughts at 120..100; 126 is two boxes up only
+  var LColumns := TStockPeriods.PointFigure(LBars, 10, 3);
+  AssertEquals('two columns', 2, Length(LColumns));
+  AssertTrue('crosses', (LColumns[0].Low = 100) and (LColumns[0].High = 130) and (LColumns[0].Close = 130));
+  AssertTrue('noughts, one box below the top', (LColumns[1].High = 120) and (LColumns[1].Low = 100) and (LColumns[1].Close = 100));
+  AssertEquals('time of the turn', LBars[5].Time, LColumns[1].Time);
+
+  // two boxes are enough when asked: down at 108, up again at 126
+  LColumns := TStockPeriods.PointFigure(LBars, 10, 2);
+  AssertEquals('three columns', 3, Length(LColumns));
+  AssertTrue('one box above the bottom', (LColumns[2].Low = 110) and (LColumns[2].High = 120));
+  AssertEquals('no box', 0, Length(TStockPeriods.PointFigure(LBars, 0)));
 end;
 
 procedure TStockChartTests.LineBreakTurnsOnlyPastThreeLines;
@@ -612,6 +657,24 @@ begin
     Picture('kind-' + STOCK_CHART_KIND_NAMES[LKind]);
   end;
 
+  // a pixel for several bars, and prices that never move
+  for var LKind := Low(TStockChartKind) to High(TStockChartKind) do
+  begin
+    FScene.Kind := LKind;
+    FScene.Bars.SetData(Sample(6000));
+    FScene.ShowLast(0);
+    AssertFalse(STOCK_CHART_KIND_NAMES[LKind] + ': many', Draw.Contains('NAN'));
+    var LFlat: TStockBarArray := nil;
+    for var I := 0 to 9 do
+    begin
+      LFlat := LFlat + [TStockBar.Make(20250301000000 + I * 1000000, 100, 100, 100, 100, 0)];
+    end;
+
+    FScene.Bars.SetData(LFlat);
+    AssertFalse(STOCK_CHART_KIND_NAMES[LKind] + ': flat', Draw.Contains('NAN'));
+  end;
+
+  FScene.Bars.SetData(Sample(400));
   FScene.Kind := sckCandle;
   FScene.Frame := stfWeek;
   Draw;

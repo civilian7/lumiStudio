@@ -27,8 +27,16 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>봉을 그리는 모양. 렌코와 삼선전환은 시간을 버리고 봉을 새로 만든다 — 지표도 그 봉으로 센다.</summary>
-  TStockChartKind = (sckCandle, sckBar, sckHlcBar, sckHeikinAshi, sckLine, sckArea, sckRenko, sckLineBreak);
+  /// <summary>봉을 그리는 모양. 렌코·삼선전환·카기·점수도는 시간을 버리고 봉을 새로 만든다 — 지표도 그 봉으로 센다.</summary>
+  /// <remarks>
+  ///   <para>sckEnvelope 굵은 종가선을 고가와 저가의 옅은 띠로 감싼 것. sckEquiVolume 고가에서 저가까지의 상자로, 폭이 거래량이다.
+  ///   sckCandleVolume 봉과 함께 가격 영역의 아래에 거래량. sckFlow 봉마다 시가에서 종가로 비스듬한 선. sckScatter 종가마다 점.
+  ///   sckMesh 고가·저가·시가·종가의 선 넷.</para>
+  ///   <para>sckSwing 과 sckZigZag 는 SwingPercent 만큼 되돌 때마다 꺾어, 그 사이를 상자와 선으로 그린다. 마지막 것은 아직 가고
+  ///   있는 흐름이라 새 봉이 오면 바뀔 수 있다.</para>
+  /// </remarks>
+  TStockChartKind = (sckCandle, sckBar, sckHlcBar, sckHeikinAshi, sckLine, sckArea, sckRenko, sckLineBreak, sckEnvelope,
+    sckEquiVolume, sckCandleVolume, sckFlow, sckScatter, sckMesh, sckSwing, sckZigZag, sckKagi, sckPointFigure);
 
   /// <summary>봉에 붙이는 표시의 종류: 산 자리, 판 자리, 그 밖의 메모.</summary>
   TStockMarkKind = (smkBuy, smkSell, smkNote);
@@ -158,6 +166,11 @@ type
     FIsClear: Boolean;
     FShowVolume: Boolean;
     FBoxSize: Double;
+    FReversalBoxes: Integer;
+    FSwingPercent: Double;
+    { 점수도의 칸, 스윙과 지그재그의 꺾인 자리: Refresh 가 센다 }
+    FColumnBox: Double;
+    FSwings: TArray<TStockPivot>;
     FColors: TStockColors;
     FBarStyle: TStockBarStyle;
     FPriceFormat: string;
@@ -206,6 +219,14 @@ type
     procedure SetFrame(AValue: TStockTimeFrame);
     procedure SetFrameCount(AValue: Integer);
     procedure SetBoxSize(AValue: Double);
+    procedure SetReversalBoxes(AValue: Integer);
+    procedure SetSwingPercent(AValue: Double);
+    procedure PaintLinesOf(const ACanvas: TCanvasBase; const AMap: TStockMap; AFrom, ATo: Integer);
+    procedure PaintVolumeBars(const ACanvas: TCanvasBase; const AMap: TStockMap; AFrom, ATo: Integer);
+    procedure PaintFlow(const ACanvas: TCanvasBase; const AMap: TStockMap; AFrom, ATo: Integer);
+    procedure PaintSwings(const ACanvas: TCanvasBase; const AMap: TStockMap; AFrom, ATo: Integer);
+    procedure PaintKagi(const ACanvas: TCanvasBase; const AMap: TStockMap; AFrom, ATo: Integer);
+    procedure PaintPointFigure(const ACanvas: TCanvasBase; const AMap: TStockMap; AFrom, ATo: Integer);
     procedure SetFirst(AValue: Double);
     procedure SetVisible(AValue: Double);
     procedure Refresh;
@@ -424,8 +445,13 @@ type
     /// <summary>배경을 칠하지 않는다 — 투명한 그림. Colors.Background 는 선과 글의 색을 고르는 데에 그대로 쓴다.</summary>
     property IsClear: Boolean read FIsClear write FIsClear;
     property ShowVolume: Boolean read FShowVolume write FShowVolume;
-    /// <summary>렌코 벽돌의 크기. 0(기본)이면 봉의 평균 폭에서 정한다.</summary>
+    /// <summary>렌코 벽돌과 점수도 칸의 크기, 카기가 꺾이는 되돌림. 0(기본)이면 렌코와 점수도는 봉의 평균 폭에서, 카기는 마지막
+    ///   종가의 2%로 정한다.</summary>
     property BoxSize: Double read FBoxSize write SetBoxSize;
+    /// <summary>점수도에서 다음 열로 가는 데 되돌아야 하는 칸의 수(1~20). 기본 3.</summary>
+    property ReversalBoxes: Integer read FReversalBoxes write SetReversalBoxes;
+    /// <summary>스윙과 지그재그가 꺾이는 되돌림(%, 0.1~50). 기본 5.</summary>
+    property SwingPercent: Double read FSwingPercent write SetSwingPercent;
     property Colors: TStockColors read FColors write FColors;
     property BarStyle: TStockBarStyle read FBarStyle write FBarStyle;
     /// <summary>값의 형식(<c>#,##0.00</c>). 비면(기본) 봉의 값에서 정한다.</summary>
@@ -460,7 +486,10 @@ function StockProfile(ABars: TStockBars; AFrom, ATo, ARows: Integer; out ALow, A
 
 const
   STOCK_CHART_KIND_NAMES: array[TStockChartKind] of string = (
-    'candle', 'bar', 'hlcBar', 'heikinAshi', 'line', 'area', 'renko', 'lineBreak');
+    'candle', 'bar', 'hlcBar', 'heikinAshi', 'line', 'area', 'renko', 'lineBreak', 'envelope',
+    'equiVolume', 'candleVolume', 'flow', 'scatter', 'mesh', 'swing', 'zigZag', 'kagi', 'pointFigure');
+  /// <summary>시간을 버리고 봉을 새로 만드는 모양.</summary>
+  STOCK_TIMELESS_KINDS = [sckRenko, sckLineBreak, sckKagi, sckPointFigure];
   STOCK_MARK_KIND_NAMES: array[TStockMarkKind] of string = ('buy', 'sell', 'note');
   STOCK_FRAME_NAMES: array[TStockTimeFrame] of string = ('', 'second', 'minute', 'day', 'week', 'month', 'year');
 
@@ -525,6 +554,8 @@ begin
   FLastTickUp := True;
   FDrawings := TStockDrawings.Create;
   FIndicators := TStockIndicatorManager.Create;
+  FReversalBoxes := 3;
+  FSwingPercent := 5;
   FHeights := TDictionary<Integer, Single>.Create;
   FShapes := TDictionary<TStockDrawing, TStockShape>.Create;
   FColors := TStockColors.DefaultLight;
@@ -589,7 +620,7 @@ begin
   end;
 
   // 봉의 수가 달라지는 모양을 오갈 때만 범위를 다시 잡는다
-  if (AValue in [sckRenko, sckLineBreak]) or (FKind in [sckRenko, sckLineBreak]) then
+  if (AValue in STOCK_TIMELESS_KINDS) or (FKind in STOCK_TIMELESS_KINDS) then
   begin
     FIsPlaced := False;
   end;
@@ -621,6 +652,18 @@ end;
 procedure TStockScene.SetBoxSize(AValue: Double);
 begin
   FBoxSize := Max(0, AValue);
+  FIsStale := True;
+end;
+
+procedure TStockScene.SetReversalBoxes(AValue: Integer);
+begin
+  FReversalBoxes := EnsureRange(AValue, 1, 20);
+  FIsStale := True;
+end;
+
+procedure TStockScene.SetSwingPercent(AValue: Double);
+begin
+  FSwingPercent := if IsNan(AValue) then 5 else EnsureRange(AValue, 0.1, 50.0);
   FIsStale := True;
 end;
 
@@ -663,10 +706,18 @@ begin
       LBars := TStockPeriods.Renko(LBars, if FBoxSize > 0 then FBoxSize else TStockPeriods.BoxOf(LBars));
     sckLineBreak:
       LBars := TStockPeriods.LineBreak(LBars);
+    sckKagi:
+      LBars := TStockPeriods.Kagi(LBars, if FBoxSize > 0 then FBoxSize else TStockPeriods.ReversalOf(LBars));
+    sckPointFigure:
+      begin
+        FColumnBox := if FBoxSize > 0 then FBoxSize else TStockPeriods.BoxOf(LBars);
+        LBars := TStockPeriods.PointFigure(LBars, FColumnBox, FReversalBoxes);
+      end;
   end;
 
   FShown.SetData(LBars);
   FHeikin := if FKind = sckHeikinAshi then TStockPeriods.HeikinAshi(LBars) else nil;
+  FSwings := if FKind in [sckSwing, sckZigZag] then TStockLevels.Pivots(FShown, 0, FSwingPercent) else nil;
   FIndicators.Recalculate(FShown);
   AlignCompares;
   FIsStale := False;
@@ -816,8 +867,8 @@ begin
       PRICE_PANE:
         begin
           var LBar := BarAt(I);
-          LLow := Min(LLow, if FKind in [sckLine, sckArea] then LBar.Close else LBar.Low);
-          LHigh := Max(LHigh, if FKind in [sckLine, sckArea] then LBar.Close else LBar.High);
+          LLow := Min(LLow, if FKind in [sckLine, sckArea, sckScatter] then LBar.Close else LBar.Low);
+          LHigh := Max(LHigh, if FKind in [sckLine, sckArea, sckScatter] then LBar.Close else LBar.High);
         end;
       VOLUME_PANE:
         begin
@@ -825,6 +876,13 @@ begin
           LHigh := Max(LHigh, FShown[I].Volume);
         end;
     end;
+  end;
+
+  // 점수도의 끝 칸이 반쯤 잘리지 않게
+  if (APane = PRICE_PANE) and (FKind = sckPointFigure) and (LHigh >= LLow) then
+  begin
+    LLow := LLow - FColumnBox / 2;
+    LHigh := LHigh + FColumnBox / 2;
   end;
 
   var LToday: TStockTodayBar;
@@ -1144,6 +1202,267 @@ begin
   SetLength(Result, LMade);
 end;
 
+procedure StrokeLine(const ACanvas: TCanvasBase; const APoints: TArray<TPointF>; const AInk: TColorArgb; AWidth: Single);
+begin
+  if Length(APoints) < 2 then
+  begin
+    Exit;
+  end;
+
+  ACanvas.BeginPath;
+  ACanvas.MoveTo(APoints[0].X, APoints[0].Y);
+  for var I := 1 to High(APoints) do
+  begin
+    ACanvas.LineTo(APoints[I].X, APoints[I].Y);
+  end;
+
+  ACanvas.StrokePath(AInk, AWidth);
+end;
+
+{ 봉 감싸기와 그물망: 시고저종을 선으로 }
+procedure TStockScene.PaintLinesOf(const ACanvas: TCanvasBase; const AMap: TStockMap; AFrom, ATo: Integer);
+begin
+  var LOpens, LHighs, LLows, LCloses: TArray<Double>;
+  SetLength(LOpens, ATo + 1);
+  SetLength(LHighs, ATo + 1);
+  SetLength(LLows, ATo + 1);
+  SetLength(LCloses, ATo + 1);
+  for var I := AFrom to ATo do
+  begin
+    var LBar := BarAt(I);
+    LOpens[I] := LBar.Open;
+    LHighs[I] := LBar.High;
+    LLows[I] := LBar.Low;
+    LCloses[I] := LBar.Close;
+  end;
+
+  var LTopLine := LinePoints(AMap, LHighs, AFrom, ATo);
+  var LBottomLine := LinePoints(AMap, LLows, AFrom, ATo);
+  if FKind = sckMesh then
+  begin
+    StrokeLine(ACanvas, LTopLine, Ink(FColors.UpColor, 0.9), 1.2);
+    StrokeLine(ACanvas, LBottomLine, Ink(FColors.DownColor, 0.9), 1.2);
+    StrokeLine(ACanvas, LinePoints(AMap, LOpens, AFrom, ATo), Ink(FColors.TextColor, 0.4), 1.2);
+    StrokeLine(ACanvas, LinePoints(AMap, LCloses, AFrom, ATo), Ink(FColors.TextColor, 0.9), 1.2);
+    Exit;
+  end;
+
+  // 색은 보이는 동안 올랐는지로 정한다
+  var LColor := if LCloses[ATo] >= LCloses[AFrom] then FColors.UpColor else FColors.DownColor;
+  ACanvas.BeginPath;
+  ACanvas.MoveTo(LTopLine[0].X, LTopLine[0].Y);
+  for var I := 1 to High(LTopLine) do
+  begin
+    ACanvas.LineTo(LTopLine[I].X, LTopLine[I].Y);
+  end;
+
+  for var I := High(LBottomLine) downto 0 do
+  begin
+    ACanvas.LineTo(LBottomLine[I].X, LBottomLine[I].Y);
+  end;
+
+  ACanvas.ClosePath;
+  ACanvas.FillPath(Ink(LColor, 0.08));
+  StrokeLine(ACanvas, LTopLine, Ink(LColor, 0.38), 1);
+  StrokeLine(ACanvas, LBottomLine, Ink(LColor, 0.38), 1);
+  StrokeLine(ACanvas, LinePoints(AMap, LCloses, AFrom, ATo), Ink(LColor), 2.2);
+end;
+
+{ 이퀴볼륨의 상자, 캔들볼륨의 바닥에 깔리는 거래량. 봉이 px 보다 넓을 때만 부른다 }
+procedure TStockScene.PaintVolumeBars(const ACanvas: TCanvasBase; const AMap: TStockMap; AFrom, ATo: Integer);
+begin
+  var LMost: Double := 0;
+  for var I := AFrom to ATo do
+  begin
+    LMost := Max(LMost, FShown[I].Volume);
+  end;
+
+  for var I := AFrom to ATo do
+  begin
+    var LBar := FShown[I];
+    var LPart: Double := if LMost > 0 then Max(0, LBar.Volume) / LMost else 0;
+    var LColor := if LBar.Close >= LBar.Open then FColors.UpColor else FColors.DownColor;
+    var LX := AMap.X(I);
+    if FKind = sckEquiVolume then
+    begin
+      // 거래가 없어도 상자는 보인다
+      var LHalf: Single := Max(0.5, AMap.Pitch * (0.3 + 0.65 * LPart) / 2);
+      var LTop := AMap.Y(LBar.High);
+      ACanvas.FillRect(TRectF.Create(LX - LHalf, LTop, LX + LHalf, Max(LTop + 1, AMap.Y(LBar.Low))), Ink(LColor, 0.85));
+    end
+    else if LPart > 0 then
+    begin
+      var LHalf: Single := Max(0.5, AMap.Pitch * 0.36);
+      ACanvas.FillRect(TRectF.Create(LX - LHalf, AMap.Plot.Bottom - AMap.Plot.Height * 0.2 * LPart, LX + LHalf, AMap.Plot.Bottom),
+        Ink(LColor, 0.35));
+    end;
+  end;
+end;
+
+procedure TStockScene.PaintFlow(const ACanvas: TCanvasBase; const AMap: TStockMap; AFrom, ATo: Integer);
+begin
+  var LHalf: Single := Max(1, AMap.Pitch * 0.32);
+  var LJoin := Ink(FColors.TextColor, 0.3);
+  for var I := AFrom to ATo do
+  begin
+    var LBar := FShown[I];
+    var LX := AMap.X(I);
+    if I > AFrom then
+    begin
+      ACanvas.DrawLine(AMap.X(I - 1) + LHalf, AMap.Y(FShown[I - 1].Close), LX - LHalf, AMap.Y(LBar.Open), LJoin, 1);
+    end;
+
+    ACanvas.DrawLine(LX - LHalf, AMap.Y(LBar.Open), LX + LHalf, AMap.Y(LBar.Close),
+      Ink(if LBar.Close >= LBar.Open then FColors.UpColor else FColors.DownColor), 2);
+  end;
+end;
+
+procedure TStockScene.PaintSwings(const ACanvas: TCanvasBase; const AMap: TStockMap; AFrom, ATo: Integer);
+begin
+  for var I := 0 to High(FSwings) - 1 do
+  begin
+    var LStart := FSwings[I];
+    var LEnd := FSwings[I + 1];
+    if (LEnd.Bar < AFrom) or (LStart.Bar > ATo) then
+    begin
+      Continue;
+    end;
+
+    var LColor := if LEnd.Price >= LStart.Price then FColors.UpColor else FColors.DownColor;
+    var LX1 := AMap.X(LStart.Bar);
+    var LX2 := AMap.X(LEnd.Bar);
+    var LY1 := AMap.Y(LStart.Price);
+    var LY2 := AMap.Y(LEnd.Price);
+    if FKind = sckSwing then
+    begin
+      var LBox := TRectF.Create(LX1, Min(LY1, LY2), LX2, Max(LY1, LY2));
+      ACanvas.FillRect(LBox, Ink(LColor, 0.28));
+      ACanvas.StrokeRect(LBox, Ink(LColor), 1.3);
+    end
+    else
+    begin
+      ACanvas.DrawLine(LX1, LY1, LX2, LY2, Ink(LColor), 1.8);
+    end;
+  end;
+
+  if FKind = sckZigZag then
+  begin
+    for var LPivot in FSwings do
+    begin
+      if (LPivot.Bar >= AFrom) and (LPivot.Bar <= ATo) then
+      begin
+        ACanvas.FillCircle(AMap.X(LPivot.Bar), AMap.Y(LPivot.Price), 3, Ink(FColors.TextColor, 0.9));
+      end;
+    end;
+  end;
+end;
+
+{ 앞의 어깨(꺾인 고점)를 넘으면 그 자리부터 굵은 선, 앞의 허리(꺾인 저점)를 깨면 가는 선 }
+procedure TStockScene.PaintKagi(const ACanvas: TCanvasBase; const AMap: TStockMap; AFrom, ATo: Integer);
+const
+  THICK = 3;
+  THIN = 1.2;
+begin
+  var LIsThick := FShown[0].Close >= FShown[0].Open;
+  // 굵기는 앞에서부터 이어 오므로 보이지 않는 선도 센다
+  for var I := 0 to ATo do
+  begin
+    var LLine := FShown[I];
+    var LWasThick := LIsThick;
+    var LTurnAt := LLine.Open;
+    if I >= 2 then
+    begin
+      // 두 선 앞의 끝이 앞의 어깨나 허리다
+      var LEdge := FShown[I - 2].Close;
+      if (LLine.Close > LLine.Open) and (LLine.Close > LEdge) and not LIsThick then
+      begin
+        LIsThick := True;
+        LTurnAt := LEdge;
+      end
+      else if (LLine.Close < LLine.Open) and (LLine.Close < LEdge) and LIsThick then
+      begin
+        LIsThick := False;
+        LTurnAt := LEdge;
+      end;
+    end;
+
+    if I < AFrom - 1 then
+    begin
+      Continue;
+    end;
+
+    var LX := AMap.X(I);
+    var LWide := Ink(FColors.UpColor);
+    var LNarrow := Ink(FColors.DownColor);
+    if LWasThick <> LIsThick then
+    begin
+      ACanvas.DrawLine(LX, AMap.Y(LLine.Open), LX, AMap.Y(LTurnAt), if LWasThick then LWide else LNarrow,
+        if LWasThick then THICK else THIN);
+    end;
+
+    ACanvas.DrawLine(LX, AMap.Y(LTurnAt), LX, AMap.Y(LLine.Close), if LIsThick then LWide else LNarrow,
+      if LIsThick then THICK else THIN);
+    if I < FShown.Count - 1 then
+    begin
+      var LY := AMap.Y(LLine.Close);
+      ACanvas.DrawLine(LX, LY, AMap.X(I + 1), LY, if LIsThick then LWide else LNarrow, if LIsThick then THICK else THIN);
+    end;
+  end;
+end;
+
+procedure TStockScene.PaintPointFigure(const ACanvas: TCanvasBase; const AMap: TStockMap; AFrom, ATo: Integer);
+const
+  { 칸이 이보다 낮으면 ×와 ○ 대신 열을 막대로: 칸의 수가 끝없이 늘지 않는다 }
+  SMALLEST = 4;
+begin
+  var LHalfX: Single := Max(0.5, AMap.Pitch * 0.4);
+  for var I := AFrom to ATo do
+  begin
+    var LColumn := FShown[I];
+    var LIsUp := LColumn.Close >= LColumn.Open;
+    var LInk := Ink(if LIsUp then FColors.UpColor else FColors.DownColor);
+    var LX := AMap.X(I);
+    var LTop := AMap.Y(LColumn.High + FColumnBox / 2);
+    var LBottom := AMap.Y(LColumn.Low - FColumnBox / 2);
+
+    // 로그 축에서는 위의 칸이 더 낮다
+    if (LHalfX < SMALLEST / 2) or (AMap.Y(LColumn.High - FColumnBox / 2) - LTop < SMALLEST) then
+    begin
+      ACanvas.FillRect(TRectF.Create(LX - LHalfX * 0.6, LTop, LX + LHalfX * 0.6, Max(LTop + 1, LBottom)), LInk);
+      Continue;
+    end;
+
+    for var K := 0 to Round((LColumn.High - LColumn.Low) / FColumnBox) do
+    begin
+      var LPrice := LColumn.Low + K * FColumnBox;
+      var LY := AMap.Y(LPrice);
+      if (LY < AMap.Plot.Top - 50) or (LY > AMap.Plot.Bottom + 50) then
+      begin
+        Continue;
+      end;
+
+      var LHalfY := (AMap.Y(LPrice - FColumnBox / 2) - AMap.Y(LPrice + FColumnBox / 2)) * 0.42;
+      var LReach := Min(LHalfX, LHalfY * 1.6);
+      if LIsUp then
+      begin
+        ACanvas.DrawLine(LX - LReach, LY - LHalfY, LX + LReach, LY + LHalfY, LInk, 1.5);
+        ACanvas.DrawLine(LX - LReach, LY + LHalfY, LX + LReach, LY - LHalfY, LInk, 1.5);
+        Continue;
+      end;
+
+      ACanvas.BeginPath;
+      ACanvas.MoveTo(LX + LReach, LY);
+      for var LPart := 1 to 15 do
+      begin
+        ACanvas.LineTo(LX + LReach * Cos(LPart * Pi / 8), LY + LHalfY * Sin(LPart * Pi / 8));
+      end;
+
+      ACanvas.ClosePath;
+      ACanvas.StrokePath(LInk, 1.5);
+    end;
+  end;
+end;
+
 procedure TStockScene.PaintBars(const ACanvas: TCanvasBase; const AMap: TStockMap);
 begin
   var LFrom := Max(0, Floor(FFirst));
@@ -1191,6 +1510,59 @@ begin
 
   // 봉이 px 보다 좁으면 한 px 에 든 봉들을 세로선 하나로
   var LStep := Max(1, Floor(1 / Max(AMap.Pitch, 0.0001)));
+  case FKind of
+    sckEnvelope, sckMesh:
+      begin
+        PaintLinesOf(ACanvas, AMap, LFrom, LTo);
+        Exit;
+      end;
+    sckSwing, sckZigZag:
+      begin
+        PaintSwings(ACanvas, AMap, LFrom, LTo);
+        Exit;
+      end;
+    sckKagi:
+      begin
+        PaintKagi(ACanvas, AMap, LFrom, LTo);
+        Exit;
+      end;
+    sckPointFigure:
+      begin
+        PaintPointFigure(ACanvas, AMap, LFrom, LTo);
+        Exit;
+      end;
+    sckScatter:
+      begin
+        var LRadius: Single := EnsureRange(AMap.Pitch * 0.3, 1.5, 5);
+        var LAt := LFrom;
+        while LAt <= LTo do
+        begin
+          var LClose := FShown[LAt].Close;
+          var LIsUp := (LAt = 0) or (LClose >= FShown[LAt - 1].Close);
+          ACanvas.FillCircle(AMap.X(LAt), AMap.Y(LClose), LRadius, Ink(if LIsUp then FColors.UpColor else FColors.DownColor, 0.9));
+          Inc(LAt, LStep);
+        end;
+
+        Exit;
+      end;
+  end;
+
+  // 아래의 셋은 봉이 px 보다 좁아지면 봉과 같게 그린다
+  if (LStep = 1) and (FKind = sckFlow) then
+  begin
+    PaintFlow(ACanvas, AMap, LFrom, LTo);
+    Exit;
+  end;
+
+  if (LStep = 1) and (FKind in [sckEquiVolume, sckCandleVolume]) then
+  begin
+    PaintVolumeBars(ACanvas, AMap, LFrom, LTo);
+    if FKind = sckEquiVolume then
+    begin
+      Exit;
+    end;
+  end;
+
   var LHalf: Single := Max(0.5, AMap.Pitch * 0.36);
   var LLook := Default(TChartCandleLook);
   LLook.Shape := if FKind = sckBar then ccsBar else if FKind = sckHlcBar then ccsHlcBar else ccsCandle;
@@ -1634,7 +2006,7 @@ const
   DAY = 1000000;
 begin
   if not FSession.IsOn or not (FShowSessionShade or FShowSessionPrices) or (Length(FPanes) = 0) or (FShown.Count = 0) or
-    (FKind in [sckRenko, sckLineBreak]) then
+    (FKind in STOCK_TIMELESS_KINDS) then
   begin
     Exit;
   end;
@@ -2334,7 +2706,7 @@ begin
   // 주봉 이상과 시간을 버린 봉에서는 앞 봉이 앞 날이 아니다
   if not FShowLimitGauge or (FLowerLimit <= 0) or (FUpperLimit <= FLowerLimit) or (FShown.Count = 0) or
     (Length(FPanes) = 0) or (FPanes[0].Id <> PRICE_PANE) or (FFrame in [stfWeek, stfMonth, stfYear]) or
-    (FKind in [sckRenko, sckLineBreak]) then
+    (FKind in STOCK_TIMELESS_KINDS) then
   begin
     Exit;
   end;
@@ -2991,7 +3363,7 @@ const
   DAY = 1000000;
 begin
   AToday := Default(TStockTodayBar);
-  if (FShown.Count = 0) or (FKind in [sckRenko, sckLineBreak]) then
+  if (FShown.Count = 0) or (FKind in STOCK_TIMELESS_KINDS) then
   begin
     Exit(False);
   end;
@@ -3428,7 +3800,7 @@ const
   APART = 12;
 begin
   Result := nil;
-  if (Length(FTickEffects) = 0) or (Length(FPanes) = 0) or (FShown.Count = 0) or (FKind in [sckRenko, sckLineBreak]) then
+  if (Length(FTickEffects) = 0) or (Length(FPanes) = 0) or (FShown.Count = 0) or (FKind in STOCK_TIMELESS_KINDS) then
   begin
     Exit;
   end;
@@ -3700,6 +4072,16 @@ begin
       LJson.F['boxSize'] := FBoxSize;
     end;
 
+    if FReversalBoxes <> 3 then
+    begin
+      LJson.I['reversalBoxes'] := FReversalBoxes;
+    end;
+
+    if FSwingPercent <> 5 then
+    begin
+      LJson.F['swingPercent'] := FSwingPercent;
+    end;
+
     if FShowExtremes then
     begin
       LJson.B['extremes'] := True;
@@ -3794,6 +4176,8 @@ begin
     FIsLog := LJson.B['log'];
     FShowVolume := not LJson.Contains('volume') or LJson.B['volume'];
     BoxSize := LJson.F['boxSize'];
+    ReversalBoxes := if LJson.Contains('reversalBoxes') then LJson.I['reversalBoxes'] else 3;
+    SwingPercent := if LJson.Contains('swingPercent') then LJson.F['swingPercent'] else 5;
 
     FShowExtremes := LJson.B['extremes'];
     FShowTodayBar := LJson.B['todayBar'];
