@@ -106,6 +106,8 @@ type
   LCID = Cardinal;
   LCTYPE = Cardinal;
   ATOM = Word;
+  { Delphi's name of it }
+  TAtom = Word;
   HFILE = Integer;
   { Delphi's: without HINST a parameter hInst: HINST is taken for its own type (4003) }
   HINST = THandle;

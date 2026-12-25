@@ -48,7 +48,9 @@ type
     /// 상단 띠(제목). 자식 컨트롤과 겹치지 않는다.
     pclTop,
     /// 클라이언트 영역 한가운데. 자식이 있으면 그 위에 겹친다.
-    pclCenter
+    pclCenter,
+    /// 하단 띠. 델파이 <c>VerticalAlignment = taAlignBottom</c> 대응.
+    pclBottom
   );
 
   /// <summary>
@@ -64,6 +66,13 @@ type
     FCaptionAlignment: TAlignment;
     FCaptionLayout: TPanelCaptionLayout;
     FUseThemeColor: Boolean;
+    FShowCaption: Boolean;
+    { 델파이 호환 — 값만 보관한다(선언부 주석 참조) }
+    FFullRepaint: Boolean;
+    FLocked: Boolean;
+    FDockManager: IDockManager;
+    FOnAlignInsertBefore: TAlignInsertBeforeEvent;
+    FOnAlignPosition: TAlignPositionEvent;
 
     FOnPaint: TPanelPaintEvent;
 
@@ -71,6 +80,9 @@ type
     procedure SetCaptionAlignment(AValue: TAlignment);
     procedure SetCaptionLayout(AValue: TPanelCaptionLayout);
     procedure SetUseThemeColor(AValue: Boolean);
+    procedure SetShowCaption(AValue: Boolean);
+    function  GetVerticalAlignment: TVerticalAlignment;
+    procedure SetVerticalAlignment(AValue: TVerticalAlignment);
     function  GetPanelColor: TColor;
     procedure SetPanelColor(AValue: TColor);
     function  IsColorStored: Boolean;
@@ -82,6 +94,27 @@ type
 
     // IAccessibleControl — Caption 을 UIA Name 으로 노출(base TCustomContainer override).
     function UIAName: string; override;
+
+    { ---- 델파이 TPanel 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다 ---- }
+    /// <summary>캡션의 가로 정렬 — <see cref="CaptionAlignment"/> 의 델파이 이름.</summary>
+    property Alignment: TAlignment read FCaptionAlignment write SetCaptionAlignment stored False;
+    /// <summary>
+    ///   캡션의 세로 자리 — <see cref="CaptionLayout"/> 의 델파이 이름. <c>taAlignTop</c> 은 상단 띠,
+    ///   <c>taVerticalCenter</c> 는 한가운데, <c>taAlignBottom</c> 은 하단 띠.
+    /// </summary>
+    property VerticalAlignment: TVerticalAlignment read GetVerticalAlignment write SetVerticalAlignment stored False;
+    /// <summary>False 면 캡션을 그리지 않는다(델파이 <c>ShowCaption</c>). 기본 True.</summary>
+    property ShowCaption: Boolean read FShowCaption write SetShowCaption default True;
+    /// <summary>값만 보관한다 — 패널은 늘 통째로 다시 그린다(Direct2D).</summary>
+    property FullRepaint: Boolean read FFullRepaint write FFullRepaint default True;
+    /// <summary>값만 보관한다 — 델파이에서는 OLE 제자리 활성화 때 툴바 자리를 내주지 않는다는 표시다(플랫폼에 그 개념이 없다).</summary>
+    property Locked: Boolean read FLocked write FLocked default False;
+    /// <summary>값만 보관한다 — 플랫폼의 도킹은 <c>Vcl.Dock.*</c> 가 하고, 델파이식 도크 매니저는 부르지 않는다.</summary>
+    property DockManager: IDockManager read FDockManager write FDockManager;
+    /// <summary>값만 보관한다 — 자식 배치는 플랫폼이 하고(<c>Align</c>·<c>Anchors</c>), 이 이벤트들은 부르지 않는다.</summary>
+    property OnAlignInsertBefore: TAlignInsertBeforeEvent read FOnAlignInsertBefore write FOnAlignInsertBefore;
+    property OnAlignPosition: TAlignPositionEvent read FOnAlignPosition write FOnAlignPosition;
+    { BorderStyle 은 TBorderedControl 의 것(Border.Visible) }
   public
     constructor Create(AOwner: TComponent); override;
   published
@@ -211,6 +244,8 @@ begin
   ControlStyle := ControlStyle + [csCaptureMouse, csOpaque];
   FCaptionAlignment := taLeftJustify;
   FCaptionLayout := pclTop;
+  FFullRepaint := True;
+  FShowCaption := True;
   FUseThemeColor := True;
   inherited Color := Theme('bg');
   Width := 185;
@@ -233,7 +268,7 @@ begin
   DrawContainerFrame(D2D);
 
   { 캡션 텍스트 }
-  if FCaption <> '' then
+  if FShowCaption and (FCaption <> '') then
   begin
     var LStyle := ResolvedStyle(ssNormal);
 
@@ -268,11 +303,19 @@ begin
         넘기면 캡션이 패널 한가운데에 찍혀 자식 컨트롤 위에 겹친다 — 글자가 두 벌로
         보이던 원인이다. 상단 띠(텍스트 높이 + 위아래 여백)로 좁혀 넘긴다. }
       var LTextRect := ClientRect;
-      if FCaptionLayout = pclTop then
+      if FCaptionLayout in [pclTop, pclBottom] then
       begin
         var LBandPad := MulDiv(4, CurrentPPI, 96);
         var LBandH := D2D.TextHeight(FCaption) + LBandPad * 2;
-        LTextRect.Bottom := LTextRect.Top + LBandH;
+
+        if FCaptionLayout = pclTop then
+        begin
+          LTextRect.Bottom := LTextRect.Top + LBandH;
+        end
+        else
+        begin
+          LTextRect.Top := LTextRect.Bottom - LBandH;
+        end;
       end;
 
       D2D.DrawTextRect(LTextRect, FCaption, FCaptionAlignment, LCaptionColor, 1.0, LPad);
@@ -291,6 +334,38 @@ begin
 
   FCaption := Caption;
   Invalidate;
+end;
+
+procedure TCustomPanel.SetShowCaption(AValue: Boolean);
+begin
+  if FShowCaption <> AValue then
+  begin
+    FShowCaption := AValue;
+    if FCaption <> '' then
+    begin
+      Invalidate;
+    end;
+  end;
+end;
+
+function TCustomPanel.GetVerticalAlignment: TVerticalAlignment;
+begin
+  case FCaptionLayout of
+    pclCenter: Result := taVerticalCenter;
+    pclBottom: Result := taAlignBottom;
+  else
+    Result := taAlignTop;
+  end;
+end;
+
+procedure TCustomPanel.SetVerticalAlignment(AValue: TVerticalAlignment);
+begin
+  case AValue of
+    taVerticalCenter: SetCaptionLayout(pclCenter);
+    taAlignBottom: SetCaptionLayout(pclBottom);
+  else
+    SetCaptionLayout(pclTop);
+  end;
 end;
 
 procedure TCustomPanel.SetCaptionLayout(AValue: TPanelCaptionLayout);

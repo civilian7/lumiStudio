@@ -138,6 +138,9 @@ const
   CN_BASE = $BC00;
   CN_CHARTOITEM = CN_BASE + WM_CHARTOITEM;
   CN_COMMAND = CN_BASE + WM_COMMAND;
+  { Delphi's names: a windowless control has no child edit window to reflect these from, so they are never sent }
+  CN_CTLCOLOREDIT = CN_BASE + WM_CTLCOLOREDIT;
+  CN_CTLCOLORSTATIC = CN_BASE + WM_CTLCOLORSTATIC;
   CN_KEYDOWN = CN_BASE + WM_KEYDOWN;
   CN_KEYUP = CN_BASE + WM_KEYUP;
   CN_CHAR = CN_BASE + WM_CHAR;
@@ -258,6 +261,9 @@ type
   TCMDesignHitTest = TWMMouse;
   TCMEnter = TWMNoParams;
   TCMExit = TWMNoParams;
+  { Delphi's name: a handler's parameter (CM_GOTFOCUS itself is not sent here) }
+  TCMGotFocus = TWMNoParams;
+  TCMLostFocus = TWMNoParams;
   TCMFocusChanged = record
     Msg: Cardinal;
     MsgFiller: TDWordFiller;
@@ -461,6 +467,41 @@ type
   TConstrainedResizeEvent = procedure(Sender: TObject; var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer) of object;
   TMouseWheelUpDownEvent = procedure(Sender: TObject; Shift: TShiftState; MousePos: TPoint;
     var Handled: Boolean) of object;
+
+  { Delphi's names a ported form or library refers to. The platform lays controls out and draws list items itself:
+    where a property of this type is "kept", nothing is fired from it. }
+  TAlignInfo = record
+    AlignList: TList;
+    ControlIndex: Integer;
+    Align: TAlign;
+    Scratch: Integer;
+  end;
+  TAlignInsertBeforeEvent = function(Sender: TWinControl; C1, C2: Vcl.Base.Controls.TControl): Boolean of object;
+  TAlignPositionEvent = procedure(Sender: TWinControl; Control: Vcl.Base.Controls.TControl; var NewLeft, NewTop,
+    NewWidth, NewHeight: Integer; var AlignRect: TRect; AlignInfo: TAlignInfo) of object;
+  { Delphi's Winapi.Windows.TOwnerDrawState: what an owner-drawn item is drawn as }
+  TOwnerDrawStateKind = (odSelected, odGrayed, odDisabled, odChecked, odFocused, odDefault, odHotLight, odInactive,
+    odNoAccel, odNoFocusRect, odReserved1, odReserved2, odComboBoxEdit);
+  TOwnerDrawState = set of TOwnerDrawStateKind;
+  TMeasureItemEvent = procedure(Control: TWinControl; Index: Integer; var Height: Integer) of object;
+  { Delphi's Vcl.StdCtrls.TEllipsisPosition (a label's EllipsisPosition) }
+  TEllipsisPosition = (epNone, epPathEllipsis, epEndEllipsis, epWordEllipsis);
+  { Delphi's docking: declared for a ported library that names it. The platform docks with its own panels
+    (Vcl.Dock.*), nothing calls a manager of this kind }
+  IDockManager = interface
+    ['{8619FD79-C281-11D1-AA60-00C04FB16FBC}']
+    procedure BeginUpdate;
+    procedure EndUpdate;
+    procedure GetControlBounds(Control: Vcl.Base.Controls.TControl; out CtlBounds: TRect);
+    procedure InsertControl(Control: Vcl.Base.Controls.TControl; InsertAt: TAlign; DropCtl: Vcl.Base.Controls.TControl);
+    procedure LoadFromStream(Stream: TStream);
+    procedure PaintSite(DC: HDC);
+    procedure PositionDockRect(Client, DropCtl: Vcl.Base.Controls.TControl; DropAlign: TAlign; var DockRect: TRect);
+    procedure RemoveControl(Control: Vcl.Base.Controls.TControl);
+    procedure ResetBounds(Force: Boolean);
+    procedure SaveToStream(Stream: TStream);
+    procedure SetReplacingControl(Control: Vcl.Base.Controls.TControl);
+  end;
 
   { an SC control's side of its action: the action's caption, enabled state,
     hint, visibility and OnExecute reach the control through it }

@@ -385,6 +385,10 @@ type
     FShowCheckMarks: Boolean;
     FCheckStyle: TListCheckStyle;
     FOnCheckClick: TListBoxItemEvent;
+    { 델파이 호환 — 값만 보관한다(선언부 주석 참조) }
+    FExtendedSelect: Boolean;
+    FIntegralHeight: Boolean;
+    FOnMeasureItem: TMeasureItemEvent;
     FSeparatorColor: TColor;
     FSeparatorEvery: Integer;
     FSeparatorMode: TListSeparatorMode;
@@ -506,6 +510,24 @@ type
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
     procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
   protected
+    { ---- 델파이 TListBox 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다.
+      BorderStyle 은 TBorderedControl 의 것(Border.Visible) ---- }
+    /// <summary>
+    ///   값만 보관한다(기본 True) — 다중 선택(<c>MultiSelect</c>)은 늘 Shift·Ctrl 로 범위와 낱개를 고른다.
+    ///   False(누를 때마다 뒤집기)는 지원하지 않는다.
+    /// </summary>
+    property ExtendedSelect: Boolean read FExtendedSelect write FExtendedSelect default True;
+    /// <summary>값만 보관한다 — 목록 높이를 줄 높이의 배수로 맞추지 않는다.</summary>
+    property IntegralHeight: Boolean read FIntegralHeight write FIntegralHeight default False;
+    /// <summary>
+    ///   값만 보관한다 — 줄 높이는 <c>ItemHeight</c> 와 항목의 <c>Height</c> 로 정한다. 이 이벤트로 묻지 않는다.
+    /// </summary>
+    property OnMeasureItem: TMeasureItemEvent read FOnMeasureItem write FOnMeasureItem;
+    /// <summary>
+    ///   사용자가 체크를 바꿨을 때 <c>OnCheckClick</c> 직전에 부른다 — 델파이 <c>TCheckListBox.ClickCheck</c>.
+    ///   옮긴 코드가 재정의한다.
+    /// </summary>
+    procedure ClickCheck; virtual;
     function  DrawsLiteralText: Boolean; override;
     procedure CancelPointerTracking; override;
     function CanDragFrom(X, Y: Integer): Boolean; override;
@@ -1448,6 +1470,8 @@ end;
 constructor TCustomListBox.Create(AOwner: TComponent);
 begin
   inherited;
+
+  FExtendedSelect := True;
 
   { 주의: <b>「테두리를 그린다」를 <u>기본값으로 선언</u>한다.</b> <c>TBorder</c> 의 공장 기본은
     <c>Visible = False</c> 인데 이 컨트롤은 <b>그 값을 보지 않고</b> 늘 그려 왔다. Paint 가
@@ -2638,11 +2662,17 @@ begin
   end;
 end;
 
+procedure TCustomListBox.ClickCheck;
+begin
+  { 재정의하는 쪽의 자리 }
+end;
+
 procedure TCustomListBox.ToggleAllFromHeader;
 begin
   CheckAll(HeaderCheckState <> cgsChecked);
 
   { 사용자의 조작이므로 알린다. 항목 하나를 특정할 수 없으니 -1 을 넘긴다. }
+  ClickCheck;
   if Assigned(FOnCheckClick) then
   begin
     FOnCheckClick(Self, -1);
@@ -2948,6 +2978,7 @@ begin
     Invalidate;
     AKey := 0;
 
+    ClickCheck;
     if Assigned(FOnCheckClick) then
     begin
       FOnCheckClick(Self, FSelectedIndex);
@@ -3166,6 +3197,7 @@ begin
     SetItemChecked(LIndex, not ItemAt(LIndex).Checked);
     Invalidate;
 
+    ClickCheck;
     if Assigned(FOnCheckClick) then
     begin
       FOnCheckClick(Self, LIndex);

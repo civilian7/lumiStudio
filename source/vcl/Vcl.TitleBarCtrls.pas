@@ -244,6 +244,7 @@ type
     FSearchBox: TSearchBox;
     FSearchWidth: Integer;
     FShowTitle: Boolean;
+    FSideControls: TList<TControl>;
     FTitle: string;
     FTitleAlignment: TAlignment;
 
@@ -259,6 +260,8 @@ type
     function  HostButtonsWidthRight: Integer;
     procedure HostButtonsChanged(Sender: TObject);
     function  MeasureItemWidth(AItem: TCaptionButtonItem): Integer;
+    function  RightGroupLeft: Integer;
+    function  SideControlsWidth: Integer;
     procedure SetActive(AValue: Boolean);
     procedure SetHostButtons(AValue: TCaptionButtonItems);
     procedure SetImages(AValue: TImageList);
@@ -323,6 +326,20 @@ type
     ///   생성된 버튼
     /// </returns>
     function AddButton(AKind: TCaptionBarButtonKind; AWidth: Integer = 36): TCaptionBarButton;
+    /// <summary>
+    ///   앱의 컨트롤(프로그램 이름·버전 칩 등)을 오른쪽 단추 무리 앞에 세운다. 폭과 높이는 컨트롤 것 그대로 두고 세로 가운데에 놓는다.
+    /// </summary>
+    /// <remarks>
+    ///   제목과 메뉴바는 그만큼 비켜 선다(<see cref="ContentRight"/>) — 창이 좁아지면 제목이 먼저 줄고 컨트롤은 남는다.
+    ///   보이지 않는 컨트롤은 자리를 차지하지 않는다.
+    ///   주의: 왼쪽(메뉴)에 남는 폭이 너무 좁아지면 세운 컨트롤을 <b>모두 캡션바 밖으로 치운다</b> — 메뉴와 겹쳐 서는 것보다 낫다.
+    ///   컨트롤의 <c>Visible</c> 은 건드리지 않으며 창이 넓어지면 돌아온다.
+    ///   주의: 컨트롤의 폭이나 <c>Visible</c> 을 바꾼 뒤에는 <see cref="SideControlChanged"/> 를 부른다 — 캡션바는 자식의 크기 변화를
+    ///   따로 듣지 않는다.
+    /// </remarks>
+    procedure AddSideControl(AControl: TControl);
+    /// <summary><see cref="AddSideControl"/> 로 세운 컨트롤의 폭·표시가 바뀌었다 — 자리를 다시 잡고 호스트(메뉴바)에게도 알린다.</summary>
+    procedure SideControlChanged;
     /// <summary>
     ///   지정 좌표에 해당하는 호스트 커스텀 버튼 항목을 반환합니다. 없으면 nil.
     /// </summary>
@@ -424,6 +441,10 @@ const
   WIN_BTN_W_96  = 46;
   MENU_BTN_W_96 = 40;
   GAP_W_96      = 20;
+  { AddSideControl 로 세운 컨트롤과 그 오른쪽 이웃 사이 }
+  SIDE_GAP_W_96 = 8;
+  { 그 컨트롤들이 서려면 왼쪽(아이콘 단추 뒤)에 남아야 하는 폭 — 메뉴 두엇과 「»」 }
+  SIDE_MIN_LEFT_W_96 = 160;
 
 const
   { 주의: 흰 글자를 얹으므로 밝은 색은 두지 않는다. BGR(TColor) 값이다. }
@@ -693,6 +714,7 @@ begin
 
   FImagesLink := TImageListLink.Create(Self);
   FCustomButtons := TList<TCaptionBarButton>.Create;
+  FSideControls := TList<TControl>.Create;
 
   { 왼쪽 고정 버튼 — 기본은 <b>앱 아이콘</b>이다. 메뉴가 붙어 있지도 않은 폼에 누를 것이
     없는 햄버거가 뜨면 안 된다. MenuPopup 을 지정하면 그때 햄버거로 바뀐다(SetMenuPopup). }
@@ -738,6 +760,7 @@ begin
   end;
 
   FCustomButtons.Free;
+  FreeAndNil(FSideControls);
   FreeAndNil(FImagesLink);
 
   inherited;
@@ -760,6 +783,11 @@ begin
   if (AOperation = opRemove) and (AComponent = FMenuPopup) then
   begin
     FMenuPopup := nil;
+  end;
+  { 주의: 앱이 세운 컨트롤은 대개 폼이 주인이라 나보다 먼저 해제될 수 있다 — 목록에 남으면 다음 배치가 해제된 것을 만진다. }
+  if (AOperation = opRemove) and Assigned(FSideControls) and (AComponent is TControl) then
+  begin
+    FSideControls.Remove(TControl(AComponent));
   end;
   if Assigned(FImagesLink) then
   begin
@@ -818,6 +846,55 @@ begin
   LayoutButtons;
 end;
 
+procedure TCaptionBar.AddSideControl(AControl: TControl);
+begin
+  if (AControl = nil) or FSideControls.Contains(AControl) then
+  begin
+    Exit;
+  end;
+
+  AControl.FreeNotification(Self);
+  AControl.Parent := Self;
+  FSideControls.Add(AControl);
+  SideControlChanged;
+end;
+
+procedure TCaptionBar.SideControlChanged;
+begin
+  LayoutButtons;
+  Invalidate;
+  { 주의: 메뉴바의 폭 한도는 호스트가 캡션바의 OnResize 에서 ContentRight 로 다시 센다(TMainForm.CenterMenuBar) —
+    오른쪽 무리의 폭이 바뀐 것은 크기가 바뀐 것과 같은 일이라 같은 통로로 알린다. }
+  if Assigned(OnResize) then
+  begin
+    OnResize(Self);
+  end;
+end;
+
+function TCaptionBar.SideControlsWidth: Integer;
+begin
+  Result := 0;
+  if FSideControls = nil then
+  begin
+    Exit;
+  end;
+
+  for var I := 0 to FSideControls.Count - 1 do
+  begin
+    if FSideControls[I].Visible then
+    begin
+      Inc(Result, Round(FSideControls[I].Width) + Sc(SIDE_GAP_W_96));
+    end;
+  end;
+
+  { 주의: 자리가 없으면 0 — 이때 LayoutButtons 는 이 컨트롤들을 밖으로 치운다. 한도보다 좁은 폭을 메뉴바에 주면
+    메뉴바가 줄지 못하고 컨트롤 밑으로 들어간다. }
+  if RightGroupLeft - Result < Sc(MENU_BTN_W_96) + Sc(SIDE_MIN_LEFT_W_96) then
+  begin
+    Result := 0;
+  end;
+end;
+
 function TCaptionBar.CustomButtonsWidth: Integer;
 begin
   Result := 0;
@@ -870,6 +947,11 @@ begin
 end;
 
 function TCaptionBar.ContentRight: Integer;
+begin
+  Result := RightGroupLeft - SideControlsWidth;
+end;
+
+function TCaptionBar.RightGroupLeft: Integer;
 begin
   Result := ClientWidth - Sc(WIN_BTN_W_96);
 
@@ -954,6 +1036,33 @@ begin
   { 호스트 커스텀 버튼 (직접 렌더) — 좌/우 영역 분리 배치 }
   TCaptionButtonRenderer.LayoutHostButtons(FHostButtons, Font, Sc(MENU_BTN_W_96) + Sc(GAP_W_96), LRight, LH, Sc(1.0),
     Sc(96));
+
+  { 앱이 세운 컨트롤: 오른쪽 무리의 맨 앞(호스트 단추 왼쪽). 역순 — 나중에 더한 것이 단추에 가깝다.
+    주의: ContentRight·SideControlsWidth 와 같은 셈이다. }
+  if FSideControls <> nil then
+  begin
+    var LFits := SideControlsWidth > 0;
+    LRight := RightGroupLeft;
+    for var I := FSideControls.Count - 1 downto 0 do
+    begin
+      var LSide := FSideControls[I];
+      if not LSide.Visible then
+      begin
+        Continue;
+      end;
+
+      if LFits then
+      begin
+        Dec(LRight, Round(LSide.Width) + Sc(SIDE_GAP_W_96));
+        LSide.SetBounds(LRight, (LH - Round(LSide.Height)) div 2, LSide.Width, LSide.Height);
+      end
+      else
+      begin
+        { 자리가 없다 — 왼쪽 밖으로. 크기는 그대로 둔다(돌아올 때 쓴다). }
+        LSide.SetBounds(-Round(LSide.Width) - 1, (LH - Round(LSide.Height)) div 2, LSide.Width, LSide.Height);
+      end;
+    end;
+  end;
 end;
 
 class function TCaptionButtonRenderer.HitTest(AItems: TCaptionButtonItems; AX, AY: Integer): TCaptionButtonItem;
@@ -1509,6 +1618,7 @@ begin
       Dec(LRight, Sc(FSearchWidth) + Sc(GAP_W_96));
     end;
     Dec(LRight, HostButtonsWidthRight);
+    Dec(LRight, SideControlsWidth);
 
     if LRight < LLeft + Sc(10) then
     begin

@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title></title>
+<style>
+:root { color-scheme: light dark; --line: #8886; --accent: #0067c0; --bad: #c42b1c; }
+@media (prefers-color-scheme: dark) { :root { --accent: #4cc2ff; --bad: #ff99a4; } }
+* { box-sizing: border-box; }
+body { font: 17px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 560px; padding: 20px 16px 40px; }
+h1 { font-size: 20px; margin: 0 0 16px; }
+h2 { font-size: 17px; margin: 28px 0 8px; }
+section[hidden] { display: none; }
+label.pick { border: 1px solid var(--accent); border-radius: 12px; color: var(--accent); display: block; font-weight: 600;
+  margin-bottom: 12px; padding: 18px; text-align: center; }
+label.pick.first { background: #0067c0; border-color: #0067c0; color: #fff; padding: 28px 18px; }
+label.pick:focus-within { outline: 3px solid var(--line); outline-offset: 2px; }
+input[type=file] { height: 1px; opacity: 0; position: absolute; width: 1px; }
+textarea { background: none; border: 1px solid var(--line); border-radius: 12px; color: inherit; font: inherit; height: 160px;
+  padding: 12px; width: 100%; }
+textarea.offered { height: 96px; }
+button { background: none; border: 1px solid var(--line); border-radius: 8px; color: inherit; font: inherit; padding: 8px 14px; }
+button.main { background: #0067c0; border: 0; border-radius: 12px; color: #fff; font-weight: 600; margin-top: 12px;
+  padding: 16px; width: 100%; }
+button:disabled { opacity: .5; }
+ul { list-style: none; margin: 12px 0 0; padding: 0; }
+li { align-items: center; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 12px; padding: 10px 0; }
+li img { border-radius: 6px; height: 64px; object-fit: cover; width: 64px; }
+li span, li a { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+li small { opacity: .7; }
+li textarea { flex-basis: 100%; }
+a { color: var(--accent); }
+.failed span, p.failed { color: var(--bad); }
+p { margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<h1 id="title"></h1>
+<p id="ended" class="failed" hidden></p>
+<section id="photos" hidden>
+<label class="pick first"><span data-text="camera"></span><input type="file" id="camera" accept="image/*" capture="environment"></label>
+<label class="pick"><span data-text="album"></span><input type="file" id="album" accept="image/*" multiple></label>
+<ul id="sent" aria-live="polite"></ul>
+</section>
+<section id="texts" hidden>
+<h2><label for="text" data-text="text"></label></h2>
+<textarea id="text"></textarea>
+<button id="send" class="main" data-text="send"></button>
+<p id="state" aria-live="polite"></p>
+</section>
+<section id="offers" hidden>
+<h2 data-text="offers"></h2>
+<ul id="offered"></ul>
+</section>
+<script>
+'use strict';
+// what the PC allows: filled in by the PC when it sends this page
+const config = {/*CONFIG*/};
+
+const texts = {
+  ko: {
+    title: 'PC로 보내기', camera: '사진 찍기', album: '사진첩에서 고르기', text: '글', send: '보내기', offers: 'PC에서 받기',
+    copy: '복사', copied: '복사했습니다', waiting: '기다림', sending: '보내는 중', sent: '보냈습니다', retry: '다시 보내기',
+    offline: 'PC와 연결되지 않습니다.', failed: '보내지 못했습니다.',
+    'too-large': '너무 큽니다.', 'not-a-photo': '사진이 아닙니다.', 'limit': '더 받을 수 없습니다.',
+    'expired': '연결 시간이 끝났습니다.', 'busy': 'PC가 받지 못했습니다.', 'refused': 'PC가 받지 않았습니다.',
+    'not-text': '글이 아닙니다.'
+  },
+  en: {
+    title: 'Send to PC', camera: 'Take a photo', album: 'Choose from photos', text: 'Text', send: 'Send', offers: 'From the PC',
+    copy: 'Copy', copied: 'Copied', waiting: 'Waiting', sending: 'Sending', sent: 'Sent', retry: 'Send again',
+    offline: 'Cannot reach the PC.', failed: 'Could not send.',
+    'too-large': 'Too large.', 'not-a-photo': 'Not a photo.', 'limit': 'No more can be received.',
+    'expired': 'The connection time is over.', 'busy': 'The PC could not take it.', 'refused': 'The PC did not accept it.',
+    'not-text': 'Not text.'
+  }
+};
+const language = (navigator.language || 'ko').toLowerCase().startsWith('ko') ? 'ko' : 'en';
+const said = texts[language];
+const base = location.pathname.replace(/\/+$/, '');
+const byId = id => document.getElementById(id);
+
+document.documentElement.lang = language;
+document.title = config.title || said.title;
+byId('title').textContent = document.title;
+for (const element of document.querySelectorAll('[data-text]')) element.textContent = said[element.dataset.text];
+byId('photos').hidden = !config.photos;
+byId('texts').hidden = !config.text;
+
+// the answer of the PC: { code, text }; what is not that is a code alone
+async function answerOf(reply) {
+  const body = await reply.text();
+  let answer;
+  try { answer = JSON.parse(body); } catch (problem) { answer = { code: body.trim() }; }
+  if (!answer || typeof answer !== 'object') answer = {};
+  if (answer.code === 'expired') ended();
+  return answer.text || said[answer.code] || (reply.ok ? said.sent : said.failed);
+}
+
+function ended() {
+  const note = byId('ended');
+  note.textContent = said.expired;
+  note.hidden = false;
+  for (const id of ['photos', 'texts', 'offers']) byId(id).hidden = true;
+}
+
+// upright and no longer than the PC asks; a picture the browser cannot draw goes as it is
+async function prepared(file) {
+  if (!config.maxSide) return file;
+  const address = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = address;
+    await image.decode();
+    const scale = Math.min(1, config.maxSide / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(image.naturalWidth * scale);
+    canvas.height = Math.round(image.naturalHeight * scale);
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const drawn = await new Promise(done => canvas.toBlob(done, 'image/jpeg', 0.85));
+    return drawn || file;
+  } catch (problem) {
+    return file;
+  } finally {
+    URL.revokeObjectURL(address);
+  }
+}
+
+// one after the other
+let queue = Promise.resolve();
+
+function addPhoto(file) {
+  const row = document.createElement('li');
+  const picture = document.createElement('img');
+  const state = document.createElement('span');
+  picture.alt = '';
+  picture.src = URL.createObjectURL(file);
+  row.append(picture, state);
+  byId('sent').prepend(row);
+
+  const send = async () => {
+    state.textContent = said.sending;
+    row.classList.remove('failed');
+    let problem;
+    try {
+      const body = await prepared(file);
+      if (config.maxPhoto && body.size > config.maxPhoto) {
+        problem = said['too-large'];
+      } else {
+        const reply = await fetch(base + '/photo?name=' + encodeURIComponent(file.name || ''), {
+          method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: body });
+        const text = await answerOf(reply);
+        if (reply.ok) {
+          state.textContent = text;
+          return;
+        }
+        problem = text;
+      }
+    } catch (failure) {
+      problem = said.offline;
+    }
+    row.classList.add('failed');
+    state.textContent = problem;
+    const again = document.createElement('button');
+    again.textContent = said.retry;
+    again.onclick = () => { again.remove(); state.textContent = said.waiting; queue = queue.then(send); };
+    row.append(again);
+  };
+  state.textContent = said.waiting;
+  queue = queue.then(send);
+}
+
+for (const id of ['camera', 'album'])
+  byId(id).onchange = event => {
+    for (const file of event.target.files) addPhoto(file);
+    event.target.value = '';
+  };
+
+byId('send').onclick = async () => {
+  const text = byId('text');
+  const state = byId('state');
+  if (!text.value.trim()) return;
+  byId('send').disabled = true;
+  state.className = '';
+  state.textContent = said.sending;
+  try {
+    const reply = await fetch(base + '/text', {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: new Blob([text.value]) });
+    state.textContent = await answerOf(reply);
+    // what was not taken stays, to be sent again
+    if (reply.ok) text.value = '';
+    else state.className = 'failed';
+  } catch (failure) {
+    state.className = 'failed';
+    state.textContent = said.offline;
+  }
+  byId('send').disabled = false;
+};
+
+function sizeText(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' KB';
+  return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+}
+
+// what the PC hands out; asked again now and then, drawn again only when it changed
+let offeredAs = '';
+
+async function askOffers() {
+  if (document.hidden || !byId('ended').hidden) return;
+  let body;
+  try {
+    const reply = await fetch(base + '/offers', { cache: 'no-store' });
+    if (!reply.ok) {
+      if (reply.status === 410) ended();
+      return;
+    }
+    body = await reply.text();
+  } catch (failure) {
+    return;
+  }
+  if (body === offeredAs) return;
+  offeredAs = body;
+  const offers = JSON.parse(body);
+  const list = byId('offered');
+  list.textContent = '';
+  for (const offer of offers) {
+    const row = document.createElement('li');
+    if (offer.kind === 'file') {
+      const link = document.createElement('a');
+      link.href = base + '/file/' + offer.id;
+      link.download = offer.name;
+      link.textContent = offer.name;
+      const size = document.createElement('small');
+      size.textContent = sizeText(offer.size);
+      row.append(link, size);
+    } else {
+      const name = document.createElement('span');
+      name.textContent = offer.name;
+      const copy = document.createElement('button');
+      copy.textContent = said.copy;
+      const text = document.createElement('textarea');
+      text.className = 'offered';
+      text.readOnly = true;
+      text.value = offer.text;
+      // this page is not a secure one: the clipboard is reached the old way
+      copy.onclick = () => {
+        text.select();
+        if (document.execCommand('copy')) copy.textContent = said.copied;
+      };
+      row.append(name, copy, text);
+    }
+    list.append(row);
+  }
+  byId('offers').hidden = offers.length === 0;
+}
+
+askOffers();
+setInterval(askOffers, 5000);
+document.addEventListener('visibilitychange', askOffers);
+</script>
+</body>
+</html>

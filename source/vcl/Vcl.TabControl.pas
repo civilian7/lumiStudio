@@ -26,6 +26,8 @@ type
   /// <remarks>주의: 컨트롤은 <b>탭을 스스로 지우지 않는다</b> — 무엇을 닫을지·닫아도 되는지는
   ///   쓰는 쪽이 안다(첫 탭은 못 닫는다 같은 규칙). 핸들러가 <c>Tabs.Delete</c> 를 부른다.</remarks>
   TTabCloseEvent = procedure(ASender: TObject; AIndex: Integer) of object;
+  /// <summary>델파이 <c>Vcl.ComCtrls.TTabGetImageEvent</c> — 옮긴 코드가 이름으로 쓴다(<c>OnGetImageIndex</c>, 값만 보관).</summary>
+  TTabGetImageEvent = procedure(Sender: TObject; TabIndex: Integer; var ImageIndex: Integer) of object;
 
   /// <summary>탭 하나. <c>TItem</c> 에서 캡션·아이콘·색·활성·태그를 물려받는다.</summary>
   /// <remarks>
@@ -90,6 +92,13 @@ type
     FTabPosition: TTabPosition;
     FTabStyle: TTabStyle;
     FTabs: TTabItems;
+    FTabWidth: Integer;
+    { 델파이 호환 — 값만 보관한다(선언부 주석 참조) }
+    FHotTrack: Boolean;
+    FMultiLine: Boolean;
+    FRaggedRight: Boolean;
+    FScrollOpposite: Boolean;
+    FOnGetImageIndex: TTabGetImageEvent;
 
     FOnChange: TNotifyEvent;
     FOnChanging: TTabChangingEvent;
@@ -97,6 +106,7 @@ type
     procedure SetShowCloseButton(AValue: Boolean);
     procedure SetShowFocusRect(AValue: Boolean);
     procedure SetTabHeight(AValue: Integer);
+    procedure SetTabWidth(AValue: Integer);
 
     /// <summary>이 탭에 닫기 글리프가 붙는지(컨트롤 설정 <b>과</b> 탭 자신의 허용).</summary>
     function  TabHasClose(AIndex: Integer): Boolean;
@@ -113,7 +123,7 @@ type
     /// <remarks>주의: <b>폭의 단일 출처.</b> <c>TabRect</c>·<c>TabAtX</c>·<c>Paint</c> 가 모두
     ///   이것을 쓴다 — 계산을 복사해 두면 하나만 고쳤을 때 <b>그린 자리와 누른 자리가
     ///   어긋난다</b>.</remarks>
-    function  TabWidth(AIndex: Integer): Integer;
+    function  TabItemWidth(AIndex: Integer): Integer;
     /// <summary>닫기 글리프를 <b>그리는</b> 사각형(탭 줄 좌표). 닫기가 꺼져 있으면 빈 사각형.</summary>
     function  CloseRect(AIndex: Integer): TRect;
     /// <summary>닫기 글리프가 <b>눌리는</b> 사각형(탭 줄 좌표). 왼쪽 띠에서만 <see cref="CloseRect"/> 와 다르다.</summary>
@@ -155,6 +165,19 @@ type
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     /// <summary>방향키를 대화상자에 넘기지 않고 직접 받는다.</summary>
     function  WantKeyDlgCode: Word; override;
+    { ---- 델파이 TTabControl 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다 ---- }
+    /// <summary>탭 하나의 고정 폭(96DPI 논리 px). 0(기본)이면 글자에 맞춘다 — 델파이 <c>TabWidth</c>.</summary>
+    property TabWidth: Integer read FTabWidth write SetTabWidth default 0;
+    /// <summary>값만 보관한다 — 탭은 늘 마우스 아래에서 강조된다.</summary>
+    property HotTrack: Boolean read FHotTrack write FHotTrack default False;
+    /// <summary>값만 보관한다 — 탭 줄은 한 줄이다.</summary>
+    property MultiLine: Boolean read FMultiLine write FMultiLine default False;
+    /// <summary>값만 보관한다 — 여러 줄 탭의 설정이다.</summary>
+    property RaggedRight: Boolean read FRaggedRight write FRaggedRight default False;
+    property ScrollOpposite: Boolean read FScrollOpposite write FScrollOpposite default False;
+    /// <summary>값만 보관한다 — 탭의 그림은 항목의 <c>IconName</c> 이 정하고, 이 이벤트로 묻지 않는다.</summary>
+    property OnGetImageIndex: TTabGetImageEvent read FOnGetImageIndex write FOnGetImageIndex;
+
     /// <summary>포커스 표시를 다시 그리려고 가로챈다.</summary>
     procedure DoEnter; override;
     /// <summary>포커스 표시를 지우려고 가로챈다.</summary>
@@ -376,7 +399,7 @@ begin
   Result := MulDiv(TC_CLOSE_BOX, CurrentPPI, 96);
 end;
 
-function TCustomTabControl.TabWidth(AIndex: Integer): Integer;
+function TCustomTabControl.TabItemWidth(AIndex: Integer): Integer;
 begin
   Result := 0;
   if (AIndex < 0) or (AIndex >= FTabs.Count) then
@@ -384,11 +407,27 @@ begin
     Exit;
   end;
 
+  { 고정 폭(델파이 TabWidth) — 0 이면 글자에 맞춘다 }
+  if FTabWidth > 0 then
+  begin
+    Exit(MulDiv(FTabWidth, CurrentPPI, 96));
+  end;
+
   Result := MeasureTextWidth(FTabs[AIndex].Caption) + MulDiv(TC_TAB_PAD, CurrentPPI, 96) * 2;
 
   if TabHasClose(AIndex) then
   begin
     Inc(Result, MulDiv(TC_CLOSE_GAP, CurrentPPI, 96) + CloseBoxSize);
+  end;
+end;
+
+procedure TCustomTabControl.SetTabWidth(AValue: Integer);
+begin
+  AValue := Max(0, AValue);
+  if FTabWidth <> AValue then
+  begin
+    FTabWidth := AValue;
+    Invalidate;
   end;
 end;
 
@@ -1199,10 +1238,10 @@ begin
       Continue;
     end;
 
-    LX := LX + TabWidth(I) + MulDiv(TC_TAB_GAP, CurrentPPI, 96);
+    LX := LX + TabItemWidth(I) + MulDiv(TC_TAB_GAP, CurrentPPI, 96);
   end;
 
-  var LW := TabWidth(AIndex);
+  var LW := TabItemWidth(AIndex);
   Result := Rect(LX, BarTop, LX + LW, BarTop + EffectiveTabHeight);
 end;
 

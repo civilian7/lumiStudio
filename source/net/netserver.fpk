@@ -1,7 +1,8 @@
 package netserver;
 
 { The servers: HTTP (routing, middleware, modules and controllers, authentication and JWT, guards, access
-  log, configuration, templates, SNI, the PROXY protocol) and WebSocket (modules, controllers). Run-only. }
+  log, configuration, templates, SNI, the PROXY protocol) and WebSocket (modules, controllers); a phone in the same
+  network (TPhoneLink: its browser sends photos and text to this PC). Run-only. }
 {$RUNONLY}
 {$I package.inc}
 
@@ -37,6 +38,7 @@ contains
   Net.WebSocketApi,
   Net.WebSocketServer,
   Net.WebSocketModule,
-  Net.WebSocketController;
+  Net.WebSocketController,
+  Net.PhoneLink;
 
 end.

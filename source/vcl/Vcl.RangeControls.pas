@@ -43,6 +43,12 @@ type
   );
 
   /// <summary>
+  ///   델파이 <c>Vcl.ComCtrls.TProgressBarOrientation</c> — 옮긴 코드가 이름으로 쓴다. 진행바는 가로로만 그리므로
+  ///   이 값을 받는 속성은 없다.
+  /// </summary>
+  TProgressBarOrientation = (pbHorizontal, pbVertical);
+
+  /// <summary>
   ///   D2D 프로그레스바.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]

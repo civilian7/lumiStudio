@@ -17,6 +17,8 @@ type
     That a form's file sets it is told by the application's build, which has the class }
   TFormSurface = class(Vcl.Base.Forms.TForm)
   private
+    FAlphaBlend: Boolean;
+    FAlphaBlendValue: Byte;
     FBorderIcons: TBorderIcons;
     FKeyPreview: Boolean;
     FPadding: TPadding;
@@ -32,6 +34,8 @@ type
     { Delphi's form properties a form file may set: kept, the design surface does nothing with them }
     property BorderIcons: TBorderIcons read FBorderIcons write FBorderIcons default [biSystemMenu, biMinimize, biMaximize];
     property KeyPreview: Boolean read FKeyPreview write FKeyPreview default False;
+    property AlphaBlend: Boolean read FAlphaBlend write FAlphaBlend default False;
+    property AlphaBlendValue: Byte read FAlphaBlendValue write FAlphaBlendValue default 255;
   end;
   TFormSurfaceClass = class of TFormSurface;
   TFrameSurface = class(TFormSurface)
@@ -49,6 +53,7 @@ implementation
 constructor TFormSurface.Create(AOwner: TComponent);
 begin
   FPadding := TPadding.Create;
+  FAlphaBlendValue := 255;
   inherited Create(AOwner);
   FPadding.OnChange := PaddingChanged;
 end;

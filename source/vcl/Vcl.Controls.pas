@@ -1882,6 +1882,15 @@ type
     ///    그대로 부릅니다.</para>
     /// </remarks>
     procedure DrawFocusBorder(const ARect: TRect; AColor: TColor; AAlpha: Single = 0.55);
+  protected
+    function  GetBorderStyle: TBorderStyle;
+    procedure SetBorderStyle(AValue: TBorderStyle);
+    /// <summary>
+    ///   델파이의 <c>BorderStyle</c>(<c>bsNone</c>·<c>bsSingle</c>) — <c>Border.Visible</c> 의 다른 얼굴이다.
+    ///   패널·목록·리스트 뷰처럼 델파이에 이 속성이 있는 컨트롤을 옮긴 코드가 다시 공개한다(<c>property BorderStyle;</c>).
+    /// </summary>
+    /// <remarks>값의 주인은 <c>Border.Visible</c> 이라 폼 파일에는 그쪽만 쓴다.</remarks>
+    property BorderStyle: TBorderStyle read GetBorderStyle write SetBorderStyle stored False;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -5384,6 +5393,9 @@ end;
 { 휠을 스스로 받는다 — 선언부 주석 참조. }
 procedure TCustomControl.WMMouseWheel(var AMessage: TWMMouseWheel);
 begin
+  { 플랫폼의 휠 배달(MouseWheel)에게 알린다 — 여기서 이미 물었으니 처리하지 않았어도 다시 묻지 않는다. }
+  FWheelAsked := True;
+
   if DoMouseWheel(KeysToShiftState(AMessage.Keys), AMessage.WheelDelta,
     SmallPointToPoint(AMessage.Pos)) then
   begin
@@ -6481,6 +6493,16 @@ begin
   InflateRect(LRect, -LHalf, -LHalf);
 
   StyleDrawBorder(LRect, ResolvedStyle(AState), LDef, LW, LRadius, FBorder.Style);
+end;
+
+function TBorderedControl.GetBorderStyle: TBorderStyle;
+begin
+  Result := if FBorder.Visible then bsSingle else bsNone;
+end;
+
+procedure TBorderedControl.SetBorderStyle(AValue: TBorderStyle);
+begin
+  FBorder.Visible := AValue = bsSingle;
 end;
 
 procedure TBorderedControl.SetBorderEdges(const AValue: TBorderEdges);

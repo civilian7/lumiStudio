@@ -146,6 +146,8 @@ type
   end;
 
   TAlphaFormat = (afIgnored, afDefined, afPremultiplied);
+  { Delphi's (Vcl.GraphUtil), for code that names it: no routine here takes it }
+  TGradientDirection = (gdHorizontal, gdVertical);
   EInvalidGraphic = class(Exception);
 
   TBrush = class(TPersistent)
@@ -320,6 +322,8 @@ type
     procedure SetSize(AWidth, AHeight: Integer); override;
     procedure LoadFromStream(AStream: TStream); override;
     procedure SaveToStream(AStream: TStream); override;
+    { Delphi's: a BITMAP resource of a module, by name (24 and 32 bit, as LoadFromStream) }
+    procedure LoadFromResourceName(AInstance: THandle; const AResName: string);
     property Canvas: TCanvas read GetCanvas;
     property Handle: HBITMAP read GetHandle;
     property PixelFormat: TPixelFormat read FPixelFormat write SetPixelFormat;
@@ -1458,6 +1462,40 @@ begin
     for var Row := 0 to FHeight - 1 do
       AStream.ReadBuffer(GetScanLine(Row)^, Stride);
   Changed(Self);
+end;
+
+{ a BITMAP resource is a .bmp file without its file header: the header is put before it }
+procedure TBitmap.LoadFromResourceName(AInstance: THandle; const AResName: string);
+var
+  FileHeader: TBitmapFileHeader;
+  Info: TBitmapInfoHeader;
+begin
+  var Resource := TResourceStream.Create(AInstance, AResName, PChar(NativeUInt(2)) { RT_BITMAP });
+  try
+    if Resource.Size < SizeOf(Info) then
+      raise EInvalidGraphic.Create('Not a bitmap');
+    Resource.ReadBuffer(Info, SizeOf(Info));
+    Resource.Position := 0;
+
+    FileHeader := Default(TBitmapFileHeader);
+    FileHeader.bfType := $4D42;
+    FileHeader.bfSize := SizeOf(FileHeader) + Resource.Size;
+    FileHeader.bfOffBits := SizeOf(FileHeader) + Info.biSize;
+    if (Info.biCompression = BI_BITFIELDS) and (Info.biSize = SizeOf(Info)) then
+      Inc(FileHeader.bfOffBits, 3 * SizeOf(DWORD));
+
+    var Whole := TMemoryStream.Create;
+    try
+      Whole.WriteBuffer(FileHeader, SizeOf(FileHeader));
+      Whole.CopyFrom(Resource, Resource.Size);
+      Whole.Position := 0;
+      LoadFromStream(Whole);
+    finally
+      Whole.Free;
+    end;
+  finally
+    Resource.Free;
+  end;
 end;
 
 procedure TBitmap.SaveToStream(AStream: TStream);

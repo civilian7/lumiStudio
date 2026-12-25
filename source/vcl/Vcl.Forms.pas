@@ -603,6 +603,8 @@ type
     { 델파이처럼 폼 파일에 적는다 }
     property BorderIcons;
     property KeyPreview;
+    property AlphaBlend;
+    property AlphaBlendValue;
 
     { 폼 자신의 델파이식 이벤트: 올리지 않으면 폼 파일이 바닥의 것(OnClose 는 TNotifyEvent, 마우스는 Single 좌표)을
       찾아 델파이 모양의 처리기를 받지 못한다 }
