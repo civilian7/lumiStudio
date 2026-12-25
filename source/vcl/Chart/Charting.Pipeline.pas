@@ -183,6 +183,15 @@ type
   /// <summary>렌더 후 plot 영역·확정 range — 인터랙션의 픽셀↔도메인 변환에 사용.
   /// 축 종류(로그 보간)와 보조축(상단 X/우측 Y) 도메인을 포함해 이중축·로그축에서도
   /// 호버/줌 앵커가 렌더와 같은 매핑을 쓴다.</summary>
+  /// <summary>그려진 범례 항목 하나의 자리 — 눌러서 시리즈를 고를 때 쓴다.</summary>
+  TChartLegendSpot = record
+    Rect: TRectF;
+    /// <summary>그 항목이 가리키는 트레이스의 Data 인덱스.</summary>
+    TraceIndex: Integer;
+    /// <summary>파이·깔때기처럼 조각이 항목이면 그 조각의 번호, 트레이스가 항목이면 -1.</summary>
+    ItemIndex: Integer;
+  end;
+
   TChartPlotInfo = record
     PlotRect: TRectF;
     XMin: Double;
@@ -210,6 +219,14 @@ type
     SliderRect: TRectF;
     SliderWinL: Single;   // 선택 창 좌측 픽셀 X
     SliderWinR: Single;   // 선택 창 우측 픽셀 X
+    // 막대가 선 자리(트레이스의 Data 인덱스별) — 막대 몸통의 히트테스트용. 막대가 아닌 트레이스의 값은 뜻이 없다.
+    BarSlots: TArray<Integer>;
+    BarSlotCounts: TArray<Integer>;
+    // 그려진 범례 항목들. 범례가 없으면 비어 있다.
+    Legend: TArray<TChartLegendSpot>;
+    // 제목과 부제의 글이 놓인 자리. 없으면 빈 사각형.
+    TitleRect: TRectF;
+    SubtitleRect: TRectF;
 
     /// <summary>X 축 도메인 선택 — ATopAxis=True 이고 보조축이 있으면 상단축, 아니면 기본축.
     /// 주/보조 폴백 규칙을 한 곳에 고정(호출부 복붙 방지).</summary>
@@ -1750,7 +1767,9 @@ begin
     // 상단 범례 공간 확보 — 제목 아래에 범례 밴드.
     if LLayout.ShowLegend then
     begin
-      LMargin.Top := LMargin.Top + TChartLegendRenderer.ReservedTopHeight(AFigure, ACanvas);
+      // 범례는 plot 폭 안에서 줄을 넘긴다 — 그릴 때와 같은 폭으로 재야 줄 수가 맞는다
+      LMargin.Top := LMargin.Top + TChartLegendRenderer.ReservedTopHeight(AFigure, ACanvas,
+        ABase.Width - LMargin.Left - LMargin.Right - 16);
     end;
 
     // dataZoom 슬라이더 밴드(하단) 공간 확보.
@@ -1876,6 +1895,8 @@ begin
 
     var LBarSlotCounts: TArray<Integer>;
     var LBarSlots := AssignBarSlots(AFigure, LBarSlotCounts);
+    Result.BarSlots := LBarSlots;
+    Result.BarSlotCounts := LBarSlotCounts;
 
     // 트레이스 클립 — reveal(<1) 이면 왼쪽 진행률 만큼만 노출(라인이 왼→오 로 그려지는 효과).
     var LTraceClip := LPlotRect;
@@ -2083,7 +2104,7 @@ begin
 
     if ADrawDecor and LLayout.ShowLegend then
     begin
-      TChartLegendRenderer.Draw(AFigure, LCtx, ACanvas);
+      Result.Legend := TChartLegendRenderer.Draw(AFigure, LCtx, ACanvas);
     end;
 
     // dataZoom 슬라이더(단일 plot) — 하단 밴드에 렌더.
@@ -2103,7 +2124,7 @@ begin
     // 제목/부제 — Charting.Decor 로 이동(순수 분리)
     if ADrawDecor then
     begin
-      DrawTitle(ACanvas, LLayout, ABase, LMargin.Left, LTitleBandTop);
+      DrawTitle(ACanvas, LLayout, ABase, LMargin.Left, LTitleBandTop, Result.TitleRect, Result.SubtitleRect);
     end;
 
     // toolbox 아이콘 — Charting.Decor 로 이동(순수 분리)

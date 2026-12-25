@@ -21,7 +21,10 @@ function TitleBandHeight(const ACanvas: TCanvasBase; ALayout: TChartLayout): Sin
 
 /// <summary>제목/부제 — 최상단 밴드에 정렬(가운데 기본).</summary>
 procedure DrawTitle(const ACanvas: TCanvasBase; ALayout: TChartLayout;
-  const ABase: TRectF; AMarginLeft, ATitleBandTop: Single);
+  const ABase: TRectF; AMarginLeft, ATitleBandTop: Single); overload;
+/// <summary>제목과 부제를 그리고, 그 글이 놓인 자리를 돌려준다(없으면 빈 사각형) — 눌러서 고를 때 쓴다.</summary>
+procedure DrawTitle(const ACanvas: TCanvasBase; ALayout: TChartLayout;
+  const ABase: TRectF; AMarginLeft, ATitleBandTop: Single; out ATitleRect, ASubtitleRect: TRectF); overload;
 
 /// <summary>toolbox 툴 아이콘 — plot 우상단에 정적 스트로크 글리프(ECharts toolbox). 우→좌 배치.</summary>
 procedure DrawToolbox(const ACanvas: TCanvasBase; ALayout: TChartLayout;
@@ -84,6 +87,31 @@ end;
 procedure DrawTitle(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   const ABase: TRectF; AMarginLeft, ATitleBandTop: Single);
 begin
+  var LTitleRect, LSubtitleRect: TRectF;
+  DrawTitle(ACanvas, ALayout, ABase, AMarginLeft, ATitleBandTop, LTitleRect, LSubtitleRect);
+end;
+
+procedure DrawTitle(const ACanvas: TCanvasBase; ALayout: TChartLayout;
+  const ABase: TRectF; AMarginLeft, ATitleBandTop: Single; out ATitleRect, ASubtitleRect: TRectF);
+
+  // 글이 놓인 자리: 정렬에 따라 LTX 가 왼쪽 끝, 가운데, 오른쪽 끝이다
+  function PlaceOf(const AText: string; AX, AY: Single): TRectF;
+  begin
+    var LSize := ACanvas.MeasureText(AText);
+    var LLeft := AX;
+    case ALayout.TitleAlign of
+      ctaLeft: ;
+      ctaRight: LLeft := AX - LSize.Width;
+    else
+      LLeft := AX - LSize.Width * 0.5;
+    end;
+
+    Result := TRectF.Create(LLeft, AY, LLeft + LSize.Width, AY + LSize.Height);
+  end;
+
+begin
+  ATitleRect := Default(TRectF);
+  ASubtitleRect := Default(TRectF);
   if ALayout.Title = '' then
   begin
     Exit;
@@ -99,12 +127,14 @@ begin
 
   ACanvas.SetFont(ALayout.TitleFontName, ALayout.TitleFontSize, ALayout.TitleBold);
   ACanvas.DrawText(ALayout.Title, LTX, ATitleBandTop + 2, ALayout.TitleColor, ALayout.TitleAlign);
+  ATitleRect := PlaceOf(ALayout.Title, LTX, ATitleBandTop + 2);
   // 부제 Y 는 실제 제목 높이 아래로 — CSS 로 제목 글꼴이 커져도 겹치지 않게 측정값 사용.
   var LTitleTextH := ACanvas.MeasureText('0').Height;
   if ALayout.Subtitle <> '' then
   begin
     ACanvas.SetFont(ALayout.SubtitleFontName, ALayout.SubtitleFontSize, False);
     ACanvas.DrawText(ALayout.Subtitle, LTX, ATitleBandTop + 2 + LTitleTextH + ALayout.TitleItemGap, ALayout.SubtitleColor, ALayout.TitleAlign);
+    ASubtitleRect := PlaceOf(ALayout.Subtitle, LTX, ATitleBandTop + 2 + LTitleTextH + ALayout.TitleItemGap);
   end;
 end;
 

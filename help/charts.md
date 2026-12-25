@@ -143,7 +143,7 @@ Layout.TitleFontSize := 18;
 
 Layout.ShowLegend := True;
 Layout.LegendPosition := cplpTopRight;          // cplpTopLeft, cplpBottomLeft, cplpBottomRight
-Layout.LegendOrientation := cploVertical;       // cploHorizontal
+Layout.LegendOrientation := cploVertical;       // cploHorizontal: plot 폭을 넘으면 여러 줄로 넘어간다
 ```
 
 제목, 부제목, 범례, 축 제목, 눈금 글은 글꼴과 크기, 색을 저마다 정합니다.
@@ -214,6 +214,27 @@ Chart1.CopyToClipboard;
 | `OnViewChanged` | 사용자가 보는 범위를 바꾼 뒤 |
 | `ResetView` | 범위를 처음으로 |
 | `SetViewRangeX`, `SetViewAutoX`, `ViewRangeX` | 가로 범위를 정하거나 읽기 |
+| `OnPartClick` | 그림의 한 부분을 눌렀을 때(끌지 않고 뗐을 때) |
+| `PartAt`, `PartRect` | 그 자리에 있는 부분, 그 부분이 차지한 자리 |
+| `SelectedPart`, `SelectedTrace` | 고른 부분과 고른 시리즈 |
+
+### 부분을 눌러 고르기
+
+그림에서 누를 수 있는 부분은 `TChartPart`로 나뉩니다: 바탕(`chpPaper`), 제목(`chpTitle`), 부제(`chpSubtitle`), 범례(`chpLegend`), plot 영역(`chpPlot`), 축 넷(`chpXAxis`, `chpYAxis`, `chpXAxisTop`, `chpYAxisRight`), 시리즈(`chpTrace`). `OnPartClick`은 누른 부분과 함께 시리즈와 점의 번호를 넘깁니다. 시리즈는 점과 선, 막대의 몸통에서 잡히고, 범례의 항목을 누르면 부분은 `chpLegend`인 채로 그 항목의 시리즈가 함께 옵니다.
+
+고른 표시는 저절로 나타나지 않으므로 이벤트에서 직접 넣습니다. `SelectedTrace`에 시리즈를 넣으면 그 시리즈가 도드라지고 나머지는 흐려지며, `SelectedPart`에 다른 부분을 넣으면 그 둘레에 끊긴 테두리가 그려집니다. 이 표시는 화면에만 있고 내보낸 그림에는 없습니다.
+
+```pascal
+procedure TForm1.ChartPartClick(ASender: TObject; APart: TChartPart; ATrace: TChartTrace; APoint: Integer);
+begin
+  if ATrace <> nil then
+    Chart1.SelectedTrace := ATrace       // 시리즈, 또는 범례에서 그 시리즈의 항목
+  else
+    Chart1.SelectedPart := APart;        // 제목, 범례, 축, plot, 바탕
+end;
+```
+
+`chartexplorer`는 이 이벤트를 받아 고른 부분의 설정을 속성 창 맨 위에 펼칩니다.
 
 차트는 보기 명령(확대, 축소, 원래대로)과 편집의 복사, 파일 내보내기의 대상이 됩니다. 프로그램에 표준 액션이 있으면 차트에 포커스가 있을 때 그 명령이 차트에 닿습니다.
 

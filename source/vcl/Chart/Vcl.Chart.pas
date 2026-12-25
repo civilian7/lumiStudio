@@ -40,6 +40,30 @@ type
   ///   (기존 figure 는 해제). 공유가 필요하면 호출자가 복제해서 넘긴다.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
+  /// <summary>그림에서 고를 수 있는 부분.</summary>
+  TChartPart = (
+    chpNone,
+    /// <summary>다른 무엇도 아닌 자리 — 그림의 바탕.</summary>
+    chpPaper,
+    chpTitle,
+    chpSubtitle,
+    chpLegend,
+    /// <summary>plot 영역의 빈 자리.</summary>
+    chpPlot,
+    /// <summary>주 수평축과 주 수직축 — 놓인 쪽(Position)과 무관하게 Layout.XAxis, Layout.YAxis.</summary>
+    chpXAxis,
+    chpYAxis,
+    /// <summary>보조 축(Layout.XAxisTop, Layout.YAxisRight). 그 축을 쓰는 시리즈가 있을 때만 잡힌다.</summary>
+    chpXAxisTop,
+    chpYAxisRight,
+    /// <summary>시리즈 — 점, 선, 막대의 몸통.</summary>
+    chpTrace);
+
+  /// <summary>그림의 한 부분을 눌렀을 때.</summary>
+  /// <param name="ATrace">chpTrace 이면 그 시리즈, chpLegend 이면 누른 항목의 시리즈(항목 밖이면 nil), 그 밖에는 nil.</param>
+  /// <param name="APoint">누른 점이나 막대의 번호, 범례에서는 조각의 번호. 알 수 없으면 -1.</param>
+  TChartPartEvent = procedure(ASender: TObject; APart: TChartPart; ATrace: TChartTrace; APoint: Integer) of object;
+
   TChart = class(TChartControl, IAccessibleControl, IViewTarget, IEditTarget, IExportTarget)
   private
     FAnimPhase: Single;
@@ -66,6 +90,14 @@ type
     FThemeColors: Boolean;
     FFigureJson: TStrings;
     FOnViewChanged: TNotifyEvent;
+    FOnPartClick: TChartPartEvent;
+    FSelectedTrace: TChartTrace;
+    FSelectedPart: TChartPart;
+    FPressAt: TPoint;
+    procedure SetSelectedPart(AValue: TChartPart);
+    function BarAt(AX, AY: Single; out APoint: Integer): TChartTrace;
+    procedure SetSelectedTrace(AValue: TChartTrace);
+    function ShownEmphasis: Integer;
     /// <summary>현재 Vcl.Themes 색을 Figure.Layout 에 매핑한다. 생성·테마 변경·ThemeColors 를 켤 때 호출.</summary>
     /// <remarks>주의: Figure 를 갈아 끼울 때는 부르지 않는다 — 새 figure 가 들고 온 배경·축 색(JSON 의
     ///   <c>backgroundColor</c> 등)을 지우지 않기 위해서다. 테마 색을 입히려면 대입 뒤 ThemeColors 를 껐다 켠다.</remarks>
@@ -202,6 +234,21 @@ type
     /// <summary>차트 명세(모델 객체). 대입 시 소유권이 컨트롤로 이전되고 다시 그린다.
     /// 코드 전용 — DFM/Object Inspector 에는 노출되지 않는다(SSOT 는 FigureJson).</summary>
     property Figure: TChartFigure read FFigure write SetFigure;
+    /// <summary>컨트롤 좌표 (AX, AY) 에 있는 시리즈 — 막대 몸통, 점, 선의 순서로 본다. 없으면 nil. 범례는 보지 않는다(PartAt 이 본다).</summary>
+    /// <param name="APoint">그 자리의 점이나 막대의 번호. 알 수 없으면 -1.</param>
+    /// <remarks>주의: 마지막으로 그린 그림으로 잰다 — 그리기 전이거나 3D 그림이면 nil 이다.</remarks>
+    function TraceAt(AX, AY: Integer; out APoint: Integer): TChartTrace;
+    /// <summary>고른 시리즈. 다른 시리즈가 흐려져 이것이 도드라진다(시리즈가 둘 이상일 때). nil 이면 고른 것이 없다.</summary>
+    /// <remarks>주의: figure 를 바꾸거나 그 트레이스가 Data 에서 빠지면 저절로 nil 이 된다.</remarks>
+    property SelectedTrace: TChartTrace read FSelectedTrace write SetSelectedTrace;
+    /// <summary>컨트롤 좌표 (AX, AY) 에 있는 부분. 시리즈가 가장 먼저고, 그다음이 제목·부제·범례·plot·축, 남는 자리는 바탕이다.</summary>
+    /// <remarks>주의: 마지막으로 그린 그림으로 잰다 — 그리기 전이거나 3D 그림이면 chpNone 이다.</remarks>
+    function PartAt(AX, AY: Integer; out ATrace: TChartTrace; out APoint: Integer): TChartPart;
+    /// <summary>그 부분이 차지한 자리(96DPI 논리 좌표). 시리즈와 chpNone 은 빈 사각형이다.</summary>
+    /// <remarks>축의 자리는 plot 과 바깥 여백 사이의 띠다 — 눈금 이름과 축 제목이 그 안에 있다.</remarks>
+    function PartRect(APart: TChartPart): TRectF;
+    /// <summary>고른 부분 — 그 둘레에 끊긴 테두리가 그려진다(내보낸 그림에는 없다). chpTrace 는 SelectedTrace 로 고른다.</summary>
+    property SelectedPart: TChartPart read FSelectedPart write SetSelectedPart;
 
   published
     /// <summary>
@@ -240,6 +287,11 @@ type
 
     /// <summary>드래그 팬·휠 줌으로 가시 범위가 바뀐 직후 발생(스크롤바 동기화용).</summary>
     property OnViewChanged: TNotifyEvent read FOnViewChanged write FOnViewChanged;
+    /// <summary>
+    ///   그림을 눌렀다 뗐을 때(끌지 않고) 그 자리의 부분을 알린다 — 제목, 부제, 범례, 축, plot, 시리즈, 바탕.
+    ///   고른 표시는 저절로 하지 않는다: <c>SelectedPart</c>(시리즈는 <c>SelectedTrace</c>)에 넣어야 한다.
+    /// </summary>
+    property OnPartClick: TChartPartEvent read FOnPartClick write FOnPartClick;
 
     // 표준 입력 이벤트(디자이너 노출) — 모든 마우스/키 override 가 inherited 를 호출하므로 발생함
     property OnClick;
@@ -279,6 +331,7 @@ uses
   Charting.ECharts,
   // the trace renderers register themselves in their initialization: a program that uses only TChart (a form
   // with one dropped on it) had none linked, and every figure drew empty
+  Charting.Stats,
   Charting.Traces.All;
 {$ENDREGION}
 
@@ -639,6 +692,8 @@ begin
   FPanning := False;
   FSlideMode := 0;
 
+  FSelectedTrace := nil;
+  FSelectedPart := chpNone;
   FreeAndNil(FFigure);
   FFigure := AValue;
   // 새 figure 로드 시 애니메이션이 켜져 있으면 reveal 을 처음부터 재생.
@@ -725,6 +780,12 @@ begin
     FHoverIdx := -1;
   end;
 
+  if (FSelectedTrace <> nil) and ((FFigure = nil) or (FFigure.Data.IndexOf(FSelectedTrace) < 0)) then
+  begin
+    FSelectedTrace := nil;
+    FSelectedPart := chpNone;
+  end;
+
   if (FDragTrace <> nil) and ((FFigure = nil) or (FFigure.Data.IndexOf(FDragTrace) < 0)) then
   begin
     FDragTrace := nil;
@@ -752,7 +813,8 @@ end;
 function TChart.HasOver: Boolean;
 begin
   // 3D 는 2D 의 hover 와 zoom 을 쓰지 않는다
-  Result := FShowTooltip and (FHoverTrace <> nil) and (FHoverIdx >= 0) and FLastInfo.Valid;
+  Result := FLastInfo.Valid and ((FShowTooltip and (FHoverTrace <> nil) and (FHoverIdx >= 0)) or
+    not (FSelectedPart in [chpNone, chpTrace]));
 end;
 
 { 그림. FLastInfo(히트테스트)도 96DPI 의 자리가 된다. }
@@ -765,12 +827,31 @@ begin
     Exit;
   end;
 
-  FLastInfo := TChartPipeline.Render(FFigure, ACanvas, AWidth, AHeight, FAnimPhase, FEmphasisIdx, FRevealPhase);
+  FLastInfo := TChartPipeline.Render(FFigure, ACanvas, AWidth, AHeight, FAnimPhase, ShownEmphasis, FRevealPhase);
 end;
 
 procedure TChart.PaintOver(const ACanvas: TCanvasBase; AWidth, AHeight: Single);
 begin
-  DrawTooltip(ACanvas);
+  // 고른 부분의 테두리
+  var LPicked := PartRect(FSelectedPart);
+  if not LPicked.IsEmpty then
+  begin
+    LPicked.Inflate(3, 2);
+    // 바탕처럼 끝까지 닿는 것은 안쪽으로 들여야 테두리가 보인다
+    LPicked := TRectF.Intersect(LPicked, TRectF.Create(2, 2, AWidth - 2, AHeight - 2));
+    ACanvas.BeginPath;
+    ACanvas.MoveTo(LPicked.Left, LPicked.Top);
+    ACanvas.LineTo(LPicked.Right, LPicked.Top);
+    ACanvas.LineTo(LPicked.Right, LPicked.Bottom);
+    ACanvas.LineTo(LPicked.Left, LPicked.Bottom);
+    ACanvas.ClosePath;
+    ACanvas.StrokePathDashed(ToArgb(Theme('accent')), 1.5, False);
+  end;
+
+  if FShowTooltip and (FHoverTrace <> nil) and (FHoverIdx >= 0) then
+  begin
+    DrawTooltip(ACanvas);
+  end;
 end;
 
 /// <summary>Paint 와 동일한 3D/2D 파이프라인 분기를 수행하되, export 용으로 정지 상태(애니메이션
@@ -1485,6 +1566,7 @@ end;
 procedure TChart.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+  FPressAt := TPoint.Create(AX, AY);
   // 이하 히트테스트는 전부 논리(96DPI) 좌표 — 렌더 정보(FLastInfo)와 동일 좌표계로 통일
   AX := DeviceToLogical(AX);
   AY := DeviceToLogical(AY);
@@ -1672,6 +1754,12 @@ begin
     Exit;
   end;
 
+  // 단추를 뗀 것을 못 받았으면(뗀 자리가 창 밖이거나 그 사이에 다른 창이 떴다) 끌기를 여기서 접는다
+  if FPanning and not (ssLeft in AShift) then
+  begin
+    FPanning := False;
+  end;
+
   if not (FPanning and FLastInfo.Valid) then
   begin
     // 팬 중이 아니면 hover 탐색(툴팁 표시 여부와 무관 — 시리즈 강조에도 사용).
@@ -1722,6 +1810,252 @@ begin
   DoViewChanged;
 end;
 
+{ 고른 시리즈는 마우스가 다른 시리즈 위에 있지 않은 동안 도드라져 보인다 }
+function TChart.ShownEmphasis: Integer;
+begin
+  Result := FEmphasisIdx;
+  if (Result < 0) and (FSelectedTrace <> nil) and (FFigure <> nil) then
+  begin
+    Result := FFigure.Data.IndexOf(FSelectedTrace);
+    // 하나뿐이면 흐려질 다른 시리즈가 없다
+    if FFigure.Data.Count < 2 then
+    begin
+      Result := -1;
+    end;
+  end;
+end;
+
+procedure TChart.SetSelectedTrace(AValue: TChartTrace);
+begin
+  if (FSelectedTrace <> AValue) or ((AValue <> nil) <> (FSelectedPart = chpTrace)) then
+  begin
+    FSelectedTrace := AValue;
+    FSelectedPart := if AValue <> nil then chpTrace else chpNone;
+    Invalidate;
+  end;
+end;
+
+procedure TChart.SetSelectedPart(AValue: TChartPart);
+begin
+  // 시리즈는 어느 것인지가 있어야 한다: SelectedTrace 로 고른다
+  if (AValue = chpTrace) or (FSelectedPart = AValue) then
+  begin
+    Exit;
+  end;
+
+  FSelectedPart := AValue;
+  FSelectedTrace := nil;
+  Invalidate;
+end;
+
+function TChart.PartRect(APart: TChartPart): TRectF;
+begin
+  Result := Default(TRectF);
+  if (FFigure = nil) or not FLastInfo.Valid then
+  begin
+    Exit;
+  end;
+
+  var LWidth: Single := ClientWidth * 96 / CurrentPPI;
+  var LHeight: Single := ClientHeight * 96 / CurrentPPI;
+  var LLayout := FFigure.Layout;
+  var LPlot := FLastInfo.PlotRect;
+  var LLegend := Default(TRectF);
+  for var LSpot in FLastInfo.Legend do
+  begin
+    LLegend := if LLegend.IsEmpty then LSpot.Rect else TRectF.Union(LLegend, LSpot.Rect);
+  end;
+
+  // 축이 놓인 띠: plot 과 바깥 여백 사이. 위쪽은 제목과 범례 아래부터다.
+  var LBelow := TRectF.Create(LPlot.Left, LPlot.Bottom, LPlot.Right, LHeight - LLayout.OuterMargin.Bottom);
+  var LLeft := TRectF.Create(LLayout.OuterMargin.Left, LPlot.Top, LPlot.Left, LPlot.Bottom);
+  var LRight := TRectF.Create(LPlot.Right, LPlot.Top, LWidth - LLayout.OuterMargin.Right, LPlot.Bottom);
+  var LAboveTop := Max(LLayout.OuterMargin.Top, Max(FLastInfo.TitleRect.Bottom, FLastInfo.SubtitleRect.Bottom));
+  if not LLegend.IsEmpty and (LLegend.Bottom <= LPlot.Top) then
+  begin
+    LAboveTop := Max(LAboveTop, LLegend.Bottom);
+  end;
+
+  var LAbove := TRectF.Create(LPlot.Left, Min(LAboveTop, LPlot.Top), LPlot.Right, LPlot.Top);
+  var LIsXTop := LLayout.XAxis.Position = cpapTop;
+  var LIsYRight := LLayout.YAxis.Position = cpapRight;
+  case APart of
+    chpPaper: Result := TRectF.Create(0, 0, LWidth, LHeight);
+    chpTitle: Result := FLastInfo.TitleRect;
+    chpSubtitle: Result := FLastInfo.SubtitleRect;
+    chpLegend: Result := LLegend;
+    chpPlot: Result := LPlot;
+    chpXAxis:
+      if LLayout.ShowAxes then
+      begin
+        Result := if LIsXTop then LAbove else LBelow;
+      end;
+    chpYAxis:
+      if LLayout.ShowAxes then
+      begin
+        Result := if LIsYRight then LRight else LLeft;
+      end;
+    chpXAxisTop:
+      if LLayout.ShowAxes and FLastInfo.HasXTop and not LIsXTop then
+      begin
+        Result := LAbove;
+      end;
+    chpYAxisRight:
+      if LLayout.ShowAxes and FLastInfo.HasYRight and not LIsYRight then
+      begin
+        Result := LRight;
+      end;
+  end;
+end;
+
+function TChart.PartAt(AX, AY: Integer; out ATrace: TChartTrace; out APoint: Integer): TChartPart;
+begin
+  ATrace := nil;
+  APoint := -1;
+  if (FFigure = nil) or not FLastInfo.Valid then
+  begin
+    Exit(chpNone);
+  end;
+
+  var LAt := TPointF.Create(DeviceToLogical(AX), DeviceToLogical(AY));
+  // 범례가 plot 안에 놓였으면 그 아래의 시리즈보다 범례가 먼저다
+  if PartRect(chpLegend).Contains(LAt) then
+  begin
+    for var LSpot in FLastInfo.Legend do
+    begin
+      if LSpot.Rect.Contains(LAt) and (LSpot.TraceIndex < FFigure.Data.Count) then
+      begin
+        ATrace := FFigure.Data[LSpot.TraceIndex];
+        APoint := LSpot.ItemIndex;
+      end;
+    end;
+
+    Exit(chpLegend);
+  end;
+
+  ATrace := TraceAt(AX, AY, APoint);
+  if ATrace <> nil then
+  begin
+    Exit(chpTrace);
+  end;
+
+  for var LPart in [chpTitle, chpSubtitle, chpPlot, chpXAxis, chpYAxis, chpXAxisTop, chpYAxisRight] do
+  begin
+    var LRect := PartRect(LPart);
+    if not LRect.IsEmpty and LRect.Contains(LAt) then
+    begin
+      Exit(LPart);
+    end;
+  end;
+
+  Result := chpPaper;
+end;
+
+{ 막대의 몸통: 그릴 때와 같은 자리(범주 폭의 WidthRatio 를 묶음 수로 나눈 것)로 잰다 }
+function TChart.BarAt(AX, AY: Single; out APoint: Integer): TChartTrace;
+begin
+  Result := nil;
+  APoint := -1;
+  for var LIndex := FFigure.Data.Count - 1 downto 0 do
+  begin
+    var LTrace := FFigure.Data[LIndex];
+    var LCount := Min(Length(LTrace.X), Length(LTrace.Y));
+    if not LTrace.Visible or (LTrace.TraceType <> 'bar') or (LCount = 0) or (LIndex > High(FLastInfo.BarSlots)) then
+    begin
+      Continue;
+    end;
+
+    var LIsAcross := LTrace.Orientation = cpoHorizontal;
+    var LXf := BuildXform(FLastInfo.DomainX(LTrace.HAxis = chaTop),
+      FLastInfo.PlotRect.Left, FLastInfo.PlotRect.Right - FLastInfo.PlotRect.Left);
+    var LYf := BuildXform(FLastInfo.DomainY(LTrace.VAxis = cvaRight),
+      FLastInfo.PlotRect.Bottom, FLastInfo.PlotRect.Top - FLastInfo.PlotRect.Bottom);
+    var LPlaces := if LIsAcross then LTrace.Y else LTrace.X;
+    var LSpacing := MinAdjacentSpacing(LPlaces, LCount);
+    var LBand: Single := if LIsAcross then Abs(LYf.Apply(LSpacing) - LYf.Apply(0)) else Abs(LXf.Apply(LSpacing) - LXf.Apply(0));
+    if IsNan(LBand) or (LBand <= 0) then
+    begin
+      Continue;
+    end;
+
+    var LSlots := Max(1, FLastInfo.BarSlotCounts[LIndex]);
+    var LGroup := LBand * EnsureRange(LTrace.Bar.WidthRatio, 0.01, 1);
+    var LHalf: Single := Max(1, if LSlots = 1 then LGroup * 0.5 else LGroup / LSlots * 0.46);
+    var LOffset: Single := (FLastInfo.BarSlots[LIndex] - (LSlots - 1) / 2) * (LGroup / LSlots);
+    for var I := 0 to LCount - 1 do
+    begin
+      if IsNan(LTrace.X[I]) or IsNan(LTrace.Y[I]) then
+      begin
+        Continue;
+      end;
+
+      var LBase := if Length(LTrace.Base) >= LCount then LTrace.Base[I] else 0.0;
+      var LIsIn: Boolean;
+      if LIsAcross then
+      begin
+        var LAt := LYf.Apply(LTrace.Y[I]) + LOffset;
+        var LFrom := LXf.Apply(LBase);
+        var LTo := LXf.Apply(LBase + LTrace.X[I]);
+        LIsIn := (Abs(AY - LAt) <= LHalf) and (AX >= Min(LFrom, LTo) - 1) and (AX <= Max(LFrom, LTo) + 1);
+      end
+      else
+      begin
+        var LAt := LXf.Apply(LTrace.X[I]) + LOffset;
+        var LFrom := LYf.Apply(LBase);
+        var LTo := LYf.Apply(LBase + LTrace.Y[I]);
+        LIsIn := (Abs(AX - LAt) <= LHalf) and (AY >= Min(LFrom, LTo) - 1) and (AY <= Max(LFrom, LTo) + 1);
+      end;
+
+      if LIsIn then
+      begin
+        APoint := I;
+        Exit(LTrace);
+      end;
+    end;
+  end;
+end;
+
+function TChart.TraceAt(AX, AY: Integer; out APoint: Integer): TChartTrace;
+begin
+  Result := nil;
+  APoint := -1;
+  if (FFigure = nil) or not FLastInfo.Valid then
+  begin
+    Exit;
+  end;
+
+  var LX := DeviceToLogical(AX);
+  var LY := DeviceToLogical(AY);
+  if not FLastInfo.PlotRect.Contains(TPointF.Create(LX, LY)) then
+  begin
+    Exit;
+  end;
+
+  // 막대는 몸통이 먼저다: 옆 막대의 꼭대기가 가깝다고 그쪽이 잡히면 안 된다
+  Result := BarAt(LX, LY, APoint);
+  if Result <> nil then
+  begin
+    Exit;
+  end;
+
+  // 점과 선은 툴팁과 같은 판정이다
+  UpdateHover(LX, LY);
+  if (FHoverTrace <> nil) and not FFigure.Layout.AxisPointer then
+  begin
+    APoint := FHoverIdx;
+    Exit(FHoverTrace);
+  end;
+
+  if (FEmphasisIdx >= 0) and (FEmphasisIdx < FFigure.Data.Count) then
+  begin
+    Result := FFigure.Data[FEmphasisIdx];
+    if FHoverTrace = Result then
+    begin
+      APoint := FHoverIdx;
+    end;
+  end;
+end;
+
 procedure TChart.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
@@ -1732,6 +2066,20 @@ begin
     FDragIdx := -1;
     FDragTrace := nil;
     DoViewChanged;
+  end;
+
+  // 끌지 않고 뗀 것만 누른 것으로 친다. 끌기 상태를 다 접은 뒤에 알린다 — 받는 쪽이 메시지를 돌리면
+  // (창을 띄우거나 목록을 다시 짓는다) 그 사이의 마우스 움직임이 팬으로 읽힌다.
+  if FInteractive and (AButton = mbLeft) and Assigned(FOnPartClick) and (FFigure <> nil) and
+    not FFigure.Layout.DrawMode and (Abs(AX - FPressAt.X) <= 4) and (Abs(AY - FPressAt.Y) <= 4) then
+  begin
+    var LPoint: Integer;
+    var LTrace: TChartTrace;
+    var LPart := PartAt(AX, AY, LTrace, LPoint);
+    if LPart <> chpNone then
+    begin
+      FOnPartClick(Self, LPart, LTrace, LPoint);
+    end;
   end;
 end;
 
