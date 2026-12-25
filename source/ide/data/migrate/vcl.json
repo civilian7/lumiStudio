@@ -31,7 +31,9 @@
     "TGIFImage": {"to": "TImageGraphic", "check": "reads JPEG, PNG and GIF; SaveToStream writes PNG; the first picture only"},
     "TWICImage": {"to": "TImageGraphic", "check": "reads JPEG, PNG and GIF; SaveToStream writes PNG"},
     "HTTPEncode": {"to": "TNetEncoding.URL.Encode"},
-    "HTTPDecode": {"to": "TNetEncoding.URL.Decode"}
+    "HTTPDecode": {"to": "TNetEncoding.URL.Decode"},
+    "_BLENDFUNCTION": {"to": "BLENDFUNCTION"},
+    "GetCharWidth32A": {"to": "GetCharWidth32", "check": "the letters are numbered as in Unicode: from 128 on they are others in a Korean code page"}
   },
   "noValues": {
     "alCustom": "no alCustom (OnAlignPosition): place the control in the OnResize of what it is on"
