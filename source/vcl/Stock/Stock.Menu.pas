@@ -44,7 +44,8 @@ uses
   Stock.Map,
   Stock.Indicators.Types,
   Stock.Drawings,
-  Stock.Alerts;
+  Stock.Alerts,
+  Stock.Replay;
 {$ENDREGION}
 
 resourcestring
@@ -102,6 +103,10 @@ resourcestring
   SStockMenuProfile = '매물대';
   SStockMenuLevels = '지지·저항선';
   SStockMenuTrends = '추세선 찾기';
+  SStockMenuReplay = '여기부터 다시 보기';
+  SStockMenuReplayPlay = '재생';
+  SStockMenuReplayPause = '멈춤';
+  SStockMenuReplayStop = '다시 보기 끝내기';
   SStockMenuMinimap = '미니맵';
   SStockMenuLatest = '최근 봉으로';
   SStockMenuAll = '모두 보기';
@@ -110,7 +115,7 @@ resourcestring
   SStockMenuSaveFilter = 'PNG 그림|*.png|SVG 그림|*.svg';
 
 var
-  MenuResStrings: array[0..59] of TResStringItem;
+  MenuResStrings: array[0..63] of TResStringItem;
 
 type
   TToggle = reference to procedure(AIsOn: Boolean);
@@ -329,6 +334,17 @@ begin
     Exit;
   end;
 
+  // 마지막 봉까지 다 보이는 자리에서는 다시 볼 것이 없다
+  if (AChart.Replay.State = srsOff) and (LIndex < LScene.Shown.Count - 1) then
+  begin
+    var LCount := AChart.Bars.IndexOfTimeGE(LScene.Shown[LIndex + 1].Time);
+    AddWork(AItems, 'Replay', SStockMenuReplay,
+      procedure
+      begin
+        AChart.Replay.Start(LCount);
+      end);
+  end;
+
   // 묶어 보는 봉이면 그 안의 어느 시각에 붙은 것이든 이 봉의 것이다
   var LTime := LScene.Shown[LIndex].Time;
   var LNext := if LIndex < LScene.Shown.Count - 1 then LScene.Shown[LIndex + 1].Time else High(Int64);
@@ -359,6 +375,33 @@ begin
         AChart.RemoveHighlight(StockDate(LEach));
       end;
     end);
+end;
+
+procedure AddReplayItems(AChart: TStockChart; AItems: TMenuPlace);
+begin
+  case AChart.Replay.State of
+    srsOff:
+      Exit;
+    srsPaused:
+      AddWork(AItems, 'ReplayPlay', SStockMenuReplayPlay,
+        procedure
+        begin
+          AChart.Replay.Play;
+        end, 'Space');
+    srsPlaying:
+      AddWork(AItems, 'ReplayPause', SStockMenuReplayPause,
+        procedure
+        begin
+          AChart.Replay.Pause;
+        end, 'Space');
+  end;
+
+  AddWork(AItems, 'ReplayStop', SStockMenuReplayStop,
+    procedure
+    begin
+      AChart.Replay.Stop;
+    end);
+  AddLine(AItems);
 end;
 
 procedure RemoveIndicators(AChart: TStockChart; const AIds: TArray<string>);
@@ -728,6 +771,8 @@ begin
       Exit;
     end;
 
+    AddReplayItems(AChart, LItems);
+    LBefore := LItems.Items.Count;
     if LPane = 0 then
     begin
       AddPriceItems(AChart, LItems, AAt);
@@ -813,6 +858,10 @@ initialization
   MenuResStrings[57].Res := @SStockMenuRearmAlert; MenuResStrings[57].Name := 'SStockMenuRearmAlert';
   MenuResStrings[58].Res := @SStockMenuRemoveAlert; MenuResStrings[58].Name := 'SStockMenuRemoveAlert';
   MenuResStrings[59].Res := @SStockMenuMinimap; MenuResStrings[59].Name := 'SStockMenuMinimap';
+  MenuResStrings[60].Res := @SStockMenuReplay; MenuResStrings[60].Name := 'SStockMenuReplay';
+  MenuResStrings[61].Res := @SStockMenuReplayPlay; MenuResStrings[61].Name := 'SStockMenuReplayPlay';
+  MenuResStrings[62].Res := @SStockMenuReplayPause; MenuResStrings[62].Name := 'SStockMenuReplayPause';
+  MenuResStrings[63].Res := @SStockMenuReplayStop; MenuResStrings[63].Name := 'SStockMenuReplayStop';
   RegisterLangStrings('Stock.Menu', MenuResStrings);
 
 finalization

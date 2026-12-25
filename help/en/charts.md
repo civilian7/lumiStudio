@@ -365,6 +365,20 @@ A price alert rings once; its line then fades, and it rests until `RearmAlert`. 
 
 The alerts are checked when the last bar changes, by `AddTick`, `Bars.Append` or `Bars.UpdateLast`. Nothing rings when `Bars.SetData` replaces all the bars. The alerts are in `Alerts`, and `SettingsToJson` keeps them. The right-click menu also sets one at the price clicked.
 
+### Replay
+
+`Replay` shows past bars again, one at a time. The indicators and the lines found automatically are worked out from the bars shown so far, so the chart is what one would have seen then. Marks and drawings of later bars, and the later prices of a stock compared, are left out too.
+
+```pascal
+Stock.Replay.Start(100);          // the first 100 bars, paused
+Stock.Replay.IntervalMs := 300;
+Stock.Replay.Play;
+```
+
+`StartAt` begins at a date, `Step` moves a bar at a time, `MoveTo` goes there at once, and `Stop` ends it and shows all the bars. `OnReplay` fires at every change, and `Replay.Pause` there stops at a bar of your choice. On the screen, right-click a bar to begin, press Space to play or pause, and Left and Right to move by a bar.
+
+Trades that come in meanwhile are added to the bars and show once the replay ends. No alert rings until then. Replacing the bars with `Bars.SetData` ends the replay.
+
 ### Against another stock
 
 `AddCompare` takes the bars of another stock and draws its closes as a line over the prices. The two are brought to the same height at the first bar in sight, so a line above the bars means that the other one has gained more since. The legend of the pane tells its name and its change from that first bar.
