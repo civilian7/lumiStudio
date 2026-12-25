@@ -78,6 +78,7 @@ type
     procedure BarsThatStandOut;
     procedure LevelsThePriceKeepsComingBackTo;
     procedure TrendLinesNotYetBroken;
+    procedure TheHoursOfTheMarket;
     procedure TheChangeAndTheBarUnderTheMouse;
     procedure DrawnWithTheMouse;
     procedure KeysAndSplitter;
@@ -920,6 +921,71 @@ begin
   FScene.ShowBarTip := False;
   FScene.LoadJson(LKept);
   AssertTrue('kept', FScene.ShowLastChange and FScene.ShowBarTip);
+end;
+
+procedure TStockChartTests.TheHoursOfTheMarket;
+
+  function Minute(ADay, AHour, AMinute: Integer; AClose: Double): TStockBar;
+  begin
+    Result := TStockBar.Make(Int64(20250300 + ADay) * 1000000 + AHour * 10000 + AMinute * 100, AClose, AClose + 1, AClose - 1, AClose, 5);
+  end;
+
+begin
+  var LKorea := TStockSession.Korea;
+  AssertFalse('before the open', LKorea.Holds(20250303085900));
+  AssertTrue('the open', LKorea.Holds(20250303090000));
+  AssertTrue('the last minute', LKorea.Holds(20250303152900));
+  AssertTrue('the closing auction', LKorea.Holds(20250303153000) and LKorea.Folds(20250303153000));
+  AssertFalse('after it', LKorea.Holds(20250303153100));
+  AssertTrue('no hours given: always', TStockSession.None.Holds(20250303030000));
+
+  // two days: before the open, the session, the closing auction, after hours
+  var LBars: TStockBarArray := [
+    Minute(3, 8, 30, 100), Minute(3, 9, 0, 101), Minute(3, 15, 29, 105), Minute(3, 15, 30, 106), Minute(3, 16, 10, 109),
+    Minute(4, 8, 30, 110), Minute(4, 9, 0, 111), Minute(4, 9, 1, 112)];
+
+  // only the session is left, and the auction has gone into the last bar of the day
+  var LKept := TStockPeriods.InSession(LBars, LKorea);
+  AssertEquals('four bars', 4, Length(LKept));
+  AssertEquals('the last of the first day', Int64(20250303152900), LKept[1].Time);
+  AssertEquals('closes at the auction', 106, LKept[1].Close, 0);
+  AssertEquals('with its volume', 10, LKept[1].Volume, 0);
+  AssertEquals('nothing changes without hours', 8, Length(TStockPeriods.InSession(LBars, TStockSession.None)));
+
+  // the change is against the bar before the day without hours, against the session's close with them
+  FScene.Bars.SetData(LBars);
+  FScene.ShowLast(Length(LBars));
+  Draw;
+  AssertEquals('the bar before the day', 109, FScene.LastBase, 0);
+  FScene.Session := LKorea;
+  AssertEquals('the close of the session', 106, FScene.LastBase, 0);
+
+  // the shade and the lines are drawn when asked for
+  var LPlain := Length(Draw);
+  FScene.ShowSessionShade := True;
+  var LShaded := Length(Draw);
+  AssertTrue('shaded', LShaded > LPlain);
+  FScene.ShowSessionPrices := True;
+  AssertTrue('lines', Length(Draw) > LShaded);
+  FScene.Session := TStockSession.None;
+  AssertEquals('nothing without hours', LPlain, Length(Draw));
+
+  // trades: the auction goes into the last bar of the session; outside the hours they can be left out
+  var LForm := TForm.CreateNew(nil);
+  try
+    var LChart := NewChart(LForm);
+    LChart.Session := LKorea;
+    LChart.Bars.SetData([Minute(3, 15, 27, 100), Minute(3, 15, 28, 101), Minute(3, 15, 29, 102)]);
+    AssertTrue('the auction', LChart.AddTick(EncodeDate(2025, 3, 3) + EncodeTime(15, 30, 10, 0), 104, 9) = strUpdated);
+    AssertEquals('no new bar', 3, LChart.Bars.Count);
+    AssertEquals('the close', 104, LChart.Bars[2].Close, 0);
+    LChart.RegularOnly := True;
+    AssertTrue('after hours', LChart.AddTick(EncodeDate(2025, 3, 3) + EncodeTime(16, 0, 0, 0), 107, 1) = strIgnored);
+    LChart.RegularOnly := False;
+    AssertTrue('taken', LChart.AddTick(EncodeDate(2025, 3, 3) + EncodeTime(16, 0, 0, 0), 107, 1) = strAppended);
+  finally
+    LForm.Free;
+  end;
 end;
 
 procedure TStockChartTests.TrendLinesNotYetBroken;
