@@ -148,7 +148,8 @@ PACKAGES = [
     ]),
     ('vclx', 'source/vcl/vclx.fpk', 'Vcl.ExtraReg', [
         ('Additional', [('Vcl.Tabs', 'TTabSet', 'TabControl'), ('Vcl.TableSizePicker', 'TTableSizePicker', 'Grid'),
-                        ('Vcl.Wizard', 'TWizard', 'Wizard')]),
+                        ('Vcl.Wizard', 'TWizard', 'Wizard'),
+                        ('Vcl.Touch.Keyboard', 'TVirtualKeyboard', 'Keyboard')]),
         ('ActiveX', [('Vcl.OleControl', 'TOleControl', 'Panel')]),
     ]),
     ('vclinspector', 'source/vcl/vclinspector.fpk', 'Vcl.InspectorReg', [
@@ -161,6 +162,8 @@ PACKAGES = [
         ('Windows 10', [('Vcl.NavView', 'TNavView', 'TreeView')]),
         ('Docking', [('Vcl.Workbench', 'TWorkbench', 'Panel')]),
         ('Standard', [('Vcl.CommandList', 'TCommandList', 'ActionList')]),
+        # Delphi's page name for its ribbon
+        ('Ribbon Controls', [('Vcl.Ribbon', 'TRibbon', 'Ribbon'), ('Vcl.Backstage', 'TBackstage', 'Backstage')]),
     ]),
     ('vclshell', 'source/vcl/vclshell.fpk', 'AppShell.Reg', [
         ('App Shell', [('AppShell.Workspace', 'TShellWorkspace', 'PageControl'),
@@ -233,6 +236,8 @@ DESCRIPTIONS = {
     'TValueListEditor': ('이름=값 쌍을 표로 편집합니다.', 'Edits name=value pairs in a grid.'),
     'TOtpInput': ('인증 코드나 PIN 을 한 칸에 한 자리씩 받는 입력 칸입니다. 다 채우면 OnComplete 를 실행합니다.',
                   'A box for each digit of a code or a PIN; OnComplete runs when all are filled.'),
+    'TVirtualKeyboard': ('화면에 그려 누르는 키보드입니다. 한글은 두벌식으로 직접 조합하며, Execute 로 창을 띄워 글을 받을 수도 있습니다.',
+                         'An on-screen keyboard. It composes Hangul itself; Execute shows it in a window and returns the text.'),
     'TWizard': ('정해진 순서대로 단계를 넘기며 입력을 받습니다. 단계마다 페이지가 하나입니다.',
                 'Takes input step by step in a set order, a page for each step.'),
     'TSpinEdit': ('위아래 단추로 숫자를 바꾸는 입력 칸입니다.', 'A number box with up and down buttons.'),
@@ -321,6 +326,10 @@ DESCRIPTIONS = {
                    'An application shell: left, right and bottom docking sites around a document area.'),
     'TCommandList': ('메뉴, 도구 모음, 단축키가 함께 쓰는 명령 목록입니다. 누르면 할 일을 명령마다 한 번만 정합니다.',
                      'The commands menus, tool bars and shortcuts share: what each does is set once.'),
+    'TRibbon': ('오피스식 리본입니다. 탭, 그룹, 아이템으로 명령을 늘어놓고, 폭이 줄면 그룹이 차례로 줄어듭니다.',
+                'An Office-style ribbon: commands in tabs, groups and items; the groups shrink in turn as it narrows.'),
+    'TBackstage': ('리본의 파일 단추가 여는, 창 전체를 덮는 화면입니다.',
+                   "The view that covers the whole window, opened by the ribbon's File button."),
     'TShellWorkspace': ('화면을 탭으로 열고, 나누고, 떼어 별도 창으로 띄우는 작업 영역입니다.',
                         'Opens screens in tabs that split and tear off into windows of their own.'),
     'TShellRail': ('작업대의 옆 판을 여닫는 아이콘 줄입니다.', "The icon bar that opens and closes a workbench's side panels."),
@@ -424,7 +433,9 @@ EDITORS = {
              ('Vcl.Designer.Editors', 'TListItemsEditor', 'Vcl.Tabs', 'TTabSet'),
              ('Vcl.OleControl.Design', 'TOleControlEditor', 'Vcl.OleControl', 'TOleControl')],
     'vclboards': [('Vcl.Std.Design', 'TCalendarEditor', 'Vcl.Scheduler', 'TScheduler')],
-    'vclapp': [('Vcl.Designer.Editors', 'TNavItemsEditor', 'Vcl.NavView', 'TNavView')],
+    'vclapp': [('Vcl.Designer.Editors', 'TNavItemsEditor', 'Vcl.NavView', 'TNavView'),
+               ('Vcl.Ribbon.Design', 'TRibbonEditor', 'Vcl.Ribbon', 'TRibbon'),
+               ('Vcl.Ribbon.Design', 'TBackstageEditor', 'Vcl.Backstage', 'TBackstage')],
 }
 
 # properties and events a class does not need in the Object Inspector (RegisterPropertyHidden): the ancestors publish

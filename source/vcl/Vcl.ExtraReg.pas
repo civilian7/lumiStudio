@@ -21,6 +21,7 @@ uses
   Vcl.Tabs,
   Vcl.TableSizePicker,
   Vcl.Wizard,
+  Vcl.Touch.Keyboard,
   Vcl.OleControl,
   Vcl.Wizard.Design,
   Vcl.Designer.Editors,
@@ -31,24 +32,27 @@ resourcestring
   STabSetDescription = '탭 줄입니다. 도구 모음이나 상태 표시줄에도 넣을 수 있습니다.';
   STableSizePickerDescription = '격자 위를 지나가며 표의 행과 열 수를 고릅니다.';
   SWizardDescription = '정해진 순서대로 단계를 넘기며 입력을 받습니다. 단계마다 페이지가 하나입니다.';
+  SVirtualKeyboardDescription = '화면에 그려 누르는 키보드입니다. 한글은 두벌식으로 직접 조합하며, Execute 로 창을 띄워 글을 받을 수도 있습니다.';
   SOleControlDescription = 'ActiveX 컨트롤(.ocx)을 폼에 올립니다. ClassId 에 클래스 ID 나 ProgID 를 적습니다.';
 
 var
-  Descriptions: array[0..3] of TResStringItem;
+  Descriptions: array[0..4] of TResStringItem;
 
 {$embedstr TabControlIcon 'icons\TabControl.svg'}
 {$embedstr GridIcon 'icons\Grid.svg'}
 {$embedstr WizardIcon 'icons\Wizard.svg'}
+{$embedstr KeyboardIcon 'icons\Keyboard.svg'}
 {$embedstr PanelIcon 'icons\Panel.svg'}
 
 procedure Register;
 begin
-  RegisterComponents('Additional', [Vcl.Tabs.TTabSet, Vcl.TableSizePicker.TTableSizePicker, Vcl.Wizard.TWizard]);
+  RegisterComponents('Additional', [Vcl.Tabs.TTabSet, Vcl.TableSizePicker.TTableSizePicker, Vcl.Wizard.TWizard, Vcl.Touch.Keyboard.TVirtualKeyboard]);
   RegisterComponents('ActiveX', [Vcl.OleControl.TOleControl]);
 
   RegisterFormClassIcon(Vcl.Tabs.TTabSet, DecodeEmbedded(TabControlIcon));
   RegisterFormClassIcon(Vcl.TableSizePicker.TTableSizePicker, DecodeEmbedded(GridIcon));
   RegisterFormClassIcon(Vcl.Wizard.TWizard, DecodeEmbedded(WizardIcon));
+  RegisterFormClassIcon(Vcl.Touch.Keyboard.TVirtualKeyboard, DecodeEmbedded(KeyboardIcon));
   RegisterFormClassIcon(Vcl.OleControl.TOleControl, DecodeEmbedded(PanelIcon));
 
   RegisterClasses([Vcl.Wizard.TWizardPage]);
@@ -61,6 +65,7 @@ begin
   RegisterComponentDescription(Vcl.Tabs.TTabSet, @STabSetDescription);
   RegisterComponentDescription(Vcl.TableSizePicker.TTableSizePicker, @STableSizePickerDescription);
   RegisterComponentDescription(Vcl.Wizard.TWizard, @SWizardDescription);
+  RegisterComponentDescription(Vcl.Touch.Keyboard.TVirtualKeyboard, @SVirtualKeyboardDescription);
   RegisterComponentDescription(Vcl.OleControl.TOleControl, @SOleControlDescription);
 end;
 
@@ -68,7 +73,8 @@ initialization
   Descriptions[0].Res := @STabSetDescription; Descriptions[0].Name := 'STabSetDescription';
   Descriptions[1].Res := @STableSizePickerDescription; Descriptions[1].Name := 'STableSizePickerDescription';
   Descriptions[2].Res := @SWizardDescription; Descriptions[2].Name := 'SWizardDescription';
-  Descriptions[3].Res := @SOleControlDescription; Descriptions[3].Name := 'SOleControlDescription';
+  Descriptions[3].Res := @SVirtualKeyboardDescription; Descriptions[3].Name := 'SVirtualKeyboardDescription';
+  Descriptions[4].Res := @SOleControlDescription; Descriptions[4].Name := 'SOleControlDescription';
   RegisterLangStrings('Vcl.ExtraReg', Descriptions);
 
 finalization
@@ -76,6 +82,7 @@ finalization
   UnregisterComponentDescription(Vcl.Tabs.TTabSet);
   UnregisterComponentDescription(Vcl.TableSizePicker.TTableSizePicker);
   UnregisterComponentDescription(Vcl.Wizard.TWizard);
+  UnregisterComponentDescription(Vcl.Touch.Keyboard.TVirtualKeyboard);
   UnregisterComponentDescription(Vcl.OleControl.TOleControl);
   UnregisterLangStrings(Descriptions);
 

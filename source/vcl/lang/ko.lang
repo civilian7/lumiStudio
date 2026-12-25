@@ -4341,6 +4341,7 @@ Vcl.StockChartReg.SStockChartDescription=주식 차트입니다. 봉, 거래량,
 Vcl.ExtraReg.STabSetDescription=탭 줄입니다. 도구 모음이나 상태 표시줄에도 넣을 수 있습니다.
 Vcl.ExtraReg.STableSizePickerDescription=격자 위를 지나가며 표의 행과 열 수를 고릅니다.
 Vcl.ExtraReg.SWizardDescription=정해진 순서대로 단계를 넘기며 입력을 받습니다. 단계마다 페이지가 하나입니다.
+Vcl.ExtraReg.SVirtualKeyboardDescription=화면에 그려 누르는 키보드입니다. 한글은 두벌식으로 직접 조합하며, Execute 로 창을 띄워 글을 받을 수도 있습니다.
 Vcl.ExtraReg.SOleControlDescription=ActiveX 컨트롤(.ocx)을 폼에 올립니다. ClassId 에 클래스 ID 나 ProgID 를 적습니다.
 Vcl.InspectorReg.SObjectInspectorDescription=객체의 속성을 보여 주고 고칩니다.
 Vcl.ReportReg.SReportDescription=리포트입니다. 템플릿과 데이터셋으로 쪽을 만들어 미리보기, 인쇄, PDF 로 냅니다.
@@ -4348,6 +4349,8 @@ Vcl.ReportReg.SReportViewerDescription=폼에 놓는 리포트 뷰어입니다. 
 Vcl.AppReg.SNavViewDescription=섹션 접기, 배지, 검색을 갖춘 옆 탐색 메뉴입니다.
 Vcl.AppReg.SWorkbenchDescription=왼쪽, 오른쪽, 아래 도킹 자리와 가운데 문서 영역을 갖춘 앱 셸입니다.
 Vcl.AppReg.SCommandListDescription=메뉴, 도구 모음, 단축키가 함께 쓰는 명령 목록입니다. 누르면 할 일을 명령마다 한 번만 정합니다.
+Vcl.AppReg.SRibbonDescription=오피스식 리본입니다. 탭, 그룹, 아이템으로 명령을 늘어놓고, 폭이 줄면 그룹이 차례로 줄어듭니다.
+Vcl.AppReg.SBackstageDescription=리본의 파일 단추가 여는, 창 전체를 덮는 화면입니다.
 AppShell.Reg.SShellWorkspaceDescription=화면을 탭으로 열고, 나누고, 떼어 별도 창으로 띄우는 작업 영역입니다.
 AppShell.Reg.SShellRailDescription=작업대의 옆 판을 여닫는 아이콘 줄입니다.
 # ---- end of the design packages' component descriptions ----

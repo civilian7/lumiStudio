@@ -82,7 +82,8 @@ uses
   Vcl.PrintPreview,
   Vcl.GridFilterBuilderDlg,
   Vcl.PivotValueDlg,
-  Vcl.Shell.ShellCtrls;
+  Vcl.Shell.ShellCtrls,
+  Vcl.Touch.Keyboard;
 {$ENDREGION}
 
 type
@@ -249,6 +250,9 @@ type
     procedure Form_DropsAFreedPopupParent;
     procedure PageControl_ToolbarItemDropsAFreedMenu;
     procedure Paint_AskedForWhilePaintingLetsTheRestRun;
+    { the on-screen keyboard composes Korean by itself: its keys pressed one by one }
+    procedure VirtualKeyboard_TypesKoreanAndEnglish;
+    procedure VirtualKeyboard_MaxLengthAndPassword;
   end;
 
 implementation
@@ -4092,6 +4096,144 @@ begin
     Panel.Free;
     Chk.IsTrue(Grid.CellItemAt(0, 0).BackColor = clRed, 'and after it went');
     Chk.IsTrue(Grid.CellItemAt(0, 0).Control = nil, 'no control left');
+  finally
+    Host.Free;
+  end;
+end;
+
+{ the keyboard's key with this legend pressed, as UI Automation presses it }
+procedure PressKeys(AKeyboard: TVirtualKeyboard; const ALegends: array of string);
+begin
+  var Keys := AKeyboard as IAccessibleControl;
+  for var Legend in ALegends do
+  begin
+    var Found := False;
+    for var Key in Keys.UIAElements do
+      if Key.Name = Legend then
+      begin
+        Keys.UIAElementInvoke(Key.Id);
+        Found := True;
+        Break;
+      end;
+    if not Found then
+      raise Exception.Create('the keyboard has no key ' + Legend);
+  end;
+end;
+
+procedure TControlsTests.VirtualKeyboard_TypesKoreanAndEnglish;
+begin
+  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'keyboard.bmp');
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 900, 420);
+    var Keyboard := TVirtualKeyboard.Create(Host);
+    Keyboard.Parent := Host;
+    Keyboard.Align := alClient;
+    Keyboard.Visibility.ShowInputBox := True;
+    Keyboard.OnEnter := Counted;
+    Host.Show;
+    Application.ProcessMessages;
+
+    AssertTrue('Korean at first', Keyboard.Language = klKorean);
+    PressKeys(Keyboard, ['D', 'K', 'S', 'S', 'U', 'D']);
+    AssertEquals('안녕', Keyboard.Text);
+
+    { the final moves to the next syllable; Shift is for one key }
+    Keyboard.Text := '';
+    PressKeys(Keyboard, ['R', 'K', 'Q', 'T', 'K']);
+    AssertEquals('갑사', Keyboard.Text);
+    PressKeys(Keyboard, ['Shift', 'Q', 'K', 'Q']);
+    AssertEquals('갑사빱', Keyboard.Text);
+
+    { Back takes one jamo of the syllable being composed, then whole characters }
+    Keyboard.Text := '';
+    PressKeys(Keyboard, ['E', 'K', 'F', 'R']);
+    AssertEquals('닭', Keyboard.Text);
+    PressKeys(Keyboard, ['Back']);
+    AssertEquals('달', Keyboard.Text);
+    PressKeys(Keyboard, ['Back', 'Back']);
+    AssertEquals('ㄷ', Keyboard.Text);
+    PressKeys(Keyboard, ['Back']);
+    AssertEquals('', Keyboard.Text);
+    Keyboard.Text := '한글';
+    PressKeys(Keyboard, ['Back']);
+    AssertEquals('what was there goes by the character', '한', Keyboard.Text);
+
+    { the space ends the syllable; digits are the same in both }
+    PressKeys(Keyboard, ['', 'R', 'K', '1']);
+    AssertEquals('한 가1', Keyboard.Text);
+
+    Keyboard.Text := '';
+    PressKeys(Keyboard, ['R', 'K', '한/영']);
+    AssertTrue(Keyboard.Language = klEnglish);
+    PressKeys(Keyboard, ['H', 'I', 'Shift', 'A', 'B', 'Shift', '1', 'Caps', 'C', 'Shift', 'D', 'Caps', 'E']);
+    AssertEquals('가hiAb!Cde', Keyboard.Text);
+
+    { the caret: Home, a key there, End }
+    Keyboard.Text := 'bc';
+    PressKeys(Keyboard, ['Home', 'A', 'End', 'D', '←', 'Del']);
+    AssertEquals('abc', Keyboard.Text);
+
+    FRuns := 0;
+    Keyboard.Language := klKorean;
+    PressKeys(Keyboard, ['R', 'K', 'S', 'Enter']);
+    AssertEquals('Enter tells the application', 1, FRuns);
+    AssertEquals('with the syllable that was being composed', 'abc간', Keyboard.Text);
+
+    Keyboard.Text := '';
+    PressKeys(Keyboard, ['D', 'K', 'S', 'S', 'U', 'D', '', 'Shift', 'R', 'K']);
+    Keyboard.Repaint;
+    Application.ProcessMessages;
+    Host.SaveScreenshot(Picture);
+    AssertTrue(TFile.Exists(Picture));
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.VirtualKeyboard_MaxLengthAndPassword;
+begin
+  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'keyboardcompact.bmp');
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 820, 420);
+    var Keyboard := TVirtualKeyboard.Create(Host);
+    Keyboard.Parent := Host;
+    Keyboard.Align := alClient;
+    Keyboard.Layout := klCompact;
+    Keyboard.Visibility.ShowInputBox := True;
+    Keyboard.Language := klEnglish;
+    Keyboard.MaxLength := 3;
+    Host.Show;
+    Application.ProcessMessages;
+
+    PressKeys(Keyboard, ['A', 'B', 'C', 'D']);
+    AssertEquals('abc', Keyboard.Text);
+    Keyboard.Text := 'vwxyz';
+    AssertEquals('a text given is cut too', 'vwx', Keyboard.Text);
+
+    { the syllable being composed counts; the one a moving final would begin is left out }
+    Keyboard.Text := '';
+    Keyboard.MaxLength := 2;
+    Keyboard.Language := klKorean;
+    PressKeys(Keyboard, ['R', 'K', 'S', 'K', 'E']);
+    AssertEquals('가낟', Keyboard.Text);
+    PressKeys(Keyboard, ['K']);
+    AssertEquals('가나', Keyboard.Text);
+    PressKeys(Keyboard, ['R']);
+    AssertEquals('가나', Keyboard.Text);
+
+    { the mask is for the eye: the text is what was typed }
+    Keyboard.Text := '';
+    Keyboard.MaxLength := 0;
+    Keyboard.PasswordChar := '*';
+    Keyboard.Language := klEnglish;
+    PressKeys(Keyboard, ['P', 'W', '1', 'Shift', '2']);
+    AssertEquals('pw1@', Keyboard.Text);
+    Keyboard.Repaint;
+    Application.ProcessMessages;
+    Host.SaveScreenshot(Picture);
+    AssertTrue(TFile.Exists(Picture));
   finally
     Host.Free;
   end;

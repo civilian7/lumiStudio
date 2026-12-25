@@ -65,6 +65,13 @@ type
     leRainbow    // 키 위치별 무지개 + 앰비언트 애니메이션
   );
 
+  /// <summary><c>Execute</c> 가 키보드 창을 띄우는 자리.</summary>
+  TKeyboardPosition = (
+    kpScreenCenter,    // 화면 가운데(기본)
+    kpMainFormCenter,  // 메인 폼 가운데(메인 폼이 없으면 화면 가운데)
+    kpCustom           // WindowLeft·WindowTop 의 화면 좌표
+  );
+
   /// <summary>키의 종류(입력·동작·표시 분기용).</summary>
   TVKeyKind = (
     vkkChar,
@@ -388,6 +395,10 @@ type
     procedure UIARangeSetValue(const AValue: Double);
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
+  strict private
+    FWindowPosition: TKeyboardPosition;
+    FWindowLeft: Integer;
+    FWindowTop: Integer;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -399,6 +410,16 @@ type
     /// <param name="AHeight">키보드 높이(논리값). 0 이하면 기본값 376 을 사용합니다.</param>
     /// <returns>Enter 로 확정하면 True, ESC 로 취소하면 False (AText 는 변경되지 않음).</returns>
     class function Execute(var AText: string; AWidth: Integer = 0; AHeight: Integer = 0): Boolean; overload;
+
+    /// <summary><c>Execute</c> 의 창을 화면 좌표(px)에 띄우게 합니다(<c>WindowPosition := kpCustom</c>).
+    /// 창이 그 모니터의 작업 영역을 벗어나면 안으로 당겨집니다.</summary>
+    procedure SetWindowPosition(ALeft, ATop: Integer);
+    /// <summary><c>Execute</c> 가 창을 띄우는 자리. <c>AConfig</c> 콜백에서 정합니다. 폼에 올린 키보드에는 뜻이 없습니다.</summary>
+    property WindowPosition: TKeyboardPosition read FWindowPosition write FWindowPosition;
+    /// <summary><c>kpCustom</c> 일 때 창의 왼쪽(화면 px).</summary>
+    property WindowLeft: Integer read FWindowLeft write FWindowLeft;
+    /// <summary><c>kpCustom</c> 일 때 창의 위쪽(화면 px).</summary>
+    property WindowTop: Integer read FWindowTop write FWindowTop;
 
     /// <summary>가상 키보드를 모달로 띄우되, 띄우기 직전에 키보드를 설정할 기회를 줍니다.</summary>
     /// <param name="AText">초기 표시 텍스트. Enter 로 확정하면 입력 결과로 갱신됩니다.</param>
@@ -2681,6 +2702,13 @@ begin
   Result := Execute(AText, nil, AWidth, AHeight);
 end;
 
+procedure TVirtualKeyboard.SetWindowPosition(ALeft, ATop: Integer);
+begin
+  FWindowPosition := kpCustom;
+  FWindowLeft := ALeft;
+  FWindowTop := ATop;
+end;
+
 class function TVirtualKeyboard.Execute(var AText: string; const AConfig: TProc<TVirtualKeyboard>;
   AWidth, AHeight: Integer): Boolean;
 begin
@@ -2713,6 +2741,28 @@ begin
     if Assigned(AConfig) then
     begin
       AConfig(LForm.Keyboard);
+    end;
+
+    { 창의 자리: 화면 가운데가 아니면 직접 놓는다. 놓일 모니터의 작업 영역을 벗어나면 안으로 당긴다 }
+    var LKeyboard := LForm.Keyboard;
+    var LMainForm := Application.MainForm;
+    if (LKeyboard.WindowPosition = kpCustom) or
+      ((LKeyboard.WindowPosition = kpMainFormCenter) and Assigned(LMainForm)) then
+    begin
+      var LLeft := LKeyboard.WindowLeft;
+      var LTop := LKeyboard.WindowTop;
+      if LKeyboard.WindowPosition = kpMainFormCenter then
+      begin
+        LLeft := LMainForm.Left + (LMainForm.Width - LForm.Width) div 2;
+        LTop := LMainForm.Top + (LMainForm.Height - LForm.Height) div 2;
+      end;
+
+      var LWork := Screen.MonitorFromPoint(Point(LLeft + LForm.Width div 2, LTop + LForm.Height div 2)).WorkareaRect;
+      LLeft := Max(LWork.Left, Min(LLeft, LWork.Right - LForm.Width));
+      LTop := Max(LWork.Top, Min(LTop, LWork.Bottom - LForm.Height));
+
+      LForm.Position := poDesigned;
+      LForm.SetBounds(LLeft, LTop, LForm.Width, LForm.Height);
     end;
 
     LForm.Keyboard.Text := AText;

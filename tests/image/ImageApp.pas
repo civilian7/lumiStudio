@@ -7,7 +7,7 @@ program ImageApp;
 {$APPTYPE GUI}
 
 uses
-  SysUtils, Classes, Vcl.Styles, Vcl.Base.Forms, ImageForm;
+  SysUtils, Classes, Vcl.Styles, Vcl.Base.Forms, Vcl.Graphics, ImageForm;
 
 { the color ($RRGGBB) at form coordinate X, Y of a screenshot }
 function PixelAt(AForm: TForm; X, Y: Single; const AFile: string): Cardinal;
@@ -83,6 +83,11 @@ begin
   Report.Add(Format('%s Delphi picture from file(): %dx%d', [if HeldOk then 'ok  ' else 'FAIL',
     if Assigned(Held) then Held.Width else 0, if Assigned(Held) then Held.Height else 0]));
   if not HeldOk then
+    Inc(Failed);
+  var Glyph := Form.Holder.Glyph;
+  var GlyphOk := (Glyph.Width = 2) and (Glyph.Height = 2) and (Glyph.PixelFormat = Vcl.Graphics.pf32bit) and (Glyph.AlphaFormat = Vcl.Graphics.afDefined);
+  Report.Add(Format('%s Delphi glyph from file(): %dx%d, with its alpha', [if GlyphOk then 'ok  ' else 'FAIL', Glyph.Width, Glyph.Height]));
+  if not GlyphOk then
     Inc(Failed);
   Report.SaveToFile(ParamStr(1), TEncoding.UTF8);
   Report.Free;

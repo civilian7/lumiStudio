@@ -287,8 +287,11 @@ type
     property Color;
     property Font;
     property ParentFont;
-    /// <summary>파일 탭을 누를 때 열리므로 숨김이 기본이다.</summary>
-    property Visible default False;
+    /// <summary>
+    ///   폼 파일에 적지 않는다 — 실행하면 늘 닫힌 채로 시작하고 <c>Open</c> 이 편다.
+    ///   디자인 중에는 편집하려고 보이는데, 그 상태가 저장되면 프로그램이 백스테이지를 연 채로 뜬다.
+    /// </summary>
+    property Visible stored False;
   end;
 
 implementation
@@ -549,8 +552,8 @@ begin
   Width := 480;
   Height := 320;
 
-  { 평소에는 숨어 있다가 Open 에서 펼쳐진다. }
-  Visible := False;
+  { 평소에는 숨어 있다가 Open 에서 펼쳐진다. 디자인 중에는 보여야 항목과 페이지를 편집한다. }
+  Visible := csDesigning in ComponentState;
   TabStop := True;
 end;
 

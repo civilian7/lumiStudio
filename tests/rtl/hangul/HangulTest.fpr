@@ -1,0 +1,15 @@
+program HangulTest;
+
+{ System.Hangul: the 2-beolsik composer a virtual keyboard types Korean with, without the system's IME. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  HangulTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

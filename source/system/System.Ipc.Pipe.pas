@@ -1123,15 +1123,19 @@ begin
                 LErr := GetLastError;
               end;
 
-              if not Recycle(LErr) then
+              if (LErr <> ERROR_NO_DATA) then
               begin
-                Break;
-              end;
+                if not Recycle(LErr) then
+                begin
+                  Break;
+                end;
 
-              Continue;
+                Continue;
+              end;
             end;
           end
           else
+          if (LErr <> ERROR_NO_DATA) then
           begin
             if not Recycle(LErr) then
             begin
@@ -1140,6 +1144,11 @@ begin
 
             Continue;
           end;
+
+          // 주의: ERROR_NO_DATA 는 상대가 붙어서 쓰고 <b>이미 닫았다</b>는 뜻이다. 그가 쓴 것은 파이프에
+          //   읽히지 않은 채 남아 있다 — 여기서 DisconnectNamedPipe 로 되돌리면 그 메시지를 버린다
+          //   (몇 줄 남기고 곧 끝나는 프로그램의 것이 사라졌다). 연결된 것으로 넘겨, 읽는 쪽이
+          //   남은 것을 다 읽고 ERROR_BROKEN_PIPE 로 끝내게 한다.
         end;
 
         if not Active then

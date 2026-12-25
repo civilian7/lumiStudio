@@ -16,5 +16,6 @@ form ImageForm: TImageForm {
   }
   Holder: TPictureHolder {
     Picture = file("assets/dot.png")
+    Glyph = file("assets/glyph.bmp")
   }
 }
