@@ -22,7 +22,8 @@ uses
   Stock.Map,
   Stock.Indicators.Types,
   Stock.Indicators,
-  Stock.Drawings;
+  Stock.Drawings,
+  Stock.Levels;
 {$ENDREGION}
 
 type
@@ -181,6 +182,10 @@ type
     FAsks, FBids: TStockBookLevels;
     FHighlights: TArray<TStockHighlight>;
     FShowLastChange: Boolean;
+    FShowAutoLevels: Boolean;
+    FLevelParams: TStockLevelParams;
+    FShowAutoTrends: Boolean;
+    FTrendParams: TStockLevelParams;
     FShowBarTip: Boolean;
     FAskChange, FBidChange: Double;
     FTickEffectMs: Integer;
@@ -227,6 +232,8 @@ type
     procedure PaintExtremes(const ACanvas: TCanvasBase; const AMap: TStockMap);
     procedure PaintMarks(const ACanvas: TCanvasBase; const AMap: TStockMap);
     procedure PaintPriceLines(const ACanvas: TCanvasBase; const AArea: TRectF);
+    procedure PaintAutoLevels(const ACanvas: TCanvasBase);
+    procedure PaintAutoTrends(const ACanvas: TCanvasBase);
     procedure PaintCross(const ACanvas: TCanvasBase; const AArea: TRectF);
     procedure PaintTag(const ACanvas: TCanvasBase; const AText: string; AX, AY: Single; AIsBelow: Boolean;
       const AArea: TRectF; const AColor: TColorArgb);
@@ -264,6 +271,20 @@ type
     /// <summary>현재가 꼬리표 옆에 등락률을 적을지(기본 끔). 오른 날은 꼬리표 아래, 내린 날은 위에 놓고, 자리가 없으면 반대쪽.
     ///   0.00% 는 적지 않는다.</summary>
     property ShowLastChange: Boolean read FShowLastChange write FShowLastChange;
+    /// <summary>지금 그리는 봉에서 찾은 지지·저항선(값이 낮은 것부터). 켜져 있지 않아도 찾는다.</summary>
+    function AutoLevels: TArray<TStockLevel>;
+    /// <summary>지지·저항선을 스스로 찾아 그릴지(기본 끔): 여러 번 닿은 가격대에 점선을 긋고 '저항 값 ×횟수'처럼 적는다.
+    ///   마지막 종가보다 위면 저항(오름 색), 아니면 지지(내림 색).</summary>
+    property ShowAutoLevels: Boolean read FShowAutoLevels write FShowAutoLevels;
+    /// <summary>지지·저항을 찾는 조건. 기본값은 일봉에 맞춘 것이다.</summary>
+    property LevelParams: TStockLevelParams read FLevelParams write FLevelParams;
+    /// <summary>지금 그리는 봉에서 찾은, 아직 뚫리지 않은 추세선(지지 하나, 저항 하나까지). 켜져 있지 않아도 찾는다.</summary>
+    function AutoTrends: TArray<TStockTrendLine>;
+    /// <summary>추세선을 스스로 찾아 그릴지(기본 끔): 저점끼리 이은 지지선(내림 색)과 고점끼리 이은 저항선(오름 색)을 첫 점에서
+    ///   오른쪽 끝까지 긋고, 마지막 봉에서의 값과 닿은 횟수를 적는다.</summary>
+    property ShowAutoTrends: Boolean read FShowAutoTrends write FShowAutoTrends;
+    /// <summary>추세선을 찾는 조건. 기본값은 일봉에 맞춘 것이다.</summary>
+    property TrendParams: TStockLevelParams read FTrendParams write FTrendParams;
     /// <summary>십자선이 봉 위에 있을 때 그 봉의 일시·시가·고가·저가·종가·등락·거래량을 상자로 보일지(기본 끔).</summary>
     property ShowBarTip: Boolean read FShowBarTip write FShowBarTip;
     /// <summary>봉 하나를 눈에 띄게 한다. 같은 봉에 같은 방법이 이미 있으면 그것을 바꾸고 때도 다시 잡는다.</summary>
@@ -434,9 +455,12 @@ resourcestring
   SStockTipLow = '저가';
   SStockTipClose = '종가';
   SStockTipChange = '등락';
+  SStockSupport = '지지';
+  SStockResistance = '저항';
+  SStockTrend = '추세';
 
 var
-  SceneResStrings: array[0..8] of TResStringItem;
+  SceneResStrings: array[0..11] of TResStringItem;
 
 const
   PRICE_PANE = 0;
@@ -460,6 +484,8 @@ begin
   FBars := TStockBars.Create;
   FShown := TStockBars.Create;
   FTickEffectMs := 1200;
+  FLevelParams := TStockLevelParams.Default;
+  FTrendParams := TStockLevelParams.TrendDefault;
   FLastTickPrice := NaN;
   FLastTickUp := True;
   FDrawings := TStockDrawings.Create;
@@ -2094,6 +2120,184 @@ begin
   end;
 end;
 
+function TStockScene.AutoTrends: TArray<TStockTrendLine>;
+begin
+  Result := TStockLevels.Trends(FShown, FTrendParams);
+end;
+
+procedure TStockScene.PaintAutoTrends(const ACanvas: TCanvasBase);
+begin
+  if not FShowAutoTrends or (Length(FPanes) = 0) or (FPanes[0].Id <> PRICE_PANE) or (FShown.Count = 0) then
+  begin
+    Exit;
+  end;
+
+  var LMap := FPanes[0].Map;
+  var LLast := FShown.Count - 1;
+  ACanvas.PushClip(LMap.Plot);
+  try
+    ACanvas.SetFont(FColors.FontName, FFontSize - 1);
+    for var LLine in AutoTrends do
+    begin
+      var LInk := LineInk(if LLine.IsResistance then FColors.UpColor else FColors.DownColor);
+
+      // 봉마다 이어 긋는다: 값으로는 곧은 선이라 로그 축에서는 휜다
+      var LEnd := Max(LLast, Ceil(LMap.BarAt(LMap.Plot.Right)));
+      var LIsOpen := False;
+      ACanvas.BeginPath;
+      for var I := Max(LLine.Bar1, Floor(LMap.BarAt(LMap.Plot.Left)) - 1) to LEnd do
+      begin
+        var LValue := LLine.ValueAt(I);
+        if not (LValue > 0) then
+        begin
+          Break;
+        end;
+
+        if LIsOpen then
+        begin
+          ACanvas.LineTo(LMap.X(I), LMap.Y(LValue));
+        end
+        else
+        begin
+          ACanvas.MoveTo(LMap.X(I), LMap.Y(LValue));
+          LIsOpen := True;
+        end;
+      end;
+
+      if LIsOpen then
+      begin
+        ACanvas.StrokePath(LInk.WithAlphaF(0.9), 1.5);
+      end;
+
+      // 글자는 마지막 봉의 자리에: 저항은 선 위, 지지는 선 아래
+      var LValueNow := LLine.ValueAt(LLast);
+      var LY := LMap.Y(LValueNow);
+      var LX := LMap.X(LLast);
+      if not (LValueNow > 0) or (LY < LMap.Plot.Top + 8) or (LY > LMap.Plot.Bottom - 4) or (LX < LMap.Plot.Left) then
+      begin
+        Continue;
+      end;
+
+      var LText := Format('%s %s %s ×%d', [SStockTrend, if LLine.IsResistance then SStockResistance else SStockSupport,
+        FormatFloat(MaskOf, LValueNow), LLine.Touches]);
+      var LSize := ACanvas.MeasureText(LText);
+      var LRight := EnsureRange(LX, LMap.Plot.Left + LSize.Width + 9, LMap.Plot.Right - 3);
+      var LTop := if LLine.IsResistance then LY - LSize.Height - 3 else LY + 3;
+      ACanvas.FillRect(TRectF.Create(LRight - LSize.Width - 6, LTop, LRight, LTop + LSize.Height), Ink(FColors.Background, 0.78));
+      ACanvas.DrawText(LText, LRight - LSize.Width - 3, LTop, LInk);
+    end;
+  finally
+    ACanvas.PopClip;
+  end;
+end;
+
+function TStockScene.AutoLevels: TArray<TStockLevel>;
+begin
+  Result := TStockLevels.Find(FShown, FLevelParams);
+end;
+
+procedure TStockScene.PaintAutoLevels(const ACanvas: TCanvasBase);
+const
+  { 글자끼리 세로로 이보다 가까우면 약한 쪽의 글자는 적지 않는다(선은 모두 긋는다) }
+  APART = 16;
+begin
+  if not FShowAutoLevels or (Length(FPanes) = 0) or (FPanes[0].Id <> PRICE_PANE) then
+  begin
+    Exit;
+  end;
+
+  var LMap := FPanes[0].Map;
+  var LLevels := AutoLevels;
+
+  // 강한 것부터 글자의 자리를 잡는다
+  var LOrder: TArray<Integer> := nil;
+  for var I := 0 to High(LLevels) do
+  begin
+    var LAt := Length(LOrder);
+    for var K := 0 to High(LOrder) do
+    begin
+      var LOther := LLevels[LOrder[K]];
+      if (LLevels[I].Touches > LOther.Touches) or
+        ((LLevels[I].Touches = LOther.Touches) and (LLevels[I].Last > LOther.Last)) then
+      begin
+        LAt := K;
+        Break;
+      end;
+    end;
+
+    Insert(I, LOrder, LAt);
+  end;
+
+  var LTaken: TArray<Single> := nil;
+  var LIsNamed: TArray<Boolean>;
+  SetLength(LIsNamed, Length(LLevels));
+  for var LEach in LOrder do
+  begin
+    var LY := LMap.Y(LLevels[LEach].Price);
+    if (LY < LMap.Plot.Top) or (LY > LMap.Plot.Bottom) then
+    begin
+      Continue;
+    end;
+
+    LIsNamed[LEach] := True;
+    for var LOther in LTaken do
+    begin
+      if Abs(LOther - LY) < APART then
+      begin
+        LIsNamed[LEach] := False;
+      end;
+    end;
+
+    if LIsNamed[LEach] then
+    begin
+      LTaken := LTaken + [LY];
+    end;
+  end;
+
+  ACanvas.PushClip(LMap.Plot);
+  try
+    ACanvas.SetFont(FColors.FontName, FFontSize - 1);
+    for var I := 0 to High(LLevels) do
+    begin
+      var LLevel := LLevels[I];
+      var LY := Round(LMap.Y(LLevel.Price)) + 0.5;
+      if (LY < LMap.Plot.Top) or (LY > LMap.Plot.Bottom) then
+      begin
+        Continue;
+      end;
+
+      // 처음 닿은 봉에서 오른쪽 끝까지
+      var LLeft := EnsureRange(LMap.X(LLevel.First), LMap.Plot.Left, LMap.Plot.Right);
+      var LInk := LineInk(if LLevel.IsResistance then FColors.UpColor else FColors.DownColor);
+      ACanvas.BeginPath;
+      ACanvas.MoveTo(LLeft, LY);
+      ACanvas.LineTo(LMap.Plot.Right, LY);
+      ACanvas.StrokePathDashed(LInk.WithAlphaF(0.85), 1, False);
+      if not LIsNamed[I] then
+      begin
+        Continue;
+      end;
+
+      // 글자는 선이 시작하는 왼쪽에, 선 위로 — 오른쪽은 현재가와 꼬리표로 붐빈다
+      var LText := Format('%s %s ×%d', [if LLevel.IsResistance then SStockResistance else SStockSupport,
+        FormatFloat(MaskOf, LLevel.Price), LLevel.Touches]);
+      var LSize := ACanvas.MeasureText(LText);
+      var LTextLeft := Max(LMap.Plot.Left + 2, Min(LLeft + 2, LMap.Plot.Right - LSize.Width - 8));
+      var LTextTop := LY - LSize.Height - 1;
+      if LTextTop < LMap.Plot.Top then
+      begin
+        LTextTop := LY + 1;
+      end;
+
+      ACanvas.FillRect(TRectF.Create(LTextLeft, LTextTop, LTextLeft + LSize.Width + 6, LTextTop + LSize.Height),
+        Ink(FColors.Background, 0.78));
+      ACanvas.DrawText(LText, LTextLeft + 3, LTextTop, LInk);
+    end;
+  finally
+    ACanvas.PopClip;
+  end;
+end;
+
 procedure TStockScene.PaintCross(const ACanvas: TCanvasBase; const AArea: TRectF);
 begin
   var LPane := PaneAt(FCross.X, FCross.Y);
@@ -3079,6 +3283,8 @@ begin
     end;
   end;
 
+  PaintAutoLevels(ACanvas);
+  PaintAutoTrends(ACanvas);
   PaintPriceLines(ACanvas, AArea);
   PaintLastPrice(ACanvas, AArea);
 end;
@@ -3216,6 +3422,16 @@ begin
       LJson.B['lastChange'] := True;
     end;
 
+    if FShowAutoLevels then
+    begin
+      LJson.B['autoLevels'] := True;
+    end;
+
+    if FShowAutoTrends then
+    begin
+      LJson.B['autoTrends'] := True;
+    end;
+
     if FShowBarTip then
     begin
       LJson.B['barTip'] := True;
@@ -3328,6 +3544,8 @@ begin
     FShowExtremes := LJson.B['extremes'];
     FShowTodayBar := LJson.B['todayBar'];
     FShowLastChange := LJson.B['lastChange'];
+    FShowAutoLevels := LJson.B['autoLevels'];
+    FShowAutoTrends := LJson.B['autoTrends'];
     FShowBarTip := LJson.B['barTip'];
     FShowProfile := LJson.B['profile'];
     FProfileRows := if LJson.Contains('profileRows') then EnsureRange(LJson.I['profileRows'], 2, 200) else 24;
@@ -3384,6 +3602,9 @@ initialization
   SceneResStrings[6].Res := @SStockTipLow; SceneResStrings[6].Name := 'SStockTipLow';
   SceneResStrings[7].Res := @SStockTipClose; SceneResStrings[7].Name := 'SStockTipClose';
   SceneResStrings[8].Res := @SStockTipChange; SceneResStrings[8].Name := 'SStockTipChange';
+  SceneResStrings[9].Res := @SStockSupport; SceneResStrings[9].Name := 'SStockSupport';
+  SceneResStrings[10].Res := @SStockResistance; SceneResStrings[10].Name := 'SStockResistance';
+  SceneResStrings[11].Res := @SStockTrend; SceneResStrings[11].Name := 'SStockTrend';
   RegisterLangStrings('Stock.Scene', SceneResStrings);
 
 finalization

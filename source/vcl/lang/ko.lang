@@ -4228,11 +4228,14 @@ Stock.Scene.SStockVolume=거래량
 Stock.Scene.SStockBarFmt=시 %s  고 %s  저 %s  종 %s
 Stock.Scene.SStockHighest=최고
 Stock.Scene.SStockLowest=최저
+Stock.Scene.SStockResistance=저항
+Stock.Scene.SStockSupport=지지
 Stock.Scene.SStockTipChange=등락
 Stock.Scene.SStockTipClose=종가
 Stock.Scene.SStockTipHigh=고가
 Stock.Scene.SStockTipLow=저가
 Stock.Scene.SStockTipOpen=시가
+Stock.Scene.SStockTrend=추세
 Vcl.StockChart.SStockChartName=주식 차트
 Vcl.StockChart.SStockLastBarFmt=%s 시가 %s, 고가 %s, 저가 %s, 종가 %s
 
