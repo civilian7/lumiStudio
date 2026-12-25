@@ -22,6 +22,7 @@ requires
   designide;
 
 contains
+  Vcl.Ribbon.Design,
   Vcl.AppReg;
 
 end.
