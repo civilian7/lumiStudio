@@ -42,6 +42,9 @@ type
     function NeedsGround: Boolean; virtual;
     /// <summary>그림이 없거나 면을 못 만들었을 때 칠할 색.</summary>
     function GroundColor: TColor; virtual;
+  public
+    function SurfaceColor: TColor; override;
+  protected
     /// <summary>그림은 그대로 두고 그 위의 것만 다시 그리게 한다.</summary>
     procedure InvalidateOver;
     /// <summary>면을 버린다 — DPI 가 바뀌면 다음에 그릴 때 새로 만든다.</summary>
@@ -95,6 +98,11 @@ end;
 function TChartControl.GroundColor: TColor;
 begin
   Result := Color;
+end;
+
+function TChartControl.SurfaceColor: TColor;
+begin
+  Result := GroundColor;
 end;
 
 procedure TChartControl.Invalidate;

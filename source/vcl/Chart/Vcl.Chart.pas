@@ -110,6 +110,7 @@ type
     procedure DblClick; override;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
   public
+    function SurfaceColor: TColor; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -496,6 +497,22 @@ begin
   // ExpandCollapse 패턴 미지원 — 무동작.
 end;
 {$ENDREGION}
+
+{ 차트의 바탕은 그림의 종이 색이다(테마 chart.paper.bg 또는 앱이 준 값) — Color 가 아니다. }
+function TChart.SurfaceColor: TColor;
+begin
+  Result := inherited SurfaceColor;
+
+  if Assigned(FFigure) then
+  begin
+    var LPaper: Cardinal := Cardinal(FFigure.Layout.PaperColor);
+
+    if LPaper shr 24 = $FF then
+    begin
+      Result := TColor(((LPaper and $FF) shl 16) or (LPaper and $FF00) or ((LPaper shr 16) and $FF));
+    end;
+  end;
+end;
 
 procedure TChart.ApplyThemeToLayout;
 begin

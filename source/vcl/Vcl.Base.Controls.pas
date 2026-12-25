@@ -212,6 +212,9 @@ type
     procedure FocusMoved(AFocused: Boolean);
     { The pointer shape over (X, Y); the default is Cursor. }
     function CursorAt(X, Y: Single): TCursor; virtual;
+    { The color this control fills its whole face with, clNone when it has none to tell (the default). A page
+      control draws the tab of a page filled by one control with it, so that the tab and the page look one. }
+    function SurfaceColor: System.UITypes.TColor; virtual;
     { The pointer over (X, Y) as the window sets it (0: the window's own); the default is CursorAt's. For a control
       whose shapes are not all TCursor values (loaded ones, an editor's scroll arrows). }
     function CursorHandleAt(X, Y: Single): HCURSOR; virtual;
@@ -228,6 +231,10 @@ type
     { After Enabled / Visible changed. }
     procedure EnabledChanged; virtual;
     procedure VisibleChanged; virtual;
+    { After Visible changed here or in a control this one is in: what follows whether it shows (a native window
+      over the control) hides or shows with it. }
+    procedure ShowingChanged; virtual;
+    procedure TellShowingChanged;
     { Tell automation clients that the value (AutomationValue) changed. }
     procedure AutomationValueChanged;
   public
@@ -814,6 +821,7 @@ begin
     UIUnlock;
   end;
   VisibleChanged;
+  TellShowingChanged;
   Changed;
 end;
 
@@ -1180,6 +1188,17 @@ begin
 end;
 procedure TControl.EnabledChanged; begin end;
 procedure TControl.VisibleChanged; begin end;
+procedure TControl.ShowingChanged; begin end;
+function TControl.SurfaceColor: System.UITypes.TColor; begin Result := TColorRec.SysNone; end;
+
+procedure TControl.TellShowingChanged;
+begin
+  ShowingChanged;
+  if FChildren <> nil then
+    for var I := FChildren.Count - 1 downto 0 do
+      if I < FChildren.Count then
+        TControl(FChildren[I]).TellShowingChanged;
+end;
 
 procedure TControl.BringToFront;
 begin

@@ -255,6 +255,7 @@ type
     FCaption: string;
     FCachedWidth: Integer;
     FColorTag: TColor;
+    FTabColor: TColor;
     FGroupKey: string;
     FHint: string;
     FIconName: string;
@@ -271,6 +272,7 @@ type
 
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
     procedure SetColorTag(AValue: TColor);
+    procedure SetTabColor(AValue: TColor);
     procedure SetIconName(const AValue: string);
     procedure SetImageIndex(AValue: Integer);
     procedure SetModified(AValue: Boolean);
@@ -346,6 +348,8 @@ type
     /// </summary>
     function ReadTextFile(const APath: string): string;
 
+    /// <summary>페이지를 꽉 채운(alClient) 컨트롤이 알려 주는 바탕색. 없으면 clNone.</summary>
+    function FilledColor: TColor;
   published
     { 주의: 이 클래스에는 published 섹션이 <b>아예 없었다</b> — 그래서 .dfm 이 Caption 조차
       흘려보내지 못했고, 폼에 얹은 탭의 제목이 통째로 비었다.
@@ -359,6 +363,12 @@ type
     ///   색상 태그 (탭 좌측 바 표시용, clNone이면 미표시)
     /// </summary>
     property ColorTag: TColor read FColorTag write SetColorTag;
+    /// <summary>
+    ///   이 탭이 선택됐을 때의 탭 색. clNone(기본)이면 페이지를 꽉 채운 컨트롤이 알려 주는 색
+    ///   (<c>SurfaceColor</c>), 그것도 없으면 스타일·페이지 배경이다.
+    /// </summary>
+    /// <remarks>본문 색을 알려 주지 못하는 컨트롤(웹뷰)이 채운 페이지에서 탭을 본문 색에 맞출 때 쓴다.</remarks>
+    property TabColor: TColor read FTabColor write SetTabColor default clNone;
 
     /// <summary>
     ///   탭 아이콘 (SVG 레지스트리 이름). 빈 문자열이면 아이콘 없음.
@@ -2003,6 +2013,7 @@ begin
   ControlStyle := ControlStyle + [csAcceptsControls, csOpaque];
   FCaption := '';
   FColorTag := clNone;
+  FTabColor := clNone;
   FImageIndex := -1;
   FModified := False;
   FTabVisible := True;
@@ -2045,6 +2056,35 @@ begin
     if FPageControl <> nil then
     begin
       FPageControl.TabWidthChanged;
+    end;
+  end;
+end;
+
+procedure TPageTabSheet.SetTabColor(AValue: TColor);
+begin
+  if FTabColor <> AValue then
+  begin
+    FTabColor := AValue;
+
+    if FPageControl <> nil then
+    begin
+      FPageControl.Invalidate;
+    end;
+  end;
+end;
+
+{ 페이지를 꽉 채운 컨트롤 하나가 알려 주는 바탕색. 없으면 clNone. }
+function TPageTabSheet.FilledColor: TColor;
+begin
+  Result := clNone;
+
+  for var I := 0 to ChildCount - 1 do
+  begin
+    var LChild := Children[I];
+
+    if LChild.Visible and (LChild.Align = alClient) then
+    begin
+      Exit(LChild.SurfaceColor);
     end;
   end;
 end;
@@ -5122,9 +5162,22 @@ begin
     탭과 본문이 갈라져 '이어진 느낌' 이 사라진다. }
   if LIsActive then
   begin
+    { 본문이 탭까지 이어져 보이게: 탭에 정한 색, 없으면 페이지를 채운 컨트롤의 바탕색(차트는 흰색이 아니다) }
+    var LSheetColor := FTabs[AIndex].TabColor;
+
+    if LSheetColor = clNone then
+    begin
+      LSheetColor := FTabs[AIndex].FilledColor;
+    end;
+
     if FActiveTabColor <> clNone then
     begin
       LTabOverlay.Bg := FActiveTabColor;
+    end
+    else
+    if LSheetColor <> clNone then
+    begin
+      LTabOverlay.Bg := LSheetColor;
     end
     else
     if LTabOverlay.Bg = clNone then

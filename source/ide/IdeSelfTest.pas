@@ -5194,6 +5194,11 @@ begin
     Sleep(20);
   end;
   Shell.Debugging.DebugTick(nil);
+  var TestDebugState := '';
+  if Shell.Debugging.DebugRunning then
+    TestDebugState := Format(' still running, paused %s at %s %d: %s', [BoolToStr(Shell.Debugging.DebugPaused, True),
+      ExtractFileName(Shell.Debugging.ExecutionFile), Shell.Debugging.ExecutionLine,
+      string.Join(' || ', Shell.Debugging.RecentEvents)]);
   Shell.Debugging.ToggleBreakpoint;
   ExecuteCommand('file.close');
   if Assigned(PageBeforeTests) then
@@ -5201,7 +5206,7 @@ begin
   Pump;
   Check('tests: debug a test', SameText(ExtractFileName(TestStoppedFile), 'CalcTests.pas') and
     (TestStoppedLine >= TestBreakLine) and (TestStoppedLine <= TestBreakLine + 3) and not Shell.Debugging.DebugRunning,
-    Format('%s %d (breakpoint %d)', [TestStoppedFile, TestStoppedLine, TestBreakLine]));
+    Format('%s %d (breakpoint %d)', [TestStoppedFile, TestStoppedLine, TestBreakLine]) + TestDebugState);
   { Memory Leaks: a program that leaks a TList and a block, run: the report in the view, the TList made on its
     line 10 }
   var LeakFolder := TPath.Combine(TestProject, 'Leaky');
