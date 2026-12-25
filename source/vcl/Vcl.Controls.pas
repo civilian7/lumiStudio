@@ -1474,6 +1474,9 @@ type
 
     // IDE 폼 디자이너 노출 — VCL 공통 프로퍼티/이벤트 (자손 SC 컨트롤 상속).
     property Align;
+    { 델파이처럼 모든 컨트롤이 폼 파일에 적을 수 있다(여백은 기본 3, AlignWithMargins 가 켜져야 쓰인다) }
+    property AlignWithMargins;
+    property Margins;
     property Anchors;
     property Constraints;
     property Enabled;
@@ -1756,6 +1759,9 @@ type
     /// </summary>
     property UseTheme: Boolean read FUseTheme write SetUseTheme default True;
     property Align;
+    { 델파이처럼 모든 컨트롤이 폼 파일에 적을 수 있다(여백은 기본 3, AlignWithMargins 가 켜져야 쓰인다) }
+    property AlignWithMargins;
+    property Margins;
     property Anchors;
     property Constraints;
     property Enabled;

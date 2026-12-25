@@ -167,6 +167,30 @@ type
     slFlat
   );
 
+  /// <summary>
+  ///   설정 창의 한 카테고리가 되는 프레임이 구현합니다(<c>TSettingsForm.AddCategory</c>).
+  ///   프레임이 처음 보일 때 <c>LoadSettings</c>, 「확인」에서 <c>SaveSettings</c> 가 불립니다(「취소」면 안 불림).
+  /// </summary>
+  /// <remarks>한 번도 열어 보지 않은 카테고리는 만들어지지 않으므로 어느 것도 불리지 않습니다.</remarks>
+  ISettingsPage = interface
+    ['{B2D51C7E-4A0F-4E39-8C6D-5F1A93E0D7B4}']
+    procedure LoadSettings;
+    procedure SaveSettings;
+  end;
+
+  /// <summary>선택: 「확인」에서 저장하기 전에 묻습니다. False 면 그 카테고리를 보이고 창을 닫지 않습니다.</summary>
+  /// <remarks>무엇이 틀렸는지 알리는 것(메시지·포커스)은 프레임이 합니다.</remarks>
+  ISettingsPageValidation = interface
+    ['{7E94A3C1-0B5D-4F82-A6E7-1C3D58F2B9A0}']
+    function ValidateSettings: Boolean;
+  end;
+
+  /// <summary>선택: 「기본값」 단추(<c>TSettingsForm.DefaultsButton</c>)가 눌리면 보이는 카테고리에 불립니다.</summary>
+  ISettingsPageDefaults = interface
+    ['{3C6F8E25-D1A4-4B7C-9E02-8A5B4D7F1C36}']
+    procedure ResetToDefaults;
+  end;
+
   /// <summary>스키마에 따라 설정 항목을 섹션별로 표시하고, 확인하면 입력값을 저장소에 쓴다.</summary>
   TSettingsForm = class(TDialog)
   private
@@ -175,9 +199,18 @@ type
         Field: TSettingField;
         Ctrl: TComponent;
       end;
+
+      TCategory = record
+        Kind: string;                    // 섹션의 CustomRender 값
+        FrameClass: TCustomFrameClass;
+        Frame: TCustomFrame;             // 처음 보일 때 만든다
+      end;
   private
     FApplied: Boolean;
     FBound: TList<TBound>;
+    FCategories: TList<TCategory>;
+    FCurrent: Integer;
+    FDefaultsButton: Boolean;
     FCustomBuild: TDictionary<string, TSettingsCustomBuild>;
     FCustomCollect: TDictionary<string, TSettingsCustomCollect>;
     FCustomLayout: TDictionary<string, TSettingsCustomLayout>;
@@ -191,7 +224,9 @@ type
     procedure BuildFooter(AParent: TWinControl);
     procedure BuildNav(AParent: TWinControl);
     procedure BuildSections(AParent: TWinControl);
+    function  CategoryOf(AIndex: Integer): Integer;
     procedure DoCancelClick(ASender: TObject);
+    procedure DoDefaultsClick(ASender: TObject);
     procedure DoNavSelect(ASender: TObject; AItem: TNavItem);
     procedure DoOkClick(ASender: TObject);
     function  GetCtrlValue(const AField: TSettingField; ACtrl: TComponent): string;
@@ -263,10 +298,33 @@ type
     /// </remarks>
     procedure SetItemHint(AControl: TControl; const ATitle, AText: string);
 
+    /// <summary>프레임 하나를 카테고리로 더합니다 — 왼쪽 목록에서 고르면 오른쪽에 그 프레임이 나옵니다.</summary>
+    /// <param name="ACaption">목록에 보일 이름</param>
+    /// <param name="AFrameClass">.form 으로 디자인한 프레임의 클래스</param>
+    /// <param name="AGroup">목록의 그룹 머리(선택)</param>
+    /// <param name="AIconName">목록 항목의 아이콘(선택)</param>
+    /// <remarks>
+    ///   <c>Execute</c> 의 <c>ASetup</c> 안에서 부릅니다. 스키마 섹션과 한 창에 섞어 쓸 수 있고, 더한 차례대로
+    ///   스키마 뒤에 놓입니다. 프레임은 처음 고를 때 만들어지며 폭은 창을 따르고 높이는 디자인한 그대로입니다
+    ///   (넘치면 스크롤). 값 싣기·거두기는 프레임이 <see cref="ISettingsPage"/> 를 구현해 합니다.
+    /// </remarks>
+    procedure AddCategory(const ACaption: string; AFrameClass: TCustomFrameClass;
+      const AGroup: string = ''; const AIconName: string = ''); overload;
+    /// <summary>등록된 클래스 이름(<c>RegisterClass</c>)으로 카테고리를 더합니다.</summary>
+    procedure AddCategory(const ACaption, AFrameClassName: string;
+      const AGroup: string = ''; const AIconName: string = ''); overload;
+
     /// <summary>모달 표시. True = 사용자가 적용(OK/Apply) 했음.</summary>
     class function Execute(const ASchema: TSettingsSchema;
       const AStore: ISettingsStore; const AInitialSection: string = '';
-      const ASetup: TProc<TSettingsForm> = nil): Boolean; static;
+      const ASetup: TProc<TSettingsForm> = nil): Boolean; overload; static;
+    /// <summary>스키마 없이 카테고리(프레임)만으로 된 설정 창을 띄웁니다.</summary>
+    /// <param name="ASetup">여기서 <c>AddCategory</c> 로 채우고, 필요하면 <c>SetTitle</c>·<c>Width</c>·<c>Height</c> 를 정합니다.</param>
+    class function Execute(const ASetup: TProc<TSettingsForm>): Boolean; overload; static;
+
+    /// <summary>True 면 푸터 왼쪽에 「기본값」 단추를 둡니다(<c>ASetup</c> 안에서 정함). 기본 False.</summary>
+    /// <remarks>누르면 보이는 카테고리의 프레임에 <see cref="ISettingsPageDefaults"/> 가 불립니다.</remarks>
+    property DefaultsButton: Boolean read FDefaultsButton write FDefaultsButton default False;
 
     /// <summary>배치 방식. 기본 <c>slClassic</c>.</summary>
     /// <remarks>
@@ -899,6 +957,8 @@ begin
   FSchema := ASchema;
   FStore := AStore;
   FBound := TList<TBound>.Create;
+  FCategories := TList<TCategory>.Create;
+  FCurrent := -1;
   FCustomBuild := TDictionary<string, TSettingsCustomBuild>.Create;
   FCustomCollect := TDictionary<string, TSettingsCustomCollect>.Create;
   FCustomLayout := TDictionary<string, TSettingsCustomLayout>.Create;
@@ -923,6 +983,7 @@ begin
   FCustomLayout.Free;
   FCustomCollect.Free;
   FCustomBuild.Free;
+  FCategories.Free;
   FBound.Free;
   inherited;
 
@@ -966,6 +1027,59 @@ begin
   AControl.ShowHint := True;
 end;
 
+procedure TSettingsForm.AddCategory(const ACaption: string; AFrameClass: TCustomFrameClass;
+  const AGroup, AIconName: string);
+begin
+  var LCategory: TCategory;
+  LCategory.Kind := Format('frame#%d', [FCategories.Count]);
+  LCategory.FrameClass := AFrameClass;
+  LCategory.Frame := nil;
+  FCategories.Add(LCategory);
+
+  var LSection := Default(TSettingsSection);
+  LSection.Id := LCategory.Kind;
+  LSection.Caption := ACaption;
+  LSection.Group := AGroup;
+  LSection.IconName := AIconName;
+  LSection.CustomRender := LCategory.Kind;
+  FSchema := FSchema + [LSection];
+end;
+
+procedure TSettingsForm.AddCategory(const ACaption, AFrameClassName: string; const AGroup, AIconName: string);
+begin
+  var LClass := GetClass(AFrameClassName);
+
+  if (LClass = nil) or not LClass.InheritsFrom(TCustomFrame) then
+  begin
+    raise EClassNotFound.CreateFmt('TSettingsForm.AddCategory: %s is not a registered frame class', [AFrameClassName]);
+  end;
+
+  AddCategory(ACaption, TCustomFrameClass(LClass), AGroup, AIconName);
+end;
+
+function TSettingsForm.CategoryOf(AIndex: Integer): Integer;
+begin
+  Result := -1;
+
+  if (AIndex < 0) or (AIndex > High(FSchema)) or (FSchema[AIndex].CustomRender = '') then
+  begin
+    Exit;
+  end;
+
+  for var I := 0 to FCategories.Count - 1 do
+  begin
+    if FCategories[I].Kind = FSchema[AIndex].CustomRender then
+    begin
+      Exit(I);
+    end;
+  end;
+end;
+
+class function TSettingsForm.Execute(const ASetup: TProc<TSettingsForm>): Boolean;
+begin
+  Result := Execute(nil, nil, '', ASetup);
+end;
+
 class function TSettingsForm.Execute(const ASchema: TSettingsSchema;
   const AStore: ISettingsStore; const AInitialSection: string;
   const ASetup: TProc<TSettingsForm>): Boolean;
@@ -982,8 +1096,8 @@ begin
     { 초기 섹션 }
     var LIdx := 0;
     if AInitialSection <> '' then
-      for var I := 0 to High(ASchema) do
-        if SameText(ASchema[I].Id, AInitialSection) then
+      for var I := 0 to High(LForm.FSchema) do
+        if SameText(LForm.FSchema[I].Id, AInitialSection) then
         begin
           LIdx := I;
           Break;
@@ -1012,6 +1126,17 @@ begin
 
   LFooter.BtnOK.Caption := SLangDef('btn.ok', '확인(&O)');
   LFooter.BtnCancel.Caption := SLangDef('btn.cancel', '취소(&C)');
+
+  { 「기본값」은 왼쪽 끝에 — 확인·취소와 떨어뜨려 실수로 누르지 않게 }
+  if FDefaultsButton then
+  begin
+    var LDefaults := TButton.Create(Self);
+    LDefaults.Parent := LFooter;
+    LDefaults.Caption := SLangDef('settings.defaults', '기본값');
+    LDefaults.SetBounds(Sc(12), LFooter.BtnCancel.Top,
+      LFooter.BtnCancel.Width, LFooter.BtnCancel.Height);
+    LDefaults.OnClick := DoDefaultsClick;
+  end;
 
   LFooter.OnClick := MapEvent(LFooter,
     procedure(AButton: TDialogButton)
@@ -1558,6 +1683,17 @@ begin
   for var LB in FBound do
     FStore.SetValue(LB.Field.EffectiveKey, GetCtrlValue(LB.Field, LB.Ctrl));
 
+  { 프레임 카테고리 — 만들어진(열어 본) 것만 }
+  for var LCategory in FCategories do
+  begin
+    var LPage: ISettingsPage;
+
+    if (LCategory.Frame <> nil) and Supports(LCategory.Frame, ISettingsPage, LPage) then
+    begin
+      LPage.SaveSettings;
+    end;
+  end;
+
   { 커스텀 섹션 저장 }
   for var S in FSchema do
     if S.CustomRender <> '' then
@@ -1574,6 +1710,30 @@ end;
 
 procedure TSettingsForm.ShowSection(AIndex: Integer);
 begin
+  FCurrent := AIndex;
+
+  { 프레임 카테고리는 처음 보일 때 만든다 — 폭은 창을 따르고 높이는 디자인한 그대로(넘치면 스크롤) }
+  var LCategoryIndex := CategoryOf(AIndex);
+
+  if (LCategoryIndex >= 0) and (FCategories[LCategoryIndex].Frame = nil) and (AIndex <= High(FHosts)) then
+  begin
+    var LCategory := FCategories[LCategoryIndex];
+    var LHost := TVScrollBox(FHosts[AIndex]);
+
+    LCategory.Frame := LCategory.FrameClass.Create(Self);
+    LCategory.Frame.Parent := LHost.Content;
+    LCategory.Frame.Align := alTop;
+    FCategories[LCategoryIndex] := LCategory;
+    LHost.RecalcContent;
+
+    var LPage: ISettingsPage;
+
+    if Supports(LCategory.Frame, ISettingsPage, LPage) then
+    begin
+      LPage.LoadSettings;
+    end;
+  end;
+
   for var I := 0 to High(FHosts) do
     FHosts[I].Visible := (I = AIndex);
 
@@ -1595,8 +1755,37 @@ begin
     ShowSection(AItem.Tag);
 end;
 
+procedure TSettingsForm.DoDefaultsClick(ASender: TObject);
+begin
+  var LCategoryIndex := CategoryOf(FCurrent);
+  var LDefaults: ISettingsPageDefaults;
+
+  if (LCategoryIndex >= 0) and (FCategories[LCategoryIndex].Frame <> nil)
+    and Supports(FCategories[LCategoryIndex].Frame, ISettingsPageDefaults, LDefaults) then
+  begin
+    LDefaults.ResetToDefaults;
+  end;
+end;
+
 procedure TSettingsForm.DoOkClick(ASender: TObject);
 begin
+  { 틀린 카테고리가 있으면 그것을 보이고 닫지 않는다 — 아무것도 저장하기 전에 }
+  for var I := 0 to High(FSchema) do
+  begin
+    var LCategoryIndex := CategoryOf(I);
+    var LValidation: ISettingsPageValidation;
+
+    if (LCategoryIndex >= 0) and (FCategories[LCategoryIndex].Frame <> nil)
+      and Supports(FCategories[LCategoryIndex].Frame, ISettingsPageValidation, LValidation)
+      and not LValidation.ValidateSettings then
+    begin
+      ShowSection(I);
+      { 확인 단추가 이미 세운 결과를 거둔다 — 그러지 않으면 창이 닫힌다 }
+      ModalResult := mrNone;
+      Exit;
+    end;
+  end;
+
   SaveAll;
   ModalResult := mrOk;
 end;

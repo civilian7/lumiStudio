@@ -68,6 +68,8 @@ type
     procedure SettingsComeBack;
     procedure VolumeIsSharedOverItsPrices;
     procedure MarksLinesAndExtremes;
+    procedure AnotherStockBesideIt;
+    procedure PriceLinesAreFoundAndMoved;
     procedure DrawnWithTheMouse;
     procedure KeysAndSplitter;
     procedure ATickGrowsTheLastBar;
@@ -804,6 +806,82 @@ begin
   finally
     LStore.Free;
   end;
+end;
+
+procedure TStockChartTests.AnotherStockBesideIt;
+begin
+  FScene.ShowLast(50);
+  var LPlain := Draw;
+  var LShown := FScene.Shown;
+  { the first bar in sight: room is left after the last }
+  var LFirst := Max(0, Floor(FScene.First));
+
+  { twice the price, and rising one percent a bar from the first in sight: the same height there, above after }
+  var LOther: TStockBarArray;
+  SetLength(LOther, LShown.Count);
+  for var I := 0 to High(LOther) do
+  begin
+    var LClose := 2 * LShown[LFirst].Close * Power(1.01, I - LFirst);
+    LOther[I] := TStockBar.Make(LShown[I].Time, LClose, LClose, LClose, LClose, 0);
+  end;
+
+  FScene.AddCompare('the other', LOther);
+  var LDrawn := Draw;
+  AssertTrue('a line more', Length(LDrawn) > Length(LPlain));
+  AssertTrue('named', LDrawn.Contains('the other'));
+  AssertEquals('one', 1, Length(FScene.Compares));
+  AssertEquals('the same height at the first bar in sight', LShown[LFirst].Close, FScene.CompareValue(0, LFirst), 1E-6);
+  AssertEquals('nothing gained there', 0, FScene.CompareChange(0, LFirst), 1E-9);
+  AssertEquals('one percent a bar', (Power(1.01, 10) - 1) * 100, FScene.CompareChange(0, LFirst + 10), 1E-6);
+  AssertEquals('on the axis of the prices', LShown[LFirst].Close * Power(1.01, 10), FScene.CompareValue(0, LFirst + 10), 1E-6);
+  AssertTrue('nothing beyond the bars', IsNan(FScene.CompareValue(0, LShown.Count)) and IsNan(FScene.CompareValue(1, 0)));
+  Picture('compare');
+
+  { seen from later, the heights meet later }
+  FScene.ShowLast(20);
+  Draw;
+  AssertTrue('a later bar', Floor(FScene.First) > LFirst);
+  AssertEquals('the base follows the view', 0, FScene.CompareChange(0, Floor(FScene.First)), 1E-9);
+
+  { bars of a day against bars of a week: the last close of the week }
+  FScene.Frame := stfWeek;
+  FScene.ShowLast(0);
+  Draw;
+  var LWeeks := FScene.Shown;
+  var LLastDay := LOther[High(LOther)].Close;
+  AssertEquals('a close to a week', LWeeks.Count, Length(FScene.Compares[0].Closes));
+  AssertEquals('the last of them', LLastDay, FScene.Compares[0].Closes[LWeeks.Count - 1], 1E-6);
+
+  FScene.ClearCompares;
+  AssertEquals('gone', 0, Length(FScene.Compares));
+end;
+
+procedure TStockChartTests.PriceLinesAreFoundAndMoved;
+begin
+  FScene.ShowLast(60);
+  Draw;
+  var LMap := FScene.Panes[0].Map;
+  var LMiddle := LMap.ValueAt((LMap.Plot.Top + LMap.Plot.Bottom) / 2);
+  var LAbove := LMap.ValueAt(LMap.Plot.Top + LMap.Plot.Height / 4);
+  FScene.AddPriceLine(LMiddle, 'middle');
+  FScene.AddPriceLine(LAbove, 'above');
+  Draw;
+  LMap := FScene.Panes[0].Map;
+  var LX := (LMap.Plot.Left + LMap.Plot.Right) / 2;
+  AssertEquals('the first', 0, FScene.PriceLineAt(LX, LMap.Y(LMiddle) + 2));
+  AssertEquals('the second', 1, FScene.PriceLineAt(LX, LMap.Y(LAbove) - 3));
+  AssertEquals('none between them', -1, FScene.PriceLineAt(LX, (LMap.Y(LMiddle) + LMap.Y(LAbove)) / 2));
+  AssertEquals('none beside the plot', -1, FScene.PriceLineAt(LMap.Plot.Right + 20, LMap.Y(LMiddle)));
+
+  FScene.MovePriceLine(0, LAbove);
+  AssertEquals('moved', LAbove, FScene.PriceLines[0].Price, 1E-9);
+  AssertEquals('the later one first where they meet', 1, FScene.PriceLineAt(LX, LMap.Y(LAbove)));
+  FScene.MovePriceLine(5, 1);
+  FScene.RemovePriceLine(5);
+  AssertEquals('nothing for a number that is not there', 2, Length(FScene.PriceLines));
+  FScene.RemovePriceLine(0);
+  AssertEquals('one left', 1, Length(FScene.PriceLines));
+  AssertEquals('the other one', 'above', FScene.PriceLines[0].Text);
 end;
 
 procedure TStockChartTests.MarksLinesAndExtremes;

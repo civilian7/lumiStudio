@@ -407,6 +407,14 @@ Reporting.Expressions.SReportExprUnexpected=Character %d of the expression: cann
 Reporting.Expressions.SReportExprUnknownFunction=Unknown function: %s
 Reporting.Expressions.SReportExprUnknownName=Unknown name: %s
 Reporting.Fonts.SReportNoFont=No TrueType font to use: %s
+Reporting.FunctionLibrary.SLibraryBadName=A function's name begins with a letter and has letters, digits and underscores only: %s
+Reporting.FunctionLibrary.SLibraryBadParameter=A parameter's name begins with a letter and has letters, digits and underscores only: %s
+Reporting.FunctionLibrary.SLibraryFile=%s: %s
+Reporting.FunctionLibrary.SLibraryFunction=Function %s: %s
+Reporting.FunctionLibrary.SLibraryKind=Unknown kind: %s
+Reporting.FunctionLibrary.SLibraryNoName=A function element has no name
+Reporting.FunctionLibrary.SLibraryNotOne=Not a function library's XML document (the root element is not functions)
+Reporting.FunctionLibrary.SLibraryTotalName=The name of a total cannot be used: %s
 Reporting.Model.SReportBadColor=Not a color: %s
 Reporting.Model.SReportBadCondition=Not of the form "condition => property:value": %s
 Reporting.Model.SReportBadLink=Not of the form "column=column of the row above": %s

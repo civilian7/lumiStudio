@@ -24,11 +24,16 @@ uses
   Vcl.Bar,
   Vcl.Style,
   Vcl.Svg,
+  Vcl.Timers,
   Vcl.ImgList,
   Vcl.ButtonTypes,
   Vcl.CommandManager,
   Vcl.UIAProvider;
 {$ENDREGION}
+
+const
+  /// <summary>한 번 더 누르기를 기다리는 기본 시간(초) — <c>TButton.ConfirmSeconds</c>.</summary>
+  CONFIRM_SECONDS_DEFAULT = 10;
 
 type
   /// <summary>무포커스 플랫 버튼 공통 베이스(TCustomControl 기반 — HWND 보유).
@@ -215,6 +220,12 @@ type
       하지 않게 두는 것이 전부다. }
     FCaption: string;
     FCommand: TCommand;
+    FConfirm: Boolean;
+    FConfirmCaption: string;
+    FConfirmLeft: Integer;           // 남은 초. 0 이면 다시 누르기를 기다리는 중이 아니다
+    FConfirmSeconds: Integer;
+    FConfirmTimer: TTimer;
+    FConfirmWidth: Integer;          // 기다리는 동안 넓히기 전의 폭. 0 이면 넓히지 않았다
     FDefault: Boolean;
     FDescription: string;
     FDisplay: TButtonDisplay;
@@ -231,7 +242,14 @@ type
 
     /// <summary>캡션이 넘치면 <c>PreferredWidth</c> 만큼 넓힌다(줄이지는 않는다).</summary>
     procedure FitCaptionWidth;
+    procedure ConfirmTick(ASender: TObject);
+    function  ConfirmText: string;
+    function  GetConfirming: Boolean;
+    function  IsConfirmSecondsStored: Boolean;
+    procedure StartConfirm;
     procedure SetCommand(AValue: TCommand);
+    procedure SetConfirm(AValue: Boolean);
+    procedure SetConfirmSeconds(AValue: Integer);
     procedure SetDefault(AValue: Boolean);
     procedure SetDescription(const AValue: string);
     procedure SetDisplay(AValue: TButtonDisplay);
@@ -332,7 +350,23 @@ type
     ///   <c>TCommandAction</c>(<c>CommandName</c> 만 지정)을 폼에 놓고 연결하면 된다.
     /// </remarks>
     property Command: TCommand read FCommand write SetCommand;
+  public
+    /// <summary>다시 누르기를 기다리는 것을 그만두고 원래 모습으로 돌아갑니다(동작은 하지 않음).</summary>
+    procedure CancelConfirm;
+    /// <summary>한 번 눌려 다시 누르기를 기다리는 중이면 True.</summary>
+    property Confirming: Boolean read GetConfirming;
   published
+    /// <summary>
+    ///   True 면 한 번 눌러서는 동작하지 않습니다 — 단추가 붉게 바뀌어 "한번 더 눌러 진행"과 남은 초를 보이고,
+    ///   그 시간 안에 다시 눌러야 <c>OnClick</c>(과 <c>Command</c>·<c>ModalResult</c>)이 돕니다. 삭제처럼
+    ///   되돌릴 수 없는 일을 확인 창 없이 한 번 더 묻는 용도입니다.
+    /// </summary>
+    /// <remarks>시간이 지나거나 포커스가 다른 곳으로 가면 원래대로 돌아갑니다.</remarks>
+    property Confirm: Boolean read FConfirm write SetConfirm default False;
+    /// <summary>기다리는 동안 보일 글. 비우면 "한번 더 눌러 진행"(언어 자원).</summary>
+    property ConfirmCaption: string read FConfirmCaption write FConfirmCaption;
+    /// <summary>다시 누르기를 기다리는 시간(초, 기본 10).</summary>
+    property ConfirmSeconds: Integer read FConfirmSeconds write SetConfirmSeconds stored IsConfirmSecondsStored;
     /// <summary>
     ///   연결할 액션. <c>Caption</c>·<c>Hint</c>·<c>Enabled</c>·<c>Visible</c>·
     ///   <c>ImageIndex</c> 를 액션에서 끌어오고, 클릭하면 액션을 실행합니다.
@@ -428,6 +462,7 @@ type
 
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
     procedure SetGlyph(AValue: TBitmap);
+    procedure GlyphChanged(ASender: TObject);
     procedure SetDown(AValue: Boolean);
     procedure SetIconName(const AValue: string);
     procedure SetIconSize(AValue: Integer);
@@ -1144,6 +1179,7 @@ resourcestring
   SButtonKindCopyDefault = '복사';
   SButtonKindSettingsDefault = '설정';
   SButtonKindHelpDefault = '도움말';
+  SButtonConfirmAgain = '한번 더 눌러 진행';
 
 implementation
 
@@ -1273,6 +1309,7 @@ begin
   inherited;
 
   FGlyph := TBitmap.Create;
+  FGlyph.OnChange := GlyphChanged;
 
   ControlStyle := ControlStyle + [csOpaque];
   FIconSize := 16;
@@ -1417,6 +1454,27 @@ begin
   { 주의: CPadH·IconSize·간격은 96DPI 논리값이다 — PreferredWidth 와 같은 Sc() 로 올려야 잰 폭과 그린 폭이 맞는다. }
   LX := Sc(CPadH);
   var LIconPx := Sc(FIconSize);
+
+  { 캡션이 없으면 그림을 가로 가운데에(델파이의 그림만 있는 단추) — 왼쪽에 붙으면 넓은 단추에서 치우쳐 보인다 }
+  if FCaption = '' then
+  begin
+    var LImageWidth := 0;
+
+    if (Assigned(FImages) and FImages.IsValidIndex(FImageIndex)) or (FIconName <> '') then
+    begin
+      LImageWidth := LIconPx;
+    end
+    else
+    if (FGlyph <> nil) and (FGlyph.Width > 0) and (FGlyph.Height > 0) then
+    begin
+      LImageWidth := FGlyph.Width;
+    end;
+
+    if LImageWidth > 0 then
+    begin
+      LX := (Width - LImageWidth) div 2;
+    end;
+  end;
 
   { SVG 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
   if Assigned(FImages) and FImages.IsValidIndex(FImageIndex) then
@@ -1572,6 +1630,12 @@ function TCustomSpeedButton.SetDisplayText(const AValue: string): Boolean;
 begin
   Caption := AValue;
   Result := True;
+end;
+
+{ Glyph 의 내용이 바뀌었다(Glyph.Assign·LoadFromFile 처럼 속성 객체에 바로 넣은 것도) }
+procedure TCustomSpeedButton.GlyphChanged(ASender: TObject);
+begin
+  Invalidate;
 end;
 
 procedure TCustomSpeedButton.SetGlyph(AValue: TBitmap);
@@ -4312,6 +4376,7 @@ constructor TCustomButton.Create(AOwner: TComponent);
 begin
   inherited;
 
+  FConfirmSeconds := CONFIRM_SECONDS_DEFAULT;
   FDisplay := bdIconText;
   FIconPosition := ipLeft;
   FImageIndex := -1;
@@ -4445,7 +4510,131 @@ end;
 procedure TCustomButton.DoExit;
 begin
   inherited;
+  { 다른 곳으로 갔으면 "한번 더"는 없던 일 — 돌아와 무심코 누른 것이 두 번째 누름이 되면 안 된다 }
+  CancelConfirm;
   RepaintDefaultButtons(Self);
+end;
+
+function TCustomButton.GetConfirming: Boolean;
+begin
+  Result := FConfirmLeft > 0;
+end;
+
+function TCustomButton.IsConfirmSecondsStored: Boolean;
+begin
+  Result := FConfirmSeconds <> CONFIRM_SECONDS_DEFAULT;
+end;
+
+procedure TCustomButton.SetConfirm(AValue: Boolean);
+begin
+  if FConfirm <> AValue then
+  begin
+    FConfirm := AValue;
+
+    if not AValue then
+    begin
+      CancelConfirm;
+    end;
+  end;
+end;
+
+procedure TCustomButton.SetConfirmSeconds(AValue: Integer);
+begin
+  FConfirmSeconds := Max(1, AValue);
+end;
+
+function TCustomButton.ConfirmText: string;
+begin
+  Result := FConfirmCaption;
+
+  if Result = '' then
+  begin
+    Result := SRes(@SButtonConfirmAgain);
+  end;
+
+  Result := Format('%s (%d)', [Result, FConfirmLeft]);
+end;
+
+procedure TCustomButton.StartConfirm;
+begin
+  FConfirmLeft := FConfirmSeconds;
+
+  if FConfirmTimer = nil then
+  begin
+    FConfirmTimer := TTimer.Create(Self);
+    FConfirmTimer.Interval := 1000;
+    FConfirmTimer.OnTimer := ConfirmTick;
+  end;
+
+  FConfirmTimer.Enabled := True;
+
+  { 안내 글이 단추보다 길면 기다리는 동안만 넓힌다. 오른쪽에 붙은 단추는 왼쪽으로 늘린다. }
+  var LCaption := FCaption;
+  FCaption := ConfirmText;
+  var LNeeded := PreferredWidth;
+  FCaption := LCaption;
+
+  if LNeeded > Width then
+  begin
+    FConfirmWidth := Width;
+
+    if (akRight in Anchors) and not (akLeft in Anchors) then
+    begin
+      SetBounds(Left - (LNeeded - Width), Top, LNeeded, Height);
+    end
+    else
+    begin
+      Width := LNeeded;
+    end;
+  end;
+
+  Invalidate;
+end;
+
+procedure TCustomButton.CancelConfirm;
+begin
+  if FConfirmLeft = 0 then
+  begin
+    Exit;
+  end;
+
+  FConfirmLeft := 0;
+
+  if FConfirmTimer <> nil then
+  begin
+    FConfirmTimer.Enabled := False;
+  end;
+
+  if FConfirmWidth > 0 then
+  begin
+    var LGrown := Width - FConfirmWidth;
+
+    if (akRight in Anchors) and not (akLeft in Anchors) then
+    begin
+      SetBounds(Left + LGrown, Top, FConfirmWidth, Height);
+    end
+    else
+    begin
+      Width := FConfirmWidth;
+    end;
+
+    FConfirmWidth := 0;
+  end;
+
+  Invalidate;
+end;
+
+procedure TCustomButton.ConfirmTick(ASender: TObject);
+begin
+  if FConfirmLeft <= 1 then
+  begin
+    CancelConfirm;
+  end
+  else
+  begin
+    Dec(FConfirmLeft);
+    Invalidate;
+  end;
 end;
 
 function TCustomButton.TakesEnter: Boolean;
@@ -4655,6 +4844,18 @@ procedure TCustomButton.DoClick;
 var
   LForm: TCustomWinForm;
 begin
+  { 한 번 더 눌러야 하는 단추: 첫 누름은 기다리기만 시작한다 }
+  if FConfirm and not (csDesigning in ComponentState) then
+  begin
+    if FConfirmLeft = 0 then
+    begin
+      StartConfirm;
+      Exit;
+    end;
+
+    CancelConfirm;
+  end;
+
   { 검증이 먼저 — 실패하면 명령도, 창 닫기도, OnClick 도 없다. }
   if FValidates and not (csDesigning in ComponentState) and not ValidateBeforeClick then
   begin
@@ -4792,6 +4993,14 @@ begin
   var LState := ButtonState;
 
   var LVariant := FVariant;
+  var LCaption := FCaption;
+
+  { 다시 누르기를 기다리는 중: 붉은 단추에 안내 글과 남은 초 }
+  if FConfirmLeft > 0 then
+  begin
+    LVariant := bvDanger;
+    LCaption := ConfirmText;
+  end;
 
   { 주의: <b>기본 단추는 주요 단추가 아니다.</b> <c>FDefault</c> 를 <c>bvPrimary</c> 로
     올려 accent 로 칠하면 「확인」·「닫기」 같은 평범한 단추가 <b>테마에서 혼자
@@ -4897,7 +5106,7 @@ begin
     ResolveStyleColor(LDescStyle.Fg, Theme('text.secondary'), LDescFg);
 
     DrawButtonContent(D2D, LRect, FDisplay, FIconPosition,
-      FIconName, FCaption, FDescription,
+      FIconName, LCaption, FDescription,
       LIconSz, LGap, LPad, LFg, LDescFg,
       PickStr(LStyle.FontName, Font.Name), PickInt(LStyle.FontSize, Font.Size), LImgIcon,
       LStyle.FontStyleSet and (fsBold in LStyle.FontStyle));
@@ -4908,11 +5117,12 @@ begin
       헷갈리지 않도록 그 버튼의 글자색을 쓰고, 위치는 글자를 감싸도록 안쪽으로 더 들인다. }
   if TakesEnter then
   begin
-    var LInset := MulDiv(4, FCurrentPPI, 96);
-    D2D.DrawFocusRect(
+    { 오피스처럼 가는 실선 고리 — 점선 사각형은 옛 Windows 의 것이고 강조 단추 위에서 지저분했다 }
+    var LInset := MulDiv(2, FCurrentPPI, 96);
+    D2D.DrawRoundRectOutline(
       Rect(LRect.Left + LInset, LRect.Top + LInset,
            LRect.Right - LInset, LRect.Bottom - LInset),
-      LFg, 0.55);
+      Max(0, LRadius - LInset), LFg, 0.8, 1.0);
   end;
 end;
 
@@ -5091,7 +5301,7 @@ end;
 {$ENDREGION}
 
 var
-  ButtonsResStrings: array[0..15] of TResStringItem;
+  ButtonsResStrings: array[0..16] of TResStringItem;
 
 initialization
   ButtonsResStrings[0].Res := @SButtonKindOkDefault; ButtonsResStrings[0].Name := 'SButtonKindOkDefault';
@@ -5110,6 +5320,7 @@ initialization
   ButtonsResStrings[13].Res := @SButtonKindCopyDefault; ButtonsResStrings[13].Name := 'SButtonKindCopyDefault';
   ButtonsResStrings[14].Res := @SButtonKindSettingsDefault; ButtonsResStrings[14].Name := 'SButtonKindSettingsDefault';
   ButtonsResStrings[15].Res := @SButtonKindHelpDefault; ButtonsResStrings[15].Name := 'SButtonKindHelpDefault';
+  ButtonsResStrings[16].Res := @SButtonConfirmAgain; ButtonsResStrings[16].Name := 'SButtonConfirmAgain';
   RegisterLangStrings('Vcl.Buttons', ButtonsResStrings);
   { 주의: 필드 없이 <c>.dfm</c> 에만 있는 단추를 되살리려면 등록이 필요하다 —
     <c>TReader</c> 는 폼의 published 필드 타입으로 먼저 찾고, 없으면

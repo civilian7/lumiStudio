@@ -1740,7 +1740,10 @@ end;
 
 function TControlHelper.GetShowHint: Boolean;
 begin
-  Result := (Self is TCustomWinControl) and TCustomWinControl(Self).ShowHint;
+  if Self is TCustomWinControl then
+    Result := TCustomWinControl(Self).ShowHint
+  else
+    Result := HintShown;
 end;
 
 procedure TControlHelper.SetShowHint(AValue: Boolean);

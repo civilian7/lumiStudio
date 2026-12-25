@@ -314,6 +314,29 @@ Write `[expression]` or `[expression|format]` in a text.
 - `MAXIMUM` and `MINIMUM` choose among their arguments; `MAX` and `MIN` are totals over rows.
 - How each is called (`ROUND(number, digits)`) is listed by kind in lumiReport's data panel; code reads it from `ReportFunctions`.
 
+### Function libraries
+
+What the functions do, and functions of your own, are written in an XML file and read with `LoadReportFunctionLibraryFile` (`Reporting.FunctionLibrary`); `LoadReportFunctionLibraries` reads every `*.xml` of a folder.
+
+```text
+<functions xmlns="https://lumistudio.dev/schema/report-functions/1" version="1">
+  <function name="ROUND">
+    <description lang="ko">소수 자릿수에서 반올림</description>
+    <description lang="en">Rounds at a number of decimals</description>
+  </function>
+  <function name="VAT" kind="number" parameters="amount, rate" expression="ROUND(amount * NVL(rate, 0.1), 0)">
+    <description lang="en">Value added tax</description>
+  </function>
+</functions>
+```
+
+- An entry without `expression` describes a function that is already there. The line comes out as `Description` in `ReportFunctions`; when there is none in the application's language, the English one is used.
+- With `expression` it is a new function: the names in `parameters` are used inside the expression, and it is called as `[VAT(amount)]`. An argument left out is null.
+- `kind` is one of `logic`, `number`, `text`, `date`, `format`, `convert`, `other`; it decides where the function is listed.
+- Registering a name again replaces the earlier one. An expression that cannot be read is an error that names the function.
+- Code changes a file through `TReportFunctionLibrary`: `LoadFromFile`, change `Functions`, `SaveToFile`; `Register` and `Unregister` put its functions in and take them away. One function says what is wrong with it in `Problem`, and `EvaluateText('200, 150')` runs it before it is registered.
+- lumiReport reads the files of the `functions` folder beside the program and of the one in its settings folder when it starts. The descriptions appear as tooltips in the data panel and in the script editor's completion. The Function Editor of its Report menu makes functions without touching the file.
+
 The band a total stands on decides its range: the group in a group footer, the page in a page footer. A second argument changes it: `page`, `running`, `group` or `all`. Totals work in headers too.
 
 ## Scripts
@@ -334,6 +357,7 @@ What an expression cannot work out goes into the template's `script` as a JavaSc
 
 - `value("expression")` reads a value of the report: `value("amount")`, `value("SUM(amount)")`, `value("Page")` - anything an expression may say.
 - A function `onBand(name, kind)` is called before a band is printed; returning `false` leaves that band out. `kind` is the name a template uses: `title`, `data`, `groupHeader`.
+- The functions of expressions are a script's too, by their upper-case names: `KOREANMONEY(ABS(n))`, `ROUND(n / 7, 1)`. Totals are read with `value("SUM(amount)")`. A function of the same name written in the script is the one the script calls.
 - A date is a `Date` on the script's side.
 - A script has no files, no network and no timers. A function that takes more than five seconds is stopped and is an error (`ReportScriptTimeLimit`).
 

@@ -96,6 +96,7 @@ pivot.showas.rank=순위
 # 리본
 ribbon.appbutton=파일
 ribbon.menu.minimize=리본 접기(&N)
+ribbon.menu.qat.customize=빠른 실행 도구 모음 사용자 지정
 ribbon.menu.qat.hide=빠른 실행 도구 모음 숨기기(&H)
 ribbon.menu.qat.remove=빠른 실행 도구 모음에서 제거(&R)
 ribbon.menu.qat.add=빠른 실행 도구 모음에 추가(&A)
