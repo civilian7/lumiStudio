@@ -308,6 +308,7 @@ type
     FKeyTip: string;
     FShowLauncher: Boolean;
     FLauncherKeyTip: string;
+    FShrinkPriority: Integer;
     FVisible: Boolean;
 
     FOnLauncherClick: TNotifyEvent;
@@ -324,6 +325,7 @@ type
     procedure SetIconName(const AValue: string);
     procedure SetItems(AValue: TRibbonItems);
     procedure SetShowLauncher(AValue: Boolean);
+    procedure SetShrinkPriority(AValue: Integer);
     procedure SetVisible(AValue: Boolean);
   protected
     function GetDisplayName: string; override;
@@ -354,6 +356,10 @@ type
     property ShowLauncher: Boolean read FShowLauncher write SetShowLauncher default False;
     /// <summary>대화상자 런처의 키팁(Office 의 'FN', 'PG' 같은 것).</summary>
     property LauncherKeyTip: string read FLauncherKeyTip write FLauncherKeyTip;
+    /// <summary>
+    ///   폭이 모자랄 때 줄어드는 차례. 값이 큰 그룹부터 줄고, 같으면 오른쪽 그룹부터 준다(Word 의 '단락이 스타일보다 먼저' 같은 차례를 낸다).
+    /// </summary>
+    property ShrinkPriority: Integer read FShrinkPriority write SetShrinkPriority default 0;
     /// <summary>보이기 여부.</summary>
     property Visible: Boolean read FVisible write SetVisible default True;
 
@@ -668,6 +674,7 @@ type
 
     { --- 렌더 --- }
     procedure PaintTabStrip;
+    procedure PaintMinimizeButton;
     procedure PaintContextBand;
     procedure PaintQuickAccess;
     procedure PaintGroupArea;
@@ -1097,7 +1104,8 @@ uses
   Vcl.PopupControl,     { 접힌 그룹을 띄우는 판 }
   Vcl.CommandManager,
   Vcl.Svg,
-  Vcl.Style;
+  Vcl.Style,
+  Vcl.Ribbon.Theme;    { 리본이 칠하는 색('ribbon.*' 토큰) }
 {$ENDREGION}
 
 
@@ -1716,6 +1724,8 @@ begin
   FIconName := LSrc.FIconName;
   FKeyTip := LSrc.FKeyTip;
   FShowLauncher := LSrc.FShowLauncher;
+  FLauncherKeyTip := LSrc.FLauncherKeyTip;
+  FShrinkPriority := LSrc.FShrinkPriority;
   FVisible := LSrc.FVisible;
   FItems.Assign(LSrc.FItems);
 
@@ -1779,6 +1789,15 @@ end;
 procedure TRibbonGroup.SetItems(AValue: TRibbonItems);
 begin
   FItems.Assign(AValue);
+end;
+
+procedure TRibbonGroup.SetShrinkPriority(AValue: Integer);
+begin
+  if FShrinkPriority <> AValue then
+  begin
+    FShrinkPriority := AValue;
+    Changed(False);
+  end;
 end;
 
 procedure TRibbonGroup.SetShowLauncher(AValue: Boolean);
@@ -3254,6 +3273,15 @@ begin
   FGroupAreaRect := Rect(0, FTabStripRect.Bottom, Width,
     FTabStripRect.Bottom + Sc(FGroupHeight));
 
+  { Word 는 펼쳐 있는 동안 접는 꺾쇠를 본문 판의 오른쪽 아래에 둔다. 접혀 있으면 판이 없으니 탭 줄 끝에 남는다. }
+  if not FMinimized and not FMinButtonRect.IsEmpty then
+  begin
+    var LBtn := Sc(CMIN_BTN);
+
+    FMinButtonRect := Rect(Width - Sc(8) - LBtn, FGroupAreaRect.Bottom - Sc(6) - LBtn,
+      Width - Sc(8), FGroupAreaRect.Bottom - Sc(6));
+  end;
+
   HideInactiveItems;
 
   var LTab := GetActiveTab;
@@ -3279,11 +3307,42 @@ begin
 
   var LAvail := Width - Sc(CGROUP_PAD);
 
+  { 접는 꺾쇠의 자리는 그룹이 덮지 않는다 }
+  if not FMinButtonRect.IsEmpty then
+  begin
+    LAvail := FMinButtonRect.Left - Sc(2);
+  end;
+
+  { 줄이는 차례 — ShrinkPriority 가 큰 그룹부터, 같으면 오른쪽부터 }
+  var LOrder: TArray<Integer>;
+  SetLength(LOrder, LTab.Groups.Count);
+
+  for var I := 0 to High(LOrder) do
+  begin
+    LOrder[I] := High(LOrder) - I;
+  end;
+
+  for var I := 1 to High(LOrder) do
+  begin
+    var LMoved := LOrder[I];
+    var J := I - 1;
+
+    while (J >= 0) and (LTab.Groups[LOrder[J]].ShrinkPriority < LTab.Groups[LMoved].ShrinkPriority) do
+    begin
+      LOrder[J + 1] := LOrder[J];
+      Dec(J);
+    end;
+
+    LOrder[J + 1] := LMoved;
+  end;
+
   { 2) 넘치면 Word 처럼 <b>오른쪽 그룹부터, 한 그룹을 끝까지</b> 줄인다 — 그 그룹을 압축 → 그림만 → 접힘으로
        낮춰 보고, 그래도 모자라면 그제서야 그 왼쪽 그룹을 건드린다. 왼쪽(가장 자주 쓰는 그룹)은
        오른쪽이 모두 접힐 때까지 제 모습을 지킨다. (Word 를 같은 폭으로 놓고 견준 결과다.) }
-  for var I := LTab.Groups.Count - 1 downto 0 do
+  for var LStep := 0 to High(LOrder) do
   begin
+    var I := LOrder[LStep];
+
     if LTotal <= LAvail then
     begin
       Break;
@@ -4831,6 +4890,19 @@ begin
     if FQatCustomRect.IsEmpty then
     begin
       GetCursorPos(LPt);
+
+      var LHost := CaptionHost;
+
+      if Assigned(LHost) and Assigned(LHost.CaptionBar) and Assigned(FCaptionQatButtons) and
+         (FCaptionQatButtons.Count > 0) then
+      begin
+        var LCustomize := TCaptionButtonItem(FCaptionQatButtons[FCaptionQatButtons.Count - 1]);
+
+        if not LCustomize.FRect.IsEmpty then
+        begin
+          LPt := LHost.CaptionBar.ClientToScreen(Point(LCustomize.FRect.Left, LCustomize.FRect.Bottom));
+        end;
+      end;
     end;
 
     PopupMenuAt(LMenu, LPt.X, LPt.Y);
@@ -6253,9 +6325,9 @@ begin
 
   var LR := Rect(LX, LY, LX + LW, LY + LH);
 
-  D2D.FillRoundRect(LR, Sc(2), Theme('tooltip.bg'));
-  D2D.DrawRoundRectOutline(LR, Sc(2), Theme('tooltip.border'));
-  D2D.DrawText(AText, LR.Left + LPad, LR.Top + LPad div 2, Theme('tooltip.fg'));
+  D2D.FillRoundRect(LR, Sc(2), RibbonColor(rcKeyTip));
+  D2D.DrawRoundRectOutline(LR, Sc(2), RibbonColor(rcKeyTipBorder));
+  D2D.DrawText(AText, LR.Left + LPad, LR.Top + LPad div 2, RibbonColor(rcKeyTipText));
 end;
 
 procedure TRibbon.PaintQuickAccess;
@@ -6265,7 +6337,7 @@ begin
     Exit;
   end;
 
-  D2D.FillRect(FQatRect, Theme('bg.secondary'));
+  D2D.FillRect(FQatRect, RibbonColor(rcBackground));
 
   for var I := 0 to FQuickAccess.Count - 1 do
   begin
@@ -6277,16 +6349,16 @@ begin
     end;
 
     var LEnabled := LItem.DisplayEnabled;
-    var LFg := Theme('text');
+    var LFg := RibbonColor(rcItemText);
 
     if not LEnabled then
     begin
-      LFg := Theme('text.disabled');
+      LFg := RibbonColor(rcItemDisabledText);
     end;
 
     if (FHotItem = LItem) and LEnabled then
     begin
-      D2D.FillRoundRect(LItem.FBounds, Sc(3), Theme('accent.subtle'));
+      D2D.FillRoundRect(LItem.FBounds, Sc(3), RibbonColor(rcItemHover));
     end;
 
     var LIcon := ItemIcon(FImages, LItem.ImageIndex, LItem.DisplayIcon);
@@ -6310,7 +6382,7 @@ begin
   if not FQatCustomRect.IsEmpty then
   begin
     D2D.DrawArrow(FQatCustomRect.CenterPoint.X, FQatCustomRect.CenterPoint.Y,
-      adDown, Theme('text.secondary'), Sc(3));
+      adDown, RibbonColor(rcGlyph), Sc(3));
   end;
 end;
 
@@ -6342,7 +6414,7 @@ begin
     var LColor := LTab.ContextColor;
     if LColor = clNone then
     begin
-      LColor := Theme('accent');
+      LColor := RibbonColor(rcTabActiveLine);
     end;
 
     var J := I + 1;
@@ -6368,7 +6440,7 @@ end;
 
 procedure TRibbon.PaintTabStrip;
 begin
-  D2D.FillRect(FTabStripRect, Theme('bg.secondary'));
+  D2D.FillRect(FTabStripRect, RibbonColor(rcBackground));
 
   { 애플리케이션 단추 }
   if not FAppRect.IsEmpty then
@@ -6381,7 +6453,7 @@ begin
     D2D.DrawText(LCap,
       FAppRect.Left + (FAppRect.Width - Round(LTs.cx)) div 2,
       FAppRect.Top + (FAppRect.Height - Round(LTs.cy)) div 2,
-      Theme('text.secondary'));
+      RibbonColor(rcTabText));
 
     PaintKeyTip(FAppRect, FApplicationKeyTip, ktsTabs);
     D2D.SetFont(Font.Name, Font.Size);
@@ -6399,12 +6471,12 @@ begin
     end;
 
     var LActive := (I = FActiveTabIndex) and not FMinimized;
-    var LFg := Theme('text.secondary');
+    var LFg := RibbonColor(rcTabText);
 
     if LActive then
     begin
       { Word 의 활성 탭은 상자가 아니다 — 글자 아래에 강조색 밑줄만 긋는다(아래에서 글자 폭에 맞춰 그린다). }
-      LFg := Theme('text');
+      LFg := RibbonColor(rcTabActiveText);
     end
     else
     if FHotTab = I then
@@ -6412,8 +6484,8 @@ begin
       D2D.FillRoundRect(
         Rect(LTab.FTabRect.Left + Sc(2), LTab.FTabRect.Top + Sc(3),
              LTab.FTabRect.Right - Sc(2), LTab.FTabRect.Bottom - Sc(1)),
-        Sc(3), Theme('accent.subtle'), 0.7);
-      LFg := Theme('text');
+        Sc(3), RibbonColor(rcTabHover), 0.7);
+      LFg := RibbonColor(rcTabActiveText);
     end;
 
     { 컨텍스트 탭은 글자색으로도 구분한다 — 띠만으로는 활성 탭에서 표가 안 난다. }
@@ -6422,7 +6494,7 @@ begin
       var LC := LTab.ContextColor;
       if LC = clNone then
       begin
-        LC := Theme('accent');
+        LC := RibbonColor(rcTabActiveLine);
       end;
 
       LFg := LC;
@@ -6436,7 +6508,7 @@ begin
 
     if LActive then
     begin
-      var LLineColor := Theme('accent');
+      var LLineColor := RibbonColor(rcTabActiveLine);
 
       if (LTab.ContextName <> '') and (LTab.ContextColor <> clNone) then
       begin
@@ -6451,13 +6523,22 @@ begin
     { 키보드가 탭 줄에 있으면(아이템에 앉지 않았으면) 활성 탭에 포커스 사각을 그린다. }
     if Focused and FKeyboardActive and not Assigned(FKeyItem) and (I = FActiveTabIndex) then
     begin
-      D2D.DrawFocusRect(LTab.FTabRect, Theme('accent'));
+      D2D.DrawFocusRect(LTab.FTabRect, RibbonColor(rcFocus));
     end;
 
     PaintKeyTip(LTab.FTabRect, LTab.KeyTip, ktsTabs);
   end;
 
-  { 접기 단추 — 위/아래 꺾쇠. }
+end;
+
+procedure TRibbon.PaintMinimizeButton;
+begin
+  if FMinButtonRect.IsEmpty then
+  begin
+    Exit;
+  end;
+
+  { 접기 단추 — 위/아래 꺾쇠. 펼쳐 있으면 본문 판 위에 놓이므로 판을 그린 다음에 그린다. }
   var LArrowDir := adUp;
   if FMinimized then
   begin
@@ -6465,7 +6546,7 @@ begin
   end;
 
   D2D.DrawArrow(FMinButtonRect.CenterPoint.X, FMinButtonRect.CenterPoint.Y,
-    LArrowDir, Theme('text.secondary'), Sc(4));
+    LArrowDir, RibbonColor(rcGlyph), Sc(4));
 end;
 
 procedure TRibbon.PaintItem(AItem: TRibbonItem; AGroup: TRibbonGroup);
@@ -6480,7 +6561,7 @@ begin
   if AItem.Kind = rikSeparator then
   begin
     var LX := LR.CenterPoint.X;
-    D2D.DrawLine(LX, LR.Top + Sc(3), LX, LR.Bottom - Sc(3), Theme('border.subtle'), 1.0, 1.0);
+    D2D.DrawLine(LX, LR.Top + Sc(3), LX, LR.Bottom - Sc(3), RibbonColor(rcSeparator), 1.0, 1.0);
     Exit;
   end;
 
@@ -6493,8 +6574,8 @@ begin
   begin
     { 갤러리 — 칸을 늘어놓고 고른 칸을 강조, 오른쪽 끝에 펼침 화살표.
       칸은 그룹 높이를 다 쓰는 세로로 긴 미리보기다(Office 빠른 스타일과 같다). }
-    D2D.FillRoundRect(LR, Sc(3), Theme('control.bg'));
-    D2D.DrawRoundRectOutline(LR, Sc(3), Theme('border.subtle'));
+    D2D.FillRoundRect(LR, Sc(3), RibbonColor(rcGallery));
+    D2D.DrawRoundRectOutline(LR, Sc(3), RibbonColor(rcSeparator));
 
     var LCell := Sc(CGALLERY_CELL);
     var LTop := AItem.FGalleryTop;
@@ -6519,7 +6600,7 @@ begin
     if not LStrip.IsEmpty then
     begin
       D2D.DrawVLine(LStrip.Left, LStrip.Top + Sc(2), LStrip.Bottom - Sc(2),
-        Theme('border.subtle'), 0.8, 1.0);
+        RibbonColor(rcSeparator), 0.8, 1.0);
 
       var LThird := LStrip.Height div 3;
       var LMaxTop := GalleryLastRow(AItem);
@@ -6557,15 +6638,15 @@ begin
 
         if (LHotBtn = B) and LEnabledBtn then
         begin
-          D2D.FillRect(LBr, Theme('accent.subtle'), 0.7);
+          D2D.FillRect(LBr, RibbonColor(rcItemHover), 0.7);
         end;
 
         { DrawArrow 에는 알파 인자가 없다 — 흐리게 보여야 하면 색을 흐린 토큰으로 바꾼다. }
-        var LBtnFg := Theme('text.secondary');
+        var LBtnFg := RibbonColor(rcGlyph);
 
         if not LEnabledBtn then
         begin
-          LBtnFg := Theme('text.disabled');
+          LBtnFg := RibbonColor(rcItemDisabledText);
         end;
 
         var LDir := adUp;
@@ -6581,7 +6662,7 @@ begin
       { 세 번째는 '펼침' 이라 아래 짧은 선을 덧대 ▼ 와 구분한다. }
       var LMoreY := LStrip.Top + 2 * LThird + (LStrip.Bottom - (LStrip.Top + 2 * LThird)) div 2;
       D2D.DrawHLine(LCx - Sc(3), LCx + Sc(3), LMoreY + Sc(4),
-        Theme('text.secondary'), 1.0, 1.0);
+        RibbonColor(rcGlyph), 1.0, 1.0);
     end;
 
     Exit;
@@ -6590,30 +6671,30 @@ begin
   var LEnabled := AItem.DisplayEnabled;
   var LChecked := AItem.DisplayChecked;
 
-  var LFg := Theme('text');
+  var LFg := RibbonColor(rcItemText);
   if not LEnabled then
   begin
-    LFg := Theme('text.disabled');
+    LFg := RibbonColor(rcItemDisabledText);
   end;
 
   { 배경 — 눌림 > 체크 > 호버.
     주의: 채움만으로는 경계가 흐려 '떠 있는' 느낌이 안 난다. 얇은 테두리를 같이 둔다. }
   if (FPressedItem = AItem) and LEnabled then
   begin
-    D2D.FillRoundRect(LR, Sc(3), Theme('accent'), 0.30);
-    D2D.DrawRoundRectOutline(LR, Sc(3), Theme('accent'), 0.55);
+    D2D.FillRoundRect(LR, Sc(3), RibbonColor(rcItemAccent), 0.30);
+    D2D.DrawRoundRectOutline(LR, Sc(3), RibbonColor(rcItemAccent), 0.55);
   end
   else
   if LChecked then
   begin
-    D2D.FillRoundRect(LR, Sc(3), Theme('accent.subtle'));
-    D2D.DrawRoundRectOutline(LR, Sc(3), Theme('accent'), 0.45);
+    D2D.FillRoundRect(LR, Sc(3), RibbonColor(rcItemHover));
+    D2D.DrawRoundRectOutline(LR, Sc(3), RibbonColor(rcItemAccent), 0.45);
   end
   else
   if (FHotItem = AItem) and LEnabled then
   begin
-    D2D.FillRoundRect(LR, Sc(3), Theme('accent.subtle'), 0.60);
-    D2D.DrawRoundRectOutline(LR, Sc(3), Theme('accent'), 0.30);
+    D2D.FillRoundRect(LR, Sc(3), RibbonColor(rcItemHover), 0.60);
+    D2D.DrawRoundRectOutline(LR, Sc(3), RibbonColor(rcItemAccent), 0.30);
   end;
 
   var LIcon := ItemIcon(FImages, AItem.ImageIndex, AItem.DisplayIcon);
@@ -6708,7 +6789,7 @@ begin
     가는 곳은 다른 뜻이다. 포커스를 잃으면 사라지는 것이 맞다. }
   if Focused and (FKeyItem = AItem) then
   begin
-    D2D.DrawFocusRect(LR, Theme('accent'));
+    D2D.DrawFocusRect(LR, RibbonColor(rcFocus));
   end;
 
   PaintKeyTip(LR, AItem.KeyTip, ktsItems);
@@ -6718,13 +6799,13 @@ procedure TRibbon.PaintGalleryCell(const ACell: TRect; AItem: TRibbonItem; AChoi
 begin
   if AChoice = AItem.ChoiceIndex then
   begin
-    D2D.FillRoundRect(ACell, Sc(2), Theme('accent.subtle'));
-    D2D.DrawRoundRectOutline(ACell, Sc(2), Theme('accent'), 0.55);
+    D2D.FillRoundRect(ACell, Sc(2), RibbonColor(rcItemHover));
+    D2D.DrawRoundRectOutline(ACell, Sc(2), RibbonColor(rcItemAccent), 0.55);
   end
   else
   begin
-    D2D.FillRoundRect(ACell, Sc(2), Theme('bg'));
-    D2D.DrawRoundRectOutline(ACell, Sc(2), Theme('border.subtle'), 0.6);
+    D2D.FillRoundRect(ACell, Sc(2), RibbonColor(rcGalleryCell));
+    D2D.DrawRoundRectOutline(ACell, Sc(2), RibbonColor(rcSeparator), 0.6);
   end;
 
   { 주의: 칸 안쪽은 '문단 미리보기' — 가로줄 몇 개로 서식을 짐작하게 한다.
@@ -6752,7 +6833,7 @@ begin
     end;
 
     D2D.FillRect(Rect(ACell.Left + LPad, LLineY,
-      ACell.Left + LPad + LLineW, LLineY + LThick), Theme('text.secondary'), 0.45);
+      ACell.Left + LPad + LLineW, LLineY + LThick), RibbonColor(rcGlyph), 0.45);
 
     Inc(LLineY, LThick + LLineGap);
   end;
@@ -6762,12 +6843,12 @@ begin
 
   D2D.DrawText(LTxt,
     ACell.Left + (ACell.Width - Round(LTs.cx)) div 2,
-    ACell.Bottom - Round(LTs.cy) - Sc(3), Theme('text'));
+    ACell.Bottom - Round(LTs.cy) - Sc(3), RibbonColor(rcItemText));
 
   { 펼친 판에서 마우스·키보드가 있는 칸 }
   if AHot then
   begin
-    D2D.DrawRoundRectOutline(ACell, Sc(2), Theme('accent'), 0.9);
+    D2D.DrawRoundRectOutline(ACell, Sc(2), RibbonColor(rcFocus), 0.9);
   end;
 end;
 
@@ -6842,7 +6923,7 @@ end;
 
 procedure TRibbon.PaintGalleryPanel;
 begin
-  D2D.FillRect(ClientRect, Theme('control.bg'));
+  D2D.FillRect(ClientRect, RibbonColor(rcGallery));
   D2D.SetFont(Font.Name, Max(7, Font.Size - 1));
 
   for var I := 0 to FPopupGallery.Choices.Count - 1 do
@@ -6864,10 +6945,10 @@ begin
     var LThumbH := Max(Sc(12), LTrack.Height * CGALLERY_PANEL_ROWS div LRows);
     var LThumbY := LTrack.Top + (LTrack.Height - LThumbH) * FGalleryPanelTop div (LRows - CGALLERY_PANEL_ROWS);
 
-    D2D.FillRoundRect(Rect(LTrack.Left, LThumbY, LTrack.Right, LThumbY + LThumbH), Sc(1), Theme('text.secondary'), 0.5);
+    D2D.FillRoundRect(Rect(LTrack.Left, LThumbY, LTrack.Right, LThumbY + LThumbH), Sc(1), RibbonColor(rcGlyph), 0.5);
   end;
 
-  D2D.DrawRect(Rect(0, 0, Width - 1, Height - 1), Theme('border'));
+  D2D.DrawRect(Rect(0, 0, Width - 1, Height - 1), RibbonColor(rcPanelBorder));
 end;
 
 procedure TRibbon.PickGalleryPanelCell(AChoice: Integer);
@@ -6900,7 +6981,7 @@ begin
   begin
     D2D.DrawLine(LR.Right + Sc(CGROUP_GAP) div 2, LR.Top + Sc(6),
       LR.Right + Sc(CGROUP_GAP) div 2, LR.Bottom - Sc(6),
-      Theme('border.subtle'), 1.0, 1.0);
+      RibbonColor(rcSeparator), 1.0, 1.0);
   end;
 
   D2D.SetFont(Font.Name, Font.Size);
@@ -6908,19 +6989,19 @@ begin
   if GroupState(AGroup) = rgsCollapsed then
   begin
     { 접힌 그룹 — 아이콘 + 캡션 + 아래 화살표를 한 덩어리로. }
-    var LFg := Theme('text');
+    var LFg := RibbonColor(rcItemText);
 
     { 판이 떠 있는 동안은 눌린 모습 }
     if Assigned(FGroupPopup) and (FGroupPopup.FPopupGroup = AGroup) then
     begin
-      D2D.FillRoundRect(LR, Sc(3), Theme('accent'), 0.30);
-      D2D.DrawRoundRectOutline(LR, Sc(3), Theme('accent'), 0.55);
+      D2D.FillRoundRect(LR, Sc(3), RibbonColor(rcItemAccent), 0.30);
+      D2D.DrawRoundRectOutline(LR, Sc(3), RibbonColor(rcItemAccent), 0.55);
     end
     else
     if FHotGroup = AGroup then
     begin
-      D2D.FillRoundRect(LR, Sc(3), Theme('accent.subtle'), 0.60);
-      D2D.DrawRoundRectOutline(LR, Sc(3), Theme('accent'), 0.30);
+      D2D.FillRoundRect(LR, Sc(3), RibbonColor(rcItemHover), 0.60);
+      D2D.DrawRoundRectOutline(LR, Sc(3), RibbonColor(rcItemAccent), 0.30);
     end;
 
     { Office 의 접힌 그룹: 아이콘, 그 아래 이름, 맨 아래 화살표 — 서로 겹치지 않게 위에서부터 쌓는다 }
@@ -6959,7 +7040,7 @@ begin
     var LTs := D2D.MeasureText(AGroup.Caption);
     D2D.DrawText(AGroup.Caption,
       LR.Left + (LR.Width - Round(LTs.cx)) div 2,
-      LR.Bottom - Sc(CGROUP_CAPTION_H) + Sc(1), Theme('text.secondary'));
+      LR.Bottom - Sc(CGROUP_CAPTION_H) + Sc(1), RibbonColor(rcGroupCaption));
   end;
 
   { 대화상자 런처 — 구석의 작은 화살표. }
@@ -6969,7 +7050,7 @@ begin
 
     if FHotGroup = AGroup then
     begin
-      D2D.FillRoundRect(LLr, Sc(2), Theme('accent.subtle'), 0.60);
+      D2D.FillRoundRect(LLr, Sc(2), RibbonColor(rcItemHover), 0.60);
     end;
 
     { 주의: 글리프는 클릭 영역보다 작다. 사각형을 꽉 채워 그리면 Office 것보다 확연히
@@ -6977,7 +7058,7 @@ begin
     var LGlyph := LLr;
     LGlyph.Inflate(-Sc(CLAUNCHER_INSET), -Sc(CLAUNCHER_INSET));
 
-    D2D.DrawDialogLauncher(LGlyph, Theme('text.secondary'));
+    D2D.DrawDialogLauncher(LGlyph, RibbonColor(rcGlyph));
     PaintKeyTip(LLr, AGroup.LauncherKeyTip, ktsItems);
   end;
 end;
@@ -6988,7 +7069,7 @@ begin
     (rikControl 의 콤보 등)이 둥근 모서리 <b>바깥 삼각형</b>을 엉뚱한 색으로 메워
     네 꼭짓점이 각진 얼룩처럼 보인다 — ParentBgColor 가 Color 만 읽기 때문이다.
     PaintGroupArea 가 칠하는 것과 같은 색을 돌려준다. }
-  Result := Theme('bg');
+  Result := RibbonColor(rcCard);
 end;
 
 procedure TRibbon.PaintGroupArea;
@@ -7001,16 +7082,16 @@ begin
   { 본문은 Word 처럼 탭 줄 바탕 위에 놓인 둥근 판이다. 접힌 그룹의 판은 창 자체가 판이라 가득 채운다. }
   if Assigned(FPopupGroup) then
   begin
-    D2D.FillRect(FGroupAreaRect, Theme('bg'));
+    D2D.FillRect(FGroupAreaRect, RibbonColor(rcCard));
   end
   else
   begin
     var LCard := Rect(FGroupAreaRect.Left + Sc(4), FGroupAreaRect.Top,
       FGroupAreaRect.Right - Sc(4), FGroupAreaRect.Bottom - Sc(3));
 
-    D2D.FillRect(FGroupAreaRect, Theme('bg.secondary'));
-    D2D.FillRoundRect(LCard, Sc(6), Theme('bg'));
-    D2D.DrawRoundRectOutline(LCard, Sc(6), Theme('border.subtle'));
+    D2D.FillRect(FGroupAreaRect, RibbonColor(rcBackground));
+    D2D.FillRoundRect(LCard, Sc(6), RibbonColor(rcCard));
+    D2D.DrawRoundRectOutline(LCard, Sc(6), RibbonColor(rcCardBorder));
   end;
 
   for var LGrp in ShownGroups do
@@ -7020,7 +7101,7 @@ begin
 
   if Assigned(FPopupGroup) then
   begin
-    D2D.DrawRect(Rect(0, 0, Width - 1, Height - 1), Theme('border'));
+    D2D.DrawRect(Rect(0, 0, Width - 1, Height - 1), RibbonColor(rcPanelBorder));
   end;
 end;
 
@@ -7066,7 +7147,7 @@ begin
   end;
 
   var LBg: TColor;
-  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg.secondary'), LBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, RibbonColor(rcBackground), LBg);
   D2D.FillRect(Rect(0, 0, Width, Height), LBg);
 
   { 판(접힌 그룹·펼친 갤러리)은 제 몫만 그린다 }
@@ -7093,6 +7174,7 @@ begin
   PushPartStyleFont(D2D, ResolvedPartStyle('item', ssNormal), Font.Name, Font.Size);
   PaintGroupArea;
   PopPartStyleFont(D2D, Font.Name, Font.Size);
+  PaintMinimizeButton;
 
   { 주의: BeginD2DPaint 로 연 배치는 반드시 EndDraw 로 닫는다 — 안 닫으면 아무것도 나오지 않는다. }
 end;

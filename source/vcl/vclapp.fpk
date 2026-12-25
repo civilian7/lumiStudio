@@ -24,6 +24,7 @@ contains
   Vcl.ModuleManager,
   Vcl.ModuleResidents,
   Vcl.NavView,
+  Vcl.Ribbon.Theme,
   Vcl.Ribbon,
   Vcl.Backstage,
   Vcl.AppBar,
