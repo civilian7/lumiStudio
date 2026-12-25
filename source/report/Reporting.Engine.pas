@@ -3607,6 +3607,9 @@ begin
   FPages := TReportPages.Create(AFonts);
   try
     FPages.Title := FDocument.Title;
+    FPages.Author := FDocument.Author;
+    FPages.Subject := FDocument.Description;
+    FPages.Keywords := FDocument.Keywords;
     FStarted := Now;
     FTotalPages := 0;
     FTotalPagesUsed := False;

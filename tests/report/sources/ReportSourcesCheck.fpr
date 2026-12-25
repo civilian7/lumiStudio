@@ -380,6 +380,9 @@ begin
     LoadReportSources(Document, Data, Answers, ['orders']);
     Check('the answer itself is the rows, the first of them', Data.FindTable('orders').RowCount = 2);
     CheckText('a body is sent', Seen, 'POST /list Bearer s3 kim {"ids":[1,2],"who":"kim"}');
+    Query.Method := '';
+    LoadReportSources(Document, Data, Answers, ['orders']);
+    CheckText('no method said: a call with a body is a POST', Seen, 'POST /list Bearer s3 kim {"ids":[1,2],"who":"kim"}');
 
     var Said := '';
     Query.Method := '';
@@ -519,7 +522,7 @@ begin
     CheckText('the schema is an XML document', Parsed.Root.Name, 'xs:schema');
     for var Wanted in ['name="report"', 'name="meta"', 'name="connection"', 'name="query"', 'name="dialog"',
       'name="control"', 'name="band"', 'name="item"', 'name="cell"', '<xs:enumeration value="pageHeader"/>',
-      '<xs:enumeration value="postgreSQL"/>', 'name="rowsPath"', 'name="created" type="xs:dateTime"',
+      '<xs:enumeration value="postgresql"/>', 'name="rowsPath"', 'name="created" type="xs:dateTime"',
       'targetNamespace="https://lumistudio.dev/schema/report/1"'] do
       CheckHas('the schema has ' + Wanted, Schema, Wanted);
     TFile.WriteAllText(TPath.Combine(AFolder, 'lumireport.xsd'), Schema, TEncoding.UTF8);

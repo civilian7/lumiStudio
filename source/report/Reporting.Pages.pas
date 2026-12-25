@@ -131,6 +131,9 @@ type
     FFonts: TReportFonts;
     FOwnsFonts: Boolean;
     FTitle: string;
+    FAuthor: string;
+    FSubject: string;
+    FKeywords: string;
     FWarnings: TStringList;
     function GetCount: Integer;
     function GetPage(APage: Integer): TReportPage;
@@ -151,6 +154,10 @@ type
     property Outline: TList<TReportOutlineEntry> read FOutline;
     property Fonts: TReportFonts read FFonts;
     property Title: string read FTitle write FTitle;
+    { the rest of the document's information, as a PDF keeps it: from the template's meta }
+    property Author: string read FAuthor write FAuthor;
+    property Subject: string read FSubject write FSubject;
+    property Keywords: string read FKeywords write FKeywords;
     { a font replaced, a picture not read: printed all the same }
     property Warnings: TStringList read FWarnings;
   end;

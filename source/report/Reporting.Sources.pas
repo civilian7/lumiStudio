@@ -328,9 +328,11 @@ end;
 
 procedure TReportSources.LoadRest(AQuery: TReportQuery; AConnection: TReportConnection; AData: TReportData);
 begin
-  var Method := if Trim(AQuery.Method) = '' then 'GET' else UpperCase(Trim(AQuery.Method));
-  var Request := RequestOf(Self, AConnection, Method, UrlOf(AQuery));
   var Sent := Resolve(Trim(AQuery.Body.Text));
+  { not said: a call that sends something is a POST }
+  var Method := if Trim(AQuery.Method) <> '' then UpperCase(Trim(AQuery.Method)) else
+    if Sent <> '' then 'POST' else 'GET';
+  var Request := RequestOf(Self, AConnection, Method, UrlOf(AQuery));
   if Sent <> '' then
     Request.Json(Sent);
 
