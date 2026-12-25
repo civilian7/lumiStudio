@@ -48,7 +48,8 @@ uses
   Vcl.DateTimePicker,
   Vcl.ReportViewer,
   Reporting.PdfCrypt,
-  Reporting.Excel;
+  Reporting.Excel,
+  Reporting.Script;
 {$ENDREGION}
 
 type
@@ -111,6 +112,7 @@ type
     procedure Prompt_AsksTheParameters;
     procedure Prompt_ShowsTheDesignedDialog;
     procedure Prompt_ButtonsOfItsOwn;
+    procedure Prompt_ScriptEvents;
     procedure Prompt_SeveralDialogs;
     procedure Prompt_ByTheApplication;
     procedure Keys_Turn;
@@ -1090,6 +1092,57 @@ begin
     Chk.AreEqual('kim', string(Values['who']));
     Chk.AreEqual(2026, Integer(Values['year']), 'the answers of both');
   finally
+    Values.Free;
+    Document.Free;
+  end;
+end;
+
+procedure TReportViewerTests.Prompt_ScriptEvents;
+const
+  Template = '{"report":1,"parameters":[{"name":"who","value":"kim"},{"name":"year","kind":"number","value":"2026"}],' +
+    '"script":["function opened(d) { d.who = d.who + \"!\"; }",' +
+    '"function whoChanged(d) { d.year = d.who.length; }",' +
+    '"function accepted(d) { if (d.year < 2000) return \"too early\"; d.who = d.sender; }",' +
+    '"function pressed(d) { return d.year > 0; }"],' +
+    '"dialog":{"name":"ask","caption":"조건","width":300,"height":120,"onShow":"opened","onAccept":"accepted",' +
+    '"controls":[{"name":"whoEdit","kind":"edit","left":16,"top":16,"width":200,"parameter":"who","onChange":"whoChanged"},' +
+    '{"name":"yearEdit","kind":"edit","left":16,"top":48,"width":200,"parameter":"year"},' +
+    '{"name":"go","kind":"button","left":112,"top":84,"width":80,"onClick":"pressed"}]},"bands":[]}';
+begin
+  var Document := TReportDocument.Create;
+  var Values := TDictionary<string, Variant>.Create;
+  var Dialog := TReportPromptDialog.CreateNew(nil);
+  try
+    Document.LoadFromText(Template);
+    Chk.IsTrue(Document.ToXml.Contains('onShow="opened"') and Document.ToXml.Contains('onChange="whoChanged"'),
+      'the handlers are in the file');
+    Dialog.Fill(Document, nil, Values);
+    var Who := Dialog.EditorOf('who') as TEdit;
+    var Year := Dialog.EditorOf('year') as TEdit;
+    Chk.AreEqual('kim!', Who.Text, 'OnShow wrote into a parameter before the dialog is seen');
+
+    Who.Text := 'park';
+    Dialog.FireEvent('whoChanged', 'whoEdit');
+    Chk.AreEqual('4', Year.Text, 'a control''s OnChange sets another');
+
+    var Problem: string;
+    Chk.IsFalse(Dialog.Accept(Values, Problem), 'OnAccept keeps the dialog open');
+    Chk.AreEqual('too early', Problem, 'and says why');
+    Chk.AreEqual(0, Values.Count, 'nothing is answered then');
+
+    Year.Text := '2027';
+    Chk.IsTrue(Dialog.Accept(Values, Problem), Problem);
+    Chk.AreEqual('ask', string(Values['who']), 'the sender is the dialog; what the function wrote is answered');
+    Chk.AreEqual(2027, Integer(Values['year']));
+
+    Chk.IsTrue(Boolean(Dialog.FireEvent('pressed', 'go')), 'a button''s function says yes or no');
+    Chk.WillRaise(
+      procedure
+      begin
+        Dialog.FireEvent('nobody', 'go');
+      end, EReportEngine, 'a handler the script does not have');
+  finally
+    Dialog.Free;
     Values.Free;
     Document.Free;
   end;

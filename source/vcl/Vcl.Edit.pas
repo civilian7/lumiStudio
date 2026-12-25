@@ -181,6 +181,7 @@ type
     FOnValidate: TValidateInputEvent;
     FStandalone: Boolean;     // 독립 사용 시 외곽선 그림
     FBorderStyle: TBorderLineStyle;  // 외곽선 스타일(기본 blsSolid)
+    FOEMConvert: Boolean;     // 델파이 호환 — 값만 보관
     FMouseSel: Boolean;       // 마우스 드래그 선택 중
     FImeComp: string;         // 조합 중 문자열(GCS_COMPSTR)
     FLangKey: string;         // 다국어 키(설정 시 Placeholder 를 SLang 으로 채움)
@@ -322,6 +323,11 @@ type
     /// <returns>통과면 True.</returns>
     function  ValidateInput(out AError: string): Boolean; virtual;
   protected
+    /// <summary>
+    ///   델파이 <c>OEMConvert</c> — 값만 보관한다. 입력한 글자를 OEM 코드 페이지를 거쳐 되돌리는 옛 설정이고,
+    ///   유니코드 입력 칸에는 대응이 없다.
+    /// </summary>
+    property OEMConvert: Boolean read FOEMConvert write FOEMConvert default False;
     procedure SetRequired(AValue: Boolean);
     /// <summary>검증 문구 앞에 붙일 항목 이름을 정한다. 라벨 → Placeholder → Name 순.</summary>
     function  ValidationDisplayName: string;

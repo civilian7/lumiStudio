@@ -29,8 +29,10 @@ bin\lumi format <project|folder|file> [--check] [--json]   the sources' white sp
 bin\lumi run   <project>            build and start the application (a service project: lumiserver with it)
 bin\lumi client <service project | openapi.json> [--out=file] [--json]
                                    the unit that calls a service (Service projects below)
-bin\lumi package <project> [--config=name] [--check] [--eject]
+bin\lumi package <project> [--config=name] [--check] [--eject] [--dist]
                                    build, gather out\dist, sign, make the Inno Setup installer (Installers below)
+                                   (--dist: out\dist alone, signed, no installer: for another packer, such as
+                                   the launcher's publish.ps1)
 bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    the application's user manual, HTML in the program's data\manual and Markdown in
                                    out\manual (The user's manual below; --no-html: the Markdown alone;

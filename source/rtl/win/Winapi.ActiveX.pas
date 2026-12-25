@@ -23,6 +23,11 @@ type
   TClipFormat = Word;
   { Delphi's: an enumeration of a type library (its imported unit's enumerations are this, their values constants) }
   TOleEnum = type Cardinal;
+  { Delphi's: the int and unsigned int of a type library (imported units, property pages) }
+  SYSINT = Integer;
+  SYSUINT = Cardinal;
+  PSYSINT = ^SYSINT;
+  PSYSUINT = ^SYSUINT;
   PPointF = Types.PPointF;
   { Delphi's name of the SDK's VARIANT record (VARIANT_ in Win32.*: VARIANT would hide System.Variant) }
   TVariantArg = VARIANT_;

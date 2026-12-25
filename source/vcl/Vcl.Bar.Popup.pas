@@ -1840,8 +1840,9 @@ begin
         { SVG 아이콘 / 색 견본 (D2D 세션 내부)
           주의: 체크된 항목은 그리지 않는다 — 같은 거터에 체크마크/라디오 점이 이미
             그려져 겹친다. 리뷰 "토글은 아이콘 대신 체크마크"가 이 지점이다. }
+        var LHasPicture := not LItem.IsSeparator and not LItem.Checked and LItem.HasPicture;
         if not LItem.IsSeparator and not LItem.Checked and
-          ((LItem.IconName <> '') or (LItem.Color <> clNone)) then
+          (LHasPicture or (LItem.Color <> clNone)) then
         begin
           var LIconSize := Sc(14);
           var LIconX := LItem.Bounds.Left + Sc(MenuMetrics.ExtraPadding) + (Sc(CBarMenuGutterWidth) - LIconSize) div 2;
@@ -1862,9 +1863,10 @@ begin
             LIconColor := LItem.Color;
           end;
 
-          if LItem.IconName <> '' then
+          if LHasPicture then
           begin
-            SvgIcons.Draw(LItem.IconName, FD2D, LIconX, LIconY, LIconSize, LIconColor, LIconAlpha);
+            { ImageIndex(메뉴의 Images) → IconName → Bitmap 순 }
+            LItem.DrawPicture(FD2D, LIconX, LIconY, LIconSize, LIconColor, LIconAlpha);
           end
           else
           begin

@@ -1,0 +1,15 @@
+﻿program PhoneLinkViewTest;
+
+{ TPhoneLinkView on a window: the QR code it draws is the link's address, read back from the picture of the window. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  PhoneLinkViewTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

@@ -23,6 +23,7 @@ uses
   Vcl.WinForms,
   Vcl.Controls,
   Vcl.BarBase,
+  Vcl.ImgList,
   Vcl.FontTypes,
   Vcl.ButtonRender,
   Vcl.ButtonTypes,
@@ -1062,6 +1063,8 @@ type
     FHint: string;
     FHintKey: string;
     FIconName: string;
+    FImageIndex: Integer;
+    FBitmap: TBitmap;
     FItems: TMenuItems;
     FLangKey: string;
     FMenuId: string;
@@ -1120,6 +1123,11 @@ type
     procedure SetEnabled(AValue: Boolean);
     procedure SetVisible(AValue: Boolean);
     procedure SetIconNameProp(const AValue: string);
+    procedure SetImageIndex(AValue: Integer);
+    function GetBitmap: TBitmap;
+    procedure SetBitmap(AValue: TBitmap);
+    function IsBitmapStored: Boolean;
+    procedure BitmapChanged(ASender: TObject);
     procedure SetItems(AValue: TMenuItems);
     /// <summary>하위 항목이 있을 때만 <c>.dfm</c> 에 <c>Items</c> 를 쓴다.</summary>
     function IsItemsStored: Boolean;
@@ -1170,6 +1178,17 @@ type
     ///   액션·이벤트·<c>AddItem</c> 의 람다를 각각 들고 다니지 않도록 여기서 하나로 묶는다.
     /// </remarks>
     function  ClickHandler: TMenuClickEvent;
+
+    /// <summary>
+    ///   이 항목이 든 메뉴의 이미지 리스트(<c>TPopupMenu.Images</c>·<c>TMenuBar.Images</c>). 하위 메뉴의 항목도
+    ///   맨 위 메뉴의 것을 쓴다. 없으면 nil.
+    /// </summary>
+    function  MenuImages: TImageList;
+    /// <summary>그릴 그림이 있는가 — <c>ImageIndex</c>(메뉴의 Images), <c>IconName</c>, <c>Bitmap</c> 중 하나.</summary>
+    function  HasPicture: Boolean;
+    /// <summary>항목의 그림을 (AX, AY)에 한 변 ASize 로 그린다. 우선순위는 ImageIndex → IconName → Bitmap.</summary>
+    /// <remarks>Bitmap 은 제 색 그대로 그린다(AColor 는 쓰이지 않는다). ASize 보다 크면 줄이고, 작으면 가운데에 둔다.</remarks>
+    procedure DrawPicture(AD2D: TD2DCanvas; AX, AY, ASize: Integer; AColor: TColor; AAlpha: Single = 1.0);
 
     /// <summary>
     ///   명령 이름으로 자식 메뉴 아이템을 추가합니다.
@@ -1341,6 +1360,18 @@ type
     /// </summary>
     property IconName: string read GetIconName write SetIconNameProp stored IsIconNameStored;
     /// <summary>
+    ///   메뉴의 <c>Images</c>(<c>TPopupMenu.Images</c>·<c>TMenuBar.Images</c>)에서 그릴 그림의 번호. -1(기본)이면
+    ///   쓰지 않는다 — 델파이 <c>TMenuItem.ImageIndex</c> 대응. 유효하면 <see cref="IconName"/> 보다 먼저다.
+    /// </summary>
+    property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
+    /// <summary>
+    ///   항목 앞에 그릴 비트맵 — 델파이 <c>TMenuItem.Bitmap</c> 대응. <c>ImageIndex</c>·<c>IconName</c> 이 없을 때 쓰인다.
+    /// </summary>
+    /// <remarks>
+    ///   주의: 옛 폼을 옮기기 위한 자리다. 비트맵은 배율·테마 색을 따라가지 못한다 — 새 코드는 <c>IconName</c> 을 쓴다.
+    /// </remarks>
+    property Bitmap: TBitmap read GetBitmap write SetBitmap stored IsBitmapStored;
+    /// <summary>
     ///   컨트롤 자리의 줄 높이(96DPI 논리값). <c>0</c>(기본)이면 컨트롤 자신의 높이.
     /// </summary>
     property ControlHeight: Integer read FControlHeight write SetControlHeight default 0;
@@ -1502,8 +1533,10 @@ type
   private
     FItems: TMenuItems;
     FToolbarItems: TMenuItems;
+    FImages: TImageList;
     FOnPopup: TNotifyEvent;
     FPopupComponent: TComponent;
+    procedure SetImages(AValue: TImageList);
     procedure SetPopupComponent(AValue: TComponent);
     procedure SetItems(AValue: TMenuItems);
     procedure SetToolbarItems(AValue: TMenuItems);
@@ -1605,6 +1638,12 @@ type
     /// </summary>
     property ToolbarItems: TMenuItems read FToolbarItems write SetToolbarItems stored IsToolbarItemsStored;
 
+    /// <summary>
+    ///   항목의 <c>ImageIndex</c> 가 가리키는 이미지 리스트 — 델파이 <c>TPopupMenu.Images</c> 대응. 하위 메뉴의 항목도
+    ///   이것을 쓴다.
+    /// </summary>
+    property Images: TImageList read FImages write SetImages;
+
     /// <summary>팝업이 표시되기 직전 발생합니다. 디자이너에서 붙일 수 있습니다.</summary>
     property OnPopup: TNotifyEvent read FOnPopup write FOnPopup;
   end;
@@ -1616,6 +1655,7 @@ type
   TMenuBar = class(TCustomControl, IAccessibleControl)
   private
     FItems: TMenuItems;
+    FImages: TImageList;
     FKeyboardActivation: Boolean;
     FShortCutKeys: Boolean;
     FHotIndex: Integer;
@@ -1637,6 +1677,7 @@ type
     FKeyboardMode: Boolean;
 
     procedure DoItemLayout;
+    procedure SetImages(AValue: TImageList);
     procedure SetMaxWidth(AValue: Integer);
     procedure SetMenuItems(AValue: TMenuItems);
     /// <summary>「»」 를 눌렀다 — 숨긴 메뉴의 이름을 늘어놓고, 고른 것을 「»」 아래에 연다.</summary>
@@ -1703,6 +1744,7 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     procedure ThemeChanged; override;
     function  WantKeyDlgCode: Word; override;
 
@@ -1791,6 +1833,12 @@ type
     ///   <c>.dfm</c> 으로 저장·복원됩니다.
     /// </summary>
     property Items: TMenuItems read FItems write SetMenuItems stored IsItemsStored;
+
+    /// <summary>
+    ///   펼친 메뉴의 항목이 <c>ImageIndex</c> 로 쓰는 이미지 리스트 — 델파이 <c>TMainMenu.Images</c> 대응.
+    /// </summary>
+    /// <remarks>주의: 메뉴바에 놓인 맨 위 항목 자신에는 그림을 그리지 않는다 — 펼친 메뉴의 항목만이다.</remarks>
+    property Images: TImageList read FImages write SetImages;
 
     /// <summary>
     ///   Alt(혼자 눌렀다 뗌)·F10 으로 이 메뉴바를 열지. 기본 True.
@@ -3844,6 +3892,7 @@ begin
 
   FColor := clNone;
   FEnabled := True;
+  FImageIndex := -1;
   FVisible := True;
 
   { 메뉴는 「고르면 닫힌다」가 관례다 — 연속으로 켜는 체크 목록만 끈다. }
@@ -3862,6 +3911,7 @@ begin
     FCommand := nil;
   end;
 
+  FBitmap.Free;
   FItems.Free;
   FEventOwner.Free;
 
@@ -4182,6 +4232,134 @@ begin
   begin
     FIconName := AValue;
     Changed(False);
+  end;
+end;
+
+procedure TMenuItem.SetImageIndex(AValue: Integer);
+begin
+  if FImageIndex <> AValue then
+  begin
+    FImageIndex := AValue;
+    Changed(False);
+  end;
+end;
+
+function TMenuItem.GetBitmap: TBitmap;
+begin
+  { 쓰는 항목만 만든다 — 메뉴 항목은 많고 비트맵을 쓰는 것은 옮겨 온 옛 폼뿐이다. }
+  if FBitmap = nil then
+  begin
+    FBitmap := TBitmap.Create;
+    FBitmap.OnChange := BitmapChanged;
+  end;
+
+  Result := FBitmap;
+end;
+
+procedure TMenuItem.SetBitmap(AValue: TBitmap);
+begin
+  if (AValue = nil) or AValue.Empty then
+  begin
+    if Assigned(FBitmap) then
+    begin
+      FBitmap.Assign(nil);
+    end;
+  end
+  else
+  begin
+    GetBitmap.Assign(AValue);
+  end;
+end;
+
+function TMenuItem.IsBitmapStored: Boolean;
+begin
+  Result := Assigned(FBitmap) and not FBitmap.Empty;
+end;
+
+procedure TMenuItem.BitmapChanged(ASender: TObject);
+begin
+  Changed(False);
+end;
+
+function TMenuItem.MenuImages: TImageList;
+begin
+  Result := nil;
+
+  { 맨 위 메뉴까지 올라간다 — 항목이 든 컬렉션의 주인이 항목이면 하위 메뉴다. }
+  var LOwner: TPersistent := if Assigned(Collection) then Collection.Owner else nil;
+  while LOwner is TMenuItem do
+  begin
+    var LParentItem := TMenuItem(LOwner);
+    LOwner := if Assigned(LParentItem.Collection) then LParentItem.Collection.Owner else nil;
+  end;
+
+  if LOwner is TPopupMenu then
+  begin
+    Result := TPopupMenu(LOwner).Images;
+  end
+  else
+  if LOwner is TMenuBar then
+  begin
+    Result := TMenuBar(LOwner).Images;
+  end;
+end;
+
+function TMenuItem.HasPicture: Boolean;
+begin
+  if IconName <> '' then
+  begin
+    Exit(True);
+  end;
+
+  if Assigned(FBitmap) and not FBitmap.Empty then
+  begin
+    Exit(True);
+  end;
+
+  if FImageIndex < 0 then
+  begin
+    Exit(False);
+  end;
+
+  var LImages := MenuImages;
+  Result := Assigned(LImages) and LImages.IsValidIndex(FImageIndex);
+end;
+
+procedure TMenuItem.DrawPicture(AD2D: TD2DCanvas; AX, AY, ASize: Integer; AColor: TColor; AAlpha: Single);
+begin
+  var LImages: TImageList := if FImageIndex >= 0 then MenuImages else nil;
+  if Assigned(LImages) and LImages.IsValidIndex(FImageIndex) then
+  begin
+    LImages.Draw(AD2D, FImageIndex, AX, AY, ASize, AColor, AAlpha);
+    Exit;
+  end;
+
+  var LIconName := IconName;
+  if LIconName <> '' then
+  begin
+    SvgIcons.Draw(LIconName, AD2D, AX, AY, ASize, AColor, AAlpha);
+    Exit;
+  end;
+
+  if Assigned(FBitmap) and not FBitmap.Empty then
+  begin
+    { 자리보다 크면 비율대로 줄이고, 작으면 제 크기로 가운데에 }
+    var LWidth := FBitmap.Width;
+    var LHeight := FBitmap.Height;
+    if (LWidth > ASize) or (LHeight > ASize) then
+    begin
+      var LLonger := Max(LWidth, LHeight);
+      LWidth := Max(1, MulDiv(LWidth, ASize, LLonger));
+      LHeight := Max(1, MulDiv(LHeight, ASize, LLonger));
+    end;
+
+    var LLeft := AX + (ASize - LWidth) div 2;
+    var LTop := AY + (ASize - LHeight) div 2;
+    var LDest := Rect(LLeft, LTop, LLeft + LWidth, LTop + LHeight);
+    if (FBitmap.PixelFormat = pf32bit) and (FBitmap.AlphaFormat <> afIgnored) then
+      AD2D.DrawBitmapAlpha(FBitmap, LDest)
+    else
+      AD2D.DrawBitmap(FBitmap, LDest);
   end;
 end;
 
@@ -4822,6 +5000,31 @@ begin
   if (AOperation = opRemove) and (AComponent = FPopupComponent) then
   begin
     FPopupComponent := nil;
+  end;
+
+  if (AOperation = opRemove) and (AComponent = FImages) then
+  begin
+    FImages := nil;
+  end;
+end;
+
+procedure TPopupMenu.SetImages(AValue: TImageList);
+begin
+  if FImages = AValue then
+  begin
+    Exit;
+  end;
+
+  if Assigned(FImages) then
+  begin
+    FImages.RemoveFreeNotification(Self);
+  end;
+
+  FImages := AValue;
+
+  if Assigned(FImages) then
+  begin
+    FImages.FreeNotification(Self);
   end;
 end;
 
@@ -7127,6 +7330,36 @@ begin
   InvalidateLayout;
 
   inherited;
+end;
+
+procedure TMenuBar.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited;
+
+  if (Operation = opRemove) and (AComponent = FImages) then
+  begin
+    FImages := nil;
+  end;
+end;
+
+procedure TMenuBar.SetImages(AValue: TImageList);
+begin
+  if FImages = AValue then
+  begin
+    Exit;
+  end;
+
+  if Assigned(FImages) then
+  begin
+    FImages.RemoveFreeNotification(Self);
+  end;
+
+  FImages := AValue;
+
+  if Assigned(FImages) then
+  begin
+    FImages.FreeNotification(Self);
+  end;
 end;
 
 procedure TMenuBar.SetMaxWidth(AValue: Integer);

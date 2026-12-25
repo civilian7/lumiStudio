@@ -26,3 +26,5 @@ Launcher.Texts.SUpdateDone=Updated: %s → %s
 Launcher.Texts.SUpdateInUse=The update to %s was not applied because the program was running.
 Launcher.Texts.SUpdateRolledBack=Version %s did not start, so the previous version was restored.
 Launcher.Texts.SUpdateNotApplied=The update to %s could not be applied.
+Launcher.Texts.SProgramChipMenu=Menu
+Launcher.Texts.SProgramChipNewVersion=New version: v%s

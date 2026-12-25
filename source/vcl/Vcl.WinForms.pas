@@ -102,6 +102,12 @@ type
     FScaled: Boolean;
     FOnVclClose: TCloseEvent;
     FOnShortCut: TShortCutEvent;
+    FAlphaBlend: Boolean;
+    FAlphaBlendValue: Byte;
+    procedure SetAlphaBlend(AValue: Boolean);
+    procedure SetAlphaBlendValue(AValue: Byte);
+    { the window's layered style and opacity, as AlphaBlend and AlphaBlendValue say (a window that exists) }
+    procedure ApplyAlphaBlend;
     procedure SetPopupParent(AValue: TCustomWinForm);
     procedure SetIcon(AValue: TIcon);
     procedure IconChanged(Sender: TObject);
@@ -158,6 +164,10 @@ type
     { a shown window's own state, changed by its user too; before it is shown, how it will be }
     property WindowState: TWindowState read GetWindowState write SetWindowState default wsNormal;
     property BorderIcons: TBorderIcons read FBorderIcons write FBorderIcons default [biSystemMenu, biMinimize, biMaximize];
+    { Delphi's: the whole window drawn see-through, AlphaBlendValue of 255 its opacity (a layered window). Kept until
+      the window exists, so a form file may set them; a form shown inside another (no window of its own) is not blended }
+    property AlphaBlend: Boolean read FAlphaBlend write SetAlphaBlend default False;
+    property AlphaBlendValue: Byte read FAlphaBlendValue write SetAlphaBlendValue default 255;
     property PopupMode: TPopupMode read FPopupMode write FPopupMode default pmNone;
     property PopupParent: TCustomWinForm read FPopupParent write SetPopupParent;
     { the window's own icon (empty: the application's) }
@@ -310,6 +320,11 @@ type
     function WorkAreaWidth: Integer;
     function WorkAreaHeight: Integer;
     property DesktopRect: TRect read GetDesktopRect;
+    { Delphi's: the virtual screen (all monitors) }
+    function DesktopLeft: Integer;
+    function DesktopTop: Integer;
+    function DesktopWidth: Integer;
+    function DesktopHeight: Integer;
     { the application's forms (those Application owns) }
     property FormCount: Integer read GetFormCount;
     property Forms[AIndex: Integer]: TCustomWinForm read GetForm;
@@ -457,6 +472,7 @@ begin
   FScaled := True;
   FPosition := poDefaultPosOnly;
   FBorderIcons := [biSystemMenu, biMinimize, biMaximize];
+  FAlphaBlendValue := 255;
   FIcon := TIcon.Create;
   FIcon.OnChange := IconChanged;
   InitializeNewForm;
@@ -696,9 +712,42 @@ procedure TCustomWinForm.CreateParams(var Params: TCreateParams);
 begin
 end;
 
+procedure TCustomWinForm.SetAlphaBlend(AValue: Boolean);
+begin
+  if FAlphaBlend <> AValue then
+  begin
+    FAlphaBlend := AValue;
+    if AValue then
+      ApplyAlphaBlend
+    else if (Handle <> 0) and not (csDesigning in ComponentState) then
+      SetWindowLongW(Handle, GWL_EXSTYLE, GetWindowLongW(Handle, GWL_EXSTYLE) and not WS_EX_LAYERED);
+  end;
+end;
+
+procedure TCustomWinForm.SetAlphaBlendValue(AValue: Byte);
+begin
+  if FAlphaBlendValue <> AValue then
+  begin
+    FAlphaBlendValue := AValue;
+    ApplyAlphaBlend;
+  end;
+end;
+
+procedure TCustomWinForm.ApplyAlphaBlend;
+begin
+  { not blended: the window is left as it is (it may be layered for another reason) }
+  if not FAlphaBlend or (Handle = 0) or (csDesigning in ComponentState) then
+    Exit;
+  var ExStyle := GetWindowLongW(Handle, GWL_EXSTYLE);
+  if ExStyle and WS_EX_LAYERED = 0 then
+    SetWindowLongW(Handle, GWL_EXSTYLE, ExStyle or WS_EX_LAYERED);
+  SetLayeredWindowAttributes(Handle, 0, FAlphaBlendValue, LWA_ALPHA);
+end;
+
 procedure TCustomWinForm.HandleCreated;
 begin
   inherited HandleCreated;
+  ApplyAlphaBlend;
   if not FWindowCreating then
   begin
     FWindowCreating := True;
@@ -1233,6 +1282,26 @@ end;
 function TScreen.WorkAreaHeight: Integer;
 begin
   Result := GetWorkAreaRect.Height;
+end;
+
+function TScreen.DesktopLeft: Integer;
+begin
+  Result := GetSystemMetrics(SM_XVIRTUALSCREEN);
+end;
+
+function TScreen.DesktopTop: Integer;
+begin
+  Result := GetSystemMetrics(SM_YVIRTUALSCREEN);
+end;
+
+function TScreen.DesktopWidth: Integer;
+begin
+  Result := GetSystemMetrics(SM_CXVIRTUALSCREEN);
+end;
+
+function TScreen.DesktopHeight: Integer;
+begin
+  Result := GetSystemMetrics(SM_CYVIRTUALSCREEN);
 end;
 
 function TScreen.GetDesktopRect: TRect;

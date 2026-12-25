@@ -135,6 +135,10 @@ PACKAGES = [
     ('vclai', 'source/vcl/vclai.fpk', 'Vcl.AiReg', [
         ('AI', [('Vcl.AiChat', 'TAiChat', 'AiChat')]),
     ]),
+    # a phone in the same network: the link (netserver's, without the screen) and what shows its QR code
+    ('vclphonelink', 'source/vcl/vclphonelink.fpk', 'Vcl.PhoneLinkReg', [
+        ('Internet', [('Net.PhoneLink', 'TPhoneLink', None), ('Vcl.PhoneLinkView', 'TPhoneLinkView', 'Image')]),
+    ]),
     ('vclterminal', 'source/vcl/vclterminal.fpk', 'Vcl.TerminalReg', [
         ('System', [('Vcl.Terminal', 'TTerminal', None)]),
     ]),
@@ -305,6 +309,11 @@ DESCRIPTIONS = {
     'TWebView': ('웹 페이지를 보여 줍니다(Edge WebView2).', 'Shows web pages (Edge WebView2).'),
     # vclai
     'TAiChat': ('AI와 주고받는 대화 창입니다. Provider 에 서비스를 넣으면 됩니다.', 'A chat with an AI service: the one given to Provider.'),
+    # vclphonelink
+    'TPhoneLink': ('같은 네트워크의 휴대폰 브라우저에서 사진과 글을 받고, 파일과 글을 내줍니다.',
+                   "Receives photos and text from the browser of a phone in the same network, and hands files and text out to it."),
+    'TPhoneLinkView': ('TPhoneLink 의 주소를 QR 코드로 보여 주고, 연결과 받은 것을 알립니다.',
+                       "Shows a TPhoneLink's address as a QR code, and what has come."),
     # vclscript
     'TFormScript': ('폼과 폼의 컨트롤을 자바스크립트로 다룹니다.', 'Runs JavaScript over its form and the form\'s controls.'),
     # vclchart

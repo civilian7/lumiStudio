@@ -25,6 +25,8 @@ Set by the button's `Kind` property.
 | `rikControl` | Hosts another control such as a combo box. Attach it to `Control`. |
 | `rikSeparator` | A separator |
 
+To draw inside a gallery's cells yourself, handle the ribbon's `OnDrawGalleryCell` and widen the cells with the item's `CellWidth` so the preview fits. Use it to show a name in its own formatting, as Word's style gallery does.
+
 `Size` is one of large (`risLarge`), medium (`risMedium`) and picture only (`risSmall`).
 
 ## When the window gets narrow

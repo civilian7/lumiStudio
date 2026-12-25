@@ -1609,11 +1609,13 @@ end;
 function TScrollControl.DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer;
   AMousePos: TPoint): Boolean;
 begin
-  SyncViewport;
-  Result := FScroll.MouseWheel(AShift, AWheelDelta);
+  { 델파이 순서: 이벤트(OnMouseWheel, 이어서 OnMouseWheelDown·Up)가 먼저다 — 처리했다고 하면 굴리지 않는다.
+    주의: 굴린 뒤에 물으면 처리기가 Handled 로 막을 수 없고, 굴릴 수 있는 동안에는 이벤트가 아예 오지 않는다. }
+  Result := inherited DoMouseWheel(AShift, AWheelDelta, AMousePos);
   if not Result then
   begin
-    Result := inherited DoMouseWheel(AShift, AWheelDelta, AMousePos);
+    SyncViewport;
+    Result := FScroll.MouseWheel(AShift, AWheelDelta);
   end;
 end;
 {$ENDREGION}

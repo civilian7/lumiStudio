@@ -76,7 +76,7 @@ const
     (an application's too); vcllottie Lottie (lumithorvg.dll); vclwebview web pages (lumiwebview.dll); vclterminal the terminal (lumishell.dll); vclmermaid
     diagrams (lumimermaid.dll); vclscript the paint box a script draws (over script); vclchartbase what charts are drawn with (the figure, the axes, panes), vclchart charts (no JavaScript: ECharts'
     custom series and functionPlot are not drawn), vclstock the stock chart (bars, indicators, drawing tools); vclx the remaining widgets, vclpivot, vclbarcode,
-    vclboards, vcldock, vclinspector, vclreport (reports: the component, the preview, the designer; over report), vclapp (an application's frame), appshell and vclshell (a business application's shell), vclai (a chat with an AI service, over ai) by feature; designide the form designer (a design host's, an application's with a designer);
+    vclboards, vcldock, vclinspector, vclreport (reports: the component, the preview, the designer; over report), vclapp (an application's frame), appshell and vclshell (a business application's shell), vclai (a chat with an AI service, over ai), vclphonelink (a phone in the same network: the QR code of its address, over netserver and vclbarcode) by feature; designide the form designer (a design host's, an application's with a designer);
     dbsql the database components (TDatabase, TQuery, TTable over the drivers' native libraries); dbrest the REST data
     components (TRestConnection, TRestDataSet over net); dataexport exporting rows and the xlsx engine;
     dataexcel Excel and a database (import, link, sync, XLReport); compress the codecs
@@ -84,10 +84,10 @@ const
     clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's, scriptnet a script's WebSocket
     (over script and nethttp); ai asking an AI service (over nethttp), aitesting the pretended one for tests; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..56] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'report', 'compress', 'ripgrep', 'audio', 'script', 'reportscript', 'barcode', 'reportbarcode', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'reportdata', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..57] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'report', 'compress', 'ripgrep', 'audio', 'script', 'reportscript', 'barcode', 'reportbarcode', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'reportdata', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchartbase', 'vclchart', 'vclstock', 'vclx',
-    'vclinspector', 'vclreport', 'vclapp', 'appshell', 'vclshell', 'vclxweb', 'vclai', 'designide', 'testing');
+    'vclinspector', 'vclreport', 'vclapp', 'appshell', 'vclshell', 'vclxweb', 'vclai', 'vclphonelink', 'designide', 'testing');
 
 type
   TControlPackage = record
@@ -107,8 +107,9 @@ const
     the terminal, Mermaid, JavaScript, the charts' base, the chart, the stock chart -, the data-aware ones in vcldb, or with their feature's; vclx the
     other widgets; the inspector; vclreport reports on the screen and their designer (over report); vclapp an application's frame; appshell a business shell's contracts
     and state without a window, vclshell its form and screens; vclxweb what draws with web pages over those;
-    vclai a chat with an AI service (over ai); designide the form designer }
-  ControlPackages: array[0..30] of TControlPackage = ((Name: 'vcl'; Base: '120000000'),
+    vclai a chat with an AI service (over ai); vclphonelink a phone in the same network (over netserver and
+    vclbarcode); designide the form designer }
+  ControlPackages: array[0..31] of TControlPackage = ((Name: 'vcl'; Base: '120000000'),
     (Name: 'vclctrls'; Base: '148000000'), (Name: 'vclgrid'; Base: '170000000'), (Name: 'vcldb'; Base: '130000000'),
     (Name: 'vclpivot'; Base: '161000000'), (Name: 'vclbarcode'; Base: '162000000'),
     (Name: 'vclboards'; Base: '164000000'), (Name: 'vcldock'; Base: '166000000'),
@@ -121,7 +122,8 @@ const
     (Name: 'vclchart'; Base: '160000000'), (Name: 'vclstock'; Base: '169000000'), (Name: 'vclx'; Base: '150000000'),
     (Name: 'vclinspector'; Base: '167000000'), (Name: 'vclreport'; Base: '172000000'), (Name: 'vclapp'; Base: '168000000'),
     (Name: 'appshell'; Base: '16A000000'), (Name: 'vclshell'; Base: '16C000000'),
-    (Name: 'vclxweb'; Base: '15F000000'), (Name: 'vclai'; Base: '165000000'), (Name: 'designide'; Base: '178000000'));
+    (Name: 'vclxweb'; Base: '15F000000'), (Name: 'vclai'; Base: '165000000'),
+    (Name: 'vclphonelink'; Base: '125000000'), (Name: 'designide'; Base: '178000000'));
 
   { the places of the other packages (their image bases, with NetPackages' and ControlPackages'); a new package takes
     one that "lumi lib places" gives as free. The design-time packages are from 180000000 up. The last two are
@@ -2171,7 +2173,7 @@ begin
     ClearDir(LibDir + 'rtl\');
     ClearDir(RedistDir);
   end;
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, report, compress, ripgrep, audio, script, reportscript, barcode, reportbarcode, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, reportdata, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclstock, vclx, vclreport, appshell, vclshell, vclai, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, report, compress, ripgrep, audio, script, reportscript, barcode, reportbarcode, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, reportdata, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclstock, vclx, vclreport, appshell, vclshell, vclai, vclphonelink, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := True;
   if not LibIncremental then
@@ -4679,8 +4681,10 @@ end;
 var
   PackageDist, PackageScript, PackageInstaller: string;
   PackageSigned: Integer;
-  { lumi package --eject: the generated script made the project's own; --check: the script compiled, no installer }
-  PackageEject, PackageCheck: Boolean;
+  { lumi package --eject: the generated script made the project's own; --check: the script compiled, no installer;
+    --dist: the dist folder alone (the program with the packages and libraries it runs on), for another packer such as
+    the launcher's publish.ps1 }
+  PackageEject, PackageCheck, PackageDistOnly: Boolean;
   { lumi ci init --force: over the workflow that is there }
   CiForce: Boolean;
   { lumi migrate: where to, a project's own rules, the code page of texts that are not Unicode; its report (--json) }
@@ -5062,6 +5066,8 @@ begin
   var SignArgs: TArray<string>;
   if not SignPackage(SignTool, SignArgs) then
     Exit;
+  if PackageDistOnly then
+    Exit(True);
   { the script: the project's own, else made now (out\installer\<project>.iss) }
   var Iscc := FindIscc(ExtractFilePath(ParamStr(0)));
   if Iscc = '' then
@@ -7965,6 +7971,7 @@ begin
       MigrateCodePage := StrToIntDef(Copy(Arg, Length('--codepage=') + 1, MaxInt), 0)
     else if (Command = 'migrate') and Arg.StartsWith('--out=') then MigrateOut := Copy(Arg, Length('--out=') + 1, MaxInt)
     else if Arg = '--check' then PackageCheck := True
+    else if (Command = 'package') and (Arg = '--dist') then PackageDistOnly := True
     { a project file: its folder (Explorer and the IDE hand one over) }
     else if IsProjectFileName(Arg) and FileExists(Arg) then
       ProjectDir := ExtractFilePath(ExpandFileName(Arg))
@@ -8159,7 +8166,7 @@ begin
       'lumi tests [test project dir] [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file] | lumi ide commands|call ... | ' +
       'lumi form schema|check|fmt ... | lumi manual [facts|check|set|accept|rename|page] ... | lumi sqlmapper <folder> [out.xml] | ' +
       'lumi client [service project dir|openapi.json] [--out=file] | ' +
-      'lumi package [project dir] [--config=name] [--check] [--eject] | ' +
+      'lumi package [project dir] [--config=name] [--check] [--eject] [--dist] | ' +
       'lumi ci init [folder] [--force] | ' +
       'lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check] [--lib=folder;..] [--table=file.json] [--adapters] [--rules=file.json] [--codepage=n] | lumi migrate <project> --ask-delphi=<new folder> [--lib=folder;..] | lumi migrate --list');
     Halt(2);

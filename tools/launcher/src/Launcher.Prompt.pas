@@ -1,7 +1,8 @@
 unit Launcher.Prompt;
 
 { The windows of an update, for an application with a VCL main form: a chip that shows there is a new version, the card
-  with what is new in it, the download, and when to put it in place.
+  with what is new in it, the download, and when to put it in place. The chip with the program's name and version, for
+  a title bar, is TProgramChip (Launcher.Chip).
 
     Chip := TUpdateChip.Create(Self);      // where the application likes it; it hides itself
     WatchForUpdate(Settings.CheckUpdates); // when the main form is shown
@@ -49,6 +50,9 @@ procedure CheckRegularly(AOn: Boolean);
 procedure AskForUpdate;
 { the new version there is and the user has not skipped, '' for none: for an application that shows it its own way }
 function UpdateVersion: string;
+{ AListener is told as OnUpdateChange is, for any number of them: a control that shows the new version }
+procedure ListenForUpdate(const AListener: TNotifyEvent);
+procedure ForgetUpdateListener(const AListener: TNotifyEvent);
 
 var
   { UpdateVersion may have another answer: a check has ended, or the user has skipped the version. In the main thread;
@@ -107,6 +111,7 @@ const
 
 var
   GChips: TList<TUpdateChip>;
+  GListeners: TList<TNotifyEvent>;
   { the newest version, once a check has found one }
   GRelease: TRelease;
   GSkipped: Boolean;
@@ -203,8 +208,26 @@ procedure ShowChips;
 begin
   for var Chip in GChips.ToArray do
     Chip.ShowState;
+  for var Listener in GListeners.ToArray do
+    Listener(nil);
   if Assigned(OnUpdateChange) then
     OnUpdateChange(nil);
+end;
+
+procedure ListenForUpdate(const AListener: TNotifyEvent);
+begin
+  GListeners.Add(AListener);
+end;
+
+procedure ForgetUpdateListener(const AListener: TNotifyEvent);
+begin
+  { at the end of the program the list may be gone before the last window }
+  if GListeners = nil then
+    Exit;
+  for var I := GListeners.Count - 1 downto 0 do
+    if (TMethod(GListeners[I]).Code = TMethod(AListener).Code) and
+      (TMethod(GListeners[I]).Data = TMethod(AListener).Data) then
+      GListeners.Delete(I);
 end;
 
 { ---- TUpdateChip ---- }
@@ -840,9 +863,11 @@ end;
 
 initialization
   GChips := TList<TUpdateChip>.Create;
+  GListeners := TList<TNotifyEvent>.Create;
 
 finalization
   FreeAndNil(GCheckTimer);
   FreeAndNil(GChips);
+  FreeAndNil(GListeners);
 
 end.

@@ -33,6 +33,8 @@ resourcestring
   SUpdateInUse = '프로그램이 실행 중이어서 %s 업데이트를 적용하지 못했습니다.';
   SUpdateRolledBack = '%s 버전이 시작되지 않아 이전 버전으로 되돌렸습니다.';
   SUpdateNotApplied = '%s 업데이트를 적용하지 못했습니다.';
+  SProgramChipMenu = '메뉴';
+  SProgramChipNewVersion = '새 버전: v%s';
 
 implementation
 
@@ -44,7 +46,7 @@ uses
 {$embedstr LauncherEnglish 'Launcher.Texts.en.lang'}
 
 var
-  LauncherTexts: array[0..25] of TResStringItem;
+  LauncherTexts: array[0..27] of TResStringItem;
 
 initialization
   LauncherTexts[0].Res := @SLauncherDownloading; LauncherTexts[0].Name := 'SLauncherDownloading';
@@ -73,6 +75,8 @@ initialization
   LauncherTexts[23].Res := @SUpdateInUse; LauncherTexts[23].Name := 'SUpdateInUse';
   LauncherTexts[24].Res := @SUpdateRolledBack; LauncherTexts[24].Name := 'SUpdateRolledBack';
   LauncherTexts[25].Res := @SUpdateNotApplied; LauncherTexts[25].Name := 'SUpdateNotApplied';
+  LauncherTexts[26].Res := @SProgramChipMenu; LauncherTexts[26].Name := 'SProgramChipMenu';
+  LauncherTexts[27].Res := @SProgramChipNewVersion; LauncherTexts[27].Name := 'SProgramChipNewVersion';
   RegisterLangStrings('Launcher.Texts', LauncherTexts);
   RegisterLangText('en', LauncherEnglish);
 

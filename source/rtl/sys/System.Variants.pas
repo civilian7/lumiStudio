@@ -112,6 +112,8 @@ function VarSupports(const V: Variant; const IID: TGUID): Boolean;
 
 { Variant copy support }
 procedure VarCopyNoInd(var Dest: Variant; const Source: Variant);
+{ Delphi's: Dest := Source by name }
+procedure VarCopy(var Dest: Variant; const Source: Variant);
 
 { Variant array support procedures and functions }
 
@@ -3592,6 +3594,12 @@ procedure VarCopyNoInd(var Dest: Variant; const Source: Variant);
 
 begin
   DoVarCopyNoInd(TVarData(Dest), TVarData(Source));
+end;
+
+procedure VarCopy(var Dest: Variant; const Source: Variant);
+
+begin
+  Dest := Source;
 end;
 {$pop}
 

@@ -255,6 +255,8 @@ type
     FCaption: string;
     FParameter: string;
     FRole: TReportDialogButtonRole;
+    FOnChange: string;
+    FOnClick: string;
   public
     constructor Create; override;
     { asks a parameter }
@@ -270,6 +272,12 @@ type
     property Parameter: string read FParameter write FParameter;
     { a button's: without a caption it says what its role does, in the reader's language }
     property Role: TReportDialogButtonRole read FRole write FRole default brOk;
+    { Functions of the template's script. They are called with one object that has the dialog's parameters as its
+      properties, and "sender", the control's name; what the function writes into a parameter is shown in its control.
+      OnChange: the reader changed the control's answer. OnClick: a button was pressed; false, or a text to tell the
+      reader, keeps the dialog open }
+    property OnChange: string read FOnChange write FOnChange;
+    property OnClick: string read FOnClick write FOnClick;
   end;
 
   { The dialog shown before the report: laid out in the designer. Without controls the parameters that have Prompt
@@ -280,6 +288,8 @@ type
     FWidth: Integer;
     FHeight: Integer;
     FControls: TObjectList<TReportDialogControl>;
+    FOnShow: string;
+    FOnAccept: string;
   public
     constructor Create; override;
     destructor Destroy; override;
@@ -291,6 +301,10 @@ type
     function HasButtons: Boolean;
     property Controls: TObjectList<TReportDialogControl> read FControls;
   published
+    { script functions, called as a control's are. OnShow: before the dialog is shown. OnAccept: the reader said OK
+      and the answers can be read; false, or a text to tell the reader, keeps the dialog open }
+    property OnShow: string read FOnShow write FOnShow;
+    property OnAccept: string read FOnAccept write FOnAccept;
     property Caption: string read FCaption write FCaption;
     { the room of the controls; the buttons stand under it }
     property Width: Integer read FWidth write FWidth default 400;
@@ -996,8 +1010,8 @@ resourcestring
   SReportTableCells = '열보다 셀이 많습니다';
   SReportTableRows = '행은 header, data, footer 차례로 둡니다';
   SReportFormNoSource = 'form 에 source 가 없습니다';
-  SReportFormNotRead = '서식을 읽지 못했습니다: %s (%s)';
-  SReportFormNoBand = '서식 %s 에 없는 밴드입니다: %s';
+  SReportFormNotRead = '템플릿을 읽지 못했습니다: %s (%s)';
+  SReportFormNoBand = '템플릿 %s 에 없는 밴드입니다: %s';
   SReportFormBadValue = '"이름=식" 모양이 아닙니다: %s';
   SReportParamNoChoices = 'choice 매개변수에 choices 나 table 과 valueField 가 있어야 합니다';
 

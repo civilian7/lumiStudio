@@ -132,6 +132,21 @@ type
   end;
 
   /// <summary>
+  ///   델파이 <c>Vcl.ImgList.TChangeLink</c> — 이미지 목록이 바뀌면 <c>OnChange</c> 를 부른다. 옮긴 코드가
+  ///   <c>Images.RegisterChanges(FLink)</c> 로 쓴다. 해제하면 스스로 등록을 푼다.
+  /// </summary>
+  TChangeLink = class(TObject)
+  private
+    FSender: TImageList;
+    FOnChange: TNotifyEvent;
+  public
+    destructor Destroy; override;
+    procedure Change; virtual;
+    property Sender: TImageList read FSender write FSender;
+    property OnChange: TNotifyEvent read FOnChange write FOnChange;
+  end;
+
+  /// <summary>
   ///   SVG 아이콘 이미지 리스트 컴포넌트. 컨트롤의 Images 프로퍼티에 연결하고 ImageIndex 로
   ///   항목을 지정해 그린다.
   /// </summary>
@@ -139,6 +154,7 @@ type
   TImageList = class(TComponent)
   private
     FChangeListeners: TList<TNotifyEvent>;
+    FChangeLinks: TList<TChangeLink>;
     FColor: TColor;
     FItems: TImageCollection;
     FSize: Integer;
@@ -154,9 +170,12 @@ type
     destructor Destroy; override;
 
     /// <summary>변경 알림 리스너를 등록합니다(다중 구독). 여러 컨트롤이 한 리스트를 공유할 때 각자 등록.</summary>
-    procedure RegisterChanges(AListener: TNotifyEvent);
+    procedure RegisterChanges(AListener: TNotifyEvent); overload;
     /// <summary>변경 알림 리스너를 해제합니다.</summary>
-    procedure UnregisterChanges(AListener: TNotifyEvent);
+    procedure UnregisterChanges(AListener: TNotifyEvent); overload;
+    /// <summary>델파이 모양 — 링크의 <c>OnChange</c> 가 변경을 받는다.</summary>
+    procedure RegisterChanges(ALink: TChangeLink); overload;
+    procedure UnregisterChanges(ALink: TChangeLink); overload;
 
     /// <summary>항목 수.</summary>
     function Count: Integer;
@@ -394,6 +413,7 @@ constructor TImageList.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FChangeListeners := TList<TNotifyEvent>.Create;
+  FChangeLinks := TList<TChangeLink>.Create;
   FItems := TImageCollection.Create(Self);
   FSize := 16;
   FColor := clWindowText;
@@ -406,6 +426,52 @@ begin
   // UnregisterChanges 를 호출한다 — 리스너 목록은 반드시 inherited 이후에 해제한다.
   inherited;
   FreeAndNil(FChangeListeners);
+
+  { 남은 링크는 이 목록을 더 가리키지 않게 한다 — 링크가 나중에 해제되며 등록을 풀려 든다 }
+  if Assigned(FChangeLinks) then
+  begin
+    for var LLink in FChangeLinks do
+    begin
+      LLink.FSender := nil;
+    end;
+  end;
+
+  FreeAndNil(FChangeLinks);
+end;
+
+destructor TChangeLink.Destroy;
+begin
+  if Assigned(FSender) then
+  begin
+    FSender.UnregisterChanges(Self);
+  end;
+
+  inherited;
+end;
+
+procedure TChangeLink.Change;
+begin
+  if Assigned(FOnChange) then
+  begin
+    FOnChange(FSender);
+  end;
+end;
+
+procedure TImageList.RegisterChanges(ALink: TChangeLink);
+begin
+  if Assigned(FChangeLinks) and Assigned(ALink) and not FChangeLinks.Contains(ALink) then
+  begin
+    ALink.FSender := Self;
+    FChangeLinks.Add(ALink);
+  end;
+end;
+
+procedure TImageList.UnregisterChanges(ALink: TChangeLink);
+begin
+  if Assigned(FChangeLinks) and Assigned(ALink) and (FChangeLinks.Remove(ALink) >= 0) then
+  begin
+    ALink.FSender := nil;
+  end;
 end;
 
 procedure TImageList.RegisterChanges(AListener: TNotifyEvent);
@@ -429,6 +495,14 @@ begin
   if Assigned(FOnChange) then
   begin
     FOnChange(Self);
+  end;
+
+  if Assigned(FChangeLinks) then
+  begin
+    for var LLink in FChangeLinks.ToArray do
+    begin
+      LLink.Change;
+    end;
   end;
 
   if not Assigned(FChangeListeners) then

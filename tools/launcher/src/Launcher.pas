@@ -1,7 +1,8 @@
 unit Launcher;
 
-{ A small program that keeps an application up to date from the releases of a GitHub repository, and downloads it when
-  there is none yet. Each application has a launcher of its own, a few lines around RunLauncher: docs\launcher.md.
+{ A small program that keeps an application up to date from the releases of a GitHub repository or from a server of
+  the publisher's own, and downloads it when there is none yet. Each application has a launcher of its own, a few lines
+  around RunLauncher: docs\launcher.md.
 
   The application asks its launcher (Launcher.Client): to look for a newer release, to download it into update\ready,
   and to put it in place once the application has ended. It tells the user itself (Launcher.Prompt). With Silent the
@@ -15,13 +16,17 @@ type
     Title: string;
     { its program in the folder app: 'LumiZip.exe' }
     ExeName: string;
-    { 'owner/name' }
+    { where the releases are: a GitHub repository ('owner/name'), a server, or both.
+      Server is the https address of the list of releases there ('https://example.com/myapp/releases.json'), with the
+      archives beside it; it needs PublicKey. With both the server is asked first and GitHub when it does not answer }
     Repository: string;
+    Server: string;
     { a release's tag is this and the version. A repository of several programs has one for each: 'lumizip-v' }
     TagPrefix: string;
     { a release's asset is <AssetPrefix>-<version>.zip }
     AssetPrefix: string;
-    { the publisher's Ed25519 key (launchertool keygen). With it, a release without its signature is not taken }
+    { the publisher's Ed25519 key (launchertool keygen). With it, a release without its signature is not taken.
+      A server is not asked without it }
     PublicKey: string;
     { updates without asking, for an application that knows nothing of its launcher }
     Silent: Boolean;
@@ -97,6 +102,7 @@ type
     function RunRaised(const AWork: string; out ACode: DWORD): Boolean;
     procedure PlaceRaised;
     function Raised(const AWork: string): Integer;
+    function Source: TReleaseSource;
     function Fetch(const APackage: string): string;
     function WaitForEnd(const AProcessId: string; ATime: DWORD): Boolean;
     function StartProgram(const AParameters: string): THandle;
@@ -276,10 +282,19 @@ begin
   end;
 end;
 
+function TLauncher.Source: TReleaseSource;
+begin
+  Result.Repository := FSettings.Repository;
+  Result.TagPrefix := FSettings.TagPrefix;
+  Result.AssetPrefix := FSettings.AssetPrefix;
+  Result.Server := FSettings.Server;
+  Result.PublicKey := FSettings.PublicKey;
+end;
+
 { the newest release into ready, from APackage when that is its archive; the version, '' for nothing newer }
 function TLauncher.Fetch(const APackage: string): string;
 begin
-  var Release := NewestRelease(FSettings.Repository, FSettings.TagPrefix, FSettings.AssetPrefix);
+  var Release := NewestRelease(Source);
   if not FInstallation.IsNewer(Release) then
     Exit('');
   { a copy where only an administrator can write: what is checked cannot be changed after that }
@@ -360,7 +375,7 @@ end;
 { the newest release; not Found when there is nothing newer than what is installed }
 function TLauncher.Look: TRelease;
 begin
-  Result := NewestRelease(FSettings.Repository, FSettings.TagPrefix, FSettings.AssetPrefix);
+  Result := NewestRelease(Source);
   FInstallation.CheckDone;
   FInstallation.WriteNewest(Result);
   if not FInstallation.IsNewer(Result) then
@@ -410,7 +425,7 @@ begin
     except
       on E: Exception do
       begin
-        { offline, or GitHub's limit of requests: not at every start again }
+        { offline, GitHub's limit of requests, or settings nothing can be taken with: not at every start again }
         FInstallation.CheckDone;
         Log('check: ' + E.Message);
       end;
@@ -481,7 +496,8 @@ begin
       begin
         var Release := Look;
         if not Release.Found then
-          raise EInstall.Create('no release in ' + FSettings.Repository);
+          raise EInstall.Create('no release in ' +
+            (if FSettings.Server <> '' then FSettings.Server else FSettings.Repository));
         Download(Release, AProgress);
       end, Problem);
     if Stopped then
@@ -502,7 +518,8 @@ end;
 procedure TLauncher.WriteInfo(const AFileName: string);
 begin
   var Info := JsonObjectOf(['title', FSettings.Title, 'exeName', FSettings.ExeName, 'repository', FSettings.Repository,
-    'tagPrefix', FSettings.TagPrefix, 'assetPrefix', FSettings.AssetPrefix, 'publicKey', FSettings.PublicKey]);
+    'server', FSettings.Server, 'tagPrefix', FSettings.TagPrefix, 'assetPrefix', FSettings.AssetPrefix,
+    'publicKey', FSettings.PublicKey, 'problem', Source.Problem]);
   try
     TFile.WriteAllText(AFileName, Info.ToJson, TEncoding.UTF8);
   finally

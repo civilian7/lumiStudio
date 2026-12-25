@@ -255,6 +255,7 @@ type
     FBlink: Boolean;
     FBlinkHidden: Boolean;
     FEllipsis: TLabelEllipsis;
+    FGlowSize: Integer;   // 델파이 호환 — 값만 보관
     FFocusControl: TWinControl;
     FColor: TColor;
     FLayout: TVertAlign;
@@ -303,9 +304,19 @@ type
     procedure SetTransparent(AValue: Boolean);
     procedure SetUseHtml(AValue: Boolean);
     procedure SetWordWrap(AValue: Boolean);
+    function  GetEllipsisPosition: TEllipsisPosition;
+    procedure SetEllipsisPosition(AValue: TEllipsisPosition);
     { IBlinkable }
     procedure BlinkTick(AVisible: Boolean);
   protected
+    { ---- 델파이 TLabel 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다 ---- }
+    /// <summary>
+    ///   넘치는 글자를 줄이는 방식 — <see cref="Ellipsis"/> 의 델파이 이름. <c>epPathEllipsis</c> 는 <c>lePath</c>,
+    ///   <c>epEndEllipsis</c>·<c>epWordEllipsis</c> 는 <c>leEnd</c>(낱말 단위로 끊지는 않는다), <c>epNone</c> 은 <c>leNone</c>.
+    /// </summary>
+    property EllipsisPosition: TEllipsisPosition read GetEllipsisPosition write SetEllipsisPosition stored False;
+    /// <summary>값만 보관한다 — 유리(Aero Glass) 위 글자의 번짐 크기이고, 플랫폼에는 유리 창틀이 없다.</summary>
+    property GlowSize: Integer read FGlowSize write FGlowSize default 0;
     procedure DoPaint; override;
     procedure Loaded; override;
     /// <summary>FocusControl 이 먼저 파괴되면 참조를 끊는다(허상 포인터 방지).</summary>
@@ -1508,6 +1519,26 @@ begin
     end;
 
     Invalidate;
+  end;
+end;
+
+function TCustomLabel.GetEllipsisPosition: TEllipsisPosition;
+begin
+  case FEllipsis of
+    leEnd: Result := epEndEllipsis;
+    lePath: Result := epPathEllipsis;
+  else
+    Result := epNone;
+  end;
+end;
+
+procedure TCustomLabel.SetEllipsisPosition(AValue: TEllipsisPosition);
+begin
+  case AValue of
+    epPathEllipsis: SetEllipsis(lePath);
+    epEndEllipsis, epWordEllipsis: SetEllipsis(leEnd);
+  else
+    SetEllipsis(leNone);
   end;
 end;
 

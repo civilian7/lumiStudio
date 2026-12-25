@@ -25,6 +25,8 @@
 | `rikControl` | 콤보 상자 같은 다른 컨트롤을 얹습니다. `Control`에 연결합니다. |
 | `rikSeparator` | 구분선 |
 
+갤러리의 칸 안을 직접 그리려면 리본의 `OnDrawGalleryCell`을 쓰고, 미리보기가 들어가도록 아이템의 `CellWidth`로 칸을 넓힙니다. Word의 스타일 갤러리처럼 이름을 그 서식으로 보여 줄 때 씁니다.
+
 `Size`는 큰 단추(`risLarge`), 보통(`risMedium`), 그림만(`risSmall`) 가운데 하나입니다.
 
 ## 창이 좁아질 때

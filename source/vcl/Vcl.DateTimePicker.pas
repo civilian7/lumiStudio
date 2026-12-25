@@ -106,6 +106,8 @@ type
     FTabMovesSegments: Boolean;
     FMinDate:     TDate;
     FOnChange:    TNotifyEvent;
+    FOnCloseUp:   TNotifyEvent;
+    FOnDropDown:  TNotifyEvent;
     FReadOnly:    Boolean;
     FRepeatDir:   Integer;           // 반복 중 StepSegment 에 넘길 방향(+1/-1)
     FRepeater:    TScrollRepeater; // 스핀 버튼 연속 눌림
@@ -227,6 +229,11 @@ type
     procedure PaintPickerD2D(ACanvas: TD2DCanvas);
     procedure Resize; override;
     function  WantKeyDlgCode: Word; override;
+    /// <summary>
+    ///   값이 바뀌기 직전에 부른다(코드·키·휠·달력 모두) — 델파이의 같은 이름. False 를 돌려주면 바꾸지 않는다.
+    ///   옮긴 코드가 재정의한다.
+    /// </summary>
+    function  MsgSetDateTime(Value: TSystemTime): Boolean; virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -310,6 +317,13 @@ type
     property TabStop default True;
     /// <summary>값이 사용자 입력으로 변경될 때 발생합니다.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
+    /// <summary>
+    ///   달력을 닫을 때 한 번 발생합니다 — 날짜를 골랐든, Esc·바깥 클릭으로 닫았든(델파이 <c>OnCloseUp</c>).
+    /// </summary>
+    /// <remarks>날짜를 골라 닫으면 <c>OnChange</c> 가 먼저, 이 이벤트가 그 뒤에 옵니다. 달력은 이미 닫힌 뒤입니다.</remarks>
+    property OnCloseUp: TNotifyEvent read FOnCloseUp write FOnCloseUp;
+    /// <summary>달력을 펼치기 직전에 발생합니다(델파이 <c>OnDropDown</c>).</summary>
+    property OnDropDown: TNotifyEvent read FOnDropDown write FOnDropDown;
   end;
 
 resourcestring
@@ -783,8 +797,20 @@ begin
   end;
 end;
 
+function TDateTimePicker.MsgSetDateTime(Value: TSystemTime): Boolean;
+begin
+  Result := True;
+end;
+
 procedure TDateTimePicker.ApplyDateTime(AValue: TDateTime; AUser: Boolean);
 begin
+  var LSystemTime: TSystemTime;
+  DateTimeToSystemTime(ClampDateTime(AValue), LSystemTime);
+  if not MsgSetDateTime(LSystemTime) then
+  begin
+    Exit;
+  end;
+
   FIsEmpty := False;
   FDateTime := ClampDateTime(AValue);
   RebuildSegments;
@@ -1051,6 +1077,14 @@ begin
     Exit;
   end;
 
+  if Assigned(FOnDropDown) then
+  begin
+    FOnDropDown(Self);
+  end;
+
+  { 달력이 닫힌 뒤(팝업·달력을 다 푼 뒤)에 OnCloseUp 을 부른다 — 그 사이 Self 가 풀렸으면 부르지 않는다 }
+  var LClosedAlive := False;
+
   var LCal := TMonthCalendar.Create(nil);
   try
     LCal.Width    := MulDiv(240, CurrentPPI, 96);
@@ -1087,12 +1121,18 @@ begin
       begin
         FAliveFlag := LPrevFlag;
         FCalPopup := nil;
+        LClosedAlive := True;
       end;
 
       LPopup.Free;
     end;
   finally
     LCal.Free;
+  end;
+
+  if LClosedAlive and Assigned(FOnCloseUp) then
+  begin
+    FOnCloseUp(Self);
   end;
 end;
 

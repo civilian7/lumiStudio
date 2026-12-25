@@ -209,6 +209,7 @@ type
     FOwnerDraw: Boolean;
 
     FOnDrawItem: TComboDrawItemEvent;
+    FOnMeasureItem: TMeasureItemEvent;   // 델파이 호환 — 값만 보관
     FOnDropDown: TComboDropDownEvent;
 
     /// <summary>내장 목록에서 고른 항목을 에디트에 적고 팝업을 닫는다.</summary>
@@ -246,6 +247,13 @@ type
     /// <returns>표시할 항목이 하나라도 있으면 True.</returns>
     function  PopulateList: Boolean;
   protected
+    { ---- 델파이 TComboBox 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다 ---- }
+    /// <summary>목록 한 줄의 높이 — <see cref="DropDownItemHeight"/> 의 델파이 이름(96DPI 논리 px, 0 = 기본).</summary>
+    property ItemHeight: Integer read FDropDownItemHeight write SetDropDownItemHeight stored False;
+    /// <summary>
+    ///   값만 보관한다 — 줄 높이는 <c>ItemHeight</c> 하나로 정해지고, 항목마다 높이를 묻지 않는다.
+    /// </summary>
+    property OnMeasureItem: TMeasureItemEvent read FOnMeasureItem write FOnMeasureItem;
     /// <summary>
     ///   드롭다운 목록에 항목이 추가될 때마다 호출됩니다(ShowDropdown 채우기 중).
     ///   서브클래스가 항목별 표시(예: FontName)를 설정하도록 override 합니다. 기본은 no-op.
