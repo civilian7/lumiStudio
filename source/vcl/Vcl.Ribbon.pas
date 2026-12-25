@@ -519,6 +519,8 @@ type
     { 주의: 키보드 포커스가 앉은 아이템. nil 이면 <b>탭 줄</b>에 있다(리본에 포커스가 있는 동안).
       hot(마우스)과 <b>따로</b> 둔다 — 마우스가 지나가도 키보드 자리는 움직이지 않아야 한다. }
     FKeyItem: TRibbonItem;
+    { 키보드로 다루는 중인가 — 마우스로 누른 탭에는 포커스 사각을 그리지 않는다(Word 와 같다) }
+    FKeyboardActive: Boolean;
     { ExecuteItem 이 지금 돌리고 있는 항목. 콜백이 그 항목을 지우면 ItemRemoved 가 nil 로 내린다. }
     FExecutingItem: TRibbonItem;
     { 마지막 마우스 자리 — 갤러리 단추처럼 '아이템 안의 어느 조각'을 강조할 때 쓴다. }
@@ -555,6 +557,10 @@ type
       연 쪽에는 FGalleryWindow(떠 있는 판)·FPendingChoice(판에서 고른 칸)가 채워진다. }
     FPopupGallery: TRibbonItem;
     FGalleryHot: Integer;
+    { 판이 넘길 때 맨 위에 보이는 줄 }
+    FGalleryPanelTop: Integer;
+    { 주인 쪽: 지금 펼쳐 둔 갤러리 판(휠을 넘겨준다) }
+    FGalleryPanel: TRibbon;
     FGalleryWindow: TWinControl;
     FPendingChoice: Integer;
     { 키팁으로 지금까지 친 글자(여러 글자 키팁: 'ZC', 'JT'). }
@@ -585,6 +591,9 @@ type
     procedure SyncCaptionQuickAccess;
     procedure RemoveCaptionQuickAccess;
     procedure CaptionQuickAccessClick(ASender: TObject);
+    procedure CaptionCustomizeClick(ASender: TObject);
+    /// <summary>백스테이지가 열리거나 닫혔다 — 제목 표시줄은 남기고 그 위의 빠른 실행 단추는 가린다.</summary>
+    procedure BackstageOpenChange(ASender: TObject);
     procedure SetTabs(AValue: TRibbonTabs);
 
     function  ScF(AValue: Single): Single;
@@ -644,6 +653,9 @@ type
     function  GalleryPanelCell(AChoice: Integer): TRect;
     function  GalleryPanelCellAt(AX, AY: Integer): Integer;
     procedure PaintGalleryPanel;
+    function  GalleryPanelRows: Integer;
+    /// <summary>판을 넘겨 그 칸이 보이게 한다.</summary>
+    procedure ShowGalleryPanelCell(AChoice: Integer);
     /// <summary>펼친 갤러리 판에서 칸을 골랐다 — 판을 닫고 연 쪽이 실행한다.</summary>
     procedure PickGalleryPanelCell(AChoice: Integer);
     /// <summary>
@@ -1125,6 +1137,7 @@ const
   CSPLIT_ARROW_W = 14;    // 작은 split 단추에서 화살표가 차지하는 오른쪽 띠 폭
   CGALLERY_BTN_W = 14;    // 갤러리 오른쪽 ▲▼⌄ 단추 띠 폭
   CGALLERY_SHOWN = 4;     // 갤러리가 한 번에 보여 주는 칸 수
+  CGALLERY_PANEL_ROWS = 5; // 펼친 판이 한 번에 보여 주는 줄 수(넘치면 굴린다)
   CSEP_W = 7;             // 구분선이 차지하는 폭
   CTEXT_PAD = 4;          // 글자 좌우 여백
   CKEYTIP_PAD = 3;        // 키팁 배지 안쪽 여백
@@ -2462,6 +2475,7 @@ begin
   if Assigned(FBackstage) then
   begin
     FBackstage.RemoveFreeNotification(Self);
+    FBackstage.OnOpenChange := nil;
   end;
 
   FBackstage := AValue;
@@ -2469,6 +2483,7 @@ begin
   if Assigned(FBackstage) then
   begin
     FBackstage.FreeNotification(Self);
+    FBackstage.OnOpenChange := BackstageOpenChange;
   end;
 end;
 
@@ -2703,6 +2718,17 @@ begin
       FCaptionQatButtons.Add(LButton);
       FCaptionQatItems.Add(LItem);
     end;
+
+    { 맨 끝의 '사용자 지정' 꺾쇠 — 리본 안의 줄에 있던 그 단추(아이템 자리는 nil) }
+    var LCustomize := TCaptionButtonItem(LHost.CaptionButtons.Add);
+    LCustomize.Align := cbaLeft;
+    LCustomize.IconName := 'chevron-down';
+    LCustomize.Caption := '';
+    LCustomize.AccessibleName := SLang('ribbon.menu.qat.customize');
+    LCustomize.Hint := LCustomize.AccessibleName;
+    LCustomize.OnClick := CaptionCustomizeClick;
+    FCaptionQatButtons.Add(LCustomize);
+    FCaptionQatItems.Add(nil);
   finally
     LHost.CaptionButtons.EndUpdate;
   end;
@@ -2716,9 +2742,43 @@ begin
   end;
 
   var LIndex := FCaptionQatButtons.IndexOf(ASender);
-  if LIndex >= 0 then
+  if (LIndex >= 0) and Assigned(FCaptionQatItems[LIndex]) then
   begin
     ExecuteItem(TRibbonItem(FCaptionQatItems[LIndex]));
+  end;
+end;
+
+procedure TRibbon.CaptionCustomizeClick(ASender: TObject);
+begin
+  ShowQuickAccessMenu;
+end;
+
+procedure TRibbon.BackstageOpenChange(ASender: TObject);
+begin
+  var LHost := CaptionHost;
+
+  if not Assigned(FBackstage) or not Assigned(LHost) or (FBackstage.Parent <> TWinControl(LHost)) then
+  begin
+    Exit;
+  end;
+
+  { Office 의 백스테이지는 창 단추를 남긴다 — 캡션바 아래부터 덮는다 }
+  if FBackstage.Visible and Assigned(LHost.CaptionBar) then
+  begin
+    var LTop := LHost.CaptionBar.BoundsRect.Bottom;
+    FBackstage.SetBounds(0, LTop, LHost.ClientWidth, LHost.ClientHeight - LTop);
+  end;
+
+  { 열려 있는 동안 제목 표시줄의 빠른 실행 단추는 보이지 않는다 }
+  if Assigned(FCaptionQatButtons) then
+  begin
+    for var I := 0 to FCaptionQatButtons.Count - 1 do
+    begin
+      var LButton := TCaptionButtonItem(FCaptionQatButtons[I]);
+      var LItem := TRibbonItem(FCaptionQatItems[I]);
+
+      LButton.Visible := not FBackstage.Visible and (not Assigned(LItem) or LItem.Visible);
+    end;
   end;
 end;
 
@@ -3219,8 +3279,9 @@ begin
 
   var LAvail := Width - Sc(CGROUP_PAD);
 
-  { 2) 넘치면 Office 처럼 <b>오른쪽 그룹부터</b> 줄인다 — 먼저 큰 단추를 보통 크기로 낮추고(압축),
-       그래도 모자라면 오른쪽부터 그룹을 단추 하나로 접는다. 왼쪽(가장 자주 쓰는 그룹)이 끝까지 남는다. }
+  { 2) 넘치면 Word 처럼 <b>오른쪽 그룹부터, 한 그룹을 끝까지</b> 줄인다 — 그 그룹을 압축 → 그림만 → 접힘으로
+       낮춰 보고, 그래도 모자라면 그제서야 그 왼쪽 그룹을 건드린다. 왼쪽(가장 자주 쓰는 그룹)은
+       오른쪽이 모두 접힐 때까지 제 모습을 지킨다. (Word 를 같은 폭으로 놓고 견준 결과다.) }
   for var I := LTab.Groups.Count - 1 downto 0 do
   begin
     if LTotal <= LAvail then
@@ -3233,58 +3294,21 @@ begin
       Continue;
     end;
 
-    var LOld := MeasureGroup(LTab.Groups[I], rgsNormal);
-    var LNew := MeasureGroup(LTab.Groups[I], rgsCompact);
-
-    if LNew < LOld then
+    for var LState := rgsCompact to rgsCollapsed do
     begin
-      LStates[I] := rgsCompact;
-      Dec(LTotal, LOld - LNew);
-    end;
-  end;
+      var LOld := MeasureGroup(LTab.Groups[I], LStates[I]);
+      var LNew := MeasureGroup(LTab.Groups[I], LState);
 
-  { 그다음 오른쪽부터 글자를 떼고 그림만 남긴다 }
-  for var I := LTab.Groups.Count - 1 downto 0 do
-  begin
-    if LTotal <= LAvail then
-    begin
-      Break;
-    end;
+      if LNew < LOld then
+      begin
+        LStates[I] := LState;
+        Dec(LTotal, LOld - LNew);
+      end;
 
-    if not LTab.Groups[I].Visible then
-    begin
-      Continue;
-    end;
-
-    var LOld := MeasureGroup(LTab.Groups[I], LStates[I]);
-    var LNew := MeasureGroup(LTab.Groups[I], rgsSmall);
-
-    if LNew < LOld then
-    begin
-      LStates[I] := rgsSmall;
-      Dec(LTotal, LOld - LNew);
-    end;
-  end;
-
-  for var I := LTab.Groups.Count - 1 downto 0 do
-  begin
-    if LTotal <= LAvail then
-    begin
-      Break;
-    end;
-
-    if not LTab.Groups[I].Visible then
-    begin
-      Continue;
-    end;
-
-    var LOld := MeasureGroup(LTab.Groups[I], LStates[I]);
-    var LNew := MeasureGroup(LTab.Groups[I], rgsCollapsed);
-
-    if LNew < LOld then
-    begin
-      LStates[I] := rgsCollapsed;
-      Dec(LTotal, LOld - LNew);
+      if LTotal <= LAvail then
+      begin
+        Break;
+      end;
     end;
   end;
 
@@ -3662,6 +3686,11 @@ end;
 function TRibbon.HookKey(AKey: Word; ADown, ARepeat: Boolean): Boolean;
 begin
   Result := False;
+
+  if ADown then
+  begin
+    FKeyboardActive := True;
+  end;
 
   { 판·메뉴·백스테이지가 떠 있는 동안은 그쪽이 키를 받는다 }
   if Assigned(FGroupPopup) or (FPopupDepth > 0) or HasActivePopupControl or
@@ -4146,12 +4175,18 @@ begin
     LPanel.Align := alNone;
     LPanel.Font := Font;
 
-    var LLast := LPanel.GalleryPanelCell(AItem.Choices.Count - 1);
+    { 보이는 줄 수만큼의 크기 — 줄이 더 있으면 굴린다(막대 자리만큼 넓힌다) }
+    var LRows := Min(CGALLERY_PANEL_ROWS, LPanel.GalleryPanelRows);
     var LRowEnd := LPanel.GalleryPanelCell(CGALLERY_SHOWN - 1);
-    LPanel.SetBounds(0, 0, LRowEnd.Right + Sc(5), LLast.Bottom + Sc(4));
+    var LLast := LPanel.GalleryPanelCell((LRows - 1) * CGALLERY_SHOWN);
+    var LBarW := if LPanel.GalleryPanelRows > CGALLERY_PANEL_ROWS then Sc(5) else 0;
+
+    LPanel.SetBounds(0, 0, LRowEnd.Right + Sc(5) + LBarW, LLast.Bottom + Sc(4));
+    LPanel.ShowGalleryPanelCell(LPanel.FGalleryHot);
 
     LPopup := TPopupControl.CreatePopup(LPanel);
     FGalleryWindow := LPopup;
+    FGalleryPanel := LPanel;
     FPendingChoice := -1;
 
     var LPt := ClientToScreen(Point(AItem.FBounds.Left, AItem.FBounds.Top));
@@ -4165,6 +4200,7 @@ begin
     end;
   finally
     FGalleryWindow := nil;
+    FGalleryPanel := nil;
     LPanel.FPopupGallery := nil;
     LPanel.FPopupOwner := nil;
     LPanel.Parent := nil;
@@ -4417,6 +4453,12 @@ end;
 
 procedure TRibbon.KeyDown(var AKey: Word; AShift: TShiftState);
 begin
+  if not FKeyboardActive then
+  begin
+    FKeyboardActive := True;
+    Invalidate;
+  end;
+
   { 펼친 갤러리 판 — 화살표로 칸을 옮기고 Enter 로 고른다 }
   if Assigned(FPopupGallery) then
   begin
@@ -4444,6 +4486,7 @@ begin
     if (LNew >= 0) and (LNew < LCount) then
     begin
       FGalleryHot := LNew;
+      ShowGalleryPanelCell(LNew);
       Invalidate;
     end;
 
@@ -4783,6 +4826,13 @@ begin
       end);
 
     var LPt := ClientToScreen(Point(FQatCustomRect.Left, FQatCustomRect.Bottom));
+
+    { 제목 표시줄에 올라가 있으면 리본 안에 그 단추가 없다 — 누른 자리(마우스) 아래에 띄운다 }
+    if FQatCustomRect.IsEmpty then
+    begin
+      GetCursorPos(LPt);
+    end;
+
     PopupMenuAt(LMenu, LPt.X, LPt.Y);
   finally
     LMenu.Free;
@@ -4985,6 +5035,27 @@ begin
     Exit;
   end;
 
+  { 주의: 판이 떠 있어도 휠은 포커스를 쥔 주인에게 온다 — 판으로 넘긴다(탭이 바뀌면 판이 닫힌다). }
+  if Assigned(FGalleryPanel) then
+  begin
+    Exit(FGalleryPanel.DoMouseWheel(AShift, AWheelDelta, AMousePos));
+  end;
+
+  { 펼친 갤러리 판은 휠로 한 줄씩 넘긴다 }
+  if Assigned(FPopupGallery) then
+  begin
+    var LTop := FGalleryPanelTop + (if AWheelDelta < 0 then 1 else -1);
+    LTop := Max(0, Min(LTop, GalleryPanelRows - CGALLERY_PANEL_ROWS));
+
+    if LTop <> FGalleryPanelTop then
+    begin
+      FGalleryPanelTop := LTop;
+      Invalidate;
+    end;
+
+    Exit(True);
+  end;
+
   { 주의: 갤러리 위에서는 휠이 갤러리를 굴린다 — 탭이 바뀌면 보고 있던 목록이 사라진다.
     AMousePos 는 화면 좌표라 클라이언트로 옮겨야 한다. }
   var LPt := ScreenToClient(AMousePos);
@@ -5054,6 +5125,7 @@ begin
 
   { 마우스를 쓰면 키팁은 꺼진다 }
   EndKeyTips;
+  FKeyboardActive := False;
 
   if AButton <> mbLeft then
   begin
@@ -6301,7 +6373,7 @@ begin
   { 애플리케이션 단추 }
   if not FAppRect.IsEmpty then
   begin
-    D2D.FillRect(FAppRect, Theme('accent'));
+    { 지금의 Word 는 '파일'도 다른 탭과 같은 글자 탭이다(색을 채운 단추는 2019 까지의 모양). }
     D2D.SetFont(Font.Name, Font.Size);
 
     var LCap := DisplayApplicationCaption;
@@ -6309,7 +6381,7 @@ begin
     D2D.DrawText(LCap,
       FAppRect.Left + (FAppRect.Width - Round(LTs.cx)) div 2,
       FAppRect.Top + (FAppRect.Height - Round(LTs.cy)) div 2,
-      Theme('button.primary.fg'));
+      Theme('text.secondary'));
 
     PaintKeyTip(FAppRect, FApplicationKeyTip, ktsTabs);
     D2D.SetFont(Font.Name, Font.Size);
@@ -6331,17 +6403,7 @@ begin
 
     if LActive then
     begin
-      { 주의: 활성 탭은 그룹 영역과 '같은 색'으로 칠하고 아래 경계선을 끊는다 —
-        그래야 탭과 본문이 한 장으로 이어져 보인다. 이게 없으면 탭이 본문 위에
-        따로 떠 있는 것처럼 보여 Office 와 확연히 달라진다. }
-      D2D.FillRect(LTab.FTabRect, Theme('bg'));
-      D2D.DrawRoundRectOutline(
-        Rect(LTab.FTabRect.Left, LTab.FTabRect.Top,
-             LTab.FTabRect.Right, LTab.FTabRect.Bottom + Sc(4)),
-        Sc(4), Theme('border.subtle'));
-      D2D.DrawHLine(LTab.FTabRect.Left + 1, LTab.FTabRect.Right - 1,
-        LTab.FTabRect.Bottom - 1, Theme('bg'), 1.0, ScF(2));
-
+      { Word 의 활성 탭은 상자가 아니다 — 글자 아래에 강조색 밑줄만 긋는다(아래에서 글자 폭에 맞춰 그린다). }
       LFg := Theme('text');
     end
     else
@@ -6367,12 +6429,27 @@ begin
     end;
 
     var LTs := D2D.MeasureText(LTab.Caption);
-    D2D.DrawText(LTab.Caption,
-      LTab.FTabRect.Left + (LTab.FTabRect.Width - Round(LTs.cx)) div 2,
-      LTab.FTabRect.Top + (LTab.FTabRect.Height - Round(LTs.cy)) div 2, LFg);
+    var LTextX := LTab.FTabRect.Left + (LTab.FTabRect.Width - Round(LTs.cx)) div 2;
+    var LTextY := LTab.FTabRect.Top + (LTab.FTabRect.Height - Round(LTs.cy)) div 2;
+
+    D2D.DrawText(LTab.Caption, LTextX, LTextY, LFg);
+
+    if LActive then
+    begin
+      var LLineColor := Theme('accent');
+
+      if (LTab.ContextName <> '') and (LTab.ContextColor <> clNone) then
+      begin
+        LLineColor := LTab.ContextColor;
+      end;
+
+      D2D.FillRoundRect(
+        Rect(LTextX, LTab.FTabRect.Bottom - Sc(4), LTextX + Round(LTs.cx), LTab.FTabRect.Bottom - Sc(1)),
+        Sc(1), LLineColor);
+    end;
 
     { 키보드가 탭 줄에 있으면(아이템에 앉지 않았으면) 활성 탭에 포커스 사각을 그린다. }
-    if Focused and not Assigned(FKeyItem) and (I = FActiveTabIndex) then
+    if Focused and FKeyboardActive and not Assigned(FKeyItem) and (I = FActiveTabIndex) then
     begin
       D2D.DrawFocusRect(LTab.FTabRect, Theme('accent'));
     end;
@@ -6699,7 +6776,13 @@ begin
   var LCell := Sc(CGALLERY_CELL);
   var LCellH := Sc(FGroupHeight) - Sc(CGROUP_CAPTION_H) - Sc(12);
   var LCol := AChoice mod CGALLERY_SHOWN;
-  var LRow := AChoice div CGALLERY_SHOWN;
+  var LRow := AChoice div CGALLERY_SHOWN - FGalleryPanelTop;
+
+  { 넘겨져 보이지 않는 줄 }
+  if (LRow < 0) or (LRow >= CGALLERY_PANEL_ROWS) then
+  begin
+    Exit(TRect.Empty);
+  end;
 
   Result := Rect(Sc(3) + LCol * LCell, Sc(3) + LRow * (LCellH + Sc(2)),
     Sc(3) + (LCol + 1) * LCell - Sc(2), Sc(3) + LRow * (LCellH + Sc(2)) + LCellH);
@@ -6723,6 +6806,40 @@ begin
   end;
 end;
 
+function TRibbon.GalleryPanelRows: Integer;
+begin
+  Result := 0;
+
+  if Assigned(FPopupGallery) then
+  begin
+    Result := (FPopupGallery.Choices.Count + CGALLERY_SHOWN - 1) div CGALLERY_SHOWN;
+  end;
+end;
+
+procedure TRibbon.ShowGalleryPanelCell(AChoice: Integer);
+begin
+  var LRow := AChoice div CGALLERY_SHOWN;
+  var LTop := FGalleryPanelTop;
+
+  if LRow < LTop then
+  begin
+    LTop := LRow;
+  end
+  else
+  if LRow >= LTop + CGALLERY_PANEL_ROWS then
+  begin
+    LTop := LRow - CGALLERY_PANEL_ROWS + 1;
+  end;
+
+  LTop := Max(0, Min(LTop, GalleryPanelRows - CGALLERY_PANEL_ROWS));
+
+  if LTop <> FGalleryPanelTop then
+  begin
+    FGalleryPanelTop := LTop;
+    Invalidate;
+  end;
+end;
+
 procedure TRibbon.PaintGalleryPanel;
 begin
   D2D.FillRect(ClientRect, Theme('control.bg'));
@@ -6730,7 +6847,24 @@ begin
 
   for var I := 0 to FPopupGallery.Choices.Count - 1 do
   begin
-    PaintGalleryCell(GalleryPanelCell(I), FPopupGallery, I, I = FGalleryHot);
+    var LCell := GalleryPanelCell(I);
+
+    if not LCell.IsEmpty then
+    begin
+      PaintGalleryCell(LCell, FPopupGallery, I, I = FGalleryHot);
+    end;
+  end;
+
+  { 넘칠 때는 오른쪽 가장자리에 지금 자리를 알리는 가는 막대 }
+  var LRows := GalleryPanelRows;
+
+  if LRows > CGALLERY_PANEL_ROWS then
+  begin
+    var LTrack := Rect(Width - Sc(5), Sc(3), Width - Sc(2), Height - Sc(3));
+    var LThumbH := Max(Sc(12), LTrack.Height * CGALLERY_PANEL_ROWS div LRows);
+    var LThumbY := LTrack.Top + (LTrack.Height - LThumbH) * FGalleryPanelTop div (LRows - CGALLERY_PANEL_ROWS);
+
+    D2D.FillRoundRect(Rect(LTrack.Left, LThumbY, LTrack.Right, LThumbY + LThumbH), Sc(1), Theme('text.secondary'), 0.5);
   end;
 
   D2D.DrawRect(Rect(0, 0, Width - 1, Height - 1), Theme('border'));
@@ -6864,7 +6998,20 @@ begin
     Exit;
   end;
 
-  D2D.FillRect(FGroupAreaRect, Theme('bg'));
+  { 본문은 Word 처럼 탭 줄 바탕 위에 놓인 둥근 판이다. 접힌 그룹의 판은 창 자체가 판이라 가득 채운다. }
+  if Assigned(FPopupGroup) then
+  begin
+    D2D.FillRect(FGroupAreaRect, Theme('bg'));
+  end
+  else
+  begin
+    var LCard := Rect(FGroupAreaRect.Left + Sc(4), FGroupAreaRect.Top,
+      FGroupAreaRect.Right - Sc(4), FGroupAreaRect.Bottom - Sc(3));
+
+    D2D.FillRect(FGroupAreaRect, Theme('bg.secondary'));
+    D2D.FillRoundRect(LCard, Sc(6), Theme('bg'));
+    D2D.DrawRoundRectOutline(LCard, Sc(6), Theme('border.subtle'));
+  end;
 
   for var LGrp in ShownGroups do
   begin
@@ -6902,6 +7049,11 @@ begin
     begin
       for var I := 0 to FCaptionQatButtons.Count - 1 do
       begin
+        if not Assigned(FCaptionQatItems[I]) then
+        begin
+          Continue;
+        end;
+
         var LButton := TCaptionButtonItem(FCaptionQatButtons[I]);
         var LEnabled := TRibbonItem(FCaptionQatItems[I]).DisplayEnabled;
 

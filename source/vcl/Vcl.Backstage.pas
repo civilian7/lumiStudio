@@ -179,6 +179,7 @@ type
     FMenuWidth: Integer;
 
     FOnClose: TNotifyEvent;
+    FOnOpenChange: TNotifyEvent;
     FOnItemClick: TBackstageItemEvent;
 
     { 배치·상호작용 상태. }
@@ -252,6 +253,8 @@ type
     procedure Open;
     /// <summary>백스테이지를 닫는다.</summary>
     procedure Close;
+    /// <summary>열리거나 닫힌 직후 — 이것을 여는 리본이 쓴다(폼 파일에 적히지 않는다).</summary>
+    property OnOpenChange: TNotifyEvent read FOnOpenChange write FOnOpenChange;
     /// <summary>배치를 다시 계산하게 한다.</summary>
     procedure InvalidateLayout;
 
@@ -663,6 +666,11 @@ begin
     end;
   end;
 
+  if Assigned(FOnOpenChange) then
+  begin
+    FOnOpenChange(Self);
+  end;
+
   InvalidateLayout;
 
   { 주의: SetFocus 는 SC 컨트롤에서 조용하다 — 못 받는 상황이면 그냥 넘어간다.
@@ -678,6 +686,11 @@ begin
   end;
 
   Visible := False;
+
+  if Assigned(FOnOpenChange) then
+  begin
+    FOnOpenChange(Self);
+  end;
 
   if Assigned(FOnClose) then
   begin
