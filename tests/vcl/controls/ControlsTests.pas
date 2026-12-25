@@ -6941,20 +6941,40 @@ begin
   end;
 end;
 
-{ Windows closes on the double click although the first click opened the menu: the second click closes the menu,
-  comes to the button, and is the close command (the form is asked) }
+{ Windows closes on the double click although the first click opened the menu: the second press closes the menu,
+  comes to the button, and is the close command (the form is asked).
+  The presses are the window's messages, in the order the mouse sends them (down, up, and the click from the up):
+  called as methods in another order, the second click showed the menu again on a window that was closing, and a
+  press still held down never closed (the window holds the mouse then, and Windows drops WM_SYSCOMMAND) }
 procedure TControlsTests.CaptionBar_IconClosesOnADoubleClick;
 var
   Shown: Integer;
+  Linger: Cardinal;
+  Host: TForm;
+
+  procedure Down(AX: Integer = 5);
+  begin
+    SendMessage(Host.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(AX, 5));
+  end;
+
+  procedure Up(AX: Integer = 5; AY: Integer = 5);
+  begin
+    SendMessage(Host.Handle, WM_LBUTTONUP, 0, MakeLParam(AX, AY));
+  end;
+
 begin
   Application.Unattended := True;
+  { in place of the menu's own loop; Linger: how long the menu stays up before it is closed without a choice }
   SystemMenuPopupHook :=
     function(AWindow: HWND; AMenu: HMENU; const AScreenPos: TPoint): Cardinal
     begin
       Inc(Shown);
+      if Linger > 0 then
+        Sleep(Linger);
+      Linger := 0;
       Result := 0;
     end;
-  var Host := TForm.CreateNew(nil);
+  Host := TForm.CreateNew(nil);
   try
     Host.Position := poDesigned;
     Host.SetBounds(-20000, 0, 600, 300);
@@ -6964,50 +6984,108 @@ begin
     Bar.SetBounds(0, 0, 600, 34);
     Host.Show;
     PaintsIn(200);
-    var Icon := TCaptionBarButtonAccess(Bar.BtnMenu);
     Shown := 0;
+    Linger := 0;
     FCloseAsked := 0;
+    var LaterThanADoubleClick := GetDoubleClickTime + 100;
 
-    { the first click: the menu, closed again by the second press (here at once) }
-    Icon.MouseDown(mbLeft, [], 5, 5);
-    Icon.MouseUp(mbLeft, [], 5, 5);
-    Icon.Click;
+    { the first click: the menu, closed again (here at once) }
+    Down;
+    Up;
     PaintsIn(50);
     Chk.AreEqual(1, Shown, 'the first click shows the menu');
     Chk.AreEqual(0, FCloseAsked, 'and closes nothing');
 
     { the second, at the same place within the double click time }
-    Icon.MouseDown(mbLeft, [], 6, 5);
-    Icon.Click;
-    Icon.MouseUp(mbLeft, [], 6, 5);
+    Down(6);
+    Chk.IsTrue(GetCapture <> Host.Handle, 'the window does not hold the mouse: it would not hear the close command');
+    Up(6);
     PaintsIn(100);
     Chk.AreEqual(1, FCloseAsked, 'the double click asks the form to close, once');
     Chk.AreEqual(1, Shown, 'and does not show the menu again');
     Chk.IsTrue(Host.Visible, 'the form refused: still there');
 
     { a third press is a first one again }
-    Icon.MouseDown(mbLeft, [], 6, 5);
-    Icon.MouseUp(mbLeft, [], 6, 5);
-    Icon.Click;
+    Down(6);
+    Up(6);
     PaintsIn(50);
     Chk.AreEqual(2, Shown, 'a click after the double click');
     Chk.AreEqual(1, FCloseAsked);
 
-    { the press that closed the menu, elsewhere on the button (no double click): the menu stays closed }
-    Icon.MouseDown(mbLeft, [], 30, 30);
-    Icon.Click;
-    Icon.MouseUp(mbLeft, [], 30, 30);
+    { it closes on the second press, not on its release }
+    Sleep(LaterThanADoubleClick);
+    Down;
+    Up;
     PaintsIn(50);
-    Chk.AreEqual(2, Shown, 'pressing the icon closes its menu');
-    Chk.AreEqual(1, FCloseAsked);
+    Chk.AreEqual(3, Shown);
+    Down;
+    PaintsIn(100);
+    Chk.AreEqual(2, FCloseAsked, 'asked while the button is still down');
+    Up;
+    PaintsIn(100);
+    Chk.AreEqual(3, Shown, 'the release shows no menu');
+    Chk.AreEqual(2, FCloseAsked);
+
+    { both presses before the menu of the first came up: the close only }
+    Sleep(LaterThanADoubleClick);
+    Down;
+    Up;
+    Down;
+    Up;
+    PaintsIn(100);
+    Chk.AreEqual(3, FCloseAsked, 'two presses in a row close');
+    Chk.AreEqual(3, Shown, 'and the menu of the first does not come up after it');
+
+    { the second press as Windows' own double click message }
+    Sleep(LaterThanADoubleClick);
+    Down;
+    Up;
+    PaintsIn(50);
+    Chk.AreEqual(4, Shown);
+    SendMessage(Host.Handle, WM_LBUTTONDBLCLK, MK_LBUTTON, MakeLParam(5, 5));
+    Up;
+    PaintsIn(100);
+    Chk.AreEqual(4, FCloseAsked, 'WM_LBUTTONDBLCLK closes');
+    Chk.AreEqual(4, Shown);
+
+    { the press that closed the menu, later than a double click: the menu stays closed }
+    Sleep(LaterThanADoubleClick);
+    Linger := LaterThanADoubleClick;
+    Down;
+    Up;
+    PaintsIn(50);
+    Chk.AreEqual(5, Shown, 'the menu, up for longer than a double click');
+    Down;
+    Up;
+    PaintsIn(50);
+    Chk.AreEqual(5, Shown, 'pressing the icon closes its menu');
+    Chk.AreEqual(4, FCloseAsked);
 
     { later it is a click as any other }
-    Sleep(GetDoubleClickTime + 100);
-    Icon.MouseDown(mbLeft, [], 30, 30);
-    Icon.Click;
-    Icon.MouseUp(mbLeft, [], 30, 30);
+    Sleep(LaterThanADoubleClick);
+    Down;
+    Up;
     PaintsIn(50);
-    Chk.AreEqual(3, Shown, 'a click later');
+    Chk.AreEqual(6, Shown, 'a click later');
+
+    { a second press let go elsewhere leaves nothing behind: UI Automation's Invoke shows the menu }
+    Down;
+    Up(300, 200);
+    PaintsIn(100);
+    Chk.AreEqual(5, FCloseAsked, 'asked although let go elsewhere');
+    Chk.AreEqual(6, Shown, 'and no menu');
+    (Bar.BtnMenu as IAccessibleControl).UIAInvoke;
+    PaintsIn(50);
+    Chk.AreEqual(7, Shown, 'Invoke after a press let go elsewhere');
+
+    { a form hidden before the menu came up (closing) gets none }
+    Sleep(LaterThanADoubleClick);
+    Down;
+    Up;
+    Host.Hide;
+    PaintsIn(100);
+    Chk.AreEqual(7, Shown, 'no menu on a hidden form');
+    Chk.AreEqual(5, FCloseAsked, 'nor a close');
   finally
     Host.Free;
     SystemMenuPopupHook := nil;

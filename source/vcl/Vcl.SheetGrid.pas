@@ -21,7 +21,6 @@ uses
   Vcl.Graphics,
   Vcl.Direct2D,
   Vcl.Themes,
-  Vcl.Panel,
   Vcl.Memo,
   Vcl.Grid,
   Data.Sheet.Types,
@@ -99,8 +98,6 @@ type
     FClipSequence: Cardinal;
 
     FMode: TSheetEditMode;
-    { clips the wide margin of the input, so that its text stands where that of the cell does }
-    FEditorBox: TPanel;
     FEditor: TSheetInput;
     FBar: TSheetInput;
     FEditSheet: TSheet;
@@ -2906,12 +2903,11 @@ begin
     Exit;
   if FEditor = nil then
   begin
-    FEditorBox := TPanel.Create(Self);
-    FEditorBox.Visible := False;
-    FEditorBox.Caption := '';
-    FEditorBox.Parent := Self;
     FEditor := TSheetInput.Create(Self);
-    FEditor.Parent := FEditorBox;
+    FEditor.Visible := False;
+    FEditor.Parent := Self;
+    { its text stands where that of the cell does }
+    FEditor.ContentPadding.SetBounds(2, 1, 2, 1);
     FEditor.Grid := Self;
     FEditor.ScrollBars := ssNone;
     FEditor.Border.Visible := False;
@@ -2939,7 +2935,7 @@ begin
   end;
   ShowCell(FActiveRow, FActiveCol);
   PlaceEditor;
-  FEditorBox.Visible := True;
+  FEditor.Visible := True;
   if AFocusBar and (FBar <> nil) then
   begin
     if not FBar.Focused then
@@ -2959,7 +2955,7 @@ begin
     Exit;
   if FEditSheet <> FSheet then
   begin
-    FEditorBox.Visible := False;
+    FEditor.Visible := False;
     Exit;
   end;
   var Merge := FSheet.MergeAt(FActiveRow, FActiveCol);
@@ -2980,9 +2976,8 @@ begin
     Bounds.Bottom := Max(Bounds.Bottom, Min(DataBottomEdge, Bounds.Top + Count * (D2D.TextHeight('Wg') + 2) + Scaled(4)));
   end;
   { a cell that has been scrolled away takes it along }
-  FEditorBox.SetBounds(Bounds.Left + 1, Bounds.Top + 1, Max(8, Bounds.Width - 2), Max(8, Bounds.Height - 2));
-  FEditor.SetBounds(-Scaled(6), -Scaled(3), FEditorBox.Width + Scaled(12), FEditorBox.Height + Scaled(6));
-  FEditorBox.Visible := True;
+  FEditor.SetBounds(Bounds.Left + 1, Bounds.Top + 1, Max(8, Bounds.Width - 2), Max(8, Bounds.Height - 2));
+  FEditor.Visible := True;
 end;
 
 procedure TSheetGrid.CloseEditor;
@@ -2997,7 +2992,7 @@ begin
     if HadFocus and CanFocus then
       SetFocus;
     if FEditor <> nil then
-      FEditorBox.Visible := False;
+      FEditor.Visible := False;
   finally
     FIsClosing := False;
   end;
