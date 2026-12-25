@@ -135,7 +135,9 @@ type
     function GetShowBarTip: Boolean;
     procedure SetShowBarTip(AValue: Boolean);
     function GetShowTodayBar: Boolean;
+    function GetShowTodayVolume: Boolean;
     procedure SetShowTodayBar(AValue: Boolean);
+    procedure SetShowTodayVolume(AValue: Boolean);
     function GetShowExtremes: Boolean;
     procedure SetShowExtremes(AValue: Boolean);
     function GetShowVolumeProfile: Boolean;
@@ -372,6 +374,9 @@ type
     /// <remarks>주의: 일봉 이상, 렌코·삼선전환·카기·점수도에서는 그려지지 않는다. 값축의 범위가 오늘의 고가와 저가를 담도록 넓어진다.
     ///   체결 효과(ShowTickEffect)는 이 봉의 몸통 위아래에서 뜬다.</remarks>
     property ShowTodayBar: Boolean read GetShowTodayBar write SetShowTodayBar default False;
+    /// <summary>오늘의 봉 왼쪽에 봉마다의 거래량을, 거래량 영역에 매도와 매수의 비율을 곁들일지(기본 켬).</summary>
+    /// <remarks>주의: 매도와 매수는 봉의 방향으로 어림한 것이다. ShowTodayBar 가 켜져 있을 때만 보인다.</remarks>
+    property ShowTodayVolume: Boolean read GetShowTodayVolume write SetShowTodayVolume default True;
     /// <summary>현재가 꼬리표 옆에 등락률을 적을지(기본 끔). 하루 안의 봉이면 앞 날의 마지막 종가에, 아니면 앞 봉의 종가에
     ///   견준다. 오른 날은 꼬리표 아래, 내린 날은 위에 놓인다.</summary>
     property ShowLastChange: Boolean read GetShowLastChange write SetShowLastChange default False;
@@ -1849,6 +1854,17 @@ begin
   Result := FScene.ShowTodayBar;
 end;
 
+function TStockChart.GetShowTodayVolume: Boolean;
+begin
+  Result := FScene.ShowTodayVolume;
+end;
+
+procedure TStockChart.SetShowTodayVolume(AValue: Boolean);
+begin
+  FScene.ShowTodayVolume := AValue;
+  Changed;
+end;
+
 procedure TStockChart.SetShowTodayBar(AValue: Boolean);
 begin
   FScene.ShowTodayBar := AValue;
@@ -2313,6 +2329,7 @@ initialization
   TObjectJson.RegisterAlias(TStockChart, 'volume', 'ShowVolume');
   TObjectJson.RegisterAlias(TStockChart, 'extremes', 'ShowExtremes');
   TObjectJson.RegisterAlias(TStockChart, 'todayBar', 'ShowTodayBar');
+  TObjectJson.RegisterAlias(TStockChart, 'todayVolume', 'ShowTodayVolume');
   TObjectJson.RegisterAlias(TStockChart, 'lastChange', 'ShowLastChange');
   TObjectJson.RegisterAlias(TStockChart, 'autoLevels', 'ShowAutoLevels');
   TObjectJson.RegisterAlias(TStockChart, 'autoTrends', 'ShowAutoTrends');

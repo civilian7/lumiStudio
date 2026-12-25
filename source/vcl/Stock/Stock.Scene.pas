@@ -69,6 +69,8 @@ type
   /// <summary>오늘 하루를 봉 하나로 본 것 — 마지막 봉과 같은 날의 봉들을 합친다.</summary>
   TStockTodayBar = record
     Open, High, Low, Close, Volume: Double;
+    /// <summary>Volume 가운데 산 쪽으로 어림한 것: 종가가 시가 이상인 봉의 거래량. 체결마다의 방향이 아니다.</summary>
+    BuyVolume: Double;
     /// <summary>고가와 저가가 처음 나온 봉의 시각(yyyymmddhhnnss).</summary>
     HighTime, LowTime: Int64;
     /// <summary>마지막 봉 바로 앞 봉의 종가. 앞에 봉이 없으면 NaN.</summary>
@@ -197,6 +199,7 @@ type
     FPriceLines: TArray<TStockPriceLine>;
     FTickEffects: TArray<TStockTickEffect>;
     FShowTodayBar: Boolean;
+    FShowTodayVolume: Boolean;
     FUpperLimit, FLowerLimit: Double;
     FShowLimitGauge: Boolean;
     FAsks, FBids: TStockBookLevels;
@@ -263,6 +266,7 @@ type
     function MaskAt(APane: Integer): string;
     function BarAt(AIndex: Integer): TStockBar;
     procedure PaintTodayBar(const ACanvas: TCanvasBase; const AMap: TStockMap);
+    procedure PaintTodaySides(const ACanvas: TCanvasBase);
     procedure PaintOrderBook(const ACanvas: TCanvasBase; const AMap: TStockMap);
     procedure PaintBarTip(const ACanvas: TCanvasBase);
     procedure PaintHighlights(const ACanvas: TCanvasBase; const AMap: TStockMap; ANow: Int64);
@@ -319,6 +323,15 @@ type
     ///   값과 그 값이 처음 나온 시각을 적고, 앞 봉의 종가에서 지금 값까지는 진한 색으로 덧칠한다.</summary>
     /// <remarks>주의: 값축의 범위가 오늘의 고가와 저가를 담도록 넓어진다.</remarks>
     property ShowTodayBar: Boolean read FShowTodayBar write FShowTodayBar;
+    /// <summary>오늘의 봉 왼쪽에 놓이는 봉마다의 거래량. 아래가 그날의 첫 봉, 위가 마지막 봉이고, 가장 많은 봉이 띠의 왼쪽 끝까지
+    ///   닿는다. 한 줄(1px)에 여러 봉이 겹치면 가장 많은 것을 쓴다. 그리지 않으면 nil.</summary>
+    function TodayVolumeRows: TArray<TRectF>;
+    /// <summary>거래량 영역에서 오늘의 파는 쪽(위)과 사는 쪽(아래)의 막대. 그리지 않으면 False.</summary>
+    /// <remarks>두 쪽은 봉의 방향으로 어림한 것이다(TStockTodayBar.BuyVolume).</remarks>
+    function TodaySidePlaces(out ASell, ABuy: TRectF): Boolean;
+    /// <summary>오늘의 봉에 거래량을 곁들일지(기본 켬): 봉 왼쪽에는 봉마다의 거래량, 거래량 영역에는 매도와 매수의 비율.</summary>
+    /// <remarks>주의: ShowTodayBar 가 켜져 있을 때만 보인다.</remarks>
+    property ShowTodayVolume: Boolean read FShowTodayVolume write FShowTodayVolume;
     /// <summary>마지막 값이 견주는 값: 하루 안의 봉이면 앞 날의 마지막 종가, 아니면 앞 봉의 종가. 앞에 봉이 없으면 NaN.</summary>
     function LastBase: Double;
     /// <summary>십자선이 봉 위에 있을 때의 그 봉의 번호(그리는 봉). 봉의 고가와 저가 사이(위아래 4px 더)가 아니면 -1.</summary>
@@ -643,6 +656,7 @@ begin
   FBarStyle := TStockBarStyle.Default;
   FFrameCount := 1;
   FShowVolume := True;
+  FShowTodayVolume := True;
   FProfileRows := 24;
   FFontSize := 9;
   FVisible := EMPTY_BARS;
@@ -4061,6 +4075,10 @@ begin
     end;
 
     AToday.Volume := AToday.Volume + LBar.Volume;
+    if LBar.Close >= LBar.Open then
+    begin
+      AToday.BuyVolume := AToday.BuyVolume + LBar.Volume;
+    end;
   end;
 
   AToday.PreviousClose := if LLast > 0 then FShown[LLast - 1].Close else NaN;
@@ -4100,6 +4118,126 @@ begin
   ASlot := TRectF.Create(LPlot.Right - LWidth, LPlot.Top, LPlot.Right, LPlot.Bottom);
   ACenter := LPlot.Right - LBook - LBody - LBody div 2;
   Result := True;
+end;
+
+function TStockScene.TodayVolumeRows: TArray<TRectF>;
+begin
+  Result := nil;
+  var LSlot: TRectF;
+  var LCenter, LBodyWidth: Single;
+  var LToday: TStockTodayBar;
+  if not FShowTodayVolume or not TodayBarPlace(LSlot, LCenter, LBodyWidth) or not TodayBar(LToday) then
+  begin
+    Exit;
+  end;
+
+  var LMost: Double := 0;
+  for var I := LToday.FirstIndex to LToday.LastIndex do
+  begin
+    if FShown[I].Volume > LMost then
+    begin
+      LMost := FShown[I].Volume;
+    end;
+  end;
+
+  var LMap := FPanes[0].Map;
+  var LTop := Round(LMap.Y(LToday.High));
+  var LRows := Round(LMap.Y(LToday.Low)) - LTop;
+  var LRight := LCenter - Trunc(LBodyWidth) div 2 - 1;
+  var LRoom := LRight - LSlot.Left;
+  if (LMost <= 0) or (LRows < 1) or (LRoom < 1) then
+  begin
+    Exit;
+  end;
+
+  // 줄마다 그 줄에 드는 봉들 가운데 가장 많은 것
+  var LCount := LToday.LastIndex - LToday.FirstIndex + 1;
+  for var I := 0 to LRows - 1 do
+  begin
+    var LFrom := Int64(I) * LCount div LRows;
+    var LTo := Max(LFrom, Int64(I + 1) * LCount div LRows - 1);
+    var LVolume: Double := 0;
+    for var J := LFrom to LTo do
+    begin
+      if FShown[LToday.FirstIndex + J].Volume > LVolume then
+      begin
+        LVolume := FShown[LToday.FirstIndex + J].Volume;
+      end;
+    end;
+
+    if LVolume > 0 then
+    begin
+      var LBottom := LTop + LRows - I;
+      Result := Result + [TRectF.Create(LRight - Max(1, Round(LVolume / LMost * LRoom)), LBottom - 1, LRight, LBottom)];
+    end;
+  end;
+end;
+
+function TStockScene.TodaySidePlaces(out ASell, ABuy: TRectF): Boolean;
+const
+  { 위의 글 한 줄의 자리와, 두 막대가 보일 만한 높이 }
+  HEAD = 18;
+  SHORTEST = 12;
+begin
+  ASell := TRectF.Empty;
+  ABuy := TRectF.Empty;
+  var LSlot: TRectF;
+  var LCenter, LBodyWidth: Single;
+  var LToday: TStockTodayBar;
+  if not FShowTodayVolume or not TodayBarPlace(LSlot, LCenter, LBodyWidth) or not TodayBar(LToday) or
+    not (LToday.Volume > 0) then
+  begin
+    Exit(False);
+  end;
+
+  for var LPane in FPanes do
+  begin
+    if LPane.Id <> VOLUME_PANE then
+    begin
+      Continue;
+    end;
+
+    var LPlot := LPane.Map.Plot;
+    var LTop := LPlot.Top + HEAD;
+    if LPlot.Bottom - LTop < SHORTEST then
+    begin
+      Exit(False);
+    end;
+
+    var LLeft := LCenter - Trunc(LBodyWidth) div 2;
+    var LSplit := LTop + Round((LToday.Volume - LToday.BuyVolume) / LToday.Volume * (LPlot.Bottom - LTop));
+    ASell := TRectF.Create(LLeft, LTop, LLeft + LBodyWidth, LSplit);
+    ABuy := TRectF.Create(LLeft, LSplit, LLeft + LBodyWidth, LPlot.Bottom);
+    Exit(True);
+  end;
+
+  Result := False;
+end;
+
+procedure TStockScene.PaintTodaySides(const ACanvas: TCanvasBase);
+begin
+  var LSell, LBuy: TRectF;
+  var LSlot: TRectF;
+  var LCenter, LBodyWidth: Single;
+  var LToday: TStockTodayBar;
+  if not TodaySidePlaces(LSell, LBuy) or not TodayBarPlace(LSlot, LCenter, LBodyWidth) or not TodayBar(LToday) then
+  begin
+    Exit;
+  end;
+
+  // 띠 아래의 거래량은 흐리게
+  ACanvas.FillRect(TRectF.Create(LSlot.Left, LSell.Top - 18, LSlot.Right, LBuy.Bottom), Ink(FColors.Background, 0.8));
+  ACanvas.FillRect(LSell, Ink(FColors.DownColor));
+  ACanvas.FillRect(LBuy, Ink(FColors.UpColor));
+
+  // 매도 : 매수
+  var LPart := Round((LToday.Volume - LToday.BuyVolume) / LToday.Volume * 100);
+  var LText := Format('%s (%d:%d)', [ShortVolume(LToday.Volume), LPart, 100 - LPart]);
+  ACanvas.SetFont(FColors.FontName, FFontSize);
+  var LSize := ACanvas.MeasureText(LText);
+  var LLeft := LSlot.Right - 3 - LSize.Width;
+  ACanvas.FillRect(TRectF.Create(LLeft - 2, LSell.Top - 17, LSlot.Right, LSell.Top - 1), Ink(FColors.Background, 0.7));
+  ACanvas.DrawText(LText, LLeft, LSell.Top - 9 - LSize.Height / 2, Ink(FColors.TextColor));
 end;
 
 /// 같은 색조에서 채도를 끝까지 올리고 밝기를 낮춘 색: 검정과 섞으면 탁해진다
@@ -4179,6 +4317,11 @@ begin
 
   // 띠 아래의 봉은 흐리게
   ACanvas.FillRect(LSlot, Ink(FColors.Background, 0.8));
+  for var LRow in TodayVolumeRows do
+  begin
+    ACanvas.FillRect(LRow, Ink(FColors.TextColor, 0.25));
+  end;
+
   var LOpenY := Round(AMap.Y(LToday.Open));
   var LCloseY := Round(AMap.Y(LToday.Close));
   var LHighY := Round(AMap.Y(LToday.High));
@@ -4623,6 +4766,10 @@ begin
         begin
           PaintExtremes(ACanvas, LPane.Map);
         end;
+      end
+      else if LPane.Id = VOLUME_PANE then
+      begin
+        PaintTodaySides(ACanvas);
       end;
 
       // 십자선이 켜져 있으면 값이 십자선을 따라다닌다: RenderOver 가 그린다
@@ -4776,6 +4923,11 @@ begin
       LJson.B['todayBar'] := True;
     end;
 
+    if not FShowTodayVolume then
+    begin
+      LJson.B['todayVolume'] := False;
+    end;
+
     if FShowLastChange then
     begin
       LJson.B['lastChange'] := True;
@@ -4867,6 +5019,7 @@ begin
     FShowMinimap := LJson.B['minimap'];
     FShowExtremes := LJson.B['extremes'];
     FShowTodayBar := LJson.B['todayBar'];
+    FShowTodayVolume := not LJson.Contains('todayVolume') or LJson.B['todayVolume'];
     FShowLastChange := LJson.B['lastChange'];
     FShowAutoLevels := LJson.B['autoLevels'];
     FShowAutoTrends := LJson.B['autoTrends'];
