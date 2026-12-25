@@ -767,6 +767,14 @@ type
   TReportDocument = class(TReportElement)
   private
     FTitle: string;
+    FAuthor: string;
+    FCompany: string;
+    FDescription: string;
+    FKeywords: string;
+    FCreated: string;
+    FModified: string;
+    FGenerator: string;
+    FRevision: Integer;
     FPaper: string;
     FPaperWidth: Double;
     FPaperHeight: Double;
@@ -803,8 +811,14 @@ type
     { a template with errors raises EReportTemplate and names them, unless AIssues takes them }
     procedure LoadFromText(const AText: string; AIssues: TReportIssues = nil);
     procedure LoadFromFile(const AFileName: string; AIssues: TReportIssues = nil);
+    { the JSON form: what the designer keeps as a step and a form's Template holds }
     function ToText: string;
+    { the XML document: the form of a template's file (Reporting.Xml) }
+    function ToXml: string;
+    { as an XML document; as JSON when the file's name ends in .json }
     procedure SaveToFile(const AFileName: string);
+    { before a save: Modified is now, Created too when it is empty, the revision one more, the generator as given }
+    procedure Stamp(const AGenerator: string);
     { names, expressions, styles, places on the paper. With data, the fields too }
     procedure Validate(AIssues: TReportIssues; AData: TReportData = nil);
     { the paper as it lies, millimetres }
@@ -839,7 +853,17 @@ type
     { where an image's file name starts }
     property BaseFolder: string read FBaseFolder write FBaseFolder;
   published
+    { The meta information: "meta" in the XML document. Created and Modified are moments as ISO 8601 has them
+      (2026-12-25T09:30:00+09:00); Generator the program that wrote the file; Revision how many times it was saved }
     property Title: string read FTitle write FTitle;
+    property Author: string read FAuthor write FAuthor;
+    property Company: string read FCompany write FCompany;
+    property Description: string read FDescription write FDescription;
+    property Keywords: string read FKeywords write FKeywords;
+    property Created: string read FCreated write FCreated;
+    property Modified: string read FModified write FModified;
+    property Generator: string read FGenerator write FGenerator;
+    property Revision: Integer read FRevision write FRevision default 0;
     { A3 A4 A5 B4 B5 Letter Legal, or custom with the two below }
     property Paper: string read FPaper write FPaper;
     property PaperWidth: Double read FPaperWidth write FPaperWidth;
@@ -883,6 +907,10 @@ var
   { nil: Reporting.Sources is not in the program, and a template with queries does not run there }
   ReportSourceLoad: TReportSourceLoad;
 
+{ The XSD of a template's XML document, made from the classes: every element, its attributes with their types and
+  the values an enumeration takes. What a template's file is checked against }
+function ReportXmlSchema: string;
+
 { the template's queries into AData; nothing for a template without them }
 procedure LoadReportSources(ADocument: TReportDocument; AData: TReportData; AParameters: TDictionary<string, Variant>;
   const AOnly: TArray<string> = nil);
@@ -905,6 +933,8 @@ uses
   System.Variants,
   System.Math,
   System.IOUtils,
+  System.DateUtils,
+  Reporting.Xml,
   Reporting.Expressions;
 {$ENDREGION}
 
@@ -1030,25 +1060,37 @@ function SetFromJson(AElement: TPersistent; AProperty: PPropInfo; AItem: PJsonDa
 begin
   Result := True;
   case AProperty.PropType^.Kind of
+    { a number and a truth may come as their text: an XML attribute is one }
     tkFloat:
       begin
-        if not (AItem.Typ in [jdtInt, jdtLong, jdtULong, jdtFloat]) then
+        var Number: Double;
+        if AItem.Typ in [jdtInt, jdtLong, jdtULong, jdtFloat] then
+          Number := AItem.FloatValue
+        else if (AItem.Typ <> jdtString) or not TryStrToFloat(Trim(AItem.Value), Number, TFormatSettings.Invariant) then
           Exit(False);
-        SetFloatProp(AElement, AProperty, AItem.FloatValue);
+        SetFloatProp(AElement, AProperty, Number);
       end;
 
     tkInteger:
       begin
-        if AItem.Typ <> jdtInt then
+        var Whole: Integer;
+        if AItem.Typ = jdtInt then
+          Whole := AItem.IntValue
+        else if (AItem.Typ <> jdtString) or not TryStrToInt(Trim(AItem.Value), Whole) then
           Exit(False);
-        SetOrdProp(AElement, AProperty, AItem.IntValue);
+        SetOrdProp(AElement, AProperty, Whole);
       end;
 
     tkBool:
       begin
-        if AItem.Typ <> jdtBool then
+        var Truth: Boolean;
+        if AItem.Typ = jdtBool then
+          Truth := AItem.BoolValue
+        else if (AItem.Typ = jdtString) and (SameText(AItem.Value, 'true') or SameText(AItem.Value, 'false')) then
+          Truth := SameText(AItem.Value, 'true')
+        else
           Exit(False);
-        SetOrdProp(AElement, AProperty, Ord(AItem.BoolValue));
+        SetOrdProp(AElement, AProperty, Ord(Truth));
       end;
 
     tkEnumeration:
@@ -1063,12 +1105,18 @@ begin
       begin
         var Bits := 0;
         var ElementType: PTypeInfo := GetTypeData(AProperty.PropType).CompType;
-        if AItem.Typ = jdtString then
+        if (AItem.Typ = jdtString) and SameText(AItem.Value, 'all') then
+          Bits := (1 shl (GetTypeData(ElementType).MaxValue + 1)) - 1
+        else if AItem.Typ = jdtString then
         begin
-          { "all" }
-          if not SameText(AItem.Value, 'all') then
-            Exit(False);
-          Bits := (1 shl (GetTypeData(ElementType).MaxValue + 1)) - 1;
+          { "left top": the members with spaces or commas between, as an XML attribute has them }
+          for var Member in AItem.Value.Split([' ', ','], TStringSplitOptions.ExcludeEmpty) do
+          begin
+            var Ordinal := TextToEnum(ElementType, Member);
+            if Ordinal < 0 then
+              Exit(False);
+            Bits := Bits or (1 shl Ordinal);
+          end;
         end
         else if AItem.Typ = jdtArray then
         begin
@@ -2680,7 +2728,12 @@ procedure TReportDocument.LoadFromText(const AText: string; AIssues: TReportIssu
 begin
   var Issues := if AIssues <> nil then AIssues else TReportIssues.Create;
   try
-    var Root := TJsonBaseObject.Parse(AText);
+    { an XML document, or the same in JSON }
+    var Root: TJsonBaseObject;
+    if IsReportXml(AText) then
+      Root := ReportXmlToJson(AText)
+    else
+      Root := TJsonBaseObject.Parse(AText);
     try
       if Root is TJsonObject then
         LoadFromJson(TJsonObject(Root), '', Issues)
@@ -2715,12 +2768,42 @@ begin
   end;
 end;
 
+function TReportDocument.ToXml: string;
+begin
+  var Root := TJsonObject.Create;
+  try
+    SaveToJson(Root);
+    Result := ReportJsonToXml(Root);
+  finally
+    Root.Free;
+  end;
+end;
+
+{ now as ISO 8601 has it, with the distance to UTC: 2026-12-25T09:30:00+09:00 }
+function MomentText: string;
+begin
+  var Now := TDateTime.Now;
+  var Minutes := Round(TTimeZone.Local.GetUtcOffset(Now).TotalMinutes);
+  Result := FormatDateTime('yyyy"-"mm"-"dd"T"hh":"nn":"ss', Now) + (if Minutes < 0 then '-' else '+') +
+    SysUtils.Format('%.2d:%.2d', [Abs(Minutes) div 60, Abs(Minutes) mod 60]);
+end;
+
+procedure TReportDocument.Stamp(const AGenerator: string);
+begin
+  FModified := MomentText;
+  if FCreated = '' then
+    FCreated := FModified;
+  Inc(FRevision);
+  if AGenerator <> '' then
+    FGenerator := AGenerator;
+end;
+
 procedure TReportDocument.SaveToFile(const AFileName: string);
 begin
   { no byte order mark: git and other tools read it as plain UTF-8 }
   var Encoding := TUTF8Encoding.Create(False);
   try
-    TFile.WriteAllText(AFileName, ToText, Encoding);
+    TFile.WriteAllText(AFileName, if SameText(ExtractFileExt(AFileName), '.json') then ToText else ToXml, Encoding);
   finally
     Encoding.Free;
   end;
@@ -3272,6 +3355,183 @@ begin
 
   CheckBands(FBands, '', AData, AIssues);
 end;
+
+{$REGION 'schema'}
+function ReportXmlSchema: string;
+var
+  Lines: TStringList;
+  { the enumerations met, to be written once each after the elements }
+  Enums: TList<PTypeInfo>;
+
+  function EnumTypeName(AType: PTypeInfo): string;
+  begin
+    { TReportHorzAlign -> horzAlign }
+    var Plain := string(AType.Name);
+    if Plain.StartsWith('TReport') then
+      Plain := Copy(Plain, 8, MaxInt)
+    else if Plain.StartsWith('T') then
+      Plain := Copy(Plain, 2, MaxInt);
+    Result := CamelCase(Plain);
+    if not Enums.Contains(AType) then
+      Enums.Add(AType);
+  end;
+
+  { the attributes and the children of lines that the classes' properties give, each name once }
+  procedure Properties(const AClasses: array of TClass; const ASkip: array of string; AAttributes, AChildren: TStrings);
+  begin
+    for var Each in AClasses do
+    begin
+      var List: PPropList;
+      var Count := GetPropList(PTypeInfo(Each.ClassInfo), List);
+      try
+        for var I := 0 to Count - 1 do
+        begin
+          var Prop := List[I];
+          var Key := CamelCase(string(Prop.Name));
+          var Skipped := Prop.SetProc = nil;
+          for var Name in ASkip do
+            Skipped := Skipped or (Name = Key);
+          if Skipped or (AAttributes.IndexOfName(Key) >= 0) or (AChildren.IndexOf(Key) >= 0) then
+            Continue;
+
+          case Prop.PropType^.Kind of
+            tkFloat: AAttributes.Add(Key + '=xs:decimal');
+            tkInteger: AAttributes.Add(Key + '=xs:integer');
+            tkBool: AAttributes.Add(Key + '=xs:boolean');
+            tkEnumeration: AAttributes.Add(Key + '=' + EnumTypeName(Prop.PropType));
+            tkClass: AChildren.Add(Key);
+          else
+            AAttributes.Add(Key + '=xs:string');
+          end;
+        end;
+      finally
+        FreeMem(List);
+      end;
+    end;
+  end;
+
+  { a complex type: AMore are attributes besides the properties' ("name=type"), ALists the lists of elements
+    ("plural=typeOfEach"), AParts single elements ("name=type") }
+  procedure ElementType(const ATypeName, ANote: string; const AClasses: array of TClass;
+    const ASkip, AMore, ALists, AParts: array of string);
+  begin
+    var Attributes := TStringList.Create;
+    var Children := TStringList.Create;
+    try
+      Properties(AClasses, ASkip, Attributes, Children);
+      for var Extra in AMore do
+        Attributes.Add(Extra);
+
+      Lines.Add(SysUtils.Format('  <xs:complexType name="%s">', [ATypeName]));
+      Lines.Add(SysUtils.Format('    <xs:annotation><xs:documentation>%s</xs:documentation></xs:annotation>', [ANote]));
+      if Children.Count + Length(ALists) + Length(AParts) > 0 then
+      begin
+        { in any order, each once at most }
+        Lines.Add('    <xs:all>');
+        for var Part in AParts do
+          Lines.Add(SysUtils.Format('      <xs:element name="%s" type="%s" minOccurs="0"/>',
+            [Part.Split(['='])[0], Part.Split(['='])[1]]));
+        for var List in ALists do
+        begin
+          var Plural := List.Split(['='])[0];
+          { parameters -> parameter, queries -> query }
+          var Singular := if Plural = 'queries' then 'query' else Copy(Plural, 1, Length(Plural) - 1);
+          Lines.Add(SysUtils.Format('      <xs:element name="%s" minOccurs="0">', [Plural]));
+          Lines.Add('        <xs:complexType><xs:sequence>');
+          Lines.Add(SysUtils.Format('          <xs:element name="%s" type="%s" minOccurs="0" maxOccurs="unbounded"/>',
+            [Singular, List.Split(['='])[1]]));
+          Lines.Add('        </xs:sequence></xs:complexType>');
+          Lines.Add('      </xs:element>');
+        end;
+        for var Child in Children do
+          Lines.Add(SysUtils.Format('      <xs:element name="%s" type="xs:string" minOccurs="0"/>', [Child]));
+        Lines.Add('    </xs:all>');
+      end;
+      for var I := 0 to Attributes.Count - 1 do
+        Lines.Add(SysUtils.Format('    <xs:attribute name="%s" type="%s"/>',
+          [Attributes.Names[I], Attributes.ValueFromIndex[I]]));
+      Lines.Add('  </xs:complexType>');
+    finally
+      Children.Free;
+      Attributes.Free;
+    end;
+  end;
+
+begin
+  Lines := TStringList.Create;
+  Enums := TList<PTypeInfo>.Create;
+  try
+    Lines.Add('<?xml version="1.0" encoding="UTF-8"?>');
+    Lines.Add(SysUtils.Format('<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="%s" targetNamespace="%s" ' +
+      'elementFormDefault="qualified" version="%d">', [ReportXmlNamespace, ReportXmlNamespace, ReportFormatVersion]));
+    Lines.Add('  <xs:annotation><xs:documentation>A lumi report template: one document holds the meta information, ' +
+      'the parameters, the data module (connections and queries), the dialog, the styles, the script, the bands and ' +
+      'the sample data.</xs:documentation></xs:annotation>');
+    Lines.Add('  <xs:element name="report" type="report"/>');
+
+    ElementType('report', 'The template. version: the format''s.', [TReportDocument], ReportMetaNames,
+      ['version=xs:integer'], ['parameters=parameter', 'connections=connection', 'queries=query', 'styles=style',
+      'bands=band'], ['meta=meta', 'dialog=dialog', 'sampleData=sampleData']);
+
+    Lines.Add('  <xs:complexType name="meta">');
+    Lines.Add('    <xs:annotation><xs:documentation>The meta information. created and modified: ISO 8601 moments. ' +
+      'generator: the program that wrote the file. revision: how many times it was saved.' +
+      '</xs:documentation></xs:annotation>');
+    Lines.Add('    <xs:all>');
+    for var Piece in ReportMetaNames do
+      Lines.Add(SysUtils.Format('      <xs:element name="%s" type="%s" minOccurs="0"/>', [Piece,
+        if (Piece = 'created') or (Piece = 'modified') then 'xs:dateTime' else if Piece = 'revision' then 'xs:integer'
+        else 'xs:string']));
+    Lines.Add('    </xs:all>');
+    Lines.Add('  </xs:complexType>');
+
+    Lines.Add('  <xs:complexType name="sampleData">');
+    Lines.Add('    <xs:annotation><xs:documentation>Rows to design with, as a JSON object in a CDATA section.' +
+      '</xs:documentation></xs:annotation>');
+    Lines.Add('    <xs:simpleContent><xs:extension base="xs:string"><xs:attribute name="format" type="xs:string"/>' +
+      '</xs:extension></xs:simpleContent>');
+    Lines.Add('  </xs:complexType>');
+
+    ElementType('parameter', 'A value the application or the reader gives.', [TReportParam], [], [], [], []);
+    ElementType('connection', 'A database or a REST service of the data module.', [TReportConnection], [], [], [], []);
+    ElementType('query', 'Rows of the data module: a table of the report under the query''s name.', [TReportQuery], [],
+      [], [], []);
+    ElementType('dialog', 'The dialog shown before the report.', [TReportDialog], [], [], ['controls=control'], []);
+    ElementType('control', 'A control of the dialog; pixels at 96 dots an inch.', [TReportDialogControl], [], [], [],
+      []);
+    ElementType('style', 'A look that items share by its name.', [TReportStyle], [], [], [], []);
+    ElementType('band', 'A band. type: what it is.', [TReportBand], [], ['type=bandKind'],
+      ['items=item', 'bands=band'], []);
+
+    var ItemClasses: array of TClass;
+    for var ItemClass in ReportItemClasses do
+      ItemClasses := ItemClasses + [ItemClass];
+    ElementType('item', 'An item of a band. type: text, line, shape, image, barcode, check, crossTab, table, chart ' +
+      'or form; the attributes are those of its type. Millimetres.', ItemClasses, [],
+      ['type=xs:string', 'columns=xs:string'], ['rows=row'], []);
+    ElementType('row', 'A row of a table item.', [TReportTableRow], [], [], ['cells=cell'], []);
+    ElementType('cell', 'A cell of a table''s row.', [TReportTableCell], [], [], [], []);
+
+    EnumTypeName(TypeInfo(TReportBandKind));
+    for var EnumType in Enums do
+    begin
+      Lines.Add(SysUtils.Format('  <xs:simpleType name="%s">', [EnumTypeName(EnumType)]));
+      Lines.Add('    <xs:restriction base="xs:string">');
+      var Data := GetTypeData(EnumType);
+      for var I := Data.MinValue to Data.MaxValue do
+        Lines.Add(SysUtils.Format('      <xs:enumeration value="%s"/>', [EnumToText(GetEnumName(EnumType, I))]));
+      Lines.Add('    </xs:restriction>');
+      Lines.Add('  </xs:simpleType>');
+    end;
+    Lines.Add('</xs:schema>');
+    Lines.LineBreak := #10;
+    Result := Lines.Text;
+  finally
+    Enums.Free;
+    Lines.Free;
+  end;
+end;
+{$ENDREGION}
 
 procedure LoadReportSources(ADocument: TReportDocument; AData: TReportData; AParameters: TDictionary<string, Variant>;
   const AOnly: TArray<string>);

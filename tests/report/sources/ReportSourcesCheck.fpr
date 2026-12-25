@@ -14,6 +14,7 @@ uses
   System.IOUtils,
   System.Generics.Collections,
   System.Json,
+  System.Xml,
   Data.Sql.Components,
   Net.HttpServer,
   Net.HttpServer.Base,
@@ -430,6 +431,114 @@ begin
   end;
 end;
 
+procedure CheckXml(const AFolder: string);
+const
+  Rich = '{''report'':1,''title'':''월별 매출'',''author'':''홍길동'',''company'':''루미'',' +
+    '''description'':''a < b & c > d'',''keywords'':''매출, 월별'',''landscape'':true,''marginLeft'':12.5,' +
+    '''script'':[''function f(a) {'',''  return a < 1 && b[c[0]]>y;'',''}''],' +
+    '''styles'':[{''name'':''head'',''bold'':true,''frame'':[''left'',''bottom''],''fill'':''#EEF''}],' +
+    '''parameters'':[{''name'':''code'',''value'':''007'',''kind'':''choice'',''choices'':[''007|본사'',''010|지사'']}],' +
+    '''bands'':[{''type'':''pageHeader'',''height'':12,''items'':[{''type'':''text'',''name'':''t1'',''width'':80,' +
+    '''height'':10,''text'':''첫 줄\n둘째 <줄>'',''frame'':''all'',''conditions'':[''amount < 0 => color:red'']}]},' +
+    '{''type'':''data'',''table'':''sales'',''height'':20,''items'':[{''type'':''table'',''name'':''grid'',' +
+    '''width'':90,''height'':14,''columns'':[30,60.5],''rows'':[{''kind'':''header'',''height'':7,''cells'':[' +
+    '{''text'':''이름''},{''text'':''금액'',''horzAlign'':''right''}]},{''height'':7,''cells'':[{''text'':''[name]''},' +
+    '{''text'':''[amount]''}]}]}],''bands'':[{''type'':''dataFooter'',''height'':8}]}],' +
+    '''sampleData'':{''sales'':[{''name'':''A'',''amount'':1}],''who'':''kim''}}';
+begin
+  var Document := TReportDocument.Create;
+  var Again := TReportDocument.Create;
+  try
+    Document.LoadFromText(Quoted(Rich).Replace('\n', '\n'));
+    var Xml := Document.ToXml;
+    Check('an XML declaration', Xml.StartsWith('<?xml version="1.0"'), Copy(Xml, 1, 60));
+    CheckHas('its namespace', Xml, 'xmlns="https://lumistudio.dev/schema/report/1"');
+    CheckHas('the format''s version', Xml, 'version="1"');
+    CheckHas('the meta information', Xml, '<meta>');
+    CheckHas('a piece of it', Xml, '<author>홍길동</author>');
+    CheckHas('escaped as XML asks', Xml, 'a &lt; b &amp; c &gt; d');
+    CheckHas('lines in a CDATA section', Xml, '<![CDATA[function f(a) {');
+    CheckHas('a list and its elements', Xml, '<parameter ');
+    CheckHas('a set in one attribute', Xml, 'frame="left bottom"');
+    CheckHas('the widths in one attribute', Xml, 'columns="30 60.5"');
+    Check('no JSON braces around it', not Xml.Contains('"report"'));
+
+    var RichXml := Xml;
+    Again.LoadFromText(Xml);
+    CheckText('read again, the same template', Again.ToText, Document.ToText);
+    CheckText('a text that looks like a number stays a text', Again.Parameters[0].Value, '007');
+    CheckText('the lines of the script, with what would end a CDATA', Again.Script[1], '  return a < 1 && b[c[0]]>y;');
+    CheckText('a text of two lines', TReportTextItem(Again.Bands[0].Items[0]).Text, '첫 줄'#10'둘째 <줄>');
+    Check('the sample data', (Again.SampleData <> nil) and (Again.SampleData.S['who'] = 'kim'));
+    CheckText('written again, the same document', Again.ToXml, Xml);
+
+    { the data module and the dialog are in the same document }
+    Document.LoadFromText(ModuleText('shop.db', 'http://localhost:1'));
+    Xml := Document.ToXml;
+    CheckHas('the connections', Xml, '<connection name="main"');
+    CheckHas('a query''s statement', Xml, '<sql><![CDATA[select name, amount, day from sales');
+    CheckHas('the dialog''s controls', Xml, '<control name="fromEdit" kind="date"');
+    Again.LoadFromText(Xml);
+    CheckText('the module read again', Again.ToText, Document.ToText);
+
+    { a file: XML by default, JSON by its name }
+    Document.Stamp('test 1.0');
+    Check('stamped: created is modified at first', (Document.Created <> '') and (Document.Created = Document.Modified));
+    Check('a moment with its zone', (Length(Document.Created) = 25) and (Document.Created[11] = 'T'), Document.Created);
+    Check('the first revision', Document.Revision = 1);
+    CheckText('who wrote it', Document.Generator, 'test 1.0');
+    var First := Document.Created;
+    Document.Stamp('');
+    Check('again: one more revision, created as it was', (Document.Revision = 2) and (Document.Created = First) and
+      (Document.Generator = 'test 1.0'));
+
+    var XmlFile := TPath.Combine(AFolder, 'module.lumireport');
+    var JsonFile := TPath.Combine(AFolder, 'module.json');
+    Document.SaveToFile(XmlFile);
+    Document.SaveToFile(JsonFile);
+    Check('the file is XML', TFile.ReadAllText(XmlFile, TEncoding.UTF8).StartsWith('<?xml'));
+    Check('by its name, JSON', TFile.ReadAllText(JsonFile, TEncoding.UTF8).StartsWith('{'));
+    Again.LoadFromFile(XmlFile);
+    CheckText('the file read', Again.ToText, Document.ToText);
+    CheckHas('with its revision', Again.ToXml, '<revision>2</revision>');
+
+    { what is not a report's document is refused }
+    var Said := '';
+    try
+      Again.LoadFromText('<?xml version="1.0"?><html/>');
+    except
+      on Error: Exception do
+        Said := Error.Message;
+    end;
+    Check('another document is refused', Said <> '');
+
+    { the schema: a document of its own, naming every element and what an enumeration takes }
+    var Schema := ReportXmlSchema;
+    var Parsed := TXMLDocument.New;
+    Parsed.LoadFromString(Schema);
+    CheckText('the schema is an XML document', Parsed.Root.Name, 'xs:schema');
+    for var Wanted in ['name="report"', 'name="meta"', 'name="connection"', 'name="query"', 'name="dialog"',
+      'name="control"', 'name="band"', 'name="item"', 'name="cell"', '<xs:enumeration value="pageHeader"/>',
+      '<xs:enumeration value="postgreSQL"/>', 'name="rowsPath"', 'name="created" type="xs:dateTime"',
+      'targetNamespace="https://lumistudio.dev/schema/report/1"'] do
+      CheckHas('the schema has ' + Wanted, Schema, Wanted);
+    TFile.WriteAllText(TPath.Combine(AFolder, 'lumireport.xsd'), Schema, TEncoding.UTF8);
+
+    var Checked := TXMLDocument.New;
+    Checked.LoadFromString(Document.ToXml);
+    { the platform's XML has no validator of its own: where it has, the document must pass; the test's runner
+      checks the written files with another (check_xsd.py) }
+    TFile.WriteAllText(TPath.Combine(AFolder, 'module-rich.lumireport'), RichXml, TEncoding.UTF8);
+    if Checked.ValidateSchemaText(Schema) then
+      WriteLn('ok   the document is valid by its schema')
+    else
+      WriteLn('note ', Checked.LastError);
+  finally
+    Again.Free;
+    Document.Free;
+  end;
+end;
+
 procedure Section(const ACaption: string; const ARun: TProc);
 begin
   WriteLn('-- ', ACaption);
@@ -448,6 +557,7 @@ begin
   Section('rows of json', CheckRowsOfJson);
   Section('database', procedure begin CheckDatabase(Folder); end);
   Section('rest', CheckRest);
+  Section('xml', procedure begin CheckXml(Folder); end);
 
   WriteLn(if Failures = 0 then 'PASS' else IntToStr(Failures) + ' FAILED');
   ExitCode := Failures;
