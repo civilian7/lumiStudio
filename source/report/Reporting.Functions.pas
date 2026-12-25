@@ -869,18 +869,19 @@ begin
     begin
       Result := if ReportValueIsNull(A[0]) then '' else IntToHex(Int64(Trunc(NumberAt(A, 0))), Max(WholeAt(A, 1, 1), 1));
     end, fkConvert, 'HEX(number, digits)');
-  { 금 일만이천원: an amount as a document of money writes it }
+  { 금일만이천원: without a gap, so that nothing can be written in }
   RegisterReportFunction('KOREANWON', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
-      Result := if ReportValueIsNull(A[0]) then '' else '금 ' + NumberInKorean(Trunc(NumberAt(A, 0))) + '원';
+      Result := if ReportValueIsNull(A[0]) then '' else '금' + NumberInKorean(Trunc(NumberAt(A, 0))) + '원';
     end, fkConvert, 'KOREANWON(number)');
-  { 일금 일만이천원정: as a receipt or a contract writes it. The words before and after may be given }
+  { 일금일만이천원정: as a receipt or a contract writes it, without a gap a figure could be written into. The words
+    before and after may be given }
   RegisterReportFunction('KOREANMONEY', 1, 3,
     function(const A: TArray<Variant>): Variant
     begin
       Result := if ReportValueIsNull(A[0]) then '' else
-        TextAt(A, 1, '일금 ') + NumberInKorean(Trunc(NumberAt(A, 0))) + TextAt(A, 2, '원정');
+        TextAt(A, 1, '일금') + NumberInKorean(Trunc(NumberAt(A, 0))) + TextAt(A, 2, '원정');
     end, fkConvert, 'KOREANMONEY(number, before, after)');
   { 金壹萬貳阡원整 }
   RegisterReportFunction('HANJAMONEY', 1, 3,
@@ -901,6 +902,12 @@ begin
     begin
       Result := if ReportValueIsNull(A[0]) then '' else Grouped(NumberAt(A, 0), 0) + TextAt(A, 1, '원');
     end, fkConvert, 'WON(number, unit)');
+  { ₩1,230,000.-: the sign before and the stroke after close the figure on both sides }
+  RegisterReportFunction('WONSIGN', 1, 2,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := if ReportValueIsNull(A[0]) then '' else TextAt(A, 1, #$20A9) + Grouped(NumberAt(A, 0), 0) + '.-';
+    end, fkConvert, 'WONSIGN(number, sign)');
   { twelve dollars and fifty cents; the units in the singular, dollar and cent without them }
   RegisterReportFunction('MONEYWORDS', 1, 3,
     function(const A: TArray<Variant>): Variant

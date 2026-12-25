@@ -412,13 +412,16 @@ begin
   Expect('TOWORDS(2000300)', 'two million three hundred');
   Expect('HEX(255)', 'FF');
   Expect('HEX(10, 4)', '000A');
-  Expect('KOREANWON(12000)', '금 일만이천원');
+  Expect('KOREANWON(12000)', '금일만이천원');
   Expect('HANJA(12345)', '壹萬貳阡參佰肆拾伍');
   Expect('HANJA(100000000)', '壹億');
   Expect('HANJA(0)', '零');
-  Expect('KOREANMONEY(12000)', '일금 일만이천원정');
+  Expect('KOREANMONEY(12000)', '일금일만이천원정');
   Expect('KOREANMONEY(1234567, "금 ", "원")', '금 일백이십삼만사천오백육십칠원');
   Expect('KOREANMONEY(Nothing)', '');
+  Expect('WONSIGN(1230000)', #$20A9'1,230,000.-');
+  Expect('WONSIGN(1230000, "\")', '\1,230,000.-');
+  Expect('WONSIGN(Nothing)', '');
   Expect('HANJAMONEY(12000)', '金壹萬貳阡원整');
   Expect('KOREANUNIT(123456789)', '1억 2,345만 6,789');
   Expect('KOREANUNIT(100000000)', '1억');
