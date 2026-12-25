@@ -219,6 +219,16 @@ run = subprocess.run([str(TEST_OUT / 'dbsql' / 'DbSqlTest.exe')], capture_output
 db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
 check(run.returncode == 0 and len(db_lines) >= 22 and all(line.startswith('ok ') for line in db_lines),
       'dbsql: database, query and table on SQLite', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
+# 2e'''-a. the command timeout (CommandTimeoutMs) against stand-in servers the test runs itself, which stop answering:
+#       PostgreSQL and MySQL (no database needed, the driver DLLs from third_party\win64)
+code, result = lumi('build', ROOT / 'tests' / 'dbtimeout')
+check(code == 0 and result.get('ok'), 'dbtimeout: the command timeout test builds',
+      str([d['message'] for d in result.get('diagnostics', [])]))
+run = subprocess.run([str(TEST_OUT / 'dbtimeout' / 'DbTimeoutTest.exe')], capture_output=True, timeout=180,
+                     creationflags=FLAGS, env=db_env)
+db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
+check(run.returncode == 0 and len(db_lines) >= 30 and all(line.startswith('ok ') for line in db_lines),
+      'dbtimeout: a statement the server does not answer ends at the limit', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
 # 2e'''-b. lumi sqlmapper: the 2-way .sql files of a folder as the mapper XML (namespace = folder, id = file)
 sql_xml = TEST_OUT / 'shop.mapper.xml'
 run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'sqlmapper', str(ROOT / 'tests' / 'dbsql' / 'sql' / 'shop'), str(sql_xml)],

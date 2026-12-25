@@ -56,6 +56,10 @@ LUMI_API int __stdcall LumiOdbc_GetErrorCode(HOdbcDB ADB);
 /* 마지막 에러의 SQLSTATE (5자 ASCII, 예: "23000"). 진단 없으면 빈 문자열. */
 LUMI_API const wchar_t* __stdcall LumiOdbc_GetSqlState(HOdbcDB ADB);
 LUMI_API int __stdcall LumiOdbc_Ping(HOdbcDB ADB);
+
+/* 명령 하나의 답을 기다리는 최대 시간(ms, 0 = 제한 없음). 넘기면 그 호출은 오류로 끝나고 연결은 broken 이 된다. */
+LUMI_API int __stdcall LumiOdbc_SetCommandTimeout(HOdbcDB ADB, int ATimeoutMs);
+LUMI_API int __stdcall LumiOdbc_IsBroken(HOdbcDB ADB);
 LUMI_API const wchar_t* __stdcall LumiOdbc_ServerVersion(HOdbcDB ADB);
 
 /* ---- Query Execution ---- */

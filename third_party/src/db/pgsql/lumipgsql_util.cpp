@@ -243,8 +243,25 @@ static std::wstring SafeToWide(const char* AMsg)
     return L"";
 }
 
+void SetBrokenError(PgDB* ADB)
+{
+    wchar_t LBuf[160];
+    swprintf_s(LBuf, L"The server did not answer within %d ms; the connection is not used again",
+        ADB->commandTimeoutMs);
+    ADB->lastErrorCode = LumiPgsql_ERROR;
+    ADB->lastError = LBuf;
+    ADB->lastSqlState.clear();
+}
+
 void SetErrorFromConn(PgDB* ADB, PGconn* AConn)
 {
+    /* 답이 없어 버린 연결 — libpq 에는 오류 글이 없다(우리가 기다리기를 그만둔 것이다). */
+    if (ADB->broken)
+    {
+        SetBrokenError(ADB);
+        return;
+    }
+
     ADB->lastErrorCode = LumiPgsql_ERROR;
     const char* LMsg = PQerrorMessage(AConn);
     ADB->lastError = SafeToWide(LMsg);
@@ -291,4 +308,184 @@ std::string PgEscapeLiteral(PGconn* AConn, const std::string& AStr)
     std::string LResult(LEscaped);
     PQfreemem(LEscaped);
     return LResult;
+}
+
+/* ---- Command timeout ---- */
+
+/* 소켓이 읽을 수 있게(AForWrite 면 쓸 수도 있게) 될 때까지 commandTimeoutMs 만큼 기다린다.
+   1 = 준비됨, 0 = 시간 초과, -1 = 소켓 오류(libpq 가 다음 호출에서 알린다). */
+static int WaitSocket(PgDB* ADB, PGconn* AConn, bool AForWrite)
+{
+    int LSock = PQsocket(AConn);
+    if (LSock < 0) return -1;
+
+    fd_set LRead, LWrite, LExcept;
+    FD_ZERO(&LRead);
+    FD_ZERO(&LWrite);
+    FD_ZERO(&LExcept);
+    FD_SET((SOCKET)LSock, &LRead);
+    FD_SET((SOCKET)LSock, &LExcept);
+    if (AForWrite) FD_SET((SOCKET)LSock, &LWrite);
+
+    timeval LWait;
+    LWait.tv_sec = ADB->commandTimeoutMs / 1000;
+    LWait.tv_usec = (ADB->commandTimeoutMs % 1000) * 1000;
+
+    int LCount = select(0, &LRead, AForWrite ? &LWrite : nullptr, &LExcept, &LWait);
+    if (LCount == 0) return 0;
+    return (LCount > 0) ? 1 : -1;
+}
+
+static void MarkBroken(PgDB* ADB, PGconn* AConn)
+{
+    ADB->broken = true;
+    /* 주의: 막지 않는 방식으로 둔다 — 보내지 못한 것이 남아 있으면 PQfinish 가 그것을 내보내려고 기다린다. */
+    PQsetnonblocking(AConn, 1);
+    SetBrokenError(ADB);
+}
+
+/* 결과가 다 올 때까지 기다린다. false = 답이 없어 연결을 버렸다. */
+static bool WaitForResult(PgDB* ADB, PGconn* AConn)
+{
+    while (PQisBusy(AConn))
+    {
+        int LReady = WaitSocket(ADB, AConn, false);
+        if (LReady == 0)
+        {
+            MarkBroken(ADB, AConn);
+            return false;
+        }
+        /* 소켓 오류와 읽기 실패는 libpq 가 연결을 닫고 PQgetResult 로 알린다(막지 않는다). */
+        if (LReady < 0 || !PQconsumeInput(AConn))
+            return true;
+    }
+    return true;
+}
+
+/* 보낼 것을 다 내보낸다. false = 실패(답이 없으면 broken). */
+static bool FlushTimed(PgDB* ADB, PGconn* AConn)
+{
+    for (;;)
+    {
+        int LFlush = PQflush(AConn);
+        if (LFlush == 0) return true;
+        if (LFlush < 0) return false;
+
+        int LReady = WaitSocket(ADB, AConn, true);
+        if (LReady == 0)
+        {
+            MarkBroken(ADB, AConn);
+            return false;
+        }
+        if (LReady < 0) return false;
+        /* 서버가 보내는 것을 받아 두어야 서버도 우리 것을 읽는다(양쪽 버퍼가 다 차면 서로 기다린다). */
+        if (!PQconsumeInput(AConn)) return false;
+    }
+}
+
+/* ASend 를 막지 않는 방식으로 부르고 다 내보낸다. ASend 가 0 을 돌려주면 ARetryOnZero 일 때는
+   "지금은 못 넣음"(PQputCopyData)이라 자리가 날 때까지 기다렸다 다시 부르고, 아니면 실패다.
+   실패는 ARetryOnZero 면 -1, 아니면 0. */
+template <typename TSend>
+static int SendTimed(PgDB* ADB, PGconn* AConn, bool ARetryOnZero, TSend ASend)
+{
+    const int LFailed = ARetryOnZero ? -1 : 0;
+
+    if (ADB->broken)
+    {
+        SetBrokenError(ADB);
+        return LFailed;
+    }
+    if (ADB->commandTimeoutMs <= 0)
+        return ASend();
+
+    if (PQsetnonblocking(AConn, 1) != 0)
+        return LFailed;
+
+    int LSent;
+    for (;;)
+    {
+        LSent = ASend();
+        if (LSent != 0 || !ARetryOnZero) break;
+        if (!FlushTimed(ADB, AConn))
+        {
+            LSent = -1;
+            break;
+        }
+    }
+
+    bool LFlushed = (LSent > 0) && FlushTimed(ADB, AConn);
+    if (!ADB->broken)
+        PQsetnonblocking(AConn, 0);
+    if (LSent > 0 && !LFlushed)
+        return LFailed;
+    return LSent;
+}
+
+PGresult* PgGetResult(PgDB* ADB, PGconn* AConn)
+{
+    if (ADB->broken) return nullptr;
+    if (ADB->commandTimeoutMs > 0 && !WaitForResult(ADB, AConn))
+        return nullptr;
+    return PQgetResult(AConn);
+}
+
+int PgSendQuery(PgDB* ADB, PGconn* AConn, const char* ASQL)
+{
+    return SendTimed(ADB, AConn, false, [&]() { return PQsendQuery(AConn, ASQL); });
+}
+
+int PgSendQueryParams(PgDB* ADB, PGconn* AConn, const char* ASQL, int ANParams,
+    const char* const* AVals, const int* ALens, const int* AFmts)
+{
+    return SendTimed(ADB, AConn, false, [&]() {
+        return PQsendQueryParams(AConn, ASQL, ANParams, nullptr, AVals, ALens, AFmts, 0);
+    });
+}
+
+int PgPutCopyData(PgDB* ADB, PGconn* AConn, const char* AData, int ALen)
+{
+    return SendTimed(ADB, AConn, true, [&]() { return PQputCopyData(AConn, AData, ALen); });
+}
+
+int PgPutCopyEnd(PgDB* ADB, PGconn* AConn, const char* AErrorMsg)
+{
+    return SendTimed(ADB, AConn, true, [&]() { return PQputCopyEnd(AConn, AErrorMsg); });
+}
+
+PGresult* PgExec(PgDB* ADB, PGconn* AConn, const char* ASQL)
+{
+    if (ADB->broken)
+    {
+        SetBrokenError(ADB);
+        return nullptr;
+    }
+    if (ADB->commandTimeoutMs <= 0)
+        return PQexec(AConn, ASQL);
+
+    /* PQexec 가 하는 일: 앞 명령의 남은 결과를 버리고, 보내고, 마지막 결과를 돌려준다. */
+    while (PGresult* LStale = PgGetResult(ADB, AConn))
+        PQclear(LStale);
+    if (ADB->broken) return nullptr;
+
+    if (!PgSendQuery(ADB, AConn, ASQL))
+        return nullptr;
+
+    PGresult* LLast = nullptr;
+    while (PGresult* LRes = PgGetResult(ADB, AConn))
+    {
+        PQclear(LLast);
+        LLast = LRes;
+
+        ExecStatusType LStatus = PQresultStatus(LRes);
+        if (LStatus == PGRES_COPY_IN || LStatus == PGRES_COPY_OUT || LStatus == PGRES_COPY_BOTH)
+            break;
+    }
+
+    if (ADB->broken)
+    {
+        PQclear(LLast);
+        return nullptr;
+    }
+    return LLast;
 }

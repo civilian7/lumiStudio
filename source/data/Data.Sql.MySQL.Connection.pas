@@ -65,6 +65,8 @@ type
     procedure DoDatabaseExecute(const ASQL: string); override;
     procedure DoDatabaseClose; override;
     procedure DoDatabaseInterrupt; override;
+    procedure DoSetCommandTimeout(ATimeoutMs: Integer); override;
+    function DoDatabaseBroken: Boolean; override;
     { 문장 실행 — 공개 메서드(추적 포함)는 TBaseConnection 의 것. }
     /// <summary>SQL을 실행하고 열 정보, 문자열로 읽은 행 데이터, 실행 상태를 IQueryResult로 반환합니다.</summary>
     function  DoQuery(const ASQL: string): IQueryResult; override;
@@ -243,6 +245,17 @@ procedure TMySQLConnection.DoDatabaseClose;
 begin
   if FDatabase <> nil then
     FDatabase.Close;
+end;
+
+procedure TMySQLConnection.DoSetCommandTimeout(ATimeoutMs: Integer);
+begin
+  if FDatabase <> nil then
+    FDatabase.SetCommandTimeout(ATimeoutMs);
+end;
+
+function TMySQLConnection.DoDatabaseBroken: Boolean;
+begin
+  Result := (FDatabase <> nil) and FDatabase.Broken;
 end;
 
 procedure TMySQLConnection.DoDatabaseInterrupt;

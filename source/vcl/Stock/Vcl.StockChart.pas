@@ -87,6 +87,10 @@ type
     procedure SetLogScale(AValue: Boolean);
     function GetShowVolume: Boolean;
     procedure SetShowVolume(AValue: Boolean);
+    function GetShowLastChange: Boolean;
+    procedure SetShowLastChange(AValue: Boolean);
+    function GetShowBarTip: Boolean;
+    procedure SetShowBarTip(AValue: Boolean);
     function GetShowTodayBar: Boolean;
     procedure SetShowTodayBar(AValue: Boolean);
     function GetShowExtremes: Boolean;
@@ -261,6 +265,12 @@ type
     /// <remarks>주의: 일봉 이상, 렌코·삼선전환에서는 그려지지 않는다. 값축의 범위가 오늘의 고가와 저가를 담도록 넓어진다.
     ///   체결 효과(ShowTickEffect)는 이 봉의 몸통 위아래에서 뜬다.</remarks>
     property ShowTodayBar: Boolean read GetShowTodayBar write SetShowTodayBar default False;
+    /// <summary>현재가 꼬리표 옆에 등락률을 적을지(기본 끔). 하루 안의 봉이면 앞 날의 마지막 종가에, 아니면 앞 봉의 종가에
+    ///   견준다. 오른 날은 꼬리표 아래, 내린 날은 위에 놓인다.</summary>
+    property ShowLastChange: Boolean read GetShowLastChange write SetShowLastChange default False;
+    /// <summary>마우스가 봉 위에 있을 때 그 봉의 일시·시가·고가·저가·종가·등락·거래량을 상자로 보일지(기본 끔).</summary>
+    /// <remarks>주의: 십자선(ShowCrosshair)이 켜져 있어야 보인다.</remarks>
+    property ShowBarTip: Boolean read GetShowBarTip write SetShowBarTip default False;
     /// <summary>매물대 — 보이는 봉의 거래량을 값의 구간별로 모아 가격 영역 왼쪽에 그린다.</summary>
     property ShowVolumeProfile: Boolean read GetShowVolumeProfile write SetShowVolumeProfile default False;
     /// <summary>AddTick 으로 들어온 체결의 수량을 마지막 봉 옆에 띄울지(기본 켬). 오른 체결은 봉 위로, 내린 체결은 아래로
@@ -1138,6 +1148,28 @@ procedure TStockChart.ClearOrderBook;
 begin
   FScene.ClearOrderBook;
   Invalidate;
+end;
+
+function TStockChart.GetShowLastChange: Boolean;
+begin
+  Result := FScene.ShowLastChange;
+end;
+
+procedure TStockChart.SetShowLastChange(AValue: Boolean);
+begin
+  FScene.ShowLastChange := AValue;
+  Changed;
+end;
+
+function TStockChart.GetShowBarTip: Boolean;
+begin
+  Result := FScene.ShowBarTip;
+end;
+
+procedure TStockChart.SetShowBarTip(AValue: Boolean);
+begin
+  FScene.ShowBarTip := AValue;
+  InvalidateOver;
 end;
 
 function TStockChart.GetShowTodayBar: Boolean;

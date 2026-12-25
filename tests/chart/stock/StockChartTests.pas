@@ -75,6 +75,7 @@ type
     procedure TheDayAsOneBar;
     procedure OrdersBesideTheDaysBar;
     procedure BarsThatStandOut;
+    procedure TheChangeAndTheBarUnderTheMouse;
     procedure DrawnWithTheMouse;
     procedure KeysAndSplitter;
     procedure ATickGrowsTheLastBar;
@@ -859,6 +860,63 @@ begin
 
   FScene.ClearCompares;
   AssertEquals('gone', 0, Length(FScene.Compares));
+end;
+
+procedure TStockChartTests.TheChangeAndTheBarUnderTheMouse;
+begin
+  // bars of a day: against the bar before
+  FScene.ShowLast(60);
+  Draw;
+  var LCount := FScene.Shown.Count;
+  AssertEquals('the close before', FScene.Shown[LCount - 2].Close, FScene.LastBase, 0);
+
+  // minutes of two days: against the last close of the day before, not the minute before
+  var LBars := Sample(90, True);
+  for var I := 60 to 89 do
+  begin
+    LBars[I].Time := LBars[I].Time + 1000000;
+  end;
+
+  FScene.Bars.SetData(LBars);
+  FScene.ShowLast(40);
+  FScene.ShowLastChange := True;
+  FScene.ShowBarTip := True;
+  var LPlain := Length(Draw);
+  AssertEquals('the day before', LBars[59].Close, FScene.LastBase, 0);
+  FScene.ShowLastChange := False;
+  AssertTrue('the box is drawn', LPlain > Length(Draw));
+
+  // the bar under the mouse: on it, not above it, not in another pane
+  var LMap := FScene.Panes[0].Map;
+  var LIndex := 80;
+  var LCross: TStockCross;
+  LCross.IsOn := True;
+  LCross.X := LMap.X(LIndex);
+  LCross.Y := (LMap.Y(LBars[LIndex].High) + LMap.Y(LBars[LIndex].Low)) / 2;
+  FScene.Cross := LCross;
+  AssertEquals('on the bar', LIndex, FScene.BarUnderCross);
+  var LWithTip := Length(Draw);
+  FScene.ShowBarTip := False;
+  AssertTrue('the tip is drawn', LWithTip > Length(Draw));
+  FScene.ShowBarTip := True;
+
+  LCross.Y := LMap.Y(LBars[LIndex].High) - 30;
+  FScene.Cross := LCross;
+  AssertEquals('above the bar', -1, FScene.BarUnderCross);
+  LCross.Y := FScene.Panes[1].Map.Plot.Top + 10;
+  FScene.Cross := LCross;
+  AssertEquals('in the volume', -1, FScene.BarUnderCross);
+  LCross.IsOn := False;
+  FScene.Cross := LCross;
+  AssertEquals('no cross', -1, FScene.BarUnderCross);
+
+  // both are kept with the settings
+  FScene.ShowLastChange := True;
+  var LKept := FScene.ToJson;
+  FScene.ShowLastChange := False;
+  FScene.ShowBarTip := False;
+  FScene.LoadJson(LKept);
+  AssertTrue('kept', FScene.ShowLastChange and FScene.ShowBarTip);
 end;
 
 procedure TStockChartTests.BarsThatStandOut;
