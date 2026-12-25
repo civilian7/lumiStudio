@@ -289,7 +289,28 @@ StockChart1.Bars.SetData(Bars);
 | `HighlightBar(시각, 방법, 색, 깜박임, 지속 ms, 글자)` | 알림이나 신호가 난 봉을 눈에 띄게 하기. 방법은 테두리(`sheOutline`)·채움(`sheFill`)·봉 위의 동그란 표(`sheMarker`)·고리(`sheRing`). 지속 시간이 지나면 5초에 걸쳐 흐려지다 없어지고, 0이면 `RemoveHighlight`나 `ClearHighlights`로 지울 때까지 남습니다 |
 | `AddTick(시간, 가격, 거래량)` | 실시간 체결 하나를 더하기. 마지막 봉이 바뀌거나 새 봉이 생깁니다. 이미 지난 봉의 늦은 체결과 잘못된 값(가격 0 이하, 음수 거래량)은 버리며, 결과(`strIgnored`·`strUpdated`·`strAppended`)를 돌려줍니다. 체결의 수량은 마지막 봉 옆에서 떠오르며 사라집니다 — 앞 체결보다 오른 값이면 봉 위로, 내린 값이면 아래로(`ShowTickEffect`로 끄고 `TickEffectMs`로 시간을 정함) |
 | `Bars.Append`, `Bars.UpdateLast`, `Bars.UpdateOrInsert` | 봉을 더하거나 고치기 |
-| `SettingsToJson`, `LoadSettings` | 지표와 그린 도구, 화면 설정을 저장하고 되살리기. 봉은 들지 않습니다 |
+| `SettingsToJson`, `LoadSettings` | 지표와 그린 도구, 화면 설정을 JSON으로 저장하고 되살리기. 봉은 들지 않습니다. 아래 "설정을 JSON으로"를 보세요 |
+
+### 설정을 JSON으로
+
+`LoadSettings`로 여러 설정을 한 번에 넣습니다. 적힌 키만 바뀌고 나머지는 그대로입니다.
+
+```pascal
+StockChart1.LoadSettings('''
+  {
+    "Kind": "candle", "Frame": "minute", "FrameCount": 5,
+    "LogScale": true, "ShowAutoLevels": true,
+    "levelParams": { "swingPercent": 0.3 },
+    "session": { "startMinute": 540, "endMinute": 930, "foldUntilMinute": 931 },
+    "indicators": [ { "type": "RSI", "pane": 2, "params": { "period": 9 } } ],
+    "priceLines": [ { "price": 52000, "text": "매입가", "color": "#CC6633" } ]
+  }
+  ''');
+```
+
+키는 속성 이름이고 대소문자를 가리지 않습니다. 속성 하나로 적히지 않는 것은 `indicators`, `heights`, `priceLines`, `marks`, `drawings`, `session`, `levelParams`, `trendParams`, `colors`, `barStyle`에 적습니다. 목록은 적힌 것으로 전체가 바뀝니다.
+
+읽지 못한 키와 값은 `LoadSettings`가 목록으로 돌려주며, 나머지는 그대로 들어갑니다. `SettingsToJson`은 기본값까지 모두 적으므로 다시 읽으면 저장한 때의 상태로 돌아옵니다. 봉, 견주는 종목, 봉 강조, 호가 잔량은 들지 않습니다. 값의 표기는 [객체를 JSON으로](object-json.md)를 따릅니다.
 
 ### 지표
 

@@ -108,6 +108,8 @@ type
     function Add(AKind: TStockDrawingKind; const APoints: TStockPoints): TStockDrawing; overload;
     function ToJson: TJsonArray;
     procedure LoadJson(AJson: TJsonArray);
+    /// <summary>TStockDrawing.FromJson 이 만든 것을 더한다. 그 뒤로는 목록의 것이다.</summary>
+    procedure AddLoaded(ADrawing: TStockDrawing);
   end;
 
 implementation
@@ -841,35 +843,40 @@ begin
   end;
 
   Result := TStockDrawing.Create(LKind);
-  if AJson.Contains('color') then
-  begin
-    Result.Color := TColorArgb.FromHex(AJson.S['color']).ToColor;
-  end;
-
-  if AJson.Contains('width') then
-  begin
-    Result.LineWidth := EnsureRange(AJson.F['width'], 0.5, 20);
-  end;
-
-  for var LDash := Low(TStockDash) to High(TStockDash) do
-  begin
-    if SameText(AJson.S['dash'], DASH_NAMES[LDash]) then
+  try
+    if AJson.Contains('color') then
     begin
-      Result.Dash := LDash;
+      Result.Color := TColorArgb.FromHex(AJson.S['color']).ToColor;
     end;
-  end;
 
-  Result.Text := AJson.S['text'];
-  Result.Visible := not AJson.Contains('visible') or AJson.B['visible'];
-  Result.Locked := AJson.B['locked'];
-  for var I := 0 to AJson.A['points'].Count - 1 do
-  begin
-    var LItem := AJson.A['points'].O[I];
-    var LPoint := Default(TStockPoint);
-    LPoint.Time := LItem.L['time'];
-    LPoint.Offset := LItem.F['offset'];
-    LPoint.Price := LItem.F['price'];
-    Result.Points := Result.Points + [LPoint];
+    if AJson.Contains('width') then
+    begin
+      Result.LineWidth := EnsureRange(AJson.F['width'], 0.5, 20);
+    end;
+
+    for var LDash := Low(TStockDash) to High(TStockDash) do
+    begin
+      if SameText(AJson.S['dash'], DASH_NAMES[LDash]) then
+      begin
+        Result.Dash := LDash;
+      end;
+    end;
+
+    Result.Text := AJson.S['text'];
+    Result.Visible := not AJson.Contains('visible') or AJson.B['visible'];
+    Result.Locked := AJson.B['locked'];
+    for var I := 0 to AJson.A['points'].Count - 1 do
+    begin
+      var LItem := AJson.A['points'].O[I];
+      var LPoint := Default(TStockPoint);
+      LPoint.Time := LItem.L['time'];
+      LPoint.Offset := LItem.F['offset'];
+      LPoint.Price := LItem.F['price'];
+      Result.Points := Result.Points + [LPoint];
+    end;
+  except
+    Result.Free;
+    raise;
   end;
 end;
 {$ENDREGION}
@@ -889,6 +896,11 @@ begin
   begin
     Result.Add(LDrawing.ToJson);
   end;
+end;
+
+procedure TStockDrawings.AddLoaded(ADrawing: TStockDrawing);
+begin
+  inherited Add(ADrawing);
 end;
 
 procedure TStockDrawings.LoadJson(AJson: TJsonArray);

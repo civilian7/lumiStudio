@@ -9,6 +9,8 @@ uses
   System.Classes,
   System.SysUtils,
   System.Math,
+  System.Json,
+  System.ObjectJson,
   Winapi.Windows,
   Winapi.Messages,
   Vcl.Controls,
@@ -39,7 +41,7 @@ type
   /// <summary>주식 차트. 휠로 넓히고 좁히며, 끌어서 옮긴다. 영역의 경계도 끈다.</summary>
   /// <remarks>글쇠: 왼쪽·오른쪽 옮기기, +·- 넓히고 좁히기, Home·End 처음과 끝, Delete 고른 도구 지우기, Esc 그만두기.</remarks>
   [ComponentPlatforms(pfidWindows)]
-  TStockChart = class(TChartControl, IAccessibleControl, IViewTarget, IEditTarget, IExportTarget)
+  TStockChart = class(TChartControl, IAccessibleControl, IViewTarget, IEditTarget, IExportTarget, IJsonExtras)
   private type
     TDragMode = (sdmNone, sdmPan, sdmSplitter, sdmDrawing, sdmPlacing, sdmPriceLine);
   private
@@ -220,10 +222,19 @@ type
     procedure AddCompare(const AName: string; const ABars: TStockBarArray; AColor: TColor = clNone);
     procedure ClearCompares;
 
-    /// <summary>설정, 지표, 그린 것을 JSON 으로. 봉은 들지 않는다.</summary>
+    /// <summary>설정, 지표, 그린 것을 JSON 으로. 키는 속성의 이름이다. 기본값인 것도 적으므로 읽으면 지금 상태로 돌아온다.</summary>
+    /// <remarks>봉과 견주는 종목, 봉 강조, 호가는 들지 않는다. 컨트롤의 자리와 Visible·Enabled·Hint 처럼 차트의 것이 아닌
+    ///   속성도 뺀다. 기본값과 다른 것만 적으려면 <c>TObjectJson.Save(Chart)</c>.</remarks>
     function SettingsToJson: string;
-    /// <summary>SettingsToJson 이 적은 것을 읽는다. JSON 이 아니면 EArgumentException.</summary>
-    procedure LoadSettings(const AJson: string);
+    /// <summary>JSON 에 적힌 설정만 바꾼다. 하나가 틀려도 나머지는 들어간다.</summary>
+    /// <returns>읽지 못한 것(없는 키, 맞지 않는 값). 모두 들어갔으면 빈 배열.</returns>
+    /// <remarks>JSON 객체가 아니면 EArgumentException 을 내고 아무것도 바꾸지 않는다. 예전 판이 적은 것(<c>kind</c>, <c>log</c>,
+    ///   <c>volume</c> …)도 읽는다 — 그때는 적히지 않은 것을 기본값으로 되돌린다.</remarks>
+    function LoadSettings(const AJson: string): TJsonProblems;
+    { IJsonExtras: 속성 하나로 적히지 않는 것. 하는 일은 Stock.Settings 에 있다 }
+    procedure SaveJsonExtras(AJson: TJsonObject; AOptions: TObjectJsonOptions);
+    procedure ApplyJsonExtras(AJson: TJsonObject; AOptions: TObjectJsonOptions; var AProblems: TJsonProblems;
+      var AHandledKeys: TArray<string>);
 
     /// <summary>십자선과 고른 표시 없이 PNG 로 적는다.</summary>
     procedure SaveToPng(const AFileName: string; AScale: Single = 1);
@@ -384,6 +395,7 @@ uses
   Vcl.Clipbrd,
   Vcl.Svg,
   Stock.Periods,
+  Stock.Settings,
   Stock.Indicators.Types;
 {$ENDREGION}
 
@@ -1081,18 +1093,188 @@ begin
   Invalidate;
 end;
 
+{$REGION 'TStockChart — 설정 JSON'}
 function TStockChart.SettingsToJson: string;
+const
+  { 여기서 published 로 올렸지만 차트의 설정이 아닌 것. IndicatorList 는 indicators 가 영역과 보임까지 담아 대신한다 }
+  LEFT_OUT: array[0..8] of string = (
+    'Cursor', 'Enabled', 'Hint', 'ParentShowHint', 'PopupMenu', 'ShowHint', 'TabStop', 'Visible', 'IndicatorList');
 begin
-  Result := FScene.ToJson;
+  var LJson := TObjectJson.Save(Self, [ojSkipLayout]);
+  try
+    // Tag, Font, Style 처럼 어느 컨트롤에나 있는 것
+    for var LProperty in TObjectJson.Properties(TChartControl) do
+    begin
+      if LJson.Contains(LProperty.Key) then
+      begin
+        LJson.Remove(LProperty.Key);
+      end;
+    end;
+
+    for var LName in LEFT_OUT do
+    begin
+      if LJson.Contains(LName) then
+      begin
+        LJson.Remove(LName);
+      end;
+    end;
+
+    Result := LJson.ToJSON(False);
+  finally
+    LJson.Free;
+  end;
 end;
 
-procedure TStockChart.LoadSettings(const AJson: string);
+{ 예전 판은 기본값인 것을 적지 않았고, 읽을 때 적히지 않은 것을 기본값으로 되돌렸다. 그 뜻을 적어 넣는다 }
+procedure FillOldSettings(AJson: TJsonObject);
+const
+  SWITCHES: array[0..6] of string = (
+    'extremes', 'todayBar', 'lastChange', 'autoLevels', 'autoTrends', 'barTip', 'profile');
+  LISTS: array[0..3] of string = ('indicators', 'priceLines', 'marks', 'drawings');
 begin
-  CancelDrawing;
-  FMode := sdmNone;
-  FScene.LoadJson(AJson);
-  ViewChanged;
+  // 이 셋은 예전 판이 늘 적었다
+  if not (AJson.Contains('kind') and AJson.Contains('log') and AJson.Contains('volume')) then
+  begin
+    Exit;
+  end;
+
+  if not AJson.Contains('frame') then
+  begin
+    AJson.S['frame'] := 'tick';
+    AJson.I['frameCount'] := 1;
+  end;
+
+  if not AJson.Contains('boxSize') then
+  begin
+    AJson.F['boxSize'] := 0;
+  end;
+
+  if not AJson.Contains('profileRows') then
+  begin
+    AJson.I['profileRows'] := 24;
+  end;
+
+  for var LName in SWITCHES do
+  begin
+    if not AJson.Contains(LName) then
+    begin
+      AJson.B[LName] := False;
+    end;
+  end;
+
+  // A[] 와 O[] 는 없으면 빈 것을 만든다
+  for var LName in LISTS do
+  begin
+    if not AJson.Contains(LName) then
+    begin
+      AJson.A[LName].Clear;
+    end;
+  end;
+
+  if not AJson.Contains('heights') then
+  begin
+    AJson.O['heights'].Clear;
+  end;
 end;
+
+function TStockChart.LoadSettings(const AJson: string): TJsonProblems;
+begin
+  var LParsed: TJsonBaseObject := nil;
+  try
+    LParsed := TJsonObject.Parse(AJson);
+  except
+    on E: EJsonParserException do
+    begin
+      raise EArgumentException.Create(E.Message);
+    end;
+  end;
+
+  try
+    if not (LParsed is TJsonObject) then
+    begin
+      raise EArgumentException.Create('JSON');
+    end;
+
+    FillOldSettings(TJsonObject(LParsed));
+    Result := TObjectJson.Apply(Self, TJsonObject(LParsed));
+  finally
+    LParsed.Free;
+  end;
+end;
+
+procedure TStockChart.SaveJsonExtras(AJson: TJsonObject; AOptions: TObjectJsonOptions);
+begin
+  TStockSettings.Save(FScene, AJson, AOptions);
+  // 테마의 색은 적지 않는다: 읽는 쪽의 테마를 따라야 한다
+  if not FThemeColors then
+  begin
+    TStockSettings.SaveColors(Colors, AJson.O['colors']);
+  end;
+
+  var LStyle := BarStyle;
+  var LPlain := TStockBarStyle.Default;
+  var LIsPlain := (LStyle.FillUpBody = LPlain.FillUpBody) and (LStyle.FillDownBody = LPlain.FillDownBody) and
+    (LStyle.BorderWidth = LPlain.BorderWidth) and (LStyle.WickWidth = LPlain.WickWidth);
+  if not LIsPlain or not (ojSkipDefaults in AOptions) then
+  begin
+    TStockSettings.SaveBarStyle(LStyle, AJson.O['barStyle']);
+  end;
+end;
+
+procedure TStockChart.ApplyJsonExtras(AJson: TJsonObject; AOptions: TObjectJsonOptions; var AProblems: TJsonProblems;
+  var AHandledKeys: TArray<string>);
+begin
+  var LIsCheck := ojCheckOnly in AOptions;
+  if not LIsCheck then
+  begin
+    // 찍던 도구와 끌던 것은 곧 없어질 수 있다
+    CancelDrawing;
+    FMode := sdmNone;
+  end;
+
+  TStockSettings.Apply(FScene, AJson, AOptions, AProblems, AHandledKeys);
+  for var LKey in ['colors', 'barStyle'] do
+  begin
+    var LAt := TStockSettings.IndexOfKey(AJson, LKey);
+    if LAt < 0 then
+    begin
+      Continue;
+    end;
+
+    var LName := AJson.Names[LAt];
+    AHandledKeys := AHandledKeys + [LName];
+    if AJson.Types[LName] <> jdtObject then
+    begin
+      TStockSettings.AddProblem(AProblems, LKey, jpBadValue, 'the wrong kind of value', 'an object');
+      Continue;
+    end;
+
+    if LKey = 'colors' then
+    begin
+      var LColors := Colors;
+      TStockSettings.ApplyColors(AJson.O[LName], LKey, LColors, AProblems);
+      if not LIsCheck then
+      begin
+        Colors := LColors;
+      end;
+    end
+    else
+    begin
+      var LStyle := BarStyle;
+      TStockSettings.ApplyBarStyle(AJson.O[LName], LKey, LStyle, AProblems);
+      if not LIsCheck then
+      begin
+        BarStyle := LStyle;
+      end;
+    end;
+  end;
+
+  if not LIsCheck then
+  begin
+    ViewChanged;
+  end;
+end;
+{$ENDREGION}
 
 {$REGION 'TStockChart — 속성'}
 function TStockChart.GetBars: TStockBars;
@@ -1746,8 +1928,19 @@ initialization
   RegisterLangStrings('Vcl.StockChart', StockChartResStrings);
   { 폼 파일의 클래스 이름으로 찾는다(GetClass) }
   RegisterClasses([TStockChart]);
+  { 예전 판이 적은 키. 이름이 같은 kind, frame, frameCount, boxSize, profileRows 는 그대로 읽힌다 }
+  TObjectJson.RegisterAlias(TStockChart, 'log', 'LogScale');
+  TObjectJson.RegisterAlias(TStockChart, 'volume', 'ShowVolume');
+  TObjectJson.RegisterAlias(TStockChart, 'extremes', 'ShowExtremes');
+  TObjectJson.RegisterAlias(TStockChart, 'todayBar', 'ShowTodayBar');
+  TObjectJson.RegisterAlias(TStockChart, 'lastChange', 'ShowLastChange');
+  TObjectJson.RegisterAlias(TStockChart, 'autoLevels', 'ShowAutoLevels');
+  TObjectJson.RegisterAlias(TStockChart, 'autoTrends', 'ShowAutoTrends');
+  TObjectJson.RegisterAlias(TStockChart, 'barTip', 'ShowBarTip');
+  TObjectJson.RegisterAlias(TStockChart, 'profile', 'ShowVolumeProfile');
 
 finalization
+  TObjectJson.Unregister(TStockChart);
   UnregisterLangStrings(StockChartResStrings);
 
 end.
