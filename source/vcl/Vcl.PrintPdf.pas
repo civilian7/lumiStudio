@@ -2093,6 +2093,7 @@ begin
   Context.PageInfo := if (APaperWidthMM > 0) and (APaperHeightMM > 0) then
     TPrintJob.PageInfoFromPaperMM(APaperWidthMM, APaperHeightMM, AOptions) else
     TPrintJob.PageInfoForDoc(ADocument, AOptions);
+  Context.PageInfo.Purpose := ppExport;
   Context.PageCount := ADocument.PreparePrint(Context.PageInfo);
   if Context.PageCount <= 0 then
     Exit;

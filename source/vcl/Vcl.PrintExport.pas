@@ -427,6 +427,7 @@ begin
   LContext.Doc := ADoc;
   LContext.Options := AOptions;
   LContext.PageInfo := APageInfo;
+  LContext.PageInfo.Purpose := ppExport;
   LContext.PageCount := ADoc.PreparePrint(LContext.PageInfo);
 
   if LContext.PageCount <= 0 then

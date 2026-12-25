@@ -20,6 +20,7 @@ uses
   Vcl.Edit,
   Vcl.TreeView,
   Vcl.Splitter,
+  Reporting.Model,
   Reporting.Pages,
   Vcl.Report,
   Reporting.PdfCrypt,
@@ -678,7 +679,7 @@ begin
       Mark := if ABackward then Marks.Count else 0;
     while (Mark >= 0) and (Mark < Marks.Count) do
     begin
-      if Marks[Mark].Kind = rmText then
+      if (Marks[Mark].Kind = rmText) and not (roPreview in Marks[Mark].HiddenOn) then
       begin
         var IsLast := (Turn = 0) and FFound.IsFound and (Mark = FFound.Mark);
         var Place := PlaceIn(Marks[Mark].Text.ToLower, Wanted, if IsLast then FFound.Start else if ABackward then MaxInt
@@ -806,7 +807,7 @@ begin
   for var I := 0 to Page.Marks.Count - 1 do
   begin
     var Mark := Page.Marks[I];
-    if (Mark.Kind <> rmText) or (Mark.Text = '') then
+    if (Mark.Kind <> rmText) or (Mark.Text = '') or (roPreview in Mark.HiddenOn) then
       Continue;
     var Place := PartRect(Mark, 1, Length(Mark.Text));
     if (Place.Left <= AArea.Right) and (Place.Right >= AArea.Left) and (Place.Top <= AArea.Bottom) and

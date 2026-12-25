@@ -12,6 +12,7 @@ uses
   System.Classes,
   System.Generics.Collections,
   Vcl.Controls,
+  Vcl.Panel,
   Vcl.Forms,
   Reporting.Data,
   Reporting.Model,
@@ -288,6 +289,16 @@ begin
     { its own buttons end it: nothing is added under the controls }
     FreeAndNil(FFooter);
     ClientHeight := ScaleValue(Layout.Height);
+    if Layout.FooterTop < Layout.Height then
+    begin
+      { under them the strip the given ones stand on }
+      var Strip := TPanel.Create(Self);
+      Strip.Parent := Self;
+      Strip.Align := alBottom;
+      Strip.BorderEdges := [beTop];
+      Strip.Height := ScaleValue(Layout.Height) - ScaleValue(Layout.FooterTop);
+      FFooter := Strip;
+    end;
   end
   else
     ClientHeight := ScaleValue(Layout.Height) + ScaleValue(FooterRoom - Margin);

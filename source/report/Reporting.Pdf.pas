@@ -144,6 +144,8 @@ type
   TPdfWriter = class(TPdfFile)
   private
     FPages: TReportPages;
+    { where each of the pages' images is among the file's pictures; -1: not in it }
+    FPictureOf: TArray<Integer>;
     function PageContent(APage: TReportPage): string;
     procedure WriteTextMark(ABuilder: TStringBuilder; APage: TReportPage; const AMark: TReportMark);
   protected
@@ -759,6 +761,9 @@ begin
   var Builder := TStringBuilder.Create;
   try
     for var Mark in APage.Marks do
+    begin
+      if roExport in Mark.HiddenOn then
+        Continue;
       case Mark.Kind of
         rmFill:
           Builder.Append('q ').Append(AlphaText(Mark.Fill)).Append(ColorText(Mark.Fill, False)).Append(Box(Mark.Bounds))
@@ -799,7 +804,7 @@ begin
         rmImage:
           Builder.Append(Format('q %s 0 0 %s %s %s cm /I%d Do Q'#10, [Num(Mark.Bounds.Width * PointsPerMm),
             Num(Mark.Bounds.Height * PointsPerMm), Num(Mark.Bounds.Left * PointsPerMm),
-            Num((APage.Height - Mark.Bounds.Bottom) * PointsPerMm), Mark.Image]));
+            Num((APage.Height - Mark.Bounds.Bottom) * PointsPerMm), FPictureOf[Mark.Image]]));
 
         rmBars:
           begin
@@ -810,6 +815,7 @@ begin
             Builder.Append('f Q'#10);
           end;
       end;
+    end;
     Result := Builder.ToString;
   finally
     Builder.Free;
@@ -910,8 +916,14 @@ begin
   Subject := FPages.Subject;
   Keywords := FPages.Keywords;
   Start;
-  for var I := 0 to FPages.Images.Count - 1 do
-    AddPicture(FPages.Images[I]);
+  SetLength(FPictureOf, FPages.Images.Count);
+  for var I := 0 to High(FPictureOf) do
+    FPictureOf[I] := -1;
+  { a picture that is on no page of a file is not in it either }
+  for var Page in FPages.Pages do
+    for var Mark in Page.Marks do
+      if (Mark.Kind = rmImage) and not (roExport in Mark.HiddenOn) and (FPictureOf[Mark.Image] < 0) then
+        FPictureOf[Mark.Image] := AddPicture(FPages.Images[Mark.Image]);
 
   for var Page in FPages.Pages do
   begin
@@ -920,7 +932,7 @@ begin
     { addresses alone: what else a target says is the application's }
     var Links := '';
     for var Link in Page.Links do
-      if Link.IsAddress then
+      if Link.IsAddress and not (roExport in Link.HiddenOn) then
         Links := Links + Format('<</Type/Annot/Subtype/Link/Border[0 0 0]/F 4/Rect[%s %s %s %s]/A<</S/URI/URI %s>>>>',
           [Num(Link.Bounds.Left * PointsPerMm), Num((Page.Height - Link.Bounds.Bottom) * PointsPerMm),
           Num(Link.Bounds.Right * PointsPerMm), Num((Page.Height - Link.Bounds.Top) * PointsPerMm),

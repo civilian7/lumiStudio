@@ -425,7 +425,7 @@ begin
 
     for var Mark in APage.Marks do
     begin
-      if ALeaveOut[Ord(Mark.Role)] or (Mark.Kind <> rmCell) and (Mark.Source <> 0) and
+      if ALeaveOut[Ord(Mark.Role)] or (roExport in Mark.HiddenOn) or (Mark.Kind <> rmCell) and (Mark.Source <> 0) and
         Said.ContainsKey(Mark.Source) then
         Continue;
       case Mark.Kind of
@@ -518,7 +518,7 @@ begin
     var FooterTop := MaxDouble;
     for var Mark in FPages[I].Marks do
     begin
-      if LeaveOut[Ord(Mark.Role)] or (Mark.Kind = rmText) then
+      if LeaveOut[Ord(Mark.Role)] or (roExport in Mark.HiddenOn) or (Mark.Kind = rmText) then
         Continue;
       if Mark.Role = mrPageHeader then
         HeaderShown := True;
@@ -799,8 +799,35 @@ begin
             if VarIsOrdinal(Cell.Value) then IntToStr(Int64(Cell.Value)) else
             FloatToStrF(Double(Cell.Value), ffGeneral, 17, 0, TFormatSettings.Invariant)]))
         else
-          Xml.Append(Format('<c r="%s" s="%d" t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>', [Place, Style,
-            Escaped(Copy(Cell.Text, 1, 32767))]));
+        begin
+          Xml.Append(Format('<c r="%s" s="%d" t="inlineStr"><is>', [Place, Style]));
+          if Cell.Parts = nil then
+            Xml.Append('<t xml:space="preserve">').Append(Escaped(Copy(Cell.Text, 1, 32767))).Append('</t>')
+          else
+          begin
+            var Room := 32767;
+            for var Part in Cell.Parts do
+              if (Part.Text <> '') and (Room > 0) then
+              begin
+                Xml.Append('<r><rPr>');
+                if Part.Bold then
+                  Xml.Append('<b/>');
+                if Part.Italic then
+                  Xml.Append('<i/>');
+                if Part.Strikeout then
+                  Xml.Append('<strike/>');
+                if Part.Underline then
+                  Xml.Append('<u/>');
+                if Part.Rise <> 0 then
+                  Xml.Append(if Part.Rise > 0 then '<vertAlign val="superscript"/>' else '<vertAlign val="subscript"/>');
+                Xml.Append(Format('<sz val="%s"/><color rgb="%s"/><rFont val="%s"/></rPr><t xml:space="preserve">%s</t></r>',
+                  [FloatToStrF(Part.FontSize, ffGeneral, 5, 0, TFormatSettings.Invariant), IntToHex(Part.Color, 8),
+                  Escaped(Part.FontName), Escaped(Copy(Part.Text, 1, Room))]));
+                Dec(Room, Length(Part.Text));
+              end;
+          end;
+          Xml.Append('</is></c>');
+        end;
       end;
       Xml.Append('</row>');
     end;

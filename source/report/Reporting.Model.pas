@@ -46,6 +46,11 @@ type
   TReportSides = set of TReportSide;
   TReportShape = (rshRectangle, rshRoundRect, rshEllipse);
   TReportImageFit = (ifContain, ifStretch, ifCenter);
+  { where a report goes: the screen, a printer, a file (PDF, Excel, a picture) }
+  TReportOutput = (roPreview, roPrint, roExport);
+  TReportOutputs = set of TReportOutput;
+  { a person's round or oval seal, an office's square one, a company's with its name around }
+  TReportStampKind = (skRound, skOval, skSquare, skCompany);
   TReportChartKind = (ckColumn, ckBar, ckLine, ckArea, ckPie, ckDonut);
   TReportTotalKind = (tkSum, tkAvg, tkMin, tkMax, tkCount);
   TReportBandKind = (rbTitle, rbPageHeader, rbPageFooter, rbData, rbDataHeader, rbDataFooter, rbGroupHeader,
@@ -66,8 +71,46 @@ type
 
   TReportElementClass = class of TReportElement;
 
+  TReportStyle = class;
+
+  { A font as one thing, for an inspector: a view on the element's own FontName, FontSize ..., which are what a template
+    has. Empty and 0: the document's }
+  TReportFont = class(TPersistent)
+  protected
+    function GetName: string; virtual; abstract;
+    procedure SetName(const AValue: string); virtual; abstract;
+    function GetSize: Double; virtual; abstract;
+    procedure SetSize(AValue: Double); virtual; abstract;
+  published
+    property Name: string read GetName write SetName;
+    { points }
+    property Size: Double read GetSize write SetSize;
+  end;
+
+  TReportStyleFont = class(TReportFont)
+  private
+    FStyle: TReportStyle;
+    function GetFlag(AIndex: Integer): Boolean;
+    procedure SetFlag(AIndex: Integer; AValue: Boolean);
+  protected
+    function GetName: string; override;
+    procedure SetName(const AValue: string); override;
+    function GetSize: Double; override;
+    procedure SetSize(AValue: Double); override;
+  public
+    constructor Create(AStyle: TReportStyle);
+  published
+    property Bold: Boolean index 0 read GetFlag write SetFlag stored False;
+    property Italic: Boolean index 1 read GetFlag write SetFlag stored False;
+    property Underline: Boolean index 2 read GetFlag write SetFlag stored False;
+    property Strikeout: Boolean index 3 read GetFlag write SetFlag stored False;
+  end;
+
   { The look of a text: an item's own, or a named style that items share }
   TReportStyle = class(TReportElement)
+  private
+    FFont: TReportStyleFont;
+    function GetFont: TReportStyleFont;
   private
     FFontName: string;
     FFontSize: Double;
@@ -83,7 +126,10 @@ type
     FFrameStyle: TReportLineStyle;
   public
     constructor Create; override;
+    destructor Destroy; override;
   published
+    { the six below as one; not in a template }
+    property Font: TReportStyleFont read GetFont;
     { empty and 0: the document's }
     property FontName: string read FFontName write FFontName;
     property FontSize: Double read FFontSize write FFontSize;
@@ -299,6 +345,9 @@ type
     function IsDesigned: Boolean;
     { it has buttons of its own: none are added under it }
     function HasButtons: Boolean;
+    { where the strip under its buttons begins: buttons of its own that stand below all else have one, as the buttons
+      it is given do. Height: there is none }
+    function FooterTop: Integer;
     property Controls: TObjectList<TReportDialogControl> read FControls;
   published
     { script functions, called as a control's are. OnShow: before the dialog is shown. OnAccept: the reader said OK
@@ -321,6 +370,7 @@ type
     FTarget: string;
     FStretch: Boolean;
     FOnBeforePrint: string;
+    FShowOn: TReportOutputs;
   public
     constructor Create; override;
     class function TypeName: string; virtual; abstract;
@@ -331,6 +381,8 @@ type
     property Width: Double read FWidth write FWidth;
     property Height: Double read FHeight write FHeight;
     property VisibleIf: string read FVisibleIf write FVisibleIf;
+    { on which it is drawn; its room is kept on the others, so the pages are the same everywhere }
+    property ShowOn: TReportOutputs read FShowOn write FShowOn default [roPreview, roPrint, roExport];
     { An event: the name of a function of the report's script, called with the item before it is laid out
       (function amountBeforePrint(item), which may say item.color = '#C00000'). item has name and visible, and a text item's text, value, color, fill, bold, italic, underline, fontSize and
       fontName; what the function sets is printed, and false as its answer hides the item. A band may be laid out more
@@ -389,6 +441,18 @@ type
   end;
 
   { From the corner Left, Top to the opposite one; Descending False: from the bottom left up }
+
+  { a text with the basic tags of HTML in it: <b>, <i>, <u>, <font>, <span style>, <p>, <br>, <ul>, <a> ... (Reporting.Html) }
+  TReportHtmlItem = class(TReportTextItem)
+  private
+    FTagsInData: Boolean;
+  public
+    class function TypeName: string; override;
+  published
+    { a value of the data may have tags too; else it is printed as it is }
+    property TagsInData: Boolean read FTagsInData write FTagsInData default False;
+  end;
+
   TReportLineItem = class(TReportItem)
   private
     FDescending: Boolean;
@@ -452,6 +516,39 @@ type
     class function TypeName: string; override;
   published
     property Value: string read FValue write FValue;
+  end;
+
+  { A seal, as pressed on the paper by hand: drawn from its letters, or a scanned one whose paper is taken out.
+    Drawn by Vcl.Report.Stamp. Color: the ink's, empty a seal's red }
+  TReportStampItem = class(TReportItem)
+  private
+    FKind: TReportStampKind;
+    FText: string;
+    FTitle: string;
+    FValue: string;
+    FData: string;
+    FOver: string;
+    FTilt: Double;
+    FWear: Integer;
+  public
+    constructor Create; override;
+    class function TypeName: string; override;
+  published
+    property Kind: TReportStampKind read FKind write FKind default skRound;
+    { a text with [expression]: the name on it; empty when printed, there is no seal. Hangul a letter or two short of a
+      full seal gets the seal's own ending }
+    property Text: string read FText write FText;
+    { in the middle of a company's }
+    property Title: string read FTitle write FTitle;
+    { a scanned seal in place of the letters: an expression (a blob field, or base64 text), or the picture itself }
+    property Value: string read FValue write FValue;
+    property Data: string read FData write FData;
+    { the text item of the band it is pressed on: it keeps its place from that text's end, whatever the text is }
+    property Over: string read FOver write FOver;
+    { clockwise degrees, a little more or less with each name; 0: straight }
+    property Tilt: Double read FTilt write FTilt;
+    { how uneven the ink is, 0 to 100 }
+    property Wear: Integer read FWear write FWear default 45;
   end;
 
   { The rows of a table as a chart: a place for each category, a series for each value. Rows of one category are totalled.
@@ -797,6 +894,20 @@ type
   { a form's text by its name, for templates that are not files; False: read from the folder }
   TReportFormLoad = reference to function(const ASource: string; out AText: string): Boolean;
 
+  TReportDocument = class;
+
+  TReportDocumentFont = class(TReportFont)
+  private
+    FDocument: TReportDocument;
+  protected
+    function GetName: string; override;
+    procedure SetName(const AValue: string); override;
+    function GetSize: Double; override;
+    procedure SetSize(AValue: Double); override;
+  public
+    constructor Create(ADocument: TReportDocument);
+  end;
+
   TReportDocument = class(TReportElement)
   private
     FTitle: string;
@@ -818,6 +929,7 @@ type
     FMarginBottom: Double;
     FFontName: string;
     FFontSize: Double;
+    FFont: TReportDocumentFont;
     FWatermark: string;
     FStyles: TObjectList<TReportStyle>;
     FParameters: TObjectList<TReportParam>;
@@ -913,6 +1025,8 @@ type
     property MarginTop: Double read FMarginTop write FMarginTop;
     property MarginRight: Double read FMarginRight write FMarginRight;
     property MarginBottom: Double read FMarginBottom write FMarginBottom;
+    { the two below as one; not in a template }
+    property Font: TReportDocumentFont read FFont;
     property FontName: string read FFontName write FFontName;
     property FontSize: Double read FFontSize write FFontSize;
     property Watermark: string read FWatermark write FWatermark;
@@ -929,9 +1043,9 @@ type
   TReportColor = Cardinal;
 
 const
-  ReportItemClasses: array[0..9] of TReportItemClass = (TReportTextItem, TReportLineItem, TReportShapeItem,
+  ReportItemClasses: array[0..11] of TReportItemClass = (TReportTextItem, TReportLineItem, TReportShapeItem,
     TReportImageItem, TReportBarcodeItem, TReportCheckItem, TReportCrossTabItem, TReportTableItem,
-    TReportChartItem, TReportFormItem);
+    TReportChartItem, TReportFormItem, TReportStampItem, TReportHtmlItem);
   ReportPaperNames: array[0..6] of string = ('A3', 'A4', 'A5', 'B4', 'B5', 'Letter', 'Legal');
   { names every expression knows }
   ReportSystemNames: array[0..7] of string = ('Page', 'TotalPages', 'Row', 'GroupRow', 'RowCount', 'Now', 'Today',
@@ -975,6 +1089,7 @@ uses
   System.IOUtils,
   System.DateUtils,
   Reporting.Xml,
+  Reporting.Html,
   Reporting.Expressions;
 {$ENDREGION}
 
@@ -1001,6 +1116,8 @@ resourcestring
   SReportNoGroup = '짝이 되는 groupHeader 가 없습니다';
   SReportBandPlace = '%s 밴드는 이 자리에 둘 수 없습니다';
   SReportDuplicate = '이름이 겹칩니다: %s';
+  SReportUnknownTag = '모르는 태그입니다: <%s>';
+  SReportNoOver = '같은 밴드에 없는 글 항목입니다: %s';
   SReportOutside = '용지의 인쇄 영역을 벗어납니다';
   SReportBadColor = '색이 아닙니다: %s';
   SReportBadCondition = '"조건 => 속성:값" 모양이 아닙니다: %s';
@@ -1275,7 +1392,7 @@ begin
 
     var Prop := GetPropInfo(TReportStyle, Trim(Copy(Setting, 1, Colon - 1)));
     var Value := Trim(Copy(Setting, Colon + 1, MaxInt));
-    if Prop = nil then
+    if (Prop = nil) or (Prop.SetProc = nil) then
       Exit(False);
     case Prop.PropType^.Kind of
       tkBool:
@@ -1360,7 +1477,8 @@ begin
       Continue;
 
     var Prop := GetPropInfo(ClassType, Key);
-    if Prop = nil then
+    { one without a setter is a view on others }
+    if (Prop = nil) or (Prop.SetProc = nil) then
       AIssues.Report(APlace + '.' + Key, SRes(@SReportUnknownProperty))
     else if not SetFromJson(Self, Prop, AObject.Items[I]) then
       AIssues.Report(APlace + '.' + Key, SRes(@SReportBadValue, [Key]));
@@ -1415,6 +1533,96 @@ begin
   inherited;
   FFrameWidth := 0.2;
 end;
+
+destructor TReportStyle.Destroy;
+begin
+  FFont.Free;
+  inherited;
+end;
+
+{ made when it is asked for: a table has many cells }
+function TReportStyle.GetFont: TReportStyleFont;
+begin
+  if FFont = nil then
+    FFont := TReportStyleFont.Create(Self);
+  Result := FFont;
+end;
+
+{$REGION 'fonts'}
+constructor TReportStyleFont.Create(AStyle: TReportStyle);
+begin
+  inherited Create;
+  FStyle := AStyle;
+end;
+
+function TReportStyleFont.GetName: string;
+begin
+  Result := FStyle.FontName;
+end;
+
+procedure TReportStyleFont.SetName(const AValue: string);
+begin
+  FStyle.FontName := AValue;
+end;
+
+function TReportStyleFont.GetSize: Double;
+begin
+  Result := FStyle.FontSize;
+end;
+
+procedure TReportStyleFont.SetSize(AValue: Double);
+begin
+  FStyle.FontSize := AValue;
+end;
+
+function TReportStyleFont.GetFlag(AIndex: Integer): Boolean;
+begin
+  case AIndex of
+    0: Result := FStyle.Bold;
+    1: Result := FStyle.Italic;
+    2: Result := FStyle.Underline;
+  else
+    Result := FStyle.Strikeout;
+  end;
+end;
+
+procedure TReportStyleFont.SetFlag(AIndex: Integer; AValue: Boolean);
+begin
+  case AIndex of
+    0: FStyle.Bold := AValue;
+    1: FStyle.Italic := AValue;
+    2: FStyle.Underline := AValue;
+  else
+    FStyle.Strikeout := AValue;
+  end;
+end;
+
+constructor TReportDocumentFont.Create(ADocument: TReportDocument);
+begin
+  inherited Create;
+  FDocument := ADocument;
+end;
+
+function TReportDocumentFont.GetName: string;
+begin
+  Result := FDocument.FontName;
+end;
+
+procedure TReportDocumentFont.SetName(const AValue: string);
+begin
+  FDocument.FontName := AValue;
+end;
+
+function TReportDocumentFont.GetSize: Double;
+begin
+  Result := FDocument.FontSize;
+end;
+
+procedure TReportDocumentFont.SetSize(AValue: Double);
+begin
+  FDocument.FontSize := AValue;
+end;
+{$ENDREGION}
 
 constructor TReportConnection.Create;
 begin
@@ -1578,6 +1786,20 @@ begin
   Result := FControls.Count > 0;
 end;
 
+function TReportDialog.FooterTop: Integer;
+const
+  AboveButtons = 12;
+begin
+  var Lowest := 0;
+  for var Control in FControls do
+    if Control.Kind <> dkButton then
+      Lowest := Max(Lowest, Control.Top + Control.Height);
+  Result := FHeight;
+  for var Control in FControls do
+    if (Control.Kind = dkButton) and (Control.Top >= Lowest) then
+      Result := Min(Result, Max(Control.Top - AboveButtons, Lowest));
+end;
+
 function TReportDialog.HasButtons: Boolean;
 begin
   Result := False;
@@ -1646,6 +1868,7 @@ begin
   inherited;
   FWidth := 30;
   FHeight := 6;
+  FShowOn := [roPreview, roPrint, roExport];
 end;
 
 procedure TReportItem.SaveToJson(AObject: TJsonObject);
@@ -1676,6 +1899,11 @@ end;
 class function TReportTextItem.TypeName: string;
 begin
   Result := 'text';
+end;
+
+class function TReportHtmlItem.TypeName: string;
+begin
+  Result := 'html';
 end;
 
 constructor TReportLineItem.Create;
@@ -1731,6 +1959,21 @@ end;
 class function TReportCheckItem.TypeName: string;
 begin
   Result := 'check';
+end;
+
+constructor TReportStampItem.Create;
+begin
+  inherited;
+  FWidth := 16;
+  FHeight := 16;
+  FTitle := '대표이사의인';
+  FTilt := -5;
+  FWear := 45;
+end;
+
+class function TReportStampItem.TypeName: string;
+begin
+  Result := 'stamp';
 end;
 
 constructor TReportChartItem.Create;
@@ -2576,6 +2819,7 @@ begin
   FMarginTop := 10;
   FMarginRight := 10;
   FMarginBottom := 10;
+  FFont := TReportDocumentFont.Create(Self);
   FFontName := '맑은 고딕';
   FFontSize := 10;
 end;
@@ -2587,6 +2831,7 @@ end;
 
 destructor TReportDocument.Destroy;
 begin
+  FFont.Free;
   FScript.Free;
   FSampleData.Free;
   FForms.Free;
@@ -3285,6 +3530,21 @@ begin
         CheckText(TextItem.Text, ItemPlace + '.text');
         CheckStyleName(TextItem.Style, ItemPlace);
         CheckConditions(TextItem.Conditions, ItemPlace);
+        if Item is TReportHtmlItem then
+          for var Tag in ReportHtmlUnknownTags(TextItem.Text) do
+            AIssues.Report(ItemPlace + '.text', SysUtils.Format(SRes(@SReportUnknownTag), [Tag]), True);
+      end
+      else if Item is TReportStampItem then
+      begin
+        var Stamp := TReportStampItem(Item);
+        CheckText(Stamp.Text, ItemPlace + '.text');
+        CheckText(Stamp.Title, ItemPlace + '.title');
+        CheckExpression(Stamp.Value, ItemPlace + '.value');
+        var Found := Stamp.Over = '';
+        for var Other in Band.Items do
+          Found := Found or (Other is TReportTextItem) and SameText(Other.Name, Stamp.Over);
+        if not Found then
+          AIssues.Report(ItemPlace + '.over', SRes(@SReportNoOver, [Stamp.Over]));
       end
       else if Item is TReportBarcodeItem then
         CheckText(TReportBarcodeItem(Item).Text, ItemPlace + '.text')
@@ -3603,8 +3863,8 @@ begin
     var ItemClasses: array of TClass;
     for var ItemClass in ReportItemClasses do
       ItemClasses := ItemClasses + [ItemClass];
-    ElementType('item', 'An item of a band. type: text, line, shape, image, barcode, check, crossTab, table, chart ' +
-      'or form; the attributes are those of its type. Millimetres.', ItemClasses, [],
+    ElementType('item', 'An item of a band. type: text, line, shape, image, barcode, check, crossTab, table, chart, ' +
+      'form or stamp; the attributes are those of its type. Millimetres.', ItemClasses, [],
       ['type=xs:string', 'columns=xs:string'], ['rows=row'], []);
     ElementType('row', 'A row of a table item.', [TReportTableRow], [], [], ['cells=cell'], []);
     ElementType('cell', 'A cell of a table''s row.', [TReportTableCell], [], [], [], []);
@@ -3642,7 +3902,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingModelResStrings: array[0..34] of TResStringItem;
+  ReportingModelResStrings: array[0..35] of TResStringItem;
 
 initialization
   ReportingModelResStrings[0].Res := @SReportUnknownProperty; ReportingModelResStrings[0].Name := 'SReportUnknownProperty';
@@ -3680,6 +3940,7 @@ initialization
   ReportingModelResStrings[32].Res := @SReportUnknownParameter; ReportingModelResStrings[32].Name := 'SReportUnknownParameter';
   ReportingModelResStrings[33].Res := @SReportNoParameter; ReportingModelResStrings[33].Name := 'SReportNoParameter';
   ReportingModelResStrings[34].Res := @SReportNoSources; ReportingModelResStrings[34].Name := 'SReportNoSources';
+  ReportingModelResStrings[35].Res := @SReportNoOver; ReportingModelResStrings[35].Name := 'SReportNoOver';
   RegisterLangStrings('Reporting.Model', ReportingModelResStrings);
 
 finalization

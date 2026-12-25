@@ -121,6 +121,60 @@ A `chart` item draws the rows of the data. Rows of one `category` are put togeth
 
 A chart draws all of its data, so it usually goes on the `title` or `summary` band; on a `data` band it comes once for each row. Print, PDF and Excel get it as a 300 dpi picture; a very large chart gets a lower resolution.
 
+## HTML text
+
+An `html` item is a text item whose text may have the basic tags of HTML. It grows, takes styles and conditions as any text does.
+
+```text
+{"type": "html", "width": 90, "height": 20, "canGrow": true,
+ "text": "Dear <b>[name]</b>, <font color=\"#C00000\">[amount|#,##0]</font> is due.<ul><li>by [due]</li></ul>"}
+```
+
+| Tag | |
+|---|---|
+| `b` `strong` `i` `em` `u` `ins` `s` `strike` `del` | Bold, italic, underlined, struck out |
+| `sub` `sup` `small` `big` `mark` `code` | Lowered, raised, smaller, larger, highlighted, fixed width |
+| `font` | `color`, `size` (1 to 7, or `14pt`), `face` |
+| `span`, and `style` on any tag | `color`, `background-color`, `font-size`, `font-family`, `font-weight`, `font-style`, `text-decoration`, `text-align` |
+| `br` `p` `div` `center` `h1` to `h6` `hr` | Lines and paragraphs, placed by `align` |
+| `ul` `ol` `li` | Lists |
+| `a href` | A link, in a PDF too |
+
+- A line break in the text is one in print.
+- `<` in a value of the data is printed as it is. `tagsInData` set to `true` takes the tags of values too.
+- A tag that is not known is left out, its content stays, and the check of the template tells of it. For tables and pictures there are the `table` and `image` items.
+- Text turned by an angle that is not a quarter has no background colours, `hr` or links.
+
+## Seals
+
+A `stamp` item presses a seal on a name. The text under the ink shows, the ink is not quite even, and the seal is turned a little. It looks the same on the screen, on paper, in a PDF and in Excel.
+
+```text
+{"type": "text", "name": "signer", "left": 0, "width": 60, "height": 8, "text": "대표 [ceo] (인)"},
+{"type": "stamp", "over": "signer", "left": 24, "top": -4, "width": 15, "height": 15, "text": "[ceo]"}
+```
+
+| Property | |
+|---|---|
+| `kind` | `round` and `oval` (a person's), `square` (an office's), `company` (the name around, a title in the middle) |
+| `text` | What is cut into it; empty, there is no seal. Hangul one or two letters short gets 인 or 의인 at its end (not `oval`) |
+| `title` | The middle of a company's seal; 대표이사의인 to begin with |
+| `over` | The name of a text item of the same band. The seal keeps its distance from the end of that text, and is left out when it is empty |
+| `value`, `data` | A scanned seal: an expression that gives the picture, or the picture as base64. The paper is taken out |
+| `color` | The ink. Empty: red, or a scan's own |
+| `tilt` | Degrees, a little different for each name; 0 is straight |
+| `wear` | How uneven the ink is, 0 to 100 |
+
+## Where an item is shown
+
+`showOn` of an item names where it is drawn: `preview`, `print` and `export` (PDF, Excel, picture files). Without it, everywhere. Its room stays where it is not drawn, so the pages are the same everywhere.
+
+```text
+{"type": "image", "data": "...", "showOn": ["preview", "export"]}
+```
+
+With the picture of a preprinted form set like this, only the values go on the paper. A picture that is not for `export` is not in the PDF at all.
+
 ## Shared forms
 
 A `form` item draws one band of another template in its place. A company heading or an approval box is kept in one file and many reports use it.

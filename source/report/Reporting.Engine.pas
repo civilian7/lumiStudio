@@ -15,6 +15,7 @@ uses
   Reporting.Model,
   Reporting.Fonts,
   Reporting.TextLayout,
+  Reporting.Html,
   Reporting.Pages;
 {$ENDREGION}
 
@@ -74,6 +75,21 @@ type
   { a PNG }
   TReportChartDrawer = function(const AChart: TReportChartData): TBytes;
 
+  { a seal; Picture: a scanned one, else its letters }
+  TReportStampData = record
+    Kind: TReportStampKind;
+    Text, Title, FontName: string;
+    Picture: TBytes;
+    { 0: the scan's own, else a seal's red }
+    Color: TReportColor;
+    { millimetres: the whole picture, and in it the room around the seal }
+    Width, Height, Margin: Double;
+    Tilt: Double;
+    Wear: Integer;
+  end;
+  { a PNG with a clear ground; nil: the scan cannot be read }
+  TReportStampDrawer = function(const AStamp: TReportStampData): TBytes;
+
   TTextLook = record
     Face: TReportFace;
     FontName: string;
@@ -107,6 +123,7 @@ type
     Box: TArray<TCellBox>;
     { an rmImage mark's: drawn when the band goes on the page - a band is made to be measured, too }
     Chart: TArray<TReportChartData>;
+    Stamp: TArray<TReportStampData>;
     { a link over its bounds; an rmCell mark without a cell is nothing else }
     Target: string;
   end;
@@ -237,6 +254,11 @@ type
     procedure AddBox(AImage: TBandImage; AItem: TReportItem; const ABounds: TReportRect; const ALook: TTextLook);
     procedure AddLine(AImage: TBandImage; AItem: TReportItem; ALeft, ATop, ARight, ABottom: Double;
       const ALook: TTextLook);
+    procedure AddTextGround(AImage: TBandImage; AItem: TReportItem; const AWhole, ALineBox: TReportRect; ALeft, AExtra: Double;
+      const ALine: TReportTextLine; const ALook: TTextLook; AAngle: Double);
+    function EvaluateHtml(AItem: TReportHtmlItem; out AValue: Variant; out AUsedFormat: string): string;
+    function LayoutOf(AItem: TReportTextItem; const ALook: TTextLook; const AText: string; ARoom: Double;
+      out AParts: TArray<TReportCellPart>): TReportTextLayout;
     procedure AddTextLines(AImage: TBandImage; AItem: TReportItem; const ABounds: TReportRect; const ALook: TTextLook;
       const ALayout: TReportTextLayout; AHorzAlign: TReportHorzAlign; AVertAlign: TReportVertAlign; APadding: Double;
       AAngle: Double = 0);
@@ -247,6 +269,8 @@ type
     procedure AddCheck(AImage: TBandImage; AItem: TReportCheckItem; const ABounds: TReportRect);
     procedure AddChart(AImage: TBandImage; AItem: TReportChartItem; const ABounds: TReportRect);
     function ChartPicture(const AChart: TReportChartData): Integer;
+    procedure AddStamp(AImage: TBandImage; AItem: TReportStampItem; const ABounds: TReportRect);
+    function StampPicture(const AStamp: TReportStampData): Integer;
     procedure ReadChart(AItem: TReportChartItem; var AChart: TReportChartData);
     function BuildCrossTab(AItem: TReportCrossTabItem): TBandImage;
     function BuildTable(AItem: TReportTableItem): TBandImage;
@@ -312,6 +336,8 @@ var
   ReportBarcodeEncoder: TReportBarcodeEncoder;
   { nil: Vcl.Report.Chart is not in the program, charts are left out }
   ReportChartDrawer: TReportChartDrawer;
+  { nil: Vcl.Report.Stamp is not in the program, seals are left out }
+  ReportStampDrawer: TReportStampDrawer;
   { nil: Reporting.Script is not in the program, and a template with a script does not run }
   ReportScriptFactory: TReportScriptFactory;
 
@@ -341,6 +367,7 @@ resourcestring
   SReportFormDepth = '템플릿이 템플릿을 너무 깊이 부릅니다: %s';
   SReportFontReplaced = '글꼴 "%s" 이(가) 없거나 TrueType 이 아니어서 "%s" 으로 바꾸었습니다';
   SReportImageBad = '그림을 읽을 수 없습니다: %s';
+  SReportNoStamps = '도장을 그리는 라이브러리가 연결되지 않아 도장을 찍지 않았습니다';
   SReportNoCharts = '차트 라이브러리가 연결되지 않아 차트를 그리지 않았습니다';
   SReportNoBarcodes = '바코드 라이브러리가 연결되지 않아 바코드를 그리지 않았습니다';
 
@@ -1258,6 +1285,7 @@ begin
   Placed.Divisible := ADivisible;
   Placed.Box := nil;
   Placed.Chart := nil;
+  Placed.Stamp := nil;
   Placed.Target := '';
   AImage.Marks.Add(Placed);
 end;
@@ -1301,6 +1329,83 @@ begin
     AddLine(AImage, AItem, ABounds.Left, ABounds.Bottom, ABounds.Right, ABounds.Bottom, ALook);
 end;
 
+procedure MarkTarget(AImage: TBandImage; const ATarget: string);
+begin
+  var Placed := AImage.Marks.Last;
+  Placed.Target := Trim(ATarget);
+  AImage.Marks[AImage.Marks.Count - 1] := Placed;
+end;
+
+{ a box turned with its text, by quarters; False: it would not be upright }
+function TurnBox(var ABox: TReportRect; const AWhole: TReportRect; AAngle: Double): Boolean;
+begin
+  var Quarters := Round(AAngle / 90);
+  Result := SameValue(AAngle, Quarters * 90, 0.001);
+  Quarters := ((Quarters mod 4) + 4) mod 4;
+  if not Result or (Quarters = 0) then
+    Exit;
+
+  { its middle from the middle of the whole, clockwise }
+  var X := ABox.Left + ABox.Width / 2 - AWhole.Left - AWhole.Width / 2;
+  var Y := ABox.Top + ABox.Height / 2 - AWhole.Top - AWhole.Height / 2;
+  for var I := 1 to Quarters do
+  begin
+    var Before := X;
+    X := -Y;
+    Y := Before;
+  end;
+  var Width := if Odd(Quarters) then ABox.Height else ABox.Width;
+  var Height := if Odd(Quarters) then ABox.Width else ABox.Height;
+  ABox := TReportRect.Make(AWhole.Left + AWhole.Width / 2 + X - Width / 2, AWhole.Top + AWhole.Height / 2 + Y - Height / 2,
+    Width, Height);
+end;
+
+{ what lies under a line of a rich text: the colours behind its letters, its links, or the rule it is }
+procedure TReportEngine.AddTextGround(AImage: TBandImage; AItem: TReportItem; const AWhole, ALineBox: TReportRect;
+  ALeft, AExtra: Double; const ALine: TReportTextLine; const ALook: TTextLook; AAngle: Double);
+
+  procedure Place(const AMark: TReportMark; const ALink: string);
+  begin
+    var Mark := AMark;
+    if not TurnBox(Mark.Bounds, AWhole, AAngle) then
+      Exit;
+    AddMark(AImage, Mark, Mark.Bounds.Top, Mark.Bounds.Bottom);
+    if ALink <> '' then
+      MarkTarget(AImage, ALink);
+  end;
+
+begin
+  if ALine.IsRule then
+  begin
+    var Rule := NewMark(rmFill, TReportRect.Make(ALineBox.Left, ALineBox.Top + ALineBox.Height / 2 - 0.1, ALineBox.Width, 0.2),
+      AItem);
+    Rule.Fill := ALook.Color;
+    Place(Rule, '');
+    Exit;
+  end;
+
+  for var Run in ALine.Runs do
+  begin
+    var Width := Run.Width;
+    if AExtra > 0 then
+      for var Letter in Run.Text do
+        if Letter = ' ' then
+          Width := Width + AExtra;
+    var Box := TReportRect.Make(ALeft, ALineBox.Top, Min(Width, ALineBox.Right - ALeft), ALineBox.Height);
+    ALeft := ALeft + Width;
+    if Box.Width <= 0 then
+      Continue;
+    if Run.Fill shr 24 <> 0 then
+    begin
+      var Ground := NewMark(rmFill, Box, AItem);
+      Ground.Fill := Run.Fill;
+      Place(Ground, '');
+    end;
+    if (Run.Link <> '') and not FDesigning then
+      Place(NewMark(rmCell, Box, AItem), Run.Link);
+  end;
+end;
+
 procedure TReportEngine.AddTextLines(AImage: TBandImage; AItem: TReportItem; const ABounds: TReportRect;
   const ALook: TTextLook; const ALayout: TReportTextLayout; AHorzAlign: TReportHorzAlign;
   AVertAlign: TReportVertAlign; APadding: Double; AAngle: Double);
@@ -1318,9 +1423,12 @@ begin
 
   { the lines that fit; the first whatever its height }
   var Shown := Length(ALayout.Lines);
-  while (Shown > 1) and (Shown * ALayout.LineHeight > Inner.Height + 0.1) do
+  var Used := ALayout.Height;
+  while (Shown > 1) and (Used > Inner.Height + 0.1) do
+  begin
     Dec(Shown);
-  var Used := Shown * ALayout.LineHeight;
+    Used := if ALayout.IsRich then Used - ALayout.HeightOf(Shown) else Shown * ALayout.LineHeight;
+  end;
   var LineTop := Inner.Top;
   if AVertAlign = vaMiddle then
     LineTop := Inner.Top + (Inner.Height - Used) / 2
@@ -1331,22 +1439,29 @@ begin
   begin
     var Line := ALayout.Lines[I];
     var Extra: Double := 0;
-    var LineLeft := Inner.Left;
-    case AHorzAlign of
-      haCenter: LineLeft := Inner.Left + (Inner.Width - Line.Width) / 2;
+    var Room := Inner.Width - Line.Indent;
+    var LineHeight := if ALayout.IsRich then Line.Height else ALayout.LineHeight;
+    var Baseline := LineTop + (if ALayout.IsRich then Line.Gap + Line.Ascent else ALayout.Ascent);
+    LineTop := LineTop + Line.Gap;
+    var LineLeft := Inner.Left + Line.Indent;
+    case if Line.HasAlign then Line.Align else AHorzAlign of
+      haCenter: LineLeft := LineLeft + (Room - Line.Width) / 2;
       haRight: LineLeft := Inner.Right - Line.Width;
       haJustify:
         if not Line.EndsParagraph and (Line.SpaceCount > 0) then
-          Extra := Max((Inner.Width - Line.Width) / Line.SpaceCount, 0);
+          Extra := Max((Room - Line.Width) / Line.SpaceCount, 0);
     end;
 
-    var TooWide := Line.Width > Inner.Width + 0.05;
+    var TooWide := Line.Width > Room + 0.05;
     if TooWide then
       { its beginning, whatever the alignment }
-      LineLeft := Inner.Left;
+      LineLeft := Inner.Left + Line.Indent;
+    if ALayout.IsRich then
+      AddTextGround(AImage, AItem, ABounds, TReportRect.Make(Inner.Left + Line.Indent, LineTop, Room, LineHeight), LineLeft,
+        Extra, Line, ALook, AAngle);
     for var Run in Line.Runs do
     begin
-      var Mark := NewMark(rmText, TReportRect.Make(LineLeft, LineTop + ALayout.Ascent, Run.Width, ALayout.LineHeight),
+      var Mark := NewMark(rmText, TReportRect.Make(LineLeft, Baseline - Run.Rise, Run.Width, LineHeight),
         AItem);
       Mark.Text := Run.Text;
       Mark.Face := Run.Face;
@@ -1354,6 +1469,13 @@ begin
       Mark.Color := ALook.Color;
       Mark.Underline := ALook.Underline;
       Mark.Strikeout := ALook.Strikeout;
+      if ALayout.IsRich then
+      begin
+        Mark.FontSize := Run.FontSize;
+        Mark.Color := Run.Color;
+        Mark.Underline := Run.Underline;
+        Mark.Strikeout := Run.Strikeout;
+      end;
       Mark.SpaceExtra := Extra;
       Mark.Angle := AAngle;
       Mark.PivotX := ABounds.Left + ABounds.Width / 2;
@@ -1365,7 +1487,7 @@ begin
       end;
 
       if AAngle = 0 then
-        AddMark(AImage, Mark, LineTop, LineTop + ALayout.LineHeight)
+        AddMark(AImage, Mark, LineTop, LineTop + LineHeight)
       else
         AddMark(AImage, Mark, ABounds.Top, ABounds.Bottom);
 
@@ -1375,7 +1497,7 @@ begin
           if Letter = ' ' then
             LineLeft := LineLeft + Extra;
     end;
-    LineTop := LineTop + ALayout.LineHeight;
+    LineTop := LineTop + LineHeight;
   end;
 end;
 
@@ -1596,12 +1718,125 @@ begin
 end;
 
 { the mark just added is a link }
-procedure MarkTarget(AImage: TBandImage; const ATarget: string);
+{ the marks and the tables' headers from there on are not drawn on these }
+procedure HideMarks(AImage: TBandImage; AFirstMark, AFirstSection: Integer; AOutputs: TReportOutputs);
 begin
+  if AOutputs = [] then
+    Exit;
+  for var I := AFirstMark to AImage.Marks.Count - 1 do
+  begin
+    var Placed := AImage.Marks[I];
+    Placed.Mark.HiddenOn := Placed.Mark.HiddenOn + AOutputs;
+    AImage.Marks[I] := Placed;
+  end;
+  for var I := AFirstSection to High(AImage.Sections) do
+    for var J := 0 to High(AImage.Sections[I].Header) do
+      AImage.Sections[I].Header[J].Mark.HiddenOn := AImage.Sections[I].Header[J].Mark.HiddenOn + AOutputs;
+end;
+
+{ where the last line of a text ends, and its middle; False: turned or without a line }
+function TextEnd(AItem: TReportTextItem; const ABounds: TReportRect; const ALayout: TReportTextLayout;
+  out ALeft, AMiddle: Double): Boolean;
+begin
+  Result := (AItem.Angle = 0) and (ALayout.Lines <> nil);
+  if not Result then
+    Exit;
+  var Room := ABounds.Width - 2 * AItem.Padding;
+  var Width := Min(ALayout.Lines[High(ALayout.Lines)].Width, Room);
+  var From := ABounds.Left + AItem.Padding;
+  ALeft := if AItem.HorzAlign = haRight then From + Room else if AItem.HorzAlign = haCenter then
+    From + (Room + Width) / 2 else From + Width;
+  var Bottom := if AItem.VertAlign = vaBottom then ABounds.Bottom - AItem.Padding else if AItem.VertAlign = vaMiddle then
+    ABounds.Top + (ABounds.Height + ALayout.Height) / 2 else ABounds.Top + AItem.Padding + ALayout.Height;
+  var LastLine := High(ALayout.Lines);
+  if ALayout.Lines[LastLine].HasAlign then
+    ALeft := if ALayout.Lines[LastLine].Align = haRight then From + Room else
+      if ALayout.Lines[LastLine].Align = haCenter then From + (Room + Width) / 2 else From + Width;
+  if ALeft < From + Room then
+    ALeft := ALeft + ALayout.Lines[LastLine].Indent;
+  AMiddle := Bottom - (if ALayout.IsRich then ALayout.Lines[LastLine].Height else ALayout.LineHeight) / 2;
+end;
+
+{$REGION 'the seal'}
+procedure TReportEngine.AddStamp(AImage: TBandImage; AItem: TReportStampItem; const ABounds: TReportRect);
+const
+  { designed: a name for the look of it }
+  SampleName = '홍길동';
+  SampleCompany = '주식회사한빛';
+begin
+  if not Assigned(ReportStampDrawer) then
+  begin
+    if FDesigning then
+      AddCaption(AImage, AItem, ABounds, AItem.TypeName)
+    else
+      FPages.Warnings.Add(SRes(@SReportNoStamps));
+    Exit;
+  end;
+
+  var Stamp := Default(TReportStampData);
+  Stamp.Kind := AItem.Kind;
+  if not FDesigning then
+  begin
+    Stamp.Text := Trim(TemplateOf(AItem.Text).Evaluate(Self, ''));
+    Stamp.Title := Trim(TemplateOf(AItem.Title).Evaluate(Self, ''));
+  end
+  else
+  begin
+    Stamp.Text := if (AItem.Text <> '') and (Pos('[', AItem.Text) = 0) then AItem.Text else
+      if AItem.Kind in [skRound, skOval] then SampleName else SampleCompany;
+    Stamp.Title := AItem.Title;
+  end;
+
+  try
+    if (AItem.Value <> '') and not FDesigning then
+      Stamp.Picture := ReportValueToBytes(ExpressionOf(AItem.Value).Evaluate(Self))
+    else if AItem.Data <> '' then
+      Stamp.Picture := ReportValueToBytes(AItem.Data);
+  except
+    on Error: Exception do
+      FPages.Warnings.Add(SRes(@SReportImageBad, [Error.Message]));
+  end;
+  if (Stamp.Text = '') and (Stamp.Picture = nil) then
+    Exit;
+
+  Stamp.FontName := AItem.FontName;
+  Stamp.Color := ReportColorOf(AItem.Color, 0);
+  Stamp.Tilt := AItem.Tilt;
+  Stamp.Wear := AItem.Wear;
+  { turned, its corners are past its bounds }
+  Stamp.Margin := Max(ABounds.Width, ABounds.Height) * 0.1;
+  Stamp.Width := ABounds.Width + 2 * Stamp.Margin;
+  Stamp.Height := ABounds.Height + 2 * Stamp.Margin;
+  AddMark(AImage, NewMark(rmImage, TReportRect.Make(ABounds.Left - Stamp.Margin, ABounds.Top - Stamp.Margin,
+    Stamp.Width, Stamp.Height), AItem), ABounds.Top, ABounds.Bottom);
   var Placed := AImage.Marks.Last;
-  Placed.Target := Trim(ATarget);
+  Placed.Stamp := [Stamp];
   AImage.Marks[AImage.Marks.Count - 1] := Placed;
 end;
+
+{ the same seal once, however often it is pressed; -1: its scan cannot be read }
+function TReportEngine.StampPicture(const AStamp: TReportStampData): Integer;
+begin
+  { FNV-1a over the scan }
+  var Mixed: UInt64 := UInt64($CBF29CE484222325);
+  {$push}{$Q-}{$R-}
+  for var Each in AStamp.Picture do
+    Mixed := (Mixed xor Each) * UInt64($100000001B3);
+  {$pop}
+  var Key := 'stamp'#1 + string.Join(#1, [IntToStr(Ord(AStamp.Kind)), AStamp.Text, AStamp.Title, AStamp.FontName,
+    IntToHex(AStamp.Color, 8), FormatFloat('0.###', AStamp.Width), FormatFloat('0.###', AStamp.Height),
+    FormatFloat('0.###', AStamp.Tilt), IntToStr(AStamp.Wear), IntToStr(Length(AStamp.Picture)), IntToHex(Int64(Mixed), 16)]);
+  var Picture: TBytes;
+  if not FCharts.TryGetValue(Key, Picture) then
+  begin
+    Picture := ReportStampDrawer(AStamp);
+    FCharts.Add(Key, Picture);
+    if Picture = nil then
+      FPages.Warnings.Add(SRes(@SReportImageBad, [AStamp.Text]));
+  end;
+  Result := if Picture = nil then -1 else FPages.AddImage(Picture);
+end;
+{$ENDREGION}
 
 {$REGION 'the chart'}
 { the rows of the table, totalled by category and series, both in the order the rows bring them }
@@ -2261,6 +2496,65 @@ end;
 
 {$REGION 'a band laid out'}
 { AValue and AUsedFormat: of a text that is one expression, else Null }
+{ the text of an item, its values as text unless they may have tags }
+function TReportEngine.EvaluateHtml(AItem: TReportHtmlItem; out AValue: Variant; out AUsedFormat: string): string;
+begin
+  if FDesigning then
+  begin
+    AValue := Null;
+    AUsedFormat := '';
+    Exit(ReportHtmlWritten(AItem.Text));
+  end;
+  if AItem.TagsInData then
+    Exit(EvaluateText(AItem.Text, AItem.Format, AItem.HideZero, AValue, AUsedFormat));
+
+  var Template := TemplateOf(AItem.Text);
+  if Template.IsSingleExpression or (FContexts <> nil) and FContexts[High(FContexts)].Blank then
+    Exit(ReportHtmlEscape(EvaluateText(AItem.Text, AItem.Format, AItem.HideZero, AValue, AUsedFormat)));
+  AValue := Null;
+  AUsedFormat := '';
+  Result := '';
+  for var Part in Template.Parts do
+    if Part.Expression = nil then
+      Result := Result + Part.Text
+    else
+      Result := Result + ReportHtmlEscape(FormatReportValue(Part.Expression.Evaluate(Self),
+        if Part.Format <> '' then Part.Format else AItem.Format));
+end;
+
+{ the text broken into lines; AParts: of a text with tags, each with its look }
+function TReportEngine.LayoutOf(AItem: TReportTextItem; const ALook: TTextLook; const AText: string; ARoom: Double;
+  out AParts: TArray<TReportCellPart>): TReportTextLayout;
+begin
+  AParts := nil;
+  if not (AItem is TReportHtmlItem) then
+    Exit(LayoutReportText(FPages.Fonts, ALook.Face, ALook.FontSize, AText, ARoom, AItem.Wrap, AItem.LineSpacing));
+
+  var Look := Default(TReportHtmlLook);
+  Look.FontName := ALook.FontName;
+  Look.FontSize := ALook.FontSize;
+  Look.Bold := ALook.Bold;
+  Look.Italic := ALook.Italic;
+  Look.Underline := ALook.Underline;
+  Look.Strikeout := ALook.Strikeout;
+  Look.Color := ALook.Color;
+  var Pieces: TArray<TReportHtmlPiece>;
+  Result := LayoutReportHtml(FPages.Fonts, Look, AText, ARoom, AItem.Wrap, AItem.LineSpacing, Pieces);
+  SetLength(AParts, Length(Pieces));
+  for var I := 0 to High(Pieces) do
+  begin
+    AParts[I].Text := Pieces[I].Text;
+    AParts[I].FontName := Pieces[I].Look.FontName;
+    AParts[I].FontSize := Pieces[I].Look.FontSize;
+    AParts[I].Bold := Pieces[I].Look.Bold;
+    AParts[I].Italic := Pieces[I].Look.Italic;
+    AParts[I].Underline := Pieces[I].Look.Underline;
+    AParts[I].Strikeout := Pieces[I].Look.Strikeout;
+    AParts[I].Color := Pieces[I].Look.Color;
+    AParts[I].Rise := Pieces[I].Look.Rise;
+  end;
+end;
+
 function TReportEngine.EvaluateText(const ASource, AFormat: string; AHideZero: Boolean; out AValue: Variant;
   out AUsedFormat: string): string;
 begin
@@ -2372,6 +2666,8 @@ type
     Top, Height: Double;
     Look: TTextLook;
     Layout: TReportTextLayout;
+    { of a text with tags }
+    Parts: TArray<TReportCellPart>;
     Table: TBandImage;
     Text, Format: string;
     Value: Variant;
@@ -2426,8 +2722,9 @@ begin
         if Item is TReportTextItem then
         begin
           var TextItem := TReportTextItem(Item);
-          var Text := EvaluateText(TextItem.Text, TextItem.Format, TextItem.HideZero, Places[ItemIndex].Value,
-            Places[ItemIndex].Format);
+          var Text := if Item is TReportHtmlItem then
+            EvaluateHtml(TReportHtmlItem(Item), Places[ItemIndex].Value, Places[ItemIndex].Format) else
+            EvaluateText(TextItem.Text, TextItem.Format, TextItem.HideZero, Places[ItemIndex].Value, Places[ItemIndex].Format);
           if TextItem.HideRepeated and not FDesigning then
           begin
             Result.Repeats.AddOrSetValue(Item, Text);
@@ -2443,8 +2740,14 @@ begin
           Places[ItemIndex].Text := Text;
           var OnSide := (TextItem.Angle = 90) or (TextItem.Angle = 270);
           var TextRoom := (if OnSide then Item.Height else Item.Width) - 2 * TextItem.Padding;
-          Places[ItemIndex].Layout := LayoutReportText(FPages.Fonts, Places[ItemIndex].Look.Face,
-            Places[ItemIndex].Look.FontSize, Text, TextRoom, TextItem.Wrap, TextItem.LineSpacing);
+          Places[ItemIndex].Layout := LayoutOf(TextItem, Places[ItemIndex].Look, Text, TextRoom, Places[ItemIndex].Parts);
+          if Item is TReportHtmlItem then
+          begin
+            { without its tags }
+            Places[ItemIndex].Text := '';
+            for var Part in Places[ItemIndex].Parts do
+              Places[ItemIndex].Text := Places[ItemIndex].Text + Part.Text;
+          end;
           var Needed := Places[ItemIndex].Layout.Height + 2 * TextItem.Padding;
           if not OnSide and not FDesigning and (TextItem.CanGrow and (Needed > Item.Height) or TextItem.CanShrink and
             (Needed < Item.Height)) then
@@ -2505,6 +2808,8 @@ begin
       var Bounds := TReportRect.Make(Item.Left, Places[I].Top, Item.Width, Places[I].Height);
       if Item.Stretch then
         Bounds.Height := Max(Result.Height - Bounds.Top - Max(ABand.Height - Item.Top - Item.Height, 0), 0);
+      var FirstMark := Result.Marks.Count;
+      var FirstSection := Length(Result.Sections);
 
       { under what is in it: a table's cells have their own }
       if (Item.Target <> '') and not FDesigning and not ((FContexts <> nil) and FContexts[High(FContexts)].Blank) then
@@ -2523,6 +2828,12 @@ begin
           AddCell(Result, Item, Bounds, Places[I].Look, Places[I].Layout, Places[I].Text, Places[I].Format,
             Places[I].Value, TextItem.HorzAlign, TextItem.VertAlign, TextItem.Padding, TextItem.Angle,
             TextItem.Wrap <> wrNone, True);
+        if not FDesigning and (Places[I].Parts <> nil) then
+        begin
+          var Cell := Result.Marks.Last;
+          Cell.Mark.Cell[0].Parts := Places[I].Parts;
+          Result.Marks[Result.Marks.Count - 1] := Cell;
+        end;
       end
       else if Item is TReportLineItem then
       begin
@@ -2538,6 +2849,32 @@ begin
         Continue
       else if Item is TReportImageItem then
         AddImage(Result, TReportImageItem(Item), Bounds)
+      else if Item is TReportStampItem then
+      begin
+        var IsPressed := True;
+        if (TReportStampItem(Item).Over <> '') and not FDesigning then
+          for var J := 0 to ABand.Items.Count - 1 do
+            if (ABand.Items[J] is TReportTextItem) and SameText(ABand.Items[J].Name, TReportStampItem(Item).Over) then
+            begin
+              var Under := TReportTextItem(ABand.Items[J]);
+              { no name, no seal }
+              IsPressed := Places[J].Shown and (Trim(Places[J].Text) <> '');
+              { as far from the end of what is printed as it was put from the end of what is written }
+              var WrittenLeft, WrittenMiddle, PrintedLeft, PrintedMiddle: Double;
+              var Parts: TArray<TReportCellPart>;
+              var Written := LayoutOf(Under, Places[J].Look, if Under is TReportHtmlItem then ReportHtmlWritten(Under.Text) else
+                Under.Text, Under.Width - 2 * Under.Padding, Parts);
+              if TextEnd(Under, TReportRect.Make(Under.Left, Under.Top, Under.Width, Under.Height), Written, WrittenLeft,
+                WrittenMiddle) and TextEnd(Under, TReportRect.Make(Under.Left, Places[J].Top, Under.Width,
+                Places[J].Height), Places[J].Layout, PrintedLeft, PrintedMiddle) then
+              begin
+                Bounds.Left := Bounds.Left + PrintedLeft - WrittenLeft;
+                Bounds.Top := Item.Top + PrintedMiddle - WrittenMiddle;
+              end;
+            end;
+        if IsPressed then
+          AddStamp(Result, TReportStampItem(Item), Bounds);
+      end
       else if Item is TReportBarcodeItem then
         AddBarcode(Result, TReportBarcodeItem(Item), Bounds)
       else if Item is TReportChartItem then
@@ -2572,6 +2909,9 @@ begin
           Result.Sections := Result.Sections + [Moved];
         end;
       end;
+      { designed, it is seen whatever it is for }
+      if not FDesigning then
+        HideMarks(Result, FirstMark, FirstSection, [roPreview, roPrint, roExport] - Item.ShowOn);
     end;
   finally
     FPrinting := PrintingBefore;
@@ -2623,6 +2963,7 @@ begin
         var Link: TReportLink;
         Link.Bounds := Mark.Mark.Bounds;
         Link.Target := Mark.Target;
+        Link.HiddenOn := Mark.Mark.HiddenOn;
         FPage.Links.Add(Link);
       end;
       if (Mark.Mark.Kind = rmCell) and (Mark.Mark.Cell = nil) then
@@ -2641,6 +2982,7 @@ begin
           begin
             var Final := Part.Mark;
             Final.Role := Role;
+            Final.HiddenOn := Mark.Mark.HiddenOn;
             FPage.Marks.Add(Final);
           end;
         finally
@@ -2651,6 +2993,12 @@ begin
       Final.Role := Role;
       if Mark.Chart <> nil then
         Final.Image := ChartPicture(Mark.Chart[0]);
+      if Mark.Stamp <> nil then
+      begin
+        Final.Image := StampPicture(Mark.Stamp[0]);
+        if Final.Image < 0 then
+          Continue;
+      end;
       FPage.Marks.Add(Final);
     end;
   finally
@@ -3642,7 +3990,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingEngineResStrings: array[0..11] of TResStringItem;
+  ReportingEngineResStrings: array[0..12] of TResStringItem;
 
 initialization
   ReportingEngineResStrings[0].Res := @SReportNoSuchTable; ReportingEngineResStrings[0].Name := 'SReportNoSuchTable';
@@ -3653,6 +4001,7 @@ initialization
   ReportingEngineResStrings[4].Res := @SReportFontReplaced; ReportingEngineResStrings[4].Name := 'SReportFontReplaced';
   ReportingEngineResStrings[5].Res := @SReportImageBad; ReportingEngineResStrings[5].Name := 'SReportImageBad';
   ReportingEngineResStrings[6].Res := @SReportNoBarcodes; ReportingEngineResStrings[6].Name := 'SReportNoBarcodes';
+  ReportingEngineResStrings[12].Res := @SReportNoStamps; ReportingEngineResStrings[12].Name := 'SReportNoStamps';
   ReportingEngineResStrings[7].Res := @SReportNoCharts; ReportingEngineResStrings[7].Name := 'SReportNoCharts';
   ReportingEngineResStrings[8].Res := @SReportNoScript; ReportingEngineResStrings[8].Name := 'SReportNoScript';
   ReportingEngineResStrings[9].Res := @SReportFormDepth; ReportingEngineResStrings[9].Name := 'SReportFormDepth';

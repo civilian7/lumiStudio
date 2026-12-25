@@ -20,6 +20,7 @@ contains
   Reporting.Model,
   Reporting.Fonts,
   Reporting.TextLayout,
+  Reporting.Html,
   Reporting.Pages,
   Reporting.Engine,
   Reporting.PdfCrypt,
