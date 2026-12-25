@@ -70,6 +70,22 @@ function ResolveInputVisual(AState: TInputState;
 /// <returns>해석된 상태.</returns>
 function InputStateOf(AEnabled, AFocused, AHover: Boolean): TInputState;
 
+/// <summary>
+///   상태색 위에 <b>표시</b>(오류·필수)를 얹은 테두리색. 우선순위는 오류 &gt; 필수 &gt; 상태색이다.
+/// </summary>
+/// <remarks>
+///   <para>주의: <b>입력 컨트롤은 모두 이것을 거친다</b>(<c>TCustomEdit</c>·<c>TCustomMemo</c>·
+///   <c>TDateTimePicker</c>) — 컨트롤마다 따로 고르면 필수 칸을 나란히 놓았을 때 한쪽만 색이 빠진다.</para>
+///   <para>주의: 비활성이면 표시를 얹지 않는다 — 쓸 수 없는 칸에 「채우라」「틀렸다」고 말할 것이 없다.</para>
+///   <para>주의: 색만 바꾼다. 덧그리지 않으므로 테두리의 모양(둥근 모서리)은 그리는 쪽 그대로다.</para>
+/// </remarks>
+/// <param name="ABaseColor">상태(보통·호버·포커스·비활성)와 스타일 시트로 정해진 색.</param>
+/// <param name="AEnabled">활성 여부.</param>
+/// <param name="ARequired">필수 입력 항목이면 True. 값이 채워져 있어도 유지된다.</param>
+/// <param name="AHasError">검증 실패 사유(<c>ErrorText</c>)가 있으면 True.</param>
+/// <returns>그릴 테두리색.</returns>
+function InputMarkedBorderColor(ABaseColor: TColor; AEnabled, ARequired, AHasError: Boolean): TColor;
+
 implementation
 
 const
@@ -157,6 +173,29 @@ begin
   if AState = isFocused then
   begin
     Result.BorderWidth := BORDER_W_FOCUS;
+  end;
+end;
+
+function InputMarkedBorderColor(ABaseColor: TColor; AEnabled, ARequired, AHasError: Boolean): TColor;
+begin
+  Result := ABaseColor;
+
+  if not AEnabled then
+  begin
+    Exit;
+  end;
+
+  { 주의: 오류가 필수를 이긴다 — 지금 사용자가 알아야 할 것은 "필수 항목이다"가 아니라
+    "값이 잘못됐다"이다. 토큰은 <c>status.danger</c> — 'error' 라는 토큰은 없다
+    (지어낸 이름은 조용히 폴백 색으로 떨어진다). }
+  if AHasError then
+  begin
+    Result := Theme('status.danger');
+  end
+  else
+  if ARequired then
+  begin
+    Result := Theme('required.border');
   end;
 end;
 

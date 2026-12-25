@@ -465,6 +465,10 @@ type
     /// <summary>DFM 스트리밍용 Panels 세터. Assign으로 컬렉션을 복사합니다.</summary>
     procedure SetPanels(const AValue: TStatusPanels);
     procedure UpdateKeyboardState;
+    /// <summary>툴팁 — 마우스 아래 칸의 <c>Hint</c>(짧은 쪽)를 그 칸 사각형에 건다.</summary>
+    /// <remarks>주의: 힌트가 없는 칸에서는 처리하지 않고 넘긴다 — 그래야 상태 표시줄 자신의
+    ///   <c>Hint</c> 가 <c>ShowHint</c> 규칙대로 뜬다(<c>TCustomTreeView.CMHintShow</c> 와 같다).</remarks>
+    procedure CMHintShow(var AMsg: TCMHintShow); message CM_HINTSHOW;
     procedure WMSetCursor(var AMsg: TWMSetCursor); message WM_SETCURSOR;
     procedure WMTimer(var AMsg: TWMTimer); message WM_TIMER;
 
@@ -2462,6 +2466,27 @@ begin
   end;
 
   inherited;
+end;
+
+procedure TCustomStatusBar.CMHintShow(var AMsg: TCMHintShow);
+begin
+  var LItem := FindItemAt(AMsg.HintInfo.CursorPos.X, AMsg.HintInfo.CursorPos.Y);
+
+  var LHint := '';
+  if Assigned(LItem) then
+  begin
+    { 주의: '짧은|긴' 가운데 <b>짧은 쪽</b>이 툴팁이다 — 긴 쪽은 메시지 칸에 가는 글이다(AutoHint). }
+    LHint := GetShortHint(LItem.Hint);
+  end;
+
+  if LHint = '' then
+  begin
+    inherited;
+
+    Exit;
+  end;
+
+  AnswerPartHint(AMsg, LHint, LItem.Bounds);
 end;
 
 procedure TCustomStatusBar.DoMessageClick;

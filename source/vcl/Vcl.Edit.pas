@@ -730,7 +730,7 @@ type
     ///   말하는데, 지금 사용자가 알아야 할 것은 "필수"가 아니라 "무엇이 잘못됐는지"입니다.</para>
     /// </remarks>
     property ErrorText: string read FErrorText write SetErrorText;
-    /// <summary>True 면 필수 입력 항목 — 테두리를 테마 토큰 'required.border' 색으로 표시합니다(포커스 시에는 포커스색 우선).</summary>
+    /// <summary>True 면 필수 입력 항목 — 테두리를 테마 토큰 'required.border' 색으로 표시합니다(값이 있어도, 포커스 중에도 유지 — 포커스는 두께로 보입니다).</summary>
     /// <remarks>
     ///   <c>TCustomForm.ValidateInputs</c> 가 저장 시점에 이 값을 읽어 빈 칸을 잡아냅니다.
     ///   문구의 항목 이름은 이 칸을 <c>FocusControl</c> 로 가리키는 <c>TLabel</c> 의 캡션에서
@@ -2697,13 +2697,10 @@ begin
     begin
       { 주의: 오류 상태가 <b>모든 것을 이긴다</b> — 필수·호버·포커스 색보다 우선이다.
         지금 사용자가 알아야 할 것은 "필수 항목이다"가 아니라 "값이 잘못됐다"이기 때문이다.
-        (포커스는 색이 아니라 <b>두께</b>로 표현되므로 오류 색과 공존한다.) }
-      if (FErrorText <> '') and Enabled then
-      begin
-        { 토큰은 <c>status.danger</c> — 'error' 라는 토큰은 없다(필수 표시 <c>required.border</c>
-          도 이 색을 폴백으로 쓴다). 지어낸 토큰 이름은 조용히 폴백 색으로 떨어진다. }
-        LBorderColor := Theme('status.danger');
-      end;
+        (포커스는 색이 아니라 <b>두께</b>로 표현되므로 오류 색과 공존한다.)
+        고르는 곳은 <c>InputMarkedBorderColor</c> 하나다 — 메모·날짜 선택기와 같은 규칙.
+        필수도 다시 넘긴다: 시트가 테두리색을 정해 둔 칸에서도 필수 표시가 남는다. }
+      LBorderColor := InputMarkedBorderColor(LBorderColor, Enabled, FRequired, FErrorText <> '');
 
       RenderBorderStyle(D2D, ClientRect, FBorderStyle, LBorderColor, LBorderWidth, LRadius,
         CurrentPPI, Focused, 1.0);

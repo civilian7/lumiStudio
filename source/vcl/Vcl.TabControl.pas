@@ -219,6 +219,8 @@ type
     function  EffectiveTabHeight: Integer;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
+    /// <summary>툴팁 — 마우스 아래 탭의 <see cref="TTabItem.Hint"/> 를 그 탭 사각형에 건다. 없으면 컨트롤 자신의 것.</summary>
+    procedure CMHintShow(var AMsg: TCMHintShow); message CM_HINTSHOW;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure ThemeChanged; override;
   public
@@ -1195,6 +1197,26 @@ end;
 procedure TCustomTabControl.ThemeChanged;
 begin
   Invalidate;
+end;
+
+procedure TCustomTabControl.CMHintShow(var AMsg: TCMHintShow);
+begin
+  var LIndex := TabAtPos(AMsg.HintInfo.CursorPos.X, AMsg.HintInfo.CursorPos.Y);
+
+  var LHint := '';
+  if LIndex >= 0 then
+  begin
+    LHint := GetShortHint(FTabs[LIndex].Hint);
+  end;
+
+  if LHint = '' then
+  begin
+    inherited;
+
+    Exit;
+  end;
+
+  AnswerPartHint(AMsg, LHint, TabRect(LIndex));
 end;
 
 function TCustomTabControl.TabAtPos(AX, AY: Integer): Integer;

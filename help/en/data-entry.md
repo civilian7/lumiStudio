@@ -95,6 +95,8 @@ The OK button of a `TDialogFooter`, Enter on the default button and `ModalResult
 
 The rules of each field (`Required`, `Rule`, the field's `OnValidate`) come first; the form's `OnValidate` is asked when all of them pass. With field rules only, leave `OnValidate` out and turn the button's `Validates` on.
 
+A field with `Required` on (`TEdit`, `TComboBox`, `TMemo`, `TDateTimePicker` and the like) has its border in the required color (the theme token `required.border`). It stays with a value in the field and while the field is focused; a field that failed the check shows the error color instead, and a disabled field shows neither. A date field fails the required rule when it has been emptied (`IsEmpty`).
+
 ```pascal
 Footer.BtnOK.Validates := True;
 ```

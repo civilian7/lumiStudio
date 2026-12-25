@@ -308,7 +308,30 @@ if not SavePrintableToPdf(Grid1, 'C:\work\ledger.pdf', Options, True) then   // 
   ShowMessage('Could not save');
 ```
 
-The paper is A4. For another size give the width and height in mm in the arguments that follow, and the resolution in the last one (150 dpi by default). `Options.FromPage` and `Options.ToPage` choose the pages. The pages of a control go in as pictures, so the text cannot be selected in the PDF. A whole report goes in as text.
+The paper is A4. For another size give the width and height in mm in the arguments that follow. `Options.FromPage` and `Options.ToPage` choose the pages.
+
+The pages go in as they are drawn on the screen. Text goes in as text, so it can be found and copied in the PDF, and lines and fills stay sharp at any zoom. A font goes in cut down to the letters used, and a picture goes into the file once however often it is drawn. Line breaks and page breaks are the preview's.
+
+What a PDF cannot express goes in as a picture of that part alone: a fill with a picture brush, a colour glyph such as an emoji, and the text of a variable or OpenType (CFF) font (it goes in as shapes, and is not found or copied). The last argument (150 dpi by default) is the resolution of such pictures. After saving, `TPrintPdf.LastResult` (`Vcl.PrintPdf`) lists what was replaced in `Notes`, with the page number; the log has it under the `PRINT` tag.
+
+```pascal
+if not TPrintPdf.LastResult.IsVector then
+  ShowMessage(string.Join(#13#10, TPrintPdf.LastResult.Notes));
+```
+
+To put every page in as one picture (so that the text cannot be selected), set `Options.ExportOptions := [peoRasterPages]`; the last argument is then the resolution of the page pictures. Saving as PDF from the preview window writes text and lines the same way.
+
+For a password or an author use `TPrintPdf.SaveToFile`.
+
+```pascal
+var Settings := TPrintPdfSettings.Default;
+Settings.Protection := TReportPdfProtection.WithPassword('1234');
+Settings.Author := 'Hanbit Trading';
+if TPrintPdf.SaveToFile(Grid1, 'C:\work\ledger.pdf', Options, Settings).Pages = 0 then
+  ShowMessage('Could not save');
+```
+
+With a time set in `Settings.Created` the same content gives the same file whenever it is saved (a file with a password differs each time).
 
 For other formats such as PNG use `TPrintExport.SaveToFile` (`Vcl.PrintExport`); the file's extension chooses the format.
 

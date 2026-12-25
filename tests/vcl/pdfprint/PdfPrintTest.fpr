@@ -1,0 +1,16 @@
+program PdfPrintTest;
+
+{ What prints (a grid, a list, a tree, a report's pages) as a PDF: its text as text that is found and copied, its
+  lines as lines, a picture once. The files are read back here, object by object. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  PdfPrintTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

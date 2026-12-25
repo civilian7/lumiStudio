@@ -69,6 +69,8 @@ uses
   Vcl.Bar.Popup,
   Vcl.PopupControl,
   Vcl.PaintBox,
+  { before Vcl.ComboBox: its cbs* names are the ones the tests mean }
+  Vcl.TitleBarCtrls,
   Vcl.ComboBox,
   Vcl.TaskDialog,
   Vcl.Dialogs,
@@ -97,7 +99,9 @@ uses
   System.Json,
   System.ObjectJson,
   Vcl.Chart,
-  Vcl.StockChart;
+  Vcl.StockChart,
+  Vcl.Svg,
+  Vcl.ButtonEdit;
 {$ENDREGION}
 
 type
@@ -302,6 +306,14 @@ type
     procedure Grid_ChecksRememberedByKey;
     procedure Print_SavesAPdfWithoutADialog;
     procedure Dialog_ValidatesBeforeItAccepts;
+    { a part's own Hint is its tooltip (2026-12-25) }
+    procedure StatusBar_PanelHintIsItsTooltip;
+    procedure Parts_HintIsTheirTooltip;
+    procedure Icons_HeartIsRegistered;
+    { a required date or memo looked like any other field; the picker's error was a square over its round border
+      (2026-12-25) }
+    procedure Picker_RequiredIsAskedWhenEmpty;
+    procedure Inputs_RequiredAndErrorBordersAreTheEdits;
   end;
 
 implementation
@@ -5053,6 +5065,171 @@ begin
   end;
 end;
 
+{ Required: off at first, kept in a form file, and an empty picker fails with the words an empty edit fails with }
+procedure TControlsTests.Picker_RequiredIsAskedWhenEmpty;
+begin
+  var Stream := TMemoryStream.Create;
+  var Picker := TDateTimePicker.Create(nil);
+  var Again := TDateTimePicker.Create(nil);
+  var Edit := TEdit.Create(nil);
+  try
+    Chk.IsFalse(Picker.Required, 'off unless asked for');
+    var Rules: IValidatable;
+    Chk.IsTrue(Supports(Picker, IValidatable, Rules));
+    var Why := '';
+    Picker.Clear;
+    Chk.IsTrue(Rules.ValidateInput(Why), 'empty and not required');
+
+    Picker.Required := True;
+    Chk.IsFalse(Rules.ValidateInput(Why), 'empty and required');
+    Chk.AreEqual(SLangDef('input.required', '필수 입력 항목입니다.'), Why);
+    Edit.Required := True;
+    var EditWhy := '';
+    Chk.IsFalse((Edit as IValidatable).ValidateInput(EditWhy));
+    Chk.AreEqual(EditWhy, Why, 'the words of an edit');
+
+    Picker.Name := 'Due';
+    Chk.IsFalse(Rules.ValidateInput(Why));
+    Chk.AreEqual('Due: ' + SLangDef('input.required', '필수 입력 항목입니다.'), Why, 'named as an edit is');
+
+    Picker.DateTime := EncodeDate(2026, 12, 25);
+    Chk.IsTrue(Rules.ValidateInput(Why), 'a date is there');
+    Chk.AreEqual('', Why);
+
+    Stream.WriteComponent(Picker);
+    Stream.Position := 0;
+    Stream.ReadComponent(Again);
+    Chk.IsTrue(Again.Required, 'read back');
+  finally
+    Edit.Free;
+    Again.Free;
+    Picker.Free;
+    Stream.Free;
+  end;
+end;
+
+{ an edit, a date picker and a memo side by side: required and error color the border alike - the error over the
+  required, the required kept while focused, neither on a disabled one - and the picker's error follows its round
+  corners as the edit's does }
+procedure TControlsTests.Inputs_RequiredAndErrorBordersAreTheEdits;
+var
+  Host: TForm;
+  Shot: TBitmap;
+
+  procedure Shoot;
+  begin
+    for var I := 1 to 20 do
+    begin
+      Application.ProcessMessages;
+      Sleep(10);
+    end;
+    Shot.SetSize(Host.ClientWidth, Host.ClientHeight);
+    PrintWindow(Host.Handle, Shot.Canvas.Handle, PW_CLIENTONLY or PW_RENDERFULLCONTENT);
+  end;
+
+  { the middle of the left edge }
+  function BorderOf(AControl: TControl): string;
+  begin
+    Result := ColorToString(Shot.Canvas.Pixels[AControl.Left, AControl.Top + AControl.Height div 2]);
+  end;
+
+  function CornerOf(AControl: TControl): string;
+  begin
+    Result := ColorToString(Shot.Canvas.Pixels[AControl.Left, AControl.Top]);
+  end;
+
+begin
+  Host := TForm.CreateNew(nil);
+  Shot := TBitmap.Create;
+  try
+    Host.SetBounds(0, 0, 420, 260);
+    var Rest := TButton.Create(Host);
+    Rest.Parent := Host;
+    Rest.SetBounds(10, 200, 80, 28);
+    var Edit := TEdit.Create(Host);
+    Edit.Parent := Host;
+    Edit.SetBounds(10, 10, 160, 30);
+    var Picker := TDateTimePicker.Create(Host);
+    Picker.Parent := Host;
+    Picker.SetBounds(10, 50, 160, 30);
+    var Memo := TMemo.Create(Host);
+    Memo.Parent := Host;
+    Memo.SetBounds(10, 90, 160, 60);
+    Host.Show;
+    SetActiveWindow(Host.Handle);
+    Rest.SetFocus;
+
+    Shoot;
+    var PlainEdit := BorderOf(Edit);
+    var PlainPicker := BorderOf(Picker);
+    var PlainMemo := BorderOf(Memo);
+    var PlainCorner := CornerOf(Picker);
+
+    Edit.Required := True;
+    Picker.Required := True;
+    Memo.Required := True;
+    Shoot;
+    var Needed := BorderOf(Edit);
+    Chk.IsTrue(PlainEdit <> Needed, 'the edit is the measure');
+    Chk.AreEqual(Needed, BorderOf(Picker), 'a required picker');
+    Chk.AreEqual(Needed, BorderOf(Memo), 'a required memo');
+    Chk.IsTrue(PlainPicker <> BorderOf(Picker), 'not the picker''s usual border');
+    Chk.IsTrue(PlainMemo <> BorderOf(Memo), 'not the memo''s usual border');
+
+    { with a date in it or without: the edit shows it either way }
+    Picker.Clear;
+    Shoot;
+    Chk.AreEqual(Needed, BorderOf(Picker), 'an empty required picker');
+    Picker.DateTime := EncodeDate(2026, 12, 25);
+
+    Picker.SetFocus;
+    Shoot;
+    Chk.AreEqual(Needed, BorderOf(Picker), 'kept while the picker is focused');
+    Memo.SetFocus;
+    Shoot;
+    Chk.AreEqual(Needed, BorderOf(Memo), 'kept while the memo is focused');
+    Rest.SetFocus;
+
+    { the error wins (the two colors may be one in a theme) }
+    Edit.ErrorText := 'wrong';
+    Picker.ErrorText := 'wrong';
+    Memo.ErrorText := 'wrong';
+    Shoot;
+    var Wrong := BorderOf(Edit);
+    Chk.IsTrue(PlainEdit <> Wrong);
+    Chk.AreEqual(Wrong, BorderOf(Picker), 'a picker in error');
+    Chk.AreEqual(Wrong, BorderOf(Memo), 'a memo in error');
+    Chk.AreEqual(CornerOf(Edit), CornerOf(Picker), 'the error goes round the corner as the edit''s');
+    Chk.AreEqual(PlainCorner, CornerOf(Picker), 'nothing drawn over the corner');
+
+    Edit.Required := False;
+    Picker.Required := False;
+    Memo.Required := False;
+    Shoot;
+    Chk.AreEqual(Wrong, BorderOf(Picker), 'in error, not required');
+    Chk.AreEqual(Wrong, BorderOf(Memo));
+
+    { disabled: neither mark }
+    Picker.Enabled := False;
+    Memo.Enabled := False;
+    Shoot;
+    var OffPicker := BorderOf(Picker);
+    var OffMemo := BorderOf(Memo);
+    Chk.IsTrue(Wrong <> OffPicker, 'no error on a disabled picker');
+    Chk.IsTrue(Wrong <> OffMemo, 'no error on a disabled memo');
+    Picker.ErrorText := '';
+    Memo.ErrorText := '';
+    Picker.Required := True;
+    Memo.Required := True;
+    Shoot;
+    Chk.AreEqual(OffPicker, BorderOf(Picker), 'a disabled picker is not marked required');
+    Chk.AreEqual(OffMemo, BorderOf(Memo), 'a disabled memo is not marked required');
+  finally
+    Shot.Free;
+    Host.Free;
+  end;
+end;
+
 { ---- what the Delphi converter asked for ---- }
 
 { the rows of a button's face that are not all its background: more of them when the caption is on several lines }
@@ -5792,6 +5969,159 @@ begin
   finally
     Host.Free;
   end;
+end;
+
+{ what a control answers when the hint at a point of it is asked (the answer of the pointer resting there) }
+function PartHintAt(AControl: TControl; AX, AY: Integer; out AArea: TRect): string;
+begin
+  var Info := Default(THintInfo);
+  Info.HintControl := AControl;
+  Info.CursorPos := Point(AX, AY);
+  AControl.Perform(CM_HINTSHOW, 0, LPARAM(@Info));
+  AArea := Info.CursorRect;
+  Result := Info.HintStr;
+end;
+
+{ a status panel's Hint was read by the screen reader only: resting on the panel showed nothing }
+procedure TControlsTests.StatusBar_PanelHintIsItsTooltip;
+begin
+  Application.Unattended := True;
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.Position := poDesigned;
+    Host.SetBounds(-20000, 0, 600, 200);
+    var Bar := TStatusBar.Create(Host);
+    Bar.Parent := Host;
+    Bar.Align := alBottom;
+    var Plain := Bar.Panels.Add('plain');
+    Plain.Text := 'Ready';
+    Plain.Width := 120;
+    var Count := Bar.Panels.Add('count');
+    Count.Text := '12 files';
+    Count.Width := 100;
+    Count.Hint := 'Files in the archive|The number of files the archive holds';
+    var Sponsor := Bar.Panels.Add('sponsor');
+    Sponsor.Text := 'Sponsor';
+    Sponsor.Width := 100;
+    Sponsor.PanelAlign := spaRight;
+    Sponsor.Hint := 'Opens the sponsors page';
+    Host.Show;
+    PaintsIn(300);
+    Chk.IsTrue(Count.Bounds.Width > 0, 'the panels are laid out');
+
+    var Area: TRect;
+    var Place := Count.Bounds.CenterPoint;
+    Chk.AreEqual('Files in the archive', PartHintAt(Bar, Place.X, Place.Y, Area), 'the short part of the panel''s hint');
+    Chk.IsTrue(Area = Count.Bounds, 'over the panel only: another panel asks again');
+
+    Place := Sponsor.Bounds.CenterPoint;
+    Chk.AreEqual('Opens the sponsors page', PartHintAt(Bar, Place.X, Place.Y, Area), 'another panel, its own');
+    Chk.IsTrue(Area = Sponsor.Bounds, 'over that panel');
+
+    { a panel without a hint: not answered, so the bar's own Hint is what shows (when it has ShowHint) }
+    Bar.Hint := 'The bar';
+    Place := Plain.Bounds.CenterPoint;
+    var Info := Default(THintInfo);
+    Info.HintControl := Bar;
+    Info.CursorPos := Place;
+    Chk.AreEqual(0, Integer(Bar.Perform(CM_HINTSHOW, 0, LPARAM(@Info))), 'left to the control''s own hint');
+    Chk.AreEqual('', Info.HintStr, 'a panel without a hint has none');
+    Chk.AreEqual('', PartHintAt(Bar, Sponsor.Bounds.Left - 20, Place.Y, Area), 'nor has the room between the panels');
+    Bar.Hint := '';
+
+    Sponsor.Hint := '';
+    Place := Sponsor.Bounds.CenterPoint;
+    Chk.AreEqual('', PartHintAt(Bar, Place.X, Place.Y, Area), 'taken away with the hint');
+  finally
+    Host.Free;
+  end;
+end;
+
+{ the same gap elsewhere: a tab's, an edit button's and a caption button's Hint were kept and never shown }
+procedure TControlsTests.Parts_HintIsTheirTooltip;
+
+  { the hints met across a control at a height, each once, and the width of the last one's area }
+  function HintsAcross(AControl: TControl; AY: Integer; out AWidth: Integer): string;
+  begin
+    Result := '';
+    AWidth := 0;
+    var Last := '';
+    for var X := 0 to AControl.Width - 1 do
+    begin
+      var Area: TRect;
+      var Found := PartHintAt(AControl, X, AY, Area);
+      if (Found <> '') and (Found <> Last) then
+      begin
+        Result := Result + Found + ';';
+        AWidth := Area.Width;
+        Chk.IsTrue(Area.Contains(Point(X, AY)), 'the area holds the point: ' + Found);
+      end;
+      Last := Found;
+    end;
+  end;
+
+begin
+  Application.Unattended := True;
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.Position := poDesigned;
+    Host.SetBounds(-20000, 0, 600, 300);
+
+    var Tabs := TTabControl.Create(Host);
+    Tabs.Parent := Host;
+    Tabs.SetBounds(0, 40, 300, 100);
+    TTabItem(Tabs.Tabs.Add('One')).Hint := 'The first|told at length';
+    Tabs.Tabs.Add('Two');
+    TTabItem(Tabs.Tabs.Add('Three')).Hint := 'The third';
+
+    var Input := TButtonEdit.Create(Host);
+    Input.Parent := Host;
+    Input.SetBounds(0, 160, 200, 28);
+    Input.Buttons.Add('search').Hint := 'Find';
+    Input.Buttons.Add('close');
+
+    var Caption := TCaptionBar.Create(Host);
+    Caption.Parent := Host;
+    Caption.SetBounds(0, 0, 600, 32);
+    var Buttons := TCaptionButtonItems.Create(Host);
+    try
+      Buttons.Add('Help', 'help').Hint := 'Opens the help';
+      Buttons.Add('Plain', 'info');
+      Caption.HostButtons := Buttons;
+      Host.Show;
+      PaintsIn(300);
+
+      var Area: TRect;
+      var Place := Tabs.TabRect(0).CenterPoint;
+      Chk.AreEqual('The first', PartHintAt(Tabs, Place.X, Place.Y, Area), 'a tab''s hint, its short part');
+      Chk.IsTrue(Area = Tabs.TabRect(0), 'over that tab');
+      Place := Tabs.TabRect(1).CenterPoint;
+      Chk.AreEqual('', PartHintAt(Tabs, Place.X, Place.Y, Area), 'a tab without one');
+      Place := Tabs.TabRect(2).CenterPoint;
+      Chk.AreEqual('The third', PartHintAt(Tabs, Place.X, Place.Y, Area), 'another tab, its own');
+      Chk.AreEqual('', PartHintAt(Tabs, Place.X, 90, Area), 'below the tabs');
+
+      var Width: Integer;
+      Chk.AreEqual('Find;', HintsAcross(Input, Input.Height div 2, Width), 'the edit''s button with a hint');
+      Chk.IsTrue((Width > 0) and (Width < Input.Width div 2), Format('over the button, %d wide', [Width]));
+
+      Chk.AreEqual('Opens the help;', HintsAcross(Caption, Caption.Height div 2, Width), 'the caption button with a hint');
+      Chk.IsTrue((Width > 0) and (Width < Caption.Width div 2), Format('over the button, %d wide', [Width]));
+    finally
+      Caption.HostButtons := nil;
+      Buttons.Free;
+    end;
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Icons_HeartIsRegistered;
+begin
+  Chk.IsTrue(SvgIcons.Contains('heart'), 'among the platform''s icons');
+  var Heart := SvgIcons.Get('heart');
+  Chk.IsTrue(Assigned(Heart), 'and found by its name');
+  Chk.IsTrue(SvgIcons.Contains('star'), 'beside the star, of the same set');
 end;
 
 initialization

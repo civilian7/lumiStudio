@@ -21,6 +21,7 @@ requires
 contains
   Vcl.Report.Chart,
   Vcl.ReportPrompt,
+  Vcl.PrintPdf,
   Vcl.Report,
   Vcl.ReportViewer;
 
