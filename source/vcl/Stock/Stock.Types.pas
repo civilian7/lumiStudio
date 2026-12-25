@@ -52,7 +52,7 @@ type
   TStockTickArray = TArray<TStockTick>;
 
   /// <summary>정규장의 시간 — 하루 안의 봉(분봉 따위)에서 장중과 그 밖을 가른다.</summary>
-  /// <remarks>시각은 봉의 시각 그대로 읽는다(자정부터의 분). 자정을 넘는 장은 다루지 않는다.</remarks>
+  /// <remarks>시각은 봉의 시각 그대로 읽는다(자정부터의 분). 끝이 시작보다 이르거나 같으면 자정을 넘는 장이다(18:00~05:00).</remarks>
   TStockSession = record
     /// <summary>정해져 있는지. 아니면 모든 봉이 장중이다.</summary>
     IsOn: Boolean;
@@ -70,6 +70,11 @@ type
     class function UnitedStates: TStockSession; static;
     /// <summary>그 시각(yyyymmddhhnnss)이 장중인지. 종가 단일가의 구간도 장중으로 친다.</summary>
     function Holds(ATime: Int64): Boolean;
+    /// <summary>자정을 넘는 장인지.</summary>
+    function CrossesMidnight: Boolean;
+    /// <summary>그 시각이 드는 거래일(yyyymmdd). 자정을 넘는 장이면 장이 시작한 날이고, 장 밖의 시각은 가까운 쪽 장의 날에
+    ///   든다(끝과 다음 시작의 한가운데에서 갈린다). 아니면 달력의 날이다.</summary>
+    function DayOf(ATime: Int64): Integer;
     /// <summary>그 시각이 마지막 봉에 합칠 구간(끝 ~ FoldUntilMinute)인지.</summary>
     function Folds(ATime: Int64): Boolean;
   end;
@@ -192,12 +197,19 @@ const
   /// </summary>
   STOCK_NAN = Double(0.0 / 0.0);
 
+/// <summary>아직 셈하지 못한 값(NaN)만 ACount 개. 지표의 기간이 맞지 않을 때 돌려준다: 0 이면 값 0 에 선이 그려진다.</summary>
+function StockNoValues(ACount: Integer): TArray<Double>;
 /// <summary>날짜와 시각을 봉의 시각(yyyymmddhhnnss)으로.</summary>
 function StockTime(ADate: TDateTime): Int64;
 /// <summary>봉의 시각을 날짜와 시각으로. 날짜가 아닌 값이면 0.</summary>
 function StockDate(ATime: Int64): TDateTime;
 
 implementation
+
+{$REGION 'uses'}
+uses
+  System.Math;
+{$ENDREGION}
 
 class function TStockSession.None: TStockSession;
 begin
@@ -237,13 +249,38 @@ begin
 
   var LMinute := StockMinuteOfDay(ATime);
   var LEnd := if FoldUntilMinute > EndMinute then FoldUntilMinute else EndMinute;
-  Result := (LMinute >= StartMinute) and (LMinute < LEnd);
+  Result := if CrossesMidnight then (LMinute >= StartMinute) or (LMinute < LEnd)
+    else (LMinute >= StartMinute) and (LMinute < LEnd);
+end;
+
+function TStockSession.CrossesMidnight: Boolean;
+begin
+  Result := IsOn and (EndMinute <= StartMinute);
+end;
+
+function TStockSession.DayOf(ATime: Int64): Integer;
+begin
+  Result := ATime div 1000000;
+  if CrossesMidnight and (StockMinuteOfDay(ATime) < (EndMinute + StartMinute) div 2) then
+  begin
+    Result := StockTime(StockDate(Int64(Result) * 1000000) - 1) div 1000000;
+  end;
 end;
 
 function TStockSession.Folds(ATime: Int64): Boolean;
 begin
   var LMinute := StockMinuteOfDay(ATime);
   Result := IsOn and (FoldUntilMinute > EndMinute) and (LMinute >= EndMinute) and (LMinute < FoldUntilMinute);
+end;
+
+function StockNoValues(ACount: Integer): TArray<Double>;
+begin
+  Result := nil;
+  SetLength(Result, ACount);
+  for var I := 0 to ACount - 1 do
+  begin
+    Result[I] := NaN;
+  end;
 end;
 
 function StockTime(ADate: TDateTime): Int64;

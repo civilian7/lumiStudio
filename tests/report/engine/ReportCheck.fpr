@@ -28,6 +28,7 @@ uses
   Reporting.PdfCrypt,
   Reporting.Pdf,
   Reporting.PdfArchive,
+  Reporting.Signature,
   Reporting.Hwpx,
   Reporting.Excel;
 {$ENDREGION}
@@ -2173,6 +2174,105 @@ begin
 end;
 
 { the template that help\reports.md shows prints as it says }
+{ a document's values signed and read back: what is changed anywhere does not pass, and no key's file opens without
+  its password }
+procedure CheckSignature;
+
+  function StateOf(const AText: string; const AKeys: TArray<TReportPublicKey>): TReportSignatureState;
+  begin
+    Result := TReportSignature.Check(AText, AKeys).State;
+  end;
+
+  function Refused(const APem, APassword: string): Boolean;
+  begin
+    Result := False;
+    try
+      TReportSigningKey.CreateFromPem(APem, APassword).Free;
+    except
+      on Error: EReportSignature do
+        Result := True;
+    end;
+  end;
+
+begin
+  var Key := TReportSigningKey.Create;
+  var Other := TReportSigningKey.Create;
+  try
+    var Fields: TArray<TReportSignedField> := [TReportSignedField.Make('문서번호', '2026-0001'),
+      TReportSignedField.Make('이름 "가"', '홍길동\'#10'둘째 줄'), TReportSignedField.Make('금액', '1,230,000')];
+    var Code := TReportSignature.Encode(Key, Fields);
+    var Read := TReportSignature.Check(Code, [Other.PublicKey, Key.PublicKey]);
+    Check('signed values read back', (Read.State = ssGenuine) and (Length(Read.Fields) = 3) and
+      (Read.Fields[0].Name = '문서번호') and (Read.Fields[1].Name = Fields[1].Name) and
+      (Read.Fields[1].Value = Fields[1].Value) and (Read.Fields[2].Value = '1,230,000'), Code);
+    Check('after an address, broken in lines', StateOf('https://example.com/c?a=1#' + Copy(Code, 1, 50) + #13#10 +
+      Copy(Code, 51) + ' ', [Key.PublicKey]) = ssGenuine);
+    Read := TReportSignature.Check(Code, [Other.PublicKey]);
+    Check('a key that was not given', (Read.State = ssUnknownKey) and (Read.Fields = nil) and
+      (Read.KeyId = Key.PublicKey.KeyId));
+
+    var Passed := 0;
+    for var I := 1 to Length(Code) do
+    begin
+      var Changed := Code;
+      Changed[I] := if Changed[I] = 'A' then 'B' else 'A';
+      if StateOf(Changed, [Key.PublicKey]) = ssGenuine then
+        Inc(Passed);
+    end;
+    Check('a letter changed anywhere does not pass', Passed = 0, IntToStr(Passed));
+    Check('nor a part left out', (StateOf(Copy(Code, 1, Length(Code) - 1), [Key.PublicKey]) <> ssGenuine) and
+      (StateOf('', [Key.PublicKey]) = ssUnreadable) and (StateOf('1234567890', [Key.PublicKey]) = ssUnreadable) and
+      (StateOf(Copy(Code, 1, Code.LastIndexOf('.') + 1), [Key.PublicKey]) = ssUnreadable));
+    Check('nor the sample of a design', StateOf(TReportSignature.Sample(Fields), [Key.PublicKey]) <> ssGenuine);
+    { a code that says it is not signed }
+    Check('nor another way of signing', StateOf('eyJhbGciOiJub25lIiwia2lkIjoieCJ9' + Copy(Code, Pos('.', Code)),
+      [Key.PublicKey]) = ssUnreadable);
+
+    var Raised := False;
+    try
+      TReportSignature.Encode(Key, [Fields[0], Fields[0]]);
+    except
+      on Error: EReportSignature do
+        Raised := True;
+    end;
+    Check('a name used twice is refused', Raised);
+
+    var Closed := Key.ToPem('비밀 1');
+    var Opened := TReportSigningKey.CreateFromPem(Closed, '비밀 1');
+    try
+      Check('a key kept with a password', (Opened.PublicKey.KeyId = Key.PublicKey.KeyId) and
+        (StateOf(TReportSignature.Encode(Opened, Fields), [TReportPublicKey.FromPem(Key.PublicKey.ToPem)]) = ssGenuine));
+    finally
+      Opened.Free;
+    end;
+    Check('and refused without it', Refused(Closed, '') and Refused(Closed, '비밀 2'));
+    Check('a key kept without one', not Refused(Key.ToPem, ''));
+    Check('no key', Refused('', '') and Refused(Key.PublicKey.ToPem, '') and Refused(Copy(Key.ToPem, 1, 90), ''));
+
+    { for tests\report\check_signature.py, which reads them with another library }
+    if OutputFolder <> '' then
+    begin
+      TFile.WriteAllText(TPath.Combine(OutputFolder, 'signed.txt'), Code, TEncoding.UTF8);
+      TFile.WriteAllText(TPath.Combine(OutputFolder, 'signed.pub.pem'), Key.PublicKey.ToPem, TEncoding.ASCII);
+      TFile.WriteAllText(TPath.Combine(OutputFolder, 'signed.key.pem'), Closed, TEncoding.ASCII);
+    end;
+  finally
+    Other.Free;
+    Key.Free;
+  end;
+
+  { a template that signs is not printed by a program that cannot }
+  var Raised := False;
+  try
+    Run(Paper(6, '{''type'':''title'',''height'':40,''items'':[{''type'':''barcode'',''symbology'':''qrcode'',' +
+      '''name'':''code'',''width'':30,''height'':30,''signedFields'':[''번호=[1+1]'']}]}'), '{}').Free;
+  except
+    on Error: EReportEngine do
+      Raised := Pos('code', Error.Message) > 0;
+  end;
+  Check('no key, no document', Raised);
+end;
+
 procedure CheckHelp;
 begin
   var Page := TPath.GetFullPath(TPath.Combine(ExtractFilePath(ParamStr(0)), '..\..\..\..\help\reports.md'));
@@ -2271,6 +2371,7 @@ begin
   Section('excel', CheckExcel);
   Section('hwpx', CheckHwpx);
   Section('pdf archive', CheckPdfArchive);
+  Section('signature', CheckSignature);
   Section('help', CheckHelp);
   WriteLn(if Failures = 0 then 'PASS' else Format('%d FAILED', [Failures]));
   ExitCode := Failures;

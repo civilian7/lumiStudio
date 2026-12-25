@@ -1432,7 +1432,7 @@ begin
   SetLength(Result, LCount);
   if (AMajor <= 0) or (AMinor <= 0) or (LCount = 0) then
   begin
-    Exit;
+    Exit(StockNoValues(LCount));
   end;
 
   LSMA := TStockMACalc.SMA(ACloses, AMajor);
@@ -1474,7 +1474,7 @@ begin
   SetLength(Result, LCount);
   if (APeriod <= 0) or (LCount = 0) then
   begin
-    Exit;
+    Exit(StockNoValues(LCount));
   end;
 
   SetLength(LDeMax, LCount);
@@ -1533,7 +1533,7 @@ begin
   SetLength(Result, LCount);
   if (APeriod <= 0) or (LCount = 0) then
   begin
-    Exit;
+    Exit(StockNoValues(LCount));
   end;
 
   for var I := 0 to LCount - 1 do
@@ -1571,7 +1571,7 @@ begin
   SetLength(Result, LCount);
   if (APeriod <= 0) or (LCount = 0) then
   begin
-    Exit;
+    Exit(StockNoValues(LCount));
   end;
 
   LLR := TStockIndCalcOverlap.LinearRegression(ACloses, APeriod);
@@ -1654,7 +1654,7 @@ begin
   SetLength(Result, LCount);
   if (APeriod <= 0) or (LCount = 0) then
   begin
-    Exit;
+    Exit(StockNoValues(LCount));
   end;
 
   SetLength(LCloses, LCount);
@@ -1682,7 +1682,7 @@ begin
   SetLength(Result, LCount);
   if (APeriod <= 0) or (LCount = 0) then
   begin
-    Exit;
+    Exit(StockNoValues(LCount));
   end;
 
   for var I := 0 to LCount - 1 do
@@ -1726,7 +1726,7 @@ begin
   SetLength(Result, LCount);
   if (APeriod <= 0) or (LCount = 0) then
   begin
-    Exit;
+    Exit(StockNoValues(LCount));
   end;
 
   for var I := 0 to LCount - 1 do

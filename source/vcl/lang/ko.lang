@@ -4516,3 +4516,11 @@ Vcl.AppReg.SBackstageDescription=리본의 파일 단추가 여는, 창 전체�
 AppShell.Reg.SShellWorkspaceDescription=화면을 탭으로 열고, 나누고, 떼어 별도 창으로 띄우는 작업 영역입니다.
 AppShell.Reg.SShellRailDescription=작업대의 옆 판을 여닫는 아이콘 줄입니다.
 # ---- end of the design packages' component descriptions ----
+Reporting.Engine.SReportNoSigningKey=서명할 키가 없습니다(SigningKey): %s
+Reporting.Engine.SReportSmallCode=%s: 코드의 한 칸이 %.2f mm 여서 읽히지 않을 수 있습니다. %.0f mm 이상으로 키우거나 서명할 값을 줄이십시오
+Reporting.Model.SReportBadSignedField="이름=값" 모양이 아니거나 이름이 겹칩니다: %s
+Reporting.Signature.SSignatureKeyFile=서명 키 파일이 아닙니다. P-256 키를 담은 PEM(PKCS #8) 파일이어야 합니다
+Reporting.Signature.SSignaturePublicFile=공개 키 파일이 아닙니다. P-256 공개 키를 담은 PEM 파일이어야 합니다
+Reporting.Signature.SSignaturePassword=서명 키의 암호가 맞지 않습니다
+Reporting.Signature.SSignaturePasswordNeeded=서명 키에 암호가 걸려 있습니다
+Reporting.Signature.SSignatureFieldName=서명할 항목의 이름이 비었거나 겹칩니다: %s

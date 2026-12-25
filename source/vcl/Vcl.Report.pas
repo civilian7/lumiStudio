@@ -22,7 +22,8 @@ uses
   Reporting.PdfCrypt,
   Reporting.PdfArchive,
   Reporting.Pdf,
-  Reporting.Excel;
+  Reporting.Excel,
+  Reporting.Signature;
 {$ENDREGION}
 
 type
@@ -104,6 +105,7 @@ type
     FOnLoadForm: TReportFormEvent;
     FOnAskParameters: TReportAskEvent;
     FFormFolder: string;
+    FSigningKey: TReportSigningKey;
     function GetFormFolder: string;
     procedure SetTemplate(AValue: TStrings);
     procedure SetDataSets(AValue: TReportDataSets);
@@ -145,6 +147,9 @@ type
     { a workbook (xlsx): all the rows on one sheet, or a sheet for each page }
     procedure ExportExcel(const AFileName: string; ASheets: TReportExcelSheets = xsOne); overload;
     procedure ExportExcel(AStream: TStream; ASheets: TReportExcelSheets = xsOne); overload;
+    { what signs the template's codes with SignedFields (Reporting.Signature); the application's, which frees it after
+      the report }
+    property SigningKey: TReportSigningKey read FSigningKey write FSigningKey;
     { a template's parameter; Null forgets it }
     property Parameters[const AParameter: string]: Variant read GetParameter write SetParameter;
   published
@@ -1000,6 +1005,7 @@ begin
     Engine.OnGetValue := FOnGetValue;
     Engine.OnBandPrint := FOnBandPrint;
     Engine.EventSender := Self;
+    Engine.SigningKey := FSigningKey;
     Result := Engine.Run;
   finally
     Engine.Free;

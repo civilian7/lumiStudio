@@ -176,7 +176,9 @@ begin
   LCount := Length(APrices);
   SetLength(Result, LCount);
   if (APeriod <= 0) or (LCount = 0) then
-    Exit;
+  begin
+    Exit(StockNoValues(LCount));
+  end;
 
   // Leading NaN 스킵 — 다단계 SMA/EMA 체인에서 NaN 영구 전파 방지.
   LStart := 0;
@@ -221,7 +223,9 @@ begin
   LCount := Length(APrices);
   SetLength(Result, LCount);
   if (APeriod <= 0) or (LCount = 0) then
-    Exit;
+  begin
+    Exit(StockNoValues(LCount));
+  end;
 
   LK := 2.0 / (APeriod + 1);
 
@@ -291,7 +295,9 @@ begin
   LCount := Length(APrices);
   SetLength(Result, LCount);
   if (APeriod <= 0) or (LCount = 0) then
-    Exit;
+  begin
+    Exit(StockNoValues(LCount));
+  end;
   if LCount < APeriod then
   begin
     for var I := 0 to LCount - 1 do
@@ -406,7 +412,7 @@ begin
   SetLength(Result, LCount);
   if (APeriod <= 0) or (LCount = 0) then
   begin
-    Exit;
+    Exit(StockNoValues(LCount));
   end;
 
   // 가중치 미리 계산. m = offset*(N-1), s = N/sigma.
@@ -484,7 +490,7 @@ begin
   SetLength(Result, LCount);
   if (APeriod <= 1) or (LCount = 0) then
   begin
-    Exit;
+    Exit(StockNoValues(LCount));
   end;
 
   // 첫 APeriod 까지 NaN, seed = SMA(APeriod).
@@ -561,7 +567,7 @@ begin
   SetLength(Result, LCount);
   if (APeriod < 4) or (LCount = 0) then
   begin
-    Exit;
+    Exit(StockNoValues(LCount));
   end;
 
   // 짝수로 강제 (fractal split 위해).
@@ -696,7 +702,7 @@ begin
   SetLength(Result, LCount);
   if (APeriod <= 0) or (LCount = 0) then
   begin
-    Exit;
+    Exit(StockNoValues(LCount));
   end;
 
   // 가중치 = sin((i+1)*π/(N+1)). i=0..N-1.
@@ -742,7 +748,7 @@ begin
   SetLength(Result, LCount);
   if (APeriod <= 0) or (LCount = 0) then
   begin
-    Exit;
+    Exit(StockNoValues(LCount));
   end;
 
   // Leading NaN 스킵

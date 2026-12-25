@@ -168,6 +168,40 @@ end;
 | `tilt` | 기울기(도). 이름마다 조금씩 다릅니다. 0이면 똑바로 찍습니다 |
 | `wear` | 인주가 고르지 않은 정도, 0~100 |
 
+## 서명 QR
+
+발급번호, 이름, 금액 같은 값을 발급자의 전자서명과 함께 QR 코드에 넣습니다. 공개 키를 가진 사람은 그 값이 발급한 그대로인지 확인할 수 있습니다. 바코드 항목의 `signedFields`에 `이름=값`을 한 줄에 하나씩 적습니다. 값에는 식을 쓸 수 있고 인쇄되는 모양 그대로 서명합니다.
+
+```json
+{"type": "barcode", "symbology": "qrcode", "left": 0, "top": 212, "width": 34, "height": 34,
+ "signedFields": ["발급번호=[no]", "성명=[name]", "금액=[amount|#,##0]원"]}
+```
+
+서명하는 키는 템플릿에 넣지 않고 프로그램이 줍니다. 키 파일은 lumiReport의 **리포트 > 서명 키 만들기**로 만들거나 `TReportSigningKey.Create`로 만들어 `ToPem(암호)`로 저장합니다.
+
+```pascal
+uses Reporting.Signature;
+
+FKey := TReportSigningKey.CreateFromFile('C:\keys\company.key.pem', Password);
+Report1.SigningKey := FKey;
+Report1.Print;
+```
+
+`SigningKey`에 넣은 키는 리포트가 없애지 않으므로 프로그램이 해제합니다. 키가 없거나 값이 코드에 다 들어가지 않으면 예외가 나고 리포트를 만들지 않습니다. 서명이 빠진 문서가 나가지 않게 하려는 것입니다. 코드의 한 칸이 0.25 mm보다 작으면 `Pages.Warnings`에 남으니 항목을 키우거나 값을 줄이십시오. 코드 둘레는 네 칸 넘게 비워 둡니다.
+
+받은 쪽에서는 코드를 읽은 글과 공개 키로 확인합니다.
+
+```pascal
+var Found := TReportSignature.Check(CodeText, [TReportPublicKey.FromFile('company.pub.pem')]);
+if Found.State = ssGenuine then
+  for var Field in Found.Fields do
+    Memo1.Lines.Add(Field.Name + ': ' + Field.Value);
+```
+
+`State`는 `ssGenuine`(서명이 맞음), `ssAltered`(값이 바뀜), `ssUnknownKey`(그 키의 공개 키가 없음), `ssUnreadable`(서명된 코드가 아님)입니다. 서명이 맞을 때만 `Fields`에 값이 들어 있습니다. 이 값을 화면에 보여 주고 사람이 종이와 비교하게 하십시오. 통째로 복사한 문서와 서명하지 않은 부분이 바뀐 것은 가려내지 못합니다.
+
+코드의 내용은 표준 JWS(RFC 7515, ES256)이고 키는 OpenSSL과 같은 PEM 파일이라서 다른 언어나 웹 페이지에서도 확인할 수 있습니다. 바코드의 `text`에 주소를 적으면 `주소#서명된 값` 모양이 되어 휴대 전화로 읽었을 때 그 주소가 열립니다. 확인하는 웹 페이지는 직접 만들어야 합니다.
+
 ## 용도별 표시
 
 항목의 `showOn`에 `preview`(미리보기), `print`(인쇄), `export`(PDF, Excel, 그림 파일) 가운데 보일 곳을 적습니다. 적지 않으면 모두 보입니다. 빠진 곳에서도 자리는 남으므로 쪽 나눔은 어디서나 같습니다.

@@ -135,7 +135,9 @@ type
     function GetShowBarTip: Boolean;
     procedure SetShowBarTip(AValue: Boolean);
     function GetShowTodayBar: Boolean;
+    function GetShowTodayVolume: Boolean;
     procedure SetShowTodayBar(AValue: Boolean);
+    procedure SetShowTodayVolume(AValue: Boolean);
     function GetShowExtremes: Boolean;
     procedure SetShowExtremes(AValue: Boolean);
     function GetShowVolumeProfile: Boolean;
@@ -219,7 +221,8 @@ type
     property LevelParams: TStockLevelParams read GetLevelParams write SetLevelParams;
     /// <summary>정규장의 시간(기본은 정해지지 않음). TStockSession.Korea 나 Make 로 준다. 정해 두면 ShowLastChange 가 앞 날의
     ///   장중 마지막 종가에 견주고, AddTick 이 종가 단일가 체결을 마지막 장중 봉에 합친다.</summary>
-    /// <remarks>주의: 봉의 시각을 그대로 읽으므로 봉이 그 시장의 현지 시각이어야 한다. 자정을 넘는 장은 다루지 않는다.</remarks>
+    /// <remarks>주의: 봉의 시각을 그대로 읽으므로 봉이 그 시장의 현지 시각이어야 한다. 끝이 시작보다 이르면 자정을
+    ///   넘는 장이고(Make(18, 0, 5, 0)), 오늘의 봉·등락률·일봉 이상의 묶음이 장이 시작한 날을 하루로 센다.</remarks>
     property Session: TStockSession read GetSession write SetSession;
     /// <summary>지금 그리는 봉에서 찾은, 아직 뚫리지 않은 추세선(지지 하나, 저항 하나까지).</summary>
     function AutoTrends: TArray<TStockTrendLine>;
@@ -227,17 +230,21 @@ type
     /// <remarks>주의: 기본값(되돌림 3%)은 일봉에 맞춘 것이다. MaxCount 와 RangePercent 는 쓰지 않는다.</remarks>
     property TrendParams: TStockLevelParams read GetTrendParams write SetTrendParams;
     /// <summary>봉 하나를 눈에 띄게 한다 — 알림이나 신호가 난 봉 따위. 테두리, 채움, 봉 위의 동그란 표, 봉을 두른 고리 가운데
-    ///   하나로, 그대로 두거나 깜박이게 한다. 같은 봉에 같은 방법이 이미 있으면 그것을 바꾼다.</summary>
+    ///   하나로, 그대로 두거나 깜박이게 한다. 같은 봉에 같은 까닭과 방법이 이미 있으면 그것을 바꾼다.</summary>
     /// <param name="ATime">봉의 시각. 더 긴 기간으로 묶어 보면 그 시각이 든 봉이다.</param>
     /// <param name="ADurationMs">이만큼 지나면 5초에 걸쳐 흐려지다 없어진다. 0 이면 지울 때까지 있다.</param>
+    /// <param name="AColor">clDefault 이면 까닭마다 정해진 색.</param>
     /// <param name="AGlyph">동그란 표(sheMarker) 안의 글자. 비우면 ★.</param>
+    /// <param name="ASource">까닭. 한 봉에 여럿이면 알림이 맨 위에, AI·신호·검색·사용자·매매·저절로의 차례로 그 아래에 그린다.</param>
     /// <remarks>주의: Windows 의 애니메이션 효과가 꺼져 있으면 깜박이지 않고 그대로 보이며, 흐려지는 것은 다시 그려질 때만
     ///   나아간다. 그림 파일(SaveToPng·SaveToSvg)에는 들지 않는다.</remarks>
     procedure HighlightBar(ATime: TDateTime; AEffect: TStockHighlightEffect; AColor: TColor; ABlinks: Boolean = False;
-      ADurationMs: Integer = 0; const AGlyph: string = '');
+      ADurationMs: Integer = 0; const AGlyph: string = ''; ASource: TStockHighlightSource = shsUser);
     /// <summary>그 봉을 눈에 띄게 한 것을 모두 지운다.</summary>
     procedure RemoveHighlight(ATime: TDateTime);
-    procedure ClearHighlights;
+    procedure ClearHighlights; overload;
+    /// <summary>그 까닭으로 눈에 띄게 한 것만 모두 지운다.</summary>
+    procedure ClearHighlights(ASource: TStockHighlightSource); overload;
     /// <summary>마지막 봉 ACount 개를 보인다. 0 이면 모두.</summary>
     procedure ShowLast(ACount: Integer);
 
@@ -372,6 +379,9 @@ type
     /// <remarks>주의: 일봉 이상, 렌코·삼선전환·카기·점수도에서는 그려지지 않는다. 값축의 범위가 오늘의 고가와 저가를 담도록 넓어진다.
     ///   체결 효과(ShowTickEffect)는 이 봉의 몸통 위아래에서 뜬다.</remarks>
     property ShowTodayBar: Boolean read GetShowTodayBar write SetShowTodayBar default False;
+    /// <summary>오늘의 봉 왼쪽에 봉마다의 거래량을, 거래량 영역에 매도와 매수의 비율을 곁들일지(기본 켬).</summary>
+    /// <remarks>주의: 매도와 매수는 봉의 방향으로 어림한 것이다. ShowTodayBar 가 켜져 있을 때만 보인다.</remarks>
+    property ShowTodayVolume: Boolean read GetShowTodayVolume write SetShowTodayVolume default True;
     /// <summary>현재가 꼬리표 옆에 등락률을 적을지(기본 끔). 하루 안의 봉이면 앞 날의 마지막 종가에, 아니면 앞 봉의 종가에
     ///   견준다. 오른 날은 꼬리표 아래, 내린 날은 위에 놓인다.</summary>
     property ShowLastChange: Boolean read GetShowLastChange write SetShowLastChange default False;
@@ -631,7 +641,7 @@ begin
 
     if FHighlightAlerts then
     begin
-      HighlightBar(StockDate(LHit.Time), sheRing, STOCK_ALERT_COLOR, True, 10000);
+      HighlightBar(StockDate(LHit.Time), sheRing, STOCK_ALERT_COLOR, True, 10000, '', shsAlert);
     end;
 
     if Assigned(FOnAlert) then
@@ -871,9 +881,9 @@ begin
     Exit;
   end;
 
-  var LStart := TStockPeriods.StartOf(LTickTime, LFrame, LCount);
+  var LStart := TStockPeriods.StartOf(LTickTime, LFrame, LCount, LSession);
   if LSession.IsOn and LIsIntraday and LSession.Folds(LTickTime) and (LBars.Count > 0) and
-    (LBars[LBars.Count - 1].Time div 1000000 = LTickTime div 1000000) and
+    (LSession.DayOf(LBars[LBars.Count - 1].Time) = LSession.DayOf(LTickTime)) and
     not LSession.Folds(LBars[LBars.Count - 1].Time) and LSession.Holds(LBars[LBars.Count - 1].Time) then
   begin
     LStart := TStockPeriods.StartOf(LBars[LBars.Count - 1].Time, LFrame, LCount);
@@ -1681,9 +1691,9 @@ begin
 end;
 
 procedure TStockChart.HighlightBar(ATime: TDateTime; AEffect: TStockHighlightEffect; AColor: TColor; ABlinks: Boolean;
-  ADurationMs: Integer; const AGlyph: string);
+  ADurationMs: Integer; const AGlyph: string; ASource: TStockHighlightSource);
 begin
-  FScene.AddHighlight(StockTime(ATime), AEffect, AColor, GetTickCount64, ABlinks, ADurationMs, AGlyph);
+  FScene.AddHighlight(StockTime(ATime), AEffect, AColor, GetTickCount64, ABlinks, ADurationMs, AGlyph, ASource);
   InvalidateOver;
   AnimateTicks;
 end;
@@ -1697,6 +1707,12 @@ end;
 procedure TStockChart.ClearHighlights;
 begin
   FScene.ClearHighlights;
+  InvalidateOver;
+end;
+
+procedure TStockChart.ClearHighlights(ASource: TStockHighlightSource);
+begin
+  FScene.ClearHighlights(ASource);
   InvalidateOver;
 end;
 
@@ -1847,6 +1863,17 @@ end;
 function TStockChart.GetShowTodayBar: Boolean;
 begin
   Result := FScene.ShowTodayBar;
+end;
+
+function TStockChart.GetShowTodayVolume: Boolean;
+begin
+  Result := FScene.ShowTodayVolume;
+end;
+
+procedure TStockChart.SetShowTodayVolume(AValue: Boolean);
+begin
+  FScene.ShowTodayVolume := AValue;
+  Changed;
 end;
 
 procedure TStockChart.SetShowTodayBar(AValue: Boolean);
@@ -2313,6 +2340,7 @@ initialization
   TObjectJson.RegisterAlias(TStockChart, 'volume', 'ShowVolume');
   TObjectJson.RegisterAlias(TStockChart, 'extremes', 'ShowExtremes');
   TObjectJson.RegisterAlias(TStockChart, 'todayBar', 'ShowTodayBar');
+  TObjectJson.RegisterAlias(TStockChart, 'todayVolume', 'ShowTodayVolume');
   TObjectJson.RegisterAlias(TStockChart, 'lastChange', 'ShowLastChange');
   TObjectJson.RegisterAlias(TStockChart, 'autoLevels', 'ShowAutoLevels');
   TObjectJson.RegisterAlias(TStockChart, 'autoTrends', 'ShowAutoTrends');

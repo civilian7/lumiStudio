@@ -10,11 +10,14 @@ program ReportBarcodeCheck;
 uses
   System.SysUtils,
   System.Classes,
+  System.Math,
+  System.IOUtils,
   Reporting.Data,
   Reporting.Model,
   Reporting.Pages,
   Reporting.Engine,
   Reporting.Pdf,
+  Reporting.Signature,
   Reporting.Barcode;
 {$ENDREGION}
 
@@ -32,7 +35,7 @@ begin
   end;
 end;
 
-function Run(const ATemplate: string): TReportPages;
+function Run(const ATemplate: string; AKey: TReportSigningKey = nil): TReportPages;
 begin
   var Document := TReportDocument.Create;
   var Rows := TReportData.Create;
@@ -41,6 +44,7 @@ begin
     Rows.AddJson('{"t":[{"code":"8801234567893"}]}');
     var Engine := TReportEngine.Create(Document, Rows);
     try
+      Engine.SigningKey := AKey;
       Result := Engine.Run;
     finally
       Engine.Free;
@@ -62,7 +66,33 @@ begin
     end;
 end;
 
+{ the bars as a picture, eight dots a module: for tests\report\check_signature.py, which reads it as a telephone does }
+procedure SavePicture(const AMark: TReportMark; const AFileName: string);
 const
+  Dots = 8;
+  Quiet = 4 * Dots;
+begin
+  var Module := AMark.Bounds.Width;
+  for var Bar in AMark.Bars do
+    Module := Min(Module, Min(Bar.Width, Bar.Height));
+  var Scale := Dots / Module;
+  var Side := Round(AMark.Bounds.Width * Scale) + 2 * Quiet;
+  var Head := TEncoding.ASCII.GetBytes(Format('P5'#10'%d %d'#10'255'#10, [Side, Side]));
+  var Picture: TBytes;
+  SetLength(Picture, Side * Side);
+  FillChar(Picture[0], Length(Picture), 255);
+  for var Bar in AMark.Bars do
+    for var I := Round((Bar.Top - AMark.Bounds.Top) * Scale) to Round((Bar.Bottom - AMark.Bounds.Top) * Scale) - 1 do
+      FillChar(Picture[(I + Quiet) * Side + Quiet + Round((Bar.Left - AMark.Bounds.Left) * Scale)],
+        Round(Bar.Width * Scale), 0);
+  TFile.WriteAllBytes(AFileName, Head + Picture);
+end;
+
+const
+  Signed = '{''report'':1,''bands'':[{''type'':''data'',''table'':''t'',''height'':40,''items'':[' +
+    '{''type'':''barcode'',''left'':10,''top'':5,''width'':%d,''height'':30,''symbology'':''%s'',''name'':''code'',' +
+    '''text'':''https://example.com/check'',' +
+    '''signedFields'':[''문서번호=2026-[Page]'',''품목 코드=[code]'',''금액=[FORMAT(1230000, `#,##0`)]원'']}]}]}';
   Template = '{''report'':1,''bands'':[{''type'':''data'',''table'':''t'',''height'':40,''items'':[' +
     '{''type'':''barcode'',''left'':10,''top'':5,''width'':%d,''height'':30,''symbology'':''%s'',''text'':''[code]''}]}]}';
 
@@ -100,6 +130,41 @@ begin
         (Pages.Warnings.Count = 1), Pages.Warnings.Text);
     finally
       Pages.Free;
+    end;
+
+    { the values as they are printed, signed }
+    var Key := TReportSigningKey.Create;
+    try
+      Pages := Run(Format(Signed, [30, 'qrcode']).Replace('`', '\u0027'), Key);
+      try
+        Check('a signed code', (BarsOf(Pages, Mark) = 1) and (Pages.Warnings.Count = 0), Pages.Warnings.Text);
+        if ParamCount > 0 then
+        begin
+          SavePicture(Mark, TPath.Combine(ParamStr(1), 'signed.pgm'));
+          TFile.WriteAllText(TPath.Combine(ParamStr(1), 'signedcode.pub.pem'), Key.PublicKey.ToPem, TEncoding.ASCII);
+        end;
+      finally
+        Pages.Free;
+      end;
+
+      Pages := Run(Format(Signed, [12, 'qrcode']).Replace('`', '\u0027'), Key);
+      try
+        Check('too small to be read is a warning', (BarsOf(Pages, Mark) = 1) and (Pages.Warnings.Count = 1),
+          Pages.Warnings.Text);
+      finally
+        Pages.Free;
+      end;
+
+      var Raised := '';
+      try
+        Run(Format(Signed, [30, 'ean13']).Replace('`', '\u0027'), Key).Free;
+      except
+        on Error: EReportEngine do
+          Raised := Error.Message;
+      end;
+      Check('a code that cannot hold it stops the report', Pos('code', Raised) = 1, Raised);
+    finally
+      Key.Free;
     end;
   except
     on Error: Exception do

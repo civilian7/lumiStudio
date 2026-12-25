@@ -27,6 +27,8 @@ uses
   Stock.Csv,
   Stock.Map,
   Stock.Indicators.Types,
+  Stock.Indicators.MA,
+  Stock.Indicators.Calc,
   Stock.Indicators,
   Stock.Alerts,
   Stock.Drawings,
@@ -67,6 +69,7 @@ type
     procedure ManyBarsAreJoinedByThePixel;
     procedure FlatPricesOnALogAxis;
     procedure TheCrossIsDrawnOverThePicture;
+    procedure ASessionOverMidnight;
     procedure ClearGround;
     procedure ZoomHoldsTheBarUnderTheMouse;
     procedure ItFollowsNewBars;
@@ -82,6 +85,7 @@ type
     procedure LongerBarsLieBehind;
     procedure TheMinimapMovesTheView;
     procedure AReplayKnowsNothingLater;
+    procedure APeriodOutOfRangeGivesNoValues;
     procedure OldSettingsAreStillRead;
     procedure WhatCouldNotBeRead;
     procedure VolumeIsSharedOverItsPrices;
@@ -1121,6 +1125,36 @@ begin
   end;
 end;
 
+{ not zeros, which would draw a line along the bottom, nor what was left of the values worked out before }
+procedure TStockChartTests.APeriodOutOfRangeGivesNoValues;
+
+  procedure NothingIn(const AName: string; const AValues: TArray<Double>);
+  begin
+    AssertEquals(AName + ': one a bar', 100, Length(AValues));
+    for var LValue in AValues do
+    begin
+      AssertTrue(AName, IsNaN(LValue));
+    end;
+  end;
+
+begin
+  FScene.Bars.SetData(Sample(100));
+  var LBars := FScene.Bars;
+  var LCloses := TStockIndicatorCalc.Closes(LBars);
+  AssertFalse('a value before', IsNaN(TStockMACalc.T3(LCloses, 1)[99]));
+  NothingIn('VIDYA', TStockMACalc.VIDYA(LCloses, 1));
+  NothingIn('FRAMA', TStockMACalc.FRAMA(LBars, 3));
+  NothingIn('SMA', TStockMACalc.SMA(LCloses, 0));
+  NothingIn('EMA', TStockMACalc.EMA(LCloses, -1));
+  NothingIn('TII', TStockIndicatorCalc.TII(LCloses, 0, 5));
+  NothingIn('NATR', TStockIndicatorCalc.NATR(LBars, 0));
+  NothingIn('VWMA', TStockIndicatorCalc.VWMA(LBars, 0));
+  var LLong, LShort: TArray<Double>;
+  TStockIndicatorCalc.ChandeKrollStop(LBars, 0, 1, 9, LLong, LShort);
+  NothingIn('long stop', LLong);
+  NothingIn('short stop', LShort);
+end;
+
 type
   TAlertLog = class
     Hits: TArray<string>;
@@ -1792,6 +1826,77 @@ begin
   end;
 end;
 
+procedure TStockChartTests.ASessionOverMidnight;
+
+  function Bar(ADay, AHour, AMinute: Integer; AClose: Double): TStockBar;
+  begin
+    Result := TStockBar.Make(Int64(20250300 + ADay) * 1000000 + AHour * 10000 + AMinute * 100, AClose, AClose + 1, AClose - 1, AClose, 5);
+  end;
+
+begin
+  // from six in the evening to five in the morning: the small hours belong to the day before
+  var LNight := TStockSession.Make(18, 0, 5, 0, 1);
+  AssertTrue('over midnight', LNight.CrossesMidnight);
+  AssertFalse('Korea is not', TStockSession.Korea.CrossesMidnight);
+  AssertTrue('the evening', LNight.Holds(20250303180000));
+  AssertTrue('midnight', LNight.Holds(20250304000000));
+  AssertTrue('the last minute', LNight.Holds(20250304045900));
+  AssertTrue('the closing auction', LNight.Holds(20250304050000) and LNight.Folds(20250304050000));
+  AssertFalse('the morning', LNight.Holds(20250304050100));
+  AssertFalse('before it opens', LNight.Holds(20250304175900));
+  AssertEquals('the evening''s day', 20250303, LNight.DayOf(20250303180000));
+  AssertEquals('midnight is still that day', 20250303, LNight.DayOf(20250304000000));
+  AssertEquals('over the end of a month', 20250228, LNight.DayOf(20250301030000));
+  AssertEquals('just before the next one opens', 20250304, LNight.DayOf(20250304170000));
+  AssertEquals('Korea by the calendar', 20250304, TStockSession.Korea.DayOf(20250304000000));
+
+  // two nights, and a bar between them that belongs to neither
+  var LBars: TStockBarArray := [
+    Bar(3, 18, 0, 100), Bar(3, 23, 59, 101), Bar(4, 0, 0, 102), Bar(4, 4, 59, 105), Bar(4, 5, 0, 106), Bar(4, 7, 0, 109),
+    Bar(4, 18, 0, 110), Bar(4, 23, 59, 111), Bar(5, 0, 0, 112), Bar(5, 0, 1, 113)];
+  var LKept := TStockPeriods.InSession(LBars, LNight);
+  AssertEquals('the auction joins over midnight, the morning goes', 8, Length(LKept));
+  AssertEquals('closes at the auction', 106, LKept[3].Close, 0);
+
+  var LDays := TStockPeriods.Aggregate(LBars, stfDay, 1, LNight);
+  AssertEquals('two days, not three', 2, Length(LDays));
+  AssertEquals('named by the evening', Int64(20250304000000), LDays[1].Time);
+  AssertEquals('to the small hours', 113, LDays[1].Close, 0);
+  AssertEquals('by the calendar without hours', 3, Length(TStockPeriods.Aggregate(LBars, stfDay)));
+
+  // bars of a day are days already
+  var LDaily: TStockBarArray := [Bar(3, 0, 0, 100), Bar(4, 0, 0, 101), Bar(5, 0, 0, 102)];
+  LDays := TStockPeriods.Aggregate(LDaily, stfDay, 1, LNight);
+  AssertEquals('kept', 3, Length(LDays));
+  AssertEquals('on their own days', Int64(20250303000000), LDays[0].Time);
+
+  // the bar of the day and the change
+  FScene.Bars.SetData(LBars);
+  FScene.ShowLast(Length(LBars));
+  Draw;
+  var LToday: TStockTodayBar;
+  AssertTrue('a day', FScene.TodayBar(LToday));
+  AssertEquals('since midnight', 8, LToday.FirstIndex);
+  FScene.Session := LNight;
+  AssertTrue('to be drawn again', FScene.NeedsGround);
+  Draw;
+  AssertTrue('a night', FScene.TodayBar(LToday));
+  AssertEquals('since the evening', 6, LToday.FirstIndex);
+  AssertEquals('against the close of the night before', 106, FScene.LastBase, 0);
+
+  // a trade after midnight goes into the bar of the day before
+  var LForm := TForm.CreateNew(nil);
+  try
+    var LChart := NewChart(LForm);
+    LChart.Session := LNight;
+    LChart.Bars.SetData(LDaily);
+    AssertTrue('same night', LChart.AddTick(EncodeDate(2025, 3, 6) + EncodeTime(3, 0, 0, 0), 104, 9) = strUpdated);
+    AssertTrue('the next', LChart.AddTick(EncodeDate(2025, 3, 6) + EncodeTime(18, 0, 0, 0), 105, 9) = strAppended);
+  finally
+    LForm.Free;
+  end;
+end;
+
 procedure TStockChartTests.TrendLinesNotYetBroken;
 const
   { lows that rise by two every ten bars (100, 102, 104, 106), highs ten above them, the last swing still going }
@@ -1963,6 +2068,23 @@ begin
   AssertFalse('nothing moves', FScene.HighlightsMove);
   FScene.ClearHighlights;
   AssertFalse('none', FScene.HasHighlights(9000));
+
+  // by why they stand out: an alert over the rest whatever came first, each with a colour of its own
+  FScene.AddHighlight(LTime, sheRing, clDefault, 0, False, 0, '', shsAlert);
+  FScene.AddHighlight(LTime, sheRing, clDefault, 0);
+  FScene.AddHighlight(LTime + 1, sheRing, clRed, 0, False, 0, '', shsSignal);
+  FScene.AddHighlight(LTime + 2, sheRing, clRed, 0);
+  AssertEquals('one bar, two reasons', 4, Length(FScene.Highlights));
+  AssertTrue('the user''s first', (FScene.Highlights[0].Source = shsUser) and (FScene.Highlights[0].Time = LTime));
+  AssertTrue('in the order they came', FScene.Highlights[1].Time = LTime + 2);
+  AssertTrue('then the signal', FScene.Highlights[2].Source = shsSignal);
+  AssertTrue('the alert on top', FScene.Highlights[3].Source = shsAlert);
+  AssertTrue('a colour for each reason', (FScene.Highlights[0].Color = STOCK_HIGHLIGHT_COLORS[shsUser]) and
+    (FScene.Highlights[3].Color = STOCK_HIGHLIGHT_COLORS[shsAlert]));
+  AssertTrue('or the one given', FScene.Highlights[2].Color = clRed);
+  FScene.ClearHighlights(shsUser);
+  AssertEquals('only the user''s go', 2, Length(FScene.Highlights));
+  FScene.ClearHighlights;
 end;
 
 procedure TStockChartTests.OrdersBesideTheDaysBar;
@@ -2096,6 +2218,26 @@ begin
   AssertTrue('the high is in sight', LMap.Y(LToday.High) >= LMap.Plot.Top - 0.5);
   AssertTrue('the low is in sight', LMap.Y(LToday.Low) <= LMap.Plot.Bottom + 0.5);
 
+  // the last bar stands left of the strip, and going back leaves no bar under it
+  AssertEquals('the bars end at the strip', LSlot.Left, FScene.BarsRight, 0.01);
+  AssertTrue('the last bar beside the strip', (LMap.X(89) < LSlot.Left) and (LMap.X(89) > LSlot.Left - 5 * LMap.Pitch));
+  AssertEquals('as many bars as asked for', LMap.Plot.Left + FScene.VisibleCount * LMap.Pitch, LSlot.Left, 6);
+  FScene.First := 40;
+  Draw;
+  LMap := FScene.Panes[0].Map;
+  var LHidden := Round(LMap.BarAt((LSlot.Left + LSlot.Right) / 2));
+  AssertTrue('there would be a bar', (LHidden > 40) and (LHidden < 90));
+  var LCross: TStockCross;
+  LCross.IsOn := True;
+  LCross.X := LMap.X(LHidden);
+  LCross.Y := LMap.Y((LBars[LHidden].High + LBars[LHidden].Low) / 2);
+  FScene.Cross := LCross;
+  AssertEquals('no bar to point at in the strip', -1, FScene.BarUnderCross);
+  FScene.Cross := Default(TStockCross);
+  FScene.ShowLast(20);
+  Draw;
+  LMap := FScene.Panes[0].Map;
+
   // a trade rises from the body of the day's bar
   FScene.NoteTick(LToday.Close, 5, 0);
   var LPlaces := FScene.TickEffectPlaces(0);
@@ -2103,7 +2245,45 @@ begin
   AssertEquals('above its body', LMap.Y(Max(LToday.Open, LToday.Close)) - 8, LPlaces[0].Y, 0.01);
   FScene.ClearTickEffects;
 
+  // the volume of each bar, from the first at the bottom to the last at the top
+  var LRows := FScene.TodayVolumeRows;
+  AssertEquals('a row for each pixel of the day', Round(LMap.Y(LToday.Low)) - Round(LMap.Y(LToday.High)), Length(LRows));
+  AssertEquals('from the low', Round(LMap.Y(LToday.Low)), LRows[0].Bottom, 0.01);
+  var LMost: Double := 0;
+  var LBuying: Double := 0;
+  for var I := 60 to 89 do
+  begin
+    LMost := Max(LMost, LBars[I].Volume);
+    if LBars[I].Close >= LBars[I].Open then
+    begin
+      LBuying := LBuying + LBars[I].Volume;
+    end;
+  end;
+
+  var LRoom := LCenter - Trunc(LBodyWidth) div 2 - 1 - LSlot.Left;
+  AssertEquals('the first bar', LBars[60].Volume / LMost * LRoom, LRows[0].Width, 1);
+  AssertEquals('the last bar', LBars[89].Volume / LMost * LRoom, LRows[High(LRows)].Width, 1);
+
+  // the two sides by the way the bars went: sold above, bought below
+  AssertEquals('bought', LBuying, LToday.BuyVolume, 0.5);
+  var LSell, LBuy: TRectF;
+  AssertTrue('two sides', FScene.TodaySidePlaces(LSell, LBuy));
+  AssertEquals('one on the other', LSell.Bottom, LBuy.Top, 0.01);
+  AssertEquals('by their share', LBuying / LToday.Volume, LBuy.Height / (LSell.Height + LBuy.Height), 0.03);
+  AssertTrue('in the volume pane', (LSell.Top >= FScene.Panes[1].Map.Plot.Top) and
+    (Abs(LBuy.Bottom - FScene.Panes[1].Map.Plot.Bottom) < 0.01));
+
+  FScene.ShowTodayVolume := False;
+  AssertEquals('off: no rows', 0, Length(FScene.TodayVolumeRows));
+  AssertFalse('off: no sides', FScene.TodaySidePlaces(LSell, LBuy));
+  var LSaved := FScene.ToJson;
+  FScene.ShowTodayVolume := True;
+  FScene.LoadJson(LSaved);
+  AssertFalse('kept in the settings', FScene.ShowTodayVolume);
+  FScene.ShowTodayVolume := True;
+
   FScene.ShowTodayBar := False;
+  AssertEquals('no bar, no rows', 0, Length(FScene.TodayVolumeRows));
   AssertFalse('off: no place', FScene.TodayBarPlace(LSlot, LCenter, LBodyWidth));
 end;
 
