@@ -557,6 +557,16 @@ type
     /// 색은 colorway 순환. 생성된 트레이스 배열 반환.</summary>
     function AddBarStacked(const AX: TArray<Double>; const ASeries: TArray<TArray<Double>>;
       const ANames: TArray<string> = nil; AHorizontal: Boolean = False): TArray<TChartTrace>;
+    /// <summary>100% 누적 막대 — 자리마다 시리즈의 합을 100 으로 놓고 쌓는다. 값 축은 0~100 이고 눈금에 % 가 붙는다.</summary>
+    /// <remarks>주의: 합이 0 이하인 자리는 모두 0 이다(나눌 것이 없다). 음수 값은 0 으로 본다 — 몫을 말하는 그림이라서다.</remarks>
+    function AddBarStackedPercent(const AX: TArray<Double>; const ASeries: TArray<TArray<Double>>;
+      const ANames: TArray<string> = nil; AHorizontal: Boolean = False): TArray<TChartTrace>;
+    /// <summary>누적 영역 — 공통 X 위에 ASeries 를 차례로 쌓은 area 트레이스들. 색은 colorway 순환.</summary>
+    function AddAreaStacked(const AX: TArray<Double>; const ASeries: TArray<TArray<Double>>;
+      const ANames: TArray<string> = nil): TArray<TChartTrace>;
+    /// <summary>100% 누적 영역 — 자리마다 합을 100 으로 놓고 쌓는다. Y 축은 0~100 이고 눈금에 % 가 붙는다.</summary>
+    function AddAreaStackedPercent(const AX: TArray<Double>; const ASeries: TArray<TArray<Double>>;
+      const ANames: TArray<string> = nil): TArray<TChartTrace>;
     /// <summary>area 트레이스 생성+추가+반환 헬퍼.</summary>
     function AddArea(const AX, AY: TArray<Double>; const AName: string = ''): TChartTrace;
     /// <summary>가로 area — APositions(Y축) × AValues(X축, baseline x=0). Orientation=cpoHorizontal.</summary>
@@ -615,6 +625,13 @@ type
     function AddArrows(const AX, AY, AU, AV: TArray<Double>; const AName: string = ''): TChartTrace;
     /// <summary>waterfall 트레이스(증분 막대) 생성+추가+반환.</summary>
     function AddWaterfall(const AX, ADeltas: TArray<Double>; const AName: string = ''): TChartTrace;
+    /// <summary>스파크라인 — 축·범례·여백 없이 선 하나. 표의 칸이나 카드에 넣는 작은 그림이다. 마지막 값에 점을 찍는다.</summary>
+    /// <remarks>주의: 그림의 축과 범례를 끄고 여백을 없앤다 — 다른 트레이스와 한 그림에 섞지 않는다.</remarks>
+    function AddSparkline(const AValues: TArray<Double>; const AName: string = ''): TChartTrace;
+    /// <summary>방사형 막대 — 값마다 둥근 고리 하나(바깥이 첫 값). 12시에서 시계 방향으로 값만큼 돈다.</summary>
+    /// <param name="AMax">가득 찬 고리의 값. 0 이하(기본)이면 값 가운데 가장 큰 것.</param>
+    function AddRadialBar(const AValues: TArray<Double>; const ALabels: TArray<string> = nil;
+      AMax: Double = 0): TChartTrace;
     /// <summary>funnel 트레이스(값 비례 가로막대 적층) 생성+추가+반환.</summary>
     function AddFunnel(const AValues: TArray<Double>; const AName: string = ''): TChartTrace;
     /// <summary>gantt 트레이스 — 작업 가로 막대. AStarts/AEnds=시작·종료(X), ARows=행(Y).
@@ -766,6 +783,9 @@ type
 /// <summary>누적 막대의 시리즈별 바닥값 계산 — bases[s][i] = sum(series[0..s-1][i]).
 /// 첫 시리즈의 base 는 전부 0. 음수도 그대로 누적.</summary>
 function StackBases(const ASeries: TArray<TArray<Double>>): TArray<TArray<Double>>;
+/// <summary>자리마다 시리즈의 합을 100 으로 놓은 몫. 음수는 0 으로 보고, 합이 0 인 자리는 모두 0 이다.
+/// 길이가 다른 행은 가장 긴 행에 맞춘다(모자란 자리는 0).</summary>
+function StackPercents(const ASeries: TArray<TArray<Double>>): TArray<TArray<Double>>;
 
 implementation
 
@@ -1213,6 +1233,91 @@ begin
     FData.Add(LTrace);
     Result[S] := LTrace;
   end;
+end;
+
+function StackPercents(const ASeries: TArray<TArray<Double>>): TArray<TArray<Double>>;
+begin
+  var LCount := 0;
+  for var LRow in ASeries do
+  begin
+    LCount := Max(LCount, Length(LRow));
+  end;
+
+  var LTotals: TArray<Double>;
+  SetLength(LTotals, LCount);
+  for var LRow in ASeries do
+  begin
+    for var I := 0 to High(LRow) do
+    begin
+      { NaN 은 비교가 늘 거짓이라 여기서 빠진다 }
+      if LRow[I] > 0 then
+      begin
+        LTotals[I] := LTotals[I] + LRow[I];
+      end;
+    end;
+  end;
+
+  SetLength(Result, Length(ASeries));
+  for var S := 0 to High(ASeries) do
+  begin
+    SetLength(Result[S], LCount);
+    for var I := 0 to High(ASeries[S]) do
+    begin
+      if (ASeries[S][I] > 0) and (LTotals[I] > 0) then
+      begin
+        Result[S][I] := ASeries[S][I] / LTotals[I] * 100;
+      end;
+    end;
+  end;
+end;
+
+function TChartFigure.AddBarStackedPercent(const AX: TArray<Double>; const ASeries: TArray<TArray<Double>>;
+  const ANames: TArray<string>; AHorizontal: Boolean): TArray<TChartTrace>;
+begin
+  Result := AddBarStacked(AX, StackPercents(ASeries), ANames, AHorizontal);
+
+  var LAxis := if AHorizontal then FLayout.XAxis else FLayout.YAxis;
+  LAxis.SetRange(0, 100);
+  LAxis.LabelFormat := '{value}%';
+end;
+
+function TChartFigure.AddAreaStacked(const AX: TArray<Double>; const ASeries: TArray<TArray<Double>>;
+  const ANames: TArray<string>): TArray<TChartTrace>;
+begin
+  var LBases := StackBases(ASeries);
+  SetLength(Result, Length(ASeries));
+  for var S := 0 to High(ASeries) do
+  begin
+    { 영역의 Y 는 윗변이다 — 바닥에 제 값을 더한 것 }
+    var LTops := Copy(LBases[S]);
+    for var I := 0 to Min(High(LTops), High(ASeries[S])) do
+    begin
+      LTops[I] := LTops[I] + ASeries[S][I];
+    end;
+
+    var LTrace := TChartTrace.Create('area');
+    LTrace.X := Copy(AX);
+    LTrace.Y := LTops;
+    LTrace.Base := Copy(LBases[S]);
+    LTrace.Line.Color := ColorwayAt(S);
+    LTrace.Fill.Color := ColorwayAt(S);
+    if S < Length(ANames) then
+    begin
+      LTrace.Name := ANames[S];
+    end;
+
+    FData.Add(LTrace);
+    Result[S] := LTrace;
+  end;
+end;
+
+function TChartFigure.AddAreaStackedPercent(const AX: TArray<Double>; const ASeries: TArray<TArray<Double>>;
+  const ANames: TArray<string>): TArray<TChartTrace>;
+begin
+  Result := AddAreaStacked(AX, StackPercents(ASeries), ANames);
+
+  FLayout.YAxis.SetRange(0, 100);
+  FLayout.YAxis.LabelFormat := '{value}%';
 end;
 
 function TChartFigure.AddArea(const AX, AY: TArray<Double>; const AName: string): TChartTrace;
@@ -1730,6 +1835,56 @@ begin
   Result.Y := Copy(ADeltas);
   Result.Name := AName;
   FData.Add(Result);
+end;
+
+function TChartFigure.AddSparkline(const AValues: TArray<Double>; const AName: string): TChartTrace;
+begin
+  var LPositions: TArray<Double>;
+  SetLength(LPositions, Length(AValues));
+  for var I := 0 to High(LPositions) do
+  begin
+    LPositions[I] := I;
+  end;
+
+  Result := AddScatter(LPositions, AValues, AName);
+  Result.Mode := cptmLinesMarkers;
+  Result.Line.Width := 1.5;
+
+  { 점은 마지막 값에만 }
+  var LSizes: TArray<Double>;
+  SetLength(LSizes, Length(AValues));
+  if Length(LSizes) > 0 then
+  begin
+    LSizes[High(LSizes)] := 5;
+  end;
+
+  Result.Marker.SizeArray := LSizes;
+
+  FLayout.ShowAxes := False;
+  FLayout.ShowLegend := False;
+  FLayout.AutoMargin := False;
+  var LMargin := FLayout.Margin;
+  LMargin.Left := 4;
+  LMargin.Top := 4;
+  LMargin.Right := 4;
+  LMargin.Bottom := 4;
+  FLayout.Margin := LMargin;
+end;
+
+function TChartFigure.AddRadialBar(const AValues: TArray<Double>; const ALabels: TArray<string>;
+  AMax: Double): TChartTrace;
+begin
+  Result := TChartTrace.Create('radialbar');
+  Result.Y := Copy(AValues);
+  Result.Headers := Copy(ALabels);
+  if AMax > 0 then
+  begin
+    Result.Base := [AMax];
+  end;
+
+  FData.Add(Result);
+  FLayout.ShowAxes := False;
+  FLayout.ShowLegend := False;
 end;
 
 function TChartFigure.AddFunnel(const AValues: TArray<Double>; const AName: string): TChartTrace;

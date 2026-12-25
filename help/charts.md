@@ -47,14 +47,14 @@ Chart1.Invalidate;
 
 | 묶음 | 함수 |
 |---|---|
-| 선과 영역 | `AddScatter`, `AddFastLine`, `AddArea`, `AddAreaH`, `AddAreaRange`, `AddBump`, `AddThemeRiver`, `AddTrendline` |
-| 막대 | `AddBar`, `AddBarH`, `AddBarStacked`, `AddBarRange`, `AddLollipop`, `AddDumbbell`, `AddWaterfall`, `AddWing`, `AddEqualizer`, `AddPareto`, `AddGantt` |
+| 선과 영역 | `AddScatter`, `AddFastLine`, `AddArea`, `AddAreaH`, `AddAreaStacked`, `AddAreaStackedPercent`, `AddAreaRange`, `AddBump`, `AddThemeRiver`, `AddTrendline` |
+| 막대 | `AddBar`, `AddBarH`, `AddBarStacked`, `AddBarStackedPercent`, `AddBarRange`, `AddLollipop`, `AddDumbbell`, `AddWaterfall`, `AddWing`, `AddEqualizer`, `AddPareto`, `AddGantt` |
 | 점과 통계 | `AddBubble`, `AddEffectScatter`, `AddHistogram`, `AddBellCurve`, `AddBoxPlot`, `AddViolin`, `AddBeeswarm`, `AddErrorBars`, `AddDensity2D`, `AddSplom`, `AddArrows` |
 | 시세 | `AddCandlestick`, `AddOHLC`, `AddRenko`, `AddKagi`, `AddPointFigure`, `AddEquiVolume`, `AddDarvas` |
 | 비율과 관계 | `AddPie`, `AddFunnel`, `AddTreemap`, `AddTreemapTree`, `AddSunburst`, `AddSunburstTree`, `AddIcicle`, `AddSankey`, `AddTree`, `AddGraph`, `AddParallelCoords`, `AddParallelCategories`, `AddWordcloud` |
 | 격자와 특수 좌표 | `AddHeatmap`, `AddContour`, `AddCalendar`, `AddImage`, `AddTable`, `AddPolar`, `AddPolarBar`, `AddRadar`, `AddTernary`, `AddSmith`, `AddCarpet`, `AddPolygon` |
 | 지도 | `AddMap`, `AddGeoSvg` |
-| 계기 | `AddGauge`, `AddGaugeCircular`, `AddGaugeLinear`, `AddBulletGauge`, `AddIndicator`, `AddIndicatorDelta` |
+| 계기 | `AddGauge`, `AddGaugeCircular`, `AddGaugeLinear`, `AddBulletGauge`, `AddRadialBar`, `AddSparkline`, `AddIndicator`, `AddIndicatorDelta` |
 | 3차원 | `AddSurface3D`, `AddScatter3D`, `AddLine3D`, `AddBubble3D`, `AddBar3D`, `AddMesh3D`, `AddCone3D` |
 | 많은 점 | `AddScatterGL`, `AddLinesGL`, `AddGraphGL` |
 

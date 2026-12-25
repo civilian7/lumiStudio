@@ -24,6 +24,7 @@ uses
   Charting.ECharts,  { registers the ECharts reader }
   Charting.Finance,
   Charting.Candles,
+  Charting.Traces.RadialBar,
   Charting.Traces.All,  { registers the renderers: without it nothing is drawn (LUMI0010 does not know) }
   Charting.Pipeline,
   Charting.Panes,
@@ -133,6 +134,9 @@ type
     procedure Candlestick_ManyCandlesShareAPixel;
     procedure Candle_OneHandDrawsEveryShape;
     procedure Renko_OneCountForBothCharts;
+    procedure Stack_SharesOfAHundred;
+    procedure RadialBar_TurnsByItsValue;
+    procedure Sparkline_NothingButTheLine;
   end;
 
 implementation
@@ -1624,6 +1628,89 @@ begin
   { from 9.5: four up to 13.5, three down to 10.5 }
   AssertEquals('from where it is told', 7, Length(RenkoBricks(LPrices, 1, 9.5, False, 1000)));
   AssertEquals('nowhere to stand', 0, Length(RenkoBricks(LPrices, 1, Infinity, True, 1000)));
+end;
+
+procedure TChartRenderTests.Stack_SharesOfAHundred;
+begin
+  { the second row is short, a negative and a NaN count as nothing, the third place has nothing to share }
+  var LShares := StackPercents([[30, -5, 0, 1], [10, NaN, 0]]);
+  AssertEquals('rows', 2, Length(LShares));
+  AssertEquals('as long as the longest', 4, Length(LShares[1]));
+  AssertEquals('three quarters', 75, LShares[0][0], 1E-9);
+  AssertEquals('one quarter', 25, LShares[1][0], 1E-9);
+  AssertEquals('a negative is nothing', 0, LShares[0][1], 0);
+  AssertEquals('nothing to share', 0, LShares[0][2] + LShares[1][2], 0);
+  AssertEquals('alone it is all', 100, LShares[0][3], 1E-9);
+
+  var LFigure := TChartFigure.Create;
+  try
+    var LBars := LFigure.AddBarStackedPercent([0, 1], [[1, 3], [3, 1]], ['a', 'b']);
+    AssertEquals('a trace to a row', 2, Length(LBars));
+    AssertEquals('the value axis ends at a hundred', 100, LFigure.Layout.YAxis.RangeMax, 0);
+    AssertEquals('shares, not amounts', 25, LBars[0].Y[0], 1E-9);
+  finally
+    LFigure.Free;
+  end;
+
+  LFigure := TChartFigure.Create;
+  try
+    var LAreas := LFigure.AddAreaStackedPercent([0, 1], [[1, 3], [3, 1]], ['a', 'b']);
+    AssertEquals('the upper band ends at a hundred', 100, LAreas[1].Y[0], 1E-9);
+    AssertEquals('and stands on the lower', 25, LAreas[1].Base[0], 1E-9);
+    AssertEquals('as the lower band''s top', LAreas[0].Y[1], LAreas[1].Base[1], 1E-9);
+  finally
+    LFigure.Free;
+  end;
+end;
+
+procedure TChartRenderTests.RadialBar_TurnsByItsValue;
+begin
+  AssertEquals('a full ring is three quarters of a turn', 1.5 * Pi, RadialBarSweep(100, 100), 1E-6);
+  AssertEquals('half of it', 0.75 * Pi, RadialBarSweep(50, 100), 1E-6);
+  AssertEquals('no further than full', 1.5 * Pi, RadialBarSweep(250, 100), 1E-6);
+  AssertEquals('nothing below zero', 0, RadialBarSweep(-3, 100), 0);
+  AssertEquals('nothing of no number', 0, RadialBarSweep(NaN, 100), 0);
+  AssertEquals('nothing against nothing', 0, RadialBarSweep(5, 0), 0);
+
+  var LFigure := TChartFigure.Create;
+  var LCanvas := TProbeCanvas.Create(400, 400);
+  try
+    LFigure.AddRadialBar([50, NaN, 100], ['half', 'none', 'full'], 100);
+    TChartPipeline.Render(LFigure, LCanvas, 400, 400);
+
+    var LNamed := 0;
+    for var LText in LCanvas.Texts do
+    begin
+      if LText.Text.StartsWith('half') or LText.Text.StartsWith('none') or LText.Text.StartsWith('full') then
+      begin
+        Inc(LNamed);
+      end;
+    end;
+
+    AssertEquals('every ring is named, the empty one too', 3, LNamed);
+  finally
+    LCanvas.Free;
+    LFigure.Free;
+  end;
+end;
+
+procedure TChartRenderTests.Sparkline_NothingButTheLine;
+begin
+  var LFigure := TChartFigure.Create;
+  var LCanvas := TProbeCanvas.Create(120, 32);
+  try
+    var LTrace := LFigure.AddSparkline([3, 5, 4, 8]);
+    AssertFalse('no axes', LFigure.Layout.ShowAxes);
+    AssertFalse('no legend', LFigure.Layout.ShowLegend);
+    AssertEquals('a dot on the last value only', 5, LTrace.Marker.SizeArray[3], 0);
+    AssertEquals('none before', 0, LTrace.Marker.SizeArray[0] + LTrace.Marker.SizeArray[2], 0);
+
+    TChartPipeline.Render(LFigure, LCanvas, 120, 32);
+    AssertEquals('no text at all', 0, Length(LCanvas.Texts));
+  finally
+    LCanvas.Free;
+    LFigure.Free;
+  end;
 end;
 
 procedure TChartRenderTests.Panes_TheirSplitter;
