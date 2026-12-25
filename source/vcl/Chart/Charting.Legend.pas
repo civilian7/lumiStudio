@@ -17,11 +17,12 @@ type
   public
     /// <summary>범례 항목(이름 있는 트레이스, 또는 첫 pie/funnel 의 슬라이스)이 하나라도 있으면
     /// LegendPosition 모서리에 범례를 그린다.</summary>
-    class procedure Draw(AFigure: TChartFigure; const ACtx: TChartRenderContext;
-      const ACanvas: TCanvasBase);
+    /// <returns>그린 항목들의 자리(눌러서 시리즈를 고를 때 쓴다). 그린 것이 없으면 빈 배열.</returns>
+    class function Draw(AFigure: TChartFigure; const ACtx: TChartRenderContext;
+      const ACanvas: TCanvasBase): TArray<TChartLegendSpot>;
     /// <summary>상단 범례가 plot 위에 확보해야 할 높이(px). top 위치·항목 있을 때만 >0.
     /// 파이프라인이 이만큼 plot top 을 내려 데이터가 범례와 겹치지 않게 한다.</summary>
-    class function ReservedTopHeight(AFigure: TChartFigure; const ACanvas: TCanvasBase): Single;
+    class function ReservedTopHeight(AFigure: TChartFigure; const ACanvas: TCanvasBase; AAvailWidth: Single = 0): Single;
   end;
 
 implementation
@@ -65,10 +66,13 @@ begin
 end;
 
 // 범례 항목 구성 — 단일 pie/funnel 이면 슬라이스(Headers)를, 아니면 이름 있는 트레이스를.
-procedure BuildLegendItems(AFigure: TChartFigure; out ALabels: TArray<string>; out AColors: TArray<TChartColor>);
+procedure BuildLegendItems(AFigure: TChartFigure; out ALabels: TArray<string>; out AColors: TArray<TChartColor>;
+  out ASpots: TArray<TChartLegendSpot>);
 begin
   ALabels := nil;
   AColors := nil;
+  ASpots := nil;
+  var LSpot := Default(TChartLegendSpot);
 
   // 첫 표시 트레이스가 pie/funnel(슬라이스 이름 보유)이면 슬라이스를 범례 항목으로.
   for var I := 0 to AFigure.Data.Count - 1 do
@@ -82,6 +86,9 @@ begin
         begin
           ALabels := ALabels + [LFirst.Headers[S]];
           AColors := AColors + [ColorwayAt(S)];
+          LSpot.TraceIndex := I;
+          LSpot.ItemIndex := S;
+          ASpots := ASpots + [LSpot];
         end;
 
         Exit;
@@ -98,17 +105,56 @@ begin
     begin
       ALabels := ALabels + [AFigure.Data[I].Name];
       AColors := AColors + [LegendColor(AFigure.Data[I], I)];
+      LSpot.TraceIndex := I;
+      LSpot.ItemIndex := -1;
+      ASpots := ASpots + [LSpot];
     end;
   end;
 end;
 
 {$REGION 'TChartLegendRenderer'}
-class procedure TChartLegendRenderer.Draw(AFigure: TChartFigure; const ACtx: TChartRenderContext;
-  const ACanvas: TCanvasBase);
+/// 가로 범례의 항목을 줄에 나눈다: 한 줄이 AMaxWidth 를 넘으면 다음 줄로 넘긴다(0 이하면 한 줄).
+/// 돌려주는 값은 줄 수, ARowOf 는 항목마다의 줄 번호, AWidest 는 가장 긴 줄의 폭(양쪽 여백 포함).
+function WrapLegendRows(const AItemW: TArray<Single>; AMaxWidth: Single; out ARowOf: TArray<Integer>;
+  out AWidest: Single): Integer;
 begin
+  SetLength(ARowOf, Length(AItemW));
+  AWidest := 0;
+  Result := 1;
+  var LRowW: Single := LEGEND_PAD * 2;
+  var LInRow := 0;
+  for var I := 0 to High(AItemW) do
+  begin
+    var LAdd := AItemW[I];
+    if LInRow > 0 then
+    begin
+      LAdd := LAdd + LEGEND_PAD * 2;
+    end;
+
+    // 줄의 첫 항목은 넘쳐도 그 줄에 둔다
+    if (AMaxWidth > 0) and (LInRow > 0) and (LRowW + LAdd > AMaxWidth) then
+    begin
+      Inc(Result);
+      LRowW := LEGEND_PAD * 2;
+      LInRow := 0;
+      LAdd := AItemW[I];
+    end;
+
+    LRowW := LRowW + LAdd;
+    Inc(LInRow);
+    ARowOf[I] := Result - 1;
+    AWidest := Max(AWidest, LRowW);
+  end;
+end;
+
+class function TChartLegendRenderer.Draw(AFigure: TChartFigure; const ACtx: TChartRenderContext;
+  const ACanvas: TCanvasBase): TArray<TChartLegendSpot>;
+begin
+  Result := nil;
   var LLabels: TArray<string>;
   var LColors: TArray<TChartColor>;
-  BuildLegendItems(AFigure, LLabels, LColors);
+  var LSpots: TArray<TChartLegendSpot>;
+  BuildLegendItems(AFigure, LLabels, LColors, LSpots);
   if Length(LLabels) < 1 then
   begin
     Exit;
@@ -161,25 +207,25 @@ begin
   // 각 항목 폭(견본 + 간격 + 이름)
   var LItemW: TArray<Single> := nil;
   var LMaxItemW: Single := 0;
-  var LSumItemW: Single := 0;
   for var K := 0 to High(LLabels) do
   begin
     var LW := SWATCH + LEGEND_PAD + ACanvas.MeasureText(LLabels[K]).Width;
     LItemW := LItemW + [LW];
     LMaxItemW := Max(LMaxItemW, LW);
-    LSumItemW := LSumItemW + LW;
   end;
 
   var LHorz := AFigure.Layout.LegendOrientation = cploHorizontal;
   var LCount := Length(LLabels);
 
   // 박스 크기
+  // 가로 범례는 plot 폭을 넘으면 여러 줄로 넘긴다
   var LBoxW: Single;
   var LBoxH: Single;
+  var LRowOf: TArray<Integer> := nil;
   if LHorz then
   begin
-    LBoxW := LEGEND_PAD + LSumItemW + (LCount - 1) * (LEGEND_PAD * 2) + LEGEND_PAD;
-    LBoxH := LEGEND_PAD + LRowH + LEGEND_PAD;
+    var LRows := WrapLegendRows(LItemW, ACtx.PlotRect.Width - 16, LRowOf, LBoxW);
+    LBoxH := LEGEND_PAD + LRows * LRowH + (LRows - 1) * ROW_GAP + LEGEND_PAD;
   end
   else
   begin
@@ -228,12 +274,19 @@ begin
   if LHorz then
   begin
     var LX := LBoxL + LEGEND_PAD;
-    var LRowY := LBoxT + LEGEND_PAD;
-    var LSwatchY := LRowY + (LRowH - SWATCH) * 0.5;
     for var R := 0 to High(LLabels) do
     begin
+      if (R > 0) and (LRowOf[R] <> LRowOf[R - 1]) then
+      begin
+        LX := LBoxL + LEGEND_PAD;
+      end;
+
+      var LRowY := LBoxT + LEGEND_PAD + LRowOf[R] * (LRowH + ROW_GAP);
+      var LSwatchY := LRowY + (LRowH - SWATCH) * 0.5;
       ACanvas.FillRect(TRectF.Create(LX, LSwatchY, LX + SWATCH, LSwatchY + SWATCH), LColors[R]);
       ACanvas.DrawText(LLabels[R], LX + SWATCH + LEGEND_PAD, LRowY, LText);
+      LSpots[R].Rect := TRectF.Create(LX - LEGEND_PAD, LRowY - ROW_GAP * 0.5, LX + LItemW[R] + LEGEND_PAD,
+        LRowY + LRowH + ROW_GAP * 0.5);
       LX := LX + LItemW[R] + LEGEND_PAD * 2;
     end;
   end
@@ -246,11 +299,14 @@ begin
       ACanvas.FillRect(TRectF.Create(LBoxL + LEGEND_PAD, LSwatchY,
         LBoxL + LEGEND_PAD + SWATCH, LSwatchY + SWATCH), LColors[R]);
       ACanvas.DrawText(LLabels[R], LBoxL + LEGEND_PAD + SWATCH + LEGEND_PAD, LRowY, LText);
+      LSpots[R].Rect := TRectF.Create(LBoxL, LRowY - ROW_GAP * 0.5, LBoxL + LBoxW, LRowY + LRowH + ROW_GAP * 0.5);
     end;
   end;
+
+  Result := LSpots;
 end;
 
-class function TChartLegendRenderer.ReservedTopHeight(AFigure: TChartFigure; const ACanvas: TCanvasBase): Single;
+class function TChartLegendRenderer.ReservedTopHeight(AFigure: TChartFigure; const ACanvas: TCanvasBase; AAvailWidth: Single): Single;
 begin
   Result := 0;
   if not AFigure.Layout.ShowLegend then
@@ -266,7 +322,8 @@ begin
 
   var LLabels: TArray<string>;
   var LColors: TArray<TChartColor>;
-  BuildLegendItems(AFigure, LLabels, LColors);
+  var LUnused: TArray<TChartLegendSpot>;
+  BuildLegendItems(AFigure, LLabels, LColors, LUnused);
   var LCount := Length(LLabels);
   if LCount < 1 then
   begin
@@ -280,7 +337,16 @@ begin
   var LBoxH: Single;
   if AFigure.Layout.LegendOrientation = cploHorizontal then
   begin
-    LBoxH := LEGEND_PAD + LRowH + LEGEND_PAD;
+    var LItemW: TArray<Single> := nil;
+    for var LLabel in LLabels do
+    begin
+      LItemW := LItemW + [SWATCH + LEGEND_PAD + ACanvas.MeasureText(LLabel).Width];
+    end;
+
+    var LRowOf: TArray<Integer>;
+    var LWidest: Single;
+    var LRows := WrapLegendRows(LItemW, AAvailWidth, LRowOf, LWidest);
+    LBoxH := LEGEND_PAD + LRows * LRowH + (LRows - 1) * ROW_GAP + LEGEND_PAD;
   end
   else
   begin

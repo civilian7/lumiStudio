@@ -137,6 +137,9 @@ type
     procedure Stack_SharesOfAHundred;
     procedure RadialBar_TurnsByItsValue;
     procedure Sparkline_NothingButTheLine;
+    procedure Legend_TellsWhereItsItemsAre;
+    procedure Legend_WrapsWhenTooNarrow;
+    procedure Title_TellsWhereItIs;
   end;
 
 implementation
@@ -1707,6 +1710,98 @@ begin
 
     TChartPipeline.Render(LFigure, LCanvas, 120, 32);
     AssertEquals('no text at all', 0, Length(LCanvas.Texts));
+  finally
+    LCanvas.Free;
+    LFigure.Free;
+  end;
+end;
+
+procedure TChartRenderTests.Legend_TellsWhereItsItemsAre;
+begin
+  var LFigure := TChartFigure.Create;
+  var LCanvas := TProbeCanvas.Create(600, 400);
+  try
+    LFigure.AddBar([0, 1], [3, 4], 'first');
+    LFigure.AddScatter([0, 1], [1, 2]);
+    LFigure.AddBar([0, 1], [5, 6], 'third');
+    var LInfo := TChartPipeline.Render(LFigure, LCanvas, 600, 400);
+    AssertEquals('an item to a named series', 2, Length(LInfo.Legend));
+    AssertEquals('the first', 0, LInfo.Legend[0].TraceIndex);
+    AssertEquals('the unnamed one has none', 2, LInfo.Legend[1].TraceIndex);
+    AssertEquals('a series, not a slice', -1, LInfo.Legend[0].ItemIndex);
+    AssertTrue('side by side', LInfo.Legend[0].Rect.Right <= LInfo.Legend[1].Rect.Left + 0.01);
+    AssertTrue('with a size', (LInfo.Legend[0].Rect.Width > 10) and (LInfo.Legend[0].Rect.Height > 5));
+    AssertEquals('a place to every series', 3, Length(LInfo.BarSlots));
+    AssertEquals('two bars share a place', 2, LInfo.BarSlotCounts[0]);
+    AssertTrue('one beside the other', LInfo.BarSlots[0] <> LInfo.BarSlots[2]);
+
+    LFigure.Layout.ShowLegend := False;
+    LInfo := TChartPipeline.Render(LFigure, LCanvas, 600, 400);
+    AssertEquals('no legend, no items', 0, Length(LInfo.Legend));
+  finally
+    LCanvas.Free;
+    LFigure.Free;
+  end;
+
+  LFigure := TChartFigure.Create;
+  LCanvas := TProbeCanvas.Create(600, 400);
+  try
+    LFigure.AddPie([1, 2, 3], ['a', 'b', 'c']);
+    var LInfo := TChartPipeline.Render(LFigure, LCanvas, 600, 400);
+    AssertEquals('an item to a slice', 3, Length(LInfo.Legend));
+    AssertEquals('all of the one pie', 0, LInfo.Legend[2].TraceIndex);
+    AssertEquals('the third slice', 2, LInfo.Legend[2].ItemIndex);
+  finally
+    LCanvas.Free;
+    LFigure.Free;
+  end;
+end;
+
+procedure TChartRenderTests.Legend_WrapsWhenTooNarrow;
+begin
+  var LFigure := TChartFigure.Create;
+  var LCanvas := TProbeCanvas.Create(900, 400);
+  try
+    for var I := 1 to 8 do
+    begin
+      LFigure.AddScatter([0, 1], [I, I + 1], Format('a series %d', [I]));
+    end;
+
+    var LWide := TChartPipeline.Render(LFigure, LCanvas, 900, 400);
+    AssertEquals('one row when there is room', LWide.Legend[0].Rect.Top, LWide.Legend[7].Rect.Top, 0.01);
+
+    var LNarrow := TChartPipeline.Render(LFigure, LCanvas, 300, 400);
+    AssertEquals('every item still', 8, Length(LNarrow.Legend));
+    AssertTrue('the last on a row below', LNarrow.Legend[7].Rect.Top > LNarrow.Legend[0].Rect.Bottom - 0.01);
+    AssertTrue('the plot makes room', LNarrow.PlotRect.Top > LWide.PlotRect.Top + 10);
+    for var LSpot in LNarrow.Legend do
+    begin
+      AssertTrue('inside the plot width', (LSpot.Rect.Left >= LNarrow.PlotRect.Left) and
+        (LSpot.Rect.Right <= LNarrow.PlotRect.Right + 0.01));
+      AssertTrue('above the plot', LSpot.Rect.Bottom <= LNarrow.PlotRect.Top + 0.01);
+    end;
+  finally
+    LCanvas.Free;
+    LFigure.Free;
+  end;
+end;
+
+procedure TChartRenderTests.Title_TellsWhereItIs;
+begin
+  var LFigure := TChartFigure.Create;
+  var LCanvas := TProbeCanvas.Create(600, 400);
+  try
+    LFigure.AddScatter([0, 1], [1, 2]);
+    var LInfo := TChartPipeline.Render(LFigure, LCanvas, 600, 400);
+    AssertTrue('no title, no place', LInfo.TitleRect.IsEmpty and LInfo.SubtitleRect.IsEmpty);
+
+    LFigure.Layout.Title := 'a title';
+    LFigure.Layout.Subtitle := 'under it';
+    LInfo := TChartPipeline.Render(LFigure, LCanvas, 600, 400);
+    AssertTrue('a place', LInfo.TitleRect.Width > 10);
+    AssertEquals('in the middle', 300, (LInfo.TitleRect.Left + LInfo.TitleRect.Right) * 0.5, 1);
+    AssertTrue('the subtitle below', LInfo.SubtitleRect.Top >= LInfo.TitleRect.Bottom - 0.01);
+    AssertTrue('both above the plot', LInfo.SubtitleRect.Bottom <= LInfo.PlotRect.Top);
   finally
     LCanvas.Free;
     LFigure.Free;
