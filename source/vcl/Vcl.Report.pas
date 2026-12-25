@@ -842,10 +842,19 @@ begin
     if Handled then
       Exit;
 
-    { the rows only where a choice is read from them }
-    for var Parameter in Document.Parameters do
-      if Parameter.Prompt and (Parameter.Kind = pkChoice) and (Parameter.Table <> '') and (Data = nil) then
-        Data := CreateData(Document);
+    { the rows only where a choice is read from them; of the template's queries those the choices name, with the
+      parameters as they stand before the reader answers }
+    var Wanted: TArray<string> := nil;
+    for var Parameter in Document.AskedParameters do
+      if (Parameter.Kind = pkChoice) and (Parameter.Table <> '') then
+      begin
+        if Data = nil then
+          Data := CreateData(Document);
+        if Document.FindQuery(Parameter.Table) <> nil then
+          Wanted := Wanted + [Parameter.Table];
+      end;
+    if Length(Wanted) > 0 then
+      LoadReportSources(Document, Data, FParameters, Wanted);
     Result := AskReportParameters(Document, Data, FParameters);
   finally
     Data.Free;
@@ -860,6 +869,8 @@ begin
   var Engine: TReportEngine := nil;
   try
     Data := CreateData;
+    { the template's own queries, with what the reader and the application answered }
+    LoadReportSources(Document, Data, FParameters);
     Engine := TReportEngine.Create(Document, Data);
     for var Pair in FParameters do
       Engine.SetParameter(Pair.Key, Pair.Value);

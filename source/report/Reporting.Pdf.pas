@@ -712,7 +712,15 @@ begin
   BeginObject(PageTree);
   Put(Format('<</Type/Pages/Count %d/Kids[%s]>>'#10'endobj'#10, [FPages.Count, Kids]));
   BeginObject(Information);
-  Put(Format('<</Title %s/Producer %s/CreationDate %s>>'#10'endobj'#10, [StringText(TitleBytes(FPages.Title)),
+  { what the template's meta says of the document, where it says it }
+  var More := '';
+  if FPages.Author <> '' then
+    More := More + '/Author ' + StringText(TitleBytes(FPages.Author));
+  if FPages.Subject <> '' then
+    More := More + '/Subject ' + StringText(TitleBytes(FPages.Subject));
+  if FPages.Keywords <> '' then
+    More := More + '/Keywords ' + StringText(TitleBytes(FPages.Keywords));
+  Put(Format('<</Title %s%s/Producer %s/CreationDate %s>>'#10'endobj'#10, [StringText(TitleBytes(FPages.Title)), More,
     StringText(TEncoding.ASCII.GetBytes('Lumi')), StringText(TEncoding.ASCII.GetBytes('D:' +
     FormatDateTime('yyyymmddhhnnss', TTimeZone.Local.ToUniversalTime(Now)) + 'Z'))]));
   var Bookmarks := WriteOutline(PageNumbers);

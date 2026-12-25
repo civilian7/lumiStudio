@@ -1,0 +1,25 @@
+package reportdata;
+
+{ A report's data module, run (Reporting.Sources): the template's own connections - databases through dbsql, REST
+  services through nethttp - and its queries into the report's data. A package of its own: an application that
+  requires it runs the queries of its templates and ships the database drivers they open; one that does not prints
+  only the data it gives itself, and a template with queries does not print there. No screen. Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  dbrtl,
+  compress,
+  net,
+  nettls,
+  nethttp,
+  dbsql,
+  report;
+
+contains
+  Reporting.Sources;
+
+end.

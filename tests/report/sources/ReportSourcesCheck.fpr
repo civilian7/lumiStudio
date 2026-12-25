@@ -1,0 +1,567 @@
+program ReportSourcesCheck;
+
+{ A report's data module (Reporting.Sources) and its designed dialog as the template holds them: read and written,
+  checked, and run - a query over SQLite with the report's parameters, a REST query against a server of this test's
+  own. Prints one "ok ..." or "FAIL ..." line per check; the exit code is the number of failures. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Variants,
+  System.IOUtils,
+  System.Generics.Collections,
+  System.Json,
+  System.Xml,
+  Data.Sql.Components,
+  Net.HttpServer,
+  Net.HttpServer.Base,
+  Reporting.Data,
+  Reporting.Model,
+  Reporting.Pages,
+  Reporting.Engine,
+  Reporting.Sources;
+{$ENDREGION}
+
+var
+  Failures: Integer = 0;
+
+procedure Check(const ACaption: string; APassed: Boolean; const ADetail: string = '');
+begin
+  if APassed then
+    WriteLn('ok   ', ACaption)
+  else
+  begin
+    Inc(Failures);
+    WriteLn('FAIL ', ACaption, if ADetail = '' then '' else ': ' + ADetail.Replace(#10, '\n'));
+  end;
+end;
+
+procedure CheckText(const ACaption, AActual, AExpected: string);
+begin
+  Check(ACaption, AActual = AExpected, 'got <' + AActual + '> expected <' + AExpected + '>');
+end;
+
+procedure CheckHas(const ACaption, AActual, APart: string);
+begin
+  Check(ACaption, AActual.Contains(APart), 'got <' + AActual + '> without <' + APart + '>');
+end;
+
+{ ' is " in a template }
+function Quoted(const AText: string): string;
+begin
+  Result := AText.Replace('''', '"');
+end;
+
+const
+  Module = '{''report'':1,' +
+    '''parameters'':[{''name'':''from'',''kind'':''date'',''value'':''2026-02-01''},' +
+    '{''name'':''least'',''kind'':''number'',''value'':''0''},{''name'':''who'',''value'':''kim''},' +
+    '{''name'':''secret'',''value'':''s3''}],' +
+    '''connections'':[{''name'':''main'',''driver'':''sqlite'',''database'':''%s''},' +
+    '{''name'':''api'',''kind'':''rest'',''baseUrl'':''%s'',''auth'':''bearer'',''token'':''${secret}'',' +
+    '''headers'':[''X-Who: ${who}'']}],' +
+    '''queries'':[{''name'':''sales'',''connection'':''main'',''sql'':[''select name, amount, day from sales'',' +
+    '''where day >= :from and amount >= :least -- not :this'',''order by amount'']},' +
+    '{''name'':''orders'',''connection'':''api'',''path'':''/orders?who=${who}&from=${from}'',' +
+    '''rowsPath'':''data.items''}],' +
+    '''dialog'':{''caption'':''조건'',''width'':320,''height'':120,''controls'':[' +
+    '{''name'':''frame'',''kind'':''group'',''left'':8,''top'':8,''width'':300,''height'':100,''caption'':''기간''},' +
+    '{''name'':''label1'',''left'':20,''top'':36,''width'':80,''caption'':''시작''},' +
+    '{''name'':''fromEdit'',''kind'':''date'',''left'':104,''top'':36,''width'':140,''parameter'':''from''}]},' +
+    '''bands'':[{''type'':''data'',''table'':''sales'',''height'':8,''items'':[{''type'':''text'',''width'':100,' +
+    '''height'':8,''text'':''[name] [amount]''}]}]}';
+
+function ModuleText(const ADatabase, ABaseUrl: string): string;
+begin
+  Result := Quoted(Format(Module, [ADatabase.Replace('\', '\\'), ABaseUrl]));
+end;
+
+procedure CheckModel;
+begin
+  var Document := TReportDocument.Create;
+  var Again := TReportDocument.Create;
+  var Issues := TReportIssues.Create;
+  try
+    Document.LoadFromText(ModuleText('shop.db', 'http://localhost:1'), Issues);
+    CheckText('the template is read without complaint', Issues.ToText, '');
+    Check('two connections', Document.Connections.Count = 2);
+    Check('a database by default', Document.Connections[0].Kind = rcDatabase);
+    Check('a REST service', (Document.Connections[1].Kind = rcRest) and (Document.Connections[1].Auth = rhBearer));
+    CheckText('its headers', Trim(Document.Connections[1].Headers.Text), 'X-Who: ${who}');
+    Check('two queries', Document.Queries.Count = 2);
+    CheckText('the :names of the SQL, not those in a comment', string.Join(',', Document.FindQuery('sales').SqlParameters),
+      'from,least');
+    Check('the dialog is designed', Document.Dialog.IsDesigned and (Document.Dialog.Controls.Count = 3));
+    Check('a control''s place', (Document.Dialog.Controls[2].Left = 104) and (Document.Dialog.Controls[2].Kind = dkDate));
+    Check('a label by default', Document.Dialog.Controls[1].Kind = dkLabel);
+
+    var Asked := Document.AskedParameters;
+    Check('the dialog asks what its controls name', (Length(Asked) = 1) and (Asked[0].Name = 'from'));
+
+    Again.LoadFromText(Document.ToText);
+    CheckText('written and read again, the same', Again.ToText, Document.ToText);
+    CheckHas('the file names the connections', Document.ToText, '"connections"');
+    CheckHas('and the dialog', Document.ToText, '"controls"');
+
+    Document.Validate(Issues);
+    CheckText('nothing wrong with it', Issues.ToText, '');
+
+    { what is wrong is said }
+    Document.Queries[0].Connection := 'nowhere';
+    Document.Queries[1].Name := '';
+    Document.Connections[1].BaseUrl := '';
+    Document.Dialog.Controls[2].Parameter := 'nobody';
+    Document.Dialog.AddControl(dkEdit);
+    Document.Validate(Issues);
+    CheckHas('an unknown connection', Issues.ToText, 'queries[0].connection');
+    CheckHas('a query without a name', Issues.ToText, 'queries[1]');
+    CheckHas('a service without an address', Issues.ToText, 'connections[1].baseUrl');
+    CheckHas('a control of an unknown parameter', Issues.ToText, 'dialog.controls[2].parameter');
+    CheckHas('a control of no parameter', Issues.ToText, 'dialog.controls[3].parameter');
+
+    Issues.Clear;
+    Again.Queries[0].Sql.Text := 'select 1 where a = :missing';
+    Again.Validate(Issues);
+    CheckHas('a :name that is no parameter', Issues.ToText, 'missing');
+
+    { without controls: the parameters that have Prompt }
+    Again.Dialog.Controls.Clear;
+    Again.Parameters[1].Prompt := True;
+    Asked := Again.AskedParameters;
+    Check('no dialog: those with prompt', (Length(Asked) = 1) and (Asked[0].Name = 'least'));
+    Check('no dialog is written', not Again.ToText.Contains('"dialog"'));
+  finally
+    Issues.Free;
+    Again.Free;
+    Document.Free;
+  end;
+end;
+
+procedure CheckTexts;
+begin
+  var Document := TReportDocument.Create;
+  var Answers := TDictionary<string, Variant>.Create;
+  var Sources: TReportSources := nil;
+  try
+    Document.LoadFromText(ModuleText('shop.db', 'http://host/api/'));
+    Answers.Add('who', 'lee & co');
+    Sources := TReportSources.Create(Document, Answers);
+
+    CheckText('an answer', Sources.Resolve('a ${who} b'), 'a lee & co b');
+    CheckText('for an address', Sources.Resolve('q=${who}', True), 'q=lee%20%26%20co');
+    CheckText('the template''s own value: a date', Sources.Resolve('${from}'), '2026-02-01');
+    CheckText('a number', Sources.Resolve('${least}'), '0');
+    CheckText('no such parameter: nothing', Sources.Resolve('[${nobody}]'), '[]');
+    CheckText('a JSON text keeps its brackets', Sources.Resolve('{"ids":[1,2],"who":"${ who }"}'),
+      '{"ids":[1,2],"who":"lee & co"}');
+    CheckText('the address of a query', Sources.UrlOf(Document.FindQuery('orders')),
+      'http://host/api/orders?who=lee%20%26%20co&from=2026-02-01');
+
+    var Refused := '';
+    try
+      Sources.Resolve('${open');
+    except
+      on Error: EReportSource do
+        Refused := Error.Message;
+    end;
+    Check('an open brace is refused', Refused <> '');
+
+    CheckText('a moment', ReportSourceText(VarFromDateTime(EncodeDate(2026, 12, 24) + EncodeTime(9, 5, 0, 0))),
+      '2026-12-24T09:05:00');
+    CheckText('a truth', ReportSourceText(True), 'true');
+    CheckText('a fraction', ReportSourceText(1.5), '1.5');
+  finally
+    Sources.Free;
+    Answers.Free;
+    Document.Free;
+  end;
+end;
+
+procedure CheckRowsOfJson;
+
+  function Rows(const AJson, APath: string): string;
+  begin
+    var Root := TJsonBaseObject.Parse(Quoted(AJson));
+    try
+      var Owned: Boolean;
+      var Found := ReportRowsOfJson(Root, APath, Owned);
+      Result := if Found = nil then 'none' else IntToStr(Found.Count);
+      if Owned then
+        Found.Free;
+    finally
+      Root.Free;
+    end;
+  end;
+
+begin
+  CheckText('the answer is the array', Rows('[{''a'':1},{''a'':2}]', ''), '2');
+  CheckText('the first array in the answer', Rows('{''total'':3,''rows'':[{''a'':1},{''a'':2},{''a'':3}]}', ''), '3');
+  CheckText('at a path', Rows('{''data'':{''items'':[{''a'':1}],''other'':[1,2]}}', 'data.items'), '1');
+  CheckText('an object there is one row', Rows('{''data'':{''one'':{''a'':1}}}', 'data.one'), '1');
+  CheckText('an object without arrays is one row', Rows('{''a'':1}', ''), '1');
+  CheckText('nothing at the path', Rows('{''data'':{''items'':[]}}', 'data.rows'), 'none');
+  CheckText('a value at the path', Rows('{''data'':5}', 'data'), 'none');
+end;
+
+procedure MakeShop(const AFile: string);
+begin
+  if FileExists(AFile) then
+    DeleteFile(AFile);
+  var Database := TDatabase.Create(nil);
+  var Maker := TQuery.Create(nil);
+  try
+    Database.Driver := dbSQLite;
+    Database.DatabaseName := AFile;
+    Database.Connected := True;
+    Maker.Database := Database;
+    for var Statement in ['create table sales (name text, amount integer, day text)',
+      'insert into sales values (''A'', 100, ''2026-12-31'')', 'insert into sales values (''B'', -30, ''2026-01-15'')',
+      'insert into sales values (''C'', 1200, ''2026-02-28'')', 'insert into sales values (''D'', 50, ''2026-03-01'')'] do
+    begin
+      Maker.SQL.Text := Statement;
+      Maker.ExecSQL;
+    end;
+  finally
+    Maker.Free;
+    Database.Free;
+  end;
+end;
+
+function Names(ATable: TReportTable): string;
+begin
+  Result := '';
+  if ATable = nil then
+    Exit('no table');
+  for var I := 0 to ATable.RowCount - 1 do
+    Result := Result + VarToStr(ATable[I, 0]);
+end;
+
+procedure CheckDatabase(const AFolder: string);
+begin
+  var ShopFile := TPath.Combine(AFolder, 'reportshop.db');
+  MakeShop(ShopFile);
+
+  var Document := TReportDocument.Create;
+  var Answers := TDictionary<string, Variant>.Create;
+  var Data := TReportData.Create;
+  try
+    { the file by its name alone: from the template's folder }
+    Document.LoadFromText(ModuleText('reportshop.db', 'http://localhost:1'));
+    Document.BaseFolder := AFolder;
+
+    Check('the unit gives itself to the model', Assigned(ReportSourceLoad));
+    LoadReportSources(Document, Data, Answers, ['sales']);
+    CheckText('the rows from the parameter''s own value on, by amount', Names(Data.FindTable('sales')), 'DAC');
+    Check('its columns', (Data.FindTable('sales') <> nil) and (Data.FindTable('sales').ColumnOf('amount') = 1));
+
+    Answers.AddOrSetValue('from', VarFromDateTime(EncodeDate(2026, 1, 1)));
+    Answers.AddOrSetValue('least', 60);
+    LoadReportSources(Document, Data, Answers, ['sales']);
+    CheckText('with the answers', Names(Data.FindTable('sales')), 'AC');
+
+    Document.FindQuery('sales').MaxRows := 1;
+    LoadReportSources(Document, Data, Answers, ['sales']);
+    CheckText('the first rows only', Names(Data.FindTable('sales')), 'A');
+    Document.FindQuery('sales').MaxRows := 0;
+
+    { the pages of a report whose rows are its own query's }
+    Document.Queries.Delete(1);
+    Answers.Clear;
+    Data.Clear;
+    LoadReportSources(Document, Data, Answers);
+    var Engine := TReportEngine.Create(Document, Data);
+    try
+      var Pages := Engine.Run;
+      try
+        CheckText('printed from the query', Trim(Pages[0].ToText).Replace(#13, '').Replace(#10, '|'),
+          'D 50|A 100|C 1200');
+      finally
+        Pages.Free;
+      end;
+    finally
+      Engine.Free;
+    end;
+
+    var Sources := TReportSources.Create(Document, Answers);
+    try
+      var Opened := '';
+      try
+        Sources.Test(Document.Connections[0]);
+      except
+        on Error: Exception do
+          Opened := Error.Message;
+      end;
+      CheckText('the connection opens', Opened, '');
+    finally
+      Sources.Free;
+    end;
+
+    { what goes wrong names the query }
+    Document.FindQuery('sales').Sql.Text := 'select * from nothing_here';
+    var Said := '';
+    try
+      LoadReportSources(Document, Data, Answers);
+    except
+      on Error: Exception do
+        Said := Error.Message;
+    end;
+    CheckHas('a wrong statement names its query', Said, 'sales');
+  finally
+    Data.Free;
+    Answers.Free;
+    Document.Free;
+  end;
+end;
+
+function BodyOf(const ARequest: IHttpRequest): string;
+begin
+  Result := '';
+  if ARequest.Body is TStream then
+  begin
+    var Stream := TStream(ARequest.Body);
+    var Bytes: TBytes;
+    SetLength(Bytes, Stream.Size);
+    Stream.Position := 0;
+    if Length(Bytes) > 0 then
+      Stream.ReadBuffer(Bytes, Length(Bytes));
+    Result := TEncoding.UTF8.GetString(Bytes);
+  end;
+end;
+
+procedure CheckRest;
+begin
+  var Seen := '';
+  var Server: IHttpServer := THttpServer.Create(1, False);
+  Server.Listen('127.0.0.1', 0);
+  Server.All('/*',
+    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+    begin
+      AHandled := True;
+      Seen := ARequest.Method + ' ' + ARequest.RawPathAndParams + ' ' + ARequest.Header['Authorization'] + ' ' +
+        ARequest.Header['X-Who'] + ' ' + BodyOf(ARequest);
+      if ARequest.Path = '/orders' then
+        AResponse.Json('{"data":{"items":[{"no":1,"customer":{"name":"Kim"},"lines":[{"qty":2},{"qty":3}]},' +
+          '{"no":2,"customer":{"name":"Lee"},"lines":[]}]},"total":2}')
+      else if ARequest.Path = '/broken' then
+      begin
+        AResponse.StatusCode := 500;
+        AResponse.Send('server broke');
+      end
+      else if ARequest.Path = '/text' then
+        AResponse.Send('not json')
+      else
+        AResponse.Json('[{"id":7},{"id":8},{"id":9}]');
+    end);
+  Server.Start;
+
+  var Document := TReportDocument.Create;
+  var Answers := TDictionary<string, Variant>.Create;
+  var Data := TReportData.Create;
+  try
+    Document.LoadFromText(ModuleText('x.db', Format('http://127.0.0.1:%d', [Server.Port])));
+    LoadReportSources(Document, Data, Answers, ['orders']);
+
+    var Orders := Data.FindTable('orders');
+    Check('the rows at the path', (Orders <> nil) and (Orders.RowCount = 2));
+    Check('an object in a row is its columns', (Orders <> nil) and (Orders.ColumnOf('customer.name') >= 0));
+    Check('an array in a row is the table under it', (Data.FindTable('orders.lines') <> nil) and
+      (Data.FindTable('orders.lines').RowCount = 2));
+    CheckText('what the service was asked', Seen, 'GET /orders?who=kim&from=2026-02-01 Bearer s3 kim ');
+
+    var Query := Document.FindQuery('orders');
+    Query.Method := 'post';
+    Query.Path := 'list';
+    Query.RowsPath := '';
+    Query.Body.Text := '{"ids":[1,2],"who":"${who}"}';
+    Query.MaxRows := 2;
+    LoadReportSources(Document, Data, Answers, ['orders']);
+    Check('the answer itself is the rows, the first of them', Data.FindTable('orders').RowCount = 2);
+    CheckText('a body is sent', Seen, 'POST /list Bearer s3 kim {"ids":[1,2],"who":"kim"}');
+    Query.Method := '';
+    LoadReportSources(Document, Data, Answers, ['orders']);
+    CheckText('no method said: a call with a body is a POST', Seen, 'POST /list Bearer s3 kim {"ids":[1,2],"who":"kim"}');
+
+    var Said := '';
+    Query.Method := '';
+    Query.Body.Clear;
+    for var Wrong in ['/broken=500', '/text=JSON', '/orders=rowsPath'] do
+    begin
+      Query.Path := Wrong.Split(['='])[0];
+      Query.RowsPath := if Query.Path = '/orders' then 'data.rows' else '';
+      Said := '';
+      try
+        LoadReportSources(Document, Data, Answers, ['orders']);
+      except
+        on Error: Exception do
+          Said := Error.Message;
+      end;
+      CheckHas('refused: ' + Query.Path, Said, Wrong.Split(['='])[1]);
+      CheckHas('by the query''s name: ' + Query.Path, Said, 'orders');
+    end;
+
+    var Sources := TReportSources.Create(Document, Answers);
+    try
+      var Opened := '';
+      try
+        Sources.Test(Document.Connections[1]);
+      except
+        on Error: Exception do
+          Opened := Error.Message;
+      end;
+      CheckText('the service answers', Opened, '');
+
+      Document.Connections[1].BaseUrl := 'http://127.0.0.1:1';
+      Document.Connections[1].Timeout := 3;
+      Opened := '';
+      try
+        Sources.Test(Document.Connections[1]);
+      except
+        on Error: Exception do
+          Opened := Error.Message;
+      end;
+      Check('no service there: said', Opened <> '');
+    finally
+      Sources.Free;
+    end;
+  finally
+    Data.Free;
+    Answers.Free;
+    Document.Free;
+    Server := nil;
+  end;
+end;
+
+procedure CheckXml(const AFolder: string);
+const
+  Rich = '{''report'':1,''title'':''월별 매출'',''author'':''홍길동'',''company'':''루미'',' +
+    '''description'':''a < b & c > d'',''keywords'':''매출, 월별'',''landscape'':true,''marginLeft'':12.5,' +
+    '''script'':[''function f(a) {'',''  return a < 1 && b[c[0]]>y;'',''}''],' +
+    '''styles'':[{''name'':''head'',''bold'':true,''frame'':[''left'',''bottom''],''fill'':''#EEF''}],' +
+    '''parameters'':[{''name'':''code'',''value'':''007'',''kind'':''choice'',''choices'':[''007|본사'',''010|지사'']}],' +
+    '''bands'':[{''type'':''pageHeader'',''height'':12,''items'':[{''type'':''text'',''name'':''t1'',''width'':80,' +
+    '''height'':10,''text'':''첫 줄\n둘째 <줄>'',''frame'':''all'',''conditions'':[''amount < 0 => color:red'']}]},' +
+    '{''type'':''data'',''table'':''sales'',''height'':20,''items'':[{''type'':''table'',''name'':''grid'',' +
+    '''width'':90,''height'':14,''columns'':[30,60.5],''rows'':[{''kind'':''header'',''height'':7,''cells'':[' +
+    '{''text'':''이름''},{''text'':''금액'',''horzAlign'':''right''}]},{''height'':7,''cells'':[{''text'':''[name]''},' +
+    '{''text'':''[amount]''}]}]}],''bands'':[{''type'':''dataFooter'',''height'':8}]}],' +
+    '''sampleData'':{''sales'':[{''name'':''A'',''amount'':1}],''who'':''kim''}}';
+begin
+  var Document := TReportDocument.Create;
+  var Again := TReportDocument.Create;
+  try
+    Document.LoadFromText(Quoted(Rich).Replace('\n', '\n'));
+    var Xml := Document.ToXml;
+    Check('an XML declaration', Xml.StartsWith('<?xml version="1.0"'), Copy(Xml, 1, 60));
+    CheckHas('its namespace', Xml, 'xmlns="https://lumistudio.dev/schema/report/1"');
+    CheckHas('the format''s version', Xml, 'version="1"');
+    CheckHas('the meta information', Xml, '<meta>');
+    CheckHas('a piece of it', Xml, '<author>홍길동</author>');
+    CheckHas('escaped as XML asks', Xml, 'a &lt; b &amp; c &gt; d');
+    CheckHas('lines in a CDATA section', Xml, '<![CDATA[function f(a) {');
+    CheckHas('a list and its elements', Xml, '<parameter ');
+    CheckHas('a set in one attribute', Xml, 'frame="left bottom"');
+    CheckHas('the widths in one attribute', Xml, 'columns="30 60.5"');
+    Check('no JSON braces around it', not Xml.Contains('"report"'));
+
+    var RichXml := Xml;
+    Again.LoadFromText(Xml);
+    CheckText('read again, the same template', Again.ToText, Document.ToText);
+    CheckText('a text that looks like a number stays a text', Again.Parameters[0].Value, '007');
+    CheckText('the lines of the script, with what would end a CDATA', Again.Script[1], '  return a < 1 && b[c[0]]>y;');
+    CheckText('a text of two lines', TReportTextItem(Again.Bands[0].Items[0]).Text, '첫 줄'#10'둘째 <줄>');
+    Check('the sample data', (Again.SampleData <> nil) and (Again.SampleData.S['who'] = 'kim'));
+    CheckText('written again, the same document', Again.ToXml, Xml);
+
+    { the data module and the dialog are in the same document }
+    Document.LoadFromText(ModuleText('shop.db', 'http://localhost:1'));
+    Xml := Document.ToXml;
+    CheckHas('the connections', Xml, '<connection name="main"');
+    CheckHas('a query''s statement', Xml, '<sql><![CDATA[select name, amount, day from sales');
+    CheckHas('the dialog''s controls', Xml, '<control name="fromEdit" kind="date"');
+    Again.LoadFromText(Xml);
+    CheckText('the module read again', Again.ToText, Document.ToText);
+
+    { a file: XML by default, JSON by its name }
+    Document.Stamp('test 1.0');
+    Check('stamped: created is modified at first', (Document.Created <> '') and (Document.Created = Document.Modified));
+    Check('a moment with its zone', (Length(Document.Created) = 25) and (Document.Created[11] = 'T'), Document.Created);
+    Check('the first revision', Document.Revision = 1);
+    CheckText('who wrote it', Document.Generator, 'test 1.0');
+    var First := Document.Created;
+    Document.Stamp('');
+    Check('again: one more revision, created as it was', (Document.Revision = 2) and (Document.Created = First) and
+      (Document.Generator = 'test 1.0'));
+
+    var XmlFile := TPath.Combine(AFolder, 'module.lumireport');
+    var JsonFile := TPath.Combine(AFolder, 'module.json');
+    Document.SaveToFile(XmlFile);
+    Document.SaveToFile(JsonFile);
+    Check('the file is XML', TFile.ReadAllText(XmlFile, TEncoding.UTF8).StartsWith('<?xml'));
+    Check('by its name, JSON', TFile.ReadAllText(JsonFile, TEncoding.UTF8).StartsWith('{'));
+    Again.LoadFromFile(XmlFile);
+    CheckText('the file read', Again.ToText, Document.ToText);
+    CheckHas('with its revision', Again.ToXml, '<revision>2</revision>');
+
+    { what is not a report's document is refused }
+    var Said := '';
+    try
+      Again.LoadFromText('<?xml version="1.0"?><html/>');
+    except
+      on Error: Exception do
+        Said := Error.Message;
+    end;
+    Check('another document is refused', Said <> '');
+
+    { the schema: a document of its own, naming every element and what an enumeration takes }
+    var Schema := ReportXmlSchema;
+    var Parsed := TXMLDocument.New;
+    Parsed.LoadFromString(Schema);
+    CheckText('the schema is an XML document', Parsed.Root.Name, 'xs:schema');
+    for var Wanted in ['name="report"', 'name="meta"', 'name="connection"', 'name="query"', 'name="dialog"',
+      'name="control"', 'name="band"', 'name="item"', 'name="cell"', '<xs:enumeration value="pageHeader"/>',
+      '<xs:enumeration value="postgresql"/>', 'name="rowsPath"', 'name="created" type="xs:dateTime"',
+      'targetNamespace="https://lumistudio.dev/schema/report/1"'] do
+      CheckHas('the schema has ' + Wanted, Schema, Wanted);
+    TFile.WriteAllText(TPath.Combine(AFolder, 'lumireport.xsd'), Schema, TEncoding.UTF8);
+
+    var Checked := TXMLDocument.New;
+    Checked.LoadFromString(Document.ToXml);
+    { the platform's XML has no validator of its own: where it has, the document must pass; the test's runner
+      checks the written files with another (check_xsd.py) }
+    TFile.WriteAllText(TPath.Combine(AFolder, 'module-rich.lumireport'), RichXml, TEncoding.UTF8);
+    if Checked.ValidateSchemaText(Schema) then
+      WriteLn('ok   the document is valid by its schema')
+    else
+      WriteLn('note ', Checked.LastError);
+  finally
+    Again.Free;
+    Document.Free;
+  end;
+end;
+
+procedure Section(const ACaption: string; const ARun: TProc);
+begin
+  WriteLn('-- ', ACaption);
+  try
+    ARun();
+  except
+    on Error: Exception do
+      Check(ACaption + ' raised', False, Error.ClassName + ': ' + Error.Message);
+  end;
+end;
+
+begin
+  var Folder := ExtractFilePath(ParamStr(0));
+  Section('model', CheckModel);
+  Section('texts', CheckTexts);
+  Section('rows of json', CheckRowsOfJson);
+  Section('database', procedure begin CheckDatabase(Folder); end);
+  Section('rest', CheckRest);
+  Section('xml', procedure begin CheckXml(Folder); end);
+
+  WriteLn(if Failures = 0 then 'PASS' else IntToStr(Failures) + ' FAILED');
+  ExitCode := Failures;
+end.

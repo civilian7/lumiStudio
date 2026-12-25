@@ -180,6 +180,77 @@ if Report1.AskParameters then
 
 앱의 대화상자를 쓰려면 `OnAskParameters`에서 값을 받아 `Parameters`에 넣고 `AHandled`를 켭니다. 사용자가 닫았으면 `AAccepted`를 끕니다.
 
+### 대화상자 디자인
+
+묻는 화면을 직접 꾸미려면 lumiReport의 **대화상자** 탭에서 컨트롤을 놓습니다. 컨트롤이 하나라도 있으면 `prompt`로 만든 화면 대신 그 화면이 뜨고, 컨트롤의 `parameter`에 적은 매개변수가 답을 받습니다. 값의 종류와 처음 값, 고를 목록은 매개변수에 적은 것을 그대로 씁니다.
+
+```text
+<dialog caption="조회 조건" width="360" height="170">
+  <controls>
+    <control name="period" kind="group" left="12" top="8" width="336" height="112" caption="기간과 금액" />
+    <control name="fromLabel" left="28" top="36" width="80" caption="시작일" />
+    <control name="fromEdit" kind="date" left="112" top="36" width="140" parameter="from" />
+    <control name="withTotal" kind="check" left="12" top="130" width="188" caption="합계 줄 인쇄" parameter="withTotal" />
+  </controls>
+</dialog>
+```
+
+| `kind` | |
+|---|---|
+| `label` | 글 |
+| `edit` | 입력란. 매개변수가 숫자면 확인을 누를 때 숫자인지 봅니다 |
+| `date` | 날짜 |
+| `check` | 체크 상자 |
+| `choice` | 목록에서 고르기. 목록은 매개변수의 `choices`나 `table`에서 옵니다 |
+| `group` | 다른 컨트롤을 둘러싸는 테두리 |
+
+자리와 크기는 96 DPI 기준 픽셀이고 화면 배율에 맞춰 커집니다. 확인과 취소 단추는 대화상자 아래에 저절로 붙습니다.
+
+## 데이터 모듈
+
+템플릿이 데이터를 스스로 가져오게 할 수 있습니다. 연결과 쿼리를 템플릿에 적어 두면 리포트를 준비할 때 쿼리가 돌고, 그 결과가 쿼리 이름의 표가 되어 밴드의 `table`에 쓰입니다. lumiReport에서는 **데이터** 탭에서 만들고, 연결 시험과 쿼리 실행도 거기서 합니다.
+
+```text
+<connections>
+  <connection name="main" driver="postgresql" server="db.example.com" database="shop"
+    userName="report" password="${dbPassword}" />
+  <connection name="api" kind="rest" baseUrl="https://api.example.com" auth="bearer" token="${apiToken}" />
+</connections>
+<queries>
+  <query name="sales" connection="main">
+    <sql><![CDATA[select product, amount from sales
+where day >= :from
+order by amount desc]]></sql>
+  </query>
+  <query name="orders" connection="api" path="/orders?from=${from}" rowsPath="data.items" />
+</queries>
+```
+
+프로그램에서는 uses에 `Reporting.Sources`를 넣는데(패키지 `reportdata`) 이 유닛이 없으면 쿼리가 있는 템플릿은 준비할 때 오류를 냅니다. 쿼리와 같은 이름의 표를 프로그램이 `DataSets`로 이미 주었다면 쿼리 결과가 그 자리를 차지합니다.
+
+| 연결의 속성 | |
+|---|---|
+| `kind` | `database`(기본), `rest` |
+| `driver` | `sqlite`(기본), `postgresql`, `mysql`, `oracle`, `sqlserver`, `odbc` |
+| `server`, `port`, `database`, `userName`, `password` | DB 접속 정보. SQLite는 `database`에 파일을 적고 상대 경로면 템플릿이 있는 폴더에서 찾습니다 |
+| `options` | 드라이버에 넘길 `이름=값`을 한 줄에 하나씩 |
+| `baseUrl` | REST 서비스의 주소. 쿼리의 `path`가 뒤에 붙습니다 |
+| `auth` | `none`, `bearer`(`token`), `apiKey`(`apiKeyHeader`와 `token`), `basic`(`userName`과 `password`) |
+| `headers` | 함께 보낼 헤더를 `이름: 값`으로 한 줄에 하나씩 |
+| `timeout` | 기다리는 시간(초). 기본 30 |
+
+| 쿼리의 속성 | |
+|---|---|
+| `connection` | 쓸 연결의 이름 |
+| `sql` | DB 쿼리. `:이름`은 같은 이름의 매개변수 값으로 묶입니다 |
+| `method`, `path`, `body` | REST 호출. `method`를 비우면 `body`가 없을 때 GET, 있을 때 POST입니다. `body`는 JSON으로 보냅니다 |
+| `rowsPath` | 응답 JSON에서 행 배열이 있는 자리(`data.items`). 비우면 응답이 배열일 때 그 배열을, 객체일 때 처음 나오는 배열을 씁니다. 배열이 없는 객체는 한 행이 됩니다 |
+| `maxRows` | 읽을 행 수의 한도. 0이면 모두 읽습니다 |
+
+REST의 `path`와 `body`, 헤더, 그리고 연결의 모든 글에는 `${이름}`으로 매개변수 값을 넣습니다. 주소에 들어가는 값은 URL 인코딩됩니다. 암호와 토큰은 파일에 적지 말고 `${dbPassword}`처럼 매개변수로 두었다가 프로그램이 `Parameters`에 넣어 주는 편이 안전합니다. 템플릿 파일은 누구나 열어 볼 수 있는 글이기 때문입니다.
+
+조건을 묻는 리포트는 답을 받은 뒤에 쿼리를 돌리므로 사용자가 고른 기간이 `:from`에 들어갑니다. 목록 매개변수의 `table`이 쿼리 이름이면 그 쿼리만 대화상자를 띄우기 전에 먼저 돕니다.
+
 ## Excel로 저장
 
 셀에는 글이 아니라 값이 들어갑니다. 숫자와 날짜는 서식과 함께 그대로 저장하므로 Excel에서 계산할 수 있습니다. 모든 쪽을 한 시트에 잇고, 쪽마다 되풀이하는 머리글은 한 번만 넣습니다. 쪽을 시트 하나씩으로 나누려면 `xsPages`를 넘깁니다.
@@ -300,29 +371,60 @@ uses
 
 ## 템플릿 파일
 
-`.lumireport`는 JSON입니다. 길이는 mm, 글자 크기는 pt, 색은 `#RRGGBB`로 적습니다. `sampleData`는 디자이너에서만 쓰는 견본입니다.
+`.lumireport`는 XML 문서 하나입니다. 용지와 밴드, 스타일, 매개변수, 스크립트, 대화상자, 데이터 모듈, 견본 데이터가 모두 이 파일에 들어가므로 파일 하나만 옮기면 리포트가 따라옵니다. 길이는 mm, 글자 크기는 pt, 색은 `#RRGGBB`로 적습니다.
 
-```json
-{
-  "report": 1,
-  "title": "매출 현황",
-  "paper": "A4",
-  "bands": [
-    {"type": "pageHeader", "height": 14, "items": [
-      {"type": "text", "width": 100, "height": 10, "text": "매출 현황", "fontSize": 18, "bold": true}
-    ]},
-    {"type": "data", "table": "sales", "height": 7, "items": [
-      {"type": "text", "width": 80, "height": 7, "text": "[product]", "frame": ["bottom"]},
-      {"type": "text", "left": 80, "width": 40, "height": 7, "text": "[amount|#,##0]", "horzAlign": "right", "frame": ["bottom"]}
-    ], "bands": [
-      {"type": "dataFooter", "height": 8, "items": [
-        {"type": "text", "width": 120, "height": 8, "text": "합계 [SUM(amount)|#,##0]", "horzAlign": "right", "bold": true}
-      ]}
-    ]}
-  ],
-  "sampleData": {"sales": [{"product": "연필", "amount": 1200}, {"product": "공책", "amount": 3500}]}
-}
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<report xmlns="https://lumistudio.dev/schema/report/1" version="1" paper="A4">
+  <meta>
+    <title>매출 현황</title>
+    <author>홍길동</author>
+    <company>루미상사</company>
+    <description>제품별 매출과 합계</description>
+    <keywords>매출, 월간</keywords>
+    <created>2026-12-25T10:00:00+09:00</created>
+    <modified>2026-12-25T15:30:00+09:00</modified>
+    <generator>lumiReport 0.1.0</generator>
+    <revision>3</revision>
+  </meta>
+  <bands>
+    <band type="pageHeader" height="14">
+      <items>
+        <item type="text" width="100" height="10" text="매출 현황" fontSize="18" bold="true" />
+      </items>
+    </band>
+    <band type="data" table="sales" height="7">
+      <items>
+        <item type="text" width="80" height="7" text="[product]" frame="bottom" />
+        <item type="text" left="80" width="40" height="7" text="[amount|#,##0]" horzAlign="right" frame="bottom" />
+      </items>
+      <bands>
+        <band type="dataFooter" height="8">
+          <items>
+            <item type="text" width="120" height="8" text="합계 [SUM(amount)|#,##0]" horzAlign="right" bold="true" />
+          </items>
+        </band>
+      </bands>
+    </band>
+  </bands>
+  <sampleData format="json"><![CDATA[{"sales": [{"product": "연필", "amount": 1200}, {"product": "공책", "amount": 3500}]}]]></sampleData>
+</report>
 ```
+
+- 속성 하나가 XML 특성 하나입니다. 이름은 인스펙터에 보이는 속성 이름을 소문자로 시작해 적습니다.
+- 여러 개인 것은 묶는 요소 안에 하나씩 둡니다: `parameters`/`parameter`, `connections`/`connection`, `queries`/`query`, `styles`/`style`, `bands`/`band`, `items`/`item`, `rows`/`row`, `cells`/`cell`, `controls`/`control`.
+- 여러 줄인 글(`script`, `sql`, `body`, `choices`, `conditions` 등)은 자식 요소의 CDATA에 적습니다.
+- `frame`과 표의 `columns`처럼 값이 여럿인 속성은 빈칸으로 띄워 한 특성에 적습니다(`frame="left bottom"`).
+- `meta`는 문서 정보입니다. `created`와 `modified`는 시간대가 붙은 ISO 8601 시각이고, lumiReport가 저장할 때마다 `modified`와 `generator`를 새로 적고 `revision`을 하나 올립니다. 인쇄 결과에는 영향이 없고 PDF로 저장하면 `title`, `author`, `description`, `keywords`가 문서 정보(제목, 작성자, 주제, 키워드)로 들어갑니다.
+- `sampleData`는 디자이너에서만 쓰는 견본으로, JSON을 그대로 담습니다.
+
+문서의 스키마(XSD)는 `Reporting.Model`의 `ReportXmlSchema`가 돌려줍니다. 파일로 적어 두면 XML 편집기나 다른 도구에서 템플릿을 검증할 수 있습니다.
+
+```pascal
+TFile.WriteAllText('lumireport.xsd', ReportXmlSchema, TEncoding.UTF8);
+```
+
+이 도움말의 다른 절에 있는 예제는 같은 내용을 JSON으로 적은 것입니다. 키 이름이 XML의 특성·요소 이름과 같고, JSON으로 된 템플릿도 그대로 읽습니다. 이름이 `.json`으로 끝나는 파일로 저장하면 JSON으로 적습니다.
 
 모르는 속성이나 틀린 값이 있으면 읽을 때 자리(`bands[1].items[0].text`)를 붙여 알려 줍니다. 디자이너에서는 **템플릿 검사**로 필드 이름까지 확인합니다.
 

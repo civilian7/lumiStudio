@@ -138,6 +138,146 @@ type
     property CaptionField: string read FCaptionField write FCaptionField;
   end;
 
+  { where a query's rows come from }
+  TReportConnectionKind = (rcDatabase, rcRest);
+  { as Data.Sql's TDatabaseDriver, in its order }
+  TReportDriver = (rdSqlite, rdPostgresql, rdMysql, rdOracle, rdSqlserver, rdOdbc);
+  TReportRestAuth = (rhNone, rhBearer, rhApiKey, rhBasic);
+
+  (* A database or a REST service of the template's data module. Its texts may hold ${parameter}: "${dbPassword}"
+    keeps a password out of the file, the application gives it as a parameter *)
+  TReportConnection = class(TReportElement)
+  private
+    FKind: TReportConnectionKind;
+    FDriver: TReportDriver;
+    FServer: string;
+    FPort: Integer;
+    FDatabase: string;
+    FUserName: string;
+    FPassword: string;
+    FOptions: TStrings;
+    FBaseUrl: string;
+    FAuth: TReportRestAuth;
+    FToken: string;
+    FApiKeyHeader: string;
+    FHeaders: TStrings;
+    FTimeout: Integer;
+    procedure SetOptions(AValue: TStrings);
+    procedure SetHeaders(AValue: TStrings);
+  public
+    constructor Create; override;
+    destructor Destroy; override;
+  published
+    property Kind: TReportConnectionKind read FKind write FKind default rcDatabase;
+    { a database's }
+    property Driver: TReportDriver read FDriver write FDriver default rdSQLite;
+    property Server: string read FServer write FServer;
+    { 0: the driver's own }
+    property Port: Integer read FPort write FPort default 0;
+    { the database's name; SQLite: its file, from the template's folder }
+    property Database: string read FDatabase write FDatabase;
+    property UserName: string read FUserName write FUserName;
+    property Password: string read FPassword write FPassword;
+    { "name=value" a line: what the driver takes besides }
+    property Options: TStrings read FOptions write SetOptions;
+    { a REST service's: the queries' paths follow it }
+    property BaseUrl: string read FBaseUrl write FBaseUrl;
+    { bearer: Token; apiKey: Token under ApiKeyHeader; basic: UserName and Password }
+    property Auth: TReportRestAuth read FAuth write FAuth default rhNone;
+    property Token: string read FToken write FToken;
+    property ApiKeyHeader: string read FApiKeyHeader write FApiKeyHeader;
+    { "Name: value" a line }
+    property Headers: TStrings read FHeaders write SetHeaders;
+    { seconds to wait for an answer }
+    property Timeout: Integer read FTimeout write FTimeout default 30;
+  end;
+
+  (* Rows of the data module: a table of the report's data under the query's name. A database's: Sql, its :names
+    the parameters of the report. A REST service's: Method, Path and Body with ${parameter} in them, the rows at
+    RowsPath of the JSON that comes back *)
+  TReportQuery = class(TReportElement)
+  private
+    FConnection: string;
+    FSql: TStrings;
+    FMethod: string;
+    FPath: string;
+    FBody: TStrings;
+    FRowsPath: string;
+    FMaxRows: Integer;
+    procedure SetSql(AValue: TStrings);
+    procedure SetBody(AValue: TStrings);
+  public
+    constructor Create; override;
+    destructor Destroy; override;
+    { the :names of Sql, each once, as written first; those inside quotes and comments are not names }
+    function SqlParameters: TArray<string>;
+  published
+    property Connection: string read FConnection write FConnection;
+    property Sql: TStrings read FSql write SetSql;
+    property Method: string read FMethod write FMethod;
+    (* after the connection's BaseUrl: "/orders?from=${from}" *)
+    property Path: string read FPath write FPath;
+    { what is sent, JSON }
+    property Body: TStrings read FBody write SetBody;
+    { "data.items": where the array of rows is in the answer; empty: the answer is the array, or the first array
+      in it }
+    property RowsPath: string read FRowsPath write FRowsPath;
+    { 0: all }
+    property MaxRows: Integer read FMaxRows write FMaxRows default 0;
+  end;
+
+  { what a control of the dialog is }
+  TReportDialogControlKind = (dkLabel, dkEdit, dkDate, dkCheck, dkChoice, dkGroup);
+
+  { A control of the designed dialog. Pixels at 96 dots an inch, from the dialog's top left. An edit, a date, a
+    check and a choice ask a parameter }
+  TReportDialogControl = class(TReportElement)
+  private
+    FKind: TReportDialogControlKind;
+    FLeft: Integer;
+    FTop: Integer;
+    FWidth: Integer;
+    FHeight: Integer;
+    FCaption: string;
+    FParameter: string;
+  public
+    constructor Create; override;
+    { asks a parameter }
+    function IsInput: Boolean;
+  published
+    property Kind: TReportDialogControlKind read FKind write FKind default dkLabel;
+    property Left: Integer read FLeft write FLeft default 0;
+    property Top: Integer read FTop write FTop default 0;
+    property Width: Integer read FWidth write FWidth default 120;
+    property Height: Integer read FHeight write FHeight default 28;
+    { a label's, a check's and a group's text }
+    property Caption: string read FCaption write FCaption;
+    property Parameter: string read FParameter write FParameter;
+  end;
+
+  { The dialog shown before the report: laid out in the designer. Without controls the parameters that have Prompt
+    are asked in rows, one under the other }
+  TReportDialog = class(TReportElement)
+  private
+    FCaption: string;
+    FWidth: Integer;
+    FHeight: Integer;
+    FControls: TObjectList<TReportDialogControl>;
+  public
+    constructor Create; override;
+    destructor Destroy; override;
+    procedure LoadFromJson(AObject: TJsonObject; const APlace: string; AIssues: TReportIssues); override;
+    procedure SaveToJson(AObject: TJsonObject); override;
+    function AddControl(AKind: TReportDialogControlKind): TReportDialogControl;
+    function IsDesigned: Boolean;
+    property Controls: TObjectList<TReportDialogControl> read FControls;
+  published
+    property Caption: string read FCaption write FCaption;
+    { the room of the controls; the buttons stand under it }
+    property Width: Integer read FWidth write FWidth default 400;
+    property Height: Integer read FHeight write FHeight default 200;
+  end;
+
   TReportItem = class(TReportStyle)
   private
     FLeft: Double;
@@ -627,6 +767,14 @@ type
   TReportDocument = class(TReportElement)
   private
     FTitle: string;
+    FAuthor: string;
+    FCompany: string;
+    FDescription: string;
+    FKeywords: string;
+    FCreated: string;
+    FModified: string;
+    FGenerator: string;
+    FRevision: Integer;
     FPaper: string;
     FPaperWidth: Double;
     FPaperHeight: Double;
@@ -640,6 +788,9 @@ type
     FWatermark: string;
     FStyles: TObjectList<TReportStyle>;
     FParameters: TObjectList<TReportParam>;
+    FConnections: TObjectList<TReportConnection>;
+    FQueries: TObjectList<TReportQuery>;
+    FDialog: TReportDialog;
     FBands: TObjectList<TReportBand>;
     FSampleData: TJsonObject;
     FBaseFolder: string;
@@ -660,8 +811,14 @@ type
     { a template with errors raises EReportTemplate and names them, unless AIssues takes them }
     procedure LoadFromText(const AText: string; AIssues: TReportIssues = nil);
     procedure LoadFromFile(const AFileName: string; AIssues: TReportIssues = nil);
+    { the JSON form: what the designer keeps as a step and a form's Template holds }
     function ToText: string;
+    { the XML document: the form of a template's file (Reporting.Xml) }
+    function ToXml: string;
+    { as an XML document; as JSON when the file's name ends in .json }
     procedure SaveToFile(const AFileName: string);
+    { before a save: Modified is now, Created too when it is empty, the revision one more, the generator as given }
+    procedure Stamp(const AGenerator: string);
     { names, expressions, styles, places on the paper. With data, the fields too }
     procedure Validate(AIssues: TReportIssues; AData: TReportData = nil);
     { the paper as it lies, millimetres }
@@ -679,6 +836,16 @@ type
     property OnLoadForm: TReportFormLoad read FOnLoadForm write FOnLoadForm;
     property Styles: TObjectList<TReportStyle> read FStyles;
     property Parameters: TObjectList<TReportParam> read FParameters;
+    function FindParameter(const AParameter: string): TReportParam;
+    { the data module: "connections" and "queries" in the file }
+    property Connections: TObjectList<TReportConnection> read FConnections;
+    property Queries: TObjectList<TReportQuery> read FQueries;
+    function FindConnection(const AConnection: string): TReportConnection;
+    function FindQuery(const AQuery: string): TReportQuery;
+    { "dialog" in the file }
+    property Dialog: TReportDialog read FDialog;
+    { the parameters the reader is asked: the designed dialog's, or without one those that have Prompt }
+    function AskedParameters: TArray<TReportParam>;
     property Bands: TObjectList<TReportBand> read FBands;
     { "sampleData" in the file: what the designer and a check show without the application's; nil: none }
     property SampleData: TJsonObject read FSampleData;
@@ -686,7 +853,17 @@ type
     { where an image's file name starts }
     property BaseFolder: string read FBaseFolder write FBaseFolder;
   published
+    { The meta information: "meta" in the XML document. Created and Modified are moments as ISO 8601 has them
+      (2026-12-25T09:30:00+09:00); Generator the program that wrote the file; Revision how many times it was saved }
     property Title: string read FTitle write FTitle;
+    property Author: string read FAuthor write FAuthor;
+    property Company: string read FCompany write FCompany;
+    property Description: string read FDescription write FDescription;
+    property Keywords: string read FKeywords write FKeywords;
+    property Created: string read FCreated write FCreated;
+    property Modified: string read FModified write FModified;
+    property Generator: string read FGenerator write FGenerator;
+    property Revision: Integer read FRevision write FRevision default 0;
     { A3 A4 A5 B4 B5 Letter Legal, or custom with the two below }
     property Paper: string read FPaper write FPaper;
     property PaperWidth: Double read FPaperWidth write FPaperWidth;
@@ -720,6 +897,24 @@ const
   ReportSystemNames: array[0..7] of string = ('Page', 'TotalPages', 'Row', 'GroupRow', 'RowCount', 'Now', 'Today',
     'ReportTitle');
 
+type
+  { Fills AData with the rows of the template's queries. AParameters: the answers by the lower-case name; a
+    parameter without one has its Value. AOnly: these queries alone, nil all }
+  TReportSourceLoad = procedure(ADocument: TReportDocument; AData: TReportData;
+    AParameters: TDictionary<string, Variant>; const AOnly: TArray<string>);
+
+var
+  { nil: Reporting.Sources is not in the program, and a template with queries does not run there }
+  ReportSourceLoad: TReportSourceLoad;
+
+{ The XSD of a template's XML document, made from the classes: every element, its attributes with their types and
+  the values an enumeration takes. What a template's file is checked against }
+function ReportXmlSchema: string;
+
+{ the template's queries into AData; nothing for a template without them }
+procedure LoadReportSources(ADocument: TReportDocument; AData: TReportData; AParameters: TDictionary<string, Variant>;
+  const AOnly: TArray<string> = nil);
+
 function BandKindName(AKind: TReportBandKind): string;
 { False: not a colour. An empty text gives ADefault }
 function TryReportColor(const AText: string; ADefault: TReportColor; out AColor: TReportColor): Boolean;
@@ -738,11 +933,21 @@ uses
   System.Variants,
   System.Math,
   System.IOUtils,
+  System.DateUtils,
+  Reporting.Xml,
   Reporting.Expressions;
 {$ENDREGION}
 
 resourcestring
   SReportUnknownProperty = '모르는 속성입니다';
+  SReportNoName = '이름이 없습니다';
+  SReportNoBaseUrl = '주소(baseUrl)가 없습니다';
+  SReportNoDatabase = '데이터베이스 이름이 없습니다';
+  SReportUnknownConnection = '모르는 연결입니다: %s';
+  SReportNoSql = 'SQL 이 없습니다';
+  SReportUnknownParameter = '모르는 매개변수입니다: %s';
+  SReportNoParameter = '묻는 매개변수가 없습니다';
+  SReportNoSources = '이 프로그램에는 리포트의 데이터 모듈을 실행하는 패키지(reportdata)가 없습니다';
   SReportBadValue = '값이 맞지 않습니다: %s';
   SReportUnknownType = '모르는 종류입니다: %s';
   SReportNotTemplate = '리포트 템플릿이 아닙니다 ("report": 1 이 없습니다)';
@@ -855,25 +1060,37 @@ function SetFromJson(AElement: TPersistent; AProperty: PPropInfo; AItem: PJsonDa
 begin
   Result := True;
   case AProperty.PropType^.Kind of
+    { a number and a truth may come as their text: an XML attribute is one }
     tkFloat:
       begin
-        if not (AItem.Typ in [jdtInt, jdtLong, jdtULong, jdtFloat]) then
+        var Number: Double;
+        if AItem.Typ in [jdtInt, jdtLong, jdtULong, jdtFloat] then
+          Number := AItem.FloatValue
+        else if (AItem.Typ <> jdtString) or not TryStrToFloat(Trim(AItem.Value), Number, TFormatSettings.Invariant) then
           Exit(False);
-        SetFloatProp(AElement, AProperty, AItem.FloatValue);
+        SetFloatProp(AElement, AProperty, Number);
       end;
 
     tkInteger:
       begin
-        if AItem.Typ <> jdtInt then
+        var Whole: Integer;
+        if AItem.Typ = jdtInt then
+          Whole := AItem.IntValue
+        else if (AItem.Typ <> jdtString) or not TryStrToInt(Trim(AItem.Value), Whole) then
           Exit(False);
-        SetOrdProp(AElement, AProperty, AItem.IntValue);
+        SetOrdProp(AElement, AProperty, Whole);
       end;
 
     tkBool:
       begin
-        if AItem.Typ <> jdtBool then
+        var Truth: Boolean;
+        if AItem.Typ = jdtBool then
+          Truth := AItem.BoolValue
+        else if (AItem.Typ = jdtString) and (SameText(AItem.Value, 'true') or SameText(AItem.Value, 'false')) then
+          Truth := SameText(AItem.Value, 'true')
+        else
           Exit(False);
-        SetOrdProp(AElement, AProperty, Ord(AItem.BoolValue));
+        SetOrdProp(AElement, AProperty, Ord(Truth));
       end;
 
     tkEnumeration:
@@ -888,12 +1105,18 @@ begin
       begin
         var Bits := 0;
         var ElementType: PTypeInfo := GetTypeData(AProperty.PropType).CompType;
-        if AItem.Typ = jdtString then
+        if (AItem.Typ = jdtString) and SameText(AItem.Value, 'all') then
+          Bits := (1 shl (GetTypeData(ElementType).MaxValue + 1)) - 1
+        else if AItem.Typ = jdtString then
         begin
-          { "all" }
-          if not SameText(AItem.Value, 'all') then
-            Exit(False);
-          Bits := (1 shl (GetTypeData(ElementType).MaxValue + 1)) - 1;
+          { "left top": the members with spaces or commas between, as an XML attribute has them }
+          for var Member in AItem.Value.Split([' ', ','], TStringSplitOptions.ExcludeEmpty) do
+          begin
+            var Ordinal := TextToEnum(ElementType, Member);
+            if Ordinal < 0 then
+              Exit(False);
+            Bits := Bits or (1 shl Ordinal);
+          end;
         end
         else if AItem.Typ = jdtArray then
         begin
@@ -1091,8 +1314,9 @@ begin
     if (Key = 'type') or (Key = 'items') or (Key = 'bands') or (Key.StartsWith('$')) or
       ((Self is TReportTableItem) and ((Key = 'columns') or (Key = 'rows'))) or
       ((Self is TReportTableRow) and (Key = 'cells')) or
+      ((Self is TReportDialog) and (Key = 'controls')) or
       ((Self is TReportDocument) and ((Key = 'report') or (Key = 'styles') or (Key = 'parameters') or
-      (Key = 'sampleData'))) then
+      (Key = 'connections') or (Key = 'queries') or (Key = 'dialog') or (Key = 'sampleData'))) then
       Continue;
 
     var Prop := GetPropInfo(ClassType, Key);
@@ -1150,6 +1374,168 @@ constructor TReportStyle.Create;
 begin
   inherited;
   FFrameWidth := 0.2;
+end;
+
+constructor TReportConnection.Create;
+begin
+  inherited;
+  FOptions := TStringList.Create;
+  FHeaders := TStringList.Create;
+  FTimeout := 30;
+end;
+
+destructor TReportConnection.Destroy;
+begin
+  FHeaders.Free;
+  FOptions.Free;
+  inherited;
+end;
+
+procedure TReportConnection.SetOptions(AValue: TStrings);
+begin
+  FOptions.Assign(AValue);
+end;
+
+procedure TReportConnection.SetHeaders(AValue: TStrings);
+begin
+  FHeaders.Assign(AValue);
+end;
+
+constructor TReportQuery.Create;
+begin
+  inherited;
+  FSql := TStringList.Create;
+  FBody := TStringList.Create;
+end;
+
+destructor TReportQuery.Destroy;
+begin
+  FBody.Free;
+  FSql.Free;
+  inherited;
+end;
+
+procedure TReportQuery.SetSql(AValue: TStrings);
+begin
+  FSql.Assign(AValue);
+end;
+
+procedure TReportQuery.SetBody(AValue: TStrings);
+begin
+  FBody.Assign(AValue);
+end;
+
+{ a letter of a parameter's name: Latin, the underscore, what is past ASCII; a digit after the first }
+function IsNameLetter(ALetter: Char; AWithDigits: Boolean): Boolean;
+begin
+  Result := CharInSet(ALetter, ['A'..'Z', 'a'..'z', '_']) or (ALetter > #127) or
+    AWithDigits and CharInSet(ALetter, ['0'..'9']);
+end;
+
+function TReportQuery.SqlParameters: TArray<string>;
+begin
+  Result := nil;
+  var Text := FSql.Text;
+  var Position := 1;
+  var Size := Length(Text);
+
+  while Position <= Size do
+  begin
+    var Letter := Text[Position];
+    if (Letter = '''') or (Letter = '"') then
+    begin
+      { a text or a quoted name, to its closing quote }
+      Inc(Position);
+      while (Position <= Size) and (Text[Position] <> Letter) do
+        Inc(Position);
+    end
+    else if (Letter = '-') and (Position < Size) and (Text[Position + 1] = '-') then
+      while (Position <= Size) and (Text[Position] <> #10) do
+        Inc(Position)
+    else if (Letter = '/') and (Position < Size) and (Text[Position + 1] = '*') then
+    begin
+      Inc(Position, 2);
+      while (Position < Size) and not ((Text[Position] = '*') and (Text[Position + 1] = '/')) do
+        Inc(Position);
+      Inc(Position);
+    end
+    else if (Letter = ':') and (Position < Size) and (Text[Position + 1] = ':') then
+      { PostgreSQL's cast }
+      Inc(Position)
+    else if (Letter = ':') and (Position < Size) and IsNameLetter(Text[Position + 1], False) then
+    begin
+      var First := Position + 1;
+      Position := First;
+      while (Position <= Size) and IsNameLetter(Text[Position], True) do
+        Inc(Position);
+      var Found := Copy(Text, First, Position - First);
+      var Known := False;
+      for var Earlier in Result do
+        Known := Known or SameText(Earlier, Found);
+      if not Known then
+        Result := Result + [Found];
+      Continue;
+    end;
+    Inc(Position);
+  end;
+end;
+
+constructor TReportDialogControl.Create;
+begin
+  inherited;
+  FWidth := 120;
+  FHeight := 28;
+end;
+
+function TReportDialogControl.IsInput: Boolean;
+begin
+  Result := FKind in [dkEdit, dkDate, dkCheck, dkChoice];
+end;
+
+constructor TReportDialog.Create;
+begin
+  inherited;
+  FControls := TObjectList<TReportDialogControl>.Create;
+  FWidth := 400;
+  FHeight := 200;
+end;
+
+destructor TReportDialog.Destroy;
+begin
+  FControls.Free;
+  inherited;
+end;
+
+procedure TReportDialog.LoadFromJson(AObject: TJsonObject; const APlace: string; AIssues: TReportIssues);
+begin
+  FControls.Clear;
+  inherited;
+  if AObject.Contains('controls') then
+    for var I := 0 to AObject.A['controls'].Count - 1 do
+    begin
+      var Control := TReportDialogControl.Create;
+      FControls.Add(Control);
+      Control.LoadFromJson(AObject.A['controls'].O[I], SysUtils.Format('%s.controls[%d]', [APlace, I]), AIssues);
+    end;
+end;
+
+procedure TReportDialog.SaveToJson(AObject: TJsonObject);
+begin
+  inherited;
+  for var Control in FControls do
+    Control.SaveToJson(AObject.A['controls'].AddObject);
+end;
+
+function TReportDialog.AddControl(AKind: TReportDialogControlKind): TReportDialogControl;
+begin
+  Result := TReportDialogControl.Create;
+  Result.Kind := AKind;
+  FControls.Add(Result);
+end;
+
+function TReportDialog.IsDesigned: Boolean;
+begin
+  Result := FControls.Count > 0;
 end;
 
 constructor TReportParam.Create;
@@ -2129,6 +2515,9 @@ begin
   inherited;
   FStyles := TObjectList<TReportStyle>.Create;
   FParameters := TObjectList<TReportParam>.Create;
+  FConnections := TObjectList<TReportConnection>.Create;
+  FQueries := TObjectList<TReportQuery>.Create;
+  FDialog := TReportDialog.Create;
   FBands := TObjectList<TReportBand>.Create;
   FScript := TStringList.Create;
   FForms := TObjectDictionary<string, TReportDocument>.Create([doOwnsValues]);
@@ -2154,14 +2543,70 @@ begin
   FSampleData.Free;
   FForms.Free;
   FBands.Free;
+  FDialog.Free;
+  FQueries.Free;
+  FConnections.Free;
   FParameters.Free;
   FStyles.Free;
   inherited;
 end;
 
+function TReportDocument.FindParameter(const AParameter: string): TReportParam;
+begin
+  for var Parameter in FParameters do
+    if SameText(Parameter.Name, AParameter) then
+      Exit(Parameter);
+  Result := nil;
+end;
+
+function TReportDocument.FindConnection(const AConnection: string): TReportConnection;
+begin
+  for var Connection in FConnections do
+    if SameText(Connection.Name, AConnection) then
+      Exit(Connection);
+  Result := nil;
+end;
+
+function TReportDocument.FindQuery(const AQuery: string): TReportQuery;
+begin
+  for var Query in FQueries do
+    if SameText(Query.Name, AQuery) then
+      Exit(Query);
+  Result := nil;
+end;
+
+function TReportDocument.AskedParameters: TArray<TReportParam>;
+begin
+  Result := nil;
+  if FDialog.IsDesigned then
+  begin
+    { in the order of the controls, each once }
+    for var Control in FDialog.Controls do
+    begin
+      var Parameter := if Control.IsInput then FindParameter(Control.Parameter) else nil;
+      var Known := Parameter = nil;
+      for var Earlier in Result do
+        Known := Known or (Earlier = Parameter);
+      if not Known then
+        Result := Result + [Parameter];
+    end;
+    Exit;
+  end;
+
+  for var Parameter in FParameters do
+    if Parameter.Prompt then
+      Result := Result + [Parameter];
+end;
+
 procedure TReportDocument.Clear;
 begin
   FBands.Clear;
+  FDialog.Controls.Clear;
+  FDialog.Caption := '';
+  FDialog.Width := 400;
+  FDialog.Height := 200;
+  FQueries.Clear;
+  FConnections.Clear;
   FParameters.Clear;
   FStyles.Clear;
   FreeAndNil(FSampleData);
@@ -2217,6 +2662,25 @@ begin
       Parameter.LoadFromJson(AObject.A['parameters'].O[I], SysUtils.Format('parameters[%d]', [I]), AIssues);
     end;
 
+  if AObject.Contains('connections') then
+    for var I := 0 to AObject.A['connections'].Count - 1 do
+    begin
+      var Connection := TReportConnection.Create;
+      FConnections.Add(Connection);
+      Connection.LoadFromJson(AObject.A['connections'].O[I], SysUtils.Format('connections[%d]', [I]), AIssues);
+    end;
+
+  if AObject.Contains('queries') then
+    for var I := 0 to AObject.A['queries'].Count - 1 do
+    begin
+      var Query := TReportQuery.Create;
+      FQueries.Add(Query);
+      Query.LoadFromJson(AObject.A['queries'].O[I], SysUtils.Format('queries[%d]', [I]), AIssues);
+    end;
+
+  if AObject.Contains('dialog') and (AObject.Types['dialog'] = jdtObject) then
+    FDialog.LoadFromJson(AObject.O['dialog'], 'dialog', AIssues);
+
   if AObject.Contains('bands') then
     LoadBands(AObject.A['bands'], nil, FBands, '', AIssues);
   if AObject.Contains('sampleData') and (AObject.Types['sampleData'] = jdtObject) then
@@ -2230,6 +2694,12 @@ begin
   if FParameters.Count > 0 then
     for var Parameter in FParameters do
       Parameter.SaveToJson(AObject.A['parameters'].AddObject);
+  for var Connection in FConnections do
+    Connection.SaveToJson(AObject.A['connections'].AddObject);
+  for var Query in FQueries do
+    Query.SaveToJson(AObject.A['queries'].AddObject);
+  if FDialog.IsDesigned then
+    FDialog.SaveToJson(AObject.O['dialog']);
   if FStyles.Count > 0 then
     for var Style in FStyles do
       Style.SaveToJson(AObject.A['styles'].AddObject);
@@ -2258,7 +2728,12 @@ procedure TReportDocument.LoadFromText(const AText: string; AIssues: TReportIssu
 begin
   var Issues := if AIssues <> nil then AIssues else TReportIssues.Create;
   try
-    var Root := TJsonBaseObject.Parse(AText);
+    { an XML document, or the same in JSON }
+    var Root: TJsonBaseObject;
+    if IsReportXml(AText) then
+      Root := ReportXmlToJson(AText)
+    else
+      Root := TJsonBaseObject.Parse(AText);
     try
       if Root is TJsonObject then
         LoadFromJson(TJsonObject(Root), '', Issues)
@@ -2293,12 +2768,42 @@ begin
   end;
 end;
 
+function TReportDocument.ToXml: string;
+begin
+  var Root := TJsonObject.Create;
+  try
+    SaveToJson(Root);
+    Result := ReportJsonToXml(Root);
+  finally
+    Root.Free;
+  end;
+end;
+
+{ now as ISO 8601 has it, with the distance to UTC: 2026-12-25T09:30:00+09:00 }
+function MomentText: string;
+begin
+  var Now := TDateTime.Now;
+  var Minutes := Round(TTimeZone.Local.GetUtcOffset(Now).TotalMinutes);
+  Result := FormatDateTime('yyyy"-"mm"-"dd"T"hh":"nn":"ss', Now) + (if Minutes < 0 then '-' else '+') +
+    SysUtils.Format('%.2d:%.2d', [Abs(Minutes) div 60, Abs(Minutes) mod 60]);
+end;
+
+procedure TReportDocument.Stamp(const AGenerator: string);
+begin
+  FModified := MomentText;
+  if FCreated = '' then
+    FCreated := FModified;
+  Inc(FRevision);
+  if AGenerator <> '' then
+    FGenerator := AGenerator;
+end;
+
 procedure TReportDocument.SaveToFile(const AFileName: string);
 begin
   { no byte order mark: git and other tools read it as plain UTF-8 }
   var Encoding := TUTF8Encoding.Create(False);
   try
-    TFile.WriteAllText(AFileName, ToText, Encoding);
+    TFile.WriteAllText(AFileName, if SameText(ExtractFileExt(AFileName), '.json') then ToText else ToXml, Encoding);
   finally
     Encoding.Free;
   end;
@@ -2429,6 +2934,14 @@ begin
         for var Item in ABand.Items do
           Taken.Add(Item.Name);
       end);
+    for var Parameter in FParameters do
+      Taken.Add(Parameter.Name);
+    for var Connection in FConnections do
+      Taken.Add(Connection.Name);
+    for var Query in FQueries do
+      Taken.Add(Query.Name);
+    for var Control in FDialog.Controls do
+      Taken.Add(Control.Name);
     var Number := 0;
     repeat
       Inc(Number);
@@ -2788,12 +3301,251 @@ begin
     end;
   end;
 
+  { the data module }
+  for var I := 0 to FConnections.Count - 1 do
+  begin
+    var Connection := FConnections[I];
+    var ConnectionPlace := SysUtils.Format('connections[%d]', [I]);
+    if Connection.Name = '' then
+      AIssues.Report(ConnectionPlace, SRes(@SReportNoName))
+    else if FindConnection(Connection.Name) <> Connection then
+      AIssues.Report(ConnectionPlace, SRes(@SReportDuplicate, [Connection.Name]));
+    if (Connection.Kind = rcRest) and (Trim(Connection.BaseUrl) = '') then
+      AIssues.Report(ConnectionPlace + '.baseUrl', SRes(@SReportNoBaseUrl));
+    if (Connection.Kind = rcDatabase) and (Trim(Connection.Database) = '') and (Connection.Driver <> rdODBC) then
+      AIssues.Report(ConnectionPlace + '.database', SRes(@SReportNoDatabase));
+  end;
+
+  for var I := 0 to FQueries.Count - 1 do
+  begin
+    var Query := FQueries[I];
+    var QueryPlace := SysUtils.Format('queries[%d]', [I]);
+    if Query.Name = '' then
+      AIssues.Report(QueryPlace, SRes(@SReportNoName))
+    else if FindQuery(Query.Name) <> Query then
+      AIssues.Report(QueryPlace, SRes(@SReportDuplicate, [Query.Name]));
+
+    var Connection := FindConnection(Query.Connection);
+    if Connection = nil then
+      AIssues.Report(QueryPlace + '.connection', SRes(@SReportUnknownConnection, [Query.Connection]))
+    else if (Connection.Kind = rcDatabase) and (Trim(Query.Sql.Text) = '') then
+      AIssues.Report(QueryPlace + '.sql', SRes(@SReportNoSql))
+    else if Connection.Kind = rcDatabase then
+      for var Wanted in Query.SqlParameters do
+        if FindParameter(Wanted) = nil then
+          AIssues.Report(QueryPlace + '.sql', SRes(@SReportUnknownParameter, [Wanted]));
+  end;
+
+  { the dialog }
+  for var I := 0 to FDialog.Controls.Count - 1 do
+  begin
+    var Control := FDialog.Controls[I];
+    var ControlPlace := SysUtils.Format('dialog.controls[%d]', [I]);
+    if not Control.IsInput then
+      Continue;
+    if Control.Parameter = '' then
+      AIssues.Report(ControlPlace + '.parameter', SRes(@SReportNoParameter))
+    else if FindParameter(Control.Parameter) = nil then
+      AIssues.Report(ControlPlace + '.parameter', SRes(@SReportUnknownParameter, [Control.Parameter]))
+    else
+      for var J := 0 to I - 1 do
+        if FDialog.Controls[J].IsInput and SameText(FDialog.Controls[J].Parameter, Control.Parameter) then
+          AIssues.Report(ControlPlace + '.parameter', SRes(@SReportDuplicate, [Control.Parameter]), True);
+  end;
+
   CheckBands(FBands, '', AData, AIssues);
+end;
+
+{$REGION 'schema'}
+function ReportXmlSchema: string;
+var
+  Lines: TStringList;
+  { the enumerations met, to be written once each after the elements }
+  Enums: TList<PTypeInfo>;
+
+  function EnumTypeName(AType: PTypeInfo): string;
+  begin
+    { TReportHorzAlign -> horzAlign }
+    var Plain := string(AType.Name);
+    if Plain.StartsWith('TReport') then
+      Plain := Copy(Plain, 8, MaxInt)
+    else if Plain.StartsWith('T') then
+      Plain := Copy(Plain, 2, MaxInt);
+    Result := CamelCase(Plain);
+    if not Enums.Contains(AType) then
+      Enums.Add(AType);
+  end;
+
+  { the attributes and the children of lines that the classes' properties give, each name once }
+  procedure Properties(const AClasses: array of TClass; const ASkip: array of string; AAttributes, AChildren: TStrings);
+  begin
+    for var Each in AClasses do
+    begin
+      var List: PPropList;
+      var Count := GetPropList(PTypeInfo(Each.ClassInfo), List);
+      try
+        for var I := 0 to Count - 1 do
+        begin
+          var Prop := List[I];
+          var Key := CamelCase(string(Prop.Name));
+          var Skipped := Prop.SetProc = nil;
+          for var Name in ASkip do
+            Skipped := Skipped or (Name = Key);
+          if Skipped or (AAttributes.IndexOfName(Key) >= 0) or (AChildren.IndexOf(Key) >= 0) then
+            Continue;
+
+          case Prop.PropType^.Kind of
+            tkFloat: AAttributes.Add(Key + '=xs:decimal');
+            tkInteger: AAttributes.Add(Key + '=xs:integer');
+            tkBool: AAttributes.Add(Key + '=xs:boolean');
+            tkEnumeration: AAttributes.Add(Key + '=' + EnumTypeName(Prop.PropType));
+            tkClass: AChildren.Add(Key);
+          else
+            AAttributes.Add(Key + '=xs:string');
+          end;
+        end;
+      finally
+        FreeMem(List);
+      end;
+    end;
+  end;
+
+  { a complex type: AMore are attributes besides the properties' ("name=type"), ALists the lists of elements
+    ("plural=typeOfEach"), AParts single elements ("name=type") }
+  procedure ElementType(const ATypeName, ANote: string; const AClasses: array of TClass;
+    const ASkip, AMore, ALists, AParts: array of string);
+  begin
+    var Attributes := TStringList.Create;
+    var Children := TStringList.Create;
+    try
+      Properties(AClasses, ASkip, Attributes, Children);
+      for var Extra in AMore do
+        Attributes.Add(Extra);
+
+      Lines.Add(SysUtils.Format('  <xs:complexType name="%s">', [ATypeName]));
+      Lines.Add(SysUtils.Format('    <xs:annotation><xs:documentation>%s</xs:documentation></xs:annotation>', [ANote]));
+      if Children.Count + Length(ALists) + Length(AParts) > 0 then
+      begin
+        { in any order, each once at most }
+        Lines.Add('    <xs:all>');
+        for var Part in AParts do
+          Lines.Add(SysUtils.Format('      <xs:element name="%s" type="%s" minOccurs="0"/>',
+            [Part.Split(['='])[0], Part.Split(['='])[1]]));
+        for var List in ALists do
+        begin
+          var Plural := List.Split(['='])[0];
+          { parameters -> parameter, queries -> query }
+          var Singular := if Plural = 'queries' then 'query' else Copy(Plural, 1, Length(Plural) - 1);
+          Lines.Add(SysUtils.Format('      <xs:element name="%s" minOccurs="0">', [Plural]));
+          Lines.Add('        <xs:complexType><xs:sequence>');
+          Lines.Add(SysUtils.Format('          <xs:element name="%s" type="%s" minOccurs="0" maxOccurs="unbounded"/>',
+            [Singular, List.Split(['='])[1]]));
+          Lines.Add('        </xs:sequence></xs:complexType>');
+          Lines.Add('      </xs:element>');
+        end;
+        for var Child in Children do
+          Lines.Add(SysUtils.Format('      <xs:element name="%s" type="xs:string" minOccurs="0"/>', [Child]));
+        Lines.Add('    </xs:all>');
+      end;
+      for var I := 0 to Attributes.Count - 1 do
+        Lines.Add(SysUtils.Format('    <xs:attribute name="%s" type="%s"/>',
+          [Attributes.Names[I], Attributes.ValueFromIndex[I]]));
+      Lines.Add('  </xs:complexType>');
+    finally
+      Children.Free;
+      Attributes.Free;
+    end;
+  end;
+
+begin
+  Lines := TStringList.Create;
+  Enums := TList<PTypeInfo>.Create;
+  try
+    Lines.Add('<?xml version="1.0" encoding="UTF-8"?>');
+    Lines.Add(SysUtils.Format('<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="%s" targetNamespace="%s" ' +
+      'elementFormDefault="qualified" version="%d">', [ReportXmlNamespace, ReportXmlNamespace, ReportFormatVersion]));
+    Lines.Add('  <xs:annotation><xs:documentation>A lumi report template: one document holds the meta information, ' +
+      'the parameters, the data module (connections and queries), the dialog, the styles, the script, the bands and ' +
+      'the sample data.</xs:documentation></xs:annotation>');
+    Lines.Add('  <xs:element name="report" type="report"/>');
+
+    ElementType('report', 'The template. version: the format''s.', [TReportDocument], ReportMetaNames,
+      ['version=xs:integer'], ['parameters=parameter', 'connections=connection', 'queries=query', 'styles=style',
+      'bands=band'], ['meta=meta', 'dialog=dialog', 'sampleData=sampleData']);
+
+    Lines.Add('  <xs:complexType name="meta">');
+    Lines.Add('    <xs:annotation><xs:documentation>The meta information. created and modified: ISO 8601 moments. ' +
+      'generator: the program that wrote the file. revision: how many times it was saved.' +
+      '</xs:documentation></xs:annotation>');
+    Lines.Add('    <xs:all>');
+    for var Piece in ReportMetaNames do
+      Lines.Add(SysUtils.Format('      <xs:element name="%s" type="%s" minOccurs="0"/>', [Piece,
+        if (Piece = 'created') or (Piece = 'modified') then 'xs:dateTime' else if Piece = 'revision' then 'xs:integer'
+        else 'xs:string']));
+    Lines.Add('    </xs:all>');
+    Lines.Add('  </xs:complexType>');
+
+    Lines.Add('  <xs:complexType name="sampleData">');
+    Lines.Add('    <xs:annotation><xs:documentation>Rows to design with, as a JSON object in a CDATA section.' +
+      '</xs:documentation></xs:annotation>');
+    Lines.Add('    <xs:simpleContent><xs:extension base="xs:string"><xs:attribute name="format" type="xs:string"/>' +
+      '</xs:extension></xs:simpleContent>');
+    Lines.Add('  </xs:complexType>');
+
+    ElementType('parameter', 'A value the application or the reader gives.', [TReportParam], [], [], [], []);
+    ElementType('connection', 'A database or a REST service of the data module.', [TReportConnection], [], [], [], []);
+    ElementType('query', 'Rows of the data module: a table of the report under the query''s name.', [TReportQuery], [],
+      [], [], []);
+    ElementType('dialog', 'The dialog shown before the report.', [TReportDialog], [], [], ['controls=control'], []);
+    ElementType('control', 'A control of the dialog; pixels at 96 dots an inch.', [TReportDialogControl], [], [], [],
+      []);
+    ElementType('style', 'A look that items share by its name.', [TReportStyle], [], [], [], []);
+    ElementType('band', 'A band. type: what it is.', [TReportBand], [], ['type=bandKind'],
+      ['items=item', 'bands=band'], []);
+
+    var ItemClasses: array of TClass;
+    for var ItemClass in ReportItemClasses do
+      ItemClasses := ItemClasses + [ItemClass];
+    ElementType('item', 'An item of a band. type: text, line, shape, image, barcode, check, crossTab, table, chart ' +
+      'or form; the attributes are those of its type. Millimetres.', ItemClasses, [],
+      ['type=xs:string', 'columns=xs:string'], ['rows=row'], []);
+    ElementType('row', 'A row of a table item.', [TReportTableRow], [], [], ['cells=cell'], []);
+    ElementType('cell', 'A cell of a table''s row.', [TReportTableCell], [], [], [], []);
+
+    EnumTypeName(TypeInfo(TReportBandKind));
+    for var EnumType in Enums do
+    begin
+      Lines.Add(SysUtils.Format('  <xs:simpleType name="%s">', [EnumTypeName(EnumType)]));
+      Lines.Add('    <xs:restriction base="xs:string">');
+      var Data := GetTypeData(EnumType);
+      for var I := Data.MinValue to Data.MaxValue do
+        Lines.Add(SysUtils.Format('      <xs:enumeration value="%s"/>', [EnumToText(GetEnumName(EnumType, I))]));
+      Lines.Add('    </xs:restriction>');
+      Lines.Add('  </xs:simpleType>');
+    end;
+    Lines.Add('</xs:schema>');
+    Lines.LineBreak := #10;
+    Result := Lines.Text;
+  finally
+    Enums.Free;
+    Lines.Free;
+  end;
+end;
+{$ENDREGION}
+
+procedure LoadReportSources(ADocument: TReportDocument; AData: TReportData; AParameters: TDictionary<string, Variant>;
+  const AOnly: TArray<string>);
+begin
+  if ADocument.Queries.Count = 0 then
+    Exit;
+  if not Assigned(ReportSourceLoad) then
+    raise EReportTemplate.Create(SRes(@SReportNoSources));
+  ReportSourceLoad(ADocument, AData, AParameters, AOnly);
 end;
 {$ENDREGION}
 
 var
-  ReportingModelResStrings: array[0..26] of TResStringItem;
+  ReportingModelResStrings: array[0..34] of TResStringItem;
 
 initialization
   ReportingModelResStrings[0].Res := @SReportUnknownProperty; ReportingModelResStrings[0].Name := 'SReportUnknownProperty';
@@ -2823,6 +3575,14 @@ initialization
   ReportingModelResStrings[24].Res := @SReportFormNoBand; ReportingModelResStrings[24].Name := 'SReportFormNoBand';
   ReportingModelResStrings[25].Res := @SReportFormBadValue; ReportingModelResStrings[25].Name := 'SReportFormBadValue';
   ReportingModelResStrings[26].Res := @SReportParamNoChoices; ReportingModelResStrings[26].Name := 'SReportParamNoChoices';
+  ReportingModelResStrings[27].Res := @SReportNoName; ReportingModelResStrings[27].Name := 'SReportNoName';
+  ReportingModelResStrings[28].Res := @SReportNoBaseUrl; ReportingModelResStrings[28].Name := 'SReportNoBaseUrl';
+  ReportingModelResStrings[29].Res := @SReportNoDatabase; ReportingModelResStrings[29].Name := 'SReportNoDatabase';
+  ReportingModelResStrings[30].Res := @SReportUnknownConnection; ReportingModelResStrings[30].Name := 'SReportUnknownConnection';
+  ReportingModelResStrings[31].Res := @SReportNoSql; ReportingModelResStrings[31].Name := 'SReportNoSql';
+  ReportingModelResStrings[32].Res := @SReportUnknownParameter; ReportingModelResStrings[32].Name := 'SReportUnknownParameter';
+  ReportingModelResStrings[33].Res := @SReportNoParameter; ReportingModelResStrings[33].Name := 'SReportNoParameter';
+  ReportingModelResStrings[34].Res := @SReportNoSources; ReportingModelResStrings[34].Name := 'SReportNoSources';
   RegisterLangStrings('Reporting.Model', ReportingModelResStrings);
 
 finalization

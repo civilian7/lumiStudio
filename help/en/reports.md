@@ -180,6 +180,77 @@ if Report1.AskParameters then
 
 For a dialog of your own, take the values in `OnAskParameters`, put them into `Parameters` and set `AHandled`. Clear `AAccepted` when the reader closed it.
 
+### Designing the dialog
+
+To lay the dialog out yourself, place controls on the **Dialog** tab of lumiReport. When the dialog has a control, it is shown in place of the one made from `prompt`, and each control's `parameter` names the parameter that takes the answer. The kind of value, the first value and the list to choose from are the parameter's.
+
+```text
+<dialog caption="Period" width="360" height="170">
+  <controls>
+    <control name="period" kind="group" left="12" top="8" width="336" height="112" caption="Period and amount" />
+    <control name="fromLabel" left="28" top="36" width="80" caption="From" />
+    <control name="fromEdit" kind="date" left="112" top="36" width="140" parameter="from" />
+    <control name="withTotal" kind="check" left="12" top="130" width="188" caption="Print the total" parameter="withTotal" />
+  </controls>
+</dialog>
+```
+
+| `kind` | |
+|---|---|
+| `label` | A text |
+| `edit` | An edit box; when the parameter is a number, OK checks that it is one |
+| `date` | A date |
+| `check` | A check box |
+| `choice` | A list to choose from, taken from the parameter's `choices` or `table` |
+| `group` | A frame around other controls |
+
+Places and sizes are pixels at 96 DPI and grow with the screen's scale. The OK and Cancel buttons are added under the dialog.
+
+## The data module
+
+A template can fetch its own data. Connections and queries written in the template are run when the report is prepared, and each query's rows become a table with the query's name, for a band's `table`. In lumiReport they are made on the **Data** tab, where a connection can be tested and a query run.
+
+```text
+<connections>
+  <connection name="main" driver="postgresql" server="db.example.com" database="shop"
+    userName="report" password="${dbPassword}" />
+  <connection name="api" kind="rest" baseUrl="https://api.example.com" auth="bearer" token="${apiToken}" />
+</connections>
+<queries>
+  <query name="sales" connection="main">
+    <sql><![CDATA[select product, amount from sales
+where day >= :from
+order by amount desc]]></sql>
+  </query>
+  <query name="orders" connection="api" path="/orders?from=${from}" rowsPath="data.items" />
+</queries>
+```
+
+The program adds `Reporting.Sources` to its uses (package `reportdata`). Without it, preparing a template that has queries is an error. A query's rows take the place of a table of the same name given through `DataSets`.
+
+| Of a connection | |
+|---|---|
+| `kind` | `database` (default), `rest` |
+| `driver` | `sqlite` (default), `postgresql`, `mysql`, `oracle`, `sqlserver`, `odbc` |
+| `server`, `port`, `database`, `userName`, `password` | Where the database is. For SQLite `database` is the file; a relative path is looked for in the template's folder |
+| `options` | `name=value` for the driver, one a line |
+| `baseUrl` | The REST service's address; a query's `path` follows it |
+| `auth` | `none`, `bearer` (`token`), `apiKey` (`apiKeyHeader` and `token`), `basic` (`userName` and `password`) |
+| `headers` | Headers to send, `Name: value`, one a line |
+| `timeout` | Seconds to wait; 30 by default |
+
+| Of a query | |
+|---|---|
+| `connection` | The connection's name |
+| `sql` | The statement. `:name` is bound to the parameter of that name |
+| `method`, `path`, `body` | The REST call. With no `method`, GET without a `body` and POST with one; the `body` is sent as JSON |
+| `rowsPath` | Where the array of rows is in the JSON answered (`data.items`). Empty: the answer itself when it is an array, the first array of an object, and an object without one is a single row |
+| `maxRows` | The most rows to read; 0 reads all |
+
+In a REST `path`, `body` and headers, and in every text of a connection, `${name}` is replaced by the parameter's value; a value that goes into an address is URL-encoded. Keep passwords and tokens out of the file: leave them as parameters (`${dbPassword}`) that the program sets in `Parameters`, since a template is a text anyone can open.
+
+A report that asks its reader runs the queries after the answers, so the period chosen is what `:from` gets. When a choice parameter's `table` is a query's name, that query alone is run before the dialog is shown.
+
 ## Saving to Excel
 
 Cells get values, not texts: numbers and dates are kept with their format, so Excel can calculate with them. All pages go on one sheet, with the headers that every page repeats written once. Pass `xsPages` for a sheet for each page.
@@ -300,7 +371,43 @@ uses
 
 ## The template file
 
-A `.lumireport` file is JSON. Lengths are in millimetres, font sizes in points, colors `#RRGGBB`. The keys are the property names the inspector shows, starting with a lower-case letter. `sampleData` is used by the designer only. The [Korean page](../reports.md) has a whole template.
+A `.lumireport` file is one XML document. Paper and bands, styles, parameters, the script, the dialog, the data module and the sample data are all in it, so a report is one file to carry. Lengths are in millimetres, font sizes in points, colors `#RRGGBB`. The [Korean page](../reports.md) has a whole template.
+
+```text
+<?xml version="1.0" encoding="UTF-8"?>
+<report xmlns="https://lumistudio.dev/schema/report/1" version="1" paper="A4">
+  <meta>
+    <title>Sales</title>
+    <author>Hong Gildong</author>
+    <created>2026-12-25T10:00:00+09:00</created>
+    <modified>2026-12-25T15:30:00+09:00</modified>
+    <generator>lumiReport 0.1.0</generator>
+    <revision>3</revision>
+  </meta>
+  <bands>
+    <band type="data" table="sales" height="7">
+      <items>
+        <item type="text" width="80" height="7" text="[product]" frame="bottom" />
+      </items>
+    </band>
+  </bands>
+</report>
+```
+
+- A property is an XML attribute, named as the inspector shows it, starting with a lower-case letter.
+- Lists are elements inside a wrapping element: `parameters`/`parameter`, `connections`/`connection`, `queries`/`query`, `styles`/`style`, `bands`/`band`, `items`/`item`, `rows`/`row`, `cells`/`cell`, `controls`/`control`.
+- Texts of several lines (`script`, `sql`, `body`, `choices`, `conditions`, ...) are child elements with a CDATA section.
+- A property of several values, such as `frame` and a table's `columns`, is one attribute with spaces between them (`frame="left bottom"`).
+- `meta` is the document's information: `title`, `author`, `company`, `description`, `keywords`, `created`, `modified`, `generator`, `revision`. `created` and `modified` are ISO 8601 moments with their zone; on each save lumiReport writes `modified` and `generator` and adds one to `revision`. It does not change what is printed; a PDF takes `title`, `author`, `description` and `keywords` as its title, author, subject and keywords.
+- `sampleData` is the designer's sample, kept as JSON.
+
+`ReportXmlSchema` (unit `Reporting.Model`) returns the document's schema (XSD); written to a file, it lets an XML editor or another tool validate a template.
+
+```pascal
+TFile.WriteAllText('lumireport.xsd', ReportXmlSchema, TEncoding.UTF8);
+```
+
+The examples elsewhere on this page are the same content written as JSON: the keys are the names of the XML attributes and elements, and a template in JSON is still read. A file whose name ends in `.json` is saved as JSON.
 
 An unknown property or a wrong value is reported with its place (`bands[1].items[0].text`). **Check template** in the designer checks the field names as well.
 

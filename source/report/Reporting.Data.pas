@@ -37,7 +37,8 @@ type
     function AddRow(AParentRow: Integer = -1): Integer;
     procedure SetValue(ARow, AColumn: Integer; const AValue: Variant);
     { every row of the dataset, from the first; its place is kept }
-    procedure ReadDataSet(ADataSet: TDataSet);
+    { AMaxRows 0: all }
+    procedure ReadDataSet(ADataSet: TDataSet; AMaxRows: Integer = 0);
     { the rows under a row of Parent }
     function RowsUnder(AParentRow: Integer): TArray<Integer>;
     { "orders", "orders.items" }
@@ -60,7 +61,9 @@ type
     procedure Clear;
     { an existing table of the name is replaced }
     function AddTable(const ACaption: string): TReportTable;
-    procedure AddDataSet(const ACaption: string; ADataSet: TDataSet);
+    procedure AddDataSet(const ACaption: string; ADataSet: TDataSet; AMaxRows: Integer = 0);
+    { an array of objects as a table; the arrays inside its rows are the tables under it }
+    procedure AddJsonArray(const ACaption: string; AArray: TJsonArray);
     { an object: its arrays are tables, its other values are names; an array: the table "data" }
     procedure AddJson(const AText: string); overload;
     procedure AddJson(AObject: TJsonObject); overload;
@@ -260,7 +263,7 @@ begin
   Result := if FChildRows.TryGetValue(AParentRow, Siblings) then Siblings.ToArray else nil;
 end;
 
-procedure TReportTable.ReadDataSet(ADataSet: TDataSet);
+procedure TReportTable.ReadDataSet(ADataSet: TDataSet; AMaxRows: Integer);
 begin
   for var I := 0 to ADataSet.FieldCount - 1 do
     AddColumn(ADataSet.Fields[I].FieldName);
@@ -270,7 +273,7 @@ begin
     var Place := ADataSet.GetBookmark;
     try
       ADataSet.First;
-      while not ADataSet.Eof do
+      while not ADataSet.Eof and ((AMaxRows <= 0) or (RowCount < AMaxRows)) do
       begin
         var RowNumber := AddRow;
         for var I := 0 to ADataSet.FieldCount - 1 do
@@ -345,9 +348,17 @@ begin
   FTables.Add(Result);
 end;
 
-procedure TReportData.AddDataSet(const ACaption: string; ADataSet: TDataSet);
+procedure TReportData.AddDataSet(const ACaption: string; ADataSet: TDataSet; AMaxRows: Integer);
 begin
-  AddTable(ACaption).ReadDataSet(ADataSet);
+  AddTable(ACaption).ReadDataSet(ADataSet, AMaxRows);
+end;
+
+procedure TReportData.AddJsonArray(const ACaption: string; AArray: TJsonArray);
+begin
+  { what stands under the name goes }
+  AddTable(ACaption);
+  FTables.Delete(FTables.Count - 1);
+  ReadArray(ACaption, AArray, nil, -1);
 end;
 
 procedure TReportData.ReadRow(ATable: TReportTable; ARow: Integer; const APrefix: string; AObject: TJsonObject);

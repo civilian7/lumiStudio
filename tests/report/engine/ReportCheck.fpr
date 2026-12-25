@@ -1160,7 +1160,8 @@ begin
   var Json := '';
   for var I := 1 to 3000 do
     Json := Json + (if I = 1 then '' else ',') + Format('{''n'':%d,''s'':''품목 %d 번'',''a'':%d}', [I, I, I * 7]);
-  var Pages := Run('{''report'':1,''title'':''매출 대장'',''watermark'':''사본'',''bands'':[' +
+  var Pages := Run('{''report'':1,''title'':''매출 대장'',''author'':''Kim'',''description'':''월별 매출'',' +
+    '''keywords'':''sales, monthly'',''watermark'':''사본'',''bands'':[' +
     '{''type'':''title'',''height'':30,''items'':[{''type'':''text'',''left'':0,''top'':0,''width'':190,''height'':12,' +
     '''fontSize'':18,''bold'':true,''horzAlign'':''center'',''underline'':true,''text'':''매출 대장 Sales 😀''},' +
     '{''type'':''image'',''left'':0,''top'':0,''width'':10,''height'':10,''data'':''iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS' +
@@ -1183,6 +1184,13 @@ begin
     TReportPdf.SaveToStream(Pages, Stream);
     WriteLn('     pdf: ', GetTickCount64 - Started, ' ms, ', Stream.Size, ' bytes');
     Check('pdf size', (Stream.Size > 20000) and (Stream.Size < 3000000), IntToStr(Stream.Size));
+    { the template's meta is the document's information }
+    var Tail: TBytes;
+    SetLength(Tail, 4000);
+    Move((PByte(Stream.Memory) + Stream.Size - 4000)^, Tail[0], 4000);
+    var Written := TEncoding.ANSI.GetString(Tail);
+    for var Wanted in ['/Title ', '/Author ', '/Subject ', '/Keywords ', '/Producer '] do
+      Check('pdf information: ' + Wanted, Written.Contains(Wanted), Wanted);
     Check('no warnings', Pages.Warnings.Count = 0, Pages.Warnings.Text);
     if OutputFolder <> '' then
     begin
@@ -1668,12 +1676,12 @@ begin
   if not FileExists(Page) then
     Exit;
   var Text := TFile.ReadAllText(Page, TEncoding.UTF8);
-  { a table alone first, a chart, then the whole template }
+  { a table alone first, a chart, then the whole template: an XML document }
   Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
   var Table := Copy(Text, 1, Pos('```', Text) - 1);
   Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
   var Chart := Copy(Text, 1, Pos('```', Text) - 1);
-  Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
+  Text := Copy(Text, Pos('```xml', Text) + 6, MaxInt);
   Text := Copy(Text, 1, Pos('```', Text) - 1);
 
   var TablePages := Run('{''report'':1,''bands'':[{''type'':''title'',''height'':21,''items'':[' + Table + ']}]}',
