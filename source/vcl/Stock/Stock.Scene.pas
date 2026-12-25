@@ -63,6 +63,21 @@ type
     FirstIndex, LastIndex: Integer;
   end;
 
+  /// <summary>호가 한 단계: 값과 그 값에 걸린 잔량.</summary>
+  TStockBookLevel = record
+    Price, Volume: Double;
+    class function Make(APrice, AVolume: Double): TStockBookLevel; static;
+  end;
+
+  TStockBookLevels = TArray<TStockBookLevel>;
+
+  /// <summary>호가 잔량 막대 하나가 놓인 자리.</summary>
+  TStockBookBar = record
+    IsAsk: Boolean;
+    Rect: TRectF;
+    Level: TStockBookLevel;
+  end;
+
   /// <summary>방금 들어온 체결 하나 — 수량이 마지막 봉 옆에서 떠오르며 사라진다.</summary>
   TStockTickEffect = record
     /// <summary>들어온 때(ms, 부르는 쪽의 시계).</summary>
@@ -144,6 +159,8 @@ type
     FPriceLines: TArray<TStockPriceLine>;
     FTickEffects: TArray<TStockTickEffect>;
     FShowTodayBar: Boolean;
+    FAsks, FBids: TStockBookLevels;
+    FAskChange, FBidChange: Double;
     FTickEffectMs: Integer;
     FLastTickPrice: Double;
     FLastTickUp: Boolean;
@@ -167,6 +184,11 @@ type
     function MaskAt(APane: Integer): string;
     function BarAt(AIndex: Integer): TStockBar;
     procedure PaintTodayBar(const ACanvas: TCanvasBase; const AMap: TStockMap);
+    procedure PaintOrderBook(const ACanvas: TCanvasBase; const AMap: TStockMap);
+    function HasOrderBook: Boolean;
+    /// 합계 글자 묶음의 첫 줄 가운데와 줄 수. 그쪽 막대가 없으면 줄 수가 -1, 글자가 없으면 0.
+    procedure BookLabelPlaces(const ABars: TArray<TStockBookBar>; out AAskAt: Single; out AAskLines: Integer;
+      out ABidAt: Single; out ABidLines: Integer);
     procedure FindRange(APane: Integer; out ALow, AHigh: Double);
     function TimeTicks(AWidth: Single): TArray<TChartTick>;
     function MakeFigure(APane: Integer; const ATimes: TArray<TChartTick>; AHeight: Single): TChartFigure;
@@ -211,6 +233,21 @@ type
     ///   값과 그 값이 처음 나온 시각을 적고, 앞 봉의 종가에서 지금 값까지는 진한 색으로 덧칠한다.</summary>
     /// <remarks>주의: 값축의 범위가 오늘의 고가와 저가를 담도록 넓어진다.</remarks>
     property ShowTodayBar: Boolean read FShowTodayBar write FShowTodayBar;
+    /// <summary>
+    ///   호가 잔량을 넘긴다. 오늘의 봉(ShowTodayBar) 오른쪽에 단계마다 가로 막대로 그린다 — 파는 쪽은 내림 색, 사는 쪽은
+    ///   오름 색. 막대의 위아래에는 쪽마다의 합계와 앞서 넘긴 것에서 달라진 양을, 왼쪽에는 두 합계의 비율을 그린다.
+    /// </summary>
+    /// <param name="AAsks">파는 쪽. 낮은 값부터.</param>
+    /// <param name="ABids">사는 쪽. 높은 값부터.</param>
+    /// <remarks>주의: 오늘의 봉이 그려질 때만 보인다. 값축의 범위가 호가의 값을 담도록 넓어진다. 잔량이 0 이하이거나 수가
+    ///   아닌 단계는 건너뛴다. 받아 오는 일은 부르는 쪽의 몫이다 — 새로 받을 때마다 다시 넘긴다.</remarks>
+    procedure SetOrderBook(const AAsks, ABids: TStockBookLevels);
+    procedure ClearOrderBook;
+    /// <summary>호가 잔량 막대들이 놓인 자리. 그리지 않으면 비어 있다.</summary>
+    function OrderBookBars: TArray<TStockBookBar>;
+    /// <summary>앞서 넘긴 호가에서 달라진 합계 잔량. 달라지지 않았으면 마지막으로 달라진 값이 남는다.</summary>
+    property AskChange: Double read FAskChange;
+    property BidChange: Double read FBidChange;
     /// <summary>체결 하나를 효과로 적어 둔다. 수량이 0 이하이면 적지 않는다. 한꺼번에 12개까지이고 넘으면 오래된 것부터 버린다.</summary>
     /// <param name="ANow">지금(ms). RenderOver 에 주는 OverAt 과 같은 시계여야 한다.</param>
     procedure NoteTick(APrice, AVolume: Double; ANow: Int64);
@@ -680,6 +717,17 @@ begin
   begin
     LLow := Min(LLow, LToday.Low);
     LHigh := Max(LHigh, LToday.High);
+    for var LLevels in [FAsks, FBids] do
+    begin
+      for var LLevel in LLevels do
+      begin
+        if IsNumber(LLevel.Price) and IsNumber(LLevel.Volume) and (LLevel.Volume > 0) then
+        begin
+          LLow := Min(LLow, LLevel.Price);
+          LHigh := Max(LHigh, LLevel.Price);
+        end;
+      end;
+    end;
   end;
 
   if APane = PRICE_PANE then
@@ -1914,6 +1962,281 @@ begin
   PaintCross(ACanvas, AArea);
 end;
 
+const
+  { 호가 막대 왼쪽에 서는 비율 막대의 너비와, 막대와의 사이 }
+  RATIO_WIDTH = 4;
+  RATIO_GAP = 2;
+  { 합계 글자의 줄 사이 }
+  BOOK_LINE = 12;
+
+class function TStockBookLevel.Make(APrice, AVolume: Double): TStockBookLevel;
+begin
+  Result.Price := APrice;
+  Result.Volume := AVolume;
+end;
+
+function IsLevel(const ALevel: TStockBookLevel): Boolean;
+begin
+  Result := not IsNan(ALevel.Price) and not IsInfinite(ALevel.Price) and not IsNan(ALevel.Volume) and
+    not IsInfinite(ALevel.Volume) and (ALevel.Volume > 0);
+end;
+
+function TotalOf(const ALevels: TStockBookLevels): Double;
+begin
+  Result := 0;
+  for var LLevel in ALevels do
+  begin
+    if IsLevel(LLevel) then
+    begin
+      Result := Result + LLevel.Volume;
+    end;
+  end;
+end;
+
+/// 줄인 수량: 1,234.5M, 999.0K, 그 아래는 그대로
+function ShortVolume(AVolume: Double): string;
+begin
+  if AVolume >= 1E6 then
+  begin
+    Result := FormatFloat('#,##0.0', AVolume / 1E6) + 'M';
+  end
+  else if AVolume >= 1E3 then
+  begin
+    Result := FormatFloat('#,##0.0', AVolume / 1E3) + 'K';
+  end
+  else
+  begin
+    Result := FormatFloat('#,##0.##', AVolume);
+  end;
+end;
+
+function SignedVolume(AVolume: Double): string;
+begin
+  Result := if AVolume = 0 then '' else (if AVolume > 0 then '+' else '-') + ShortVolume(Abs(AVolume));
+end;
+
+procedure TStockScene.SetOrderBook(const AAsks, ABids: TStockBookLevels);
+begin
+  // 처음 넘긴 것은 견줄 것이 없다
+  if (FAsks <> nil) or (FBids <> nil) then
+  begin
+    var LAsk := TotalOf(AAsks) - TotalOf(FAsks);
+    var LBid := TotalOf(ABids) - TotalOf(FBids);
+    if LAsk <> 0 then
+    begin
+      FAskChange := LAsk;
+    end;
+
+    if LBid <> 0 then
+    begin
+      FBidChange := LBid;
+    end;
+  end;
+
+  FAsks := Copy(AAsks);
+  FBids := Copy(ABids);
+  FIsStale := True;
+end;
+
+procedure TStockScene.ClearOrderBook;
+begin
+  FAsks := nil;
+  FBids := nil;
+  FAskChange := 0;
+  FBidChange := 0;
+  FIsStale := True;
+end;
+
+function TStockScene.HasOrderBook: Boolean;
+begin
+  Result := (TotalOf(FAsks) > 0) or (TotalOf(FBids) > 0);
+end;
+
+function TStockScene.OrderBookBars: TArray<TStockBookBar>;
+begin
+  Result := nil;
+  var LSlot: TRectF;
+  var LCenter, LBodyWidth: Single;
+  if not HasOrderBook or not TodayBarPlace(LSlot, LCenter, LBodyWidth) then
+  begin
+    Exit;
+  end;
+
+  var LMap := FPanes[0].Map;
+  var LLeft := LCenter - Trunc(LBodyWidth) div 2 + LBodyWidth + 1 + RATIO_WIDTH + RATIO_GAP;
+  var LRoom := LMap.Plot.Right - 1 - LLeft;
+  var LMost: Double := 0;
+  for var LLevels in [FAsks, FBids] do
+  begin
+    for var LLevel in LLevels do
+    begin
+      if IsLevel(LLevel) then
+      begin
+        LMost := Max(LMost, LLevel.Volume);
+      end;
+    end;
+  end;
+
+  if (LMost <= 0) or (LRoom < 1) then
+  begin
+    Exit;
+  end;
+
+  for var LIsAsk in [True, False] do
+  begin
+    var LLevels := if LIsAsk then FAsks else FBids;
+    for var I := 0 to High(LLevels) do
+    begin
+      if not IsLevel(LLevels[I]) then
+      begin
+        Continue;
+      end;
+
+      // 높이는 이웃 단계까지의 거리에서 틈 1px 을 뺀 것
+      var LY := LMap.Y(LLevels[I].Price);
+      var LStep: Single := 4;
+      if I < High(LLevels) then
+      begin
+        LStep := Abs(LMap.Y(LLevels[I + 1].Price) - LY);
+      end
+      else if I > 0 then
+      begin
+        LStep := Abs(LMap.Y(LLevels[I - 1].Price) - LY);
+      end;
+
+      var LHeight := Max(1, Floor(LStep) - 1);
+      var LBar: TStockBookBar;
+      LBar.IsAsk := LIsAsk;
+      LBar.Level := LLevels[I];
+      var LTop := Round(LY - LHeight / 2);
+      LBar.Rect := TRectF.Create(LLeft, LTop, LLeft + Max(1, Round(LLevels[I].Volume / LMost * LRoom)), LTop + LHeight);
+      Result := Result + [LBar];
+    end;
+  end;
+end;
+
+procedure TStockScene.BookLabelPlaces(const ABars: TArray<TStockBookBar>; out AAskAt: Single; out AAskLines: Integer;
+  out ABidAt: Single; out ABidLines: Integer);
+begin
+  AAskLines := -1;
+  ABidLines := -1;
+  AAskAt := 0;
+  ABidAt := 0;
+  if Length(FPanes) = 0 then
+  begin
+    Exit;
+  end;
+
+  var LPlot := FPanes[0].Map.Plot;
+  var LTop := Infinity;
+  var LBottom := NegInfinity;
+  for var LBar in ABars do
+  begin
+    if LBar.IsAsk then
+    begin
+      LTop := Min(LTop, LBar.Rect.Top);
+    end
+    else
+    begin
+      LBottom := Max(LBottom, LBar.Rect.Bottom);
+    end;
+  end;
+
+  var LHighest := LPlot.Top + 8;
+  var LLowest := LPlot.Bottom - 10;
+  if not IsInfinite(LTop) then
+  begin
+    AAskLines := if TotalOf(FAsks) > 0 then (if FAskChange <> 0 then 2 else 1) else 0;
+    // 마지막 줄이 막대 바로 위
+    AAskAt := Min(LLowest - (AAskLines - 1) * BOOK_LINE, Max(LHighest, LTop - 8 - (AAskLines - 1) * BOOK_LINE));
+    if AAskLines = 0 then
+    begin
+      AAskAt := LTop;
+    end;
+  end;
+
+  if not IsInfinite(LBottom) then
+  begin
+    ABidLines := if TotalOf(FBids) > 0 then (if FBidChange <> 0 then 2 else 1) else 0;
+    // 첫 줄이 막대 바로 아래
+    ABidAt := Min(LLowest - (ABidLines - 1) * BOOK_LINE, Max(LHighest, LBottom + 9));
+    if ABidLines = 0 then
+    begin
+      ABidAt := LBottom;
+    end;
+  end;
+end;
+
+procedure TStockScene.PaintOrderBook(const ACanvas: TCanvasBase; const AMap: TStockMap);
+begin
+  var LBars := OrderBookBars;
+  if LBars = nil then
+  begin
+    Exit;
+  end;
+
+  var LAskInk := Ink(FColors.DownColor);
+  var LBidInk := Ink(FColors.UpColor);
+  var LTop := Infinity;
+  var LBottom := NegInfinity;
+  for var LBar in LBars do
+  begin
+    ACanvas.FillRect(LBar.Rect, (if LBar.IsAsk then LAskInk else LBidInk).WithAlphaF(0.5));
+    LTop := Min(LTop, LBar.Rect.Top);
+    LBottom := Max(LBottom, LBar.Rect.Bottom);
+  end;
+
+  // 두 합계의 비율: 위가 파는 쪽
+  var LAsk := TotalOf(FAsks);
+  var LBid := TotalOf(FBids);
+  var LHeight := LBottom - LTop;
+  if (LAsk + LBid > 0) and (LHeight >= 2) then
+  begin
+    var LAskHeight: Single := Round(LHeight * LAsk / (LAsk + LBid));
+    if (LAsk > 0) and (LBid > 0) then
+    begin
+      LAskHeight := EnsureRange(LAskHeight, 1, LHeight - 1);
+    end;
+
+    var LLeft := LBars[0].Rect.Left - RATIO_GAP - RATIO_WIDTH;
+    ACanvas.FillRect(TRectF.Create(LLeft, LTop, LLeft + RATIO_WIDTH, LTop + LAskHeight), LAskInk.WithAlphaF(0.9));
+    ACanvas.FillRect(TRectF.Create(LLeft, LTop + LAskHeight, LLeft + RATIO_WIDTH, LBottom), LBidInk.WithAlphaF(0.9));
+  end;
+
+  // 합계와 달라진 양: 합계가 바깥쪽
+  var LAskAt, LBidAt: Single;
+  var LAskLines, LBidLines: Integer;
+  BookLabelPlaces(LBars, LAskAt, LAskLines, LBidAt, LBidLines);
+  ACanvas.SetFont(FColors.FontName, FFontSize - 1);
+  var LPut :=
+    procedure(const AText: string; AAt: Single; const AInk: TColorArgb)
+    begin
+      var LSize := ACanvas.MeasureText(AText);
+      var LRight := AMap.Plot.Right - 3;
+      ACanvas.FillRect(TRectF.Create(LRight - LSize.Width - 3, AAt - 6, LRight + 3, AAt + 7), Ink(FColors.Background, 0.8));
+      ACanvas.DrawText(AText, LRight - LSize.Width, AAt - LSize.Height / 2, AInk);
+    end;
+
+  if LAskLines >= 1 then
+  begin
+    LPut(ShortVolume(LAsk), LAskAt, LineInk(FColors.DownColor));
+    if LAskLines = 2 then
+    begin
+      LPut(SignedVolume(FAskChange), LAskAt + BOOK_LINE, LineInk(FColors.DownColor));
+    end;
+  end;
+
+  if LBidLines >= 1 then
+  begin
+    if LBidLines = 2 then
+    begin
+      LPut(SignedVolume(FBidChange), LBidAt, LineInk(FColors.UpColor));
+    end;
+
+    LPut(ShortVolume(LBid), LBidAt + (LBidLines - 1) * BOOK_LINE, LineInk(FColors.UpColor));
+  end;
+end;
+
 function TStockScene.TodayBar(out AToday: TStockTodayBar): Boolean;
 const
   DAY = 1000000;
@@ -1989,7 +2312,9 @@ begin
     Inc(LBody);
   end;
 
-  var LWidth := Max(30, 6 * LBody);
+  // 호가 막대의 자리: 몸통의 세 배에 비율 막대
+  var LBook := if HasOrderBook then 3 * LBody + RATIO_WIDTH + RATIO_GAP else 0;
+  var LWidth := Max(30, 6 * LBody) + LBook;
   if LPlot.Width < LWidth * 2 then
   begin
     Exit(False);
@@ -1997,7 +2322,7 @@ begin
 
   ABodyWidth := LBody;
   ASlot := TRectF.Create(LPlot.Right - LWidth, LPlot.Top, LPlot.Right, LPlot.Bottom);
-  ACenter := LPlot.Right - LBody - LBody div 2;
+  ACenter := LPlot.Right - LBook - LBody - LBody div 2;
   Result := True;
 end;
 
@@ -2207,6 +2532,25 @@ begin
     LX := LCenter;
     LAbove := LMap.Y(Max(LToday.Open, LToday.Close));
     LBelow := LMap.Y(Min(LToday.Open, LToday.Close));
+
+    // 호가가 있으면 그 합계 글자의 바깥에서: 글자를 가리지 않는다
+    var LBookBars := OrderBookBars;
+    if LBookBars <> nil then
+    begin
+      var LAskAt, LBidAt: Single;
+      var LAskLines, LBidLines: Integer;
+      BookLabelPlaces(LBookBars, LAskAt, LAskLines, LBidAt, LBidLines);
+      LX := (LBookBars[0].Rect.Left + LMap.Plot.Right) / 2;
+      if LAskLines >= 0 then
+      begin
+        LAbove := if LAskLines = 0 then LAskAt else LAskAt - 7;
+      end;
+
+      if LBidLines >= 0 then
+      begin
+        LBelow := if LBidLines = 0 then LBidAt else LBidAt + (LBidLines - 1) * BOOK_LINE + 7;
+      end;
+    end;
   end;
 
   var LSpan := EnsureRange(FTickEffectMs, 300, 5000);
@@ -2314,6 +2658,7 @@ begin
         PaintDrawings(ACanvas);
         PaintMarks(ACanvas, LPane.Map);
         PaintTodayBar(ACanvas, LPane.Map);
+        PaintOrderBook(ACanvas, LPane.Map);
         if FShowExtremes then
         begin
           PaintExtremes(ACanvas, LPane.Map);

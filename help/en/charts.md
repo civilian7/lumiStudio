@@ -280,6 +280,7 @@ StockChart1.Bars.SetData(Bars);
 | `Colors`, `BarStyle` | The colours of rising and falling bars, the look of the bars |
 | `ShowLast(count)` | Brings the last bars into view |
 | `ShowTodayBar` | With bars inside a day (minutes), draws the whole day as one large bar at the right end of the prices. The high and the low carry their price and the time they first came, and the stretch from the close of the bar before to the price now is painted in a stronger colour. Trade volumes rise from the body of this bar |
+| `SetOrderBook(asks, bids)` | Draws the order book beside the day's bar, a bar across for each step. Above and below are the totals of each side and how much they moved since the book before; at the left, the proportion of the two. Seen only with `ShowTodayBar` on, and fetching the book is the application's part (`ClearOrderBook` removes it) |
 | `AddTick(time, price, volume)` | Adds one trade as it happens; the last bar changes, or a new one begins. A late trade of a bar that has passed and a value that makes no sense (a price of 0 or less, a volume below 0) are left out; the result tells which (`strIgnored`, `strUpdated`, `strAppended`). The volume of the trade rises beside the last bar and fades: above it for a price higher than the trade before, below it for a lower one (`ShowTickEffect` turns it off, `TickEffectMs` sets how long) |
 | `Bars.Append`, `Bars.UpdateLast`, `Bars.UpdateOrInsert` | Add or change a bar |
 | `SettingsToJson`, `LoadSettings` | Save and restore the settings, indicators and drawings; the bars are not included |

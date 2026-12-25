@@ -143,6 +143,13 @@ type
     ///   <para>주의: 지난 봉은 고치지 않는다. 마지막 봉보다 이른 기간의 체결은 버린다 — 빠진 체결은 봉을 다시 받아
     ///   <c>Bars</c> 에 넣어 고친다. 가격이 0 이하이거나 수가 아니면, 거래량이 음수이면 버린다.</para></remarks>
     function AddTick(ATime: TDateTime; APrice: Double; AVolume: Double = 0): TStockTickResult;
+    /// <summary>호가 잔량을 넘긴다. 오늘의 봉(ShowTodayBar) 오른쪽에 단계마다 가로 막대로 그려진다.</summary>
+    /// <param name="AAsks">파는 쪽. 낮은 값부터.</param>
+    /// <param name="ABids">사는 쪽. 높은 값부터.</param>
+    /// <remarks>막대의 위아래에 쪽마다의 합계와 앞서 넘긴 것에서 달라진 양이, 왼쪽에 두 합계의 비율이 그려진다.
+    ///   <para>주의: ShowTodayBar 가 켜져 있고 하루 안의 봉을 볼 때만 보인다. 받아 오는 일은 부르는 쪽의 몫이다.</para></remarks>
+    procedure SetOrderBook(const AAsks, ABids: TStockBookLevels);
+    procedure ClearOrderBook;
     /// <summary>마지막 봉 ACount 개를 보인다. 0 이면 모두.</summary>
     procedure ShowLast(ACount: Integer);
 
@@ -416,6 +423,7 @@ begin
   if AChange = sbcReset then
   begin
     FScene.ClearTickEffects;
+    FScene.ClearOrderBook;
   end;
 
   Invalidate;
@@ -1072,6 +1080,18 @@ end;
 procedure TStockChart.SetShowVolume(AValue: Boolean);
 begin
   FScene.ShowVolume := AValue;
+  Invalidate;
+end;
+
+procedure TStockChart.SetOrderBook(const AAsks, ABids: TStockBookLevels);
+begin
+  FScene.SetOrderBook(AAsks, ABids);
+  Invalidate;
+end;
+
+procedure TStockChart.ClearOrderBook;
+begin
+  FScene.ClearOrderBook;
   Invalidate;
 end;
 

@@ -73,6 +73,7 @@ type
     procedure PanesTouchAndTheirBorderIsDragged;
     procedure TradesRiseAndFade;
     procedure TheDayAsOneBar;
+    procedure OrdersBesideTheDaysBar;
     procedure DrawnWithTheMouse;
     procedure KeysAndSplitter;
     procedure ATickGrowsTheLastBar;
@@ -857,6 +858,77 @@ begin
 
   FScene.ClearCompares;
   AssertEquals('gone', 0, Length(FScene.Compares));
+end;
+
+procedure TStockChartTests.OrdersBesideTheDaysBar;
+begin
+  FScene.Bars.SetData(Sample(60, True));
+  FScene.ShowLast(30);
+  FScene.ShowTodayBar := True;
+  Draw;
+  var LSlot: TRectF;
+  var LCenter, LBodyWidth: Single;
+  AssertTrue('the day''s bar', FScene.TodayBarPlace(LSlot, LCenter, LBodyWidth));
+  var LNarrow := LSlot.Width;
+  AssertEquals('no orders, no bars', 0, Length(FScene.OrderBookBars));
+
+  // three steps a side around the last price; one of them has nothing, one is far above what is in sight
+  var LPrice := FScene.Shown[FScene.Shown.Count - 1].Close;
+  var LFar := LPrice + 5000;
+  FScene.SetOrderBook(
+    [TStockBookLevel.Make(LPrice + 100, 300), TStockBookLevel.Make(LPrice + 200, 0), TStockBookLevel.Make(LFar, 600)],
+    [TStockBookLevel.Make(LPrice - 100, 150), TStockBookLevel.Make(LPrice - 200, 450), TStockBookLevel.Make(LPrice - 300, NaN)]);
+  AssertTrue('to be drawn again', FScene.NeedsGround);
+  Draw;
+  var LMap := FScene.Panes[0].Map;
+  AssertTrue('the strip is wider', FScene.TodayBarPlace(LSlot, LCenter, LBodyWidth) and (LSlot.Width > LNarrow));
+  AssertTrue('the axis holds the far step', LMap.Y(LFar) >= LMap.Plot.Top - 0.5);
+
+  var LBars := FScene.OrderBookBars;
+  AssertEquals('the steps that have something', 4, Length(LBars));
+  var LLongest: Single := 0;
+  for var LBar in LBars do
+  begin
+    AssertTrue('right of the body', LBar.Rect.Left > LCenter + LBodyWidth / 2);
+    AssertTrue('inside the prices', LBar.Rect.Right <= LMap.Plot.Right);
+    AssertEquals('at its price', LMap.Y(LBar.Level.Price), (LBar.Rect.Top + LBar.Rect.Bottom) / 2, 1.5);
+    AssertEquals('asks above the price', LBar.Level.Price > LPrice, LBar.IsAsk);
+    LLongest := Max(LLongest, LBar.Rect.Width);
+  end;
+
+  for var LBar in LBars do
+  begin
+    // lengths in proportion to the largest of both sides (600)
+    AssertEquals('as long as its volume', LLongest * LBar.Level.Volume / 600, LBar.Rect.Width, 1);
+  end;
+
+  // the first has nothing to differ from; the next tells how much the totals moved
+  AssertEquals('nothing yet', 0, FScene.AskChange, 0);
+  FScene.SetOrderBook([TStockBookLevel.Make(LPrice + 100, 1000)], [TStockBookLevel.Make(LPrice - 100, 600)]);
+  AssertEquals('asks grew', 100, FScene.AskChange, 0);
+  AssertEquals('bids did not move', 0, FScene.BidChange, 0);
+  FScene.SetOrderBook([TStockBookLevel.Make(LPrice + 100, 1000)], [TStockBookLevel.Make(LPrice - 100, 500)]);
+  AssertEquals('the last change stays', 100, FScene.AskChange, 0);
+  AssertEquals('bids shrank', -100, FScene.BidChange, 0);
+
+  // a trade rises outside the totals written over the bars, not over them
+  Draw;
+  LBars := FScene.OrderBookBars;
+  FScene.NoteTick(LPrice, 5, 0);
+  var LPlaces := FScene.TickEffectPlaces(0);
+  var LTop := LBars[0].Rect.Top;
+  for var LBar in LBars do
+  begin
+    LTop := Min(LTop, LBar.Rect.Top);
+  end;
+
+  AssertTrue('over the bars', LPlaces[0].X > LCenter + LBodyWidth / 2);
+  AssertTrue('above the totals of the asks', LPlaces[0].Y < LTop - 8 - 12);
+
+  FScene.ClearOrderBook;
+  Draw;
+  AssertEquals('cleared', 0, Length(FScene.OrderBookBars));
+  AssertTrue('narrow again', FScene.TodayBarPlace(LSlot, LCenter, LBodyWidth) and (Abs(LSlot.Width - LNarrow) < 0.01));
 end;
 
 procedure TStockChartTests.TheDayAsOneBar;
