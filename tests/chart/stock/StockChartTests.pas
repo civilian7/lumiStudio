@@ -30,6 +30,7 @@ uses
   Stock.Indicators,
   Stock.Alerts,
   Stock.Drawings,
+  Stock.Replay,
   Stock.Scene,
   Vcl.StockChart,
   Vcl.Bar,
@@ -80,6 +81,7 @@ type
     procedure AlertsRingOnce;
     procedure LongerBarsLieBehind;
     procedure TheMinimapMovesTheView;
+    procedure AReplayKnowsNothingLater;
     procedure OldSettingsAreStillRead;
     procedure WhatCouldNotBeRead;
     procedure VolumeIsSharedOverItsPrices;
@@ -905,6 +907,17 @@ begin
 end;
 
 type
+  TReplayLog = class
+    Count: Integer;
+    procedure Note(ASender: TObject);
+  end;
+
+procedure TReplayLog.Note(ASender: TObject);
+begin
+  Inc(Count);
+end;
+
+type
   { the mouse, without a window under it }
   TChartMouse = class(TStockChart);
 
@@ -985,6 +998,125 @@ begin
     AssertTrue('left out', LChart.Scene.MinimapAt(LPlot.Left + 300 * LEach, 380) = smpNone);
     AssertTrue('still on', LChart.ShowMinimap);
   finally
+    LForm.Free;
+  end;
+end;
+
+procedure TStockChartTests.AReplayKnowsNothingLater;
+
+  { the chart as someone would have seen it on that day }
+  procedure Dress(AScene: TStockScene);
+  begin
+    AScene.Indicators.Add('RSI');
+    AScene.Indicators.Add('BollingerBands');
+    AScene.ShowAutoLevels := True;
+    AScene.ShowProfile := True;
+    AScene.ShowMinimap := True;
+  end;
+
+begin
+  var LBars := Sample(300);
+  var LForm := TForm.CreateNew(nil);
+  var LLog := TReplayLog.Create;
+  try
+    var LChart := TStockChart.Create(LForm);
+    LChart.OnReplay := LLog.Note;
+    AssertFalse('no bars', LChart.Replay.Start);
+    LChart.Bars.SetData(LBars);
+    Dress(LChart.Scene);
+    LChart.ShowLast(100);
+    var LSpan := LChart.Scene.VisibleCount;
+
+    { every value the replay shows is that of a chart given the first 120 bars only }
+    AssertTrue('started', LChart.Replay.Start(120));
+    AssertTrue('paused', LChart.Replay.State = srsPaused);
+    FScene.Bars.SetData(Copy(LBars, 0, 120));
+    Dress(FScene);
+    FScene.ShowLast(100);
+    Draw;
+    AssertEquals('bars', 120, LChart.Scene.Shown.Count);
+    AssertEquals('the same view', FScene.First, LChart.Scene.First, 1E-6);
+    AssertEquals('levels', Length(FScene.AutoLevels), Length(LChart.AutoLevels));
+    for var K := 0 to 1 do
+    begin
+      var LThere := FScene.Indicators.Instances[K].Series[0].Values;
+      var LHere := LChart.Indicators.Instances[K].Series[0].Values;
+      AssertEquals('as many', Length(LThere), Length(LHere));
+      AssertEquals('the last value', LThere[119], LHere[119], 1E-9);
+    end;
+
+    { what belongs to later bars is not there yet: the picture is the same but for the label }
+    LChart.AddMark(LBars[200].Time, smkNote, 'LATER-MARK');
+    LChart.AddMark(LBars[100].Time, smkNote, 'EARLIER-MARK');
+    LChart.AddCompare('other', LBars);
+    var LSvg := TSvgCanvas.Create(PICTURE_WIDTH, PICTURE_HEIGHT);
+    try
+      LSvg.BeginDraw;
+      LChart.Scene.Render(LSvg, TRectF.Create(0, 0, PICTURE_WIDTH, PICTURE_HEIGHT));
+      LSvg.EndDraw;
+      AssertFalse('a later mark', LSvg.AsSvg.Contains('LATER-MARK'));
+      AssertTrue('an earlier one', LSvg.AsSvg.Contains('EARLIER-MARK'));
+      AssertTrue('how far', LSvg.AsSvg.Contains('120 / 300'));
+    finally
+      LSvg.Free;
+    end;
+
+    { a week not over yet: the stock compared, the same one, is where the bars are and not at the end of that week }
+    LChart.Replay.MoveTo(118);
+    LChart.Frame := stfWeek;
+    LChart.ShowLast(20);
+    var LLast := LChart.Scene.Shown.Count - 1;
+    AssertTrue('it moves on in that week', LBars[119].Close <> LBars[117].Close);
+    AssertEquals('the week so far', LBars[117].Close, LChart.Scene.Shown[LLast].Close, 1E-9);
+    var LWeeks := TSvgCanvas.Create(PICTURE_WIDTH, PICTURE_HEIGHT);
+    try
+      LWeeks.BeginDraw;
+      LChart.Scene.Render(LWeeks, TRectF.Create(0, 0, PICTURE_WIDTH, PICTURE_HEIGHT));
+      LWeeks.EndDraw;
+    finally
+      LWeeks.Free;
+    end;
+
+    AssertEquals('compared up to there', LBars[117].Close, LChart.Scene.CompareValue(0, LLast), 1E-6);
+    LChart.Frame := stfTick;
+    LChart.ShowLast(100);
+    LChart.Replay.MoveTo(120);
+
+    { a step at a time, and back; narrow at the start, as wide as before once there are bars enough }
+    LChart.Replay.Step;
+    AssertEquals('one more', 121, LChart.Scene.Shown.Count);
+    LChart.Replay.Step(-3);
+    AssertEquals('back', 118, LChart.Replay.Shown);
+    LChart.Replay.MoveTo(10);
+    AssertTrue('narrow', LChart.Scene.VisibleCount < 20);
+    LChart.Replay.MoveTo(150);
+    AssertEquals('wide again', LSpan, LChart.Scene.VisibleCount, 0.01);
+
+    { trades go on behind it, and ring nothing }
+    var LAlert := LChart.Scene.AddAlert(1, saoAbove);
+    LChart.Bars.UpdateLast(LBars[299]);
+    AssertFalse('no alert', LAlert.Triggered);
+    AssertEquals('not shown', 150, LChart.Scene.Shown.Count);
+
+    LChart.Replay.MoveTo(299);
+    LChart.Replay.Play;
+    AssertTrue('playing', LChart.Replay.State = srsPlaying);
+    LChart.Replay.Step;
+    AssertTrue('to the end', LChart.Replay.State = srsFinished);
+    LChart.Replay.Stop;
+    AssertTrue('off', (LChart.Replay.State = srsOff) and (LChart.Scene.Shown.Count = 300));
+    AssertEquals('told each time', 11, LLog.Count);
+    LChart.Bars.UpdateLast(LBars[299]);
+    AssertTrue('alerts again', LAlert.Triggered);
+
+    { from a date, and other bars end it }
+    LChart.Replay.StartAt(StockDate(LBars[80].Time));
+    AssertEquals('up to that day', 81, LChart.Replay.Shown);
+    LChart.Bars.SetData(Copy(LBars, 0, 30));
+    AssertTrue('ended', LChart.Replay.State = srsOff);
+    AssertEquals('all of the new', 30, LChart.Scene.Shown.Count);
+  finally
+    LLog.Free;
     LForm.Free;
   end;
 end;

@@ -202,6 +202,9 @@ type
     FAsks, FBids: TStockBookLevels;
     FHighlights: TArray<TStockHighlight>;
     FShowLastChange: Boolean;
+    { 다시 보기: 보일 봉의 수(0 이면 끔), 되찾을 폭, 마지막으로 맞춘 폭 }
+    FReplayCount: Integer;
+    FReplaySpan, FReplaySet: Double;
     FShowMinimap: Boolean;
     { 미니맵의 자리. 그리지 않았으면 비어 있다 }
     FMinimap: TRectF;
@@ -224,6 +227,8 @@ type
     FLastTickUp: Boolean;
     FOverAt: Int64;
     FCompares: TArray<TStockCompare>;
+    function IsLater(ATime: Int64): Boolean;
+    procedure PaintReplay(const ACanvas: TCanvasBase);
     function MinimapX(ABar: Double): Single;
     procedure PaintMinimap(const ACanvas: TCanvasBase; ATop: Single);
     procedure SetLongerBars(const AValue: string);
@@ -514,6 +519,11 @@ type
     property Selected: TStockDrawing read FSelected write FSelected;
     property Cross: TStockCross read FCross write FCross;
     /// <summary>보이는 봉 가운데 가장 높은 값과 가장 낮은 값에 이름표를 단다. 괄호 안은 그 값에서 마지막 종가까지의 등락.</summary>
+    /// <summary>처음 ACount 개의 봉만 있는 것처럼 그린다(다시 보기). 0 이면 끝낸다. 흐르는 것은 TStockReplay 가 맡는다.</summary>
+    /// <param name="AJumps">보던 자리와 상관없이 마지막 봉으로 간다. False 이면 마지막 봉을 보던 때에만 따라간다.</param>
+    procedure SetReplay(ACount: Integer; AJumps: Boolean);
+    /// <summary>다시 보기에서 보이는 봉의 수. 0 이면 다시 보는 중이 아니다.</summary>
+    property ReplayCount: Integer read FReplayCount;
     /// <summary>맨 아래에 전체 기간을 작게 보이고, 그 가운데 보이는 범위를 표시할지(기본 끔). 높이가 240 보다 낮으면 그리지 않는다.</summary>
     property ShowMinimap: Boolean read FShowMinimap write FShowMinimap;
     /// <summary>자리가 미니맵의 어디인지. 미니맵이 없으면 smpNone.</summary>
@@ -582,6 +592,7 @@ resourcestring
   SStockSessionClose = '정규장 종가';
   SStockUpperLimit = '상한가';
   SStockLowerLimit = '하한가';
+  SStockReplay = '다시 보기';
   SStockAlert = '알림';
   SStockAlertAboveFmt = '%s 이상';
   SStockAlertBelowFmt = '%s 이하';
@@ -589,7 +600,7 @@ resourcestring
   SStockAlertCrossDownFmt = '%s 하향 교차';
 
 var
-  SceneResStrings: array[0..20] of TResStringItem;
+  SceneResStrings: array[0..21] of TResStringItem;
 
 const
   PRICE_PANE = 0;
@@ -765,7 +776,7 @@ begin
   var LOldStart: Int64 := if LOldCount > 0 then FShown[0].Time else 0;
 
   var LBars: TStockBarArray;
-  SetLength(LBars, FBars.Count);
+  SetLength(LBars, if FReplayCount > 0 then Min(FReplayCount, FBars.Count) else FBars.Count);
   for var I := 0 to High(LBars) do
   begin
     LBars[I] := FBars[I];
@@ -1835,6 +1846,17 @@ begin
       Continue;
     end;
 
+    var LIsLater := False;
+    for var LPoint in LDrawing.Points do
+    begin
+      LIsLater := LIsLater or IsLater(LPoint.Time);
+    end;
+
+    if LIsLater then
+    begin
+      Continue;
+    end;
+
     var LShape := LDrawing.ShapeOn(LMap, MaskOf);
     LShape.Paint(ACanvas, Ink(LDrawing.Color), Ink(FColors.UpColor), Ink(FColors.DownColor), LDrawing.LineWidth,
       FColors.FontName, FFontSize);
@@ -2092,6 +2114,66 @@ begin
     end;
   end;
 end;
+
+{$REGION '다시 보기'}
+procedure TStockScene.SetReplay(ACount: Integer; AJumps: Boolean);
+begin
+  Refresh;
+  // 처음 시작할 때의 폭과, 다시 보는 동안 사용자가 바꾼 폭을 기억한다: 봉이 적을 때 좁아진 것은 봉이 늘면 되찾는다
+  if (FReplayCount = 0) or (Abs(FVisible - FReplaySet) > 0.01) then
+  begin
+    FReplaySpan := FVisible;
+  end;
+
+  var LFollows := AJumps or (FFirst + FVisible > FShown.Count - 0.5);
+  FReplayCount := EnsureRange(ACount, 0, FBars.Count);
+  FIsStale := True;
+  Refresh;
+  if FReplayCount = 0 then
+  begin
+    // 그동안 지표가 달랐다: 지금의 봉으로 다시 잡는다
+    for var LAlert in FAlerts do
+    begin
+      LAlert.IsBased := False;
+    end;
+
+    BaseAlerts;
+  end;
+
+  if LFollows then
+  begin
+    FVisible := EnsureRange(FReplaySpan, FEWEST_BARS, Max(FEWEST_BARS, FShown.Count + ROOM_AFTER));
+    FFirst := FShown.Count + ROOM_AFTER - FVisible - 0.5;
+    KeepInside;
+  end;
+
+  FReplaySet := FVisible;
+end;
+
+{ 다시 보는 중이라 아직 없는 시각인지 }
+function TStockScene.IsLater(ATime: Int64): Boolean;
+begin
+  Result := (FReplayCount > 0) and (FReplayCount < FBars.Count) and (ATime >= FBars[FReplayCount].Time);
+end;
+
+{ 가격 영역의 오른쪽 아래(위에는 지표의 이름이 있다): 다시 보는 중이라는 것과 어디까지 왔는지. 지금의 시세로 잘못 읽지 않게 늘 보인다 }
+procedure TStockScene.PaintReplay(const ACanvas: TCanvasBase);
+begin
+  if (FReplayCount = 0) or (Length(FPanes) = 0) then
+  begin
+    Exit;
+  end;
+
+  var LText := Format('%s %d / %d', [SStockReplay, FReplayCount, FBars.Count]);
+  ACanvas.SetFont(FColors.FontName, FFontSize);
+  var LSize := ACanvas.MeasureText(LText);
+  var LPlot := FPanes[0].Map.Plot;
+  var LBox := TRectF.Create(LPlot.Right - LSize.Width - 18, LPlot.Bottom - LSize.Height - 12, LPlot.Right - 6,
+    LPlot.Bottom - 6);
+  ACanvas.FillRect(LBox, Ink(FColors.TextColor, 0.85));
+  ACanvas.DrawText(LText, LBox.Left + 6, LBox.Top + 3, Ink(FColors.Background));
+end;
+{$ENDREGION}
 
 {$REGION '미니맵'}
 function TStockScene.MinimapX(ABar: Double): Single;
@@ -2693,6 +2775,12 @@ begin
     for var I := 0 to FShown.Count - 1 do
     begin
       var LUntil: Int64 := if I < FShown.Count - 1 then FShown[I + 1].Time else High(Int64);
+      // 다시 보는 중이면 다음 봉부터는 아직 없는 값이다
+      if (I = FShown.Count - 1) and (FReplayCount > 0) and (FReplayCount < FBars.Count) then
+      begin
+        LUntil := FBars[FReplayCount].Time;
+      end;
+
       while (LNext <= High(FCompares[K].Bars)) and (FCompares[K].Bars[LNext].Time < LUntil) do
       begin
         LLast := FCompares[K].Bars[LNext].Close;
@@ -2895,6 +2983,11 @@ begin
   ACanvas.SetFont(FColors.FontName, FFontSize);
   for var LMark in FMarks do
   begin
+    if IsLater(LMark.Time) then
+    begin
+      Continue;
+    end;
+
     var LPoint := Default(TStockPoint);
     LPoint.Time := LMark.Time;
     var LIndex := Round(AMap.BarOf(LPoint));
@@ -2973,12 +3066,12 @@ begin
     Exit;
   end;
 
-  if FUpperLimit > 0 then
+  if (FUpperLimit > 0) and (FReplayCount = 0) then
   begin
     PaintPriceLine(ACanvas, AArea, FUpperLimit, SStockUpperLimit, LineInk(FColors.UpColor));
   end;
 
-  if FLowerLimit > 0 then
+  if (FLowerLimit > 0) and (FReplayCount = 0) then
   begin
     PaintPriceLine(ACanvas, AArea, FLowerLimit, SStockLowerLimit, LineInk(FColors.DownColor));
   end;
@@ -3176,7 +3269,7 @@ function TStockScene.CheckAlerts: TArray<TStockAlertHit>;
 
 begin
   Result := nil;
-  if (FAlerts.Count = 0) or (FBars.Count = 0) then
+  if (FAlerts.Count = 0) or (FBars.Count = 0) or (FReplayCount > 0) then
   begin
     Exit;
   end;
@@ -3265,7 +3358,7 @@ const
   MARK_HALF = 5;
 begin
   // 주봉 이상과 시간을 버린 봉에서는 앞 봉이 앞 날이 아니다
-  if not FShowLimitGauge or (FLowerLimit <= 0) or (FUpperLimit <= FLowerLimit) or (FShown.Count = 0) or
+  if (FReplayCount > 0) or not FShowLimitGauge or (FLowerLimit <= 0) or (FUpperLimit <= FLowerLimit) or (FShown.Count = 0) or
     (Length(FPanes) = 0) or (FPanes[0].Id <> PRICE_PANE) or (FFrame in [stfWeek, stfMonth, stfYear]) or
     (FKind in STOCK_TIMELESS_KINDS) then
   begin
@@ -3739,7 +3832,8 @@ begin
   Result := nil;
   var LSlot: TRectF;
   var LCenter, LBodyWidth: Single;
-  if not HasOrderBook or not TodayBarPlace(LSlot, LCenter, LBodyWidth) then
+  // 호가와 상·하한가는 지금의 것이다: 지난 날을 다시 볼 때는 맞지 않는다
+  if (FReplayCount > 0) or not HasOrderBook or not TodayBarPlace(LSlot, LCenter, LBodyWidth) then
   begin
     Exit;
   end;
@@ -4233,6 +4327,11 @@ begin
   for var I := 0 to High(FHighlights) do
   begin
     var LHighlight := FHighlights[I];
+    if IsLater(LHighlight.Time) then
+    begin
+      Continue;
+    end;
+
     var LPoint := Default(TStockPoint);
     LPoint.Time := LHighlight.Time;
     var LIndex := Round(AMap.BarOf(LPoint));
@@ -4544,6 +4643,7 @@ begin
   PaintAlerts(ACanvas, LArea);
   PaintLastPrice(ACanvas, LArea);
   PaintLimitGauge(ACanvas);
+  PaintReplay(ACanvas);
   if LArea.Bottom < AArea.Bottom then
   begin
     PaintMinimap(ACanvas, LArea.Bottom + MINIMAP_GAP);
@@ -4816,6 +4916,7 @@ initialization
   SceneResStrings[18].Res := @SStockAlertBelowFmt; SceneResStrings[18].Name := 'SStockAlertBelowFmt';
   SceneResStrings[19].Res := @SStockAlertCrossUpFmt; SceneResStrings[19].Name := 'SStockAlertCrossUpFmt';
   SceneResStrings[20].Res := @SStockAlertCrossDownFmt; SceneResStrings[20].Name := 'SStockAlertCrossDownFmt';
+  SceneResStrings[21].Res := @SStockReplay; SceneResStrings[21].Name := 'SStockReplay';
   RegisterLangStrings('Stock.Scene', SceneResStrings);
 
 finalization

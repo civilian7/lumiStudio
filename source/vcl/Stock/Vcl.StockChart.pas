@@ -29,6 +29,7 @@ uses
   Stock.Drawings,
   Stock.Alerts,
   Stock.Scene,
+  Stock.Replay,
   Stock.Levels;
 {$ENDREGION}
 
@@ -80,9 +81,12 @@ type
     FHeldFirst, FHeldCount: Double;
     FPlainCursor: TCursor;
     FOnPriceLineMoved: TStockPriceLineEvent;
+    FReplay: TStockReplay;
+    FOnReplay: TNotifyEvent;
     FHighlightAlerts: Boolean;
     FOnAlert: TStockAlertEvent;
     procedure CheckAlerts;
+    procedure ReplayChanged(ASender: TObject);
     function GetAlerts: TStockAlerts;
     function GetShowMinimap: Boolean;
     procedure SetShowMinimap(AValue: Boolean);
@@ -333,6 +337,9 @@ type
     property Bars: TStockBars read GetBars;
     property Indicators: TStockIndicatorManager read GetIndicators;
     property Drawings: TStockDrawings read GetDrawings;
+    /// <summary>다시 보기 — 지난 봉을 하나씩 다시 보인다: <c>Replay.Start(100); Replay.Play;</c>. 그동안 왼쪽·오른쪽 글쇠는
+    ///   한 봉 앞뒤로, 사이띄개는 재생과 멈춤이다.</summary>
+    property Replay: TStockReplay read FReplay;
     /// <summary>걸어 둔 알림. 값을 고쳤으면 Changed 를 부른다.</summary>
     property Alerts: TStockAlerts read GetAlerts;
     /// <summary>고른 도구. 없으면 nil.</summary>
@@ -445,6 +452,8 @@ type
     property OnDrawn: TStockDrawingEvent read FOnDrawn write FOnDrawn;
     /// <summary>사용자가 가격선을 끌어 옮기고 뗐을 때. 새 값은 Scene.PriceLines[AIndex].Price.</summary>
     property OnPriceLineMoved: TStockPriceLineEvent read FOnPriceLineMoved write FOnPriceLineMoved;
+    /// <summary>다시 보기에서 봉이 하나 더 보이거나 상태(Replay.State)가 바뀐 뒤. 여기서 Replay.Pause 로 멈출 수 있다.</summary>
+    property OnReplay: TNotifyEvent read FOnReplay write FOnReplay;
     /// <summary>알림이 울렸을 때(AddTick 이나 Bars 를 고치는 호출 안에서 난다). 한 번에 여럿이면 하나씩 난다.</summary>
     /// <remarks>주의: 여기서 알림을 지우거나 더해도 된다. 봉을 고치면 그 안에서 다시 판정한다.</remarks>
     property OnAlert: TStockAlertEvent read FOnAlert write FOnAlert;
@@ -510,6 +519,7 @@ begin
   FThemeColors := True;
   FScene := TStockScene.Create;
   FScene.Bars.OnChange := BarsChanged;
+  FReplay := TStockReplay.Create(FScene, ReplayChanged);
   FIndicatorList := TStringList.Create;
   TStringList(FIndicatorList).OnChange := IndicatorListChanged;
   TakeThemeColors;
@@ -519,6 +529,7 @@ destructor TStockChart.Destroy;
 begin
   FreeAndNil(FOwnMenu);
   FreeAndNil(FIndicatorList);
+  FreeAndNil(FReplay);
   FreeAndNil(FScene);
   inherited;
 end;
@@ -588,6 +599,7 @@ begin
   begin
     FScene.ClearTickEffects;
     FScene.ClearOrderBook;
+    FReplay.Stop;
     FScene.ResetAlerts;
   end
   else if (AToIndex = Bars.Count - 1) and (AChange in [sbcAppend, sbcUpdate]) then
@@ -596,6 +608,15 @@ begin
   end;
 
   Invalidate;
+end;
+
+procedure TStockChart.ReplayChanged(ASender: TObject);
+begin
+  ViewChanged;
+  if Assigned(FOnReplay) then
+  begin
+    FOnReplay(Self);
+  end;
 end;
 
 procedure TStockChart.CheckAlerts;
@@ -880,7 +901,7 @@ begin
     LBars.Append(TStockBar.Make(LStart, APrice, APrice, APrice, APrice, AVolume));
   end;
 
-  if FShowTickEffect and HandleAllocated and not TAnimEngine.ReducedMotion then
+  if FShowTickEffect and (FReplay.State = srsOff) and HandleAllocated and not TAnimEngine.ReducedMotion then
   begin
     FScene.NoteTick(APrice, AVolume, GetTickCount64);
     InvalidateOver;
@@ -1249,6 +1270,26 @@ begin
   inherited;
   if not FInteractive then
   begin
+    Exit;
+  end;
+
+  if (FReplay.State <> srsOff) and (AShift = []) and (AKey in [VK_LEFT, VK_RIGHT, VK_SPACE]) then
+  begin
+    case AKey of
+      VK_LEFT: FReplay.Step(-1);
+      VK_RIGHT: FReplay.Step;
+    else
+      if FReplay.State = srsPlaying then
+      begin
+        FReplay.Pause;
+      end
+      else
+      begin
+        FReplay.Play;
+      end;
+    end;
+
+    AKey := 0;
     Exit;
   end;
 
