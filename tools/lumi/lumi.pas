@@ -5863,6 +5863,35 @@ begin
 end;
 
 { the errors; empty: it compiles }
+{ an object file ($L) with a unit's functions that is not there or not of 64 bits: the unit compiles, and what uses it
+  does not link; '' none }
+function ObjectNotHere(const AUnitFile: string): string;
+begin
+  Result := '';
+  var Text := ReadSourceText(AUnitFile, 65001);
+  if Pos('external;', LowerCase(Text)) = 0 then
+    Exit;
+  for var Line in Text.Split([#10]) do
+    for var Mark in ['{ migrate: $l ', '{ migrate: $link ', '{$l ', '{$link '] do
+    begin
+      var At := Pos(Mark, LowerCase(Line));
+      if At = 0 then
+        Continue;
+      var Name := Trim(Copy(Line, At + Length(Mark), MaxInt).Split(['}'])[0]).Replace('''', '');
+      if Mark.StartsWith('{ ') then
+        Exit(Name);
+      if ExtractFileExt(Name) = '' then
+        Name := Name + '.obj';
+      var Place := ExtractFilePath(AUnitFile) + ExtractFileName(Name);
+      if not FileExists(Place) then
+        Exit(Name);
+      { COFF of x64 begins with its machine }
+      var Data := TFile.ReadAllBytes(Place);
+      if (Length(Data) < 2) or (Data[0] <> $64) or (Data[1] <> $86) then
+        Exit(Name);
+    end;
+end;
+
 function TLibraryBringer.Compile(AUnit: TBroughtUnit): TArray<string>;
 begin
   var Output: string;
@@ -5996,6 +6025,12 @@ end;
 procedure TLibraryBringer.Bring(AUnit: TBroughtUnit);
 begin
   AUnit.Errors := Compile(AUnit);
+  if Length(AUnit.Errors) = 0 then
+  begin
+    var Missing := ObjectNotHere(AUnit.Target);
+    if Missing <> '' then
+      AUnit.Errors := ['its functions are in ' + Missing + ', an object file that is not here for 64 bits'];
+  end;
   if Length(AUnit.Errors) > 0 then
     StandIn(AUnit);
 end;
