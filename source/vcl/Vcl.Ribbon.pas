@@ -71,6 +71,8 @@ type
     rgsNormal,
     /// <summary>큰 아이템도 보통 크기로 낮춰 3행에 채운다.</summary>
     rgsCompact,
+    /// <summary>거기에 더해 그림이 있는 보통 단추는 글자를 떼고 그림만 남긴다.</summary>
+    rgsSmall,
     /// <summary>그룹 전체가 드롭다운 단추 하나로 접힌다.</summary>
     rgsCollapsed
   );
@@ -305,6 +307,7 @@ type
     FItems: TRibbonItems;
     FKeyTip: string;
     FShowLauncher: Boolean;
+    FLauncherKeyTip: string;
     FVisible: Boolean;
 
     FOnLauncherClick: TNotifyEvent;
@@ -349,6 +352,8 @@ type
     property KeyTip: string read FKeyTip write SetKeyTip;
     /// <summary>True 면 그룹 오른쪽 아래에 대화상자 런처(작은 화살표)를 그린다.</summary>
     property ShowLauncher: Boolean read FShowLauncher write SetShowLauncher default False;
+    /// <summary>대화상자 런처의 키팁(Office 의 'FN', 'PG' 같은 것).</summary>
+    property LauncherKeyTip: string read FLauncherKeyTip write FLauncherKeyTip;
     /// <summary>보이기 여부.</summary>
     property Visible: Boolean read FVisible write SetVisible default True;
 
@@ -627,6 +632,10 @@ type
     function  GroupBounds(AGroup: TRibbonGroup): TRect;
     function  GroupLauncher(AGroup: TRibbonGroup): TRect;
     function  GroupState(AGroup: TRibbonGroup): TRibbonGroupState;
+    /// <summary>그 축소 단계에서 아이템이 갖는 크기.</summary>
+    function  SizeInState(AItem: TRibbonItem; AState: TRibbonGroupState): TRibbonItemSize;
+    /// <summary>그룹의 대화상자 런처를 누른 것과 같다.</summary>
+    procedure LauncherClick(AGroup: TRibbonGroup);
     /// <summary>이벤트를 가진 리본 — 접힌 그룹의 판에서는 원래 리본.</summary>
     function  EventRibbon: TRibbon;
     /// <summary>갤러리의 한 칸(문단 미리보기와 이름)을 그린다 — 리본 안의 칸과 펼친 판의 칸이 같다.</summary>
@@ -2812,6 +2821,46 @@ begin
   end;
 end;
 
+function TRibbon.SizeInState(AItem: TRibbonItem; AState: TRibbonGroupState): TRibbonItemSize;
+begin
+  Result := AItem.Size;
+
+  if AState = rgsNormal then
+  begin
+    Exit;
+  end;
+
+  { 압축: 큰 단추가 보통 크기로. 작게: 거기에 더해 보통 단추가 그림만으로 —
+    그림이 없는 단추와 얹은 컨트롤·갤러리는 글자(제 모습)를 지킨다, 빈 칸이 되면 안 된다. }
+  if Result = risLarge then
+  begin
+    Result := risMedium;
+  end
+  else
+  if (AState = rgsSmall) and (Result = risMedium) and not (AItem.Kind in [rikControl, rikGallery, rikSeparator]) and
+     ((AItem.DisplayIcon <> '') or (AItem.ImageIndex >= 0)) then
+  begin
+    Result := risSmall;
+  end;
+end;
+
+procedure TRibbon.LauncherClick(AGroup: TRibbonGroup);
+begin
+  { 판의 런처면 판을 닫고 알린다 }
+  var LEvents := EventRibbon;
+  LEvents.CloseGroupPopup;
+
+  if Assigned(AGroup.OnLauncherClick) then
+  begin
+    AGroup.OnLauncherClick(AGroup);
+  end;
+
+  if Assigned(LEvents.FOnGroupLauncherClick) then
+  begin
+    LEvents.FOnGroupLauncherClick(LEvents, AGroup);
+  end;
+end;
+
 function TRibbon.MeasureGroup(AGroup: TRibbonGroup; AState: TRibbonGroupState): Integer;
 begin
   if AState = rgsCollapsed then
@@ -2843,11 +2892,7 @@ begin
       Continue;
     end;
 
-    var LSize := LItem.Size;
-    if (AState = rgsCompact) and (LSize = risLarge) then
-    begin
-      LSize := risMedium;
-    end;
+    var LSize := SizeInState(LItem, AState);
 
     if LItem.Kind = rikSeparator then
     begin
@@ -2927,11 +2972,7 @@ begin
       Continue;
     end;
 
-    var LSize := LItem.Size;
-    if (GroupState(AGroup) = rgsCompact) and (LSize = risLarge) then
-    begin
-      LSize := risMedium;
-    end;
+    var LSize := SizeInState(LItem, GroupState(AGroup));
 
     LItem.FEffSize := LSize;
 
@@ -3198,6 +3239,29 @@ begin
     if LNew < LOld then
     begin
       LStates[I] := rgsCompact;
+      Dec(LTotal, LOld - LNew);
+    end;
+  end;
+
+  { 그다음 오른쪽부터 글자를 떼고 그림만 남긴다 }
+  for var I := LTab.Groups.Count - 1 downto 0 do
+  begin
+    if LTotal <= LAvail then
+    begin
+      Break;
+    end;
+
+    if not LTab.Groups[I].Visible then
+    begin
+      Continue;
+    end;
+
+    var LOld := MeasureGroup(LTab.Groups[I], LStates[I]);
+    var LNew := MeasureGroup(LTab.Groups[I], rgsSmall);
+
+    if LNew < LOld then
+    begin
+      LStates[I] := rgsSmall;
       Dec(LTotal, LOld - LNew);
     end;
   end;
@@ -5043,20 +5107,7 @@ begin
   begin
     if not GroupLauncher(LGrp).IsEmpty and GroupLauncher(LGrp).Contains(LPt) then
     begin
-      { 판의 런처면 판을 닫고 알린다 }
-      var LEvents := EventRibbon;
-      LEvents.CloseGroupPopup;
-
-      if Assigned(LGrp.OnLauncherClick) then
-      begin
-        LGrp.OnLauncherClick(LGrp);
-      end;
-
-      if Assigned(LEvents.FOnGroupLauncherClick) then
-      begin
-        LEvents.FOnGroupLauncherClick(LEvents, LGrp);
-      end;
-
+      LauncherClick(LGrp);
       Exit;
     end;
 
@@ -5912,6 +5963,13 @@ begin
         Continue;
       end;
 
+      { 런처는 그룹의 아이템(TRibbonItems)으로 가리킨다 — 그룹 자체는 접힌 그룹의 몫이다 }
+      if not GroupLauncher(LGrp).IsEmpty then
+      begin
+        LTexts := LTexts + [LGrp.LauncherKeyTip];
+        LObjects := LObjects + [TObject(LGrp.Items)];
+      end;
+
       for var I := 0 to LGrp.Items.Count - 1 do
       begin
         var LItem := LGrp.Items[I];
@@ -5986,6 +6044,20 @@ begin
     EndKeyTips;
     { 판이 뜨면 그 안의 키팁이 이어진다(Office) }
     ShowGroupDropdown(TRibbonGroup(LHit), True);
+  end
+  else
+  if LHit is TRibbonItems then
+  begin
+    EndKeyTips;
+
+    for var LGrp in ShownGroups do
+    begin
+      if LGrp.Items = LHit then
+      begin
+        LauncherClick(LGrp);
+        Break;
+      end;
+    end;
   end
   else
   begin
@@ -6772,6 +6844,7 @@ begin
     LGlyph.Inflate(-Sc(CLAUNCHER_INSET), -Sc(CLAUNCHER_INSET));
 
     D2D.DrawDialogLauncher(LGlyph, Theme('text.secondary'));
+    PaintKeyTip(LLr, AGroup.LauncherKeyTip, ktsItems);
   end;
 end;
 
