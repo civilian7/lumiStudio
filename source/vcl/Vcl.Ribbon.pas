@@ -994,7 +994,7 @@ type
     /// </summary>
     property Backstage: TBackstage read FBackstage write SetBackstage;
     /// <summary>그룹 영역의 높이(96DPI 논리값). 기본 92.</summary>
-    property GroupHeight: Integer read FGroupHeight write SetGroupHeight default 92;
+    property GroupHeight: Integer read FGroupHeight write SetGroupHeight default 106;
     /// <summary>아이템이 <c>ImageIndex</c> 로 참조할 이미지 목록.</summary>
     property Images: TImageList read FImages write SetImages;
     /// <summary>True 면 탭 줄만 남기고 그룹 영역을 접는다.</summary>
@@ -1139,19 +1139,19 @@ procedure UnregisterRibbon(ARibbon: TRibbon); forward;
 
 const
   { 아래 값은 모두 96DPI 기준 논리 픽셀이다. 쓰는 자리에서 CurrentPPI 로 스케일한다. }
-  CTAB_H = 28;            // 탭 머리 줄 높이
+  CTAB_H = 31;            // 탭 머리 줄 높이(Word 와 같다)
   CTAB_PAD = 14;          // 탭 머리 좌우 여백
   CQAT_H = 26;            // 빠른 실행 도구 모음 높이
   CQAT_BTN = 24;          // QAT 단추 한 칸
   CCTX_H = 16;            // 컨텍스트 띠 높이
   CGROUP_PAD = 6;         // 그룹 안쪽 여백
   CGROUP_GAP = 2;         // 그룹 사이 간격
-  CGROUP_CAPTION_H = 15;  // 그룹 캡션 줄 높이
+  CGROUP_CAPTION_H = 18;  // 그룹 캡션 줄 높이
   CGROUP_MIN_W = 44;      // 접힌 그룹의 최소 폭
   CITEM_GAP = 2;          // 아이템 사이 간격
   CLARGE_ICON = 32;       // 큰 단추 아이콘
   CSMALL_ICON = 16;       // 작은/보통 단추 아이콘
-  CROW_H = 22;            // 3행 배치에서 한 행 높이
+  CROW_H = 26;            // 3행 배치에서 한 행 높이(Word 와 같다)
   CLAUNCHER = 12;         // 대화상자 런처 클릭 영역
   CLAUNCHER_INSET = 2;    // 그 안에서 글리프가 물러나는 여백(글리프 자체는 8)
   CSPLIT_BAND = 14;       // 큰 split 단추에서 화살표가 차지하는 아래 띠 높이
@@ -2110,7 +2110,8 @@ begin
   inherited Create(AOwner);
 
   FActiveTabIndex := 0;
-  FGroupHeight := 92;
+  { 세 줄(26 x 3) + 캡션 줄 + 여백 — 판이 Word 의 101px 와 같아진다 }
+  FGroupHeight := 106;
   FApplicationKeyTip := 'F';
   FGalleryHot := -1;
   FPendingChoice := -1;
