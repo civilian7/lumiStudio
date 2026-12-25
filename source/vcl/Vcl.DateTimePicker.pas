@@ -94,6 +94,8 @@ type
     FErrorText:   string;
     FSavedHint:   TSavedHint;
     FOnValidate:  TValidateInputEvent;
+    FRequired:    Boolean;   // 필수 입력 — 테두리를 required.border 색으로, 비었으면 검증 실패
+    procedure SetRequired(AValue: Boolean);
   private
     { IErrorState · IValidatable 구현 — 인터페이스로만 불리므로 private 이면 된다. }
     procedure SetErrorText(const AValue: string);
@@ -267,9 +269,19 @@ type
     property ErrorText: string read FErrorText write SetErrorText;
     /// <summary>
     ///   저장 시점 앱 규칙(<c>IValidatable</c>). 「시작일은 오늘 이후」 같은 것. <c>AError</c> 를 채우면
-    ///   실패입니다. 날짜 선택기는 빈 값이 없으므로 <c>Required</c> 는 없습니다.
+    ///   실패입니다. <c>Required</c> 를 통과한 뒤에 불립니다.
     /// </summary>
     property OnValidate: TValidateInputEvent read FOnValidate write FOnValidate;
+    /// <summary>
+    ///   True 면 필수 입력 항목 — 테두리를 테마 토큰 'required.border' 색으로 표시하고(값이 있어도,
+    ///   포커스 중에도 유지), 비어 있으면(<see cref="IsEmpty"/>) 검증이 실패합니다.
+    /// </summary>
+    /// <remarks>
+    ///   <c>TCustomEdit.Required</c> 와 같은 뜻입니다. 오류(<see cref="ErrorText"/>)가 있으면 오류색이
+    ///   이기고, 비활성이면 표시하지 않습니다. 값은 <see cref="Clear"/> 나 <see cref="AllowEmpty"/> 의
+    ///   Delete 로 비워집니다.
+    /// </remarks>
+    property Required: Boolean read FRequired write SetRequired default False;
     /// <summary>날짜 부분. 시간은 기존 값을 유지합니다.</summary>
     /// <remarks><c>.dfm</c> 에는 쓰지 않는다 — <see cref="DateTime"/> 이 같은 값을 들고 있다.</remarks>
     property Date: TDate read GetDate write SetDate stored False;
@@ -344,6 +356,8 @@ uses
   Vcl.Style,          { PickFloat — 테두리 두께 해석(FrameInset) }
   Vcl.UIAutomation,   { UIA_ValueValuePropertyId }
   Vcl.MonthCalendar,
+  Vcl.InputStyle,     { InputMarkedBorderColor — 오류·필수 테두리색(에디트·메모와 같은 규칙) }
+  Vcl.Labels,         { TLabel.CaptionFor — 검증 문구의 항목 이름 }
   System.Lang;
 {$ENDREGION}
 
@@ -1794,6 +1808,9 @@ begin
   end;
   ResolveStyleColor(LStyle.BorderColor, LBorderDefault, LBorderColor);
 
+  { 오류 > 필수 > 상태색 — 색 자체를 바꾼다. 예전에는 오류를 네모로 덧그려서 둥근 모서리와 어긋났다. }
+  LBorderColor := InputMarkedBorderColor(LBorderColor, Enabled, FRequired, FErrorText <> '');
+
   if FShowBorder then
   begin
     if LRadius > 0 then
@@ -1933,11 +1950,14 @@ begin
     LCX := (LDropLeft + (Width - LInset)) div 2;
     DrawDropChevronAt(D2D, LCX, LMidY, LButtonGlyphColor, CurrentPPI);
   end;
+end;
 
-  { 검증 실패 — 테두리를 오류색으로 덧그린다. 색만이 아니라 힌트에도 사유가 있다. }
-  if (FErrorText <> '') and Enabled then
+procedure TDateTimePicker.SetRequired(AValue: Boolean);
+begin
+  if FRequired <> AValue then
   begin
-    D2D.DrawRect(Rect(0, 0, Width, Height), Theme('status.danger'), 1.0, 1.5);
+    FRequired := AValue;
+    Invalidate;
   end;
 end;
 
@@ -1962,7 +1982,24 @@ function TDateTimePicker.ValidateInput(out AError: string): Boolean;
 begin
   AError := '';
 
-  if Assigned(FOnValidate) then
+  if FRequired and FIsEmpty then
+  begin
+    { 문구와 이름 붙이는 법은 TCustomEdit·TCustomMemo 와 같다 — 라벨 캡션, 없으면 컴포넌트 이름. }
+    AError := SLangDef('input.required', '필수 입력 항목입니다.');
+
+    var LName := TLabel.CaptionFor(Self);
+    if LName = '' then
+    begin
+      LName := Name;
+    end;
+
+    if LName <> '' then
+    begin
+      AError := LName + ': ' + AError;
+    end;
+  end;
+
+  if (AError = '') and Assigned(FOnValidate) then
   begin
     FOnValidate(Self, AError);
   end;

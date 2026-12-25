@@ -116,7 +116,7 @@ type
     FSavedHint: string;
     FSavedShowHint: Boolean;
     FHintSaved: Boolean;
-    FRequired: Boolean;       // 필수 입력 — ValidateInput 이 빈 값을 잡는다
+    FRequired: Boolean;       // 필수 입력 — 테두리를 required.border 로, ValidateInput 이 빈 값을 잡는다
     FOnValidate: TValidateInputEvent;
     FReadOnly: Boolean;
     FByProgram: Boolean;       { SelText·EM_REPLACESEL 이 바꾸는 중 — 읽기 전용이어도 된다 }
@@ -170,6 +170,7 @@ type
     procedure SetLines(const AValue: TStrings);
     procedure SetImeMode(AValue: TImeMode);
     procedure SetPlaceholder(const AValue: string);
+    procedure SetRequired(AValue: Boolean);
     procedure SetLineSpacing(AValue: Integer);
     procedure SetWordWrap(AValue: Boolean);
     procedure SetAlignment(AValue: TAlignment);
@@ -652,8 +653,12 @@ type
     ///   포커스가 있어도 글이 비어 있으면 그대로 보인다(입력을 시작하면 사라진다).
     /// </remarks>
     property Placeholder: string read FPlaceholder write SetPlaceholder;
-    /// <summary>True 면 필수 입력 — <c>TCustomForm.ValidateInputs</c> 가 빈 메모를 잡아냅니다.</summary>
-    property Required: Boolean read FRequired write FRequired default False;
+    /// <summary>
+    ///   True 면 필수 입력 — 테두리를 테마 토큰 'required.border' 색으로 표시하고(<c>TCustomEdit</c> 와
+    ///   같은 규칙: 값이 있어도 유지, 오류색이 이김, 비활성이면 없음), <c>TCustomForm.ValidateInputs</c> 가
+    ///   빈 메모를 잡아냅니다.
+    /// </summary>
+    property Required: Boolean read FRequired write SetRequired default False;
     /// <summary>앱 규칙. <c>Required</c> 를 통과한 뒤 불리며 <c>AError</c> 를 채우면 실패입니다.</summary>
     property OnValidate: TValidateInputEvent read FOnValidate write FOnValidate;
 
@@ -746,6 +751,7 @@ uses
   System.Math,
   Vcl.Clipbrd,
   System.Lang,           { SLangDef — 검증 기본 문구 }
+  Vcl.InputStyle,     { InputMarkedBorderColor — 오류·필수 테두리색 }
   Vcl.Labels;         { TLabel.CaptionFor — 검증 문구의 항목 이름 }
 {$ENDREGION}
 
@@ -2479,12 +2485,9 @@ begin
   var LBorderColor: TColor;
   ResolveStyleColor(LStyle.BorderColor, Theme('input.border'), LBorderColor);
 
-  { 주의: 오류 상태가 다른 색을 이긴다 — 지금 사용자가 알아야 할 것은 "값이 잘못됐다"이다.
-    토큰은 <c>status.danger</c>('error' 라는 토큰은 없다 — 지어내면 조용히 폴백으로 떨어진다). }
-  if (FErrorText <> '') and Enabled then
-  begin
-    LBorderColor := Theme('status.danger');
-  end;
+  { 주의: 오류 > 필수 > 보통 — 에디트·날짜 선택기와 같은 규칙을 한 곳(Vcl.InputStyle)에서 고른다.
+    예전에는 필수가 검증에만 쓰이고 테두리에는 나타나지 않았다. }
+  LBorderColor := InputMarkedBorderColor(LBorderColor, Enabled, FRequired, FErrorText <> '');
 
   { 주의: <b><c>Border.Visible</c> 을 본다.</b> 다른 상자(탭 시트·카드·패널) 안에 끼워 넣으면
     선이 겹쳐 보이므로 끌 수 있어야 한다.
@@ -3277,6 +3280,15 @@ begin
   end;
 
   Invalidate;
+end;
+
+procedure TCustomMemo.SetRequired(AValue: Boolean);
+begin
+  if FRequired <> AValue then
+  begin
+    FRequired := AValue;
+    Invalidate;
+  end;
 end;
 
 function TCustomMemo.ValidateInput(out AError: string): Boolean;

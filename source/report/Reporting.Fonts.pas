@@ -39,13 +39,19 @@ type
     FSimulateBold: Boolean;
     FSimulateItalic: Boolean;
     FPostScriptName: string;
+    FLicence: Word;
+    FCharacters: TDictionary<Integer, Cardinal>;
     procedure ReadTables;
     procedure ReadCharacters;
   public
     constructor Create(const AFamily: string; ABold, AItalic: Boolean; ATables: TDictionary<string, TBytes>);
     destructor Destroy; override;
+    { the tables a face is read from and cut down by: without them a face cannot be made (a CFF one has no glyf) }
+    class function HasOutlines(ATables: TDictionary<string, TBytes>): Boolean; static;
     { 0: the face has no such character }
     function GlyphOf(ACharacter: Cardinal): Integer;
+    { the character a glyph is drawn for, the lowest if several; 0: none (a ligature, a variant) }
+    function CharacterOf(AGlyph: Integer): Cardinal;
     { thousandths of the type size }
     function GlyphWidth(AGlyph: Integer): Double;
     { a TrueType file with the outlines of these glyphs alone, their numbers unchanged }
@@ -63,6 +69,13 @@ type
     property SimulateBold: Boolean read FSimulateBold;
     property SimulateItalic: Boolean read FSimulateItalic;
     property PostScriptName: string read FPostScriptName;
+    property GlyphCount: Integer read FGlyphCount;
+    { OS/2 fsType: what the maker allows of embedding; 0 where the face does not say }
+    property Licence: Word read FLicence;
+    { the face may go into a document: not "restricted", and not "bitmaps only" }
+    function MayEmbed: Boolean;
+    { only whole: its glyphs may not be taken out alone }
+    function WholeOnly: Boolean;
     { FontBBox, thousandths }
     function Bound(ASide: Integer): Integer;
   end;
@@ -148,6 +161,7 @@ end;
 
 destructor TReportFace.Destroy;
 begin
+  FCharacters.Free;
   FGlyphs.Free;
   FTables.Free;
   inherited;
@@ -170,6 +184,8 @@ begin
 
   { what the installed face really is, against what was asked for }
   var Os2: TBytes;
+  if FTables.TryGetValue('OS/2', Os2) and (Length(Os2) >= 10) then
+    FLicence := WordAt(Os2, 8);
   if FTables.TryGetValue('OS/2', Os2) and (Length(Os2) >= 78) then
   begin
     FSimulateBold := FBold and (WordAt(Os2, 4) < 600);
@@ -282,6 +298,41 @@ function TReportFace.GlyphOf(ACharacter: Cardinal): Integer;
 begin
   if not FGlyphs.TryGetValue(ACharacter, Result) then
     Result := 0;
+end;
+
+class function TReportFace.HasOutlines(ATables: TDictionary<string, TBytes>): Boolean;
+begin
+  Result := ATables <> nil;
+  if Result then
+    for var Tag in TArray<string>.Create('head', 'hhea', 'hmtx', 'maxp', 'cmap', 'glyf', 'loca') do
+      Result := Result and ATables.ContainsKey(Tag);
+end;
+
+function TReportFace.CharacterOf(AGlyph: Integer): Cardinal;
+begin
+  if FCharacters = nil then
+  begin
+    FCharacters := TDictionary<Integer, Cardinal>.Create;
+    for var Pair in FGlyphs do
+    begin
+      var Known: Cardinal;
+      if not FCharacters.TryGetValue(Pair.Value, Known) or (Pair.Key < Known) then
+        FCharacters.AddOrSetValue(Pair.Value, Pair.Key);
+    end;
+  end;
+  if not FCharacters.TryGetValue(AGlyph, Result) then
+    Result := 0;
+end;
+
+function TReportFace.MayEmbed: Boolean;
+begin
+  { 2: restricted licence, alone of the four low bits; $200: bitmaps only }
+  Result := (FLicence and $000F <> $0002) and (FLicence and $0200 = 0);
+end;
+
+function TReportFace.WholeOnly: Boolean;
+begin
+  Result := FLicence and $0100 <> 0;
 end;
 
 function TReportFace.GlyphWidth(AGlyph: Integer): Double;
