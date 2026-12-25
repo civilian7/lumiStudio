@@ -172,6 +172,12 @@ type
 function EscapeWords(const AText: string): string;
 { a text without its $MODE directives: the platform has one mode for every source }
 function DropModes(const AText: string): string;
+{ a text that asks which Delphi compiles it, or includes one that may, has the answer in front: this compiler says it is
+  Free Pascal, and a library then takes what it has for that one, or for the oldest Delphi. On the first line: the lines
+  keep their numbers }
+function AsDelphi(const AText: string): string;
+{ a text without AUnit in the uses of its implementation; the same text when there are conditions in them }
+function WithoutUse(const AText, AUnit: string): string;
 { the classes a text makes an object of: TName.Create }
 function ClassesMadeIn(const AText: string): TArray<string>;
 { the units after "in" in a program, as they are written: 'forms\Main.pas' }
@@ -231,6 +237,83 @@ begin
           Result[I] := ' ';
     Start := Pos('{$mode', Small, Stop);
   end;
+end;
+
+function AsDelphi(const AText: string): string;
+begin
+  Result := AText;
+  for var Item in Tokenize(AText) do
+  begin
+    if Item.Kind <> tkDirective then
+      Continue;
+    var Text := LowerCase(Item.Text);
+    Text := Text.Replace('(*$', '').Replace('{$', '');
+    var IsAsked := Text.StartsWith('include ') or Text.StartsWith('i ');
+    if Text.StartsWith('if') or Text.StartsWith('elseif') then
+    begin
+      for var Name in ['fpc', 'compilerversion', 'rtlversion', 'conditionalexpressions'] do
+        IsAsked := IsAsked or (Pos(Name, Text) > 0);
+      var At := Pos('ver', Text);
+      while (At > 0) and not IsAsked do
+      begin
+        IsAsked := (At + 3 <= Length(Text)) and CharInSet(Text[At + 3], ['0'..'9']);
+        At := Pos('ver', Text, At + 1);
+      end;
+    end;
+    if IsAsked then
+      Exit('{$UNDEF FPC}{$DEFINE VER350}{$DEFINE CONDITIONALEXPRESSIONS}{$MACRO ON}{$DEFINE CompilerVersion:=35.0}{$DEFINE RTLVersion:=35.0} ' + AText);
+  end;
+end;
+
+function WithoutUse(const AText, AUnit: string): string;
+begin
+  Result := AText;
+  var Tokens := Tokenize(AText);
+  var At := 0;
+  while (At <= High(Tokens)) and not Tokens[At].IsWord('implementation') do
+    Inc(At);
+  while (At <= High(Tokens)) and not Tokens[At].IsWord('uses') do
+    Inc(At);
+  if At > High(Tokens) then
+    Exit;
+  { the entry, with the comma behind it; the last one with that before it, the only one with the clause }
+  var Clause := At;
+  var First := -1;
+  var Last := -1;
+  Inc(At);
+  while (At <= High(Tokens)) and not Tokens[At].IsWord(';') do
+  begin
+    if Tokens[At].Kind = tkDirective then
+      Exit;
+    var Start := At;
+    var Name := '';
+    while (At <= High(Tokens)) and not Tokens[At].IsWord(',') and not Tokens[At].IsWord(';') do
+    begin
+      if Tokens[At].Kind = tkDirective then
+        Exit;
+      Name := Name + Tokens[At].Text;
+      Inc(At);
+    end;
+    if SameText(Name, AUnit) then
+    begin
+      First := Start;
+      Last := At - 1;
+    end;
+    if (At <= High(Tokens)) and Tokens[At].IsWord(',') then
+      Inc(At);
+  end;
+  if (First < 0) or (At > High(Tokens)) then
+    Exit;
+  if Tokens[Last + 1].IsWord(',') then
+    Inc(Last)
+  else if First - 1 > Clause then
+    Dec(First)
+  else
+  begin
+    First := Clause;
+    Inc(Last);
+  end;
+  Result := Copy(AText, 1, Tokens[First].Offset) + Copy(AText, Tokens[Last].Offset + Length(Tokens[Last].Text) + 1, MaxInt);
 end;
 
 function EscapeWords(const AText: string): string;
@@ -1790,6 +1873,31 @@ begin
     if Into.IndexOf(Found) < 0 then
       Into.Add(Found);
   end;
+  { one that only the implementation uses, and the interface has its name: Delphi's Controls gave TImageList as well }
+  var Raised: TArray<string> := nil;
+  { conditions in that clause: it is not taken apart }
+  var IsPlainClause := True;
+  var Scan := FImplementation;
+  while (Scan < High(FTokens)) and not FTokens[Scan].IsWord('uses') do
+    Inc(Scan);
+  while (Scan < High(FTokens)) and not FTokens[Scan].IsWord(';') do
+  begin
+    IsPlainClause := IsPlainClause and (FTokens[Scan].Kind <> tkDirective);
+    Inc(Scan);
+  end;
+  for var I := 1 to FImplementation - 1 do
+  begin
+    if not IsPlainClause then
+      Break;
+    if (FTokens[I].Kind <> tkIdentifier) or FTokens[I - 1].IsWord('.') or (Names.IndexOf(FTokens[I].Lower) < 0) then
+      Continue;
+    var Found := FContext.UnitOf(FTokens[I].Text);
+    if (Found = '') or Among(Found, FUsesInterface + Raised) or not Among(Found, FUsesImplementation) then
+      Continue;
+    Raised := Raised + [Found];
+    if ForInterface.IndexOf(Found) < 0 then
+      ForInterface.Add(Found);
+  end;
   for var I := ForImplementation.Count - 1 downto 0 do
     if ForInterface.IndexOf(ForImplementation[I]) >= 0 then
       ForImplementation.Delete(I);
@@ -1846,6 +1954,25 @@ begin
       if Item.Line >= Lines[J] then
         Item.TargetLine := Item.Line + Moves[J];
     Notes[I] := Item;
+  end;
+  for var Name in Raised do
+  begin
+    var Less := WithoutUse(Result, Name);
+    { the lines behind it move up with what is out }
+    var Same := 1;
+    while (Same <= Length(Less)) and (Less[Same] = Result[Same]) do
+      Inc(Same);
+    var Line := Length(Copy(Result, 1, Same - 1).Split([#10]));
+    var Fewer := Length(Result.Split([#10])) - Length(Less.Split([#10]));
+    if Fewer > 0 then
+      for var I := 0 to Notes.Count - 1 do
+        if Notes[I].TargetLine > Line then
+        begin
+          var Item := Notes[I];
+          Dec(Item.TargetLine, Fewer);
+          Notes[I] := Item;
+        end;
+    Result := Less;
   end;
 end;
 

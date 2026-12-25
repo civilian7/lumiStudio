@@ -6108,8 +6108,39 @@ begin
 end;
 
 { the units of a project after its forms: read, asked about, written. AFacts: the forms by class }
+{ the library's units the project uses, and those they use }
+function LibraryInUse(AUnits, APrograms, ALibrary: TStrings): TStringList;
+begin
+  Result := TStringList.Create;
+  var Places := autofree TDictionary<string, string>.Create;
+  for var FileName in ALibrary do
+    Places.TryAdd(LowerCase(ChangeFileExt(ExtractFileName(FileName), '')), FileName);
+  { the project's own go before those; one that is there needs no second place }
+  for var FileName in AUnits do
+    Places.Remove(LowerCase(ChangeFileExt(ExtractFileName(FileName), '')));
+  for var FileName in APrograms do
+    Places.Remove(LowerCase(ChangeFileExt(ExtractFileName(FileName), '')));
+  var Sources := autofree TStringList.Create;
+  Sources.AddStrings(AUnits);
+  Sources.AddStrings(APrograms);
+  var Next := 0;
+  while Next < Sources.Count do
+  begin
+    for var Name in UsedUnits(ReadSourceText(Sources[Next], MigrateCodePage)) do
+    begin
+      var FileName: string;
+      if not Places.TryGetValue(Name, FileName) then
+        Continue;
+      Places.Remove(Name);
+      Result.Add(FileName);
+      Sources.Add(FileName);
+    end;
+    Inc(Next);
+  end;
+end;
+
 procedure MigrateUnits(const ASource, ATarget: string; ARules: TJsonObject; AResolver: TMigrateRules; AFacts: TDictionary<string, TFormFacts>;
-  AUnits, APrograms: TStrings; ALibrary: TStrings; ANotes: TList<TMigrateNote>; const AAdaptersUnit: string; ABringer: TLibraryBringer; out AWritten: Integer);
+  AUnits, APrograms: TStrings; ALibrary, AInUse: TStrings; ANotes: TList<TMigrateNote>; const AAdaptersUnit: string; ABringer: TLibraryBringer; out AWritten: Integer);
 begin
   AWritten := 0;
   var Context := autofree TUnitContext.Create;
@@ -6199,35 +6230,22 @@ begin
 
   var Migrations := autofree TObjectList<TUnitMigration>.Create(True);
   var Targets: TArray<string> := nil;
-  { the library's units the project uses, and those they use }
+  { the library's units in use go behind the project's }
   var Sources := autofree TStringList.Create;
   Sources.AddStrings(AUnits);
   if Assigned(ABringer) then
-  begin
-    var Places := autofree TDictionary<string, string>.Create;
-    for var FileName in ALibrary do
-      Places.TryAdd(LowerCase(ChangeFileExt(ExtractFileName(FileName), '')), FileName);
-    var Next := 0;
-    while Next < Sources.Count do
+    for var FileName in AInUse do
     begin
-      for var Name in UsedUnits(ReadSourceText(Sources[Next], MigrateCodePage)) do
-      begin
-        var FileName: string;
-        if ABringer.Units.ContainsKey(Name) or (Context.ProjectUnits.IndexOf(Name) >= 0) or not Places.TryGetValue(Name, FileName) then
-          Continue;
-        var Item := TBroughtUnit.Create;
-        Item.Name := ChangeFileExt(ExtractFileName(FileName), '');
-        Item.Source := FileName;
-        Item.Target := IncludeTrailingPathDelimiter(ATarget) + 'lib\' + ExtractFileName(FileName);
-        ABringer.Units.Add(Name, Item);
-        ABringer.Order.Add(Item);
-        Sources.Add(FileName);
-        if Folders.IndexOf(ExtractFilePath(FileName)) < 0 then
-          Folders.Add(ExtractFilePath(FileName));
-      end;
-      Inc(Next);
+      var Item := TBroughtUnit.Create;
+      Item.Name := ChangeFileExt(ExtractFileName(FileName), '');
+      Item.Source := FileName;
+      Item.Target := IncludeTrailingPathDelimiter(ATarget) + 'lib\' + ExtractFileName(FileName);
+      ABringer.Units.Add(LowerCase(Item.Name), Item);
+      ABringer.Order.Add(Item);
+      Sources.Add(FileName);
+      if Folders.IndexOf(ExtractFilePath(FileName)) < 0 then
+        Folders.Add(ExtractFilePath(FileName));
     end;
-  end;
   for var Index := 0 to Sources.Count - 1 do
   begin
     var FileName := Sources[Index];
@@ -6356,7 +6374,7 @@ begin
   for var Index := 0 to Migrations.Count - 1 do
   begin
     ForceDirectories(ExtractFilePath(Targets[Index]));
-    WriteUtf8(Targets[Index], DropModes(EscapeWords(Migrations[Index].Finish)));
+    WriteUtf8(Targets[Index], AsDelphi(DropModes(EscapeWords(Migrations[Index].Finish))));
     if Index < AUnits.Count then
     begin
       ANotes.AddRange(Migrations[Index].Notes);
@@ -6627,25 +6645,6 @@ begin
   if IsProject and not FileExists(Compiler) then
     raise Exception.Create('no compiler: ' + Compiler);
 
-  { every form is read first: a frame on a form is another file's class }
-  { their trees are not kept: thousands of forms with their pictures are gigabytes }
-  var Names: TArray<string> := nil;
-  var Components := autofree TObjectDictionary<string, TComponentCount>.Create([doOwnsValues]);
-  var Classes := autofree TStringList.Create;
-  Classes.CaseSensitive := False;
-  var Read: TArray<string> := nil;
-  for var FileName in Files do
-    try
-      var Root := autofree ReadDfm(FileName, MigrateCodePage);
-      Names := Names + [ComponentNames(Root)];
-      CountComponents(Root, FileName, Components);
-      Classes.Add(Root.TypeName);
-      Read := Read + [FileName];
-    except
-      on E: EDfmError do
-        AddDiag(FileName, 0, 0, 'error', 'LUMI0095', 'not read: ' + E.Message);
-    end;
-
   { the classes the project's units declare: a component of its own is what it descends from }
   var Declared := autofree TDictionary<string, string>.Create;
   var Units := autofree TStringList.Create;
@@ -6675,6 +6674,37 @@ begin
   for var I := LibraryUnits.Count - 1 downto 0 do
     if Units.IndexOf(LibraryUnits[I]) >= 0 then
       LibraryUnits.Delete(I);
+  { the forms of the library units that come along: beside their units in lib }
+  var Brought := autofree (if IsProject and MigrateAdapters then LibraryInUse(Units, Programs, LibraryUnits) else TStringList.Create);
+  var ProjectForms := Files.Count;
+  for var FileName in Brought do
+    if FileExists(ChangeFileExt(FileName, '.dfm')) then
+      Files.Add(ChangeFileExt(FileName, '.dfm'));
+
+  { every form is read first: a frame on a form is another file's class }
+  { their trees are not kept: thousands of forms with their pictures are gigabytes }
+  var Names: TArray<string> := nil;
+  var Components := autofree TObjectDictionary<string, TComponentCount>.Create([doOwnsValues]);
+  var Classes := autofree TStringList.Create;
+  Classes.CaseSensitive := False;
+  var Read: TArray<string> := nil;
+  for var Index := 0 to Files.Count - 1 do
+  begin
+    var FileName := Files[Index];
+    try
+      var Root := autofree ReadDfm(FileName, MigrateCodePage);
+      Names := Names + [ComponentNames(Root)];
+      CountComponents(Root, FileName, Components);
+      Classes.Add(Root.TypeName);
+      Read := Read + [FileName];
+    except
+      on E: EDfmError do
+        { the unit of a library's says so itself: it does not compile without its form }
+        if Index < ProjectForms then
+          AddDiag(FileName, 0, 0, 'error', 'LUMI0095', 'not read: ' + E.Message);
+    end;
+  end;
+
   { classes of Delphi's that the project has as units of its own from now on: with --adapters, when something names one,
     and neither the project nor a table has its own answer }
   var Own := Rules.A['own'];
@@ -6765,6 +6795,8 @@ begin
     if SameText(ExtractFileName(FileName), AdaptersUnit + '.pas') then
       Stand := 'MigratedAdapters';
   var Written: TArray<string> := nil;
+  { by the unit: what was written for a form of a library's }
+  var LibraryFiles := autofree TDictionary<string, TArray<string>>.Create;
   { the class each form comes from }
   var Ancestors: TArray<string> := nil;
   { the properties of its own base form each form keeps }
@@ -6779,8 +6811,9 @@ begin
       var Ancestor := if UnitText <> '' then AncestorIn(UnitText, Classes[I]) else '';
       var Root := autofree ReadDfm(Read[I], MigrateCodePage);
       Ancestors := Ancestors + [Ancestor];
-      var FormFile := IncludeTrailingPathDelimiter(Target) +
-        ChangeFileExt(ExtractRelativePath(IncludeTrailingPathDelimiter(Source), Read[I]), '.form');
+      var IsLibrary := Brought.IndexOf(UnitFile) >= 0;
+      var FormFile := IncludeTrailingPathDelimiter(Target) + (if IsLibrary then 'lib\' + ChangeFileExt(ExtractFileName(Read[I]), '.form') else
+        ChangeFileExt(ExtractRelativePath(IncludeTrailingPathDelimiter(Source), Read[I]), '.form'));
       ForceDirectories(ExtractFilePath(FormFile));
       var Migration := autofree TFormMigration.Create(Rules, Resolver, Classes);
       Migration.UnitText := UnitText;
@@ -6797,6 +6830,13 @@ begin
       WriteUtf8(FormFile, Migration.Convert(Root, Read[I], FormFile, Ancestor));
       for var Extracted in Migration.Files do
         TFile.WriteAllBytes(ExtractFilePath(FormFile) + Extracted.Name, Extracted.Data);
+      if IsLibrary then
+      begin
+        var Made: TArray<string> := [FormFile];
+        for var Extracted in Migration.Files do
+          Made := Made + [ExtractFilePath(FormFile) + Extracted.Name];
+        LibraryFiles.AddOrSetValue(LowerCase(UnitFile), Made);
+      end;
       Kept := Kept + [Migration.RootKept];
       Notes.AddRange(Migration.Notes);
       Written := Written + [FormFile];
@@ -6928,7 +6968,7 @@ begin
       All.AddStrings(Programs);
       for var Name in OwnUnits do
         WriteOwnUnit(Target, Name);
-      MigrateUnits(Source, Target, Rules, Resolver, Facts, All, Projects, LibraryUnits, Notes, Stand, Bringer, UnitCount);
+      MigrateUnits(Source, Target, Rules, Resolver, Facts, All, Projects, LibraryUnits, Brought, Notes, Stand, Bringer, UnitCount);
       MigrateProjects(Source, Target, Projects, (Resolver.Adapters.Classes.Count + Resolver.Adapters.Wanted.Count > 0) or (Length(OwnUnits) > 0), Assigned(Bringer) and (Bringer.Order.Count > 0), Notes);
     end;
 
@@ -6958,7 +6998,18 @@ begin
       BroughtCount := Bringer.Order.Count;
       for var Item in Bringer.Order do
         if Item.IsStandIn then
+        begin
           Inc(StoodIn);
+          { declarations have no form: neither its files nor what there is to do in it }
+          var Made: TArray<string>;
+          if not LibraryFiles.TryGetValue(LowerCase(Item.Source), Made) then
+            Continue;
+          for var FileName in Made do
+            TFile.Delete(FileName);
+          for var I := Notes.Count - 1 downto 0 do
+            if SameText(Notes[I].Source, ChangeFileExt(Item.Source, '.dfm')) then
+              Notes.Delete(I);
+        end;
       Bringer.Free;
     end;
     if IsProject then
