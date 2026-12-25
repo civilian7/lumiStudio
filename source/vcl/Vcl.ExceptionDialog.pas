@@ -893,7 +893,7 @@ begin
   if FFooter.BtnOK <> nil then
   begin
     FFooter.BtnOK.Default := True;
-    var LForm := GetParentForm(Self);
+    var LForm := Vcl.WinForms.GetParentForm(Self);
     if Assigned(LForm) then
     begin
       { 주의: Default 만으로는 모자란다 — Enter 는 기본 단추로 가지만 <b>스페이스</b>는 포커스가

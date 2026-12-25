@@ -708,6 +708,15 @@ sealed class Gen
     string Param(Parameter? p, Ty t, string unit, HashSet<string> used, string fallbackName, bool refs)
     {
         var name = ParamName(p.HasValue ? R.GetString(p.Value.Name) : fallbackName, used);
+        if (comSignature && p.HasValue && ComDelphiParams.TryGetValue(methodKey + R.GetString(p.Value.Name), out var delphi))
+        {
+            // "[out|var|const] [type]": no type is the metadata's own (a pointer's target), "untyped" none at all
+            var words = delphi.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var mode = words.Length > 0 && words[0] is "out" or "var" or "const" ? words[0] + " " : "";
+            var type = words.Length > (mode.Length > 0 ? 1 : 0) ? words[^1]
+                : mode.Length > 0 && mode != "const " && t is PtrTy target ? Pas(target.Elem, unit) : Pas(t, unit);
+            return type == "untyped" ? mode + name : mode + name + ": " + type;
+        }
         if (refs && t is PtrTy pt && p.HasValue)
         {
             var attrs = p.Value.GetCustomAttributes();
@@ -801,6 +810,28 @@ sealed class Gen
         "IDispatchEx.InvokeEx.pvarRes", "IDispatchEx.InvokeEx.pei",
     };
     string methodKey = "";
+
+    // COM method parameters Delphi declares its own way (Winapi.ActiveX: Longint where the SDK has an unsigned count,
+    // flag or effect, its own choice of out and var, an untyped buffer): the form written here, so that a class
+    // written for Delphi implements the interface as it stands - one form only in a vtable, and a second
+    // declaration of the interface would not pass where the first is asked for. A method's result and the other
+    // parameters stay the metadata's. "Interface.Method.parameter" -> "[out|var|const] [type]"
+    static readonly Dictionary<string, string> ComDelphiParams = new(StringComparer.Ordinal)
+    {
+        ["IDataObject.GetDataHere.pmedium"] = "out",
+        ["IDataObject.SetData.pmedium"] = "var",
+        ["IDataObject.EnumFormatEtc.dwDirection"] = "Longint",
+        ["IDataObject.DAdvise.advf"] = "Longint",
+        ["IDataObject.DAdvise.pAdvSink"] = "const",
+        ["IDataObject.DAdvise.pdwConnection"] = "out Longint",
+        ["IDataObject.DUnadvise.dwConnection"] = "Longint",
+        ["IDropSource.QueryContinueDrag.grfKeyState"] = "Longint",
+        ["IDropSource.GiveFeedback.dwEffect"] = "Longint",
+        ["IEnumFORMATETC.Next.celt"] = "Longint",
+        ["IEnumFORMATETC.Next.rgelt"] = "out untyped",
+        ["IEnumFORMATETC.Next.pceltFetched"] = "PLongint",
+        ["IEnumFORMATETC.Skip.celt"] = "Longint",
+    };
 
     // trailing parameters that C/C++ lets a caller leave out get a Pascal default:
     // [Optional] pointers and interfaces nil, the C++ value defaults above

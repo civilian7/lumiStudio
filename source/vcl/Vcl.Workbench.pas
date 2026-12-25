@@ -1375,7 +1375,7 @@ begin
     Exit;
   end;
 
-  var LForm := GetParentForm(Self);
+  var LForm := Vcl.WinForms.GetParentForm(Self);
   if LForm is TCustomForm then
   begin
     FCommands := TCustomForm(LForm).Commands;

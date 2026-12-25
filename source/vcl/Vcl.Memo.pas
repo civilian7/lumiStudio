@@ -283,6 +283,8 @@ type
     procedure LinesChanged;
     /// <summary>FOnChange 디스패치.</summary>
     procedure DoChange; virtual;
+    /// <summary>델파이의 <c>Change</c> — 글이 바뀌었다. OnChange 를 낸다. 옮겨 온 메모가 재정의한다.</summary>
+    procedure Change; virtual;
     /// <summary>스크롤 뷰포트 — 패딩 인셋 적용.</summary>
     function  ScrollViewportRect: TRect; override;
     /// <summary>스크롤바 영역 — 텍스트 패딩과 무관하게 테두리 안쪽 가장자리에 배치.</summary>
@@ -1340,6 +1342,11 @@ procedure TCustomMemo.DoChange;
 begin
   FModified := True;
 
+  Change;
+end;
+
+procedure TCustomMemo.Change;
+begin
   if Assigned(FOnChange) then
   begin
     FOnChange(Self);

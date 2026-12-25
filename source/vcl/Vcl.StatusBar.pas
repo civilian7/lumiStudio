@@ -149,6 +149,7 @@ type
     FDimmed: Boolean;
     FDropDown: Boolean;
     FFontColor: TColor;
+    FHotFontColor: TColor;
     FIconColor: TColor;
     FKind: TStatusPanelKind;
     FMinWidth: Integer;
@@ -331,6 +332,8 @@ type
 
     /// <summary>커스텀 폰트 색상. clNone이면 기본 테마색 사용.</summary>
     property FontColor: TColor read FFontColor write SetFontColor default clNone;
+    /// <summary>마우스가 올라와 있는 동안의 글자 색. <c>clNone</c>(기본)이면 평소 색 그대로다 — 누르면 무언가 여는 링크 패널이 쓴다.</summary>
+    property HotFontColor: TColor read FHotFontColor write FHotFontColor default clNone;
     /// <summary>아이콘 색. <c>clNone</c> 이면 상태바의 글자 색.</summary>
     property IconColor: TColor read FIconColor write SetIconColor default clNone;
 
@@ -779,6 +782,7 @@ begin
   FAutoWidth := False;
   FContentOffsetY := 0;
   FFontColor := clNone;
+  FHotFontColor := clNone;
   FIconColor := clNone;
   FMinWidth := 40;
   FPanelAlign := spaLeft;
@@ -1391,6 +1395,11 @@ begin
   if FFontColor <> clNone then
   begin
     LTextColor := FFontColor;
+  end;
+
+  if (FHotFontColor <> clNone) and (bisHot in State) then
+  begin
+    LTextColor := FHotFontColor;
   end;
 
   var LIconColor := if FIconColor <> clNone then FIconColor else LBaseColor;

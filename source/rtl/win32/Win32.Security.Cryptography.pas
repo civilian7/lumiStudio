@@ -18,8 +18,52 @@ type
   ALG_ID = Cardinal;
   CERT_QUERY_ENCODING_TYPE = Cardinal;
   HCERTSTORE = NativeUInt;
+  PCRL_INFO = ^CRL_INFO;
+  PCTL_INFO = ^CTL_INFO;
   PCERT_INFO = ^CERT_INFO;
+  PCRL_ENTRY = ^CRL_ENTRY;
+  PCTL_ENTRY = ^CTL_ENTRY;
+  PCTL_USAGE = ^CTL_USAGE;
+  PCRL_CONTEXT = ^CRL_CONTEXT;
+  PCTL_CONTEXT = ^CTL_CONTEXT;
+  PCERT_CONTEXT = ^CERT_CONTEXT;
   PCERT_EXTENSION = ^CERT_EXTENSION;
+  PCRYPT_ATTRIBUTE = ^CRYPT_ATTRIBUTE;
+  PCERT_SIMPLE_CHAIN = ^CERT_SIMPLE_CHAIN;
+  PCERT_CHAIN_CONTEXT = ^CERT_CHAIN_CONTEXT;
+  PCERT_CHAIN_ELEMENT = ^CERT_CHAIN_ELEMENT;
+  PCRYPT_INTEGER_BLOB = ^CRYPT_INTEGER_BLOB;
+  PPCERT_SIMPLE_CHAIN = ^PCERT_SIMPLE_CHAIN;
+  PPCERT_CHAIN_CONTEXT = ^PCERT_CHAIN_CONTEXT;
+  PPCERT_CHAIN_ELEMENT = ^PCERT_CHAIN_ELEMENT;
+  PCERT_REVOCATION_INFO = ^CERT_REVOCATION_INFO;
+  PCERT_TRUST_LIST_INFO = ^CERT_TRUST_LIST_INFO;
+  PCERT_REVOCATION_CRL_INFO = ^CERT_REVOCATION_CRL_INFO;
+  CERT_TRUST_STATUS = record
+    dwErrorStatus: Cardinal;
+    dwInfoStatus: Cardinal;
+  end;
+  CERT_CHAIN_CONTEXT = record
+    cbSize: Cardinal;
+    TrustStatus: CERT_TRUST_STATUS;
+    cChain: Cardinal;
+    rgpChain: PPCERT_SIMPLE_CHAIN;
+    cLowerQualityChainContext: Cardinal;
+    rgpLowerQualityChainContext: PPCERT_CHAIN_CONTEXT;
+    fHasRevocationFreshnessTime: BOOL;
+    dwRevocationFreshnessTime: Cardinal;
+    dwCreateFlags: Cardinal;
+    ChainId: TGUID;
+  end;
+  CERT_CHAIN_ELEMENT = record
+    cbSize: Cardinal;
+    pCertContext: PCERT_CONTEXT;
+    TrustStatus: CERT_TRUST_STATUS;
+    pRevocationInfo: PCERT_REVOCATION_INFO;
+    pIssuanceUsage: PCTL_USAGE;
+    pApplicationUsage: PCTL_USAGE;
+    pwszExtendedErrorInfo: PWSTR;
+  end;
   CERT_CONTEXT = record
     dwCertEncodingType: CERT_QUERY_ENCODING_TYPE;
     pbCertEncoded: PByte;
@@ -60,6 +104,97 @@ type
     SubjectPublicKeyInfo: CERT_PUBLIC_KEY_INFO;
     IssuerUniqueId: CRYPT_BIT_BLOB;
     SubjectUniqueId: CRYPT_BIT_BLOB;
+    cExtension: Cardinal;
+    rgExtension: PCERT_EXTENSION;
+  end;
+  CERT_REVOCATION_CRL_INFO = record
+    cbSize: Cardinal;
+    pBaseCrlContext: PCRL_CONTEXT;
+    pDeltaCrlContext: PCRL_CONTEXT;
+    pCrlEntry: PCRL_ENTRY;
+    fDeltaCrlEntry: BOOL;
+  end;
+  CERT_REVOCATION_INFO = record
+    cbSize: Cardinal;
+    dwRevocationResult: Cardinal;
+    pszRevocationOid: PSTR;
+    pvOidSpecificInfo: Pointer;
+    fHasFreshnessTime: BOOL;
+    dwFreshnessTime: Cardinal;
+    pCrlInfo: PCERT_REVOCATION_CRL_INFO;
+  end;
+  CERT_SIMPLE_CHAIN = record
+    cbSize: Cardinal;
+    TrustStatus: CERT_TRUST_STATUS;
+    cElement: Cardinal;
+    rgpElement: PPCERT_CHAIN_ELEMENT;
+    pTrustListInfo: PCERT_TRUST_LIST_INFO;
+    fHasRevocationFreshnessTime: BOOL;
+    dwRevocationFreshnessTime: Cardinal;
+  end;
+  CERT_TRUST_LIST_INFO = record
+    cbSize: Cardinal;
+    pCtlEntry: PCTL_ENTRY;
+    pCtlContext: PCTL_CONTEXT;
+  end;
+  CRL_CONTEXT = record
+    dwCertEncodingType: CERT_QUERY_ENCODING_TYPE;
+    pbCrlEncoded: PByte;
+    cbCrlEncoded: Cardinal;
+    pCrlInfo: PCRL_INFO;
+    hCertStore: HCERTSTORE;
+  end;
+  CRL_ENTRY = record
+    SerialNumber: CRYPT_INTEGER_BLOB;
+    RevocationDate: TFileTime;
+    cExtension: Cardinal;
+    rgExtension: PCERT_EXTENSION;
+  end;
+  CRL_INFO = record
+    dwVersion: Cardinal;
+    SignatureAlgorithm: CRYPT_ALGORITHM_IDENTIFIER;
+    Issuer: CRYPT_INTEGER_BLOB;
+    ThisUpdate: TFileTime;
+    NextUpdate: TFileTime;
+    cCRLEntry: Cardinal;
+    rgCRLEntry: PCRL_ENTRY;
+    cExtension: Cardinal;
+    rgExtension: PCERT_EXTENSION;
+  end;
+  CRYPT_ATTRIBUTE = record
+    pszObjId: PSTR;
+    cValue: Cardinal;
+    rgValue: PCRYPT_INTEGER_BLOB;
+  end;
+  CTL_CONTEXT = record
+    dwMsgAndCertEncodingType: Cardinal;
+    pbCtlEncoded: PByte;
+    cbCtlEncoded: Cardinal;
+    pCtlInfo: PCTL_INFO;
+    hCertStore: HCERTSTORE;
+    hCryptMsg: Pointer;
+    pbCtlContent: PByte;
+    cbCtlContent: Cardinal;
+  end;
+  CTL_ENTRY = record
+    SubjectIdentifier: CRYPT_INTEGER_BLOB;
+    cAttribute: Cardinal;
+    rgAttribute: PCRYPT_ATTRIBUTE;
+  end;
+  CTL_USAGE = record
+    cUsageIdentifier: Cardinal;
+    rgpszUsageIdentifier: PPSTR;
+  end;
+  CTL_INFO = record
+    dwVersion: Cardinal;
+    SubjectUsage: CTL_USAGE;
+    ListIdentifier: CRYPT_INTEGER_BLOB;
+    SequenceNumber: CRYPT_INTEGER_BLOB;
+    ThisUpdate: TFileTime;
+    NextUpdate: TFileTime;
+    SubjectAlgorithm: CRYPT_ALGORITHM_IDENTIFIER;
+    cCTLEntry: Cardinal;
+    rgCTLEntry: PCTL_ENTRY;
     cExtension: Cardinal;
     rgExtension: PCERT_EXTENSION;
   end;

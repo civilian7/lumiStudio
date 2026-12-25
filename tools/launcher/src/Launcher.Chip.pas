@@ -22,11 +22,12 @@ uses
   Vcl.ExtCtrls,
   Vcl.Direct2D,
   Vcl.ActionList,
-  Vcl.Bar;
+  Vcl.Bar,
+  Launcher.TitlePart;
 {$ENDREGION}
 
 type
-  TProgramChip = class(TCustomControl)
+  TProgramChip = class(TTitlePart)
   private
     FText: string;
     FNewVersion: string;
@@ -37,8 +38,6 @@ type
     FOwnMenu: TPopupMenu;
     FCommands: TArray<TBasicAction>;
     FUpdateAction: TContainedAction;
-    { the window whose title bar gives it the mouse (HookWindow) }
-    FHooked: HWND;
     procedure Blink(Sender: TObject);
     procedure SetNewVersion(const AValue: string);
     procedure SetMenu(AValue: TPopupMenu);
@@ -47,7 +46,6 @@ type
     procedure UpdateExecute(Sender: TObject);
     procedure ShowHintText;
     procedure FillCommands;
-    procedure HookWindow;
     procedure Place;
     procedure CMMouseEnter(var Message: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
@@ -71,8 +69,6 @@ type
     { once the window is there: tells what became of the last update, and with ACheck looks for a new version now
       and every hour (WatchForUpdate) }
     procedure Watch(ACheck: Boolean = True);
-    { whether the mouse at this place of the screen is over the chip }
-    function IsAt(AX, AY: Integer): Boolean;
     { '' none. It follows the launcher's answer by itself }
     property NewVersion: string read FNewVersion write SetNewVersion;
     { opened under the chip by a click; an application that fills it first does so in OnClick }
@@ -111,25 +107,14 @@ const
   ChevronRoom = 16;
   { of a TTitleBar: its icon and the space after it }
   IconRoom = 16 + 8;
-
-{ a title bar gives the mouse only to controls that take the focus, and anywhere else it moves the window. The chip
-  takes none, as the window's own buttons: over it the window is asked to answer as for its client area }
-function ChipHitTest(AWindow: HWND; AMessage: UINT; AWParam: WPARAM; ALParam: LPARAM; AId: UINT_PTR;
-  AChip: DWORD_PTR): LRESULT; stdcall;
-begin
-  Result := DefSubclassProc(AWindow, AMessage, AWParam, ALParam);
-  if (AMessage = WM_NCHITTEST) and (Result = HTCAPTION) and
-    TProgramChip(AChip).IsAt(SmallInt(LoWord(ALParam)), SmallInt(HiWord(ALParam))) then
-    Result := HTCLIENT;
-end;
+  { among what applications put before the buttons of a shell's window: the first, and so the leftmost }
+  ChipOrder = 0;
 
 constructor TProgramChip.Create(AOwner: TComponent);
 begin
   inherited;
   Height := 24;
   Cursor := crHandPoint;
-  { as the window's own buttons }
-  TabStop := False;
   ShowHint := True;
   FTimer := TTimer.Create(Self);
   FTimer.Enabled := False;
@@ -142,8 +127,6 @@ end;
 destructor TProgramChip.Destroy;
 begin
   ForgetUpdateListener(UpdateChanged);
-  if FHooked <> 0 then
-    RemoveWindowSubclass(FHooked, @ChipHitTest, UINT_PTR(Self));
   inherited;
 end;
 
@@ -164,7 +147,7 @@ end;
 procedure TProgramChip.PlaceOn(ABar: TControl);
 begin
   if ABar is TCaptionBar then
-    TCaptionBar(ABar).AddSideControl(Self)
+    TCaptionBar(ABar).AddSideControl(Self, ChipOrder)
   else
     Parent := ABar;
   if FText = '' then
@@ -306,27 +289,6 @@ begin
     begin
       WatchForUpdate(ACheck);
     end);
-end;
-
-function TProgramChip.IsAt(AX, AY: Integer): Boolean;
-begin
-  if not Visible or (Parent = nil) then
-    Exit(False);
-  var Spot := ScreenToClient(Point(AX, AY));
-  Result := (Spot.X >= 0) and (Spot.Y >= 0) and (Spot.X < Width) and (Spot.Y < Height);
-end;
-
-procedure TProgramChip.HookWindow;
-begin
-  var Form := GetParentForm(Self);
-  var Window: HWND := if Form = nil then 0 else Form.Handle;
-  if Window = FHooked then
-    Exit;
-  if FHooked <> 0 then
-    RemoveWindowSubclass(FHooked, @ChipHitTest, UINT_PTR(Self));
-  FHooked := Window;
-  if Window <> 0 then
-    SetWindowSubclass(Window, @ChipHitTest, UINT_PTR(Self), DWORD_PTR(Self));
 end;
 
 procedure TProgramChip.Blink(Sender: TObject);

@@ -162,6 +162,7 @@ type
     FOnChange: TNotifyEvent;
     procedure SetItems(const AValue: TImageCollection);
     function  IsItemsStored: Boolean;
+    procedure SetSquareSize(AValue: Integer);
   protected
     /// <summary>Items 변경 시 OnChange 및 등록된 모든 리스너를 호출합니다.</summary>
     procedure DoChange; virtual;
@@ -188,6 +189,17 @@ type
     procedure Draw(AD2D: TD2DCanvas; AIndex, AX, AY: Integer); overload;
     /// <summary>크기·색을 지정해 그립니다. PathData 항목만 색이 적용됩니다(풀 SVG 는 원본색).</summary>
     procedure Draw(AD2D: TD2DCanvas; AIndex, AX, AY, ASize: Integer; AColor: TColor; AAlpha: Single = 1.0); overload;
+    /// <summary>델파이 모양 — GDI 캔버스의 (X, Y) 에 기본 Size·Color 로 그립니다.</summary>
+    /// <remarks>
+    ///   아이콘의 투명도를 살려 얹는다(알파 블렌드). <paramref name="Enabled"/> 가 False 면 흐리게 그린다.
+    ///   인덱스가 범위 밖이면 아무것도 그리지 않는다.
+    /// </remarks>
+    procedure Draw(Canvas: Vcl.Graphics.TCanvas; X, Y, Index: Integer; Enabled: Boolean = True); overload;
+    /// <summary>델파이의 Width — <see cref="Size"/> 와 같은 값이다(아이콘은 정사각형).</summary>
+    /// <remarks>주의: Width 와 Height 는 <b>한 값</b>이라, 한쪽을 바꾸면 다른 쪽도 바뀐다.</remarks>
+    property Width: Integer read FSize write SetSquareSize;
+    /// <summary>델파이의 Height — <see cref="Size"/> 와 같은 값이다(아이콘은 정사각형).</summary>
+    property Height: Integer read FSize write SetSquareSize;
   published
     /// <summary>이미지 항목 목록.</summary>
     property Items: TImageCollection read FItems write SetItems stored IsItemsStored;
@@ -542,6 +554,67 @@ end;
 procedure TImageList.SetItems(const AValue: TImageCollection);
 begin
   FItems.Assign(AValue);
+end;
+
+type
+  TCanvasAccess = class(Vcl.Graphics.TCanvas);
+
+procedure TImageList.SetSquareSize(AValue: Integer);
+begin
+  if (AValue > 0) and (AValue <> FSize) then
+  begin
+    FSize := AValue;
+    DoChange;
+  end;
+end;
+
+procedure TImageList.Draw(Canvas: Vcl.Graphics.TCanvas; X, Y, Index: Integer; Enabled: Boolean);
+const
+  DisabledAlpha = 102;  { 40 % }
+begin
+  var LIcon := GetIcon(Index);
+  var LPixels: TArray<Cardinal>;
+  if (LIcon = nil) or (Canvas = nil) or not LIcon.RenderBuffer(FSize, FColor, LPixels) or
+    (Length(LPixels) < FSize * FSize) then
+  begin
+    Exit;
+  end;
+
+  { 화소는 미리 곱한 BGRA, 위에서 아래로 — 같은 모양의 DIB 에 옮겨 알파 블렌드한다. }
+  var LInfo := Default(TBitmapInfo);
+  LInfo.bmiHeader.biSize := SizeOf(LInfo.bmiHeader);
+  LInfo.bmiHeader.biWidth := FSize;
+  LInfo.bmiHeader.biHeight := -FSize;
+  LInfo.bmiHeader.biPlanes := 1;
+  LInfo.bmiHeader.biBitCount := 32;
+  LInfo.bmiHeader.biCompression := BI_RGB;
+
+  var LBits: Pointer := nil;
+  var LSection := CreateDIBSection(0, LInfo, DIB_RGB_COLORS, LBits, 0, 0);
+  if (LSection = 0) or (LBits = nil) then
+  begin
+    Exit;
+  end;
+
+  var LMemory := CreateCompatibleDC(0);
+  try
+    Move(LPixels[0], LBits^, FSize * FSize * SizeOf(Cardinal));
+    var LPrevious := SelectObject(LMemory, LSection);
+
+    var LBlend: TBlendFunction;
+    LBlend.BlendOp := AC_SRC_OVER;
+    LBlend.BlendFlags := 0;
+    LBlend.SourceConstantAlpha := if Enabled then 255 else DisabledAlpha;
+    LBlend.AlphaFormat := AC_SRC_ALPHA;
+    GdiAlphaBlend(Canvas.Handle, X, Y, FSize, FSize, LMemory, 0, 0, FSize, FSize, LBlend);
+
+    SelectObject(LMemory, LPrevious);
+  finally
+    DeleteDC(LMemory);
+    DeleteObject(LSection);
+  end;
+
+  TCanvasAccess(Canvas).Changed;
 end;
 
 procedure TImageList.Draw(AD2D: TD2DCanvas; AIndex, AX, AY: Integer);

@@ -28,11 +28,11 @@ type
   { the drag goes on while the left button is down; Esc cancels; the shell's cursors }
   TFileDropSource = class(TInterfacedObject, IDropSource)
   public
-    function QueryContinueDrag(fEscapePressed: BOOL; grfKeyState: MODIFIERKEYS_FLAGS): HRESULT; stdcall;
-    function GiveFeedback(dwEffect: DROPEFFECT): HRESULT; stdcall;
+    function QueryContinueDrag(fEscapePressed: BOOL; grfKeyState: Longint): HRESULT; stdcall;
+    function GiveFeedback(dwEffect: Longint): HRESULT; stdcall;
   end;
 
-function TFileDropSource.QueryContinueDrag(fEscapePressed: BOOL; grfKeyState: MODIFIERKEYS_FLAGS): HRESULT;
+function TFileDropSource.QueryContinueDrag(fEscapePressed: BOOL; grfKeyState: Longint): HRESULT;
 begin
   if fEscapePressed then
     Result := DRAGDROP_S_CANCEL
@@ -42,7 +42,7 @@ begin
     Result := S_OK;
 end;
 
-function TFileDropSource.GiveFeedback(dwEffect: DROPEFFECT): HRESULT;
+function TFileDropSource.GiveFeedback(dwEffect: Longint): HRESULT;
 begin
   Result := DRAGDROP_S_USEDEFAULTCURSORS;
 end;

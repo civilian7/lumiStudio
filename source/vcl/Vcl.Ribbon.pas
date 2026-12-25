@@ -2711,7 +2711,7 @@ begin
     Exit;
   end;
 
-  var LForm := TObject(GetParentForm(Self));
+  var LForm := TObject(Vcl.WinForms.GetParentForm(Self));
   if LForm is TFramelessForm then
   begin
     Result := TFramelessForm(LForm);

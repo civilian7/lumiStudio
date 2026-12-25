@@ -392,7 +392,7 @@ begin
     Exit(LMeasured);
   end;
 
-  var LForm := GetParentForm(Self);
+  var LForm := Vcl.WinForms.GetParentForm(Self);
   if not (LForm is TDialog) then
   begin
     Exit;
@@ -465,7 +465,7 @@ var
 begin
   Result := -1;
 
-  var LForm := GetParentForm(Self);
+  var LForm := Vcl.WinForms.GetParentForm(Self);
   if not Assigned(LForm) then
   begin
     Exit;
@@ -782,7 +782,7 @@ begin
   { 그립 → 부모 폼의 우하단 크기 조절. 상태바(TStatusBar)와 같은 길 — 캡처를 놓고 시스템 명령으로 넘긴다. }
   if (Button = mbLeft) and IsInGripArea(X, Y) then
   begin
-    var LForm := GetParentForm(Self);
+    var LForm := Vcl.WinForms.GetParentForm(Self);
     if Assigned(LForm) and (LForm.WindowState = wsNormal) then
     begin
       ReleaseCapture;
@@ -1034,7 +1034,7 @@ begin
        포커스가 있는 단추를 누른다. 첫 포커스가 「예」면 「기본은 아니오」라고 정해 두고도
        스페이스 한 번에 예가 눌린다.
     }
-    var LForm := GetParentForm(Self);
+    var LForm := Vcl.WinForms.GetParentForm(Self);
     if Assigned(LForm) then
     begin
       LForm.ActiveControl := FBtnNo;

@@ -24790,8 +24790,8 @@ type
   end;
   IDropSource = interface(IUnknown)
     ['{00000121-0000-0000-C000-000000000046}']
-    function QueryContinueDrag(fEscapePressed: BOOL; grfKeyState: MODIFIERKEYS_FLAGS): HRESULT; stdcall; overload;
-    function GiveFeedback(dwEffect: DROPEFFECT): HRESULT; stdcall; overload;
+    function QueryContinueDrag(fEscapePressed: BOOL; grfKeyState: Longint): HRESULT; stdcall; overload;
+    function GiveFeedback(dwEffect: Longint): HRESULT; stdcall; overload;
   end;
   IDropSourceNotify = interface(IUnknown)
     ['{0000012B-0000-0000-C000-000000000046}']
@@ -25606,13 +25606,13 @@ type
   IDataObject = interface(IUnknown)
     ['{0000010E-0000-0000-C000-000000000046}']
     function GetData(constref pformatetcIn: FORMATETC; out pmedium: STGMEDIUM): HRESULT; stdcall; overload;
-    function GetDataHere(constref pformatetc: FORMATETC; var pmedium: STGMEDIUM): HRESULT; stdcall; overload;
+    function GetDataHere(constref pformatetc: FORMATETC; out pmedium: STGMEDIUM): HRESULT; stdcall; overload;
     function QueryGetData(constref pformatetc: FORMATETC): HRESULT; stdcall; overload;
     function GetCanonicalFormatEtc(constref pformatectIn: FORMATETC; out pformatetcOut: FORMATETC): HRESULT; stdcall; overload;
-    function SetData(constref pformatetc: FORMATETC; constref pmedium: STGMEDIUM; fRelease: BOOL): HRESULT; stdcall; overload;
-    function EnumFormatEtc(dwDirection: Cardinal; out ppenumFormatEtc: IEnumFORMATETC): HRESULT; stdcall; overload;
-    function DAdvise(constref pformatetc: FORMATETC; aAdvf: Cardinal; pAdvSink: IAdviseSink; out pdwConnection: Cardinal): HRESULT; stdcall; overload;
-    function DUnadvise(dwConnection: Cardinal): HRESULT; stdcall; overload;
+    function SetData(constref pformatetc: FORMATETC; var pmedium: STGMEDIUM; fRelease: BOOL): HRESULT; stdcall; overload;
+    function EnumFormatEtc(dwDirection: Longint; out ppenumFormatEtc: IEnumFORMATETC): HRESULT; stdcall; overload;
+    function DAdvise(constref pformatetc: FORMATETC; aAdvf: Longint; const pAdvSink: IAdviseSink; out pdwConnection: Longint): HRESULT; stdcall; overload;
+    function DUnadvise(dwConnection: Longint): HRESULT; stdcall; overload;
     function EnumDAdvise(out ppenumAdvise: IEnumSTATDATA): HRESULT; stdcall; overload;
   end;
   IEnumCATEGORYINFO = interface(IUnknown)
@@ -25646,8 +25646,8 @@ type
   end;
   IEnumFORMATETC = interface(IUnknown)
     ['{00000103-0000-0000-C000-000000000046}']
-    function Next(celt: Cardinal; rgelt: PFORMATETC; pceltFetched: PCardinal = nil): HRESULT; stdcall; overload;
-    function Skip(celt: Cardinal): HRESULT; stdcall; overload;
+    function Next(celt: Longint; out rgelt; pceltFetched: PLongint = nil): HRESULT; stdcall; overload;
+    function Skip(celt: Longint): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppenum: IEnumFORMATETC): HRESULT; stdcall; overload;
   end;

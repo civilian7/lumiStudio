@@ -22,8 +22,8 @@ struct MySQLDB {
     std::string  connUser;
     std::string  connPass;
     std::string  connDb;
-    int          connFlags = 0;
-    std::string  connSslCa;            /* sslca=<PEM>: 서버 인증서를 이 CA 로 검증 */
+    int          connTlsMode = 0;     /* LumiMysql_TLS_* (ResolveTlsMode) */
+    std::string  connSslCa;            /* sslca=<PEM>: 서버 인증서를 이 CA 로 검증(verify-full) */
 
     std::wstring host;
     int          port;
@@ -35,6 +35,7 @@ struct MySQLDB {
     std::wstring lastSqlState;   /* mysql_sqlstate / mysql_stmt_sqlstate (5자 ANSI) */
 
     std::wstring serverVersion;
+    std::wstring sslCipher;      /* 주 연결의 TLS 암호 이름. 비면 암호화되지 않은 연결 */
 
     int64_t      lastAffectedRows = 0;  /* LumiMysql_Execute 가 drain 전에 캡처 (mysql_next_result 가 -1 로 리셋하는 버그 회피) */
     bool         inTransaction = false; /* LumiMysql_Begin/Commit/Rollback 가 추적 — IsAutoCommit 용 */
@@ -108,6 +109,10 @@ struct URIParams {
 };
 
 bool ParseURI(const wchar_t* AURI, URIParams& AOut);
+
+/* ---- TLS (lumimysql.cpp) ---- */
+
+bool ResolveTlsMode(const std::map<std::string, std::string>& AOptions, int& AMode, std::string& AError);
 
 /* ---- Metadata functions (lumimysql_meta.cpp) ---- */
 

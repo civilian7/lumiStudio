@@ -285,9 +285,16 @@ type
     FShowIcon: Boolean;
     FIcon: TPicture;
     FIconDpi: Cardinal;
+    { what the application stands before the window's buttons (AddSideControl), the last nearest to them, and the
+      order value of each }
+    FSideControls: TList<TControl>;
+    FSideOrders: TList<Integer>;
+    { where they begin: the caption ends before it. The left of the window's buttons without any }
+    FContentRight: Single;
   protected
     procedure Paint(ACanvas: TCanvas); override;
     procedure LayoutChildren; override;
+    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     { the program's icon (MAINICON) at the bar's start, as Windows' title bars have it: where the caption starts }
     function PaintIcon(ACanvas: TCanvas): Single;
   public
@@ -304,6 +311,17 @@ type
       HTMAXBUTTON, HTCLOSE }
     function HitTest(X, Y: Single): LRESULT;
     function Button(AKind: TCaptionButtonKind): TCaptionButton;
+    { stands a control of the application (the buttons of the language and the theme) before the window's buttons,
+      at its own size and in the middle of the bar's height; the bar keeps it there, and the caption ends before it.
+      One that is not visible takes no room. When the bar is too narrow for the caption's start and them, they are
+      all put outside it and come back when it is wider. AOrder: among several the larger stands nearer to the
+      window's buttons, equal ones as they were added. After its width was changed call SideControlChanged: the
+      bar does not hear of it (it does of Visible) }
+    procedure AddSideControl(AControl: TControl; AOrder: Integer = 0);
+    procedure SideControlChanged;
+    { where the caption has to end (DIP, bar coordinates): the left of the side controls, or of the window's
+      buttons }
+    function ContentRight: Single;
   end;
 
   { A button placed on a title bar (a search, a tool, a menu of the application's own): a caption, pressed with the
@@ -2324,6 +2342,12 @@ begin
   Result := FButtons[AKind];
 end;
 
+const
+  { between a side control and what is right of it }
+  SideControlGap = 6;
+  { what the caption's start keeps of the bar when side controls ask for room }
+  SideControlMinLeft = 80;
+
 procedure TTitleBar.LayoutChildren;
 var
   K: TCaptionButtonKind;
@@ -2343,6 +2367,82 @@ begin
     X := X - FButtons[K].Width;
     FButtons[K].SetBounds(X, 0, FButtons[K].Width, Height);
   end;
+  FContentRight := X;
+  if (FSideControls = nil) or (FSideControls.Count = 0) then
+    Exit;
+
+  { the application's controls before them, the last nearest }
+  var Room: Single := 0;
+  for var I := 0 to FSideControls.Count - 1 do
+    if FSideControls[I].Visible then
+      Room := Room + FSideControls[I].Width + SideControlGap;
+  var Fits := X - Room >= SideControlMinLeft;
+  for var I := FSideControls.Count - 1 downto 0 do
+  begin
+    var Side := FSideControls[I];
+    if not Side.Visible then
+      Continue;
+    if Fits then
+    begin
+      X := X - Side.Width - SideControlGap;
+      Side.SetBounds(X, (Height - Side.Height) / 2, Side.Width, Side.Height);
+    end
+    else
+      { no room: outside, at its size (for when it comes back) }
+      Side.SetBounds(-Side.Width - 1, (Height - Side.Height) / 2, Side.Width, Side.Height);
+  end;
+  if Fits then
+    FContentRight := X;
+end;
+
+procedure TTitleBar.AddSideControl(AControl: TControl; AOrder: Integer);
+begin
+  if AControl = nil then
+    Exit;
+  if FSideControls = nil then
+  begin
+    FSideControls := TList<TControl>.Create;
+    FSideOrders := TList<Integer>.Create;
+  end;
+  if FSideControls.Contains(AControl) then
+    Exit;
+  { the application's form owns it as a rule, and may free it before the bar }
+  AControl.FreeNotification(Self);
+  AControl.Parent := Self;
+  { before the first of a larger order: equal ones stay as they were added }
+  var Place := FSideControls.Count;
+  for var I := 0 to FSideOrders.Count - 1 do
+    if FSideOrders[I] > AOrder then
+    begin
+      Place := I;
+      Break;
+    end;
+  FSideControls.Insert(Place, AControl);
+  FSideOrders.Insert(Place, AOrder);
+  SideControlChanged;
+end;
+
+procedure TTitleBar.SideControlChanged;
+begin
+  LayoutChildren;
+  Invalidate;
+end;
+
+function TTitleBar.ContentRight: Single;
+begin
+  Result := FContentRight;
+end;
+
+procedure TTitleBar.Notification(AComponent: TComponent; AOperation: TOperation);
+begin
+  inherited;
+  if (AOperation <> opRemove) or (FSideControls = nil) or not (AComponent is TControl) then
+    Exit;
+  var Place := FSideControls.IndexOf(TControl(AComponent));
+  if Place < 0 then
+    Exit;
+  FSideControls.Delete(Place);
+  FSideOrders.Delete(Place);
 end;
 
 const
@@ -2350,6 +2450,8 @@ const
 
 destructor TTitleBar.Destroy;
 begin
+  FreeAndNil(FSideControls);
+  FreeAndNil(FSideOrders);
   FIcon.Free;
   inherited;
 end;
@@ -2406,7 +2508,8 @@ begin
     Exit;
   var CaptionLeft := PaintIcon(ACanvas);
   C := ComputedStyle('caption');
-  W := Width - 3 * CaptionButtonWidth - CaptionLeft - C.Padding;
+  { before the window's buttons that are there, and what the application put before them }
+  W := ContentRight - CaptionLeft - C.Padding;
   if W > 0 then
     ACanvas.DrawText(F.Caption, CaptionLeft, 0, W, Height, C);
 end;

@@ -41,6 +41,7 @@ namespace to get the methods.
 | `const GUID*` | `constref TGUID`: pass an interface name (`ID2D1Factory`) |
 | COM method returning a structure | leading `out` parameter (MSVC member-function ABI) |
 | interface methods | `overload` (a derived interface never hides a base method) |
+| COM methods Delphi declares its own way (`IDataObject`, `IDropSource`, `IEnumFORMATETC`) | Delphi's parameter forms (`Longint`, its `out` / `var`, an untyped buffer): `ComDelphiParams` in `Program.cs`, so a class written for Delphi implements the interface |
 | unions | variant records |
 | `DECLSPEC_ALIGN` | not in the metadata: `align` in `win32gen.json` (e.g. `SLIST_ENTRY`) |
 | interfaces inside a union (`VARIANT`, `PROPVARIANT`) | `Pointer` (FPC allows no reference-counted field in a variant record; Delphi's `TVarData` does the same) |

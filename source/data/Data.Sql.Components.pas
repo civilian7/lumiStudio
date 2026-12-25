@@ -372,7 +372,7 @@ type
     /// <summary>여는 DBMS.</summary>
     property Driver: TDatabaseDriver read FDriver write FDriver default dbSQLite;
     /// <summary>
-    ///   드라이버에 넘길 그 밖의 설정, 한 줄에 <c>이름=값</c>. 예: PostgreSQL <c>sslmode=require</c>,
+    ///   드라이버에 넘길 그 밖의 설정, 한 줄에 <c>이름=값</c>. 예: PostgreSQL·MySQL <c>sslmode=require</c>,
     ///   SQL Server·ODBC <c>driver=ODBC Driver 18 for SQL Server</c>·<c>trusted_connection=yes</c>.
     /// </summary>
     property Params: TStrings read FParams write SetParams;

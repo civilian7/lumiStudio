@@ -240,6 +240,17 @@ run = subprocess.run([str(TEST_OUT / 'dbredact' / 'DbRedactTest.exe')], capture_
 db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
 check(run.returncode == 0 and len(db_lines) >= 80 and all(line.startswith('ok ') for line in db_lines),
       'dbredact: a failed connection does not name the password', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
+# 2e'''-a3. the MySQL driver's TLS settings (sslmode, ssl, sslverify, sslca) against stand-in servers the test runs
+#       itself, with and without CLIENT_SSL: where TLS is required and the server has none, nothing is sent; an
+#       unencrypted connection nobody asked for is a warning in the log, once for a server
+code, result = lumi('build', ROOT / 'tests' / 'dbtls')
+check(code == 0 and result.get('ok'), 'dbtls: the MySQL TLS test builds',
+      str([d['message'] for d in result.get('diagnostics', [])]))
+run = subprocess.run([str(TEST_OUT / 'dbtls' / 'DbTlsTest.exe')], capture_output=True, timeout=300,
+                     creationflags=FLAGS, env=db_env)
+db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
+check(run.returncode == 0 and len(db_lines) >= 96 and all(line.startswith('ok ') for line in db_lines),
+      'dbtls: TLS required and a server without it: no login is sent', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
 # 2e'''-b. lumi sqlmapper: the 2-way .sql files of a folder as the mapper XML (namespace = folder, id = file)
 sql_xml = TEST_OUT / 'shop.mapper.xml'
 run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'sqlmapper', str(ROOT / 'tests' / 'dbsql' / 'sql' / 'shop'), str(sql_xml)],
@@ -779,7 +790,7 @@ check(imported.returncode == 0 and made.get('main') == 'Sample.dpr' and made.get
 # ("TDictionary<K, V> = class(TOpenAddressingLP<K, V>);") does not swallow the names after it
 index_text = (ROOT / 'lib' / 'win64' / 'symbols.txt').read_text(encoding='utf-8')
 check('TSTRINGLIST	Classes' in index_text and 'TDICTIONARY	Generics.Collections' in index_text and
-      'EXCEPTION	SysUtils' in index_text and 'ABSTRACT	' not in index_text,
+      'EXCEPTION	SysUtils' in index_text and not any(line.startswith('ABSTRACT\t') for line in index_text.splitlines()),
       'symbol index: the RTL units', '')
 # a class in a class ("TEnumerator = class" in TBaseParams): the outer one's members after it are not the unit's names
 check('THTTPURLPARAMS\tNet.HttpParams' in index_text and 'TSESSIONS\tNet.HttpParams' in index_text and

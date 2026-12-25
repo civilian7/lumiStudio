@@ -35,6 +35,13 @@ resourcestring
   SUpdateNotApplied = '%s 업데이트를 적용하지 못했습니다.';
   SProgramChipMenu = '메뉴';
   SProgramChipNewVersion = '새 버전: v%s';
+  STitleLanguage = '언어';
+  STitleTheme = '테마';
+  STitleFollowWindows = 'Windows 설정에 따름';
+  STitleThemeLight = '밝게';
+  STitleThemeDark = '어둡게';
+  SSponsor = '후원';
+  SSponsorHint = '이 프로그램이 도움이 되었다면 후원으로 응원해 주세요 — GitHub Sponsors 를 엽니다';
 
 implementation
 
@@ -46,7 +53,7 @@ uses
 {$embedstr LauncherEnglish 'Launcher.Texts.en.lang'}
 
 var
-  LauncherTexts: array[0..27] of TResStringItem;
+  LauncherTexts: array[0..34] of TResStringItem;
 
 initialization
   LauncherTexts[0].Res := @SLauncherDownloading; LauncherTexts[0].Name := 'SLauncherDownloading';
@@ -77,6 +84,13 @@ initialization
   LauncherTexts[25].Res := @SUpdateNotApplied; LauncherTexts[25].Name := 'SUpdateNotApplied';
   LauncherTexts[26].Res := @SProgramChipMenu; LauncherTexts[26].Name := 'SProgramChipMenu';
   LauncherTexts[27].Res := @SProgramChipNewVersion; LauncherTexts[27].Name := 'SProgramChipNewVersion';
+  LauncherTexts[28].Res := @STitleLanguage; LauncherTexts[28].Name := 'STitleLanguage';
+  LauncherTexts[29].Res := @STitleTheme; LauncherTexts[29].Name := 'STitleTheme';
+  LauncherTexts[30].Res := @STitleFollowWindows; LauncherTexts[30].Name := 'STitleFollowWindows';
+  LauncherTexts[31].Res := @STitleThemeLight; LauncherTexts[31].Name := 'STitleThemeLight';
+  LauncherTexts[32].Res := @STitleThemeDark; LauncherTexts[32].Name := 'STitleThemeDark';
+  LauncherTexts[33].Res := @SSponsor; LauncherTexts[33].Name := 'SSponsor';
+  LauncherTexts[34].Res := @SSponsorHint; LauncherTexts[34].Name := 'SSponsorHint';
   RegisterLangStrings('Launcher.Texts', LauncherTexts);
   RegisterLangText('en', LauncherEnglish);
 

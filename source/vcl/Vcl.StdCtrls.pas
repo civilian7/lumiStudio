@@ -25,7 +25,6 @@ const
   ecLowerCase = System.UITypes.ecLowerCase;
 type
   TTextLayout = (tlTop, tlCenter, tlBottom);
-  TComboBoxStyle = (csDropDown, csSimple, csDropDownList, csOwnerDrawFixed, csOwnerDrawVariable);
   TListBoxStyle = (lbStandard, lbOwnerDrawFixed, lbOwnerDrawVariable, lbVirtual, lbVirtualOwnerDraw);
   TButtonStyle = (bsPushButton, bsCommandLink, bsSplitButton);
 

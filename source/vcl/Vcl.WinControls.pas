@@ -401,6 +401,15 @@ type
     procedure SetHelpContext(AValue: THelpContext);
     property HelpKeyword: string read GetHelpKeyword write SetHelpKeyword;
     property HelpContext: THelpContext read GetHelpContext write SetHelpContext;
+    { Delphi's flag: what an SC control or form keeps. Nothing draws from it - Direct2D composes every control off
+      screen - so the platform's own controls, which keep none, answer True and ignore a new value. }
+    function GetDoubleBuffered: Boolean;
+    procedure SetDoubleBuffered(AValue: Boolean);
+    property DoubleBuffered: Boolean read GetDoubleBuffered write SetDoubleBuffered;
+    { Delphi's: the message to each child control in turn, until one answers (Result <> 0) }
+    procedure Broadcast(var Message);
+    { Delphi's: the window of the outermost parent (the form's) }
+    function GetTopParentHandle: HWND;
     { VCL: the character message to the control's OnKeyPress (a form's too) }
     function DoKeyPress(var Message: TWMKey): Boolean;
     { an SC control's message entry (nil on the platform's controls) }
@@ -463,6 +472,43 @@ type
   TStartDockEvent = procedure(Sender: TObject; var DragObject: TDragDockObject) of object;
   TUnDockEvent = procedure(Sender: TObject; Client: Vcl.Base.Controls.TControl; NewTarget: Vcl.Base.Controls.TControl;
     var Allow: Boolean) of object;
+  { Delphi's docking messages. Nothing docks here, so nothing sends them: the records are for a ported control's
+    handlers to compile (they never run). }
+  TCMDockClient = record
+    Msg: Cardinal;
+    MsgFiller: TDWordFiller;
+    DockSource: TDragDockObject;
+    SmallMousePos: TSmallPoint;
+    MousePosFiller: TDWordFiller;
+    Result: LRESULT;
+  end;
+  TCMUnDockClient = record
+    Msg: Cardinal;
+    MsgFiller: TDWordFiller;
+    NewTarget: Vcl.Base.Controls.TControl;
+    Client: Vcl.Base.Controls.TControl;
+    Result: LRESULT;
+  end;
+  TCMFloat = record
+    Msg: Cardinal;
+    MsgFiller: TDWordFiller;
+    Reserved: WPARAM;
+    DockSource: TDragDockObject;
+    Result: LRESULT;
+  end;
+  TDockNotifyRec = record
+    ClientMsg: Cardinal;
+    MsgWParam: WPARAM;
+    MsgLParam: LPARAM;
+  end;
+  PDockNotifyRec = ^TDockNotifyRec;
+  TCMDockNotification = record
+    Msg: Cardinal;
+    MsgFiller: TDWordFiller;
+    Client: Vcl.Base.Controls.TControl;
+    NotifyRec: PDockNotifyRec;
+    Result: LRESULT;
+  end;
   TCanResizeEvent = procedure(Sender: TObject; var NewWidth, NewHeight: Integer; var Resize: Boolean) of object;
   TConstrainedResizeEvent = procedure(Sender: TObject; var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer) of object;
   TMouseWheelUpDownEvent = procedure(Sender: TObject; Shift: TShiftState; MousePos: TPoint;
@@ -616,6 +662,11 @@ type
     procedure RequestAlign; virtual;
     { VCL: sizes the control to its content (AutoSize); the base lays out again }
     procedure AdjustSize; virtual;
+    { VCL: the limits a new size is held to, Constraints' to begin with (0: none); the base fires
+      OnConstrainedResize. Asked when the size is set (SetBounds, Width, Height) - not when the parent's
+      alignment places the control. }
+    procedure ConstrainedResize(var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer); virtual;
+    procedure BoundsChanged(AMoved, AResized: Boolean); override;
     { VCL's bevel and 3D look: values only (a ported form keeps them, nothing is drawn from them) }
     property BevelEdges: TBevelEdges read FBevelEdges write FBevelEdges default [beLeft, beTop, beRight, beBottom];
     property BevelInner: TBevelCut read FBevelInner write FBevelInner default bvRaised;
@@ -648,6 +699,23 @@ type
     { the message entry (VCL): WndProc unless replaced - subclassing saves it
       and puts its own in front }
     property WindowProc: TWndMethod read FWindowProc write FWindowProc;
+  end;
+
+  { Delphi's canvas of a control. The controls have no window to draw on outside their painting, so the canvas
+    makes a screen-compatible memory DC when it needs one: text measures as on the control, and what is drawn
+    without a Handle given (a painting handler's DC) is not shown anywhere. }
+  TControlCanvas = class(Vcl.Graphics.TCanvas)
+  private
+    FControl: Vcl.Base.Controls.TControl;
+    FOwnHandle: HDC;
+    procedure SetControl(AValue: Vcl.Base.Controls.TControl);
+  protected
+    procedure CreateHandle; override;
+  public
+    destructor Destroy; override;
+    { let go of the DC the canvas made }
+    procedure FreeHandle;
+    property Control: Vcl.Base.Controls.TControl read FControl write SetControl;
   end;
 
 
@@ -749,6 +817,8 @@ type
   helper hides Application.MainForm }
 function PlatformMainForm: TObject;
 
+{ Delphi's: the control a drag at a screen point is over - the deepest one, a disabled one only when allowed }
+function FindDragTarget(const Pos: TPoint; AllowDisabled: Boolean): Vcl.Base.Controls.TControl;
 { the SC control under a screen point (Delphi's FindVCLWindow), or nil }
 function FindVCLWindow(const APos: TPoint): Vcl.Base.Controls.TControl;
 { the SC control or platform form a window belongs to (Delphi's FindControl), or nil }
@@ -792,6 +862,10 @@ var
   NewStyleControls: Boolean = True;
   { DoKeyPress for the controls that are not a TCustomWinControl (Vcl.WinForms' forms) }
   SurfaceKeyPressHook: function(AControl: Vcl.Base.Controls.TControl; var Message: TWMKey): Boolean = nil;
+  { a form's HelpContext (AKind 0) and DoubleBuffered (1) for the helper, which cannot see Vcl.WinForms: False
+    when AControl is not such a form }
+  FormSurfaceValueHook: function(AControl: Vcl.Base.Controls.TControl; AKind: Integer; AStore: Boolean;
+    var AValue: Integer): Boolean = nil;
   { the class Application shows hints with }
   HintWindowClass: THintWindowClass = TCustomHintWindow;
 
@@ -1250,7 +1324,55 @@ end;
 
 function TControlHelper.GetHelpContext: THelpContext;
 begin
-  Result := if Self is TCustomWinControl then TCustomWinControl(Self).HelpContext else 0;
+  if Self is TCustomWinControl then
+    Exit(TCustomWinControl(Self).HelpContext);
+  var Value: Integer := 0;
+  if Assigned(FormSurfaceValueHook) then
+    FormSurfaceValueHook(Self, 0, False, Value);
+  Result := Value;
+end;
+
+function TControlHelper.GetDoubleBuffered: Boolean;
+begin
+  if Self is TCustomWinControl then
+    Exit(TCustomWinControl(Self).DoubleBuffered);
+  var Value: Integer := 1;
+  if Assigned(FormSurfaceValueHook) then
+    FormSurfaceValueHook(Self, 1, False, Value);
+  Result := Value <> 0;
+end;
+
+procedure TControlHelper.SetDoubleBuffered(AValue: Boolean);
+begin
+  if Self is TCustomWinControl then
+    TCustomWinControl(Self).DoubleBuffered := AValue
+  else if Assigned(FormSurfaceValueHook) then
+  begin
+    var Value: Integer := Ord(AValue);
+    FormSurfaceValueHook(Self, 1, True, Value);
+  end;
+end;
+
+procedure TControlHelper.Broadcast(var Message);
+begin
+  for var I := 0 to ControlCount - 1 do
+  begin
+    var Child := Controls[I];
+    if Child is TCustomWinControl then
+      TCustomWinControl(Child).WindowProc(TMessage(Message))
+    else
+      Child.Dispatch(Message);
+    if TMessage(Message).Result <> 0 then
+      Exit;
+  end;
+end;
+
+function TControlHelper.GetTopParentHandle: HWND;
+begin
+  var Top: Vcl.Base.Controls.TControl := Self;
+  while Assigned(Top.Parent) do
+    Top := Top.Parent;
+  Result := Top.Handle;
 end;
 
 function TControlHelper.DoKeyPress(var Message: TWMKey): Boolean;
@@ -1264,7 +1386,12 @@ end;
 procedure TControlHelper.SetHelpContext(AValue: THelpContext);
 begin
   if Self is TCustomWinControl then
-    TCustomWinControl(Self).HelpContext := AValue;
+    TCustomWinControl(Self).HelpContext := AValue
+  else if Assigned(FormSurfaceValueHook) then
+  begin
+    var Value: Integer := AValue;
+    FormSurfaceValueHook(Self, 0, True, Value);
+  end;
 end;
 
 procedure TControlHelper.UpdateExplicitBounds;
@@ -1447,6 +1574,19 @@ begin
   var Owner := TObject(GetWindowLongPtrW(AWindow, GWLP_USERDATA));
   if ((Name = UtilityWindowClass) or (Name = 'UIForm')) and (Owner is Vcl.Base.Controls.TControl) then
     Result := Vcl.Base.Controls.TControl(Owner);
+end;
+
+function FindDragTarget(const Pos: TPoint; AllowDisabled: Boolean): Vcl.Base.Controls.TControl;
+begin
+  Result := FindVCLWindow(Pos);
+  if not Assigned(Result) then
+    Exit;
+  { from the outermost control down again, this time passing over what is disabled }
+  while Assigned(Result.Parent) do
+    Result := Result.Parent;
+  var Deepest := Result.ControlAtPos(Result.ScreenToClient(Pos), AllowDisabled, True, True);
+  if Assigned(Deepest) then
+    Result := Deepest;
 end;
 
 function FindVCLWindow(const APos: TPoint): Vcl.Base.Controls.TControl;
@@ -2451,6 +2591,70 @@ end;
 function TCustomWinControl.GetPalette: HPALETTE;
 begin
   Result := 0;
+end;
+
+procedure TCustomWinControl.ConstrainedResize(var MinWidth, MinHeight, MaxWidth, MaxHeight: Integer);
+begin
+  if Assigned(OnConstrainedResize) then
+    OnConstrainedResize(Self, MinWidth, MinHeight, MaxWidth, MaxHeight);
+end;
+
+procedure TCustomWinControl.BoundsChanged(AMoved, AResized: Boolean);
+begin
+  inherited BoundsChanged(AMoved, AResized);
+  if not AResized or not Assigned(Constraints) or (csDestroying in ComponentState) then
+    Exit;
+  var MinWidth := Constraints.MinWidth;
+  var MinHeight := Constraints.MinHeight;
+  var MaxWidth := Constraints.MaxWidth;
+  var MaxHeight := Constraints.MaxHeight;
+  ConstrainedResize(MinWidth, MinHeight, MaxWidth, MaxHeight);
+  var AllowedWidth := Width;
+  var AllowedHeight := Height;
+  if (MaxWidth > 0) and (AllowedWidth > MaxWidth) then
+    AllowedWidth := MaxWidth;
+  if (MinWidth > 0) and (AllowedWidth < MinWidth) then
+    AllowedWidth := MinWidth;
+  if (MaxHeight > 0) and (AllowedHeight > MaxHeight) then
+    AllowedHeight := MaxHeight;
+  if (MinHeight > 0) and (AllowedHeight < MinHeight) then
+    AllowedHeight := MinHeight;
+  if (AllowedWidth <> Width) or (AllowedHeight <> Height) then
+    SetBounds(Left, Top, AllowedWidth, AllowedHeight);
+end;
+
+{ ---- TControlCanvas ---- }
+
+destructor TControlCanvas.Destroy;
+begin
+  FreeHandle;
+  inherited Destroy;
+end;
+
+procedure TControlCanvas.SetControl(AValue: Vcl.Base.Controls.TControl);
+begin
+  if FControl <> AValue then
+  begin
+    FreeHandle;
+    FControl := AValue;
+  end;
+end;
+
+procedure TControlCanvas.CreateHandle;
+begin
+  if FOwnHandle = 0 then
+    FOwnHandle := CreateCompatibleDC(0);
+  Handle := FOwnHandle;
+end;
+
+procedure TControlCanvas.FreeHandle;
+begin
+  if FOwnHandle = 0 then
+    Exit;
+  if HandleAllocated and (Handle = FOwnHandle) then
+    Handle := 0;
+  DeleteDC(FOwnHandle);
+  FOwnHandle := 0;
 end;
 
 procedure TCustomWinControl.RequestAlign;

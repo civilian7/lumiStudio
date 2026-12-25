@@ -152,6 +152,14 @@ per-form hooking:
   maximize and close (Windows 11 snap layouts on the maximize button), UI
   Automation sees buttons, CSS styles them;
 - the top edge still resizes; maximized, the content stays on the screen.
+- `AddSideControl(AControl, AOrder)` stands a control of the application
+  before the window buttons (language and theme buttons, a link): the bar
+  keeps it there at its own size, the caption ends before it
+  (`ContentRight`), a hidden one takes no room, and when the bar is too
+  narrow the side controls leave it until it is wider. Among several the
+  larger `AOrder` is nearer to the window buttons. Call `SideControlChanged`
+  after changing the control's width. The `CaptionBar` of a shell's window
+  has the same two methods.
 
 CSS: `TitleBar` (`height`, `background-color`), `TitleBar::caption` (the
 form's caption), `CaptionButton` with `.minimize` `.maximize` `.close` and

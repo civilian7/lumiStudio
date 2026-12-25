@@ -37,6 +37,8 @@ type
   ///   (누름·비활성은 컨트롤의 상태에서 읽는다).
   /// </summary>
   TButtonState = (bsUp, bsDisabled, bsDown, bsExclusive);
+  /// <summary>델파이 <c>Vcl.Buttons.TNumGlyphs</c> — <c>Glyph</c> 에 나란히 든 그림의 수.</summary>
+  TNumGlyphs = 1..4;
 
 const
   /// <summary>한 번 더 누르기를 기다리는 기본 시간(초) — <c>TButton.ConfirmSeconds</c>.</summary>
@@ -472,6 +474,10 @@ type
     FCaption: string;
     FDown: Boolean;
     FGlyph: TBitmap;
+    { NumGlyphs 가 2 이상일 때 지금 상태의 조각. 조각 번호가 바뀌거나 Glyph 가 바뀌면 다시 만든다. }
+    FGlyphPart: TBitmap;
+    FGlyphPartIndex: Integer;
+    FNumGlyphs: TNumGlyphs;
     FGroupIndex: Integer;
     FIconName: string;
     FIconPosition: TIconPosition;
@@ -483,12 +489,28 @@ type
     procedure DrawSpeedImage(AKind: Integer; AIcon: TSvgIcon; AX, AY, AIconPx: Integer; AFg: TColor);
     procedure SetIconPosition(AValue: TIconPosition);
     procedure SetGlyph(AValue: TBitmap);
+    procedure SetNumGlyphs(AValue: TNumGlyphs);
     procedure GlyphChanged(ASender: TObject);
+    { 그릴 그림: Glyph 전체, 또는 NumGlyphs 로 나눈 것 가운데 지금 상태의 조각 }
+    function  GlyphPicture: TBitmap;
     procedure SetDown(AValue: Boolean);
     procedure SetIconName(const AValue: string);
     procedure SetIconSize(AValue: Integer);
     procedure SetLangKey(const AValue: string);
   protected
+    /// <summary>
+    ///   델파이의 <c>TSpeedButton.FState</c> — 단추의 지금 모습(올라옴·비활성·누름·눌린 채 머묾).
+    /// </summary>
+    /// <remarks>
+    ///   옮겨 온 파생 컨트롤이 읽도록 둔 값이다. 마우스를 누르고 뗄 때, <c>Down</c> 이 바뀔 때, 그리기 직전에
+    ///   <see cref="CurrentState"/> 로 맞춘다. 주의: 여기에 값을 <b>써도 단추의 모습은 바뀌지 않는다</b> —
+    ///   모습은 <c>Enabled</c>·<c>Down</c>·누름에서 나오고, 다음에 맞출 때 덮어쓴다.
+    /// </remarks>
+    FState: TButtonState;
+    /// <summary>지금 모습을 델파이의 <see cref="TButtonState"/> 로 준다.</summary>
+    function  CurrentState: TButtonState;
+    procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
+    procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     /// <summary>액션의 아이콘(ImageName)을 IconName 으로 옮긴다 — 캡션·활성·힌트·표시는 TControl.ActionChange 가 처리한다.</summary>
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
     function  ButtonCaption: string; override;
@@ -528,6 +550,14 @@ type
     ///   확대하면 계단이 지고 테마 색을 따라가지 못합니다.</para>
     /// </remarks>
     property Glyph: TBitmap read FGlyph write SetGlyph;
+    /// <summary>
+    ///   <c>Glyph</c> 에 나란히 든 그림의 수(델파이 <c>NumGlyphs</c>). 차례는 올라옴·비활성·누름·눌린 채 머묾.
+    /// </summary>
+    /// <remarks>
+    ///   2 이상이면 <c>Glyph</c> 를 그 수로 가로로 나눠 <b>지금 상태의 조각</b>만 그린다. 그 상태의 조각이 없으면
+    ///   (예: 2장인데 누름) 첫 조각을 쓴다. <c>Glyph</c> 의 폭이 이 수로 나누어떨어지지 않으면 나누지 않고 통째로 그린다.
+    /// </remarks>
+    property NumGlyphs: TNumGlyphs read FNumGlyphs write SetNumGlyphs default 1;
     // 도메인 프로퍼티 published 전환 — 갤러리 케이스 프레임이 .dfm 로 스트리밍하도록 노출.
     // default 는 생성자(FIconSize:=16)와 1:1.
     /// <summary>
@@ -1340,6 +1370,8 @@ begin
 
   FGlyph := TBitmap.Create;
   FGlyph.OnChange := GlyphChanged;
+  FNumGlyphs := 1;
+  FGlyphPartIndex := -1;
 
   ControlStyle := ControlStyle + [csOpaque];
   FIconSize := 16;
@@ -1350,8 +1382,93 @@ end;
 destructor TCustomSpeedButton.Destroy;
 begin
   FreeAndNil(FGlyph);
+  FreeAndNil(FGlyphPart);
 
   inherited;
+end;
+
+function TCustomSpeedButton.CurrentState: TButtonState;
+begin
+  if not Enabled then
+    Result := bsDisabled
+  else if FDown then
+    Result := bsExclusive
+  else if Pressed then
+    Result := bsDown
+  else
+    Result := bsUp;
+end;
+
+procedure TCustomSpeedButton.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
+begin
+  inherited;
+
+  FState := CurrentState;
+end;
+
+procedure TCustomSpeedButton.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
+begin
+  inherited;
+
+  FState := CurrentState;
+end;
+
+procedure TCustomSpeedButton.SetNumGlyphs(AValue: TNumGlyphs);
+begin
+  if FNumGlyphs <> AValue then
+  begin
+    FNumGlyphs := AValue;
+    FGlyphPartIndex := -1;
+    Invalidate;
+  end;
+end;
+
+function TCustomSpeedButton.GlyphPicture: TBitmap;
+begin
+  Result := FGlyph;
+  if (FNumGlyphs = 1) or FGlyph.Empty or (FGlyph.Width mod FNumGlyphs <> 0) then
+  begin
+    Exit;
+  end;
+
+  var LPart := Ord(CurrentState);
+  if LPart >= FNumGlyphs then
+  begin
+    LPart := 0;
+  end;
+
+  if not Assigned(FGlyphPart) or (FGlyphPartIndex <> LPart) then
+  begin
+    if not Assigned(FGlyphPart) then
+    begin
+      FGlyphPart := TBitmap.Create;
+    end;
+
+    var LPartWidth := FGlyph.Width div FNumGlyphs;
+    var LHeight := FGlyph.Height;
+    if FGlyph.PixelFormat = pf32bit then
+    begin
+      { 알파가 실렸을 수 있다 — 화소를 그대로 옮긴다(GDI 로 옮기면 알파가 0 으로 남는다). }
+      FGlyphPart.PixelFormat := pf32bit;
+      FGlyphPart.SetSize(LPartWidth, LHeight);
+      FGlyphPart.AlphaFormat := FGlyph.AlphaFormat;
+      for var I := 0 to LHeight - 1 do
+      begin
+        Move((PCardinal(FGlyph.ScanLine[I]) + LPart * LPartWidth)^, FGlyphPart.ScanLine[I]^,
+          LPartWidth * SizeOf(Cardinal));
+      end;
+    end
+    else
+    begin
+      FGlyphPart.PixelFormat := pf24bit;
+      FGlyphPart.SetSize(LPartWidth, LHeight);
+      FGlyphPart.Canvas.CopyRect(Rect(0, 0, LPartWidth, LHeight), FGlyph.Canvas,
+        Rect(LPart * LPartWidth, 0, (LPart + 1) * LPartWidth, LHeight));
+    end;
+    FGlyphPartIndex := LPart;
+  end;
+
+  Result := FGlyphPart;
 end;
 
 procedure TCustomSpeedButton.ApplyLanguage;
@@ -1405,7 +1522,7 @@ begin
     else
     if Assigned(FGlyph) and not FGlyph.Empty then
     begin
-      Inc(LWidth, FGlyph.Width + Sc(CIconGap));
+      Inc(LWidth, GlyphPicture.Width + Sc(CIconGap));
     end;
 
     var LCaption := ButtonCaption;
@@ -1436,6 +1553,7 @@ begin
   // border-radius) asks for round ones
   var LSquare := BeginStyledCorners(ResolvedStyle(ssNormal).Radius);
   try
+    FState := CurrentState;
     PaintSpeedButtonD2D(ACanvas);
   finally
     EndStyledCorners(LSquare);
@@ -1529,7 +1647,7 @@ begin
   if (FGlyph <> nil) and (FGlyph.Width > 0) and (FGlyph.Height > 0) then
   begin
     LImageKind := 3;
-    LImageWidth := FGlyph.Width;
+    LImageWidth := GlyphPicture.Width;
     LImageHeight := FGlyph.Height;
   end;
 
@@ -1613,10 +1731,13 @@ begin
       AIcon.Draw(D2D, AX, AY, AIconPx, AFg);
     3:
       { 알파를 실은 그림(폼의 file("a.bmp") 로 읽은 32비트)은 알파대로 }
-      if (FGlyph.PixelFormat = pf32bit) and (FGlyph.AlphaFormat <> afIgnored) then
-        D2D.DrawBitmapAlpha(FGlyph, Rect(AX, AY, AX + FGlyph.Width, AY + FGlyph.Height))
-      else
-        D2D.DrawBitmap(FGlyph, Rect(AX, AY, AX + FGlyph.Width, AY + FGlyph.Height));
+      begin
+        var LPicture := GlyphPicture;
+        if (LPicture.PixelFormat = pf32bit) and (LPicture.AlphaFormat <> afIgnored) then
+          D2D.DrawBitmapAlpha(LPicture, Rect(AX, AY, AX + LPicture.Width, AY + LPicture.Height))
+        else
+          D2D.DrawBitmap(LPicture, Rect(AX, AY, AX + LPicture.Width, AY + LPicture.Height));
+      end;
   end;
 end;
 
@@ -1690,6 +1811,7 @@ begin
   end;
 
   FDown := AValue;
+  FState := CurrentState;
 
   { 세우는 방향에서만 형제를 푼다 — 푸는 방향까지 훑으면 서로를 끄며 되돌아온다.
     범위는 같은 Parent + 같은 GroupIndex (표준 VCL·TRadioButton 과 같은 규칙). }
@@ -1731,6 +1853,7 @@ end;
 { Glyph 의 내용이 바뀌었다(Glyph.Assign·LoadFromFile 처럼 속성 객체에 바로 넣은 것도) }
 procedure TCustomSpeedButton.GlyphChanged(ASender: TObject);
 begin
+  FGlyphPartIndex := -1;
   Invalidate;
 end;
 
@@ -1738,6 +1861,7 @@ procedure TCustomSpeedButton.SetGlyph(AValue: TBitmap);
 begin
   { 값을 복사해 보관한다 — .dfm 스트리머가 넘겨 준 비트맵의 수명은 여기 있지 않다. }
   FGlyph.Assign(AValue);
+  FGlyphPartIndex := -1;
   Invalidate;
 end;
 
@@ -4607,7 +4731,7 @@ procedure RepaintDefaultButtons(AFrom: TCustomButton);
   end;
 
 begin
-  var Form := GetParentForm(AFrom);
+  var Form := Vcl.WinForms.GetParentForm(AFrom);
   if Assigned(Form) and not (csDestroying in Form.ComponentState) then
     Walk(Form);
 end;
@@ -4754,7 +4878,7 @@ begin
     Exit(True);
   if not FDefault or not Enabled then
     Exit(False);
-  var Form := GetParentForm(Self);
+  var Form := Vcl.WinForms.GetParentForm(Self);
   Result := not Assigned(Form) or not (Form.ActiveControl is TCustomButton);
 end;
 
@@ -4925,7 +5049,7 @@ end;
 
 function TCustomButton.ValidateBeforeClick: Boolean;
 begin
-  var LForm := GetParentForm(Self);
+  var LForm := Vcl.WinForms.GetParentForm(Self);
   if LForm = nil then
   begin
     Exit(True);
@@ -4999,7 +5123,7 @@ begin
     end
     else
     begin
-      LForm := GetParentForm(Self);
+      LForm := Vcl.WinForms.GetParentForm(Self);
       if LForm <> nil then
       begin
         LForm.ModalResult := FModalResult;

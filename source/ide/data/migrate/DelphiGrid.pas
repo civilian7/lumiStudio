@@ -103,6 +103,10 @@ type
     procedure DrawCell(ACol, ARow: Integer; ARect: TRect; AState: TGridDrawState); virtual;
     { after the top row changed: the left column's change is not told }
     procedure TopLeftChanged; virtual;
+    { Delphi's: the text the editor of a cell opens with (the cell's, then OnGetEditText's), and the text it
+      was left with (OnSetEditText; the grid has stored it by then) }
+    function GetEditText(ACol, ARow: Longint): string; virtual;
+    procedure SetEditText(ACol, ARow: Longint; const Value: string); virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -624,18 +628,27 @@ end;
 
 procedure TDrawGrid.AskText(Sender: TObject; ACol, ARow: Integer; var AHandled: Boolean);
 begin
-  if not Assigned(FOnGetEditText) then
-    Exit;
-  var Value := TextOf(ACol, ARow + HeaderRows);
-  FOnGetEditText(Self, ACol, ARow + HeaderRows, Value);
+  var Value := GetEditText(ACol, ARow + HeaderRows);
   if Value <> TextOf(ACol, ARow + HeaderRows) then
     inherited Cells[ACol, ARow] := Value;
 end;
 
-procedure TDrawGrid.TellText(Sender: TObject; ACol, ADataRow: Integer; const AOldValue, ANewValue: string);
+function TDrawGrid.GetEditText(ACol, ARow: Longint): string;
+begin
+  Result := TextOf(ACol, ARow);
+  if Assigned(FOnGetEditText) then
+    FOnGetEditText(Self, ACol, ARow, Result);
+end;
+
+procedure TDrawGrid.SetEditText(ACol, ARow: Longint; const Value: string);
 begin
   if Assigned(FOnSetEditText) then
-    FOnSetEditText(Self, ACol, ADataRow + HeaderRows, ANewValue);
+    FOnSetEditText(Self, ACol, ARow, Value);
+end;
+
+procedure TDrawGrid.TellText(Sender: TObject; ACol, ADataRow: Integer; const AOldValue, ANewValue: string);
+begin
+  SetEditText(ACol, ADataRow + HeaderRows, ANewValue);
 end;
 
 { OnSelectCell is asked before in Delphi: here the cell goes back when the answer is no }

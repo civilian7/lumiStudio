@@ -49,6 +49,8 @@ function MAKEINTRESOURCEA(i: Word): PAnsiChar; inline;
 { the UNICODE name (winuser.h: MAKEINTRESOURCE is MAKEINTRESOURCEW) }
 function MAKEINTRESOURCE(i: Word): PWideChar; inline;
 function IS_INTRESOURCE(p: Pointer): Boolean; inline;
+{ winbase.h: an atom where a string is expected (a window class by its atom); Delphi's MakeIntAtom }
+function MAKEINTATOM(i: Word): PWideChar; inline;
 
 { wingdi.h: a COLORREF (0x00bbggrr) and its parts }
 function RGB(r, g, b: Byte): COLORREF; inline;
@@ -163,6 +165,11 @@ begin
 end;
 
 function MAKEINTRESOURCE(i: Word): PWideChar;
+begin
+  Result := PWideChar(NativeUInt(i));
+end;
+
+function MAKEINTATOM(i: Word): PWideChar;
 begin
   Result := PWideChar(NativeUInt(i));
 end;

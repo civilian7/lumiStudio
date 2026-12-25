@@ -1863,7 +1863,7 @@ begin
       비워 두면 TDialog 가 활성 폼 → 메인 폼 순으로 고른다. }
     if Assigned(AHost) then
     begin
-      LDlg.HostForm := GetParentForm(AHost);
+      LDlg.HostForm := Vcl.WinForms.GetParentForm(AHost);
     end;
 
     { 캡션은 지정한 것이 있으면 그것을, 없으면 프로그램 이름을 쓴다. }
@@ -1884,7 +1884,7 @@ begin
       헐렁하면 그 창만 딴 프로그램처럼 보인다. }
     if Assigned(AHost) then
     begin
-      var LOwner := GetParentForm(AHost);
+      var LOwner := Vcl.WinForms.GetParentForm(AHost);
       if (LOwner is TCustomForm) then
       begin
         LDlg.Density := TCustomForm(LOwner).Density;

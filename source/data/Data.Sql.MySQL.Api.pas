@@ -31,6 +31,13 @@ const
   { Flags }
   LumiMysql_FLAG_SSL = $0001;
 
+  { TLS modes (LumiMysql_TlsMode): 주소의 sslmode, 또는 옛 ssl·sslverify·sslca 가 고른 방식 }
+  LumiMysql_TLS_LEGACY      = 0;  { 적지 않음: 서버가 TLS 를 하면 verify-full, 못 하면 평문 }
+  LumiMysql_TLS_DISABLE     = 1;
+  LumiMysql_TLS_PREFER      = 2;
+  LumiMysql_TLS_REQUIRE     = 3;  { TLS 필수, 인증서 확인 없음 (sslverify=0) }
+  LumiMysql_TLS_VERIFY_FULL = 4;  { TLS 필수, 인증서·호스트 이름 확인 (ssl=1, sslca) }
+
 type
   HMySQLDB   = type Pointer;
   HMySQLStmt = type Pointer;
@@ -58,6 +65,12 @@ function LumiMysql_SetCommandTimeout(ADB: HMySQLDB; ATimeoutMs: Integer): Intege
 function LumiMysql_IsBroken(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
 /// <summary>메타데이터 연결을 열 때 저장한 서버 버전 문자열을 반환한다.</summary>
 function LumiMysql_ServerVersion(ADB: HMySQLDB): PWideChar; stdcall; external MySQLDll delayed;
+/// <summary>연결의 TLS 암호 이름(예: TLS_AES_256_GCM_SHA384)을 반환한다. 암호화되지 않은 연결이면 빈 문자열.</summary>
+/// <remarks>연결을 열 때 한 번 읽어 둔 값이다.</remarks>
+function LumiMysql_SslCipher(ADB: HMySQLDB): PWideChar; stdcall; external MySQLDll delayed;
+/// <summary>주소가 고른 TLS 방식(<c>LumiMysql_TLS_*</c>)을 반환한다.</summary>
+/// <remarks>LEGACY 나 PREFER 인데 암호 이름이 비어 있으면, 서버가 TLS 를 못 해 평문으로 내려간 연결이다.</remarks>
+function LumiMysql_TlsMode(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
 
 { ---- Query Execution ---- }
 

@@ -48,6 +48,7 @@ contains
   Winapi.TlHelp32,
   Winapi.UI.Notifications,
   Winapi.UxTheme,
+  Winapi.WinInet,
   Winapi.WinRT,
   Winapi.WinSpool,
   Winapi.WinSvc,

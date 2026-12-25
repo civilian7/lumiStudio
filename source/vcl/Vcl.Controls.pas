@@ -4272,7 +4272,7 @@ end;
 
 procedure DesignModified(AControl: TControl);
 begin
-  var LForm := GetParentForm(AControl);
+  var LForm := Vcl.WinForms.GetParentForm(AControl);
   if Assigned(LForm) and Assigned(LForm.Designer) then
   begin
     LForm.Designer.Modified;
@@ -5490,7 +5490,7 @@ begin
     Exit;
   end;
 
-  var LForm := GetParentForm(Self);
+  var LForm := Vcl.WinForms.GetParentForm(Self);
   var LBand := GetFramelessBand(LForm);
   if LBand <= 0 then
   begin

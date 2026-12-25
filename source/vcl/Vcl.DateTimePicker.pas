@@ -213,6 +213,8 @@ type
     procedure ClearValue(AUser: Boolean);
     /// <summary>OnChange 이벤트를 발생시킵니다.</summary>
     procedure DoChange; virtual;
+    /// <summary>델파이의 <c>Change</c> — 값이 바뀌었다. OnChange 를 낸다. 옮겨 온 컨트롤이 재정의한다.</summary>
+    procedure Change; virtual;
     procedure ApplyDensity(ADensity: TDensity); override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure CreateParams(var AParams: TCreateParams); override;
@@ -874,6 +876,11 @@ begin
 end;
 
 procedure TDateTimePicker.DoChange;
+begin
+  Change;
+end;
+
+procedure TDateTimePicker.Change;
 begin
   if Assigned(FOnChange) then
   begin

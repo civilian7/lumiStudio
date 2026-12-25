@@ -62,13 +62,247 @@ static MYSQL* FinishConnect(MYSQL* AConn)
     return AConn;
 }
 
-/* ---- Helper: connect one MYSQL* ---- */
-static MYSQL* ConnectOne(const char* AHost, int APort,
-    const char* AUser, const char* APass, const char* ADB,
-    int AFlags, MySQLDB* AOwner, const char* ASslCa = nullptr)
-{
-    EnsureLibraryInit();
+/* ---- TLS 방식 ---- */
 
+/* 주소의 sslmode·ssl·sslverify·sslca 를 TLS 방식 하나로 읽는다. 뜻을 알 수 없거나 서로 어긋나면 실패하고
+   AError 에 까닭을 적는다 — 보안 설정을 짐작으로 고르지 않는다.
+     sslmode=disable      평문.
+     sslmode=prefer       서버가 TLS 를 하면 TLS(인증서 확인 없음), 못 하면 평문.
+     sslmode=require      TLS 필수, 인증서 확인 없음. 서버가 TLS 를 못 하면 실패 (= 옛 sslverify=0).
+     sslmode=verify-full  TLS 필수, 인증서와 호스트 이름 확인 (= 옛 ssl=1, sslca=<PEM>).
+     sslmode=verify-ca    받지 않는다: Connector/C 는 호스트 이름만 빼고 확인할 수 없다.
+     (아무것도 없음)      옛 기본값(TlsLegacy): 서버가 TLS 를 하면 verify-full, 못 하면 평문.
+   MySQL 클라이언트의 이름(DISABLED·PREFERRED·REQUIRED·VERIFY_CA·VERIFY_IDENTITY)도 받는다. */
+bool ResolveTlsMode(const std::map<std::string, std::string>& AOptions, int& AMode, std::string& AError)
+{
+    auto Option = [&AOptions](const char* AName) -> std::string
+    {
+        auto LFound = AOptions.find(AName);
+        return LFound == AOptions.end() ? std::string() : LFound->second;
+    };
+
+    const bool LSsl = Option("ssl") == "1";
+    const bool LNoVerify = Option("sslverify") == "0";
+    const bool LHasCa = !Option("sslca").empty();
+
+    if (!AOptions.count("sslmode"))
+    {
+        /* 옛 표기만 있을 때: 뜻은 그대로다 */
+        if (LNoVerify)
+            AMode = LumiMysql_TLS_REQUIRE;
+        else if (LSsl || LHasCa)
+            AMode = LumiMysql_TLS_VERIFY_FULL;
+        else
+            /* 기본값을 정하는 곳. 0.5.0 에서 TLS 필수로 바꾼다(2026-12-26 결정): 아래 한 줄을
+               AMode = LumiMysql_TLS_REQUIRE; 로 바꾸면 된다. 그때까지는 평문으로 내려간 연결을 Pascal 쪽이
+               경고로 남긴다(LumiMysql_TlsMode·LumiMysql_SslCipher, TMySQLDatabase.Open). */
+            AMode = LumiMysql_TLS_LEGACY;
+        return true;
+    }
+
+    std::string LValue = Option("sslmode");
+    for (char& LChar : LValue)
+    {
+        if (LChar >= 'A' && LChar <= 'Z')
+            LChar = static_cast<char>(LChar - 'A' + 'a');
+        else if (LChar == '_')
+            LChar = '-';
+    }
+
+    if (LValue == "disable" || LValue == "disabled")
+        AMode = LumiMysql_TLS_DISABLE;
+    else if (LValue == "prefer" || LValue == "preferred")
+        AMode = LumiMysql_TLS_PREFER;
+    else if (LValue == "require" || LValue == "required")
+        AMode = LumiMysql_TLS_REQUIRE;
+    else if (LValue == "verify-full" || LValue == "verify-identity")
+        AMode = LumiMysql_TLS_VERIFY_FULL;
+    else if (LValue == "verify-ca")
+    {
+        AError = "sslmode=verify-ca is not available for MySQL and MariaDB (the client library cannot check the "
+            "certificate without the host name): use sslmode=verify-full, or sslmode=require to encrypt without "
+            "checking the certificate";
+        return false;
+    }
+    else
+    {
+        AError = "Unknown sslmode in the address: use disable, prefer, require or verify-full";
+        return false;
+    }
+
+    /* 옛 표기가 같이 있으면 같은 뜻일 때만 받는다 */
+    if (LSsl && AMode != LumiMysql_TLS_VERIFY_FULL)
+    {
+        AError = "ssl=1 (TLS with the certificate checked) contradicts this sslmode: keep one of them";
+        return false;
+    }
+    if (LNoVerify && AMode != LumiMysql_TLS_REQUIRE)
+    {
+        AError = "sslverify=0 (TLS without checking the certificate) contradicts this sslmode: keep one of them";
+        return false;
+    }
+    if (LHasCa && AMode != LumiMysql_TLS_VERIFY_FULL)
+    {
+        AError = "sslca is used only when the certificate is checked: use sslmode=verify-full with it";
+        return false;
+    }
+
+    return true;
+}
+
+static const wchar_t* const NoTlsMessage =
+    L"TLS is required but the server does not offer it: the connection was closed before logging in. "
+    L"Turn TLS on at the server, or put sslmode=prefer or sslmode=disable in the address to connect without encryption";
+
+/* 서버의 첫 인사(HandshakeV10)를 소켓에서 꺼내지 않고 들여다봐(MSG_PEEK) CLIENT_SSL 을 내놓는지 본다.
+     1  내놓는다.
+     0  내놓지 않는다(또는 인사를 알아볼 수 없다).
+    -1  인사 대신 오류 패킷이 왔거나 서버가 끊었다 — 라이브러리가 읽고 그 오류를 알린다(보낼 것은 없다).
+    -2  기한까지 인사가 다 오지 않았다. */
+static int GreetingOffersTls(my_socket ASocket, ULONGLONG ADeadline)
+{
+    unsigned char LBuf[512];
+    for (;;)
+    {
+        const ULONGLONG LNow = GetTickCount64();
+        if (LNow >= ADeadline)
+            return -2;
+
+        fd_set LRead;
+        FD_ZERO(&LRead);
+        FD_SET(ASocket, &LRead);
+        const ULONGLONG LLeft = ADeadline - LNow;
+        timeval LWait;
+        LWait.tv_sec = static_cast<long>(LLeft / 1000);
+        LWait.tv_usec = static_cast<long>((LLeft % 1000) * 1000);
+        if (select(0, &LRead, nullptr, nullptr, &LWait) <= 0)
+            return -2;
+
+        const int LGot = recv(ASocket, reinterpret_cast<char*>(LBuf), sizeof(LBuf), MSG_PEEK);
+        if (LGot == 0)
+            return -1;
+        if (LGot < 0)
+            return -2;
+
+        if (LGot >= 5)
+        {
+            const size_t LCount = static_cast<size_t>(LGot);
+            const size_t LEnd = 4 + (LBuf[0] | (LBuf[1] << 8) | (static_cast<size_t>(LBuf[2]) << 16));
+            if (LBuf[4] == 0xFF)
+                return -1;
+            if (LBuf[4] != 10)
+                return 0;
+
+            /* 프로토콜 판(1), 서버 판 문자열(NUL 까지), 연결 번호(4), scramble 앞부분(8), 채움(1), 기능 아래 16비트(2) */
+            size_t LPos = 5;
+            while (LPos < LCount && LPos < LEnd && LBuf[LPos] != 0)
+                ++LPos;
+            const size_t LCaps = LPos + 14;
+            if (LPos < LCount && LPos < LEnd && LCaps + 2 <= LCount && LCaps + 2 <= LEnd)
+                return ((LBuf[LCaps] | (LBuf[LCaps + 1] << 8)) & CLIENT_SSL) ? 1 : 0;
+            /* 패킷이 다 왔는데도(또는 버퍼가 찼는데도) 거기까지 없다: 알아볼 수 없는 인사 */
+            if (LCount >= LEnd || LCount == sizeof(LBuf))
+                return 0;
+        }
+
+        Sleep(2);   /* 나머지가 오는 중 */
+    }
+}
+
+/* TLS 필수·인증서 확인 없음(sslmode=require)으로 붙는다.
+   주의: Connector/C 3.4 는 MYSQL_OPT_SSL_ENFORCE 만으로는 TLS 를 강제하지 않는다 — 서버가 CLIENT_SSL 을 내놓지 않을 때
+   오류로 끝내는 조건이 「인증서 검증이 켜져 있거나 지문이 주어졌을 때」뿐이라(plugins/auth/my_auth.c
+   send_client_reply_packet), 검증을 끄면 조용히 평문으로 로그인한다(MariaDB 10.6·10.11 에서 실측 2026-12-25).
+   라이브러리에는 그 사이에 끼어들 자리가 없어, 비동기 API 로 붙으면서 라이브러리가 인사를 읽기 전에 같은 소켓에서
+   인사를 먼저 들여다본다. CLIENT_SSL 이 없으면 라이브러리를 이어 돌리지 않고 닫는다 — 로그인 패킷(계정 이름·비밀번호
+   응답)은 나가지 않는다. CLIENT_SSL 이 있으면 라이브러리는 SSLRequest 만 평문으로 보내고 TLS 를 맺은 뒤에 로그인한다.
+   ANoTls: 서버가 TLS 를 내놓지 않아 그만뒀다. AChecked: 인사를 확인했다(거짓이면 호출한 쪽이 암호를 꼭 확인할 것). */
+static MYSQL* ConnectRequireTls(MYSQL* AConn, const char* AHost, int APort, const char* AUser, const char* APass,
+    const char* ADB, unsigned int ATimeoutSeconds, bool& ANoTls, bool& AChecked)
+{
+    ANoTls = false;
+    AChecked = false;
+
+    /* 접속 전체(TLS·인증 플러그인 포함)가 라이브러리의 fiber 스택에서 돈다: 기본 크기(60KB 남짓)로는 모자랄 수 있다 */
+    size_t LStack = 1024 * 1024;
+    mysql_options(AConn, MYSQL_OPT_NONBLOCK, &LStack);
+
+    /* 라이브러리는 부른 스레드를 fiber 로 바꾸고 그대로 둔다: 우리가 바꾼 것이면 끝나고 되돌린다 */
+    const bool LWasFiber = IsThreadAFiber() != FALSE;
+    const ULONGLONG LDeadline = GetTickCount64() + static_cast<ULONGLONG>(ATimeoutSeconds) * 1000;
+
+    MYSQL* LResult = nullptr;
+    int LStatus = mysql_real_connect_start(&LResult, AConn, AHost, AUser, APass, ADB, APort, nullptr,
+        CLIENT_MULTI_STATEMENTS);
+    while (LStatus != 0)
+    {
+        const my_socket LSocket = mysql_get_socket(AConn);
+        if (LSocket == INVALID_SOCKET)
+        {
+            /* 기다릴 소켓이 없다: 이어 돌리면 확인 없이 로그인까지 갈 수 있으니 그만둔다 */
+            LResult = nullptr;
+            ANoTls = true;
+            break;
+        }
+
+        fd_set LRead, LWrite, LExcept;
+        FD_ZERO(&LRead);
+        FD_ZERO(&LWrite);
+        FD_ZERO(&LExcept);
+        if (LStatus & MYSQL_WAIT_READ) FD_SET(LSocket, &LRead);
+        if (LStatus & MYSQL_WAIT_WRITE) FD_SET(LSocket, &LWrite);
+        if (LStatus & MYSQL_WAIT_EXCEPT) FD_SET(LSocket, &LExcept);
+
+        timeval LWait;
+        timeval* LWaitPtr = nullptr;
+        if (LStatus & MYSQL_WAIT_TIMEOUT)
+        {
+            const unsigned int LMs = mysql_get_timeout_value_ms(AConn);
+            LWait.tv_sec = static_cast<long>(LMs / 1000);
+            LWait.tv_usec = static_cast<long>((LMs % 1000) * 1000);
+            LWaitPtr = &LWait;
+        }
+
+        int LReady = 0;
+        const int LCount = select(0, &LRead, &LWrite, &LExcept, LWaitPtr);
+        if (LCount <= 0)
+            LReady = MYSQL_WAIT_TIMEOUT;
+        else
+        {
+            if (FD_ISSET(LSocket, &LRead)) LReady |= MYSQL_WAIT_READ;
+            if (FD_ISSET(LSocket, &LWrite)) LReady |= MYSQL_WAIT_WRITE;
+            if (FD_ISSET(LSocket, &LExcept)) LReady |= MYSQL_WAIT_EXCEPT;
+        }
+
+        /* 연결이 됐거나(쓰기 가능) 라이브러리가 인사를 읽으려 기다리던 참이다: 이어 돌리기 전에 인사를 본다.
+           연결 실패(EXCEPT)·시간 초과는 그대로 넘긴다 — 라이브러리가 다음 주소로 가거나 오류로 끝낸다. */
+        if (!AChecked && (LReady & (MYSQL_WAIT_READ | MYSQL_WAIT_WRITE)) && !(LReady & MYSQL_WAIT_EXCEPT))
+        {
+            const int LOffer = GreetingOffersTls(LSocket, LDeadline);
+            if (LOffer == 0)
+            {
+                LResult = nullptr;
+                ANoTls = true;
+                break;
+            }
+            if (LOffer == -2)
+            {
+                LResult = nullptr;
+                break;
+            }
+            AChecked = true;
+        }
+
+        LStatus = mysql_real_connect_cont(&LResult, AConn, LReady);
+    }
+
+    if (!LWasFiber && IsThreadAFiber())
+        ConvertFiberToThread();
+    return LResult;
+}
+
+static MYSQL* NewConn(MySQLDB* AOwner, unsigned int ATimeoutSeconds)
+{
     MYSQL* LConn = mysql_init(nullptr);
     if (!LConn)
     {
@@ -82,78 +316,118 @@ static MYSQL* ConnectOne(const char* AHost, int APort,
        주의: 읽기·쓰기 제한도 접속하는 동안 같이 건다 — 접속 제한은 로그인까지만 듣고, 그 뒤 여기서 보내는
        문장(SET NAMES)은 제한이 없어 로그인만 받고 멈춘 서버에서 영영 기다렸다. 접속이 끝나면 푼다
        (FinishConnect) — 그 뒤의 제한은 LumiMysql_SetCommandTimeout 이 정한다. */
-    unsigned int LTimeout = 10;
-    mysql_options(LConn, MYSQL_OPT_CONNECT_TIMEOUT, &LTimeout);
-    mysql_options(LConn, MYSQL_OPT_READ_TIMEOUT, &LTimeout);
-    mysql_options(LConn, MYSQL_OPT_WRITE_TIMEOUT, &LTimeout);
+    mysql_options(LConn, MYSQL_OPT_CONNECT_TIMEOUT, &ATimeoutSeconds);
+    mysql_options(LConn, MYSQL_OPT_READ_TIMEOUT, &ATimeoutSeconds);
+    mysql_options(LConn, MYSQL_OPT_WRITE_TIMEOUT, &ATimeoutSeconds);
+    return LConn;
+}
 
-    /* SSL.
-       주의: Connector/C 3.4 는 서버 인증서 검증이 기본으로 켜져 있고, 검증이 켜진 동안은 평문 연결을 허락하지 않는다 —
-       그래서 「SSL」 을 끈 연결이 TLS 를 켜지 않은 서버(MariaDB 10.4·10.5 기본 이미지 등)에
-       "SSL is required, but the server does not support it" 로 실패했다(실측 2026-10-06, CONC-773 「Not a Bug」).
-       SSL_ENFORCE=0 만으로는 풀리지 않는다 — 검증까지 꺼야 한다.
-         켬: TLS 필수 + 서버 인증서 검증(3.4 기본).
-         끔: 되면 TLS, 안 되면 평문(MySQL 클라이언트의 PREFERRED).
-         끔: 먼저 3.4 기본(TLS·검증)으로 붙고, 서버가 TLS 를 못 한다고 할 때만(CR_SSL_CONNECTION_ERROR) 평문으로
-             다시 붙는다 — 처음부터 검증을 끄면 TLS 를 할 수 있는 서버에도 평문으로 붙는다(실측). */
-    /* sslca=<PEM 파일>: 그 CA 로 검증(자체 서명 인증서를 쓰는 MySQL 8 이상의 기본 설치).
-       sslverify=0: 암호화는 하되 인증서를 확인하지 않는다 — 평문으로 내려가지 않게 TLS 를 강제한다. */
-    const bool LHasCa = ASslCa && *ASslCa;
-    const bool LNoVerify = (AFlags & LumiMysql_FLAG_SSL_NOVERIFY) != 0;
-    const bool LTlsOnly = (AFlags & LumiMysql_FLAG_SSL) || LHasCa || LNoVerify;
-    if (LTlsOnly)
-    {
-        my_bool LEnforce = 1;
-        mysql_options(LConn, MYSQL_OPT_SSL_ENFORCE, &LEnforce);
-    }
-    if (LHasCa)
-        mysql_options(LConn, MYSQL_OPT_SSL_CA, ASslCa);
-    if (LNoVerify)
-    {
-        my_bool LOff = 0;
+/* ---- Helper: connect one MYSQL* ---- */
+static MYSQL* ConnectOne(const char* AHost, int APort,
+    const char* AUser, const char* APass, const char* ADB,
+    int ATlsMode, MySQLDB* AOwner, const char* ASslCa = nullptr)
+{
+    EnsureLibraryInit();
+
+    const unsigned int LTimeout = 10;
+    MYSQL* LConn = NewConn(AOwner, LTimeout);
+    if (!LConn)
+        return nullptr;
+
+    /* TLS. Connector/C 3.4 의 두 설정이 하는 일(plugins/auth/my_auth.c send_client_reply_packet):
+         MYSQL_OPT_SSL_VERIFY_SERVER_CERT  기본은 켬. 켜져 있으면 TLS 를 시도하고, 서버가 TLS 를 못 하면 로그인 전에
+                                           "SSL is required, but the server does not support it" 로 끝난다(CONC-773).
+         MYSQL_OPT_SSL_ENFORCE             TLS 를 「시도」하게 할 뿐이다. 검증이 꺼져 있으면 서버가 TLS 를 못 할 때
+                                           조용히 평문으로 로그인한다 — 이름과 달리 강제가 아니다.
+       그래서:
+         disable      둘 다 끔 — TLS 를 시도하지 않는다(TLS 를 하는 서버에도 평문, 실측).
+         prefer       ENFORCE 켬·검증 끔 — 위의 그 동작이 곧 prefer 다.
+         require      ENFORCE 켬·검증 끔 + 서버의 인사를 우리가 먼저 확인(ConnectRequireTls).
+         verify-full  ENFORCE 켬·검증 켬(+ sslca 가 있으면 그 CA) — 라이브러리가 로그인 전에 막는다.
+         (옛 기본값)  먼저 verify-full 로 붙고, 서버가 TLS 를 못 한다고 할 때만 평문으로 다시 붙는다 — 처음부터 검증을
+                      끄면 TLS 를 할 수 있는 서버에도 평문으로 붙는다(실측 2026-10-06). */
+    const bool LRequired = ATlsMode == LumiMysql_TLS_REQUIRE || ATlsMode == LumiMysql_TLS_VERIFY_FULL;
+    const bool LVerify = ATlsMode == LumiMysql_TLS_VERIFY_FULL || ATlsMode == LumiMysql_TLS_LEGACY;
+    my_bool LOn = 1;
+    my_bool LOff = 0;
+    if (ATlsMode == LumiMysql_TLS_DISABLE)
+        mysql_options(LConn, MYSQL_OPT_SSL_ENFORCE, &LOff);
+    else if (ATlsMode != LumiMysql_TLS_LEGACY)
+        mysql_options(LConn, MYSQL_OPT_SSL_ENFORCE, &LOn);
+    if (!LVerify)
         mysql_options(LConn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &LOff);
-    }
+    if (ATlsMode == LumiMysql_TLS_VERIFY_FULL && ASslCa && *ASslCa)
+        mysql_options(LConn, MYSQL_OPT_SSL_CA, ASslCa);
 
-    if (!mysql_real_connect(LConn, AHost, AUser, APass, ADB, APort, nullptr, CLIENT_MULTI_STATEMENTS))
+    MYSQL* LDone;
+    bool LNoTls = false;
+    bool LChecked = false;
+    if (ATlsMode == LumiMysql_TLS_REQUIRE)
+        LDone = ConnectRequireTls(LConn, AHost, APort, AUser, APass, ADB, LTimeout, LNoTls, LChecked);
+    else
+        LDone = mysql_real_connect(LConn, AHost, AUser, APass, ADB, APort, nullptr, CLIENT_MULTI_STATEMENTS);
+
+    if (!LDone)
     {
-        const bool LNoTls = mysql_errno(LConn) == 2026 /* CR_SSL_CONNECTION_ERROR */ &&
-            std::strstr(mysql_error(LConn), "does not support") != nullptr;
-        if (!LTlsOnly && LNoTls)
+        /* 라이브러리가 스스로 막은 경우(verify-full·옛 기본값) */
+        if (!LNoTls)
+            LNoTls = mysql_errno(LConn) == 2026 /* CR_SSL_CONNECTION_ERROR */ &&
+                std::strstr(mysql_error(LConn), "does not support") != nullptr;
+
+        if (ATlsMode == LumiMysql_TLS_LEGACY && LNoTls)
         {
             mysql_close(LConn);
-            LConn = mysql_init(nullptr);
+            LConn = NewConn(AOwner, LTimeout);
             if (!LConn)
-            {
-                SetError(AOwner, LumiMysql_NOMEM, "mysql_init failed");
                 return nullptr;
-            }
 
-            SetPluginDir(LConn);
-            mysql_options(LConn, MYSQL_OPT_CONNECT_TIMEOUT, &LTimeout);
-            mysql_options(LConn, MYSQL_OPT_READ_TIMEOUT, &LTimeout);
-            mysql_options(LConn, MYSQL_OPT_WRITE_TIMEOUT, &LTimeout);
-            my_bool LOff = 0;
             mysql_options(LConn, MYSQL_OPT_SSL_ENFORCE, &LOff);
             mysql_options(LConn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &LOff);
             if (mysql_real_connect(LConn, AHost, AUser, APass, ADB, APort, nullptr, CLIENT_MULTI_STATEMENTS))
                 return FinishConnect(LConn);
         }
 
-        SetErrorFromConn(AOwner, LConn);
+        if (LNoTls && LRequired)
+        {
+            SetError(AOwner, 2026, NoTlsMessage);
+            AOwner->lastSqlState = L"HY000";
+        }
+        else if (mysql_errno(LConn) == 0)
+            /* 인사가 기한까지 오지 않아 우리가 그만둔 경우(ConnectRequireTls): 라이브러리에는 오류가 없다 */
+            SetError(AOwner, 2013 /* CR_SERVER_LOST */, "Lost connection to the server while waiting for its greeting");
+        else
+            SetErrorFromConn(AOwner, LConn);
+
         /* 인증서를 믿지 못해 끊긴 것이면 길을 알려 준다(MySQL 8 이상은 자체 서명 인증서를 스스로 만든다) */
-        if (mysql_errno(LConn) == 2026 && !LNoVerify &&
+        if (mysql_errno(LConn) == 2026 && LVerify &&
             (std::strstr(mysql_error(LConn), "ertificate") != nullptr || std::strstr(mysql_error(LConn), "CERT_") != nullptr))
         {
             /* 이름이 안 맞는 것은 CA 를 줘도 풀리지 않는다(MySQL 이 스스로 만든 인증서에는 호스트 이름이 없다) */
             if (std::strstr(mysql_error(LConn), "CN_NO_MATCH") != nullptr)
-                AOwner->lastError += L" - the certificate does not name this host: use one that does, or add sslverify=0 "
-                    L"to the address to encrypt without checking the certificate";
+                AOwner->lastError += L" - the certificate does not name this host: use one that does, or put "
+                    L"sslmode=require in the address to encrypt without checking the certificate";
             else
                 AOwner->lastError += L" - add sslca=<the server's CA, a PEM file> to the address to trust it, or "
-                    L"sslverify=0 to encrypt without checking the certificate";
+                    L"sslmode=require to encrypt without checking the certificate";
         }
         mysql_close(LConn);
         return nullptr;
+    }
+
+    /* 둘째 방어선: TLS 필수인데 맺은 연결에 암호가 없으면(라이브러리가 어떤 길로든 평문으로 내려갔으면) 쓰지 않는다.
+       여기까지 왔다면 로그인 패킷은 이미 나간 뒤다 — 위의 확인이 막지 못한 경우를 조용히 넘기지 않으려는 것이다. */
+    if (LRequired)
+    {
+        const char* LCipher = mysql_get_ssl_cipher(LConn);
+        if (!LCipher || !*LCipher)
+        {
+            mysql_close(LConn);
+            SetError(AOwner, 2026,
+                L"TLS is required but the connection came up without encryption: it was closed. The login had "
+                L"already been sent unencrypted - change this account's password");
+            AOwner->lastSqlState = L"HY000";
+            return nullptr;
+        }
     }
 
     return FinishConnect(LConn);
@@ -168,7 +442,7 @@ int __stdcall LumiMysql_Open(const wchar_t* AURI, HMySQLDB* AOutDB)
 
     if (!AURI || !*AURI) return LumiMysql_MISUSE;
 
-    /* Parse URI: mysql://user:password@host:port/database?ssl=1 */
+    /* Parse URI: mysql://user:password@host:port/database?sslmode=require */
     URIParams LP;
     LP.port = 0;
     if (!ParseURI(AURI, LP))
@@ -176,12 +450,10 @@ int __stdcall LumiMysql_Open(const wchar_t* AURI, HMySQLDB* AOutDB)
 
     if (LP.port <= 0) LP.port = 3306;
 
-    int LFlags = 0;
-    if (LP.options.count("ssl") && LP.options["ssl"] == "1")
-        LFlags |= LumiMysql_FLAG_SSL;
-    if (LP.options.count("sslverify") && LP.options["sslverify"] == "0")
-        LFlags |= LumiMysql_FLAG_SSL_NOVERIFY;
     const std::string LSslCa = LP.options.count("sslca") ? LP.options["sslca"] : std::string();
+    int LTlsMode = LumiMysql_TLS_LEGACY;
+    std::string LTlsError;
+    const bool LTlsKnown = ResolveTlsMode(LP.options, LTlsMode, LTlsError);
 
     auto* LDB = new MySQLDB();
     LDB->host = Utf8ToWide(LP.host.c_str());
@@ -190,9 +462,17 @@ int __stdcall LumiMysql_Open(const wchar_t* AURI, HMySQLDB* AOutDB)
     LDB->database = Utf8ToWide(LP.database.c_str());
     LDB->lastErrorCode = 0;
 
+    /* TLS 설정을 읽지 못했으면 붙지 않는다 — 까닭은 반환 핸들에서 읽는다(아래 실패 경로와 같다) */
+    if (!LTlsKnown)
+    {
+        SetError(LDB, LumiMysql_MISUSE, LTlsError.c_str());
+        *AOutDB = static_cast<HMySQLDB>(LDB);
+        return LumiMysql_MISUSE;
+    }
+
     /* Primary connection (metadata) */
     LDB->primary = ConnectOne(LP.host.c_str(), LP.port,
-        LP.user.c_str(), LP.password.c_str(), LP.database.c_str(), LFlags, LDB, LSslCa.c_str());
+        LP.user.c_str(), LP.password.c_str(), LP.database.c_str(), LTlsMode, LDB, LSslCa.c_str());
     if (!LDB->primary)
     {
         /* 실패해도 핸들을 반환한다 — Delphi(SCMySQL.Database.pas Open)는 실패 시 반환 핸들에서
@@ -207,7 +487,9 @@ int __stdcall LumiMysql_Open(const wchar_t* AURI, HMySQLDB* AOutDB)
     LDB->connUser = LP.user;
     LDB->connPass = LP.password;
     LDB->connDb = LP.database;
-    LDB->connFlags = LFlags;
+    LDB->connTlsMode = LTlsMode;
+    const char* LCipher = mysql_get_ssl_cipher(LDB->primary);
+    LDB->sslCipher = LCipher ? Utf8ToWide(LCipher) : L"";
     LDB->connSslCa = LSslCa;
 
     /* Worker connection (queries).
@@ -217,7 +499,7 @@ int __stdcall LumiMysql_Open(const wchar_t* AURI, HMySQLDB* AOutDB)
     if (LP.options.count("dual") && LP.options["dual"] == "1")
     {
         LDB->worker = ConnectOne(LP.host.c_str(), LP.port,
-            LP.user.c_str(), LP.password.c_str(), LP.database.c_str(), LFlags, LDB, LSslCa.c_str());
+            LP.user.c_str(), LP.password.c_str(), LP.database.c_str(), LTlsMode, LDB, LSslCa.c_str());
         if (!LDB->worker)
         {
             /* primary 는 열려 있으나 worker 실패 — 핸들 반환(LumiMysql_Close 가 primary 를 정리).
@@ -310,6 +592,18 @@ const wchar_t* __stdcall LumiMysql_ServerVersion(HMySQLDB ADB)
 {
     if (!ADB) return L"";
     return static_cast<MySQLDB*>(ADB)->serverVersion.c_str();
+}
+
+const wchar_t* __stdcall LumiMysql_SslCipher(HMySQLDB ADB)
+{
+    if (!ADB) return L"";
+    return static_cast<MySQLDB*>(ADB)->sslCipher.c_str();
+}
+
+int __stdcall LumiMysql_TlsMode(HMySQLDB ADB)
+{
+    if (!ADB) return LumiMysql_TLS_LEGACY;
+    return static_cast<MySQLDB*>(ADB)->connTlsMode;
 }
 
 /* ---- Query Execution (simple, on worker) ---- */
@@ -939,7 +1233,7 @@ int __stdcall LumiMysql_Kill(HMySQLDB ADB)
     {
         MySQLDB LTmp{};
         MYSQL* LKill = ConnectOne(LDB->connHost.c_str(), LDB->connPort, LDB->connUser.c_str(),
-            LDB->connPass.c_str(), LDB->connDb.c_str(), LDB->connFlags, &LTmp, LDB->connSslCa.c_str());
+            LDB->connPass.c_str(), LDB->connDb.c_str(), LDB->connTlsMode, &LTmp, LDB->connSslCa.c_str());
         if (!LKill)
         {
             LDB->lastError = LTmp.lastError;

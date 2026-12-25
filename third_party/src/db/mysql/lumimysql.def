@@ -10,6 +10,8 @@ EXPORTS
     LumiMysql_SetCommandTimeout
     LumiMysql_IsBroken
     LumiMysql_ServerVersion
+    LumiMysql_SslCipher
+    LumiMysql_TlsMode
 
     ; Query Execution
     LumiMysql_Execute

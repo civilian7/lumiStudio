@@ -17,6 +17,11 @@ type
   { Delphi's name (the metadata's SOCKET is SOCKET_: the function socket has the name); in6_addr is the
     metadata's IN6_ADDR already (Pascal ignores case) }
   TSocket = SOCKET_;
+  { winsock2.h's integer names, as Delphi's unit has them (a C long is 32 bits on Windows) }
+  u_char = Byte;
+  u_short = Word;
+  u_int = Cardinal;
+  u_long = Cardinal;
 
 { FD_SET's macro (Delphi's _FD_SET) }
 procedure _FD_SET(Socket: TSocket; var FDSet: TFDSet); inline;

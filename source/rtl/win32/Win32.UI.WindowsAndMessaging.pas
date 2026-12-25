@@ -2590,6 +2590,7 @@ function GetMessageTime: Integer; overload; stdcall; external 'user32.dll' name 
 function GetMessageExtraInfo: LPARAM; overload; stdcall; external 'user32.dll' name 'GetMessageExtraInfo';
 function IsWow64Message: BOOL; overload; stdcall; external 'user32.dll' name 'IsWow64Message';
 function SetMessageExtraInfo(aLParam: LPARAM): LPARAM; overload; stdcall; external 'user32.dll' name 'SetMessageExtraInfo';
+function SendMessageA(aHWnd: HWND; aMsg: Cardinal; aWParam: WPARAM; aLParam: LPARAM): LRESULT; overload; stdcall; external 'user32.dll' name 'SendMessageA';
 function SendMessageW(aHWnd: HWND; aMsg: Cardinal; aWParam: WPARAM; aLParam: LPARAM): LRESULT; overload; stdcall; external 'user32.dll' name 'SendMessageW';
 function SendMessageTimeoutW(aHWnd: HWND; aMsg: Cardinal; aWParam: WPARAM; aLParam: LPARAM; fuFlags: SEND_MESSAGE_TIMEOUT_FLAGS; uTimeout: Cardinal; lpdwResult: PNativeUInt = nil): LRESULT; overload; stdcall; external 'user32.dll' name 'SendMessageTimeoutW';
 function SendNotifyMessageW(aHWnd: HWND; aMsg: Cardinal; aWParam: WPARAM; aLParam: LPARAM): BOOL; overload; stdcall; external 'user32.dll' name 'SendNotifyMessageW';

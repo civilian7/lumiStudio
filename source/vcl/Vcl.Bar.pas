@@ -1043,6 +1043,15 @@ type
 
   TMenuItems = class;
 
+  /// <summary>델파이의 <c>AutoHotkeys</c> 값 — 캡션의 <c>&amp;</c> 단축 글자를 메뉴가 스스로 매길지.</summary>
+  /// <remarks>
+  ///   주의: 이 메뉴는 <b>단축 글자를 스스로 매기지 않는다</b>(늘 <c>maManual</c> 처럼 동작). 값은 옮겨 온 코드의
+  ///   <c>AutoHotkeys := maManual</c> 이 그대로 되도록 받아서 간직할 뿐이다.
+  /// </remarks>
+  TMenuItemAutoFlag = (maAutomatic, maManual, maParent);
+  /// <summary>메뉴 자신(<c>TPopupMenu</c>·<c>TMenuBar</c>)이 갖는 <see cref="TMenuItemAutoFlag"/> 범위.</summary>
+  TMenuAutoFlag = maAutomatic..maManual;
+
   /// <summary>
   ///   메뉴 아이템. 팝업 메뉴와 메뉴바에서 공용. 자식 아이템을 가질 수 있는 트리 노드.
   /// </summary>
@@ -1066,6 +1075,8 @@ type
     FImageIndex: Integer;
     FBitmap: TBitmap;
     FItems: TMenuItems;
+    FAutoHotkeys: TMenuItemAutoFlag;
+    FHelpContext: THelpContext;
     FLangKey: string;
     FMenuId: string;
     FName: string;
@@ -1232,6 +1243,25 @@ type
     ///   이름으로 자손 아이템을 재귀 검색합니다.
     /// </summary>
     function FindByName(const AName: string): TMenuItem;
+    /// <summary>하위 항목 수 — 델파이 <c>TMenuItem.Count</c>(<c>Items.Count</c> 와 같다).</summary>
+    function Count: Integer;
+    /// <summary>이미 만든 항목을 하위 항목의 끝에 붙인다 — 델파이 <c>TMenuItem.Add(Item)</c>.</summary>
+    /// <remarks>다른 메뉴에 있던 항목이면 거기서 떼어 옮긴다. 항목은 <c>TMenuItem.Create(nil)</c> 로 만든다.</remarks>
+    procedure Add(AItem: TMenuItem);
+    /// <summary>이미 만든 항목을 하위 항목의 <paramref name="AIndex"/> 자리에 넣는다 — 델파이 <c>Insert</c>.</summary>
+    procedure Insert(AIndex: Integer; AItem: TMenuItem);
+    /// <summary>하위 항목 하나를 지우고 해제한다 — 델파이 <c>Delete</c>.</summary>
+    procedure Delete(AIndex: Integer);
+    /// <summary>하위 항목을 <b>해제하지 않고</b> 떼어 낸다 — 델파이 <c>Remove</c>. 뗀 항목은 부른 쪽이 해제한다.</summary>
+    procedure Remove(AItem: TMenuItem);
+    /// <summary>하위 항목 가운데 <paramref name="AItem"/> 의 자리. 없으면 -1.</summary>
+    function IndexOf(AItem: TMenuItem): Integer;
+    /// <summary>하위 항목을 모두 지운다 — 델파이 <c>Clear</c>.</summary>
+    procedure Clear;
+    /// <summary>델파이의 <c>AutoHotkeys</c>. 간직만 한다 — <see cref="TMenuItemAutoFlag"/> 참고.</summary>
+    property AutoHotkeys: TMenuItemAutoFlag read FAutoHotkeys write FAutoHotkeys;
+    /// <summary>델파이의 도움말 번호. 간직만 한다 — 도움말은 번호가 아니라 이름으로 찾는다.</summary>
+    property HelpContext: THelpContext read FHelpContext write FHelpContext;
     /// <summary>이 항목이 <b>컨트롤 자리</b>인지(Control 이 지정됐는지).</summary>
     function IsControl: Boolean;
     /// <summary>
@@ -1492,7 +1522,9 @@ type
   public
     constructor Create(AOwner: TPersistent);
     /// <summary>빈 항목을 추가합니다.</summary>
-    function  Add: TMenuItem;
+    function  Add: TMenuItem; overload;
+    /// <summary>이미 만든 항목을 끝에 붙인다 — 델파이 <c>Items.Add(Item)</c>. 다른 메뉴에 있던 항목이면 옮긴다.</summary>
+    procedure Add(AItem: TMenuItem); overload;
     /// <summary>지정한 자리에 빈 항목을 끼워 넣습니다.</summary>
     /// <param name="AIndex">끼워 넣을 자리(0부터). 범위를 벗어나면 예외가 납니다.</param>
     /// <returns>새로 만들어진 항목.</returns>
@@ -1500,7 +1532,13 @@ type
     ///   VCL <c>TMenuItem.Insert</c> 에 해당합니다 — 최근 파일 목록처럼 <b>구분선 앞</b>에
     ///   넣어야 하는 자리에 씁니다. 넣을 자리는 <c>기준항목.Index</c> 로 구하십시오.
     /// </remarks>
-    function  Insert(AIndex: Integer): TMenuItem;
+    function  Insert(AIndex: Integer): TMenuItem; overload;
+    /// <summary>이미 만든 항목을 지정한 자리에 넣는다 — 델파이 <c>Items.Insert(Index, Item)</c>.</summary>
+    procedure Insert(AIndex: Integer; AItem: TMenuItem); overload;
+    /// <summary>항목을 <b>해제하지 않고</b> 떼어 낸다 — 델파이 <c>Items.Remove(Item)</c>.</summary>
+    procedure Remove(AItem: TMenuItem);
+    /// <summary><paramref name="AItem"/> 의 자리. 이 목록의 항목이 아니면 -1.</summary>
+    function  IndexOf(AItem: TMenuItem): Integer;
     /// <summary>이 컬렉션을 소유한 컴포넌트(메뉴바·팝업 등). 없으면 <c>nil</c>.</summary>
     /// <returns>소유 컴포넌트 또는 <c>nil</c>.</returns>
     /// <remarks>
@@ -1534,6 +1572,8 @@ type
     FItems: TMenuItems;
     FToolbarItems: TMenuItems;
     FImages: TImageList;
+    FAutoHotkeys: TMenuAutoFlag;
+    FHelpContext: THelpContext;
     FOnPopup: TNotifyEvent;
     FPopupComponent: TComponent;
     procedure SetImages(AValue: TImageList);
@@ -1602,6 +1642,10 @@ type
     ///   모든 아이템을 제거합니다(툴바 줄 포함).
     /// </summary>
     procedure Clear;
+    /// <summary>델파이의 <c>AutoHotkeys</c>. 간직만 한다 — 이 메뉴는 단축 글자를 스스로 매기지 않는다.</summary>
+    property AutoHotkeys: TMenuAutoFlag read FAutoHotkeys write FAutoHotkeys;
+    /// <summary>델파이의 도움말 번호. 간직만 한다 — 도움말은 번호가 아니라 이름으로 찾는다.</summary>
+    property HelpContext: THelpContext read FHelpContext write FHelpContext;
 
     /// <summary>
     ///   팝업 메뉴를 화면 좌표에 표시합니다.
@@ -1660,6 +1704,7 @@ type
     FShortCutKeys: Boolean;
     FHotIndex: Integer;
     FLayoutDirtyMenu: Boolean;
+    FAutoHotkeys: TMenuAutoFlag;
     FMaxWidth: Integer;
     /// <summary>폭이 모자라 숨긴 첫 최상위 항목의 인덱스. 숨긴 것이 없으면 -1.</summary>
     FOverflowFrom: Integer;
@@ -1785,6 +1830,8 @@ type
     ///   모든 메뉴를 제거합니다.
     /// </summary>
     procedure Clear;
+    /// <summary>델파이의 <c>AutoHotkeys</c>. 간직만 한다 — 이 메뉴는 단축 글자를 스스로 매기지 않는다.</summary>
+    property AutoHotkeys: TMenuAutoFlag read FAutoHotkeys write FAutoHotkeys;
     /// <summary>
     ///   이름으로 메뉴 아이템을 재귀 검색합니다.
     /// </summary>
@@ -3899,6 +3946,7 @@ begin
   FCloseOnClick := True;
 
   FState := [];
+  FAutoHotkeys := maParent;
   FItems := TMenuItems.Create(Self);
 end;
 
@@ -3994,6 +4042,8 @@ begin
 
   { AddItem 이 받은 람다 — published 훑기에 걸리지 않는다. }
   FClickProc := LSrc.FClickProc;
+  FAutoHotkeys := LSrc.FAutoHotkeys;
+  FHelpContext := LSrc.FHelpContext;
 end;
 
 function TMenuItem.IsItemsStored: Boolean;
@@ -4466,6 +4516,66 @@ begin
   Result := TMenuItem(inherited Insert(AIndex));
 end;
 
+procedure TMenuItems.Add(AItem: TMenuItem);
+begin
+  if Assigned(AItem) then
+    AItem.Collection := Self;
+end;
+
+procedure TMenuItems.Insert(AIndex: Integer; AItem: TMenuItem);
+begin
+  if not Assigned(AItem) then
+    Exit;
+  AItem.Collection := Self;
+  AItem.Index := AIndex;
+end;
+
+procedure TMenuItems.Remove(AItem: TMenuItem);
+begin
+  if Assigned(AItem) and (AItem.Collection = Self) then
+    AItem.Collection := nil;
+end;
+
+function TMenuItems.IndexOf(AItem: TMenuItem): Integer;
+begin
+  Result := if Assigned(AItem) and (AItem.Collection = Self) then AItem.Index else -1;
+end;
+
+function TMenuItem.Count: Integer;
+begin
+  Result := FItems.Count;
+end;
+
+procedure TMenuItem.Add(AItem: TMenuItem);
+begin
+  FItems.Add(AItem);
+end;
+
+procedure TMenuItem.Insert(AIndex: Integer; AItem: TMenuItem);
+begin
+  FItems.Insert(AIndex, AItem);
+end;
+
+procedure TMenuItem.Delete(AIndex: Integer);
+begin
+  FItems.Delete(AIndex);
+end;
+
+procedure TMenuItem.Remove(AItem: TMenuItem);
+begin
+  FItems.Remove(AItem);
+end;
+
+function TMenuItem.IndexOf(AItem: TMenuItem): Integer;
+begin
+  Result := FItems.IndexOf(AItem);
+end;
+
+procedure TMenuItem.Clear;
+begin
+  FItems.Clear;
+end;
+
 function TMenuItems.GetEnumerator: TEnumerator;
 begin
   Result.FCollection := Self;
@@ -4836,6 +4946,7 @@ begin
 
   FItems := TMenuItems.Create(Self);
   FToolbarItems := TMenuItems.Create(Self);
+  FAutoHotkeys := maManual;
   MenuKeyAddPopup(Self);
 end;
 
@@ -7233,6 +7344,7 @@ constructor TMenuBar.Create(AOwner: TComponent);
 begin
   inherited;
 
+  FAutoHotkeys := maManual;
   FItems := TMenuItems.Create(Self);
   { 주의: 주인을 주지 않는다 — 주면 항목을 채울 때마다 Update 가 이 바의 배치를 다시 하게 만든다. }
   FOverflowItems := TMenuItems.Create(nil);

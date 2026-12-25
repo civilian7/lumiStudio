@@ -698,6 +698,8 @@ type
     property KeyPreview;
     property AlphaBlend;
     property AlphaBlendValue;
+    /// <summary>The state the form is shown in. While designed it is only kept, as in Delphi.</summary>
+    property WindowState;
 
     { 폼 자신의 델파이식 이벤트: 올리지 않으면 폼 파일이 바닥의 것(OnClose 는 TNotifyEvent, 마우스는 Single 좌표)을
       찾아 델파이 모양의 처리기를 받지 못한다 }
@@ -1035,6 +1037,17 @@ function DefaultActiveHostWindow: TCustomWinForm;
 /// </remarks>
 function DialogOwner(AExclude: TCustomWinForm = nil): TCustomWinForm;
 
+/// <summary>컨트롤이 놓인 폼을 델파이처럼 <c>TCustomForm</c> 으로 준다.</summary>
+/// <remarks>
+///   <c>Vcl.WinForms.GetParentForm</c> 은 <c>TCustomWinForm</c> 을 준다 — 옮겨 온 코드의
+///   <c>var F: TCustomForm := GetParentForm(Self)</c> 가 그대로 되도록 이 유닛을 쓰는 코드는 이것을 본다.
+///   주의: 폼이 <c>TCustomForm</c> 이 아니면(플랫폼 폼, <c>TWinForm</c> 을 바로 물려받은 창) <c>nil</c> 이다 — 그런 창까지
+///   받으려면 <c>Vcl.WinForms.GetParentForm</c> 을 이름을 다 적어 부른다.
+/// </remarks>
+function GetParentForm(AControl: TWinControl; ATopForm: Boolean = True): TCustomForm;
+/// <summary><see cref="GetParentForm"/> 과 같되 폼이 없으면 예외를 낸다.</summary>
+function ValidParentForm(AControl: TWinControl; ATopForm: Boolean = True): TCustomForm;
+
 var
   /// <summary>
   ///   호스트 창을 고르는 손. 기본은 <see cref="DefaultActiveHostWindow"/>. 창을 여럿 거느리는 셸은 제 「지금 창」을 돌려주는
@@ -1275,7 +1288,7 @@ begin
   var LForm := Screen.ActiveCustomForm;
   if Assigned(LForm) then
   begin
-    LForm := GetParentForm(LForm, True);
+    LForm := Vcl.WinForms.GetParentForm(LForm, True);
   end;
 
   // 팝업(드롭다운·테마 고르기)은 일하는 창이 아니다 — 그 위에 대화상자를 세우면 팝업이 닫히며 주인을 잃는다.
@@ -1285,6 +1298,19 @@ begin
   end;
 
   Result := Application.MainForm;
+end;
+
+function GetParentForm(AControl: TWinControl; ATopForm: Boolean): TCustomForm;
+begin
+  var LForm := Vcl.WinForms.GetParentForm(AControl, ATopForm);
+  Result := if LForm is TCustomForm then TCustomForm(LForm) else nil;
+end;
+
+function ValidParentForm(AControl: TWinControl; ATopForm: Boolean): TCustomForm;
+begin
+  Result := GetParentForm(AControl, ATopForm);
+  if not Assigned(Result) then
+    raise EInvalidOperation.CreateFmt('Control ''%s'' has no parent window', [AControl.Name]);
 end;
 
 function DialogOwner(AExclude: TCustomWinForm): TCustomWinForm;

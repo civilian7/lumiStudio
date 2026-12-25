@@ -255,11 +255,30 @@ order by amount desc]]></sql>
 | `kind` | `database`(기본), `rest` |
 | `driver` | `sqlite`(기본), `postgresql`, `mysql`, `oracle`, `sqlserver`, `odbc` |
 | `server`, `port`, `database`, `userName`, `password` | DB 접속 정보. SQLite는 `database`에 파일을 적고 상대 경로면 템플릿이 있는 폴더에서 찾습니다 |
-| `options` | 드라이버에 넘길 `이름=값`을 한 줄에 하나씩. MySQL·MariaDB 서버가 자체 서명 인증서를 쓰면 `sslverify=0`이나 `sslca=PEM 파일`을 적습니다. SQL Server는 설치된 ODBC Driver 18, 17, Windows에 딸린 옛 드라이버 순으로 골라 씁니다. 옛 드라이버만 있으면 `date`·`datetime2` 열이 글자로 옵니다. Oracle의 `INTEGER`는 자릿수가 38이라 실수로 오므로 정수로 받으려면 `NUMBER(10)`처럼 자릿수를 적습니다 |
+| `options` | 드라이버에 넘길 `이름=값`을 한 줄에 하나씩. MySQL·MariaDB의 암호화는 `sslmode`로 정합니다(아래 표). SQL Server는 설치된 ODBC Driver 18, 17, Windows에 딸린 옛 드라이버 순으로 골라 씁니다. 옛 드라이버만 있으면 `date`·`datetime2` 열이 글자로 옵니다. Oracle의 `INTEGER`는 자릿수가 38이라 실수로 오므로 정수로 받으려면 `NUMBER(10)`처럼 자릿수를 적습니다 |
 | `baseUrl` | REST 서비스의 주소. 쿼리의 `path`가 뒤에 붙습니다 |
 | `auth` | `none`, `bearer`(`token`), `apiKey`(`apiKeyHeader`와 `token`), `basic`(`userName`과 `password`) |
 | `headers` | 함께 보낼 헤더를 `이름: 값`으로 한 줄에 하나씩 |
 | `timeout` | 기다리는 시간(초). 기본 30 |
+
+MySQL·MariaDB 연결의 암호화(TLS)는 `options`의 `sslmode`가 정합니다. 주소(`mysql://…?sslmode=require`)와 `TDatabase.Params`에도 똑같이 적습니다.
+
+| `sslmode` | 암호화 | 서버 인증서 | 서버가 TLS를 못 하면 |
+|---|---|---|---|
+| `disable` | 안 함 | | 평문으로 접속 |
+| `prefer` | 서버가 하면 함 | 확인 안 함 | 평문으로 접속 |
+| `require` | 꼭 함 | 확인 안 함 | 실패 |
+| `verify-full` | 꼭 함 | 인증서와 호스트 이름 확인 | 실패 |
+| 적지 않음 | 서버가 하면 함 | 인증서와 호스트 이름 확인 | 평문으로 접속 |
+
+- `require`와 `verify-full`은 서버가 TLS를 못 하면 계정 이름과 비밀번호 응답을 보내기 전에 끊고 "TLS is required but the server does not offer it"로 실패합니다. 평문으로 내려가지 않습니다.
+- 믿지 못하는 망을 지나는 연결에는 `verify-full`을 쓰십시오. 서버가 자체 서명 인증서를 쓰면 `sslca=PEM 파일`로 그 CA를 함께 적습니다. `require`는 엿듣는 것만 막고 서버인 척 끼어드는 쪽은 막지 못합니다.
+- **0.5.0부터 바뀝니다.** `sslmode`를 적지 않은 연결도 TLS가 꼭 있어야 하고, TLS를 끈 서버에는 접속이 실패합니다. 그런 서버를 계속 쓰려면 지금 `sslmode=disable`을 적어 두십시오.
+- 그때까지는 `sslmode`를 적지 않았거나 `prefer`로 적은 연결이 TLS를 끈 서버에 평문으로 붙고, 로그에 경고가 서버(호스트:포트)마다 한 번 남습니다. `sslmode=require`로 그런 서버를 거부하거나 `sslmode=disable`로 받아들이면 경고가 그칩니다.
+- 연결이 실제로 암호화됐는지는 `TMySQLDatabase`의 `Encrypted`와 `CipherName`으로 확인합니다.
+- 서버 주소가 `localhost`나 `127.0.0.1`이면 `sslca`를 주지 않는 한 인증서를 확인하지 않습니다.
+- `verify-ca`(호스트 이름은 빼고 CA만 확인)는 없습니다. 적으면 오류입니다.
+- 옛 표기도 그대로 듣습니다. `sslverify=0`은 `require`, `ssl=1`과 `sslca=PEM 파일`은 `verify-full`입니다. `sslmode`와 뜻이 어긋나게 함께 적으면 오류입니다.
 
 | 쿼리의 속성 | |
 |---|---|

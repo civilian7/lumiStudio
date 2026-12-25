@@ -179,6 +179,23 @@ type
     cbsDropDownList
   );
 
+  /// <summary>델파이 <c>Vcl.StdCtrls.TComboBoxStyle</c> — <see cref="TComboStyle"/> 과 <b>같은 타입</b>이다.</summary>
+  /// <remarks>
+  ///   옮겨 온 코드의 <c>Combo.Style := csDropDownList</c> 가 그대로 되도록 아래 두 이름을 함께 둔다.
+  ///   주의: <c>csSimple</c>·<c>csOwnerDrawFixed</c>·<c>csOwnerDrawVariable</c> 은 <b>일부러 없다</b> — 늘 펼친 목록은
+  ///   이 콤보에 없고, 직접 그리기는 <c>Style</c> 이 아니라 <c>OwnerDraw</c>·<c>OnDrawItem</c> 으로 켠다(값 하나로
+  ///   옮길 수 없다).
+  /// </remarks>
+  TComboBoxStyle = TComboStyle;
+
+const
+  /// <summary>델파이 이름 — <c>cbsDropDown</c>.</summary>
+  csDropDown = cbsDropDown;
+  /// <summary>델파이 이름 — <c>cbsDropDownList</c>.</summary>
+  csDropDownList = cbsDropDownList;
+
+type
+
   /// <summary>
   ///   에디트+드롭다운 콤보 컨트롤.
   ///   TDropdownEdit 를 기반으로 하며, 내장 TListBox 를 DropdownControl 로 호스팅합니다.

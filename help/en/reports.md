@@ -255,11 +255,30 @@ The program adds `Reporting.Sources` to its uses (package `reportdata`). Without
 | `kind` | `database` (default), `rest` |
 | `driver` | `sqlite` (default), `postgresql`, `mysql`, `oracle`, `sqlserver`, `odbc` |
 | `server`, `port`, `database`, `userName`, `password` | Where the database is. For SQLite `database` is the file; a relative path is looked for in the template's folder |
-| `options` | `name=value` for the driver, one a line. For a MySQL or MariaDB server with a self-signed certificate, `sslverify=0` or `sslca=a PEM file`. For SQL Server the driver used is the ODBC Driver 18 when it is installed, else 17, else the old one that comes with Windows; with only the old one, `date` and `datetime2` columns arrive as text. Oracle's `INTEGER` has 38 digits and arrives as a floating number: give the digits (`NUMBER(10)`) for a whole number |
+| `options` | `name=value` for the driver, one a line. For MySQL and MariaDB, `sslmode` sets the encryption (the table below). For SQL Server the driver used is the ODBC Driver 18 when it is installed, else 17, else the old one that comes with Windows; with only the old one, `date` and `datetime2` columns arrive as text. Oracle's `INTEGER` has 38 digits and arrives as a floating number: give the digits (`NUMBER(10)`) for a whole number |
 | `baseUrl` | The REST service's address; a query's `path` follows it |
 | `auth` | `none`, `bearer` (`token`), `apiKey` (`apiKeyHeader` and `token`), `basic` (`userName` and `password`) |
 | `headers` | Headers to send, `Name: value`, one a line |
 | `timeout` | Seconds to wait; 30 by default |
+
+A MySQL or MariaDB connection's encryption (TLS) is set by `sslmode` in `options`. An address (`mysql://…?sslmode=require`) and `TDatabase.Params` take it the same way.
+
+| `sslmode` | Encryption | The server's certificate | A server without TLS |
+|---|---|---|---|
+| `disable` | None | | Connects unencrypted |
+| `prefer` | When the server has it | Not checked | Connects unencrypted |
+| `require` | Always | Not checked | Fails |
+| `verify-full` | Always | The certificate and the host name are checked | Fails |
+| not given | When the server has it | The certificate and the host name are checked | Connects unencrypted |
+
+- With `require` and `verify-full`, a server that does not do TLS is hung up on before the account name and the password answer are sent, and the error is "TLS is required but the server does not offer it". The connection never falls back to an unencrypted one.
+- Over a network you do not trust, use `verify-full`; for a server with a self-signed certificate add `sslca=a PEM file` with its CA. `require` keeps out someone who listens, not someone who answers in the server's place.
+- **This changes in 0.5.0.** A connection without `sslmode` will need TLS too, and will fail on a server with TLS off. To go on using such a server, put `sslmode=disable` in now.
+- Until then a connection without `sslmode`, or with `prefer`, reaches a server with TLS off unencrypted, and the log gets a warning, once for a server (host and port). `sslmode=require` refuses such a server and `sslmode=disable` accepts it; either ends the warning.
+- Whether a connection is in fact encrypted: `Encrypted` and `CipherName` of `TMySQLDatabase`.
+- For a server at `localhost` or `127.0.0.1` the certificate is not checked unless `sslca` is given.
+- There is no `verify-ca` (the CA checked, the host name not): it is an error.
+- The older spellings still work: `sslverify=0` is `require`, `ssl=1` and `sslca=a PEM file` are `verify-full`. Together with a `sslmode` that says otherwise they are an error.
 
 | Of a query | |
 |---|---|

@@ -1,0 +1,690 @@
+program DbTlsTest;
+
+{ What the MySQL driver sends to a server that does not encrypt, for each TLS setting of the address
+  (sslmode=disable, prefer, require, verify-full and the older ssl=1, sslverify=0, sslca=). No database is needed: the
+  program runs its own stand-in servers on a local port. They speak the start of the MySQL protocol - the greeting,
+  with or without CLIENT_SSL among its capabilities - and count what the client sends back: a login in the clear, a
+  request to switch to TLS, or nothing.
+
+  The rule under test: when TLS is required (require, verify-full, ssl=1, sslverify=0, sslca) and the server does not
+  offer it, the connection fails before anything is sent - no account name, no password answer.
+
+  The stand-in servers do not speak TLS itself: where the client asks for it, the test ends at the request.
+
+  Also here: the warning in the log when a connection that did not say sslmode=disable came up unencrypted (once for
+  a server, whatever the number of connections), and what a connection tells of its encryption (Encrypted,
+  CipherName). With LUMI_TEST_MYSQL_TLS=host:port, a server there that does speak TLS (and lets any login in) is
+  connected to as well: encrypted, a cipher named, no warning.
+  Prints one "ok ..." or "FAIL ..." line per check. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Log,
+  Data.Sql.MySQL.Types,
+  Data.Sql.MySQL.Database;
+{$ENDREGION}
+
+{$REGION 'sockets'}
+type
+  TSocketHandle = NativeUInt;
+
+  TSocketAddress = packed record
+    Family: Word;
+    Port: Word;
+    Address: Cardinal;
+    Zero: array[0..7] of Byte;
+  end;
+
+  TSocketStartup = record
+    Data: array[0..511] of Byte;
+  end;
+
+const
+  Winsock = 'ws2_32.dll';
+  InvalidSocket = TSocketHandle(not NativeUInt(0));
+  { 127.0.0.1 in network byte order }
+  LoopbackAddress = $0100007F;
+
+function WSAStartup(AVersion: Word; var AData: TSocketStartup): Integer; stdcall; external Winsock;
+function socket(AFamily, AKind, AProtocol: Integer): TSocketHandle; stdcall; external Winsock;
+function bind(ASocket: TSocketHandle; var AAddress: TSocketAddress; ALength: Integer): Integer; stdcall; external Winsock;
+function listen(ASocket: TSocketHandle; ABacklog: Integer): Integer; stdcall; external Winsock;
+function accept(ASocket: TSocketHandle; AAddress: Pointer; ALength: Pointer): TSocketHandle; stdcall; external Winsock;
+function getsockname(ASocket: TSocketHandle; var AAddress: TSocketAddress; var ALength: Integer): Integer; stdcall; external Winsock;
+function recv(ASocket: TSocketHandle; ABuffer: Pointer; ALength, AFlags: Integer): Integer; stdcall; external Winsock;
+function send(ASocket: TSocketHandle; ABuffer: Pointer; ALength, AFlags: Integer): Integer; stdcall; external Winsock;
+function closesocket(ASocket: TSocketHandle): Integer; stdcall; external Winsock;
+function ntohs(AValue: Word): Word; stdcall; external Winsock;
+{$ENDREGION}
+
+const
+  { the password of every address here: no error may name it }
+  Secret = 'hunter2-Secret';
+  { CLIENT_SSL among a greeting's capabilities, and in the client's answer }
+  ClientSsl = $0800;
+
+var
+  Failures: Integer = 0;
+
+procedure Check(ACondition: Boolean; const AName: string; const ADetail: string = '');
+begin
+  if ACondition then
+    WriteLn('ok ', AName)
+  else
+  begin
+    if ADetail <> '' then
+      WriteLn('FAIL ', AName, ' (', ADetail, ')')
+    else
+      WriteLn('FAIL ', AName);
+    Inc(Failures);
+  end;
+end;
+
+{$REGION 'stand-in server'}
+type
+  { what the server says first }
+  TGreeting = (
+    { no CLIENT_SSL: a server with TLS off (MariaDB 10.6 and 10.11 as installed) }
+    grPlain,
+    { CLIENT_SSL: a server that encrypts }
+    grOffersTls,
+    { the same two, sent in two pieces with a pause between }
+    grPlainInPieces,
+    grOffersTlsInPieces,
+    { an error instead of a greeting, as a full server answers ("Too many connections") }
+    grRefusal,
+    { protocol 9, of before MySQL 4.1: nothing in it says TLS }
+    grOldProtocol);
+
+  TStandInServer = class;
+
+  TStandInSession = class(TThread)
+  private
+    FServer: TStandInServer;
+    FSocket: TSocketHandle;
+    function ReadExactly(ABuffer: Pointer; ACount: Integer): Boolean;
+    procedure SendBytes(const ABytes: TBytes);
+    procedure Serve;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(AServer: TStandInServer; ASocket: TSocketHandle);
+  end;
+
+  TStandInServer = class(TThread)
+  private
+    FListener: TSocketHandle;
+    FPort: Integer;
+    FGreeting: TGreeting;
+    FAccepted: Integer;
+    FOpenSessions: Integer;
+    FBytesReceived: Integer;
+    FPlainLogins: Integer;
+    FTlsRequests: Integer;
+    FTlsRequestsWithFlag: Integer;
+  protected
+    procedure Execute; override;
+  public
+    { ALastByte: the server listens at 127.0.0.<that> }
+    constructor Create(AGreeting: TGreeting; ALastByte: Byte = 1);
+    destructor Destroy; override;
+    { waits until every accepted connection has ended }
+    procedure Settle;
+    property Port: Integer read FPort;
+    { connections accepted }
+    property Accepted: Integer read FAccepted;
+    { bytes the clients sent, all connections together }
+    property BytesReceived: Integer read FBytesReceived;
+    { logins that arrived in the clear (account name and password answer readable on the wire) }
+    property PlainLogins: Integer read FPlainLogins;
+    { requests to switch to TLS (SSLRequest: the 32-byte packet that comes before the TLS handshake) }
+    property TlsRequests: Integer read FTlsRequests;
+    { those of them that carry CLIENT_SSL }
+    property TlsRequestsWithFlag: Integer read FTlsRequestsWithFlag;
+  end;
+
+{ one MySQL packet: 3-byte length, sequence number, body }
+function MySqlPacket(ASequence: Byte; const ABody: TBytes): TBytes;
+begin
+  Result := [Byte(Length(ABody)), Byte(Length(ABody) shr 8), Byte(Length(ABody) shr 16), ASequence] + ABody;
+end;
+
+{ the greeting (HandshakeV10) }
+function GreetingPacket(AOffersTls: Boolean): TBytes;
+const
+  { CLIENT_LONG_PASSWORD, CONNECT_WITH_DB, PROTOCOL_41, TRANSACTIONS, SECURE_CONNECTION; MULTI_STATEMENTS,
+    MULTI_RESULTS, PLUGIN_AUTH }
+  CapabilitiesLow = $A209;
+  CapabilitiesHigh = $000B;
+begin
+  var Low := CapabilitiesLow;
+  if AOffersTls then
+    Low := Low or ClientSsl;
+
+  Result := MySqlPacket(0,
+    [10] + TEncoding.ASCII.GetBytes('8.0.0-standin'#0) +
+    [1, 0, 0, 0] +
+    [1, 2, 3, 4, 5, 6, 7, 8, 0] +
+    [Low and $FF, Low shr 8] +
+    [45, 2, 0] +
+    [CapabilitiesHigh and $FF, CapabilitiesHigh shr 8] +
+    [21, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] +
+    [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 0] +
+    TEncoding.ASCII.GetBytes('mysql_native_password'#0));
+end;
+
+constructor TStandInSession.Create(AServer: TStandInServer; ASocket: TSocketHandle);
+begin
+  FServer := AServer;
+  FSocket := ASocket;
+  FreeOnTerminate := True;
+  inherited Create(False);
+end;
+
+function TStandInSession.ReadExactly(ABuffer: Pointer; ACount: Integer): Boolean;
+begin
+  var Position := 0;
+  while Position < ACount do
+  begin
+    var Received := recv(FSocket, PByte(ABuffer) + Position, ACount - Position, 0);
+    if Received <= 0 then
+      Exit(False);
+    AtomicIncrement(FServer.FBytesReceived, Received);
+    Inc(Position, Received);
+  end;
+  Result := True;
+end;
+
+procedure TStandInSession.SendBytes(const ABytes: TBytes);
+begin
+  if Length(ABytes) > 0 then
+    send(FSocket, @ABytes[0], Length(ABytes), 0);
+end;
+
+procedure TStandInSession.Execute;
+begin
+  try
+    Serve;
+  finally
+    closesocket(FSocket);
+    AtomicDecrement(FServer.FOpenSessions);
+  end;
+end;
+
+procedure TStandInSession.Serve;
+const
+  OkPacket: array[0..6] of Byte = (0, 0, 0, 2, 0, 0, 0);
+var
+  Header: array[0..3] of Byte;
+  Body: TBytes;
+begin
+  case FServer.FGreeting of
+    grPlain, grOffersTls:
+      SendBytes(GreetingPacket(FServer.FGreeting = grOffersTls));
+    grPlainInPieces, grOffersTlsInPieces:
+      begin
+        { the cut falls inside the server's version, before the capabilities }
+        var Whole := GreetingPacket(FServer.FGreeting = grOffersTlsInPieces);
+        SendBytes(Copy(Whole, 0, 9));
+        Sleep(300);
+        SendBytes(Copy(Whole, 9, MaxInt));
+      end;
+    grRefusal:
+      begin
+        SendBytes(MySqlPacket(0, [$FF, $10, $04] + TEncoding.ASCII.GetBytes('Too many connections')));
+        { whatever the client says after that is counted }
+        ReadExactly(@Header[0], 4);
+        Exit;
+      end;
+    grOldProtocol:
+      SendBytes(MySqlPacket(0, [9] + TEncoding.ASCII.GetBytes('3.23.0-standin'#0) + [1, 0, 0, 0] +
+        [1, 2, 3, 4, 5, 6, 7, 8, 0]));
+  end;
+
+  var LoggedIn := False;
+  while True do
+  begin
+    if not ReadExactly(@Header[0], 4) then
+      Exit;
+    var Size := Integer(Header[0]) or (Integer(Header[1]) shl 8) or (Integer(Header[2]) shl 16);
+    SetLength(Body, Size);
+    if (Size > 0) and not ReadExactly(@Body[0], Size) then
+      Exit;
+
+    var Answer: TBytes;
+    SetLength(Answer, Length(OkPacket));
+    Move(OkPacket[0], Answer[0], Length(OkPacket));
+
+    if not LoggedIn then
+    begin
+      { SSLRequest: capabilities, packet size, character set and 23 zeros, and no account name after them. This
+        server cannot do the TLS handshake that follows: it reads the start of it and hangs up. }
+      if Size = 32 then
+      begin
+        AtomicIncrement(FServer.FTlsRequests);
+        if (Body[0] or (Integer(Body[1]) shl 8)) and ClientSsl <> 0 then
+          AtomicIncrement(FServer.FTlsRequestsWithFlag);
+        ReadExactly(@Header[0], 4);
+        Exit;
+      end;
+
+      { the login, in the clear: whatever it says, OK }
+      AtomicIncrement(FServer.FPlainLogins);
+      LoggedIn := True;
+      SendBytes(MySqlPacket(Header[3] + 1, Answer));
+      Continue;
+    end;
+
+    { COM_QUIT }
+    if (Size > 0) and (Body[0] = 1) then
+      Exit;
+
+    { COM_STMT_PREPARE: refused (error 1295) - the client asks for the server's version this way when it connects and
+      goes on without it }
+    if (Size > 0) and (Body[0] = $16) then
+      SendBytes(MySqlPacket(1, [$FF, $0F, $05, Ord('#')] + TEncoding.ASCII.GetBytes('HY000no prepared statements here')))
+    else
+      SendBytes(MySqlPacket(1, Answer));
+  end;
+end;
+
+constructor TStandInServer.Create(AGreeting: TGreeting; ALastByte: Byte);
+var
+  Address: TSocketAddress;
+begin
+  FGreeting := AGreeting;
+  FListener := socket(2, 1, 6);
+  if FListener = InvalidSocket then
+    raise Exception.Create('socket failed');
+
+  Address := Default(TSocketAddress);
+  Address.Family := 2;
+  Address.Address := (LoopbackAddress and $00FFFFFF) or (Cardinal(ALastByte) shl 24);
+  var Size: Integer := SizeOf(Address);
+  if (bind(FListener, Address, Size) <> 0) or (listen(FListener, 16) <> 0) or
+    (getsockname(FListener, Address, Size) <> 0) then
+    raise Exception.Create('The stand-in server could not listen');
+
+  FPort := ntohs(Address.Port);
+  inherited Create(False);
+end;
+
+destructor TStandInServer.Destroy;
+begin
+  Terminate;
+  closesocket(FListener);
+  inherited;
+end;
+
+procedure TStandInServer.Execute;
+begin
+  while not Terminated do
+  begin
+    var Client := accept(FListener, nil, nil);
+    if Client = InvalidSocket then
+      Break;
+
+    AtomicIncrement(FOpenSessions);
+    AtomicIncrement(FAccepted);
+    TStandInSession.Create(Self, Client);
+  end;
+end;
+
+procedure TStandInServer.Settle;
+begin
+  { a connection the client has just made may not be accepted yet }
+  Sleep(50);
+  for var I := 1 to 500 do
+  begin
+    if FOpenSessions = 0 then
+      Exit;
+    Sleep(10);
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'checks'}
+type
+  { how one attempt ended, and what the server saw of it }
+  TAttempt = record
+    Connected: Boolean;
+    Error: string;
+    Accepted: Integer;
+    BytesReceived: Integer;
+    PlainLogins: Integer;
+    TlsRequests: Integer;
+    TlsRequestsWithFlag: Integer;
+    function Seen: string;
+  end;
+
+function TAttempt.Seen: string;
+begin
+  Result := Format('connected %s, %d connections, %d bytes, %d logins in the clear, %d TLS requests; %s',
+    [BoolToStr(Connected, True), Accepted, BytesReceived, PlainLogins, TlsRequests, Error]);
+end;
+
+{ opens a connection to a new stand-in server with these settings, closes it, and tells what happened }
+function Attempt(AGreeting: TGreeting; const AOptions: string): TAttempt;
+begin
+  Result := Default(TAttempt);
+  var Server := TStandInServer.Create(AGreeting);
+  try
+    var Address := Format('mysql://tester:%s@127.0.0.1:%d/standin', [Secret, Server.Port]);
+    if AOptions <> '' then
+      Address := Address + '?' + AOptions;
+
+    var Database := TMySQLDatabase.Create;
+    try
+      try
+        Database.Open(Address);
+        Result.Connected := True;
+        Database.Close;
+      except
+        on E: Exception do
+          Result.Error := E.Message;
+      end;
+    finally
+      Database.Free;
+    end;
+
+    Server.Settle;
+    Result.Accepted := Server.Accepted;
+    Result.BytesReceived := Server.BytesReceived;
+    Result.PlainLogins := Server.PlainLogins;
+    Result.TlsRequests := Server.TlsRequests;
+    Result.TlsRequestsWithFlag := Server.TlsRequestsWithFlag;
+  finally
+    Server.Free;
+  end;
+end;
+
+{ TLS required, the server does not offer it: an error that says so, and not a byte sent }
+procedure CheckRefused(const AOptions: string; AGreeting: TGreeting = grPlain; const AWhere: string = '');
+begin
+  var Name := (if AOptions = '' then '(no option)' else AOptions) + AWhere;
+  var Outcome := Attempt(AGreeting, AOptions);
+  Check(not Outcome.Connected and Outcome.Error.Contains('TLS is required') and
+    Outcome.Error.Contains('does not offer it'), Name + ': a server without TLS is refused, and the error says why',
+    Outcome.Seen);
+  Check((Outcome.BytesReceived = 0) and (Outcome.PlainLogins = 0) and (Outcome.TlsRequests = 0),
+    Name + ': nothing was sent to it - no login, no password answer', Outcome.Seen);
+  Check(Outcome.Accepted = 1, Name + ': one connection, no second try', Outcome.Seen);
+  Check(not Outcome.Error.Contains(Secret), Name + ': the error does not name the password', Outcome.Error);
+end;
+
+{ TLS allowed to be absent: the login goes out in the clear and the connection works }
+procedure CheckPlain(const AOptions: string; AGreeting: TGreeting; AConnections: Integer; const AWhere: string);
+begin
+  var Name := (if AOptions = '' then '(no option)' else AOptions) + AWhere;
+  var Outcome := Attempt(AGreeting, AOptions);
+  Check(Outcome.Connected and (Outcome.PlainLogins = 1) and (Outcome.TlsRequests = 0),
+    Name + ': connects without encryption', Outcome.Seen);
+  Check(Outcome.Accepted = AConnections, Format('%s: %d connection(s)', [Name, AConnections]), Outcome.Seen);
+end;
+
+{ the server offers TLS: the client asks for it and sends no login in the clear (the stand-in server ends there) }
+procedure CheckAsksForTls(const AOptions: string; AGreeting: TGreeting = grOffersTls; const AWhere: string = '');
+begin
+  var Name := (if AOptions = '' then '(no option)' else AOptions) + AWhere;
+  var Outcome := Attempt(AGreeting, AOptions);
+  Check((Outcome.TlsRequests = 1) and (Outcome.TlsRequestsWithFlag = 1) and (Outcome.PlainLogins = 0),
+    Name + ': a server with TLS is asked for it, and no login goes out in the clear', Outcome.Seen);
+  Check(not Outcome.Connected and not Outcome.Error.Contains(Secret),
+    Name + ': the handshake the stand-in server breaks off ends with an error that does not name the password',
+    Outcome.Seen);
+end;
+
+{ a setting the driver cannot read: an error that names it, and no connection at all }
+procedure CheckRejected(const AOptions, AExpected: string);
+begin
+  var Outcome := Attempt(grPlain, AOptions);
+  Check(not Outcome.Connected and Outcome.Error.Contains(AExpected) and (Outcome.Accepted = 0),
+    AOptions + ': refused before connecting', Outcome.Seen);
+  Check(not Outcome.Error.Contains(Secret), AOptions + ': the error does not name the password', Outcome.Error);
+end;
+
+type
+  { the log's warnings of unencrypted connections }
+  TWarningReader = class
+    Lines: TStringList;
+    constructor Create;
+    destructor Destroy; override;
+    procedure Take(const AEntry: TLogEntry);
+    { the warnings so far; the log is written from another thread, so it is flushed first }
+    function Count: Integer;
+  end;
+
+constructor TWarningReader.Create;
+begin
+  Lines := TStringList.Create;
+  TLog.Instance.Subscribe(Take);
+end;
+
+destructor TWarningReader.Destroy;
+begin
+  TLog.Instance.Unsubscribe(Take);
+  Lines.Free;
+  inherited;
+end;
+
+procedure TWarningReader.Take(const AEntry: TLogEntry);
+begin
+  if (AEntry.Level = llWarning) and (AEntry.Tag = 'DB') and AEntry.Text.Contains('not encrypted') then
+    Lines.Add(AEntry.Text);
+end;
+
+function TWarningReader.Count: Integer;
+begin
+  TLog.Instance.Flush;
+  Result := Lines.Count;
+end;
+
+{ opens a connection to the server at this port and tells of its encryption; the error when it did not open }
+function OpenAt(const AHost: string; APort: Integer; const AOptions: string; out AEncrypted: Boolean;
+  out ACipherName: string): string;
+begin
+  Result := '';
+  AEncrypted := False;
+  ACipherName := '';
+  var Address := Format('mysql://tester:%s@%s:%d/standin', [Secret, AHost, APort]);
+  if AOptions <> '' then
+    Address := Address + '?' + AOptions;
+
+  var Database := TMySQLDatabase.Create;
+  try
+    try
+      Database.Open(Address);
+      AEncrypted := Database.Encrypted;
+      ACipherName := Database.CipherName;
+      Database.Close;
+      if Database.Encrypted or (Database.CipherName <> '') then
+        Result := 'a closed connection still says it is encrypted';
+    except
+      on E: Exception do
+        Result := E.Message;
+    end;
+  finally
+    Database.Free;
+  end;
+end;
+
+{ the warning of a connection that came up unencrypted without being told to }
+procedure CheckWarnings;
+var
+  Encrypted: Boolean;
+  CipherName: string;
+begin
+  var Reader := TWarningReader.Create;
+  try
+    { each server here listens at an address of its own (127.0.0.2 and up): a warning is given once for a host and
+      port, and a port the system hands out a second time must not hide one }
+    { no option: three connections to one server, one warning }
+    var Server := TStandInServer.Create(grPlain, 2);
+    try
+      var Errors := '';
+      var Plain := True;
+      for var I := 1 to 3 do
+      begin
+        Errors := Errors + OpenAt('127.0.0.2', Server.Port, '', Encrypted, CipherName);
+        Plain := Plain and not Encrypted and (CipherName = '');
+      end;
+      Check((Errors = '') and Plain, '(no option), a server without TLS: Encrypted is False and CipherName empty', Errors);
+      Check(Reader.Count = 1, '(no option), a server without TLS: three connections, one warning',
+        Reader.Lines.Text);
+
+      if Reader.Lines.Count = 1 then
+      begin
+        var Text := Reader.Lines[0];
+        Check(Text.Contains(Format('127.0.0.2:%d', [Server.Port])) and Text.Contains('sslmode=require') and
+          Text.Contains('sslmode=disable') and Text.Contains('0.5.0'),
+          'the warning names the server, both ways out and the version that will require TLS', Text);
+        Check(not Text.Contains(Secret) and not Text.Contains('tester') and not Text.Contains('standin'),
+          'the warning names neither the account nor the password nor the database', Text);
+      end
+      else
+        Check(False, 'the warning can be read');
+    finally
+      Server.Free;
+    end;
+
+    { sslmode=prefer: the same, once for its server }
+    Reader.Lines.Clear;
+    Server := TStandInServer.Create(grPlain, 3);
+    try
+      var Errors := '';
+      for var I := 1 to 3 do
+        Errors := Errors + OpenAt('127.0.0.3', Server.Port, 'sslmode=prefer', Encrypted, CipherName);
+      Check((Errors = '') and (Reader.Count = 1), 'sslmode=prefer, a server without TLS: three connections, one warning',
+        Errors + Reader.Lines.Text);
+    finally
+      Server.Free;
+    end;
+
+    { sslmode=disable asked for it: no warning. The same server then warns once for prefer, and not again for no option }
+    Reader.Lines.Clear;
+    Server := TStandInServer.Create(grPlain, 4);
+    try
+      var Errors := OpenAt('127.0.0.4', Server.Port, 'sslmode=disable', Encrypted, CipherName) +
+        OpenAt('127.0.0.4', Server.Port, 'sslmode=disable', Encrypted, CipherName);
+      Check((Errors = '') and not Encrypted and (Reader.Count = 0), 'sslmode=disable: no warning',
+        Errors + Reader.Lines.Text);
+
+      Errors := OpenAt('127.0.0.4', Server.Port, 'sslmode=prefer', Encrypted, CipherName);
+      Check((Errors = '') and (Reader.Count = 1), 'the same server with sslmode=prefer: its one warning',
+        Errors + Reader.Lines.Text);
+      Errors := OpenAt('127.0.0.4', Server.Port, '', Encrypted, CipherName);
+      Check((Errors = '') and (Reader.Count = 1), 'the same server with no option: no second warning',
+        Errors + Reader.Lines.Text);
+    finally
+      Server.Free;
+    end;
+
+    { TLS required: the connection fails, and a failure is not a warning }
+    Reader.Lines.Clear;
+    Server := TStandInServer.Create(grPlain, 5);
+    try
+      var Error := OpenAt('127.0.0.5', Server.Port, 'sslmode=require', Encrypted, CipherName);
+      Check((Error <> '') and (Reader.Count = 0), 'sslmode=require, a server without TLS: an error, no warning',
+        Error + Reader.Lines.Text);
+    finally
+      Server.Free;
+    end;
+
+    { a server that speaks TLS, when the test was given one }
+    var TlsServer := GetEnvironmentVariable('LUMI_TEST_MYSQL_TLS');
+    var Colon := TlsServer.LastIndexOf(':');
+    if Colon > 0 then
+    begin
+      var Host := TlsServer.Substring(0, Colon);
+      var Port := StrToIntDef(TlsServer.Substring(Colon + 1), 0);
+      Reader.Lines.Clear;
+      for var Options in ['', 'sslmode=prefer', 'sslmode=require', 'sslverify=0'] do
+      begin
+        var Name := (if Options = '' then '(no option)' else Options) + ', a server with TLS';
+        var Error := OpenAt(Host, Port, Options, Encrypted, CipherName);
+        Check((Error = '') and Encrypted and (CipherName <> ''), Name + ': Encrypted is True and CipherName is set',
+          Error + ' ' + CipherName);
+      end;
+      Check(Reader.Count = 0, 'a server with TLS: no warning', Reader.Lines.Text);
+
+      var Error := OpenAt(Host, Port, 'sslmode=disable', Encrypted, CipherName);
+      Check((Error = '') and not Encrypted and (CipherName = '') and (Reader.Count = 0),
+        'sslmode=disable, a server with TLS: not encrypted, and no warning', Error + Reader.Lines.Text);
+    end;
+  finally
+    Reader.Free;
+  end;
+end;
+{$ENDREGION}
+
+var
+  Startup: TSocketStartup;
+begin
+  try
+    WSAStartup($0202, Startup);
+
+    { 1. TLS required, a server without it: every spelling }
+    CheckRefused('sslmode=require');
+    CheckRefused('sslverify=0');
+    CheckRefused('sslmode=verify-full');
+    CheckRefused('ssl=1');
+    CheckRefused('sslca=C:/no/such/ca.pem');
+    CheckRefused('sslmode=REQUIRED');
+    CheckRefused('sslmode=verify_identity');
+    CheckRefused('sslmode=require&sslverify=0');
+    CheckRefused('sslmode=verify-full&ssl=1');
+
+    { 2. the same when the greeting comes in pieces, or is one that says nothing of TLS }
+    CheckRefused('sslmode=require', grPlainInPieces, ', a greeting in two pieces');
+    CheckRefused('sslverify=0', grPlainInPieces, ', a greeting in two pieces');
+    CheckRefused('sslmode=require', grOldProtocol, ', a greeting of protocol 9');
+
+    { 3. a server that answers with an error instead of a greeting: its error is the one reported, nothing is sent }
+    var Refusal := Attempt(grRefusal, 'sslmode=require');
+    Check(not Refusal.Connected and Refusal.Error.Contains('Too many connections') and (Refusal.BytesReceived = 0),
+      'sslmode=require: a server''s own refusal is reported as it is, and nothing is sent', Refusal.Seen);
+
+    { 4. TLS not required: the connection works without it }
+    CheckPlain('sslmode=disable', grPlain, 1, ', a server without TLS');
+    CheckPlain('sslmode=prefer', grPlain, 1, ', a server without TLS');
+    { no option: first with TLS and the certificate checked, and when the server says it has none, again without }
+    CheckPlain('', grPlain, 2, ', a server without TLS');
+    { disable does not use TLS even where there is some }
+    CheckPlain('sslmode=disable', grOffersTls, 1, ', a server with TLS');
+
+    { 5. a server with TLS: asked for it, in every mode but disable }
+    CheckAsksForTls('sslmode=require');
+    CheckAsksForTls('sslverify=0');
+    CheckAsksForTls('sslmode=prefer');
+    CheckAsksForTls('sslmode=verify-full');
+    CheckAsksForTls('ssl=1');
+    CheckAsksForTls('');
+    CheckAsksForTls('sslmode=require', grOffersTlsInPieces, ', a greeting in two pieces');
+
+    { 6. settings that cannot be read or contradict each other }
+    CheckRejected('sslmode=verify-ca', 'verify-ca is not available');
+    CheckRejected('sslmode=tls', 'Unknown sslmode');
+    CheckRejected('sslmode=', 'Unknown sslmode');
+    CheckRejected('sslmode=require&ssl=1', 'contradicts');
+    CheckRejected('sslmode=disable&sslverify=0', 'contradicts');
+    CheckRejected('sslmode=prefer&sslverify=0', 'contradicts');
+    CheckRejected('sslmode=verify-full&sslverify=0', 'contradicts');
+    CheckRejected('sslmode=prefer&sslca=C:/ca.pem', 'sslmode=verify-full');
+
+    { 7. the warning of an unencrypted connection nobody asked for, and what a connection tells of its encryption }
+    CheckWarnings;
+  except
+    on E: Exception do
+    begin
+      WriteLn('FAIL exception ', E.ClassName, ': ', E.Message);
+      Inc(Failures);
+    end;
+  end;
+
+  if Failures > 0 then
+    ExitCode := 1;
+end.

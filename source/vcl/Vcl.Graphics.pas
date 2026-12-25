@@ -91,6 +91,35 @@ type
   TPenMode = (pmBlack, pmWhite, pmNop, pmNot, pmCopy, pmNotCopy, pmMergePenNot, pmMaskPenNot, pmMergeNotPen,
     pmMaskNotPen, pmMerge, pmNotMerge, pmMask, pmNotMask, pmXor, pmNotXor);
   TBrushStyle = (bsSolid, bsClear, bsHorizontal, bsVertical, bsFDiagonal, bsBDiagonal, bsCross, bsDiagCross);
+  { Delphi's: where TCanvas.FloodFill stops - at the end of the color it starts on, or at a border of the color given }
+  TFillStyle = (fsSurface, fsBorder);
+  { Delphi's: the raster operation of TCanvas.CopyRect and of a bitmap drawn on a canvas (cmSrcCopy ...) }
+  TCopyMode = Longint;
+  { Delphi's: which color of a transparent bitmap is seen through - its lowest left point's (tmAuto), or
+    TransparentColor as it was set (tmFixed) }
+  TTransparentMode = (tmAuto, tmFixed);
+  { Delphi's: what a bitmap's handle is. Here a bitmap is a DIB section, a monochrome one a device bitmap: the
+    value is kept and changes nothing }
+  TBitmapHandleType = (bmDIB, bmDDB);
+
+const
+  cmBlackness = $00000042;
+  cmDstInvert = $00550009;
+  cmMergeCopy = $00C000CA;
+  cmMergePaint = $00BB0226;
+  cmNotSrcCopy = $00330008;
+  cmNotSrcErase = $001100A6;
+  cmPatCopy = $00F00021;
+  cmPatInvert = $005A0049;
+  cmPatPaint = $00FB0A09;
+  cmSrcAnd = $008800C6;
+  cmSrcCopy = $00CC0020;
+  cmSrcErase = $00440328;
+  cmSrcInvert = $00660046;
+  cmSrcPaint = $00EE0086;
+  cmWhiteness = $00FF0062;
+
+type
 
   TFont = class(TPersistent)
   private
@@ -107,6 +136,7 @@ type
     FOnChange: TNotifyEvent;
     FHandle: HFONT;
     function GetHandle: HFONT;
+    procedure SetHandle(AValue: HFONT);
     function GetHeight: Integer;
     procedure SetHeight(AValue: Integer);
     procedure SetName(const AValue: TFontName);
@@ -130,8 +160,10 @@ type
     procedure ScaleForDPI(ANewPPI: Integer);
     property PixelsPerInch: Integer read FPixelsPerInch write SetPixelsPerInch;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
-    { a GDI font of these properties, made on first use and again after a change }
-    property Handle: HFONT read GetHandle;
+    { a GDI font of these properties, made on first use and again after a change. Written (Delphi's): the font
+      is the handle's from then on - its name, height, style, character set and angle are read from it, and it is
+      deleted when the font changes or goes }
+    property Handle: HFONT read GetHandle write SetHandle;
   published
     property Charset: TFontCharset read FCharset write SetCharset default DEFAULT_CHARSET;
     property Color: TColor read FColor write SetColor default clWindowText;
@@ -159,12 +191,15 @@ type
     procedure SetColor(AValue: TColor);
     procedure SetStyle(AValue: TBrushStyle);
     function GetHandle: HBRUSH;
+    procedure SetHandle(AValue: HBRUSH);
     procedure Changed;
   public
     constructor Create;
     destructor Destroy; override;
     procedure Assign(Source: TPersistent); override;
-    property Handle: HBRUSH read GetHandle;
+    { written (Delphi's): the brush is the handle's from then on (Color and Style are read from it; a pattern
+      brush stays what it is), deleted when the brush changes or goes }
+    property Handle: HBRUSH read GetHandle write SetHandle;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   published
     property Color: TColor read FColor write SetColor;
@@ -183,12 +218,15 @@ type
     procedure SetWidth(AValue: Integer);
     procedure SetStyle(AValue: TPenStyle);
     function GetHandle: HPEN;
+    procedure SetHandle(AValue: HPEN);
     procedure Changed;
   public
     constructor Create;
     destructor Destroy; override;
     procedure Assign(Source: TPersistent); override;
-    property Handle: HPEN read GetHandle;
+    { written (Delphi's): the pen is the handle's from then on (Color, Width and Style are read from it), deleted
+      when the pen changes or goes }
+    property Handle: HPEN read GetHandle write SetHandle;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   published
     property Color: TColor read FColor write SetColor default clBlack;
@@ -198,6 +236,7 @@ type
   end;
 
   TGraphic = class;
+  TBitmap = class;
 
   { a GDI device context with Delphi's drawing methods }
   TCanvas = class(TPersistent)
@@ -208,7 +247,9 @@ type
     FPen: TPen;
     FFontHandle: HFONT;
     FPenPos: TPoint;
+    FCopyMode: TCopyMode;
     FOnChange: TNotifyEvent;
+    function GetHandle: HDC;
     procedure SetHandle(AValue: HDC);
     procedure ObjectChanged(Sender: TObject);
     procedure SetFont(AValue: TFont);
@@ -218,6 +259,9 @@ type
     function GetPixel(X, Y: Integer): TColor;
     procedure SetPixel(X, Y: Integer; AValue: TColor);
   protected
+    { Delphi's: a canvas without a device context is asked for one when it is first needed (a TControlCanvas
+      makes its own); the base has none to give }
+    procedure CreateHandle; virtual;
     procedure RequiredState;
     procedure ReleaseFont;
     { something was drawn (Delphi): a bitmap tells who holds it, through its own OnChange }
@@ -234,6 +278,16 @@ type
     procedure Ellipse(X1, Y1, X2, Y2: Integer); overload;
     procedure Ellipse(const ARect: TRect); overload;
     procedure RoundRect(X1, Y1, X2, Y2, X3, Y3: Integer);
+    { the closed shape through the points, drawn with the pen and filled with the brush }
+    procedure Polygon(const Points: array of TPoint);
+    { the line through the points, with the pen }
+    procedure Polyline(const Points: array of TPoint);
+    { the area around X, Y filled with the brush: all of the color Color that touches the point (fsSurface), or
+      everything up to a border of that color (fsBorder) }
+    procedure FloodFill(X, Y: Integer; Color: TColor; FillStyle: TFillStyle);
+    { Source of Bitmap put into Dest, with the brush where the bitmap has Color (a clear brush: what was there
+      stays) }
+    procedure BrushCopy(const Dest: TRect; Bitmap: TBitmap; const Source: TRect; Color: TColor);
     procedure FillRect(const ARect: TRect);
     procedure FrameRect(const ARect: TRect);
     procedure TextOut(X, Y: Integer; const AText: string);
@@ -246,7 +300,10 @@ type
     procedure Draw(X, Y: Integer; AGraphic: TGraphic);
     procedure StretchDraw(const ARect: TRect; AGraphic: TGraphic);
     procedure CopyRect(const ADest: TRect; ASource: TCanvas; const ASourceRect: TRect);
-    property Handle: HDC read FHandle write SetHandle;
+    property Handle: HDC read GetHandle write SetHandle;
+    function HandleAllocated: Boolean;
+    { the raster operation CopyRect uses, and a bitmap drawn here that is neither transparent nor has alpha }
+    property CopyMode: TCopyMode read FCopyMode write FCopyMode default cmSrcCopy;
     property ClipRect: TRect read GetClipRect;
     property PenPos: TPoint read FPenPos write FPenPos;
     property Pixels[X, Y: Integer]: TColor read GetPixel write SetPixel;
@@ -268,6 +325,13 @@ type
     procedure SetHeight(AValue: Integer); virtual; abstract;
     function GetEmpty: Boolean; virtual;
     procedure Draw(ACanvas: TCanvas; const ARect: TRect); virtual; abstract;
+    { Delphi's: the colors of a graphic that has a color table (none: 0); a class that has one overrides them }
+    function GetPalette: HPALETTE; virtual;
+    procedure SetPalette(AValue: HPALETTE); virtual;
+    { Delphi's: the graphic as a form's stream holds it. The base reads and writes what LoadFromStream and
+      SaveToStream do; a bitmap puts its size before it. (A .form names a picture's file: nothing here calls them.) }
+    procedure ReadData(Stream: TStream); virtual;
+    procedure WriteData(Stream: TStream); virtual;
   public
     { Delphi's: virtual, so that a class reference (TPicture's registered formats) makes the graphic it names }
     constructor Create; virtual;
@@ -284,11 +348,13 @@ type
     property Width: Integer read GetWidth write SetWidth;
     property Height: Integer read GetHeight write SetHeight;
     property Empty: Boolean read GetEmpty;
+    property Palette: HPALETTE read GetPalette write SetPalette;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
   TGraphicClass = class of TGraphic;
 
-  { a bottom-up DIB section (as Delphi's: ScanLine[0] is the top row) }
+  { a bottom-up DIB section (as Delphi's: ScanLine[0] is the top row); pf1bit (Monochrome) is a device bitmap of
+    one bit a point, which GDI draws on and from as it does in Delphi - it has no ScanLine }
   TBitmap = class(TGraphic)
   private
     FWidth, FHeight: Integer;
@@ -300,20 +366,37 @@ type
     FOldBitmap: HGDIOBJ;
     FCanvas: TCanvas;
     FTransparent: Boolean;
+    FTransparentColor: TColor;
+    FTransparentMode: TTransparentMode;
+    FPalette: HPALETTE;
+    FHandleType: TBitmapHandleType;
     procedure Rebuild;
     procedure FreeImage;
     function GetCanvas: TCanvas;
     function GetScanLine(ARow: Integer): Pointer;
     procedure SetPixelFormat(AValue: TPixelFormat);
     function GetHandle: HBITMAP;
+    procedure SetHandle(AValue: HBITMAP);
+    function GetMonochrome: Boolean;
+    procedure SetMonochrome(AValue: Boolean);
+    procedure SetTransparent(AValue: Boolean);
+    function GetTransparentColor: TColor;
+    procedure SetTransparentColor(AValue: TColor);
+    procedure SetTransparentMode(AValue: TTransparentMode);
     function BytesPerPixel: Integer;
     function Stride: Integer;
+    { the bits of a monochrome bitmap as a file has them (rows of 32 bits, the lowest first) }
+    function MonochromeBits: TBytes;
   protected
     function GetWidth: Integer; override;
     function GetHeight: Integer; override;
     procedure SetWidth(AValue: Integer); override;
     procedure SetHeight(AValue: Integer); override;
     procedure Draw(ACanvas: TCanvas; const ARect: TRect); override;
+    function GetPalette: HPALETTE; override;
+    procedure SetPalette(AValue: HPALETTE); override;
+    procedure ReadData(Stream: TStream); override;
+    procedure WriteData(Stream: TStream); override;
   public
     constructor Create; overload; override;
     constructor Create(AWidth, AHeight: Integer); overload;
@@ -325,11 +408,27 @@ type
     { Delphi's: a BITMAP resource of a module, by name (24 and 32 bit, as LoadFromStream) }
     procedure LoadFromResourceName(AInstance: THandle; const AResName: string);
     property Canvas: TCanvas read GetCanvas;
-    property Handle: HBITMAP read GetHandle;
+    { written (Delphi's): the bitmap is the handle's image from then on and owns it. A bottom-up DIB section of 24
+      or 32 bits is kept as it is; of anything else the picture is taken over into the bitmap's own image and the
+      handle deleted (Handle is then another one) }
+    property Handle: HBITMAP read GetHandle write SetHandle;
+    function HandleAllocated: Boolean;
+    { Delphi's: the handle given up to the caller, who deletes it; the bitmap is empty after }
+    function ReleaseHandle: HBITMAP;
+    property HandleType: TBitmapHandleType read FHandleType write FHandleType;
     property PixelFormat: TPixelFormat read FPixelFormat write SetPixelFormat;
     property AlphaFormat: TAlphaFormat read FAlphaFormat write FAlphaFormat;
     property ScanLine[ARow: Integer]: Pointer read GetScanLine;
-    property Transparent: Boolean read FTransparent write FTransparent;
+    { Delphi's: one bit a point (PixelFormat = pf1bit). What is in the bitmap, and what is drawn on it from then
+      on, becomes black and white as GDI makes it: the points of the source's background color white, the others
+      black. Drawn on a canvas, its white is the canvas' brush color and its black the font's }
+    property Monochrome: Boolean read GetMonochrome write SetMonochrome;
+    { drawn on a canvas without the points of TransparentColor (a bitmap that has alpha is drawn by its alpha) }
+    property Transparent: Boolean read FTransparent write SetTransparent;
+    { Delphi's: the color seen through. Read while TransparentMode is tmAuto it is the lowest left point's; set, the
+      mode becomes tmFixed (clDefault: tmAuto again). As in Delphi the value read has the palette bit ($02000000) }
+    property TransparentColor: TColor read GetTransparentColor write SetTransparentColor;
+    property TransparentMode: TTransparentMode read FTransparentMode write SetTransparentMode default tmAuto;
   end;
 
   { a Windows icon (HICON); the object owns its handle }
@@ -407,6 +506,16 @@ function GraphicExtension(GraphicClass: TGraphicClass): string;
 { A system color (clBtnFace ...) as its current RGB; other colors unchanged. }
 function ColorToRGB(AColor: TColor): Longint;
 
+{ Delphi's: the bytes a row of a bitmap takes, rounded up to Alignment bits (32 in a file) }
+function BytesPerScanline(PixelsPerScanline, BitsPerPixel, Alignment: Longint): Longint;
+{ Delphi's: the sizes GetDIB's buffers must have for a bitmap - the header with its color table, and the bits.
+  A DIB section keeps its own format; another bitmap the depth of its points. }
+procedure GetDIBSizes(Bitmap: HBITMAP; var InfoHeaderSize: DWORD; var ImageSize: DWORD);
+{ Delphi's: a bitmap as a device independent one - its header (and color table) into BitmapInfo, its bits into
+  Bits, both as large as GetDIBSizes says. Palette (0: none) gives the colors of a bitmap that has a color table.
+  The bitmap must not be selected into a device context. }
+function GetDIB(Bitmap: HBITMAP; Palette: HPALETTE; var BitmapInfo; var Bits): Boolean;
+
 { the windowless platform's frame a control's Canvas.Handle stands for while it
   paints: code that binds its own Direct2D canvas to that DC (BeginDraw(Canvas.Handle,
   ...)) draws on the frame instead. The control surface registers the pair for the
@@ -439,6 +548,8 @@ end;
 
 function GdiAlphaBlend(hdcDest: HDC; xoriginDest, yoriginDest, wDest, hDest: Integer; hdcSrc: HDC;
   xoriginSrc, yoriginSrc, wSrc, hSrc: Integer; ftn: TBlendFunction): BOOL; stdcall; external 'gdi32.dll' name 'GdiAlphaBlend';
+function GdiTransparentBlt(hdcDest: HDC; xoriginDest, yoriginDest, wDest, hDest: Integer; hdcSrc: HDC;
+  xoriginSrc, yoriginSrc, wSrc, hSrc: Integer; crTransparent: UINT): BOOL; stdcall; external 'gdi32.dll' name 'GdiTransparentBlt';
 
 type
   TColorName = record
@@ -565,6 +676,86 @@ begin
     Result := AColor;
 end;
 
+function BytesPerScanline(PixelsPerScanline, BitsPerPixel, Alignment: Longint): Longint;
+begin
+  Dec(Alignment);
+  Result := ((PixelsPerScanline * BitsPerPixel) + Alignment) and not Alignment;
+  Result := Result div 8;
+end;
+
+{ the header GetDIB fills for a bitmap: a DIB section's own, another bitmap's from its size and depth }
+function DIBHeaderOf(ABitmap: HBITMAP; out AHeader: TBitmapInfoHeader): Boolean;
+var
+  Section: TDIBSection;
+begin
+  Section := Default(TDIBSection);
+  AHeader := Default(TBitmapInfoHeader);
+  var Got := GetObject(ABitmap, SizeOf(Section), @Section);
+  Result := Got >= SizeOf(Section.dsBm);
+  if not Result then
+    Exit;
+  if (Got = SizeOf(Section)) and (Section.dsBmih.biSize >= SizeOf(AHeader)) then
+    AHeader := Section.dsBmih
+  else
+  begin
+    AHeader.biWidth := Section.dsBm.bmWidth;
+    AHeader.biHeight := Section.dsBm.bmHeight;
+    AHeader.biBitCount := Section.dsBm.bmBitsPixel * Section.dsBm.bmPlanes;
+  end;
+  AHeader.biSize := SizeOf(AHeader);
+  AHeader.biPlanes := 1;
+  if AHeader.biClrImportant > AHeader.biClrUsed then
+    AHeader.biClrImportant := AHeader.biClrUsed;
+  if AHeader.biSizeImage = 0 then
+    AHeader.biSizeImage := BytesPerScanline(AHeader.biWidth, AHeader.biBitCount, 32) * Abs(AHeader.biHeight);
+end;
+
+procedure GetDIBSizes(Bitmap: HBITMAP; var InfoHeaderSize: DWORD; var ImageSize: DWORD);
+var
+  Header: TBitmapInfoHeader;
+begin
+  InfoHeaderSize := 0;
+  ImageSize := 0;
+  if not DIBHeaderOf(Bitmap, Header) then
+    raise EInvalidGraphic.Create('Not a bitmap');
+  InfoHeaderSize := SizeOf(Header);
+  if Header.biBitCount > 8 then
+  begin
+    { the three masks of a bitmap that names its colors' places }
+    if Header.biCompression = BI_BITFIELDS then
+      Inc(InfoHeaderSize, 3 * SizeOf(DWORD));
+  end
+  else if Header.biClrUsed = 0 then
+    Inc(InfoHeaderSize, SizeOf(TRGBQuad) * (1 shl Header.biBitCount))
+  else
+    Inc(InfoHeaderSize, SizeOf(TRGBQuad) * Header.biClrUsed);
+  ImageSize := Header.biSizeImage;
+end;
+
+function GetDIB(Bitmap: HBITMAP; Palette: HPALETTE; var BitmapInfo; var Bits): Boolean;
+var
+  Header: TBitmapInfoHeader;
+begin
+  Result := DIBHeaderOf(Bitmap, Header);
+  if not Result then
+    Exit;
+  PBitmapInfoHeader(@BitmapInfo)^ := Header;
+  var DC := CreateCompatibleDC(0);
+  try
+    var Before: HPALETTE := 0;
+    if Palette <> 0 then
+    begin
+      Before := SelectPalette(DC, Palette, False);
+      RealizePalette(DC);
+    end;
+    Result := GetDIBits(DC, Bitmap, 0, Abs(Header.biHeight), @Bits, PBitmapInfo(@BitmapInfo), DIB_RGB_COLORS) <> 0;
+    if Before <> 0 then
+      SelectPalette(DC, Before, False);
+  finally
+    DeleteDC(DC);
+  end;
+end;
+
 constructor TFont.Create;
 begin
   inherited Create;
@@ -639,6 +830,36 @@ begin
     FHandle := CreateFontIndirectW(LogFont);
   end;
   Result := FHandle;
+end;
+
+{ the font is what the handle says; the handle stays the font's until the next change }
+procedure TFont.SetHandle(AValue: HFONT);
+var
+  LogFont: TLogFontW;
+begin
+  if AValue = FHandle then
+    Exit;
+  if FHandle <> 0 then
+    DeleteObject(FHandle);
+  FHandle := AValue;
+  if (AValue <> 0) and (GetObject(AValue, SizeOf(LogFont), @LogFont) > 0) then
+  begin
+    FName := PWideChar(@LogFont.lfFaceName[0]);
+    FSize := -MulDiv(LogFont.lfHeight, 72, FPixelsPerInch);
+    FStyle := [];
+    if LogFont.lfWeight >= FW_BOLD then
+      Include(FStyle, fsBold);
+    if LogFont.lfItalic <> 0 then
+      Include(FStyle, fsItalic);
+    if LogFont.lfUnderline <> 0 then
+      Include(FStyle, fsUnderline);
+    if LogFont.lfStrikeOut <> 0 then
+      Include(FStyle, fsStrikeOut);
+    FCharset := LogFont.lfCharSet;
+    FOrientation := LogFont.lfEscapement;
+  end;
+  if (FUpdateCount = 0) and Assigned(FOnChange) then
+    FOnChange(Self);
 end;
 
 procedure TFont.Changed;
@@ -806,6 +1027,44 @@ begin
   Result := FHandle;
 end;
 
+procedure TBrush.SetHandle(AValue: HBRUSH);
+var
+  Info: TLogBrush;
+begin
+  if AValue = FHandle then
+    Exit;
+  if FHandle <> 0 then
+    DeleteObject(FHandle);
+  FHandle := AValue;
+  if (AValue <> 0) and (GetObject(AValue, SizeOf(Info), @Info) = SizeOf(Info)) then
+    case Info.lbStyle of
+      BS_SOLID:
+        begin
+          FStyle := bsSolid;
+          FColor := TColor(Info.lbColor);
+        end;
+      BS_NULL:
+        FStyle := bsClear;
+      BS_HATCHED:
+        begin
+          FColor := TColor(Info.lbColor);
+          case Info.lbHatch of
+            HS_HORIZONTAL: FStyle := bsHorizontal;
+            HS_VERTICAL: FStyle := bsVertical;
+            HS_FDIAGONAL: FStyle := bsFDiagonal;
+            HS_BDIAGONAL: FStyle := bsBDiagonal;
+            HS_CROSS: FStyle := bsCross;
+            HS_DIAGCROSS: FStyle := bsDiagCross;
+          end;
+        end;
+    else
+      { a pattern: the handle is the brush, Color and Style say nothing of it }
+      FStyle := bsSolid;
+    end;
+  if Assigned(FOnChange) then
+    FOnChange(Self);
+end;
+
 procedure TBrush.Assign(Source: TPersistent);
 begin
   if Source is TBrush then
@@ -883,6 +1142,30 @@ begin
   Result := FHandle;
 end;
 
+procedure TPen.SetHandle(AValue: HPEN);
+const
+  Styles: array[0..8] of TPenStyle = (psSolid, psDash, psDot, psDashDot, psDashDotDot, psClear, psInsideFrame,
+    psUserStyle, psAlternate);
+var
+  Info: TLogPen;
+begin
+  if AValue = FHandle then
+    Exit;
+  if FHandle <> 0 then
+    DeleteObject(FHandle);
+  FHandle := AValue;
+  { a cosmetic pen; a geometric one (ExtCreatePen) is kept as the handle has it }
+  if (AValue <> 0) and (GetObject(AValue, SizeOf(Info), @Info) = SizeOf(Info)) then
+  begin
+    FColor := TColor(Info.lopnColor);
+    FWidth := Max(Info.lopnWidth.X, 1);
+    if (Info.lopnStyle and $F) <= High(Styles) then
+      FStyle := Styles[Info.lopnStyle and $F];
+  end;
+  if Assigned(FOnChange) then
+    FOnChange(Self);
+end;
+
 procedure TPen.Assign(Source: TPersistent);
 begin
   if Source is TPen then
@@ -908,6 +1191,7 @@ begin
   FBrush.OnChange := ObjectChanged;
   FPen := TPen.Create;
   FPen.OnChange := ObjectChanged;
+  FCopyMode := cmSrcCopy;
 end;
 
 destructor TCanvas.Destroy;
@@ -945,6 +1229,22 @@ begin
   end;
 end;
 
+procedure TCanvas.CreateHandle;
+begin
+end;
+
+function TCanvas.GetHandle: HDC;
+begin
+  if FHandle = 0 then
+    CreateHandle;
+  Result := FHandle;
+end;
+
+function TCanvas.HandleAllocated: Boolean;
+begin
+  Result := FHandle <> 0;
+end;
+
 procedure TCanvas.ObjectChanged(Sender: TObject);
 begin
   if Sender = FFont then
@@ -973,6 +1273,8 @@ procedure TCanvas.RequiredState;
 var
   LogFont: TLogFontW;
 begin
+  if FHandle = 0 then
+    CreateHandle;
   if FHandle = 0 then
     Exit;
   if FFontHandle = 0 then
@@ -1014,7 +1316,7 @@ end;
 
 procedure TCanvas.MoveTo(X, Y: Integer);
 begin
-  if FHandle <> 0 then
+  if GetHandle <> 0 then
     MoveToEx(FHandle, X, Y, nil);
   FPenPos := Point(X, Y);
 end;
@@ -1056,6 +1358,55 @@ procedure TCanvas.RoundRect(X1, Y1, X2, Y2, X3, Y3: Integer);
 begin
   RequiredState;
   Winapi.Windows.RoundRect(FHandle, X1, Y1, X2, Y2, X3, Y3);
+  Changed;
+end;
+
+procedure TCanvas.Polygon(const Points: array of TPoint);
+begin
+  RequiredState;
+  if (FHandle <> 0) and (Length(Points) > 0) then
+    Winapi.Windows.Polygon(FHandle, PPoint(@Points[0]), Length(Points));
+  Changed;
+end;
+
+procedure TCanvas.Polyline(const Points: array of TPoint);
+begin
+  RequiredState;
+  if (FHandle <> 0) and (Length(Points) > 0) then
+    Winapi.Windows.Polyline(FHandle, PPoint(@Points[0]), Length(Points));
+  Changed;
+end;
+
+procedure TCanvas.FloodFill(X, Y: Integer; Color: TColor; FillStyle: TFillStyle);
+begin
+  RequiredState;
+  if FHandle <> 0 then
+    ExtFloodFill(FHandle, X, Y, ColorToRGB(Color) and $FFFFFF,
+      if FillStyle = fsSurface then FLOODFILLSURFACE else FLOODFILLBORDER);
+  Changed;
+end;
+
+{ the brush first, then the bitmap's part without its points of Color: those show the brush. The part goes
+  through a 24 bit copy - the comparison is with whole points, and a 32 bit one's fourth byte is not a color }
+procedure TCanvas.BrushCopy(const Dest: TRect; Bitmap: TBitmap; const Source: TRect; Color: TColor);
+begin
+  if not Assigned(Bitmap) or (Source.Width <= 0) or (Source.Height <= 0) or (Dest.Width <= 0) or (Dest.Height <= 0) then
+    Exit;
+  RequiredState;
+  if FHandle = 0 then
+    Exit;
+  var Part := TBitmap.Create;
+  try
+    Part.PixelFormat := pf24bit;
+    Part.SetSize(Source.Width, Source.Height);
+    BitBlt(Part.Canvas.Handle, 0, 0, Source.Width, Source.Height, Bitmap.Canvas.Handle, Source.Left, Source.Top, SRCCOPY);
+    if FBrush.Style <> bsClear then
+      Winapi.Windows.FillRect(FHandle, Dest, FBrush.Handle);
+    GdiTransparentBlt(FHandle, Dest.Left, Dest.Top, Dest.Width, Dest.Height, Part.Canvas.Handle, 0, 0,
+      Source.Width, Source.Height, UINT(ColorToRGB(Color) and $FFFFFF));
+  finally
+    Part.Free;
+  end;
   Changed;
 end;
 
@@ -1144,26 +1495,26 @@ end;
 
 procedure TCanvas.CopyRect(const ADest: TRect; ASource: TCanvas; const ASourceRect: TRect);
 begin
-  Winapi.Windows.StretchBlt(FHandle, ADest.Left, ADest.Top, ADest.Width, ADest.Height, ASource.Handle,
-    ASourceRect.Left, ASourceRect.Top, ASourceRect.Width, ASourceRect.Height, SRCCOPY);
+  Winapi.Windows.StretchBlt(GetHandle, ADest.Left, ADest.Top, ADest.Width, ADest.Height, ASource.Handle,
+    ASourceRect.Left, ASourceRect.Top, ASourceRect.Width, ASourceRect.Height, DWORD(FCopyMode));
   Changed;
 end;
 
 function TCanvas.GetClipRect: TRect;
 begin
   Result := Default(TRect);
-  if FHandle <> 0 then
+  if GetHandle <> 0 then
     GetClipBox(FHandle, Result);
 end;
 
 function TCanvas.GetPixel(X, Y: Integer): TColor;
 begin
-  Result := TColor(Winapi.Windows.GetPixel(FHandle, X, Y));
+  Result := TColor(Winapi.Windows.GetPixel(GetHandle, X, Y));
 end;
 
 procedure TCanvas.SetPixel(X, Y: Integer; AValue: TColor);
 begin
-  Winapi.Windows.SetPixel(FHandle, X, Y, ColorToRGB(AValue));
+  Winapi.Windows.SetPixel(GetHandle, X, Y, ColorToRGB(AValue));
   Changed;
 end;
 
@@ -1226,12 +1577,32 @@ begin
   Height := AHeight;
 end;
 
+function TGraphic.GetPalette: HPALETTE;
+begin
+  Result := 0;
+end;
+
+procedure TGraphic.SetPalette(AValue: HPALETTE);
+begin
+end;
+
+procedure TGraphic.ReadData(Stream: TStream);
+begin
+  LoadFromStream(Stream);
+end;
+
+procedure TGraphic.WriteData(Stream: TStream);
+begin
+  SaveToStream(Stream);
+end;
+
 { ---- TBitmap ---- }
 
 constructor TBitmap.Create;
 begin
   inherited Create;
   FPixelFormat := pfDevice;
+  FTransparentColor := clDefault;
 end;
 
 constructor TBitmap.Create(AWidth, AHeight: Integer);
@@ -1244,6 +1615,8 @@ destructor TBitmap.Destroy;
 begin
   FreeImage;
   FCanvas.Free;
+  if FPalette <> 0 then
+    DeleteObject(FPalette);
   inherited Destroy;
 end;
 
@@ -1297,8 +1670,15 @@ begin
     Info.bmiHeader.biPlanes := 1;
     Info.bmiHeader.biBitCount := BytesPerPixel * 8;
     Info.bmiHeader.biCompression := BI_RGB;
-    FDIB := CreateDIBSection(0, Info, DIB_RGB_COLORS, Bits, 0, 0);
-    FBits := Bits;
+    if FPixelFormat = pf1bit then
+      { a device bitmap, not a DIB section with two colors: GDI turns colors into its bits by the source's
+        background color (the mask of a picture is made so), a DIB section by the nearest of its two }
+      FDIB := CreateBitmap(FWidth, FHeight, 1, 1, nil)
+    else
+    begin
+      FDIB := CreateDIBSection(0, Info, DIB_RGB_COLORS, Bits, 0, 0);
+      FBits := Bits;
+    end;
     FDC := CreateCompatibleDC(0);
     FOldBitmap := SelectObject(FDC, FDIB);
     if OldDC <> 0 then
@@ -1386,7 +1766,35 @@ var
 begin
   if (FDC = 0) or (ACanvas.Handle = 0) then
     Exit;
-  if (FPixelFormat <> pf24bit) and (FAlphaFormat <> afIgnored) then
+  if FPixelFormat = pf1bit then
+  begin
+    { GDI gives the bits the canvas' colors: 1 the background (the brush), 0 the text (the font) }
+    ACanvas.RequiredState;
+    SetBkColor(ACanvas.Handle, ColorToRGB(ACanvas.Brush.Color));
+    StretchBlt(ACanvas.Handle, ARect.Left, ARect.Top, ARect.Width, ARect.Height, FDC, 0, 0, FWidth, FHeight,
+      DWORD(ACanvas.CopyMode));
+  end
+  else if FTransparent and ((FPixelFormat = pf24bit) or (FAlphaFormat = afIgnored)) then
+  begin
+    { the comparison is with whole points: a 32 bit one's fourth byte is not a color, so through a 24 bit copy }
+    var Key := UINT(GetTransparentColor and $FFFFFF);
+    if FPixelFormat = pf24bit then
+      GdiTransparentBlt(ACanvas.Handle, ARect.Left, ARect.Top, ARect.Width, ARect.Height, FDC, 0, 0, FWidth, FHeight, Key)
+    else
+    begin
+      var Plain := TBitmap.Create;
+      try
+        Plain.PixelFormat := pf24bit;
+        Plain.SetSize(FWidth, FHeight);
+        BitBlt(Plain.FDC, 0, 0, FWidth, FHeight, FDC, 0, 0, SRCCOPY);
+        GdiTransparentBlt(ACanvas.Handle, ARect.Left, ARect.Top, ARect.Width, ARect.Height, Plain.FDC, 0, 0,
+          FWidth, FHeight, Key);
+      finally
+        Plain.Free;
+      end;
+    end;
+  end
+  else if (FPixelFormat <> pf24bit) and (FAlphaFormat <> afIgnored) then
   begin
     Blend.BlendOp := AC_SRC_OVER;
     Blend.BlendFlags := 0;
@@ -1396,7 +1804,206 @@ begin
       FWidth, FHeight, Blend);
   end
   else
-    StretchBlt(ACanvas.Handle, ARect.Left, ARect.Top, ARect.Width, ARect.Height, FDC, 0, 0, FWidth, FHeight, SRCCOPY);
+    StretchBlt(ACanvas.Handle, ARect.Left, ARect.Top, ARect.Width, ARect.Height, FDC, 0, 0, FWidth, FHeight,
+      DWORD(ACanvas.CopyMode));
+end;
+
+function TBitmap.GetPalette: HPALETTE;
+begin
+  Result := FPalette;
+end;
+
+{ the bitmap owns the palette it is given (Delphi's). Its points hold their colors themselves - there is no color
+  table here - so they stay as they are }
+procedure TBitmap.SetPalette(AValue: HPALETTE);
+begin
+  if AValue = FPalette then
+    Exit;
+  if FPalette <> 0 then
+    DeleteObject(FPalette);
+  FPalette := AValue;
+  Changed(Self);
+end;
+
+{ Delphi's form of a bitmap in a stream of properties: the size of the file, then the file }
+procedure TBitmap.ReadData(Stream: TStream);
+var
+  Size: Longint;
+begin
+  Stream.ReadBuffer(Size, SizeOf(Size));
+  if Size <= 0 then
+  begin
+    SetSize(0, 0);
+    Exit;
+  end;
+  var Image := TMemoryStream.Create;
+  try
+    Image.CopyFrom(Stream, Size);
+    Image.Position := 0;
+    LoadFromStream(Image);
+  finally
+    Image.Free;
+  end;
+end;
+
+procedure TBitmap.WriteData(Stream: TStream);
+begin
+  var Image := TMemoryStream.Create;
+  try
+    if not Empty then
+      SaveToStream(Image);
+    var Size := Longint(Image.Size);
+    Stream.WriteBuffer(Size, SizeOf(Size));
+    if Size > 0 then
+      Stream.WriteBuffer(Image.Memory^, Size);
+  finally
+    Image.Free;
+  end;
+end;
+
+function TBitmap.HandleAllocated: Boolean;
+begin
+  Result := FDIB <> 0;
+end;
+
+function TBitmap.ReleaseHandle: HBITMAP;
+begin
+  Result := FDIB;
+  if FDC <> 0 then
+  begin
+    if Assigned(FCanvas) then
+      FCanvas.Handle := 0;
+    SelectObject(FDC, FOldBitmap);
+    DeleteDC(FDC);
+    FDC := 0;
+  end;
+  FDIB := 0;
+  FBits := nil;
+  FWidth := 0;
+  FHeight := 0;
+  Changed(Self);
+end;
+
+procedure TBitmap.SetHandle(AValue: HBITMAP);
+var
+  Section: TDIBSection;
+begin
+  if AValue = FDIB then
+    Exit;
+  FreeImage;
+  FWidth := 0;
+  FHeight := 0;
+  Section := Default(TDIBSection);
+  var Got := if AValue <> 0 then GetObject(AValue, SizeOf(Section), @Section) else 0;
+  if Got >= SizeOf(Section.dsBm) then
+  begin
+    var Depth := Section.dsBm.bmBitsPixel * Section.dsBm.bmPlanes;
+    FWidth := Section.dsBm.bmWidth;
+    FHeight := Abs(Section.dsBm.bmHeight);
+    FPixelFormat := case Depth of
+      1: pf1bit;
+      24: pf24bit;
+      else pf32bit;
+    if (Got = SizeOf(Section)) and (Section.dsBm.bmBits <> nil) and (Depth in [24, 32]) and
+      (Section.dsBmih.biHeight > 0) and (Section.dsBmih.biCompression = BI_RGB) then
+    begin
+      { a DIB section laid out as the bitmap's own: it is the image }
+      FDIB := AValue;
+      FBits := Section.dsBm.bmBits;
+      FDC := CreateCompatibleDC(0);
+      FOldBitmap := SelectObject(FDC, FDIB);
+      if Assigned(FCanvas) then
+        FCanvas.Handle := FDC;
+    end
+    else
+    begin
+      Rebuild;
+      var Source := CreateCompatibleDC(0);
+      var Before := SelectObject(Source, AValue);
+      if FDC <> 0 then
+        BitBlt(FDC, 0, 0, FWidth, FHeight, Source, 0, 0, SRCCOPY);
+      SelectObject(Source, Before);
+      DeleteDC(Source);
+      DeleteObject(AValue);
+    end;
+  end;
+  Changed(Self);
+end;
+
+function TBitmap.GetMonochrome: Boolean;
+begin
+  Result := FPixelFormat = pf1bit;
+end;
+
+procedure TBitmap.SetMonochrome(AValue: Boolean);
+begin
+  if AValue <> GetMonochrome then
+    SetPixelFormat(if AValue then pf1bit else pfDevice);
+end;
+
+procedure TBitmap.SetTransparent(AValue: Boolean);
+begin
+  if FTransparent <> AValue then
+  begin
+    FTransparent := AValue;
+    Changed(Self);
+  end;
+end;
+
+function TBitmap.GetTransparentColor: TColor;
+begin
+  if FTransparentColor <> clDefault then
+    Result := ColorToRGB(FTransparentColor)
+  else if FPixelFormat = pf1bit then
+    Result := clWhite
+  else if (FDC <> 0) and (FHeight > 0) then
+    Result := TColor(Winapi.Windows.GetPixel(FDC, 0, FHeight - 1))
+  else
+    Result := clBlack;
+  Result := TColor(Cardinal(Result) and $FFFFFF or $02000000);
+end;
+
+procedure TBitmap.SetTransparentColor(AValue: TColor);
+begin
+  if FTransparentColor <> AValue then
+  begin
+    FTransparentColor := AValue;
+    FTransparentMode := if AValue = clDefault then tmAuto else tmFixed;
+    Changed(Self);
+  end;
+end;
+
+procedure TBitmap.SetTransparentMode(AValue: TTransparentMode);
+begin
+  if FTransparentMode <> AValue then
+    { tmFixed: the color it has now, kept; tmAuto: the lowest left point's, whatever is drawn there }
+    SetTransparentColor(if AValue = tmAuto then clDefault else TColor(Cardinal(GetTransparentColor) and $FFFFFF));
+end;
+
+function TBitmap.MonochromeBits: TBytes;
+var
+  Info: record
+    Header: TBitmapInfoHeader;
+    Colors: array[0..1] of TRGBQuad;
+  end;
+begin
+  FillChar(Info, SizeOf(Info), 0);
+  Info.Header.biSize := SizeOf(Info.Header);
+  Info.Header.biWidth := FWidth;
+  Info.Header.biHeight := FHeight;
+  Info.Header.biPlanes := 1;
+  Info.Header.biBitCount := 1;
+  Info.Header.biCompression := BI_RGB;
+  SetLength(Result, BytesPerScanline(FWidth, 1, 32) * FHeight);
+  if (FDC = 0) or (Length(Result) = 0) then
+    Exit;
+  { GetDIBits wants the bitmap out of its device context }
+  SelectObject(FDC, FOldBitmap);
+  try
+    GetDIBits(FDC, FDIB, 0, FHeight, @Result[0], PBitmapInfo(@Info), DIB_RGB_COLORS);
+  finally
+    SelectObject(FDC, FDIB);
+  end;
 end;
 
 procedure TBitmap.Assign(Source: TPersistent);
@@ -1407,12 +2014,17 @@ begin
     FPixelFormat := Other.FPixelFormat;
     FAlphaFormat := Other.FAlphaFormat;
     FTransparent := Other.FTransparent;
+    FTransparentColor := Other.FTransparentColor;
+    FTransparentMode := Other.FTransparentMode;
+    FHandleType := Other.FHandleType;
     FreeImage;
     FWidth := Other.FWidth;
     FHeight := Other.FHeight;
     Rebuild;
     if (FBits <> nil) and (Other.FBits <> nil) then
-      Move(Other.FBits^, FBits^, Stride * FHeight);
+      Move(Other.FBits^, FBits^, Stride * FHeight)
+    else if (FDC <> 0) and (Other.FDC <> 0) then
+      BitBlt(FDC, 0, 0, FWidth, FHeight, Other.FDC, 0, 0, SRCCOPY);
     { as Delphi's: Button.Glyph.Assign(Bitmap) tells the button, which draws again }
     Changed(Self);
   end
@@ -1442,19 +2054,52 @@ begin
     MasksSize := SizeOf(Masks);
     HasUsualMasks := (Masks[0] = $FF0000) and (Masks[1] = $FF00) and (Masks[2] = $FF);
   end;
-  if not (Info.biBitCount in [24, 32]) or not ((Info.biCompression = BI_RGB) or HasUsualMasks) then
-    raise EInvalidGraphic.Create('Only 24 and 32 bit uncompressed bitmaps');
+  { one bit a point: as it was saved here (a monochrome bitmap) }
+  var OneBit := (Info.biBitCount = 1) and (Info.biCompression = BI_RGB) and (Info.biSize >= SizeOf(Info));
+  if not (OneBit or (Info.biBitCount in [24, 32])) or not ((Info.biCompression = BI_RGB) or HasUsualMasks) then
+    raise EInvalidGraphic.Create('Only 1, 24 and 32 bit uncompressed bitmaps');
   { the header is what the file says: a size the rest of the stream cannot hold is not allocated, and no bits are
     read into an image that could not be made (60000 x 60000 in a 54 byte file wrote to nil) }
   var RowBytes: Int64 := ((Int64(Info.biWidth) * Info.biBitCount + 31) div 32) * 4;
   if (Info.biWidth <= 0) or (Info.biHeight = 0) or (Info.biHeight = Low(Integer)) or
     (RowBytes * Abs(Info.biHeight) > AStream.Size - (AStream.Position - MasksSize - SizeOf(Info) - SizeOf(FileHeader))) then
     raise EInvalidGraphic.Create('The bitmap is larger than its file');
-  FPixelFormat := if Info.biBitCount = 24 then pf24bit else pf32bit;
+  FPixelFormat := case Info.biBitCount of
+    1: pf1bit;
+    24: pf24bit;
+    else pf32bit;
   FreeImage;
   FWidth := Info.biWidth;
   FHeight := Abs(Info.biHeight);
   Rebuild;
+  if OneBit then
+  begin
+    if FDIB = 0 then
+      raise EInvalidGraphic.Create('The bitmap could not be made');
+    var Table: record
+      Header: TBitmapInfoHeader;
+      Colors: array[0..1] of TRGBQuad;
+    end;
+    FillChar(Table, SizeOf(Table), 0);
+    Table.Header := Info;
+    Table.Header.biSize := SizeOf(Table.Header);
+    Table.Header.biClrUsed := 0;
+    { the two colors follow the header, whatever its length }
+    AStream.Position := AStream.Position - SizeOf(Info) + Info.biSize;
+    AStream.ReadBuffer(Table.Colors, SizeOf(Table.Colors));
+    AStream.Position := AStream.Position - SizeOf(Table.Colors) - Info.biSize - SizeOf(FileHeader) + FileHeader.bfOffBits;
+    var Rows: TBytes;
+    SetLength(Rows, RowBytes * FHeight);
+    AStream.ReadBuffer(Rows[0], Length(Rows));
+    SelectObject(FDC, FOldBitmap);
+    try
+      SetDIBits(FDC, FDIB, 0, FHeight, @Rows[0], PBitmapInfo(@Table), DIB_RGB_COLORS);
+    finally
+      SelectObject(FDC, FDIB);
+    end;
+    Changed(Self);
+    Exit;
+  end;
   if FBits = nil then
     raise EInvalidGraphic.Create('The bitmap could not be made');
   AStream.Position := AStream.Position - MasksSize - SizeOf(Info) - SizeOf(FileHeader) + FileHeader.bfOffBits;
@@ -1485,6 +2130,9 @@ begin
     FileHeader.bfOffBits := SizeOf(FileHeader) + Info.biSize;
     if (Info.biCompression = BI_BITFIELDS) and (Info.biSize = SizeOf(Info)) then
       Inc(FileHeader.bfOffBits, 3 * SizeOf(DWORD));
+    { a color table (a one bit bitmap's two colors) comes before the bits }
+    if Info.biBitCount <= 8 then
+      Inc(FileHeader.bfOffBits, SizeOf(DWORD) * (if Info.biClrUsed <> 0 then Info.biClrUsed else DWORD(1) shl Info.biBitCount));
 
     var Whole := TMemoryStream.Create;
     try
@@ -1501,6 +2149,9 @@ begin
 end;
 
 procedure TBitmap.SaveToStream(AStream: TStream);
+const
+  { black and white: the table of a one bit bitmap }
+  TwoColors: array[0..1] of DWORD = ($00000000, $00FFFFFF);
 var
   FileHeader: TBitmapFileHeader;
   Info: TBitmapInfoHeader;
@@ -1514,6 +2165,19 @@ begin
   Info.biCompression := BI_RGB;
   FileHeader := Default(TBitmapFileHeader);
   FileHeader.bfType := $4D42;
+  if FPixelFormat = pf1bit then
+  begin
+    var Rows := MonochromeBits;
+    Info.biBitCount := 1;
+    FileHeader.bfOffBits := SizeOf(FileHeader) + SizeOf(Info) + SizeOf(TwoColors);
+    FileHeader.bfSize := FileHeader.bfOffBits + DWORD(Length(Rows));
+    AStream.WriteBuffer(FileHeader, SizeOf(FileHeader));
+    AStream.WriteBuffer(Info, SizeOf(Info));
+    AStream.WriteBuffer(TwoColors, SizeOf(TwoColors));
+    if Length(Rows) > 0 then
+      AStream.WriteBuffer(Rows[0], Length(Rows));
+    Exit;
+  end;
   FileHeader.bfOffBits := SizeOf(FileHeader) + SizeOf(Info);
   FileHeader.bfSize := FileHeader.bfOffBits + DWORD(Stride * FHeight);
   AStream.WriteBuffer(FileHeader, SizeOf(FileHeader));

@@ -1,0 +1,17 @@
+program TitleToolsTest;
+
+{ What applications share in the title bar and the status bar of their main window: the buttons of the language and
+  the theme, the sponsors' link (Launcher.TitleTools, Launcher.Sponsor), beside the chip of the program. No browser
+  opens: the tests take the pages themselves.   lumi tests tools\launcher\tests\titletools }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  TitleToolsTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

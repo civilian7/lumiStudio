@@ -71,6 +71,9 @@ type
   TCloseEvent = procedure(Sender: TObject; var Action: TCloseAction) of object;
   { Delphi's: the key message as a TWMKey (the platform's gives key and shift) }
   TShortCutEvent = procedure(var Msg: TWMKey; var Handled: Boolean) of object;
+  { Delphi's Application.OnShowHint: change the text, the place or the width of a hint about to show, or
+    refuse it }
+  TShowHintEvent = procedure(var HintStr: string; var CanShow: Boolean; var HintInfo: THintInfo) of object;
 
   TCustomWinForm = class(Vcl.Base.Forms.TForm)
     { the VCL control surface SC's forms override and use (as SC's controls) }
@@ -367,6 +370,8 @@ type
     procedure SetHint(const AValue: string);
     function GetOnHint: TNotifyEvent;
     procedure SetOnHint(AValue: TNotifyEvent);
+    function GetOnShowHint: TShowHintEvent;
+    procedure SetOnShowHint(AValue: TShowHintEvent);
     function GetHintPause: Integer;
     procedure SetHintPause(AValue: Integer);
     function GetHintHidePause: Integer;
@@ -386,6 +391,9 @@ type
     { the hint of what the mouse is over (status bars listen: OnHint) }
     property Hint: string read GetHint write SetHint;
     property OnHint: TNotifyEvent read GetOnHint write SetOnHint;
+    { before the hover hint shows (ActivateHint): HintStr, CanShow, and HintInfo's HintPos and HintMaxWidth
+      are followed }
+    property OnShowHint: TShowHintEvent read GetOnShowHint write SetOnShowHint;
     { milliseconds: before a hint shows / how long it stays }
     property HintPause: Integer read GetHintPause write SetHintPause;
     property HintHidePause: Integer read GetHintHidePause write SetHintHidePause;
@@ -802,7 +810,8 @@ procedure TCustomWinForm.DoShow;
 begin
   inherited DoShow;
   { FHandle, not Handle: for a form shown inside another, Handle is its host's - that window was maximized }
-  if FHandle <> 0 then
+  { while designed the state is only a value: the form on the design surface stays as it is }
+  if (FHandle <> 0) and not (csDesigning in ComponentState) then
     case FWindowState of
       wsMaximized: ShowWindow(FHandle, SW_MAXIMIZE);
       wsMinimized: ShowWindow(FHandle, if ShowActivated then SW_MINIMIZE else SW_SHOWMINNOACTIVE);
@@ -812,7 +821,7 @@ end;
 { FHandle, not Handle: a form shown inside another has no window of its own, and Handle is its host's }
 function TCustomWinForm.GetWindowState: TWindowState;
 begin
-  if (FHandle = 0) or not IsWindowVisible(FHandle) then
+  if (FHandle = 0) or (csDesigning in ComponentState) or not IsWindowVisible(FHandle) then
     Exit(FWindowState);
   Result := if IsIconic(FHandle) then wsMinimized else if IsZoomed(FHandle) then wsMaximized else wsNormal;
 end;
@@ -820,7 +829,7 @@ end;
 procedure TCustomWinForm.SetWindowState(AValue: TWindowState);
 begin
   FWindowState := AValue;
-  if (FHandle = 0) or not IsWindowVisible(FHandle) or (GetWindowState = AValue) then
+  if (FHandle = 0) or (csDesigning in ComponentState) or not IsWindowVisible(FHandle) or (GetWindowState = AValue) then
     Exit;
   case AValue of
     wsNormal: ShowWindow(FHandle, SW_RESTORE);
@@ -832,7 +841,7 @@ end;
 procedure TCustomWinForm.DoHide;
 begin
   { hidden maximized, shown again maximized }
-  if FHandle <> 0 then
+  if (FHandle <> 0) and not (csDesigning in ComponentState) then
     FWindowState := if IsZoomed(FHandle) then wsMaximized else wsNormal;
   inherited DoHide;
   if Assigned(FOnHide) then
@@ -1439,6 +1448,7 @@ var
   AppIcon: TIcon;
   AppHint: string;
   AppOnHint: TNotifyEvent;
+  AppOnShowHint: TShowHintEvent;
   AppHintPause: Integer = 500;
   AppHintHidePause: Integer = 2500;
   AppMainFormOnTaskBar: Boolean = True;
@@ -1500,6 +1510,16 @@ end;
 procedure TApplicationHelper.SetOnHint(AValue: TNotifyEvent);
 begin
   AppOnHint := AValue;
+end;
+
+function TApplicationHelper.GetOnShowHint: TShowHintEvent;
+begin
+  Result := AppOnShowHint;
+end;
+
+procedure TApplicationHelper.SetOnShowHint(AValue: TShowHintEvent);
+begin
+  AppOnShowHint := AValue;
 end;
 
 function TApplicationHelper.GetHintPause: Integer;
@@ -1609,10 +1629,35 @@ begin
     HideHint;
     Exit;
   end;
+  var Place := Point(ACursorPos.X, ACursorPos.Y + 20);
+  var MaxWidth := Screen.Width div 3;
+  if Assigned(AppOnShowHint) then
+  begin
+    var Info := Default(THintInfo);
+    var Local: TPoint;
+    Info.HintControl := ControlAtScreen(ACursorPos, Local);
+    Info.HintWindowClass := HintWindowClass;
+    Info.HintPos := Place;
+    Info.HintMaxWidth := MaxWidth;
+    Info.HintColor := clInfoBk;
+    Info.CursorPos := Local;
+    Info.HideTimeout := AppHintHidePause;
+    Info.HintStr := Text;
+    var CanShow := True;
+    AppOnShowHint(Text, CanShow, Info);
+    if not CanShow or (Text = '') then
+    begin
+      HideHint;
+      Exit;
+    end;
+    Place := Info.HintPos;
+    if Info.HintMaxWidth > 0 then
+      MaxWidth := Info.HintMaxWidth;
+  end;
   if not Assigned(AppHintWindow) then
     AppHintWindow := HintWindowClass.Create(nil);
-  var Area := AppHintWindow.CalcHintRect(Screen.Width div 3, Text, nil);
-  Area.Offset(ACursorPos.X, ACursorPos.Y + 20);
+  var Area := AppHintWindow.CalcHintRect(MaxWidth, Text, nil);
+  Area.Offset(Place.X, Place.Y);
   AppHintWindow.ActivateHint(Area, Text);
 end;
 
@@ -1767,6 +1812,27 @@ begin
     raise EInvalidOperation.CreateFmt('Control ''%s'' has no parent window', [AControl.Name]);
 end;
 
+function FormSurfaceValue(AControl: Vcl.Base.Controls.TControl; AKind: Integer; AStore: Boolean;
+  var AValue: Integer): Boolean;
+begin
+  Result := AControl is TCustomWinForm;
+  if not Result then
+    Exit;
+  var Form := TCustomWinForm(AControl);
+  case AKind of
+    0:
+      if AStore then
+        Form.HelpContext := AValue
+      else
+        AValue := Form.HelpContext;
+    1:
+      if AStore then
+        Form.DoubleBuffered := AValue <> 0
+      else
+        AValue := Ord(Form.DoubleBuffered);
+  end;
+end;
+
 function FormKeyPress(AControl: Vcl.Base.Controls.TControl; var Message: TWMKey): Boolean;
 begin
   Result := (AControl is TCustomWinForm) and TCustomWinForm(AControl).DoKeyPress(Message);
@@ -1840,6 +1906,7 @@ initialization
   HoverHook := SetWindowsHookEx(WH_MOUSE, @HoverHookProc, 0, GetCurrentThreadId);
   Screen := TScreen.Create;
   SurfaceKeyPressHook := FormKeyPress;
+  FormSurfaceValueHook := FormSurfaceValue;
 
 finalization
   if HoverTimer <> 0 then

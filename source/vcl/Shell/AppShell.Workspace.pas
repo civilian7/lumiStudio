@@ -965,7 +965,7 @@ begin
     var LActive := Screen.ActiveCustomForm;
     if Assigned(LActive) then
     begin
-      LActive := GetParentForm(LActive, True);
+      LActive := Vcl.WinForms.GetParentForm(LActive, True);
     end;
 
     for var LId in GHostWorkspace.HostIds do
@@ -1423,7 +1423,7 @@ begin
   begin
     var LFocus := FFocus;
     FFocus := nil;
-    var LForm := GetParentForm(FSheet, True);
+    var LForm := Vcl.WinForms.GetParentForm(FSheet, True);
     if Assigned(LForm) and FSheet.ContainsControl(LFocus) then
     begin
       // 창이 활성이면 바로 포커스를 주고, 아니면 활성화될 때 그 자리로 가게 적어 둔다.
@@ -1480,7 +1480,7 @@ begin
   var LContent := FSheet.Content;
 
   // 포커스 자리를 기억한다 — 옮긴 뒤 새 호스트가 활성화되면 되돌린다.
-  var LForm := GetParentForm(FSheet, True);
+  var LForm := Vcl.WinForms.GetParentForm(FSheet, True);
   if Assigned(LForm) and Assigned(LForm.ActiveControl) and LContent.ContainsControl(LForm.ActiveControl) then
   begin
     LTarget.FFocus := LForm.ActiveControl;
@@ -1653,7 +1653,7 @@ end;
 
 function TWorkspaceHostView.HostForm: TCustomWinForm;
 begin
-  Result := GetParentForm(Self, True);
+  Result := Vcl.WinForms.GetParentForm(Self, True);
 end;
 
 function TWorkspaceHostView.FindSheet(const AKey: string): TWorkspaceSheet;
@@ -2821,7 +2821,7 @@ begin
     Result := FMainForm;
     if not Assigned(Result) then
     begin
-      Result := GetParentForm(Self, True);
+      Result := Vcl.WinForms.GetParentForm(Self, True);
     end;
 
     Exit;
@@ -2831,7 +2831,7 @@ begin
   if Assigned(LView) and LView.External then
   begin
     // 서브 폼의 호스트 — 그 뷰를 담은 폼.
-    Exit(GetParentForm(LView, True));
+    Exit(Vcl.WinForms.GetParentForm(LView, True));
   end;
 
   Result := WindowOfHost(AHostId);

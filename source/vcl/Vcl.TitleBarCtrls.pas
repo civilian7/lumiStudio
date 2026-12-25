@@ -245,6 +245,8 @@ type
     FSearchWidth: Integer;
     FShowTitle: Boolean;
     FSideControls: TList<TControl>;
+    { FSideControls 와 같은 자리의 순서 값(AddSideControl 의 AOrder) }
+    FSideOrders: TList<Integer>;
     FTitle: string;
     FTitleAlignment: TAlignment;
 
@@ -339,7 +341,10 @@ type
     ///   주의: 컨트롤의 폭이나 <c>Visible</c> 을 바꾼 뒤에는 <see cref="SideControlChanged"/> 를 부른다 — 캡션바는 자식의 크기 변화를
     ///   따로 듣지 않는다.
     /// </remarks>
-    procedure AddSideControl(AControl: TControl);
+    /// <param name="AControl">세울 컨트롤. 이미 세운 것이면 아무 일도 하지 않는다.</param>
+    /// <param name="AOrder">여럿일 때의 순서 — 값이 큰 것이 창 단추에 가깝다(오른쪽). 같은 값끼리는 더한 순서대로다.
+    ///   더한 순서와 무관하게 자리를 정하려는 부품(프로그램 칩 0, 언어·테마 단추 100)이 쓴다.</param>
+    procedure AddSideControl(AControl: TControl; AOrder: Integer = 0);
     /// <summary><see cref="AddSideControl"/> 로 세운 컨트롤의 폭·표시가 바뀌었다 — 자리를 다시 잡고 호스트(메뉴바)에게도 알린다.</summary>
     procedure SideControlChanged;
     /// <summary>
@@ -717,6 +722,7 @@ begin
   FImagesLink := TImageListLink.Create(Self);
   FCustomButtons := TList<TCaptionBarButton>.Create;
   FSideControls := TList<TControl>.Create;
+  FSideOrders := TList<Integer>.Create;
 
   { 왼쪽 고정 버튼 — 기본은 <b>앱 아이콘</b>이다. 메뉴가 붙어 있지도 않은 폼에 누를 것이
     없는 햄버거가 뜨면 안 된다. MenuPopup 을 지정하면 그때 햄버거로 바뀐다(SetMenuPopup). }
@@ -763,6 +769,7 @@ begin
 
   FCustomButtons.Free;
   FreeAndNil(FSideControls);
+  FreeAndNil(FSideOrders);
   FreeAndNil(FImagesLink);
 
   inherited;
@@ -789,7 +796,12 @@ begin
   { 주의: 앱이 세운 컨트롤은 대개 폼이 주인이라 나보다 먼저 해제될 수 있다 — 목록에 남으면 다음 배치가 해제된 것을 만진다. }
   if (AOperation = opRemove) and Assigned(FSideControls) and (AComponent is TControl) then
   begin
-    FSideControls.Remove(TControl(AComponent));
+    var LPlace := FSideControls.IndexOf(TControl(AComponent));
+    if LPlace >= 0 then
+    begin
+      FSideControls.Delete(LPlace);
+      FSideOrders.Delete(LPlace);
+    end;
   end;
   if Assigned(FImagesLink) then
   begin
@@ -848,7 +860,7 @@ begin
   LayoutButtons;
 end;
 
-procedure TCaptionBar.AddSideControl(AControl: TControl);
+procedure TCaptionBar.AddSideControl(AControl: TControl; AOrder: Integer);
 begin
   if (AControl = nil) or FSideControls.Contains(AControl) then
   begin
@@ -857,7 +869,20 @@ begin
 
   AControl.FreeNotification(Self);
   AControl.Parent := Self;
-  FSideControls.Add(AControl);
+
+  { 순서 값이 더 큰 첫 컨트롤 앞에 — 같은 값끼리는 더한 순서가 남는다. 목록의 뒤쪽이 창 단추에 가깝다(LayoutButtons). }
+  var LPlace := FSideControls.Count;
+  for var I := 0 to FSideOrders.Count - 1 do
+  begin
+    if FSideOrders[I] > AOrder then
+    begin
+      LPlace := I;
+      Break;
+    end;
+  end;
+
+  FSideControls.Insert(LPlace, AControl);
+  FSideOrders.Insert(LPlace, AOrder);
   SideControlChanged;
 end;
 

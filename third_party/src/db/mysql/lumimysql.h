@@ -45,12 +45,19 @@ typedef void* HMySQLStmt;
 #define LumiMysql_DATE       6
 #define LumiMysql_DATETIME   7
 
-/* ---- Flags for LumiMysql_Open ---- */
-#define LumiMysql_FLAG_SSL   0x0001
-#define LumiMysql_FLAG_SSL_NOVERIFY 0x0002   /* sslverify=0: encrypted, the server's certificate not checked */
+/* ---- TLS modes (LumiMysql_TlsMode): what the address's sslmode, or the older ssl / sslverify / sslca, chose ---- */
+#define LumiMysql_TLS_LEGACY       0   /* no option: verify-full when the server does TLS, unencrypted when it does not */
+#define LumiMysql_TLS_DISABLE      1
+#define LumiMysql_TLS_PREFER       2
+#define LumiMysql_TLS_REQUIRE      3   /* TLS required, the certificate not checked (sslverify=0) */
+#define LumiMysql_TLS_VERIFY_FULL  4   /* TLS required, the certificate and the host name checked (ssl=1, sslca) */
 
 /* ---- Lifecycle ---- */
 
+/* AURI: mysql://user:password@host:port/database?name=value&...
+   TLS: sslmode=disable | prefer | require | verify-full (and sslca=<PEM file> with verify-full). Without sslmode the old
+   spellings stand: sslverify=0 = require, ssl=1 or sslca = verify-full, none = verify-full when the server does TLS and
+   an unencrypted connection when it does not. "require" and "verify-full" never log in without TLS. */
 LUMI_API int __stdcall LumiMysql_Open(const wchar_t* AURI, HMySQLDB* AOutDB);
 
 LUMI_API int __stdcall LumiMysql_Close(HMySQLDB ADB);
@@ -63,6 +70,13 @@ LUMI_API int __stdcall LumiMysql_Ping(HMySQLDB ADB);
 LUMI_API int __stdcall LumiMysql_SetCommandTimeout(HMySQLDB ADB, int ATimeoutMs);
 LUMI_API int __stdcall LumiMysql_IsBroken(HMySQLDB ADB);
 LUMI_API const wchar_t* __stdcall LumiMysql_ServerVersion(HMySQLDB ADB);
+
+/* The TLS cipher of the connection (as the server and the client agreed, e.g. TLS_AES_256_GCM_SHA384); empty when the
+   connection is not encrypted. Read once, when the connection was opened. */
+LUMI_API const wchar_t* __stdcall LumiMysql_SslCipher(HMySQLDB ADB);
+/* The TLS mode the address chose: one of LumiMysql_TLS_*. An unencrypted connection in LumiMysql_TLS_LEGACY or
+   LumiMysql_TLS_PREFER is one that fell back because the server does not do TLS. */
+LUMI_API int __stdcall LumiMysql_TlsMode(HMySQLDB ADB);
 
 /* ---- Query Execution ---- */
 

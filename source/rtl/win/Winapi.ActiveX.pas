@@ -71,6 +71,9 @@ type
   end;
 
 function RegisterDragDrop(wnd: HWND; dropTarget: IDropTarget): HResult; stdcall; external 'ole32.dll' name 'RegisterDragDrop';
+{ Delphi's form (the effects are Longint, as IDropSource's and IDropTarget's); the SDK's is Win32.System.Ole's }
+function DoDragDrop(const dataObj: IDataObject; const dropSource: IDropSource; dwOKEffects: Longint;
+  var dwEffect: Longint): HResult; stdcall; overload; external 'ole32.dll' name 'DoDragDrop';
 
 implementation
 

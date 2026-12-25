@@ -2643,7 +2643,7 @@ end;
 { 원본 크기까지, 그 폼이 있는 모니터의 85% 안에서. 작은 그림도 단추가 들어갈 만큼은 잡는다. }
 procedure TImageWindow.PlaceFor(ASource: TImageBox);
 begin
-  var LForm := GetParentForm(ASource);
+  var LForm := Vcl.WinForms.GetParentForm(ASource);
   var LWork := if Assigned(LForm) and LForm.HandleAllocated
     then Screen.MonitorFromWindow(LForm.Handle).WorkareaRect else Screen.WorkAreaRect;
   var LFrameW := Width - ClientWidth;
@@ -2681,7 +2681,7 @@ begin
   var LWindow := TImageWindow(FWindow);
   if LWindow = nil then
   begin
-    var LForm := GetParentForm(Self);
+    var LForm := Vcl.WinForms.GetParentForm(Self);
     LWindow := TImageWindow.CreateNew(if Assigned(LForm) then TComponent(LForm) else TComponent(Application));
     FWindow := LWindow;
     LWindow.FreeNotification(Self);

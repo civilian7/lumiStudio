@@ -1,0 +1,16 @@
+program DelphiNamesTest;
+
+{ The Delphi names a converted library uses, written the way Delphi code writes them: GDI canvas and bitmap
+  members, menu items, image lists, the form of a control, the speed button's pictures, OLE drag interfaces. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  DelphiNamesTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

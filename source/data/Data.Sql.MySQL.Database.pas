@@ -66,6 +66,7 @@ type
       Connection.CloseCursor 를 우회해도 여기서 일괄 정리된다. }
     FCursorClosers: TList<TCursorCloseNotify>;
     FServerKind: TMySQLServerKind;
+    FCipherName: string;          { 연결의 TLS 암호 이름. 비면 암호화되지 않은 연결 }
     FServerVersion: string;       { 'X.Y.Z' (MariaDB 의 '5.5.5-' prefix 제거) }
     FServerVersionMajor: Integer;
     FServerVersionMinor: Integer;
@@ -88,6 +89,7 @@ type
     /// </summary>
     procedure ReleaseMetaHandle;
     procedure DetectServerKind;
+    function GetEncrypted: Boolean;
     procedure NotifyCursorClosers;
   public
     constructor Create;
@@ -129,7 +131,12 @@ type
     ///   MySQL 서버에 URI로 연결합니다.
     /// </summary>
     /// <param name="AURI">
-    ///   mysql://user:password@host:port/database?ssl=1 형식 URI
+    ///   mysql://user:password@host:port/database?sslmode=require 형식 URI.
+    ///   TLS 는 <c>sslmode</c> 로 정한다: <c>disable</c>(평문), <c>prefer</c>(서버가 하면 TLS, 인증서 확인 없음),
+    ///   <c>require</c>(TLS 필수, 인증서 확인 없음), <c>verify-full</c>(TLS 필수, 인증서와 호스트 이름 확인,
+    ///   <c>sslca=PEM 파일</c> 로 CA 지정). <c>require</c>·<c>verify-full</c> 은 서버가 TLS 를 못 하면 로그인을
+    ///   보내기 전에 실패한다. 옛 표기 <c>sslverify=0</c> 은 require, <c>ssl=1</c>·<c>sslca</c> 는 verify-full 이다.
+    ///   아무것도 적지 않으면 서버가 TLS 를 할 때는 verify-full, 못 할 때는 평문으로 붙는다.
     /// </param>
     procedure Open(const AURI: string);
 
@@ -234,8 +241,17 @@ type
     /// </summary>
     property CommandTimeoutMs: Integer read FCommandTimeoutMs;
 
+    /// <summary>
+    ///   연결의 TLS 암호 이름(예: <c>TLS_AES_256_GCM_SHA384</c>). 암호화되지 않은 연결이거나 열려 있지 않으면 빈 문자열.
+    /// </summary>
+    property CipherName: string read FCipherName;
     /// <summary>주 연결 핸들이 nil이 아니면 True를 반환합니다.</summary>
     property Connected: Boolean read GetConnected;
+    /// <summary>
+    ///   연결이 TLS 로 암호화되어 있으면 True. 주소에 <c>sslmode</c> 를 적지 않았거나 <c>prefer</c> 로 적었는데 서버가
+    ///   TLS 를 못 하면 False 인 채로 열리고, 그 서버(호스트:포트)에 대해 프로세스에서 한 번 경고를 로그에 남깁니다.
+    /// </summary>
+    property Encrypted: Boolean read GetEncrypted;
     /// <summary>연결에 사용한 URI를 표시용으로 저장합니다. 파싱에 성공하면 비밀번호와 쿼리 옵션을 뺍니다.</summary>
     /// <remarks>주의: 파싱에 실패하면 비밀번호가 포함될 수 있는 원본 URI를 반환합니다.</remarks>
     property ConnectionURI: string read FConnectionURI;
@@ -304,6 +320,7 @@ uses
   Data.Sql.Connection.Common,
   Data.Sql.DialectVersion,
   Data.Sql.Redact,
+  System.Log,
   System.Utils;
 {$ENDREGION}
 
@@ -315,10 +332,42 @@ const
     native close 는 강제 진행되므로, 그 경우 in-flight 호출측은 stale-handle
     오류를 받을 수 있다(완화이지 완전한 차단이 아님, ODBC 와 동일 정책). }
   MYSQL_CLOSE_DRAIN_TIMEOUT_MS = 5000;
+
   { 접속 직후 Open 이 스스로 보내는 문장(서버 종류 확인)의 답을 기다리는 시간(ms) — 드라이버의 접속 제한과 같다. }
   ConnectStatementTimeoutMs = 10000;
 
 {$REGION 'TMySQLDatabase'}
+var
+  { 평문으로 내려간 연결을 이미 경고한 서버('호스트:포트', 소문자). 서버마다 프로세스에서 한 번만 알린다 —
+    연결 풀이 같은 서버에 여는 연결마다 되풀이하지 않는다. }
+  GUnencryptedWarned: TStringList;
+  GUnencryptedLock: TCriticalSection;
+
+{ 암호화를 끄라고 하지 않았는데(sslmode 없음, prefer) 서버가 TLS 를 못 해 평문으로 열린 연결을 경고로 남긴다.
+  주의: 호스트와 포트만 적는다 — 계정 이름·비밀번호·주소의 나머지는 넣지 않는다. }
+procedure WarnUnencrypted(const AHost: string; APort: Integer);
+begin
+  var LServer := Format('%s:%d', [AHost, APort]);
+
+  { 유닛 초기화가 돌지 않은 채 불리면(적재 패키지) 거르지 못할 뿐, 경고는 남긴다 }
+  if GUnencryptedLock <> nil then
+  begin
+    GUnencryptedLock.Enter;
+    try
+      if GUnencryptedWarned.IndexOf(LServer.ToLower) >= 0 then
+        Exit;
+      GUnencryptedWarned.Add(LServer.ToLower);
+    finally
+      GUnencryptedLock.Leave;
+    end;
+  end;
+
+  TLog.Instance.Warn(Format(
+    'MySQL %s: the connection is not encrypted - the server does not offer TLS and the address does not require it. ' +
+    'Put sslmode=require in the address to refuse a server without TLS, or sslmode=disable to accept it and ' +
+    'silence this warning. From version 0.5.0 an address without sslmode will require TLS.', [LServer]), 'DB');
+end;
+
 constructor TMySQLDatabase.Create;
 begin
   inherited;
@@ -504,10 +553,17 @@ begin
   end;
 
   { 표시용 URI 저장 (password 제거) }
-  if ParseMySQLURI(AURI, LParams) then
+  var LParsed := ParseMySQLURI(AURI, LParams);
+  if LParsed then
     FConnectionURI := BuildMySQLURI(LParams.Host, LParams.Port, LParams.User, LParams.Database)
   else
     FConnectionURI := RedactConnectionString(AURI);
+
+  { 암호화 여부. 끄라고 하지 않았는데 평문으로 열렸으면 알린다(0.5.0 부터는 기본이 TLS 필수다). }
+  FCipherName := LumiMysql_SslCipher(LHandle);
+  if (FCipherName = '') and LParsed and
+    (LumiMysql_TlsMode(LHandle) in [LumiMysql_TLS_LEGACY, LumiMysql_TLS_PREFER]) then
+    WarnUnencrypted(LParams.Host, LParams.Port);
 
   { Meta handle for metadata queries — failure is non-fatal but observable.
     실패 원인(권한/maxconn 등) 추적을 위해 핸들을 닫기 '전에' 에러 메시지를 수집한다. }
@@ -753,7 +809,13 @@ begin
   if LHandle <> nil then
   begin
     FConnectionURI := '';
+    FCipherName := '';
   end;
+end;
+
+function TMySQLDatabase.GetEncrypted: Boolean;
+begin
+  Result := FCipherName <> '';
 end;
 
 procedure TMySQLDatabase.Execute(const ASQL: string);
@@ -1276,5 +1338,13 @@ begin
 end;
 
 {$ENDREGION}
+
+initialization
+  GUnencryptedLock := TCriticalSection.Create;
+  GUnencryptedWarned := TStringList.Create;
+
+finalization
+  FreeAndNil(GUnencryptedWarned);
+  FreeAndNil(GUnencryptedLock);
 
 end.

@@ -119,6 +119,11 @@ type
     /// <param name="ASize">읽을 최대 바이트 수입니다. 음수이면 MaxInt 바이트를 요청합니다.</param>
     function  ReadBlobChunk(const ATable, AColumn, ARowKey: string; AOffset, ASize: Int64): TBytes;
 
+    /// <summary>연결의 TLS 암호 이름. 암호화되지 않은 연결이면 빈 문자열입니다.</summary>
+    function  CipherName: string;
+    /// <summary>연결이 TLS 로 암호화되어 있으면 True를 반환합니다.</summary>
+    function  Encrypted: Boolean;
+
     /// <summary>
     ///   내부 MySQL database 객체 (엔진 고유 기능용)
     /// </summary>
@@ -275,6 +280,19 @@ begin
     Result := FDatabase.ConnectionURI
   else
     Result := '';
+end;
+
+function TMySQLConnection.CipherName: string;
+begin
+  if FDatabase <> nil then
+    Result := FDatabase.CipherName
+  else
+    Result := '';
+end;
+
+function TMySQLConnection.Encrypted: Boolean;
+begin
+  Result := (FDatabase <> nil) and FDatabase.Encrypted;
 end;
 
 function TMySQLConnection.DoQuery(const ASQL: string): IQueryResult;
