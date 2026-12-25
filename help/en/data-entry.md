@@ -1,0 +1,102 @@
+# Entry screens
+
+Parts that screens for entering vouchers and lists use often: an amount box, a grid combo that commits when you pick, grid checks that survive a reload, and validation when OK is pressed.
+
+## The amount box
+
+`TAmountEdit` takes a whole amount. It is on the **Additional** page of the palette. It takes digits only and shows them at the right with a comma every three digits. The commas are there while you type, and the caret stays after the same digit.
+
+```pascal
+edtAmount.Value := 1234567;              // 1,234,567
+if edtAmount.IsEmpty then                // empty: not the same as a 0 typed in
+  ShowMessage('Enter the amount');
+Total := Total + edtAmount.ValueOr(0);   // 0 when empty
+```
+
+| Property or method | Meaning |
+|---|---|
+| `Value` | The amount (`Int64`). An empty box reads 0. |
+| `IsEmpty` | True when there is no digit. A box with `0` in it is not empty. |
+| `ValueOr(AEmpty)` | `AEmpty` when empty, else `Value` |
+| `AllowNegative` | Whether a negative amount is taken. False by default. When on, each `-` typed turns the sign. |
+| `Clear` | Empties the box. `Value := 0` puts `0` in it. |
+
+Of a pasted text only the digits stay: commas, spaces and currency letters are dropped, and what follows the decimal point is cut. `Text` has the commas in it, so read the amount with `Value`. Up to 18 digits are taken.
+
+`TDbAmountEdit` is the same box bound to a field. It is on the **Data Controls** page; set `DataSource` and `DataField`. An empty box is stored as NULL.
+
+For decimals, a range or up and down buttons use `TSpinEdit`.
+
+## A grid combo that commits when you pick
+
+In a combo cell (`ekCombo`, `ekDropDown`) the line picked from the list waits for one more Enter. With the column's `CommitOnPick` on, picking ends the edit.
+
+```pascal
+Grid1.Columns[2].EditorKind := ekCombo;
+Grid1.Columns[2].CommitOnPick := True;
+```
+
+- Clicking a line of the list commits that value and stays on the cell.
+- Enter with the list open closes the list, commits and moves to the next cell. Type a name and press Enter once.
+
+Stepping through the values with the arrow keys while the list is closed does not commit.
+
+## Grid checks remembered by key
+
+A check in a check column (`ekCheckBox`) is the cell's value, so it is gone after a reload. Give the column's `CheckKeyColumn` the index of the column that holds the key, and the check is remembered by the row's key. Fill all the rows again and the rows with the same keys come back checked.
+
+```pascal
+var Check := Grid1.Columns[0];
+Check.EditorKind := ekCheckBox;
+Check.CheckMode := cmAlways;          // checks in a read-only grid too
+Check.ShowHeaderCheckBox := True;     // check all in the header
+Check.CheckKeyColumn := 1;            // column 1 holds the key
+Check.CheckOnSpace := True;           // Space checks from any cell
+
+for var Key in Check.CheckedKeys do   // the keys of the checked rows
+  DeleteEntry(Key);
+Check.ClearCheckedKeys;
+```
+
+| Property or method of the column | Meaning |
+|---|---|
+| `CheckKeyColumn` | The index of the column that holds the key. -1 by default (not remembered). |
+| `CheckOnSpace` | Space checks the row while the focus is on another column. False by default. |
+| `CheckedKeys` | The keys of the checked rows: only rows that are in the grid now, in the rows' order. |
+| `SetCheckedKeys(AKeys)` | Makes these keys the checked ones. |
+| `ClearCheckedKeys` | Removes every check. |
+| `KeyChecked[AKey]` | Reads or sets the check of one key. |
+| `ForgetAbsentCheckedKeys` | Forgets the checks of keys that are not in the grid now. |
+
+A row with an empty key cannot be checked. Leave the key of a sum row empty and the header's check-all skips it too. To keep a row that has a key from being checked, use the grid's `OnCanCheck`.
+
+The check of a row that another query left out of the list is remembered, but it is not in `CheckedKeys`. When the row comes back, so does its check. If that is not wanted, call `ForgetAbsentCheckedKeys` after the query.
+
+When the user changes a check the grid's `OnCheckChange` comes once, also when the header changes all of them. Use it to show how many are chosen or to enable buttons. Changes made by code are not reported.
+
+Checks remembered by key are not recorded for undo or change tracking.
+
+## Validating before OK
+
+Rules written in a modal form's `OnValidate` are asked just before the form closes with OK or Yes. Fill `AError` and the form stays open: the text is shown in a balloon at the `AFocus` control, which gets the focus. Without `AFocus` a warning box shows it.
+
+```pascal
+procedure TEntryDialog.FormValidate(Sender: TObject; var AError: string; var AFocus: TWinControl);
+begin
+  if edtAmount.IsEmpty then
+  begin
+    AError := 'Enter the amount';
+    AFocus := edtAmount;
+  end;
+end;
+```
+
+The OK button of a `TDialogFooter`, Enter on the default button and `ModalResult := mrOk` in code all go through it. Cancel, the close button and Esc do not ask.
+
+The rules of each field (`Required`, `Rule`, the field's `OnValidate`) come first; the form's `OnValidate` is asked when all of them pass. With field rules only, leave `OnValidate` out and turn the button's `Validates` on.
+
+```pascal
+Footer.BtnOK.Validates := True;
+```
+
+A button that saves without closing calls `ValidateAccept` itself. It runs the same checks and returns True when they pass.

@@ -91,6 +91,9 @@ type
   TPrintExport = class
   strict private
     class var FFilters: TArray<IPrintExportFilter>;
+    class function  Run(const AFilter: IPrintExportFilter; const ADoc: IPrintable;
+      const AOptions: TPrintOptions; const APageInfo: TPrintPageInfo; const AFileName: string;
+      ADpi: Integer): Integer; static;
   public
     /// <summary>필터를 등록합니다. 같은 확장자가 이미 있으면 덮어씁니다.</summary>
     /// <param name="AFilter">등록할 필터. <c>nil</c> 이면 아무 일도 하지 않습니다.</param>
@@ -141,6 +144,31 @@ type
     class function  Execute(AIndex: Integer; const ADoc: IPrintable;
       const AOptions: TPrintOptions; const AFileName: string;
       ADpi: Integer = 150): Integer; static;
+
+    /// <summary>
+    ///   대화상자 없이, <b>프린터와 무관하게</b> 문서를 파일로 내보냅니다. 형식은 파일 확장자가 정합니다.
+    /// </summary>
+    /// <param name="ADoc">내보낼 문서(그리드 같은 컨트롤의 인쇄도 됩니다).</param>
+    /// <param name="AFileName">저장할 경로. 확장자(<c>.pdf</c>·<c>.png</c>…)로 필터를 고릅니다.</param>
+    /// <param name="AOptions">여백·제목·쪽 범위 등 잡 설정.</param>
+    /// <param name="APaperWidthMM">용지 너비(mm). 0 이면 문서가 아는 용지, 그것도 없으면 A4 세로.</param>
+    /// <param name="APaperHeightMM">용지 높이(mm). 가로 용지는 너비를 더 크게 줍니다(A4 가로 = 297, 210).</param>
+    /// <param name="ADpi">굽는 해상도. 기본 150.</param>
+    /// <returns>실제로 쓴 파일 수. 그 확장자의 필터가 없거나 내보낼 쪽이 없으면 0.</returns>
+    /// <remarks>
+    ///   주의: <see cref="Execute"/> 는 제 용지가 없는 문서를 <b>지금 고른 프린터</b>의 종이에 얹는다 — 프린터가
+    ///   바뀌면 같은 파일이 달라진다. 이 함수는 프린터를 읽지 않으므로 어느 컴퓨터에서나 같은 파일이 나온다.
+    ///   주의: PDF 필터는 <c>Vcl.Report</c> 가 등록한다 — 그 유닛을 쓰지 않는 앱에는 PDF 필터가 없다
+    ///   (<c>Vcl.Report.SavePrintableToPdf</c> 를 쓰면 저절로 딸려 온다).
+    /// </remarks>
+    class function  SaveToFile(const ADoc: IPrintable; const AFileName: string;
+      const AOptions: TPrintOptions; APaperWidthMM: Single = 0; APaperHeightMM: Single = 0;
+      ADpi: Integer = 150): Integer; overload; static;
+    /// <summary>위와 같되 확장자가 아니라 <b>정해 준 필터</b>로 내보냅니다.</summary>
+    /// <param name="AIndex">쓸 필터의 인덱스(<see cref="IndexOfExtension"/>).</param>
+    class function  SaveToFile(AIndex: Integer; const ADoc: IPrintable; const AFileName: string;
+      const AOptions: TPrintOptions; APaperWidthMM: Single = 0; APaperHeightMM: Single = 0;
+      ADpi: Integer = 150): Integer; overload; static;
 
     /// <summary>한 페이지를 비트맵으로 굽습니다(호출자가 해제).</summary>
     /// <param name="AContext">내보내기 맥락.</param>
@@ -348,15 +376,54 @@ begin
     Exit;
   end;
 
-  var LContext := Default(TPrintExportContext);
-  LContext.Doc := ADoc;
-  LContext.Options := AOptions;
   { 주의: 여기서 출력 권한을 묻고 도장이 확정된다(PageInfoFromPrinter → EffectiveWatermark).
     필터가 스스로 지면 정보를 짓지 않게 하는 이유가 이것이다. }
   { the document's own paper; one that has none goes on the printer's, as the preview shows it }
   var LWidthMM, LHeightMM: Single;
-  LContext.PageInfo := if TPrintJob.DocPaper(ADoc, LWidthMM, LHeightMM) then TPrintJob.PageInfoForDoc(ADoc, AOptions)
+  var LPageInfo := if TPrintJob.DocPaper(ADoc, LWidthMM, LHeightMM) then TPrintJob.PageInfoForDoc(ADoc, AOptions)
     else TPrintJob.PageInfoFromPrinter(AOptions);
+
+  Result := Run(LFilter, ADoc, AOptions, LPageInfo, AFileName, ADpi);
+end;
+
+class function TPrintExport.SaveToFile(const ADoc: IPrintable; const AFileName: string;
+  const AOptions: TPrintOptions; APaperWidthMM, APaperHeightMM: Single; ADpi: Integer): Integer;
+begin
+  Result := SaveToFile(IndexOfExtension(TPath.GetExtension(AFileName)), ADoc, AFileName, AOptions,
+    APaperWidthMM, APaperHeightMM, ADpi);
+end;
+
+class function TPrintExport.SaveToFile(AIndex: Integer; const ADoc: IPrintable; const AFileName: string;
+  const AOptions: TPrintOptions; APaperWidthMM, APaperHeightMM: Single; ADpi: Integer): Integer;
+begin
+  Result := 0;
+
+  var LFilter := Filter(AIndex);
+  if not Assigned(LFilter) or not Assigned(ADoc) or (AFileName = '') then
+  begin
+    Exit;
+  end;
+
+  { 주의: 프린터를 읽지 않는다 — 정해 준 용지, 없으면 문서의 용지, 그것도 없으면 A4 다. 출력 권한과 도장은
+    이 길에서도 같은 곳(BuildPageInfo)에서 정해진다. }
+  var LPageInfo := if (APaperWidthMM > 0) and (APaperHeightMM > 0) then
+    TPrintJob.PageInfoFromPaperMM(APaperWidthMM, APaperHeightMM, AOptions)
+    else TPrintJob.PageInfoForDoc(ADoc, AOptions);
+
+  Result := Run(LFilter, ADoc, AOptions, LPageInfo, AFileName, ADpi);
+end;
+
+class function TPrintExport.Run(const AFilter: IPrintExportFilter; const ADoc: IPrintable;
+  const AOptions: TPrintOptions; const APageInfo: TPrintPageInfo; const AFileName: string;
+  ADpi: Integer): Integer;
+begin
+  Result := 0;
+
+  var LFilter := AFilter;
+  var LContext := Default(TPrintExportContext);
+  LContext.Doc := ADoc;
+  LContext.Options := AOptions;
+  LContext.PageInfo := APageInfo;
   LContext.PageCount := ADoc.PreparePrint(LContext.PageInfo);
 
   if LContext.PageCount <= 0 then

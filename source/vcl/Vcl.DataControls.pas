@@ -32,6 +32,7 @@ uses
   Vcl.CheckControls,
   Vcl.RangeControls,
   Vcl.Samples.Spin,
+  Vcl.AmountEdit,
   Vcl.Color;
 {$ENDREGION}
 
@@ -249,6 +250,56 @@ type
     ///   DB 반영과 사용자 핸들러 호출이 모두 조용히 끊깁니다. 항상 TDbSpinEdit 타입으로
     ///   참조하십시오.</summary>
     property OnChange: TNotifyEvent read FUserOnChange write FUserOnChange;
+    /// <summary>사용자가 설정한 읽기전용 의도(FDataLink.ReadOnly 에 위임). 실제 편집 가능 여부는
+    ///   여기에 데이터셋/필드의 CanModify 상태까지 결합해 상속 ReadOnly 에 반영된다.</summary>
+    property ReadOnly: Boolean read GetReadOnly write SetDbReadOnly default False;
+  end;
+
+  /// <summary>
+  ///   금액 입력 칸 을 <c>DataSource</c>/<c>DataField</c> 에 묶은 판. <c>Value</c> 를 숫자 필드와 양방향으로
+  ///   잇습니다. 빈 칸은 NULL 입니다.
+  /// </summary>
+  [ComponentPlatforms(pfidWindows)]
+  TDbAmountEdit = class(TAmountEdit)
+  strict private
+    FLink: TDbFieldLink;
+    procedure ActiveChange(ASender: TObject);
+    procedure DataChange(ASender: TObject);
+    function  GetDataField: string;
+    function  GetDataSource: TDataSource;
+    function  GetField: TField;
+    function  GetReadOnly: Boolean;
+    procedure SetDataField(const AValue: string);
+    procedure SetDataSource(AValue: TDataSource);
+    procedure SetDbReadOnly(AValue: Boolean);
+    procedure UpdateData(ASender: TObject);
+    procedure UpdateEffectiveReadOnly;
+  protected
+    procedure DoChange; override;
+    procedure DoExit; override;
+    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
+  public
+    /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
+    constructor Create(AOwner: TComponent); override;
+
+    /// <summary>현재 바인딩된 필드(런타임 전용). DataSource/DataField 가 미설정이거나
+    ///   필드를 찾지 못하면 nil 입니다.</summary>
+    property Field: TField read GetField;
+
+    /// <summary>
+    ///   <c>TDataSet</c> 이 아닌 소스(JSON·XML 등)를 직접 붙입니다.
+    /// </summary>
+    /// <param name="ABinding">붙일 바인딩. <c>nil</c> 이면 <c>DataSource</c> 경로로 돌아갑니다.</param>
+    /// <remarks>
+    ///   지정하면 <c>DataSource</c>/<c>DataField</c> 는 무시됩니다 — 둘을 섞어 쓰지 마십시오.
+    ///   소스가 값 변화를 알리면 화면이 <b>자동으로</b> 갱신됩니다(데이터셋 경로와 같은 동작).
+    /// </remarks>
+    procedure BindTo(const ABinding: IFieldBinding);
+  published
+    /// <summary>바인딩할 필드명. DataSource 의 데이터셋에서 이 이름의 필드를 찾아 연동합니다.</summary>
+    property DataField: string read GetDataField write SetDataField;
+    /// <summary>바인딩할 TDataSource. 필드 값 조회/편집 반영이 이 데이터소스를 통해 이루어집니다.</summary>
+    property DataSource: TDataSource read GetDataSource write SetDataSource;
     /// <summary>사용자가 설정한 읽기전용 의도(FDataLink.ReadOnly 에 위임). 실제 편집 가능 여부는
     ///   여기에 데이터셋/필드의 CanModify 상태까지 결합해 상속 ReadOnly 에 반영된다.</summary>
     property ReadOnly: Boolean read GetReadOnly write SetDbReadOnly default False;
@@ -1395,6 +1446,156 @@ begin
     Binding 검사는 방어다 — 이 경로에서는 실제로 nil 이 아니다. GetDataSource 가
     FDataLink.DataSource 를 읽으므로 위의 DataSource 검사를 통과했다면 FDataLink 가 있고,
     그러면 GetBinding 이 FBinding 을 만들어 돌려준다. TDbEdit 과 형태를 맞춰 둔다. }
+  var LBinding := FLink.Binding;
+  SetReadOnly(FLink.ReadOnly or (LBinding = nil) or not LBinding.CanModify);
+end;
+
+{$ENDREGION}
+
+{$REGION 'TDbAmountEdit'}
+
+constructor TDbAmountEdit.Create(AOwner: TComponent);
+begin
+  inherited;
+
+  FLink.Setup(Self, DataChange, UpdateData, ActiveChange);
+end;
+
+procedure TDbAmountEdit.ActiveChange(ASender: TObject);
+begin
+  UpdateEffectiveReadOnly;
+end;
+
+procedure TDbAmountEdit.BindTo(const ABinding: IFieldBinding);
+begin
+  FLink.SetExternalBinding(ABinding);
+
+  { 붙인 직후 한 번은 직접 읽어 온다 — 관측자는 <b>이후</b> 변화만 알린다. }
+  DataChange(Self);
+end;
+
+procedure TDbAmountEdit.DataChange(ASender: TObject);
+begin
+  if FLink.Binding.IsBound then
+  begin
+    // 숫자 필드의 값을 그대로 옮긴다 — 글자를 거치면 필드의 표시 서식에 따라 다르게 읽힌다.
+    if FLink.Binding.IsNull then
+    begin
+      SetText('');
+    end
+    else
+    begin
+      Value := FLink.Binding.GetAsInteger;
+    end;
+  end
+  else
+  begin
+    SetText('');
+
+    if (csDesigning in ComponentState) and (FLink.DataField <> '') then
+    begin
+      Placeholder := '[' + FLink.DataField + ']';
+    end;
+  end;
+
+  UpdateEffectiveReadOnly;
+end;
+
+procedure TDbAmountEdit.DoChange;
+begin
+  inherited DoChange;
+
+  if FLink.Binding.IsBound then
+  begin
+    if FLink.Binding.BeginEdit then
+    begin
+      FLink.Binding.MarkModified;
+    end;
+  end;
+end;
+
+procedure TDbAmountEdit.DoExit;
+begin
+  if FLink.Binding.IsEditing then
+  begin
+    try
+      FLink.Binding.CommitRecord;
+    except
+      SelectAll;
+      SetFocus;
+      raise;
+    end;
+  end;
+
+  inherited DoExit;
+end;
+
+function TDbAmountEdit.GetDataField: string;
+begin
+  Result := FLink.DataField;
+end;
+
+function TDbAmountEdit.GetDataSource: TDataSource;
+begin
+  Result := FLink.DataSource;
+end;
+
+function TDbAmountEdit.GetField: TField;
+begin
+  Result := FLink.Field;
+end;
+
+function TDbAmountEdit.GetReadOnly: Boolean;
+begin
+  Result := FLink.ReadOnly;
+end;
+
+procedure TDbAmountEdit.Notification(AComponent: TComponent; AOperation: TOperation);
+begin
+  inherited;
+
+  FLink.Notify(AComponent, AOperation);
+end;
+
+procedure TDbAmountEdit.SetDataField(const AValue: string);
+begin
+  FLink.DataField := AValue;
+end;
+
+procedure TDbAmountEdit.SetDataSource(AValue: TDataSource);
+begin
+  FLink.DataSource := AValue;
+end;
+
+procedure TDbAmountEdit.SetDbReadOnly(AValue: Boolean);
+begin
+  FLink.ReadOnly := AValue;
+  UpdateEffectiveReadOnly;
+end;
+
+procedure TDbAmountEdit.UpdateData(ASender: TObject);
+begin
+  { 빈 칸은 0 이 아니라 NULL 이다. }
+  if IsEmpty then
+  begin
+    FLink.Binding.Clear;
+  end
+  else
+  begin
+    FLink.Binding.SetAsInteger(Value);
+  end;
+end;
+
+procedure TDbAmountEdit.UpdateEffectiveReadOnly;
+begin
+  if FLink.DataSource = nil then
+  begin
+    SetReadOnly(FLink.ReadOnly);
+
+    Exit;
+  end;
+
+  { 사용자 의도를 섞는 이유는 TDbEdit, Binding 검사가 방어인 이유는 TDbButtonEdit 참조. }
   var LBinding := FLink.Binding;
   SetReadOnly(FLink.ReadOnly or (LBinding = nil) or not LBinding.CanModify);
 end;
@@ -3269,6 +3470,6 @@ end;
 initialization
   { the form file finds them by name (the palette's Data Controls page; the data source and the in-memory dataset
     they are bound to: Data Access) }
-  RegisterClasses([TDataSource, TMemoryDataSet, TDbEdit, TDbCheckBox, TDbButtonEdit, TDbSpinEdit, TDbText, TDbDateTimePicker, TDbMemo, TDbComboBox, TDbRadioGroup, TDbListBox, TDbImage, TDbSwitch, TDbMonthCalendar, TDbRating, TDbMaskEdit, TDbComboEdit, TDbSlider, TDbColorButton]);
+  RegisterClasses([TDataSource, TMemoryDataSet, TDbEdit, TDbCheckBox, TDbButtonEdit, TDbSpinEdit, TDbAmountEdit, TDbText, TDbDateTimePicker, TDbMemo, TDbComboBox, TDbRadioGroup, TDbListBox, TDbImage, TDbSwitch, TDbMonthCalendar, TDbRating, TDbMaskEdit, TDbComboEdit, TDbSlider, TDbColorButton]);
 
 end.

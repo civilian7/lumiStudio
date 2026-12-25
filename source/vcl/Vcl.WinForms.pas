@@ -577,7 +577,20 @@ end;
 procedure TCustomWinForm.SetActiveControl(AValue: Vcl.Base.Controls.TControl);
 begin
   if Assigned(AValue) then
+  begin
     AValue.SetFocus;
+    Exit;
+  end;
+
+  { 델파이의 ActiveControl := nil — 폼에 포커스 가진 컨트롤이 없는 상태. 뜨기 전에 주면 첫 탭 정지 칸으로
+    가지 않고, 뜬 뒤에 주면 지금 포커스를 거둔다. 단축키는 그대로 듣고 Tab 은 첫 칸으로 간다. }
+  NoFirstFocus := True;
+
+  var LWindow := WindowControl;
+  if Assigned(LWindow) and Assigned(GetActiveControl) then
+  begin
+    LWindow.ClearFocus;
+  end;
 end;
 
 function TCustomWinForm.Active: Boolean;
