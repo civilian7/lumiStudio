@@ -51,6 +51,11 @@ function LumiMysql_GetErrorCode(ADB: HMySQLDB): Integer; stdcall; external MySQL
 function LumiMysql_GetSqlState(ADB: HMySQLDB): PWideChar; stdcall; external MySQLDll delayed;
 /// <summary>메타데이터 연결에 응답을 요청하고, 실패하면 연결 오류를 저장한다.</summary>
 function LumiMysql_Ping(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
+/// <summary>명령 하나의 답을 기다리는 최대 시간(ms)을 정한다. 0 은 제한 없음.</summary>
+/// <remarks>그 시간 동안 서버가 답하지 않으면 그 호출은 오류로 끝나고 연결은 망가진 것으로 표시된다(<c>LumiMysql_IsBroken</c>).</remarks>
+function LumiMysql_SetCommandTimeout(ADB: HMySQLDB; ATimeoutMs: Integer): Integer; stdcall; external MySQLDll delayed;
+/// <summary>답이 없어 버린 연결이면 1 을 돌려준다. 그런 연결은 닫는 것 말고는 쓸 수 없다.</summary>
+function LumiMysql_IsBroken(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
 /// <summary>메타데이터 연결을 열 때 저장한 서버 버전 문자열을 반환한다.</summary>
 function LumiMysql_ServerVersion(ADB: HMySQLDB): PWideChar; stdcall; external MySQLDll delayed;
 

@@ -53,6 +53,15 @@ static void SetPluginDir(MYSQL* AConn)
         mysql_options(AConn, MYSQL_PLUGIN_DIR, PluginDir().c_str());
 }
 
+/* 접속 직후: 문자셋을 맞추고(서버에 SET NAMES 를 보낸다), 접속하는 동안 걸어 둔 읽기·쓰기 제한을 푼다. */
+static MYSQL* FinishConnect(MYSQL* AConn)
+{
+    /* UTF-8 */
+    mysql_set_character_set(AConn, "utf8mb4");
+    ApplyCommandTimeout(AConn, 0);
+    return AConn;
+}
+
 /* ---- Helper: connect one MYSQL* ---- */
 static MYSQL* ConnectOne(const char* AHost, int APort,
     const char* AUser, const char* APass, const char* ADB,
@@ -69,9 +78,14 @@ static MYSQL* ConnectOne(const char* AHost, int APort,
 
     SetPluginDir(LConn);
 
-    /* Timeouts */
+    /* Timeouts.
+       주의: 읽기·쓰기 제한도 접속하는 동안 같이 건다 — 접속 제한은 로그인까지만 듣고, 그 뒤 여기서 보내는
+       문장(SET NAMES)은 제한이 없어 로그인만 받고 멈춘 서버에서 영영 기다렸다. 접속이 끝나면 푼다
+       (FinishConnect) — 그 뒤의 제한은 LumiMysql_SetCommandTimeout 이 정한다. */
     unsigned int LTimeout = 10;
     mysql_options(LConn, MYSQL_OPT_CONNECT_TIMEOUT, &LTimeout);
+    mysql_options(LConn, MYSQL_OPT_READ_TIMEOUT, &LTimeout);
+    mysql_options(LConn, MYSQL_OPT_WRITE_TIMEOUT, &LTimeout);
 
     /* SSL.
        주의: Connector/C 3.4 는 서버 인증서 검증이 기본으로 켜져 있고, 검증이 켜진 동안은 평문 연결을 허락하지 않는다 —
@@ -116,14 +130,13 @@ static MYSQL* ConnectOne(const char* AHost, int APort,
 
             SetPluginDir(LConn);
             mysql_options(LConn, MYSQL_OPT_CONNECT_TIMEOUT, &LTimeout);
+            mysql_options(LConn, MYSQL_OPT_READ_TIMEOUT, &LTimeout);
+            mysql_options(LConn, MYSQL_OPT_WRITE_TIMEOUT, &LTimeout);
             my_bool LOff = 0;
             mysql_options(LConn, MYSQL_OPT_SSL_ENFORCE, &LOff);
             mysql_options(LConn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &LOff);
             if (mysql_real_connect(LConn, AHost, AUser, APass, ADB, APort, nullptr, CLIENT_MULTI_STATEMENTS))
-            {
-                mysql_set_character_set(LConn, "utf8mb4");
-                return LConn;
-            }
+                return FinishConnect(LConn);
         }
 
         SetErrorFromConn(AOwner, LConn);
@@ -143,9 +156,7 @@ static MYSQL* ConnectOne(const char* AHost, int APort,
         return nullptr;
     }
 
-    /* UTF-8 */
-    mysql_set_character_set(LConn, "utf8mb4");
-    return LConn;
+    return FinishConnect(LConn);
 }
 
 /* ---- Lifecycle ---- */
@@ -265,12 +276,34 @@ int __stdcall LumiMysql_Ping(HMySQLDB ADB)
 {
     if (!ADB) return LumiMysql_MISUSE;
     auto* LDB = static_cast<MySQLDB*>(ADB);
+    if (LDB->broken) return LumiMysql_ERROR;
     if (mysql_ping(LDB->primary) != 0)
     {
         SetErrorFromConn(LDB, LDB->primary);
         return LumiMysql_ERROR;
     }
     return LumiMysql_OK;
+}
+
+/* 명령 하나의 답을 기다리는 최대 시간(ms). 0 = 제한 없음(기본). 그 시간 동안 서버에서 아무것도 오지 않으면
+   그 호출은 오류(2013)로 끝나고 연결은 broken 이 된다. */
+int __stdcall LumiMysql_SetCommandTimeout(HMySQLDB ADB, int ATimeoutMs)
+{
+    if (!ADB) return LumiMysql_MISUSE;
+    auto* LDB = static_cast<MySQLDB*>(ADB);
+    LDB->commandTimeoutMs = (ATimeoutMs > 0) ? ATimeoutMs : 0;
+
+    ApplyCommandTimeout(LDB->primary, LDB->commandTimeoutMs);
+    if (LDB->worker != LDB->primary)
+        ApplyCommandTimeout(LDB->worker, LDB->commandTimeoutMs);
+    return LumiMysql_OK;
+}
+
+/* 1 = 답이 없어 버린 연결(닫는 것 말고는 쓸 수 없다). */
+int __stdcall LumiMysql_IsBroken(HMySQLDB ADB)
+{
+    if (!ADB) return 0;
+    return static_cast<MySQLDB*>(ADB)->broken ? 1 : 0;
 }
 
 const wchar_t* __stdcall LumiMysql_ServerVersion(HMySQLDB ADB)
@@ -886,6 +919,9 @@ int __stdcall LumiMysql_Kill(HMySQLDB ADB)
 {
     if (!ADB) return LumiMysql_MISUSE;
     auto* LDB = static_cast<MySQLDB*>(ADB);
+
+    /* 주의: 답이 없어 버린 연결은 죽일 쿼리가 없다 — 단일 연결이면 아래에서 새로 접속하느라 오래 걸린다. */
+    if (LDB->broken) return LumiMysql_ERROR;
 
     /* Use primary connection to kill worker's query.
        workerConnId 는 최초 Open 때 캐시한 값이라 재연결 후엔 낡을 수 있다. kill 직전에

@@ -30,12 +30,15 @@ type
     FCache: TSchemaCache;
     FConnectionURI: string;
     FHandle: HOracleDB;
+    { 명령 하나의 답을 기다리는 최대 시간(ms, 0 = 제한 없음). 다시 열어도 유지된다. }
+    FCommandTimeoutMs: Integer;
     { Interrupt(타 스레드) 와 Close 가 FHandle 수명을 두고 경합하는 것을 직렬화.
       cross-thread 안전한 LumiOracle_Cancel 호출 중 Close 가 핸들을 free 하지 못하도록 보호. }
     FHandleLock: TObject;
     FMetaHandle: HOracleDB;
     FServerMajor: Integer;
 
+    procedure ApplyCommandTimeout;
     function GetConnected: Boolean;
     function GetMetaHandle: HOracleDB;
   public
@@ -157,6 +160,22 @@ type
     ///   실행 중인 쿼리를 중단합니다 (thread-safe).
     /// </summary>
     procedure Interrupt;
+    /// <summary>
+    ///   명령 하나의 답을 기다리는 최대 시간(ms)을 정합니다. 0 은 제한 없음(기본).
+    ///   그 시간 동안 서버가 답하지 않으면 그 호출은 예외로 끝나고 연결은 망가진 것으로 표시됩니다(<see cref="Broken"/>).
+    /// </summary>
+    /// <param name="ATimeoutMs">
+    ///   제한 시간(ms). 0 이하는 제한 없음
+    /// </param>
+    procedure SetCommandTimeout(ATimeoutMs: Integer);
+    /// <summary>
+    ///   답이 없어 버린 연결인지. True 면 닫는 것 말고는 쓸 수 없습니다(이후의 호출은 서버에 가지 않고 바로 실패).
+    /// </summary>
+    function Broken: Boolean;
+    /// <summary>
+    ///   <see cref="SetCommandTimeout"/> 으로 정한 제한 시간(ms). 0 은 제한 없음.
+    /// </summary>
+    property CommandTimeoutMs: Integer read FCommandTimeoutMs;
 
     /// <summary>주 Oracle 연결 핸들이 할당되어 있으면 True를 반환합니다.</summary>
     property Connected: Boolean read GetConnected;
@@ -350,6 +369,17 @@ begin
     FMetaHandle := LMeta;
   finally
     TMonitor.Exit(FHandleLock);
+  end;
+
+  { 다시 여는 연결에도 앞서 정한 제한 시간을 건다. 걸지 못하면 연 것을 닫고 알린다. }
+  if FCommandTimeoutMs > 0 then
+  begin
+    try
+      ApplyCommandTimeout;
+    except
+      Close;
+      raise;
+    end;
   end;
 
   var LBanner := string(LumiOracle_ServerVersion(LHandle));
@@ -839,6 +869,42 @@ begin
           ODS('[Oracle] GetTableInfo: %s', [E.Message]);
       end;
     end);
+end;
+
+procedure TOracleDatabase.ApplyCommandTimeout;
+begin
+  { 주의: 핸들은 이 객체를 쓰는 스레드만 바꾼다(Interrupt 는 읽기만) — 여기서는 락 없이 읽는다. }
+  var LHandle := FHandle;
+  if LHandle = nil then
+    Exit;
+
+  if LumiOracle_SetCommandTimeout(LHandle, FCommandTimeoutMs) <> LumiOracle_OK then
+    raise EOracleError.Create(LumiOracle_ERROR, 'The command timeout could not be set: ' + string(LumiOracle_GetErrorMessage(LHandle)));
+
+  var LMeta := FMetaHandle;
+  if (LMeta <> nil) and (LMeta <> LHandle) then
+    LumiOracle_SetCommandTimeout(LMeta, FCommandTimeoutMs);
+end;
+
+procedure TOracleDatabase.SetCommandTimeout(ATimeoutMs: Integer);
+begin
+  if ATimeoutMs < 0 then
+    ATimeoutMs := 0;
+
+  var LPrevious := FCommandTimeoutMs;
+  FCommandTimeoutMs := ATimeoutMs;
+  try
+    ApplyCommandTimeout;
+  except
+    FCommandTimeoutMs := LPrevious;
+    raise;
+  end;
+end;
+
+function TOracleDatabase.Broken: Boolean;
+begin
+  var LHandle := FHandle;
+  Result := (LHandle <> nil) and (LumiOracle_IsBroken(LHandle) <> 0);
 end;
 
 procedure TOracleDatabase.Interrupt;

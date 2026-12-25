@@ -3,6 +3,10 @@
  */
 #include "lumiodbc.h"            /* LumiOdbc_INFO_BUF_SIZE 등 — lumiodbc.cpp 와 동일 포함 */
 #include "lumiodbc_internal.h"
+#include <mutex>
+#include <condition_variable>
+#include <thread>
+#include <chrono>
 
 /* ---- URL decode helper ---- */
 
@@ -318,6 +322,11 @@ void SetOdbcError(OdbcDB* ADB, SQLSMALLINT AHandleType, SQLHANDLE AHandle)
         ADB->lastErrorCode = (int)LNativeErr;
         ADB->lastError = std::wstring(LMsg, LMsgLen);
         ADB->lastSqlState = std::wstring(LSqlState, 5);   /* SQLSTATE 5자 */
+
+        /* 제한 시간을 둔 연결이 그 시간을 넘겼거나(HYT00·HYT01) 끊겼으면(08S01) 다시 쓰지 않는다. */
+        if (ADB->commandTimeoutMs > 0 &&
+            (ADB->lastSqlState == L"HYT00" || ADB->lastSqlState == L"HYT01" || ADB->lastSqlState == L"08S01"))
+            ADB->broken = true;
     }
     else
     {
@@ -370,4 +379,156 @@ int CopyToBuffer(const std::wstring& ASrc, wchar_t* ABuf, int ABufLen)
         ABuf[LCopy] = L'\0';
     }
     return LLen;
+}
+
+/* ---- Command timeout ---- */
+
+SQLRETURN AllocStmt(OdbcDB* ADB, SQLHSTMT* AOutStmt)
+{
+    SQLRETURN LRC = SQLAllocHandle(SQL_HANDLE_STMT, ADB->hDbc, AOutStmt);
+    if ((LRC == SQL_SUCCESS || LRC == SQL_SUCCESS_WITH_INFO) && ADB->commandTimeoutMs > 0)
+    {
+        /* 초 단위라 올림한다. 지원하지 않는 드라이버는 오류를 돌려주지만 문은 그대로 쓴다(둘째 줄이 지킨다). */
+        SQLULEN LSeconds = static_cast<SQLULEN>((ADB->commandTimeoutMs + 999) / 1000);
+        SQLSetStmtAttrW(*AOutStmt, SQL_ATTR_QUERY_TIMEOUT, reinterpret_cast<SQLPOINTER>(LSeconds), 0);
+    }
+    return LRC;
+}
+
+void DisconnectHandles(OdbcDB* ADB)
+{
+    if (ADB->hDbc != SQL_NULL_HDBC)
+    {
+        SQLDisconnect(ADB->hDbc);
+        SQLFreeHandle(SQL_HANDLE_DBC, ADB->hDbc);
+        ADB->hDbc = SQL_NULL_HDBC;
+    }
+    if (ADB->hEnv != SQL_NULL_HENV)
+    {
+        SQLFreeHandle(SQL_HANDLE_ENV, ADB->hEnv);
+        ADB->hEnv = SQL_NULL_HENV;
+    }
+}
+
+/* 연결마다 하나인 일꾼 스레드. 서버에 가는 호출을 여기서 돌리고, 부른 쪽은 시간을 정해 기다린다.
+   기다리다 그만두면(버림) 이 객체와 연결은 해제하지 않는다 — 일꾼이 아직 쓰고 있다. */
+struct CallGuard {
+    std::mutex                lock;
+    std::condition_variable   jobReady;
+    std::condition_variable   jobDone;
+    std::function<int64_t()>  job;
+    bool                      hasJob = false;
+    bool                      done = false;
+    bool                      quit = false;
+    bool                      abandoned = false;
+    int64_t                   result = 0;
+    OdbcDB*                   owner = nullptr;
+    std::thread               worker;
+
+    void Loop()
+    {
+        std::unique_lock<std::mutex> LLock(lock);
+        for (;;)
+        {
+            jobReady.wait(LLock, [this]() { return hasJob || quit; });
+            if (quit) return;
+
+            hasJob = false;
+            std::function<int64_t()> LJob = std::move(job);
+            LLock.unlock();
+
+            int64_t LResult = LumiOdbc_ERROR;
+            try { LResult = LJob(); }
+            catch (...) { }
+            LJob = nullptr;
+
+            LLock.lock();
+            if (abandoned)
+            {
+                /* 부른 쪽은 이미 떠났다. 늦게라도 돌아왔으니 연결을 끊고 끝낸다(구조체는 남긴다 —
+                   부른 쪽이 아직 그 포인터를 들고 broken 여부를 묻는다). */
+                LLock.unlock();
+                DisconnectHandles(owner);
+                return;
+            }
+            result = LResult;
+            done = true;
+            jobDone.notify_all();
+        }
+    }
+
+    /* false = 시간 안에 끝나지 않아 버렸다. */
+    bool Run(std::function<int64_t()> AJob, int AWaitMs, int64_t& AResult)
+    {
+        std::unique_lock<std::mutex> LLock(lock);
+        if (!worker.joinable())
+            worker = std::thread([this]() { Loop(); });
+
+        job = std::move(AJob);
+        hasJob = true;
+        done = false;
+        jobReady.notify_all();
+
+        if (!jobDone.wait_for(LLock, std::chrono::milliseconds(AWaitMs), [this]() { return done; }))
+        {
+            abandoned = true;
+            worker.detach();
+            return false;
+        }
+        AResult = result;
+        return true;
+    }
+};
+
+void FreeCallGuard(OdbcDB* ADB)
+{
+    CallGuard* LGuard = ADB->guard;
+    if (!LGuard) return;
+    ADB->guard = nullptr;
+
+    {
+        std::lock_guard<std::mutex> LLock(LGuard->lock);
+        LGuard->quit = true;
+        LGuard->jobReady.notify_all();
+    }
+    if (LGuard->worker.joinable())
+        LGuard->worker.join();
+    delete LGuard;
+}
+
+bool RunGuarded(OdbcDB* ADB, std::function<int64_t()> AJob, int64_t& AResult, int AMaxWaitMs)
+{
+    if (ADB->broken)
+    {
+        /* 주의: 버려진 연결의 lastError 는 일꾼 스레드가 쓸 수 있다 — 건드리지 않는다(brokenError 가 답이다). */
+        if (!ADB->abandoned)
+            SetError(ADB, LumiOdbc_ERROR, L"The connection is broken (a command got no answer); it is not used again");
+        return false;
+    }
+
+    if (ADB->commandTimeoutMs <= 0 && AMaxWaitMs <= 0)
+    {
+        AResult = AJob();
+        return true;
+    }
+
+    /* 드라이버의 제한(초, 올림)이 먼저 듣도록 2초를 더 기다린다. */
+    int LWaitMs = (ADB->commandTimeoutMs > 0) ? ((ADB->commandTimeoutMs + 999) / 1000) * 1000 + 2000 : AMaxWaitMs;
+    if (AMaxWaitMs > 0 && LWaitMs > AMaxWaitMs)
+        LWaitMs = AMaxWaitMs;
+
+    if (!ADB->guard)
+    {
+        ADB->guard = new CallGuard();
+        ADB->guard->owner = ADB;
+    }
+    if (ADB->guard->Run(std::move(AJob), LWaitMs, AResult))
+        return true;
+
+    wchar_t LBuf[160];
+    swprintf_s(LBuf, L"The server did not answer within %d ms; the connection is not used again", LWaitMs);
+    ADB->brokenError = LBuf;
+    ADB->abandoned = true;
+    ADB->broken = true;
+    return false;
 }

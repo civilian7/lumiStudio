@@ -2,6 +2,9 @@
  * lumimysql_util.cpp - UTF conversion, JSON helpers, error handling
  */
 #include "lumimysql_internal.h"
+#include <basetsd.h>
+typedef SSIZE_T ssize_t;   /* ma_pvio.h 가 쓴다(MSVC 에는 없다) */
+#include <ma_pvio.h>   /* st_ma_pvio: 열려 있는 연결의 읽기·쓰기 제한 시간 */
 #include <windows.h>
 
 /* ---- URL decode helper ---- */
@@ -239,11 +242,54 @@ static std::wstring SafeToWide(const char* AMsg)
     return L"";
 }
 
+/* 제한 시간(commandTimeoutMs)을 둔 연결이 서버를 잃었으면 broken 으로 표시한다 — libmariadb 는 읽기 제한을 넘기면
+   연결을 닫고 CR_SERVER_LOST(2013)를 낸다(그 뒤의 호출은 CR_SERVER_GONE_ERROR 2006). */
+static void NoteLostConnection(MySQLDB* ADB)
+{
+    if (ADB->commandTimeoutMs <= 0) return;
+    if (ADB->lastErrorCode != 2013 && ADB->lastErrorCode != 2006 && ADB->lastErrorCode != 2055) return;
+
+    if (!ADB->broken)
+    {
+        wchar_t LBuf[160];
+        swprintf_s(LBuf, L" (no answer within %d ms, or the connection was lost; it is not used again)",
+            ADB->commandTimeoutMs);
+        ADB->lastError += LBuf;
+    }
+    ADB->broken = true;
+}
+
 void SetErrorFromConn(MySQLDB* ADB, MYSQL* AConn)
 {
     ADB->lastErrorCode = static_cast<int>(mysql_errno(AConn));
     ADB->lastError = SafeToWide(mysql_error(AConn));
     ADB->lastSqlState = SafeToWide(mysql_sqlstate(AConn));   /* 5자 SQLSTATE */
+    NoteLostConnection(ADB);
+}
+
+/* 주의: MYSQL_OPT_READ_TIMEOUT / MYSQL_OPT_WRITE_TIMEOUT 은 접속할 때만 읽힌다(초 단위). 열려 있는 연결은
+   전송 계층(pvio)의 값을 직접 바꾼다 — 소켓 읽기·쓰기가 이 값(ms)만큼만 기다린다. 소켓 옵션도 같이 맞춘다
+   (소켓이 막는 방식일 때는 그쪽이 듣는다). options 쪽 값은 초 단위라 올림한다. */
+void ApplyCommandTimeout(MYSQL* AConn, int ATimeoutMs)
+{
+    if (!AConn) return;
+
+    unsigned int LSeconds = (ATimeoutMs > 0) ? static_cast<unsigned int>((ATimeoutMs + 999) / 1000) : 0;
+    mysql_options(AConn, MYSQL_OPT_READ_TIMEOUT, &LSeconds);
+    mysql_options(AConn, MYSQL_OPT_WRITE_TIMEOUT, &LSeconds);
+
+    MARIADB_PVIO* LPvio = AConn->net.pvio;
+    if (!LPvio) return;
+    LPvio->timeout[PVIO_READ_TIMEOUT] = (ATimeoutMs > 0) ? ATimeoutMs : -1;
+    LPvio->timeout[PVIO_WRITE_TIMEOUT] = (ATimeoutMs > 0) ? ATimeoutMs : -1;
+
+    my_socket LSocket = mysql_get_socket(AConn);
+    if (LSocket != INVALID_SOCKET)
+    {
+        DWORD LWait = (ATimeoutMs > 0) ? static_cast<DWORD>(ATimeoutMs) : 0;
+        setsockopt(LSocket, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&LWait), sizeof(LWait));
+        setsockopt(LSocket, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&LWait), sizeof(LWait));
+    }
 }
 
 /* 준비된 statement 실행 에러 — errno/message/SQLSTATE 를 stmt 핸들에서 가져온다. */
@@ -252,6 +298,7 @@ void SetErrorFromStmt(MySQLDB* ADB, MYSQL_STMT* AStmt)
     ADB->lastErrorCode = static_cast<int>(mysql_stmt_errno(AStmt));
     ADB->lastError = SafeToWide(mysql_stmt_error(AStmt));
     ADB->lastSqlState = SafeToWide(mysql_stmt_sqlstate(AStmt));
+    NoteLostConnection(ADB);
 }
 
 /* ---- Buffer copy ---- */

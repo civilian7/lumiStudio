@@ -5,6 +5,8 @@
 #include "lumiodbc_internal.h"
 #include <cstring>
 #include <mutex>
+#include <memory>
+#include <functional>
 
 static const int COL_BUF_SIZE = 65536;
 
@@ -122,14 +124,24 @@ int __stdcall LumiOdbc_Close(HOdbcDB ADB)
     if (!ADB) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
 
-    if (LDB->hDbc != SQL_NULL_HDBC)
-    {
-        SQLDisconnect(LDB->hDbc);
-        SQLFreeHandle(SQL_HANDLE_DBC, LDB->hDbc);
-    }
-    if (LDB->hEnv != SQL_NULL_HENV)
-        SQLFreeHandle(SQL_HANDLE_ENV, LDB->hEnv);
+    /* 버려진 호출이 아직 이 연결을 쓰고 있다 — 해제하지 않는다(그 호출이 돌아오면 일꾼이 연결을 끊는다). */
+    if (LDB->abandoned) return LumiOdbc_OK;
 
+    if (LDB->commandTimeoutMs > 0 || LDB->broken)
+    {
+        /* 끊는 것도 서버를 기다릴 수 있다 — 제한 시간 안에서(망가진 연결은 길어야 5초) 하고, 넘기면 버린다. */
+        bool LWasBroken = LDB->broken;
+        LDB->broken = false;
+        int64_t LIgnored = 0;
+        if (!RunGuarded(LDB, [LDB]() -> int64_t { DisconnectHandles(LDB); return 0; }, LIgnored, LWasBroken ? 5000 : 0))
+            return LumiOdbc_OK;
+    }
+    else
+    {
+        DisconnectHandles(LDB);
+    }
+
+    FreeCallGuard(LDB);
     delete LDB;
     return LumiOdbc_OK;
 }
@@ -137,12 +149,15 @@ int __stdcall LumiOdbc_Close(HOdbcDB ADB)
 const wchar_t* __stdcall LumiOdbc_GetErrorMessage(HOdbcDB ADB)
 {
     if (!ADB) return L"";
-    return static_cast<OdbcDB*>(ADB)->lastError.c_str();
+    auto* LDB = static_cast<OdbcDB*>(ADB);
+    if (LDB->abandoned) return LDB->brokenError.c_str();
+    return LDB->lastError.c_str();
 }
 
 int __stdcall LumiOdbc_GetErrorCode(HOdbcDB ADB)
 {
     if (!ADB) return 0;
+    if (static_cast<OdbcDB*>(ADB)->abandoned) return -1;
     return static_cast<OdbcDB*>(ADB)->lastErrorCode;
 }
 
@@ -150,17 +165,18 @@ int __stdcall LumiOdbc_GetErrorCode(HOdbcDB ADB)
 const wchar_t* __stdcall LumiOdbc_GetSqlState(HOdbcDB ADB)
 {
     if (!ADB) return L"";
+    if (static_cast<OdbcDB*>(ADB)->abandoned) return L"HYT00";
     return static_cast<OdbcDB*>(ADB)->lastSqlState.c_str();
 }
 
-int __stdcall LumiOdbc_Ping(HOdbcDB ADB)
+static int PingImpl(HOdbcDB ADB)
 {
     if (!ADB) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
 
     /* Execute a lightweight query to check connectivity */
     SQLHSTMT LStmt;
-    SQLRETURN LRC = SQLAllocHandle(SQL_HANDLE_STMT, LDB->hDbc, &LStmt);
+    SQLRETURN LRC = AllocStmt(LDB, &LStmt);
     if (!SqlOk(LRC))
     {
         SetOdbcError(LDB, SQL_HANDLE_DBC, LDB->hDbc);
@@ -188,13 +204,13 @@ const wchar_t* __stdcall LumiOdbc_ServerVersion(HOdbcDB ADB)
 
 /* ---- Query Execution (simple, no result set) ---- */
 
-int __stdcall LumiOdbc_Execute(HOdbcDB ADB, const wchar_t* ASQL)
+static int ExecuteImpl(HOdbcDB ADB, const wchar_t* ASQL)
 {
     if (!ADB || !ASQL) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
 
     SQLHSTMT LStmt;
-    SQLRETURN LRC = SQLAllocHandle(SQL_HANDLE_STMT, LDB->hDbc, &LStmt);
+    SQLRETURN LRC = AllocStmt(LDB, &LStmt);
     if (!SqlOk(LRC))
     {
         SetOdbcError(LDB, SQL_HANDLE_DBC, LDB->hDbc);
@@ -231,14 +247,14 @@ int64_t __stdcall LumiOdbc_AffectedRows(HOdbcDB ADB)
     return static_cast<OdbcDB*>(ADB)->lastAffectedRows;
 }
 
-int64_t __stdcall LumiOdbc_LastInsertId(HOdbcDB ADB)
+static int64_t LastInsertIdImpl(HOdbcDB ADB)
 {
     if (!ADB) return 0;
     auto* LDB = static_cast<OdbcDB*>(ADB);
 
     /* MSSQL: SELECT @@IDENTITY (세션 마지막 identity) */
     SQLHSTMT LStmt;
-    if (!SqlOk(SQLAllocHandle(SQL_HANDLE_STMT, LDB->hDbc, &LStmt)))
+    if (!SqlOk(AllocStmt(LDB, &LStmt)))
         return 0;
 
     int64_t LResult = 0;
@@ -395,7 +411,7 @@ static void SetupOdbcColumns(OdbcStmt* LSt)
     LSt->db->lastAffectedRows = LRows;
 }
 
-int __stdcall LumiOdbc_Prepare(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
+static int PrepareImpl(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
 {
     if (!ADB || !ASQL || !AOutStmt) return LumiOdbc_MISUSE;
     *AOutStmt = nullptr;
@@ -403,7 +419,7 @@ int __stdcall LumiOdbc_Prepare(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOut
     auto* LDB = static_cast<OdbcDB*>(ADB);
     SQLHSTMT LStmt;
 
-    SQLRETURN LRC = SQLAllocHandle(SQL_HANDLE_STMT, LDB->hDbc, &LStmt);
+    SQLRETURN LRC = AllocStmt(LDB, &LStmt);
     if (!SqlOk(LRC))
     {
         SetOdbcError(LDB, SQL_HANDLE_DBC, LDB->hDbc);
@@ -460,8 +476,11 @@ int __stdcall LumiOdbc_Prepare(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOut
             std::lock_guard<std::mutex> LLock(g_activeStmtMutex);
             if (LDB->activeStmt == LStmt)
                 LDB->activeStmt = SQL_NULL_HSTMT;
-            SQLFreeHandle(SQL_HANDLE_STMT, LStmt);
         }
+        /* 락 밖에서 푼다 — activeStmt 를 비운 뒤라 Cancel 이 이 핸들을 잡을 수 없고, 푸는 동안 서버를 기다려도
+           다른 연결의 Prepare·Finalize·Cancel 을 막지 않는다. */
+        if (!LDB->broken)
+            SQLFreeHandle(SQL_HANDLE_STMT, LStmt);
         delete LSt;
         return LumiOdbc_ERROR;
     }
@@ -529,7 +548,7 @@ static int ExecuteDeferredOdbcStmt(OdbcStmt* LSt)
     return LumiOdbc_OK;
 }
 
-int __stdcall LumiOdbc_Step(HOdbcStmt AStmt)
+static int StepImpl(HOdbcStmt AStmt)
 {
     if (!AStmt) return LumiOdbc_MISUSE;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
@@ -656,31 +675,31 @@ int __stdcall LumiOdbc_Step(HOdbcStmt AStmt)
     }
 }
 
-int __stdcall LumiOdbc_Finalize(HOdbcStmt AStmt)
+static int FinalizeImpl(HOdbcStmt AStmt)
 {
     if (!AStmt) return LumiOdbc_MISUSE;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
 
-    /* activeStmt 클리어와 핸들 free 를 한 락 구간에서 처리 — Cancel 이 그 사이에
-       핸들을 읽어 SQLCancel 하는 UAF 를 원천 차단한다. */
+    /* activeStmt 를 락 안에서 비운 뒤 핸들은 락 밖에서 푼다 — Cancel 은 락 안에서 핸들을 읽고 SQLCancel 까지
+       마치므로, 비운 뒤에는 이 핸들을 잡을 수 없다(UAF 없음). 푸는 동안 서버를 기다려도(커서 닫기) 다른 연결의
+       Prepare·Finalize·Cancel 을 막지 않는다. */
     {
         std::lock_guard<std::mutex> LLock(g_activeStmtMutex);
         if (LSt->db && LSt->db->activeStmt == LSt->hStmt)
             LSt->db->activeStmt = SQL_NULL_HSTMT;
-
-        if (LSt->hStmt != SQL_NULL_HSTMT)
-        {
-            SQLFreeHandle(SQL_HANDLE_STMT, LSt->hStmt);
-            LSt->hStmt = SQL_NULL_HSTMT;
-        }
     }
+
+    /* 망가진 연결의 문은 서버에 알리지 않는다 — 연결을 끊을 때 드라이버가 함께 푼다. */
+    if (LSt->hStmt != SQL_NULL_HSTMT && !(LSt->db && LSt->db->broken))
+        SQLFreeHandle(SQL_HANDLE_STMT, LSt->hStmt);
+    LSt->hStmt = SQL_NULL_HSTMT;
 
     FreeStmtBuffers(LSt);
     delete LSt;
     return LumiOdbc_OK;
 }
 
-int __stdcall LumiOdbc_Reset(HOdbcStmt AStmt)
+static int ResetImpl(HOdbcStmt AStmt)
 {
     if (!AStmt) return LumiOdbc_MISUSE;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
@@ -709,7 +728,7 @@ int __stdcall LumiOdbc_Reset(HOdbcStmt AStmt)
 
 /* ---- Column Info ---- */
 
-int __stdcall LumiOdbc_ColumnCount(HOdbcStmt AStmt)
+static int ColumnCountImpl(HOdbcStmt AStmt)
 {
     if (!AStmt) return 0;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
@@ -828,6 +847,7 @@ int __stdcall LumiOdbc_BindParamCount(HOdbcStmt AStmt)
 {
     if (!AStmt) return 0;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
+    if (LSt->db && LSt->db->broken) return LSt->paramCount;
     SQLSMALLINT LCount = 0;
     SQLNumParams(LSt->hStmt, &LCount);
     return (int)LCount;
@@ -893,7 +913,7 @@ int __stdcall LumiOdbc_BindNull(HOdbcStmt AStmt, int AIdx)
 
 /* ---- Transaction ---- */
 
-int __stdcall LumiOdbc_Begin(HOdbcDB ADB)
+static int BeginImpl(HOdbcDB ADB)
 {
     if (!ADB) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
@@ -908,7 +928,7 @@ int __stdcall LumiOdbc_Begin(HOdbcDB ADB)
     return LumiOdbc_OK;
 }
 
-int __stdcall LumiOdbc_Commit(HOdbcDB ADB)
+static int CommitImpl(HOdbcDB ADB)
 {
     if (!ADB) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
@@ -926,7 +946,7 @@ int __stdcall LumiOdbc_Commit(HOdbcDB ADB)
     return LumiOdbc_OK;
 }
 
-int __stdcall LumiOdbc_Rollback(HOdbcDB ADB)
+static int RollbackImpl(HOdbcDB ADB)
 {
     if (!ADB) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
@@ -948,6 +968,7 @@ int __stdcall LumiOdbc_IsAutoCommit(HOdbcDB ADB)
 {
     if (!ADB) return 1;
     auto* LDB = static_cast<OdbcDB*>(ADB);
+    if (LDB->broken) return 1;
 
     SQLULEN LVal = 0;
     SQLGetConnectAttr(LDB->hDbc, SQL_ATTR_AUTOCOMMIT,
@@ -964,6 +985,9 @@ int __stdcall LumiOdbc_Cancel(HOdbcDB ADB)
 
     /* Finalize 와 직렬화 — 락 안에서 핸들을 읽고 SQLCancel 까지 마쳐야
        그 사이 Finalize 가 핸들을 free 하는 UAF 를 막는다. */
+    /* 망가진 연결은 취소할 것이 없다(취소도 서버의 답을 기다린다). */
+    if (LDB->broken) return LumiOdbc_ERROR;
+
     std::lock_guard<std::mutex> LLock(g_activeStmtMutex);
     if (LDB->activeStmt != SQL_NULL_HSTMT)
         SQLCancel(LDB->activeStmt);
@@ -1007,68 +1031,240 @@ int __stdcall LumiOdbc_DrainInfoMessages(HOdbcDB ADB, wchar_t* ABuf, int ABufLen
     return LCount;
 }
 
+/* ---- Command timeout: the exports that go to the server ----
+ *
+ * 제한 시간이 없으면(0) 위의 *Impl 을 그대로 부른다. 있으면 연결의 일꾼 스레드에서 돌리고 시간을 정해 기다린다
+ * (RunGuarded). 주의: 일꾼에서 도는 람다는 부른 쪽이 떠난 뒤에도 돌 수 있다 — 부른 쪽의 글·버퍼·out 인자를
+ * 그대로 잡지 않고, 값으로 복사하거나 shared_ptr 에 받아 끝난 뒤 옮긴다. */
+
+static bool Unguarded(OdbcDB* ADB)
+{
+    return ADB->commandTimeoutMs <= 0 && !ADB->broken;
+}
+
+static int GuardedInt(OdbcDB* ADB, std::function<int64_t()> AJob, int AFailed = LumiOdbc_ERROR)
+{
+    int64_t LResult = 0;
+    try
+    {
+        if (!RunGuarded(ADB, std::move(AJob), LResult))
+            return AFailed;
+    }
+    catch (...) { return AFailed; }
+    return static_cast<int>(LResult);
+}
+
+int __stdcall LumiOdbc_SetCommandTimeout(HOdbcDB ADB, int ATimeoutMs)
+{
+    if (!ADB) return LumiOdbc_MISUSE;
+    auto* LDB = static_cast<OdbcDB*>(ADB);
+    if (LDB->abandoned) return LumiOdbc_ERROR;
+    LDB->commandTimeoutMs = (ATimeoutMs > 0) ? ATimeoutMs : 0;
+    return LumiOdbc_OK;
+}
+
+int __stdcall LumiOdbc_IsBroken(HOdbcDB ADB)
+{
+    if (!ADB) return 0;
+    return static_cast<OdbcDB*>(ADB)->broken ? 1 : 0;
+}
+
+int __stdcall LumiOdbc_Ping(HOdbcDB ADB)
+{
+    if (!ADB) return LumiOdbc_MISUSE;
+    auto* LDB = static_cast<OdbcDB*>(ADB);
+    if (Unguarded(LDB)) return PingImpl(ADB);
+    return GuardedInt(LDB, [ADB]() -> int64_t { return PingImpl(ADB); });
+}
+
+int __stdcall LumiOdbc_Execute(HOdbcDB ADB, const wchar_t* ASQL)
+{
+    if (!ADB || !ASQL) return LumiOdbc_MISUSE;
+    auto* LDB = static_cast<OdbcDB*>(ADB);
+    if (Unguarded(LDB)) return ExecuteImpl(ADB, ASQL);
+    try
+    {
+        std::wstring LSQL(ASQL);
+        return GuardedInt(LDB, [ADB, LSQL]() -> int64_t { return ExecuteImpl(ADB, LSQL.c_str()); });
+    }
+    catch (...) { return LumiOdbc_ERROR; }
+}
+
+int64_t __stdcall LumiOdbc_LastInsertId(HOdbcDB ADB)
+{
+    if (!ADB) return 0;
+    auto* LDB = static_cast<OdbcDB*>(ADB);
+    if (Unguarded(LDB)) return LastInsertIdImpl(ADB);
+    int64_t LResult = 0;
+    try
+    {
+        if (!RunGuarded(LDB, [ADB]() -> int64_t { return LastInsertIdImpl(ADB); }, LResult))
+            return 0;
+    }
+    catch (...) { return 0; }
+    return LResult;
+}
+
+int __stdcall LumiOdbc_Prepare(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
+{
+    if (!ADB || !ASQL || !AOutStmt) return LumiOdbc_MISUSE;
+    *AOutStmt = nullptr;
+    auto* LDB = static_cast<OdbcDB*>(ADB);
+    if (Unguarded(LDB)) return PrepareImpl(ADB, ASQL, AOutStmt);
+    try
+    {
+        std::wstring LSQL(ASQL);
+        auto LStmt = std::make_shared<HOdbcStmt>(nullptr);
+        int LRC = GuardedInt(LDB, [ADB, LSQL, LStmt]() -> int64_t { return PrepareImpl(ADB, LSQL.c_str(), LStmt.get()); });
+        /* 버려졌으면 LStmt 는 일꾼이 쓰는 중일 수 있다 — 읽지 않는다. */
+        if (!LDB->abandoned)
+            *AOutStmt = *LStmt;
+        return LRC;
+    }
+    catch (...) { return LumiOdbc_ERROR; }
+}
+
+/* 문 하나를 받는 export 공통: 버려진 연결의 문은 일꾼이 쓰는 중일 수 있어 건드리지 않는다. */
+static int GuardedStmt(HOdbcStmt AStmt, int (*AImpl)(HOdbcStmt), int AFailed)
+{
+    auto* LSt = static_cast<OdbcStmt*>(AStmt);
+    OdbcDB* LDB = LSt->db;
+    if (!LDB || Unguarded(LDB)) return AImpl(AStmt);
+    return GuardedInt(LDB, [AStmt, AImpl]() -> int64_t { return AImpl(AStmt); }, AFailed);
+}
+
+int __stdcall LumiOdbc_Step(HOdbcStmt AStmt)
+{
+    if (!AStmt) return LumiOdbc_MISUSE;
+    return GuardedStmt(AStmt, StepImpl, LumiOdbc_ERROR);
+}
+
+int __stdcall LumiOdbc_Reset(HOdbcStmt AStmt)
+{
+    if (!AStmt) return LumiOdbc_MISUSE;
+    return GuardedStmt(AStmt, ResetImpl, LumiOdbc_ERROR);
+}
+
+int __stdcall LumiOdbc_ColumnCount(HOdbcStmt AStmt)
+{
+    if (!AStmt) return 0;
+    auto* LSt = static_cast<OdbcStmt*>(AStmt);
+    /* 망가진 연결: 실행하지 않고 아는 만큼만 답한다(버려진 연결의 문은 읽지 않는다). */
+    if (LSt->db && LSt->db->abandoned) return 0;
+    if (LSt->db && LSt->db->broken) return LSt->colCount;
+    return GuardedStmt(AStmt, ColumnCountImpl, 0);
+}
+
+int __stdcall LumiOdbc_Finalize(HOdbcStmt AStmt)
+{
+    if (!AStmt) return LumiOdbc_MISUSE;
+    auto* LSt = static_cast<OdbcStmt*>(AStmt);
+    OdbcDB* LDB = LSt->db;
+    /* 버려진 연결의 문은 해제하지 않는다(일꾼이 쓰는 중일 수 있다). */
+    if (LDB && LDB->abandoned) return LumiOdbc_OK;
+    /* 망가진 연결: 서버에 가지 않으니 그대로 푼다(FinalizeImpl 이 핸들 해제를 건너뛴다). */
+    if (!LDB || Unguarded(LDB) || LDB->broken) return FinalizeImpl(AStmt);
+    GuardedInt(LDB, [AStmt]() -> int64_t { return FinalizeImpl(AStmt); });
+    return LumiOdbc_OK;
+}
+
+int __stdcall LumiOdbc_Begin(HOdbcDB ADB)
+{
+    if (!ADB) return LumiOdbc_MISUSE;
+    auto* LDB = static_cast<OdbcDB*>(ADB);
+    if (Unguarded(LDB)) return BeginImpl(ADB);
+    return GuardedInt(LDB, [ADB]() -> int64_t { return BeginImpl(ADB); });
+}
+
+int __stdcall LumiOdbc_Commit(HOdbcDB ADB)
+{
+    if (!ADB) return LumiOdbc_MISUSE;
+    auto* LDB = static_cast<OdbcDB*>(ADB);
+    if (Unguarded(LDB)) return CommitImpl(ADB);
+    return GuardedInt(LDB, [ADB]() -> int64_t { return CommitImpl(ADB); });
+}
+
+int __stdcall LumiOdbc_Rollback(HOdbcDB ADB)
+{
+    if (!ADB) return LumiOdbc_MISUSE;
+    auto* LDB = static_cast<OdbcDB*>(ADB);
+    if (Unguarded(LDB)) return RollbackImpl(ADB);
+    return GuardedInt(LDB, [ADB]() -> int64_t { return RollbackImpl(ADB); });
+}
+
 /* ---- Metadata (JSON) — delegate to lumiodbc_meta.cpp ---- */
 
 /* 메타데이터 export 는 JSON wstring 을 대량 할당하므로 std::bad_alloc/length_error
-   가 extern "C" 경계를 넘지 않도록 try/catch 로 감싼다(경계 밖 예외는 UB). */
-int __stdcall LumiOdbc_GetTables(HOdbcDB ADB, wchar_t* ABuf, int ABufLen)
+   가 extern "C" 경계를 넘지 않도록 try/catch 로 감싼다(경계 밖 예외는 UB).
+   제한 시간이 있으면 JSON 은 일꾼에서 만들어 shared_ptr 로 받고, 부른 쪽 버퍼에는 끝난 뒤 옮긴다. */
+static int MetaToBuffer(HOdbcDB ADB, const wchar_t* ATable, wchar_t* ABuf, int ABufLen,
+    std::wstring (*AProduce)(OdbcDB*, const wchar_t*))
 {
     if (!ADB) return 0;
-    try { return CopyToBuffer(MetaGetTables(static_cast<OdbcDB*>(ADB)), ABuf, ABufLen); }
+    auto* LDB = static_cast<OdbcDB*>(ADB);
+    try
+    {
+        if (Unguarded(LDB))
+            return CopyToBuffer(AProduce(LDB, ATable), ABuf, ABufLen);
+
+        bool LHasTable = ATable != nullptr;
+        std::wstring LTable(LHasTable ? ATable : L"");
+        auto LJson = std::make_shared<std::wstring>();
+        int64_t LIgnored = 0;
+        if (!RunGuarded(LDB, [LDB, LHasTable, LTable, LJson, AProduce]() -> int64_t {
+                *LJson = AProduce(LDB, LHasTable ? LTable.c_str() : nullptr);
+                return 0;
+            }, LIgnored))
+            return 0;
+        return CopyToBuffer(*LJson, ABuf, ABufLen);
+    }
     catch (...) { return 0; }
+}
+
+int __stdcall LumiOdbc_GetTables(HOdbcDB ADB, wchar_t* ABuf, int ABufLen)
+{
+    return MetaToBuffer(ADB, nullptr, ABuf, ABufLen,
+        [](OdbcDB* LDB, const wchar_t*) { return MetaGetTables(LDB); });
 }
 
 int __stdcall LumiOdbc_GetColumns(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB) return 0;
-    try { return CopyToBuffer(MetaGetColumns(static_cast<OdbcDB*>(ADB), ATable), ABuf, ABufLen); }
-    catch (...) { return 0; }
+    return MetaToBuffer(ADB, ATable, ABuf, ABufLen, MetaGetColumns);
 }
 
 int __stdcall LumiOdbc_GetIndexes(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB) return 0;
-    try { return CopyToBuffer(MetaGetIndexes(static_cast<OdbcDB*>(ADB), ATable), ABuf, ABufLen); }
-    catch (...) { return 0; }
+    return MetaToBuffer(ADB, ATable, ABuf, ABufLen, MetaGetIndexes);
 }
 
 int __stdcall LumiOdbc_GetForeignKeys(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB) return 0;
-    try { return CopyToBuffer(MetaGetForeignKeys(static_cast<OdbcDB*>(ADB), ATable), ABuf, ABufLen); }
-    catch (...) { return 0; }
+    return MetaToBuffer(ADB, ATable, ABuf, ABufLen, MetaGetForeignKeys);
 }
 
 int __stdcall LumiOdbc_GetTriggers(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB) return 0;
-    try { return CopyToBuffer(MetaGetTriggers(static_cast<OdbcDB*>(ADB), ATable), ABuf, ABufLen); }
-    catch (...) { return 0; }
+    return MetaToBuffer(ADB, ATable, ABuf, ABufLen, MetaGetTriggers);
 }
 
 int __stdcall LumiOdbc_GetDBInfo(HOdbcDB ADB, wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB) return 0;
-    try { return CopyToBuffer(MetaGetDBInfo(static_cast<OdbcDB*>(ADB)), ABuf, ABufLen); }
-    catch (...) { return 0; }
+    return MetaToBuffer(ADB, nullptr, ABuf, ABufLen,
+        [](OdbcDB* LDB, const wchar_t*) { return MetaGetDBInfo(LDB); });
 }
 
 int __stdcall LumiOdbc_GetTableSQL(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB) return 0;
-    try { return CopyToBuffer(MetaGetTableSQL(static_cast<OdbcDB*>(ADB), ATable), ABuf, ABufLen); }
-    catch (...) { return 0; }
+    return MetaToBuffer(ADB, ATable, ABuf, ABufLen, MetaGetTableSQL);
 }
 
 int __stdcall LumiOdbc_GetTableInfo(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB) return 0;
-    try { return CopyToBuffer(MetaGetTableInfo(static_cast<OdbcDB*>(ADB), ATable), ABuf, ABufLen); }
-    catch (...) { return 0; }
+    return MetaToBuffer(ADB, ATable, ABuf, ABufLen, MetaGetTableInfo);
 }

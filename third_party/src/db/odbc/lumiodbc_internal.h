@@ -10,8 +10,12 @@
 #include <string>
 #include <map>
 #include <vector>
+#include <atomic>
+#include <functional>
 
 /* ---- Internal structures ---- */
+
+struct CallGuard;
 
 struct OdbcDB {
     SQLHENV      hEnv;
@@ -38,6 +42,19 @@ struct OdbcDB {
        SQL Server 'NOCOUNT' messages. 64 항목 ring buffer.
        각 항목 형식: "<state>\t<native>\t<message>". */
     std::vector<std::wstring> infoMessages;
+
+    /* 명령 하나의 답을 기다리는 최대 시간(ms). 0 = 제한 없음.
+     *   첫째 줄: 문마다 SQL_ATTR_QUERY_TIMEOUT(초, 올림) — 드라이버가 스스로 끊는다(SQLSTATE HYT00).
+     *   둘째 줄: 드라이버가 돌아오지 않을 때(답 없는 연결에서는 취소도 답을 기다린다) — 서버에 가는 호출을
+     *            연결의 일꾼 스레드(guard)에서 돌리고, 부른 쪽은 제한 시간 + 여유만 기다린 뒤 그 호출을 버린다.
+     * broken:    시간을 넘겼거나 연결이 끊겨 다시 쓰지 않을 연결. 이후의 호출은 서버에 가지 않는다.
+     * abandoned: 버린 호출이 일꾼 스레드에서 아직 돌고 있다 — 그 호출이 이 구조체·핸들·문을 쓰고 있으므로
+     *            아무것도 해제하지 않는다(일꾼이 돌아오면 연결을 스스로 끊는다). 오류 글은 brokenError 에만 쓴다. */
+    int                commandTimeoutMs = 0;
+    std::atomic<bool>  broken{false};
+    std::atomic<bool>  abandoned{false};
+    std::wstring       brokenError;
+    CallGuard*         guard = nullptr;
 };
 
 struct OdbcStmt {
@@ -82,6 +99,18 @@ void SetOdbcError(OdbcDB* ADB, SQLSMALLINT AHandleType, SQLHANDLE AHandle);
 /* SQLSTATE class '01' (warning) 항목들을 ring buffer (max 64) 에 push.
    PRINT / RAISERROR(severity ≤ 10) / NULL eliminated / general warning 등 수집. */
 void CollectInfoMessages(OdbcDB* ADB, SQLSMALLINT AHandleType, SQLHANDLE AHandle);
+
+/* ---- Command timeout (lumiodbc_util.cpp) ---- */
+
+/* 문 핸들을 만들고 제한 시간이 있으면 SQL_ATTR_QUERY_TIMEOUT 을 건다. */
+SQLRETURN AllocStmt(OdbcDB* ADB, SQLHSTMT* AOutStmt);
+/* AJob 을 제한 시간 안에서 돌린다. false = 연결이 broken(이미 그랬거나 이번에 답이 없어 버렸다) — AResult 는
+   쓰지 않는다. 주의: AJob 은 버려진 뒤에도 돌 수 있다 — 부른 쪽의 스택·버퍼를 참조로 잡지 말 것(값으로 복사). */
+bool RunGuarded(OdbcDB* ADB, std::function<int64_t()> AJob, int64_t& AResult, int AMaxWaitMs = 0);
+/* 연결을 끊고 핸들을 푼다(두 번 불러도 된다). */
+void DisconnectHandles(OdbcDB* ADB);
+/* 일꾼 스레드를 끝낸다(버려진 연결에는 부르지 않는다). */
+void FreeCallGuard(OdbcDB* ADB);
 
 int CopyToBuffer(const std::wstring& ASrc, wchar_t* ABuf, int ABufLen);
 

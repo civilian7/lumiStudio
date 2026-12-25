@@ -58,6 +58,10 @@ LUMI_API int __stdcall LumiMysql_Close(HMySQLDB ADB);
 LUMI_API const wchar_t* __stdcall LumiMysql_GetErrorMessage(HMySQLDB ADB);
 LUMI_API int __stdcall LumiMysql_GetErrorCode(HMySQLDB ADB);
 LUMI_API int __stdcall LumiMysql_Ping(HMySQLDB ADB);
+
+/* 명령 하나의 답을 기다리는 최대 시간(ms, 0 = 제한 없음). 넘기면 그 호출은 오류로 끝나고 연결은 broken 이 된다. */
+LUMI_API int __stdcall LumiMysql_SetCommandTimeout(HMySQLDB ADB, int ATimeoutMs);
+LUMI_API int __stdcall LumiMysql_IsBroken(HMySQLDB ADB);
 LUMI_API const wchar_t* __stdcall LumiMysql_ServerVersion(HMySQLDB ADB);
 
 /* ---- Query Execution ---- */
