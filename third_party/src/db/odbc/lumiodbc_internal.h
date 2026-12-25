@@ -63,6 +63,8 @@ struct OdbcStmt {
     std::vector<std::wstring>  paramText;   /* 텍스트 파라미터(wide) */
     std::vector<std::string>   paramBin;    /* 바이너리 파라미터 바이트 */
     std::vector<unsigned char> paramIsBlob; /* 1=바이너리 */
+    std::vector<unsigned char> paramIsInt;  /* 1=정수(SQL_BIGINT 로 묶는다) */
+    std::vector<long long>     paramInt;    /* 정수 파라미터 값 */
     std::vector<unsigned char> paramIsNull; /* 1=NULL */
     std::vector<SQLLEN>        paramInd;    /* StrLen_or_Ind — execute 동안 유지돼야 함 */
 };

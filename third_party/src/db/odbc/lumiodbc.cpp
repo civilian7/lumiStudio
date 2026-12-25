@@ -337,10 +337,18 @@ static int MapSqlTypeToCategory(SQLSMALLINT AType)
 
 /* SQLExecute 후 결과 컬럼 메타데이터를 구성한다(SELECT 면 colCount>0, 아니면 0).
    execute 직후 호출해야 SQLNumResultCols/SQLDescribeCol 이 유효하다. */
-static void SetupOdbcColumns(OdbcStmt* LSt)
+/* 결과 열의 이름과 타입. 실행 전(준비만 된 문)에도 부른다 — 파라미터가 있는 SELECT 는 실행이 첫 Step 으로
+   미뤄지는데, 부르는 쪽은 Prepare 바로 뒤에 열 수를 묻는다(없으면 필드 0개인 결과가 된다). 실행 뒤 다시 부르면
+   앞의 것을 버리고 새로 채운다. */
+static void DescribeOdbcColumns(OdbcStmt* LSt)
 {
+    FreeStmtBuffers(LSt);
+    LSt->colCount = 0;
+    LSt->colsCached = false;
+
     SQLSMALLINT LNumCols = 0;
-    SQLNumResultCols(LSt->hStmt, &LNumCols);
+    if (!SqlOk(SQLNumResultCols(LSt->hStmt, &LNumCols)))
+        LNumCols = 0;
     LSt->colCount = LNumCols;
 
     if (LNumCols > 0)
@@ -370,6 +378,11 @@ static void SetupOdbcColumns(OdbcStmt* LSt)
         }
         LSt->colsCached = true;
     }
+}
+
+static void SetupOdbcColumns(OdbcStmt* LSt)
+{
+    DescribeOdbcColumns(LSt);
 
     /* Get affected rows for non-SELECT */
     SQLLEN LRows = 0;
@@ -422,8 +435,12 @@ int __stdcall LumiOdbc_Prepare(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOut
         LSt->paramText.resize(LNumParams);
         LSt->paramBin.resize(LNumParams);
         LSt->paramIsBlob.assign(LNumParams, 0);
+        LSt->paramIsInt.assign(LNumParams, 0);
+        LSt->paramInt.assign(LNumParams, 0);
         LSt->paramIsNull.assign(LNumParams, 1);   /* 미바인딩 파라미터는 NULL */
         LSt->paramInd.assign(LNumParams, 0);
+        /* 열은 지금 알린다(드라이버가 준비된 문에서 읽는다). 못 읽으면 0 으로 두고 실행 뒤에 다시 읽는다. */
+        DescribeOdbcColumns(LSt);
         *AOutStmt = static_cast<HOdbcStmt>(LSt);
         return LumiOdbc_OK;
     }
@@ -468,16 +485,25 @@ static int ExecuteDeferredOdbcStmt(OdbcStmt* LSt)
         {
             SQLLEN LSize = (SQLLEN)LSt->paramBin[I].size();
             LSt->paramInd[I] = LSize;
+            /* 8000 바이트를 넘으면 varbinary 의 크기로 받지 않는다("잘못된 정밀도 값") */
             LBindRC = SQLBindParameter(LSt->hStmt, (SQLUSMALLINT)(I + 1), SQL_PARAM_INPUT,
-                SQL_C_BINARY, SQL_VARBINARY, LSize > 0 ? LSize : 1, 0,
+                SQL_C_BINARY, LSize > 8000 ? SQL_LONGVARBINARY : SQL_VARBINARY, LSize > 0 ? LSize : 1, 0,
                 (SQLPOINTER)LSt->paramBin[I].data(), LSize, &LSt->paramInd[I]);
+        }
+        else if (LSt->paramIsInt[I])
+        {
+            /* 정수는 정수로: 글로 묶으면 offset :o rows 처럼 정수만 받는 자리에서 거절된다 */
+            LSt->paramInd[I] = 0;
+            LBindRC = SQLBindParameter(LSt->hStmt, (SQLUSMALLINT)(I + 1), SQL_PARAM_INPUT,
+                SQL_C_SBIGINT, SQL_BIGINT, 0, 0, &LSt->paramInt[I], 0, &LSt->paramInd[I]);
         }
         else
         {
             SQLLEN LChars = (SQLLEN)LSt->paramText[I].size();
             LSt->paramInd[I] = SQL_NTS;
+            /* 4000 자를 넘으면 nvarchar 의 크기로 받지 않는다("잘못된 정밀도 값") */
             LBindRC = SQLBindParameter(LSt->hStmt, (SQLUSMALLINT)(I + 1), SQL_PARAM_INPUT,
-                SQL_C_WCHAR, SQL_WVARCHAR, LChars > 0 ? LChars : 1, 0,
+                SQL_C_WCHAR, LChars > 4000 ? SQL_WLONGVARCHAR : SQL_WVARCHAR, LChars > 0 ? LChars : 1, 0,
                 (SQLPOINTER)LSt->paramText[I].c_str(), 0, &LSt->paramInd[I]);
         }
 
@@ -750,9 +776,15 @@ int __stdcall LumiOdbc_BindParamCount(HOdbcStmt AStmt)
 
 int __stdcall LumiOdbc_BindInt64(HOdbcStmt AStmt, int AIdx, int64_t AValue)
 {
-    wchar_t LBuf[32];
-    swprintf_s(LBuf, L"%lld", AValue);
-    return LumiOdbc_BindText(AStmt, AIdx, LBuf);
+    if (!AStmt || AIdx < 1) return LumiOdbc_MISUSE;
+    auto* LSt = static_cast<OdbcStmt*>(AStmt);
+    if (!LSt->deferred || AIdx > LSt->paramCount) return LumiOdbc_OK;
+    int LK = AIdx - 1;
+    LSt->paramInt[LK] = AValue;
+    LSt->paramIsNull[LK] = 0;
+    LSt->paramIsBlob[LK] = 0;
+    LSt->paramIsInt[LK] = 1;
+    return LumiOdbc_OK;
 }
 
 int __stdcall LumiOdbc_BindDouble(HOdbcStmt AStmt, int AIdx, double AValue)
@@ -771,6 +803,7 @@ int __stdcall LumiOdbc_BindText(HOdbcStmt AStmt, int AIdx, const wchar_t* AValue
     LSt->paramText[LK] = AValue ? AValue : L"";
     LSt->paramIsNull[LK] = 0;
     LSt->paramIsBlob[LK] = 0;
+    LSt->paramIsInt[LK] = 0;
     return LumiOdbc_OK;
 }
 
@@ -786,6 +819,7 @@ int __stdcall LumiOdbc_BindBlob(HOdbcStmt AStmt, int AIdx, const void* AData, in
         LSt->paramBin[LK].clear();
     LSt->paramIsNull[LK] = 0;
     LSt->paramIsBlob[LK] = 1;
+    LSt->paramIsInt[LK] = 0;
     return LumiOdbc_OK;
 }
 
