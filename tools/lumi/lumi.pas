@@ -3,7 +3,7 @@
 (* Platform build tool. Everything a person or an AI does with a project goes
   through here, from the command line:
 
-    lumi lib                     build the platform library from source:
+    lumi lib [--all]             build the platform library from source (only what changed; --all: everything):
                                 units (.ppu/.o) and package symbols (.fcp)
                                 into lib\win64, packages (.fpl) into redist\win64
     lumi lib add <folder>        the packages of another repository into the library (its packages.json); lumi lib
@@ -80,11 +80,11 @@ const
     dbsql the database components (TDatabase, TQuery, TTable over the drivers' native libraries); dbrest the REST data
     components (TRestConnection, TRestDataSet over net); dataexport exporting rows and the xlsx engine;
     dataexcel Excel and a database (import, link, sync, XLReport); compress the codecs
-    and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); audio recording and playing speech (lumiaudio.dll); script JavaScript without the screen (lumiquickjs.dll), reportscript a report's script (over report and script); net the sockets, nettls TLS (OpenSSL), nethttp the
+    and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); audio recording and playing speech (lumiaudio.dll); script JavaScript without the screen (lumiquickjs.dll), reportscript a report's script (over report and script); barcode a symbol's bars without the screen (lumibarcode.dll), reportbarcode a report's barcodes (over report and barcode); net the sockets, nettls TLS (OpenSSL), nethttp the
     clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's, scriptnet a script's WebSocket
     (over script and nethttp); ai asking an AI service (over nethttp), aitesting the pretended one for tests; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..53] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'report', 'compress', 'ripgrep', 'audio', 'script', 'reportscript', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..55] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'report', 'compress', 'ripgrep', 'audio', 'script', 'reportscript', 'barcode', 'reportbarcode', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchartbase', 'vclchart', 'vclstock', 'vclx',
     'vclinspector', 'vclreport', 'vclapp', 'appshell', 'vclshell', 'vclxweb', 'vclai', 'designide', 'testing');
@@ -126,11 +126,12 @@ const
   { the places of the other packages (their image bases, with NetPackages' and ControlPackages'); a new package takes
     one that "lumi lib places" gives as free. The design-time packages are from 180000000 up. The last two are
     build-studio.ps1's }
-  OtherPackages: array[0..18] of TControlPackage = ((Name: 'rtlwin'; Base: '104000000'), (Name: 'rtl'; Base: '110000000'),
+  OtherPackages: array[0..20] of TControlPackage = ((Name: 'rtlwin'; Base: '104000000'), (Name: 'rtl'; Base: '110000000'),
     (Name: 'rtlwinx'; Base: '114000000'), (Name: 'dbrtl'; Base: '118000000'), (Name: 'dbsql'; Base: '13C000000'),
     (Name: 'dataexport'; Base: '11A000000'), (Name: 'dataexcel'; Base: '140000000'), (Name: 'report'; Base: '176000000'),
     (Name: 'compress'; Base: '11E000000'), (Name: 'ripgrep'; Base: '11F000000'), (Name: 'audio'; Base: '174000000'),
     (Name: 'script'; Base: '144000000'), (Name: 'reportscript'; Base: '121000000'),
+    (Name: 'barcode'; Base: '122000000'), (Name: 'reportbarcode'; Base: '123000000'),
     (Name: 'dbrest'; Base: '11D000000'), (Name: 'ai'; Base: '149000000'),
     (Name: 'aitesting'; Base: '149800000'), (Name: 'testing'; Base: '138000000'),
     (Name: 'idectrls'; Base: '17C000000'), (Name: 'axpkg'; Base: '171000000'));
@@ -1867,6 +1868,8 @@ end;
 { The visual library (ControlPackages), built with the library's profile (source\vcl\vcl.cfg) as build-studio builds
   the IDE's: the contained units in one compiler run, then each package (separate runs rebuild a shared unit after
   another was compiled against it - docs\compiler-backlog.md). }
+function PackageStale(const AFpk: string): Boolean; forward;
+
 function BuildControls: Boolean;
 begin
   { line tables only, in a file of its own (as rtl.cfg for the RTL): the error window's file and line. Full DWARF
@@ -1911,7 +1914,7 @@ begin
 
   Result := Compile(Driver, Profile, LibDir, LibDir, Paths, False);
   for var Package in ControlPackages do
-    if Result then
+    if Result and PackageStale(PlatformDir + 'source\vcl\' + Package.Name + '.fpk') then
       Result := Compile(PlatformDir + 'source\vcl\' + Package.Name + '.fpk', ['-WB' + Package.Base] + Profile, LibDir,
         LibDir, Paths, False);
   DeleteFile(Driver);
@@ -1926,6 +1929,179 @@ begin
     if Package.Name = AName then
       Exit(Package.Base);
   raise Exception.Create('no image base for ' + AName + ': OtherPackages in lumi.pas');
+end;
+
+{ ---- lumi lib builds only what changed ----
+  The key (LibKey) names what every package depends on besides its own units: the compiler, the settings, the lists
+  of units, the RTL's sources and what is not Pascal (forms, resources, include files). The same key as the last
+  build's: the library is kept, the compiler compiles the units whose sources changed and those built on them (it
+  knows by their interfaces), and a package is linked again when a unit of its own was compiled or a package it
+  requires was linked. Another key, or lumi lib --all: everything from nothing, as before. }
+const
+  LibBuildVersion = '1';   { raise when lumi lib builds another way }
+  LibKeyFile = 'lib.key';
+
+var
+  LibIncremental: Boolean;
+  LibLinked: Integer;   { how many packages the last BuildLib linked }
+
+function FileTime(const AFile: string): Int64; forward;
+procedure WriteUtf8(const AFile, AText: string); forward;
+
+function FileMark(const AFile: string): string;
+var
+  D: TWin32FileAttributeData;
+begin
+  Result := ExtractFileName(AFile) + '|absent';
+  if GetFileAttributesExW(PWideChar(UnicodeString(AFile)), GetFileExInfoStandard, @D) then
+    Result := Format('%s|%d|%d', [ExtractFileName(AFile), Int64(D.nFileSizeHigh) shl 32 or D.nFileSizeLow,
+      Int64(D.ftLastWriteTime.dwHighDateTime) shl 32 or D.ftLastWriteTime.dwLowDateTime]);
+end;
+
+{ the files of a folder and those under it: how many, and the newest one's time - of the Pascal sources (APascal)
+  or of everything else }
+procedure TreeMark(const ADir: string; APascal: Boolean; var ACount: Integer; var ANewest: Int64);
+var
+  Found: TSearchRec;
+begin
+  if FindFirst(ADir + '\*', faAnyFile, Found) = 0 then
+  try
+    repeat
+      if (Found.Name = '.') or (Found.Name = '..') then
+        Continue;
+      if Found.Attr and faDirectory <> 0 then
+        TreeMark(ADir + '\' + Found.Name, APascal, ACount, ANewest)
+      else
+      begin
+        var Extension := LowerCase(ExtractFileExt(Found.Name));
+        var IsPascal := (Extension = '.pas') or (Extension = '.pp');
+        { what no package is built from (the language files are read at run time) }
+        if (Extension = '.md') or (Extension = '.py') or (Extension = '.bak') or (Extension = '.lang') then
+          Continue;
+        if IsPascal = APascal then
+        begin
+          Inc(ACount);
+          var Time := FileTime(ADir + '\' + Found.Name);
+          if Time > ANewest then
+            ANewest := Time;
+        end;
+      end;
+    until FindNext(Found) <> 0;
+  finally
+    FindClose(Found);
+  end;
+end;
+
+function LibKey: string;
+begin
+  var Lines := TStringList.Create;
+  try
+    Lines.Add('version ' + LibBuildVersion);
+    Lines.Add(Compiler + ' ' + FileMark(Compiler));
+    Lines.Add(FileMark(ToolchainUnits + 'rtl\system.ppu'));
+    for var Setting in ['platform.cfg', 'source\net\net.cfg', 'source\vcl\vcl.cfg', 'source\package.inc'] do
+      Lines.Add(FileMark(PlatformDir + Setting));
+    { the lists of units }
+    for var Folder in ['rtl', 'data', 'net', 'ai', 'report', 'vcl', 'testing'] do
+    begin
+      var Found: TSearchRec;
+      var Packages := TStringList.Create;
+      try
+        if FindFirst(PlatformDir + 'source\' + Folder + '\*.fpk', faAnyFile, Found) = 0 then
+        try
+          repeat
+            Packages.Add(FileMark(PlatformDir + 'source\' + Folder + '\' + Found.Name));
+          until FindNext(Found) <> 0;
+        finally
+          FindClose(Found);
+        end;
+        Packages.Sort;
+        Lines.AddStrings(Packages);
+      finally
+        Packages.Free;
+      end;
+    end;
+    { the RTL and what is built unit by unit with it (rtl, rtlwinx, dbrtl, compress, ripgrep, testing): any change
+      there builds everything }
+    var Count := 0;
+    var Newest: Int64 := 0;
+    TreeMark(PlatformDir + 'source\rtl', True, Count, Newest);
+    TreeMark(PlatformDir + 'source\testing', True, Count, Newest);
+    for var Package in ['rtl', 'rtlwinx', 'dbrtl'] do
+      for var UnitName in PackageUnits(PlatformDir + 'source\rtl\' + Package + '.fpk') do
+        for var Folder in ['net', 'system'] do
+          if FileExists(PlatformDir + 'source\' + Folder + '\' + UnitName + '.pas') then
+          begin
+            Inc(Count);
+            Newest := Max(Newest, FileTime(PlatformDir + 'source\' + Folder + '\' + UnitName + '.pas'));
+          end;
+    for var Single in ['System.Compress.pas', 'System.RipGrep.pas'] do
+      Newest := Max(Newest, FileTime(PlatformDir + 'source\system\' + Single));
+    Lines.Add(Format('rtl %d %d', [Count, Newest]));
+    { what is not Pascal: forms, resources, include files, language files - the compiler does not see all of them }
+    Count := 0;
+    Newest := 0;
+    for var Folder in ['rtl', 'vcl', 'system', 'data', 'net', 'ai', 'report', 'ToolsAPI', 'testing'] do
+      TreeMark(PlatformDir + 'source\' + Folder, False, Count, Newest);
+    Lines.Add(Format('other %d %d', [Count, Newest]));
+    Result := Lines.Text;
+  finally
+    Lines.Free;
+  end;
+end;
+
+function NameIn(const AName: string; const ANames: TStringArray): Boolean;
+begin
+  Result := False;
+  for var Name in ANames do
+    if SameText(Name, AName) then
+      Exit(True);
+end;
+
+function LibKeyKept: Boolean;
+begin
+  Result := False;
+  if FileExists(LibDir + LibKeyFile) then
+    with TStringList.Create do
+    try
+      LoadFromFile(LibDir + LibKeyFile, TEncoding.UTF8);
+      Result := Text = LibKey;
+    finally
+      Free;
+    end;
+end;
+
+{ linked again: a unit of its own was compiled after it, or a package it requires was linked after it }
+function PackageStale(const AFpk: string): Boolean;
+begin
+  if not LibIncremental then
+    Exit(True);
+  var Name := ChangeFileExt(ExtractFileName(AFpk), '');
+  var Mark := LibDir + Name + '.fcp';
+  if not FileExists(Mark) or not FileExists(RedistDir + FplName(Name)) then
+    Exit(True);
+  var MarkTime := FileTime(Mark);
+  for var UnitName in PackageUnits(AFpk) do
+    if FileTime(LibDir + UnitName + '.ppu') > MarkTime then
+      Exit(True);
+  for var Required in PackageRequires(AFpk) do
+    if FileTime(LibDir + Required + '.fcp') > MarkTime then
+      Exit(True);
+  Result := False;
+end;
+
+{ a design package's units are compiled one by one (each anew): only when a source of its own is newer than it, or
+  a package it requires was linked after it }
+function DesignPackageStale(const AFpk, ASourceDir: string): Boolean;
+begin
+  Result := PackageStale(AFpk);
+  if not Result then
+  begin
+    var MarkTime := FileTime(LibDir + ChangeFileExt(ExtractFileName(AFpk), '.fcp'));
+    for var UnitName in PackageUnits(AFpk) do
+      if FileTime(ASourceDir + '\' + UnitName + '.pas') > MarkTime then
+        Exit(True);
+  end;
 end;
 
 { A package of the platform's own units (dbsql, net, dbrest, dataexport, dataexcel): its units in one run, through a
@@ -1953,7 +2129,7 @@ begin
     Free;
   end;
   Result := Compile(Driver, AOptions, LibDir, LibDir, APaths, False);
-  if Result then
+  if Result and PackageStale(AFpk) then
     Result := Compile(AFpk, ['-WB' + ABase, '-Xg'] + AOptions, LibDir, LibDir, APaths, False);
   DeleteFile(Driver);
 end;
@@ -1983,12 +2159,22 @@ begin
   WinDir := PlatformDir + 'source\rtl\win';
   ForceDirectories(LibDir);
   ForceDirectories(RedistDir);
-  ClearDir(LibDir);
-  { and the RTL's units: a unit no longer built must not stay to be found }
-  ClearDir(LibDir + 'rtl\');
-  ClearDir(RedistDir);
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, report, compress, ripgrep, audio, script, reportscript, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclstock, vclx, vclreport, appshell, vclshell, vclai, designide, testing -> ' + LibDir);
+  if LibIncremental then
+    Say('  lib: only what changed (lumi lib --all builds everything)')
+  else
+  begin
+    { the key is written when all of it is built: a build that stops half way starts from nothing again }
+    DeleteFile(LibDir + LibKeyFile);
+    ClearDir(LibDir);
+    { and the RTL's units: a unit no longer built must not stay to be found }
+    ClearDir(LibDir + 'rtl\');
+    ClearDir(RedistDir);
+  end;
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, report, compress, ripgrep, audio, script, reportscript, barcode, reportbarcode, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclstock, vclx, vclreport, appshell, vclshell, vclai, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
+  Result := True;
+  if not LibIncremental then
+  begin
   Result := BuildRtl;
   if not Result then
     Exit;
@@ -2048,6 +2234,7 @@ begin
   if Result then
     Result := Compile(RtlDir + '\dbrtl.fpk', ['-WB' + PackageBase('dbrtl'), '-Xg'], LibDir, LibDir, [LibDir, RtlDir, RtlDir + '\data'],
       False);
+  end;   { not LibIncremental: the RTL, rtlwin, rtl, rtlwinx, dbrtl }
   { the database components (source\data's Data.Sql.*, SC's) }
   if Result then
     { System.SqlMapper is in source\system: the lumi tool compiles it in as well ("sqlMappers") }
@@ -2064,6 +2251,8 @@ begin
     Result := BuildPackage(PlatformDir + 'source\report\report.fpk', PackageBase('report'), ['@' + NetDir + '\net.cfg'],
       [LibDir, PlatformDir + 'source\report']);
   { compression and archives (System.Compress over lumicompress.dll): its unit, then its package }
+  if not LibIncremental then
+  begin
   if Result then
     Result := Compile(PlatformDir + 'source\system\System.Compress.pas', [], LibDir, LibDir,
       [LibDir, PlatformDir + 'source\system', RtlDir], False);
@@ -2077,6 +2266,7 @@ begin
   if Result then
     Result := Compile(RtlDir + '\ripgrep.fpk', ['-WB' + PackageBase('ripgrep'), '-Xg'], LibDir, LibDir,
       [LibDir, PlatformDir + 'source\system', RtlDir], False);
+  end;   { not LibIncremental: compress, ripgrep }
   { recording and playing speech (System.Audio over lumiaudio.dll) }
   if Result then
     Result := BuildPackage(RtlDir + '\audio.fpk', PackageBase('audio'), [], [LibDir, PlatformDir + 'source\system', RtlDir]);
@@ -2086,6 +2276,13 @@ begin
   { a report's script (Reporting.Script): over report and script, so that report itself needs no native library }
   if Result then
     Result := BuildPackage(PlatformDir + 'source\report\reportscript.fpk', PackageBase('reportscript'),
+      ['@' + NetDir + '\net.cfg'], [LibDir, PlatformDir + 'source\report']);
+  { barcodes without the screen (System.Barcode.* over lumibarcode.dll): vclbarcode's controls are over it }
+  if Result then
+    Result := BuildPackage(RtlDir + '\barcode.fpk', PackageBase('barcode'), [], [LibDir, PlatformDir + 'source\system', RtlDir]);
+  { a report's barcodes (Reporting.Barcode): over report and barcode, so that report itself needs no native library }
+  if Result then
+    Result := BuildPackage(PlatformDir + 'source\report\reportbarcode.fpk', PackageBase('reportbarcode'),
       ['@' + NetDir + '\net.cfg'], [LibDir, PlatformDir + 'source\report']);
   { the network (source\net, SC's), out of the rtl, by what it does: the sockets; TLS (OpenSSL); the clients
     (TCP, HTTP, WebSocket) over compress; the servers; the API client tool's engine; a script's WebSocket }
@@ -2107,17 +2304,25 @@ begin
   if Result then
     Result := BuildControls;
   { unit tests: fpcunit's units (source\testing, in FPC's own modes) and the runner, then their package }
+  if not LibIncremental then
+  begin
   for U in PackageUnits(TestingDir + '\testing.fpk') do
     if Result then
       Result := Compile(TestingDir + '\' + U + IfThen(FileExists(TestingDir + '\' + U + '.pp'), '.pp', '.pas'), [],
         LibDir, LibDir, [TestingDir, LibDir], False);
   if Result then
     Result := Compile(TestingDir + '\testing.fpk', ['-WB' + PackageBase('testing'), '-Xg'], LibDir, LibDir, [TestingDir, LibDir], False);
+  end;
   { design time: each run-time package's registration for a design host's palette, its units then the package
     (image bases from 180000000 up, 16 MB apart) }
   var DesignBase: Int64 := DESIGN_PLACE;
   for P in DesignPackages do
   begin
+    if Result and not DesignPackageStale(DesignDir + '\' + P + '.fpk', DesignDir) then
+    begin
+      Inc(DesignBase, PLACE_STEP);
+      Continue;
+    end;
     for U in PackageUnits(DesignDir + '\' + P + '.fpk') do
       if Result then
         Result := Compile(DesignDir + '\' + U + '.pas', ['-gw3', '-goDWARFLINETABLESONLY'], LibDir, LibDir,
@@ -2168,7 +2373,8 @@ begin
       PackageUnits(PlatformDir + 'source\net\nethttp.fpk') + PackageUnits(PlatformDir + 'source\net\netserver.fpk') +
       PackageUnits(PlatformDir + 'source\rtl\compress.fpk') + PackageUnits(PlatformDir + 'source\rtl\ripgrep.fpk') +
       PackageUnits(PlatformDir + 'source\rtl\audio.fpk') +
-      PackageUnits(PlatformDir + 'source\rtl\script.fpk') +
+      PackageUnits(PlatformDir + 'source\rtl\script.fpk') + PackageUnits(PlatformDir + 'source\rtl\barcode.fpk') +
+      PackageUnits(PlatformDir + 'source\report\reportbarcode.fpk') +
       PackageUnits(PlatformDir + 'source\ai\ai.fpk') + PackageUnits(PlatformDir + 'source\report\report.fpk') +
       PackageUnits(PlatformDir + 'source\report\reportscript.fpk') + PackageUnits(PlatformDir + 'source\ai\aitesting.fpk') + NetUnits do
       for var IndexedDir in IndexedDirs do
@@ -2185,8 +2391,15 @@ begin
   finally
     Index.Free;
   end;
+  { the packages linked in this run: all of them, or the stale ones }
+  var Linked: TStringArray := nil;
   for P in All do
   begin
+    if LibIncremental and not FileExists(LibDir + FplName(P)) then
+      Continue;
+    Linked := Linked + [P];
+    DeleteFile(RedistDir + FplName(P));
+    DeleteFile(RedistDir + ChangeFileExt(FplName(P), '.dbg'));
     if not RenameFile(LibDir + FplName(P), RedistDir + FplName(P)) then
     begin
       AddDiag(LibDir + FplName(P), 0, 0, 'error', 'LUMI0007', 'cannot move the package to ' + RedistDir);
@@ -2202,21 +2415,33 @@ begin
       SlimDebugFile(RedistDir + ChangeFileExt(FplName(P), '.dbg'), Before, After);
     end;
   end;
-  if not StampPlatformPackages(All, All) then
+  if LibIncremental then
+    if Length(Linked) = 0 then
+      Say('  lib: nothing changed')
+    else
+      Say('  lib: linked ' + string.Join(', ', Linked));
+  if not StampPlatformPackages(All, Linked) then
     Result := False;
-  { every package finds what it imports from the others }
-  for P in All do
-    if not CheckPackageImports(RedistDir + FplName(P), RedistDir) then
+  if Length(Linked) > 0 then
+  begin
+    { every package finds what it imports from the others }
+    for P in All do
+      if not CheckPackageImports(RedistDir + FplName(P), RedistDir) then
+        Result := False;
+    if not CheckDuplicateUnits(All) then
       Result := False;
-  if not CheckDuplicateUnits(All) then
-    Result := False;
-  if not CheckRtlLayer then
-    Result := False;
+    if not CheckRtlLayer then
+      Result := False;
+  end;
+  LibLinked := Length(Linked);
   { bin is what programs run on while they are developed (lumi, lumiStudio and lumidbg put it first on the
     path of what they start): the packages with their debug information, and the native libraries }
   ForceDirectories(RuntimeDir);
   for P in All do
   begin
+    { one not linked in this run is in bin already }
+    if LibIncremental and not NameIn(P, Linked) and FileExists(RuntimeDir + FplName(P)) then
+      Continue;
     { a package a running program holds (the IDE open on bin) is not replaced: said, and the build fails - else
       bin keeps the old library while the build reports ok and a fix seems not to work }
     if not CopyFile(PChar(RedistDir + FplName(P)), PChar(RuntimeDir + FplName(P)), False) then
@@ -2228,12 +2453,12 @@ begin
       CopyFile(PChar(RedistDir + ChangeFileExt(FplName(P), '.dbg')), PChar(RuntimeDir + ChangeFileExt(FplName(P), '.dbg')), False);
   end;
   CopyNativeLibraries(RuntimeDir);
+  if Result and not LibIncremental then
+    WriteUtf8(LibDir + LibKeyFile, LibKey);
 end;
 
 const
   AddedNamesFile = 'added.packages';
-
-procedure WriteUtf8(const AFile, AText: string); forward;
 
 function AddedListFile: string;
 begin
@@ -2533,7 +2758,30 @@ begin
   { before minutes of building }
   if not CheckPlaces then
     Exit(False);
+  var Everything := False;
+  for var I := 2 to ParamCount do
+    Everything := Everything or (ParamStr(I) = '--all');
+  LibIncremental := not Everything and LibKeyKept;
   LoadAddedPackages;
+  if LibIncremental then
+  begin
+    { the packages added from other folders stay while nothing under them is linked again }
+    var Added := AddedPackages;
+    Result := BuildLib;
+    if Result and (LibLinked > 0) then
+    begin
+      for var Package in Added do
+        DeleteAddedPackage(Package);
+      AddedPackages := nil;
+      for var Folder in KnownLines(AddedListFile) do
+        Result := AddFolderSafely(Folder) and Result;
+    end;
+    if not Result then
+      WriteLn(ErrOutput, 'lib: if this is not an error of the sources, lumi lib --all builds everything from nothing');
+    if Result then
+      Result := CheckPlaces;
+    Exit;
+  end;
   for var Package in AddedPackages do
     DeleteAddedPackage(Package);
   AddedPackages := nil;

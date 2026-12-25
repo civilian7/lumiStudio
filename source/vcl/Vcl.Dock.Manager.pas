@@ -3898,9 +3898,22 @@ begin
     begin
       LMatched[I] := nil;
       var LKey := LItems[I].Str('key');
+      { 주의: 이미 짝지은 매니저는 건너뛴다 — 같은 DockGroup 을 준 호스트들은 키가 같아, 건너뛰지 않으면 모든 항목이
+        첫 호스트로 몰린다. 저장은 넘겨받은 순서대로 적으므로 같은 키끼리는 순서로 짝이 맞는다. }
       for var LManager in AManagers do
       begin
-        if Assigned(LManager) and SameText(LManager.LayoutKey, LKey) then
+        if not (Assigned(LManager) and SameText(LManager.LayoutKey, LKey)) then
+        begin
+          Continue;
+        end;
+
+        var LTaken := False;
+        for var J := 0 to I - 1 do
+        begin
+          LTaken := LTaken or (LMatched[J] = LManager);
+        end;
+
+        if not LTaken then
         begin
           LMatched[I] := LManager;
           Break;

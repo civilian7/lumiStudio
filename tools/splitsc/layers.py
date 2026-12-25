@@ -37,7 +37,7 @@ GRID_ROOTS = ['Vcl.Grid', 'Vcl.TreeList', 'Vcl.GridFilterBuilderDlg']
 # the data-aware controls (Delphi's vcldb, 2026-12-06; the data window was removed 2026-12-21): above vclctrls, what they need beyond it
 # with them - an application without data sets does not link them
 # (in no package yet: Vcl.DbBoardCtrls uses the pivot grid, whose engine - SCPivotEngine - is not ported yet;
-# Vcl.DbMoreCtrls the barcode, whose Vcl.Barcode.Engine, Options and Types are not either; Vcl.DbMarkdownEditor
+# Vcl.DbMoreCtrls the barcode, whose System.Barcode.Engine, Options and Types are not either; Vcl.DbMarkdownEditor
 # the markdown editor, on the WebView2 viewer - Vcl.Edge, the IDE's)
 DB_ROOTS = ['Vcl.DataControls', 'Vcl.DataSetBinding', 'Vcl.DBCtrls', 'Vcl.DbFieldLink', 'Vcl.DBGrids', 'Vcl.DbLookupCombo',
             'Vcl.DbMapping', 'Vcl.DbNavigator', 'Vcl.DbExtraCtrls', 'Vcl.DbFieldControls',

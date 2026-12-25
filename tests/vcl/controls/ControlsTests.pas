@@ -37,6 +37,9 @@ uses
   Vcl.Grid,
   Vcl.LogViewer,
   Vcl.Splitter,
+  Vcl.Dock.Host,
+  Vcl.Dock.Manager,
+  Vcl.Dock.Panel,
   Vcl.CheckGroup,
   Vcl.GridStyleRules,
   Vcl.Labels,
@@ -97,6 +100,7 @@ type
   TControlsTests = class(TTestCase)
   private
     procedure FilterChangedCounted(ASender: TObject);
+    procedure ColumnResizedCounted(ASender: TObject; AColumn: TLogColumn);
   private
     FRuns: Integer;
     FDialog: TForm;
@@ -140,6 +144,10 @@ type
     procedure LogViewer_MessageStartsAfterAnEmptyTag;
     procedure LogViewer_HeaderFiltersByLevelAndTag;
     procedure Splitter_CursorFollowsItsSide;
+    procedure Dock_HostsOfOneGroupKeepTheirPanels;
+    procedure LogViewer_ColumnsAreSizedAtTheHeader;
+    procedure PageControl_TabTakesThePagesColor;
+    procedure Control_HearsWhenItsParentHides;
     procedure Grid_FooterShowsTheApplicationsText;
     procedure SegmentItems_AreForTheFormFile;
     procedure Bitmap_ReadsAScreenShotsMasks;
@@ -1766,7 +1774,155 @@ begin
 end;
 
 type
+  TLogViewerMouse = class(TLogViewer);
+
+var
+  ColumnResizes: Integer;
+
+{ the date in a column of its own, and a column's width by dragging the edge of its header }
+procedure TControlsTests.LogViewer_ColumnsAreSizedAtTheHeader;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 720, 260);
+    var Viewer := TLogViewerMouse.Create(Host);
+    Viewer.Parent := Host;
+    Viewer.Align := alClient;
+    Viewer.Visibility.ShowTag := True;
+    Viewer.Log('one', llInfo, 'beta');
+    Host.Show;
+    Application.ProcessMessages;
+
+    AssertTrue('no date column until asked', Viewer.HeaderColumnRect(lcDate).IsEmpty);
+    var TimeLeft := Viewer.HeaderColumnRect(lcTimestamp).Left;
+    Viewer.Visibility.ShowDate := True;
+    AssertEquals('the date takes the time''s place', TimeLeft, Viewer.HeaderColumnRect(lcDate).Left);
+    AssertEquals('and the time follows it', Viewer.HeaderColumnRect(lcDate).Right, Viewer.HeaderColumnRect(lcTimestamp).Left);
+
+    var Tag := Viewer.HeaderColumnRect(lcTag);
+    AssertEquals('the pointer over the edge', Integer(crSizeWE), Integer(Viewer.CursorAt(Tag.Right, 2)));
+    AssertTrue('and not inside the column', Viewer.CursorAt(Tag.Left + Tag.Width div 2, 2) <> crSizeWE);
+
+    ColumnResizes := 0;
+    Viewer.OnColumnResized := ColumnResizedCounted;
+    Viewer.MouseDown(mbLeft, [ssLeft], Tag.Right, 2);
+    Viewer.MouseMove([ssLeft], Tag.Right + 40, 2);
+    Viewer.MouseUp(mbLeft, [], Tag.Right + 40, 2);
+    AssertEquals('dragged 40 wider', Tag.Width + 40, Viewer.HeaderColumnRect(lcTag).Width);
+    AssertEquals('the application is told once', 1, ColumnResizes);
+    AssertTrue('the width is kept', Viewer.ColumnWidth[lcTag] > 0);
+
+    Viewer.Log('two', llInfo, 'a-much-longer-tag-than-before');
+    Application.ProcessMessages;
+    AssertEquals('a longer tag does not change the user''s width', Tag.Width + 40, Viewer.HeaderColumnRect(lcTag).Width);
+
+    Viewer.MouseDown(mbLeft, [ssLeft, ssDouble], Viewer.HeaderColumnRect(lcTag).Right, 2);
+    AssertEquals('twice on the edge: by the content again', 0, Viewer.ColumnWidth[lcTag]);
+    AssertEquals(2, ColumnResizes);
+
+    Viewer.ColumnWidth[lcTimestamp] := 150;
+    AssertEquals('set by the application', 150, Viewer.ColumnWidth[lcTimestamp]);
+    Host.SaveScreenshot(TPath.Combine(ExtractFilePath(ParamStr(0)), 'logcolumns.bmp'));
+  finally
+    Host.Free;
+  end;
+end;
+
+{ hosts given one DockGroup have one key: read back, every panel went to the first host }
+procedure TControlsTests.Dock_HostsOfOneGroupKeepTheirPanels;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 600, 400);
+    var Managers: TArray<TDockManager> := nil;
+    for var Name in ['left', 'right', 'bottom'] do
+    begin
+      var Dock := TDockHost.Create(Host);
+      Dock.Parent := Host;
+      Dock.SetBounds(Length(Managers) * 200, 0, 200, 300);
+      Dock.DockGroup := 'x';
+      var Panel := TDockPanel.Create(Dock);
+      Panel.PanelId := Name;
+      Panel.Title := Name;
+      Dock.Docking.RegisterPanel(Panel);
+      Dock.Docking.AddFirstPanel(Name);
+      Managers := Managers + [Dock.Docking];
+    end;
+
+    var Saved := TDockManager.SaveLayouts(Managers);
+    TDockManager.LoadLayouts(Managers, Saved);
+    AssertTrue('the first host keeps its own', Assigned(Managers[0].FindPanel('left')));
+    AssertTrue('the second its own', Assigned(Managers[1].FindPanel('right')));
+    AssertTrue('the third its own', Assigned(Managers[2].FindPanel('bottom')));
+    AssertFalse('and none went to the first', Assigned(Managers[0].FindPanel('bottom')));
+  finally
+    Host.Free;
+  end;
+end;
+
+type
   TSplitterCursor = class(TSplitter);
+
+  TColoredFace = class(TPanel)
+  public
+    Told: Integer;
+    function SurfaceColor: TColor; override;
+  protected
+    procedure ShowingChanged; override;
+  end;
+
+function TColoredFace.SurfaceColor: TColor;
+begin
+  Result := $0000C0FF;
+end;
+
+procedure TColoredFace.ShowingChanged;
+begin
+  inherited;
+  Inc(Told);
+end;
+
+{ the chosen tab was white under a page filled by a chart of another color }
+procedure TControlsTests.PageControl_TabTakesThePagesColor;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 400, 300);
+    var Pages := TPageControl.Create(Host);
+    Pages.Parent := Host;
+    Pages.Align := alClient;
+    var First := Pages.AddTab('one');
+    var Second := Pages.AddTab('two');
+    var Face := TColoredFace.Create(Host);
+    Face.Parent := First;
+    Face.Align := alClient;
+    AssertEquals('the page filled by one control tells its color', $0000C0FF, Integer(First.FilledColor));
+    AssertEquals('an empty page tells none', Integer(clNone), Integer(Second.FilledColor));
+    Second.TabColor := clRed;
+    AssertEquals('a color set on the tab', Integer(clRed), Integer(Second.TabColor));
+  finally
+    Host.Free;
+  end;
+end;
+
+{ a web view stayed over the other tabs: nothing told it that its page was hidden }
+procedure TControlsTests.Control_HearsWhenItsParentHides;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Outer := TPanel.Create(Host);
+    Outer.Parent := Host;
+    var Face := TColoredFace.Create(Host);
+    Face.Parent := Outer;
+    var Before := Face.Told;
+    Outer.Visible := False;
+    AssertEquals('told when the panel it is in hides', Before + 1, Face.Told);
+    Face.Visible := False;
+    AssertEquals('and when it hides itself', Before + 2, Face.Told);
+  finally
+    Host.Free;
+  end;
+end;
 
 { a splitter at the top or bottom showed the left-right pointer: the pointer of a control without a window
   comes from CursorAt }
@@ -1789,6 +1945,11 @@ end;
 
 var
   FilterChanges: Integer;
+
+procedure TControlsTests.ColumnResizedCounted(ASender: TObject; AColumn: TLogColumn);
+begin
+  Inc(ColumnResizes);
+end;
 
 procedure TControlsTests.FilterChangedCounted(ASender: TObject);
 begin
@@ -1937,7 +2098,7 @@ begin
     var Grid := TGrid.Create(Host);
     Grid.Parent := Host;
     Grid.Align := alClient;
-    for var I := 0 to 1 do
+    for var I := 0 to 2 do
       Grid.Columns.Add.Width := 100;
     Grid.RowCount := 2;
     Grid.Cells[1, 0] := '10';
@@ -1955,6 +2116,8 @@ begin
     Application.ProcessMessages;
     AssertEquals('total', Grid.FooterValue(0));
     AssertEquals('-1,000', Grid.FooterValue(1));
+    { a band with a box around each value, none where there is no value: looked at in the capture }
+    Host.SaveScreenshot(TPath.Combine(ExtractFilePath(ParamStr(0)), 'gridfooter.bmp'));
     Grid.Columns[1].FooterText := '';
     AssertEquals('the function again without a text', Summed, Grid.FooterValue(1));
   finally

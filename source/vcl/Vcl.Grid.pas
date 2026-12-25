@@ -1500,6 +1500,7 @@ type
     FPrintTitle: string;
 
     FAlternateRowInterval: Integer;
+    FAlternateEmptyRows: Boolean;
     FAutoEdit: Boolean;
     FAutoFitMaxWidth: Integer;
     FEmptyText: string;
@@ -2246,6 +2247,8 @@ type
     function RowTop(ARow: Integer): Integer;
     procedure SetActualRowHeight(ARow, AValue: Integer);
     procedure SetFooterHeight(AValue: Integer);
+    procedure PaintFooterBox(AX, AWidth, ATop, ABottom: Integer);
+    procedure SetAlternateEmptyRows(AValue: Boolean);
     procedure PushPartFont(const APart: TResolvedStyle);
     procedure PopPartFont;
     procedure SetHeaderHeight(AValue: Integer);
@@ -3754,6 +3757,11 @@ type
     /// </summary>
     property AlternateRowInterval: Integer read FAlternateRowInterval write FAlternateRowInterval default 1;
     /// <summary>
+    ///   줄무늬(<c>goAlternateRows</c>)를 자료 아래 빈 자리까지 이어 그릴지. 기본 True. False 면 자료가 있는 행만
+    ///   칠해, 행이 적을 때 빈 행이 더 있는 것처럼 보이지 않습니다.
+    /// </summary>
+    property AlternateEmptyRows: Boolean read FAlternateEmptyRows write SetAlternateEmptyRows default True;
+    /// <summary>
     ///   셀 클릭 시 즉시 편집 모드 진입 (기본: False)
     /// </summary>
     property AutoEdit: Boolean read FAutoEdit write FAutoEdit default False;
@@ -3842,7 +3850,7 @@ type
     /// </summary>
     property DefaultRowHeight: Integer read FDefaultRowHeight write SetDefaultRowHeight default 24;
     /// <summary>푸터 줄 높이(96DPI 논리 px, 기본 24).</summary>
-    property FooterHeight: Integer read FFooterHeight write SetFooterHeight default 24;
+    property FooterHeight: Integer read FFooterHeight write SetFooterHeight default 28;
     /// <summary>머리글 줄 높이(96DPI 논리 px). 기본은 SC 공용 표준 높이입니다.</summary>
     property HeaderHeight: Integer read FHeaderHeight write SetHeaderHeight default HEADER_HEIGHT;
     /// <summary>개별로 그을 가장자리 집합(기본 빈 집합 = 쓰지 않음).</summary>
@@ -4346,6 +4354,7 @@ type
   published
     property Align;
     property AlternateRowInterval;
+    property AlternateEmptyRows;
     property AutoFitMaxWidth;
     property AutoFitPadding;
     property Anchors;
@@ -4500,6 +4509,8 @@ const
   SORT_ICON_OFS_96 = 14;    { 정렬 아이콘 중심을 열 오른쪽 끝에서 띄우는 거리 }
   SORT_IDX_OFS_96 = 24;     { 다중 정렬 순번을 오른쪽 끝에서 띄우는 거리 }
   BLOB_PAD_96 = 6;          { BLOB 셀 텍스트 패딩 }
+  FOOTER_BOX_V_96 = 3;      { 푸터 띠와 값 상자 사이 — 위아래 }
+  FOOTER_BOX_H_96 = 1;      { 좌우 }
   FOOTER_TAG_GAP_96 = 12;   { 푸터에서 집계 이름과 값 사이 최소 간격 }
   ROW_ARROW_LEFT_96 = 3;    { 행 표시 화살표의 좌측 여백 }
   ROW_ARROW_MAX_96 = 12;    { 행 표시 화살표의 최대 크기 }
@@ -5654,6 +5665,7 @@ begin
   FDataMode := gdmInternal;
   FDefaultColWidth := 100;
   FAlternateRowInterval := 1;
+  FAlternateEmptyRows := True;
   FDefaultRowHeight := 24;
   FDraggingCol := -1;
   FDragInsertPos := -1;
@@ -5672,7 +5684,7 @@ begin
   FFixedColsRight := 0;
   FCachedFixedRightStart := 0;
   FCachedFixedRightWidth := 0;
-  FFooterHeight := 24;
+  FFooterHeight := 28;   { 값 상자와 그 위아래 여백이 들어가게 본문 행보다 조금 높다 }
   FHeaderClickCol := -1;
   FHeaderHeight := HEADER_HEIGHT;
   FHintRow := -1;
@@ -19168,7 +19180,7 @@ begin
   var LDataEndY := LY; { 마지막 데이터 행 아래 Y — 세로선 확장 시작점 }
 
   { 빈 영역 줄무늬 연장 }
-  if (goAlternateRows in FOptions) and (LY < DataBottom) then
+  if (goAlternateRows in FOptions) and FAlternateEmptyRows and (LY < DataBottom) then
   begin
     var LRH := Sc96(FDefaultRowHeight);
     var LEmptyRow := FTopRow + (LY - ContentTop) div LRH;
@@ -20246,6 +20258,8 @@ begin
   var LText := CalcFooterValue(ACol);
   if LText <> '' then
   begin
+    PaintFooterBox(AX, AWidth, ATop, ABottom);
+
     var LRect := Rect(AX + Sc96(PAD_SM_96), ATop, AX + AWidth - Sc96(PAD_SM_96), ABottom);
     var LOwnText := FColumns[ACol].FooterText <> '';
     if FColumns[ACol].FooterBold then
@@ -20278,11 +20292,21 @@ begin
       LD.SetFont(Font.Name, Font.Size);
     end;
   end;
+end;
 
-  if goGridLines in FOptions then
+{ 푸터는 띠 한 장이고, 값이 있는 칸만 얇은 테두리의 상자다(열 사이 세로줄은 없다). 글자 자리는 본문 셀과 같다 —
+  상자는 그 바깥에 그려 글이 여백만큼 밀리지 않는다. }
+procedure TCustomGrid.PaintFooterBox(AX, AWidth, ATop, ABottom: Integer);
+begin
+  var LBox := Rect(AX + Sc96(FOOTER_BOX_H_96), ATop + Sc96(FOOTER_BOX_V_96),
+    AX + AWidth - Sc96(FOOTER_BOX_H_96) - 1, ABottom - Sc96(FOOTER_BOX_V_96));
+  if (LBox.Right - LBox.Left < Sc96(4)) or (LBox.Bottom - LBox.Top < Sc96(4)) then
   begin
-    LD.DrawVLine(AX + AWidth - 1, ATop, ABottom, FColors.HeaderLine);
+    Exit;
   end;
+
+  D2D.FillRect(LBox, FColors.Background);
+  D2D.DrawRect(LBox, FColors.HeaderLine);
 end;
 
 procedure TCustomGrid.PaintFooter;
@@ -22092,6 +22116,15 @@ begin
 
     if FUpdateCount = 0 then
       Invalidate;
+  end;
+end;
+
+procedure TCustomGrid.SetAlternateEmptyRows(AValue: Boolean);
+begin
+  if FAlternateEmptyRows <> AValue then
+  begin
+    FAlternateEmptyRows := AValue;
+    Invalidate;
   end;
 end;
 
@@ -24455,6 +24488,7 @@ procedure TCustomGrid.PaintGroupSummaryCells(const APathKey: string; AY: Integer
     var LSummary: string;
     if FGroupAggCache.TryGetValue(APathKey + #2 + IntToStr(ACol), LSummary) then
     begin
+      PaintFooterBox(AX, AWidth, AY, AY + AHeight - 1);
       D2D.DrawTextRect(Rect(AX + APad, AY, AX + AWidth - APad, AY + AHeight),
         LSummary, taRightJustify, FColors.HeaderFont);
     end;

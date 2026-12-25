@@ -1,6 +1,6 @@
 ﻿/// <summary>
 ///   <c>lumibarcode.dll</c> 바인딩. 이 유닛은 <b>네이티브 구조 그대로</b>를 다루고,
-///   델파이 값 타입으로의 변환은 <c>Vcl.Barcode.Engine</c> 이 한다.
+///   델파이 값 타입으로의 변환은 <c>System.Barcode.Engine</c> 이 한다.
 /// </summary>
 /// <remarks>
 ///   주의: DLL 은 <b>지연 로드</b>한다. 바코드를 안 쓰는 앱이 DLL 이 없다고 죽으면 안 되고,
@@ -8,7 +8,7 @@
 ///   <para>주의: 호출 규약은 <c>cdecl</c> 다. x86 에서 <c>stdcall</c> 이면 export 이름이
 ///   <c>_Name@N</c> 으로 데코레이션되어 32비트에서만 로드가 실패한다(실제로 겪은 함정).</para>
 /// </remarks>
-unit Vcl.Barcode.Api;
+unit System.Barcode.Api;
 
 interface
 

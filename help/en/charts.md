@@ -1,0 +1,319 @@
+# Charts: programmer's guide
+
+There are three chart controls. How a chart is worked on the screen is in [Charts: user's guide](charts-user.md).
+
+| Control | Package | Unit | For |
+|---|---|---|---|
+| `TChart` | vclchart | `Vcl.Chart` | Lines, bars, pies, distributions, hierarchies, maps, gauges, 3D and the rest |
+| `TStockChart` | vclstock | `Vcl.StockChart` | A stock chart: bars, volume, indicators and drawing tools |
+| `TMapView` | vclchart | `Vcl.MapView` | A map whose regions are filled by colour |
+
+All three are on the palette's Chart page. The `chartexplorer` sample in the samples repository has 150 examples; for each it shows how the data reaches the chart, and the source.
+
+## Getting started
+
+1. Put a `TChart` on the form from the palette's Chart page.
+2. Add data to its `Figure` in code.
+
+```pascal
+uses
+  Vcl.Chart, Charting.Types, Charting.Figure, Charting.Trace;
+
+procedure TForm1.FormCreate(Sender: TObject);
+begin
+  Chart1.Figure.AddScatter([2020, 2021, 2022, 2023], [83.5, 83.6, 82.7, 83.5], 'Life expectancy');
+
+  Chart1.Figure.Layout.Title := 'Life expectancy in Korea';
+  Chart1.Figure.Layout.XAxis.TickFormat := '0';
+  Chart1.Figure.Layout.YAxis.LabelFormat := '{value} years';
+end;
+```
+
+A picture is one `Figure`. `Figure.Data` is the list of its traces, one set of data each; `Figure.Layout` is everything else: title, legend, axes, margins. An `Add…` function adds a trace and returns it, so that its looks can be changed.
+
+To replace the whole picture, assign a new `TChartFigure`; the chart frees the one before. After changing values of a figure already drawn, call `Invalidate`.
+
+```pascal
+Chart1.Figure := TChartFigure.Create;
+Chart1.Figure.AddBar([0, 1, 2], [12, 30, 21], 'Sales');
+Chart1.Invalidate;
+```
+
+In the form designer, double-click the component to open its editor. It shows the figure's JSON beside a live chart, and OK writes it to `FigureJson`.
+
+## Adding traces
+
+`TChartFigure` has one `Add…` function for each kind of chart. Numbers are passed as `TArray<Double>`. For places with names (categories), pass 0, 1, 2… and write the names in the axis's `Categories`.
+
+| Group | Functions |
+|---|---|
+| Lines and areas | `AddScatter`, `AddFastLine`, `AddArea`, `AddAreaH`, `AddAreaStacked`, `AddAreaStackedPercent`, `AddAreaRange`, `AddBump`, `AddThemeRiver`, `AddTrendline` |
+| Bars | `AddBar`, `AddBarH`, `AddBarStacked`, `AddBarStackedPercent`, `AddBarRange`, `AddLollipop`, `AddDumbbell`, `AddWaterfall`, `AddWing`, `AddEqualizer`, `AddPareto`, `AddGantt` |
+| Points and statistics | `AddBubble`, `AddEffectScatter`, `AddHistogram`, `AddBellCurve`, `AddBoxPlot`, `AddViolin`, `AddBeeswarm`, `AddErrorBars`, `AddDensity2D`, `AddSplom`, `AddArrows` |
+| Prices | `AddCandlestick`, `AddOHLC`, `AddRenko`, `AddKagi`, `AddPointFigure`, `AddEquiVolume`, `AddDarvas` |
+| Shares and relations | `AddPie`, `AddFunnel`, `AddTreemap`, `AddTreemapTree`, `AddSunburst`, `AddSunburstTree`, `AddIcicle`, `AddSankey`, `AddTree`, `AddGraph`, `AddParallelCoords`, `AddParallelCategories`, `AddWordcloud` |
+| Grids and other coordinates | `AddHeatmap`, `AddContour`, `AddCalendar`, `AddImage`, `AddTable`, `AddPolar`, `AddPolarBar`, `AddRadar`, `AddTernary`, `AddSmith`, `AddCarpet`, `AddPolygon` |
+| Maps | `AddMap`, `AddGeoSvg` |
+| Gauges | `AddGauge`, `AddGaugeCircular`, `AddGaugeLinear`, `AddBulletGauge`, `AddRadialBar`, `AddSparkline`, `AddIndicator`, `AddIndicatorDelta` |
+| Three dimensions | `AddSurface3D`, `AddScatter3D`, `AddLine3D`, `AddBubble3D`, `AddBar3D`, `AddMesh3D`, `AddCone3D` |
+| Many points | `AddScatterGL`, `AddLinesGL`, `AddGraphGL` |
+
+A line chart is made with `AddScatter`; `Mode` chooses lines, markers or both.
+
+```pascal
+var Trace := Chart1.Figure.AddScatter(Months, Temperatures, 'Mean temperature');
+Trace.Mode := cptmLinesMarkers;       // cptmLines, cptmMarkers
+Trace.Smooth := True;
+Trace.Line.Width := 2;
+Trace.Line.Color := ParseColor('#D62728', Trace.Line.Color);   // Charting.Color
+Trace.Marker.Size := 6;
+```
+
+The properties of a trace used most:
+
+| Property | Meaning |
+|---|---|
+| `Name` | The name in the legend and in the value box |
+| `Visible` | Whether it is drawn |
+| `Mode` | Lines, markers, or both |
+| `Line` | The line's colour (`Color`), width (`Width`), dash (`Dash`), gradient |
+| `Marker` | The markers' colour, size, shape (`Shape`), border. `ColorArray` and `SizeArray` set them point by point |
+| `Fill` | The colour an area is filled with |
+| `Bar` | The bars' width ratio, value labels, background, stack group |
+| `Smooth`, `Step` | A smooth line, a stepped line |
+| `EndLabel` | The name written at the line's end |
+| `HAxis`, `VAxis` | The axes it uses; see "Four axes" below |
+
+A trace with no colour of its own takes the next colour of `Layout.Colorway`.
+
+## Axes
+
+`Layout` has four axes: `XAxis` (bottom), `XAxisTop` (top), `YAxis` (left) and `YAxisRight` (right).
+
+```pascal
+var Axis := Chart1.Figure.Layout.XAxis;
+Axis.AxisType := cpatCategory;                    // cpatLinear, cpatLog, cpatDate, cpatCategory
+Axis.Categories := ['Jan', 'Feb', 'Mar'];
+Axis.Title := 'Month';
+Axis.LabelAngle := -45;
+
+Chart1.Figure.Layout.YAxis.SetRange(0, 100);      // sets the range; AutoRange goes off
+Chart1.Figure.Layout.YAxis.TickFormat := '#,##0';
+```
+
+| Property | Meaning |
+|---|---|
+| `AxisType` | Linear, logarithmic, date, category. Values on a date axis are `TDateTime` |
+| `SetRange`, `AutoRange` | Set the range, or have it worked out from the data |
+| `Inverse` | Turn it over |
+| `Position` | Where the axis stands: `cpapBottom` or `cpapTop` across, `cpapLeft` or `cpapRight` upward |
+| `TickFormat` | The format of tick numbers (`'0'`, `'#,##0'`, `'0.0'`) |
+| `LabelFormat` | A pattern for the tick's text; the number goes in place of `{value}` (`'{value} years'`) |
+| `TickUnit` | Shorten by thousands, millions or billions |
+| `IntegerTicks`, `LabelInterval` | Whole ticks only; a label every so many |
+| `Title`, `TitleFontName`, `TitleFontSize`, `TitleBold`, `TitleColor` | The axis title and its font |
+| `LabelFontName`, `LabelFontSize`, `LabelBold`, `LabelColor`, `LabelAngle` | The font and angle of tick labels |
+| `ShowLine`, `ShowTicks`, `ShowGrid`, `ShowLabels`, `ShowMinorTicks`, `ShowMinorGrid` | Whether the line, ticks, grid and labels are drawn |
+| `Breaks` | Where the axis is broken |
+
+### Four axes
+
+Two sets of data in different units share a picture when one trace's `VAxis` is turned to the right. `HAxis` chooses the top axis.
+
+```pascal
+Chart1.Figure.AddBar(Positions, Rain, 'Rain');
+
+var Trace := Chart1.Figure.AddScatter(Positions, Temperatures, 'Temperature');
+Trace.VAxis := cvaRight;      // for the axis above: Trace.HAxis := chaTop
+
+Chart1.Figure.Layout.YAxis.LabelFormat := '{value}mm';
+Chart1.Figure.Layout.YAxisRight.LabelFormat := '{value}°C';
+```
+
+Zooming and dragging with the mouse moves all four together.
+
+## Title, legend, marks
+
+```pascal
+var Layout := Chart1.Figure.Layout;
+Layout.Title := 'Rain and temperature by month';
+Layout.Subtitle := 'Seoul, 2025';
+Layout.TitleAlign := ctaCenter;
+Layout.TitleFontSize := 18;
+
+Layout.ShowLegend := True;
+Layout.LegendPosition := cplpTopRight;          // cplpTopLeft, cplpBottomLeft, cplpBottomRight
+Layout.LegendOrientation := cploVertical;       // cploHorizontal
+```
+
+The title, subtitle, legend, axis titles and tick labels each have a font, size and colour of their own.
+
+Functions that mark something on the picture:
+
+```pascal
+Layout.AddMarkLine(cpmlHorizontal, 50, 'Target', LineColor);    // a line across or upward
+Layout.AddMarkArea(2008, 2009, 'Financial crisis', AreaColor);  // a span of the axis across
+Layout.AddMarkPoint(2021, 83.6, 'Highest', PointColor);         // one point
+```
+
+Other properties of `Layout`:
+
+| Property | Meaning |
+|---|---|
+| `PaperColor`, `PlotColor` | The ground of the whole picture, and of the place the data is drawn |
+| `Colorway` | The colours traces take in turn |
+| `Margin`, `AutoMargin`, `OuterMargin` | Margins |
+| `ShowBorder`, `BorderColor`, `BorderWidth` | The border |
+| `ShowDataZoom`, `DataZoomStart`, `DataZoomEnd` | A range strip below; the values are percentages, 0 to 100 |
+| `AxisPointer` | Guide lines of the axes at the mouse |
+| `Animation` | Movement as the chart is drawn |
+| `Draggable` | Lets the user drag points to change their values |
+| `DrawMode` | Lets the user add points by clicking |
+
+## Drawing from JSON
+
+`FigureJson` takes a whole picture as JSON: a Plotly figure (`data` and `layout`) or an ECharts option. Once read it is a figure like one made in code, and `Figure` changes it further.
+
+```pascal
+Chart1.FigureJson.Text := TFile.ReadAllText('figure.json');
+Chart1.Figure.Layout.XAxis.TickFormat := '0';
+```
+
+When the JSON cannot be read the figure before stays. This is also the property saved in the form.
+
+`css` in the JSON's `layout` styles the parts of the picture; in code it is `Layout.Css`.
+
+```css
+.title { color: #5B3F57; font-size: 24px; font-weight: bold }
+.paper { background-color: #FBF7F4 }
+.plot  { background-color: #F3EAF1 }
+```
+
+The selectors are `.title`, `.subtitle`, `.paper`, `.plot`, `.legend`, `.axis-title`, `.axis-label`, `.x-axis-title`, `.y-axis-title`, `.x-axis-label` and `.y-axis-label`; the properties are `color`, `background-color`, `border-color`, `border-width`, `font-family`, `font-size` and `font-weight`.
+
+## Colours and the theme
+
+With `ThemeColors` on (the default) the ground, text, grid and legend take their colours from the program's theme, so they follow a light or a dark one. Turn it off to keep the colours written in the figure.
+
+## Saving a picture
+
+```pascal
+Chart1.SaveToPng('C:\work\chart.png');         // the second argument is a scale: 2 doubles width and height
+Chart1.SaveToSvg('C:\work\chart.svg');
+Chart1.CopyToClipboard;
+```
+
+`TStockChart` has the same three.
+
+## The user's actions
+
+| Property or event | Meaning |
+|---|---|
+| `Interactive` | Whether the mouse zooms and moves the chart (on by default) |
+| `ShowTooltip` | Whether the value at the mouse is shown (on by default) |
+| `OnViewChanged` | After the user has changed the range in view |
+| `ResetView` | Back to the first range |
+| `SetViewRangeX`, `SetViewAutoX`, `ViewRangeX` | Set or read the range across |
+
+A chart is a target of the view commands (zoom in, zoom out, reset), of Copy, and of exporting to a file. Where the program has the standard actions, they reach the chart that has the focus.
+
+## Panes
+
+To stack several pictures that share the axis across and differ in the axis upward, use `TChartPanes` of `Charting.Panes`. Make one `TChartFigure` for each pane and pass them, with the weights of their heights, to `TChartPanes.Render` to draw them on a canvas. The ticks and title of the axis across are drawn in the lowest pane only; the caller gives every figure the same range across. `SplitterAt` and `DragSplitter` do the arithmetic of dragging a border.
+
+`PanesView.pas` in `chartexplorer` wraps this in a control. For a stock screen with bars and indicators, `TStockChart` below already has panes.
+
+## Stock charts
+
+`TStockChart` takes bars (time, open, high, low, close, volume) and draws prices, volume and indicators in panes.
+
+```pascal
+uses
+  Vcl.StockChart, Stock.Types, Stock.Scene, Stock.Csv;
+
+StockChart1.Bars.SetData(TStockCsv.LoadFromFile('C:\work\prices.csv'));
+StockChart1.IndicatorList.Text := 'PriceMA';
+StockChart1.ShowLast(120);          // the last 120 bars in view
+```
+
+The CSV needs column names in its first line: `time`/`date`, `open`, `high`, `low`, `close`, `volume`, or the Korean names. The order of the rows does not matter.
+
+Make bars yourself with `TStockBar.Make`; `StockTime(date)` gives the time.
+
+```pascal
+var Bars: TStockBarArray := [
+  TStockBar.Make(StockTime(EncodeDate(2026, 12, 23)), 71000, 71900, 70600, 71500, 12500000),
+  TStockBar.Make(StockTime(EncodeDate(2026, 12, 24)), 71500, 72300, 71200, 72100, 14100000)];
+StockChart1.Bars.SetData(Bars);
+```
+
+| Property or function | Meaning |
+|---|---|
+| `Kind` | The shape of the bars (`Stock.Scene`): `sckCandle`, `sckBar`, `sckHlcBar`, `sckHeikinAshi`, `sckLine`, `sckArea`, `sckRenko`, `sckLineBreak` |
+| `Frame`, `FrameCount` | The period bars are gathered by: tick, second, minute, day, week, month, year, and how many (five-minute bars are `stfMinute` and 5) |
+| `LogScale` | A logarithmic price axis |
+| `ShowVolume` | The volume pane |
+| `BoxSize` | The box size of Renko |
+| `PriceFormat` | The format of prices |
+| `ShowCrosshair` | The crosshair and values at the mouse |
+| `Colors`, `BarStyle` | The colours of rising and falling bars, the look of the bars |
+| `ShowLast(count)` | Brings the last bars into view |
+| `AddTick(time, price, volume)` | Adds one trade as it happens; the last bar changes, or a new one begins |
+| `Bars.Append`, `Bars.UpdateLast`, `Bars.UpdateOrInsert` | Add or change a bar |
+| `SettingsToJson`, `LoadSettings` | Save and restore the settings, indicators and drawings; the bars are not included |
+
+### Indicators
+
+Write them in `IndicatorList`, one to a line, with arguments as `name=value` after the name. An indicator that lies on the prices goes in the price pane; the others get panes of their own below.
+
+```pascal
+StockChart1.IndicatorList.Add('BollingerBands period=20');
+StockChart1.IndicatorList.Add('RSI period=14');
+StockChart1.IndicatorList.Add('MACD');
+```
+
+Names used often: `PriceMA`, `SMA`, `EMA`, `BollingerBands`, `Envelope`, `Ichimoku`, `VWAP`, `PSAR`, `Supertrend`, `RSI`, `MACD`, `Stochastic`, `CCI`, `WilliamsR`, `ROC`, `Momentum`, `ATR`, `ADX`, `DMI`, `OBV`, `MFI`, `CMF`, `Disparity`, `PsychLine`, `VR`. There are more than a hundred in all; the whole list is where they are registered in `Stock.Indicators.pas`. In code, use `Indicators`.
+
+### Volume profile, extremes, marks and price lines
+
+```pascal
+Stock.ShowVolumeProfile := True;   // the volume of the bars in sight, gathered by price
+Stock.ProfileRows := 30;           // number of rows (24 by default)
+Stock.ShowExtremes := True;        // labels at the highest and the lowest price in sight
+
+Stock.AddMark(20251121000000, smkBuy, 'buy');             // a triangle pointing up, under the bar's low
+Stock.AddMark(20251203000000, smkSell, 'sell', 93500);    // at the price, when one is given
+Stock.AddPriceLine(84740, 'my price');
+Stock.AddPriceLine(101688, 'target', clRed);
+```
+
+The profile and the extremes are counted from the bars in sight, so they change as the view is moved or zoomed. The percentage in an extreme's label is the change from that price to the last close. The kinds of marks are `smkBuy`, `smkSell` and `smkNote`, declared in `Stock.Scene`. A price line does not widen the price axis: a line outside the range of the bars in sight is not shown. `ClearMarks` and `ClearPriceLines` remove them, and all four are kept by `SettingsToJson`.
+
+### Drawing tools
+
+Call `StartDrawing` to have the user put down a tool. Once the user has clicked as many points as it needs, the tool is placed and `OnDrawn` fires.
+
+```pascal
+StockChart1.StartDrawing(dkTrendLine);      // kinds are in Stock.Drawings, points (TStockPoint) in Stock.Map
+```
+
+There are 29 tools (`TStockDrawingKind`): trend line, ray, horizontal and vertical lines, parallel and regression channels, pitchfork, rectangle, ellipse, Fibonacci (retracement, extension, fan, arc, time zones), Gann fan, Elliott wave, anchored VWAP, freehand, text, callout, price label, measure and others.
+
+To place one in code, pass the kind and its points to `Drawings.Add`. A point is a bar's time and a price, so it stays in place when bars are added or the period changes.
+
+```pascal
+var First, Last: TStockPoint;
+First := Default(TStockPoint);
+First.Time := Bars[0].Time;
+First.Price := Bars[0].Low;
+Last := Default(TStockPoint);
+Last.Time := Bars[High(Bars)].Time;
+Last.Price := Bars[High(Bars)].Low;
+StockChart1.Drawings.Add(dkTrendLine, [First, Last]);
+```
+
+`Selected` is the tool chosen, `DeleteSelected` removes it, and `CancelDrawing` gives up one half drawn.
+
+## Accessibility
+
+A chart is known to a screen reader as an image, and gives its title and the make-up of its traces as its name and value. It does not give each point as an element.

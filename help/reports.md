@@ -6,7 +6,7 @@
 
 1. 팔레트의 Report 페이지에서 `TReport`를 폼에 놓습니다.
 2. `DataSets`에 항목을 더하고 `DataSet`과 `TableName`을 정합니다. `TableName`은 템플릿에서 쓰는 표 이름이며, 비우면 데이터셋의 이름을 씁니다.
-3. 컴포넌트를 두 번 눌러 디자이너를 엽니다.
+3. lumiReport로 만든 템플릿 파일을 `FileName`에 적습니다. 컴포넌트를 두 번 누르면 미리보기가 열립니다.
 
 ```pascal
 Report1.Parameters['from'] := EncodeDate(2026, 12, 1);
@@ -18,7 +18,7 @@ Report1.ExportExcel('C:\work\ledger.xlsx');
 
 데이터셋이 아닌 자료는 `JsonData`에 JSON으로 넣거나 `OnGetData`에서 더합니다. 템플릿을 파일로 두려면 `Template`을 비우고 `FileName`에 `.lumireport` 파일을 적습니다. 상대 경로는 실행 파일의 폴더에서 찾습니다.
 
-화면이 없는 프로그램에서는 `Vcl.Report` 대신 `Reporting.Engine`과 `Reporting.Pdf`, `Reporting.Excel`을 씁니다. 바코드는 `Vcl.Report`가 있을 때만 그려집니다.
+화면이 없는 프로그램에서는 `Vcl.Report` 대신 `Reporting.Engine`과 `Reporting.Pdf`, `Reporting.Excel`을 씁니다. 바코드를 그리려면 `Reporting.Barcode` 유닛을 uses에 넣습니다. 이 유닛은 `reportbarcode` 패키지에 있고 `lumibarcode.dll`이 필요합니다.
 
 ## 폼에 뷰어 놓기
 
@@ -59,24 +59,8 @@ end;
 
 ## 디자이너
 
-앱의 사용자에게 디자이너를 열어 줄 수도 있습니다. `Vcl.ReportDesigner`의 `DesignReport(Report1)`을 부르면 되고, 확인을 누르면 `True`를 돌려줍니다.
+템플릿(`.lumireport`)은 따로 있는 디자이너 프로그램 lumiReport로 만들고 고칩니다. 프로그램은 그 파일을 `FileName`으로 불러 데이터를 잇기만 하면 됩니다. 폼에 놓은 `TReport`를 두 번 누르면 폼의 데이터로 미리보기가 열립니다.
 
-| 동작 | 방법 |
-|---|---|
-| 항목 넣기 | 도구 모음에서 종류를 고르고 밴드 위에서 끕니다 |
-| 필드 넣기 | 데이터 목록의 필드를 두 번 누릅니다 |
-| 필드로 표 만들기 | 데이터 목록의 표를 두 번 누르고 필드를 고릅니다 |
-| 차트에 필드 넣기 | 차트를 고르고 필드를 두 번 누릅니다. 첫 필드는 `category`, 다음부터는 `values`에 들어갑니다 |
-| 셀 고르기 | 표를 누른 뒤 셀을 한 번 더 누릅니다. 화살표로 옮기고, Shift를 누르고 클릭하면 여러 셀을 고릅니다 |
-| 셀 병합, 행과 열 넣기·지우기 | 셀의 문맥 메뉴 |
-| 열 너비, 행 높이 | 고른 표의 안쪽 선 끌기 |
-| 글 고치기 | 항목을 두 번 누르거나 Enter, F2 |
-| 옮기기 | 끌기, 화살표. Ctrl+화살표는 0.1 mm씩 |
-| 크기 바꾸기 | 테두리의 점 끌기, Shift+화살표 |
-| 여러 개 고르기 | Shift나 Ctrl을 누르고 클릭, 빈 곳에서 끌기 |
-| 눈금을 무시하고 끌기 | Alt |
-| 밴드 높이 | 밴드의 아래 가장자리 끌기 |
-| 확대, 축소 | Ctrl+휠 |
 
 ## 밴드
 

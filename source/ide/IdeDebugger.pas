@@ -42,6 +42,8 @@ type
     DebugTimer: Vcl.Timers.TTimer;
     DebugBreakpoints: TStringList;
     DebugPaused: Boolean;
+    { the debugger's last events, shortened: what a check that timed out tells }
+    RecentEvents: TArray<string>;
     { the call stack's frame chosen (0 the innermost): locals, watches and evaluation are its (Delphi) }
     DebugFrame: Integer;
     ExecutionFile: string;
@@ -555,6 +557,9 @@ begin
   end;
   for var Line in Lines do
     try
+      RecentEvents := RecentEvents + [Copy(Line, 1, 140)];
+      if Length(RecentEvents) > 14 then
+        Delete(RecentEvents, 0, Length(RecentEvents) - 14);
       DebugEvent(Line);
     except
       on E: Exception do

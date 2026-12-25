@@ -1135,6 +1135,7 @@ begin
   FBar.ShowHint := True;
   FSearch := TEdit.Create(Self);
   FSearch.Width := SearchWidth;
+  FSearch.SearchIcon := True;
   FSearch.OnKeyDown := SearchKeyDown;
 
   FSideWidth := 180;

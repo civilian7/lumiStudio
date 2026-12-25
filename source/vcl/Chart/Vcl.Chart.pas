@@ -110,6 +110,7 @@ type
     procedure DblClick; override;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
   public
+    function SurfaceColor: TColor; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -497,6 +498,22 @@ begin
 end;
 {$ENDREGION}
 
+{ 차트의 바탕은 그림의 종이 색이다(테마 chart.paper.bg 또는 앱이 준 값) — Color 가 아니다. }
+function TChart.SurfaceColor: TColor;
+begin
+  Result := inherited SurfaceColor;
+
+  if Assigned(FFigure) then
+  begin
+    var LPaper: Cardinal := Cardinal(FFigure.Layout.PaperColor);
+
+    if LPaper shr 24 = $FF then
+    begin
+      Result := TColor(((LPaper and $FF) shl 16) or (LPaper and $FF00) or ((LPaper shr 16) and $FF));
+    end;
+  end;
+end;
+
 procedure TChart.ApplyThemeToLayout;
 begin
   if (not FThemeColors) or (not Assigned(FFigure)) then
@@ -517,6 +534,17 @@ begin
   LLayout.BorderColor := ToArgb(Theme('chart.border'));
   LLayout.LegendColor := ToArgb(Theme('chart.legend.fg'));
   LLayout.LegendBorderColor := ToArgb(Theme('chart.legend.border'));
+
+  { 축마다의 색도 테마를 따른다 — 축은 제 색(격자·선·틱·이름표·제목)을 따로 가져서, 여기서 안 맞추면
+    어두운 테마에서 밝은 테마의 기본색(밝은 격자, 어두운 글자)이 그대로 남는다. }
+  for var LAxis in [LLayout.XAxis, LLayout.XAxisTop, LLayout.YAxis, LLayout.YAxisRight] do
+  begin
+    LAxis.GridColor := LLayout.GridColor;
+    LAxis.LineColor := LLayout.AxisColor;
+    LAxis.TickColor := LLayout.AxisColor;
+    LAxis.LabelColor := LLayout.LabelColor;
+    LAxis.TitleColor := LLayout.LabelColor;
+  end;
 end;
 
 procedure TChart.SetThemeColors(AValue: Boolean);

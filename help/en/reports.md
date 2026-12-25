@@ -6,7 +6,7 @@
 
 1. Put a `TReport` on the form from the palette's Report page.
 2. Add an item to `DataSets` and set its `DataSet` and `TableName`. `TableName` is the table's name in the template; when empty, the dataset's name is used.
-3. Double-click the component to open the designer.
+3. Put the template file made in lumiReport into `FileName`. Double-click the component for a preview.
 
 ```pascal
 Report1.Parameters['from'] := EncodeDate(2026, 12, 1);
@@ -18,7 +18,7 @@ Report1.ExportExcel('C:\work\ledger.xlsx');
 
 Data that is not a dataset goes into `JsonData` as JSON, or is added in `OnGetData`. To keep the template in a file, leave `Template` empty and put the `.lumireport` file's name in `FileName`. A relative path starts at the program's folder.
 
-A program without a screen uses `Reporting.Engine` with `Reporting.Pdf` or `Reporting.Excel` instead of `Vcl.Report`. Barcodes are drawn only when `Vcl.Report` is in the program.
+A program without a screen uses `Reporting.Engine` with `Reporting.Pdf` or `Reporting.Excel` instead of `Vcl.Report`. To draw barcodes, add the unit `Reporting.Barcode` to its uses. The unit is in the package `reportbarcode` and needs `lumibarcode.dll`.
 
 ## A viewer on a form
 
@@ -59,24 +59,8 @@ end;
 
 ## The designer
 
-An application can open the designer for its own users: call `DesignReport(Report1)` from `Vcl.ReportDesigner`. It returns `True` when they press OK.
+A template (`.lumireport`) is made and changed in lumiReport, the designer, which is a program of its own. An application loads that file through `FileName` and gives it its data. Double-click a `TReport` on a form to preview it with the form's data.
 
-| To | Do this |
-|---|---|
-| Add an item | Choose its kind on the toolbar and drag on a band |
-| Add a field | Double-click it in the data list |
-| Make a table of fields | Double-click the table in the data list and choose its fields |
-| Add a field to a chart | Select the chart and double-click the field. The first goes to `category`, the next ones to `values` |
-| Select a cell | Click the table, then the cell. The arrow keys move to the next one, Shift+click selects several |
-| Merge cells, insert or delete rows and columns | The cell's context menu |
-| Column width, row height | Drag a line inside the selected table |
-| Edit a text | Double-click the item, or press Enter or F2 |
-| Move | Drag, or the arrow keys; Ctrl+arrow moves 0.1 mm |
-| Resize | Drag the points on the border, or Shift+arrow |
-| Select several | Click with Shift or Ctrl, or drag from an empty place |
-| Drag off the grid | Hold Alt |
-| Change a band's height | Drag its lower edge |
-| Zoom | Ctrl+wheel |
 
 ## Bands
 
