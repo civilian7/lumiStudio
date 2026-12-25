@@ -2382,6 +2382,7 @@ Vcl.Report.SReportNoTemplate=The report has no template: %s
 Vcl.Report.SReportPdfCaption=PDF document
 Vcl.Report.SReportPdfFilter=PDF documents (*.pdf)|*.pdf
 Vcl.ReportPrompt.SPromptCaption=Report options
+Vcl.ReportPrompt.SPromptNoHandler=The script has no function %s
 Vcl.ReportPrompt.SPromptNotNumber=Not a number: %s
 Vcl.ReportPrompt.SPromptRequired=A value is needed: %s
 Vcl.ReportViewer.SViewerActualSize=Actual size

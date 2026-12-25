@@ -2382,6 +2382,7 @@ Vcl.Report.SReportNoTemplate=리포트에 템플릿이 없습니다: %s
 Vcl.Report.SReportPdfCaption=PDF 문서
 Vcl.Report.SReportPdfFilter=PDF 문서 (*.pdf)|*.pdf
 Vcl.ReportPrompt.SPromptCaption=리포트 조건
+Vcl.ReportPrompt.SPromptNoHandler=스크립트에 %s 함수가 없습니다
 Vcl.ReportPrompt.SPromptNotNumber=숫자가 아닙니다: %s
 Vcl.ReportPrompt.SPromptRequired=값을 넣어야 합니다: %s
 Vcl.ReportViewer.SViewerActualSize=실제 크기

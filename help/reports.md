@@ -197,6 +197,23 @@ if Report1.AskParameters then
 
 대화상자가 여러 개면 `<dialogs>` 안에 `<dialog name="..">`를 차례로 둡니다. 적힌 순서대로 하나씩 뜨고, 어느 하나를 닫으면 리포트를 만들지 않습니다. 한 매개변수는 한 대화상자에서만 묻습니다.
 
+대화상자와 컨트롤에는 스크립트 함수를 붙일 수 있습니다.
+
+| 속성 | 어디에 | 불리는 때 |
+|---|---|---|
+| `onShow` | `dialog` | 대화상자가 뜨기 전 |
+| `onAccept` | `dialog` | 확인을 눌러 답을 읽은 뒤 |
+| `onChange` | 입력 컨트롤 | 답이 바뀌었을 때 |
+| `onClick` | `button` | 단추를 눌렀을 때 |
+
+함수는 객체 하나를 받습니다. 그 대화상자가 묻는 매개변수가 속성으로 들어 있고 `sender`는 컨트롤(또는 대화상자)의 이름입니다. 속성에 값을 넣으면 그 컨트롤에 나타납니다. `onAccept`와 `onClick`이 `false`나 글을 돌려주면 대화상자가 닫히지 않으며, 글은 메시지로 보입니다.
+
+```text
+function periodAccept(dialog) {
+  if (dialog.from > dialog.to) return "기간을 확인하십시오";
+}
+```
+
 | `kind` | |
 |---|---|
 | `label` | 글 |

@@ -197,6 +197,23 @@ To lay the dialog out yourself, place controls on the **Dialog** tab of lumiRepo
 
 Several dialogs are `<dialog name="..">` elements inside `<dialogs>`. They are shown one after another in that order; closing any of them gives the report up. A parameter is asked by one dialog only.
 
+Script functions can be tied to a dialog and its controls.
+
+| Property | Of | Called |
+|---|---|---|
+| `onShow` | `dialog` | before the dialog is shown |
+| `onAccept` | `dialog` | after OK, when the answers were read |
+| `onChange` | an input | when its answer changed |
+| `onClick` | `button` | when the button is pressed |
+
+The function takes one object: the parameters the dialog asks are its properties, and `sender` is the name of the control (or the dialog). A value written into a property is shown in its control. When `onAccept` or `onClick` returns `false` or a text, the dialog stays open, and the text is shown as a message.
+
+```text
+function periodAccept(dialog) {
+  if (dialog.from > dialog.to) return "Check the period";
+}
+```
+
 | `kind` | |
 |---|---|
 | `label` | A text |
