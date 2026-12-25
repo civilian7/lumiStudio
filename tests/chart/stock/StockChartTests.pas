@@ -74,6 +74,7 @@ type
     procedure TradesRiseAndFade;
     procedure TheDayAsOneBar;
     procedure OrdersBesideTheDaysBar;
+    procedure BarsThatStandOut;
     procedure DrawnWithTheMouse;
     procedure KeysAndSplitter;
     procedure ATickGrowsTheLastBar;
@@ -858,6 +859,51 @@ begin
 
   FScene.ClearCompares;
   AssertEquals('gone', 0, Length(FScene.Compares));
+end;
+
+procedure TStockChartTests.BarsThatStandOut;
+begin
+  FScene.ShowLast(60);
+  Draw;
+  var LTime := FScene.Shown[FScene.Shown.Count - 5].Time;
+  AssertFalse('none yet', FScene.HasHighlights(0));
+
+  // one that stays, one that blinks, one that goes after two seconds
+  FScene.AddHighlight(LTime, sheOutline, clRed, 1000);
+  FScene.AddHighlight(LTime, sheRing, clBlue, 1000, True);
+  FScene.AddHighlight(LTime + 1, sheMarker, clGreen, 1000, False, 2000, 'A');
+  AssertEquals('three', 3, Length(FScene.Highlights));
+  AssertTrue('some move', FScene.HighlightsMove);
+  AssertEquals('whole', 1, FScene.HighlightAlpha(0, 5000), 0.001);
+
+  // blinking: 0.7 at the start of a second, 1 a quarter in, 0.4 three quarters in
+  AssertEquals('start', 0.7, FScene.HighlightAlpha(1, 1000), 0.001);
+  AssertEquals('brightest', 1.0, FScene.HighlightAlpha(1, 1250), 0.001);
+  AssertEquals('dimmest', 0.4, FScene.HighlightAlpha(1, 1750), 0.001);
+
+  // fading over five seconds once its time is over
+  AssertEquals('still whole', 1, FScene.HighlightAlpha(2, 3000), 0.001);
+  AssertEquals('half gone', 0.5, FScene.HighlightAlpha(2, 5500), 0.001);
+  AssertTrue('there', FScene.HasHighlights(7900));
+  AssertEquals('three still', 3, Length(FScene.Highlights));
+  AssertTrue('swept', FScene.HasHighlights(8100));
+  AssertEquals('two left', 2, Length(FScene.Highlights));
+
+  // the same bar and way again takes the place of the first
+  FScene.AddHighlight(LTime, sheOutline, clGreen, 9000);
+  AssertEquals('still two', 2, Length(FScene.Highlights));
+  AssertTrue('the new colour', FScene.Highlights[0].Color = clGreen);
+
+  // drawing them does not fail, on a bar in sight or one that is not there
+  FScene.AddHighlight(19000101000000, sheFill, clRed, 9000);
+  FScene.OverAt := 9000;
+  Draw;
+
+  FScene.RemoveHighlights(LTime);
+  AssertEquals('one left', 1, Length(FScene.Highlights));
+  AssertFalse('nothing moves', FScene.HighlightsMove);
+  FScene.ClearHighlights;
+  AssertFalse('none', FScene.HasHighlights(9000));
 end;
 
 procedure TStockChartTests.OrdersBesideTheDaysBar;

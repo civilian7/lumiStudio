@@ -63,6 +63,25 @@ type
     FirstIndex, LastIndex: Integer;
   end;
 
+  /// <summary>봉을 눈에 띄게 하는 방법: 테두리, 채움, 봉 위의 동그란 표, 봉을 두른 고리.</summary>
+  TStockHighlightEffect = (sheOutline, sheFill, sheMarker, sheRing);
+
+  /// <summary>눈에 띄게 한 봉 하나 — 알림이나 신호가 난 봉 따위.</summary>
+  TStockHighlight = record
+    /// <summary>봉의 시각(yyyymmddhhnnss). 더 긴 기간으로 묶어 보면 그 시각이 든 봉이다.</summary>
+    Time: Int64;
+    Effect: TStockHighlightEffect;
+    /// <summary>깜박이는지(1초에 한 번). 아니면 그대로 있다.</summary>
+    Blinks: Boolean;
+    Color: TColor;
+    /// <summary>더한 때(ms, 부르는 쪽의 시계).</summary>
+    StartAt: Int64;
+    /// <summary>이만큼(ms) 지나면 5초에 걸쳐 흐려지다 없어진다. 0 이면 지울 때까지 있다.</summary>
+    DurationMs: Integer;
+    /// <summary>동그란 표 안의 글자. 비우면 ★.</summary>
+    Glyph: string;
+  end;
+
   /// <summary>호가 한 단계: 값과 그 값에 걸린 잔량.</summary>
   TStockBookLevel = record
     Price, Volume: Double;
@@ -160,6 +179,7 @@ type
     FTickEffects: TArray<TStockTickEffect>;
     FShowTodayBar: Boolean;
     FAsks, FBids: TStockBookLevels;
+    FHighlights: TArray<TStockHighlight>;
     FAskChange, FBidChange: Double;
     FTickEffectMs: Integer;
     FLastTickPrice: Double;
@@ -185,6 +205,7 @@ type
     function BarAt(AIndex: Integer): TStockBar;
     procedure PaintTodayBar(const ACanvas: TCanvasBase; const AMap: TStockMap);
     procedure PaintOrderBook(const ACanvas: TCanvasBase; const AMap: TStockMap);
+    procedure PaintHighlights(const ACanvas: TCanvasBase; const AMap: TStockMap; ANow: Int64);
     function HasOrderBook: Boolean;
     /// 합계 글자 묶음의 첫 줄 가운데와 줄 수. 그쪽 막대가 없으면 줄 수가 -1, 글자가 없으면 0.
     procedure BookLabelPlaces(const ABars: TArray<TStockBookBar>; out AAskAt: Single; out AAskLines: Integer;
@@ -233,6 +254,22 @@ type
     ///   값과 그 값이 처음 나온 시각을 적고, 앞 봉의 종가에서 지금 값까지는 진한 색으로 덧칠한다.</summary>
     /// <remarks>주의: 값축의 범위가 오늘의 고가와 저가를 담도록 넓어진다.</remarks>
     property ShowTodayBar: Boolean read FShowTodayBar write FShowTodayBar;
+    /// <summary>봉 하나를 눈에 띄게 한다. 같은 봉에 같은 방법이 이미 있으면 그것을 바꾸고 때도 다시 잡는다.</summary>
+    /// <param name="ADurationMs">이만큼 지나면 5초에 걸쳐 흐려지다 없어진다. 0 이면 지울 때까지.</param>
+    /// <param name="ANow">지금(ms). RenderOver 에 주는 OverAt 과 같은 시계여야 한다.</param>
+    /// <remarks>십자선과 같은 층(RenderOver)에 그린다. 한꺼번에 500개까지.</remarks>
+    procedure AddHighlight(ATime: Int64; AEffect: TStockHighlightEffect; AColor: TColor; ANow: Int64;
+      ABlinks: Boolean = False; ADurationMs: Integer = 0; const AGlyph: string = '');
+    /// <summary>그 봉의 것을 모두 지운다.</summary>
+    procedure RemoveHighlights(ATime: Int64);
+    procedure ClearHighlights;
+    /// <summary>눈에 띄게 한 봉이 남아 있는지. 다 흐려진 것은 치운다.</summary>
+    function HasHighlights(ANow: Int64): Boolean;
+    /// <summary>깜박이거나 흐려질 것이 있어 계속 다시 그려야 하는지.</summary>
+    function HighlightsMove: Boolean;
+    /// <summary>지금의 또렷함(0~1): 흐려지는 정도에 깜박임을 곱한 것. 번호가 없으면 0.</summary>
+    function HighlightAlpha(AIndex: Integer; ANow: Int64): Single;
+    property Highlights: TArray<TStockHighlight> read FHighlights;
     /// <summary>
     ///   호가 잔량을 넘긴다. 오늘의 봉(ShowTodayBar) 오른쪽에 단계마다 가로 막대로 그린다 — 파는 쪽은 내림 색, 사는 쪽은
     ///   오름 색. 막대의 위아래에는 쪽마다의 합계와 앞서 넘긴 것에서 달라진 양을, 왼쪽에는 두 합계의 비율을 그린다.
@@ -1926,6 +1963,16 @@ begin
     Exit;
   end;
 
+  if (Length(FPanes) > 0) and (Length(FHighlights) > 0) then
+  begin
+    ACanvas.PushClip(FPanes[0].Map.Plot);
+    try
+      PaintHighlights(ACanvas, FPanes[0].Map, FOverAt);
+    finally
+      ACanvas.PopClip;
+    end;
+  end;
+
   // 체결 효과: 떠오르며 흐려지는 수량
   var LPlaces := TickEffectPlaces(FOverAt);
   if (LPlaces <> nil) and (Length(FPanes) > 0) then
@@ -2448,6 +2495,178 @@ begin
 
   LPut(LToday.High, LToday.HighTime, LHighAt, FColors.UpColor);
   LPut(LToday.Low, LToday.LowTime, LLowAt, FColors.DownColor);
+end;
+
+const
+  { 눈에 띄게 한 봉이 흐려지는 데 걸리는 시간과 깜박임의 한 주기(ms) }
+  HIGHLIGHT_FADE = 5000;
+  HIGHLIGHT_BLINK = 1000;
+  MOST_HIGHLIGHTS = 500;
+
+procedure TStockScene.AddHighlight(ATime: Int64; AEffect: TStockHighlightEffect; AColor: TColor; ANow: Int64;
+  ABlinks: Boolean; ADurationMs: Integer; const AGlyph: string);
+begin
+  var LHighlight: TStockHighlight;
+  LHighlight.Time := ATime;
+  LHighlight.Effect := AEffect;
+  LHighlight.Blinks := ABlinks;
+  LHighlight.Color := AColor;
+  LHighlight.StartAt := ANow;
+  LHighlight.DurationMs := Max(ADurationMs, 0);
+  LHighlight.Glyph := Copy(Trim(AGlyph), 1, 2);
+  for var I := 0 to High(FHighlights) do
+  begin
+    if (FHighlights[I].Time = ATime) and (FHighlights[I].Effect = AEffect) then
+    begin
+      FHighlights[I] := LHighlight;
+      Exit;
+    end;
+  end;
+
+  if Length(FHighlights) < MOST_HIGHLIGHTS then
+  begin
+    FHighlights := FHighlights + [LHighlight];
+  end;
+end;
+
+procedure TStockScene.RemoveHighlights(ATime: Int64);
+begin
+  for var I := High(FHighlights) downto 0 do
+  begin
+    if FHighlights[I].Time = ATime then
+    begin
+      Delete(FHighlights, I, 1);
+    end;
+  end;
+end;
+
+procedure TStockScene.ClearHighlights;
+begin
+  FHighlights := nil;
+end;
+
+function TStockScene.HasHighlights(ANow: Int64): Boolean;
+begin
+  for var I := High(FHighlights) downto 0 do
+  begin
+    if (FHighlights[I].DurationMs > 0) and (ANow - FHighlights[I].StartAt > FHighlights[I].DurationMs + HIGHLIGHT_FADE) then
+    begin
+      Delete(FHighlights, I, 1);
+    end;
+  end;
+
+  Result := Length(FHighlights) > 0;
+end;
+
+function TStockScene.HighlightsMove: Boolean;
+begin
+  for var LHighlight in FHighlights do
+  begin
+    if LHighlight.Blinks or (LHighlight.DurationMs > 0) then
+    begin
+      Exit(True);
+    end;
+  end;
+
+  Result := False;
+end;
+
+function TStockScene.HighlightAlpha(AIndex: Integer; ANow: Int64): Single;
+begin
+  if (AIndex < 0) or (AIndex > High(FHighlights)) then
+  begin
+    Exit(0);
+  end;
+
+  var LHighlight := FHighlights[AIndex];
+  var LPassed := Max(0, ANow - LHighlight.StartAt);
+  Result := 1;
+  if (LHighlight.DurationMs > 0) and (LPassed > LHighlight.DurationMs) then
+  begin
+    Result := Max(0, 1 - (LPassed - LHighlight.DurationMs) / HIGHLIGHT_FADE);
+  end;
+
+  // 깜박임: 0.4 ~ 1.0
+  if LHighlight.Blinks then
+  begin
+    Result := Result * (0.4 + 0.3 * (1 + Sin(2 * Pi * (LPassed mod HIGHLIGHT_BLINK) / HIGHLIGHT_BLINK)));
+  end;
+end;
+
+procedure TStockScene.PaintHighlights(const ACanvas: TCanvasBase; const AMap: TStockMap; ANow: Int64);
+begin
+  for var I := 0 to High(FHighlights) do
+  begin
+    var LHighlight := FHighlights[I];
+    var LPoint := Default(TStockPoint);
+    LPoint.Time := LHighlight.Time;
+    var LIndex := Round(AMap.BarOf(LPoint));
+    if (LIndex < 0) or (LIndex >= FShown.Count) or (LIndex < Floor(FFirst)) or (LIndex > Ceil(FFirst + FVisible)) then
+    begin
+      Continue;
+    end;
+
+    var LAlpha := HighlightAlpha(I, ANow);
+    if LAlpha < 0.05 then
+    begin
+      Continue;
+    end;
+
+    var LBar := BarAt(LIndex);
+    var LX := Round(AMap.X(LIndex));
+    var LWidth := Max(Round(AMap.Pitch * 0.7), 3);
+    var LLeft := LX - LWidth div 2;
+    var LTop := Round(AMap.Y(LBar.High));
+    var LBottom := Round(AMap.Y(LBar.Low));
+    var LInk := Ink(LHighlight.Color);
+    case LHighlight.Effect of
+      sheOutline:
+        begin
+          var LBox := TRectF.Create(LLeft - 3, LTop - 5, LLeft + LWidth + 3, LBottom + 5);
+          ACanvas.FillRect(LBox, LInk.WithAlphaF(LAlpha * 0.18));
+          ACanvas.StrokeRect(LBox, LInk.WithAlphaF(LAlpha), 3);
+        end;
+      sheFill:
+        begin
+          var LBox := TRectF.Create(LLeft - 2, LTop - 4, LLeft + LWidth + 2, LBottom + 4);
+          ACanvas.FillRect(LBox, LInk.WithAlphaF(LAlpha * 0.55));
+          ACanvas.StrokeRect(LBox, LInk.WithAlphaF(LAlpha), 1.5);
+        end;
+      sheRing:
+        begin
+          // 깜박이면 고리도 숨을 쉰다
+          var LBeat: Single := if LHighlight.Blinks then
+            0.4 + 0.3 * (1 + Sin(2 * Pi * (Max(0, ANow - LHighlight.StartAt) mod HIGHLIGHT_BLINK) / HIGHLIGHT_BLINK)) else 1;
+          var LRadius := Round(LWidth * 1.5 + LBeat * 12);
+          var LMiddle := (LTop + LBottom) / 2;
+          ACanvas.BeginPath;
+          for var K := 0 to 24 do
+          begin
+            var LAngle := K / 24 * 2 * Pi;
+            if K = 0 then
+            begin
+              ACanvas.MoveTo(LX + Cos(LAngle) * LRadius, LMiddle + Sin(LAngle) * LRadius);
+            end
+            else
+            begin
+              ACanvas.LineTo(LX + Cos(LAngle) * LRadius, LMiddle + Sin(LAngle) * LRadius);
+            end;
+          end;
+
+          ACanvas.StrokePath(LInk.WithAlphaF(LAlpha * 0.8), 5);
+          ACanvas.StrokeRect(TRectF.Create(LLeft - 2, LTop - 4, LLeft + LWidth + 2, LBottom + 4), LInk.WithAlphaF(LAlpha), 2);
+        end;
+      sheMarker:
+        begin
+          var LAt := LTop - 16;
+          ACanvas.FillCircle(LX, LAt, 11, LInk.WithAlphaF(LAlpha * 0.9));
+          ACanvas.SetFont(FColors.FontName, FFontSize + 2, True);
+          var LGlyph := if LHighlight.Glyph = '' then '★' else LHighlight.Glyph;
+          var LSize := ACanvas.MeasureText(LGlyph);
+          ACanvas.DrawText(LGlyph, LX - LSize.Width / 2, LAt - LSize.Height / 2, TColorArgb.White.WithAlphaF(LAlpha));
+        end;
+    end;
+  end;
 end;
 
 procedure TStockScene.NoteTick(APrice, AVolume: Double; ANow: Int64);
