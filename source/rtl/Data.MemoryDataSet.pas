@@ -415,7 +415,8 @@ type
   /// </summary>
   TSortCell = record
     IsNull: Boolean;
-    Num: Double;         // tcInteger/tcFloat/tcCurrency/tcDateTime/tcBoolean(Ord) 공용 수치 표현
+    Num: Double;         // tcFloat/tcDateTime
+    Whole: Int64;        // tcInteger·tcBoolean(Ord) 값, tcCurrency 의 내부 표현, tcFloat 의 금액 — Double 이면 큰 수가 틀어진다
     NumValid: Boolean;   // False 면 RawValue 로 VariantFallbackCompare 폴백(원본 예외 시맨틱과 동형)
     Str: string;          // tcString/tcMemo 원본, tcBcd 파싱 실패 시 폴백 비교용
     Bcd: TBcd;
@@ -577,6 +578,8 @@ type
     FRangeStart: TArray<Variant>;              // FSortKeys 와 같은 순서의 시작 경계(비었거나 Null=무제한)
     FRangeEnd: TArray<Variant>;                 // FSortKeys 와 같은 순서의 끝 경계(비었거나 Null=무제한)
     FFilterRowIdx: Integer;                    // 필터 평가 중인 raw 행 인덱스 (-1 = 평가 아님)
+    FFilterBuffer: TRecordBuffer;              // 필터 평가 중인 행의 계산 필드 — OnFilterRecord 가 처음 읽을 때 만든다
+    FFilterBufferRow: Integer;                 // FFilterBuffer 에 든 행(-1 = 없음)
     FLogChanges: Boolean;                      // False 면 상태/스냅샷/저널 추적 완전 중단
     FJournal: TList<TChangeEntry>;           // 순서 있는 변경 저널 — Undo/SavePoint 전용(Task 5)
     FNextSeq: Int64;                           // FJournal 엔트리 Seq 발급 카운터(단조 증가)
@@ -604,6 +607,17 @@ type
     FDataLock: TCriticalSection;
     FThreadSafe: Boolean;                      // 로컬 저장값 — 원본만 유효. 클론은 GetThreadSafe/SetThreadSafe 가 FMaster 로 라우팅.
 
+    // raw 행이 지금 보기의 몇 번째인지(-1 = 보기에 없음)
+    function  FindVisible(ARawRowIdx: Int64): Integer;
+    // 화면이 서 있는 행의 raw 인덱스(-1 = 없음). 주의: 보기가 비면 버퍼에는 앞서 보이던 행이 남아 있다.
+    function  ActiveRawRow: Int64;
+    // 계산 필드를 읽고 쓸 버퍼 — 계산 중이면 계산 중인 행, 필터 평가 중이면 그 행, 그 밖에는 현재 행
+    function  CalcFieldBuffer: TRecBuf;
+    // 추적 상태에 맞게 행을 지운 것으로 표시한다 — InternalDelete 와 RevertCurrentRecord 공용
+    procedure MarkRowDeleted(ARawRowIdx: Integer);
+    // 행에 든 자동 증가 값보다 다음 번호가 커지게 한다 — 준 번호를 다시 주지 않도록
+    procedure AdvanceAutoIncPast(const ARow: TMemoryRow);
+    procedure AdvanceAutoIncPastValue(AValue: Int64);
     function  FindFieldIndex(const AName: string): Integer;
     // TField → 스키마 인덱스. Field.Index(Fields 컬렉션 위치)는 persistent field 순서/부분추가 시
     //   스키마 순서와 어긋나므로, 물리 레코드 순번(FieldNo-1)을 우선 사용하고 없으면 이름으로 해석한다.
@@ -853,6 +867,9 @@ type
     function GetFieldCurrency(Field: TField; out Value: Currency): Boolean; override;
     function SetFieldCurrency(Field: TField; const Value: Currency): Boolean; override;
 
+    // raw 행으로 커서를 옮긴다. 보기에 없으면 옮기지 않고 False.
+    function GotoRawRow(ARawRowIdx: Integer): Boolean;
+
     // 현재 표시(visible) 커서 위치의 raw 인덱스. BOF/EOF 등 유효한 행이 없으면 -1.
     //   자손(TQuery.RefreshRecord)이 SetRowValues 대상 행을 특정할 때 사용.
     function CurrentRawRowIdx: Integer;
@@ -954,7 +971,7 @@ type
     /// <summary>북마크 두 개의 앞뒤 순서를 비교합니다(<c>TDataSet</c> 계약).</summary>
     /// <returns>Bookmark1 이 앞이면 음수, 같으면 0, 뒤면 양수.</returns>
     function CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Integer; override;
-    /// <summary>북마크가 아직 유효한지(그 행이 지워지지 않았는지).</summary>
+    /// <summary>북마크의 행으로 갈 수 있는지 — 지워졌거나 필터·범위·마스터에 걸려 보이지 않는 행이면 False.</summary>
     function BookmarkValid(Bookmark: TBookmark): Boolean; override;
     /// <summary>현재 레코드의 필드 값을 버퍼로 읽습니다(<c>TDataSet</c> 계약).</summary>
     /// <returns>값이 NULL 이 아니면 True.</returns>
@@ -3039,6 +3056,149 @@ begin
 end;
 {$ENDREGION}
 
+// 두 수를 값 그대로 견준다 — Int64·금액을 Double 로 바꾸면 큰 수가 틀어진다. 글자로 온 수도 받는다.
+function CompareNumbers(const ALeft, ARight: Variant): Integer;
+type
+  TNumberKind = (nkWhole, nkAmount, nkFloat, nkOther);
+
+  function Read(const AValue: Variant; out AWhole: Int64; out AAmount: Currency; out AFloat: Double): TNumberKind;
+  begin
+    AWhole := 0;
+    AAmount := 0;
+    AFloat := 0;
+    case VarType(AValue) of
+      varSmallint, varInteger, varShortInt, varByte, varWord, varLongWord, varInt64, varBoolean:
+        begin
+          AWhole := if VarType(AValue) = varBoolean then Int64(Ord(Boolean(AValue))) else Int64(AValue);
+          Exit(nkWhole);
+        end;
+      varCurrency:
+        begin
+          AAmount := TVarData(AValue).VCurrency;
+          Exit(nkAmount);
+        end;
+      varSingle, varDouble, varDate:
+        begin
+          AFloat := Double(VarAsType(AValue, varDouble));
+          Exit(nkFloat);
+        end;
+    end;
+
+    if VarIsStr(AValue) then
+    begin
+      var LText := Trim(VarToStr(AValue));
+      if TryStrToInt64(LText, AWhole) then
+      begin
+        Exit(nkWhole);
+      end;
+
+      // 금액으로 옮겨도 같은 수일 때만 — 소수 다섯째 자리는 반올림된다.
+      if TryStrToCurr(LText, AAmount) and TryStrToFloat(LText, AFloat) and (CurrToFloat(AAmount) = AFloat) then
+      begin
+        Exit(nkAmount);
+      end;
+
+      AFloat := Double(VarAsType(AValue, varDouble));
+      Exit(nkFloat);
+    end;
+
+    Result := nkOther;   // UInt64·십진수(BCD)
+  end;
+
+  function CompareWholeAmount(AWhole: Int64; const AAmount: Currency): Integer;
+  begin
+    if AWhole > High(Int64) div 10000 then
+    begin
+      Exit(1);
+    end;
+
+    if AWhole < Low(Int64) div 10000 then
+    begin
+      Exit(-1);
+    end;
+
+    Result := CompareValue(AWhole * 10000, PInt64(@AAmount)^);
+  end;
+
+  function CompareWholeFloat(AWhole: Int64; const AFloat: Double): Integer;
+  begin
+    if AFloat >= 9223372036854775808.0 then
+    begin
+      Exit(-1);
+    end;
+
+    if AFloat < -9223372036854775808.0 then
+    begin
+      Exit(1);
+    end;
+
+    var LPart: Int64 := Trunc(AFloat);
+    Result := CompareValue(AWhole, LPart);
+    if Result = 0 then
+    begin
+      Result := CompareValue(0, Double(Frac(AFloat)));
+    end;
+  end;
+
+  // 10.1 같은 실수는 금액 10.1 과 같은 값으로 본다. 큰 금액은 실수가 가리키는 금액 하나하고만 같다.
+  function CompareAmountFloat(const AAmount: Currency; const AFloat: Double): Integer;
+  begin
+    if Abs(AFloat) < 922337203685477.0 then
+    begin
+      var LNear := FloatToCurr(AFloat);
+      Result := CompareValue(PInt64(@AAmount)^, PInt64(@LNear)^);
+      if Result <> 0 then
+      begin
+        Exit;
+      end;
+    end;
+
+    Result := CompareValue(CurrToFloat(AAmount), AFloat);
+  end;
+
+var
+  LLeftWhole, LRightWhole: Int64;
+  LLeftAmount, LRightAmount: Currency;
+  LLeftFloat, LRightFloat: Double;
+begin
+  var LLeft := Read(ALeft, LLeftWhole, LLeftAmount, LLeftFloat);
+  var LRight := Read(ARight, LRightWhole, LRightAmount, LRightFloat);
+  if (LLeft = nkOther) or (LRight = nkOther) then
+  begin
+    Exit(BcdCompare(VarToBcd(ALeft), VarToBcd(ARight)));
+  end;
+
+  case LLeft of
+    nkWhole:
+      case LRight of
+        nkWhole:
+          Result := CompareValue(LLeftWhole, LRightWhole);
+        nkAmount:
+          Result := CompareWholeAmount(LLeftWhole, LRightAmount);
+      else
+        Result := CompareWholeFloat(LLeftWhole, LRightFloat);
+      end;
+    nkAmount:
+      case LRight of
+        nkWhole:
+          Result := -CompareWholeAmount(LRightWhole, LLeftAmount);
+        nkAmount:
+          Result := CompareValue(PInt64(@LLeftAmount)^, PInt64(@LRightAmount)^);
+      else
+        Result := CompareAmountFloat(LLeftAmount, LRightFloat);
+      end;
+  else
+    case LRight of
+      nkWhole:
+        Result := -CompareWholeFloat(LRightWhole, LLeftFloat);
+      nkAmount:
+        Result := -CompareAmountFloat(LRightAmount, LLeftFloat);
+    else
+      Result := CompareValue(LLeftFloat, LRightFloat);
+    end;
+  end;
+end;
+
 // 필터 식 식별자 구성 문자 (bare 필드명·키워드). 한글 등 비ASCII 허용.
 function IsFilterIdentChar(ACh: Char): Boolean;
 begin
@@ -3238,7 +3398,7 @@ function TFilterExpr.CompileEval(ANode: TDataSetFilterNode): TFilterEvalFn;
       end;
     end;
 
-    // tcInteger/tcFloat/tcCurrency/tcDateTime 공용 — CompareValue 수치비교(Double), 원본과 완전히
+    // tcFloat/tcDateTime 공용 — CompareValue 수치비교(Double), 원본과 완전히
     //   동일한 반올림 허용치 의미를 재사용한다. AGetCell 은 typed 게터(GetInt/GetFloat/GetCurrency)
     //   1개만 감싸는 얇은 클로저(행당 간접호출 1회 추가, 대신 타입 case·try/except 는 완전히 제거).
     function CompileDoubleFamily(const AGetCell: TFunc<TColumnStore, Integer, Double>;
@@ -3316,6 +3476,107 @@ function TFilterExpr.CompileEval(ANode: TDataSetFilterNode): TFilterEvalFn;
               (CompareValue(LGetCell(AStore, ARowIdx), LLit) >= 0);
           end;
       end;
+    end;
+
+    // tcInteger/tcCurrency — 값 그대로(Int64, 금액) 견준다. 리터럴이 같은 단위의 정수로 떨어지면 정수끼리,
+    //   아니면(소수·글자) CompareNumbers 로.
+    function CompileNumberCompare(const ALiteral: Variant): TFilterEvalFn;
+    var
+      LFieldIdx2: Integer;
+      LOp2: TFilterCompareOp;
+      LIsAmount: Boolean;
+      LWhole: Boolean;
+      LLit: Int64;
+      LLitValue: Variant;
+    begin
+      LFieldIdx2 := LFieldIdx;
+      LOp2 := LOp;
+      LIsAmount := LTypeClass = tcCurrency;
+      LLitValue := ALiteral;
+      LLit := 0;
+      LWhole := VarType(ALiteral) in [varSmallint, varInteger, varShortInt, varByte, varWord, varLongWord, varInt64];
+      if LWhole then
+      begin
+        LLit := ALiteral;
+        if LIsAmount then
+        begin
+          LWhole := (LLit <= High(Int64) div 10000) and (LLit >= Low(Int64) div 10000);
+          if LWhole then
+          begin
+            LLit := LLit * 10000;
+          end;
+        end;
+      end
+      else
+      if LIsAmount and (VarType(ALiteral) = varCurrency) then
+      begin
+        LWhole := True;
+        LLit := PInt64(@TVarData(ALiteral).VCurrency)^;
+      end
+      else
+      begin
+        // 수로 읽히지 않는 리터럴 — 맞는 행이 없다.
+        try
+          CompareNumbers(0, ALiteral);
+        except
+          on E: Exception do
+          begin
+            if not ((E is EVariantError) or (E is EConvertError)) then
+            begin
+              raise;
+            end;
+
+            Result :=
+              function(AStore: TColumnStore; ARowIdx: Integer): Boolean
+              begin
+                Result := False;
+              end;
+            Exit;
+          end;
+        end;
+      end;
+
+      Result :=
+        function(AStore: TColumnStore; ARowIdx: Integer): Boolean
+        var
+          LCmp: Integer;
+          LCell: Int64;
+          LAmount: Currency;
+        begin
+          if (LFieldIdx2 < 0) or (LFieldIdx2 >= AStore.ColumnCount) or AStore.IsNull(ARowIdx, LFieldIdx2) then
+          begin
+            Exit(False);
+          end;
+
+          if LWhole then
+          begin
+            if LIsAmount then
+            begin
+              LAmount := AStore.GetCurrency(ARowIdx, LFieldIdx2);
+              LCell := PInt64(@LAmount)^;
+            end
+            else
+            begin
+              LCell := AStore.GetInt(ARowIdx, LFieldIdx2);
+            end;
+
+            LCmp := CompareValue(LCell, LLit);
+          end
+          else
+          begin
+            LCmp := CompareNumbers(AStore.GetCellVariant(ARowIdx, LFieldIdx2), LLitValue);
+          end;
+
+          case LOp2 of
+            fcEq: Result := LCmp = 0;
+            fcNe: Result := LCmp <> 0;
+            fcLt: Result := LCmp < 0;
+            fcLe: Result := LCmp <= 0;
+            fcGt: Result := LCmp > 0;
+          else
+            Result := LCmp >= 0;   // fcGe
+          end;
+        end;
     end;
 
     // tcBoolean — Ord 차분 비교(원본 EvalCompare 와 동형).
@@ -3580,22 +3841,8 @@ function TFilterExpr.CompileEval(ANode: TDataSetFilterNode): TFilterEvalFn;
     end;
 
     case LTypeClass of
-      tcInteger:
-        begin
-          try
-            LLitDouble := Double(VarAsType(ANode.Literal, varDouble));
-            LLitDoubleValid := True;
-          except
-            on EVariantError do LLitDoubleValid := False;
-            on EConvertError do LLitDoubleValid := False;
-          end;
-
-          Result := CompileDoubleFamily(
-            function(AStore: TColumnStore; ARowIdx: Integer): Double
-            begin
-              Result := Double(AStore.GetInt(ARowIdx, LFieldIdx));
-            end, LLitDouble, LLitDoubleValid);
-        end;
+      tcInteger, tcCurrency:
+        Result := CompileNumberCompare(ANode.Literal);
       tcFloat:
         begin
           try
@@ -3610,22 +3857,6 @@ function TFilterExpr.CompileEval(ANode: TDataSetFilterNode): TFilterEvalFn;
             function(AStore: TColumnStore; ARowIdx: Integer): Double
             begin
               Result := AStore.GetFloat(ARowIdx, LFieldIdx);
-            end, LLitDouble, LLitDoubleValid);
-        end;
-      tcCurrency:
-        begin
-          try
-            LLitDouble := Double(VarAsType(ANode.Literal, varDouble));
-            LLitDoubleValid := True;
-          except
-            on EVariantError do LLitDoubleValid := False;
-            on EConvertError do LLitDoubleValid := False;
-          end;
-
-          Result := CompileDoubleFamily(
-            function(AStore: TColumnStore; ARowIdx: Integer): Double
-            begin
-              Result := Double(AStore.GetCurrency(ARowIdx, LFieldIdx));
             end, LLitDouble, LLitDoubleValid);
         end;
       tcDateTime:
@@ -3923,7 +4154,16 @@ begin
         var LNum := Copy(FText, LStart, FPos - LStart);
         if LHasDot then
         begin
-          FTokValue := StrToFloat(LNum, TFormatSettings.Invariant);
+          // 소수 넷째 자리까지는 금액으로 — Double 로 읽으면 큰 금액이 틀어진다.
+          var LAmount: Currency;
+          if (Length(LNum) - Pos('.', LNum) <= 4) and TryStrToCurr(LNum, LAmount, TFormatSettings.Invariant) then
+          begin
+            FTokValue := LAmount;
+          end
+          else
+          begin
+            FTokValue := StrToFloat(LNum, TFormatSettings.Invariant);
+          end;
         end
         else
         begin
@@ -4414,6 +4654,7 @@ begin
   FCanModify := True;
   FEditActive := False;
   FFilterRowIdx := -1;
+  FFilterBufferRow := -1;
   FLogChanges := True;
   FJournal := TList<TChangeEntry>.Create;
   FNextSeq := 1;
@@ -4851,13 +5092,17 @@ begin
   end;
 
   LRawIdx := PInt64(@Bookmark[0])^;
-  for var I := 0 to FVisible.Count - 1 do
-    if FVisible[I] = LRawIdx then
-    begin
-      FCurrentRecord := I;
-      Exit;
-    end;
-  FCurrentRecord := -1;
+  FCurrentRecord := FindVisible(LRawIdx);
+end;
+
+function TCustomMemoryDataSet.FindVisible(ARawRowIdx: Int64): Integer;
+begin
+  if (ARawRowIdx < 0) or (ARawRowIdx >= FStore.RowCount) then
+  begin
+    Exit(-1);
+  end;
+
+  Result := FVisible.IndexOf(Integer(ARawRowIdx));
 end;
 
 procedure TCustomMemoryDataSet.InternalSetToRecord(Buffer: TRecBuf);
@@ -4867,13 +5112,7 @@ var
 begin
   LP := PRecBufLayout(Pointer(Buffer));
   LRawIdx := LP.Info.Bookmark;
-  for var I := 0 to FVisible.Count - 1 do
-    if FVisible[I] = LRawIdx then
-    begin
-      FCurrentRecord := I;
-      Exit;
-    end;
-  FCurrentRecord := -1;
+  FCurrentRecord := FindVisible(LRawIdx);
 end;
 
 procedure TCustomMemoryDataSet.InternalHandleException;
@@ -4960,7 +5199,7 @@ begin
   end;
 
   V := PInt64(@Bookmark[0])^;
-  Result := (V >= 0) and (V < FStore.RowCount);
+  Result := FCursorOpen and (FindVisible(V) >= 0);
 end;
 
 {$ENDREGION}
@@ -4997,12 +5236,19 @@ begin
   //   prefetch(GetNextRecord 가 아직 FActiveRecord 로 승격하지 않은 버퍼)에서 계산되는
   //   OnCalcFields 핸들러가 일반 데이터 필드(Amt 등)를 읽으면 ActiveBuffer 는 여전히 이전
   //   행을 가리키므로, 반드시 CalcBuffer 기준으로 읽어야 한다(FireDAC GetActiveRecBuf 참조).
-  //   주의: 파리티 갭(후속): 여기서는 항상 FStore(커밋된 값)를 읽는다 — dsEdit 중 편집값(FEditRow)이나
-  //   dsInsert 중 신규 행 값은 State 가 dsCalcFields 로 바뀌는 시점(CalculateFields 호출 경로)에는
-  //   반영되지 않는다. 즉 OnCalcFields 안에서 "지금 편집 중인 값"을 읽고 싶어도 항상 마지막 Post
-  //   시점의 값만 보인다.
   if State = dsCalcFields then
   begin
+    // 편집 중인 행의 계산이면 아직 저장하지 않은 값을 읽는다.
+    if FEditActive and (Pointer(CalcBuffer) = Pointer(ActiveBuffer)) then
+    begin
+      if (AFieldIdx >= 0) and (AFieldIdx < Length(FEditRow)) then
+      begin
+        Exit(FEditRow[AFieldIdx]);
+      end;
+
+      Exit(Null);
+    end;
+
     LRawIdx := PRecBufLayout(Pointer(CalcBuffer)).RawRowIdx;
     if (LRawIdx < 0) or (LRawIdx >= FStore.RowCount) then
     begin
@@ -5018,7 +5264,7 @@ begin
   end;
 
   // ActiveBuffer 의 raw idx → FStore
-  LRawIdx := PRecBufLayout(Pointer(ActiveBuffer)).RawRowIdx;
+  LRawIdx := ActiveRawRow;
   if (LRawIdx < 0) or (LRawIdx >= FStore.RowCount) then
   begin
     Exit(Null);
@@ -5030,6 +5276,43 @@ begin
   end;
 
   Result := FStore.GetCellVariant(LRawIdx, AFieldIdx);
+end;
+
+function TCustomMemoryDataSet.ActiveRawRow: Int64;
+begin
+  if FVisible.Count = 0 then
+  begin
+    Exit(-1);
+  end;
+
+  Result := PRecBufLayout(Pointer(ActiveBuffer)).RawRowIdx;
+end;
+
+function TCustomMemoryDataSet.CalcFieldBuffer: TRecBuf;
+begin
+  if State = dsCalcFields then
+  begin
+    Exit(TRecBuf(CalcBuffer));
+  end;
+
+  if FFilterRowIdx < 0 then
+  begin
+    Exit(TRecBuf(ActiveBuffer));
+  end;
+
+  if FFilterBuffer = nil then
+  begin
+    FFilterBuffer := AllocRecordBuffer;
+  end;
+
+  if FFilterBufferRow <> FFilterRowIdx then
+  begin
+    PRecBufLayout(Pointer(FFilterBuffer)).RawRowIdx := FFilterRowIdx;
+    FFilterBufferRow := FFilterRowIdx;
+    GetCalcFields(TRecBuf(FFilterBuffer));
+  end;
+
+  Result := TRecBuf(FFilterBuffer);
 end;
 
 function TCustomMemoryDataSet.GetFieldData(Field: TField;
@@ -5046,12 +5329,12 @@ begin
   //   가 calc 영역 기준 상대 오프셋으로 부여한다.
   if Field.FieldKind in [fkCalculated, fkLookup, fkInternalCalc] then
   begin
-    var LBuf: TRecBuf;
-    if State = dsCalcFields then
-      LBuf := TRecBuf(CalcBuffer)
-    else
-      LBuf := TRecBuf(ActiveBuffer);
+    if (State = dsBrowse) and (FVisible.Count = 0) then
+    begin
+      Exit(False);
+    end;
 
+    var LBuf := CalcFieldBuffer;
     var LOfs := CRecBufSize + Field.Offset;
     Result := PByte(LBuf)[LOfs] <> 0;
     if (not Result) or (Buffer = nil) then
@@ -5076,7 +5359,7 @@ begin
   //   저장소가 아닌 Variant 버퍼를 참조하므로 대상이 아니다 — 기존 Variant 경로로 폴백한다.
   if (FFilterRowIdx < 0) and not (FEditActive and (State in [dsEdit, dsInsert])) and (State <> dsCalcFields) then
   begin
-    var LRawIdx: Int64 := PRecBufLayout(Pointer(ActiveBuffer)).RawRowIdx;
+    var LRawIdx := ActiveRawRow;
     if (LRawIdx >= 0) and (LRawIdx < FStore.RowCount) then
     begin
       Result := not FStore.IsNull(LRawIdx, LIdx);
@@ -5389,12 +5672,7 @@ begin
   //   또는 TField.CalcLookupValue(Lookup 필드)가 dsCalcFields 상태에서 호출한다.
   if Field.FieldKind in [fkCalculated, fkLookup, fkInternalCalc] then
   begin
-    var LBuf: TRecBuf;
-    if State = dsCalcFields then
-      LBuf := TRecBuf(CalcBuffer)
-    else
-      LBuf := TRecBuf(ActiveBuffer);
-
+    var LBuf := CalcFieldBuffer;
     var LOfs := CRecBufSize + Field.Offset;
     if Buffer = nil then
     begin
@@ -5560,7 +5838,7 @@ begin
   // GetFieldData 의 핫패스와 같은 조건
   if (FFilterRowIdx < 0) and not (FEditActive and (State in [dsEdit, dsInsert])) and (State <> dsCalcFields) then
   begin
-    var LRawIdx: Int64 := PRecBufLayout(Pointer(ActiveBuffer)).RawRowIdx;
+    var LRawIdx := ActiveRawRow;
     if (LRawIdx >= 0) and (LRawIdx < FStore.RowCount) then
     begin
       if FStore.IsNull(LRawIdx, LIdx) then
@@ -5774,6 +6052,17 @@ begin
     end;
 
     FEditActive := True;
+
+    // 디테일의 새 행은 마스터 키를 갖고 시작한다 — 델파이처럼 OnNewRecord 앞이라, 처리기가 준 값이 남는다.
+    if FMasterFilterActive then
+    begin
+      for var K := 0 to High(FMasterFieldIdx) do
+      begin
+        FEditRow[FMasterFieldIdx[K]] := FMasterValues[K];
+      end;
+
+      GetCalcFields(TRecBuf(ActiveBuffer));
+    end;
   end;
 
   inherited;
@@ -5790,6 +6079,8 @@ var
   LRawIdx: Integer;
   LCopy: TMemoryRow;
 begin
+  inherited;   // Required 필드가 비었으면 여기서 멈춘다
+
   LockData;
   try
     case State of
@@ -5812,6 +6103,13 @@ begin
             FRowStatus.Add(susUnmodified);
           end;
           RebuildVisibleAfterAppend(FStore.RowCount - 1);
+
+          // 넣은 행에 선다 — 필터 등으로 보이지 않으면 있던 자리에 둔다.
+          var LNewPlace := FindVisible(FStore.RowCount - 1);
+          if LNewPlace >= 0 then
+          begin
+            FCurrentRecord := LNewPlace;
+          end;
         end;
       dsEdit:
         begin
@@ -5829,6 +6127,7 @@ begin
           // 엔진 반영 직전 write-through 훅 — 실패 시 예외가 전파되어 수정이 중단된다.
           var LOldRow := FStore.ExtractRow(LRawIdx);
           DoImmediateFlush(ckModify, LRawIdx, LOldRow, LCopy);
+          AdvanceAutoIncPast(LCopy);
 
           if FLogChanges then
           begin
@@ -5994,21 +6293,7 @@ begin
       Exit;
     end;
 
-    JournalAppend(ckDelete, LRawIdx, FRowStatus[LRawIdx], FStore.ExtractRow(LRawIdx));
-
-    if FRowStatus[LRawIdx] = susInserted then
-    begin
-      // 갓 삽입한 행을 다시 삭제 = insert→delete phantom. susDeleted 로 마킹하되 원본 스냅샷은
-      //   없으므로(FOriginal 미보유) IsCountedChange 가 델타/ChangeCount 에서 완전 제외한다.
-      //   (susDeleted 로 두면 MergeChangeLog/CancelUpdates 가 물리 제거로 안전하게 정리한다.)
-      FRowStatus[LRawIdx] := susDeleted;
-      FOriginal.Remove(LRawIdx);
-    end
-    else
-    begin
-      SnapshotOriginalIfFirst(LRawIdx);
-      FRowStatus[LRawIdx] := susDeleted;
-    end;
+    MarkRowDeleted(LRawIdx);
 
     if susDeleted in FStatusFilter then
     begin
@@ -6030,6 +6315,25 @@ begin
   finally
     UnlockData;
   end;
+end;
+
+procedure TCustomMemoryDataSet.MarkRowDeleted(ARawRowIdx: Integer);
+begin
+  JournalAppend(ckDelete, ARawRowIdx, FRowStatus[ARawRowIdx], FStore.ExtractRow(ARawRowIdx));
+
+  if FRowStatus[ARawRowIdx] = susInserted then
+  begin
+    // 갓 삽입한 행을 다시 삭제 = insert→delete phantom. susDeleted 로 마킹하되 원본 스냅샷은
+    //   없으므로(FOriginal 미보유) IsCountedChange 가 델타/ChangeCount 에서 완전 제외한다.
+    //   (susDeleted 로 두면 MergeChangeLog/CancelUpdates 가 물리 제거로 안전하게 정리한다.)
+    FOriginal.Remove(ARawRowIdx);
+  end
+  else
+  begin
+    SnapshotOriginalIfFirst(ARawRowIdx);
+  end;
+
+  FRowStatus[ARawRowIdx] := susDeleted;
 end;
 
 function TCustomMemoryDataSet.IsCountedChange(ARawRowIdx: Integer): Boolean;
@@ -6074,7 +6378,8 @@ begin
   var LCount := 0;                  // non-null 개수
   var LAll := ARawIndices.Count;    // 대상 행 수(NULL 포함)
   var LSum: Double := 0;
-  var LRawSum: Int64 := 0;             // tcCurrency 의 합 — Currency 내부 표현
+  var LRawSum: Int64 := 0;             // tcInteger 의 합, tcCurrency 의 합(내부 표현)
+  var LBcdSum := NullBcd;              // tcBcd 의 합
   var LRawSumOverflow := False;
   var LMin: Variant := Null;
   var LMax: Variant := Null;
@@ -6105,7 +6410,7 @@ begin
           var LBcdOk := TryStrToBcd(LStr, LBcdVal, TFormatSettings.Invariant);
           if (AKind in [akSum, akAvg]) and LBcdOk then
           begin
-            LSum := LSum + BcdToDouble(LBcdVal);
+            BcdAdd(LBcdSum, LBcdVal, LBcdSum);
           end;
 
           if VarIsNull(LMin) then
@@ -6168,12 +6473,24 @@ begin
           if VarIsNull(LMax) or (LAmount > TVarData(LMax).VCurrency) then
             LMax := LAmount;
         end;
-      tcInteger, tcFloat, tcDateTime, tcBoolean:
+      tcInteger:
+        begin
+          var LWhole := FStore.GetInt(LRawIdx, AFieldIdx);
+          LSum := LSum + LWhole;
+          if (LWhole > 0) and (LRawSum > High(Int64) - LWhole) or (LWhole < 0) and (LRawSum < Low(Int64) - LWhole) then
+            LRawSumOverflow := True;
+          if not LRawSumOverflow then
+            LRawSum := LRawSum + LWhole;
+
+          if VarIsNull(LMin) or (LWhole < Int64(LMin)) then
+            LMin := LWhole;
+          if VarIsNull(LMax) or (LWhole > Int64(LMax)) then
+            LMax := LWhole;
+        end;
+      tcFloat, tcDateTime, tcBoolean:
         begin
           var LNum: Double;
           case LTypeClass of
-            tcInteger:
-              LNum := FStore.GetInt(LRawIdx, AFieldIdx);
             tcFloat, tcDateTime:
               LNum := FStore.GetFloat(LRawIdx, AFieldIdx);
           else
@@ -6189,8 +6506,6 @@ begin
           begin
             LMinNum := LNum;
             case LTypeClass of
-              tcInteger:
-                LMin := FStore.GetInt(LRawIdx, AFieldIdx);
               tcFloat:
                 LMin := FStore.GetFloat(LRawIdx, AFieldIdx);
               tcDateTime:
@@ -6204,8 +6519,6 @@ begin
           begin
             LMaxNum := LNum;
             case LTypeClass of
-              tcInteger:
-                LMax := FStore.GetInt(LRawIdx, AFieldIdx);
               tcFloat:
                 LMax := FStore.GetFloat(LRawIdx, AFieldIdx);
               tcDateTime:
@@ -6230,10 +6543,22 @@ begin
         else
         begin
           // 필드 타입에 맞춰 반환 타입을 보존한다 — 정수 필드는 Int64(반올림 오차 없음),
-          //   Currency 필드는 Currency, 그 외는 Double.
+          //   Currency 필드는 Currency, 십진수(ftFmtBcd) 필드는 합이 금액에 담기면 Currency 아니면 십진수,
+          //   그 외는 Double.
           case LTypeClass of
             tcInteger:
-              Result := Round(LSum);
+              if LRawSumOverflow then
+                Result := Round(LSum)   // Int64 범위를 넘은 합 — 변환 예외
+              else
+                Result := LRawSum;
+            tcBcd:
+              begin
+                var LAmount: Currency;
+                if BcdToCurr(LBcdSum, LAmount) and (BcdCompare(CurrToBcd(LAmount), LBcdSum) = 0) then
+                  Result := LAmount
+                else
+                  Result := VarFMTBcdCreate(LBcdSum);
+              end;
             tcCurrency:
               begin
                 var LTotal: Currency;
@@ -6263,7 +6588,17 @@ begin
         end
         else
         begin
-          Result := LSum / LCount;
+          // 합은 정확히, 나눌 때만 Double
+          case LTypeClass of
+            tcBcd:
+              Result := Double(BcdToDouble(LBcdSum)) / LCount;
+            tcInteger:
+              Result := (if LRawSumOverflow then LSum else Double(LRawSum)) / LCount;
+            tcCurrency:
+              Result := (if LRawSumOverflow then LSum else LRawSum / 10000) / LCount;
+          else
+            Result := LSum / LCount;
+          end;
         end;
       end;
     akMin:
@@ -6529,6 +6864,16 @@ begin
   Result := FVisible[FCurrentRecord];
 end;
 
+function TCustomMemoryDataSet.GotoRawRow(ARawRowIdx: Integer): Boolean;
+begin
+  var LPlace := FindVisible(ARawRowIdx);
+  Result := LPlace >= 0;
+  if Result then
+  begin
+    RecNo := LPlace + 1;
+  end;
+end;
+
 function TCustomMemoryDataSet.NestedDataSet(const AFieldName: string): TMemoryDataSet;
 var
   LFieldIdx: Integer;
@@ -6698,8 +7043,30 @@ begin
         if FOriginal.TryGetValue(LRawIdx, LOrig) then
           FStore.SetRow(LRawIdx, LOrig);
       susInserted:
-        ; // 단일 inserted revert 미지원 — CancelUpdates 권장
+        ;
     end;
+
+    // 넣은 행의 원래 모습은 '없음'이다 — 지운다. 되돌리기(Undo)로 다시 살릴 수 있다.
+    //   주의: '변경 없음'으로 바꾸면 서버에 없는 행이 있는 행처럼 남는다.
+    if FRowStatus[LRawIdx] = susInserted then
+    begin
+      MarkRowDeleted(LRawIdx);
+      RebuildView;
+      if FCurrentRecord >= FVisible.Count then
+      begin
+        FCurrentRecord := FVisible.Count - 1;
+      end;
+
+      if Active then
+      begin
+        DataEvent(deDataSetChange, 0);
+        Resync([]);
+      end;
+
+      NotifyClones;
+      Exit;
+    end;
+
     FRowStatus[LRawIdx] := susUnmodified;
     FOriginal.Remove(LRawIdx);
 
@@ -7004,6 +7371,39 @@ begin
 
     ARow[I] := NextAutoIncValue;   // F2: 클론이면 원본 카운터 라우팅(원본/클론 교차 Insert 시 채번 중복 방지)
   end;
+
+  AdvanceAutoIncPast(ARow);
+end;
+
+procedure TCustomMemoryDataSet.AdvanceAutoIncPast(const ARow: TMemoryRow);
+begin
+  for var I := 0 to High(FSchema) do
+  begin
+    if (FSchema[I].DataType = ftAutoInc) and VarIsOrdinal(ARow[I]) then
+    begin
+      AdvanceAutoIncPastValue(ARow[I]);
+    end;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.AdvanceAutoIncPastValue(AValue: Int64);
+begin
+  if (not FOwnsData) and Assigned(FMaster) then
+  begin
+    FMaster.AdvanceAutoIncPastValue(AValue);
+    Exit;
+  end;
+
+  var LNext := FAutoIncNext;
+  if LNext = 0 then
+  begin
+    LNext := FAutoIncStart;
+  end;
+
+  if (FAutoIncStep > 0) and (AValue >= LNext) or (FAutoIncStep < 0) and (AValue <= LNext) then
+  begin
+    FAutoIncNext := AValue + FAutoIncStep;
+  end;
 end;
 
 // F2 헬퍼 — 클론(FOwnsData=False & Assigned(FMaster))이면 원본 저널 Seq 카운터를 증가·반환하고,
@@ -7049,8 +7449,6 @@ begin
       Continue;
     end;
 
-    var LHasValue := False;
-    var LMaxId: Int64 := 0;
     for var R := 0 to FStore.RowCount - 1 do
     begin
       if FStore.IsNull(R, I) then
@@ -7058,17 +7456,7 @@ begin
         Continue;
       end;
 
-      var LValue: Int64 := FStore.GetInt(R, I);
-      if (not LHasValue) or (LValue > LMaxId) then
-      begin
-        LMaxId := LValue;
-        LHasValue := True;
-      end;
-    end;
-
-    if LHasValue and (LMaxId >= FAutoIncNext) then
-    begin
-      FAutoIncNext := LMaxId + FAutoIncStep;
+      AdvanceAutoIncPastValue(FStore.GetInt(R, I));
     end;
   end;
 end;
@@ -7459,11 +7847,18 @@ begin
       Result.Str := AStore.GetStr(ARawRowIdx, AFieldIdx);
     tcInteger:
       begin
-        Result.Num := AStore.GetInt(ARawRowIdx, AFieldIdx);
+        Result.Whole := AStore.GetInt(ARawRowIdx, AFieldIdx);
         Result.NumValid := True;
       end;
     tcFloat, tcDateTime:
       begin
+        // 실수 열의 큰 금액은 Double 이 같아도 다를 수 있다 — 금액으로 한 번 더 가른다.
+        var LAmount: Currency;
+        if (ATypeClass = tcFloat) and AStore.TryGetExactAmount(ARawRowIdx, AFieldIdx, LAmount) then
+        begin
+          Result.Whole := PInt64(@LAmount)^;
+        end;
+
         // tcDateTime 도 동일 벡터(FFloatCols) 공용 — TDateTime 은 물리적으로 Double 이므로
         //   VarToDateTime(varDate Variant) 과 동일한 수치를 그대로 얻는다.
         Result.Num := AStore.GetFloat(ARawRowIdx, AFieldIdx);
@@ -7471,12 +7866,13 @@ begin
       end;
     tcCurrency:
       begin
-        Result.Num := AStore.GetCurrency(ARawRowIdx, AFieldIdx);
+        var LCell := AStore.GetCurrency(ARawRowIdx, AFieldIdx);
+        Result.Whole := PInt64(@LCell)^;
         Result.NumValid := True;
       end;
     tcBoolean:
       begin
-        Result.Num := Ord(AStore.GetBool(ARawRowIdx, AFieldIdx));
+        Result.Whole := Ord(AStore.GetBool(ARawRowIdx, AFieldIdx));
         Result.NumValid := True;
       end;
     tcBlob:
@@ -7501,6 +7897,17 @@ end;
 //   재변환 없이 typed 필드(Num/Str/Bcd)만 사용한다. NULL 최소 규칙·타입클래스 분기·변환 실패 폴백은
 //   원래 CompareRowsByField(구)와 동일하게 유지(값이 아니라 "언제 어떻게 비교하는지"만 이전).
 function TCustomMemoryDataSet.CompareSortCells(const AL, AR: TSortCell; ATypeClass: TTypeClass; ACaseInsensitive: Boolean): Integer;
+
+  // 실수 열의 셀을 금액으로 — 금액으로 저장된 셀(Whole)과 Double 셀을 견준다
+  function RawAmountOf(const ACell: TSortCell): Int64;
+  begin
+    Result := ACell.Whole;
+    if (Result = 0) and (Abs(ACell.Num) < 922337203685477.0) then
+    begin
+      var LAmount := FloatToCurr(ACell.Num);
+      Result := PInt64(@LAmount)^;
+    end;
+  end;
 
   // 타입 강제 변환 실패 시 Variant 자체 비교로 폴백(원본 CompareRowsByField 와 동일 패턴)
   function VariantFallbackCompare(const ALeft, ARight: Variant): Integer;
@@ -7537,9 +7944,18 @@ begin
         Result := AnsiCompareText(AL.Str, AR.Str)
       else
         Result := AnsiCompareStr(AL.Str, AR.Str);
-    tcInteger, tcFloat, tcCurrency, tcDateTime, tcBoolean:
+    tcInteger, tcCurrency, tcBoolean:
       if AL.NumValid and AR.NumValid then
-        Result := CompareValue(AL.Num, AR.Num)
+        Result := CompareValue(AL.Whole, AR.Whole)
+      else
+        Result := VariantFallbackCompare(AL.RawValue, AR.RawValue);
+    tcFloat, tcDateTime:
+      if AL.NumValid and AR.NumValid then
+      begin
+        Result := CompareValue(AL.Num, AR.Num);
+        if (Result = 0) and ((AL.Whole <> 0) or (AR.Whole <> 0)) then
+          Result := CompareValue(RawAmountOf(AL), RawAmountOf(AR));
+      end
       else
         Result := VariantFallbackCompare(AL.RawValue, AR.RawValue);
     tcBlob:
@@ -7594,7 +8010,7 @@ begin
         else
           Result := AnsiCompareStr(VarToStr(ACell), VarToStr(ABound));
       tcInteger, tcFloat, tcCurrency:
-        Result := CompareValue(Double(VarAsType(ACell, varDouble)), Double(VarAsType(ABound, varDouble)));
+        Result := CompareNumbers(ACell, ABound);
       tcDateTime:
         Result := CompareValue(VarToDateTime(ACell), VarToDateTime(ABound));
       tcBoolean:
@@ -7788,6 +8204,8 @@ begin
         end;
       finally
         RestoreState(LSaved);
+        FreeRecordBuffer(FFilterBuffer);
+        FFilterBufferRow := -1;
       end;
 
       FVisible.Clear;
@@ -8107,6 +8525,8 @@ begin
           Exit;
         end;
       end;
+
+      Result := L - R;   // 값이 같은 행은 넣은 순서대로
     end);
 
   if LUseParallel then
@@ -8165,14 +8585,13 @@ end;
 
 procedure TCustomMemoryDataSet.SetIndexFieldNames(const AValue: string);
 begin
-  var LWasNamedActive := FIndexName <> '';   // 명명 인덱스 활성 여부(전환 시 dedup 우연일치 방지용)
-  FIndexName := '';   // 상호 배타 — 문법 기반 정렬로 전환하므로 명명 인덱스는 항상 해제
-  if (not LWasNamedActive) and (FIndexFieldNames = AValue) then
+  if (FIndexName = '') and (FIndexFieldNames = AValue) then
   begin
     Exit;
   end;
 
   var LSortKeys := ParseIndexFieldNames(AValue);   // 파스 실패 시 기존 상태 유지(예외 전파)
+  FIndexName := '';   // 상호 배타 — 문법 기반 정렬로 전환하므로 명명 인덱스는 항상 해제
   FIndexFieldNames := AValue;
   ApplySortKeysChange(LSortKeys);
 end;
@@ -8401,6 +8820,14 @@ begin
       Exit(False);   // NULL 연결 키는 매칭 대상에서 제외(SQL FK NULL 세만틱과 동일)
     end;
 
+    if VarIsNumeric(LDetailVal) and VarIsNumeric(LMasterVal) then
+    begin
+      if CompareNumbers(LDetailVal, LMasterVal) <> 0 then
+      begin
+        Exit(False);
+      end;
+    end
+    else
     if VarCompareValue(LDetailVal, LMasterVal) <> vrEqual then
     begin
       Exit(False);
@@ -8644,6 +9071,18 @@ begin
   Result := True;
   for var I := 0 to High(AKeyFieldIdx) do
   begin
+    // NULL 은 NULL 로만 찾는다 — 빈 글자로 찾을 때 값이 없는 행이 잡히지 않게.
+    var LKeyIsNull := VarIsNull(APrepared[I].RawValue) or VarIsEmpty(APrepared[I].RawValue);
+    if (APrepared[I].TypeClass <> tcDataSet) and (LKeyIsNull or FStore.IsNull(ARawRowIdx, AKeyFieldIdx[I])) then
+    begin
+      if LKeyIsNull and FStore.IsNull(ARawRowIdx, AKeyFieldIdx[I]) then
+      begin
+        Continue;
+      end;
+
+      Exit(False);
+    end;
+
     case APrepared[I].TypeClass of
       tcString, tcMemo:
         if not MatchFoldedStr(FStore.GetStr(ARawRowIdx, AKeyFieldIdx[I]), APrepared[I].FoldedStr) then
@@ -8678,6 +9117,14 @@ begin
     else
       // 기본(비문자열·비BCD) 분기 — 값 타입이 다양하고 APrepared[I].RawValue(사용자 전달 키)와
       //   교차 타입 비교(VarCompareValue 의 자동 강제변환)가 필요해 Variant 를 그대로 사용한다.
+      if (APrepared[I].TypeClass in [tcInteger, tcFloat, tcCurrency]) and VarIsNumeric(APrepared[I].RawValue) then
+      begin
+        if CompareNumbers(FStore.GetCellVariant(ARawRowIdx, AKeyFieldIdx[I]), APrepared[I].RawValue) <> 0 then
+        begin
+          Exit(False);
+        end;
+      end
+      else
       if VarCompareValue(FStore.GetCellVariant(ARawRowIdx, AKeyFieldIdx[I]), APrepared[I].RawValue) <> vrEqual then
       begin
         Exit(False);
@@ -10479,16 +10926,10 @@ begin
       RebuildView;
     end;
 
-    // autoinc 카운터 복원. v4+ 는 헤더에 확정값이 있으므로 그대로 덮어쓴다.
-    //   v2/v3 은 헤더에 값이 없으므로(LAutoInc=0) 적재된 데이터의 최댓값으로 직접 보정한다.
-    if LVer >= 4 then
-    begin
-      FAutoIncNext := LAutoInc;
-    end
-    else
-    begin
-      AdvanceAutoIncFromLoadedRows;
-    end;
+    // autoinc 카운터 복원. v4+ 는 헤더의 값(지운 행의 번호까지 안다)에서, v2/v3 은 처음부터 —
+    //   어느 쪽이든 읽은 행의 번호보다 커야 한다.
+    FAutoIncNext := LAutoInc;
+    AdvanceAutoIncFromLoadedRows;
     // 저널은 직렬화하지 않는다 — SavePoint 기준점 리셋
     FJournal.Clear;
     FNextSeq := 1;

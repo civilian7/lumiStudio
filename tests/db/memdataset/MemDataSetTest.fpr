@@ -1,0 +1,16 @@
+program MemDataSetTest;
+
+{ Data.MemoryDataSet: editing, order, range, filter, bookmarks, change log, files, master-detail, calculated fields, sums. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  MemDataSetTests,
+  QueryRowTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

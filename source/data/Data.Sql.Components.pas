@@ -4858,6 +4858,12 @@ begin
     Exit;
   end;
 
+  // 자기 델타면 행 번호를 안다 — 키가 아직 비어 있는 새 행이 여럿이면 키로는 가를 수 없다.
+  if (ADelta.RawRowIdx >= 0) and (ADelta.Status <> susDeleted) then
+  begin
+    Exit(GotoRawRow(ADelta.RawRowIdx));
+  end;
+
   var LNames := TStringBuilder.Create;
   try
     for var K in AKeyFields do

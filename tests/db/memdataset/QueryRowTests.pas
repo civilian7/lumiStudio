@@ -1,0 +1,188 @@
+/// <summary>The memory data set under TQuery, on SQLite in memory: what reaches the database, and what a post refuses.</summary>
+unit QueryRowTests;
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Variants,
+  Data.DB,
+  fpcunit,
+  testregistry,
+  TestChk,
+  Data.MemoryDataSet,
+  Data.Sql.Components;
+{$ENDREGION}
+
+type
+  TQueryRowTests = class(TTestCase)
+  private
+    FDatabase: TDatabase;
+    FQuery: TQuery;
+    procedure CancelRow(ASender: TObject; const ADelta: TDeltaRecord; const AError: string; var AAction: TReconcileAction);
+    procedure OpenCached;
+    procedure AddRow(const AName: string);
+    /// <summary>The names in the table, in the order of the keys.</summary>
+    function Saved: string;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure RevertedInsert_IsNotSent;
+    procedure RevertedInsert_LeavesTheOthers;
+    procedure FailedInsert_IsNotKeptAsSaved;
+    procedure NotNullColumn_WithADefaultPosts;
+    procedure RequiredByTheProgram_Refuses;
+    procedure GeneratedKey_Posts;
+    procedure Insert_StaysOnTheNewRow;
+  end;
+
+implementation
+
+procedure TQueryRowTests.SetUp;
+begin
+  FDatabase := TDatabase.Create(nil);
+  FDatabase.Driver := dbSQLite;
+  FDatabase.DatabaseName := ':memory:';
+  FDatabase.Pooling.Enabled := False;
+  FDatabase.Connected := True;
+  FDatabase.Connection.Execute('CREATE TABLE goods (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, ' +
+    'kind TEXT NOT NULL DEFAULT ''plain'')');
+  FDatabase.Connection.Execute('INSERT INTO goods (name) VALUES (''first'')');
+
+  FQuery := TQuery.Create(nil);
+  FQuery.Database := FDatabase;
+  FQuery.SQL.Text := 'SELECT id, name, kind FROM goods ORDER BY id';
+  FQuery.TableName := 'goods';
+  FQuery.KeyFields := 'id';
+end;
+
+procedure TQueryRowTests.TearDown;
+begin
+  FreeAndNil(FQuery);
+  FreeAndNil(FDatabase);
+end;
+
+procedure TQueryRowTests.CancelRow(ASender: TObject; const ADelta: TDeltaRecord; const AError: string;
+  var AAction: TReconcileAction);
+begin
+  AAction := raCancel;
+end;
+
+procedure TQueryRowTests.OpenCached;
+begin
+  FQuery.CachedUpdates := True;
+  FQuery.Open;
+end;
+
+procedure TQueryRowTests.AddRow(const AName: string);
+begin
+  FQuery.Append;
+  FQuery.FieldByName('name').AsString := AName;
+  FQuery.FieldByName('kind').AsString := 'given';
+  FQuery.Post;
+end;
+
+function TQueryRowTests.Saved: string;
+begin
+  Result := '';
+  var Reader := TQuery.Create(nil);
+  try
+    Reader.Database := FDatabase;
+    Reader.SQL.Text := 'SELECT name FROM goods ORDER BY id';
+    Reader.Open;
+    while not Reader.Eof do
+    begin
+      Result := Result + Reader.Fields[0].AsString + ' ';
+      Reader.Next;
+    end;
+  finally
+    Reader.Free;
+  end;
+end;
+
+procedure TQueryRowTests.RevertedInsert_IsNotSent;
+begin
+  OpenCached;
+  AddRow('second');
+  FQuery.RevertCurrentRecord;
+  Chk.AreEqual(1, FQuery.RecordCount);
+  Chk.AreEqual(0, FQuery.ApplyUpdates);
+  Chk.AreEqual(1, FQuery.RecordCount, 'what is shown is what is saved');
+  Chk.AreEqual('first ', Saved);
+end;
+
+procedure TQueryRowTests.RevertedInsert_LeavesTheOthers;
+begin
+  OpenCached;
+  AddRow('second');
+  AddRow('third');
+  FQuery.Prior;
+  Chk.AreEqual('second', FQuery.FieldByName('name').AsString);
+  FQuery.RevertCurrentRecord;
+  Chk.AreEqual(1, FQuery.ChangeCount);
+  Chk.AreEqual(0, FQuery.ApplyUpdates);
+  Chk.AreEqual('first third ', Saved);
+end;
+
+procedure TQueryRowTests.FailedInsert_IsNotKeptAsSaved;
+begin
+  OpenCached;
+  FQuery.OnReconcileError := CancelRow;
+  AddRow('second');
+  AddRow('first');
+  Chk.AreEqual(1, FQuery.ApplyUpdates(10));
+  Chk.AreEqual(2, FQuery.RecordCount);
+  Chk.AreEqual(0, FQuery.ChangeCount);
+  Chk.AreEqual('first second ', Saved);
+end;
+
+procedure TQueryRowTests.NotNullColumn_WithADefaultPosts;
+begin
+  FQuery.Open;
+  Chk.IsFalse(FQuery.FieldByName('name').Required, 'NOT NULL is not Required');
+  Chk.IsFalse(FQuery.FieldByName('kind').Required);
+  Chk.IsFalse(FQuery.FieldByName('id').Required);
+  OpenCached;
+  FQuery.Append;
+  FQuery.FieldByName('name').AsString := 'second';
+  FQuery.Post;
+  Chk.AreEqual(2, FQuery.RecordCount);
+end;
+
+procedure TQueryRowTests.RequiredByTheProgram_Refuses;
+begin
+  FQuery.Open;
+  FQuery.FieldByName('name').Required := True;
+  FQuery.Append;
+  FQuery.FieldByName('kind').AsString := 'x';
+  Chk.WillRaise(procedure begin FQuery.Post; end, EDatabaseError);
+  FQuery.FieldByName('name').AsString := 'second';
+  FQuery.Post;
+  Chk.AreEqual('first second ', Saved);
+end;
+
+procedure TQueryRowTests.GeneratedKey_Posts;
+begin
+  FQuery.Open;
+  AddRow('second');
+  Chk.AreEqual('first second ', Saved);
+  Chk.AreEqual(2, FQuery.FieldByName('id').AsInteger);
+end;
+
+procedure TQueryRowTests.Insert_StaysOnTheNewRow;
+begin
+  FQuery.Open;
+  FQuery.Insert;
+  FQuery.FieldByName('name').AsString := 'second';
+  FQuery.FieldByName('kind').AsString := 'x';
+  FQuery.Post;
+  Chk.AreEqual('second', FQuery.FieldByName('name').AsString);
+end;
+
+initialization
+  RegisterTest(TQueryRowTests);
+
+end.
