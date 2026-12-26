@@ -1052,8 +1052,13 @@ void WebViewContext::OnWebViewCreated(HRESULT hr, ICoreWebView2Controller* contr
                    ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                 if (!m_messageCb) return S_OK;
 
+                /* A string is given as it is; anything else the page posted (an object, a number) as its JSON -
+                   TryGetWebMessageAsString fails for those */
                 wchar_t* messageRaw = nullptr;
-                args->TryGetWebMessageAsString(&messageRaw);
+                if (FAILED(args->TryGetWebMessageAsString(&messageRaw)) || !messageRaw) {
+                    messageRaw = nullptr;
+                    args->get_WebMessageAsJson(&messageRaw);
+                }
                 if (messageRaw) {
                     m_messageCb(this, messageRaw, m_messageUserData);
                     CoTaskMemFree(messageRaw);

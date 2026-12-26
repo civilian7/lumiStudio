@@ -61,6 +61,7 @@ type
   TWebViewSourceEvent = procedure(ASender: TObject; const AUri: string) of object;
 
   /// <summary>웹 페이지가 보낸 메시지.</summary>
+  /// <param name="AJson">페이지가 문자열을 보냈으면 그 글 그대로, 객체·숫자 등을 보냈으면 그 JSON.</param>
   /// <remarks>주의: 메인 스레드에서 불린다 — DLL 콜백을 그대로 잇지 않고 창 메시지로 넘긴다.</remarks>
   TWebViewMessageEvent = procedure(ASender: TObject; const AJson: string) of object;
 
