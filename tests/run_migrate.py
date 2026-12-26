@@ -201,7 +201,7 @@ gridded = source('gridded', {
     'Gridded.dpr': "program Gridded; uses Forms, Main in 'Main.pas' {MainForm}; {$R *.res} begin Application.Initialize; "
                    'Application.CreateForm(TMainForm, MainForm); MainForm.Tell; end.',
     'Main.dfm': form('MainForm', '  object Grid: TStringGrid\n    Left = 1\n    Top = 1\n    Width = 390\n    Height = 140\n    ColCount = 3\n'
-                                 '    DefaultRowHeight = 20\n    GridLineWidth = 0\n    RowCount = 4\n    Options = [goVertLine, goHorzLine, goEditing]\n    ScrollBars = ssBoth\n'
+                                 '    BorderStyle = bsNone\n    DefaultRowHeight = 20\n    GridLineWidth = 0\n    RowCount = 4\n    Options = [goVertLine, goHorzLine, goEditing]\n    ScrollBars = ssBoth\n'
                                  '    OnSelectCell = GridSelectCell\n    OnDrawCell = GridDrawCell\n    ColWidths = (\n      40\n      -1\n      90)\n  end\n'),
     'Main.pas': 'unit Main; interface uses Windows, SysUtils, Classes, Graphics, Forms, Grids; '
                 'type TCellEdit = class(TInplaceEdit) protected procedure KeyPress(var Key: Char); override; end; '
@@ -396,6 +396,8 @@ code, result = gridded_run.result()
 check(code == 0 and result['ok'], 'grid: nothing left to do', result)
 gridded_unit = (WORK / 'gridded-out' / 'Main.pas').read_text('utf-8-sig')
 check('DelphiGrid' in gridded_unit and (WORK / 'gridded-out' / 'DelphiGrid.pas').is_file(), 'grid: its unit is in the project', gridded_unit)
+gridded_form = (WORK / 'gridded-out' / 'Main.form').read_text('utf-8-sig')
+check('BorderStyle = bsNone' in gridded_form, 'grid: its border, or that it has none, stays in the form', gridded_form)
 code, result = lumi('build', WORK / 'gridded-out')
 check(code == 0, 'grid: the project builds', result['diagnostics'])
 if code == 0:

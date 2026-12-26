@@ -112,9 +112,9 @@ type
     function  IsValueCheckedStored: Boolean;
     function  IsValueUncheckedStored: Boolean;
   protected
-    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
-    procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
+    /// <summary>레코드를 편집 상태로 넣고 바꾼다 — 마우스·스페이스·UIA 가 모두 여기를 지난다.</summary>
+    procedure Toggle; override;
   public
     /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData 이벤트를 연결하며,
     ///   ValueChecked/ValueUnchecked 기본값을 'True'/'False' 로 초기화합니다.</summary>
@@ -1235,37 +1235,22 @@ begin
   end;
 end;
 
-procedure TDbCheckBox.KeyDown(var Key: Word; Shift: TShiftState);
+procedure TDbCheckBox.Toggle;
 begin
-  if (Key in [VK_SPACE, VK_RETURN]) and (FLink.Binding.IsBound) and (not FLink.Binding.BeginEdit) then
+  if not FLink.Binding.IsBound then
   begin
-    Key := 0;
+    inherited;
     Exit;
   end;
 
-  inherited;
-
-  if (Key in [VK_SPACE, VK_RETURN]) and (FLink.Binding.IsBound) then
-  begin
-    FLink.Binding.MarkModified;
-  end;
-end;
-
-procedure TDbCheckBox.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
-begin
-  // 좌클릭 토글은 ancestor(TCheckBox.MouseDown)가 수행한다. DataSource 연결 상태에서
-  // 편집이 불가하면(FLink.Binding.BeginEdit=False) ancestor 호출 자체를 건너뛰어 토글을 막는다.
-  if (AButton = mbLeft) and (FLink.Binding.IsBound) and (not FLink.Binding.BeginEdit) then
+  { 편집할 수 없는 레코드면 바뀌지 않는다. 고쳤다는 표시는 OnClick 보다 먼저다 — 처리기가 바로 저장할 수 있다. }
+  if not FLink.Binding.BeginEdit then
   begin
     Exit;
   end;
+  FLink.Binding.MarkModified;
 
   inherited;
-
-  if (AButton = mbLeft) and (FLink.Binding.IsBound) then
-  begin
-    FLink.Binding.MarkModified;
-  end;
 end;
 
 procedure TDbCheckBox.Notification(AComponent: TComponent; AOperation: TOperation);

@@ -12,6 +12,7 @@ uses
   DelphiUnitsTests,
   UITypesLastTests,
   SystemNamesTests,
+  SmallNamesTests,
   GridEditorTests,
   GridMovingTests;
 {$ENDREGION}
