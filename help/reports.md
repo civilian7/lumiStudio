@@ -118,7 +118,7 @@ end;
 | `columnSpan`, `rowSpan` | 셀 병합. 덮인 자리의 셀은 적지 않습니다 |
 | `mergeSame` | 위아래로 값이 같은 셀을 하나로 합칩니다. 왼쪽 열이 바뀌면 끊깁니다 |
 | `mergeBy` | 합칠 때 함께 비교할 식입니다. 이름이 같은 두 거래처를 나누려면 `"mergeBy": "buyer_code"`로 적습니다 |
-| `overflow` | 높이가 늘지 않는 행(`"canGrow": false`)에서 글이 넘칠 때: `cut`은 남는 줄을 버리고, `shrink`는 글자를 60%까지 줄입니다 |
+| `overflow` | 높이가 늘지 않는 행(`"canGrow": false`)에서 글이 넘칠 때: `cut`은 남는 줄을 버리고, `shrink`는 글자를 60%까지 줄이고, `narrow`는 글자 높이를 두고 너비만 60%까지 좁힙니다(장평). Excel에는 장평이 없어 글자가 작아집니다 |
 | `minRows` | 데이터가 모자라면 빈 행으로 채웁니다 |
 | `frame`, `frameWidth` | 표, 행, 셀의 선. 셀에 적지 않으면 네 변에 선이 있습니다. `frameWidth`가 `0`이면 선이 없습니다. `frameStyle`은 `solid`, `dash`, `dot`, `double` |
 | `borders` | 한 변만 다른 셀의 선. `["top:double 0.4 #000", "left,right:none"]`처럼 변, 모양, 굵기, 색을 적습니다. 맞닿은 두 셀이 다르면 굵은 쪽을, 굵기가 같으면 아래쪽이나 오른쪽 셀의 것을 긋습니다 |
@@ -161,6 +161,26 @@ end;
 - 열에는 `width`, `visibleIf`, `format`, `style`과 글꼴·색·선을 적습니다. 행과 셀에 적은 것이 열보다 앞섭니다.
 - `visibleIf`가 거짓인 열은 빠지고, 남은 열이 표의 너비를 비율대로 나눠 갖습니다. 식은 표를 시작할 때 한 번 계산합니다.
 - Excel과 한글에서 체크 상자는 ☑와 ☐ 글자로 들어갑니다.
+
+### 값마다 생기는 열
+
+열에 `repeatBy`를 적으면 데이터에 있는 값마다 열이 하나씩 생깁니다. 품명 같은 고정 열과 월별 열을 한 표에 넣을 때 씁니다.
+
+```json
+{"type": "table", "table": "sales", "rowBy": "name", "sort": "name",
+ "columns": [40, {"width": 20, "repeatBy": "MONTH(day)", "format": "#,##0"}, {"width": 25, "format": "#,##0"}], "rows": [
+  {"kind": "header", "height": 7, "cells": ["품명", "{{MONTH(day)}}월", "합계"]},
+  {"height": 7, "cells": ["{{name}}", "{{SUM(amount)}}", "{{SUM(amount)}}"]},
+  {"kind": "footer", "height": 7, "cells": ["합계", "{{SUM(amount)}}", "{{SUM(amount)}}"]}
+]}
+```
+
+- `rowBy`가 같은 데이터가 표의 한 행이 됩니다. 데이터에서 떨어져 있어도 한 행입니다.
+- 생긴 열의 집계는 그 열의 값에 해당하는 데이터만, 다른 열의 집계는 행 전체를 셉니다. 해당하는 데이터가 없는 셀은 비어 있습니다.
+- 열은 값의 차례로 섭니다. 다른 차례로 세우려면 `repeatSort`에 식을 적습니다.
+- 이웃한 열에 같은 `repeatBy`를 적으면 한 값에 열이 여럿 생깁니다(수량과 금액).
+- 머리글 셀에 `mergeSame`을 켜면 글이 같은 옆 셀과 합칩니다. 위 줄에 연도, 아래 줄에 월을 적을 때 씁니다.
+- 열이 너비를 넘으면 나머지는 표 아래에 이어서 나옵니다. 앞쪽 고정 열은 되풀이하고, 뒤쪽 열은 마지막에 한 번 나옵니다.
 
 ### 소계와 쪽 계
 

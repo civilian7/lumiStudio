@@ -77,6 +77,8 @@ type
     Parts: TArray<TReportCellPart>;
     { of a text of several lines, millimetres; 0: of one }
     TextHeight: Double;
+    { how wide its letters are, of what the font has; 0: as the font has them }
+    Stretch: Double;
     { its name in the page's signed code; empty: not in it }
     SignAs: string;
   end;
@@ -101,6 +103,8 @@ type
     Strikeout: Boolean;
     { justified text: added at each space, millimetres }
     SpaceExtra: Double;
+    { how wide the letters are, of what the font has; 0: as the font has them. In Bounds already, not in SpaceExtra }
+    Stretch: Double;
     { clockwise degrees around Pivot }
     Angle: Double;
     PivotX, PivotY: Double;
@@ -208,6 +212,9 @@ const
 procedure ReportDoubleStroke(AWidth: Double; out AStroke, AOffset: Double);
 { and the two for a line's bounds }
 function ReportDoubleLines(const AMark: TReportMark): TArray<TReportMark>;
+
+{ a Stretch as a factor: 1 for 0 }
+function ReportStretch(AStretch: Double): Double;
 
 implementation
 
@@ -407,5 +414,10 @@ begin
   Result := (Style = AEdge.Style) and (Color = AEdge.Color) and SameValue(Width, AEdge.Width, 1E-6);
 end;
 {$ENDREGION}
+
+function ReportStretch(AStretch: Double): Double;
+begin
+  Result := if AStretch > 0 then AStretch else 1;
+end;
 
 end.

@@ -14,6 +14,8 @@ uses
   System.Zip,
   System.Variants,
   System.Math,
+  System.Generics.Collections,
+  System.Generics.Defaults,
   System.IOUtils,
   System.NetEncoding,
   Data.DB,
@@ -21,6 +23,7 @@ uses
   Reporting.Expressions,
   Reporting.FunctionLibrary,
   Reporting.Data,
+  Reporting.TextLayout,
   Reporting.Model,
   Reporting.Fonts,
   Reporting.Pages,
@@ -1365,6 +1368,43 @@ begin
       Pages.Free;
     end;
   end;
+
+  { as high, but narrower; broken where they are on the page in every file }
+  for var Kind in ['', ',''html'':true', ',''wrap'':''none'',''fontSize'':7', ',''horzAlign'':''distribute''',
+    ',''horzAlign'':''justify''', ',''vertical'':true'] do
+  begin
+    var Width := if Kind.Contains('none') then 30 else 45;
+    var IsUpright := Kind.Contains('vertical');
+    Pages := Cell(',''overflow'':''narrow''' + Kind, False, Width);
+    try
+      if not IsUpright then
+      begin
+        CheckText('narrowed: all of it' + Kind, Printed(Pages), LongName.Replace(' ', ''));
+        CheckText('narrowed: no warning' + Kind, Pages.Warnings.Text, '');
+      end;
+      var Stretch: Double := 0;
+      for var Mark in Pages[0].Marks do
+        if Mark.Kind = rmText then
+        begin
+          Stretch := Mark.Stretch;
+          Check('narrowed: its height stays' + Kind, IsUpright or (Mark.FontSize = (if Kind.Contains('none') then 7 else 10)));
+          Check('narrowed: inside' + Kind, IsUpright or (Mark.Bounds.Right <= 10 + Width + 0.05), Format('%.2f', [Mark.Bounds.Right]));
+          Check('narrowed: as wide as its letters' + Kind, IsUpright or Kind.Contains('distribute') or
+            SameValue(Mark.Bounds.Width, ReportTextWidth(Pages.Fonts, Mark.Face, Mark.FontSize, Mark.Text) * Stretch, 0.01));
+        end;
+      Check('narrowed: how much' + Kind, if IsUpright then Stretch = 0 else (Stretch >= 0.6) and (Stretch < 1), FloatToStr(Stretch));
+      for var Mark in Pages[0].Marks do
+        if Mark.Kind = rmCell then
+          CheckText('narrowed: the cell says it' + Kind, FloatToStr(Mark.Cell[0].Stretch), FloatToStr(Stretch));
+    finally
+      Pages.Free;
+    end;
+  end;
+  { one that fits is as it was }
+  Pages := Cell(',''overflow'':''narrow''', False, 90);
+  for var Mark in Pages[0].Marks do
+    Check('wide enough', Mark.Stretch = 0);
+  Pages.Free;
 
   { an item; the smallest is not enough }
   Pages := Run(Paper(10, '{''type'':''title'',''height'':20,''items'':[{''type'':''text'',''name'':''a'',''width'':20,''height'':7,' +
@@ -3053,6 +3093,182 @@ begin
   end;
 end;
 
+{ a column for each value; the rows of one key in one row; the columns that do not fit under the others }
+procedure CheckRepeatedColumns;
+const
+  Sales = '{''r'':[{''p'':''A'',''y'':2025,''m'':11,''q'':5},{''p'':''B'',''y'':2026,''m'':1,''q'':4},{''p'':''A'',''y'':2025,''m'':12,''q'':7},' +
+    '{''p'':''B'',''y'':2025,''m'':12,''q'':1},{''p'':''A'',''y'':2025,''m'':11,''q'':2},{''p'':''C'',''y'':2026,''m'':null,''q'':null}]}';
+
+  function Table(const AData, AColumns, ARows: string; const AMore: string = ''; ALines: Integer = 20): TReportPages;
+  begin
+    Result := Run(Paper(ALines, '{''type'':''title'',''height'':20,''items'':[{''type'':''table'',''table'':''r'',''rowBy'':''p'',' + AMore +
+      '''columns'':' + AColumns + ',''rows'':[' + ARows + ']}]}'), AData);
+  end;
+
+begin
+  { rows of one product that are not one after another; a month over two rows; a product without one }
+  var Pages := Table(Sales, '[20,{''width'':10,''repeatBy'':''y * 100 + m''},20]',
+    '{''kind'':''header'',''cells'':[{''text'':''p'',''rowSpan'':2},{''text'':''{{y}}'',''mergeSame'':true},{''text'':''sum'',''rowSpan'':2}]},' +
+    '{''kind'':''header'',''cells'':[''{{m}}'']},{''cells'':[''{{p}}'',''{{SUM(q)}}'',''{{SUM(q)}}'']},' +
+    '{''kind'':''footer'',''cells'':[''all'',''{{SUM(q)}}'',''{{SUM(q)}}'']}');
+  try
+    CheckText('a column for each month', CellsOf(Pages[0]),
+      'p@10,10,20,14 2025@30,10,20,7 2026@50,10,10,7 sum@60,10,20,14 11@30,17,10,7 12@40,17,10,7 1@50,17,10,7 ' +
+      'A@10,24,20,7 7@30,24,10,7 7@40,24,10,7 @50,24,10,7 14@60,24,20,7 ' +
+      'B@10,31,20,7 @30,31,10,7 1@40,31,10,7 4@50,31,10,7 5@60,31,20,7 ' +
+      'C@10,38,20,7 @30,38,10,7 @40,38,10,7 @50,38,10,7 0@60,38,20,7 ' +
+      'all@10,45,20,7 7@30,45,10,7 8@40,45,10,7 4@50,45,10,7 19@60,45,20,7');
+    Check('its lines meet', FramesClosed(Pages));
+  finally
+    Pages.Free;
+  end;
+
+  { by another order, two columns a value, a cell over all of them }
+  Pages := Table(Sales, '[10,{''width'':10,''repeatBy'':''m'',''repeatSort'':''y * 100 + m''},{''width'':10,''repeatBy'':''m''}]',
+    '{''kind'':''header'',''cells'':[{''text'':''over'',''columnSpan'':3}]},{''kind'':''header'',''cells'':[''p'',{''text'':''{{m}}'',''columnSpan'':2}]},' +
+    '{''cells'':[''{{p}}'',''{{q}}'',''{{COUNT(q)}}'']}', '''filter'':''q > 0'',');
+  try
+    CheckText('two columns for each month', CellsOf(Pages[0]),
+      'over@10,10,70,7 p@10,17,10,7 11@20,17,20,7 12@40,17,20,7 1@60,17,20,7 ' +
+      'A@10,24,10,7 5@20,24,10,7 2@30,24,10,7 7@40,24,10,7 1@50,24,10,7 @60,24,10,7 @70,24,10,7 ' +
+      'B@10,31,10,7 @20,31,10,7 @30,31,10,7 1@40,31,10,7 1@50,31,10,7 4@60,31,10,7 1@70,31,10,7');
+  finally
+    Pages.Free;
+  end;
+
+  { nothing: the fixed ones }
+  Pages := Table(Sales, '[20,{''width'':10,''repeatBy'':''m''},20]', '{''kind'':''header'',''cells'':[''a'',''b'',''c'']},{''cells'':[''1'',''2'',''3'']}', '''filter'':''q > 99'',');
+  CheckText('no value, no column', CellsOf(Pages[0]), 'a@10,10,20,7 c@30,10,20,7');
+  Pages.Free;
+
+  { many: by hand, over blocks and pages, with a page's own total }
+  RandSeed := 20261226;
+  for var Round_ := 1 to 12 do
+  begin
+    var Expected := TDictionary<string, Integer>.Create;
+    var Text := autofree TStringBuilder.Create;
+    try
+      for var I := 1 to 20 + Random(200) do
+      begin
+        var Product := 'p' + IntToStr(100 + Random(5 + Round_ * 4));
+        var Month := 1 + Random(1 + Round_ * 2);
+        var Quantity := 1 + Random(50);
+        for var Key in [Product + '|' + IntToStr(Month), Product + '|', '|' + IntToStr(Month), '|'] do
+        begin
+          var Known := 0;
+          Expected.TryGetValue(Key, Known);
+          Expected.AddOrSetValue(Key, Known + Quantity);
+        end;
+        Text.Append(if I = 1 then '' else ',').Append(Format('{''p'':''%s'',''m'':%d,''q'':%d}', [Product, Month, Quantity]));
+      end;
+      Pages := Table('{''r'':[' + Text.ToString + ']}', '[20,{''width'':9,''repeatBy'':''m''},15]',
+        '{''kind'':''header'',''cells'':[''p'',''{{m}}'',''sum'']},{''cells'':[''{{p}}'',''{{SUM(q)}}'',''{{SUM(q)}}'']},' +
+        '{''kind'':''pageFooter'',''cells'':[''page'',''{{SUM(q)}}'',''{{SUM(q)}}'']},{''kind'':''footer'',''cells'':[''all'',''{{SUM(q)}}'',''{{SUM(q)}}'']}',
+        '''sort'':''p'',', 12);
+      try
+        var Problem := '';
+        var Seen := 0;
+        var OfPages := TDictionary<string, Integer>.Create;
+        try
+          for var PageNumber := 0 to Pages.Count - 1 do
+          begin
+            { by where they stand: the header over them, the row's name at the left }
+            var Heads := TDictionary<string, string>.Create;
+            var Names := TDictionary<string, string>.Create;
+            { from the top: a page's own rows are written last }
+            var FromTop := Pages[PageNumber].Marks.ToArray;
+            TArray.Sort<TReportMark>(FromTop, TComparer<TReportMark>.Construct(
+              function(const ALeft, ARight: TReportMark): Integer
+              begin
+                Result := CompareValue(ALeft.Bounds.Top, ARight.Bounds.Top, 0.05);
+                if Result = 0 then
+                  Result := CompareValue(ALeft.Bounds.Left, ARight.Bounds.Left);
+              end));
+            try
+              for var Mark in FromTop do
+              begin
+                if Mark.Kind <> rmCell then
+                  Continue;
+                var Across := Format('%.1f', [Mark.Bounds.Left]);
+                var Down := Format('%.1f', [Mark.Bounds.Top]);
+                var Said := Mark.Cell[0].Text;
+                if Mark.Bounds.Right > Pages[PageNumber].Width - 10 + 0.05 then
+                  Problem := 'outside the page';
+                if Mark.Bounds.Left < 10.1 then
+                begin
+                  Names.AddOrSetValue(Down, Said);
+                  if Said = 'p' then
+                    Heads.Clear;
+                  Continue;
+                end;
+                var RowName := '';
+                Names.TryGetValue(Down, RowName);
+                if RowName = 'p' then
+                begin
+                  Heads.AddOrSetValue(Across, if Said = 'sum' then '' else Said);
+                  Continue;
+                end;
+                var Head := '';
+                if not Heads.TryGetValue(Across, Head) then
+                  Problem := 'no header over ' + Said;
+                var Key := (if RowName = 'all' then '' else RowName) + '|' + Head;
+                if RowName = 'page' then
+                begin
+                  var Known := 0;
+                  OfPages.TryGetValue(Head, Known);
+                  OfPages.AddOrSetValue(Head, Known + StrToIntDef(Said, 0));
+                  Continue;
+                end;
+                var Wanted := 0;
+                Expected.TryGetValue(Key, Wanted);
+                if StrToIntDef(Said, 0) <> Wanted then
+                  Problem := Format('%s: %s for %d', [Key, Said, Wanted]);
+                if Wanted > 0 then
+                  Inc(Seen);
+              end;
+            finally
+              Names.Free;
+              Heads.Free;
+            end;
+          end;
+          for var Pair in OfPages do
+            if Pair.Value <> Expected['|' + Pair.Key] then
+              Problem := Format('the pages'' totals of %s: %d for %d', [Pair.Key, Pair.Value, Expected['|' + Pair.Key]]);
+        finally
+          OfPages.Free;
+        end;
+        CheckText('repeated columns ' + IntToStr(Round_), Problem, '');
+        CheckText('each once ' + IntToStr(Round_), IntToStr(Seen), IntToStr(Expected.Count));
+        Check('their lines ' + IntToStr(Round_), FramesClosed(Pages));
+      finally
+        Pages.Free;
+      end;
+    finally
+      Expected.Free;
+    end;
+  end;
+
+  { groups over the rows, and what goes on }
+  Pages := Table('{''r'':[{''g'':1,''p'':''a'',''m'':1,''q'':1},{''g'':1,''p'':''a'',''m'':2,''q'':2},{''g'':1,''p'':''b'',''m'':1,''q'':4},' +
+    '{''g'':2,''p'':''a'',''m'':2,''q'':8}]}', '[10,{''width'':10,''repeatBy'':''m''},10]',
+    '{''cells'':[''{{p}}'',''{{SUM(q)}}'',''{{SUM(q, running)}}'']},{''kind'':''groupFooter'',''cells'':[''g{{g}}'',''{{SUM(q)}}'',''{{SUM(q)}}'']}',
+    '''groups'':[''g''],');
+  try
+    CheckText('groups of rows', CellsOf(Pages[0]), 'a@10,10,10,7 1@20,10,10,7 2@30,10,10,7 3@40,10,10,7 ' +
+      'b@10,17,10,7 4@20,17,10,7 @30,17,10,7 7@40,17,10,7 g1@10,24,10,7 5@20,24,10,7 2@30,24,10,7 7@40,24,10,7 ' +
+      'a@10,31,10,7 @20,31,10,7 8@30,31,10,7 15@40,31,10,7 g2@10,38,10,7 @20,38,10,7 8@30,38,10,7 8@40,38,10,7');
+  finally
+    Pages.Free;
+  end;
+
+  var Bad := autofree TReportDocument.Create;
+  var Issues := autofree TReportIssues.Create;
+  Bad.LoadFromText(Paper(5, '{''type'':''title'',''items'':[{''type'':''table'',''table'':''r'',''columns'':[{''repeatBy'':''m''},20,{''repeatBy'':''n''}],' +
+    '''rows'':[{''cells'':['''','''','''']}]}]}').Replace('''', '"'));
+  Bad.Validate(Issues, nil);
+  Check('what repeated columns want', Issues.ToText.Contains('.rowBy') and Issues.ToText.Contains('columns[2].repeatBy'), Issues.ToText);
+end;
+
 { the template that help\reports.md shows prints as it says }
 { a document's values signed and read back: what is changed anywhere does not pass, and no key's file opens without
   its password }
@@ -3161,11 +3377,13 @@ begin
   if not FileExists(Page) then
     Exit;
   var Text := TFile.ReadAllText(Page, TEncoding.UTF8);
-  { a table alone first, one with items in its cells, one with subtotals, a chart, then the whole template: an XML document }
+  { a table alone first, one with items in its cells, one with a column for each month, one with subtotals, a chart, then the whole template: an XML document }
   Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
   var Table := Copy(Text, 1, Pos('```', Text) - 1);
   Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
   var Filled := Copy(Text, 1, Pos('```', Text) - 1);
+  Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
+  var Monthly := Copy(Text, 1, Pos('```', Text) - 1);
   Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
   var Grouped := Copy(Text, 1, Pos('```', Text) - 1);
   Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
@@ -3191,6 +3409,15 @@ begin
     finally
       TablePages.Free;
     end;
+  end;
+  TablePages := Run('{''report'':1,''bands'':[{''type'':''title'',''height'':21,''items'':[' + Monthly + ']}]}',
+    '{''sales'':[{''name'':''연필'',''day'':''2026-02-03'',''amount'':1200},{''name'':''공책'',''day'':''2026-01-09'',''amount'':500},' +
+    '{''name'':''연필'',''day'':''2026-01-20'',''amount'':600}]}');
+  try
+    CheckText('help: a column for each month', CellTexts(TablePages[0]),
+      '품명 1월 2월 합계 공책 500 500 연필 600 1,200 1,800 합계 1,100 1,200 2,300');
+  finally
+    TablePages.Free;
   end;
   TablePages := Run('{''report'':1,''bands'':[{''type'':''title'',''height'':42,''items'':[' + Grouped + ']}]}',
     '{''payroll'':[{''dept'':''가'',''name'':''김'',''pay'':1000},{''dept'':''가'',''name'':''이'',''pay'':2000},{''dept'':''나'',''name'':''박'',''pay'':4000}]}');
@@ -3267,6 +3494,7 @@ begin
   Section('chart', CheckChart);
   Section('stamp', CheckStamp);
   Section('cell items', CheckCellItems);
+  Section('repeated columns', CheckRepeatedColumns);
   Section('show on', CheckShowOn);
   Section('cut rows', CheckCutRows);
   Section('html', CheckHtml);

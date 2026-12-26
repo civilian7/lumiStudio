@@ -43,7 +43,8 @@ type
   { wrWord keeps a Korean word whole, wrLetter breaks between its syllables as a browser does }
   TReportWrap = (wrWord, wrLetter, wrNone);
   { a text that is longer than its place: its last lines are left out, or its letters made smaller }
-  TReportOverflow = (ofCut, ofShrink);
+  { ofShrink: smaller letters; ofNarrow: as high, but narrower }
+  TReportOverflow = (ofCut, ofShrink, ofNarrow);
   TReportLineStyle = (lsSolid, lsDash, lsDot, lsDouble);
   { from the upper left to the lower right corner, from the lower left to the upper right one }
   TReportDiagonal = (dgNone, dgDown, dgUp, dgBoth);
@@ -801,6 +802,8 @@ type
     FVisibleIf: string;
     FStyle: string;
     FFormat: string;
+    FRepeatBy: string;
+    FRepeatSort: string;
   public
     constructor Create; override;
   published
@@ -810,6 +813,12 @@ type
     property Style: string read FStyle write FStyle;
     { of its cells without one of their own }
     property Format: string read FFormat write FFormat;
+    { An expression: the column comes once for each of its values in the rows, its cells with the rows of that value
+      alone. Columns side by side with the same one come together. Those that are too many for the page go under it,
+      with the columns before them }
+    property RepeatBy: string read FRepeatBy write FRepeatBy;
+    { what they are in the order of; empty: the values }
+    property RepeatSort: string read FRepeatSort write FRepeatSort;
   end;
 
   { Its look is its cells', under their own }
@@ -860,6 +869,7 @@ type
     FKeepTogether: Boolean;
     FFillPage: Boolean;
     FRowsPerPage: Integer;
+    FRowBy: string;
     FColumns: TObjectList<TReportTableColumn>;
     FRows: TObjectList<TReportTableRow>;
     procedure Rebuild(const APlaces: TArray<TReportCellPlace>);
@@ -916,6 +926,8 @@ type
     { expressions, the widest first: where one changes its groupFooter and groupHeader rows are printed. The rows are
       to be sorted by them }
     property Groups: TStrings read FGroups write SetGroups;
+    { an expression: the rows of the data that have the same one are one row of the table, and SUM in it is theirs }
+    property RowBy: string read FRowBy write FRowBy;
     { a page ends between groups of the first of them, unless one is longer than a page }
     property KeepTogether: Boolean read FKeepTogether write FKeepTogether default False;
     { empty rows on the last page, so that the table ends where the page does, or has RowsPerPage of them }
@@ -1308,6 +1320,9 @@ resourcestring
   SReportTableEmpty = '표에 columns 와 rows 가 있어야 합니다';
   SReportTableCells = '열보다 셀이 많습니다';
   SReportCellItem = '셀에는 image, barcode, check, stamp 만 넣습니다: %s';
+  SReportRowsWanted = '표에 되풀이할 데이터(table)가 있어야 합니다';
+  SReportRowByWanted = '값마다 생기는 열(repeatBy)이 있는 표에는 한 행으로 묶을 식(rowBy)이 있어야 합니다';
+  SReportRepeatApart = 'repeatBy 가 있는 열은 이웃해 있고 식이 같아야 합니다';
   SReportTableRows = '행은 header, pageHeader, groupHeader, data, groupFooter, pageFooter, footer 차례로 둡니다';
   SReportTableGroup = '표의 groups 에 %d 번째 그룹이 없습니다';
   SReportBadBorder = '"변:모양 굵기 색"이 아닙니다: %s';
@@ -4134,12 +4149,33 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
       CheckExpression(ATable.Groups[I], SysUtils.Format('%s.groups[%d]', [APlaceOf, I]));
     CheckLink(ATable.Link, ATable.Table, APlaceOf);
     CheckColor(ATable.AlternateFill, APlaceOf + '.alternateFill');
+    CheckExpression(ATable.RowBy, APlaceOf + '.rowBy');
+    if (Trim(ATable.RowBy) <> '') and (ATable.Table = '') then
+      AIssues.Report(APlaceOf + '.rowBy', SRes(@SReportRowsWanted));
+    { those that repeat stand together }
+    var Repeated := -1;
+    for var I := 0 to ATable.Columns.Count - 1 do
+    begin
+      if Trim(ATable.Columns[I].RepeatBy) = '' then
+        Continue;
+      if (Repeated >= 0) and ((Repeated <> I - 1) or
+        not SameText(Trim(ATable.Columns[I].RepeatBy), Trim(ATable.Columns[Repeated].RepeatBy))) then
+        AIssues.Report(SysUtils.Format('%s.columns[%d].repeatBy', [APlaceOf, I]), SRes(@SReportRepeatApart));
+      if Repeated < 0 then
+        if ATable.Table = '' then
+          AIssues.Report(SysUtils.Format('%s.columns[%d].repeatBy', [APlaceOf, I]), SRes(@SReportRowsWanted))
+        else if Trim(ATable.RowBy) = '' then
+          AIssues.Report(APlaceOf + '.rowBy', SRes(@SReportRowByWanted));
+      Repeated := I;
+    end;
     for var I := 0 to ATable.Columns.Count - 1 do
     begin
       var ColumnPlace := SysUtils.Format('%s.columns[%d]', [APlaceOf, I]);
       CheckColors(ATable.Columns[I], ColumnPlace);
       CheckStyleName(ATable.Columns[I].Style, ColumnPlace);
       CheckExpression(ATable.Columns[I].VisibleIf, ColumnPlace + '.visibleIf');
+      CheckExpression(ATable.Columns[I].RepeatBy, ColumnPlace + '.repeatBy');
+      CheckExpression(ATable.Columns[I].RepeatSort, ColumnPlace + '.repeatSort');
     end;
 
     for var I := 0 to ATable.Rows.Count - 1 do
@@ -4690,7 +4726,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingModelResStrings: array[0..47] of TResStringItem;
+  ReportingModelResStrings: array[0..50] of TResStringItem;
 
 initialization
   ReportingModelResStrings[0].Res := @SReportUnknownProperty; ReportingModelResStrings[0].Name := 'SReportUnknownProperty';
@@ -4741,6 +4777,9 @@ initialization
   ReportingModelResStrings[45].Res := @SReportTableGroup; ReportingModelResStrings[45].Name := 'SReportTableGroup';
   ReportingModelResStrings[46].Res := @SReportBadBorder; ReportingModelResStrings[46].Name := 'SReportBadBorder';
   ReportingModelResStrings[47].Res := @SReportCellItem; ReportingModelResStrings[47].Name := 'SReportCellItem';
+  ReportingModelResStrings[48].Res := @SReportRowsWanted; ReportingModelResStrings[48].Name := 'SReportRowsWanted';
+  ReportingModelResStrings[49].Res := @SReportRowByWanted; ReportingModelResStrings[49].Name := 'SReportRowByWanted';
+  ReportingModelResStrings[50].Res := @SReportRepeatApart; ReportingModelResStrings[50].Name := 'SReportRepeatApart';
   RegisterLangStrings('Reporting.Model', ReportingModelResStrings);
 
 finalization

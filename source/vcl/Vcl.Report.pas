@@ -306,7 +306,8 @@ begin
     ACanvas.RotateAround(AMark.PivotX, AMark.PivotY, AMark.Angle);
   try
     { a word at a time, each where the engine's measure puts it: the screen's own spacing cannot add up over a line }
-    var PerThousand := AMark.FontSize / 1000 * MillimetresPerPoint;
+    var Stretch := ReportStretch(AMark.Stretch);
+    var PerThousand := AMark.FontSize / 1000 * MillimetresPerPoint * Stretch;
     var Place := AMark.Bounds.Left;
     var WordStart := Place;
     var Word := '';
@@ -325,7 +326,7 @@ begin
           begin
             { the layout is in the canvas' 96ths of an inch: from there to millimetres }
             ACanvas.TranslateBy(WordStart, AMark.Bounds.Top - Lines[0].Baseline / UnitsPerMm);
-            ACanvas.ScaleBy(1 / UnitsPerMm, 1 / UnitsPerMm);
+            ACanvas.ScaleBy(Stretch / UnitsPerMm, 1 / UnitsPerMm);
             try
               Layout.DrawTo(ACanvas, 0, 0, Color);
             finally

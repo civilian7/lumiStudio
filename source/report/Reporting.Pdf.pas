@@ -765,7 +765,10 @@ begin
   ABuilder.Append(ColorText(AMark.Color, False));
 
   var Lean: Double := if AMark.Face.SimulateItalic then Slant else 0;
+  var Stretch := ReportStretch(AMark.Stretch);
   ABuilder.Append(Format('BT /%s %s Tf ', [Used.Resource, Num(AMark.FontSize)]));
+  if Stretch <> 1 then
+    ABuilder.Append(Num(Stretch * 100)).Append(' Tz ');
   if AMark.Face.SimulateBold then
     { filled and outlined }
     ABuilder.Append(ColorText(AMark.Color, True)).Append(Format('2 Tr %s w ', [Num(AMark.FontSize * 0.03)]));
@@ -794,7 +797,7 @@ begin
     begin
       Inc(Spaces);
       if AMark.SpaceExtra > 0 then
-        ABuilder.Append('>').Append(Num(-AMark.SpaceExtra * PointsPerMm / AMark.FontSize * 1000)).Append('<');
+        ABuilder.Append('>').Append(Num(-AMark.SpaceExtra * PointsPerMm / AMark.FontSize / Stretch * 1000)).Append('<');
     end;
     Inc(Position);
   end;

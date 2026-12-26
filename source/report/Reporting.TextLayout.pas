@@ -51,10 +51,14 @@ type
     IsRich: Boolean;
     { its letters stand under one another (LayoutReportColumns) }
     IsUpright: Boolean;
+    { how wide its letters are drawn, of what the font has; 0: as the font has them }
+    Stretch: Double;
     { the text as it was before it was laid out, where the one who asked keeps it }
     Source: string;
     function HeightOf(ALine: Integer): Double;
     function Height: Double;
+    { what was laid out in a wider room, its letters made narrower }
+    procedure Narrow(AStretch: Double);
   end;
 
 { AWidth in millimetres, the size in points }
@@ -76,6 +80,18 @@ implementation
 uses
   System.Math;
 {$ENDREGION}
+
+procedure TReportTextLayout.Narrow(AStretch: Double);
+begin
+  Stretch := AStretch;
+  for var I := 0 to High(Lines) do
+  begin
+    Lines[I].Width := Lines[I].Width * AStretch;
+    Lines[I].Indent := Lines[I].Indent * AStretch;
+    for var J := 0 to High(Lines[I].Runs) do
+      Lines[I].Runs[J].Width := Lines[I].Runs[J].Width * AStretch;
+  end;
+end;
 
 const
   MmPerPoint = 25.4 / 72;

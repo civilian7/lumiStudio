@@ -105,7 +105,7 @@ type
     procedure Put(const AFileName, AText: string; ACompression: TZipCompression = zcDeflate);
     function BorderNumber(const ACell: TReportCell): Integer;
     function LetterNumber(const AFontName: string; ASize: Double; ABold, AItalic, AUnderline, AStrikeout: Boolean;
-      AColor, AFill: TReportColor; ARise: Integer): Integer;
+      AColor, AFill: TReportColor; ARise: Integer; AStretch: Double = 0): Integer;
     function TinyLetters: Integer;
     { ALineHeight: millimetres, or 0 for as high as what is in the line }
     function ParagraphNumber(AAlign: TReportHorzAlign; ALineHeight: Double; ALeft: Double = 0; ARight: Double = 0;
@@ -248,7 +248,7 @@ begin
 end;
 
 function TDocumentWriter.LetterNumber(const AFontName: string; ASize: Double; ABold, AItalic, AUnderline,
-  AStrikeout: Boolean; AColor, AFill: TReportColor; ARise: Integer): Integer;
+  AStrikeout: Boolean; AColor, AFill: TReportColor; ARise: Integer; AStretch: Double): Integer;
 
   function EachLanguage(const ATag: string; AValue: Integer): string;
   begin
@@ -267,7 +267,7 @@ begin
   Result := FLetters.NumberOf(Format('height="%d" textColor="%s" shadeColor="%s" useFontSpace="0" useKerning="0" ' +
     'symMark="NONE" borderFillIDRef="1">', [Max(Round(ASize * 100), 100), ColorText(AColor),
     if AFill shr 24 = 0 then 'none' else ColorText(AFill)]) +
-    EachLanguage('fontRef', Font) + EachLanguage('ratio', 100) + EachLanguage('spacing', 0) +
+    EachLanguage('fontRef', Font) + EachLanguage('ratio', EnsureRange(Round(ReportStretch(AStretch) * 100), 50, 200)) + EachLanguage('spacing', 0) +
     EachLanguage('relSz', 100) + EachLanguage('offset', 0) + (if AItalic then '<hh:italic/>' else '') +
     (if ABold then '<hh:bold/>' else '') + Format('<hh:underline type="%s" shape="SOLID" color="%s"/>' +
     '<hh:strikeout shape="%s" color="%s"/>', [if AUnderline then 'BOTTOM' else 'NONE', ColorText(AColor),
@@ -499,7 +499,7 @@ begin
     for var Part in Parts do
     begin
       var Letters := LetterNumber(Part.FontName, Part.FontSize, Part.Bold, Part.Italic, Part.Underline, Part.Strikeout,
-        Part.Color, Part.Fill, Part.Rise);
+        Part.Color, Part.Fill, Part.Rise, APiece.Cell.Stretch);
       var Lines := Part.Text.Replace(#13#10, #10).Replace(#13, #10).Split([#10]);
       for var I := 0 to High(Lines) do
       begin

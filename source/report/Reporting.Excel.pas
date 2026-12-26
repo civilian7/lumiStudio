@@ -411,9 +411,11 @@ begin
     Exit(FStyles.NumberOf(Format('<xf numFmtId="0" fontId="0" fillId="%d" borderId="%d" xfId="0" applyFill="1" ' +
       'applyBorder="1"/>', [FillNumber, BorderNumber])));
 
+  { no narrow letters there: smaller ones, so that the lines break where they do on the page }
+  var Size := if ACell.TextHeight > 0 then ACell.FontSize * ReportStretch(ACell.Stretch) else ACell.FontSize;
   var FontNumber := FFonts.NumberOf('<font>' + (if ACell.Bold then '<b/>' else '') + (if ACell.Italic then '<i/>' else '')
     + (if ACell.Strikeout then '<strike/>' else '') + (if ACell.Underline then '<u/>' else '') +
-    Format('<sz val="%s"/><color %s/><name val="%s"/></font>', [ReportXmlNumber(ACell.FontSize), ColorXml(ACell.Color),
+    Format('<sz val="%s"/><color %s/><name val="%s"/></font>', [ReportXmlNumber(Size), ColorXml(ACell.Color),
     ReportXmlText(ACell.FontName)]));
 
   var FormatNumber := 0;
@@ -443,10 +445,13 @@ begin
     Rotation := Format(' textRotation="%d"', [90 + Turn])
   else if Turn >= 270 then
     Rotation := Format(' textRotation="%d"', [360 - Turn]);
+  { it has no narrow letters: one line is fitted there }
+  var IsFitted := (ACell.Stretch > 0) and (ACell.TextHeight = 0);
   Result := FStyles.NumberOf(Format('<xf numFmtId="%d" fontId="%d" fillId="%d" borderId="%d" xfId="0" ' +
     'applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ' +
     'horizontal="%s" vertical="%s"%s%s/></xf>', [FormatNumber, FontNumber, FillNumber, BorderNumber, Across, Down,
-    if ACell.Wrap or (Pos(#10, ACell.Text) > 0) then ' wrapText="1"' else '', Rotation]));
+    if IsFitted then ' shrinkToFit="1"' else if ACell.Wrap or (Pos(#10, ACell.Text) > 0) then ' wrapText="1"' else '',
+    Rotation]));
 end;
 
 procedure TWorkbookWriter.WriteSheet(ANumber: Integer);

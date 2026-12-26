@@ -265,6 +265,33 @@ type
     HeaderShown: Boolean;
     { the rows of this page, and the last one on paper }
     PageFirst, PageLast, LastPrinted: Integer;
+
+    { of a table with RowBy: where each of its printed rows begins in Rows. Its last group is the row }
+    RowStarts: TArray<Integer>;
+    { of a table with columns for the values of an expression: which value a row has, -1: none; how many there are;
+      the one whose cell is written: its rows alone are there. -1: all }
+    ColumnOf: TArray<Integer>;
+    ColumnCount: Integer;
+    ColumnNow: Integer;
+    { where a running total ends while a row of several is written; -1: at the current one }
+    RunTo: Integer;
+    { of the printed rows }
+    function RecordCount: Integer;
+    function FirstOf(ARecord: Integer): Integer;
+    function LastOf(ARecord: Integer): Integer;
+  end;
+
+  { a table's columns as they are printed: which of the template's, and of which value (-1: no value's) }
+  TTableSlot = record
+    Column, Value: Integer;
+  end;
+
+  { as many of them as stand side by side; Places by them, and the value each is of }
+  TTableGrid = record
+    Slots: TArray<TTableSlot>;
+    Across: TArray<Double>;
+    Places: TArray<TReportCellPlace>;
+    Values: TArray<Integer>;
   end;
 
   { A table that has rows for each page, or a number of them on one: which of its rows are on a page is known when the
@@ -469,6 +496,13 @@ type
       AIndent: Double; const AChange: TItemChange);
     function IsChecked(AItem: TReportCheckItem; const AChange: TItemChange): Boolean;
     function BuildTable(AItem: TReportTableItem): TBandImage;
+    procedure BuildGrid(AInto: TBandImage; AItem: TReportTableItem; const AGrid: TTableGrid);
+    { the table's rows, the last context then }
+    function OpenTable(AItem: TReportTableItem): TRowContext;
+    procedure JoinRows(AContext: TRowContext; const ARowBy: string);
+    procedure FindColumns(AContext: TRowContext; const ARepeatBy, ARepeatSort: string);
+    { for a cell of a value's column: AContext at the first of its rows, and blank where it has none }
+    procedure PickColumn(AContext: TRowContext; AValue, ACurrent: Integer; ABlank: Boolean);
     function EvaluateText(const ASource, AFormat: string; AHideZero: Boolean; out AValue: Variant;
       out AUsedFormat: string): string;
     procedure AddCell(AImage: TBandImage; AItem: TReportItem; const ABounds: TReportRect; const ALook: TTextLook;
@@ -1041,6 +1075,8 @@ begin
   Result.PageFirst := -1;
   Result.PageLast := -1;
   Result.LastPrinted := -1;
+  Result.ColumnNow := -1;
+  Result.RunTo := -1;
 end;
 
 procedure TReportEngine.Push(AContext: TRowContext);
@@ -1580,6 +1616,8 @@ begin
   try
     for var I := AFirst to ALast do
     begin
+      if (AContext.ColumnNow >= 0) and (AContext.ColumnOf[I] <> AContext.ColumnNow) then
+        Continue;
       AContext.Current := I;
       if AContext.Band = ATarget then
       begin
@@ -1682,7 +1720,7 @@ begin
       ALast := AContext.LastPrinted;
     end
     else
-      ALast := AContext.Current;
+      ALast := if AContext.RunTo >= 0 then AContext.RunTo else AContext.Current;
     Exit;
   end
   else if SameText(ARange, 'group') then
@@ -1821,7 +1859,7 @@ begin
     Exit(if AKind in [raSum, raCount] then Variant(Int64(0)) else Null);
 
   { a range that grows (running totals, page after page) goes on from where it was }
-  var Key := Format('%x:%d:%d', [NativeUInt(ANode), Context.Serial, First]);
+  var Key := Format('%x:%d:%d:%d', [NativeUInt(ANode), Context.Serial, First, Context.ColumnNow]);
   if not FTotals.TryGetValue(Key, Total) or (Total.Last > Last) then
   begin
     ClearTotal(Total);
@@ -2008,6 +2046,16 @@ begin
     end;
 end;
 
+{ of the last cell added }
+procedure MarkStretch(AImage: TBandImage; AStretch: Double);
+begin
+  if AStretch = 0 then
+    Exit;
+  var Cell := AImage.Marks.Last;
+  Cell.Mark.Cell[0].Stretch := AStretch;
+  AImage.Marks[AImage.Marks.Count - 1] := Cell;
+end;
+
 { the last cell added }
 procedure MarkSigned(AImage: TBandImage; const AName: string);
 begin
@@ -2113,7 +2161,7 @@ begin
 end;
 
 { the letters of a line over ARoom, each a run of its own; one letter stays a line to be put in the middle }
-procedure SpreadLine(AFonts: TReportFonts; ASize: Double; ARoom: Double; var ALine: TReportTextLine);
+procedure SpreadLine(AFonts: TReportFonts; ASize, AStretch: Double; ARoom: Double; var ALine: TReportTextLine);
 begin
   var Runs: TArray<TReportTextRun>;
   for var Run in ALine.Runs do
@@ -2125,7 +2173,8 @@ begin
       ReportCodeAt(Run.Text, Position, Size);
       var One := Run;
       One.Text := Copy(Run.Text, Position, Size);
-      One.Width := ReportTextWidth(AFonts, Run.Face, if ASize > 0 then ASize else Run.FontSize, One.Text);
+      One.Width := ReportTextWidth(AFonts, Run.Face, if ASize > 0 then ASize else Run.FontSize, One.Text) *
+        AStretch;
       Runs := Runs + [One];
       Inc(Position, Size);
     end;
@@ -2188,7 +2237,7 @@ begin
     if ALayout.IsUpright and (LineAlign in [haJustify, haDistribute]) then
       LineAlign := haCenter;
     if (LineAlign = haDistribute) and not Line.IsRule then
-      SpreadLine(FPages.Fonts, if ALayout.IsRich then 0 else ALook.FontSize, Room, Line);
+      SpreadLine(FPages.Fonts, if ALayout.IsRich then 0 else ALook.FontSize, ReportStretch(ALayout.Stretch), Room, Line);
     case LineAlign of
       haCenter, haDistribute: LineLeft := LineLeft + (Room - Line.Width) / 2;
       haRight: LineLeft := Inner.Right - Line.Width;
@@ -2230,6 +2279,7 @@ begin
         Mark.Strikeout := Run.Strikeout;
       end;
       Mark.SpaceExtra := Extra;
+      Mark.Stretch := ALayout.Stretch;
       Mark.Angle := AAngle;
       Mark.PivotX := ABounds.Left + ABounds.Width / 2;
       Mark.PivotY := ABounds.Top + ABounds.Height / 2;
@@ -2582,7 +2632,7 @@ end;
 procedure MarkShrunk(AImage: TBandImage; ACell: TReportTableCell; const ASource: string; AIndent: Double);
 begin
   var Placed := AImage.Marks.Last;
-  if (ACell.Overflow <> ofShrink) or (Placed.Box = nil) then
+  if (ACell.Overflow = ofCut) or (Placed.Box = nil) then
     Exit;
   Placed.Box[0].Overflow := ACell.Overflow;
   Placed.Box[0].Source := ASource;
@@ -3442,14 +3492,195 @@ begin
     APlace.Column + 1]);
 end;
 
-function TReportEngine.BuildTable(AItem: TReportTableItem): TBandImage;
-type
-  { a column's cell that goes on as long as the text stays }
-  TRunning = record
-    { its mark; -1: none }
-    Mark: Integer;
-    Text: string;
+function TRowContext.RecordCount: Integer;
+begin
+  Result := if RowStarts = nil then Length(Rows) else Length(RowStarts);
+end;
+
+function TRowContext.FirstOf(ARecord: Integer): Integer;
+begin
+  Result := if (ARecord <= High(RowStarts)) and (ARecord >= 0) then RowStarts[ARecord] else ARecord;
+end;
+
+function TRowContext.LastOf(ARecord: Integer): Integer;
+begin
+  Result := if RowStarts = nil then ARecord else if ARecord < High(RowStarts) then RowStarts[ARecord + 1] - 1 else
+    High(Rows);
+end;
+
+{ the rows that are one of the table's brought together, each where the first of them is; within the table's groups }
+procedure TReportEngine.JoinRows(AContext: TRowContext; const ARowBy: string);
+begin
+  var Joined := TDictionary<string, Integer>.Create;
+  var Lists := TObjectList<TList<Integer>>.Create;
+  try
+    for var I := 0 to High(AContext.Rows) do
+    begin
+      AContext.Current := I;
+      var Key := '';
+      { the last group is the row itself }
+      for var J := 0 to High(AContext.Groups) - 1 do
+        Key := Key + FormatReportValue(ExpressionOf(AContext.Groups[J].Header.Expression).Evaluate(Self), '') + #1;
+      Key := Key + FormatReportValue(ExpressionOf(ARowBy).Evaluate(Self), '');
+      var Place: Integer;
+      if not Joined.TryGetValue(Key, Place) then
+      begin
+        Place := Lists.Add(TList<Integer>.Create);
+        Joined.Add(Key, Place);
+      end;
+      Lists[Place].Add(AContext.Rows[I]);
+    end;
+
+    var Ordered: TArray<Integer>;
+    SetLength(Ordered, Length(AContext.Rows));
+    SetLength(AContext.RowStarts, Lists.Count);
+    var Next := 0;
+    for var I := 0 to Lists.Count - 1 do
+    begin
+      AContext.RowStarts[I] := Next;
+      for var Row in Lists[I] do
+      begin
+        Ordered[Next] := Row;
+        Inc(Next);
+      end;
+    end;
+    AContext.Rows := Ordered;
+    AContext.Current := 0;
+  finally
+    Lists.Free;
+    Joined.Free;
   end;
+end;
+
+{ the values there are, in order, and which one each row has. A row without a value has no column }
+procedure TReportEngine.FindColumns(AContext: TRowContext; const ARepeatBy, ARepeatSort: string);
+begin
+  var Known := TDictionary<string, Integer>.Create;
+  var Keys: TArray<Variant>;
+  try
+    SetLength(AContext.ColumnOf, Length(AContext.Rows));
+    for var I := 0 to High(AContext.Rows) do
+    begin
+      AContext.Current := I;
+      AContext.ColumnOf[I] := -1;
+      var Value := ExpressionOf(ARepeatBy).Evaluate(Self);
+      if ReportValueIsNull(Value) then
+        Continue;
+      var Key := FormatReportValue(Value, '');
+      var Place: Integer;
+      if not Known.TryGetValue(Key, Place) then
+      begin
+        Place := Length(Keys);
+        Known.Add(Key, Place);
+        Keys := Keys + [if Trim(ARepeatSort) = '' then Value else ExpressionOf(ARepeatSort).Evaluate(Self)];
+      end;
+      AContext.ColumnOf[I] := Place;
+    end;
+    AContext.Current := 0;
+
+    var Order: TArray<Integer>;
+    SetLength(Order, Length(Keys));
+    for var I := 0 to High(Order) do
+      Order[I] := I;
+    TArray.Sort<Integer>(Order, TComparer<Integer>.Construct(
+      function(const ALeft, ARight: Integer): Integer
+      begin
+        Result := CompareReportValues(Keys[ALeft], Keys[ARight]);
+        if Result = 0 then
+          Result := ALeft - ARight;
+      end));
+    var Places: TArray<Integer>;
+    SetLength(Places, Length(Order));
+    for var I := 0 to High(Order) do
+      Places[Order[I]] := I;
+    for var I := 0 to High(AContext.ColumnOf) do
+      if AContext.ColumnOf[I] >= 0 then
+        AContext.ColumnOf[I] := Places[AContext.ColumnOf[I]];
+    AContext.ColumnCount := Length(Keys);
+  finally
+    Known.Free;
+  end;
+end;
+
+procedure TReportEngine.PickColumn(AContext: TRowContext; AValue, ACurrent: Integer; ABlank: Boolean);
+begin
+  if (AContext = nil) or (AContext.ColumnOf = nil) then
+    Exit;
+  AContext.ColumnNow := AValue;
+  AContext.Current := ACurrent;
+  AContext.Blank := ABlank;
+  if (AValue < 0) or ABlank then
+    Exit;
+
+  { those that SUM would take here }
+  var First, Last: Integer;
+  FindRange(AContext, AContext.Band, '', First, Last);
+  for var I := Max(First, 0) to Last do
+    if AContext.ColumnOf[I] = AValue then
+    begin
+      AContext.Current := I;
+      Exit;
+    end;
+  AContext.Blank := True;
+end;
+
+function RepeatedColumn(ATable: TReportTableItem): Integer;
+begin
+  Result := -1;
+  for var I := 0 to ATable.Columns.Count - 1 do
+    if Trim(ATable.Columns[I].RepeatBy) <> '' then
+      Exit(I);
+end;
+
+function TReportEngine.OpenTable(AItem: TReportTableItem): TRowContext;
+begin
+  var Band: TReportBand;
+  if not FTableBands.TryGetValue(AItem, Band) then
+  begin
+    Band := TReportBand.Create;
+    Band.Kind := rbData;
+    Band.Table := AItem.Table;
+    FTableBands.Add(AItem, Band);
+    { its groups and its pages, for the totals of their rows }
+    for var I := 0 to AItem.Groups.Count - 1 do
+    begin
+      var GroupHeader := Band.AddBand(rbGroupHeader);
+      GroupHeader.Name := 'group' + IntToStr(I + 1);
+      GroupHeader.Expression := AItem.Groups[I];
+      Band.AddBand(rbGroupFooter).Group := GroupHeader.Name;
+    end;
+    if Trim(AItem.RowBy) <> '' then
+    begin
+      var RowBand := Band.AddBand(rbGroupHeader);
+      RowBand.Name := 'row';
+      RowBand.Expression := AItem.RowBy;
+    end;
+    Band.AddBand(rbPageFooter);
+  end;
+
+  var Before := FContexts;
+  Result := NewContext(Band, TableOf(AItem.Table, AItem));
+  try
+    if (Before = nil) or not Before[High(Before)].Blank then
+      SelectRows(Result, AItem.Link, AItem.Filter, AItem.Sort);
+    Push(Result);
+    FindGroups(Result);
+    if Trim(AItem.RowBy) <> '' then
+      JoinRows(Result, AItem.RowBy);
+    var Repeated := RepeatedColumn(AItem);
+    if Repeated >= 0 then
+      FindColumns(Result, AItem.Columns[Repeated].RepeatBy, AItem.Columns[Repeated].RepeatSort);
+  except
+    FContexts := Before;
+    Result.Free;
+    raise;
+  end;
+end;
+
+function TReportEngine.BuildTable(AItem: TReportTableItem): TBandImage;
+const
+  { between the columns that fit and the next ones under them }
+  BelowGap = 3;
 begin
   Result := TBandImage.Create;
   if (AItem.Rows.Count = 0) or (AItem.Columns.Count = 0) then
@@ -3458,25 +3689,137 @@ begin
   { the columns there are; a cell of others alone is not there either }
   var Shown: TArray<Boolean>;
   SetLength(Shown, AItem.Columns.Count);
-  var ShownCount := 0;
+  var IsAny := False;
   for var I := 0 to High(Shown) do
   begin
     Shown[I] := FDesigning or IsTrue(AItem.Columns[I].VisibleIf);
-    if Shown[I] then
-      Inc(ShownCount);
+    IsAny := IsAny or Shown[I];
   end;
-  if ShownCount = 0 then
+  if not IsAny then
     Exit;
-  var Across := AItem.ColumnEdges(Shown);
-  var Places: TArray<TReportCellPlace>;
-  for var Place in AItem.Places do
-    if (ShownCount = Length(Shown)) or (Across[Place.Column + Place.ColumnSpan] - Across[Place.Column] > Tolerance) then
-      Places := Places + [Place];
+  var Edges := AItem.ColumnEdges(Shown);
+  var First := RepeatedColumn(AItem);
+  if FDesigning or (AItem.Table = '') then
+    First := -1;
+
+  if First < 0 then
+  begin
+    var Grid := Default(TTableGrid);
+    Grid.Across := Edges;
+    SetLength(Grid.Slots, AItem.Columns.Count);
+    for var I := 0 to High(Grid.Slots) do
+    begin
+      Grid.Slots[I].Column := I;
+      Grid.Slots[I].Value := -1;
+    end;
+    for var Place in AItem.Places do
+      if Edges[Place.Column + Place.ColumnSpan] - Edges[Place.Column] > Tolerance then
+      begin
+        Grid.Places := Grid.Places + [Place];
+        Grid.Values := Grid.Values + [-1];
+      end;
+    BuildGrid(Result, AItem, Grid);
+    Exit;
+  end;
+
+  { those that repeat, the ones before them and the ones after them }
+  var Last := First;
+  while (Last < AItem.Columns.Count - 1) and (Trim(AItem.Columns[Last + 1].RepeatBy) <> '') do
+    Inc(Last);
+  var Wide := Edges[Last + 1] - Edges[First];
+  var After := Edges[High(Edges)] - Edges[Last + 1];
+  var Room := Max(ColumnWidth(FPrinting) - AItem.Left, AItem.Width);
+  var Before := FContexts;
+  var Context := OpenTable(AItem);
+  var Total := if Wide > Tolerance then Context.ColumnCount else 0;
+  FContexts := Before;
+  Context.Free;
+
+  var PerGrid := if Total = 0 then 1 else Max(Trunc((Room - Edges[First] + Tolerance) / Wide), 1);
+  var Next := 0;
+  var IsLast := False;
+  repeat
+    var Count := Min(PerGrid, Total - Next);
+    { the columns after them once, where they have the room }
+    IsLast := (Next + Count = Total) and ((Count = 0) or (Edges[First] + Count * Wide + After <= Room + Tolerance));
+
+    var Grid := Default(TTableGrid);
+    Grid.Across := [0];
+    var AddSlot: TProc<Integer, Integer> :=
+      procedure(AColumn, AValue: Integer)
+      begin
+        var Slot: TTableSlot;
+        Slot.Column := AColumn;
+        Slot.Value := AValue;
+        Grid.Slots := Grid.Slots + [Slot];
+        Grid.Across := Grid.Across + [Grid.Across[High(Grid.Across)] + Edges[AColumn + 1] - Edges[AColumn]];
+      end;
+    for var I := 0 to First - 1 do
+      AddSlot(I, -1);
+    for var J := Next to Next + Count - 1 do
+      for var I := First to Last do
+        AddSlot(I, J);
+    if IsLast then
+      for var I := Last + 1 to AItem.Columns.Count - 1 do
+        AddSlot(I, -1);
+
+    for var Place in AItem.Places do
+    begin
+      var IsOfValue := (Place.Column >= First) and (Place.Column + Place.ColumnSpan <= Last + 1);
+      var I := 0;
+      while I <= High(Grid.Slots) do
+      begin
+        if (Grid.Slots[I].Column < Place.Column) or (Grid.Slots[I].Column >= Place.Column + Place.ColumnSpan) then
+        begin
+          Inc(I);
+          Continue;
+        end;
+        { over all of them, or a cell for each value }
+        var Stop := I + 1;
+        while (Stop <= High(Grid.Slots)) and (Grid.Slots[Stop].Column >= Place.Column) and
+          (Grid.Slots[Stop].Column < Place.Column + Place.ColumnSpan) and
+          (not IsOfValue or (Grid.Slots[Stop].Value = Grid.Slots[I].Value)) do
+          Inc(Stop);
+        if Grid.Across[Stop] - Grid.Across[I] > Tolerance then
+        begin
+          var Placed := Place;
+          Placed.Column := I;
+          Placed.ColumnSpan := Stop - I;
+          { from left to right, as they are read }
+          var Index := Length(Grid.Places);
+          while (Index > 0) and (Grid.Places[Index - 1].Row = Placed.Row) and (Grid.Places[Index - 1].Column > I) do
+            Dec(Index);
+          Insert([Placed], Grid.Places, Index);
+          Insert([if IsOfValue then Grid.Slots[I].Value else -1], Grid.Values, Index);
+        end;
+        I := Stop;
+      end;
+    end;
+    if Next > 0 then
+      Result.Height := Result.Height + BelowGap;
+    BuildGrid(Result, AItem, Grid);
+    Next := Next + Count;
+  until IsLast;
+end;
+
+{ the table once with these columns, under what AInto has }
+procedure TReportEngine.BuildGrid(AInto: TBandImage; AItem: TReportTableItem; const AGrid: TTableGrid);
+type
+  { a column's cell that goes on as long as the text stays }
+  TRunning = record
+    { its mark; -1: none }
+    Mark: Integer;
+    Text: string;
+  end;
+begin
+  var Grid := AGrid;
+  var Across := Grid.Across;
+  var FirstMark := AInto.Marks.Count;
   var Down := AItem.RowEdges;
   var TableLook := DocumentLook;
   ApplyStyle(TableLook, AItem);
   var Running: TArray<TRunning>;
-  SetLength(Running, AItem.Columns.Count);
+  SetLength(Running, Length(Grid.Slots));
   for var I := 0 to High(Running) do
     Running[I].Mark := -1;
   var FirstData := 0;
@@ -3488,8 +3831,10 @@ begin
   var IsFixed := False;
   var Stretch: Double := 0;
   { the rows AFirst..ALast once; Running is the captured state of the data rows }
-  var Image := Result;
-  var Bottom: Double := 0;
+  var Image := AInto;
+  var Top := AInto.Height;
+  var Bottom := Top;
+  var Context: TRowContext := nil;
   { the band it stands in, for a script's error }
   var Owner := FPrinting;
   var WriteRows: TProc<Integer, Integer, Integer> :=
@@ -3506,6 +3851,42 @@ begin
       if AItem.Rows[AFirst].Kind <> rkData then
         for var I := 0 to High(Running) do
           Running[I].Mark := -1;
+
+      var Current := if Context = nil then 0 else Context.Current;
+      var IsBlankRow := (Context <> nil) and Context.Blank;
+      var Places := Grid.Places;
+      var Which := Grid.Values;
+      { over a row of the data, cells of the same text side by side are one: a year over its months }
+      if (AItem.Rows[AFirst].Kind <> rkData) and (Context <> nil) and (Context.ColumnOf <> nil) then
+      begin
+        Places := nil;
+        Which := nil;
+        var TextBefore := '';
+        for var I := 0 to High(Grid.Places) do
+        begin
+          var Place := Grid.Places[I];
+          if (Place.Row < AFirst) or (Place.Row > ALast) then
+            Continue;
+          var Text := '';
+          if (Grid.Values[I] >= 0) and MergesSame(Place.Cell) then
+          begin
+            PickColumn(Context, Grid.Values[I], Current, IsBlankRow);
+            var Ignored: Variant;
+            var IgnoredFormat: string;
+            Text := EvaluateText(Place.Cell.Text, '', False, Ignored, IgnoredFormat);
+            var Previous := High(Places);
+            if (Previous >= 0) and (Places[Previous].Cell = Place.Cell) and (Text = TextBefore) and
+              (Places[Previous].Column + Places[Previous].ColumnSpan = Place.Column) then
+            begin
+              Places[Previous].ColumnSpan := Places[Previous].ColumnSpan + Place.ColumnSpan;
+              Continue;
+            end;
+          end;
+          TextBefore := Text;
+          Places := Places + [Place];
+          Which := Which + [Grid.Values[I]];
+        end;
+      end;
 
       var Looks: TArray<TTextLook>;
       var Layouts: TArray<TReportTextLayout>;
@@ -3531,15 +3912,16 @@ begin
       SetLength(HasItem, Length(Places));
       SetLength(Changes, Length(Places));
       SetLength(Indents, Length(Places));
-      var IsBlank := (FContexts <> nil) and FContexts[High(FContexts)].Blank;
       for var I := 0 to High(Places) do
       begin
         var Place := Places[I];
         if (Place.Row < AFirst) or (Place.Row > ALast) then
           Continue;
+        PickColumn(Context, Which[I], Current, IsBlankRow);
+        var IsBlank := (FContexts <> nil) and FContexts[High(FContexts)].Blank;
         var Cell := Place.Cell;
         var Row := AItem.Rows[Place.Row];
-        var Column := AItem.Columns[Place.Column];
+        var Column := AItem.Columns[Grid.Slots[Place.Column].Column];
         Looks[I] := TableLook;
         var ColumnStyle := StyleOf(Column.Style);
         if ColumnStyle <> nil then
@@ -3569,6 +3951,8 @@ begin
           Subject.TypeName := 'cell';
           Subject.TellNames := ['row', 'column'];
           Subject.TellValues := [Place.Row + 1, Place.Column + 1];
+          if Which[I] >= 0 then
+            Subject.Where := '#' + IntToStr(Which[I]);
           Subject.IsHtml := Cell.Html;
           Subject.TagsInData := Cell.TagsInData;
           var IsShown := True;
@@ -3658,6 +4042,7 @@ begin
         var Place := Places[I];
         if (Place.Row < AFirst) or (Place.Row > ALast) then
           Continue;
+        PickColumn(Context, Which[I], Current, IsBlankRow);
         var Cell := Place.Cell;
         var CellTop := Tops[Place.Row - AFirst];
         var CellBottom := Tops[Min(Place.Row - AFirst + Place.RowSpan, High(Tops))];
@@ -3743,6 +4128,7 @@ begin
         if HasItem[I] then
           AddCellItem(Image, AItem, Cell, Area, Looks[I], Layouts[I], Aligns[I], Texts[I], Indents[I], Changes[I]);
       end;
+      PickColumn(Context, -1, Current, IsBlankRow);
       Bottom := Tops[High(Tops)];
     end;
 
@@ -3777,15 +4163,14 @@ begin
   var GroupEnds := TList<Double>.Create;
   var Before := FContexts;
   var PrintingBefore := FPrinting;
-  var Context: TRowContext := nil;
   try
     if (AItem.Table = '') or FDesigning then
     begin
       if FirstData > 0 then
       begin
         WriteRows(0, FirstData - 1, 0);
-        Section.HeaderHeight := Bottom;
-        Section.Header := Image.Marks.ToArray;
+        Section.HeaderHeight := Bottom - Top;
+        Section.Header := Copy(Image.Marks.ToArray, FirstMark, MaxInt);
       end;
       { a merged cell's rows are written together }
       var First := FirstData;
@@ -3795,7 +4180,7 @@ begin
         var I := First;
         while I <= Last do
         begin
-          for var Place in Places do
+          for var Place in Grid.Places do
             if Place.Row = I then
               Last := Max(Last, Place.Row + Place.RowSpan - 1);
           Inc(I);
@@ -3807,36 +4192,18 @@ begin
     end
     else
     begin
-      var Band: TReportBand;
-      if not FTableBands.TryGetValue(AItem, Band) then
-      begin
-        Band := TReportBand.Create;
-        Band.Kind := rbData;
-        Band.Table := AItem.Table;
-        FTableBands.Add(AItem, Band);
-        { its groups and its pages, for the totals of their rows }
-        for var I := 0 to AItem.Groups.Count - 1 do
-        begin
-          var GroupHeader := Band.AddBand(rbGroupHeader);
-          GroupHeader.Name := 'group' + IntToStr(I + 1);
-          GroupHeader.Expression := AItem.Groups[I];
-          Band.AddBand(rbGroupFooter).Group := GroupHeader.Name;
-        end;
-        Band.AddBand(rbPageFooter);
-      end;
-      Context := NewContext(Band, TableOf(AItem.Table, AItem));
-      if (Before = nil) or not Before[High(Before)].Blank then
-        SelectRows(Context, AItem.Link, AItem.Filter, AItem.Sort);
-      Push(Context);
-      FindGroups(Context);
+      Context := OpenTable(AItem);
+      var Band := Context.Band;
+      var HasRowBy := Context.RowStarts <> nil;
+      var GroupCount := Length(Context.Groups) - Ord(Trim(AItem.RowBy) <> '');
       { totals are the table's rows', wherever it stands }
       FPrinting := Band;
 
       if HeaderEnd > 0 then
       begin
         WriteRows(0, HeaderEnd - 1, 0);
-        Section.HeaderHeight := Bottom;
-        Section.Header := Image.Marks.ToArray;
+        Section.HeaderHeight := Bottom - Top;
+        Section.Header := Copy(Image.Marks.ToArray, FirstMark, MaxInt);
       end;
       while (FirstData < AItem.Rows.Count) and (AItem.Rows[FirstData].Kind < rkData) do
         Inc(FirstData);
@@ -3844,31 +4211,43 @@ begin
       while (LastData + 1 < AItem.Rows.Count) and (AItem.Rows[LastData + 1].Kind = rkData) do
         Inc(LastData);
       var FooterHeight := HeightOfKind(rkPageFooter);
-      var RowTotal := Max(Length(Context.Rows), AItem.MinRows);
+      var RowTotal := Max(Context.RecordCount, AItem.MinRows);
       if HeightOfKind(rkData) = 0 then
         RowTotal := 0;
       for var I := 0 to RowTotal - 1 do
       begin
-        Context.Current := I;
-        Context.Blank := I >= Length(Context.Rows);
+        var RowFirst := Context.FirstOf(I);
+        Context.Blank := I >= Context.RecordCount;
+        var RowLast := if Context.Blank then I else Context.LastOf(I);
+        Context.Current := RowFirst;
         if not Context.Blank then
-          for var J := 0 to High(Context.Groups) do
+          for var J := 0 to GroupCount - 1 do
           begin
-            if (I > 0) and (I <= Context.Groups[J].Last) then
+            if (RowFirst > 0) and (RowFirst <= Context.Groups[J].Last) then
               Continue;
             Context.OpenGroups := J;
-            Context.Groups[J].First := I;
-            Context.Groups[J].Last := GroupEnd(Context, J, I, if J = 0 then High(Context.Rows) else
+            Context.Groups[J].First := RowFirst;
+            Context.Groups[J].Last := GroupEnd(Context, J, RowFirst, if J = 0 then High(Context.Rows) else
               Context.Groups[J - 1].Last);
             FPrinting := Context.Groups[J].Header;
             WriteKind(rkGroupHeader, J + 1);
             Context.OpenGroups := J + 1;
           end;
         FPrinting := Band;
+        if HasRowBy and not Context.Blank then
+        begin
+          { its totals are those of its rows }
+          Context.Groups[GroupCount].First := RowFirst;
+          Context.Groups[GroupCount].Last := RowLast;
+          FPrinting := Context.Groups[GroupCount].Header;
+          Context.RunTo := RowLast;
+        end;
         WriteRows(FirstData, LastData, I);
+        Context.RunTo := -1;
+        Context.Current := RowLast;
         if not Context.Blank then
-          for var J := High(Context.Groups) downto 0 do
-            if Context.Groups[J].Last = I then
+          for var J := GroupCount - 1 downto 0 do
+            if Context.Groups[J].Last = RowLast then
             begin
               Context.OpenGroups := J + 1;
               FPrinting := Context.Groups[J].Footer;
@@ -3877,7 +4256,7 @@ begin
                 GroupEnds.Add(Bottom);
             end;
         FPrinting := Band;
-        Context.OpenGroups := Length(Context.Groups);
+        Context.OpenGroups := GroupCount;
         if I < RowTotal - 1 then
           Ends.Add(Bottom);
       end;
@@ -3894,7 +4273,7 @@ begin
         Ends.Add(Bottom);
       if AItem.KeepTogether and (GroupEnds.Count > 0) then
       begin
-        GroupEnds[GroupEnds.Count - 1] := Max(GroupEnds.Last, if RowTotal > Length(Context.Rows) then 0 else Bottom);
+        GroupEnds[GroupEnds.Count - 1] := Max(GroupEnds.Last, if RowTotal > Context.RecordCount then 0 else Bottom);
         Section.GroupEnds := GroupEnds.ToArray;
       end;
       if (FooterHeight > 0) or (HeightOfKind(rkPageHeader) > 0) or AItem.FillPage or (AItem.RowsPerPage > 0) then
@@ -3919,9 +4298,10 @@ begin
       end;
     end;
     Section.Breaks := Ends.ToArray;
+    Section.Top := Top;
     Section.Bottom := Bottom;
-    Result.Height := Bottom;
-    Result.Sections := [Section];
+    AInto.Height := Bottom;
+    AInto.Sections := AInto.Sections + [Section];
   finally
     FPrinting := PrintingBefore;
     FContexts := Before;
@@ -4059,7 +4439,7 @@ end;
 
 function TReportEngine.ShrinkText(var ABox: TCellBox; const ABounds: TReportRect; out AParts: TArray<TReportCellPart>): Boolean;
 const
-  { of the size it was given: smaller is hard to read on paper }
+  { of the size, or of the width, it was given: smaller is hard to read on paper }
   SmallestPercent = 60;
   StepPercent = 2;
   { and at the smallest the lines this much closer: most fonts leave a wide space between them }
@@ -4067,8 +4447,10 @@ const
 begin
   AParts := nil;
   var Room := RoomOf(ABounds, ABox.Padding, ABox.Angle);
-  if (ABox.Overflow <> ofShrink) or FDesigning or TextFits(ABox.Layout, Room) then
+  if (ABox.Overflow = ofCut) or FDesigning or TextFits(ABox.Layout, Room) then
     Exit(False);
+  { letters under one another are not too wide but too many }
+  var IsNarrowed := (ABox.Overflow = ofNarrow) and not ABox.IsVertical;
 
   { with its words whole; if they do not fit at the smallest, broken between syllables before a line is lost }
   var Percent := 100;
@@ -4082,13 +4464,17 @@ begin
     repeat
       Dec(Percent, StepPercent);
       var Spacing := ABox.LineSpacing * (1 - (1 - ClosestLines) * (100 - Percent) / (100 - SmallestPercent));
-      ABox.Layout := LayoutText(ABox.IsHtml, ABox.Look, ABox.Source, Room.Width - ABox.Indent, Wrap, Spacing, AParts,
-        Percent / 100, ABox.IsVertical);
+      var Scale := Percent / 100;
+      ABox.Layout := LayoutText(ABox.IsHtml, ABox.Look, ABox.Source, (Room.Width - ABox.Indent) / (if IsNarrowed then
+        Scale else 1), Wrap, Spacing, AParts, if IsNarrowed then 1 else Scale, ABox.IsVertical);
+      if IsNarrowed then
+        ABox.Layout.Narrow(Scale);
       IndentLines(ABox.Layout, ABox.Indent);
       Fits := TextFits(ABox.Layout, Room);
     until Fits or (Percent <= SmallestPercent);
   end;
-  ABox.Look.FontSize := ABox.Look.FontSize * Percent / 100;
+  if not IsNarrowed then
+    ABox.Look.FontSize := ABox.Look.FontSize * Percent / 100;
   Result := True;
 end;
 
@@ -4410,7 +4796,7 @@ begin
       if Item is TReportTextItem then
       begin
         var TextItem := TReportTextItem(Item);
-        if TextItem.Overflow = ofShrink then
+        if TextItem.Overflow <> ofCut then
         begin
           var Box := Default(TCellBox);
           Box.Look := Places[I].Look;
@@ -4441,6 +4827,7 @@ begin
         begin
           MarkParts(Result, Places[I].Parts);
           MarkSigned(Result, TextItem.SignAs);
+          MarkStretch(Result, Places[I].Layout.Stretch);
         end;
       end
       else if Item is TReportLineItem then
@@ -4828,6 +5215,7 @@ begin
             { its own: a header's is on every page }
             Final.Cell := Copy(Final.Cell);
             Final.Cell[0].FontSize := Box.Look.FontSize;
+            Final.Cell[0].Stretch := Box.Layout.Stretch;
             Final.Cell[0].TextHeight := if Length(Box.Layout.Lines) > 1 then Box.Layout.Height else 0;
             if Box.IsHtml then
               Final.Cell[0].Parts := Parts;
@@ -5233,9 +5621,11 @@ begin
   var Rows: TBandImage := nil;
   try
     { the empty rows of a form are no rows of the page }
-    var Last := Min(ALast, High(Context.Rows));
+    var Last := Min(ALast, Context.RecordCount - 1);
     FContexts := ASection.Run.Contexts;
-    Context.PageFirst := if AFirst > Last then -1 else AFirst;
+    Context.PageFirst := if AFirst > Last then -1 else Context.FirstOf(AFirst);
+    if Last >= 0 then
+      Last := Context.LastOf(Last);
     Context.PageLast := Last;
     Context.LastPrinted := Last;
     Context.Current := Max(Last, 0);

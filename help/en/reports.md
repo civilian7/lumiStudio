@@ -118,7 +118,7 @@ A `table` item is made of columns and rows. `columns` has the widths, `rows` the
 | `columnSpan`, `rowSpan` | Merged cells. The covered places have no cell of their own |
 | `mergeSame` | Joins cells above each other that have equal values, within equal values of the column to the left |
 | `mergeBy` | An expression compared as well. `"mergeBy": "buyer_code"` keeps two buyers of one name apart |
-| `overflow` | A text too long for a row that does not grow (`"canGrow": false`): `cut` leaves its last lines out, `shrink` makes the letters smaller, down to 60% |
+| `overflow` | A text too long for a row that does not grow (`"canGrow": false`): `cut` leaves its last lines out, `shrink` makes the letters smaller, down to 60%, and `narrow` makes them narrower, down to 60%, and leaves their height. Excel has no narrow letters: they are smaller there |
 | `minRows` | Fills up with empty rows when there is less data |
 | `frame`, `frameWidth` | Lines of the table, a row or a cell. A cell that says nothing has all four. With `frameWidth` `0` there are none. `frameStyle` is `solid`, `dash`, `dot` or `double` |
 | `borders` | Sides of a cell that differ: `["top:double 0.4 #000", "left,right:none"]` - the sides, a style, a width, a colour. Where two cells that touch differ the thicker line is drawn, and of two as thick the lower or the right cell's |
@@ -161,6 +161,26 @@ A cell's `item` is one `image`, `barcode`, `check` or `stamp`. It moves with its
 - A column has `width`, `visibleIf`, `format`, `style`, and a font, colours and lines. What a row or a cell says goes before it.
 - A column whose `visibleIf` is false is left out, and the others share the table's width in proportion. The expression is calculated once, where the table begins.
 - In Excel and Hangul a check box is the letter ☑ or ☐.
+
+### A column for each value
+
+With `repeatBy` a column comes once for each value in the data, so that a table has fixed columns and one for each month.
+
+```json
+{"type": "table", "table": "sales", "rowBy": "name", "sort": "name",
+ "columns": [40, {"width": 20, "repeatBy": "MONTH(day)", "format": "#,##0"}, {"width": 25, "format": "#,##0"}], "rows": [
+  {"kind": "header", "height": 7, "cells": ["Name", "{{MONTH(day)}}", "Total"]},
+  {"height": 7, "cells": ["{{name}}", "{{SUM(amount)}}", "{{SUM(amount)}}"]},
+  {"kind": "footer", "height": 7, "cells": ["Total", "{{SUM(amount)}}", "{{SUM(amount)}}"]}
+]}
+```
+
+- Data with the same `rowBy` are one row of the table, wherever they stand in the data.
+- A total in a repeated column is of the data of its value alone, and one in another column of the whole row. A cell without data is empty.
+- The columns stand in the order of their values. `repeatSort` is an expression for another order.
+- Columns side by side with the same `repeatBy` come together for each value (a quantity and an amount).
+- With `mergeSame` a header cell is one with those beside it that say the same: the year over its months.
+- Columns that are too many for the width go on under the table. The fixed columns before them come again, and those after them only once, at the end.
 
 ### Subtotals and page totals
 

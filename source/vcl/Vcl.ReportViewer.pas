@@ -594,7 +594,7 @@ end;
 
 function TReportPageView.PartRect(const AMark: TReportMark; AStart, ACount: Integer): TRectF;
 begin
-  var PerThousand := AMark.FontSize / 1000 * MillimetresPerPoint;
+  var PerThousand := AMark.FontSize / 1000 * MillimetresPerPoint * ReportStretch(AMark.Stretch);
   var Place: Double := AMark.Bounds.Left;
   var PartLeft := Place;
   var Position := 1;
