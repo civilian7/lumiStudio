@@ -16,6 +16,7 @@ requires
   script;
 
 contains
-  Reporting.Script;
+  Reporting.Script,
+  Reporting.ScriptDebug;
 
 end.

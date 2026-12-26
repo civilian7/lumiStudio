@@ -4430,6 +4430,7 @@ Reporting.Script.SReportScriptNoParameter=No such parameter: %s
 Reporting.Script.SReportScriptOutside=The values of the report cannot be read outside a function
 Reporting.Script.SReportScriptNoReport=A function run outside a report cannot read its values
 Reporting.Script.SReportScriptNoTable=No such table: %s
+Reporting.Script.SReportScriptStopped=The script was stopped
 Reporting.Signature.SSignatureKeyFile=Not a signing key. It has to be a PEM file (PKCS #8) with a P-256 key
 Reporting.Signature.SSignaturePublicFile=Not a public key. It has to be a PEM file with a P-256 public key
 Reporting.Signature.SSignaturePassword=Wrong password for the signing key

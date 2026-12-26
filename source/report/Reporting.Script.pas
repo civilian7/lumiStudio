@@ -55,7 +55,8 @@ uses
   System.Lang,
   System.Math,
   Reporting.Html,
-  Reporting.Model;
+  Reporting.Model,
+  Reporting.ScriptDebug;
 {$ENDREGION}
 
 resourcestring
@@ -63,6 +64,7 @@ resourcestring
   SReportScriptNoField = '필드가 없습니다: %s';
   SReportScriptNoParameter = '매개변수가 없습니다: %s';
   SReportScriptNoReport = '리포트 밖에서 실행하는 함수는 리포트의 값을 읽을 수 없습니다';
+  SReportScriptStopped = '스크립트 실행을 중지했습니다';
   SReportScriptOutside = '함수 밖에서는 리포트의 값을 읽을 수 없습니다';
 
 const
@@ -114,6 +116,8 @@ type
     FRuntime: IQuickJSRuntime;
     FContext: IQuickJSContext;
     FHost: TReportScriptHost;
+    { nil: it runs as it is written }
+    FDebugger: TReportScriptDebugger;
     { the script itself runs, before any page: there is no row and no total yet }
     FIsLoading: Boolean;
     { rows("sales"), once made: by the lower-case name }
@@ -131,12 +135,17 @@ type
     { a function of a library, as a global one the template may write over }
     procedure AddFunction(const AFunction: TReportScriptFunction);
     function RowsOf(const AName: string): JSValue;
+    { the script as it is run: with the debugger's marks when it compiles with them }
+    function SourceToRun(const ASource: string): UTF8String;
+    { an error no "catch" of the script holds }
+    function ThrowStopped: JSValue;
     { not to be freed }
     function FunctionOf(const AName: string): JSValue;
     { the caller frees it }
     function ToScript(const AValue: Variant): JSValue;
   public
-    constructor Create(const ASource: string; AHost: TReportScriptHost; ASeed, ATimeLimit: Cardinal);
+    constructor Create(const ASource: string; AHost: TReportScriptHost; ASeed, ATimeLimit: Cardinal;
+      ADebugger: TReportScriptDebugger = nil);
     destructor Destroy; override;
     function HasFunction(const AName: string): Boolean; override;
     function Call(const AName: string; const AArguments: TArray<Variant>): Variant; override;
@@ -157,6 +166,29 @@ begin
     if ACount < 1 then
       Exit(JS_UNDEFINED);
     Result := AAnswer(Script, Script.TextOf(AArguments^));
+  except
+    on Error: Exception do
+    begin
+      if (Script.FDebugger <> nil) and Script.FDebugger.IsStopped then
+        Exit(Script.ThrowStopped);
+      Script.FContext.ThrowError(Error.Message);
+      Result := JS_EXCEPTION;
+    end;
+  end;
+end;
+
+{ the debugger's marks: the statement of a line is next }
+function ScriptReached(AContext: PJSContext; AThis: JSValueConst; ACount: Integer; AArguments: PJSValueConst): JSValue;
+  cdecl;
+begin
+  Result := JS_UNDEFINED;
+  var Script := TQuickJSReportScript(JS_GetContextOpaque(AContext));
+  var Line: Int32 := 0;
+  if (Script.FDebugger = nil) or (ACount < 1) or (JS_ToInt32(AContext, @Line, AArguments^) <> 0) then
+    Exit;
+  try
+    if not Script.FDebugger.Reached(AContext, Line, Script.FRuntime.ResetDeadline) then
+      Result := Script.ThrowStopped;
   except
     on Error: Exception do
     begin
@@ -282,9 +314,38 @@ begin
   end;
 end;
 
-constructor TQuickJSReportScript.Create(const ASource: string; AHost: TReportScriptHost; ASeed, ATimeLimit: Cardinal);
+function TQuickJSReportScript.ThrowStopped: JSValue;
+begin
+  var Stopped := JS_NewError(FContext.Handle);
+  JS_SetUncatchableError(FContext.Handle, Stopped);
+  Result := JS_Throw(FContext.Handle, Stopped);
+end;
+
+function TQuickJSReportScript.SourceToRun(const ASource: string): UTF8String;
+begin
+  Result := UTF8String(ASource);
+  if FDebugger = nil then
+    Exit;
+  var Marked := UTF8String(FDebugger.Marked);
+  var Compiled := JS_Eval(FContext.Handle, PAnsiChar(Marked), NativeUInt(Length(Marked)), 'script',
+    JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_STRICT or JS_EVAL_FLAG_COMPILE_ONLY);
+  if JS_IsException_(Compiled) then
+  begin
+    JS_FreeValue(FContext.Handle, JS_GetException(FContext.Handle));
+    FDebugger.IsUsable := False;
+    FDebugger := nil;
+    Exit;
+  end;
+  JS_FreeValue(FContext.Handle, Compiled);
+  FContext.RegisterFunction('__dbg', ScriptReached, 1);
+  Result := Marked;
+end;
+
+constructor TQuickJSReportScript.Create(const ASource: string; AHost: TReportScriptHost; ASeed, ATimeLimit: Cardinal;
+  ADebugger: TReportScriptDebugger);
 begin
   inherited Create;
+  FDebugger := ADebugger;
   FHost := AHost;
   FFunctions := TDictionary<string, JSValue>.Create;
   FTables := TDictionary<string, JSValue>.Create;
@@ -319,7 +380,7 @@ begin
   end;
 
   { strict: a variable that is not declared, a property an event's object does not have }
-  var Source := UTF8String(ASource);
+  var Source := SourceToRun(ASource);
   FRuntime.ResetDeadline;
   FIsLoading := True;
   Inc(FDepth);
@@ -696,6 +757,12 @@ begin
   var Error := JS_GetException(FContext.Handle);
   ReadError(FContext.Handle, Error, Problem, Line, Column);
   JS_FreeValue(FContext.Handle, Error);
+  if FDebugger <> nil then
+  begin
+    if FDebugger.IsStopped then
+      raise EReportCancelled.Create(SRes(@SReportScriptStopped));
+    Column := FDebugger.ColumnOf(Line, Column);
+  end;
   raise EReportScript.Create(AFunction, Problem, Line, Column);
 end;
 
@@ -724,7 +791,10 @@ end;
 
 function NewReportScript(const ASource: string; AHost: TReportScriptHost; ASeed: Cardinal): TReportScript;
 begin
-  Result := TQuickJSReportScript.Create(ASource, AHost, ASeed, ReportScriptTimeLimit);
+  var Debugger := ReportScriptDebugger;
+  if (Debugger <> nil) and not Debugger.Wants(ASource) then
+    Debugger := nil;
+  Result := TQuickJSReportScript.Create(ASource, AHost, ASeed, ReportScriptTimeLimit, Debugger);
 end;
 
 type
@@ -830,7 +900,7 @@ begin
 end;
 
 var
-  ReportingScriptResStrings: array[0..4] of TResStringItem;
+  ReportingScriptResStrings: array[0..5] of TResStringItem;
 
 initialization
   ReportingScriptResStrings[0].Res := @SReportScriptNoField; ReportingScriptResStrings[0].Name := 'SReportScriptNoField';
@@ -838,6 +908,7 @@ initialization
   ReportingScriptResStrings[2].Res := @SReportScriptOutside; ReportingScriptResStrings[2].Name := 'SReportScriptOutside';
   ReportingScriptResStrings[3].Res := @SReportScriptNoReport; ReportingScriptResStrings[3].Name := 'SReportScriptNoReport';
   ReportingScriptResStrings[4].Res := @SReportScriptNoTable; ReportingScriptResStrings[4].Name := 'SReportScriptNoTable';
+  ReportingScriptResStrings[5].Res := @SReportScriptStopped; ReportingScriptResStrings[5].Name := 'SReportScriptStopped';
   RegisterLangStrings('Reporting.Script', ReportingScriptResStrings);
   ReportScriptFactory := NewReportScript;
   ReportScriptProbeFactory := NewScriptProbe;

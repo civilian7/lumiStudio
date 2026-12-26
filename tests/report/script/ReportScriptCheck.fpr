@@ -17,7 +17,8 @@ uses
   Reporting.Pages,
   Reporting.Engine,
   Reporting.FunctionLibrary,
-  Reporting.Script;
+  Reporting.Script,
+  Reporting.ScriptDebug;
 {$ENDREGION}
 
 var
@@ -74,6 +75,29 @@ begin
 end;
 
 { the texts of the pages, a line each, pages apart by a line of its own }
+function PrintedOf(ADocument: TReportDocument; ARows: TReportData): string;
+begin
+  var Engine := TReportEngine.Create(ADocument, ARows);
+  try
+    var Pages := Engine.Run;
+    try
+      Result := '';
+      for var I := 0 to Pages.Count - 1 do
+      begin
+        if I > 0 then
+          Result := Result + '/';
+        for var Mark in Pages[I].Marks do
+          if Mark.Kind = rmCell then
+            Result := Result + Mark.Cell[0].Text + ';';
+      end;
+    finally
+      Pages.Free;
+    end;
+  finally
+    Engine.Free;
+  end;
+end;
+
 function Printed(const ATemplate: string; const AData: string = Sales): string;
 begin
   var Document := TReportDocument.Create;
@@ -81,25 +105,7 @@ begin
   try
     Document.LoadFromText(ATemplate.Replace('''', '"').Replace('`', ''''));
     Rows.AddJson(AData.Replace('''', '"'));
-    var Engine := TReportEngine.Create(Document, Rows);
-    try
-      var Pages := Engine.Run;
-      try
-        Result := '';
-        for var I := 0 to Pages.Count - 1 do
-        begin
-          if I > 0 then
-            Result := Result + '/';
-          for var Mark in Pages[I].Marks do
-            if Mark.Kind = rmCell then
-              Result := Result + Mark.Cell[0].Text + ';';
-        end;
-      finally
-        Pages.Free;
-      end;
-    finally
-      Engine.Free;
-    end;
+    Result := PrintedOf(Document, Rows);
   finally
     Rows.Free;
     Document.Free;
@@ -1234,6 +1240,285 @@ end;
 
 { 50,000 rows with three events each. The time is said; the limit is far above it, and goes with how
   busy the machine is }
+{ the script with the debugger's marks says what it says without them }
+procedure CheckMarks;
+const
+  Script: TArray<string> = (
+    '// what a mark must not break',
+    'let said = [];',
+    'const longer = [1,',
+    '  2, 3]',
+    '  .map(n => n * 2)',
+    '  .filter(function (n) {',
+    '    return n',
+    '      > 2;',
+    '  });',
+    'said.push(longer.join());',
+    'const thing = {',
+    '  name: ''x'', ''in'': 1,',
+    '  run() {',
+    '    return this.name;',
+    '  },',
+    '  get size() { return 3; },',
+    '  other: {',
+    '    a: 1',
+    '  }',
+    '};',
+    'said.push(thing.run()',
+    '  + thing.size);',
+    'function kind(n) {',
+    '  if (n < 0)',
+    '    return ''minus'';',
+    '  else if (n === 0)',
+    '    return ''none'';',
+    '  else',
+    '  {',
+    '    switch (n) {',
+    '      case 1:',
+    '      case 2: return ''few'';',
+    '      case n > 3 ? 4 : 3:',
+    '        said.push(''three'');',
+    '        break;',
+    '      default:',
+    '        return ''many'';',
+    '    }',
+    '  }',
+    '  return ''three'';',
+    '}',
+    'said.push([-1, 0, 1, 3, 9].map(kind).join());',
+    'let i = 0',
+    'do {',
+    '  i++',
+    '} while (i < 3)',
+    'do',
+    '  i--;',
+    'while (i > 0);',
+    'while (i < 2)',
+    '  i++;',
+    'said.push(i++ / 2, i / 1);',
+    'const text = `a',
+    'b ${kind(1) + `{${i}}`}',
+    'c`;',
+    'said.push(text.length, /[/''"]\/x/.test("''/x") ? ''yes'' : ''no'');',
+    'class Animal {',
+    '  legs = 4;',
+    '  static make() {',
+    '    return new Animal();',
+    '  }',
+    '  walk() {',
+    '    return this.legs',
+    '  }',
+    '}',
+    'said.push(Animal.make()',
+    '  .walk());',
+    'try {',
+    '  null.x;',
+    '}',
+    'catch (e) {',
+    '  said.push(e.name);',
+    '}',
+    'finally {',
+    '  said.push(''end'');',
+    '}',
+    'outer:',
+    'for (const a of [1, 2])',
+    '  for (let b = 0;',
+    '    b < 3;',
+    '    b++) {',
+    '    if (b === 1)',
+    '      continue outer;',
+    '    said.push(a * 10 + b);',
+    '  }',
+    'const pick = (a, b) =>',
+    '  a > b',
+    '    ? a',
+    '    : b;',
+    'const made = (n) => ({',
+    '  n',
+    '});',
+    'said.push(pick(1, 2), made(5).n);',
+    '/* a comment',
+    'let x = 1;',
+    '*/ said.push(''after'');',
+    'var a = 1, b = 2,',
+    '  c = 3;',
+    'said.push(a',
+    '  + b +',
+    '  c);',
+    'function all() {',
+    '  return said.join('';'');',
+    '}');
+
+  function Run(const ASource: string): string;
+  begin
+    var Document := TReportDocument.Create;
+    var Rows := TReportData.Create;
+    try
+      Document.LoadFromText(Template(5, '', '[all()]').Replace('''', '"'));
+      Document.Script.Text := ASource;
+      Rows.AddJson('{"sales":[{"name":"A"}]}');
+      Result := PrintedOf(Document, Rows);
+    finally
+      Rows.Free;
+      Document.Free;
+    end;
+  end;
+
+begin
+  var Source := string.Join(#10, Script);
+  var Lines: TArray<Integer>;
+  var Marked := ReportScriptMarked(Source, Lines);
+  CheckText('the script says the same with its marks', Run('function __dbg() {} ' + Marked), Run(Source));
+  Check('as many lines', Length(Marked.Split([#10])) = Length(Script));
+  var Where := '';
+  for var Line in Lines do
+    Where := Where + IntToStr(Line) + ' ';
+  CheckText('the lines that can be stopped at', Where, '2 3 7 10 11 14 16 21 24 30 32 34 35 37 40 42 43 44 45 50 52 53 56 57 60 63 66 68 69 72 75 77 82 84 86 90 93 96 97 99 103 ');
+end;
+
+{ breakpoints, steps, what is seen where it stands }
+procedure CheckDebugger;
+const
+  Lines: TArray<string> = (
+    'let total = 0;',
+    'function add(n) {',
+    '  const twice = n * 2;',
+    '  total += twice;',
+    '  return total;',
+    '}',
+    'function mark(amount) {',
+    '  const day = new Date(2026, 0, 15, 9, 5);',
+    '  try {',
+    '    const sum = add(amount);',
+    '    return sum + ":" + value("amount");',
+    '  } catch (e) {',
+    '    return "caught";',
+    '  }',
+    '}');
+var
+  Stops: string;
+
+  { AAnswers: one for each stop, the last for the rest }
+  function Run(const ABreakpoints: TArray<Integer>; AStart: TReportScriptStep; const AAnswers: TArray<TReportScriptStep>;
+    const ASeen: TProc<TReportScriptDebugger> = nil; const AText: string = '[mark(amount)]'): string;
+  begin
+    Stops := '';
+    var Count := 0;
+    var Document := TReportDocument.Create;
+    var Rows := TReportData.Create;
+    var Debugger: TReportScriptDebugger := nil;
+    try
+      Document.LoadFromText(Template(5, '', AText).Replace('''', '"'));
+      Document.Script.Text := string.Join(#10, Lines);
+      Rows.AddJson(Sales.Replace('''', '"'));
+      Debugger := TReportScriptDebugger.Create(Document.Script.Text);
+      Debugger.Breakpoints := ABreakpoints;
+      Debugger.OnPause :=
+        function(ADebugger: TReportScriptDebugger): TReportScriptStep
+        begin
+          Stops := Stops + IntToStr(ADebugger.Line) + ' ';
+          if Assigned(ASeen) then
+            ASeen(ADebugger);
+          Result := AAnswers[if Count > High(AAnswers) then High(AAnswers) else Count];
+          Inc(Count);
+        end;
+      Debugger.Start(AStart);
+      ReportScriptDebugger := Debugger;
+      try
+        Result := PrintedOf(Document, Rows);
+      except
+        on Error: Exception do
+          Result := Error.ClassName + ': ' + Error.Message;
+      end;
+      Check('the script ran with its marks', Debugger.IsUsable);
+    finally
+      ReportScriptDebugger := nil;
+      Debugger.Free;
+      Rows.Free;
+      Document.Free;
+    end;
+  end;
+
+const
+  Whole = '200:100;140:-30;2540:1200;';
+begin
+  CheckText('no breakpoint', Run([], rsRun, [rsRun]), Whole);
+  CheckText('and no stop', Stops, '');
+  CheckText('a breakpoint', Run([4], rsRun, [rsRun]), Whole);
+  CheckText('at each call', Stops, '4 4 4 ');
+  Run([2, 9], rsRun, [rsRun]);
+  CheckText('on a line without a statement: the next one', Stops, '9 3 9 3 9 3 ');
+  Run([], rsInto, [rsInto, rsInto, rsInto, rsInto, rsInto, rsInto, rsInto, rsInto, rsInto, rsRun]);
+  CheckText('into', Stops, '1 8 9 10 3 4 5 11 8 9 ');
+  Run([8], rsRun, [rsOver, rsOver, rsOver, rsOver, rsRun]);
+  CheckText('over', Stops, '8 9 10 11 8 8 ');
+  Run([3], rsRun, [rsOut, rsRun]);
+  CheckText('out', Stops, '3 11 3 3 ');
+
+  CheckText('stopped, whatever the script catches', Run([4], rsRun, [rsStop]),
+    'EReportCancelled: 스크립트 실행을 중지했습니다');
+  CheckText('at once', Stops, '4 ');
+
+  var Seen := '';
+  Run([4], rsRun, [rsRun],
+    procedure(ADebugger: TReportScriptDebugger)
+    begin
+      if Seen <> '' then
+        Exit;
+      for var Variable in ADebugger.Variables do
+        Seen := Seen + Variable.Name + '=' + Variable.Text + ' ';
+      for var Frame in ADebugger.Frames do
+        Seen := Seen + Frame.FunctionName + ':' + IntToStr(Frame.Line) + ' ';
+      for var Expression in TArray<string>.Create('twice + 1', 'total', '"a" + n', 'row.name', 'nothing', '1 +',
+        'n // one') do
+      begin
+        var Text: string;
+        var IsGood := ADebugger.Evaluate(Expression, Text);
+        Seen := Seen + (if IsGood then '' else '!') + Text + '|';
+      end;
+    end);
+  CheckText('the variables, the calls, expressions', Seen, 'n=100 twice=200 add:4 mark:10 201|0|"a100"|"A"|' +
+    '!ReferenceError: nothing is not defined|!SyntaxError: unexpected token in expression: '')''|100|');
+
+  Seen := '';
+  Run([10], rsRun, [rsRun],
+    procedure(ADebugger: TReportScriptDebugger)
+    begin
+      for var Variable in ADebugger.Variables do
+        if Variable.Name = 'day' then
+          Seen := Variable.Text;
+    end);
+  CheckText('a date', Seen, '2026-01-15 09:05:00');
+
+  CheckText('what an expression changes is changed', Run([5], rsRun, [rsRun],
+    procedure(ADebugger: TReportScriptDebugger)
+    begin
+      var Text: string;
+      ADebugger.Evaluate('total = 1', Text);
+    end), '1:100;1:-30;1:1200;');
+
+  var Limit := ReportScriptTimeLimit;
+  ReportScriptTimeLimit := 100;
+  try
+    CheckText('the time it stands is not the script''s', Run([4], rsRun, [rsRun],
+      procedure(ADebugger: TReportScriptDebugger)
+      begin
+        Sleep(150);
+      end), Whole);
+  finally
+    ReportScriptTimeLimit := Limit;
+  end;
+
+  var Debugger := TReportScriptDebugger.Create('function a() {'#13#10'  return b;'#13#10'}');
+  try
+    Check('the text it was made for', Debugger.Wants('function a() {'#10'  return b;'#10'}') and not Debugger.Wants('b'));
+    CheckText('a column without the mark', IntToStr(Debugger.ColumnOf(2, 20)), '11');
+    Check('no line to stop at', (Debugger.LineAt(3) = 0) and (Debugger.LineAt(1) = 2));
+  finally
+    Debugger.Free;
+  end;
+end;
+
 procedure CheckSpeed;
 const
   RowCount = 50000;
@@ -1286,6 +1571,8 @@ begin
   Section('rows', CheckRows);
   Section('limits', CheckLimits);
   Section('long rows', CheckLongRows);
+  Section('marks', CheckMarks);
+  Section('debugger', CheckDebugger);
   Section('speed', CheckSpeed);
   Section('syntax', CheckSyntax);
   Section('dates', CheckDates);

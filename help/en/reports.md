@@ -614,6 +614,7 @@ What an expression cannot work out goes into the template's `script` as a JavaSc
 - The functions of expressions are a script's too, by their upper-case names: `KOREANMONEY(ABS(n))`, `ROUND(n / 7, 1)`. Totals are read with `value("SUM(amount)")`. A function of the same name written in the script is the one the script calls.
 - A date is a `Date` on the script's side.
 - A script has no files, no network and no timers. A function that takes more than five seconds is stopped and is an error (`ReportScriptTimeLimit`). A server that prints templates others made sets `ReportScriptTotalLimit`, the milliseconds all the scripts of one report may take together; 0 is no limit.
+- Breakpoints and stepping are in lumiReport's preview. For a program of your own, make a `TReportScriptDebugger` (`Reporting.ScriptDebug`) from the script's text, set `Breakpoints` and `OnPause`, and keep it in `ReportScriptDebugger` while the report is made.
 - Set `TReport.RunScripts` to `False` to refuse templates that have a script. `TReport.Cancel` stops a report that is being made: it ends at the next band with `EReportCancelled`.
 
 ### Events

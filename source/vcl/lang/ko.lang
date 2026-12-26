@@ -4250,6 +4250,7 @@ Reporting.Script.SReportScriptNoParameter=매개변수가 없습니다: %s
 Reporting.Script.SReportScriptOutside=함수 밖에서는 리포트의 값을 읽을 수 없습니다
 Reporting.Script.SReportScriptNoReport=리포트 밖에서 실행하는 함수는 리포트의 값을 읽을 수 없습니다
 Reporting.Script.SReportScriptNoTable=표가 없습니다: %s
+Reporting.Script.SReportScriptStopped=스크립트 실행을 중지했습니다
 Reporting.Signature.SSignatureKeyFile=서명 키 파일이 아닙니다. P-256 키를 담은 PEM(PKCS #8) 파일이어야 합니다
 Reporting.Signature.SSignaturePublicFile=공개 키 파일이 아닙니다. P-256 공개 키를 담은 PEM 파일이어야 합니다
 Reporting.Signature.SSignaturePassword=서명 키의 암호가 맞지 않습니다

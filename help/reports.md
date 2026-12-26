@@ -614,6 +614,7 @@ PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁�
 - 식의 함수는 스크립트에서도 그대로 부릅니다. `KOREANMONEY(ABS(n))`, `ROUND(n / 7, 1)`처럼 대문자 이름으로 적습니다. 집계는 `value("SUM(amount)")`로 읽습니다. 스크립트에 같은 이름의 함수를 적으면 스크립트 안에서는 그 함수가 불립니다.
 - 날짜는 `Date`로 주고받습니다.
 - 스크립트는 파일, 네트워크, 타이머를 쓸 수 없습니다. 함수 하나가 5초를 넘기면 멈추고 오류가 됩니다(`ReportScriptTimeLimit`). 남이 만든 템플릿을 찍는 서버에서는 `ReportScriptTotalLimit`에 리포트 하나의 스크립트가 모두 합쳐 쓸 수 있는 밀리초를 정합니다. 0이면 제한이 없습니다.
+- 중단점과 한 줄씩 실행은 lumiReport의 미리보기에 있습니다. 자기 프로그램에 넣으려면 `Reporting.ScriptDebug`의 `TReportScriptDebugger`를 스크립트의 글로 만들고, `Breakpoints`와 `OnPause`를 정한 뒤 리포트를 만드는 동안 `ReportScriptDebugger`에 둡니다.
 - 스크립트가 있는 템플릿을 아예 받지 않으려면 `TReport.RunScripts`를 `False`로 둡니다. 만드는 중에 그만두려면 `TReport.Cancel`을 부릅니다. 다음 밴드에서 멈추고 `EReportCancelled`가 납니다.
 
 ### 이벤트

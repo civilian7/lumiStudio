@@ -155,7 +155,11 @@ begin
   Width := ScaleValue(DialogWidth);
   Position := poScreenCenter;
   BorderStyle := bsDialog;
-  FFooter := TDialogFooter.Create(Self, [dbOK, dbCancel]);
+  var Footer := TDialogFooter.Create(Self, [dbOK, dbCancel]);
+  FFooter := Footer;
+  { values to fill in, not a question: Enter is OK (a footer's own default is the button that refuses) }
+  Footer.BtnCancel.Default := False;
+  Footer.BtnOK.Default := True;
   OnCloseQuery := CloseAsked;
 end;
 
@@ -638,6 +642,9 @@ begin
   try
     FireEvent(Handler, FSenders[ASender]);
   except
+    { the reader stopped the report }
+    on EReportCancelled do
+      ModalResult := mrCancel;
     on Error: Exception do
       if Visible then
         TMessageDialog.Error(Error.Message)
@@ -661,6 +668,8 @@ begin
   try
     FRefused := Refuses(FireEvent(Handler, FSenders[ASender]), Problem);
   except
+    on EReportCancelled do
+      ModalResult := mrCancel;
     on Error: Exception do
     begin
       if not Visible then
@@ -741,7 +750,15 @@ begin
     Exit;
   end;
   var Problem: string;
-  ACanClose := Accept(nil, Problem);
+  try
+    ACanClose := Accept(nil, Problem);
+  except
+    on EReportCancelled do
+    begin
+      ModalResult := mrCancel;
+      Exit;
+    end;
+  end;
   if not ACanClose then
     Tell(Problem);
 end;
