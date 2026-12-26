@@ -2235,6 +2235,9 @@ resourcestring
 /// <returns>그렸으면 True. 문서를 읽지 못했거나 표면을 만들지 못하면 False.</returns>
 function RenderSvgToBuffer(const ASvgUtf8: AnsiString; AWidth, AHeight: Integer; var ABuffer: TArray<Cardinal>): Boolean;
 
+/// <summary>SVG 문서의 고유 크기: 뿌리 요소의 width·height, 없으면 viewBox, 그것도 없으면 24 x 24.</summary>
+procedure SvgNaturalSize(const ASvg: string; out AWidth, AHeight: Integer);
+
 /// <summary>
 ///   단축키 글("Ctrl+S")을 키 캡 하나하나의 이름으로 나눈다 — <see cref="TD2DCanvas.MeasureKbdCap"/> 과
 ///   <see cref="TD2DCanvas.DrawKbdCap"/> 이 그리는 캡이 이것이다.
@@ -9188,6 +9191,143 @@ begin
     Result := Surface.CopyPixelsTo(PByte(ABuffer), AWidth * 4);
   finally
     Surface.Free;
+  end;
+end;
+
+{ 문자열에서 정수 부분을 파싱(공백/부호/소수 허용, 첫 숫자군만). }
+function ExtractNum(const AText: string; var APos: Integer): Integer;
+begin
+  var LLen := Length(AText);
+  while (APos <= LLen) and not CharInSet(AText[APos], ['0'..'9', '-', '.']) do
+  begin
+    Inc(APos);
+  end;
+
+  var LStart := APos;
+  while (APos <= LLen) and CharInSet(AText[APos], ['0'..'9', '-', '.']) do
+  begin
+    Inc(APos);
+  end;
+
+  Result := Trunc(StrToFloatDef(Copy(AText, LStart, APos - LStart), 0, TFormatSettings.Invariant));
+end;
+
+{ 태그 문자열 안에서 실제 속성으로 쓰인 AName 의 위치를 찾는다(없으면 0).
+  단어 경계 검사: 앞 문자가 공백/따옴표류여야 하고('stroke-width' 등 오매치 방지),
+  이름 뒤(공백 허용)에 '=' 가 와야 한다(style="width:..." 값 내부 오매치 방지). }
+function FindAttr(const ATag, AName: string): Integer;
+begin
+  Result := 0;
+  var LLen := Length(ATag);
+  var LFrom := 1;
+  repeat
+    var LPos := Pos(AName, ATag, LFrom);
+    if LPos <= 0 then
+    begin
+      Exit;
+    end;
+
+    // 이름 끝 다음부터 공백을 건너뛰고 '=' 인지 확인
+    var LAfter := LPos + Length(AName);
+    while (LAfter <= LLen) and CharInSet(ATag[LAfter], [' ', #9, #10, #13]) do
+    begin
+      Inc(LAfter);
+    end;
+
+    if (LPos > 1) and CharInSet(ATag[LPos - 1], [' ', #9, #10, #13, '"', '''']) and
+       (LAfter <= LLen) and (ATag[LAfter] = '=') then
+    begin
+      Exit(LPos);
+    end;
+
+    LFrom := LPos + 1;
+  until False;
+end;
+
+{ 길이 속성(width·height)의 값(px). 없거나 백분율이면 0. }
+function AttrLength(const ATag, AName: string): Integer;
+begin
+  Result := 0;
+  var LAt := FindAttr(ATag, AName);
+  if LAt <= 0 then
+  begin
+    Exit;
+  end;
+
+  var LP: Integer := LAt + Length(AName);
+  var LValue := ExtractNum(ATag, LP);
+  if (LP <= Length(ATag)) and (ATag[LP] = '%') then
+  begin
+    Exit;
+  end;
+
+  Result := LValue;
+end;
+
+procedure SvgNaturalSize(const ASvg: string; out AWidth, AHeight: Integer);
+begin
+  AWidth := 0;
+  AHeight := 0;
+
+  { <svg 루트 태그 구간(첫 '<svg' ~ 그 뒤 첫 '>')만 잘라 속성을 찾는다
+    — 주석/스타일/자식 요소의 stroke-width 등 오매치 방지 }
+  var LTag := '';
+  var LOpen := Pos('<svg', ASvg);
+  if LOpen > 0 then
+  begin
+    var LClose := Pos('>', ASvg, LOpen);
+    if LClose > LOpen then
+    begin
+      LTag := Copy(ASvg, LOpen, LClose - LOpen + 1);
+    end;
+  end;
+
+  if LTag = '' then
+  begin
+    LTag := ASvg;   // 루트 태그를 못 찾으면 기존처럼 전체에서 검색(방어적 폴백)
+  end;
+
+  { 주의: 고유 크기는 width·height 다 — viewBox 는 좌표계일 뿐이다. viewBox 를 먼저 쓰면 Material Symbols 처럼
+    width="24" viewBox="0 -960 960 960" 인 아이콘이 960 x 960 이 되어 AutoSize 인 TImage 가 40배로 커졌다.
+    백분율(width="100%")은 크기가 아니므로 건너뛰고, 없는 쪽만 viewBox 로 채운다. }
+  AWidth := AttrLength(LTag, 'width');
+  AHeight := AttrLength(LTag, 'height');
+
+  var LVb := FindAttr(LTag, 'viewBox');
+  if (LVb > 0) and ((AWidth <= 0) or (AHeight <= 0)) then
+  begin
+    var LP := LVb;
+    ExtractNum(LTag, LP);   // minx
+    ExtractNum(LTag, LP);   // miny
+    var LVbW := ExtractNum(LTag, LP);
+    var LVbH := ExtractNum(LTag, LP);
+
+    // 한쪽만 있으면 viewBox 의 비율로 다른 쪽을 정한다(브라우저와 같다).
+    if (AWidth > 0) and (LVbW > 0) then
+    begin
+      AHeight := Round(AWidth * LVbH / LVbW);
+    end
+    else
+    if (AHeight > 0) and (LVbH > 0) then
+    begin
+      AWidth := Round(AHeight * LVbW / LVbH);
+    end
+    else
+    begin
+      AWidth := LVbW;
+      AHeight := LVbH;
+    end;
+  end;
+
+  { 최종 기본값 }
+  if AWidth <= 0 then
+  begin
+    AWidth := 24;
+  end;
+
+  if AHeight <= 0 then
+  begin
+    AHeight := 24;
   end;
 end;
 

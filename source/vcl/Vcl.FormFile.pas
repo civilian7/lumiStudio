@@ -1440,6 +1440,9 @@ end;
 
 function ResolveFormFile(const AFormFileName, APath: string): string;
 begin
+  { a full path is itself (a picture chosen in the designer from outside the form's folder) }
+  if (Length(APath) > 2) and ((APath[2] = ':') or APath.StartsWith('\\') or APath.StartsWith('//')) then
+    Exit(ExpandFileName(APath.Replace('/', PathDelim)));
   var Base := ExtractFilePath(AFormFileName);
   if not ((Length(Base) > 1) and ((Base[2] = ':') or Base.StartsWith('\\'))) then
     Base := IncludeTrailingPathDelimiter(if FormFileBaseDir <> '' then FormFileBaseDir else ExtractFilePath(ParamStr(0))) + Base;

@@ -1319,9 +1319,11 @@ procedure TIdeProject.AddDefaultIcon(const AFolder, AName: string);
 begin
   var IconFile := AName + '.ico';
   var Chosen := ExtractFilePath(ParamStr(0)) + 'default.ico';
-  if FileExists(Chosen) then
-    TFile.Copy(Chosen, TPath.Combine(AFolder, IconFile), True)
-  else
+  { a file of that name is the project's own (a template's): kept }
+  var Kept := FileExists(TPath.Combine(AFolder, IconFile));
+  if not Kept and FileExists(Chosen) then
+    TFile.Copy(Chosen, TPath.Combine(AFolder, IconFile), False)
+  else if not Kept then
   begin
     if FindResource(HInstance, 'DEFAULTAPPICON', RT_RCDATA) = 0 then
       Exit;

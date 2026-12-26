@@ -12,6 +12,9 @@ interface
 
 {$REGION 'uses'}
 uses
+  { 맨 앞: 여기의 TPicture·TImage 가 뒤 유닛의 것을 가리지 않는다 }
+  Vcl.Base.Graphics,
+  Vcl.Base.StdCtrls,
   System.SysUtils,
   System.Classes,
   System.Rtti,
@@ -94,6 +97,10 @@ type
   ///   TGraphic(TBitmap/TIcon/TPngImage…) 프로퍼티를 미리보기·불러오기·저장·지우기로 편집하는
   ///   다이얼로그. 편집은 내부 작업 사본(TPicture)에서 이루어지며, 확인을 눌러야 대상에 반영된다.
   /// </summary>
+  /// <remarks>
+  ///   기반 라이브러리의 그림(<c>Vcl.Base.Graphics.TPicture</c> — TImage.Picture, 폼의 MDIBackground)도 같은 창에서
+  ///   편집한다. 그것은 파일 바이트와 파일 이름을 갖는 값이라 작업 사본도 그 클래스다.
+  /// </remarks>
   TInspectorGraphicDialog = class(TDialog)
   private
     FBtnCancel: TButton;
@@ -107,18 +114,25 @@ type
     FPicture: TPicture;
 
     FGraphic: TGraphic;
+    { 기반 라이브러리의 그림을 편집할 때만: 작업 사본과 그 미리보기 }
+    FFilePicture: Vcl.Base.Graphics.TPicture;
+    FFileView: Vcl.Base.StdCtrls.TImage;
 
     procedure DoBtnClick(ASender: TObject);
     procedure DoClear;
+    procedure LoadFilePicture(const AFileName: string);
     procedure DoLoad;
     procedure DoSave;
+    procedure SaveFilePicture;
     procedure UpdatePreview;
   protected
     procedure CreateControls; override;
     procedure InitializeNewForm; override;
   public
     /// <summary>그래픽 편집 다이얼로그를 만든다. AGraphic 은 참조만 보관한다.</summary>
-    constructor CreateFor(AGraphic: TGraphic); reintroduce;
+    constructor CreateFor(AGraphic: TGraphic); reintroduce; overload;
+    /// <summary>기반 라이브러리의 그림을 편집하는 다이얼로그. APicture 는 작업 사본으로 복사한다.</summary>
+    constructor CreateFor(APicture: Vcl.Base.Graphics.TPicture); reintroduce; overload;
     destructor Destroy; override;
 
     /// <summary>
@@ -132,7 +146,9 @@ type
     ///   되쓰기 직전 승인 콜백(nil 허용). False 를 반환하면 되쓰기를 하지 않고 False 를 반환합니다.
     /// </param>
     /// <returns>확인을 눌러 이미지가 실제로 반영되면 True</returns>
-    class function Execute(AGraphic: TGraphic; const ACanApply: TInspectorApplyCheck = nil): Boolean;
+    class function Execute(AGraphic: TGraphic; const ACanApply: TInspectorApplyCheck = nil): Boolean; overload;
+    /// <summary>기반 라이브러리의 그림을 편집한다. 고른 파일의 이름이 함께 남아 폼 파일에 <c>file("...")</c> 로 적힌다.</summary>
+    class function Execute(APicture: Vcl.Base.Graphics.TPicture; const ACanApply: TInspectorApplyCheck = nil): Boolean; overload;
   end;
 
   /// <summary>
@@ -274,7 +290,9 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.IOUtils,
   Winapi.Windows,
+  Vcl.Base.Controls,
   Vcl.WinControls,
   Vcl.WinForms,
   Vcl.Dialogs,
@@ -291,6 +309,9 @@ const
   BTN_WIDTH    = 80;
   FOOTER_HEIGHT = 48;
   PAD          = 12;
+
+  { Vcl.Base.Graphics.TPicture 가 읽는 파일 }
+  FILE_PICTURE_MASKS = '*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico;*.tif;*.tiff;*.webp;*.svg';
 
   // 컬렉션 다이얼로그 전용 메트릭(96DPI 기준)
   LIST_WIDTH    = 240;
@@ -450,6 +471,7 @@ end;
 destructor TInspectorGraphicDialog.Destroy;
 begin
   FreeAndNil(FPicture);
+  FreeAndNil(FFilePicture);
   inherited;
 end;
 
@@ -469,6 +491,18 @@ begin
   inherited CreateNew(Application);
 
   FGraphic := AGraphic;
+
+  Caption := SRes(@SInspectorGraphicTitle);
+  SetTitle(SRes(@SInspectorGraphicTitle));
+  ApplyFormTheme;
+end;
+
+constructor TInspectorGraphicDialog.CreateFor(APicture: Vcl.Base.Graphics.TPicture);
+begin
+  inherited CreateNew(Application);
+
+  FFilePicture := Vcl.Base.Graphics.TPicture.Create;
+  FFilePicture.Assign(APicture);
 
   Caption := SRes(@SInspectorGraphicTitle);
   SetTitle(SRes(@SInspectorGraphicTitle));
@@ -539,6 +573,15 @@ begin
 
   // 주의: TImageBox(Vcl.ImageBox) 대신 WIC 로 그린다 — 그쪽은 lumiimage.dll(8.8MB)로 디코딩해, 인스펙터를 쓰는
   //   앱이 그림 미리보기 하나 때문에 그 DLL 을 안고 갔다.
+  if Assigned(FFilePicture) then
+  begin
+    FFileView := Vcl.Base.StdCtrls.TImage.Create(Self);
+    FFileView.Parent := FPanelBody;
+    FFileView.Align := Vcl.Base.Controls.TAlign.alClient;
+    UpdatePreview;
+    Exit;
+  end;
+
   FImage := TWicImageView.Create(Self);
   FImage.Parent := FPanelBody;
   FImage.AlignWithMargins := True;
@@ -588,15 +631,31 @@ end;
 
 procedure TInspectorGraphicDialog.DoClear;
 begin
-  FPicture.Graphic := nil;
+  if Assigned(FFilePicture) then
+    FFilePicture.Clear
+  else
+    FPicture.Graphic := nil;
   UpdatePreview;
+end;
+
+procedure TInspectorGraphicDialog.LoadFilePicture(const AFileName: string);
+begin
+  { 읽을 수 없는 파일이면 앞의 그림을 그대로 둔다 }
+  var LLoaded := Vcl.Base.Graphics.TPicture.Create;
+  try
+    LLoaded.LoadFromFile(AFileName);
+    if LLoaded.Readable then
+      FFilePicture.Assign(LLoaded);
+  finally
+    LLoaded.Free;
+  end;
 end;
 
 procedure TInspectorGraphicDialog.DoLoad;
 begin
   var LDialog := TOpenDialog.Create(nil);
   try
-    LDialog.Filter := GraphicFilter(TGraphic);
+    LDialog.Filter := if Assigned(FFilePicture) then FILE_PICTURE_MASKS + '|' + FILE_PICTURE_MASKS else GraphicFilter(TGraphic);
     LDialog.Options := LDialog.Options + [ofFileMustExist];
     if not LDialog.Execute(Handle) then
     begin
@@ -604,7 +663,10 @@ begin
     end;
 
     try
-      FPicture.LoadFromFile(LDialog.FileName);
+      if Assigned(FFilePicture) then
+        LoadFilePicture(LDialog.FileName)
+      else
+        FPicture.LoadFromFile(LDialog.FileName);
     except
       on E: Exception do
       begin
@@ -622,6 +684,12 @@ end;
 
 procedure TInspectorGraphicDialog.DoSave;
 begin
+  if Assigned(FFilePicture) then
+  begin
+    SaveFilePicture;
+    Exit;
+  end;
+
   if not Assigned(FPicture.Graphic) then
   begin
     Exit;
@@ -651,8 +719,50 @@ begin
   end;
 end;
 
+{ 파일의 바이트를 그대로 — 형식은 처음 파일의 것이다 }
+procedure TInspectorGraphicDialog.SaveFilePicture;
+begin
+  if Length(FFilePicture.Data) = 0 then
+  begin
+    Exit;
+  end;
+
+  var LDialog := TSaveDialog.Create(nil);
+  try
+    var LExtension := ExtractFileExt(FFilePicture.SourceName);
+    if LExtension <> '' then
+    begin
+      LDialog.Filter := '*' + LExtension + '|*' + LExtension;
+      LDialog.DefaultExt := Copy(LExtension, 2, MaxInt);
+    end;
+    LDialog.Options := LDialog.Options + [ofOverwritePrompt];
+    if not LDialog.Execute(Handle) then
+    begin
+      Exit;
+    end;
+
+    try
+      TFile.WriteAllBytes(LDialog.FileName, FFilePicture.Data);
+    except
+      on E: Exception do
+      begin
+        TLog.Instance.Error(Format('이미지 저장 실패: %s (%s: %s)',
+          [LDialog.FileName, E.ClassName, E.Message]), 'Inspector');
+      end;
+    end;
+  finally
+    LDialog.Free;
+  end;
+end;
+
 procedure TInspectorGraphicDialog.UpdatePreview;
 begin
+  if Assigned(FFileView) then
+  begin
+    FFileView.Picture := FFilePicture;
+    Exit;
+  end;
+
   if (not Assigned(FPicture.Graphic)) or FPicture.Graphic.Empty then
   begin
     FImage.LoadFromBytes(nil);
@@ -675,6 +785,35 @@ begin
     end;
   finally
     LStream.Free;
+  end;
+end;
+
+class function TInspectorGraphicDialog.Execute(APicture: Vcl.Base.Graphics.TPicture;
+  const ACanApply: TInspectorApplyCheck): Boolean;
+begin
+  Result := False;
+  if not Assigned(APicture) then
+  begin
+    Exit;
+  end;
+
+  var LDialog := TInspectorGraphicDialog.CreateFor(APicture);
+  try
+    if LDialog.ShowModal <> mrOk then
+    begin
+      Exit;
+    end;
+
+    // 되쓰기 직전 승인(veto) — 거부되면 대상에 손대지 않는다.
+    if Assigned(ACanApply) and (not ACanApply()) then
+    begin
+      Exit;
+    end;
+
+    APicture.Assign(LDialog.FFilePicture);
+    Result := True;
+  finally
+    LDialog.Free;
   end;
 end;
 

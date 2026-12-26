@@ -394,6 +394,13 @@ begin
   if not FileExists(ProjectFileFor(Result)) and (Main <> '') then
     TFile.WriteAllText(NewProjectFileOf(Result, ADetails.Name), Shell.ProjectArea.NewProjectSettings(ExtractFileName(Main)) +
       sLineBreak, TEncoding.UTF8);
+  { every new program has an icon: a template that names none, or one that is not there, gets the default one }
+  if SameText(ExtractFileExt(Main), ProgramFileExtension) and (Generator <> 'testproject') then
+  begin
+    var Icon := Shell.ProjectArea.ReadProjectApplication(Result).Icon;
+    if (Icon = '') or not FileExists(TPath.Combine(Result, Icon.Replace('/', '\'))) then
+      Shell.ProjectArea.AddDefaultIcon(Result, ADetails.Name);
+  end;
   WriteDetails(Result, ADetails);
 
   { opened: in the group, or in the place of what was open }

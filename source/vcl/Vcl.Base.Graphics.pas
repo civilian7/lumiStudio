@@ -18,9 +18,9 @@ type
   { $RRGGBB }
   TColor = Cardinal;
 
-  { A picture (PNG, JPEG, BMP, GIF, ICO, TIFF: what WIC decodes) kept as its
-    file's bytes, decoded on first use and drawn with Direct2D. A form file
-    gives it with file("logo.png"). }
+  { A picture (PNG, JPEG, BMP, GIF, ICO, TIFF: what WIC decodes; and SVG) kept
+    as its file's bytes, decoded on first use and drawn with Direct2D. A form
+    file gives it with file("logo.png"). }
   TPicture = class(TPersistent)
   private
     FData: TBytes;
@@ -29,8 +29,19 @@ type
     FSource: IWICBitmapSource;
     FBitmap: ID2D1Bitmap;
     FBitmapTarget: Pointer;
+    { with FBitmapTarget: a new target can have the address of the one before it }
+    FBitmapGeneration: Cardinal;
+    { no bitmap could be made for that target: not tried again at every paint }
+    FBitmapFailed: Boolean;
+    { an SVG's text; its bitmap is as large as it is drawn }
+    FSvg: AnsiString;
+    { the longer side of an SVG's bitmap }
+    FSvgSide: Integer;
+    FUnreadable: Boolean;
     FOnChange: TNotifyEvent;
     procedure Decode;
+    function MakeBitmap(const ATarget: ID2D1RenderTarget): Boolean;
+    function MakeSvgBitmap(const ATarget: ID2D1RenderTarget; ASide: Integer): Boolean;
     procedure Changed;
     function GetWidth: Integer;
     function GetHeight: Integer;
@@ -43,6 +54,13 @@ type
     procedure LoadFromIcon(AIcon: THandle);
     procedure Clear;
     function Empty: Boolean;
+    { it holds a picture that can be decoded (Width and Height do not raise then). What cannot be is logged once }
+    function Readable: Boolean;
+    { its bitmap for a render target, kept until the picture or the target changes; nil when it cannot be made.
+      AGeneration tells targets apart that had the same address (TD2DCanvas.DeviceGeneration). APixelWidth,
+      APixelHeight: how large it is drawn, in the target's pixels - an SVG is drawn into a bitmap that large. A
+      picture larger than MaxBitmapSide is reduced: draw the bitmap to a rectangle, its own size says nothing }
+    function BitmapFor(const ATarget: ID2D1RenderTarget; AGeneration: Cardinal; APixelWidth, APixelHeight: Single): ID2D1Bitmap;
     { the picture's size in pixels (0 when empty; raises when the bytes are not a picture) }
     property Width: Integer read GetWidth;
     property Height: Integer read GetHeight;
@@ -54,6 +72,8 @@ type
   TCanvas = class
   private
     FTarget: ID2D1RenderTarget;
+    { another one for each target attached }
+    FGeneration: Cardinal;
     FBrush: ID2D1SolidColorBrush;
     { FillDots' tile: a brush that repeats one dot, kept for its step and color }
     FDotBrush: ID2D1BitmapBrush;
@@ -92,6 +112,8 @@ type
     { The render target being painted (nil outside a paint): for controls
       that draw with Direct2D themselves. Set its transform back when done. }
     property Target: ID2D1RenderTarget read FTarget;
+    { another number for each target (TPicture.BitmapFor's AGeneration) }
+    property TargetGeneration: Cardinal read FGeneration;
   end;
 
 { where one line of text in this style, centred in AHeight as DrawText puts it, has its baseline (from the top) }
@@ -108,10 +130,19 @@ function DWriteFactory: IDWriteFactory;
 function ColorF(ARgb: TColor; AAlpha: Single = 1.0): D2D1_COLOR_F;
 function RectF(ALeft, ATop, ARight, ABottom: Single): D2D_RECT_F;
 
+{ how many pixels a unit is on a target now: its DPI and its transform's magnification }
+procedure PixelsPerUnit(const ATarget: ID2D1RenderTarget; out AScaleX, AScaleY: Single);
+
+const
+  { the longest side of a picture's bitmap }
+  MaxBitmapSide = 8192;
+
 implementation
 
 {$REGION 'uses'}
 uses
+  System.Math,
+  System.Log,
   Vcl.Direct2D,
   Vcl.Wic;
 {$ENDREGION}
@@ -187,10 +218,44 @@ begin
   GWICFactory := nil;
 end;
 
+procedure PixelsPerUnit(const ATarget: ID2D1RenderTarget; out AScaleX, AScaleY: Single);
+begin
+  var DpiX, DpiY: Single;
+  ATarget.GetDpi(DpiX, DpiY);
+  var Transform: D2D_MATRIX_3X2_F;
+  ATarget.GetTransform(Transform);
+  AScaleX := DpiX / 96 * Hypot(Transform._11, Transform._12);
+  AScaleY := DpiY / 96 * Hypot(Transform._21, Transform._22);
+end;
+
+{ the text of an SVG file ('' when the bytes are something else): a text that starts with a tag and has an svg one }
+function SvgTextOf(const AData: TBytes): AnsiString;
+begin
+  Result := '';
+  var Start := 0;
+  if (Length(AData) >= 3) and (AData[0] = $EF) and (AData[1] = $BB) and (AData[2] = $BF) then
+    Start := 3;
+  var First := Start;
+  while (First < Length(AData)) and (AData[First] in [9, 10, 13, 32]) do
+    Inc(First);
+  if (First >= Length(AData)) or (AData[First] <> Ord('<')) then
+    Exit;
+  var Text: AnsiString;
+  SetString(Text, PAnsiChar(@AData[Start]), Length(AData) - Start);
+  if Pos(AnsiString('<svg'), Text) > 0 then
+    Result := Text;
+end;
+
 procedure TPicture.Decode;
 begin
-  if Assigned(FSource) or (Length(FData) = 0) then
+  if Assigned(FSource) or (FSvg <> '') or (Length(FData) = 0) then
     Exit;
+  FSvg := SvgTextOf(FData);
+  if FSvg <> '' then
+  begin
+    SvgNaturalSize(UTF8ToString(FSvg), FWidth, FHeight);
+    Exit;
+  end;
   var Factory := WICFactory;
   var Stream: IWICStream;
   var Decoder: IWICBitmapDecoder;
@@ -210,11 +275,112 @@ begin
   FSource := Converter;
 end;
 
+function TPicture.Readable: Boolean;
+begin
+  if Empty or FUnreadable then
+    Exit(False);
+  try
+    Decode;
+  except
+    on E: Exception do
+    begin
+      FUnreadable := True;
+      TLog.Instance.Warn(E.Message, 'Picture');
+    end;
+  end;
+  Result := not FUnreadable and (FWidth > 0) and (FHeight > 0);
+end;
+
+function TPicture.MakeBitmap(const ATarget: ID2D1RenderTarget): Boolean;
+begin
+  var Source := FSource;
+  var Limit := Min(Int64(ATarget.GetMaximumBitmapSize), Int64(MaxBitmapSide));
+  if Max(FWidth, FHeight) > Limit then
+  begin
+    var Reduction := Limit / Max(FWidth, FHeight);
+    var Scaler: IWICBitmapScaler;
+    if Failed(WICFactory.CreateBitmapScaler(Scaler)) or
+      Failed(Scaler.Initialize(FSource, Max(1, Trunc(FWidth * Reduction)), Max(1, Trunc(FHeight * Reduction)),
+        WICBitmapInterpolationModeFant)) then
+      Exit(False);
+    Source := Scaler;
+  end;
+  Result := Succeeded(ATarget.CreateBitmapFromWicBitmap(Source, nil, FBitmap));
+end;
+
+{ ASide: the longer side. The picture keeps its shape - a form that stretches it stretches the bitmap }
+function TPicture.MakeSvgBitmap(const ATarget: ID2D1RenderTarget; ASide: Integer): Boolean;
+begin
+  var Scale := ASide / Max(FWidth, FHeight);
+  var Size: D2D_SIZE_U;
+  Size.width := Max(1, Round(FWidth * Scale));
+  Size.height := Max(1, Round(FHeight * Scale));
+  var Pixels: TArray<Cardinal>;
+  if not RenderSvgToBuffer(FSvg, Size.width, Size.height, Pixels) then
+    Exit(False);
+  var Props := Default(D2D1_BITMAP_PROPERTIES);
+  Props.pixelFormat.format := DXGI_FORMAT_B8G8R8A8_UNORM;
+  Props.pixelFormat.alphaMode := D2D1_ALPHA_MODE_PREMULTIPLIED;
+  Props.dpiX := 96;
+  Props.dpiY := 96;
+  Result := Succeeded(ATarget.CreateBitmap(Size, @Pixels[0], Size.width * 4, Props, FBitmap));
+  FSvgSide := ASide;
+end;
+
+function TPicture.BitmapFor(const ATarget: ID2D1RenderTarget; AGeneration: Cardinal; APixelWidth, APixelHeight: Single): ID2D1Bitmap;
+const
+  { up to here an SVG (an icon) is made anew for every size: exactly as large as it is drawn }
+  ExactSide = 512;
+begin
+  Result := nil;
+  if (ATarget = nil) or Empty then
+    Exit;
+  Decode;
+  if (FWidth <= 0) or (FHeight <= 0) or (APixelWidth <= 0) or (APixelHeight <= 0) then
+    Exit;
+  { a Direct2D bitmap belongs to one render target: made again for another }
+  if (FBitmapTarget <> Pointer(ATarget)) or (FBitmapGeneration <> AGeneration) then
+  begin
+    FBitmap := nil;
+    FBitmapFailed := False;
+    FBitmapTarget := Pointer(ATarget);
+    FBitmapGeneration := AGeneration;
+  end;
+  if FBitmapFailed then
+    Exit;
+
+  if FSvg = '' then
+  begin
+    if FBitmap = nil then
+      FBitmapFailed := not MakeBitmap(ATarget);
+  end
+  else
+  begin
+    var Limit := Min(Int64(ATarget.GetMaximumBitmapSize), Int64(MaxBitmapSide) div 2);
+    var Side: Integer := Max(1, Ceil(Min(Limit, Max(FWidth, FHeight) * Max(APixelWidth / FWidth, APixelHeight / FHeight))));
+    { a large one is kept while its size changes a little (a window being resized): drawn a bit smaller than it is.
+      One that has to grow gets some room }
+    var Fits := (FBitmap <> nil) and
+      ((FSvgSide = Side) or ((Side > ExactSide) and (FSvgSide > Side) and (FSvgSide <= Side * 1.6)));
+    if not Fits then
+    begin
+      if (Side > ExactSide) and (FBitmap <> nil) and (FSvgSide < Side) then
+        Side := Min(Limit, Round(Side * 1.25));
+      FBitmap := nil;
+      FBitmapFailed := not MakeSvgBitmap(ATarget, Side);
+    end;
+  end;
+  Result := FBitmap;
+end;
+
 procedure TPicture.Changed;
 begin
   FSource := nil;
+  FSvg := '';
+  FUnreadable := False;
   FBitmap := nil;
   FBitmapTarget := nil;
+  FBitmapFailed := False;
   FWidth := 0;
   FHeight := 0;
   if Assigned(FOnChange) then
@@ -303,22 +469,22 @@ procedure TCanvas.DrawPicture(APicture: TPicture; X, Y, W, H: Single; AOpacity: 
 begin
   if not Assigned(APicture) or APicture.Empty or (FTarget = nil) then
     Exit;
-  APicture.Decode;
-  { a Direct2D bitmap belongs to one render target: made again for another }
-  if (APicture.FBitmap = nil) or (APicture.FBitmapTarget <> Pointer(FTarget)) then
-  begin
-    APicture.FBitmap := nil;
-    if Failed(FTarget.CreateBitmapFromWicBitmap(APicture.FSource, nil, APicture.FBitmap)) then
-      Exit;
-    APicture.FBitmapTarget := Pointer(FTarget);
-  end;
+  var ScaleX, ScaleY: Single;
+  PixelsPerUnit(FTarget, ScaleX, ScaleY);
+  var Bitmap := APicture.BitmapFor(FTarget, FGeneration, W * ScaleX, H * ScaleY);
+  if Bitmap = nil then
+    Exit;
   var Destination := RectF(FOriginX + X, FOriginY + Y, FOriginX + X + W, FOriginY + Y + H);
-  FTarget.DrawBitmap(APicture.FBitmap, @Destination, AOpacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, nil);
+  FTarget.DrawBitmap(Bitmap, @Destination, AOpacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, nil);
 end;
+
+var
+  GTargetsAttached: Integer;
 
 procedure TCanvas.Attach(const ATarget: ID2D1RenderTarget);
 begin
   FTarget := ATarget;
+  FGeneration := Cardinal(AtomicIncrement(GTargetsAttached));
   FBrush := nil;
   FDotBrush := nil;
   FTarget.CreateSolidColorBrush(ColorF(0), nil, FBrush);

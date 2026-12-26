@@ -45,6 +45,32 @@ When the main form is closed, it first asks each child's `OnCloseQuery`. If one 
 | `Next`, `Previous` | Go to the next or the previous child window. |
 | `WindowMenu` | The list of open windows is added under this menu item. |
 | `MDIOptions` | The choices described under "Better than Delphi" |
+| `MDIBackground` | The picture behind the child windows |
+| `MDIBackgroundStyle` | How that picture is placed |
+
+### A background picture
+
+A picture in `MDIBackground` is shown in the area behind the child windows. Choose a file with the `...` button in the inspector and it appears in the designer as well. PNG, JPEG, BMP, GIF, ICO, TIFF and SVG are read. Delphi has no such property.
+
+| `MDIBackgroundStyle` | What it looks like |
+|---|---|
+| `mdbTile` | Repeated from the top left. This is the default. |
+| `mdbStretch` | Stretched over the whole area. The proportions are not kept. |
+| `mdbCenter` | In its own size, in the middle. Of a picture larger than the area, the middle part is seen. |
+
+```pascal
+MDIBackground.LoadFromFile('logo.png');
+MDIBackgroundStyle := mdbCenter;
+```
+
+The form file has it like this. Keep the picture in the form's folder or below it, and the build copies it next to the program. A picture from elsewhere is written with its full path and is not copied.
+
+```
+MDIBackground = file("images/logo.png")
+MDIBackgroundStyle = mdbCenter
+```
+
+Where the picture does not reach, and where it is transparent, the usual background color is seen. At a display scale of 150% the picture is 1.5 times as large, as in `TImage`. A picture changed in code is drawn at once, and `MDIBackground.Clear` removes it.
 
 ## Child windows
 

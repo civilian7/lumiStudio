@@ -10,6 +10,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.Base.Graphics,   { 맨 앞: 여기의 TColor 가 뒤 유닛의 것을 가리지 않는다 }
   System.SysUtils,
   System.Classes,
   System.Types,
@@ -377,6 +378,18 @@ type
     function  GetAttributes: TInspectorEditorAttributes; override;
     /// <summary>인플레이스 편집 없음(iekNone).</summary>
     function  GetEditKind: TInspectorEditKind; override;
+  end;
+
+  /// <summary>
+  ///   기반 라이브러리의 그림(<c>Vcl.Base.Graphics.TPicture</c>) 프로퍼티 에디터 — TImage.Picture, 폼의
+  ///   MDIBackground. 값은 그림의 파일 이름이고, ... 버튼으로 그래픽 편집 다이얼로그를 연다.
+  /// </summary>
+  TPictureInspectorEditor = class(TInspectorEditor)
+  public
+    function  Edit: Boolean; override;
+    function  GetAttributes: TInspectorEditorAttributes; override;
+    function  GetEditKind: TInspectorEditKind; override;
+    function  GetValueText: string; override;
   end;
 
   /// <summary>
@@ -1673,6 +1686,52 @@ begin
 end;
 {$ENDREGION}
 
+{$REGION 'TPictureInspectorEditor'}
+function TPictureInspectorEditor.Edit: Boolean;
+begin
+  Result := False;
+  var LValue := GetValue;
+  if LValue.IsEmpty or (not LValue.IsObject) or not (LValue.AsObject is Vcl.Base.Graphics.TPicture) then
+  begin
+    Exit;
+  end;
+
+  // 되쓰기 직전 veto 훅(OnItemSetValue)을 태운다 — Assign 은 SetValueRaw 를 거치지 않는다.
+  Result := TInspectorGraphicDialog.Execute(Vcl.Base.Graphics.TPicture(LValue.AsObject),
+    function: Boolean
+    begin
+      Result := AllowDialogChange;
+    end);
+end;
+
+function TPictureInspectorEditor.GetAttributes: TInspectorEditorAttributes;
+begin
+  Result := [ieaDialog];
+end;
+
+function TPictureInspectorEditor.GetEditKind: TInspectorEditKind;
+begin
+  Result := iekNone;
+end;
+
+function TPictureInspectorEditor.GetValueText: string;
+begin
+  var LValue := GetValue;
+  if LValue.IsEmpty or (not LValue.IsObject) or not (LValue.AsObject is Vcl.Base.Graphics.TPicture) then
+  begin
+    Exit(inherited GetValueText);
+  end;
+
+  var LPicture := Vcl.Base.Graphics.TPicture(LValue.AsObject);
+  if LPicture.Empty then
+    Result := SRes(@SInspectorValueNone)
+  else if LPicture.SourceName <> '' then
+    Result := ExtractFileName(LPicture.SourceName.Replace('/', '\'))
+  else
+    Result := '(' + LPicture.ClassName + ')';
+end;
+{$ENDREGION}
+
 {$REGION 'TCollectionInspectorEditor'}
 function TCollectionInspectorEditor.CurrentCollection: TCollection;
 begin
@@ -1747,6 +1806,7 @@ initialization
   RegisterInspectorEditor(TFont, TFontInspectorEditor);
   RegisterInspectorEditor(TStrings, TStringsInspectorEditor);
   RegisterInspectorEditor(TGraphic, TGraphicInspectorEditor);
+  RegisterInspectorEditor(Vcl.Base.Graphics.TPicture, TPictureInspectorEditor);
 
   // 다른 컴포넌트를 가리키는 프로퍼티는 모두 목록에서 고른다. 타입이 넓은 것은 이름으로 좁힌다.
   RegisterInspectorEditor(TComponent, TComponentRefInspectorEditor);
