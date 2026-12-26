@@ -257,6 +257,16 @@ begin
     end);
 end;
 
+{ "Path=json": one setting, as the file has it }
+procedure AssignSetting(ASettings: TTestSettings; AStore: TSettingsStore; const AAssignment: string);
+begin
+  var Equals := Pos('=', AAssignment);
+  var Json := '{"' + Copy(AAssignment, 1, Equals - 1).Replace('.', '":{"') + '":' + Copy(AAssignment, Equals + 1, MaxInt) +
+    string(StringOfChar('}', Copy(AAssignment, 1, Equals - 1).CountChar('.') + 1));
+  if not JsonToObject(Json, ASettings, AStore.Problems) then
+    Put('set_failed', AAssignment);
+end;
+
 procedure TestSettings(const ACommand: string);
 begin
   var Settings := autofree TTestSettings.Create;
@@ -265,13 +275,7 @@ begin
   begin
     { Path=json ... then save }
     for var Assignment in CommandArgs do
-    begin
-      var Equals := Pos('=', Assignment);
-      var Json := '{"' + Copy(Assignment, 1, Equals - 1).Replace('.', '":{"') + '":' + Copy(Assignment, Equals + 1, MaxInt) +
-        string(StringOfChar('}', Copy(Assignment, 1, Equals - 1).CountChar('.') + 1));
-      if not JsonToObject(Json, Settings, Store.Problems) then
-        Put('set_failed', Assignment);
-    end;
+      AssignSetting(Settings, Store, Assignment);
     Application.SaveSettings(Settings);
   end
   else if ACommand = 'settings-watch' then
@@ -362,6 +366,109 @@ begin
   Put('state_file', Application.Paths.Data + '\state.json');
 end;
 
+{ Where the settings are (settings_location.py): the arguments are steps, one after the other in this one run, their
+  parts separated by "|". What a step raises is <number>.error and does not stop the next one. }
+procedure TestLocation;
+const
+  PlaceNames: array[TSettingsLocation] of string = ('user', 'exe', 'config', 'userdata', 'custom', 'root');
+var
+  Settings: TTestSettings;
+  Hook: TChangeHook;
+
+  function PlaceOf(const AName: string): TSettingsLocation;
+  begin
+    for var Known := Low(TSettingsLocation) to High(TSettingsLocation) do
+      if PlaceNames[Known] = AName then
+        Exit(Known);
+    raise Exception.Create('no such place: ' + AName);
+  end;
+
+  procedure Step(ANumber: Integer; const AParts: TStringArray);
+  begin
+    var Part := function(AIndex: Integer): string
+      begin
+        Result := if AIndex <= High(AParts) then AParts[AIndex] else '';
+      end;
+    case AParts[0] of
+      'load':
+      begin
+        LoadTestSettings(Settings).OnChanged := Hook.Changed;
+        Put($'{ANumber}.loaded', Text(True));
+      end;
+      'set': AssignSetting(Settings, Application.SettingsOf(Settings), Part(1));
+      'save': Application.SaveSettings(Settings);
+      'activate': Application.CheckSettingsChanged;
+      'config': Application.Config.WriteString(Part(1), Part(2));
+      'state':
+      begin
+        var State := Default(TWindowState);
+        State.Left := StrToInt(Part(1));
+        State.Width := 100;
+        State.Height := 100;
+        State.Dpi := 96;
+        WriteWindowState(Application.Paths, 'main', State);
+      end;
+      'check':
+      begin
+        var Found := Application.SettingsLocations.Check(PlaceOf(Part(1)), Part(2));
+        Put($'{ANumber}.usable', Text(Found.Usable));
+        Put($'{ANumber}.problem', Found.Problem);
+        Put($'{ANumber}.folder', Found.Folder);
+        Put($'{ANumber}.existing', string.Join('|', Found.ExistingFiles));
+      end;
+      'change':
+        Application.SettingsLocations.Change(PlaceOf(Part(1)), Part(2),
+          if Part(3) = 'use' then esUse else if Part(3) = 'overwrite' then esOverwrite else esRaise);
+      { this copy is ready (a file of that name is made), and goes on when the other file is there }
+      'wait':
+      begin
+        WriteFileAtomic(Part(1), 'ready');
+        var Deadline := GetTickCount64 + 30000;
+        while not FileExists(Part(2)) do
+        begin
+          if GetTickCount64 > Deadline then
+            raise Exception.Create('waited too long');
+          Sleep(20);
+        end;
+      end;
+      'print':
+      begin
+        Put($'{ANumber}.location', PlaceNames[Application.Paths.SettingsLocation]);
+        Put($'{ANumber}.folder', Application.Paths.SettingsFolder);
+        Put($'{ANumber}.problem', Application.Paths.SettingsProblem);
+        Put($'{ANumber}.page', IntToStr(Settings.PageSize));
+        Put($'{ANumber}.greeting', Settings.Greeting);
+        Put($'{ANumber}.url', Settings.ServerUrl);
+        Put($'{ANumber}.token', Settings.ApiToken);
+        Put($'{ANumber}.changes', IntToStr(Hook.Count));
+        Put($'{ANumber}.data', Application.Paths.Data);
+        Put($'{ANumber}.config', Application.Config.ReadString('Name', ''));
+        Put($'{ANumber}.config_file', Application.Config.FileName);
+        Put($'{ANumber}.state', if ReadWindowState(Application.Paths, 'main', var Saved) then IntToStr(Saved.Left) else '');
+        Put($'{ANumber}.file', Application.Paths.SettingsFile('settings'));
+      end;
+    else
+      raise Exception.Create('no such step: ' + AParts[0]);
+    end;
+  end;
+
+begin
+  Settings := autofree TTestSettings.Create;
+  Hook := autofree TChangeHook.Create;
+  var Steps := CommandArgs;
+  for var I := 0 to High(Steps) do
+    try
+      Step(I, Steps[I].Split(['|']));
+    except
+      on E: Exception do
+      begin
+        Put($'{I}.error', string(E.ClassName) + ': ' + E.Message.Replace(sLineBreak, ' '));
+        if E is ESettingsExist then
+          Put($'{I}.files', string.Join('|', ESettingsExist(E).Files));
+      end;
+    end;
+end;
+
 type
   TInstanceHook = class
     Received: string;
@@ -377,7 +484,9 @@ begin
   Results := TStringList.Create;
   Options := TTestOptions.Create;
   try
-    Application.Title := 'AppTest';
+    { settings_location.py writes the user's own folders: under a name of its own }
+    Application.Title := if GetEnvironmentVariable('APPTEST_TITLE') <> '' then GetEnvironmentVariable('APPTEST_TITLE')
+      else 'AppTest';
     Application.Company := 'Lumi Tests';
     Application.RegisterElevatedTask('echo',
       function(const AArgs: TStringArray): Integer
@@ -416,6 +525,8 @@ begin
       TestConfig(Command)
     else if Command.StartsWith('settings') then
       TestSettings(Command)
+    else if Command = 'location' then
+      TestLocation
     else if Command = 'secrets' then
       TestSecrets
     else if Command = 'parse' then

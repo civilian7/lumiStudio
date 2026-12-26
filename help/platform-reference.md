@@ -249,7 +249,7 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
 - **Folders** (`Application.Paths`): `Config` (%APPDATA%\Company\Title),
   `Data`, `Cache`, `Logs` (%LOCALAPPDATA%), `Machine` (%PROGRAMDATA%),
   `Documents`. A `portable` file next to the executable keeps everything in
-  `data\` beside it; `LUMI_APP_ROOT` does the same for tests.
+  `userdata\` beside it; `LUMI_APP_ROOT` does the same for tests.
 - **Settings are any object**, read and written by RTTI: published
   properties, nested objects as groups, attributes for keys, `[Transient]`,
   `[Secret]`. Layers, later wins: the object's values, `<name>.json` next to
@@ -262,13 +262,53 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
   The values themselves are read and written by `System.ObjectJson`, which
   does the same for any object's published properties (a control's options,
   a saved layout): `help\object-json.md`.
+- **Where the settings are** (`Application.SettingsLocations`): the user can
+  choose, while the application runs. `slUser` (the default), `slExe` (beside
+  the executable, as `Title.settings.json`; `settings.json` there stays the
+  shipped defaults), `slExeConfig` (`config\`), `slUserData` (`userdata\`) or
+  `slCustom` (any folder, also as `Title.settings.json`). The settings
+  objects' files, `config.json` and `state.json` go together; `Paths.Config`,
+  `Data`, `Logs` and the rest stay. `Paths.SettingsLocation` and
+  `Paths.SettingsFolder` say where they are now.
+
+  ```pascal
+  var Found := Application.SettingsLocations.Check(slExe);
+  if not Found.Usable then
+    ShowMessage(Found.Problem)                     // Program Files, no such drive ...
+  else if Length(Found.ExistingFiles) = 0 then
+    Application.SettingsLocations.Change(slExe)
+  else if AskUseTheirs then                        // other settings are there
+    Application.SettingsLocations.Change(slExe, '', esUse)
+  else
+    Application.SettingsLocations.Change(slExe, '', esOverwrite);   // theirs kept as .bak
+  Application.SettingsLocations.Change(slCustom, 'D:\Sync\Settings');
+  ```
+
+  `Change` copies, reads the copies back and only then writes down the place;
+  an error or a power cut before that leaves the old place in use. The old
+  files are never removed, so going back later asks about them. Without the
+  third argument other settings there raise `ESettingsExist`. A place beside
+  the executable is written in `Title.location` there and holds for everyone
+  who runs that copy; the user's folders and a chosen folder are this user's
+  own choice, kept in `%LOCALAPPDATA%\Company\Title`. This user's choice for
+  this copy comes first, then `Title.location`, then `portable`, then the
+  user's general choice; an application may ship a `Title.location` with the
+  line `location=config`. `LUMI_APP_ROOT` comes before all and cannot be
+  changed.
+
+  When the chosen folder is not there (a drive taken out), `LoadSettings`,
+  `SaveSettings` and `Application.Config` raise `ESettingsLocation` instead of
+  starting empty; `Paths.SettingsProblem` says why. To go on without it:
+  `Change(slUser, '', esUse)`. `[Secret]` values are in the Windows Credential
+  Manager of this user and PC, wherever the files are: on another PC they are
+  empty.
 - **Command line**: split by Windows' rule (`CommandLineToArgvW`), GNU
   syntax (`--name=value`, `--name value`, `-n value`, `-abc`, `--no-flag`,
   `--`). Options are an object's published properties: `[Option('o',
   'output', 'help', 'FILE')]`, `[Required]`, `[Arguments('FILE', 'help')]`
   on a `TStrings`, `[Description]` on the class; `--help` is made from them.
 - **Window state**: `RememberState = True` on a form keeps its place, size,
-  maximized state and DPI in `Data\state.json`; a monitor that is gone is
+  maximized state and DPI in `state.json` (`Paths.StateFile`); a monitor that is gone is
   ignored.
 - **Instances**: `MaxInstances` (one named mutex per slot); a start beyond
   it hands its command line to a running copy (`OnSecondInstance`), which
