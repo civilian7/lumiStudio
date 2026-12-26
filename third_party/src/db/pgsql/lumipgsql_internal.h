@@ -28,7 +28,6 @@ struct PgDB {
     std::wstring serverVersion;
 
     int64_t      lastAffectedRows;
-    bool         inTransaction;
 
     /* 명령 하나의 답을 기다리는 최대 시간(ms). 0 = 제한 없음(libpq 의 막는 호출을 그대로 쓴다).
      * broken: 그 시간을 넘긴 연결 — 서버가 답하지 않으므로 이후의 모든 호출이 바로 오류로 끝난다. */

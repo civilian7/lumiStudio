@@ -92,6 +92,11 @@ LUMI_API int __stdcall LumiOdbc_ColumnIsNull(HOdbcStmt AStmt, int ACol);
 /* ---- Parameter Binding ---- */
 
 LUMI_API int __stdcall LumiOdbc_IsSqlServer(HOdbcDB ADB);
+/* SQL Server: what the statements sent so far may have left in the session (LumiOdbc_SESSION_* added up). */
+LUMI_API int __stdcall LumiOdbc_SessionState(HOdbcDB ADB);
+/* SQL Server: the next request makes the session as after the login - open transaction, SET options, #temp tables; not the
+   isolation level. No request of its own. ERROR: not SQL Server, or the driver cannot. */
+LUMI_API int __stdcall LumiOdbc_RenewSession(HOdbcDB ADB);
 LUMI_API int __stdcall LumiOdbc_DescribeParams(HOdbcStmt AStmt, int* ATypes, int ACount);
 LUMI_API int __stdcall LumiOdbc_BindParamCount(HOdbcStmt AStmt);
 LUMI_API int __stdcall LumiOdbc_BindInt64(HOdbcStmt AStmt, int AIdx, int64_t AValue);
@@ -123,6 +128,10 @@ LUMI_API int __stdcall LumiOdbc_Cancel(HOdbcDB ADB);
  * 모든 라인은 '\n' 으로 join. ABuf 가 nil 또는 부족하면 필요 길이 반환 (재호출). */
 
 #define LumiOdbc_INFO_BUF_SIZE 64
+
+/* LumiOdbc_SessionState */
+#define LumiOdbc_SESSION_TRANSACTION 1
+#define LumiOdbc_SESSION_ISOLATION   2
 
 LUMI_API int __stdcall LumiOdbc_GetInfoMessageCount(HOdbcDB ADB);
 LUMI_API int __stdcall LumiOdbc_DrainInfoMessages(HOdbcDB ADB, wchar_t* ABuf, int ABufLen);

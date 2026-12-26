@@ -95,6 +95,9 @@ type
     function DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; override;
     { LumiPgsql_IsAutoCommit(PQtransactionStatus 기반) 으로 정확 추적. }
     function InTransaction: Boolean; override;
+    { A COMMIT of a failed transaction is answered with the tag ROLLBACK and no error: it is found out before }
+    function StatementRefusal(const ASQL: string): string; override;
+    function TransactionLost: Boolean; override;
   public
     constructor Create(ADatabase: TPgDatabase; AOwnsDatabase: Boolean = False);
     destructor Destroy; override;
@@ -255,7 +258,40 @@ begin
   if (FDatabase = nil) or (FDatabase.Handle = nil) then
     Exit(False);
 
-  Result := LumiPgsql_IsAutoCommit(FDatabase.Handle) = 0;
+  { the server's own word, for a BEGIN the program sent as a statement too }
+  case LumiPgsql_TransactionStatus(FDatabase.Handle) of
+    PG_TRANSACTION_IDLE:
+      Result := False;
+    PG_TRANSACTION_OPEN, PG_TRANSACTION_FAILED:
+      Result := True;
+  else
+    { a statement is still running, or the connection is gone }
+    Result := FTxDepth > 0;
+  end;
+end;
+
+{ Called for a COMMIT only }
+function TPgConnection.TransactionLost: Boolean;
+begin
+  if (FDatabase = nil) or (FDatabase.Handle = nil) then
+    Exit(False);
+
+  { rows still to come: the statement may yet fail, and COMMIT would drop its error with them }
+  if LumiPgsql_TransactionStatus(FDatabase.Handle) = PG_TRANSACTION_ACTIVE then
+    CloseCursor;
+
+  Result := LumiPgsql_TransactionStatus(FDatabase.Handle) = PG_TRANSACTION_FAILED;
+  if Result and (FTxError = '') then
+    FTxError := LumiPgsql_GetErrorMessage(FDatabase.Handle);
+end;
+
+function TPgConnection.StatementRefusal(const ASQL: string): string;
+begin
+  { the server itself refuses every statement of a failed transaction, but for the ones that end it }
+  Result := '';
+  FTxCleaned := False;
+  if IsCommitStatement(ASQL) and TransactionLost then
+    RaiseNotCommitted;
 end;
 
 function TPgConnection.GetFilePath: string;
@@ -426,10 +462,18 @@ begin
     FInternalQuery(=ReadBlobChunk/GetBlobSize 내부 호출)면 주입 skip — 진짜 청크를 읽어야 한다. }
   LSourceTable := '';
   LRowIdColIdx := -1;
+  LFinalSQL := ASQL;
+  // 주의: 트랜잭션 안에서는 붙이지 않는다 — 뷰나 GROUP BY 에는 ctid 가 없고, 그 실패 하나가 트랜잭션 전체를 깨서
+  //   아래의 폴백도 앞의 변경도 잃는다. 대신 BLOB 을 크기와 상관없이 바로 담는다(나중에 다시 읽을 키가 없다).
+  var LKeepsAll := False;
   if not FInternalQuery and IsSingleTableSelect(ASQL, LSourceTable) then
-    LFinalSQL := InjectColumnAfterSelect(ASQL, 'ctid', ROWID_HIDDEN_COL)
-  else
-    LFinalSQL := ASQL;
+  begin
+    LKeepsAll := InTransaction;
+    if LKeepsAll then
+      LSourceTable := ''
+    else
+      LFinalSQL := InjectColumnAfterSelect(ASQL, 'ctid', ROWID_HIDDEN_COL);
+  end;
 
   try
     LRC := LumiPgsql_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
@@ -534,7 +578,7 @@ begin
                   바이트를 채운다. FInternalQuery 모드에서는 rowid 메타가 없어 lazy
                   재조회가 불가하므로, 5MB 초과 청크/전체읽기에서도 .Data 가 비지
                   않도록 게이트를 우회한다. }
-                if FInternalQuery or (KeepsBlobBytes(LBlobSize)) then
+                if FInternalQuery or LKeepsAll or KeepsBlobBytes(LBlobSize) then
                 begin
                   SetLength(LBlob.Data, LBlobSize);
                   Move(LBlobPtr^, LBlob.Data[0], LBlobSize);
@@ -707,7 +751,7 @@ begin
         division of whole numbers drops one. In a transaction its refusal would undo the whole of it: asked first.
         What WHERE compares is not stored and goes by the rules of reading. }
       Filtered[I] := not Scan.Reads and Places[I].Filter and Places[I].Compare and (Places[I].FunctionName = '');
-      Asked[I] := Scan.Reads or Places[I].Division or (HasFraction(Numbers[I]) and (Filtered[I] or (FTxDepth > 0)));
+      Asked[I] := Scan.Reads or Places[I].Division or (HasFraction(Numbers[I]) and (Filtered[I] or InTransaction));
       AnyAsked := AnyAsked or Asked[I];
       AnyFiltered := AnyFiltered or (Asked[I] and Filtered[I]);
       AnyStored := AnyStored or (Asked[I] and not Filtered[I]);

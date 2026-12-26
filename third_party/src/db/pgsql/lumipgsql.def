@@ -49,6 +49,7 @@ EXPORTS
     LumiPgsql_Commit
     LumiPgsql_Rollback
     LumiPgsql_IsAutoCommit
+    LumiPgsql_TransactionStatus
 
     ; Interrupt
     LumiPgsql_Cancel

@@ -19,6 +19,10 @@ const
   LumiOdbc_ROW     = 100;
   LumiOdbc_DONE    = 101;
 
+  { LumiOdbc_SessionState }
+  SessionTransaction = 1;
+  SessionIsolation   = 2;
+
   { Column types }
   LumiOdbc_INTEGER  = 1;
   LumiOdbc_FLOAT    = 2;
@@ -120,6 +124,11 @@ function LumiOdbc_BindDouble(AStmt: HOdbcStmt; AIdx: Integer; AValue: Double): I
 function LumiOdbc_BindDecimal(AStmt: HOdbcStmt; AIdx: Integer; AText: PWideChar; APrecision, AScale: Integer): Integer; stdcall; external OdbcDll delayed;
 /// <summary>연결한 서버가 SQL Server 이면 1.</summary>
 function LumiOdbc_IsSqlServer(ADB: HOdbcDB): Integer; stdcall; external OdbcDll delayed;
+/// <summary>SQL Server: 지금까지 보낸 문장의 글로 보아 세션에 남았을 수 있는 것. 1 = 글로 연 트랜잭션, 2 = 격리 수준(더한 값).</summary>
+function LumiOdbc_SessionState(ADB: HOdbcDB): Integer; stdcall; external OdbcDll delayed;
+/// <summary>SQL Server: 다음 요청이 세션을 로그인 직후로 되돌리게 한다(열린 트랜잭션·SET·#임시 표). 서버에 따로 다녀오지 않는다.</summary>
+/// <remarks>주의: 격리 수준은 되돌아오지 않는다. SQL Server 가 아니거나 드라이버가 못 하면 LumiOdbc_ERROR.</remarks>
+function LumiOdbc_RenewSession(ADB: HOdbcDB): Integer; stdcall; external OdbcDll delayed;
 /// <summary>준비한 문의 매개변수를 서버가 어떤 타입(SQL_* 번호)으로 보는지 ATypes 의 ACount 칸에 채운다. 서버에 한 번 다녀온다.</summary>
 /// <remarks>서버가 추론하지 못하는 문장이면 LumiOdbc_ERROR 이고 문은 그대로 쓸 수 있다.</remarks>
 function LumiOdbc_DescribeParams(AStmt: HOdbcStmt; ATypes: PInteger; ACount: Integer): Integer; stdcall; external OdbcDll delayed;
@@ -133,13 +142,13 @@ function LumiOdbc_BindNull(AStmt: HOdbcStmt; AIdx: Integer): Integer; stdcall; e
 
 { ---- Transaction ---- }
 
-/// <summary>연결의 자동 커밋을 꺼 수동으로 트랜잭션을 종료할 수 있게 한다.</summary>
+/// <summary>연결의 자동 커밋을 꺼 수동으로 트랜잭션을 종료할 수 있게 한다. SQL Server 에는 BEGIN TRANSACTION 을 보낸다.</summary>
 function LumiOdbc_Begin(ADB: HOdbcDB): Integer; stdcall; external OdbcDll delayed;
 /// <summary>연결의 트랜잭션을 커밋하고 성공하면 자동 커밋을 다시 켜도록 요청한다.</summary>
 function LumiOdbc_Commit(ADB: HOdbcDB): Integer; stdcall; external OdbcDll delayed;
 /// <summary>연결의 트랜잭션을 롤백하고 성공하면 자동 커밋을 다시 켜도록 요청한다.</summary>
 function LumiOdbc_Rollback(ADB: HOdbcDB): Integer; stdcall; external OdbcDll delayed;
-/// <summary>연결의 ODBC 자동 커밋 설정이 켜져 있으면 1, 꺼져 있으면 0을 반환한다.</summary>
+/// <summary>연결의 ODBC 자동 커밋 설정이 켜져 있으면 1, 꺼져 있으면 0을 반환한다. SQL Server 는 LumiOdbc_Begin 이 연 트랜잭션이 없으면 1이다.</summary>
 function LumiOdbc_IsAutoCommit(ADB: HOdbcDB): Integer; stdcall; external OdbcDll delayed;
 
 { ---- Cancel ---- }

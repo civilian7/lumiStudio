@@ -262,6 +262,17 @@ run = subprocess.run([str(TEST_OUT / 'dbnumbers' / 'DbNumbersTest.exe')], captur
 db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
 check(run.returncode == 0 and len(db_lines) >= 130 and all(line.startswith('ok ') for line in db_lines),
       'dbnumbers: numbers reach the server as numbers', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
+# 2e'''-a5. a Commit that does not raise has saved the whole transaction: SQLite, and PostgreSQL, MySQL and SQL Server
+#       against stand-in servers the test runs itself, which roll back as the real ones do when a statement fails
+#       (SQL Server's part needs Microsoft's ODBC driver and is skipped without one)
+code, result = lumi('build', ROOT / 'tests' / 'dbcommit')
+check(code == 0 and result.get('ok'), 'dbcommit: the transaction test builds',
+      str([d['message'] for d in result.get('diagnostics', [])]))
+run = subprocess.run([str(TEST_OUT / 'dbcommit' / 'DbCommitTest.exe')], capture_output=True, timeout=300,
+                     creationflags=FLAGS, env=db_env)
+db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
+check(run.returncode == 0 and len(db_lines) >= 140 and all(line.startswith('ok ') for line in db_lines),
+      'dbcommit: Commit raises when the server has rolled back', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
 # 2e'''-b. lumi sqlmapper: the 2-way .sql files of a folder as the mapper XML (namespace = folder, id = file)
 sql_xml = TEST_OUT / 'shop.mapper.xml'
 run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'sqlmapper', str(ROOT / 'tests' / 'dbsql' / 'sql' / 'shop'), str(sql_xml)],

@@ -34,6 +34,11 @@ uses
 resourcestring
   SDialectOutParamsNotSupported = '이 방언은 OUT 파라미터(RETURNING/PL-SQL OUT)를 지원하지 않습니다';
   STextHoldsZero = '파라미터 %s 의 글에 #0 이 있어 저장할 수 없습니다(#0 뒤가 잘립니다)';
+  STransactionNotCommitted = '커밋하지 못했습니다. 서버가 트랜잭션을 되돌려 저장된 것이 없습니다. 원인: %s';
+  STransactionLost = '서버가 트랜잭션을 되돌려 이 문장을 실행하지 않았습니다. Rollback 한 뒤 처음부터 다시 하세요. 원인: %s';
+  { the same where the server does not say how the transaction ended }
+  STransactionEnded = '커밋하지 못했습니다. 서버에서 트랜잭션이 이미 끝났고, 변경이 저장되었는지 확인할 수 없습니다. 원인: %s';
+  STransactionEndedBefore = '서버에서 트랜잭션이 이미 끝나 이 문장을 실행하지 않았습니다. 앞의 변경이 저장되었는지는 확인할 수 없습니다. Rollback 한 뒤 데이터를 확인하세요. 원인: %s';
 
 type
   /// <summary>
@@ -53,6 +58,39 @@ type
     ///   풀 반납 시 dangling tx 감지(InTransaction)에 사용.
     /// </summary>
     FTxDepth: Integer;
+    { What became of the transaction BeginTransaction opened. A server may roll the whole of it back when one statement
+      fails; the program that ignores the failure must not see its Commit succeed, nor have its next statements land
+      outside the transaction. The server is asked only after a failure. }
+    { between BeginTransaction and Commit/Rollback }
+    FTxWatched: Boolean;
+    { the server's transaction may hold changes of ours: False after a statement that commits by itself }
+    FTxHeld: Boolean;
+    { a statement failed and the server has yet to be asked whether the transaction is still there }
+    FTxDoubt: Boolean;
+    { the transaction is gone: only Rollback and Commit (which raises) are left }
+    FTxLost: Boolean;
+    { it is gone, but the statement that ended it may have committed it: a procedure with a COMMIT of its own }
+    FTxUnsure: Boolean;
+    { Commit raised and has rolled back already: the Rollback of the caller's except part has nothing to do }
+    FTxCleaned: Boolean;
+    { the first error since the last statement that succeeded }
+    FTxError: string;
+    procedure WatchTransaction;
+    procedure ForgetTransaction;
+    { A statement of the open transaction failed. An engine sets FTxLost or FTxDoubt here. }
+    procedure StatementFailed(const ASQL, AMessage: string); virtual;
+    procedure StatementDone(const ASQL: string); virtual;
+    { whether the server has dropped the transaction }
+    function TransactionLost: Boolean; virtual;
+    { why this statement must not run; empty = it may }
+    function StatementRefusal(const ASQL: string): string; virtual;
+    procedure CheckStatement(const ASQL: string);
+    { Raises when the transaction is lost, with the connection already out of it }
+    procedure CheckCommit;
+    { rolls back whatever is left and raises "nothing is saved" }
+    procedure RaiseNotCommitted;
+    { True: the server has nothing to roll back, and the rollback is done }
+    function RollbackIsDone: Boolean; virtual;
     /// <summary>
     ///   FDatabase 가 nil 이 아니고 연결되어 있으면 True.
     ///   파생 클래스가 타입이 있는 FDatabase 로 구현.
@@ -224,6 +262,13 @@ type
     property CommandTimeoutMs: Integer read GetCommandTimeoutMs write SetCommandTimeoutMs;
   end;
 
+/// <summary>The first words of a statement (at most ACount), in capitals, past blanks and comments.</summary>
+function LeadingWords(const ASQL: string; ACount: Integer): TArray<string>;
+/// <summary>Whether a statement ends the transaction by a rollback; one that goes back to a savepoint does not.</summary>
+function IsFullRollback(const ASQL: string): Boolean;
+/// <summary>Whether a statement is a COMMIT (or PostgreSQL's END).</summary>
+function IsCommitStatement(const ASQL: string): Boolean;
+
 implementation
 
 {$REGION 'uses'}
@@ -244,9 +289,147 @@ begin
   Result := '';
 end;
 
-{ TBaseConnection }
+function LeadingWords(const ASQL: string; ACount: Integer): TArray<string>;
+begin
+  Result := nil;
+  var Position := 1;
+  while (Position <= Length(ASQL)) and (Length(Result) < ACount) do
+  begin
+    var Letter := ASQL[Position];
+    if CharInSet(Letter, ['A'..'Z', 'a'..'z', '_']) then
+    begin
+      var Start := Position;
+      while (Position <= Length(ASQL)) and CharInSet(ASQL[Position], ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
+        Inc(Position);
+      Result := Result + [UpperCase(Copy(ASQL, Start, Position - Start))];
+    end
+    else
+    if (Letter <= ' ') or (Letter = ';') then
+      Inc(Position)
+    else
+    if Copy(ASQL, Position, 2) = '--' then
+    begin
+      while (Position <= Length(ASQL)) and (ASQL[Position] <> #10) do
+        Inc(Position);
+    end
+    else
+    if Copy(ASQL, Position, 2) = '/*' then
+    begin
+      var Finish := Pos('*/', ASQL, Position + 2);
+      if Finish = 0 then
+        Exit;
+      Position := Finish + 2;
+    end
+    else
+      Exit;
+  end;
+end;
 
-{$REGION 'TBaseConnection'}
+function IsFullRollback(const ASQL: string): Boolean;
+begin
+  var Words := LeadingWords(ASQL, 3);
+  if (Words = nil) or (Words[0] <> 'ROLLBACK') then
+    Exit(False);
+  { ROLLBACK TO name, and SQL Server's ROLLBACK TRANSACTION name, go back to a savepoint }
+  Result := (Length(Words) = 1) or
+    ((Length(Words) = 2) and ((Words[1] = 'TRANSACTION') or (Words[1] = 'TRAN') or (Words[1] = 'WORK')));
+end;
+
+function IsCommitStatement(const ASQL: string): Boolean;
+begin
+  var Words := LeadingWords(ASQL, 1);
+  Result := (Words <> nil) and ((Words[0] = 'COMMIT') or (Words[0] = 'END'));
+end;
+
+{$REGION 'the state of the transaction'}
+procedure TBaseConnection.WatchTransaction;
+begin
+  ForgetTransaction;
+  FTxWatched := True;
+  FTxHeld := True;
+end;
+
+procedure TBaseConnection.ForgetTransaction;
+begin
+  FTxWatched := False;
+  FTxHeld := False;
+  FTxDoubt := False;
+  FTxLost := False;
+  FTxUnsure := False;
+  FTxCleaned := False;
+  FTxError := '';
+end;
+
+procedure TBaseConnection.StatementFailed(const ASQL, AMessage: string);
+begin
+  if FTxWatched and (FTxError = '') then
+    FTxError := AMessage;
+end;
+
+procedure TBaseConnection.StatementDone(const ASQL: string);
+begin
+  if FTxDoubt or FTxLost then
+    Exit;
+  FTxError := '';
+end;
+
+function TBaseConnection.TransactionLost: Boolean;
+begin
+  Result := FTxLost;
+end;
+
+function TBaseConnection.StatementRefusal(const ASQL: string): string;
+begin
+  Result := '';
+  FTxCleaned := False;
+  if not FTxWatched or not TransactionLost then
+    Exit;
+
+  { the program ends the transaction with a statement of its own }
+  if IsFullRollback(ASQL) then
+  begin
+    FTxLost := False;
+    FTxDoubt := False;
+    FTxHeld := False;
+    Exit;
+  end;
+
+  Result := if FTxUnsure then SRes(@STransactionEndedBefore, [FTxError]) else SRes(@STransactionLost, [FTxError]);
+end;
+
+procedure TBaseConnection.CheckStatement(const ASQL: string);
+begin
+  var Refusal := StatementRefusal(ASQL);
+  if Refusal <> '' then
+    raise EDatabaseError.Create(Refusal);
+end;
+
+procedure TBaseConnection.CheckCommit;
+begin
+  if FTxWatched and TransactionLost then
+    RaiseNotCommitted;
+end;
+
+procedure TBaseConnection.RaiseNotCommitted;
+begin
+  var Refusal := if FTxUnsure then SRes(@STransactionEnded, [FTxError]) else SRes(@STransactionNotCommitted, [FTxError]);
+  try
+    Rollback;
+    ForgetTransaction;
+    FTxCleaned := True;
+  except
+    { the connection is gone, or answers no more: it stays "in a transaction", and the pool drops it }
+  end;
+  raise EDatabaseError.Create(Refusal);
+end;
+
+function TBaseConnection.RollbackIsDone: Boolean;
+begin
+  Result := FTxCleaned;
+  FTxCleaned := False;
+end;
+{$ENDREGION}
+
 function TBaseConnection.BeginTransactionSQL: string;
 begin
   { 표준 SQL 기본값 — PostgreSQL 가 그대로 사용. }
@@ -261,13 +444,14 @@ end;
 procedure TBaseConnection.Execute(const ASQL: string);
 begin
   CloseCursor;
+  CheckStatement(ASQL);
   ExecuteTraced(ASQL);
   { FDatabase.Execute 가 DDL 을 자체 검사·무효화하므로 여기서는 추가 처리 불필요. }
 end;
 
 procedure TBaseConnection.ExecuteTraced(const ASQL: string);
 begin
-  if not TSqlTrace.Enabled then
+  if not TSqlTrace.Enabled and not FTxWatched then
   begin
     DoDatabaseExecute(ASQL);
     Exit;
@@ -279,16 +463,21 @@ begin
   except
     on E: Exception do
     begin
-      TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
+      StatementFailed(ASQL, E.Message);
+      if TSqlTrace.Enabled then
+        TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
       raise;
     end;
   end;
-  TSqlTrace.Done(ASQL, LStarted);
+  StatementDone(ASQL);
+  if TSqlTrace.Enabled then
+    TSqlTrace.Done(ASQL, LStarted);
 end;
 
 function TBaseConnection.Query(const ASQL: string): IQueryResult;
 begin
-  if not TSqlTrace.Enabled then
+  CheckStatement(ASQL);
+  if not TSqlTrace.Enabled and not FTxWatched then
     Exit(DoQuery(ASQL));
 
   var LStarted := TSqlTrace.Start;
@@ -297,16 +486,24 @@ begin
   except
     on E: Exception do
     begin
-      TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
+      StatementFailed(ASQL, E.Message);
+      if TSqlTrace.Enabled then
+        TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
       raise;
     end;
   end;
-  TSqlTrace.Done(ASQL, LStarted, Result);
+  if (Result = nil) or Result.Success then
+    StatementDone(ASQL)
+  else
+    StatementFailed(ASQL, Result.ErrorMessage);
+  if TSqlTrace.Enabled then
+    TSqlTrace.Done(ASQL, LStarted, Result);
 end;
 
 function TBaseConnection.QueryInt(const ASQL: string): Int64;
 begin
-  if not TSqlTrace.Enabled then
+  CheckStatement(ASQL);
+  if not TSqlTrace.Enabled and not FTxWatched then
     Exit(DoQueryInt(ASQL));
 
   var LStarted := TSqlTrace.Start;
@@ -315,16 +512,21 @@ begin
   except
     on E: Exception do
     begin
-      TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
+      StatementFailed(ASQL, E.Message);
+      if TSqlTrace.Enabled then
+        TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
       raise;
     end;
   end;
-  TSqlTrace.Done(ASQL, LStarted);
+  StatementDone(ASQL);
+  if TSqlTrace.Enabled then
+    TSqlTrace.Done(ASQL, LStarted);
 end;
 
 function TBaseConnection.QueryStr(const ASQL: string): string;
 begin
-  if not TSqlTrace.Enabled then
+  CheckStatement(ASQL);
+  if not TSqlTrace.Enabled and not FTxWatched then
     Exit(DoQueryStr(ASQL));
 
   var LStarted := TSqlTrace.Start;
@@ -333,16 +535,28 @@ begin
   except
     on E: Exception do
     begin
-      TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
+      StatementFailed(ASQL, E.Message);
+      if TSqlTrace.Enabled then
+        TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
       raise;
     end;
   end;
-  TSqlTrace.Done(ASQL, LStarted);
+  StatementDone(ASQL);
+  if TSqlTrace.Enabled then
+    TSqlTrace.Done(ASQL, LStarted);
 end;
 
 function TBaseConnection.QueryResult(const ASQL: string): TQueryResult;
 begin
-  if not TSqlTrace.Enabled then
+  var LRefusal := StatementRefusal(ASQL);
+  if LRefusal <> '' then
+  begin
+    Result := TQueryResult.Create;
+    Result.ErrorMessage := LRefusal;
+    Exit;
+  end;
+
+  if not TSqlTrace.Enabled and not FTxWatched then
     Exit(DoQueryResult(ASQL));
 
   var LStarted := TSqlTrace.Start;
@@ -351,11 +565,18 @@ begin
   except
     on E: Exception do
     begin
-      TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
+      StatementFailed(ASQL, E.Message);
+      if TSqlTrace.Enabled then
+        TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
       raise;
     end;
   end;
-  TSqlTrace.Done(ASQL, nil, LStarted, Result);
+  if (Result = nil) or Result.Success then
+    StatementDone(ASQL)
+  else
+    StatementFailed(ASQL, Result.ErrorMessage);
+  if TSqlTrace.Enabled then
+    TSqlTrace.Done(ASQL, nil, LStarted, Result);
 end;
 
 function TBaseConnection.QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
@@ -368,7 +589,15 @@ begin
     Exit;
   end;
 
-  if not TSqlTrace.Enabled then
+  var LRefusal := StatementRefusal(ASQL);
+  if LRefusal <> '' then
+  begin
+    Result := TQueryResult.Create;
+    Result.ErrorMessage := LRefusal;
+    Exit;
+  end;
+
+  if not TSqlTrace.Enabled and not FTxWatched then
     Exit(DoQueryResult(ASQL, AParams));
 
   var LStarted := TSqlTrace.Start;
@@ -377,16 +606,31 @@ begin
   except
     on E: Exception do
     begin
-      TSqlTrace.Failed(ASQL, AParams, LStarted, E.Message);
+      StatementFailed(ASQL, E.Message);
+      if TSqlTrace.Enabled then
+        TSqlTrace.Failed(ASQL, AParams, LStarted, E.Message);
       raise;
     end;
   end;
-  TSqlTrace.Done(ASQL, AParams, LStarted, Result);
+  if (Result = nil) or Result.Success then
+    StatementDone(ASQL)
+  else
+    StatementFailed(ASQL, Result.ErrorMessage);
+  if TSqlTrace.Enabled then
+    TSqlTrace.Done(ASQL, AParams, LStarted, Result);
 end;
 
 function TBaseConnection.QueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
 begin
-  if not TSqlTrace.Enabled then
+  var LRefusal := StatementRefusal(ASQL);
+  if LRefusal <> '' then
+  begin
+    Result := TQueryResult.Create;
+    Result.ErrorMessage := LRefusal;
+    Exit;
+  end;
+
+  if not TSqlTrace.Enabled and not FTxWatched then
     Exit(DoQueryResultPaged(ASQL, AMaxRows));
 
   var LStarted := TSqlTrace.Start;
@@ -395,11 +639,18 @@ begin
   except
     on E: Exception do
     begin
-      TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
+      StatementFailed(ASQL, E.Message);
+      if TSqlTrace.Enabled then
+        TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
       raise;
     end;
   end;
-  TSqlTrace.Done(ASQL, nil, LStarted, Result);
+  if (Result = nil) or Result.Success then
+    StatementDone(ASQL)
+  else
+    StatementFailed(ASQL, Result.ErrorMessage);
+  if TSqlTrace.Enabled then
+    TSqlTrace.Done(ASQL, nil, LStarted, Result);
 end;
 
 function TBaseConnection.ExecuteBound(const ASQL: string; var AParams: TArray<TParamValue>): Int64;
@@ -408,7 +659,8 @@ begin
   if Refusal <> '' then
     raise EDatabaseError.Create(Refusal);
 
-  if not TSqlTrace.Enabled then
+  CheckStatement(ASQL);
+  if not TSqlTrace.Enabled and not FTxWatched then
     Exit(DoExecuteBound(ASQL, AParams));
 
   var LStarted := TSqlTrace.Start;
@@ -417,11 +669,15 @@ begin
   except
     on E: Exception do
     begin
-      TSqlTrace.Failed(ASQL, AParams, LStarted, E.Message);
+      StatementFailed(ASQL, E.Message);
+      if TSqlTrace.Enabled then
+        TSqlTrace.Failed(ASQL, AParams, LStarted, E.Message);
       raise;
     end;
   end;
-  TSqlTrace.Done(ASQL, AParams, LStarted, Result);
+  StatementDone(ASQL);
+  if TSqlTrace.Enabled then
+    TSqlTrace.Done(ASQL, AParams, LStarted, Result);
 end;
 
 function TBaseConnection.DoExecuteBound(const ASQL: string; var AParams: TArray<TParamValue>): Int64;
@@ -470,13 +726,17 @@ end;
 
 procedure TBaseConnection.BeginTransaction;
 begin
+  ForgetTransaction;
   ExecuteTraced(BeginTransactionSQL);
   Inc(FTxDepth);
+  WatchTransaction;
 end;
 
 procedure TBaseConnection.Commit;
 begin
+  CheckCommit;
   ExecuteTraced('COMMIT');
+  ForgetTransaction;
   if FTxDepth > 0 then
   begin
     Dec(FTxDepth);
@@ -486,23 +746,28 @@ end;
 
 procedure TBaseConnection.Rollback;
 begin
-  ExecuteTraced('ROLLBACK');
+  if not RollbackIsDone then
+    ExecuteTraced('ROLLBACK');
+  ForgetTransaction;
   if FTxDepth > 0 then
     Dec(FTxDepth);
 end;
 
 procedure TBaseConnection.BeginSavepoint(const AName: string);
 begin
+  CheckStatement('SAVEPOINT');
   ExecuteTraced('SAVEPOINT ' + TConnectionCommon.QuoteSavepointName(AName));
 end;
 
 procedure TBaseConnection.ReleaseSavepoint(const AName: string);
 begin
+  CheckStatement('RELEASE SAVEPOINT');
   ExecuteTraced('RELEASE SAVEPOINT ' + TConnectionCommon.QuoteSavepointName(AName));
 end;
 
 procedure TBaseConnection.RollbackToSavepoint(const AName: string);
 begin
+  CheckStatement('ROLLBACK TO SAVEPOINT');
   ExecuteTraced('ROLLBACK TO SAVEPOINT ' + TConnectionCommon.QuoteSavepointName(AName));
 end;
 
@@ -564,6 +829,7 @@ begin
 
   { 안전 reset — 추적이 어긋났을 가능성에 대비 }
   FTxDepth := 0;
+  ForgetTransaction;
 end;
 
 function TBaseConnection.Ping: Boolean;

@@ -1,0 +1,958 @@
+program DbCommitTest;
+
+{ A Commit that does not raise has saved the whole transaction. A server may roll all of it back when one statement
+  fails (PostgreSQL always, SQL Server on a failed conversion or a deadlock, MySQL on a deadlock, SQLite on a full
+  disk); a program that ignores the failure must learn it at the Commit, and nothing it runs in between may be saved
+  on its own. No database is needed: SQLite runs in memory, the others against the stand-in servers of
+  TransactionServers. SQL Server's part needs Microsoft's ODBC driver on the machine and is skipped without one.
+  Prints one "ok ..." or "FAIL ..." line per check. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  Data.DB,
+  Data.Sql.Provider,
+  Data.Sql.QueryResult,
+  Data.Sql.Components,
+  Data.Sql.Odbc.Drivers,
+  Data.Excel.Xlsx.Api,
+  Data.Excel.Analyzer,
+  Data.Excel.SchemaInferrer,
+  Data.Excel.ImportRunner,
+  Data.Excel.LinkRegistry,
+  Data.Excel.LinkRunner,
+  TransactionServers;
+{$ENDREGION}
+
+var
+  Failures: Integer = 0;
+
+procedure Check(ACondition: Boolean; const AName: string; const ADetail: string = '');
+begin
+  if ACondition then
+    WriteLn('ok ', AName)
+  else
+  begin
+    WriteLn('FAIL ', AName, if ADetail <> '' then ' (' + ADetail + ')' else '');
+    Inc(Failures);
+  end;
+end;
+
+function Connect(ADriver: TDatabaseDriver; const AAddress: string): TDatabase;
+begin
+  Result := TDatabase.Create(nil);
+  Result.Driver := ADriver;
+  Result.URI := AAddress;
+  Result.Pooling.Enabled := False;
+  Result.Connected := True;
+end;
+
+{ runs a statement and gives back its error, or '' }
+function Run(ADatabase: TDatabase; const ASql: string): string;
+begin
+  Result := '';
+  try
+    ADatabase.Connection.Execute(ASql);
+  except
+    on E: Exception do
+      Result := E.Message;
+  end;
+end;
+
+{ the same through a query with a parameter }
+function RunQuery(ADatabase: TDatabase; const ASql: string): string;
+begin
+  Result := '';
+  var Query := TQuery.Create(nil);
+  try
+    Query.Database := ADatabase;
+    Query.SQL.Text := ASql;
+    if Query.Params.Count > 0 then
+      Query.Params[0].AsInteger := 1;
+    try
+      Query.ExecSQL;
+    except
+      on E: Exception do
+        Result := E.Message;
+    end;
+  finally
+    Query.Free;
+  end;
+end;
+
+function Perform(ADatabase: TDatabase; const ASql: string; AWithQuery: Boolean): string;
+begin
+  Result := if AWithQuery then RunQuery(ADatabase, ASql) else Run(ADatabase, ASql);
+end;
+
+{ the shape most programs have: whatever fails, roll back if there is a transaction, and let the error out }
+function CommitAsProgramsDo(ADatabase: TDatabase): string;
+begin
+  Result := '';
+  try
+    try
+      ADatabase.Commit;
+    except
+      if ADatabase.InTransaction then
+        ADatabase.Rollback;
+      raise;
+    end;
+  except
+    on E: Exception do
+      Result := E.Message;
+  end;
+end;
+
+{ and without the question }
+function RollbackError(ADatabase: TDatabase): string;
+begin
+  Result := '';
+  try
+    ADatabase.Rollback;
+  except
+    on E: Exception do
+      Result := E.Message;
+  end;
+end;
+
+{ after an error the connection takes a new transaction, and saves all of it }
+procedure CheckNewTransaction(AServer: TTransactionServer; ADatabase: TDatabase; const AName: string);
+begin
+  AServer.Forget;
+  ADatabase.StartTransaction;
+  Run(ADatabase, 'insert n1');
+  Run(ADatabase, 'insert n2');
+  var Error := CommitAsProgramsDo(ADatabase);
+  Check((Error = '') and (AServer.Saved = 'insert n1, insert n2'), AName + ': the next transaction is saved whole',
+    Error + ' / ' + AServer.Saved);
+end;
+
+{ a failure that ends the transaction: ignored, with a statement after it, then Commit }
+procedure CheckLost(AServer: TTransactionServer; ADatabase: TDatabase; const AName, AFailing, ACause: string);
+begin
+  for var WithQuery in [False, True] do
+  begin
+    var Name := AName + (if WithQuery then ' (query)' else '');
+    AServer.Forget;
+    ADatabase.StartTransaction;
+    var First := Perform(ADatabase, 'update a', WithQuery);
+    var Failed := Perform(ADatabase, AFailing, WithQuery);
+    Check((First = '') and Failed.Contains(ACause), Name + ': the failure is reported', First + ' / ' + Failed);
+    var After := Perform(ADatabase, 'insert b', WithQuery);
+    Check(After <> '', Name + ': the statement after it does not run');
+    var Error := CommitAsProgramsDo(ADatabase);
+    Check(Error.Contains(ACause), Name + ': Commit raises and tells the first error', Error);
+    Check(AServer.Saved = '', Name + ': nothing is saved', AServer.Saved + ' / ' + AServer.Seen);
+    Check(not ADatabase.InTransaction, Name + ': the database is out of the transaction');
+    Check(RollbackError(ADatabase) = '', Name + ': a Rollback after it is quiet');
+    CheckNewTransaction(AServer, ADatabase, Name);
+
+    { at once after the failure }
+    AServer.Forget;
+    ADatabase.StartTransaction;
+    Perform(ADatabase, 'update a', WithQuery);
+    Perform(ADatabase, AFailing, WithQuery);
+    Error := CommitAsProgramsDo(ADatabase);
+    Check(Error.Contains(ACause) and (AServer.Saved = ''), Name + ': so does a Commit right after the failure',
+      Error + ' / ' + AServer.Saved);
+
+    { the program rolls back, as it should }
+    AServer.Forget;
+    ADatabase.StartTransaction;
+    Perform(ADatabase, 'update a', WithQuery);
+    Perform(ADatabase, AFailing, WithQuery);
+    Check((RollbackError(ADatabase) = '') and not ADatabase.InTransaction and (AServer.Saved = ''),
+      Name + ': Rollback after the failure is quiet');
+    ADatabase.StartTransaction;
+    Perform(ADatabase, 'update a', WithQuery);
+    Perform(ADatabase, AFailing, WithQuery);
+    Perform(ADatabase, 'insert b', WithQuery);
+    Check((RollbackError(ADatabase) = '') and (AServer.Saved = ''), Name + ': and after a statement that was refused');
+    CheckNewTransaction(AServer, ADatabase, Name + ', rolled back');
+  end;
+end;
+
+{ a failure that ends the statement only }
+procedure CheckKept(AServer: TTransactionServer; ADatabase: TDatabase; const AName, AFailing: string);
+begin
+  AServer.Forget;
+  ADatabase.StartTransaction;
+  Run(ADatabase, 'update a');
+  var Failed := RunQuery(ADatabase, AFailing);
+  var After := Run(ADatabase, 'insert b');
+  var Error := CommitAsProgramsDo(ADatabase);
+  Check((Failed <> '') and (After = '') and (Error = '') and (AServer.Saved = 'update a, insert b'),
+    AName + ': only the failed statement is missing', After + ' / ' + Error + ' / ' + AServer.Saved);
+end;
+
+procedure CheckPlain(AServer: TTransactionServer; ADatabase: TDatabase; const AName: string);
+begin
+  AServer.Forget;
+  ADatabase.StartTransaction;
+  Run(ADatabase, 'update a');
+  RunQuery(ADatabase, 'insert b');
+  Run(ADatabase, 'create c');
+  var Error := CommitAsProgramsDo(ADatabase);
+  Check((Error = '') and (AServer.Saved = 'update a, insert b, create c'), AName + ': a transaction without a failure',
+    Error + ' / ' + AServer.Saved);
+  Check(AServer.Count('SELECT') = 0, AName + ': nothing is asked for it',
+    AServer.Seen);
+end;
+
+{ the connection goes away inside the transaction }
+procedure CheckGone(AServer: TTransactionServer; ADatabase: TDatabase; const AName: string);
+begin
+  AServer.Forget;
+  ADatabase.StartTransaction;
+  Run(ADatabase, 'update a');
+  Check(Run(ADatabase, 'update die') <> '', AName + ': a connection that is lost is an error');
+  var Error := CommitAsProgramsDo(ADatabase);
+  Check((Error <> '') and (AServer.Saved = '') and not ADatabase.InTransaction, AName + ': its Commit raises', Error);
+  Check(RollbackError(ADatabase) = '', AName + ': and a Rollback after it is quiet');
+
+  ADatabase.Connected := False;
+  ADatabase.Connected := True;
+  ADatabase.StartTransaction;
+  Run(ADatabase, 'update a');
+  Run(ADatabase, 'update die');
+  Error := RollbackError(ADatabase);
+  Check(Error = '', AName + ': so is the Rollback of a connection that is lost', Error);
+  ADatabase.Connected := False;
+  ADatabase.Connected := True;
+end;
+
+{ a pooled connection given back inside a transaction, which the program may have begun with a statement of its own }
+procedure CheckPooled(AServer: TTransactionServer; ADriver: TDatabaseDriver; const AAddress, AName: string);
+begin
+  for var OwnStatement in [False, True] do
+  begin
+    AServer.Forget;
+    var Database := TDatabase.Create(nil);
+    try
+      Database.Driver := ADriver;
+      Database.URI := AAddress;
+      Database.Connected := True;
+      if OwnStatement then
+        Run(Database, 'START TRANSACTION')
+      else
+        Database.Connection.BeginTransaction;
+      Run(Database, 'update a');
+      Database.Connected := False;
+      Check((AServer.Count('ROLLBACK') = 1) and (AServer.Saved = ''), AName + ': a connection goes back to the pool out of its transaction' +
+        (if OwnStatement then ' (begun by a statement)' else ''), AServer.Seen);
+    finally
+      Database.Free;
+    end;
+  end;
+end;
+
+{ a query of one table inside a transaction: the hidden column that finds a row again is not there in a view }
+procedure CheckView(AServer: TTransactionServer; ADatabase: TDatabase; const AName: string);
+begin
+  AServer.Forget;
+  ADatabase.StartTransaction;
+  Run(ADatabase, 'insert a');
+  var Answer := ADatabase.Connection.QueryResult('select x from some_view');
+  try
+    Check(Answer.Success, AName + ': a view is read in a transaction', Answer.ErrorMessage);
+  finally
+    Answer.Free;
+  end;
+  Run(ADatabase, 'insert b');
+  var Error := CommitAsProgramsDo(ADatabase);
+  Check((Error = '') and (AServer.Saved = 'insert a, insert b'), AName + ': and what stands around it is saved',
+    Error + ' / ' + AServer.Saved);
+end;
+
+function ExcelLink(const AFile: string; APolicy: TExcelLinkPolicy): TExcelLink;
+begin
+  Result := Default(TExcelLink);
+  Result.ExcelPath := AFile;
+  Result.Policy := APolicy;
+  var Sheet := Default(TExcelLinkSheet);
+  Sheet.SheetName := 'Sheet1';
+  Sheet.TableName := 'goods';
+  Sheet.HeaderRow := 1;
+  var Column := Default(TExcelLinkColumn);
+  Column.DbColumn := 'name';
+  Sheet.Columns := [Column];
+  Result.Sheets := [Sheet];
+end;
+
+{ an Excel file with one column, "name" }
+function NewBook(const ANames: TArray<string>): string;
+begin
+  Result := ExtractFilePath(ParamStr(0)) + 'goods.xlsx';
+  DeleteFile(Result);
+  var Book := XLSX_Create(PChar(Result));
+  var Sheet := XLSX_OpenSheet(Book, 0);
+  XLSX_SetCellString(Sheet, 1, 1, 'name');
+  for var I := 0 to High(ANames) do
+    XLSX_SetCellString(Sheet, I + 2, 1, PChar(ANames[I]));
+  XLSX_Save(Book);
+  XLSX_Close(Book);
+end;
+
+{ a file as a new table, with a foreign key to a table the server does not know }
+function ImportTable(ADatabase: TDatabase; const ANames: TArray<string>): TExcelImportResult;
+begin
+  var Plan := Default(TImportPlan);
+  Plan.SourceWorkbook.FilePath := NewBook(ANames);
+  var Table := Default(TInferredTable);
+  Table.Name := 'goods';
+  Table.HeaderRow := 1;
+  Table.RowCount := Length(ANames);
+  var Column := Default(TInferredColumn);
+  Column.Name := 'name';
+  Column.DbType := 'TEXT';
+  Column.ForeignKey.Enabled := True;
+  Column.ForeignKey.Table := 'broken_table';
+  Column.ForeignKey.Column := 'name';
+  Table.Columns := [Column];
+  Plan.Tables := [Table];
+  Result := TExcelImportRunner.Run(ADatabase.Lease.Provider, Plan, nil);
+  DeleteFile(Plan.SourceWorkbook.FilePath);
+end;
+
+function ImportRows(ADatabase: TDatabase; const ANames: TArray<string>; APolicy: TExcelLinkPolicy;
+  AStreaming: Boolean): TExcelLinkResult;
+begin
+  var Provider := ADatabase.Lease.Provider;
+  if not AStreaming then
+  begin
+    var Data: TArray<TArray<string>> := nil;
+    for var Name in ANames do
+      Data := Data + [TArray<string>.Create(Name)];
+    var Link := ExcelLink('goods.xlsx', APolicy);
+    try
+      Result := TExcelLinkRunner.RunSheet(Provider, Link, Link.Sheets[0], Data);
+    except
+      on E: Exception do
+      begin
+        { the result is to tell the error }
+        Result := Default(TExcelLinkResult);
+        Result.RowsInserted := -1;
+        Result.ErrorMessage := 'raised: ' + E.Message;
+      end;
+    end;
+    Exit;
+  end;
+
+  var FileName := NewBook(ANames);
+  var Link := ExcelLink(FileName, APolicy);
+  Result := TExcelLinkRunner.RunSheetStreaming(Provider, Link, Link.Sheets[0], nil);
+  DeleteFile(FileName);
+end;
+
+{ the import of an Excel sheet leaves out the rows the server refuses and saves the rest; where one of them ends the
+  transaction, it says that nothing is saved }
+procedure CheckExcel(AServer: TTransactionServer; ADatabase: TDatabase; const AName: string; const AEnding: string);
+
+  { the rows of the sheet that are saved, one letter each }
+  function SavedNames: string;
+  begin
+    Result := '';
+    for var Name in ['a', 'b', 'c'] do
+      if AServer.Saved.Contains('''' + Name + '''') then
+        Result := Result + Name;
+  end;
+
+  function Told(const AResult: TExcelLinkResult): string;
+  begin
+    Result := Format('success %s, inserted %d, rejected %d, saved %s, "%s"', [BoolToStr(AResult.Success, True),
+      AResult.RowsInserted, AResult.RowsRejected, AServer.Saved, AResult.ErrorMessage]);
+  end;
+
+begin
+  for var Streaming in [False, True] do
+  begin
+    var Name := AName + ', Excel' + (if Streaming then ' (streaming)' else '');
+
+    AServer.Forget;
+    var Outcome := ImportRows(ADatabase, ['a', 'broken', 'b', 'c'], elpAppend, Streaming);
+    Check(Outcome.Success and (Outcome.RowsInserted = 3) and (Outcome.RowsRejected = 1) and (SavedNames = 'abc'),
+      Name + ': only the refused row is left out', Told(Outcome));
+    { a statement for the preparation, one each for BEGIN, COMMIT and the rows, one more for the row undone }
+    if AName = 'PostgreSQL' then
+      Check(AServer.Trips = 8, Name + ': a savepoint costs no round trip of its own', IntToStr(AServer.Trips));
+
+    AServer.Forget;
+    Outcome := ImportRows(ADatabase, ['broken', 'broken'], elpReplace, Streaming);
+    Check(not Outcome.Success and (Outcome.RowsInserted = 0) and (Outcome.ErrorMessage <> '') and
+      not AServer.Saved.Contains('DELETE') and not AServer.Saved.Contains('INSERT'), Name + ': a replacement without one good row leaves the table', Told(Outcome));
+    Check(not ADatabase.InTransaction, Name + ': and no transaction stays open');
+
+    if AEnding = '' then
+      Continue;
+    AServer.Forget;
+    Outcome := ImportRows(ADatabase, ['a', AEnding, 'b'], elpAppend, Streaming);
+    Check(not Outcome.Success and (Outcome.RowsInserted = 0) and (Outcome.ErrorMessage <> '') and (SavedNames = ''),
+      Name + ': a row that ends the transaction, and no row is said to be saved', Told(Outcome));
+    Check(not ADatabase.InTransaction, Name + ': and no transaction is left open');
+  end;
+end;
+
+{ a fraction for a whole-number column inside a transaction }
+function RunFraction(ADatabase: TDatabase; const ASql: string): string;
+begin
+  Result := '';
+  var Query := TQuery.Create(nil);
+  try
+    Query.Database := ADatabase;
+    Query.SQL.Text := ASql;
+    Query.Params[0].AsFloat := 0.5;
+    try
+      Query.ExecSQL;
+    except
+      on E: Exception do
+        Result := E.Message;
+    end;
+  finally
+    Query.Free;
+  end;
+end;
+
+procedure CheckPostgres;
+begin
+  var Server := TTransactionServer.Create(TPostgresSession);
+  try
+    var Database := Connect(dbPostgreSQL, Format('postgresql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]));
+    try
+      CheckPlain(Server, Database, 'PostgreSQL');
+      CheckLost(Server, Database, 'PostgreSQL', 'update broken', 'invalid input syntax');
+
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'update a');
+      Database.Connection.BeginSavepoint('s1');
+      Run(Database, 'update broken');
+      Run(Database, 'insert x');
+      Database.Connection.RollbackToSavepoint('s1');
+      Run(Database, 'insert b');
+      var Error := CommitAsProgramsDo(Database);
+      Check((Error = '') and (Server.Saved = 'update a, insert b'), 'PostgreSQL: back to a savepoint, on, and Commit',
+        Error + ' / ' + Server.Saved);
+
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'update a');
+      Database.Connection.BeginSavepoint('s1');
+      Run(Database, 'update broken');
+      RunQuery(Database, 'rollback to savepoint s1');
+      Error := CommitAsProgramsDo(Database);
+      Check((Error = '') and (Server.Saved = 'update a'), 'PostgreSQL: the same with a statement of its own',
+        Error + ' / ' + Server.Saved);
+
+      { a table made after the failure: the server refuses it, and nothing is saved }
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'update a');
+      Run(Database, 'update broken');
+      Check(Run(Database, 'create c') <> '', 'PostgreSQL: a create after the failure is refused');
+      Error := CommitAsProgramsDo(Database);
+      Check(Error.Contains('invalid input syntax') and (Server.Saved = ''), 'PostgreSQL: and the Commit raises', Error);
+
+      { BEGIN and COMMIT as statements }
+      Server.Forget;
+      Run(Database, 'BEGIN');
+      Run(Database, 'update a');
+      Run(Database, 'update broken');
+      Error := Run(Database, 'COMMIT');
+      Check(Error.Contains('invalid input syntax') and (Server.Saved = ''), 'PostgreSQL: a COMMIT sent as a statement raises too',
+        Error);
+      CheckNewTransaction(Server, Database, 'PostgreSQL: COMMIT as a statement');
+
+      { the native side tells the outcome of the first statement only }
+      Server.Forget;
+      Database.StartTransaction;
+      RunQuery(Database, 'update a; update broken');
+      Error := CommitAsProgramsDo(Database);
+      Check(Error.Contains('invalid input syntax') and (Server.Saved = ''), 'PostgreSQL: a later statement of one text fails', Error);
+
+      { the driver asks for the types of the parameters behind a savepoint of its own: the program's stands }
+      for var Asking in ['update t set q = :p', 'update untyped set q = :p'] do
+      begin
+        Server.Forget;
+        Database.StartTransaction;
+        Run(Database, 'update a');
+        Database.Connection.BeginSavepoint('s1');
+        Run(Database, 'insert x');
+        RunFraction(Database, Asking);
+        Check(Server.Count('(asked)') = 1, 'PostgreSQL: the types are asked for: ' + Asking, Server.Seen);
+        Run(Database, 'insert y');
+        Database.Connection.RollbackToSavepoint('s1');
+        Run(Database, 'insert b');
+        Error := CommitAsProgramsDo(Database);
+        Check((Error = '') and (Server.Saved = 'update a, insert b'), 'PostgreSQL: and an outer savepoint stands: ' + Asking,
+          Error + ' / ' + Server.Saved);
+      end;
+
+      CheckView(Server, Database, 'PostgreSQL');
+      Database.StartTransaction;
+      var Photo := Database.Connection.QueryResult('select photo from t');
+      try
+        Check((Photo.BlobList.Count = 1) and (Photo.BlobList[0].Size > 5 * 1024 * 1024) and
+          (Length(Photo.BlobList[0].Data) = Photo.BlobList[0].Size),
+          'PostgreSQL: a large value read in a transaction is there whole', Photo.ErrorMessage);
+      finally
+        Photo.Free;
+      end;
+      Database.Rollback;
+
+      CheckExcel(Server, Database, 'PostgreSQL', '');
+      Server.Forget;
+      var Table := ImportTable(Database, ['a', 'b']);
+      Check(Table.Success and (Table.RowsInserted = 2) and Server.Saved.Contains('CREATE TABLE') and Server.Saved.Contains('INSERT'),
+        'PostgreSQL, Excel as a table: a foreign key that fails leaves the table and its rows', Table.Error + ' / ' + Server.Saved);
+      Server.Forget;
+      Table := ImportTable(Database, ['a', 'broken']);
+      Check(not Table.Success and (Table.TablesCreated = 0) and (Table.RowsInserted = 0) and (Table.Error <> '') and
+        (Server.Saved = ''), 'PostgreSQL, Excel as a table: a failed row, and nothing is said to be saved',
+        IntToStr(Table.TablesCreated) + ' / ' + Table.Error + ' / ' + Server.Saved);
+      CheckGone(Server, Database, 'PostgreSQL');
+    finally
+      Database.Free;
+    end;
+
+    CheckPooled(Server, dbPostgreSQL, Format('postgresql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]),
+      'PostgreSQL');
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure CheckMySql;
+begin
+  var Server := TTransactionServer.Create(TMySqlSession);
+  try
+    var Database := Connect(dbMySQL, Format('mysql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]));
+    try
+      CheckPlain(Server, Database, 'MySQL');
+      CheckKept(Server, Database, 'MySQL', 'update broken');
+      CheckLost(Server, Database, 'MySQL', 'update deadlock', 'Deadlock found');
+      CheckKept(Server, Database, 'MySQL: a lock waited for too long', 'update lockwait');
+      Server.RollbackOnTimeout := True;
+      CheckLost(Server, Database, 'MySQL, innodb_rollback_on_timeout', 'update lockwait', 'Lock wait timeout');
+      Server.RollbackOnTimeout := False;
+
+      { a statement about tables commits by itself }
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'update a');
+      Run(Database, 'update broken');
+      Check(Run(Database, 'create c') = '', 'MySQL: a create after an ignored failure runs');
+      var Error := CommitAsProgramsDo(Database);
+      Check((Error = '') and (Server.Saved = 'update a, create c'), 'MySQL: and the Commit is no error',
+        Error + ' / ' + Server.Saved);
+
+      { what it saved is saved: a deadlock after it loses its own statement, and Commit does not say otherwise }
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'update a');
+      Run(Database, 'create c');
+      Run(Database, 'insert b');
+      Run(Database, 'update deadlock');
+      Error := CommitAsProgramsDo(Database);
+      Check((Error = '') and (Server.Saved = 'update a, create c, insert b'), 'MySQL: a deadlock behind a create',
+        Error + ' / ' + Server.Saved);
+
+      { a create that fails has committed as well }
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'update a');
+      Run(Database, 'create broken');
+      Run(Database, 'update deadlock');
+      Error := CommitAsProgramsDo(Database);
+      Check((Error = '') and (Server.Saved = 'update a'), 'MySQL: a deadlock behind a create that failed',
+        Error + ' / ' + Server.Saved);
+
+      { a create behind the deadlock }
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'update a');
+      Run(Database, 'update deadlock');
+      Check(Run(Database, 'create c') <> '', 'MySQL: a create behind a deadlock is refused');
+      Error := CommitAsProgramsDo(Database);
+      Check(Error.Contains('Deadlock') and (Server.Saved = ''), 'MySQL: and the Commit raises', Error + ' / ' + Server.Saved);
+
+      { ROLLBACK as a statement ends the lost transaction }
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'update deadlock');
+      Check(Run(Database, 'ROLLBACK') = '', 'MySQL: ROLLBACK sent as a statement is let through');
+      Database.Rollback;
+
+      CheckExcel(Server, Database, 'MySQL', 'deadlock');
+      CheckGone(Server, Database, 'MySQL');
+    finally
+      Database.Free;
+    end;
+
+    CheckPooled(Server, dbMySQL, Format('mysql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]), 'MySQL');
+  finally
+    Server.Free;
+  end;
+end;
+
+const
+  { the word both messages have when the outcome is not known, in Korean }
+  Uncertain = '확인할 수 없습니다';
+
+{ a connection of SQL Server that goes back to its pool and is lent again: nothing of the one before is left }
+procedure CheckLentAgain(AServer: TTransactionServer; const AName, ADialect, AAddress: string);
+const
+  Clean = '(session: read committed, xact_abort off, language "%s", trancount 0)';
+begin
+  for var WithInit in [False, True] do
+  begin
+    var Name := AName + (if WithInit then ', lent again with InitSQL' else ', lent again');
+    var Pool := TDbPool.Create(nil);
+    try
+      Pool.URI := AAddress;
+      Pool.Dialect := ADialect;
+      Pool.MaxTotal := if WithInit then 2 else 1;
+      if WithInit then
+        Pool.InitSQL.Text := 'set language korean';
+
+      { a tidy one before }
+      var Lease := Pool.Acquire;
+      Lease.Connection.Execute('insert a');
+      Lease := nil;
+      AServer.Forget;
+      Lease := Pool.Acquire;
+      Lease.Connection.Execute('insert b');
+      var Expected := if WithInit then 2 else 1;
+      Check((AServer.Trips = Expected) and (AServer.Count('(renewed)') = 1) and (AServer.Saved = 'insert b'),
+        Format('%s: the renewal goes with the next request (%d in all)', [Name, Expected]), IntToStr(AServer.Trips) + ' / ' + AServer.Seen);
+
+      { a transaction begun by a text is rolled back at once }
+      Lease.Connection.Execute('BEGIN TRANSACTION');
+      Lease.Connection.Execute('insert lost');
+      AServer.Forget;
+      Lease := nil;
+      Check((AServer.Count('ROLLBACK') = 1) and (AServer.Saved = ''), Name + ': a BEGIN TRANSACTION left open does not wait in the pool',
+        AServer.Seen);
+
+      { settings, and a transaction a procedure has left open }
+      Lease := Pool.Acquire;
+      Lease.Connection.Execute('set transaction isolation level serializable');
+      Lease.Connection.Execute('set xact_abort on');
+      Lease.Connection.Execute('set language french');
+      try
+        Lease.Connection.Execute('exec leavesopen');
+      except
+        { it says that a BEGIN is too many }
+      end;
+      Lease.Connection.Execute('insert lost');
+      Lease := nil;
+      AServer.Forget;
+      Lease := Pool.Acquire;
+      Check(AServer.Trips = Expected, Name + ': a changed isolation level costs a request', IntToStr(AServer.Trips) + ' / ' + AServer.Seen);
+      Lease.Connection.Execute('insert b');
+      Lease.Connection.Execute('print session');
+      Check(AServer.Seen.Contains(Format(Clean, [if WithInit then 'korean' else ''])), Name + ': the session is as after the login', AServer.Seen);
+      Lease.Connection.BeginTransaction;
+      Lease.Connection.Execute('insert c');
+      Lease.Connection.Commit;
+      Check(AServer.Saved = 'insert b, insert c', Name + ': only the work of the new one is saved', AServer.Saved);
+
+      Lease := nil;
+      AServer.Forget;
+      Lease := Pool.Acquire;
+      Lease.Connection.Execute('insert d');
+      Check(AServer.Trips = Expected, Name + ': the next one pays nothing for it', IntToStr(AServer.Trips) + ' / ' + AServer.Seen);
+
+      { a connection that is gone by then is replaced where a request finds it out }
+      if WithInit then
+      begin
+        try
+          Lease.Connection.Execute('set language die');
+        except
+          { the stand-in has closed the connection }
+        end;
+        Lease := nil;
+        Lease := Pool.Acquire;
+        AServer.Forget;
+        Lease.Connection.Execute('insert e');
+        Check(AServer.Saved = 'insert e', Name + ': a lost connection is replaced', AServer.Seen);
+      end;
+      Lease := nil;
+    finally
+      Pool.Free;
+    end;
+  end;
+end;
+
+procedure CheckSqlServer(ADriver: TDatabaseDriver; const AName, AAddress: string);
+begin
+  var Server := TTransactionServer.Create(TSqlServerSession);
+  try
+    var Database := Connect(ADriver, Format(AAddress, [Server.Port]));
+    try
+      CheckPlain(Server, Database, AName);
+      CheckKept(Server, Database, AName, 'update broken');
+      CheckLost(Server, Database, AName, 'update conversion', 'Conversion failed');
+      CheckLost(Server, Database, AName + ', deadlock', 'update deadlock', 'deadlock victim');
+      CheckLost(Server, Database, AName + ', cannot be committed', 'update doomed', 'cannot be committed');
+      CheckLost(Server, Database, AName + ', with a parameter', 'update conversion :p', 'Conversion failed');
+      Server.AbortsOnError := True;
+      CheckLost(Server, Database, AName + ', XACT_ABORT ON', 'update broken', 'Conversion failed');
+      Server.AbortsOnError := False;
+
+      { a statement with a parameter that fails is run once }
+      Server.Forget;
+      Database.StartTransaction;
+      RunQuery(Database, 'update conversion :p');
+      Database.Rollback;
+      Check((Server.Count('update conversion') = 1) and (Server.Count('columns asked') = 0),
+        AName + ': a failed statement with a parameter is run once, and no question goes before it', Server.Seen);
+
+      { nothing was changed before the failure: nothing is lost }
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'update conversion');
+      Run(Database, 'insert b');
+      var Error := CommitAsProgramsDo(Database);
+      Check((Error = '') and (Server.Saved = 'insert b'), AName + ': the first statement fails, the rest is saved',
+        Error + ' / ' + Server.Saved);
+
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'update a');
+      Run(Database, 'update broken');
+      Run(Database, 'create c');
+      Error := CommitAsProgramsDo(Database);
+      Check((Error = '') and (Server.Saved = 'update a, create c'), AName + ': a create after an ignored failure',
+        Error + ' / ' + Server.Saved);
+
+      { ROLLBACK and COMMIT sent as statements }
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'update a');
+      Run(Database, 'update conversion');
+      Check(Run(Database, 'ROLLBACK') = '', AName + ': ROLLBACK sent as a statement is let through');
+      Run(Database, 'insert b');
+      Error := CommitAsProgramsDo(Database);
+      Check((Error = '') and (Server.Saved = 'insert b'), AName + ': and what follows it is saved', Error + ' / ' + Server.Saved);
+
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'update a');
+      Run(Database, 'COMMIT');
+      Run(Database, 'insert b');
+      Database.Rollback;
+      Check(Server.Saved = 'update a', AName + ': COMMIT sent as a statement, then Rollback', Server.Saved);
+
+      { a later statement of one text fails }
+      Server.Forget;
+      Check(Run(Database, 'update a; update broken').Contains('PRIMARY KEY') and
+        RunQuery(Database, 'update a; update broken').Contains('PRIMARY KEY'),
+        AName + ': a later statement of one text fails, and it is told');
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'insert z');
+      RunQuery(Database, 'update a; update conversion');
+      var After := Run(Database, 'insert b');
+      Error := CommitAsProgramsDo(Database);
+      Check((After <> '') and Error.Contains('Conversion failed') and (Server.Saved = ''),
+        AName + ': it may end the transaction as well', Error + ' / ' + Server.Saved);
+
+      { what came before the failure in the same text is in the transaction, and is lost with it }
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'update a; update broken');
+      Run(Database, 'update conversion');
+      Run(Database, 'insert b');
+      Error := CommitAsProgramsDo(Database);
+      Check(Error.Contains('Conversion failed') and (Server.Saved = ''), AName + ': the part of a text that ran is not lost quietly',
+        Error + ' / ' + Server.Saved);
+
+      { a procedure that commits by itself and then fails: the message does not say that nothing is saved }
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'update a');
+      Run(Database, 'exec endsitself');
+      After := Run(Database, 'insert b');
+      Error := CommitAsProgramsDo(Database);
+      Check((After <> '') and Error.Contains('PRIMARY KEY') and (Server.Saved = 'update a'),
+        AName + ': a procedure ends the transaction and fails, and Commit raises', Error + ' / ' + Server.Saved);
+      Check(Error.Contains(Uncertain) and After.Contains(Uncertain), AName + ': and claims nothing about what is saved',
+        Error + ' / ' + After);
+      Check(RollbackError(Database) = '', AName + ': a Rollback after it is quiet');
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'update a');
+      Run(Database, 'update conversion');
+      Error := CommitAsProgramsDo(Database);
+      Check(not Error.Contains(Uncertain), AName + ': a plain statement is known to have saved nothing', Error);
+      CheckNewTransaction(Server, Database, AName + ', after a procedure');
+
+      { a procedure that leaves a BEGIN of its own open: a single COMMIT would save nothing }
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'update a');
+      Run(Database, 'exec leavesopen');
+      Error := CommitAsProgramsDo(Database);
+      Check((Error = '') and (Server.Saved = 'update a'), AName + ': a procedure leaves a transaction open, and Commit saves',
+        Error + ' / ' + Server.Saved);
+
+      { the question for the types of the parameters fails }
+      for var Mode in ['', ', XACT_ABORT ON', ', XACT_ABORT ON whatever the question says'] do
+      begin
+        var Name := AName + ', types not told' + Mode;
+        Server.AbortsOnError := Mode <> '';
+        { the last: the server does not keep to the OFF around the question, and what guards behind it must hold }
+        var Aborting := Mode.Contains('whatever');
+        Server.AbortsAnyway := Aborting;
+        Server.Forget;
+        Database.StartTransaction;
+        Run(Database, 'insert a');
+        var Asked := RunFraction(Database, 'update untyped set q = coalesce(:p, q)');
+        Check(Server.Count('types asked') = 1, Name + ': they are asked for', Server.Seen);
+        Error := CommitAsProgramsDo(Database);
+        if Aborting then
+          Check((Asked <> '') and Error.Contains('cannot be deduced') and (Server.Saved = ''),
+            Name + ': the transaction is gone, and nothing runs outside it', Error + ' / ' + Server.Saved)
+        else
+          Check((Asked = '') and (Error = '') and Server.Saved.StartsWith('insert a, update untyped'),
+            Name + ': the statement runs, and all is saved', Asked + ' / ' + Error + ' / ' + Server.Saved);
+
+        Server.Forget;
+        Database.StartTransaction;
+        Asked := RunFraction(Database, 'update untyped set r = coalesce(:p, r)');
+        Error := CommitAsProgramsDo(Database);
+        Check((Asked = '') and (Error = '') and Server.Saved.StartsWith('update untyped'),
+          Name + ': with nothing before it nothing is lost', Asked + ' / ' + Error + ' / ' + Server.Saved);
+
+        CheckView(Server, Database, AName + Mode);
+      end;
+      Server.AbortsAnyway := False;
+
+      { a literal, a comment and a name with a question mark in it do not count as parameters }
+      Server.Forget;
+      Database.StartTransaction;
+      Run(Database, 'insert a');
+      var Marked := RunFraction(Database, 'update untyped set q = coalesce(:p, q) /* ? */ where [a?] = ''it''''s ?'' -- ?');
+      var Marks := CommitAsProgramsDo(Database);
+      Check((Marked = '') and (Marks = '') and Server.Saved.StartsWith('insert a, update untyped') and
+        (Server.Count('types asked') = 1), AName + ': question marks that are no parameters', Marked + ' / ' + Marks + ' / ' + Server.Seen);
+      Server.AbortsOnError := False;
+
+      { a transaction begun by a text: no question for the columns goes before a statement in it }
+      Server.Forget;
+      Run(Database, 'BEGIN TRANSACTION');
+      RunQuery(Database, 'update a where k = :p');
+      Run(Database, 'COMMIT');
+      Check((Server.Count('columns asked') = 0) and Server.Saved.StartsWith('update a'),
+        AName + ': BEGIN TRANSACTION sent as a statement, and no question inside', Server.Seen);
+
+      if ADriver = dbSQLServer then
+      begin
+        CheckExcel(Server, Database, AName, 'conversion');
+
+        Server.Forget;
+        Database.StartTransaction;
+        Run(Database, 'update a');
+        Database.Connection.BeginSavepoint('s1');
+        Run(Database, 'update broken');
+        Run(Database, 'insert x');
+        Database.Connection.RollbackToSavepoint('s1');
+        Run(Database, 'insert b');
+        Error := CommitAsProgramsDo(Database);
+        Check((Error = '') and (Server.Saved = 'update a, insert b'), AName + ': back to a savepoint, on, and Commit',
+          Error + ' / ' + Server.Saved);
+      end;
+
+      CheckGone(Server, Database, AName);
+      CheckLentAgain(Server, AName, if ADriver = dbODBC then 'odbc' else 'mssql', Format(AAddress, [Server.Port]));
+    finally
+      Database.Free;
+    end;
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure CheckSqlite;
+
+  function Rows(ADatabase: TDatabase): Integer;
+  begin
+    Result := ADatabase.Connection.QueryInt('select count(*) from t');
+  end;
+
+begin
+  var Database := Connect(dbSQLite, ':memory:');
+  try
+    Run(Database, 'create table t(id integer primary key, q integer not null on conflict rollback)');
+
+    { a plain failure ends the statement only }
+    Database.StartTransaction;
+    Run(Database, 'insert into t values(1, 1)');
+    Check(Run(Database, 'insert into t values(1, 1)') <> '', 'SQLite: the failure is reported');
+    Run(Database, 'insert into t values(2, 2)');
+    Check((CommitAsProgramsDo(Database) = '') and (Rows(Database) = 2), 'SQLite: only the failed statement is missing');
+
+    { one that rolls the transaction back }
+    for var WithQuery in [False, True] do
+    begin
+      var Name := 'SQLite' + (if WithQuery then ' (query)' else '');
+      Database.StartTransaction;
+      Perform(Database, 'insert into t values(3, 3)', WithQuery);
+      Check(Perform(Database, 'insert into t values(4, null)', WithQuery) <> '', Name + ': a failure that ends the transaction');
+      Check(Perform(Database, 'insert into t values(5, 5)', WithQuery) <> '', Name + ': the statement after it does not run');
+      var Error := CommitAsProgramsDo(Database);
+      Check(Error.Contains('NOT NULL') and (Rows(Database) = 2), Name + ': Commit raises, tells the first error, and nothing is saved',
+        Error + ' / ' + IntToStr(Rows(Database)));
+      Check(RollbackError(Database) = '', Name + ': a Rollback after it is quiet');
+
+      Database.StartTransaction;
+      Perform(Database, 'insert into t values(3, 3)', WithQuery);
+      Perform(Database, 'insert into t values(4, null)', WithQuery);
+      Error := RollbackError(Database);
+      Check((Error = '') and (Rows(Database) = 2), Name + ': Rollback after the failure is quiet', Error);
+
+      Database.StartTransaction;
+      Run(Database, 'insert into t values(3, 3)');
+      Check((CommitAsProgramsDo(Database) = '') and (Rows(Database) = 3), Name + ': the next transaction is saved');
+      Run(Database, 'delete from t where id = 3');
+    end;
+
+    Database.StartTransaction;
+    Run(Database, 'insert into t values(6, 6)');
+    Database.Connection.BeginSavepoint('s1');
+    Run(Database, 'insert into t values(6, 6)');
+    Database.Connection.RollbackToSavepoint('s1');
+    Run(Database, 'create table u(id integer)');
+    Check((CommitAsProgramsDo(Database) = '') and (Rows(Database) = 3), 'SQLite: back to a savepoint, a create, and Commit');
+  finally
+    Database.Free;
+  end;
+end;
+
+begin
+  try
+    CheckSqlite;
+    CheckPostgres;
+    CheckMySql;
+    if not TOdbcDrivers.HasModernSqlServerDriver then
+      WriteLn('ok SQL Server: skipped, no ODBC driver for it on this machine')
+    else
+    begin
+      CheckSqlServer(dbSQLServer, 'SQL Server', 'mssql://tester:x@127.0.0.1:%d/standin');
+      CheckSqlServer(dbODBC, 'SQL Server through ODBC', 'odbc://tester:x@127.0.0.1:%d/standin?encrypt=no&driver=' +
+        TOdbcDrivers.SqlServerDriver.Replace(' ', '+'));
+    end;
+  except
+    on E: Exception do
+    begin
+      WriteLn('FAIL ', E.ClassName, ': ', E.Message);
+      Inc(Failures);
+    end;
+  end;
+  WriteLn('ok done');
+  if Failures > 0 then
+    Halt(1);
+end.

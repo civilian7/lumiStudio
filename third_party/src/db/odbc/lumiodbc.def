@@ -40,6 +40,8 @@ EXPORTS
     LumiOdbc_BindDouble
     LumiOdbc_BindDecimal
     LumiOdbc_IsSqlServer
+    LumiOdbc_SessionState
+    LumiOdbc_RenewSession
     LumiOdbc_DescribeParams
     LumiOdbc_BindText
     LumiOdbc_BindBlob

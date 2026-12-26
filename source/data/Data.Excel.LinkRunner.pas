@@ -35,6 +35,8 @@ type
   private
     class procedure EnsureCumulativeColumns(AProvider: IDatabaseProvider; const ATableName: string); static;
     class procedure EnsureQuarantineTable(AProvider: IDatabaseProvider; const ATableName: string); static;
+    { 실패를 삼키는 문장은 모두 이것으로 — 그 문장만 빠지고 앞뒤의 행은 남는다. }
+    class procedure ExecuteApart(AProvider: IDatabaseProvider; const ASQL: string; AInTransaction: Boolean); static;
     class function  QuoteIdent(AProvider: IDatabaseProvider; const AName: string): string; static;
     class function  QuoteText(AProvider: IDatabaseProvider; const AValue: string): string; static;
   public
@@ -77,6 +79,7 @@ uses
   System.DateUtils,
   System.Math,
   System.Log,
+  Data.Sql.Connection.Common,
   Data.Excel.Xlsx.Api,
   Data.Excel.Analyzer,
   Data.Excel.Validator,
@@ -396,6 +399,11 @@ begin
   end;
 end;
 
+class procedure TExcelLinkRunner.ExecuteApart(AProvider: IDatabaseProvider; const ASQL: string; AInTransaction: Boolean);
+begin
+  TConnectionCommon.ExecuteApart(AProvider.Connection, AProvider.Dialect, ASQL, AInTransaction);
+end;
+
 class function TExcelLinkRunner.RunSheet(AProvider: IDatabaseProvider;
   const ALink: TExcelLink;
   const ASheet: TExcelLinkSheet;
@@ -428,6 +436,14 @@ begin
       Exit;
     end;
 
+    { 주의: 준비(ALTER·CREATE)는 트랜잭션 앞이다. 여기서는 실패가 정상일 수 있는데 PostgreSQL 은 그 실패로 트랜잭션이
+      깨지고, MySQL·Oracle 은 CREATE 가 트랜잭션을 끝내 뒤의 DELETE 와 INSERT 가 되돌릴 수 없게 된다. }
+    LHasCumulative := ALink.CumulativeMode;
+    if LHasCumulative then
+      EnsureCumulativeColumns(AProvider, ASheet.TableName);
+
+    EnsureQuarantineTable(AProvider, ASheet.TableName);
+
     { 시트 단위로 트랜잭션 wrap — Replace 정책의 DELETE 와 후속 INSERT 가 한
       원자 단위. 중간 예외 시 ROLLBACK 으로 부분 적용 (DELETE 만 됐는데 INSERT
       실패) 방지. row 별 try/except 는 의도된 swallow (한 행 실패가 전체
@@ -439,16 +455,10 @@ begin
       { BeginTransaction 실패 — autocommit 모드로 진행 (이전 동작 유지). }
     end;
 
-    LHasCumulative := ALink.CumulativeMode;
     LImportedAt := FormatDateTime('yyyy-mm-dd hh:nn:ss', Now);
     LFileName := ExtractFileName(ALink.ExcelPath);
     LSourceFile := LFileName;
     LSourceTag := ALink.SourceTag;
-
-    if LHasCumulative then
-      EnsureCumulativeColumns(AProvider, ASheet.TableName);
-
-    EnsureQuarantineTable(AProvider, ASheet.TableName);
 
     { replace 정책 — 우선 TRUNCATE/DELETE }
     if ALink.Policy = elpReplace then
@@ -520,7 +530,7 @@ begin
                QuoteText(AProvider, LImportedAt), QuoteText(AProvider, LSourceFile),
                QuoteText(AProvider, LReasons.ToString), QuoteText(AProvider, LRowJson.ToString)]);
             try
-              AProvider.Connection.Execute(LSQL);
+              ExecuteApart(AProvider, LSQL, LInTransaction);
             except
               on E: Exception do
                 ODS(llError, '[ExcelLinkRunner] quarantine INSERT failed: %s', [E.Message]);
@@ -576,7 +586,7 @@ begin
         LValues.Append(')');
 
         try
-          AProvider.Connection.Execute(LValues.ToString);
+          ExecuteApart(AProvider, LValues.ToString, LInTransaction);
           Inc(Result.RowsInserted);
         except
           on E: Exception do
@@ -600,10 +610,21 @@ begin
       Exit;
     end;
 
+    { 주의: 커밋이 실패하면 한 행도 저장되지 않았다(행 하나가 트랜잭션 전체를 되돌리는 서버가 있다) — 넣은 행 수를 그대로
+      돌려주면 저장된 것으로 읽힌다. }
     if LInTransaction then
     begin
-      AProvider.Connection.Commit;
-      LInTransaction := False;
+      try
+        AProvider.Connection.Commit;
+        LInTransaction := False;
+      except
+        on E: Exception do
+        begin
+          Result.Success := False;
+          Result.RowsInserted := 0;
+          Result.ErrorMessage := E.Message;
+        end;
+      end;
     end;
   finally
     { fail-safe: 예외로 도달 — Rollback 자체 실패해도 connection 상태 보호 }
@@ -646,6 +667,7 @@ var
   LReasons: TStringBuilder;
   LValues: TStringBuilder;
   LBatchCount: Integer;
+  LCommitted: Integer;
   LCol: TExcelLinkColumn;
 begin
   Result := Default(TExcelLinkResult);
@@ -712,6 +734,7 @@ begin
 
     AProvider.Connection.BeginTransaction;
     LBatchCount := 0;
+    LCommitted := 0;
     try
       { 주의: 교체는 파일·시트를 다 확인한 뒤, 트랜잭션 안에서 비운다 — 먼저 비우면 엑셀 파일이 옮겨졌거나 시트 이름이
         바뀐 것만으로 표가 빈 채 "파일 없음"으로 끝났다. }
@@ -762,12 +785,12 @@ begin
           begin
             { 격리 }
             try
-              AProvider.Connection.Execute(Format(
+              ExecuteApart(AProvider, Format(
                 'INSERT INTO %s (_at, _source_file, _reason, _row_data) VALUES (%s, %s, %s, %s)',
                 [QuoteIdent(AProvider, '_quarantine_' + ASheet.TableName),
                  QuoteText(AProvider, LImportedAt), QuoteText(AProvider, LSourceFile),
                  QuoteText(AProvider, LReasons.ToString),
-                 QuoteText(AProvider, string.Join(#9, LRow))]));
+                 QuoteText(AProvider, string.Join(#9, LRow))]), True);
             except
               on E: Exception do
                 ODS(llError, '[ExcelLinkRunner] quarantine INSERT (raw row) failed: %s', [E.Message]);
@@ -814,7 +837,7 @@ begin
           LValues.Append(')');
 
           try
-            AProvider.Connection.Execute(LValues.ToString);
+            ExecuteApart(AProvider, LValues.ToString, True);
             Inc(Result.RowsInserted);
             Inc(LBatchCount);
           except
@@ -828,6 +851,7 @@ begin
         if LBatchCount >= CBatchSize then
         begin
           AProvider.Connection.Commit;
+          LCommitted := Result.RowsInserted;
           AProvider.Connection.BeginTransaction;
           LBatchCount := 0;
           if Assigned(AProgress) then
@@ -835,10 +859,17 @@ begin
         end;
       end;
 
+      { 주의: 교체인데 한 행도 못 넣었으면 되돌린다(아래 except) — 그대로 커밋하면 비운 표만 남는다. }
+      if (ALink.Policy = elpReplace) and (Result.RowsInserted = 0) and (Result.RowsRejected > 0) then
+        raise Exception.Create('Replace: no row could be inserted, the table is left as it was');
+
       AProvider.Connection.Commit;
+      LCommitted := Result.RowsInserted;
     except
       on E: Exception do
       begin
+        { 커밋한 묶음까지만 저장되었다 }
+        Result.RowsInserted := LCommitted;
         try
           AProvider.Connection.Rollback;
         except

@@ -73,6 +73,11 @@ type
     function  BeginTransactionSQL: string; override;
     { sqlite3_get_autocommit 으로 정확 추적(SQL 우회 BEGIN 도 잡음). }
     function  InTransaction: Boolean; override;
+    { SQLite rolls the whole transaction back on some errors (disk full, I/O, out of memory, an interrupt, ON CONFLICT
+      ROLLBACK), after which each statement would commit by itself. sqlite3_get_autocommit tells it at no cost. }
+    procedure StatementDone(const ASQL: string); override;
+    function  TransactionLost: Boolean; override;
+    function  RollbackIsDone: Boolean; override;
   public
     /// <summary>트랜잭션을 연다 — 같은 파일의 트랜잭션은 프로세스 안에서 차례로 들어간다.</summary>
     /// <remarks>
@@ -335,6 +340,31 @@ begin
 
   { sqlite3_get_autocommit: 1=autocommit ON(트랜잭션 외부), 0=tx 내부. }
   Result := LumiSqlite_IsAutoCommit(FDatabase.Handle) = 0;
+end;
+
+procedure TSQLiteConnection.StatementDone(const ASQL: string);
+begin
+  inherited;
+  { a COMMIT or ROLLBACK the program sent as SQL ends the transaction too, and loses nothing }
+  if FTxWatched then
+    FTxHeld := InTransaction;
+end;
+
+function TSQLiteConnection.TransactionLost: Boolean;
+begin
+  if FTxWatched and FTxHeld and not FTxLost and not InTransaction then
+  begin
+    FTxLost := True;
+    if (FTxError = '') and (FDatabase <> nil) and (FDatabase.Handle <> nil) then
+      FTxError := string(LumiSqlite_GetErrorMessage(FDatabase.Handle));
+  end;
+  Result := inherited;
+end;
+
+function TSQLiteConnection.RollbackIsDone: Boolean;
+begin
+  { ROLLBACK outside a transaction is an error of its own in SQLite, which would hide the one that ended it }
+  Result := inherited or TransactionLost;
 end;
 
 function TSQLiteConnection.GetFilePath: string;

@@ -131,7 +131,8 @@ type
 procedure TMssqlConnection.BeginSavepoint(const AName: string);
 begin
   { MSSQL: ANSI 'SAVEPOINT' 미지원 → 'SAVE TRANSACTION <name>'. }
-  DoDatabaseExecute('SAVE TRANSACTION ' + TConnectionCommon.QuoteSavepointName(AName));
+  CheckStatement('SAVE TRANSACTION');
+  ExecuteTraced('SAVE TRANSACTION ' + TConnectionCommon.QuoteSavepointName(AName));
 end;
 
 procedure TMssqlConnection.ReleaseSavepoint(const AName: string);
@@ -143,7 +144,8 @@ procedure TMssqlConnection.RollbackToSavepoint(const AName: string);
 begin
   { MSSQL: ANSI 'ROLLBACK TO SAVEPOINT' 미지원 → 'ROLLBACK TRANSACTION <name>'.
     savepoint 이후 변경만 취소하고 트랜잭션은 유지. }
-  DoDatabaseExecute('ROLLBACK TRANSACTION ' + TConnectionCommon.QuoteSavepointName(AName));
+  CheckStatement('ROLLBACK TRANSACTION TO');
+  ExecuteTraced('ROLLBACK TRANSACTION ' + TConnectionCommon.QuoteSavepointName(AName));
 end;
 {$ENDREGION}
 

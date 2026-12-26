@@ -109,6 +109,7 @@ LUMI_API int __stdcall LumiPgsql_Begin(HPgDB ADB);
 LUMI_API int __stdcall LumiPgsql_Commit(HPgDB ADB);
 LUMI_API int __stdcall LumiPgsql_Rollback(HPgDB ADB);
 LUMI_API int __stdcall LumiPgsql_IsAutoCommit(HPgDB ADB);
+LUMI_API int __stdcall LumiPgsql_TransactionStatus(HPgDB ADB);
 
 /* ---- Interrupt ---- */
 

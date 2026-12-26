@@ -56,6 +56,15 @@ type
     /// <exception cref="EDatabaseError">항상.</exception>
     class procedure QueryFailed(const AMessage, ASQL: string); static;
     /// <summary>
+    ///   실패해도 그 문장만 빠지고 트랜잭션의 나머지는 남게 실행한다. 실패를 삼키고 계속하는 코드에서 쓴다.
+    ///   PostgreSQL 은 문장 하나의 실패가 트랜잭션 전체를 깨므로 저장점을 같은 왕복에 실어 보낸다.
+    ///   나머지 서버는 실패한 문장만 스스로 빠진다(트랜잭션을 통째로 되돌린 경우는 Commit 이 예외로 알린다).
+    /// </summary>
+    /// <param name="AInTransaction">트랜잭션이 열려 있는지. False 면 그대로 실행한다.</param>
+    /// <exception cref="Exception">문장이 실패하면 그 문장의 오류.</exception>
+    class procedure ExecuteApart(const AConn: IDatabaseConnection; const ADialect: ISQLDialect; const ASQL: string;
+      AInTransaction: Boolean); static;
+    /// <summary>
     ///   SQL 본문이 DDL(스키마 변경) 인지 판정. 주석/문자열 리터럴 스킵 후
     ///   첫 토큰이 CREATE/DROP/ALTER/RENAME/TRUNCATE 면 True.
     /// </summary>
@@ -355,6 +364,28 @@ end;
 function QuoteSavepointName(const AName: string): string;
 begin
   Result := TConnectionCommon.QuoteSavepointName(AName);
+end;
+
+class procedure TConnectionCommon.ExecuteApart(const AConn: IDatabaseConnection; const ADialect: ISQLDialect;
+  const ASQL: string; AInTransaction: Boolean);
+begin
+  if not AInTransaction or not SameText(ADialect.DialectName, 'postgresql') then
+  begin
+    AConn.Execute(ASQL);
+    Exit;
+  end;
+
+  try
+    AConn.Execute('SAVEPOINT lumi_apart; ' + ASQL + '; RELEASE SAVEPOINT lumi_apart');
+  except
+    try
+      AConn.Execute('ROLLBACK TO SAVEPOINT lumi_apart; RELEASE SAVEPOINT lumi_apart');
+    except
+      { 의도적 무시 — 연결이 끊겼으면 여기서도 실패한다. 원래 오류를 알리고, 트랜잭션이 깨진 채면 Commit 이 예외를 낸다. }
+    end;
+
+    raise;
+  end;
 end;
 
 class function TConnectionCommon.IsDDLStatement(const ASQL: string): Boolean;

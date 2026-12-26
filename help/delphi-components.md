@@ -380,7 +380,7 @@ from a library's form gets an adapter on `TForm`, with the methods your forms ov
 | Delphi | lumi | | |
 |---|---|---|---|
 | TFDConnection | TDatabase | automatic | the connection: Driver, Server, DatabaseName, UserName |
-| TFDTransaction | Data.Sql.Components.TDatabase | by hand | TDatabase's transaction methods |
+| TFDTransaction | Data.Sql.Components.TDatabase | by hand | TDatabase's transaction methods; its Commit raises an error when a failed statement has made the server roll the transaction back |
 | TFDQuery | TQuery | automatic | the SQL is as it was: see its parameters |
 | TFDTable | TTable | automatic |  |
 | TFDStoredProc | Data.Sql.Components.TQuery | by hand | a TQuery with the statement that calls it |

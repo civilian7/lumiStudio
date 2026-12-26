@@ -243,7 +243,7 @@
     "TADOCommand": {"use": "Data.Sql.Components.TQuery", "report": "a TQuery with the statement that calls it"},
     "TFDScript": {"use": "Data.Sql.Components.TQuery", "report": "a TQuery with the statement that calls it"},
     "TFDUpdateSQL": {"use": "Data.Sql.Components.TQuery", "report": "the TQuery's own SQLInsert, SQLUpdate, SQLDelete"},
-    "TFDTransaction": {"use": "Data.Sql.Components.TDatabase", "report": "TDatabase's transaction methods"},
+    "TFDTransaction": {"use": "Data.Sql.Components.TDatabase", "report": "TDatabase's transaction methods; its Commit raises an error when a failed statement has made the server roll the transaction back"},
     "TDataSetProvider": {"report": "no provider: the data set edits its query itself"},
     "TSimpleDataSet": {"report": "no provider: the data set edits its query itself"},
     "TDCOMConnection": {"report": "no remote data module: REST (TRestDataSet)"},

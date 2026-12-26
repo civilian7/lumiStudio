@@ -166,6 +166,9 @@ function LumiMysql_Rollback(ADB: HMySQLDB): Integer; stdcall; external MySQLDll 
 /// <returns>트랜잭션 진행 중이거나 조회한 자동 커밋 설정이 꺼져 있으면 0을 반환한다. 설정이 켜져 있거나 조회에 실패하면 1을 반환한다.</returns>
 /// <remarks>주의: 작업 연결에서 SQL로 직접 바꾼 트랜잭션이나 자동 커밋 상태는 반영되지 않을 수 있다.</remarks>
 function LumiMysql_IsAutoCommit(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
+/// <summary>서버가 마지막 답에서 트랜잭션 안이라고 했으면 1. 서버에 다녀오지 않으며, 직접 보낸 START TRANSACTION 도 안다.</summary>
+/// <remarks>주의: 오류 답에는 상태가 없다 — 실패한 문장 뒤에는 그 앞의 상태다.</remarks>
+function LumiMysql_InTransaction(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
 
 { ---- Interrupt ---- }
 

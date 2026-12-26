@@ -86,11 +86,13 @@ type
     function  DoQueryStr(const ASQL: string): string; override;
     { MySQL 은 START TRANSACTION 으로 트랜잭션 시작. }
     function  BeginTransactionSQL: string; override;
-    { InTransaction 은 베이스(FTxDepth>0)를 그대로 사용한다. MySQL 의 START
-      TRANSACTION 은 세션 @@autocommit 을 0 으로 바꾸지 않으므로 LumiMysql_IsAutoCommit
-      은 트랜잭션 중에도 항상 1(autocommit)을 반환 → 과거 override 는 InTransaction
-      이 항상 False 가 되어 풀 반납 시 미커밋 트랜잭션이 누출됐다. 베이스는
-      BeginTransaction/Commit/Rollback 이 FTxDepth 를 정확히 증감하므로 신뢰 가능. }
+    { InTransaction 은 베이스(FTxDepth>0)에 서버의 상태(SERVER_STATUS_IN_TRANS)를 더한다. LumiMysql_IsAutoCommit 으로는
+      알 수 없다 — START TRANSACTION 이 세션의 @@autocommit 을 바꾸지 않아 트랜잭션 중에도 1 이다. }
+    { A deadlock rolls the whole transaction back, and what follows commits statement by statement }
+    function  InTransaction: Boolean; override;
+    procedure StatementFailed(const ASQL, AMessage: string); override;
+    procedure StatementDone(const ASQL: string); override;
+    function  TransactionLost: Boolean; override;
   public
     constructor Create(ADatabase: TMySQLDatabase; AOwnsDatabase: Boolean = False);
     destructor Destroy; override;
@@ -276,6 +278,78 @@ begin
   Result := 'START TRANSACTION';
 end;
 
+function TMySQLConnection.InTransaction: Boolean;
+begin
+  { the server's own word too: the program may have sent START TRANSACTION as a statement }
+  Result := inherited InTransaction or
+    ((FDatabase <> nil) and (FDatabase.Handle <> nil) and (LumiMysql_InTransaction(FDatabase.Handle) <> 0));
+end;
+
+{ Statements that commit the open transaction before they run, and so also when they fail: an error does not tell. }
+function CommitsByItself(const ASQL: string): Boolean;
+begin
+  var Words := LeadingWords(ASQL, 2);
+  if Words = nil then
+    Exit(False);
+  if (Length(Words) > 1) and (Words[1] = 'TEMPORARY') then
+    Exit(False);
+
+  Result := (Words[0] = 'CREATE') or (Words[0] = 'ALTER') or (Words[0] = 'DROP') or (Words[0] = 'RENAME') or
+    (Words[0] = 'TRUNCATE') or (Words[0] = 'GRANT') or (Words[0] = 'REVOKE') or (Words[0] = 'ANALYZE') or
+    (Words[0] = 'OPTIMIZE') or (Words[0] = 'REPAIR') or
+    ((Words[0] = 'LOCK') and (Length(Words) > 1) and Words[1].StartsWith('TABLE'));
+end;
+
+procedure TMySQLConnection.StatementFailed(const ASQL, AMessage: string);
+const
+  ParseError = 1064;
+  LockWaitTimeout = 1205;
+  LockTableFull = 1206;
+  Deadlock = 1213;
+begin
+  inherited;
+  if not FTxWatched or FTxLost or (FDatabase = nil) or (FDatabase.Handle = nil) then
+    Exit;
+
+  var LCode := LumiMysql_GetErrorCode(FDatabase.Handle);
+  if CommitsByItself(ASQL) and (LCode <> ParseError) then
+    FTxHeld := False;
+  { what was committed by such a statement is saved, and each later statement by itself: nothing to lose }
+  if not FTxHeld then
+    Exit;
+
+  if (LCode = Deadlock) or (LCode = LockTableFull) then
+    FTxLost := True
+  else
+  if LCode = LockWaitTimeout then
+    FTxDoubt := True;
+end;
+
+procedure TMySQLConnection.StatementDone(const ASQL: string);
+begin
+  inherited;
+  { False after a statement that commits by itself (CREATE TABLE): what follows is saved statement by statement }
+  if FTxWatched then
+    FTxHeld := LumiMysql_InTransaction(FDatabase.Handle) <> 0;
+end;
+
+function TMySQLConnection.TransactionLost: Boolean;
+begin
+  if FTxDoubt then
+  begin
+    { a lock that was waited for too long ends the statement only, unless the server is set to end the transaction }
+    FTxDoubt := False;
+    try
+      FTxLost := DoQueryInt('SELECT @@innodb_rollback_on_timeout') <> 0;
+    except
+      FTxLost := True;
+    end;
+    if not FTxLost then
+      FTxError := '';
+  end;
+  Result := inherited;
+end;
+
 function TMySQLConnection.GetFilePath: string;
 begin
   if FDatabase <> nil then
@@ -442,16 +516,21 @@ begin
     { 무음 실패 방지 — prepare 실패를 빈 결과와 구분 못 하므로 최소한 경고 로깅. }
     TLog.Instance.Warn(Format('QueryStr prepare 실패: %s (%s)',
       [string(LumiMysql_GetErrorMessage(FDatabase.Handle)), ASQL]), 'DB');
+    StatementFailed(ASQL, LumiMysql_GetErrorMessage(FDatabase.Handle));
     Exit;
   end;
 
   try
-    if LumiMysql_Step(LStmt) = LumiMysql_ROW then
+    var LStep := LumiMysql_Step(LStmt);
+    if LStep = LumiMysql_ROW then
     begin
       var LText := LumiMysql_ColumnText(LStmt, 0);
       if LText <> nil then
         Result := string(LText);
-    end;
+    end
+    else
+    if LStep <> LumiMysql_DONE then
+      StatementFailed(ASQL, LumiMysql_GetErrorMessage(FDatabase.Handle));
   finally
     LumiMysql_Finalize(LStmt);
   end;
@@ -497,6 +576,14 @@ begin
     begin
       if LFinalSQL <> ASQL then
       begin
+        { the failure may have ended the transaction: the statement must not run outside it }
+        StatementFailed(ASQL, LumiMysql_GetErrorMessage(FDatabase.Handle));
+        if FTxWatched and TransactionLost then
+        begin
+          Result.ErrorMessage := FTxError;
+          Exit;
+        end;
+
         LFinalSQL := ASQL;
         LSourceTable := '';
         LRC := LumiMysql_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
@@ -835,6 +922,7 @@ begin
     begin
       AResult.ErrorMessage := LumiMysql_GetErrorMessage(FDatabase.Handle);
       AResult.SqlState := string(LumiMysql_GetSqlState(FDatabase.Handle));
+      StatementFailed('', AResult.ErrorMessage);
       Break;
     end;
 

@@ -235,7 +235,6 @@ int __stdcall LumiPgsql_Open(const wchar_t* AURI, HPgDB* AOutDB)
     LDB->database = Utf8ToWide(LP.database.c_str());
     LDB->lastErrorCode = 0;
     LDB->lastAffectedRows = 0;
-    LDB->inTransaction = false;
 
     /* Primary connection (metadata) */
     LDB->primary = ConnectOne(LP.host.c_str(), LP.port,
@@ -518,7 +517,12 @@ static void CacheColumnMetadata(PgStmt* ASt, PGresult* ARes)
 static void ConsumeResults(PgDB* ADB, PGconn* AConn)
 {
     while (PGresult* LRes = PgGetResult(ADB, AConn))
+    {
+        /* a later statement of the same text failed: keep its error, a COMMIT that finds the transaction failed tells it */
+        if (PQresultStatus(LRes) == PGRES_FATAL_ERROR)
+            SetErrorFromResult(ADB, LRes);
         PQclear(LRes);
+    }
 }
 
 int __stdcall LumiPgsql_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStmt)
@@ -1092,38 +1096,35 @@ int __stdcall LumiPgsql_BindNull(HPgStmt AStmt, int AIdx)
 int __stdcall LumiPgsql_Begin(HPgDB ADB)
 {
     if (!ADB) return LumiPgsql_MISUSE;
-    auto* LDB = static_cast<PgDB*>(ADB);
-    int LRC = LumiPgsql_Execute(ADB, L"BEGIN");
-    if (LRC == LumiPgsql_OK)
-        LDB->inTransaction = true;
-    return LRC;
+    return LumiPgsql_Execute(ADB, L"BEGIN");
 }
 
 int __stdcall LumiPgsql_Commit(HPgDB ADB)
 {
     if (!ADB) return LumiPgsql_MISUSE;
-    auto* LDB = static_cast<PgDB*>(ADB);
-    int LRC = LumiPgsql_Execute(ADB, L"COMMIT");
-    if (LRC == LumiPgsql_OK)
-        LDB->inTransaction = false;
-    return LRC;
+    return LumiPgsql_Execute(ADB, L"COMMIT");
 }
 
 int __stdcall LumiPgsql_Rollback(HPgDB ADB)
 {
     if (!ADB) return LumiPgsql_MISUSE;
-    auto* LDB = static_cast<PgDB*>(ADB);
-    int LRC = LumiPgsql_Execute(ADB, L"ROLLBACK");
-    if (LRC == LumiPgsql_OK)
-        LDB->inTransaction = false;
-    return LRC;
+    return LumiPgsql_Execute(ADB, L"ROLLBACK");
 }
 
 int __stdcall LumiPgsql_IsAutoCommit(HPgDB ADB)
 {
-    if (!ADB) return 1;
+    int LStatus = LumiPgsql_TransactionStatus(ADB);
+    return (LStatus == PQTRANS_INTRANS || LStatus == PQTRANS_INERROR) ? 0 : 1;
+}
+
+/* What the server said with its last answer, however the transaction was begun: no round trip.
+   0 none, 1 a statement is still running, 2 open, 3 failed (a COMMIT would roll back), 4 unknown (no connection). */
+int __stdcall LumiPgsql_TransactionStatus(HPgDB ADB)
+{
+    if (!ADB) return PQTRANS_UNKNOWN;
     auto* LDB = static_cast<PgDB*>(ADB);
-    return LDB->inTransaction ? 0 : 1;
+    if (LDB->broken) return PQTRANS_UNKNOWN;
+    return PQtransactionStatus(LDB->worker);
 }
 
 /* ---- Interrupt ---- */
