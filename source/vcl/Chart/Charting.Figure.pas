@@ -546,8 +546,8 @@ type
     function AddScatterGL(const AX, AY: TArray<Double>; const AName: string = ''): TChartTrace;
     /// <summary>linesGL — 대용량 라인 번들. AX/AY 는 폴리라인들을 NaN 으로 구분한 평탄 배열.</summary>
     function AddLinesGL(const AX, AY: TArray<Double>; const AName: string = ''): TChartTrace;
-    /// <summary>graphGL — 대용량 네트워크(클러스터형). 데이터 불필요(내부 결정적 생성).</summary>
-    function AddGraphGL(const AName: string = ''): TChartTrace;
+    /// <summary>graphGL — 대용량 네트워크. ASources·ATargets 는 엣지마다 시작·끝 노드의 번호(0부터).</summary>
+    function AddGraphGL(const ASources, ATargets: TArray<Double>; const AName: string = ''): TChartTrace;
     /// <summary>map — 코로플레스 지도. AGeoJson=GeoJSON, ANames/AValues=피처 이름→값, AColorscale=색.</summary>
     function AddMap(const AGeoJson: string; const ANames: TArray<string> = nil;
       const AValues: TArray<Double> = nil; const AColorscale: string = 'Viridis'): TChartTrace;
@@ -1113,12 +1113,14 @@ begin
   FData.Add(Result);
 end;
 
-function TChartFigure.AddGraphGL(const AName: string): TChartTrace;
+function TChartFigure.AddGraphGL(const ASources, ATargets: TArray<Double>; const AName: string): TChartTrace;
 begin
   Result := TChartTrace.Create('graphgl');
+  Result.X := Copy(ASources);        // 엣지 시작 노드 인덱스
+  Result.Y := Copy(ATargets);        // 엣지 끝 노드 인덱스
   Result.Name := AName;
   FData.Add(Result);
-  // graphGL 은 내부에서 그래프를 생성·배치하므로 카테시안 축 숨김
+  // 자체 레이아웃을 그리므로 카테시안 축 숨김
   FLayout.ShowAxes := False;
 end;
 
