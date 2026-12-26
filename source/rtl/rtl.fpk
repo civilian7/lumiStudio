@@ -112,6 +112,7 @@ contains
   System.RegExExt,
   System.Router,
   System.Csv,
+  System.Decimals,
   System.EmailAddress,
   System.Embeddable,
   System.Hangul,

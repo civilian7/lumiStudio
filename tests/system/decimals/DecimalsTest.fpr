@@ -1,0 +1,17 @@
+program DecimalsTest;
+
+{ System.Decimals: exact sums and products, the last digit of a quotient, whole quotients and remainders, powers,
+  rounding in each mode, texts there and back, the ends of Int64 and Currency, what does not fit, equal values as
+  keys; and DecimalCases.inc, operations worked out by Python's decimal (gen_cases.py). }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  DecimalsTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.
