@@ -577,6 +577,7 @@ PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁�
 ```
 
 - `expression`이 없는 줄은 이미 있는 함수에 설명만 붙입니다. 설명은 `ReportFunctions`의 `Description`으로 나오고, 앱의 언어에 맞는 줄이 없으면 영어 줄을 씁니다.
+- `expression` 대신 `<script>`를 두면 자바스크립트로 적은 함수가 됩니다. 함수의 중괄호 안에 들어갈 문장만 적습니다. `<script>return amount &lt; 0 ? "환불" : "판매";</script>`처럼 쓰고 결과는 `return`으로 돌려줍니다. 리포트의 스크립트 안에서 실행되므로 `row`와 `params`도 쓸 수 있습니다. 템플릿의 스크립트에 같은 이름의 함수가 있으면 그 함수가 불립니다.
 - `expression`이 있으면 새 함수가 됩니다. `parameters`에 적은 이름을 식 안에서 쓰고 `[VAT(amount)]`처럼 부릅니다. 빼고 부른 인자는 비어 있는 값(null)입니다.
 - `kind`는 `logic`, `number`, `text`, `date`, `format`, `convert`, `other` 가운데 하나이고 목록에서 묶이는 자리를 정합니다.
 - 같은 이름을 다시 등록하면 나중 것이 남습니다. 식을 읽지 못하면 함수 이름과 함께 오류가 납니다.
@@ -605,13 +606,15 @@ PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁�
 - `row.amount`는 지금 행의 필드, `params.closing`은 매개변수입니다. 이름에 빈칸이 있으면 `row["unit price"]`로 적습니다. 둘 다 읽기 전용이고 없는 이름을 읽으면 오류입니다.
 - 금액은 `value("price * qty")`처럼 식으로 계산하는 편이 정확합니다. 스크립트의 숫자는 15자리까지만 정확합니다. 그보다 긴 값을 스크립트가 읽으면 미리보기에 경고가 나옵니다.
 - 자릿수 구분은 `FORMAT(n, "#,##0")`으로 합니다. `toLocaleString()`은 쉼표를 넣지 않습니다.
+- `rows("sales")`는 표의 모든 행을 객체 배열로 줍니다. `rows("sales").filter(r => r.amount < 0).length`처럼 씁니다. 읽기 전용이고 없는 표나 필드는 오류입니다. 표 전체를 스크립트로 옮기므로 합계만 필요하면 `value("SUM(amount)")`가 빠릅니다.
 - `log(값, …)`은 확인용 기록을 남깁니다. lumiReport에서는 메시지 패널에 나오고 앱에서는 `TReport.OnScriptLog`로 받습니다.
 - HTML 항목에 넣을 글은 `escapeHtml(text)`로 바꿔서 넣습니다.
 - 스크립트는 엄격 모드(strict)로 실행됩니다. 선언하지 않은 변수에 값을 넣으면 오류입니다.
 - `onBand(name, kind)` 함수를 두면 밴드를 찍기 전에 부릅니다. `false`를 돌려주면 그 밴드는 찍지 않습니다. `kind`는 `title`, `data`, `groupHeader`처럼 템플릿에 적는 이름입니다.
 - 식의 함수는 스크립트에서도 그대로 부릅니다. `KOREANMONEY(ABS(n))`, `ROUND(n / 7, 1)`처럼 대문자 이름으로 적습니다. 집계는 `value("SUM(amount)")`로 읽습니다. 스크립트에 같은 이름의 함수를 적으면 스크립트 안에서는 그 함수가 불립니다.
 - 날짜는 `Date`로 주고받습니다.
-- 스크립트는 파일, 네트워크, 타이머를 쓸 수 없습니다. 함수 하나가 5초를 넘기면 멈추고 오류가 됩니다(`ReportScriptTimeLimit`).
+- 스크립트는 파일, 네트워크, 타이머를 쓸 수 없습니다. 함수 하나가 5초를 넘기면 멈추고 오류가 됩니다(`ReportScriptTimeLimit`). 남이 만든 템플릿을 찍는 서버에서는 `ReportScriptTotalLimit`에 리포트 하나의 스크립트가 모두 합쳐 쓸 수 있는 밀리초를 정합니다. 0이면 제한이 없습니다.
+- 스크립트가 있는 템플릿을 아예 받지 않으려면 `TReport.RunScripts`를 `False`로 둡니다. 만드는 중에 그만두려면 `TReport.Cancel`을 부릅니다. 다음 밴드에서 멈추고 `EReportCancelled`가 납니다.
 
 ### 이벤트
 
@@ -631,6 +634,9 @@ PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁�
 - 항목의 함수는 `item`을 받습니다. `name`, `type`, `visible`이 있고 글 항목은 `text`, `value`, `format`, `color`, `fill`, `bold`, `italic`, `underline`, `strikeout`, `fontSize`, `fontName`, `horzAlign`(`left` `center` `right` `justify`)도 있습니다. 함수가 바꾼 값대로 찍습니다.
 - `name`, `type`, `kind`, `page`, `repeated`, `sender`는 읽기 전용입니다. 여기에 값을 넣거나 `item.colour`처럼 없는 속성에 값을 넣으면 오류입니다. `color`에 `red`, `bold`에 `1`을 넣는 것처럼 맞지 않는 값도 오류입니다.
 - `value`만 바꾸면 항목의 서식을 입혀 찍고 Excel 파일에도 새 값이 들어갑니다. `text`만 바꾸면 Excel에도 그 글이 들어갑니다. 둘 다 바꾸면 종이에는 `text`, Excel에는 `value`가 들어갑니다.
+- 다른 항목에는 저마다의 속성이 있습니다. 바코드는 `text`, 체크 상자는 `checked`, 선은 `color`와 `lineWidth`, 도형은 `color`, `lineWidth`, `fill`입니다.
+- 표의 칸에도 `onBeforePrint`를 적습니다. 글 항목과 같은 속성에 칸의 자리인 `row`와 `column`(1부터)이 더 있고 `name`은 표의 이름입니다. 지금 행의 값은 `item.row`가 아니라 `row.amount`로 읽습니다.
+- 교차표의 `onCellPrint`는 모든 칸에서 부릅니다. `kind`가 `corner`, `column`, `row`, `value`, `total` 가운데 하나이고 `row`와 `column`은 그 칸이 놓인 행과 열의 제목입니다.
 - 밴드의 `onBeforePrint` 함수는 `name`, `kind`, `visible`을 받습니다.
 - `false`를 돌려주거나 `visible`을 `false`로 두면 그 항목이나 밴드는 찍지 않습니다.
 - `onStart`는 첫 밴드 앞에서 인자 없이 부르고 `onStartPage`는 쪽이 시작될 때 `page`(쪽 번호)를 넘겨 부릅니다.
@@ -638,7 +644,7 @@ PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁�
 - 횟수를 세거나 더하는 일은 `onAfterPrint`에서 하세요. `onBeforePrint`는 한 행에 한 번 부르지만, 쪽 번호처럼 달라진 값을 읽었거나 그사이 `onStartPage`나 `onAfterPrint`가 실행됐으면 다시 부릅니다.
 - `Math.random()`은 쪽수를 세느라 리포트를 두 번 만들어도 같은 순서로 나옵니다.
 - 이벤트에 적은 함수가 스크립트에 없으면 오류입니다.
-- 표의 칸에는 이벤트가 없습니다.
+- 데이터 모듈의 쿼리에는 `onBeforeQuery`를 적습니다. 함수가 받는 것은 매개변수와 쿼리 이름 `sender`입니다. 매개변수를 바꾸면 그 쿼리에만 쓰이고, `false`를 돌려주면 쿼리를 실행하지 않아 표가 비어 있습니다. 행을 읽기 전이라 `row`, `rows()`, `value()`는 오류입니다.
 - 대화상자의 함수에서는 매개변수만 읽습니다. 아직 행이 없어 `row`와 `value()`는 오류입니다.
 
 스크립트 오류는 `EReportScript`입니다. `FunctionName`, `Line`, `BandName`, `ItemName`, `Row`, `Page`에 자리가 있고 메시지에도 `스크립트 3번째 줄, 밴드 rows, 항목 amount, 12번째 행`처럼 나옵니다. `Validate`는 인쇄하기 전에 스크립트를 읽어 보고 없는 함수와 필드를 찾습니다. lumiReport의 메시지 패널에서 줄을 두 번 누르면 그 자리로 갑니다.
@@ -646,6 +652,8 @@ PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁�
 lumiReport에서는 속성 창의 이벤트 탭에서 줄을 두 번 누르면 함수가 만들어지고 소스 탭이 열립니다.
 
 스크립트는 앱이 `Reporting.Script` 유닛을 쓸 때만 실행됩니다. 이 유닛은 `reportscript` 패키지에 있고 `lumiquickjs.dll`이 필요합니다. 쓰지 않는 앱은 스크립트가 있는 템플릿을 인쇄하지 않고 오류를 냅니다.
+
+모르는 사람이 준 템플릿은 데이터 모듈부터 확인하십시오. 스크립트는 파일과 네트워크를 쓰지 못하지만, 데이터 모듈의 연결과 쿼리는 앱의 권한으로 실행됩니다.
 
 ```pascal
 uses

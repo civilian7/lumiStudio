@@ -53,6 +53,7 @@ type
   private
     FTables: TObjectList<TReportTable>;
     FValues: TDictionary<string, Variant>;
+    FNotes: TStringList;
     procedure ReadRow(ATable: TReportTable; ARow: Integer; const APrefix: string; AObject: TJsonObject);
     procedure ReadArray(const ACaption: string; AArray: TJsonArray; AParent: TReportTable; AParentRow: Integer);
   public
@@ -72,6 +73,8 @@ type
     property Tables: TObjectList<TReportTable> read FTables;
     { the single values: company.name }
     property Values: TDictionary<string, Variant> read FValues;
+    { what the script's log() wrote while the rows were read; the engine takes the lines to its own log }
+    property Notes: TStringList read FNotes;
   end;
 
 { the bytes of a picture's value: a blob, or JSON's base64 (with a data: prefix or without) }
@@ -313,10 +316,12 @@ begin
   inherited Create;
   FTables := TObjectList<TReportTable>.Create;
   FValues := TDictionary<string, Variant>.Create;
+  FNotes := TStringList.Create;
 end;
 
 destructor TReportData.Destroy;
 begin
+  FNotes.Free;
   FValues.Free;
   FTables.Free;
   inherited;
@@ -326,6 +331,7 @@ procedure TReportData.Clear;
 begin
   FTables.Clear;
   FValues.Clear;
+  FNotes.Clear;
 end;
 
 function TReportData.FindTable(const ACaption: string): TReportTable;

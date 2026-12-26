@@ -261,6 +261,7 @@ type
     FBody: TStrings;
     FRowsPath: string;
     FMaxRows: Integer;
+    FOnBeforeQuery: string;
     procedure SetSql(AValue: TStrings);
     procedure SetBody(AValue: TStrings);
   public
@@ -284,6 +285,9 @@ type
     property RowsPath: string read FRowsPath write FRowsPath;
     { 0: all }
     property MaxRows: Integer read FMaxRows write FMaxRows default 0;
+    { a function of the script, called before the query runs, with the parameters: what it sets is this query's alone;
+      false leaves the query out, and its table is empty }
+    property OnBeforeQuery: string read FOnBeforeQuery write FOnBeforeQuery;
   end;
 
   { what a control of the dialog is }
@@ -652,6 +656,7 @@ type
     FColumnTotals: Boolean;
     FTotalCaption: string;
     FSorted: Boolean;
+    FOnCellPrint: string;
     procedure SetRowFields(AValue: TStrings);
     procedure SetColumnFields(AValue: TStrings);
   public
@@ -677,6 +682,8 @@ type
     property TotalCaption: string read FTotalCaption write FTotalCaption;
     { False: in the order the rows bring them }
     property Sorted: Boolean read FSorted write FSorted default True;
+    { a function of the script, called for every cell, the headers' and the totals' too }
+    property OnCellPrint: string read FOnCellPrint write FOnCellPrint;
   end;
 
   TReportRowKind = (rkHeader, rkData, rkFooter);
@@ -702,11 +709,14 @@ type
     FRowSpan: Integer;
     FSignAs: string;
     FConditions: TStrings;
+    FOnBeforePrint: string;
     procedure SetConditions(AValue: TStrings);
   public
     constructor Create; override;
     destructor Destroy; override;
   published
+    { a function of the script, called before the cell is printed, as an item's }
+    property OnBeforePrint: string read FOnBeforePrint write FOnBeforePrint;
     property Text: string read FText write FText;
     property Style: string read FStyle write FStyle;
     property Format: string read FFormat write FFormat;
@@ -3564,6 +3574,8 @@ begin
 
   CheckHandler(FOnStart, 'report.onStart', AIssues);
   CheckHandler(FOnStartPage, 'report.onStartPage', AIssues);
+  for var I := 0 to FQueries.Count - 1 do
+    CheckHandler(FQueries[I].OnBeforeQuery, SysUtils.Format('queries[%d].onBeforeQuery', [I]), AIssues);
   for var I := 0 to FDialogs.Count - 1 do
   begin
     var DialogPlace := if FDialogs.Count = 1 then 'dialog' else SysUtils.Format('dialogs[%d]', [I]);
@@ -3775,6 +3787,7 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
         var CellPlace := SysUtils.Format('%s.cells[%d]', [RowPlace, J]);
         CheckColors(Cell, CellPlace);
         CheckText(Cell.Text, CellPlace + '.text');
+        CheckHandler(Cell.OnBeforePrint, CellPlace + '.onBeforePrint', AIssues);
         if Cell.Html then
           for var Tag in ReportHtmlUnknownTags(Cell.Text) do
             AIssues.Report(CellPlace + '.text', SysUtils.Format(SRes(@SReportUnknownTag), [Tag]), True);
@@ -3878,6 +3891,7 @@ begin
         for var Field in CrossTab.ColumnFields do
           CheckExpression(Field, ItemPlace + '.columnFields');
         CheckExpression(CrossTab.Value, ItemPlace + '.value');
+        CheckHandler(CrossTab.OnCellPrint, ItemPlace + '.onCellPrint', AIssues);
         CheckExpression(CrossTab.Filter, ItemPlace + '.filter');
       end
       else if Item is TReportTableItem then

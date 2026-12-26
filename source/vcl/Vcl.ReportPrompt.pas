@@ -515,8 +515,14 @@ type
     function Value(const AExpression: string): Variant; override;
     function FindField(const AName: string; out AValue: Variant): Boolean; override;
     function FindParameter(const AName: string; out AValue: Variant): Boolean; override;
+    function FindRows(const AName: string): TReportTable; override;
     procedure Log(const AText: string); override;
   end;
+
+function TPromptHost.FindRows(const AName: string): TReportTable;
+begin
+  raise EReportEngine.Create(SRes(@SPromptNoRows, ['rows()']));
+end;
 
 constructor TPromptHost.Create(ADialog: TReportPromptDialog);
 begin

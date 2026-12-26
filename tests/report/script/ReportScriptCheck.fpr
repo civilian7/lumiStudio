@@ -16,6 +16,7 @@ uses
   Reporting.Model,
   Reporting.Pages,
   Reporting.Engine,
+  Reporting.FunctionLibrary,
   Reporting.Script;
 {$ENDREGION}
 
@@ -878,6 +879,359 @@ begin
   end;
 end;
 
+{ a page 120 mm wide with a title band that has one item }
+function Around(const AScript, AItem: string): string;
+begin
+  Result := Format('{''report'':1,''paper'':''custom'',''paperWidth'':120,''paperHeight'':200,''marginLeft'':10,' +
+    '''marginTop'':10,''marginRight'':10,''marginBottom'':10,''script'':[%s],''bands'':[{''type'':''title'',' +
+    '''name'':''top'',''height'':50,''items'':[%s]}]}', [AScript.Replace('"', '\"'), AItem]);
+end;
+
+{ of every cell printed: AOf says what is wanted of it }
+function CellsOf(const ATemplate: string; const AOf: TFunc<TReportCell, string>; const AData: string = Sales): string;
+begin
+  Result := '';
+  var Document := TReportDocument.Create;
+  var Rows := TReportData.Create;
+  try
+    Document.LoadFromText(ATemplate.Replace('''', '"').Replace('`', ''''));
+    Rows.AddJson(AData.Replace('''', '"'));
+    var Engine := TReportEngine.Create(Document, Rows);
+    try
+      var Pages := Engine.Run;
+      try
+        for var Mark in Pages[0].Marks do
+          if Mark.Kind = rmCell then
+            Result := Result + AOf(Mark.Cell[0]) + ';';
+      finally
+        Pages.Free;
+      end;
+    finally
+      Engine.Free;
+    end;
+  finally
+    Rows.Free;
+    Document.Free;
+  end;
+end;
+
+procedure CheckTableCells;
+
+  { a heading, a row for each sale, a total; the amounts' cell has the event }
+  function Table(const ABody: string; const AMore: string = ''): string;
+  begin
+    Result := Around('''let calls = 0;'',''function paint(item) { ' + ABody + ' }''' + AMore,
+      '{''type'':''table'',''name'':''list'',''width'':80,''height'':30,''table'':''sales'',''columns'':[40,40],''rows'':[' +
+      '{''kind'':''header'',''height'':10,''cells'':[{''text'':''name''},{''text'':''amount''}]},' +
+      '{''kind'':''data'',''height'':10,''cells'':[{''text'':''[name]''},' +
+      '{''text'':''[amount]'',''format'':''#,##0'',''onBeforePrint'':''paint''}]},' +
+      '{''kind'':''footer'',''height'':10,''cells'':[{''text'':''sum''},{''text'':''[SUM(amount)]''}]}]}');
+  end;
+
+  function Looked(const ATemplate: string): string;
+  begin
+    Result := CellsOf(ATemplate,
+      function(ACell: TReportCell): string
+      begin
+        Result := ACell.Text + (if ACell.Color and $FFFFFF = $C00000 then '!' else '') +
+          (if ACell.HorzAlign = haRight then '>' else '');
+      end);
+  end;
+
+begin
+  CheckText('a cell of a table', Looked(Table(
+    'if (row.amount < 0) { item.color = "#C00000"; item.text = "(" + -item.value + ")"; } item.horzAlign = "right";')),
+    'name;amount;A;100>;B;(30)!>;C;1,200>;sum;1270;');
+  CheckText('what it is told', Looked(Table('item.text = [item.name, item.type, item.row, item.column].join(" ");')),
+    'name;amount;A;list cell 2 2;B;list cell 2 2;C;list cell 2 2;sum;1270;');
+  CheckText('one left out', Looked(Table('item.visible = row.amount > 0;')), 'name;amount;A;100;B;C;1,200;sum;1270;');
+  CheckText('a new value has the format', Looked(Table('item.value = item.value * 10;')),
+    'name;amount;A;1,000;B;-300;C;12,000;sum;1270;');
+  CheckText('called once a row', Looked(Table('calls++; item.text = "" + calls;')),
+    'name;amount;A;1;B;2;C;3;sum;1270;');
+  CheckHas('an error has the cell and the row', ErrorOf(Table('if (row.amount < 0) item.colour = 1;')),
+    '밴드 top, 항목 list [2, 2], 2번째 행');
+  CheckHas('checked before', Issues(Table('').Replace('function paint', 'function pant')),
+    'bands[0].items[0].rows[1].cells[1].onBeforePrint 스크립트에 paint 함수가 없습니다'.Replace(' 스', ': 스'));
+
+  { cells that go on: the one left out ends it }
+  CheckText('equal ones made one', Looked(Table('item.text = row.amount > 0 ? "plus" : "minus";')
+    .Replace('''onBeforePrint''', '''mergeSame'':true,''onBeforePrint''').Replace('''B'',''amount'':-30', '')),
+    'name;amount;A;plus;B;minus;C;plus;sum;1270;');
+end;
+
+procedure CheckCrossCells;
+const
+  Data = '{''sales'':[{''shop'':''S1'',''month'':1,''amount'':10},{''shop'':''S1'',''month'':2,''amount'':-5},' +
+    '{''shop'':''S2'',''month'':1,''amount'':7}]}';
+
+  function Cross(const ABody: string): string;
+  begin
+    Result := Around('''let calls = 0;'',''function cell(item) { ' + ABody + ' }''',
+      '{''type'':''crosstab'',''name'':''cross'',''width'':100,''height'':30,''table'':''sales'',' +
+      '''rowFields'':[''shop''],''columnFields'':[''month''],''value'':''amount'',''totalCaption'':''all'',' +
+      '''rowHeaderWidth'':20,''cellWidth'':20,''rowHeight'':8,''onCellPrint'':''cell''}');
+  end;
+
+  function Said(const ATemplate: string): string;
+  begin
+    Result := CellsOf(ATemplate,
+      function(ACell: TReportCell): string
+      begin
+        Result := ACell.Text + (if ACell.Color and $FFFFFF = $C00000 then '!' else '');
+      end, Data);
+  end;
+
+begin
+  CheckText('a cross table without a change', Said(Cross('')), ';1;2;all;S1;10;-5;5;S2;7;;7;all;17;-5;12;');
+  CheckText('the negative ones', Said(Cross('if (item.kind === "value" && item.value < 0) item.color = "#C00000";')),
+    ';1;2;all;S1;10;-5!;5;S2;7;;7;all;17;-5;12;');
+  CheckText('what each is', Said(Cross('item.text = item.kind[0] + item.row + "," + item.column;')),
+    'c,;c,1;c,2;c,all;rS1,;vS1,1;vS1,2;tS1,all;rS2,;vS2,1;vS2,2;tS2,all;rall,;tall,1;tall,2;tall,all;');
+  CheckText('called once a cell', Said(Cross('calls++; if (item.row === "all" && item.column === "all") item.text = "" + calls;')),
+    ';1;2;all;S1;10;-5;5;S2;7;;7;all;17;-5;16;');
+  var Text := '';
+  try
+    Said(Cross('if (item.value < 0) item.bold = "yes";'));
+  except
+    on Error: Exception do
+      Text := Error.Message;
+  end;
+  CheckHas('an error has the cell', Text, '항목 cross [S1, 2]');
+end;
+
+{ functions of every template, written as a script's }
+procedure CheckSharedFunctions;
+const
+  Library_ = '<functions xmlns="https://lumistudio.dev/schema/report-functions/1" version="1">' +
+    '<function name="GRADE" kind="text" parameters="amount, most"><script>'#10'  if (amount &gt;= (most ?? 1000)) return "A";'#10 +
+    '  return amount &lt; 0 ? MARK(amount) : "B";'#10'</script><description lang="en">A grade</description></function>' +
+    '<function name="MARK" parameters="n"><script>return "&lt;" + ROUND(n, 0) + "&gt;";</script></function>' +
+    '<function name="BAD" parameters="n"><script>'#10'  n = 1;'#10'  return nothing.at;'#10'</script></function></functions>';
+begin
+  var Shared := TReportFunctionLibrary.Create;
+  try
+    Shared.LoadFromXml(Library_);
+    var Again := TReportFunctionLibrary.Create;
+    try
+      Again.LoadFromXml(Shared.ToXml);
+      CheckText('the file keeps the script', Again.Find('GRADE').Script, Shared.Find('GRADE').Script);
+    finally
+      Again.Free;
+    end;
+    Shared.Register('en');
+    CheckText('in a template without a script', Printed(Template(6, '', '[GRADE(amount)] [GRADE(amount, 100)]')),
+      'B A;<-30> <-30>;A A;');
+    CheckText('from a script', Printed(Template(6, '''function g(n) { return GRADE(n) + MARK(1.4); }''',
+      '[g(amount)]')), 'B<1>;<-30><1>;A<1>;');
+    CheckText('the template`s own of that name is the one called'.Replace('`', ''''), Printed(Template(6,
+      '''const GRADE = (n) => "own" + n;''', '[GRADE(1)]')), 'own1;own1;own1;');
+    CheckText('known to the check', Issues(Template(6, '', '[GRADE(amount)]')), '');
+    CheckHas('an error in it', ErrorOf(Template(6, '', '[BAD(amount)]')), 'BAD(): BAD:2: ReferenceError');
+    CheckText('outside a report', Shared.Find('GRADE').EvaluateText('5, 5'), 'A');
+
+    var One := Shared.Add('BROKEN');
+    One.Script := 'return 1;'#10'return 1 +;';
+    CheckHas('one that does not compile', One.Problem, '2: SyntaxError');
+    One.Script := 'return row.amount;';
+    CheckText('one that does', One.Problem, '');
+    var Said := '';
+    try
+      One.EvaluateText('');
+    except
+      on Error: Exception do
+        Said := Error.Message;
+    end;
+    CheckHas('no row outside a report', Said, '리포트 밖');
+    One.Expression := '1';
+    CheckHas('not both', One.Problem, '하나만');
+    Shared.Functions.Delete(Shared.Functions.Count - 1);
+  finally
+    Shared.Unregister;
+    Shared.Free;
+  end;
+  CheckHas('taken away', ErrorOf(Template(6, '', '[GRADE(amount)]')), '알 수 없는 함수');
+end;
+
+{ the drawn things: what a function changes of them }
+procedure CheckOtherItems;
+
+  function Marks(const ABody, AItem: string): string;
+  begin
+    Result := '';
+    var Document := TReportDocument.Create;
+    var Rows := TReportData.Create;
+    try
+      Document.LoadFromText(Around('''function change(item) { ' + ABody + ' }''', AItem).Replace('''', '"'));
+      var Engine := TReportEngine.Create(Document, Rows);
+      try
+        var Pages := Engine.Run;
+        try
+          for var Mark in Pages[0].Marks do
+            if Mark.Kind = rmCell then
+              Result := Result + Mark.Cell[0].Text + ';'
+            else
+              Result := Result + Format('%s %.1f;', [IntToHex(Mark.Color and $FFFFFF, 6), Mark.LineWidth],
+                TFormatSettings.Invariant);
+        finally
+          Pages.Free;
+        end;
+      finally
+        Engine.Free;
+      end;
+    finally
+      Rows.Free;
+      Document.Free;
+    end;
+  end;
+
+begin
+  CheckText('a line', Marks('item.color = "#C00000"; item.lineWidth = item.lineWidth * 5;',
+    '{''type'':''line'',''width'':50,''height'':0,''onBeforePrint'':''change''}'), 'C00000 1.0;');
+  CheckText('a round shape', Marks('item.color = "#FF0000";',
+    '{''type'':''shape'',''shape'':''ellipse'',''width'':50,''height'':20,''onBeforePrint'':''change''}'), 'FF0000 0.2;');
+  CheckHas('a box ticked', Marks('item.checked = !item.checked;',
+    '{''type'':''check'',''width'':5,''height'':5,''onBeforePrint'':''change''}'), '☑');
+  CheckText('left out', Marks('item.visible = false;',
+    '{''type'':''line'',''width'':50,''height'':0,''onBeforePrint'':''change''}'), '');
+  CheckHas('no width at all', ErrorOf(Around('''function change(item) { item.lineWidth = 0; }''',
+    '{''type'':''line'',''name'':''rule'',''width'':50,''height'':0,''onBeforePrint'':''change''}')), 'lineWidth');
+end;
+
+{ every row of a table }
+procedure CheckRows;
+
+  function Said(const ACode: string): string;
+  begin
+    Result := ErrorOf(Around('''function f() { ' + ACode + ' }''',
+      '{''type'':''text'',''width'':90,''height'':10,''text'':''[f()]''}'));
+  end;
+
+begin
+  CheckText('a sum of its own', Said('return rows("sales").filter(r => r.amount > 0).reduce((s, r) => s + r.amount, 0);'),
+    'printed: 1300;');
+  CheckText('the case of the names is free', Said('return rows("SALES")[1].Name + rows("sales").length;'), 'printed: B3;');
+  CheckText('the same one again', Said('return rows("sales") === rows("Sales");'), 'printed: true;');
+  CheckText('told as JSON', Said('return JSON.stringify(rows("sales")[0]).length > 20;'), 'printed: true;');
+  CheckHas('no such field', Said('return rows("sales")[0].amout;'), 'amout');
+  CheckHas('no such table', Said('return rows("sale").length;'), '표가 없습니다: sale');
+  CheckHas('its values stay', Said('rows("sales")[0].amount = 1;'), 'TypeError');
+  CheckHas('its rows stay', Said('rows("sales").push({});'), 'TypeError');
+  CheckHas('no new field', Said('rows("sales")[0].more = 1;'), 'TypeError');
+end;
+
+{ how long, whether at all, and stopped from outside }
+procedure CheckStops;
+
+  function RunWith(const ATemplate: string; const ASetting: TProc<TReportEngine>): string;
+  begin
+    Result := 'printed';
+    var Document := TReportDocument.Create;
+    var Rows := TReportData.Create;
+    try
+      Document.LoadFromText(ATemplate.Replace('''', '"').Replace('`', ''''));
+      Rows.AddJson(Sales.Replace('''', '"'));
+      var Engine := TReportEngine.Create(Document, Rows);
+      try
+        ASetting(Engine);
+        try
+          Engine.Run.Free;
+        except
+          on Error: Exception do
+            Result := Error.ClassName + ': ' + Error.Message;
+        end;
+      finally
+        Engine.Free;
+      end;
+    finally
+      Rows.Free;
+      Document.Free;
+    end;
+  end;
+
+const
+  Slow = '''function f() { const end = Date.now() + 60; while (Date.now() < end) {} return 1; }''';
+begin
+  ReportScriptTotalLimit := 90;
+  try
+    CheckHas('all the calls together', ErrorOf(Template(5, Slow, '[f()]')), '90밀리초');
+  finally
+    ReportScriptTotalLimit := 0;
+  end;
+  CheckText('no limit unless set', ErrorOf(Template(5, Slow, '[f()]')), 'printed: 1;1;1;');
+
+  CheckHas('scripts not wanted', RunWith(Template(5, '''let a = 1;''', '[name]'),
+    procedure(AEngine: TReportEngine)
+    begin
+      AEngine.RunScripts := False;
+    end), '스크립트가 있는 템플릿');
+  CheckText('one without a script is printed', RunWith(Template(5, '', '[name]'),
+    procedure(AEngine: TReportEngine)
+    begin
+      AEngine.RunScripts := False;
+    end), 'printed');
+  CheckHas('cancelled', RunWith(Template(5, '', '[name]'),
+    procedure(AEngine: TReportEngine)
+    begin
+      AEngine.Cancel;
+    end), 'EReportCancelled');
+
+  var Asked := 0;
+  CheckHas('stopped on the way', RunWith(Template(5, '', '[name]'),
+    procedure(AEngine: TReportEngine)
+    begin
+      AEngine.ShouldStop :=
+        function: Boolean
+        begin
+          Inc(Asked);
+          Result := Asked > 2;
+        end;
+    end), 'EReportCancelled');
+  Check('at the first band after it', Asked = 3, IntToStr(Asked));
+end;
+
+{ rows() of a long table: the whole of it goes to the script once }
+procedure CheckLongRows;
+const
+  RowCount = 100000;
+begin
+  var Document := TReportDocument.Create;
+  var Rows := TReportData.Create;
+  try
+    Document.LoadFromText(Around('''function f() { let sum = 0; for (const r of rows("long")) sum += r.amount; return sum; }''',
+      '{''type'':''text'',''width'':90,''height'':10,''text'':''[f()] [f()]''}').Replace('''', '"'));
+    var Long := Rows.AddTable('long');
+    for var Column in TArray<string>.Create('number', 'name', 'day', 'amount', 'remark') do
+      Long.AddColumn(Column);
+    for var I := 1 to RowCount do
+    begin
+      var Row := Long.AddRow;
+      Long.SetValue(Row, 0, I);
+      Long.SetValue(Row, 1, 'name ' + IntToStr(I));
+      Long.SetValue(Row, 2, '2026-12-26');
+      Long.SetValue(Row, 3, 2);
+      Long.SetValue(Row, 4, 'a remark of some length');
+    end;
+    var Started := GetTickCount64;
+    var Engine := TReportEngine.Create(Document, Rows);
+    try
+      var Pages := Engine.Run;
+      try
+        CheckText('100,000 rows summed twice', Trim(Pages[0].ToText), '200000 200000');
+      finally
+        Pages.Free;
+      end;
+    finally
+      Engine.Free;
+    end;
+    var Took := GetTickCount64 - Started;
+    Check(Format('100,000 rows of 5 columns: %d ms', [Took]), Took < 5000);
+  finally
+    Rows.Free;
+    Document.Free;
+  end;
+end;
+
 { 50,000 rows with three events each. The time is said; the limit is far above it, and goes with how
   busy the machine is }
 procedure CheckSpeed;
@@ -925,10 +1279,17 @@ begin
   Section('log', CheckLog);
   Section('digits', CheckDigits);
   Section('validate', CheckValidate);
+  Section('table cells', CheckTableCells);
+  Section('cross table', CheckCrossCells);
+  Section('shared functions', CheckSharedFunctions);
+  Section('other items', CheckOtherItems);
+  Section('rows', CheckRows);
+  Section('limits', CheckLimits);
+  Section('long rows', CheckLongRows);
   Section('speed', CheckSpeed);
   Section('syntax', CheckSyntax);
   Section('dates', CheckDates);
-  Section('limits', CheckLimits);
+  Section('stops', CheckStops);
   Section('template', CheckTemplate);
   WriteLn(if Failures = 0 then 'PASS' else Format('%d FAILED', [Failures]));
   ExitCode := Failures;

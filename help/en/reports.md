@@ -577,6 +577,7 @@ What the functions do, and functions of your own, are written in an XML file and
 ```
 
 - An entry without `expression` describes a function that is already there. The line comes out as `Description` in `ReportFunctions`; when there is none in the application's language, the English one is used.
+- With a `<script>` element in place of `expression` it is a function written in JavaScript. Write what stands between its braces, as in `<script>return amount &lt; 0 ? "refund" : "sale";</script>`, and give the result back with `return`. It runs in the report's script, so `row` and `params` are there too. If the template's script has a function of that name, that one is called.
 - With `expression` it is a new function: the names in `parameters` are used inside the expression, and it is called as `[VAT(amount)]`. An argument left out is null.
 - `kind` is one of `logic`, `number`, `text`, `date`, `format`, `convert`, `other`; it decides where the function is listed.
 - Registering a name again replaces the earlier one. An expression that cannot be read is an error that names the function.
@@ -605,13 +606,15 @@ What an expression cannot work out goes into the template's `script` as a JavaSc
 - `row.amount` is a field of the row being printed, `params.closing` a parameter. A name with a space is `row["unit price"]`. Both are read-only, and a name that does not exist is an error.
 - Calculate money with an expression: `value("price * qty")`. A script's number is exact to 15 digits; when a script reads a longer one, the preview warns.
 - Group digits with `FORMAT(n, "#,##0")`. `toLocaleString()` adds no commas.
+- `rows("sales")` is every row of a table, as an array of objects: `rows("sales").filter(r => r.amount < 0).length`. It is read-only, and a table or a field that does not exist is an error. The whole table is copied to the script, so for a total alone `value("SUM(amount)")` is faster.
 - `log(value, ...)` writes a line for debugging. lumiReport shows it in the messages panel, an application gets it from `TReport.OnScriptLog`.
 - Text for an HTML item goes through `escapeHtml(text)`.
 - Scripts run in strict mode: setting a variable that was not declared is an error.
 - A function `onBand(name, kind)` is called before a band is printed; returning `false` leaves that band out. `kind` is the name a template uses: `title`, `data`, `groupHeader`.
 - The functions of expressions are a script's too, by their upper-case names: `KOREANMONEY(ABS(n))`, `ROUND(n / 7, 1)`. Totals are read with `value("SUM(amount)")`. A function of the same name written in the script is the one the script calls.
 - A date is a `Date` on the script's side.
-- A script has no files, no network and no timers. A function that takes more than five seconds is stopped and is an error (`ReportScriptTimeLimit`).
+- A script has no files, no network and no timers. A function that takes more than five seconds is stopped and is an error (`ReportScriptTimeLimit`). A server that prints templates others made sets `ReportScriptTotalLimit`, the milliseconds all the scripts of one report may take together; 0 is no limit.
+- Set `TReport.RunScripts` to `False` to refuse templates that have a script. `TReport.Cancel` stops a report that is being made: it ends at the next band with `EReportCancelled`.
 
 ### Events
 
@@ -631,6 +634,9 @@ An item's and a band's `onBeforePrint`, a band's `onAfterPrint`, and the report'
 - An item's function gets `item`: `name`, `type` and `visible`, and for a text item also `text`, `value`, `format`, `color`, `fill`, `bold`, `italic`, `underline`, `strikeout`, `fontSize`, `fontName` and `horzAlign` (`left` `center` `right` `justify`). What the function sets is what is printed.
 - `name`, `type`, `kind`, `page`, `repeated` and `sender` are read-only. Setting one is an error, and so is setting a property that does not exist, such as `item.colour`, or a value that does not fit, such as `red` for `color` or `1` for `bold`.
 - A new `value` alone is printed with the item's format and goes to an Excel file as the value. A new `text` alone goes to Excel as that text. With both, the paper has `text` and Excel has `value`.
+- Other items have properties of their own: a barcode `text`, a check box `checked`, a line `color` and `lineWidth`, a shape `color`, `lineWidth` and `fill`.
+- A table's cells have `onBeforePrint` too. Its function gets what a text item's does and the place of the cell, `row` and `column` (from 1); `name` is the table's. A field of the row being printed is `row.amount`, not `item.row`.
+- A cross table's `onCellPrint` is called for every cell. `kind` is `corner`, `column`, `row`, `value` or `total`, and `row` and `column` are the headings of the row and the column the cell is in.
 - A band's `onBeforePrint` function gets `name`, `kind` and `visible`.
 - Returning `false`, or setting `visible` to `false`, leaves the item or the band out.
 - `onStart` is called without arguments before the first band, `onStartPage` with `page` (the page's number) as a page begins.
@@ -638,7 +644,7 @@ An item's and a band's `onBeforePrint`, a band's `onAfterPrint`, and the report'
 - Count and add up in `onAfterPrint`. `onBeforePrint` is called once for a row, and again when something it read has changed, such as the page number, or when `onStartPage` or `onAfterPrint` ran in between.
 - `Math.random()` gives the same numbers when a report is made twice to count its pages.
 - A function an event names and the script does not have is an error.
-- A table's cells have no events.
+- A query of the data module has `onBeforeQuery`. Its function gets the parameters and `sender`, the query's name. A parameter it sets is used by that query alone. Returning `false` leaves the query out, and its table is empty. No rows are read yet, so `row`, `rows()` and `value()` are errors.
 - A dialog's functions read parameters only. There are no rows yet, so `row` and `value()` are errors.
 
 A script error is an `EReportScript`. `FunctionName`, `Line`, `BandName`, `ItemName`, `Row` and `Page` say where, and so does the message: `script line 3, band rows, item amount, row 12`. `Validate` loads the script before anything is printed and finds functions and fields that do not exist. In lumiReport, a double click on a line of the messages panel goes to the place.
@@ -646,6 +652,8 @@ A script error is an `EReportScript`. `FunctionName`, `Line`, `BandName`, `ItemN
 In lumiReport, a double click on a line of the Events tab of the properties makes the function and opens the Source tab.
 
 A script runs only in an application that uses the unit `Reporting.Script`. It is in the package `reportscript` and needs `lumiquickjs.dll`. An application without it does not print a template that has a script, and says so.
+
+Look at the data module first in a template from someone you do not know. A script has no files and no network, but the connections and queries of the data module run with the application's rights.
 
 ```pascal
 uses
