@@ -712,7 +712,7 @@ resourcestring
   SErrorBadCast = '객체를 맞지 않는 클래스로 바꾸려 했습니다(as).';
   SErrorConvert = '글자를 숫자나 날짜로 바꾸지 못했습니다.';
   SErrorIndex = '목록의 범위 밖 위치를 썼습니다.';
-  SErrorRange = '값이 형의 범위를 벗어났습니다.';
+  SErrorRange = '값이 타입의 범위를 벗어났습니다.';
   SErrorOverflow = '정수 계산이 넘쳤습니다.';
   SErrorDivide = '0으로 나눴습니다.';
   SErrorStack = '재귀가 끝나지 않아 스택이 넘쳤습니다.';

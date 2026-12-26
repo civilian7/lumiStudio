@@ -835,6 +835,14 @@ type
     procedure Notify(const AText: WideString); safecall;
   end;
 
+  ITermServices = interface
+    ['{9B7D89D4-5E3A-4AF1-AAC5-2A074E6BC212}']
+    { terms.find: What the glossary of the Korean screens has for a word, English or Korean: ask before writing one. The same as lumi terms find }
+    function Find(const AWord: WideString): WideString; safecall;
+    { terms.check: Words to avoid in a Korean text, or in the Korean texts of a file (Pascal, ko.lang). The same as lumi terms check }
+    function Check(const AText, AEnglish, APath: WideString): WideString; safecall;
+  end;
+
   ITestServices = interface
     ['{8762CB89-AB65-4740-B876-5461BFEF18E6}']
     { test.list: Tests and their last results }
@@ -883,7 +891,7 @@ type
     function Languages: WideString; safecall;
     { translation.create: Create a language of the IDE, empty, in the user's folder }
     function CreateLanguage(const ACode, AName: WideString): WideString; safecall;
-    { translation.texts: A language's texts with their Korean and English originals, in batches. problems: placeholders, lineBreaks, spaces, accessKey, accessKeyTwice, unknownKey }
+    { translation.texts: A language's texts with their Korean and English originals, in batches. problems: placeholders, lineBreaks, spaces, accessKey, accessKeyTwice, unknownKey, terms (a word the glossary says not to write: terms.find) }
     function Texts(const ALanguage, AState, APart, ASearch: WideString; AOffset, ALimit: Integer): WideString;
       safecall;
     { translation.setTexts: Translate texts and save them: (key: translation) (empty: taken away). The ones with a problem come back; one whose placeholders differ is kept but the IDE shows the English }
@@ -959,6 +967,7 @@ type
     function Run: IRunServices; safecall;
     function Search: ISearchServices; safecall;
     function Status: IStatusServices; safecall;
+    function Terms: ITermServices; safecall;
     function Tests: ITestServices; safecall;
     function Themes: IThemeServices; safecall;
     function ToolBars: IToolBarServices; safecall;
@@ -972,7 +981,7 @@ type
   TIdePluginUnregister = procedure; stdcall;
 
 const
-  IdeApiVersion = 7;
+  IdeApiVersion = 8;
   IdePluginApiVersionName = 'IdePluginApiVersion';
   IdePluginRegisterName = 'IdePluginRegister';
   IdePluginUnregisterName = 'IdePluginUnregister';

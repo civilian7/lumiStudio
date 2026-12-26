@@ -124,7 +124,7 @@ resourcestring
   SShellApiText1 = 'Shell: 셸 서비스는 메인 스레드에서만 찾는다';
   SShellApiText2 = 'Shell: 셸 서비스가 등록되지 않았다 — 셸 폼이 만들어지기 전이거나 이미 닫혔다';
   SShellApiText3 = 'Shell: 셸에 %s 서비스가 없다';
-  SShellApiText4 = 'Shell: API %d 판이 필요한데 호스트는 %d 판이다';
+  SShellApiText4 = 'Shell: API 버전 %d 이 필요한데 호스트는 %d 이다';
 
 implementation
 

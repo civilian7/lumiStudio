@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..679] of TApiMethod = (
+  Methods: array[0..681] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -861,6 +861,11 @@ const
       'progress, message (the default), project, configuration, platform, or one''s own"}}}'),
     (Id: 'status.notify'; Schema: '{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}'),
     (Id: 'status.set'; Schema: '{"type":"object","properties":{"id":{"type":"string"},"text":{"type":"string"}},"required":["id"]}'),
+    (Id: 'terms.check'; Schema: '{"type":"object","properties":{"text":{"type":"string","description":"a text"},"english":{"type":"st' +
+      'ring","description":"the same text in English: tells which meaning a word has"},"path":{"type":"stri' +
+      'ng","description":"a file, in place of a text; none of both: the editor in front"}}}'),
+    (Id: 'terms.find'; Schema: '{"type":"object","properties":{"word":{"type":"string","description":"type, 타입"}},"required":["word"' +
+      ']}'),
     (Id: 'test.list'; Schema: '{"type":"object","properties":{"refresh":{"type":"boolean","description":"true: the test program bui' +
       'lt and asked again"}}}'),
     (Id: 'test.run'; Schema: '{"type":"object","properties":{"only":{"type":"string","description":"Class.Method names, comma sepa' +

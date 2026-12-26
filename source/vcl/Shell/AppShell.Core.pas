@@ -127,8 +127,8 @@ uses
 resourcestring
   SAppShellCore_18 = 'AppShell: 작업 창 %d 이(가) 없다';
   SAppShellCore_19 = 'AppShell: 작업 창 %d 이(가) 없다';
-  SAppShellCore_20 = 'AppShell: 메인 UI 의 화면 그릇이 화면 이동을 지원하지 않는다(IScreenHostTransfer)';
-  SAppShellCore_21 = 'AppShell: 메인 UI 가 화면 그릇을 만들지 못했다(%s)';
+  SAppShellCore_20 = 'AppShell: 메인 UI 의 화면 호스트가 화면 이동을 지원하지 않는다(IScreenHostTransfer)';
+  SAppShellCore_21 = 'AppShell: 메인 UI 가 화면 호스트를 만들지 못했다(%s)';
   SAppShellCore_22 = '화면 %s 을(를) 열지 못했다: %s';
 
 resourcestring
@@ -137,7 +137,7 @@ resourcestring
   SAppShellCore_08 = 'AppShell: 화면 인스턴스 %d 이(가) 없다(이미 닫혔거나 잘못된 ID)';
   SAppShellCore_09 = 'AppShell: 화면 ID 가 비었다';
   SAppShellCore_10 = 'AppShell: 화면 %s 을(를) 열 권한이 없다';
-  SAppShellCore_11 = 'AppShell: 메인 UI 가 화면 그릇을 만들지 못했다(%s)';
+  SAppShellCore_11 = 'AppShell: 메인 UI 가 화면 호스트를 만들지 못했다(%s)';
   SAppShellCore_12 = 'AppShell: 화면 %s 을(를) 만들지 못했다';
   SAppShellCore_13 = 'AppShell: 화면 %s(인스턴스 %d)은(는) 명령 %s 을(를) 선언하지 않았다';
   SAppShellCore_14 = 'AppShell: 작업 창 %d 이(가) 없다';

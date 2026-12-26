@@ -15,7 +15,7 @@ const
 
 resourcestring
   SModuleFindNone = '없음';
-  SArrangeComponents = '구성 요소 정리';
+  SArrangeComponents = '컴포넌트 정리';
   SShellCaption = 'lumiStudio';
   SPanelProject = '프로젝트';
   SPanelEditors = '편집기';
@@ -183,7 +183,7 @@ resourcestring
   SEvaluateButton = '평가(&E)';
   SEvaluateModify = '수정(&M)';
   SDebugDetached = '%s 에서 분리했습니다. 프로그램은 계속 실행됩니다.';
-  SRunNeedsHost = '%s 파일은 직접 실행할 수 없습니다. 프로젝트 옵션의 디버거 페이지에서 호스트 응용 프로그램을 지정하세요.';
+  SRunNeedsHost = '%s 파일은 직접 실행할 수 없습니다. 프로젝트 옵션의 디버거 페이지에서 호스트 애플리케이션을 지정하세요.';
   SLanguageAddTitle = '언어 추가';
   SLanguageRemoveTitle = '언어 제거';
   SLanguageRemoveAsk = '''%s'' 언어의 번역 파일을 지울까요?';
@@ -489,7 +489,7 @@ resourcestring
   SRefactorApply = '적용(&A)';
   SRefactorDiscard = '버리기(&D)';
   SRefactorApplied = '바꿈: %d개';
-  SOptionsFormatter = '서식기';
+  SOptionsFormatter = '포맷터';
   SOptionsDebugger = '디버거';
   SOptionsNotifyExceptions = '언어 예외 알림(&N)';
   SOptionsIgnoredExceptions = '무시할 예외 타입(&I)';
@@ -655,9 +655,9 @@ resourcestring
   SMenuItemProperties = '속성(&R)...';
   SMenuAddToForm = '폼에 추가(&A)';
   SMenuPages = '페이지(&P)';
-  SMenuToggleBookmarks = '책갈피 설정(&T)';
-  SMenuGotoBookmarks = '책갈피로 이동(&G)';
-  SMenuBookmarkN = '책갈피 &%d';
+  SMenuToggleBookmarks = '북마크 설정(&T)';
+  SMenuGotoBookmarks = '북마크로 이동(&G)';
+  SMenuBookmarkN = '북마크 &%d';
   SMenuFolding = '코드 접기(&F)';
   SMenuFoldAll = '모두 접기(&A)';
   SMenuUnfoldAll = '모두 펼치기(&N)';
@@ -844,7 +844,7 @@ resourcestring
   SFormReplaceRename = '이름 바꾸기';
   SFormReplaceWith = '새 값';
   SFormFound = '폼에서 찾기: %d개';
-  SProjectPageApplication = '응용 프로그램';
+  SProjectPageApplication = '애플리케이션';
   SProjectPageVersionInfo = '버전 정보';
   SProjectTitle = '제목';
   SProjectIcon = '아이콘';
@@ -865,7 +865,7 @@ resourcestring
   SProjectProductName = '제품 이름';
   SProjectCopyright = '저작권';
   SProjectPageDebugger = '디버거';
-  SProjectHost = '호스트 응용 프로그램';
+  SProjectHost = '호스트 애플리케이션';
   SProjectRunFolder = '작업 폴더';
   SProjectEnvironment = '환경 변수(이름=값, 한 줄에 하나)';
   SLogRunHostMissing = '실행할 프로그램이 없습니다: %s';
@@ -876,7 +876,7 @@ resourcestring
   SProjectWarningsAsErrors = '오류로 볼 메시지 번호';
   SProjectWritableConstants = '쓰기 가능한 타입 상수';
   SProjectImageBase = '이미지 베이스(16진수)';
-  SProjectAppType = '응용 프로그램 타입';
+  SProjectAppType = '애플리케이션 타입';
   SProjectAppTypeSource = '소스의 $APPTYPE';
   SProjectAppTypeConsole = '콘솔';
   SProjectPageForms = '폼';
@@ -893,7 +893,7 @@ resourcestring
   SProjectOverflowChecks = '오버플로 검사';
   SProjectIOChecks = '입출력 검사';
   SProjectStackChecks = '스택 검사';
-  SProjectAssertions = '어서션';
+  SProjectAssertions = '어설션';
   SProjectShowHints = '힌트 보이기';
   SProjectShowWarnings = '경고 보이기';
   SProjectDisabledMessages = '끌 메시지 번호';
@@ -1023,7 +1023,7 @@ resourcestring
   SDialogClose = '닫기';
   SFindSkipComments = '주석 제외';
   SFindSkipStrings = '문자열 제외';
-  SFindWholeWord = '낱말 단위(&W)';
+  SFindWholeWord = '단어 단위(&W)';
   SFindFollowIgnore = '.gitignore 따르기';
   SFindFolder = '폴더(&D)';
   SFindSubfolders = '하위 폴더 포함(&U)';
@@ -1132,7 +1132,7 @@ resourcestring
   SLogFileSetSaved = '파일 묶음 %s: 파일 %d개를 저장했습니다 (저장하지 않은 새 파일은 빼고)';
   SStatusModified = '수정됨';
   SStatusInsert = '삽입';
-  SStatusOverwrite = '겹쳐 쓰기';
+  SStatusOverwrite = '덮어쓰기';
   SStructureUses = '사용 유닛';
   SStructureTypes = '타입';
   SStructureRoutines = '프로시저';
@@ -1218,6 +1218,7 @@ resourcestring
   SLanguageEditorAccessKey = '액세스 키가 없거나 둘 이상';
   SLanguageEditorAccessKeyTwice = '같은 메뉴에 같은 액세스 키';
   SLanguageEditorUnknownKey = 'IDE에 없는 키';
+  SLanguageEditorTerms = '용어집과 다름';
 
 { the system's UI language as a language code: 'ko' for Korean, else 'en' }
 function SystemLanguageCode: string;
@@ -1238,7 +1239,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1202] of TResStringItem = (
+  IdeStringItems: array[0..1203] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -1281,6 +1282,7 @@ const
     (Res: @SLanguageEditorAccessKey; Name: 'SLanguageEditorAccessKey'),
     (Res: @SLanguageEditorAccessKeyTwice; Name: 'SLanguageEditorAccessKeyTwice'),
     (Res: @SLanguageEditorUnknownKey; Name: 'SLanguageEditorUnknownKey'),
+    (Res: @SLanguageEditorTerms; Name: 'SLanguageEditorTerms'),
     (Res: @SScalePercent; Name: 'SScalePercent'),
     (Res: @SNoWordAtCaret; Name: 'SNoWordAtCaret'),
     (Res: @SAskReplaceFiles; Name: 'SAskReplaceFiles'),

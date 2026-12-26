@@ -1,0 +1,15 @@
+﻿program SlideShowTest;
+
+{ The transitions of Vcl.SlideTransitions and the slide show over them. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  SlideShowTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

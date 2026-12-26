@@ -1,0 +1,85 @@
+{
+  "service": "terms",
+  "methods": {
+    "terms.find": {
+      "description": "What the glossary of the Korean screens has for a word, English or Korean: ask before writing one. The same as lumi terms find",
+      "args": {
+        "type": "object",
+        "properties": {
+          "word": {
+            "type": "string",
+            "description": "type, 타입"
+          }
+        },
+        "required": [
+          "word"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "glossary": {
+            "type": "array",
+            "description": "en, use (what to write), also (right too), avoid (not to write), note"
+          },
+          "reference": {
+            "type": "array",
+            "description": "the reference list's (lumi terms import), only to compare: en, ko, definition"
+          },
+          "file": {
+            "type": "string",
+            "description": "the glossary's file"
+          }
+        }
+      }
+    },
+    "terms.check": {
+      "description": "Words to avoid in a Korean text, or in the Korean texts of a file (Pascal, ko.lang). The same as lumi terms check",
+      "args": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "a text"
+          },
+          "english": {
+            "type": "string",
+            "description": "the same text in English: tells which meaning a word has"
+          },
+          "path": {
+            "type": "string",
+            "description": "a file, in place of a text; none of both: the editor in front"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "findings": {
+            "type": "array",
+            "description": "line, column, found, use, english, note, sure (false: only when it means that), key, message"
+          },
+          "texts": {
+            "type": "integer",
+            "description": "how many Korean texts were checked"
+          }
+        }
+      }
+    }
+  },
+  "interface": {
+    "name": "ITermServices",
+    "property": "Terms",
+    "guid": "{9B7D89D4-5E3A-4AF1-AAC5-2A074E6BC212}",
+    "methods": [
+      [
+        "Find",
+        "terms.find"
+      ],
+      [
+        "Check",
+        "terms.check"
+      ]
+    ]
+  }
+}

@@ -51,7 +51,7 @@
       }
     },
     "translation.texts": {
-      "description": "A language's texts with their Korean and English originals, in batches. problems: placeholders, lineBreaks, spaces, accessKey, accessKeyTwice, unknownKey",
+      "description": "A language's texts with their Korean and English originals, in batches. problems: placeholders, lineBreaks, spaces, accessKey, accessKeyTwice, unknownKey, terms (a word the glossary says not to write: terms.find)",
       "args": {
         "type": "object",
         "properties": {

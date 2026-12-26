@@ -31,7 +31,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 API = HERE / 'api'
-API_VERSION = 7
+API_VERSION = 8
 TOOLS_API = HERE.parent / 'ToolsAPI' / 'Ide.ToolsApi.pas'
 SERVICES_IMPL = HERE.parent / 'vcl' / 'Vcl.IdeServices.Api.pas'
 

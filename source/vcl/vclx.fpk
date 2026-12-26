@@ -33,6 +33,8 @@ contains
   Vcl.DataModule,
   Vcl.Divider,
   Vcl.Ruler,
+  Vcl.SlideShow,
+  Vcl.SlideTransitions,
   Vcl.DocumentRuler,
   Vcl.Frame,
   Vcl.DropdownFrame,

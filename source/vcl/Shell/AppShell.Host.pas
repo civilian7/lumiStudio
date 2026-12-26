@@ -429,7 +429,7 @@ resourcestring
   SShellHostSettings = '환경설정';
   SShellHostSidebarLeft = '왼쪽 사이드바';
   SShellHostSidebarRight = '오른쪽 사이드바';
-  SShellHostSidebarBottom = '아래 판';
+  SShellHostSidebarBottom = '아래 패널';
   SShellHostLayoutReset = '배치 초기화';
   SShellHostHelp = '사용 설명서';
   SShellHostPartNext = '다음 영역으로';

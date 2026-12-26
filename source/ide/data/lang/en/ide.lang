@@ -1202,6 +1202,7 @@ IdeStrings.SLanguageEditorSpaces=Spaces at the ends differ
 IdeStrings.SLanguageEditorAccessKey=Access key missing or doubled
 IdeStrings.SLanguageEditorAccessKeyTwice=Access key used twice in the menu
 IdeStrings.SLanguageEditorUnknownKey=Key not in the IDE
+IdeStrings.SLanguageEditorTerms=Not the glossary's word
 # --- IdeMenus (generated) ---
 IdeMenus.SCmdFile=&File
 IdeMenus.SCmdFileNew=&New

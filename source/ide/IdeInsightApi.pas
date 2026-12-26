@@ -39,7 +39,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Math, System.TypInfo, System.Generics.Collections, System.Json, Vcl.TextEditor.Utils, Insight.Outline, Insight.Flow, Insight.Interfaces,
+  System.Math, System.TypInfo, System.Generics.Collections, System.Json, Vcl.TextEditor.Utils, Insight.Outline, Insight.Terms, Insight.Flow, Insight.Interfaces,
   Vcl.Base.Forms, Vcl.Commands, Vcl.IdeServices, IdeShell;
 {$ENDREGION}
 
@@ -203,6 +203,79 @@ begin
   end;
 end;
 
+function WordList(const AWords: TArray<string>): TJsonArray;
+begin
+  Result := TJsonArray.Create;
+  for var Word in AWords do
+    Result.Add(Word);
+end;
+
+{ the glossary for a file or a folder: the nearest above it, else the IDE's own }
+function GlossaryFor(const AFolder: string): TGlossary;
+begin
+  Result := if AFolder <> '' then GlossaryOf(AFolder) else nil;
+  if Result = nil then
+    Result := GlossaryIn(ExtractFilePath(ParamStr(0)) + 'data\terms.ko.json');
+  if Result = nil then
+    raise ETerms.Create('no glossary (terms.ko.json)');
+end;
+
+function TermDoc(const AFinding: TTermFinding; ALine, AColumn: Integer; const AKey: string): TJsonObject;
+begin
+  Result := JsonObjectOf(['line', ALine, 'column', AColumn, 'found', AFinding.Found, 'use', AFinding.Use, 'english',
+    AFinding.English, 'note', AFinding.Note, 'sure', AFinding.Sure, 'key', AKey, 'message', AFinding.Message]);
+end;
+
+procedure RegisterTermCommands(AShell: TIdeShell);
+begin
+  RegisterCommand('terms.find', function: string begin Result := 'The glossary''s word'; end,
+    procedure(ACall: TCommandCall)
+    begin
+      var Glossary := GlossaryFor(AShell.FFolder);
+      var Entries := TJsonArray.Create;
+      for var Entry in Glossary.Find(ACall.ArgText('word')) do
+        Entries.Add(JsonObjectOf(['en', WordList(Entry.English), 'use', Entry.Use, 'also', WordList(Entry.Also), 'avoid',
+          WordList(Entry.Avoid), 'note', Entry.Note]));
+      var References := TJsonArray.Create;
+      if FileExists(ReferenceFileName) then
+      begin
+        var Reference := TTermReference.Create(ReferenceFileName);
+        try
+          for var Term in Reference.Find(ACall.ArgText('word'), 12) do
+            References.Add(JsonObjectOf(['en', Term.English, 'ko', Term.Korean, 'definition', Term.Definition]));
+        finally
+          Reference.Free;
+        end;
+      end;
+      ACall.ResultDoc := JsonObjectOf(['glossary', Entries, 'reference', References, 'file', Glossary.FileName]);
+    end, 'editor', '', '', '', AShell);
+  RegisterCommand('terms.check', function: string begin Result := 'Words the glossary says not to write'; end,
+    procedure(ACall: TCommandCall)
+    begin
+      var Findings := TJsonArray.Create;
+      var Count := 1;
+      if ACall.ArgText('text') <> '' then
+      begin
+        for var Finding in GlossaryFor(AShell.FFolder).Check(ACall.ArgText('text'), ACall.ArgText('english')) do
+          Findings.Add(TermDoc(Finding, 1, Finding.Column, ''));
+      end
+      else
+      begin
+        var Path := ACall.ArgText('path');
+        Path := if Path <> '' then ExpandFileName(Path) else AShell.ModuleApi.PathOf(AShell.ModuleApi.EditorOf(''));
+        if not HasTermTexts(Path) then
+          raise ETerms.CreateFmt('not a Pascal source or a Korean .lang file: %s', [Path]);
+        var Glossary := GlossaryFor(ExtractFileDir(Path));
+        var Texts := TermTexts(Path, AShell.UnitText(Path));
+        Count := Length(Texts);
+        for var Text in Texts do
+          for var Finding in Glossary.Check(Text.Text, Text.English) do
+            Findings.Add(TermDoc(Finding, Text.Line, Text.Column + Finding.Column - 1, Text.Key));
+      end;
+      ACall.ResultDoc := JsonObjectOf(['findings', Findings, 'texts', Count]);
+    end, 'editor', '', '', '', AShell);
+end;
+
 procedure TIdeInsightApi.RegisterCommands;
 const
   RefactorKinds: array[0..17] of string = ('declareVariable', 'declareField', 'extractMethod', 'introduceVariable',
@@ -212,6 +285,7 @@ const
 begin
   var Shell := Self.Shell;
   var Api := Self;
+  RegisterTermCommands(Shell);
 
   { code insight at a place }
   RegisterCommand('insight.complete', function: string begin Result := 'Completions at a place'; end,

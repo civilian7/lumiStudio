@@ -149,7 +149,7 @@ view|보기(&V)|&View|
     view.codeMetrics|코드 지표(&M)|Code &Metrics|
   view.lists|목록(&L)|&Lists|
     view.toDoList|할 일 목록(&D)|To-&Do List|
-    view.bookmarks|책갈피(&K)|Boo&kmarks|
+    view.bookmarks|북마크(&K)|Boo&kmarks|
     view.findResults|찾기 결과(&R)|Find &Results|
   view.toolWindows|도구 창(&D)|Tool Win&dows|
     view.dataExplorer|데이터 탐색기(&A)|D&ata Explorer|
@@ -386,7 +386,7 @@ help|도움말(&H)|&Help|
 COMMANDS = r"""
 tools.editorOptions|편집기 옵션...|Editor Options...|
 tools.debuggerOptions|디버거 옵션...|Debugger Options...|
-tools.formatterOptions|서식기 옵션...|Formatter Options...|
+tools.formatterOptions|포맷터 옵션...|Formatter Options...|
 tools.language.korean|한국어|Korean|
 tools.language.english|English|English|
 tools.keymap.default|기본(델파이)|Default (Delphi)|

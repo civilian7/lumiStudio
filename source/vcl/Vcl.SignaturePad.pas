@@ -899,7 +899,7 @@ begin
 
   if LMagic <> SIGN_MAGIC then
   begin
-    raise EReadError.Create('서명 형식이 아닙니다(머리 표식 불일치).');
+    raise EReadError.Create('서명 형식이 아닙니다(헤더 불일치).');
   end;
 
   var LVer: Byte := 0;
@@ -907,7 +907,7 @@ begin
 
   if LVer > SIGN_VERSION then
   begin
-    raise EReadError.CreateFmt('더 높은 판(%d)의 서명입니다. 이 컨트롤은 %d 까지 읽습니다.',
+    raise EReadError.CreateFmt('더 높은 버전(%d)의 서명입니다. 이 컨트롤은 %d 까지 읽습니다.',
       [LVer, SIGN_VERSION]);
   end;
 

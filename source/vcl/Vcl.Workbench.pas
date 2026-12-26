@@ -38,7 +38,7 @@ resourcestring
   SWorkbenchPanelIdUnknown = '등록되지 않은 패널 ID 입니다: %s';
   SWorkbenchCommandNameTaken = '같은 이름의 명령이 이미 있습니다: %s';
   SWorkbenchLayoutLoadFailed = '저장된 배치를 읽지 못해 기본 배치로 엽니다: %s';
-  SWorkbenchPanelRegistered = '이미 등록된 판입니다 — ID·기본 영역은 등록 뒤 바꿀 수 없습니다: %s';
+  SWorkbenchPanelRegistered = '이미 등록된 패널입니다 — ID·기본 영역은 등록 뒤 바꿀 수 없습니다: %s';
 
 const
   WB_CMD_HIDE_ALL = 'view.layout.hideAll';

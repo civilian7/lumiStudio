@@ -95,7 +95,7 @@ resourcestring
   SPrintPdfPictureFont = '글꼴 "%s"은 문서에 넣는 것이 허락되지 않아 글자를 그림으로 넣었습니다';
   SPrintPdfSidewaysText = '세로로 눕힌 글자를 도형으로 넣었습니다(찾기·복사 안 됨)';
   SPrintPdfBrushText = '단색이 아닌 붓으로 그린 글자를 도형으로 넣었습니다(찾기·복사 안 됨)';
-  SPrintPdfBrushShape = '그림 붓이나 PDF 로 옮길 수 없는 그러데이션으로 칠한 도형을 그림으로 넣었습니다';
+  SPrintPdfBrushShape = '그림 붓이나 PDF 로 옮길 수 없는 그라데이션으로 칠한 도형을 그림으로 넣었습니다';
   SPrintPdfMaskShape = '불투명도 붓·마스크로 칠한 도형을 그림으로 넣었습니다';
   SPrintPdfEffectImage = '색 글리프(이모지)나 효과를 거친 이미지를 그림으로 넣었습니다(찾기·복사 안 됨)';
   SPrintPdfOddBitmap = 'PDF 로 바로 옮길 수 없는 비트맵을 다시 그려 넣었습니다';

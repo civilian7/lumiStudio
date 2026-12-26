@@ -124,7 +124,7 @@ resourcestring
   SCmdViewCodeMetrics = '코드 지표(&M)';
   SCmdViewLists = '목록(&L)';
   SCmdViewToDoList = '할 일 목록(&D)';
-  SCmdViewBookmarks = '책갈피(&K)';
+  SCmdViewBookmarks = '북마크(&K)';
   SCmdViewFindResults = '찾기 결과(&R)';
   SCmdViewToolWindows = '도구 창(&D)';
   SCmdViewDataExplorer = '데이터 탐색기(&A)';
@@ -315,7 +315,7 @@ resourcestring
   SCmdHelpAbout = '정보(&A)...';
   SCmdToolsEditorOptions = '편집기 옵션...';
   SCmdToolsDebuggerOptions = '디버거 옵션...';
-  SCmdToolsFormatterOptions = '서식기 옵션...';
+  SCmdToolsFormatterOptions = '포맷터 옵션...';
   SCmdToolsLanguageKorean = '한국어';
   SCmdToolsLanguageEnglish = 'English';
   SCmdToolsKeymapDefault = '기본(델파이)';

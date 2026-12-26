@@ -454,6 +454,11 @@ type
     procedure Notify(const AText: WideString); safecall;
   end;
 
+  TTermServices = class(TInterfacedObject, ITermServices)
+    function Find(const AWord: WideString): WideString; safecall;
+    function Check(const AText, AEnglish, APath: WideString): WideString; safecall;
+  end;
+
   TTestServices = class(TInterfacedObject, ITestServices)
     function List(ARefresh: WordBool): WideString; safecall;
     function Run(const AOnly: WideString): WideString; safecall;
@@ -530,6 +535,7 @@ type
     FRun: IRunServices;
     FSearch: ISearchServices;
     FStatus: IStatusServices;
+    FTerms: ITermServices;
     FTests: ITestServices;
     FThemes: IThemeServices;
     FToolBars: IToolBarServices;
@@ -570,6 +576,7 @@ type
     function Run: IRunServices; safecall;
     function Search: ISearchServices; safecall;
     function Status: IStatusServices; safecall;
+    function Terms: ITermServices; safecall;
     function Tests: ITestServices; safecall;
     function Themes: IThemeServices; safecall;
     function ToolBars: IToolBarServices; safecall;
@@ -5486,6 +5493,37 @@ begin
   end;
 end;
 
+function TTermServices.Find(const AWord: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['word'] := string(AWord);
+    Answer := ExecuteCommand('terms.find', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TTermServices.Check(const AText, AEnglish, APath: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if AText <> '' then
+      Args.S['text'] := string(AText);
+    if AEnglish <> '' then
+      Args.S['english'] := string(AEnglish);
+    if APath <> '' then
+      Args.S['path'] := string(APath);
+    Answer := ExecuteCommand('terms.check', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
 function TTestServices.List(ARefresh: WordBool): WideString;
 begin
   var Args := TJsonObject.Create;
@@ -6044,6 +6082,11 @@ begin
   Result := FStatus;
 end;
 
+function TIdeServicesRoot.Terms: ITermServices;
+begin
+  Result := FTerms;
+end;
+
 function TIdeServicesRoot.Tests: ITestServices;
 begin
   Result := FTests;
@@ -6143,6 +6186,7 @@ begin
   Root.FRun := TRunServices.Create;
   Root.FSearch := TSearchServices.Create;
   Root.FStatus := TStatusServices.Create;
+  Root.FTerms := TTermServices.Create;
   Root.FTests := TTestServices.Create;
   Root.FThemes := TThemeServices.Create;
   Root.FToolBars := TToolBarServices.Create;

@@ -1647,6 +1647,15 @@ begin
     Check('language editor: a wrong placeholder', Told.Contains('"placeholders"') and Told.Contains('"No.Such"') and
       Answer('translation.check', '{"language":"ja"}').Contains(FormatKey), Told);
 
+    { the glossary: a word asked for, a text and the IDE's own Korean checked }
+    Told := Answer('terms.find', '{"word":"type"}');
+    Check('terms: find', Told.Contains('"타입"'), Told);
+    Told := Answer('terms.check', '{"text":"형을 고르십시오","english":"Choose the type"}');
+    Check('terms: check', Told.Contains('"found":"형"') and Told.Contains('"sure":true') and
+      Answer('terms.check', '{"text":"타입을 고르십시오","english":"Choose the type"}').Contains('"findings":[]'), Told);
+    Told := Answer('translation.check', '{"language":"ko"}');
+    Check('terms: the IDE''s Korean', not Told.Contains('"terms"'), Copy(Told, 1, 600));
+
     { two items of one menu with one access key }
     Told := Answer('translation.setTexts', '{"language":"ja","texts":{"IdeMenus.SCmdEdit":"編集(&F)"}}');
     Check('language editor: an access key twice', Told.Contains('"accessKeyTwice"'), Told);

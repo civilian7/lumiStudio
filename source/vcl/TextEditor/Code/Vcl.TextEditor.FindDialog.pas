@@ -116,7 +116,7 @@ resourcestring
   STextEditorFindDialogEditFindTextHint = '찾을 말을 적으십시오';
   STextEditorFindDialogLblReplaceCaption = '바꿀 말';
   STextEditorFindDialogChkCaseCaption = '대소문자 구분(&C)';
-  STextEditorFindDialogChkWholeWordsCaption = '낱말 단위(&W)';
+  STextEditorFindDialogChkWholeWordsCaption = '단어 단위(&W)';
   STextEditorFindDialogChkWrapCaption = '끝에서 처음으로(&R)';
   STextEditorFindDialogChkSelectionCaption = '고른 자리에서만(&S)';
   STextEditorFindDialogLabel2Caption = '방식';
@@ -400,7 +400,7 @@ begin
   end;
 
   { 주의: <b>여는 순간 이미 찾아 둔다.</b> 칸에 글자만 넣고 두면 <c>MatchCount</c> 가 0 이고
-    강조도 없다 — 낱말을 고르고 <c>Ctrl+F</c> 를 누른 사람은 <b>그 자리들이 이미 칠해져
+    강조도 없다 — 단어을 고르고 <c>Ctrl+F</c> 를 누른 사람은 <b>그 자리들이 이미 칠해져
     있기를</b> 기대한다. 단추를 눌러야 비로소 찾는 것은 한 박자 늦다.
     주의: 커서는 옮기지 않는다 — <c>CountAll</c> 은 자리만 모은다. }
   PullFromControls;

@@ -38,13 +38,13 @@ resourcestring
   SDbMemoDescription = '필드에 연결한 여러 줄 입력 칸입니다.';
   SDbImageDescription = '필드의 그림을 보여 줍니다.';
   SDbListBoxDescription = '목록에서 필드 값을 고릅니다.';
-  SDbComboBoxDescription = '펼침 목록에서 필드 값을 고릅니다.';
+  SDbComboBoxDescription = '드롭다운 목록에서 필드 값을 고릅니다.';
   SDbCheckBoxDescription = '필드 값을 켬과 끔으로 보여 주고 바꿉니다.';
   SDbRadioGroupDescription = '라디오 단추로 필드 값을 고릅니다.';
-  SDbLookupComboDescription = '다른 데이터셋에서 찾아 필드 값을 고르는 펼침 상자입니다.';
+  SDbLookupComboDescription = '다른 데이터셋에서 찾아 필드 값을 고르는 드롭다운 상자입니다.';
   SDbMaskEditDescription = '필드에 연결한, 입력 형식(마스크)을 따르는 입력 칸입니다.';
   SDbButtonEditDescription = '필드에 연결한, 단추 달린 입력 칸입니다.';
-  SDbComboEditDescription = '필드에 연결한, 펼침 목록이 달린 입력 칸입니다.';
+  SDbComboEditDescription = '필드에 연결한, 드롭다운 목록이 달린 입력 칸입니다.';
   SDbSpinEditDescription = '필드에 연결한 숫자 입력 칸입니다.';
   SDbAmountEditDescription = '필드에 연결한 금액 입력 칸입니다.';
   SDbDateTimePickerDescription = '필드의 날짜나 시간을 고릅니다.';

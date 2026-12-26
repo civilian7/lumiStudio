@@ -472,6 +472,7 @@ type
     class procedure RegisterFromFolder(const AFolder: string; ARecursive: Boolean = False); static;
 
     /// <summary>아이콘을 반환합니다. 없으면 nil.</summary>
+    /// <remarks><c>segoe:Save</c> 처럼 앞에 <c>segoe:</c> 를 붙이면 Windows 아이콘 글꼴의 것이다(<c>Vcl.SystemIcons</c>).</remarks>
     class function Get(const AName: string): TSvgIcon; static;
 
     /// <summary>아이콘을 D2D 캔버스에 그립니다.</summary>
@@ -737,7 +738,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils,
-  System.AtomicFile;
+  System.AtomicFile,
+  Vcl.SystemIcons;
 {$ENDREGION}
 
 { ---- SCSvgBuilder ---- }
@@ -2069,7 +2071,19 @@ end;
 
 class function TSvgIconRegistry.Get(const AName: string): TSvgIcon;
 begin
-  if not FIcons.TryGetValue(AName, Result) then
+  if FIcons.TryGetValue(AName, Result) then
+  begin
+    Exit;
+  end;
+
+  { segoe:<name> - an icon of Windows' icon font: its outline is registered the first time it is asked for }
+  var LPathData: string;
+  if TSystemIcons.PathOf(AName, LPathData) then
+  begin
+    Result := TSvgIcon.Create(LPathData, TSystemIcons.ViewBox, TSystemIcons.ViewBox, 0);
+    FIcons.Add(AName, Result);
+  end
+  else
   begin
     Result := nil;
   end;
@@ -2077,7 +2091,7 @@ end;
 
 class function TSvgIconRegistry.Contains(const AName: string): Boolean;
 begin
-  Result := FIcons.ContainsKey(AName);
+  Result := Get(AName) <> nil;
 end;
 
 class function TSvgIconRegistry.Names: TArray<string>;

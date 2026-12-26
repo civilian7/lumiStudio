@@ -39,12 +39,12 @@ uses
 resourcestring
   SDefsTitle = '필드 정의 - %s';
   SColName = '이름';
-  SColType = '형';
+  SColType = '타입';
   SColSize = '크기';
   SColRequired = '필수';
   SColDescription = '설명';
   SLabelName = '이름';
-  SLabelType = '형';
+  SLabelType = '타입';
   SLabelSize = '크기';
   SLabelPrecision = '정밀도';
   SLabelDescription = '설명';

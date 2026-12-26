@@ -1295,7 +1295,7 @@ resourcestring
   SReportBadValue = '값이 맞지 않습니다: %s';
   SReportUnknownType = '모르는 종류입니다: %s';
   SReportNotTemplate = '리포트 템플릿이 아닙니다 ("report": 1 이 없습니다)';
-  SReportNewer = '더 새로운 판의 템플릿입니다: %d';
+  SReportNewer = '더 새로운 버전의 템플릿입니다: %d';
   SReportUnknownPaper = '모르는 용지입니다: %s';
   SReportUnknownStyle = '모르는 스타일입니다: %s';
   SReportUnknownTable = '데이터에 없는 표입니다: %s';

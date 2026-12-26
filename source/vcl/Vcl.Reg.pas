@@ -27,7 +27,7 @@ uses
 
 resourcestring
   SLabelDescription = '글자를 보여 줍니다. 입력은 받지 않습니다.';
-  SPanelDescription = '다른 컨트롤을 담는 판입니다.';
+  SPanelDescription = '다른 컨트롤을 담는 패널입니다.';
   SActionListDescription = '메뉴와 단추가 함께 쓰는 액션을 모아 둡니다.';
   SImageDescription = '그림을 보여 줍니다.';
   SLinkLabelDescription = '누를 수 있는 링크가 든 글자입니다.';

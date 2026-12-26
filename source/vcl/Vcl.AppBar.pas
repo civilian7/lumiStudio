@@ -1173,7 +1173,7 @@ begin
     // 주의: 비공식 기법이라 Windows 판에 따라 벽지용 WorkerW 가 아예 없다. 조용히 넘어가지 않는다.
     DetachFromDesktop(LScreenRect);
     TLog.Instance.Warn('바탕화면 WorkerW 를 찾지 못해 「항상 맨 뒤」로 되돌립니다.', LOG_TAG);
-    DoLayerFallback('바탕화면 WorkerW 를 찾지 못했습니다(Windows 판에 따라 없을 수 있습니다).');
+    DoLayerFallback('바탕화면 WorkerW 를 찾지 못했습니다(Windows 버전에 따라 없을 수 있습니다).');
     Exit;
   end;
 

@@ -111,7 +111,7 @@ type
 
 resourcestring
   SShellLayoutText1 = '셸 배치를 읽지 못해 기본 배치로 엽니다: %s';
-  SShellLayoutText2 = '셸 배치 문서의 판(%d)이 이 셸(%d)보다 새로워 기본 배치로 엽니다';
+  SShellLayoutText2 = '셸 배치 문서의 버전(%d)이 이 셸(%d)보다 새로워 기본 배치로 엽니다';
 
 implementation
 

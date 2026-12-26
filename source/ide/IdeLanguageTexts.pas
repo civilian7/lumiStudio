@@ -35,7 +35,9 @@ type
     { another item of the same menu has the same access key }
     lbAccessKeyTwice,
     { a key the IDE no longer has }
-    lbUnknownKey
+    lbUnknownKey,
+    { a Korean text with a word its glossary says not to write (Insight.Terms) }
+    lbTerms
   );
   TLanguageProblems = set of TLanguageProblem;
 
@@ -46,6 +48,8 @@ type
     { the translation, '' none }
     Text: string;
     Problems: TLanguageProblems;
+    { lbTerms: the words and what to write (낱말 → 단어) }
+    Terms: string;
     { its place in the menus (-1: no menu item) and the menu it is in }
     MenuOrder, MenuGroup: Integer;
   end;
@@ -124,13 +128,13 @@ const
   { the names the open API uses }
   LanguagePartNames: array[TLanguagePart] of string = ('ide', 'menus', 'controls');
   LanguageProblemNames: array[TLanguageProblem] of string = ('placeholders', 'lineBreaks', 'spaces', 'accessKey',
-    'accessKeyTwice', 'unknownKey');
+    'accessKeyTwice', 'unknownKey', 'terms');
 
 implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.StrUtils, System.Math, System.Generics.Defaults, System.AtomicFile, System.Lang, IdeMenus;
+  System.IOUtils, System.StrUtils, System.Math, System.Generics.Defaults, System.AtomicFile, System.Lang, Insight.Terms, IdeMenus;
 {$ENDREGION}
 
 const
@@ -579,6 +583,20 @@ procedure TLanguageTexts.CheckRow(AIndex: Integer);
 begin
   if not (lbUnknownKey in FRows[AIndex].Problems) then
     FRows[AIndex].Problems := LanguageProblemsOf(FRows[AIndex].Korean, FRows[AIndex].English, FRows[AIndex].Text);
+
+  { the IDE's own glossary: for its Korean }
+  FRows[AIndex].Terms := '';
+  if FCode <> 'ko' then
+    Exit;
+  var Glossary := GlossaryIn(ExtractFilePath(ParamStr(0)) + 'data\terms.ko.json');
+  if Glossary = nil then
+    Exit;
+  for var Finding in Glossary.Check(FRows[AIndex].Text, FRows[AIndex].English) do
+    if Finding.Sure then
+    begin
+      Include(FRows[AIndex].Problems, lbTerms);
+      FRows[AIndex].Terms := FRows[AIndex].Terms + (if FRows[AIndex].Terms <> '' then ', ' else '') + Finding.Found + ' → ' + Finding.Use;
+    end;
 end;
 
 { the access keys of one menu: each translated item's against the other translated ones' }

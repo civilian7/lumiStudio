@@ -1365,9 +1365,9 @@ function WebViewPageThemeScript(const AExtraCss: string; AScheme: TWebViewColorS
 function WebViewPreferredColorScheme: Integer;
 
 resourcestring
-  SWebViewAbiMismatchFormat = 'lumiwebview.dll 판 번호가 맞지 않아 웹뷰를 만들지 않았습니다(DLL %d, 필요 %d) — 같은 판으로 다시 배포하십시오';
+  SWebViewAbiMismatchFormat = 'lumiwebview.dll 버전이 맞지 않아 웹뷰를 만들지 않았습니다(DLL %d, 필요 %d) — 같은 버전으로 다시 배포하십시오';
   SWebViewRevealTimedOut = '첫 문서 신호가 상한 안에 오지 않아 웹뷰를 그냥 드러냈습니다';
-  SWebViewCleanupFailedFormat = '웹뷰 곁방을 치우지 못했다: %s (%s)';
+  SWebViewCleanupFailedFormat = '웹뷰 보조 폴더를 정리하지 못했습니다: %s (%s)';
   SWebViewProcessDiedFormat = '웹뷰 프로세스가 죽었다 (kind=%d)';
   SWebViewReadyNotificationDiscardedDuringDispose = '해체 중에 도착한 웹뷰 준비 통보를 버렸다';
   SWebViewCrossOriginSettingFailedFormat = '교차 출처 제한 설정을 넘기지 못했다 (%s: %s)';

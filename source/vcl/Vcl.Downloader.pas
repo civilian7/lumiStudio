@@ -13,7 +13,7 @@ uses
 {$ENDREGION}
 
 resourcestring
-  SDownloadDirCreateFailed = '디렉토리 생성 실패: %s';
+  SDownloadDirCreateFailed = '폴더 생성 실패: %s';
   SDownloadFailed = '다운로드 실패: %s';
   SDownloadSha256Mismatch = 'SHA256 불일치 — 기대 %s, 실제 %s';
   SDownloadReplaceFailed = '파일 교체 실패: %s';

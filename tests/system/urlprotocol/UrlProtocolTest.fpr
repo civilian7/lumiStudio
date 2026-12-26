@@ -1,0 +1,16 @@
+﻿program UrlProtocolTest;
+
+{ System.FileAssoc: a link of the application's own scheme - its parts, the argument it comes in, the registration
+  there and gone again (a scheme of the test's own, the current user's registry). }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  UrlProtocolTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

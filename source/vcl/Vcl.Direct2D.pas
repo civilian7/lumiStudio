@@ -2037,7 +2037,7 @@ resourcestring
   SDirect2DBeginDrawOffscreenOpenIgnored = 'BeginDraw: 오프스크린이 열린 채로 호출됨 — 무시';
   SDirect2DEndDrawOffscreenOpenIgnored = 'EndDraw: 오프스크린이 열린 채로 호출됨 — 무시';
   SDirect2DEndDrawUnreleasedTransformFormat = 'EndDraw: 미해제 변환 %d 개 — 되감는다';
-  SDirect2DMakeStopCollectionTooFewStops = 'MakeStopCollection: 그라디언트 스톱이 2개 미만 — 생성 불가';
+  SDirect2DMakeStopCollectionTooFewStops = 'MakeStopCollection: 그라데이션 스톱이 2개 미만 — 생성 불가';
   SDirect2DCreateGradientStopCollectionFailed = 'CreateGradientStopCollection 실패';
   SDirect2DCreateLinearGradientBrushFailed = 'CreateLinearGradientBrush 실패';
   SDirect2DCreateRadialGradientBrushFailed = 'CreateRadialGradientBrush 실패';
@@ -2051,7 +2051,7 @@ resourcestring
   SDirect2DCreateTextLayoutFailedFormat = 'CreateTextLayout 실패(폭=%d) — 히트테스트 불가';
   SDirect2DHitTestPointFailedFormat = 'HitTestPoint 실패(%d, %d) — -1 반환';
   SDirect2DHitTestTextPositionFailedFormat = 'HitTestTextPosition 실패(인덱스 %d) — 0 반환';
-  SDirect2DHitTestTextRangeProbeFailedFormat = 'HitTestTextRange 탐침 실패: HRESULT=$%x';
+  SDirect2DHitTestTextRangeProbeFailedFormat = 'HitTestTextRange 프로브 실패: HRESULT=$%x';
   SDirect2DHitTestTextRangeFailedFormat = 'HitTestTextRange 실패: HRESULT=$%x';
   SDirect2DCreateRoundedRectGeometryFailedFallback = 'CreateRoundedRectangleGeometry 실패 — 축정렬 클립으로 대체';
   SDirect2DCreateLayerFailedSkip = 'CreateLayer 실패 — 레이어를 건너뛴다';

@@ -77,7 +77,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math, System.IOUtils, System.TypInfo, Win32.UI.WindowsAndMessaging, Win32.System.Threading,
-  Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, System.Lang, Insight.Syntax, Insight.Inspections, LumiLint, Insight.Outline,
+  Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, System.Lang, Insight.Syntax, Insight.Inspections, Insight.Terms, LumiLint, Insight.Outline,
   Vcl.Bar, Vcl.Controls, Vcl.Dock.Types, Vcl.Buttons, Vcl.Labels, Vcl.Inspector.Rtti, Vcl.Themes, Vcl.TextEditor.KeyCommands, Vcl.Direct2D,
   IdeShell, IdeStrings, IdeMenus, IdeInsightApi, LumiProjectFile, IdeToolPaths;
 {$ENDREGION}
@@ -342,6 +342,33 @@ begin
   ShowDiagnostics;
 end;
 
+function TermDiagnostics(const AFileName, AText: string): TArray<TDiagnostic>;
+begin
+  Result := nil;
+  var Glossary: TGlossary := nil;
+  try
+    Glossary := GlossaryOf(ExtractFileDir(AFileName));
+  except
+    { the glossary is being written: when it can be read again }
+    on Exception do
+      Exit;
+  end;
+  if Glossary = nil then
+    Exit;
+  for var Text in TermTexts(AFileName, AText) do
+    for var Finding in Glossary.Check(Text.Text, Text.English) do
+    begin
+      var Diagnostic := Default(TDiagnostic);
+      Diagnostic.FileName := AFileName;
+      Diagnostic.Line := Text.Line;
+      Diagnostic.Column := Text.Column + Finding.Column - 1;
+      Diagnostic.Severity := if Finding.Sure then 'warning' else 'hint';
+      Diagnostic.Message := Finding.Message + ' (LUMI4100)';
+      Diagnostic.Code := 'terms';
+      Result := Result + [Diagnostic];
+    end;
+end;
+
 procedure TIdeDiagnostics.QuickCheck(AEditor: TCodeEditor; const AFileName: string);
 begin
   var Kept: TArray<TDiagnostic> := nil;
@@ -379,6 +406,9 @@ begin
       Kept := Kept + [Diagnostic];
     end;
   end;
+  { words the project's glossary says not to write (terms.ko.json in the file's folder or above it) }
+  if Shell.Options.Inspections and HasTermTexts(AFileName) then
+    Kept := Kept + TermDiagnostics(AFileName, AEditor.Text);
   { a class behind its interfaces, an interface its classes are behind }
   Kept := Kept + Shell.CodeInsight.InterfaceDiagnostics(AEditor, AFileName);
   { the plugins' providers for the file (ICodeInsightProvider) }

@@ -68,6 +68,7 @@ contains
   Vcl.StyleDefaults,
   Vcl.Styles,
   Vcl.Svg,
+  Vcl.SystemIcons,
   Vcl.Themes,
   Vcl.Timers,
   Vcl.UIAProvider,

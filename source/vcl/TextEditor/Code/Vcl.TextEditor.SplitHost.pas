@@ -150,7 +150,7 @@ type
 
 resourcestring
   STextEditorSplitNoEditor = '나눌 편집기가 없습니다. Editor 를 먼저 정하십시오.';
-  STextEditorSplitForeignGroup = '공유 묶음의 원본(Primary)이 이 그릇의 편집기가 아닙니다.';
+  STextEditorSplitForeignGroup = '공유 묶음의 원본(Primary)이 이 호스트의 편집기가 아닙니다.';
 
 implementation
 

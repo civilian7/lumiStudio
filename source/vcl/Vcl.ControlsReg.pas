@@ -73,7 +73,7 @@ resourcestring
   SCheckBoxDescription = '켬과 끔을 고르는 확인란입니다.';
   SRadioButtonDescription = '같은 묶음에서 하나만 고르는 단추입니다.';
   SListBoxDescription = '목록에서 항목을 고릅니다.';
-  SComboBoxDescription = '입력 칸과 펼침 목록을 합친 상자입니다.';
+  SComboBoxDescription = '입력 칸과 드롭다운 목록을 합친 상자입니다.';
   SScrollBarDescription = '값이나 보이는 범위를 옮기는 막대입니다.';
   SGroupBoxDescription = '제목 붙은 테두리로 컨트롤을 묶습니다.';
   SRadioGroupDescription = '라디오 단추 묶음입니다. 고른 것은 ItemIndex 입니다.';
@@ -84,9 +84,9 @@ resourcestring
   SBevelDescription = '구분선이나 들어가고 나온 테두리를 그립니다.';
   SScrollBoxDescription = '내용이 넘치면 스크롤되는 상자입니다.';
   SSplitterDescription = '끌어서 옆 컨트롤의 크기를 바꾸는 막대입니다.';
-  SFlowPanelDescription = '자식 컨트롤을 차례로 흘려 배치하는 판입니다.';
-  SGridPanelDescription = '자식 컨트롤을 행과 열의 칸에 배치하는 판입니다.';
-  SFieldPanelDescription = '입력 폼의 칸을 줄과 단에 맞춰 놓는 판입니다. 칸의 자리와 폭은 적지 않습니다.';
+  SFlowPanelDescription = '자식 컨트롤을 차례로 배치하는 패널입니다.';
+  SGridPanelDescription = '자식 컨트롤을 행과 열의 칸에 배치하는 패널입니다.';
+  SFieldPanelDescription = '입력 폼의 칸을 줄과 단에 맞춰 놓는 패널입니다. 칸의 자리와 폭은 적지 않습니다.';
   SFieldBoxDescription = '입력 폼의 칸입니다. 라벨과 입력 컨트롤이 한 줄에 놓입니다.';
   SFieldHeadingDescription = '입력 폼의 칸들을 구역으로 나누는 제목입니다.';
   SValueListEditorDescription = '이름=값 쌍을 표로 편집합니다.';
@@ -114,7 +114,7 @@ resourcestring
   STaskDialogDescription = '제목, 설명, 단추, 확인란을 갖춘 작업 대화상자입니다.';
   SShellTreeViewDescription = '파일 시스템의 폴더를 트리로 보여 줍니다.';
   SShellListViewDescription = '폴더 안의 파일을 목록으로 보여 줍니다.';
-  SShellTreeComboBoxDescription = '폴더를 고르는 펼침 상자입니다.';
+  SShellTreeComboBoxDescription = '폴더를 고르는 드롭다운 상자입니다.';
 
 var
   Descriptions: array[0..49] of TResStringItem;

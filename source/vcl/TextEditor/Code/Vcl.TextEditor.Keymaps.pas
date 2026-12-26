@@ -272,8 +272,8 @@ resourcestring
   STextEditorKeymapsCmdRight = '오른쪽으로';
   STextEditorKeymapsCmdUp = '위로';
   STextEditorKeymapsCmdDown = '아래로';
-  STextEditorKeymapsCmdWordLeft = '한 낱말 왼쪽';
-  STextEditorKeymapsCmdWordRight = '한 낱말 오른쪽';
+  STextEditorKeymapsCmdWordLeft = '한 단어 왼쪽';
+  STextEditorKeymapsCmdWordRight = '한 단어 오른쪽';
   STextEditorKeymapsCmdLineBegin = '줄 처음';
   STextEditorKeymapsCmdLineEnd = '줄 끝';
   STextEditorKeymapsCmdPageUp = '한 화면 위';
@@ -287,8 +287,8 @@ resourcestring
   STextEditorKeymapsCmdSelectionRight = '오른쪽으로 선택';
   STextEditorKeymapsCmdSelectionUp = '위로 선택';
   STextEditorKeymapsCmdSelectionDown = '아래로 선택';
-  STextEditorKeymapsCmdSelectionWordLeft = '한 낱말 왼쪽 선택';
-  STextEditorKeymapsCmdSelectionWordRight = '한 낱말 오른쪽 선택';
+  STextEditorKeymapsCmdSelectionWordLeft = '한 단어 왼쪽 선택';
+  STextEditorKeymapsCmdSelectionWordRight = '한 단어 오른쪽 선택';
   STextEditorKeymapsCmdSelectionLineBegin = '줄 처음까지 선택';
   STextEditorKeymapsCmdSelectionLineEnd = '줄 끝까지 선택';
   STextEditorKeymapsCmdSelectionPageUp = '한 화면 위까지 선택';
@@ -297,7 +297,7 @@ resourcestring
   STextEditorKeymapsCmdSelectionPageBottom = '화면 맨 아래까지 선택';
   STextEditorKeymapsCmdSelectionEditorTop = '문서 처음까지 선택';
   STextEditorKeymapsCmdSelectionEditorBottom = '문서 끝까지 선택';
-  STextEditorKeymapsCmdSelectionWord = '낱말 선택';
+  STextEditorKeymapsCmdSelectionWord = '단어 선택';
   STextEditorKeymapsCmdSelectAll = '모두 선택';
   STextEditorKeymapsCmdScrollUp = '한 줄 위로 스크롤';
   STextEditorKeymapsCmdScrollDown = '한 줄 아래로 스크롤';
@@ -308,9 +308,9 @@ resourcestring
   STextEditorKeymapsCmdOverwriteMode = '덮어쓰기 모드';
   STextEditorKeymapsCmdBackspace = '앞 글자 지우기';
   STextEditorKeymapsCmdDeleteChar = '뒤 글자 지우기';
-  STextEditorKeymapsCmdDeleteWord = '낱말 지우기';
-  STextEditorKeymapsCmdDeleteWordBackward = '앞 낱말 지우기';
-  STextEditorKeymapsCmdDeleteWordForward = '뒤 낱말 지우기';
+  STextEditorKeymapsCmdDeleteWord = '단어 지우기';
+  STextEditorKeymapsCmdDeleteWordBackward = '앞 단어 지우기';
+  STextEditorKeymapsCmdDeleteWordForward = '뒤 단어 지우기';
   STextEditorKeymapsCmdDeleteBeginningOfLine = '줄 처음까지 지우기';
   STextEditorKeymapsCmdDeleteEndOfLine = '줄 끝까지 지우기';
   STextEditorKeymapsCmdDeleteLine = '줄 지우기';
@@ -336,7 +336,7 @@ resourcestring
   STextEditorKeymapsCmdLowerCase = '소문자로';
   STextEditorKeymapsCmdAlternatingCase = '대소문자 뒤집기';
   STextEditorKeymapsCmdSentenceCase = '문장 첫 글자만 대문자';
-  STextEditorKeymapsCmdTitleCase = '낱말 첫 글자를 대문자';
+  STextEditorKeymapsCmdTitleCase = '단어 첫 글자를 대문자';
   STextEditorKeymapsCmdUpperCaseBlock = '블록을 대문자로';
   STextEditorKeymapsCmdLowerCaseBlock = '블록을 소문자로';
   STextEditorKeymapsCmdAlternatingCaseBlock = '블록 대소문자 뒤집기';

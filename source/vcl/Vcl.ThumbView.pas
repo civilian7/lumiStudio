@@ -583,7 +583,7 @@ function ExtractJpegThumbnail(const AJpeg: TBytes; out AThumb: TBytes): Boolean;
 
 resourcestring
   SThumbViewDecodeFailedFormat = '썸네일 디코드 실패: %s (%s: %s)';
-  SThumbViewDirScanFailedFormat = '디렉토리 스캔 실패: %s (%s: %s)';
+  SThumbViewDirScanFailedFormat = '폴더 스캔 실패: %s (%s: %s)';
 
 implementation
 

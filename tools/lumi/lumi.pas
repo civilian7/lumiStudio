@@ -14,6 +14,8 @@
     lumi lint  [dir|file] [--json] code that compiles but is likely wrong (LUMI4001.., nothing is built)
     lumi uses  [dir] [--why=Unit] [--check] [--dot] [--json] what the units use of each other, and in a circle
     lumi format [dir|file] [--check] [--json] the sources' white space (--check: only told, exit code 1)
+    lumi terms find <word> | check [dir|file] [--changed] [--reference] | import <file.tbx> the words of the Korean
+                                screens: what to write for one, and texts with a word to avoid (terms.ko.json)
     lumi run   [dir]             build, then start the application (a service project: lumiserver with its package)
     lumi client [dir|openapi.json] [--out=file] the unit that calls a service, from what its routes say
     lumi test  [dir] [--json]    build app and test server, run the self-test
@@ -52,7 +54,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiUnitGraph, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiStandIn, LumiAdapters, Migrate.Repairs, Migrate.Cases, Insight.Inspections, Insight.UnitGraph, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiUnitGraph, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiStandIn, LumiAdapters, Migrate.Repairs, Migrate.Cases, Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.Format;
 
 type
   TDiag = record
@@ -5597,6 +5599,8 @@ var
   ManualOutput: TJsonObject;
   { what lumi uses found (--json) }
   UsesOutput: TJsonObject;
+  { lumi terms' answer }
+  TermsOutput: TJsonObject;
   ManualResults: TJsonArray;
 
 procedure Report(const ACommand: string; AOk: Boolean);
@@ -5620,6 +5624,8 @@ begin
         O.O['manual'] := ManualOutput.Clone;
       if Assigned(UsesOutput) then
         O.O['uses'] := UsesOutput.Clone;
+      if Assigned(TermsOutput) then
+        O.O['terms'] := TermsOutput.Clone;
       if Assigned(ManualResults) then
         O.A['results'] := ManualResults.Clone;
       A := O.A['diagnostics'];
@@ -5939,6 +5945,139 @@ begin
       Files.Free;
     end;
   end;
+end;
+
+{ ---- lumi terms: the words of the Korean screens (Insight.Terms, LumiTerms) ---- }
+
+{ the .lang files below AFolder }
+procedure FindLanguageFiles(const AFolder: string; AFound: TStringList);
+begin
+  for var Name in TDirectory.GetFiles(AFolder, '*.lang', TSearchOption.soAllDirectories) do
+  begin
+    { (what is above AFolder does not count: a test's folder is in out) }
+    var Below := '\' + LowerCase(Copy(Name, Length(IncludeTrailingPathDelimiter(AFolder)) + 1, MaxInt));
+    if not Below.Contains('\out\') and not Below.Contains('\.') then
+      AFound.Add(Name);
+  end;
+end;
+
+{ the platform's glossary, for files with none of their own: in a checkout the source's, else bin\data }
+function ShippedGlossary: string;
+begin
+  Result := PlatformDir + 'source\terms.ko.json';
+  if not FileExists(Result) then
+    Result := ExtractFilePath(ParamStr(0)) + 'data\terms.ko.json';
+  if not FileExists(Result) then
+    Result := '';
+end;
+
+function JsonList(const AWords: TArray<string>): TJsonArray;
+begin
+  Result := TJsonArray.Create;
+  for var Word in AWords do
+    Result.Add(Word);
+end;
+
+procedure TermsFind(const AWord: string);
+begin
+  var Glossary := GlossaryOf(GetCurrentDir);
+  if (Glossary = nil) and (ShippedGlossary <> '') then
+    Glossary := GlossaryIn(ShippedGlossary);
+  TermsOutput := JsonObjectOf(['word', AWord]);
+  var Entries := TermsOutput.A['glossary'];
+  if Assigned(Glossary) then
+    for var Entry in Glossary.Find(AWord) do
+    begin
+      Entries.Add(JsonObjectOf(['en', JsonList(Entry.English), 'use', Entry.Use, 'also', JsonList(Entry.Also), 'avoid',
+        JsonList(Entry.Avoid), 'note', Entry.Note]));
+      if not JsonOut then
+        WriteLn((if Entry.English <> nil then string.Join(', ', Entry.English) + ': ' else '') + Entry.Use +
+          (if Entry.Also <> nil then '  (also ' + string.Join(', ', Entry.Also) + ')' else '') +
+          (if Entry.Avoid <> nil then '  not ' + string.Join(', ', Entry.Avoid) else '') +
+          (if Entry.Note <> '' then '  - ' + Entry.Note else ''));
+    end;
+  var References := TermsOutput.A['reference'];
+  if FileExists(ReferenceFileName) then
+  begin
+    var Reference := autofree TTermReference.Create(ReferenceFileName);
+    for var Term in Reference.Find(AWord, 12) do
+    begin
+      References.Add(JsonObjectOf(['en', Term.English, 'ko', Term.Korean, 'definition', Term.Definition]));
+      if not JsonOut then
+        WriteLn('  reference: ' + Term.English + ' = ' + Term.Korean);
+    end;
+  end;
+  if not JsonOut and (Entries.Count = 0) and (References.Count = 0) then
+    WriteLn('nothing for ' + AWord);
+end;
+
+{ lumi terms find <word> | check [folder|file] [--changed] [--reference] | import <file.tbx> }
+function TermsCommand: Boolean;
+begin
+  Result := True;
+  var Action := LowerCase(ParamStr(2));
+  var Target := '';
+  var ChangedOnly := False;
+  var WithReference := False;
+  for var I := 3 to ParamCount do
+    if ParamStr(I) = '--changed' then
+      ChangedOnly := True
+    else if ParamStr(I) = '--reference' then
+      WithReference := True
+    else if not ParamStr(I).StartsWith('--') then
+      Target := Trim(Target + ' ' + ParamStr(I));
+
+  if (Action = 'find') and (Target <> '') then
+    TermsFind(Target)
+  else if (Action = 'import') and (Target <> '') then
+  begin
+    var Count := ImportReference(ExpandFileName(Target), ReferenceFileName);
+    TermsOutput := JsonObjectOf(['terms', Count, 'file', ReferenceFileName]);
+    if not JsonOut then
+      WriteLn(Format('%d terms in %s', [Count, ReferenceFileName]));
+  end
+  else if Action = 'check' then
+  begin
+    Target := ExcludeTrailingPathDelimiter(ExpandFileName(if Target <> '' then Target else GetCurrentDir));
+    var Files := autofree TStringList.Create;
+    var Folder := Target;
+    if FileExists(Target) then
+    begin
+      Files.Add(Target);
+      Folder := ExtractFileDir(Target);
+    end
+    else if not DirectoryExists(Target) then
+      raise Exception.Create('no such file or folder: ' + Target)
+    else
+    begin
+      FindSources(Target, True, Files);
+      FindLanguageFiles(Target, Files);
+      Files.Sort;
+    end;
+    var Reference: TTermReference := nil;
+    if WithReference then
+    begin
+      if not FileExists(ReferenceFileName) then
+        raise Exception.Create('no reference list: lumi terms import <file.tbx> makes one');
+      Reference := TTermReference.Create(ReferenceFileName);
+    end;
+    try
+      var Texts := 0;
+      for var Hit in CheckTerms(Files.ToStringArray, Folder, ShippedGlossary,
+        ChangedOnly, Reference, Texts) do
+        if Hit.IsReference then
+          AddDiag(Hit.FileName, Hit.Line, Hit.Column, 'hint', 'LUMI4101', Format('%s is "%s" in the reference list%s',
+            [Hit.Finding.English, Hit.Finding.Use, if Hit.Key <> '' then ' [' + Hit.Key + ']' else '']))
+        else
+          AddDiag(Hit.FileName, Hit.Line, Hit.Column, if Hit.Finding.Sure then 'error' else 'warning', 'LUMI4100',
+            Hit.Finding.Message + (if Hit.Key <> '' then ' [' + Hit.Key + ']' else ''));
+      TermsOutput := JsonObjectOf(['texts', Texts]);
+    finally
+      Reference.Free;
+    end;
+  end
+  else
+    raise Exception.Create('lumi terms find <word> | check [folder|file] [--changed] [--reference] | import <file.tbx>');
 end;
 
 { ---- lumi uses: what the units use of each other (Insight.UnitGraph) ---- }
@@ -9178,10 +9317,10 @@ begin
       Report(Command, Ok and (ErrorCount = 0));
     if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
   end;
-  if (Command = 'lint') or (Command = 'format') or (Command = 'ci') then
+  if (Command = 'lint') or (Command = 'format') or (Command = 'ci') or (Command = 'terms') then
   begin
     try
-      Ok := if Command = 'lint' then LintCommand else if Command = 'ci' then CiCommand else FormatCommand;
+      Ok := if Command = 'lint' then LintCommand else if Command = 'terms' then TermsCommand else if Command = 'ci' then CiCommand else FormatCommand;
     except
       on E: Exception do
       begin
@@ -9214,6 +9353,7 @@ begin
   begin
     WriteLn('usage: lumi lib | lumi build|rebuild|check|run|test [project dir] [--json] [--fix] [--format=msbuild|github|delphi] | ' +
       'lumi lint [project dir|dir|file] [--json] | lumi format [project dir|dir|file] [--check] [--json] | ' +
+      'lumi terms find <word>|check [dir|file] [--changed] [--reference]|import <file.tbx> [--json] | ' +
       'lumi uses [project dir|dir] [--why=Unit] [--check] [--dot [--out=file]] [--json] | ' +
       'lumi tests [test project dir] [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file] | lumi ide commands|call ... | ' +
       'lumi form schema|check|fmt ... | lumi manual [facts|check|set|accept|rename|page] ... | lumi sqlmapper <folder> [out.xml] | ' +

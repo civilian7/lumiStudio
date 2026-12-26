@@ -571,7 +571,7 @@ resourcestring
   SMarkdownViewerDocumentRenderFailed = '이 문서를 그리지 못했습니다';
   SMarkdownViewerRenderDoneFormat = '마크다운 뷰어: 그리기 끝(rev %d · 제목 %d · 원문 %d 자)';
   SMarkdownViewerImageBase64DecodeFailedFormat = '마크다운 뷰어: 그림 base64 를 풀지 못했다: %s: %s';
-  SMarkdownViewerMessageHandlerExceptionFormat = '마크다운 뷰어: 메시지 처리 중 예외 — 통로를 지킨다 (%s: %s)';
+  SMarkdownViewerMessageHandlerExceptionFormat = '마크다운 뷰어: 메시지 처리 중 예외 — 채널은 유지합니다 (%s: %s)';
   SMarkdownViewerBundleLoadBytesFormat = '마크다운 뷰어: 번들 %d 바이트를 웹뷰에 싣는다';
   SMarkdownViewerBundleResourceReadFailedFormat = '마크다운 뷰어: 번들 리소스를 읽지 못했다: %s: %s';
   SMarkdownViewerEngineReadFailed = '미리보기 엔진을 읽지 못했습니다';

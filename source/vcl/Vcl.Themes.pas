@@ -587,12 +587,12 @@ function ThemeCssJs: string;
 resourcestring
   SThemeTokenCanvasBg = '디자인 지면 바깥(작업 영역) 배경 — 흰 지면이 종이처럼 도드라지게';
   SThemeTokenDiffAddedLine = '비교: 추가된 줄 배경';
-  SThemeTokenDiffAddedText = '비교: 추가된 낱말';
+  SThemeTokenDiffAddedText = '비교: 추가된 단어';
   SThemeTokenDiffChanged = '비교: 수정 표시(연결 띠·개요 막대)';
   SThemeTokenDiffHatch = '비교: 맞춤 빈 칸 빗금';
   SThemeTokenDiffMoved = '비교: 이동한 줄 배경·연결 표시';
   SThemeTokenDiffRemovedLine = '비교: 삭제된 줄 배경';
-  SThemeTokenDiffRemovedText = '비교: 삭제된 낱말';
+  SThemeTokenDiffRemovedText = '비교: 삭제된 단어';
   SThemeTokenEditorBg = '코드 편집기 배경';
   SThemeTokenEditorFg = '코드 편집기 글자';
   SThemeTokenEditorGutterBg = '코드 편집기 왼쪽 여백(줄 번호) 배경';

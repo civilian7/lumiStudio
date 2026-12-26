@@ -168,7 +168,7 @@ resourcestring
   SVerbMenuEditor = '메뉴 편집기...';
   SVerbRowsEditor = '행 편집기...';
   SVerbButtonsEditor = '단추 편집기...';
-  SVerbMarkersEditor = '표식 편집기...';
+  SVerbMarkersEditor = '마커 편집기...';
   SVerbFooterItemsEditor = '아래쪽 항목 편집기...';
 
 var

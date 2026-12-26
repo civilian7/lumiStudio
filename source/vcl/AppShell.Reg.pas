@@ -23,7 +23,7 @@ uses
 
 resourcestring
   SShellWorkspaceDescription = '화면을 탭으로 열고, 나누고, 떼어 별도 창으로 띄우는 작업 영역입니다.';
-  SShellRailDescription = '작업대의 옆 판을 여닫는 아이콘 줄입니다.';
+  SShellRailDescription = '작업대의 옆 패널을 여닫는 아이콘 줄입니다.';
 
 var
   Descriptions: array[0..1] of TResStringItem;

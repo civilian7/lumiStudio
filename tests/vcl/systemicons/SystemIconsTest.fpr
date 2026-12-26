@@ -1,0 +1,15 @@
+﻿program SystemIconsTest;
+
+{ Windows' own icons by name (Vcl.SystemIcons). }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  SystemIconsTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

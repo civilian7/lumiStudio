@@ -118,11 +118,18 @@ end;
 function ProblemText(AProblems: TLanguageProblems): string;
 const
   Texts: array[TLanguageProblem] of PResStringRec = (@SLanguageEditorPlaceholders, @SLanguageEditorLineBreaks,
-    @SLanguageEditorSpaces, @SLanguageEditorAccessKey, @SLanguageEditorAccessKeyTwice, @SLanguageEditorUnknownKey);
+    @SLanguageEditorSpaces, @SLanguageEditorAccessKey, @SLanguageEditorAccessKeyTwice, @SLanguageEditorUnknownKey,
+    @SLanguageEditorTerms);
 begin
   Result := '';
   for var Problem in AProblems do
     Result := Result + (if Result <> '' then ', ' else '') + SRes(Texts[Problem]);
+end;
+
+{ a text's problems, with the glossary's words }
+function RowProblemText(const ARow: TLanguageRow): string;
+begin
+  Result := ProblemText(ARow.Problems) + (if ARow.Terms <> '' then ': ' + ARow.Terms else '');
 end;
 
 function ProblemNames(AProblems: TLanguageProblems): TJsonArray;
@@ -486,7 +493,7 @@ begin
     if BoxText(FBoxes[2]) <> Row.Text then
       FillBoxText(FBoxes[2], Row.Text);
     FBoxes[2].ReadOnly := Chosen < 0;
-    FProblem.Caption := ProblemText(Row.Problems);
+    FProblem.Caption := RowProblemText(Row);
     FProblem.TextColor := Theme('status.danger');
   finally
     FFilling := False;
@@ -515,7 +522,7 @@ begin
   if FFilling or (FDetailRow < 0) then
     Exit;
   FTexts.SetText(FTexts[FDetailRow].Key, BoxText(FBoxes[2]));
-  FProblem.Caption := ProblemText(FTexts[FDetailRow].Problems);
+  FProblem.Caption := RowProblemText(FTexts[FDetailRow]);
   ShowProgress;
   FGrid.Invalidate;
 end;
@@ -530,7 +537,7 @@ begin
     ColumnKorean: AText := OneLine(Row.Korean);
     ColumnEnglish: AText := OneLine(Row.English);
     ColumnText: AText := OneLine(Row.Text);
-    ColumnProblem: AText := ProblemText(Row.Problems);
+    ColumnProblem: AText := RowProblemText(Row);
   end;
 end;
 
@@ -744,6 +751,8 @@ function RowDocument(const ARow: TLanguageRow): TJsonObject;
 begin
   Result := JsonObjectOf(['key', ARow.Key, 'part', LanguagePartNames[ARow.Part], 'korean', ARow.Korean, 'english', ARow.English,
     'text', ARow.Text, 'problems', ProblemNames(ARow.Problems)]);
+  if ARow.Terms <> '' then
+    Result.S['terms'] := ARow.Terms;
 end;
 
 { the language a call names: it has to be there (translation.create makes one) }

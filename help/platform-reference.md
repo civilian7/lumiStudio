@@ -781,6 +781,50 @@ ones marked *style*.
 kind: `.lumiproj` `"lint": {"disable": ["empty"], "enable": ["with"], "errors": ["LUMI4015"]}` - never reported,
 reported by a build although style, an error that fails the build.
 
+## Words of the Korean screens
+
+`terms.ko.json` is a glossary: which Korean word stands for an English one, and which not to write. A file's glossary is
+the one in its folder or in the nearest folder above it.
+
+```json
+{"terms": [{"en": ["type"], "use": "타입", "also": ["형식"], "avoid": ["형"], "note": "..."}]}
+```
+
+`use` is what to write, `also` what is right too, `avoid` what not to write (whole words; a particle may follow). An
+entry without `en` holds whatever the English says.
+
+- `lumi terms find <word>`: what the glossary has for an English or a Korean word. Ask before writing one.
+- `lumi terms check [folder|file] [--changed]`: the Korean strings of Pascal sources and `ko.lang` files that have a word to
+  avoid. `LUMI4100` is an error when the English beside it (`lang\en.lang`, `data\lang\en`) says which word it is, a
+  warning when it only may be. `--changed`: only lines changed since the last commit.
+- `lumi terms import <file.tbx>`: a terminology list (Microsoft's, for one) kept on this computer to compare with. `find` shows
+  it, `check --reference` tells where it takes the English word over and the text does not (`LUMI4101`, a hint).
+
+The IDE's editor marks the same words in a project that has a glossary, and its language editor in the IDE's own Korean
+texts. Other programs ask with `terms.find` and `terms.check` (`lumi ide call`, a tool of `lumi mcp`).
+
+## Links to an application
+
+`TUrlProtocol` (`System.FileAssoc`) registers a scheme of the application's own for the current user, and reads the link
+it is started with:
+
+```pascal
+var Spec := TUrlProtocolSpec.Make('myapp', 'URL:My application', '--uri');
+TUrlProtocol.Apply(Spec, True);                { when the user turns it on }
+
+var Link: TUrlLink;
+if TUrlProtocol.FindLink(Spec, Link) then      { myapp://patient/12?tab=memo }
+  OpenPatient(Link.Segments[1], Link.Value('tab'));
+```
+
+`Application.OnSecondInstance` gives the arguments of a second start: `TUrlProtocol.FindLink(Spec, AArgs, Link)`. Any web
+page can open such a link: ask before doing what cannot be undone.
+
+## Windows' own icons
+
+`IconName := 'segoe:Save'` is an icon of Windows' symbol font (Segoe Fluent Icons, Segoe MDL2 Assets), wherever an icon
+name goes. `TSystemIcons.Names` (`Vcl.SystemIcons`) has them all.
+
 ## Installers
 
 `lumi package` (the IDE's Project > Deployment) builds the program, gathers

@@ -29,7 +29,8 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils;
+  System.SysUtils,
+  System.Generics.Collections;
 {$ENDREGION}
 
 type
@@ -114,6 +115,33 @@ type
     class function Make(const AScheme, ADisplayName, ASwitch: string; AIconIndex: Integer = 0): TUrlProtocolSpec; static;
   end;
 
+  /// <summary>받은 링크 하나 — <c>스킴://경로?이름=값#조각</c> 을 푼 것.</summary>
+  /// <remarks>주의: <b>밖에서 온 값이다</b> — 아무 웹 페이지나 이 앱의 링크를 열 수 있다. 값은 입력으로만 다루고,
+  ///   묻지 않고 지우거나 보내는 일에 쓰지 않는다.</remarks>
+  TUrlLink = record
+    /// <summary>스킴(소문자).</summary>
+    Scheme: string;
+    /// <summary>경로의 조각들, 퍼센트 부호화를 푼 것. <c>app://open/환자/12</c> 는 <c>open</c>, <c>환자</c>, <c>12</c>.
+    ///   호스트 자리도 첫 조각이다. 빈 조각은 없다(브라우저가 끝에 <c>/</c> 를 붙이기도 한다).</summary>
+    Segments: TArray<string>;
+    /// <summary><c>#</c> 뒤.</summary>
+    Fragment: string;
+    /// <summary><c>?</c> 뒤의 이름과 값, 온 순서대로.</summary>
+    Params: TArray<TPair<string, string>>;
+
+    /// <summary>조각들을 <c>/</c> 로 이은 것.</summary>
+    function Path: string;
+    /// <summary>이름의 첫 값(대소문자 무시). 없으면 <paramref name="ADefault"/>.</summary>
+    /// <param name="AName">이름.</param>
+    /// <param name="ADefault">없을 때의 값.</param>
+    function Value(const AName: string; const ADefault: string = ''): string;
+    /// <summary>링크를 푼다. <c>스킴://…</c> 과 <c>스킴:…</c> 둘 다 받는다.</summary>
+    /// <param name="AUri">받은 그대로의 링크.</param>
+    /// <param name="ALink">푼 것.</param>
+    /// <returns>스킴이 없거나 퍼센트 부호화가 깨졌으면 False.</returns>
+    class function TryParse(const AUri: string; out ALink: TUrlLink): Boolean; static;
+  end;
+
   /// <summary>그 스킴이 지금 누구에게 등록돼 있나.</summary>
   TUrlProtocolState = (
     /// <summary>아무에게도.</summary>
@@ -150,6 +178,15 @@ type
     /// <param name="AWanted">등록하고 싶으면 <c>True</c>.</param>
     /// <returns>지금 상태가 원하는 것과 같으면 True. 바꾸다 실패했으면 False(로그만).</returns>
     class function  Apply(const ASpec: TUrlProtocolSpec; AWanted: Boolean): Boolean; static;
+    /// <summary>인자들에서 이 앱이 받은 링크를 찾는다 — 전용 스위치 <b>바로 다음</b> 인자 하나만 본다(스위치가 비었으면
+    ///   그 스킴으로 시작하는 첫 인자).</summary>
+    /// <param name="ASpec">등록한 명세.</param>
+    /// <param name="AArgs">명령줄 인자들. 이미 떠 있는 앱이면 <c>Application.OnSecondInstance</c> 가 준 것.</param>
+    /// <param name="ALink">찾은 링크.</param>
+    /// <returns>이 스킴의 링크가 있으면 True.</returns>
+    class function  FindLink(const ASpec: TUrlProtocolSpec; const AArgs: TArray<string>; out ALink: TUrlLink): Boolean; overload; static;
+    /// <summary>이 실행의 명령줄에서 찾는다.</summary>
+    class function  FindLink(const ASpec: TUrlProtocolSpec; out ALink: TUrlLink): Boolean; overload; static;
   end;
 
 resourcestring
@@ -168,6 +205,7 @@ uses
   System.Classes,
   System.Win.Registry,
   System.IOUtils,
+  System.NetEncoding,
   System.Log,
   System.Lang;
 {$ENDREGION}
@@ -407,6 +445,135 @@ end;
 
 {$ENDREGION}
 
+{$REGION 'TUrlLink'}
+
+function TUrlLink.Path: string;
+begin
+  Result := string.Join('/', Segments);
+end;
+
+function TUrlLink.Value(const AName, ADefault: string): string;
+begin
+  for var LParam in Params do
+  begin
+    if SameText(LParam.Key, AName) then
+    begin
+      Exit(LParam.Value);
+    end;
+  end;
+
+  Result := ADefault;
+end;
+
+{ RFC 3986 의 스킴: 글자로 시작하고 글자·숫자·+·-·. 만 }
+function IsScheme(const AText: string): Boolean;
+begin
+  Result := (AText <> '') and CharInSet(AText[1], ['a'..'z', 'A'..'Z']);
+
+  for var LChar in AText do
+  begin
+    Result := Result and CharInSet(LChar, ['a'..'z', 'A'..'Z', '0'..'9', '+', '-', '.']);
+  end;
+end;
+
+{ % 다음은 반드시 16진수 둘이다 — 깨진 링크를 반쯤 풀어 넘기지 않는다. }
+function TryUriDecode(const AText: string; APlusAsSpace: Boolean; out AValue: string): Boolean;
+const
+  CHex = ['0'..'9', 'a'..'f', 'A'..'F'];
+begin
+  AValue := '';
+
+  for var I := 1 to Length(AText) do
+  begin
+    if (AText[I] = '%')
+      and not ((I + 2 <= Length(AText)) and CharInSet(AText[I + 1], CHex) and CharInSet(AText[I + 2], CHex)) then
+    begin
+      Exit(False);
+    end;
+  end;
+
+  AValue := TURLEncoding.URIDecode(AText, APlusAsSpace);
+  Result := True;
+end;
+
+class function TUrlLink.TryParse(const AUri: string; out ALink: TUrlLink): Boolean;
+begin
+  ALink := Default(TUrlLink);
+  var LRest := AUri.Trim;
+  var LColon := LRest.IndexOf(':');
+
+  if (LColon < 1) or not IsScheme(LRest.Substring(0, LColon)) then
+  begin
+    Exit(False);
+  end;
+
+  var LLink := Default(TUrlLink);
+  LLink.Scheme := LRest.Substring(0, LColon).ToLower;
+  LRest := LRest.Substring(LColon + 1);
+
+  { 주의: <b>나눈 다음에 푼다.</b> 먼저 풀면 값 안에 든 %26(&)·%2F(/)·%23(#)이 구분자로 바뀐다. }
+  var LHash := LRest.IndexOf('#');
+
+  if LHash >= 0 then
+  begin
+    if not TryUriDecode(LRest.Substring(LHash + 1), False, LLink.Fragment) then
+    begin
+      Exit(False);
+    end;
+
+    LRest := LRest.Substring(0, LHash);
+  end;
+
+  var LQuery := LRest.IndexOf('?');
+
+  if LQuery >= 0 then
+  begin
+    for var LItem in LRest.Substring(LQuery + 1).Split(['&']) do
+    begin
+      if LItem = '' then
+      begin
+        Continue;
+      end;
+
+      var LEqual := LItem.IndexOf('=');
+      var LName := if LEqual >= 0 then LItem.Substring(0, LEqual) else LItem;
+      var LValue := if LEqual >= 0 then LItem.Substring(LEqual + 1) else '';
+      var LParam: TPair<string, string>;
+
+      if not TryUriDecode(LName, True, LParam.Key) or not TryUriDecode(LValue, True, LParam.Value) then
+      begin
+        Exit(False);
+      end;
+
+      LLink.Params := LLink.Params + [LParam];
+    end;
+
+    LRest := LRest.Substring(0, LQuery);
+  end;
+
+  for var LPart in LRest.Split(['/']) do
+  begin
+    if LPart = '' then
+    begin
+      Continue;
+    end;
+
+    var LSegment: string;
+
+    if not TryUriDecode(LPart, False, LSegment) then
+    begin
+      Exit(False);
+    end;
+
+    LLink.Segments := LLink.Segments + [LSegment];
+  end;
+
+  ALink := LLink;
+  Result := True;
+end;
+
+{$ENDREGION}
+
 {$REGION 'TUrlProtocol'}
 
 class function TUrlProtocol.CommandExe(const ACommand: string): string;
@@ -583,6 +750,44 @@ begin
       Result := False;
     end;
   end;
+end;
+
+class function TUrlProtocol.FindLink(const ASpec: TUrlProtocolSpec; const AArgs: TArray<string>;
+  out ALink: TUrlLink): Boolean;
+begin
+  for var I := 0 to High(AArgs) do
+  begin
+    if (ASpec.Switch <> '') and ((I = 0) or not SameText(AArgs[I - 1], ASpec.Switch)) then
+    begin
+      Continue;
+    end;
+
+    if TUrlLink.TryParse(AArgs[I], ALink) and SameText(ALink.Scheme, ASpec.Scheme) then
+    begin
+      Exit(True);
+    end;
+
+    { 스위치 다음 인자 하나만 받는다 }
+    if ASpec.Switch <> '' then
+    begin
+      Break;
+    end;
+  end;
+
+  ALink := Default(TUrlLink);
+  Result := False;
+end;
+
+class function TUrlProtocol.FindLink(const ASpec: TUrlProtocolSpec; out ALink: TUrlLink): Boolean;
+begin
+  var LArgs: TArray<string> := nil;
+
+  for var I := 1 to ParamCount do
+  begin
+    LArgs := LArgs + [ParamStr(I)];
+  end;
+
+  Result := FindLink(ASpec, LArgs, ALink);
 end;
 
 {$ENDREGION}
