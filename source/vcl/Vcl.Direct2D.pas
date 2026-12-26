@@ -53,6 +53,10 @@ type
   TBrushKey = Int64;
 
 const
+  { the bounds of a print's darkness (InkLevel), in percent }
+  INK_LEVEL_MIN = 50;
+  INK_LEVEL_MAX = 150;
+
   /// <summary>단일 줄 텍스트를 히트테스트/측정할 때 <b>줄바꿈이 일어나지 않도록</b> 넘기는
   ///   레이아웃 최대 폭(px). HitTestPoint/HitTestTextPosition 의 AMaxWidth 표준값이다.
   ///   컨트롤마다 다른 값을 쓰면 레이아웃 캐시가 갈리고 좌표계가 서로 어긋나므로 이 상수를 쓸 것.</summary>
@@ -334,6 +338,9 @@ type
     { 캐시 }
     FBrushCache: TDictionary<TBrushKey, ID2D1SolidColorBrush>;
     FLiteralText: Boolean;
+    { InkLevel, and what each value of a channel becomes with it }
+    FInkLevel: Integer;
+    FInkCurve: array[Byte] of Byte;
     FGlobalAlpha: Single;   { 전역 불투명도(1.0=불투명). GetBrush 가 모든 알파에 곱한다 }
     FFadeBaseColor: TColor; { GlobalAlpha<1 일 때 Clear 가 섞을 "뒤에 있을 색". clNone=미지정 }
     { 그라디언트 브러시 캐시.
@@ -487,6 +494,11 @@ type
     procedure StoreLayout(const AKey: TLayoutKey; const ALayout: IDWriteTextLayout);
     function BrushKey(AColor: TColor; AAlpha: Single): TBrushKey;
     function D2DColor(AColor: TColor; AAlpha: Single = 1.0): TD2D1ColorF;
+    procedure SetInkLevel(AValue: Integer);
+    { every bitmap of the target is made by these two: InkLevel is in its dots }
+    function NewBitmap(AWidth, AHeight: Integer; ABits: Pointer; AStride: Integer;
+      const AProps: TD2D1BitmapProperties; out ABitmap: ID2D1Bitmap): HRESULT;
+    function BitmapFromSource(const ASource: IWICBitmapSource): ID2D1Bitmap;
     function D2DRectF(const ARect: TRect): TD2D1RectF; overload;
     function D2DRectF(const ARect: TRectF): TD2D1RectF; overload;
     function D2DPointF(AX, AY: Single): TD2D1Point2F;
@@ -550,6 +562,12 @@ type
     ///   (<c>GetBrush</c>)을 지나므로 모든 채우기·선·텍스트에 일괄 적용된다.
     /// </remarks>
     property GlobalAlpha: Single read FGlobalAlpha write FGlobalAlpha;
+    /// <summary>인쇄 농도(%). 100 이면 그대로, 작으면 연하게, 크면 진하게 그린다(<c>INK_LEVEL_MIN</c>~<c>INK_LEVEL_MAX</c>).</summary>
+    /// <remarks>
+    ///   색과 그림에 함께 먹고 글자·선은 벡터로 남는다. 흰색은 언제나 흰색이고, 중간 회색의 잉크가 이 비율이 된다.
+    ///   주의: 그리기 전에 정한다. 이미 만든 그림(<c>CreateImage</c>)에는 먹지 않는다.
+    /// </remarks>
+    property InkLevel: Integer read FInkLevel write SetInkLevel;
     /// <summary>True 면 글자의 <c>&amp;</c> 를 가속키 표시로 보지 않고 그대로 그리고 잰다(목록·트리·그리드의 데이터).</summary>
     property LiteralText: Boolean read FLiteralText write FLiteralText;
     /// <summary>
@@ -2297,6 +2315,7 @@ constructor TD2DCanvas.Create;
 begin
   inherited Create;
   FGlobalAlpha := 1.0;
+  FInkLevel := 100;
   FStyleSize := -1;
   FStyleBaseSize := -1;
   FStyleBold := -1;
@@ -2951,8 +2970,107 @@ var
   LC: TColor;
 begin
   LC := ColorToRGB(AColor);
+  if FInkLevel <> 100 then
+  begin
+    LC := RGB(FInkCurve[GetRValue(LC)], FInkCurve[GetGValue(LC)], FInkCurve[GetBValue(LC)]);
+  end;
+
   Result := D2D1ColorF(GetRValue(LC) / 255.0, GetGValue(LC) / 255.0,
     GetBValue(LC) / 255.0, AAlpha);
+end;
+
+procedure TD2DCanvas.SetInkLevel(AValue: Integer);
+begin
+  { 0 is a record nobody filled: as it is }
+  var Level := if AValue = 0 then 100 else EnsureRange(AValue, INK_LEVEL_MIN, INK_LEVEL_MAX);
+  if Level = FInkLevel then
+  begin
+    Exit;
+  end;
+
+  FInkLevel := Level;
+  FBrushCache.Clear;
+  FLinearGradCache.Clear;
+  FRadialGradCache.Clear;
+  FSvgBitmaps.Clear;
+
+  { less ink: that share of it. More: a curve, so that what is nearly black stays apart; half ink gets just that share }
+  var Share := Level / 100;
+  var Bend := if Level > 100 then -Log2(1 - Share / 2) else 1.0;
+  for var I := 0 to 255 do
+  begin
+    var Light := I / 255;
+    FInkCurve[I] := Round(255 * (if Level > 100 then Power(Light, Bend) else 1 - (1 - Light) * Share));
+  end;
+end;
+
+function TD2DCanvas.NewBitmap(AWidth, AHeight: Integer; ABits: Pointer; AStride: Integer;
+  const AProps: TD2D1BitmapProperties; out ABitmap: ID2D1Bitmap): HRESULT;
+begin
+  if FInkLevel = 100 then
+  begin
+    Exit(FTarget.CreateBitmap(D2D1SizeU(AWidth, AHeight), ABits, AStride, AProps, ABitmap));
+  end;
+
+  var HasAlpha := AProps.pixelFormat.alphaMode = D2D1_ALPHA_MODE_PREMULTIPLIED;
+  var Dots: TBytes;
+  SetLength(Dots, AWidth * AHeight * 4);
+  for var I := 0 to AHeight - 1 do
+  begin
+    var Source := PByte(ABits) + NativeInt(AStride) * I;
+    var Target := PByte(@Dots[NativeInt(AWidth) * 4 * I]);
+    for var J := 0 to AWidth - 1 do
+    begin
+      var Alpha: Integer := if HasAlpha then Source[3] else 255;
+      for var K := 0 to 2 do
+      begin
+        if Alpha = 255 then
+        begin
+          Target[K] := FInkCurve[Source[K]];
+        end
+        else
+        if Alpha > 0 then
+        begin
+          { the colour itself, without its alpha }
+          Target[K] := (FInkCurve[Min(255, Source[K] * 255 div Alpha)] * Alpha + 127) div 255;
+        end;
+      end;
+      Target[3] := Source[3];
+      Inc(Source, 4);
+      Inc(Target, 4);
+    end;
+  end;
+
+  Result := FTarget.CreateBitmap(D2D1SizeU(AWidth, AHeight), @Dots[0], AWidth * 4, AProps, ABitmap);
+end;
+
+function TD2DCanvas.BitmapFromSource(const ASource: IWICBitmapSource): ID2D1Bitmap;
+begin
+  Result := nil;
+
+  if FInkLevel <> 100 then
+  begin
+    var LWidth: UINT := 0;
+    var LHeight: UINT := 0;
+    if (ASource.GetSize(LWidth, LHeight) <> S_OK) or (LWidth = 0) or (LHeight = 0) then
+    begin
+      Exit;
+    end;
+
+    var Dots: TBytes;
+    SetLength(Dots, NativeInt(LWidth) * LHeight * 4);
+    if ASource.CopyPixels(nil, LWidth * 4, Length(Dots), @Dots[0]) = S_OK then
+    begin
+      Result := CreateBitmapFromBuffer(PCardinal(@Dots[0]), LWidth, LHeight);
+    end;
+
+    Exit;
+  end;
+
+  if FTarget.CreateBitmapFromWicBitmap(ASource, nil, Result) <> S_OK then
+  begin
+    Result := nil;
+  end;
 end;
 
 function TD2DCanvas.D2DRectF(const ARect: TRect): TD2D1RectF;
@@ -4246,7 +4364,7 @@ begin
     LProps.dpiY := 96;
 
     var LBitmap: ID2D1Bitmap := nil;
-    if not Succeeded(FTarget.CreateBitmap(D2D1SizeU(LSlot.Width, LSlot.Height),
+    if not Succeeded(NewBitmap(LSlot.Width, LSlot.Height,
       @LSlot.Pixels[0], LSlot.Width * 4, LProps, LBitmap)) then
     begin
       Exit;
@@ -4284,7 +4402,7 @@ begin
   LProps.dpiY := 96;
 
   var LBitmap: ID2D1Bitmap := nil;
-  if not Succeeded(FTarget.CreateBitmap(D2D1SizeU(AGridW, AGridH), @ARgba[0],
+  if not Succeeded(NewBitmap(AGridW, AGridH, @ARgba[0],
     AGridW * SizeOf(TColorArgb), LProps, LBitmap)) then
   begin
     Exit;
@@ -7631,10 +7749,7 @@ begin
     Exit;
   end;
 
-  if FTarget.CreateBitmapFromWicBitmap(LConv, nil, Result) <> S_OK then
-  begin
-    Result := nil;
-  end;
+  Result := BitmapFromSource(LConv);
 end;
 
 function TD2DCanvas.CreateBitmapFromFile(const APath: string): ID2D1Bitmap;
@@ -7895,30 +8010,24 @@ begin
     Exit;
   end;
 
-  if FTarget.CreateBitmapFromWicBitmap(LConv, nil, Result) <> S_OK then
-  begin
-    Result := nil;
-  end;
+  Result := BitmapFromSource(LConv);
 end;
 
 function TD2DCanvas.CreateBitmapFromBuffer(ABuffer: PCardinal; AWidth, AHeight: Integer): ID2D1Bitmap;
 var
   LProps: TD2D1BitmapProperties;
-  LSize: TD2D1SizeU;
 begin
   Result := nil;
   if (FTarget = nil) or (ABuffer = nil) or (AWidth <= 0) or (AHeight <= 0) then
     Exit;
 
-  LSize.width := AWidth;
-  LSize.height := AHeight;
   LProps.pixelFormat.format := DXGI_FORMAT_B8G8R8A8_UNORM;
   LProps.pixelFormat.alphaMode := D2D1_ALPHA_MODE_PREMULTIPLIED;
   LProps.dpiX := 96;
   LProps.dpiY := 96;
 
   // 버퍼(RenderSvgToBuffer 등): uint32 0xAARRGGBB → LE 메모리 B,G,R,A == D2D B8G8R8A8 premultiplied. stride = width*4.
-  if FTarget.CreateBitmap(LSize, ABuffer, AWidth * 4, LProps, Result) <> S_OK then
+  if NewBitmap(AWidth, AHeight, ABuffer, AWidth * 4, LProps, Result) <> S_OK then
     Result := nil;
 end;
 
@@ -8148,7 +8257,7 @@ begin
     LProps.dpiY := 96;
 
     var LBitmap: ID2D1Bitmap := nil;
-    if not Succeeded(FTarget.CreateBitmap(D2D1SizeU(LW, LH), @LBuf[0], LW * 4, LProps, LBitmap)) then
+    if not Succeeded(NewBitmap(LW, LH, @LBuf[0], LW * 4, LProps, LBitmap)) then
     begin
       { 주의: <c>ALPHA_MODE_IGNORE</c> 를 거절하는 타깃이 있을 수 있다. 그때는 알파를 채워
         미리 곱한 형식으로 되돌아간다 — <b>그림이 사라지는 것보다 느린 편이 낫다</b>. }
@@ -8165,7 +8274,7 @@ begin
       end;
 
       LProps.pixelFormat := D2D1PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
-      if not Succeeded(FTarget.CreateBitmap(D2D1SizeU(LW, LH), @LBuf[0], LW * 4, LProps, LBitmap)) then
+      if not Succeeded(NewBitmap(LW, LH, @LBuf[0], LW * 4, LProps, LBitmap)) then
       begin
         Exit;
       end;
@@ -8212,7 +8321,7 @@ begin
   LProps.dpiY := 96;
 
   var LBitmap: ID2D1Bitmap := nil;
-  if not Succeeded(FTarget.CreateBitmap(D2D1SizeU(ABuffer.Width, ABuffer.Height),
+  if not Succeeded(NewBitmap(ABuffer.Width, ABuffer.Height,
     ABuffer.Bits, ABuffer.Stride, LProps, LBitmap)) then
   begin
     Exit;

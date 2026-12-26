@@ -1,6 +1,6 @@
 unit Reporting.Signature;
 
-{ A document's own values, signed: a barcode item with SignedFields carries them as a JWS (RFC 7515, ES256: ECDSA over
+{ A document's own values, signed: the code on a page (SignatureCode) carries them as a JWS (RFC 7515, ES256: ECDSA over
   P-256 with SHA-256), so whoever holds the public key can tell that they are the issuer's and unchanged - with this
   unit or with any JOSE library. The values are shown to a person, who compares them with the paper; nothing here
   compares a scanned picture. A copy of the whole document carries the same code: it is not told apart.
@@ -80,8 +80,6 @@ type
     class function Sample(const AFields: TArray<TReportSignedField>): string; static;
     { AText: as a reader read it; what stands before a # (a web address) is not looked at }
     class function Check(const AText: string; const AKeys: TArray<TReportPublicKey>): TReportSignatureCheck; static;
-    { a line of SignedFields: "name=text with [expressions]" }
-    class function SplitField(const ALine: string; out AName, AText: string): Boolean; static;
   end;
 
 implementation
@@ -767,13 +765,6 @@ begin
   end;
 end;
 
-class function TReportSignature.SplitField(const ALine: string; out AName, AText: string): Boolean;
-begin
-  var Equals := Pos('=', ALine);
-  AName := Trim(Copy(ALine, 1, Equals - 1));
-  AText := Trim(Copy(ALine, Equals + 1));
-  Result := AName <> '';
-end;
 {$ENDREGION}
 
 var

@@ -75,7 +75,7 @@ const
   { vcl, vclctrls: the components an application's forms are made of; vcleditor* the text editor by what it does
     (an application's too); vcllottie Lottie (lumithorvg.dll); vclwebview web pages (lumiwebview.dll); vclterminal the terminal (lumishell.dll); vclmermaid
     diagrams (lumimermaid.dll); vclscript the paint box a script draws (over script); vclchartbase what charts are drawn with (the figure, the axes, panes), vclchart charts (no JavaScript: ECharts'
-    custom series and functionPlot are not drawn), vclstock the stock chart (bars, indicators, drawing tools); vclx the remaining widgets, vclpivot, vclbarcode,
+    custom series and functionPlot are not drawn); vclx the remaining widgets, vclpivot, vclbarcode,
     vclboards, vcldock, vclinspector, vclreport (reports: the component, the preview, the designer; over report), vclapp (an application's frame), appshell and vclshell (a business application's shell), vclai (a chat with an AI service, over ai), vclphonelink (a phone in the same network: the QR code of its address, over netserver and vclbarcode) by feature; designide the form designer (a design host's, an application's with a designer);
     dbsql the database components (TDatabase, TQuery, TTable over the drivers' native libraries); dbrest the REST data
     components (TRestConnection, TRestDataSet over net); dataexport exporting rows and the xlsx engine;
@@ -85,9 +85,9 @@ const
     clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's, scriptnet a script's WebSocket
     (over script and nethttp); ai asking an AI service (over nethttp), aitesting the pretended one for tests; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..59] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'sheet', 'report', 'compress', 'ripgrep', 'audio', 'script', 'reportscript', 'barcode', 'reportbarcode', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'reportdata', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..58] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'sheet', 'report', 'compress', 'ripgrep', 'audio', 'script', 'reportscript', 'barcode', 'reportbarcode', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'reportdata', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
-    'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchartbase', 'vclchart', 'vclstock', 'vclx', 'vclsheet',
+    'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchartbase', 'vclchart', 'vclx', 'vclsheet',
     'vclinspector', 'vclreport', 'vclapp', 'appshell', 'vclshell', 'vclxweb', 'vclai', 'vclphonelink', 'designide', 'testing');
 
 type
@@ -110,7 +110,7 @@ const
     and state without a window, vclshell its form and screens; vclxweb what draws with web pages over those;
     vclai a chat with an AI service (over ai); vclphonelink a phone in the same network (over netserver and
     vclbarcode); designide the form designer }
-  ControlPackages: array[0..32] of TControlPackage = ((Name: 'vcl'; Base: '120000000'),
+  ControlPackages: array[0..31] of TControlPackage = ((Name: 'vcl'; Base: '120000000'),
     (Name: 'vclctrls'; Base: '148000000'), (Name: 'vclgrid'; Base: '170000000'), (Name: 'vcldb'; Base: '130000000'),
     (Name: 'vclpivot'; Base: '161000000'), (Name: 'vclbarcode'; Base: '162000000'),
     (Name: 'vclboards'; Base: '164000000'), (Name: 'vcldock'; Base: '166000000'),
@@ -120,7 +120,7 @@ const
     (Name: 'vcllottie'; Base: '14C000000'), (Name: 'vclwebview'; Base: '14E000000'),
     (Name: 'vclterminal'; Base: '154000000'), (Name: 'vclmermaid'; Base: '155000000'),
     (Name: 'vclscript'; Base: '156000000'), (Name: 'vclchartbase'; Base: '163000000'),
-    (Name: 'vclchart'; Base: '160000000'), (Name: 'vclstock'; Base: '169000000'), (Name: 'vclx'; Base: '150000000'), (Name: 'vclsheet'; Base: '127000000'),
+    (Name: 'vclchart'; Base: '160000000'), (Name: 'vclx'; Base: '150000000'), (Name: 'vclsheet'; Base: '127000000'),
     (Name: 'vclinspector'; Base: '167000000'), (Name: 'vclreport'; Base: '172000000'), (Name: 'vclapp'; Base: '168000000'),
     (Name: 'appshell'; Base: '16A000000'), (Name: 'vclshell'; Base: '16C000000'),
     (Name: 'vclxweb'; Base: '15F000000'), (Name: 'vclai'; Base: '165000000'),
@@ -2174,7 +2174,7 @@ begin
     ClearDir(LibDir + 'rtl\');
     ClearDir(RedistDir);
   end;
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, sheet, report, compress, ripgrep, audio, script, reportscript, barcode, reportbarcode, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, reportdata, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclstock, vclx, vclsheet, vclreport, appshell, vclshell, vclai, vclphonelink, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, sheet, report, compress, ripgrep, audio, script, reportscript, barcode, reportbarcode, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, reportdata, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclx, vclsheet, vclreport, appshell, vclshell, vclai, vclphonelink, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := True;
   if not LibIncremental then
@@ -2682,8 +2682,11 @@ begin
   end;
   IndexAddedPackages(Added.Packages);
   KeepLine(AddedListFile, Added.Folder);
-  for var Package in Names do
-    KeepLine(LibDir + AddedNamesFile, Package);
+  { what an application on packages is linked with: a design-time package is the IDE's and lumidesign's, which load every
+    dcl*.fpl of bin }
+  for var Package in Added.Packages do
+    if not TFile.ReadAllText(Package.Source, TEncoding.UTF8).ToUpper.Contains('{$DESIGNONLY}') then
+      KeepLine(LibDir + AddedNamesFile, Package.Name);
   for var Template in Added.Templates do
     CopyTemplate(Template);
 

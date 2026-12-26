@@ -29,6 +29,7 @@ uses
   Reporting.Pdf,
   Reporting.PdfArchive,
   Reporting.Signature,
+  Reporting.SignaturePage,
   Reporting.Hwpx,
   Reporting.Excel;
 {$ENDREGION}
@@ -2255,6 +2256,8 @@ begin
       TFile.WriteAllText(TPath.Combine(OutputFolder, 'signed.txt'), Code, TEncoding.UTF8);
       TFile.WriteAllText(TPath.Combine(OutputFolder, 'signed.pub.pem'), Key.PublicKey.ToPem, TEncoding.ASCII);
       TFile.WriteAllText(TPath.Combine(OutputFolder, 'signed.key.pem'), Closed, TEncoding.ASCII);
+      SaveReportSignaturePage(TPath.Combine(OutputFolder, 'signed.html'), '한빛 <상사> & {{keys}}',
+        [Other.PublicKey, Key.PublicKey]);
     end;
   finally
     Other.Free;
@@ -2264,11 +2267,11 @@ begin
   { a template that signs is not printed by a program that cannot }
   var Raised := False;
   try
-    Run(Paper(6, '{''type'':''title'',''height'':40,''items'':[{''type'':''barcode'',''symbology'':''qrcode'',' +
-      '''name'':''code'',''width'':30,''height'':30,''signedFields'':[''번호=[1+1]'']}]}'), '{}').Free;
+    Run(Paper(6, '{''type'':''title'',''height'':10,''items'':[{''type'':''text'',''width'':30,''height'':6,' +
+      '''text'':''[1+1]'',''signAs'':''번호''}]}', '''signatureCode'':''pdf417'','), '{}').Free;
   except
     on Error: EReportEngine do
-      Raised := Pos('code', Error.Message) > 0;
+      Raised := Pos('SigningKey', Error.Message) > 0;
   end;
   Check('no key, no document', Raised);
 end;

@@ -50,6 +50,10 @@ type
   TReportOutput = (roPreview, roPrint, roExport);
   TReportOutputs = set of TReportOutput;
   { a person's round or oval seal, an office's square one, a company's with its name around }
+  { the signed code of a page: none, a square, or a strip along the page's foot }
+  TReportSignatureCode = (scNone, scQrCode, scPdf417);
+  { a square one's place; spCustom: SignatureLeft and SignatureTop, from the paper's corner }
+  TReportSignaturePlace = (spBottomLeft, spBottomCenter, spBottomRight, spTopLeft, spTopCenter, spTopRight, spCustom);
   TReportStampKind = (skRound, skOval, skSquare, skCompany);
   TReportChartKind = (ckColumn, ckBar, ckLine, ckArea, ckPie, ckDonut);
   TReportTotalKind = (tkSum, tkAvg, tkMin, tkMax, tkCount);
@@ -412,6 +416,7 @@ type
     FCanShrink: Boolean;
     FHideRepeated: Boolean;
     FHideZero: Boolean;
+    FSignAs: string;
     FConditions: TStrings;
     procedure SetConditions(AValue: TStrings);
   public
@@ -436,6 +441,8 @@ type
     { blank when the row before on the page printed the same }
     property HideRepeated: Boolean read FHideRepeated write FHideRepeated default False;
     property HideZero: Boolean read FHideZero write FHideZero default False;
+    { the name its printed text has in the page's signed code (SignatureCode); empty: it is not in it }
+    property SignAs: string read FSignAs write FSignAs;
     { a line each: Amount < 0 => color:#C00000; bold:true }
     property Conditions: TStrings read FConditions write SetConditions;
   end;
@@ -498,21 +505,14 @@ type
     FText: string;
     FSymbology: string;
     FShowText: Boolean;
-    FSignedFields: TStrings;
-    procedure SetSignedFields(AValue: TStrings);
   public
     constructor Create; override;
-    destructor Destroy; override;
     class function TypeName: string; override;
   published
-    { with SignedFields: a web address before the signed values, or nothing }
     property Text: string read FText write FText;
     { code128, ean13, qrcode ...: the platform's barcode names, lower case (TBarcodeSymbology without bcs) }
     property Symbology: string read FSymbology write FSymbology;
     property ShowText: Boolean read FShowText write FShowText default True;
-    { a line for each value the code carries signed (Reporting.Signature): "name=text with [expressions]". For a code of
-      two dimensions; the application gives the key (SigningKey) }
-    property SignedFields: TStrings read FSignedFields write SetSignedFields;
   end;
 
   TReportCheckItem = class(TReportItem)
@@ -698,6 +698,7 @@ type
     FTarget: string;
     FColumnSpan: Integer;
     FRowSpan: Integer;
+    FSignAs: string;
     FConditions: TStrings;
     procedure SetConditions(AValue: TStrings);
   public
@@ -720,6 +721,8 @@ type
     property Target: string read FTarget write FTarget;
     property ColumnSpan: Integer read FColumnSpan write FColumnSpan default 1;
     property RowSpan: Integer read FRowSpan write FRowSpan default 1;
+    { the name its printed text has in the page's signed code (SignatureCode); empty: it is not in it }
+    property SignAs: string read FSignAs write FSignAs;
     property Conditions: TStrings read FConditions write SetConditions;
   end;
 
@@ -938,6 +941,12 @@ type
     FFontSize: Double;
     FFont: TReportDocumentFont;
     FWatermark: string;
+    FSignatureCode: TReportSignatureCode;
+    FSignaturePlace: TReportSignaturePlace;
+    FSignatureSize: Double;
+    FSignatureLeft: Double;
+    FSignatureTop: Double;
+    FSignatureAddress: string;
     FStyles: TObjectList<TReportStyle>;
     FParameters: TObjectList<TReportParam>;
     FConnections: TObjectList<TReportConnection>;
@@ -977,6 +986,8 @@ type
     { the paper as it lies, millimetres }
     procedure GetPageSize(out AWidth, AHeight: Double);
     function ContentWidth: Double;
+    { every item and cell with SignAs, in the template's order: its name and its text }
+    procedure VisitSigned(const AVisit: TProc<string, string>);
     function FindStyle(const AStyleName: string): TReportStyle;
     function AddBand(AKind: TReportBandKind): TReportBand;
     { a name no element has yet: text1, text2 ... }
@@ -1037,6 +1048,17 @@ type
     property FontName: string read FFontName write FFontName;
     property FontSize: Double read FFontSize write FFontSize;
     property Watermark: string read FWatermark write FWatermark;
+    { The signed code of each page: what the items and cells with SignAs printed on it. The application gives the key
+      (SigningKey). A page without such an item has none }
+    property SignatureCode: TReportSignatureCode read FSignatureCode write FSignatureCode default scNone;
+    { of the QR code; a PDF417 is always the last thing on the page, as wide as the margins leave }
+    property SignaturePlace: TReportSignaturePlace read FSignaturePlace write FSignaturePlace default spBottomLeft;
+    { millimetres: the side of a QR code, the height of a PDF417; 0: 30 and 14 }
+    property SignatureSize: Double read FSignatureSize write FSignatureSize;
+    property SignatureLeft: Double read FSignatureLeft write FSignatureLeft;
+    property SignatureTop: Double read FSignatureTop write FSignatureTop;
+    { the web address of the page that checks (Reporting.SignaturePage), before the signed values; may be empty }
+    property SignatureAddress: string read FSignatureAddress write FSignatureAddress;
     { JavaScript, a line each: its functions answer the expressions' calls, onBand(name, kind) a band before it is
       printed. Run where the application has Reporting.Script; elsewhere the report does not print }
     property Script: TStrings read FScript write SetScript;
@@ -1096,7 +1118,6 @@ uses
   System.StrUtils,
   System.IOUtils,
   System.DateUtils,
-  Reporting.Signature,
   Reporting.Xml,
   Reporting.Html,
   Reporting.Expressions;
@@ -1138,7 +1159,8 @@ resourcestring
   SReportFormNoSource = 'form 에 source 가 없습니다';
   SReportFormNotRead = '템플릿을 읽지 못했습니다: %s (%s)';
   SReportFormNoBand = '템플릿 %s 에 없는 밴드입니다: %s';
-  SReportBadSignedField = '"이름=값" 모양이 아니거나 이름이 겹칩니다: %s';
+  SReportNothingSigned = '서명 코드에 넣을 항목이 없습니다. 항목의 SignAs에 이름을 적으십시오';
+  SReportNoSignatureCode = 'SignAs가 있지만 리포트의 SignatureCode가 없음이라 서명 코드를 찍지 않습니다';
   SReportFormBadValue = '"이름=식" 모양이 아닙니다: %s';
   SReportParamNoChoices = 'choice 매개변수에 choices 나 table 과 valueField 가 있어야 합니다';
 
@@ -1952,18 +1974,6 @@ begin
   FSymbology := 'code128';
   FShowText := True;
   FHeight := 15;
-  FSignedFields := TStringList.Create;
-end;
-
-destructor TReportBarcodeItem.Destroy;
-begin
-  FSignedFields.Free;
-  inherited;
-end;
-
-procedure TReportBarcodeItem.SetSignedFields(AValue: TStrings);
-begin
-  FSignedFields.Assign(AValue);
 end;
 
 class function TReportBarcodeItem.TypeName: string;
@@ -2955,7 +2965,7 @@ begin
     try
       for var I := 0 to Count - 1 do
         if Properties[I]^.PropType^.Kind <> tkClass then
-          SetPropValue(Self, Properties[I], GetPropValue(Fresh, Properties[I]));
+          SetPropValue(Self, Properties[I], GetPropValue(Fresh, Properties[I], False));
     finally
       FreeMem(Properties);
     end;
@@ -3187,6 +3197,25 @@ begin
   var PageHeight: Double;
   GetPageSize(Result, PageHeight);
   Result := Result - FMarginLeft - FMarginRight;
+end;
+
+procedure TReportDocument.VisitSigned(const AVisit: TProc<string, string>);
+begin
+  VisitBands(
+    procedure(ABand: TReportBand)
+    begin
+      for var Item in ABand.Items do
+        if Item is TReportTextItem then
+        begin
+          if TReportTextItem(Item).SignAs <> '' then
+            AVisit(TReportTextItem(Item).SignAs, TReportTextItem(Item).Text);
+        end
+        else if Item is TReportTableItem then
+          for var Row in TReportTableItem(Item).Rows do
+            for var Cell in Row.Cells do
+              if Cell.SignAs <> '' then
+                AVisit(Cell.SignAs, Cell.Text);
+    end);
 end;
 
 function TReportDocument.FindStyle(const AStyleName: string): TReportStyle;
@@ -3441,20 +3470,6 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
       CheckColor(AChart.Colors[I], SysUtils.Format('%s.colors[%d]', [APlaceOf, I]));
   end;
 
-  procedure CheckSigned(AFields: TStrings; const APlaceOf: string);
-  begin
-    var Taken: TArray<string> := nil;
-    for var Line in AFields do
-    begin
-      var FieldName, FieldText: string;
-      if not TReportSignature.SplitField(Line, FieldName, FieldText) or (IndexStr(FieldName, Taken) >= 0) then
-        AIssues.Report(APlaceOf, SRes(@SReportBadSignedField, [Line]))
-      else
-        CheckText(FieldText, APlaceOf);
-      Taken := Taken + [FieldName];
-    end;
-  end;
-
   procedure CheckConditions(AConditions: TStrings; const APlaceOf: string);
   begin
     for var I := 0 to AConditions.Count - 1 do
@@ -3583,10 +3598,7 @@ begin
           AIssues.Report(ItemPlace + '.over', SRes(@SReportNoOver, [Stamp.Over]));
       end
       else if Item is TReportBarcodeItem then
-      begin
-        CheckText(TReportBarcodeItem(Item).Text, ItemPlace + '.text');
-        CheckSigned(TReportBarcodeItem(Item).SignedFields, ItemPlace + '.signedFields');
-      end
+        CheckText(TReportBarcodeItem(Item).Text, ItemPlace + '.text')
       else if Item is TReportImageItem then
         CheckExpression(TReportImageItem(Item).Value, ItemPlace + '.value')
       else if Item is TReportCheckItem then
@@ -3641,6 +3653,25 @@ begin
   GetPageSize(PageWidth, PageHeight);
   if (PageWidth - FMarginLeft - FMarginRight < 1) or (PageHeight - FMarginTop - FMarginBottom < 1) then
     AIssues.Report('report', SRes(@SReportMargins));
+
+  var HasSigned := False;
+  VisitSigned(
+    procedure(AName, AText: string)
+    begin
+      HasSigned := True;
+    end);
+  { another template's items count too: they are seen when it prints }
+  var HasForms := False;
+  VisitBands(
+    procedure(ABand: TReportBand)
+    begin
+      for var Item in ABand.Items do
+        HasForms := HasForms or (Item is TReportFormItem);
+    end);
+  if (FSignatureCode <> scNone) and not HasSigned and not HasForms then
+    AIssues.Report('report.signatureCode', SRes(@SReportNothingSigned), True);
+  if (FSignatureCode = scNone) and HasSigned then
+    AIssues.Report('report.signatureCode', SRes(@SReportNoSignatureCode), True);
 
   var Names := TStringList.Create;
   try
@@ -3941,7 +3972,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingModelResStrings: array[0..36] of TResStringItem;
+  ReportingModelResStrings: array[0..37] of TResStringItem;
 
 initialization
   ReportingModelResStrings[0].Res := @SReportUnknownProperty; ReportingModelResStrings[0].Name := 'SReportUnknownProperty';
@@ -3980,7 +4011,8 @@ initialization
   ReportingModelResStrings[33].Res := @SReportNoParameter; ReportingModelResStrings[33].Name := 'SReportNoParameter';
   ReportingModelResStrings[34].Res := @SReportNoSources; ReportingModelResStrings[34].Name := 'SReportNoSources';
   ReportingModelResStrings[35].Res := @SReportNoOver; ReportingModelResStrings[35].Name := 'SReportNoOver';
-  ReportingModelResStrings[36].Res := @SReportBadSignedField; ReportingModelResStrings[36].Name := 'SReportBadSignedField';
+  ReportingModelResStrings[36].Res := @SReportNothingSigned; ReportingModelResStrings[36].Name := 'SReportNothingSigned';
+  ReportingModelResStrings[37].Res := @SReportNoSignatureCode; ReportingModelResStrings[37].Name := 'SReportNoSignatureCode';
   RegisterLangStrings('Reporting.Model', ReportingModelResStrings);
 
 finalization

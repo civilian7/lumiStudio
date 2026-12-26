@@ -89,12 +89,35 @@ begin
 end;
 
 const
-  Signed = '{''report'':1,''bands'':[{''type'':''data'',''table'':''t'',''height'':40,''items'':[' +
-    '{''type'':''barcode'',''left'':10,''top'':5,''width'':%d,''height'':30,''symbology'':''%s'',''name'':''code'',' +
-    '''text'':''https://example.com/check'',' +
-    '''signedFields'':[''문서번호=2026-[Page]'',''품목 코드=[code]'',''금액=[FORMAT(1230000, `#,##0`)]원'']}]}]}';
+  { %s: the report's own settings. A text, a cell and the same name twice on the page }
+  Signed = '{''report'':1,%s,''signatureAddress'':''https://example.com/check'',''bands'':[' +
+    '{''type'':''data'',''table'':''t'',''height'':40,''items'':[' +
+    '{''type'':''text'',''width'':60,''height'':8,''text'':''2026-[Page]'',''signAs'':''문서번호''},' +
+    '{''type'':''table'',''top'':10,''width'':80,''height'':16,''columns'':[30,50],''rows'':[{''height'':8,''cells'':[' +
+    '{''text'':''품목''},{''text'':''[code]'',''signAs'':''품목 코드''}]},{''height'':8,''cells'':[' +
+    '{''text'':''금액''},{''text'':''[FORMAT(1230000, `#,##0`)]원'',''signAs'':''금액''}]}]},' +
+    '{''type'':''text'',''top'':28,''width'':60,''height'':8,''text'':''2026-[Page]'',''signAs'':''문서번호''}]},' +
+    '{''type'':''pageFooter'',''height'':10,''items'':[' +
+    '{''type'':''text'',''width'':60,''height'':8,''text'':''[Page]쪽''}]}]}';
   Template = '{''report'':1,''bands'':[{''type'':''data'',''table'':''t'',''height'':40,''items'':[' +
     '{''type'':''barcode'',''left'':10,''top'':5,''width'':%d,''height'':30,''symbology'':''%s'',''text'':''[code]''}]}]}';
+
+function RunSigned(const ASettings: string; AKey: TReportSigningKey): TReportPages;
+begin
+  Result := Run(Format(Signed, [ASettings]).Replace('`', '\u0027'), AKey);
+end;
+
+function IsAt(const AMark: TReportMark; ALeft, ATop, AWidth, AHeight: Double): Boolean;
+begin
+  Result := (Abs(AMark.Bounds.Left - ALeft) < 0.01) and (Abs(AMark.Bounds.Top - ATop) < 0.01) and
+    (Abs(AMark.Bounds.Width - AWidth) < 0.01) and (Abs(AMark.Bounds.Height - AHeight) < 0.01);
+end;
+
+function PlaceOf(const AMark: TReportMark): string;
+begin
+  Result := Format('%.1f, %.1f: %.1f x %.1f mm', [AMark.Bounds.Left, AMark.Bounds.Top, AMark.Bounds.Width,
+    AMark.Bounds.Height]);
+end;
 
 begin
   try
@@ -135,9 +158,10 @@ begin
     { the values as they are printed, signed }
     var Key := TReportSigningKey.Create;
     try
-      Pages := Run(Format(Signed, [30, 'qrcode']).Replace('`', '\u0027'), Key);
+      Pages := RunSigned('''signatureCode'':''qrCode''', Key);
       try
-        Check('a signed code', (BarsOf(Pages, Mark) = 1) and (Pages.Warnings.Count = 0), Pages.Warnings.Text);
+        Check('a signed page', (BarsOf(Pages, Mark) = 1) and (Pages.Warnings.Count = 0), Pages.Warnings.Text);
+        Check('at the foot, left', IsAt(Mark, 10, 257, 30, 30), PlaceOf(Mark));
         if ParamCount > 0 then
         begin
           SavePicture(Mark, TPath.Combine(ParamStr(1), 'signed.pgm'));
@@ -147,22 +171,77 @@ begin
         Pages.Free;
       end;
 
-      Pages := Run(Format(Signed, [12, 'qrcode']).Replace('`', '\u0027'), Key);
+      Pages := RunSigned('''signatureCode'':''qrCode'',''signaturePlace'':''topRight'',''signatureSize'':34', Key);
+      try
+        Check('at the top, right', (BarsOf(Pages, Mark) = 1) and IsAt(Mark, 166, 10, 34, 34), PlaceOf(Mark));
+      finally
+        Pages.Free;
+      end;
+      Pages := RunSigned('''signatureCode'':''qrCode'',''signaturePlace'':''custom'',''signatureLeft'':80,' +
+        '''signatureTop'':120', Key);
+      try
+        Check('where it is told', (BarsOf(Pages, Mark) = 1) and IsAt(Mark, 80, 120, 30, 30), PlaceOf(Mark));
+      finally
+        Pages.Free;
+      end;
+
+      { a strip along the foot of the page, under its footer }
+      Pages := RunSigned('''signatureCode'':''pdf417''', Key);
+      try
+        Check('a strip', (BarsOf(Pages, Mark) = 1) and (Pages.Warnings.Count = 0), Pages.Warnings.Text);
+        Check('as long as the page is wide', (Mark.Bounds.Width > 150) and (Mark.Bounds.Width > 9 * Mark.Bounds.Height) and
+          (Mark.Bounds.Top >= 273) and (Mark.Bounds.Bottom < 287.01), PlaceOf(Mark));
+        for var Other in Pages[0].Marks do
+          if (Other.Kind = rmCell) and (Other.Cell[0].Text = '1쪽') then
+            Check('the footer is above it', Other.Bounds.Bottom < 272, PlaceOf(Other));
+        if ParamCount > 0 then
+          SavePicture(Mark, TPath.Combine(ParamStr(1), 'strip.pgm'));
+      finally
+        Pages.Free;
+      end;
+
+      { a barcode item takes the shape of its room too }
+      Pages := Run(Format(Template, [60, 'pdf417']));
+      try
+        Check('a block', (BarsOf(Pages, Mark) = 1) and (Mark.Bounds.Width < 4 * Mark.Bounds.Height), PlaceOf(Mark));
+      finally
+        Pages.Free;
+      end;
+      for var Kind in ['pdf417', 'pdf417comp', 'micropdf417'] do
+      begin
+        Pages := Run(Format(Template, [100, Kind]).Replace('''height'':30', '''height'':6'));
+        try
+          Check(Kind + ' in a wide room', (BarsOf(Pages, Mark) = 1) and (Mark.Bounds.Width > 5 * Mark.Bounds.Height),
+            PlaceOf(Mark));
+        finally
+          Pages.Free;
+        end;
+      end;
+
+      Pages := RunSigned('''signatureCode'':''qrCode'',''signatureSize'':12', Key);
       try
         Check('too small to be read is a warning', (BarsOf(Pages, Mark) = 1) and (Pages.Warnings.Count = 1),
           Pages.Warnings.Text);
       finally
         Pages.Free;
       end;
+      Pages := RunSigned('''signatureCode'':''none''', nil);
+      try
+        Check('no code asked for, none printed', BarsOf(Pages, Mark) = 0);
+      finally
+        Pages.Free;
+      end;
 
+      { more than any code holds }
       var Raised := '';
       try
-        Run(Format(Signed, [30, 'ean13']).Replace('`', '\u0027'), Key).Free;
+        Run(Format(Signed, ['''signatureCode'':''qrCode''']).Replace('`', '\u0027').Replace('2026-[Page]',
+          StringOfChar('가', 2000)), Key).Free;
       except
         on Error: EReportEngine do
           Raised := Error.Message;
       end;
-      Check('a code that cannot hold it stops the report', Pos('code', Raised) = 1, Raised);
+      Check('values that no code holds stop the report', Pos('SignatureCode', Raised) = 1, Raised);
     finally
       Key.Free;
     end;

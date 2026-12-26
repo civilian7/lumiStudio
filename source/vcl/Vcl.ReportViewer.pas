@@ -184,6 +184,7 @@ type
     FZoomText: TToolItem;
     FShowToolBar: Boolean;
     FConfirmPrinter: Boolean;
+    FInkLevel: Integer;
     FOnPageChange: TNotifyEvent;
     FOnLinkClick: TReportLinkEvent;
     procedure SetOnLinkClick(AValue: TReportLinkEvent);
@@ -264,6 +265,8 @@ type
     { 1: the size on paper; setting it makes ZoomMode rzCustom }
     property Zoom: Double read GetZoom write SetZoom stored IsZoomStored;
     property ConfirmPrinter: Boolean read FConfirmPrinter write FConfirmPrinter default True;
+    { how dark it prints, in percent (50 to 150); 100: as it is. The printer dialog begins with it }
+    property InkLevel: Integer read FInkLevel write FInkLevel default 100;
     { a drag chooses text (Ctrl+C copies it) and does not move the sheet. Without it, a drag with Shift does }
     property SelectText: Boolean read GetSelectText write SetSelectText default False;
     property Align;
@@ -1133,6 +1136,7 @@ begin
   inherited;
   FShowToolBar := True;
   FConfirmPrinter := True;
+  FInkLevel := 100;
 
   FBar := TToolBar.Create(Self);
   FBar.Parent := Self;
@@ -1581,6 +1585,7 @@ begin
     Exit(False);
   var Options := ReportPrintOptions(FPages);
   Options.ConfirmPrinter := FConfirmPrinter;
+  Options.InkLevel := FInkLevel;
   Result := TPrintJob.Print(ReportPrintable(FPages), Options) > 0;
 end;
 

@@ -110,7 +110,7 @@ type
 속성 이름을 바꿨거나 예전에 다른 키로 저장했다면 옛 키를 등록합니다. 읽을 때만 쓰이고 쓸 때는 새 키로 적습니다.
 
 ```pascal
-TObjectJson.RegisterAlias(TStockChart, 'log', 'LogScale');
+TObjectJson.RegisterAlias(TMyChart, 'log', 'LogScale');
 ```
 
 ## published가 아닌 키
@@ -119,13 +119,13 @@ TObjectJson.RegisterAlias(TStockChart, 'log', 'LogScale');
 
 ```pascal
 type
-  TStockChart = class(TCustomControl, IJsonExtras)
+  TMyChart = class(TCustomControl, IJsonExtras)
     procedure SaveJsonExtras(AJson: TJsonObject; AOptions: TObjectJsonOptions);
     procedure ApplyJsonExtras(AJson: TJsonObject; AOptions: TObjectJsonOptions; var AProblems: TJsonProblems;
       var AHandledKeys: TArray<string>);
   end;
 
-procedure TStockChart.ApplyJsonExtras(AJson: TJsonObject; AOptions: TObjectJsonOptions; var AProblems: TJsonProblems;
+procedure TMyChart.ApplyJsonExtras(AJson: TJsonObject; AOptions: TObjectJsonOptions; var AProblems: TJsonProblems;
   var AHandledKeys: TArray<string>);
 begin
   if not AJson.Contains('indicators') then

@@ -32,7 +32,6 @@ DESCRIPTIONS = {
     'vclterminal': ('명령줄 터미널', 'The command-line terminal'),
     'vclscript': ('폼과 컨트롤을 자바스크립트로 다루기', 'A form and its controls in JavaScript'),
     'vclchart': ('차트와 벡터 지도', 'Charts and the vector map'),
-    'vclstock': ('주식 차트', 'The stock chart'),
     'vclreport': ('리포트: 미리보기, 인쇄, PDF, 디자이너', 'Reports: preview, printing, PDF, the designer'),
     'vclx': ('탭 줄, 표 크기 고르기, ActiveX 호스트 등 나머지 컴포넌트', 'Tab sets, the table size picker, the ActiveX host and the other components'),
     'vclpivot': ('피벗 표와 필드 목록, 데이터셋 링크', 'The pivot table, its field list and the dataset link'),
