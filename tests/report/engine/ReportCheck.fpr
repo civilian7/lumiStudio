@@ -1690,7 +1690,7 @@ begin
     Table.Height := 30;
     for var I := 0 to 2 do
     begin
-      Table.Columns.Add(20);
+      Table.AddColumn(20);
       Table.AddRow(rkData, 10);
       for var J := 0 to 2 do
         Table.Rows[I].AddCell(Char(Ord('a') + I * 3 + J));
@@ -1715,10 +1715,10 @@ begin
     Check('not over kinds', Table.MergeCells(Table.Rows[0].Cells[0], Table.Rows[1].Cells[0]) = nil);
 
     Table.MoveColumnEdge(1, 5);
-    Check('a border moved', SameValue(Table.ColumnEdges[1], Table.Columns[0]) and SameValue(Table.ColumnEdges[3],
+    Check('a border moved', SameValue(Table.ColumnEdges[1], Table.Columns[0].Width) and SameValue(Table.ColumnEdges[3],
       Table.Width, 0.02));
     Table.MoveColumnEdge(1, 500);
-    Check('not past the next', Table.Columns[1] >= 0.99, FloatToStr(Table.Columns[1]));
+    Check('not past the next', Table.Columns[1].Width >= 0.99, FloatToStr(Table.Columns[1].Width));
     Table.MoveRowEdge(1, 4);
     Check('a row pulled', SameValue(Table.Height, 34) and SameValue(Table.Rows[1].Height, 14));
     Check('the cell under a point', Table.CellAt(1, Table.Height - 1) = Table.Rows[2].Cells[0]);
@@ -2099,6 +2099,209 @@ begin
       Failed := Error.Message;
   end;
   Check('a text that is not there is said', Failed.Contains('nobody'), Failed);
+end;
+
+function TwoBars(const ASymbology, AText: string; AWidth, AHeight: Double): TReportBarcodeImage;
+begin
+  Result := Default(TReportBarcodeImage);
+  Result.Width := 3;
+  Result.Height := 1;
+  Result.Bars := [TReportRect.Make(0, 0, 1, 1), TReportRect.Make(2, 0, 1, 1)];
+end;
+
+{ an image, a barcode, a check box and a seal in a table's cell; columns that are not there }
+procedure CheckCellItems;
+const
+  Picture = '''data'':''iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==''';
+
+  { a table of two columns of 30 at 10, 10 }
+  function Table(const ARows: string; const AData: string = '{}'; const AMore: string = '';
+    const AColumns: string = '[1,1]'): TReportPages;
+  begin
+    Result := Run(Paper(15, '{''type'':''title'',''height'':20,''items'':[{''type'':''table'',''width'':60,''height'':20,' + AMore +
+      '''columns'':' + AColumns + ',''rows'':[' + ARows + ']}]}'), AData);
+  end;
+
+  function PlacesOf(APages: TReportPages; AKind: TReportMarkKind): string;
+  begin
+    Result := '';
+    for var Mark in APages[0].Marks do
+      if Mark.Kind = AKind then
+        Result := Result + (if Result = '' then '' else ' ') + Format('%.1f,%.1f,%.1f,%.1f', [Mark.Bounds.Left,
+          Mark.Bounds.Top, Mark.Bounds.Width, Mark.Bounds.Height], TFormatSettings.Invariant);
+  end;
+
+  { check boxes, by the lines on their top }
+  function BoxesOf(APages: TReportPages): TArray<string>;
+  begin
+    Result := [];
+    for var Mark in APages[0].Marks do
+      if (Mark.Kind = rmLine) and (Mark.Bounds.Height = 0) and (Mark.Bounds.Width < 8) then
+        for var Under in APages[0].Marks do
+          if (Under.Kind = rmLine) and (Under.Bounds.Height = 0) and SameValue(Under.Bounds.Left, Mark.Bounds.Left, 0.001) and
+            SameValue(Under.Bounds.Top, Mark.Bounds.Top + Mark.Bounds.Width, 0.001) then
+            Result := Result + [Format('%.1f,%.1f,%.1f', [Mark.Bounds.Left, Mark.Bounds.Top, Mark.Bounds.Width],
+              TFormatSettings.Invariant)];
+  end;
+
+  function LeftOf(APages: TReportPages; const AText: string): Double;
+  begin
+    for var Mark in APages[0].Marks do
+      if (Mark.Kind = rmText) and (Mark.Text = AText) then
+        Exit(Mark.Bounds.Left);
+    Result := -1;
+  end;
+
+begin
+  { as large as the cell, and with the row that another cell makes higher }
+  var Pages := Table('{''height'':20,''cells'':[{''item'':{''type'':''image'',''fit'':''stretch'',' + Picture + '}},''b'']}');
+  CheckText('an image fills its cell', PlacesOf(Pages, rmImage), '10.8,10.8,28.4,18.4');
+  Check('the lines are the table''s', FramesClosed(Pages));
+  Pages.Free;
+  Pages := Table('{''height'':20,''cells'':[{''item'':{''type'':''image'',''fit'':''stretch'',' + Picture +
+    '}},''1\n2\n3\n4\n5\n6\n7\n8\n9'']}');
+  for var Mark in Pages[0].Marks do
+    if Mark.Kind = rmCell then
+    begin
+      Check('the row grew', Mark.Bounds.Height > 30, FloatToStr(Mark.Bounds.Height));
+      CheckText('the image with it', PlacesOf(Pages, rmImage), Format('10.8,10.8,28.4,%.1f', [Mark.Bounds.Height - 1.6],
+        TFormatSettings.Invariant));
+      Break;
+    end;
+  Pages.Free;
+
+  { of a size: where the cell's text would be; a higher one makes the row higher }
+  Pages := Table('{''height'':20,''cells'':[{''horzAlign'':''right'',''vertAlign'':''bottom'',''item'':{''type'':''image'',' +
+    '''fit'':''stretch'',''width'':10,''height'':5,' + Picture + '}},{''item'':{''type'':''image'',''fit'':''stretch'',''height'':30,' +
+    '''left'':1,''top'':-0.5,' + Picture + '}}]}');
+  CheckText('images of a size', PlacesOf(Pages, rmImage), '29.2,35.8,10.0,5.0 41.8,10.3,28.4,30.0');
+  Pages.Free;
+
+  { its own row's value, and none in a row that is empty }
+  Pages := Table('{''height'':10,''cells'':[{''text'':''[n]'',''item'':{''type'':''check'',''value'':''on''}},' +
+    '{''horzAlign'':''center'',''item'':{''type'':''check'',''value'':''on'',''visibleIf'':''n <> `b`''}}]}',
+    '{''t'':[{''n'':''a'',''on'':true},{''n'':''b'',''on'':false}]}', '''table'':''t'',''minRows'':3,');
+  try
+    var Said := '';
+    for var Mark in Pages[0].Marks do
+      if Mark.Kind = rmCell then
+        Said := Said + Mark.Cell[0].Text + '|';
+    CheckText('a check box in the files', Said, '☑ a|☑|☐ b||||');
+    var Boxes := BoxesOf(Pages);
+    CheckText('three boxes', IntToStr(Length(Boxes)), '3');
+    if Length(Boxes) <> 3 then
+      Exit;
+    Check('before its text', (Boxes[0].StartsWith('10.8,')) and (LeftOf(Pages, 'a') > 14) and (LeftOf(Pages, 'a') < 17),
+      Boxes[0] + ' ' + FloatToStr(LeftOf(Pages, 'a')));
+    { the one row of the template is as high as the table, 20 }
+    CheckText('alone in the middle', Boxes[1], '52.5,17.5,5.0');
+  finally
+    Pages.Free;
+  end;
+
+  { a code's letters are the cell's in a file }
+  ReportBarcodeEncoder := TwoBars;
+  try
+    Pages := Table('{''height'':20,''cells'':[{''item'':{''type'':''barcode'',''text'':''A1''}},''b'']}');
+    CheckText('a code in a cell', CellsOf(Pages[0]), 'A1@10,10,30,20 b@40,10,30,20');
+    Check('its bars', PlacesOf(Pages, rmBars).StartsWith('11.0,11.0,28.0,'), PlacesOf(Pages, rmBars));
+    Pages.Free;
+  finally
+    ReportBarcodeEncoder := nil;
+  end;
+
+  ReportStampDrawer := KeepStamp;
+  try
+    { alone in its cell, and on the end of a name; no name, no seal }
+    Pages := Table('{''height'':20,''cells'':[{''horzAlign'':''center'',''item'':{''type'':''stamp'',''text'':''A''}},' +
+      '{''text'':''김솔'',''item'':{''type'':''stamp'',''text'':''A'',''width'':10}}]}');
+    var Seals := PlacesOf(Pages, rmImage).Split([' ']);
+    CheckText('two seals', IntToStr(Length(Seals)), '2');
+    { with the room its corners take, a tenth on each side }
+    CheckText('a seal in the middle', Seals[0], '15.4,10.4,19.2,19.2');
+    var TextRight: Double := 0;
+    for var Mark in Pages[0].Marks do
+      if Mark.Kind = rmText then
+        TextRight := Mark.Bounds.Right;
+    var SealLeft := StrToFloat(Seals[1].Split([','])[0], TFormatSettings.Invariant) + 1;
+    Check('on the end of the name', SameValue(SealLeft, Max(TextRight - 3, 40), 0.11), Format('%f %f', [SealLeft, TextRight]));
+    Pages.Free;
+    PressedCount := 0;
+    Table('{''cells'':[{''text'':''[n]'',''item'':{''type'':''stamp'',''text'':''A''}},'''']}', '{''n'':''''}').Free;
+    CheckText('no name, no seal in a cell', IntToStr(PressedCount), '0');
+  finally
+    ReportStampDrawer := nil;
+  end;
+
+  { the others share the width of a column that is not there; a cell over it is narrower }
+  const Three = '{''height'':10,''cells'':[{''text'':''A'',''columnSpan'':2},''B'']},{''height'':10,''cells'':[''c'',''d'',''e'']}';
+  Pages := Table(Three, '{''price'':false}', '', '[20,{''width'':30,''visibleIf'':''price''},10]');
+  CheckText('a column that is not there', CellsOf(Pages[0]), 'A@10,10,40,10 B@50,10,20,10 c@10,20,40,10 e@50,20,20,10');
+  Check('and no gap', FramesClosed(Pages));
+  Pages.Free;
+  Pages := Table(Three, '{''price'':true}', '', '[20,{''width'':30,''visibleIf'':''price''},10]');
+  CheckText('it is there', CellsOf(Pages[0]), 'A@10,10,50,10 B@60,10,10,10 c@10,20,20,10 d@30,20,30,10 e@60,20,10,10');
+  Pages.Free;
+  Pages := Table('{''cells'':[''a'',''b'']}', '{}', '', '[{''visibleIf'':''1=2''},{''visibleIf'':''1=2''}]');
+  CheckText('no column at all', CellsOf(Pages[0]), '');
+  Pages.Free;
+
+  { a column's look is under the row's and the cell's }
+  Pages := Table('{''bold'':true,''fill'':''#00FF00'',''cells'':[''[1234]'',{''text'':''[1234]'',''format'':''0.0''}]},' +
+    '{''cells'':[''[1234]'',''[1234]'']}', '{}', '', '[1,{''width'':1,''fill'':''#FF0000'',''italic'':true,''format'':''#,##0''}]');
+  try
+    var Looks := '';
+    for var Mark in Pages[0].Marks do
+      if Mark.Kind = rmCell then
+        Looks := Looks + Mark.Cell[0].Text + (if Mark.Cell[0].Bold then 'b' else '') + (if Mark.Cell[0].Italic then 'i' else '') +
+          IntToHex(Mark.Cell[0].Fill, 8) + ' ';
+    CheckText('a column''s look', Trim(Looks), '1234bFF00FF00 1234.0biFF00FF00 123400000000 1,234iFFFF0000');
+  finally
+    Pages.Free;
+  end;
+
+  { kept in both forms of the file; a table whose columns are widths alone as it was }
+  for var IsPlain := False to True do
+  begin
+    var Document := autofree TReportDocument.Create;
+    Document.LoadFromText(Paper(5, '{''type'':''title'',''items'':[{''type'':''table'',''columns'':' + (if IsPlain then
+      '[20,30.5]' else '[20,{''width'':30.5,''visibleIf'':''a > 1'',''bold'':true}]') + ',''rows'':[{''cells'':[{''text'':''x'',' +
+      '''item'':{''type'':''check'',''name'':''box'',''value'':''a'',''width'':30}},{''item'':{''type'':''stamp'',''left'':2}}]}]}]}')
+      .Replace('''', '"'));
+    var Written := Document.ToXml;
+    Check('widths alone are an attribute', Written.Contains('columns="20 30.5"') = IsPlain, Written);
+    var Again := autofree TReportDocument.Create;
+    Again.LoadFromText(Written);
+    CheckText('written again', Again.ToText, Document.ToText);
+    Again.LoadFromText(Document.ToText);
+    CheckText('and in JSON', Again.ToXml, Written);
+    var Read := TReportTableItem(Again.Bands[0].Items[0]);
+    Check('its item', (Read.Rows[0].Cells[0].Item is TReportCheckItem) and (Read.Rows[0].Cells[0].Item.Width = 30) and
+      (Read.Rows[0].Cells[0].Item.Height = 0) and (Read.Rows[0].Cells[1].Item.Left = 2) and
+      (Read.Rows[0].Cells[1].Item.Width = 0));
+    Check('its column', (Read.Columns[1].Width = 30.5) and (Read.Columns[1].Bold <> IsPlain));
+    CheckText('a name in a cell is taken', Again.UniqueName('box'), 'box1');
+    { a cell without one }
+    Read.Rows[0].Cells[0].Assign(TReportTableCell(Read.Rows[0].Cells[1]));
+    Check('another item with another cell', Read.Rows[0].Cells[0].Item is TReportStampItem);
+  end;
+
+  var Bad := autofree TReportDocument.Create;
+  var Issues := autofree TReportIssues.Create;
+  Bad.LoadFromText(Paper(5, '{''type'':''title'',''items'':[{''type'':''table'',''columns'':[20,{''visibleIf'':''(''}],''rows'':[' +
+    '{''cells'':[{''item'':{''type'':''image'',''value'':''(''}},'''']}]}]}').Replace('''', '"'));
+  Bad.Validate(Issues, nil);
+  Check('what is wrong in a cell and a column', Issues.ToText.Contains('columns[1].visibleIf') and
+    Issues.ToText.Contains('cells[0].item.value'), Issues.ToText);
+  var Refused := '';
+  try
+    Bad.LoadFromText(Paper(5, '{''type'':''title'',''items'':[{''type'':''table'',''columns'':[20],''rows'':[{''cells'':[' +
+      '{''item'':{''type'':''table''}}]}]}]}').Replace('''', '"'));
+  except
+    on Error: Exception do
+      Refused := Error.Message;
+  end;
+  Check('no table in a table', Refused.Contains('item.type'), Refused);
 end;
 
 { for the screen, for paper, for a file }
@@ -2958,9 +3161,11 @@ begin
   if not FileExists(Page) then
     Exit;
   var Text := TFile.ReadAllText(Page, TEncoding.UTF8);
-  { a table alone first, one with subtotals, a chart, then the whole template: an XML document }
+  { a table alone first, one with items in its cells, one with subtotals, a chart, then the whole template: an XML document }
   Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
   var Table := Copy(Text, 1, Pos('```', Text) - 1);
+  Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
+  var Filled := Copy(Text, 1, Pos('```', Text) - 1);
   Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
   var Grouped := Copy(Text, 1, Pos('```', Text) - 1);
   Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
@@ -2974,6 +3179,18 @@ begin
     Check('help: the table', TablePages.ToText.Contains('1,800'), TablePages.ToText);
   finally
     TablePages.Free;
+  end;
+  for var IsPriced := False to True do
+  begin
+    TablePages := Run('{''report'':1,''bands'':[{''type'':''title'',''height'':14,''items'':[' + Filled + ']}]}',
+      '{''showPrice'':' + (if IsPriced then 'true' else 'false') +
+      ',''items'':[{''code'':''A1'',''name'':''연필'',''price'':1200,''checked'':true}]}');
+    try
+      var Shown := TablePages.ToText;
+      Check('help: items in cells', Shown.Contains('연필') and (Shown.Contains('1,200') = IsPriced), Shown);
+    finally
+      TablePages.Free;
+    end;
   end;
   TablePages := Run('{''report'':1,''bands'':[{''type'':''title'',''height'':42,''items'':[' + Grouped + ']}]}',
     '{''payroll'':[{''dept'':''가'',''name'':''김'',''pay'':1000},{''dept'':''가'',''name'':''이'',''pay'':2000},{''dept'':''나'',''name'':''박'',''pay'':4000}]}');
@@ -3049,6 +3266,7 @@ begin
   Section('table edits', CheckTableEdits);
   Section('chart', CheckChart);
   Section('stamp', CheckStamp);
+  Section('cell items', CheckCellItems);
   Section('show on', CheckShowOn);
   Section('cut rows', CheckCutRows);
   Section('html', CheckHtml);

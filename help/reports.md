@@ -136,6 +136,32 @@ end;
 
 글이 잘리면 결과의 `Warnings`에 항목의 이름과 글이 남습니다. `overflow`는 `text`와 `html` 항목에도 있습니다.
 
+### 셀 안의 항목과 열
+
+셀의 `item`에 `image`, `barcode`, `check`, `stamp` 중 하나를 넣습니다. 행이 늘거나 다음 쪽으로 가면 항목도 셀과 함께 움직입니다. 모든 행이 쓰는 서식은 열에 적습니다.
+
+```json
+{"type": "table", "table": "items", "columns": [45, {"width": 60}, {"width": 30, "format": "#,##0", "visibleIf": "showPrice"}, 15], "rows": [
+  {"height": 12, "cells": [
+    {"item": {"type": "barcode", "text": "{{code}}"}},
+    "{{name}}",
+    {"text": "{{price}}", "horzAlign": "right"},
+    {"horzAlign": "center", "item": {"type": "check", "value": "checked"}}
+  ]}
+]}
+```
+
+| 항목 | 셀에서의 자리 |
+|---|---|
+| `image`, `barcode` | 셀을 채웁니다. `width`와 `height`를 적으면 그 크기로 찍습니다 |
+| `check` | 셀의 글 앞. 글이 없으면 셀의 정렬을 따릅니다 |
+| `stamp` | 셀의 글 끝에 겹칩니다. 누구의 도장인지 적은 `text`가 비면 찍지 않습니다 |
+
+- 항목의 `left`와 `top`은 그 자리에서 옮길 거리입니다.
+- 열에는 `width`, `visibleIf`, `format`, `style`과 글꼴·색·선을 적습니다. 행과 셀에 적은 것이 열보다 앞섭니다.
+- `visibleIf`가 거짓인 열은 빠지고, 남은 열이 표의 너비를 비율대로 나눠 갖습니다. 식은 표를 시작할 때 한 번 계산합니다.
+- Excel과 한글에서 체크 상자는 ☑와 ☐ 글자로 들어갑니다.
+
 ### 소계와 쪽 계
 
 그룹의 행과 쪽의 행은 `kind`로 적습니다. 행은 아래 차례로 둡니다.

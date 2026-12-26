@@ -182,6 +182,8 @@ type
     IsVertical: Boolean;
     Wrap: TReportWrap;
     LineSpacing: Double;
+    { what a check box before the text takes }
+    Indent: Double;
     { of a cell with Digits, on its first place: the whole text, for the signed code }
     SignText: string;
   end;
@@ -459,6 +461,13 @@ type
     function StampPicture(const AStamp: TReportStampData): Integer;
     procedure ReadChart(AItem: TReportChartItem; var AChart: TReportChartData);
     function BuildCrossTab(AItem: TReportCrossTabItem): TBandImage;
+    { as large as it is in its cell }
+    function CheckSide(ACell: TReportTableCell; const ALook: TTextLook; AHasText: Boolean): Double;
+    { on the cell just added to AImage, its last mark }
+    procedure AddCellItem(AImage: TBandImage; ATable: TReportTableItem; ACell: TReportTableCell; const AArea: TReportRect;
+      const ALook: TTextLook; const ALayout: TReportTextLayout; AAlign: TReportHorzAlign; const AText: string;
+      AIndent: Double; const AChange: TItemChange);
+    function IsChecked(AItem: TReportCheckItem; const AChange: TItemChange): Boolean;
     function BuildTable(AItem: TReportTableItem): TBandImage;
     function EvaluateText(const ASource, AFormat: string; AHideZero: Boolean; out AValue: Variant;
       out AUsedFormat: string): string;
@@ -2538,6 +2547,11 @@ begin
 end;
 {$ENDREGION}
 
+function TReportEngine.IsChecked(AItem: TReportCheckItem; const AChange: TItemChange): Boolean;
+begin
+  Result := if AChange.IsChanged then AChange.Checked else (AItem.Value <> '') and IsTrue(AItem.Value);
+end;
+
 procedure TReportEngine.AddCheck(AImage: TBandImage; AItem: TReportCheckItem; const ABounds: TReportRect;
   const AChange: TItemChange);
 begin
@@ -2548,7 +2562,7 @@ begin
   Look.Frame := [rsLeft, rsTop, rsRight, rsBottom];
   AddBox(AImage, AItem, Box, Look);
 
-  var Checked := if AChange.IsChanged then AChange.Checked else (AItem.Value <> '') and IsTrue(AItem.Value);
+  var Checked := IsChecked(AItem, AChange);
   var Plain := Look;
   Plain.Frame := [];
   AddCell(AImage, AItem, ABounds, Plain, Default(TReportTextLayout), if Checked then '☑' else '☐', '', Null, haCenter,
@@ -2565,7 +2579,7 @@ end;
 {$ENDREGION}
 
 { the cell just added is made smaller where its text does not fit }
-procedure MarkShrunk(AImage: TBandImage; ACell: TReportTableCell; const ASource: string);
+procedure MarkShrunk(AImage: TBandImage; ACell: TReportTableCell; const ASource: string; AIndent: Double);
 begin
   var Placed := AImage.Marks.Last;
   if (ACell.Overflow <> ofShrink) or (Placed.Box = nil) then
@@ -2576,6 +2590,7 @@ begin
   Placed.Box[0].IsVertical := ACell.Vertical;
   Placed.Box[0].Wrap := ACell.Wrap;
   Placed.Box[0].LineSpacing := ACell.LineSpacing;
+  Placed.Box[0].Indent := AIndent;
   AImage.Marks[AImage.Marks.Count - 1] := Placed;
 end;
 
@@ -2691,19 +2706,19 @@ begin
 end;
 
 { where the last line of a text ends, and its middle; False: turned or without a line }
-function TextEnd(AItem: TReportTextItem; const ABounds: TReportRect; const ALayout: TReportTextLayout;
-  out ALeft, AMiddle: Double): Boolean;
+function TextEnd(AHorzAlign: TReportHorzAlign; AVertAlign: TReportVertAlign; APadding, AAngle: Double;
+  const ABounds: TReportRect; const ALayout: TReportTextLayout; out ALeft, AMiddle: Double): Boolean; overload;
 begin
-  Result := (AItem.Angle = 0) and (ALayout.Lines <> nil);
+  Result := (AAngle = 0) and (ALayout.Lines <> nil);
   if not Result then
     Exit;
-  var Room := ABounds.Width - 2 * AItem.Padding;
+  var Room := ABounds.Width - 2 * APadding;
   var Width := Min(ALayout.Lines[High(ALayout.Lines)].Width, Room);
-  var From := ABounds.Left + AItem.Padding;
-  ALeft := if AItem.HorzAlign = haRight then From + Room else if AItem.HorzAlign = haCenter then
+  var From := ABounds.Left + APadding;
+  ALeft := if AHorzAlign = haRight then From + Room else if AHorzAlign = haCenter then
     From + (Room + Width) / 2 else From + Width;
-  var Bottom := if AItem.VertAlign = vaBottom then ABounds.Bottom - AItem.Padding else if AItem.VertAlign = vaMiddle then
-    ABounds.Top + (ABounds.Height + ALayout.Height) / 2 else ABounds.Top + AItem.Padding + ALayout.Height;
+  var Bottom := if AVertAlign = vaBottom then ABounds.Bottom - APadding else if AVertAlign = vaMiddle then
+    ABounds.Top + (ABounds.Height + ALayout.Height) / 2 else ABounds.Top + APadding + ALayout.Height;
   var LastLine := High(ALayout.Lines);
   if ALayout.Lines[LastLine].HasAlign then
     ALeft := if ALayout.Lines[LastLine].Align = haRight then From + Room else
@@ -2711,6 +2726,30 @@ begin
   if ALeft < From + Room then
     ALeft := ALeft + ALayout.Lines[LastLine].Indent;
   AMiddle := Bottom - (if ALayout.IsRich then ALayout.Lines[LastLine].Height else ALayout.LineHeight) / 2;
+end;
+
+function TextEnd(AItem: TReportTextItem; const ABounds: TReportRect; const ALayout: TReportTextLayout;
+  out ALeft, AMiddle: Double): Boolean; overload;
+begin
+  Result := TextEnd(AItem.HorzAlign, AItem.VertAlign, AItem.Padding, AItem.Angle, ABounds, ALayout, ALeft, AMiddle);
+end;
+
+{ where the first of the lines begins, and the middle of the first line }
+procedure TextStart(AHorzAlign: TReportHorzAlign; AVertAlign: TReportVertAlign; APadding: Double;
+  const ABounds: TReportRect; const ALayout: TReportTextLayout; out ALeft, AMiddle: Double);
+begin
+  var Inner := TReportRect.Make(ABounds.Left + APadding, ABounds.Top + APadding, ABounds.Width - 2 * APadding,
+    ABounds.Height - 2 * APadding);
+  ALeft := Inner.Right;
+  for var Line in ALayout.Lines do
+  begin
+    var Align := if Line.HasAlign then Line.Align else AHorzAlign;
+    var Free := Max(Inner.Width - Line.Indent - Line.Width, 0);
+    ALeft := Min(ALeft, Inner.Left + Line.Indent + (if Align = haCenter then Free / 2 else if Align = haRight then Free else 0));
+  end;
+  var Free := Max(Inner.Height - ALayout.Height, 0);
+  AMiddle := Inner.Top + (if AVertAlign = vaMiddle then Free / 2 else if AVertAlign = vaBottom then Free else 0) +
+    ALayout.HeightOf(0) / 2;
 end;
 
 {$REGION 'the seal'}
@@ -3252,7 +3291,155 @@ end;
 {$REGION 'the table'}
 function HasPlaces(ACell: TReportTableCell): Boolean;
 begin
-  Result := (ACell.Digits > 1) and not ACell.Html;
+  Result := (ACell.Digits > 1) and not ACell.Html and (ACell.Item = nil);
+end;
+
+procedure IndentLines(var ALayout: TReportTextLayout; AIndent: Double);
+begin
+  if AIndent = 0 then
+    Exit;
+  ALayout.Lines := Copy(ALayout.Lines);
+  for var I := 0 to High(ALayout.Lines) do
+    ALayout.Lines[I].Indent := ALayout.Lines[I].Indent + AIndent;
+end;
+
+function MergesSame(ACell: TReportTableCell): Boolean;
+begin
+  Result := ACell.MergeSame and not HasPlaces(ACell) and (ACell.Item = nil);
+end;
+
+const
+  { between a check box and its text }
+  CheckGap = 1;
+
+function TReportEngine.CheckSide(ACell: TReportTableCell; const ALook: TTextLook; AHasText: Boolean): Double;
+const
+  Usual = 5;
+  { a letter's height, of its line's }
+  OfLine = 0.85;
+begin
+  var Item := ACell.Item;
+  Result := if (Item.Width > 0) and (Item.Height > 0) then Min(Item.Width, Item.Height) else Max(Item.Width, Item.Height);
+  if Result > 0 then
+    Exit;
+  Result := Usual;
+  if AHasText then
+    Result := Min(Result, OfLine * LayoutReportText(FPages.Fonts, ALook.Face, ALook.FontSize, '0', 100, wrNone).LineHeight);
+end;
+
+procedure TReportEngine.AddCellItem(AImage: TBandImage; ATable: TReportTableItem; ACell: TReportTableCell;
+  const AArea: TReportRect; const ALook: TTextLook; const ALayout: TReportTextLayout; AAlign: TReportHorzAlign;
+  const AText: string; AIndent: Double; const AChange: TItemChange);
+const
+  { a code wants white around it }
+  LeastAroundCode = 1;
+  UsualSeal = 16;
+  { of the cell: not on its lines }
+  SealOfCell = 0.9;
+  { of the seal: how far past the end of the name it goes }
+  SealPastText = 0.7;
+begin
+  var Item := ACell.Item;
+  { a name to come and none here: no seal }
+  if (Item is TReportStampItem) and (Trim(ACell.Text) <> '') and (Trim(AText) = '') then
+    Exit;
+
+  var Around := if Item is TReportBarcodeItem then Max(ACell.Padding, LeastAroundCode) else ACell.Padding;
+  var Room := TReportRect.Make(AArea.Left + Around, AArea.Top + Around, Max(AArea.Width - 2 * Around, 0),
+    Max(AArea.Height - 2 * Around, 0));
+  var Place := Room;
+  if Item is TReportStampItem then
+  begin
+    var Side := Min(UsualSeal, SealOfCell * Min(AArea.Width, AArea.Height));
+    Place.Width := if Item.Width > 0 then Item.Width else if Item.Height > 0 then Item.Height else Side;
+    Place.Height := if Item.Height > 0 then Item.Height else Place.Width;
+  end
+  else if Item is TReportCheckItem then
+  begin
+    Place.Width := Min(CheckSide(ACell, ALook, AIndent > 0), Min(Room.Width, Room.Height));
+    Place.Height := Place.Width;
+  end
+  else
+  begin
+    if Item.Width > 0 then
+      Place.Width := Min(Item.Width, Room.Width);
+    if Item.Height > 0 then
+      Place.Height := Min(Item.Height, Room.Height);
+  end;
+  if (Place.Width <= 0) or (Place.Height <= 0) then
+    Exit;
+
+  if AAlign in [haCenter, haDistribute] then
+    Place.Left := Room.Left + (Room.Width - Place.Width) / 2
+  else if AAlign = haRight then
+    Place.Left := Room.Left + Room.Width - Place.Width;
+  if ACell.VertAlign = vaMiddle then
+    Place.Top := Room.Top + (Room.Height - Place.Height) / 2
+  else if ACell.VertAlign = vaBottom then
+    Place.Top := Room.Top + Room.Height - Place.Height;
+
+  var TextLeft, TextMiddle: Double;
+  if AIndent > 0 then
+  begin
+    TextStart(AAlign, ACell.VertAlign, ACell.Padding, AArea, ALayout, TextLeft, TextMiddle);
+    Place.Left := TextLeft - AIndent;
+    Place.Top := TextMiddle - Place.Height / 2;
+  end
+  else if (Item is TReportStampItem) and not ACell.Vertical and (Trim(AText) <> '') and TextEnd(AAlign, ACell.VertAlign,
+    ACell.Padding, ACell.Angle, AArea, ALayout, TextLeft, TextMiddle) then
+  begin
+    { on the end of the name, within the cell where it has the room }
+    Place.Left := Max(Min(TextLeft + (SealPastText - 1) * Place.Width, AArea.Right - Place.Width), AArea.Left);
+    Place.Top := TextMiddle - Place.Height / 2;
+    if Place.Height <= AArea.Height then
+      Place.Top := EnsureRange(Place.Top, AArea.Top, AArea.Bottom - Place.Height);
+  end;
+  Place.Left := Place.Left + Item.Left;
+  Place.Top := Place.Top + Item.Top;
+
+  var CellMark := AImage.Marks.Count - 1;
+  if Item is TReportImageItem then
+    AddImage(AImage, TReportImageItem(Item), Place)
+  else if Item is TReportBarcodeItem then
+    AddBarcode(AImage, TReportBarcodeItem(Item), Place, AChange)
+  else if Item is TReportCheckItem then
+    AddCheck(AImage, TReportCheckItem(Item), Place, AChange)
+  else if Item is TReportStampItem then
+    AddStamp(AImage, TReportStampItem(Item), Place);
+
+  { A file of cells has the picture over the cell; the rest is said by the cell: a check box and a code's letters as
+    text, no lines for a box }
+  var Whole := AImage.Marks[CellMark];
+  var IsExported := roExport in Item.ShowOn;
+  for var I := AImage.Marks.Count - 1 downto CellMark + 1 do
+  begin
+    var Placed := AImage.Marks[I];
+    if Placed.Mark.Kind = rmCell then
+    begin
+      AImage.Marks.Delete(I);
+      Continue;
+    end;
+    if Placed.Mark.Kind in [rmImage, rmBars] then
+      Continue;
+    if (Placed.Mark.Kind = rmText) and (Item is TReportBarcodeItem) and IsExported and not FDesigning and
+      (Whole.Mark.Cell[0].Text = '') then
+    begin
+      Whole.Mark.Cell[0].Text := Placed.Mark.Text;
+      Whole.Mark.Cell[0].HorzAlign := haCenter;
+      Whole.Mark.Cell[0].VertAlign := vaBottom;
+      AImage.Marks[CellMark] := Whole;
+    end;
+    Placed.Mark.Source := NativeUInt(ATable);
+    AImage.Marks[I] := Placed;
+  end;
+  if not FDesigning then
+    HideMarks(AImage, CellMark + 1, Length(AImage.Sections), [roPreview, roPrint, roExport] - Item.ShowOn);
+end;
+
+function CellPlaceText(ATable: TReportTableItem; const APlace: TReportCellPlace): string;
+begin
+  Result := Format('%s [%d, %d]', [if ATable.Name <> '' then ATable.Name else ATable.TypeName, APlace.Row + 1,
+    APlace.Column + 1]);
 end;
 
 function TReportEngine.BuildTable(AItem: TReportTableItem): TBandImage;
@@ -3268,8 +3455,23 @@ begin
   if (AItem.Rows.Count = 0) or (AItem.Columns.Count = 0) then
     Exit;
 
-  var Places := AItem.Places;
-  var Across := AItem.ColumnEdges;
+  { the columns there are; a cell of others alone is not there either }
+  var Shown: TArray<Boolean>;
+  SetLength(Shown, AItem.Columns.Count);
+  var ShownCount := 0;
+  for var I := 0 to High(Shown) do
+  begin
+    Shown[I] := FDesigning or IsTrue(AItem.Columns[I].VisibleIf);
+    if Shown[I] then
+      Inc(ShownCount);
+  end;
+  if ShownCount = 0 then
+    Exit;
+  var Across := AItem.ColumnEdges(Shown);
+  var Places: TArray<TReportCellPlace>;
+  for var Place in AItem.Places do
+    if (ShownCount = Length(Shown)) or (Across[Place.Column + Place.ColumnSpan] - Across[Place.Column] > Tolerance) then
+      Places := Places + [Place];
   var Down := AItem.RowEdges;
   var TableLook := DocumentLook;
   ApplyStyle(TableLook, AItem);
@@ -3323,6 +3525,13 @@ begin
       SetLength(Angles, Length(Places));
       SetLength(Aligns, Length(Places));
       SetLength(Hidden, Length(Places));
+      var HasItem: TArray<Boolean>;
+      var Changes: TArray<TItemChange>;
+      var Indents: TArray<Double>;
+      SetLength(HasItem, Length(Places));
+      SetLength(Changes, Length(Places));
+      SetLength(Indents, Length(Places));
+      var IsBlank := (FContexts <> nil) and FContexts[High(FContexts)].Blank;
       for var I := 0 to High(Places) do
       begin
         var Place := Places[I];
@@ -3330,7 +3539,12 @@ begin
           Continue;
         var Cell := Place.Cell;
         var Row := AItem.Rows[Place.Row];
+        var Column := AItem.Columns[Place.Column];
         Looks[I] := TableLook;
+        var ColumnStyle := StyleOf(Column.Style);
+        if ColumnStyle <> nil then
+          ApplyStyle(Looks[I], ColumnStyle);
+        ApplyStyle(Looks[I], Column);
         if (Row.Kind = rkData) and Odd(ANumber) then
           Looks[I].Fill := ReportColorOf(AItem.AlternateFill, Looks[I].Fill);
         ApplyStyle(Looks[I], Row);
@@ -3341,9 +3555,10 @@ begin
         ApplyConditions(Looks[I], Cell.Conditions);
         Looks[I].Face := FPages.Fonts.Face(Looks[I].FontName, Looks[I].Bold, Looks[I].Italic);
 
+        var Format := if Cell.Format <> '' then Cell.Format else Column.Format;
         Texts[I] := if Cell.Html then
-          EvaluateHtml(Cell.Text, Cell.Format, Cell.HideZero, Cell.TagsInData, Values[I], Formats[I]) else
-          EvaluateText(Cell.Text, Cell.Format, Cell.HideZero, Values[I], Formats[I]);
+          EvaluateHtml(Cell.Text, Format, Cell.HideZero, Cell.TagsInData, Values[I], Formats[I]) else
+          EvaluateText(Cell.Text, Format, Cell.HideZero, Values[I], Formats[I]);
         Aligns[I] := Cell.HorzAlign;
         if (Trim(Cell.OnBeforePrint) <> '') and (Heights[Place.Row - AFirst] > 0) then
         begin
@@ -3362,21 +3577,49 @@ begin
           except
             on Error: EReportScript do
             begin
-              LocateAt(Error, Owner, Format('%s [%d, %d]', [if AItem.Name <> '' then AItem.Name else AItem.TypeName,
-                Place.Row + 1, Place.Column + 1]));
+              LocateAt(Error, Owner, CellPlaceText(AItem, Place));
               raise;
             end;
           end;
           Hidden[I] := not IsShown;
         end;
+        if (Cell.Item <> nil) and not IsBlank and not Hidden[I] and (Heights[Place.Row - AFirst] > 0) then
+          try
+            HasItem[I] := FDesigning or IsTrue(Cell.Item.VisibleIf);
+            ItemBeforePrint(Cell.Item, HasItem[I], Changes[I]);
+          except
+            on Error: EReportScript do
+            begin
+              LocateAt(Error, Owner, CellPlaceText(AItem, Place));
+              raise;
+            end;
+          end;
         { the letters under one another: there is nothing to turn }
         Angles[I] := if Cell.Vertical and not Cell.Html then 0 else Cell.Angle;
         var OnSide := (Angles[I] = 90) or (Angles[I] = 270);
         var Room := (if OnSide then Down[Place.Row + Place.RowSpan] - Down[Place.Row] else
           Across[Place.Column + Place.ColumnSpan] - Across[Place.Column]) - 2 * Cell.Padding;
-        Layouts[I] := LayoutText(Cell.Html, Looks[I], Texts[I], Room, if HasPlaces(Cell) then wrNone else Cell.Wrap,
-          Cell.LineSpacing, Parts[I], 1, Cell.Vertical);
+        var IsCheck := HasItem[I] and (Cell.Item is TReportCheckItem);
+        if IsCheck and (Trim(Texts[I]) <> '') and (Angles[I] = 0) and not Cell.Vertical then
+          Indents[I] := CheckSide(Cell, Looks[I], True) + CheckGap;
+        Layouts[I] := LayoutText(Cell.Html, Looks[I], Texts[I], Room - Indents[I], if HasPlaces(Cell) then wrNone else
+          Cell.Wrap, Cell.LineSpacing, Parts[I], 1, Cell.Vertical);
+        IndentLines(Layouts[I], Indents[I]);
         Printed[I] := if Cell.Html then TextOfParts(Parts[I]) else Texts[I];
+        { a file of cells has the box as a letter }
+        if IsCheck and not FDesigning and (roExport in Cell.Item.ShowOn) then
+        begin
+          var Box: string := if IsChecked(TReportCheckItem(Cell.Item), Changes[I]) then '☑' else '☐';
+          if Trim(Printed[I]) <> '' then
+            Box := Box + ' ';
+          Printed[I] := Box + Printed[I];
+          Values[I] := Null;
+          if Parts[I] <> nil then
+          begin
+            Parts[I] := Copy(Parts[I]);
+            Parts[I][0].Text := Box + Parts[I][0].Text;
+          end;
+        end;
       end;
 
       { the rows grow for the cells of one row first, then the last row of a merged one }
@@ -3397,6 +3640,8 @@ begin
             for var K := Place.Row to Last do
               Room := Room + Heights[K - AFirst];
             var Needed := Layouts[I].Height + 2 * Place.Cell.Padding;
+            if HasItem[I] and not (Place.Cell.Item is TReportStampItem) then
+              Needed := Max(Needed, Place.Cell.Item.Height + 2 * Place.Cell.Padding);
             if Needed > Room + Tolerance then
               Heights[Last - AFirst] := Heights[Last - AFirst] + Needed - Room;
           end;
@@ -3420,7 +3665,7 @@ begin
         { the script left it out: a hole, and the end of what went on above it }
         if Hidden[I] then
         begin
-          if Cell.MergeSame and not HasPlaces(Cell) then
+          if MergesSame(Cell) then
           begin
             StillSame := False;
             Running[Place.Column].Mark := -1;
@@ -3429,7 +3674,7 @@ begin
         end;
 
         { over the rows of the data only when it is as high as they are }
-        if Cell.MergeSame and not HasPlaces(Cell) and (AItem.Rows[Place.Row].Kind = rkData) and
+        if MergesSame(Cell) and (AItem.Rows[Place.Row].Kind = rkData) and
           (Place.RowSpan = ALast - AFirst + 1) and
           not FDesigning then
         begin
@@ -3452,7 +3697,7 @@ begin
         end;
         if CellBottom - CellTop < Tolerance then
         begin
-          if Cell.MergeSame then
+          if MergesSame(Cell) then
             Running[Place.Column].Mark := -1;
           Continue;
         end;
@@ -3487,7 +3732,7 @@ begin
         MarkLines(Image, Cell, Looks[I]);
         MarkParts(Image, Parts[I]);
         MarkMerged(Image, Place.RowSpan > 1);
-        MarkShrunk(Image, Cell, Texts[I]);
+        MarkShrunk(Image, Cell, Texts[I], Indents[I]);
         MarkSigned(Image, Cell.SignAs);
         if IsLink then
           MarkTarget(Image, TemplateOf(Cell.Target).Evaluate(Self, ''));
@@ -3495,6 +3740,8 @@ begin
           for var K := 1 to Cell.Digits - 1 do
             AddLine(Image, AItem, Area.Left + Area.Width * K / Cell.Digits, Area.Top, Area.Left + Area.Width * K / Cell.Digits,
               Area.Bottom, Looks[I]);
+        if HasItem[I] then
+          AddCellItem(Image, AItem, Cell, Area, Looks[I], Layouts[I], Aligns[I], Texts[I], Indents[I], Changes[I]);
       end;
       Bottom := Tops[High(Tops)];
     end;
@@ -3835,8 +4082,9 @@ begin
     repeat
       Dec(Percent, StepPercent);
       var Spacing := ABox.LineSpacing * (1 - (1 - ClosestLines) * (100 - Percent) / (100 - SmallestPercent));
-      ABox.Layout := LayoutText(ABox.IsHtml, ABox.Look, ABox.Source, Room.Width, Wrap, Spacing, AParts, Percent / 100,
-        ABox.IsVertical);
+      ABox.Layout := LayoutText(ABox.IsHtml, ABox.Look, ABox.Source, Room.Width - ABox.Indent, Wrap, Spacing, AParts,
+        Percent / 100, ABox.IsVertical);
+      IndentLines(ABox.Layout, ABox.Indent);
       Fits := TextFits(ABox.Layout, Room);
     until Fits or (Percent <= SmallestPercent);
   end;

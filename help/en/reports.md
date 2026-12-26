@@ -136,6 +136,32 @@ A table of detail data can have its master's fields too: `[buyer]` in a table of
 
 A text that is cut is in the result's `Warnings`, with the name of its item. `text` and `html` items have `overflow` as well.
 
+### Items in cells, and columns
+
+A cell's `item` is one `image`, `barcode`, `check` or `stamp`. It moves with its cell when rows grow or go to the next page. A look that every row has is written in the column.
+
+```json
+{"type": "table", "table": "items", "columns": [45, {"width": 60}, {"width": 30, "format": "#,##0", "visibleIf": "showPrice"}, 15], "rows": [
+  {"height": 12, "cells": [
+    {"item": {"type": "barcode", "text": "{{code}}"}},
+    "{{name}}",
+    {"text": "{{price}}", "horzAlign": "right"},
+    {"horzAlign": "center", "item": {"type": "check", "value": "checked"}}
+  ]}
+]}
+```
+
+| Item | Where in the cell |
+|---|---|
+| `image`, `barcode` | Fills the cell. With `width` and `height` it has that size |
+| `check` | Before the cell's text. Without a text, where the cell's alignment puts it |
+| `stamp` | Over the end of the cell's text. With an empty `text` (whose seal it is) there is no seal |
+
+- An item's `left` and `top` move it from there.
+- A column has `width`, `visibleIf`, `format`, `style`, and a font, colours and lines. What a row or a cell says goes before it.
+- A column whose `visibleIf` is false is left out, and the others share the table's width in proportion. The expression is calculated once, where the table begins.
+- In Excel and Hangul a check box is the letter ☑ or ☐.
+
 ### Subtotals and page totals
 
 A group's and a page's rows are told by `kind`. Rows go in this order.

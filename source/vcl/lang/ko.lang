@@ -4259,6 +4259,7 @@ Reporting.Model.SReportMasterNoLink=master 가 있으면 link 도 있어야 합�
 Reporting.Model.SReportLinkColumn=데이터에 없는 열입니다: %s
 Reporting.Model.SReportTableGroup=표의 groups 에 %d 번째 그룹이 없습니다
 Reporting.Model.SReportBadBorder="변:모양 굵기 색"이 아닙니다: %s
+Reporting.Model.SReportCellItem=셀에는 image, barcode, check, stamp 만 넣습니다: %s
 Reporting.Script.SReportScriptNoField=필드가 없습니다: %s
 Reporting.Script.SReportScriptNoParameter=매개변수가 없습니다: %s
 Reporting.Script.SReportScriptOutside=함수 밖에서는 리포트의 값을 읽을 수 없습니다

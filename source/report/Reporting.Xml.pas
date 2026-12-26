@@ -59,13 +59,13 @@ resourcestring
 
 const
   { a list of elements and what each of them is called }
-  Plurals: array[0..9, 0..1] of string = (('parameters', 'parameter'), ('connections', 'connection'),
+  Plurals: array[0..10, 0..1] of string = (('parameters', 'parameter'), ('connections', 'connection'),
     ('queries', 'query'), ('styles', 'style'), ('bands', 'band'), ('items', 'item'), ('controls', 'control'),
     ('dialogs', 'dialog'),
-    ('rows', 'row'), ('cells', 'cell'));
+    ('columns', 'column'), ('rows', 'row'), ('cells', 'cell'));
   { a set: its members in one attribute, with spaces between }
   SetNames: array[0..0] of string = ('frame');
-  { numbers in one attribute, with spaces between }
+  { numbers in one attribute, with spaces between; a list of elements when one of them is more than its number }
   NumberLists: array[0..0] of string = ('columns');
 
 function IsReportXml(const AText: string): Boolean;
@@ -99,6 +99,13 @@ begin
 end;
 
 {$REGION 'to XML'}
+function HasObjects(AMembers: TJsonArray): Boolean;
+begin
+  Result := False;
+  for var I := 0 to AMembers.Count - 1 do
+    Result := Result or (AMembers.Types[I] = jdtObject);
+end;
+
 procedure WriteObject(ASource: TJsonObject; ANode: TXmlNode; AIsRoot: Boolean);
 begin
   var Meta: TXmlNode;
@@ -148,7 +155,7 @@ begin
           begin
             var Members := Item.ArrayValue;
             var Singular := SingularOf(Key);
-            if IsIn(Key, SetNames) or IsIn(Key, NumberLists) then
+            if IsIn(Key, SetNames) or IsIn(Key, NumberLists) and not HasObjects(Members) then
             begin
               if Pass = 0 then
               begin
@@ -164,7 +171,9 @@ begin
                 var List := ANode.AppendChild(Key);
                 for var J := 0 to Members.Count - 1 do
                   if Members.Types[J] = jdtObject then
-                    WriteObject(Members.O[J], List.AppendChild(Singular), False);
+                    WriteObject(Members.O[J], List.AppendChild(Singular), False)
+                  else if IsIn(Key, NumberLists) then
+                    List.AppendChild(Singular).SetAttr('width', ScalarText(Members.Items[J]));
               end
               else
               begin

@@ -736,11 +736,23 @@ type
     FDiagonal: TReportDiagonal;
     FVertical: Boolean;
     FDigits: Integer;
+    FItem: TReportItem;
     procedure SetConditions(AValue: TStrings);
     procedure SetBorders(AValue: TStrings);
+    procedure SetItem(AValue: TReportItem);
   public
     constructor Create; override;
     destructor Destroy; override;
+    procedure LoadFromJson(AObject: TJsonObject; const APlace: string; AIssues: TReportIssues); override;
+    procedure SaveToJson(AObject: TJsonObject); override;
+    procedure Assign(ASource: TPersistent); override;
+    { a new one of a class of ReportCellItemClasses, as large as the cell lets it be }
+    function AddItem(AClass: TReportItemClass): TReportItem;
+    { What is in the cell besides its text, or nil: an image, a barcode, a check box or a seal. It is the cell's. Its
+      Width and Height are what it takes of the cell, 0: what there is (a check box and a seal no more than they
+      usually are); it stands where HorzAlign and VertAlign put it, Left and Top further. A check box stands before
+      the text, a seal is on the end of it }
+    property Item: TReportItem read FItem write SetItem;
   published
     { sides unlike the frame, a line each: "top:double 0.4 #000", "left,right:none" (ParseReportBorder). Where two cells
       that touch differ the thicker line is drawn; of two as thick the lower or the right cell's }
@@ -780,6 +792,24 @@ type
     { the name its printed text has in the page's signed code (SignatureCode); empty: it is not in it }
     property SignAs: string read FSignAs write FSignAs;
     property Conditions: TStrings read FConditions write SetConditions;
+  end;
+
+  { A column. Its look is its cells', under that of their row }
+  TReportTableColumn = class(TReportStyle)
+  private
+    FWidth: Double;
+    FVisibleIf: string;
+    FStyle: string;
+    FFormat: string;
+  public
+    constructor Create; override;
+  published
+    property Width: Double read FWidth write FWidth;
+    { asked once, before the table: the others share the width of one that is not there }
+    property VisibleIf: string read FVisibleIf write FVisibleIf;
+    property Style: string read FStyle write FStyle;
+    { of its cells without one of their own }
+    property Format: string read FFormat write FFormat;
   end;
 
   { Its look is its cells', under their own }
@@ -830,7 +860,7 @@ type
     FKeepTogether: Boolean;
     FFillPage: Boolean;
     FRowsPerPage: Integer;
-    FColumns: TList<Double>;
+    FColumns: TObjectList<TReportTableColumn>;
     FRows: TObjectList<TReportTableRow>;
     procedure Rebuild(const APlaces: TArray<TReportCellPlace>);
     procedure SetGroups(AValue: TStrings);
@@ -842,12 +872,15 @@ type
     procedure SaveToJson(AObject: TJsonObject); override;
     procedure Assign(ASource: TPersistent); override;
     function AddRow(AKind: TReportRowKind; AHeight: Double = 7): TReportTableRow;
+    function AddColumn(AWidth: Double = 20): TReportTableColumn;
     { the grid. AExtra: how many cells found no free column }
     function Places(out AExtra: Integer): TArray<TReportCellPlace>; overload;
     function Places: TArray<TReportCellPlace>; overload;
     function PlaceOf(ACell: TReportTableCell; out APlace: TReportCellPlace): Boolean;
     { from the item's corner, millimetres: Columns.Count + 1 and Rows.Count + 1 of them }
-    function ColumnEdges: TArray<Double>;
+    function ColumnEdges: TArray<Double>; overload;
+    { without the width of the columns that are False in AShown }
+    function ColumnEdges(const AShown: TArray<Boolean>): TArray<Double>; overload;
     function RowEdges: TArray<Double>;
     { the cell at the point, nil }
     function CellAt(ALeft, ATop: Double): TReportTableCell;
@@ -867,8 +900,8 @@ type
     { the border under row APosition: the table grows }
     procedure MoveRowEdge(APosition: Integer; ADelta: Double);
 
-    { "columns" in the file: the widths. They share the item's Width, the rows' heights its Height }
-    property Columns: TList<Double> read FColumns;
+    { "columns" in the file: a number is the width alone. They share the item's Width, the rows' heights its Height }
+    property Columns: TObjectList<TReportTableColumn> read FColumns;
     property Rows: TObjectList<TReportTableRow> read FRows;
   published
     property Table: string read FTable write FTable;
@@ -930,6 +963,8 @@ type
     procedure Assign(ASource: TPersistent); override;
     function AddBand(AKind: TReportBandKind): TReportBand;
     function AddItem(AClass: TReportItemClass): TReportItem;
+    { those in the cells of its tables too }
+    function EveryItem: TArray<TReportItem>;
     { the first band of the kind right inside; nil }
     function ChildOf(AKind: TReportBandKind): TReportBand;
     property Kind: TReportBandKind read FKind write SetKind;
@@ -1175,6 +1210,9 @@ const
   ReportItemClasses: array[0..11] of TReportItemClass = (TReportTextItem, TReportLineItem, TReportShapeItem,
     TReportImageItem, TReportBarcodeItem, TReportCheckItem, TReportCrossTabItem, TReportTableItem,
     TReportChartItem, TReportFormItem, TReportStampItem, TReportHtmlItem);
+  { what a table's cell may have in it }
+  ReportCellItemClasses: array[0..3] of TReportItemClass = (TReportImageItem, TReportBarcodeItem, TReportCheckItem,
+    TReportStampItem);
   ReportPaperNames: array[0..6] of string = ('A3', 'A4', 'A5', 'B4', 'B5', 'Letter', 'Legal');
   { names every expression knows }
   ReportSystemNames: array[0..7] of string = ('Page', 'TotalPages', 'Row', 'GroupRow', 'RowCount', 'Now', 'Today',
@@ -1269,6 +1307,7 @@ resourcestring
   SReportMargins = '여백이 용지보다 큽니다';
   SReportTableEmpty = '표에 columns 와 rows 가 있어야 합니다';
   SReportTableCells = '열보다 셀이 많습니다';
+  SReportCellItem = '셀에는 image, barcode, check, stamp 만 넣습니다: %s';
   SReportTableRows = '행은 header, pageHeader, groupHeader, data, groupFooter, pageFooter, footer 차례로 둡니다';
   SReportTableGroup = '표의 groups 에 %d 번째 그룹이 없습니다';
   SReportBadBorder = '"변:모양 굵기 색"이 아닙니다: %s';
@@ -1668,6 +1707,7 @@ begin
     if (Key = 'type') or (Key = 'items') or (Key = 'bands') or (Key.StartsWith('$')) or
       ((Self is TReportTableItem) and ((Key = 'columns') or (Key = 'rows'))) or
       ((Self is TReportTableRow) and (Key = 'cells')) or
+      ((Self is TReportTableCell) and (Key = 'item')) or
       ((Self is TReportDialog) and (Key = 'controls')) or
       ((Self is TReportDocument) and ((Key = 'report') or (Key = 'styles') or (Key = 'parameters') or
       (Key = 'connections') or (Key = 'queries') or (Key = 'dialog') or (Key = 'dialogs') or (Key = 'sampleData'))) then
@@ -2314,6 +2354,7 @@ end;
 
 destructor TReportTableCell.Destroy;
 begin
+  FItem.Free;
   FBorders.Free;
   FConditions.Free;
   inherited;
@@ -2327,6 +2368,72 @@ end;
 procedure TReportTableCell.SetBorders(AValue: TStrings);
 begin
   FBorders.Assign(AValue);
+end;
+
+procedure TReportTableCell.SetItem(AValue: TReportItem);
+begin
+  if AValue = FItem then
+    Exit;
+  FItem.Free;
+  FItem := AValue;
+end;
+
+function TReportTableCell.AddItem(AClass: TReportItemClass): TReportItem;
+begin
+  Result := AClass.Create;
+  Result.Width := 0;
+  Result.Height := 0;
+  Item := Result;
+end;
+
+procedure TReportTableCell.LoadFromJson(AObject: TJsonObject; const APlace: string; AIssues: TReportIssues);
+begin
+  inherited;
+  if not AObject.Contains('item') then
+    Exit;
+  if AObject.Types['item'] <> jdtObject then
+  begin
+    AIssues.Report(APlace + '.item', SRes(@SReportBadValue, ['item']));
+    Exit;
+  end;
+
+  var Source := AObject.O['item'];
+  for var Candidate in ReportCellItemClasses do
+    if SameText(Candidate.TypeName, Source.S['type']) then
+    begin
+      AddItem(Candidate).LoadFromJson(Source, APlace + '.item', AIssues);
+      Exit;
+    end;
+  AIssues.Report(APlace + '.item.type', SRes(@SReportCellItem, [Source.S['type']]));
+end;
+
+procedure TReportTableCell.SaveToJson(AObject: TJsonObject);
+begin
+  inherited;
+  if FItem = nil then
+    Exit;
+  var Target := AObject.O['item'];
+  FItem.SaveToJson(Target);
+  { not said is the cell's, not the size an item on a band has }
+  Target.Remove('width');
+  Target.Remove('height');
+  if FItem.Width > 0 then
+    Target.F['width'] := RoundTo(FItem.Width, -4);
+  if FItem.Height > 0 then
+    Target.F['height'] := RoundTo(FItem.Height, -4);
+end;
+
+procedure TReportTableCell.Assign(ASource: TPersistent);
+begin
+  if ASource is TReportTableCell then
+    Item := nil;
+  inherited;
+end;
+
+constructor TReportTableColumn.Create;
+begin
+  inherited;
+  FWidth := 20;
 end;
 
 constructor TReportTableRow.Create;
@@ -2395,7 +2502,7 @@ constructor TReportTableItem.Create;
 begin
   inherited;
   FGroups := TStringList.Create;
-  FColumns := TList<Double>.Create;
+  FColumns := TObjectList<TReportTableColumn>.Create;
   FRows := TObjectList<TReportTableRow>.Create;
   FFrame := [rsLeft, rsTop, rsRight, rsBottom];
   FWidth := 90;
@@ -2425,14 +2532,18 @@ begin
     else
       for var I := 0 to AObject.A['columns'].Count - 1 do
       begin
-        var IsNumber := AObject.A['columns'].Types[I] in [jdtInt, jdtLong, jdtULong, jdtFloat];
-        var ColumnWidth: Double := if IsNumber then AObject.A['columns'].F[I] else 0;
-        if ColumnWidth <= 0 then
+        var Sources := AObject.A['columns'];
+        var ColumnPlace := SysUtils.Format('%s.columns[%d]', [APlace, I]);
+        var Column := AddColumn;
+        if Sources.Types[I] = jdtObject then
+          Column.LoadFromJson(Sources.O[I], ColumnPlace, AIssues)
+        else
+          Column.Width := if Sources.Types[I] in [jdtInt, jdtLong, jdtULong, jdtFloat] then Sources.F[I] else 0;
+        if Column.Width <= 0 then
         begin
-          AIssues.Report(SysUtils.Format('%s.columns[%d]', [APlace, I]), SRes(@SReportBadValue, ['columns']));
-          ColumnWidth := 20;
+          AIssues.Report(ColumnPlace, SRes(@SReportBadValue, ['columns']));
+          Column.Width := 20;
         end;
-        FColumns.Add(ColumnWidth);
       end;
 
   if AObject.Contains('rows') then
@@ -2452,8 +2563,8 @@ begin
   if not AObject.Contains('width') and (FColumns.Count > 0) then
   begin
     FWidth := 0;
-    for var ColumnWidth in FColumns do
-      FWidth := FWidth + ColumnWidth;
+    for var Column in FColumns do
+      FWidth := FWidth + Column.Width;
   end;
   if not AObject.Contains('height') and (FRows.Count > 0) then
   begin
@@ -2472,8 +2583,25 @@ begin
   if FColumns.Count > 0 then
   begin
     var Target := AObject.A['columns'];
-    for var ColumnWidth in FColumns do
-      Target.Add(RoundTo(ColumnWidth, -4));
+    for var Column in FColumns do
+    begin
+      var Whole := TJsonObject.Create;
+      try
+        Column.SaveToJson(Whole);
+        Whole.Remove('width');
+        { its width alone is a number }
+        if Whole.Count = 0 then
+        begin
+          Target.Add(RoundTo(Column.Width, -4));
+          Continue;
+        end;
+      finally
+        Whole.Free;
+      end;
+      var Written := Target.AddObject;
+      Written.F['width'] := RoundTo(Column.Width, -4);
+      Column.SaveToJson(Written);
+    end;
   end;
   if FRows.Count > 0 then
   begin
@@ -2499,6 +2627,13 @@ begin
   Result.Kind := AKind;
   Result.Height := AHeight;
   FRows.Add(Result);
+end;
+
+function TReportTableItem.AddColumn(AWidth: Double): TReportTableColumn;
+begin
+  Result := TReportTableColumn.Create;
+  Result.Width := AWidth;
+  FColumns.Add(Result);
 end;
 
 function TReportTableItem.Places(out AExtra: Integer): TArray<TReportCellPlace>;
@@ -2585,7 +2720,17 @@ end;
 
 function TReportTableItem.ColumnEdges: TArray<Double>;
 begin
-  Result := EdgesOf(FColumns.ToArray, FWidth);
+  Result := ColumnEdges(nil);
+end;
+
+function TReportTableItem.ColumnEdges(const AShown: TArray<Boolean>): TArray<Double>;
+begin
+  var Widths: TArray<Double>;
+  SetLength(Widths, FColumns.Count);
+  for var I := 0 to High(Widths) do
+    if (AShown = nil) or AShown[I] then
+      Widths[I] := FColumns[I].Width;
+  Result := EdgesOf(Widths, FWidth);
 end;
 
 function TReportTableItem.RowEdges: TArray<Double>;
@@ -2663,7 +2808,7 @@ begin
   var Body := AddRow(rkData);
   for var I := 0 to High(AFields) do
   begin
-    FColumns.Add(RoundTo(FWidth / Length(AFields), -2));
+    AddColumn(RoundTo(FWidth / Length(AFields), -2));
     Header.AddCell(AFields[I].Trim(['{', '}'])).HorzAlign := haCenter;
     var Cell := Body.AddCell(ReportFieldText(AFields[I]));
     if (I <= High(ANumbers)) and ANumbers[I] then
@@ -2802,12 +2947,16 @@ begin
   { half of the neighbour: the table stays as wide as it is }
   var Neighbour := Min(APosition, FColumns.Count - 1);
   if Neighbour < 0 then
-    FColumns.Add(20)
+    AddColumn
   else
   begin
-    var Half := FColumns[Neighbour] / 2;
-    FColumns[Neighbour] := Half;
-    FColumns.Insert(APosition, Half);
+    var Fresh := TReportTableColumn.Create;
+    { looks like it, and is there whatever the neighbour asks }
+    Fresh.Assign(FColumns[Neighbour]);
+    Fresh.VisibleIf := '';
+    Fresh.Width := FColumns[Neighbour].Width / 2;
+    FColumns[Neighbour].Width := Fresh.Width;
+    FColumns.Insert(APosition, Fresh);
   end;
   for var I := 0 to High(All) do
     if All[I].Column >= APosition then
@@ -2849,9 +2998,9 @@ begin
     Edges[APosition + 1] - Edges[APosition] - Least);
   { in millimetres from here on }
   for var I := 0 to FColumns.Count - 1 do
-    FColumns[I] := RoundTo(Edges[I + 1] - Edges[I], -2);
-  FColumns[APosition - 1] := RoundTo(FColumns[APosition - 1] + ADelta, -2);
-  FColumns[APosition] := RoundTo(FColumns[APosition] - ADelta, -2);
+    FColumns[I].Width := RoundTo(Edges[I + 1] - Edges[I], -2);
+  FColumns[APosition - 1].Width := RoundTo(FColumns[APosition - 1].Width + ADelta, -2);
+  FColumns[APosition].Width := RoundTo(FColumns[APosition].Width - ADelta, -2);
 end;
 
 procedure TReportTableItem.MoveRowEdge(APosition: Integer; ADelta: Double);
@@ -2913,6 +3062,17 @@ function TReportBand.AddItem(AClass: TReportItemClass): TReportItem;
 begin
   Result := AClass.Create;
   FItems.Add(Result);
+end;
+
+function TReportBand.EveryItem: TArray<TReportItem>;
+begin
+  Result := FItems.ToArray;
+  for var Item in FItems do
+    if Item is TReportTableItem then
+      for var Row in TReportTableItem(Item).Rows do
+        for var Cell in Row.Cells do
+          if Cell.Item <> nil then
+            Result := Result + [Cell.Item];
 end;
 
 function TReportBand.ChildOf(AKind: TReportBandKind): TReportBand;
@@ -3493,7 +3653,7 @@ begin
       procedure(ABand: TReportBand)
       begin
         Taken.Add(ABand.Name);
-        for var Item in ABand.Items do
+        for var Item in ABand.EveryItem do
           Taken.Add(Item.Name);
       end);
     for var Parameter in FParameters do
@@ -3942,6 +4102,23 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
     end;
   end;
 
+  { what is of an image, a barcode, a check box and a seal, on a band or in a cell }
+  procedure CheckSmallItem(AItem: TReportItem; const APlaceOf: string);
+  begin
+    if AItem is TReportStampItem then
+    begin
+      CheckText(TReportStampItem(AItem).Text, APlaceOf + '.text');
+      CheckText(TReportStampItem(AItem).Title, APlaceOf + '.title');
+      CheckExpression(TReportStampItem(AItem).Value, APlaceOf + '.value');
+    end
+    else if AItem is TReportBarcodeItem then
+      CheckText(TReportBarcodeItem(AItem).Text, APlaceOf + '.text')
+    else if AItem is TReportImageItem then
+      CheckExpression(TReportImageItem(AItem).Value, APlaceOf + '.value')
+    else if AItem is TReportCheckItem then
+      CheckExpression(TReportCheckItem(AItem).Value, APlaceOf + '.value');
+  end;
+
   procedure CheckTable(ATable: TReportTableItem; const APlaceOf: string);
   begin
     if (ATable.Columns.Count = 0) or (ATable.Rows.Count = 0) then
@@ -3957,6 +4134,13 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
       CheckExpression(ATable.Groups[I], SysUtils.Format('%s.groups[%d]', [APlaceOf, I]));
     CheckLink(ATable.Link, ATable.Table, APlaceOf);
     CheckColor(ATable.AlternateFill, APlaceOf + '.alternateFill');
+    for var I := 0 to ATable.Columns.Count - 1 do
+    begin
+      var ColumnPlace := SysUtils.Format('%s.columns[%d]', [APlaceOf, I]);
+      CheckColors(ATable.Columns[I], ColumnPlace);
+      CheckStyleName(ATable.Columns[I].Style, ColumnPlace);
+      CheckExpression(ATable.Columns[I].VisibleIf, ColumnPlace + '.visibleIf');
+    end;
 
     for var I := 0 to ATable.Rows.Count - 1 do
     begin
@@ -3991,6 +4175,13 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
         end;
         CheckStyleName(Cell.Style, CellPlace);
         CheckConditions(Cell.Conditions, CellPlace);
+        if Cell.Item <> nil then
+        begin
+          CheckColors(Cell.Item, CellPlace + '.item');
+          CheckExpression(Cell.Item.VisibleIf, CellPlace + '.item.visibleIf');
+          CheckHandler(Cell.Item.OnBeforePrint, CellPlace + '.item.onBeforePrint', AIssues);
+          CheckSmallItem(Cell.Item, CellPlace + '.item');
+        end;
       end;
     end;
   end;
@@ -4077,21 +4268,15 @@ begin
       else if Item is TReportStampItem then
       begin
         var Stamp := TReportStampItem(Item);
-        CheckText(Stamp.Text, ItemPlace + '.text');
-        CheckText(Stamp.Title, ItemPlace + '.title');
-        CheckExpression(Stamp.Value, ItemPlace + '.value');
+        CheckSmallItem(Stamp, ItemPlace);
         var Found := Stamp.Over = '';
         for var Other in Band.Items do
           Found := Found or (Other is TReportTextItem) and SameText(Other.Name, Stamp.Over);
         if not Found then
           AIssues.Report(ItemPlace + '.over', SRes(@SReportNoOver, [Stamp.Over]));
       end
-      else if Item is TReportBarcodeItem then
-        CheckText(TReportBarcodeItem(Item).Text, ItemPlace + '.text')
-      else if Item is TReportImageItem then
-        CheckExpression(TReportImageItem(Item).Value, ItemPlace + '.value')
-      else if Item is TReportCheckItem then
-        CheckExpression(TReportCheckItem(Item).Value, ItemPlace + '.value')
+      else if (Item is TReportBarcodeItem) or (Item is TReportImageItem) or (Item is TReportCheckItem) then
+        CheckSmallItem(Item, ItemPlace)
       else if Item is TReportCrossTabItem then
       begin
         var CrossTab := TReportCrossTabItem(Item);
@@ -4176,7 +4361,7 @@ begin
             AIssues.Report('', SRes(@SReportDuplicate, [ABand.Name]));
           Names.Add(ABand.Name);
         end;
-        for var Item in ABand.Items do
+        for var Item in ABand.EveryItem do
           if Item.Name <> '' then
           begin
             if Names.IndexOf(Item.Name) >= 0 then
@@ -4465,9 +4650,12 @@ begin
       ItemClasses := ItemClasses + [ItemClass];
     ElementType('item', 'An item of a band. type: text, line, shape, image, barcode, check, crossTab, table, chart, ' +
       'form or stamp; the attributes are those of its type. Millimetres.', ItemClasses, [],
-      ['type=xs:string', 'columns=xs:string'], ['rows=row'], []);
+      ['type=xs:string', 'columns=xs:string'], ['columns=column', 'rows=row'], []);
+    ElementType('column', 'A column of a table item. A table whose columns have a width alone says the widths in its ' +
+      'attribute columns.', [TReportTableColumn], [], [], [], []);
     ElementType('row', 'A row of a table item.', [TReportTableRow], [], [], ['cells=cell'], []);
-    ElementType('cell', 'A cell of a table''s row.', [TReportTableCell], [], [], [], []);
+    ElementType('cell', 'A cell of a table''s row. item: an image, a barcode, a check or a stamp in it.',
+      [TReportTableCell], [], [], [], ['item=item']);
 
     EnumTypeName(TypeInfo(TReportBandKind));
     for var EnumType in Enums do
@@ -4502,7 +4690,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingModelResStrings: array[0..46] of TResStringItem;
+  ReportingModelResStrings: array[0..47] of TResStringItem;
 
 initialization
   ReportingModelResStrings[0].Res := @SReportUnknownProperty; ReportingModelResStrings[0].Name := 'SReportUnknownProperty';
@@ -4552,6 +4740,7 @@ initialization
   ReportingModelResStrings[44].Res := @SReportLinkColumn; ReportingModelResStrings[44].Name := 'SReportLinkColumn';
   ReportingModelResStrings[45].Res := @SReportTableGroup; ReportingModelResStrings[45].Name := 'SReportTableGroup';
   ReportingModelResStrings[46].Res := @SReportBadBorder; ReportingModelResStrings[46].Name := 'SReportBadBorder';
+  ReportingModelResStrings[47].Res := @SReportCellItem; ReportingModelResStrings[47].Name := 'SReportCellItem';
   RegisterLangStrings('Reporting.Model', ReportingModelResStrings);
 
 finalization
