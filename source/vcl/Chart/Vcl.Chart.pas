@@ -13,6 +13,7 @@ uses
   System.SysUtils,
   System.Types,
   System.Math,
+  System.Generics.Collections,
   Winapi.Windows,
   Winapi.Messages,
   Vcl.Controls,
@@ -73,6 +74,7 @@ type
     FEmphasisIdx: Integer;
     FHoverIdx: Integer;
     FHoverTrace: TChartTrace;
+    FHitIndexes: TObjectDictionary<TChartTrace, TChartHitIndex>;
     FDragIdx: Integer;      // 드래그 중인 점 인덱스(-1=없음)
     FDragTrace: TChartTrace;   // 드래그 중인 트레이스
     { 그리기 모드에서 마지막으로 점을 더한 트레이스와 시각 — 더블클릭의 첫 클릭이 더한 점을 걷어 낸다. }
@@ -117,6 +119,10 @@ type
     function  DomainToPixelY(AValue: Double; ARightAxis: Boolean = False): Single;
     procedure ApplyRangeX(const ARange: TChartRange);
     procedure ApplyRangeY(const ARange: TChartRange);
+    { 트레이스의 점 찾기. 다시 그리면 버린다 }
+    function  HitIndex(ATrace: TChartTrace): TChartHitIndex;
+    function  TraceXformX(ATrace: TChartTrace): TChartAxisXform;
+    function  TraceXformY(ATrace: TChartTrace): TChartAxisXform;
     procedure UpdateHover(AX, AY: Integer);
     procedure UpdateEmphasis(AX, AY: Integer);
     procedure DrawTooltip(const ACanvas: TCanvasBase);
@@ -350,6 +356,7 @@ begin
   FInteractive := True;
   FShowTooltip := True;
   FThemeColors := True;
+  FHitIndexes := TObjectDictionary<TChartTrace, TChartHitIndex>.Create([doOwnsValues]);
   FHoverIdx := -1;
   FEmphasisIdx := -1;
   FDragIdx := -1;
@@ -371,6 +378,7 @@ destructor TChart.Destroy;
 begin
   FreeAndNil(FAnimTimer);
   FreeAndNil(FFigureJson);
+  FreeAndNil(FHitIndexes);
   FreeAndNil(FFigure);
   inherited;
 end;
@@ -699,6 +707,7 @@ begin
 
   FSelectedTrace := nil;
   FSelectedPart := chpNone;
+  FHitIndexes.Clear;
   FreeAndNil(FFigure);
   FFigure := AValue;
   // 새 figure 로드 시 애니메이션이 켜져 있으면 reveal 을 처음부터 재생.
@@ -825,6 +834,7 @@ end;
 { 그림. FLastInfo(히트테스트)도 96DPI 의 자리가 된다. }
 procedure TChart.PaintGround(const ACanvas: TCanvasBase; AWidth, AHeight: Single);
 begin
+  FHitIndexes.Clear;
   if TChartPipeline3D.HasSceneTraces(FFigure) then
   begin
     TChartPipeline3D.Render(FFigure, ACanvas, AWidth, AHeight);
@@ -965,34 +975,6 @@ begin
   end;
 end;
 
-type
-  /// <summary>도메인→픽셀 변환 사전계산 — 핫루프(호버/강조/드래그 탐색)가 트레이스당 1회
-  /// 구성해 포인트 루프의 축 선택 분기·Log10 재계산을 제거한다. 로그축의 비양수 값은
-  /// NaN 반환 — 렌더(TChartLogScale.Map)와 동일 의미로, 그려지지 않은 점은 히트 대상이 아니다.</summary>
-  TChartAxisXform = record
-    IsLog: Boolean;
-    Base: Double;      // 선형: Min / 로그: Log10(Min)
-    InvSpan: Double;   // 1/스팬(로그는 로그 스팬). 퇴화 도메인이면 0.
-    PxBase: Single;
-    PxSpan: Single;    // Y 축은 음수(아래→위 반전)
-    function Apply(AValue: Double): Single;
-  end;
-
-function TChartAxisXform.Apply(AValue: Double): Single;
-begin
-  if IsLog then
-  begin
-    if AValue <= 0 then
-    begin
-      Exit(NaN);   // 렌더와 동일 — 로그축의 비양수 점은 미렌더이므로 히트 제외
-    end;
-
-    Exit(PxBase + (Log10(AValue) - Base) * InvSpan * PxSpan);
-  end;
-
-  Result := PxBase + (AValue - Base) * InvSpan * PxSpan;
-end;
-
 // 축 도메인+픽셀 구간 → 변환 레코드(로그면 Log10 을 여기서 1회만 계산)
 function BuildXform(const ADom: TChartAxisDomain; APxBase, APxSpan: Single): TChartAxisXform;
 begin
@@ -1048,6 +1030,27 @@ begin
 end;
 
 // cartesian 트레이스들에서 마우스 최근접 점 탐색
+function TChart.HitIndex(ATrace: TChartTrace): TChartHitIndex;
+begin
+  if not FHitIndexes.TryGetValue(ATrace, Result) or not Result.IsOf(ATrace.X, ATrace.Y) then
+  begin
+    Result := TChartHitIndex.Create(ATrace.X, ATrace.Y);
+    FHitIndexes.AddOrSetValue(ATrace, Result);
+  end;
+end;
+
+function TChart.TraceXformX(ATrace: TChartTrace): TChartAxisXform;
+begin
+  Result := BuildXform(FLastInfo.DomainX(ATrace.HAxis = chaTop),
+    FLastInfo.PlotRect.Left, FLastInfo.PlotRect.Right - FLastInfo.PlotRect.Left);
+end;
+
+function TChart.TraceXformY(ATrace: TChartTrace): TChartAxisXform;
+begin
+  Result := BuildXform(FLastInfo.DomainY(ATrace.VAxis = cvaRight),
+    FLastInfo.PlotRect.Bottom, FLastInfo.PlotRect.Top - FLastInfo.PlotRect.Bottom);
+end;
+
 procedure TChart.UpdateHover(AX, AY: Integer);
 begin
   var LOldTrace := FHoverTrace;
@@ -1065,36 +1068,16 @@ begin
   var LBestD2: Single := 12 * 12;   // 12px 임계
   for var LTrace in FFigure.Data do
   begin
-    if (not LTrace.Visible) or (Length(LTrace.X) = 0) or (Length(LTrace.Y) = 0) then
+    if not LTrace.Visible then
     begin
       Continue;
     end;
 
-    var LN := Length(LTrace.X);
-    if Length(LTrace.Y) < LN then
+    var LPoint := HitIndex(LTrace).FindPoint(TraceXformX(LTrace), TraceXformY(LTrace), AX, AY, LBestD2);
+    if LPoint >= 0 then
     begin
-      LN := Length(LTrace.Y);
-    end;
-
-    // 트레이스당 1회 변환 사전계산 — 포인트 루프에서 축 분기/Log10 반복 제거(핫패스)
-    var LXf := BuildXform(FLastInfo.DomainX(LTrace.HAxis = chaTop),
-      FLastInfo.PlotRect.Left, FLastInfo.PlotRect.Right - FLastInfo.PlotRect.Left);
-    var LYf := BuildXform(FLastInfo.DomainY(LTrace.VAxis = cvaRight),
-      FLastInfo.PlotRect.Bottom, FLastInfo.PlotRect.Top - FLastInfo.PlotRect.Bottom);
-
-    for var I := 0 to LN - 1 do
-    begin
-      var LPx := LXf.Apply(LTrace.X[I]);
-      var LPy := LYf.Apply(LTrace.Y[I]);
-      var LDx := LPx - AX;
-      var LDy := LPy - AY;
-      var LD2 := LDx * LDx + LDy * LDy;
-      if LD2 <= LBestD2 then
-      begin
-        LBestD2 := LD2;
-        FHoverTrace := LTrace;
-        FHoverIdx := I;
-      end;
+      FHoverTrace := LTrace;
+      FHoverIdx := LPoint;
     end;
   end;
 
@@ -1109,48 +1092,12 @@ begin
         Continue;
       end;
 
-      var LN := Min(Length(LTrace.X), Length(LTrace.Y));
-      var LXf := BuildXform(FLastInfo.DomainX(LTrace.HAxis = chaTop),
-        FLastInfo.PlotRect.Left, FLastInfo.PlotRect.Right - FLastInfo.PlotRect.Left);
-      var LYf := BuildXform(FLastInfo.DomainY(LTrace.VAxis = cvaRight),
-        FLastInfo.PlotRect.Bottom, FLastInfo.PlotRect.Top - FLastInfo.PlotRect.Bottom);
-      for var I := 0 to LN - 2 do
+      var LXf := TraceXformX(LTrace);
+      var LFrom := HitIndex(LTrace).FindSegment(LXf, TraceXformY(LTrace), AX, AY, LSegBest);
+      if LFrom >= 0 then
       begin
-        if IsNan(LTrace.X[I]) or IsNan(LTrace.Y[I])
-          or IsNan(LTrace.X[I + 1]) or IsNan(LTrace.Y[I + 1]) then
-        begin
-          Continue;
-        end;
-
-        var LAx := LXf.Apply(LTrace.X[I]);
-        var LAy := LYf.Apply(LTrace.Y[I]);
-        var LBx := LXf.Apply(LTrace.X[I + 1]);
-        var LBy := LYf.Apply(LTrace.Y[I + 1]);
-        var LVX := LBx - LAx;
-        var LVY := LBy - LAy;
-        var LSeg := LVX * LVX + LVY * LVY;
-        var LTt: Single := 0;
-        if LSeg > 0 then
-        begin
-          LTt := Max(0, Min(1, (( AX - LAx) * LVX + (AY - LAy) * LVY) / LSeg));
-        end;
-
-        var LProjX := LAx + LTt * LVX;
-        var LProjY := LAy + LTt * LVY;
-        var LSD2 := Sqr(LProjX - AX) + Sqr(LProjY - AY);
-        if LSD2 <= LSegBest then
-        begin
-          LSegBest := LSD2;
-          FHoverTrace := LTrace;
-          if Abs(LAx - AX) <= Abs(LBx - AX) then
-          begin
-            FHoverIdx := I;
-          end
-          else
-          begin
-            FHoverIdx := I + 1;
-          end;
-        end;
+        FHoverTrace := LTrace;
+        FHoverIdx := if Abs(LXf.Apply(LTrace.X[LFrom]) - AX) <= Abs(LXf.Apply(LTrace.X[LFrom + 1]) - AX) then LFrom else LFrom + 1;
       end;
     end;
   end;
@@ -1169,23 +1116,11 @@ begin
         Continue;
       end;
 
-      var LN := Min(Length(LTrace.X), Length(LTrace.Y));
-      var LXf := BuildXform(FLastInfo.DomainX(LTrace.HAxis = chaTop),
-        FLastInfo.PlotRect.Left, FLastInfo.PlotRect.Right - FLastInfo.PlotRect.Left);
-      for var I := 0 to LN - 1 do
+      var LPoint := HitIndex(LTrace).FindColumn(TraceXformX(LTrace), AX, LColBest);
+      if LPoint >= 0 then
       begin
-        if IsNan(LTrace.X[I]) then
-        begin
-          Continue;
-        end;
-
-        var LColDx := Abs(LXf.Apply(LTrace.X[I]) - AX);
-        if LColDx < LColBest then
-        begin
-          LColBest := LColDx;
-          FHoverTrace := LTrace;
-          FHoverIdx := I;
-        end;
+        FHoverTrace := LTrace;
+        FHoverIdx := LPoint;
       end;
     end;
   end;
@@ -1252,46 +1187,9 @@ begin
       Continue;
     end;
 
-    var LXf := BuildXform(FLastInfo.DomainX(LTrace.HAxis = chaTop),
-      FLastInfo.PlotRect.Left, FLastInfo.PlotRect.Right - FLastInfo.PlotRect.Left);
-    var LYf := BuildXform(FLastInfo.DomainY(LTrace.VAxis = cvaRight),
-      FLastInfo.PlotRect.Bottom, FLastInfo.PlotRect.Top - FLastInfo.PlotRect.Bottom);
-    for var I := 0 to LN - 2 do
+    if HitIndex(LTrace).FindSegment(TraceXformX(LTrace), TraceXformY(LTrace), AX, AY, LBest) >= 0 then
     begin
-      var LAx := LXf.Apply(LTrace.X[I]);
-      var LAy := LYf.Apply(LTrace.Y[I]);
-      var LBx := LXf.Apply(LTrace.X[I + 1]);
-      var LBy := LYf.Apply(LTrace.Y[I + 1]);
-
-      // 점(AX,AY)에서 선분 (LA)-(LB) 까지의 제곱거리
-      var LVX := LBx - LAx;
-      var LVY := LBy - LAy;
-      var LWX := AX - LAx;
-      var LWY := AY - LAy;
-      var LSeg := LVX * LVX + LVY * LVY;
-      var LT: Single := 0;
-      if LSeg > 0 then
-      begin
-        LT := (LWX * LVX + LWY * LVY) / LSeg;
-        if LT < 0 then
-        begin
-          LT := 0;
-        end;
-
-        if LT > 1 then
-        begin
-          LT := 1;
-        end;
-      end;
-
-      var LProjX := LAx + LT * LVX;
-      var LProjY := LAy + LT * LVY;
-      var LD2 := Sqr(LProjX - AX) + Sqr(LProjY - AY);
-      if LD2 <= LBest then
-      begin
-        LBest := LD2;
-        FEmphasisIdx := LDataIdx;
-      end;
+      FEmphasisIdx := LDataIdx;
     end;
   end;
 end;
