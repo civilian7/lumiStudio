@@ -315,6 +315,7 @@ type
     procedure Picker_TellsDropDownAndCloseUp;
     procedure Wheel_DownAndUpComeAfterAnUnhandledWheel;
     procedure Form_AlphaBlendMakesTheWindowLayered;
+    procedure Form_BorderlessHasNoCaption;
     procedure Ported_DelphiNamesOfTheAncestors;
     procedure Tree_ExpandMenuJoinsTheApplicationsMenu;
     procedure Settings_CategoriesAreFrames;
@@ -671,6 +672,49 @@ begin
     Chk.IsTrue(Made.Input.ClassType = TEdit, 'the unit''s own TEdit, not the one it extends');
   finally
     Made.Free;
+  end;
+end;
+
+{ bsNone, before the window exists and on a window that has a caption: the client area is the whole window }
+procedure TControlsTests.Form_BorderlessHasNoCaption;
+
+  function HasCaption(AForm: TForm): Boolean;
+  begin
+    Result := GetWindowLongPtrW(AForm.Handle, GWL_STYLE) and WS_CAPTION = WS_CAPTION;
+  end;
+
+  procedure ClientIsTheWindow(AForm: TForm; const AWhen: string);
+  begin
+    var Outer := Default(TRect);
+    var Inner := Default(TRect);
+    GetWindowRect(AForm.Handle, Outer);
+    GetClientRect(AForm.Handle, Inner);
+    Chk.AreEqual(Outer.Right - Outer.Left, Inner.Right, AWhen + ': width');
+    Chk.AreEqual(Outer.Bottom - Outer.Top, Inner.Bottom, AWhen + ': height');
+  end;
+
+begin
+  var Form := TForm.CreateNew(nil);
+  try
+    Form.BorderStyle := bsNone;
+    Form.HandleNeeded;
+    Chk.IsFalse(HasCaption(Form), 'made borderless');
+    ClientIsTheWindow(Form, 'made borderless');
+  finally
+    Form.Free;
+  end;
+
+  Form := TForm.CreateNew(nil);
+  try
+    Form.HandleNeeded;
+    Chk.IsTrue(HasCaption(Form), 'an ordinary form has its caption');
+    Form.BorderStyle := bsNone;
+    Chk.IsFalse(HasCaption(Form), 'changed to borderless');
+    ClientIsTheWindow(Form, 'changed to borderless');
+    Form.BorderStyle := bsSizeable;
+    Chk.IsTrue(HasCaption(Form), 'and back');
+  finally
+    Form.Free;
   end;
 end;
 

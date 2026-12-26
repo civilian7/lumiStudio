@@ -677,15 +677,22 @@ function AnsiCompareStr(const S1, S2: string): Integer;{$ifdef SYSUTILSINLINE}in
 function AnsiCompareText(const S1, S2: string): Integer;{$ifdef SYSUTILSINLINE}inline;{$endif}
 function AnsiSameText(const s1,s2:String):Boolean;{$ifdef SYSUTILSINLINE}inline;{$endif}
 function AnsiSameStr(const s1,s2:String):Boolean;{$ifdef SYSUTILSINLINE}inline;{$endif}
-function AnsiStrComp(S1, S2: PAnsiChar): Integer;{$ifdef SYSUTILSINLINE}inline;{$endif}
-function AnsiStrIComp(S1, S2: PAnsiChar): Integer;{$ifdef SYSUTILSINLINE}inline;{$endif}
-function AnsiStrLComp(S1, S2: PAnsiChar; MaxLen: SizeUInt): Integer;{$ifdef SYSUTILSINLINE}inline;{$endif}
-function AnsiStrLIComp(S1, S2: PAnsiChar; MaxLen: SizeUInt): Integer;{$ifdef SYSUTILSINLINE}inline;{$endif}
-function AnsiStrLower(Str: PAnsiChar): PAnsiChar;{$ifdef SYSUTILSINLINE}inline;{$endif}
-function AnsiStrUpper(Str: PAnsiChar): PAnsiChar;{$ifdef SYSUTILSINLINE}inline;{$endif}
+function AnsiStrComp(S1, S2: PAnsiChar): Integer; overload;{$ifdef SYSUTILSINLINE}inline;{$endif}
+function AnsiStrComp(S1, S2: PWideChar): Integer; overload;
+function AnsiStrIComp(S1, S2: PAnsiChar): Integer; overload;{$ifdef SYSUTILSINLINE}inline;{$endif}
+function AnsiStrIComp(S1, S2: PWideChar): Integer; overload;
+function AnsiStrLComp(S1, S2: PAnsiChar; MaxLen: SizeUInt): Integer; overload;{$ifdef SYSUTILSINLINE}inline;{$endif}
+function AnsiStrLComp(S1, S2: PWideChar; MaxLen: SizeUInt): Integer; overload;
+function AnsiStrLIComp(S1, S2: PAnsiChar; MaxLen: SizeUInt): Integer; overload;{$ifdef SYSUTILSINLINE}inline;{$endif}
+function AnsiStrLIComp(S1, S2: PWideChar; MaxLen: SizeUInt): Integer; overload;
+function AnsiStrLower(Str: PAnsiChar): PAnsiChar; overload;{$ifdef SYSUTILSINLINE}inline;{$endif}
+function AnsiStrLower(Str: PWideChar): PWideChar; overload;
+function AnsiStrUpper(Str: PAnsiChar): PAnsiChar; overload;{$ifdef SYSUTILSINLINE}inline;{$endif}
+function AnsiStrUpper(Str: PWideChar): PWideChar; overload;
 function AnsiLastChar(const S: AnsiString): PAnsiChar;
 function AnsiLastChar(const S: UnicodeString): PWideChar;
-function AnsiStrLastChar(Str: PAnsiChar): PAnsiChar;
+function AnsiStrLastChar(Str: PAnsiChar): PAnsiChar; overload;
+function AnsiStrLastChar(Str: PWideChar): PWideChar; overload;
 
 function Trim(const S: ansistring): ansistring; {$ifdef SYSUTILSINLINE}inline;{$endif}
 function TrimLeft(const S: ansistring): ansistring; {$ifdef SYSUTILSINLINE}inline;{$endif}
@@ -1287,8 +1294,10 @@ Function SameFileName(const S1, S2: string): Boolean;
 function AnsiLowerCaseFileName(const s : string) : string;
 function AnsiUpperCaseFileName(const s : string) : string;
 function AnsiPos(const substr,s : string) : SizeInt;
-function AnsiStrPos(str,substr : PAnsiChar) : PAnsiChar;
-function AnsiStrRScan(Str : PAnsiChar;Chr : AnsiChar) : PAnsiChar;
+function AnsiStrPos(str,substr : PAnsiChar) : PAnsiChar; overload;
+function AnsiStrPos(Str, SubStr: PWideChar): PWideChar; overload;
+function AnsiStrRScan(Str : PAnsiChar;Chr : AnsiChar) : PAnsiChar; overload;
+function AnsiStrRScan(Str: PWideChar; Chr: WideChar): PWideChar; overload;
 function AnsiStrScan(Str : PAnsiChar;Chr: AnsiChar) : PAnsiChar; overload;
 function AnsiStrScan(Str : PWideChar;Chr: WideChar) : PWideChar; overload; inline;
 function HashName(Name: PAnsiChar): LongWord;
@@ -4894,6 +4903,16 @@ begin
   Result:=StrPos(Str,Substr);
 end;
 
+function AnsiStrPos(Str, SubStr: PWideChar): PWideChar;
+begin
+  Result := StrPos(Str, SubStr);
+end;
+
+function AnsiStrRScan(Str: PWideChar; Chr: WideChar): PWideChar;
+begin
+  Result := StrRScan(Str, Chr);
+end;
+
 Function AnsiStrRScan(Str: PAnsiChar; Chr: AnsiChar): PAnsiChar;
 
 begin
@@ -8446,6 +8465,73 @@ begin
   result:=StrEnd(Str);
   Dec(Result);
 end ;
+
+{ the last character: the first half of a surrogate pair; the #0 of an empty text (Delphi points before it) }
+function AnsiStrLastChar(Str: PWideChar): PWideChar;
+begin
+  Result := Str;
+  if (Str = nil) or (Str^ = #0) then
+    Exit;
+  Result := Str + StrLen(Str) - 1;
+  if (Result > Str) and (Ord(Result^) >= $DC00) and (Ord(Result^) <= $DFFF) and
+    (Ord((Result - 1)^) >= $D800) and (Ord((Result - 1)^) <= $DBFF) then
+    Dec(Result);
+end;
+
+{ at most AMaxLen characters of a text that may end before them }
+function LeadingText(AText: PWideChar; AMaxLen: SizeUInt): UnicodeString;
+var
+  TextLength: SizeUInt;
+begin
+  TextLength := 0;
+  if AText <> nil then
+    while (TextLength < AMaxLen) and (AText[TextLength] <> #0) do
+      Inc(TextLength);
+  SetString(Result, AText, TextLength);
+end;
+
+function AnsiStrComp(S1, S2: PWideChar): Integer;
+begin
+  Result := AnsiCompareStr(UnicodeString(S1), UnicodeString(S2));
+end;
+
+function AnsiStrIComp(S1, S2: PWideChar): Integer;
+begin
+  Result := AnsiCompareText(UnicodeString(S1), UnicodeString(S2));
+end;
+
+function AnsiStrLComp(S1, S2: PWideChar; MaxLen: SizeUInt): Integer;
+begin
+  Result := AnsiCompareStr(LeadingText(S1, MaxLen), LeadingText(S2, MaxLen));
+end;
+
+function AnsiStrLIComp(S1, S2: PWideChar; MaxLen: SizeUInt): Integer;
+begin
+  Result := AnsiCompareText(LeadingText(S1, MaxLen), LeadingText(S2, MaxLen));
+end;
+
+{ in place: the case of a letter does not change the length }
+function AnsiStrLower(Str: PWideChar): PWideChar;
+var
+  Lowered: UnicodeString;
+begin
+  Result := Str;
+  if Str = nil then
+    Exit;
+  Lowered := AnsiLowerCase(UnicodeString(Str));
+  Move(Pointer(Lowered)^, Str^, Length(Lowered) * SizeOf(WideChar));
+end;
+
+function AnsiStrUpper(Str: PWideChar): PWideChar;
+var
+  Raised: UnicodeString;
+begin
+  Result := Str;
+  if Str = nil then
+    Exit;
+  Raised := AnsiUpperCase(UnicodeString(Str));
+  Move(Pointer(Raised)^, Str^, Length(Raised) * SizeOf(WideChar));
+end;
 
 
 function AnsiUpperCase(const s: string): string;{$ifdef SYSUTILSINLINE}inline;{$endif}
@@ -14835,7 +14921,8 @@ function strpos(str1,str2 : pwidechar) : pwidechar;
     lstr2 : SizeInt;
   begin
     strpos:=nil;
-    if (str1=nil) or (str2=nil) then
+    { an empty text is nowhere: its place would be the end, and a search on from there reads past it }
+    if (str1=nil) or (str2=nil) or (str2^=#0) then
       exit;
     p:=strscan(str1,str2^);
     if p=nil then

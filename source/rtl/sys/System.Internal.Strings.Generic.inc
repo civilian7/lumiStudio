@@ -47,7 +47,8 @@
          lstr2 : SizeInt;
       begin
          strpos:=nil;
-         if (str1 = nil) or (str2 = nil) then
+         { an empty text is nowhere, as in the PWideChar version (System.SysUtils) }
+         if (str1 = nil) or (str2 = nil) or (str2^ = #0) then
            exit;
          p:=strscan(str1,str2^);
          if p=nil then
