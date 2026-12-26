@@ -1516,8 +1516,8 @@ begin
         var LIcon := ItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName);
         if LIcon <> nil then
         begin
-          LIcon.Draw(D2D, LItemTextX, LItemTop + (FItemHeight - LIconSize) div 2,
-            LIconSize, LFg);
+          LIcon.DrawState(D2D, LItemTextX, LItemTop + (FItemHeight - LIconSize) div 2,
+            LIconSize, LFg, LItem.Enabled);
           Inc(LItemTextX, LIconSize + LIconGap);
         end;
 

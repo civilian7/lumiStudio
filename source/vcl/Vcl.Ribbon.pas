@@ -19,6 +19,7 @@ uses
   Vcl.ControlEvents,
   Vcl.ActnList,
   System.Classes,
+  System.Async,
   System.Types,
   System.UITypes,
   Winapi.Messages,
@@ -536,6 +537,10 @@ type
 
     { 상호작용 상태. }
     FHotGroup: TRibbonGroup;
+    { 마우스가 런처 단추 위에 있는 그룹 }
+    FHotLauncher: TRibbonGroup;
+    { 탭을 누르기 전에 접혀 있었는지 — 첫 누름이 잠시 펼치므로 두 번 누르기는 이것으로 판단한다 }
+    FTabPressMinimized: Boolean;
     FHotItem: TRibbonItem;
     FHotTab: Integer;
     FPressedItem: TRibbonItem;
@@ -594,6 +599,10 @@ type
     { 탭 줄의 키팁 — 판을 그린 뒤에 얹으려고 모아 둔다 }
     FTabKeyTipRects: TArray<TRect>;
     FTabKeyTipTexts: TArray<string>;
+    { 접힌 리본은 탭 줄이 전부라 배지의 아래 절반이 놓일 자리가 없다. 그때만 폼 위에 얹는 층이 대신 그린다 }
+    FKeyTipLayer: TGraphicControl;
+    FKeyTipLayerWanted: Boolean;
+    FAlive: IAliveToken;
 
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
     procedure CMDialogChar(var AMsg: TCMDialogChar); message CM_DIALOGCHAR;
@@ -711,7 +720,8 @@ type
     function KeyTipShown(const AText: string; AStage: TRibbonKeyTipStage): Boolean;
     procedure PaintKeyTip(const ARect: TRect; const AText: string;
       AStage: TRibbonKeyTipStage);
-    procedure DrawKeyTipBox(const ARect: TRect; const AText: string; AOnBottomEdge: Boolean);
+    procedure DrawKeyTipBox(ACanvas: TD2DCanvas; const ARect: TRect; const AText: string; AOnBottomEdge: Boolean);
+    procedure SyncKeyTipLayer;
     procedure AddTabKeyTip(const ARect: TRect; const AText: string);
     procedure PaintTabKeyTips;
 
@@ -1158,6 +1168,17 @@ var
 
 procedure RegisterRibbon(ARibbon: TRibbon); forward;
 procedure UnregisterRibbon(ARibbon: TRibbon); forward;
+
+type
+  { 접힌 리본의 탭 키팁. 폼의 오버레이라 리본 아래 본문 위까지 나가고, 마우스는 그대로 지나간다. }
+  TRibbonKeyTipLayer = class(TGraphicControl)
+  private
+    FRects: TArray<TRect>;
+    FTexts: TArray<string>;
+    FRibbon: TRibbon;
+  protected
+    procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+  end;
 
 const
   { 아래 값은 모두 96DPI 기준 논리 픽셀이다. 쓰는 자리에서 CurrentPPI 로 스케일한다. }
@@ -2141,6 +2162,7 @@ end;
 
 constructor TRibbon.Create(AOwner: TComponent);
 begin
+  FAlive := TAsync.NewAliveToken;
   inherited Create(AOwner);
 
   FActiveTabIndex := 0;
@@ -2177,6 +2199,12 @@ destructor TRibbon.Destroy;
 begin
   { 주의: 훅을 먼저 거둔다 — 안 거두면 이미 해제된 리본을 훅이 계속 가리켜
     다음 클릭에서 죽는다(전역 변수라 소유자가 사라져도 남는다). }
+  if Assigned(FAlive) then
+  begin
+    FAlive.Alive := False;
+  end;
+
+  FreeAndNil(FKeyTipLayer);
   RemoveRibbonMouseHook(Self);
   UnregisterRibbon(Self);
   RemoveCaptionQuickAccess;
@@ -2327,6 +2355,11 @@ begin
   inherited Resize;
 
   InvalidateLayout;
+
+  if Assigned(FKeyTipLayer) then
+  begin
+    SyncKeyTipLayer;
+  end;
 end;
 
 procedure TRibbon.Notification(AComponent: TComponent; AOperation: TOperation);
@@ -2431,6 +2464,11 @@ begin
   if FHotGroup = AGroup then
   begin
     FHotGroup := nil;
+  end;
+
+  if FHotLauncher = AGroup then
+  begin
+    FHotLauncher := nil;
   end;
 end;
 
@@ -5173,7 +5211,8 @@ begin
   { Office 관례 — 탭 머리를 두 번 누르면 리본이 접혔다 펴진다. }
   if FHotTab >= 0 then
   begin
-    Minimized := not Minimized;
+    { 주의: 접혀 있었으면 첫 누름이 이미 잠시 펼쳐 놓았다. 지금 상태를 뒤집으면 도로 접힌다. }
+    Minimized := not FTabPressMinimized;
   end;
 end;
 
@@ -5311,6 +5350,14 @@ begin
   var LTabIdx := TabAt(AX, AY);
   if LTabIdx >= 0 then
   begin
+    { 두 번 누르기의 두 번째 누름 — 접고 펴는 일은 DblClick 이 한다 }
+    if ssDouble in AShift then
+    begin
+      Exit;
+    end;
+
+    FTabPressMinimized := FMinimized or FTempExpanded;
+
     { 주의: 접힌 상태에서 탭을 누르면 '잠시만' 펼친다 — Office 의 관례다.
       명령을 하나 고르거나 리본 밖을 누르면 도로 접힌다. 영구히 펼치면
       접기 상태가 사실상 한 번만 동작한다. }
@@ -5466,7 +5513,14 @@ begin
     end;
   end;
 
-  if (LItem = FHotItem) and (LTab = FHotTab) and (LGroup = FHotGroup) then
+  var LLauncher: TRibbonGroup := nil;
+
+  if Assigned(LGroup) and GroupLauncher(LGroup).Contains(Point(AX, AY)) then
+  begin
+    LLauncher := LGroup;
+  end;
+
+  if (LItem = FHotItem) and (LTab = FHotTab) and (LGroup = FHotGroup) and (LLauncher = FHotLauncher) then
   begin
     { 갤러리 위에서는 같은 아이템이어도 어느 단추 위인지가 달라질 수 있다. }
     if LOverGallery or (Assigned(LItem) and (LItem.Kind = rikGallery)) then
@@ -5480,6 +5534,7 @@ begin
   FHotItem := LItem;
   FHotTab := LTab;
   FHotGroup := LGroup;
+  FHotLauncher := LLauncher;
 
   { 주의: 큰 툴팁 — 제목·단축키·설명을 HTML 힌트로 넘긴다(THintWindow 가 렌더). }
   var LNewHint := BuildItemHint(LItem);
@@ -5506,6 +5561,7 @@ begin
   FHotItem := nil;
   FHotTab := -1;
   FHotGroup := nil;
+  FHotLauncher := nil;
   Invalidate;
 end;
 
@@ -6474,7 +6530,7 @@ begin
     Exit;
   end;
 
-  DrawKeyTipBox(ARect, AText, False);
+  DrawKeyTipBox(D2D, ARect, AText, False);
 end;
 
 procedure TRibbon.AddTabKeyTip(const ARect: TRect; const AText: string);
@@ -6490,9 +6546,31 @@ procedure TRibbon.PaintTabKeyTips;
 begin
   { 탭은 글자뿐이라 배지를 안에 얹으면 이름이 가려진다. Word 처럼 탭 아래 변에 걸쳐 놓는다 —
     아래 절반이 판 위로 나가므로 판을 다 그린 뒤에 그린다. }
-  for var I := 0 to High(FTabKeyTipRects) do
+  { 그리는 중에는 폼의 오버레이 목록을 바꿀 수 없다 — 층을 얹고 걷는 일은 그린 뒤로 미룬다. }
+  var LWanted := FMinimized and (Length(FTabKeyTipRects) > 0);
+
+  if LWanted <> FKeyTipLayerWanted then
   begin
-    DrawKeyTipBox(FTabKeyTipRects[I], FTabKeyTipTexts[I], True);
+    FKeyTipLayerWanted := LWanted;
+    TAsync.PostAlive(FAlive,
+      procedure
+      begin
+        SyncKeyTipLayer;
+      end);
+  end;
+
+  if Assigned(FKeyTipLayer) then
+  begin
+    TRibbonKeyTipLayer(FKeyTipLayer).FRects := FTabKeyTipRects;
+    TRibbonKeyTipLayer(FKeyTipLayer).FTexts := FTabKeyTipTexts;
+  end
+  else
+  if not LWanted then
+  begin
+    for var I := 0 to High(FTabKeyTipRects) do
+    begin
+      DrawKeyTipBox(D2D, FTabKeyTipRects[I], FTabKeyTipTexts[I], True);
+    end;
   end;
 
   FTabKeyTipRects := nil;
@@ -6500,10 +6578,46 @@ begin
   D2D.SetFont(Font.Name, Font.Size);
 end;
 
-procedure TRibbon.DrawKeyTipBox(const ARect: TRect; const AText: string; AOnBottomEdge: Boolean);
+procedure TRibbon.SyncKeyTipLayer;
 begin
-  D2D.SetFont(Font.Name, Font.Size - 1, True);
-  var LTs := D2D.MeasureText(AText);
+  if not FKeyTipLayerWanted then
+  begin
+    FreeAndNil(FKeyTipLayer);
+    Exit;
+  end;
+
+  var LForm := Vcl.WinForms.GetParentForm(Self);
+
+  if (LForm = nil) or not LForm.HandleAllocated then
+  begin
+    Exit;
+  end;
+
+  if FKeyTipLayer = nil then
+  begin
+    var LLayer := TRibbonKeyTipLayer.Create(nil);
+    LLayer.FRibbon := Self;
+    FKeyTipLayer := LLayer;
+    LForm.AddOverlay(LLayer, False);
+  end;
+
+  var LCorner := LForm.ScreenToClient(ClientToScreen(Point(0, 0)));
+  FKeyTipLayer.SetBounds(LCorner.X, LCorner.Y, Width, Height + Sc(CTAB_H));
+  Invalidate;
+end;
+
+procedure TRibbonKeyTipLayer.DoPaintD2D(ACanvas: TD2DCanvas);
+begin
+  for var I := 0 to High(FRects) do
+  begin
+    FRibbon.DrawKeyTipBox(ACanvas, FRects[I], FTexts[I], True);
+  end;
+end;
+
+procedure TRibbon.DrawKeyTipBox(ACanvas: TD2DCanvas; const ARect: TRect; const AText: string; AOnBottomEdge: Boolean);
+begin
+  ACanvas.SetFont(Font.Name, Font.Size - 1, True);
+  var LTs := ACanvas.MeasureText(AText);
   var LPad := Sc(CKEYTIP_PAD);
 
   var LW := Round(LTs.cx) + LPad * 2;
@@ -6516,7 +6630,7 @@ begin
 
   if AOnBottomEdge then
   begin
-    LY := Min(ARect.Bottom - LH div 2, Height - LH - Sc(1));
+    LY := ARect.Bottom - LH div 2;
   end;
 
   if LY < ARect.Top then
@@ -6526,9 +6640,9 @@ begin
 
   var LR := Rect(LX, LY, LX + LW, LY + LH);
 
-  D2D.FillRoundRect(LR, Sc(2), ColorOf(rcKeyTip));
-  D2D.DrawRoundRectOutline(LR, Sc(2), ColorOf(rcKeyTipBorder));
-  D2D.DrawText(AText, LR.Left + LPad, LR.Top + LPad div 2, ColorOf(rcKeyTipText));
+  ACanvas.FillRoundRect(LR, Sc(2), ColorOf(rcKeyTip));
+  ACanvas.DrawRoundRectOutline(LR, Sc(2), ColorOf(rcKeyTipBorder));
+  ACanvas.DrawText(AText, LR.Left + LPad, LR.Top + LPad div 2, ColorOf(rcKeyTipText));
 end;
 
 procedure TRibbon.PaintQuickAccess;
@@ -7268,7 +7382,7 @@ begin
   begin
     var LLr := GroupLauncher(AGroup);
 
-    if FHotGroup = AGroup then
+    if FHotLauncher = AGroup then
     begin
       D2D.FillRoundRect(LLr, Sc(2), ColorOf(rcItemHover), 0.60);
     end;

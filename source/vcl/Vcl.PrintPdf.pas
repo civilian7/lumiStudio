@@ -425,6 +425,9 @@ class function TPrintPdfSettings.Default: TPrintPdfSettings;
 begin
   Result.Dpi := 0;
   Result.Protection := TReportPdfProtection.None;
+  { a record's result is not cleared: left out, PDF/A was on by chance and a password refused }
+  Result.Archive := False;
+  Result.Attachments := nil;
   Result.Author := '';
   Result.Subject := '';
   Result.Keywords := '';

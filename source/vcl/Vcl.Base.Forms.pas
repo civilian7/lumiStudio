@@ -10,7 +10,7 @@ unit Vcl.Base.Forms;
 interface
 
 uses
-  SysUtils, Classes, Types, Generics.Collections, Win32.Foundation, Win32.UI.WindowsAndMessaging, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Controls,
+  SysUtils, Classes, Types, System.Internal.SharedTypes, Generics.Collections, Win32.Foundation, Win32.UI.WindowsAndMessaging, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Controls,
   System.Settings, System.AppInfo, System.Async, Vcl.UiThread;
 
 type
@@ -396,7 +396,18 @@ type
     property OnShortCut: TShortCutEvent read FOnShortCut write FOnShortCut;
   end;
 
+  { Delphi's Application.HookMainWindow: a hook sees the main form's window messages before the form does.
+    True: taken - the form does not get the message, and Message.Result is what its sender gets }
+  TWindowHook = function(var Message: System.Internal.SharedTypes.TMessage): Boolean of object;
+
+  { Delphi's: what DisableTaskWindows disabled, for EnableTaskWindows }
+  TTaskWindowList = Pointer;
+
   TApplication = class(TComponent)
+  private
+    FWindowHooks: array of TWindowHook;
+    { the main form's message through the hooks, in the order they were added; True: one took it }
+    function CallWindowHooks(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AResult: LRESULT): Boolean;
   private
     FOnShortCut: TShortCutEvent;
     FOnActivate: TNotifyEvent;
@@ -467,6 +478,10 @@ type
     { the form whose closing ends Run: CreateForm's first, or one set with SetMainForm (a form made with CreateNew) }
     property MainForm: TForm read FMainForm;
     procedure SetMainForm(AForm: TForm);
+    { Delphi's: AHook sees every message of the main form's window first (Delphi: of the application's hidden
+      window - the platform has none, the main form is the application's window). A hook stays until unhooked }
+    procedure HookMainWindow(AHook: TWindowHook);
+    procedure UnhookMainWindow(AHook: TWindowHook);
     property Terminated: Boolean read FTerminated;
     property LastError: string read FLastError;
     { see TMessageEvent, TIdleEvent }
@@ -575,6 +590,12 @@ var
 
 { The form AControl is drawn into, or nil. }
 function GetParentForm(AControl: TControl): TForm;
+
+{ Delphi's: disable this thread's other top-level windows (those visible and enabled now; not AActiveWindow), as
+  a modal window does while it is shown - ShowModal itself uses these. The result goes to EnableTaskWindows,
+  which enables them again and frees the list }
+function DisableTaskWindows(AActiveWindow: HWND): TTaskWindowList;
+procedure EnableTaskWindows(AWindowList: TTaskWindowList);
 
 { The platform form whose window AWnd is (this program's, this thread's), or nil. }
 function FormOfWindow(AWnd: HWND): TForm;
@@ -971,6 +992,10 @@ begin
   if Assigned(F) then
   begin
     try
+      { Application.HookMainWindow: the main form's messages go to the hooks first }
+      if Assigned(Application) and (F = Application.FMainForm) and (Length(Application.FWindowHooks) > 0) and
+        Application.CallWindowHooks(AMsg, AWParam, ALParam, Result) then
+        Exit;
       Result := F.WndProc(AMsg, AWParam, ALParam, Handled);
     except
       on E: Exception do
@@ -1658,6 +1683,33 @@ begin
   Result := True;
 end;
 
+function DisableTaskWindows(AActiveWindow: HWND): TTaskWindowList;
+var
+  Windows: TModalWindows;
+begin
+  Windows.Form := AActiveWindow;
+  Windows.Disabled := TList<HWND>.Create;
+  EnumThreadWindows(GetCurrentThreadId, @CollectModalWindow, LPARAM(@Windows));
+  for var Window in Windows.Disabled do
+    EnableWindow(Window, False);
+  Result := TTaskWindowList(Windows.Disabled);
+end;
+
+procedure EnableTaskWindows(AWindowList: TTaskWindowList);
+begin
+  if AWindowList = nil then
+    Exit;
+  var Disabled := TList<HWND>(AWindowList);
+  try
+    { one destroyed meanwhile is skipped }
+    for var Window in Disabled do
+      if IsWindow(Window) then
+        EnableWindow(Window, True);
+  finally
+    Disabled.Free;
+  end;
+end;
+
 { ---- a dialog inside the window ---- }
 
 const
@@ -1851,8 +1903,6 @@ begin
 end;
 
 function TForm.ShowModal: Integer;
-var
-  Windows: TModalWindows;
 begin
   AnswerFormCheck;
   if FModal then
@@ -1864,12 +1914,8 @@ begin
   EnsureDialogTitleBar;
   HandleNeeded;
   var ActiveBefore := GetActiveWindow;
-  Windows.Form := FHandle;
-  Windows.Disabled := TList<HWND>.Create;
+  var Disabled := DisableTaskWindows(FHandle);
   try
-    EnumThreadWindows(GetCurrentThreadId, @CollectModalWindow, LPARAM(@Windows));
-    for var Window in Windows.Disabled do
-      EnableWindow(Window, False);
     FModal := True;
     FModalResult := 0;
     { shown, it is visible: a dialog starts with Visible off, and a control on a form that is not visible takes no
@@ -1884,14 +1930,15 @@ begin
       Visible := WasVisible;
       FModal := False;
       { enabled again before this one hides: Windows activates the next window }
-      for var Window in Windows.Disabled do
-        EnableWindow(Window, True);
+      EnableTaskWindows(Disabled);
+      Disabled := nil;
       Hide;
       if (ActiveBefore <> 0) and IsWindowVisible(ActiveBefore) then
         SetActiveWindow(ActiveBefore);
     end;
   finally
-    Windows.Disabled.Free;
+    { not reached above (Show raised before the loop's own finally): the windows are not left disabled }
+    EnableTaskWindows(Disabled);
   end;
   { a WM_QUIT the loop took belongs to the outer loop }
   if Assigned(Application) and Application.Terminated then
@@ -3571,6 +3618,43 @@ begin
         ApplyFrameScheme(Form.Handle);
         Form.RequestPaint;
       end;
+    end;
+end;
+
+function TApplication.CallWindowHooks(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AResult: LRESULT): Boolean;
+begin
+  var Message := Default(System.Internal.SharedTypes.TMessage);
+  Message.msg := AMsg;
+  Message.wParam := AWParam;
+  Message.lParam := ALParam;
+  { a copy: a hook may unhook itself (or another) while it runs }
+  var Hooks := Copy(FWindowHooks);
+  for var I := 0 to High(Hooks) do
+    if Hooks[I](Message) then
+    begin
+      AResult := Message.Result;
+      Exit(True);
+    end;
+  AResult := 0;
+  Result := False;
+end;
+
+procedure TApplication.HookMainWindow(AHook: TWindowHook);
+begin
+  if not Assigned(AHook) then
+    Exit;
+  SetLength(FWindowHooks, Length(FWindowHooks) + 1);
+  FWindowHooks[High(FWindowHooks)] := AHook;
+end;
+
+procedure TApplication.UnhookMainWindow(AHook: TWindowHook);
+begin
+  { the first one added of that method, as Delphi takes them off }
+  for var I := 0 to High(FWindowHooks) do
+    if (TMethod(FWindowHooks[I]).Code = TMethod(AHook).Code) and (TMethod(FWindowHooks[I]).Data = TMethod(AHook).Data) then
+    begin
+      Delete(FWindowHooks, I, 1);
+      Exit;
     end;
 end;
 

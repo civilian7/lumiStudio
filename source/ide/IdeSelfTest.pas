@@ -490,9 +490,9 @@ procedure StringsDialogTick(AWindow: HWND; AMessage: UINT; AId: UINT_PTR; ATime:
 begin
   KillTimer(0, StringsDialogTimer);
   var Dialog: TInspectorStringsDialog := nil;
-  for var I := 0 to Vcl.WinForms.Screen.FormCount - 1 do
-    if Vcl.WinForms.Screen.Forms[I] is TInspectorStringsDialog then
-      Dialog := TInspectorStringsDialog(Vcl.WinForms.Screen.Forms[I]);
+  for var I := 0 to Vcl.WinForms.Screen.WinFormCount - 1 do
+    if Vcl.WinForms.Screen.WinForms[I] is TInspectorStringsDialog then
+      Dialog := TInspectorStringsDialog(Vcl.WinForms.Screen.WinForms[I]);
   if Dialog = nil then
     StringsDialogTyped := 'no dialog'
   else

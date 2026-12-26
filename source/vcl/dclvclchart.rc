@@ -10,7 +10,7 @@ BEGIN
   BEGIN
     BLOCK "041204B0"
     BEGIN
-      VALUE "FileDescription", "차트와 벡터 지도"
+      VALUE "FileDescription", "차트"
       VALUE "FileVersion", "0.4.0"
       VALUE "InternalName", "dclvclchart"
       VALUE "ProductName", "lumiStudio"
@@ -18,7 +18,7 @@ BEGIN
     END
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "Charts and the vector map"
+      VALUE "FileDescription", "Charts"
       VALUE "FileVersion", "0.4.0"
       VALUE "InternalName", "dclvclchart"
       VALUE "ProductName", "lumiStudio"

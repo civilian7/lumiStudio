@@ -1891,9 +1891,9 @@ begin
       end;
     end
     else
-    if (Screen.ActiveCustomForm is TCustomForm) then
+    if (Screen.ActiveWinForm is TCustomForm) then
     begin
-      LDlg.Density := TCustomForm(Screen.ActiveCustomForm).Density;
+      LDlg.Density := TCustomForm(Screen.ActiveWinForm).Density;
     end;
 
     { 주의: <b>부르는 쪽이 정한 기본 단추가 이긴다.</b> 되돌릴 수 없는 동작에서 「아니오」를

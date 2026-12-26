@@ -967,6 +967,68 @@ begin
     VariantTypeMismatch(varUString, varCurrency);
 end;
 
+{ A floating-point Variant becomes a Currency as Delphi's Variants unit
+  converts it (measured on Delphi 13 Win64): the exact value of the number
+  times 10000, rounded to nearest, ties to even.  An assignment of a Double
+  variable rounds the double product instead, which is exactly 0.5 for
+  0.00005 and gives 0 where this gives 0.0001.  Out of range is the overflow
+  error. }
+Function VariantFloatToCurrency(const Value : Double) : Currency;
+var
+  Bits, Scaled, Rest, Half : QWord;
+  Exponent, Shift : Integer;
+begin
+  Bits := QWord(PInt64(@Value)^) and $7FFFFFFFFFFFFFFF;
+  Exponent := Integer(Bits shr 52);
+  { not a number: no error in Delphi, the lowest Currency }
+  if (Exponent = $7FF) and ((Bits and $000FFFFFFFFFFFFF) <> 0) then
+  begin
+    PInt64(@Result)^ := Low(Int64);
+    Exit;
+  end;
+  { 922337203685477.5 is the largest Double a Currency takes }
+  if Abs(Value) > 922337203685477.5 then
+    VariantOverflow;
+  { |Value| = Mantissa * 2^(Exponent - 1075), so the exact product is
+    Mantissa * 625 * 2^(Exponent - 1071); Mantissa * 625 is below 2^63 }
+  Scaled := ((Bits and $000FFFFFFFFFFFFF) or $0010000000000000) * 625;
+  Shift := 1071 - Exponent;
+  if (Exponent = 0) or (Shift >= 64) then
+    Scaled := 0
+  else if Shift <= 0 then
+    Scaled := Scaled shl (-Shift)
+  else
+    begin
+      Rest := Scaled and ((QWord(1) shl Shift) - 1);
+      Half := QWord(1) shl (Shift - 1);
+      Scaled := Scaled shr Shift;
+      if (Rest > Half) or ((Rest = Half) and Odd(Scaled)) then
+        Inc(Scaled);
+    end;
+  if Value < 0 then
+    PInt64(@Result)^ := -Int64(Scaled)
+  else
+    PInt64(@Result)^ := Int64(Scaled);
+end;
+
+const
+  { the largest whole number a Currency holds }
+  MaxCurrencyInteger = 922337203685477;
+
+Function Int64ToCurrency(const AValue : Int64) : Currency;
+begin
+  if (AValue > MaxCurrencyInteger) or (AValue < -MaxCurrencyInteger) then
+    VariantOverflow;
+  PInt64(@Result)^ := AValue * 10000;
+end;
+
+Function QWordToCurrency(const AValue : QWord) : Currency;
+begin
+  if AValue > MaxCurrencyInteger then
+    VariantOverflow;
+  PInt64(@Result)^ := Int64(AValue) * 10000;
+end;
+
 Function VariantToCurrency(const VargSrc : TVarData) : Currency;
 begin
   {$IFDEF DEBUG_VARUTILS} if __DEBUG_VARUTILS then begin
@@ -980,29 +1042,17 @@ begin
         varSmallInt : Result := vSmallInt;
         varShortInt : Result := vShortInt;
         varInteger  : Result := vInteger;
-        varSingle   : begin
-          if (vSingle > MaxCurrency) or (vSingle < MinCurrency) then
-            VariantTypeMismatch(vType, varCurrency);
-          Result := vSingle;
-        end;
-        varDouble   : begin
-          if (vDouble > MaxCurrency) or (vDouble < MinCurrency) then
-            VariantTypeMismatch(vType, varCurrency);
-          Result := vDouble;
-        end;
-        varDate     : begin
-          if (vDate > MaxCurrency) or (vDate < MinCurrency) then
-            VariantTypeMismatch(vType, varCurrency);
-          Result := vDate;
-        end;
+        varSingle   : Result := VariantFloatToCurrency(vSingle);
+        varDouble   : Result := VariantFloatToCurrency(vDouble);
+        varDate     : Result := VariantFloatToCurrency(vDate);
         varCurrency : Result := vCurrency;
         varBoolean  : Result := SmallInt(vBoolean);
         varVariant  : Result := VariantToCurrency(PVarData(vPointer)^);
         varByte     : Result := vByte;
         varWord     : Result := vWord;
         varLongWord : Result := vLongWord;
-        varInt64    : Result := vInt64;
-        varQword    : Result := currency(vQWord);
+        varInt64    : Result := Int64ToCurrency(vInt64);
+        varQword    : Result := QWordToCurrency(vQWord);
         varOleStr   : Result := WStrToCurrency(vOleStr);
         varString   : Result := LStrToCurrency(vString);
         varUString  : Result := UStrToCurrency(vString);
@@ -1013,29 +1063,17 @@ begin
         varSmallInt : Result := PSmallInt(vPointer)^;
         varShortInt : Result := PShortInt(vPointer)^;
         varInteger  : Result := PInteger(vPointer)^;
-        varSingle   : begin
-          if (PSingle(vPointer)^ > MaxCurrency) or (PSingle(vPointer)^ < MinCurrency) then
-            VariantTypeMismatch(vType, varCurrency);
-          Result := PSingle(vPointer)^;
-        end;
-        varDouble   : begin
-          if (PDouble(vPointer)^ > MaxCurrency) or (PDouble(vPointer)^ < MinCurrency) then
-            VariantTypeMismatch(vType, varCurrency);
-          Result := PDouble(vPointer)^;
-        end;
-        varDate     : begin
-          if (PDate(vPointer)^ > MaxCurrency) or (PDate(vPointer)^ < MinCurrency) then
-            VariantTypeMismatch(vType, varCurrency);
-          Result := PDate(vPointer)^;
-        end;
+        varSingle   : Result := VariantFloatToCurrency(PSingle(vPointer)^);
+        varDouble   : Result := VariantFloatToCurrency(PDouble(vPointer)^);
+        varDate     : Result := VariantFloatToCurrency(PDate(vPointer)^);
         varCurrency : Result := PCurrency(vPointer)^;
         varBoolean  : Result := SmallInt(PWordBool(vPointer)^);
         varVariant  : Result := VariantToCurrency(PVarData(vPointer)^);
         varByte     : Result := PByte(vPointer)^;
         varWord     : Result := PWord(vPointer)^;
         varLongWord : Result := PLongWord(vPointer)^;
-        varInt64    : Result := PInt64(vPointer)^;
-        varQword    : Result := currency(PQWord(vPointer)^);
+        varInt64    : Result := Int64ToCurrency(PInt64(vPointer)^);
+        varQword    : Result := QWordToCurrency(PQWord(vPointer)^);
         varOleStr   : Result := WStrToCurrency(PPointer(vPointer)^);
         varString   : Result := LStrToCurrency(PPointer(vPointer)^);
         varUString  : Result := UStrToCurrency(PPointer(vPointer)^);

@@ -761,6 +761,7 @@ type
       out AId: Int64): Boolean;
     function  IsMacrosStored: Boolean;
     function  IsParamsStored: Boolean;
+    function  GetParamCount: Integer;
   private
     /// <summary>
     ///   master TDataSource 커서 변경 시 <c>TQueryMasterLink</c> 가 호출하는 detail 재조회
@@ -1107,6 +1108,8 @@ type
     ///   SQL 실행 파라미터. ParamCheck=True(기본값)면 SQL 텍스트 변경 시 자동 재생성된다.
     /// </summary>
     property Params: TParams read FParams write SetParams stored IsParamsStored;
+    /// <summary>파라미터의 수 — <c>Params.Count</c>(델파이 <c>TQuery</c>·<c>TFDQuery</c> 의 이름).</summary>
+    property ParamCount: Integer read GetParamCount;
     /// <summary>
     ///   실행할 SQL 문. 여러 줄로 나눠 적어도 됩니다.
     /// </summary>
@@ -2673,6 +2676,11 @@ end;
 function TCustomQuery.IsParamsStored: Boolean;
 begin
   Result := Params.Count > 0;
+end;
+
+function TCustomQuery.GetParamCount: Integer;
+begin
+  Result := FParams.Count;
 end;
 
 function TCustomQuery.IsMacrosStored: Boolean;

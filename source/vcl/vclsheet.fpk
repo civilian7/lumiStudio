@@ -18,6 +18,7 @@ requires
 
 contains
   Vcl.SheetGrid,
+  Vcl.SheetDialogs,
   Vcl.Sheet;
 
 end.

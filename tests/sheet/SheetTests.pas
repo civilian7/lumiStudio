@@ -48,6 +48,12 @@ type
     procedure MergedCells;
     procedure PastedText;
     procedure UndoneAndRedone;
+    procedure PatternsReplaced;
+    procedure CellsFound;
+    procedure CellsReplaced;
+    procedure FormatsByKind;
+    procedure EdgesOfAreas;
+    procedure TimesEdited;
     procedure FilesThereAndBack;
   end;
 
@@ -56,6 +62,9 @@ implementation
 {$REGION 'uses'}
 uses
   Data.Sheet.Formulas,
+  Data.Sheet.Search,
+  Data.Sheet.FormatKinds,
+  Data.Sheet.Formats,
   Data.Sheet.Xlsx;
 {$ENDREGION}
 
@@ -440,6 +449,241 @@ begin
   { as in Excel a sheet that goes cannot be brought back, nor what was before }
   FBook.DeleteSheet(FBook.AddSheet('둘'));
   Chk.IsFalse(FBook.CanUndo);
+end;
+
+{ what Excel makes of them }
+procedure TSheetTests.PatternsReplaced;
+const
+  Cases: array[0..18, 0..3] of string = (('aXbYb', 'a*b', 'Z', 'ZYb'), ('aXbYb', 'a*', 'Z', 'Z'), ('aXbYb', '*b', 'Z', 'ZZ'),
+    ('aXbaYb', 'a*b', 'Z', 'ZZ'), ('aaa', 'aa', 'b', 'ba'), ('abcabc', 'b?', '-', 'a-a-'), ('a~b', 'a~b', 'Z', 'a~b'),
+    ('a~b', 'a~~b', 'Z', 'Z'), ('a~', '~', 'Z', 'a~'), ('x*y', '~*', 'Z', 'xZy'), ('x', 'x', 'a~*b', 'a~*b'),
+    ('xyz', '?', 'q', 'qqq'), ('x', 'x', '&', '&'), ('ABC', 'b', 'x', 'AxC'), ('가나다', '나', '라', '가라다'),
+    ('a'#10'b', 'a*b', 'Z', 'Z'), ('Apple pie', '*', 'q', 'q'), ('a b', 'a?b', 'Z', 'Z'), ('aXXb', 'a?b', 'Z', 'aXXb'));
+begin
+  for var I := 0 to High(Cases) do
+  begin
+    var Search := Default(TSheetSearch);
+    Search.Text := Cases[I, 1];
+    Search.Replacement := Cases[I, 2];
+    Chk.AreEqual(Cases[I, 3], ReplacedText(Search, Cases[I, 0]), Cases[I, 0] + ' ' + Cases[I, 1]);
+  end;
+end;
+
+const
+  SearchedCells: array[0..20] of string = ('Apple pie', 'apple', 'APPLE', 'a*b', 'a?b', 'a~b', 'aXXb', '12', '112', '1,234',
+    '12%', '2026-12-26', '=B1+12', '=SUM(B1:B12)', '=UPPER("apple")', '''012', 'TRUE', '=1/0', 'aa aa aa', '12:30', 'a b');
+
+{ the rows Excel finds in the same cells }
+procedure TSheetTests.CellsFound;
+
+  function Rows(const AText: string; AAtValues, AIsWhole: Boolean): string;
+  begin
+    var Search := Default(TSheetSearch);
+    Search.Text := AText;
+    Search.LooksAtValues := AAtValues;
+    Search.IsWholeCell := AIsWhole;
+    Result := '';
+    for var Hit in FindAllHits(FBook, Search, FSheet) do
+      Result := Result + (if Result = '' then '' else ',') + IntToStr(Hit.Row + 1);
+  end;
+
+  function Steps(AByColumns, AIsBack: Boolean): string;
+  begin
+    var Search := Default(TSheetSearch);
+    Search.Text := 'x';
+    Search.ByColumns := AByColumns;
+    var Hit: TSheetHit;
+    Hit.Sheet := FSheet;
+    Hit.Row := 1;
+    Hit.Col := 1;
+    Result := '';
+    for var I := 1 to 9 do
+    begin
+      Chk.IsTrue(FindNextHit(FBook, Search, Hit, AIsBack, Hit));
+      Result := Result + CellName(Hit.Row, Hit.Col) + ' ';
+    end;
+  end;
+
+begin
+  for var I := 0 to High(SearchedCells) do
+    Put('A' + IntToStr(I + 1), SearchedCells[I]);
+  Chk.AreEqual('8,9,10,11,12,13,14,16,20', Rows('12', False, False));
+  Chk.AreEqual('10', Rows('1,234', True, False));
+  Chk.AreEqual('', Rows('1,234', False, False));
+  Chk.AreEqual('10', Rows('1234', False, False));
+  Chk.AreEqual('2,3,15', Rows('apple', True, True));
+  Chk.AreEqual('2,3', Rows('apple', False, True));
+  Chk.AreEqual('18', Rows('#DIV', True, False));
+  Chk.AreEqual('', Rows('#DIV', False, False));
+  Chk.AreEqual('11', Rows('12%', False, False));
+  Chk.AreEqual('12', Rows('2026-12-26', False, False));
+  Chk.AreEqual('16', Rows('012', False, True));
+  Chk.AreEqual('20', Rows('PM', False, False));
+  Chk.AreEqual('4,5,6,21', Rows('a?b', True, True));
+  Chk.AreEqual('14', Rows('?', True, True));
+
+  FBook.StartNew;
+  FSheet := FBook.Sheet(0);
+  for var Name in ['A1', 'B1', 'C1', 'A2', 'B2', 'A3', 'B3', 'C3'] do
+    Put(Name, 'x');
+  Chk.AreEqual('A3 B3 C3 A1 B1 C1 A2 B2 A3 ', Steps(False, False));
+  Chk.AreEqual('A2 C1 B1 A1 C3 B3 A3 B2 A2 ', Steps(False, True));
+  Chk.AreEqual('B3 C1 C3 A1 A2 A3 B1 B2 B3 ', Steps(True, False));
+  Chk.AreEqual('B1 A3 A2 A1 C3 C1 B3 B2 B1 ', Steps(True, True));
+  { hidden: found by what is in it, not by what it shows }
+  FBook.HideRows(FSheet, 1, 1);
+  Chk.AreEqual('1,1,1,2,2,3,3,3', Rows('x', False, False));
+  Chk.AreEqual('1,1,1,3,3,3', Rows('x', True, False));
+  { another sheet, and from there around }
+  var Second := FBook.AddSheet;
+  FBook.TypeIn(Second, 4, 4, 'only here');
+  var Search := Default(TSheetSearch);
+  Search.Text := 'only';
+  var From: TSheetHit;
+  From.Sheet := FSheet;
+  From.Row := 0;
+  From.Col := 0;
+  var Hit: TSheetHit;
+  Chk.IsFalse(FindNextHit(FBook, Search, From, False, Hit));
+  Search.IsWholeBook := True;
+  Chk.IsTrue(FindNextHit(FBook, Search, From, True, Hit));
+  Chk.IsTrue(Hit.Sheet = Second);
+  Chk.IsTrue(FindNextHit(FBook, Search, Hit, False, Hit));
+  Chk.AreEqual('E5', CellName(Hit.Row, Hit.Col));
+end;
+
+procedure TSheetTests.CellsReplaced;
+
+  { which rows changed, and to what }
+  function Changed(const AText, ANew: string; AIsWhole: Boolean = False; AMatchesCase: Boolean = False): string;
+  begin
+    FBook.StartNew;
+    FSheet := FBook.Sheet(0);
+    for var I := 0 to High(SearchedCells) do
+      Put('A' + IntToStr(I + 1), SearchedCells[I]);
+    var Before: TArray<string> := nil;
+    for var I := 0 to High(SearchedCells) do
+      Before := Before + [FBook.EditText(FSheet, I, 0)];
+    var Search := Default(TSheetSearch);
+    Search.Text := AText;
+    Search.Replacement := ANew;
+    Search.IsWholeCell := AIsWhole;
+    Search.MatchesCase := AMatchesCase;
+    var Problem: string;
+    ReplaceAllHits(FBook, Search, FSheet, Problem);
+    Result := '';
+    for var I := 0 to High(SearchedCells) do
+      if FBook.EditText(FSheet, I, 0) <> Before[I] then
+        Result := Result + IntToStr(I + 1) + ' ' + FBook.EditText(FSheet, I, 0) + '|';
+    if Problem <> '' then
+      Result := Result + Problem;
+    { one step }
+    if FBook.CanUndo and (Result <> '') and (Problem = '') then
+    begin
+      FBook.Undo;
+      for var I := 0 to High(SearchedCells) do
+        Chk.AreEqual(Before[I], FBook.EditText(FSheet, I, 0));
+    end;
+  end;
+
+begin
+  Chk.AreEqual('1 pear pie|2 pear|3 pear|15 =UPPER("pear")|', Changed('apple', 'pear'));
+  Chk.AreEqual('2 pear|15 =UPPER("pear")|', Changed('apple', 'pear', False, True));
+  Chk.AreEqual('2 pear|3 pear|', Changed('apple', 'pear', True));
+  Chk.AreEqual('8 7|9 17|10 734|11 7%|12 2026-07-26|13 =B1+7|14 =SUM(B1:B7)|16 ''07|20 7:30:00 PM|', Changed('12', '7'));
+  Chk.AreEqual('8 7|', Changed('12', '7', True));
+  Chk.AreEqual('16 ''5|', Changed('012', '5'));
+  Chk.AreEqual('2 |3 |', Changed('apple', '', True));
+  Chk.AreEqual('13 =C1+12|14 =SUM(C1:C12)|', Changed('B1', 'C1'));
+  Chk.AreEqual('11 1200%|', Changed('%', ''));
+  Chk.AreEqual('14 =MAX(B1:B12)|', Changed('SUM(', 'MAX('));
+  Chk.AreEqual('17 x|', Changed('TRUE', 'x'));
+  Chk.AreEqual('2 =1+1|3 =1+1|', Changed('apple', '=1+1', True));
+  Chk.AreEqual('A14: 수식이 올바르지 않습니다.', Changed('SUM(', 'SUM)'));
+  { an array formula once, and all of it }
+  FBook.StartNew;
+  FSheet := FBook.Sheet(0);
+  FBook.SetArrayFormula(FSheet, Area('C1:C2'), '=B1:B2*2');
+  var Search := Default(TSheetSearch);
+  Search.Text := '~*2';
+  Search.Replacement := '*22';
+  var Problem: string;
+  Chk.AreEqual(1, ReplaceAllHits(FBook, Search, FSheet, Problem));
+  Chk.AreEqual('=B1:B2*22', Formula('C2'));
+end;
+
+procedure TSheetTests.FormatsByKind;
+begin
+  for var Kind := Low(TFormatKind) to fkSpecial do
+  begin
+    Chk.AreEqual(Ord(Kind), Ord(ChoiceOf(TFormatChoice.Make(Kind).AsFormat).Kind));
+    for var Offered in FormatsOf(Kind) do
+      Chk.AreEqual(Offered, ChoiceOf(Offered).AsFormat);
+  end;
+  for var Negative := Low(TNegativeKind) to High(TNegativeKind) do
+    for var Symbol := 0 to High(CurrencySymbols) do
+    begin
+      var Choice := TFormatChoice.Make(if Symbol = 0 then fkNumber else fkCurrency);
+      Choice.Decimals := 3;
+      Choice.HasCommas := True;
+      Choice.Symbol := Symbol;
+      Choice.Negative := Negative;
+      var Back := ChoiceOf(Choice.AsFormat);
+      Chk.AreEqual(Choice.AsFormat, Back.AsFormat);
+      Chk.AreEqual(Ord(Choice.Kind), Ord(Back.Kind));
+      Chk.IsTrue(Pos('1,234.500', ShowValue(TSheetValue.OfNumber(-1234.5), Choice.AsFormat)) > 0, Choice.AsFormat);
+    end;
+  { those of the tool bar and of files }
+  Chk.AreEqual(Ord(fkNumber), Ord(ChoiceOf('#,##0').Kind));
+  Chk.AreEqual(2, ChoiceOf('#,##0.00').Decimals);
+  Chk.AreEqual(Ord(fkCurrency), Ord(ChoiceOf('"₩"#,##0;[Red]"₩"#,##0').Kind));
+  Chk.AreEqual(Ord(fkAccounting), Ord(ChoiceOf(BuiltInFormat(41)).Kind));
+  Chk.AreEqual(Ord(fkAccounting), Ord(ChoiceOf(BuiltInFormat(44)).Kind));
+  Chk.AreEqual(Ord(fkCustom), Ord(ChoiceOf('0.0"kg"').Kind));
+  Chk.IsTrue(IsUsableFormat('0.0"kg";[Red]-0'));
+  Chk.IsFalse(IsUsableFormat('0"kg'));
+  Chk.IsFalse(IsUsableFormat('0;0;0;0;0'));
+end;
+
+procedure TSheetTests.EdgesOfAreas;
+var
+  Line, Seen: TSheetBorder;
+begin
+  Line.Style := slThick;
+  Line.Color := $FF0000;
+  FBook.SetEdge(FSheet, Area('B2:D4'), seInnerRows, Line);
+  Chk.IsTrue(FBook.EdgeOf(FSheet, Area('B2:D4'), seInnerRows, Seen));
+  Chk.IsTrue((Seen.Style = slThick) and (Seen.Color = $FF0000));
+  Chk.IsTrue(FBook.EdgeOf(FSheet, Area('B2:D4'), seTop, Seen) and (Seen.Style = slNone));
+  Chk.IsTrue(FBook.EdgeOf(FSheet, Area('B2:D4'), seInnerCols, Seen) and (Seen.Style = slNone));
+  { the line over C3 is there for C3 alone too, and not all along B3:F3 }
+  Chk.IsTrue(FBook.EdgeOf(FSheet, Area('C3'), seTop, Seen) and (Seen.Style = slThick));
+  Chk.IsFalse(FBook.EdgeOf(FSheet, Area('B3:F3'), seTop, Seen));
+  { taken away from one side it is gone for the neighbour }
+  Line.Style := slNone;
+  FBook.SetEdge(FSheet, Area('C3'), seTop, Line);
+  Chk.IsTrue(FBook.EdgeOf(FSheet, Area('C2'), seBottom, Seen) and (Seen.Style = slNone));
+  Chk.AreEqual(2, Length(FBook.StylesIn(FSheet, Area('F6:G7'))) + 1);
+end;
+
+{ as Excel has them in its formula bar }
+procedure TSheetTests.TimesEdited;
+const
+  Cases: array[0..5, 0..1] of string = (('12:30', '12:30:00 PM'), ('0:05:07', '12:05:07 AM'),
+    ('2026-12-26 13:30', '2026-12-26  1:30:00 PM'), ('30:15:00', '1900-01-01  6:15:00 AM'), ('2026-12-26', '2026-12-26'),
+    ('24:00:00', '1900-01-01'));
+begin
+  for var I := 0 to High(Cases) do
+  begin
+    Put('A1', '');
+    Put('A1', Cases[I, 0]);
+    var Before := FSheet.Value[0, 0].Number;
+    if I < 5 then
+      Chk.AreEqual(Cases[I, 1], Formula('A1'));
+    { typed again it is the same }
+    Put('A1', Formula('A1'));
+    Chk.IsTrue(Abs(FSheet.Value[0, 0].Number - Before) < 1e-6, Cases[I, 0]);
+  end;
 end;
 
 procedure TSheetTests.FilesThereAndBack;

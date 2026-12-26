@@ -22,6 +22,7 @@ uses
   Vcl.Tabs,
   Vcl.Bar,
   Vcl.SheetGrid,
+  Vcl.SheetDialogs,
   Data.Sheet.Types,
   Data.Sheet.Book;
 {$ENDREGION}
@@ -72,7 +73,7 @@ type
     FCellMenu: TPopupMenu;
     FTabMenu: TPopupMenu;
     FFileName: string;
-    FSearched: string;
+    FFinder: TSheetFindDialog;
     FIsShowing: Boolean;
     FOnChange: TNotifyEvent;
     FOnSelectionChange: TNotifyEvent;
@@ -138,7 +139,8 @@ type
     procedure RenameThisSheet;
     { 'B2', 'B2:C5', 'Sheet2!A1' or a name; False when there is no such place }
     function GoToPlace(const AText: string): Boolean;
-    procedure AskFind;
+    procedure AskFind(AIsReplacing: Boolean = False);
+    { the format of the selected cells }
     procedure AskFormat;
 
     property Book: TSheetBook read FBook;
@@ -199,7 +201,8 @@ resourcestring
   SSheetShow = '숨기기 취소';
   SSheetFit = '자동 맞춤';
   SSheetFormat = '표시 형식';
-  SSheetCustomFormat = '사용자 지정';
+  SSheetCellFormat = '셀 서식...';
+  SSheetMoreFormats = '기타 표시 형식...';
   SSheetFreeze = '틀 고정';
   SSheetUnfreeze = '틀 고정 취소';
   SSheetMerge = '병합하고 가운데 맞춤';
@@ -225,8 +228,6 @@ resourcestring
   SSheetCountNumbers = '숫자 개수';
   SSheetMaximum = '최대값';
   SSheetMinimum = '최소값';
-  SSheetFind = '찾기';
-  SSheetNotFound = '찾는 내용이 없습니다.';
   SSheetNoPlace = '참조가 잘못되었습니다.';
   SSheetNewTab = '새 시트';
   SSheetRename = '이름 바꾸기';
@@ -403,6 +404,7 @@ destructor TSpreadsheet.Destroy;
 begin
   if FBook <> nil then
     FBook.OnChange := nil;
+  FreeAndNil(FFinder);
   { the cells go first, then what they showed }
   FreeAndNil(FGrid);
   FBook.Free;
@@ -438,6 +440,8 @@ end;
 procedure TSpreadsheet.NewBook;
 begin
   FGrid.EndEdit(False);
+  if FFinder <> nil then
+    FFinder.ForgetHits;
   FGrid.ShowBook(nil);
   FBook.OnChange := nil;
   try
@@ -454,6 +458,8 @@ end;
 procedure TSpreadsheet.LoadFromFile(const AFileName: string);
 begin
   FGrid.EndEdit(False);
+  if FFinder <> nil then
+    FFinder.ForgetHits;
   { the sheets it shows go away }
   FGrid.ShowBook(nil);
   FBook.OnChange := nil;
@@ -486,6 +492,8 @@ begin
   ShowTabItems;
   if FBook.IndexOf(FGrid.Sheet) < 0 then
   begin
+    if FFinder <> nil then
+      FFinder.ForgetHits;
     FGrid.ForgetSheet(FGrid.Sheet);
     FGrid.ShowSheet(FBook.Sheet(EnsureRange(FTabs.TabIndex, 0, FBook.SheetCount - 1)));
   end
@@ -727,7 +735,7 @@ begin
   Formats.AddSeparator;
   Formats.AddItem(SSheetMoreDecimals, '', clNone, procedure begin ChangeDecimals(1); end);
   Formats.AddItem(SSheetLessDecimals, '', clNone, procedure begin ChangeDecimals(-1); end);
-  Formats.AddItem(SSheetCustomFormat, '', clNone, procedure begin AskFormat; end);
+  Formats.AddItem(SSheetMoreFormats, '', clNone, procedure begin AskFormat; end);
   FTools.AddSeparator;
 
   TSvgIconRegistry.Add('sheet-sum', 'M18 7V4H6l7 8-7 8h12v-3', 24, 24, SVG_ICON_STROKE);
@@ -858,11 +866,8 @@ end;
 
 procedure TSpreadsheet.AskFormat;
 begin
-  var Format := FGrid.Sheet.Style[FGrid.ActiveRow, FGrid.ActiveCol].NumberFormat;
-  if Format = '' then
-    Format := 'General';
-  if not ReadOnly and InputQuery(SSheetFormat, SSheetCustomFormat, Format) then
-    FormatAs(PlainFormat(Format));
+  if not ReadOnly and FGrid.EndEdit(True) then
+    TSheetFormatDialog.Execute(FGrid);
 end;
 
 { ---- the menus ---- }
@@ -920,7 +925,7 @@ begin
     FCellMenu.AddItem(SSheetSortUp, procedure(ASender: TObject) begin FGrid.SortHere(False); end);
     FCellMenu.AddItem(SSheetSortDown, procedure(ASender: TObject) begin FGrid.SortHere(True); end);
     FCellMenu.AddSeparator;
-    FCellMenu.AddItem(SSheetFormat, procedure(ASender: TObject) begin AskFormat; end, 'Ctrl+1');
+    FCellMenu.AddItem(SSheetCellFormat, procedure(ASender: TObject) begin AskFormat; end, 'Ctrl+1');
     var IsFrozen := (FGrid.Sheet.Layout.FrozenRows > 0) or (FGrid.Sheet.Layout.FrozenCols > 0);
     FCellMenu.AddItem(if IsFrozen then SSheetUnfreeze else SSheetFreeze, procedure(ASender: TObject) begin FGrid.FreezeHere; end);
   end;
@@ -1097,14 +1102,11 @@ begin
     FGrid.SetFocus;
 end;
 
-procedure TSpreadsheet.AskFind;
+procedure TSpreadsheet.AskFind(AIsReplacing: Boolean);
 begin
-  var Text := FSearched;
-  if not InputQuery(SSheetFind, SSheetFind, Text) or (Text = '') then
-    Exit;
-  FSearched := Text;
-  if not FGrid.FindNext(Text) then
-    MessageDlg(SSheetNotFound, mtInformation, [mbOK], 0);
+  if FFinder = nil then
+    FFinder := TSheetFindDialog.CreateFor(FGrid);
+  FFinder.ShowFor(AIsReplacing);
 end;
 
 procedure TSpreadsheet.SheetKey(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -1119,8 +1121,10 @@ begin
   end
   else if IsCtrl and (Key = Ord('F')) then
     AskFind
-  else if (Key = VK_F4) and IsShift and (FSearched <> '') then
-    FGrid.FindNext(FSearched)
+  else if IsCtrl and (Key = Ord('H')) then
+    AskFind(True)
+  else if (Key = VK_F4) and IsShift and (FFinder <> nil) then
+    FFinder.FindNext(IsCtrl)
   else if (IsCtrl and (Key = Ord('G'))) or ((Key = VK_F5) and not IsCtrl) then
     FNameBox.SetFocus
   else if IsCtrl and (Key = Ord('1')) then

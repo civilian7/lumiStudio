@@ -31,6 +31,7 @@ uses
   System.Lang,
   System.Link,
   Vcl.Panel,
+  Vcl.ScrollBox,
   Vcl.UIAProvider,
   Vcl.Style,
   Vcl.Themes,
@@ -72,6 +73,9 @@ type
   /// </param>
   TFormValidateEvent = procedure(Sender: TObject; var AError: string; var AFocus: TWinControl) of object;
 
+  /// <summary>델파이는 이 유닛에 둔다 — 스크롤 상자와 폼의 한쪽 막대(<c>Vcl.ScrollBox</c> 의 것).</summary>
+  TControlScrollBar = Vcl.ScrollBox.TControlScrollBar;
+
   /// <summary>
   ///   프레임리스 커스텀 폼 베이스. DWM 통합, 테마를 제공합니다.
   ///   캡션바/frameless 인프라는 TFramelessForm 이 담당합니다.
@@ -85,6 +89,14 @@ type
     // UIA 루트 프로바이더 호스팅(생성·수명·해제) — TUIAHost 가 전담한다.
     FUIAHost: TUIAHost;
     procedure WMGetObject(var AMessage: TMessage); message WM_GETOBJECT;
+  private
+    { 델파이 이름의 막대 — 처음 물을 때 만든다(값만 든다). }
+    FHorzScrollBar: TControlScrollBar;
+    FVertScrollBar: TControlScrollBar;
+    function  GetHorzScrollBar: TControlScrollBar;
+    function  GetVertScrollBar: TControlScrollBar;
+    procedure SetHorzScrollBar(AValue: TControlScrollBar);
+    procedure SetVertScrollBar(AValue: TControlScrollBar);
   private
     /// <summary>뜬 직후 포커스를 줄 컨트롤 — 창이 뜨기 전에 지정됐을 때만 들고 있다.</summary>
     FActiveSCControl: TCustomControl;
@@ -416,6 +428,16 @@ type
     function DisplayTitle: string;
     /// <summary>MDI 메인 폼의 작업 영역. 메인 폼이 아니면 nil.</summary>
     property MdiClient: TMdiClient read GetMdiClient;
+    /// <summary>
+    ///   델파이 이름의 폼 스크롤 막대. <b>값만 간직한다</b> — 폼은 스스로 스크롤하지 않는다.
+    /// </summary>
+    /// <remarks>
+    ///   옮겨 온 코드의 <c>HorzScrollBar.Tracking := True</c>·<c>VertScrollBar.Position := 0</c> 이 그대로 되게 한다.
+    ///   <c>Range</c> 를 주어도 막대가 나타나거나 내용이 움직이지 않는다 — 내용을 굴리려면 <c>TScrollBox</c> 를 얹는다.
+    ///   <c>Position</c> 은 0 과 <c>Range</c> 사이에 머문다.
+    /// </remarks>
+    property HorzScrollBar: TControlScrollBar read GetHorzScrollBar write SetHorzScrollBar;
+    property VertScrollBar: TControlScrollBar read GetVertScrollBar write SetVertScrollBar;
     /// <summary>MDI 자식 폼을 두른 틀. 자식으로 떠 있지 않으면 nil.</summary>
     property MdiFrame: TMdiChildFrame read FMdiFrame;
 
@@ -849,6 +871,63 @@ type
   TFormClass = class of TForm;
 
   /// <summary>
+  ///   델파이의 <c>IDesignerHook</c> — 컴포넌트가 폼 디자이너에게 말을 거는 창구의 <b>선언</b>.
+  /// </summary>
+  /// <remarks>
+  ///   옮겨 온 컴포넌트 코드(<c>var D: IDesignerHook; if D &lt;&gt; nil then D.Modified</c>)가 컴파일되게 한다.
+  ///   주의: 플랫폼의 디자이너는 이것을 <b>구현하지 않는다</b> — 플랫폼의 훅은 <c>TWinControl.Designer</c>
+  ///   (<c>Vcl.Base.Controls.TDesigner</c>, 클래스)이고 IDE 만 건다. 이 타입의 변수는 채워 주는 곳이 없어 늘 <c>nil</c> 이다.
+  /// </remarks>
+  IDesignerHook = interface(IDesignerNotify)
+    ['{1E431DA5-2BEA-4DE7-A330-CC45FD2FB1EC}']
+    function GetCustomForm: TCustomForm;
+    procedure SetCustomForm(Value: TCustomForm);
+    function GetIsControl: Boolean;
+    procedure SetIsControl(Value: Boolean);
+    function IsDesignMsg(Sender: TControl; var Message: TMessage): Boolean;
+    procedure PaintGrid;
+    procedure PaintMenu;
+    procedure UpdateCaption(AVisible: Boolean; AUpdateFrame: Boolean);
+    procedure ValidateRename(AComponent: TComponent; const CurName, NewName: string);
+    procedure UpdateDesigner;
+    function UniqueName(const BaseName: string): string;
+    function GetRoot: TComponent;
+    function DesignPPI(AControl: TWinControl): Integer;
+    property IsControl: Boolean read GetIsControl write SetIsControl;
+    property Form: TCustomForm read GetCustomForm write SetCustomForm;
+  end;
+
+  /// <summary>
+  ///   <c>Screen</c> 의 폼 목록을 델파이 타입으로 준다 — 이 유닛을 쓰는 코드에서
+  ///   <c>Screen.Forms[I]</c>·<c>Screen.ActiveForm</c> 은 <c>TForm</c>, <c>Screen.CustomForms[I]</c>·
+  ///   <c>Screen.ActiveCustomForm</c> 은 <c>TCustomForm</c> 이다.
+  /// </summary>
+  /// <remarks>
+  ///   주의: <b>목록도 그 타입의 폼만이다</b>(델파이와 같다) — <c>Forms</c>·<c>FormCount</c> 에는 <c>TForm</c> 만
+  ///   (<c>TDialog</c>·<c>TFramelessForm</c> 은 없다), <c>CustomForms</c>·<c>CustomFormCount</c> 에는 <c>TCustomForm</c> 만
+  ///   (<c>TWinForm</c> 을 바로 물려받은 창은 없다) 들어 있다. 활성 폼이 그 타입이 아니면 <c>ActiveForm</c>·
+  ///   <c>ActiveCustomForm</c> 은 <c>nil</c> 이다.
+  ///   클래스를 가리지 않고 모든 폼을 보려면 <c>Screen.WinForms</c>·<c>WinFormCount</c>·<c>ActiveWinForm</c> 을 쓴다.
+  ///   주의: 델파이와 달리 <c>Application</c> 이 소유한 폼만 목록에 있다(<c>Vcl.WinForms.TScreen</c> 의 사양).
+  /// </remarks>
+  TScreenHelper = class helper for TScreen
+  private
+    function  GetDelphiFormCount: Integer;
+    function  GetDelphiForm(AIndex: Integer): TForm;
+    function  GetDelphiCustomFormCount: Integer;
+    function  GetDelphiCustomForm(AIndex: Integer): TCustomForm;
+    function  GetDelphiActiveForm: TForm;
+    function  GetDelphiActiveCustomForm: TCustomForm;
+  public
+    property FormCount: Integer read GetDelphiFormCount;
+    property Forms[AIndex: Integer]: TForm read GetDelphiForm;
+    property CustomFormCount: Integer read GetDelphiCustomFormCount;
+    property CustomForms[AIndex: Integer]: TCustomForm read GetDelphiCustomForm;
+    property ActiveForm: TForm read GetDelphiActiveForm;
+    property ActiveCustomForm: TCustomForm read GetDelphiActiveCustomForm;
+  end;
+
+  /// <summary>
   ///   OS 표준 캡션바를 쓰는 모달 다이얼로그. 리사이즈 없음, 모달 z-order를 처리합니다.
   /// </summary>
   /// <remarks>
@@ -1033,7 +1112,7 @@ function DefaultActiveHostWindow: TCustomWinForm;
 /// <remarks>
 ///   차례: 활성 모달 창(그 위에서 연 물음은 그 모달이 주인이다) → <see cref="ActiveHostWindow"/> → <c>Application.MainForm</c>.
 ///   주의: <b>동작이 바뀐 자리다</b> — 창을 여럿 띄우는 앱에서 대화상자가 메인 폼이 아니라 <b>사용자가 일하던 창과 그
-///   모니터</b> 위에 뜬다. 종전대로(<c>Screen.ActiveForm</c> → 메인 폼) 두려면 <see cref="DialogOwnerFollowsActiveHost"/> 를 끈다.
+///   모니터</b> 위에 뜬다. 종전대로(<c>Screen.ActiveWinForm</c> → 메인 폼) 두려면 <see cref="DialogOwnerFollowsActiveHost"/> 를 끈다.
 /// </remarks>
 function DialogOwner(AExclude: TCustomWinForm = nil): TCustomWinForm;
 
@@ -1056,7 +1135,7 @@ var
   ActiveHostWindow: TActiveHostWindowFunc = DefaultActiveHostWindow;
   /// <summary>
   ///   True(기본)면 주인 없는 대화상자가 <see cref="DialogOwner"/> 의 호스트 창을 따른다. False 면 종전대로
-  ///   <c>Screen.ActiveForm</c> → <c>Application.MainForm</c> 이다.
+  ///   <c>Screen.ActiveWinForm</c> → <c>Application.MainForm</c> 이다.
   /// </summary>
   /// <remarks>주의: 대화상자가 활성 창·그 모니터 위에 뜨는 것이 기본이다 — 늘 메인 폼 위에 떠야 하는 앱만 끈다.</remarks>
   DialogOwnerFollowsActiveHost: Boolean = True;
@@ -1285,7 +1364,7 @@ end;
 
 function DefaultActiveHostWindow: TCustomWinForm;
 begin
-  var LForm := Screen.ActiveCustomForm;
+  var LForm := Screen.ActiveWinForm;
   if Assigned(LForm) then
   begin
     LForm := Vcl.WinForms.GetParentForm(LForm, True);
@@ -1299,6 +1378,75 @@ begin
 
   Result := Application.MainForm;
 end;
+
+{$REGION 'TScreenHelper'}
+{ Application 이 소유한 폼 가운데 AClass 인 것의 AIndex 번째. AIndex 가 -1 이면 세기만 한다(ACount). }
+function ScreenFormOfClass(AClass: TCustomWinFormClass; AIndex: Integer; out ACount: Integer): TCustomWinForm;
+begin
+  Result := nil;
+  ACount := 0;
+  if not Assigned(Application) then
+  begin
+    Exit;
+  end;
+
+  for var I := 0 to Application.ComponentCount - 1 do
+  begin
+    var LComponent := Application.Components[I];
+    if LComponent is AClass then
+    begin
+      if ACount = AIndex then
+      begin
+        Exit(TCustomWinForm(LComponent));
+      end;
+
+      Inc(ACount);
+    end;
+  end;
+end;
+
+function TScreenHelper.GetDelphiFormCount: Integer;
+begin
+  ScreenFormOfClass(TForm, -1, Result);
+end;
+
+function TScreenHelper.GetDelphiForm(AIndex: Integer): TForm;
+begin
+  var LCount: Integer;
+  Result := TForm(ScreenFormOfClass(TForm, AIndex, LCount));
+  if (AIndex < 0) or not Assigned(Result) then
+  begin
+    raise EListError.CreateFmt('Form index %d out of bounds', [AIndex]);
+  end;
+end;
+
+function TScreenHelper.GetDelphiCustomFormCount: Integer;
+begin
+  ScreenFormOfClass(TCustomForm, -1, Result);
+end;
+
+function TScreenHelper.GetDelphiCustomForm(AIndex: Integer): TCustomForm;
+begin
+  var LCount: Integer;
+  Result := TCustomForm(ScreenFormOfClass(TCustomForm, AIndex, LCount));
+  if (AIndex < 0) or not Assigned(Result) then
+  begin
+    raise EListError.CreateFmt('Form index %d out of bounds', [AIndex]);
+  end;
+end;
+
+function TScreenHelper.GetDelphiActiveForm: TForm;
+begin
+  var LActive := ActiveWinForm;
+  Result := if LActive is TForm then TForm(LActive) else nil;
+end;
+
+function TScreenHelper.GetDelphiActiveCustomForm: TCustomForm;
+begin
+  var LActive := ActiveWinForm;
+  Result := if LActive is TCustomForm then TCustomForm(LActive) else nil;
+end;
+{$ENDREGION}
 
 function GetParentForm(AControl: TWinControl; ATopForm: Boolean): TCustomForm;
 begin
@@ -1317,9 +1465,9 @@ function DialogOwner(AExclude: TCustomWinForm): TCustomWinForm;
 begin
   if not DialogOwnerFollowsActiveHost then
   begin
-    if Assigned(Screen.ActiveForm) and (Screen.ActiveForm <> AExclude) then
+    if Assigned(Screen.ActiveWinForm) and (Screen.ActiveWinForm <> AExclude) then
     begin
-      Exit(Screen.ActiveForm);
+      Exit(Screen.ActiveWinForm);
     end;
 
     Exit(Application.MainForm);
@@ -1327,7 +1475,7 @@ begin
 
   // 주의: 모달 위에서 연 물음은 그 모달이 주인이다 — 호스트 창을 주인으로 삼으면 모달 뒤로 숨어, 입력은 막혔는데
   //   물음이 안 보인다.
-  var LActive := Screen.ActiveCustomForm;
+  var LActive := Screen.ActiveWinForm;
   if Assigned(LActive) and (LActive <> AExclude) and (fsModal in LActive.FormState) then
   begin
     Exit(LActive);
@@ -1677,6 +1825,38 @@ begin
   FreeAndNil(FCommands);
   FreeAndNil(FValidator);
   FreeAndNil(FScopeSheet);
+  FreeAndNil(FHorzScrollBar);
+  FreeAndNil(FVertScrollBar);
+end;
+
+function TCustomForm.GetHorzScrollBar: TControlScrollBar;
+begin
+  if not Assigned(FHorzScrollBar) then
+  begin
+    FHorzScrollBar := TControlScrollBar.Create(nil, False);
+  end;
+
+  Result := FHorzScrollBar;
+end;
+
+function TCustomForm.GetVertScrollBar: TControlScrollBar;
+begin
+  if not Assigned(FVertScrollBar) then
+  begin
+    FVertScrollBar := TControlScrollBar.Create(nil, True);
+  end;
+
+  Result := FVertScrollBar;
+end;
+
+procedure TCustomForm.SetHorzScrollBar(AValue: TControlScrollBar);
+begin
+  GetHorzScrollBar.Assign(AValue);
+end;
+
+procedure TCustomForm.SetVertScrollBar(AValue: TControlScrollBar);
+begin
+  GetVertScrollBar.Assign(AValue);
 end;
 
 function TCustomForm.AddControl<T>(const AName, AText: string;

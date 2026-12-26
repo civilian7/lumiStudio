@@ -1,4 +1,4 @@
-win32gen: 83 units, 23945 types, 16316 functions, 52279 constants, metadata 71.0.45-preview
+win32gen: 83 units, 23945 types, 16315 functions, 52285 constants, metadata 71.0.45-preview
 renamed type ACMDRIVERDETAILSW -> ACMDRIVERDETAILSW_ (a constant or function has the same name)
 renamed type ACMFORMATTAGDETAILSW -> ACMFORMATTAGDETAILSW_ (a constant or function has the same name)
 renamed type ACMFORMATCHOOSEW -> ACMFORMATCHOOSEW_ (a constant or function has the same name)
@@ -16,6 +16,7 @@ renamed type OLEUICHANGEICONW -> OLEUICHANGEICONW_ (a constant or function has t
 renamed type OLEUICONVERTW -> OLEUICONVERTW_ (a constant or function has the same name)
 renamed type OLEUIBUSYW -> OLEUIBUSYW_ (a constant or function has the same name)
 renamed type OLEUICHANGESOURCEW -> OLEUICHANGESOURCEW_ (a constant or function has the same name)
+renamed type URLIS -> URLIS_ (a function of another unit has the same name)
 renamed type SOCKET -> SOCKET_ (a constant or function has the same name)
 renamed type CONSOLECONTROL -> CONSOLECONTROL_ (a constant or function has the same name)
 renamed type CHOOSECOLORW -> CHOOSECOLORW_ (a constant or function has the same name)
@@ -29,6 +30,7 @@ renamed type CONSOLEENDTASK -> CONSOLEENDTASK_ (a constant or function has the s
 renamed type CONSOLESETFOREGROUND -> CONSOLESETFOREGROUND_ (a constant or function has the same name)
 renamed type ABORTPATH -> ABORTPATH_ (a constant or function has the same name)
 renamed type VK_F -> VK_F_ (a constant or function has the same name)
+renamed type SYMADDSOURCESTREAM -> SYMADDSOURCESTREAM_ (a function of another unit has the same name)
 renamed type tcp_keepalive -> tcp_keepalive_ (a constant or function has the same name)
 renamed type WSASENDMSG -> WSASENDMSG_ (a constant or function has the same name)
 renamed enum member UCOL_EQUAL -> UCOL_EQUAL_ (a function has the same name)
@@ -55,7 +57,12 @@ constant not representable: PKEY_AudioEndpointLogo_IconEffects (PROPERTYKEY)
 constant not representable: PKEY_AudioEndpointLogo_IconPath (PROPERTYKEY)
 constant not representable: PKEY_AudioEndpointSettings_MenuText (PROPERTYKEY)
 constant not representable: PKEY_AudioEndpointSettings_LaunchContract (PROPERTYKEY)
+renamed constant ABORTDOC -> ABORTDOC_ (a function of another unit has the same name)
+renamed constant SETABORTPROC -> SETABORTPROC_ (a function of another unit has the same name)
+renamed constant STARTDOC -> STARTDOC_ (a function of another unit has the same name)
+renamed constant ENDDOC -> ENDDOC_ (a function of another unit has the same name)
 renamed constant SETMITERLIMIT -> SETMITERLIMIT_ (a function has the same name)
+renamed constant EXTTEXTOUT -> EXTTEXTOUT_ (a function of another unit has the same name)
 renamed constant STRETCHBLT -> STRETCHBLT_ (a function has the same name)
 constant not representable: SECURITY_NULL_SID_AUTHORITY (SID_IDENTIFIER_AUTHORITY)
 constant not representable: SECURITY_WORLD_SID_AUTHORITY (SID_IDENTIFIER_AUTHORITY)
@@ -72,6 +79,7 @@ constant not representable: SECURITY_PROCESS_TRUST_AUTHORITY (SID_IDENTIFIER_AUT
 constant not representable: CONDITION_VARIABLE_INIT (CONDITION_VARIABLE)
 constant not representable: SRWLOCK_INIT (SRWLOCK)
 constant not representable: INIT_ONCE_STATIC_INIT (INIT_ONCE)
+renamed constant MOUSE_EVENT -> MOUSE_EVENT_ (a function of another unit has the same name)
 varargs skipped: utrace_format
 varargs skipped: u_formatMessage
 varargs skipped: u_parseMessage
@@ -103,13 +111,5 @@ delphi: SOUNDSENTRY not made (declared already)
 delphi: TSTATSTG not made (declared already)
 delphi: TShell not made (declared already)
 delphi: TTOOLBARITEM not made (declared already)
-delphi: EndDoc declared again (a constant of that name hides it)
-delphi: AbortDoc declared again (a constant of that name hides it)
-delphi: SetAbortProc declared again (a constant of that name hides it)
-delphi: mouse_event declared again (a constant of that name hides it)
-delphi: SymAddSourceStream hides another unit's constant or type
-delphi: ExtTextOut hides another unit's constant or type
-delphi: UrlIs hides another unit's constant or type
-delphi: StartDoc hides another unit's constant or type
-delphi: 13773 type names, 9786 functions, 757 not made
+delphi: 13773 type names, 9785 functions, 757 not made
 shared types (Win32.Core.Shell): Win32.Data.Xml.MsXml, Win32.Graphics.DirectComposition, Win32.NetworkManagement.IpHelper, Win32.Networking.WinSock, Win32.Storage.FileSystem, Win32.System.Com, Win32.System.Com.StructuredStorage, Win32.System.Console, Win32.System.Diagnostics.Debug, Win32.System.Kernel, Win32.System.Ole, Win32.System.Search, Win32.System.SystemInformation, Win32.System.SystemServices, Win32.System.Threading, Win32.System.Variant, Win32.UI.Controls, Win32.UI.Controls.Dialogs, Win32.UI.Input.Pointer, Win32.UI.Shell, Win32.UI.Shell.Common, Win32.UI.Shell.PropertiesSystem, Win32.UI.WindowsAndMessaging

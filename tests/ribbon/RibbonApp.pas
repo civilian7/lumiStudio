@@ -8,7 +8,7 @@ program RibbonApp;
 {$APPTYPE GUI}
 
 uses
-  SysUtils, Classes, Types, UITypes, Vcl.Base.Forms, Vcl.Forms, Vcl.Controls, Vcl.Themes, Vcl.UIAProvider, Vcl.Ribbon, Vcl.Ribbon.Theme;
+  SysUtils, Classes, Types, UITypes, Winapi.Windows, Winapi.Messages, Vcl.Base.Forms, Vcl.Forms, Vcl.Controls, Vcl.Themes, Vcl.UIAProvider, Vcl.Ribbon, Vcl.Ribbon.Theme;
 
 type
   TClicks = class
@@ -64,6 +64,17 @@ begin
   Result := '';
   for var I := 0 to ATab.Groups.Count - 1 do
     Result := Result + (if Shown(ATab.Groups[I]) then IntToStr(Ord(ATab.Groups[I].Items[0].EffectiveSize)) else 'c');
+end;
+
+procedure DoubleClick(AForm: TForm; const APoint: TPoint);
+begin
+  var Place := MakeLParam(Round(APoint.X * AForm.Scale), Round(APoint.Y * AForm.Scale));
+  SendMessage(AForm.Handle, WM_MOUSEMOVE, 0, Place);
+  SendMessage(AForm.Handle, WM_LBUTTONDOWN, MK_LBUTTON, Place);
+  SendMessage(AForm.Handle, WM_LBUTTONUP, 0, Place);
+  SendMessage(AForm.Handle, WM_LBUTTONDBLCLK, MK_LBUTTON, Place);
+  SendMessage(AForm.Handle, WM_LBUTTONUP, 0, Place);
+  Application.ProcessMessages;
 end;
 
 procedure Lay(AForm: TForm; ARibbon: TRibbon; AWidth: Integer);
@@ -193,6 +204,38 @@ begin
         Ribbon.ProcessKeyTip('B');
         Check('keytips: QB runs the launcher', Clicks.LastLauncher = Second, '');
         Ribbon.EndKeyTips;
+
+        { 7a. a minimized ribbon has no room under its tabs: their keytips are on the form's overlay while they show }
+        Ribbon.Minimized := True;
+        Ribbon.BeginKeyTips;
+        Lay(Form, Ribbon, 1200);
+        Lay(Form, Ribbon, 1200);
+        Check('keytips: minimized, over the form', (Form.OverlayCount = 1) and
+          (Form.OverlayItem(0).Height > Ribbon.Height), IntToStr(Form.OverlayCount));
+        Ribbon.EndKeyTips;
+        Lay(Form, Ribbon, 1200);
+        Lay(Form, Ribbon, 1200);
+        Check('keytips: minimized, gone after', Form.OverlayCount = 0, IntToStr(Form.OverlayCount));
+        Ribbon.Minimized := False;
+        Lay(Form, Ribbon, 1200);
+
+        { 7b. a double click on a tab, as the window gets it: minimizes, and opens again though the first press of
+              the second one has already opened the ribbon for a moment }
+        var Tab := Point(0, 0);
+        for var Element in Ribbon.UIAElements do
+        begin
+          if Element.Name = 'Home' then
+          begin
+            Tab := Form.ScreenToClient(Element.Bounds.CenterPoint);
+            Break;
+          end;
+        end;
+        DoubleClick(Form, Tab);
+        Check('double click on a tab: minimized', Ribbon.Minimized, '');
+        DoubleClick(Form, Tab);
+        Lay(Form, Ribbon, 1200);
+        Check('double click on a tab: open again', not Ribbon.Minimized and (Ribbon.Align = alTop), '');
+        Ribbon.Minimized := False;
 
         { 8. quick access }
         var Quick := Ribbon.AddToQuickAccess(First.Items[0]);

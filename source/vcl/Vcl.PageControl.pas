@@ -7525,9 +7525,9 @@ begin
         var LCX := LToolX + Sc(BTN_DIAM) div 2;
         var LIconUnmirror := PushUnmirror(LD, LCX, LCX);
         if LIcon <> nil then
-          SvgIcons.Draw(LItem.IconText, LD,
+          SvgIcons.DrawState(LItem.IconText, LD,
             LCX - LToolIconSize div 2, LToolY - LToolIconSize div 2,
-            LToolIconSize, LColor)
+            LToolIconSize, LColor, LItem.Enabled)
         else
           LD.DrawText(LItem.IconText, LCX - Sc(4), LToolY - Sc(8), LColor);
 
@@ -7551,9 +7551,9 @@ begin
         var LCX := LToolX + Sc(BTN_DIAM) div 2;
         var LIconUnmirror := PushUnmirror(LD, LCX, LCX);
         if LIcon <> nil then
-          SvgIcons.Draw(LItem.IconText, LD,
+          SvgIcons.DrawState(LItem.IconText, LD,
             LCX - LToolIconSize div 2, LToolY - LToolIconSize div 2,
-            LToolIconSize, LColor)
+            LToolIconSize, LColor, LItem.Enabled)
         else
           LD.DrawText(LItem.IconText, LCX - Sc(4), LToolY - Sc(8), LColor);
 

@@ -303,7 +303,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
-for project in ['ai', 'net/adopt', 'net/bodybegin', 'net/pipe', 'net/params', 'net/phonelink', 'system/objectjson', 'sheet', 'rtl/logrelay', 'db/jsondataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
+for project in ['ai', 'net/adopt', 'net/bodybegin', 'net/pipe', 'net/params', 'net/phonelink', 'system/objectjson', 'sheet', 'rtl/logrelay', 'db/jsondataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/currency', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
                 'vcl/cssbridge', 'vcl/hint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/pdfprint', 'vcl/mdi', 'vcl/htmltext', 'vcl/aichat',
                 'vcl/photos', 'vcl/imagebox', 'vcl/wizard', 'vcl/about', 'vcl/edits', 'vcl/drag', 'chart/base', 'chart/render',
                 'report/screen']:
@@ -358,7 +358,7 @@ ribbon_report.unlink(missing_ok=True)
 run = subprocess.run([str(TEST_OUT / 'ribbon' / 'RibbonApp.exe'), str(ribbon_report)],
                      capture_output=True, timeout=60, creationflags=FLAGS)
 lines = ribbon_report.read_text(encoding='utf-8').splitlines() if ribbon_report.exists() else []
-check(len(lines) == 35 and all(line.startswith('ok') for line in lines), 'ribbon: shrinking, keytips, quick access, colors',
+check(len(lines) == 39 and all(line.startswith('ok') for line in lines), 'ribbon: shrinking, keytips, quick access, colors',
       '; '.join(line for line in lines if not line.startswith('ok')) or str(run.returncode))
 # 2e''''-. the form manager: a business package (.fpl) opened by name, unloaded when its last form is gone, with a
 #            hook before it is loaded (version control point)

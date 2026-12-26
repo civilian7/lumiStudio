@@ -25,7 +25,8 @@ uses
   Vcl.Grid,
   Data.Sheet.Types,
   Data.Sheet.Formulas,
-  Data.Sheet.Book;
+  Data.Sheet.Book,
+  Data.Sheet.Search;
 {$ENDREGION}
 
 type
@@ -222,6 +223,7 @@ type
     procedure ClearSelected;
     procedure StyleSelected(const AChange: TStyleChange);
     procedure BorderSelected(APlace: TBorderPlace; ABorder: TSheetBorderStyle = slThin);
+    procedure EdgeSelected(AEdge: TSheetEdge; const ALine: TSheetBorder);
     procedure ToggleMerge(ACenters: Boolean = True);
     procedure InsertRowsHere;
     procedure InsertColsHere;
@@ -237,8 +239,16 @@ type
     procedure FreezeHere;
     procedure UndoLast;
     procedure RedoLast;
-    { the next cell that shows AText; False when there is none }
-    function FindNext(const AText: string; AIsBack: Boolean = False): Boolean;
+    { makes it the active cell; the selection stays when the cell is in it }
+    procedure ActivateCell(ASheet: TSheet; ARow, ACol: Integer);
+    { the selection when it is more than a cell, else nil }
+    function SearchedAreas: TArray<TSheetArea>;
+    { the next cell with what is searched becomes the active one; False when there is none }
+    function FindNext(const ASearch: TSheetSearch; AIsBack: Boolean = False): Boolean;
+    { the active cell, when it has what is searched }
+    function ReplaceHere(const ASearch: TSheetSearch): Boolean;
+    { how many cells }
+    function ReplaceAll(const ASearch: TSheetSearch): Integer;
 
     { ---- editing ---- }
     procedure StartEdit(AIsInBar: Boolean = False);
@@ -274,6 +284,10 @@ type
 { $RRGGBB as a TColor; ANone for NoColor }
 function ColorOfSheet(AColor: Integer; ANone: TColor): TColor;
 function SheetColorOf(AColor: TColor): Integer;
+{ how many times as thick as a thin one }
+function SheetLineWidth(AStyle: TSheetBorderStyle): Integer;
+{ ALine is as thick as the border; it runs along its longer side }
+procedure DrawSheetLine(ACanvas: TD2DCanvas; const ALine: TRect; AStyle: TSheetBorderStyle; AColor: TColor; AThick: Integer);
 
 implementation
 
@@ -314,6 +328,50 @@ begin
     Exit(NoColor);
   var Shown := ColorToRGB(AColor);
   Result := ((Shown and $FF) shl 16) or (Shown and $FF00) or ((Shown shr 16) and $FF);
+end;
+
+function SheetLineWidth(AStyle: TSheetBorderStyle): Integer;
+begin
+  case AStyle of
+    slMedium: Result := 2;
+    slThick, slDouble: Result := 3;
+  else
+    Result := 1;
+  end;
+end;
+
+procedure DrawSheetLine(ACanvas: TD2DCanvas; const ALine: TRect; AStyle: TSheetBorderStyle; AColor: TColor; AThick: Integer);
+begin
+  var IsUpright := ALine.Height > ALine.Width;
+  case AStyle of
+    slNone: ;
+    slDashed, slDotted, slHair:
+      begin
+        var Dash := AThick * (if AStyle = slDashed then 3 else 1);
+        var Gap := AThick * (if AStyle = slDotted then 2 else 1);
+        var At := if IsUpright then ALine.Top else ALine.Left;
+        var Last := if IsUpright then ALine.Bottom else ALine.Right;
+        while At < Last do
+        begin
+          var Next := Min(Last, At + Dash);
+          ACanvas.FillRect(if IsUpright then Rect(ALine.Left, At, ALine.Right, Next) else Rect(At, ALine.Top, Next, ALine.Bottom), AColor);
+          At := Next + Gap;
+        end;
+      end;
+    slDouble:
+      if IsUpright then
+      begin
+        ACanvas.FillRect(Rect(ALine.Left, ALine.Top, ALine.Left + AThick, ALine.Bottom), AColor);
+        ACanvas.FillRect(Rect(ALine.Right - AThick, ALine.Top, ALine.Right, ALine.Bottom), AColor);
+      end
+      else
+      begin
+        ACanvas.FillRect(Rect(ALine.Left, ALine.Top, ALine.Right, ALine.Top + AThick), AColor);
+        ACanvas.FillRect(Rect(ALine.Left, ALine.Bottom - AThick, ALine.Right, ALine.Bottom), AColor);
+      end;
+  else
+    ACanvas.FillRect(ALine, AColor);
+  end;
 end;
 
 { ---- TSheetInput ---- }
@@ -922,7 +980,7 @@ begin
       Continue;
     var Color := ColorOfSheet(Border.Color, Colors.FontColor);
     var Thick := Max(1, Scaled(1));
-    var Widths := Thick * (if Border.Style = slMedium then 2 else (if Border.Style in [slThick, slDouble] then 3 else 1));
+    var Widths := Thick * SheetLineWidth(Border.Style);
     var Before := (Widths - 1) div 2;
     var Line: TRect;
     case Side of
@@ -932,35 +990,7 @@ begin
     else
       Line := Rect(Bounds.Left, Bounds.Bottom - Before, Bounds.Right + 1, Bounds.Bottom - Before + Widths);
     end;
-    var IsUpright := Side in [sdLeft, sdRight];
-    case Border.Style of
-      slDashed, slDotted, slHair:
-        begin
-          var Dash := Thick * (if Border.Style = slDashed then 3 else 1);
-          var Gap := Thick * (if Border.Style = slHair then 1 else (if Border.Style = slDotted then 2 else 1));
-          var At := if IsUpright then Line.Top else Line.Left;
-          var Last := if IsUpright then Line.Bottom else Line.Right;
-          while At < Last do
-          begin
-            var Next := Min(Last, At + Dash);
-            D2D.FillRect(if IsUpright then Rect(Line.Left, At, Line.Right, Next) else Rect(At, Line.Top, Next, Line.Bottom), Color);
-            At := Next + Gap;
-          end;
-        end;
-      slDouble:
-        if IsUpright then
-        begin
-          D2D.FillRect(Rect(Line.Left, Line.Top, Line.Left + Thick, Line.Bottom), Color);
-          D2D.FillRect(Rect(Line.Right - Thick, Line.Top, Line.Right, Line.Bottom), Color);
-        end
-        else
-        begin
-          D2D.FillRect(Rect(Line.Left, Line.Top, Line.Right, Line.Top + Thick), Color);
-          D2D.FillRect(Rect(Line.Left, Line.Bottom - Thick, Line.Right, Line.Bottom), Color);
-        end;
-    else
-      D2D.FillRect(Line, Color);
-    end;
+    DrawSheetLine(D2D, Line, Border.Style, Color, Thick);
   end;
 end;
 
@@ -1742,6 +1772,18 @@ begin
     end);
 end;
 
+procedure TSheetGrid.EdgeSelected(AEdge: TSheetEdge; const ALine: TSheetBorder);
+begin
+  var Edge := AEdge;
+  var Line := ALine;
+  Attempt(
+    procedure
+    begin
+      for var Area in FAreas do
+        FBook.SetEdge(FSheet, Area, Edge, Line);
+    end);
+end;
+
 procedure TSheetGrid.ToggleMerge(ACenters: Boolean);
 begin
   var IsCentered := ACenters;
@@ -2048,33 +2090,73 @@ begin
   end;
 end;
 
-function TSheetGrid.FindNext(const AText: string; AIsBack: Boolean): Boolean;
+procedure TSheetGrid.ActivateCell(ASheet: TSheet; ARow, ACol: Integer);
 begin
-  Result := False;
-  if (FSheet = nil) or (AText = '') then
-    Exit;
-  var Cols := FSheet.UsedCols;
-  var Count := Int64(FSheet.UsedRows) * Cols;
-  if Count = 0 then
-    Exit;
-  var Wanted := AnsiUpperCase(AText);
-  var At := if (FActiveCol >= Cols) or (FActiveRow >= FSheet.UsedRows) then (if AIsBack then Int64(0) else Count - 1)
-    else Int64(FActiveRow) * Cols + FActiveCol;
-  var Step := if AIsBack then -1 else 1;
-  for var I := 1 to Count do
-  begin
-    At := (At + Step + Count) mod Count;
-    var Row := Integer(At div Cols);
-    var Col := Integer(At mod Cols);
-    if FSheet.CellAt(Row, Col) = nil then
-      Continue;
-    if (Pos(Wanted, AnsiUpperCase(FBook.EditText(FSheet, Row, Col))) > 0) or
-      (Pos(Wanted, AnsiUpperCase(FSheet.ShownText(Row, Col))) > 0) then
+  if ASheet <> FSheet then
+    ShowSheet(ASheet);
+  if SearchedAreas <> nil then
+    for var I := High(FAreas) downto 0 do
+      if FAreas[I].Contains(ARow, ACol) then
+      begin
+        FActiveRow := ARow;
+        FActiveCol := ACol;
+        NeedLines(ARow, ACol);
+        Selected;
+        ShowCell(ARow, ACol);
+        Exit;
+      end;
+  StepTo(ARow, ACol, False);
+end;
+
+function TSheetGrid.SearchedAreas: TArray<TSheetArea>;
+begin
+  Result := nil;
+  if (Length(FAreas) > 1) or (FSheet.MergeAt(FActiveRow, FActiveCol).Address <> FAreas[0].Address) then
+    Result := Copy(FAreas);
+end;
+
+function TSheetGrid.FindNext(const ASearch: TSheetSearch; AIsBack: Boolean): Boolean;
+begin
+  if (FSheet = nil) or not EndEdit(True) then
+    Exit(False);
+  var From: TSheetHit;
+  From.Sheet := FSheet;
+  From.Row := FActiveRow;
+  From.Col := FActiveCol;
+  var Hit: TSheetHit;
+  Result := FindNextHit(FBook, ASearch, From, AIsBack, Hit);
+  if Result then
+    ActivateCell(Hit.Sheet, Hit.Row, Hit.Col);
+end;
+
+function TSheetGrid.ReplaceHere(const ASearch: TSheetSearch): Boolean;
+begin
+  if (FSheet = nil) or not EndEdit(True) then
+    Exit(False);
+  var Search := ASearch;
+  var IsDone := False;
+  Attempt(
+    procedure
     begin
-      StepTo(Row, Col, False);
-      Exit(True);
-    end;
-  end;
+      var Hit: TSheetHit;
+      Hit.Sheet := FSheet;
+      Hit.Row := FActiveRow;
+      Hit.Col := FActiveCol;
+      IsDone := ReplaceInCell(FBook, Search, Hit);
+    end);
+  Result := IsDone;
+end;
+
+function TSheetGrid.ReplaceAll(const ASearch: TSheetSearch): Integer;
+begin
+  Result := 0;
+  if (FSheet = nil) or FIsReadOnly or not EndEdit(True) then
+    Exit;
+  ForgetClip;
+  var Problem: string;
+  Result := ReplaceAllHits(FBook, ASearch, FSheet, Problem);
+  if (Problem <> '') and Assigned(FOnProblem) then
+    FOnProblem(Self, Problem);
 end;
 
 { ---- the mouse ---- }

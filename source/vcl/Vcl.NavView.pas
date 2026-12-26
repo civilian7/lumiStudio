@@ -1779,11 +1779,11 @@ begin
         var LSubIcon := ItemIcon(FImages, LSub.ImageIndex, LSub.IconName);
         if Assigned(LSubIcon) then
         begin
-          LSubIcon.Draw(D2D, LX, LY + (LRowH - LIconSize) div 2, LIconSize, LFg);
+          LSubIcon.DrawState(D2D, LX, LY + (LRowH - LIconSize) div 2, LIconSize, LFg, LSub.Enabled);
         end
         else
         begin
-          SvgIcons.Draw(LSub.IconName, D2D, LX, LY + (LRowH - LIconSize) div 2, LIconSize, LFg);
+          SvgIcons.DrawState(LSub.IconName, D2D, LX, LY + (LRowH - LIconSize) div 2, LIconSize, LFg, LSub.Enabled);
         end;
         Inc(LX, LIconSize + LIconGap);
       end;

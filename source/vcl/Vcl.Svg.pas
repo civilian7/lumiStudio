@@ -330,6 +330,14 @@ const
   /// </remarks>
   SVG_ICON_STROKE = 1.25;
 
+  /// <summary>비활성일 때 <b>제 색으로 그리는 아이콘</b>(풀 SVG)에 곱하는 불투명도.</summary>
+  /// <remarks>
+  ///   단색 아이콘은 호출자가 비활성 색을 넘겨 흐려지지만, 풀 SVG 는 제 색이라 그 길이 없다 — 그래서 통째로 옅게 그린다.
+  ///   주의: <b>호출자마다 숫자를 박지 말 것</b> — <see cref="TSvgIcon.DrawState"/>(또는 <c>StateAlpha</c>)를 쓴다.
+  ///   메뉴의 비활성 그림·<c>TImageList</c> 의 GDI 그리기(40 %)와 같은 값이다.
+  /// </remarks>
+  SVG_DISABLED_ALPHA = 0.4;
+
 type
   /// <summary>
   ///   단일 SVG 아이콘. 경로 데이터를 캔버스가 직접 그리고, 완전한 SVG 는 Direct2D 로 그립니다(RenderSvgToBuffer).
@@ -344,9 +352,14 @@ type
     FPathData: string;
     FStrokeWidth: Single;
     FSvgXml: string;
+    { 풀 SVG 의 루트 <svg 바로 뒤(1부터) — currentColor 를 정할 color 속성을 끼울 자리. 0: AColor 를 따르지 않는다
+      (currentColor 가 없거나, 루트가 제 color 를 정했다). }
+    FColorAt: Integer;
     FViewBoxH: Single;
     FViewBoxW: Single;
 
+    function  GetFollowsColor: Boolean;
+    function  GetIsColored: Boolean;
     function  PathGeometry: ID2D1PathGeometry;
     procedure TrimBufferCache;
     function  RenderPathBuffer(ASize: Integer; AColor: TColor; out ABuffer: TArray<Cardinal>): Boolean;
@@ -356,7 +369,9 @@ type
     procedure SetViewBoxW(const AValue: Single);
   public
     constructor Create(const APathData: string; AViewBoxW: Single = 24; AViewBoxH: Single = 24; AStrokeWidth: Single = 0);
-    /// <summary>풀 SVG XML 로 아이콘을 생성합니다(색 재지정 없이 원본 그대로 렌더 — 다색/파일 아이콘용).</summary>
+    /// <summary>풀 SVG XML 로 아이콘을 생성합니다(제 색 그대로 렌더 — 다색/파일 아이콘용).</summary>
+    /// <remarks>fill·stroke·stop-color 가 <c>currentColor</c> 인 곳만 <c>Draw</c> 의 AColor 로 그린다
+    ///   (<see cref="FollowsColor"/>).</remarks>
     constructor CreateFromSvg(const ASvgXml: string);
     destructor Destroy; override;
 
@@ -376,14 +391,34 @@ type
     procedure Draw(AD2D: TCanvasBase; const ARect: TRect; AColor: TColor; AAlpha: Single = 1.0); overload;
 
     /// <summary>
+    ///   활성 여부에 맞게 그립니다 — 비활성 아이콘을 그리는 <b>한 곳</b>.
+    /// </summary>
+    /// <param name="AColor">그 상태의 글자 색(활성이면 활성 색, 비활성이면 비활성 색) — 지금까지 <c>Draw</c> 에 넘기던 그대로.</param>
+    /// <param name="AEnabled">False 이고 제 색으로 그리는 아이콘(<see cref="IsColored"/>)이면
+    ///   <c>SVG_DISABLED_ALPHA</c> 를 곱해 옅게 그린다. 단색 아이콘은 AColor 가 이미 비활성 색이라 그대로다.</param>
+    procedure DrawState(AD2D: TCanvasBase; AX, AY, ASize: Integer; AColor: TColor; AEnabled: Boolean;
+      AAlpha: Single = 1.0);
+
+    /// <summary><see cref="DrawState"/> 가 쓰는 불투명도 — <c>Draw</c> 를 직접 부르는 곳(이미지 목록·제 알파가 있는 곳)이
+    ///   같은 규칙을 쓰게 한다. 활성이거나 단색 아이콘이면 AAlpha 그대로.</summary>
+    function StateAlpha(AEnabled: Boolean; AAlpha: Single = 1.0): Single;
+
+    /// <summary>
     ///   ASize×ASize ARGB8888(premul, BGRA) 버퍼로 렌더한다. D2D 캔버스 없이 썸네일/디자인타임
-    ///   미리보기에 사용. 성공 시 True(ABuffer = ASize*ASize). PathData 모드만 AColor 적용.
+    ///   미리보기에 사용. 성공 시 True(ABuffer = ASize*ASize). AColor 는 경로 아이콘 전체와, 풀 SVG 의
+    ///   <c>currentColor</c> 에 쓰인다(<see cref="FollowsColor"/>).
     /// </summary>
     function RenderBuffer(ASize: Integer; AColor: TColor; out ABuffer: TArray<Cardinal>): Boolean;
 
     /// <summary>경로 아이콘을 Direct2D 렌더 타깃에 바로 그립니다(TCanvasBase 가 아닌 캔버스: 폼 디자이너).</summary>
     procedure DrawOn(const ATarget: ID2D1RenderTarget; const ARect: D2D_RECT_F; const AColor: D2D1_COLOR_F);
 
+    /// <summary>제 색으로 그리는 아이콘(풀 SVG — <c>AddSvg</c>·파일)인가. 경로 아이콘(단색)은 False.</summary>
+    property IsColored: Boolean read GetIsColored;
+    /// <summary><c>Draw</c> 의 AColor 가 그림에 쓰이는가 — 경로 아이콘은 늘 True, 풀 SVG 는 <c>currentColor</c> 가
+    ///   있고 루트가 제 <c>color</c> 를 정하지 않았을 때.</summary>
+    /// <remarks>False 인 아이콘은 색을 바꿔 그려도 그림과 캐시가 같다(크기마다 버퍼 하나).</remarks>
+    property FollowsColor: Boolean read GetFollowsColor;
     /// <summary>경로 렌더링에 쓰는 SVG &lt;path&gt;의 d 속성값.</summary>
     property PathData: string read FPathData write SetPathData;
     /// <summary>
@@ -412,11 +447,14 @@ type
     /// <summary>Fluent 빌더(TSvgPath)로 만든 경로로 아이콘을 등록합니다(단색·재색상).</summary>
     class procedure Add(const AName: string; const APath: TSvgPath; AViewBoxW: Single = 24; AViewBoxH: Single = 24; AStrokeWidth: Single = 0); overload; static;
 
-    /// <summary>풀 SVG 문자열을 AName 으로 등록합니다 — 색을 바꾸지 않고 원본 그대로 그립니다.</summary>
+    /// <summary>풀 SVG 문자열을 AName 으로 등록합니다 — 제 색 그대로 그리고, <c>currentColor</c> 만 그릴 때의 색을 따릅니다.</summary>
     /// <param name="AName">레지스트리 이름. 이미 있으면 덮어씁니다.</param>
     /// <param name="ASvgXml">&lt;svg&gt; 문서 전체. 비어 있으면 무시합니다.</param>
     /// <remarks>주의: 브랜드 로고처럼 <b>여러 색</b>이 정해진 그림용이다. 테마 색을 따라야 하는 단색 아이콘은
-    ///   path 판 <see cref="Add"/> 를 쓴다 — 풀 SVG 는 다크 테마에서도 색이 그대로다.</remarks>
+    ///   path 판 <see cref="Add"/> 를 쓴다 — 풀 SVG 는 다크 테마에서도 색이 그대로다.
+    ///   <para>테마를 따라야 하는 윤곽선은 <c>fill</c>·<c>stroke</c>(속성이든 <c>style</c> 안이든)·<c>stop-color</c> 를
+    ///   <c>currentColor</c> 로 적는다 — 그 부분만 <c>Draw</c> 의 색으로 그려진다. SVG 규칙대로 조상 <c>g</c> 의
+    ///   <c>color</c> 가 있으면 그것이 이기고, <b>루트가 <c>color</c> 를 정하면 그 SVG 는 그릴 때의 색을 따르지 않는다</b>.</para></remarks>
     class procedure AddSvg(const AName, ASvgXml: string); static;
 
     /// <summary>.svg 파일(풀 SVG)을 AName 으로 등록합니다. 파일 없으면 무시.</summary>
@@ -430,6 +468,10 @@ type
 
     /// <summary>아이콘을 D2D 캔버스에 그립니다.</summary>
     class procedure Draw(const AName: string; AD2D: TCanvasBase; AX, AY, ASize: Integer; AColor: TColor; AAlpha: Single = 1.0); static;
+
+    /// <summary>아이콘을 활성 여부에 맞게 그립니다(<see cref="TSvgIcon.DrawState"/>) — 비활성인 색 아이콘은 옅게.</summary>
+    class procedure DrawState(const AName: string; AD2D: TCanvasBase; AX, AY, ASize: Integer; AColor: TColor;
+      AEnabled: Boolean; AAlpha: Single = 1.0); static;
 
     /// <summary>아이콘 존재 여부.</summary>
     class function Contains(const AName: string): Boolean; static;
@@ -1400,10 +1442,99 @@ begin
   FBufferCache := TDictionary<UInt64, TArray<Cardinal>>.Create;
 end;
 
+{ 풀 SVG 에서 currentColor 를 정할 color 속성을 끼울 자리 — 루트 <svg 바로 뒤(1부터). 0: 그릴 때의 색을 따르지 않는다.
+  주의: <b>글자를 색으로 바꿔 넣지 않는다</b> — 루트에 color 만 주면 Direct2D 가 SVG 규칙대로 푼다(fill·stroke·style 안·
+    stop-color, 조상 g 의 color 가 이김). 글자를 바꾸면 조상의 color 를 무시하게 된다.
+  주의: <b>루트가 제 color 를 정했으면 0</b> 이다. 그 SVG 의 currentColor 는 그 색이라 그릴 때의 색이 쓰일 곳이 없다 —
+    따른다고 하면 같은 그림이 색마다 캐시에 쌓인다. }
+function SvgColorPlace(const ASvg: string): Integer;
+
+  { 루트 태그 안에 color 가 정해졌는가 — color="…" 속성이나 style 안의 color:… (stop-color·flood-color 는 아니다) }
+  function TagSetsColor(const ATag: string): Boolean;
+  begin
+    Result := False;
+    var LAt := 1;
+    repeat
+      LAt := Pos('color', ATag, LAt);
+      if LAt = 0 then
+      begin
+        Exit;
+      end;
+
+      var LBefore: Char := ATag[LAt - 1];
+      var LAfter := LAt + Length('color');
+      while (LAfter <= Length(ATag)) and (ATag[LAfter] <= ' ') do
+      begin
+        Inc(LAfter);
+      end;
+
+      { 앞이 이름의 일부(stop-color, xcolor)면 다른 낱말이다. 속성은 '=', style 안의 선언은 ':' 가 따른다. }
+      if (LAfter <= Length(ATag)) and not CharInSet(LBefore, ['a'..'z', 'A'..'Z', '0'..'9', '-', '_']) and
+        CharInSet(ATag[LAfter], ['=', ':']) then
+      begin
+        Exit(True);
+      end;
+
+      Inc(LAt);
+    until False;
+  end;
+
+begin
+  Result := 0;
+  if Pos('currentcolor', LowerCase(ASvg)) = 0 then
+  begin
+    Exit;
+  end;
+
+  { 루트 앞의 선언·주석·DOCTYPE 을 건너뛴다. }
+  var LAt := 1;
+  var LLength := Length(ASvg);
+  while LAt <= LLength do
+  begin
+    LAt := Pos('<', ASvg, LAt);
+    if LAt = 0 then
+    begin
+      Exit;
+    end;
+
+    if Copy(ASvg, LAt, 4) = '<!--' then
+    begin
+      LAt := Pos('-->', ASvg, LAt);
+    end
+    else if (LAt < LLength) and CharInSet(ASvg[LAt + 1], ['?', '!']) then
+    begin
+      LAt := Pos('>', ASvg, LAt);
+    end
+    else
+    begin
+      Break;
+    end;
+
+    if LAt = 0 then
+    begin
+      Exit;
+    end;
+  end;
+
+  if (Copy(ASvg, LAt, 4) <> '<svg') or (LAt + 4 > LLength) or not CharInSet(ASvg[LAt + 4], [#9, #10, #13, ' ', '>', '/']) then
+  begin
+    Exit;
+  end;
+
+  var LTagEnd := Pos('>', ASvg, LAt);
+  if (LTagEnd = 0) or TagSetsColor(Copy(ASvg, LAt, LTagEnd - LAt)) then
+  begin
+    Exit;
+  end;
+
+  Result := LAt + 4;
+end;
+
 constructor TSvgIcon.CreateFromSvg(const ASvgXml: string);
 begin
   inherited Create;
   FSvgXml := ASvgXml;
+  FColorAt := SvgColorPlace(ASvgXml);
   FBufferCache := TDictionary<UInt64, TArray<Cardinal>>.Create;
 end;
 
@@ -1426,10 +1557,11 @@ begin
     Exit;
   end;
 
-  // 캐시 키: path 모드 = (크기<<32 | 색), 풀 SVG 모드 = 크기만(색 무시).
+  // 캐시 키: 색을 따르는 아이콘(path, currentColor 가 있는 풀 SVG) = (크기<<32 | 색), 그 밖의 풀 SVG = 크기만(색 무시).
   // 시스템 색(clWhite 등) 은 ColorToRGB 로 실제 RGB 변환(GetRValue 인덱스비트 추출 오류 방지).
+  { 주의: 색을 따르지 않는 풀 SVG 의 키에 색을 넣지 말 것 — 같은 그림이 색마다 쌓인다. }
   var LKey: UInt64;
-  if FSvgXml <> '' then
+  if (FSvgXml <> '') and (FColorAt = 0) then
   begin
     LKey := UInt64(ASize);
   end
@@ -1443,7 +1575,17 @@ begin
     var LSvg: AnsiString;
     if FSvgXml <> '' then
     begin
-      LSvg := UTF8Encode(FSvgXml);   // 풀 SVG — 원본 그대로 렌더(색 재지정 없음)
+      // 풀 SVG — 제 색 그대로. currentColor 가 있으면 루트에 color 를 주어 그릴 때의 색을 따르게 한다(SvgColorPlace).
+      if FColorAt > 0 then
+      begin
+        var LRgb := ColorToRGB(AColor);
+        LSvg := UTF8Encode(Copy(FSvgXml, 1, FColorAt - 1) + Format(' color="#%.2x%.2x%.2x"',
+          [GetRValue(LRgb), GetGValue(LRgb), GetBValue(LRgb)]) + Copy(FSvgXml, FColorAt, MaxInt));
+      end
+      else
+      begin
+        LSvg := UTF8Encode(FSvgXml);
+      end;
     end
     else
     begin
@@ -1497,6 +1639,16 @@ begin
   begin
     FBufferCache.Clear;
   end;
+end;
+
+function TSvgIcon.GetFollowsColor: Boolean;
+begin
+  Result := (FSvgXml = '') or (FColorAt > 0);
+end;
+
+function TSvgIcon.GetIsColored: Boolean;
+begin
+  Result := FSvgXml <> '';
 end;
 
 function TSvgIcon.PathGeometry: ID2D1PathGeometry;
@@ -1600,6 +1752,21 @@ procedure TSvgIcon.Draw(AD2D: TCanvasBase; const ARect: TRect;
   AColor: TColor; AAlpha: Single);
 begin
   Draw(AD2D, ARect.Left, ARect.Top, Min(ARect.Width, ARect.Height), AColor, AAlpha);
+end;
+
+function TSvgIcon.StateAlpha(AEnabled: Boolean; AAlpha: Single): Single;
+begin
+  Result := AAlpha;
+  if not AEnabled and IsColored then
+  begin
+    Result := AAlpha * SVG_DISABLED_ALPHA;
+  end;
+end;
+
+procedure TSvgIcon.DrawState(AD2D: TCanvasBase; AX, AY, ASize: Integer; AColor: TColor; AEnabled: Boolean;
+  AAlpha: Single);
+begin
+  Draw(AD2D, AX, AY, ASize, AColor, StateAlpha(AEnabled, AAlpha));
 end;
 
 function SvgIconOf(const ASvg: string): TSvgIcon;
@@ -1826,6 +1993,16 @@ begin
   if LIcon <> nil then
   begin
     LIcon.Draw(AD2D, AX, AY, ASize, AColor, AAlpha);
+  end;
+end;
+
+class procedure TSvgIconRegistry.DrawState(const AName: string; AD2D: TCanvasBase;
+  AX, AY, ASize: Integer; AColor: TColor; AEnabled: Boolean; AAlpha: Single);
+begin
+  var LIcon := Get(AName);
+  if LIcon <> nil then
+  begin
+    LIcon.DrawState(AD2D, AX, AY, ASize, AColor, AEnabled, AAlpha);
   end;
 end;
 

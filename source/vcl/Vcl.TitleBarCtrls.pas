@@ -1293,7 +1293,8 @@ begin
         else
           LIconColor := ADisabledFg;
 
-        LCapIcon.Draw(AD2D, LIconX, LIconY, LIconSize, LIconColor);
+        { 주의: 색 아이콘(풀 SVG)은 비활성 색을 받아도 제 색이라 선명하다 — DrawState 가 옅게 그린다. }
+        LCapIcon.DrawState(AD2D, LIconX, LIconY, LIconSize, LIconColor, LItem.FEnabled);
         Inc(LIconRight, LIconSize + AD2D.ScaledPx(4));
       end;
     end;

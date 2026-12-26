@@ -1,4 +1,4 @@
-﻿{
+{
 
     This file is part of the Free Pascal run time library.
     Copyright (c) 1999-2000 by Florian Klaempfl
@@ -4157,6 +4157,10 @@ function FindResourceHInstance(AInstance: HMODULE): HMODULE;
 
 procedure GetFormatSettings;
 procedure GetLocaleFormatSettings(LCID: Integer; var FormatSettings: TFormatSettings); platform;
+{ Delphi's: a value of a locale (GetLocaleInfo's LOCALE_ constants) as text, or its first character; Def when the
+  locale has no such value }
+function GetLocaleStr(LID, LT: Longint; const Def: string): string;
+function GetLocaleChar(LID, LT: Longint; Def: Char): Char;
 
 
 { AValue rounded to ADecimals places (negative: tens, hundreds..) on the decimal value it shows - the shortest
@@ -9886,10 +9890,14 @@ const
 {$else}
   maxdigits = 15;
 {$endif}
+  { what a Double needs to read back as the same value; Delphi gives as many
+    when asked: Format('%.17g', [1/3]) is 0.33333333333333331 }
+  maxdoubledigits = 17;
 
 Function FloatToStrFIntl(const Value; format: TFloatFormat; Precision, Digits: Integer; ValueType: TFloatValue; Const FormatSettings: TFormatSettings): String;
 Var
   P, Q: Integer;
+  PrecisionLimit: Integer;
   Negative: Boolean;
   DS: Char;
   GeneralText: ShortString;
@@ -10109,6 +10117,12 @@ Var
 
 Begin
   DS:=FormatSettings.DecimalSeparator;
+  { more digits than the default only where they are asked for, and only of
+    a Double: a Single and a Currency keep the limit they had }
+  if ValueType in [fvSingle, fvCurrency] then
+    PrecisionLimit := maxdigits
+  else
+    PrecisionLimit := maxdoubledigits;
   Case format Of
 
     ffGeneral:
@@ -10118,7 +10132,10 @@ Begin
           fvCurrency:
               If (Precision = -1) Or (Precision > 19) Then Precision := 19;
           else
-              If (Precision = -1) Or (Precision > maxdigits) Then Precision := maxdigits;
+              If Precision = -1 Then
+                Precision := maxdigits
+              Else If Precision > PrecisionLimit Then
+                Precision := PrecisionLimit;
         end;
         { First convert to scientific format, with correct precision }
         case ValueType of
@@ -10137,7 +10154,10 @@ Begin
     ffExponent:
 
       Begin
-        If (Precision = -1) Or (Precision > maxdigits) Then Precision := maxdigits;
+        If Precision = -1 Then
+          Precision := maxdigits
+        Else If Precision > PrecisionLimit Then
+          Precision := PrecisionLimit;
         case ValueType of
           fvDouble:
             Str(Double(Extended(Aligned(Value))):Precision+7, Result);
@@ -10211,7 +10231,7 @@ Begin
 
       Begin
         If Digits = -1 Then Digits := 2
-        Else If Digits > maxdigits Then Digits := maxdigits;
+        Else If Digits > PrecisionLimit Then Digits := PrecisionLimit;
         case ValueType of
           fvDouble:
             Str(Double(Extended(Aligned(Value))):0:Digits, Result);
@@ -18859,7 +18879,7 @@ end;
                               Locale Functions
 ****************************************************************************}
 
-function GetLocaleStr(LID, LT: Longint; const Def: string): AnsiString;
+function GetLocaleStr(LID, LT: Longint; const Def: string): string;
 var
   L: Integer;
   Buf: unicodestring;
@@ -18877,11 +18897,12 @@ begin
 end;
 
 
-function GetLocaleChar(LID, LT: Longint; Def: AnsiChar): AnsiChar;
+function GetLocaleChar(LID, LT: Longint; Def: Char): Char;
 var
-  Buf: array[0..3] of AnsiChar; // sdate allows 4 chars.
+  Buf: array[0..3] of WideChar; // sdate allows 4 chars.
 begin
-  if GetLocaleInfoA(LID, LT, Buf, sizeof(buf)) > 0 then
+  { the Unicode value: a separator outside the ANSI code page (a narrow no-break space) came back as '?' }
+  if GetLocaleInfoW(LID, LT, @Buf[0], Length(Buf)) > 0 then
     Result := Buf[0]
   else
     Result := Def;

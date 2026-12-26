@@ -6,7 +6,8 @@ program SheetUi;
 
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, System.Types, System.UITypes, Vcl.Controls, Vcl.WinControls, Vcl.Forms, Vcl.ExtCtrls,
-  Vcl.Sheet, Vcl.SheetGrid, Data.Sheet.Types, Data.Sheet.Book;
+  Vcl.Edit, Vcl.Buttons, Vcl.ComboBox, Vcl.CheckControls, Vcl.ListBox, Vcl.PageControl, Vcl.Samples.Spin, Vcl.Grid,
+  Vcl.Sheet, Vcl.SheetGrid, Vcl.SheetDialogs, Data.Sheet.Types, Data.Sheet.Book;
 
 type
   TDriver = class(TComponent)
@@ -14,6 +15,14 @@ type
     S: TSpreadsheet;
     Form: TForm;
     Fails: Integer;
+    Step: TProc;
+    { the controls of a class in a window, in the order they were made }
+    function Part(AParent: TWinControl; AClass: TControlClass; ANumber: Integer): TControl;
+    procedure Press(AParent: TWinControl; const ACaption: string);
+    procedure StepNow(Sender: TObject);
+    { opens a window that waits, and does AStep in it }
+    procedure InFormat(const AStep: TProc);
+    procedure CheckWindows;
     procedure Go(Sender: TObject);
     procedure Key(AKey: Word; const AShift: TShiftState = []);
     procedure Text(const AText: string);
@@ -22,6 +31,12 @@ type
     procedure Check(const AWhat, AExpected, AActual: string);
     function At(const ACell: string): string;
   end;
+
+{ the active one; Screen lists only the forms of the application }
+function TopWindow: TCustomForm;
+begin
+  Result := FindControl(GetActiveWindow) as TCustomForm;
+end;
 
 procedure Mods(const AShift: TShiftState; AIsDown: Boolean);
 begin
@@ -83,6 +98,154 @@ begin
   var Area: TSheetArea;
   TryArea(ACell, Area);
   Result := S.Book.EditText(S.Sheet, Area.Top, Area.Left) + '|' + S.Sheet.ShownText(Area.Top, Area.Left);
+end;
+
+function TDriver.Part(AParent: TWinControl; AClass: TControlClass; ANumber: Integer): TControl;
+var
+  Left: Integer;
+
+  function Look(AWhere: TWinControl): TControl;
+  begin
+    for var I := 0 to AWhere.ControlCount - 1 do
+    begin
+      var Child := AWhere.Controls[I];
+      if Child is AClass then
+      begin
+        if Left = 0 then
+          Exit(Child);
+        Dec(Left);
+      end;
+      if Child is TWinControl then
+      begin
+        Result := Look(TWinControl(Child));
+        if Result <> nil then
+          Exit;
+      end;
+    end;
+    Result := nil;
+  end;
+
+begin
+  Left := ANumber;
+  Result := Look(AParent);
+  if Result = nil then
+    raise Exception.CreateFmt('no %s %d', [AClass.ClassName, ANumber]);
+end;
+
+procedure TDriver.Press(AParent: TWinControl; const ACaption: string);
+begin
+  for var I := 0 to 99 do
+  begin
+    var Button := Part(AParent, TButton, I) as TButton;
+    if (Pos(ACaption, Button.Caption) = 1) and (Length(Button.Caption) <= Length(ACaption) + 4) then
+    begin
+      Button.Click;
+      Application.ProcessMessages;
+      Exit;
+    end;
+  end;
+end;
+
+procedure TDriver.StepNow(Sender: TObject);
+begin
+  if not (TopWindow is TSheetFormatDialog) then
+    Exit;
+  TTimer(Sender).Enabled := False;
+  try
+    Step();
+  except
+    on Problem: Exception do
+    begin
+      Check('format window', '', Problem.Message);
+      TopWindow.ModalResult := mrCancel;
+    end;
+  end;
+end;
+
+procedure TDriver.InFormat(const AStep: TProc);
+begin
+  Step := AStep;
+  var Clock := autofree TTimer.Create(nil);
+  Clock.Interval := 200;
+  Clock.OnTimer := StepNow;
+  Key(Ord('1'), [ssCtrl]);
+end;
+
+{ find and replace, and the format of cells }
+procedure TDriver.CheckWindows;
+begin
+  var G := S.Grid;
+  S.GoToPlace('A1');
+  G.SetFocus;
+  Key(Ord('H'), [ssCtrl]);
+  var Finder := TopWindow as TSheetFindDialog;
+  (Part(Finder, TEdit, 0) as TEdit).Text := '연필*';
+  (Part(Finder, TEdit, 1) as TEdit).Text := '색연필';
+  Press(Finder, '다음 찾기');
+  Check('found', 'A2', CellName(G.ActiveRow, G.ActiveCol));
+  Press(Finder, '바꾸기');
+  Check('replaced', '색연필|색연필', At('A2'));
+  (Part(Finder, TEdit, 0) as TEdit).Text := '00';
+  (Part(Finder, TEdit, 1) as TEdit).Text := '50';
+  Press(Finder, '모두 바꾸기');
+  Check('all replaced', '1550|1,550', At('C2'));
+  G.UndoLast;
+  Check('all taken back', '1500|1,500', At('C2'));
+  { only in the selection }
+  S.GoToPlace('C3:C4');
+  Press(Finder, '모두 바꾸기');
+  Check('outside of the selection', '1500|1,500', At('C2'));
+  Check('in the selection', '350|350', At('C4'));
+  G.UndoLast;
+  S.GoToPlace('A1');
+  Press(Finder, '모두 찾기');
+  Check('listed', 'True', BoolToStr((Part(Finder, TGrid, 0) as TGrid).RowCount > 2, True));
+  Finder.Close;
+  Application.ProcessMessages;
+
+  S.GoToPlace('B2:C4');
+  G.SetFocus;
+  InFormat(
+    procedure
+    begin
+      var Window := TopWindow;
+      { a number with two decimals and commas, below zero in red }
+      (Part(Window, TListBox, 0) as TListBox).SelectedIndex := 1;
+      (Part(Window, TListBox, 0) as TListBox).OnSelect(nil, 1);
+      (Part(Window, TSpinEdit, 0) as TSpinEdit).Value := 2;
+      (Part(Window, TCheckBox, 0) as TCheckBox).Checked := True;
+      (Part(Window, TCheckBox, 0) as TCheckBox).Click;
+      Check('number format', '2', FloatToStr((Part(Window, TSpinEdit, 0) as TSpinEdit).Value));
+      var Pages := Part(Window, TPageControl, 0) as TPageControl;
+      Pages.TabIndex := 1;
+      Check('alignment', '1', IntToStr(Pages.TabIndex));
+      Pages.TabIndex := 2;
+      Check('font', '2', IntToStr(Pages.TabIndex));
+      Pages.TabIndex := 3;
+      (Part(Window, TSheetLinePicker, 0) as TSheetLinePicker).Line := slDouble;
+      Press(Window, '윤곽선');
+      Check('borders', '3', IntToStr(Pages.TabIndex));
+      Pages.TabIndex := 4;
+      Check('fill', '4', IntToStr(Pages.TabIndex));
+      Press(Window, '확인');
+    end);
+  Check('formatted', '1500|1,500.00', At('C2').Trim);
+  Check('font as it was', S.Sheet.Style[1, 0].FontName, S.Sheet.Style[1, 1].FontName);
+  Check('double line', 'True', BoolToStr((S.Sheet.Style[1, 1].Borders[sdTop].Style = slDouble) and
+    (S.Sheet.Style[3, 2].Borders[sdBottom].Style = slDouble) and (S.Sheet.Style[1, 1].Borders[sdBottom].Style = slThin), True));
+  G.UndoLast;
+  Check('format taken back', '1500|1,500', At('C2'));
+  { cells that differ: opened and closed without a choice, nothing changes }
+  S.GoToPlace('A1:D5');
+  G.SetFocus;
+  var Before := S.Sheet.Style[0, 0].Key + S.Sheet.Style[1, 2].Key + S.Sheet.Style[4, 3].Key;
+  InFormat(
+    procedure
+    begin
+      Check('differing cells', '-1', IntToStr((Part(TopWindow, TListBox, 0) as TListBox).SelectedIndex));
+      Press(TopWindow, '확인');
+    end);
+  Check('left alone', Before, S.Sheet.Style[0, 0].Key + S.Sheet.Style[1, 2].Key + S.Sheet.Style[4, 3].Key);
 end;
 
 procedure TDriver.Go(Sender: TObject);
@@ -213,6 +376,7 @@ begin
     S.SaveToFile(ExtractFilePath(ParamStr(0)) + 'SheetUi.xlsx');
     S.LoadFromFile(ExtractFilePath(ParamStr(0)) + 'SheetUi.xlsx');
     Check('loaded', '=SUM(D2:D4)|27000', At('D5'));
+    CheckWindows;
   except
     on Problem: Exception do
     begin

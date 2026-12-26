@@ -326,6 +326,12 @@ type
     procedure StatusBar_PanelHintIsItsTooltip;
     procedure Parts_HintIsTheirTooltip;
     procedure Icons_HeartIsRegistered;
+    { a full SVG drew currentColor black whatever colour it was asked in, and a disabled colour icon stayed sharp
+      (2026-12-26) }
+    procedure Icons_CurrentColorFollowsTheDrawColor;
+    procedure Icons_FixedColorsKeepOneBuffer;
+    procedure Icons_DisabledColorIconIsFaint;
+    procedure Caption_DisabledColorIconIsFaint;
     { a required date or memo looked like any other field; the picker's error was a square over its round border
       (2026-12-25) }
     procedure Picker_RequiredIsAskedWhenEmpty;
@@ -1021,10 +1027,11 @@ end;
 
 procedure TPinDriver.Tick(ASender: TObject);
 begin
-  for var I := 0 to Screen.FormCount - 1 do
-    if (Screen.Forms[I] is TPinDialog) and Screen.Forms[I].Visible then
+  { CustomForms: a dialog is no TForm, and Screen.Forms holds TForms alone (Delphi's) }
+  for var I := 0 to Screen.CustomFormCount - 1 do
+    if (Screen.CustomForms[I] is TPinDialog) and Screen.CustomForms[I].Visible then
     begin
-      var Dialog := TPinDialog(Screen.Forms[I]);
+      var Dialog := TPinDialog(Screen.CustomForms[I]);
       Inc(Count);
       if Count > 330 then
       begin
@@ -6338,6 +6345,229 @@ begin
   var Heart := SvgIcons.Get('heart');
   Chk.IsTrue(Assigned(Heart), 'and found by its name');
   Chk.IsTrue(SvgIcons.Contains('star'), 'beside the star, of the same set');
+end;
+
+const
+  SVG_OPEN = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"';
+  { the left half in currentColor, the right in an orange of its own }
+  SVG_HALVES = SVG_OPEN + '><rect width="12" height="24" fill="currentColor"/>' +
+    '<rect x="12" width="12" height="24" fill="#ff8000"/></svg>';
+  { the same without currentColor: the left half a blue of its own }
+  SVG_FIXED = SVG_OPEN + '><rect width="12" height="24" fill="#0000ff"/>' +
+    '<rect x="12" width="12" height="24" fill="#ff8000"/></svg>';
+
+{ a colour as text, for a message that can be read: RRGGBB }
+function ColorText(AColor: TColor): string;
+begin
+  Result := Format('%.2x%.2x%.2x', [GetRValue(AColor), GetGValue(AColor), GetBValue(AColor)]);
+end;
+
+{ the colour at a point of an off-screen surface that ADraw drew on, over AGround }
+function DrawnColor(AWidth, AHeight: Integer; AGround: TColor; AX, AY: Integer; const ADraw: TProc<TD2DBitmapCanvas>): TColor;
+begin
+  Result := clNone;
+  var Surface := TD2DBitmapCanvas.Create(AWidth, AHeight);
+  try
+    if not Surface.BeginDraw then
+      Exit;
+    try
+      Surface.Clear(AGround);
+      ADraw(Surface);
+    finally
+      Surface.EndDraw;
+    end;
+
+    var Pixels: TArray<Cardinal>;
+    SetLength(Pixels, AWidth * AHeight);
+    if Surface.CopyPixelsTo(PByte(Pixels), AWidth * 4) then
+    begin
+      var Pixel := Pixels[AY * AWidth + AX];
+      Result := RGB((Pixel shr 16) and $FF, (Pixel shr 8) and $FF, Pixel and $FF);
+    end;
+  finally
+    Surface.Free;
+  end;
+end;
+
+{ an icon drawn 32 wide in a colour: the colour in the middle of its left (currentColor) or right half }
+function IconColor(AIcon: TSvgIcon; AColor, AGround: TColor; ALeftHalf: Boolean; AEnabled: Boolean = True): string;
+begin
+  Result := ColorText(DrawnColor(32, 32, AGround, if ALeftHalf then 8 else 24, 16,
+    procedure(ASurface: TD2DBitmapCanvas)
+    begin
+      AIcon.DrawState(ASurface, 0, 0, 32, AColor, AEnabled);
+    end));
+end;
+
+{ the buffer an icon keeps for a size and a colour: the same one when it is the same picture }
+function IconBuffer(AIcon: TSvgIcon; AColor: TColor): Pointer;
+begin
+  var Pixels: TArray<Cardinal>;
+  if AIcon.RenderBuffer(32, AColor, Pixels) then
+    Result := Pointer(Pixels)
+  else
+    Result := nil;
+end;
+
+{ fill, stroke and stop-color that say currentColor take the colour the icon is drawn in - as attributes or inside
+  style - and every other colour stays; an ancestor's color wins, as SVG has it }
+procedure TControlsTests.Icons_CurrentColorFollowsTheDrawColor;
+
+  function LeftOf(const ASvg: string; AColor: TColor): string;
+  begin
+    var Icon := TSvgIcon.CreateFromSvg(ASvg);
+    try
+      Result := IconColor(Icon, AColor, clWhite, True);
+    finally
+      Icon.Free;
+    end;
+  end;
+
+begin
+  var Icon := TSvgIcon.CreateFromSvg(SVG_HALVES);
+  try
+    Chk.IsTrue(Icon.IsColored, 'a full SVG draws its own colours');
+    Chk.IsTrue(Icon.FollowsColor, 'and this one the colour it is drawn in too');
+    Chk.AreEqual('FF0000', IconColor(Icon, clRed, clWhite, True), 'currentColor is the colour asked for');
+    Chk.AreEqual('FF8000', IconColor(Icon, clRed, clWhite, False), 'the orange is its own');
+    Chk.AreEqual('0000FF', IconColor(Icon, clBlue, clWhite, True), 'another colour: not the buffer of the first');
+    Chk.AreEqual('FF8000', IconColor(Icon, clBlue, clWhite, False), 'the orange still its own');
+    Chk.AreEqual('FF0000', IconColor(Icon, clRed, clWhite, True), 'and the first again');
+    Chk.AreEqual('FFFFFF', IconColor(Icon, clWhite, clBlack, True), 'white on a dark ground, where black was lost');
+
+    Chk.IsTrue(IconBuffer(Icon, clRed) <> nil, 'drawn into a buffer');
+    Chk.IsTrue(IconBuffer(Icon, clRed) = IconBuffer(Icon, clRed), 'one buffer a colour');
+    Chk.IsTrue(IconBuffer(Icon, clRed) <> IconBuffer(Icon, clBlue), 'and each colour its own');
+  finally
+    Icon.Free;
+  end;
+
+  Chk.AreEqual('00FF00', LeftOf(SVG_OPEN + '><rect width="12" height="24" style="fill:currentColor"/></svg>', clLime),
+    'inside style');
+  Chk.AreEqual('00FF00', LeftOf(SVG_OPEN + '><path d="M6 0V24" fill="none" stroke="currentColor" stroke-width="12"/></svg>',
+    clLime), 'a stroke');
+  Chk.AreEqual('00FF00', LeftOf(SVG_OPEN + '><defs><linearGradient id="g"><stop offset="0" stop-color="currentColor"/>' +
+    '<stop offset="1" stop-color="currentColor"/></linearGradient></defs><rect width="24" height="24" fill="url(#g)"/></svg>',
+    clLime), 'a gradient stop');
+  Chk.AreEqual('00FF00', LeftOf('<?xml version="1.0"?><!-- <svg color="#ff0000"> in a comment --><!DOCTYPE svg>' + #10 +
+    SVG_OPEN + '><rect width="24" height="24" fill="currentColor"/></svg>', clLime), 'a root after a declaration and a comment');
+  Chk.AreEqual('0000FF', LeftOf(SVG_OPEN + '><g color="#0000ff"><rect width="24" height="24" fill="currentColor"/></g></svg>',
+    clLime), 'an ancestor''s color wins');
+  Chk.AreEqual('00FF00', LeftOf(SVG_OPEN + ' stop-color="#ff0000"><rect width="24" height="24" fill="currentColor"/></svg>',
+    clLime), 'stop-color on the root is not its color');
+
+  { the root's own color: the colour asked for has no place in it, so the picture is one }
+  var Rooted := TSvgIcon.CreateFromSvg(SVG_OPEN + ' color="#0000ff"><rect width="24" height="24" fill="currentColor"/></svg>');
+  var Styled := TSvgIcon.CreateFromSvg(SVG_OPEN + ' style="color: #0000ff"><rect width="24" height="24" fill="currentColor"/></svg>');
+  try
+    Chk.IsFalse(Rooted.FollowsColor, 'a root with its color does not follow');
+    Chk.AreEqual('0000FF', IconColor(Rooted, clLime, clWhite, True), 'the root''s color');
+    Chk.IsTrue(IconBuffer(Rooted, clLime) = IconBuffer(Rooted, clRed), 'one buffer whatever the colour');
+    Chk.IsFalse(Styled.FollowsColor, 'nor one with color in its style');
+    Chk.AreEqual('0000FF', IconColor(Styled, clLime, clWhite, True), 'the style''s color');
+  finally
+    Styled.Free;
+    Rooted.Free;
+  end;
+end;
+
+{ an SVG without currentColor is the same picture in every colour: one buffer a size, as before }
+procedure TControlsTests.Icons_FixedColorsKeepOneBuffer;
+begin
+  var Icon := TSvgIcon.CreateFromSvg(SVG_FIXED);
+  var Path := TSvgIcon.Create('M0 0H24V24H0Z');
+  try
+    Chk.IsTrue(Icon.IsColored, 'a full SVG');
+    Chk.IsFalse(Icon.FollowsColor, 'with no currentColor: the colour asked for is not used');
+    Chk.AreEqual('0000FF', IconColor(Icon, clRed, clWhite, True), 'its own blue, asked in red');
+    Chk.AreEqual('0000FF', IconColor(Icon, clLime, clWhite, True), 'and asked in green');
+    Chk.AreEqual('FF8000', IconColor(Icon, clLime, clWhite, False), 'its own orange');
+    Chk.IsTrue(IconBuffer(Icon, clRed) <> nil, 'drawn into a buffer');
+    Chk.IsTrue(IconBuffer(Icon, clRed) = IconBuffer(Icon, clLime), 'one buffer whatever the colour');
+
+    Chk.IsFalse(Path.IsColored, 'a path icon has no colour of its own');
+    Chk.IsTrue(Path.FollowsColor, 'it is all the colour asked for');
+    Chk.AreEqual('FF0000', IconColor(Path, clRed, clWhite, True), 'red');
+    Chk.AreEqual('00FF00', IconColor(Path, clLime, clWhite, True), 'green');
+  finally
+    Path.Free;
+    Icon.Free;
+  end;
+end;
+
+{ a disabled colour icon is drawn at SVG_DISABLED_ALPHA: its colours cannot be changed for a disabled one. A path
+  icon is not - the colour it is given is the disabled one already }
+procedure TControlsTests.Icons_DisabledColorIconIsFaint;
+
+  { each channel within two of the colour looked for }
+  function CloseTo(const AColor: string; ARed, AGreen, ABlue: Integer): Boolean;
+  begin
+    Result := (Abs(StrToInt('$' + Copy(AColor, 1, 2)) - ARed) <= 2) and (Abs(StrToInt('$' + Copy(AColor, 3, 2)) - AGreen) <= 2) and
+      (Abs(StrToInt('$' + Copy(AColor, 5, 2)) - ABlue) <= 2);
+  end;
+
+begin
+  var Icon := TSvgIcon.CreateFromSvg(SVG_HALVES);
+  var Path := TSvgIcon.Create('M0 0H24V24H0Z');
+  try
+    Chk.IsTrue(SameValue(SVG_DISABLED_ALPHA, Icon.StateAlpha(False), 0.001), 'a disabled colour icon');
+    Chk.IsTrue(SameValue(1.0, Icon.StateAlpha(True), 0.001), 'an enabled one');
+    Chk.IsTrue(SameValue(0.5 * SVG_DISABLED_ALPHA, Icon.StateAlpha(False, 0.5), 0.001), 'over the alpha it had');
+    Chk.IsTrue(SameValue(1.0, Path.StateAlpha(False), 0.001), 'a path icon, whose colour says it');
+
+    Chk.AreEqual('FF8000', IconColor(Icon, clBlack, clWhite, False), 'enabled, the orange is full');
+    { 40 % of FF8000 over white, and over black }
+    var Faint := IconColor(Icon, clBlack, clWhite, False, False);
+    Chk.IsTrue(CloseTo(Faint, 255, 204, 153), 'disabled on white, faint: ' + Faint);
+    Faint := IconColor(Icon, clBlack, clBlack, False, False);
+    Chk.IsTrue(CloseTo(Faint, 102, 51, 0), 'disabled on black, faint: ' + Faint);
+    Faint := IconColor(Icon, clRed, clWhite, True, False);
+    Chk.IsTrue(CloseTo(Faint, 255, 153, 153), 'its currentColor half with it: ' + Faint);
+
+    Chk.AreEqual('808080', IconColor(Path, clGray, clWhite, True, False), 'a path icon stays the disabled colour it is given');
+  finally
+    Path.Free;
+    Icon.Free;
+  end;
+end;
+
+{ a caption button's icon: the colour icon of a disabled button is faint, its currentColor the disabled colour }
+procedure TControlsTests.Caption_DisabledColorIconIsFaint;
+const
+  ICON_NAME = 'controls-test-halves';
+begin
+  SvgIcons.AddSvg(ICON_NAME, SVG_HALVES);
+  { no owner: a form's would be told of each button, and need not be }
+  var Buttons := TCaptionButtonItems.Create(nil);
+  try
+    var Coloured := Buttons.Add('', ICON_NAME);
+    Coloured.FRect := Rect(0, 0, 36, 32);
+
+    { the 16 wide icon is at 10..26 of its button, 8..24 down: its orange half from 18 on }
+    var Painted: TFunc<Integer, string> :=
+      function(AX: Integer): string
+      begin
+        Result := ColorText(DrawnColor(36, 32, clWhite, AX, 16,
+          procedure(ASurface: TD2DBitmapCanvas)
+          begin
+            TCaptionButtonRenderer.DrawHostButtons(ASurface, Buttons, nil, clBlack, clGray);
+          end));
+      end;
+
+    Chk.AreEqual('FF8000', Painted(22), 'enabled: its own orange');
+    Chk.AreEqual('000000', Painted(14), 'and currentColor the enabled colour');
+
+    Coloured.Enabled := False;
+    var Faint := Painted(22);
+    Chk.AreEqual('FF', Copy(Faint, 1, 2), 'disabled: the orange, red as it was');
+    Chk.IsTrue(Abs(StrToInt('$' + Copy(Faint, 3, 2)) - 204) <= 2, 'faint: ' + Faint);
+    Chk.IsTrue(Abs(StrToInt('$' + Copy(Faint, 5, 2)) - 153) <= 2, 'faint: ' + Faint);
+    { 40 % of the disabled grey over white }
+    Faint := Painted(14);
+    Chk.IsTrue(Abs(StrToInt('$' + Copy(Faint, 1, 2)) - 204) <= 2, 'its currentColor half the disabled colour, faint: ' + Faint);
+  finally
+    Buttons.Free;
+  end;
 end;
 
 type

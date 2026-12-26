@@ -1302,7 +1302,7 @@ begin
   { 주의: 폼 스코프가 먼저 이긴다(설계서 6장 4번 결정). 활성 폼이 같은 단축키를 갖고 있으면
     여기서 물러난다 — 그쪽은 폼이 소유한 ActionList 라 VCL 의 정상 경로로 처리된다.
     이 검사를 빼면 전역이 폼의 재정의를 가로채 결정이 뒤집힌다. }
-  var LActive := Screen.ActiveCustomForm;
+  var LActive := Screen.ActiveWinForm;
   if Assigned(LActive) then
   begin
     var LScope: ICommandScope;

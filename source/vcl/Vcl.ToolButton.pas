@@ -261,7 +261,8 @@ begin
   else if IconName = '' then
     LDisplay := bdText;
 
-  DrawSegmentContent(D2D, LContent, Caption, IconName, LDisplay, IconSize, LFg, CurrentPPI, taCenter);
+  DrawSegmentContent(D2D, LContent, Caption, IconName, LDisplay, IconSize, LFg, CurrentPPI, taCenter,
+    not (bisDisabled in LState));
 
   if FKind = tbkDropDown then
     DrawDropChevron(D2D, Rect(Width - DropWidth, 0, Width, Height), LFg, CurrentPPI);

@@ -963,7 +963,7 @@ type
   ThumbnailStreamCacheOptions = Integer;
   UNDOCK_REASON = Integer;
   URLASSOCIATIONDIALOG_IN_FLAGS = Integer;
-  URLIS = Integer;
+  URLIS_ = Integer;
   URL_PART = Integer;
   URL_SCHEME = Integer;
   VALIDATEUNC_OPTION = Integer;
@@ -9671,8 +9671,8 @@ type
     StackFrameSize: Cardinal;
     InlineFrameContext: Cardinal;
   end;
-  SYMADDSOURCESTREAM = function(param0: HANDLE; param1: UInt64; param2: PSTR; param3: PByte; param4: NativeUInt): BOOL; stdcall;
   SYMADDSOURCESTREAMA = function(param0: HANDLE; param1: UInt64; param2: PSTR; param3: PByte; param4: NativeUInt): BOOL; stdcall;
+  SYMADDSOURCESTREAM_ = function(param0: HANDLE; param1: UInt64; param2: PSTR; param3: PByte; param4: NativeUInt): BOOL; stdcall;
   SYMBOL_INFO = record
     SizeOfStruct: Cardinal;
     TypeIndex: Cardinal;

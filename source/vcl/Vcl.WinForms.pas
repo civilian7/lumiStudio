@@ -74,6 +74,11 @@ type
   { Delphi's Application.OnShowHint: change the text, the place or the width of a hint about to show, or
     refuse it }
   TShowHintEvent = procedure(var HintStr: string; var CanShow: Boolean; var HintInfo: THintInfo) of object;
+  { Delphi's Application.OnHelp: help is asked for - Command a HELP_ command (HELP_CONTEXT), Data its argument
+    (the context number). The result: help was shown. CallHelp is Delphi's "and then the help system": the platform
+    has no help file viewer, so nothing follows it }
+  THelpEventData = NativeInt;
+  THelpEvent = function(Command: Word; Data: THelpEventData; var CallHelp: Boolean): Boolean of object;
 
   TCustomWinForm = class(Vcl.Base.Forms.TForm)
     { the VCL control surface SC's forms override and use (as SC's controls) }
@@ -331,7 +336,13 @@ type
     function DesktopTop: Integer;
     function DesktopWidth: Integer;
     function DesktopHeight: Integer;
-    { the application's forms (those Application owns) }
+    { the application's forms (those Application owns), every one of them whatever its class: what the platform's
+      own code asks. Delphi's names below give the same here; in a unit that uses Vcl.Forms they are Delphi's
+      (Vcl.Forms.TScreenHelper: Forms and ActiveForm a TForm, CustomForms and ActiveCustomForm a TCustomForm) }
+    property WinFormCount: Integer read GetFormCount;
+    property WinForms[AIndex: Integer]: TCustomWinForm read GetForm;
+    { the form whose window is active }
+    property ActiveWinForm: TCustomWinForm read GetActiveForm;
     property FormCount: Integer read GetFormCount;
     property Forms[AIndex: Integer]: TCustomWinForm read GetForm;
     property CustomFormCount: Integer read GetFormCount;
@@ -378,6 +389,10 @@ type
     procedure SetHintHidePause(AValue: Integer);
     function GetMainFormOnTaskBar: Boolean;
     procedure SetMainFormOnTaskBar(AValue: Boolean);
+    function GetOnHelp: THelpEvent;
+    procedure SetOnHelp(AValue: THelpEvent);
+    function GetHelpFile: string;
+    procedure SetHelpFile(const AValue: string);
   public
     { the main form as a VCL-shaped form (nil when it is a plain platform form) }
     function MainForm: TWinForm;
@@ -413,6 +428,13 @@ type
     property OnShortCut: TShortCutEvent read GetVclShortCut write SetVclShortCut;
     { hints: none showing yet (the platform has no hint window) }
     procedure CancelHint;
+    { Delphi's: show the help of a context number. OnHelp is asked (HELP_CONTEXT, the number) and its answer is the
+      result; without a handler False - the platform opens no help file of its own (.hlp and .chm viewers are not
+      part of it; its help is Vcl.Help's, by control) }
+    function HelpContext(Context: THelpContext): Boolean;
+    property OnHelp: THelpEvent read GetOnHelp write SetOnHelp;
+    { the application's help file (data: OnHelp's handler reads it) }
+    property HelpFile: string read GetHelpFile write SetHelpFile;
   end;
 
 { the form a control sits on, or nil }
@@ -1452,6 +1474,8 @@ var
   AppHintPause: Integer = 500;
   AppHintHidePause: Integer = 2500;
   AppMainFormOnTaskBar: Boolean = True;
+  AppOnHelp: THelpEvent;
+  AppHelpFile: string;
   { the hint window ActivateHint shows }
   AppHintWindow: TCustomHintWindow;
 
@@ -1558,7 +1582,7 @@ function ControlAtScreen(const APoint: TPoint; out ALocal: TPoint): Vcl.Base.Con
 begin
   Result := nil;
   ALocal := Point(0, 0);
-  var Form := Screen.ActiveForm;
+  var Form := Screen.ActiveWinForm;
   if not Assigned(Form) or not Form.HandleAllocated then
     Exit;
   var Under := WindowFromPoint(APoint);
@@ -1714,6 +1738,36 @@ begin
     ShortCutBridge.Events.OnShortCut := ShortCutBridge.ShortCut;
   end;
   ShortCutBridge.Handler := AValue;
+end;
+
+function TApplicationHelper.GetOnHelp: THelpEvent;
+begin
+  Result := AppOnHelp;
+end;
+
+procedure TApplicationHelper.SetOnHelp(AValue: THelpEvent);
+begin
+  AppOnHelp := AValue;
+end;
+
+function TApplicationHelper.GetHelpFile: string;
+begin
+  Result := AppHelpFile;
+end;
+
+procedure TApplicationHelper.SetHelpFile(const AValue: string);
+begin
+  AppHelpFile := AValue;
+end;
+
+function TApplicationHelper.HelpContext(Context: THelpContext): Boolean;
+begin
+  Result := False;
+  if Assigned(AppOnHelp) then
+  begin
+    var CallHelp := True;
+    Result := AppOnHelp(HELP_CONTEXT, Context, CallHelp);
+  end;
 end;
 
 procedure TApplicationHelper.CancelHint;

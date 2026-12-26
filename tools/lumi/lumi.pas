@@ -2776,7 +2776,17 @@ begin
     Exit(False);
   var Everything := False;
   for var I := 2 to ParamCount do
+  begin
+    { asking for help is no reason to build for minutes ("lumi lib --help" did) }
+    if (ParamStr(I) = '--help') or (ParamStr(I) = '-h') or (ParamStr(I) = '-?') or (ParamStr(I) = '/?') or
+      SameText(ParamStr(I), 'help') then
+    begin
+      WriteLn('usage: lumi lib [--all] [--json] | lumi lib add|remove <folder with packages.json> | lumi lib places');
+      WriteLn('  builds the platform packages: only what changed, --all everything from nothing');
+      Halt(0);
+    end;
     Everything := Everything or (ParamStr(I) = '--all');
+  end;
   LibIncremental := not Everything and LibKeyKept;
   LoadAddedPackages;
   if LibIncremental then

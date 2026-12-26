@@ -13794,6 +13794,12 @@ const
   SB_GETTIPTEXT = SB_GETTIPTEXTW;
   SB_SETTIPTEXT = SB_SETTIPTEXTW;
   SHARD_PATH = SHARD_PATHW;
+  _ABORTDOC = ABORTDOC_;
+  _SETABORTPROC = SETABORTPROC_;
+  _STARTDOC = STARTDOC_;
+  _ENDDOC = ENDDOC_;
+  _EXTTEXTOUT = EXTTEXTOUT_;
+  _MOUSE_EVENT = MOUSE_EVENT_;
 
 function waveOutGetVolume(hwo: HWAVEOUT; out pdwVolume: Cardinal): Cardinal; overload; stdcall; external 'winmm.dll' name 'waveOutGetVolume';
 function waveOutGetVolume(hwo: HWAVEOUT; pdwVolume: PCardinal): Cardinal; overload; stdcall; external 'winmm.dll' name 'waveOutGetVolume';
@@ -19546,8 +19552,6 @@ function GetSecurityInfo(aHandle: HANDLE; aObjectType: SE_OBJECT_TYPE; SecurityI
 function GetSecurityInfo(aHandle: HANDLE; aObjectType: SE_OBJECT_TYPE; SecurityInfo: OBJECT_SECURITY_INFORMATION; var ppsidOwner: PSID; var ppsidGroup: PSID; ppDacl: PPACL; ppSacl: PPACL; var ppSecurityDescriptor: PSECURITY_DESCRIPTOR): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'GetSecurityInfo';
 function FreeInheritedFromArray(pInheritArray: PINHERITED_FROMW; AceCnt: Word; pfnArray: PFN_OBJECT_MGR_FUNCTS = nil): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'FreeInheritedFromArray';
 function FreeInheritedFromArray(var pInheritArray: INHERITED_FROMW; AceCnt: Word; pfnArray: PFN_OBJECT_MGR_FUNCTS = nil): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'FreeInheritedFromArray';
-function EndDoc(aHdc: HDC): Integer; overload; stdcall; external 'gdi32.dll' name 'EndDoc';
-function AbortDoc(aHdc: HDC): Integer; overload; stdcall; external 'gdi32.dll' name 'AbortDoc';
 function SetAbortProc(aHdc: HDC; aProc: ABORTPROC): Integer; overload; stdcall; external 'gdi32.dll' name 'SetAbortProc';
 function SetAbortProc(aHdc: HDC; aProc: Pointer): Integer; overload; stdcall; external 'gdi32.dll' name 'SetAbortProc';
 function StartXpsPrintJob(printerName: PWSTR; jobName: PWSTR; outputFileName: PWSTR; progressEvent: HANDLE; completionEvent: HANDLE; printablePagesOn: PByte; printablePagesOnCount: Cardinal; out xpsPrintJob: IXpsPrintJob; out documentStream: IXpsPrintJobStream; out printTicketStream: IXpsPrintJobStream): HRESULT; overload; stdcall; external 'xpsprint.dll' name 'StartXpsPrintJob';
@@ -20373,7 +20377,6 @@ function ToAsciiEx(uVirtKey: Cardinal; uScanCode: Cardinal; const lpKeyState; ou
 function ToAsciiEx(uVirtKey: Cardinal; uScanCode: Cardinal; lpKeyState: PByte; lpChar: PWord; uFlags: Cardinal; dwhkl: HKL): Integer; overload; stdcall; external 'user32.dll' name 'ToAsciiEx';
 function ToUnicode(wVirtKey: Cardinal; wScanCode: Cardinal; lpKeyState: PByte; pwszBuff: PWSTR; cchBuff: Integer; wFlags: Cardinal): Integer; overload; stdcall; external 'user32.dll' name 'ToUnicode';
 function ToUnicode(wVirtKey: Cardinal; wScanCode: Cardinal; const lpKeyState; pwszBuff: PWSTR; cchBuff: Integer; wFlags: Cardinal): Integer; overload; stdcall; external 'user32.dll' name 'ToUnicode';
-procedure mouse_event(dwFlags: MOUSE_EVENT_FLAGS; dx: Integer; dy: Integer; dwData: Integer; dwExtraInfo: NativeUInt); overload; stdcall; external 'user32.dll' name 'mouse_event';
 function SendInput(cInputs: Cardinal; pInputs: PINPUT_; cbSize: Integer): Cardinal; overload; stdcall; external 'user32.dll' name 'SendInput';
 function SendInput(cInputs: Cardinal; var pInputs: INPUT_; cbSize: Integer): Cardinal; overload; stdcall; external 'user32.dll' name 'SendInput';
 function GetLastInputInfo(var plii: LASTINPUTINFO): BOOL; overload; stdcall; external 'user32.dll' name 'GetLastInputInfo';
@@ -21012,8 +21015,10 @@ function EnumFontFamilies(aHdc: HDC; lpLogfont: PWSTR; lpProc: FONTENUMPROCW; aL
 function EnumFontFamilies(aHdc: HDC; lpLogfont: PWSTR; lpProc: Pointer; aLParam: LPARAM): Integer; overload; stdcall; external 'gdi32.dll' name 'EnumFontFamiliesW';
 function EnumFontsW(aHdc: HDC; lpLogfont: PWSTR; lpProc: FONTENUMPROCW; aLParam: LPARAM): Integer; overload; stdcall; external 'gdi32.dll' name 'EnumFontsW';
 function EnumFontsW(aHdc: HDC; lpLogfont: PWSTR; lpProc: Pointer; aLParam: LPARAM): Integer; overload; stdcall; external 'gdi32.dll' name 'EnumFontsW';
+function EnumFontsW(aHdc: HDC; lpLogfont: PWSTR; lpProc: Pointer; aLParam: PWideChar): Integer; overload; stdcall; external 'gdi32.dll' name 'EnumFontsW';
 function EnumFonts(aHdc: HDC; lpLogfont: PWSTR; lpProc: FONTENUMPROCW; aLParam: LPARAM): Integer; overload; stdcall; external 'gdi32.dll' name 'EnumFontsW';
 function EnumFonts(aHdc: HDC; lpLogfont: PWSTR; lpProc: Pointer; aLParam: LPARAM): Integer; overload; stdcall; external 'gdi32.dll' name 'EnumFontsW';
+function EnumFonts(aHdc: HDC; lpLogfont: PWSTR; lpProc: Pointer; aLParam: PWideChar): Integer; overload; stdcall; external 'gdi32.dll' name 'EnumFontsW';
 function GetCharWidthW(aHdc: HDC; iFirst: Cardinal; iLast: Cardinal; out lpBuffer: Integer): BOOL; overload; stdcall; external 'gdi32.dll' name 'GetCharWidthW';
 function GetCharWidthW(aHdc: HDC; iFirst: Cardinal; iLast: Cardinal; lpBuffer: PInteger): BOOL; overload; stdcall; external 'gdi32.dll' name 'GetCharWidthW';
 function GetCharWidth(aHdc: HDC; iFirst: Cardinal; iLast: Cardinal; out lpBuffer: Integer): BOOL; overload; stdcall; external 'gdi32.dll' name 'GetCharWidthW';
@@ -21922,7 +21927,7 @@ function UrlCanonicalize(pszUrl: PWSTR; pszCanonicalized: PWSTR; pcchCanonicaliz
 function UrlCanonicalize(pszUrl: PWSTR; pszCanonicalized: PWSTR; var pcchCanonicalized: Cardinal; dwFlags: Cardinal): HRESULT; overload; stdcall; external 'shlwapi.dll' name 'UrlCanonicalizeW';
 function UrlIsOpaque(pszURL: PWSTR): BOOL; overload; stdcall; external 'shlwapi.dll' name 'UrlIsOpaqueW';
 function UrlIsNoHistory(pszURL: PWSTR): BOOL; overload; stdcall; external 'shlwapi.dll' name 'UrlIsNoHistoryW';
-function UrlIs(pszUrl: PWSTR; aUrlIs: URLIS): BOOL; overload; stdcall; external 'shlwapi.dll' name 'UrlIsW';
+function UrlIs(pszUrl: PWSTR; aUrlIs: URLIS_): BOOL; overload; stdcall; external 'shlwapi.dll' name 'UrlIsW';
 function UrlGetLocation(pszURL: PWSTR): PWSTR; overload; stdcall; external 'shlwapi.dll' name 'UrlGetLocationW';
 function UrlUnescapeW(pszUrl: PWSTR; pszUnescaped: PWSTR; pcchUnescaped: PCardinal; dwFlags: Cardinal): HRESULT; overload; stdcall; external 'shlwapi.dll' name 'UrlUnescapeW';
 function UrlUnescapeW(pszUrl: PWSTR; pszUnescaped: PWSTR; var pcchUnescaped: Cardinal; dwFlags: Cardinal): HRESULT; overload; stdcall; external 'shlwapi.dll' name 'UrlUnescapeW';

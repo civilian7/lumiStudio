@@ -336,11 +336,12 @@ procedure TReportScreenTests.AnswerPrintDialog(ASender: TObject);
   end;
 
 begin
-  for var I := 0 to Screen.FormCount - 1 do
-    if Screen.Forms[I] is TPrintDialog then
+  { CustomForms: a dialog is no TForm, and Screen.Forms holds TForms alone (Delphi's) }
+  for var I := 0 to Screen.CustomFormCount - 1 do
+    if Screen.CustomForms[I] is TPrintDialog then
     begin
       TTimer(ASender).Enabled := False;
-      var Dialog := Screen.Forms[I];
+      var Dialog := Screen.CustomForms[I];
       FShownDialog := TLabel(Part(Dialog, TLabel, '%')).Caption;
       if ShotFolder <> '' then
       begin

@@ -60,6 +60,18 @@ A constant or enum named like a function of its namespace gets the `_` suffix
 instead, so the function keeps its name (`STRETCHBLT_` next to `StretchBlt`,
 `VARCMP_` next to `VarCmp`).
 
+The same holds across namespaces, and for a W function's name without its W
+(what `Win32.Delphi` declares): a constant or a type named like such a function
+gets the `_` suffix (`EXTTEXTOUT_`, the GDI escape number, next to `ExtTextOut`;
+`MOUSE_EVENT_` next to `mouse_event`; the type `URLIS_` next to `UrlIs`), so a unit
+that uses both - `Winapi.Windows` passes them all on - calls the function.
+`Win32.Delphi` has Delphi's spelling of those constants (`_EXTTEXTOUT`,
+`_ENDDOC`, `_MOUSE_EVENT`).
+
+`delphiParamTypes` in `win32gen.json` adds a form of a function with a parameter
+of another type, where Delphi's `Winapi.Windows` declares one beside the SDK's
+(`EnumFonts` with a pointer for its data: `EnumFonts(DC, nil, @Proc, Pointer(Self))`).
+
 ## Namespaces that refer to each other
 
 Some namespaces' types refer to each other (`UI.WindowsAndMessaging`,

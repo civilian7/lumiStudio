@@ -959,7 +959,7 @@ begin
     begin
       { 아이콘·간격은 96DPI 논리값 — 위 LContentW 와 같은 배율로 올린다. }
       var LIconPx := MulDiv(CIconSize, CurrentPPI, 96);
-      LIcon.Draw(D2D, LCX, LRect.Top + (LRect.Height - LIconPx) div 2, LIconPx, LFg);
+      LIcon.DrawState(D2D, LCX, LRect.Top + (LRect.Height - LIconPx) div 2, LIconPx, LFg, LItem.Enabled);
       Inc(LCX, LIconPx + MulDiv(CIconGap, CurrentPPI, 96));
     end;
 

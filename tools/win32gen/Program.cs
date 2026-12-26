@@ -226,6 +226,10 @@ sealed class Config
     /// The type a constant of a metadata type is given instead (NTSTATUS -> Cardinal: Delphi's STATUS_* and
     /// EXCEPTION_* are DWORD, so they compare with a DWORD code); a negative value is written as its bits.
     public Dictionary<string, string> ConstantTypes { get; set; } = new();
+    /// A form of a function Delphi's Winapi.Windows declares beside the SDK's, with a parameter of another type:
+    /// function -> { parameter: type } (EnumFonts' lParam as a pointer, its lpszData: PChar). Made of the pointer
+    /// form, under the function's W name and its unsuffixed one.
+    public Dictionary<string, Dictionary<string, string>> DelphiParamTypes { get; set; } = new();
 }
 
 sealed class AlignFix
@@ -274,6 +278,8 @@ sealed class Gen
     }
     // Param writes Delphi's form (optional pointers as var), or every structure and scalar reference a pointer
     bool delphiForm, pointerForm;
+    // parameter (the metadata's name) -> its type in the form being written (Config.DelphiParamTypes), or null
+    Dictionary<string, string> paramTypes;
     // Param is writing a COM method's parameter
     bool comSignature;
     // with delphiForm: buffers stay pointers (Delphi's ReadProcessMemory(P, Addr, @Buf, N, Read))
@@ -872,7 +878,9 @@ sealed class Gen
         {
             Parameter? p = byIndex.TryGetValue(i + 1, out var pp) ? pp : null;
             // the pointer form takes any callback as Pointer (Delphi's @Fn is untyped: SetUnhandledExceptionFilter(@MyFilter))
-            if (pointerForm && IsDelegate(sig.ParameterTypes[i]))
+            if (paramTypes != null && p.HasValue && paramTypes.TryGetValue(R.GetString(p.Value.Name), out var givenType))
+                list.Add(ParamName(R.GetString(p.Value.Name), used) + ": " + givenType);
+            else if (pointerForm && IsDelegate(sig.ParameterTypes[i]))
                 list.Add(ParamName(p.HasValue ? R.GetString(p.Value.Name) : "p" + i, used) + ": Pointer");
             else
                 list.Add(Param(p, sig.ParameterTypes[i], unit, used, "p" + i, refs));
@@ -1062,6 +1070,7 @@ sealed class Gen
                         var fn = R.GetString(f.Name);
                         if ((f.Attributes & FieldAttributes.Static) == 0) { baseType = Pas(f.DecodeSignature(M.P, null), unit); continue; }
                         if (fnNames.Contains(unit + "|" + fn)) { report.AppendLine($"renamed enum member {fn} -> {fn}_ (a function has the same name)"); fn += "_"; }
+                        else if (anyFnNames.Contains(fn)) { report.AppendLine($"renamed enum member {fn} -> {fn}_ (a function of another unit has the same name)"); renamedForFunction.Add(fn); fn += "_"; }
                         if (!Claim(u, fn, "enum member")) continue;
                         var v = R.GetConstant(f.GetDefaultValue());
                         members.Add($"  {ConstIdent(fn)} = {name}({Literal(v, baseType)});");
@@ -1393,7 +1402,10 @@ sealed class Gen
     void EmitConstants()
     {
         // a constant named like a function of its namespace (STRETCHBLT, the metafile
-        // record, and StretchBlt) gets a _ suffix: the function keeps its name
+        // record, and StretchBlt) gets a _ suffix: the function keeps its name. So does one named like a function
+        // of another namespace, or like a W function without its W (GDI's escape EXTTEXTOUT and ExtTextOut, the
+        // console's MOUSE_EVENT and mouse_event): a unit that uses both (Winapi.Windows passes them all on) found
+        // the constant where code calls the function
         foreach (var fh in constants)
         {
             var f = R.GetFieldDefinition(fh);
@@ -1403,6 +1415,12 @@ sealed class Gen
             if (fnNames.Contains(u.Name + "|" + name))
             {
                 report.AppendLine($"renamed constant {name} -> {name}_ (a function has the same name)");
+                name += "_";
+            }
+            else if (anyFnNames.Contains(name))
+            {
+                report.AppendLine($"renamed constant {name} -> {name}_ (a function of another unit has the same name)");
+                renamedForFunction.Add(name);
                 name += "_";
             }
             var ft = f.DecodeSignature(M.P, null);
@@ -1609,14 +1627,24 @@ sealed class Gen
             // GetEnvironmentVariable(Name): string), as Delphi's Winapi.Windows and SysUtils are.
             // Forms that differ only in their defaults are one
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var form in new[] { plainSig, delphiSig, delphiNilSig, pointerSig, mixedSig, mixedNilSig })
+            var forms = new List<string> { plainSig, delphiSig, delphiNilSig, pointerSig, mixedSig, mixedNilSig };
+            if (C.DelphiParamTypes.TryGetValue(R.GetString(md.Name), out var given))
+            {
+                pointerForm = true; paramTypes = given;
+                forms.Add(Signature(md, sig, d.Name, false, out _, d.Uses));
+                pointerForm = false; paramTypes = null;
+            }
+            foreach (var form in forms)
                 // the parameters decide (forms differing only in the result cannot overload)
                 if (seen.Add(Regex.Replace(NoDefaults(form), @"\)\s*:[^)]*$|^:.*$", ")")))
                     d.Functions.Add($"{kind} {Ident(declName)}{form}; overload; {tail}");
         }
+        // the constants renamed for a function (EXTTEXTOUT_): Delphi's Winapi.Windows spells them _EXTTEXTOUT
+        foreach (var renamed in renamedForFunction)
+            if (Take("_" + renamed)) d.Consts.Add($"  _{renamed} = {renamed}_;");
         // Delphi's form of the functions without an A/W pair (WriteFile, ReadFile): under their own name
-        // constant names: a function of the same name (GDI's escape ENDDOC and EndDoc) is hidden by the constant in
-        // a unit that uses both; the Delphi unit declares the function again, after them
+        // constant names: a function of the same name is hidden by the constant in a unit that uses both; the Delphi
+        // unit declares the function again, after them (none since the constants are renamed: ENDDOC_ and EndDoc)
         var constNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var other in units.Values)
             foreach (var c in other.Consts)
@@ -1698,6 +1726,10 @@ sealed class Gen
     /// A type whose name a constant, enum member or function of the same unit
     /// also uses (Pascal is case-insensitive) is renamed to <name>_.
     readonly HashSet<string> fnNames = new(StringComparer.OrdinalIgnoreCase);   // "<unit>|<function>"
+    // every function's name, and a W function's name without the W where the Delphi unit declares that
+    readonly HashSet<string> anyFnNames = new(StringComparer.OrdinalIgnoreCase);
+    // the constants given a _ for a function of another unit (the Delphi unit has Delphi's spelling of them: _NAME)
+    readonly List<string> renamedForFunction = new();
 
     void RenameClashingTypes()
     {
@@ -1705,6 +1737,9 @@ sealed class Gen
         {
             var md = R.GetMethodDefinition(mh);
             fnNames.Add(UnitOf(R.GetString(R.GetTypeDefinition(md.GetDeclaringType()).Namespace)) + "|" + R.GetString(md.Name));
+            var fn = R.GetString(md.Name);
+            anyFnNames.Add(fn);
+            if (C.DelphiUnit.Length > 0 && HasPlainFunction(fn)) anyFnNames.Add(fn[..^1]);
         }
         var values = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         HashSet<string> V(string ns) { if (!values.TryGetValue(ns, out var x)) values[ns] = x = new(StringComparer.OrdinalIgnoreCase); return x; }
@@ -1725,6 +1760,12 @@ sealed class Gen
             {
                 pasName[h] = name + "_";
                 report.AppendLine($"renamed type {name} -> {name}_ (a constant or function has the same name)");
+            }
+            // as the constants: Shell's URLIS and UrlIs (UrlIsW without the W)
+            else if (anyFnNames.Contains(name))
+            {
+                pasName[h] = name + "_";
+                report.AppendLine($"renamed type {name} -> {name}_ (a function of another unit has the same name)");
             }
             else if (RtlNames.Contains(name))
             {

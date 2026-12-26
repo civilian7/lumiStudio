@@ -1,0 +1,16 @@
+program CurrencyTest;
+
+{ Currency next to a real number, as Delphi 13 Win64 computes it: in code (the compiler), in a Variant
+  (System.Variants) and the digits Format gives of a Double (System.SysUtils). }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  CurrencyTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

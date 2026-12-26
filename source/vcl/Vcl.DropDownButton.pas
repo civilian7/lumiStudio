@@ -1054,7 +1054,7 @@ begin
     DrawButtonContent(D2D, LContentRect, bdIconText, ipLeft,
       FIconName, FCaption, '',
       LIconSz, LGap, Rect(LPadH, LPadV, LPadH, LPadV), LFg, LFg,
-      Font.Name, PickInt(LStyle.FontSize, Font.Size), LBtnIcon);
+      Font.Name, PickInt(LStyle.FontSize, Font.Size), LBtnIcon, False, False, Enabled);
 
     if FShowArrow then
     begin
@@ -1640,7 +1640,7 @@ begin
         var LIcon := ItemIcon(Images, LItem.ImageIndex, LItem.IconName);
         if LIcon <> nil then
         begin
-          LIcon.Draw(D2D, LX, LCY, LIconSz, LFg);
+          LIcon.DrawState(D2D, LX, LCY, LIconSz, LFg, LItem.Enabled);
           LX := LX + LIconSz + MulDiv(6, FCurrentPPI, 96);
         end;
       end;

@@ -336,9 +336,9 @@ begin
     주의: 창이 여럿이면 그 합집합을 덮는다. 사이가 벌어져 있으면 그 빈 자리도 덮이는데,
       가리는 쪽으로 틀리는 편이 안전하다. }
   var LRect := TRect.Empty;
-  for var I := 0 to Screen.FormCount - 1 do
+  for var I := 0 to Screen.WinFormCount - 1 do
   begin
-    var LForm := Screen.Forms[I];
+    var LForm := Screen.WinForms[I];
 
     { 주의: 최소화한 창은 뺀다 — 그 BoundsRect 는 화면 밖(-32000)이라 합집합이 화면 밖으로 가, 덮개와 입력칸이 보이지 않은
       채 모달에 막혀 앱이 멈춘 것처럼 보였다. }

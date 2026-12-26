@@ -303,6 +303,21 @@ begin
   end;
 end;
 
+{ Delphi's TQuery.ParamCount (TFDQuery's too): the number of parameters the SQL text names }
+procedure CheckParamCount;
+begin
+  var LQuery := TQuery.Create(nil);
+  try
+    Check(LQuery.ParamCount = 0, 'query: ParamCount is 0 without SQL');
+    LQuery.SQL.Text := 'SELECT * FROM attachment WHERE id = :id AND note = :note';
+    Check((LQuery.ParamCount = 2) and (LQuery.ParamCount = LQuery.Params.Count), 'query: ParamCount is Params.Count');
+    LQuery.SQL.Text := 'SELECT 1';
+    Check(LQuery.ParamCount = 0, 'query: ParamCount follows the SQL');
+  finally
+    LQuery.Free;
+  end;
+end;
+
 procedure CheckUri;
 begin
   var LDatabase := TDatabase.Create(nil);
@@ -1337,6 +1352,7 @@ end;
 begin
   try
     CheckUri;
+    CheckParamCount;
 
     var LFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqltest.db');
     if TFile.Exists(LFile) then

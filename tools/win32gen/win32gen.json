@@ -133,6 +133,8 @@
     "EXCEPTION_RECORD64": { "ExceptionCode": "Cardinal" } },
   // NTSTATUS constants as Delphi has them (STATUS_*, EXCEPTION_*: DWORD) - they compare with ExceptionCode
   "constantTypes": { "NTSTATUS": "Cardinal" },
+  // Delphi's Winapi.Windows: EnumFonts(DC, nil, @Proc, Pointer(Self)) - its lpszData: PChar beside the SDK's LPARAM
+  "delphiParamTypes": { "EnumFontsW": { "lParam": "PWideChar" } },
   // DECLSPEC_ALIGN that the metadata leaves out (found by the MSVC size check)
   "align": {
     "SLIST_ENTRY": { "alignment": 16, "padding": "_Padding: Pointer;" },

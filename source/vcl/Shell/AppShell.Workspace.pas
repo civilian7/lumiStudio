@@ -962,7 +962,7 @@ begin
   if Assigned(GHostWorkspace) then
   begin
     // 지금 활성 창이 호스트면 그것, 아니면 마지막으로 활성화된 호스트 — 대화상자가 사용자가 일하던 모니터에 뜬다.
-    var LActive := Screen.ActiveCustomForm;
+    var LActive := Screen.ActiveWinForm;
     if Assigned(LActive) then
     begin
       LActive := Vcl.WinForms.GetParentForm(LActive, True);
@@ -3020,9 +3020,9 @@ begin
   end;
 
   var LHostForm := LSheet.View.HostForm;
-  for var I := 0 to Screen.CustomFormCount - 1 do
+  for var I := 0 to Screen.WinFormCount - 1 do
   begin
-    var LForm := Screen.CustomForms[I];
+    var LForm := Screen.WinForms[I];
     if not (fsModal in LForm.FormState) or not LForm.Visible or not LForm.HandleAllocated then
     begin
       Continue;

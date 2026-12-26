@@ -1714,9 +1714,9 @@ begin
   SetLength(LFormHandles, 0);
   if Application <> nil then
   begin
-    for var I := 0 to Screen.FormCount - 1 do
+    for var I := 0 to Screen.WinFormCount - 1 do
     begin
-      var LForm := Screen.Forms[I];
+      var LForm := Screen.WinForms[I];
       if (LForm <> nil) and LForm.HandleAllocated and LForm.Visible then
       begin
         LFormHandles := LFormHandles + [LForm.Handle];

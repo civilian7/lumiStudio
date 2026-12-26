@@ -941,7 +941,8 @@ begin
 
       { 아이콘 (있으면 그리기, 없어도 텍스트 위치 동일) }
       if LItem.Command.IconName <> '' then
-        SvgIcons.Draw(LItem.Command.IconName, D2D, Sc(ICON_LEFT_96), LY + (LH - Sc(ICON_SIZE_96)) div 2, Sc(ICON_SIZE_96), LTextColor);
+        SvgIcons.DrawState(LItem.Command.IconName, D2D, Sc(ICON_LEFT_96), LY + (LH - Sc(ICON_SIZE_96)) div 2, Sc(ICON_SIZE_96), LTextColor,
+          LItem.Command.Enabled);
 
       var LParts := MeasureParts(LItem, LR);
 

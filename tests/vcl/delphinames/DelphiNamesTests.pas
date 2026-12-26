@@ -29,6 +29,8 @@ uses
   Vcl.ComboBox,
   Vcl.Memo,
   Vcl.DateTimePicker,
+  Vcl.ScrollBox,
+  Vcl.ScrollControl,
   DelphiGrid;
 {$ENDREGION}
 
@@ -84,9 +86,35 @@ type
     procedure DataObjectDropSourceEnum_Implement;
   end;
 
+  { Screen's forms, the application's hooks and help, the form's scroll bars: Vcl.Forms as Delphi code uses it }
+  TDelphiFormTests = class(TTestCase)
+  private
+    FHooked: Integer;
+    FHookedWParam: NativeUInt;
+    FHookTakes: Boolean;
+    FHelpCommand: Integer;
+    FHelpData: NativeInt;
+    function Hook(var Message: TMessage): Boolean;
+    function OtherHook(var Message: TMessage): Boolean;
+    function Help(Command: Word; Data: THelpEventData; var CallHelp: Boolean): Boolean;
+  protected
+    procedure SetUp; override;
+  published
+    procedure ScreenForms_AreTFormsOnly;
+    procedure ScreenActiveForm_IsATFormOrNil;
+    procedure FormScrollBars_KeepTheirValues;
+    procedure HookMainWindow_SeesTheMainFormsMessages;
+    procedure TaskWindows_DisableAndEnable;
+    procedure HelpContext_AsksOnHelp;
+    procedure DesignerHook_Compiles;
+  end;
+
   TDelphiWin32Tests = class(TTestCase)
   published
     procedure Names_OfWinapiUnits;
+    procedure EnumFonts_PassesAPointerOn;
+    procedure ExtTextOut_IsTheFunction;
+    procedure GetLocaleChar_IsAChar;
   end;
 
 implementation
@@ -1036,7 +1064,418 @@ begin
     DoDragDrop(Data, Source, DROPEFFECT_COPY, Effect);
 end;
 
+{ ---- forms ---- }
+
+const
+  HookTestMessage = WM_APP + 900;
+
+type
+  { as a converted form has it: its own scroll bars by Delphi's names }
+  TScrollBarForm = class(TForm)
+  public
+    procedure UseBars;
+  end;
+
+procedure TScrollBarForm.UseBars;
+begin
+  HorzScrollBar.Tracking := True;
+  VertScrollBar.Position := 0;
+end;
+
+procedure TDelphiFormTests.SetUp;
+begin
+  { forms are shown: never the foreground }
+  Application.Unattended := True;
+  FHooked := 0;
+  FHookedWParam := 0;
+  FHookTakes := False;
+  FHelpCommand := -1;
+  FHelpData := -1;
+end;
+
+function TDelphiFormTests.Hook(var Message: TMessage): Boolean;
+begin
+  Result := False;
+  if Message.Msg = HookTestMessage then
+  begin
+    Inc(FHooked);
+    FHookedWParam := Message.WParam;
+    if FHookTakes then
+    begin
+      Message.Result := 99;
+      Result := True;
+    end;
+  end;
+end;
+
+function TDelphiFormTests.OtherHook(var Message: TMessage): Boolean;
+begin
+  Result := False;
+  if Message.Msg = HookTestMessage then
+    Inc(FHooked, 100);
+end;
+
+function TDelphiFormTests.Help(Command: Word; Data: THelpEventData; var CallHelp: Boolean): Boolean;
+begin
+  FHelpCommand := Command;
+  FHelpData := Data;
+  CallHelp := False;
+  Result := True;
+end;
+
+procedure TDelphiFormTests.ScreenForms_AreTFormsOnly;
+begin
+  var FormsBefore := Screen.FormCount;
+  var CustomBefore := Screen.CustomFormCount;
+  var AllBefore := Screen.WinFormCount;
+  { Screen lists the forms Application owns }
+  var Form := TForm.CreateNew(Application);
+  var Dialog := TDialog.CreateNew(Application);
+  var Plain := TWinForm.CreateNew(Application);
+  try
+    Chk.AreEqual(FormsBefore + 1, Screen.FormCount, 'FormCount counts the TForm alone');
+    Chk.AreEqual(CustomBefore + 2, Screen.CustomFormCount, 'CustomFormCount counts the TCustomForms');
+    Chk.AreEqual(AllBefore + 3, Screen.WinFormCount, 'WinFormCount counts every form');
+
+    var FormSeen := False;
+    var OthersSeen := False;
+    for var I := 0 to Screen.FormCount - 1 do
+    begin
+      { as Delphi code has it }
+      var Each: TForm := Screen.Forms[I];
+      Chk.IsTrue(Each.InheritsFrom(TForm), 'Forms holds TForms');
+      if Each = Form then
+        FormSeen := True;
+      if (TObject(Each) = Dialog) or (TObject(Each) = Plain) then
+        OthersSeen := True;
+    end;
+    Chk.IsTrue(FormSeen, 'the TForm is in Forms');
+    Chk.IsFalse(OthersSeen, 'a dialog or a plain window form is not in Forms');
+
+    var DialogSeen := False;
+    var PlainSeen := False;
+    FormSeen := False;
+    for var I := 0 to Screen.CustomFormCount - 1 do
+    begin
+      var Each: TCustomForm := Screen.CustomForms[I];
+      if Each = Form then
+        FormSeen := True;
+      if Each = Dialog then
+        DialogSeen := True;
+      if TObject(Each) = Plain then
+        PlainSeen := True;
+    end;
+    Chk.IsTrue(FormSeen and DialogSeen, 'CustomForms holds the form and the dialog');
+    Chk.IsFalse(PlainSeen, 'a plain window form is not in CustomForms');
+
+    PlainSeen := False;
+    for var I := 0 to Screen.WinFormCount - 1 do
+      if Screen.WinForms[I] = Plain then
+        PlainSeen := True;
+    Chk.IsTrue(PlainSeen, 'WinForms holds every form');
+
+    var Raised := False;
+    try
+      Screen.Forms[Screen.FormCount].Tag := 1;
+    except
+      on EListError do
+        Raised := True;
+    end;
+    Chk.IsTrue(Raised, 'Forms[FormCount] is out of bounds');
+  finally
+    Plain.Free;
+    Dialog.Free;
+    Form.Free;
+  end;
+  Chk.AreEqual(FormsBefore, Screen.FormCount, 'gone with the form');
+end;
+
+procedure TDelphiFormTests.ScreenActiveForm_IsATFormOrNil;
+begin
+  var Form := TForm.CreateNew(Application);
+  var Dialog := TDialog.CreateNew(Application);
+  try
+    Form.SetBounds(0, 0, 200, 120);
+    Dialog.SetBounds(0, 0, 200, 120);
+    Form.Show;
+    { the thread's active window (not the foreground) }
+    SetActiveWindow(Form.Handle);
+    Chk.IsTrue(GetActiveWindow = Form.Handle, 'the form is the active window');
+    { as Delphi code has it }
+    var Active: TForm := Screen.ActiveForm;
+    Chk.IsTrue(Active = Form, 'ActiveForm is the active TForm');
+    var ActiveCustom: TCustomForm := Screen.ActiveCustomForm;
+    Chk.IsTrue(ActiveCustom = Form, 'ActiveCustomForm too');
+
+    Dialog.Show;
+    SetActiveWindow(Dialog.Handle);
+    Chk.IsTrue(GetActiveWindow = Dialog.Handle, 'the dialog is the active window');
+    Chk.IsTrue(Screen.ActiveForm = nil, 'ActiveForm is nil while a form that is no TForm is active');
+    Chk.IsTrue(Screen.ActiveCustomForm = Dialog, 'ActiveCustomForm is the dialog');
+    Chk.IsTrue(Screen.ActiveWinForm = Dialog, 'ActiveWinForm is the dialog');
+  finally
+    Dialog.Free;
+    Form.Free;
+  end;
+end;
+
+procedure TDelphiFormTests.FormScrollBars_KeepTheirValues;
+begin
+  var Form := TScrollBarForm.CreateNew(nil);
+  try
+    Form.UseBars;
+    Chk.IsTrue(Form.HorzScrollBar.Tracking, 'Tracking is kept');
+    Chk.AreEqual(0, Form.VertScrollBar.Position, 'Position');
+
+    var Bar: TControlScrollBar := Form.VertScrollBar;
+    Chk.IsTrue(Bar.Visible, 'visible by default, as Delphi''s');
+    Bar.Range := 500;
+    Bar.Position := 120;
+    Chk.AreEqual(500, Bar.Range, 'Range');
+    Chk.AreEqual(120, Bar.Position, 'Position inside the range');
+    Bar.Position := 900;
+    Chk.AreEqual(500, Bar.Position, 'Position stops at the range');
+    Bar.Position := -5;
+    Chk.AreEqual(0, Bar.Position, 'and at 0');
+    Bar.Position := 300;
+    Bar.Range := 100;
+    Chk.AreEqual(100, Bar.Position, 'a smaller range takes the position along');
+    Bar.Visible := False;
+    Bar.Increment := 20;
+    Bar.Smooth := True;
+    Chk.IsFalse(Bar.Visible, 'Visible');
+    Chk.AreEqual(20, Bar.Increment, 'Increment');
+
+    Chk.AreEqual(0, Form.HorzScrollBar.Range, 'the other bar has its own values');
+    Chk.IsTrue(Form.HorzScrollBar.Visible, 'the other bar''s Visible');
+    Chk.IsFalse(Form.HorzScrollBar.IsScrollBarVisible, 'no bar on the screen: the form does not scroll');
+
+    { Delphi's property is written too (a form file's HorzScrollBar.* sets the same object) }
+    Form.HorzScrollBar := Form.VertScrollBar;
+    Chk.AreEqual(100, Form.HorzScrollBar.Range, 'assigned: Range');
+    Chk.AreEqual(100, Form.HorzScrollBar.Position, 'assigned: Position');
+    Chk.IsFalse(Form.HorzScrollBar.Visible, 'assigned: Visible');
+    Chk.IsTrue(Form.HorzScrollBar <> Form.VertScrollBar, 'assigned by value');
+  finally
+    Form.Free;
+  end;
+
+  { a scroll box's bars still are the box's scroll state }
+  var Box := TScrollBox.Create(nil);
+  try
+    Chk.AreEqual(Box.ScrollTop, Box.VertScrollBar.Position, 'a scroll box''s Position is ScrollTop');
+    Chk.IsTrue(Box.VertScrollBar.Visible and not Box.HorzScrollBar.Visible, 'a scroll box''s Visible is ScrollBarVisible');
+    Box.HorzScrollBar.Visible := True;
+    Chk.IsTrue(Box.ScrollBarVisible = sbvBoth, 'and sets it');
+  finally
+    Box.Free;
+  end;
+end;
+
+procedure TDelphiFormTests.HookMainWindow_SeesTheMainFormsMessages;
+begin
+  var Main := TForm.CreateNew(nil);
+  var Other := TForm.CreateNew(nil);
+  try
+    Application.SetMainForm(Main);
+    Main.HandleNeeded;
+    Other.HandleNeeded;
+
+    Application.HookMainWindow(Hook);
+    Chk.IsTrue(SendMessage(Main.Handle, HookTestMessage, 5, 6) = 0, 'not taken: the form''s answer');
+    Chk.AreEqual(1, FHooked, 'the hook saw the main form''s message');
+    Chk.IsTrue(FHookedWParam = 5, 'with its parameters');
+
+    SendMessage(Other.Handle, HookTestMessage, 7, 0);
+    Chk.AreEqual(1, FHooked, 'another form''s messages are not the main window''s');
+
+    FHookTakes := True;
+    Chk.IsTrue(SendMessage(Main.Handle, HookTestMessage, 8, 0) = 99, 'taken: Message.Result is the answer');
+    Chk.AreEqual(2, FHooked, 'asked again');
+
+    { in the order they were added; one that takes the message ends it }
+    Application.HookMainWindow(OtherHook);
+    SendMessage(Main.Handle, HookTestMessage, 0, 0);
+    Chk.AreEqual(3, FHooked, 'the first took it: the second was not asked');
+    FHookTakes := False;
+    SendMessage(Main.Handle, HookTestMessage, 0, 0);
+    Chk.AreEqual(104, FHooked, 'not taken: both were asked');
+
+    Application.UnhookMainWindow(Hook);
+    SendMessage(Main.Handle, HookTestMessage, 0, 0);
+    Chk.AreEqual(204, FHooked, 'unhooked: the other alone');
+    Application.UnhookMainWindow(OtherHook);
+    SendMessage(Main.Handle, HookTestMessage, 0, 0);
+    Chk.AreEqual(204, FHooked, 'none left');
+    { one that is not there: nothing happens }
+    Application.UnhookMainWindow(Hook);
+  finally
+    Application.UnhookMainWindow(Hook);
+    Application.UnhookMainWindow(OtherHook);
+    Application.SetMainForm(nil);
+    Other.Free;
+    Main.Free;
+  end;
+end;
+
+procedure TDelphiFormTests.TaskWindows_DisableAndEnable;
+begin
+  var First := TForm.CreateNew(nil);
+  var Second := TForm.CreateNew(nil);
+  var Hidden := TForm.CreateNew(nil);
+  try
+    First.SetBounds(0, 0, 200, 120);
+    Second.SetBounds(40, 40, 200, 120);
+    First.Show;
+    Second.Show;
+    Hidden.HandleNeeded;
+    Chk.IsTrue(IsWindowEnabled(First.Handle) and IsWindowEnabled(Second.Handle), 'both enabled at first');
+
+    { as a modal window does: every other window of the thread }
+    var List: TTaskWindowList := DisableTaskWindows(First.Handle);
+    Chk.IsTrue(IsWindowEnabled(First.Handle), 'the active window stays enabled');
+    Chk.IsFalse(IsWindowEnabled(Second.Handle), 'another window is disabled');
+    Chk.IsTrue(IsWindowEnabled(Hidden.Handle), 'a window that is not shown is left alone');
+    EnableTaskWindows(List);
+    Chk.IsTrue(IsWindowEnabled(Second.Handle), 'enabled again');
+
+    List := DisableTaskWindows(0);
+    Chk.IsFalse(IsWindowEnabled(First.Handle) or IsWindowEnabled(Second.Handle), 'DisableTaskWindows(0): all of them');
+    EnableTaskWindows(List);
+    Chk.IsTrue(IsWindowEnabled(First.Handle) and IsWindowEnabled(Second.Handle), 'all enabled again');
+
+    { a window disabled before stays disabled after }
+    EnableWindow(Second.Handle, False);
+    List := DisableTaskWindows(0);
+    EnableTaskWindows(List);
+    Chk.IsFalse(IsWindowEnabled(Second.Handle), 'one disabled before is not enabled by EnableTaskWindows');
+    Chk.IsTrue(IsWindowEnabled(First.Handle), 'the other is');
+    EnableTaskWindows(nil);
+  finally
+    Hidden.Free;
+    Second.Free;
+    First.Free;
+  end;
+end;
+
+procedure TDelphiFormTests.HelpContext_AsksOnHelp;
+begin
+  var Before := Application.OnHelp;
+  try
+    Application.OnHelp := nil;
+    Chk.IsFalse(Application.HelpContext(7), 'no handler: no help shown');
+    Application.OnHelp := Help;
+    Chk.IsTrue(Application.HelpContext(7), 'the handler''s answer');
+    Chk.AreEqual(Integer(HELP_CONTEXT), FHelpCommand, 'HELP_CONTEXT');
+    Chk.IsTrue(FHelpData = 7, 'the context number');
+    Application.HelpFile := 'app.chm';
+    Chk.AreEqual('app.chm', Application.HelpFile, 'HelpFile is kept');
+  finally
+    Application.HelpFile := '';
+    Application.OnHelp := Before;
+  end;
+end;
+
+procedure TDelphiFormTests.DesignerHook_Compiles;
+begin
+  { no designer at run time: the calls compile and are not made }
+  var Hook: IDesignerHook := nil;
+  var Name := 'none';
+  if Hook <> nil then
+  begin
+    Name := Hook.UniqueName('A');
+    if Hook.GetRoot <> nil then
+      Hook.Modified;
+    if Hook.Form <> nil then
+      Hook.IsControl := False;
+  end;
+  Chk.AreEqual('none', Name, 'nil: nothing called');
+end;
+
 { ---- Win32 names ---- }
+
+var
+  EnumFontsData: Pointer;
+  EnumFontsCalls: Integer;
+
+function StopAtFirstFont(var LogFont: TLogFont; var TextMetric: TTextMetric; FontType: Integer; Data: Pointer): Integer; stdcall;
+begin
+  EnumFontsData := Data;
+  Inc(EnumFontsCalls);
+  { 0: no more }
+  Result := 0;
+end;
+
+procedure TDelphiWin32Tests.EnumFonts_PassesAPointerOn;
+begin
+  var DC := GetDC(0);
+  try
+    var Marker: Integer := 0;
+    EnumFontsData := nil;
+    EnumFontsCalls := 0;
+    { as Delphi code has it: a pointer for the data (Delphi's lpszData: PChar) }
+    EnumFonts(DC, nil, @StopAtFirstFont, @Marker);
+    Chk.AreEqual(1, EnumFontsCalls, 'the callback ran and stopped the enumeration');
+    Chk.IsTrue(EnumFontsData = @Marker, 'the pointer reached the callback');
+
+    var Text := 'data';
+    EnumFonts(DC, nil, @StopAtFirstFont, PChar(Text));
+    Chk.IsTrue(EnumFontsData = Pointer(PChar(Text)), 'a PChar too');
+
+    var Proc: Pointer := @StopAtFirstFont;
+    var Data: Pointer := Self;
+    EnumFontsW(DC, nil, Proc, Data);
+    Chk.IsTrue(EnumFontsData = Pointer(Self), 'EnumFontsW with untyped pointers');
+
+    { the SDK's form stays: an LPARAM }
+    EnumFonts(DC, nil, @StopAtFirstFont, LPARAM(1234));
+    Chk.IsTrue(NativeUInt(EnumFontsData) = 1234, 'an LPARAM');
+    Chk.AreEqual(4, EnumFontsCalls, 'four enumerations');
+  finally
+    ReleaseDC(0, DC);
+  end;
+end;
+
+procedure TDelphiWin32Tests.ExtTextOut_IsTheFunction;
+begin
+  var Bitmap := NewBitmap(40, 20, clWhite);
+  try
+    var DC := Bitmap.Canvas.Handle;
+    SetBkColor(DC, ColorToRGB(clRed));
+    SetTextColor(DC, ColorToRGB(clBlue));
+    var Area := Rect(0, 0, 40, 20);
+    var Text := 'x';
+    var Options: Integer := ETO_OPAQUE;
+    { as Delphi code has it: the function, not GDI's escape number of the same name }
+    Chk.IsTrue(ExtTextOut(DC, 1, 2, Options, @Area, Pointer(PChar(Text)), Length(Text), nil), 'ExtTextOut draws');
+    Chk.AreEqual(Integer(clRed), Integer(Bitmap.Canvas.Pixels[38, 18]), 'the rectangle is filled with the background color');
+    Chk.IsTrue(ExtTextOutW(DC, 1, 2, 0, nil, PChar(Text), 1, nil), 'ExtTextOutW');
+    { the escape numbers have Delphi's spelling }
+    Chk.AreEqual(512, _EXTTEXTOUT, '_EXTTEXTOUT');
+    Chk.AreEqual(11, _ENDDOC, '_ENDDOC');
+    Chk.AreEqual(2, _MOUSE_EVENT, '_MOUSE_EVENT');
+  finally
+    Bitmap.Free;
+  end;
+end;
+
+procedure TDelphiWin32Tests.GetLocaleChar_IsAChar;
+var
+  Buffer: array[0..7] of Char;
+begin
+  var Locale := GetSystemDefaultLCID;
+  { as Delphi code has it }
+  var Separator: Char := GetLocaleChar(Locale, LOCALE_SDECIMAL, '!');
+  Chk.IsTrue(GetLocaleInfoW(Locale, LOCALE_SDECIMAL, @Buffer[0], Length(Buffer)) > 0, 'the locale has a decimal separator');
+  Chk.IsTrue(Separator = Buffer[0], 'GetLocaleChar gives its first character');
+  Chk.AreEqual(string(Buffer), GetLocaleStr(Locale, LOCALE_SDECIMAL, '!'), 'GetLocaleStr gives the text');
+  { no such value: the default }
+  Chk.IsTrue(GetLocaleChar(Locale, $7FFFFFF, 'q') = 'q', 'GetLocaleChar''s default');
+  Chk.AreEqual('none', GetLocaleStr(Locale, $7FFFFFF, 'none'), 'GetLocaleStr''s default');
+  { the request's own use: the measurement system, a digit }
+  var Measure: Char := GetLocaleChar(Locale, LOCALE_IMEASURE, ' ');
+  Chk.IsTrue((Measure = '0') or (Measure = '1'), 'LOCALE_IMEASURE is 0 or 1');
+end;
 
 procedure TDelphiWin32Tests.Names_OfWinapiUnits;
 begin
@@ -1059,5 +1498,6 @@ initialization
   RegisterTest(TDelphiMenuTests);
   RegisterTest(TDelphiControlTests);
   RegisterTest(TDelphiOleTests);
+  RegisterTest(TDelphiFormTests);
 
 end.

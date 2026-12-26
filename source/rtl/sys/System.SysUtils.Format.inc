@@ -566,7 +566,13 @@ begin
                 vtCurrency:
                   ToAdd:=TFormatString(FloatToStrF(Args[doarg].VCurrency^,ffexponent,Prec,3,FormatSettings));
                 vtExtended:
+                  begin
+                  { more than 18 is no precision at all, as in Delphi: the
+                    default 15 digits }
+                  if Prec>18 then
+                    Prec:=-1;
                   ToAdd:=TFormatString(FloatToStrF(Args[doarg].VExtended^,ffexponent,Prec,3,FormatSettings));
+                  end;
                 else
                   DoFormatError(feInvalidArgindex,ansistring(Fmt));
               end;
@@ -588,7 +594,11 @@ begin
                 vtCurrency:
                   ToAdd:=TFormatString(FloatToStrF(Args[doarg].VCurrency^,ffGeneral,Prec,3,FormatSettings));
                 vtExtended:
+                  begin
+                  if Prec>18 then
+                    Prec:=-1;
                   ToAdd:=TFormatString(FloatToStrF(Args[doarg].VExtended^,ffGeneral,Prec,3,FormatSettings));
+                  end;
                 else
                   DoFormatError(feInvalidArgindex,ansistring(Fmt));
               end;

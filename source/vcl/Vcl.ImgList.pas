@@ -189,6 +189,10 @@ type
     procedure Draw(AD2D: TD2DCanvas; AIndex, AX, AY: Integer); overload;
     /// <summary>크기·색을 지정해 그립니다. PathData 항목만 색이 적용됩니다(풀 SVG 는 원본색).</summary>
     procedure Draw(AD2D: TD2DCanvas; AIndex, AX, AY, ASize: Integer; AColor: TColor; AAlpha: Single = 1.0); overload;
+    /// <summary>활성 여부에 맞게 그립니다 — 비활성인 색 아이콘(풀 SVG)은 옅게(<c>TSvgIcon.DrawState</c>).
+    ///   AColor 는 그 상태의 글자 색 그대로.</summary>
+    procedure DrawState(AD2D: TD2DCanvas; AIndex, AX, AY, ASize: Integer; AColor: TColor; AEnabled: Boolean;
+      AAlpha: Single = 1.0);
     /// <summary>델파이 모양 — GDI 캔버스의 (X, Y) 에 기본 Size·Color 로 그립니다.</summary>
     /// <remarks>
     ///   아이콘의 투명도를 살려 얹는다(알파 블렌드). <paramref name="Enabled"/> 가 False 면 흐리게 그린다.
@@ -570,7 +574,7 @@ end;
 
 procedure TImageList.Draw(Canvas: Vcl.Graphics.TCanvas; X, Y, Index: Integer; Enabled: Boolean);
 const
-  DisabledAlpha = 102;  { 40 % }
+  DisabledAlpha = Round(255 * SVG_DISABLED_ALPHA);  { 40 % — D2D 로 그릴 때(DrawState)와 같은 값 }
 begin
   var LIcon := GetIcon(Index);
   var LPixels: TArray<Cardinal>;
@@ -628,6 +632,16 @@ begin
   if LIcon <> nil then
   begin
     LIcon.Draw(AD2D, AX, AY, ASize, AColor, AAlpha);
+  end;
+end;
+
+procedure TImageList.DrawState(AD2D: TD2DCanvas; AIndex, AX, AY, ASize: Integer; AColor: TColor; AEnabled: Boolean;
+  AAlpha: Single);
+begin
+  var LIcon := GetIcon(AIndex);
+  if LIcon <> nil then
+  begin
+    LIcon.DrawState(AD2D, AX, AY, ASize, AColor, AEnabled, AAlpha);
   end;
 end;
 {$ENDREGION}

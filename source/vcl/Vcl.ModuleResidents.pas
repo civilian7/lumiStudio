@@ -134,9 +134,9 @@ begin
     end;
     if Screen <> nil then
     begin
-      for var I := 0 to Screen.FormCount - 1 do
+      for var I := 0 to Screen.WinFormCount - 1 do
       begin
-        Visit(Screen.Forms[I]);
+        Visit(Screen.WinForms[I]);
       end;
       for var I := 0 to Screen.DataModuleCount - 1 do
       begin

@@ -19,13 +19,15 @@ uses
 
 /// <summary>버튼 콘텐츠를 ARect 안에 Display/IconPosition 규칙으로 배치·렌더합니다.
 ///   AIconSize/AGap/APad 는 호출부가 DPI 스케일해 전달한 픽셀값입니다.</summary>
+/// <param name="AEnabled">False 이면 색 아이콘(풀 SVG)을 옅게 그립니다(<c>TSvgIcon.DrawState</c>). 글자·단색 아이콘의
+///   비활성 색은 지금처럼 AFg 로 넘깁니다.</param>
 /// <remarks>AWordWrap 이 True 면 캡션이 글자 자리의 폭을 넘을 때 줄을 바꿉니다(델파이 <c>TButton.WordWrap</c>). 설명이 붙는 표시(bdIconTextDesc)에는 쓰이지 않습니다.</remarks>
 procedure DrawButtonContent(AD2D: TD2DCanvas; const ARect: TRect;
   ADisplay: TButtonDisplay; AIconPos: TIconPosition;
   const AIconName, ACaption, ADescription: string;
   AIconSize, AGap: Integer; const APad: TRect; AFg, ADescFg: TColor;
   const AFontName: string; AFontSize: Integer; AIcon: TSvgIcon = nil; ABold: Boolean = False;
-  AWordWrap: Boolean = False);
+  AWordWrap: Boolean = False; AEnabled: Boolean = True);
 
 /// <summary>
 ///   <see cref="DrawButtonContent"/> 가 잘리지 않고 그리는 데 필요한 <b>최소 폭</b>을 잽니다.
@@ -83,10 +85,11 @@ procedure DrawDropChevronAt(AD2D: TD2DCanvas; ACX, ACY: Integer; AColor: TColor;
 /// <param name="AFg">아이콘·텍스트 전경색</param>
 /// <param name="ACurrentPPI">현재 DPI. 아이콘·갭을 스케일하는 데 사용됩니다.</param>
 /// <param name="AAlign">텍스트 및 그룹 수평 정렬</param>
+/// <param name="AEnabled">False 이면 색 아이콘(풀 SVG)을 옅게 그립니다(<c>TSvgIcon.DrawState</c>)</param>
 procedure DrawSegmentContent(AD2D: TD2DCanvas; const ARect: TRect;
   const ACaption, AIconName: string;
   ADisplay: TButtonDisplay; AIconSize: Integer;
-  AFg: TColor; ACurrentPPI: Integer; AAlign: TAlignment);
+  AFg: TColor; ACurrentPPI: Integer; AAlign: TAlignment; AEnabled: Boolean = True);
 
 /// <summary>바 아이템 상태 집합(TBarItemStates)을 테마 토큰 색으로 변환합니다.
 ///   우선순위: Disabled > Pressed > Checked > Hot > 기본.
@@ -159,7 +162,7 @@ end;
 procedure DrawSegmentContent(AD2D: TD2DCanvas; const ARect: TRect;
   const ACaption, AIconName: string;
   ADisplay: TButtonDisplay; AIconSize: Integer;
-  AFg: TColor; ACurrentPPI: Integer; AAlign: TAlignment);
+  AFg: TColor; ACurrentPPI: Integer; AAlign: TAlignment; AEnabled: Boolean = True);
 var
   LIcon: TSvgIcon;
   LScaledIconSize: Integer;
@@ -194,7 +197,7 @@ begin
     begin
       var LIX := ARect.Left + (ARect.Width - LScaledIconSize) div 2;
       LIY := ARect.Top + (ARect.Height - LScaledIconSize) div 2;
-      LIcon.Draw(AD2D, LIX, LIY, LScaledIconSize, AFg);
+      LIcon.DrawState(AD2D, LIX, LIY, LScaledIconSize, AFg, AEnabled);
     end;
 
     Exit;
@@ -249,7 +252,7 @@ begin
 
   if LIcon <> nil then
   begin
-    LIcon.Draw(AD2D, LX, LIY, LScaledIconSize, AFg);
+    LIcon.DrawState(AD2D, LX, LIY, LScaledIconSize, AFg, AEnabled);
     LX := LX + LScaledIconSize + IfThen(LHasText, LGap, 0);
   end;
 
@@ -295,7 +298,7 @@ procedure DrawButtonContent(AD2D: TD2DCanvas; const ARect: TRect;
   const AIconName, ACaption, ADescription: string;
   AIconSize, AGap: Integer; const APad: TRect; AFg, ADescFg: TColor;
   const AFontName: string; AFontSize: Integer; AIcon: TSvgIcon = nil; ABold: Boolean = False;
-  AWordWrap: Boolean = False);
+  AWordWrap: Boolean = False; AEnabled: Boolean = True);
 begin
   var LInner := Rect(ARect.Left + APad.Left, ARect.Top + APad.Top,
     ARect.Right - APad.Right, ARect.Bottom - APad.Bottom);
@@ -327,7 +330,7 @@ begin
     begin
       var LIX := LInner.Left + (LInner.Width - AIconSize) div 2;
       var LIY := LInner.Top + (LInner.Height - AIconSize) div 2;
-      LIcon.Draw(AD2D, LIX, LIY, AIconSize, AFg);
+      LIcon.DrawState(AD2D, LIX, LIY, AIconSize, AFg, AEnabled);
     end;
 
     Exit;
@@ -340,7 +343,7 @@ begin
     if LIcon <> nil then
     begin
       var LIY := LInner.Top + (LInner.Height - AIconSize) div 2;
-      LIcon.Draw(AD2D, LLeft, LIY, AIconSize, AFg);
+      LIcon.DrawState(AD2D, LLeft, LIY, AIconSize, AFg, AEnabled);
       LLeft := LLeft + AIconSize + AGap;
     end;
 
@@ -379,7 +382,7 @@ begin
     if LIcon <> nil then
     begin
       var LIX := LInner.Left + (LInner.Width - AIconSize) div 2;
-      LIcon.Draw(AD2D, LIX, LTop, AIconSize, AFg);
+      LIcon.DrawState(AD2D, LIX, LTop, AIconSize, AFg, AEnabled);
       LTop := LTop + AIconSize + AGap;
     end;
 
@@ -437,7 +440,7 @@ begin
 
     if LIcon <> nil then
     begin
-      LIcon.Draw(AD2D, LStartX + LTextW + IfThen(LHasText, AGap, 0), LIY, AIconSize, AFg);
+      LIcon.DrawState(AD2D, LStartX + LTextW + IfThen(LHasText, AGap, 0), LIY, AIconSize, AFg, AEnabled);
     end;
   end
   else
@@ -445,7 +448,7 @@ begin
     var LX := LStartX;
     if LIcon <> nil then
     begin
-      LIcon.Draw(AD2D, LX, LIY, AIconSize, AFg);
+      LIcon.DrawState(AD2D, LX, LIY, AIconSize, AFg, AEnabled);
       LX := LX + AIconSize + IfThen(LHasText, AGap, 0);
     end;
 

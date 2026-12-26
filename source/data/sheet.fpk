@@ -16,7 +16,9 @@ contains
   Data.Sheet.Formulas,
   Data.Sheet.Calc,
   Data.Sheet.Functions,
+  Data.Sheet.FormatKinds,
   Data.Sheet.Book,
+  Data.Sheet.Search,
   Data.Sheet.Xlsx;
 
 end.

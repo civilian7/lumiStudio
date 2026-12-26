@@ -478,9 +478,9 @@ begin
     LRoot.S['generated'] := DateToISO8601(Now, False);
 
     var LForms := LRoot.A['forms'];
-    for var I := 0 to Screen.FormCount - 1 do
+    for var I := 0 to Screen.WinFormCount - 1 do
     begin
-      HelpMapFillForm(LForms.AddObject, Screen.Forms[I]);
+      HelpMapFillForm(LForms.AddObject, Screen.WinForms[I]);
     end;
 
     TJsonHelper.SaveObjectToFile(LRoot, AFileName, True);
@@ -501,9 +501,9 @@ begin
     var LTools := LRoot.A['toolbars'];
     var LActions := LRoot.A['actions'];
 
-    for var I := 0 to Screen.FormCount - 1 do
+    for var I := 0 to Screen.WinFormCount - 1 do
     begin
-      var LForm := Screen.Forms[I];
+      var LForm := Screen.WinForms[I];
 
       HelpMapFillForm(LForms.AddObject, LForm);
       HelpMapAddActions(LActions, LForm);

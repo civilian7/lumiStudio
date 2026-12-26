@@ -1144,8 +1144,8 @@ begin
         LIconY := LR.Top + Sc(CBarPopupToolPad) div 2;
       end;
 
-      TSvgIconRegistry.Draw(LItem.IconName, FD2D,
-        LR.Left + (LR.Width - LSize) div 2, LIconY, LSize, LColor);
+      TSvgIconRegistry.DrawState(LItem.IconName, FD2D,
+        LR.Left + (LR.Width - LSize) div 2, LIconY, LSize, LColor, LItem.Enabled);
     end;
 
     if LHasCaption and (LItem.Caption <> '') then
@@ -1852,7 +1852,7 @@ begin
           if bisDisabled in LItem.State then
           begin
             ResolveStyleColor(LItemDisabledStyle.Fg, Theme('text.secondary'), LIconColor);
-            LIconAlpha := 0.4;
+            LIconAlpha := SVG_DISABLED_ALPHA;
           end
           else
             ResolveStyleColor(LItemNormalStyle.Fg, Theme('text'), LIconColor);

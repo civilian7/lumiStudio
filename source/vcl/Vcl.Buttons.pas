@@ -1726,9 +1726,9 @@ procedure TCustomSpeedButton.DrawSpeedImage(AKind: Integer; AIcon: TSvgIcon; AX,
 begin
   case AKind of
     1:
-      FImages.Draw(D2D, FImageIndex, AX, AY, AIconPx, AFg);
+      FImages.DrawState(D2D, FImageIndex, AX, AY, AIconPx, AFg, Enabled);
     2:
-      AIcon.Draw(D2D, AX, AY, AIconPx, AFg);
+      AIcon.DrawState(D2D, AX, AY, AIconPx, AFg, Enabled);
     3:
       { 알파를 실은 그림(폼의 file("a.bmp") 로 읽은 32비트)은 알파대로 }
       begin
@@ -1950,7 +1950,7 @@ begin
         LIconY := (Height - Sc(FIconSize)) div 2;
       end;
 
-      LIcon.Draw(D2D, LIconX, LIconY, Sc(FIconSize), LFg);
+      LIcon.DrawState(D2D, LIconX, LIconY, Sc(FIconSize), LFg, Enabled);
     end;
   end;
 
@@ -2091,7 +2091,7 @@ begin
   if Assigned(FImages) and FImages.IsValidIndex(FImageIndex) then
   begin
     var LImgY := (Height - LIconPx) div 2;
-    FImages.Draw(D2D, FImageIndex, LX, LImgY, LIconPx, LFg);
+    FImages.DrawState(D2D, FImageIndex, LX, LImgY, LIconPx, LFg, Enabled);
     LX := LX + LIconPx + Sc(4);
   end
   else
@@ -2101,7 +2101,7 @@ begin
     if LIcon <> nil then
     begin
       var LIconY := (Height - LIconPx) div 2;
-      LIcon.Draw(D2D, LX, LIconY, LIconPx, LFg);
+      LIcon.DrawState(D2D, LX, LIconY, LIconPx, LFg, Enabled);
       LX := LX + LIconPx + Sc(4);
     end;
   end;
@@ -2611,7 +2611,7 @@ begin
     var LIcon := SvgIcons.Get(FIconName);
     if LIcon <> nil then
     begin
-      LIcon.Draw(D2D, LX, (Height - Sc(FIconSize)) div 2, Sc(FIconSize), LFg);
+      LIcon.DrawState(D2D, LX, (Height - Sc(FIconSize)) div 2, Sc(FIconSize), LFg, Enabled);
       Inc(LX, Sc(FIconSize) + Sc(4));
     end;
   end;
@@ -2765,11 +2765,11 @@ begin
     var LIconY := (Height - LIconPx) div 2;
     if LUseImages then
     begin
-      FImages.Draw(D2D, FImageIndex, LIconX, LIconY, LIconPx, LFg);
+      FImages.DrawState(D2D, FImageIndex, LIconX, LIconY, LIconPx, LFg, Enabled);
     end
     else
     begin
-      LNamedIcon.Draw(D2D, LIconX, LIconY, LIconPx, LFg);
+      LNamedIcon.DrawState(D2D, LIconX, LIconY, LIconPx, LFg, Enabled);
     end;
 
     LTextLeft := LIconX + LIconPx + Sc(10);
@@ -3292,7 +3292,7 @@ begin
           Inc(LContentW, Sc(4) + D2D.TextWidth(LItem.Caption));
 
         var LStartX := LR.Left + (LR.Width - LContentW) div 2;
-        LIcon.Draw(D2D, LStartX, (Height - LIconSize) div 2, LIconSize, LFg);
+        LIcon.DrawState(D2D, LStartX, (Height - LIconSize) div 2, LIconSize, LFg, LItem.Enabled);
 
         if LItem.Caption <> '' then
           D2D.DrawText(LItem.Caption, LStartX + LIconSize + Sc(4), (Height - D2D.TextHeight('A')) div 2, LFg);
@@ -5353,7 +5353,7 @@ begin
       FIconName, LCaption, FDescription,
       LIconSz, LGap, LPad, LFg, LDescFg,
       PickStr(LStyle.FontName, Font.Name), PickInt(LStyle.FontSize, Font.Size), LImgIcon,
-      LStyle.FontStyleSet and (fsBold in LStyle.FontStyle), FWordWrap);
+      LStyle.FontStyleSet and (fsBold in LStyle.FontStyle), FWordWrap, Enabled);
   end;
 
   { Enter 를 받는 단추(포커스가 있는 단추, 없으면 기본 단추) — Windows 관례대로 글자색 점선 사각형.

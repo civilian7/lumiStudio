@@ -78,6 +78,10 @@ type
   ///   델파이 <c>TControlScrollBar</c> — 스크롤 상자의 한쪽 막대를 델파이 이름으로 다룬다
   ///   (<c>VertScrollBar.Position</c>). 값을 따로 들지 않고 상자의 스크롤 상태를 그대로 읽고 쓴다.
   /// </summary>
+  /// <remarks>
+  ///   상자 없이(<c>nil</c>) 만들면 값만 간직한다 — 폼의 <c>HorzScrollBar</c>·<c>VertScrollBar</c> 가 그렇다
+  ///   (폼은 스스로 스크롤하지 않는다. 내용을 굴리려면 <c>TScrollBox</c> 를 얹는다).
+  /// </remarks>
   TControlScrollBar = class(TPersistent)
   private
     FBox: TScrollBox;
@@ -85,6 +89,10 @@ type
     FTracking: Boolean;
     FSmooth: Boolean;
     FMinRange: Integer;
+    { 상자가 없을 때 간직하는 값 }
+    FHeldPosition: Integer;
+    FHeldVisible: Boolean;
+    FHeldIncrement: Integer;
     function  GetPosition: Integer;
     procedure SetPosition(AValue: Integer);
     function  GetRange: Integer;
@@ -95,6 +103,8 @@ type
     procedure SetIncrement(AValue: Integer);
   public
     constructor Create(ABox: TScrollBox; AVertical: Boolean);
+    /// <summary>다른 막대의 값(범위·위치·보임·한 칸·Tracking·Smooth)을 가져온다.</summary>
+    procedure Assign(Source: TPersistent); override;
     /// <summary>막대가 지금 보일 만큼 내용이 넘치는지.</summary>
     function IsScrollBarVisible: Boolean;
     /// <summary>스크롤 위치(px) — 상자의 <c>ScrollTop</c>·<c>ScrollLeft</c>.</summary>
@@ -361,15 +371,48 @@ begin
   FBox := ABox;
   FVertical := AVertical;
   FTracking := True;
+  FHeldVisible := True;
+  FHeldIncrement := 8;
+end;
+
+procedure TControlScrollBar.Assign(Source: TPersistent);
+begin
+  if Source is TControlScrollBar then
+  begin
+    var LSource := TControlScrollBar(Source);
+
+    Visible := LSource.Visible;
+    Range := LSource.Range;
+    Position := LSource.Position;
+    Increment := LSource.Increment;
+    FTracking := LSource.FTracking;
+    FSmooth := LSource.FSmooth;
+  end
+  else
+  begin
+    inherited Assign(Source);
+  end;
 end;
 
 function TControlScrollBar.GetPosition: Integer;
 begin
+  if not Assigned(FBox) then
+  begin
+    Exit(FHeldPosition);
+  end;
+
   Result := if FVertical then FBox.ScrollTop else FBox.ScrollLeft;
 end;
 
 procedure TControlScrollBar.SetPosition(AValue: Integer);
 begin
+  if not Assigned(FBox) then
+  begin
+    { 범위 안에서만 — 범위가 0 이면 늘 0 이다(델파이도 굴릴 것이 없으면 0 에 머문다). }
+    FHeldPosition := EnsureRange(AValue, 0, FMinRange);
+    Exit;
+  end;
+
   if FVertical then
   begin
     FBox.ScrollTop := AValue;
@@ -382,6 +425,11 @@ end;
 
 function TControlScrollBar.GetRange: Integer;
 begin
+  if not Assigned(FBox) then
+  begin
+    Exit(FMinRange);
+  end;
+
   Result := if FVertical then FBox.ContentHeight else FBox.ContentWidth;
 end;
 
@@ -391,6 +439,11 @@ begin
   if FMinRange <> AValue then
   begin
     FMinRange := AValue;
+    if not Assigned(FBox) then
+    begin
+      FHeldPosition := Min(FHeldPosition, FMinRange);
+    end
+    else
     if not (csDestroying in FBox.ComponentState) then
     begin
       FBox.UpdateContentSize;
@@ -400,12 +453,23 @@ end;
 
 function TControlScrollBar.GetVisible: Boolean;
 begin
+  if not Assigned(FBox) then
+  begin
+    Exit(FHeldVisible);
+  end;
+
   var LShown := FBox.ScrollBarVisible;
   Result := (LShown = sbvBoth) or (FVertical and (LShown = sbvVertical)) or (not FVertical and (LShown = sbvHorizontal));
 end;
 
 procedure TControlScrollBar.SetVisible(AValue: Boolean);
 begin
+  if not Assigned(FBox) then
+  begin
+    FHeldVisible := AValue;
+    Exit;
+  end;
+
   if AValue = GetVisible then
   begin
     Exit;
@@ -437,16 +501,33 @@ end;
 
 function TControlScrollBar.GetIncrement: Integer;
 begin
+  if not Assigned(FBox) then
+  begin
+    Exit(FHeldIncrement);
+  end;
+
   Result := FBox.ScrollStep;
 end;
 
 procedure TControlScrollBar.SetIncrement(AValue: Integer);
 begin
+  if not Assigned(FBox) then
+  begin
+    FHeldIncrement := AValue;
+    Exit;
+  end;
+
   FBox.ScrollStep := AValue;
 end;
 
 function TControlScrollBar.IsScrollBarVisible: Boolean;
 begin
+  if not Assigned(FBox) then
+  begin
+    { 값만 든 막대는 화면에 없다 }
+    Exit(False);
+  end;
+
   Result := GetVisible and (if FVertical then FBox.MaxScrollTop > 0 else FBox.MaxScrollLeft > 0);
 end;
 

@@ -3863,7 +3863,7 @@ begin
     Inc(LRect.Left, MulDiv(LBar.ItemPadding, ItemPPI, 96) div 2);
 
   DrawSegmentContent(AD2D, LRect, GetDisplayCaption, GetDisplayIcon,
-    DisplayToButtonDisplay(LStyle), LBar.IconSize, LFg, ItemPPI, taLeftJustify);
+    DisplayToButtonDisplay(LStyle), LBar.IconSize, LFg, ItemPPI, taLeftJustify, not (bisDisabled in LState));
 end;
 
 {$ENDREGION}

@@ -249,7 +249,7 @@ type
   ThumbnailStreamCacheOptions = Win32.Core.Shell.ThumbnailStreamCacheOptions;
   UNDOCK_REASON = Win32.Core.Shell.UNDOCK_REASON;
   URLASSOCIATIONDIALOG_IN_FLAGS = Win32.Core.Shell.URLASSOCIATIONDIALOG_IN_FLAGS;
-  URLIS = Win32.Core.Shell.URLIS;
+  URLIS_ = Win32.Core.Shell.URLIS_;
   URL_PART = Win32.Core.Shell.URL_PART;
   URL_SCHEME = Win32.Core.Shell.URL_SCHEME;
   VALIDATEUNC_OPTION = Win32.Core.Shell.VALIDATEUNC_OPTION;
@@ -2875,13 +2875,13 @@ const
   UR_MONITOR_DISCONNECT = UNDOCK_REASON(1);
   URLASSOCDLG_FL_USE_DEFAULT_NAME = URLASSOCIATIONDIALOG_IN_FLAGS(1);
   URLASSOCDLG_FL_REGISTER_ASSOC = URLASSOCIATIONDIALOG_IN_FLAGS(2);
-  URLIS_URL = URLIS(0);
-  URLIS_OPAQUE = URLIS(1);
-  URLIS_NOHISTORY = URLIS(2);
-  URLIS_FILEURL = URLIS(3);
-  URLIS_APPLIABLE = URLIS(4);
-  URLIS_DIRECTORY = URLIS(5);
-  URLIS_HASQUERY = URLIS(6);
+  URLIS_URL = URLIS_(0);
+  URLIS_OPAQUE = URLIS_(1);
+  URLIS_NOHISTORY = URLIS_(2);
+  URLIS_FILEURL = URLIS_(3);
+  URLIS_APPLIABLE = URLIS_(4);
+  URLIS_DIRECTORY = URLIS_(5);
+  URLIS_HASQUERY = URLIS_(6);
   URL_PART_NONE = URL_PART(0);
   URL_PART_SCHEME = URL_PART(1);
   URL_PART_HOSTNAME = URL_PART(2);
@@ -5119,7 +5119,7 @@ function UrlCombineW(pszBase: PWSTR; pszRelative: PWSTR; pszCombined: PWSTR; pcc
 function UrlCanonicalizeW(pszUrl: PWSTR; pszCanonicalized: PWSTR; pcchCanonicalized: PCardinal; dwFlags: Cardinal): HRESULT; overload; stdcall; external 'shlwapi.dll' name 'UrlCanonicalizeW';
 function UrlIsOpaqueW(pszURL: PWSTR): BOOL; overload; stdcall; external 'shlwapi.dll' name 'UrlIsOpaqueW';
 function UrlIsNoHistoryW(pszURL: PWSTR): BOOL; overload; stdcall; external 'shlwapi.dll' name 'UrlIsNoHistoryW';
-function UrlIsW(pszUrl: PWSTR; aUrlIs: URLIS): BOOL; overload; stdcall; external 'shlwapi.dll' name 'UrlIsW';
+function UrlIsW(pszUrl: PWSTR; aUrlIs: URLIS_): BOOL; overload; stdcall; external 'shlwapi.dll' name 'UrlIsW';
 function UrlGetLocationW(pszURL: PWSTR): PWSTR; overload; stdcall; external 'shlwapi.dll' name 'UrlGetLocationW';
 function UrlUnescapeW(pszUrl: PWSTR; pszUnescaped: PWSTR; pcchUnescaped: PCardinal; dwFlags: Cardinal): HRESULT; overload; stdcall; external 'shlwapi.dll' name 'UrlUnescapeW';
 function UrlEscapeW(pszUrl: PWSTR; pszEscaped: PWSTR; pcchEscaped: PCardinal; dwFlags: Cardinal): HRESULT; overload; stdcall; external 'shlwapi.dll' name 'UrlEscapeW';

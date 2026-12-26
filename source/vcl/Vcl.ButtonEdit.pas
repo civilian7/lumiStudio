@@ -1333,7 +1333,7 @@ begin
   begin
     var LCX := (ARect.Left + ARect.Right - LIconSize) div 2;
     var LCY := (ARect.Top + ARect.Bottom - LIconSize) div 2;
-    SvgIcons.Draw(LItem.FIconName, AD2D, LCX, LCY, LIconSize, LIconColor);
+    SvgIcons.DrawState(LItem.FIconName, AD2D, LCX, LCY, LIconSize, LIconColor, LItem.FEnabled);
   end
   else
   begin

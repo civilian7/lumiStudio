@@ -239,6 +239,8 @@ type
   TStyleChange = reference to procedure(var AStyle: TSheetStyle);
   TLineChange = reference to procedure(var ALine: TSheetLine);
   TBorderPlace = (bpAll, bpOutline, bpInside, bpTop, bpBottom, bpLeft, bpRight, bpNone);
+  { the lines around cells and those between them }
+  TSheetEdge = (seTop, seBottom, seLeft, seRight, seInnerRows, seInnerCols);
   TPasteKind = (pkAll, pkValues, pkFormulas, pkStyles);
 
   { copied cells, as they were }
@@ -360,6 +362,11 @@ type
     procedure ChangeStyle(ASheet: TSheet; const AArea: TSheetArea; const AChange: TStyleChange);
     procedure SetBorders(ASheet: TSheet; const AArea: TSheetArea; APlace: TBorderPlace; ABorder: TSheetBorderStyle = slThin;
       AColor: Integer = 0);
+    procedure SetEdge(ASheet: TSheet; const AArea: TSheetArea; AEdge: TSheetEdge; const ABorder: TSheetBorder);
+    { False when it is not the same all along }
+    function EdgeOf(ASheet: TSheet; const AArea: TSheetArea; AEdge: TSheetEdge; out ABorder: TSheetBorder): Boolean;
+    { of the cells of AArea, each once }
+    function StylesIn(ASheet: TSheet; const AArea: TSheetArea): TArray<Integer>;
     procedure SetRowHeight(ASheet: TSheet; AFirst, ALast, AHeight: Integer);
     procedure SetColWidth(ASheet: TSheet; AFirst, ALast, AWidth: Integer);
     procedure HideRows(ASheet: TSheet; AFirst, ALast: Integer; AIsHidden: Boolean = True);
@@ -1858,9 +1865,10 @@ begin
     svNumber:
       if IsDateFormat(Format) and (Cell.Value.Number >= 0) then
       begin
+        { a day and a time have two spaces between them }
         var HasTime := Frac(Cell.Value.Number) <> 0;
-        Result := ShowValue(Cell.Value, if Pos('[', Format) > 0 then '[h]:mm:ss' else (if Cell.Value.Number < 1 then 'h:mm:ss'
-          else (if HasTime then 'yyyy-mm-dd h:mm:ss' else 'yyyy-mm-dd')));
+        Result := ShowValue(Cell.Value, if HasTime or (Cell.Value.Number < 1) then
+          (if Cell.Value.Number < 1 then '' else 'yyyy-mm-dd  ') + 'h:mm:ss AM/PM' else 'yyyy-mm-dd');
       end
       else if Pos('%', Format) > 0 then
         Result := PlainNumber(Cell.Value.Number * 100) + '%'
@@ -2037,10 +2045,19 @@ begin
   end;
 end;
 
-procedure TSheetBook.SetBorders(ASheet: TSheet; const AArea: TSheetArea; APlace: TBorderPlace; ABorder: TSheetBorderStyle;
-  AColor: Integer);
+{ lines around whole columns end with what is used }
+function UsedPart(ASheet: TSheet; const AArea: TSheetArea): TSheetArea;
+begin
+  Result := AArea;
+  if Result.RowCount = SheetRowLimit then
+    Result.Bottom := Max(0, ASheet.UsedRows - 1);
+  if Result.ColCount = SheetColLimit then
+    Result.Right := Max(0, ASheet.UsedCols - 1);
+end;
 
-  procedure Side(ATop, ALeft, ABottom, ARight: Integer; ASide: TSheetSide; AStyle: TSheetBorderStyle);
+procedure TSheetBook.SetEdge(ASheet: TSheet; const AArea: TSheetArea; AEdge: TSheetEdge; const ABorder: TSheetBorder);
+
+  procedure Side(ATop, ALeft, ABottom, ARight: Integer; ASide: TSheetSide; const ALine: TSheetBorder);
   begin
     if (ATop < 0) or (ALeft < 0) or (ABottom >= SheetRowLimit) or (ARight >= SheetColLimit) or (ABottom < ATop) or
       (ARight < ALeft) then
@@ -2048,52 +2065,148 @@ procedure TSheetBook.SetBorders(ASheet: TSheet; const AArea: TSheetArea; APlace:
     ChangeStyle(ASheet, TSheetArea.Make(ATop, ALeft, ABottom, ARight),
       procedure(var AChanged: TSheetStyle)
       begin
-        AChanged.Borders[ASide].Style := AStyle;
-        AChanged.Borders[ASide].Color := AColor;
+        AChanged.Borders[ASide] := ALine;
       end);
   end;
 
 begin
-  var Area := AArea;
-  { lines around whole columns end with what is used }
-  if Area.RowCount = SheetRowLimit then
-    Area.Bottom := Max(0, ASheet.UsedRows - 1);
-  if Area.ColCount = SheetColLimit then
-    Area.Right := Max(0, ASheet.UsedCols - 1);
-  var Line := if APlace = bpNone then slNone else ABorder;
+  var Area := UsedPart(ASheet, AArea);
+  var Line := ABorder;
+  if Line.Style = slNone then
+    Line.Color := NoColor;
+  var Nothing: TSheetBorder;
+  Nothing.Style := slNone;
+  Nothing.Color := NoColor;
   BeginChange;
   try
-    if APlace in [bpAll, bpInside, bpNone] then
-    begin
-      Side(Area.Top + 1, Area.Left, Area.Bottom, Area.Right, sdTop, Line);
-      Side(Area.Top, Area.Left, Area.Bottom - 1, Area.Right, sdBottom, Line);
-      Side(Area.Top, Area.Left + 1, Area.Bottom, Area.Right, sdLeft, Line);
-      Side(Area.Top, Area.Left, Area.Bottom, Area.Right - 1, sdRight, Line);
-    end;
-    { a line between two cells belongs to both: the neighbour's goes, or it would still be seen }
-    if APlace in [bpAll, bpOutline, bpTop, bpNone] then
-    begin
-      Side(Area.Top, Area.Left, Area.Top, Area.Right, sdTop, Line);
-      Side(Area.Top - 1, Area.Left, Area.Top - 1, Area.Right, sdBottom, slNone);
-    end;
-    if APlace in [bpAll, bpOutline, bpBottom, bpNone] then
-    begin
-      Side(Area.Bottom, Area.Left, Area.Bottom, Area.Right, sdBottom, Line);
-      Side(Area.Bottom + 1, Area.Left, Area.Bottom + 1, Area.Right, sdTop, slNone);
-    end;
-    if APlace in [bpAll, bpOutline, bpLeft, bpNone] then
-    begin
-      Side(Area.Top, Area.Left, Area.Bottom, Area.Left, sdLeft, Line);
-      Side(Area.Top, Area.Left - 1, Area.Bottom, Area.Left - 1, sdRight, slNone);
-    end;
-    if APlace in [bpAll, bpOutline, bpRight, bpNone] then
-    begin
-      Side(Area.Top, Area.Right, Area.Bottom, Area.Right, sdRight, Line);
-      Side(Area.Top, Area.Right + 1, Area.Bottom, Area.Right + 1, sdLeft, slNone);
+    { a line between two cells belongs to both: around AArea the neighbour's goes, or it would still be seen }
+    case AEdge of
+      seTop:
+        begin
+          Side(Area.Top, Area.Left, Area.Top, Area.Right, sdTop, Line);
+          Side(Area.Top - 1, Area.Left, Area.Top - 1, Area.Right, sdBottom, Nothing);
+        end;
+      seBottom:
+        begin
+          Side(Area.Bottom, Area.Left, Area.Bottom, Area.Right, sdBottom, Line);
+          Side(Area.Bottom + 1, Area.Left, Area.Bottom + 1, Area.Right, sdTop, Nothing);
+        end;
+      seLeft:
+        begin
+          Side(Area.Top, Area.Left, Area.Bottom, Area.Left, sdLeft, Line);
+          Side(Area.Top, Area.Left - 1, Area.Bottom, Area.Left - 1, sdRight, Nothing);
+        end;
+      seRight:
+        begin
+          Side(Area.Top, Area.Right, Area.Bottom, Area.Right, sdRight, Line);
+          Side(Area.Top, Area.Right + 1, Area.Bottom, Area.Right + 1, sdLeft, Nothing);
+        end;
+      seInnerRows:
+        begin
+          Side(Area.Top + 1, Area.Left, Area.Bottom, Area.Right, sdTop, Line);
+          Side(Area.Top, Area.Left, Area.Bottom - 1, Area.Right, sdBottom, Line);
+        end;
+      seInnerCols:
+        begin
+          Side(Area.Top, Area.Left + 1, Area.Bottom, Area.Right, sdLeft, Line);
+          Side(Area.Top, Area.Left, Area.Bottom, Area.Right - 1, sdRight, Line);
+        end;
     end;
   finally
     EndChange;
   end;
+end;
+
+procedure TSheetBook.SetBorders(ASheet: TSheet; const AArea: TSheetArea; APlace: TBorderPlace; ABorder: TSheetBorderStyle;
+  AColor: Integer);
+begin
+  var Line: TSheetBorder;
+  Line.Style := if APlace = bpNone then slNone else ABorder;
+  Line.Color := AColor;
+  BeginChange;
+  try
+    if APlace in [bpAll, bpInside, bpNone] then
+    begin
+      SetEdge(ASheet, AArea, seInnerRows, Line);
+      SetEdge(ASheet, AArea, seInnerCols, Line);
+    end;
+    if APlace in [bpAll, bpOutline, bpTop, bpNone] then
+      SetEdge(ASheet, AArea, seTop, Line);
+    if APlace in [bpAll, bpOutline, bpBottom, bpNone] then
+      SetEdge(ASheet, AArea, seBottom, Line);
+    if APlace in [bpAll, bpOutline, bpLeft, bpNone] then
+      SetEdge(ASheet, AArea, seLeft, Line);
+    if APlace in [bpAll, bpOutline, bpRight, bpNone] then
+      SetEdge(ASheet, AArea, seRight, Line);
+  finally
+    EndChange;
+  end;
+end;
+
+function TSheetBook.EdgeOf(ASheet: TSheet; const AArea: TSheetArea; AEdge: TSheetEdge; out ABorder: TSheetBorder): Boolean;
+var
+  Seen: TSheetBorder;
+  IsFirst, IsSame: Boolean;
+
+  { between two cells: the line of the one, or of the other }
+  procedure Look(ARow, ACol: Integer; ASide: TSheetSide; AOtherRow, AOtherCol: Integer; AOtherSide: TSheetSide);
+  begin
+    var Line := StyleAt(ASheet.StyleIndexAt(ARow, ACol)).Borders[ASide];
+    if (Line.Style = slNone) and (AOtherRow >= 0) and (AOtherCol >= 0) and (AOtherRow < SheetRowLimit) and
+      (AOtherCol < SheetColLimit) then
+      Line := StyleAt(ASheet.StyleIndexAt(AOtherRow, AOtherCol)).Borders[AOtherSide];
+    if IsFirst then
+      Seen := Line
+    else
+      IsSame := IsSame and (Line.Style = Seen.Style) and ((Line.Style = slNone) or (Line.Color = Seen.Color));
+    IsFirst := False;
+  end;
+
+begin
+  Seen.Style := slNone;
+  Seen.Color := NoColor;
+  IsFirst := True;
+  IsSame := True;
+  var Area := UsedPart(ASheet, AArea);
+  case AEdge of
+    seTop, seBottom:
+      for var J := Area.Left to Area.Right do
+        if AEdge = seTop then
+          Look(Area.Top, J, sdTop, Area.Top - 1, J, sdBottom)
+        else
+          Look(Area.Bottom, J, sdBottom, Area.Bottom + 1, J, sdTop);
+    seLeft, seRight:
+      for var I := Area.Top to Area.Bottom do
+        if AEdge = seLeft then
+          Look(I, Area.Left, sdLeft, I, Area.Left - 1, sdRight)
+        else
+          Look(I, Area.Right, sdRight, I, Area.Right + 1, sdLeft);
+  else
+    for var I := Area.Top to Area.Bottom do
+    begin
+      for var J := Area.Left to Area.Right do
+      begin
+        if (AEdge = seInnerRows) and (I < Area.Bottom) then
+          Look(I, J, sdBottom, I + 1, J, sdTop);
+        if (AEdge = seInnerCols) and (J < Area.Right) then
+          Look(I, J, sdRight, I, J + 1, sdLeft);
+      end;
+      if not IsSame then
+        Break;
+    end;
+  end;
+  ABorder := Seen;
+  Result := IsSame;
+end;
+
+function TSheetBook.StylesIn(ASheet: TSheet; const AArea: TSheetArea): TArray<Integer>;
+begin
+  var Known := autofree TDictionary<Integer, Boolean>.Create;
+  { behind what is used the cells of a line are all alike }
+  for var I := AArea.Top to Min(AArea.Bottom, Max(AArea.Top, Max(ASheet.UsedRows, Length(ASheet.FLayout.Rows)))) do
+    for var J := AArea.Left to Min(AArea.Right, Max(AArea.Left, Max(ASheet.UsedCols, Length(ASheet.FLayout.Columns)))) do
+      Known.AddOrSetValue(ASheet.StyleIndexAt(I, J), True);
+  Result := Known.Keys.ToArray;
 end;
 
 procedure TSheetBook.SetRowHeight(ASheet: TSheet; AFirst, ALast, AHeight: Integer);
