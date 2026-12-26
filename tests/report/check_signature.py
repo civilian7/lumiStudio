@@ -52,12 +52,15 @@ except InvalidSignature:
     check("another key does not pass", True)
 
 
-def opened(code):
-    """the page as a browser shows it at address#code"""
+def opened(code, then=""):
+    """the page as a browser shows it at address#code; then: what happens on it afterwards, a script"""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+        page = pathlib.Path(profile) / "page.html"
+        text = (folder / "signed.html").read_text("utf-8")
+        page.write_text(text.replace("</body>", f"<script>{then}</script></body>") if then else text, "utf-8")
         shown = subprocess.run([browser, "--headless=new", "--disable-gpu", "--no-first-run", "--lang=ko",
                                 f"--user-data-dir={profile}", "--virtual-time-budget=5000", "--dump-dom",
-                                (folder / "signed.html").resolve().as_uri() + "#" + code],
+                                page.resolve().as_uri() + "#" + code],
                                capture_output=True, timeout=60).stdout.decode("utf-8").replace("\r\n", "\n")
     body = shown[shown.index("<body>"):shown.index("<script>")]
     state = re.search(r'id="state"[^>]*class="(\w*)"', body)
@@ -81,6 +84,17 @@ else:
     stranger = base64.urlsafe_b64encode(b'{"alg":"ES256","kid":"toString"}').decode().rstrip("=")
     check("the page: another's key", opened(f"{stranger}.{payload}.{signature}")[0] == "unknown")
     check("the page: no code", opened("2026-0001")[0] == "unreadable")
+    # a genuine code is on the page, and what comes next fails: nothing of the first may stay
+    once = ("const ready = setInterval(() => { if (document.getElementById('state').className !== 'genuine') return;"
+            " clearInterval(ready); document.title = 'was genuine'; %s }, 20);")
+    state, values, body = opened(code, once % (
+        "crypto.subtle.verify = () => Promise.reject(new Error('broken'));"
+        "document.getElementById('code').value += ' '; document.getElementById('code').oninput();"))
+    check("the page: a check that breaks off", state != "genuine" and not values, (state, values))
+    state, values, body = opened(code, once % (
+        "Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: () => Promise.reject("
+        "new Error('denied')) } }); document.getElementById('camera').onclick();"))
+    check("the page: no camera", state != "genuine" and not values, (state, values))
 
 picture = folder / "signed.pgm"
 if picture.exists():

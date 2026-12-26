@@ -212,7 +212,7 @@ if Found.State = ssGenuine then
     Memo1.Lines.Add(Field.Name + ': ' + Field.Value);
 ```
 
-`State`는 `ssGenuine`(서명이 맞음), `ssAltered`(값이 바뀜), `ssUnknownKey`(그 키의 공개 키가 없음), `ssUnreadable`(서명된 코드가 아님)입니다. 서명이 맞을 때만 `Fields`에 값이 들어 있습니다. 이 값을 화면에 보여 주고 사람이 종이와 비교하게 하십시오. 통째로 복사한 문서와 서명하지 않은 부분이 바뀐 것은 가려내지 못합니다.
+`State`는 `ssGenuine`(서명이 맞음), `ssAltered`(값이 바뀜), `ssUnknownKey`(그 키의 공개 키가 없음), `ssUnreadable`(서명된 코드가 아님)입니다. 서명이 맞을 때만 `Fields`에 값이 들어 있습니다. 이 값을 화면에 보여 주고 사람이 종이와 비교하게 하십시오. 통째로 복사한 문서와 서명하지 않은 부분이 바뀐 것은 가려내지 못합니다. 코드를 다른 문서에 옮겨 붙여도 비교하면 드러나도록 문서 번호, 이름, 발급일에는 꼭 `signAs`를 지정하십시오.
 
 코드의 내용은 표준 JWS(RFC 7515, ES256)이고 키는 OpenSSL과 같은 PEM 파일이라서 다른 언어나 웹 페이지에서도 확인할 수 있습니다. 리포트의 `signatureAddress`에 주소를 적으면 `주소#서명된 값` 모양이 되어 휴대 전화로 읽었을 때 그 주소가 열립니다.
 
@@ -222,7 +222,7 @@ if Found.State = ssGenuine then
 SaveReportSignaturePage('check.html', '한빛상사 증명서 확인', [PublicKey, OldPublicKey]);
 ```
 
-파일은 https 주소에 올려야 합니다. http 주소에서는 브라우저가 서명 확인 기능을 막습니다. 위조한 종이의 코드는 가짜 페이지로 이어질 수 있으니, 확인하는 주소를 홈페이지에 알려 두십시오.
+파일은 https 주소에 올려야 합니다. http 주소에서는 브라우저가 서명 확인 기능을 막습니다. 위조한 종이의 코드는 가짜 페이지로 이어질 수 있으니, 확인하는 주소를 홈페이지에 알려 두십시오. lumi를 새 판으로 올린 뒤에는 페이지를 다시 만들어 올리십시오.
 
 ## 인쇄 농도
 

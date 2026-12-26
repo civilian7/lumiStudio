@@ -73,6 +73,8 @@ const texts = {
     unknown: "이 발급처의 키로 서명한 코드가 아닙니다",
     unreadable: "서명된 코드가 아닙니다",
     insecure: "이 페이지를 https 주소로 열어야 확인할 수 있습니다",
+    failed: "이 브라우저에서 서명을 확인하지 못했습니다",
+    blind: "카메라를 쓸 수 없습니다",
     note: "위 값을 종이에 적힌 값과 비교하십시오. 서로 다르면 종이가 고쳐진 것입니다.",
     code: "읽은 코드", camera: "카메라로 읽기", key: "키 " },
   en: {
@@ -81,6 +83,8 @@ const texts = {
     unknown: "This code was not signed with a key of this issuer",
     unreadable: "This is not a signed code",
     insecure: "Open this page at an https address to check a code",
+    failed: "This browser could not check the signature",
+    blind: "The camera cannot be used",
     note: "Compare these values with the paper. Where they differ, the paper was altered.",
     code: "Code", camera: "Read with the camera", key: "Key " }
 };
@@ -116,15 +120,26 @@ async function check(code) {
   const signed = new TextEncoder().encode(parts[0] + "." + parts[1]);
   if (!await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, signature, signed))
     return { state: "altered", key: heading.kid };
-  return { state: "genuine", key: heading.kid, fields: JSON.parse(utf8.decode(payload)) };
+  try {
+    const fields = JSON.parse(utf8.decode(payload));
+    if (fields === null || typeof fields !== "object" || Array.isArray(fields)) throw new Error();
+    return { state: "genuine", key: heading.kid, fields };
+  } catch {
+    return { state: "unreadable" };
+  }
 }
 
 async function show() {
   const mine = ++turn;
+  // what was found before is not this code's
+  put({ state: "" });
   const code = part("code").value;
-  const found = code.trim() ? await check(code) : { state: "" };
-  if (mine !== turn) return;
+  if (!code.trim()) return;
+  const found = await check(code).catch(() => ({ state: "failed" }));
+  if (mine === turn) put(found);
+}
 
+function put(found) {
   const state = part("state");
   state.className = found.state;
   state.textContent = found.state ? text[found.state] : "";
@@ -142,6 +157,8 @@ async function show() {
 }
 
 async function readCamera() {
+  part("code").value = "";
+  show();
   const view = part("view");
   const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
   const reader = new BarcodeDetector({ formats: ["qr_code"] });
@@ -169,7 +186,7 @@ part("title").textContent = text.code;
 part("note").textContent = text.note;
 part("camera").textContent = text.camera;
 part("camera").hidden = !("BarcodeDetector" in window && navigator.mediaDevices);
-part("camera").onclick = () => readCamera().catch(error => { part("state").textContent = error.message; });
+part("camera").onclick = () => readCamera().catch(() => put({ state: "blind" }));
 part("code").oninput = show;
 window.onhashchange = readAddress;
 readAddress();

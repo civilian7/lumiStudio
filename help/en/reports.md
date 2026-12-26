@@ -212,7 +212,7 @@ if Found.State = ssGenuine then
     Memo1.Lines.Add(Field.Name + ': ' + Field.Value);
 ```
 
-`State` is `ssGenuine`, `ssAltered` (the values were changed), `ssUnknownKey` (no public key for it) or `ssUnreadable` (not a signed code). `Fields` has values only when the signature is valid. Show them, and let a person compare them with the paper. A copy of the whole document, or a change in what was not signed, is not found out.
+`State` is `ssGenuine`, `ssAltered` (the values were changed), `ssUnknownKey` (no public key for it) or `ssUnreadable` (not a signed code). `Fields` has values only when the signature is valid. Show them, and let a person compare them with the paper. A copy of the whole document, or a change in what was not signed, is not found out. Give the document number, the name and the date of issue a `signAs`, so that a code moved to another document shows when they are compared.
 
 The code holds a standard JWS (RFC 7515, ES256) and the keys are PEM files like OpenSSL's, so other languages and web pages can check it too. With an address in the report's `signatureAddress` the code becomes `address#signed values`, and a telephone opens that address.
 
@@ -222,7 +222,7 @@ The unit `Reporting.SignaturePage`, or **Report > Make a Check Web Page** in lum
 SaveReportSignaturePage('check.html', 'Hanbit certificates', [PublicKey, OldPublicKey]);
 ```
 
-Put the file at an https address; at an http one browsers block the check. The code on a forged paper may lead to a forged page, so say on your web site which address checks your documents.
+Put the file at an https address; at an http one browsers block the check. The code on a forged paper may lead to a forged page, so say on your web site which address checks your documents. After an update of lumi, make the page again and upload it.
 
 ## Darkness
 
