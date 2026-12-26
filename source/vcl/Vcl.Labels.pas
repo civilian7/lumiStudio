@@ -1408,6 +1408,12 @@ begin
     VCL TLabel 도 WordWrap 이면 높이만 맞춘다. }
   if FWordWrap then
   begin
+    { 높이를 부모가 정하는 정렬이면 건드리지 않는다 — 부모가 되돌리고 Resize 가 다시 맞추기를 되풀이해 스택이 넘쳤다(2026-12-27). }
+    if Align in [alClient, alLeft, alRight] then
+    begin
+      Exit;
+    end;
+
     { 주의: <b>부모 창을 기다리지 않는다</b> — 아래는 VCL <c>Canvas</c> 가 아니라 재기 전용
       <c>TD2DCanvas</c>·<c>RichTextSize</c> 라 핸들이 필요 없다. 기다리게 두면 화면을
       짓는 동안(부모 핸들이 아직 없다) 높이가 잡히지 않아 <b>한 줄만 보인다</b>. }

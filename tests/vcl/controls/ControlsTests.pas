@@ -184,6 +184,8 @@ type
   published
     procedure DataText_KeepsAmpersand;
     procedure Label_AutoSizeFollowsStyle;
+    { the label and its parent set the height in turn until the stack was full (2026-12-27) }
+    procedure Label_WrappedLeavesTheHeightToItsAlign;
     procedure Panel_ColorIsPainted;
     procedure EditingKeys_AreTheEdits;
     procedure Shortcut_WaitsForTheFocusedEdit;
@@ -610,6 +612,50 @@ begin
     Chk.IsTrue(Styled.Height > Plain.Height * 3 div 2, Format('tall enough (%d, plain %d)', [Styled.Height, Plain.Height]));
     Styled.Style := '';
     Chk.AreEqual(Plain.Width, Styled.Width, 'back to the font''s size');
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Label_WrappedLeavesTheHeightToItsAlign;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 400, 300);
+    var Box := TPanel.Create(Host);
+    Box.Parent := Host;
+    Box.SetBounds(0, 0, 300, 44);
+    Box.Padding.Top := 8;
+    Box.Padding.Bottom := 8;
+    for var Placed in [alClient, alLeft, alRight] do
+    begin
+      var Text := TLabel.Create(Host);
+      try
+        Text.Parent := Box;
+        Text.Width := 120;
+        Text.WordWrap := True;
+        Text.Caption := 'one line';
+        Text.Align := Placed;
+        var Filled := Text.Height;
+        Text.Caption := 'enough words to be broken into several lines, more than the panel has room for';
+        Chk.AreEqual(Filled, Text.Height, 'the panel sets the height');
+        Box.Height := 60;
+        Chk.AreEqual(Filled + 16, Text.Height, 'and changes it');
+        Box.Height := 44;
+      finally
+        Text.Free;
+      end;
+    end;
+
+    { the height is the label's own at the top }
+    var Top := TLabel.Create(Host);
+    Top.Parent := Host;
+    Top.Align := alTop;
+    Top.WordWrap := True;
+    Top.Caption := 'one line';
+    var OneLine := Top.Height;
+    Top.Caption := 'one' + #10 + 'two' + #10 + 'three';
+    Chk.IsTrue(Top.Height > OneLine * 2, Format('grows with its lines (%d, one line %d)', [Top.Height, OneLine]));
   finally
     Host.Free;
   end;
