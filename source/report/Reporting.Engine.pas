@@ -1697,6 +1697,8 @@ begin
 
   var Mark := NewMark(rmBars, Room, AItem);
   Mark.Fill := AColor;
+  Mark.ModuleWidth := Result;
+  Mark.ModuleHeight := if ACode.IsMatrix then ScaleY else 0;
   SetLength(Mark.Bars, Length(ACode.Bars));
   for var I := 0 to High(ACode.Bars) do
     Mark.Bars[I] := TReportRect.Make(Room.Left + ACode.Bars[I].Left * Result, Room.Top + ACode.Bars[I].Top * ScaleY,

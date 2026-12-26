@@ -26,6 +26,10 @@ uses
   Reporting.Signature;
 {$ENDREGION}
 
+const
+  { what a printer's toner spreads, in thousandths of a millimetre: a dot at 600 dots an inch }
+  REPORT_BARCODE_TRIM = 40;
+
 type
   { A page on a canvas. The pictures decoded once are kept: one painter for all the pages of a run }
   TReportPainter = class
@@ -37,6 +41,12 @@ type
   private
     FPages: TReportPages;
     FPictures: TDictionary<Integer, TPicture>;
+    FPrinterDpi: Integer;
+    FBarcodeTrim: Integer;
+    { while it paints: a printer's dots in a millimetre of the page, and where the page begins in them }
+    FDotsPerMm: Double;
+    FFirstDotX, FFirstDotY: Double;
+    function PrintedBars(const AMark: TReportMark): TArray<TReportRect>;
     procedure PaintText(ACanvas: TCanvasBase; const AMark: TReportMark);
     procedure PaintImage(ACanvas: TCanvasBase; const AMark: TReportMark);
     procedure PaintMark(ACanvas: TCanvasBase; const AMark: TReportMark);
@@ -48,6 +58,10 @@ type
     procedure Paint(ACanvas: TCanvasBase; APage: TReportPage; const AOrigin: TPointF; APerMm: Double;
       AOutput: TReportOutput = roPreview);
     property Pages: TReportPages read FPages;
+    { on paper (roPrint) a barcode's edges are on the printer's dots, and its dark modules lose BarcodeTrim at the right
+      and below, where a light one follows: the toner fills it again. PrinterDpi 0: neither }
+    property PrinterDpi: Integer read FPrinterDpi write FPrinterDpi;
+    property BarcodeTrim: Integer read FBarcodeTrim write FBarcodeTrim;
   end;
 
   { The pages as something to print: for TPrintPreviewForm, TPrintJob and TPrintExport }
@@ -100,6 +114,7 @@ type
     FParameters: TDictionary<string, Variant>;
     FConfirmPrinter: Boolean;
     FInkLevel: Integer;
+    FBarcodeTrim: Integer;
     FOnGetData: TReportDataEvent;
     FOnGetValue: TReportValueEvent;
     FOnBandPrint: TReportBandEvent;
@@ -163,6 +178,9 @@ type
     property ConfirmPrinter: Boolean read FConfirmPrinter write FConfirmPrinter default True;
     { how dark it prints, in percent (50 to 150); 100: as it is. The printer dialog begins with it }
     property InkLevel: Integer read FInkLevel write FInkLevel default 100;
+    { how much narrower the dark parts of a barcode are printed, in thousandths of a millimetre, in whole dots of the
+      printer; 0: as they are. More for a printer whose codes come out fat, less for one with fine lines }
+    property BarcodeTrim: Integer read FBarcodeTrim write FBarcodeTrim default REPORT_BARCODE_TRIM;
     property OnGetData: TReportDataEvent read FOnGetData write FOnGetData;
     property OnGetValue: TReportValueEvent read FOnGetValue write FOnGetValue;
     property OnBandPrint: TReportBandEvent read FOnBandPrint write FOnBandPrint;
@@ -171,9 +189,10 @@ type
   end;
 
 { the pages in the platform's preview window: print, PDF. They stay the caller's }
-procedure PreviewReportPages(APages: TReportPages; AInkLevel: Integer = 100);
-{ APages are not freed before the interface goes }
-function ReportPrintable(APages: TReportPages): IPrintable;
+procedure PreviewReportPages(APages: TReportPages; AInkLevel: Integer = 100;
+  ABarcodeTrim: Integer = REPORT_BARCODE_TRIM);
+{ APages are not freed before the interface goes. ABarcodeTrim: TReport.BarcodeTrim }
+function ReportPrintable(APages: TReportPages; ABarcodeTrim: Integer = REPORT_BARCODE_TRIM): IPrintable;
 { the options that place a report on the paper: a report has its margins in itself }
 function ReportPrintOptions(APages: TReportPages): TPrintOptions;
 { anything that prints (a grid, a control, a report) as one PDF file: no dialog, and no printer is read. The
@@ -243,6 +262,10 @@ end;
 procedure TReportPainter.Paint(ACanvas: TCanvasBase; APage: TReportPage; const AOrigin: TPointF; APerMm: Double;
   AOutput: TReportOutput);
 begin
+  FDotsPerMm := if AOutput = roPrint then APerMm / UnitsPerMm * FPrinterDpi / 25.4 else 0;
+  FFirstDotX := AOrigin.X / 96 * FPrinterDpi;
+  FFirstDotY := AOrigin.Y / 96 * FPrinterDpi;
+
   { everything below is in millimetres }
   ACanvas.TranslateBy(AOrigin.X, AOrigin.Y);
   ACanvas.ScaleBy(APerMm, APerMm);
@@ -362,6 +385,100 @@ begin
   end;
 end;
 
+function TReportPainter.PrintedBars(const AMark: TReportMark): TArray<TReportRect>;
+const
+  DUST = 0.01;
+begin
+  Result := AMark.Bars;
+  var ModuleDots := AMark.ModuleWidth * FDotsPerMm;
+  { finer than the printer's dots: nothing to put on them }
+  if ModuleDots < 1 then
+    Exit;
+
+  { never more than a third of a module }
+  var Trim := EnsureRange(Round(FBarcodeTrim * FPrinterDpi / 25400), 0, Floor(ModuleDots / 3 + DUST));
+  var FirstX := FFirstDotX + AMark.Bounds.Left * FDotsPerMm;
+  var FirstY := FFirstDotY + AMark.Bounds.Top * FDotsPerMm;
+
+  var Printed: TArray<TReportRect> := nil;
+  var Count := 0;
+
+  { in the printer's dots }
+  var Add: TProc<Integer, Integer, Integer, Integer> :=
+    procedure(ALeft, ATop, ARight, ABottom: Integer)
+    begin
+      if (ARight <= ALeft) or (ABottom <= ATop) then
+        Exit;
+      if Count = Length(Printed) then
+        SetLength(Printed, Max(64, Count * 2));
+      Printed[Count] := TReportRect.Make((ALeft - FFirstDotX) / FDotsPerMm, (ATop - FFirstDotY) / FDotsPerMm,
+        (ARight - ALeft) / FDotsPerMm, (ABottom - ATop) / FDotsPerMm);
+      Inc(Count);
+    end;
+
+  if AMark.ModuleHeight = 0 then
+  begin
+    { bars side by side, never touching }
+    for var Bar in AMark.Bars do
+      Add(Round(FFirstDotX + Bar.Left * FDotsPerMm), Round(FFirstDotY + Bar.Top * FDotsPerMm),
+        Round(FFirstDotX + Bar.Right * FDotsPerMm) - Trim, Round(FFirstDotY + Bar.Bottom * FDotsPerMm));
+    SetLength(Printed, Count);
+    Exit(Printed);
+  end;
+
+  { which modules are dark, with a light column and row after the last }
+  var ColumnCount := Round(AMark.Bounds.Width / AMark.ModuleWidth);
+  var RowCount := Round(AMark.Bounds.Height / AMark.ModuleHeight);
+  var Dark: TArray<Boolean>;
+  SetLength(Dark, (ColumnCount + 1) * (RowCount + 1));
+  for var Bar in AMark.Bars do
+  begin
+    var Left := (Bar.Left - AMark.Bounds.Left) / AMark.ModuleWidth;
+    var Top := (Bar.Top - AMark.Bounds.Top) / AMark.ModuleHeight;
+    var Right := Left + Bar.Width / AMark.ModuleWidth;
+    var Bottom := Top + Bar.Height / AMark.ModuleHeight;
+    { a code with parts of modules stays as it is }
+    if (Abs(Frac(Left + 0.5) - 0.5) > DUST) or (Abs(Frac(Top + 0.5) - 0.5) > DUST) or
+      (Abs(Frac(Right + 0.5) - 0.5) > DUST) or (Abs(Frac(Bottom + 0.5) - 0.5) > DUST) then
+      Exit;
+    for var I := Max(Round(Top), 0) to Min(Round(Bottom), RowCount) - 1 do
+      for var J := Max(Round(Left), 0) to Min(Round(Right), ColumnCount) - 1 do
+        Dark[I * (ColumnCount + 1) + J] := True;
+  end;
+
+  for var I := 0 to RowCount - 1 do
+  begin
+    var RowStart := I * (ColumnCount + 1);
+    var RowTop := Round(FirstY + I * ModuleDots);
+    var RowBottom := Round(FirstY + (I + 1) * ModuleDots);
+    var RunStart := -1;
+    { the part of the row that goes on below }
+    var LowerStart := -1;
+    for var J := 0 to ColumnCount do
+    begin
+      var IsDark := Dark[RowStart + J];
+      var GoesOn := IsDark and Dark[RowStart + ColumnCount + 1 + J];
+      var Edge := Round(FirstX + J * ModuleDots);
+      if IsDark and (RunStart < 0) then
+        RunStart := Edge;
+      if GoesOn and (LowerStart < 0) then
+        LowerStart := Edge;
+      if not GoesOn and (LowerStart >= 0) then
+      begin
+        Add(LowerStart, RowBottom - Trim, if IsDark then Edge else Edge - Trim, RowBottom);
+        LowerStart := -1;
+      end;
+      if not IsDark and (RunStart >= 0) then
+      begin
+        Add(RunStart, RowTop, Edge - Trim, RowBottom - Trim);
+        RunStart := -1;
+      end;
+    end;
+  end;
+  SetLength(Printed, Count);
+  Result := Printed;
+end;
+
 procedure TReportPainter.PaintMark(ACanvas: TCanvasBase; const AMark: TReportMark);
 
   procedure StrokePath;
@@ -444,7 +561,8 @@ begin
       begin
         { one path: no hair lines between the squares of a code }
         ACanvas.BeginPath;
-        for var Bar in AMark.Bars do
+        var Bars := if FDotsPerMm > 0 then PrintedBars(AMark) else AMark.Bars;
+        for var Bar in Bars do
         begin
           ACanvas.MoveTo(Bar.Left, Bar.Top);
           ACanvas.LineTo(Bar.Right, Bar.Top);
@@ -465,7 +583,7 @@ type
     FPages: TReportPages;
     FPainter: TReportPainter;
   public
-    constructor Create(APages: TReportPages);
+    constructor Create(APages: TReportPages; ABarcodeTrim: Integer);
     destructor Destroy; override;
     function PreparePrint(const APage: TPrintPageInfo): Integer;
     procedure PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
@@ -505,11 +623,12 @@ type
     function Execute(const AContext: TPrintExportContext): Integer;
   end;
 
-constructor TPagesPrintable.Create(APages: TReportPages);
+constructor TPagesPrintable.Create(APages: TReportPages; ABarcodeTrim: Integer);
 begin
   inherited Create;
   FPages := APages;
   FPainter := TReportPainter.Create(APages);
+  FPainter.BarcodeTrim := ABarcodeTrim;
 end;
 
 destructor TPagesPrintable.Destroy;
@@ -563,13 +682,14 @@ begin
   var Scale := Min(PaperWidth / Page.Width, PaperHeight / Page.Height);
   if Scale > 0.99 then
     Scale := 1;
+  FPainter.PrinterDpi := APage.PPI;
   FPainter.Paint(ACanvas, Page, Origin, UnitsPerMm * Scale, if APage.Purpose = ppPreview then roPreview else
     if APage.Purpose = ppExport then roExport else roPrint);
 end;
 
-function ReportPrintable(APages: TReportPages): IPrintable;
+function ReportPrintable(APages: TReportPages; ABarcodeTrim: Integer): IPrintable;
 begin
-  Result := TPagesPrintable.Create(APages);
+  Result := TPagesPrintable.Create(APages, ABarcodeTrim);
 end;
 
 function ReportPrintOptions(APages: TReportPages): TPrintOptions;
@@ -602,11 +722,11 @@ begin
     WidthMM, HeightMM, ADpi) > 0;
 end;
 
-procedure PreviewReportPages(APages: TReportPages; AInkLevel: Integer);
+procedure PreviewReportPages(APages: TReportPages; AInkLevel, ABarcodeTrim: Integer);
 begin
   var Options := ReportPrintOptions(APages);
   Options.InkLevel := AInkLevel;
-  TPrintPreviewForm.Execute(ReportPrintable(APages), Options);
+  TPrintPreviewForm.Execute(ReportPrintable(APages, ABarcodeTrim), Options);
 end;
 
 constructor TPdfExportFilter.Create(const AOptions: TReportPdfOptions);
@@ -846,6 +966,7 @@ begin
   FParameters := TDictionary<string, Variant>.Create;
   FConfirmPrinter := True;
   FInkLevel := 100;
+  FBarcodeTrim := REPORT_BARCODE_TRIM;
 end;
 
 destructor TReport.Destroy;
@@ -1026,7 +1147,7 @@ begin
     Exit;
   var Pages := Prepare;
   try
-    PreviewReportPages(Pages, FInkLevel);
+    PreviewReportPages(Pages, FInkLevel, FBarcodeTrim);
   finally
     Pages.Free;
   end;
@@ -1041,7 +1162,7 @@ begin
     var Options := ReportPrintOptions(Pages);
     Options.ConfirmPrinter := FConfirmPrinter;
     Options.InkLevel := FInkLevel;
-    Result := TPrintJob.Print(ReportPrintable(Pages), Options) > 0;
+    Result := TPrintJob.Print(ReportPrintable(Pages, FBarcodeTrim), Options) > 0;
   finally
     Pages.Free;
   end;

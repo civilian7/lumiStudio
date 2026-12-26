@@ -235,6 +235,17 @@ Report1.Print;
 
 It applies to text, lines and pictures; white stays white. Text that is black already gets no darker: grey text, pale colours, photographs and seals do. Lighter turns black text grey and uses less toner. Bar codes and QR codes get lighter too, so try whether they still read. Files (PDF, Excel) are not changed. What is no report, such as a grid, takes `TPrintOptions.InkLevel`.
 
+## Toner spread in bar codes
+
+The toner of a laser printer spreads a little and fills the light squares of a code. On paper the edges of a bar code are put on the printer's dots, and its dark parts are printed narrower by `BarcodeTrim` at the right and below. It is in thousandths of a millimetre and begins at 40 (one dot at 600 dpi). It is rounded to whole dots and never takes more than a third of a module. The resolution is what the printer driver says: with a 300 dpi driver a dot is 85, so 40 rounds to none and nothing is taken. For small codes use a driver that prints at 600 dpi.
+
+```pascal
+Report1.BarcodeTrim := 80;
+Report1.Print;
+```
+
+Raise it for a printer whose small codes come out filled in; set it to 0 for one with thin lines. Of one-dimensional codes only the width of the bars changes. The preview and files (PDF, Excel) have the code as it is. The report viewer has the same property.
+
 ## Where an item is shown
 
 `showOn` of an item names where it is drawn: `preview`, `print` and `export` (PDF, Excel, picture files). Without it, everywhere. Its room stays where it is not drawn, so the pages are the same everywhere.

@@ -82,6 +82,7 @@ type
     procedure Painter_InkIsWhereTheEngineSays;
     procedure Painter_PictureOfAPage;
     procedure Barcodes_HaveBars;
+    procedure Barcodes_FitThePrintersDots;
     procedure Barcode_ThatCannotBe_SaysSo;
     procedure Report_PrintsItsDataSet;
     procedure Report_LeavesTheDataSetAsItWas;
@@ -456,6 +457,95 @@ begin
       Pages.Free;
     end;
   end;
+end;
+
+{ on paper every edge is on a dot, and a trimmed code has lost only the dots with a light one at their right or below }
+procedure TReportScreenTests.Barcodes_FitThePrintersDots;
+const
+  CORNER_MM = 40;
+
+  { the darkness of each dot at 600 dots an inch }
+  function Dots(const ASymbology, AText: string; ASize: Double; ATrim: Integer; APurpose: TPrintPurpose; out ASide: Integer): TBytes;
+  begin
+    var Pages := PagesOf(Format('{"report":1,"paper":"A4","marginLeft":3.3,"marginTop":3.3,' +
+      '"marginRight":3,"marginBottom":3,"bands":[{"type":"title","height":33,"items":[{"type":"barcode","left":0,"top":0,' +
+      '"width":%0:s,"height":%0:s,"symbology":"%1:s","showText":false,"text":"%2:s"}]}]}',
+      [FloatToStr(ASize, TFormatSettings.Invariant), ASymbology, AText]));
+    try
+      Chk.AreEqual(1, Pages.Count, 'a page');
+      var Page := TPrintJob.PageInfoFromPaperMM(CORNER_MM, CORNER_MM, ReportPrintOptions(Pages), 600);
+      Page.Purpose := APurpose;
+      { the corner of an A4 }
+      Page.PaperWidthMM := 210;
+      Page.PaperHeightMM := 297;
+      Page.ContentRect := Page.PageRect;
+      ASide := Round(Page.PageRect.Width * 600 / 96);
+      var Paper := autofree TBitmap.Create;
+      Paper.PixelFormat := pf32bit;
+      Paper.SetSize(ASide, ASide);
+      Chk.IsTrue(TPrintJob.RenderPageToDC(ReportPrintable(Pages, ATrim), Page, Paper.Canvas.Handle), 'drawn');
+      if (APurpose = ppPrint) and (GetEnvironmentVariable('LUMI_REPORT_SHOTS') <> '') then
+        Paper.SaveToFile(Format('%s\print-%s-%.0f-%d.bmp', [GetEnvironmentVariable('LUMI_REPORT_SHOTS'), ASymbology, ASize * 10,
+          ATrim]));
+      SetLength(Result, ASide * ASide);
+      for var I := 0 to ASide - 1 do
+      begin
+        var Line := PByte(Paper.ScanLine[I]);
+        for var J := 0 to ASide - 1 do
+          Result[I * ASide + J] := 255 - Line[J * 4];
+      end;
+    finally
+      Pages.Free;
+    end;
+  end;
+
+  procedure Check(const ASymbology, AText: string; ASize: Double; ATrim, ATrimDots: Integer; AIsMatrix: Boolean);
+  begin
+    var Side: Integer;
+    var Whole := Dots(ASymbology, AText, ASize, 0, ppPrint, Side);
+    var Trimmed := Dots(ASymbology, AText, ASize, ATrim, ppPrint, Side);
+    var InkCount := 0;
+    var GreyCount := 0;
+    var WrongCount := 0;
+    for var I := 0 to Side - 1 - ATrimDots do
+      for var J := 0 to Side - 1 - ATrimDots do
+      begin
+        var Place := I * Side + J;
+        if Whole[Place] in [8..247] then
+          Inc(GreyCount);
+        if Trimmed[Place] in [8..247] then
+          Inc(GreyCount);
+        var Stays := Whole[Place] > 128;
+        if Stays then
+          Inc(InkCount);
+        for var K := 1 to ATrimDots do
+          Stays := Stays and (Whole[Place + K] > 128) and (not AIsMatrix or (Whole[Place + K * Side] > 128));
+        if Stays <> (Trimmed[Place] > 128) then
+          Inc(WrongCount);
+      end;
+    Chk.IsTrue(InkCount > 1000, ASymbology + ': printed');
+    Chk.AreEqual(0, GreyCount, ASymbology + ': dots half covered');
+    Chk.AreEqual(0, WrongCount, Format('%s, %.1f mm, %d: dots that are not as they should be', [ASymbology, ASize, ATrim]));
+  end;
+
+begin
+  var LongText := 'https://example.com/check#' + StringOfChar('A', 60) + StringOfChar('7', 60);
+  Check('qrcode', LongText, 31.7, 40, 1, True);
+  Check('qrcode', LongText, 31.7, 85, 2, True);
+  { modules of about seven, five and three and a half dots: a third of one at the most }
+  Check('qrcode', LongText, 15, 40, 1, True);
+  Check('qrcode', LongText, 10.5, 40, 1, True);
+  Check('qrcode', LongText, 7.5, 40, 1, True);
+  Check('qrcode', LongText, 7.5, 85, 1, True);
+  Check('pdf417', LongText, 31.7, 40, 1, True);
+  Check('code128', 'LUMI-2026', 31.7, 40, 1, False);
+
+  { the screen and a file have the code as it is }
+  var Side: Integer;
+  var Seen := Dots('qrcode', LongText, 31.7, 0, ppPreview, Side);
+  Chk.IsTrue(CompareMem(@Seen[0], @Dots('qrcode', LongText, 31.7, 85, ppPreview, Side)[0], Length(Seen)), 'the preview');
+  Seen := Dots('qrcode', LongText, 31.7, 0, ppExport, Side);
+  Chk.IsTrue(CompareMem(@Seen[0], @Dots('qrcode', LongText, 31.7, 85, ppExport, Side)[0], Length(Seen)), 'a file');
 end;
 
 procedure TReportScreenTests.Barcode_ThatCannotBe_SaysSo;

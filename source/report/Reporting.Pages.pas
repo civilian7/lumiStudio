@@ -92,6 +92,8 @@ type
     Image: Integer;
     { rmBars: a barcode's, one colour }
     Bars: TArray<TReportRect>;
+    { and the size of its module; no height: bars alone, no squares }
+    ModuleWidth, ModuleHeight: Double;
     { rmCell: one }
     Cell: TArray<TReportCell>;
     Role: TReportMarkRole;

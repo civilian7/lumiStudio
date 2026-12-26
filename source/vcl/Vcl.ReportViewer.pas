@@ -185,6 +185,7 @@ type
     FShowToolBar: Boolean;
     FConfirmPrinter: Boolean;
     FInkLevel: Integer;
+    FBarcodeTrim: Integer;
     FOnPageChange: TNotifyEvent;
     FOnLinkClick: TReportLinkEvent;
     procedure SetOnLinkClick(AValue: TReportLinkEvent);
@@ -267,6 +268,8 @@ type
     property ConfirmPrinter: Boolean read FConfirmPrinter write FConfirmPrinter default True;
     { how dark it prints, in percent (50 to 150); 100: as it is. The printer dialog begins with it }
     property InkLevel: Integer read FInkLevel write FInkLevel default 100;
+    { how much narrower the dark parts of a barcode are printed: TReport.BarcodeTrim }
+    property BarcodeTrim: Integer read FBarcodeTrim write FBarcodeTrim default REPORT_BARCODE_TRIM;
     { a drag chooses text (Ctrl+C copies it) and does not move the sheet. Without it, a drag with Shift does }
     property SelectText: Boolean read GetSelectText write SetSelectText default False;
     property Align;
@@ -1137,6 +1140,7 @@ begin
   FShowToolBar := True;
   FConfirmPrinter := True;
   FInkLevel := 100;
+  FBarcodeTrim := REPORT_BARCODE_TRIM;
 
   FBar := TToolBar.Create(Self);
   FBar.Parent := Self;
@@ -1586,7 +1590,7 @@ begin
   var Options := ReportPrintOptions(FPages);
   Options.ConfirmPrinter := FConfirmPrinter;
   Options.InkLevel := FInkLevel;
-  Result := TPrintJob.Print(ReportPrintable(FPages), Options) > 0;
+  Result := TPrintJob.Print(ReportPrintable(FPages, FBarcodeTrim), Options) > 0;
 end;
 
 procedure TReportViewer.ExportPdf(const AFileName: string);
