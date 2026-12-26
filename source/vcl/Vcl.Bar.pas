@@ -8372,6 +8372,7 @@ begin
       메시지를 지우지 못하고 False 를 낸 채 위의 것을 다시 처리해, 화살표 한 번에 두 칸씩 움직였다 }
     if not PeekMessage(LMsg, 0, 0, 0, PM_REMOVE) then
       Continue;
+    Vcl.Base.Forms.NoticeUserInput(LMsg);
     case LMsg.message of
       WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NCMBUTTONDOWN:
         begin

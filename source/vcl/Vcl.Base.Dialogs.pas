@@ -4,7 +4,8 @@ unit Vcl.Base.Dialogs;
 
   - ShowMessageBox: a message with an icon and a set of buttons; the button
     pressed comes back as a modal result (IDOK, IDYES ...). Owned by the
-    thread's active window.
+    thread's active window. With ATimeout it closes by itself when nobody
+    answers, and the result is TD_TIMEOUT.
   - TFileOpenDialog / TFileSaveDialog: the shell's file dialog (IFileDialog).
     Filter is "description|mask;mask|description|mask" (Delphi's syntax),
     FilterIndex counts from 1, the options are the dialog's FOS_ flags by name.
@@ -77,7 +78,38 @@ type
 type
   { draws ShowMessageBox's box: the result the button's IDxxx, or -1 (it cannot: Windows' box then) }
   TMessageBoxHandler = function(const AText: string; AKind: TMessageKind; AButtons: TMessageButtons;
-    const ACaption: string; ADefault: TMessageButtons): Integer;
+    const ACaption: string; ADefault: TMessageButtons; ATimeout: Integer): Integer;
+
+  { The time a dialog has left before it closes by itself. By the clock (GetTickCount64), not by counting timer
+    ticks: a tick that comes late does not make the dialog stay longer. What passes while it is paused (another modal
+    above the dialog) is not counted. }
+  TCountdown = record
+  private
+    FLimit: Integer;
+    FCounted: UInt64;
+    { from when on the time is not counted yet }
+    FMark: UInt64;
+    FPaused: Boolean;
+  public
+    procedure Start(ALimit: Integer);
+    procedure Pause;
+    procedure Resume;
+    { from the timer. ABlocked: something modal is above the dialog; the time since the last call is not counted then
+      (it is not known when that began) }
+    procedure Poll(ABlocked: Boolean);
+    { milliseconds; 0: the time is up }
+    function Remaining: Integer;
+    { "Closing in 5 s", as the user reads it }
+    function Text: string;
+    property Paused: Boolean read FPaused;
+  end;
+
+const
+  { the result of a dialog that closed by itself: none of the buttons' (mrOk = 1 ... mrYesToAll = 14), below the task
+    dialog's own (100 and up) }
+  TD_TIMEOUT = 99;
+  { how often the time left is looked at }
+  CountdownInterval = 100;
 
 var
   { the platform's own box, themed (Vcl.TaskDialog sets it when it is linked); nil: Windows' MessageBoxW - its look
@@ -87,9 +119,19 @@ var
 { a message box; the result is the button's IDxxx (IDCANCEL when closed). ADefault: the button Enter takes (empty: the
   first - Yes, OK) }
 function ShowMessageBox(const AText: string; AKind: TMessageKind = mkInformation;
-  AButtons: TMessageButtons = [mbnOk]; const ACaption: string = ''; ADefault: TMessageButtons = []): Integer;
+  AButtons: TMessageButtons = [mbnOk]; const ACaption: string = ''; ADefault: TMessageButtons = []): Integer; overload;
+{ the same, closed by itself after ATimeout milliseconds with TD_TIMEOUT (0: it stays). The time left is shown; a key
+  or a press in the box stops the counting, for good }
+function ShowMessageBox(const AText: string; AKind: TMessageKind; AButtons: TMessageButtons; const ACaption: string;
+  ADefault: TMessageButtons; ATimeout: Integer): Integer; overload;
+
+{ the text for so many milliseconds left }
+function CountdownText(AMilliseconds: Integer): string;
 
 implementation
+
+uses
+  System.Lang, Vcl.Base.Controls;
 
 const
   CLSID_FileOpenDialog: TGUID = '{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}';
@@ -99,14 +141,182 @@ const
   OptionFlags: array[TFileDialogOption] of Cardinal = ($2, $4, $8, $20, $40, $80, $100, $200, $800, $1000,
     $2000, $4000, $8000, $10000, $20000, $40000, $100000, $2000000, $10000000, $20000000, $40000000);
 
+{ ---- the time left ---- }
+
+function CountdownText(AMilliseconds: Integer): string;
+begin
+  { rounded up: with 900 ms left, "in 0 s" would read as already over }
+  Result := Format(SLangDef('taskdialog.timeout', '%d초 후 닫힘'), [(Int64(Max(0, AMilliseconds)) + 999) div 1000]);
+end;
+
+procedure TCountdown.Start(ALimit: Integer);
+begin
+  FLimit := ALimit;
+  FCounted := 0;
+  FMark := GetTickCount64;
+  FPaused := False;
+end;
+
+procedure TCountdown.Pause;
+begin
+  if FPaused then
+    Exit;
+  FCounted := FCounted + (GetTickCount64 - FMark);
+  FPaused := True;
+end;
+
+procedure TCountdown.Resume;
+begin
+  if not FPaused then
+    Exit;
+  FMark := GetTickCount64;
+  FPaused := False;
+end;
+
+procedure TCountdown.Poll(ABlocked: Boolean);
+begin
+  if ABlocked then
+    FPaused := True
+  else if FPaused then
+    Resume
+  else
+  begin
+    var Now := GetTickCount64;
+    FCounted := FCounted + (Now - FMark);
+    FMark := Now;
+  end;
+end;
+
+function TCountdown.Remaining: Integer;
+begin
+  Result := if FCounted >= UInt64(FLimit) then 0 else FLimit - Integer(FCounted);
+end;
+
+function TCountdown.Text: string;
+begin
+  Result := CountdownText(Remaining);
+end;
+
+{ ---- Windows' own message box with a time ---- }
+
+{ MessageBoxW runs its loop itself and knows no time: a timer of the thread (the box's loop dispatches it) writes the
+  time left after the title and ends the box, and a hook on the thread's queue sees the user at work in it. }
+type
+  PTimedBox = ^TTimedBox;
+  TTimedBox = record
+    Window: HWND;
+    Countdown: TCountdown;
+    Title: UnicodeString;
+    Shown: UnicodeString;
+    Timer: UIntPtr;
+    Hook: HHOOK;
+    { ended by the timer: a box with only OK says IDOK for whatever ends it }
+    TimedOut: Boolean;
+    { the box this one opened over (a timer's or a message's code asked) }
+    Outer: PTimedBox;
+  end;
+
+threadvar
+  InnermostBox: PTimedBox;
+
+{ the box's window: the message box takes every window of the thread out of use but its own }
+function FindBoxWindow(AWindow: HWND; AParam: LPARAM): BOOL; stdcall;
+begin
+  var ClassName: array[0..15] of WideChar;
+  Result := True;
+  if IsWindowVisible(AWindow) and IsWindowEnabled(AWindow) and
+    (GetClassNameW(AWindow, @ClassName[0], Length(ClassName)) > 0) and
+    (UnicodeString(PWideChar(@ClassName[0])) = '#32770') then
+  begin
+    PTimedBox(AParam)^.Window := AWindow;
+    Result := False;
+  end;
+end;
+
+{ no more counting: the title as it was }
+procedure EndBoxCountdown(ABox: PTimedBox);
+begin
+  if ABox^.Timer = 0 then
+    Exit;
+  KillTimer(0, ABox^.Timer);
+  ABox^.Timer := 0;
+  if (ABox^.Shown <> '') and IsWindow(ABox^.Window) then
+    SetWindowTextW(ABox^.Window, PWideChar(ABox^.Title));
+end;
+
+procedure BoxTimerProc(AWindow: HWND; AMsg: Cardinal; AId: UIntPtr; ATime: Cardinal); stdcall;
+begin
+  var Box := InnermostBox;
+  while Assigned(Box) and (Box^.Timer <> AId) do
+    Box := Box^.Outer;
+  if not Assigned(Box) then
+    Exit;
+  if Box^.Window = 0 then
+    EnumThreadWindows(GetCurrentThreadId, @FindBoxWindow, LPARAM(Box));
+  if Box^.Window = 0 then
+    Exit;
+  Box^.Countdown.Poll(not IsWindowEnabled(Box^.Window));
+  if Box^.Countdown.Paused then
+    Exit;
+  if Box^.Countdown.Remaining = 0 then
+  begin
+    EndBoxCountdown(Box);
+    Box^.TimedOut := EndDialog(Box^.Window, TD_TIMEOUT);
+    Exit;
+  end;
+  var Text := UnicodeString(string(Box^.Title) + ' - ' + Box^.Countdown.Text);
+  if Text <> Box^.Shown then
+  begin
+    Box^.Shown := Text;
+    SetWindowTextW(Box^.Window, PWideChar(Text));
+  end;
+end;
+
+function BoxMessageHook(ACode: Integer; AWParam: WPARAM; ALParam: LPARAM): LRESULT; stdcall;
+begin
+  var Box := InnermostBox;
+  if (ACode = HC_ACTION) and (AWParam = PM_REMOVE) and Assigned(Box) and (Box^.Window <> 0) and
+    IsUserPress(PMSG(ALParam)^) and (GetAncestor(PMSG(ALParam)^.hwnd, GA_ROOT) = Box^.Window) then
+    EndBoxCountdown(Box);
+  Result := CallNextHookEx(0, ACode, AWParam, ALParam);
+end;
+
+function TimedMessageBox(const AText, ACaption: UnicodeString; AStyle: MESSAGEBOX_STYLE; ATimeout: Integer): Integer;
+begin
+  var Box := Default(TTimedBox);
+  Box.Title := ACaption;
+  Box.Countdown.Start(ATimeout);
+  Box.Outer := InnermostBox;
+  InnermostBox := @Box;
+  Box.Timer := SetTimer(0, 0, Min(CountdownInterval, ATimeout), @BoxTimerProc);
+  Box.Hook := SetWindowsHookExW(WH_GETMESSAGE, @BoxMessageHook, 0, GetCurrentThreadId);
+  try
+    Result := Integer(MessageBoxW(GetActiveWindow, PWideChar(AText), PWideChar(ACaption), AStyle));
+    if Box.TimedOut then
+      Result := TD_TIMEOUT;
+  finally
+    if Box.Hook <> 0 then
+      UnhookWindowsHookEx(Box.Hook);
+    if Box.Timer <> 0 then
+      KillTimer(0, Box.Timer);
+    InnermostBox := Box.Outer;
+  end;
+end;
+
 { ---- message box ---- }
 
 function ShowMessageBox(const AText: string; AKind: TMessageKind; AButtons: TMessageButtons;
   const ACaption: string; ADefault: TMessageButtons): Integer;
 begin
+  Result := ShowMessageBox(AText, AKind, AButtons, ACaption, ADefault, 0);
+end;
+
+function ShowMessageBox(const AText: string; AKind: TMessageKind; AButtons: TMessageButtons;
+  const ACaption: string; ADefault: TMessageButtons; ATimeout: Integer): Integer;
+begin
   if Assigned(MessageBoxHandler) then
   begin
-    Result := MessageBoxHandler(AText, AKind, AButtons, ACaption, ADefault);
+    Result := MessageBoxHandler(AText, AKind, AButtons, ACaption, ADefault, ATimeout);
     if Result >= 0 then
       Exit;
   end;
@@ -136,8 +346,9 @@ begin
   var Caption := ACaption;
   if Caption = '' then
     Caption := ChangeFileExt(ExtractFileName(ParamStr(0)), '');
-  Result := Integer(MessageBoxW(GetActiveWindow, PWideChar(AText), PWideChar(Caption),
-    MESSAGEBOX_STYLE(Style or MB_TASKMODAL)));
+  Style := Style or MB_TASKMODAL;
+  Result := if ATimeout > 0 then TimedMessageBox(AText, Caption, MESSAGEBOX_STYLE(Style), ATimeout)
+    else Integer(MessageBoxW(GetActiveWindow, PWideChar(AText), PWideChar(Caption), MESSAGEBOX_STYLE(Style)));
 end;
 
 { ---- TFileDialog ---- }

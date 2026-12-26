@@ -98,6 +98,9 @@ function ActivePopupScreenRect: TRect;
 /// <summary>열린 맨 위 팝업 수 — 펼친 하위 메뉴는 세지 않는다(시험·진단용).</summary>
 function ActivePopupCount: Integer;
 
+/// <summary>그 창이 메뉴·드롭다운 메뉴의 팝업 창인가.</summary>
+function IsBarPopup(AForm: TObject): Boolean;
+
 var
   /// <summary>
   ///   메뉴바 추적 콜백. True를 반환하면 팝업을 닫습니다.
@@ -449,6 +452,11 @@ begin
   var LPopup := GActivePopups.Last;
   if (LPopup.FHotIndex >= 0) and (LPopup.FHotIndex < LPopup.FItems.Count) then
     Result := LPopup.FItems[LPopup.FHotIndex];
+end;
+
+function IsBarPopup(AForm: TObject): Boolean;
+begin
+  Result := AForm is TPopupWindow;
 end;
 
 procedure CloseAllBarPopups;
@@ -1560,6 +1568,8 @@ begin
           PostQuitMessage(Integer(LMsg.wParam));
           Break;
         end;
+
+        Vcl.Base.Forms.NoticeUserInput(LMsg);
 
         { 키 메시지(WM_KEYFIRST~WM_KEYLAST)는 위 PollMenuKey 폴링과 ESC 폴링이
           전담한다. SW_SHOW 로 팝업이 포커스를 가지면 WM_KEYDOWN 도 생성되는데,

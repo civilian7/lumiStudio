@@ -598,6 +598,10 @@ var
 procedure InputTrace(const ALine: string);
 function InputTracing: Boolean;
 
+{ a message from the queue is the user at work: a key down (not a held one repeating: the key that opened a dialog is
+  not pressed in it), a button down, the wheel - not the pointer passing }
+function IsUserPress(const AMsg: MSG): Boolean;
+
 { the buttons, Shift and Ctrl a mouse message tells of (MK_* in its wParam), and Alt from the keyboard }
 function MouseKeysToShiftState(AKeys: Word): TShiftState;
 
@@ -2759,6 +2763,22 @@ begin
   if not GInputTraceRead then
     InputTrace('trace on');
   Result := GInputTrace <> '';
+end;
+
+function IsUserPress(const AMsg: MSG): Boolean;
+const
+  { of a key message's lParam: the key was down before this message }
+  WasDown = LPARAM(1) shl 30;
+begin
+  Result := case AMsg.message of
+    { with an input method the key is down as VK_PROCESSKEY }
+    WM_KEYDOWN, WM_SYSKEYDOWN, WM_CHAR: AMsg.lParam and WasDown = 0;
+    WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN, WM_XBUTTONDOWN,
+    WM_LBUTTONDBLCLK, WM_RBUTTONDBLCLK, WM_MBUTTONDBLCLK, WM_XBUTTONDBLCLK,
+    WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NCMBUTTONDOWN, WM_NCXBUTTONDOWN,
+    WM_NCLBUTTONDBLCLK, WM_NCRBUTTONDBLCLK, WM_NCMBUTTONDBLCLK, WM_NCXBUTTONDBLCLK,
+    WM_MOUSEWHEEL, WM_MOUSEHWHEEL, WM_POINTERDOWN, WM_NCPOINTERDOWN: True;
+    else False;
 end;
 
 function TWinControl.WndProc(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AHandled: Boolean): LRESULT;

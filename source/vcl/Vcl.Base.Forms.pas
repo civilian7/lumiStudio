@@ -631,6 +631,13 @@ var
   Application: TApplication;
   { the actions' updates, on idle after OnIdle (Done still True): the VCL's forms' (Vcl.WinForms) }
   ActionIdleHook: procedure = nil;
+  { the user pressed a key or a button, or turned the wheel, in AWindow (NoticeUserInput); before the window hears of
+    it. The dialogs that close by themselves stop counting then (Vcl.Forms) }
+  UserInputHook: procedure(AWindow: HWND) = nil;
+
+{ A message a loop took out of the queue: when it is the user at work (IsUserPress), UserInputHook hears of it. Application's loop calls it; a loop
+  that takes the messages itself (a menu's) does too. }
+procedure NoticeUserInput(const AMsg: MSG);
 
 { The form AControl is drawn into, or nil. }
 function GetParentForm(AControl: TControl): TForm;
@@ -757,6 +764,16 @@ begin
   if ((AMsg = WM_LBUTTONDOWN) or (AMsg = WM_LBUTTONUP)) and InputTracing then
     InputTrace('form: unattended=' + BoolToStr(Assigned(Application) and Application.Unattended, True) +
       ' from device=' + BoolToStr(FromDevice, True) + ' dropped=' + BoolToStr(Result, True));
+end;
+
+procedure NoticeUserInput(const AMsg: MSG);
+begin
+  if not Assigned(UserInputHook) or (AMsg.hwnd = 0) or not IsUserPress(AMsg) then
+    Exit;
+  { unattended: what a device did is not there }
+  if Assigned(Application) and Application.Unattended and FromDevice then
+    Exit;
+  UserInputHook(AMsg.hwnd);
 end;
 
 const
@@ -1098,6 +1115,9 @@ begin
   if Assigned(F) then
   begin
     try
+      { a composition starts: sent, not posted, and without a key down when it comes from the touch keyboard or by voice }
+      if (AMsg = WM_IME_STARTCOMPOSITION) and Assigned(UserInputHook) then
+        UserInputHook(AWnd);
       { Application.HookMainWindow: the main form's messages go to the hooks first }
       if Assigned(Application) and (F = Application.FMainForm) and (Length(Application.FWindowHooks) > 0) and
         Application.CallWindowHooks(AMsg, AWParam, ALParam, Result) then
@@ -3104,6 +3124,7 @@ begin
   end;
   if DropDeviceInput(M.message) then
     Exit;
+  NoticeUserInput(M);
   var Handled := False;
   if Assigned(FOnMessage) then
     FOnMessage(M, Handled);

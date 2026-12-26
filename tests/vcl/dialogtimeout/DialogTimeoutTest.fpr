@@ -1,0 +1,15 @@
+program DialogTimeoutTest;
+
+{ Dialogs that close by themselves when their time is up (TDialog.Timeout, the message boxes' ATimeout). }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  DialogTimeoutTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

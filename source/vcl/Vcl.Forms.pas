@@ -39,6 +39,8 @@ uses
   Vcl.Style,
   Vcl.Themes,
   Vcl.Validator,
+  Vcl.Base.Dialogs,  { TCountdown — 저절로 닫히는 대화상자의 남은 시간 }
+  Vcl.Timers,
   System.Value,
   System.Voice,
   Vcl.Color;
@@ -55,6 +57,10 @@ const
   ///   (<see cref="TCustomForm.EnsureOnScreen"/>).
   /// </summary>
   WM_ENSUREONSCREEN = WM_APP + 40;
+  /// <summary>
+  ///   <see cref="TDialog.Timeout"/> 이 다 되어 저절로 닫힌 대화상자의 결과값. 어느 단추의 값(<c>mrOk</c>=1 …)과도 다르다.
+  /// </summary>
+  TD_TIMEOUT = Vcl.Base.Dialogs.TD_TIMEOUT;
 
 type
   /// <summary>설정 팝업에 포함할 섹션 종류.</summary>
@@ -998,7 +1004,38 @@ type
     FContentPadding: Integer;
     FHostForm: TCustomWinForm;
 
+    { 저절로 닫힘 — 세고 있는 동안에만 FCountTimer 가 있다. }
+    FTimeout: Integer;
+    FTimeoutResult: TModalResult;
+    FCountdown: TCountdown;
+    FCountTimer: TTimer;
+    /// <summary>모달로 떠 있다(DoShow 뒤부터 ShowModal 이 끝날 때까지).</summary>
+    FShownModal: Boolean;
+    /// <summary>시간이 다 되어 닫히는 중 — CloseQuery 가 막으면 거기서 세기를 끝낸다.</summary>
+    FTimedOut: Boolean;
+    /// <summary>창 안에 뜬 대화상자: 그 창의 ModalScope 가 이 값이면 맨 위의 모달이다.</summary>
+    FCountScope: Vcl.Base.Controls.TControl;
+    /// <summary>마지막으로 보인 남은 시간 글.</summary>
+    FCountShown: string;
+    /// <summary>제목에 남은 시간을 붙이기 전의 제목과, 붙인 제목(붙이지 않았으면 빈 글).</summary>
+    FTitleBefore: string;
+    FTitleShown: string;
+    /// <summary>이 스레드에서 이 대화상자보다 먼저 세기 시작한 대화상자.</summary>
+    FOuterCounting: TDialog;
+
+    procedure SetTimeout(AValue: Integer);
+    procedure BeginCountdown;
+    /// <summary>세기를 끝내고 표시를 지운다(제목은 원래대로). 세고 있지 않으면 아무 일도 하지 않는다.</summary>
+    procedure EndCountdown;
+    procedure CountdownTick(ASender: TObject);
+    /// <summary>위에 다른 모달(대화상자·Windows 의 창·폼 안 대화상자)이 떠 있는가.</summary>
+    function  CountdownBlocked: Boolean;
+    /// <summary>그 창에 온 입력이 이 대화상자의 것인가(자식 창과 펼친 목록을 포함한다).</summary>
+    function  InputIsHere(AWindow: HWND): Boolean;
+    procedure ShowInTitle(const AText: string);
+
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
+    procedure WMEnable(var AMessage: TMessage); message WM_ENABLE;
     procedure SetContentPadding(AValue: Integer);
     procedure SetHostForm(AValue: TCustomWinForm);
     procedure WMSetCursor(var AMessage: TWMSetCursor); message WM_SETCURSOR;
@@ -1035,8 +1072,17 @@ type
     procedure CreateParams(var Params: TCreateParams); override;
     procedure CreateWnd; override;
     procedure InitializeNewForm; override;
+    /// <summary>
+    ///   저절로 닫힐 때까지 남은 시간을 보인다(<see cref="Timeout"/>). 바닥줄(<c>TDialogFooter</c>)에 자리가 있으면
+    ///   거기, 없으면 제목 뒤.
+    /// </summary>
+    /// <param name="AText">'5초 후 닫힘' 같은 글. 비면 지운다.</param>
+    procedure ShowCountdown(const AText: string); virtual;
   public
     constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+    /// <summary>닫기 직전의 물음. 시간이 다 되어 닫히는 것을 막았으면 세기를 끝내고 창을 그대로 둔다.</summary>
+    function ModalCloseQuery: Boolean; override;
     /// <summary>
     ///   DFM 없이 다이얼로그를 생성합니다.
     /// </summary>
@@ -1093,6 +1139,30 @@ type
     ///   <para>프레임·패널에서 부를 때는 <c>GetParentForm(그 컨트롤)</c> 을 넘긴다.</para>
     /// </remarks>
     property HostForm: TCustomWinForm read FHostForm write SetHostForm;
+  published
+    /// <summary>
+    ///   <c>ShowModal</c> 로 띄운 뒤 이 시간(ms)이 지나면 대화상자가 <b>스스로 닫힙니다</b>. 0(기본)이면 닫히지 않습니다.
+    /// </summary>
+    /// <remarks>
+    ///   <para>남은 시간이 '<c>5초 후 닫힘</c>' 으로 늘 보입니다 — 예고 없이 사라지면 사용자는 자기가 뭘 잘못 눌렀다고
+    ///   생각한다. 바닥줄(<c>TDialogFooter</c>)이 있으면 거기, 없으면 제목 뒤입니다.</para>
+    ///   <para>결과는 <see cref="TimeoutResult"/>(기본 <c>TD_TIMEOUT</c>)라 사용자가 누른 것과 구별됩니다.</para>
+    ///   <para>사용자가 이 대화상자에서 키를 누르거나 클릭하면(휠 포함) <b>세기를 멈추고</b> 표시를 지웁니다 — 읽거나 고치는
+    ///   중인 창을 닫지 않는다. 마우스가 지나가는 것으로는 멈추지 않습니다. 위에 다른 모달이 떠 있는 시간은 세지 않습니다.</para>
+    ///   <para>주의: <c>OnCloseQuery</c> 가 막으면 닫지 않고 세기를 끝냅니다. 떠 있는 동안 값을 다시 주면 처음부터 다시
+    ///   셉니다(0 이면 멈춘다).</para>
+    ///   <para>주의: <c>Show</c>(모달 아님)로 띄운 창에는 듣지 않습니다.</para>
+    ///   <para>주의: 확인을 <b>받아야만</b> 하는 파괴적 동작에는 쓰지 마십시오.</para>
+    /// </remarks>
+    property Timeout: Integer read FTimeout write SetTimeout default 0;
+    /// <summary>
+    ///   시간이 다 되어 닫혔을 때 <c>ShowModal</c> 이 돌려줄 값. 기본 <c>TD_TIMEOUT</c>.
+    /// </summary>
+    /// <remarks>
+    ///   주의: <c>mrOk</c>·<c>mrYes</c> 를 넣으면 아무도 답하지 않은 것이 「확인」이 됩니다. 기본값을 두고 부른 쪽에서 가르는
+    ///   편이 안전합니다. <c>mrNone</c>(0)은 창을 닫지 못하는 값이라 <c>TD_TIMEOUT</c> 으로 닫습니다.
+    /// </remarks>
+    property TimeoutResult: TModalResult read FTimeoutResult write FTimeoutResult default TD_TIMEOUT;
   end;
 
 /// <summary>탭 이동 순서를 <b>화면에 보이는 순서</b>(위→아래, 같은 줄이면 왼→오른쪽)로
@@ -4604,6 +4674,7 @@ begin
   Left := -10000;
   Top := -10000;
   FContentPadding := 8;
+  FTimeoutResult := TD_TIMEOUT;
 
   { 표준 OS 캡션바 사용 — 가짜 캡션바(FCaptionBar)는 생성하지 않는다(nil 유지).
     BuildFramelessUI 대신 콘텐츠 패널(FPanelMain)만 생성. }
@@ -4874,6 +4945,8 @@ begin
       Result := inherited ShowModal;
     finally
       Dec(GModalDialogCount);
+      FShownModal := False;
+      EndCountdown;
     end;
     Exit;
   end;
@@ -4912,6 +4985,294 @@ begin
     Result := inherited ShowModal;
   finally
     Dec(GModalDialogCount);
+    FShownModal := False;
+    EndCountdown;
+  end;
+end;
+
+threadvar
+  { 이 스레드에서 세고 있는 대화상자 — 나중에 시작한 것부터(FOuterCounting 으로 잇는다) }
+  GCounting: TDialog;
+
+{ 사용자가 AWindow 에서 키나 단추를 눌렀다(Vcl.Base.Forms.UserInputHook): 그 대화상자는 더 세지 않는다. }
+procedure StopCountdownsAt(AWindow: HWND);
+begin
+  var LDialog := GCounting;
+  while Assigned(LDialog) do
+  begin
+    var LOuter := LDialog.FOuterCounting;
+    if LDialog.InputIsHere(AWindow) then
+    begin
+      LDialog.EndCountdown;
+    end;
+    LDialog := LOuter;
+  end;
+end;
+
+{ AParent 아래의 보이는 컨트롤 가운데 AWanted 가 고른 첫째. }
+function FindShown(AParent: Vcl.Base.Controls.TControl;
+  const AWanted: TFunc<Vcl.Base.Controls.TControl, Boolean>): Vcl.Base.Controls.TControl;
+begin
+  for var I := 0 to AParent.ChildCount - 1 do
+  begin
+    var LChild := AParent.Children[I];
+    if not LChild.OwnVisible then
+    begin
+      Continue;
+    end;
+
+    if AWanted(LChild) then
+    begin
+      Exit(LChild);
+    end;
+
+    Result := FindShown(LChild, AWanted);
+    if Assigned(Result) then
+    begin
+      Exit;
+    end;
+  end;
+
+  Result := nil;
+end;
+
+destructor TDialog.Destroy;
+begin
+  { 이벤트 안에서 해제돼도 타이머와 목록에 이 창이 남지 않는다 }
+  EndCountdown;
+  inherited;
+end;
+
+procedure TDialog.SetTimeout(AValue: Integer);
+begin
+  FTimeout := AValue;
+  if FShownModal then
+  begin
+    EndCountdown;
+    BeginCountdown;
+  end;
+end;
+
+procedure TDialog.BeginCountdown;
+begin
+  if (FTimeout <= 0) or (csDesigning in ComponentState) or Assigned(FCountTimer) then
+  begin
+    Exit;
+  end;
+
+  FTimedOut := False;
+  var LWindow := WindowControl;
+  FCountScope := if Assigned(LWindow) then LWindow.ModalScope else nil;
+  FOuterCounting := GCounting;
+  GCounting := Self;
+  FCountTimer := TTimer.Create(nil);
+  FCountTimer.Interval := Min(CountdownInterval, FTimeout);
+  FCountTimer.OnTimer := CountdownTick;
+  FCountdown.Start(FTimeout);
+  FCountShown := FCountdown.Text;
+  ShowCountdown(FCountShown);
+end;
+
+procedure TDialog.EndCountdown;
+begin
+  if not Assigned(FCountTimer) then
+  begin
+    Exit;
+  end;
+
+  FreeAndNil(FCountTimer);
+  FTimedOut := False;
+
+  if GCounting = Self then
+  begin
+    GCounting := FOuterCounting;
+  end
+  else
+  begin
+    var LInner := GCounting;
+    while Assigned(LInner) do
+    begin
+      if LInner.FOuterCounting = Self then
+      begin
+        LInner.FOuterCounting := FOuterCounting;
+        Break;
+      end;
+      LInner := LInner.FOuterCounting;
+    end;
+  end;
+  FOuterCounting := nil;
+
+  if not (csDestroying in ComponentState) then
+  begin
+    ShowCountdown('');
+  end;
+end;
+
+function TDialog.CountdownBlocked: Boolean;
+begin
+  var LWindow := WindowControl;
+  if not Assigned(LWindow) or (LWindow.Handle = 0) then
+  begin
+    Exit(True);
+  end;
+
+  { 모달 창은 다른 창을 못 쓰게 한다(우리 것도 Windows 의 것도). 창 안에 뜨는 것은 그 창의 ModalScope 를 가져간다. }
+  if not IsWindowEnabled(GetAncestor(LWindow.Handle, GA_ROOT)) or (LWindow.ModalScope <> FCountScope) then
+  begin
+    Exit(True);
+  end;
+
+  { 폼 안 대화상자(TInlineDialog) }
+  Result := Assigned(FindShown(Self,
+    function(AControl: Vcl.Base.Controls.TControl): Boolean
+    begin
+      Result := Supports(AControl, IModalScope);
+    end));
+end;
+
+procedure TDialog.CountdownTick(ASender: TObject);
+begin
+  FCountdown.Poll(CountdownBlocked);
+
+  { 주의: 이미 닫히기로 정해졌으면(사용자가 눌렀다) 손대지 않는다 — 고른 값이 시간 초과 값으로 바뀐다. }
+  if FCountdown.Paused or FTimedOut or (ModalResult <> mrNone) then
+  begin
+    Exit;
+  end;
+
+  var LRemaining := FCountdown.Remaining;
+  if LRemaining = 0 then
+  begin
+    FTimedOut := True;
+    { 코드가 펼쳐 둔 목록·메뉴는 제 루프로 돈다 — 그것이 끝나야 이 창의 루프가 결과를 본다 }
+    CloseUnrelatedPopups(nil);
+    CloseAllBarPopups;
+    ModalResult := if FTimeoutResult = mrNone then TD_TIMEOUT else FTimeoutResult;
+    Exit;
+  end;
+
+  if LRemaining < CountdownInterval then
+  begin
+    FCountTimer.Interval := LRemaining;
+  end;
+
+  var LText := FCountdown.Text;
+  if LText <> FCountShown then
+  begin
+    FCountShown := LText;
+    ShowCountdown(LText);
+  end;
+end;
+
+function TDialog.ModalCloseQuery: Boolean;
+begin
+  Result := False;
+  try
+    Result := inherited ModalCloseQuery;
+  finally
+    if FTimedOut and not Result then
+    begin
+      EndCountdown;
+    end;
+  end;
+end;
+
+procedure TDialog.WMEnable(var AMessage: TMessage);
+begin
+  inherited;
+
+  { 모달이 위에 뜨는 때와 닫히는 때를 바로 안다 — 틱 사이에 뜨고 닫혀도 그 시간은 세지 않는다 }
+  if not Assigned(FCountTimer) then
+  begin
+    Exit;
+  end;
+
+  if AMessage.WParam = 0 then
+  begin
+    FCountdown.Pause;
+  end
+  else
+  begin
+    FCountdown.Resume;
+  end;
+end;
+
+function TDialog.InputIsHere(AWindow: HWND): Boolean;
+begin
+  if CountdownBlocked then
+  begin
+    Exit(False);
+  end;
+
+  { 이 대화상자가 맨 위의 모달이면 열려 있는 목록·메뉴는 여기서 연 것이다(제 창으로 뜨고, 주인 창이 없을 수 있다) }
+  var LRoot := GetAncestor(AWindow, GA_ROOT);
+  var LForm := Vcl.Base.Forms.FormOfWindow(LRoot);
+  if (LForm is TPopupControl) or IsBarPopup(LForm) then
+  begin
+    Exit(True);
+  end;
+
+  var LMine := GetAncestor(WindowControl.Handle, GA_ROOT);
+  while LRoot <> 0 do
+  begin
+    if LRoot = LMine then
+    begin
+      Exit(True);
+    end;
+    LRoot := GetWindow(LRoot, GW_OWNER);
+  end;
+
+  Result := False;
+end;
+
+procedure TDialog.ShowCountdown(const AText: string);
+begin
+  var LFooter := TDialogFooter(FindShown(Self,
+    function(AControl: Vcl.Base.Controls.TControl): Boolean
+    begin
+      Result := AControl is TDialogFooter;
+    end));
+
+  if Assigned(LFooter) and LFooter.ShowCountdown(AText) then
+  begin
+    ShowInTitle('');
+  end
+  else
+  begin
+    ShowInTitle(AText);
+  end;
+end;
+
+procedure TDialog.ShowInTitle(const AText: string);
+begin
+  { 그사이 앱이 제목을 바꿨으면 그것이 새 제목이다 }
+  if (FTitleShown <> '') and (Caption <> FTitleShown) then
+  begin
+    FTitleShown := '';
+  end;
+
+  if AText = '' then
+  begin
+    if FTitleShown <> '' then
+    begin
+      Caption := FTitleBefore;
+    end;
+    FTitleShown := '';
+  end
+  else
+  begin
+    if FTitleShown = '' then
+    begin
+      FTitleBefore := Caption;
+    end;
+    FTitleShown := if FTitleBefore = '' then AText else FTitleBefore + ' - ' + AText;
+    Caption := FTitleShown;
+  end;
+
+  { 창 안에 뜬 대화상자의 제목은 그것을 담은 틀이 그린다 }
+  if Assigned(Parent) then
+  begin
+    Parent.Invalidate;
   end;
 end;
 
@@ -4963,14 +5324,19 @@ begin
   RestorePointer;
 
   var LHost := PopupParent;
-  if not (Assigned(LHost) and LHost.HandleAllocated and HandleAllocated) then
+  if Assigned(LHost) and LHost.HandleAllocated and HandleAllocated then
   begin
-    Exit;
+    { 주인 창을 <b>이 창 바로 아래</b>에 놓는다 — 활성은 건드리지 않는다(모달의 것이다). }
+    SetWindowPos(LHost.Handle, Handle, 0, 0, 0, 0,
+      SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
   end;
 
-  { 주인 창을 <b>이 창 바로 아래</b>에 놓는다 — 활성은 건드리지 않는다(모달의 것이다). }
-  SetWindowPos(LHost.Handle, Handle, 0, 0, 0, 0,
-    SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+  { OnShow 뒤부터 센다 — 거기서 자료를 읽는 시간에 창이 닫히지 않게 }
+  if Modal and not FShownModal then
+  begin
+    FShownModal := True;
+    BeginCountdown;
+  end;
 end;
 
 procedure TDialog.AlignToHostDpi;
@@ -5149,8 +5515,10 @@ initialization
   { 주의: Vcl.Controls 는 Vcl.Forms 을 알 수 없다(반대 방향 의존). 프레임리스 폼 쪽에서 자기 밴드 폭을
     등록해 준다 — UIASetPlainTextFunc 와 같은 방식이다. }
   SetFramelessBandFunc(FramelessResizeBand);
+  UserInputHook := StopCountdownsAt;
 
 finalization
+  UserInputHook := nil;
   SetFramelessBandFunc(nil);
   UnregisterLangStrings(FormsResStrings);
 

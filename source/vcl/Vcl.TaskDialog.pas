@@ -24,7 +24,6 @@ uses
   System.Classes,
   System.UITypes,
   Vcl.WinControls,
-  Vcl.ExtCtrls,   // TTimer — 자동 닫힘 카운트다운
   Vcl.WinForms,
   Vcl.Controls,
   Vcl.Direct2D,
@@ -33,6 +32,7 @@ uses
   Vcl.Forms,
   Vcl.Labels,
   Vcl.Panel,
+  Vcl.Base.Dialogs,  { TD_TIMEOUT }
   Vcl.UIAProvider;   { IAccessibleControl — 접근성 계약 }
 {$ENDREGION}
 
@@ -151,8 +151,6 @@ type
     FRadioButtons: TStringList;
     FRadioIndex: Integer;
     FDialogWidth: Integer;
-    FTimeout: Integer;
-    FTimeoutResult: Integer;
     FVerificationChecked: Boolean;
     FVerificationText: string;
 
@@ -174,10 +172,8 @@ type
     FPanelNote: TPanel;
     FRadios: TArray<TRadioButton>;
 
-    { 자동 닫힘 — 남은 시간을 세는 타이머와 그것을 보여 주는 라벨. Timeout=0 이면 둘 다 nil. }
+    { 자동 닫힘의 남은 시간을 보여 주는 라벨. Timeout=0 이면 nil. }
     FLblCountdown: TLabel;
-    FRemainMs: Integer;
-    FTimer: TTimer;
 
     /// <summary>본문·밴드·푸터 패널과 자식들을 만든다(높이는 Relayout 이 정한다).</summary>
     procedure Build;
@@ -195,10 +191,6 @@ type
     procedure DoLinkClick(ASender: TObject);
     procedure DoRadioClick(ASender: TObject);
     procedure DoVerifyClick(ASender: TObject);
-    /// <summary>남은 시간을 1초 단위로 갱신하고, 다 되면 다이얼로그를 닫는다.</summary>
-    procedure DoTimerTick(ASender: TObject);
-    /// <summary>남은 시간을 사람이 읽는 문구로. 초 단위로 올림한다(0.2초 남았는데 '0초'는 이상하다).</summary>
-    function  CountdownText: string;
 
     function  BodyTextLeft: Integer;
     /// <summary>
@@ -221,6 +213,8 @@ type
     function  BandH: Integer;
   protected
     procedure DoStartUp; override;
+    /// <summary>남은 시간을 버튼 왼쪽의 라벨에 보인다.</summary>
+    procedure ShowCountdown(const AText: string); override;
     /// <summary>본문을 세로로 흘려 배치하고 다이얼로그 높이를 확정한다.</summary>
     procedure Relayout;
     procedure Resize; override;
@@ -317,19 +311,6 @@ type
     property IconColor: TColor read FIconColor write FIconColor;
 
     /// <summary>
-    ///   지정한 시간(ms)이 지나면 다이얼로그가 <b>스스로 닫힙니다</b>. 0(기본)이면 닫히지 않습니다.
-    /// </summary>
-    /// <remarks>
-    ///   <para>남은 시간은 버튼 왼쪽에 '<c>5초 후 닫힘</c>' 으로 표시됩니다 — 예고 없이 사라지면
-    ///   사용자는 자기가 뭘 잘못 눌렀다고 생각한다.</para>
-    ///   <para>시간이 다 되어 닫히면 <see cref="Execute"/> 는 <see cref="TimeoutResult"/> 를
-    ///   돌려줍니다(기본 <c>TD_TIMEOUT</c>) — 사용자가 직접 누른 것과 구별됩니다.</para>
-    ///   <para>주의: 확인을 <b>받아야만</b> 하는 파괴적 동작에는 쓰지 마십시오. 자리를 비운 사이에
-    ///   기본값으로 진행되는 것과 같습니다.</para>
-    /// </remarks>
-    property Timeout: Integer read FTimeout write FTimeout;
-
-    /// <summary>
     ///   창 너비(96DPI 논리 px). 0(기본)이면 표준 폭(440)이고, <b>표준보다 좁게는 만들지 않으며</b> 최대 660 까지다.
     /// </summary>
     /// <remarks>
@@ -338,13 +319,6 @@ type
     /// </remarks>
     property DialogWidth: Integer read FDialogWidth write FDialogWidth;
 
-    /// <summary>
-    ///   시간이 다 되어 닫혔을 때 <see cref="Execute"/> 가 돌려줄 값. 기본 <c>TD_TIMEOUT</c>.
-    /// </summary>
-    /// <remarks>
-    ///   "기다리다 지치면 기본 버튼을 누른 것으로" 하려면 <c>mrOk</c> 처럼 원하는 값을 넣으십시오.
-    /// </remarks>
-    property TimeoutResult: Integer read FTimeoutResult write FTimeoutResult;
     /// <summary>주 지시문(큰 글씨). 비어 있으면 본문만 나옵니다.</summary>
     property Instruction: string read FInstruction write FInstruction;
     /// <summary>선택된 라디오 인덱스. 라디오가 없으면 -1.</summary>
@@ -370,7 +344,7 @@ const
   ///   주의: 공용 버튼(<c>mrOk</c>=1..<c>mrYesToAll</c>=13)보다 크고 커스텀/링크 시작값(100/200)보다
   ///   작은 자리를 골랐다 — 어느 쪽과도 겹치지 않는다.
   /// </remarks>
-  TD_TIMEOUT = 99;
+  TD_TIMEOUT = Vcl.Base.Dialogs.TD_TIMEOUT;
 
 /// <summary>정보 메시지를 띄웁니다(<c>ShowMessage</c> 대체).</summary>
 /// <param name="AText">메시지 본문.</param>
@@ -489,7 +463,6 @@ uses
   System.Math,
   System.SysUtils,
   Winapi.Windows,
-  Vcl.Base.Dialogs,
   Vcl.ButtonTypes,
   Vcl.Canvas,
   System.AppInfo,
@@ -536,7 +509,6 @@ const
   CFONT_CONTENT     = 9;
 
   { 남은 시간 갱신 주기(ms). 초 단위 표시라 250ms 면 눈에는 매끄럽고 부담도 없다. }
-  CTICK_MS          = 250;
   CFONT_LINK_TITLE  = 10;
   CFONT_LINK_NOTE   = 9;
 
@@ -1012,8 +984,6 @@ begin
   FIcon := tdiInfo;
   FFooterIcon := tdiNone;
   FRadioIndex := -1;
-  FTimeout := 0;
-  FTimeoutResult := TD_TIMEOUT;
 end;
 
 destructor TCustomTaskDialog.Destroy;
@@ -1128,16 +1098,14 @@ begin
 
   { 남은 시간 — 버튼 왼쪽에 조용히 놓는다. 버튼 캡션에 넣지 않는 이유는 폭이 1초마다
     달라져 버튼이 흔들리기 때문이다(글자가 길면 넓히는 규칙과 부딪힌다). }
-  if FTimeout > 0 then
+  if Timeout > 0 then
   begin
-    FRemainMs := FTimeout;
-
     FLblCountdown := TLabel.Create(Self);
     FLblCountdown.Parent := FPanelBand;
     FLblCountdown.AutoSize := False;
     FLblCountdown.Font.Name := SLang('system.font');
     FLblCountdown.Font.Size := CFONT_CONTENT;
-    FLblCountdown.Caption := CountdownText;
+    FLblCountdown.Caption := CountdownText(Timeout);
   end;
 
   FPanelBody := TPanel.Create(Self);
@@ -1367,9 +1335,9 @@ begin
       + Sc(CCHK_GLYPH) + Sc(CBTN_GAP);
   end;
 
-  if FTimeout > 0 then
+  if Assigned(FLblCountdown) then
   begin
-    LNeed := LNeed + MeasureTextWidth(CountdownText, CFONT_CONTENT, FCurrentPPI) + Sc(8) + Sc(CBTN_GAP);
+    LNeed := LNeed + MeasureTextWidth(FLblCountdown.Caption, CFONT_CONTENT, FCurrentPPI) + Sc(8) + Sc(CBTN_GAP);
   end;
 
   { 밴드는 콘텐츠 패딩만큼 폼보다 좁다 — 그 차이를 되더해 폼 기준으로 바꾼다. }
@@ -1492,14 +1460,6 @@ begin
     ActiveControl := FBtnDefault;
   end;
 
-  if FTimeout > 0 then
-  begin
-    FTimer := TTimer.Create(Self);
-    FTimer.Interval := CTICK_MS;
-    FTimer.OnTimer := DoTimerTick;
-    FTimer.Enabled := True;
-  end;
-
   ShowModal;
 
   { 주의: 확인란의 값은 <b>닫히는 지금 직접 읽는다</b> — OnClick 만 믿으면 키보드·클릭 경로에 따라 이벤트가 오지 않는 때가 있어
@@ -1512,45 +1472,20 @@ begin
   Result := ModalResult;
 end;
 
-function TCustomTaskDialog.CountdownText: string;
+procedure TCustomTaskDialog.ShowCountdown(const AText: string);
 begin
-  { 올림 — 900ms 남았는데 '0초 후'라고 적어 두면 이미 지난 것처럼 읽힌다. }
-  var LSec := (FRemainMs + 999) div 1000;
-  if LSec < 0 then
+  { 주의: 라벨이 없으면(뜬 뒤에 Timeout 을 준 창, Execute 를 거치지 않은 창) 조상처럼 제목 뒤에 보인다. }
+  if not Assigned(FLblCountdown) then
   begin
-    LSec := 0;
-  end;
-
-  Result := Format(SLangDef('taskdialog.timeout', '%d초 후 닫힘'), [LSec]);
-end;
-
-procedure TCustomTaskDialog.DoTimerTick(ASender: TObject);
-begin
-  { 이미 닫히기로 정해졌으면(사용자가 눌렀다) 더 손대지 않는다 — 결과를 덮어쓰면
-    사용자가 고른 값이 타임아웃 값으로 바뀐다. }
-  if ModalResult <> mrNone then
-  begin
+    inherited;
     Exit;
   end;
 
-  Dec(FRemainMs, CTICK_MS);
-
-  if FRemainMs <= 0 then
+  { 글을 지우지 않고 감춘다 — 자리(폭)가 남아 확인란이 옆으로 움직이지 않는다. }
+  FLblCountdown.Visible := AText <> '';
+  if AText <> '' then
   begin
-    FRemainMs := 0;
-    FTimer.Enabled := False;
-    ModalResult := FTimeoutResult;
-
-    Exit;
-  end;
-
-  if Assigned(FLblCountdown) then
-  begin
-    var LText := CountdownText;
-    if FLblCountdown.Caption <> LText then
-    begin
-      FLblCountdown.Caption := LText;   { 초가 바뀔 때만 다시 그린다 }
-    end;
+    FLblCountdown.Caption := AText;
   end;
 end;
 
@@ -1951,7 +1886,7 @@ end;
     Enter 는 저장). 이 창의 「말 없으면 부정 쪽」 규칙을 여기서 적용하면 그 자리들이 말없이 뒤집힌다.
   주의: 중단·무시 단추와 메인 스레드 밖의 호출은 이 창이 받지 못한다 — -1 로 MessageBoxW 에 돌려준다. }
 function ThemedMessageBox(const AText: string; AKind: TMessageKind; AButtons: TMessageButtons;
-  const ACaption: string; ADefault: TMessageButtons): Integer;
+  const ACaption: string; ADefault: TMessageButtons; ATimeout: Integer): Integer;
 begin
   Result := -1;
   if ([mbnAbort, mbnIgnore] * AButtons <> []) or (GetCurrentThreadId <> MainThreadID) or not Assigned(Application) or
@@ -1992,13 +1927,15 @@ begin
   else if tdbRetry in LButtons then
     LDefault := [tdbRetry];
   { the text is the content, in the interface's size: a message box has no headline (the instruction's large one) }
-  var LResult := TCustomTaskDialog.Show('', AText, LIcon, LButtons, 0, ACaption, nil, LDefault);
+  var LResult := TCustomTaskDialog.Show('', AText, LIcon, LButtons, ATimeout, ACaption, nil, LDefault);
   Result := case LResult of
     mrOk: IDOK;
     mrYes: IDYES;
     mrNo: IDNO;
     mrRetry: IDRETRY;
     mrCancel: IDCANCEL;
+    { nobody answered: not a button's result, whatever the buttons }
+    TD_TIMEOUT: TD_TIMEOUT;
     { closed (x, Esc): a box with only OK answers OK, as Windows' }
     else if LButtons = [tdbOK] then IDOK else IDCANCEL;
 end;

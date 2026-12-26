@@ -172,7 +172,20 @@ function CreateMessageDialog(const Msg: string; DlgType: TMsgDlgType; Buttons: T
 function MessageDlg(const Msg: string; DlgType: TMsgDlgType; Buttons: TMsgDlgButtons; HelpCtx: Longint): Integer; overload;
 function MessageDlg(const Msg: string; DlgType: TMsgDlgType; Buttons: TMsgDlgButtons; HelpCtx: Longint;
   DefaultButton: TMsgDlgBtn): Integer; overload;
-procedure ShowMessage(const Msg: string);
+procedure ShowMessage(const Msg: string); overload;
+
+const
+  { the result of a box that closed by itself: no button's }
+  TD_TIMEOUT = Vcl.Base.Dialogs.TD_TIMEOUT;
+
+{ The same boxes closed by themselves after ATimeout milliseconds (0: they stay) with TD_TIMEOUT as the result - never
+  a button's, the default one included. The time left is shown; a key or a press in the box stops the counting. }
+function MessageDlg(const Msg: string; DlgType: TMsgDlgType; Buttons: TMsgDlgButtons; HelpCtx: Longint;
+  ATimeout: Integer): Integer; overload;
+function MessageDlg(const Msg: string; DlgType: TMsgDlgType; Buttons: TMsgDlgButtons; HelpCtx: Longint;
+  DefaultButton: TMsgDlgBtn; ATimeout: Integer): Integer; overload;
+{ mrOk, or TD_TIMEOUT when nobody closed it }
+function ShowMessage(const Msg: string; ATimeout: Integer): Integer; overload;
 
 implementation
 
@@ -191,7 +204,8 @@ begin
   if mbIgnore in AButtons then Include(Result, mbnIgnore);
 end;
 
-function AskMessage(const AText: string; ADlgType: TMsgDlgType; AButtons, ADefault: TMsgDlgButtons): Integer;
+function AskMessage(const AText: string; ADlgType: TMsgDlgType; AButtons, ADefault: TMsgDlgButtons;
+  ATimeout: Integer = 0): Integer;
 begin
   var Kind := case ADlgType of
     mtWarning: mkWarning;
@@ -202,7 +216,7 @@ begin
   var Wanted := ToMessageButtons(AButtons);
   if Wanted = [] then
     Wanted := [mbnOk];
-  Result := ShowMessageBox(AText, Kind, Wanted, '', ToMessageButtons(ADefault * AButtons));
+  Result := ShowMessageBox(AText, Kind, Wanted, '', ToMessageButtons(ADefault * AButtons), ATimeout);
 end;
 
 function MessageDlg(const Msg: string; DlgType: TMsgDlgType; Buttons: TMsgDlgButtons; HelpCtx: Longint): Integer;
@@ -214,6 +228,18 @@ function MessageDlg(const Msg: string; DlgType: TMsgDlgType; Buttons: TMsgDlgBut
   DefaultButton: TMsgDlgBtn): Integer;
 begin
   Result := AskMessage(Msg, DlgType, Buttons, [DefaultButton]);
+end;
+
+function MessageDlg(const Msg: string; DlgType: TMsgDlgType; Buttons: TMsgDlgButtons; HelpCtx: Longint;
+  ATimeout: Integer): Integer;
+begin
+  Result := AskMessage(Msg, DlgType, Buttons, [], ATimeout);
+end;
+
+function MessageDlg(const Msg: string; DlgType: TMsgDlgType; Buttons: TMsgDlgButtons; HelpCtx: Longint;
+  DefaultButton: TMsgDlgBtn; ATimeout: Integer): Integer;
+begin
+  Result := AskMessage(Msg, DlgType, Buttons, [DefaultButton], ATimeout);
 end;
 
 function TMessageForm.ShowModal: Integer;
@@ -242,6 +268,11 @@ end;
 procedure ShowMessage(const Msg: string);
 begin
   ShowMessageBox(Msg, mkNone, [mbnOk]);
+end;
+
+function ShowMessage(const Msg: string; ATimeout: Integer): Integer;
+begin
+  Result := ShowMessageBox(Msg, mkNone, [mbnOk], '', [], ATimeout);
 end;
 
 function ToDialogOptions(AOptions: TOpenOptions): TFileDialogOptions;

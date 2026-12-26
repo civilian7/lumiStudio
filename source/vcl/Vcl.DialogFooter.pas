@@ -36,6 +36,7 @@ uses
   Winapi.Messages,   { CM_CONTROLLISTCHANGE — 자식이 붙고 떨어질 때 다시 배치 }
   Vcl.Buttons,
   Vcl.Direct2D,
+  Vcl.Labels,
   Vcl.Panel,
   Vcl.Themes,
   Vcl.WinControls;   { last: TAnchors is Vcl.Base.Controls' (System.UITypes has one too) }
@@ -89,6 +90,15 @@ type
     FSizeGrip: Boolean;
     FLayingOut: Boolean;
 
+    { 저절로 닫히는 대화상자의 남은 시간 — 왼쪽 단추들 다음. 보인 적이 없으면 nil. }
+    FLblCountdown: TLabel;
+    { 마지막 배치에서 왼쪽 단추들과 오른쪽 단추들 사이에 남은 자리 }
+    FFreeLeft: Integer;
+    FFreeRight: Integer;
+
+    /// <summary>남은 시간을 빈자리에 놓는다.</summary>
+    /// <returns>들어갈 자리가 없거나 호스트가 둔 것과 겹치면 False.</returns>
+    function  PlaceCountdown: Boolean;
     /// <summary>좌우 여백을 정한다 — 지정값 > 호스트 본문 > 밀도 기본값 순.</summary>
     function  ResolveSideMargin(ADefault: Integer): Integer;
     /// <summary>본문 컨트롤이 실제로 들여쓴 폭(이 푸터 좌표, 픽셀). 못 재면 -1.</summary>
@@ -211,6 +221,11 @@ type
     ///   이 메서드는 <c>Visible</c> 을 토글하는 경우만을 위한 것입니다.</para>
     /// </remarks>
     procedure Relayout;
+
+    /// <summary>저절로 닫히는 대화상자의 남은 시간을 왼쪽 단추 다음의 빈자리에 보입니다(<c>TDialog.Timeout</c> 이 부른다).</summary>
+    /// <param name="AText">보일 글. 비우면 지웁니다.</param>
+    /// <returns>자리가 모자라 보이지 못했으면 False — 부른 쪽이 다른 곳에 보인다.</returns>
+    function ShowCountdown(const AText: string): Boolean;
 
     /// <summary>단추 줄의 좌우 여백(96DPI 기준). <c>-1</c> 이면 <b>본문에 맞춘다</b>.</summary>
     /// <remarks>
@@ -778,6 +793,13 @@ begin
     LAdoptedRight.Free;
   end;
 
+  FFreeLeft := LLeftX;
+  FFreeRight := LRightX;
+  if Assigned(FLblCountdown) and FLblCountdown.Visible and not PlaceCountdown then
+  begin
+    FLblCountdown.Visible := False;
+  end;
+
   { 자리가 다 잡힌 뒤에 탭 순서를 눈에 보이는 순서로 맞춘다. }
   AssignTabOrderByPosition;
 end;
@@ -861,6 +883,54 @@ end;
 procedure TDialogFooter.Relayout;
 begin
   RelayoutForDensity;
+end;
+
+function TDialogFooter.PlaceCountdown: Boolean;
+begin
+  var LWidth := MeasureTextWidth(FLblCountdown.Caption) + MulDiv(8, CurrentPPI, 96);
+  var LBounds := Rect(FFreeLeft, 1, FFreeLeft + LWidth, ClientHeight);
+  Result := LBounds.Right <= FFreeRight;
+
+  { 호스트가 손으로 둔 글(건수·안내)을 덮지 않는다 }
+  for var I := 0 to ControlCount - 1 do
+  begin
+    var LChild := Controls[I];
+    if Result and (LChild <> FLblCountdown) and LChild.Visible and LBounds.IntersectsWith(LChild.BoundsRect) then
+    begin
+      Result := False;
+    end;
+  end;
+
+  if Result then
+  begin
+    FLblCountdown.SetBounds(LBounds.Left, LBounds.Top, LBounds.Width, LBounds.Height);
+  end;
+end;
+
+function TDialogFooter.ShowCountdown(const AText: string): Boolean;
+begin
+  if AText = '' then
+  begin
+    if Assigned(FLblCountdown) then
+    begin
+      FLblCountdown.Visible := False;
+    end;
+
+    Exit(True);
+  end;
+
+  if not Assigned(FLblCountdown) then
+  begin
+    FLblCountdown := TLabel.Create(Self);
+    FLblCountdown.Visible := False;
+    FLblCountdown.AutoSize := False;
+    FLblCountdown.Parent := Self;
+    RelayoutForDensity;
+  end;
+
+  FLblCountdown.Caption := AText;
+  Result := PlaceCountdown;
+  FLblCountdown.Visible := Result;
 end;
 
 function TDialogFooter.IsStandardButton(AButton: TButton): Boolean;
