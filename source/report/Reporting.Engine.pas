@@ -42,7 +42,9 @@ type
 
   { a report expression for the script: "Amount", "SUM(Amount)" }
   TReportScriptValue = reference to function(const AExpression: string): Variant;
-  TReportScriptFactory = function(const ASource: string; const AValue: TReportScriptValue): TReportScript;
+  { ASeed: where Math.random() begins, the same for each walk over a report's pages }
+  TReportScriptFactory = function(const ASource: string; const AValue: TReportScriptValue;
+    ASeed: Cardinal): TReportScript;
 
   TReportBarcodeImage = record
     { the bars in modules, within Width x Height }
@@ -139,6 +141,7 @@ type
   end;
 
   TFormFrame = record
+    Item: TReportFormItem;
     Document: TReportDocument;
     Names: TArray<string>;
     Values: TArray<Variant>;
@@ -184,6 +187,21 @@ type
     Sum, Lowest, Highest: Variant;
   end;
 
+  { what an event's function read that may be another thing when the band is printed than when it was measured }
+  TEventRead = (erPage, erGroups, erPrinted);
+  TEventReads = set of TEventRead;
+
+  { An event's answer, kept: a band is made more than once (measured, made again on the next page), its functions are
+    called once }
+  TEventAnswer = record
+    Given, Values: TArray<Variant>;
+    Answer: Variant;
+    { it holds while these are what they were }
+    Reads: TEventReads;
+    Page, Changes: Integer;
+    Groups, Printed: string;
+  end;
+
   TReportEngine = class(TReportScope)
   private
     FDocument: TReportDocument;
@@ -192,6 +210,13 @@ type
     FOnGetValue: TReportValueEvent;
     FOnBandPrint: TReportBandEvent;
     FScript: TReportScript;
+    { of the form templates, opened when they are first asked; nil: the template has none }
+    FFormScripts: TObjectDictionary<TReportDocument, TReportScript>;
+    { by element and row (PlaceKey) }
+    FAnswers: TDictionary<string, TEventAnswer>;
+    FReads: TEventReads;
+    { how often an event ran that is there to change the script's own variables: OnStartPage, OnAfterPrint }
+    FScriptChanges: Integer;
 
     FExpressions: TObjectDictionary<string, TReportExpression>;
     FTemplates: TObjectDictionary<string, TReportTextTemplate>;
@@ -219,6 +244,7 @@ type
     FTotalPages: Integer;
     FTotalPagesUsed: Boolean;
     FStarted: TDateTime;
+    FSeed: Cardinal;
     FSigningKey: TReportSigningKey;
     FDesigning: Boolean;
     FEventSender: TObject;
@@ -311,15 +337,30 @@ type
     function AtTop: Boolean;
     procedure Emit(AImage: TBandImage; ALeft, ATop: Double);
     function Cut(AImage: TBandImage; ARoom: Double): TBandImage;
+    function NewScript(ADocument: TReportDocument): TReportScript;
     procedure OpenScript;
+    function FormScript(ADocument: TReportDocument): TReportScript;
     { an event of the template: False when the handler is empty or the report is only being designed; a name the
-      script does not have is an error }
+      script does not have is an error. A form's events are functions of the form's own script }
     function Fire(const AHandler: string; const ANames: TArray<string>; var AValues: TArray<Variant>;
       out AAnswer: Variant): Boolean;
+    { Fire, or the answer there is for this element on this row. AIsPlain: called with the values as its arguments,
+      not with an object }
+    function Ask(AElement: TReportElement; const AHandler: string; const ANames: TArray<string>;
+      var AValues: TArray<Variant>; out AAnswer: Variant; AIsPlain: Boolean = False): Boolean;
+    function PlaceKey(AElement: TReportElement): string;
+    function GroupsNow: string;
+    function PrintedNow: string;
+    { a row of the outermost band is on paper: its answers are not asked for again }
+    procedure ForgetAnswers(AContext: TRowContext);
     procedure ItemBeforePrint(AItem: TReportItem; var AShown: Boolean);
-    procedure TextBeforePrint(AItem: TReportTextItem; var AShown: Boolean; var AText: string; const AValue: Variant;
-      var ALook: TTextLook);
+    procedure TextBeforePrint(AItem: TReportTextItem; var AShown: Boolean; var AText: string; var AValue: Variant;
+      const AFormat: string; var ALook: TTextLook);
+    { by the template: VisibleIf, onBand, the band's event. Measured and printed alike }
+    function Shown(ABand: TReportBand): Boolean;
+    { and by the application (OnBandPrint), asked only when the band is printed }
     function Allowed(ABand: TReportBand): Boolean;
+    procedure AfterPrint(ABand: TReportBand; AIsRepeated: Boolean = False);
     procedure NoteOutline(ABand: TReportBand);
     procedure PrintBand(ABand: TReportBand);
     procedure PrintRow(AContext: TRowContext);
@@ -566,12 +607,16 @@ begin
   FRepeated := TDictionary<TReportItem, string>.Create;
   FTableBands := TObjectDictionary<TReportTableItem, TReportBand>.Create([doOwnsValues]);
   FCharts := TDictionary<string, TBytes>.Create;
+  FFormScripts := TObjectDictionary<TReportDocument, TReportScript>.Create([doOwnsValues]);
+  FAnswers := TDictionary<string, TEventAnswer>.Create;
   for var Parameter in ADocument.Parameters do
     FParameters.AddOrSetValue(LowerCase(Parameter.Name), ReportParameterValue(Parameter.Value));
 end;
 
 destructor TReportEngine.Destroy;
 begin
+  FAnswers.Free;
+  FFormScripts.Free;
   FScript.Free;
   FCharts.Free;
   FTableBands.Free;
@@ -887,6 +932,8 @@ begin
     FOnGetValue(FEventSender, AName, Given, Handled);
     if Handled then
     begin
+      { what the application looked at is not known here: it may have been the page }
+      Include(FReads, erPage);
       AValue := Given;
       Exit(True);
     end;
@@ -907,7 +954,10 @@ begin
     Exit(True);
 
   if SameText(AName, 'Page') then
-    AValue := Int64(FPages.Count)
+  begin
+    Include(FReads, erPage);
+    AValue := Int64(FPages.Count);
+  end
   else if SameText(AName, 'TotalPages') then
   begin
     FTotalPagesUsed := True;
@@ -922,6 +972,8 @@ begin
   else if SameText(AName, 'Row') or SameText(AName, 'GroupRow') or SameText(AName, 'RowCount') then
   begin
     AValue := Null;
+    if SameText(AName, 'GroupRow') then
+      Include(FReads, erGroups);
     if FContexts <> nil then
     begin
       var Inner := FContexts[High(FContexts)];
@@ -1055,6 +1107,7 @@ begin
       Exit;
     if OfPage then
     begin
+      Include(FReads, erPrinted);
       AFirst := AContext.PageFirst;
       ALast := AContext.PageLast;
       if AFirst < 0 then
@@ -1079,6 +1132,7 @@ begin
   end
   else if SameText(ARange, 'page') then
   begin
+    Include(FReads, erPrinted);
     AFirst := AContext.PageFirst;
     ALast := AContext.PageLast;
     if AFirst < 0 then
@@ -1087,8 +1141,13 @@ begin
   end
   else if SameText(ARange, 'running') then
   begin
-    ALast := if OfPage or (FPrinting = nil) or not IsInside(FPrinting, AContext.Band) then AContext.LastPrinted
-      else AContext.Current;
+    if OfPage or (FPrinting = nil) or not IsInside(FPrinting, AContext.Band) then
+    begin
+      Include(FReads, erPrinted);
+      ALast := AContext.LastPrinted;
+    end
+    else
+      ALast := AContext.Current;
     Exit;
   end
   else if SameText(ARange, 'group') then
@@ -1102,6 +1161,8 @@ begin
       raise EReportEngine.CreateFmt(SRes(@SReportNoSuchRange), [ARange]);
   end;
 
+  if (Level >= 0) or SameText(ARange, 'group') then
+    Include(FReads, erGroups);
   if Level >= 0 then
   begin
     AFirst := AContext.Groups[Level].First;
@@ -2800,6 +2861,7 @@ const
 begin
   var Owner := if FForms <> nil then FForms[High(FForms)].Document else FDocument;
   var Frame: TFormFrame;
+  Frame.Item := AItem;
   var Problem: string;
   var Band := Owner.FormBand(AItem, Frame.Document, Problem);
   if (Band <> nil) and (Length(FForms) >= MaxDepth) then
@@ -2911,7 +2973,8 @@ begin
             end;
           end;
           Places[ItemIndex].Look := LookOf(Item);
-          TextBeforePrint(TextItem, Places[ItemIndex].Shown, Text, Places[ItemIndex].Value, Places[ItemIndex].Look);
+          TextBeforePrint(TextItem, Places[ItemIndex].Shown, Text, Places[ItemIndex].Value,
+            Places[ItemIndex].Format, Places[ItemIndex].Look);
           Places[ItemIndex].Text := Text;
           var OnSide := (TextItem.Angle = 90) or (TextItem.Angle = 270);
           var TextRoom := (if OnSide then Item.Height else Item.Width) - 2 * TextItem.Padding;
@@ -3091,7 +3154,7 @@ end;
 
 function TReportEngine.BandHeight(ABand: TReportBand): Double;
 begin
-  if (ABand = nil) or not IsTrue(ABand.VisibleIf) then
+  if (ABand = nil) or not Shown(ABand) then
     Exit(0);
   var Image := BuildBand(ABand, ColumnWidth(ABand));
   try
@@ -3179,32 +3242,61 @@ begin
     FRepeated.AddOrSetValue(Pair.Key, Pair.Value);
 end;
 
-function TReportEngine.Allowed(ABand: TReportBand): Boolean;
+function IsFalse(const AValue: Variant): Boolean;
+begin
+  Result := (VarType(AValue) = varBoolean) and not Boolean(AValue);
+end;
+
+{ title, groupHeader: as the template names them }
+function BandKindName(ABand: TReportBand): string;
+begin
+  Result := GetEnumName(TypeInfo(TReportBandKind), Ord(ABand.Kind)).Substring(2);
+  Result := LowerCase(Result.Substring(0, 1)) + Result.Substring(1);
+end;
+
+function TReportEngine.Shown(ABand: TReportBand): Boolean;
 begin
   var PrintingBefore := FPrinting;
   FPrinting := ABand;
   try
     Result := IsTrue(ABand.VisibleIf);
+    var Answer: Variant;
     if Result and (FScript <> nil) and FScript.HasFunction('onBand') then
     begin
-      { title, groupHeader: as the template names them }
-      var KindName := GetEnumName(TypeInfo(TReportBandKind), Ord(ABand.Kind)).Substring(2);
-      var Arguments: TArray<Variant> := [ABand.Name, LowerCase(KindName.Substring(0, 1)) + KindName.Substring(1)];
-      var Answer := FScript.Call('onBand', Arguments);
-      Result := not ((VarType(Answer) = varBoolean) and not Boolean(Answer));
+      var Arguments: TArray<Variant> := [ABand.Name, BandKindName(ABand)];
+      Ask(ABand, 'onBand', nil, Arguments, Answer, True);
+      Result := not IsFalse(Answer);
     end;
-    if Result then
+    if Result and (Trim(ABand.OnBeforePrint) <> '') then
     begin
-      var KindName := GetEnumName(TypeInfo(TReportBandKind), Ord(ABand.Kind)).Substring(2);
-      var Values: TArray<Variant> := [ABand.Name, LowerCase(KindName.Substring(0, 1)) + KindName.Substring(1), True];
-      var Answer: Variant;
-      if Fire(ABand.OnBeforePrint, ['name', 'kind', 'visible'], Values, Answer) then
-        Result := not ((VarType(Answer) = varBoolean) and not Boolean(Answer)) and
-          not ((VarType(Values[2]) = varBoolean) and not Boolean(Values[2]));
+      var Values: TArray<Variant> := [ABand.Name, BandKindName(ABand), True];
+      if Ask(ABand, ABand.OnBeforePrint, ['name', 'kind', 'visible'], Values, Answer) then
+        Result := not IsFalse(Answer) and not IsFalse(Values[2]);
     end;
   finally
     FPrinting := PrintingBefore;
   end;
+end;
+
+procedure TReportEngine.AfterPrint(ABand: TReportBand; AIsRepeated: Boolean);
+begin
+  if Trim(ABand.OnAfterPrint) = '' then
+    Exit;
+  var PrintingBefore := FPrinting;
+  FPrinting := ABand;
+  try
+    var Values: TArray<Variant> := [ABand.Name, BandKindName(ABand), Int64(FPages.Count), AIsRepeated];
+    var Answer: Variant;
+    if Fire(ABand.OnAfterPrint, ['name', 'kind', 'page', 'repeated'], Values, Answer) then
+      Inc(FScriptChanges);
+  finally
+    FPrinting := PrintingBefore;
+  end;
+end;
+
+function TReportEngine.Allowed(ABand: TReportBand): Boolean;
+begin
+  Result := Shown(ABand);
   if Result and Assigned(FOnBandPrint) then
     FOnBandPrint(FEventSender, ABand, Result);
 end;
@@ -3215,7 +3307,8 @@ begin
   FPages.Pages.Add(FPage);
   var PageValues: TArray<Variant> := [Int64(FPages.Count)];
   var PageAnswer: Variant;
-  Fire(FDocument.OnStartPage, ['page'], PageValues, PageAnswer);
+  if Fire(FDocument.OnStartPage, ['page'], PageValues, PageAnswer) then
+    Inc(FScriptChanges);
   FRow := FDocument.MarginTop;
   FSigned := nil;
   FRepeated.Clear;
@@ -3230,6 +3323,7 @@ begin
       try
         { from the paper's corner, under everything }
         Emit(Image, 0, 0);
+        AfterPrint(Band);
       finally
         Image.Free;
       end;
@@ -3303,6 +3397,7 @@ begin
       var Image := BuildBand(Band, ContentWidth);
       try
         Emit(Image, FDocument.MarginLeft, FRow);
+        AfterPrint(Band);
         FRow := FRow + Image.Height;
       finally
         Image.Free;
@@ -3337,6 +3432,7 @@ begin
       var Image := BuildBand(Band, ContentWidth);
       try
         Emit(Image, FDocument.MarginLeft, FooterRow);
+        AfterPrint(Band);
         FooterRow := FooterRow + Image.Height;
       finally
         Image.Free;
@@ -3368,6 +3464,7 @@ begin
           var Image := BuildBand(Band, ContentWidth);
           try
             Emit(Image, FDocument.MarginLeft, FRow);
+            AfterPrint(Band, True);
             FRow := FRow + Image.Height;
           finally
             Image.Free;
@@ -3379,6 +3476,7 @@ begin
         var Image := BuildBand(Context.Groups[I].Header, ContentWidth);
         try
           Emit(Image, FDocument.MarginLeft, FRow);
+          AfterPrint(Context.Groups[I].Header, True);
           FRow := FRow + Image.Height;
         finally
           Image.Free;
@@ -3729,8 +3827,10 @@ begin
       try
         if not IsNoted then
           NoteOutline(ABand);
-        IsNoted := True;
         Emit(Image, FDocument.MarginLeft, FRow);
+        if not IsNoted then
+          AfterPrint(ABand);
+        IsNoted := True;
         FRow := FBottom;
         NewPage;
       except
@@ -3744,6 +3844,8 @@ begin
     if not IsNoted then
       NoteOutline(ABand);
     Emit(Image, FDocument.MarginLeft, FRow);
+    if not IsNoted then
+      AfterPrint(ABand);
     FRow := FRow + Image.Height;
   finally
     Image.Free;
@@ -3769,12 +3871,16 @@ begin
           Image := BuildBand(Band, Width);
         end;
         NoteOutline(Band);
+        var IsNoted := False;
         { taller than the page: it goes on in the first column of the next one, the rows after it beside its end }
         while Image.Height > FBottom - FRow + Tolerance do
         begin
           var Rest := Cut(Image, FBottom - FRow);
           try
             Emit(Image, FDocument.MarginLeft, FRow);
+            if not IsNoted then
+              AfterPrint(Band);
+            IsNoted := True;
             FRow := FBottom;
             NewPage;
           except
@@ -3785,6 +3891,8 @@ begin
           Image := Rest;
         end;
         Emit(Image, FDocument.MarginLeft + FColumn * (Width + Band.ColumnGap), FRow);
+        if not IsNoted then
+          AfterPrint(Band);
         FColumnHeight := Max(FColumnHeight, Image.Height);
         Inc(FColumn);
         if FColumn = Band.ColumnCount then
@@ -3807,6 +3915,8 @@ begin
   for var Child in Band.Bands do
     if Child.Kind = rbData then
       PrintData(Child);
+  if AContext.Groups = nil then
+    ForgetAnswers(AContext);
 end;
 
 function TReportEngine.MeasureData(ABand: TReportBand): Double;
@@ -3856,9 +3966,12 @@ begin
       var Last := GroupEnd(AContext, ALevel, First, ALast);
       AContext.Groups[ALevel].First := First;
       AContext.Groups[ALevel].Last := Last;
-      AContext.OpenGroups := ALevel + 1;
+      { open as it is when the header is printed, and then the rows }
+      AContext.OpenGroups := ALevel;
       AContext.Current := First;
-      Result := Result + BandHeight(AContext.Groups[ALevel].Header) + MeasureSpan(AContext, ALevel + 1, First, Last);
+      Result := Result + BandHeight(AContext.Groups[ALevel].Header);
+      AContext.OpenGroups := ALevel + 1;
+      Result := Result + MeasureSpan(AContext, ALevel + 1, First, Last);
       AContext.Current := Last;
       Result := Result + BandHeight(AContext.Groups[ALevel].Footer);
       First := Last + 1;
@@ -3903,10 +4016,18 @@ begin
         Needed := MeasureSpan(AContext, ALevel, First, Last);
       if (Needed = 0) or (Needed > FBottom - FTop) then
       begin
-        AContext.OpenGroups := ALevel + 1;
+        { the groups as they will be when each band is printed: their totals may be in it }
         Needed := BandHeight(Header);
+        var InnerLast := Last;
         for var Inner := ALevel + 1 to High(AContext.Groups) do
+        begin
+          AContext.OpenGroups := Inner;
+          InnerLast := GroupEnd(AContext, Inner, First, InnerLast);
+          AContext.Groups[Inner].First := First;
+          AContext.Groups[Inner].Last := InnerLast;
           Needed := Needed + BandHeight(AContext.Groups[Inner].Header);
+        end;
+        AContext.OpenGroups := Length(AContext.Groups);
         Needed := Needed + BandHeight(AContext.Band);
         AContext.OpenGroups := ALevel;
       end;
@@ -3924,6 +4045,8 @@ begin
     AContext.Current := Last;
     PrintBand(AContext.Groups[ALevel].Footer);
     AContext.OpenGroups := ALevel;
+    if ALevel = 0 then
+      ForgetAnswers(AContext);
     First := Last + 1;
   end;
 end;
@@ -3996,7 +4119,20 @@ begin
     { the headers with the first row }
     if not AtTop and (Context.Rows <> nil) then
     begin
+      { the first row within its groups, as it will be printed }
+      var GroupsBefore := Copy(Context.Groups);
+      var InnerLast := High(Context.Rows);
+      for var I := 0 to High(Context.Groups) do
+      begin
+        Context.OpenGroups := I;
+        InnerLast := GroupEnd(Context, I, 0, InnerLast);
+        Context.Groups[I].First := 0;
+        Context.Groups[I].Last := InnerLast;
+      end;
+      Context.OpenGroups := Length(Context.Groups);
       var Needed := BandHeight(ABand);
+      Context.OpenGroups := 0;
+      Context.Groups := GroupsBefore;
       for var Child in ABand.Bands do
         if Child.Kind = rbDataHeader then
           Needed := Needed + BandHeight(Child);
@@ -4030,6 +4166,7 @@ begin
   FRoots.Clear;
   FTotals.Clear;
   FPrinting := nil;
+  FAnswers.Clear;
   FDocument.GetPageSize(FPageWidth, FPageHeight);
   var NoValues: TArray<Variant> := nil;
   var Answer: Variant;
@@ -4093,19 +4230,35 @@ end;
 { a new one for each walk: what the script counted in the first is not there in the second }
 procedure TReportEngine.OpenScript;
 begin
+  FFormScripts.Clear;
   FreeAndNil(FScript);
-  var Source := FDocument.Script.Text;
+  FScript := NewScript(FDocument);
+end;
+
+{ nil: the template has none }
+function TReportEngine.NewScript(ADocument: TReportDocument): TReportScript;
+begin
+  Result := nil;
+  var Source := ADocument.Script.Text;
   if Trim(Source) = '' then
     Exit;
   if not Assigned(ReportScriptFactory) then
     raise EReportEngine.Create(SRes(@SReportNoScript));
 
   var Engine := Self;
-  FScript := ReportScriptFactory(Source,
+  Result := ReportScriptFactory(Source,
     function(const AExpression: string): Variant
     begin
       Result := Engine.ExpressionOf(AExpression).Evaluate(Engine);
-    end);
+    end, FSeed);
+end;
+
+function TReportEngine.FormScript(ADocument: TReportDocument): TReportScript;
+begin
+  if FFormScripts.TryGetValue(ADocument, Result) then
+    Exit;
+  Result := NewScript(ADocument);
+  FFormScripts.Add(ADocument, Result);
 end;
 
 function TReportEngine.Fire(const AHandler: string; const ANames: TArray<string>; var AValues: TArray<Variant>;
@@ -4115,27 +4268,136 @@ begin
   var Name := Trim(AHandler);
   if (Name = '') or FDesigning then
     Exit(False);
-  if (FScript = nil) or not FScript.HasFunction(Name) then
+  var Script := if FForms = nil then FScript else FormScript(FForms[High(FForms)].Document);
+  if (Script = nil) or not Script.HasFunction(Name) then
     raise EReportEngine.Create(SRes(@SReportNoHandler, [Name]));
-  AAnswer := FScript.CallWith(Name, ANames, AValues);
+  AAnswer := Script.CallWith(Name, ANames, AValues);
   Result := True;
 end;
 
-function IsFalse(const AValue: Variant): Boolean;
+{ The element, the forms it is in and the rows under way. By the table's rows, not by the context: a band inside
+  another has a context for its measuring and another one for its printing }
+function TReportEngine.PlaceKey(AElement: TReportElement): string;
 begin
-  Result := (VarType(AValue) = varBoolean) and not Boolean(AValue);
+  Result := IntToHex(Int64(NativeUInt(AElement)), 1);
+  for var I := 0 to High(FForms) do
+    Result := Result + '/' + IntToHex(Int64(NativeUInt(FForms[I].Item)), 1);
+  for var Context in FContexts do
+    if Context.Blank or (Context.Current < 0) or (Context.Current >= Length(Context.Rows)) then
+      Result := Result + ':' + IntToHex(Int64(NativeUInt(Context.Band)), 1) + '-' + IntToStr(Context.Current)
+    else
+      Result := Result + ':' + IntToHex(Int64(NativeUInt(Context.Band)), 1) + '.' +
+        IntToStr(Context.Rows[Context.Current]);
+end;
+
+{ the groups the band being made is in; those further in are still the ones of the rows before }
+function TReportEngine.GroupsNow: string;
+begin
+  Result := '';
+  for var Context in FContexts do
+  begin
+    Result := Result + ':' + IntToStr(Context.OpenGroups);
+    for var I := 0 to High(Context.Groups) do
+      if (I < Context.OpenGroups) or (FPrinting <> nil) and
+        ((Context.Groups[I].Header = FPrinting) or (Context.Groups[I].Footer = FPrinting)) then
+        Result := Result + ',' + IntToStr(Context.Groups[I].First) + '-' + IntToStr(Context.Groups[I].Last);
+  end;
+end;
+
+{ the rows on paper: of the bands under way, and of the outermost ones, which a page's footer speaks of }
+function TReportEngine.PrintedNow: string;
+
+  function PlaceOf(AContext: TRowContext): string;
+  begin
+    Result := Format(':%d,%d,%d', [AContext.PageFirst, AContext.PageLast, AContext.LastPrinted]);
+  end;
+
+begin
+  Result := '';
+  for var Context in FContexts do
+    Result := Result + PlaceOf(Context);
+  for var Root in FRoots.Values do
+    Result := Result + PlaceOf(Root);
+end;
+
+procedure TReportEngine.ForgetAnswers(AContext: TRowContext);
+begin
+  if (FAnswers.Count > 0) and (FContexts <> nil) and (FContexts[0] = AContext) then
+    FAnswers.Clear;
+end;
+
+function SameVariant(const ALeft, ARight: Variant): Boolean;
+begin
+  if VarType(ALeft) <> VarType(ARight) then
+    Exit(False);
+  Result := ReportValueIsNull(ALeft) or (ALeft = ARight);
+end;
+
+function TReportEngine.Ask(AElement: TReportElement; const AHandler: string; const ANames: TArray<string>;
+  var AValues: TArray<Variant>; out AAnswer: Variant; AIsPlain: Boolean): Boolean;
+begin
+  AAnswer := Null;
+  if (Trim(AHandler) = '') or FDesigning then
+    Exit(False);
+
+  var Key := PlaceKey(AElement) + (if AIsPlain then '!' else '');
+  var Known: TEventAnswer;
+  if FAnswers.TryGetValue(Key, Known) and (Known.Changes = FScriptChanges) and
+    (Length(Known.Given) = Length(AValues)) then
+  begin
+    var Holds := (not (erPage in Known.Reads) or (Known.Page = FPages.Count)) and
+      (not (erGroups in Known.Reads) or (Known.Groups = GroupsNow)) and
+      (not (erPrinted in Known.Reads) or (Known.Printed = PrintedNow));
+    for var I := 0 to High(AValues) do
+      Holds := Holds and SameVariant(Known.Given[I], AValues[I]);
+    if Holds then
+    begin
+      { who asks inside another function reads what this one read }
+      FReads := FReads + Known.Reads;
+      AValues := Copy(Known.Values);
+      AAnswer := Known.Answer;
+      Exit(True);
+    end;
+  end;
+
+  Known := Default(TEventAnswer);
+  Known.Given := Copy(AValues);
+  var ReadsBefore := FReads;
+  FReads := [];
+  try
+    if AIsPlain then
+      AAnswer := FScript.Call(AHandler, AValues)
+    else
+      Fire(AHandler, ANames, AValues, AAnswer);
+    Known.Reads := FReads;
+  finally
+    FReads := FReads + ReadsBefore;
+  end;
+  Known.Values := Copy(AValues);
+  Known.Answer := AAnswer;
+  Known.Changes := FScriptChanges;
+  Known.Page := FPages.Count;
+  if erGroups in Known.Reads then
+    Known.Groups := GroupsNow;
+  if erPrinted in Known.Reads then
+    Known.Printed := PrintedNow;
+  FAnswers.AddOrSetValue(Key, Known);
+  Result := True;
 end;
 
 procedure TReportEngine.ItemBeforePrint(AItem: TReportItem; var AShown: Boolean);
 begin
   var Values: TArray<Variant> := [AItem.Name, AShown];
   var Answer: Variant;
-  if Fire(AItem.OnBeforePrint, ['name', 'visible'], Values, Answer) then
+  if Ask(AItem, AItem.OnBeforePrint, ['name', 'visible'], Values, Answer) then
     AShown := not IsFalse(Answer) and not IsFalse(Values[1]);
 end;
 
+{ A file of cells takes the value where there is one, so what the function wrote must not leave the old one behind: a
+  new text alone is a text there too, a new value alone is printed with the format, and with both the paper says the
+  text and the cell has the value }
 procedure TReportEngine.TextBeforePrint(AItem: TReportTextItem; var AShown: Boolean; var AText: string;
-  const AValue: Variant; var ALook: TTextLook);
+  var AValue: Variant; const AFormat: string; var ALook: TTextLook);
 
   function ColorText(AColor: TReportColor): string;
   begin
@@ -4156,12 +4418,28 @@ begin
   var Values: TArray<Variant> := [AItem.Name, AShown, AText, AValue, ColorText(ALook.Color), ColorText(ALook.Fill),
     ALook.Bold, ALook.Italic, ALook.Underline, ALook.FontSize, ALook.FontName];
   var Answer: Variant;
-  if not Fire(AItem.OnBeforePrint, ['name', 'visible', 'text', 'value', 'color', 'fill', 'bold', 'italic',
+  if not Ask(AItem, AItem.OnBeforePrint, ['name', 'visible', 'text', 'value', 'color', 'fill', 'bold', 'italic',
     'underline', 'fontSize', 'fontName'], Values, Answer) then
     Exit;
 
   AShown := not IsFalse(Answer) and Truth(Values[1], AShown);
-  AText := if ReportValueIsNull(Values[2]) then '' else VarToStr(Values[2]);
+  var Written := if ReportValueIsNull(Values[2]) then '' else VarToStr(Values[2]);
+  var IsNewText := Written <> AText;
+  var IsNewValue := not SameVariant(Values[3], AValue);
+  if IsNewValue then
+  begin
+    AValue := Values[3];
+    if not IsNewText then
+    begin
+      Written := FormatReportValue(AValue, AFormat);
+      { a value is no tags, as in the text as designed }
+      if (AItem is TReportHtmlItem) and not TReportHtmlItem(AItem).TagsInData then
+        Written := ReportHtmlEscape(Written);
+    end;
+  end
+  else if IsNewText then
+    AValue := Null;
+  AText := Written;
   ALook.Color := ReportColorOf(VarToStr(Values[4]), ALook.Color);
   ALook.Fill := ReportColorOf(VarToStr(Values[5]), ALook.Fill);
   ALook.Bold := Truth(Values[6], ALook.Bold);
@@ -4177,6 +4455,17 @@ end;
 function TReportEngine.CallFunction(const AName: string; const AArguments: TArray<Variant>; out AValue: Variant): Boolean;
 begin
   AValue := Null;
+  { in a form its own script first, then the one of the form or report it is in }
+  for var I := High(FForms) downto 0 do
+  begin
+    { nothing runs in the designer }
+    var Script := if not FDesigning then FormScript(FForms[I].Document) else nil;
+    if (Script <> nil) and Script.HasFunction(AName) then
+    begin
+      AValue := Script.Call(AName, AArguments);
+      Exit(True);
+    end;
+  end;
   Result := (FScript <> nil) and FScript.HasFunction(AName);
   if Result then
     AValue := FScript.Call(AName, AArguments);
@@ -4191,6 +4480,7 @@ begin
     FPages.Subject := FDocument.Description;
     FPages.Keywords := FDocument.Keywords;
     FStarted := Now;
+    FSeed := Cardinal(TThread.GetTickCount64 and $FFFFFFFF);
     FTotalPages := 0;
     FTotalPagesUsed := False;
     OpenScript;

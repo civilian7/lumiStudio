@@ -389,8 +389,8 @@ type
     property ShowOn: TReportOutputs read FShowOn write FShowOn default [roPreview, roPrint, roExport];
     { An event: the name of a function of the report's script, called with the item before it is laid out
       (function amountBeforePrint(item), which may say item.color = '#C00000'). item has name and visible, and a text item's text, value, color, fill, bold, italic, underline, fontSize and
-      fontName; what the function sets is printed, and false as its answer hides the item. A band may be laid out more
-      than once (to see whether it fits): the function sets, it does not count }
+      fontName; what the function sets is printed, and false as its answer hides the item. It is called once for
+      a row, and again when what it read of the page has changed: to count is a band's OnAfterPrint }
     property OnBeforePrint: string read FOnBeforePrint write FOnBeforePrint;
     { a text with [expression]: what a press on it says to the application (TReportViewer.OnLinkClick); a web address is
       a link in a PDF too }
@@ -835,6 +835,7 @@ type
     FOutline: string;
     FVisibleIf: string;
     FOnBeforePrint: string;
+    FOnAfterPrint: string;
     FFill: string;
     FAlternateFill: string;
     FNewPage: Boolean;
@@ -886,6 +887,9 @@ type
     { An event: a function of the report's script, called with the band (name, kind, visible) before it is printed;
       false as its answer, or visible set to false, leaves the band out }
     property OnBeforePrint: string read FOnBeforePrint write FOnBeforePrint;
+    { called once for each time the band is on paper, with name, kind, page and repeated (a header that comes again on
+      the next page): the place to count and to add up }
+    property OnAfterPrint: string read FOnAfterPrint write FOnAfterPrint;
     property Fill: string read FFill write FFill;
     { every other row's }
     property AlternateFill: string read FAlternateFill write FAlternateFill;

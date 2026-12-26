@@ -272,7 +272,7 @@ A `form` item draws one band of another template in its place. A company heading
 | `band` | The `name` of the band to draw. Empty means the first band |
 | `values` | Values handed to the form, one `name=expression` a line |
 
-Expressions inside the form read this report's fields and parameters. A name given in `values` comes first. Styles are looked for in the form's template first, and image files in the form template's folder. The item takes the height of the form's band. The `script` of the form's template is not run.
+Expressions inside the form read this report's fields and parameters. A name given in `values` comes first. Styles are looked for in the form's template first, and image files in the form template's folder. The item takes the height of the form's band. The events of the form's items call functions of the form template's own `script`. A function an expression calls is looked for in the form's `script` first, then in this report's.
 
 A `TReport` that keeps its template in the form looks for forms in the program's folder. Where forms are not files, `OnLoadForm` gives the template's text.
 
@@ -609,7 +609,7 @@ What an expression cannot work out goes into the template's `script` as a JavaSc
 
 ### Events
 
-An item's and a band's `onBeforePrint`, and the report's `onStart` and `onStartPage`, name a function of the script. The engine calls it each time.
+An item's and a band's `onBeforePrint`, a band's `onAfterPrint`, and the report's `onStart` and `onStartPage`, name a function of the script. The engine calls it each time.
 
 ```text
 "script": [
@@ -623,10 +623,13 @@ An item's and a band's `onBeforePrint`, and the report's `onStart` and `onStartP
 ```
 
 - An item's function gets `item`: `name` and `visible`, and for a text item also `text`, `value`, `color`, `fill`, `bold`, `italic`, `underline`, `fontSize` and `fontName`. What the function sets is what is printed.
-- A band's function gets `name`, `kind` and `visible`.
+- A new `value` alone is printed with the item's format and goes to an Excel file as the value. A new `text` alone goes to Excel as that text. With both, the paper has `text` and Excel has `value`.
+- A band's `onBeforePrint` function gets `name`, `kind` and `visible`.
 - Returning `false`, or setting `visible` to `false`, leaves the item or the band out.
 - `onStart` is called without arguments before the first band, `onStartPage` with `page` (the page's number) as a page begins.
-- A band may be laid out twice, to see whether it fits the page. Counting inside these functions gives a wrong number: set values and nothing else.
+- `onAfterPrint` is called once each time the band is put on paper, with `name`, `kind`, `page` and `repeated`, which is `true` for a header that comes again on the next page. The band is printed by then, so what the function sets is not used.
+- Count and add up in `onAfterPrint`. `onBeforePrint` is called once for a row, and again when something it read has changed, such as the page number, or when `onStartPage` or `onAfterPrint` ran in between.
+- `Math.random()` gives the same numbers when a report is made twice to count its pages.
 - A function an event names and the script does not have is an error.
 - A table's cells have no events.
 
