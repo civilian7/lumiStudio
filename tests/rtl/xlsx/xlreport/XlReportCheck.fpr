@@ -793,6 +793,29 @@ begin
     Occurrences(ReadPart(LOut, 'xl/drawings/drawing1.xml'), '<xdr:pic>'));
 end;
 
+/// 그림의 종류는 바이트로 안다 — 'BM' 으로 시작하는 글은 그림이 아니고, 네 형식은 제 이름으로 놓인다.
+procedure ImageKinds;
+const
+  // 2 x 2 점. BMP 는 24비트
+  BMP_2X2 = 'Qk1GAAAAAAAAADYAAAAoAAAAAgAAAAIAAAABABgAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAA/wAAAP8AAAAA/wAAAP8AAA==';
+  GIF_HEAD = 'R0lGODlhAgACAIAAAP8AAAAA/yH5BAAAAAAALAAAAAACAAIAAAIDTGIFADs=';
+  JPEG_HEAD = '/9j/4AAQSkZJRgABAQAAAQABAAD/wAARCAACAAIDASIAAhEBAxEB/9k=';
+begin
+  var LTpl := OneSheet(BandSheetXml.Replace('{{title}}', '{{img:logo}}'), []);
+  var LOut := TempXlsx('out');
+  var LText := TNetEncoding.Base64.EncodeBytesToString(TEncoding.ASCII.GetBytes('BMW 320d, 2019, 72,000 km, one owner'))
+    .Replace(#13#10, '');
+  Generate(LTpl, '{"logo":"data:image/bmp;base64,' + LText + '","items":[{"name":"가"}]}', LOut);
+  Check(not HasPart(LOut, 'xl/media/xlreport1.bmp'), 'image: a text that begins with BM is not placed');
+
+  Generate(LTpl, '{"logo":"data:image/bmp;base64,' + BMP_2X2 + '","items":[{"name":"가"}]}', LOut);
+  Check(HasPart(LOut, 'xl/media/xlreport1.bmp'), 'image: BMP');
+  Generate(LTpl, '{"logo":"data:image/gif;base64,' + GIF_HEAD + '","items":[{"name":"가"}]}', LOut);
+  Check(HasPart(LOut, 'xl/media/xlreport1.gif'), 'image: GIF');
+  Generate(LTpl, '{"logo":"data:image/jpeg;base64,' + JPEG_HEAD + '","items":[{"name":"가"}]}', LOut);
+  Check(HasPart(LOut, 'xl/media/xlreport1.jpeg'), 'image: JPEG');
+end;
+
 procedure ImageAddedToExistingDrawing;
 begin
   var LXml := BandSheetXml.Replace('{{title}}', '{{img:logo}}').Replace('</worksheet>', '<drawing r:id="rId1"/>' +
@@ -900,6 +923,7 @@ begin
     Run('comments', CommentsFollowCells);
     Run('section', SectionConditionalAndInverted);
     Run('image', ImagePlacedInCell);
+    Run('image kinds', ImageKinds);
     Run('existing drawing', ImageAddedToExistingDrawing);
     Run('errors', ErrorsHaveKinds);
     Run('scan', ScanListsFieldsAndBands);

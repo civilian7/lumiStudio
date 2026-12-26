@@ -121,6 +121,7 @@ uses
   System.IOUtils,
   System.Math,
   System.Generics.Defaults,
+  System.ImageFiles,
   System.Zip,
   System.Hash.Crypto,
   System.Hash.IO,
@@ -2734,7 +2735,8 @@ begin
   AWidth := 0;
   AHeight := 0;
   var N := Length(AData);
-  if (N >= 24) and (AData[0] = $89) and (AData[1] = Ord('P')) and (AData[2] = Ord('N')) and (AData[3] = Ord('G')) then
+  var LKind := ImageFileKindOf(AData);
+  if (N >= 24) and (LKind = ikPng) then
   begin
     AExt := 'png';
     AWidth := (BE16(16) shl 16) or BE16(18);
@@ -2742,7 +2744,7 @@ begin
   end
   else
   begin
-    if (N >= 10) and (AData[0] = Ord('G')) and (AData[1] = Ord('I')) and (AData[2] = Ord('F')) then
+    if (N >= 10) and (LKind = ikGif) then
     begin
       AExt := 'gif';
       AWidth := AData[6] or (AData[7] shl 8);
@@ -2750,7 +2752,7 @@ begin
     end
     else
     begin
-      if (N >= 26) and (AData[0] = Ord('B')) and (AData[1] = Ord('M')) then
+      if (N >= 26) and (LKind = ikBmp) then
       begin
         AExt := 'bmp';
         AWidth := LE32(18);
@@ -2758,7 +2760,7 @@ begin
       end
       else
       begin
-        if (N >= 4) and (AData[0] = $FF) and (AData[1] = $D8) then
+        if LKind = ikJpeg then
         begin
           // SOFn 마커(C4·C8·CC 제외)에 높이·너비가 있다.
           var I := 2;

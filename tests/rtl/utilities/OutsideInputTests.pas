@@ -71,6 +71,8 @@ type
     procedure SqlToHtml_Escapes;
     procedure Bytes_OutOfRange;
     procedure Utf8_OverlongIsNotUtf8;
+    procedure FileType_TextThatBeginsLikeAPicture;
+    procedure FileType_Kinds;
   end;
 
 implementation
@@ -410,6 +412,32 @@ begin
   Chk.AreEqual('한글 a', TUtils.GetString(TEncoding.UTF8.GetBytes('한글 a'), nil));
   for var Bytes in TArray<TBytes>.Create(TBytes.Create($C1, $A1), TBytes.Create($ED, $A1, $A1, $41)) do
     Chk.AreEqual(TEncoding.Default.GetString(Bytes), TUtils.GetString(Bytes, nil), 'in the code page of the system');
+end;
+
+procedure TOutsideInputTests.FileType_TextThatBeginsLikeAPicture;
+begin
+  Chk.AreEqual('', DetectFileType(TEncoding.ASCII.GetBytes('BMW 320d, 2019, 72,000 km, one owner')), 'BM');
+  Chk.AreEqual('', DetectFileType(TEncoding.ASCII.GetBytes('GIFT for a friend')), 'GIF');
+end;
+
+{ the names stay: IsImageType and whoever compares them }
+procedure TOutsideInputTests.FileType_Kinds;
+const
+  Bitmap: array[0..17] of Byte = ($42, $4D, 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0);
+begin
+  Chk.AreEqual('PNG', DetectFileType([$89, $50, $4E, $47, 13, 10, 26, 10]));
+  Chk.AreEqual('JPEG', DetectFileType([$FF, $D8, $FF, $E0]));
+  Chk.AreEqual('GIF', DetectFileType(TEncoding.ASCII.GetBytes('GIF89a')));
+  var Data: TBytes;
+  SetLength(Data, Length(Bitmap));
+  Move(Bitmap[0], Data[0], Length(Data));
+  Chk.AreEqual('BMP', DetectFileType(Data));
+  Chk.AreEqual('', DetectFileType([$49, $49, 42, 0, 8, 0, 0, 0]), 'a picture it has no name for');
+  Chk.AreEqual('PDF', DetectFileType(TEncoding.ASCII.GetBytes('%PDF-1.7')));
+  Chk.AreEqual('ZIP', DetectFileType([$50, $4B, 3, 4]));
+  Chk.AreEqual('SQLite', DetectFileType(TEncoding.ASCII.GetBytes('SQLite format 3')));
+  Chk.AreEqual('', DetectFileType(TEncoding.ASCII.GetBytes('%PD')), 'too short');
+  Chk.AreEqual('', DetectFileType(nil), 'nothing');
 end;
 
 initialization

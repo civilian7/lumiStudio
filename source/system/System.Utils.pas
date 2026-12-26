@@ -348,6 +348,7 @@ uses
   System.Math,
   System.Character,
   System.Internal.OsApi,
+  System.ImageFiles,
   System.Log,
   System.EncodingDetect,
   System.StringsExt,
@@ -492,21 +493,12 @@ begin
   if Length(AData) < 4 then
     Exit;
 
-  { PNG }
-  if (AData[0] = $89) and (AData[1] = $50) and (AData[2] = $4E) and (AData[3] = $47) then
-    Exit('PNG');
-
-  { JPEG }
-  if (AData[0] = $FF) and (AData[1] = $D8) then
-    Exit('JPEG');
-
-  { GIF }
-  if (AData[0] = $47) and (AData[1] = $49) and (AData[2] = $46) then
-    Exit('GIF');
-
-  { BMP }
-  if (AData[0] = $42) and (AData[1] = $4D) then
-    Exit('BMP');
+  case ImageFileKindOf(AData) of
+    ikPng: Exit('PNG');
+    ikJpeg: Exit('JPEG');
+    ikGif: Exit('GIF');
+    ikBmp: Exit('BMP');
+  end;
 
   { PDF }
   if (AData[0] = $25) and (AData[1] = $50) and (AData[2] = $44) and (AData[3] = $46) then
