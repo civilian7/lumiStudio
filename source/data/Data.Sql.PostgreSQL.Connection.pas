@@ -14,9 +14,11 @@ uses
   Data.Sql.Provider,
   Data.Sql.QueryResult,
   Data.Sql.Connection.Base,
+  Data.Sql.Connection.Pool,
   Data.Sql.NumberParams,
   Data.Sql.PostgreSQL.Api,
   Data.Sql.PostgreSQL.Database,
+  Data.Sql.PostgreSQL.Stores,
   Data.Sql.PostgreSQL.Types;
 {$ENDREGION}
 
@@ -44,7 +46,7 @@ type
   /// <summary>
   ///   PostgreSQL IDatabaseConnection 구현
   /// </summary>
-  TPgConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IPgBulkCopySupport, IBulkCopy)
+  TPgConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbSessionRenewal, IPgBulkCopySupport, IBulkCopy)
   private
     FDatabase: TPgDatabase;
     FOwnsDatabase: Boolean;
@@ -98,6 +100,7 @@ type
     { A COMMIT of a failed transaction is answered with the tag ROLLBACK and no error: it is found out before }
     function StatementRefusal(const ASQL: string): string; override;
     function TransactionLost: Boolean; override;
+    function TouchesOf(const ASQL: string): TSessionTouches; override;
   public
     constructor Create(ADatabase: TPgDatabase; AOwnsDatabase: Boolean = False);
     destructor Destroy; override;
@@ -112,6 +115,8 @@ type
     function FetchMore(AMaxRows: Integer): TQueryResult;
     /// <summary>열린 페이징 커서를 닫고 쿼리 리소스를 해제한다.</summary>
     procedure CloseCursor; override;
+    /// <summary>앞사람이 세션에 남긴 것이 있으면 DISCARD ALL 로 지운다(왕복 1번).</summary>
+    function RenewSession(out ARestore: TArray<string>; out AAnswered: Boolean): Boolean;
     /// <summary>SQL을 문장별로 순서대로 실행하고 첫 실패 결과까지 반환한다.</summary>
     function QueryMultiResult(const ASQL: string): TArray<TQueryResult>;
     /// <summary>연결에 쌓인 PostgreSQL 알림 메시지를 꺼내 문자열로 반환한다.</summary>
@@ -285,8 +290,28 @@ begin
     FTxError := LumiPgsql_GetErrorMessage(FDatabase.Handle);
 end;
 
+function TPgConnection.TouchesOf(const ASQL: string): TSessionTouches;
+begin
+  Result := if stSetting in FSessionTouches then [] else SessionTouchesOf(ASQL, False);
+end;
+
+function TPgConnection.RenewSession(out ARestore: TArray<string>; out AAnswered: Boolean): Boolean;
+begin
+  ARestore := nil;
+  Result := (FSessionTouches <> []) or FDatabase.SchemaChanged;
+  AAnswered := Result;
+  if not Result then
+    Exit;
+
+  { back to what the login gave, the encoding and the schema of the address included. No statement of this driver is
+    prepared under a name, so there is none of its own to lose. }
+  FDatabase.DiscardSession;
+  FInferred.Clear;
+end;
+
 function TPgConnection.StatementRefusal(const ASQL: string): string;
 begin
+  NoteStatement(ASQL);
   { the server itself refuses every statement of a failed transaction, but for the ones that end it }
   Result := '';
   FTxCleaned := False;
@@ -629,6 +654,15 @@ const
   Int2Oid = 21;
   Int4Oid = 23;
   TextOids: array[0..3] of Integer = (25, 705, 1042, 1043);
+  { arrays of whole numbers }
+  Int2ArrayOid = 1005;
+  Int4ArrayOid = 1007;
+  Int8ArrayOid = 1016;
+  RealOid = 700;
+  DoubleOid = 701;
+  MoneyOid = 790;
+  { types made in the database, such as a domain over one of its own }
+  FirstOwnOid = 16384;
   { how a statement is refused when the types of its parameters are at fault: ambiguous or undefined operator or
     function, indeterminate or ambiguous parameter, mismatch }
   TypeStates: array[0..4] of string = ('42725', '42883', '42P18', '42P08', '42804');
@@ -638,16 +672,15 @@ var
   Numbers: TArray<TDecimalNumber>;
   IsNumber, Asked, Filtered: TArray<Boolean>;
   Places: TArray<TNumberUse>;
+  Scan: TNumberUses;
+  Count: Integer;
+  Remembered: Boolean;
 
-  { asks with the marked parameters told as numeric }
-  function Infer(const AToldNumeric: TArray<Boolean>; out ATypes: TArray<Integer>): TReply;
+  { asks what the parameters are when the server is told the types given, 0 = to be inferred }
+  function Ask(const AStatement: string; const ATold: TArray<Integer>; out ATypes: TArray<Integer>): TReply;
   begin
-    var Told: TArray<Integer>;
-    SetLength(Told, Length(AParams));
-    SetLength(ATypes, Length(AParams));
-    for var I := 0 to High(Told) do
-      Told[I] := if AToldNumeric[I] then NumericOid else 0;
-    case LumiPgsql_DescribeParams(FDatabase.Handle, PWideChar(ASQL), @Told[0], Length(Told), @ATypes[0]) of
+    SetLength(ATypes, Length(ATold));
+    case LumiPgsql_DescribeParams(FDatabase.Handle, PWideChar(AStatement), @ATold[0], Length(ATold), @ATypes[0]) of
       LumiPgsql_OK:
         Result := rpInferred;
       LumiPgsql_ERROR:
@@ -655,6 +688,24 @@ var
     else
       Result := rpUnavailable;
     end;
+  end;
+
+  { asks with the marked parameters told as numeric }
+  function Infer(const AStatement: string; const AToldNumeric: TArray<Boolean>; out ATypes: TArray<Integer>): TReply;
+  begin
+    var Told: TArray<Integer>;
+    SetLength(Told, Length(AParams));
+    for var I := 0 to High(Told) do
+      Told[I] := if AToldNumeric[I] then NumericOid else 0;
+    Result := Ask(AStatement, Told, ATypes);
+  end;
+
+  { how the statement tells its parameters: as numeric, or not at all }
+  function ToldTypes: TArray<Integer>;
+  begin
+    SetLength(Result, Count);
+    for var I := 0 to Count - 1 do
+      Result[I] := if ANumeric[I] then NumericOid else 0;
   end;
 
   function IsWholeType(AType: Integer): Boolean;
@@ -672,25 +723,311 @@ var
   end;
 
   { which parameters are numbers decides what is asked }
-  function KeyOf(APurpose: Char; const AMarked: TArray<Boolean>): string;
+  function KeyOf(const AStatement: string; APurpose: Char; const AMarked: TArray<Boolean>): string;
   begin
-    Result := ASQL + #0 + APurpose;
+    Result := AStatement + #0 + APurpose;
     for var I := 0 to High(AMarked) do
       Result := Result + (if AMarked[I] then 'n' else '-');
   end;
 
-  { a statement that writes: the error text if it stores one of the asked values where a fraction would be lost.
-    ARemember: what was learnt lately may do for the answer. }
-  function RefusedStoring(ARemember: Boolean): string;
+  { asks and remembers the answer for a while. What another connection has done to a column since is not in it: Remembered
+    tells that such an answer was used, ARemember = False asks anew. }
+  function AskOnce(const AStatement: string; const ATold: TArray<Integer>; ARemember: Boolean; out ATypes: TArray<Integer>): TReply;
+  begin
+    var Key := AStatement + #0't';
+    for var Oid in ATold do
+      Key := Key + IntToStr(Oid) + ',';
+    var Known: TInferredTypes := if ARemember then FInferred.Find(Key) else nil;
+    if Known <> nil then
+      Remembered := True
+    else
+    begin
+      Known := TInferredTypes.Create;
+      Result := Ask(AStatement, ATold, Known.Types);
+      if Result = rpUnavailable then
+      begin
+        Known.Free;
+        Exit;
+      end;
+      Known.Known := Result = rpInferred;
+      FInferred.Put(Key, Known);
+    end;
+    ATypes := Known.Types;
+    Result := if Known.Known then rpInferred else rpRefused;
+  end;
+
+  { a statement that writes: the server rounds a fraction without a word where it goes into a column of whole numbers as a
+    number and not as the text of one. The error text if one of the values marked ends in such a column; of a value that
+    comes there through a derived table or WITH, and of a shape that is not understood, if it cannot be told that it does
+    not. ACheck: the places the values stand in. }
+  function RefusedRounding(AStores: TStatementStores; const ACheck: TArray<TPassedValue>; ARemember: Boolean): string;
+  type
+    TColumnKind = (ckOther, ckWhole, ckUnknown);
+  var
+    Stored: TArray<TStoredValue>;
+    Kinds: TArray<TColumnKind>;
+    Oids: TArray<Integer>;
+    Asked: TArray<Boolean>;
+
+    { the statement that puts a parameter into each of the columns }
+    function Assigning(const AColumns: TArray<TStoredValue>): string;
+    begin
+      var First: TStoredValue := AColumns[0];
+      var Names, Marks: string;
+      for var I := 0 to High(AColumns) do
+      begin
+        var Mark := '$' + IntToStr(I + 1);
+        Names := Names + (if I > 0 then ', ' else '') + AColumns[I].Column + (if First.Inserted then '' else ' = ' + Mark);
+        Marks := Marks + (if I > 0 then ', ' else '') + Mark;
+      end;
+      if not First.Inserted then
+        Result := 'update ' + First.Table + ' set ' + Names
+      else
+        Result := 'insert into ' + First.Table + (if First.Column <> '' then ' (' + Names + ')' else '') +
+          (if First.Overriding then ' overriding system value' else '') + ' values (' + Marks + ')';
+    end;
+
+    { the kinds of the columns of one table, all with one question }
+    procedure AskTable(AItem: Integer);
+    begin
+      var Sample: TStoredValue := Stored[AItem];
+      var Columns: TArray<TStoredValue> := nil;
+      var Places: TArray<Integer>;
+      SetLength(Places, Length(Stored));
+      for var I := 0 to High(Stored) do
+      begin
+        Places[I] := -1;
+        if not Stored[I].Known or (Stored[I].Table <> Sample.Table) or (Stored[I].Inserted <> Sample.Inserted) or
+          (Stored[I].Overriding <> Sample.Overriding) or ((Stored[I].Column = '') <> (Sample.Column = '')) then
+          Continue;
+        Asked[I] := True;
+        if Sample.Column = '' then
+        begin
+          Places[I] := Stored[I].Ordinal;
+          while High(Columns) < Stored[I].Ordinal do
+            Columns := Columns + [Sample];
+          Continue;
+        end;
+        for var K := 0 to High(Columns) do
+          if Columns[K].Column = Stored[I].Column then
+            Places[I] := K;
+        if Places[I] < 0 then
+        begin
+          Places[I] := Length(Columns);
+          Columns := Columns + [Stored[I]];
+        end;
+      end;
+
+      var Told, Types: TArray<Integer>;
+      SetLength(Told, Length(Columns));
+      if AskOnce(Assigning(Columns), Told, ARemember, Types) <> rpInferred then
+        Exit;
+      for var I := 0 to High(Stored) do
+      begin
+        if Places[I] < 0 then
+          Continue;
+        Oids[I] := Types[Places[I]];
+        if IsWholeType(Oids[I]) or (Oids[I] = Int2ArrayOid) or (Oids[I] = Int4ArrayOid) or (Oids[I] = Int8ArrayOid) then
+          Kinds[I] := ckWhole
+        else
+        if (Oids[I] > 0) and (Oids[I] < FirstOwnOid) then
+          Kinds[I] := ckOther
+        else
+        if Stored[I].Column <> '' then
+        begin
+          { a domain: money goes into decimals and texts, and not into whole numbers }
+          var Ignored: TArray<Integer>;
+          if AskOnce(Assigning([Stored[I]]), [MoneyOid], ARemember, Ignored) = rpInferred then
+            Kinds[I] := ckOther;
+        end;
+      end;
+    end;
+
+    function KindOf(AStart: Integer): TColumnKind;
+    begin
+      Result := ckUnknown;
+      for var I := 0 to High(Stored) do
+        if Stored[I].Start = AStart then
+        begin
+          if Stored[I].Known and not Asked[I] then
+            AskTable(I);
+          Exit(Kinds[I]);
+        end;
+    end;
+
+    { the statement with money in the place of the sources marked: whether the server takes it, which it does not where
+      money would go into a whole number. The columns that are none get a null, so that it says nothing of them. }
+    function TakesMoney(const ASources: TArray<TStoredValue>): Boolean;
+    begin
+      var Text := ASQL;
+      { from the last to the first, so that the places before stay right }
+      var Limit := MaxInt;
+      while True do
+      begin
+        var Start := 0;
+        var Finish := 0;
+        var Instead := '';
+        for var Source in ASources do
+          if (Source.Start < Limit) and (Source.Start > Start) then
+          begin
+            Start := Source.Start;
+            Finish := Source.Finish;
+            Instead := AStores.Renamed(Start, 'null::money');
+          end;
+        for var I := 0 to High(Stored) do
+        begin
+          if (Kinds[I] <> ckOther) or (Stored[I].Start >= Limit) or (Stored[I].Start <= Start) then
+            Continue;
+          var Around := False;
+          for var Source in ASources do
+            Around := Around or ((Source.Start >= Stored[I].Start) and (Source.Start < Stored[I].Finish));
+          if Around then
+            Continue;
+          Start := Stored[I].Start;
+          Finish := Stored[I].Finish;
+          case Oids[I] of
+            NumericOid: Instead := 'null::numeric';
+            RealOid: Instead := 'null::real';
+            DoubleOid: Instead := 'null::double precision';
+          else
+            { a text of itself }
+            Instead := 'null';
+          end;
+        end;
+        if Start = 0 then
+          Break;
+        Text := Copy(Text, 1, Start - 1) + Instead + Copy(Text, Finish, MaxInt);
+        Limit := Start;
+      end;
+
+      { a parameter that went with what was replaced has no type the server could infer }
+      var Told := Copy(ToldTypes);
+      for var I := 0 to High(Told) do
+      begin
+        var Mark := '$' + IntToStr(I + 1);
+        var Place := Pos(Mark, Text);
+        while (Place > 0) and CharInSet((Copy(Text, Place + Length(Mark), 1) + ' ')[1], ['0'..'9']) do
+          Place := Pos(Mark, Text, Place + 1);
+        if Place = 0 then
+          Told[I] := NumericOid;
+      end;
+      var Ignored: TArray<Integer>;
+      Result := AskOnce(Text, Told, ARemember, Ignored) = rpInferred;
+    end;
+
   begin
     Result := '';
-    var Key := KeyOf('w', ANumeric);
+    Stored := AStores.Stored;
+    SetLength(Kinds, Length(Stored));
+    SetLength(Oids, Length(Stored));
+    SetLength(Asked, Length(Stored));
+    for var I := 0 to High(Kinds) do
+      Kinds[I] := ckUnknown;
+
+    var Sources: TArray<TStoredValue> := nil;
+    var Suspect := -1;
+    for var Passed in ACheck do
+    begin
+      var Value: TStoredValue;
+      var Nested: Boolean;
+      case AStores.WayOf(Passed.Position, Value, Nested) of
+        vwStored:
+          begin
+            var Kind := KindOf(Value.Start);
+            if Kind = ckWhole then
+              Exit(FractionRefusal(AParams[Passed.Parameter].Name, Numbers[Passed.Parameter], 'integer'));
+            if (Kind = ckUnknown) and (Suspect < 0) then
+              Suspect := Passed.Parameter;
+          end;
+        vwSource:
+          begin
+            var Another := True;
+            for var Source in Sources do
+              Another := Another and (Source.Start <> Value.Start);
+            if Another then
+              Sources := Sources + [Value];
+          end;
+      end;
+    end;
+
+    if (Suspect < 0) and (Sources <> nil) then
+    begin
+      { it can only end in a column whose value is more than a constant }
+      var Doubtful := False;
+      for var I := 0 to High(Stored) do
+        if not Stored[I].Constant then
+          Doubtful := Doubtful or (KindOf(Stored[I].Start) <> ckOther);
+      if Doubtful and not TakesMoney(Sources) then
+        for var Passed in ACheck do
+        begin
+          var Value: TStoredValue;
+          var Nested: Boolean;
+          if (Suspect < 0) and (AStores.WayOf(Passed.Position, Value, Nested) = vwSource) then
+            Suspect := Passed.Parameter;
+        end;
+    end;
+    if Suspect < 0 then
+      Exit;
+
+    { nothing is known of the statement: a mistake in it is the server's to tell }
+    var Ignored: TArray<Integer>;
+    if Ask(ASQL, ToldTypes, Ignored) = rpInferred then
+      Result := UnknownTypeRefusal(AParams[Suspect].Name, Numbers[Suspect]);
+  end;
+
+  { a statement that writes: the error text if the server would round a fraction in it without a word. A fraction the
+    server reads as a text it refuses itself, and what it calculates with one is what the statement asks for. }
+  function RefusedAsRounded: string;
+  begin
+    Result := '';
+    var Check: TArray<TPassedValue> := nil;
+    var Stores: TStatementStores := nil;
+    try
+      for var Passed in Scan.Passed do
+      begin
+        if not IsNumber[Passed.Parameter] or not HasFraction(Numbers[Passed.Parameter]) then
+          Continue;
+        var Needed := ANumeric[Passed.Parameter] or Passed.Signed;
+        if not Needed and (Passed.Calculated or not (Passed.InValue or ContainsText(ASQL, 'select'))) then
+          Continue;
+        if Stores = nil then
+          Stores := TStatementStores.Create(ASQL);
+        if not Needed and not Passed.InValue then
+        begin
+          { select :a union select q, (select :a): the type comes from beside it or from the query around it }
+          var Value: TStoredValue;
+          var Nested: Boolean;
+          Stores.WayOf(Passed.Position, Value, Nested);
+          if not Nested and not Stores.Combines then
+            Continue;
+        end;
+        Check := Check + [Passed];
+      end;
+      if Check = nil then
+        Exit;
+
+      Remembered := False;
+      Result := RefusedRounding(Stores, Check, True);
+      { the column may have become a decimal one since }
+      if (Result <> '') and Remembered then
+        Result := RefusedRounding(Stores, Check, False);
+    finally
+      Stores.Free;
+    end;
+  end;
+
+  { a statement that writes: the error text if it stores one of the marked values where a fraction would be lost.
+    ARemember: what was learnt lately may do for the answer. }
+  function RefusedStoring(const AStatement: string; const AMarked: TArray<Boolean>; ARemember: Boolean): string;
+  begin
+    Result := '';
+    var Key := KeyOf(AStatement, 'w', ANumeric);
     var Known: TInferredTypes := if ARemember then FInferred.Find(Key) else nil;
-    var Remembered := Known <> nil;
+    var WasKnown := Known <> nil;
     if Known = nil then
     begin
       Known := TInferredTypes.Create;
-      var Reply := Infer(ANumeric, Known.Types);
+      var Reply := Infer(AStatement, ANumeric, Known.Types);
       if Reply = rpUnavailable then
       begin
         Known.Free;
@@ -703,11 +1040,11 @@ var
       Exit;
 
     for var I := 0 to High(AParams) do
-      if Asked[I] and not Filtered[I] and IsWholeType(Known.Types[I]) then
+      if AMarked[I] and not Filtered[I] and IsWholeType(Known.Types[I]) then
       begin
         { the column may have become a decimal one since }
-        if Remembered then
-          Exit(RefusedStoring(False));
+        if WasKnown then
+          Exit(RefusedStoring(AStatement, AMarked, False));
         Exit(if HasFraction(Numbers[I]) then FractionRefusal(AParams[I].Name, Numbers[I], 'integer')
           else DivisionRefusal(AParams[I].Name, Numbers[I]));
       end;
@@ -715,7 +1052,7 @@ var
 
 begin
   Result := '';
-  var Count := Length(AParams);
+  Count := Length(AParams);
   SetLength(Numbers, Count);
   SetLength(IsNumber, Count);
   SetLength(Asked, Count);
@@ -730,10 +1067,15 @@ begin
       ATexts[I] := if HasFraction(Numbers[I]) then Numbers[I].Text else WholeText(Numbers[I]);
     AnyNumber := AnyNumber or IsNumber[I];
   end;
-  if not AnyNumber then
+  { a whole number too needs its type where a minus stands before it }
+  var AnyInteger := False;
+  if ASQL.Contains('-') then
+    for var Param in AParams do
+      AnyInteger := AnyInteger or (Param.Kind = pkInteger);
+  if not AnyNumber and not AnyInteger then
     Exit;
 
-  var Scan := ScanNumberUses(ASQL, ndPostgres, Count);
+  Scan := ScanNumberUses(ASQL, ndPostgres, Count);
   Places := Scan.Places;
   var AnyAsked := False;
   var AnyFiltered := False;
@@ -741,9 +1083,23 @@ begin
   var AnyDivided := False;
   for var I := 0 to Count - 1 do
   begin
-    if not IsNumber[I] or not Places[I].Found or Places[I].WholeOnly then
+    if not Places[I].Found or Places[I].WholeOnly then
       Continue;
+    if not IsNumber[I] then
+    begin
+      if (AParams[I].Kind = pkInteger) and Places[I].Negated and not Places[I].Explicit then
+      begin
+        ANumeric[I] := True;
+        ATexts[I] := IntToStr(AParams[I].IntValue);
+      end;
+      Continue;
+    end;
     if Places[I].Explicit then
+      ANumeric[I] := True
+    else
+    { -$1 has no type the server could tell, and abs($1) would be a double precision, which rounds what has more than 15
+      digits; where a fraction would be lost is asked below }
+    if not Scan.Reads and (Places[I].Negated or (Places[I].Signed and not Places[I].Compare and (Places[I].FunctionName = ''))) then
       ANumeric[I] := True
     else
     begin
@@ -758,7 +1114,9 @@ begin
       AnyDivided := AnyDivided or (Places[I].Division and not Filtered[I]);
     end;
   end;
-  if not AnyAsked then
+  if not Scan.Reads then
+    Result := RefusedAsRounded;
+  if (Result <> '') or not AnyAsked then
     Exit;
 
   var Types: TArray<Integer>;
@@ -766,7 +1124,7 @@ begin
   begin
     { a division that became one of whole numbers would lose its fraction unseen: always asked anew }
     if AnyStored then
-      Result := RefusedStoring(not AnyDivided);
+      Result := RefusedStoring(ASQL, Asked, not AnyDivided);
     if (Result <> '') or not AnyFiltered then
       Exit;
     Asked := Copy(Filtered);
@@ -774,18 +1132,18 @@ begin
       Asked[I] := Asked[I] and (HasFraction(Numbers[I]) or Places[I].Division);
   end;
 
-  var Key := KeyOf('r', Asked);
+  var Key := KeyOf(ASQL, 'r', Asked);
   var Known := FInferred.Find(Key);
   if Known = nil then
   begin
     var Told := Copy(ANumeric);
-    var Reply := Infer(Told, Types);
+    var Reply := Infer(ASQL, Told, Types);
     if Reply = rpRefused then
     begin
       { :a + :b, or a bare :a: those are told as numeric, and what stands in a comparison is still asked }
       for var I := 0 to Count - 1 do
         Told[I] := Told[I] or (Asked[I] and (not Places[I].Compare or Places[I].Arithmetic or Places[I].InValue));
-      Reply := Infer(Told, Types);
+      Reply := Infer(ASQL, Told, Types);
     end;
     if Reply = rpUnavailable then
       Exit;
@@ -839,7 +1197,7 @@ begin
     var Trial := Copy(ANumeric);
     for var I := 0 to Count - 1 do
       Trial[I] := Trial[I] or (Wanted[I] and (Known.AcceptsNumeric[I] <> 2));
-    var Reply := Infer(Trial, Types);
+    var Reply := Infer(ASQL, Trial, Types);
     if Reply = rpUnavailable then
       Exit;
     for var I := 0 to Count - 1 do
@@ -853,7 +1211,7 @@ begin
         for var K := 0 to Count - 1 do
           Trial[K] := Trial[K] or (Asked[K] and (Known.AcceptsNumeric[K] in [1, 3]));
         Trial[I] := True;
-        var Single := Infer(Trial, Types);
+        var Single := Infer(ASQL, Trial, Types);
         if Single = rpUnavailable then
           Exit;
         Known.AcceptsNumeric[I] := if Single = rpInferred then 1 else 2;
@@ -930,7 +1288,10 @@ begin
         end,
         procedure(AIdx: Integer; AValue: Int64)
         begin
-          LumiPgsql_BindInt64(LStmt, AIdx, AValue);
+          if LNumeric[AIdx - 1] then
+            LumiPgsql_BindNumeric(LStmt, AIdx, PWideChar(LTexts[AIdx - 1]))
+          else
+            LumiPgsql_BindInt64(LStmt, AIdx, AValue);
         end,
         procedure(AIdx: Integer; AValue: Double)
         begin

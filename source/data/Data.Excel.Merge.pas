@@ -102,7 +102,8 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.StrUtils;
+  System.StrUtils,
+  Data.Sql.ActualNames;
 {$ENDREGION}
 
 {$REGION 'TExcelMerge'}
@@ -299,6 +300,21 @@ var
   LDialect: ISQLDialect;
   LSB: TStringBuilder;
   LResolved: TMergeRow;
+  { 데이터베이스에 있는 실제 이름 — 행(TMergeRow)의 키는 받은 이름 그대로다 }
+  LTable, LPKName: string;
+  LColumns: TArray<string>;
+
+  { 주의: QueryResult 는 실패를 예외로 알리지 않는다 — 넘기면 넣지 못한 행이 적용한 것으로 세어진다. }
+  procedure Perform(const AParams: TArray<TParamValue>);
+  begin
+    var LResult := LConn.QueryResult(LSB.ToString, AParams);
+    try
+      if not LResult.Success then
+        raise Exception.Create(LResult.ErrorMessage);
+    finally
+      LResult.Free;
+    end;
+  end;
 
   function DoInsert(ASrc: TMergeRow): Boolean;
   var
@@ -311,7 +327,7 @@ var
     LSB.Clear;
     LSB
       .Append('INSERT INTO ')
-      .Append(LDialect.QuoteIdentifier(ATableName))
+      .Append(LDialect.QuoteIdentifier(LTable))
       .Append(' (');
 
     for var I := 0 to High(AColumns) do
@@ -319,7 +335,7 @@ var
       if I > 0 then
         LSB.Append(', ');
 
-      LSB.Append(LDialect.QuoteIdentifier(AColumns[I]));
+      LSB.Append(LDialect.QuoteIdentifier(LColumns[I]));
     end;
 
     LSB.Append(') VALUES (');
@@ -337,7 +353,7 @@ var
     end;
 
     LSB.Append(')');
-    LConn.QueryResult(LSB.ToString, LParams).Free;
+    Perform(LParams);
     Result := True;
   end;
 
@@ -354,7 +370,7 @@ var
     LSB.Clear;
     LSB
       .Append('UPDATE ')
-      .Append(LDialect.QuoteIdentifier(ATableName))
+      .Append(LDialect.QuoteIdentifier(LTable))
       .Append(' SET ');
 
     var LP := 0;
@@ -368,7 +384,7 @@ var
         LSB.Append(', ');
 
       LSB
-        .Append(LDialect.QuoteIdentifier(AColumns[I]))
+        .Append(LDialect.QuoteIdentifier(LColumns[I]))
         .Append(' = :p')
         .Append(LP);
 
@@ -381,12 +397,12 @@ var
 
     LSB
       .Append(' WHERE ')
-      .Append(LDialect.QuoteIdentifier(APKColumn))
+      .Append(LDialect.QuoteIdentifier(LPKName))
       .Append(' = :pk');
 
     LParams[LP] := TParamValue.FromText('pk', APK);
     SetLength(LParams, LP + 1);
-    LConn.QueryResult(LSB.ToString, LParams).Free;
+    Perform(LParams);
     Result := True;
   end;
 
@@ -397,14 +413,14 @@ var
     LSB.Clear;
     LSB
       .Append('DELETE FROM ')
-      .Append(LDialect.QuoteIdentifier(ATableName))
+      .Append(LDialect.QuoteIdentifier(LTable))
       .Append(' WHERE ')
-      .Append(LDialect.QuoteIdentifier(APKColumn))
+      .Append(LDialect.QuoteIdentifier(LPKName))
       .Append(' = :pk');
 
     SetLength(LParams, 1);
     LParams[0] := TParamValue.FromText('pk', APK);
-    LConn.QueryResult(LSB.ToString, LParams).Free;
+    Perform(LParams);
   end;
 
   function ResolveRow(const E: TMergeEntry): TMergeRow;
@@ -442,6 +458,10 @@ begin
   LDialect := AProvider.Dialect;
   if (LConn = nil) or (LDialect = nil) then
     Exit;
+
+  LTable := TActualNames.Table(AProvider, ATableName);
+  LColumns := TActualNames.Columns(AProvider, LTable, AColumns + [APKColumn]);
+  LPKName := LColumns[High(LColumns)];
 
   LSB := TStringBuilder.Create;
   try

@@ -14,6 +14,7 @@ uses
   Data.Sql.Provider,
   Data.Sql.QueryResult,
   Data.Sql.Connection.Base,
+  Data.Sql.Connection.Pool,
   Data.Sql.MySQL.Api,
   Data.Sql.MySQL.Database,
   Data.Sql.MySQL.Types;
@@ -29,7 +30,7 @@ type
   /// <summary>
   ///   MySQL IDatabaseConnection 구현
   /// </summary>
-  TMySQLConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable)
+  TMySQLConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbSessionRenewal)
   private
     FDatabase: TMySQLDatabase;
     FOwnsDatabase: Boolean;
@@ -93,6 +94,7 @@ type
     procedure StatementFailed(const ASQL, AMessage: string); override;
     procedure StatementDone(const ASQL: string); override;
     function  TransactionLost: Boolean; override;
+    function  TouchesOf(const ASQL: string): TSessionTouches; override;
   public
     constructor Create(ADatabase: TMySQLDatabase; AOwnsDatabase: Boolean = False);
     destructor Destroy; override;
@@ -101,6 +103,9 @@ type
 
     /// <summary>열린 스트리밍 커서를 닫고 문장 핸들을 해제합니다.</summary>
     procedure CloseCursor; override;
+    /// <summary>앞사람이 세션에 남긴 것이 있으면 지우고 문자 집합을 다시 정한다(왕복 2번, USE 를 썼으면 3번).</summary>
+    /// <remarks>서버가 COM_RESET_CONNECTION 을 모르면(MySQL 5.7.3, MariaDB 10.2.4 전) 예외 — 풀이 새로 접속한다.</remarks>
+    function  RenewSession(out ARestore: TArray<string>; out AAnswered: Boolean): Boolean;
     /// <summary>직전 SQL 문의 진단 메시지를 SHOW WARNINGS로 조회합니다.</summary>
     /// <returns>수준, 코드, 메시지는 탭으로, 진단 항목은 줄바꿈으로 구분합니다.</returns>
     /// <remarks>주의: 조회 전에 열린 스트리밍 커서를 닫으므로 남은 행을 이어서 읽을 수 없습니다.</remarks>
@@ -348,6 +353,23 @@ begin
       FTxError := '';
   end;
   Result := inherited;
+end;
+
+function TMySQLConnection.TouchesOf(const ASQL: string): TSessionTouches;
+begin
+  Result := SessionTouchesOf(ASQL, True);
+end;
+
+function TMySQLConnection.RenewSession(out ARestore: TArray<string>; out AAnswered: Boolean): Boolean;
+begin
+  ARestore := nil;
+  Result := FSessionTouches <> [];
+  AAnswered := Result;
+  if not Result then
+    Exit;
+
+  FDatabase.ResetSession(stDatabase in FSessionTouches);
+  FPKCache.Clear;
 end;
 
 function TMySQLConnection.GetFilePath: string;

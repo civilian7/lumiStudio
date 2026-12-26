@@ -118,6 +118,10 @@ type
     ///   DDL 실행 후 / 연결 종료 시 / 명시적 새로고침 시 호출.
     /// </summary>
     procedure InvalidateSchemaCache;
+    /// <summary>세션을 접속 직후로 되돌립니다: 설정, 임시 표, 사용자 변수, 잠금, 준비된 문장. 문자 집합은 다시 정합니다.</summary>
+    /// <param name="ADatabaseChanged">USE 로 데이터베이스를 바꿨는지. True 면 접속한 데이터베이스로 돌아갑니다.</param>
+    /// <exception cref="EMySQLError">되돌리지 못했으면. 그 연결은 다시 쓰지 말아야 합니다.</exception>
+    procedure ResetSession(ADatabaseChanged: Boolean);
     /// <summary>
     ///   특정 테이블의 스키마 메타데이터 캐시만 무효화합니다.
     ///   테이블 목록 캐시도 함께 무효화 (테이블 추가/삭제 가능성).
@@ -377,7 +381,7 @@ begin
   FMetaBusy := 0;
   FClosing := False;
   FHandleLock := TCriticalSection.Create;
-  FCache := TSchemaCache.Create;
+  FCache := TSchemaCache.Create(skcExact);
   FCursorClosers := TList<TCursorCloseNotify>.Create;
 end;
 
@@ -838,6 +842,18 @@ begin
   { DDL 이면 스키마 캐시 무효화 — Connection 계층에서도 별도 검사한다. }
   if TConnectionCommon.IsDDLStatement(ASQL) then
     InvalidateSchemaCache;
+end;
+
+procedure TMySQLDatabase.ResetSession(ADatabaseChanged: Boolean);
+begin
+  if FHandle = nil then
+    raise EMySQLError.Create(LumiMysql_MISUSE, 'Database not connected');
+
+  var LRC := LumiMysql_ResetSession(FHandle, Ord(ADatabaseChanged));
+  if LRC <> LumiMysql_OK then
+    raise EMySQLError.Create(LRC, LumiMysql_GetErrorMessage(FHandle));
+
+  InvalidateSchemaCache;
 end;
 
 function TMySQLDatabase.ErrorMessage: string;

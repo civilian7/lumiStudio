@@ -65,11 +65,15 @@ type
   ///     풀이 쓰던 연결을 다시 빌려 주기 전에 부른다. 구현하지 않은 연결의 세션 설정은 그대로 남는다.
   /// </summary>
   IDbSessionRenewal = interface
-    ['{7B1D5A90-3E64-4C8F-A2D7-50C9E81F6B34}']
-    /// <summary>다음 요청이 세션을 접속 직후로 되돌리게 한다.</summary>
+    ['{C64E0B1F-92A7-4D35-8E1B-6F07D3A25C98}']
+    /// <summary>세션을 접속 직후로 되돌린다. 서버에 바로 묻거나(PostgreSQL·MySQL), 다음 요청에 실어 보낸다(SQL Server).</summary>
     /// <param name="ARestore">풀이 이어서 실행할 문장. 하나라도 실패하면 그 연결은 다시 쓰지 않는다.</param>
-    /// <returns>True 면 세션이 지워지므로 InitSQL 을 다시 실행해야 한다.</returns>
-    function RenewSession(out ARestore: TArray<string>): Boolean;
+    /// <param name="AAnswered">서버에 갔다 왔는지. True 면 연결이 살아 있는 것이 이미 확인되었다.</param>
+    /// <returns>True 면 세션이 지워지므로 InitSQL 을 다시 실행해야 한다. 되돌릴 것이 없었으면 False.</returns>
+    /// <exception cref="Exception">되돌리지 못했으면 — 그 연결은 다시 쓰지 않는다.</exception>
+    function RenewSession(out ARestore: TArray<string>; out AAnswered: Boolean): Boolean;
+    /// <summary>풀이 InitSQL 까지 마쳤다. 여기까지 실행한 문장은 앞사람의 흔적으로 치지 않는다.</summary>
+    procedure SessionReady;
   end;
 
   /// <summary>
@@ -207,7 +211,7 @@ type
     /// </remarks>
     CommandTimeoutMs: Integer;
     /// <summary>
-    ///   <see cref="ValidateOnAcquire"/> 의 Ping 이 답을 기다리는 최대 시간(ms). 기본 5000, 0=제한 없음.
+    ///   <see cref="ValidateOnAcquire"/> 의 Ping(또는 그것을 대신하는 세션 초기화나 첫 InitSQL 문장)이 답을 기다리는 최대 시간(ms). 기본 5000, 0=제한 없음.
     /// </summary>
     /// <remarks>
     ///   <see cref="CommandTimeoutMs"/> 가 이보다 작으면 그 값을 쓴다. 넘기면 그 연결은 버리고 다른 연결을 준다.
@@ -299,7 +303,7 @@ type
     { 앞사람이 세션에 남긴 것을 지운다. 연결이 새것처럼 되지 못하면 예외 }
     procedure RenewItem(const AItem: TPoolItem);
     procedure ResetItem(const AItem: TPoolItem);
-    function  PingWithin(const AConnection: IDatabaseConnection; const APoolable: IDbPoolable): Boolean;
+    procedure AskWithinPing(const AConnection: IDatabaseConnection; const AAsk: TProc);
     procedure ReturnLease(ALease: TObject);
   public
     constructor Create(const AURI, ADialect, APassword: string; AFactory: IDatabaseProviderFactory; const AConfig: TConnectionPoolConfig);
@@ -717,6 +721,10 @@ begin
       end;
     end;
   end;
+
+  var LRenewal: IDbSessionRenewal;
+  if Supports(Result.Connection, IDbSessionRenewal, LRenewal) then
+    LRenewal.SessionReady;
   AtomicIncrement(FCreateCount);
 end;
 
@@ -820,18 +828,22 @@ begin
 end;
 
 /// <summary>
-///   Ping 을 <c>PingTimeoutMs</c> 안에서 한다(연결의 제한 시간이 더 짧으면 그 값). 끝나면 제한 시간을 되돌린다.
+///   서버에 처음 묻는 것(Ping, 또는 그것을 대신하는 문장)을 <c>PingTimeoutMs</c> 안에서 한다(연결의 제한 시간이 더
+///   짧으면 그 값). 끝나면 제한 시간을 되돌린다. 답이 없으면 예외 — 그 연결은 버린다.
 /// </summary>
 /// <remarks>
-///   주의: 제한을 걸지 못하는 연결(옵션 인터페이스 없음, 옛 Oracle 클라이언트)은 제한 없이 Ping 한다 —
+///   주의: 제한을 걸지 못하는 연결(옵션 인터페이스 없음, 옛 Oracle 클라이언트)은 제한 없이 묻는다 —
 ///   지금까지의 동작이다.
 /// </remarks>
-function TConnectionPool.PingWithin(const AConnection: IDatabaseConnection; const APoolable: IDbPoolable): Boolean;
+procedure TConnectionPool.AskWithinPing(const AConnection: IDatabaseConnection; const AAsk: TProc);
 var
   LLimit: IDbCommandTimeout;
 begin
   if (FConfig.PingTimeoutMs <= 0) or not Supports(AConnection, IDbCommandTimeout, LLimit) then
-    Exit(APoolable.Ping);
+  begin
+    AAsk;
+    Exit;
+  end;
 
   var LSaved := LLimit.GetCommandTimeoutMs;
   var LPingLimit := FConfig.PingTimeoutMs;
@@ -849,9 +861,11 @@ begin
     end;
   end;
 
-  Result := APoolable.Ping and not LLimit.IsBroken;
+  AAsk;
+  if LLimit.IsBroken then
+    raise EConnectionPoolError.Create('The connection does not answer');
 
-  if Result and LChanged then
+  if LChanged then
     LLimit.SetCommandTimeoutMs(LSaved);
 end;
 
@@ -859,22 +873,51 @@ procedure TConnectionPool.RenewItem(const AItem: TPoolItem);
 var
   LPoolable: IDbPoolable;
   LRenewal: IDbSessionRenewal;
-  LRestore: TArray<string>;
+  LStatements: TArray<string>;
 begin
-  // 세션 되돌리기는 다음 요청에 실려 간다 — Ping 보다 먼저 표시해 두면 Ping 이 싣고 간다.
-  var LErased := Supports(AItem.Connection, IDbSessionRenewal, LRenewal) and LRenewal.RenewSession(LRestore);
-
-  if FConfig.ValidateOnAcquire and Supports(AItem.Connection, IDbPoolable, LPoolable) and
-    not PingWithin(AItem.Connection, LPoolable) then
-    raise EConnectionPoolError.Create('The connection does not answer');
-
-  for var I := 0 to High(LRestore) do
-    AItem.Connection.Execute(LRestore[I]);
+  var LConnection := AItem.Connection;
+  var LErased := False;
+  var LAnswered := False;
+  if Supports(LConnection, IDbSessionRenewal, LRenewal) then
+    AskWithinPing(LConnection,
+      procedure
+      begin
+        LErased := LRenewal.RenewSession(LStatements, LAnswered);
+      end);
 
   if LErased then
     for var I := 0 to High(FConfig.InitSQL) do
       if Trim(FConfig.InitSQL[I]) <> '' then
-        AItem.Connection.Execute(FConfig.InitSQL[I]);
+        LStatements := LStatements + [FConfig.InitSQL[I]];
+
+  // 어차피 서버에 갈 문장이 있으면 Ping 을 따로 보내지 않는다 — 그 첫 문장이 살아 있는지도 알려 준다.
+  var LNext := 0;
+  if FConfig.ValidateOnAcquire and not LAnswered then
+  begin
+    if LStatements <> nil then
+    begin
+      AskWithinPing(LConnection,
+        procedure
+        begin
+          LConnection.Execute(LStatements[0]);
+        end);
+      LNext := 1;
+    end
+    else
+    if Supports(LConnection, IDbPoolable, LPoolable) then
+      AskWithinPing(LConnection,
+        procedure
+        begin
+          if not LPoolable.Ping then
+            raise EConnectionPoolError.Create('The connection does not answer');
+        end);
+  end;
+
+  for var I := LNext to High(LStatements) do
+    LConnection.Execute(LStatements[I]);
+
+  if LErased then
+    LRenewal.SessionReady;
 end;
 
 function TConnectionPool.ValidateOrDiscard(var AItem: TPoolItem): Boolean;

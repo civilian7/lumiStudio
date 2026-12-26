@@ -17,6 +17,10 @@ uses
   Data.Sql.Provider,
   Data.Sql.QueryResult,
   Data.Sql.Components,
+  Data.Sql.ActualNames,
+  Data.Sql.Manager,
+  Data.Sql.Connection.Base,
+  Data.Sql.Connection.Pool,
   Data.Sql.Odbc.Drivers,
   Data.Excel.Xlsx.Api,
   Data.Excel.Analyzer,
@@ -24,6 +28,11 @@ uses
   Data.Excel.ImportRunner,
   Data.Excel.LinkRegistry,
   Data.Excel.LinkRunner,
+  Data.Excel.Merge,
+  Data.Excel.ImportManifest,
+  Data.Excel.SyncRunner,
+  Data.Excel.Differ,
+  Data.Excel.TwoWayRunner,
   TransactionServers;
 {$ENDREGION}
 
@@ -375,9 +384,9 @@ begin
     var Outcome := ImportRows(ADatabase, ['a', 'broken', 'b', 'c'], elpAppend, Streaming);
     Check(Outcome.Success and (Outcome.RowsInserted = 3) and (Outcome.RowsRejected = 1) and (SavedNames = 'abc'),
       Name + ': only the refused row is left out', Told(Outcome));
-    { a statement for the preparation, one each for BEGIN, COMMIT and the rows, one more for the row undone }
+    { three questions for the real names, a statement for the preparation, one each for BEGIN, COMMIT and the rows, one more for the row undone }
     if AName = 'PostgreSQL' then
-      Check(AServer.Trips = 8, Name + ': a savepoint costs no round trip of its own', IntToStr(AServer.Trips));
+      Check(AServer.Trips = 11, Name + ': a savepoint costs no round trip of its own', IntToStr(AServer.Trips));
 
     AServer.Forget;
     Outcome := ImportRows(ADatabase, ['broken', 'broken'], elpReplace, Streaming);
@@ -413,6 +422,320 @@ begin
   finally
     Query.Free;
   end;
+end;
+
+{ a server that does not answer when a connection is lent again: the limit of the ping holds for the statement that takes
+  its place, a new connection is made, and the limit is off again }
+procedure CheckStalled(AServer: TTransactionServer; const AName, ADialect, AAddress: string; const AInitSql: TArray<string>;
+  const ABefore: string);
+begin
+  var Config := TConnectionPoolConfig.Default;
+  Config.ValidateOnAcquire := True;
+  Config.PingTimeoutMs := 1000;
+  Config.InitSQL := AInitSql;
+  var Pool := TConnectionPool.Create(AAddress, ADialect, '', TDatabaseManager.Instance.GetFactory(ADialect), Config);
+  try
+    var Lease := Pool.Acquire;
+    Lease.Connection.Execute(ABefore);
+    Lease := nil;
+    AServer.Stall := 5000;
+    var Start := TThread.GetTickCount64;
+    Lease := Pool.Acquire;
+    var Taken := TThread.GetTickCount64 - Start;
+    Check((Taken >= 900) and (Taken < 4000), AName + ': no answer within the limit of the ping, and a new connection takes its place',
+      IntToStr(Taken));
+    Lease.Connection.Execute(ABefore);
+    Lease := nil;
+    Lease := Pool.Acquire;
+    Check((Lease.Connection as IDbCommandTimeout).GetCommandTimeoutMs = 0, AName + ': the limit is off after it');
+    Lease := nil;
+  finally
+    Pool.Free;
+  end;
+end;
+
+{ the names an Excel link is written with, and those the server keeps: one that made them without quotes (Oracle in
+  capitals) takes none but its own }
+procedure CheckNames(AServer: TTransactionServer; const AAddress: string);
+
+  function Picked(const AName: string; const AKnown: TArray<string>): string;
+  begin
+    try
+      Result := TActualNames.Pick(AName, AKnown);
+    except
+      on E: Exception do
+        Result := 'refused: ' + E.Message;
+    end;
+  end;
+
+  procedure ExpectSeen(const AWhat: string; const AParts: TArray<string>; const ADetail: string = '');
+  begin
+    var Missing := '';
+    for var Part in AParts do
+      if not AServer.Seen.Contains(Part) then
+        Missing := Missing + Part + ' ';
+    Check((Missing = '') and not AServer.Seen.Contains('"goods"') and not AServer.Seen.Contains('"name"'),
+      'names, ' + AWhat, Missing + ' / ' + ADetail + ' / ' + AServer.Seen);
+  end;
+
+begin
+  Check(Picked('goods', ['x', 'GOODS']) = 'GOODS', 'names: found whatever its case');
+  Check(Picked('goods', ['x']) = '', 'names: not there');
+  Check(Picked('goods', ['GOODS', 'GOODS']) = 'GOODS', 'names: the same name twice is one');
+  Check(Picked('goods', ['GOODS', 'goods']).StartsWith('refused') and Picked('goods', ['GOODS', 'goods']).Contains('GOODS, goods'),
+    'names: two that differ in case only, and neither is taken', Picked('goods', ['GOODS', 'goods']));
+  Check(Picked('"goods"', ['GOODS', 'goods']) = 'goods', 'names: one in quotes is taken as it is');
+  Check(Picked('[goods]', ['GOODS']) = 'goods', 'names: in brackets too');
+
+  var Database := Connect(dbPostgreSQL, AAddress);
+  AServer.Tables := ['GOODS', '_quarantine_goods'];
+  AServer.Columns := ['ID', 'NAME'];
+  try
+    for var Streaming in [False, True] do
+      for var Policy in [elpAppend, elpReplace] do
+      begin
+        AServer.Forget;
+        var Outcome := ImportRows(Database, ['a', 'broken', 'b'], Policy, Streaming);
+        ExpectSeen('an Excel link' + (if Streaming then ' (streaming)' else '') + (if Policy = elpReplace then ', replacing' else ''),
+          ['INSERT INTO "GOODS" ("NAME")', if Policy = elpReplace then 'DELETE FROM "GOODS"' else 'INSERT'], Outcome.ErrorMessage);
+        Check(Outcome.Success and (Outcome.RowsInserted = 2) and (Length(Outcome.Quarantined) = 1) and
+          Outcome.Quarantined[0].Contains('invalid input syntax'), 'names, an Excel link: the reason of a refused row is told',
+          Outcome.ErrorMessage);
+        Outcome := ImportRows(Database, ['broken'], Policy, Streaming);
+        Check(not Outcome.Success and Outcome.ErrorMessage.Contains('invalid input syntax'),
+          'names, an Excel link: no row went in, and the message tells why', Outcome.ErrorMessage);
+      end;
+
+    { entries for the table, keyed by the names of the link }
+    var Row := TMergeRow.Create;
+    try
+      Row.Add('id', '1');
+      Row.Add('name', 'a');
+      var Added := Default(TMergeEntry);
+      Added.Kind := mrkExcelAdded;
+      Added.PKValue := '1';
+      Added.ExcelRow := Row;
+      var Changed := Added;
+      Changed.Kind := mrkExcelChanged;
+      var Deleted := Added;
+      Deleted.Kind := mrkExcelDeleted;
+      AServer.Forget;
+      var Affected := 0;
+      TExcelMerge.ApplyToDB(Database.Lease.Provider, 'goods', 'id', ['id', 'name'], [Added, Changed, Deleted], Affected);
+      ExpectSeen('a merge', ['INSERT INTO "GOODS" ("ID", "NAME")', 'UPDATE "GOODS" SET "NAME" =', 'DELETE FROM "GOODS" WHERE "ID" =']);
+
+      Row.AddOrSetValue('name', 'x');
+      var Told := '';
+      try
+        AServer.Tables := ['BROKEN'];
+        TExcelMerge.ApplyToDB(Database.Lease.Provider, '"broken"', 'id', ['id', 'name'], [Added], Affected);
+      except
+        on E: Exception do
+          Told := E.Message;
+      end;
+      Check(Told.Contains('invalid input syntax'), 'names, a merge: a refused row is no success', Told);
+    finally
+      Row.Free;
+    end;
+
+    { the synchronisation of an imported file, and its preview }
+    var Book := NewBook(['a']);
+    var Table := Default(TManifestTable);
+    Table.SheetName := 'Sheet1';
+    Table.TableName := 'goods';
+    Table.HeaderRow := 1;
+    Table.PKColumn := 'name';
+    var Column := Default(TManifestColumn);
+    Column.Name := 'name';
+    Column.DbType := 'TEXT';
+    Table.Columns := [Column];
+    var Entry := Default(TManifestEntry);
+    Entry.FilePath := Book;
+    Entry.Tables := [Table];
+    AServer.Tables := ['GOODS'];
+    AServer.Forget;
+    var Synced := TExcelSyncRunner.Run(Database.Lease.Provider, Entry, smMerge);
+    ExpectSeen('a synchronisation', ['SELECT "NAME" FROM "GOODS"', 'INSERT INTO "GOODS" ("NAME")'], Synced.Error);
+    AServer.Forget;
+    var Preview := TExcelDiffer.Diff(Database.Lease.Provider, Entry);
+    ExpectSeen('the preview of one', ['SELECT "NAME" FROM "GOODS"'], Preview.Sheets[0].Error);
+
+    { both ways }
+    var Link := ExcelLink(Book, elpAppend);
+    Link.Id := 987654321;
+    Link.Sheets[0].Columns[0].IsPK := True;
+    Link.Sheets[0].Columns[0].ExcelHeader := 'name';
+    AServer.Forget;
+    var Analysis := TExcelTwoWayRunner.Analyze(Database.Lease.Provider, Link, Link.Sheets[0]);
+    ExpectSeen('both ways', ['SELECT "NAME" FROM "GOODS"'], Analysis.Error);
+    Analysis.FreeData;
+
+    { a table that cannot be read is no empty table }
+    Table.TableName := '"broken"';
+    Entry.Tables := [Table];
+    Check(TExcelDiffer.Diff(Database.Lease.Provider, Entry).Sheets[0].Error <> '', 'names, the preview: a table that cannot be read');
+    Synced := TExcelSyncRunner.Run(Database.Lease.Provider, Entry, smMerge);
+    Check(not Synced.Success and Synced.Error.Contains('invalid input syntax'), 'names, a synchronisation: a table that cannot be read', Synced.Error);
+    Link.Sheets[0].TableName := '"broken"';
+    Analysis := TExcelTwoWayRunner.Analyze(Database.Lease.Provider, Link, Link.Sheets[0]);
+    Check(Analysis.Error.Contains('invalid input syntax'), 'names, both ways: a table that cannot be read', Analysis.Error);
+    Analysis.FreeData;
+    DeleteFile(Book);
+
+    { two tables with the name: another connection made the second since the last import }
+    AServer.Tables := ['GOODS', 'Goods'];
+    AServer.Forget;
+    for var Streaming in [False, True] do
+    begin
+      var Outcome := ImportRows(Database, ['a'], elpReplace, Streaming);
+      Check(not Outcome.Success and Outcome.ErrorMessage.Contains('GOODS, Goods') and (AServer.Saved = ''),
+        'names, an Excel link: two tables with the name, and none is touched', Outcome.ErrorMessage + ' / ' + AServer.Saved);
+    end;
+  finally
+    Database.Free;
+    AServer.Tables := nil;
+    AServer.Columns := nil;
+  end;
+end;
+
+{ an Excel link into a real table: the columns that tell where a row came from, and the rows kept aside }
+procedure CheckKeptAside;
+begin
+  var Database := Connect(dbSQLite, ':memory:');
+  try
+    Run(Database, 'create table Goods (Name text)');
+    for var Pass := 1 to 2 do
+    begin
+      var Link := ExcelLink('goods.xlsx', elpAppend);
+      Link.CumulativeMode := True;
+      Link.SourceTag := 'tag';
+      Link.Sheets[0].Columns[0].ValidationRule := '{"kind": "enum", "values": ["a"]}';
+      var Outcome := TExcelLinkRunner.RunSheet(Database.Lease.Provider, Link, Link.Sheets[0], [['a'], ['x']]);
+      Check(Outcome.Success and (Outcome.RowsInserted = 1) and (Length(Outcome.Quarantined) = 1), 'SQLite, Excel: one row in, one kept aside',
+        Outcome.ErrorMessage);
+    end;
+    Check(Database.Connection.QueryInt('select count(*) from Goods where Name = ''a'' and _source_file = ''goods.xlsx'' and _source_tag = ''tag''') = 2,
+      'SQLite, Excel: a row tells where it came from');
+    Check(Database.Connection.QueryInt('select count(*) from _quarantine_goods where _q_id is not null and _reason <> ''''') = 2,
+      'SQLite, Excel: the row kept aside has its reason');
+  finally
+    Database.Free;
+  end;
+end;
+
+{ a pooled connection of PostgreSQL or MySQL that is lent again: what the one before left in the session is gone, at the
+  price told, and one that left nothing costs nothing. ATidy: the session after the login. }
+procedure CheckSessionRenewed(AServer: TTransactionServer; const AName, ADialect, AAddress, ATidy, AEnd: string; APrice: Integer);
+
+  function Session(AConnection: IDatabaseConnection): string;
+  begin
+    AConnection.Execute('print session');
+    Result := AServer.Seen;
+    Result := Result.Substring(Result.LastIndexOf('(session'));
+  end;
+
+begin
+  for var Validate in [False, True] do
+    for var WithInit in [False, True] do
+    begin
+      var Name := AName + ', lent again' + (if WithInit then ' with InitSQL' else '') + (if Validate then ' and validated' else '');
+      var Tidy := '(session: ' + ATidy + (if WithInit then 'set x to y; ' else '') + AEnd + ')';
+      var Pool := TDbPool.Create(nil);
+      try
+        Pool.URI := AAddress;
+        Pool.Dialect := ADialect;
+        Pool.MaxTotal := 2;
+        Pool.ValidateOnAcquire := Validate;
+        if WithInit then
+          Pool.InitSQL.Text := 'set x to y';
+
+        var Lease := Pool.Acquire;
+        Check(Session(Lease.Connection) = Tidy, Name + ': the session of a new connection', AServer.Seen);
+        Lease.Connection.Execute('update t set a = 1');
+        Lease := nil;
+        AServer.Forget;
+        Lease := Pool.Acquire;
+        Check(AServer.Trips = Ord(Validate), Name + ': nothing left behind, nothing to pay', IntToStr(AServer.Trips) + ' / ' + AServer.Seen);
+
+        for var Leaving in ['set work_mem to 5', 'create temporary table tt (a int)'] do
+        begin
+          Lease.Connection.Execute(Leaving);
+          Lease := nil;
+          AServer.Forget;
+          Lease := Pool.Acquire;
+          Check(AServer.Trips = APrice + Ord(WithInit), Format('%s: the price of "%s"', [Name, Leaving]),
+            IntToStr(AServer.Trips) + ' / ' + AServer.Seen);
+          Check(Session(Lease.Connection) = Tidy, Format('%s: "%s" is gone', [Name, Leaving]), AServer.Seen);
+          Lease := nil;
+          AServer.Forget;
+          Lease := Pool.Acquire;
+          Check(AServer.Trips = Ord(Validate), Format('%s: and the next one pays nothing for it', [Name]),
+            IntToStr(AServer.Trips) + ' / ' + AServer.Seen);
+        end;
+
+        if ADialect = 'mysql' then
+        begin
+          Lease.Connection.Execute('use elsewhere');
+          Lease := nil;
+          AServer.Forget;
+          Lease := Pool.Acquire;
+          Check(AServer.Trips = APrice + 1 + Ord(WithInit), Name + ': the price of USE', IntToStr(AServer.Trips) + ' / ' + AServer.Seen);
+          Check(Session(Lease.Connection) = Tidy, Name + ': back in the database of the login', AServer.Seen);
+        end;
+
+        Lease := nil;
+        if Validate then
+          CheckStalled(AServer, Name, ADialect, AAddress, Pool.InitSQL.ToStringArray, 'set work_mem to 5');
+      finally
+        Pool.Free;
+      end;
+    end;
+end;
+
+{ which statements leave something in the session: "s" a setting (or a table, a lock), "d" another database }
+procedure CheckSessionTouches;
+
+  procedure Expect(const ASql, APostgres, AMySql: string);
+  begin
+    for var MySql in [False, True] do
+    begin
+      var Touches := SessionTouchesOf(ASql, MySql);
+      var Got := (if stSetting in Touches then 's' else '') + (if stDatabase in Touches then 'd' else '');
+      Check(Got = (if MySql then AMySql else APostgres), Format('what is left by (%s): %s',
+        [if MySql then 'MySQL' else 'PostgreSQL', ASql.Replace(#10, ' ')]), Got);
+    end;
+  end;
+
+begin
+  Expect('select 1', '', '');
+  Expect('update t set a = 1', '', '');
+  Expect('set x = 1', 's', 's');
+  Expect('select 1; -- set'#10' /* and */ set x = 1', 's', 's');
+  Expect('select ''; set x = 1''', '', '');
+  Expect('select ''it''''s; set x = 1'', "; set y = 1"', '', '');
+  Expect('set local x = 1', '', 's');
+  Expect('set transaction isolation level serializable', '', 's');
+  Expect('set session characteristics as transaction isolation level serializable', 's', 's');
+  Expect('set "x" = 1', 's', 's');
+  Expect('reset all', 's', '');
+  Expect('create temp table t (a int)', 's', '');
+  Expect('create temporary table t (a int)', 's', 's');
+  Expect('select a into temp b from c', 's', '');
+  Expect('select temp from weather', '', '');
+  Expect('select set_config(''x'', ''1'', false)', 's', '');
+  Expect('select pg_advisory_lock(1)', 's', '');
+  Expect('select get_lock(''x'', 1)', '', 's');
+  Expect('do $$ begin end $$', 's', '');
+  Expect('call p()', 's', 's');
+  Expect('select $a$ ; set x = 1 $a$, $1', '', 's');
+  Expect('select e''\''; set x = 1''', '', '');
+  Expect('use other', '', 'd');
+  Expect('use other; set x = 1', 's', 'sd');
+  Expect('lock tables t write', '', 's');
+  Expect('select @a := 1', '', 's');
+  Expect('select @@version', '', '');
+  Expect('/*!40101 set names latin1 */', '', 's');
+  Expect('/* set */ select 1 # ; set x = 1', 's', '');
 end;
 
 procedure CheckPostgres;
@@ -519,6 +842,9 @@ begin
 
     CheckPooled(Server, dbPostgreSQL, Format('postgresql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]),
       'PostgreSQL');
+    CheckNames(Server, Format('postgresql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]));
+    CheckSessionRenewed(Server, 'PostgreSQL', 'postgresql',
+      Format('postgresql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]), '', '', 1);
   finally
     Server.Free;
   end;
@@ -592,6 +918,8 @@ begin
     end;
 
     CheckPooled(Server, dbMySQL, Format('mysql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]), 'MySQL');
+    CheckSessionRenewed(Server, 'MySQL', 'mysql', Format('mysql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]),
+      'SET NAMES utf8mb4; ', 'in standin', 2);
   finally
     Server.Free;
   end;
@@ -680,6 +1008,26 @@ begin
         Check(AServer.Saved = 'insert e', Name + ': a lost connection is replaced', AServer.Seen);
       end;
       Lease := nil;
+
+      { validated: the first statement of InitSQL tells whether the connection is alive, within the limit of the ping }
+      if WithInit then
+      begin
+        CheckStalled(AServer, Name + ' and validated', ADialect, AAddress, Pool.InitSQL.ToStringArray, 'insert a');
+        Lease := nil;
+        FreeAndNil(Pool);
+        Pool := TDbPool.Create(nil);
+        Pool.URI := AAddress;
+        Pool.Dialect := ADialect;
+        Pool.InitSQL.Text := 'set language korean';
+        Pool.ValidateOnAcquire := True;
+        Lease := Pool.Acquire;
+        Lease.Connection.Execute('insert a');
+        Lease := nil;
+        AServer.Forget;
+        Lease := Pool.Acquire;
+        Check(AServer.Trips = 1, Name + ' and validated: no ping beside InitSQL', IntToStr(AServer.Trips) + ' / ' + AServer.Seen);
+        Lease := nil;
+      end;
     finally
       Pool.Free;
     end;
@@ -935,6 +1283,8 @@ end;
 begin
   try
     CheckSqlite;
+    CheckSessionTouches;
+    CheckKeptAside;
     CheckPostgres;
     CheckMySql;
     if not TOdbcDrivers.HasModernSqlServerDriver then

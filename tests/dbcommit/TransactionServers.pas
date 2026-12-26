@@ -52,18 +52,24 @@ type
   protected
     procedure Execute; override;
   public
-    { the questions a client has sent and waited for since Forget (PostgreSQL, SQL Server) }
+    { the questions a client has sent and waited for since Forget }
     Trips: Integer;
+    { the next request waits this long (ms) for its answer }
+    Stall: Integer;
     { MySQL: innodb_rollback_on_timeout }
     RollbackOnTimeout: Boolean;
     { SQL Server: XACT_ABORT ON, every error ends the transaction }
     AbortsOnError: Boolean;
     { SQL Server: ON stays ON in the question for the types, whatever the text around it says }
     AbortsAnyway: Boolean;
+    { PostgreSQL: the names in the dictionary }
+    Tables, Columns: TArray<string>;
     constructor Create(ASessionClass: TServerSessionClass);
     destructor Destroy; override;
     procedure Save(const AChange: string);
     procedure See(const ASql: string);
+    { a request has come }
+    procedure Trip;
     { what is saved, with a comma between, since Forget }
     function Saved: string;
     { how many statements with this part came since Forget }
@@ -77,6 +83,8 @@ type
   TPostgresSession = class(TServerSession)
   private
     FFailed: Boolean;
+    { what SET and CREATE TEMP have left }
+    FLeft: string;
     { the savepoints, and how many changes there were at each }
     FSavepoints: TArray<string>;
     FMarks: TArray<Integer>;
@@ -90,6 +98,9 @@ type
 
   TMySqlSession = class(TServerSession)
   private
+    { what SET and CREATE TEMPORARY have left, and the database }
+    FLeft: string;
+    FDatabase: string;
     { the packet "OK", with the server's state: 2 autocommit, 1 inside a transaction }
     function Accepted: TBytes;
     { an error's packet, or the packet "OK" }
@@ -260,6 +271,14 @@ begin
   end;
 end;
 
+procedure TTransactionServer.Trip;
+begin
+  AtomicIncrement(Trips);
+  var Delay := AtomicExchange(Stall, 0);
+  if Delay > 0 then
+    Sleep(Delay);
+end;
+
 procedure TTransactionServer.See(const ASql: string);
 begin
   FLock.Enter;
@@ -368,6 +387,20 @@ begin
     PostgresMessage('D', [0, 1] + BigEndian32(Length(Digits)) + Digits) + PostgresText('C', 'SELECT 1');
 end;
 
+{ rows of one text column }
+function PostgresNames(const ANames: TArray<string>): TBytes;
+begin
+  var Column: TBytes := TEncoding.UTF8.GetBytes('name'#0) + BigEndian32(0) + [0, 0] + BigEndian32(25) + [$FF, $FF] +
+    BigEndian32($FFFFFFFF) + [0, 0];
+  Result := PostgresMessage('T', [0, 1] + Column);
+  for var Name in ANames do
+  begin
+    var Text := TEncoding.UTF8.GetBytes(Name);
+    Result := Result + PostgresMessage('D', [0, 1] + BigEndian32(Length(Text)) + Text);
+  end;
+  Result := Result + PostgresText('C', 'SELECT ' + IntToStr(Length(ANames)));
+end;
+
 function TPostgresSession.Answer(const ASql: string): TBytes;
 begin
   FServer.See(ASql);
@@ -435,6 +468,26 @@ begin
     Tag := 'RELEASE';
   end
   else
+  if Text.Contains('AS TYPE') and Text.Contains('FROM PG_CLASS C') and (FServer.Tables <> nil) then
+    Exit(PostgresNames(FServer.Tables))
+  else
+  if Text.Contains('INFORMATION_SCHEMA.COLUMNS') and (FServer.Columns <> nil) then
+    Exit(PostgresNames(FServer.Columns))
+  else
+  if Text = 'DISCARD ALL' then
+  begin
+    if FInTransaction then
+      Exit(PostgresError('25001', 'DISCARD ALL cannot run inside a transaction block'));
+    FLeft := '';
+    Tag := 'DISCARD ALL';
+  end
+  else
+  if Text.StartsWith('SET ') or Text.StartsWith('CREATE TEMP') then
+    FLeft := FLeft + ASql + '; '
+  else
+  if Text = 'PRINT SESSION' then
+    FServer.See('(session: ' + FLeft + ')')
+  else
   if Text.Contains('CTID') then
   begin
     FFailed := FInTransaction;
@@ -496,7 +549,7 @@ begin
       Exit;
 
     if Header[0] in [Ord('Q'), Ord('S')] then
-      AtomicIncrement(FServer.Trips);
+      FServer.Trip;
     var Reply: TBytes := nil;
     case AnsiChar(Header[0]) of
       'X':
@@ -559,7 +612,7 @@ begin
             Reply := PostgresMessage('t', Reply) + PostgresMessage('n', nil);
           end;
           Steps := '';
-          if Reply[0] = Ord('C') then
+          if Reply[0] in [Ord('C'), Ord('T')] then
             Reply := PostgresMessage('1', nil) + PostgresMessage('2', nil) + PostgresMessage('n', nil) + Reply;
           SendBytes(Reply + PostgresMessage('Z', [Ord(if FFailed then 'E' else if FInTransaction then 'T' else 'I')]));
         end;
@@ -637,6 +690,14 @@ begin
     end;
     if Text.Contains('BROKEN') then
       Exit(MySqlError(1366, 'HY000', 'Incorrect integer value: ''broken'''));
+    if Text.StartsWith('SET ') or Text.StartsWith('CREATE TEMP') then
+      FLeft := FLeft + ASql + '; '
+    else
+    if Text.StartsWith('USE ') then
+      FDatabase := ASql.Substring(4)
+    else
+    if Text = 'PRINT SESSION' then
+      FServer.See('(session: ' + FLeft + 'in ' + FDatabase + ')');
     if ChangesData(ASql) then
       Change(ASql);
   end;
@@ -670,11 +731,29 @@ begin
     if not LoggedIn then
     begin
       LoggedIn := True;
+      FDatabase := 'standin';
       SendBytes(MySqlPacket(Header[3] + 1, [0, 0, 0, 2, 0, 0, 0]));
       Continue;
     end;
 
+    if not (Body[0] in [$01, $19]) then
+      FServer.Trip;
     case Body[0] of
+      { COM_INIT_DB }
+      $02:
+        begin
+          FDatabase := TEncoding.UTF8.GetString(Body, 1, Size - 1);
+          SendBytes(Accepted);
+        end;
+      { COM_RESET_CONNECTION: the database stays }
+      $1F:
+        begin
+          FServer.See('(reset)');
+          FLeft := '';
+          FPending := nil;
+          FInTransaction := False;
+          SendBytes(Accepted);
+        end;
       { COM_QUIT }
       $01:
         Exit;
@@ -1007,7 +1086,7 @@ begin
         Renewed := Renew;
       Message := Message + Body;
     until (Header[1] and 1) <> 0;
-    Inc(FServer.Trips);
+    FServer.Trip;
 
     case Header[0] of
       { the pre-login: version 15.0.2000, encryption not supported (2), no instance, no thread id, no MARS }

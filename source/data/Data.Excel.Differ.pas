@@ -211,9 +211,20 @@ begin
 
     { 2) DB 에서 모든 행 가져와 PK → 시그니처 로 수집 }
     var LDialect := AProvider.Dialect;
+    var LTable: TManifestTable;
+    try
+      LTable := AManTable.WithActualNames(AProvider);
+    except
+      on E: Exception do
+      begin
+        ASheetDiff.Error := E.Message;
+        Exit;
+      end;
+    end;
+
     var LSQL := 'SELECT ';
     var LFirst := True;
-    for var C in AManTable.Columns do
+    for var C in LTable.Columns do
     begin
       if not LFirst then
       begin
@@ -223,9 +234,16 @@ begin
       LFirst := False;
       LSQL := LSQL + LDialect.QuoteIdentifier(C.Name);
     end;
-    LSQL := LSQL + ' FROM ' + LDialect.QuoteIdentifier(AManTable.TableName);
+    LSQL := LSQL + ' FROM ' + LDialect.QuoteIdentifier(LTable.TableName);
     var LRes := AProvider.Connection.QueryResult(LSQL);
     try
+      { 주의: 읽지 못한 표는 빈 표가 아니다 }
+      if not LRes.Success then
+      begin
+        ASheetDiff.Error := LRes.ErrorMessage;
+        Exit;
+      end;
+
       for var I := 0 to LRes.RowCount - 1 do
       begin
         var LPk := LRes.Rows[I][LPKManIdx].Trim;

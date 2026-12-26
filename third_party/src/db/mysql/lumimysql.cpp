@@ -568,6 +568,30 @@ int __stdcall LumiMysql_Ping(HMySQLDB ADB)
     return LumiMysql_OK;
 }
 
+/* 세션을 접속 직후로 되돌린다(COM_RESET_CONNECTION): 설정, 임시 표, 사용자 변수, 잠금, 준비된 문장.
+   문자 집합도 서버의 기본값으로 돌아가므로 접속할 때처럼 다시 정한다. USE 로 바꾼 데이터베이스는 되돌아가지
+   않아 따로 고른다. 데이터베이스 없이 접속했으면 되돌릴 방법이 없으니 실패다. */
+int __stdcall LumiMysql_ResetSession(HMySQLDB ADB, int ADatabaseChanged)
+{
+    if (!ADB) return LumiMysql_MISUSE;
+    auto* LDB = static_cast<MySQLDB*>(ADB);
+    if (LDB->broken) return LumiMysql_ERROR;
+
+    if (ADatabaseChanged && LDB->connDb.empty())
+    {
+        SetError(LDB, LumiMysql_ERROR, "The session cannot go back to having no database");
+        return LumiMysql_ERROR;
+    }
+    if (mysql_reset_connection(LDB->worker) != 0 ||
+        mysql_set_character_set(LDB->worker, "utf8mb4") != 0 ||
+        (ADatabaseChanged && mysql_select_db(LDB->worker, LDB->connDb.c_str()) != 0))
+    {
+        SetErrorFromConn(LDB, LDB->worker);
+        return LumiMysql_ERROR;
+    }
+    return LumiMysql_OK;
+}
+
 /* 명령 하나의 답을 기다리는 최대 시간(ms). 0 = 제한 없음(기본). 그 시간 동안 서버에서 아무것도 오지 않으면
    그 호출은 오류(2013)로 끝나고 연결은 broken 이 된다. */
 int __stdcall LumiMysql_SetCommandTimeout(HMySQLDB ADB, int ATimeoutMs)

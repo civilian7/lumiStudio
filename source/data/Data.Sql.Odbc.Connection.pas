@@ -85,7 +85,7 @@ type
       from BeginTransaction to Commit the connection stays inside one }
     procedure Reopen;
     { IDbSessionRenewal }
-    function RenewSession(out ARestore: TArray<string>): Boolean;
+    function RenewSession(out ARestore: TArray<string>; out AAnswered: Boolean): Boolean;
   public
     constructor Create(ADatabase: TOdbcDatabase; AOwnsDatabase: Boolean = False);
     destructor Destroy; override;
@@ -1263,9 +1263,10 @@ begin
     raise EOdbcError.Create(LumiOdbc_ERROR, LumiOdbc_GetErrorMessage(FDatabase.Handle));
 end;
 
-function TOdbcConnection.RenewSession(out ARestore: TArray<string>): Boolean;
+function TOdbcConnection.RenewSession(out ARestore: TArray<string>; out AAnswered: Boolean): Boolean;
 begin
   ARestore := nil;
+  AAnswered := False;
   if not IsSqlServer then
     Exit(False);
 

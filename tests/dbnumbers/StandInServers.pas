@@ -28,6 +28,8 @@ type
     Inferred: TArray<Integer>;
     { PostgreSQL: whether it refuses the parameter when it is told to be numeric }
     RefusesNumeric: TArray<Boolean>;
+    { PostgreSQL: whether it refuses the statement for the types in it }
+    Refused: Boolean;
   end;
 
   TStandInServer = class;
@@ -80,6 +82,8 @@ type
     procedure Forget;
     { from now on statements with this part have these types; the last rule that fits counts }
     procedure Rule(const APart: string; const AInferred: TArray<Integer>; const ARefusesNumeric: TArray<Boolean> = nil);
+    { and those with this one are refused (PostgreSQL) }
+    procedure RefuseStatement(const APart: string);
     function FindRule(const ASql: string; out ARule: TStatementRule): Boolean;
     { what the client asked for since Forget, a letter for each: p = prepare, d = describe, x = execute, s = savepoint,
       r = release, b = back to the savepoint }
@@ -298,6 +302,19 @@ begin
   Added.Inferred := AInferred;
   Added.RefusesNumeric := ARefusesNumeric;
   SetLength(Added.RefusesNumeric, Length(AInferred));
+  FLock.Enter;
+  try
+    FRules := FRules + [Added];
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TStandInServer.RefuseStatement(const APart: string);
+begin
+  var Added := Default(TStatementRule);
+  Added.Part := APart;
+  Added.Refused := True;
   FLock.Enter;
   try
     FRules := FRules + [Added];
@@ -641,6 +658,8 @@ begin
           end;
           var Rule: TStatementRule;
           var Known := FServer.FindRule(Statement, Rule);
+          if Known and Rule.Refused then
+            Fail('42804', 'column is of type integer but expression is of type money');
           for var I := 0 to High(Types) do
           begin
             if Failed then
