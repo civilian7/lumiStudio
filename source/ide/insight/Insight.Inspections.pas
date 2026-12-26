@@ -1163,17 +1163,25 @@ begin
     if Inside or (Trim(Copy(Line, LastColumn + 1, Comment - LastColumn - 1)) <> '') then
       Continue;
     var Target := if FirstOnLine then I + 1 else Next;
-    { the names, up to the first word that is none }
+    { the names, up to the first word that is none; the glossary's (LUMI4100) are not found here }
     var Names := '|';
+    var IsForTerms := False;
     for var Item in Copy(Line, Mark + Length(IgnoreMark), MaxInt).Split([' ', ',', #9]) do
     begin
       if Item = '' then
         Continue;
+      if UpperCase(Item).StartsWith('LUMI41') then
+      begin
+        IsForTerms := True;
+        Continue;
+      end;
       var Kind := InspectionKindOf(Item);
       if Kind = '' then
         Break;
       Names := Names + Kind + '|';
     end;
+    if IsForTerms and (Names = '|') then
+      Continue;
     var Ignored := False;
     var Rest: TArray<TInspection> := nil;
     for var Found in Kept do

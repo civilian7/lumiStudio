@@ -242,7 +242,8 @@ begin
         var Reference := TTermReference.Create(ReferenceFileName);
         try
           for var Term in Reference.Find(ACall.ArgText('word'), 12) do
-            References.Add(JsonObjectOf(['en', Term.English, 'ko', Term.Korean, 'definition', Term.Definition]));
+            References.Add(JsonObjectOf(['en', Term.English, 'ko', Term.Korean, 'definition', Term.Definition,
+              'kind', Term.Kind, 'count', Term.Count]));
         finally
           Reference.Free;
         end;
@@ -269,8 +270,9 @@ begin
         var Texts := TermTexts(Path, AShell.UnitText(Path));
         Count := Length(Texts);
         for var Text in Texts do
-          for var Finding in Glossary.Check(Text.Text, Text.English) do
-            Findings.Add(TermDoc(Finding, Text.Line, Text.Column + Finding.Column - 1, Text.Key));
+          if not Text.Ignored then
+            for var Finding in Glossary.Check(Text.Text, Text.English) do
+              Findings.Add(TermDoc(Finding, Text.Line, Text.Column + Finding.Column - 1, Text.Key));
       end;
       ACall.ResultDoc := JsonObjectOf(['findings', Findings, 'texts', Count]);
     end, 'editor', '', '', '', AShell);

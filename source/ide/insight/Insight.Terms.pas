@@ -7,6 +7,11 @@ unit Insight.Terms;
 
     {"terms": [{"en": ["type"], "use": "타입", "also": ["형식"], "avoid": ["형"], "note": "..."}]}
 
+  "ignore": words not to check in this project, whatever is said of them: ["표지", "인쇄 판", {"word": "판", "in": ["등사 판"]},
+  {"word": "양식", "use": "서식"}] - the word everywhere (particles too), inside a phrase, or only one of the words to write
+  for it. One text alone: // lumi:ignore LUMI4100 why, on its line or alone on the line before.
+  "extends": "lumi": the platform's glossary below the file's own entries; without it the file stands alone.
+
   avoid: whole words, a particle may follow (판, 판을, 판입니다 - not 출판). A word to avoid is sure when the English
   text has one of "en", or the entry has no "en"; without the English beside it, it is only likely. A text that has the
   right word or one of "also" where the word to avoid is found keeps the finding: they may be two different words.
@@ -39,24 +44,48 @@ type
     function Message: string;
   end;
 
+  { a word that is not checked }
+  TTermIgnore = record
+    Word: string;
+    { only inside one of these ("인쇄 판"); nil: everywhere }
+    Within: TArray<string>;
+    { only what would have this written for it; '' all }
+    Use: string;
+    { it kept something from being found }
+    Used: Boolean;
+  end;
+
   TGlossary = class
   private
     FFileName: string;
     FEntries: TArray<TTermEntry>;
+    FIgnores: TArray<TTermIgnore>;
+    FExtends: Boolean;
+    procedure Extend(ABase: TGlossary);
+    function Ignores(const AText: string; AColumn: Integer; const AFound, AUse: string): Boolean;
   public
     constructor Create(const AFileName: string);
-    { what is not to be written in AText; AEnglish: the same text in English ('' not known) }
-    function Check(const AText, AEnglish: string): TArray<TTermFinding>;
+    { what is not to be written in AText; AEnglish: the same text in English ('' not known); APersonal (nil: none): words
+      its owner does not want checked either }
+    function Check(const AText, AEnglish: string; APersonal: TGlossary = nil): TArray<TTermFinding>;
     { the entries that have AWord: English or Korean, whole or a part of theirs }
     function Find(const AWord: string): TArray<TTermEntry>;
     { the entry of an English word, -1 none }
     function IndexOfEnglish(const AWord: string): Integer;
     property FileName: string read FFileName;
     property Entries: TArray<TTermEntry> read FEntries;
+    { its own words not checked, not those of the glossary it extends }
+    property Ignored: TArray<TTermIgnore> read FIgnores;
+    { "extends": "lumi" }
+    property Extends: Boolean read FExtends;
   end;
 
   TReferenceTerm = record
     English, Korean, Definition: string;
+    { noun, verb, adjective, adverb, other; name: only ever a product's or another proper name; '' not known }
+    Kind: string;
+    { how many entries of the list have it: the one it uses most is the first of a word's }
+    Count: Integer;
   end;
 
   TTermReference = class
@@ -78,12 +107,27 @@ type
     Line, Column: Integer;
     { Unit.Name of a resourcestring or a .lang file's key, '' none }
     Key, Text, English: string;
+    { its line says not to check it }
+    Ignored: Boolean;
   end;
+
+var
+  { the platform's glossary, what "extends": "lumi" stands for: data\terms.ko.json beside the program unless it is set }
+  LumiGlossaryFile: string;
 
 { the glossary for files in AFolder (nil: none above it either); kept, read again when its file changes }
 function GlossaryOf(const AFolder: string): TGlossary;
 { the glossary in a file; kept likewise }
 function GlossaryIn(const AFileName: string): TGlossary;
+{ the words this computer's user does not want checked, in every project: %LOCALAPPDATA%\Lumi\terms\ignore.ko.json (the
+  "ignore" of a glossary). For the IDE: lumi terms check finds the same on every computer }
+function PersonalGlossary: TGlossary;
+function PersonalGlossaryFile: string;
+{ AWord (only inside AWithin, unless '') put into a glossary file's "ignore", or taken out of it with all it has; the
+  rest of the file stays as it is written. A file that is not there is made, over lumi's when AExtends. False: it was so }
+function ChangeIgnored(const AFileName, AWord, AWithin: string; ARemove, AExtends: Boolean): Boolean;
+{ the lines of a Pascal source where "// lumi:ignore LUMI4100 why" keeps the words from being checked: |12|13| }
+function IgnoredTermLines(const ASource: string): string;
 { the Korean texts of a Pascal source or a Korean .lang file (ASource: what it holds now), with their English from the
   .lang files beside it }
 function TermTexts(const AFileName, ASource: string): TArray<TTermText>;
@@ -100,7 +144,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Json, Insight.Lexer;
+  System.Math, System.IOUtils, System.Json, System.AtomicFile, Insight.Lexer;
 {$ENDREGION}
 
 const
@@ -118,7 +162,7 @@ type
   end;
 
   TKeptGlossary = class
-    Age: TDateTime;
+    Age, BaseAge: TDateTime;
     Glossary: TGlossary;
     destructor Destroy; override;
   end;
@@ -227,6 +271,25 @@ begin
   if Document = nil then
     raise ETerms.CreateFmt('not a glossary: %s', [AFileName]);
   try
+    var Extended := Document.S['extends'];
+    if (Extended <> '') and not SameText(Extended, 'lumi') then
+      raise ETerms.CreateFmt('%s: "extends" can be "lumi" only', [AFileName]);
+    var Words := Document.A['ignore'];
+    for var I := 0 to Words.Count - 1 do
+    begin
+      var Item := Default(TTermIgnore);
+      if Words.Types[I] = jdtObject then
+      begin
+        Item.Word := Words.O[I].S['word'];
+        Item.Within := TextsOf(Words.O[I], 'in');
+        Item.Use := Words.O[I].S['use'];
+      end
+      else
+        Item.Word := Words.S[I];
+      if Item.Word = '' then
+        raise ETerms.CreateFmt('%s: item %d of "ignore" has no "word"', [AFileName, I + 1]);
+      FIgnores := FIgnores + [Item];
+    end;
     var Items := Document.A['terms'];
     for var I := 0 to Items.Count - 1 do
     begin
@@ -240,12 +303,82 @@ begin
         raise ETerms.CreateFmt('%s: the entry %d has no "use"', [AFileName, I + 1]);
       FEntries := FEntries + [Entry];
     end;
+    FExtends := (Extended <> '') and not SameText(AFileName, LumiGlossaryFile);
   finally
     Document.Free;
   end;
+  if not FExtends then
+    Exit;
+  var Base := GlossaryIn(LumiGlossaryFile);
+  if Base = nil then
+    raise ETerms.CreateFmt('%s: lumi''s glossary is not here: %s', [AFileName, LumiGlossaryFile]);
+  Extend(Base);
 end;
 
-function TGlossary.Check(const AText, AEnglish: string): TArray<TTermFinding>;
+{ ABase's entries below its own: not those with an English word it has itself, and nothing it writes is avoided }
+procedure TGlossary.Extend(ABase: TGlossary);
+begin
+  var Own := FEntries;
+  for var Entry in ABase.FEntries do
+  begin
+    var Replaced := False;
+    for var Word in Entry.English do
+      Replaced := Replaced or (IndexOfEnglish(Word) >= 0);
+    if Replaced then
+      Continue;
+    var Kept := Entry;
+    Kept.Avoid := nil;
+    for var Avoided in Entry.Avoid do
+    begin
+      var Written := False;
+      for var Mine in Own do
+      begin
+        Written := Written or (Mine.Use = Avoided);
+        for var Other in Mine.Also do
+          Written := Written or (Other = Avoided);
+      end;
+      if not Written then
+        Kept.Avoid := Kept.Avoid + [Avoided];
+    end;
+    Own := Own + [Kept];
+  end;
+  FEntries := Own;
+end;
+
+{ AFound, a word to avoid at AColumn, stands in AText where a word not to be checked does }
+function TGlossary.Ignores(const AText: string; AColumn: Integer; const AFound, AUse: string): Boolean;
+
+  function Covers(const APhrase: string): Boolean;
+  begin
+    var Place := WordPosition(AText, APhrase, 1);
+    while (Place > 0) and (Place <= AColumn) do
+    begin
+      if Place + Length(APhrase) >= AColumn + Length(AFound) then
+        Exit(True);
+      Place := WordPosition(AText, APhrase, Place + 1);
+    end;
+    Result := False;
+  end;
+
+begin
+  Result := False;
+  for var I := 0 to High(FIgnores) do
+  begin
+    if (FIgnores[I].Use <> '') and (FIgnores[I].Use <> AUse) then
+      Continue;
+    var Covered := False;
+    if FIgnores[I].Within = nil then
+      Covered := Covers(FIgnores[I].Word)
+    else if FIgnores[I].Word = AFound then
+      for var Phrase in FIgnores[I].Within do
+        Covered := Covered or Covers(Phrase);
+    if Covered then
+      FIgnores[I].Used := True;
+    Result := Result or Covered;
+  end;
+end;
+
+function TGlossary.Check(const AText, AEnglish: string; APersonal: TGlossary): TArray<TTermFinding>;
 begin
   Result := nil;
   if not HasHangul(AText) then
@@ -271,6 +404,12 @@ begin
       var Place := WordPosition(AText, Avoided, 1);
       while Place > 0 do
       begin
+        if Ignores(AText, Place, Avoided, Entry.Use) or
+          (Assigned(APersonal) and APersonal.Ignores(AText, Place, Avoided, Entry.Use)) then
+        begin
+          Place := WordPosition(AText, Avoided, Place + Length(Avoided));
+          Continue;
+        end;
         var Finding := Default(TTermFinding);
         Finding.Column := Place;
         Finding.Found := Avoided;
@@ -342,10 +481,14 @@ begin
     Exit(nil);
   var Kept: TKeptGlossary;
   var Key := LowerCase(AFileName);
-  if Glossaries.TryGetValue(Key, Kept) and (Kept.Age = Age) then
+  { (one that extends lumi's holds what that had) }
+  var BaseAge: TDateTime := 0;
+  FileAge(LumiGlossaryFile, BaseAge);
+  if Glossaries.TryGetValue(Key, Kept) and (Kept.Age = Age) and (not Kept.Glossary.Extends or (Kept.BaseAge = BaseAge)) then
     Exit(Kept.Glossary);
   Kept := TKeptGlossary.Create;
   Kept.Age := Age;
+  Kept.BaseAge := BaseAge;
   try
     Kept.Glossary := TGlossary.Create(AFileName);
   except
@@ -370,6 +513,203 @@ begin
     Folder := Parent;
   end;
   Result := nil;
+end;
+
+{ ---- words not checked ---- }
+
+function PersonalGlossaryFile: string;
+begin
+  Result := IncludeTrailingPathDelimiter(GetEnvironmentVariable('LOCALAPPDATA')) + 'Lumi\terms\ignore.ko.json';
+end;
+
+function PersonalGlossary: TGlossary;
+begin
+  Result := GlossaryIn(PersonalGlossaryFile);
+end;
+
+function JsonText(const AText: string): string;
+begin
+  Result := '"' + AText.Replace('\', '\\').Replace('"', '\"').Replace(#9, '\t').Replace(#13, '').Replace(#10, '\n') + '"';
+end;
+
+{ where the array of AKey stands in a JSON object's text, from its [ to its ]; False: it has none }
+function FindArray(const AText, AKey: string; out AFirst, ALast: Integer): Boolean;
+begin
+  AFirst := 0;
+  ALast := 0;
+  var Depth := 0;
+  var Name := '';
+  var I := 1;
+  while I <= Length(AText) do
+  begin
+    var Letter := AText[I];
+    if Letter = '"' then
+    begin
+      var Start := I;
+      Inc(I);
+      while (I <= Length(AText)) and (AText[I] <> '"') do
+      begin
+        if AText[I] = '\' then
+          Inc(I);
+        Inc(I);
+      end;
+      if Depth = 1 then
+        Name := Copy(AText, Start + 1, I - Start - 1);
+    end
+    else if CharInSet(Letter, ['[', '{']) then
+    begin
+      if (Letter = '[') and (Depth = 1) and (Name = AKey) then
+        AFirst := I;
+      Inc(Depth);
+    end
+    else if CharInSet(Letter, [']', '}']) then
+    begin
+      Dec(Depth);
+      if (AFirst > 0) and (Depth = 1) then
+      begin
+        ALast := I;
+        Exit(True);
+      end;
+    end
+    else if (Letter = ',') and (Depth = 1) then
+      Name := '';
+    Inc(I);
+  end;
+  Result := False;
+end;
+
+function ChangeIgnored(const AFileName, AWord, AWithin: string; ARemove, AExtends: Boolean): Boolean;
+begin
+  Result := False;
+  var Word := Trim(AWord);
+  var Within := Trim(AWithin);
+  if Word = '' then
+    raise ETerms.Create('no word to ignore');
+
+  var IsNew := not FileExists(AFileName);
+  if IsNew and ARemove then
+    Exit;
+  var Bytes: TBytes := if IsNew then nil else TFile.ReadAllBytes(AFileName);
+  var HasMark := (Length(Bytes) >= 3) and (Bytes[0] = $EF) and (Bytes[1] = $BB) and (Bytes[2] = $BF);
+  var Text := if IsNew then '{' + sLineBreak + (if AExtends then '  "extends": "lumi"' + sLineBreak else '') + '}' + sLineBreak
+    else TEncoding.UTF8.GetString(Bytes, if HasMark then 3 else 0, Length(Bytes) - (if HasMark then 3 else 0));
+  var Document := ParseJsonObject(Text);
+  if Document = nil then
+    raise ETerms.CreateFmt('not a glossary: %s', [AFileName]);
+  var Items: TArray<string> := nil;
+  var IsEmpty := False;
+  try
+    IsEmpty := Document.Count = 0;
+    var Words := Document.A['ignore'];
+    var Placed := False;
+    for var I := 0 to Words.Count - 1 do
+    begin
+      var IsObject := Words.Types[I] = jdtObject;
+      var Same := (if IsObject then Words.O[I].S['word'] else Words.S[I]) = Word;
+      if Same and ARemove then
+      begin
+        Result := True;
+        Continue;
+      end;
+      if Same and not Placed and (not IsObject or (Words.O[I].S['use'] = '')) then
+      begin
+        { it is there: everywhere already, or in one more place, or from now on everywhere }
+        Placed := True;
+        if IsObject and (TextsOf(Words.O[I], 'in') <> nil) then
+        begin
+          var Known := False;
+          for var Phrase in TextsOf(Words.O[I], 'in') do
+            Known := Known or (Phrase = Within);
+          Result := not Known;
+          if Within = '' then
+          begin
+            Items := Items + [JsonText(Word)];
+            Continue;
+          end;
+          if not Known then
+            Words.O[I].A['in'].Add(Within);
+        end;
+      end;
+      Items := Items + [if IsObject then Words.O[I].ToJSON(True) else JsonText(Words.S[I])];
+    end;
+    if not Placed and not ARemove then
+    begin
+      Result := True;
+      Items := Items + [if Within = '' then JsonText(Word)
+        else '{"word": ' + JsonText(Word) + ', "in": [' + JsonText(Within) + ']}'];
+    end;
+  finally
+    Document.Free;
+  end;
+  if not Result then
+    Exit;
+
+  var Break_ := if Text.Contains(#13#10) then #13#10 else #10;
+  var List := if Items = nil then '[]' else '[' + Break_ + '    ' + string.Join(',' + Break_ + '    ', Items) + Break_ + '  ]';
+  var First, Last: Integer;
+  if FindArray(Text, 'ignore', First, Last) then
+    Text := Copy(Text, 1, First - 1) + List + Copy(Text, Last + 1, MaxInt)
+  else
+  begin
+    var Open := Pos('{', Text);
+    Text := Copy(Text, 1, Open) + Break_ + '  "ignore": ' + List + (if IsEmpty then Break_ else ',') +
+      Copy(Text, Open + 1, MaxInt);
+  end;
+  ForceDirectories(ExtractFilePath(ExpandFileName(AFileName)));
+  TAtomicFile.WriteAllBytes(AFileName, (if HasMark then TBytes.Create($EF, $BB, $BF) else nil) + TEncoding.UTF8.GetBytes(Text));
+  { (two changes in one tick of the file's time) }
+  Glossaries.Remove(LowerCase(AFileName));
+end;
+
+function IgnoredTermLines(const ASource: string): string;
+const
+  Mark = '// lumi:ignore ';
+begin
+  Result := '|';
+  if not ASource.Contains(Mark) then
+    Exit;
+  var Lines := ASource.Replace(#13, '').Split([#10]);
+  var Tokens := Tokenize(ASource);
+  for var I := 0 to High(Lines) do
+  begin
+    var Comment := Pos(Mark, Lines[I]);
+    if Comment = 0 then
+      Continue;
+    { the codes, up to the first word that is none }
+    var Named := False;
+    for var Item in Copy(Lines[I], Comment + Length(Mark), MaxInt).Split([' ', ',', #9]) do
+    begin
+      if Item = '' then
+        Continue;
+      if not UpperCase(Item).StartsWith('LUMI') then
+        Break;
+      Named := Named or SameText(Item, 'LUMI4100');
+    end;
+    if not Named then
+      Continue;
+
+    var Inside := False;
+    var IsAlone := True;
+    var Next := 0;
+    for var Token in Tokens do
+    begin
+      var LastLine := Token.Line;
+      if Token.Kind = tkString then
+        for var Letter in Token.Text do
+          if Letter = #10 then
+            Inc(LastLine);
+      if (Token.Line = I + 1) and (Token.Kind <> tkEnd) then
+      begin
+        IsAlone := False;
+        Inside := Inside or (Token.Column + Length(Token.Text) > Comment);
+      end;
+      Inside := Inside or ((Token.Line < I + 1) and (LastLine >= I + 1));
+      if (Token.Line > I + 1) and (Next = 0) then
+        Next := Token.Line;
+    end;
+    if not Inside then
+      Result := Result + IntToStr(if IsAlone then Next else I + 1) + '|';
+  end;
 end;
 
 { ---- the texts of a file ---- }
@@ -512,7 +852,12 @@ begin
   if not HasTermTexts(AFileName) then
     Exit;
   if IsPascal(AFileName) then
-    Result := PascalTexts(ASource)
+  begin
+    Result := PascalTexts(ASource);
+    var Ignored := IgnoredTermLines(ASource);
+    for var I := 0 to High(Result) do
+      Result[I].Ignored := Ignored.Contains('|' + IntToStr(Result[I].Line) + '|');
+  end
   else
   begin
     var Lines := ASource.Replace(#13, '').Split([#10]);
@@ -625,6 +970,8 @@ begin
   var Lines := TFile.ReadAllLines(AFileName, TEncoding.UTF8);
   SetLength(FTerms, Length(Lines));
   var Count := 0;
+  var Current := '';
+  var Most := 0;
   for var Line in Lines do
   begin
     var Parts := Line.Split([#9]);
@@ -634,14 +981,29 @@ begin
     FTerms[Count].Korean := Parts[1];
     if Length(Parts) > 2 then
       FTerms[Count].Definition := Parts[2];
+    if Length(Parts) > 4 then
+    begin
+      FTerms[Count].Kind := Parts[3];
+      FTerms[Count].Count := StrToIntDef(Parts[4], 0);
+    end;
+    Inc(Count);
+    if FTerms[Count - 1].Kind = 'name' then
+      Continue;
+    { a word's first is what the list uses most: one it uses less often does not make it a loan }
     var Word := LowerCase(Parts[0]);
+    if Word <> Current then
+    begin
+      Current := Word;
+      Most := FTerms[Count - 1].Count;
+    end
+    else if FTerms[Count - 1].Count < Most then
+      Continue;
     var IsWord := Length(Word) >= 4;
     for var Letter in Word do
       IsWord := IsWord and IsLatin(Letter);
     IsWord := IsWord and not Parts[1].EndsWith('하다');
     if IsWord and not FLoans.ContainsKey(Word) and IsLoan(Word, Parts[1]) then
       FLoans.Add(Word, Parts[1]);
-    Inc(Count);
   end;
   SetLength(FTerms, Count);
 end;
@@ -724,6 +1086,14 @@ begin
   end;
 end;
 
+{ a TBX part of speech }
+function KindOf(const APartOfSpeech: string): string;
+begin
+  Result := LowerCase(APartOfSpeech);
+  if Result = 'propernoun' then
+    Result := 'name';
+end;
+
 function ImportReference(const ATbxFile, AFileName: string): Integer;
 const
   EntryEnd = '</termEntry>';
@@ -732,7 +1102,9 @@ begin
   if Pos('<martif', Copy(Xml, 1, 1000)) = 0 then
     raise ETerms.CreateFmt('not a TBX file: %s', [ATbxFile]);
   Result := 0;
-  var Seen := TDictionary<string, Boolean>.Create;
+  { a pair once, with how often it is there }
+  var Terms: TArray<TReferenceTerm> := nil;
+  var Places := TDictionary<string, Integer>.Create;
   var Lines := TStringList.Create;
   try
     var Place := Pos('<termEntry', Xml);
@@ -747,29 +1119,62 @@ begin
       begin
         var English := Copy(Entry, 1, Korean - 1);
         var Definitions := ElementTexts(English, '<descrip type="definition"');
-        var Definition := if Definitions <> nil then Definitions[0] else '';
+        var Kinds := ElementTexts(English, '<termNote type="partOfSpeech"');
+        var Kind := if Kinds <> nil then KindOf(Kinds[0]) else '';
         for var Term in ElementTexts(English, '<term ') do
           for var Translation in ElementTexts(Copy(Entry, Korean, MaxInt), '<term ') do
-            if Seen.TryAdd(LowerCase(Term) + #9 + Translation, True) then
+          begin
+            var Pair := LowerCase(Term) + #9 + Translation;
+            var Known: Integer;
+            if Places.TryGetValue(Pair, Known) then
             begin
-              Lines.Add(Term + #9 + Translation + #9 + Definition);
-              Inc(Result);
+              Inc(Terms[Known].Count);
+              { a name in one entry and a word in another: a word }
+              if Terms[Known].Kind = 'name' then
+                Terms[Known].Kind := Kind;
+              Continue;
             end;
+            var Item := Default(TReferenceTerm);
+            Item.English := Term;
+            Item.Korean := Translation;
+            Item.Definition := if Definitions <> nil then Definitions[0] else '';
+            Item.Kind := Kind;
+            Item.Count := 1;
+            if Result = Length(Terms) then
+              SetLength(Terms, Max(1024, Result * 2));
+            Terms[Result] := Item;
+            Places.Add(Pair, Result);
+            Inc(Result);
+          end;
       end;
       Place := Pos('<termEntry', Xml, Last);
     end;
     if Result = 0 then
       raise ETerms.CreateFmt('no Korean terms in %s', [ATbxFile]);
+
+    { a word's together: words before names, the most used first, else as the list had them }
+    for var I := 0 to Result - 1 do
+      Lines.AddObject(LowerCase(Terms[I].English) + #1 + (if Terms[I].Kind = 'name' then '1' else '0') +
+        Format('%.6d%.7d', [999999 - Terms[I].Count, I]), TObject(NativeInt(I)));
+    Lines.UseLocale := False;
+    Lines.CaseSensitive := True;
+    Lines.Sort;
+    for var I := 0 to Lines.Count - 1 do
+    begin
+      var Item := Terms[NativeInt(Lines.Objects[I])];
+      Lines[I] := string.Join(#9, [Item.English, Item.Korean, Item.Definition, Item.Kind, IntToStr(Item.Count)]);
+    end;
     ForceDirectories(ExtractFilePath(AFileName));
     Lines.WriteBOM := False;
     Lines.SaveToFile(AFileName, TEncoding.UTF8);
   finally
     Lines.Free;
-    Seen.Free;
+    Places.Free;
   end;
 end;
 
 initialization
+  LumiGlossaryFile := ExtractFilePath(ParamStr(0)) + 'data\terms.ko.json';
   Glossaries := TObjectDictionary<string, TKeptGlossary>.Create([doOwnsValues]);
   EnglishOfFolder := TObjectDictionary<string, TEnglishTexts>.Create([doOwnsValues]);
 

@@ -14,7 +14,7 @@
     lumi lint  [dir|file] [--json] code that compiles but is likely wrong (LUMI4001.., nothing is built)
     lumi uses  [dir] [--why=Unit] [--check] [--dot] [--json] what the units use of each other, and in a circle
     lumi format [dir|file] [--check] [--json] the sources' white space (--check: only told, exit code 1)
-    lumi terms find <word> | check [dir|file] [--changed] [--reference] | import <file.tbx> the words of the Korean
+    lumi terms find <word> | check [dir|file] [--changed] [--reference] [--unused] | ignore [word] | import <file.tbx> the words of the Korean
                                 screens: what to write for one, and texts with a word to avoid (terms.ko.json)
     lumi run   [dir]             build, then start the application (a service project: lumiserver with its package)
     lumi client [dir|openapi.json] [--out=file] the unit that calls a service, from what its routes say
@@ -6035,19 +6035,51 @@ begin
     var Reference := autofree TTermReference.Create(ReferenceFileName);
     for var Term in Reference.Find(AWord, 12) do
     begin
-      References.Add(JsonObjectOf(['en', Term.English, 'ko', Term.Korean, 'definition', Term.Definition]));
+      References.Add(JsonObjectOf(['en', Term.English, 'ko', Term.Korean, 'definition', Term.Definition, 'kind', Term.Kind,
+        'count', Term.Count]));
       if not JsonOut then
-        WriteLn('  reference: ' + Term.English + ' = ' + Term.Korean);
+        WriteLn('  reference: ' + Term.English + ' = ' + Term.Korean + (if Term.Kind <> '' then Format('  (%s, %d)',
+          [Term.Kind, Term.Count]) else ''));
     end;
   end;
   if not JsonOut and (Entries.Count = 0) and (References.Count = 0) then
     WriteLn('nothing for ' + AWord);
 end;
 
-{ lumi terms find <word> | check [folder|file] [--changed] [--reference] | import <file.tbx> }
+{ lumi terms ignore [word] [--in=phrase] [--remove] }
+procedure TermsIgnore(const AWord, AWithin: string; ARemove: Boolean);
+begin
+  var Glossary := GlossaryOf(GetCurrentDir);
+  if AWord <> '' then
+  begin
+    var Name := if Assigned(Glossary) then Glossary.FileName else IncludeTrailingPathDelimiter(GetCurrentDir) + 'terms.ko.json';
+    var Changed := ChangeIgnored(Name, AWord, AWithin, ARemove, True);
+    TermsOutput := JsonObjectOf(['file', Name, 'changed', Changed]);
+    if not JsonOut then
+      WriteLn(if not Changed then (if ARemove then 'not ignored: ' else 'ignored already: ') + AWord else Name);
+    Exit;
+  end;
+  TermsOutput := JsonObjectOf(['file', if Assigned(Glossary) then Glossary.FileName else '']);
+  var Words := TermsOutput.A['ignore'];
+  if Assigned(Glossary) then
+    for var Item in Glossary.Ignored do
+    begin
+      Words.Add(JsonObjectOf(['word', Item.Word, 'in', JsonList(Item.Within), 'use', Item.Use]));
+      if not JsonOut then
+        WriteLn(Item.Word + (if Item.Within <> nil then '  (in ' + string.Join(', ', Item.Within) + ')' else '') +
+          (if Item.Use <> '' then '  (not ' + Item.Use + ')' else ''));
+    end;
+end;
+
+{ lumi terms find <word> | check [folder|file] [--changed] [--reference] [--unused] | ignore [word] [--in=phrase]
+  [--remove] | import <file.tbx> }
 function TermsCommand: Boolean;
 begin
   Result := True;
+  LumiGlossaryFile := ShippedGlossary;
+  var WithUnused := False;
+  var IsRemoved := False;
+  var Within := '';
   var Action := LowerCase(ParamStr(2));
   var Target := '';
   var ChangedOnly := False;
@@ -6057,6 +6089,12 @@ begin
       ChangedOnly := True
     else if ParamStr(I) = '--reference' then
       WithReference := True
+    else if ParamStr(I) = '--unused' then
+      WithUnused := True
+    else if ParamStr(I) = '--remove' then
+      IsRemoved := True
+    else if ParamStr(I).StartsWith('--in=') then
+      Within := Copy(ParamStr(I), 6, MaxInt)
     else if not ParamStr(I).StartsWith('--') then
       Target := Trim(Target + ' ' + ParamStr(I));
 
@@ -6069,6 +6107,8 @@ begin
     if not JsonOut then
       WriteLn(Format('%d terms in %s', [Count, ReferenceFileName]));
   end
+  else if Action = 'ignore' then
+    TermsIgnore(Target, Within, IsRemoved)
   else if Action = 'check' then
   begin
     Target := ExcludeTrailingPathDelimiter(ExpandFileName(if Target <> '' then Target else GetCurrentDir));
@@ -6096,21 +6136,28 @@ begin
     end;
     try
       var Texts := 0;
+      var Glossaries: TArray<TGlossary>;
       for var Hit in CheckTerms(Files.ToStringArray, Folder, ShippedGlossary,
-        ChangedOnly, Reference, Texts) do
+        ChangedOnly, Reference, Texts, Glossaries) do
         if Hit.IsReference then
           AddDiag(Hit.FileName, Hit.Line, Hit.Column, 'hint', 'LUMI4101', Format('%s is "%s" in the reference list%s',
             [Hit.Finding.English, Hit.Finding.Use, if Hit.Key <> '' then ' [' + Hit.Key + ']' else '']))
         else
           AddDiag(Hit.FileName, Hit.Line, Hit.Column, if Hit.Finding.Sure then 'error' else 'warning', 'LUMI4100',
             Hit.Finding.Message + (if Hit.Key <> '' then ' [' + Hit.Key + ']' else ''));
+      if WithUnused then
+        for var Glossary in Glossaries do
+          for var Item in Glossary.Ignored do
+            if not Item.Used then
+              AddDiag(Glossary.FileName, 0, 0, 'hint', 'LUMI4102', Format('"%s" is ignored and was not to be found', [Item.Word]));
       TermsOutput := JsonObjectOf(['texts', Texts]);
     finally
       Reference.Free;
     end;
   end
   else
-    raise Exception.Create('lumi terms find <word> | check [folder|file] [--changed] [--reference] | import <file.tbx>');
+    raise Exception.Create('lumi terms find <word> | check [folder|file] [--changed] [--reference] [--unused] | ' +
+      'ignore [word] [--in=phrase] [--remove] | import <file.tbx>');
 end;
 
 { ---- lumi uses: what the units use of each other (Insight.UnitGraph) ---- }

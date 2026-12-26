@@ -1,5 +1,5 @@
 """lumi terms (Insight.Terms, LUMI4100): what the glossary finds in a source and a .lang file and what it leaves alone,
-the nearest glossary, only changed lines, the reference list; and the platform's own texts, which have no word to avoid.
+the nearest glossary, one over lumi's, words not to check, only changed lines, the reference list; and the platform's own texts, which have no word to avoid.
 
 Prints TERMS OK, exit code 0, when every check passes."""
 
@@ -113,14 +113,90 @@ check(code == 1 and 'no reference list' in result['diagnostics'][0]['message'], 
 code, result = lumi('import', WORK / 'list.tbx')
 check(code == 0 and result['terms']['terms'] == 3, 'import', str(result))
 code, result = lumi('find', '채널')
-check(result['terms']['reference'] == [{'en': 'channel', 'ko': '채널', 'definition': 'A & b'}], 'find: the reference too', str(result))
+check(result['terms']['reference'] == [{'en': 'channel', 'ko': '채널', 'definition': 'A & b', 'kind': '', 'count': 2}],
+      'find: the reference too', str(result))
 write('data/lang/en/app.lang', 'Only.Here=The channel, delete\n')
 write('data/lang/ko/app.lang', 'Only.Here=통로, 지우기\n')
 code, result = lumi('check', WORK / 'data' / 'lang' / 'ko' / 'app.lang', '--reference')
 check(code == 0 and [d['code'] for d in result['diagnostics']] == ['LUMI4101'] and '채널' in result['diagnostics'][0]['message'],
       'reference: a word taken over there and not here, a hint', str(result['diagnostics']))
+KINDS = ENTRY.replace('</term></termGrp></ntig></langSet><langSet', '</term><termNote type="partOfSpeech">{2}</termNote></termGrp></ntig></langSet><langSet')
+write('kinds.tbx', '<?xml version="1.0"?><martif type="TBX"><text><body>' + ''.join(KINDS.format(*item) for item in
+      [('Marker', '마커', 'ProperNoun'), ('marker', '표식', 'Noun'), ('marker', '표시 도구', 'Noun'), ('marker', '표식', 'Noun'),
+       ('channel', '통로', 'Noun'), ('channel', '통로', 'Noun'), ('channel', '채널', 'Noun'), ('Teams', '팀즈', 'ProperNoun'),
+       ('panel', '패널', 'ProperNoun'), ('panel', '패널', 'Noun')]) + '</body></text></martif>')
+code, result = lumi('import', WORK / 'kinds.tbx')
+code, result = lumi('find', 'marker')
+check([(r['ko'], r['kind'], r['count']) for r in result['terms']['reference']] == [('표식', 'noun', 2), ('표시 도구', 'noun', 1), ('마커', 'name', 1)],
+      'import: the most used first, names last', str(result['terms']['reference']))
+code, result = lumi('find', 'panel')
+check([r['kind'] for r in result['terms']['reference']] == ['noun'], 'import: a name that is a word too', str(result['terms']['reference']))
+write('data/lang/en/app.lang', 'Only.Here=The channel, marker, teams\n')
+code, result = lumi('check', WORK / 'data' / 'lang' / 'ko' / 'app.lang', '--reference')
+check(code == 0 and not result['diagnostics'], 'reference: not a name, nor what the list itself writes less often', str(result['diagnostics']))
 code, result = lumi('import', WORK / 'New.pas')
 check(code == 1, 'import: not a list')
+
+# words not to check
+WORK_ALL = WORK
+WORK = WORK_ALL / 'ignore'
+write('Texts.pas', """unit Texts;
+interface
+resourcestring
+  SCover = '표지를 고르십시오';
+  SSign = '표지판';
+  SPlate = '인쇄 판을 만듭니다';
+  SOther = '새 판을 만듭니다';
+  SHere = '낱말'; // lumi:ignore LUMI4100 a quotation
+  // lumi:ignore LUMI4100
+  SBelow = '낱말';
+  SText = '// lumi:ignore LUMI4100 낱말';
+  SWrong = '낱말'; // lumi:ignore LUMI4012
+implementation
+end.
+""")
+write('terms.ko.json', json.dumps({'terms': [{'use': '마커', 'avoid': ['표지', '표지판']}, {'use': '버전', 'avoid': ['판']},
+                                             {'use': '단어', 'avoid': ['낱말']}]}, ensure_ascii=False))
+
+
+def lines(*arguments):
+    return sorted((d['line'], d['message'].split('"')[1]) for d in lumi('check', WORK, *arguments)[1]['diagnostics'])
+
+
+check(lines() == [(4, '표지'), (5, '표지판'), (6, '판'), (7, '판'), (11, '낱말'), (12, '낱말')], 'ignore: one line, and the line after', str(lines()))
+before = (WORK / 'terms.ko.json').read_text('utf-8')
+code, result = lumi('ignore', '표지')
+check(code == 0 and result['terms']['changed'] and lines() == [(5, '표지판'), (6, '판'), (7, '판'), (11, '낱말'), (12, '낱말')],
+      'ignore: a word with its particles, not a longer word', str(lines()))
+check((WORK / 'terms.ko.json').read_text('utf-8').endswith(before[1:]), 'ignore: the rest of the file as it was')
+lumi('ignore', '판', '--in=인쇄 판')
+lumi('ignore', '판', '--in=등사 판')
+check(lines() == [(5, '표지판'), (7, '판'), (11, '낱말'), (12, '낱말')], 'ignore: only inside a phrase', str(lines()))
+code, result = lumi('ignore')
+check([(w['word'], w['in']) for w in result['terms']['ignore']] == [('표지', []), ('판', ['인쇄 판', '등사 판'])], 'ignore: the list', str(result))
+lumi('ignore', '없는말')
+code, result = lumi('check', WORK, '--unused')
+check([d['message'].split('"')[1] for d in result['diagnostics'] if d['code'] == 'LUMI4102'] == ['없는말'], 'ignore: one that is not needed')
+check(not lumi('ignore', '표지')[1]['terms']['changed'], 'ignore: there already')
+for word in ('표지', '판', '없는말'):
+    lumi('ignore', word, '--remove')
+check(json.loads((WORK / 'terms.ko.json').read_text('utf-8')) == {'ignore': [], **json.loads(before)} and len(lines()) == 6, 'ignore: taken out again')
+write('terms.ko.json', json.dumps({'ignore': [{'word': '판', 'use': '패널'}], 'terms': [{'use': '버전', 'avoid': ['판']}]}, ensure_ascii=False))
+check((7, '판') in lines(), 'ignore: only one of the words to write for it')
+
+# over the platform's
+(WORK / 'terms.ko.json').unlink()
+(WORK_ALL / 'terms.ko.json').unlink()
+write('Texts.pas', "unit Texts;\ninterface\nresourcestring\n  SA = '낱말과 본보기';\n  SB = '손님';\n  SC = '탐침';\nimplementation\nend.\n")
+code, result = lumi('ignore', '탐침')
+check(json.loads((WORK / 'terms.ko.json').read_text('utf-8')) == {'extends': 'lumi', 'ignore': ['탐침']}, "extends: made over lumi's")
+check(lines() == [(4, '낱말'), (4, '본보기')], "extends: lumi's words", str(lines()))
+write('terms.ko.json', json.dumps({'extends': 'lumi', 'terms': [{'en': ['template'], 'use': '본보기'}, {'use': '거래처', 'avoid': ['손님']}]}, ensure_ascii=False))
+check(lines() == [(4, '낱말'), (5, '손님'), (6, '탐침')], "extends: the project's entry in place of lumi's", str(lines()))
+write('terms.ko.json', '{"extends": "other", "terms": []}')
+code, result = lumi('check', WORK)
+check(code != 0 and 'extends' in result['diagnostics'][0]['message'], 'extends: nothing else')
+WORK = WORK_ALL
 
 # the platform's own
 code, result = lumi('check', ROOT / 'source')

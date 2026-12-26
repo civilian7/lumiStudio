@@ -1656,6 +1656,34 @@ begin
     Told := Answer('translation.check', '{"language":"ko"}');
     Check('terms: the IDE''s Korean', not Told.Contains('"terms"'), Copy(Told, 1, 600));
 
+    { a marked word's quick fixes: this line, then the project }
+    var TermsFolder := TPath.Combine(ExtractFilePath(ExpandFileName(ParamStr(1))), 'terms-check');
+    ForceDirectories(TermsFolder);
+    var TermsFile := TPath.Combine(TermsFolder, 'Texts.pas');
+    var TermsGlossary := TPath.Combine(TermsFolder, 'terms.ko.json');
+    TFile.WriteAllText(TermsGlossary, '{"terms": [{"use": "단어", "avoid": ["낱말"]}]}', TEncoding.UTF8); // lumi:ignore LUMI4100
+    TFile.WriteAllText(TermsFile, string.Join(sLineBreak, ['unit Texts;', 'interface', 'resourcestring', '  SOne = ''낱말'';', // lumi:ignore LUMI4100
+      '  STwo = ''낱말을'';', 'implementation', 'end.', '']), TEncoding.UTF8); // lumi:ignore LUMI4100
+    var TermsEditor := Shell.OpenFile(TermsFile);
+    Shell.Diagnostics.QuickCheck(TermsEditor, TermsFile);
+    var TermsSeen := '';
+    for var Round := 1 to 2 do
+    begin
+      var TermsFixes := TermsEditor.LineMarkerFixes(2 + Round);
+      TermsSeen := TermsSeen + IntToStr(Length(TermsFixes)) + ',';
+      if Length(TermsFixes) = 3 then
+        Shell.Diagnostics.ApplyEditorFix(TermsEditor, TermsFixes[if Round = 1 then 2 else 0]);
+      Shell.Diagnostics.QuickCheck(TermsEditor, TermsFile);
+      TermsSeen := TermsSeen + IntToStr(Length(TermsEditor.LineMarkerFixes(2 + Round))) + ';';
+    end;
+    var TermsLine := TermsEditor.Lines[3];
+    var TermsKept := TFile.ReadAllText(TermsGlossary, TEncoding.UTF8);
+    TermsEditor.SaveToFile(TermsFile);
+    ExecuteCommand('file.close');
+    TDirectory.Delete(TermsFolder, True);
+    Check('terms: words not to check', (TermsSeen = '3,0;3,0;') and TermsLine.EndsWith('// lumi:ignore LUMI4100') and
+      TermsKept.Contains('"ignore"') and TermsKept.Contains('"단어"'), TermsSeen + ' ' + TermsLine + ' ' + TermsKept);
+
     { two items of one menu with one access key }
     Told := Answer('translation.setTexts', '{"language":"ja","texts":{"IdeMenus.SCmdEdit":"編集(&F)"}}');
     Check('language editor: an access key twice', Told.Contains('"accessKeyTwice"'), Told);

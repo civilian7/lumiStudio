@@ -342,6 +342,19 @@ begin
   ShowDiagnostics;
 end;
 
+{ AWord not checked any more: in the project of AFileName, or for this user }
+procedure IgnoreTerm(const AFileName, AWord: string; AInProject: Boolean);
+begin
+  if not AInProject then
+  begin
+    ChangeIgnored(PersonalGlossaryFile, AWord, '', False, False);
+    Exit;
+  end;
+  var Glossary := GlossaryOf(ExtractFileDir(AFileName));
+  if Assigned(Glossary) then
+    ChangeIgnored(Glossary.FileName, AWord, '', False, False);
+end;
+
 function TermDiagnostics(const AFileName, AText: string): TArray<TDiagnostic>;
 begin
   Result := nil;
@@ -355,8 +368,18 @@ begin
   end;
   if Glossary = nil then
     Exit;
+  var Personal: TGlossary := nil;
+  try
+    Personal := PersonalGlossary;
+  except
+    { not to be read: nothing of it }
+    on Exception do ;
+  end;
   for var Text in TermTexts(AFileName, AText) do
-    for var Finding in Glossary.Check(Text.Text, Text.English) do
+  begin
+    if Text.Ignored then
+      Continue;
+    for var Finding in Glossary.Check(Text.Text, Text.English, Personal) do
     begin
       var Diagnostic := Default(TDiagnostic);
       Diagnostic.FileName := AFileName;
@@ -367,6 +390,7 @@ begin
       Diagnostic.Code := 'terms';
       Result := Result + [Diagnostic];
     end;
+  end;
 end;
 
 procedure TIdeDiagnostics.QuickCheck(AEditor: TCodeEditor; const AFileName: string);
@@ -611,6 +635,26 @@ begin
       IdeFix(PlainCaption(SRes(@SCmdRefactorDeclareField)), 'field:' + Place)];
     Exit;
   end;
+  { a word to avoid: not checked in this project, by this user, here }
+  if ADiagnostic.Code = 'terms' then
+  begin
+    var Word := Copy(Message_, 2, Pos('": ', Message_) - 2);
+    if Word = '' then
+      Exit;
+    Result := [IdeFix(Format(SRes(@STermIgnoreProject), [Word]), 'terms.project:' + Word),
+      IdeFix(Format(SRes(@STermIgnoreUser), [Word]), 'terms.user:' + Word)];
+    { a comment after the line, or above one that has a comment; not inside a string of several lines }
+    if LineText.Contains(#39) and not LineText.Contains(#39#39#39) and not SameText(ExtractFileExt(ADiagnostic.FileName), '.lang') then
+    begin
+      var Mark := '// lumi:ignore LUMI4100';
+      if LineText.Contains('//') then
+        Result := Result + [TextFix(SRes(@STermIgnoreHere), ALine0, 1, 1,
+          StringOfChar(' ', Length(LineText) - Length(TrimLeft(LineText))) + Mark + sLineBreak)]
+      else
+        Result := Result + [TextFix(SRes(@STermIgnoreHere), ALine0, Length(LineText) + 1, Length(LineText) + 1, ' ' + Mark)];
+    end;
+    Exit;
+  end;
   { a class behind its interfaces: implement what they ask (and their properties); an interface: its classes }
   if ADiagnostic.Code = 'interface-gap' then
     Exit([IdeFix(SRes(@SFixImplementInterface), 'implement:' + IntToStr(ALine0)),
@@ -723,6 +767,15 @@ begin
       Spell.IgnoreWord(Word);
     FSpellMarks.Clear;
     ShowDiagnostics;
+  end
+  else if Id.StartsWith('terms.') then
+  begin
+    var FileName := '';
+    for var Index := 0 to Shell.Tabs.PageCount - 1 do
+      if (Shell.Tabs.Pages[Index].ControlCount > 0) and (Shell.Tabs.Pages[Index].Controls[0] = AEditor) then
+        FileName := Shell.Tabs.Pages[Index].Hint;
+    IgnoreTerm(FileName, Copy(Id, Pos(':', Id) + 1, MaxInt), Id.StartsWith('terms.project:'));
+    QuickCheck(AEditor, FileName);
   end
   else if Id.StartsWith('unuses:') then
     Shell.RemoveUsesUnits(AEditor, [Copy(Id, 8, MaxInt)])

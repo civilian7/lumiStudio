@@ -819,6 +819,9 @@ resourcestring
   SSpellUnknown = '사전에 없는 단어: %s';
   SSpellAdd = '사전에 추가';
   SSpellIgnore = '무시';
+  STermIgnoreProject = '이 프로젝트에서 "%s" 검사 안 함';
+  STermIgnoreUser = '모든 프로젝트에서 "%s" 검사 안 함';
+  STermIgnoreHere = '이 줄만 용어 검사 안 함';
   SSpellFound = '맞춤법 검사: %d개';
   SSpellUnavailable = '맞춤법 검사기를 쓸 수 없습니다: %s';
   SOptionsSpelling = '맞춤법 검사(&S)';
@@ -1239,7 +1242,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1203] of TResStringItem = (
+  IdeStringItems: array[0..1206] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -2071,6 +2074,9 @@ const
     (Res: @SSpellUnknown; Name: 'SSpellUnknown'),
     (Res: @SSpellAdd; Name: 'SSpellAdd'),
     (Res: @SSpellIgnore; Name: 'SSpellIgnore'),
+    (Res: @STermIgnoreProject; Name: 'STermIgnoreProject'),
+    (Res: @STermIgnoreUser; Name: 'STermIgnoreUser'),
+    (Res: @STermIgnoreHere; Name: 'STermIgnoreHere'),
     (Res: @SSpellFound; Name: 'SSpellFound'),
     (Res: @SSpellUnavailable; Name: 'SSpellUnavailable'),
     (Res: @SOptionsSpelling; Name: 'SOptionsSpelling'),

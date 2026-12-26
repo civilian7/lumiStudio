@@ -9,6 +9,11 @@ unit LumiTerms;
                                              sure). --changed: only on lines git has as changed (against HEAD).
                                              --reference: also where the reference list takes the English word over
                                              and the text does not (LUMI4101, a hint)
+                                             --unused: also the words of a glossary's "ignore" that kept nothing from
+                                             being found (LUMI4102, a hint)
+    lumi terms ignore [word] [--in=phrase] [--remove]
+                                             a word not to check in this project ("ignore" of its terms.ko.json, made
+                                             over lumi's when there is none); without a word: what is ignored
     lumi terms import <file.tbx>             a terminology list (Microsoft's TBX) as the reference list of this computer *)
 
 interface
@@ -30,9 +35,9 @@ type
   end;
 
 { the files' texts checked. AShipped: the glossary for files with none above them ('' none); AChangedOnly: lines git has
-  as changed; AReference (nil: none) }
+  as changed; AReference (nil: none). AGlossaries: the ones that judged }
 function CheckTerms(const AFiles: TArray<string>; const AFolder, AShipped: string; AChangedOnly: Boolean;
-  AReference: TTermReference; out ATexts: Integer): TArray<TTermHit>;
+  AReference: TTermReference; out ATexts: Integer; out AGlossaries: TArray<TGlossary>): TArray<TTermHit>;
 
 implementation
 
@@ -90,9 +95,10 @@ begin
 end;
 
 function CheckTerms(const AFiles: TArray<string>; const AFolder, AShipped: string; AChangedOnly: Boolean;
-  AReference: TTermReference; out ATexts: Integer): TArray<TTermHit>;
+  AReference: TTermReference; out ATexts: Integer; out AGlossaries: TArray<TGlossary>): TArray<TTermHit>;
 begin
   Result := nil;
+  AGlossaries := nil;
   ATexts := 0;
   var Changed: TDictionary<string, string> := nil;
   var Seen := TDictionary<string, string>.Create;
@@ -114,6 +120,11 @@ begin
       var Glossary := GlossaryOf(ExtractFileDir(Name));
       if (Glossary = nil) and (AShipped <> '') then
         Glossary := GlossaryIn(AShipped);
+      var IsKnown := Glossary = nil;
+      for var Judge in AGlossaries do
+        IsKnown := IsKnown or (Judge = Glossary);
+      if not IsKnown then
+        AGlossaries := AGlossaries + [Glossary];
       for var Text in TermTexts(Name, TFile.ReadAllText(Name, TEncoding.UTF8)) do
       begin
         if (Lines <> '|') and not Lines.Contains('|' + IntToStr(Text.Line) + '|') then
@@ -127,6 +138,8 @@ begin
             Continue;
         end;
         Inc(ATexts);
+        if Text.Ignored then
+          Continue;
 
         var Hit := Default(TTermHit);
         Hit.FileName := Name;
