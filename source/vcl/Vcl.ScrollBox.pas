@@ -143,7 +143,15 @@ type
     FContentMargin: Integer;
     FOnPaintContent: TScrollBoxPaintEvent;
     FUpdatingContent: Boolean;
+    { 마지막으로 잰 자식들의 오른쪽·아래 끝(오프셋 0 기준, 여백 없이)과 그 끝을 정한 자식.
+      주의: 자식 포인터는 <b>비교만</b> 한다 — 이미 해제됐을 수 있다. }
+    FExtent: TSize;
+    FRightmost: TObject;
+    FLowest: TObject;
 
+    procedure ApplyExtent;
+    function  CountsAsContent(AChild: Vcl.Base.Controls.TControl): Boolean;
+    function  FollowsChildren: Boolean;
     procedure DrawBackgroundImage;
     procedure SetContentMargin(AValue: Integer);
     function  GetBorderStyle: TBorderStyle;
@@ -154,7 +162,13 @@ type
   protected
     procedure AdjustClientRect(var ARect: TRect); override;
     procedure AlignControls(AControl: TControl; var ARect: TRect); override;
+    /// 정렬하지 않은 자식이 제 자리·크기를 바꾸면 내용 크기를 맞춘다(배치를 거치지 않는 길).
+    procedure ChildBoundsChanged(AChild: Vcl.Base.Controls.TControl); override;
+    procedure ChildRemoved(AChild: Vcl.Base.Controls.TControl); override;
     procedure DoAfterCreateWnd; override;
+    procedure Loaded; override;
+    /// <summary>자식을 모두 훑어 내용이 어디서 끝나는지 잰다. 자식 하나가 움직였다고 매번 부르지 않는다.</summary>
+    procedure MeasureContent; virtual;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Resize; override;
     /// 스크롤바 띠 배경 — 박스 배경색(clNone 이면 테마색)과 같게 칠한다.
@@ -191,9 +205,8 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
   public
     constructor Create(AOwner: TComponent); override;
-    /// <summary>자식 컨트롤의 경계로 스크롤 범위를 다시 계산한다. AlignControls 가
-    ///   자동으로 부르지만, 자식 좌표를 직접 만진 뒤 수동 재계산이 필요한 소비자
-    ///   (리포트 디자이너의 배율 변경 등)를 위해 공개한다.</summary>
+    /// <summary>자식 컨트롤의 경계로 스크롤 범위를 다시 계산한다. 자식을 배치·이동·추가·제거하거나
+    ///   감추고 보이면 스스로 불리므로 따로 부를 일은 거의 없다.</summary>
     procedure UpdateContentSize;
     destructor Destroy; override;
   public
@@ -674,7 +687,82 @@ begin
   UpdateContentSize;
 end;
 
+function TScrollBox.CountsAsContent(AChild: Vcl.Base.Controls.TControl): Boolean;
+begin
+  { 스트립은 콘텐츠가 아니다. 포함시키면 오른쪽/아래 끝에 붙어 있는 스트립이 콘텐츠 크기를 매번 키워 스크롤 범위가
+    계속 늘어난다. 감춘 자식도 자리를 차지하지 않는다(델파이와 같다 — 디자이너에서는 보이므로 센다). }
+  Result := not (AChild is TScrollStrip) and (AChild.Visible or (csDesigning in ComponentState));
+end;
+
+function TScrollBox.FollowsChildren: Boolean;
+begin
+  { 배치를 멈춘 동안(DisableAlign, Scrolled 가 자식을 옮기는 동안)은 EnableAlign 이 부르는 배치가 한 번에 잰다.
+    폼을 읽는 동안은 Loaded 가 잰다. }
+  Result := (ComponentState * [csLoading, csDestroying] = []) and not FUpdatingContent and not AlignDisabled and
+    HandleAllocated;
+end;
+
+procedure TScrollBox.ChildBoundsChanged(AChild: Vcl.Base.Controls.TControl);
+begin
+  inherited;
+
+  if not FollowsChildren or not CountsAsContent(AChild) then
+  begin
+    Exit;
+  end;
+
+  { 자식이 수백 개일 때 하나 움직일 때마다 모두 훑지 않는다: 끝을 정하던 자식이 물러났을 때만 다시 잰다. }
+  var LRight := Round(AChild.Left + AChild.Width) + FLastOffsetX;
+  var LBottom := Round(AChild.Top + AChild.Height) + FLastOffsetY;
+  if ((AChild = FRightmost) and (LRight < FExtent.cx)) or ((AChild = FLowest) and (LBottom < FExtent.cy)) then
+  begin
+    UpdateContentSize;
+    Exit;
+  end;
+
+  if (LRight <= FExtent.cx) and (LBottom <= FExtent.cy) then
+  begin
+    Exit;
+  end;
+
+  if LRight > FExtent.cx then
+  begin
+    FExtent.cx := LRight;
+    FRightmost := AChild;
+  end;
+
+  if LBottom > FExtent.cy then
+  begin
+    FExtent.cy := LBottom;
+    FLowest := AChild;
+  end;
+
+  FUpdatingContent := True;
+  try
+    ApplyExtent;
+  finally
+    FUpdatingContent := False;
+  end;
+end;
+
+procedure TScrollBox.ChildRemoved(AChild: Vcl.Base.Controls.TControl);
+begin
+  inherited;
+
+  if ((AChild = FRightmost) or (AChild = FLowest)) and FollowsChildren then
+  begin
+    UpdateContentSize;
+  end;
+end;
+
 procedure TScrollBox.DoAfterCreateWnd;
+begin
+  inherited;
+
+  UpdateContentSize;
+end;
+
+procedure TScrollBox.Loaded;
 begin
   inherited;
 
@@ -741,97 +829,96 @@ begin
   UpdateContentSize;
 end;
 
+procedure TScrollBox.MeasureContent;
+begin
+  FExtent := Default(TSize);
+  FRightmost := nil;
+  FLowest := nil;
+
+  for var I := 0 to ControlCount - 1 do
+  begin
+    var LCtrl: Vcl.Base.Controls.TControl := Controls[I];
+    if not CountsAsContent(LCtrl) then
+    begin
+      Continue;
+    end;
+
+    { 자식은 스크롤 오프셋만큼 이동돼 있으므로 오프셋 0 의 자리로 되돌려 잰다.
+      주의: 설계 계약: 자식의 자리는 델파이처럼 <b>지금 보이는 창 좌표</b>다 — 스크롤된 상태에서 자식을 (0, 0) 에 놓으면
+      내용의 맨 위가 아니라 지금 보이는 자리의 맨 위에 놓인다. 맨 위에 두려면 -ScrollTop 을 준다. }
+    var LRight := Round(LCtrl.Left + LCtrl.Width) + FLastOffsetX;
+    var LBottom := Round(LCtrl.Top + LCtrl.Height) + FLastOffsetY;
+
+    if LRight > FExtent.cx then
+    begin
+      FExtent.cx := LRight;
+      FRightmost := LCtrl;
+    end;
+
+    if LBottom > FExtent.cy then
+    begin
+      FExtent.cy := LBottom;
+      FLowest := LCtrl;
+    end;
+  end;
+end;
+
 procedure TScrollBox.UpdateContentSize;
-var
-  LContentW: Integer;
-  LContentH: Integer;
 begin
   if FUpdatingContent then
   begin
     Exit;
   end;
 
-  if not HandleAllocated then
+  if not HandleAllocated or (csDestroying in ComponentState) then
   begin
     Exit;
   end;
 
   FUpdatingContent := True;
   try
-    { 자식 컨트롤 bounding 계산 — 자식이 없으면 콘텐츠=클라이언트(스크롤 없음) }
-    LContentW := 0;
-    LContentH := 0;
-
-    if ControlCount > 0 then
-    begin
-      for var I := 0 to ControlCount - 1 do
-      begin
-        var LCtrl := Controls[I];
-        { 스트립은 콘텐츠가 아니다. 포함시키면 오른쪽/아래 끝에 붙어 있는 스트립이
-          콘텐츠 크기를 매번 키워 스크롤 범위가 계속 늘어난다. }
-        if LCtrl is TScrollStrip then
-        begin
-          Continue;
-        end;
-
-        var LRight := LCtrl.Left + LCtrl.Width;
-        var LBottom := LCtrl.Top + LCtrl.Height;
-
-        if LRight > LContentW then
-        begin
-          LContentW := LRight;
-        end;
-
-        if LBottom > LContentH then
-        begin
-          LContentH := LBottom;
-        end;
-      end;
-
-      { 자식은 스크롤 오프셋만큼 이동돼 있으므로 논리 콘텐츠 크기로 복원.
-        주의: 설계 계약: 자식은 오프셋 0 상태에서 추가/재배치해야 한다(Scrolled 델타 모델은
-        모든 자식이 동일 오프셋을 공유한다고 가정). 스크롤된 상태에서 자식을 새로 넣으면
-        그 자식만 오프셋이 안 걸려 형제와 어긋나고 여기서 콘텐츠 크기가 ScrollTop/Left 만큼
-        과대 계산된다 — 스크롤 중 자식을 추가하려면 먼저 오프셋을 0 으로 되돌린다. }
-      Inc(LContentW, ScrollLeft);
-      Inc(LContentH, ScrollTop);
-
-      { 주의: 자식 <b>바깥</b>으로 두를 여백. 콘텐츠 크기는 자식의 오른쪽·아래 끝에서 끝나므로,
-        끝까지 스크롤하면 자식이 창 가장자리에 딱 붙는다 — 종이처럼 둘레 여백이 있어야
-        하는 내용에서는 위·왼쪽에만 여백이 있고 아래·오른쪽에는 없는 모양이 된다. }
-      var LMargin := MulDiv(FContentMargin, CurrentPPI, 96);
-      Inc(LContentW, LMargin);
-      Inc(LContentH, LMargin);
-    end;
-
-    { 콘텐츠가 뷰포트보다 작으면 클라이언트 크기로 — 스크롤바 숨김 }
-    if LContentW < ClientWidth then
-    begin
-      LContentW := ClientWidth;
-    end;
-
-    if LContentH < ClientHeight then
-    begin
-      LContentH := ClientHeight;
-    end;
-
-    { 델파이 이름으로 정한 범위(VertScrollBar.Range)는 내용의 최소 크기다 }
-    if Assigned(FHorzScrollBar) and Assigned(FVertScrollBar) then
-    begin
-      LContentW := Max(LContentW, FHorzScrollBar.FMinRange);
-      LContentH := Max(LContentH, FVertScrollBar.FMinRange);
-    end;
-
-    SetContentSize(LContentW, LContentH);
-
-    { 콘텐츠 축소/리사이즈로 베이스가 스크롤 오프셋을 클램프했을 수 있다. Scrolled 를 호출해
-      자식 위치와 FLastOffsetX/Y 를 클램프된 오프셋에 재조정한다(다음 스크롤 시 델타 어긋나 자식이
-      튀는 것을 방지). 오프셋 변화가 없으면 Scrolled 는 즉시 Exit. }
+    { 뷰포트가 커지면 베이스가 오프셋만 말없이 당겨 놓았을 수 있다 — 자식을 그 자리로 먼저 옮기고 잰다. }
     Scrolled;
-    Invalidate;
+    MeasureContent;
+    ApplyExtent;
   finally
     FUpdatingContent := False;
   end;
+end;
+
+procedure TScrollBox.ApplyExtent;
+begin
+  var LContentW := FExtent.cx;
+  var LContentH := FExtent.cy;
+
+  { 주의: 자식 <b>바깥</b>으로 두를 여백. 콘텐츠 크기는 자식의 오른쪽·아래 끝에서 끝나므로,
+    끝까지 스크롤하면 자식이 창 가장자리에 딱 붙는다 — 종이처럼 둘레 여백이 있어야
+    하는 내용에서는 위·왼쪽에만 여백이 있고 아래·오른쪽에는 없는 모양이 된다. }
+  if Assigned(FRightmost) or Assigned(FLowest) then
+  begin
+    var LMargin := MulDiv(FContentMargin, CurrentPPI, 96);
+    Inc(LContentW, LMargin);
+    Inc(LContentH, LMargin);
+  end;
+
+  { 콘텐츠가 뷰포트보다 작으면 클라이언트 크기로 — 스크롤바 숨김 }
+  LContentW := Max(LContentW, ClientWidth);
+  LContentH := Max(LContentH, ClientHeight);
+
+  { 델파이 이름으로 정한 범위(VertScrollBar.Range)는 내용의 최소 크기다 }
+  if Assigned(FHorzScrollBar) and Assigned(FVertScrollBar) then
+  begin
+    LContentW := Max(LContentW, FHorzScrollBar.FMinRange);
+    LContentH := Max(LContentH, FVertScrollBar.FMinRange);
+  end;
+
+  SetContentSize(LContentW, LContentH);
+
+  { 콘텐츠 축소/리사이즈로 베이스가 스크롤 오프셋을 클램프했을 수 있다. Scrolled 를 호출해
+    자식 위치와 FLastOffsetX/Y 를 클램프된 오프셋에 재조정한다(다음 스크롤 시 델타 어긋나 자식이
+    튀는 것을 방지). 오프셋 변화가 없으면 Scrolled 는 즉시 Exit. }
+  Scrolled;
+  Invalidate;
 end;
 
 procedure TScrollBox.DrawBackgroundImage;

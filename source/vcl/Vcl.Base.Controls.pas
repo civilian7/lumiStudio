@@ -269,6 +269,9 @@ type
     { a child was moved or resized by hand (a designer drag): its container that lays them out by itself may take
       the new place as an order }
     procedure ChildBoundsChanged(AChild: TControl); virtual;
+    { a child was taken out (Parent changed, or freed): it is no longer among the children, and may be half destroyed -
+      only to be compared. Nothing by default. }
+    procedure ChildRemoved(AChild: TControl); virtual;
     { After the size changed (SetBounds or the parent's layout); UI thread. }
     procedure Resize; virtual;
     { SetBounds changed the place or the size: a form moves or sizes its window }
@@ -747,6 +750,7 @@ end;
 procedure TControl.SetParent(AValue: TControl);
 begin
   var Placed := False;
+  var Left_: TControl := nil;
   UILock;
   try
     if FParent = AValue then
@@ -805,6 +809,7 @@ begin
     begin
       FParent.FChildren.Remove(Self);
       FParent.Changed;
+      Left_ := FParent;
     end;
     FParent := AValue;
     if Assigned(FParent) then
@@ -815,6 +820,8 @@ begin
   finally
     UIUnlock;
   end;
+  if Assigned(Left_) then
+    Left_.ChildRemoved(Self);
   { first placed in a tree: the size it was given before (see SetBounds) }
   if Placed and ((FWidth > 0) or (FHeight > 0)) then
     SizeChanged;
@@ -907,6 +914,10 @@ begin
 end;
 
 procedure TControl.ChildBoundsChanged(AChild: TControl);
+begin
+end;
+
+procedure TControl.ChildRemoved(AChild: TControl);
 begin
 end;
 

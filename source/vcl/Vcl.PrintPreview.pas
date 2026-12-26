@@ -29,6 +29,7 @@ uses
   Winapi.Windows,   { HWND — 배치 인자에 쓰인다. 주의: Vcl.Graphics 보다 <b>먼저</b> 둔다:
                       나중에 적은 유닛이 이기므로, 뒤에 두면 Winapi 의 tagBITMAP 이
                       Vcl 의 TBitmap 을 가려 FPageBmp 가 통째로 깨진다. }
+  Winapi.Messages,  { WM_KEYDOWN — 글쇠를 창에서 받는다 }
   Winapi.D2D1,      { ID2D1Bitmap — 구운 페이지를 GPU 에 한 번만 올려 두고 다시 쓴다 }
   Vcl.WinControls,
   Vcl.Graphics,
@@ -211,6 +212,8 @@ type
     /// 주의: 코드로 막대를 옮기는 중인지 — 그때 온 OnChange 를 되먹임으로 처리하면 배율이
     /// 스스로 흔들린다(막대 → 배율 → 막대 → …).
     FZoomSyncing: Boolean;
+    /// 종이 끝에서 더 굴린 휠의 모아 둔 조각 — 한 칸이 차면 쪽을 넘긴다.
+    FTurnWheel: Integer;
     FPlacement: TPrintPreviewPlacement;
 
     procedure BuildPage;
@@ -231,6 +234,10 @@ type
     procedure DoNext;
     procedure SetPageNo(AValue: Integer);
     procedure DoPrev;
+    /// <summary>쪽을 바꾸고 그 쪽의 위(또는 아래) 끝을 보인다.</summary>
+    procedure ShowPage(APageNo: Integer; AAtEnd: Boolean = False);
+    /// <summary>다음(1)·이전(-1) 쪽으로 — 두 장 보기면 펼침면 단위. 넘길 쪽이 없으면 아무 일도 없다.</summary>
+    procedure TurnPage(AStep: Integer; AAtEnd: Boolean);
     procedure DoPrint;
     /// <summary>등록된 필터로 문서를 파일로 내보낸다.</summary>
     /// <remarks>
@@ -284,13 +291,26 @@ type
     /// <param name="ADelta">이동량(양수=아래/오른쪽).</param>
     /// <param name="AVertical">True 면 세로, False 면 가로.</param>
     procedure ScrollBy(ADelta: Integer; AVertical: Boolean);
-    procedure UpdatePageExtent;
+    /// <summary>
+    ///   종이 안에서 아래(양수)·위(음수)로 움직인다. 이미 그 끝이면 다음 쪽의 위·이전 쪽의 아래로 넘어간다.
+    /// </summary>
+    procedure ScrollOrTurn(ADelta: Integer);
+    /// <summary>스크롤 상자 위의 휠 — 상자가 스스로 굴리기 전에 창의 규칙(쪽 넘김·배율)을 따른다.</summary>
+    procedure ScrollWheel(ASender: TObject; AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint;
+      var AHandled: Boolean);
+    procedure TurnWheel(AShift: TShiftState; AWheelDelta: Integer);
+    /// <summary>글쇠 하나를 종이를 움직이는 데 썼으면 True.</summary>
+    function  PageKey(AKey: Word): Boolean;
+    /// <summary>종이의 크기와 자리를 배율에 맞춘다.</summary>
+    /// <param name="AAnchor">크기가 바뀔 때 제자리에 둘 곳 — 보이는 영역의 0(왼쪽 위) ~ 0.5(가운데) ~ 1.</param>
+    procedure UpdatePageExtent(AAnchor: Double = 0);
     procedure UpdateStatus;
+    procedure WMKeyDown(var AMessage: TWMKey); message WM_KEYDOWN;
   protected
     procedure CreateControls; override;
 
     /// <summary>
-    ///   휠 처리 — <b>스크롤</b>, <c>Shift</c>+휠은 좌우, <c>Ctrl</c>+휠은 확대/축소.
+    ///   휠 처리 — <b>스크롤</b>, <c>Shift</c>+휠은 좌우, <c>Ctrl</c>+휠은 확대/축소. 종이 끝에서 더 굴리면 쪽을 넘긴다.
     /// </summary>
     /// <param name="AShift">보조키 상태.</param>
     /// <param name="AWheelDelta">휠 델타(한 칸 120).</param>
@@ -438,6 +458,8 @@ implementation
 uses
   System.Math,
   Vcl.Dialogs,      { ofOverwritePrompt — TOpenOption 값은 여기 있다 }
+  Vcl.ScrollBarRenderer,   { BarThickness — 막대가 설 자리 }
+  Vcl.ScrollController,    { sbvBoth }
   Vcl.BitmapRaster,   { FillBitmap32 — GDI 없이 DIB 단색 채우기 }
   Vcl.PrintExport,    { 내보내기가 지나는 단 하나의 통로 }
   Vcl.TaskDialog,     { ShowWarningMessage }
@@ -474,6 +496,7 @@ const
   CExportDpi = 300;
   CLogicalPPI = 96;
   CWheelStep = 120;   { 휠 한 칸에 움직일 픽셀 }
+  CKeyStep = 40;      { 화살표 글쇠 한 번에 움직일 픽셀(96DPI 논리값) — 스크롤 컨트롤들과 같다 }
   { 배율을 아주 크게 올리면 화면 크기 그대로 굽는 것도 커진다(4K·200% 에서 A4 4배면
     5천만 화소). 여기서 자르고 모자란 만큼은 늘려서 보여 준다 — 확대는 뭉개질 뿐
     거칠어지지 않으므로 축소와 달리 눈에 거슬리지 않는다. }
@@ -1009,7 +1032,9 @@ begin
   FScroll.Align := alClient;
   FScroll.BorderStyle := bsNone;
   FScroll.Background.Color := clGrayText;   { 배경색은 Background 그룹이 갖는다 }
+  FScroll.ScrollBarVisible := sbvBoth;
   FScroll.OnResize := ScrollResize;
+  FScroll.OnMouseWheel := ScrollWheel;
   { 끝까지 스크롤해도 종이 둘레가 고르게 비도록 콘텐츠를 그만큼 넓힌다 — 이것이 없으면
     아래·오른쪽 끝에서 종이가 창에 딱 붙는다. }
   FScroll.ContentMargin := CPagePad;
@@ -1030,6 +1055,10 @@ begin
   FPageView.Parent := FScroll;
   FPageView.Border.Visible := True;
   FPageView.Border.Color := clGray;   { 흰 종이가 배경에 묻히지 않게 }
+
+  { 뜰 때 포커스는 종이에 둔다 — 도구 모음에 두면 ←·→ 가 종이가 아니라 단추 사이를 움직인다. }
+  FScroll.TabStop := True;
+  ActiveControl := FScroll;
 
   { 배율이 바뀔 때마다 굽지 않고 모아서 한 번만 굽는다(휠 확대·창 크기 조절). }
   FRasterTimer := TTimer.Create(Self);
@@ -1204,7 +1233,7 @@ begin
     Exit(1.0);
   end;
 
-  // 주의: ContentMargin 이 CPagePad 를 배율로 올려 두르므로 여기서도 같은 값으로 빼야 맞춤이 스크롤바를 부르지 않는다.
+  // 주의: ContentMargin 이 CPagePad 를 배율로 올려 두르므로 여기서도 같은 값으로 빼야 맞춤이 가로 스크롤바를 부르지 않는다.
   var LAvailW := FScroll.ClientWidth - Sc(CPagePad) * 2;
   var LAvailH := FScroll.ClientHeight - Sc(CPagePad) * 2;
 
@@ -1227,6 +1256,12 @@ begin
         end;
 
         Result := LAvailW / FDispW;
+
+        { 종이가 창보다 길면 세로 막대가 선다 — 그 자리를 빼야 막대가 종이의 오른쪽을 덮지 않는다. }
+        if FDispH * Result > LAvailH then
+        begin
+          Result := Max(1, LAvailW - TScrollBarRenderer.BarThickness(CurrentPPI)) / FDispW;
+        end;
       end;
   else
     Result := FZoom;
@@ -1235,17 +1270,61 @@ begin
   Result := Min(CZoomMax, Max(CZoomMin, Result));
 end;
 
-procedure TPrintPreviewForm.UpdatePageExtent;
+procedure TPrintPreviewForm.UpdatePageExtent(AAnchor: Double);
+
+  { 보이는 영역의 AView 에 있던 곳이 새 크기에서 어디인가(오프셋 0 의 자리). 종이 밖(둘레 여백)이면 가까운 변에서 잰
+    거리를 지킨다 — 비율로 옮기면 맨 위를 보던 창이 여백만큼 밀린다. }
+  function PlaceOf(AView, AOldStart, AOldSize, ANewStart, ANewSize: Double): Double;
+  begin
+    if AView <= AOldStart then
+    begin
+      Result := ANewStart - (AOldStart - AView);
+    end
+    else
+    if AView >= AOldStart + AOldSize then
+    begin
+      Result := ANewStart + ANewSize + (AView - AOldStart - AOldSize);
+    end
+    else
+    begin
+      Result := ANewStart + (AView - AOldStart) / AOldSize * ANewSize;
+    end;
+  end;
+
 begin
   var LZoom := EffectiveZoom;
   var LW := Max(1, Round(FDispW * LZoom));
   var LH := Max(1, Round(FDispH * LZoom));
 
-  { 종이를 스크롤 영역 가운데에 놓는다. 종이가 창보다 크면 여백 없이 왼쪽·위에 붙인다. }
-  var LX := Max(Sc(CPagePad), (FScroll.ClientWidth - LW) div 2);
-  var LY := Max(Sc(CPagePad), (FScroll.ClientHeight - LH) div 2);
+  { 종이를 보이는 영역(막대가 서면 그 자리를 뺀) 가운데에 놓는다. 종이가 창보다 크면 둘레 여백만 두고 왼쪽·위에 붙인다. }
+  var LPad := Sc(CPagePad);
+  var LBar := TScrollBarRenderer.BarThickness(CurrentPPI);
+  var LViewW := FScroll.ClientWidth;
+  var LViewH := FScroll.ClientHeight;
+  if LH + LPad * 2 > FScroll.ClientHeight then
+  begin
+    Dec(LViewW, LBar);
+  end;
+  if LW + LPad * 2 > FScroll.ClientWidth then
+  begin
+    Dec(LViewH, LBar);
+  end;
+  var LX := Max(LPad, (LViewW - LW) div 2);
+  var LY := Max(LPad, (LViewH - LH) div 2);
 
-  FPageView.SetBounds(LX, LY, LW, LH);
+  var LAnchorX := FScroll.ClientWidth * AAnchor;
+  var LAnchorY := FScroll.ClientHeight * AAnchor;
+  var LResized := (FPageView.Width <> LW) or (FPageView.Height <> LH);
+  var LScrollX := PlaceOf(LAnchorX, FPageView.Left, FPageView.Width, LX, LW) - LAnchorX;
+  var LScrollY := PlaceOf(LAnchorY, FPageView.Top, FPageView.Height, LY, LH) - LAnchorY;
+
+  { 자식의 자리는 스크롤된 창 좌표다 — 오프셋을 빼지 않으면 스크롤한 만큼 종이가 밀리고 범위가 그만큼 늘어난다. }
+  FPageView.SetBounds(LX - FScroll.ScrollLeft, LY - FScroll.ScrollTop, LW, LH);
+  if LResized then
+  begin
+    FScroll.ScrollLeft := Round(LScrollX);
+    FScroll.ScrollTop := Round(LScrollY);
+  end;
 end;
 
 procedure TPrintPreviewForm.ApplyPlacement;
@@ -1453,7 +1532,8 @@ begin
     FZoom := Min(CZoomMax, Max(CZoomMin, AZoom));
   end;
 
-  UpdatePageExtent;
+  { 보던 곳(가운데)을 그대로 두고 키우고 줄인다. }
+  UpdatePageExtent(0.5);
   UpdateStatus;
   FPageView.Invalidate;
   { 새 배율에 맞는 해상도로 다시 굽는다. 구워질 때까지는 직전 비트맵이 늘어난 채 보인다. }
@@ -1479,6 +1559,85 @@ begin
   end;
 end;
 
+procedure TPrintPreviewForm.ScrollOrTurn(ADelta: Integer);
+begin
+  if ADelta > 0 then
+  begin
+    if FScroll.ScrollTop < FScroll.MaxScrollTop then
+    begin
+      ScrollBy(ADelta, True);
+    end
+    else
+    begin
+      TurnPage(1, False);
+    end;
+  end
+  else
+  if FScroll.ScrollTop > 0 then
+  begin
+    ScrollBy(ADelta, True);
+  end
+  else
+  begin
+    TurnPage(-1, True);
+  end;
+end;
+
+function TPrintPreviewForm.PageKey(AKey: Word): Boolean;
+begin
+  Result := True;
+  { 한 화면을 넘길 때 앞 화면의 끝 줄이 조금 남아야 이어 읽는다. }
+  var LView := FScroll.ClientHeight * 9 div 10;
+
+  case AKey of
+    VK_NEXT: ScrollOrTurn(LView);
+    VK_PRIOR: ScrollOrTurn(-LView);
+    VK_DOWN: ScrollOrTurn(Sc(CKeyStep));
+    VK_UP: ScrollOrTurn(-Sc(CKeyStep));
+    VK_RIGHT: ScrollBy(Sc(CKeyStep), False);
+    VK_LEFT: ScrollBy(-Sc(CKeyStep), False);
+    VK_HOME: ShowPage(1);
+    VK_END: ShowPage(Max(1, FPageCount), True);
+  else
+    Result := False;
+  end;
+end;
+
+procedure TPrintPreviewForm.WMKeyDown(var AMessage: TWMKey);
+
+  function FocusIn(AControl: TControl): Boolean;
+  begin
+    var LFocused: Vcl.Base.Controls.TControl := FocusedControl;
+    while Assigned(LFocused) and (LFocused <> AControl) do
+    begin
+      LFocused := LFocused.Parent;
+    end;
+    Result := Assigned(LFocused) and Assigned(AControl);
+  end;
+
+begin
+  { 창에서 받는다 — 휠과 같은 까닭이다. 글쇠를 제가 쓰는 곳(배율 막대, 호스트가 얹은 패널의 찾기 칸·목록)과 도구 모음의
+    단추 사이 이동(←·→)은 포커스가 거기 있는 동안 그쪽 것이다. 단추를 누르면 포커스가 도구 모음에 남으므로 Home·End 까지
+    내주면 확대 단추를 누른 뒤에는 듣지 않는 글쇠가 된다. }
+  var LTheirs := FocusIn(FHostPanel) or FocusIn(FStatus) or
+    (FocusIn(FToolBar) and (AMessage.CharCode in [VK_LEFT, VK_RIGHT]));
+  if Assigned(FDoc) and Assigned(FPageView) and not LTheirs and not Assigned(ModalScope) and
+     (GetKeyState(VK_SHIFT) >= 0) and (GetKeyState(VK_MENU) >= 0) and PageKey(AMessage.CharCode) then
+  begin
+    AMessage.Result := 0;
+    Exit;
+  end;
+
+  inherited;
+end;
+
+procedure TPrintPreviewForm.ScrollWheel(ASender: TObject; AShift: TShiftState; AWheelDelta: Integer;
+  AMousePos: TPoint; var AHandled: Boolean);
+begin
+  TurnWheel(AShift, AWheelDelta);
+  AHandled := True;
+end;
+
 function TPrintPreviewForm.DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer;
   AMousePos: TPoint): Boolean;
 begin
@@ -1488,6 +1647,14 @@ begin
     Exit;
   end;
 
+  TurnWheel(AShift, AWheelDelta);
+
+  { 더 굴릴 곳이 없어도 소비한다 — 그러지 않으면 폼 뒤쪽으로 휠이 새어 나간다. }
+  Result := True;
+end;
+
+procedure TPrintPreviewForm.TurnWheel(AShift: TShiftState; AWheelDelta: Integer);
+begin
   { Ctrl+휠 = 확대/축소. 미리보기에서 가장 기대되는 조합이라 스크롤보다 먼저 본다. }
   if ssCtrl in AShift then
   begin
@@ -1500,7 +1667,7 @@ begin
       DoZoomOut;
     end;
 
-    Exit(True);
+    Exit;
   end;
 
   { 휠 한 칸(120) 당 CWheelStep 픽셀. 델타 부호를 뒤집는다 — 위로 굴리면 내용이 내려온다. }
@@ -1509,14 +1676,28 @@ begin
   if ssShift in AShift then
   begin
     ScrollBy(LAmount, False);
-  end
-  else
-  begin
-    ScrollBy(LAmount, True);
+    Exit;
   end;
 
-  { 더 굴릴 곳이 없어도 소비한다 — 그러지 않으면 폼 뒤쪽으로 휠이 새어 나간다. }
-  Result := True;
+  var LAtEnd := if AWheelDelta < 0 then FScroll.ScrollTop >= FScroll.MaxScrollTop else FScroll.ScrollTop <= 0;
+  if not LAtEnd then
+  begin
+    FTurnWheel := 0;
+    ScrollBy(LAmount, True);
+    Exit;
+  end;
+
+  { 종이 끝에서 더 굴렸다 — 잘게 오는 휠은 한 칸이 찰 때까지 모은다(조각마다 넘기면 여러 쪽이 지나간다). }
+  if (FTurnWheel < 0) <> (AWheelDelta < 0) then
+  begin
+    FTurnWheel := 0;
+  end;
+  Inc(FTurnWheel, AWheelDelta);
+  if Abs(FTurnWheel) >= WHEEL_DELTA then
+  begin
+    FTurnWheel := 0;
+    ScrollOrTurn(LAmount);
+  end;
 end;
 
 procedure TPrintPreviewForm.DoZoomIn;
@@ -1545,16 +1726,26 @@ begin
   SetZoomMode(pzFitWidth, 0);
 end;
 
+procedure TPrintPreviewForm.ShowPage(APageNo: Integer; AAtEnd: Boolean);
+begin
+  { 같은 쪽이면 다시 굽지 않고 끝으로만 간다. }
+  if APageNo <> FPageNo then
+  begin
+    FPageNo := APageNo;
+    BuildPage;
+  end;
+
+  FScroll.ScrollTop := if AAtEnd then FScroll.MaxScrollTop else 0;
+end;
+
 procedure TPrintPreviewForm.DoFirst;
 begin
-  FPageNo := 1;
-  BuildPage;
+  ShowPage(1);
 end;
 
 procedure TPrintPreviewForm.DoLast;
 begin
-  FPageNo := Max(1, FPageCount);
-  BuildPage;
+  ShowPage(Max(1, FPageCount));
 end;
 
 procedure TPrintPreviewForm.ReloadDoc;
@@ -1577,40 +1768,29 @@ begin
     Exit;
   end;
 
-  FPageNo := LNew;
-  BuildPage;
+  ShowPage(LNew);
+end;
+
+procedure TPrintPreviewForm.TurnPage(AStep: Integer; AAtEnd: Boolean);
+begin
+  { 주의: 두 장 보기는 펼침면(1·2 / 3·4) 단위로 넘긴다 — 한 쪽만 올리면 LeftPageNo 가 짝수를 홀수로 내려 같은 펼침면이
+    그대로 보이고, 상태줄 번호만 바뀌어 「다음」 을 두 번 눌러야 넘어갔다. }
+  var LPage := if FTwoPage then LeftPageNo + AStep * 2 else FPageNo + AStep;
+
+  if (LPage >= 1) and (LPage <= FPageCount) then
+  begin
+    ShowPage(LPage, AAtEnd);
+  end;
 end;
 
 procedure TPrintPreviewForm.DoNext;
 begin
-  { 주의: 두 장 보기는 펼침면(1·2 / 3·4) 단위로 넘긴다 — 한 쪽만 올리면 LeftPageNo 가 짝수를 홀수로 내려 같은 펼침면이
-    그대로 보이고, 상태줄 번호만 바뀌어 「다음」 을 두 번 눌러야 넘어갔다. }
-  var LNext := FPageNo + 1;
-  if FTwoPage then
-  begin
-    LNext := LeftPageNo + 2;
-  end;
-
-  if LNext <= FPageCount then
-  begin
-    FPageNo := LNext;
-    BuildPage;
-  end;
+  TurnPage(1, False);
 end;
 
 procedure TPrintPreviewForm.DoPrev;
 begin
-  var LPrev := FPageNo - 1;
-  if FTwoPage then
-  begin
-    LPrev := LeftPageNo - 2;
-  end;
-
-  if LPrev >= 1 then
-  begin
-    FPageNo := LPrev;
-    BuildPage;
-  end;
+  TurnPage(-1, False);
 end;
 
 procedure TPrintPreviewForm.DoPrint;
@@ -1815,8 +1995,14 @@ begin
     LD2D.Free;
   end;
 
-  FThumbView.SetBounds(0, 0, FThumbBmp.Width, FThumbBmp.Height);
+  FThumbView.SetBounds(-FThumbBox.ScrollLeft, -FThumbBox.ScrollTop, FThumbBmp.Width, FThumbBmp.Height);
   FThumbView.BitmapChanged;
+
+  { 지금 쪽이 띠에서 벗어나 있으면 보이는 데까지 옮긴다. }
+  if FPageNo <= LPages then
+  begin
+    FThumbBox.ScrollIntoView((FPageNo - 1) * LCellH, FPageNo * LCellH + LGap);
+  end;
 end;
 
 procedure TPrintPreviewForm.UpdateThumbs;
@@ -1859,8 +2045,7 @@ begin
     Exit;
   end;
 
-  FPageNo := LPage;
-  BuildPage;
+  ShowPage(LPage);
 end;
 
 procedure TPrintPreviewForm.DoCloseView;

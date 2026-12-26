@@ -357,6 +357,8 @@
     { VCL: no layout until the matching EnableAlign (nested), then one }
     procedure DisableAlign;
     procedure EnableAlign;
+    { VCL: between the two }
+    function AlignDisabled: Boolean;
     { VCL: a value at the control's scale - DIPs here, so the value itself }
     function ScaleValue(AValue: Integer): Integer; overload;
     function ScaleValue(AValue: Double): Double; overload;
@@ -577,6 +579,11 @@ end;
 procedure CONTROL_SURFACE_CLASS.DisableAlign;
 begin
   Inc(FAlignLevel);
+end;
+
+function CONTROL_SURFACE_CLASS.AlignDisabled: Boolean;
+begin
+  Result := FAlignLevel > 0;
 end;
 
 procedure CONTROL_SURFACE_CLASS.EnableAlign;
