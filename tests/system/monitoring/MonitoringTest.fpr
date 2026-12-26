@@ -1,0 +1,17 @@
+﻿program MonitoringTest;
+
+{ The system's information and monitors (rtlwinx): System.Monitoring, System.FolderMonitor, System.Services,
+  System.NetConnections, System.EventLog. The computer is not changed: folders under out\scratch, ports the test opens
+  itself, one record in the Application log; no service is started, stopped or configured. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  NetConnectionsTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

@@ -45,6 +45,7 @@ contains
   System.FileAssoc,
   System.ContextRegistry,
   System.Resilience,
-  System.SysInfo;
+  System.SysInfo,
+  System.NetConnections;
 
 end.
