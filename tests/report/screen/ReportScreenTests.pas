@@ -68,6 +68,7 @@ type
     FSender: TObject;
     FShown: TPrintPreviewForm;
     FPreviewed: Integer;
+    FPageShown: string;
     FShownDialog: string;
     FHost: TForm;
     FHostSteps: Integer;
@@ -818,6 +819,10 @@ begin
   FPreviewed := FShown.PageCount;
   if ShotFolder <> '' then
     FShown.SaveScreenshot(TPath.Combine(ShotFolder, 'preview.bmp'));
+  { between the buttons that turn the pages }
+  for var I := 1 to FShown.ToolBar.Items.Count - 2 do
+    if FShown.ToolBar.Items[I - 1].IconName = 'prev' then
+      FPageShown := FShown.ToolBar.Items[I].Caption;
   FShown.ModalResult := mrCancel;
 end;
 
@@ -835,6 +840,7 @@ begin
       end);
     FReport.Preview;
     Chk.AreEqual(1, FPreviewed, 'the window with its page');
+    Chk.AreEqual('1 / 1', FPageShown, 'the page and how many there are');
   finally
     RegisterPreviewExtender(nil);
     Timer.Free;

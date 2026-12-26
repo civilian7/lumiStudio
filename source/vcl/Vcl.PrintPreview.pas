@@ -173,6 +173,8 @@ type
     FZoomMode: TPreviewZoom;
 
     FToolBar: TToolBar;
+    /// <summary>이동 단추 사이의 쪽 번호(<c>1 / 12</c>).</summary>
+    FPageText: TToolText;
     FScroll: TScrollBox;
     /// <summary>왼쪽 축소판 띠를 담는 스크롤 상자. 기본으로 감춰져 있다.</summary>
     FThumbBox: TScrollBox;
@@ -864,14 +866,16 @@ begin
   FToolBar := TToolBar.Create(Self);
   FToolBar.Parent := Self;        { Parent 를 가장 먼저 }
   FToolBar.Align := alTop;
-  { 주의: 높이는 <b>아이콘 크기로</b> 정한다 — 세터가 높이를 따라 맞춘다(IconSize + 8).
-    Height 를 직접 박으면 아이콘은 그대로라 위아래 여백만 늘어난다.
-    주의: <b>16 이 기본이고 그것을 쓴다</b>. 아이콘의 선 굵기는
+  { 높이는 32, 단추는 28 — 기본(IconSize + 8 = 24)은 이 창에서 누르기에 좁다.
+    주의: 단추를 키우려고 <c>IconSize</c> 를 올리지 않는다. <b>16 이 기본이고 그것을 쓴다</b>. 아이콘의 선 굵기는
     24 격자 안의 값(<c>SVG_ICON_STROKE</c> = 1.25)이라 <b>그린 크기에 비례해 굵어진다</b> —
     24px 로 그리면 1.25px, 16px 면 0.83px 다. 이 창만 24 로 키우면 <b>같은 아이콘이
     여기서만 굵게</b> 보인다(리포트 미리보기도 16 을 쓴다).
     선만 얇게 하려고 전역 상수를 내리면 <b>제품 전체</b>의 툴바가 함께 얇아진다. }
   FToolBar.IconSize := 16;
+  FToolBar.Padding.Top := 2;
+  FToolBar.Padding.Bottom := 2;
+  FToolBar.Height := Sc(32);
 
   { 주의: <b>인쇄가 맨 앞이다.</b> 이 창에 온 이유가 그것이고, 페이지 넘기기·배율은 그
     전에 확인하는 수단이다. 목적을 수단 뒤에 두면 매번 눈으로 찾아야 한다. }
@@ -882,6 +886,8 @@ begin
 
   FToolBar.AddButton('first', DoFirst).Hint := SLangDef('print.preview.first', '첫 페이지');
   FToolBar.AddButton('prev', DoPrev).Hint := SLangDef('print.preview.prev', '이전 페이지');
+  FPageText := FToolBar.AddText('');
+  FPageText.Align := taCenter;
   FToolBar.AddButton('next', DoNext).Hint := SLangDef('print.preview.next', '다음 페이지');
   FToolBar.AddButton('last', DoLast).Hint := SLangDef('print.preview.last', '마지막 페이지');
 
@@ -1375,6 +1381,14 @@ begin
   begin
     LPagePanel.Caption := Format(SLangDef('print.preview.pageof', '%d / %d 페이지'),
       [FPageNo, Max(1, FPageCount)]);
+  end;
+
+  if Assigned(FPageText) then
+  begin
+    { 폭은 총 페이지의 자릿수로 정한다 — 글자 폭을 따르면 넘길 때마다 옆 단추가 움직인다. }
+    var LTotal := IntToStr(Max(1, FPageCount));
+    FPageText.Width := 32 + 16 * Length(LTotal);
+    FPageText.Caption := Format('%d / %s', [FPageNo, LTotal]);
   end;
 
   { 주의: 종이 판은 제가 몇 쪽을 보이는지 모른다 — 쪽이 바뀌는 길 넷이 전부 여기로 모이므로
