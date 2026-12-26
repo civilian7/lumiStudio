@@ -46,6 +46,8 @@ contains
   System.ContextRegistry,
   System.Resilience,
   System.SysInfo,
+  System.Monitoring,
+  System.FolderMonitor,
   System.NetConnections;
 
 end.

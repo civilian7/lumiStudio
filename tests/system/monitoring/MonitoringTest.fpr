@@ -9,6 +9,8 @@
 {$REGION 'uses'}
 uses
   LumiTests,
+  MonitoringTests,
+  FolderMonitorTests,
   NetConnectionsTests;
 {$ENDREGION}
 
