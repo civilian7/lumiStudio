@@ -12,7 +12,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils, System.Classes, System.Math, Vcl.WinForms, Vcl.WinControls, Vcl.PageControl, Vcl.Panel, Vcl.Buttons,
-  Vcl.ComboBox, Vcl.Bar, Vcl.Splitter, Vcl.Timers, Insight.Diagram, IdeModelView, IdeFlowView;
+  Vcl.ComboBox, Vcl.Bar, Vcl.Splitter, Vcl.Timers, Insight.Diagram, Insight.UnitGraph, IdeModelView, IdeFlowView;
 {$ENDREGION}
 
 type
@@ -465,22 +465,7 @@ begin
   for var FileName in Files do
     Outlines := Outlines + [Shell.CodeInsight.Outlines.Outline(FileName, Shell.UnitText(FileName))];
   if AUnits then
-  begin
-    var Names: TArray<string> := nil;
-    for var FileName in Files do
-      Names := Names + [ChangeFileExt(ExtractFileName(FileName), '')];
-    var UsesList: TArray<TArray<string>> := nil;
-    for var Outline in Outlines do
-    begin
-      var Own: TArray<string> := nil;
-      for var Used in Outline.UsedUnits do
-        for var Name in Names do
-          if SameText(Name, Used) then
-            Own := Own + [Name];
-      UsesList := UsesList + [Own];
-    end;
-    Exit(UnitGraphModel(Names, Files, UsesList));
-  end;
+    Exit(ProjectUnitsModel(BuildUnitGraph(Outlines, Files)));
   if (AScope = msUnit) and (AUnitFile <> '') then
     Exit(UnitDiagramModel(Shell.CodeInsight.Outlines.Outline(AUnitFile, Shell.UnitText(AUnitFile)), AUnitFile, Outlines,
       Files, MemberLimit));

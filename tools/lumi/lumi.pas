@@ -12,6 +12,7 @@
     lumi build [dir] [--json]    mode check, compile, form check
     lumi check [dir] [--json]    mode check and form check only
     lumi lint  [dir|file] [--json] code that compiles but is likely wrong (LUMI4001.., nothing is built)
+    lumi uses  [dir] [--why=Unit] [--check] [--dot] [--json] what the units use of each other, and in a circle
     lumi format [dir|file] [--check] [--json] the sources' white space (--check: only told, exit code 1)
     lumi run   [dir]             build, then start the application (a service project: lumiserver with its package)
     lumi client [dir|openapi.json] [--out=file] the unit that calls a service, from what its routes say
@@ -51,7 +52,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiStandIn, LumiAdapters, Migrate.Repairs, Migrate.Cases, Insight.Inspections, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiUnitGraph, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiStandIn, LumiAdapters, Migrate.Repairs, Migrate.Cases, Insight.Inspections, Insight.UnitGraph, Insight.Format;
 
 type
   TDiag = record
@@ -5594,6 +5595,8 @@ end;
 var
   { lumi manual's own part of the answer (--json): what was made, a result for each text of set }
   ManualOutput: TJsonObject;
+  { what lumi uses found (--json) }
+  UsesOutput: TJsonObject;
   ManualResults: TJsonArray;
 
 procedure Report(const ACommand: string; AOk: Boolean);
@@ -5615,6 +5618,8 @@ begin
         O.O['migrate'] := MigrateReport.Clone;
       if Assigned(ManualOutput) then
         O.O['manual'] := ManualOutput.Clone;
+      if Assigned(UsesOutput) then
+        O.O['uses'] := UsesOutput.Clone;
       if Assigned(ManualResults) then
         O.A['results'] := ManualResults.Clone;
       A := O.A['diagnostics'];
@@ -5933,6 +5938,79 @@ begin
     finally
       Files.Free;
     end;
+  end;
+end;
+
+{ ---- lumi uses: what the units use of each other (Insight.UnitGraph) ---- }
+
+{ lumi uses [project folder | folder] [--why=Unit] [--check] [--dot [--out=file]]: units that use each other in a circle
+  are warnings, errors with --check. ASilent: only what is printed is wanted (--dot) }
+function UsesCommand(const AWhy: string; AAsDot: Boolean; out ASilent: Boolean): Boolean;
+begin
+  Result := True;
+  ASilent := False;
+  if not DirectoryExists(ProjectDir) then
+    raise Exception.Create('no such folder: ' + ProjectDir);
+
+  var Files: TStringArray := nil;
+  if HasProjectFile(ExcludeTrailingPathDelimiter(ProjectDir)) then
+  begin
+    LoadProject;
+    { asked for by name: shown though the project hides its build's warnings }
+    ProjectHideWarnings := False;
+    Files := ProjectSources;
+  end
+  else
+  begin
+    var Found := autofree TStringList.Create;
+    FindSources(ProjectDir, True, Found);
+    Found.Sort;
+    Files := Found.ToStringArray;
+  end;
+  var Graph := UnitGraphOfFiles(Files);
+
+  if AWhy <> '' then
+  begin
+    var Steps := WhyUnit(Graph, AWhy, [LibDir, LibDir + 'rtl\', LibDir + 'base\']);
+    if Steps = nil then
+    begin
+      AddDiag(ProjectDir, 0, 0, 'error', 'LUMI0052', Format('nothing in the project leads to the unit %s', [AWhy]));
+      Exit(False);
+    end;
+    UsesOutput := TJsonObject.Create;
+    for var Step in Steps do
+    begin
+      UsesOutput.A['why'].Add(JsonObjectOf(['name', Step.Name, 'file', Step.FileName, 'line', Step.Line, 'implementation',
+        Step.InImplementation]));
+      if not JsonOut then
+        WriteLn(Step.Name + (if Step.Line > 0 then Format('  %s(%d)%s', [Step.FileName, Step.Line,
+          if Step.InImplementation then ' implementation' else '']) else ''));
+    end;
+    Exit;
+  end;
+
+  if AAsDot then
+  begin
+    if ClientFile <> '' then
+      WriteUtf8(ExpandFileName(ClientFile), UnitGraphDot(Graph))
+    else
+      Write(UnitGraphDot(Graph));
+    ASilent := True;
+    Exit;
+  end;
+
+  UsesOutput := UnitGraphJson(Graph);
+  if not JsonOut then
+    Write(UnitGraphText(Graph));
+  for var I := 0 to High(Graph.Groups) do
+  begin
+    var Cycle := Graph.ShortestCycle(I);
+    var Use: TUnitUse;
+    Graph.FindUse(Cycle[0], Cycle[1], Use);
+    var Size := Length(Graph.Groups[I]);
+    AddDiag(Graph.Units[Cycle[0]].FileName, Use.Line, Use.Column, if PackageCheck then 'error' else 'warning', 'LUMI0051',
+      'units use each other in a circle: ' + CycleText(Graph, Cycle) +
+      (if Size > Length(Cycle) then Format(' (%d units reach each other here)', [Size]) else ''));
   end;
 end;
 
@@ -8811,6 +8889,9 @@ var
   Ok: Boolean;
   { lumi rebuild: build, everything compiled again }
   Rebuild: Boolean;
+  { lumi uses --why=Unit, --dot }
+  UsesWhy: string;
+  UsesDot: Boolean;
   ToolOutput: string;
 
 { the IDE's Tools > Options > Environment Variables (its options.json): set here as the IDE sets them, so a build
@@ -8918,6 +8999,8 @@ begin
       MigrateCodePage := StrToIntDef(Copy(Arg, Length('--codepage=') + 1, MaxInt), 0)
     else if (Command = 'migrate') and Arg.StartsWith('--out=') then MigrateOut := Copy(Arg, Length('--out=') + 1, MaxInt)
     else if Arg = '--check' then PackageCheck := True
+    else if (Command = 'uses') and Arg.StartsWith('--why=') then UsesWhy := Copy(Arg, Length('--why=') + 1, MaxInt)
+    else if (Command = 'uses') and (Arg = '--dot') then UsesDot := True
     else if (Command = 'package') and (Arg = '--dist') then PackageDistOnly := True
     { a project file: its folder (Explorer and the IDE hand one over) }
     else if IsProjectFileName(Arg) and FileExists(Arg) then
@@ -9079,6 +9162,22 @@ begin
     { converted, and something is left to a person }
     if Ok and Todo then Halt(3) else if Ok then Halt(0) else Halt(1);
   end;
+  if Command = 'uses' then
+  begin
+    var Silent := False;
+    try
+      Ok := UsesCommand(UsesWhy, UsesDot, Silent);
+    except
+      on E: Exception do
+      begin
+        AddDiag(ProjectDir, 0, 0, 'error', 'LUMI0000', E.Message);
+        Ok := False;
+      end;
+    end;
+    if not Silent then
+      Report(Command, Ok and (ErrorCount = 0));
+    if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
+  end;
   if (Command = 'lint') or (Command = 'format') or (Command = 'ci') then
   begin
     try
@@ -9115,6 +9214,7 @@ begin
   begin
     WriteLn('usage: lumi lib | lumi build|rebuild|check|run|test [project dir] [--json] [--fix] [--format=msbuild|github|delphi] | ' +
       'lumi lint [project dir|dir|file] [--json] | lumi format [project dir|dir|file] [--check] [--json] | ' +
+      'lumi uses [project dir|dir] [--why=Unit] [--check] [--dot [--out=file]] [--json] | ' +
       'lumi tests [test project dir] [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file] | lumi ide commands|call ... | ' +
       'lumi form schema|check|fmt ... | lumi manual [facts|check|set|accept|rename|page] ... | lumi sqlmapper <folder> [out.xml] | ' +
       'lumi client [service project dir|openapi.json] [--out=file] | ' +

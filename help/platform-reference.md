@@ -24,6 +24,8 @@ bin\lumi lib places                 where each package is loaded (its image base
 bin\lumi build <project> [--json] [--fix]   mode check, compile, form check (--fix: apply uses fixes)
 bin\lumi check <project> [--json]   the same as build (diagnostics only)
 bin\lumi lint <project|folder|file> [--json]   code that compiles but is likely wrong (nothing is built)
+bin\lumi uses <project|folder> [--why=Unit] [--check] [--dot [--out=file]] [--json]
+                                   what the units use of each other, and which do so in a circle (Unit dependencies below)
 bin\lumi format <project|folder|file> [--check] [--json]   the sources' white space put in order
                                    (--check: nothing written, exit 1 when a source is not formatted)
 bin\lumi run   <project>            build and start the application (a service project: lumiserver with it)
@@ -682,6 +684,22 @@ of Tools > Options > Formatter; keep one in the project to have both do the same
 | `--check`: a source is not formatted (an error, at the first line that would change) | `LUMI0070` |
 | The formatter would have changed the code: the source is left as it is (a warning) | `LUMI0071` |
 | A source is not UTF-8: it is left as it is (an error) | `LUMI0072` |
+
+## Unit dependencies
+
+`lumi uses` lists the units of a project and what each uses of the others, from the sources alone (nothing is built;
+both branches of an `{$IFDEF}` in a uses clause count). A unit used only by the implementation is marked. The IDE
+shows the same in View > Unit Dependencies and in the units of View > Model View: an implementation's use is a dashed
+line, and what is in a circle is red.
+
+- `--why=Unit`: the shortest way from the program to the unit, step by step with the line that names the next one. It
+  goes on through the platform's compiled units, so it also tells why a platform unit is in the program.
+- `--dot`: the graph in Graphviz's language (`--out=file`: into a file).
+
+| Case | Diagnostic |
+|---|---|
+| Units use each other in a circle, straight or through others: the shortest one is told (a warning, an error with `--check`) | `LUMI0051` |
+| `--why`: nothing in the project leads to the unit (an error) | `LUMI0052` |
 
 ## Code inspections
 

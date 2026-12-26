@@ -246,7 +246,10 @@ begin
   begin
     var Changed := False;
     for var Edge in FModel.Edges do
-      if (Edge.Kind in [deInherits, deImplements, deUses]) or
+      { a use that closes a circle orders nothing: only an implementation's can }
+      if (Edge.InCycle and Edge.InImplementation) then
+        Continue
+      else if (Edge.Kind in [deInherits, deImplements, deUses]) or
         ((Edge.Kind = deAssociation) and FModel.Nodes[Edge.Target].Brief) then
         if Rank[Edge.Target] < Rank[Edge.From] + 1 then
         begin
@@ -549,8 +552,9 @@ begin
   begin
     var Edge := FModel.Edges[E];
     var Path := FPaths[E];
-    var Dashed := Edge.Kind = deImplements;
-    var Color := if (Edge.From = FSelected) or (Edge.Target = FSelected) then Accent else LineColor;
+    var Dashed := (Edge.Kind = deImplements) or Edge.InImplementation;
+    var Color := if (Edge.From = FSelected) or (Edge.Target = FSelected) then Accent else
+      if Edge.InCycle then Theme('status.danger') else LineColor;
     for var Step := 0 to High(Path) - 1 do
     begin
       var A := ToScreen(Path[Step]);
@@ -588,7 +592,8 @@ begin
       Continue;
     var Radius := Max(2, Round(Scaled(3) * FZoom));
     ACanvas.FillRoundRect(Area, Radius, if Node.Brief then Theme('bg.secondary') else Theme('bg.card'));
-    var Border := if Index = FSelected then Accent else if Index = FHot then Theme('border.strong') else Theme('border');
+    var Border := if Index = FSelected then Accent else if Node.InCycle then Theme('status.danger') else
+      if Index = FHot then Theme('border.strong') else Theme('border');
     if Node.Brief then
       ACanvas.DrawDashedRect(Area, Border, 4)
     else

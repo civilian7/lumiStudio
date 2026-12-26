@@ -181,7 +181,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils, System.Math, System.UITypes, System.Generics.Collections, Vcl.Base.Dialogs, Vcl.Timers, Vcl.Buttons, Vcl.Labels,
-  System.Lang, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, IdeShell, IdeStrings,
+  System.Lang, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, Insight.Outline, Insight.UnitGraph, IdeShell, IdeStrings,
   IdeMenus, LumiProjectFile, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView, IdeStatusLine;
 {$ENDREGION}
 
@@ -541,42 +541,27 @@ begin
   DependencyTree.RootNodes.Clear;
   if Shell.FFolder = '' then
     Exit;
-  { the project's units and what each uses of them }
-  var Units := TStringList.Create;
-  var Uses_ := TStringList.Create;
-  try
-    Units.CaseSensitive := False;
-    var Files := Shell.SearchFiles('*.pas;*.fpr;*.dpr', Shell.FFolder);
-    for var FileName in Files do
-      Units.Add(ChangeFileExt(ExtractFileName(FileName), ''));
-    for var FileName in Files do
+  { the project's units and what each uses of them; the mark: the two use each other in a circle, straight or through
+    others }
+  const CycleMark = '   ' + #$2194;
+  var Files := Shell.SearchFiles('*.pas;*.fpr;*.dpr', Shell.FFolder);
+  var Outlines: TArray<TOutline> := nil;
+  for var FileName in Files do
+    Outlines := Outlines + [Shell.CodeInsight.Outlines.Outline(FileName, Shell.UnitText(FileName))];
+  var Graph := BuildUnitGraph(Outlines, Files);
+  for var Item in Graph.Units do
+  begin
+    var Node := TTreeNode(DependencyTree.RootNodes.Add);
+    Node.Text := Item.Name + (if Item.Group >= 0 then CycleMark else '');
+    Node.Hint := Item.FileName;
+    for var Use in Item.Used do
     begin
-      var Outline := Shell.CodeInsight.Outlines.Outline(FileName, Shell.UnitText(FileName));
-      var Own := '';
-      for var Used in Outline.UsedUnits do
-        if Units.IndexOf(Used) >= 0 then
-          Own := Own + ',' + LowerCase(Used);
-      Uses_.Values[LowerCase(ChangeFileExt(ExtractFileName(FileName), ''))] := Own + ',';
+      if Use.Target < 0 then
+        Continue;
+      var Child := Node.AddChild(Graph.Units[Use.Target].Name + (if Use.InImplementation then ' (implementation)' else '') +
+        (if Use.InCycle then CycleMark else ''));
+      Child.Hint := Graph.Units[Use.Target].FileName;
     end;
-    for var FileName in Files do
-    begin
-      var Name := ChangeFileExt(ExtractFileName(FileName), '');
-      var Node := TTreeNode(DependencyTree.RootNodes.Add);
-      Node.Text := Name;
-      Node.Hint := FileName;
-      for var Used in Uses_.Values[LowerCase(Name)].Split([','], TStringSplitOptions.ExcludeEmpty) do
-      begin
-        { a cycle: the used one uses this one back }
-        var Back := Pos(',' + LowerCase(Name) + ',', Uses_.Values[Used]) > 0;
-        var Child := Node.AddChild(Units[Units.IndexOf(Used)] + (if Back then '   ' + #$2194 else ''));
-        for var Other in Files do
-          if SameText(ChangeFileExt(ExtractFileName(Other), ''), Used) then
-            Child.Hint := Other;
-      end;
-    end;
-  finally
-    Uses_.Free;
-    Units.Free;
   end;
 end;
 

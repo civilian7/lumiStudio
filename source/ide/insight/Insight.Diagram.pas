@@ -8,7 +8,7 @@ unit Insight.Diagram;
 interface
 
 uses
-  SysUtils, Classes, Insight.Outline;
+  SysUtils, Classes, Insight.Outline, Insight.UnitGraph;
 
 const
   { a type's members shown at most (a long class is cut, "..." the last line) }
@@ -39,6 +39,8 @@ type
     { where it is declared ('' and 0 for an ancestor that is not in the project) }
     FileName: string;
     Line: Integer;
+    { a unit that others use in a circle with it }
+    InCycle: Boolean;
   end;
 
   { deInherits: From is the ancestor, Target the descendant; deImplements: From the interface, Target the class;
@@ -49,6 +51,8 @@ type
     From, Target: Integer;
     Kind: TDiagramEdgeKind;
     Caption: string;
+    { a use: by the implementation, and part of a circle }
+    InImplementation, InCycle: Boolean;
   end;
 
   TDiagramModel = record
@@ -71,6 +75,8 @@ function UnitDiagramModel(AFocus: TOutline; const AFocusFile: string; const APro
 { the units (their names; AFileNames[i] the file) and what each uses among them: AUses[i] the names unit i uses }
 function UnitGraphModel(const AUnits: TArray<string>; const AFileNames: TArray<string>;
   const AUses: TArray<TArray<string>>): TDiagramModel;
+{ a project's units and what each uses of them: from where, and what is in a circle }
+function ProjectUnitsModel(const AGraph: TUnitGraph): TDiagramModel;
 
 { the same in Mermaid's words }
 function ClassDiagramSource(const AOutlines: TArray<TOutline>; AMemberLimit: Integer = DiagramMembers): string;
@@ -389,6 +395,32 @@ begin
         if Target >= 0 then
           AddEdge(Result, Index, Target, deUses, '');
       end;
+end;
+
+function ProjectUnitsModel(const AGraph: TUnitGraph): TDiagramModel;
+begin
+  Result := Default(TDiagramModel);
+  SetLength(Result.Nodes, Length(AGraph.Units));
+  for var I := 0 to High(AGraph.Units) do
+  begin
+    Result.Nodes[I].Name := AGraph.Units[I].Name;
+    Result.Nodes[I].Kind := dnUnit;
+    Result.Nodes[I].FileName := AGraph.Units[I].FileName;
+    Result.Nodes[I].Line := 1;
+    Result.Nodes[I].InCycle := AGraph.Units[I].Group >= 0;
+    for var Use in AGraph.Units[I].Used do
+    begin
+      if Use.Target < 0 then
+        Continue;
+      var Edge := Default(TDiagramEdge);
+      Edge.From := I;
+      Edge.Target := Use.Target;
+      Edge.Kind := deUses;
+      Edge.InImplementation := Use.InImplementation;
+      Edge.InCycle := Use.InCycle;
+      Result.Edges := Result.Edges + [Edge];
+    end;
+  end;
 end;
 
 function ModelSource(const AModel: TDiagramModel): string;
