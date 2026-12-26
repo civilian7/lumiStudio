@@ -17,7 +17,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.Generics.Collections, System.Generics.Defaults, System.Json, Insight.Lexer, LumiMigrate, LumiAdapters, Migrate.Sources;
+  System.SysUtils, System.RegularExpressions, System.Classes, System.Generics.Collections, System.Generics.Defaults, System.Json, Insight.Lexer, LumiMigrate, LumiAdapters, Migrate.Sources;
 {$ENDREGION}
 
 type
@@ -165,6 +165,9 @@ function DropModes(const AText: string): string;
   Free Pascal, and a library then takes what it has for that one, or for the oldest Delphi. On the first line: the lines
   keep their numbers }
 function AsDelphi(const AText: string): string;
+{ a file that units include, which knows Delphi up to one older than the one we say we are, and nothing for those after
+  it: within the file, we are the newest it knows. Without that it takes us for the oldest there is }
+function IncludeAsDelphi(const AText: string): string;
 { a text without AUnit in the uses of its implementation; the same text when there are conditions in them }
 function WithoutUse(const AText, AUnit: string): string;
 { the classes a text makes an object of: TName.Create }
@@ -250,6 +253,32 @@ begin
     if IsAsked then
       Exit('{$UNDEF FPC}{$DEFINE VER350}{$DEFINE CONDITIONALEXPRESSIONS}{$MACRO ON}{$DEFINE CompilerVersion:=35.0}{$DEFINE RTLVersion:=35.0} ' + AText);
   end;
+end;
+
+function IncludeAsDelphi(const AText: string): string;
+begin
+  Result := AText;
+  var Newest := 0;
+  for var Item in Tokenize(AText) do
+  begin
+    if Item.Kind <> tkDirective then
+      Continue;
+    var Text := LowerCase(Item.Text);
+    if not Text.Replace('(*$', '').Replace('{$', '').StartsWith('if') then
+      Continue;
+    { it has a way to tell a newer one }
+    if (Pos('compilerversion', Text) > 0) or (Pos('rtlversion', Text) > 0) then
+      Exit;
+    for var Found in TRegEx.Matches(Text, '\bver(\d{3})\b') do
+    begin
+      var Version := StrToInt(Found.Groups[1].Value);
+      if Version > Newest then
+        Newest := Version;
+    end;
+  end;
+  { before 2009 the texts were not Unicode: what such a file knows is not what we are like }
+  if (Newest >= 200) and (Newest < 350) then
+    Result := Format('{$IFDEF VER350}{$DEFINE VER%d}{$ENDIF} ', [Newest]) + AText.TrimRight + sLineBreak + Format('{$IFDEF VER350}{$UNDEF VER%d}{$ENDIF}', [Newest]) + sLineBreak;
 end;
 
 function WithoutUse(const AText, AUnit: string): string;

@@ -1107,6 +1107,29 @@ def left_out_checks():
         check(subprocess.run([next((WORK / 'left-out-out').rglob('LeftOut.exe'))], timeout=30).returncode == 9, 'left out on purpose: it runs')
 
 
+# a library whose include file knows Delphi up to one older than ours: what it has for the newest it knows, not for the
+# oldest; and lines that only an older Delphi, or Delphi's own type data, would take
+@side_by_side
+def older_checks():
+    vendor = source('older-lib', {
+        'VendorKnows.inc': '{$IFDEF VER130}{$DEFINE KNOWN}{$ENDIF}\n{$IFDEF VER230}\n{$DEFINE KNOWN}\n{$DEFINE NEWEST}\n{$ENDIF}\n',
+        'VendorOlder.pas': 'unit VendorOlder;\n{$I VendorKnows.inc}\ninterface\nuses SysUtils, TypInfo, Buttons;\ntype\n  TPair = class\n    FUp: TSpeedButton;\n  end;\n  TSpin = class\n    FPair: TPair;\n    procedure Even(Value: Boolean);\n  end;\n  TDays = set of (dyOne, dyTwo);\n  TVendorShape = class\n    procedure Put(A: Integer); virtual; abstract;\n  end;\n'
+                           '  TVendorDot = class(TVendorShape)\n    Total: Integer;\n    procedure Put(A: Integer); override;\n  end;\n'
+                           '{$IFNDEF KNOWN}\n  TOlder = class(TNowhere) end;\n{$ENDIF}\nfunction Known: Integer;\nimplementation\n'
+                           'procedure TSpin.Even(Value: Boolean);\nbegin\n  if Value then\n    FPair.FUp.Flat := Value;\n  FPair.FUp.Down := Value;\nend;\n'
+                           'procedure TVendorDot.Put(A: Integer);\nbegin\n  inherited;\n  Total := A;\nend;\n'
+                           'function BaseOf(Data: PTypeInfo): PTypeInfo;\nbegin\n  Result := GetTypeData(Data).CompType^;\nend;\n'
+                           'procedure Drop(var Obj);\nbegin\n  SysUtils.FreeAndNil(Obj);\nend;\n'
+                           'function Known: Integer;\nvar\n  Dot: TVendorDot;\nbegin\n  Dot := TVendorDot.Create;\n  Dot.Put(5);\n  Result := Dot.Total;\n  Drop(Dot);\n  if Dot = nil then\n    Result := Result + 10;\n'
+                           '  if BaseOf(TypeInfo(TDays)).Kind = tkEnumeration then\n    Result := Result + 20;\n{$IFDEF NEWEST}\n  Result := Result + 40;\n{$ENDIF}\n{$IFDEF VER230}\n  Result := 1;\n{$ENDIF}\nend;\nend.\n'})
+    code, result = lumi('migrate', source('older', {'Older.dpr': 'program Older; uses VendorOlder; begin Halt(Known); end.'}), f'--lib={vendor}', '--adapters', f'--out={WORK / "older-out"}')
+    check(result['migrate']['standIns'] == 0, 'a library that knows an older Delphi: the unit has its own code', result)
+    code, result = lumi('build', WORK / 'older-out')
+    check(code == 0, 'a library that knows an older Delphi: the project builds', result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'older-out').rglob('Older.exe'))], timeout=30).returncode == 75, 'a library that knows an older Delphi: the newest it knows, within its file only')
+
+
 # a text box with its label, and the dialog of the page: components with Delphi's names, in the project's own units
 @side_by_side
 def labeled_checks():

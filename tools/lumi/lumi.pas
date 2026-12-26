@@ -7089,7 +7089,7 @@ begin
     var Place := IncludeTrailingPathDelimiter(ATarget) + Relative;
     ForceDirectories(ExtractFilePath(Place));
     if SameText(ExtractFileExt(FileName), '.inc') then
-      WriteUtf8(Place, ReadSourceText(FileName, MigrateCodePage))
+      WriteUtf8(Place, IncludeAsDelphi(ReadSourceText(FileName, MigrateCodePage)))
     { a part of a unit under a unit's name; the units themselves are there }
     else if SameText(ExtractFileExt(FileName), '.pas') then
     begin
@@ -7470,7 +7470,7 @@ begin
         var FileName := ExpandFileName(Beside + AName);
         if not FileExists(FileName) and not Included.TryGetValue(LowerCase(ExtractFileName(AName)), FileName) then
           Exit('');
-        Result := ReadSourceText(FileName, MigrateCodePage);
+        Result := IncludeAsDelphi(ReadSourceText(FileName, MigrateCodePage));
       end);
     for var Name in UnitsUsedIn(Tokens) do
     begin
