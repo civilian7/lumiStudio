@@ -736,6 +736,20 @@ begin
     '''height'':10,' + Row(['', '[item]', '[qty]']) + '}]}'), Linked),
     '1'#9'3'#10'a'#9'1'#10'b'#9'2'#10'2'#9'0'#10'3'#9'4'#10'c'#9'4');
 
+  { a detail that no band prints, or one elsewhere: the total is of the row's own }
+  CheckText('a total of a detail without a band', TextOf(Paper(20, '{''type'':''data'',''table'':''orders'',''height'':10,' +
+    Row(['[no]', '[SUM(qty * price)]', '[COUNT(items)]', '[SUM(items.qty)]']) + '}'), Orders),
+    '1'#9'35'#9'2'#9'7'#10'2'#9'0'#9'0'#9'0'#10'3'#9'7'#9'1'#9'1');
+  CheckText('and one printed elsewhere', TextOf(Paper(20, '{''type'':''data'',''table'':''orders'',''height'':10,' +
+    Row(['[no]', '[SUM(qty * price)]']) + '},{''type'':''data'',''table'':''items'',''height'':10,' + Row(['[item]']) + '}'),
+    Orders), '1'#9'35'#10'2'#9'0'#10'3'#9'7'#10'볼트'#10'너트'#10'와셔');
+
+  { by the link of a table in the row; without the link all rows come, as ever }
+  CheckText('and by a link alone', TextOf(Paper(20, '{''type'':''data'',''table'':''heads'',''height'':10,''items'':[' +
+    '{''type'':''text'',''width'':30,''height'':5,''text'':''[no]:[SUM(qty)]:[COUNT(lines)]''},' +
+    '{''type'':''table'',''table'':''lines'',''link'':''head=no'',''left'':30,''width'':20,''height'':5,''columns'':[20],' +
+    '''rows'':[{''cells'':[''[item]'']}]}]}'), Linked), '1:3:2'#9'a'#10'b'#10'2:0:0'#10'3:4:1'#9'c');
+
   { from a dataset }
   var Table := TMemoryDataSet.Create(nil);
   var Rows := TReportData.Create;
@@ -1472,6 +1486,11 @@ begin
     Run(Paper(10, '{''type'':''data'',''table'':''g'',''height'':40,''items'':[' + Chart('''values'':[''a''],' +
       '''link'':''d=k''') + ']}'), Data).Free;
     CheckText('linked to the row it is in', ValuesOf, '1월 a:5;');
+    { two of them with links of their own: each has its rows }
+    Run(Paper(10, '{''type'':''data'',''table'':''g'',''height'':80,''items'':[' + Chart('''values'':[''a''],' +
+      '''link'':''d=k''') + ',{''type'':''chart'',''top'':40,''width'':80,''height'':40,''table'':''o'',''category'':''n'',' +
+      '''values'':[''q''],''link'':''p=k''}]}'), Data.TrimRight(['}']) + ',''o'':[{''p'':''나'',''n'':''x'',''q'':7}]}').Free;
+    CheckText('and a second one to its own', ValuesOf, 'x q:7;');
 
     { measured with its group, printed, and all once more for the count of the pages }
     DrawnCount := 0;

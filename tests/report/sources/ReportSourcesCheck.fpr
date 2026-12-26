@@ -626,6 +626,108 @@ begin
   end;
 end;
 
+{ masters and details: the queries say it once, and what stands in a master's row has its own rows }
+procedure CheckMasterDetail(const AFolder: string);
+const
+  Template = '{"report":1,"paper":"A4","connections":[{"name":"db","driver":"sqlite","database":"masters.db"}],"queries":[' +
+    '{"name":"buyers","connection":"db","sql":["select code, buyer from buyers order by code"]},' +
+    '{"name":"orders","connection":"db","sql":["select no, code from orders order by no"],"master":"buyers",' +
+    '"link":"code=code"},' +
+    '{"name":"items","connection":"db","sql":["select no, item, qty from items order by item"],"master":"orders",' +
+    '"link":"no=no"}],"bands":[{"type":"data","table":"buyers","height":6,"items":[' +
+    '{"type":"text","width":80,"height":5,"text":"{{buyer}} {{SUM(qty)}}"}],"bands":[' +
+    '{"type":"data","table":"orders","height":14,"items":[{"type":"text","width":30,"height":5,"text":"#{{orders.no}}"},' +
+    '{"type":"table","table":"items","left":40,"width":60,"height":14,"columns":[40,20],"rows":[' +
+    '{"cells":["{{item}}","{{qty}}"]},{"kind":"footer","cells":["sum","{{SUM(qty)}}"]}]}]}]}]}';
+
+  function Printed(ADocument: TReportDocument; AData: TReportData): string;
+  begin
+    var Engine := autofree TReportEngine.Create(ADocument, AData);
+    var Pages := autofree Engine.Run;
+    Result := Trim(Pages.ToText).Replace(#13, '').Replace(#10, '|').Replace(#9, ' ');
+  end;
+
+begin
+  var ShopFile := TPath.Combine(AFolder, 'masters.db');
+  if FileExists(ShopFile) then
+    DeleteFile(ShopFile);
+  begin
+    var Database := autofree TDatabase.Create(nil);
+    var Maker := autofree TQuery.Create(nil);
+    Database.Driver := dbSQLite;
+    Database.DatabaseName := ShopFile;
+    Database.Connected := True;
+    Maker.Database := Database;
+    for var Statement in ['create table buyers (code text, buyer text)', 'create table orders (no integer, code text)',
+      'create table items (no integer, item text, qty integer)',
+      'insert into buyers values (''a'', ''Kim''), (''b'', ''Lee''), (null, ''Nobody'')',
+      'insert into orders values (1, ''b''), (2, ''a''), (3, ''b''), (4, null)',
+      'insert into items values (1, ''bolt'', 5), (1, ''nut'', 7), (2, ''bolt'', 1), (3, ''pin'', 9), (9, ''lost'', 99)'] do
+    begin
+      Maker.SQL.Text := Statement;
+      Maker.ExecSQL;
+    end;
+  end;
+
+  var Document := autofree TReportDocument.Create;
+  var Issues := autofree TReportIssues.Create;
+  var Data := autofree TReportData.Create;
+  Document.LoadFromText(Template);
+  Document.BaseFolder := AFolder;
+  LoadReportSources(Document, Data, nil);
+  Document.Validate(Issues, Data);
+  CheckText('nothing wrong with it', Issues.ToText, '');
+  var Wanted := 'Nobody 0|Kim 1|#2|bolt 1|sum 1|Lee 21|#1|bolt 5|nut 7|sum 12|#3|pin 9|sum 9';
+  CheckText('each under its own', Printed(Document, Data), Wanted);
+  Check('a row without a value is under none', Data.FindTable('orders').RowsUnder(0) = nil);
+
+  { the band's own link goes before the query's }
+  Document.Bands[0].Bands[0].Link := 'no=3';
+  CheckText('a band with a link of its own', Printed(Document, Data).Substring(0, 23), 'Nobody 0|#3|pin 9|sum 9');
+  Document.Bands[0].Bands[0].Link := '';
+
+  { a master read again: nothing points to the one that is gone }
+  Data.RemoveTable('buyers');
+  Check('a detail stands alone without its master', Data.FindTable('orders').Parent = nil);
+  LoadReportSources(Document, Data, nil, ['buyers']);
+  CheckText('and is under it when it is back', Printed(Document, Data), Wanted);
+
+  { what is wrong is said }
+  Issues.Clear;
+  Document.FindQuery('buyers').Master := 'items';
+  Document.FindQuery('buyers').Link := 'code=no';
+  Document.Validate(Issues, Data);
+  CheckHas('a circle', Issues.ToText, 'queries[0].master');
+  Issues.Clear;
+  Document.FindQuery('buyers').Master := 'nobody';
+  Document.FindQuery('orders').Link := 'code=cod';
+  Document.FindQuery('items').Link := '';
+  Document.Validate(Issues, Data);
+  CheckHas('an unknown master', Issues.ToText, 'queries[0].master');
+  CheckHas('a column that is not there', Issues.ToText, 'buyers.cod');
+  CheckHas('a master without a link', Issues.ToText, 'queries[2].link');
+  var Said := '';
+  try
+    LoadReportSources(Document, Data, nil);
+  except
+    on Error: Exception do
+      Said := Error.Message;
+  end;
+  CheckHas('a wrong link does not print', Said, 'buyers.cod');
+
+  Issues.Clear;
+  for var Query in Document.Queries do
+    Query.Master := '';
+  Data.Clear;
+  Document.RelateTables(Data);
+  for var Query in Document.Queries do
+    Query.Link := '';
+  LoadReportSources(Document, Data, nil);
+  Document.Validate(Issues, Data);
+  Check('all rows under each row: a warning', not Issues.HasErrors and Issues.ToText.Contains('bands[0].bands[0].link'),
+    Issues.ToText);
+end;
+
 procedure Section(const ACaption: string; const ARun: TProc);
 begin
   WriteLn('-- ', ACaption);
@@ -645,6 +747,7 @@ begin
   Section('rows of json', CheckRowsOfJson);
   Section('database', procedure begin CheckDatabase(Folder); end);
   Section('before a query', procedure begin CheckBeforeQuery(Folder); end);
+  Section('master and detail', procedure begin CheckMasterDetail(Folder); end);
   Section('rest', CheckRest);
   Section('xml', procedure begin CheckXml(Folder); end);
 

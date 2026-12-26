@@ -291,7 +291,10 @@ type
     FExpressions: TObjectDictionary<string, TReportExpression>;
     FTemplates: TObjectDictionary<string, TReportTextTemplate>;
     FConditions: TObjectDictionary<string, TReportStyle>;
-    FLinks: TObjectDictionary<TReportBand, TObjectDictionary<string, TList<Integer>>>;
+    { related by RelateByLinks: for this run only }
+    FByLinks: TList<TReportTable>;
+    { the rows of a table by their link columns, by "table#1link" }
+    FLinks: TObjectDictionary<string, TObjectDictionary<string, TList<Integer>>>;
     FTotals: TDictionary<string, TTotalState>;
     FRoots: TObjectDictionary<TReportBand, TRowContext>;
     FContexts: TArray<TRowContext>;
@@ -339,12 +342,21 @@ type
     function RootContext(ABand: TReportBand): TRowContext;
     function MainContext: TRowContext;
     function SelectRows(AContext: TRowContext; const ALink, AFilter, ASort: string): TArray<Integer>;
-    function LinkedRows(ABand: TReportBand; ATable: TReportTable; const ALink: string): TArray<Integer>;
+    function LinkedRows(ATable: TReportTable; const ALink: string): TArray<Integer>;
     procedure SortRows(AContext: TRowContext; const ASort: string);
     procedure FindGroups(AContext: TRowContext);
     function GroupEnd(AContext: TRowContext; ALevel, AFirst, ALast: Integer): Integer;
     function FieldOf(AContext: TRowContext; const AName: string; out AValue: Variant): Boolean;
     function BandOfField(const AName: string): TReportBand;
+    { the rows of ATable under the row that is open: its own detail, or a detail's detail. False: not under any }
+    function RowsUnderOpen(ATable: TReportTable; out ARows: TArray<Integer>): Boolean;
+    { while the report runs: the tables that a link of the template alone puts under others, for the totals }
+    procedure RelateByLinks;
+    procedure RelateByLink(const ATable, ALink, AFilter: string; AHolder: TReportBand);
+    { the data is the application's: it gets it back as it was }
+    procedure ForgetLinks;
+    { a table under an open row that has the field; nil }
+    function DetailOfField(const AName: string): TReportTable;
     procedure Accumulate(AArgument: TReportNode; ATarget: TReportBand; AContext: TRowContext; AFirst, ALast: Integer;
       var ATotal: TTotalState);
     procedure FindRange(AContext: TRowContext; ATarget: TReportBand; const ARange: string; out AFirst, ALast: Integer);
@@ -873,7 +885,8 @@ begin
   FExpressions := TObjectDictionary<string, TReportExpression>.Create([doOwnsValues]);
   FTemplates := TObjectDictionary<string, TReportTextTemplate>.Create([doOwnsValues]);
   FConditions := TObjectDictionary<string, TReportStyle>.Create([doOwnsValues]);
-  FLinks := TObjectDictionary<TReportBand, TObjectDictionary<string, TList<Integer>>>.Create([doOwnsValues]);
+  FByLinks := TList<TReportTable>.Create;
+  FLinks := TObjectDictionary<string, TObjectDictionary<string, TList<Integer>>>.Create([doOwnsValues]);
   FTotals := TDictionary<string, TTotalState>.Create;
   FRoots := TObjectDictionary<TReportBand, TRowContext>.Create([doOwnsValues]);
   FRepeated := TDictionary<TReportItem, string>.Create;
@@ -899,6 +912,7 @@ begin
   FRoots.Free;
   FTotals.Free;
   FLinks.Free;
+  FByLinks.Free;
   FConditions.Free;
   FTemplates.Free;
   FExpressions.Free;
@@ -963,15 +977,16 @@ begin
     raise EReportEngine.CreateFmt(SRes(@SReportNoSuchTable), [ACaption]);
 end;
 
-function TReportEngine.LinkedRows(ABand: TReportBand; ATable: TReportTable; const ALink: string): TArray<Integer>;
+function TReportEngine.LinkedRows(ATable: TReportTable; const ALink: string): TArray<Integer>;
 begin
   var Pairs := ALink.Split([',']);
   var ByKey: TObjectDictionary<string, TList<Integer>>;
-  if not FLinks.TryGetValue(ABand, ByKey) then
+  var LinkKey := LowerCase(ATable.Caption + #1 + ALink);
+  if not FLinks.TryGetValue(LinkKey, ByKey) then
   begin
     { the rows by their link columns, once }
     ByKey := TObjectDictionary<string, TList<Integer>>.Create([doOwnsValues]);
-    FLinks.Add(ABand, ByKey);
+    FLinks.Add(LinkKey, ByKey);
     for var I := 0 to ATable.RowCount - 1 do
     begin
       var Key := '';
@@ -1008,14 +1023,16 @@ begin
     if Table.Parent = Open.Table then
       Above := Open;
 
-  if (Table.Parent <> nil) and (Above <> nil) then
+  { a link of the band's own goes before the one its query has }
+  if (Table.Parent <> nil) and (Above <> nil) and not (Table.IsRelated and (Trim(ALink) <> '')) and
+    not FByLinks.Contains(Table) then
   begin
     AContext.Rows := nil;
     if not Above.Blank and (Above.Current < Length(Above.Rows)) then
       AContext.Rows := Table.RowsUnder(Above.Rows[Above.Current]);
   end
   else if (ALink <> '') and (FContexts <> nil) then
-    AContext.Rows := LinkedRows(AContext.Band, Table, ALink)
+    AContext.Rows := LinkedRows(Table, ALink)
   else
   begin
     SetLength(AContext.Rows, Table.RowCount);
@@ -1332,6 +1349,112 @@ begin
   Result := Found;
 end;
 
+function TReportEngine.RowsUnderOpen(ATable: TReportTable; out ARows: TArray<Integer>): Boolean;
+begin
+  ARows := nil;
+  { from the innermost open row up: the way down from it to the table }
+  for var I := High(FContexts) downto 0 do
+  begin
+    var Way: TArray<TReportTable> := nil;
+    var Step := ATable;
+    while (Step <> nil) and (Step <> FContexts[I].Table) do
+    begin
+      Way := [Step] + Way;
+      Step := Step.Parent;
+    end;
+    if (Step = nil) or (Way = nil) then
+      Continue;
+
+    var Open := FContexts[I];
+    if Open.Blank or (Open.Current < 0) or (Open.Current >= Length(Open.Rows)) then
+      Exit(True);
+    var Rows: TArray<Integer> := [Open.Rows[Open.Current]];
+    for var Detail in Way do
+    begin
+      var Below := TList<Integer>.Create;
+      try
+        for var Row in Rows do
+          Below.AddRange(Detail.RowsUnder(Row));
+        Rows := Below.ToArray;
+      finally
+        Below.Free;
+      end;
+    end;
+    ARows := Rows;
+    Exit(True);
+  end;
+  Result := False;
+end;
+
+{ a filter shows other rows than the link brings: a total of those would not be what is on the paper }
+procedure TReportEngine.RelateByLink(const ATable, ALink, AFilter: string; AHolder: TReportBand);
+begin
+  while (AHolder <> nil) and (AHolder.Kind <> rbData) do
+    AHolder := AHolder.Parent;
+  if (AHolder = nil) or (Trim(ALink) = '') or (Trim(AFilter) <> '') then
+    Exit;
+  var Detail := FData.FindTable(ATable);
+  var Master := FData.FindTable(AHolder.Table);
+  if (Detail = nil) or (Master = nil) or (Detail.Parent <> nil) then
+    Exit;
+  { not under itself, by whatever way }
+  var Step := Master;
+  while Step <> nil do
+  begin
+    if Step = Detail then
+      Exit;
+    Step := Step.Parent;
+  end;
+  var Ignored: string;
+  if Detail.Relate(Master, ALink, Ignored) then
+    FByLinks.Add(Detail);
+end;
+
+procedure TReportEngine.RelateByLinks;
+begin
+  FDocument.VisitBands(
+    procedure(ABand: TReportBand)
+    begin
+      if ABand.Kind = rbData then
+        RelateByLink(ABand.Table, ABand.Link, ABand.Filter, ABand.Parent);
+      for var Item in ABand.Items do
+        if Item is TReportTableItem then
+          RelateByLink(TReportTableItem(Item).Table, TReportTableItem(Item).Link, TReportTableItem(Item).Filter, ABand)
+        else if Item is TReportChartItem then
+          RelateByLink(TReportChartItem(Item).Table, TReportChartItem(Item).Link, TReportChartItem(Item).Filter, ABand)
+        else if Item is TReportCrossTabItem then
+          RelateByLink(TReportCrossTabItem(Item).Table, TReportCrossTabItem(Item).Link, TReportCrossTabItem(Item).Filter, ABand);
+    end);
+end;
+
+procedure TReportEngine.ForgetLinks;
+begin
+  for var Table in FByLinks do
+    Table.Unrelate;
+  FByLinks.Clear;
+end;
+
+function TReportEngine.DetailOfField(const AName: string): TReportTable;
+begin
+  Result := nil;
+  if FContexts = nil then
+    Exit;
+  for var Table in FData.Tables do
+  begin
+    if Table.Parent = nil then
+      Continue;
+    var Probe := NewContext(nil, Table);
+    try
+      var Ignored: Variant;
+      var Rows: TArray<Integer>;
+      if FieldOf(Probe, AName, Ignored) and RowsUnderOpen(Table, Rows) then
+        Exit(Table);
+    finally
+      Probe.Free;
+    end;
+  end;
+end;
+
 { The rows of ATarget under the context's rows AFirst..ALast. FContexts ends with the context }
 procedure TReportEngine.Accumulate(AArgument: TReportNode; ATarget: TReportBand; AContext: TRowContext;
   AFirst, ALast: Integer; var ATotal: TTotalState);
@@ -1498,10 +1621,35 @@ begin
             AArgument := nil;
             Break;
           end;
+          { of a detail that no band prints: a table or a chart of the row has it }
+          Table := DetailOfField(NameText);
+          if Table <> nil then
+            Break;
           { a table no band prints }
           if Pos('.', NameText) > 0 then
             Table := FData.FindTable(Copy(NameText, 1, NameText.LastIndexOf('.')));
         end;
+
+      { printed by a band that stands elsewhere: here it is the open row's own detail that is meant }
+      var IsUnderOpen := Target = nil;
+      for var Open in FContexts do
+        IsUnderOpen := IsUnderOpen or (Open.Band <> nil) and IsInside(Target, Open.Band);
+      if not IsUnderOpen then
+      begin
+        var Ignored: TArray<Integer>;
+        var Detail: TReportTable := if AArgument = nil then FData.FindTable(Target.Table) else nil;
+        if (Detail <> nil) and not RowsUnderOpen(Detail, Ignored) then
+          Detail := nil;
+        if AArgument <> nil then
+          for var NameText in Names do
+            if Detail = nil then
+              Detail := DetailOfField(NameText);
+        if Detail <> nil then
+        begin
+          Table := Detail;
+          Target := nil;
+        end;
+      end;
     finally
       Names.Free;
     end;
@@ -1514,10 +1662,15 @@ begin
     var Loose := NewContext(nil, Table);
     var Before := FContexts;
     try
-      SetLength(Loose.Rows, Table.RowCount);
-      for var I := 0 to Table.RowCount - 1 do
-        Loose.Rows[I] := I;
-      FContexts := [Loose];
+      if RowsUnderOpen(Table, Loose.Rows) then
+        Push(Loose)
+      else
+      begin
+        SetLength(Loose.Rows, Table.RowCount);
+        for var I := 0 to Table.RowCount - 1 do
+          Loose.Rows[I] := I;
+        FContexts := [Loose];
+      end;
       Accumulate(AArgument, nil, Loose, 0, High(Loose.Rows), Total);
     finally
       FContexts := Before;
@@ -2612,7 +2765,7 @@ begin
   var Before := FContexts;
   try
     { the totals: -1 is the totals' own row or column }
-    SelectRows(Context, '', AItem.Filter, '');
+    SelectRows(Context, AItem.Link, AItem.Filter, '');
     Push(Context);
     for var I := 0 to High(Context.Rows) do
     begin
@@ -5062,6 +5215,7 @@ begin
     FTotalPages := 0;
     FTotalPagesUsed := False;
     FScriptTime := 0;
+    RelateByLinks;
     OpenScript;
     Walk;
 
@@ -5079,8 +5233,10 @@ begin
     for var Family in FPages.Fonts.Substituted do
       FPages.Warnings.Add(SRes(@SReportFontReplaced, [Family, ReportFallbackFamily]));
     Result := FPages;
+    ForgetLinks;
     SendLog;
   except
+    ForgetLinks;
     { what it wrote before it failed is what is asked for }
     SendLog;
     FreeAndNil(FPages);

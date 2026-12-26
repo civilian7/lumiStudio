@@ -262,6 +262,8 @@ type
     FRowsPath: string;
     FMaxRows: Integer;
     FOnBeforeQuery: string;
+    FMaster: string;
+    FLink: string;
     procedure SetSql(AValue: TStrings);
     procedure SetBody(AValue: TStrings);
   public
@@ -288,6 +290,11 @@ type
     { a function of the script, called before the query runs, with the parameters: what it sets is this query's alone;
       false leaves the query out, and its table is empty }
     property OnBeforeQuery: string read FOnBeforeQuery write FOnBeforeQuery;
+    { Master and detail: the query whose rows have these under them. A band, a table, a chart or a total inside a row of
+      the master's then has that row's own ones, without a Link of its own }
+    property Master: string read FMaster write FMaster;
+    { "OrderNo=No": this query's column = the master's; more with commas }
+    property Link: string read FLink write FLink;
   end;
 
   { what a control of the dialog is }
@@ -642,6 +649,7 @@ type
   TReportCrossTabItem = class(TReportItem)
   private
     FTable: string;
+    FLink: string;
     FRowFields: TStrings;
     FColumnFields: TStrings;
     FValue: string;
@@ -665,6 +673,8 @@ type
     class function TypeName: string; override;
   published
     property Table: string read FTable write FTable;
+    { as a data band's }
+    property Link: string read FLink write FLink;
     property Filter: string read FFilter write FFilter;
     { an expression a line }
     property RowFields: TStrings read FRowFields write SetRowFields;
@@ -1041,6 +1051,12 @@ type
     property Queries: TObjectList<TReportQuery> read FQueries;
     function FindConnection(const AConnection: string): TReportConnection;
     function FindQuery(const AQuery: string): TReportQuery;
+    { the tables of the queries that have a Master put under it, where both are there. ADesigning: one whose columns do not
+      fit is left on its own; else it raises }
+    procedure RelateTables(AData: TReportData; ADesigning: Boolean = False);
+    { the rows of ATable that a row of AMaster has under it are known without a link: nested, or of a query with that
+      Master. AData may be nil }
+    function IsDetailOf(const ATable, AMaster: string; AData: TReportData): Boolean;
     { "dialog" in the file }
     { the first dialog; there is always one, with or without controls }
     property Dialog: TReportDialog read GetDialog;
@@ -1192,6 +1208,11 @@ resourcestring
   SReportBadColor = '색이 아닙니다: %s';
   SReportBadCondition = '"조건 => 속성:값" 모양이 아닙니다: %s';
   SReportBadLink = '"열=위 행의 열" 모양이 아닙니다: %s';
+  SReportNoLink = '%s 의 행이 %s 의 행마다 모두 나옵니다. link 나 쿼리의 master 를 적으십시오';
+  SReportUnknownMaster = '모르는 쿼리입니다: %s';
+  SReportMasterCircle = 'master 가 돌아서 자기 자신으로 옵니다: %s';
+  SReportMasterNoLink = 'master 가 있으면 link 도 있어야 합니다';
+  SReportLinkColumn = '데이터에 없는 열입니다: %s';
   SReportMargins = '여백이 용지보다 큽니다';
   SReportTableEmpty = '표에 columns 와 rows 가 있어야 합니다';
   SReportTableCells = '열보다 셀이 많습니다';
@@ -3546,6 +3567,36 @@ begin
       Delete(Result, I, 1);
 end;
 
+procedure TReportDocument.RelateTables(AData: TReportData; ADesigning: Boolean);
+begin
+  for var Query in FQueries do
+  begin
+    var Detail := AData.FindTable(Query.Name);
+    if Detail = nil then
+      Continue;
+    Detail.Unrelate;
+    var Master := if Trim(Query.Master) = '' then nil else AData.FindTable(Trim(Query.Master));
+    if (Master = nil) or (Master = Detail) then
+      Continue;
+    var Problem: string;
+    if not Detail.Relate(Master, Query.Link, Problem) and not ADesigning then
+      raise EReportTemplate.Create(Query.Name + '.link: ' + SRes(@SReportLinkColumn, [Problem]));
+  end;
+end;
+
+function TReportDocument.IsDetailOf(const ATable, AMaster: string; AData: TReportData): Boolean;
+begin
+  if (Trim(ATable) = '') or (Trim(AMaster) = '') then
+    Exit(False);
+  var Query := FindQuery(ATable);
+  if (Query <> nil) and SameText(Trim(Query.Master), Trim(AMaster)) then
+    Exit(True);
+  if AData = nil then
+    Exit(ATable.StartsWith(AMaster + '.', True));
+  var Detail := AData.FindTable(ATable);
+  Result := (Detail <> nil) and (Detail.Parent <> nil) and (Detail.Parent = AData.FindTable(AMaster));
+end;
+
 procedure TReportDocument.CheckHandler(const AHandler, APlace: string; AIssues: TReportIssues);
 begin
   var Named := Trim(AHandler);
@@ -3711,12 +3762,23 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
       AIssues.Report(APlaceOf + '.style', SRes(@SReportUnknownStyle, [AStyleName]));
   end;
 
-  procedure CheckLink(const ALink, APlaceOf: string);
+  procedure CheckLink(const ALink, ATable, APlaceOf: string);
   begin
-    if ALink <> '' then
-      for var Pair in ALink.Split([',']) do
-        if Length(Pair.Split(['='])) <> 2 then
-          AIssues.Report(APlaceOf + '.link', SRes(@SReportBadLink, [Pair]));
+    if Trim(ALink) = '' then
+      Exit;
+    var Rows := if AData <> nil then AData.FindTable(ATable) else nil;
+    for var Pair in ALink.Split([',']) do
+    begin
+      var Sides := Pair.Split(['=']);
+      if Length(Sides) <> 2 then
+      begin
+        AIssues.Report(APlaceOf + '.link', SRes(@SReportBadLink, [Pair]));
+        Continue;
+      end;
+      if (Rows <> nil) and (Rows.Columns.Count > 0) and (Rows.ColumnOf(Trim(Sides[0])) < 0) then
+        AIssues.Report(APlaceOf + '.link', SRes(@SReportLinkColumn, [ATable + '.' + Trim(Sides[0])]));
+      CheckExpression(Trim(Sides[1]), APlaceOf + '.link');
+    end;
   end;
 
   procedure CheckChart(AChart: TReportChartItem; const APlaceOf: string);
@@ -3725,7 +3787,7 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
       AIssues.Report(APlaceOf + '.table', SRes(@SReportNoTable))
     else if (AData <> nil) and (AData.FindTable(AChart.Table) = nil) then
       AIssues.Report(APlaceOf + '.table', SRes(@SReportUnknownTable, [AChart.Table]));
-    CheckLink(AChart.Link, APlaceOf);
+    CheckLink(AChart.Link, AChart.Table, APlaceOf);
     CheckExpression(AChart.Filter, APlaceOf + '.filter');
     CheckExpression(AChart.Category, APlaceOf + '.category');
     CheckExpression(AChart.SeriesBy, APlaceOf + '.seriesBy');
@@ -3770,7 +3832,7 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
     if (ATable.Table <> '') and (AData <> nil) and (AData.FindTable(ATable.Table) = nil) then
       AIssues.Report(APlaceOf + '.table', SRes(@SReportUnknownTable, [ATable.Table]));
     CheckExpression(ATable.Filter, APlaceOf + '.filter');
-    CheckLink(ATable.Link, APlaceOf);
+    CheckLink(ATable.Link, ATable.Table, APlaceOf);
     CheckColor(ATable.AlternateFill, APlaceOf + '.alternateFill');
 
     for var I := 0 to ATable.Rows.Count - 1 do
@@ -3829,7 +3891,21 @@ begin
       if not Found then
         AIssues.Report(Place + '.group', SRes(@SReportNoGroup));
     end;
-    CheckLink(Band.Link, Place);
+    CheckLink(Band.Link, Band.Table, Place);
+    { every row under every row: hardly ever what is wanted. Without the data only a query is known not to be nested }
+    if (Band.Kind = rbData) and Inside and ((FindQuery(Band.Table) <> nil) or
+      (AData <> nil) and (AData.FindTable(Band.Table) <> nil)) and (Trim(Band.Link) = '') and (Trim(Band.Filter) = '') then
+    begin
+      var IsTied := False;
+      var Above := Band.Parent;
+      while Above <> nil do
+      begin
+        IsTied := IsTied or IsDetailOf(Band.Table, Above.Table, AData);
+        Above := Above.Parent;
+      end;
+      if not IsTied then
+        AIssues.Report(Place + '.link', SRes(@SReportNoLink, [Band.Table, Band.Parent.Table]), True);
+    end;
 
     CheckExpression(Band.Expression, Place + '.expression');
     CheckExpression(Band.VisibleIf, Place + '.visibleIf');
@@ -3893,6 +3969,7 @@ begin
         CheckExpression(CrossTab.Value, ItemPlace + '.value');
         CheckHandler(CrossTab.OnCellPrint, ItemPlace + '.onCellPrint', AIssues);
         CheckExpression(CrossTab.Filter, ItemPlace + '.filter');
+        CheckLink(CrossTab.Link, CrossTab.Table, ItemPlace);
       end
       else if Item is TReportTableItem then
         CheckTable(TReportTableItem(Item), ItemPlace)
@@ -4031,6 +4108,40 @@ begin
       for var Wanted in Query.SqlParameters do
         if FindParameter(Wanted) = nil then
           AIssues.Report(QueryPlace + '.sql', SRes(@SReportUnknownParameter, [Wanted]));
+
+    if Trim(Query.Master) = '' then
+      Continue;
+    if FindQuery(Query.Master) = nil then
+      AIssues.Report(QueryPlace + '.master', SRes(@SReportUnknownMaster, [Query.Master]))
+    else
+    begin
+      var Above := FindQuery(Query.Master);
+      var Steps := 0;
+      while (Above <> nil) and (Above <> Query) and (Steps < FQueries.Count) do
+      begin
+        Above := FindQuery(Above.Master);
+        Inc(Steps);
+      end;
+      if Above = Query then
+        AIssues.Report(QueryPlace + '.master', SRes(@SReportMasterCircle, [Query.Name]));
+    end;
+    if Trim(Query.Link) = '' then
+      AIssues.Report(QueryPlace + '.link', SRes(@SReportMasterNoLink))
+    else
+      for var Pair in Query.Link.Split([',']) do
+      begin
+        var Sides := Pair.Split(['=']);
+        if (Length(Sides) <> 2) or (Trim(Sides[0]) = '') or (Trim(Sides[1]) = '') then
+          AIssues.Report(QueryPlace + '.link', SRes(@SReportBadLink, [Pair]))
+        else
+          for var J := 0 to 1 do
+          begin
+            var Side := if J = 0 then Query.Name else Query.Master;
+            var Rows := if AData <> nil then AData.FindTable(Side) else nil;
+            if (Rows <> nil) and (Rows.Columns.Count > 0) and (Rows.ColumnOf(Trim(Sides[J])) < 0) then
+              AIssues.Report(QueryPlace + '.link', SRes(@SReportLinkColumn, [Side + '.' + Trim(Sides[J])]));
+          end;
+      end;
   end;
 
   { the dialogs: a parameter is asked once, whichever dialog asks it }
@@ -4256,7 +4367,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingModelResStrings: array[0..39] of TResStringItem;
+  ReportingModelResStrings: array[0..44] of TResStringItem;
 
 initialization
   ReportingModelResStrings[0].Res := @SReportUnknownProperty; ReportingModelResStrings[0].Name := 'SReportUnknownProperty';
@@ -4299,6 +4410,11 @@ initialization
   ReportingModelResStrings[37].Res := @SReportNoSignatureCode; ReportingModelResStrings[37].Name := 'SReportNoSignatureCode';
   ReportingModelResStrings[38].Res := @SReportUnknownHandler; ReportingModelResStrings[38].Name := 'SReportUnknownHandler';
   ReportingModelResStrings[39].Res := @SReportScriptNotChecked; ReportingModelResStrings[39].Name := 'SReportScriptNotChecked';
+  ReportingModelResStrings[40].Res := @SReportNoLink; ReportingModelResStrings[40].Name := 'SReportNoLink';
+  ReportingModelResStrings[41].Res := @SReportUnknownMaster; ReportingModelResStrings[41].Name := 'SReportUnknownMaster';
+  ReportingModelResStrings[42].Res := @SReportMasterCircle; ReportingModelResStrings[42].Name := 'SReportMasterCircle';
+  ReportingModelResStrings[43].Res := @SReportMasterNoLink; ReportingModelResStrings[43].Name := 'SReportMasterNoLink';
+  ReportingModelResStrings[44].Res := @SReportLinkColumn; ReportingModelResStrings[44].Name := 'SReportLinkColumn';
   RegisterLangStrings('Reporting.Model', ReportingModelResStrings);
 
 finalization

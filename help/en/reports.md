@@ -76,6 +76,26 @@ A template (`.lumireport`) is made and changed in lumiReport, the designer, whic
 
 Headers, footers, groups and detail `data` bands go into a `data` band's `bands`. A detail band is joined to the row above it by `link` (`"OrderNo=No"`).
 
+### Master and detail
+
+To print orders under each customer and items under each order, the rows below have to be tied to the row above. There are three ways, and with any of them a row above has only its own rows under it.
+
+- JSON that is nested already (`items` inside `orders`) needs nothing.
+- A query of the data module has `master` and `link`. Written once, every detail band, table, chart and cross table of that query follows it.
+- Data from the application is tied by the `link` of the band or the item. If the query has a `link` too, the band's or item's own goes first.
+
+```text
+"queries": [
+  {"name": "orders", "connection": "db", "sql": ["select no, buyer from orders"]},
+  {"name": "items", "connection": "db", "sql": ["select order_no, item, qty, price from items"],
+   "master": "orders", "link": "order_no=no"}]
+```
+
+- `link` is `column below=column above`; separate several with commas. A row without a value there is under none.
+- In a row above, `SUM(qty * price)` and `COUNT(items)` total that row's own rows, also when a table or a chart prints them rather than a band. A table that is tied only by its `link` and has a `filter` cannot be totalled this way.
+- A detail query is not run again for each row: it is read once and divided. If the master has a condition, it is faster to give the detail's SQL the same one.
+- A detail band with no `link`, no `filter` and no relation prints every row under each row above. `Validate` warns about it.
+
 - For a new page with each customer or employee, turn on `newPage` of a `groupHeader`. `newPage` of a `data` band goes to a new page once, before its rows begin.
 - Where a table or a text grows with its data, the items below it in the band move down by as much. Lay them out for its height before it grows.
 

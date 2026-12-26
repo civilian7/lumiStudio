@@ -523,6 +523,7 @@ begin
       FParameters := Given;
     end;
   end;
+  FDocument.RelateTables(AData);
 end;
 {$ENDREGION}
 

@@ -26,6 +26,7 @@ type
     FParent: TReportTable;
     FParentRows: TList<Integer>;
     FChildRows: TObjectDictionary<Integer, TList<Integer>>;
+    FIsRelated: Boolean;
     function GetRowCount: Integer;
     function GetValue(ARow, AColumn: Integer): Variant;
   public
@@ -41,6 +42,14 @@ type
     procedure ReadDataSet(ADataSet: TDataSet; AMaxRows: Integer = 0);
     { the rows under a row of Parent }
     function RowsUnder(AParentRow: Integer): TArray<Integer>;
+    { Each row goes under the row of AMaster that its columns point to: ALink "OrderNo=No", this table's column = the
+      master's, more with commas. A row without a value there is under none. False: AProblem has the column that is
+      not there. Afterwards the table is as one that came inside its master's rows (JSON) }
+    function Relate(AMaster: TReportTable; const ALink: string; out AProblem: string): Boolean;
+    { on its own again }
+    procedure Unrelate;
+    { its Parent was given by Relate }
+    property IsRelated: Boolean read FIsRelated;
     { "orders", "orders.items" }
     property Caption: string read FCaption;
     property Columns: TStringList read FColumns;
@@ -68,6 +77,8 @@ type
     { an object: its arrays are tables, its other values are names; an array: the table "data" }
     procedure AddJson(const AText: string); overload;
     procedure AddJson(AObject: TJsonObject); overload;
+    { with the tables inside it; those related to it stand on their own from then on }
+    procedure RemoveTable(const ACaption: string);
     { by the whole name or by its last part ("items" for "orders.items"); nil }
     function FindTable(const ACaption: string): TReportTable;
     property Tables: TObjectList<TReportTable> read FTables;
@@ -88,7 +99,8 @@ implementation
 uses
   System.Lang,
   System.Variants,
-  System.NetEncoding;
+  System.NetEncoding,
+  Reporting.Expressions;
 {$ENDREGION}
 
 resourcestring
@@ -266,6 +278,94 @@ begin
   Result := if FChildRows.TryGetValue(AParentRow, Siblings) then Siblings.ToArray else nil;
 end;
 
+procedure TReportTable.Unrelate;
+begin
+  if not FIsRelated then
+    Exit;
+  FIsRelated := False;
+  FParent := nil;
+  FChildRows.Clear;
+  for var I := 0 to FParentRows.Count - 1 do
+    FParentRows[I] := -1;
+end;
+
+function TReportTable.Relate(AMaster: TReportTable; const ALink: string; out AProblem: string): Boolean;
+
+  { a row's values in the columns as one text; '': one of them is null }
+  function KeyOf(ATable: TReportTable; ARow: Integer; const AColumns: TArray<Integer>): string;
+  begin
+    Result := '';
+    for var Column in AColumns do
+    begin
+      var Value := ATable[ARow, Column];
+      if ReportValueIsNull(Value) then
+        Exit('');
+      Result := Result + FormatReportValue(Value, '') + #1;
+    end;
+  end;
+
+begin
+  Unrelate;
+  AProblem := '';
+  var OwnColumns, MasterColumns: TArray<Integer>;
+  for var Pair in ALink.Split([',']) do
+  begin
+    var Sides := Pair.Split(['=']);
+    if Length(Sides) <> 2 then
+    begin
+      AProblem := Trim(Pair);
+      Exit(False);
+    end;
+    OwnColumns := OwnColumns + [ColumnOf(Trim(Sides[0]))];
+    MasterColumns := MasterColumns + [AMaster.ColumnOf(Trim(Sides[1]))];
+    { a table without rows may have come without its columns }
+    if (OwnColumns[High(OwnColumns)] < 0) and (RowCount > 0) then
+      AProblem := FCaption + '.' + Trim(Sides[0])
+    else if (MasterColumns[High(MasterColumns)] < 0) and (AMaster.RowCount > 0) then
+      AProblem := AMaster.Caption + '.' + Trim(Sides[1]);
+    if AProblem <> '' then
+      Exit(False);
+  end;
+
+  Result := True;
+  FIsRelated := True;
+  FParent := AMaster;
+  if (RowCount = 0) or (AMaster.RowCount = 0) then
+    Exit;
+
+  { a detail row can be under several master rows that say the same }
+  var Own := TObjectDictionary<string, TList<Integer>>.Create([doOwnsValues]);
+  try
+    for var I := 0 to RowCount - 1 do
+    begin
+      var Key := KeyOf(Self, I, OwnColumns);
+      if Key = '' then
+        Continue;
+      var Rows: TList<Integer>;
+      if not Own.TryGetValue(Key, Rows) then
+      begin
+        Rows := TList<Integer>.Create;
+        Own.Add(Key, Rows);
+      end;
+      Rows.Add(I);
+    end;
+
+    for var I := 0 to AMaster.RowCount - 1 do
+    begin
+      var Rows: TList<Integer>;
+      var Key := KeyOf(AMaster, I, MasterColumns);
+      if (Key = '') or not Own.TryGetValue(Key, Rows) then
+        Continue;
+      FChildRows.Add(I, TList<Integer>.Create(Rows));
+      for var Row in Rows do
+        if FParentRows[Row] < 0 then
+          FParentRows[Row] := I;
+    end;
+  finally
+    Own.Free;
+  end;
+end;
+
 procedure TReportTable.ReadDataSet(ADataSet: TDataSet; AMaxRows: Integer);
 begin
   for var I := 0 to ADataSet.FieldCount - 1 do
@@ -345,11 +445,23 @@ begin
   Result := nil;
 end;
 
-function TReportData.AddTable(const ACaption: string): TReportTable;
+procedure TReportData.RemoveTable(const ACaption: string);
 begin
   for var I := FTables.Count - 1 downto 0 do
-    if SameText(FTables[I].Caption, ACaption) or FTables[I].Caption.StartsWith(ACaption + '.', True) then
-      FTables.Delete(I);
+  begin
+    var Gone := FTables[I];
+    if not SameText(Gone.Caption, ACaption) and not Gone.Caption.StartsWith(ACaption + '.', True) then
+      Continue;
+    for var Table in FTables do
+      if Table.IsRelated and (Table.Parent = Gone) then
+        Table.Unrelate;
+    FTables.Delete(I);
+  end;
+end;
+
+function TReportData.AddTable(const ACaption: string): TReportTable;
+begin
+  RemoveTable(ACaption);
   Result := TReportTable.Create(ACaption);
   FTables.Add(Result);
 end;
