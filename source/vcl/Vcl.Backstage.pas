@@ -69,6 +69,7 @@ type
     function  GetAction: TBasicAction;
     procedure SetAction(AValue: TBasicAction);
     procedure ActionChanged;
+    function ActionShownOn: TControl;
   protected
     function GetDisplayName: string; override;
   public
@@ -677,6 +678,8 @@ begin
   { 주의: SetFocus 는 SC 컨트롤에서 조용하다 — 못 받는 상황이면 그냥 넘어간다.
     포커스를 받아야 Esc 가 CM_DIALOGKEY 로 들어온다. }
   SetFocus;
+
+  UpdateShownItemActions(Self);
 end;
 
 procedure TBackstage.Close;
@@ -1388,7 +1391,13 @@ end;
 
 procedure TBackstageItem.SetAction(AValue: TBasicAction);
 begin
-  SetItemAction(FActionLink, Self, AValue, ActionChanged);
+  SetItemAction(FActionLink, Self, AValue, ActionChanged, ActionShownOn);
+end;
+
+{ 유휴 갱신이 묻는 자리 — 보이지 않으면 nil }
+function TBackstageItem.ActionShownOn: TControl;
+begin
+  Result := GetBackstage;
 end;
 
 procedure TBackstageItem.ActionChanged;
@@ -1398,12 +1407,15 @@ begin
     Exit;
   end;
 
-  { 주의: 액션이 아니라 링크에서 읽는다 — 액션은 링크에 알린 뒤에야 자기 값을 바꾼다. }
+  { 주의: 액션이 아니라 링크에서 읽는다. 바뀐 값만 옮긴다 — 항목이 따로 정한 캡션이 액션이 꺼질 때 되돌아가지 않게. }
   var LAct := FActionLink;
-  Caption := LAct.Caption;
-  Enabled := LAct.Enabled;
-  Visible := LAct.Visible;
-  if LAct.ImageName <> '' then
+  if icCaption in LAct.Changes then
+    Caption := LAct.Caption;
+  if icEnabled in LAct.Changes then
+    Enabled := LAct.Enabled;
+  if icVisible in LAct.Changes then
+    Visible := LAct.Visible;
+  if (icImage in LAct.Changes) and (LAct.ImageName <> '') then
   begin
     IconName := LAct.ImageName;
   end;

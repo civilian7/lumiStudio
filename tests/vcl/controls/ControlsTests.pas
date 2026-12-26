@@ -20,6 +20,7 @@ uses
   fpcunit,
   testregistry,
   TestChk,
+  OwnDesktop,
   Vcl.Menus,
   Vcl.Themes,
   Vcl.Styles,
@@ -134,6 +135,9 @@ type
   private
     FCloseAsked: Integer;
     procedure CloseAskedAndRefused(Sender: TObject; var CanClose: Boolean);
+  protected
+    procedure RunBare; override;
+  private
     procedure FilterChangedCounted(ASender: TObject);
     procedure VirtualEntryAsked(ASender: TObject; AIndex: Integer; var AEntry: TLogEntry);
     procedure VirtualRangeTold(ASender: TObject; AFirst, ALast: Integer);
@@ -328,6 +332,7 @@ type
     { what an application had written for itself (2026-12-25) }
     procedure Grid_ComboPickCommitsAtOnce;
     procedure AmountEdit_KeepsItsCommas;
+    procedure AmountEdit_Drawn;
     procedure Grid_ChecksRememberedByKey;
     procedure Print_SavesAPdfWithoutADialog;
     procedure Dialog_ValidatesBeforeItAccepts;
@@ -424,6 +429,28 @@ type
 function TEdit.Extended: Boolean;
 begin
   Result := True;
+end;
+
+{ keys, menus and focus: whoever sits at the keyboard would have a hand in them }
+procedure TControlsTests.RunBare;
+const
+  INPUT_TESTS =
+    'AmountEdit_KeepsItsCommas,' +
+    'Tab_LeavesListsAndMemos,' +
+    'Shortcut_WaitsForTheFocusedEdit,' +
+    'NavView_CompactIgnoresFoldedGroups,' +
+    'NavView_CompactKeysOpenTheSubItems,' +
+    'NavView_FocusChoosesNothing,' +
+    'NavView_KeyRowFollowsItsItem,' +
+    'Grid_ComboCellTakesTheChoice,' +
+    'Grid_ComboCellTypedInItsLoop,' +
+    'Grid_ComboPickCommitsAtOnce,' +
+    'Grid_EscClosesTheDialog,' +
+    'MessageDlg_DefaultButton,' +
+    'GridPanel_EditorMadeForTheCell';
+begin
+  if not RanOnOwnDesktop(Self, INPUT_TESTS) then
+    inherited RunBare;
 end;
 
 procedure TControlsTests.ActionRuns(Sender: TObject);
@@ -5057,10 +5084,6 @@ begin
     Minus.Parent := Host;
     Minus.SetBounds(20, 60, 200, 28);
     Minus.AllowNegative := True;
-    var Empty := TAmountEdit.Create(Host);
-    Empty.Parent := Host;
-    Empty.SetBounds(20, 100, 200, 28);
-    Empty.Placeholder := '0';
     Amount.OnChange := Events.Changed;
     Host.Show;
     Amount.SetFocus;
@@ -5148,17 +5171,37 @@ begin
     Minus.AllowNegative := False;
     Chk.AreEqual(Int64(-15000), Minus.Value, 'the value stays without the permission');
     Minus.AllowNegative := True;
-    Minus.Value := -98765;
+  finally
+    FormatSettings := Before;
+    Host.Free;
+  end;
+end;
 
-    { as it looks: a value, a negative one, an empty one with its placeholder }
-    Empty.SetFocus;
+{ as it looks: a value, a negative one, an empty one with its placeholder }
+procedure TControlsTests.AmountEdit_Drawn;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 360, 200);
+    for var I := 0 to 2 do
+    begin
+      var Amount := TAmountEdit.Create(Host);
+      Amount.Parent := Host;
+      Amount.SetBounds(20, 20 + I * 40, 200, 28);
+      Amount.AllowNegative := I = 1;
+      Amount.Placeholder := '0';
+      if I < 2 then
+        Amount.Value := if I = 0 then 700 else -98765
+      else
+        Amount.SetFocus;
+    end;
+    Host.Show;
     Host.Repaint;
     Application.ProcessMessages;
     var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'amountedit.bmp');
     Host.SaveScreenshot(Picture);
     Chk.IsTrue(TFile.Exists(Picture), 'the picture');
   finally
-    FormatSettings := Before;
     Host.Free;
   end;
 end;

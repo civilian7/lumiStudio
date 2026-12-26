@@ -175,6 +175,7 @@ type
     function  GetAction: TBasicAction;
     procedure SetAction(AValue: TBasicAction);
     procedure ActionChanged;
+    function ActionShownOn: TControl;
   protected
     function GetDisplayName: string; override;
   public
@@ -2565,6 +2566,9 @@ begin
   begin
     FOnTabChange(Self);
   end;
+
+  { 가려져 있던 동안 묻지 않은 항목 — 첫 그리기 전에 맞춘다 }
+  UpdateShownItemActions(Self);
 end;
 
 function TRibbon.DisplayApplicationCaption: string;
@@ -4144,6 +4148,8 @@ begin
   finally
     EndLayoutFreeze;
   end;
+
+  UpdateShownItemActions(Self);
 end;
 
 procedure TRibbon.CollapseTemporary;
@@ -5605,6 +5611,8 @@ begin
 
   Result := FQuickAccess.Add;
   Result.Assign(AItem);
+  { Assign 은 액션을 옮기지 않는다 — 두면 눌러도 아무 일이 없고 켜짐·꺼짐도 따르지 않는다 }
+  Result.Action := AItem.Action;
 
   { QAT 는 작은 단추 한 줄이다 — 크기·키팁은 원본을 따르지 않는다. }
   Result.Size := risSmall;
@@ -7839,7 +7847,25 @@ end;
 
 procedure TRibbonItem.SetAction(AValue: TBasicAction);
 begin
-  SetItemAction(FActionLink, Self, AValue, ActionChanged);
+  SetItemAction(FActionLink, Self, AValue, ActionChanged, ActionShownOn);
+end;
+
+{ 유휴 갱신이 묻는 자리 — 보이지 않으면 nil }
+function TRibbonItem.ActionShownOn: TControl;
+begin
+  Result := nil;
+
+  var LRibbon := GetRibbon;
+  if (LRibbon = nil) or (Assigned(LRibbon.FBackstage) and LRibbon.FBackstage.Visible) then
+    Exit;
+
+  var LGroup := GetGroup;
+  if LGroup = nil then
+    Exit(if LRibbon.FShowQuickAccess then LRibbon else nil);
+
+  { 접힌 그룹의 항목은 판을 펴면 바로 보인다 — 보이는 것으로 친다 }
+  if not LRibbon.FMinimized and LGroup.Visible and (LGroup.GetTab = LRibbon.GetActiveTab) then
+    Result := LRibbon;
 end;
 
 procedure TRibbonItem.ActionChanged;
@@ -7849,14 +7875,19 @@ begin
     Exit;
   end;
 
-  { 주의: 액션이 아니라 링크에서 읽는다 — 액션은 링크에 알린 뒤에야 자기 값을 바꾼다. }
+  { 주의: 액션이 아니라 링크에서 읽는다. 바뀐 값만 옮긴다 — 항목이 따로 정한 캡션이 액션이 꺼질 때 되돌아가지 않게. }
   var LAct := FActionLink;
-  Caption := LAct.Caption;
-  Enabled := LAct.Enabled;
-  Visible := LAct.Visible;
-  Hint := LAct.Hint;
-  Checked := LAct.Checked;
-  if LAct.ImageName <> '' then
+  if icCaption in LAct.Changes then
+    Caption := LAct.Caption;
+  if icEnabled in LAct.Changes then
+    Enabled := LAct.Enabled;
+  if icVisible in LAct.Changes then
+    Visible := LAct.Visible;
+  if icHint in LAct.Changes then
+    Hint := LAct.Hint;
+  if icChecked in LAct.Changes then
+    Checked := LAct.Checked;
+  if (icImage in LAct.Changes) and (LAct.ImageName <> '') then
   begin
     IconName := LAct.ImageName;
   end;

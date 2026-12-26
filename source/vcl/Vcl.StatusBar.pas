@@ -212,6 +212,7 @@ type
     function  GetAction: TBasicAction;
     procedure SetAction(AValue: TBasicAction);
     procedure ActionChanged;
+    function ActionShownOn: TControl;
   protected
     function  QueryInterface(const IID: TGUID; out Obj): HResult; stdcall;
     function  _AddRef: Integer; stdcall;
@@ -3294,7 +3295,14 @@ end;
 
 procedure TStatusPanel.SetAction(AValue: TBasicAction);
 begin
-  SetItemAction(FActionLink, Self, AValue, ActionChanged);
+  SetItemAction(FActionLink, Self, AValue, ActionChanged, ActionShownOn);
+end;
+
+{ 유휴 갱신이 묻는 자리 — 보이지 않으면 nil }
+function TStatusPanel.ActionShownOn: TControl;
+begin
+  var LBar := GetBar;
+  Result := if Assigned(LBar) and not LBar.SimplePanel then LBar else nil;
 end;
 
 procedure TStatusPanel.ActionChanged;
@@ -3304,9 +3312,9 @@ begin
     Exit;
   end;
 
-  { 주의: 액션이 아니라 링크에서 읽는다 — 액션은 링크에 알린 뒤에야 자기 값을 바꾼다. }
+  { 주의: 액션이 아니라 링크에서 읽는다. 바뀐 값만 옮긴다 — 항목이 따로 정한 캡션이 액션이 꺼질 때 되돌아가지 않게. }
   var LAct := FActionLink;
-  if LAct.Caption <> '' then
+  if (icCaption in LAct.Changes) and (LAct.Caption <> '') then
   begin
     Text := LAct.Caption;
   end;
