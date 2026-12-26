@@ -51,6 +51,17 @@ type
     procedure RestoreState(const AState: string);
   end;
 
+  /// 해제된 뒤에 인터페이스를 놓으면 세는 화면.
+  TLateScreen = class(TStateScreen, IShellScreen)
+  public
+    class var Gone: Boolean;
+    class var LateReleases: Integer;
+    function  _AddRef: Longint; stdcall;
+    function  _Release: Longint; stdcall;
+    procedure HandleCommand(const ACommand: string; const ARequest, AResponse: IValue);
+    procedure FreeInstance; override;
+  end;
+
   /// 상태 없는 화면.
   TPlainScreen = class(TPanel);
 
@@ -108,6 +119,7 @@ type
     procedure Open_UnknownHost_Refused;
     procedure Open_ActivateExisting_AcrossHosts;
     procedure TearOff_LoneScreen_LooksLikeNormalWindow;
+    procedure Close_LetsGoOfTheScreenBeforeItIsFreed;
   end;
 
 implementation
@@ -247,6 +259,32 @@ begin
 end;
 {$ENDREGION}
 
+{$REGION 'TLateScreen'}
+function TLateScreen._AddRef: Longint; stdcall;
+begin
+  Result := -1;
+end;
+
+function TLateScreen._Release: Longint; stdcall;
+begin
+  Result := -1;
+  if Gone then
+  begin
+    Inc(LateReleases);
+  end;
+end;
+
+procedure TLateScreen.HandleCommand(const ACommand: string; const ARequest, AResponse: IValue);
+begin
+end;
+
+procedure TLateScreen.FreeInstance;
+begin
+  Gone := True;
+  inherited;
+end;
+{$ENDREGION}
+
 procedure TWsShell.InitializeNewForm;
 begin
   inherited;
@@ -321,6 +359,37 @@ end;
 {$ENDREGION}
 
 {$REGION 'tests'}
+procedure TShellWorkspaceTests.Close_LetsGoOfTheScreenBeforeItIsFreed;
+begin
+  FRegistry.RegisterNative('LATE', TLateScreen);
+  TLateScreen.LateReleases := 0;
+
+  { 탭 하나 }
+  TLateScreen.Gone := False;
+  Assert.IsTrue(FWs.CloseScreen(FWs.OpenScreen('LATE')), 'closed');
+  Assert.IsTrue(TLateScreen.Gone, 'one tab: freed');
+  Assert.AreEqual(0, TLateScreen.LateReleases, 'one tab');
+
+  { 셸 밖에서 해제한 화면 }
+  TLateScreen.Gone := False;
+  var LFreed := FWs.OpenScreen('LATE');
+  ScreenOf(LFreed).Free;
+  Pump;
+  Assert.IsTrue(TLateScreen.Gone, 'freed elsewhere: freed');
+  Assert.AreEqual(0, TLateScreen.LateReleases, 'freed elsewhere');
+
+  { 떠 있는 창째로 }
+  TLateScreen.Gone := False;
+  FWs.OpenScreen('PLAIN');
+  var LTorn := FWs.OpenScreen('LATE');
+  FWs.MoveScreen(LTorn, 0, TDropSpec.NewHost(-1));
+  FWs.CloseHost(FWs.HostOf(LTorn), False);
+  Pump;
+  FreeAndNil(FShell);
+  Assert.IsTrue(TLateScreen.Gone, 'with its window: freed');
+  Assert.AreEqual(0, TLateScreen.LateReleases, 'with its window');
+end;
+
 procedure TShellWorkspaceTests.Tree_ViewFollowsTree;
 begin
   var A := FWs.OpenScreen('PLAIN');

@@ -743,15 +743,30 @@ const
   NEW_HOST_H_96 = 640;
 
 type
-  { 화면 쪽이 IShellScreen 을 구현하지 않아도 셸 코어에 붙게 감싼다. 화면 ID 기록·닫기 물음도 여기서 한다. }
+  TWorkspaceScreen = class;
+
+  { 화면 컨트롤이 해제되는 것을 TWorkspaceScreen 에 알린다. }
+  TWorkspaceScreenWatch = class(TComponent)
+  private
+    FScreen: TWorkspaceScreen;
+  protected
+    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
+  end;
+
+  { 화면 쪽이 IShellScreen 을 구현하지 않아도 셸 코어에 붙게 감싼다. 화면 ID 기록·닫기 물음도 여기서 한다.
+    주의: 이 객체는 컨트롤보다 오래 살 수 있다(명령을 처리하다 스스로 닫히는 화면, 셸 밖에서 해제한 화면) — 컨트롤이
+    해제될 때 FInner 를 놓는다. 나중에 놓으면 해제된 메모리를, 패키지까지 내려갔으면 사라진 코드를 부른다. }
   TWorkspaceScreen = class(TInterfacedObject, IShellScreen)
   private
     FControl: TWinControl;
     FHost: IScreenHost;
     FInner: IShellScreen;
+    FWatch: TWorkspaceScreenWatch;
     FWorkspace: TShellWorkspace;
+    procedure ControlGone;
   public
     constructor Create(AWorkspace: TShellWorkspace; AControl: TWinControl; const AHost: IScreenHost);
+    destructor Destroy; override;
     function  DeclaredCommands: TArray<string>;
     procedure HandleCommand(const ACommand: string; const ARequest, AResponse: IValue);
     function  CanClose: Boolean;
@@ -2063,6 +2078,15 @@ end;
 {$ENDREGION}
 
 {$REGION 'TWorkspaceScreen'}
+procedure TWorkspaceScreenWatch.Notification(AComponent: TComponent; AOperation: TOperation);
+begin
+  inherited;
+  if (AOperation = opRemove) and (AComponent = FScreen.FControl) then
+  begin
+    FScreen.ControlGone;
+  end;
+end;
+
 constructor TWorkspaceScreen.Create(AWorkspace: TShellWorkspace; AControl: TWinControl; const AHost: IScreenHost);
 begin
   inherited Create;
@@ -2070,6 +2094,21 @@ begin
   FControl := AControl;
   FHost := AHost;
   Supports(AControl, IShellScreen, FInner);
+  FWatch := TWorkspaceScreenWatch.Create(nil);
+  FWatch.FScreen := Self;
+  AControl.FreeNotification(FWatch);
+end;
+
+destructor TWorkspaceScreen.Destroy;
+begin
+  FWatch.Free;
+  inherited;
+end;
+
+procedure TWorkspaceScreen.ControlGone;
+begin
+  FInner := nil;
+  FControl := nil;
 end;
 
 function TWorkspaceScreen.DeclaredCommands: TArray<string>;

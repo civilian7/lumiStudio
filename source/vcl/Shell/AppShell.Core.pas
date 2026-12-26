@@ -55,6 +55,9 @@ type
     procedure CheckThread;
     function  GetInstance(AInstanceId: Integer): TInstance;
     procedure Forget(AInstanceId: Integer);
+    /// <summary>화면에 닫아도 되는지 묻는다. 주의: 닫는 메서드 안에서 <c>Screen.CanClose</c> 를 바로 부르지 않는다 —
+    ///   임시 인터페이스 참조가 그 메서드 끝까지 살아, 화면이 해제된 뒤에야 풀린다.</summary>
+    function  AskClose(AInstanceId: Integer): Boolean;
     /// <summary>묻지 않고 닫는다 — CanClose 를 이미 물은 자리(로그아웃·창 닫기)에서 쓴다.</summary>
     procedure CloseAsked(AInstanceId: Integer);
   public
@@ -264,10 +267,15 @@ begin
   FInstances.Remove(AInstanceId);
 end;
 
+function TAppShell.AskClose(AInstanceId: Integer): Boolean;
+begin
+  Result := GetInstance(AInstanceId).Screen.CanClose;
+end;
+
 function TAppShell.CloseScreen(AInstanceId: Integer): Boolean;
 begin
   CheckThread;
-  if not GetInstance(AInstanceId).Screen.CanClose then
+  if not AskClose(AInstanceId) then
   begin
     Exit(False);
   end;
@@ -387,7 +395,7 @@ begin
   end;
 
   for var LId in FOrder.ToArray do
-    if (FInstances[LId].WindowId = AWindowId) and not FInstances[LId].Screen.CanClose then
+    if (FInstances[LId].WindowId = AWindowId) and not AskClose(LId) then
       Exit(False);
   // 이미 물었다 — 다시 물으면 저장 확인이 두 번 뜬다.
   for var LId in FOrder.ToArray do
@@ -565,7 +573,7 @@ begin
   { 먼저 모두에게 묻고, 하나라도 거부하면 아무것도 하지 않는다 — 반쯤 닫힌 채 앞 사용자 상태가
     남는 것이 가장 나쁘다. }
   for var LId in FOrder.ToArray do
-    if not FInstances[LId].Screen.CanClose then
+    if not AskClose(LId) then
       Exit(False);
 
   // 이미 물었다 — 다시 물으면 저장 확인이 두 번 뜬다.
