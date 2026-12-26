@@ -51,7 +51,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiStandIn, LumiAdapters, Insight.Inspections, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiStandIn, LumiAdapters, Migrate.Repairs, Migrate.Cases, Insight.Inspections, Insight.Format;
 
 type
   TDiag = record
@@ -6274,6 +6274,9 @@ type
 
   { the library units an application uses: as they are where that compiles, or what they declare (LumiStandIn) }
   TLibraryBringer = class
+  private const
+    { it said nothing }
+    CompilerFailed = 'Fatal: the compiler failed';
   private
     FUnits: TObjectDictionary<string, TBroughtUnit>;
     FOrder: TList<TBroughtUnit>;
@@ -6288,7 +6291,9 @@ type
     function Take: TBroughtUnit;
     procedure Work;
     function IsReady(const ANames: TArray<string>): Boolean;
+    { the errors; empty: it compiles }
     function Compile(AUnit: TBroughtUnit): TArray<string>;
+    function CompileIn(AUnit: TBroughtUnit; const AFolder: string): TArray<string>;
     { the lines the compiler blames changed where there is only one thing to do; False: there was none }
     function Repair(AUnit: TBroughtUnit): Boolean;
     { the same for the units it is compiled with that nobody has had yet; ABefore: what the changed ones were }
@@ -6333,7 +6338,6 @@ begin
   inherited;
 end;
 
-{ the errors; empty: it compiles }
 { an object file ($L) with a unit's functions that is not there or not of 64 bits: the unit compiles, and what uses it
   does not link; '' none }
 function ObjectNotHere(const AUnitFile: string): string;
@@ -6365,9 +6369,23 @@ end;
 
 function TLibraryBringer.Compile(AUnit: TBroughtUnit): TArray<string>;
 begin
+  Result := CompileIn(AUnit, FFolder);
+  { the compilers side by side share a folder, and one may read what another is just writing: that says nothing about
+    the unit. Again, in a folder of its own }
+  for var Text in Result do
+    if (Pos('PPU', Text) > 0) or (Pos('(1026)', Text) > 0) or (Pos('Internal error', Text) > 0) or (Text = CompilerFailed) then
+    begin
+      var Own := FFolder + 'own\' + AUnit.Name + '\';
+      ForceDirectories(Own);
+      Exit(CompileIn(AUnit, Own));
+    end;
+end;
+
+function TLibraryBringer.CompileIn(AUnit: TBroughtUnit; const AFolder: string): TArray<string>;
+begin
   var Output: string;
   var Code := RunTool(Compiler, ['-n', '@' + LibDir + 'static.cfg', '@' + PlatformDir + 'platform.cfg', '-Cn', '-vq', '-Se1000', '-Fu' + LibDir] + OwnUnitsPath + [
-    '-Fu' + FTarget + 'lib', '-Fi' + FTarget + 'lib', '-Fu' + FTarget, '-FE' + FFolder, '-FU' + FFolder, AUnit.Target], FFolder, Output);
+    '-Fu' + FTarget + 'lib', '-Fi' + FTarget + 'lib', '-Fu' + FTarget, '-FE' + AFolder, '-FU' + AFolder, AUnit.Target], AFolder, Output);
   Result := nil;
   if Code = 0 then
     Exit;
@@ -6375,7 +6393,7 @@ begin
     if (Pos('Error:', Line) > 0) or (Pos('Fatal:', Line) > 0) then
       Result := Result + [Trim(Line)];
   if Length(Result) = 0 then
-    Result := ['Fatal: the compiler failed'];
+    Result := [CompilerFailed];
 end;
 
 { which of the base's properties that a unit shows are not there: a fatal error each, so asked about beforehand }
@@ -6442,6 +6460,10 @@ begin
   Result := False;
   var Lines := autofree TStringList.Create;
   Lines.Text := ReadSourceText(AUnit.Target, 65001);
+  var Blamed := autofree TBlamedLine.Create;
+  Blamed.Lines := Lines;
+  Blamed.NotShown := AUnit.NotShown;
+  Blamed.NotCalled := AUnit.NotCalled;
   for var Text in AUnit.Errors do
   begin
     var Mark := Pos('.pas(', LowerCase(Text));
@@ -6450,61 +6472,12 @@ begin
     var At := StrToIntDef(Copy(Text, Mark + 5, 12).Split([',', ')'])[0], 0) - 1;
     if (At < 0) or (At >= Lines.Count) then
       Continue;
-    var Line := Lines[At];
-    { a property of the base's shown again, and the base has none }
-    if Pos('No property found to override', Text) > 0 then
-    begin
-      var Shown := TRegEx.Match(Line, '^\s*property\s+(\w+)\s*(default\s+[^;]+|stored\s+[^;]+|nodefault)?;', [roIgnoreCase]);
-      if not Shown.Success then
-        Continue;
-      AUnit.NotShown := AUnit.NotShown + [Shown.Groups[1].Value];
-      Lines[At] := '//' + Line;
-    end
-    { a control's border has another type than a form's }
-    else if Pos('"TFormBorderStyle"', Text) > 0 then
-    begin
-      if Pos('"TBorderLineStyle"', Text) = 0 then
-        Continue;
-      Lines[At] := TRegEx.Replace(TRegEx.Replace(Line, '\bbsNone\b', 'blsNone', [roIgnoreCase]), '\bbsSingle\b', 'blsSolid', [roIgnoreCase]);
-    end
-    { the class has a property Transparent here: it hides the constant }
-    else if (Pos('Got "Boolean", expected "LongInt"', Text) > 0) and (Pos('setbkmode', LowerCase(Line)) > 0) then
-      Lines[At] := TRegEx.Replace(Line, '(?<=,)\s*TRANSPARENT(?=\s*\))', ' 1{TRANSPARENT}', [roIgnoreCase])
-    { Delphi does not miss the semicolon after "external" }
-    else if (Pos('";" expected but "FUNCTION" found', Text) > 0) or (Pos('";" expected but "PROCEDURE" found', Text) > 0) then
-    begin
-      Dec(At);
-      while (At > 0) and ((Trim(Lines[At]) = '') or Trim(Lines[At]).StartsWith('//') or TRegEx.IsMatch(Lines[At], '^\s*\{[^}]*\}\s*$')) do
-        Dec(At);
-      if (At < 0) or not TRegEx.IsMatch(Lines[At], '\bexternal\b[^;]*$', [roIgnoreCase]) or (Pos('//', Lines[At]) > 0) then
-        Continue;
-      Line := Lines[At];
-      Lines[At] := TrimRight(Line) + ';';
-    end
-    { a method the platform's class never calls: it stays, for the code that calls it }
-    else if Pos('There is no method in an ancestor class to be overridden', Text) > 0 then
-    begin
-      var Method := TRegEx.Match(Line, '^\s*(class\s+)?(procedure|function)\s+(\w+)', [roIgnoreCase]);
-      if not Method.Success then
-        Continue;
-      { the word may stand some lines on }
-      var Last := Min(At + 4, Lines.Count - 1);
-      while (At <= Last) and not TRegEx.IsMatch(Lines[At], '\boverride\s*;', [roIgnoreCase]) do
-      begin
-        Inc(At);
-        if (At <= Last) and TRegEx.IsMatch(Lines[At], '^\s*(procedure|function|constructor|destructor|property|end)\b', [roIgnoreCase]) then
-          At := Last + 1;
-      end;
-      if At > Last then
-        Continue;
-      Line := Lines[At];
-      Lines[At] := TRegEx.Replace(Line, '\boverride\s*;', 'virtual;', [roIgnoreCase]);
-      AUnit.NotCalled := AUnit.NotCalled + [Method.Groups[3].Value];
-    end
-    else
-      Continue;
-    Result := Result or (Lines[At] <> Line);
+    Blamed.At := At;
+    Blamed.Text := Text;
+    Result := RepairLine(Blamed) or Result;
   end;
+  AUnit.NotShown := Blamed.NotShown;
+  AUnit.NotCalled := Blamed.NotCalled;
   if Result then
     WriteUtf8(AUnit.Target, Lines.Text);
 end;

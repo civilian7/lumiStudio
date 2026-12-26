@@ -50,6 +50,7 @@ EXPORTS
     LumiMysql_Commit
     LumiMysql_Rollback
     LumiMysql_IsAutoCommit
+    LumiMysql_InTransaction
 
     ; Interrupt
     LumiMysql_Kill

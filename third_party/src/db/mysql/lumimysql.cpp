@@ -1243,6 +1243,17 @@ int __stdcall LumiMysql_Rollback(HMySQLDB ADB)
     return LRC;
 }
 
+/* What the server said with its last answer, however the transaction was begun: no round trip. An error carries no
+   state: after a failed statement this is the state before it. */
+int __stdcall LumiMysql_InTransaction(HMySQLDB ADB)
+{
+    if (!ADB) return 0;
+    auto* LDB = static_cast<MySQLDB*>(ADB);
+    unsigned int LStatus = 0;
+    if (!LDB->worker || mariadb_get_infov(LDB->worker, MARIADB_CONNECTION_SERVER_STATUS, &LStatus) != 0) return 0;
+    return (LStatus & SERVER_STATUS_IN_TRANS) ? 1 : 0;
+}
+
 int __stdcall LumiMysql_IsAutoCommit(HMySQLDB ADB)
 {
     if (!ADB) return 1;

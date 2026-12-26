@@ -210,6 +210,54 @@ const wchar_t* __stdcall LumiOdbc_ServerVersion(HOdbcDB ADB)
 
 /* ---- Query Execution (simple, no result set) ---- */
 
+/* Reads what is left of a statement's results. A batch or a procedure answers statement by statement, and an error of a
+   later one is seen only here; without this it would be lost, and the rest of the batch cancelled with the handle.
+   SQL Server only: a driver of another DBMS may not know SQLMoreResults. */
+static int ReadToEnd(OdbcDB* ADB, SQLHSTMT AStmt)
+{
+    if (!ADB->isSqlServer) return LumiOdbc_OK;
+    for (;;)
+    {
+        SQLRETURN LRC = SQLMoreResults(AStmt);
+        if (LRC == SQL_NO_DATA) return LumiOdbc_OK;
+        if (!SqlOk(LRC))
+        {
+            SetOdbcError(ADB, SQL_HANDLE_STMT, AStmt);
+            CollectInfoMessages(ADB, SQL_HANDLE_STMT, AStmt);
+            return LumiOdbc_ERROR;
+        }
+        CollectInfoMessages(ADB, SQL_HANDLE_STMT, AStmt);
+    }
+}
+
+static const wchar_t* const RESTORE_ISOLATION = L"SET TRANSACTION ISOLATION LEVEL READ COMMITTED";
+
+/* AWord in capitals, wherever it stands in the text. */
+static bool MentionsWord(const std::wstring& AText, const wchar_t* AWord)
+{
+    size_t LLength = wcslen(AWord);
+    for (size_t I = 0; I + LLength <= AText.size(); ++I)
+        if ((AText[I] & ~0x20) == AWord[0] && _wcsnicmp(AText.c_str() + I, AWord, LLength) == 0)
+            return true;
+    return false;
+}
+
+/* What a text of the program may leave behind in the session. A SET inside a procedure or a dynamic statement ends with
+   it, so the isolation level changes only by a text that says so. A word in a literal or a comment counts too: that costs
+   a request when the connection goes through a pool, no more. */
+static void NoteSessionText(OdbcDB* ADB, const wchar_t* ASQL)
+{
+    if (!ADB->isSqlServer) return;
+    std::wstring LText(ASQL);
+    if (!ADB->textTransaction)
+        ADB->textTransaction = (MentionsWord(LText, L"BEGIN") && MentionsWord(LText, L"TRAN")) ||
+            MentionsWord(LText, L"IMPLICIT_TRANSACTIONS") || MentionsWord(LText, L"ANSI_DEFAULTS");
+    if (LText == RESTORE_ISOLATION)
+        ADB->isolationChanged = false;
+    else if (!ADB->isolationChanged)
+        ADB->isolationChanged = MentionsWord(LText, L"ISOLATION");
+}
+
 static int ExecuteImpl(HOdbcDB ADB, const wchar_t* ASQL)
 {
     if (!ADB || !ASQL) return LumiOdbc_MISUSE;
@@ -240,7 +288,9 @@ static int ExecuteImpl(HOdbcDB ADB, const wchar_t* ASQL)
     SQLRowCount(LStmt, &LRows);
     LDB->lastAffectedRows = LRows;
 
+    int LRest = ReadToEnd(LDB, LStmt);
     SQLFreeHandle(SQL_HANDLE_STMT, LStmt);
+    if (LRest != LumiOdbc_OK) return LRest;
 
     LDB->lastErrorCode = 0;
     LDB->lastError.clear();
@@ -424,6 +474,7 @@ static int PrepareImpl(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
 
     auto* LDB = static_cast<OdbcDB*>(ADB);
     SQLHSTMT LStmt;
+    NoteSessionText(LDB, ASQL);
 
     SQLRETURN LRC = AllocStmt(LDB, &LStmt);
     if (!SqlOk(LRC))
@@ -458,6 +509,8 @@ static int PrepareImpl(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
     {
         LSt->deferred = true;
         LSt->executed = false;
+        if (LDB->isSqlServer)
+            LSt->sql = ASQL;
         LSt->paramCount = LNumParams;
         LSt->paramText.resize(LNumParams);
         LSt->paramBin.resize(LNumParams);
@@ -471,7 +524,10 @@ static int PrepareImpl(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
         LSt->paramIsNull.assign(LNumParams, 1);   /* 미바인딩 파라미터는 NULL */
         LSt->paramInd.assign(LNumParams, 0);
         /* 열은 지금 알린다(드라이버가 준비된 문에서 읽는다). 못 읽으면 0 으로 두고 실행 뒤에 다시 읽는다. */
-        DescribeOdbcColumns(LSt);
+        /* Not inside a transaction of SQL Server: the question goes to the server (sp_describe_first_result_set) and may
+           fail, on a #temp table for one; with XACT_ABORT ON that would take the transaction with it, unnoticed. */
+        if (!LDB->isSqlServer || (!LDB->inTransaction && !LDB->textTransaction))
+            DescribeOdbcColumns(LSt);
         *AOutStmt = static_cast<HOdbcStmt>(LSt);
         return LumiOdbc_OK;
     }
@@ -572,18 +628,183 @@ static int ExecuteDeferredOdbcStmt(OdbcStmt* LSt)
     return LumiOdbc_OK;
 }
 
-/* SQL Server 가 준비된 문의 파라미터를 어떤 타입(SQL_*)으로 보는지. 드라이버가 첫 물음에 한 번만 서버에 다녀온다.
-   추론하지 못하는 문장이면 ERROR — 문은 그대로 쓸 수 있고 연결의 오류 글은 바꾸지 않는다. */
+/* The text with its ? markers named @P1, @P2 ... as the driver names them when it sends the statement. ACount: how many. */
+static std::wstring NameMarkers(const std::wstring& ASQL, int& ACount)
+{
+    std::wstring LResult;
+    LResult.reserve(ASQL.size() + 32);
+    ACount = 0;
+    size_t I = 0;
+    size_t LSize = ASQL.size();
+    while (I < LSize)
+    {
+        size_t LStart = I;
+        wchar_t LChar = ASQL[I];
+        wchar_t LNext = I + 1 < LSize ? ASQL[I + 1] : L'\0';
+        if (LChar == L'?')
+        {
+            LResult += L"@P" + std::to_wstring(++ACount);
+            /* ?and: a name would run on */
+            if (iswalnum(LNext) || LNext == L'_') LResult += L' ';
+            ++I;
+            continue;
+        }
+        if (LChar == L'\'' || LChar == L'"' || LChar == L'[')
+        {
+            /* a doubled end mark is two parts side by side, which copies the same */
+            size_t LEnd = ASQL.find(LChar == L'[' ? L']' : LChar, I + 1);
+            I = LEnd == std::wstring::npos ? LSize : LEnd + 1;
+        }
+        else if (LChar == L'-' && LNext == L'-')
+        {
+            size_t LEnd = ASQL.find(L'\n', I);
+            I = LEnd == std::wstring::npos ? LSize : LEnd + 1;
+        }
+        else if (LChar == L'/' && LNext == L'*')
+        {
+            /* comments nest */
+            int LDepth = 0;
+            do
+            {
+                if (ASQL.compare(I, 2, L"/*") == 0) { ++LDepth; I += 2; }
+                else if (ASQL.compare(I, 2, L"*/") == 0) { --LDepth; I += 2; }
+                else ++I;
+            }
+            while (LDepth > 0 && I < LSize);
+        }
+        else
+            ++I;
+        LResult.append(ASQL, LStart, I - LStart);
+    }
+    return LResult;
+}
+
+/* A type of sys.types as the SQL_* number the driver would give. What is no number is told as a text. */
+static int SqlTypeOfSystemType(int ASystemType)
+{
+    switch (ASystemType)
+    {
+    case 104: return SQL_BIT;
+    case 48:  return SQL_TINYINT;
+    case 52:  return SQL_SMALLINT;
+    case 56:  return SQL_INTEGER;
+    case 127: return SQL_BIGINT;
+    case 108: return SQL_NUMERIC;
+    case 106:
+    case 60:                        /* money */
+    case 122: return SQL_DECIMAL;   /* smallmoney */
+    case 59:  return SQL_REAL;
+    case 62:  return SQL_FLOAT;
+    case 98:  return -150;          /* sql_variant */
+    default:  return SQL_WVARCHAR;
+    }
+}
+
+/* Asks the server itself, in place of SQLDescribeParam. When it cannot tell (a #temp table, :a + :b) it answers with an
+   error, and with XACT_ABORT ON that error rolls back the transaction the program is in. Inside sp_executesql the option
+   is off for the question only: a SET in a dynamic batch ends with the batch. One request, as the driver's own. */
+static int AskParamTypes(OdbcStmt* ASt, int* ATypes, int ACount)
+{
+    OdbcDB* LDB = ASt->db;
+    std::wstring LSource = ASt->sql;
+    if (LSource.find(L'{') != std::wstring::npos)
+    {
+        /* {fn now()}, {ts '...'}: the driver knows what they stand for */
+        std::vector<SQLWCHAR> LNative(LSource.size() * 2 + 256);
+        SQLINTEGER LLength = 0;
+        if (SqlOk(SQLNativeSqlW(LDB->hDbc, (SQLWCHAR*)LSource.c_str(), SQL_NTS, LNative.data(),
+                (SQLINTEGER)LNative.size(), &LLength)) && LLength > 0 && (size_t)LLength < LNative.size())
+            LSource.assign(LNative.data(), LLength);
+    }
+    int LMarkers = 0;
+    std::wstring LText = NameMarkers(LSource, LMarkers);
+    if (LMarkers != ACount)
+    {
+        SetError(LDB, LumiOdbc_ERROR, L"The parameters of the statement could not be told apart");
+        return LumiOdbc_ERROR;
+    }
+
+    SQLHSTMT LAsk;
+    if (!SqlOk(AllocStmt(LDB, &LAsk)))
+    {
+        SetOdbcError(LDB, SQL_HANDLE_DBC, LDB->hDbc);
+        return LumiOdbc_ERROR;
+    }
+    /* Cancel reaches the question while it runs */
+    {
+        std::lock_guard<std::mutex> LLock(g_activeStmtMutex);
+        LDB->activeStmt = LAsk;
+    }
+
+    SQLLEN LInd = SQL_NTS;
+    SQLRETURN LRC = SQLBindParameter(LAsk, 1, SQL_PARAM_INPUT, SQL_C_WCHAR,
+        LText.size() > 4000 ? SQL_WLONGVARCHAR : SQL_WVARCHAR, LText.size(), 0, (SQLPOINTER)LText.c_str(), 0, &LInd);
+    if (SqlOk(LRC))
+        LRC = SQLExecDirectW(LAsk, (SQLWCHAR*)
+            L"exec sp_executesql N'set xact_abort off; exec sp_describe_undeclared_parameters @tsql = @text', "
+            L"N'@text nvarchar(max)', @text = ?", SQL_NTS);
+
+    int LFound = 0;
+    while (SqlOk(LRC))
+    {
+        SQLSMALLINT LColumns = 0;
+        SQLNumResultCols(LAsk, &LColumns);
+        if (LColumns >= 3)
+        {
+            /* parameter_ordinal, name, suggested_system_type_id */
+            while (SqlOk(LRC = SQLFetch(LAsk)))
+            {
+                SQLINTEGER LOrdinal = 0, LType = 0;
+                SQLLEN LOrdinalInd = 0, LTypeInd = 0;
+                if (SqlOk(SQLGetData(LAsk, 1, SQL_C_SLONG, &LOrdinal, 0, &LOrdinalInd)) &&
+                    SqlOk(SQLGetData(LAsk, 3, SQL_C_SLONG, &LType, 0, &LTypeInd)) &&
+                    LTypeInd != SQL_NULL_DATA && LOrdinal >= 1 && LOrdinal <= ACount)
+                {
+                    ATypes[LOrdinal - 1] = SqlTypeOfSystemType(LType);
+                    ++LFound;
+                }
+            }
+            if (LRC != SQL_NO_DATA) break;
+        }
+        /* read to the end: what is left would be cancelled with the handle, and with XACT_ABORT ON a cancel ends the
+           transaction as well */
+        LRC = SQLMoreResults(LAsk);
+    }
+
+    bool LTold = LRC == SQL_NO_DATA && LFound == ACount;
+    if (LRC != SQL_NO_DATA)
+        SetOdbcError(LDB, SQL_HANDLE_STMT, LAsk);   /* the reason */
+    else if (!LTold)
+        SetError(LDB, LumiOdbc_ERROR, L"The server did not tell the types of the parameters");
+    {
+        std::lock_guard<std::mutex> LLock(g_activeStmtMutex);
+        if (LDB->activeStmt == LAsk)
+            LDB->activeStmt = ASt->hStmt;
+    }
+    if (!LDB->broken)
+        SQLFreeHandle(SQL_HANDLE_STMT, LAsk);
+    return LTold ? LumiOdbc_OK : LumiOdbc_ERROR;
+}
+
+/* SQL Server 가 준비된 문의 파라미터를 어떤 타입(SQL_*)으로 보는지. 서버에 한 번 다녀온다.
+   추론하지 못하는 문장이면 ERROR — 문은 그대로 쓸 수 있고, 까닭은 연결의 오류 글에 남는다. */
 static int DescribeParamsImpl(HOdbcStmt AStmt, int* ATypes, int ACount)
 {
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
     if (!LSt->deferred || LSt->executed || ACount != LSt->paramCount) return LumiOdbc_MISUSE;
+    /* sp_describe_undeclared_parameters came with SQL Server 2012 (11) */
+    if (LSt->db->isSqlServer && _wtoi(LSt->db->serverVersion.c_str()) >= 11)
+        return AskParamTypes(LSt, ATypes, ACount);
     for (int I = 0; I < ACount; ++I)
     {
         SQLSMALLINT LType = 0, LScale = 0, LNullable = 0;
         SQLULEN LSize = 0;
         if (!SqlOk(SQLDescribeParam(LSt->hStmt, (SQLUSMALLINT)(I + 1), &LType, &LSize, &LScale, &LNullable)))
+        {
+            /* the reason: the failure may have taken the transaction along */
+            SetOdbcError(LSt->db, SQL_HANDLE_STMT, LSt->hStmt);
             return LumiOdbc_ERROR;
+        }
         ATypes[I] = LType;
     }
     return LumiOdbc_OK;
@@ -607,12 +828,17 @@ static int StepImpl(HOdbcStmt AStmt)
             return LumiOdbc_ERROR;
     }
 
-    if (LSt->colCount == 0)
+    if (LSt->executeFailed)
+        return LumiOdbc_ERROR;
+    if (LSt->finished)
         return LumiOdbc_DONE;
 
-    SQLRETURN LRC = SQLFetch(LSt->hStmt);
+    SQLRETURN LRC = LSt->colCount == 0 ? SQL_NO_DATA : SQLFetch(LSt->hStmt);
     if (LRC == SQL_NO_DATA)
-        return LumiOdbc_DONE;
+    {
+        LSt->finished = true;
+        return ReadToEnd(LSt->db, LSt->hStmt) == LumiOdbc_OK ? LumiOdbc_DONE : LumiOdbc_ERROR;
+    }
 
     if (!SqlOk(LRC))
     {
@@ -753,6 +979,7 @@ static int ResetImpl(HOdbcStmt AStmt)
            표시한다(Reset 후 Bind* 로 값을 바꾸면 옛 std::string/vector 버퍼가 재할당돼 dangling). */
         SQLFreeStmt(LSt->hStmt, SQL_RESET_PARAMS);
         LSt->executed = false;
+        LSt->executeFailed = false;
     }
     else if (LSt->executed)
     {
@@ -764,6 +991,7 @@ static int ResetImpl(HOdbcStmt AStmt)
         }
     }
     LSt->rowFetched = false;
+    LSt->finished = false;
     return LumiOdbc_OK;
 }
 
@@ -775,13 +1003,12 @@ static int ColumnCountImpl(HOdbcStmt AStmt)
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
 
     /* 준비 단계에서 열을 못 받은 파라미터 문(insert … output inserted.id, offset :o rows fetch …): 부르는 쪽은 값을
-       묶은 뒤 열 수를 묻는다 — 여기서 실행해 열을 읽는다. 실패하면 그대로 두어 첫 Step 이 오류를 알린다. */
+       묶은 뒤 열 수를 묻는다 — 여기서 실행해 열을 읽는다. 실패는 첫 Step 이 알린다. 주의: 다시 실행하지 않는다 —
+       실패가 트랜잭션을 되돌렸으면 두 번째 실행은 그 밖에서 돈다. */
     if (LSt->deferred && !LSt->executed && LSt->colCount == 0)
     {
-        if (ExecuteDeferredOdbcStmt(LSt) == LumiOdbc_OK)
-            LSt->executed = true;
-        else
-            SQLFreeStmt(LSt->hStmt, SQL_RESET_PARAMS);
+        LSt->executed = true;
+        LSt->executeFailed = ExecuteDeferredOdbcStmt(LSt) != LumiOdbc_OK;
     }
     return LSt->colCount;
 }
@@ -985,10 +1212,21 @@ int __stdcall LumiOdbc_BindNull(HOdbcStmt AStmt, int AIdx)
 
 /* ---- Transaction ---- */
 
+/* SQL Server: the statements themselves, with the driver left in autocommit mode. In manual mode the driver begins a
+   new transaction before the next statement when the server has rolled the open one back (a failed conversion, a
+   deadlock, XACT_ABORT ON): the program would go on in it unaware, and nothing could tell, not even XACT_STATE(). */
 static int BeginImpl(HOdbcDB ADB)
 {
     if (!ADB) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
+
+    if (LDB->isSqlServer)
+    {
+        if (LDB->inTransaction) return LumiOdbc_OK;
+        int LResult = ExecuteImpl(ADB, L"BEGIN TRANSACTION");
+        if (LResult == LumiOdbc_OK) LDB->inTransaction = true;
+        return LResult;
+    }
 
     SQLRETURN LRC = SQLSetConnectAttr(LDB->hDbc, SQL_ATTR_AUTOCOMMIT,
         (SQLPOINTER)SQL_AUTOCOMMIT_OFF, 0);
@@ -1004,6 +1242,17 @@ static int CommitImpl(HOdbcDB ADB)
 {
     if (!ADB) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
+
+    if (LDB->isSqlServer)
+    {
+        if (!LDB->inTransaction) return LumiOdbc_OK;
+        /* Fails (3902) when the server has no transaction any more. A procedure that left a BEGIN of its own open has
+           raised @@TRANCOUNT: the first COMMIT would then save nothing and tell no error. */
+        int LResult = ExecuteImpl(ADB,
+            L"COMMIT TRANSACTION; WHILE @@TRANCOUNT > 0 AND XACT_STATE() = 1 COMMIT TRANSACTION");
+        if (LResult == LumiOdbc_OK) LDB->inTransaction = false;
+        return LResult;
+    }
 
     SQLRETURN LRC = SQLEndTran(SQL_HANDLE_DBC, LDB->hDbc, SQL_COMMIT);
     if (!SqlOk(LRC))
@@ -1023,6 +1272,14 @@ static int RollbackImpl(HOdbcDB ADB)
     if (!ADB) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
 
+    if (LDB->isSqlServer)
+    {
+        if (!LDB->inTransaction) return LumiOdbc_OK;
+        int LResult = ExecuteImpl(ADB, L"IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION");
+        if (LResult == LumiOdbc_OK) LDB->inTransaction = false;
+        return LResult;
+    }
+
     SQLRETURN LRC = SQLEndTran(SQL_HANDLE_DBC, LDB->hDbc, SQL_ROLLBACK);
     if (!SqlOk(LRC))
     {
@@ -1041,6 +1298,7 @@ int __stdcall LumiOdbc_IsAutoCommit(HOdbcDB ADB)
     if (!ADB) return 1;
     auto* LDB = static_cast<OdbcDB*>(ADB);
     if (LDB->broken) return 1;
+    if (LDB->isSqlServer) return LDB->inTransaction ? 0 : 1;
 
     SQLULEN LVal = 0;
     SQLGetConnectAttr(LDB->hDbc, SQL_ATTR_AUTOCOMMIT,
@@ -1153,6 +1411,7 @@ int __stdcall LumiOdbc_Execute(HOdbcDB ADB, const wchar_t* ASQL)
 {
     if (!ADB || !ASQL) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
+    if (!LDB->abandoned) NoteSessionText(LDB, ASQL);
     if (Unguarded(LDB)) return ExecuteImpl(ADB, ASQL);
     try
     {
@@ -1208,6 +1467,29 @@ static int GuardedStmt(HOdbcStmt AStmt, int (*AImpl)(HOdbcStmt), int AFailed)
 int __stdcall LumiOdbc_IsSqlServer(HOdbcDB ADB)
 {
     return ADB && static_cast<OdbcDB*>(ADB)->isSqlServer ? 1 : 0;
+}
+
+int __stdcall LumiOdbc_SessionState(HOdbcDB ADB)
+{
+    if (!ADB) return 0;
+    auto* LDB = static_cast<OdbcDB*>(ADB);
+    if (LDB->abandoned) return 0;
+    return (LDB->textTransaction ? LumiOdbc_SESSION_TRANSACTION : 0) | (LDB->isolationChanged ? LumiOdbc_SESSION_ISOLATION : 0);
+}
+
+/* The driver only sets a mark here, and sends it with the next request (RESETCONNECTION in the head of the packet). The
+   attribute is the SQL Server driver's own: the general SQL_ATTR_RESET_CONNECTION is of ODBC 3.8, and this library asks
+   for 3.0. */
+int __stdcall LumiOdbc_RenewSession(HOdbcDB ADB)
+{
+    if (!ADB) return LumiOdbc_MISUSE;
+    auto* LDB = static_cast<OdbcDB*>(ADB);
+    if (LDB->broken || LDB->abandoned || !LDB->isSqlServer) return LumiOdbc_ERROR;
+    constexpr SQLINTEGER RESET_CONNECTION = 1246;   /* SQL_COPT_SS_RESET_CONNECTION, SQL_RESET_YES = 1 */
+    if (!SqlOk(SQLSetConnectAttrW(LDB->hDbc, RESET_CONNECTION, (SQLPOINTER)1, SQL_IS_INTEGER)))
+        return LumiOdbc_ERROR;
+    LDB->textTransaction = false;
+    return LumiOdbc_OK;
 }
 
 int __stdcall LumiOdbc_DescribeParams(HOdbcStmt AStmt, int* ATypes, int ACount)

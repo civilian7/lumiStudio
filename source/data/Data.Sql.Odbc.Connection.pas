@@ -14,6 +14,7 @@ uses
   Data.Sql.Provider,
   Data.Sql.QueryResult,
   Data.Sql.Connection.Base,
+  Data.Sql.Connection.Pool,
   Data.Sql.NumberParams,
   Data.Sql.Odbc.Api,
   Data.Sql.Odbc.Database,
@@ -30,7 +31,7 @@ type
   /// <summary>
   ///   ODBC IDatabaseConnection 구현
   /// </summary>
-  TOdbcConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable)
+  TOdbcConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbSessionRenewal)
   private
     FDatabase: TOdbcDatabase;
     FOwnsDatabase: Boolean;
@@ -73,6 +74,18 @@ type
     /// <param name="AMaxRows">가져올 최대 행 수입니다. 0 이하면 남은 행을 모두 읽습니다.</param>
     /// <remarks>주의: 행 수가 한도에 도달하면 다음 행을 확인하지 않고 HasMore를 설정합니다.</remarks>
     function  DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; override;
+    { SQL Server rolls the whole transaction back on some errors (a conversion, a deadlock, any with XACT_ABORT ON),
+      and what follows would be saved statement by statement. }
+    procedure StatementFailed(const ASQL, AMessage: string); override;
+    procedure StatementDone(const ASQL: string); override;
+    function  TransactionLost: Boolean; override;
+    function  StatementRefusal(const ASQL: string): string; override;
+    function  IsSqlServer: Boolean;
+    { a new transaction in place of one that is gone with nothing in it, or was ended by a statement of the program's:
+      from BeginTransaction to Commit the connection stays inside one }
+    procedure Reopen;
+    { IDbSessionRenewal }
+    function RenewSession(out ARestore: TArray<string>): Boolean;
   public
     constructor Create(ADatabase: TOdbcDatabase; AOwnsDatabase: Boolean = False);
     destructor Destroy; override;
@@ -105,6 +118,8 @@ type
     { LumiOdbc_IsAutoCommit(SQL_ATTR_AUTOCOMMIT) 으로 정확 추적 — MSSQL provider 도 동일. }
     /// <summary>ODBC 연결의 자동 커밋이 꺼져 있으면 True를 반환합니다.</summary>
     function  InTransaction: Boolean; override;
+    /// <summary>풀에 돌아가기 직전의 정리. SQL Server 에서 글로 연 트랜잭션(BEGIN TRANSACTION)도 되돌린다.</summary>
+    procedure ResetForReuse; override;
     /// <summary>ODBC 연결에 쌓인 서버 정보 메시지를 꺼냅니다.</summary>
     /// <remarks>주의: DLL이 반환한 메시지 개수를 문자열 길이로 사용하므로 메시지가 잘릴 수 있습니다.</remarks>
     function  DrainServerMessages: string;
@@ -129,12 +144,32 @@ uses
   Data.Sql.Numbers,
   Data.Sql.Trace,
   System.Math,
+  System.StrUtils,
+  System.RegularExpressions,
   Data.Sql.BlobLazy,
   Data.Sql.Connection.Common,
   System.Utils;
 {$ENDREGION}
 
 {$REGION 'TOdbcConnection'}
+
+{ Whether a statement of SQL Server may end the transaction by a COMMIT of its own: a procedure, or a text with the word
+  in it. A plain statement about data or tables cannot. }
+function MayCommitItself(const ASQL: string): Boolean;
+const
+  PlainStarts: array[0..9] of string =
+    ('SELECT', 'INSERT', 'UPDATE', 'DELETE', 'MERGE', 'WITH', 'CREATE', 'ALTER', 'DROP', 'TRUNCATE');
+begin
+  var Words := LeadingWords(ASQL, 1);
+  Result := (Words = nil) or not MatchStr(Words[0], PlainStarts) or
+    TRegEx.IsMatch(ASQL, '\b(EXEC|EXECUTE|COMMIT)\b', [roIgnoreCase]);
+end;
+
+{ a deadlock victim, a transaction that cannot be committed, an update conflict under snapshot isolation }
+function IsRollbackError(ACode: Integer): Boolean;
+begin
+  Result := (ACode = 1205) or (ACode = 3930) or (ACode = 3960) or (ACode = 3998);
+end;
 
 constructor TOdbcConnection.Create(ADatabase: TOdbcDatabase; AOwnsDatabase: Boolean);
 begin
@@ -210,6 +245,80 @@ procedure TOdbcConnection.DoDatabaseInterrupt;
 begin
   if (FDatabase <> nil) and FDatabase.Connected then
     FDatabase.Interrupt;
+end;
+
+function TOdbcConnection.IsSqlServer: Boolean;
+begin
+  Result := (FDatabase <> nil) and (FDatabase.Handle <> nil) and (LumiOdbc_IsSqlServer(FDatabase.Handle) <> 0);
+end;
+
+procedure TOdbcConnection.Reopen;
+begin
+  FTxHeld := False;
+  if (LumiOdbc_Rollback(FDatabase.Handle) <> LumiOdbc_OK) or (LumiOdbc_Begin(FDatabase.Handle) <> LumiOdbc_OK) then
+    raise EOdbcError.Create(LumiOdbc_ERROR, LumiOdbc_GetErrorMessage(FDatabase.Handle));
+end;
+
+procedure TOdbcConnection.StatementFailed(const ASQL, AMessage: string);
+begin
+  inherited;
+  if FTxWatched and not FTxLost and IsSqlServer then
+  begin
+    FTxDoubt := True;
+    FTxUnsure := MayCommitItself(ASQL) and
+      not IsRollbackError(LumiOdbc_GetErrorCode(FDatabase.Handle));
+  end;
+end;
+
+procedure TOdbcConnection.StatementDone(const ASQL: string);
+begin
+  inherited;
+  if not FTxWatched or FTxDoubt then
+    Exit;
+
+  FTxHeld := True;
+  if IsSqlServer and (IsFullRollback(ASQL) or IsCommitStatement(ASQL)) then
+    Reopen;
+end;
+
+function TOdbcConnection.TransactionLost: Boolean;
+begin
+  if FTxDoubt then
+  begin
+    { 1 the transaction is open, 0 the failed statement took it with it, -1 it can only be rolled back }
+    FTxDoubt := False;
+    try
+      CloseCursor;
+      var LState := DoQueryInt('SELECT XACT_STATE()');
+      FTxLost := (LState < 0) or ((LState = 0) and FTxHeld);
+      if LState < 0 then
+        FTxUnsure := False;
+      if LState > 0 then
+        { the statements in front of the one that failed, in a batch or a procedure, may have left something in it }
+        FTxHeld := True
+      else
+      if not FTxLost then
+        Reopen;
+    except
+      { no answer: the connection is gone, and its transaction with it }
+      FTxLost := True;
+    end;
+    if not FTxLost then
+    begin
+      FTxError := '';
+      FTxUnsure := False;
+    end;
+  end;
+  Result := inherited;
+end;
+
+function TOdbcConnection.StatementRefusal(const ASQL: string): string;
+begin
+  var LWasLost := FTxWatched and TransactionLost;
+  Result := inherited;
+  { a ROLLBACK the program sends for a transaction that is gone already: the server would refuse it }
+  if LWasLost and not FTxLost then
+    Reopen;
 end;
 
 function TOdbcConnection.GetFilePath: string;
@@ -381,15 +490,21 @@ begin
 
   if LumiOdbc_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = LumiOdbc_OK then
   try
-    if LumiOdbc_Step(LStmt) = LumiOdbc_ROW then
+    var LStep := LumiOdbc_Step(LStmt);
+    if LStep = LumiOdbc_ROW then
     begin
       var LText := LumiOdbc_ColumnText(LStmt, 0);
       if LText <> nil then
         Result := string(LText);
-    end;
+    end
+    else
+    if LStep <> LumiOdbc_DONE then
+      StatementFailed(ASQL, LumiOdbc_GetErrorMessage(FDatabase.Handle));
   finally
     LumiOdbc_Finalize(LStmt);
-  end;
+  end
+  else
+    StatementFailed(ASQL, LumiOdbc_GetErrorMessage(FDatabase.Handle));
 end;
 
 function TOdbcConnection.DoQueryResult(const ASQL: string): TQueryResult;
@@ -412,10 +527,18 @@ begin
     원본 SQL 폴백. 안전. }
   LSourceTable := '';
   LRowIdColIdx := -1;
+  LFinalSQL := ASQL;
+  // 주의: 트랜잭션 안에서는 붙이지 않는다 — 뷰나 GROUP BY 에서 실패하고, 그 실패가 트랜잭션을 가져갈 수 있다
+  //   (XACT_ABORT ON). 대신 BLOB 을 크기와 상관없이 바로 담는다(나중에 다시 읽을 키가 없다).
+  var LKeepsAll := False;
   if not FInternalQuery and IsSingleTableSelect(ASQL, LSourceTable) then
-    LFinalSQL := InjectColumnAfterSelect(ASQL, '%%physloc%%', ROWID_HIDDEN_COL)
-  else
-    LFinalSQL := ASQL;
+  begin
+    LKeepsAll := InTransaction;
+    if LKeepsAll then
+      LSourceTable := ''
+    else
+      LFinalSQL := InjectColumnAfterSelect(ASQL, '%%physloc%%', ROWID_HIDDEN_COL);
+  end;
 
   try
     LRC := LumiOdbc_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
@@ -518,7 +641,7 @@ begin
                   바이트를 채운다. FInternalQuery 모드에서는 rowid 메타가 없어 lazy
                   재조회가 불가하므로, 5MB 초과 청크/전체읽기에서도 .Data 가 비지
                   않도록 게이트를 우회한다. }
-                if FInternalQuery or (KeepsBlobBytes(LBlobSize)) then
+                if FInternalQuery or LKeepsAll or KeepsBlobBytes(LBlobSize) then
                 begin
                   SetLength(LBlob.Data, LBlobSize);
                   Move(LBlobPtr^, LBlob.Data[0], LBlobSize);
@@ -639,6 +762,18 @@ begin
     SetLength(Known.Types, Count);
     Known.Known := LumiOdbc_DescribeParams(AStmt, @Known.Types[0], Count) = LumiOdbc_OK;
     FInferred.Put(ASQL, Known);
+    { with XACT_ABORT ON the server may answer the question with an error and take the transaction along: the statement
+      must not run outside it }
+    if not Known.Known and FTxWatched and IsSqlServer then
+    begin
+      var WasHeld := FTxHeld;
+      StatementFailed(ASQL, LumiOdbc_GetErrorMessage(FDatabase.Handle));
+      { the statement itself has not run }
+      FTxUnsure := False;
+      if TransactionLost then
+        Exit(StatementRefusal(ASQL));
+      FTxHeld := WasHeld;
+    end;
   end;
 
   { the first fraction sent as a text to a place of unknown type; a whole number sent as a decimal to one }
@@ -906,6 +1041,7 @@ begin
     begin
       AResult.ErrorMessage := LumiOdbc_GetErrorMessage(FDatabase.Handle);
       AResult.SqlState := SafeGetSqlState;
+      StatementFailed('', AResult.ErrorMessage);
       Break;
     end;
 
@@ -1065,21 +1201,28 @@ end;
 
 procedure TOdbcConnection.BeginTransaction;
 begin
+  CloseCursor; { SQL Server takes no statement while rows are still to come }
   var LStarted := TSqlTrace.Start;
   if LumiOdbc_Begin(FDatabase.Handle) <> LumiOdbc_OK then
     raise EOdbcError.Create(LumiOdbc_ERROR, LumiOdbc_GetErrorMessage(FDatabase.Handle));
 
   Inc(FTxDepth);   // 풀 dangling-tx 추적
+  WatchTransaction;
+  { nothing in it yet }
+  FTxHeld := False;
   if TSqlTrace.Enabled then
     TSqlTrace.Done('BEGIN', LStarted);
 end;
 
 procedure TOdbcConnection.Commit;
 begin
+  CloseCursor;
+  CheckCommit;
   var LStarted := TSqlTrace.Start;
   if LumiOdbc_Commit(FDatabase.Handle) <> LumiOdbc_OK then
     raise EOdbcError.Create(LumiOdbc_ERROR, LumiOdbc_GetErrorMessage(FDatabase.Handle));
 
+  ForgetTransaction;
   if FTxDepth > 0 then
     Dec(FTxDepth);
   if TSqlTrace.Enabled then
@@ -1089,9 +1232,14 @@ end;
 procedure TOdbcConnection.Rollback;
 begin
   var LStarted := TSqlTrace.Start;
+  if RollbackIsDone then
+    Exit;
+
+  CloseCursor;
   if LumiOdbc_Rollback(FDatabase.Handle) <> LumiOdbc_OK then
     raise EOdbcError.Create(LumiOdbc_ERROR, LumiOdbc_GetErrorMessage(FDatabase.Handle));
 
+  ForgetTransaction;
   if FTxDepth > 0 then
     Dec(FTxDepth);
   if TSqlTrace.Enabled then
@@ -1103,6 +1251,31 @@ begin
   if (FDatabase = nil) or (FDatabase.Handle = nil) then
     Exit(False);
   Result := LumiOdbc_IsAutoCommit(FDatabase.Handle) = 0;
+end;
+
+procedure TOdbcConnection.ResetForReuse;
+begin
+  inherited;
+  { a transaction begun by a text is not known here; left open, its locks would stay until the connection is lent again.
+    Asked only of a connection such a text went through. }
+  if IsSqlServer and (LumiOdbc_SessionState(FDatabase.Handle) and SessionTransaction <> 0) and
+    (LumiOdbc_Execute(FDatabase.Handle, 'IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION') <> LumiOdbc_OK) then
+    raise EOdbcError.Create(LumiOdbc_ERROR, LumiOdbc_GetErrorMessage(FDatabase.Handle));
+end;
+
+function TOdbcConnection.RenewSession(out ARestore: TArray<string>): Boolean;
+begin
+  ARestore := nil;
+  if not IsSqlServer then
+    Exit(False);
+
+  Result := LumiOdbc_RenewSession(FDatabase.Handle) = LumiOdbc_OK;
+  if not Result then
+    { an old driver: the session stays as it is, but not with a transaction of the one before }
+    ARestore := ['IF @@TRANCOUNT > 0 RAISERROR(''A transaction is still open'', 16, 1)'];
+  { MS-TDS: "isolation levels are not reset"; some versions do it all the same. READ COMMITTED is what a login gets. }
+  if LumiOdbc_SessionState(FDatabase.Handle) and SessionIsolation <> 0 then
+    ARestore := ARestore + ['SET TRANSACTION ISOLATION LEVEL READ COMMITTED'];
 end;
 
 function TOdbcConnection.DrainServerMessages: string;

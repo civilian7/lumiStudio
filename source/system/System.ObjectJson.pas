@@ -361,12 +361,13 @@ end;
 
 function NumberOf(AValue: PJsonDataValue): Double;
 begin
-  Result := case AValue^.Typ of
-    jdtInt: AValue^.IntValue;
-    jdtLong: AValue^.LongValue;
-    jdtULong: AValue^.ULongValue;
+  case AValue^.Typ of
+    jdtInt: Result := AValue^.IntValue;
+    jdtLong: Result := AValue^.LongValue;
+    jdtULong: Result := AValue^.ULongValue;
   else
-    AValue^.FloatValue;
+    Result := AValue^.FloatValue;
+  end;
 end;
 
 { a whole number that fits Int64 }

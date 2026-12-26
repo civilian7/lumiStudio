@@ -61,6 +61,18 @@ type
   end;
 
   /// <summary>
+  ///   앞사람이 세션에 남긴 것(글로 연 트랜잭션, SET, 임시 표)을 지울 수 있는 연결의 옵션 인터페이스.
+  ///     풀이 쓰던 연결을 다시 빌려 주기 전에 부른다. 구현하지 않은 연결의 세션 설정은 그대로 남는다.
+  /// </summary>
+  IDbSessionRenewal = interface
+    ['{7B1D5A90-3E64-4C8F-A2D7-50C9E81F6B34}']
+    /// <summary>다음 요청이 세션을 접속 직후로 되돌리게 한다.</summary>
+    /// <param name="ARestore">풀이 이어서 실행할 문장. 하나라도 실패하면 그 연결은 다시 쓰지 않는다.</param>
+    /// <returns>True 면 세션이 지워지므로 InitSQL 을 다시 실행해야 한다.</returns>
+    function RenewSession(out ARestore: TArray<string>): Boolean;
+  end;
+
+  /// <summary>
   ///   명령 하나의 답을 기다리는 최대 시간을 정할 수 있는 연결의 옵션 인터페이스.
   ///     베이스 connection 이 구현한다(SQLite 처럼 서버가 없는 엔진은 값만 기억하고 아무것도 하지 않는다).
   /// </summary>
@@ -212,6 +224,7 @@ type
     ///     MySQL: 'SET time_zone=''+00:00''' 등.
     ///     PG: 'SET search_path=...' 등.
     ///     실패 시 해당 connection 폐기.
+    ///     SQL Server 는 쓰던 연결을 다시 빌려 줄 때도 실행한다(그때 세션이 접속 직후로 되돌아간다).
     ///     ⚠️ PoolerMode=pmTransaction 에서는 `SET ...`(non-LOCAL) 이 영구화되지 않음 —
     ///     대신 URI options 또는 OnAcquired 의 `SET LOCAL` 사용 권장.
     /// </summary>
@@ -283,6 +296,8 @@ type
     procedure DestroyItem(var AItem: TPoolItem);
     function  TryTakeIdleLocked(out AItem: TPoolItem): Boolean;
     function  ValidateOrDiscard(var AItem: TPoolItem): Boolean;
+    { 앞사람이 세션에 남긴 것을 지운다. 연결이 새것처럼 되지 못하면 예외 }
+    procedure RenewItem(const AItem: TPoolItem);
     procedure ResetItem(const AItem: TPoolItem);
     function  PingWithin(const AConnection: IDatabaseConnection; const APoolable: IDbPoolable): Boolean;
     procedure ReturnLease(ALease: TObject);
@@ -840,22 +855,36 @@ begin
     LLimit.SetCommandTimeoutMs(LSaved);
 end;
 
-function TConnectionPool.ValidateOrDiscard(var AItem: TPoolItem): Boolean;
+procedure TConnectionPool.RenewItem(const AItem: TPoolItem);
 var
   LPoolable: IDbPoolable;
+  LRenewal: IDbSessionRenewal;
+  LRestore: TArray<string>;
+begin
+  // 세션 되돌리기는 다음 요청에 실려 간다 — Ping 보다 먼저 표시해 두면 Ping 이 싣고 간다.
+  var LErased := Supports(AItem.Connection, IDbSessionRenewal, LRenewal) and LRenewal.RenewSession(LRestore);
+
+  if FConfig.ValidateOnAcquire and Supports(AItem.Connection, IDbPoolable, LPoolable) and
+    not PingWithin(AItem.Connection, LPoolable) then
+    raise EConnectionPoolError.Create('The connection does not answer');
+
+  for var I := 0 to High(LRestore) do
+    AItem.Connection.Execute(LRestore[I]);
+
+  if LErased then
+    for var I := 0 to High(FConfig.InitSQL) do
+      if Trim(FConfig.InitSQL[I]) <> '' then
+        AItem.Connection.Execute(FConfig.InitSQL[I]);
+end;
+
+function TConnectionPool.ValidateOrDiscard(var AItem: TPoolItem): Boolean;
 begin
   if AItem.Connection = nil then
     Exit(False);
 
   Result := True;
-  if not FConfig.ValidateOnAcquire then
-    Exit;
-
-  if not Supports(AItem.Connection, IDbPoolable, LPoolable) then
-    Exit;
-
   try
-    Result := PingWithin(AItem.Connection, LPoolable);
+    RenewItem(AItem);
   except
     Result := False;
   end;
@@ -980,7 +1009,7 @@ begin
 
       if LGotIdle then
       begin
-        // 락 밖에서 검증(Ping IO) — 실패 시 폐기하고 다음 idle 재시도.
+        // 락 밖에서 세션 되돌리기·검증(Ping IO) — 실패 시 폐기하고 다음 idle 재시도.
         if not ValidateOrDiscard(LItem) then
           Continue;
 

@@ -56,6 +56,13 @@ struct OdbcDB {
     std::atomic<bool>  abandoned{false};
     std::wstring       brokenError;
     CallGuard*         guard = nullptr;
+
+    /* SQL Server: between LumiOdbc_Begin and LumiOdbc_Commit/Rollback (the driver stays in autocommit mode) */
+    bool               inTransaction = false;
+    /* SQL Server, told by the text of the statements sent since the session was last renewed (NoteSessionText): one
+       may have begun a transaction by itself; one has set the isolation level */
+    bool               textTransaction = false;
+    bool               isolationChanged = false;
 };
 
 /* OdbcStmt::paramNumber */
@@ -65,6 +72,7 @@ constexpr unsigned char PARAM_DOUBLE = 2;
 struct OdbcStmt {
     SQLHSTMT     hStmt = SQL_NULL_HSTMT;
     OdbcDB*      db = nullptr;
+    std::wstring sql;                     /* SQL Server: the text with its ? markers, kept for DescribeParamsImpl */
 
     int           colCount = 0;
     std::wstring* colNames = nullptr;
@@ -78,6 +86,8 @@ struct OdbcStmt {
     bool          colsCached = false;
     bool          rowFetched = false;
     bool          executed = false;
+    bool          executeFailed = false;  /* the error is the connection's last one; Step reports it */
+    bool          finished = false;       /* Step has answered DONE: the results are read to their end */
 
     /* 파라미터 바인딩 — ? 마커가 있으면 deferred 실행.
        Prepare 는 SQLPrepare 만, Bind* 로 값 모은 뒤 첫 Step 에서 SQLBindParameter+SQLExecute. */

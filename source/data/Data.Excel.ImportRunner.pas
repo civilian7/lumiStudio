@@ -46,7 +46,8 @@ implementation
 uses
   System.IOUtils,
   System.StrUtils,
-  System.Lang;
+  System.Lang,
+  Data.Sql.Connection.Common;
 {$ENDREGION}
 
 resourcestring
@@ -374,8 +375,10 @@ var
   LBook: HXlsxBook;
   LCreateSql: string;
   LRowsInserted: Int64;
+  LInTransaction: Boolean;
 begin
   Result := Default(TExcelImportResult);
+  LInTransaction := False;
   if AProvider = nil then
   begin
     Result.Error := 'No active database provider';
@@ -398,6 +401,7 @@ begin
   try
     try
       AProvider.Connection.BeginTransaction;
+      LInTransaction := True;
     except
       // 일부 dialect 는 BEGIN 미지원 — 무시하고 계속
     end;
@@ -437,7 +441,8 @@ begin
             ' REFERENCES ' + AProvider.Dialect.QuoteIdentifier(C.ForeignKey.Table) +
             '(' + AProvider.Dialect.QuoteIdentifier(C.ForeignKey.Column) + ')';
           try
-            AProvider.Connection.Execute(LFkSql);
+            { 그 문장만 빠지게 — PostgreSQL 은 이 실패로 앞의 표와 행을 모두 잃는다 }
+            TConnectionCommon.ExecuteApart(AProvider.Connection, AProvider.Dialect, LFkSql, LInTransaction);
           except
             // FK 추가 실패는 fatal 아님 — 로그만 (Phase 2 에서 사용자에게 알림)
           end;
@@ -458,6 +463,12 @@ begin
 
         Result.Error := E.Message;
         Result.Success := False;
+        { 되돌렸으니 남은 것이 없다. MySQL·Oracle 은 CREATE TABLE 이 트랜잭션을 끝내 앞의 것이 남는다. }
+        if LInTransaction and not MatchText(AProvider.Dialect.DialectName, ['mysql', 'oracle']) then
+        begin
+          Result.TablesCreated := 0;
+          Result.RowsInserted := 0;
+        end;
       end;
     end;
   finally

@@ -25,6 +25,12 @@ const
   LumiPgsql_TEXT     = 3;
   LumiPgsql_BLOB     = 4;
   LumiPgsql_NULL     = 5;
+
+  { LumiPgsql_TransactionStatus }
+  PG_TRANSACTION_IDLE   = 0;
+  PG_TRANSACTION_ACTIVE = 1;  { a statement is still running }
+  PG_TRANSACTION_OPEN   = 2;
+  PG_TRANSACTION_FAILED = 3;  { a COMMIT would roll back }
   LumiPgsql_DATE     = 6;
   LumiPgsql_DATETIME = 7;
 
@@ -152,6 +158,8 @@ function LumiPgsql_Rollback(ADB: HPgDB): Integer; stdcall; external PgSQLDll del
 /// <summary>래퍼가 트랜잭션 진행 중으로 기록했으면 0, 그 외에는 1을 반환한다.</summary>
 /// <remarks>주의: SQL로 직접 트랜잭션을 제어하면 래퍼의 기록과 서버 상태가 어긋날 수 있다.</remarks>
 function LumiPgsql_IsAutoCommit(ADB: HPgDB): Integer; stdcall; external PgSQLDll delayed;
+/// <summary>서버가 마지막 답에서 알려 준 트랜잭션 상태(PG_TRANSACTION_*). 서버에 다녀오지 않으며, 직접 보낸 BEGIN 도 안다.</summary>
+function LumiPgsql_TransactionStatus(ADB: HPgDB): Integer; stdcall; external PgSQLDll delayed;
 
 { ---- Interrupt ---- }
 

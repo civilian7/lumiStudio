@@ -272,8 +272,10 @@ class function TExcelSyncRunner.Run(AProvider: IDatabaseProvider;
   const AOnProgress: TExcelSyncProgress): TSyncResult;
 var
   LBook: HXlsxBook;
+  LInTransaction: Boolean;
 begin
   Result := Default(TSyncResult);
+  LInTransaction := False;
   if not TFile.Exists(AEntry.FilePath) then
   begin
     Result.Error := 'File not found';
@@ -294,6 +296,7 @@ begin
   try
     try
       AProvider.Connection.BeginTransaction;
+      LInTransaction := True;
     except
     end;
 
@@ -319,6 +322,13 @@ begin
 
         Result.Error := E.Message;
         Result.Success := False;
+        { 되돌렸으니 반영된 행이 없다 }
+        if LInTransaction then
+        begin
+          Result.Inserted := 0;
+          Result.Updated := 0;
+          Result.Deleted := 0;
+        end;
       end;
     end;
   finally

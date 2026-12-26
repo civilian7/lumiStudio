@@ -17921,7 +17921,8 @@ begin
     if LineNumber >= 1 then
     begin
       RecordPlace;
-      Editor.GoToLineAndSetPosition(Min(LineNumber, Editor.Lines.Count));
+      { the editor counts lines from 0, the person from 1 }
+      Editor.GoToLineAndSetPosition(Min(LineNumber, Editor.Lines.Count) - 1);
     end;
   end;
 end;

@@ -179,6 +179,7 @@ type
     /// <summary>
     ///   연결을 새로 열 때마다 실행할 SQL(한 줄에 하나). 세션 문자셋·타임존 설정 등에 씁니다.
     /// </summary>
+    /// <remarks>SQL Server 는 쓰던 연결을 다시 빌려 줄 때도 실행합니다(앞사람이 바꾼 세션 설정을 지운 뒤).</remarks>
     property InitSQL: TStrings read FInitSQL write SetInitSQL;
   end;
 
@@ -277,6 +278,9 @@ type
     //   Connection/Lease 는 이 필드를 우선 반환해 트랜잭션 내 모든 실행이 같은 물리 연결을 탄다.
     FTxConn: IDatabaseConnection;
     FTxLease: IDbLease;
+    // Commit 이 예외를 냈고 되돌리기까지 마쳤다 — 이어서 부르는 Rollback 은 할 일이 없다.
+    FTxCommitFailed: Boolean;
+    procedure RollbackOnServer;
 
     procedure ApplyCommandTimeout;
     function  GetCommandTimeoutMs: Integer;
@@ -326,10 +330,17 @@ type
     procedure StartTransaction;
 
     /// <summary>활성 트랜잭션을 커밋하고 핀 고정을 해제합니다.</summary>
-    /// <exception cref="EDatabaseError">활성 트랜잭션이 없는 경우 발생</exception>
+    /// <remarks>
+    ///   트랜잭션 안에서 실패한 문장을 넘기고 커밋할 때, 그 실패로 서버가 트랜잭션을 되돌렸으면(PostgreSQL 은 모든
+    ///     오류, SQL Server 는 변환 오류·교착 등, MySQL 은 교착) 예외가 납니다. 저장된 것은 없고, 예외 뒤에는
+    ///     트랜잭션 밖이라 새로 시작할 수 있습니다. 이어서 <c>Rollback</c> 을 불러도 됩니다.
+    /// </remarks>
+    /// <exception cref="EDatabaseError">활성 트랜잭션이 없거나 커밋하지 못한 경우 발생</exception>
     procedure Commit;
 
     /// <summary>활성 트랜잭션을 롤백하고 핀 고정을 해제합니다.</summary>
+    /// <remarks>서버가 이미 되돌렸거나 연결이 끊겨 되돌릴 것이 없으면 예외 없이 끝납니다. <c>Commit</c> 이 예외를
+    ///   낸 바로 뒤에 불러도 같습니다.</remarks>
     /// <exception cref="EDatabaseError">활성 트랜잭션이 없는 경우 발생</exception>
     procedure Rollback;
 
@@ -2201,6 +2212,7 @@ begin
   //   고정된다. 풀/비풀 모드를 별도로 분기하지 않고 기존 Lease 획득 경로를 그대로 재사용한다.
   FTxLease := Lease;
   FTxConn := FTxLease.Connection;
+  FTxCommitFailed := False;
 
   try
     FTxConn.BeginTransaction;
@@ -2222,6 +2234,7 @@ begin
     try
       FTxConn.Commit;
     except
+      FTxCommitFailed := True;
       { 주의: 커밋이 실패하면(잠김, 끊김) 그 자리에서 되돌린다 — 상태만 지우면 연결은 트랜잭션 중인 채로 남아, 이후의
         쓰기가 성공처럼 보이다가 연결을 돌려줄 때 말없이 되돌려졌다. 오류는 그대로 올린다. }
       try
@@ -2236,15 +2249,35 @@ begin
   end;
 end;
 
+procedure TDatabase.RollbackOnServer;
+var
+  LPoolable: IDbPoolable;
+begin
+  try
+    FTxConn.Rollback;
+  except
+    { 끊긴 연결의 트랜잭션은 서버가 되돌린다 — 되돌리지 못했다는 오류가 except 에서 Rollback 을 부른 쪽의 원래
+      오류를 가리지 않게 한다. 연결이 살아 있으면 트랜잭션이 열린 채일 수 있으니 알린다. }
+    if not Supports(FTxConn, IDbPoolable, LPoolable) or LPoolable.Ping then
+      raise;
+  end;
+end;
+
 procedure TDatabase.Rollback;
 begin
+  if FTxCommitFailed and not InTransaction then
+  begin
+    FTxCommitFailed := False;
+    Exit;
+  end;
+
   if not InTransaction then
   begin
     raise EDatabaseError.Create(SRes(@SNoActiveTransaction));
   end;
 
   try
-    FTxConn.Rollback;
+    RollbackOnServer;
   finally
     FTxConn := nil;
     FTxLease := nil;

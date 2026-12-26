@@ -122,6 +122,7 @@ LUMI_API int __stdcall LumiMysql_Begin(HMySQLDB ADB);
 LUMI_API int __stdcall LumiMysql_Commit(HMySQLDB ADB);
 LUMI_API int __stdcall LumiMysql_Rollback(HMySQLDB ADB);
 LUMI_API int __stdcall LumiMysql_IsAutoCommit(HMySQLDB ADB);
+LUMI_API int __stdcall LumiMysql_InTransaction(HMySQLDB ADB);
 
 /* ---- Interrupt ---- */
 
