@@ -660,6 +660,12 @@ btn.close=닫기(&C)
 busy.cancel=취소
 busy.cancelling=취소하는 중...
 
+# 계산기
+calc.currency=통화
+calc.divide_by_zero=0으로 나눌 수 없습니다
+calc.float=부동소수
+calc.overflow=수가 너무 큽니다
+
 # 달력(Vcl.MonthCalendar)
 calendar.today=오늘
 
@@ -737,6 +743,9 @@ input.minlength=%d자 이상 입력하십시오.
 input.pattern=형식이 맞지 않습니다.
 input.pattern.invalid=검증 식이 잘못됐습니다 (%s)
 input.required=필수 입력 항목입니다.
+input.range=%s 이상 %s 이하로 입력하십시오.
+input.range.max=%s 이하로 입력하십시오.
+input.range.min=%s 이상으로 입력하십시오.
 
 # 목록 상자(Vcl.ListBox)
 listbox.confirm.delete="%s" 항목을 삭제할까요?

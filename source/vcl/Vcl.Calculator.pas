@@ -19,6 +19,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Math,
+  System.Decimals,
   Winapi.Windows,
   Vcl.WinControls,
   Vcl.WinForms,
@@ -49,8 +50,12 @@ type
     FOnValueChanged: TNotifyEvent;
 
     function  GetDisplayText: string;
+    function  GetNumber: TDecimal;
+    function  GetPercentOfBase: Boolean;
     function  GetValue: Double;
     function  GetValueKind: TCalcValueKind;
+    procedure SetNumber(const AValue: TDecimal);
+    procedure SetPercentOfBase(AValue: Boolean);
     procedure SetValue(const AValue: Double);
     procedure SetValueKind(const AValue: TCalcValueKind);
 
@@ -87,11 +92,22 @@ type
     /// <param name="AKey">누를 키.</param>
     procedure PressKey(AKey: TCalcKey);
 
+    /// <summary>글자 하나를 단추를 누른 것처럼 넣습니다. <c>=</c> 과 Enter 는 드롭다운을 확정합니다.</summary>
+    /// <returns>계산기가 아는 글자면 True.</returns>
+    /// <remarks>포커스가 입력 칸에 남아 있는 드롭다운이 친 글자를 넘길 때 씁니다.</remarks>
+    function  TypeKey(AChar: Char): Boolean;
+
     /// <summary>전부 지웁니다.</summary>
     procedure Clear;
 
     /// <summary>화면에 보이는 문자열.</summary>
     property DisplayText: string read GetDisplayText;
+
+    /// <summary>지금 값, 정확히.</summary>
+    property Number: TDecimal read GetNumber write SetNumber;
+
+    /// <summary><c>1200 + 10 % =</c> 을 1320 으로 셈할지. <c>TCalcEngine.PercentOfBase</c> 와 같습니다.</summary>
+    property PercentOfBase: Boolean read GetPercentOfBase write SetPercentOfBase;
   published
     /// <summary>지금 값.</summary>
     property Value: Double read GetValue write SetValue;
@@ -362,6 +378,16 @@ begin
   Result := FEngine.Display;
 end;
 
+function TCalculator.GetNumber: TDecimal;
+begin
+  Result := FEngine.Number;
+end;
+
+function TCalculator.GetPercentOfBase: Boolean;
+begin
+  Result := FEngine.PercentOfBase;
+end;
+
 function TCalculator.GetValue: Double;
 begin
   Result := FEngine.Value;
@@ -398,7 +424,7 @@ end;
 procedure TCalculator.PrepareDropdown(const AValue: string);
 begin
   { 열릴 때 에디트의 값을 이어받는다 — 다시 치게 하지 않는다. }
-  FEngine.Value := StrToFloatDef(AValue, 0, System.SysUtils.FormatSettings);
+  FEngine.Number := AValue.ToDecimal(TDecimal.Zero);
   SyncDisplay;
 end;
 
@@ -451,6 +477,34 @@ end;
 procedure TCalculator.SetDropdownHost(const AHost: IDropdownHost);
 begin
   FHost := AHost;
+end;
+
+procedure TCalculator.SetNumber(const AValue: TDecimal);
+begin
+  FEngine.Number := AValue;
+  SyncDisplay;
+end;
+
+procedure TCalculator.SetPercentOfBase(AValue: Boolean);
+begin
+  FEngine.PercentOfBase := AValue;
+end;
+
+function TCalculator.TypeKey(AChar: Char): Boolean;
+begin
+  if (AChar = '=') or (AChar = #13) then
+  begin
+    PressKey(ckEquals);
+
+    Exit(True);
+  end;
+
+  Result := FEngine.PressChar(AChar);
+  if Result then
+  begin
+    SyncDisplay;
+    DoValueChanged;
+  end;
 end;
 
 procedure TCalculator.SetValue(const AValue: Double);

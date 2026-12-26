@@ -4842,6 +4842,7 @@ Vcl.ControlsReg.SFieldHeadingDescription=The heading of a group of fields on an 
 Vcl.ControlsReg.SValueListEditorDescription=Edits name=value pairs in a grid.
 Vcl.ControlsReg.SSpinEditDescription=A number box with up and down buttons.
 Vcl.ControlsReg.SAmountEditDescription=An amount box that shows thousands separators.
+Vcl.ControlsReg.SNumberEditDescription=A number box for whole numbers, reals and currency, with thousands separators, a calculator and range checks.
 Vcl.ControlsReg.SPaintBoxDescription=An area its OnPaint draws.
 Vcl.ControlsReg.SOtpInputDescription=A box for each digit of a code or a PIN; OnComplete runs when all are filled.
 Vcl.ControlsReg.STabControlDescription=A row of tabs over one content area.
@@ -4884,6 +4885,7 @@ Vcl.DBReg.SDbButtonEditDescription=A text box with a button, bound to a field.
 Vcl.DBReg.SDbComboEditDescription=A text box with a drop-down list, bound to a field.
 Vcl.DBReg.SDbSpinEditDescription=A number box bound to a field.
 Vcl.DBReg.SDbAmountEditDescription=An amount box bound to a field.
+Vcl.DBReg.SDbNumberEditDescription=A number box bound to a field.
 Vcl.DBReg.SDbDateTimePickerDescription=Picks a field's date or time.
 Vcl.DBReg.SDbMonthCalendarDescription=Picks a field's date from a month calendar.
 Vcl.DBReg.SDbSwitchDescription=Switches a field's value on or off.

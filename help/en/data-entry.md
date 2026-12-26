@@ -2,6 +2,54 @@
 
 Parts that screens for entering vouchers and lists use often: an amount box, combo and list boxes filled from JSON, a grid combo that commits when you pick, grid checks that survive a reload, and validation when OK is pressed.
 
+## The number box
+
+`TNumberEdit` takes whole numbers, reals and currency. It is on the **Additional** page of the palette. A comma appears every three digits while you type, and the caret stays behind the same digit. The value is held as decimal digits, so a whole number of 19 digits is exact and so is 0.1 added many times.
+
+```pascal
+edtPrice.NumberKind := nkCurrency;
+edtPrice.MinValue := '0';                // empty is no limit; '0' is a limit of 0
+edtPrice.Value := 1234567;               // 1,234,567
+if not edtPrice.IsEmpty then             // an empty box is not a box with 0
+  Total := Total + edtPrice.AsCurrency * Count;
+```
+
+| `NumberKind` | Takes |
+|---|---|
+| `nkInteger` | whole numbers, all of `Int64` (19 digits); the default |
+| `nkFloat` | reals, up to 15 significant digits |
+| `nkCurrency` | up to four decimals, all of `Currency` |
+| `nkDecimal` | up to 64 digits before and after the point together |
+
+**Reading the value.** `Value` is a `TDecimal`. For another type there are `AsInteger`, `AsFloat`, `AsCurrency` and `AsVariant` (`Null` when empty). A value that the type cannot hold raises an exception; it is never cut. `ValueOr(…)` gives what an empty box should count as.
+
+**Decimals.** With `DecimalPlaces` set, no more decimals can be typed; what is pasted or comes from the calculator is rounded as `Rounding` says. Missing decimals are filled with zeros when you leave, unless `PadDecimals` is off. A value from code or data is not rounded: if it has more decimals than are shown, the box shows it shortened and `HasHiddenDecimals` is True. A box that the user only passes through keeps its value.
+
+**Negative numbers.** Each `-` turns the sign around; with the whole text selected it starts anew. With `AllowNegative` off, a negative number can neither be typed nor pasted. `NegativeStyle` shows `(1,234)` once you leave, and `UseNegativeColor` shows it in the error colour; `TNumberEdit::negative` in a style sheet sets another.
+
+**Range.** Nothing is stopped while you type. On leaving, a value outside the range stays and is shown as an error. `RangeAction := raClamp` moves it to the nearer end.
+
+**Text before and after.** `Prefix` and `Suffix` (`₩`, `$`, `%`, `kg`) are only shown: the caret does not enter them, and neither the value nor a copy contains them. `UseCurrencySymbol` takes the symbol of the locale. The same goes for `%`: a box where you type 10 shows `10%` and its value is 10, not 0.1.
+
+**Pasting and copying.** `₩1,234,500원`, `(1,234.50)`, full-width digits and white space around the number are understood. What is not a number leaves the box as it was. A copy has no commas, so it is a number when pasted into Excel; `CopyFormat := ncAsShown` copies what is shown.
+
+**Calculator.** The button, F4 or Alt+Down opens it. It starts with the value of the box; `=` or Enter puts the result in, Esc leaves the old value. `%` has no button but can be typed: `1200+10%=` is 1320.
+
+**Keys.** Up and Down change the value by `Increment`, Page Up and Page Down by `PageIncrement`. The up and down buttons (`ShowSpinButtons`) and the mouse wheel (`UseMouseWheel`) are off by default. `UnitKeys` lets `1.5` and `k` give 1,500.
+
+**The amount in words.** A label set as `ReadingLabel` shows the amount read in Korean; `ReadingHint` shows it as a hint.
+
+`TDbNumberEdit` is the same box bound to a field, on the **Data Controls** page. It takes the kind, the decimals and the range from the field; what is set on the box comes first. NULL is an empty box.
+
+There are several boxes for numbers. Use `TNumberEdit` on a new screen.
+
+| Control | What is different |
+|---|---|
+| `TNumberEdit` | Whole numbers, reals and currency. Tells empty from 0 and shows a value out of range as an error. |
+| `TAmountEdit` | A whole amount of up to 18 digits. Keeps only the digits of a pasted text. |
+| `TSpinEdit` | A small number with up and down buttons. Empty becomes 0, and a value out of range is moved to its end. The value is a `Double`. |
+| `TCalcEdit` | A box with a calculator. It is never empty and has no commas while you type. The value is a `Double`. |
+
 ## The amount box
 
 `TAmountEdit` takes a whole amount. It is on the **Additional** page of the palette. It takes digits only and shows them at the right with a comma every three digits. The commas are there while you type, and the caret stays after the same digit.
@@ -25,7 +73,7 @@ Of a pasted text only the digits stay: commas, spaces and currency letters are d
 
 `TDbAmountEdit` is the same box bound to a field. It is on the **Data Controls** page; set `DataSource` and `DataField`. An empty box is stored as NULL.
 
-For decimals, a range or up and down buttons use `TSpinEdit`.
+For decimals, a range or up and down buttons use `TNumberEdit`.
 
 ## Filling a combo box and a list box from JSON
 

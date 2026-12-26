@@ -9,6 +9,9 @@
 ///   주의: <b>0 으로 나누면 오류 상태로 들어간다.</b> 예외를 던지지 않는다 — 계산기는 사용자가
 ///   실수하는 것이 정상인 물건이라, 오류마다 예외가 올라오면 앱이 그것을 삼키느라 바빠진다.
 ///   <see cref="TCalcEngine.HasError"/> 로 묻고, 아무 숫자나 누르면 풀린다.
+///
+///   <para>셈은 십진수(<c>TDecimal</c>)로 한다. 0.1 을 열 번 더하면 정확히 1 이고, 19자리 정수나 큰 금액도 끝자리가
+///   틀리지 않는다.</para>
 /// </remarks>
 unit Vcl.CalcEngine;
 
@@ -17,7 +20,9 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  System.Math;
+  System.Math,
+  System.Decimals,
+  System.Lang;
 {$ENDREGION}
 
 type
@@ -55,7 +60,7 @@ type
 
   /// <summary>값을 어떤 수로 다룰지.</summary>
   TCalcValueKind = (
-    /// <summary>부동소수(<c>Double</c>). 일반 수치 계산.</summary>
+    /// <summary>일반 수치 계산. 나누기는 유효 숫자 40자리까지 구합니다.</summary>
     cvkFloat,
     /// <summary>
     ///   통화(<c>Currency</c>). 연산마다 소수 넷째 자리로 맞춰 <b>오차가 쌓이지 않는다</b>.
@@ -75,20 +80,27 @@ type
   TCalcEngine = class
   private
     FEntry: string;
+    { 치는 중이 아닐 때 FEntry 가 보이는 수. 글은 자릿수를 줄여 보일 수 있어, 셈은 이것으로 잇는다. }
+    FEntryNumber: TDecimal;
     FHasError: Boolean;
-    FLastOperand: Double;
     FLastOp: TCalcKey;
     FPendingOp: TCalcKey;
-    FRepeatOperand: Double;
+    FPercentOfBase: Boolean;
+    FRepeatOperand: TDecimal;
     FTyping: Boolean;
-    FValue: Double;
+    FValue: TDecimal;
     FValueKind: TCalcValueKind;
 
-    function  EntryValue: Double;
+    procedure Fail(const AMessage: string);
+    function  GetValue: Double;
+    procedure SetNumber(const AValue: TDecimal);
+    /// <summary>셈한 값을 화면에 놓는다.</summary>
+    procedure ShowNumber(const AValue: TDecimal);
+    function  EntryValue: TDecimal;
     /// <summary>지금 값을 화면 문자열로.</summary>
-    function  Format(const AValue: Double): string;
+    function  Format(const AValue: TDecimal): string;
     /// <summary>대기 중인 연산을 적용한다. 0 나눗셈이면 오류 상태로 들어간다.</summary>
-    procedure ApplyPending(const AOperand: Double);
+    procedure ApplyPending(const AOperand: TDecimal);
     procedure PressDigit(AKey: TCalcKey);
     procedure PressOperator(AKey: TCalcKey);
     procedure PressEquals;
@@ -98,10 +110,10 @@ type
     ///   통화 모드면 소수 넷째 자리로 맞춘다.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>매 연산마다</b> 맞춘다. 끝에서 한 번만 반올림하면 그 사이의 부동소수 먼지가
-    ///   <b>이미 쌓인 뒤</b>다 — 0.1+0.2 를 스무 번 더하면 마지막에 반올림해도 늦다.
+    ///   <b>매 연산마다</b> 맞춘다. 화면에 보이는 수로 셈을 이어야 손으로 검산한 것과 같다. 딱 절반은 짝수 쪽으로
+    ///   보낸다(<c>Currency</c> 의 반올림과 같다).
     /// </remarks>
-    function  Snap(const AValue: Double): Double;
+    function  Snap(const AValue: TDecimal): TDecimal;
   public
     constructor Create;
 
@@ -132,7 +144,17 @@ type
     property HasError: Boolean read FHasError;
 
     /// <summary>지금 값. 대입하면 입력 상태가 초기화됩니다.</summary>
-    property Value: Double read FValue write SetValue;
+    /// <remarks>넣을 때는 유효 숫자 15자리로 읽습니다. 정확한 값은 <see cref="Number"/> 입니다.</remarks>
+    property Value: Double read GetValue write SetValue;
+
+    /// <summary>지금 값, 정확히. 대입하면 입력 상태가 초기화됩니다.</summary>
+    property Number: TDecimal read FValue write SetNumber;
+
+    /// <summary>
+    ///   더하기·빼기 뒤의 <c>%</c> 를 앞 수의 백분율로 볼지. 켜면 <c>1200 + 10 % =</c> 이 1320 이고, 끄면(기본) 친 수를
+    ///   100 으로 나누기만 해 1200.1 입니다. 곱하기·나누기 뒤에서는 언제나 100 으로 나눕니다.
+    /// </summary>
+    property PercentOfBase: Boolean read FPercentOfBase write FPercentOfBase;
 
     /// <summary>
     ///   값을 어떤 수로 다룰지. 바꾸면 지금 값도 그 규칙으로 다시 맞춥니다.
@@ -143,8 +165,14 @@ type
 implementation
 
 const
-  /// <summary>화면에 보일 최대 유효 자릿수. 이보다 길면 지수 표기로 넘어간다.</summary>
+  /// <summary>그대로 보일 수 있는 자릿수. 정수가 이보다 길면 지수 표기로 넘어간다.</summary>
+  EXACT_DIGITS = 28;
+
+  /// <summary>끝나지 않는 몫(1 ÷ 3)과 지수 표기의 유효 자릿수.</summary>
   DISPLAY_DIGITS = 15;
+
+  /// <summary>정수가 이보다 길면 넘친 것으로 본다 — <c>Double</c> 이 담는 만큼이다.</summary>
+  MAX_INTEGER_DIGITS = 308;
 
   /// <summary><c>Currency</c> 의 소수 자릿수 — 이 타입의 정의값이라 상수로 둔다.</summary>
   CURRENCY_DECIMALS = 4;
@@ -154,9 +182,9 @@ function TCalcValueKindHelper.ToString: string;
 begin
   case Self of
     cvkCurrency:
-      Result := '통화';
+      Result := SLangDef('calc.currency', '통화');
   else
-    Result := '부동소수';
+    Result := SLangDef('calc.float', '부동소수');
   end;
 end;
 {$ENDREGION}
@@ -168,69 +196,112 @@ begin
   Reset;
 end;
 
-procedure TCalcEngine.ApplyPending(const AOperand: Double);
+procedure TCalcEngine.ApplyPending(const AOperand: TDecimal);
 begin
+  var LResult := AOperand;
+
   case FPendingOp of
     ckAdd:
-      FValue := Snap(FValue + AOperand);
+      LResult := FValue + AOperand;
 
     ckSub:
-      FValue := Snap(FValue - AOperand);
+      LResult := FValue - AOperand;
 
     ckMul:
-      FValue := Snap(FValue * AOperand);
+      LResult := FValue * AOperand;
 
     ckDiv:
       begin
         { 주의: 0 으로 나누면 <b>예외를 던지지 않는다</b> — 사용자가 실수하는 것이 정상인
           물건이라, 오류마다 예외가 올라오면 앱이 그것을 삼키느라 바빠진다. }
-        { 주의: 정확히 0 일 때만이다 — IsZero 의 기본 허용오차(1E-12)로 보면 1 ÷ 1E-13 이 오류로 막혔다. }
-        if AOperand = 0 then
+        if AOperand.IsZero then
         begin
-          FHasError := True;
-          FValue := 0;
-          FEntry := '0으로 나눌 수 없습니다';
-          FPendingOp := ckNone;
+          Fail(SLangDef('calc.divide_by_zero', '0으로 나눌 수 없습니다'));
 
           Exit;
         end;
 
-        FValue := Snap(FValue / AOperand);
+        LResult := FValue / AOperand;
       end;
-  else
-    FValue := AOperand;
   end;
 
+  if LResult.IntegerDigits > MAX_INTEGER_DIGITS then
+  begin
+    Fail(SLangDef('calc.overflow', '수가 너무 큽니다'));
+
+    Exit;
+  end;
+
+  if FPendingOp <> ckNone then
+  begin
+    LResult := Snap(LResult);
+  end;
+
+  FValue := LResult;
   FPendingOp := ckNone;
 end;
 
-function TCalcEngine.EntryValue: Double;
+procedure TCalcEngine.Fail(const AMessage: string);
 begin
-  Result := StrToFloatDef(FEntry, 0, System.SysUtils.FormatSettings);
+  FHasError := True;
+  FValue := 0;
+  FEntry := AMessage;
+  FEntryNumber := 0;
+  FPendingOp := ckNone;
 end;
 
-function TCalcEngine.Format(const AValue: Double): string;
+function TCalcEngine.EntryValue: TDecimal;
 begin
-  if FValueKind = cvkCurrency then
+  if not FTyping then
   begin
-    { 통화는 자릿수가 정해져 있다 — 지수 표기로 넘어갈 일이 없다. }
-    Exit(System.SysUtils.Format('%.*f', [CURRENCY_DECIMALS, AValue]).TrimRight(['0']).TrimRight(['.', ',']));
+    Exit(FEntryNumber);
   end;
 
-  Result := FloatToStrF(AValue, ffGeneral, DISPLAY_DIGITS, 0);
+  { 친 글은 숫자, 소수점 하나, 맨 앞의 부호뿐이다 }
+  var LText := FEntry.Replace(System.SysUtils.FormatSettings.DecimalSeparator, '.');
+  if LText.EndsWith('.') then
+  begin
+    LText := LText.Substring(0, Length(LText) - 1);
+  end;
+
+  if not TDecimal.TryParse(LText, Result) then
+  begin
+    Result := 0;
+  end;
 end;
 
-function TCalcEngine.Snap(const AValue: Double): Double;
+function TCalcEngine.Format(const AValue: TDecimal): string;
 begin
-  if FValueKind <> cvkCurrency then
+  var LShown := AValue;
+  if AValue.SignificantDigits > EXACT_DIGITS then
   begin
-    Exit(AValue);
+    LShown := AValue.RoundSignificant(DISPLAY_DIGITS);
   end;
 
-  { 주의: Currency 를 거쳐 되돌린다 — 그 타입이 곧 「소수 넷째 자리까지의 정수」다.
-    범위를 넘으면 그대로 둔다(예외로 계산을 끊지 않는다). }
-  var LAmount: Currency;
-  Result := if TryFloatToCurr(AValue, LAmount) then CurrToFloat(LAmount) else AValue;
+  { 아주 크거나 아주 작은 수만 지수 표기. 통화는 자릿수가 정해져 있어 작은 쪽이 없다. }
+  if (LShown.IntegerDigits > EXACT_DIGITS) or
+    ((FValueKind <> cvkCurrency) and not LShown.IsZero and (LShown.Abs < TDecimal.Parse('0.00001'))) then
+  begin
+    Exit(FloatToStrF(LShown.ToDouble, ffGeneral, DISPLAY_DIGITS, 0));
+  end;
+
+  Result := LShown.ToText(0, System.SysUtils.FormatSettings.DecimalSeparator);
+end;
+
+function TCalcEngine.GetValue: Double;
+begin
+  Result := FValue.ToDouble;
+end;
+
+procedure TCalcEngine.ShowNumber(const AValue: TDecimal);
+begin
+  FEntryNumber := AValue;
+  FEntry := Format(AValue);
+end;
+
+function TCalcEngine.Snap(const AValue: TDecimal): TDecimal;
+begin
+  Result := if FValueKind = cvkCurrency then AValue.Round(CURRENCY_DECIMALS, drHalfEven) else AValue;
 end;
 
 procedure TCalcEngine.Press(AKey: TCalcKey);
@@ -251,6 +322,7 @@ begin
     ckClearEntry:
       begin
         FEntry := '0';
+        FEntryNumber := 0;
         FTyping := False;
         FHasError := False;
       end;
@@ -259,6 +331,13 @@ begin
       begin
         if FHasError then
         begin
+          Exit;
+        end;
+
+        if not FTyping then
+        begin
+          ShowNumber(-FEntryNumber);
+
           Exit;
         end;
 
@@ -280,10 +359,17 @@ begin
           Exit;
         end;
 
-        { 주의: <b>「a + b %」 관행을 쓰지 않는다.</b> 그 규칙(a + a*b/100)은 계산기마다 다르고,
-          곱셈·나눗셈에서는 또 다르게 동작해 <b>어느 쪽인지 알 수 없는 값</b>이 나온다.
-          여기서는 <b>지금 친 수를 100으로 나눈다</b> — 언제나 같은 뜻이다. }
-        FEntry := Format(Snap(EntryValue / 100));
+        { 기본은 「a + b %」 관행을 쓰지 않는다 — 그 규칙은 계산기마다 다르다. 지금 친 수를 100으로 나누면 언제나 같은
+          뜻이다. 관행대로를 원하는 쪽만 켠다. }
+        if FPercentOfBase and (FPendingOp in [ckAdd, ckSub]) then
+        begin
+          ShowNumber(Snap(FValue * EntryValue / 100));
+        end
+        else
+        begin
+          ShowNumber(Snap(EntryValue / 100));
+        end;
+
         FTyping := False;
       end;
 
@@ -299,6 +385,7 @@ begin
         if Length(FEntry) <= 1 then
         begin
           FEntry := '0';
+          FEntryNumber := 0;
           FTyping := False;
 
           Exit;
@@ -308,6 +395,7 @@ begin
         if (FEntry = '') or (FEntry = '-') then
         begin
           FEntry := '0';
+          FEntryNumber := 0;
           FTyping := False;
         end;
       end;
@@ -429,7 +517,7 @@ begin
 
   if not FHasError then
   begin
-    FEntry := Format(FValue);
+    ShowNumber(FValue);
   end;
 
   FTyping := False;
@@ -459,7 +547,7 @@ begin
       Exit;
     end;
 
-    FEntry := Format(FValue);
+    ShowNumber(FValue);
   end
   else
   begin
@@ -476,9 +564,9 @@ end;
 procedure TCalcEngine.Reset;
 begin
   FEntry := '0';
+  FEntryNumber := 0;
   FHasError := False;
   FLastOp := ckNone;
-  FLastOperand := 0;
   FPendingOp := ckNone;
   FRepeatOperand := 0;
   FTyping := False;
@@ -487,8 +575,13 @@ end;
 
 procedure TCalcEngine.SetValue(const AValue: Double);
 begin
+  SetNumber(AValue);
+end;
+
+procedure TCalcEngine.SetNumber(const AValue: TDecimal);
+begin
   FValue := Snap(AValue);
-  FEntry := Format(FValue);
+  ShowNumber(FValue);
   FTyping := False;
   FHasError := False;
   FPendingOp := ckNone;
@@ -505,7 +598,7 @@ begin
   FValueKind := AValue;
 
   { 규칙이 바뀌었으니 지금 값도 그 규칙으로 다시 맞춘다 — 안 그러면 화면과 셈이 갈린다. }
-  SetValue(FValue);
+  SetNumber(FValue);
 end;
 {$ENDREGION}
 

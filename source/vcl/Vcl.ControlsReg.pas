@@ -40,6 +40,7 @@ uses
   Vcl.ValEdit,
   Vcl.Samples.Spin,
   Vcl.AmountEdit,
+  Vcl.NumberEdit,
   Vcl.PaintBox,
   Vcl.OtpInput,
   Vcl.TabControl,
@@ -92,6 +93,7 @@ resourcestring
   SValueListEditorDescription = '이름=값 쌍을 표로 편집합니다.';
   SSpinEditDescription = '위아래 단추로 숫자를 바꾸는 입력 칸입니다.';
   SAmountEditDescription = '천 단위 구분 기호를 넣어 보이는 금액 입력 칸입니다.';
+  SNumberEditDescription = '정수, 실수, 통화를 받는 숫자 입력 칸입니다. 천 단위 구분 기호, 계산기, 범위 검사를 갖추고 있습니다.';
   SPaintBoxDescription = 'OnPaint 에서 직접 그리는 영역입니다.';
   SOtpInputDescription = '인증 코드나 PIN 을 한 칸에 한 자리씩 받는 입력 칸입니다. 다 채우면 OnComplete 를 실행합니다.';
   STabControlDescription = '탭 줄과 내용 영역 하나입니다.';
@@ -117,7 +119,7 @@ resourcestring
   SShellTreeComboBoxDescription = '폴더를 고르는 드롭다운 상자입니다.';
 
 var
-  Descriptions: array[0..49] of TResStringItem;
+  Descriptions: array[0..50] of TResStringItem;
 
 {$embedstr MenuBarIcon 'icons\MenuBar.svg'}
 {$embedstr PopupMenuIcon 'icons\PopupMenu.svg'}
@@ -145,6 +147,7 @@ var
 {$embedstr FieldHeadingIcon 'icons\FieldHeading.svg'}
 {$embedstr ValueListEditorIcon 'icons\ValueListEditor.svg'}
 {$embedstr SpinEditIcon 'icons\SpinEdit.svg'}
+{$embedstr NumberEditIcon 'icons\NumberEdit.svg'}
 {$embedstr PaintBoxIcon 'icons\PaintBox.svg'}
 {$embedstr OtpInputIcon 'icons\OtpInput.svg'}
 {$embedstr TabControlIcon 'icons\TabControl.svg'}
@@ -169,7 +172,7 @@ var
 procedure Register;
 begin
   RegisterComponents('Standard', [Vcl.Bar.TMenuBar, Vcl.Bar.TPopupMenu, Vcl.Edit.TEdit, Vcl.Memo.TMemo, Vcl.Buttons.TButton, Vcl.CheckControls.TCheckBox, Vcl.CheckControls.TRadioButton, Vcl.ListBox.TListBox, Vcl.ComboBox.TComboBox, Vcl.RangeControls.TScrollBar, Vcl.CheckControls.TGroupBox, Vcl.RadioGroup.TRadioGroup, Vcl.CheckGroup.TCheckGroup]);
-  RegisterComponents('Additional', [Vcl.Buttons.TSpeedButton, Vcl.Mask.TMaskEdit, Vcl.Shape.TShape, Vcl.Bevel.TBevel, Vcl.ScrollBox.TScrollBox, Vcl.Splitter.TSplitter, Vcl.FlowPanel.TFlowPanel, Vcl.GridPanel.TGridPanel, Vcl.FieldPanel.TFieldPanel, Vcl.FieldPanel.TFieldBox, Vcl.FieldPanel.TFieldHeading, Vcl.ValEdit.TValueListEditor, Vcl.Samples.Spin.TSpinEdit, Vcl.AmountEdit.TAmountEdit, Vcl.PaintBox.TPaintBox, Vcl.OtpInput.TOtpInput]);
+  RegisterComponents('Additional', [Vcl.Buttons.TSpeedButton, Vcl.Mask.TMaskEdit, Vcl.Shape.TShape, Vcl.Bevel.TBevel, Vcl.ScrollBox.TScrollBox, Vcl.Splitter.TSplitter, Vcl.FlowPanel.TFlowPanel, Vcl.GridPanel.TGridPanel, Vcl.FieldPanel.TFieldPanel, Vcl.FieldPanel.TFieldBox, Vcl.FieldPanel.TFieldHeading, Vcl.ValEdit.TValueListEditor, Vcl.Samples.Spin.TSpinEdit, Vcl.AmountEdit.TAmountEdit, Vcl.NumberEdit.TNumberEdit, Vcl.PaintBox.TPaintBox, Vcl.OtpInput.TOtpInput]);
   RegisterComponents('Win32', [Vcl.TabControl.TTabControl, Vcl.PageControl.TPageControl, Vcl.RangeControls.TSlider, Vcl.RangeControls.TProgressBar, Vcl.UpDown.TUpDown, Vcl.DateTimePicker.TDateTimePicker, Vcl.MonthCalendar.TMonthCalendar, Vcl.TreeView.TTreeView, Vcl.ListView.TListView, Vcl.StatusBar.TStatusBar, Vcl.Bar.TToolBar, Vcl.ToolButton.TToolButton, Vcl.ImgList.TImageList]);
   RegisterComponents('System', [Vcl.GlobalHotKeys.TGlobalHotKeys]);
   RegisterComponents('Windows 10', [Vcl.WinXCtrls.TSwitch, Vcl.WinXCtrls.TSearchBox]);
@@ -203,6 +206,7 @@ begin
   RegisterFormClassIcon(Vcl.ValEdit.TValueListEditor, DecodeEmbedded(ValueListEditorIcon));
   RegisterFormClassIcon(Vcl.Samples.Spin.TSpinEdit, DecodeEmbedded(SpinEditIcon));
   RegisterFormClassIcon(Vcl.AmountEdit.TAmountEdit, DecodeEmbedded(EditIcon));
+  RegisterFormClassIcon(Vcl.NumberEdit.TNumberEdit, DecodeEmbedded(NumberEditIcon));
   RegisterFormClassIcon(Vcl.PaintBox.TPaintBox, DecodeEmbedded(PaintBoxIcon));
   RegisterFormClassIcon(Vcl.OtpInput.TOtpInput, DecodeEmbedded(OtpInputIcon));
   RegisterFormClassIcon(Vcl.TabControl.TTabControl, DecodeEmbedded(TabControlIcon));
@@ -297,6 +301,7 @@ begin
   RegisterComponentDescription(Vcl.ValEdit.TValueListEditor, @SValueListEditorDescription);
   RegisterComponentDescription(Vcl.Samples.Spin.TSpinEdit, @SSpinEditDescription);
   RegisterComponentDescription(Vcl.AmountEdit.TAmountEdit, @SAmountEditDescription);
+  RegisterComponentDescription(Vcl.NumberEdit.TNumberEdit, @SNumberEditDescription);
   RegisterComponentDescription(Vcl.PaintBox.TPaintBox, @SPaintBoxDescription);
   RegisterComponentDescription(Vcl.OtpInput.TOtpInput, @SOtpInputDescription);
   RegisterComponentDescription(Vcl.TabControl.TTabControl, @STabControlDescription);
@@ -350,29 +355,30 @@ initialization
   Descriptions[24].Res := @SValueListEditorDescription; Descriptions[24].Name := 'SValueListEditorDescription';
   Descriptions[25].Res := @SSpinEditDescription; Descriptions[25].Name := 'SSpinEditDescription';
   Descriptions[26].Res := @SAmountEditDescription; Descriptions[26].Name := 'SAmountEditDescription';
-  Descriptions[27].Res := @SPaintBoxDescription; Descriptions[27].Name := 'SPaintBoxDescription';
-  Descriptions[28].Res := @SOtpInputDescription; Descriptions[28].Name := 'SOtpInputDescription';
-  Descriptions[29].Res := @STabControlDescription; Descriptions[29].Name := 'STabControlDescription';
-  Descriptions[30].Res := @SPageControlDescription; Descriptions[30].Name := 'SPageControlDescription';
-  Descriptions[31].Res := @SSliderDescription; Descriptions[31].Name := 'SSliderDescription';
-  Descriptions[32].Res := @SProgressBarDescription; Descriptions[32].Name := 'SProgressBarDescription';
-  Descriptions[33].Res := @SUpDownDescription; Descriptions[33].Name := 'SUpDownDescription';
-  Descriptions[34].Res := @SDateTimePickerDescription; Descriptions[34].Name := 'SDateTimePickerDescription';
-  Descriptions[35].Res := @SMonthCalendarDescription; Descriptions[35].Name := 'SMonthCalendarDescription';
-  Descriptions[36].Res := @STreeViewDescription; Descriptions[36].Name := 'STreeViewDescription';
-  Descriptions[37].Res := @SListViewDescription; Descriptions[37].Name := 'SListViewDescription';
-  Descriptions[38].Res := @SStatusBarDescription; Descriptions[38].Name := 'SStatusBarDescription';
-  Descriptions[39].Res := @SToolBarDescription; Descriptions[39].Name := 'SToolBarDescription';
-  Descriptions[40].Res := @SToolButtonDescription; Descriptions[40].Name := 'SToolButtonDescription';
-  Descriptions[41].Res := @SImageListDescription; Descriptions[41].Name := 'SImageListDescription';
-  Descriptions[42].Res := @SGlobalHotKeysDescription; Descriptions[42].Name := 'SGlobalHotKeysDescription';
-  Descriptions[43].Res := @SSwitchDescription; Descriptions[43].Name := 'SSwitchDescription';
-  Descriptions[44].Res := @SSearchBoxDescription; Descriptions[44].Name := 'SSearchBoxDescription';
-  Descriptions[45].Res := @SPrintDialogDescription; Descriptions[45].Name := 'SPrintDialogDescription';
-  Descriptions[46].Res := @STaskDialogDescription; Descriptions[46].Name := 'STaskDialogDescription';
-  Descriptions[47].Res := @SShellTreeViewDescription; Descriptions[47].Name := 'SShellTreeViewDescription';
-  Descriptions[48].Res := @SShellListViewDescription; Descriptions[48].Name := 'SShellListViewDescription';
-  Descriptions[49].Res := @SShellTreeComboBoxDescription; Descriptions[49].Name := 'SShellTreeComboBoxDescription';
+  Descriptions[27].Res := @SNumberEditDescription; Descriptions[27].Name := 'SNumberEditDescription';
+  Descriptions[28].Res := @SPaintBoxDescription; Descriptions[28].Name := 'SPaintBoxDescription';
+  Descriptions[29].Res := @SOtpInputDescription; Descriptions[29].Name := 'SOtpInputDescription';
+  Descriptions[30].Res := @STabControlDescription; Descriptions[30].Name := 'STabControlDescription';
+  Descriptions[31].Res := @SPageControlDescription; Descriptions[31].Name := 'SPageControlDescription';
+  Descriptions[32].Res := @SSliderDescription; Descriptions[32].Name := 'SSliderDescription';
+  Descriptions[33].Res := @SProgressBarDescription; Descriptions[33].Name := 'SProgressBarDescription';
+  Descriptions[34].Res := @SUpDownDescription; Descriptions[34].Name := 'SUpDownDescription';
+  Descriptions[35].Res := @SDateTimePickerDescription; Descriptions[35].Name := 'SDateTimePickerDescription';
+  Descriptions[36].Res := @SMonthCalendarDescription; Descriptions[36].Name := 'SMonthCalendarDescription';
+  Descriptions[37].Res := @STreeViewDescription; Descriptions[37].Name := 'STreeViewDescription';
+  Descriptions[38].Res := @SListViewDescription; Descriptions[38].Name := 'SListViewDescription';
+  Descriptions[39].Res := @SStatusBarDescription; Descriptions[39].Name := 'SStatusBarDescription';
+  Descriptions[40].Res := @SToolBarDescription; Descriptions[40].Name := 'SToolBarDescription';
+  Descriptions[41].Res := @SToolButtonDescription; Descriptions[41].Name := 'SToolButtonDescription';
+  Descriptions[42].Res := @SImageListDescription; Descriptions[42].Name := 'SImageListDescription';
+  Descriptions[43].Res := @SGlobalHotKeysDescription; Descriptions[43].Name := 'SGlobalHotKeysDescription';
+  Descriptions[44].Res := @SSwitchDescription; Descriptions[44].Name := 'SSwitchDescription';
+  Descriptions[45].Res := @SSearchBoxDescription; Descriptions[45].Name := 'SSearchBoxDescription';
+  Descriptions[46].Res := @SPrintDialogDescription; Descriptions[46].Name := 'SPrintDialogDescription';
+  Descriptions[47].Res := @STaskDialogDescription; Descriptions[47].Name := 'STaskDialogDescription';
+  Descriptions[48].Res := @SShellTreeViewDescription; Descriptions[48].Name := 'SShellTreeViewDescription';
+  Descriptions[49].Res := @SShellListViewDescription; Descriptions[49].Name := 'SShellListViewDescription';
+  Descriptions[50].Res := @SShellTreeComboBoxDescription; Descriptions[50].Name := 'SShellTreeComboBoxDescription';
   RegisterLangStrings('Vcl.ControlsReg', Descriptions);
 
 finalization
@@ -404,6 +410,7 @@ finalization
   UnregisterComponentDescription(Vcl.ValEdit.TValueListEditor);
   UnregisterComponentDescription(Vcl.Samples.Spin.TSpinEdit);
   UnregisterComponentDescription(Vcl.AmountEdit.TAmountEdit);
+  UnregisterComponentDescription(Vcl.NumberEdit.TNumberEdit);
   UnregisterComponentDescription(Vcl.PaintBox.TPaintBox);
   UnregisterComponentDescription(Vcl.OtpInput.TOtpInput);
   UnregisterComponentDescription(Vcl.TabControl.TTabControl);

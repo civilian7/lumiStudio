@@ -1246,8 +1246,8 @@ begin
 
   { 나머지를 절반과 견준 크기에 따라 0.4, 0.5, 0.6 으로 바꿔 같은 반올림 규칙에 맡긴다 }
   var LHalf := Compare(LRest + LRest, AOver.Abs);
-  Result := (Result + Make(if LHalf < 0 then '4' else (if LHalf = 0 then '5' else '6'), -1,
-    AValue.FNegative <> AOver.FNegative)).Round(0, AMode);
+  var LDigit := (if LHalf < 0 then 4 else (if LHalf = 0 then 5 else 6)).ToString;
+  Result := (Result + Make(LDigit, -1, AValue.FNegative <> AOver.FNegative)).Round(0, AMode);
 end;
 
 function TDecimal.RoundToMultiple(const AMultiple: TDecimal; AMode: TDecimalRounding): TDecimal;
@@ -1368,6 +1368,7 @@ begin
   var LUnits := Self div AMultiple;
   var LRest := LUnits;
 
+  Result := nil;
   SetLength(Result, Length(AWeights));
   SetLength(LLost, Length(AWeights));
   for var I := 0 to High(AWeights) do

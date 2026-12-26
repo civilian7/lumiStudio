@@ -23,6 +23,7 @@ uses
   Vcl.DbNavigator,
   Vcl.DataControls,
   Vcl.DbLookupCombo,
+  Vcl.DbNumberEdit,
   Vcl.Db.Design,
   Vcl.MemTable.Design,
   Vcl.DbGrid.Design,
@@ -47,6 +48,7 @@ resourcestring
   SDbComboEditDescription = '필드에 연결한, 드롭다운 목록이 달린 입력 칸입니다.';
   SDbSpinEditDescription = '필드에 연결한 숫자 입력 칸입니다.';
   SDbAmountEditDescription = '필드에 연결한 금액 입력 칸입니다.';
+  SDbNumberEditDescription = '필드에 연결한 숫자 입력 칸입니다.';
   SDbDateTimePickerDescription = '필드의 날짜나 시간을 고릅니다.';
   SDbMonthCalendarDescription = '달력에서 필드의 날짜를 고릅니다.';
   SDbSwitchDescription = '필드 값을 스위치로 켜고 끕니다.';
@@ -55,7 +57,7 @@ resourcestring
   SDbColorButtonDescription = '필드에 연결한 색 고르기 단추입니다.';
 
 var
-  Descriptions: array[0..22] of TResStringItem;
+  Descriptions: array[0..23] of TResStringItem;
 
 {$embedstr MemDataSetIcon 'icons\MemDataSet.svg'}
 {$embedstr GridIcon 'icons\Grid.svg'}
@@ -70,6 +72,7 @@ var
 {$embedstr RadioGroupIcon 'icons\RadioGroup.svg'}
 {$embedstr MaskEditIcon 'icons\MaskEdit.svg'}
 {$embedstr SpinEditIcon 'icons\SpinEdit.svg'}
+{$embedstr NumberEditIcon 'icons\NumberEdit.svg'}
 {$embedstr DateTimePickerIcon 'icons\DateTimePicker.svg'}
 {$embedstr MonthCalendarIcon 'icons\MonthCalendar.svg'}
 {$embedstr SwitchIcon 'icons\Switch.svg'}
@@ -80,7 +83,7 @@ var
 procedure Register;
 begin
   RegisterComponents('Data Access', [Vcl.MemTable.TMemTable]);
-  RegisterComponents('Data Controls', [Vcl.DBGrids.TDbGrid, Vcl.DbNavigator.TDbNavigator, Vcl.DataControls.TDbText, Vcl.DataControls.TDbEdit, Vcl.DataControls.TDbMemo, Vcl.DataControls.TDbImage, Vcl.DataControls.TDbListBox, Vcl.DataControls.TDbComboBox, Vcl.DataControls.TDbCheckBox, Vcl.DataControls.TDbRadioGroup, Vcl.DbLookupCombo.TDbLookupCombo, Vcl.DataControls.TDbMaskEdit, Vcl.DataControls.TDbButtonEdit, Vcl.DataControls.TDbComboEdit, Vcl.DataControls.TDbSpinEdit, Vcl.DataControls.TDbAmountEdit, Vcl.DataControls.TDbDateTimePicker, Vcl.DataControls.TDbMonthCalendar, Vcl.DataControls.TDbSwitch, Vcl.DataControls.TDbSlider, Vcl.DataControls.TDbRating, Vcl.DataControls.TDbColorButton]);
+  RegisterComponents('Data Controls', [Vcl.DBGrids.TDbGrid, Vcl.DbNavigator.TDbNavigator, Vcl.DataControls.TDbText, Vcl.DataControls.TDbEdit, Vcl.DataControls.TDbMemo, Vcl.DataControls.TDbImage, Vcl.DataControls.TDbListBox, Vcl.DataControls.TDbComboBox, Vcl.DataControls.TDbCheckBox, Vcl.DataControls.TDbRadioGroup, Vcl.DbLookupCombo.TDbLookupCombo, Vcl.DataControls.TDbMaskEdit, Vcl.DataControls.TDbButtonEdit, Vcl.DataControls.TDbComboEdit, Vcl.DataControls.TDbSpinEdit, Vcl.DataControls.TDbAmountEdit, Vcl.DbNumberEdit.TDbNumberEdit, Vcl.DataControls.TDbDateTimePicker, Vcl.DataControls.TDbMonthCalendar, Vcl.DataControls.TDbSwitch, Vcl.DataControls.TDbSlider, Vcl.DataControls.TDbRating, Vcl.DataControls.TDbColorButton]);
 
   RegisterFormClassIcon(Vcl.MemTable.TMemTable, DecodeEmbedded(MemDataSetIcon));
   RegisterFormClassIcon(Vcl.DBGrids.TDbGrid, DecodeEmbedded(GridIcon));
@@ -99,6 +102,7 @@ begin
   RegisterFormClassIcon(Vcl.DataControls.TDbComboEdit, DecodeEmbedded(ComboBoxIcon));
   RegisterFormClassIcon(Vcl.DataControls.TDbSpinEdit, DecodeEmbedded(SpinEditIcon));
   RegisterFormClassIcon(Vcl.DataControls.TDbAmountEdit, DecodeEmbedded(EditIcon));
+  RegisterFormClassIcon(Vcl.DbNumberEdit.TDbNumberEdit, DecodeEmbedded(NumberEditIcon));
   RegisterFormClassIcon(Vcl.DataControls.TDbDateTimePicker, DecodeEmbedded(DateTimePickerIcon));
   RegisterFormClassIcon(Vcl.DataControls.TDbMonthCalendar, DecodeEmbedded(MonthCalendarIcon));
   RegisterFormClassIcon(Vcl.DataControls.TDbSwitch, DecodeEmbedded(SwitchIcon));
@@ -127,6 +131,7 @@ begin
   RegisterComponentDescription(Vcl.DataControls.TDbComboEdit, @SDbComboEditDescription);
   RegisterComponentDescription(Vcl.DataControls.TDbSpinEdit, @SDbSpinEditDescription);
   RegisterComponentDescription(Vcl.DataControls.TDbAmountEdit, @SDbAmountEditDescription);
+  RegisterComponentDescription(Vcl.DbNumberEdit.TDbNumberEdit, @SDbNumberEditDescription);
   RegisterComponentDescription(Vcl.DataControls.TDbDateTimePicker, @SDbDateTimePickerDescription);
   RegisterComponentDescription(Vcl.DataControls.TDbMonthCalendar, @SDbMonthCalendarDescription);
   RegisterComponentDescription(Vcl.DataControls.TDbSwitch, @SDbSwitchDescription);
@@ -153,12 +158,13 @@ initialization
   Descriptions[14].Res := @SDbComboEditDescription; Descriptions[14].Name := 'SDbComboEditDescription';
   Descriptions[15].Res := @SDbSpinEditDescription; Descriptions[15].Name := 'SDbSpinEditDescription';
   Descriptions[16].Res := @SDbAmountEditDescription; Descriptions[16].Name := 'SDbAmountEditDescription';
-  Descriptions[17].Res := @SDbDateTimePickerDescription; Descriptions[17].Name := 'SDbDateTimePickerDescription';
-  Descriptions[18].Res := @SDbMonthCalendarDescription; Descriptions[18].Name := 'SDbMonthCalendarDescription';
-  Descriptions[19].Res := @SDbSwitchDescription; Descriptions[19].Name := 'SDbSwitchDescription';
-  Descriptions[20].Res := @SDbSliderDescription; Descriptions[20].Name := 'SDbSliderDescription';
-  Descriptions[21].Res := @SDbRatingDescription; Descriptions[21].Name := 'SDbRatingDescription';
-  Descriptions[22].Res := @SDbColorButtonDescription; Descriptions[22].Name := 'SDbColorButtonDescription';
+  Descriptions[17].Res := @SDbNumberEditDescription; Descriptions[17].Name := 'SDbNumberEditDescription';
+  Descriptions[18].Res := @SDbDateTimePickerDescription; Descriptions[18].Name := 'SDbDateTimePickerDescription';
+  Descriptions[19].Res := @SDbMonthCalendarDescription; Descriptions[19].Name := 'SDbMonthCalendarDescription';
+  Descriptions[20].Res := @SDbSwitchDescription; Descriptions[20].Name := 'SDbSwitchDescription';
+  Descriptions[21].Res := @SDbSliderDescription; Descriptions[21].Name := 'SDbSliderDescription';
+  Descriptions[22].Res := @SDbRatingDescription; Descriptions[22].Name := 'SDbRatingDescription';
+  Descriptions[23].Res := @SDbColorButtonDescription; Descriptions[23].Name := 'SDbColorButtonDescription';
   RegisterLangStrings('Vcl.DBReg', Descriptions);
 
 finalization
@@ -180,6 +186,7 @@ finalization
   UnregisterComponentDescription(Vcl.DataControls.TDbComboEdit);
   UnregisterComponentDescription(Vcl.DataControls.TDbSpinEdit);
   UnregisterComponentDescription(Vcl.DataControls.TDbAmountEdit);
+  UnregisterComponentDescription(Vcl.DbNumberEdit.TDbNumberEdit);
   UnregisterComponentDescription(Vcl.DataControls.TDbDateTimePicker);
   UnregisterComponentDescription(Vcl.DataControls.TDbMonthCalendar);
   UnregisterComponentDescription(Vcl.DataControls.TDbSwitch);

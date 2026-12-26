@@ -229,7 +229,14 @@ type
 
     function  GetImeComposing: Boolean;
     function  GetTextWithComposition: string;
-    function  ShownText: string;
+    { 포커스가 없을 때 다른 꼴로 보이는 파생(괄호 음수 등)이 재정의한다 }
+    function  ShownText: string; virtual;
+    { 복사·잘라내기가 클립보드에 두는 글. 기본은 고른 글 그대로 }
+    function  ClipboardText: string; virtual;
+    { 글자색을 마지막에 조정한다(음수 색 등). 기본은 그대로 }
+    procedure AdjustTextColor(AState: TControlStyleState; var AColor: TColor); virtual;
+    { 클립보드에서 온 글을 넣는다. 기본은 InsertText 그대로 }
+    procedure PasteText(const AText: string); virtual;
     function  MeasureUpTo(const AStr: string; ACount: Integer): Single;
     /// <summary>
     ///   캐럿을 왼쪽으로 <b>한 글자</b> 옮긴 위치. 이모지(서로게이트 페어)와 결합 문자를
@@ -1925,8 +1932,17 @@ procedure TCustomEdit.CopyToClipboard;
 begin
   if HasSel and (FPasswordChar = #0) then
   begin
-    Clipboard.AsText := Copy(FText, SelLo + 1, SelHi - SelLo);
+    Clipboard.AsText := ClipboardText;
   end;
+end;
+
+function TCustomEdit.ClipboardText: string;
+begin
+  Result := Copy(FText, SelLo + 1, SelHi - SelLo);
+end;
+
+procedure TCustomEdit.AdjustTextColor(AState: TControlStyleState; var AColor: TColor);
+begin
 end;
 
 procedure TCustomEdit.CutToClipboard;
@@ -1951,8 +1967,13 @@ procedure TCustomEdit.PasteFromClipboard;
 begin
   if not IsReadOnly and Clipboard.HasFormat(CF_UNICODETEXT) then
   begin
-    InsertText(Clipboard.AsText);
+    PasteText(Clipboard.AsText);
   end;
+end;
+
+procedure TCustomEdit.PasteText(const AText: string);
+begin
+  InsertText(AText);
 end;
 
 function TCustomEdit.IsReadOnly: Boolean;
@@ -2810,6 +2831,8 @@ begin
     var LFgColor: TColor;
     if ResolveStyleColor(LStyle.Fg, Theme('input.fg'), LFgColor) then
     begin
+      AdjustTextColor(LState, LFgColor);
+
       // Draw the same literal text used for caret and selection positions, including ampersands.
       D2D.DrawText(LDisp, TextLeft, Single(LTextY), TColorArgb.FromColor(LFgColor));
 

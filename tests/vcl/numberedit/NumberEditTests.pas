@@ -1,0 +1,1034 @@
+{ TNumberEdit: what typing, pasting, stepping and leaving do to the text, the caret and the value. The field's own edit,
+  TDbNumberEdit, beside the types of field it takes its rules from. }
+unit NumberEditTests;
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Decimals,
+  System.Hangul,
+  System.UITypes,
+  System.Variants,
+  Winapi.Windows,
+  Winapi.Messages,
+  Data.DB,
+  Data.FmtBcd,
+  Data.MemoryDataSet,
+  fpcunit,
+  testregistry,
+  TestChk,
+  OwnDesktop,
+  Vcl.WinControls,
+  Vcl.Controls,
+  Vcl.Forms,
+  Vcl.Edit,
+  Vcl.Labels,
+  Vcl.NumberEdit,
+  Vcl.DbNumberEdit,
+  Vcl.UIAProvider;
+{$ENDREGION}
+
+type
+  { what a test may look at from inside }
+  TOpenEdit = class(TNumberEdit)
+  public
+    property AllowEmpty;
+    procedure Paste(const AText: string);
+    function Copied: string;
+    function Seen: string;
+  end;
+
+  TNumberEditTests = class(TTestCase)
+  private
+    FChanges: Integer;
+    FEdit: TOpenEdit;
+    FHost: TForm;
+    FOther: TEdit;
+    FSaved: TFormatSettings;
+    procedure Changed(ASender: TObject);
+    { the locale of the PC: the decimal point and the thousands separator }
+    procedure Locale(APoint, AGroup: Char);
+    procedure Press(AKey: Word);
+    { each letter as a key would send it: '<' is Backspace }
+    procedure Say(const AText: string);
+    { Say into an empty edit, and what it shows: the caret is |, a selection is in [] }
+    function  Typed(const AText: string): string;
+    function  State: string;
+    function  Pasted(const AText: string): string;
+    procedure Leave;
+    function  Reloaded(AEdit: TComponent): TNumberEdit;
+  protected
+    procedure SetUp; override;
+    procedure RunBare; override;
+    procedure TearDown; override;
+  published
+    procedure Whole_EveryInt64;
+    procedure Whole_TooManyDigitsAreRefused;
+    procedure Currency_TheEnds;
+    procedure Decimal_ManyDigits;
+    procedure Values_InAndOut;
+    procedure Values_WhatDoesNotFit;
+    procedure Hidden_DecimalsAreKeptAndTold;
+    procedure Typing_CommasAndTheCaret;
+    procedure Typing_DeletesOverACommaAndAPoint;
+    procedure Typing_DecimalPlaces;
+    procedure Typing_TheSign;
+    procedure Typing_OverASelection;
+    procedure Typing_Units;
+    procedure Typing_FullWidth;
+    procedure Typing_UndoAndRedo;
+    procedure Locale_German;
+    procedure Locale_French;
+    procedure Locale_ChangedWhileShown;
+    procedure Paste_WhatIsANumber;
+    procedure Paste_WhatIsNotOne;
+    procedure Paste_RoundsAsAsked;
+    procedure Paste_InTheMiddle;
+    procedure Copy_WithoutSeparators;
+    procedure Leaving_PadsWithoutAChange;
+    procedure Range_ShownAsAnError;
+    procedure Range_Clamped;
+    procedure Range_ZeroIsALimit;
+    procedure Steps;
+    procedure Calculator_TakesAndGives;
+    procedure Shown_WhenLeft;
+    procedure Empty_IsNotZero;
+    procedure Form_KeepsTheValue;
+    procedure Changes_AreTold;
+    procedure Uia_ValueAndRange;
+    procedure Reading_InKorean;
+    procedure Field_RulesComeFromItsType;
+    procedure Field_NullAndBcd;
+    procedure Field_LeftAloneStays;
+    procedure Field_Limits;
+  end;
+
+implementation
+
+function TOpenEdit.Copied: string;
+begin
+  Result := ClipboardText;
+end;
+
+procedure TOpenEdit.Paste(const AText: string);
+begin
+  PasteText(AText);
+end;
+
+function TOpenEdit.Seen: string;
+begin
+  Result := ShownText;
+end;
+
+procedure TNumberEditTests.RunBare;
+const
+  INPUT_TESTS = 'Whole_TooManyDigitsAreRefused,Currency_TheEnds,Hidden_DecimalsAreKeptAndTold,Typing_CommasAndTheCaret,' +
+    'Typing_DeletesOverACommaAndAPoint,Typing_DecimalPlaces,Typing_TheSign,Typing_OverASelection,Typing_Units,' +
+    'Typing_FullWidth,Typing_UndoAndRedo,Locale_German,Locale_French,Locale_ChangedWhileShown,Paste_WhatIsANumber,' +
+    'Paste_WhatIsNotOne,Paste_RoundsAsAsked,Paste_InTheMiddle,Copy_WithoutSeparators,Leaving_PadsWithoutAChange,' +
+    'Range_ShownAsAnError,Range_Clamped,Range_ZeroIsALimit,Steps,Calculator_TakesAndGives,Shown_WhenLeft,' +
+    'Empty_IsNotZero,Changes_AreTold,Field_RulesComeFromItsType,Field_NullAndBcd,Field_LeftAloneStays,Field_Limits';
+begin
+  if not RanOnOwnDesktop(Self, INPUT_TESTS) then
+    inherited RunBare;
+end;
+
+procedure TNumberEditTests.SetUp;
+begin
+  FSaved := FormatSettings;
+  Locale('.', ',');
+  FormatSettings.CurrencyDecimals := 0;
+  FormatSettings.CurrencyString := '₩';
+  FormatSettings.CurrencyFormat := 0;
+
+  Application.Unattended := True;
+  FHost := TForm.CreateNew(nil);
+  FHost.SetBounds(0, 0, 400, 300);
+  FEdit := TOpenEdit.Create(FHost);
+  FEdit.Parent := FHost;
+  FEdit.SetBounds(0, 0, 220, 30);
+  FOther := TEdit.Create(FHost);
+  FOther.Parent := FHost;
+  FOther.SetBounds(0, 200, 220, 30);
+  FHost.Show;
+  FEdit.SetFocus;
+  Application.ProcessMessages;
+  FEdit.OnChange := Changed;
+  FChanges := 0;
+end;
+
+procedure TNumberEditTests.TearDown;
+begin
+  FreeAndNil(FHost);
+  FormatSettings := FSaved;
+end;
+
+procedure TNumberEditTests.Changed(ASender: TObject);
+begin
+  Inc(FChanges);
+end;
+
+procedure TNumberEditTests.Locale(APoint, AGroup: Char);
+begin
+  FormatSettings.DecimalSeparator := APoint;
+  FormatSettings.ThousandSeparator := AGroup;
+end;
+
+procedure TNumberEditTests.Press(AKey: Word);
+begin
+  SendMessage(FEdit.Handle, WM_KEYDOWN, AKey, 1);
+end;
+
+procedure TNumberEditTests.Say(const AText: string);
+begin
+  for var Letter in AText do
+    SendMessage(FEdit.Handle, WM_CHAR, if Letter = '<' then 8 else Ord(Letter), 1);
+end;
+
+function TNumberEditTests.State: string;
+begin
+  Result := FEdit.Text;
+  if FEdit.SelLength > 0 then
+  begin
+    Insert(']', Result, FEdit.SelStart + FEdit.SelLength + 1);
+    Insert('[', Result, FEdit.SelStart + 1);
+  end
+  else
+    Insert('|', Result, FEdit.SelStart + 1);
+end;
+
+function TNumberEditTests.Typed(const AText: string): string;
+begin
+  FEdit.ValueText := '';
+  Say(AText);
+  Result := State;
+end;
+
+function TNumberEditTests.Pasted(const AText: string): string;
+begin
+  FEdit.ValueText := '7';
+  FEdit.SelectAll;
+  FEdit.Paste(AText);
+  Result := FEdit.ValueText;
+end;
+
+procedure TNumberEditTests.Leave;
+begin
+  FOther.SetFocus;
+  Application.ProcessMessages;
+end;
+
+function TNumberEditTests.Reloaded(AEdit: TComponent): TNumberEdit;
+begin
+  var Stream := autofree TMemoryStream.Create;
+  Stream.WriteComponent(AEdit);
+  Stream.Position := 0;
+  Result := TNumberEdit.Create(nil);
+  Stream.ReadComponent(Result);
+end;
+
+procedure TNumberEditTests.Whole_EveryInt64;
+begin
+  FEdit.AsInteger := High(Int64);
+  Chk.AreEqual('9,223,372,036,854,775,807', FEdit.Text);
+  Chk.AreEqual(High(Int64), FEdit.AsInteger);
+  FEdit.AsInteger := Low(Int64);
+  Chk.AreEqual('-9,223,372,036,854,775,808', FEdit.Text);
+  Chk.AreEqual(Low(Int64), FEdit.AsInteger);
+  Chk.AreEqual('-9223372036854775808', FEdit.ValueText);
+end;
+
+procedure TNumberEditTests.Whole_TooManyDigitsAreRefused;
+begin
+  Chk.AreEqual('9,223,372,036,854,775,807|', Typed('9223372036854775807'));
+  Chk.AreEqual('922,337,203,685,477,580|', Typed('9223372036854775808'), 'the digit that no longer fits');
+  Chk.AreEqual('-9,223,372,036,854,775,808|', Typed('-9223372036854775808'));
+  Chk.AreEqual('1,234|', Typed('12.34'), 'no point in a whole number');
+end;
+
+procedure TNumberEditTests.Currency_TheEnds;
+begin
+  FEdit.NumberKind := nkCurrency;
+  var Most: Currency;
+  PInt64(@Most)^ := High(Int64);
+  FEdit.AsCurrency := Most;
+  Chk.AreEqual('922,337,203,685,477.5807', FEdit.Text);
+  Chk.IsTrue(FEdit.AsCurrency = Most);
+  Chk.AreEqual('922,337,203,685,477.580|', Typed('922337203685477.5808'));
+  Chk.AreEqual('1.2345|', Typed('1.23456'), 'four decimals');
+
+  FormatSettings.CurrencyDecimals := 2;
+  FEdit.Value := 5;
+  Chk.AreEqual('5.00', FEdit.Text, 'as many decimals as the locale');
+end;
+
+procedure TNumberEditTests.Decimal_ManyDigits;
+begin
+  FEdit.NumberKind := nkDecimal;
+  FEdit.ValueText := '12345678901234567890123.4567890123';
+  Chk.AreEqual('12,345,678,901,234,567,890,123.4567890123', FEdit.Text);
+  Chk.AreEqual('12345678901234567890123.4567890123', FEdit.ValueText);
+  Chk.AreEqual('12345678901234567890123.4567890123', string(BCDToStr(FEdit.AsBcd, TFormatSettings.Invariant)));
+  FEdit.AsBcd := StrToBCD('-0.00000000000000000001', TFormatSettings.Invariant);
+  Chk.AreEqual('-0.00000000000000000001', FEdit.ValueText);
+end;
+
+procedure TNumberEditTests.Values_InAndOut;
+begin
+  FEdit.NumberKind := nkFloat;
+  var Sum := FEdit.Value;
+  for var I := 1 to 10 do
+  begin
+    FEdit.AsFloat := 0.1;
+    Sum := Sum + FEdit.Value;
+  end;
+  Chk.IsTrue(Sum = 1, 'ten tenths');
+
+  FEdit.Value := 1234.5;
+  Chk.AreEqual('1,234.5', FEdit.Text);
+  Chk.AreEqual(1234.5, FEdit.AsFloat, 0);
+  Chk.AreEqual(Integer(varDouble), VarType(FEdit.AsVariant));
+  FEdit.AsVariant := Null;
+  Chk.IsTrue(FEdit.IsEmpty);
+  Chk.IsTrue(VarIsNull(FEdit.AsVariant));
+  Chk.IsTrue(FEdit.ValueOr(7) = 7);
+  FEdit.AsVariant := '12.5';
+  Chk.AreEqual('12.5', FEdit.ValueText);
+  FEdit.AsVariant := 3;
+  Chk.IsTrue(FEdit.ValueOr(7) = 3);
+
+  FEdit.NumberKind := nkInteger;
+  Chk.AreEqual(Integer(varInt64), VarType(FEdit.AsVariant));
+  FEdit.Text := '1234';
+  Chk.AreEqual('1,234', FEdit.Text, 'a text from code');
+end;
+
+procedure TNumberEditTests.Values_WhatDoesNotFit;
+begin
+  FEdit.Value := 5;
+  Chk.WillRaise(procedure begin FEdit.Value := 1.5; end, ERangeError, 'a fraction in a whole number');
+  Chk.WillRaise(procedure begin FEdit.ValueText := '9223372036854775808'; end, ERangeError);
+  Chk.WillRaise(procedure begin FEdit.ValueText := 'abc'; end, EConvertError);
+  Chk.WillRaise(procedure begin FEdit.Text := 'abc'; end, EConvertError);
+  Chk.AreEqual('5', FEdit.Text, 'and nothing changed');
+
+  FEdit.NumberKind := nkFloat;
+  FEdit.Value := 2.5;
+  Chk.WillRaise(procedure begin FEdit.AsInteger.ToString; end, ERangeError, 'read as a whole number');
+  FEdit.NumberKind := nkCurrency;
+  Chk.WillRaise(procedure begin FEdit.ValueText := '0.00001'; end, ERangeError);
+  Chk.WillRaise(procedure begin FEdit.ValueText := '922337203685478'; end, ERangeError);
+end;
+
+procedure TNumberEditTests.Hidden_DecimalsAreKeptAndTold;
+begin
+  FEdit.NumberKind := nkFloat;
+  FEdit.DecimalPlaces := 0;
+  FEdit.Value := 1234.4;
+  Chk.AreEqual('1,234', FEdit.Text);
+  Chk.IsTrue(FEdit.HasHiddenDecimals);
+  Chk.AreEqual('1234.4', FEdit.ValueText);
+
+  { looked at, not touched }
+  Leave;
+  FEdit.SetFocus;
+  Leave;
+  Chk.AreEqual('1234.4', FEdit.ValueText);
+  Chk.AreEqual(1, FChanges, 'only the assignment');
+
+  { edited: the value is what is shown; taken back, it is the old one }
+  FEdit.SetFocus;
+  Press(VK_END);
+  Say('5');
+  Chk.AreEqual('12345', FEdit.ValueText);
+  Chk.IsFalse(FEdit.HasHiddenDecimals);
+  FEdit.Undo;
+  Chk.AreEqual('1234.4', FEdit.ValueText);
+  Say('5<');
+  Chk.AreEqual('1234', FEdit.ValueText, 'typed back by hand');
+
+  FEdit.Value := 1234.4;
+  Chk.AreEqual('1234.4', FEdit.ValueText, 'over the same text');
+  FEdit.DecimalPlaces := 1;
+  Chk.AreEqual('1,234.4', FEdit.Text);
+  Chk.IsFalse(FEdit.HasHiddenDecimals);
+end;
+
+procedure TNumberEditTests.Typing_CommasAndTheCaret;
+begin
+  Chk.AreEqual('1,234|', Typed('1234'));
+  Chk.AreEqual('1,234,567|', Typed('1234567'));
+  FEdit.SelStart := 3;
+  Say('9');
+  Chk.AreEqual('12,9|34,567', State, 'behind the same digit');
+  FEdit.SelStart := 0;
+  Say('8');
+  Chk.AreEqual('8|12,934,567', State);
+
+  Chk.AreEqual('7|', Typed('007'));
+  Chk.AreEqual('0|', Typed('00'));
+
+  FEdit.ThousandSeparator := False;
+  Chk.AreEqual('1234567|', Typed('1234567'));
+end;
+
+procedure TNumberEditTests.Typing_DeletesOverACommaAndAPoint;
+begin
+  FEdit.NumberKind := nkFloat;
+  Typed('1234567');
+  FEdit.SelStart := 6;
+  Say('<');
+  Chk.AreEqual('123|,567', State, 'Backspace over the comma takes the digit before it');
+  Typed('1234567');
+  FEdit.SelStart := 1;
+  Press(VK_DELETE);
+  Chk.AreEqual('1|34,567', State, 'Delete takes the digit after it');
+
+  Typed('12.34');
+  FEdit.SelStart := 3;
+  Say('<');
+  Chk.AreEqual('12|.34', State, 'the point stays while there are decimals');
+  Press(VK_DELETE);
+  Chk.AreEqual('12.|34', State);
+  Chk.AreEqual('12|', Typed('12.<'));
+
+  FEdit.NumberKind := nkCurrency;
+  FEdit.ValueText := '922337203685477.5807';
+  FEdit.SelectRange(19, 20);
+  Press(VK_DELETE);
+  Chk.AreEqual('922337203685477.5807', FEdit.ValueText, 'without the point it would not fit');
+end;
+
+procedure TNumberEditTests.Typing_DecimalPlaces;
+begin
+  FEdit.NumberKind := nkFloat;
+  FEdit.DecimalPlaces := 2;
+  Chk.AreEqual('1,234.56|', Typed('1234.567'));
+  Chk.AreEqual('0.5|', Typed('.5'));
+  Chk.AreEqual('1.25|', Typed('1.2.5'), 'one point');
+  FEdit.SelStart := 1;
+  Say('.');
+  Chk.AreEqual('1.|25', State, 'over the point that is there');
+  Chk.AreEqual('1,234,567.89|', Typed('1234567.89'), 'no commas in the decimals');
+  Typed('123456');
+  FEdit.SelStart := 2;
+  Say('.');
+  Chk.AreEqual('12|3,456', State, 'four decimals would be too many');
+
+  FEdit.DecimalPlaces := -1;
+  Chk.AreEqual('123,456,789.012345|', Typed('123456789.0123456'), 'fifteen digits in a real');
+end;
+
+procedure TNumberEditTests.Typing_TheSign;
+begin
+  Chk.AreEqual('-5|', Typed('-5'));
+  Chk.AreEqual('-5|', Typed('5-'));
+  Chk.AreEqual('5|', Typed('5--'));
+  Typed('1234');
+  FEdit.SelStart := 2;
+  Say('-');
+  Chk.AreEqual('-1,|234', State);
+  Say('-');
+  Chk.AreEqual('1,|234', State);
+  Typed('-5');
+  FEdit.SelStart := 0;
+  Say('3');
+  Chk.AreEqual('-3|5', State, 'nothing goes before the sign');
+
+  Typed('-');
+  Chk.IsTrue(FEdit.IsEmpty);
+  Leave;
+  Chk.AreEqual('', FEdit.Text, 'a sign alone is no value');
+
+  FEdit.SetFocus;
+  FEdit.AllowNegative := False;
+  Chk.AreEqual('5|', Typed('-5'));
+  FEdit.Value := -3;
+  Chk.AreEqual('-3', FEdit.ValueText, 'code still may');
+end;
+
+procedure TNumberEditTests.Typing_OverASelection;
+begin
+  FEdit.Value := 1234;
+  Leave;
+  FEdit.SetFocus;
+  Chk.AreEqual('[1,234]', State, 'selected on entry');
+  Say('9');
+  Chk.AreEqual('9|', State);
+  FEdit.SelectAll;
+  Say('-');
+  Chk.AreEqual('-|', State, 'starts anew');
+  Typed('1234567');
+  FEdit.SelectRange(2, 6);
+  Say('0');
+  Chk.AreEqual('10|,567', State);
+end;
+
+procedure TNumberEditTests.Typing_Units;
+begin
+  Chk.AreEqual('15|', Typed('15ka'));
+  FEdit.UnitKeys := ukThousands;
+  Chk.AreEqual('15,000|', Typed('15k'));
+  Chk.AreEqual('2,000,000|', Typed('2m'));
+  FEdit.UnitKeys := ukKorean;
+  FEdit.NumberKind := nkCurrency;
+  Chk.AreEqual('15,000|', Typed('1.5a'));
+  Chk.AreEqual('300,000,000|', Typed('3d'));
+  Chk.AreEqual('3,000|', Typed('3천'));
+  Chk.AreEqual('922,337,203,685|', Typed('922337203685d'), 'more than fits');
+end;
+
+procedure TNumberEditTests.Typing_FullWidth;
+begin
+  FEdit.NumberKind := nkFloat;
+  Chk.AreEqual('-1,234.5|', Typed('－１２３４．５'));
+end;
+
+procedure TNumberEditTests.Typing_UndoAndRedo;
+begin
+  FEdit.Value := 100;
+  FEdit.SelectAll;
+  Say('2');
+  Chk.AreEqual('2', FEdit.Text);
+  FEdit.Undo;
+  Chk.AreEqual('100', FEdit.Text);
+  FEdit.Redo;
+  Chk.AreEqual('2', FEdit.Text);
+  FEdit.Clear;
+  Chk.IsTrue(FEdit.IsEmpty);
+  FEdit.Undo;
+  Chk.AreEqual('2', FEdit.Text);
+end;
+
+procedure TNumberEditTests.Locale_German;
+begin
+  Locale(',', '.');
+  FEdit.NumberKind := nkFloat;
+  Chk.AreEqual('1.234,5|', Typed('1234,5'));
+  Chk.AreEqual('1234.5', FEdit.ValueText);
+  Chk.AreEqual('12.345|', Typed('12.345'), 'the point is the thousands separator there');
+  Typed('12');
+  Press(VK_DECIMAL);
+  Say('.5');
+  Chk.AreEqual('12,5|', State, 'but on the keypad it is the decimal point');
+  Chk.AreEqual('1234.5', Pasted('1.234,5'));
+  Chk.AreEqual('7', Pasted('1.5'), 'not 15');
+end;
+
+procedure TNumberEditTests.Locale_French;
+begin
+  Locale(',', #$00A0);
+  FEdit.NumberKind := nkFloat;
+  Chk.AreEqual('1'#$00A0'234,5|', Typed('1234.5'));
+  Chk.AreEqual('1234567.25', Pasted('1 234'#$202F'567,25'));
+  Chk.AreEqual('1234.5', Pasted('1'#$00A0'234,5'));
+end;
+
+procedure TNumberEditTests.Locale_ChangedWhileShown;
+begin
+  FEdit.NumberKind := nkFloat;
+  FEdit.Value := 1234.5;
+  Locale(',', '.');
+  Chk.AreEqual('1234.5', FEdit.ValueText);
+  Leave;
+  Chk.AreEqual('1.234,5', FEdit.Text);
+  Chk.AreEqual('1234.5', FEdit.ValueText);
+end;
+
+procedure TNumberEditTests.Paste_WhatIsANumber;
+begin
+  FEdit.NumberKind := nkFloat;
+  Chk.AreEqual('1234500', Pasted('₩1,234,500원'));
+  Chk.AreEqual('-1234.5', Pasted('(1,234.50)'));
+  Chk.AreEqual('-1234.5', Pasted('(₩1,234.50)'));
+  Chk.AreEqual('-1234', Pasted('-₩1,234'));
+  Chk.AreEqual('-1234', Pasted('₩ -1,234'));
+  Chk.AreEqual('-1234', Pasted('1,234-'));
+  Chk.AreEqual('1234.5', Pasted(#9'  １，２３４．５ '#13#10));
+  Chk.AreEqual('1234', Pasted('$1,234'));
+  Chk.AreEqual('1234', Pasted('+1234'));
+  Chk.AreEqual('-1234', Pasted(#$2212'1234'));
+  Chk.AreEqual('120000', Pasted('1.2E+05'));
+  FEdit.Suffix := '%';
+  Chk.AreEqual('12.5', Pasted('12.5%'));
+  FEdit.Suffix := 'kg';
+  Chk.AreEqual('12.5', Pasted('12.5 KG'));
+end;
+
+procedure TNumberEditTests.Paste_WhatIsNotOne;
+begin
+  FEdit.NumberKind := nkFloat;
+  for var Text in ['abc', '12abc', '1,5', '1.2.3', '12,34,567', '--5', '1-2', '()', '', '   ', '12%', '2026-01-02', '-', '₩'] do
+    Chk.AreEqual('7', Pasted(Text), Text);
+  FEdit.AllowNegative := False;
+  Chk.AreEqual('7', Pasted('-1234'));
+  Chk.AreEqual('7', Pasted('(1,234)'));
+  FEdit.NumberKind := nkInteger;
+  Chk.AreEqual('7', Pasted('9223372036854775808'));
+end;
+
+procedure TNumberEditTests.Paste_RoundsAsAsked;
+begin
+  FEdit.NumberKind := nkCurrency;
+  FEdit.DecimalPlaces := 1;
+  Chk.AreEqual('1.3', Pasted('1.25'));
+  FEdit.Rounding := drHalfEven;
+  Chk.AreEqual('1.2', Pasted('1.25'));
+  FEdit.Rounding := drDown;
+  Chk.AreEqual('-1.2', Pasted('-1.29'));
+  FEdit.Rounding := drUp;
+  Chk.AreEqual('1.3', Pasted('1.21'));
+  Chk.WillRaise(procedure begin FEdit.NumberKind := nkInteger; end, ERangeError, '1.3 is not a whole number');
+  Chk.IsTrue(FEdit.NumberKind = nkCurrency);
+  FEdit.Clear;
+  FEdit.NumberKind := nkInteger;
+  FEdit.Rounding := drHalfUp;
+  Chk.AreEqual('1235', Pasted('1,234.50'));
+end;
+
+procedure TNumberEditTests.Paste_InTheMiddle;
+begin
+  FEdit.NumberKind := nkFloat;
+  FEdit.ValueText := '1234';
+  FEdit.SelStart := 3;
+  FEdit.InsertText('99');
+  Chk.AreEqual('129,9|34', State);
+  FEdit.InsertText('-5');
+  Chk.AreEqual('129934', FEdit.ValueText, 'a sign in the middle');
+  FEdit.ValueText := '1.5';
+  FEdit.SelStart := 0;
+  FEdit.InsertText('2.5');
+  Chk.AreEqual('1.5', FEdit.ValueText, 'two points');
+end;
+
+procedure TNumberEditTests.Copy_WithoutSeparators;
+begin
+  FEdit.NumberKind := nkFloat;
+  FEdit.Prefix := '₩';
+  FEdit.Value := -1234567.5;
+  FEdit.SelectAll;
+  Chk.AreEqual('-1234567.5', FEdit.Copied);
+  FEdit.CopyFormat := ncAsShown;
+  Chk.AreEqual('-1,234,567.5', FEdit.Copied);
+end;
+
+procedure TNumberEditTests.Leaving_PadsWithoutAChange;
+begin
+  FEdit.NumberKind := nkFloat;
+  FEdit.DecimalPlaces := 2;
+  FEdit.ValueText := '';
+  FChanges := 0;
+  Say('5');
+  Chk.AreEqual(1, FChanges);
+  Leave;
+  Chk.AreEqual('5.00', FEdit.Text);
+  Chk.AreEqual(1, FChanges, 'the value is the same');
+  FEdit.SetFocus;
+  FEdit.PadDecimals := False;
+  Leave;
+  Chk.AreEqual('5', FEdit.Text);
+end;
+
+procedure TNumberEditTests.Range_ShownAsAnError;
+begin
+  FEdit.SetRange(10, 100);
+  Typed('5');
+  Chk.AreEqual('', FEdit.ErrorText, 'not while typing');
+  Leave;
+  Chk.AreEqual('5', FEdit.ValueText, 'the value is not touched');
+  Chk.IsTrue(FEdit.ErrorText <> '');
+  Chk.Contains(FEdit.ErrorText, '10');
+  Chk.Contains(FEdit.ErrorText, '100');
+  var Why := '';
+  Chk.IsFalse(FEdit.ValidateInput(Why));
+  FEdit.SetFocus;
+  Press(VK_END);
+  Say('5');
+  Chk.AreEqual('', FEdit.ErrorText, 'gone with the next key');
+  Leave;
+  Chk.AreEqual('', FEdit.ErrorText);
+
+  { an error of the program's own stays }
+  FEdit.ErrorText := 'taken';
+  FEdit.SetFocus;
+  Typed('5');
+  Leave;
+  Chk.AreEqual('taken', FEdit.ErrorText);
+end;
+
+procedure TNumberEditTests.Range_Clamped;
+begin
+  FEdit.RangeAction := raClamp;
+  FEdit.SetRange(10, 100);
+  Typed('5');
+  Chk.AreEqual('5|', State, 'not while typing');
+  Leave;
+  Chk.AreEqual('10', FEdit.ValueText);
+  Chk.AreEqual('', FEdit.ErrorText);
+  FEdit.Value := 1000;
+  Chk.AreEqual('100', FEdit.ValueText);
+  FEdit.ClearRange;
+  FEdit.Value := 1000;
+  Chk.AreEqual('1000', FEdit.ValueText);
+  Chk.WillRaise(procedure begin FEdit.SetRange(2, 1); end, EArgumentException);
+end;
+
+procedure TNumberEditTests.Range_ZeroIsALimit;
+begin
+  FEdit.MinValue := '0';
+  Typed('-5');
+  Leave;
+  Chk.IsTrue(FEdit.ErrorText <> '');
+  FEdit.MinValue := '';
+  Chk.AreEqual('', FEdit.ErrorText);
+  Chk.WillRaise(procedure begin FEdit.MaxValue := 'x'; end, EConvertError);
+end;
+
+procedure TNumberEditTests.Steps;
+begin
+  FEdit.NumberKind := nkFloat;
+  FEdit.Increment := 0.1;
+  FEdit.ValueText := '';
+  for var I := 1 to 10 do
+    Press(VK_UP);
+  Chk.AreEqual('1', FEdit.ValueText);
+  Press(VK_DOWN);
+  Chk.AreEqual('0.9', FEdit.ValueText);
+  Press(VK_PRIOR);
+  Chk.AreEqual('10.9', FEdit.ValueText);
+  FEdit.MaxValue := '11';
+  Press(VK_PRIOR);
+  Chk.AreEqual('11', FEdit.ValueText, 'not past the end');
+
+  FChanges := 0;
+  FEdit.ReadOnly := True;
+  Press(VK_DOWN);
+  Chk.AreEqual('11', FEdit.ValueText);
+  FEdit.ReadOnly := False;
+
+  SendMessage(FEdit.Handle, WM_MOUSEWHEEL, MakeWParam(0, WHEEL_DELTA), 0);
+  Chk.AreEqual('11', FEdit.ValueText, 'the wheel is off');
+  FEdit.UseMouseWheel := True;
+  SendMessage(FEdit.Handle, WM_MOUSEWHEEL, MakeWParam(0, Word(-WHEEL_DELTA)), 0);
+  Chk.AreEqual('10.9', FEdit.ValueText);
+
+  { the buttons }
+  FEdit.ShowSpinButtons := True;
+  SendMessage(FHost.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(214, 22));
+  SendMessage(FHost.Handle, WM_LBUTTONUP, 0, MakeLParam(214, 22));
+  Chk.AreEqual('10.8', FEdit.ValueText);
+end;
+
+procedure TNumberEditTests.Calculator_TakesAndGives;
+var
+  Closed: string;
+
+  { opens it, lets the keys come while it is open, and says what the edit holds after }
+  function Calculated(const AKeys: string; ALast: Word = 0): string;
+  begin
+    Closed := '';
+    TThread.ForceQueue(nil,
+      procedure
+      begin
+        Closed := BoolToStr(FEdit.CalculatorOpen, 'open', 'shut');
+        Say(AKeys);
+        if ALast <> 0 then
+          Press(ALast);
+        if FEdit.CalculatorOpen then
+        begin
+          Closed := Closed + ' still';
+          Press(VK_ESCAPE);
+        end;
+      end);
+    Press(VK_F4);
+    Result := FEdit.ValueText;
+  end;
+
+begin
+  FEdit.Value := 1200;
+  Chk.AreEqual('1320', Calculated('+10%='));
+  Chk.AreEqual('open', Closed);
+  Chk.IsFalse(FEdit.CalculatorOpen);
+  Chk.AreEqual('1320', Calculated('+5', VK_ESCAPE), 'Esc leaves the value');
+  Chk.AreEqual('1325', Calculated('+5'#13), 'Enter is =');
+  FEdit.AsInteger := High(Int64) - 1;
+  Chk.AreEqual('9223372036854775807', Calculated('+1='), 'to the last digit');
+  Chk.AreEqual('9223372036854775807', Calculated('+1='), 'what does not fit is not taken');
+  Chk.AreEqual('open still', Closed);
+  FEdit.Value := 10;
+  Chk.AreEqual('3', Calculated('/3='), 'rounded into a whole number');
+  FEdit.NumberKind := nkDecimal;
+  Chk.AreEqual('1', Calculated('/3/3*3='));
+
+  FEdit.ShowCalculator := False;
+  Press(VK_F4);
+  Chk.IsFalse(FEdit.CalculatorOpen);
+end;
+
+procedure TNumberEditTests.Shown_WhenLeft;
+begin
+  FEdit.NegativeStyle := nsParentheses;
+  FEdit.Value := -1234;
+  Chk.AreEqual('-1,234', FEdit.Seen, 'while editing');
+  Leave;
+  Chk.AreEqual('(1,234)', FEdit.Seen);
+  Chk.AreEqual('-1,234', FEdit.Text);
+  FEdit.Value := 0;
+  FEdit.ZeroDisplay := zdDash;
+  Chk.AreEqual('-', FEdit.Seen);
+  FEdit.ZeroDisplay := zdBlank;
+  Chk.AreEqual('', FEdit.Seen);
+  Chk.IsFalse(FEdit.IsEmpty);
+end;
+
+procedure TNumberEditTests.Empty_IsNotZero;
+begin
+  Chk.IsTrue(FEdit.IsEmpty);
+  FEdit.Value := 0;
+  Chk.IsFalse(FEdit.IsEmpty);
+  Chk.AreEqual('0', FEdit.Text);
+  FEdit.Clear;
+  Chk.IsTrue(FEdit.IsEmpty);
+
+  FEdit.AllowEmpty := False;
+  Chk.AreEqual('0', FEdit.Text);
+  FEdit.SelectAll;
+  Say('<');
+  Chk.AreEqual('', FEdit.Text, 'while editing');
+  Leave;
+  Chk.AreEqual('0', FEdit.Text);
+
+  FEdit.AllowEmpty := True;
+  FEdit.Clear;
+  FEdit.Required := True;
+  var Why := '';
+  Chk.IsFalse(FEdit.ValidateInput(Why));
+  FEdit.SetFocus;
+  Say('-');
+  Chk.IsFalse(FEdit.ValidateInput(Why), 'a sign alone');
+end;
+
+procedure TNumberEditTests.Form_KeepsTheValue;
+begin
+  FEdit.Name := 'Price';
+  FEdit.NumberKind := nkCurrency;
+  FEdit.DecimalPlaces := 2;
+  FEdit.MinValue := '-1.5';
+  FEdit.Increment := 0.25;
+  FEdit.ValueText := '-1234567.125';
+
+  { written in one locale, read in another }
+  var Stream := autofree TMemoryStream.Create;
+  Stream.WriteComponent(FEdit);
+  Locale(',', '.');
+  Stream.Position := 0;
+  var Copy := autofree TNumberEdit.Create(nil);
+  Stream.ReadComponent(Copy);
+  Chk.AreEqual('-1234567.125', Copy.ValueText);
+  Chk.AreEqual('-1.234.567,13', Copy.Text);
+  Chk.AreEqual('-1.5', Copy.MinValue);
+  Chk.AreEqual('', Copy.MaxValue);
+  Chk.AreEqual(0.25, Copy.Increment, 0);
+
+  { an empty edit has nothing of its own in the file }
+  var Plain := autofree TNumberEdit.Create(nil);
+  var Text := autofree TStringStream.Create;
+  var Binary := autofree TMemoryStream.Create;
+  Binary.WriteComponent(Plain);
+  Binary.Position := 0;
+  ObjectBinaryToText(Binary, Text);
+  for var Name in ['Value', 'Text', 'Increment', 'NumberKind', 'DecimalPlaces', 'Alignment', 'ImeMode', 'Calculator'] do
+    Chk.IsFalse(Text.DataString.Contains(Name), Name + ': ' + Text.DataString);
+end;
+
+procedure TNumberEditTests.Changes_AreTold;
+begin
+  FEdit.Value := 5;
+  Chk.AreEqual(1, FChanges);
+  FEdit.Value := 5;
+  Chk.AreEqual(1, FChanges, 'the same value');
+  Chk.IsFalse(FEdit.Modified);
+  FEdit.SelectAll;
+  Say('12');
+  Chk.AreEqual(3, FChanges);
+  Chk.IsTrue(FEdit.Modified);
+  Say('x');
+  Chk.AreEqual(3, FChanges, 'a letter that is not taken');
+  Leave;
+  Chk.AreEqual(3, FChanges);
+end;
+
+procedure TNumberEditTests.Uia_ValueAndRange;
+begin
+  var Access: IAccessibleControl;
+  Chk.IsTrue(Supports(FEdit, IAccessibleControl, Access));
+  Chk.IsTrue([upValue, upRangeValue, upExpandCollapse] <= Access.UIAPatterns);
+  FEdit.SetRange(0, 100);
+  Access.UIASetValue('42');
+  Chk.AreEqual('42', Access.UIAValue);
+  Access.UIASetValue('x');
+  Chk.AreEqual('42', Access.UIAValue);
+  Access.UIARangeSetValue(50);
+  Chk.AreEqual(50, Access.UIARange.Value, 0);
+  Chk.AreEqual(100, Access.UIARange.Max, 0);
+  FEdit.ShowCalculator := False;
+  Chk.IsFalse(upExpandCollapse in Access.UIAPatterns);
+  FEdit.ReadOnly := True;
+  Access.UIARangeSetValue(60);
+  Chk.AreEqual('50', Access.UIAValue);
+end;
+
+procedure TNumberEditTests.Reading_InKorean;
+begin
+  Chk.AreEqual('일백이십삼만 사천오백', HangulNumber('1234500'));
+  Chk.AreEqual('영', HangulNumber('0'));
+  Chk.AreEqual('일만', HangulNumber('10000'));
+  Chk.AreEqual('일억 일', HangulNumber('100000001'));
+  Chk.AreEqual('마이너스 일십', HangulNumber('-10'));
+  Chk.AreEqual('영점오영일', HangulNumber('0.501'));
+  Chk.AreEqual('구백이십이경 삼천삼백칠십이조 삼백육십팔억 오천사백칠십칠만 오천팔백칠', HangulNumber('9223372036854775807'));
+  Chk.AreEqual('', HangulNumber('1,234'));
+  Chk.AreEqual('', HangulNumber(''));
+
+  var Below := TLabel.Create(FHost);
+  Below.Parent := FHost;
+  FEdit.ReadingLabel := Below;
+  FEdit.Suffix := '원';
+  FEdit.Value := 1234500;
+  Chk.AreEqual('일백이십삼만 사천오백원', Below.Caption);
+  FEdit.Clear;
+  Chk.AreEqual('', Below.Caption);
+  Below.Free;
+  FEdit.Value := 1;
+end;
+
+{ a table of one row, all the kinds of number }
+function Numbers(AOwner: TComponent): TMemoryDataSet;
+begin
+  Result := TMemoryDataSet.Create(AOwner);
+  Result.AddField('Whole', ftInteger, 0);
+  Result.AddField('Large', ftLargeint, 0);
+  Result.AddField('Money', ftCurrency, 0);
+  Result.AddField('Bcd', ftBCD, 2);
+  Result.AddField('Long', ftFMTBcd, 8);
+  Result.AddField('Real', ftFloat, 0);
+  Result.Open;
+  Result.Append;
+  Result.Post;
+end;
+
+procedure TNumberEditTests.Field_RulesComeFromItsType;
+begin
+  var Table := Numbers(FHost);
+  var Source := TDataSource.Create(FHost);
+  Source.DataSet := Table;
+  var Edit := TDbNumberEdit.Create(FHost);
+  Edit.Parent := FHost;
+  Edit.DataSource := Source;
+
+  Edit.DataField := 'Large';
+  Chk.IsTrue(Edit.NumberKind = nkInteger);
+  Edit.DataField := 'Money';
+  Chk.IsTrue(Edit.NumberKind = nkCurrency);
+  Edit.DataField := 'Real';
+  Chk.IsTrue(Edit.NumberKind = nkFloat);
+  Edit.DataField := 'Long';
+  Chk.IsTrue(Edit.NumberKind = nkDecimal);
+  Edit.DataField := 'Bcd';
+  Chk.IsTrue(Edit.NumberKind = nkCurrency);
+  Edit.Value := 5;
+  Chk.AreEqual('5.00', Edit.Text, 'the decimals of the field');
+  Edit.DecimalPlaces := 1;
+  Chk.AreEqual('5.0', Edit.Text, 'the edit''s own come first');
+  Edit.NumberKind := nkInteger;
+  Chk.AreEqual('5', Edit.Text);
+end;
+
+procedure TNumberEditTests.Field_NullAndBcd;
+begin
+  var Table := Numbers(FHost);
+  var Source := TDataSource.Create(FHost);
+  Source.DataSet := Table;
+  var Edit := TDbNumberEdit.Create(FHost);
+  Edit.Parent := FHost;
+  Edit.DataSource := Source;
+  Edit.DataField := 'Large';
+  Chk.IsTrue(Edit.IsEmpty, 'NULL');
+
+  { typed into the field, exactly }
+  Edit.SetFocus;
+  Edit.InsertText('9223372036854775807');
+  Leave;
+  Chk.IsTrue(Table.State = dsEdit);
+  Chk.AreEqual(High(Int64), Table.FieldByName('Large').AsLargeInt);
+  Edit.SetFocus;
+  Edit.Clear;
+  Leave;
+  Chk.IsTrue(Table.FieldByName('Large').IsNull, 'empty is NULL');
+  Table.Post;
+
+  Edit.DataField := 'Long';
+  Edit.SetFocus;
+  Edit.InsertText('12345678901234567890.12345678');
+  Leave;
+  Chk.AreEqual('12345678901234567890.12345678',
+    string(BCDToStr(Table.FieldByName('Long').AsBCD, TFormatSettings.Invariant)));
+  Table.Post;
+  Chk.AreEqual('12,345,678,901,234,567,890.12345678', Edit.Text, 'and back');
+
+  Edit.DataField := 'Money';
+  Edit.SetFocus;
+  Edit.InsertText('-0.0001');
+  Leave;
+  Chk.IsTrue(Table.FieldByName('Money').AsCurrency = -0.0001);
+end;
+
+procedure TNumberEditTests.Field_LeftAloneStays;
+begin
+  var Table := Numbers(FHost);
+  Table.Edit;
+  Table.FieldByName('Real').AsFloat := 1234.4;
+  Table.Post;
+  var Source := TDataSource.Create(FHost);
+  Source.DataSet := Table;
+  var Edit := TDbNumberEdit.Create(FHost);
+  Edit.Parent := FHost;
+  Edit.DecimalPlaces := 0;
+  Edit.DataSource := Source;
+  Edit.DataField := 'Real';
+  Chk.AreEqual('1,234', Edit.Text);
+  Chk.IsTrue(Edit.HasHiddenDecimals);
+  Edit.SetFocus;
+  Leave;
+  Chk.IsTrue(Table.State = dsBrowse, 'only passed through');
+  Table.Edit;
+  Edit.SetFocus;
+  Leave;
+  Table.Post;
+  Chk.AreEqual(1234.4, Table.FieldByName('Real').AsFloat, 0);
+end;
+
+procedure TNumberEditTests.Field_Limits;
+begin
+  var Table := Numbers(FHost);
+  var Source := TDataSource.Create(FHost);
+  Source.DataSet := Table;
+  var Edit := TDbNumberEdit.Create(FHost);
+  Edit.Parent := FHost;
+  Edit.DataSource := Source;
+  Edit.DataField := 'Whole';
+  (Table.FieldByName('Whole') as TLongintField).MaxValue := 100;
+  Edit.Value := 101;
+  var Why := '';
+  Chk.IsFalse(Edit.ValidateInput(Why));
+  Edit.MaxValue := '200';
+  Chk.IsTrue(Edit.ValidateInput(Why), Why);
+end;
+
+initialization
+  RegisterTest(TNumberEditTests);
+
+end.

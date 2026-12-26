@@ -122,6 +122,12 @@ function JosaFix(const AText: string): string;
 /// <returns>고른 조사. 모르는 조사이거나 앞말을 판정할 수 없으면 <c>AParticle</c> 그대로</returns>
 function JosaOf(const AWord, AParticle: string): string;
 
+/// <summary>수를 한글로 읽은 글: <c>1234500</c> 은 <c>일백이십삼만 사천오백</c>.</summary>
+/// <param name="ANumber">숫자, 맨 앞의 <c>-</c>, 소수점 <c>.</c> 만 든 글(<c>TDecimal.ToString</c> 의 꼴).</param>
+/// <returns>읽은 글. 만 단위로 띄어 쓰고, 소수는 <c>점</c> 뒤에 한 자씩, 음수는 <c>마이너스</c> 를 앞에 붙입니다. 수가 아니거나
+///   정수 부분이 52자리(<c>극</c>)를 넘으면 빈 글입니다.</returns>
+function HangulNumber(const ANumber: string): string;
+
 /// <summary>초성 문자열 — 완성형 음절(가~힣)은 그 초성 자모로, 나머지는 그대로 둡니다. 예: '처방 조회' → 'ㅊㅂ ㅈㅎ'.</summary>
 function ChosungOf(const AText: string): string;
 
@@ -1225,6 +1231,89 @@ begin
   FCho := -1;
   FJung := -1;
   FJong := 0;
+end;
+
+{$ENDREGION}
+
+{$REGION '수 읽기'}
+
+function HangulNumber(const ANumber: string): string;
+const
+  DIGITS = '영일이삼사오육칠팔구';
+  PLACES: array[0..3] of string = ('', '십', '백', '천');
+  GROUPS: array[0..12] of string = ('', '만', '억', '조', '경', '해', '자', '양', '구', '간', '정', '재', '극');
+begin
+  Result := '';
+
+  var LText := ANumber;
+  var LNegative := LText.StartsWith('-');
+  if LNegative then
+  begin
+    Delete(LText, 1, 1);
+  end;
+
+  var LFraction := '';
+  var LPoint := Pos('.', LText);
+  if LPoint > 0 then
+  begin
+    LFraction := Copy(LText, LPoint + 1, MaxInt);
+    SetLength(LText, LPoint - 1);
+  end;
+
+  for var LChar in LText + LFraction do
+  begin
+    if (LChar < '0') or (LChar > '9') then
+    begin
+      Exit;
+    end;
+  end;
+
+  while (LText <> '') and (LText[1] = '0') do
+  begin
+    Delete(LText, 1, 1);
+  end;
+
+  if ((LText = '') and (LFraction = '') and (Pos('0', ANumber) = 0)) or (Length(LText) > Length(GROUPS) * 4) then
+  begin
+    Exit;
+  end;
+
+  { 네 자리씩 읽고 만, 억, 조를 붙인다 }
+  var LGroupText := '';
+  for var I := 1 to Length(LText) do
+  begin
+    var LRight := Length(LText) - I;
+    var LDigit := Ord(LText[I]) - Ord('0');
+    if LDigit > 0 then
+    begin
+      LGroupText := LGroupText + DIGITS[LDigit + 1] + PLACES[LRight mod 4];
+    end;
+
+    if (LRight mod 4 = 0) and (LGroupText <> '') then
+    begin
+      Result := Result + (if Result = '' then '' else ' ') + LGroupText + GROUPS[LRight div 4];
+      LGroupText := '';
+    end;
+  end;
+
+  if Result = '' then
+  begin
+    Result := '영';
+  end;
+
+  if LFraction <> '' then
+  begin
+    Result := Result + '점';
+    for var LChar in LFraction do
+    begin
+      Result := Result + DIGITS[Ord(LChar) - Ord('0') + 1];
+    end;
+  end;
+
+  if LNegative then
+  begin
+    Result := '마이너스 ' + Result;
+  end;
 end;
 
 {$ENDREGION}

@@ -101,6 +101,8 @@ type
     ///   활성화가 옮겨 가지 않는다. 없으면 포그라운드 폼 안에. 창에 들어가지 않으면 전처럼 제 창으로.
     /// </summary>
     property Opener: TControl read FOpener write FOpener;
+    /// <summary>닫기로 했지만 <c>ShowAt</c> 이 아직 돌아오지 않은 동안 참.</summary>
+    property Closing: Boolean read FClosing;
     /// <summary>오버레이로 떠 있을 때 바깥을 누르면 닫는다(그 누름은 아래 컨트롤로 가지 않는다).</summary>
     function OverlayOutsidePress: Boolean; override;
 

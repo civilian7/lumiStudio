@@ -1478,7 +1478,6 @@ type
   TDECIMALAnonymous2eUnionAnonymouseStruct = DECIMAL_Anonymous2_e__Union_Anonymous_e__Struct;
   TDECIMAL_Anonymous2_e__Union = DECIMAL_Anonymous2_e__Union;
   TDECIMALAnonymous2eUnion = DECIMAL_Anonymous2_e__Union;
-  TDECIMAL = DECIMAL;
   TDEFCONTEXTMENU = DEFCONTEXTMENU;
   TDELEGATEITEMID = DELEGATEITEMID;
   TDELETEITEMSTRUCT = DELETEITEMSTRUCT;

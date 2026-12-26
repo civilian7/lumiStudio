@@ -1,0 +1,16 @@
+program NumberEditTest;
+
+{ TNumberEdit and TDbNumberEdit, and the calculator's engine behind them. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  CalcEngineTests,
+  NumberEditTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

@@ -22,6 +22,7 @@ contains
   Vcl.DbExtraCtrls,
   Vcl.DbFieldControls,
   Vcl.DbFieldLink,
+  Vcl.DbNumberEdit,
   Vcl.DBGrids,
   Vcl.DbListCtrls,
   Vcl.DbLookupCombo,

@@ -651,6 +651,12 @@ btn.close=&Close
 busy.cancel=Cancel
 busy.cancelling=Cancelling...
 
+# Calculator
+calc.currency=Currency
+calc.divide_by_zero=Cannot divide by zero
+calc.float=Floating point
+calc.overflow=The number is too large
+
 # Calendar(Vcl.MonthCalendar)
 calendar.today=Today
 
@@ -728,6 +734,9 @@ input.minlength=Enter at least %d characters.
 input.pattern=The format is not valid.
 input.pattern.invalid=The validation pattern is invalid (%s)
 input.required=This field is required.
+input.range=Enter a value from %s to %s.
+input.range.max=Enter a value of %s or less.
+input.range.min=Enter a value of %s or more.
 
 # List box(Vcl.ListBox)
 listbox.confirm.delete=Delete "%s"?
