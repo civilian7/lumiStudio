@@ -782,6 +782,7 @@ if code == 0:
 import shutil as _shutil
 dproj_work = Path(tempfile.mkdtemp(prefix='dproj-', dir=TEST_OUT))
 _shutil.copy(ROOT / 'tests' / 'dproj' / 'Sample.dproj', dproj_work)
+_shutil.copy(ROOT / 'source' / 'ide' / 'res' / 'default-app.ico', dproj_work / 'Sample_Icon.ico')
 imported = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'import', str(dproj_work / 'Sample.dproj'), '--json'],
                           capture_output=True, text=True, encoding='utf-8', timeout=60, creationflags=FLAGS)
 made = json.loads((dproj_work / 'Sample.lumiproj').read_text(encoding='utf-8-sig')) if (dproj_work / 'Sample.lumiproj').exists() else {}

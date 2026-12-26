@@ -7067,6 +7067,139 @@ begin
   end;
 end;
 
+{ the icon Delphi keeps in a program's .res (MAINICON, else the first one) as an .ico file; False: there is none }
+function IconOutOfRes(const ARes, AIcon: string): Boolean;
+begin
+  Result := False;
+  if not FileExists(ARes) then
+    Exit;
+  var Bytes := TFile.ReadAllBytes(ARes);
+  var NumberAt := function(AAt, ASize: Integer): Integer
+    begin
+      Result := 0;
+      if (AAt >= 0) and (AAt + ASize <= Length(Bytes)) then
+        for var I := ASize - 1 downto 0 do
+          Result := (Result shl 8) or Bytes[AAt + I];
+    end;
+  { the pictures by their number: where and how long; the icon: which of them }
+  var Pictures := autofree TDictionary<Integer, Integer>.Create;
+  var Sizes := autofree TDictionary<Integer, Integer>.Create;
+  var Group := -1;
+  var IsMain := False;
+  var At := 0;
+  while At + 32 <= Length(Bytes) do
+  begin
+    var Size := NumberAt(At, 4);
+    var Head := NumberAt(At + 4, 4);
+    if (Size < 0) or (Head < 32) or (Head > Length(Bytes) - At) or (Size > Length(Bytes) - At - Head) then
+      Break;
+    { a type and a name that are numbers: $FFFF and the number; else a text }
+    if NumberAt(At + 8, 2) = $FFFF then
+    begin
+      var Kind := NumberAt(At + 10, 2);
+      var IsNumber := NumberAt(At + 12, 2) = $FFFF;
+      if (Kind = 3) and IsNumber then
+      begin
+        Pictures.AddOrSetValue(NumberAt(At + 14, 2), At + Head);
+        Sizes.AddOrSetValue(NumberAt(At + 14, 2), Size);
+      end
+      else if (Kind = 14) and not IsMain then
+      begin
+        var Name := '';
+        if not IsNumber then
+          for var I := 0 to 7 do
+            Name := Name + Char(NumberAt(At + 12 + I * 2, 2));
+        IsMain := SameText(Name, 'MAINICON');
+        if IsMain or (Group < 0) then
+          Group := At + Head;
+      end;
+    end;
+    At := (At + Head + Size + 3) and not 3;
+  end;
+  if Group < 0 then
+    Exit;
+  var Count := NumberAt(Group + 4, 2);
+  var Icon := autofree TMemoryStream.Create;
+  var PutNumber := procedure(AValue, ASize: Integer)
+    begin
+      Icon.WriteBuffer(AValue, ASize);
+    end;
+  PutNumber(0, 2);
+  PutNumber(1, 2);
+  PutNumber(Count, 2);
+  var Place := 6 + Count * 16;
+  for var I := 0 to Count - 1 do
+  begin
+    var Which := NumberAt(Group + 6 + I * 14 + 12, 2);
+    if not Pictures.ContainsKey(Which) then
+      Exit;
+    Icon.WriteBuffer(Bytes[Group + 6 + I * 14], 8);
+    PutNumber(Sizes[Which], 4);
+    PutNumber(Place, 4);
+    Inc(Place, Sizes[Which]);
+  end;
+  for var I := 0 to Count - 1 do
+  begin
+    var Which := NumberAt(Group + 6 + I * 14 + 12, 2);
+    Icon.WriteBuffer(Bytes[Pictures[Which]], Sizes[Which]);
+  end;
+  if Count = 0 then
+    Exit;
+  Icon.SaveToFile(AIcon);
+  Result := True;
+end;
+
+{ a program has an icon: the one its settings name, the one in its .res, or the one every new project gets
+  (default.ico beside this program). AFolder: where its project file will be. What is there to say: '' nothing }
+function GiveIcon(AJson: TJsonObject; const AProgram, AFolder: string): string;
+begin
+  Result := '';
+  var Name := ChangeFileExt(ExtractFileName(AProgram), '.ico');
+  var Named := AJson.S['icon'];
+  if Named <> '' then
+  begin
+    var Source := if ExtractFileDrive(Named) <> '' then Named else ExpandFileName(ExtractFilePath(AProgram) + Named);
+    if FileExists(Source) then
+    begin
+      var Place := ExpandFileName(AFolder + ExtractFileName(Named));
+      if SameText(ExpandFileName(AFolder + Named), Source) then
+        Exit;
+      if not FileExists(Place) then
+        TFile.Copy(Source, Place);
+      AJson.S['icon'] := ExtractFileName(Named);
+      Exit;
+    end;
+  end
+  else
+  begin
+    var Text := if FileExists(AProgram) then ReadSourceText(AProgram, MigrateCodePage) else '';
+    if SameText(AJson.S['appType'], 'console') or TRegEx.IsMatch(Text, '\{\$APPTYPE\s+CONSOLE\s*\}', [roIgnoreCase]) or
+      TRegEx.IsMatch(Text, '^\s*(library|package)\s+[\w.]+\s*;', [roIgnoreCase, roMultiLine]) or not SameText(ExtractFileExt(AProgram), '.dpr') then
+    begin
+      AJson.Remove('icon');
+      Exit;
+    end;
+  end;
+  AJson.Remove('icon');
+  var Place := AFolder + Name;
+  var Common := ExtractFilePath(ParamStr(0)) + 'default.ico';
+  var From := 'an icon that is there already, ' + Name;
+  if not FileExists(Place) then
+    if IconOutOfRes(ChangeFileExt(AProgram, '.res'), Place) then
+      From := 'the one in its .res'
+    else if FileExists(Common) then
+    begin
+      TFile.Copy(Common, Place);
+      From := 'the one a new project gets';
+    end;
+  if FileExists(Place) then
+    AJson.S['icon'] := Name
+  else
+    From := 'none';
+  if Named <> '' then
+    Result := Format('its icon %s is not there: %s in its place', [Named, From]);
+end;
+
 { a project file for each program: Delphi's settings, or the folders its uses clause names }
 procedure MigrateProjects(const ASource, ATarget: string; APrograms: TStrings; AAdapters, ALibrary: Boolean; ANotes: TList<TMigrateNote>);
 begin
@@ -7128,6 +7261,16 @@ begin
     end;
     if ALibrary then
       Json.A['paths'].Add(ExtractRelativePath(ExtractFilePath(ProjectFile), IncludeTrailingPathDelimiter(ATarget)).Replace('\', '/') + 'lib');
+    ForceDirectories(ExtractFilePath(ProjectFile));
+    var Icon := GiveIcon(Json, FileName, ExtractFilePath(ProjectFile));
+    if Icon <> '' then
+    begin
+      var Left := Default(TMigrateNote);
+      Left.Source := Project;
+      Left.Subject := '.dproj';
+      Left.Text := Icon;
+      ANotes.Add(Left);
+    end;
     WriteUtf8(ProjectFile, Json.ToJSON(False));
     Json.Free;
   end;
@@ -7744,6 +7887,8 @@ begin
       if MigrateAdapters and (LibraryUnits.Count > 0) then
       begin
         Bringer := TLibraryBringer.Create(Target);
+        { read before the units are worked on side by side: two of them would read the index at once }
+        PlatformUnitOf('TComponent');
         Bringer.UnitOf := PlatformUnitOf;
         Bringer.LikeOf := function(const AClass: string): string
           begin
@@ -8717,6 +8862,11 @@ begin
     var Json := '';
     try
       Json := DprojToLumiJson(Dproj, Warnings);
+      var Settings := autofree ParseJsonObject(Json);
+      var Icon := GiveIcon(Settings, ExtractFilePath(Dproj) + Settings.S['main'], ExtractFilePath(Target));
+      if Icon <> '' then
+        Warnings := Warnings + [Icon];
+      Json := Settings.ToJSON(False);
     except
       on E: Exception do
       begin
