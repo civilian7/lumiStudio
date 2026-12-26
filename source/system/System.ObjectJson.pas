@@ -1026,9 +1026,10 @@ begin
       if IsCurrency(PropType) then
       begin
         var Money := GetCurrencyProp(AObject, Info);
-        var Float: Double := Money;
+        var Float := CurrToFloat(Money);
+        var Back: Currency;
         { a number while a Double holds every digit of it, else its text }
-        if Currency(Float) = Money then
+        if TryFloatToCurr(Float, Back) and (Back = Money) then
           AJson.F[AKey] := Float
         else
           AJson.S[AKey] := CurrToStr(Money, State.Invariant);
@@ -1431,7 +1432,21 @@ var
       jpkFloat:
         begin
           var Known := not IsNull and IsNumber(AValue);
-          if Known then
+          if Known and UseMoney then
+          begin
+            { the digits of the text, not of a Double }
+            try
+              Money := AValue^.CurrencyValue;
+            except
+              on EConvertError do
+              begin
+                BadValue(APath, 'a number a Currency holds', AValue);
+                Exit;
+              end;
+            end;
+            Exit(True);
+          end
+          else if Known then
             Float := NumberOf(AValue)
           else if IsText then
           begin
@@ -1454,16 +1469,7 @@ var
             BadValue(APath, 'a number', AValue);
             Exit;
           end;
-          if UseMoney then
-          begin
-            if Abs(Float) > 9.2e14 then
-            begin
-              BadValue(APath, 'a number a Currency holds', AValue);
-              Exit;
-            end;
-            Money := Float;
-          end
-          else if IsSingle(PropType) and not IsNan(Float) and not IsInfinite(Float) and (Abs(Float) >= SingleLimit) then
+          if IsSingle(PropType) and not IsNan(Float) and not IsInfinite(Float) and (Abs(Float) >= SingleLimit) then
           begin
             BadValue(APath, 'a number a Single holds', AValue);
             Exit;

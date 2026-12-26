@@ -450,7 +450,7 @@ begin
       else
         Result := 'false';
     pkFloat:
-      Result := FloatToStr(LV.FloatValue);
+      Result := LV.NumberText;
   else
     Result := LV.Value;
   end;
@@ -702,7 +702,7 @@ begin
       else
         AValue := 'false';
     pkFloat:
-      AValue := FloatToStr(LV.FloatValue);
+      AValue := LV.NumberText;
   else
     AValue := LV.Value;
   end;
@@ -1311,7 +1311,7 @@ begin
           pkInteger, pkBoolean:
             LResolved := IntToStr(LV.IntValue);
           pkFloat:
-            LResolved := FloatToStr(LV.FloatValue);
+            LResolved := LV.NumberText;
         else
           LResolved := LV.Value;
         end;

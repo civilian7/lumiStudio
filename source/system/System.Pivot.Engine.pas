@@ -767,7 +767,9 @@ begin
     end
     else
     begin
-      LValue := LNumber;
+      { 글자는 적힌 금액 그대로 — Double 을 거치면 큰 금액의 소수가 틀어진다 }
+      if not TryStrToCurr(Trim(VarToStr(AValue)), LValue) then
+        LValue := FloatToCurr(LNumber);
     end;
 
     SumC[ASlot] := SumC[ASlot] + LValue;

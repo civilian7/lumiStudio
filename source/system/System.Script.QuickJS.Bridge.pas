@@ -974,7 +974,7 @@ begin
         Result := TValue.From<Single>(Single(LDouble))
       else
       if ARttiType.Handle = TypeInfo(Currency) then
-        Result := TValue.From<Currency>(LDouble)
+        Result := TValue.From<Currency>(FloatToCurr(LDouble))
       else
       if ARttiType.Handle = TypeInfo(TDateTime) then
         Result := TValue.From<TDateTime>(LDouble)

@@ -167,7 +167,7 @@ begin
     jdtInt: Result := Int64(AItem.IntValue);
     jdtLong: Result := AItem.LongValue;
     jdtULong: Result := AItem.ULongValue;
-    jdtFloat: Result := AItem.FloatValue;
+    jdtFloat: Result := AItem.VariantValue;   { an amount a Double does not hold comes as a Currency }
     jdtDateTime, jdtUtcDateTime: Result := VarFromDateTime(AItem.DateTimeValue);
     jdtBool: Result := AItem.BoolValue;
   else

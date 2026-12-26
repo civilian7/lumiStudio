@@ -90,8 +90,10 @@ begin
       end;
     varBoolean:
       Result := if Boolean(AValue) then 'true' else 'false';
-    varSingle, varDouble, varCurrency:
+    varSingle, varDouble:
       Result := FloatToStr(Double(AValue), TFormatSettings.Invariant);
+    varCurrency:
+      Result := CurrToStr(Currency(AValue), TFormatSettings.Invariant);
   else
     Result := VarToStr(AValue);
   end;

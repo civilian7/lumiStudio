@@ -867,7 +867,7 @@ begin
         varInteger  : Result := vInteger;
         varSingle   : Result := vSingle;
         varDouble   : Result := vDouble;
-        varCurrency : Result := vCurrency;
+        varCurrency : Result := CurrToFloat(vCurrency);
         varDate     : Result := vDate;
         varBoolean  : Result := SmallInt(vBoolean);
         varVariant  : Result := VariantToDouble(PVarData(vPointer)^);
@@ -888,7 +888,7 @@ begin
         varInteger  : Result := PInteger(vPointer)^;
         varSingle   : Result := PSingle(vPointer)^;
         varDouble   : Result := PDouble(vPointer)^;
-        varCurrency : Result := PCurrency(vPointer)^;
+        varCurrency : Result := CurrToFloat(PCurrency(vPointer)^);
         varDate     : Result := PDate(vPointer)^;
         varBoolean  : Result := SmallInt(PWordBool(vPointer)^);
         varVariant  : Result := VariantToDouble(PVarData(vPointer)^);
@@ -974,41 +974,12 @@ end;
   0.00005 and gives 0 where this gives 0.0001.  Out of range is the overflow
   error. }
 Function VariantFloatToCurrency(const Value : Double) : Currency;
-var
-  Bits, Scaled, Rest, Half : QWord;
-  Exponent, Shift : Integer;
 begin
-  Bits := QWord(PInt64(@Value)^) and $7FFFFFFFFFFFFFFF;
-  Exponent := Integer(Bits shr 52);
   { not a number: no error in Delphi, the lowest Currency }
-  if (Exponent = $7FF) and ((Bits and $000FFFFFFFFFFFFF) <> 0) then
-  begin
-    PInt64(@Result)^ := Low(Int64);
-    Exit;
-  end;
-  { 922337203685477.5 is the largest Double a Currency takes }
-  if Abs(Value) > 922337203685477.5 then
+  if Value <> Value then
+    PInt64(@Result)^ := Low(Int64)
+  else if not TryFloatToCurr(Value, Result) then
     VariantOverflow;
-  { |Value| = Mantissa * 2^(Exponent - 1075), so the exact product is
-    Mantissa * 625 * 2^(Exponent - 1071); Mantissa * 625 is below 2^63 }
-  Scaled := ((Bits and $000FFFFFFFFFFFFF) or $0010000000000000) * 625;
-  Shift := 1071 - Exponent;
-  if (Exponent = 0) or (Shift >= 64) then
-    Scaled := 0
-  else if Shift <= 0 then
-    Scaled := Scaled shl (-Shift)
-  else
-    begin
-      Rest := Scaled and ((QWord(1) shl Shift) - 1);
-      Half := QWord(1) shl (Shift - 1);
-      Scaled := Scaled shr Shift;
-      if (Rest > Half) or ((Rest = Half) and Odd(Scaled)) then
-        Inc(Scaled);
-    end;
-  if Value < 0 then
-    PInt64(@Result)^ := -Int64(Scaled)
-  else
-    PInt64(@Result)^ := Int64(Scaled);
 end;
 
 const

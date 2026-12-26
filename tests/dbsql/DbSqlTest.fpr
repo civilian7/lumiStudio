@@ -8,16 +8,19 @@ program DbSqlTest;
 uses
   System.SysUtils,
   System.Classes,
+  System.Variants,
   System.IOUtils,
   Data.Sql.MapperGen,
   System.SqlMapper,
   TypedMapper,
+  MoneySamples,
   Data.DB,
   Data.Sql.Components,
   Data.Sql.MyBatis,
   Data.Sql.Provider,
   Data.Sql.QueryResult,
   Data.Sql.Connection.Base,
+  Data.Sql.Connection.Common,
   Data.Sql.Trace,
   System.Log,
   System.NetEncoding,
@@ -1349,8 +1352,111 @@ begin
   end;
 end;
 
+{ an amount as the driver hands it over, compared as the 64-bit value it is }
+procedure CheckMoneyIs(const AText: string; const AAmount: Currency; const AWhere: string);
+begin
+  Check(RawOf(MoneyOf(AText)) = RawOf(AAmount), 'money: ' + AWhere + ' ' + AText + ' = ' + CurrToStr(AAmount));
+end;
+
+{ What the drivers of the servers are given for an amount: its text, never a Double. }
+procedure CheckMoneyBinding;
+begin
+  var Values: TArray<TParamValue> := nil;
+  for var Text in MoneyTexts do
+    Values := Values + [TParamValue.FromCurrency('p', MoneyOf(Text))];
+  Values := Values + [TParamValue.FromDecimal('p', '12345678901234567890.123456'), TParamValue.FromFloat('p', 0.5)];
+
+  var Texts := autofree TStringList.Create;
+  var Floats := 0;
+  TConnectionCommon.BindParams(Values,
+    procedure(AIndex: Integer) begin end,
+    procedure(AIndex: Integer; AValue: Int64) begin end,
+    procedure(AIndex: Integer; AValue: Double) begin Inc(Floats); end,
+    procedure(AIndex: Integer; AValue: TBytes) begin end,
+    procedure(AIndex: Integer; AValue: string) begin Texts.Add(AValue); end);
+
+  Check((Texts.Count = Length(MoneyTexts) + 1) and (Floats = 1), 'money: amounts are bound as text, a Double as a Double');
+  for var I := 0 to High(MoneyTexts) do
+    Check(Texts[I] = MoneyTexts[I], 'money: bound as ' + MoneyTexts[I]);
+  Check(Texts[Texts.Count - 1] = '12345678901234567890.123456', 'money: a long decimal as it is');
+  Check((Values[4].Kind = pkFloat) and (Values[4].FloatValue = 1234.5678) and (Values[4].NumberText = '1234.5678'),
+    'money: an amount is still a pkFloat with its Double');
+end;
+
+{ Amounts through parameters, rows and mappers. SQLite keeps a number with decimals as a Double, so an amount that a
+  Double does not hold is kept there as text (the column Exact), as a server sends every NUMERIC. }
+procedure CheckMoney(const AFile: string);
+begin
+  var Database := autofree TDatabase.Create(nil);
+  Database.Driver := dbSQLite;
+  Database.DatabaseName := AFile;
+  Database.Connected := True;
+
+  var Exec := autofree TQuery.Create(nil);
+  Exec.Database := Database;
+  Exec.SQL.Text := 'CREATE TABLE Ledger (Id INTEGER PRIMARY KEY, Amount NUMERIC(18,4), Exact TEXT)';
+  Exec.ExecSQL;
+  Exec.SQL.Text := 'INSERT INTO Ledger (Id, Amount, Exact) VALUES (:Id, :Amount, :Exact)';
+  for var I := 0 to High(MoneyTexts) do
+  begin
+    Exec.ParamByName('Id').AsInteger := I;
+    Exec.ParamByName('Amount').AsCurrency := MoneyOf(MoneyTexts[I]);
+    Exec.ParamByName('Exact').AsString := MoneyTexts[I];
+    Exec.ExecSQL;
+  end;
+
+  var Query := autofree TQuery.Create(nil);
+  Query.Database := Database;
+  Query.SQL.Text := 'SELECT Id, Amount, Exact, typeof(Amount) AS Kept FROM Ledger ORDER BY Id';
+  Query.Open;
+  Check(Query.FieldByName('Amount').DataType = ftFloat, 'money: a NUMERIC column is still a Float field');
+  while not Query.Eof do
+  begin
+    var Text := MoneyTexts[Query.FieldByName('Id').AsInteger];
+    Check(Query.FieldByName('Kept').AsString <> 'text', 'money: kept as a number ' + Text);
+    { what a Double holds: the whole amounts, and those below 2^39 }
+    if (Pos('.', Text) = 0) or (Abs(MoneyOf(Text)) < 549755813888) then
+      CheckMoneyIs(Text, Query.FieldByName('Amount').AsCurrency, 'read from a NUMERIC column');
+    CheckMoneyIs(Text, Query.FieldByName('Exact').AsCurrency, 'read from a text column');
+    Query.Next;
+  end;
+  Query.Close;
+
+  Exec.SQL.Text := 'SELECT Id FROM Ledger WHERE Amount = :Amount';
+  for var I := 0 to High(MoneyTexts) do
+  begin
+    Exec.ParamByName('Amount').AsCurrency := MoneyOf(MoneyTexts[I]);
+    Exec.Open;
+    Check((not Exec.IsEmpty) and (Exec.Fields[0].AsInteger = I), 'money: found by its amount ' + MoneyTexts[I]);
+    Exec.Close;
+  end;
+
+  { an edited row goes back the same way }
+  Query.SQL.Text := 'SELECT Id, Amount FROM Ledger WHERE Id = 3';
+  Query.TableName := 'Ledger';
+  Query.KeyFields := 'Id';
+  Query.CachedUpdates := True;
+  Query.Open;
+  Query.Edit;
+  Query.FieldByName('Amount').AsCurrency := MoneyOf('100000000000001');
+  Query.Post;
+  Query.ApplyUpdates;
+  Query.Close;
+  Query.Open;
+  CheckMoneyIs('100000000000001', Query.FieldByName('Amount').AsCurrency, 'edited and saved');
+  Query.Close;
+
+  { SQLite writes a real with 15 digits: the decimals of a large one are read from the value itself }
+  Query.CachedUpdates := False;
+  Query.SQL.Text := 'SELECT 123456789012345.67 AS Large, 0.1 + 0.2 AS Small, 1e300 AS Huge';
+  Query.Open;
+  Check(Query.FieldByName('Large').AsString.StartsWith('123456789012345.67') or
+    (Abs(Query.FieldByName('Large').AsFloat - 123456789012345.67) < 0.01), 'money: a large real keeps its decimals');
+end;
+
 begin
   try
+    CheckMoneyBinding;
     CheckUri;
     CheckParamCount;
 
@@ -1377,6 +1483,11 @@ begin
     if TFile.Exists(LBlobFile) then
       TFile.Delete(LBlobFile);
     CheckBlobs(LBlobFile);
+
+    var LMoneyFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlmoney.db');
+    if TFile.Exists(LMoneyFile) then
+      TFile.Delete(LMoneyFile);
+    CheckMoney(LMoneyFile);
 
     CheckPoolRollback;
     var LGuardFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlguard.db');

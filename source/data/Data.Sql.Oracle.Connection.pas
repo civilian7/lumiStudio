@@ -331,7 +331,10 @@ begin
     pkInteger, pkBoolean:
       LumiOracle_BindInt64(AStmt, APos, AParam.IntValue);
     pkFloat:
-      LumiOracle_BindDouble(AStmt, APos, AParam.FloatValue);
+      if AParam.IsDecimal then
+        LumiOracle_BindText(AStmt, APos, PWideChar(AParam.Value))   // BindDouble 도 글자로 묶는다 — 자리만 정확해진다
+      else
+        LumiOracle_BindDouble(AStmt, APos, AParam.FloatValue);
     pkBlob:
     begin
       if Length(AParam.BlobData) > 0 then
@@ -915,7 +918,13 @@ begin
           pkInteger, pkBoolean:
             AParams[LIdx].IntValue := LumiOracle_GetOutInt64(LStmt, LPos);
           pkFloat:
-            AParams[LIdx].FloatValue := LumiOracle_GetOutDouble(LStmt, LPos);
+            begin
+              AParams[LIdx].FloatValue := LumiOracle_GetOutDouble(LStmt, LPos);
+              // 회수 버퍼는 글자다 — 서버가 준 십진수를 그대로 함께 돌려준다
+              AParams[LIdx].Value := LumiOracle_GetOutText(LStmt, LPos);
+              var LNumber: Double;
+              AParams[LIdx].IsDecimal := TryStrToFloat(AParams[LIdx].Value, LNumber, TFormatSettings.Invariant);
+            end;
         else
           begin
             var LText := LumiOracle_GetOutText(LStmt, LPos);

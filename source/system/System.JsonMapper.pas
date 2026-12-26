@@ -195,6 +195,8 @@ begin
   tkFloat:
     if IsDateTimeType(AValue.TypeInfo) then
       AObj.S[AKey] := DateToISO8601(AValue.AsExtended, False)
+    else if AValue.IsCurrency then
+      AObj.C[AKey] := AValue.AsCurrency
     else
       AObj.F[AKey] := AValue.AsExtended;
   tkEnumeration:
@@ -228,6 +230,8 @@ begin
   tkFloat:
     if IsDateTimeType(AValue.TypeInfo) then
       AArr.Add(DateToISO8601(AValue.AsExtended, False))
+    else if AValue.IsCurrency then
+      AArr.AddCurrency(AValue.AsCurrency)
     else
       AArr.Add(AValue.AsExtended);
   tkEnumeration:
@@ -314,6 +318,8 @@ begin
       else
         Result := TValue.From<TDateTime>(ISO8601ToDate(AVal.Value, False));
     end
+    else if GetTypeData(ATypeInfo).FloatType = ftCurr then
+      Result := TValue.From<Currency>(AVal.CurrencyValue)
     else
       Result := TValue.From<Double>(AVal.FloatValue);
   { (a type's own kind: tkBool for Boolean, ByteBool..; TValue.Kind says tkEnumeration, as Delphi) }

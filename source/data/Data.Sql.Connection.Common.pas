@@ -493,7 +493,11 @@ begin
       pkInteger, pkBoolean:
         ABindInt64(I + 1, AParams[I].IntValue);
       pkFloat:
-        ABindFloat(I + 1, AParams[I].FloatValue);
+        // 네이티브의 실수 바인딩도 글자(%.17g)를 보낸다 — 십진수는 그 글자를 그대로 보내면 타입은 같고 자리만 정확하다
+        if AParams[I].IsDecimal then
+          ABindText(I + 1, AParams[I].Value)
+        else
+          ABindFloat(I + 1, AParams[I].FloatValue);
       pkBlob:
         if Length(AParams[I].BlobData) > 0 then
           ABindBlob(I + 1, AParams[I].BlobData)

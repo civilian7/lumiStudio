@@ -1360,7 +1360,7 @@ begin
     vtExtended:
       AArr.Add(Double(V.VExtended^));
     vtCurrency:
-      AArr.Add(Double(V.VCurrency^));
+      AArr.AddCurrency(V.VCurrency^);
     vtObject:
       if TObject(V.VObject) is TJsonObject then
         AArr.Add(TJsonObject(V.VObject))
@@ -1412,7 +1412,7 @@ begin
             vtExtended:
               Result.F[LKey] := LValue.VExtended^;
             vtCurrency:
-              Result.F[LKey] := LValue.VCurrency^;
+              Result.C[LKey] := LValue.VCurrency^;
             vtObject:
               if TObject(LValue.VObject) is TJsonArray then
                 Result.A[LKey] := TJsonArray(LValue.VObject)

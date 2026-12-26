@@ -12,10 +12,13 @@ uses
   System.Math,
   System.TypInfo,
   System.Json,
+  System.JsonHelpers,
+  System.JsonMapper,
   System.ObjectJson,
   fpcunit,
   testregistry,
   TestChk,
+  MoneySamples,
   WideSample;
 {$ENDREGION}
 
@@ -23,6 +26,10 @@ type
   TShapeKind = (skCircle, skSquare, skTriangle);
   TMark = (mkBold, mkItalic, mkUnderline);
   TMarks = set of TMark;
+
+  TPriceRow = record
+    Price: Currency;
+  end;
 
   { a nested object }
   TSpot = class(TPersistent)
@@ -185,6 +192,8 @@ type
     procedure Values_ThereAndBack;
     procedure Values_AsTheyAreWritten;
     procedure Numbers_AtTheirLimits;
+    procedure Money_ThereAndBack;
+    procedure Money_InJson;
     procedure Apply_SetsOnlyWhatIsGiven;
     procedure Problems_EachCode;
     procedure Enum_WithoutItsPrefix;
@@ -495,6 +504,87 @@ begin
   Chk.Contains(Json.ToJSON(True), '"Ratio":0.30000000000000004', 'every digit of a Double');
   var WithSecrets := autofree TObjectJson.Save(Source, [ojIncludeSecrets]);
   Chk.AreEqual('hidden', WithSecrets.S['Token'], 'secrets when asked');
+end;
+
+procedure TObjectJsonTests.Money_ThereAndBack;
+begin
+  var Source := autofree TSample.Create(nil);
+  var Target := autofree TSample.Create(nil);
+  for var Text in MoneyTexts do
+  begin
+    var Raw := RawOf(MoneyOf(Text));
+    Source.Price := MoneyOf(Text);
+    var Json := autofree TObjectJson.Save(Source, []);
+    var Parsed := autofree ParseJsonObject(Json.ToJSON(True));
+    Chk.AreEqual('', ProblemCodes(TObjectJson.Apply(Target, Parsed)), Text);
+    Chk.AreEqual(Raw, RawOf(Target.Price), 'saved ' + Text);
+
+    { as a server writes it: a number, or a text }
+    Chk.AreEqual('', ProblemCodes(Applied(Target, '{"Price":' + Text + '}')), Text);
+    Chk.AreEqual(Raw, RawOf(Target.Price), 'a number ' + Text);
+    Chk.AreEqual('', ProblemCodes(Applied(Target, '{"Price":"' + Text + '"}')), Text);
+    Chk.AreEqual(Raw, RawOf(Target.Price), 'a text ' + Text);
+
+    { the mapper of plain records, and pairs built in code; read back from the text }
+    var Row: TPriceRow;
+    Row.Price := MoneyOf(Text);
+    Row := TJsonMapper.FromJson<TPriceRow>(TJsonMapper.ToJsonString<TPriceRow>(Row));
+    Chk.AreEqual(Raw, RawOf(Row.Price), 'mapped ' + Text);
+    Row := TJsonMapper.FromJson<TPriceRow>('{"Price":' + Text + '}');
+    Chk.AreEqual(Raw, RawOf(Row.Price), 'mapped from a number ' + Text);
+    var Built := autofree TJsonHelper.NewObject(['Price', MoneyOf(Text)]);
+    Row := TJsonMapper.FromJson<TPriceRow>(Built.ToJSON(True));
+    Chk.AreEqual(Raw, RawOf(Row.Price), 'built ' + Text);
+  end;
+
+  Chk.AreEqual('Price:badValue', ProblemCodes(Applied(Target, '{"Price":922337203685478}')));
+  Chk.AreEqual('Price:badValue', ProblemCodes(Applied(Target, '{"Price":-1e20}')));
+end;
+
+procedure TObjectJsonTests.Money_InJson;
+begin
+  for var Text in MoneyTexts do
+  begin
+    var Raw := RawOf(MoneyOf(Text));
+    var Written := autofree TJsonObject.Create;
+    Written.C['Price'] := MoneyOf(Text);
+    Written.A['List'].AddCurrency(MoneyOf(Text));
+    Chk.AreEqual(Raw, RawOf(Written.C['Price']), 'set ' + Text);
+    Chk.IsTrue(Written.Types['Price'] = jdtFloat, 'a number like any other ' + Text);
+
+    var Read := autofree ParseJsonObject(Written.ToJSON(True));
+    Chk.AreEqual(Raw, RawOf(Read.C['Price']), 'read ' + Written.ToJSON(True));
+    Chk.AreEqual(Raw, RawOf(Read.A['List'].C[0]), 'an item ' + Text);
+    Chk.IsTrue(Read.F['Price'] = StrToFloat(Text, TFormatSettings.Invariant), 'as a Double ' + Text);
+
+    { a copy, and the text of an untouched number }
+    var Source := '{"Price":' + Text + '}';
+    var Plain := autofree ParseJsonObject(Source);
+    Chk.AreEqual(Raw, RawOf(Plain.C['Price']), Source);
+    Chk.AreEqual(Source, Plain.ToJSON(True), 'the same digits');
+    var Copied := autofree TJsonObject.Create;
+    Copied.Assign(Plain);
+    Chk.AreEqual(Source, Copied.ToJSON(True), 'a copy');
+    var Bytes := autofree TJsonBaseObject.Parse(TEncoding.UTF8.GetBytes(Source)) as TJsonObject;
+    Chk.AreEqual(Raw, RawOf(Bytes.C['Price']), 'from UTF-8 ' + Source);
+  end;
+
+  { what is no amount stays the Double it was }
+  var Other := autofree ParseJsonObject('{"a":1500,"b":0.1,"c":123456789012345.123456,"d":1e300,"e":922337203685478}');
+  Chk.IsTrue(Other.Types['a'] = jdtInt, 'a whole number');
+  Chk.IsTrue(Other.F['c'] = 123456789012345.123456, 'more than four decimals');
+  Chk.IsTrue(Other.F['d'] = 1e300, 'a large number');
+  for var Key in ['d', 'e'] do
+  begin
+    var Raised := False;
+    try
+      Other.C[Key];
+    except
+      on EConvertError do
+        Raised := True;
+    end;
+    Chk.IsTrue(Raised, 'out of range is refused: ' + Key);
+  end;
 end;
 
 procedure TObjectJsonTests.Numbers_AtTheirLimits;

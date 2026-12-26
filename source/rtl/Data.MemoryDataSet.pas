@@ -231,7 +231,7 @@ type
     tcMemo,       // ftMemo/ftWideMemo — string variant, IO 는 blob 스트림 경로
     tcInteger,    // ftInteger/ftLargeInt/ftSmallint/ftWord/ftByte/ftShortint/ftLongWord/ftAutoInc — Int64
     tcFloat,      // ftFloat/ftSingle — Double
-    tcCurrency,   // ftCurrency/ftBCD — Currency(varCurrency). ftBCD 는 IO 버퍼만 TBcd(RTL DataConvert 계약)
+    tcCurrency,   // ftCurrency/ftBCD — Currency(varCurrency). IO 버퍼는 ftCurrency 가 Double, ftBCD 가 Currency
     tcDateTime,   // ftDate/ftTime/ftDateTime/ftTimeStamp — TDateTime
     tcBoolean,    // ftBoolean
     tcBlob,       // ftBlob/ftBytes/ftVarBytes — varByte 배열(스트림 없는 후자 2종은 버퍼 직결)
@@ -289,6 +289,8 @@ type
     FIntCols: TArray<TArray<Int64>>;       // tcInteger 컬럼들
     FBoolCols: TArray<TArray<Boolean>>;    // tcBoolean 컬럼들
     FFloatCols: TArray<TArray<Double>>;    // tcFloat/tcDateTime 컬럼들(공용 — 경계 Variant 서브타입만 Get 시점에 분기)
+    FExactCols: TArray<TArray<Int64>>;     // FFloatCols 와 평행 — Double 에 담기지 않는 금액의 원래 값(Currency 내부
+                                           //   표현, 0 = 없음). 그런 금액이 처음 들어올 때만 할당한다.
     FCurrCols: TArray<TArray<Currency>>;   // tcCurrency 컬럼들
     FStrCols: TArray<TArray<string>>;      // tcString/tcMemo/tcBcd 컬럼들 — ssUnicode 모드 전용(ssUtf8 이면 0개 컬럼)
     FStrColsU8: TArray<TArray<UTF8String>>; // tcString/tcMemo/tcBcd 컬럼들 — ssUtf8 모드 전용(ssUnicode 이면 0개 컬럼).
@@ -358,6 +360,9 @@ type
     function  GetInt(ARowIdx, ACol: Integer): Int64;
     /// <summary>실수 셀을 읽습니다. NULL 이면 값은 정의되지 않습니다.</summary>
     function  GetFloat(ARowIdx, ACol: Integer): Double;
+    /// <summary>실수 셀에 Double 로는 담기지 않는 금액이 들어 있으면 그 금액을 읽습니다.</summary>
+    /// <returns>그런 금액이 없으면 False — <c>GetFloat</c> 의 값이 전부입니다.</returns>
+    function  TryGetExactAmount(ARowIdx, ACol: Integer; out AValue: Currency): Boolean;
     /// <summary>통화 셀을 읽습니다. NULL 이면 값은 정의되지 않습니다.</summary>
     function  GetCurrency(ARowIdx, ACol: Integer): Currency;
     /// <summary>문자열 셀을 읽습니다. NULL 이면 빈 문자열입니다.</summary>
@@ -375,6 +380,10 @@ type
     procedure SetInt(ARowIdx, ACol: Integer; AValue: Int64);
     /// <summary>실수 셀에 값을 씁니다. NULL 표시가 해제됩니다.</summary>
     procedure SetFloat(ARowIdx, ACol: Integer; AValue: Double);
+    /// <summary>실수 셀에 금액을 씁니다. Double 로 되돌아오지 않는 금액은 원래 값도 함께 둡니다.</summary>
+    procedure SetFloatAmount(ARowIdx, ACol: Integer; const AValue: Currency);
+    /// <summary>BCD 셀에 금액을 씁니다. NULL 표시가 해제됩니다.</summary>
+    procedure SetBcdAmount(ARowIdx, ACol: Integer; const AValue: Currency);
     /// <summary>통화 셀에 값을 씁니다. NULL 표시가 해제됩니다.</summary>
     procedure SetCurrency(ARowIdx, ACol: Integer; const AValue: Currency);
     /// <summary>문자열 셀에 값을 씁니다. NULL 표시가 해제됩니다.</summary>
@@ -839,6 +848,10 @@ type
     ///   현재 활성 행의 필드값 — dsEdit/dsInsert 중이면 FEditRow, 그 외 FStore[raw].
     /// </summary>
     function GetActiveFieldValue(AFieldIdx: Integer): Variant; virtual;
+    // 편집 행에 값을 넣고 변경을 알린다 — SetFieldData·SetFieldCurrency 공용
+    procedure StoreEditValue(AField: TField; AFieldIdx: Integer; const AValue: Variant);
+    function GetFieldCurrency(Field: TField; out Value: Currency): Boolean; override;
+    function SetFieldCurrency(Field: TField; const Value: Currency): Boolean; override;
 
     // 현재 표시(visible) 커서 위치의 raw 인덱스. BOF/EOF 등 유효한 행이 없으면 -1.
     //   자손(TQuery.RefreshRecord)이 SetRowValues 대상 행을 특정할 때 사용.
@@ -1818,13 +1831,6 @@ uses
   //   LoadXmlDatasetNode 시그니처에 등장 — Phase 3 T2)
 {$ENDREGION}
 
-{ Delphi's one-argument BCDToCurr: the platform's FmtBcd has the var form only }
-function BcdAsCurrency(const ABcd: TBcd): Currency;
-begin
-  if not BCDToCurr(ABcd, Result) then
-    Result := 0;
-end;
-
 procedure ApplyFieldLabels(ADataSet: TDataSet; ALabels: TStrings);
 begin
   if (ADataSet = nil) or (ALabels = nil) or (ALabels.Count = 0) then
@@ -2279,6 +2285,9 @@ begin
     SetLength(FBoolCols[C], LNewCapacity);
   for var C := 0 to High(FFloatCols) do
     SetLength(FFloatCols[C], LNewCapacity);
+  for var C := 0 to High(FExactCols) do
+    if Assigned(FExactCols[C]) then
+      SetLength(FExactCols[C], LNewCapacity);
   for var C := 0 to High(FCurrCols) do
     SetLength(FCurrCols[C], LNewCapacity);
   for var C := 0 to High(FStrCols) do
@@ -2308,6 +2317,7 @@ var
   LNewIntCols: TArray<TArray<Int64>>;
   LNewBoolCols: TArray<TArray<Boolean>>;
   LNewFloatCols: TArray<TArray<Double>>;
+  LNewExactCols: TArray<TArray<Int64>>;
   LNewCurrCols: TArray<TArray<Currency>>;
   LNewStrCols: TArray<TArray<string>>;
   LNewStrColsU8: TArray<TArray<UTF8String>>;
@@ -2356,6 +2366,8 @@ begin
           begin
             SetLength(LNewFloatCols, Length(LNewFloatCols) + 1);
             LNewFloatCols[High(LNewFloatCols)] := FFloatCols[FSlot[LOldCol]];
+            SetLength(LNewExactCols, Length(LNewFloatCols));
+            LNewExactCols[High(LNewExactCols)] := FExactCols[FSlot[LOldCol]];
             LNewSlot[I] := High(LNewFloatCols);
           end;
         tcCurrency:
@@ -2415,6 +2427,7 @@ begin
           begin
             SetLength(LNewFloatCols, Length(LNewFloatCols) + 1);
             SetLength(LNewFloatCols[High(LNewFloatCols)], FCapacity);
+            SetLength(LNewExactCols, Length(LNewFloatCols));
             LNewSlot[I] := High(LNewFloatCols);
           end;
         tcCurrency:
@@ -2459,6 +2472,7 @@ begin
   FIntCols := LNewIntCols;
   FBoolCols := LNewBoolCols;
   FFloatCols := LNewFloatCols;
+  FExactCols := LNewExactCols;
   FCurrCols := LNewCurrCols;
   FStrCols := LNewStrCols;
   FStrColsU8 := LNewStrColsU8;
@@ -2512,7 +2526,14 @@ begin
     tcInteger:
       Result := FIntCols[FSlot[ACol]][ARowIdx];
     tcFloat:
-      Result := FFloatCols[FSlot[ACol]][ARowIdx];
+      begin
+        // Double 에 담기지 않는 금액이면 그 금액(varCurrency) 그대로 — SetCellVariant 가 되받는다.
+        var LAmount: Currency;
+        if TryGetExactAmount(ARowIdx, ACol, LAmount) then
+          Result := LAmount
+        else
+          Result := FFloatCols[FSlot[ACol]][ARowIdx];
+      end;
     tcDateTime:
       // 동일 벡터(FFloatCols)를 공유하되, 경계 Variant 서브타입은 varDate 로 정규화(구 ReadCell/
       //   SetFieldData 가 항상 TDateTime 캐스팅 후 대입하던 것과 동치).
@@ -2577,6 +2598,18 @@ begin
       if FTypeClasses[ACol] = tcCurrency then
       begin
         SetCurrency(ARowIdx, ACol, TVarData(AValue).VCurrency);
+        Exit;
+      end
+      else
+      if FTypeClasses[ACol] = tcFloat then
+      begin
+        SetFloatAmount(ARowIdx, ACol, TVarData(AValue).VCurrency);
+        Exit;
+      end
+      else
+      if FTypeClasses[ACol] = tcBcd then
+      begin
+        SetBcdAmount(ARowIdx, ACol, TVarData(AValue).VCurrency);
         Exit;
       end;
     varBoolean:
@@ -2649,6 +2682,11 @@ begin
           var LArr := FFloatCols[FSlot[C]];
           for var R := ARowIdx to FRowCount - 2 do
             LArr[R] := LArr[R + 1];
+
+          var LExact := FExactCols[FSlot[C]];
+          if Assigned(LExact) then
+            for var R := ARowIdx to FRowCount - 2 do
+              LExact[R] := LExact[R + 1];
         end;
       tcCurrency:
         begin
@@ -2697,6 +2735,8 @@ begin
     SetLength(FBoolCols[C], 0);
   for var C := 0 to High(FFloatCols) do
     SetLength(FFloatCols[C], 0);
+  for var C := 0 to High(FExactCols) do
+    FExactCols[C] := nil;
   for var C := 0 to High(FCurrCols) do
     SetLength(FCurrCols[C], 0);
   for var C := 0 to High(FStrCols) do
@@ -2730,6 +2770,9 @@ begin
     SetLength(FBoolCols[C], FRowCount);
   for var C := 0 to High(FFloatCols) do
     SetLength(FFloatCols[C], FRowCount);
+  for var C := 0 to High(FExactCols) do
+    if Assigned(FExactCols[C]) then
+      SetLength(FExactCols[C], FRowCount);
   for var C := 0 to High(FCurrCols) do
     SetLength(FCurrCols[C], FRowCount);
   for var C := 0 to High(FStrCols) do
@@ -2759,6 +2802,16 @@ end;
 function TColumnStore.GetFloat(ARowIdx, ACol: Integer): Double;
 begin
   Result := FFloatCols[FSlot[ACol]][ARowIdx];
+end;
+
+function TColumnStore.TryGetExactAmount(ARowIdx, ACol: Integer; out AValue: Currency): Boolean;
+begin
+  var LSlot := FSlot[ACol];
+  Result := Assigned(FExactCols[LSlot]) and (FExactCols[LSlot][ARowIdx] <> 0);
+  if Result then
+    PInt64(@AValue)^ := FExactCols[LSlot][ARowIdx]
+  else
+    AValue := 0;
 end;
 
 function TColumnStore.GetCurrency(ARowIdx, ACol: Integer): Currency;
@@ -2815,8 +2868,34 @@ end;
 
 procedure TColumnStore.SetFloat(ARowIdx, ACol: Integer; AValue: Double);
 begin
-  FFloatCols[FSlot[ACol]][ARowIdx] := AValue;
+  var LSlot := FSlot[ACol];
+  FFloatCols[LSlot][ARowIdx] := AValue;
   FNulls[ACol][ARowIdx] := False;
+  if Assigned(FExactCols[LSlot]) then
+    FExactCols[LSlot][ARowIdx] := 0;
+end;
+
+procedure TColumnStore.SetFloatAmount(ARowIdx, ACol: Integer; const AValue: Currency);
+begin
+  SetFloat(ARowIdx, ACol, CurrToFloat(AValue));
+  if CurrFitsFloat(AValue) then
+  begin
+    Exit;
+  end;
+
+  var LSlot := FSlot[ACol];
+  if not Assigned(FExactCols[LSlot]) then
+  begin
+    SetLength(FExactCols[LSlot], FCapacity);
+  end;
+
+  FExactCols[LSlot][ARowIdx] := PInt64(@AValue)^;
+end;
+
+// 셀은 로케일과 무관한 정규화 문자열
+procedure TColumnStore.SetBcdAmount(ARowIdx, ACol: Integer; const AValue: Currency);
+begin
+  SetStr(ARowIdx, ACol, CurrToStr(AValue, TFormatSettings.Invariant));
 end;
 
 procedure TColumnStore.SetCurrency(ARowIdx, ACol: Integer; const AValue: Currency);
@@ -5125,9 +5204,9 @@ begin
             begin
               var LCur2 := FStore.GetCurrency(LRawIdx, LIdx);
               if FSchema[LIdx].DataType = ftBCD then
-                PBcd(@Buffer[0])^ := CurrToBCD(LCur2)
+                PCurrency(@Buffer[0])^ := LCur2   // TBCDField 의 버퍼는 Currency(DataSize 8)
               else
-                PDouble(@Buffer[0])^ := LCur2;
+                PDouble(@Buffer[0])^ := CurrToFloat(LCur2);
             end;
           tcDateTime:
             begin
@@ -5267,10 +5346,8 @@ begin
           PDouble(@Buffer[0])^ := VarAsType(V, varDouble);
       tcCurrency:
         if FSchema[LIdx].DataType = ftBCD then
-          // TBCDField 는 값 접근이 항상 NativeFormat=False 로 RTL DataConvert(ftBCD 케이스)를
-          //   거치는데, 이 변환은 네이티브 버퍼를 TBcd 비트패턴으로 해석한다(DataSize=SizeOf(TBcd)).
-          //   따라서 Double 이 아니라 TBcd 를 써야 한다.
-          PBcd(@Buffer[0])^ := CurrToBCD(Currency(VarAsType(V, varDouble)))
+          // TBCDField 의 버퍼는 Currency 다(DataSize 8) — TBcd 를 쓰면 버퍼를 넘는다.
+          PCurrency(@Buffer[0])^ := VarAsType(V, varCurrency)
         else
           // TCurrencyField 는 TFloatField 파생 — IO 버퍼는 Double
           PDouble(@Buffer[0])^ := VarAsType(V, varDouble);
@@ -5411,12 +5488,11 @@ begin
           V := PDouble(@Buffer[0])^;
       tcCurrency:
         if FSchema[LIdx].DataType = ftBCD then
-          // TBCDField 는 값 갱신이 항상 NativeFormat=False 로 RTL DataConvert(ftBCD 케이스)를
-          //   거치며, 이 변환은 네이티브 버퍼에 TBcd 비트패턴을 써 넣는다.
-          V := BcdAsCurrency(PBcd(@Buffer[0])^)
+          // TBCDField 의 버퍼는 Currency 다(DataSize 8).
+          V := PCurrency(@Buffer[0])^
         else
           // TCurrencyField 는 TFloatField 파생 — IO 버퍼는 Double. 셀은 varCurrency 로 보존한다.
-          V := Currency(PDouble(@Buffer[0])^);
+          V := FloatToCurr(PDouble(@Buffer[0])^);
       tcDateTime:
         case FSchema[LIdx].DataType of
           ftDate:
@@ -5439,12 +5515,17 @@ begin
       V := Null;
     end;
 
+  StoreEditValue(Field, LIdx, V);
+end;
+
+procedure TCustomMemoryDataSet.StoreEditValue(AField: TField; AFieldIdx: Integer; const AValue: Variant);
+begin
   // 편집 중이면 FEditRow 갱신
   if FEditActive and (State in [dsEdit, dsInsert]) then
   begin
     if Length(FEditRow) <> Length(FSchema) then
       SetLength(FEditRow, Length(FSchema));
-    FEditRow[LIdx] := V;
+    FEditRow[AFieldIdx] := AValue;
 
     // RTL TDataSet 계약: 필드에 값을 쓰면 Modified 를 세워야 한다. 그래야 CheckBrowseMode 가
     //   스크롤 시 Post 로 확정한다(미호출 시 Modified=False → Cancel → 편집 조용히 폐기).
@@ -5452,7 +5533,76 @@ begin
   end;
 
   if State in [dsEdit, dsInsert, dsCalcFields] then
-    DataEvent(deFieldChange, NativeInt(Field));
+    DataEvent(deFieldChange, NativeInt(AField));
+end;
+
+// ftCurrency·ftFloat 필드의 IO 버퍼는 Double 이라 큰 금액의 소수가 틀어진다 — 저장소에 있는 금액을 그대로 건넨다.
+function TCustomMemoryDataSet.GetFieldCurrency(Field: TField; out Value: Currency): Boolean;
+begin
+  Value := 0;
+  if Field.FieldKind in [fkCalculated, fkLookup, fkInternalCalc] then
+  begin
+    Exit(False);
+  end;
+
+  var LIdx := SchemaFieldIndex(Field);
+  if (LIdx < 0) or (LIdx >= Length(FSchema)) then
+  begin
+    Exit(False);
+  end;
+
+  var LTypeClass := SchemaTypeClass(FSchema[LIdx].DataType);
+  if not (LTypeClass in [tcFloat, tcCurrency]) then
+  begin
+    Exit(False);
+  end;
+
+  // GetFieldData 의 핫패스와 같은 조건
+  if (FFilterRowIdx < 0) and not (FEditActive and (State in [dsEdit, dsInsert])) and (State <> dsCalcFields) then
+  begin
+    var LRawIdx: Int64 := PRecBufLayout(Pointer(ActiveBuffer)).RawRowIdx;
+    if (LRawIdx >= 0) and (LRawIdx < FStore.RowCount) then
+    begin
+      if FStore.IsNull(LRawIdx, LIdx) then
+        Exit(False);
+
+      if LTypeClass = tcCurrency then
+      begin
+        Value := FStore.GetCurrency(LRawIdx, LIdx);
+        Exit(True);
+      end;
+
+      Exit(FStore.TryGetExactAmount(LRawIdx, LIdx, Value));
+    end;
+  end;
+
+  var LCell := GetActiveFieldValue(LIdx);
+  Result := VarType(LCell) = varCurrency;
+  if Result then
+    Value := TVarData(LCell).VCurrency;
+end;
+
+function TCustomMemoryDataSet.SetFieldCurrency(Field: TField; const Value: Currency): Boolean;
+begin
+  Result := False;
+  if Field.FieldKind in [fkCalculated, fkLookup, fkInternalCalc] then
+  begin
+    Exit;
+  end;
+
+  var LIdx := SchemaFieldIndex(Field);
+  if (LIdx < 0) or (LIdx >= Length(FSchema)) then
+  begin
+    Exit;
+  end;
+
+  // 실수 필드의 셀은 Double 이다 — Double 로 되돌아오는 금액은 하던 대로 쓰게 둔다.
+  var LTypeClass := SchemaTypeClass(FSchema[LIdx].DataType);
+  if (LTypeClass = tcCurrency) or ((LTypeClass = tcFloat) and not CurrFitsFloat(Value)) then
+  begin
+    StoreEditValue(Field, LIdx, Value);
+    Result := True;
+  end;
 end;
 
 function TCustomMemoryDataSet.GetBlobFieldBytes(AFieldIdx: Integer): TBytes;
@@ -5924,6 +6074,8 @@ begin
   var LCount := 0;                  // non-null 개수
   var LAll := ARawIndices.Count;    // 대상 행 수(NULL 포함)
   var LSum: Double := 0;
+  var LRawSum: Int64 := 0;             // tcCurrency 의 합 — Currency 내부 표현
+  var LRawSumOverflow := False;
   var LMin: Variant := Null;
   var LMax: Variant := Null;
   // 수치 타입클래스(tcInteger/tcFloat/tcCurrency/tcDateTime/tcBoolean)의 Min/Max 갱신 판정은 typed
@@ -6000,7 +6152,23 @@ begin
             LMax := LStr;
           end;
         end;
-      tcInteger, tcFloat, tcCurrency, tcDateTime, tcBoolean:
+      tcCurrency:
+        begin
+          // 금액은 금액으로 더하고 비교한다 — Double 을 거치면 합과 비교가 틀어진다.
+          var LAmount := FStore.GetCurrency(LRawIdx, AFieldIdx);
+          var LRaw := PInt64(@LAmount)^;
+          LSum := LSum + CurrToFloat(LAmount);
+          if (LRaw > 0) and (LRawSum > High(Int64) - LRaw) or (LRaw < 0) and (LRawSum < Low(Int64) - LRaw) then
+            LRawSumOverflow := True;
+          if not LRawSumOverflow then
+            LRawSum := LRawSum + LRaw;
+
+          if VarIsNull(LMin) or (LAmount < TVarData(LMin).VCurrency) then
+            LMin := LAmount;
+          if VarIsNull(LMax) or (LAmount > TVarData(LMax).VCurrency) then
+            LMax := LAmount;
+        end;
+      tcInteger, tcFloat, tcDateTime, tcBoolean:
         begin
           var LNum: Double;
           case LTypeClass of
@@ -6008,8 +6176,6 @@ begin
               LNum := FStore.GetInt(LRawIdx, AFieldIdx);
             tcFloat, tcDateTime:
               LNum := FStore.GetFloat(LRawIdx, AFieldIdx);
-            tcCurrency:
-              LNum := FStore.GetCurrency(LRawIdx, AFieldIdx);
           else
             LNum := Ord(FStore.GetBool(LRawIdx, AFieldIdx));   // tcBoolean
           end;
@@ -6029,8 +6195,6 @@ begin
                 LMin := FStore.GetFloat(LRawIdx, AFieldIdx);
               tcDateTime:
                 LMin := TDateTime(FStore.GetFloat(LRawIdx, AFieldIdx));
-              tcCurrency:
-                LMin := FStore.GetCurrency(LRawIdx, AFieldIdx);
             else
               LMin := FStore.GetBool(LRawIdx, AFieldIdx);
             end;
@@ -6046,8 +6210,6 @@ begin
                 LMax := FStore.GetFloat(LRawIdx, AFieldIdx);
               tcDateTime:
                 LMax := TDateTime(FStore.GetFloat(LRawIdx, AFieldIdx));
-              tcCurrency:
-                LMax := FStore.GetCurrency(LRawIdx, AFieldIdx);
             else
               LMax := FStore.GetBool(LRawIdx, AFieldIdx);
             end;
@@ -6073,7 +6235,13 @@ begin
             tcInteger:
               Result := Round(LSum);
             tcCurrency:
-              Result := Currency(LSum);
+              begin
+                var LTotal: Currency;
+                PInt64(@LTotal)^ := LRawSum;
+                if LRawSumOverflow then
+                  LTotal := FloatToCurr(LSum);   // Currency 범위를 넘은 합 — 변환 예외
+                Result := LTotal;
+              end;
           else
             Result := LSum;
           end;
@@ -8711,7 +8879,14 @@ begin
     tcInteger:
       Result := StrToInt64(AText);
     tcFloat:
-      Result := StrToFloat(AText, TFormatSettings.Invariant);
+      begin
+        var LFloat := StrToFloat(AText, TFormatSettings.Invariant);
+        var LAmount: Currency;
+        if TryCurrBeyondFloat(AText, LFloat, LAmount, TFormatSettings.Invariant) then
+          Result := LAmount
+        else
+          Result := LFloat;
+      end;
     tcCurrency:
       Result := StrToCurr(AText, TFormatSettings.Invariant);
     tcDateTime:
@@ -8885,7 +9060,7 @@ begin
         begin
           // v2/v3: Currency 가 Double 라벨로 임시 인코딩됨 — Double 로 읽어 복원(정밀 손실 가능)
           AStream.ReadBuffer(LD, SizeOf(LD));
-          AValue := Currency(LD);
+          AValue := FloatToCurr(LD);
         end;
       end;
     tcDateTime:
@@ -9088,7 +9263,7 @@ begin
         begin
           // v2/v3: Currency 가 Double 라벨로 임시 인코딩됨 — Double 로 읽어 복원(정밀 손실 가능)
           AStream.ReadBuffer(LD, SizeOf(LD));
-          AStore.SetCurrency(ARowIdx, AFieldIdx, Currency(LD));
+          AStore.SetCurrency(ARowIdx, AFieldIdx, FloatToCurr(LD));
         end;
       end;
     tcDateTime:
@@ -9164,7 +9339,10 @@ begin
       Result := VarToStr(AValue);
     tcFloat:
       // 로케일(콤마 소수점 등) 무관하게 왕복하도록 TFormatSettings.Invariant 로 고정
-      Result := FloatToStr(Double(VarAsType(AValue, varDouble)), TFormatSettings.Invariant);
+      if VarType(AValue) = varCurrency then
+        Result := CurrToStr(TVarData(AValue).VCurrency, TFormatSettings.Invariant)
+      else
+        Result := FloatToStr(Double(VarAsType(AValue, varDouble)), TFormatSettings.Invariant);
     tcCurrency:
       Result := CurrToStr(Currency(VarAsType(AValue, varCurrency)), TFormatSettings.Invariant);
     tcDateTime:
@@ -9459,8 +9637,7 @@ end;
 
 // JSON 행 오브젝트에 셀 1개를 필드명 키로 기록한다. NULL 은 O[]:=nil 로 명시 기록해 JSON null 로
 //   직렬화한다(TJsonObject.IsNull 은 미설정/명시 null 을 동일하게 취급하므로 로더는 구분할 필요가
-//   없다). Currency 는 브리프 지시대로 F(Double) 로 직접 저장 — System.Json 자체 라운드트립 실수
-//   포맷(짧은 왕복 표현)이라 로케일/정밀도 문제가 없다.
+//   없다). Currency 는 C 로 저장한다 — JSON 숫자이고, Double 로 되돌아오지 않는 금액은 10진 글자 그대로 쓴다.
 procedure SetJsonCellValue(ARowObj: TJsonObject; const AName: string; ATypeClass: TTypeClass; const AValue: Variant);
 begin
   if VarIsNull(AValue) or VarIsEmpty(AValue) then
@@ -9475,9 +9652,12 @@ begin
     tcInteger:
       ARowObj.L[AName] := VarAsType(AValue, varInt64);
     tcFloat:
-      ARowObj.F[AName] := Double(VarAsType(AValue, varDouble));
+      if VarType(AValue) = varCurrency then
+        ARowObj.C[AName] := TVarData(AValue).VCurrency
+      else
+        ARowObj.F[AName] := Double(VarAsType(AValue, varDouble));
     tcCurrency:
-      ARowObj.F[AName] := Double(Currency(VarAsType(AValue, varCurrency)));
+      ARowObj.C[AName] := VarAsType(AValue, varCurrency);
     tcDateTime:
       // ISO8601 텍스트 고정 — System.Json 기본 UseUtcTime=True 의 로컬→UTC 변환(타임존 의존)을 피하고
       //   XML 경로(DateToISO8601/ISO8601ToDate)와 동일한 방식으로 왕복시킨다.
@@ -9526,7 +9706,7 @@ begin
     tcFloat:
       Result := ARowObj.F[AName];
     tcCurrency:
-      Result := Currency(ARowObj.F[AName]);
+      Result := ARowObj.C[AName];
     tcDateTime:
       Result := ISO8601ToDate(ARowObj.S[AName], True);
     tcBoolean:

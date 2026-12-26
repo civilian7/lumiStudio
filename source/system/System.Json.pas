@@ -182,7 +182,9 @@ type
 
   TJsonDataType = (
     jdtNone, jdtString, jdtInt, jdtLong, jdtULong, jdtFloat, jdtDateTime, jdtUtcDateTime, jdtBool,
-    jdtArray, jdtObject
+    jdtArray, jdtObject,
+    // Internal, never answered by Typ or Types (jdtFloat is): an amount that a Double does not hold, kept as a Currency.
+    jdtMoney
   );
 
   TJsonRootDataType = (jrdtInvalid, jrdtObject, jrdtArray, jrdtPrimitiveValue);
@@ -202,6 +204,7 @@ type
         jdtLong: (L: Int64);
         jdtULong: (U: UInt64);
         jdtFloat: (F: Double);
+        jdtMoney: (C: Currency);
         jdtDateTime, jdtUtcDateTime: (D: TDateTime);
         jdtBool: (B: Boolean);
         jdtArray: (A: Pointer);  // owned by TJsonDataValue
@@ -216,6 +219,7 @@ type
     function GetLongValue: Int64;
     function GetULongValue: UInt64;
     function GetFloatValue: Double;
+    function GetCurrencyValue: Currency;
     function GetDateTimeValue: TDateTime;
     function GetUtcDateTimeValue: TDateTime;
     function GetBoolValue: Boolean;
@@ -229,6 +233,7 @@ type
     procedure SetLongValue(const AValue: Int64);
     procedure SetULongValue(const AValue: UInt64);
     procedure SetFloatValue(const AValue: Double);
+    procedure SetCurrencyValue(const AValue: Currency);
     procedure SetDateTimeValue(const AValue: TDateTime);
     procedure SetUtcDateTimeValue(const AValue: TDateTime);
     procedure SetBoolValue(const AValue: Boolean);
@@ -256,6 +261,11 @@ type
     property LongValue: Int64 read GetLongValue write SetLongValue;
     property ULongValue: UInt64 read GetULongValue write SetULongValue;
     property FloatValue: Double read GetFloatValue write SetFloatValue;
+    /// <summary>
+    /// An amount: what the JSON text says, not what is left of it in a Double. More than four decimals round as
+    /// <c>StrToCurr</c> rounds; out of a Currency's range raises an EConvertError.
+    /// </summary>
+    property CurrencyValue: Currency read GetCurrencyValue write SetCurrencyValue;
     property DateTimeValue: TDateTime read GetDateTimeValue write SetDateTimeValue;
     property UtcDateTimeValue: TDateTime read GetUtcDateTimeValue write SetUtcDateTimeValue;
     property BoolValue: Boolean read GetBoolValue write SetBoolValue;
@@ -276,6 +286,7 @@ type
     function GetLongValue: Int64; inline;
     function GetULongValue: UInt64; //inline;  no implicit operator due to conflict with Int64
     function GetFloatValue: Double; inline;
+    function GetCurrencyValue: Currency;
     function GetDateTimeValue: TDateTime; inline;
     function GetUtcDateTimeValue: TDateTime;
     function GetBoolValue: Boolean; inline;
@@ -289,6 +300,7 @@ type
     procedure SetLongValue(const Value: Int64);
     procedure SetULongValue(const Value: UInt64);
     procedure SetFloatValue(const Value: Double);
+    procedure SetCurrencyValue(const Value: Currency);
     procedure SetDateTimeValue(const Value: TDateTime);
     procedure SetUtcDateTimeValue(const Value: TDateTime);
     procedure SetBoolValue(const Value: Boolean);
@@ -305,6 +317,7 @@ type
     function GetObjectLong(const Name: string): Int64; inline;
     function GetObjectULong(const Name: string): UInt64; inline;
     function GetObjectFloat(const Name: string): Double; inline;
+    function GetObjectCurrency(const Name: string): Currency; inline;
     function GetObjectDateTime(const Name: string): TDateTime; inline;
     function GetObjectUtcDateTime(const Name: string): TDateTime; inline;
     function GetObjectBool(const Name: string): Boolean; inline;
@@ -317,6 +330,7 @@ type
     procedure SetObjectLong(const Name: string; const Value: Int64); inline;
     procedure SetObjectULong(const Name: string; const Value: UInt64); inline;
     procedure SetObjectFloat(const Name: string; const Value: Double); inline;
+    procedure SetObjectCurrency(const Name: string; const Value: Currency); inline;
     procedure SetObjectDateTime(const Name: string; const Value: TDateTime); inline;
     procedure SetObjectUtcDateTime(const Name: string; const Value: TDateTime); inline;
     procedure SetObjectBool(const Name: string; const Value: Boolean); inline;
@@ -365,6 +379,11 @@ type
     property LongValue: Int64 read GetLongValue write SetLongValue;
     property ULongValue: UInt64 read GetULongValue write SetULongValue;
     property FloatValue: Double read GetFloatValue write SetFloatValue;
+    /// <summary>
+    /// An amount: what the JSON text says, not what is left of it in a Double. More than four decimals round as
+    /// <c>StrToCurr</c> rounds; out of a Currency's range raises an EConvertError.
+    /// </summary>
+    property CurrencyValue: Currency read GetCurrencyValue write SetCurrencyValue;
     property DateTimeValue: TDateTime read GetDateTimeValue write SetDateTimeValue;
     property UtcDateTimeValue: TDateTime read GetUtcDateTimeValue write SetUtcDateTimeValue;
     property BoolValue: Boolean read GetBoolValue write SetBoolValue;
@@ -383,6 +402,7 @@ type
     property L[const Name: string]: Int64 read GetObjectLong write SetObjectLong;             // returns 0 if property doesn't exist, auto type-cast except for array/object
     property U[const Name: string]: UInt64 read GetObjectULong write SetObjectULong;          // returns 0 if property doesn't exist, auto type-cast except for array/object
     property F[const Name: string]: Double read GetObjectFloat write SetObjectFloat;          // returns 0 if property doesn't exist, auto type-cast except for array/object
+    property C[const Name: string]: Currency read GetObjectCurrency write SetObjectCurrency;  // an amount: like F, without going through a Double
     property D[const Name: string]: TDateTime read GetObjectDateTime write SetObjectDateTime; // returns 0 if property doesn't exist, auto type-cast except for array/object
     property DUtc[const Name: string]: TDateTime read GetObjectUtcDateTime write SetObjectUtcDateTime; // returns 0 if property doesn't exist, auto type-cast except for array/object
     property B[const Name: string]: Boolean read GetObjectBool write SetObjectBool;           // returns false if property doesn't exist, auto type-cast with "<>'true'" and "<>0" except for array/object
@@ -404,6 +424,7 @@ type
         jdtLong: (FLongValue: Int64);
         jdtULong: (FULongValue: UInt64);
         jdtFloat: (FFloatValue: Double);
+        jdtMoney: (FMoneyValue: Currency);
         jdtDateTime, jdtUtcDateTime: (FDateTimeValue: TDateTime);
         jdtBool: (FBoolValue: Boolean);
         jdtObject: (FObj: TJsonBaseObject); // used for both Array and Object
@@ -427,7 +448,8 @@ type
     procedure InternToJSON(var Writer: TJsonOutputWriter); virtual; abstract;
   public
     const DataTypeNames: array[TJsonDataType] of string = (
-      'null', 'String', 'Integer', 'Long', 'ULong', 'Float', 'DateTime', 'UTC-DateTime', 'Bool', 'Array', 'Object'
+      'null', 'String', 'Integer', 'Long', 'ULong', 'Float', 'DateTime', 'UTC-DateTime', 'Bool', 'Array', 'Object',
+      'Float'
     );
 
     class function NewInstance: TObject ; override;
@@ -525,6 +547,7 @@ type
     function GetLong(Index: Integer): Int64; inline;
     function GetULong(Index: Integer): UInt64; inline;
     function GetFloat(Index: Integer): Double; inline;
+    function GetCurrency(Index: Integer): Currency;
     function GetDateTime(Index: Integer): TDateTime; inline;
     function GetUtcDateTime(Index: Integer): TDateTime; inline;
     function GetBool(Index: Integer): Boolean; inline;
@@ -538,6 +561,7 @@ type
     procedure SetLong(Index: Integer; const Value: Int64); inline;
     procedure SetULong(Index: Integer; const Value: UInt64); inline;
     procedure SetFloat(Index: Integer; const Value: Double); inline;
+    procedure SetCurrency(Index: Integer; const Value: Currency);
     procedure SetDateTime(Index: Integer; const Value: TDateTime); inline;
     procedure SetUtcDateTime(Index: Integer; const Value: TDateTime); inline;
     procedure SetBool(Index: Integer; const Value: Boolean); inline;
@@ -588,6 +612,7 @@ type
     procedure Add(const AValue: Int64); overload;
     procedure Add(const AValue: UInt64); overload;
     procedure Add(const AValue: Double); overload;
+    procedure AddCurrency(const AValue: Currency); // not an overload: a real literal would be ambiguous
     procedure Add(const AValue: TDateTime); overload;
     procedure AddUtcDateTime(const AValue: TDateTime);
     procedure Add(const AValue: Boolean); overload;
@@ -628,6 +653,7 @@ type
     property L[Index: Integer]: Int64 read GetLong write SetLong;
     property U[Index: Integer]: UInt64 read GetULong write SetULong;
     property F[Index: Integer]: Double read GetFloat write SetFloat;
+    property C[Index: Integer]: Currency read GetCurrency write SetCurrency; // an amount: like F, without going through a Double
     property D[Index: Integer]: TDateTime read GetDateTime write SetDateTime;
     property DUtc[Index: Integer]: TDateTime read GetUtcDateTime write SetUtcDateTime;
     property B[Index: Integer]: Boolean read GetBool write SetBool;
@@ -686,6 +712,7 @@ type
     function GetLong(const Name: string): Int64;
     function GetULong(const Name: string): UInt64;
     function GetFloat(const Name: string): Double;
+    function GetCurrency(const Name: string): Currency;
     function GetDateTime(const Name: string): TDateTime;
     function GetUtcDateTime(const Name: string): TDateTime;
     function GetObj(const Name: string): TJsonObject;
@@ -698,6 +725,7 @@ type
     procedure SetLong(const Name: string; const Value: Int64);
     procedure SetULong(const Name: string; const Value: UInt64);
     procedure SetFloat(const Name: string; const Value: Double);
+    procedure SetCurrency(const Name: string; const Value: Currency);
     procedure SetDateTime(const Name: string; const Value: TDateTime);
     procedure SetUtcDateTime(const Name: string; const Value: TDateTime);
     procedure SetObject(const Name: string; const Value: TJsonObject);
@@ -789,6 +817,7 @@ type
     property L[const Name: string]: Int64 read GetLong write SetLong;             // returns 0 if property doesn't exist, auto type-cast except for array/object
     property U[const Name: string]: UInt64 read GetULong write SetULong;          // returns 0 if property doesn't exist, auto type-cast except for array/object
     property F[const Name: string]: Double read GetFloat write SetFloat;          // returns 0 if property doesn't exist, auto type-cast except for array/object
+    property C[const Name: string]: Currency read GetCurrency write SetCurrency;  // an amount: like F, without going through a Double
     property D[const Name: string]: TDateTime read GetDateTime write SetDateTime; // returns 0 if property doesn't exist, auto type-cast except for array/object
     property DUtc[const Name: string]: TDateTime read GetUtcDateTime write SetUtcDateTime; // returns 0 if property doesn't exist, auto type-cast except for array/object
     property B[const Name: string]: Boolean read GetBool write SetBool;           // returns false if property doesn't exist, auto type-cast with "<>'true'" and "<>0" except for array/object
@@ -960,6 +989,13 @@ type
     /// <param name="Value">Value</param>
     /// </summary>
     procedure SetFloatValue(Data: PItemData; const Value: Double); virtual; abstract;
+    /// <summary>
+    /// <c>SetCurrencyValue</c> sets the primitive value to a number that a Double does not hold exactly but a Currency
+    /// does. A parser that does not override it gets the nearest Double in <c>SetFloatValue</c>.
+    /// <param name="Data">JSON primitive</param>
+    /// <param name="Value">Value</param>
+    /// </summary>
+    procedure SetCurrencyValue(Data: PItemData; const Value: Currency); virtual;
     /// <summary>
     /// <c>SetBoolValue</c> sets the primitive value to the Boolean value.
     /// <param name="Data">JSON primitive</param>
@@ -1271,11 +1307,13 @@ type
   public
     Kind: TJsonTokenKind;
     S: string; // jtkIdent/jtkString/BigDecimal
+    IsMoney: Boolean; // jtkFloat: C is the number, a Double would not hold it
     case Integer of
       0: (I: Integer; HI: Integer);
       1: (L: Int64);
       2: (U: UInt64);
       3: (F: Double);
+      4: (C: Currency);
   end;
 
   /// <summary>
@@ -1314,6 +1352,7 @@ type
     procedure SetIntValue(Data: PItemData; const Value: Integer); override;
     procedure SetLongValue(Data: PItemData; const Value: Int64); override;
     procedure SetULongValue(Data: PItemData; const Value: UInt64); override;
+    procedure SetCurrencyValue(Data: PItemData; const Value: Currency); override;
     procedure SetFloatValue(Data: PItemData; const Value: Double); override;
     procedure SetBoolValue(Data: PItemData; const Value: Boolean); override;
   public
@@ -1563,6 +1602,8 @@ function MapJsonDataType(ATyp: TJsonDataType): TJsonDataType; inline;
 begin
   Result := ATyp;
   // Change the internal types to external types
+  if ATyp = jdtMoney then
+    Result := jdtFloat;
 end;
 
 procedure AnsiLowerCamelCaseString(var S: string);
@@ -1634,6 +1675,43 @@ begin
   else
   if AExp10 < 0 then
     Result := Result / JsonExactPower10[-AExp10];
+end;
+
+const
+  JsonMoneyFloor = 549755813888.0; // 2^39: below it a Double holds four decimals
+
+/// A number read as AMant * 10^AExp10 and as the Double AValue: True when it is an amount (at most four decimals, within a
+/// Currency) that AValue does not give back. AMoney is written only then.
+function JsonMoneyBeyondDouble(AMant: UInt64; AExp10: Integer; ANegative: Boolean; const AValue: Double;
+  var AMoney: Currency): Boolean;
+var
+  LNear: Currency;
+  LRaw: Int64;
+begin
+  Result := False;
+  if Abs(AValue) > 922337203685478.0 then
+    Exit;
+  while (AExp10 < -4) and (AMant mod 10 = 0) do
+  begin
+    AMant := AMant div 10;
+    Inc(AExp10);
+  end;
+  if AExp10 < -4 then
+    Exit;
+  while AExp10 > -4 do // the amount is below 10^15: no overflow
+  begin
+    AMant := AMant * 10;
+    Dec(AExp10);
+  end;
+  if AMant > UInt64(High(Int64)) then
+    Exit;
+  LRaw := Int64(AMant);
+  if ANegative then
+    LRaw := -LRaw;
+  if TryFloatToCurr(AValue, LNear) and (PInt64(@LNear)^ = LRaw) then
+    Exit;
+  PInt64(@AMoney)^ := LRaw;
+  Result := True;
 end;
 
 function JsonSlowTextToDouble(P: PByte; Len: Integer): Double;
@@ -2237,6 +2315,16 @@ begin
   PJsonDataValue(Data).ULongValue := Value;
 end;
 
+procedure TJsonAbstractParser.SetCurrencyValue(Data: PItemData; const Value: Currency);
+begin
+  SetFloatValue(Data, CurrToFloat(Value));
+end;
+
+procedure TJsonObjectParser.SetCurrencyValue(Data: PItemData; const Value: Currency);
+begin
+  PJsonDataValue(Data).CurrencyValue := Value;
+end;
+
 procedure TJsonObjectParser.SetFloatValue(Data: PItemData; const Value: Double);
 begin
   PJsonDataValue(Data).FloatValue := Value;
@@ -2739,7 +2827,10 @@ begin
       FParser.SetULongValue(Data, FLook.U);
 
     jtkFloat:
-      FParser.SetFloatValue(Data, FLook.F);
+      if FLook.IsMoney then
+        FParser.SetCurrencyValue(Data, FLook.C)
+      else
+        FParser.SetFloatValue(Data, FLook.F);
 
     jtkTrue:
       FParser.SetBoolValue(Data, True);
@@ -2841,6 +2932,8 @@ begin
       FValue.U := 0;
     jdtFloat:
       FValue.F := 0;
+    jdtMoney:
+      FValue.C := 0;
     jdtDateTime, jdtUtcDateTime:
       FValue.D := 0;
     jdtBool:
@@ -2938,6 +3031,8 @@ begin
       Result := FValue.U;
     jdtFloat:
       Result := FValue.F;
+    jdtMoney:
+      Result := FValue.C; // the amount itself: a Double would change it
     jdtDateTime:
       Result := FValue.D;
     jdtUtcDateTime:
@@ -2962,6 +3057,11 @@ var
 begin
   if FTyp <> jdtNone then
     Clear;
+  if VarType(AValue) = varCurrency then
+  begin
+    SetCurrencyValue(AValue);
+    Exit;
+  end;
   LTyp := VarTypeToJsonDataType(VarType(AValue));
   if LTyp <> jdtNone then
   begin
@@ -3016,6 +3116,8 @@ begin
       Result := UIntToStr(FValue.U);
     jdtFloat:
       Result := ConvertFloatToStr(FValue.F);
+    jdtMoney:
+      Result := CurrToStr(FValue.C, GetConvertFormatSettings()^);
     jdtDateTime:
       Result := TJsonBaseObject.DateTimeToJSON(FValue.F, JsonSerializationConfig.UseUtcTime);
     jdtUtcDateTime:
@@ -3104,6 +3206,8 @@ begin
       Result := FValue.U;
     jdtFloat:
       Result := Trunc(FValue.F);
+    jdtMoney:
+      Result := Trunc(FValue.C);
     jdtDateTime, jdtUtcDateTime:
       Result := Trunc(FValue.D);
     jdtBool:
@@ -3150,6 +3254,8 @@ begin
       Result := FValue.U;
     jdtFloat:
       Result := Trunc(FValue.F);
+    jdtMoney:
+      Result := Trunc(FValue.C);
     jdtDateTime, jdtUtcDateTime:
       Result := Trunc(FValue.D);
     jdtBool:
@@ -3196,6 +3302,8 @@ begin
       Result := FValue.U;
     jdtFloat:
       Result := Trunc(FValue.F);
+    jdtMoney:
+      Result := Trunc(FValue.C);
     jdtDateTime, jdtUtcDateTime:
       Result := Trunc(FValue.D);
     jdtBool:
@@ -3241,6 +3349,8 @@ begin
       Result := FValue.U;
     jdtFloat:
       Result := FValue.F;
+    jdtMoney:
+      Result := CurrToFloat(FValue.C);
     jdtDateTime, jdtUtcDateTime:
       Result := FValue.D;
     jdtBool:
@@ -3271,6 +3381,114 @@ begin
   end;
 end;
 
+function DoubleToText(Buffer: PChar; const Value: Extended): Integer; forward;
+
+{ A number from JSON text whose decimals go past the fourth is a Double by now. Its shortest text is what was written:
+  rounded from there it is what StrToCurr makes of the same text. }
+function ShortestTextToMoney(const AValue: Double): Currency;
+var
+  Buffer: array[0..63 + 2] of Char;
+  LText: string;
+begin
+  SetString(LText, PChar(@Buffer[0]), DoubleToText(Buffer, AValue));
+  Result := StrToCurr(LText, TFormatSettings.Invariant);
+end;
+
+// The string is kept out of here: this runs for every amount that is read.
+function FloatToMoney(const AValue: Double): Currency;
+begin
+  Result := FloatToCurr(AValue);
+  if CurrToFloat(Result) <> AValue then
+    Result := ShortestTextToMoney(AValue);
+end;
+
+function MoneyToText(Buffer: PChar; const AValue: Currency): Integer;
+var
+  LText: string;
+begin
+  LText := CurrToStr(AValue, TFormatSettings.Invariant);
+  Result := Length(LText);
+  Move(PChar(LText)^, Buffer^, Result * SizeOf(Char));
+end;
+
+function StrToMoney(const AValue: string): Currency;
+begin
+  if not TryStrToCurr(AValue, Result, GetConvertFormatSettings()^) then
+    Result := FloatToMoney(ConvertStrToFloat(AValue)); // its error, or the range's
+end;
+
+procedure MoneyRangeError(const AText: string);
+begin
+  raise EConvertError.CreateFmt(SInvalidCurrency, [AText]);
+end;
+
+procedure Int64RangeError(const AValue: Int64);
+begin
+  MoneyRangeError(IntToStr(AValue));
+end;
+
+procedure UInt64RangeError(const AValue: UInt64);
+begin
+  MoneyRangeError(UIntToStr(AValue));
+end;
+
+function Int64ToMoney(const AValue: Int64): Currency;
+begin
+  if (AValue > High(Int64) div 10000) or (AValue < Low(Int64) div 10000) then
+    Int64RangeError(AValue);
+  PInt64(@Result)^ := AValue * 10000;
+end;
+
+function TJsonDataValue.GetCurrencyValue: Currency;
+begin
+  case FTyp of
+    jdtNone:
+      Result := 0;
+    jdtString:
+      Result := StrToMoney(string(FValue.S));
+    jdtInt:
+      Result := Int64ToMoney(FValue.I);
+    jdtLong:
+      Result := Int64ToMoney(FValue.L);
+    jdtULong:
+      begin
+        if FValue.U > UInt64(High(Int64)) then
+          UInt64RangeError(FValue.U);
+        Result := Int64ToMoney(FValue.L);
+      end;
+    jdtFloat:
+      Result := FloatToMoney(FValue.F);
+    jdtMoney:
+      Result := FValue.C;
+    jdtDateTime, jdtUtcDateTime:
+      Result := FloatToCurr(FValue.D);
+    jdtBool:
+      Result := Ord(FValue.B);
+    jdtObject:
+      begin
+        if not JsonSerializationConfig.NullConvertsToValueTypes or (FValue.O <> nil) then
+          TypeCastError(jdtFloat);
+        Result := 0;
+      end;
+  else
+    TypeCastError(jdtFloat);
+    Result := 0;
+  end;
+end;
+
+procedure TJsonDataValue.SetCurrencyValue(const AValue: Currency);
+begin
+  if CurrFitsFloat(AValue) then
+    SetFloatValue(CurrToFloat(AValue)) // nearly every amount: a number like any other
+  else
+  begin
+    if FTyp <> jdtNone then
+      Clear;
+    FTyp := jdtMoney;
+    FValue.C := AValue;
+  end;
+end;
+
 function TJsonDataValue.GetDateTimeValue: TDateTime;
 begin
   case FTyp of
@@ -3286,6 +3504,8 @@ begin
       Result := FValue.U;
     jdtFloat:
       Result := FValue.F;
+    jdtMoney:
+      Result := CurrToFloat(FValue.C);
     jdtDateTime:
       Result := FValue.D;
     jdtUtcDateTime:
@@ -3333,6 +3553,8 @@ begin
       Result := FValue.U;
     jdtFloat:
       Result := FValue.F;
+    jdtMoney:
+      Result := CurrToFloat(FValue.C);
     jdtDateTime:
       Result := LocalDateTimeToUtcDateTime(FValue.D);
     jdtUtcDateTime:
@@ -3380,6 +3602,8 @@ begin
       Result := FValue.U <> 0;
     jdtFloat:
       Result := FValue.F <> 0;
+    jdtMoney:
+      Result := True;
     jdtDateTime, jdtUtcDateTime:
       Result := FValue.D <> 0;
     jdtBool:
@@ -3744,6 +3968,8 @@ begin
       end;
     jdtFloat:
       Writer.AppendValue(Buffer, DoubleToText(Buffer, FValue.F));
+    jdtMoney:
+      Writer.AppendValue(Buffer, MoneyToText(Buffer, FValue.C));
     jdtDateTime:
       TJsonBaseObject.DateTimeToJSONStr(Writer.AppendStrValue, FValue.D); // do the conversion in a function to prevent the compiler from creating a string intermediate in this method
     jdtUtcDateTime:
@@ -4394,7 +4620,10 @@ begin
     jdtULong:
       Dest.FValue.U := Source.FValue.U;
     jdtFloat:
-      Dest.FValue.F := Source.FValue.F;
+      if Source.FTyp = jdtMoney then // Typ answers jdtFloat for it
+        Dest.FValue.C := Source.FValue.C
+      else
+        Dest.FValue.F := Source.FValue.F;
     jdtDateTime, jdtUtcDateTime:
       Dest.FValue.D := Source.FValue.D;
     jdtBool:
@@ -4698,6 +4927,13 @@ begin
   Result := FItems[Index].FloatValue;
 end;
 
+function TJsonArray.GetCurrency(Index: Integer): Currency;
+begin
+  if Cardinal(Index) >= Cardinal(FCount) then
+    RaiseListError(Index);
+  Result := FItems[Index].CurrencyValue;
+end;
+
 function TJsonArray.GetDateTime(Index: Integer): TDateTime;
 begin
   if Cardinal(Index) >= Cardinal(FCount) then
@@ -4787,6 +5023,14 @@ var
 begin
   Data := AddItem;
   Data.FloatValue := AValue;
+end;
+
+procedure TJsonArray.AddCurrency(const AValue: Currency);
+var
+  Data: PJsonDataValue;
+begin
+  Data := AddItem;
+  Data.CurrencyValue := AValue;
 end;
 
 procedure TJsonArray.Add(const AValue: TDateTime);
@@ -5033,6 +5277,13 @@ begin
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
   FItems[Index].FloatValue := Value;
+end;
+
+procedure TJsonArray.SetCurrency(Index: Integer; const Value: Currency);
+begin
+  if Cardinal(Index) >= Cardinal(FCount) then
+    RaiseListError(Index);
+  FItems[Index].CurrencyValue := Value;
 end;
 
 procedure TJsonArray.SetDateTime(Index: Integer; const Value: TDateTime);
@@ -5668,6 +5919,16 @@ begin
     Result := 0;
 end;
 
+function TJsonObject.GetCurrency(const Name: string): Currency;
+var
+  Item: PJsonDataValue;
+begin
+  if FindItem(Name, Item) then
+    Result := Item.CurrencyValue
+  else
+    Result := 0;
+end;
+
 function TJsonObject.GetDateTime(const Name: string): TDateTime;
 var
   Item: PJsonDataValue;
@@ -5750,6 +6011,11 @@ end;
 procedure TJsonObject.SetFloat(const Name: string; const Value: Double);
 begin
   RequireItem(Name).FloatValue := Value;
+end;
+
+procedure TJsonObject.SetCurrency(const Name: string; const Value: Currency);
+begin
+  RequireItem(Name).CurrencyValue := Value;
 end;
 
 procedure TJsonObject.SetDateTime(const Name: string; const Value: TDateTime);
@@ -6150,6 +6416,9 @@ begin
                   if (PropType = TypeInfo(TDateTime)) or (PropType = TypeInfo(TDate)) or (PropType = TypeInfo(TTime)) then
                     SetFloatProp(AObject, PropList[Index], Item.DateTimeValue)
                   else
+                  if GetTypeData(PropType).FloatType = ftCurr then
+                    SetCurrencyProp(AObject, PropList[Index], Item.CurrencyValue)
+                  else
                     SetFloatProp(AObject, PropList[Index], Item.FloatValue);
                 end;
 
@@ -6174,7 +6443,7 @@ begin
                     jdtULong:
                       V := Item.ULongValue;
                     jdtFloat:
-                      V := Item.FloatValue;
+                      V := Item.VariantValue;
                     jdtDateTime:
                       V := Item.DateTimeValue;
                     jdtUtcDateTime:
@@ -6253,6 +6522,9 @@ begin
                 if (PropType = TypeInfo(TDateTime)) or (PropType = TypeInfo(TDate)) or (PropType = TypeInfo(TTime)) then
                   InternAdd(PropName, TDateTime(D))
                 else
+                if GetTypeData(PropType).FloatType = ftCurr then
+                  InternAddItem(PropName).CurrencyValue := GetCurrencyProp(AObject, PropList[Index])
+                else
                   InternAdd(PropName, D);
               end;
 
@@ -6274,7 +6546,9 @@ begin
                 else
                 begin
                   case VarType(V) and varTypeMask of
-                    varSingle, varDouble, varCurrency:
+                    varCurrency:
+                      InternAddItem(PropName).CurrencyValue := V;
+                    varSingle, varDouble:
                       InternAdd(PropName, Double(V));
                     varShortInt, varSmallint, varInteger, varByte, varWord:
                       InternAdd(PropName, Integer(V));
@@ -7282,6 +7556,7 @@ var
   DigitCount, SigDigits, Exp10, ExpVal: Integer;
   Mant: UInt64;
   Value: Double;
+  Money: Currency;
 begin
   EndP := FTextEnd;
   Neg := False;
@@ -7489,7 +7764,17 @@ begin
   else
     Value := JsonSlowTextToDouble(NumberStart, P - NumberStart);
 
-  FLook.F := Value;
+  if (Exp10 < 0) and Exact and not Slow and (Abs(Value) >= JsonMoneyFloor) and
+    JsonMoneyBeyondDouble(Mant, Exp10, Neg, Value, Money) then
+  begin
+    FLook.C := Money;
+    FLook.IsMoney := True;
+  end
+  else
+  begin
+    FLook.F := Value;
+    FLook.IsMoney := False;
+  end;
   FLook.Kind := jtkFloat;
 
   FText := P;
@@ -7744,6 +8029,7 @@ var
   DigitCount, SigDigits, Exp10, ExpVal: Integer;
   Mant: UInt64;
   Value: Double;
+  Money: Currency;
 begin
   EndP := FTextEnd;
   Neg := False;
@@ -7949,7 +8235,17 @@ begin
   else
     Value := JsonNumberToDoubleW(NumberStart, P);
 
-  FLook.F := Value;
+  if (Exp10 < 0) and Exact and not Slow and (Abs(Value) >= JsonMoneyFloor) and
+    JsonMoneyBeyondDouble(Mant, Exp10, Neg, Value, Money) then
+  begin
+    FLook.C := Money;
+    FLook.IsMoney := True;
+  end
+  else
+  begin
+    FLook.F := Value;
+    FLook.IsMoney := False;
+  end;
   FLook.Kind := jtkFloat;
 
   FText := P;
@@ -8463,6 +8759,8 @@ begin
         Result := UIntToStr(Value.FData.FULongValue);
       jdtFloat:
         Result := ConvertFloatToStr(Value.FData.FFloatValue);
+      jdtMoney:
+        Result := CurrToStr(Value.FData.FMoneyValue, GetConvertFormatSettings()^);
       jdtDateTime:
         Result := TJsonBaseObject.DateTimeToJSON(Value.FData.FDateTimeValue, JsonSerializationConfig.UseUtcTime);
       jdtUtcDateTime:
@@ -8528,6 +8826,8 @@ begin
         Result := Value.FData.FULongValue;
       jdtFloat:
         Result := Trunc(Value.FData.FFloatValue);
+      jdtMoney:
+        Result := Trunc(Value.FData.FMoneyValue);
       jdtDateTime, jdtUtcDateTime:
         Result := Trunc(Value.FData.FDateTimeValue);
       jdtBool:
@@ -8560,6 +8860,8 @@ begin
         Result := Value.FData.FULongValue;
       jdtFloat:
         Result := Trunc(Value.FData.FFloatValue);
+      jdtMoney:
+        Result := Trunc(Value.FData.FMoneyValue);
       jdtDateTime, jdtUtcDateTime:
         Result := Trunc(Value.FData.FDateTimeValue);
       jdtBool:
@@ -8626,6 +8928,8 @@ begin
         Result := Value.FData.FULongValue;
       jdtFloat:
         Result := Value.FData.FFloatValue;
+      jdtMoney:
+        Result := CurrToFloat(Value.FData.FMoneyValue);
       jdtDateTime, jdtUtcDateTime:
         Result := Value.FData.FDateTimeValue;
       jdtBool:
@@ -8658,6 +8962,8 @@ begin
         Result := Value.FData.FULongValue;
       jdtFloat:
         Result := Value.FData.FFloatValue;
+      jdtMoney:
+        Result := CurrToFloat(Value.FData.FMoneyValue);
       jdtDateTime:
         Result := Value.FData.FDateTimeValue;
       jdtUtcDateTime:
@@ -8692,6 +8998,8 @@ begin
         Result := Value.FData.FULongValue <> 0;
       jdtFloat:
         Result := Value.FData.FFloatValue <> 0;
+      jdtMoney:
+        Result := True;
       jdtDateTime, jdtUtcDateTime:
         Result := Value.FData.FDateTimeValue <> 0;
       jdtBool:
@@ -8772,6 +9080,8 @@ begin
         Result := Value.FData.FULongValue;
       jdtFloat:
         Result := Value.FData.FFloatValue;
+      jdtMoney:
+        Result := Value.FData.FMoneyValue;
       jdtDateTime:
         Result := Value.FData.FDateTimeValue;
       jdtUtcDateTime:
@@ -8811,7 +9121,14 @@ begin
       jdtULong:
         Result.FData.FULongValue := Value;
       jdtFloat:
-        Result.FData.FFloatValue := Value;
+        begin
+          Result.FData.FFloatValue := Value;
+          if (VarType(Value) = varCurrency) and not CurrFitsFloat(Value) then
+          begin
+            LTyp := jdtMoney;
+            Result.FData.FMoneyValue := Value;
+          end;
+        end;
       jdtDateTime:
         Result.FData.FDateTimeValue := Value;
       jdtBool:
@@ -8897,6 +9214,8 @@ begin
         Result := FData.FULongValue;
       jdtFloat:
         Result := Trunc(FData.FFloatValue);
+      jdtMoney:
+        Result := Trunc(FData.FMoneyValue);
       jdtDateTime, jdtUtcDateTime:
         Result := Trunc(FData.FDateTimeValue);
       jdtBool:
@@ -8935,6 +9254,35 @@ begin
     Self := Value;
 end;
 
+function TJsonDataValueHelper.GetCurrencyValue: Currency;
+var
+  LValue: TJsonDataValue;
+begin
+  if FData.FIntern <> nil then
+    Exit(FData.FIntern.CurrencyValue);
+
+  case FData.FTyp of
+    jdtNone, jdtArray, jdtObject:
+      Result := 0;
+    jdtString:
+      Result := StrToMoney(FData.FValue);
+  else
+    // the plain values: the same eight bytes as the record's, and nothing to release
+    LValue.FTyp := FData.FTyp;
+    LValue.FValue.L := FData.FLongValue;
+    Result := LValue.CurrencyValue;
+  end;
+end;
+
+procedure TJsonDataValueHelper.SetCurrencyValue(const Value: Currency);
+begin
+  ResolveName;
+  if FData.FIntern <> nil then
+    FData.FIntern.CurrencyValue := Value
+  else
+    Self := Variant(Value);
+end;
+
 function TJsonDataValueHelper.GetDateTimeValue: TDateTime;
 begin
   Result := Self;
@@ -8965,6 +9313,8 @@ begin
         Result := FData.FULongValue;
       jdtFloat:
         Result := FData.FFloatValue;
+      jdtMoney:
+        Result := CurrToFloat(FData.FMoneyValue);
       jdtDateTime:
         Result := LocalDateTimeToUtcDateTime(FData.FDateTimeValue);
       jdtUtcDateTime:
@@ -9050,7 +9400,7 @@ begin
   if FData.FIntern <> nil then
     Result := FData.FIntern.Typ
   else
-    Result := FData.FTyp;
+    Result := MapJsonDataType(FData.FTyp);
 end;
 
 function TJsonDataValueHelper.IsNull: Boolean;
@@ -9089,6 +9439,8 @@ begin
         Item.ULongValue := Value.FData.FULongValue;
       jdtFloat:
         Item.FloatValue := Value.FData.FFloatValue;
+      jdtMoney:
+        Item.CurrencyValue := Value.FData.FMoneyValue;
       jdtDateTime, jdtUtcDateTime:
         Item.DateTimeValue := Value.FData.FDateTimeValue;
       jdtBool:
@@ -9162,6 +9514,11 @@ begin
   Result := ObjectValue.F[Name];
 end;
 
+function TJsonDataValueHelper.GetObjectCurrency(const Name: string): Currency;
+begin
+  Result := ObjectValue.C[Name];
+end;
+
 function TJsonDataValueHelper.GetObjectDateTime(const Name: string): TDateTime;
 begin
   Result := ObjectValue.D[Name];
@@ -9220,6 +9577,11 @@ end;
 procedure TJsonDataValueHelper.SetObjectFloat(const Name: string; const Value: Double);
 begin
   ObjectValue.F[Name] := Value;
+end;
+
+procedure TJsonDataValueHelper.SetObjectCurrency(const Name: string; const Value: Currency);
+begin
+  ObjectValue.C[Name] := Value;
 end;
 
 procedure TJsonDataValueHelper.SetObjectDateTime(const Name: string; const Value: TDateTime);
@@ -9740,7 +10102,7 @@ begin
     vtQWord: AObject.U[AName] := AValue.VQWord^;
     vtBoolean: AObject.B[AName] := AValue.VBoolean;
     vtExtended: AObject.F[AName] := AValue.VExtended^;
-    vtCurrency: AObject.F[AName] := AValue.VCurrency^;
+    vtCurrency: AObject.C[AName] := AValue.VCurrency^;
     vtVariant: SetVariant(AObject, AName, AValue.VVariant^);
     vtPointer:
       if AValue.VPointer = nil then
@@ -9769,7 +10131,7 @@ begin
     vtQWord: AArray.Add(AValue.VQWord^);
     vtBoolean: AArray.Add(AValue.VBoolean);
     vtExtended: AArray.Add(Double(AValue.VExtended^));
-    vtCurrency: AArray.Add(Double(AValue.VCurrency^));
+    vtCurrency: AArray.AddCurrency(AValue.VCurrency^);
     vtVariant: AddVariant(AArray, AValue.VVariant^);
     vtPointer: AArray.AddObject(nil);
     vtObject:
