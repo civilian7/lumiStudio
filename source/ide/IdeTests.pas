@@ -141,6 +141,10 @@ begin
     Exit;
   var TestedUnit := ChangeFileExt(ExtractFileName(AUnitFile), '');
   var TestUnit := TestedUnit + 'Tests';
+  { the tests written before stay: the caller opens them }
+  var TestFile := TPath.Combine(ATestFolder, TestUnit + '.pas');
+  if FileExists(TestFile) then
+    Exit(TestFile);
   { the first class, its public methods (not the constructors and destructors) }
   var Tested := '';
   var Methods: TArray<string> := nil;
@@ -184,8 +188,8 @@ begin
     for var Method in Methods do
       Text.AppendLine('procedure ' + TestClass + '.Test' + Method + ';').AppendLine('begin').AppendLine('end;').AppendLine;
     Text.AppendLine('initialization').AppendLine('  RegisterTest(' + TestClass + ');').AppendLine('end.');
-    Result := TPath.Combine(ATestFolder, TestUnit + '.pas');
-    TFile.WriteAllText(Result, Text.ToString, TEncoding.UTF8);
+    TFile.WriteAllText(TestFile, Text.ToString, TEncoding.UTF8);
+    Result := TestFile;
   finally
     Text.Free;
   end;

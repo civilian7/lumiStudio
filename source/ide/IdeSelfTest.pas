@@ -5304,6 +5304,13 @@ begin
   var CaseFolder := Shell.Testing.NewTestProjectIn(TestProject, ShapesFolder);
   var CaseFile := Shell.Testing.NewTestCase(TPath.Combine(ShapesFolder, 'Shapes.pas'), CaseFolder);
   var CaseText := if FileExists(CaseFile) then TFile.ReadAllText(CaseFile) else '';
+  { asked for again, the tests written in it since stay }
+  var CaseWritten := CaseText + '{ written by hand }' + sLineBreak;
+  TFile.WriteAllText(CaseFile, CaseWritten, TEncoding.UTF8);
+  var CaseAgain := Shell.Testing.NewTestCase(TPath.Combine(ShapesFolder, 'Shapes.pas'), CaseFolder);
+  Check('new test case: the one that is there stays', SameText(CaseAgain, CaseFile) and
+    (TFile.ReadAllText(CaseFile) = CaseWritten), CaseAgain);
+  TFile.WriteAllText(CaseFile, CaseText, TEncoding.UTF8);
   var CaseMain := TFile.ReadAllText(TPath.Combine(CaseFolder, ExtractFileName(CaseFolder) + ProgramFileExtension));
   Shell.Testing.TestFolder := CaseFolder;
   Shell.Testing.RefreshTests;

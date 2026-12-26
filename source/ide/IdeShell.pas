@@ -12630,7 +12630,7 @@ begin
   if Prefix = '' then
     Prefix := 'Form';
   var NewName := FreeFormName(Prefix);
-  var NewUnitName := FreeName('Unit', '.pas');
+  var NewUnitName := FreeName('Unit', '.pas', '.form');
   { the class, the form and what is named after them (Form1Def): renamed as a word and as the start of one; then
     the unit's name (unit Unit1; 'Unit1.form') }
   var Renamer := TRegEx.Create('\b(T?)' + OldName + '([^0-9]|$)');
@@ -14149,7 +14149,7 @@ begin
   { Delphi's names: DataModule1 in Unit2.pas }
   NeedFolder;
   var Name := FreeFormName('DataModule');
-  var UnitName := FreeName('Unit', '.pas');
+  var UnitName := FreeName('Unit', '.pas', '.form');
   var Folder := IncludeTrailingPathDelimiter(FFolder);
   WriteSourceFile(Folder + UnitName + '.pas',
     'unit ' + UnitName + ';' + sLineBreak + sLineBreak +
@@ -14175,7 +14175,7 @@ begin
   { Delphi's names: Frame1 in Unit3.pas (no variable: a frame is placed on forms) }
   NeedFolder;
   var Name := FreeFormName('Frame');
-  var UnitName := FreeName('Unit', '.pas');
+  var UnitName := FreeName('Unit', '.pas', '.form');
   var Folder := IncludeTrailingPathDelimiter(FFolder);
   WriteSourceFile(Folder + UnitName + '.pas',
     'unit ' + UnitName + ';' + sLineBreak + sLineBreak +
