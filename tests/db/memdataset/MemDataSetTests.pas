@@ -67,6 +67,7 @@ type
     procedure Sort_LargeAmounts;
     procedure Sort_MovesAnEditedLargeKey;
     procedure Sort_BadFieldKeepsTheOldOrder;
+    procedure View_IsTheSameAsOneMadeAnew;
     procedure IndexName_UsesTheDefinition;
     procedure Range_Keeps;
     procedure Range_PartialKey;
@@ -642,6 +643,78 @@ begin
   FTable.IndexFieldNames := 'Big';
   FTable.SetRange([Int64(9007199254740993)], [Int64(9007199254740993)]);
   Chk.AreEqual('2', Ids);
+end;
+
+{ one row is put in its place after each change; the whole view made again must not differ }
+procedure TMemOrderTests.View_IsTheSameAsOneMadeAnew;
+
+  procedure Check(const ACase: string);
+  begin
+    var Id := FTable.FieldByName('Id').AsString;
+    var Shown := Ids;
+    if FTable.Filtered then
+    begin
+      FTable.Filtered := False;
+      FTable.Filtered := True;
+    end
+    else
+    begin
+      var Order := FTable.IndexFieldNames;
+      FTable.IndexFieldNames := '';
+      FTable.IndexFieldNames := Order;
+    end;
+
+    Chk.AreEqual(Ids, Shown, ACase);
+    if Id <> '' then
+      FTable.Locate('Id', Id, []);
+  end;
+
+begin
+  RandSeed := 20261227;
+  for var Tracked in [True, False] do
+    for var Order in ['', 'Name', 'Name CIS;Amount DESC', 'Amount DESC'] do
+      for var Text in ['', 'Amount > 3'] do
+      begin
+        TearDown;
+        SetUp;
+        FTable.LogChanges := Tracked;
+        FTable.IndexFieldNames := Order;
+        FTable.Filter := Text;
+        FTable.Filtered := Text <> '';
+        for var I := 1 to 150 do
+        begin
+          var What := Format('tracked %s, order "%s", filter "%s", step %d', [BoolToStr(Tracked, True), Order, Text, I]);
+          if not FTable.IsEmpty then
+            FTable.RecNo := 1 + Random(FTable.RecordCount);
+
+          if FTable.IsEmpty or (Random(10) < 5) then
+          begin
+            FTable.Append;
+            FTable.FieldByName('Id').AsInteger := I;
+          end
+          else
+          if Random(10) < 6 then
+            FTable.Edit
+          else
+          begin
+            FTable.Delete;
+            Check(What + ', delete');
+            Continue;
+          end;
+
+          if Random(8) > 0 then
+            FTable.FieldByName('Name').AsString := Chr(Ord('a') + Random(4) - 32 * Random(2));
+          FTable.FieldByName('Amount').AsCurrency := Random(8);
+
+          var Id := FTable.FieldByName('Id').AsInteger;
+          var Seen := (Text = '') or (FTable.FieldByName('Amount').AsCurrency > 3);
+          FTable.Post;
+          if Seen then
+            Chk.AreEqual(Id, FTable.FieldByName('Id').AsInteger, What + ', stays on the row');
+
+          Check(What);
+        end;
+      end;
 end;
 
 procedure TMemOrderTests.Range_MixedNumbers;

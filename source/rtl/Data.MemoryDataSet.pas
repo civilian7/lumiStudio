@@ -611,6 +611,12 @@ type
     function  FindVisible(ARawRowIdx: Int64): Integer;
     // 화면이 서 있는 행의 raw 인덱스(-1 = 없음). 주의: 보기가 비면 버퍼에는 앞서 보이던 행이 남아 있다.
     function  ActiveRawRow: Int64;
+    // 두 raw 행의 보기 차례 — 정렬 키로, 같으면 넣은 순서로
+    function  CompareRowOrder(ALeftRow, ARightRow: Integer): Integer;
+    // raw 행이 보기에서 설 자리(이분 탐색) — 보기에 있으면 그 행의 자리
+    function  VisiblePlaceOf(ARawRowIdx: Integer): Integer;
+    // 넣거나 고친 행 하나를 보기의 제자리에 둔다(AOldPlace 는 있던 자리, 새 행이면 -1)
+    procedure PlaceRow(ARawRowIdx, AOldPlace: Integer);
     // 계산 필드를 읽고 쓸 버퍼 — 계산 중이면 계산 중인 행, 필터 평가 중이면 그 행, 그 밖에는 현재 행
     function  CalcFieldBuffer: TRecBuf;
     // 추적 상태에 맞게 행을 지운 것으로 표시한다 — InternalDelete 와 RevertCurrentRecord 공용
@@ -5102,7 +5108,95 @@ begin
     Exit(-1);
   end;
 
-  Result := FVisible.IndexOf(Integer(ARawRowIdx));
+  // 대개 지금 행이거나 바로 옆이다 — 차례로 돌 때 행마다 찾지 않게.
+  for var Near := FCurrentRecord - 1 to FCurrentRecord + 1 do
+  begin
+    if (Near >= 0) and (Near < FVisible.Count) and (FVisible[Near] = ARawRowIdx) then
+    begin
+      Exit(Near);
+    end;
+  end;
+
+  var LPlace := VisiblePlaceOf(ARawRowIdx);
+  if (LPlace < FVisible.Count) and (FVisible[LPlace] = ARawRowIdx) then
+  begin
+    Exit(LPlace);
+  end;
+
+  // 정렬 키를 바꾸고 보기를 아직 다시 짓지 않은 동안에는 차례가 어긋나 있을 수 있다.
+  Result := if Length(FSortKeys) > 0 then FVisible.IndexOf(Integer(ARawRowIdx)) else -1;
+end;
+
+function TCustomMemoryDataSet.CompareRowOrder(ALeftRow, ARightRow: Integer): Integer;
+begin
+  for var K := 0 to High(FSortKeys) do
+  begin
+    var LFieldIdx := FSortKeys[K].FieldIdx;
+    var LTypeClass := SchemaTypeClass(FSchema[LFieldIdx].DataType);
+    Result := CompareSortCells(ExtractSortCell(FStore, ALeftRow, LTypeClass, LFieldIdx),
+      ExtractSortCell(FStore, ARightRow, LTypeClass, LFieldIdx), LTypeClass, FSortKeys[K].CaseInsensitive);
+    if Result <> 0 then
+    begin
+      Exit(if FSortKeys[K].Descending then -Result else Result);
+    end;
+  end;
+
+  Result := CompareValue(ALeftRow, ARightRow);
+end;
+
+function TCustomMemoryDataSet.VisiblePlaceOf(ARawRowIdx: Integer): Integer;
+begin
+  Result := 0;
+  var LEnd := FVisible.Count;
+  while Result < LEnd do
+  begin
+    var LMiddle := (Result + LEnd) div 2;
+    if CompareRowOrder(FVisible[LMiddle], ARawRowIdx) < 0 then
+    begin
+      Result := LMiddle + 1;
+    end
+    else
+    begin
+      LEnd := LMiddle;
+    end;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.PlaceRow(ARawRowIdx, AOldPlace: Integer);
+begin
+  // 사용자 처리기는 다른 행도 달리 볼 수 있고, 상태·범위는 보기 전체에서 정해진다.
+  if not FCursorOpen or (Filtered and Assigned(OnFilterRecord)) or (FStatusFilter <> []) or FRangeActive then
+  begin
+    RebuildView;
+    Exit;
+  end;
+
+  var LSeen := not FMasterFilterActive or RowMatchesMaster(ARawRowIdx);
+  if LSeen and Filtered and (Trim(Filter) <> '') then
+  begin
+    var LFilterExpr := TFilterExpr(CreateFilterExpr(Trim(Filter)));
+    try
+      LSeen := LFilterExpr.Evaluate(FStore, ARawRowIdx);
+    finally
+      LFilterExpr.Free;
+    end;
+  end;
+
+  if AOldPlace >= 0 then
+  begin
+    if LSeen and ((AOldPlace = 0) or (CompareRowOrder(FVisible[AOldPlace - 1], ARawRowIdx) < 0))
+      and ((AOldPlace = FVisible.Count - 1) or (CompareRowOrder(ARawRowIdx, FVisible[AOldPlace + 1]) < 0)) then
+    begin
+      Exit;
+    end;
+
+    FVisible.Delete(AOldPlace);
+  end;
+
+  if LSeen then
+  begin
+    FVisible.Insert(VisiblePlaceOf(ARawRowIdx), ARawRowIdx);
+  end;
 end;
 
 procedure TCustomMemoryDataSet.InternalSetToRecord(Buffer: TRecBuf);
@@ -6143,68 +6237,17 @@ begin
           end;
           // Inserted/Modified 는 유지
 
-          // 정렬/필터/마스터필터/Range 활성 시 위치 재계산 + 커서가 행을 따라감
-          //   (FMasterFilterActive/FRangeActive 누락 시 편집으로 매칭 밖이 된 행이 뷰에 잔존)
-          // 정렬만 걸려 있고 정렬 키 값이 그대로면 행의 자리도 그대로다 — 뷰를 다시 짓지 않는다
-          //   (행마다 정렬 전체를 다시 하면 정렬된 데이터셋을 돌며 고치는 일이 행 수의 제곱이 된다).
-          // Filter 글만 걸려 있으면(OnFilterRecord 없음) 고친 행 하나만 다시 본다 — 그대로 맞으면 자리 그대로,
-          //   벗어났으면 그 행만 뷰에서 뺀다. 전에는 행마다 전체를 다시 걸렀다.
-          var LTextFilter := Filtered and not Assigned(OnFilterRecord) and (Trim(Filter) <> '');
-          var LPlaceKept := ((Length(FSortKeys) > 0) or LTextFilter)
-            and (LTextFilter or not Filtered) and not Assigned(OnFilterRecord) and (FStatusFilter = [])
-            and not FMasterFilterActive and not FRangeActive;
-          var LLeftView := False;
-          if LPlaceKept then
+          // 고친 행 하나만 제자리로 옮기고 커서가 따라간다. 보기에서 벗어났으면 있던 자리에 둔다.
+          PlaceRow(LRawIdx, FCurrentRecord);
+          var LPlace := FindVisible(LRawIdx);
+          if LPlace >= 0 then
           begin
-            for var K := 0 to High(FSortKeys) do
-            begin
-              var LKeyField := FSortKeys[K].FieldIdx;
-              if CompareCellToValue(LKeyField, LOldRow[LKeyField], LCopy[LKeyField], False) <> 0 then
-              begin
-                LPlaceKept := False;
-                Break;
-              end;
-            end;
-          end;
-
-          if LPlaceKept and LTextFilter then
-          begin
-            var LFilterExpr := TFilterExpr(CreateFilterExpr(Trim(Filter)));
-            try
-              LLeftView := not LFilterExpr.Evaluate(FStore, LRawIdx);
-            finally
-              LFilterExpr.Free;
-            end;
-          end;
-
-          if LPlaceKept and LLeftView then
-          begin
-            FVisible.Delete(FCurrentRecord);
-            if FCurrentRecord >= FVisible.Count then
-            begin
-              FCurrentRecord := FVisible.Count - 1;
-            end;
+            FCurrentRecord := LPlace;
           end
           else
-          if LPlaceKept then
+          if FCurrentRecord >= FVisible.Count then
           begin
-            { 자리 그대로 }
-          end
-          else
-          if (Length(FSortKeys) > 0) or Filtered or (FStatusFilter <> [])
-             or FMasterFilterActive or FRangeActive then
-          begin
-            RebuildView;
-            var LPos := FVisible.IndexOf(LRawIdx);
-            if LPos >= 0 then
-            begin
-              FCurrentRecord := LPos;
-            end
-            else
-            if FCurrentRecord >= FVisible.Count then
-            begin
-              FCurrentRecord := FVisible.Count - 1;
-            end;
+            FCurrentRecord := FVisible.Count - 1;
           end;
         end;
     end;
@@ -6276,10 +6319,21 @@ begin
 
     if not FLogChanges then
     begin
-      // 추적 없음 — 물리 제거. raw index 가 전부 시프트되므로 표시 매핑 전체 재구성.
+      // 추적 없음 — 물리 제거. 뒤 행들의 raw index 가 하나씩 당겨진다.
       FStore.DeleteRow(LRawIdx);
       FRowStatus.Delete(LRawIdx);
-      RebuildView;
+      FVisible.Delete(FCurrentRecord);
+      if LRawIdx < FStore.RowCount then
+      begin
+        for var I := 0 to FVisible.Count - 1 do
+        begin
+          if FVisible[I] > LRawIdx then
+          begin
+            FVisible[I] := FVisible[I] - 1;
+          end;
+        end;
+      end;
+
       if FCurrentRecord >= FVisible.Count then
       begin
         FCurrentRecord := FVisible.Count - 1;
@@ -8095,18 +8149,7 @@ end;
 
 procedure TCustomMemoryDataSet.RebuildVisibleAfterAppend(ARawRowIdx: Integer);
 begin
-  // FMasterFilterActive/FRangeActive 도 RebuildView 를 반드시 타야 한다 — 아니면 마스터필터/Range
-  //   밖의 행이 FVisible 에 직접 추가되어 필터를 우회한다(마스터-디테일은 IndexFieldNames 없이도
-  //   동작하므로 FSortKeys 로는 subsumed 되지 않음).
-  if (Length(FSortKeys) > 0) or Filtered or Assigned(OnFilterRecord) or (FStatusFilter <> [])
-     or FMasterFilterActive or FRangeActive then
-  begin
-    RebuildView;
-  end
-  else
-  begin
-    FVisible.Add(ARawRowIdx);
-  end;
+  PlaceRow(ARawRowIdx, -1);
 end;
 
 { Filter 글의 식 — ApplyFilter 와 편집 뒤 한 행만 다시 보는 InternalPost 가 같이 쓴다 }

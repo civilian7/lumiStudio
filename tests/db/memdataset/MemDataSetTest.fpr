@@ -1,6 +1,6 @@
 program MemDataSetTest;
 
-{ Data.MemoryDataSet: editing, order, range, filter, bookmarks, change log, files, master-detail, calculated fields, sums. }
+{ Data.MemoryDataSet: editing, order, range, filter, bookmarks, change log, files, master-detail, calculated fields, sums, speed. }
 
 {$APPTYPE CONSOLE}
 
@@ -8,7 +8,8 @@ program MemDataSetTest;
 uses
   LumiTests,
   MemDataSetTests,
-  QueryRowTests;
+  QueryRowTests,
+  MemDataSetSpeedTests;
 {$ENDREGION}
 
 begin
