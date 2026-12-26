@@ -561,7 +561,8 @@ begin
       Result.IsSelect := LColCount > 0;
 
       { _rowid_ 컬럼 인덱스 추적 — InjectColumnAfterSelect 결과 또는 사용자 SQL 에 있는 경우. }
-      for var I := 0 to LColCount - 1 do
+      { the last one: it stands behind the columns of the statement, which may have one of this name }
+      for var I := LColCount - 1 downto 0 do
         if SameText(LCols[I].Name, ROWID_HIDDEN_COL) then
         begin
           LRowIdColIdx := I;
@@ -570,6 +571,7 @@ begin
 
       if LRowIdColIdx < 0 then
         LSourceTable := '';
+      var Sources := SourceColumns(ASQL, LCols, LRowIdColIdx, ncLower);
 
       { 행 데이터 페치 — LRC 는 직전 Step 의 결과(첫 바퀴는 위의 첫 Step) }
       while True do
@@ -604,8 +606,8 @@ begin
                 LBlob.Col := I;
                 LBlob.Size := LBlobSize;
                 LBlob.SourceTable := LSourceTable;
-                LBlob.SourceColumn := LCols[I].Name;
-                if (LRowIdColIdx >= 0) and (LSourceTable <> '') then
+                LBlob.SourceColumn := Sources[I];
+                if (LSourceTable <> '') and (Sources[I] <> '') then
                 begin
                   LText := LumiPgsql_ColumnText(LStmt, LRowIdColIdx);
                   if LText <> nil then
@@ -1762,6 +1764,9 @@ begin
 end;
 
 function TPgConnection.ReadBlobChunk(const ATable, AColumn, ARowKey: string;  AOffset, ASize: Int64): TBytes;
+const
+  { a little less than the 1 GB of the largest value }
+  NEAR_LARGEST = 1073741000;
 var
   LSql: string;
   LResult: TQueryResult;
@@ -1777,10 +1782,12 @@ begin
 
   { 식별자에 `"` 포함 시 `""` 로 escape — defense in depth. }
   var Column := AColumn.Replace('"', '""');
-  { 주의: 14 앞의 서버는 시작+길이가 int4 를 넘으면 "negative substring length not allowed" 로 거절한다. bytea 는 1 GB 가
-    한도라 여기서 줄여도 잃는 바이트가 없다. }
+  { 시작은 int4 다. bytea 는 1 GB 가 한도라 여기서 줄여도 잃는 바이트가 없다. }
   var Start := Min(AOffset, MaxInt - 1) + 1;
-  var Count := if ASize < 0 then '' else Format(' FOR %d', [Min(ASize, MaxInt - Start)]);
+  { 주의: 12 는 압축된 값을 시작+길이까지 풀 자리를 잡아, 그것이 1 GB 에 이르면 길이가 0 이어도 "invalid memory alloc request size" 다.
+    그런 자리까지 청하면 어차피 끝까지다. }
+  var ToEnd := (ASize < 0) or (ASize >= NEAR_LARGEST - AOffset);
+  var Count := if ToEnd then '' else Format(' FOR %d', [ASize]);
   LSql := Format('SELECT substring("%s" FROM %d%s), octet_length("%s") FROM ONLY "%s" WHERE %s',
     [Column, Start, Count, Column, ATable.Replace('"', '""'), BuildPgWhere(ARowKey)]);
 
@@ -1793,7 +1800,10 @@ begin
   end;
 
   try
-    Result := TConnectionCommon.PartOfBlob(LResult, ARowKey, LSql, AOffset, ASize);
+    Result := TConnectionCommon.PartOfBlob(LResult, AColumn, ARowKey, LSql, AOffset, if ToEnd then -1 else ASize,
+      LResult.Success and (LResult.Columns[0].DeclType = 'BYTEA'));
+    if (ASize >= 0) and (Length(Result) > ASize) then
+      SetLength(Result, ASize);
   finally
     LResult.Free;
   end;

@@ -603,7 +603,8 @@ begin
       Result.IsSelect := LColCount > 0;
 
       { _rowid_ 인덱스 추적 }
-      for var I := 0 to LColCount - 1 do
+      { the last one: it stands behind the columns of the statement, which may have one of this name }
+      for var I := LColCount - 1 downto 0 do
         if SameText(LCols[I].Name, ROWID_HIDDEN_COL) then
         begin
           LRowIdColIdx := I;
@@ -612,6 +613,7 @@ begin
 
       if LRowIdColIdx < 0 then
         LSourceTable := '';
+      var Sources := SourceColumns(ASQL, LCols, LRowIdColIdx, ncKept);
 
       { 행 데이터 페치 }
       while True do
@@ -650,8 +652,8 @@ begin
                 LBlob.Col := I;
                 LBlob.Size := LBlobSize;
                 LBlob.SourceTable := LSourceTable;
-                LBlob.SourceColumn := LCols[I].Name;
-                if (LRowIdColIdx >= 0) and (LSourceTable <> '') then
+                LBlob.SourceColumn := Sources[I];
+                if (LSourceTable <> '') and (Sources[I] <> '') then
                   LBlob.RowKey := PhysicalPlace(LStmt, LRowIdColIdx);
                 { 내부 SELECT(ReadBlobChunk) 는 eager-limit 와 무관하게 항상 전체
                   바이트를 채운다. FInternalQuery 모드에서는 rowid 메타가 없어 lazy
@@ -1399,7 +1401,8 @@ begin
   end;
 
   try
-    Result := TConnectionCommon.PartOfBlob(LResult, ARowKey, LSql, AOffset, ASize);
+    Result := TConnectionCommon.PartOfBlob(LResult, AColumn, ARowKey, LSql, AOffset, ASize,
+      LResult.Success and MatchStr(LResult.Columns[0].DeclType, ['BINARY', 'VARBINARY', 'IMAGE']));
   finally
     LResult.Free;
   end;

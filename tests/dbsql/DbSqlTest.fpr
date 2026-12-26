@@ -167,6 +167,21 @@ end;
 { to which SELECT a column that finds the row again may be added }
 procedure CheckRowKeys(const AFile: string);
 
+  procedure Sources(const ASql, AResult, AWanted: string; ACase: TNameCase = ncKept);
+  begin
+    var Columns: TArray<TResultColumn> := nil;
+    for var Name in (AResult + ',_rowid_').Split([',']) do
+    begin
+      var Column := Default(TResultColumn);
+      Column.Name := Name;
+      Columns := Columns + [Column];
+    end;
+    var Told := '';
+    for var Name in SourceColumns(ASql, Columns, High(Columns), ACase) do
+      Told := Told + (if Name = '' then '-' else Name) + ',';
+    Check(Told = AWanted + ',-,', 'the columns of ' + ASql + ': ' + Told);
+  end;
+
   procedure Expect(const ASql, ATable: string);
   begin
     var Table: string;
@@ -213,6 +228,18 @@ begin
   Check(InjectColumnAfterSelect('select ''a from b'' s, a from x order by 2', 'k', 'r') = 'select ''a from b'' s, a, k AS r  from x order by 2',
     'row key: not into a text');
 
+  { the columns of the table behind those of the result; - is an expression }
+  Sources('select a, b c, X.d as e, "F" g, [h] from X', 'a,c,e,g,h', 'a,b,d,F,h');
+  Sources('select a z, *, b y from X', 'z,a,b,c,y', 'a,a,b,c,b');
+  Sources('select t.*, B from X t', 'a,b,B', 'a,b,B');
+  Sources('select *, a z, * from X', 'a,b,z,a,b', '-,-,-,-,-');
+  Sources('select a + 1 z, a || b, not a, binary a, x''01'' z, x''01'' as y, null z, a::text z, z = a, a q from X', 'z,a,a,a,z,y,z,z,z,q',
+    '-,-,-,-,-,-,null,-,-,a');
+  Sources('select case when a = 1 then b end c, -a, prior b, a ''t'' from X', 'c,a,b,t', '-,-,-,-');
+  Sources('select A z, "A" y from X', 'z,y', 'a,A', ncLower);
+  Sources('select a z, "a" y, a from X', 'z,y,A', 'A,a,A', ncUpper);
+  Sources('select a from X', 'a,b', '-,-');
+
   var Database := TDatabase.Create(nil);
   try
     Database.Driver := dbSQLite;
@@ -227,6 +254,56 @@ begin
     finally
       Data.Free;
     end;
+    { another name in the result, and values that are no column }
+    for var Sql in ['select content z from big', 'select id, big.content as content2 from big', 'select *, content z from big',
+      'select "content" z from big where id = :id'] do
+    begin
+      var Params: TArray<TParamValue> := nil;
+      if Sql.Contains(':id') then
+        Params := [TParamValue.FromInt('id', 1)];
+      Data := if Params = nil then Database.Connection.QueryResult(Sql) else Database.Connection.QueryResult(Sql, Params);
+      try
+        var Bytes := 0;
+        var Error := Data.ErrorMessage;
+        for var Blob in Data.BlobList do
+          if Blob.RowKey = '1' then
+            try
+              Bytes := Length(Database.Connection.ReadBlobChunk(Blob.SourceTable, Blob.SourceColumn, Blob.RowKey, 0, -1));
+            except
+              on E: Exception do
+              begin
+                Error := E.Message;
+                Break;
+              end;
+            end;
+        Check((Error = '') and (Bytes = 6000000), 'row key: read later: ' + Sql + ' ' + Error);
+      finally
+        Data.Free;
+      end;
+    end;
+    for var Sql in ['select case when id = 1 then content end z from big', 'select case when id = 1 then content end content from big'] do
+    begin
+      Data := Database.Connection.QueryResult(Sql);
+      try
+        Check((Data.BlobList.Count = 1) and (Data.BlobList[0].RowKey = '') and (Length(Data.BlobList[0].Data) = 6000000),
+          'row key: the bytes come with ' + Sql + ' ' + Data.ErrorMessage);
+      finally
+        Data.Free;
+      end;
+    end;
+    { the type goes with the value here: a text gives its bytes, a number is an error }
+    Database.Connection.Execute('insert into big values(3, 1, ''가나'')');
+    Check((Length(Database.Connection.ReadBlobChunk('big', 'content', '3', 0, -1)) = 6) and
+      (Database.Connection.GetBlobSize('big', 'content', '3') = 6), 'row key: the bytes of a text');
+    var IsRefused := False;
+    try
+      Database.Connection.ReadBlobChunk('big', 'part', '3', 0, -1);
+    except
+      on E: Exception do
+        IsRefused := True;
+    end;
+    Check(IsRefused, 'row key: a number has no bytes');
+    Database.Connection.Execute('delete from big where id = 3');
     { no row can be found again: the bytes come with the result }
     Data := Database.Connection.QueryResult('select a.id, a.content from big a join big b on a.id = b.id order by a.id');
     try

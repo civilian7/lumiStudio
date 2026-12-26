@@ -46,7 +46,7 @@ type
     Size: Integer;
     Data: TBytes;            { 캐싱된 전체 데이터. 임계값 초과 시 nil. }
     SourceTable: string;     { Lazy 조회용 — SQLite Provider 가 채움 (단일 테이블 SELECT 한정) }
-    SourceColumn: string;
+    SourceColumn: string;    { 표에서의 열 이름(별칭이 아님). 식이면 빈 문자열이고 RowKey 도 없다. }
     RowKey: string;          { 빈 문자열 = 알 수 없음 (Lazy 불가). SQLite rowid 정수문자열,
                                Oracle ROWID, PG ctid, MSSQL hex 등 dialect 별 자유 형식. }
   end;

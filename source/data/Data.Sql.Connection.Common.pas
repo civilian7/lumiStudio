@@ -20,6 +20,7 @@ resourcestring
   SQueryNotConnected = '데이터베이스가 연결되어 있지 않습니다';
   SUnknownRowKey = 'BLOB 이 있는 행을 찾을 수 없습니다. 이 서버의 행 식별 값이 아닙니다: %s';
   SBlobRowGone = 'BLOB 을 읽을 행이 없습니다. 그새 지워졌거나 자리나 키가 바뀌었습니다: %s';
+  SNotBlobColumn = 'BLOB 열이 아닙니다: %s. 글은 보통 조회로 읽어 주세요';
   SBlobPartWrong = 'BLOB 에서 %d 바이트를 읽어야 하는데 %d 바이트가 왔습니다: %s';
 
 type
@@ -79,8 +80,15 @@ type
     /// <exception cref="EDatabaseError">길이가 다를 때.</exception>
     class procedure CheckBlobPart(AReceived, ATotal, AOffset, ASize: Int64; const ARowKey: string); static;
     /// <summary>BLOB 의 조각과 전체 크기를 두 열로 물은 조회에서 조각을 꺼냅니다. NULL 이면 nil.</summary>
-    /// <exception cref="EDatabaseError">조회가 실패했거나, 행이 하나가 아니거나, 조각의 길이가 크기와 맞지 않을 때.</exception>
-    class function PartOfBlob(AResult: TQueryResult; const ARowKey, ASQL: string; AOffset, ASize: Int64): TBytes; static;
+    /// <param name="AIsBlob">그 열이 바이트의 열인지. 아니면 NULL 이어도 예외입니다.</param>
+    /// <exception cref="EDatabaseError">
+    ///   조회가 실패했거나, 행이 하나가 아니거나, BLOB 열이 아니거나, 조각의 길이가 크기와 맞지 않을 때.
+    /// </exception>
+    class function PartOfBlob(AResult: TQueryResult; const AColumn, ARowKey, ASQL: string; AOffset, ASize: Int64;
+      AIsBlob: Boolean): TBytes; static;
+    /// <summary>ReadBlobChunk 를 글이나 수의 열에 불렀음을 알립니다. 글은 바이트가 아니라 글자로 세어 나누므로 조각이 맞지 않습니다.</summary>
+    /// <exception cref="EDatabaseError">항상.</exception>
+    class procedure NotBlobColumn(const AColumn: string); static;
     /// <summary>실패해도 되는 물음의 답을 읽습니다. 실패는 로그에 적고 AValue 는 빈 문자열입니다.</summary>
     /// <param name="AValue">첫 행의 첫 열. 행이 없거나 NULL 이어도 빈 문자열이고, 이때 결과는 True 입니다.</param>
     /// <returns>문장이 성공했는지.</returns>
@@ -226,9 +234,17 @@ begin
     raise EDatabaseError.Create(SRes(@SBlobPartWrong, [Wanted, AReceived, ARowKey]));
 end;
 
-class function TConnectionCommon.PartOfBlob(AResult: TQueryResult; const ARowKey, ASQL: string; AOffset, ASize: Int64): TBytes;
+class procedure TConnectionCommon.NotBlobColumn(const AColumn: string);
+begin
+  raise EDatabaseError.Create(SRes(@SNotBlobColumn, [AColumn]));
+end;
+
+class function TConnectionCommon.PartOfBlob(AResult: TQueryResult; const AColumn, ARowKey, ASQL: string; AOffset, ASize: Int64;
+  AIsBlob: Boolean): TBytes;
 begin
   CheckBlobRow(AResult, ARowKey, ASQL);
+  if not AIsBlob then
+    NotBlobColumn(AColumn);
   Result := nil;
   if AResult.Rows[0][1] = NULL_MARKER then
     Exit;
@@ -636,13 +652,14 @@ end;
 {$ENDREGION}
 
 var
-  ConnectionCommonTexts: array[0..3] of TResStringItem;
+  ConnectionCommonTexts: array[0..4] of TResStringItem;
 
 initialization
   ConnectionCommonTexts[0].Res := @SQueryNotConnected; ConnectionCommonTexts[0].Name := 'SQueryNotConnected';
   ConnectionCommonTexts[1].Res := @SUnknownRowKey; ConnectionCommonTexts[1].Name := 'SUnknownRowKey';
   ConnectionCommonTexts[2].Res := @SBlobRowGone; ConnectionCommonTexts[2].Name := 'SBlobRowGone';
   ConnectionCommonTexts[3].Res := @SBlobPartWrong; ConnectionCommonTexts[3].Name := 'SBlobPartWrong';
+  ConnectionCommonTexts[4].Res := @SNotBlobColumn; ConnectionCommonTexts[4].Name := 'SNotBlobColumn';
   RegisterLangStrings('Data.Sql.Connection.Common', ConnectionCommonTexts);
 
 finalization

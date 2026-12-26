@@ -453,11 +453,11 @@ const
   NullText = #1;
 
 { rows of as many text columns as ATypes has; one of the type 17 is of bytes }
-function PostgresRows(const ATypes: TArray<Byte>; const ARows: TArray<TArray<string>>): TBytes;
+function PostgresRows(const ATypes: TArray<Byte>; const ARows: TArray<TArray<string>>; const AFirst: string = 'c0'): TBytes;
 begin
   Result := [0, Length(ATypes)];
   for var I := 0 to High(ATypes) do
-    Result := Result + TEncoding.UTF8.GetBytes((if I = 1 then '_rowid_' else 'c' + IntToStr(I)) + #0) + BigEndian32(0) + [0, 0] +
+    Result := Result + TEncoding.UTF8.GetBytes((if I = 0 then AFirst else if I = 1 then '_rowid_' else 'c' + IntToStr(I)) + #0) + BigEndian32(0) + [0, 0] +
       BigEndian32(ATypes[I]) + [$FF, $FF] + BigEndian32($FFFFFFFF) + [0, 0];
   Result := PostgresMessage('T', Result);
   for var Row in ARows do
@@ -481,20 +481,29 @@ begin
   if not ASql.Contains('pictures') then
     Exit;
   if ASql.StartsWith('select photo') then
-    Exit(PostgresRows([17, 27], [['\x010203', '(0,1)'], ['\x0405', NullText]]));
+    Exit(PostgresRows([17, 27], [['\x010203', '(0,1)'], ['\x0405', NullText]], if ASql.StartsWith('select photo z') then 'z' else 'c0'));
   var Rows: TArray<TArray<string>> := nil;
   { three bytes, or a part of them: SELECT substring("photo" FROM 1 FOR 100), .., the length only when there is one. Of the row
-    (0,4) the part is empty. Before version 14 the start and the length together must not be more than an integer holds }
+    (0,4) the part is empty. Before version 14 the start and the length together must not be more than an integer holds, and
+    version 12 asks for as much memory as a compressed value would need up to there: no more than 1 GB. The column words is a text }
   var Types: TArray<Byte> := nil;
   var Values: TArray<string> := nil;
   if ASql.Contains('substring(') then
   begin
     var Words := ASql.Substring(0, ASql.IndexOf(')')).Split([' ']);
     var Count := if Length(Words) > 4 then Words[5].ToInteger else 3;
-    if Int64(Words[3].ToInteger) + Count > MaxInt then
+    if (Length(Words) > 4) and (Int64(Words[3].ToInteger) + Count > MaxInt) then
       Exit(PostgresError('22011', 'negative substring length not allowed'));
+    if (Length(Words) > 4) and (Int64(Words[3].ToInteger) + Count > 1073741800) then
+      Exit(PostgresError('XX000', 'invalid memory alloc request size 1073741824'));
+    var First := Min(Words[3].ToInteger, 4) - 1;
     Types := [17];
-    Values := [if ASql.Contains('''(0,4)''') then '\x' else '\x' + '010203'.Substring(Words[3].ToInteger * 2 - 2, Min(Count, 3) * 2)];
+    Values := [if ASql.Contains('''(0,4)''') then '\x' else '\x' + '010203'.Substring(First * 2, Min(Count, 3) * 2)];
+    if ASql.Contains('"words"') then
+    begin
+      Types := [25];
+      Values := ['abc'.Substring(First, Min(Count, 3))];
+    end;
   end;
   if ASql.Contains('octet_length') then
   begin
@@ -996,21 +1005,26 @@ begin
   end;
 
   { SELECT SUBSTRING(`photo`, 1, 100), .. }
-  var Start := 1;
+  var Start: Int64 := 1;
   var Count := MaxInt;
   var AsksPart := ASql.Contains('SUBSTRING(');
+  { a longtext }
+  var IsText := ASql.Contains('`words`');
   if AsksPart then
   begin
     var Numbers := ASql.Substring(0, ASql.IndexOf(')')).Split([', ']);
-    Start := Numbers[1].ToInteger;
+    Start := Numbers[1].ToInt64;
     Count := Numbers[2].ToInteger;
   end;
   var AsksSize := ASql.Contains('LENGTH(');
   AAnswer.Columns := [];
   if AsksPart or not AsksSize then
-    AAnswer.Columns := [MySqlColumn('photo', if Count > 65535 then 252 else 253)];
+    AAnswer.Columns := [MySqlColumn(if ASql.Contains('photo z') then 'z' else 'photo', if Count > 65535 then 252 else 253, if IsText then Letters else 63)];
   if AsksSize then
     AAnswer.Columns := AAnswer.Columns + [MySqlColumn('size', 8)];
+  var AsksCharset := ASql.Contains('CHARSET(');
+  if AsksCharset then
+    AAnswer.Columns := AAnswer.Columns + [MySqlColumn('charset', 253, Letters)];
   var HasKey := not IsRead and ASql.Contains('`k`');
   if HasKey then
     AAnswer.Columns := AAnswer.Columns +
@@ -1024,11 +1038,15 @@ begin
     SetLength(Photo, 3 + I);
     for var J := 0 to High(Photo) do
       Photo[J] := I + 1 + J;
+    if IsText then
+      Photo := TEncoding.UTF8.GetBytes('abc');
     var Row: TBytes := nil;
     if AsksPart or not AsksSize then
-      Row := MySqlBytes(if AsksPart and (Kind = 'mediumint') then nil else Copy(Photo, Start - 1, Count));
+      Row := MySqlBytes(if AsksPart and (Kind = 'mediumint') or (Start > Length(Photo)) then nil else Copy(Photo, Start - 1, Count));
     if AsksSize then
       Row := Row + MySqlNumber(Length(Photo));
+    if AsksCharset then
+      Row := Row + MySqlText(if IsText then 'utf8mb4' else 'binary');
     if HasKey then
       Row := Row + (if IsNumber then MySqlNumber(Keys[I][0]) else MySqlBytes(Keys[I]));
     AAnswer.Rows := AAnswer.Rows + [Row];
@@ -1586,7 +1604,7 @@ begin
   if not ASql.Contains('WHERE') then
   begin
     var Placed := ASql.Contains('_rowid_');
-    Result := [$81, if Placed then 2 else 1, 0] + Column('photo', 100);
+    Result := [$81, if Placed then 2 else 1, 0] + Column(if ASql.Contains('photo z') then 'z' else 'photo', 100);
     if Placed then
       Result := Result + Column('_rowid_', 8);
     for var I := 0 to 1 do
@@ -1618,13 +1636,19 @@ begin
   if AsksPart then
   begin
     { SELECT SUBSTRING([photo], 1, 100), .. }
-    Result := Result + Column('', 100);
+    var IsText := ASql.Contains('[words]');
+    { an nvarchar(50), with its collation }
+    if IsText then
+      Result := Result + [0, 0, 0, 0, 1, 0, $E7, 100, 0, 9, 4, 208, 0, 52, 0]
+    else
+      Result := Result + Column('', 100);
     var Numbers := ASql.Substring(0, ASql.IndexOf(')')).Split([', ']);
     if IsNull then
       Row := Row + [$FF, $FF]
     else
     if HasRow then
-      Row := Row + Value(if IsCut then nil else Copy(Photos[Found], Numbers[1].ToInteger - 1, Numbers[2].ToInteger));
+      Row := Row + Value(if IsText then TEncoding.Unicode.GetBytes('ab') else if IsCut or (Numbers[1].ToInt64 > 100) then nil else
+        Copy(Photos[Found], Numbers[1].ToInteger - 1, Numbers[2].ToInteger));
   end;
   if AsksSize then
   begin

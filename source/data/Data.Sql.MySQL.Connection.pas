@@ -727,6 +727,7 @@ begin
 
       if LRowIdColIdx < 0 then
         LSourceTable := '';
+      var Sources := SourceColumns(ASQL, LCols, LRowIdColIdx, ncKept);
 
       { 행 데이터 페치 }
       while True do
@@ -766,8 +767,8 @@ begin
                 LBlob.Col := I;
                 LBlob.Size := LBlobSize;
                 LBlob.SourceTable := LSourceTable;
-                LBlob.SourceColumn := LCols[I].Name;
-                if (LRowIdColIdx >= 0) and (LSourceTable <> '') then
+                LBlob.SourceColumn := Sources[I];
+                if (LSourceTable <> '') and (Sources[I] <> '') then
                 begin
                   { The text ends at a NUL, which would be the key of another row, and one that is not the bytes of the value
                     finds none. Without a key the bytes are kept. }
@@ -1256,9 +1257,10 @@ begin
     Exit;
 
   var LRequested := if ASize < 0 then Int64(MaxInt) else ASize;
-  var LResult := autofree ReadOfRow(ATable, Format('SUBSTRING(`%0:s`, %1:d, %2:d), LENGTH(`%0:s`)', [AColumn.Replace('`', '``'),
+  var LResult := autofree ReadOfRow(ATable, Format('SUBSTRING(`%0:s`, %1:d, %2:d), LENGTH(`%0:s`), CHARSET(SUBSTRING(`%0:s`, 1, 1))', [AColumn.Replace('`', '``'),
     AOffset + 1, LRequested]), ARowKey, True);
-  Result := TConnectionCommon.PartOfBlob(LResult, ARowKey, '', AOffset, ASize);
+  { 글의 조각도 바이트로 담기므로 문자 집합으로 가른다 }
+  Result := TConnectionCommon.PartOfBlob(LResult, AColumn, ARowKey, '', AOffset, ASize, SameText(LResult.Rows[0][2], 'binary'));
 end;
 
 function TMySQLConnection.GetBlobSize(const ATable, AColumn, ARowKey: string): Int64;

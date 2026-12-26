@@ -8,6 +8,15 @@ unit Data.Sql.BlobLazy;
 
 interface
 
+{$REGION 'uses'}
+uses
+  Data.Sql.QueryResult;
+{$ENDREGION}
+
+type
+  /// <summary>따옴표 없이 쓴 이름을 서버가 어떤 글자로 기억하는지.</summary>
+  TNameCase = (ncKept, ncLower, ncUpper);
+
 const
   /// <summary>
   ///   BLOB 즉시 캐싱 임계값. 초과 시 Connection.ReadBlobChunk 로 Lazy 조회.
@@ -58,6 +67,14 @@ function IsSingleTableSelect(const ASQL: string; out ATableName: string): Boolea
 ///   결과 컬럼 별칭 (보통 ROWID_HIDDEN_COL)
 /// </param>
 function InjectColumnAfterSelect(const ASQL, AColumnExpr, AAlias: string): string;
+
+/// <summary>결과의 열마다 표의 어느 열인지. 별칭을 붙인 열은 표의 이름을, 식은 빈 문자열을 줍니다.</summary>
+/// <param name="ASQL">식별 열을 덧붙이기 전의 문장. <see cref="IsSingleTableSelect"/> 가 True 여야 합니다.</param>
+/// <param name="AColumns">결과의 열. 덧붙인 식별 열을 포함합니다.</param>
+/// <param name="AHidden">덧붙인 식별 열의 자리. 마지막 열이 아니면(없으면) 모두 빈 문자열입니다.</param>
+/// <param name="ACase">별칭을 붙인 열의 이름을 따옴표 없이 썼을 때 이 서버에서의 글자.</param>
+/// <remarks>주의: 빈 문자열인 열은 나중에 다시 읽을 수 없다. 행의 키를 주지 말고 바이트를 결과에 담는다.</remarks>
+function SourceColumns(const ASQL: string; const AColumns: TArray<TResultColumn>; AHidden: Integer; ACase: TNameCase): TArray<string>;
 
 implementation
 
@@ -371,12 +388,14 @@ begin
   end;
 end;
 
-function ReadSingleTable(const ASQL: string; out ATableName: string; out AListEnd: Integer): Boolean;
+{ AList is where the reader stands at the first token of the list }
+function ReadSingleTable(const ASQL: string; out ATableName: string; out AList: TSqlReader; out AListEnd: Integer): Boolean;
 begin
   Result := False;
   ATableName := '';
   AListEnd := 0;
   var Reader := TSqlReader.Create(ASQL);
+  AList := Reader;
   if not Reader.IsWord(['SELECT']) then
     Exit;
   Reader.Next;
@@ -394,6 +413,7 @@ begin
         Reader.Next;
     end;
   end;
+  AList := Reader;
   if not ReadList(Reader, AListEnd) then
     Exit;
 
@@ -444,8 +464,9 @@ end;
 
 function IsSingleTableSelect(const ASQL: string; out ATableName: string): Boolean;
 begin
+  var List: TSqlReader;
   var ListEnd: Integer;
-  Result := ReadSingleTable(ASQL, ATableName, ListEnd);
+  Result := ReadSingleTable(ASQL, ATableName, List, ListEnd);
 end;
 
 function InjectColumnAfterSelect(const ASQL, AColumnExpr, AAlias: string): string;
@@ -453,10 +474,135 @@ begin
   // 주의: 선택 목록의 <b>끝</b>에 붙인다 — 앞에 붙이면 ORDER BY 2 같은 위치 참조가 한 칸씩 밀려 오류 없이 엉뚱하게
   //   정렬되었다. 받는 쪽은 열을 이름(ROWID_HIDDEN_COL)으로 찾으므로 자리는 상관없다. 뒤의 빈칸은 「*from」 때문이다.
   var TableName: string;
+  var List: TSqlReader;
   var ListEnd: Integer;
-  if not ReadSingleTable(ASQL, TableName, ListEnd) then
+  if not ReadSingleTable(ASQL, TableName, List, ListEnd) then
     Exit(ASQL);
   Result := Copy(ASQL, 1, ListEnd) + ', ' + AColumnExpr + ' AS ' + AAlias + ' ' + Copy(ASQL, ListEnd + 1, MaxInt);
+end;
+
+type
+  { siOther: an expression. siColumn: a column under its own name, which the result tells. }
+  TSelectItemKind = (siOther, siColumn, siRenamed, siAll);
+
+{ one item of the list after SELECT; the reader stands at the comma behind it, or behind the list }
+function ReadItem(const ASQL: string; var AReader: TSqlReader; AListEnd: Integer; ACase: TNameCase; out AName: string): TSelectItemKind;
+
+  function AtEnd: Boolean;
+  begin
+    Result := (AReader.Kind = tkFinish) or (AReader.Last > AListEnd) or AReader.IsMark(',');
+  end;
+
+  function ReadKind: TSelectItemKind;
+  begin
+    Result := siOther;
+    if AReader.IsMark('*') then
+    begin
+      AReader.Next;
+      Exit(if AtEnd then siAll else siOther);
+    end;
+
+    { words that take the next one for their operand, not for a name }
+    if IsOperator(AReader) or AReader.IsWord(['BINARY', 'CONNECT_BY_ROOT']) then
+      Exit;
+    while True do
+    begin
+      case AReader.Kind of
+        tkName: AName := AReader.Token;
+        tkWord:
+          begin
+            AName := Copy(ASQL, AReader.Last - Length(AReader.Token) + 1, Length(AReader.Token));
+            case ACase of
+              ncLower: AName := AName.ToLowerInvariant;
+              ncUpper: AName := AName.ToUpperInvariant;
+            end;
+          end;
+      else
+        Exit;
+      end;
+      AReader.Next;
+      if AtEnd then
+        Exit(siColumn);
+      if not AReader.IsMark('.') then
+        Break;
+      AReader.Next;
+      if AReader.IsMark('*') then
+      begin
+        AReader.Next;
+        Exit(if AtEnd then siAll else siOther);
+      end;
+    end;
+
+    if AReader.IsWord(['AS']) then
+    begin
+      AReader.Next;
+      if AtEnd or not (AReader.Kind in [tkWord, tkName, tkValue]) then
+        Exit;
+    end
+    else
+    { a text without AS may belong to the word before it: x'0102', _binary'..' }
+    if not (AReader.Kind in [tkWord, tkName]) or IsOperator(AReader) then
+      Exit;
+    AReader.Next;
+    if AtEnd then
+      Result := siRenamed;
+  end;
+
+begin
+  AName := '';
+  Result := ReadKind;
+  while not AtEnd do
+    AReader.Next;
+end;
+
+function SourceColumns(const ASQL: string; const AColumns: TArray<TResultColumn>; AHidden: Integer; ACase: TNameCase): TArray<string>;
+begin
+  SetLength(Result, Length(AColumns));
+  for var I := 0 to High(Result) do
+    Result[I] := '';
+  var TableName: string;
+  var Reader: TSqlReader;
+  var ListEnd: Integer;
+  if (AHidden < 0) or (AHidden <> High(AColumns)) or not ReadSingleTable(ASQL, TableName, Reader, ListEnd) then
+    Exit;
+
+  var Kinds: TArray<TSelectItemKind> := nil;
+  var Names: TArray<string> := nil;
+  var AllAt := -1;
+  while (Reader.Kind <> tkFinish) and (Reader.Last <= ListEnd) do
+  begin
+    var Name: string;
+    var Kind := ReadItem(ASQL, Reader, ListEnd, ACase, Name);
+    if Kind = siAll then
+    begin
+      { how many columns are of the first one cannot be told }
+      if AllAt >= 0 then
+        Exit;
+      AllAt := Length(Kinds);
+    end;
+    Kinds := Kinds + [Kind];
+    Names := Names + [Name];
+    if Reader.IsMark(',') and (Reader.Last <= ListEnd) then
+      Reader.Next;
+  end;
+
+  { the columns of the asterisk are as many as the other items leave }
+  var AllCount := AHidden - Length(Kinds) + 1;
+  if (AllAt < 0) and (AllCount <> 1) or (AllCount < 0) then
+    Exit;
+  var Position := 0;
+  for var I := 0 to High(Kinds) do
+  begin
+    var Count := if Kinds[I] = siAll then AllCount else 1;
+    for var J := 1 to Count do
+    begin
+      case Kinds[I] of
+        siAll, siColumn: Result[Position] := AColumns[Position].Name;
+        siRenamed: Result[Position] := Names[I];
+      end;
+      Inc(Position);
+    end;
+  end;
 end;
 
 end.

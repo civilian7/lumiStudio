@@ -171,6 +171,8 @@ begin
         LSourceTable := '';  { rowid 컬럼 없으면 Lazy 불가 }
       end;
 
+      var Sources := SourceColumns(ASQL, LCols, LRowIdColIdx, ncKept);
+
       { 행 데이터 페치 }
       while True do
       begin
@@ -212,10 +214,10 @@ begin
                 if HasOwnRowId(ADB, LSourceTable) then
                   LSourceTable := '';
               end;
-              if (LRowIdColIdx >= 0) and (LSourceTable <> '') and (LumiSqlite_ColumnType(LStmt, LRowIdColIdx) = LumiSqlite_INTEGER) then
+              if (LSourceTable <> '') and (Sources[I] <> '') and (LumiSqlite_ColumnType(LStmt, LRowIdColIdx) = LumiSqlite_INTEGER) then
                 LBlob.RowKey := IntToStr(LumiSqlite_ColumnInt64(LStmt, LRowIdColIdx));
               LBlob.SourceTable := LSourceTable;
-              LBlob.SourceColumn := LCols[I].Name;
+              LBlob.SourceColumn := Sources[I];
 
               if KeepsBlobBytes(LBlobSize, LBlob.RowKey) then
               begin
@@ -371,6 +373,8 @@ begin
         LSourceTable := '';
       end;
 
+      var Sources := SourceColumns(ASQL, LCols, LRowIdColIdx, ncKept);
+
       { 행 데이터 }
       while True do
       begin
@@ -414,10 +418,10 @@ begin
                 if HasOwnRowId(ADB, LSourceTable) then
                   LSourceTable := '';
               end;
-              if (LRowIdColIdx >= 0) and (LSourceTable <> '') and (LumiSqlite_ColumnType(LStmt, LRowIdColIdx) = LumiSqlite_INTEGER) then
+              if (LSourceTable <> '') and (Sources[I] <> '') and (LumiSqlite_ColumnType(LStmt, LRowIdColIdx) = LumiSqlite_INTEGER) then
                 LBlob.RowKey := IntToStr(LumiSqlite_ColumnInt64(LStmt, LRowIdColIdx));
               LBlob.SourceTable := LSourceTable;
-              LBlob.SourceColumn := LCols[I].Name;
+              LBlob.SourceColumn := Sources[I];
 
               if KeepsBlobBytes(LBlobSize, LBlob.RowKey) then
               begin

@@ -25,7 +25,6 @@ resourcestring
   SOracleCommitFailedNoConnection = 'Oracle 커밋 실패: 연결이 없습니다.';
   SOracleRollbackFailedNoConnection = 'Oracle 롤백 실패: 연결이 없습니다.';
   SOracleBlobTooLarge = 'BLOB 이 한 번에 읽는 한도(%d MB)를 넘습니다. ReadBlobChunk 의 AOffset 과 ASize 로 나누어 읽어 주세요';
-  SOracleNotBlob = 'BLOB 열이 아닙니다: %s. 글은 보통 조회로 읽어 주세요';
 
 type
   { which BLOBs a result keeps the bytes of: all, all but the large ones whose row can be found again, all but the large }
@@ -768,7 +767,8 @@ begin
       Result.IsSelect := LColCount > 0;
 
       { _rowid_ 인덱스 추적 }
-      for var I := 0 to LColCount - 1 do
+      { the last one: it stands behind the columns of the statement, which may have one of this name }
+      for var I := LColCount - 1 downto 0 do
         if SameText(LCols[I].Name, ROWID_HIDDEN_COL) then
         begin
           LRowIdColIdx := I;
@@ -777,6 +777,7 @@ begin
 
       if LRowIdColIdx < 0 then
         LSourceTable := '';
+      var Sources := SourceColumns(ASQL, LCols, LRowIdColIdx, ncUpper);
 
       { 행 데이터 페치 }
       while True do
@@ -802,7 +803,7 @@ begin
             if (LColType = LumiOracle_BLOB) then
             begin
               var LRowKey := '';
-              if (LRowIdColIdx >= 0) and (LSourceTable <> '') then
+              if (LSourceTable <> '') and (Sources[I] <> '') then
               begin
                 LText := LumiOracle_ColumnText(LStmt, LRowIdColIdx);
                 { an index-organized table has another kind ("*BAFA...") that is not looked up again: without a key the
@@ -814,7 +815,7 @@ begin
               { 내부 SELECT(ReadBlobChunk/GetBlobSize) 는 크기와 무관하게 항상 전체 바이트를 채운다: ROWID 메타가
                 없어 나중에 다시 읽을 수 없다. }
               var LKeep := if FInternalQueryDepth > 0 then bkAll else bkUnlessFoundAgain;
-              if not ReadBlobCell(LStmt, Result, I, LSourceTable, LCols[I].Name, LRowKey, LKeep, LRow[I]) then
+              if not ReadBlobCell(LStmt, Result, I, LSourceTable, Sources[I], LRowKey, LKeep, LRow[I]) then
                 Exit;
             end
             else
@@ -1408,14 +1409,13 @@ begin
 
   try
     TConnectionCommon.CheckBlobRow(Answer, ARowKey, Sql);
+    if not MatchStr(Answer.Columns[0].DeclType, ['BLOB', 'RAW']) then
+      TConnectionCommon.NotBlobColumn(AColumn);
     if Answer.BlobList.Count > 0 then
     begin
       Result := Answer.BlobList[0].Data;
       TConnectionCommon.CheckBlobPart(Length(Result), Answer.BlobList[0].Size, AOffset, ASize, ARowKey);
-    end
-    else
-    if Answer.Rows[0][0] <> NULL_MARKER then
-      raise EDatabaseError.Create(SRes(@SOracleNotBlob, [AColumn]));
+    end;
   finally
     Answer.Free;
   end;
@@ -1459,14 +1459,13 @@ end;
 {$ENDREGION}
 
 var
-  OracleConnectionTexts: array[0..4] of TResStringItem;
+  OracleConnectionTexts: array[0..3] of TResStringItem;
 
 initialization
   OracleConnectionTexts[0].Res := @SOracleTransactionStartFailedNoConnection; OracleConnectionTexts[0].Name := 'SOracleTransactionStartFailedNoConnection';
   OracleConnectionTexts[1].Res := @SOracleCommitFailedNoConnection; OracleConnectionTexts[1].Name := 'SOracleCommitFailedNoConnection';
   OracleConnectionTexts[2].Res := @SOracleRollbackFailedNoConnection; OracleConnectionTexts[2].Name := 'SOracleRollbackFailedNoConnection';
-  OracleConnectionTexts[3].Res := @SOracleNotBlob; OracleConnectionTexts[3].Name := 'SOracleNotBlob';
-  OracleConnectionTexts[4].Res := @SOracleBlobTooLarge; OracleConnectionTexts[4].Name := 'SOracleBlobTooLarge';
+  OracleConnectionTexts[3].Res := @SOracleBlobTooLarge; OracleConnectionTexts[3].Name := 'SOracleBlobTooLarge';
   RegisterLangStrings('Data.Sql.Oracle.Connection', OracleConnectionTexts);
 
 finalization

@@ -14,7 +14,7 @@ unit StandInOci;
     select stuck N       the server takes 5 seconds for a row
     select endless       rows without an end, 1 ms each
     select dbms_lob.getlength or .substr, and      by the first letters of the rowid: GOOD has 40,000 bytes, HALF gives half
-    select "column"                                of them only, NONE is null, HUGE has 300 MB, BADR is no rowid for the
+    select "column" (a text when it is "WORDS")    of them only, NONE is null, HUGE has 300 MB, BADR is no rowid for the
                                                    server, others are gone. Byte N, from 0, is N mod 251. DBMS_LOB.SUBSTR
                                                    gives no more than 2,000 bytes in a statement
     select ... all_tab_cols                        101 columns: COL1, COL2..; COL3 and COL50 have a default
@@ -261,7 +261,7 @@ begin
     var Row := AStatement.Text.Substring(AStatement.Text.LastIndexOf(' = ') + 4, 4);
     var IsSize := Words[1].StartsWith('dbms_lob.getlength');
     var IsWhole := Words[1].StartsWith('"');
-    AStatement.Types := [if IsSize then NumberType else if IsWhole then BlobType else BytesType];
+    AStatement.Types := [if IsSize then NumberType else if Words[1] = '"words"' then TextType else if IsWhole then BlobType else BytesType];
     AStatement.RowCount := if MatchStr(Row, ['GOOD', 'HALF', 'NONE', 'HUGE']) then 1 else 0;
     AStatement.PartSize := if Row = 'NONE' then -1 else if Row = 'HUGE' then 300 * 1024 * 1024 else 40000;
     AStatement.PartGiven := if Row = 'HALF' then 20000 else AStatement.PartSize;

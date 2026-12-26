@@ -1120,7 +1120,7 @@ end;
   end. Then a key of which the server says that there are bytes, and gives none: no end of the BLOB, but an error. }
 procedure CheckBlobParts(ADatabase: TDatabase; const AName, ATable, AKey: string; AFirst, ASize: Integer; const ACutTable, ACutKey: string);
 begin
-  for var PartSize in [1, 2, ASize, ASize + 1, 100, 40000, 1000000, MaxInt, -1] do
+  for var PartSize in [1, 2, ASize, ASize + 1, 100, 40000, 1000000, 1073741824, MaxInt, -1] do
   begin
     var Told := '';
     var Offset := if PartSize in [-1, 100] then 1 else 0;
@@ -1148,10 +1148,13 @@ begin
     end;
     Check((Told = '') and (Offset = ASize), Format('%s: a BLOB in parts of %d', [AName, PartSize]), Told);
   end;
-  for var PartSize in [100, -1, MaxInt] do
+  for var PartSize in [100, -1, MaxInt, 1073741824, 0] do
   begin
     var Told := '';
     try
+      for var Offset in [Int64(1600000), 1073741823, 2147483646, 2147483647, 3000000000] do
+        if ADatabase.Connection.ReadBlobChunk(ATable, 'photo', AKey, Offset, PartSize) <> nil then
+          Told := 'bytes at ' + IntToStr(Offset);
       if ADatabase.Connection.ReadBlobChunk(ATable, 'photo', AKey, ASize + 7, PartSize) <> nil then
         Told := 'bytes';
       if ADatabase.Connection.ReadBlobChunk(ATable, 'photo', AKey, ASize, PartSize) <> nil then
@@ -1174,6 +1177,24 @@ begin
     end;
     Check(Told = '', Format('%s: an empty part of %d before the end is an error', [AName, PartSize]), Told);
   end;
+
+  for var PartSize in [2, 100, 1000000, -1] do
+  begin
+    var Told := '';
+    try
+      Told := IntToStr(Length(ADatabase.Connection.ReadBlobChunk(ATable, 'words', AKey, 0, PartSize)));
+    except
+      on E: EDatabaseError do
+        Told := E.Message;
+    end;
+    Check(Told.Contains('BLOB 열이') and Told.Contains('words'), Format('%s: a text is no BLOB, %d', [AName, PartSize]), Told);
+  end;
+
+  { the column of the table, not its name in the result }
+  var Rows := autofree ADatabase.Connection.QueryResult('select photo z from ' + ATable);
+  Check(Rows.Success and (Rows.Columns[0].Name = 'z') and (Rows.BlobList.Count > 0) and (Rows.BlobList[0].RowKey <> '') and
+    (Rows.BlobList[0].SourceColumn = 'photo'), AName + ': the column of a BLOB with another name',
+    if Rows.BlobList.Count > 0 then Rows.BlobList[0].SourceColumn else Rows.ErrorMessage);
 end;
 
 procedure CheckPostgresTables(AServer: TTransactionServer; ADatabase: TDatabase);
@@ -1419,7 +1440,7 @@ begin
     Check(Rows.Success and not AServer.Seen.Contains('information_schema') and not AServer.Seen.Contains('_rowid_'),
       'MySQL: the key is not asked for by ' + Statement, AServer.Seen);
   end;
-  for var Statement in ['select * from pictures_varchar', 'select k, `PHOTO` from pictures_varchar', 'select p.* from pictures_varchar p'] do
+  for var Statement in ['select * from pictures_varchar', 'select `PHOTO` from pictures_varchar', 'select p.* from pictures_varchar p'] do
   begin
     AServer.Forget;
     var Rows := autofree ADatabase.Connection.QueryResult(Statement);

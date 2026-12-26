@@ -447,7 +447,12 @@ row has left its place, the same key may be that of another row.
 A part is empty only after the end of the BLOB, or when the BLOB is NULL. Each part is compared
 with the size the server tells in the same statement, and one that is shorter than it must be raises.
 A call with `ASize` -1 reads at most 256 MB from Oracle, and raises for more: read it in parts.
-With Oracle a column that is no BLOB (a CLOB) raises: its text comes with an ordinary query.
+A column of texts (`text`, `longtext`, `nvarchar(max)`, `CLOB`) raises with every server, NULL or not:
+its text comes with an ordinary query. SQLite is different, because there the value has the type and
+not the column: a text is read as the bytes it is stored in, and only a number raises.
+The column of a BLOB that has another name in the result (`select photo as p`) is in
+`TSqlBlobData.SourceColumn` under its name in the table. A BLOB that an expression makes has no
+row key, and its bytes come with the result, however many they are.
 
 The lists of the provider (`GetTables`, `GetColumns`, `GetIndexes`, `GetForeignKeys`,
 `GetTriggers`, `GetTableDetail`, `GetProcedures`, `GetFunctions`, `GetSequences`) raise

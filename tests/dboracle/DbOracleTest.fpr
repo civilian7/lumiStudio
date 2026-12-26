@@ -272,6 +272,17 @@ begin
   Check(Told = '1000 1 2000 39900', 'parts from other places', Told);
   Told := Part('GOOD', 40000, 10) + ' ' + Part('GOOD', 50000, -1) + ' ' + Part('GOOD', 7, 0) + ' ' + Part('NONE', 0, 10);
   Check(Told = '0 0 0 0', 'after the end there is nothing', Told);
+  for var Row in ['GOOD', 'NONE'] do
+  begin
+    Told := '';
+    try
+      Database.Connection.ReadBlobChunk('PICTURES', 'WORDS', Row + 'AAAAAAAAAAAAAA', 0, 100);
+    except
+      on E: EDatabaseError do
+        Told := E.Message;
+    end;
+    Check(Told.Contains('BLOB 열이') and Told.Contains('WORDS'), 'a text is no BLOB, in the row ' + Row, Told);
+  end;
   TakeTrips;
   Told := Part('HUGE', 5000000, 6400000);
   var Trips := TakeTrips;
