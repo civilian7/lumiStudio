@@ -42,12 +42,17 @@ type
     class function Table(const AProvider: IDatabaseProvider; const AName: string): string; static;
     /// <summary>표에 그 이름이 있는지 사전에서 봅니다. 없으면 빈 글자.</summary>
     class function FindTable(const AProvider: IDatabaseProvider; const AName: string): string; static;
+    /// <summary>프로그램이 스스로 지은 이름의 표를 찾습니다. 같은 이름이 있으면 그것이고, 없으면 대소문자만 다른 하나입니다.</summary>
+    /// <returns>찾은 이름. 없거나, 대소문자만 다른 것이 여럿이면 빈 글자.</returns>
+    class function FindOwnTable(const AProvider: IDatabaseProvider; const AName: string): string; static;
     /// <summary>사전에 있는 그 표의 열 이름 모두.</summary>
     /// <param name="ATable"><see cref="Table"/> 이 돌려준 표 이름.</param>
     class function KnownColumns(const AProvider: IDatabaseProvider; const ATable: string): TArray<string>; static;
     /// <summary>열들의 실제 이름, 받은 순서대로.</summary>
     /// <param name="ATable"><see cref="Table"/> 이 돌려준 표 이름.</param>
     class function Columns(const AProvider: IDatabaseProvider; const ATable: string; const ANames: TArray<string>): TArray<string>; static;
+    /// <summary>열들의 실제 이름을 <see cref="KnownColumns"/> 가 돌려준 것에서 고릅니다. 사전을 다시 묻지 않습니다.</summary>
+    class function ColumnsAmong(const AProvider: IDatabaseProvider; const AKnown, ANames: TArray<string>): TArray<string>; static;
   end;
 
 implementation
@@ -144,7 +149,7 @@ class function TActualNames.HasOtherCases(const AName: string): Boolean;
 begin
   Result := False;
   for var Letter in AName do
-    Result := Result or ((Letter > #127) and (UpperCase(Letter) <> LowerCase(Letter)));
+    Result := Result or ((Letter > #127) and (AnsiUpperCase(Letter) <> AnsiLowerCase(Letter)));
 end;
 
 class function TActualNames.TablesLike(const AProvider: IDatabaseProvider; const AName: string): TArray<string>;
@@ -198,6 +203,24 @@ begin
   Result := Pick(AName, TablesLike(AProvider, AName));
 end;
 
+class function TActualNames.FindOwnTable(const AProvider: IDatabaseProvider; const AName: string): string;
+begin
+  Result := '';
+  var Wanted := AnsiLowerCase(AName);
+  var Several := False;
+  for var Known in TablesLike(AProvider, AName) do
+  begin
+    if Known = AName then
+      Exit(Known);
+    if AnsiLowerCase(Known) <> Wanted then
+      Continue;
+    Several := Several or ((Result <> '') and (Result <> Known));
+    Result := Known;
+  end;
+  if Several then
+    Result := '';
+end;
+
 class function TActualNames.Table(const AProvider: IDatabaseProvider; const AName: string): string;
 begin
   if Quoted(AName, Result) then
@@ -210,11 +233,16 @@ end;
 class function TActualNames.Columns(const AProvider: IDatabaseProvider; const ATable: string;
   const ANames: TArray<string>): TArray<string>;
 begin
-  var Known := KnownColumns(AProvider, ATable);
+  Result := ColumnsAmong(AProvider, KnownColumns(AProvider, ATable), ANames);
+end;
+
+class function TActualNames.ColumnsAmong(const AProvider: IDatabaseProvider; const AKnown, ANames: TArray<string>): TArray<string>;
+begin
+  Result := nil;
   SetLength(Result, Length(ANames));
   for var I := 0 to High(ANames) do
   begin
-    Result[I] := Pick(ANames[I], Known);
+    Result[I] := Pick(ANames[I], AKnown);
     if Result[I] = '' then
       Result[I] := Folded(AProvider, ANames[I]);
   end;

@@ -384,9 +384,10 @@ begin
     var Outcome := ImportRows(ADatabase, ['a', 'broken', 'b', 'c'], elpAppend, Streaming);
     Check(Outcome.Success and (Outcome.RowsInserted = 3) and (Outcome.RowsRejected = 1) and (SavedNames = 'abc'),
       Name + ': only the refused row is left out', Told(Outcome));
-    { three questions for the real names, a statement for the preparation, one each for BEGIN, COMMIT and the rows, one more for the row undone }
+    { three questions for the real names and one whether the table is there, which the dictionary does not list
+      (asked twice: this server has no ctid), a statement for the preparation, one each for BEGIN, COMMIT and the rows, one more for the row undone }
     if AName = 'PostgreSQL' then
-      Check(AServer.Trips = 11, Name + ': a savepoint costs no round trip of its own', IntToStr(AServer.Trips));
+      Check(AServer.Trips = 13, Name + ': a savepoint costs no round trip of its own', IntToStr(AServer.Trips));
 
     AServer.Forget;
     Outcome := ImportRows(ADatabase, ['broken', 'broken'], elpReplace, Streaming);
@@ -594,6 +595,50 @@ begin
     AServer.Tables := ['É_Tab'];
     Check(TActualNames.FindTable(Database.Lease.Provider, 'é_tab') = 'É_Tab', 'names: É_Tab is found by é_tab');
     Check(TActualNames.FindTable(Database.Lease.Provider, 'e_tab') = '', 'names: É_Tab is not e_tab');
+    AServer.Tables := ['É_Tab', 'é_tab'];
+    for var Written in ['é_tab', 'É_TAB'] do
+    begin
+      var Told := '';
+      try
+        Told := TActualNames.FindTable(Database.Lease.Provider, Written);
+      except
+        on E: Exception do
+          Told := 'refused: ' + E.Message;
+      end;
+      Check(Told.StartsWith('refused') and Told.Contains('É_Tab, é_tab'), 'names: É_Tab and é_tab, and neither is taken by ' + Written, Told);
+    end;
+
+    { the table for the refused rows has the name of the table as it is; one that is there is used whatever its case }
+    AServer.Tables := ['GOODS'];
+    AServer.Forget;
+    ImportRows(Database, ['a'], elpAppend, False);
+    Check(AServer.Seen.Contains('CREATE TABLE IF NOT EXISTS "_quarantine_GOODS"'), 'names, refused rows: a table of the actual name',
+      AServer.Seen);
+    AServer.Tables := ['GOODS', '_Quarantine_goods', '_quarantine_GOODS'];
+    AServer.Forget;
+    var Kept := ImportRows(Database, ['a'], elpAppend, False);
+    Check(Kept.Success and not AServer.Seen.Contains('CREATE TABLE'), 'names, refused rows: of two tables its own', Kept.ErrorMessage);
+
+    { a table that is not there: nothing is made }
+    AServer.Tables := ['other'];
+    AServer.Columns := nil;
+    AServer.Missing := 'goods';
+    for var Streaming in [False, True] do
+      for var Policy in [elpAppend, elpReplace] do
+      begin
+        AServer.Forget;
+        var Outcome := ImportRows(Database, ['a', 'b'], Policy, Streaming);
+        Check(not Outcome.Success and Outcome.ErrorMessage.Contains('does not exist') and not AServer.Seen.Contains('CREATE') and
+          not AServer.Seen.Contains('_quarantine_'), 'names, an Excel link: no table, and none is made for its rows',
+          Outcome.ErrorMessage + ' / ' + AServer.Seen);
+      end;
+    { one the dictionary does not list, a temporary one, is read to see that it is there }
+    AServer.Missing := '';
+    AServer.Forget;
+    ImportRows(Database, ['a'], elpAppend, False);
+    Check(AServer.Seen.Contains('SELECT 1 FROM "goods" WHERE 1 = 0') and AServer.Seen.Contains('"_quarantine_goods"'),
+      'names, an Excel link: a table the dictionary does not list', AServer.Seen);
+    AServer.Columns := ['ID', 'NAME'];
 
     { two tables with the name: another connection made the second since the last import }
     AServer.Tables := ['GOODS', 'Goods'];
@@ -608,6 +653,7 @@ begin
     Database.Free;
     AServer.Tables := nil;
     AServer.Columns := nil;
+    AServer.Missing := '';
   end;
 end;
 
