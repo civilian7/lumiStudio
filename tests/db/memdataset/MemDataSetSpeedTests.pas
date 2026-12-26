@@ -32,6 +32,7 @@ type
     procedure Edit_TheKeyOfAllRows;
     procedure Delete_AllRows;
     procedure Bookmark_AllRows;
+    procedure FindKey_AllRows;
   end;
 
 implementation
@@ -209,6 +210,17 @@ begin
         ATable.GotoBookmark(Mark);
         ATable.Next;
       end;
+    end);
+end;
+
+procedure TMemSpeedTests.FindKey_AllRows;
+begin
+  CheckGrowth('find by key',
+    procedure(ATable: TMemoryDataSet)
+    begin
+      ATable.IndexFieldNames := 'Name DESC';
+      for var I := 1 to ATable.RecordCount do
+        Chk.IsTrue(ATable.FindKey(['row ' + IntToStr(I)]));
     end);
 end;
 

@@ -129,6 +129,9 @@ resourcestring
   SLoadFromDataSetAppendSchemaMustMatch = 'LoadFromDataSet: loAppend 시 스키마가 이미 일치해야 합니다';
   SLoadFromDataSetInsertedNeedsLog = 'LoadFromDataSet: loAsInserted 는 loAppend 와 함께, LogChanges 가 켜져 있을 때만 쓸 수 있습니다';
   SLoadOverUnsentChanges = '서버에 보내지 않은 변경이 %d건 있습니다. ApplyUpdates 로 보내거나 CancelUpdates 로 버린 뒤에 읽으십시오';
+  SKeyNeedsAnIndex = '키로 찾으려면 IndexFieldNames 나 IndexName 을 먼저 정하십시오';
+  SKeyFieldNotInIndex = '필드 "%s"은(는) 지금 인덱스에 없어 찾을 값을 넣을 수 없습니다';
+  SKeyValueCount = '찾을 값은 1개에서 %d개까지입니다(받은 수: %d)';
   SSchemaEmpty = 'Schema 가 비어 있습니다';
 
 type
@@ -578,6 +581,12 @@ type
     FCursorOpen: Boolean;
     FCanModify: Boolean;
     FEditRow: TMemoryRow;                          // dsEdit/dsInsert 중 활성 편집 버퍼
+    FKeyRow: TMemoryRow;                       // SetKey 로 받는 찾을 값(스키마 순서)
+    FKeyGiven: TArray<Boolean>;                // 그 가운데 실제로 준 것
+    FKeyBefore: TMemoryRow;                    // Cancel 로 되돌릴 값
+    FKeyGivenBefore: TArray<Boolean>;
+    FKeyFieldCount: Integer;
+    FKeyExclusive: Boolean;
     FEditActive: Boolean;                      // FEditRow 가 활성인가
     FIndexFieldNames: string;
     FSortKeys: TArray<TDataSetSortKey>;
@@ -688,6 +697,17 @@ type
     procedure ApplySort;
     procedure SortRows(ARows: TList<Integer>);
     procedure WriteSnapshot(AStream: TStream; AIncludeDelta: Boolean; ARows: TSaveRows);
+    // 키로 찾기
+    procedure ScrollToVisible(AVisibleIdx: Integer);
+    procedure StartKey(AClear: Boolean);
+    procedure ClearKey;
+    procedure CheckKeyIndex;
+    procedure StoreKeyValue(AFieldIdx: Integer; const AValue: Variant);
+    procedure TakeKey(const AValues: TArray<Variant>);
+    function  CurrentKey: TArray<Variant>;
+    function  CompareRowToKey(ARawRowIdx: Integer; const AKey: TArray<Variant>): Integer;
+    // 정렬 차례에서 키와 같거나(AAfter 면 키보다) 뒤인 첫 행의 자리. 없으면 보기의 행 수
+    function  KeyPlace(const AKey: TArray<Variant>; AAfter: Boolean): Integer;
     // 저장할 raw 행 — 정렬이 걸려 있으면 그 차례로
     function  RowsToSave(ARows: TSaveRows): TArray<Integer>;
     // 서버에 보낼 변경이 남아 있으면 예외 — 통째로 바꾸는 읽기가 그것을 말없이 버리지 않게
@@ -802,6 +822,10 @@ type
     function  CanClearStore: Boolean;
     // 서버로 보낼 변경이 남아 있는지 — 메모리에만 있는 자료에서는 늘 False
     function  HasUnsentChanges: Boolean; virtual;
+    // 메모리 테이블의 EmptyTable·DeleteTable. 주의: 여기서 공개하지 않는다 — TQuery·TTable 에서 부르면 서버의
+    //   행이 지워지는 줄 알기 쉽다.
+    procedure InternalEmptyTable;
+    procedure InternalDeleteTable;
     function  AllocRecordBuffer: TRecordBuffer; override;
     procedure FreeRecordBuffer(var Buffer: TRecordBuffer); override;
     procedure InternalInitRecord(Buffer: TRecBuf); override;
@@ -1191,6 +1215,41 @@ type
     ///   적용 후 첫 행으로 이동한다.
     /// </summary>
     procedure CancelRange;
+
+    /// <summary>
+    ///   지금 인덱스(<see cref="IndexFieldNames"/> 또는 <see cref="IndexName"/>)의 차례로 키가 같은 첫 행을 찾아 간다.
+    ///   행 수가 늘어도 빠르다(이분 탐색).
+    /// </summary>
+    /// <param name="AKeyValues">인덱스 필드 순서의 값. 앞에서부터 일부만 주면 그 필드들만 견준다.</param>
+    /// <returns>찾았으면 True. 못 찾으면 제자리에 남는다.</returns>
+    /// <remarks>대소문자는 인덱스가 정한 대로 가린다. <c>Null</c> 은 값이 없는 행만 찾는다.</remarks>
+    /// <exception cref="EDatabaseError">인덱스가 없거나 값의 수가 인덱스 필드 수를 넘으면 발생.</exception>
+    /// <exception cref="EVariantError">필드 타입으로 읽을 수 없는 값이면 변환 예외가 난다.</exception>
+    function FindKey(const AKeyValues: array of const): Boolean;
+    /// <summary>키가 같은 행, 없으면 인덱스 차례에서 그 뒤에 오는 첫 행으로 간다. 그런 행도 없으면 마지막 행으로 간다.</summary>
+    procedure FindNearest(const AKeyValues: array of const);
+    /// <summary>찾을 값을 새로 적기 시작한다(<c>dsSetKey</c>). 인덱스 필드에 값을 넣고 <see cref="GotoKey"/> 나
+    ///   <see cref="GotoNearest"/> 를 부른다.</summary>
+    /// <remarks>
+    ///   인덱스에 없는 필드에 넣으면 예외가 난다. <see cref="KeyFieldCount"/> 를 정하지 않으면 값을 준 필드까지만
+    ///   견준다 — 델파이와 다르다(델파이는 주지 않은 필드를 NULL 로 찾는다).
+    /// </remarks>
+    procedure SetKey;
+    /// <summary>앞서 적은 찾을 값을 이어서 고친다(<c>dsSetKey</c>).</summary>
+    procedure EditKey;
+    /// <summary>적어 둔 값과 키가 같은 첫 행으로 간다.</summary>
+    /// <returns>찾았으면 True. 못 찾으면 제자리에 남는다.</returns>
+    function GotoKey: Boolean;
+    /// <summary>적어 둔 값과 키가 같은 행이나 그 뒤의 첫 행으로 간다. <see cref="KeyExclusive"/> 면 같은 행은 건너뛴다.</summary>
+    procedure GotoNearest;
+    /// <summary>적고 있던 찾을 값도 확정한다.</summary>
+    procedure Post; override;
+    /// <summary>적고 있던 찾을 값도 되돌린다.</summary>
+    procedure Cancel; override;
+    /// <summary>견줄 앞쪽 인덱스 필드의 수. 0 이면 값을 준 데까지. <see cref="SetKey"/> 가 0 으로 돌린다.</summary>
+    property KeyFieldCount: Integer read FKeyFieldCount write FKeyFieldCount;
+    /// <summary>True 면 <see cref="GotoNearest"/> 가 키와 같은 행을 건너뛴다. <see cref="SetKey"/> 가 False 로 돌린다.</summary>
+    property KeyExclusive: Boolean read FKeyExclusive write FKeyExclusive;
 
     /// <summary>
     ///   현재 스키마와 데이터를 SCMD2 v4 이진 포맷으로 스트림에 직렬화한다(variant 행 기반).
@@ -1775,6 +1834,7 @@ type
     ///   데이터는 펼치지 않는다(정의만).
     /// </summary>
     procedure InternalInitFieldDefs; override;
+    procedure InternalOpen; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -1819,6 +1879,14 @@ type
     /// </summary>
     /// <exception cref="EDatabaseError"><see cref="Schema"/> 컬렉션이 비어 있으면 발생.</exception>
     procedure CreateTable;
+    /// <summary>모든 행을 비운다 — 필터·범위·마스터 연결로 가려진 행도. 열린 채로 남고 필드·인덱스·정렬·필터는 그대로다.</summary>
+    /// <remarks>변경 기록도 비운다: 지운 행이 변경으로 남지 않고 되돌릴 수 없다. 되돌리거나 지운 것으로 기록하려면
+    ///   행마다 <c>Delete</c> 한다. 자동 증가 번호는 이어진다.</remarks>
+    procedure EmptyTable;
+    /// <summary>테이블을 없앤다 — 행과 필드 구성. 닫혀 있어야 한다.</summary>
+    /// <remarks><see cref="Schema"/> 와 인덱스 정의는 남아, 다시 열거나 <see cref="CreateTable"/> 을 부르면 빈 테이블이
+    ///   생긴다. 자동 증가 번호는 처음부터 다시 센다.</remarks>
+    procedure DeleteTable;
 
     /// <summary>
     ///   컬럼 1개를 삭제한다. 삭제된 컬럼을 참조하던 정렬(IndexFieldNames)은 리셋된다. Active
@@ -5339,6 +5407,16 @@ begin
     Exit(Null);
   end;
 
+  if State = dsSetKey then
+  begin
+    if (AFieldIdx >= 0) and (AFieldIdx < Length(FKeyRow)) then
+    begin
+      Exit(FKeyRow[AFieldIdx]);
+    end;
+
+    Exit(Null);
+  end;
+
   // 편집 중이면 FEditRow 우선
   if FEditActive and (State in [dsEdit, dsInsert]) then
   begin
@@ -5473,7 +5551,8 @@ begin
   //   GetActiveFieldValue 의 Variant 박싱(GetCellVariant)과 이 함수의 재해석(VarAsType/VarToStr)
   //   왕복을 없앤다. 편집 중(FEditRow)·필터 콜백 중(FFilterRowIdx)·calc 중은 원본이 이미 typed
   //   저장소가 아닌 Variant 버퍼를 참조하므로 대상이 아니다 — 기존 Variant 경로로 폴백한다.
-  if (FFilterRowIdx < 0) and not (FEditActive and (State in [dsEdit, dsInsert])) and (State <> dsCalcFields) then
+  if (FFilterRowIdx < 0) and not (FEditActive and (State in [dsEdit, dsInsert]))
+    and not (State in [dsCalcFields, dsSetKey]) then
   begin
     var LRawIdx := ActiveRawRow;
     if (LRawIdx >= 0) and (LRawIdx < FStore.RowCount) then
@@ -5914,6 +5993,11 @@ end;
 
 procedure TCustomMemoryDataSet.StoreEditValue(AField: TField; AFieldIdx: Integer; const AValue: Variant);
 begin
+  if State = dsSetKey then
+  begin
+    StoreKeyValue(AFieldIdx, AValue);
+  end;
+
   // 편집 중이면 FEditRow 갱신
   if FEditActive and (State in [dsEdit, dsInsert]) then
   begin
@@ -5926,7 +6010,7 @@ begin
     SetModified(True);
   end;
 
-  if State in [dsEdit, dsInsert, dsCalcFields] then
+  if State in [dsEdit, dsInsert, dsCalcFields, dsSetKey] then
     DataEvent(deFieldChange, NativeInt(AField));
 end;
 
@@ -5952,7 +6036,8 @@ begin
   end;
 
   // GetFieldData 의 핫패스와 같은 조건
-  if (FFilterRowIdx < 0) and not (FEditActive and (State in [dsEdit, dsInsert])) and (State <> dsCalcFields) then
+  if (FFilterRowIdx < 0) and not (FEditActive and (State in [dsEdit, dsInsert]))
+    and not (State in [dsCalcFields, dsSetKey]) then
   begin
     var LRawIdx := ActiveRawRow;
     if (LRawIdx >= 0) and (LRawIdx < FStore.RowCount) then
@@ -7018,7 +7103,25 @@ begin
       [Length(AValues), Length(FSchema)]));
   end;
 
+  var LPlace := FindVisible(ARawRowIdx);
   FStore.SetRow(ARawRowIdx, AValues);
+
+  // 정렬 키나 필터에 걸리는 값이 바뀌었으면 자리도 바뀐다. 서 있던 행에는 그대로 선다.
+  if Active and (LPlace >= 0) then
+  begin
+    var LCurrent := if (FCurrentRecord >= 0) and (FCurrentRecord < FVisible.Count) then FVisible[FCurrentRecord] else -1;
+    PlaceRow(ARawRowIdx, LPlace);
+    LPlace := FindVisible(LCurrent);
+    if LPlace >= 0 then
+    begin
+      FCurrentRecord := LPlace;
+    end
+    else
+    if FCurrentRecord >= FVisible.Count then
+    begin
+      FCurrentRecord := FVisible.Count - 1;
+    end;
+  end;
 
   if Active then
   begin
@@ -8678,6 +8781,12 @@ end;
 //   즉시 재적용한다. SetIndexFieldNames/SetIndexName 공용(둘 다 FSortKeys 확정 → 이 메서드 호출).
 procedure TCustomMemoryDataSet.ApplySortKeysChange(const ASortKeys: TArray<TDataSetSortKey>);
 begin
+  if State = dsSetKey then
+  begin
+    Cancel;
+  end;
+
+  FKeyRow := nil;   // 찾을 값은 인덱스에 딸린 것이다
   FSortKeys := ASortKeys;
   FRangeActive := False;
   FRangeStart := [];
@@ -9275,20 +9384,274 @@ begin
   end;
 end;
 
-function TCustomMemoryDataSet.Locate(const KeyFields: string;
-  const KeyValues: Variant; Options: TLocateOptions): Boolean;
+procedure TCustomMemoryDataSet.ScrollToVisible(AVisibleIdx: Integer);
+begin
+  CheckBrowseMode;
+  DoBeforeScroll;
+  FCurrentRecord := AVisibleIdx;
+  Resync([rmCenter]);
+  DoAfterScroll;
+end;
 
-  procedure ScrollToVisible(AVisibleIdx: Integer);
+procedure TCustomMemoryDataSet.StartKey(AClear: Boolean);
+begin
+  CheckBrowseMode;
+  CheckKeyIndex;
+  if AClear or (Length(FKeyRow) <> Length(FSchema)) then
   begin
-    CheckBrowseMode;
-    DoBeforeScroll;
-    FCurrentRecord := AVisibleIdx;
-    Resync([rmCenter]);
-    DoAfterScroll;
+    ClearKey;
   end;
 
+  FKeyBefore := Copy(FKeyRow);
+  FKeyGivenBefore := Copy(FKeyGiven);
+  SetState(dsSetKey);
+  DataEvent(deDataSetChange, 0);
+end;
+
+procedure TCustomMemoryDataSet.ClearKey;
+begin
+  FKeyRow := MakeDefaultRow;
+  FKeyGiven := nil;
+  SetLength(FKeyGiven, Length(FSchema));
+  FKeyFieldCount := 0;
+  FKeyExclusive := False;
+end;
+
+procedure TCustomMemoryDataSet.CheckKeyIndex;
+begin
+  if Length(FSortKeys) = 0 then
+  begin
+    raise EDatabaseError.Create(SRes(@SKeyNeedsAnIndex));
+  end;
+end;
+
+procedure TCustomMemoryDataSet.StoreKeyValue(AFieldIdx: Integer; const AValue: Variant);
+begin
+  for var K := 0 to High(FSortKeys) do
+  begin
+    if FSortKeys[K].FieldIdx = AFieldIdx then
+    begin
+      FKeyRow[AFieldIdx] := AValue;
+      FKeyGiven[AFieldIdx] := True;
+      Exit;
+    end;
+  end;
+
+  raise EDatabaseError.Create(SRes(@SKeyFieldNotInIndex, [FSchema[AFieldIdx].Name]));
+end;
+
+procedure TCustomMemoryDataSet.Post;
+begin
+  if State <> dsSetKey then
+  begin
+    inherited;
+    Exit;
+  end;
+
+  UpdateRecord;
+  SetState(dsBrowse);
+  Resync([]);
+end;
+
+procedure TCustomMemoryDataSet.Cancel;
+begin
+  if State <> dsSetKey then
+  begin
+    inherited;
+    Exit;
+  end;
+
+  FKeyRow := FKeyBefore;
+  FKeyGiven := FKeyGivenBefore;
+  SetState(dsBrowse);
+  Resync([]);
+end;
+
+procedure TCustomMemoryDataSet.SetKey;
+begin
+  StartKey(True);
+end;
+
+procedure TCustomMemoryDataSet.EditKey;
+begin
+  StartKey(False);
+end;
+
+function TCustomMemoryDataSet.CurrentKey: TArray<Variant>;
+begin
+  CheckKeyIndex;
+  if Length(FKeyRow) <> Length(FSchema) then
+  begin
+    ClearKey;
+  end;
+
+  // KeyFieldCount 를 정하지 않았으면 값을 준 데까지만 견준다. 델파이는 주지 않은 필드를 NULL 로 찾아
+  //   앞부분만 준 GotoKey 가 늘 실패한다.
+  var LCount := FKeyFieldCount;
+  if LCount = 0 then
+  begin
+    for var K := 0 to High(FSortKeys) do
+    begin
+      if FKeyGiven[FSortKeys[K].FieldIdx] then
+      begin
+        LCount := K + 1;
+      end;
+    end;
+  end;
+
+  if (LCount < 1) or (LCount > Length(FSortKeys)) then
+  begin
+    raise EDatabaseError.Create(SRes(@SKeyValueCount, [Length(FSortKeys), LCount]));
+  end;
+
+  Result := nil;
+  SetLength(Result, LCount);
+  for var K := 0 to LCount - 1 do
+  begin
+    Result[K] := FKeyRow[FSortKeys[K].FieldIdx];
+  end;
+end;
+
+procedure TCustomMemoryDataSet.TakeKey(const AValues: TArray<Variant>);
+begin
+  CheckBrowseMode;
+  CheckKeyIndex;
+  if (Length(AValues) < 1) or (Length(AValues) > Length(FSortKeys)) then
+  begin
+    raise EDatabaseError.Create(SRes(@SKeyValueCount, [Length(FSortKeys), Length(AValues)]));
+  end;
+
+  ClearKey;
+  for var K := 0 to High(AValues) do
+  begin
+    var LFieldIdx := FSortKeys[K].FieldIdx;
+    var LValue: Variant := if VarIsEmpty(AValues[K]) then Null else AValues[K];
+    if not VarIsNull(LValue) then
+    begin
+      // 필드 타입으로 읽히지 않는 값은 여기서 변환 예외 — 엉뚱한 자리로 가지 않게.
+      case SchemaTypeClass(FSchema[LFieldIdx].DataType) of
+        tcInteger, tcFloat, tcCurrency:
+          CompareNumbers(0, LValue);
+        tcDateTime:
+          VarToDateTime(LValue);
+        tcBoolean:
+          VarAsType(LValue, varBoolean);
+        tcBcd:
+          VarToBcd(LValue);
+      end;
+    end;
+
+    StoreKeyValue(LFieldIdx, LValue);
+  end;
+end;
+
+function TCustomMemoryDataSet.CompareRowToKey(ARawRowIdx: Integer; const AKey: TArray<Variant>): Integer;
+begin
+  Result := 0;
+  for var K := 0 to High(AKey) do
+  begin
+    var LFieldIdx := FSortKeys[K].FieldIdx;
+    Result := CompareCellToValue(LFieldIdx, FStore.GetCellVariant(ARawRowIdx, LFieldIdx), AKey[K], FSortKeys[K].CaseInsensitive);
+    if Result <> 0 then
+    begin
+      Exit(if FSortKeys[K].Descending then -Result else Result);
+    end;
+  end;
+end;
+
+function TCustomMemoryDataSet.KeyPlace(const AKey: TArray<Variant>; AAfter: Boolean): Integer;
+begin
+  Result := 0;
+  var LEnd := FVisible.Count;
+  while Result < LEnd do
+  begin
+    var LMiddle := (Result + LEnd) div 2;
+    var LOrder := CompareRowToKey(FVisible[LMiddle], AKey);
+    if (LOrder < 0) or (AAfter and (LOrder = 0)) then
+    begin
+      Result := LMiddle + 1;
+    end
+    else
+    begin
+      LEnd := LMiddle;
+    end;
+  end;
+end;
+
+function TCustomMemoryDataSet.GotoKey: Boolean;
+begin
+  CheckBrowseMode;
+  var LKey := CurrentKey;
+  var LPlace := KeyPlace(LKey, False);
+  Result := (LPlace < FVisible.Count) and (CompareRowToKey(FVisible[LPlace], LKey) = 0);
+  if Result then
+  begin
+    ScrollToVisible(LPlace);
+  end;
+end;
+
+procedure TCustomMemoryDataSet.GotoNearest;
+begin
+  CheckBrowseMode;
+  var LPlace := KeyPlace(CurrentKey, FKeyExclusive);
+  if FVisible.Count > 0 then
+  begin
+    ScrollToVisible(System.Math.Min(LPlace, FVisible.Count - 1));
+  end;
+end;
+
+function TCustomMemoryDataSet.FindKey(const AKeyValues: array of const): Boolean;
+begin
+  TakeKey(ConstArrayToVariants(AKeyValues));
+  Result := GotoKey;
+end;
+
+procedure TCustomMemoryDataSet.FindNearest(const AKeyValues: array of const);
+begin
+  TakeKey(ConstArrayToVariants(AKeyValues));
+  GotoNearest;
+end;
+
+procedure TCustomMemoryDataSet.InternalEmptyTable;
+begin
+  if Active and (State in dsEditModes) then
+  begin
+    Cancel;
+  end;
+
+  LockData;
+  try
+    CheckNoUnsentChanges;
+    ClearDataKeepFields;
+    if FAggregatesActive then
+    begin
+      RecalcAggregates;
+    end;
+
+    if Active then
+    begin
+      DataEvent(deDataSetChange, 0);
+      Resync([]);
+    end;
+
+    NotifyClones;
+  finally
+    UnlockData;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.InternalDeleteTable;
+begin
+  CheckInactive;
+  CheckNoUnsentChanges;
+  SetSchema([]);
+end;
+
+function TCustomMemoryDataSet.Locate(const KeyFields: string;
+  const KeyValues: Variant; Options: TLocateOptions): Boolean;
 begin
   Result := False;
+  CheckBrowseMode;   // 고치던 행을 먼저 저장한다 — 찾은 뒤에 저장하면 자리가 바뀔 수 있다
   var LFieldIdx := ResolveFieldIndexList(KeyFields);
   var LValues := UnpackVariantValues(KeyValues);
   if Length(LValues) <> Length(LFieldIdx) then
@@ -11368,6 +11731,27 @@ begin
   end;
 
   SetSchema(LDefs);
+end;
+
+procedure TMemoryDataSet.InternalOpen;
+begin
+  // 테이블이 없으면 정의로 만든다 — 필드만 있고 담을 곳이 없는 데이터셋이 열리지 않게.
+  if not (csDesigning in ComponentState) and (Length(SchemaDefs) = 0) and (FSchemaCollection.Count > 0) then
+  begin
+    CreateTable;
+  end;
+
+  inherited;
+end;
+
+procedure TMemoryDataSet.EmptyTable;
+begin
+  InternalEmptyTable;
+end;
+
+procedure TMemoryDataSet.DeleteTable;
+begin
+  InternalDeleteTable;
 end;
 
 procedure TMemoryDataSet.DeleteField(const AName: string);

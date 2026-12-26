@@ -43,6 +43,14 @@ type
     destructor Destroy; override;
     /// <summary>FieldDefs 로 테이블을 만든다(빈 행). 열 때 정의가 바뀌었으면 저절로 다시 만들므로 부르지 않아도 된다.</summary>
     procedure CreateTable;
+    /// <summary>모든 행을 비운다 — 필터·범위·마스터 연결로 가려진 행도. 열린 채로 남고 필드·인덱스·정렬·필터는 그대로다.</summary>
+    /// <remarks>변경 기록도 비운다: 지운 행이 변경으로 남지 않고 되돌릴 수 없다. 되돌리거나 지운 것으로 기록하려면
+    ///   행마다 <c>Delete</c> 한다. 자동 증가 번호는 이어진다. <see cref="Rows"/> 는 남아, 빈 채로 닫았다 열면 다시 찬다.</remarks>
+    procedure EmptyTable;
+    /// <summary>테이블을 없앤다 — 행과 필드 구성. 닫혀 있어야 한다.</summary>
+    /// <remarks>FieldDefs·인덱스 정의·<see cref="Rows"/> 는 남아, 다시 열면 그 정의로 만들고 Rows 로 채운다. 자동 증가
+    ///   번호는 처음부터 다시 센다.</remarks>
+    procedure DeleteTable;
     /// <summary>지금 데이터를 Rows 로 되쓴다(필드 정의 순서의 CSV 줄).</summary>
     procedure StoreRows;
   published
@@ -109,7 +117,7 @@ begin
   begin
     Exit;
   end;
-  Clear;
+  EmptyTable;
   FillFromRows;
   First;
 end;
@@ -167,6 +175,16 @@ end;
 procedure TMemTable.CreateTable;
 begin
   SetSchema(SchemaOfFieldDefs);
+end;
+
+procedure TMemTable.EmptyTable;
+begin
+  InternalEmptyTable;
+end;
+
+procedure TMemTable.DeleteTable;
+begin
+  InternalDeleteTable;
 end;
 
 procedure TMemTable.InternalInitFieldDefs;

@@ -1,0 +1,498 @@
+/// <summary>Search by key in the current index, and emptying or deleting the table.</summary>
+unit MemKeyTests;
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Variants,
+  Data.DB,
+  fpcunit,
+  testregistry,
+  TestChk,
+  Data.MemoryDataSet,
+  MemDataSetTests;
+{$ENDREGION}
+
+type
+  TMemKeyTests = class(TMemDataSetTestCase)
+  private
+    procedure FillNames;
+    { FindKey, then the row it stands on, or '-' }
+    function Found(const AKey: array of const): string;
+    { FindNearest, then the row it stands on }
+    function Nearest(const AKey: array of const): string;
+  published
+    procedure FindKey_Integer;
+    procedure FindKey_NotFoundStays;
+    procedure FindKey_Descending;
+    procedure FindKey_CaseAsTheIndexSays;
+    procedure FindKey_Null;
+    procedure FindKey_LeadingFieldsOnly;
+    procedure FindKey_FirstOfEqualRows;
+    procedure FindKey_LargeNumbers;
+    procedure FindKey_WrongUse;
+    procedure FindKey_InAFilteredView;
+    procedure FindKey_PostsTheEditFirst;
+    procedure FindNearest_Between;
+    procedure FindNearest_Descending;
+    procedure SetKey_GotoKey;
+    procedure SetKey_OnlyWhatIsGiven;
+    procedure SetKey_KeyFieldCount;
+    procedure SetKey_OtherFieldRefused;
+    procedure SetKey_CancelPutsBack;
+    procedure SetKey_MoveEndsIt;
+    procedure EditKey_KeepsTheValues;
+    procedure GotoNearest_Exclusive;
+    procedure FindKey_AgreesWithLocate;
+    procedure Locate_AfterAnEditThatMovesTheRow;
+  end;
+
+  TMemEmptyTests = class(TMemDataSetTestCase)
+  published
+    procedure Empty_KeepsTheRest;
+    procedure Empty_ClearsTheLog;
+    procedure Empty_NumbersGoOn;
+    procedure Empty_WhileEditing;
+    procedure Empty_HiddenRowsToo;
+    procedure Empty_ClonesSeeIt;
+    procedure Delete_NeedsItClosed;
+    procedure Delete_LeavesTheDefinitions;
+  end;
+
+implementation
+
+{ TMemKeyTests }
+
+procedure TMemKeyTests.FillNames;
+begin
+  Add(1, 'b', 10);
+  Add(2, 'a', 20);
+  Add(3, 'B', 30);
+  Add(4, 'b', 20);
+  Add(5, 'd', 10);
+  FTable.AppendRow([6, Null, 60, Null]);
+end;
+
+function TMemKeyTests.Found(const AKey: array of const): string;
+begin
+  Result := if FTable.FindKey(AKey) then FTable.FieldByName('Id').AsString else '-';
+end;
+
+function TMemKeyTests.Nearest(const AKey: array of const): string;
+begin
+  FTable.FindNearest(AKey);
+  Result := FTable.FieldByName('Id').AsString;
+end;
+
+procedure TMemKeyTests.FindKey_Integer;
+begin
+  Fill;
+  FTable.IndexFieldNames := 'Id';
+  Chk.AreEqual('3', Found([3]));
+  Chk.AreEqual('1', Found([1]));
+  Chk.AreEqual('4', Found(['4']), 'a number written as text');
+  Chk.AreEqual('-', Found([0]));
+  Chk.AreEqual('-', Found([5]));
+  Chk.AreEqual('-', Found([2.5]));
+end;
+
+procedure TMemKeyTests.FindKey_NotFoundStays;
+begin
+  Fill;
+  FTable.IndexFieldNames := 'Id';
+  FTable.Locate('Id', 2, []);
+  Chk.AreEqual('-', Found([9]));
+  Chk.AreEqual(2, FTable.FieldByName('Id').AsInteger);
+  Chk.IsTrue(FTable.State = dsBrowse);
+end;
+
+procedure TMemKeyTests.FindKey_Descending;
+begin
+  Fill;
+  FTable.IndexFieldNames := 'Id DESC';
+  for var I := 1 to 4 do
+    Chk.AreEqual(IntToStr(I), Found([I]));
+
+  Chk.AreEqual('-', Found([5]));
+end;
+
+procedure TMemKeyTests.FindKey_CaseAsTheIndexSays;
+begin
+  FillNames;
+  FTable.IndexFieldNames := 'Name';
+  Chk.AreEqual('3', Found(['B']));
+  Chk.AreEqual('-', Found(['A']));
+  FTable.IndexFieldNames := 'Name CIS';
+  Chk.AreEqual('1', Found(['B']));
+  Chk.AreEqual('2', Found(['A']));
+end;
+
+procedure TMemKeyTests.FindKey_Null;
+begin
+  FillNames;
+  FTable.AppendRow([7, '', 70, Null]);
+  FTable.IndexFieldNames := 'Name';
+  Chk.AreEqual('6', Found([Null]));
+  Chk.AreEqual('7', Found(['']), 'an empty text is not null');
+  FTable.IndexFieldNames := 'Name DESC';
+  Chk.AreEqual('6', Found([Null]));
+end;
+
+procedure TMemKeyTests.FindKey_LeadingFieldsOnly;
+begin
+  FillNames;
+  FTable.IndexFieldNames := 'Name;Amount DESC';
+  Chk.AreEqual('4', Found(['b']));
+  Chk.AreEqual('1', Found(['b', 10]));
+  Chk.AreEqual('-', Found(['b', 15]));
+  Chk.AreEqual('-', Found(['c']));
+end;
+
+procedure TMemKeyTests.FindKey_FirstOfEqualRows;
+begin
+  for var I := 1 to 50 do
+    Add(I, 'same', I div 10);
+
+  FTable.IndexFieldNames := 'Amount';
+  Chk.AreEqual('20', Found([2]));
+  FTable.IndexFieldNames := 'Name';
+  Chk.AreEqual('1', Found(['same']));
+end;
+
+procedure TMemKeyTests.FindKey_LargeNumbers;
+begin
+  Add(1, 'x', StrToCurr('900719925474099.2501', TFormatSettings.Invariant), 9007199254740992);
+  Add(2, 'x', StrToCurr('900719925474099.2502', TFormatSettings.Invariant), 9007199254740993);
+  FTable.IndexFieldNames := 'Big';
+  Chk.AreEqual('2', Found([Int64(9007199254740993)]));
+  FTable.IndexFieldNames := 'Amount';
+  Chk.AreEqual('2', Found([StrToCurr('900719925474099.2502', TFormatSettings.Invariant)]));
+end;
+
+procedure TMemKeyTests.FindKey_WrongUse;
+begin
+  Fill;
+  Chk.WillRaise(procedure begin FTable.FindKey([1]); end, EDatabaseError);
+  Chk.WillRaise(procedure begin FTable.SetKey; end, EDatabaseError);
+  FTable.IndexFieldNames := 'Id';
+  Chk.WillRaise(procedure begin FTable.FindKey([1, 2]); end, EDatabaseError);
+  Chk.WillRaise(procedure begin FTable.FindKey([]); end, EDatabaseError);
+  Chk.WillRaise(procedure begin FTable.FindNearest(['abc']); end, EVariantError);
+  Chk.WillRaise(procedure begin FTable.GotoKey; end, EDatabaseError);
+end;
+
+procedure TMemKeyTests.FindKey_InAFilteredView;
+begin
+  Fill;
+  FTable.IndexFieldNames := 'Id';
+  FTable.Filter := 'Id <> 2';
+  FTable.Filtered := True;
+  Chk.AreEqual('-', Found([2]));
+  Chk.AreEqual('3', Nearest([2]));
+  FTable.Filter := 'Id = 9';
+  Chk.AreEqual('-', Found([2]));
+  FTable.FindNearest([2]);
+  Chk.IsTrue(FTable.IsEmpty);
+end;
+
+procedure TMemKeyTests.FindKey_PostsTheEditFirst;
+begin
+  Fill;
+  FTable.IndexFieldNames := 'Id';
+  FTable.First;
+  FTable.Edit;
+  FTable.FieldByName('Id').AsInteger := 9;
+  Chk.AreEqual('9', Found([9]));
+  Chk.AreEqual('2,3,4,9', Ids);
+end;
+
+procedure TMemKeyTests.FindNearest_Between;
+begin
+  Fill;
+  FTable.IndexFieldNames := 'Amount';
+  Chk.AreEqual('1', Nearest([1]));
+  Chk.AreEqual('2', Nearest([15]));
+  Chk.AreEqual('2', Nearest([20]));
+  Chk.AreEqual('4', Nearest([99]), 'past the end: the last row');
+end;
+
+procedure TMemKeyTests.FindNearest_Descending;
+begin
+  Fill;
+  FTable.IndexFieldNames := 'Amount DESC';
+  Chk.AreEqual('4', Nearest([99]));
+  Chk.AreEqual('2', Nearest([25]));
+  Chk.AreEqual('1', Nearest([1]), 'past the end: the last row');
+end;
+
+procedure TMemKeyTests.SetKey_GotoKey;
+begin
+  FillNames;
+  FTable.IndexFieldNames := 'Name;Amount';
+  FTable.SetKey;
+  Chk.IsTrue(FTable.State = dsSetKey);
+  Chk.IsTrue(FTable.FieldByName('Name').IsNull);
+  FTable.FieldByName('Name').AsString := 'b';
+  FTable.FieldByName('Amount').AsCurrency := 20;
+  Chk.AreEqual('b', FTable.FieldByName('Name').AsString);
+  Chk.IsTrue(FTable.GotoKey);
+  Chk.IsTrue(FTable.State = dsBrowse);
+  Chk.AreEqual(4, FTable.FieldByName('Id').AsInteger);
+  Chk.AreEqual(0, FTable.ChangeCount);
+end;
+
+procedure TMemKeyTests.SetKey_OnlyWhatIsGiven;
+begin
+  FillNames;
+  FTable.IndexFieldNames := 'Name;Amount';
+  FTable.SetKey;
+  FTable.FieldByName('Name').AsString := 'b';
+  Chk.IsTrue(FTable.GotoKey);
+  Chk.AreEqual(1, FTable.FieldByName('Id').AsInteger);
+  FTable.SetKey;
+  FTable.FieldByName('Name').AsString := 'b';
+  FTable.FieldByName('Amount').Clear;
+  Chk.IsFalse(FTable.GotoKey, 'a null that was given is looked for');
+end;
+
+procedure TMemKeyTests.SetKey_KeyFieldCount;
+begin
+  FillNames;
+  FTable.IndexFieldNames := 'Name;Amount';
+  FTable.SetKey;
+  FTable.FieldByName('Name').AsString := 'b';
+  FTable.FieldByName('Amount').AsCurrency := 99;
+  Chk.IsFalse(FTable.GotoKey);
+  FTable.KeyFieldCount := 1;
+  Chk.IsTrue(FTable.GotoKey);
+  Chk.AreEqual(1, FTable.FieldByName('Id').AsInteger);
+  FTable.KeyFieldCount := 3;
+  Chk.WillRaise(procedure begin FTable.GotoKey; end, EDatabaseError);
+end;
+
+procedure TMemKeyTests.SetKey_OtherFieldRefused;
+begin
+  Fill;
+  FTable.IndexFieldNames := 'Id';
+  FTable.SetKey;
+  Chk.WillRaise(procedure begin FTable.FieldByName('Name').AsString := 'x'; end, EDatabaseError);
+  FTable.Cancel;
+  Chk.IsFalse(FTable.FieldByName('Name').IsNull);
+end;
+
+procedure TMemKeyTests.SetKey_CancelPutsBack;
+begin
+  Fill;
+  FTable.IndexFieldNames := 'Id';
+  FTable.SetKey;
+  FTable.FieldByName('Id').AsInteger := 2;
+  FTable.Post;
+  Chk.IsTrue(FTable.State = dsBrowse);
+  FTable.EditKey;
+  FTable.FieldByName('Id').AsInteger := 3;
+  FTable.Cancel;
+  Chk.IsTrue(FTable.State = dsBrowse);
+  Chk.IsTrue(FTable.GotoKey);
+  Chk.AreEqual(2, FTable.FieldByName('Id').AsInteger);
+end;
+
+procedure TMemKeyTests.SetKey_MoveEndsIt;
+begin
+  Fill;
+  FTable.IndexFieldNames := 'Id';
+  FTable.SetKey;
+  FTable.FieldByName('Id').AsInteger := 2;
+  FTable.Last;
+  Chk.IsTrue(FTable.State = dsBrowse);
+  Chk.AreEqual(4, FTable.FieldByName('Id').AsInteger);
+  FTable.SetKey;
+  FTable.IndexFieldNames := 'Name';
+  Chk.IsTrue(FTable.State = dsBrowse);
+  Chk.AreEqual('4,1,2,3', Ids);
+end;
+
+procedure TMemKeyTests.EditKey_KeepsTheValues;
+begin
+  FillNames;
+  FTable.IndexFieldNames := 'Name;Amount';
+  Chk.IsTrue(FTable.FindKey(['b', 10]));
+  FTable.EditKey;
+  Chk.AreEqual('b', FTable.FieldByName('Name').AsString);
+  FTable.FieldByName('Amount').AsCurrency := 20;
+  Chk.IsTrue(FTable.GotoKey);
+  Chk.AreEqual(4, FTable.FieldByName('Id').AsInteger);
+end;
+
+procedure TMemKeyTests.GotoNearest_Exclusive;
+begin
+  Fill;
+  FTable.IndexFieldNames := 'Amount';
+  FTable.SetKey;
+  FTable.FieldByName('Amount').AsCurrency := 20;
+  FTable.KeyExclusive := True;
+  FTable.GotoNearest;
+  Chk.AreEqual(3, FTable.FieldByName('Id').AsInteger);
+  FTable.SetKey;
+  FTable.FieldByName('Amount').AsCurrency := 20;
+  FTable.GotoNearest;
+  Chk.AreEqual(2, FTable.FieldByName('Id').AsInteger);
+end;
+
+{ the same rows as a search through all of them, in every kind of index }
+procedure TMemKeyTests.FindKey_AgreesWithLocate;
+begin
+  RandSeed := 7;
+  for var I := 1 to 300 do
+  begin
+    var Name: Variant := if Random(9) = 0 then Null else string(Chr(Ord('a') + Random(6) - 32 * Random(2)));
+    FTable.AppendRow([I, Name, Random(12), Null]);
+  end;
+
+  for var Order in ['Name;Amount', 'Name DESC;Amount', 'Amount;Name', 'Amount DESC;Name DESC'] do
+  begin
+    FTable.IndexFieldNames := Order;
+    for var I := 1 to 200 do
+    begin
+      var Name: Variant := if Random(9) = 0 then Null else string(Chr(Ord('a') + Random(6) - 32 * Random(2)));
+      var Amount := Random(12);
+      var Expected := if FTable.Locate('Name;Amount', VarArrayOf([Name, Amount]), []) then FTable.FieldByName('Id').AsString else '-';
+      var Actual := if Order.StartsWith('Name') then Found([Name, Amount]) else Found([Amount, Name]);
+      Chk.AreEqual(Expected, Actual, Order + ': ' + VarToStr(Name) + ' ' + IntToStr(Amount));
+    end;
+  end;
+end;
+
+procedure TMemKeyTests.Locate_AfterAnEditThatMovesTheRow;
+begin
+  Fill;
+  FTable.IndexFieldNames := 'Id';
+  FTable.First;
+  FTable.Edit;
+  FTable.FieldByName('Id').AsInteger := 9;
+  Chk.IsTrue(FTable.Locate('Id', 3, []));
+  Chk.AreEqual(3, FTable.FieldByName('Id').AsInteger);
+end;
+
+{ TMemEmptyTests }
+
+procedure TMemEmptyTests.Empty_KeepsTheRest;
+begin
+  Fill;
+  FTable.AddIndex('ByName', 'Name', []);
+  FTable.IndexName := 'ByName';
+  FTable.Filter := 'Id > 1';
+  FTable.Filtered := True;
+  FTable.EmptyTable;
+  Chk.IsTrue(FTable.Active);
+  Chk.IsTrue(FTable.IsEmpty);
+  Chk.IsTrue(FTable.Bof and FTable.Eof);
+  Chk.AreEqual('ByName', FTable.IndexName);
+  Chk.AreEqual(4, FTable.FieldCount);
+  Add(3, 'b', 0);
+  Add(1, 'a', 0);
+  Add(2, 'a', 0);
+  Chk.AreEqual('2,3', Ids);
+end;
+
+procedure TMemEmptyTests.Empty_ClearsTheLog;
+begin
+  Fill;
+  FTable.Edit;
+  FTable.FieldByName('Name').AsString := 'plum';
+  FTable.Post;
+  FTable.EmptyTable;
+  Chk.AreEqual(0, FTable.ChangeCount);
+  Chk.AreEqual(0, Length(FTable.BuildDelta));
+  FTable.CancelUpdates;
+  Chk.IsTrue(FTable.IsEmpty, 'the rows do not come back');
+  FTable.AppendRecord([9, 'new', 0, 0]);
+  Chk.AreEqual(1, FTable.ChangeCount);
+end;
+
+procedure TMemEmptyTests.Empty_NumbersGoOn;
+begin
+  FTable.Close;
+  FTable.AddField('No', ftAutoInc);
+  FTable.Open;
+  FTable.AppendRow([1, 'a', 0, 0, Null]);
+  FTable.AppendRow([2, 'a', 0, 0, Null]);
+  FTable.EmptyTable;
+  FTable.AppendRow([3, 'a', 0, 0, Null]);
+  Chk.AreEqual(3, FTable.FieldByName('No').AsInteger);
+end;
+
+procedure TMemEmptyTests.Empty_WhileEditing;
+begin
+  Fill;
+  FTable.Edit;
+  FTable.FieldByName('Name').AsString := 'plum';
+  FTable.EmptyTable;
+  Chk.IsTrue(FTable.State = dsBrowse);
+  Chk.IsTrue(FTable.IsEmpty);
+end;
+
+procedure TMemEmptyTests.Empty_HiddenRowsToo;
+begin
+  Fill;
+  FTable.Filter := 'Id = 1';
+  FTable.Filtered := True;
+  FTable.EmptyTable;
+  FTable.Filtered := False;
+  Chk.IsTrue(FTable.IsEmpty);
+end;
+
+procedure TMemEmptyTests.Empty_ClonesSeeIt;
+begin
+  Fill;
+  var Clone := FTable.CloneCursor;
+  try
+    Chk.AreEqual(4, Clone.RecordCount);
+    FTable.EmptyTable;
+    Chk.AreEqual(0, Clone.RecordCount);
+    Chk.IsTrue(Clone.FieldByName('Id').IsNull);
+  finally
+    Clone.Free;
+  end;
+end;
+
+procedure TMemEmptyTests.Delete_NeedsItClosed;
+begin
+  Fill;
+  Chk.WillRaise(procedure begin FTable.DeleteTable; end, EDatabaseError);
+  Chk.AreEqual(4, FTable.RecordCount);
+  FTable.Close;
+  FTable.DeleteTable;
+  FTable.AddField('Other', ftInteger);
+  FTable.Open;
+  Chk.AreEqual(1, FTable.FieldCount);
+  Chk.IsTrue(FTable.IsEmpty);
+end;
+
+procedure TMemEmptyTests.Delete_LeavesTheDefinitions;
+begin
+  var Table := TMemoryDataSet.Create(nil);
+  try
+    Table.Schema.AddDef('No', ftAutoInc);
+    Table.Schema.AddDef('Name', ftWideString, 20);
+    Table.CreateTable;
+    Table.Open;
+    Table.AppendRow([Null, 'a']);
+    Table.Close;
+    Table.DeleteTable;
+    Table.Open;
+    Chk.IsTrue(Table.IsEmpty);
+    Table.AppendRow([Null, 'b']);
+    Chk.AreEqual('b', Table.FieldByName('Name').AsString);
+    Chk.AreEqual(1, Table.FieldByName('No').AsInteger);
+  finally
+    Table.Free;
+  end;
+end;
+
+initialization
+  RegisterTests([TMemKeyTests, TMemEmptyTests]);
+
+end.
