@@ -201,7 +201,7 @@ gridded = source('gridded', {
     'Gridded.dpr': "program Gridded; uses Forms, Main in 'Main.pas' {MainForm}; {$R *.res} begin Application.Initialize; "
                    'Application.CreateForm(TMainForm, MainForm); MainForm.Tell; end.',
     'Main.dfm': form('MainForm', '  object Grid: TStringGrid\n    Left = 1\n    Top = 1\n    Width = 390\n    Height = 140\n    ColCount = 3\n'
-                                 '    BorderStyle = bsNone\n    DefaultRowHeight = 20\n    GridLineWidth = 0\n    RowCount = 4\n    Options = [goVertLine, goHorzLine, goEditing]\n    ScrollBars = ssBoth\n'
+                                 '    BorderStyle = bsNone\n    DefaultRowHeight = 20\n    GridLineWidth = 0\n    RowCount = 4\n    Options = [goVertLine, goHorzLine, goEditing]\n    ScrollBars = ssVertical\n'
                                  '    OnSelectCell = GridSelectCell\n    OnDrawCell = GridDrawCell\n    ColWidths = (\n      40\n      -1\n      90)\n  end\n'),
     'Main.pas': 'unit Main; interface uses Windows, SysUtils, Classes, Graphics, Forms, Grids; '
                 'type TCellEdit = class(TInplaceEdit) protected procedure KeyPress(var Key: Char); override; end; '
@@ -420,6 +420,7 @@ check(result['migrate']['loadable'] == 1, "a form with a property of its library
 code, result = gridded_run.result()
 check(code == 0 and result['ok'], 'grid: nothing left to do', result)
 gridded_unit = (WORK / 'gridded-out' / 'Main.pas').read_text('utf-8-sig')
+check('ssVertical' in (WORK / 'gridded-out' / 'Main.form').read_text('utf-8-sig'), 'grid: its scroll bars are kept')
 check('DelphiGrid' in gridded_unit and (WORK / 'gridded-out' / 'DelphiGrid.pas').is_file(), 'grid: its unit is in the project', gridded_unit)
 gridded_form = (WORK / 'gridded-out' / 'Main.form').read_text('utf-8-sig')
 check('BorderStyle = bsNone' in gridded_form, 'grid: its border, or that it has none, stays in the form', gridded_form)
@@ -1296,6 +1297,28 @@ def renamed_units_checks():
     check(code == 0, 'units under other names: the project builds', result['diagnostics'])
     if code == 0:
         check(subprocess.run([next((WORK / 'copies-out').rglob('Copies.exe'))], timeout=30).returncode == 7, 'units under other names: it does its work')
+
+
+# what Delphi reads: a $ without digits, an OLE argument named end; a clause of uses that is off; assembler of 32 bits
+@side_by_side
+def spelling_checks():
+    library = source('spelling-lib', {
+        'WideOnes.pas': 'unit WideOnes;\ninterface\nfunction Found: Integer;\nimplementation\n'
+                        'function StrScanW(Str: PWideChar; Chr: widechar): PWideChar;\nasm\n PUSH EDI\n PUSH EAX\n MOV EDI, Str\n@@1: POP EDI\nend;\n\n'
+                        'function StrPosW(Str, SubStr: PWideChar): PWideChar;\n// where SubStr begins\nasm\n PUSH EDI\n PUSH ESI\n@@1: POP EDI\nend;\n\n'
+                        "function Found: Integer;\nvar\n  S: PWideChar;\nbegin\n  S := 'aababc';\n  Result := StrPosW(S, 'abc') - S;\n  Result := Result * 10 + (StrScanW(S, 'b') - S);\n"
+                        "  if (StrPosW(S, 'abd') = nil) and (StrPosW(S, '') = nil) and (StrScanW(S, 'x') = nil) and (StrScanW(S, #0) - S = 6) then\n    Inc(Result, 100);\nend;\nend.\n"})
+    code, result = lumi('migrate', source('spelling', {
+        'Spelling.dpr': "program Spelling; uses Forms, Work in 'Work.pas'; begin Halt(Value); end.",
+        'Work.pas': 'unit Work;\ninterface\nfunction Value: Integer;\nimplementation\n{$IFDEF NOBODYSAYSSO}\nuses\n  Nowhere;\n{$ENDIF}\nfunction Value: Integer;\nvar\n  V, R: Variant;\n  Box: TComboBoxStyle;\nbegin\n'
+                    '  Box := csDropDownList;\n  Result := WideOnes.Found;\n  if Result and $*8000 = $7000 then\n    Result := 1;\n  if Box = csDropDown then\n    R := V.Range(start := 0, end := 0);\nend;\nend.\n'.replace('interface\nfunction', 'interface\nuses WideOnes, StdCtrls;\nfunction')}),
+        f'--lib={library}', '--adapters', f'--out={WORK / "spelling-out"}')
+    check(result['migrate']['todo'] == 0 and result['migrate']['standIns'] == 0, "Delphi's spelling: nothing left to do", result)
+    check('$' in subjects(result, 'check'), "Delphi's spelling: a $ without digits is told", result)
+    code, result = lumi('build', WORK / 'spelling-out')
+    check(code == 0, "Delphi's spelling: the project builds", result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'spelling-out').rglob('Spelling.exe'))], timeout=30).returncode == 132, "Delphi's spelling: the functions in Pascal find what they did")
 
 
 # a case of its own (tools/common/migrate) that Migrate.Cases does not name is never asked, and nothing tells so; two with

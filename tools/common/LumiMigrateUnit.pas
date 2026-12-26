@@ -1895,9 +1895,16 @@ begin
     if Among(Found, FUsesInterface + FUsesImplementation) then
       Found := '';
     var First := -1;
+    { an argument's name in a call through OLE, Range(start := 0), is nobody's }
+    var IsArgument := False;
     for var I := High(FTokens) downto 0 do
       if (FTokens[I].Lower = Name) and ((I = 0) or not FTokens[I - 1].IsWord('.')) then
-        First := I;
+        if (I > 0) and (FTokens[I - 1].IsWord('(') or FTokens[I - 1].IsWord(',')) and After(I).IsWord(':=') then
+          IsArgument := True
+        else
+          First := I;
+    if IsArgument and (First < 0) then
+      Continue;
     var Kind: string;
     if (Found = '') and FContext.TypeOfName.TryGetValue(Name, Kind) then
     begin
@@ -1970,6 +1977,32 @@ begin
   var Adapters := FContext.Resolver.Adapters;
   if FNeedsAdapters and (Adapters.Classes.Count + Adapters.Wanted.Count > 0) and (ForInterface.IndexOf(FContext.AdaptersUnit) < 0) then
     ForInterface.Add(FContext.AdaptersUnit);
+  { the clause of the implementation stands under a condition, which may well be off: into the interface, but for the
+    project's own, which may use this one }
+  var Conditions := 0;
+  for var I := FImplementation to High(FTokens) do
+  begin
+    if FTokens[I].Kind = tkDirective then
+    begin
+      var Directive := UpperCase(FTokens[I].Text.Trim(['{', '(', '*', ' ']));
+      if Directive.StartsWith('$IF') and not Directive.StartsWith('$IFEND') then
+        Inc(Conditions)
+      else if Directive.StartsWith('$ENDIF') or Directive.StartsWith('$IFEND') then
+        Dec(Conditions);
+      Continue;
+    end;
+    if not FTokens[I].IsWord('uses') then
+      Continue;
+    if (Conditions > 0) and not FIsProgram then
+      for var J := ForImplementation.Count - 1 downto 0 do
+        if (FContext.ProjectUnits.IndexOf(LowerCase(ForImplementation[J])) < 0) and (FContext.LibraryUnits.IndexOf(LowerCase(ForImplementation[J])) < 0) then
+        begin
+          if ForInterface.IndexOf(ForImplementation[J]) < 0 then
+            ForInterface.Add(ForImplementation[J]);
+          ForImplementation.Delete(J);
+        end;
+    Break;
+  end;
   { a unit the project's come after stays before them }
   for var List in [ForInterface, ForImplementation] do
     for var I := List.Count - 1 downto 0 do

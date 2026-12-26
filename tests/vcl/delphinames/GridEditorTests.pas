@@ -9,6 +9,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Types,
+  System.UITypes,
   Winapi.Windows,
   Winapi.Messages,
   fpcunit,
@@ -84,6 +85,8 @@ type
     procedure Move_PlacesTheEditor;
     procedure FreedEditor_IsMadeAgain;
     procedure List_KeepsTheGridsOwnEditor;
+    procedure EditText_WrittenIsTyped;
+    procedure ScrollBars_AreShownAsAsked;
   end;
 
 implementation
@@ -240,6 +243,37 @@ procedure TGridEditorTests.AskMask(Sender: TObject; ACol, ARow: Integer; var Val
 begin
   if ACol = 2 then
     Value := '00.00;1;_';
+end;
+
+procedure TGridEditorTests.EditText_WrittenIsTyped;
+begin
+  Open(1, 1);
+  FGrid.Editor.EditText := 'teapot';
+  Chk.AreEqual('teapot', FGrid.Editor.EditText, 'the editor has it');
+  Chk.AreEqual('tea', FGrid.Cells[1, 1], 'the cell not yet');
+  FGrid.Close;
+  Chk.AreEqual('teapot', FGrid.Cells[1, 1], 'the cell has it');
+  Chk.AreEqual('1,1=teapot;', FGrid.Told, 'told once');
+  Open(1, 1);
+  FGrid.Editor.EditText := 'cup';
+  Press(VK_ESCAPE);
+  Chk.AreEqual('teapot', FGrid.Cells[1, 1], 'Esc drops it');
+end;
+
+procedure TGridEditorTests.ScrollBars_AreShownAsAsked;
+begin
+  Chk.IsTrue(FGrid.ScrollBars = ssBoth, 'both at first');
+  for var Style in [ssNone, ssHorizontal, ssVertical, ssBoth] do
+  begin
+    FGrid.ScrollBars := Style;
+    Chk.IsTrue(FGrid.ScrollBars = Style, 'as written');
+    Chk.IsTrue((FGrid.VScrollBarStyle = blsNone) = (Style in [ssNone, ssHorizontal]), 'the vertical one');
+    Chk.IsTrue((FGrid.HScrollBarStyle = blsNone) = (Style in [ssNone, ssVertical]), 'the horizontal one');
+  end;
+  FGrid.VScrollBarStyle := sbsAlways;
+  FGrid.ScrollBars := ssVertical;
+  Chk.IsTrue(FGrid.VScrollBarStyle = sbsAlways, 'a style of its own stays');
+  Chk.AreEqual(127, MaxShortInt, 'Delphi''s constant');
 end;
 
 procedure TGridEditorTests.Editor_IsMadeOnceByCreateEditor;

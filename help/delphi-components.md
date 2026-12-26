@@ -50,7 +50,7 @@ With `--adapters`, a project that uses `TStringGrid` or `TDrawGrid` gets the uni
 code keep them. So does a grid that makes its own editor: `CreateEditor`, `TInplaceEdit` with its `KeyDown`,
 `KeyPress` and `UpdateContents`, `InplaceEditor`, `EditorMode`, `CanEditShow` and `OnGetEditMask`. A grid that follows
 the mouse works too: `FGridState`, `ColumnMoved`, `RowMoved`, `ColWidthsChanged`, `RowHeightsChanged`, `SizeChanged`,
-`CalcSizingState`, `FocusCell`, `MoveColRow`, `OnColumnMoved`, `OnRowMoved` and `OnFixedCellClick`. What `TGrid` adds, such as sorting and `Columns`, is there as well. The unit is yours to change.
+`CalcSizingState`, `FocusCell`, `MoveColRow`, `ScrollBars`, `OnColumnMoved`, `OnRowMoved` and `OnFixedCellClick`. What `TGrid` adds, such as sorting and `Columns`, is there as well. The unit is yours to change.
 
 These things differ:
 
@@ -61,6 +61,7 @@ These things differ:
 - Columns and rows are sized while the mouse moves, so `ColWidthsChanged` and `RowHeightsChanged` come more than once.
 - `FGridState` follows the mouse. Write `gsNormal` into it to drop the drag that goes on; another value starts nothing.
 - Rows are not moved while the grid is sorted, filtered or grouped, and the title row is not moved at all.
+- The grid does not draw from right to left. `ChangeGridOrientation` is there for code that calls it, and does nothing.
 - The wheel scrolls the grid after `DoMouseWheelDown` or `DoMouseWheelUp` returned False; it does not move the current cell.
 - `DrawingStyle` and `GetEditStyle` are not there.
 - There is no `TInplaceEditList`: give the column a list with `Columns[I].EditorKind` and `PickList`.

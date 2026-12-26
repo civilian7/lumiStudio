@@ -23,7 +23,7 @@ unit DelphiGrid;
 interface
 
 uses
-  Winapi.Windows, System.Classes, System.SysUtils, System.Types, System.Generics.Collections, Vcl.Graphics, Vcl.Direct2D,
+  Winapi.Windows, System.Classes, System.SysUtils, System.Types, System.UITypes, System.Generics.Collections, Vcl.Graphics, Vcl.Direct2D,
   Winapi.Messages, Vcl.WinControls, Vcl.WinForms, Vcl.Controls, Vcl.Edit, Vcl.Mask, Vcl.Grid, Vcl.GridEditors;
 
 type
@@ -73,12 +73,18 @@ type
 
   TDrawGrid = class;
 
+const
+  MaxShortInt = High(ShortInt);
+
+type
   { Delphi's editor of a cell. A project's own descends from it, and its grid makes it in CreateEditor. The keys that move
     or close go to the grid's KeyDown and KeyPress first, as in Delphi }
   TInplaceEdit = class(TCustomMaskEdit, IGridInplaceEditor)
   private
     FGrid: TDrawGrid;
     procedure Place(const ALoc: TRect);
+    function GetTyped: string;
+    procedure SetTyped(const AValue: string);
   protected
     procedure DblClick; override;
     procedure DoExit; override;
@@ -100,6 +106,8 @@ type
     procedure Move(const Loc: TRect);
     function PosEqual(const Rect: TRect): Boolean;
     procedure UpdateLoc(const Loc: TRect);
+    { written while a cell is edited, it is what was typed: the cell has it when the editor closes, and SetEditText is told }
+    property EditText: string read GetTyped write SetTyped;
     { TGrid's side }
     procedure Activate(const ACellRect: TRect; const AContext: TInplaceEditContext; const AText: string);
     procedure PostActivate;
@@ -185,6 +193,8 @@ type
     function GetVisibleRowCount: Integer;
     procedure DrawTheCell(Sender: TObject; AD2D: TD2DCanvas; ACol, ARow: Integer; ARect: TRect; var AHandled: Boolean);
     procedure AskText(Sender: TObject; ACol, ARow: Integer; var AHandled: Boolean);
+    function GetScrollBars: TScrollStyle;
+    procedure SetScrollBars(AValue: TScrollStyle);
     procedure TellText(Sender: TObject; ACol, ADataRow: Integer; const AOldValue, ANewValue: string);
     procedure SetOnDrawCell(AValue: TDrawCellEvent);
     procedure SetColWidthsText(const AValue: string);
@@ -261,6 +271,9 @@ type
     { the characters a cell takes; 0: any number, -1: the text cannot be changed }
     function GetEditLimit: Integer; virtual;
     function GetEditMask(ACol, ARow: Longint): string; virtual;
+    { Delphi turns the axes round with it while it draws from right to left. TGrid does not draw that way: with True or
+      False, nothing happens }
+    procedure ChangeGridOrientation(RightToLeftOrientation: Boolean);
     { keeps what was typed }
     procedure HideEditor; reintroduce;
     { the text of the cell again; what was typed is dropped }
@@ -296,6 +309,8 @@ type
     property VisibleColCount: Integer read GetVisibleColCount;
     property VisibleRowCount: Integer read GetVisibleRowCount;
   published
+    { a bar is there when there is something to scroll; without it the keys and the wheel still do }
+    property ScrollBars: TScrollStyle read GetScrollBars write SetScrollBars default ssBoth;
     { a line around the grid, over the edge of its cells: they stay where they are without it }
     property BorderStyle: TBorderStyle read FBorderStyle write SetBorderStyle default bsSingle;
     { before what follows from them }
@@ -552,6 +567,16 @@ end;
 
 procedure TInplaceEdit.PostActivate;
 begin
+end;
+
+function TInplaceEdit.GetTyped: string;
+begin
+  Result := inherited EditText;
+end;
+
+procedure TInplaceEdit.SetTyped(const AValue: string);
+begin
+  Text := AValue;
 end;
 
 function TInplaceEdit.GetValue(out AAccepted: Boolean): string;
@@ -1747,6 +1772,31 @@ begin
   var Value := GetEditText(ACol, ARow + HeaderRows);
   if Value <> TextOf(ACol, ARow + HeaderRows) then
     inherited Cells[ACol, ARow] := Value;
+end;
+
+function TDrawGrid.GetScrollBars: TScrollStyle;
+begin
+  if HScrollBarStyle = blsNone then
+    Result := if VScrollBarStyle = blsNone then ssNone else ssVertical
+  else
+    Result := if VScrollBarStyle = blsNone then ssHorizontal else ssBoth;
+end;
+
+{ a bar that is there keeps the style it was given }
+procedure TDrawGrid.SetScrollBars(AValue: TScrollStyle);
+begin
+  if not (AValue in [ssHorizontal, ssBoth]) then
+    HScrollBarStyle := blsNone
+  else if HScrollBarStyle = blsNone then
+    HScrollBarStyle := sbsAuto;
+  if not (AValue in [ssVertical, ssBoth]) then
+    VScrollBarStyle := blsNone
+  else if VScrollBarStyle = blsNone then
+    VScrollBarStyle := sbsAuto;
+end;
+
+procedure TDrawGrid.ChangeGridOrientation(RightToLeftOrientation: Boolean);
+begin
 end;
 
 function TDrawGrid.GetEditText(ACol, ARow: Longint): string;
