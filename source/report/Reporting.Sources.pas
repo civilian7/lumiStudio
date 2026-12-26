@@ -27,6 +27,12 @@ type
     FDocument: TReportDocument;
     FParameters: TDictionary<string, Variant>;
     FDatabases: TObjectDictionary<string, TDatabase>;
+    { made for the first query that has a function; a TReportScript }
+    FScript: TObject;
+    { of the data being filled }
+    FNotes: TStringList;
+    { the query's function of the script: False leaves the query out }
+    function IsWanted(AQuery: TReportQuery): Boolean;
     procedure LoadRows(AQuery: TReportQuery; AConnection: TReportConnection; AData: TReportData; AMaxRows: Integer);
     procedure LoadRest(AQuery: TReportQuery; AConnection: TReportConnection; AData: TReportData);
   public
@@ -63,6 +69,7 @@ uses
   System.Variants,
   System.IOUtils,
   System.NetEncoding,
+  Reporting.Engine,
   Net.HttpClient,
   Net.HttpRequest;
 {$ENDREGION}
@@ -74,6 +81,9 @@ resourcestring
   SSourceNoRows = '응답에 행의 배열이 없습니다 (rowsPath: %s)';
   SSourceHttp = 'HTTP %d %s';
   SSourceNotJson = '응답이 JSON 이 아닙니다';
+  SSourceNoScript = '이 프로그램에는 스크립트 엔진이 없습니다 (Reporting.Script)';
+  SSourceNoHandler = '스크립트에 %s 함수가 없습니다';
+  SSourceNoRowsYet = '쿼리를 실행하기 전에는 %s을(를) 쓸 수 없습니다. 매개변수는 params로 읽으십시오';
   SSourceBrace = '${ 가 닫히지 않았습니다: %s';
 
 function ReportSourceText(const AValue: Variant): string;
@@ -159,6 +169,7 @@ end;
 
 destructor TReportSources.Destroy;
 begin
+  FScript.Free;
   FDatabases.Free;
   inherited;
 end;
@@ -397,6 +408,89 @@ begin
   end;
 end;
 
+type
+  { before the rows: the script has the parameters }
+  TQueryHost = class(TReportScriptHost)
+  private
+    FSources: TReportSources;
+  public
+    constructor Create(ASources: TReportSources);
+    function Value(const AExpression: string): Variant; override;
+    function FindField(const AName: string; out AValue: Variant): Boolean; override;
+    function FindParameter(const AName: string; out AValue: Variant): Boolean; override;
+    function FindRows(const AName: string): TReportTable; override;
+    procedure Log(const AText: string); override;
+  end;
+
+constructor TQueryHost.Create(ASources: TReportSources);
+begin
+  inherited Create;
+  FSources := ASources;
+end;
+
+function TQueryHost.Value(const AExpression: string): Variant;
+begin
+  raise EReportSource.CreateFmt(SRes(@SSourceNoRowsYet), ['value()']);
+end;
+
+function TQueryHost.FindField(const AName: string; out AValue: Variant): Boolean;
+begin
+  raise EReportSource.CreateFmt(SRes(@SSourceNoRowsYet), ['row']);
+end;
+
+function TQueryHost.FindParameter(const AName: string; out AValue: Variant): Boolean;
+begin
+  Result := (FSources.FParameters <> nil) and FSources.FParameters.ContainsKey(LowerCase(AName)) or
+    (FSources.FDocument.FindParameter(AName) <> nil);
+  if Result then
+    AValue := FSources.ParameterValue(AName);
+end;
+
+function TQueryHost.FindRows(const AName: string): TReportTable;
+begin
+  raise EReportSource.CreateFmt(SRes(@SSourceNoRowsYet), ['rows()']);
+end;
+
+procedure TQueryHost.Log(const AText: string);
+begin
+  if FSources.FNotes <> nil then
+    FSources.FNotes.Add(AText);
+end;
+
+function TReportSources.IsWanted(AQuery: TReportQuery): Boolean;
+begin
+  var Handler := Trim(AQuery.OnBeforeQuery);
+  if FScript = nil then
+  begin
+    if not Assigned(ReportScriptFactory) then
+      raise EReportSource.Create(SRes(@SSourceNoScript));
+    FScript := ReportScriptFactory(FDocument.Script.Text, TQueryHost.Create(Self), 0);
+  end;
+  var Script := TReportScript(FScript);
+  if not Script.HasFunction(Handler) then
+    raise EReportSource.CreateFmt(SRes(@SSourceNoHandler), [Handler]);
+
+  { by the names the template has, and those the application gave beside them }
+  var Names: TArray<string> := ['sender'];
+  var Values: TArray<Variant> := [AQuery.Name];
+  for var Parameter in FDocument.Parameters do
+  begin
+    Names := Names + [Parameter.Name];
+    Values := Values + [ParameterValue(Parameter.Name)];
+  end;
+  for var Name in FParameters.Keys do
+    if FDocument.FindParameter(Name) = nil then
+    begin
+      Names := Names + [Name];
+      Values := Values + [FParameters[Name]];
+    end;
+
+  var Answer := Script.CallWith(Handler, Names, 1, Values);
+  Result := (VarType(Answer) <> varBoolean) or Boolean(Answer);
+  for var I := 1 to High(Names) do
+    FParameters.AddOrSetValue(LowerCase(Names[I]), Values[I]);
+end;
+
 procedure TReportSources.Load(AData: TReportData; const AOnly: TArray<string>);
 begin
   for var Query in FDocument.Queries do
@@ -404,8 +498,30 @@ begin
     var Wanted := Length(AOnly) = 0;
     for var Chosen in AOnly do
       Wanted := Wanted or SameText(Chosen, Query.Name);
-    if Wanted then
+    if not Wanted then
+      Continue;
+    if Trim(Query.OnBeforeQuery) = '' then
+    begin
       LoadQuery(Query, AData);
+      Continue;
+    end;
+
+    { what the function sets is this query's alone }
+    var Given := FParameters;
+    FParameters := TDictionary<string, Variant>.Create;
+    try
+      if Given <> nil then
+        for var Pair in Given do
+          FParameters.Add(Pair.Key, Pair.Value);
+      FNotes := AData.Notes;
+      if IsWanted(Query) then
+        LoadQuery(Query, AData)
+      else
+        AData.AddTable(Query.Name);
+    finally
+      FParameters.Free;
+      FParameters := Given;
+    end;
   end;
 end;
 {$ENDREGION}
@@ -422,7 +538,7 @@ begin
 end;
 
 var
-  ReportingSourcesResStrings: array[0..6] of TResStringItem;
+  ReportingSourcesResStrings: array[0..9] of TResStringItem;
 
 initialization
   ReportingSourcesResStrings[0].Res := @SSourceQuery; ReportingSourcesResStrings[0].Name := 'SSourceQuery';
@@ -432,6 +548,9 @@ initialization
   ReportingSourcesResStrings[4].Res := @SSourceHttp; ReportingSourcesResStrings[4].Name := 'SSourceHttp';
   ReportingSourcesResStrings[5].Res := @SSourceNotJson; ReportingSourcesResStrings[5].Name := 'SSourceNotJson';
   ReportingSourcesResStrings[6].Res := @SSourceBrace; ReportingSourcesResStrings[6].Name := 'SSourceBrace';
+  ReportingSourcesResStrings[7].Res := @SSourceNoRowsYet; ReportingSourcesResStrings[7].Name := 'SSourceNoRowsYet';
+  ReportingSourcesResStrings[8].Res := @SSourceNoScript; ReportingSourcesResStrings[8].Name := 'SSourceNoScript';
+  ReportingSourcesResStrings[9].Res := @SSourceNoHandler; ReportingSourcesResStrings[9].Name := 'SSourceNoHandler';
   RegisterLangStrings('Reporting.Sources', ReportingSourcesResStrings);
   ReportSourceLoad := LoadSources;
 

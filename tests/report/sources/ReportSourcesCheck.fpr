@@ -22,10 +22,24 @@ uses
   Reporting.Model,
   Reporting.Pages,
   Reporting.Engine,
+  Reporting.Script,
   Reporting.Sources;
 {$ENDREGION}
 
+type
+  { the lines of a report's log }
+  TCounter = class
+    Count: Integer;
+    procedure Took(ASender: TObject; const AText: string);
+  end;
+
+procedure TCounter.Took(ASender: TObject; const AText: string);
+begin
+  Inc(Count);
+end;
+
 var
+  Counter: TCounter;
   Failures: Integer = 0;
 
 procedure Check(const ACaption: string; APassed: Boolean; const ADetail: string = '');
@@ -331,6 +345,76 @@ begin
   end;
 end;
 
+{ the script's function before a query }
+procedure CheckBeforeQuery(const AFolder: string);
+begin
+  MakeShop(TPath.Combine(AFolder, 'reportquery.db'));
+  var Document := TReportDocument.Create;
+  var Answers := TDictionary<string, Variant>.Create;
+  var Data := TReportData.Create;
+  try
+    Document.LoadFromText(ModuleText('reportquery.db', 'http://localhost:1'));
+    Document.BaseFolder := AFolder;
+    Document.Queries.Delete(1);
+    var Query := Document.FindQuery('sales');
+    Query.OnBeforeQuery := 'before';
+    Answers.AddOrSetValue('from', VarFromDateTime(EncodeDate(2026, 1, 1)));
+    Answers.AddOrSetValue('least', 60);
+
+    Document.Script.Text := 'function before(query) { log(query.sender, query.least); query.least = 1000; }';
+    LoadReportSources(Document, Data, Answers);
+    CheckText('with what the script set', Names(Data.FindTable('sales')), 'C');
+    CheckText('which is that query''s alone', VarToStr(Answers['least']), '60');
+    CheckText('its log goes with the data', Trim(Data.Notes.Text), 'sales 60');
+
+    var Lines := 0;
+    var Engine := TReportEngine.Create(Document, Data);
+    try
+      Engine.OnScriptLog := Counter.Took;
+      Engine.Run.Free;
+      Lines := Counter.Count;
+    finally
+      Engine.Free;
+    end;
+    Check('and comes out with the report''s', (Lines = 1) and (Data.Notes.Count = 0), IntToStr(Lines));
+
+    Document.Script.Text := 'function before() { return false; }';
+    LoadReportSources(Document, Data, Answers);
+    Check('left out: a table without rows', (Data.FindTable('sales') <> nil) and
+      (Data.FindTable('sales').RowCount = 0));
+
+    for var Bad in TArray<string>.Create('row.name', 'value("1")', 'rows("sales")', 'params.nobody', 'query.nobody = 1') do
+    begin
+      Document.Script.Text := 'function before(query) { ' + Bad + '; }';
+      var Said := '';
+      try
+        LoadReportSources(Document, Data, Answers);
+      except
+        on Error: Exception do
+          Said := Error.Message;
+      end;
+      CheckHas('not there yet: ' + Bad, Said, 'before');
+    end;
+
+    var Again := TReportDocument.Create;
+    var Issues := TReportIssues.Create;
+    try
+      Document.Script.Text := 'function other() {}';
+      Again.LoadFromText(Document.ToXml);
+      CheckText('the template keeps it', Again.FindQuery('sales').OnBeforeQuery, 'before');
+      Again.Validate(Issues);
+      CheckHas('a function that is not there', Issues.ToText, 'queries[0].onBeforeQuery');
+    finally
+      Issues.Free;
+      Again.Free;
+    end;
+  finally
+    Data.Free;
+    Answers.Free;
+    Document.Free;
+  end;
+end;
+
 procedure CheckRest;
 begin
   var Seen := '';
@@ -555,10 +639,12 @@ end;
 
 begin
   var Folder := ExtractFilePath(ParamStr(0));
+  Counter := TCounter.Create;
   Section('model', CheckModel);
   Section('texts', CheckTexts);
   Section('rows of json', CheckRowsOfJson);
   Section('database', procedure begin CheckDatabase(Folder); end);
+  Section('before a query', procedure begin CheckBeforeQuery(Folder); end);
   Section('rest', CheckRest);
   Section('xml', procedure begin CheckXml(Folder); end);
 

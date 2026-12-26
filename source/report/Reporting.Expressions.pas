@@ -104,12 +104,31 @@ type
     Kind: TReportFunctionKind;
     { what it does, in a line, in the application's language; '' when nobody said }
     Description: string;
+    { written in the script's language (RegisterReportScriptFunction) }
+    IsScript: Boolean;
   end;
+
+  { A function every template has, written as a script's: Body is what stands between its braces }
+  TReportScriptFunction = record
+    Name: string;
+    Parameters: TArray<string>;
+    Body: string;
+  end;
+
+var
+  { Reporting.Script's; nil: the program has no script engine. A function called outside a report, and what is wrong
+    with one ('': nothing) }
+  ReportScriptFunctionCall: function(const AFunction: TReportScriptFunction; const AArguments: TArray<Variant>): Variant;
+  ReportScriptFunctionProblem: function(const AFunction: TReportScriptFunction): string;
 
 { A function of the application's own; one of the same name is replaced }
 procedure RegisterReportFunction(const AName: string; AMinArguments, AMaxArguments: Integer;
   const AFunction: TReportFunction; AKind: TReportFunctionKind = fkOther; const ASignature: string = '';
   const ADescription: string = '');
+{ One in the script's language. It runs in the script of the report that calls it }
+procedure RegisterReportScriptFunction(const AFunction: TReportScriptFunction; AKind: TReportFunctionKind = fkOther;
+  const ASignature: string = ''; const ADescription: string = '');
+function ReportScriptFunctions: TArray<TReportScriptFunction>;
 { Takes a registered function away, and what was said of it; False: there was none. The totals stay }
 function UnregisterReportFunction(const AName: string): Boolean;
 { What a function does, in a line, said from outside - a library of descriptions (Reporting.FunctionLibrary) says it of
@@ -162,6 +181,7 @@ resourcestring
   SReportExprArguments = '%s 함수의 인자 수가 맞지 않습니다';
   SReportExprAggregate = '여기에서는 집계 함수를 쓸 수 없습니다';
   SReportExprNotNumber = '"%s" 은(는) 숫자가 아닙니다';
+  SReportExprNoScript = '이 프로그램에는 스크립트 엔진이 없어 %s 함수를 실행할 수 없습니다';
   SReportExprBracket = '"]" 이 없습니다: %s';
 
 type
@@ -172,6 +192,8 @@ type
     Kind: TReportFunctionKind;
     Signature: string;
     Description: string;
+    { its Body is empty: the function is no script's }
+    Script: TReportScriptFunction;
   end;
 
   TTokenKind = (tkEnd, tkNumber, tkText, tkName, tkSymbol);
@@ -374,6 +396,8 @@ end;
 {$ENDREGION}
 
 {$REGION 'functions'}
+procedure NeedFunctions; forward;
+
 procedure RegisterReportFunction(const AName: string; AMinArguments, AMaxArguments: Integer;
   const AFunction: TReportFunction; AKind: TReportFunctionKind; const ASignature: string;
   const ADescription: string);
@@ -381,7 +405,7 @@ begin
   if Functions = nil then
     Functions := TDictionary<string, TFunctionEntry>.Create;
 
-  var Entry: TFunctionEntry;
+  var Entry := Default(TFunctionEntry);
   Entry.MinArguments := AMinArguments;
   Entry.MaxArguments := AMaxArguments;
   Entry.Body := AFunction;
@@ -397,6 +421,42 @@ begin
   if Described <> nil then
     Described.Remove(Key);
   Functions.AddOrSetValue(Key, Entry);
+end;
+
+procedure RegisterReportScriptFunction(const AFunction: TReportScriptFunction; AKind: TReportFunctionKind;
+  const ASignature, ADescription: string);
+begin
+  NeedFunctions;
+  { its own text, whoever gave it }
+  var Kept: TReportScriptFunction;
+  Kept.Name := UpperCase(Trim(AFunction.Name));
+  Kept.Parameters := Copy(AFunction.Parameters);
+  Kept.Body := AFunction.Body;
+  UniqueString(Kept.Name);
+  UniqueString(Kept.Body);
+  for var I := 0 to High(Kept.Parameters) do
+    UniqueString(Kept.Parameters[I]);
+
+  RegisterReportFunction(Kept.Name, 0, Length(Kept.Parameters),
+    function(const AArguments: TArray<Variant>): Variant
+    begin
+      if not Assigned(ReportScriptFunctionCall) then
+        raise EReportExpression.CreateFmt(SRes(@SReportExprNoScript), [Kept.Name]);
+      Result := ReportScriptFunctionCall(Kept, AArguments);
+    end, AKind, if ASignature <> '' then ASignature else Kept.Name + '(' + string.Join(', ', Kept.Parameters) + ')',
+    ADescription);
+  var Entry := Functions[Kept.Name];
+  Entry.Script := Kept;
+  Functions.AddOrSetValue(Kept.Name, Entry);
+end;
+
+function ReportScriptFunctions: TArray<TReportScriptFunction>;
+begin
+  NeedFunctions;
+  Result := nil;
+  for var Entry in Functions.Values do
+    if Entry.Script.Body <> '' then
+      Result := Result + [Entry.Script];
 end;
 
 procedure RegisterStandardFunctions; forward;
@@ -479,6 +539,7 @@ begin
     Info.Signature := Pair.Value.Signature;
     Info.Kind := Pair.Value.Kind;
     Info.Description := Pair.Value.Description;
+    Info.IsScript := Pair.Value.Script.Body <> '';
     if (Described <> nil) and Described.TryGetValue(Pair.Key, Said) and (Said <> '') then
       Info.Description := Said;
     Result := Result + [Info];
@@ -489,6 +550,7 @@ begin
     Info.Name := Copy(Total, 1, Pos('(', Total) - 1);
     Info.Signature := Total;
     Info.Kind := fkTotal;
+    Info.IsScript := False;
     if (Described = nil) or not Described.TryGetValue(Info.Name, Info.Description) then
       Info.Description := '';
     Result := Result + [Info];
@@ -704,7 +766,7 @@ end;
 procedure TReportNode.CheckCalls(const AIsKnown: TReportKnownName);
 begin
   NeedFunctions;
-  if (Kind = rnCall) and not Functions.ContainsKey(Word) and not (Assigned(AIsKnown) and AIsKnown(Written)) then
+  if (Kind = rnCall) and not Functions.ContainsKey(Word) and not (Assigned(AIsKnown) and (AIsKnown(Written) or AIsKnown(Word))) then
     raise EReportExpression.CreateFmt(SRes(@SReportExprUnknownFunction), [Written]);
   for var Child in Children do
     Child.CheckCalls(AIsKnown);
@@ -790,8 +852,14 @@ begin
           Arguments[I] := Children[I].Evaluate(AScope);
         var Entry: TFunctionEntry;
         if Functions.TryGetValue(Word, Entry) then
-          Result := Entry.Body(Arguments)
-        else if not AScope.CallFunction(Written, Arguments, Result) then
+        begin
+          { a script's function in the script of the report, which may have its own of that name }
+          if (Entry.Script.Body = '') or not AScope.CallFunction(Word, Arguments, Result) then
+            Result := Entry.Body(Arguments);
+        end
+        { as it is written; then as a function of a library that was copied into the script is named }
+        else if not AScope.CallFunction(Written, Arguments, Result) and ((Written = Word) or
+          not AScope.CallFunction(Word, Arguments, Result)) then
           raise EReportExpression.CreateFmt(SRes(@SReportExprUnknownFunction), [Written]);
       end;
 
@@ -1385,7 +1453,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingExpressionsResStrings: array[0..7] of TResStringItem;
+  ReportingExpressionsResStrings: array[0..8] of TResStringItem;
 
 initialization
   ReportingExpressionsResStrings[0].Res := @SReportExprUnexpected; ReportingExpressionsResStrings[0].Name := 'SReportExprUnexpected';
@@ -1396,6 +1464,7 @@ initialization
   ReportingExpressionsResStrings[5].Res := @SReportExprAggregate; ReportingExpressionsResStrings[5].Name := 'SReportExprAggregate';
   ReportingExpressionsResStrings[6].Res := @SReportExprNotNumber; ReportingExpressionsResStrings[6].Name := 'SReportExprNotNumber';
   ReportingExpressionsResStrings[7].Res := @SReportExprBracket; ReportingExpressionsResStrings[7].Name := 'SReportExprBracket';
+  ReportingExpressionsResStrings[8].Res := @SReportExprNoScript; ReportingExpressionsResStrings[8].Name := 'SReportExprNoScript';
   RegisterLangStrings('Reporting.Expressions', ReportingExpressionsResStrings);
 
 finalization

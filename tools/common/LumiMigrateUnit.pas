@@ -697,7 +697,18 @@ begin
   for var Scope in Scopes do
     for var I := 0 to Known.A['here'].Count - 1 do
       if SameText(Known.A['here'].S[I], Scope + AName) then
-        Exit(Known.A['here'].S[I]);
+      begin
+        Result := Known.A['here'].S[I];
+        { the unit Delphi makes for an ActiveX control: the platform's own importer makes another one }
+        if SameText(Result, 'Vcl.OleCtrls') then
+          for var Token in FTokens do
+            if Token.Lower = 'initcontroldata' then
+            begin
+              Tell(mgTodo, AToken, AName, Known.O['gone'].S[Result]);
+              Break;
+            end;
+        Exit;
+      end;
   if FContext.LibraryUnits.IndexOf(LowerCase(AName)) >= 0 then
   begin
     if not FContext.IsBrought and FContext.Resolver.First('unit ' + AName) then

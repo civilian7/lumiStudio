@@ -119,6 +119,8 @@ type
     FOnGetValue: TReportValueEvent;
     FOnBandPrint: TReportBandEvent;
     FOnScriptLog: TReportLogEvent;
+    FRunScripts: Boolean;
+    FIsCancelled: Boolean;
     FOnLoadForm: TReportFormEvent;
     FOnAskParameters: TReportAskEvent;
     FFormFolder: string;
@@ -129,6 +131,8 @@ type
     procedure SetJsonData(AValue: TStrings);
     function GetParameter(const AParameter: string): Variant;
     procedure SetParameter(const AParameter: string; const AValue: Variant);
+    { the template, when its script may run }
+    function RunnableDocument: TReportDocument;
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
@@ -147,6 +151,9 @@ type
     function AskParameters: Boolean;
     { the pages; the caller frees them }
     function Prepare: TReportPages;
+    { from an event of the report, or from another thread when Prepare runs in one: Prepare stops at the next band with
+      EReportCancelled, which an application passes over in silence. A later Prepare begins anew }
+    procedure Cancel;
     procedure Preview;
     { False: nothing was printed (the printer dialog closed, no pages) }
     function Print: Boolean;
@@ -185,6 +192,8 @@ type
     property OnGetData: TReportDataEvent read FOnGetData write FOnGetData;
     property OnGetValue: TReportValueEvent read FOnGetValue write FOnGetValue;
     property OnBandPrint: TReportBandEvent read FOnBandPrint write FOnBandPrint;
+    { False: a template with a script is an error; for an application that prints templates of others }
+    property RunScripts: Boolean read FRunScripts write FRunScripts default True;
     { a line the template's script wrote with log(): the band and the row first }
     property OnScriptLog: TReportLogEvent read FOnScriptLog write FOnScriptLog;
     property OnLoadForm: TReportFormEvent read FOnLoadForm write FOnLoadForm;
@@ -234,6 +243,7 @@ uses
 {$ENDREGION}
 
 resourcestring
+  SReportNoScripts = '이 프로그램은 스크립트가 있는 템플릿을 실행하지 않습니다';
   SReportNoTemplate = '리포트에 템플릿이 없습니다: %s';
   SReportPdfCaption = 'PDF 문서';
   SReportPdfFilter = 'PDF 문서 (*.pdf)|*.pdf';
@@ -968,6 +978,7 @@ begin
   FDataSets := TReportDataSets.Create(Self, TReportDataSetItem);
   FParameters := TDictionary<string, Variant>.Create;
   FConfirmPrinter := True;
+  FRunScripts := True;
   FInkLevel := 100;
   FBarcodeTrim := REPORT_BARCODE_TRIM;
 end;
@@ -1084,9 +1095,24 @@ begin
   end;
 end;
 
+function TReport.RunnableDocument: TReportDocument;
+begin
+  Result := CreateDocument;
+  if not FRunScripts and (Trim(Result.Script.Text) <> '') then
+  begin
+    Result.Free;
+    raise EReportEngine.Create(SRes(@SReportNoScripts));
+  end;
+end;
+
+procedure TReport.Cancel;
+begin
+  FIsCancelled := True;
+end;
+
 function TReport.AskParameters: Boolean;
 begin
-  var Document := CreateDocument;
+  var Document := RunnableDocument;
   var Data: TReportData := nil;
   try
     if not ReportAsksParameters(Document) then
@@ -1121,7 +1147,8 @@ end;
 
 function TReport.Prepare: TReportPages;
 begin
-  var Document := CreateDocument;
+  FIsCancelled := False;
+  var Document := RunnableDocument;
   var Data: TReportData := nil;
   var Engine: TReportEngine := nil;
   try
@@ -1135,6 +1162,12 @@ begin
     Engine.OnGetValue := FOnGetValue;
     Engine.OnBandPrint := FOnBandPrint;
     Engine.OnScriptLog := FOnScriptLog;
+    Engine.RunScripts := FRunScripts;
+    Engine.ShouldStop :=
+      function: Boolean
+      begin
+        Result := FIsCancelled;
+      end;
     Engine.EventSender := Self;
     Engine.SigningKey := FSigningKey;
     Result := Engine.Run;
@@ -1261,7 +1294,7 @@ var
   PdfFilter, ExcelFilter, HwpxFilter: IPrintExportFilter;
 
 var
-  ReportResStrings: array[0..6] of TResStringItem;
+  ReportResStrings: array[0..7] of TResStringItem;
 
 initialization
   ReportResStrings[0].Res := @SReportNoTemplate; ReportResStrings[0].Name := 'SReportNoTemplate';
@@ -1271,6 +1304,7 @@ initialization
   ReportResStrings[4].Res := @SReportExcelFilter; ReportResStrings[4].Name := 'SReportExcelFilter';
   ReportResStrings[5].Res := @SReportHwpxCaption; ReportResStrings[5].Name := 'SReportHwpxCaption';
   ReportResStrings[6].Res := @SReportHwpxFilter; ReportResStrings[6].Name := 'SReportHwpxFilter';
+  ReportResStrings[7].Res := @SReportNoScripts; ReportResStrings[7].Name := 'SReportNoScripts';
   RegisterLangStrings('Vcl.Report', ReportResStrings);
   { another PDF writer stays }
   if TPrintExport.IndexOfExtension('.pdf') < 0 then

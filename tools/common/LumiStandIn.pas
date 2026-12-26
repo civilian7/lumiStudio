@@ -295,7 +295,8 @@ end;
 function TStandIn.Render(AFirst, ALast: Integer): string;
 begin
   Result := '';
-  for var I := AFirst to ALast do
+  { a declaration that does not end: up to the last there is }
+  for var I := AFirst to (if ALast < High(FTokens) then ALast else High(FTokens)) do
   begin
     var IsWord := FTokens[I].Kind in [tkIdentifier, tkNumber, tkString];
     if (I > AFirst) and ((IsWord and (FTokens[I - 1].Kind in [tkIdentifier, tkNumber, tkString])) or (IsWord and Among(FTokens[I - 1].Text, [',', ';', ':', '=', ')', ']'])) or
@@ -376,8 +377,6 @@ begin
     { an attribute; a semicolon too many }
     if Token.IsWord('[') or Token.IsWord(';') then
     begin
-      if Token.IsWord('[') then
-        FAt := SkipTo(']');
       if Token.IsWord('[') then
       begin
         var Depth := 0;

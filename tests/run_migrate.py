@@ -1031,6 +1031,22 @@ def repaired_checks():
         check(subprocess.run([next((WORK / 'repaired-out').rglob('Fix.exe'))], timeout=30).returncode == 42, 'a unit of a library, changed where there is one way: it runs')
 
 
+# a stand-in of a unit with an attribute before its class; a declaration without an end does not run on
+@side_by_side
+def attribute_checks():
+    vendor = source('attribute-lib', {
+        'VendorBar.pas': 'unit VendorBar;\ninterface\nuses Classes, Controls;\ntype\n  [ComponentPlatforms(pfidWindows)]\n  TVendorBar = class(TCustomControl)\n  public\n    function Items: TArray<Integer>;\n    procedure Go;\n  end;\n'
+                         '  [Weak]\n  TVendorMore = class(TComponent)\n  published\n    property Size: Integer read FSize write FSize default 3;\n  end;\n'
+                         'implementation\nfunction TVendorBar.Items: TArray<Integer>;\nbegin\n  Result := [1, 2];\n  if Result = nil then Result := [3];\nend;\nprocedure TVendorBar.Go;\nbegin\n  NowhereAtAll;\nend;\nend.\n'})
+    code, result = lumi('migrate', source('attribute', {
+        'Attr.dpr': "program Attr; uses VendorBar; begin Halt(Length(TVendorBar.Create(nil).Items) + TVendorMore.Create(nil).Size); end."}), f'--lib={vendor}', '--adapters', f'--out={WORK / "attribute-out"}')
+    check('migrate' in result and result['migrate']['standIns'] == 1, 'a stand-in: an attribute before a class', result)
+    code, result = lumi('build', WORK / 'attribute-out')
+    check(code == 0, 'a stand-in: an attribute before a class, the project builds', result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'attribute-out').rglob('Attr.exe'))], timeout=30).returncode == 3, 'a stand-in: an attribute before a class, it runs')
+
+
 # two units that use each other, each with a line to change: the compiler tells the errors of both when it is asked for one
 @side_by_side
 def circle_checks():
@@ -1046,6 +1062,47 @@ def circle_checks():
     check(code == 0, 'units of a library that use each other: the project builds', result['diagnostics'])
     if code == 0:
         check(subprocess.run([next((WORK / 'circle-out').rglob('Circle.exe'))], timeout=30).returncode == 33, 'units of a library that use each other: it runs')
+
+
+# a program's icon: the file its settings name, the one in its .res, the one a new project gets; a console program has none
+@side_by_side
+def icon_checks():
+    picture = (ROOT / 'source/ide/res/default-app-gat.ico').read_bytes()
+    count = int.from_bytes(picture[4:6], 'little')
+
+    def entry(kind, name, data):
+        named = b'\xff\xff' + name.to_bytes(2, 'little') if isinstance(name, int) else (name + '\0').encode('utf-16-le')
+        named += bytes(-len(named) % 4)
+        head = len(data).to_bytes(4, 'little') + (28 + len(named)).to_bytes(4, 'little') + b'\xff\xff' + kind.to_bytes(2, 'little') + named + bytes(16)
+        return head + data + bytes(-len(data) % 4)
+    resource, group = entry(0, 0, b''), picture[:6]
+    for index in range(count):
+        place = picture[6 + index * 16:22 + index * 16]
+        size, start = int.from_bytes(place[8:12], 'little'), int.from_bytes(place[12:16], 'little')
+        resource += entry(3, index + 1, picture[start:start + size])
+        group += place[:12] + (index + 1).to_bytes(2, 'little')
+    resource += entry(14, 'MAINICON', group)
+    program = "program Icon;\n{$R *.res}\nuses Forms;\nbegin\n  Application.Initialize;\nend.\n"
+    settings = ('<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003"><PropertyGroup><MainSource>Icon.dpr</MainSource></PropertyGroup>'
+                '<PropertyGroup Condition="\'$(Base)\'!=\'\'"><Icon_MainIcon>pics\\own.ico</Icon_MainIcon></PropertyGroup></Project>')
+
+    def moved(folder, files):
+        code, result = lumi('migrate', source(folder, files), f'--out={WORK / (folder + "-out")}')
+        made = json.loads(next((WORK / (folder + '-out')).glob('*.lumiproj')).read_text('utf-8-sig')).get('icon')
+        return result['migrate'], made, (WORK / (folder + '-out') / made).read_bytes() if made else b''
+    told, made, data = moved('icon-named', {'Icon.dpr': program, 'Icon.dproj': settings, 'pics/own.ico': picture})
+    check(made == 'own.ico' and data == picture, "a program's icon: the file its settings name", (told, made))
+    told, made, data = moved('icon-res', {'Icon.dpr': program, 'Icon.res': resource})
+    check(made == 'Icon.ico' and data == picture, "a program's icon: the one in its .res", (told, made, len(data), len(picture)))
+    told, made, data = moved('icon-lost', {'Icon.dpr': program, 'Icon.dproj': settings, 'Icon.res': resource})
+    check(made == 'Icon.ico' and data == picture and any('own.ico is not there' in note['text'] for note in told['notes']), "a program's icon: its file is not there, and that is told", (told, made))
+    code, result = lumi('build', WORK / 'icon-lost-out')
+    check(code == 0, "a program's icon: the project builds", result['diagnostics'])
+    usual = ROOT / 'bin/default.ico'
+    told, made, data = moved('icon-none', {'Icon.dpr': program})
+    check((made == 'Icon.ico' and data == usual.read_bytes()) if usual.exists() else made is None, "a program's icon: the one a new project gets", (told, made))
+    told, made, data = moved('icon-console', {'Icon.dpr': '{$APPTYPE CONSOLE}\n' + program, 'Icon.res': resource})
+    check(made is None, "a program's icon: a console program has none", (told, made))
 
 
 # a library without a source: Delphi writes down what it declares (interfaces, made by it from the sources in library), stand-ins

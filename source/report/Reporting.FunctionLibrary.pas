@@ -11,9 +11,12 @@ unit Reporting.FunctionLibrary;
       <function name="VAT" kind="number" parameters="amount, rate" expression="ROUND(amount * NVL(rate, 0.1), 0)">
         <description lang="ko">부가세</description>
       </function>
+      <function name="GRADE" kind="text" parameters="amount">
+        <script>return amount >= 1000 ? "A" : "B";</script>
+      </function>
     </functions>
 
-  A function without an expression is one the engine (or the application) has: the file adds its description. With
+  A function without an expression and without a script is one the engine (or the application) has: the file adds its description. With
   one, it is registered - VAT(amount, rate) - and replaces any of that name. An argument left out is null. Nothing of
   the engine's is written here in code: a designer loads the library it ships with, and any the reader adds. }
 
@@ -44,10 +47,14 @@ type
     Parameters: string;
     { empty: the function is one the engine has, and the entry describes it }
     Expression: string;
+    { in place of an expression: what stands between the braces of a function of a template's script }
+    Script: string;
     { as it is called, when the name and the parameters do not say it }
     Signature: string;
     constructor Create;
     destructor Destroy; override;
+    { it has an expression or a script: the function is the file's own }
+    function IsDefined: Boolean;
     function ParameterNames: TArray<string>;
     { VAT(amount, rate) }
     function Heading: string;
@@ -115,8 +122,10 @@ resourcestring
   SLibraryFunction = '함수 %s: %s';
   SLibraryKind = '모르는 종류입니다: %s';
   SLibraryFile = '%s: %s';
+  SLibraryNoScript = '이 프로그램에는 스크립트 엔진이 없습니다';
   SLibraryBadName = '함수 이름은 글자로 시작하고 글자, 숫자, 밑줄만 씁니다: %s';
   SLibraryBadParameter = '매개변수 이름은 글자로 시작하고 글자, 숫자, 밑줄만 씁니다: %s';
+  SLibraryBoth = '식과 스크립트 가운데 하나만 적습니다';
   SLibraryTotalName = '집계 함수의 이름은 쓸 수 없습니다: %s';
 
 type
@@ -235,6 +244,19 @@ begin
   inherited;
 end;
 
+function TReportLibraryFunction.IsDefined: Boolean;
+begin
+  Result := (Trim(Expression) <> '') or (Trim(Script) <> '');
+end;
+
+{ as the expressions register it }
+function ScriptOf(AFunction: TReportLibraryFunction): TReportScriptFunction;
+begin
+  Result.Name := UpperCase(Trim(AFunction.Name));
+  Result.Parameters := AFunction.ParameterNames;
+  Result.Body := AFunction.Script;
+end;
+
 function TReportLibraryFunction.ParameterNames: TArray<string>;
 begin
   Result := nil;
@@ -289,8 +311,10 @@ begin
     Exit(SRes(@SLibraryNoName));
   if not IsName(Written) then
     Exit(SRes(@SLibraryBadName, [Written]));
-  if Trim(Expression) = '' then
+  if not IsDefined then
     Exit;
+  if (Trim(Expression) <> '') and (Trim(Script) <> '') then
+    Exit(SRes(@SLibraryBoth));
 
   for var Total in TotalNames do
     if SameText(Total, Written) then
@@ -298,6 +322,8 @@ begin
   for var Parameter in ParameterNames do
     if not IsName(Parameter) then
       Exit(SRes(@SLibraryBadParameter, [Parameter]));
+  if Trim(Script) <> '' then
+    Exit(if Assigned(ReportScriptFunctionProblem) then ReportScriptFunctionProblem(ScriptOf(Self)) else '');
   try
     TReportExpression.Create(Expression).Free;
   except
@@ -309,8 +335,14 @@ end;
 function TReportLibraryFunction.Evaluate(const AArguments: TArray<Variant>): Variant;
 begin
   { one that only describes a function: the function itself }
-  if Trim(Expression) = '' then
+  if not IsDefined then
     Exit(CallReportFunction(Name, AArguments));
+  if Trim(Script) <> '' then
+  begin
+    if not Assigned(ReportScriptFunctionCall) then
+      raise EReportFunctionLibrary.Create(SRes(@SLibraryNoScript));
+    Exit(ReportScriptFunctionCall(ScriptOf(Self), AArguments));
+  end;
   var Body := TReportExpression.Create(Expression);
   var Scope := TParameterScope.Create(ParameterNames, AArguments);
   try
@@ -399,7 +431,9 @@ begin
       while Line.IsAssigned do
       begin
         if (Line.Kind = xnkElement) and (LocalName(Line.Name) = 'description') then
-          One.Describe(Line.GetAttr('lang'), Line.Text);
+          One.Describe(Line.GetAttr('lang'), Line.Text)
+        else if (Line.Kind = xnkElement) and (LocalName(Line.Name) = 'script') then
+          One.Script := Line.Text.Trim([#13, #10]);
         Line := Line.NextSibling;
       end;
     end;
@@ -422,11 +456,14 @@ begin
   begin
     var Node := Root.AppendChild('function');
     Node.SetAttr('name', UpperCase(Trim(One.Name)));
-    if Trim(One.Expression) <> '' then
+    if One.IsDefined then
     begin
       Node.SetAttr('kind', KindNames[One.Kind]);
       Node.SetAttr('parameters', string.Join(', ', One.ParameterNames));
-      Node.SetAttr('expression', Trim(One.Expression));
+      if Trim(One.Expression) <> '' then
+        Node.SetAttr('expression', Trim(One.Expression))
+      else
+        Node.AppendChild('script').Text := One.Script.Replace(#13#10, #10);
     end;
     if Trim(One.Signature) <> '' then
       Node.SetAttr('signature', Trim(One.Signature));
@@ -456,8 +493,10 @@ begin
 
     var Name := UpperCase(Trim(One.Name));
     var Line := One.Description(Language, True);
-    if Trim(One.Expression) = '' then
+    if not One.IsDefined then
       DescribeReportFunction(Name, Line, Trim(One.Signature))
+    else if Trim(One.Script) <> '' then
+      RegisterReportScriptFunction(ScriptOf(One), One.Kind, One.Heading, Line)
     else
     begin
       var Names := One.ParameterNames;
@@ -472,7 +511,7 @@ end;
 procedure TReportFunctionLibrary.Unregister;
 begin
   for var One in FFunctions do
-    if Trim(One.Expression) <> '' then
+    if One.IsDefined then
       UnregisterReportFunction(Trim(One.Name));
 end;
 {$ENDREGION}
@@ -511,7 +550,7 @@ begin
 end;
 
 var
-  ReportingFunctionLibraryResStrings: array[0..7] of TResStringItem;
+  ReportingFunctionLibraryResStrings: array[0..9] of TResStringItem;
 
 initialization
   Bodies := TObjectList<TReportExpression>.Create(True);
@@ -523,6 +562,8 @@ initialization
   ReportingFunctionLibraryResStrings[5].Res := @SLibraryBadName; ReportingFunctionLibraryResStrings[5].Name := 'SLibraryBadName';
   ReportingFunctionLibraryResStrings[6].Res := @SLibraryBadParameter; ReportingFunctionLibraryResStrings[6].Name := 'SLibraryBadParameter';
   ReportingFunctionLibraryResStrings[7].Res := @SLibraryTotalName; ReportingFunctionLibraryResStrings[7].Name := 'SLibraryTotalName';
+  ReportingFunctionLibraryResStrings[8].Res := @SLibraryBoth; ReportingFunctionLibraryResStrings[8].Name := 'SLibraryBoth';
+  ReportingFunctionLibraryResStrings[9].Res := @SLibraryNoScript; ReportingFunctionLibraryResStrings[9].Name := 'SLibraryNoScript';
   RegisterLangStrings('Reporting.FunctionLibrary', ReportingFunctionLibraryResStrings);
 
 finalization

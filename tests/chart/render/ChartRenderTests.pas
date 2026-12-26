@@ -31,6 +31,7 @@ uses
   Charting.Traces.Candlestick,
   Charting.Traces.OHLC,
   Charting.Traces.Pie,
+  Charting.Interaction,
   Charting.Pipeline,
   Charting.Panes,
   Charting.Pipeline3D;
@@ -112,6 +113,7 @@ type
     procedure Legend_AboveTheAxisAtTheTop;
     procedure Panes_ShareTheirAcross;
     procedure Panes_TheirSplitter;
+    procedure HitIndex_FindsWhatLookingAtAllFinds;
     procedure Line_ManyPointsAreThinnedByThePixel;
     procedure Line_ThatTurnsBackIsKept;
     procedure Bar_ManyBarsShareAPixel;
@@ -1183,6 +1185,129 @@ begin
   AssertEquals('the others stay', 1, LWeights[2], 0.001);
   LWeights := TChartPanes.DragSplitter(LPlots, [2, 1, 1], 0, 1000);
   AssertEquals('no less than the least height', 0.3, LWeights[1], 0.001);
+end;
+
+{ lines in order, clouds, gaps, the same place twice, a log axis: the same point as looking at each one }
+procedure TChartRenderTests.HitIndex_FindsWhatLookingAtAllFinds;
+const
+  WIDTH = 900;
+  HEIGHT = 500;
+
+  function Axis(AMin, AMax: Double; ABase, ASpan: Single; AIsLog: Boolean): TChartAxisXform;
+  begin
+    Result.IsLog := AIsLog;
+    Result.Base := if AIsLog then Log10(AMin) else AMin;
+    Result.InvSpan := 1 / (if AIsLog then Log10(AMax) - Log10(AMin) else AMax - AMin);
+    Result.PxBase := ABase;
+    Result.PxSpan := ASpan;
+  end;
+
+begin
+  RandSeed := 11;
+  var LFound := 0;
+  for var LKind := 0 to 4 do
+  begin
+    var LX: TArray<Double>;
+    var LY: TArray<Double>;
+    SetLength(LX, 20000);
+    SetLength(LY, 20000 - LKind);   { of two lengths the shorter }
+    for var I := 0 to High(LX) do
+    begin
+      LX[I] := if LKind in [1, 3] then Random * 100 else I / 200;
+      if I <= High(LY) then
+      begin
+        LY[I] := if LKind in [1, 3] then Random * 100 else 50 + 40 * Sin(I / 900);
+        if (LKind >= 2) and (Random(50) = 0) then
+        begin
+          LY[I] := NaN;
+        end;
+
+        if (LKind = 3) and (I > 0) and (Random(3) = 0) then
+        begin
+          LX[I] := LX[I - 1];
+          LY[I] := LY[I - 1];
+        end;
+      end;
+    end;
+
+    var LAcross := Axis(if LKind = 4 then 0.1 else 0, 100, 0, WIDTH, LKind = 4);
+    var LUp := Axis(0, 100, HEIGHT, -HEIGHT, False);
+    var LIndex := TChartHitIndex.Create(LX, LY);
+    try
+      AssertTrue('of these', LIndex.IsOf(LX, LY));
+      AssertFalse('not of others', LIndex.IsOf(Copy(LX), LY));
+      for var LTurn := 1 to 60 do
+      begin
+        var LAtX: Single := Random(WIDTH + 40) - 20;
+        var LAtY: Single := Random(HEIGHT + 40) - 20;
+        var LPoint := -1;
+        var LLine := -1;
+        var LColumn := -1;
+        var LPointBest: Single := 144;
+        var LLineBest: Single := 64;
+        var LColumnBest: Single := 1E30;
+        for var I := 0 to High(LY) do
+        begin
+          var LPx := LAcross.Apply(LX[I]);
+          var LPy := LUp.Apply(LY[I]);
+          var LAway: Single := Sqr(LPx - LAtX) + Sqr(LPy - LAtY);
+          if LAway <= LPointBest then
+          begin
+            LPointBest := LAway;
+            LPoint := I;
+          end;
+
+          if Abs(LPx - LAtX) < LColumnBest then
+          begin
+            LColumnBest := Abs(LPx - LAtX);
+            LColumn := I;
+          end;
+
+          if (I = High(LY)) or IsNan(LPx) or IsNan(LPy) or IsNan(LUp.Apply(LY[I + 1])) then
+          begin
+            Continue;
+          end;
+
+          var LVx := LAcross.Apply(LX[I + 1]) - LPx;
+          var LVy := LUp.Apply(LY[I + 1]) - LPy;
+          var LSquare := LVx * LVx + LVy * LVy;
+          var LAlong: Single := 0;
+          if LSquare > 0 then
+          begin
+            LAlong := EnsureRange(((LAtX - LPx) * LVx + (LAtY - LPy) * LVy) / LSquare, 0.0, 1.0);
+          end;
+
+          LAway := Sqr(LPx + LAlong * LVx - LAtX) + Sqr(LPy + LAlong * LVy - LAtY);
+          if LAway <= LLineBest then
+          begin
+            LLineBest := LAway;
+            LLine := I;
+          end;
+        end;
+
+        var LWhere := Format('kind %d at %.0f, %.0f', [LKind, LAtX, LAtY]);
+        var LBest: Single := 144;
+        AssertEquals('the point, ' + LWhere, LPoint, LIndex.FindPoint(LAcross, LUp, LAtX, LAtY, LBest));
+        LBest := 64;
+        AssertEquals('the line, ' + LWhere, LLine, LIndex.FindSegment(LAcross, LUp, LAtX, LAtY, LBest));
+        LBest := 1E30;
+        AssertEquals('the column, ' + LWhere, LColumn, LIndex.FindColumn(LAcross, LAtX, LBest));
+        LFound := LFound + Ord(LPoint >= 0) + Ord(LLine >= 0);
+      end;
+    finally
+      LIndex.Free;
+    end;
+  end;
+
+  AssertTrue('some were near', LFound > 100);
+
+  var LNone := TChartHitIndex.Create(nil, [1]);
+  try
+    var LBest: Single := 144;
+    AssertEquals('of nothing', -1, LNone.FindPoint(Default(TChartAxisXform), Default(TChartAxisXform), 0, 0, LBest));
+  finally
+    LNone.Free;
+  end;
 end;
 {$ENDREGION}
 

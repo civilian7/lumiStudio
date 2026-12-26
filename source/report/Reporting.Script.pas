@@ -8,6 +8,7 @@ unit Reporting.Script;
     value("SUM(Amount)")   a report expression
     row.Amount             a field of the row under way; row["Unit price"]
     params.Closing         a parameter
+    rows("sales")          every row of a table, as an array of objects; read-only
     log(a, b)              a line for who writes the report (TReportEngine.OnScriptLog)
     escapeHtml(text)       a text among the tags of an HTML item
   A name the report does not have is an error, not null. The script runs in strict mode, and an event's object takes no
@@ -58,8 +59,10 @@ uses
 {$ENDREGION}
 
 resourcestring
+  SReportScriptNoTable = '표가 없습니다: %s';
   SReportScriptNoField = '필드가 없습니다: %s';
   SReportScriptNoParameter = '매개변수가 없습니다: %s';
+  SReportScriptNoReport = '리포트 밖에서 실행하는 함수는 리포트의 값을 읽을 수 없습니다';
   SReportScriptOutside = '함수 밖에서는 리포트의 값을 읽을 수 없습니다';
 
 const
@@ -77,6 +80,17 @@ const
     ' var t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;' +
     ' return ((t ^ t >>> 14) >>> 0) / 4294967296; }; })(%d);';
 
+  { what a row of rows() is made from: the names every object has, and an error for the rest. A field written in
+    another case is found, as an expression finds it }
+  RowBase =
+    '(function () { return new Proxy({}, { get: function (target, key, row) {' +
+    ' if (typeof key === "symbol" || key === "toJSON" || key in Object.prototype) return Object.prototype[key];' +
+    ' var lower = key.toLowerCase(), names = Object.keys(row);' +
+    ' for (var i = 0; i < names.length; i++) if (names[i].toLowerCase() === lower) return row[names[i]];' +
+    ' throw new Error("%s" + key); } }); })()';
+
+  { the file name of a library's function: library:GRADE }
+  LibraryPrefix = 'library:';
   { row, params and log of the natives beside them, which are taken away: properties that can be redefined, so a script
     may have a row of its own }
   ReportNames =
@@ -102,6 +116,8 @@ type
     FHost: TReportScriptHost;
     { the script itself runs, before any page: there is no row and no total yet }
     FIsLoading: Boolean;
+    { rows("sales"), once made: by the lower-case name }
+    FTables: TDictionary<string, JSValue>;
     { the script's functions by name; undefined: it has none of that name }
     FFunctions: TDictionary<string, JSValue>;
     { calls inside one another share the first one's time }
@@ -112,6 +128,9 @@ type
     function FromScript(const AValue: JSValueConst): Variant;
     { the exception the context holds, as one of ours }
     procedure RaiseException(const AFunction: string);
+    { a function of a library, as a global one the template may write over }
+    procedure AddFunction(const AFunction: TReportScriptFunction);
+    function RowsOf(const AName: string): JSValue;
     { not to be freed }
     function FunctionOf(const AName: string): JSValue;
     { the caller frees it }
@@ -159,6 +178,18 @@ begin
       if not AScript.FHost.FindField(AText, Value) then
         raise EReportEngine.Create(SRes(@SReportScriptNoField, [AText]));
       Result := AScript.ToScript(Value);
+    end);
+end;
+
+function ScriptRows(AContext: PJSContext; AThis: JSValueConst; ACount: Integer; AArguments: PJSValueConst): JSValue;
+  cdecl;
+begin
+  Result := AnswerWith(AContext, ACount, AArguments,
+    function(AScript: TQuickJSReportScript; const AText: string): JSValue
+    begin
+      if AScript.FIsLoading then
+        raise EReportEngine.Create(SRes(@SReportScriptOutside));
+      Result := AScript.RowsOf(AText);
     end);
 end;
 
@@ -242,7 +273,7 @@ begin
   var Text := TStringBuilder.Create;
   try
     for var Info in ReportFunctions do
-      if Info.Kind <> fkTotal then
+      if (Info.Kind <> fkTotal) and not Info.IsScript then
         Text.Append('var ').Append(Info.Name).Append(' = function () { return __report("').Append(Info.Name)
           .Append('", ...arguments); };');
     Result := Text.ToString;
@@ -256,6 +287,7 @@ begin
   inherited Create;
   FHost := AHost;
   FFunctions := TDictionary<string, JSValue>.Create;
+  FTables := TDictionary<string, JSValue>.Create;
 
   FRuntime := TQuickJSRuntime.Create;
   if ReportScriptMemoryLimit > 0 then
@@ -269,6 +301,7 @@ begin
   FContext.RegisterFunction('__field', ScriptField, 1);
   FContext.RegisterFunction('__parameter', ScriptParameter, 1);
   FContext.RegisterFunction('__log', ScriptLog, 1);
+  FContext.RegisterFunction('rows', ScriptRows, 1);
   FContext.RegisterFunction('escapeHtml', ScriptEscapeHtml, 1);
 
   try
@@ -278,6 +311,8 @@ begin
     FContext.Eval(Format(SeededRandom, [Int64(ASeed)]), 'random').Free;
     FContext.Eval(FunctionsForScripts, 'functions').Free;
     FContext.Eval(ReportNames, 'names').Free;
+    for var Shared in ReportScriptFunctions do
+      AddFunction(Shared);
   except
     on Error: EQuickJSException do
       raise EReportScript.Create('', Error.Message);
@@ -301,13 +336,18 @@ destructor TQuickJSReportScript.Destroy;
 begin
   { the values before their context, the context before its runtime }
   if FContext <> nil then
+  begin
     for var Named in FFunctions.Values do
       JS_FreeValue(FContext.Handle, Named);
+    for var Table in FTables.Values do
+      JS_FreeValue(FContext.Handle, Table);
+  end;
   FToDate.Free;
   FFromDate.Free;
   FContext := nil;
   FRuntime := nil;
   FFunctions.Free;
+  FTables.Free;
   FHost.Free;
   inherited;
 end;
@@ -561,7 +601,17 @@ begin
   var Stack := JS_GetPropertyStr(AContext, AError, 'stack');
   var Text := if JS_IsException_(Stack) or JS_IsUndefined_(Stack) then '' else TextOf(Stack);
   JS_FreeValue(AContext, Stack);
+  { in a function of a library: its name and line, then the script's line that called it }
+  var InLibrary := Pos(LibraryPrefix, Text);
   var Found := Pos('script:', Text);
+  if (InLibrary > 0) and ((Found = 0) or (InLibrary < Found)) then
+  begin
+    var Place := Text.Substring(InLibrary + Length(LibraryPrefix) - 1).Split([':', ')', #10]);
+    var Inside := if Length(Place) > 1 then StrToIntDef(Place[1], 0) else 0;
+    { the heading is the first line }
+    if Inside > 1 then
+      AMessage := Format('%s:%d: %s', [Place[0], Inside - 1, AMessage]);
+  end;
   if Found = 0 then
     Exit;
   var Parts := Text.Substring(Found + Length('script:') - 1).Split([':', ')', #10, ' ']);
@@ -569,6 +619,74 @@ begin
     ALine := StrToIntDef(Parts[0], 0);
   if Length(Parts) > 1 then
     AColumn := StrToIntDef(Parts[1], 0);
+end;
+
+{ A frozen array of objects that cannot be written. A field that is not there is looked for in what the object is made
+  from, and that one raises }
+function TQuickJSReportScript.RowsOf(const AName: string): JSValue;
+begin
+  var Context := FContext.Handle;
+  var Key := LowerCase(AName);
+  if FTables.TryGetValue(Key, Result) then
+    Exit(JS_DupValue(Context, Result));
+
+  var Table := FHost.FindRows(AName);
+  if Table = nil then
+    raise EReportEngine.Create(SRes(@SReportScriptNoTable, [AName]));
+  var Names: TArray<UTF8String>;
+  SetLength(Names, Table.Columns.Count);
+  for var I := 0 to High(Names) do
+    Names[I] := UTF8String(Table.Columns[I]);
+
+  var Base := FContext.Eval(Format(RowBase, [SRes(@SReportScriptNoField, [''])]), 'rows');
+  Result := JS_NewArray(Context);
+  try
+    try
+      for var I := 0 to Table.RowCount - 1 do
+      begin
+        var Row := JS_NewObjectProto(Context, Base.RawValue);
+        if JS_IsException_(Row) then
+          raise EReportEngine.Create(FContext.GetException);
+        for var J := 0 to High(Names) do
+          if JS_DefinePropertyValueStr(Context, Row, PAnsiChar(Names[J]), ToScript(Table[I, J]),
+            JS_PROP_ENUMERABLE) < 0 then
+          begin
+            JS_FreeValue(Context, Row);
+            raise EReportEngine.Create(FContext.GetException);
+          end;
+        JS_PreventExtensions(Context, Row);
+        { the array takes the row }
+        if JS_SetPropertyUint32(Context, Result, UInt32(I), Row) < 0 then
+          raise EReportEngine.Create(FContext.GetException);
+      end;
+      JS_FreezeObject(Context, Result);
+    except
+      JS_FreeValue(Context, Result);
+      raise;
+    end;
+  finally
+    Base.Free;
+  end;
+  FTables.Add(Key, JS_DupValue(Context, Result));
+end;
+
+procedure TQuickJSReportScript.AddFunction(const AFunction: TReportScriptFunction);
+begin
+  { an argument left out is null, as in an expression }
+  var Heading := '';
+  for var Parameter in AFunction.Parameters do
+    Heading := Heading + (if Heading = '' then '' else ', ') + Parameter + ' = null';
+  var Source := UTF8String('(function ' + AFunction.Name + '(' + Heading + ') {' + #10 + AFunction.Body + #10 + '})');
+  var FileName := UTF8String(LibraryPrefix + AFunction.Name);
+  var Made := JS_Eval(FContext.Handle, PAnsiChar(Source), NativeUInt(Length(Source)), PAnsiChar(FileName),
+    JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_STRICT);
+  if JS_IsException_(Made) then
+    RaiseException(AFunction.Name);
+
+  var World := JS_GetGlobalObject(FContext.Handle);
+  var Name := UTF8String(AFunction.Name);
+  JS_DefinePropertyValueStr(FContext.Handle, World, PAnsiChar(Name), Made, JS_PROP_CONFIGURABLE or JS_PROP_WRITABLE);
+  JS_FreeValue(FContext.Handle, World);
 end;
 
 procedure TQuickJSReportScript.RaiseException(const AFunction: string);
@@ -640,6 +758,58 @@ procedure TProbeHost.Log(const AText: string);
 begin
 end;
 
+type
+  { a function tried by itself }
+  TLoneHost = class(TProbeHost)
+  public
+    function Value(const AExpression: string): Variant; override;
+    function FindField(const AName: string; out AValue: Variant): Boolean; override;
+    function FindParameter(const AName: string; out AValue: Variant): Boolean; override;
+  end;
+
+function TLoneHost.Value(const AExpression: string): Variant;
+begin
+  raise EReportEngine.Create(SRes(@SReportScriptNoReport));
+end;
+
+function TLoneHost.FindField(const AName: string; out AValue: Variant): Boolean;
+begin
+  raise EReportEngine.Create(SRes(@SReportScriptNoReport));
+end;
+
+function TLoneHost.FindParameter(const AName: string; out AValue: Variant): Boolean;
+begin
+  raise EReportEngine.Create(SRes(@SReportScriptNoReport));
+end;
+
+function CallScriptFunction(const AFunction: TReportScriptFunction; const AArguments: TArray<Variant>): Variant;
+begin
+  var Script := TQuickJSReportScript.Create('', TLoneHost.Create, 0, ReportScriptTimeLimit);
+  try
+    { it may not be registered yet, or be another one than is }
+    Script.AddFunction(AFunction);
+    Result := Script.Call(AFunction.Name, AArguments);
+  finally
+    Script.Free;
+  end;
+end;
+
+function ScriptFunctionProblem(const AFunction: TReportScriptFunction): string;
+begin
+  Result := '';
+  var Script := TQuickJSReportScript.Create('', TLoneHost.Create, 0, ReportScriptTimeLimit);
+  try
+    try
+      Script.AddFunction(AFunction);
+    except
+      on Error: EReportScript do
+        Result := if Error.Line > 1 then Format('%d: %s', [Error.Line - 1, Error.Problem]) else Error.Problem;
+    end;
+  finally
+    Script.Free;
+  end;
+end;
+
 function NewScriptProbe(const ASource: string; out AMessage: string; out ALine: Integer): TReportScriptProbe;
 const
   { what runs outside the functions should be next to nothing }
@@ -660,17 +830,23 @@ begin
 end;
 
 var
-  ReportingScriptResStrings: array[0..2] of TResStringItem;
+  ReportingScriptResStrings: array[0..4] of TResStringItem;
 
 initialization
   ReportingScriptResStrings[0].Res := @SReportScriptNoField; ReportingScriptResStrings[0].Name := 'SReportScriptNoField';
   ReportingScriptResStrings[1].Res := @SReportScriptNoParameter; ReportingScriptResStrings[1].Name := 'SReportScriptNoParameter';
   ReportingScriptResStrings[2].Res := @SReportScriptOutside; ReportingScriptResStrings[2].Name := 'SReportScriptOutside';
+  ReportingScriptResStrings[3].Res := @SReportScriptNoReport; ReportingScriptResStrings[3].Name := 'SReportScriptNoReport';
+  ReportingScriptResStrings[4].Res := @SReportScriptNoTable; ReportingScriptResStrings[4].Name := 'SReportScriptNoTable';
   RegisterLangStrings('Reporting.Script', ReportingScriptResStrings);
   ReportScriptFactory := NewReportScript;
   ReportScriptProbeFactory := NewScriptProbe;
+  ReportScriptFunctionCall := CallScriptFunction;
+  ReportScriptFunctionProblem := ScriptFunctionProblem;
 
 finalization
+  ReportScriptFunctionProblem := nil;
+  ReportScriptFunctionCall := nil;
   ReportScriptProbeFactory := nil;
   ReportScriptFactory := nil;
   UnregisterLangStrings(ReportingScriptResStrings);

@@ -9,6 +9,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.Diagnostics,
   System.Generics.Collections,
   Reporting.Expressions,
   Reporting.Data,
@@ -71,8 +72,13 @@ type
     function FindField(const AName: string; out AValue: Variant): Boolean; virtual; abstract;
     { params.closing }
     function FindParameter(const AName: string; out AValue: Variant): Boolean; virtual; abstract;
+    { rows("sales"): a table, with every row of it; nil: there is none of that name }
+    function FindRows(const AName: string): TReportTable; virtual;
     procedure Log(const AText: string); virtual; abstract;
   end;
+
+  { TReportEngine.Cancel: no message is due }
+  EReportCancelled = class(EAbort);
 
   { ASeed: where Math.random() begins, the same for each walk over a report's pages. AHost is the script's from then on,
     which frees it }
@@ -127,6 +133,18 @@ type
   { a PNG with a clear ground; nil: the scan cannot be read }
   TReportStampDrawer = function(const AStamp: TReportStampData): TBytes;
 
+  { whose text an event is about }
+  TEventText = record
+    Element: TReportElement;
+    Handler, Name, TypeName: string;
+    { which of the element's: a cross table's cells are not in the template }
+    Where: string;
+    { what else is told of it, read-only }
+    TellNames: TArray<string>;
+    TellValues: TArray<Variant>;
+    IsHtml, TagsInData: Boolean;
+  end;
+
   TTextLook = record
     Face: TReportFace;
     FontName: string;
@@ -136,6 +154,15 @@ type
     Frame: TReportSides;
     FrameWidth: Double;
     FrameStyle: TReportLineStyle;
+  end;
+
+  { what an event changed of an item that is no text }
+  TItemChange = record
+    IsChanged: Boolean;
+    Look: TTextLook;
+    { a barcode's }
+    Text: string;
+    Checked: Boolean;
   end;
 
   { A table's cell before it is drawn: its box may still grow over the rows below or be cut by a page }
@@ -249,6 +276,13 @@ type
     FAnswers: TDictionary<string, TEventAnswer>;
     { what log() wrote, of the last walk }
     FLog: TStringList;
+    { milliseconds of this report's script, over all its walks }
+    FScriptTime: Double;
+    FScriptWatch: TStopwatch;
+    FScriptDepth: Integer;
+    FIsCancelled: Boolean;
+    FShouldStop: TFunc<Boolean>;
+    FRunScripts: Boolean;
     FOnScriptLog: TReportLogEvent;
     FReads: TEventReads;
     { how often an event ran that is there to change the script's own variables: OnStartPage, OnAfterPrint }
@@ -335,7 +369,8 @@ type
       const ALayout: TReportTextLayout; AHorzAlign: TReportHorzAlign; AVertAlign: TReportVertAlign; APadding: Double;
       AAngle: Double = 0);
     procedure AddCaption(AImage: TBandImage; AItem: TReportItem; const ABounds: TReportRect; const AText: string);
-    procedure AddShape(AImage: TBandImage; AItem: TReportShapeItem; const ABounds: TReportRect);
+    procedure AddShape(AImage: TBandImage; AItem: TReportShapeItem; const ABounds: TReportRect;
+      const AChange: TItemChange);
     procedure AddImage(AImage: TBandImage; AItem: TReportImageItem; const ABounds: TReportRect);
     procedure NoteSigned(const AName, AText: string);
     function SignatureRoom: TReportRect;
@@ -345,8 +380,10 @@ type
     function PlaceCode(AImage: TBandImage; AItem: TReportItem; const ACode: TReportBarcodeImage;
       const ABounds: TReportRect; AColor: TReportColor): Double;
     procedure AddSignature;
-    procedure AddBarcode(AImage: TBandImage; AItem: TReportBarcodeItem; const ABounds: TReportRect);
-    procedure AddCheck(AImage: TBandImage; AItem: TReportCheckItem; const ABounds: TReportRect);
+    procedure AddBarcode(AImage: TBandImage; AItem: TReportBarcodeItem; const ABounds: TReportRect;
+      const AChange: TItemChange);
+    procedure AddCheck(AImage: TBandImage; AItem: TReportCheckItem; const ABounds: TReportRect;
+      const AChange: TItemChange);
     procedure AddChart(AImage: TBandImage; AItem: TReportChartItem; const ABounds: TReportRect);
     function ChartPicture(const AChart: TReportChartData): Integer;
     procedure AddStamp(AImage: TBandImage; AItem: TReportStampItem; const ABounds: TReportRect);
@@ -383,14 +420,15 @@ type
     { Fire, or the answer there is for this element on this row. AIsPlain: called with the values as its arguments,
       not with an object }
     function Ask(AElement: TReportElement; const AHandler: string; const ANames: TArray<string>; AFixed: Integer;
-      var AValues: TArray<Variant>; out AAnswer: Variant; AIsPlain: Boolean = False): Boolean;
+      var AValues: TArray<Variant>; out AAnswer: Variant; AIsPlain: Boolean = False;
+      const AWhere: string = ''): Boolean;
     { the event's place in a script's error }
     procedure Locate(AError: EReportScript; ABand: TReportBand; AItem: TReportItem);
     function CurrentRow: Integer;
     procedure WriteLog(const AText: string);
     procedure SendLog;
     { a script read a number that has more digits than it can hold }
-    procedure NoteInexact(const AName: string; const AValue: Variant);
+    function NoteInexact(const AName: string; const AValue: Variant): Boolean;
     function FindField(const AName: string; out AValue: Variant): Boolean;
     function FindGiven(const AName: string; out AValue: Variant): Boolean;
     function FindOutside(const AName: string; out AValue: Variant): Boolean;
@@ -399,9 +437,15 @@ type
     function PrintedNow: string;
     { a row of the outermost band is on paper: its answers are not asked for again }
     procedure ForgetAnswers(AContext: TRowContext);
-    procedure ItemBeforePrint(AItem: TReportItem; var AShown: Boolean);
-    procedure TextBeforePrint(AItem: TReportTextItem; var AShown: Boolean; var AText: string; var AValue: Variant;
+    procedure ItemBeforePrint(AItem: TReportItem; var AShown: Boolean; out AChange: TItemChange);
+    function CallScript(AScript: TReportScript; const AName: string; const AArguments: TArray<Variant>): Variant;
+    procedure EnterScript;
+    procedure LeaveScript;
+    procedure CheckStop;
+    procedure TextBeforePrint(const ASubject: TEventText; var AShown: Boolean; var AText: string; var AValue: Variant;
       var AFormat: string; var ALook: TTextLook; var AAlign: TReportHorzAlign);
+    { the item an error names by a text: a table's cell }
+    procedure LocateAt(AError: EReportScript; ABand: TReportBand; const AItem: string);
     { by the template: VisibleIf, onBand, the band's event. Measured and printed alike }
     function Shown(ABand: TReportBand): Boolean;
     { and by the application (OnBandPrint), asked only when the band is printed }
@@ -432,6 +476,13 @@ type
     function CallFunction(const AName: string; const AArguments: TArray<Variant>; out AValue: Variant): Boolean; override;
     property OnGetValue: TReportValueEvent read FOnGetValue write FOnGetValue;
     property OnBandPrint: TReportBandEvent read FOnBandPrint write FOnBandPrint;
+    { from another thread, or from an event of the engine: Run stops at the next band with EReportCancelled. An engine
+      that was cancelled stays so }
+    procedure Cancel;
+    { asked before every band; True stops the report as Cancel does }
+    property ShouldStop: TFunc<Boolean> read FShouldStop write FShouldStop;
+    { False: a template with a script, or a form with one, is an error and not run }
+    property RunScripts: Boolean read FRunScripts write FRunScripts;
     { what the script's log() wrote, a line each, when the report is made or has failed }
     property OnScriptLog: TReportLogEvent read FOnScriptLog write FOnScriptLog;
     { what the events get as their sender: the component over the engine }
@@ -449,6 +500,9 @@ var
   { nil: Vcl.Report.Stamp is not in the program, seals are left out }
   ReportStampDrawer: TReportStampDrawer;
   { nil: Reporting.Script is not in the program, and a template with a script does not run }
+  { milliseconds the scripts of one report may take together; 0: no limit. For a server that prints templates others
+    wrote. One call has a limit of its own (ReportScriptTimeLimit) }
+  ReportScriptTotalLimit: Cardinal = 0;
   ReportScriptFactory: TReportScriptFactory;
 
 { width and height in pixels from the picture's own header: PNG, JPEG, GIF, BMP }
@@ -473,6 +527,9 @@ resourcestring
   SReportNoRoom = '쪽에 내용을 둘 자리가 없습니다. 여백, 머리글, 바닥글의 높이를 확인하십시오';
   SReportNoScript = '리포트에 스크립트가 있지만 이 프로그램에는 스크립트 엔진이 없습니다';
   SReportNoHandler = '스크립트에 %s 함수가 없습니다';
+  SReportScriptsOff = '이 프로그램은 스크립트가 있는 템플릿을 실행하지 않습니다';
+  SReportCancelled = '리포트를 취소했습니다';
+  SReportScriptTooLong = '리포트의 스크립트가 모두 합쳐 %d밀리초를 넘어 멈췄습니다';
   SReportScriptFailed = '리포트 스크립트: %s';
   SReportBadScriptValue = '%s에 넣을 수 없는 값입니다: %s';
   SReportAtLine = '스크립트 %d번째 줄';
@@ -696,8 +753,26 @@ type
     function Value(const AExpression: string): Variant; override;
     function FindField(const AName: string; out AValue: Variant): Boolean; override;
     function FindParameter(const AName: string; out AValue: Variant): Boolean; override;
+    function FindRows(const AName: string): TReportTable; override;
     procedure Log(const AText: string); override;
   end;
+
+function TReportScriptHost.FindRows(const AName: string): TReportTable;
+begin
+  Result := nil;
+end;
+
+function TEngineHost.FindRows(const AName: string): TReportTable;
+begin
+  Result := FEngine.FData.FindTable(AName);
+  if Result = nil then
+    Exit;
+  for var Column := 0 to Result.Columns.Count - 1 do
+    for var Row := 0 to Result.RowCount - 1 do
+      { said once: the first is enough }
+      if FEngine.NoteInexact(Result.Columns[Column], Result[Row, Column]) then
+        Break;
+end;
 
 constructor TEngineHost.Create(AEngine: TReportEngine);
 begin
@@ -736,11 +811,15 @@ begin
   Result := if FContexts = nil then 0 else FContexts[High(FContexts)].Current + 1;
 end;
 
+procedure TReportEngine.LocateAt(AError: EReportScript; ABand: TReportBand; const AItem: string);
+begin
+  var Band := if ABand = nil then '' else if ABand.Name <> '' then ABand.Name else BandKindName(ABand.Kind);
+  AError.Locate(Band, AItem, CurrentRow, FPages.Count);
+end;
+
 procedure TReportEngine.Locate(AError: EReportScript; ABand: TReportBand; AItem: TReportItem);
 begin
-  var Band := if ABand.Name <> '' then ABand.Name else BandKindName(ABand.Kind);
-  var Item := if AItem = nil then '' else if AItem.Name <> '' then AItem.Name else AItem.TypeName;
-  AError.Locate(Band, Item, CurrentRow, FPages.Count);
+  LocateAt(AError, ABand, if AItem = nil then '' else if AItem.Name <> '' then AItem.Name else AItem.TypeName);
 end;
 
 procedure TReportEngine.WriteLog(const AText: string);
@@ -766,8 +845,9 @@ begin
   FLog.Add(Place + AText);
 end;
 
-procedure TReportEngine.NoteInexact(const AName: string; const AValue: Variant);
+function TReportEngine.NoteInexact(const AName: string; const AValue: Variant): Boolean;
 begin
+  Result := False;
   { a Double keeps every number of fifteen digits }
   if ReportValueIsNull(AValue) or not VarIsNumeric(AValue) or (VarType(AValue) in [varDouble, varSingle, varBoolean]) or
     VarIsOrdinal(AValue) and (Abs(Double(AValue)) < 1E15) then
@@ -776,7 +856,8 @@ begin
   for var Letter in VarToStr(AValue) do
     if CharInSet(Letter, ['1'..'9']) or (Letter = '0') and (Digits <> '') then
       Digits := Digits + Letter;
-  if Length(Digits.TrimRight(['0'])) > 15 then
+  Result := Length(Digits.TrimRight(['0'])) > 15;
+  if Result then
     FPages.Warnings.Add(SRes(@SReportInexact, [AName]));
 end;
 {$ENDREGION}
@@ -801,6 +882,7 @@ begin
   FFormScripts := TObjectDictionary<TReportDocument, TReportScript>.Create([doOwnsValues]);
   FAnswers := TDictionary<string, TEventAnswer>.Create;
   FLog := TStringList.Create;
+  FRunScripts := True;
   for var Parameter in ADocument.Parameters do
     FParameters.AddOrSetValue(LowerCase(Parameter.Name), ReportParameterValue(Parameter.Value));
 end;
@@ -1894,9 +1976,10 @@ begin
     ABounds.Width, wrLetter), haCenter, vaMiddle, 0);
 end;
 
-procedure TReportEngine.AddShape(AImage: TBandImage; AItem: TReportShapeItem; const ABounds: TReportRect);
+procedure TReportEngine.AddShape(AImage: TBandImage; AItem: TReportShapeItem; const ABounds: TReportRect;
+  const AChange: TItemChange);
 begin
-  var Look := LookOf(AItem);
+  var Look := if AChange.IsChanged then AChange.Look else LookOf(AItem);
   if AItem.Shape = rshRectangle then
   begin
     AddBox(AImage, AItem, ABounds, Look);
@@ -2004,12 +2087,14 @@ begin
   AddMark(AImage, Mark, Room.Top, Room.Bottom);
 end;
 
-procedure TReportEngine.AddBarcode(AImage: TBandImage; AItem: TReportBarcodeItem; const ABounds: TReportRect);
+procedure TReportEngine.AddBarcode(AImage: TBandImage; AItem: TReportBarcodeItem; const ABounds: TReportRect;
+  const AChange: TItemChange);
 begin
   var Look := LookOf(AItem);
   AddBox(AImage, AItem, ABounds, Look);
   { designed: a code that every symbology takes, unless the text is a fixed one }
-  var Text := if not FDesigning then TemplateOf(AItem.Text).Evaluate(Self, '') else
+  var Text := if AChange.IsChanged then AChange.Text else if not FDesigning then
+    TemplateOf(AItem.Text).Evaluate(Self, '') else
     if ReportTextHasField(AItem.Text) then '0123456789' else AItem.Text;
   if Text = '' then
     Exit;
@@ -2117,7 +2202,8 @@ begin
 end;
 {$ENDREGION}
 
-procedure TReportEngine.AddCheck(AImage: TBandImage; AItem: TReportCheckItem; const ABounds: TReportRect);
+procedure TReportEngine.AddCheck(AImage: TBandImage; AItem: TReportCheckItem; const ABounds: TReportRect;
+  const AChange: TItemChange);
 begin
   var Look := LookOf(AItem);
   var Side := Min(ABounds.Width, ABounds.Height);
@@ -2126,7 +2212,7 @@ begin
   Look.Frame := [rsLeft, rsTop, rsRight, rsBottom];
   AddBox(AImage, AItem, Box, Look);
 
-  var Checked := (AItem.Value <> '') and IsTrue(AItem.Value);
+  var Checked := if AChange.IsChanged then AChange.Checked else (AItem.Value <> '') and IsTrue(AItem.Value);
   var Plain := Look;
   Plain.Frame := [];
   AddCell(AImage, AItem, ABounds, Plain, Default(TReportTextLayout), if Checked then '☑' else '☐', '', Null, haCenter,
@@ -2464,7 +2550,7 @@ function TReportEngine.BuildCrossTab(AItem: TReportCrossTabItem): TBandImage;
 type
   TKeyList = TList<TArray<Variant>>;
   TCellWriter = reference to procedure(ATarget: TBandImage; ABounds: TReportRect; AValue: Variant; AFormat: string;
-    AAlign: TReportHorzAlign; AHeader: Boolean);
+    AAlign: TReportHorzAlign; AKind, ARow, AColumn: string);
 
   function KeyOf(AFields: TStrings; out AText: string): TArray<Variant>;
   begin
@@ -2495,6 +2581,16 @@ type
           end;
           Result := ALeft - ARight;
         end));
+  end;
+
+  { the captions of a key, one behind the other; the totals' }
+  function CaptionOf(AKeys: TKeyList; AKey: Integer): string;
+  begin
+    if AKey < 0 then
+      Exit(AItem.TotalCaption);
+    Result := '';
+    for var K := 0 to High(AKeys[AKey]) do
+      Result := Result + (if K = 0 then '' else ' / ') + FormatReportValue(AKeys[AKey][K], '');
   end;
 
   function SameUpTo(AKeys: TKeyList; AOne, AOther, ALevel: Integer): Boolean;
@@ -2570,10 +2666,34 @@ begin
 
     var WriteCell: TCellWriter :=
       procedure(ATarget: TBandImage; ABounds: TReportRect; AValue: Variant; AFormat: string; AAlign: TReportHorzAlign;
-        AHeader: Boolean)
+        AKind, ARow, AColumn: string)
       begin
-        var CellLook := if AHeader then HeaderLook else Look;
+        var CellLook := if AKind <> 'value' then HeaderLook else Look;
         var Text := FormatReportValue(AValue, AFormat);
+        if Trim(AItem.OnCellPrint) <> '' then
+        begin
+          var Subject := Default(TEventText);
+          Subject.Element := AItem;
+          Subject.Handler := AItem.OnCellPrint;
+          Subject.Name := AItem.Name;
+          Subject.TypeName := 'crossCell';
+          Subject.Where := Format('@%.3f,%.3f', [ABounds.Left, ABounds.Top], TFormatSettings.Invariant);
+          Subject.TellNames := ['kind', 'row', 'column'];
+          Subject.TellValues := [AKind, ARow, AColumn];
+          var IsShown := True;
+          try
+            TextBeforePrint(Subject, IsShown, Text, AValue, AFormat, CellLook, AAlign);
+          except
+            on Error: EReportScript do
+            begin
+              LocateAt(Error, FPrinting, Format('%s [%s, %s]', [if AItem.Name <> '' then AItem.Name else AItem.TypeName,
+                ARow, AColumn]));
+              raise;
+            end;
+          end;
+          if not IsShown then
+            Exit;
+        end;
         AddCell(ATarget, AItem, ABounds, CellLook, LayoutReportText(FPages.Fonts, CellLook.Face, CellLook.FontSize,
           Text, ABounds.Width - 1.6, wrWord), Text, AFormat, AValue, AAlign, vaMiddle, 0.8, 0, True);
       end;
@@ -2590,7 +2710,8 @@ begin
       var Header := TBandImage.Create;
       try
         if AItem.RowFields.Count > 0 then
-          WriteCell(Header, TReportRect.Make(0, BlockTop, RowHeaders, Levels * AItem.RowHeight), '', '', haLeft, True);
+          WriteCell(Header, TReportRect.Make(0, BlockTop, RowHeaders, Levels * AItem.RowHeight), '', '', haLeft,
+            'corner', '', '');
         for var Level := 0 to Levels - 1 do
         begin
           var I := FirstColumn;
@@ -2602,7 +2723,7 @@ begin
             begin
               if Level = 0 then
                 WriteCell(Header, TReportRect.Make(CellLeft, CellTop, AItem.CellWidth, Levels * AItem.RowHeight),
-                  AItem.TotalCaption, '', haCenter, True);
+                  AItem.TotalCaption, '', haCenter, 'column', '', AItem.TotalCaption);
               Inc(I);
               Continue;
             end;
@@ -2614,7 +2735,7 @@ begin
                 Inc(Next);
             var Caption := if AItem.ColumnFields.Count = 0 then Null else ColumnKeys[ColumnOrder[I]][Level];
             WriteCell(Header, TReportRect.Make(CellLeft, CellTop, (Next - I) * AItem.CellWidth, AItem.RowHeight), Caption, '',
-              haCenter, True);
+              haCenter, 'column', '', FormatReportValue(Caption, ''));
             I := Next;
           end;
         end;
@@ -2634,7 +2755,7 @@ begin
           begin
             if AItem.RowFields.Count > 0 then
               WriteCell(Result, TReportRect.Make(0, RowTop, RowHeaders, AItem.RowHeight), AItem.TotalCaption, '',
-                haCenter, True);
+                haCenter, 'row', AItem.TotalCaption, '');
           end
           else
             for var Level := 0 to AItem.RowFields.Count - 1 do
@@ -2648,9 +2769,13 @@ begin
                 while (Next <= High(RowOrder)) and (RowOrder[Next] >= 0) and
                   SameUpTo(RowKeys, RowOrder[I], RowOrder[Next], Level) do
                   Inc(Next);
+              var MarksBefore := Result.Marks.Count;
               WriteCell(Result, TReportRect.Make(Level * AItem.RowHeaderWidth, RowTop, AItem.RowHeaderWidth,
-                (Next - I) * AItem.RowHeight), RowKeys[RowOrder[I]][Level], '', haLeft, True);
-              MarkMerged(Result, Next - I > 1);
+                (Next - I) * AItem.RowHeight), RowKeys[RowOrder[I]][Level], '', haLeft, 'row',
+                FormatReportValue(RowKeys[RowOrder[I]][Level], ''), '');
+              { a cell the script left out is no mark }
+              if (Next - I > 1) and (Result.Marks.Count > MarksBefore) then
+                MarkMerged(Result, True);
             end;
 
           for var J := FirstColumn to LastColumn do
@@ -2660,7 +2785,9 @@ begin
             if Cells.TryGetValue(Int64(RowOrder[I] + 1) shl 32 or Int64(ColumnOrder[J] + 1), Total) then
               Caption := TotalOf(Total, TotalKinds[AItem.Total]);
             WriteCell(Result, TReportRect.Make(RowHeaders + (J - FirstColumn) * AItem.CellWidth, RowTop, AItem.CellWidth,
-              AItem.RowHeight), Caption, AItem.Format, haRight, IsTotal or (ColumnOrder[J] < 0));
+              AItem.RowHeight), Caption, AItem.Format, haRight,
+              if IsTotal or (ColumnOrder[J] < 0) then 'total' else 'value', CaptionOf(RowKeys, RowOrder[I]),
+              CaptionOf(ColumnKeys, ColumnOrder[J]));
           end;
           RowTop := RowTop + AItem.RowHeight;
           Section.Breaks := Section.Breaks + [RowTop];
@@ -2720,10 +2847,13 @@ begin
   { the rows AFirst..ALast once; Running is the captured state of the data rows }
   var Image := Result;
   var Bottom: Double := 0;
+  { the band it stands in, for a script's error }
+  var Owner := FPrinting;
   var WriteRows: TProc<Integer, Integer, Integer> :=
     procedure(AFirst, ALast, ANumber: Integer)
     begin
       var Heights: TArray<Double>;
+      CheckStop;
       SetLength(Heights, ALast - AFirst + 1);
       for var I := AFirst to ALast do
         if IsTrue(AItem.Rows[I].VisibleIf) then
@@ -2741,6 +2871,10 @@ begin
       SetLength(Parts, Length(Places));
       SetLength(Formats, Length(Places));
       SetLength(Values, Length(Places));
+      var Aligns: TArray<TReportHorzAlign>;
+      var Hidden: TArray<Boolean>;
+      SetLength(Aligns, Length(Places));
+      SetLength(Hidden, Length(Places));
       for var I := 0 to High(Places) do
       begin
         var Place := Places[I];
@@ -2762,6 +2896,31 @@ begin
         Texts[I] := if Cell.Html then
           EvaluateHtml(Cell.Text, Cell.Format, Cell.HideZero, Cell.TagsInData, Values[I], Formats[I]) else
           EvaluateText(Cell.Text, Cell.Format, Cell.HideZero, Values[I], Formats[I]);
+        Aligns[I] := Cell.HorzAlign;
+        if (Trim(Cell.OnBeforePrint) <> '') and (Heights[Place.Row - AFirst] > 0) then
+        begin
+          var Subject := Default(TEventText);
+          Subject.Element := Cell;
+          Subject.Handler := Cell.OnBeforePrint;
+          Subject.Name := AItem.Name;
+          Subject.TypeName := 'cell';
+          Subject.TellNames := ['row', 'column'];
+          Subject.TellValues := [Place.Row + 1, Place.Column + 1];
+          Subject.IsHtml := Cell.Html;
+          Subject.TagsInData := Cell.TagsInData;
+          var IsShown := True;
+          try
+            TextBeforePrint(Subject, IsShown, Texts[I], Values[I], Formats[I], Looks[I], Aligns[I]);
+          except
+            on Error: EReportScript do
+            begin
+              LocateAt(Error, Owner, Format('%s [%d, %d]', [if AItem.Name <> '' then AItem.Name else AItem.TypeName,
+                Place.Row + 1, Place.Column + 1]));
+              raise;
+            end;
+          end;
+          Hidden[I] := not IsShown;
+        end;
         var OnSide := (Cell.Angle = 90) or (Cell.Angle = 270);
         var Room := (if OnSide then Down[Place.Row + Place.RowSpan] - Down[Place.Row] else
           Across[Place.Column + Place.ColumnSpan] - Across[Place.Column]) - 2 * Cell.Padding;
@@ -2775,7 +2934,7 @@ begin
           for var I := 0 to High(Places) do
           begin
             var Place := Places[I];
-            if (Place.Row < AFirst) or (Place.Row > ALast) or ((Place.RowSpan > 1) <> Merged) or
+            if (Place.Row < AFirst) or (Place.Row > ALast) or ((Place.RowSpan > 1) <> Merged) or Hidden[I] or
               (Place.Cell.Angle = 90) or (Place.Cell.Angle = 270) then
               Continue;
             var Last := Place.Row + Place.RowSpan - 1;
@@ -2807,6 +2966,17 @@ begin
         var CellTop := Tops[Place.Row - AFirst];
         var CellBottom := Tops[Place.Row - AFirst + Place.RowSpan];
 
+        { the script left it out: a hole, and the end of what went on above it }
+        if Hidden[I] then
+        begin
+          if Cell.MergeSame then
+          begin
+            StillSame := False;
+            Running[Place.Column].Mark := -1;
+          end;
+          Continue;
+        end;
+
         { over the rows of the data only when it is as high as they are }
         if Cell.MergeSame and (AItem.Rows[Place.Row].Kind = rkData) and (Place.RowSpan = ALast - AFirst + 1) and
           not FDesigning then
@@ -2834,7 +3004,7 @@ begin
 
         AddCell(Image, AItem, TReportRect.Make(Across[Place.Column], CellTop,
           Across[Place.Column + Place.ColumnSpan] - Across[Place.Column], CellBottom - CellTop), Looks[I], Layouts[I],
-          Printed[I], Formats[I], Values[I], Cell.HorzAlign, Cell.VertAlign, Cell.Padding, Cell.Angle,
+          Printed[I], Formats[I], Values[I], Aligns[I], Cell.VertAlign, Cell.Padding, Cell.Angle,
           Cell.Wrap <> wrNone);
         MarkParts(Image, Parts[I]);
         MarkMerged(Image, Place.RowSpan > 1);
@@ -3123,8 +3293,10 @@ type
     Text, Format: string;
     Value: Variant;
     Align: TReportHorzAlign;
+    Change: TItemChange;
   end;
 begin
+  CheckStop;
   Result := TBandImage.Create;
   var PrintingBefore := FPrinting;
   { a form's band is no band of this report: its totals are those of the band it is drawn in }
@@ -3156,7 +3328,7 @@ begin
         Places[ItemIndex].Shown := IsTrue(Item.VisibleIf);
         Places[ItemIndex].Height := Item.Height;
         if not (Item is TReportTextItem) then
-          ItemBeforePrint(Item, Places[ItemIndex].Shown);
+          ItemBeforePrint(Item, Places[ItemIndex].Shown, Places[ItemIndex].Change);
 
         var Moved: Double := 0;
         var IsFirst := True;
@@ -3190,7 +3362,14 @@ begin
           end;
           Places[ItemIndex].Look := LookOf(Item);
           Places[ItemIndex].Align := TextItem.HorzAlign;
-          TextBeforePrint(TextItem, Places[ItemIndex].Shown, Text, Places[ItemIndex].Value,
+          var Subject := Default(TEventText);
+          Subject.Element := TextItem;
+          Subject.Handler := TextItem.OnBeforePrint;
+          Subject.Name := TextItem.Name;
+          Subject.TypeName := TextItem.TypeName;
+          Subject.IsHtml := Item is TReportHtmlItem;
+          Subject.TagsInData := Subject.IsHtml and TReportHtmlItem(Item).TagsInData;
+          TextBeforePrint(Subject, Places[ItemIndex].Shown, Text, Places[ItemIndex].Value,
             Places[ItemIndex].Format, Places[ItemIndex].Look, Places[ItemIndex].Align);
           Places[ItemIndex].Text := Text;
           var OnSide := (TextItem.Angle = 90) or (TextItem.Angle = 270);
@@ -3225,6 +3404,8 @@ begin
           Locate(Error, ABand, Item);
           raise;
         end;
+        on EReportCancelled do
+          raise;
         on Error: Exception do
           raise EReportEngine.CreateFmt(SRes(@SReportItemError), [if Item.Name <> '' then Item.Name else
             BandKindName(ABand.Kind), Error.Message]);
@@ -3291,14 +3472,14 @@ begin
       end
       else if Item is TReportLineItem then
       begin
-        var Look := LookOf(Item);
+        var Look := if Places[I].Change.IsChanged then Places[I].Change.Look else LookOf(Item);
         if TReportLineItem(Item).Descending then
           AddLine(Result, Item, Bounds.Left, Bounds.Top, Bounds.Right, Bounds.Bottom, Look)
         else
           AddLine(Result, Item, Bounds.Left, Bounds.Bottom, Bounds.Right, Bounds.Top, Look);
       end
       else if Item is TReportShapeItem then
-        AddShape(Result, TReportShapeItem(Item), Bounds)
+        AddShape(Result, TReportShapeItem(Item), Bounds, Places[I].Change)
       else if (FContexts <> nil) and FContexts[High(FContexts)].Blank and not (Item is TReportTableItem) then
         Continue
       else if Item is TReportImageItem then
@@ -3330,11 +3511,11 @@ begin
           AddStamp(Result, TReportStampItem(Item), Bounds);
       end
       else if Item is TReportBarcodeItem then
-        AddBarcode(Result, TReportBarcodeItem(Item), Bounds)
+        AddBarcode(Result, TReportBarcodeItem(Item), Bounds, Places[I].Change)
       else if Item is TReportChartItem then
         AddChart(Result, TReportChartItem(Item), Bounds)
       else if Item is TReportCheckItem then
-        AddCheck(Result, TReportCheckItem(Item), Bounds)
+        AddCheck(Result, TReportCheckItem(Item), Bounds, Places[I].Change)
       else if FDesigning and (Item is TReportCrossTabItem) then
       begin
         var CrossTab := TReportCrossTabItem(Item);
@@ -4481,7 +4662,8 @@ end;
 { a new one for each walk: what the script counted in the first is not there in the second }
 procedure TReportEngine.OpenScript;
 begin
-  FLog.Clear;
+  { behind what the queries' functions wrote }
+  FLog.Assign(FData.Notes);
   FFormScripts.Clear;
   FreeAndNil(FScript);
   FScript := NewScript(FDocument);
@@ -4494,6 +4676,8 @@ begin
   var Source := ADocument.Script.Text;
   if Trim(Source) = '' then
     Exit;
+  if not FRunScripts then
+    raise EReportEngine.Create(SRes(@SReportScriptsOff));
   if not Assigned(ReportScriptFactory) then
     raise EReportEngine.Create(SRes(@SReportNoScript));
 
@@ -4508,6 +4692,47 @@ begin
   FFormScripts.Add(ADocument, Result);
 end;
 
+procedure TReportEngine.Cancel;
+begin
+  FIsCancelled := True;
+end;
+
+{ between the bands and the rows of a table, and before each function of the script }
+procedure TReportEngine.CheckStop;
+begin
+  if FIsCancelled or Assigned(FShouldStop) and FShouldStop() then
+    raise EReportCancelled.Create(SRes(@SReportCancelled));
+end;
+
+{ one function may call another through value(): the time is the outermost one's }
+procedure TReportEngine.EnterScript;
+begin
+  CheckStop;
+  if (ReportScriptTotalLimit > 0) and (FScriptTime > ReportScriptTotalLimit) then
+    raise EReportScript.Create('', SRes(@SReportScriptTooLong, [ReportScriptTotalLimit]));
+  Inc(FScriptDepth);
+  if (FScriptDepth = 1) and (ReportScriptTotalLimit > 0) then
+    FScriptWatch := TStopwatch.StartNew;
+end;
+
+procedure TReportEngine.LeaveScript;
+begin
+  Dec(FScriptDepth);
+  if (FScriptDepth = 0) and (ReportScriptTotalLimit > 0) then
+    FScriptTime := FScriptTime + FScriptWatch.Elapsed.TotalMilliseconds;
+end;
+
+function TReportEngine.CallScript(AScript: TReportScript; const AName: string; const AArguments: TArray<Variant>):
+  Variant;
+begin
+  EnterScript;
+  try
+    Result := AScript.Call(AName, AArguments);
+  finally
+    LeaveScript;
+  end;
+end;
+
 function TReportEngine.Fire(const AHandler: string; const ANames: TArray<string>; AFixed: Integer;
   var AValues: TArray<Variant>;
   out AAnswer: Variant): Boolean;
@@ -4519,7 +4744,12 @@ begin
   var Script := if FForms = nil then FScript else FormScript(FForms[High(FForms)].Document);
   if (Script = nil) or not Script.HasFunction(Name) then
     raise EReportEngine.Create(SRes(@SReportNoHandler, [Name]));
-  AAnswer := Script.CallWith(Name, ANames, AFixed, AValues);
+  EnterScript;
+  try
+    AAnswer := Script.CallWith(Name, ANames, AFixed, AValues);
+  finally
+    LeaveScript;
+  end;
   Result := True;
 end;
 
@@ -4583,13 +4813,13 @@ end;
 
 function TReportEngine.Ask(AElement: TReportElement; const AHandler: string; const ANames: TArray<string>;
   AFixed: Integer;
-  var AValues: TArray<Variant>; out AAnswer: Variant; AIsPlain: Boolean): Boolean;
+  var AValues: TArray<Variant>; out AAnswer: Variant; AIsPlain: Boolean; const AWhere: string): Boolean;
 begin
   AAnswer := Null;
   if (Trim(AHandler) = '') or FDesigning then
     Exit(False);
 
-  var Key := PlaceKey(AElement) + (if AIsPlain then '!' else '');
+  var Key := PlaceKey(AElement) + (if AIsPlain then '!' else '') + AWhere;
   var Known: TEventAnswer;
   if FAnswers.TryGetValue(Key, Known) and (Known.Changes = FScriptChanges) and
     (Length(Known.Given) = Length(AValues)) then
@@ -4615,7 +4845,7 @@ begin
   FReads := [];
   try
     if AIsPlain then
-      AAnswer := FScript.Call(AHandler, AValues)
+      AAnswer := CallScript(FScript, AHandler, AValues)
     else
       Fire(AHandler, ANames, AFixed, AValues, AAnswer);
     Known.Reads := FReads;
@@ -4634,77 +4864,131 @@ begin
   Result := True;
 end;
 
-procedure TReportEngine.ItemBeforePrint(AItem: TReportItem; var AShown: Boolean);
+function ColorText(AColor: TReportColor): string;
 begin
+  { AARRGGBB -> #RRGGBB, or #RRGGBBAA when it is not opaque }
+  Result := '#' + IntToHex(AColor and $FFFFFF, 6);
+  if AColor shr 24 <> $FF then
+    Result := Result + IntToHex(AColor shr 24, 2);
+end;
+
+{ a colour the function may have set; of a fill null or '' is none at all }
+function ColorSet(const AFunction, AProperty: string; const AValue: Variant): TReportColor;
+begin
+  var Written := if ReportValueIsNull(AValue) then '' else VarToStr(AValue);
+  if (AProperty = 'fill') and (Written = '') then
+    Exit(0);
+  if not VarIsStr(AValue) or (Trim(Written) = '') or not TryReportColor(Written, 0, Result) then
+    raise EReportScript.Create(AFunction, SRes(@SReportBadScriptValue, [AProperty, SaidValue(AValue)]));
+end;
+
+procedure TReportEngine.ItemBeforePrint(AItem: TReportItem; var AShown: Boolean; out AChange: TItemChange);
+begin
+  AChange := Default(TItemChange);
+  if (Trim(AItem.OnBeforePrint) = '') or FDesigning then
+    Exit;
+
+  { its own, behind what every item has }
+  var Names: TArray<string> := ['name', 'type', 'visible'];
   var Values: TArray<Variant> := [AItem.Name, AItem.TypeName, AShown];
+  var Look := LookOf(AItem);
+  if AItem is TReportBarcodeItem then
+  begin
+    Names := Names + ['text'];
+    Values := Values + [TemplateOf(TReportBarcodeItem(AItem).Text).Evaluate(Self, '')];
+  end
+  else if AItem is TReportCheckItem then
+  begin
+    var Condition := TReportCheckItem(AItem).Value;
+    Names := Names + ['checked'];
+    Values := Values + [(Condition <> '') and IsTrue(Condition)];
+  end
+  else if (AItem is TReportLineItem) or (AItem is TReportShapeItem) then
+  begin
+    Names := Names + ['color', 'lineWidth'];
+    Values := Values + [ColorText(Look.FrameColor), Look.FrameWidth];
+    if AItem is TReportShapeItem then
+    begin
+      Names := Names + ['fill'];
+      Values := Values + [ColorText(Look.Fill)];
+    end;
+  end;
+
+  var Handler := Trim(AItem.OnBeforePrint);
   var Answer: Variant;
-  if Ask(AItem, AItem.OnBeforePrint, ['name', 'type', 'visible'], 2, Values, Answer) then
-    AShown := Truth(AItem.OnBeforePrint, 'visible', Values[2]) and not IsFalse(Answer);
+  if not Ask(AItem, Handler, Names, 2, Values, Answer) then
+    Exit;
+  AShown := Truth(Handler, 'visible', Values[2]) and not IsFalse(Answer);
+  AChange.IsChanged := Length(Values) > 3;
+  if AItem is TReportBarcodeItem then
+    AChange.Text := if ReportValueIsNull(Values[3]) then '' else VarToStr(Values[3])
+  else if AItem is TReportCheckItem then
+    AChange.Checked := Truth(Handler, 'checked', Values[3])
+  else if AChange.IsChanged then
+  begin
+    Look.FrameColor := ColorSet(Handler, 'color', Values[3]);
+    if ReportValueIsNull(Values[4]) or not VarIsNumeric(Values[4]) or (VarType(Values[4]) = varBoolean) or
+      not (Double(Values[4]) > 0) then
+      raise EReportScript.Create(Handler, SRes(@SReportBadScriptValue, ['lineWidth', SaidValue(Values[4])]));
+    Look.FrameWidth := Double(Values[4]);
+    if AItem is TReportShapeItem then
+      Look.Fill := ColorSet(Handler, 'fill', Values[5]);
+    AChange.Look := Look;
+  end;
 end;
 
 { A file of cells takes the value where there is one, so what the function wrote must not leave the old one behind: a
   new text alone is a text there too, a new value alone is printed with the format, and with both the paper says the
   text and the cell has the value }
-procedure TReportEngine.TextBeforePrint(AItem: TReportTextItem; var AShown: Boolean; var AText: string;
+procedure TReportEngine.TextBeforePrint(const ASubject: TEventText; var AShown: Boolean; var AText: string;
   var AValue: Variant; var AFormat: string; var ALook: TTextLook; var AAlign: TReportHorzAlign);
 const
-  Names: TArray<string> = ('name', 'type', 'visible', 'text', 'value', 'format', 'color', 'fill', 'bold',
+  Changeable: TArray<string> = ('visible', 'text', 'value', 'format', 'color', 'fill', 'bold',
     'italic', 'underline', 'strikeout', 'fontSize', 'fontName', 'horzAlign');
   Aligns: array[TReportHorzAlign] of string = ('left', 'center', 'right', 'justify');
 var
+  Names: TArray<string>;
+  { the changeable ones, in their order }
   Values: TArray<Variant>;
-
-  function ColorText(AColor: TReportColor): string;
-  begin
-    { AARRGGBB -> #RRGGBB, or #RRGGBBAA when it is not opaque }
-    Result := '#' + IntToHex(AColor and $FFFFFF, 6);
-    if AColor shr 24 <> $FF then
-      Result := Result + IntToHex(AColor shr 24, 2);
-  end;
 
   procedure Refuse(APlace: Integer);
   begin
-    raise EReportScript.Create(Trim(AItem.OnBeforePrint), SRes(@SReportBadScriptValue, [Names[APlace],
+    raise EReportScript.Create(Trim(ASubject.Handler), SRes(@SReportBadScriptValue, [Changeable[APlace],
       SaidValue(Values[APlace])]));
-  end;
-
-  function ColorAt(APlace: Integer; ADefault: TReportColor): TReportColor;
-  begin
-    { no fill at all: null or '' }
-    if (Names[APlace] = 'fill') and (ReportValueIsNull(Values[APlace]) or (VarToStr(Values[APlace]) = '')) then
-      Exit(0);
-    if not VarIsStr(Values[APlace]) or (Trim(VarToStr(Values[APlace])) = '') or
-      not TryReportColor(VarToStr(Values[APlace]), ADefault, Result) then
-      Refuse(APlace);
   end;
 
   function TruthAt(APlace: Integer): Boolean;
   begin
-    Result := Truth(Trim(AItem.OnBeforePrint), Names[APlace], Values[APlace]);
+    Result := Truth(Trim(ASubject.Handler), Changeable[APlace], Values[APlace]);
   end;
 
 begin
-  if Trim(AItem.OnBeforePrint) = '' then
+  if Trim(ASubject.Handler) = '' then
     Exit;
-  Values := [AItem.Name, AItem.TypeName, AShown, AText, AValue, AFormat, ColorText(ALook.Color), ColorText(ALook.Fill),
+  Values := [AShown, AText, AValue, AFormat, ColorText(ALook.Color), ColorText(ALook.Fill),
     ALook.Bold, ALook.Italic, ALook.Underline, ALook.Strikeout, ALook.FontSize, ALook.FontName, Aligns[AAlign]];
+  var Told := 2 + Length(ASubject.TellNames);
+  Names := ['name', 'type'] + ASubject.TellNames + Changeable;
+  var Given: TArray<Variant> := [ASubject.Name, ASubject.TypeName];
+  Given := Given + ASubject.TellValues + Values;
   var Answer: Variant;
-  if not Ask(AItem, AItem.OnBeforePrint, Names, 2, Values, Answer) then
+  if not Ask(ASubject.Element, ASubject.Handler, Names, Told, Given, Answer, False, ASubject.Where) then
     Exit;
+  Values := Copy(Given, Told, Length(Changeable));
 
-  AShown := TruthAt(2) and not IsFalse(Answer);
+  AShown := TruthAt(0) and not IsFalse(Answer);
 
-  var Written := if ReportValueIsNull(Values[3]) then '' else VarToStr(Values[3]);
-  var NewFormat := if ReportValueIsNull(Values[5]) then '' else VarToStr(Values[5]);
+  var Written := if ReportValueIsNull(Values[1]) then '' else VarToStr(Values[1]);
+  var NewFormat := if ReportValueIsNull(Values[3]) then '' else VarToStr(Values[3]);
   var IsNewText := Written <> AText;
-  var IsNewValue := not SameVariant(Values[4], AValue);
+  var IsNewValue := not SameVariant(Values[2], AValue);
   var IsNewFormat := NewFormat <> AFormat;
   AFormat := NewFormat;
   if IsNewValue then
   begin
     { reckoned from one the script did not have whole }
-    NoteInexact(AItem.Name, AValue);
-    AValue := Values[4];
+    NoteInexact(ASubject.Name, AValue);
+    AValue := Values[2];
   end
   else if IsNewText then
     AValue := Null;
@@ -4712,35 +4996,35 @@ begin
   begin
     Written := FormatReportValue(AValue, AFormat);
     { a value is no tags, as in the text as designed }
-    if (AItem is TReportHtmlItem) and not TReportHtmlItem(AItem).TagsInData then
+    if ASubject.IsHtml and not ASubject.TagsInData then
       Written := ReportHtmlEscape(Written);
   end;
   AText := Written;
 
-  ALook.Color := ColorAt(6, ALook.Color);
-  ALook.Fill := ColorAt(7, ALook.Fill);
-  ALook.Bold := TruthAt(8);
-  ALook.Italic := TruthAt(9);
-  ALook.Underline := TruthAt(10);
-  ALook.Strikeout := TruthAt(11);
-  if ReportValueIsNull(Values[12]) or not VarIsNumeric(Values[12]) or (VarType(Values[12]) = varBoolean) or
-    not (Double(Values[12]) > 0) then
-    Refuse(12);
-  ALook.FontSize := Double(Values[12]);
-  if not VarIsStr(Values[13]) or (VarToStr(Values[13]) = '') then
-    Refuse(13);
-  ALook.FontName := VarToStr(Values[13]);
+  ALook.Color := ColorSet(Trim(ASubject.Handler), 'color', Values[4]);
+  ALook.Fill := ColorSet(Trim(ASubject.Handler), 'fill', Values[5]);
+  ALook.Bold := TruthAt(6);
+  ALook.Italic := TruthAt(7);
+  ALook.Underline := TruthAt(8);
+  ALook.Strikeout := TruthAt(9);
+  if ReportValueIsNull(Values[10]) or not VarIsNumeric(Values[10]) or (VarType(Values[10]) = varBoolean) or
+    not (Double(Values[10]) > 0) then
+    Refuse(10);
+  ALook.FontSize := Double(Values[10]);
+  if not VarIsStr(Values[11]) or (VarToStr(Values[11]) = '') then
+    Refuse(11);
+  ALook.FontName := VarToStr(Values[11]);
   ALook.Face := FPages.Fonts.Face(ALook.FontName, ALook.Bold, ALook.Italic);
 
   var IsAlign := False;
   for var Align := Low(TReportHorzAlign) to High(TReportHorzAlign) do
-    if VarIsStr(Values[14]) and (Aligns[Align] = VarToStr(Values[14])) then
+    if VarIsStr(Values[12]) and (Aligns[Align] = VarToStr(Values[12])) then
     begin
       AAlign := Align;
       IsAlign := True;
     end;
   if not IsAlign then
-    Refuse(14);
+    Refuse(12);
 end;
 
 function TReportEngine.CallFunction(const AName: string; const AArguments: TArray<Variant>; out AValue: Variant): Boolean;
@@ -4753,13 +5037,16 @@ begin
     var Script := if not FDesigning then FormScript(FForms[I].Document) else nil;
     if (Script <> nil) and Script.HasFunction(AName) then
     begin
-      AValue := Script.Call(AName, AArguments);
+      AValue := CallScript(Script, AName, AArguments);
       Exit(True);
     end;
   end;
+  { a template without a script calls a function of a library }
+  if (FScript = nil) and not FDesigning and Assigned(ReportScriptFactory) and (ReportScriptFunctions <> nil) then
+    FScript := ReportScriptFactory('', TEngineHost.Create(Self), FSeed);
   Result := (FScript <> nil) and FScript.HasFunction(AName);
   if Result then
-    AValue := FScript.Call(AName, AArguments);
+    AValue := CallScript(FScript, AName, AArguments);
 end;
 
 function TReportEngine.Run(AFonts: TReportFonts): TReportPages;
@@ -4774,6 +5061,7 @@ begin
     FSeed := Cardinal(TThread.GetTickCount64 and $FFFFFFFF);
     FTotalPages := 0;
     FTotalPagesUsed := False;
+    FScriptTime := 0;
     OpenScript;
     Walk;
 
@@ -4806,11 +5094,12 @@ begin
     for var Line in FLog do
       FOnScriptLog(FEventSender, Line);
   FLog.Clear;
+  FData.Notes.Clear;
 end;
 {$ENDREGION}
 
 var
-  ReportingEngineResStrings: array[0..23] of TResStringItem;
+  ReportingEngineResStrings: array[0..26] of TResStringItem;
 
 initialization
   ReportingEngineResStrings[0].Res := @SReportNoSuchTable; ReportingEngineResStrings[0].Name := 'SReportNoSuchTable';
@@ -4837,6 +5126,9 @@ initialization
   ReportingEngineResStrings[21].Res := @SReportAtPage; ReportingEngineResStrings[21].Name := 'SReportAtPage';
   ReportingEngineResStrings[22].Res := @SReportInexact; ReportingEngineResStrings[22].Name := 'SReportInexact';
   ReportingEngineResStrings[23].Res := @SReportLogCut; ReportingEngineResStrings[23].Name := 'SReportLogCut';
+  ReportingEngineResStrings[24].Res := @SReportScriptsOff; ReportingEngineResStrings[24].Name := 'SReportScriptsOff';
+  ReportingEngineResStrings[25].Res := @SReportCancelled; ReportingEngineResStrings[25].Name := 'SReportCancelled';
+  ReportingEngineResStrings[26].Res := @SReportScriptTooLong; ReportingEngineResStrings[26].Name := 'SReportScriptTooLong';
   RegisterLangStrings('Reporting.Engine', ReportingEngineResStrings);
 
 finalization
