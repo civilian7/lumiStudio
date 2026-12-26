@@ -11,6 +11,7 @@ uses
   DelphiNamesTests,
   DelphiUnitsTests,
   UITypesLastTests,
+  SystemNamesTests,
   GridEditorTests,
   GridMovingTests;
 {$ENDREGION}

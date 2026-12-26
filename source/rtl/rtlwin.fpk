@@ -51,6 +51,7 @@ contains
   Winapi.UxTheme,
   Winapi.WinInet,
   Winapi.WinRT,
+  Winapi.WinSock,
   Winapi.WinSpool,
   Winapi.WinSvc,
   Winapi.Wincodec,

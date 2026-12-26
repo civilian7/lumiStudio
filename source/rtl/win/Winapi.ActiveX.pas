@@ -60,6 +60,10 @@ type
   TCLSID = TGUID;
   { a type description's handle (ITypeInfo.GetRefTypeOfImplType) }
   HRefType = Cardinal;
+  { Delphi's: a property's id in a property set (PROPSPEC.propid, IPropertyStorage) }
+  PROPID = Cardinal;
+  TPropID = PROPID;
+  PPropID = ^TPropID;
   TDispID = Longint;
   PDispID = ^TDispID;
   TDispIDList = array[0..65535] of TDispID;
