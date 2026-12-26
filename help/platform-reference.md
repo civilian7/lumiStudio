@@ -90,9 +90,11 @@ rebuilt.
   the package exports in its `REGPROCS` table; a design host calls it when it
   installs the package. An application never links a design-time package.
 - **Design mode.** A form in the designer has `csDesigning` and a
-  `Designer` (`TDesigner`, Delphi's `IDesignerHook`): mouse and keyboard input
-  goes to the designer, so no event handler runs, and the designer paints its
-  marks over the form.
+  `Designer`: mouse and keyboard input goes to the designer, so no event handler
+  runs, and the designer paints its marks over the form. A design host sets a
+  `TDesigner` on `Vcl.Base.Controls.TWinControl`; a component reads
+  `TCustomForm(Owner).Designer`, Delphi's `IDesignerHook` (`UniqueName`,
+  `Modified`, `GetRoot`), `nil` at run time.
 
 ## Styles (CSS)
 

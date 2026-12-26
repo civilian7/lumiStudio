@@ -265,6 +265,9 @@ type
   public
     constructor Create(AOwner: TPersistent);
 
+    /// <summary>다른 컬렉션을 복사합니다. <c>TStrings</c> 를 주면 한 줄이 항목 하나가 됩니다(객체는 <c>Data</c> 로).</summary>
+    procedure Assign(ASource: TPersistent); override;
+
     /// <summary>항목을 하나 더합니다.</summary>
     function  Add: TListItem; overload;
     /// <summary>캡션(과 아이콘 이름)을 지정해 항목을 더합니다.</summary>
@@ -1364,6 +1367,28 @@ end;
 constructor TListItems.Create(AOwner: TPersistent);
 begin
   inherited Create(AOwner, TListItem);
+end;
+
+procedure TListItems.Assign(ASource: TPersistent);
+begin
+  if not (ASource is TStrings) then
+  begin
+    inherited Assign(ASource);
+    Exit;
+  end;
+
+  { 델파이의 TListBox.Items 는 TStrings 다 — 옮겨 온 Items.Assign(목록) 이 그대로 된다. }
+  var LLines := TStrings(ASource);
+  BeginUpdate;
+  try
+    Clear;
+    for var I := 0 to LLines.Count - 1 do
+    begin
+      Add(LLines[I]).Data := LLines.Objects[I];
+    end;
+  finally
+    EndUpdate;
+  end;
 end;
 
 function TListItems.Add: TListItem;

@@ -18,6 +18,11 @@ uses
   fpcunit,
   testregistry,
   TestChk,
+  { the designer's units first: Vcl.Controls' and Vcl.Forms' names win over theirs }
+  Vcl.Base.Controls,
+  Vcl.FormFile.Design,
+  Vcl.FormFile.Surface,
+  Vcl.Designer,
   Vcl.Graphics,
   Vcl.Printers,
   Vcl.Controls,
@@ -29,10 +34,14 @@ uses
   Vcl.ImgList,
   Vcl.Buttons,
   Vcl.ComboBox,
+  Vcl.ListBox,
+  Vcl.RadioGroup,
+  Vcl.TabControl,
   Vcl.Memo,
   Vcl.DateTimePicker,
   Vcl.ScrollBox,
   Vcl.ScrollControl,
+  System.TypInfo,
   DelphiGrid;
 {$ENDREGION}
 
@@ -85,6 +94,9 @@ type
     procedure FindDragTarget_NothingOffScreen;
     procedure OnShowHint_CanBeSet;
     procedure Grid_EditTextIsVirtual;
+    procedure ComboItems_TakeAnyStrings;
+    procedure ComboItems_KeepSortedAndTheForm;
+    procedure ListItems_AssignStrings;
   end;
 
   TDelphiOleTests = class(TTestCase)
@@ -113,6 +125,10 @@ type
     procedure TaskWindows_DisableAndEnable;
     procedure HelpContext_AsksOnHelp;
     procedure DesignerHook_Compiles;
+    procedure FormDesigner_IsNilWithoutADesigner;
+    procedure FormDesigner_GivesFreeNames;
+    procedure FormDesigner_OnTheIdesSurface;
+    procedure FormDesigner_HookOutlivesTheDesigner;
   end;
 
   TDelphiWin32Tests = class(TTestCase)
@@ -1034,6 +1050,108 @@ begin
   end;
 end;
 
+procedure TDelphiControlTests.ComboItems_TakeAnyStrings;
+begin
+  var Form := TForm.CreateNew(nil);
+  var Names := TStringList.Create;
+  try
+    var Combo := TComboBox.Create(Form);
+    Combo.Parent := Form;
+    Combo.Items := Screen.Fonts;
+    Chk.IsTrue(Combo.Items.Count > 0, 'the fonts');
+    Chk.AreEqual(Screen.Fonts.Text, Combo.Items.Text, 'each of them');
+
+    { a copy: the source stays its owner's }
+    Names.AddObject('pear', Form);
+    Names.Add('apple');
+    Combo.Items := Names;
+    Names.Clear;
+    Chk.AreEqual('pear,apple', Combo.Items.CommaText, 'the lines, in their order');
+    Chk.IsTrue(Combo.Items.Objects[0] = Form, 'and their objects');
+
+    { as Delphi code holds it }
+    var Lines: TStrings := Combo.Items;
+    Lines.Add('fig');
+    Chk.AreEqual(3, Combo.Items.Count, 'the combo''s own list');
+
+    var Memo := TMemo.Create(Form);
+    Memo.Parent := Form;
+    Memo.Lines := Combo.Items;
+    Chk.AreEqual(3, Memo.Lines.Count, 'a memo from a combo');
+    Memo.Lines.Delete(0);
+    Combo.Items := Memo.Lines;
+    Chk.AreEqual('apple,fig', Combo.Items.CommaText, 'a combo from a memo');
+  finally
+    Names.Free;
+    Form.Free;
+  end;
+end;
+
+procedure TDelphiControlTests.ComboItems_KeepSortedAndTheForm;
+const
+  FormText = 'format 1'#10#10'form Sample: TSample {'#10'  Pick: TComboBox {'#10'    Items = """'#10 +
+    '      pear'#10'      apple'#10'      """'#10'  }'#10'}'#10;
+begin
+  Chk.IsTrue(GetTypeData(GetPropInfo(TComboBox, 'Items')^.PropType)^.ClassType = TStrings, 'published as TStrings');
+
+  var Surface := TFormSurface.Create(nil);
+  var Designed := TDesignedForm.Create(Surface, FormText, 'Sample.form', []);
+  try
+    Chk.AreEqual(0, Length(Designed.Diagnostics), 'the form file is read');
+    var Combo := Surface.FindComponent('Pick') as TComboBox;
+    Chk.AreEqual('pear,apple', Combo.Items.CommaText, 'the items of the form file');
+    var Saved := Designed.Save;
+    Chk.IsTrue(Pos('    Items = """'#10'      pear'#10'      apple'#10, Saved.Replace(#13, '')) > 0, 'written as they were: ' + Saved);
+
+    Combo.Sorted := True;
+    Chk.AreEqual('apple,pear', Combo.Items.CommaText, 'sorted');
+    var Names := TStringList.Create;
+    try
+      Names.CommaText := 'plum,fig,kiwi';
+      Combo.Items := Names;
+    finally
+      Names.Free;
+    end;
+    Chk.AreEqual('fig,kiwi,plum', Combo.Items.CommaText, 'a sorted combo stays sorted');
+  finally
+    Designed.Free;
+    Surface.Free;
+  end;
+end;
+
+procedure TDelphiControlTests.ListItems_AssignStrings;
+begin
+  var Form := TForm.CreateNew(nil);
+  var Names := TStringList.Create;
+  try
+    Names.AddObject('one', Form);
+    Names.Add('two');
+
+    var List := TListBox.Create(Form);
+    List.Parent := Form;
+    List.Items.Add('old');
+    List.Items.Assign(Names);
+    Chk.AreEqual('one,two', List.Strings.CommaText, 'a list box');
+    Chk.IsTrue(List.Strings.Objects[0] = Form, 'its objects');
+
+    var Radio := TRadioGroup.Create(Form);
+    Radio.Parent := Form;
+    Radio.Items.Add('old');
+    Radio.Items.Assign(Names);
+    Chk.AreEqual(2, Radio.Items.Count, 'a radio group');
+    Chk.AreEqual('two', Radio.Items[1].Caption, 'its captions');
+
+    var Tabs := TTabControl.Create(Form);
+    Tabs.Parent := Form;
+    Tabs.Tabs.Assign(Names);
+    Chk.AreEqual(2, Tabs.Tabs.Count, 'a tab control');
+    Chk.AreEqual('one', Tabs.Tabs[0].Caption, 'its captions');
+  finally
+    Names.Free;
+    Form.Free;
+  end;
+end;
+
 { ---- OLE ---- }
 
 type
@@ -1510,6 +1628,110 @@ begin
       Hook.IsControl := False;
   end;
   Chk.AreEqual('none', Name, 'nil: nothing called');
+end;
+
+type
+  TBand = class(TComponent);
+
+{ as a ported report's code has it }
+function BandName(AComponent: TComponent): string;
+begin
+  Result := '';
+  if TCustomForm(AComponent).Designer <> nil then
+    Result := TCustomForm(AComponent).Designer.UniqueName('Band');
+end;
+
+function HookOf(AComponent: TComponent): IDesignerHook;
+begin
+  Result := IDesignerHook(TCustomForm(AComponent).Designer);
+end;
+
+procedure TDelphiFormTests.FormDesigner_IsNilWithoutADesigner;
+begin
+  var Form := TForm.CreateNew(nil);
+  try
+    Chk.IsTrue(Form.Designer = nil, 'an application''s form has none');
+    Chk.AreEqual('', BandName(Form), 'none asked');
+    Chk.IsTrue(HookOf(Form) = nil, 'nil through the cast');
+  finally
+    Form.Free;
+  end;
+end;
+
+procedure TDelphiFormTests.FormDesigner_GivesFreeNames;
+begin
+  var Form := TForm.CreateNew(nil);
+  var Designer := TFormDesigner.Create(Form);
+  try
+    Vcl.Base.Controls.TWinControl(Form).Designer := Designer;
+    Chk.AreEqual('Band1', BandName(Form), 'the first');
+    TBand.Create(Form).Name := 'Band1';
+    TBand.Create(Form).Name := 'band2';
+    Chk.AreEqual('Band3', BandName(Form), 'the first free one');
+    Chk.AreEqual('Button1', Form.Designer.UniqueName('TButton'), 'a class name goes without its T');
+    Chk.AreEqual('Table1', Form.Designer.UniqueName('Table'), 'a name that starts with one keeps it');
+
+    var Hook := HookOf(Form);
+    Chk.IsTrue(Hook = Form.Designer, 'the same one each time');
+    Chk.IsTrue(Hook.GetRoot = Form, 'the root');
+    Chk.IsTrue(Hook.Form = Form, 'the form');
+    var Notify: IDesignerNotify := Form.Designer;
+    Chk.IsTrue(Notify <> nil, 'an IDesignerNotify too');
+
+    var Refused := False;
+    try
+      Hook.ValidateRename(Form.Components[0], 'Band1', 'Band2');
+    except
+      on EComponentError do
+        Refused := True;
+    end;
+    Chk.IsTrue(Refused, 'a name that is taken');
+    Hook.ValidateRename(Form.Components[0], 'Band1', 'Band9');
+
+    Vcl.Base.Controls.TWinControl(Form).Designer := nil;
+    Chk.IsTrue(Form.Designer = nil, 'nil again');
+  finally
+    Designer.Free;
+    Form.Free;
+  end;
+end;
+
+procedure TDelphiFormTests.FormDesigner_OnTheIdesSurface;
+begin
+  { the IDE designs a form on a stand-in that is no TCustomForm: the cast has to give its designer all the same }
+  var Surface := TFormSurface.Create(nil);
+  var Designer := TFormDesigner.Create(Surface);
+  try
+    Chk.AreEqual('', BandName(Surface), 'none yet');
+    Surface.Designer := Designer;
+    Chk.AreEqual('Band1', BandName(Surface), 'the first');
+    var Added := Designer.AddComponent(TBand, 8, 8);
+    Chk.AreEqual('Band1', Added.Name, 'the designer names as it answers');
+    Chk.AreEqual('Band2', HookOf(Surface).UniqueName('Band'), 'the next, through the cast');
+    Chk.IsTrue(HookOf(Surface).GetRoot = Surface, 'the root');
+    Chk.IsTrue(HookOf(Surface).Form = nil, 'no TCustomForm to give');
+    Surface.Designer := nil;
+  finally
+    Designer.Free;
+    Surface.Free;
+  end;
+end;
+
+procedure TDelphiFormTests.FormDesigner_HookOutlivesTheDesigner;
+begin
+  var Surface := TFormSurface.Create(nil);
+  try
+    var Designer := TFormDesigner.Create(Surface);
+    Surface.Designer := Designer;
+    var Hook := HookOf(Surface);
+    Surface.Designer := nil;
+    Designer.Free;
+    Chk.IsTrue(Hook.GetRoot = nil, 'no root any more');
+    Chk.AreEqual('Band1', Hook.UniqueName('Band'), 'nothing to look in');
+    Hook.Modified;
+  finally
+    Surface.Free;
+  end;
 end;
 
 { ---- Win32 names ---- }

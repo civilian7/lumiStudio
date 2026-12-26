@@ -632,16 +632,17 @@ type
     /// <summary><c>PopClip</c> 과 같이 가장 안쪽 SVG 그룹을 닫아 그 그룹의 적용 범위를 끝낸다.</summary>
     procedure PopTransform; override;
 
-    /// <summary>픽셀 그리드를 셀당 <c>&lt;rect&gt;</c> 로 그린다. <c>ASmooth</c> 는 무시된다 —
-    ///   SVG 에는 대응하는 최근접/보간 확대 개념이 없다.</summary>
+    /// <summary>화소를 PNG 로 구워 등록하고 손잡이를 돌려준다. 문서에는 처음 그릴 때 실린다.</summary>
     function  CreateImage(AWidth, AHeight: Integer; APixels: PByte; AStride: Integer;
       AFormat: TCanvasPixelFormat): TCanvasImage; override;
     /// <summary>등록된 PNG 를 지정 사각형의 폭과 높이에 맞춰 삽입한다. 범위를 벗어난 핸들은 건너뛴다.</summary>
     /// <param name="ASmooth">False 면 SVG 의 <c>image-rendering</c> 을 <c>pixelated</c> 로, True 면 <c>auto</c> 로 지정한다.</param>
     procedure DrawImage(AImage: TCanvasImage; const ARect: TRectF;
       AOpacity: Single = 1.0; ASmooth: Boolean = True); override;
-    /// <summary>대상 사각형을 격자로 나누고 행 우선으로 받은 각 픽셀을 사각형으로 그린다.</summary>
-    /// <remarks><c>ASmooth</c> 는 적용하지 않는다. 격자 크기가 양수가 아니거나 색 배열이 셀 수보다 짧으면 그리지 않는다.</remarks>
+    /// <summary>행 우선으로 받은 픽셀 격자를 대상 사각형에 맞춰 그린다. 색은 미리 곱한 알파다.</summary>
+    /// <remarks>보이는 칸이 적으면 칸마다 <c>&lt;rect&gt;</c> 를, 많거나 <c>ASmooth</c> 면 PNG 를 담은
+    ///   <c>&lt;image&gt;</c> 하나를 쓴다. 완전히 투명한 칸은 쓰지 않는다.
+    ///   격자나 사각형의 크기가 양수가 아니거나 색 배열이 셀 수보다 짧으면 그리지 않는다.</remarks>
     procedure DrawPixels(const ARect: TRectF; const ARgba: TArray<TColorArgb>; AGridW, AGridH: Integer; ASmooth: Boolean); override;
 
     /// <summary>누적된 마크업을 하나의 <c>&lt;svg&gt;</c> 문서 문자열로 조립해 반환한다.</summary>
@@ -3416,8 +3417,8 @@ end;
 
 { ---- PNG 로 굽기 ----
 
-  주의: <b>SVG 에 그림을 넣으려면 바이트가 필요하다.</b> 셀마다 사각형을 내는 방식
-  (<c>DrawPixels</c>)은 열지도에는 맞지만 사진에 쓰면 도형이 수백만 개가 된다.
+  주의: <b>SVG 에 그림을 넣으려면 바이트가 필요하다.</b> 셀마다 사각형을 내는 방식은
+  칸이 적은 열지도에는 맞지만 사진에 쓰면 도형이 수백만 개가 된다.
   그래서 <c>&lt;image&gt;</c> 와 data URI 를 쓴다.
 
   주의: <b>인코더를 끌어오지 않고 직접 쓴다.</b> <c>Vcl.Imaging</c> 을 물면 controls 패키지에
@@ -3657,25 +3658,137 @@ begin
     [ARect.Width, ARect.Height, ARect.Left, ARect.Top, LRender, LOpacity, LId, LId], TFormatSettings.Invariant));
 end;
 
+{ 미리 곱한 색을 곱하지 않은 색으로 되돌린다 — SVG 의 fill-opacity 도 PNG 도 곱하지 않은 색을 받는다. }
+function UnpremultipliedColor(const AColor: TColorArgb): TColorArgb;
+begin
+  var LAlpha: Integer := AColor.A;
+  if LAlpha = 255 then
+  begin
+    Exit(AColor);
+  end;
+  if LAlpha = 0 then
+  begin
+    Exit(argbNone);
+  end;
+
+  var LHalf := LAlpha div 2;
+  Result := TColorArgb.FromARGB(LAlpha,
+    Min(255, (AColor.R * 255 + LHalf) div LAlpha),
+    Min(255, (AColor.G * 255 + LHalf) div LAlpha),
+    Min(255, (AColor.B * 255 + LHalf) div LAlpha));
+end;
+
 procedure TSvgCanvas.DrawPixels(const ARect: TRectF; const ARgba: TArray<TColorArgb>; AGridW, AGridH: Integer; ASmooth: Boolean);
+const
+  { 이보다 많은 칸은 사각형 대신 그림 한 장으로 쓴다. 사각형 하나가 90자쯤이라 이 수에서 400KB 안팎이다. }
+  MAX_CELL_RECTS = 4096;
+  { 칸을 키워 구울 때의 화소 수 한도. 격자가 이보다 크면 키우지 않는다. }
+  MAX_ENLARGED_PIXELS = 4 * 1024 * 1024;
 begin
   if (AGridW <= 0) or (AGridH <= 0) or (Length(ARgba) < AGridW * AGridH) then
   begin
     Exit;
   end;
 
-  { 셀당 <rect> — 정확도 우선. 큰 그리드는 <image> + base64 PNG 로 줄일 수 있지만,
-    그러려면 SVG 백엔드가 인코더를 끌어와야 해서 지금은 취하지 않는다. }
-  var LCellW := ARect.Width / AGridW;
-  var LCellH := ARect.Height / AGridH;
-  for var LRow := 0 to AGridH - 1 do
+  if not (ARect.Width > 0) or not (ARect.Height > 0) then
   begin
-    for var LCol := 0 to AGridW - 1 do
+    Exit;
+  end;
+
+  { 완전히 투명한 칸은 세지도 쓰지도 않는다 — 점 구름은 거의 모든 칸이 투명하다. }
+  var LCellCount := AGridW * AGridH;
+  var LVisibleCount := 0;
+  for var I := 0 to LCellCount - 1 do
+  begin
+    if ARgba[I].A <> 0 then
     begin
-      var LColor := ARgba[LRow * AGridW + LCol];
-      FBuilder.AddRect(ARect.Left + LCol * LCellW, ARect.Top + LRow * LCellH, LCellW, LCellH, FillStyle(LColor));
+      Inc(LVisibleCount);
     end;
   end;
+
+  if LVisibleCount = 0 then
+  begin
+    Exit;
+  end;
+
+  { 칸이 적은 격자(열지도)는 벡터로 둔다 — image-rendering 을 모르는 뷰어에서도 칸 경계가 또렷하다.
+    보간(ASmooth)은 사각형으로 나타낼 수 없으므로 칸 수와 상관없이 그림으로 쓴다. }
+  var LCellW := ARect.Width / AGridW;
+  var LCellH := ARect.Height / AGridH;
+  if not ASmooth and (LVisibleCount <= MAX_CELL_RECTS) then
+  begin
+    for var I := 0 to LCellCount - 1 do
+    begin
+      if ARgba[I].A <> 0 then
+      begin
+        FBuilder.AddRect(ARect.Left + I mod AGridW * LCellW, ARect.Top + I div AGridW * LCellH, LCellW, LCellH,
+          FillStyle(UnpremultipliedColor(ARgba[I])));
+      end;
+    end;
+
+    Exit;
+  end;
+
+  { 주의: 칸 경계를 지키는 그림은 칸을 놓일 크기만큼 키워 굽는다. image-rendering 을 무시하고 늘 보간해 늘이는
+    뷰어가 있어(Direct2D 의 SVG 문서) 1칸 1화소로 실으면 칸이 번진다. 같은 화소가 이어지므로 PNG 는 조금만 커진다. }
+  var LRepeatX := 1;
+  var LRepeatY := 1;
+  if not ASmooth then
+  begin
+    LRepeatX := Max(1, Ceil(Min(LCellW, 4096) - 0.01));
+    LRepeatY := Max(1, Ceil(Min(LCellH, 4096) - 0.01));
+    while (Int64(LCellCount) * LRepeatX * LRepeatY > MAX_ENLARGED_PIXELS) and (LRepeatX * LRepeatY > 1) do
+    begin
+      if LRepeatX >= LRepeatY then
+      begin
+        Dec(LRepeatX);
+      end
+      else
+      begin
+        Dec(LRepeatY);
+      end;
+    end;
+  end;
+
+  var LRowBytes := AGridW * LRepeatX * 4;
+  var LPixels: TBytes;
+  SetLength(LPixels, NativeInt(LRowBytes) * AGridH * LRepeatY);
+  for var LRow := 0 to AGridH - 1 do
+  begin
+    var LRowStart := NativeInt(LRow) * LRepeatY * LRowBytes;
+    var LTarget := LRowStart;
+    for var LCol := 0 to AGridW - 1 do
+    begin
+      var LColor := UnpremultipliedColor(ARgba[LRow * AGridW + LCol]);
+      for var I := 1 to LRepeatX do
+      begin
+        LPixels[LTarget] := LColor.R;
+        LPixels[LTarget + 1] := LColor.G;
+        LPixels[LTarget + 2] := LColor.B;
+        LPixels[LTarget + 3] := LColor.A;
+        Inc(LTarget, 4);
+      end;
+    end;
+
+    for var I := 1 to LRepeatY - 1 do
+    begin
+      Move(LPixels[LRowStart], LPixels[LRowStart + NativeInt(I) * LRowBytes], LRowBytes);
+    end;
+  end;
+
+  var LRender := 'pixelated';
+  if ASmooth then
+  begin
+    LRender := 'auto';
+  end;
+
+  { 주의: CreateImage 로 등록하지 않는다 — 한 번 그리고 마는 화소라, 등록하면 다시 그릴 때마다 FImages 에 쌓인다.
+    참조는 xlink:href 하나만 적는다. 1.1 소비자도 브라우저도 읽고, 둘 다 적으면 그림 데이터가 두 번 실린다. }
+  FBuilder.AddRaw(
+    '  <image x="' + SvgNum(ARect.Left) + '" y="' + SvgNum(ARect.Top) +
+    '" width="' + SvgNum(ARect.Width) + '" height="' + SvgNum(ARect.Height) +
+    '" preserveAspectRatio="none" image-rendering="' + LRender + '" xlink:href="data:image/png;base64,' +
+    TNetEncoding.Base64String.EncodeBytesToString(SvgPngEncode(AGridW * LRepeatX, AGridH * LRepeatY, LPixels)) + '"/>');
 end;
 
 procedure TSvgCanvas.DrawText(const AText: string; AX, AY: Single; const AColor: TColorArgb; AAlign: TAlignment; AAngle: Single);

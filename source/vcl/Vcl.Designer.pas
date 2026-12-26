@@ -236,6 +236,7 @@ type
     { Delphi's design grid: dots on the form and in its containers }
     procedure PaintBackground(AControl: TControl; ACanvas: TCanvas); override;
     procedure Modified; override;
+    function GetRoot: TComponent; override;
     procedure Select(AControl: TControl);
     { a component selected by itself: a control, or a non-visual one's tile }
     procedure SelectComponent(AComponent: TComponent);
@@ -1066,11 +1067,9 @@ begin
   var Base := AClass.ClassName;
   if Base.StartsWith('T') then
     Base := Base.Substring(1);
-  var Number := 1;
-  while FForm.FindComponent(Base + IntToStr(Number)) <> nil do
-    Inc(Number);
+  var NewName := NumberedName(Base);
   Result := AClass.Create(FForm);
-  Result.Name := Base + IntToStr(Number);
+  Result.Name := NewName;
   var Left := Max(0, Round(Snap(X)));
   var Top := Max(0, Round(Snap(Y)));
   Result.DesignInfo := LongInt((Top shl 16) or (Left and $FFFF));
@@ -1534,6 +1533,11 @@ end;
 procedure TFormDesigner.Modified;
 begin
   NotifyChange;
+end;
+
+function TFormDesigner.GetRoot: TComponent;
+begin
+  Result := FForm;
 end;
 
 function TFormDesigner.GetSelectionCount: Integer;
@@ -2115,11 +2119,9 @@ begin
   var Base := AClass.ClassName;
   if Base.StartsWith('T') then
     Base := Base.Substring(1);
-  var Number := 1;
-  while FForm.FindComponent(Base + IntToStr(Number)) <> nil do
-    Inc(Number);
+  var NewName := NumberedName(Base);
   Result := AClass.Create(FForm);
-  Result.Name := Base + IntToStr(Number);
+  Result.Name := NewName;
   { as Delphi: a new control's Caption (or Text) is its name - an empty label draws nothing }
   for var TextProperty in ['Caption', 'Text'] do
   begin
@@ -2324,10 +2326,7 @@ begin
             var Base := OldName;
             while (Length(Base) > 1) and CharInSet(Base[Length(Base)], ['0'..'9']) do
               SetLength(Base, Length(Base) - 1);
-            var Number := 1;
-            while FForm.FindComponent(Base + IntToStr(Number)) <> nil do
-              Inc(Number);
-            Component.Name := Base + IntToStr(Number);
+            Component.Name := NumberedName(Base);
           end;
           FForm.InsertComponent(Component);
           { its handlers, under its name now }

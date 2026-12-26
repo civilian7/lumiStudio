@@ -237,7 +237,8 @@ type
     procedure ListDrawItem(ASender: TObject; AD2D: TD2DCanvas; AIndex: Integer;
       const ARect: TRect; ASelected, AHover: Boolean; var AHandled: Boolean);
     procedure SetOwnerDraw(AValue: Boolean);
-    procedure SetItems(AValue: TComboStrings);
+    function  GetItems: TStrings;
+    procedure SetItems(AValue: TStrings);
     function  GetSorted: Boolean;
     procedure SetSorted(AValue: Boolean);
     procedure SetDropDownColumns(AValue: TStringList);
@@ -494,8 +495,12 @@ type
     /// </summary>
   published
     { Items(TStringList)는 세터가 있어야 스트리밍된다 — 디자이너에서 목록을 넣을 수 있게 한다. }
-    /// <summary>항목 목록. <c>AddObject</c> 로 앱 객체를 함께 담아도 안전합니다.</summary>
-    property Items: TComboStrings read FItems write SetItems stored IsItemsStored;
+    /// <summary>항목 목록. <c>AddObject</c> 로 앱 객체를 함께 담아도 안전합니다. 대입하면 줄과 객체를 복사합니다.</summary>
+    /// <remarks>
+    ///   델파이처럼 <c>TStrings</c> 다 — <c>Combo.Items := Screen.Fonts</c> 가 된다. 실제 객체는 <see cref="TComboStrings"/>
+    ///   다. 정렬은 목록이 아니라 콤보의 <see cref="Sorted"/> 로 켠다.
+    /// </remarks>
+    property Items: TStrings read GetItems write SetItems stored IsItemsStored;
     /// <summary>항목을 글자 순서로 둘지(기본 <c>False</c>). 켜면 있던 항목을 정렬하고, 뒤에 추가하는 항목도 제자리에 넣는다.</summary>
     /// <remarks>
     ///   고른 항목은 자리가 바뀌어도 그대로 골라져 있다. 대소문자는 가리지 않는다.
@@ -801,7 +806,12 @@ end;
 
 { DFM 스트리밍용 Items 세터 — Assign 으로 문자열 목록을 복사한다. }
 
-procedure TCustomComboBox.SetItems(AValue: TComboStrings);
+function TCustomComboBox.GetItems: TStrings;
+begin
+  Result := FItems;
+end;
+
+procedure TCustomComboBox.SetItems(AValue: TStrings);
 begin
   FItems.Assign(AValue);
 end;
