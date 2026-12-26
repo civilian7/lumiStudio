@@ -660,6 +660,13 @@ type
     PenWidth: Single;
   end;
 
+const
+  /// <summary><c>DrawGlowText</c> 가 받는 흐림(표준편차)의 상한.</summary>
+  GLOW_BLUR_MAX = 1000;
+  /// <summary><c>DrawGlowText</c> 가 받는 빛 세기의 상한.</summary>
+  GLOW_INTENSITY_MAX = 8;
+
+type
   /// <summary>백엔드별 그리기 연산 위에 공통 편의 메서드와 펜·브러시·글꼴 상태를 제공하는 추상 캔버스.</summary>
   TCanvasBase = class abstract
   strict private
@@ -677,6 +684,16 @@ type
     /// <param name="APoints">꼭짓점들. 비어 있지 않아야 한다 — 부르는 쪽이 검사한다.</param>
     /// <param name="AClose">True 면 마지막에 <c>ClosePath</c>.</param>
     procedure PathFromPoints(const APoints: array of TPoint; AClose: Boolean);
+  protected
+    /// <summary><see cref="DrawGlowText"/> 의 빛만 그린다(글자는 부르는 쪽이 그 위에 그린다).</summary>
+    /// <remarks>
+    ///   값은 이미 걸러져 온다: 글자는 비어 있지 않고, <c>ABlur</c> 는 0 보다 크고 <c>GLOW_BLUR_MAX</c> 이하,
+    ///   <c>AIntensity</c> 는 0 보다 크고 <c>GLOW_INTENSITY_MAX</c> 이하다.
+    ///   주의: 기반은 아무것도 그리지 않는다 — 흐림을 못 하는 면에서는 글자만 나온다.
+    /// </remarks>
+    procedure DrawTextGlow(const ARect: TRect; const AText: string; AAlignment: TAlignment;
+      AGlowColor: TColor; ABlur, AIntensity, AAlpha: Single; APadding: Integer; ATrimming: Boolean;
+      AUnderline, AStrikeOut: Boolean); virtual;
   public
     /// <summary>인스턴스마다 다른 번호. <b>절대 재사용되지 않는다.</b></summary>
     /// <remarks>
@@ -1214,6 +1231,30 @@ type
     procedure DrawTextRect(const ARect: TRect; const AText: string; AAlignment: TAlignment;
       AColor: TColor; AAlpha: Single = 1.0; APadding: Integer = 4; ATrimming: Boolean = True;
       AUnderline: Boolean = False; AStrikeOut: Boolean = False); virtual;
+
+    /// <summary>글자를 그리고, 그 모양을 따라 번지는 빛(네온)을 뒤에 깐다. 흐림은 글꼴 높이에 맞춘다.</summary>
+    /// <param name="AColor">글자색.</param>
+    /// <param name="AGlowColor">빛의 색. <c>clNone</c> 이면 글자만 그린다.</param>
+    procedure DrawGlowText(const ARect: TRect; const AText: string; AAlignment: TAlignment;
+      AColor, AGlowColor: TColor); overload;
+    /// <summary>글자를 그리고, 그 모양을 따라 번지는 빛(네온)을 뒤에 깐다.</summary>
+    /// <param name="ARect">글자가 놓일 자리. 글자는 <see cref="DrawTextRect"/> 와 똑같은 자리에 나오고,
+    ///   빛은 이 밖으로도 번진다(가두려면 <c>PushClip</c>).</param>
+    /// <param name="AColor">글자색.</param>
+    /// <param name="AGlowColor">빛의 색. <c>clNone</c> 이면 글자만 그린다.</param>
+    /// <param name="ABlur">가우시안 표준편차(캔버스 단위, <c>DrawShadow</c> 와 같다). 빛은 이것의 세 배까지 번진다.
+    ///   0 이하이거나 수가 아니면 글자만 그리고, <c>GLOW_BLUR_MAX</c> 를 넘으면 그 값으로 본다.</param>
+    /// <param name="AIntensity">빛의 세기. 1 은 흐린 그대로, 2 는 두 겹이다. 0 이하이거나 수가 아니면 글자만
+    ///   그리고, <c>GLOW_INTENSITY_MAX</c> 를 넘으면 그 값으로 본다.</param>
+    /// <param name="AAlpha">글자와 빛 모두의 불투명도.</param>
+    /// <remarks>
+    ///   D2D 캔버스(화면·비트맵·인쇄)는 흐린 모양을 기억한다: 같은 글자·글꼴·크기면 색·세기·자리를 바꿔도
+    ///   다시 흐리지 않는다. SVG 는 <c>filter</c> 로 적는다. 그 밖의 면은 글자만 그린다.
+    /// </remarks>
+    procedure DrawGlowText(const ARect: TRect; const AText: string; AAlignment: TAlignment;
+      AColor, AGlowColor: TColor; ABlur: Single; AIntensity: Single = 1.0; AAlpha: Single = 1.0;
+      APadding: Integer = 4; ATrimming: Boolean = True; AUnderline: Boolean = False;
+      AStrikeOut: Boolean = False); overload;
 
     /// <summary>글자 폭(정수, 올림).</summary>
     /// <remarks>주의: <see cref="MeasureText"/> 로 재고 올린다 — 내림하면 마지막 글자가 잘린다.</remarks>
@@ -2201,6 +2242,42 @@ begin
   finally
     PopClip;
   end;
+end;
+
+procedure TCanvasBase.DrawTextGlow(const ARect: TRect; const AText: string; AAlignment: TAlignment;
+  AGlowColor: TColor; ABlur, AIntensity, AAlpha: Single; APadding: Integer; ATrimming: Boolean;
+  AUnderline, AStrikeOut: Boolean);
+begin
+end;
+
+procedure TCanvasBase.DrawGlowText(const ARect: TRect; const AText: string; AAlignment: TAlignment;
+  AColor, AGlowColor: TColor);
+const
+  { of the height of a line }
+  BLUR_OF_LINE = 0.12;
+  INTENSITY = 2.0;
+begin
+  DrawGlowText(ARect, AText, AAlignment, AColor, AGlowColor, TextHeight('Ag') * BLUR_OF_LINE, INTENSITY);
+end;
+
+procedure TCanvasBase.DrawGlowText(const ARect: TRect; const AText: string; AAlignment: TAlignment;
+  AColor, AGlowColor: TColor; ABlur, AIntensity, AAlpha: Single; APadding: Integer; ATrimming: Boolean;
+  AUnderline, AStrikeOut: Boolean);
+begin
+  if AText = '' then
+  begin
+    Exit;
+  end;
+
+  { 주의: NaN 은 크기 비교보다 먼저 거른다 — 비교 결과가 항상 거짓이고 무효 연산 예외가 날 수도 있다. }
+  var LNumbers := not (IsNan(ABlur) or IsInfinite(ABlur) or IsNan(AIntensity) or IsInfinite(AIntensity));
+  if LNumbers and (ABlur > 0) and (AIntensity > 0) and (AAlpha > 0) and (AGlowColor <> clNone) then
+  begin
+    DrawTextGlow(ARect, AText, AAlignment, AGlowColor, Min(ABlur, GLOW_BLUR_MAX),
+      Min(AIntensity, GLOW_INTENSITY_MAX), Min(AAlpha, 1), APadding, ATrimming, AUnderline, AStrikeOut);
+  end;
+
+  DrawTextRect(ARect, AText, AAlignment, AColor, AAlpha, APadding, ATrimming, AUnderline, AStrikeOut);
 end;
 
 procedure TCanvasBase.FillRect(const ARect: TRect; AColor: TColor; AAlpha: Single);

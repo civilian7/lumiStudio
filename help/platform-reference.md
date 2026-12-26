@@ -149,6 +149,34 @@ invalid value, `LUMI2004` unknown control type, `LUMI2005` no such
 component in the form, `LUMI2006` unknown pseudo-class or part,
 `LUMI2007` undefined variable.
 
+## Glowing text
+
+`DrawGlowText` draws text as `DrawTextRect` does, with light in the shape of the letters behind
+it, as a neon sign has. It works on every canvas (`TCanvasBase`):
+
+```pascal
+// the blur follows the height of the font
+Canvas.DrawGlowText(ClientRect, 'OPEN', taCenter, clWhite, clAqua);
+
+// blur 12, intensity 2; then DrawTextRect's own: opacity, padding, trimming (False: lines wrap)
+Canvas.DrawGlowText(Cell, Letter, taCenter, clWhite, clAqua, 12, 2, 1.0, 0, False);
+```
+
+- The blur is a standard deviation in the canvas's units, like `DrawShadow`'s; it grows with
+  `ScaleBy` but not by itself with the monitor (`ScaledPx(12)`). The light reaches three times
+  that far and is not cut at the rectangle; `PushClip` holds it in.
+- An intensity of 1 is the blurred letters as they are, 2 two layers of them, up to 8. On a light
+  ground take a strong colour for the light.
+- A blur or an intensity of 0, less, or not a number, and `clNone` as the light's colour, leave
+  the text alone. A blur over 1000 counts as 1000.
+- Neighbours drawn later put their light over text drawn before. For letters drawn one by one,
+  draw the unlit ones first.
+- The blurred shape is remembered by text, font, size of the rectangle and blur. Its colour,
+  intensity, opacity and place are not part of that, so animating them blurs nothing again. A canvas keeps up to
+  256 blurred pictures (shadows included) and 64 MB, dropping what was not used the longest.
+- In a PDF the light is a picture under text that stays text; in an SVG document it is a
+  `filter`, and a program that does not know filters shows the letters without light.
+
 ## Title bar
 
 Put a `TTitleBar` on a form (it aligns to the top) and the form draws its

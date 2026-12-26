@@ -530,6 +530,7 @@ type
     FGroupScales: TArray<TPointF>;
     FClipDepth: Integer;
     FClipCounter: Integer;
+    FGlowCounter: Integer;
     FFontBold: Boolean;
     FFontFamily: string;
     FFontItalic: Boolean;
@@ -556,6 +557,9 @@ type
     procedure GroupOpened(AScaleX, AScaleY: Single);
     { pt 단위 글꼴 크기를 px em 높이로 — D2D 백엔드와 동일한 96/72 환산. }
     function  FontPx: Single;
+  protected
+    { 빛을 <filter>(feGaussianBlur)로 적는다. 필터를 모르는 프로그램에서는 같은 자리의 글자가 되어 위 글자에 가린다. }
+    procedure DrawTextGlow(const ARect: TRect; const AText: string; AAlignment: TAlignment; AGlowColor: TColor; ABlur, AIntensity, AAlpha: Single; APadding: Integer; ATrimming: Boolean; AUnderline, AStrikeOut: Boolean); override;
   public
     /// <summary>고정 크기 SVG 표면을 만든다. 좌표 단위는 호출자가 정의한다(보통 96DPI 논리 px).</summary>
     /// <param name="AWidth">문서 폭(viewBox 기준).</param>
@@ -3383,6 +3387,7 @@ begin
   FWrittenImages.Clear;
   FClipDepth := 0;
   FClipCounter := 0;
+  FGlowCounter := 0;
   Result := True;
 end;
 
@@ -3935,6 +3940,41 @@ begin
   var LLineHeight, LBaseline: Single;
   FMeasurer.MeasureTextLine(LLineHeight, LBaseline, AText);
   FBuilder.AddText(AX, AY + LBaseline, AText, FontPx, FillStyle(AColor), FFontFamily, ANCHORS[AAlign], LWeight, LStyle, sbAuto, LTransform);
+end;
+
+procedure TSvgCanvas.DrawTextGlow(const ARect: TRect; const AText: string; AAlignment: TAlignment;
+  AGlowColor: TColor; ABlur, AIntensity, AAlpha: Single; APadding: Integer; ATrimming: Boolean;
+  AUnderline, AStrikeOut: Boolean);
+begin
+  if ARect.IsEmpty then
+  begin
+    Exit;
+  end;
+
+  { 글자는 DrawTextRect 가 ARect 로 자르므로 빛은 그 둘레 세 배까지다. 필터의 기본 영역(+10%)은 빛을 자른다. }
+  var LReach := ABlur * 3;
+  var LFilter := Format('<filter id="glow%d" filterUnits="userSpaceOnUse" x="%s" y="%s" width="%s" height="%s" ' +
+    'color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="%s" result="light"/>',
+    [FGlowCounter, SvgNum(ARect.Left - LReach), SvgNum(ARect.Top - LReach), SvgNum(ARect.Width + LReach * 2),
+     SvgNum(ARect.Height + LReach * 2), SvgNum(ABlur)]);
+
+  { 세기: 정수 몫만큼 겹치고 나머지는 옅은 한 겹 — D2D 와 같은 합성이다. }
+  LFilter := LFilter + '<feComponentTransfer in="light" result="rest"><feFuncA type="linear" slope="' +
+    SvgNum(Frac(AIntensity)) + '"/></feComponentTransfer><feMerge>';
+  for var I := 1 to Trunc(AIntensity) do
+  begin
+    LFilter := LFilter + '<feMergeNode in="light"/>';
+  end;
+  FBuilder.AddDef(LFilter + '<feMergeNode in="rest"/></feMerge></filter>');
+
+  FBuilder.AddRaw(Format('  <g filter="url(#glow%d)">', [FGlowCounter]));
+  Inc(FGlowCounter);
+  GroupOpened(1, 1);
+  try
+    DrawTextRect(ARect, AText, AAlignment, AGlowColor, AAlpha, APadding, ATrimming, AUnderline, AStrikeOut);
+  finally
+    PopClip;
+  end;
 end;
 
 procedure TSvgCanvas.EndDraw;
