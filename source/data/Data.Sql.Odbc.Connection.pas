@@ -14,6 +14,7 @@ uses
   Data.Sql.Provider,
   Data.Sql.QueryResult,
   Data.Sql.Connection.Base,
+  Data.Sql.NumberParams,
   Data.Sql.Odbc.Api,
   Data.Sql.Odbc.Database,
   Data.Sql.Odbc.Types;
@@ -39,6 +40,11 @@ type
     FCursorCols: TArray<TResultColumn>;
     FCursorColCount: Integer;
 
+    { SQL Server 가 추론한 파라미터 타입(PlanNumbers) }
+    FInferred: TInferredTypeCache;
+    { SQL Server 에 숫자 파라미터를 어떤 모양으로 보낼지 정한다. 소수를 잃을 자리면 오류 글을 돌려준다. }
+    function PlanNumbers(AStmt: HOdbcStmt; const ASQL: string; const AParams: TArray<TParamValue>;
+      out ASending: TArray<TNumberSending>): string;
     function FetchRows(AStmt: HOdbcStmt; AResult: TQueryResult; AColCount, AMaxRows: Integer): Boolean;
     { LumiOdbc_GetSqlState 를 예외-안전하게 감싸는 헬퍼. delayed import 실패를 삼킨다. }
     function SafeGetSqlState: string;
@@ -120,6 +126,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Data.Sql.Numbers,
   Data.Sql.Trace,
   System.Math,
   Data.Sql.BlobLazy,
@@ -133,6 +140,7 @@ constructor TOdbcConnection.Create(ADatabase: TOdbcDatabase; AOwnsDatabase: Bool
 begin
   inherited Create;
 
+  FInferred := TInferredTypeCache.Create;
   FDatabase := ADatabase;
   FOwnsDatabase := AOwnsDatabase;
 
@@ -167,6 +175,7 @@ begin
   if FOwnsDatabase then
     FDatabase.Free;
 
+  FInferred.Free;
   inherited;
 end;
 
@@ -550,6 +559,145 @@ begin
     FDatabase.InvalidateSchemaCache;
 end;
 
+function TOdbcConnection.PlanNumbers(AStmt: HOdbcStmt; const ASQL: string; const AParams: TArray<TParamValue>;
+  out ASending: TArray<TNumberSending>): string;
+const
+  { SQL_* }
+  BitType = -7;
+  { tinyint, bigint, bit, int, smallint }
+  WholeTypes: array[0..4] of Integer = (-7, -6, -5, 4, 5);
+  { decimal, numeric, float, real, double, and sql_variant, which takes whatever is sent }
+  FractionTypes: array[0..5] of Integer = (2, 3, 6, 7, 8, -150);
+var
+  Numbers: TArray<TDecimalNumber>;
+  Asked: TArray<Boolean>;
+
+  function IsOneOf(AType: Integer; const ATypes: array of Integer): Boolean;
+  begin
+    Result := False;
+    for var Candidate in ATypes do
+      if Candidate = AType then
+        Exit(True);
+  end;
+
+  function FitsInt64(const ANumber: TDecimalNumber): Boolean;
+  begin
+    var Value: Int64;
+    Result := TryStrToInt64(WholeText(ANumber), Value);
+  end;
+
+begin
+  Result := '';
+  var Count := Length(AParams);
+  SetLength(ASending, Count);
+  SetLength(Numbers, Count);
+  SetLength(Asked, Count);
+  var AnyNumber := False;
+  for var I := 0 to Count - 1 do
+    AnyNumber := AnyNumber or (AParams[I].Kind = pkFloat);
+  if not AnyNumber or (LumiOdbc_IsSqlServer(FDatabase.Handle) = 0) then
+    Exit;
+
+  var Scan := ScanNumberUses(ASQL, ndSqlServer, Count);
+  var AnyAsked := False;
+  { a type remembered from before would let a fraction through if the column has become an integer since }
+  var Fresh := False;
+  for var I := 0 to Count - 1 do
+  begin
+    if not TryNumberOf(AParams[I], Numbers[I]) then
+      Continue;
+    var Place: TNumberUse := Scan.Places[I];
+    if Place.WholeOnly then
+    begin
+      if HasFraction(Numbers[I]) then
+        Exit(FractionRefusal(AParams[I].Name, Numbers[I], 'a number of rows'));
+      if FitsInt64(Numbers[I]) then
+        ASending[I] := nsWhole;
+    end
+    else
+    if Place.Explicit then
+      ASending[I] := nsDecimal
+    else
+    if Place.StoredAsIs then
+      { as a text the server converts it to the type of the column, and refuses a fraction for a whole number; as a
+        decimal it would cut the fraction off without a word }
+      ASending[I] := nsText
+    else
+    begin
+      Asked[I] := True;
+      AnyAsked := True;
+      Fresh := Fresh or not (Place.Compare or Scan.Reads);
+    end;
+  end;
+  if not AnyAsked then
+    Exit;
+
+  var Known: TInferredTypes := if Fresh then nil else FInferred.Find(ASQL);
+  if Known = nil then
+  begin
+    Known := TInferredTypes.Create;
+    SetLength(Known.Types, Count);
+    Known.Known := LumiOdbc_DescribeParams(AStmt, @Known.Types[0], Count) = LumiOdbc_OK;
+    FInferred.Put(ASQL, Known);
+  end;
+
+  { the first fraction sent as a text to a place of unknown type; a whole number sent as a decimal to one }
+  var UnsureText := -1;
+  var WholeAsDecimal := False;
+  for var I := 0 to Count - 1 do
+  begin
+    if not Asked[I] then
+      Continue;
+    var Place: TNumberUse := Scan.Places[I];
+    var Fraction := HasFraction(Numbers[I]);
+    { a decimal loses nothing in an expression, only where it is stored or handed to a function }
+    var Keeps := Place.Compare or (Scan.Reads and (Place.FunctionName = ''));
+    if not Known.Known then
+    begin
+      { q = coalesce(:a, q), a temporary table: as a text the server takes it for a decimal column and refuses it for a
+        whole-number one, where a decimal would lose its fraction without a word. Not where a text would mean something
+        else: there a whole number goes as a decimal and a fraction is refused. }
+      if not Keeps then
+      begin
+        if Place.Found and not Place.LosesAsText then
+        begin
+          ASending[I] := nsText;
+          if Fraction and (UnsureText < 0) then
+            UnsureText := I;
+        end
+        else
+        if Fraction then
+          Exit(UnknownTypeRefusal(AParams[I].Name, Numbers[I]))
+        else
+          WholeAsDecimal := True;
+      end
+      else
+      { an integer column compared with a decimal is not looked up in its index }
+      if Place.Compare and not Place.Arithmetic and not Fraction and FitsInt64(Numbers[I]) then
+        ASending[I] := nsWhole;
+    end
+    else
+    if IsOneOf(Known.Types[I], WholeTypes) then
+    begin
+      if not Keeps and Fraction then
+        Exit(FractionRefusal(AParams[I].Name, Numbers[I], if Known.Types[I] = BitType then 'bit' else 'integer'));
+      if not Keeps and Place.Division then
+        Exit(DivisionRefusal(AParams[I].Name, Numbers[I]));
+      { compared with a whole number as one: the index of an integer column is used }
+      if not Fraction and FitsInt64(Numbers[I]) and (not Keeps or (Place.Compare and not Place.Division)) then
+        ASending[I] := nsWhole;
+    end
+    else
+    if not IsOneOf(Known.Types[I], FractionTypes) then
+      { a character column, a date: as a text, which the server converts or refuses }
+      ASending[I] := nsText;
+  end;
+
+  { coalesce(:a, :b * 2) with 0.5 and 5: the decimal of no fraction digits would round the text beside it }
+  if (UnsureText >= 0) and WholeAsDecimal then
+    Result := UnknownTypeRefusal(AParams[UnsureText].Name, Numbers[UnsureText]);
+end;
+
 function TOdbcConnection.DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
 var
   LStmt: HOdbcStmt;
@@ -566,7 +714,7 @@ begin
   { :name → ? 치환 — 토크나이저로 문자열 리터럴/주석 보호.
     `?` 는 positional placeholder — LOrdered 가 SQL 출현 순서 바인딩 목록. }
   var LOrdered: TArray<TParamValue>;
-  var LSQL := TConnectionCommon.ReplaceNamedParams(ASQL, AParams, LOrdered);
+  var LSQL := TConnectionCommon.ReplaceNamedParams(ASQL, AParams, LOrdered, LumiOdbc_IsSqlServer(FDatabase.Handle) <> 0);
 
   Result := TQueryResult.Create;
   LSW := TStopwatch.StartNew;
@@ -581,6 +729,28 @@ begin
     end;
 
     try
+      var LSending: TArray<TNumberSending>;
+      var LRefusal := PlanNumbers(LStmt, LSQL, LOrdered, LSending);
+      if LRefusal <> '' then
+      begin
+        Result.ErrorMessage := LRefusal;
+        Exit;
+      end;
+
+      { 글자나 정수로 보낼 숫자면 묶고 True }
+      var LBindPlanned: TFunc<Integer, Boolean> :=
+        function(AIdx: Integer): Boolean
+        begin
+          var LNumber: TDecimalNumber;
+          if (LSending[AIdx - 1] = nsDecimal) or not TryNumberOf(LOrdered[AIdx - 1], LNumber) then
+            Exit(False);
+          if LSending[AIdx - 1] = nsWhole then
+            LumiOdbc_BindInt64(LStmt, AIdx, StrToInt64(WholeText(LNumber)))
+          else
+            LumiOdbc_BindText(LStmt, AIdx, PWideChar(if HasFraction(LNumber) then LNumber.Text else WholeText(LNumber)));
+          Result := True;
+        end;
+
       { 파라미터 바인딩 — Kind 별 디스패치 (공통 헬퍼). LOrdered = SQL `?` 출현 순서. }
       TConnectionCommon.BindParams(LOrdered,
         procedure(AIdx: Integer)
@@ -593,7 +763,25 @@ begin
         end,
         procedure(AIdx: Integer; AValue: Double)
         begin
-          LumiOdbc_BindDouble(LStmt, AIdx, AValue);
+          // 15 자리 안의 값(사람이 적은 0.7)은 리터럴처럼 decimal 로: decimal 열과 비교할 때 열이 float 로 바뀌지
+          //   않는다. 계산으로 나온 값은 float 로 보내야 비트까지 같다.
+          if LBindPlanned(AIdx) then
+            Exit;
+          var LNumber: TDecimalNumber;
+          if TryDoubleAsDecimal(AValue, 38, LNumber) then
+            LumiOdbc_BindDecimal(LStmt, AIdx, PWideChar(LNumber.Text), LNumber.Precision, LNumber.Scale)
+          else
+            LumiOdbc_BindDouble(LStmt, AIdx, AValue);
+        end,
+        procedure(AIdx: Integer; AValue: string)
+        begin
+          if LBindPlanned(AIdx) then
+            Exit;
+          var LNumber: TDecimalNumber;
+          if TryParseDecimal(AValue, LNumber) then
+            LumiOdbc_BindDecimal(LStmt, AIdx, PWideChar(LNumber.Text), LNumber.Precision, LNumber.Scale)
+          else
+            LumiOdbc_BindText(LStmt, AIdx, PWideChar(AValue));
         end,
         procedure(AIdx: Integer; AData: TBytes)
         begin
@@ -603,6 +791,11 @@ begin
         begin
           LumiOdbc_BindText(LStmt, AIdx, PWideChar(AValue));
         end);
+
+      // 주의: 첫 Step 이 컬럼을 읽기보다 먼저다. 서버는 파라미터의 타입을 실행할 때 알고 열의 타입을 그때 다시
+      //   알린다(select :a + 1 은 준비한 문에서는 정수, 금액을 넣으면 소수). 먼저 읽으면 소수가 정수 필드로 가서
+      //   오류 없이 Null 이 됐다. 0행이어도 첫 Step 이 실행을 마친 뒤 DONE 을 돌려준다.
+      LRC := LumiOdbc_Step(LStmt);
 
       LColCount := LumiOdbc_ColumnCount(LStmt);
 
@@ -625,16 +818,14 @@ begin
       Result.Columns := LCols;
       Result.IsSelect := LColCount > 0;
 
-      while True do
+      while LRC <> LumiOdbc_DONE do
       begin
-        LRC := LumiOdbc_Step(LStmt);
-        if LRC = LumiOdbc_DONE then
-          Break;
-
         if LRC <> LumiOdbc_ROW then
         begin
-          Result.ErrorMessage := LumiOdbc_GetErrorMessage(FDatabase.Handle);
+          Result.ErrorMessage := ExplainFractionError(LumiOdbc_GetErrorMessage(FDatabase.Handle), '''', LOrdered);
           Result.SqlState := SafeGetSqlState;
+          { 추론한 타입이 낡았을 수 있다(다른 연결이 열을 바꿈) }
+          FInferred.Clear;
           Break;
         end;
 
@@ -675,6 +866,7 @@ begin
           end;
         end;
         Result.Rows.Add(LRow);
+        LRC := LumiOdbc_Step(LStmt);
       end;
 
       if Result.ErrorMessage = '' then

@@ -38,6 +38,8 @@ EXPORTS
     LumiPgsql_BindParamCount
     LumiPgsql_BindInt64
     LumiPgsql_BindDouble
+    LumiPgsql_BindNumeric
+    LumiPgsql_DescribeParams
     LumiPgsql_BindText
     LumiPgsql_BindBlob
     LumiPgsql_BindNull

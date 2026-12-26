@@ -3,6 +3,7 @@
  */
 #include "lumimysql.h"
 #include "lumimysql_internal.h"
+#include <cmath>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -682,18 +683,37 @@ static void FreeStmtBuffers(MySQLStmt* AStmt)
     delete[] AStmt->rowTexts;    AStmt->rowTexts = nullptr;
 }
 
-/* mysql_stmt_prepare 후 결과 컬럼 메타데이터 + result bind 버퍼를 구성한다.
+static bool IsTextDecl(const std::wstring& AType)
+{
+    return AType == L"CHAR" || AType == L"VARCHAR" || AType == L"TEXT";
+}
+
+/* 결과 컬럼 메타데이터 + result bind 버퍼를 구성한다.
    SELECT 면 colCount>0 + result binds 설정, 비-SELECT(INSERT/UPDATE/DELETE)면 colCount=0.
-   metaResult 는 prepare 직후부터 유효하므로 execute 전에 호출해도 된다. */
+   prepare 뒤와 execute 뒤에 부른다: 서버는 파라미터의 타입을 execute 에서야 알므로 거기서 열의 타입을 다시
+   알린다(select ? + 1 은 prepare 에서 BIGINT, 금액을 받으면 execute 에서 DECIMAL). 버퍼는 열 수가 같으면 다시 쓴다. */
 static void SetupStmtResultBinds(MySQLStmt* LSt)
 {
-    LSt->metaResult = mysql_stmt_result_metadata(LSt->stmt);
-    if (LSt->metaResult)
+    MYSQL_RES* LMeta = mysql_stmt_result_metadata(LSt->stmt);
+    int LCount = LMeta ? (int)mysql_num_fields(LMeta) : 0;
+    if (LCount != LSt->colCount)
     {
-        LSt->colCount = (int)mysql_num_fields(LSt->metaResult);
-        LSt->colNames = new std::wstring[LSt->colCount];
-        LSt->colDeclTypes = new std::wstring[LSt->colCount];
-        LSt->rowTexts = new std::wstring[LSt->colCount];
+        FreeStmtBuffers(LSt);
+        LSt->preparedTypes.clear();
+    }
+    if (LSt->metaResult)
+        mysql_free_result(LSt->metaResult);
+
+    LSt->metaResult = LMeta;
+    LSt->colCount = LCount;
+    if (LMeta)
+    {
+        if (!LSt->colNames)
+        {
+            LSt->colNames = new std::wstring[LSt->colCount];
+            LSt->colDeclTypes = new std::wstring[LSt->colCount];
+            LSt->rowTexts = new std::wstring[LSt->colCount];
+        }
 
         MYSQL_FIELD* LFields = mysql_fetch_fields(LSt->metaResult);
         for (int i = 0; i < LSt->colCount; i++)
@@ -729,7 +749,23 @@ static void SetupStmtResultBinds(MySQLStmt* LSt)
             default:                  LSt->colDeclTypes[i] = L"TEXT"; break;
             }
         }
-        LSt->colsCached = true;
+
+        /* 정수와 날짜는 글자로 보낸다. MariaDB 는 그 글자를 보고 coalesce(?, 0) 까지 글자 열이라고 알린다 — 우리가
+           보낸 모양일 뿐이니, 준비할 때 숫자나 날짜이던 열은 글자로 바꾸지 않는다. */
+        if (LSt->preparedTypes.empty())
+            LSt->preparedTypes.assign(LSt->colDeclTypes, LSt->colDeclTypes + LSt->colCount);
+        else
+            for (int i = 0; i < LSt->colCount; i++)
+                if (IsTextDecl(LSt->colDeclTypes[i]) && !IsTextDecl(LSt->preparedTypes[i]) &&
+                    LSt->preparedTypes[i] != L"BLOB" && LSt->preparedTypes[i] != L"JSON")
+                    LSt->colDeclTypes[i] = LSt->preparedTypes[i];
+
+        if (LSt->resultBinds)
+        {
+            /* execute 가 열의 타입을 바꿨을 수 있다 — 같은 버퍼를 다시 묶어 새 타입에서 글자로 바꾸게 한다 */
+            mysql_stmt_bind_result(LSt->stmt, LSt->resultBinds);
+            return;
+        }
 
         /* Allocate result bind buffers */
         LSt->resultBinds = new MYSQL_BIND[LSt->colCount];
@@ -750,11 +786,6 @@ static void SetupStmtResultBinds(MySQLStmt* LSt)
             LSt->resultBinds[i].error = &LSt->errors[i];
         }
         mysql_stmt_bind_result(LSt->stmt, LSt->resultBinds);
-    }
-    else
-    {
-        /* Non-SELECT (INSERT/UPDATE/DELETE) */
-        LSt->colCount = 0;
     }
 }
 
@@ -795,6 +826,8 @@ int __stdcall LumiMysql_Prepare(HMySQLDB ADB, const wchar_t* ASQL, HMySQLStmt* A
         LSt->paramLens.assign(LSt->paramCount, 0);
         LSt->paramNull.assign(LSt->paramCount, 1);   /* 미바인딩 파라미터는 NULL */
         LSt->paramIsBlob.assign(LSt->paramCount, 0);
+        LSt->paramNumber.assign(LSt->paramCount, 0);
+        LSt->paramDbls.assign(LSt->paramCount, 0.0);
         /* 열은 준비한 때부터 알 수 있다 — 부르는 쪽은 첫 Step 전에 열 수를 묻는다(미루면 필드 0개) */
         SetupStmtResultBinds(LSt);
         *AOutStmt = static_cast<HMySQLStmt>(LSt);
@@ -813,6 +846,7 @@ int __stdcall LumiMysql_Prepare(HMySQLDB ADB, const wchar_t* ASQL, HMySQLStmt* A
         return LumiMysql_ERROR;
     }
     LSt->executed = true;
+    SetupStmtResultBinds(LSt);
 
     /* Streaming mode: do NOT call mysql_stmt_store_result.
        mysql_stmt_fetch() will stream rows from server on demand. */
@@ -822,7 +856,7 @@ int __stdcall LumiMysql_Prepare(HMySQLDB ADB, const wchar_t* ASQL, HMySQLStmt* A
 }
 
 /* deferred stmt 를 첫 Step 에서 실행: 저장된 파라미터를 bind_param 후 execute.
-   파라미터는 모두 텍스트/바이너리/NULL 로 바인딩(MySQL 이 컬럼 타입에 맞게 변환). */
+   십진수는 DECIMAL, 실수는 DOUBLE 로, 나머지는 텍스트/바이너리/NULL 로 바인딩(MySQL 이 컬럼 타입에 맞게 변환). */
 static int ExecuteDeferredStmt(MySQLStmt* LSt)
 {
     std::vector<MYSQL_BIND> LBinds(LSt->paramCount);
@@ -833,9 +867,15 @@ static int ExecuteDeferredStmt(MySQLStmt* LSt)
         {
             LBinds[I].buffer_type = MYSQL_TYPE_NULL;
         }
+        else if (LSt->paramNumber[I] == PARAM_DOUBLE)
+        {
+            LBinds[I].buffer_type = MYSQL_TYPE_DOUBLE;
+            LBinds[I].buffer = &LSt->paramDbls[I];
+        }
         else
         {
-            LBinds[I].buffer_type = LSt->paramIsBlob[I] ? MYSQL_TYPE_BLOB : MYSQL_TYPE_STRING;
+            LBinds[I].buffer_type = LSt->paramIsBlob[I] ? MYSQL_TYPE_BLOB :
+                (LSt->paramNumber[I] == PARAM_DECIMAL ? MYSQL_TYPE_NEWDECIMAL : MYSQL_TYPE_STRING);
             LBinds[I].buffer = const_cast<char*>(LSt->paramVals[I].data());
             LSt->paramLens[I] = (unsigned long)LSt->paramVals[I].size();
             LBinds[I].buffer_length = LSt->paramLens[I];
@@ -849,18 +889,14 @@ static int ExecuteDeferredStmt(MySQLStmt* LSt)
         return LumiMysql_ERROR;
     }
 
-    /* 메타데이터/result bind 구성 (SELECT면 컬럼, INSERT면 colCount=0).
-       result bind 버퍼(metaResult/buffers/binds)는 stmt 수명 동안 재사용한다. Reset 후 재Step 하는
-       deferred stmt 는 이 함수를 다시 타는데, 무조건 재구성하면 이전 metaResult/버퍼(~64KB×컬럼)를
-       덮어써 매 사이클 누수가 발생한다. 이미 구성됐으면(colsCached) 스킵한다. */
-    if (!LSt->colsCached)
-        SetupStmtResultBinds(LSt);
-
     if (mysql_stmt_execute(LSt->stmt) != 0)
     {
         SetErrorFromStmt(LSt->db, LSt->stmt);
         return LumiMysql_ERROR;
     }
+
+    /* prepare 때 읽은 열은 파라미터의 타입을 모르고 한 말이다 — execute 가 알린 것으로 바꾼다 */
+    SetupStmtResultBinds(LSt);
 
     LSt->db->lastAffectedRows = (int64_t)mysql_stmt_affected_rows(LSt->stmt);
     return LumiMysql_OK;
@@ -1099,8 +1135,8 @@ int __stdcall LumiMysql_BindParamCount(HMySQLStmt AStmt)
     return (int)mysql_stmt_param_count(static_cast<MySQLStmt*>(AStmt)->stmt);
 }
 
-/* Note: Bind functions use a simple approach - store params and re-bind before execute.
-   For the initial version, we bind text for all types (MySQL converts automatically). */
+/* Note: Bind functions store the values; ExecuteDeferredStmt binds them before execute. Integers go as
+   text (a varchar column = :n stays a comparison of texts), decimals and doubles as the numbers they are. */
 
 int __stdcall LumiMysql_BindInt64(HMySQLStmt AStmt, int AIdx, int64_t AValue)
 {
@@ -1112,9 +1148,34 @@ int __stdcall LumiMysql_BindInt64(HMySQLStmt AStmt, int AIdx, int64_t AValue)
 
 int __stdcall LumiMysql_BindDouble(HMySQLStmt AStmt, int AIdx, double AValue)
 {
-    wchar_t LBuf[64];
-    swprintf_s(LBuf, L"%.17g", AValue);
-    return LumiMysql_BindText(AStmt, AIdx, LBuf);
+    if (!std::isfinite(AValue))
+    {
+        wchar_t LBuf[64];
+        swprintf_s(LBuf, L"%.17g", AValue);
+        return LumiMysql_BindText(AStmt, AIdx, LBuf);
+    }
+
+    if (!AStmt || AIdx < 1) return LumiMysql_MISUSE;
+    auto* LSt = static_cast<MySQLStmt*>(AStmt);
+    if (!LSt->deferred || AIdx > LSt->paramCount) return LumiMysql_OK;
+    int LK = AIdx - 1;
+    LSt->paramDbls[LK] = AValue;
+    LSt->paramNull[LK] = 0;
+    LSt->paramIsBlob[LK] = 0;
+    LSt->paramNumber[LK] = PARAM_DOUBLE;
+    return LumiMysql_OK;
+}
+
+/* AText: 지수 없는 십진수('.' 구분자). 글자로 보내면 식이 double 로 계산돼 큰 금액의 자리를 잃는다. */
+int __stdcall LumiMysql_BindDecimal(HMySQLStmt AStmt, int AIdx, const wchar_t* AText)
+{
+    if (!AText) return LumiMysql_MISUSE;
+    int LRC = LumiMysql_BindText(AStmt, AIdx, AText);
+    if (LRC != LumiMysql_OK) return LRC;
+    auto* LSt = static_cast<MySQLStmt*>(AStmt);
+    if (LSt->deferred && AIdx <= LSt->paramCount)
+        LSt->paramNumber[AIdx - 1] = PARAM_DECIMAL;
+    return LumiMysql_OK;
 }
 
 int __stdcall LumiMysql_BindText(HMySQLStmt AStmt, int AIdx, const wchar_t* AValue)
@@ -1126,6 +1187,7 @@ int __stdcall LumiMysql_BindText(HMySQLStmt AStmt, int AIdx, const wchar_t* AVal
     LSt->paramVals[LK] = AValue ? WideToUtf8(AValue) : std::string();
     LSt->paramNull[LK] = 0;
     LSt->paramIsBlob[LK] = 0;
+    LSt->paramNumber[LK] = 0;
     return LumiMysql_OK;
 }
 
@@ -1141,6 +1203,7 @@ int __stdcall LumiMysql_BindBlob(HMySQLStmt AStmt, int AIdx, const void* AData, 
         LSt->paramVals[LK].clear();
     LSt->paramNull[LK] = 0;
     LSt->paramIsBlob[LK] = 1;
+    LSt->paramNumber[LK] = 0;
     return LumiMysql_OK;
 }
 

@@ -33,6 +33,7 @@ struct OdbcDB {
     SQLLEN       lastAffectedRows;
 
     std::wstring serverVersion;
+    bool         isSqlServer = false;   /* SQL_DBMS_NAME: 숫자 파라미터를 숫자 타입으로 묶는 것은 SQL Server 만 */
 
     /* Worker statement handle for Cancel support */
     SQLHSTMT     activeStmt;
@@ -56,6 +57,10 @@ struct OdbcDB {
     std::wstring       brokenError;
     CallGuard*         guard = nullptr;
 };
+
+/* OdbcStmt::paramNumber */
+constexpr unsigned char PARAM_DECIMAL = 1;
+constexpr unsigned char PARAM_DOUBLE = 2;
 
 struct OdbcStmt {
     SQLHSTMT     hStmt = SQL_NULL_HSTMT;
@@ -82,6 +87,10 @@ struct OdbcStmt {
     std::vector<std::string>   paramBin;    /* 바이너리 파라미터 바이트 */
     std::vector<unsigned char> paramIsBlob; /* 1=바이너리 */
     std::vector<unsigned char> paramIsInt;  /* 1=정수(SQL_BIGINT 로 묶는다) */
+    std::vector<unsigned char> paramNumber; /* 0=아님, PARAM_DECIMAL=paramText 의 글자, PARAM_DOUBLE=paramDbl */
+    std::vector<double>        paramDbl;
+    std::vector<int>           paramPrecision; /* PARAM_DECIMAL 의 정밀도와 소수 자릿수 */
+    std::vector<int>           paramScale;
     std::vector<long long>     paramInt;    /* 정수 파라미터 값 */
     std::vector<unsigned char> paramIsNull; /* 1=NULL */
     std::vector<SQLLEN>        paramInd;    /* StrLen_or_Ind — execute 동안 유지돼야 함 */

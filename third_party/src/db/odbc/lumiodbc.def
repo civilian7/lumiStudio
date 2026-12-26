@@ -38,6 +38,9 @@ EXPORTS
     LumiOdbc_BindParamCount
     LumiOdbc_BindInt64
     LumiOdbc_BindDouble
+    LumiOdbc_BindDecimal
+    LumiOdbc_IsSqlServer
+    LumiOdbc_DescribeParams
     LumiOdbc_BindText
     LumiOdbc_BindBlob
     LumiOdbc_BindNull

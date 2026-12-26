@@ -113,8 +113,16 @@ function LumiOdbc_ColumnIsNull(AStmt: HOdbcStmt; ACol: Integer): Integer; stdcal
 function LumiOdbc_BindParamCount(AStmt: HOdbcStmt): Integer; stdcall; external OdbcDll delayed;
 /// <summary>64비트 정수를 문자열로 변환해 1부터 시작하는 매개변수 위치에 저장한다.</summary>
 function LumiOdbc_BindInt64(AStmt: HOdbcStmt; AIdx: Integer; AValue: Int64): Integer; stdcall; external OdbcDll delayed;
-/// <summary>배정밀도 실수를 문자열로 변환해 1부터 시작하는 매개변수 위치에 저장한다.</summary>
+/// <summary>배정밀도 실수를 1부터 시작하는 매개변수 위치에 저장한다. SQL Server 에는 float 로, 그 밖의 DBMS 에는 문자열로 보낸다.</summary>
 function LumiOdbc_BindDouble(AStmt: HOdbcStmt; AIdx: Integer; AValue: Double): Integer; stdcall; external OdbcDll delayed;
+/// <summary>지수 없는 십진 글자(소수점은 마침표)를 1부터 시작하는 매개변수 위치에 저장한다. SQL Server 에는 decimal(APrecision, AScale) 로 보낸다.</summary>
+/// <remarks>SQL Server 가 아니거나 정밀도가 38 을 넘으면 문자열로 보낸다.</remarks>
+function LumiOdbc_BindDecimal(AStmt: HOdbcStmt; AIdx: Integer; AText: PWideChar; APrecision, AScale: Integer): Integer; stdcall; external OdbcDll delayed;
+/// <summary>연결한 서버가 SQL Server 이면 1.</summary>
+function LumiOdbc_IsSqlServer(ADB: HOdbcDB): Integer; stdcall; external OdbcDll delayed;
+/// <summary>준비한 문의 매개변수를 서버가 어떤 타입(SQL_* 번호)으로 보는지 ATypes 의 ACount 칸에 채운다. 서버에 한 번 다녀온다.</summary>
+/// <remarks>서버가 추론하지 못하는 문장이면 LumiOdbc_ERROR 이고 문은 그대로 쓸 수 있다.</remarks>
+function LumiOdbc_DescribeParams(AStmt: HOdbcStmt; ATypes: PInteger; ACount: Integer): Integer; stdcall; external OdbcDll delayed;
 /// <summary>UTF-16 문자열을 복사해 1부터 시작하는 매개변수 위치에 저장한다. AValue가 nil이면 빈 문자열을 저장한다.</summary>
 /// <remarks>주의: 매개변수 수보다 큰 인덱스는 값을 저장하지 않아도 LumiOdbc_OK를 반환한다.</remarks>
 function LumiOdbc_BindText(AStmt: HOdbcStmt; AIdx: Integer; AValue: PWideChar): Integer; stdcall; external OdbcDll delayed;

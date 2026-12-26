@@ -46,6 +46,10 @@ struct MySQLDB {
     bool         broken = false;
 };
 
+/* MySQLStmt::paramNumber */
+constexpr unsigned char PARAM_DECIMAL = 1;
+constexpr unsigned char PARAM_DOUBLE = 2;
+
 struct MySQLStmt {
     MYSQL_STMT*   stmt = nullptr;
     MYSQL_RES*    metaResult = nullptr;    /* mysql_stmt_result_metadata */
@@ -55,7 +59,7 @@ struct MySQLStmt {
     int           colCount = 0;
     std::wstring* colNames = nullptr;
     std::wstring* colDeclTypes = nullptr;
-    bool          colsCached = false;
+    std::vector<std::wstring> preparedTypes; /* prepare 가 알린 열 타입 */
 
     /* Result binding (for Step) */
     MYSQL_BIND*   resultBinds = nullptr;
@@ -78,6 +82,8 @@ struct MySQLStmt {
     std::vector<unsigned long> paramLens;   /* 바이트 길이 */
     std::vector<unsigned char> paramNull;   /* 1=NULL */
     std::vector<unsigned char> paramIsBlob; /* 1=BLOB(바이너리), 0=텍스트 */
+    std::vector<unsigned char> paramNumber; /* 0=숫자 아님, PARAM_DECIMAL=paramVals 의 글자, PARAM_DOUBLE=paramDbls */
+    std::vector<double>        paramDbls;
 };
 
 /* ---- Utility functions (lumimysql_util.cpp) ---- */

@@ -124,6 +124,13 @@ function LumiPgsql_BindInt64(AStmt: HPgStmt; AIdx: Integer; AValue: Int64): Inte
 /// <summary>1부터 시작하는 AIdx 매개변수에 배정밀도 실수를 문자열로 저장한다.</summary>
 /// <remarks>주의: 매개변수가 없거나 AIdx가 범위를 벗어나면 값을 저장하지 않고 LumiPgsql_OK를 반환한다.</remarks>
 function LumiPgsql_BindDouble(AStmt: HPgStmt; AIdx: Integer; AValue: Double): Integer; stdcall; external PgSQLDll delayed;
+/// <summary>1부터 시작하는 AIdx 매개변수에 십진 글자(소수점은 마침표)를 numeric 타입으로 저장한다.</summary>
+/// <remarks>주의: 매개변수가 없거나 AIdx가 범위를 벗어나면 값을 저장하지 않고 LumiPgsql_OK를 반환한다.</remarks>
+function LumiPgsql_BindNumeric(AStmt: HPgStmt; AIdx: Integer; AText: PWideChar): Integer; stdcall; external PgSQLDll delayed;
+/// <summary>서버가 문장의 매개변수를 어떤 타입(OID)으로 보는지 묻는다. 준비만 하고 실행하지 않는다.</summary>
+/// <remarks>ATypes 는 우리가 정한 타입(0 이면 서버가 추론), AOutTypes 는 답이며 둘 다 ACount 칸이다. 서버가 문장을 거절하면
+///   LumiPgsql_ERROR(오류 글과 SQLSTATE), 물을 수 없는 상태이면 LumiPgsql_MISUSE. 트랜잭션은 깨지지 않는다.</remarks>
+function LumiPgsql_DescribeParams(ADB: HPgDB; ASQL: PWideChar; ATypes: PInteger; ACount: Integer; AOutTypes: PInteger): Integer; stdcall; external PgSQLDll delayed;
 /// <summary>1부터 시작하는 AIdx 매개변수에 UTF-16 입력을 UTF-8 문자열로 저장한다.</summary>
 /// <remarks>주의: nil은 빈 문자열로 저장한다. 매개변수가 없거나 AIdx가 범위를 벗어나면 값을 저장하지 않고 LumiPgsql_OK를 반환한다.</remarks>
 function LumiPgsql_BindText(AStmt: HPgStmt; AIdx: Integer; AValue: PWideChar): Integer; stdcall; external PgSQLDll delayed;

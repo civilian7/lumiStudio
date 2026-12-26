@@ -110,6 +110,7 @@ LUMI_API int __stdcall LumiMysql_ColumnIsNull(HMySQLStmt AStmt, int ACol);
 LUMI_API int __stdcall LumiMysql_BindParamCount(HMySQLStmt AStmt);
 LUMI_API int __stdcall LumiMysql_BindInt64(HMySQLStmt AStmt, int AIdx, int64_t AValue);
 LUMI_API int __stdcall LumiMysql_BindDouble(HMySQLStmt AStmt, int AIdx, double AValue);
+LUMI_API int __stdcall LumiMysql_BindDecimal(HMySQLStmt AStmt, int AIdx, const wchar_t* AText);
 LUMI_API int __stdcall LumiMysql_BindText(HMySQLStmt AStmt, int AIdx, const wchar_t* AValue);
 LUMI_API int __stdcall LumiMysql_BindBlob(HMySQLStmt AStmt, int AIdx,
     const void* AData, int ASize);

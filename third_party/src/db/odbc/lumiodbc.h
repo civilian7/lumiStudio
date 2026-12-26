@@ -91,9 +91,13 @@ LUMI_API int __stdcall LumiOdbc_ColumnIsNull(HOdbcStmt AStmt, int ACol);
 
 /* ---- Parameter Binding ---- */
 
+LUMI_API int __stdcall LumiOdbc_IsSqlServer(HOdbcDB ADB);
+LUMI_API int __stdcall LumiOdbc_DescribeParams(HOdbcStmt AStmt, int* ATypes, int ACount);
 LUMI_API int __stdcall LumiOdbc_BindParamCount(HOdbcStmt AStmt);
 LUMI_API int __stdcall LumiOdbc_BindInt64(HOdbcStmt AStmt, int AIdx, int64_t AValue);
 LUMI_API int __stdcall LumiOdbc_BindDouble(HOdbcStmt AStmt, int AIdx, double AValue);
+LUMI_API int __stdcall LumiOdbc_BindDecimal(HOdbcStmt AStmt, int AIdx, const wchar_t* AText,
+    int APrecision, int AScale);
 LUMI_API int __stdcall LumiOdbc_BindText(HOdbcStmt AStmt, int AIdx, const wchar_t* AValue);
 LUMI_API int __stdcall LumiOdbc_BindBlob(HOdbcStmt AStmt, int AIdx,
     const void* AData, int ASize);

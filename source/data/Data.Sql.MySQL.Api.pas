@@ -136,9 +136,12 @@ function LumiMysql_BindParamCount(AStmt: HMySQLStmt): Integer; stdcall; external
 /// <summary>64비트 정수를 십진 문자열로 변환해 1부터 시작하는 AIdx 매개변수에 저장한다.</summary>
 /// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 LumiMysql_OK를 반환한다.</remarks>
 function LumiMysql_BindInt64(AStmt: HMySQLStmt; AIdx: Integer; AValue: Int64): Integer; stdcall; external MySQLDll delayed;
-/// <summary>배정밀도 실수를 유효 숫자 최대 17자리의 문자열로 변환해 1부터 시작하는 AIdx 매개변수에 저장한다.</summary>
+/// <summary>배정밀도 실수를 1부터 시작하는 AIdx 매개변수에 DOUBLE 로 저장한다. NaN·무한대는 문자열로 저장한다.</summary>
 /// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 LumiMysql_OK를 반환한다.</remarks>
 function LumiMysql_BindDouble(AStmt: HMySQLStmt; AIdx: Integer; AValue: Double): Integer; stdcall; external MySQLDll delayed;
+/// <summary>지수 없는 십진 글자(소수점은 마침표)를 1부터 시작하는 AIdx 매개변수에 DECIMAL 로 저장한다.</summary>
+/// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 LumiMysql_OK를 반환한다.</remarks>
+function LumiMysql_BindDecimal(AStmt: HMySQLStmt; AIdx: Integer; AText: PWideChar): Integer; stdcall; external MySQLDll delayed;
 /// <summary>UTF-16 입력을 UTF-8로 변환해 1부터 시작하는 AIdx 매개변수에 저장한다. nil은 빈 문자열로 저장한다.</summary>
 /// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 LumiMysql_OK를 반환한다.</remarks>
 function LumiMysql_BindText(AStmt: HMySQLStmt; AIdx: Integer; AValue: PWideChar): Integer; stdcall; external MySQLDll delayed;

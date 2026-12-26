@@ -133,7 +133,7 @@ struct OracleStmt {
     /* Bind parameters */
     int          bindCount = 0;
     struct BindParam {
-        int      type = 0;        /* 0=null, 1=int64, 2=double, 3=text, 4=blob, 5=timestamp */
+        int      type = 0;        /* 0=null, 1=int64, 2=double, 3=text, 4=blob, 5=timestamp, 6=number */
         int64_t  intVal = 0;
         double   dblVal = 0.0;
         std::wstring textVal;
