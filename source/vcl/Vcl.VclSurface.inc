@@ -121,6 +121,7 @@
 {$IFNDEF CONTROL_SURFACE_FORM}
     procedure SetConstraints(AValue: TSizeConstraints);
 {$ENDIF}
+    procedure SetControlStyle(AValue: TControlStyle);
     procedure SurfaceCreate;
     procedure SurfaceDestroy;
     function GetClientWidthI: Integer;
@@ -330,7 +331,7 @@
     procedure PaintTo(ACanvas: Vcl.Graphics.TCanvas; X, Y: Integer); overload;
     { the scale the control is measured at: DIPs (96); the target scales }
     property CurrentPPI: Integer read GetCurrentPPI;
-    property ControlStyle: TControlStyle read FControlStyle write FControlStyle;
+    property ControlStyle: TControlStyle read FControlStyle write SetControlStyle;
     property Font: TFont read FFont write SetFont;
     property ShowHint: Boolean read FShowHint write FShowHint;
     property DoubleBuffered: Boolean read FDoubleBuffered write FDoubleBuffered;
@@ -588,6 +589,14 @@ begin
   end;
 end;
 
+procedure CONTROL_SURFACE_CLASS.SetControlStyle(AValue: TControlStyle);
+begin
+  FControlStyle := AValue;
+{$IFNDEF CONTROL_SURFACE_FORM}
+  TrackActionClient;
+{$ENDIF}
+end;
+
 procedure CONTROL_SURFACE_CLASS.SurfaceDestroy;
 begin
   PutImeBack;
@@ -598,10 +607,10 @@ begin
     FCanvas.Handle := 0;
     DeleteDC(DC);
     FreeAndNil(FCanvas);
+  end;
   FreeAndNil(FTouch);
   StrDispose(FWindowText);
   FWindowText := nil;
-  end;
   FreeAndNil(FFont);
 {$IFNDEF CONTROL_SURFACE_FORM}
   FreeAndNil(FConstraints);

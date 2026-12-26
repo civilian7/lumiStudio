@@ -626,6 +626,8 @@ type
     {$UNDEF CONTROL_SURFACE_DECL}
   private
     FActionLink: TControlActionLink;
+    { among the controls the idle update asks }
+    FActionClient: Boolean;
     FBevelEdges: TBevelEdges;
     FBevelInner: TBevelCut;
     FBevelKind: TBevelKind;
@@ -642,6 +644,7 @@ type
     function GetHandle: HWND;
     procedure EnsureWindowCreated;
     procedure DoActionChange(Sender: TObject);
+    procedure TrackActionClient;
   protected
     { ---- actions (VCL) ---- }
     function GetAction: TBasicAction; virtual;
@@ -703,7 +706,8 @@ type
     { VCL: make the window again (after a change CreateParams must see) }
     procedure RecreateWnd;
     property Action: TBasicAction read GetAction write SetAction;
-    { the action's Update (VCL: on idle, before a menu shows) }
+    { the action's Update, on idle while the control is showing (TCustomWinForm.UpdateActions). Asked are the controls
+      with csActionClient in ControlStyle: setting Action puts it there, a control that overrides this does it itself }
     procedure InitiateAction; virtual;
     { VCL's: every integer bounds change of an SC control comes here }
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); overload; virtual;
@@ -883,6 +887,11 @@ var
     var AValue: Integer): Boolean = nil;
   { the class Application shows hints with }
   HintWindowClass: THintWindowClass = TCustomHintWindow;
+
+{ the controls with csActionClient, whatever form they are on. AIndex from ActionClientCount - 1 down: nil when they became
+  fewer meanwhile (an action's update may free controls) }
+function ActionClientCount: Integer;
+function ActionClientAt(AIndex: Integer): TCustomWinControl;
 
 { the window a control without one of its own takes its keys and input method through (the window drawing it),
   APoint (the control's, logical) made that window's pixels; AHandle itself, APoint as it is, for a real window -
@@ -2194,15 +2203,71 @@ end;
 procedure TCustomWinControl.SetAction(AValue: TBasicAction);
 begin
   if AValue = nil then
-    FreeAndNil(FActionLink)
+  begin
+    FreeAndNil(FActionLink);
+    ControlStyle := ControlStyle - [csActionClient];
+  end
   else
   begin
+    ControlStyle := ControlStyle + [csActionClient];
     if not Assigned(FActionLink) then
       FActionLink := GetActionLinkClass.Create(Self);
     FActionLink.Action := AValue;
     FActionLink.OnChange := DoActionChange;
     ActionChange(AValue, csLoading in AValue.ComponentState);
     AValue.FreeNotification(Self);
+  end;
+end;
+
+var
+  { TCustomWinControls, under UILock: a form may be made on another thread }
+  ActionClients: TList;
+
+function ActionClientCount: Integer;
+begin
+  UILock;
+  try
+    Result := if Assigned(ActionClients) then ActionClients.Count else 0;
+  finally
+    UIUnlock;
+  end;
+end;
+
+function ActionClientAt(AIndex: Integer): TCustomWinControl;
+begin
+  UILock;
+  try
+    Result := if Assigned(ActionClients) and (AIndex < ActionClients.Count) then TCustomWinControl(ActionClients[AIndex]) else nil;
+  finally
+    UIUnlock;
+  end;
+end;
+
+procedure TCustomWinControl.TrackActionClient;
+begin
+  var Asked := (csActionClient in ControlStyle) and not (csDestroying in ComponentState);
+  if Asked = FActionClient then
+    Exit;
+  FActionClient := Asked;
+  UILock;
+  try
+    if Asked then
+    begin
+      if not Assigned(ActionClients) then
+        ActionClients := TList.Create;
+      ActionClients.Add(Self);
+    end
+    else if Assigned(ActionClients) then
+    begin
+      { from the end: a form's controls go last made first }
+      var Index := ActionClients.Count - 1;
+      while (Index >= 0) and (ActionClients[Index] <> Pointer(Self)) do
+        Dec(Index);
+      if Index >= 0 then
+        ActionClients.Delete(Index);
+    end;
+  finally
+    UIUnlock;
   end;
 end;
 
@@ -2256,7 +2321,7 @@ procedure TCustomWinControl.Notification(AComponent: TComponent; Operation: TOpe
 begin
   inherited Notification(AComponent, Operation);
   if (Operation = opRemove) and Assigned(FActionLink) and (AComponent = FActionLink.Action) then
-    FreeAndNil(FActionLink);
+    Action := nil;
   if (Operation = opRemove) and (AComponent = FPopupMenu) then
     FPopupMenu := nil;
 end;
@@ -2546,6 +2611,9 @@ end;
 
 destructor TCustomWinControl.Destroy;
 begin
+  { first: the action would tell a control that is gone of its changes }
+  FreeAndNil(FActionLink);
+  ControlStyle := ControlStyle - [csActionClient];
   if FWindowCreated then
     DestroyWnd;
   if FUtilityWindow <> 0 then
@@ -2776,6 +2844,7 @@ initialization
 
 finalization
   FreeAndNil(Mouse);
+  FreeAndNil(ActionClients);
   FreeAndNil(ScratchMargins);
   FreeAndNil(ScratchBrush);
   FreeAndNil(ScratchPadding);
