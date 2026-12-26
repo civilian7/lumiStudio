@@ -38,7 +38,7 @@ type
 
 { AWidth in millimetres }
 function LayoutReportHtml(AFonts: TReportFonts; const ALook: TReportHtmlLook; const ASource: string; AWidth: Double;
-  AWrap: TReportWrap; ALineSpacing: Double; out APieces: TArray<TReportHtmlPiece>): TReportTextLayout;
+  AWrap: TReportWrap; ALineSpacing: Double; out APieces: TArray<TReportHtmlPiece>; AScale: Double = 1): TReportTextLayout;
 { a value as text: nothing in it is a tag }
 function ReportHtmlEscape(const AText: string): string;
 { a text as it was written, its [expressions] as text: '<' in one of them is no tag }
@@ -732,7 +732,7 @@ begin
 end;
 
 function LayoutReportHtml(AFonts: TReportFonts; const ALook: TReportHtmlLook; const ASource: string; AWidth: Double;
-  AWrap: TReportWrap; ALineSpacing: Double; out APieces: TArray<TReportHtmlPiece>): TReportTextLayout;
+  AWrap: TReportWrap; ALineSpacing: Double; out APieces: TArray<TReportHtmlPiece>; AScale: Double): TReportTextLayout;
 var
   Reader: THtmlReader;
   Faces: TArray<TReportFace>;
@@ -888,6 +888,24 @@ begin
     Lines := TList<TReportTextLine>.Create;
     Pieces := TList<TReportHtmlPiece>.Create;
     Reader.Run;
+    { smaller as a whole, whatever sizes its tags ask for }
+    if AScale <> 1 then
+    begin
+      for var I := 0 to Reader.FLooks.Count - 1 do
+      begin
+        var Scaled := Reader.FLooks[I];
+        Scaled.FontSize := Scaled.FontSize * AScale;
+        Reader.FLooks[I] := Scaled;
+      end;
+      for var I := 0 to Reader.FParagraphs.Count - 1 do
+      begin
+        var Scaled := Reader.FParagraphs[I];
+        Scaled.Gap := Scaled.Gap * AScale;
+        Scaled.Indent := Scaled.Indent * AScale;
+        Scaled.MarkRoom := Scaled.MarkRoom * AScale;
+        Reader.FParagraphs[I] := Scaled;
+      end;
+    end;
     SetLength(Faces, Reader.FLooks.Count);
     for var I := 0 to High(Faces) do
       Faces[I] := AFonts.Face(Reader.FLooks[I].FontName, Reader.FLooks[I].Bold, Reader.FLooks[I].Italic);

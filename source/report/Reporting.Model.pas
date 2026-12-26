@@ -41,6 +41,8 @@ type
   TReportVertAlign = (vaTop, vaMiddle, vaBottom);
   { wrWord keeps a Korean word whole, wrLetter breaks between its syllables as a browser does }
   TReportWrap = (wrWord, wrLetter, wrNone);
+  { a text that is longer than its place: its last lines are left out, or its letters made smaller }
+  TReportOverflow = (ofCut, ofShrink);
   TReportLineStyle = (lsSolid, lsDash, lsDot);
   TReportSide = (rsLeft, rsTop, rsRight, rsBottom);
   TReportSides = set of TReportSide;
@@ -423,6 +425,7 @@ type
     FPadding: Double;
     FLineSpacing: Double;
     FAngle: Double;
+    FOverflow: TReportOverflow;
     FCanGrow: Boolean;
     FCanShrink: Boolean;
     FHideRepeated: Boolean;
@@ -447,6 +450,8 @@ type
     property LineSpacing: Double read FLineSpacing write FLineSpacing;
     { degrees, clockwise }
     property Angle: Double read FAngle write FAngle;
+    { of one that can not grow; what is left out all the same is a warning }
+    property Overflow: TReportOverflow read FOverflow write FOverflow default ofCut;
     property CanGrow: Boolean read FCanGrow write FCanGrow default False;
     property CanShrink: Boolean read FCanShrink write FCanShrink default False;
     { blank when the row before on the page printed the same }
@@ -714,6 +719,8 @@ type
     FHtml: Boolean;
     FTagsInData: Boolean;
     FMergeSame: Boolean;
+    FMergeBy: string;
+    FOverflow: TReportOverflow;
     FTarget: string;
     FColumnSpan: Integer;
     FRowSpan: Integer;
@@ -743,6 +750,10 @@ type
     property TagsInData: Boolean read FTagsInData write FTagsInData default False;
     { one cell with those of the rows above that say the same, as long as the mergeSame cells left of it do too }
     property MergeSame: Boolean read FMergeSame write FMergeSame default False;
+    { an expression that has to stay the same too: two buyers of one name are not one }
+    property MergeBy: string read FMergeBy write FMergeBy;
+    { as an item's, in a row that can not grow }
+    property Overflow: TReportOverflow read FOverflow write FOverflow default ofCut;
     { as an item's }
     property Target: string read FTarget write FTarget;
     property ColumnSpan: Integer read FColumnSpan write FColumnSpan default 1;
@@ -2518,10 +2529,12 @@ begin
     Kept.Free;
   end;
 
+  { a new cell does with a long text as the others do }
+  var Overflow := if APlaces = nil then ofCut else APlaces[0].Cell.Overflow;
   for var I := 0 to FRows.Count - 1 do
     for var J := 0 to FColumns.Count - 1 do
       if Grid[I, J] = 0 then
-        FRows[I].AddCell
+        FRows[I].AddCell.Overflow := Overflow
       else
       begin
         var Place := APlaces[Grid[I, J] - 1];
@@ -3854,6 +3867,7 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
           for var Tag in ReportHtmlUnknownTags(Cell.Text) do
             AIssues.Report(CellPlace + '.text', SysUtils.Format(SRes(@SReportUnknownTag), [Tag]), True);
         CheckText(Cell.Target, CellPlace + '.target');
+        CheckExpression(Cell.MergeBy, CellPlace + '.mergeBy');
         CheckStyleName(Cell.Style, CellPlace);
         CheckConditions(Cell.Conditions, CellPlace);
       end;

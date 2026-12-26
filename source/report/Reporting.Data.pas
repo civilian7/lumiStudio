@@ -19,6 +19,8 @@ type
   EReportData = class(Exception);
 
   TReportTable = class
+  public const
+    SeveralParents = -2;
   private
     FCaption: string;
     FColumns: TStringList;
@@ -42,6 +44,8 @@ type
     procedure ReadDataSet(ADataSet: TDataSet; AMaxRows: Integer = 0);
     { the rows under a row of Parent }
     function RowsUnder(AParentRow: Integer): TArray<Integer>;
+    { the row of Parent this one is under; -1: none, SeveralParents: more than one says the same }
+    function ParentRowOf(ARow: Integer): Integer;
     { Each row goes under the row of AMaster that its columns point to: ALink "OrderNo=No", this table's column = the
       master's, more with commas. A row without a value there is under none. False: AProblem has the column that is
       not there. Afterwards the table is as one that came inside its master's rows (JSON) }
@@ -278,6 +282,11 @@ begin
   Result := if FChildRows.TryGetValue(AParentRow, Siblings) then Siblings.ToArray else nil;
 end;
 
+function TReportTable.ParentRowOf(ARow: Integer): Integer;
+begin
+  Result := if (ARow >= 0) and (ARow < FParentRows.Count) then FParentRows[ARow] else -1;
+end;
+
 procedure TReportTable.Unrelate;
 begin
   if not FIsRelated then
@@ -358,8 +367,7 @@ begin
         Continue;
       FChildRows.Add(I, TList<Integer>.Create(Rows));
       for var Row in Rows do
-        if FParentRows[Row] < 0 then
-          FParentRows[Row] := I;
+        FParentRows[Row] := if FParentRows[Row] = -1 then I else SeveralParents;
     end;
   finally
     Own.Free;

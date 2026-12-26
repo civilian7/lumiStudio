@@ -1109,6 +1109,124 @@ begin
   end;
 end;
 
+{ a text longer than its place, the key of merged cells, a master's fields in a table of its details }
+procedure CheckTableTexts;
+const
+  LongName = '주식회사 한빛정보통신기술 서울지점';
+  Orders = '{''o'':[{''buyer'':''김'',''code'':1,''i'':[{''p'':''x''},{''p'':''y''}]},{''buyer'':''김'',''code'':2,''i'':[{''p'':''z''}]}]}';
+
+  function Cell(const AMore: string; ACanGrow: Boolean = False; AWidth: Integer = 20): TReportPages;
+  begin
+    Result := Run(Paper(10, '{''type'':''title'',''height'':20,''items'':[{''type'':''table'',''name'':''t1'',''columns'':[' + AWidth.ToString + '],''rows'':[' +
+      '{''height'':7,''canGrow'':' + (if ACanGrow then 'true' else 'false') + ',''cells'':[{''text'':''' + LongName + '''' + AMore +
+      '}]}]}]}'), '{}');
+  end;
+
+  function Printed(APages: TReportPages): string;
+  begin
+    Result := '';
+    for var Mark in APages[0].Marks do
+      if Mark.Kind = rmText then
+        Result := Result + Mark.Text;
+    Result := Result.Replace(' ', '');
+  end;
+
+begin
+  var Pages := Cell('');
+  try
+    Check('a cut text is a warning', (Pages.Warnings.Count = 1) and Pages.Warnings[0].Contains('t1') and
+      Pages.Warnings[0].Contains(LongName), Pages.Warnings.Text);
+    Check('and is cut', Printed(Pages) <> LongName.Replace(' ', ''));
+  finally
+    Pages.Free;
+  end;
+
+  Pages := Cell('', True);
+  try
+    CheckText('a row that grows cuts nothing', Pages.Warnings.Text, '');
+  finally
+    Pages.Free;
+  end;
+
+  for var Kind in ['', ',''html'':true', ',''wrap'':''none'',''fontSize'':7'] do
+  begin
+    var Width := if Kind.Contains('none') then 30 else 20;
+    Pages := Cell(',''overflow'':''shrink''' + Kind, False, Width);
+    try
+      CheckText('shrunk: all of it' + Kind, Printed(Pages), LongName.Replace(' ', ''));
+      CheckText('shrunk: no warning' + Kind, Pages.Warnings.Text, '');
+      var Size: Double := 0;
+      for var Mark in Pages[0].Marks do
+        if Mark.Kind = rmText then
+        begin
+          Size := Mark.FontSize;
+          Check('shrunk: inside' + Kind, Mark.Bounds.Right <= 10 + Width + 0.05, Format('%.2f', [Mark.Bounds.Right]));
+        end;
+      for var Mark in Pages[0].Marks do
+        if Mark.Kind = rmCell then
+          Check('shrunk: the cell says its size' + Kind, SameValue(Mark.Cell[0].FontSize, Size, 1E-6) and (Size > 0),
+            Format('%.2f %.2f', [Mark.Cell[0].FontSize, Size]));
+    finally
+      Pages.Free;
+    end;
+  end;
+
+  { an item; the smallest is not enough }
+  Pages := Run(Paper(10, '{''type'':''title'',''height'':20,''items'':[{''type'':''text'',''name'':''a'',''width'':20,''height'':7,' +
+    '''overflow'':''shrink'',''text'':''' + LongName + '''},{''type'':''text'',''name'':''b'',''top'':10,''width'':8,''height'':5,' +
+    '''overflow'':''shrink'',''text'':''' + LongName + '''}]}'), '{}');
+  try
+    Check('an item is shrunk, and still cut at the smallest', (Pages.Warnings.Count = 1) and Pages.Warnings[0].StartsWith('b'),
+      Pages.Warnings.Text);
+  finally
+    Pages.Free;
+  end;
+
+  { each item's first ones, not a warning a row }
+  Pages := Run(Paper(10, '{''type'':''data'',''table'':''r'',''height'':6,''items'':[{''type'':''text'',''name'':''c'',''width'':8,''height'':6,' +
+    '''wrap'':''none'',''text'':''[n]''}]}'), '{''r'':[' + string.Join(',', TArray<string>.Create('{''n'':1000001000001}',
+    '{''n'':1000001000002}', '{''n'':1000001000003}', '{''n'':1000001000004}', '{''n'':1000001000005}', '{''n'':1000001000006}',
+    '{''n'':1000001000007}', '{''n'':1000001000008}', '{''n'':1000001000009}', '{''n'':1000001000010}', '{''n'':1000001000011}',
+    '{''n'':1000001000012}', '{''n'':1000001000013}')) + ']}');
+  try
+    Check('a number that is cut; ten of an item', Pages.Warnings.Count = 11, Pages.Warnings.Text);
+  finally
+    Pages.Free;
+  end;
+
+  { the buyer beside the items: by the relation, and two of one name }
+  for var MergeBy in ['', ',''mergeBy'':''code'''] do
+  begin
+    Pages := Run(Paper(10, '{''type'':''title'',''height'':20,''items'':[{''type'':''table'',''table'':''i'',''columns'':[20,20],''rows'':[' +
+      '{''cells'':[{''text'':''[buyer]'',''mergeSame'':true' + MergeBy + '},''[p]'']}]}]}'), Orders);
+    try
+      CheckText('a master''s field' + MergeBy, CellsOf(Pages[0]), if MergeBy = '' then
+        '김@10,10,20,21 x@30,10,20,7 y@30,17,20,7 z@30,24,20,7' else
+        '김@10,10,20,14 x@30,10,20,7 y@30,17,20,7 김@10,24,20,7 z@30,24,20,7');
+    finally
+      Pages.Free;
+    end;
+  end;
+
+  { a row under two masters has no one value }
+  var Table := TReportTable.Create('d');
+  var Master := TReportTable.Create('m');
+  try
+    Master.AddColumn('no');
+    Table.AddColumn('no');
+    for var I := 1 to 2 do
+      Master.SetValue(Master.AddRow, 0, 7);
+    Table.SetValue(Table.AddRow, 0, 7);
+    Table.SetValue(Table.AddRow, 0, 8);
+    var Problem: string;
+    Table.Relate(Master, 'no=no', Problem);
+    Check('the master''s row', (Table.ParentRowOf(0) = TReportTable.SeveralParents) and (Table.ParentRowOf(1) = -1));
+  finally
+    Table.Free;
+    Master.Free;
+  end;
+end;
+
 { rows that are cut: every line once, none under the page's end }
 procedure CheckCutRows;
 
@@ -2511,6 +2629,7 @@ begin
   Section('items', CheckItems);
   Section('crosstab', CheckCrossTab);
   Section('table', CheckTable);
+  Section('table texts', CheckTableTexts);
   Section('table edits', CheckTableEdits);
   Section('chart', CheckChart);
   Section('stamp', CheckStamp);

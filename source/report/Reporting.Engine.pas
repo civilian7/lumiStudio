@@ -175,6 +175,12 @@ type
     Padding, Angle: Double;
     { over several rows: cut, each part says the text }
     Merged: Boolean;
+    { of one that is made smaller where it does not fit: what to lay out again }
+    Overflow: TReportOverflow;
+    Source: string;
+    IsHtml: Boolean;
+    Wrap: TReportWrap;
+    LineSpacing: Double;
   end;
 
   { A mark on a band, with what it takes of the band's height: where a page may be cut }
@@ -324,6 +330,8 @@ type
     FRole: TReportMarkRole;
     { a table's rows, as if a data band printed them }
     FTableBands: TObjectDictionary<TReportTableItem, TReportBand>;
+    { the warnings of texts that were cut, of each item }
+    FCuts: TDictionary<TReportItem, Integer>;
     { drawn already, by what they show: a second run for TotalPages, a header repeated }
     FCharts: TDictionary<string, TBytes>;
     { the forms being drawn, the innermost last: where their styles and files are, the names they were given }
@@ -374,7 +382,13 @@ type
     function EvaluateHtml(const ASource, AFormat: string; AHideZero, ATagsInData: Boolean; out AValue: Variant;
       out AUsedFormat: string): string;
     function LayoutText(AIsHtml: Boolean; const ALook: TTextLook; const AText: string; ARoom: Double; AWrap: TReportWrap;
-      ALineSpacing: Double; out AParts: TArray<TReportCellPart>): TReportTextLayout;
+      ALineSpacing: Double; out AParts: TArray<TReportCellPart>; AScale: Double = 1): TReportTextLayout;
+    { ABox.Layout and its look made smaller until they fit in ABounds; False: they stay as they are }
+    function ShrinkText(var ABox: TCellBox; const ABounds: TReportRect; out AParts: TArray<TReportCellPart>): Boolean;
+    { some of a text is not printed }
+    procedure NoteCut(AItem: TReportItem; const ALayout: TReportTextLayout);
+    { a field of a row above this one by its relations, where no row being printed has it }
+    function FindMaster(const AName: string; out AValue: Variant): Boolean;
     function LayoutOf(AItem: TReportTextItem; const ALook: TTextLook; const AText: string; ARoom: Double;
       out AParts: TArray<TReportCellPart>): TReportTextLayout;
     procedure AddTextLines(AImage: TBandImage; AItem: TReportItem; const ABounds: TReportRect; const ALook: TTextLook;
@@ -549,6 +563,9 @@ resourcestring
   SReportAtItem = '항목 %s';
   SReportAtRow = '%d번째 행';
   SReportAtPage = '%d쪽';
+  SReportTextCut = '%s: 글이 자리보다 길어 잘렸습니다: %s';
+  SReportMoreCut = '%s: 잘린 글이 더 있습니다';
+  SReportSeveralMasters = '%s: 이 행이 딸린 %s 의 행이 여럿이라 값을 정할 수 없습니다';
   SReportInexact = '%s: 자릿수가 많아 스크립트에서는 끝자리가 달라질 수 있습니다. 계산은 value("식")으로 하십시오';
   SReportLogCut = '기록이 %d줄을 넘어 나머지는 버렸습니다';
   SReportItemError = '%s: %s';
@@ -891,6 +908,7 @@ begin
   FRoots := TObjectDictionary<TReportBand, TRowContext>.Create([doOwnsValues]);
   FRepeated := TDictionary<TReportItem, string>.Create;
   FTableBands := TObjectDictionary<TReportTableItem, TReportBand>.Create([doOwnsValues]);
+  FCuts := TDictionary<TReportItem, Integer>.Create;
   FCharts := TDictionary<string, TBytes>.Create;
   FFormScripts := TObjectDictionary<TReportDocument, TReportScript>.Create([doOwnsValues]);
   FAnswers := TDictionary<string, TEventAnswer>.Create;
@@ -908,6 +926,7 @@ begin
   FScript.Free;
   FCharts.Free;
   FTableBands.Free;
+  FCuts.Free;
   FRepeated.Free;
   FRoots.Free;
   FTotals.Free;
@@ -1289,9 +1308,43 @@ begin
   Result := True;
 end;
 
+function TReportEngine.FindMaster(const AName: string; out AValue: Variant): Boolean;
+begin
+  for var I := High(FContexts) downto 0 do
+  begin
+    var Context := FContexts[I];
+    var Table := Context.Table;
+    var Row := if Context.Blank or (Context.Current < 0) or (Context.Current >= Length(Context.Rows)) then -1 else
+      Context.Rows[Context.Current];
+    while Table.Parent <> nil do
+    begin
+      if Row >= 0 then
+        Row := Table.ParentRowOf(Row);
+      Table := Table.Parent;
+      var Above := NewContext(nil, Table);
+      try
+        if Row >= 0 then
+          Above.Rows := [Row];
+        if FieldOf(Above, AName, AValue) then
+        begin
+          { none of them is the right one }
+          if Row = TReportTable.SeveralParents then
+            raise EReportEngine.Create(SRes(@SReportSeveralMasters, [AName, Table.Caption]));
+          Exit(True);
+        end;
+      finally
+        Above.Free;
+      end;
+    end;
+  end;
+  Result := False;
+end;
+
 { outside its rows: the title's name of the first one, a table of one row (the company) }
 function TReportEngine.FindOutside(const AName: string; out AValue: Variant): Boolean;
 begin
+  if FindMaster(AName, AValue) then
+    Exit(True);
   var Main := if FContexts = nil then MainContext else nil;
   if (Main <> nil) and FieldOf(Main, AName, AValue) then
     Exit(True);
@@ -1996,6 +2049,12 @@ begin
     Dec(Shown);
     Used := if ALayout.IsRich then Used - ALayout.HeightOf(Shown) else Shown * ALayout.LineHeight;
   end;
+  for var I := Shown to High(ALayout.Lines) do
+    if Trim(ALayout.Lines[I].Text) <> '' then
+    begin
+      NoteCut(AItem, ALayout);
+      Break;
+    end;
   var LineTop := Inner.Top;
   if AVertAlign = vaMiddle then
     LineTop := Inner.Top + (Inner.Height - Used) / 2
@@ -2021,8 +2080,11 @@ begin
 
     var TooWide := Line.Width > Room + 0.05;
     if TooWide then
+    begin
       { its beginning, whatever the alignment }
       LineLeft := Inner.Left + Line.Indent;
+      NoteCut(AItem, ALayout);
+    end;
     if ALayout.IsRich then
       AddTextGround(AImage, AItem, ABounds, TReportRect.Make(Inner.Left + Line.Indent, LineTop, Room, LineHeight), LineLeft,
         Extra, Line, ALook, AAngle);
@@ -2380,6 +2442,20 @@ begin
     Look);
 end;
 {$ENDREGION}
+
+{ the cell just added is made smaller where its text does not fit }
+procedure MarkShrunk(AImage: TBandImage; ACell: TReportTableCell; const ASource: string);
+begin
+  var Placed := AImage.Marks.Last;
+  if (ACell.Overflow <> ofShrink) or (Placed.Box = nil) then
+    Exit;
+  Placed.Box[0].Overflow := ACell.Overflow;
+  Placed.Box[0].Source := ASource;
+  Placed.Box[0].IsHtml := ACell.Html;
+  Placed.Box[0].Wrap := ACell.Wrap;
+  Placed.Box[0].LineSpacing := ACell.LineSpacing;
+  AImage.Marks[AImage.Marks.Count - 1] := Placed;
+end;
 
 { the cell just added is over several rows }
 procedure MarkMerged(AImage: TBandImage; AMerged: Boolean);
@@ -3134,8 +3210,11 @@ begin
         if Cell.MergeSame and (AItem.Rows[Place.Row].Kind = rkData) and (Place.RowSpan = ALast - AFirst + 1) and
           not FDesigning then
         begin
+          var Key := Texts[I];
+          if (Trim(Cell.MergeBy) <> '') and not FContexts[High(FContexts)].Blank then
+            Key := Key + #0 + FormatReportValue(ExpressionOf(Cell.MergeBy).Evaluate(Self), '');
           StillSame := StillSame and (Running[Place.Column].Mark >= 0) and
-            (Running[Place.Column].Text = Texts[I]) and not FContexts[High(FContexts)].Blank;
+            (Running[Place.Column].Text = Key) and not FContexts[High(FContexts)].Blank;
           if StillSame then
           begin
             var Above := Image.Marks[Running[Place.Column].Mark];
@@ -3146,7 +3225,7 @@ begin
             Continue;
           end;
           Running[Place.Column].Mark := if FContexts[High(FContexts)].Blank then -1 else Image.Marks.Count;
-          Running[Place.Column].Text := Texts[I];
+          Running[Place.Column].Text := Key;
         end;
         if CellBottom - CellTop < Tolerance then
         begin
@@ -3161,6 +3240,7 @@ begin
           Cell.Wrap <> wrNone);
         MarkParts(Image, Parts[I]);
         MarkMerged(Image, Place.RowSpan > 1);
+        MarkShrunk(Image, Cell, Texts[I]);
         MarkSigned(Image, Cell.SignAs);
         if (Cell.Target <> '') and not FDesigning and not ((FContexts <> nil) and FContexts[High(FContexts)].Blank) then
           MarkTarget(Image, TemplateOf(Cell.Target).Evaluate(Self, ''));
@@ -3290,11 +3370,15 @@ end;
 
 { the text broken into lines; AParts: of a text with tags, each with its look }
 function TReportEngine.LayoutText(AIsHtml: Boolean; const ALook: TTextLook; const AText: string; ARoom: Double;
-  AWrap: TReportWrap; ALineSpacing: Double; out AParts: TArray<TReportCellPart>): TReportTextLayout;
+  AWrap: TReportWrap; ALineSpacing: Double; out AParts: TArray<TReportCellPart>; AScale: Double): TReportTextLayout;
 begin
   AParts := nil;
   if not AIsHtml then
-    Exit(LayoutReportText(FPages.Fonts, ALook.Face, ALook.FontSize, AText, ARoom, AWrap, ALineSpacing));
+  begin
+    Result := LayoutReportText(FPages.Fonts, ALook.Face, ALook.FontSize * AScale, AText, ARoom, AWrap, ALineSpacing);
+    Result.Source := AText;
+    Exit;
+  end;
 
   var Look := Default(TReportHtmlLook);
   Look.FontName := ALook.FontName;
@@ -3305,7 +3389,7 @@ begin
   Look.Strikeout := ALook.Strikeout;
   Look.Color := ALook.Color;
   var Pieces: TArray<TReportHtmlPiece>;
-  Result := LayoutReportHtml(FPages.Fonts, Look, AText, ARoom, AWrap, ALineSpacing, Pieces);
+  Result := LayoutReportHtml(FPages.Fonts, Look, AText, ARoom, AWrap, ALineSpacing, Pieces, AScale);
   SetLength(AParts, Length(Pieces));
   for var I := 0 to High(Pieces) do
   begin
@@ -3319,7 +3403,88 @@ begin
     AParts[I].Color := Pieces[I].Look.Color;
     AParts[I].Fill := Pieces[I].Look.Fill;
     AParts[I].Rise := Pieces[I].Look.Rise;
+    Result.Source := Result.Source + Pieces[I].Text;
   end;
+end;
+
+{ what a text has inside its box, on its side with a quarter turn }
+function RoomOf(const ABounds: TReportRect; APadding, AAngle: Double): TReportRect;
+begin
+  var OnSide := (AAngle = 90) or (AAngle = 270);
+  Result := TReportRect.Make(0, 0, Max((if OnSide then ABounds.Height else ABounds.Width) - 2 * APadding, 0),
+    Max((if OnSide then ABounds.Width else ABounds.Height) - 2 * APadding, 0));
+end;
+
+{ as AddTextLines prints it: the first line is printed whatever its height }
+function TextFits(const ALayout: TReportTextLayout; const ARoom: TReportRect): Boolean;
+begin
+  if (Length(ALayout.Lines) > 1) and (ALayout.Height > ARoom.Height + 0.1) then
+    Exit(False);
+  for var Line in ALayout.Lines do
+    if Line.Width > ARoom.Width - Line.Indent + 0.05 then
+      Exit(False);
+  Result := True;
+end;
+
+function TReportEngine.ShrinkText(var ABox: TCellBox; const ABounds: TReportRect; out AParts: TArray<TReportCellPart>): Boolean;
+const
+  { of the size it was given: smaller is hard to read on paper }
+  SmallestPercent = 60;
+  StepPercent = 2;
+  { and at the smallest the lines this much closer: most fonts leave a wide space between them }
+  ClosestLines = 0.8;
+begin
+  AParts := nil;
+  var Room := RoomOf(ABounds, ABox.Padding, ABox.Angle);
+  if (ABox.Overflow <> ofShrink) or FDesigning or TextFits(ABox.Layout, Room) then
+    Exit(False);
+
+  { with its words whole; if they do not fit at the smallest, broken between syllables before a line is lost }
+  var Percent := 100;
+  var Fits := False;
+  for var IsLast := False to True do
+  begin
+    if Fits or IsLast and (ABox.Wrap <> wrWord) then
+      Break;
+    var Wrap := if IsLast then wrLetter else ABox.Wrap;
+    Percent := if IsLast then 100 + StepPercent else 100;
+    repeat
+      Dec(Percent, StepPercent);
+      var Spacing := ABox.LineSpacing * (1 - (1 - ClosestLines) * (100 - Percent) / (100 - SmallestPercent));
+      ABox.Layout := LayoutText(ABox.IsHtml, ABox.Look, ABox.Source, Room.Width, Wrap, Spacing, AParts, Percent / 100);
+      Fits := TextFits(ABox.Layout, Room);
+    until Fits or (Percent <= SmallestPercent);
+  end;
+  ABox.Look.FontSize := ABox.Look.FontSize * Percent / 100;
+  Result := True;
+end;
+
+procedure TReportEngine.NoteCut(AItem: TReportItem; const ALayout: TReportTextLayout);
+const
+  LongestText = 60;
+  MostOfItem = 10;
+begin
+  if FDesigning or (AItem = nil) then
+    Exit;
+
+  var Text := Trim(ALayout.Source.Replace(#13, '').Replace(#10, ' '));
+  if Text = '' then
+    for var Line in ALayout.Lines do
+      if Length(Text) <= LongestText then
+        Text := Trim(Text + ' ' + Trim(Line.Text));
+  if Length(Text) > LongestText then
+    Text := Copy(Text, 1, LongestText) + '...';
+
+  var Name := if AItem.Name <> '' then AItem.Name else AItem.TypeName;
+  var Warning := SRes(@SReportTextCut, [Name, Text]);
+  if FPages.Warnings.IndexOf(Warning) >= 0 then
+    Exit;
+  var Count := 0;
+  FCuts.TryGetValue(AItem, Count);
+  if Count > MostOfItem then
+    Exit;
+  FPages.Warnings.Add(if Count = MostOfItem then SRes(@SReportMoreCut, [Name]) else Warning);
+  FCuts.AddOrSetValue(AItem, Count + 1);
 end;
 
 function TReportEngine.LayoutOf(AItem: TReportTextItem; const ALook: TTextLook; const AText: string; ARoom: Double;
@@ -3443,7 +3608,8 @@ type
     { of a text with tags }
     Parts: TArray<TReportCellPart>;
     Table: TBandImage;
-    Text, Format: string;
+    { Source: the text before its tags were read }
+    Text, Source, Format: string;
     Value: Variant;
     Align: TReportHorzAlign;
     Change: TItemChange;
@@ -3525,6 +3691,7 @@ begin
           TextBeforePrint(Subject, Places[ItemIndex].Shown, Text, Places[ItemIndex].Value,
             Places[ItemIndex].Format, Places[ItemIndex].Look, Places[ItemIndex].Align);
           Places[ItemIndex].Text := Text;
+          Places[ItemIndex].Source := Text;
           var OnSide := (TextItem.Angle = 90) or (TextItem.Angle = 270);
           var TextRoom := (if OnSide then Item.Height else Item.Width) - 2 * TextItem.Padding;
           Places[ItemIndex].Layout := LayoutOf(TextItem, Places[ItemIndex].Look, Text, TextRoom, Places[ItemIndex].Parts);
@@ -3610,6 +3777,26 @@ begin
       if Item is TReportTextItem then
       begin
         var TextItem := TReportTextItem(Item);
+        if TextItem.Overflow = ofShrink then
+        begin
+          var Box := Default(TCellBox);
+          Box.Look := Places[I].Look;
+          Box.Layout := Places[I].Layout;
+          Box.Padding := TextItem.Padding;
+          Box.Angle := TextItem.Angle;
+          Box.Overflow := TextItem.Overflow;
+          Box.Source := Places[I].Source;
+          Box.IsHtml := Item is TReportHtmlItem;
+          Box.Wrap := TextItem.Wrap;
+          Box.LineSpacing := TextItem.LineSpacing;
+          var Parts: TArray<TReportCellPart>;
+          if ShrinkText(Box, Bounds, Parts) then
+          begin
+            Places[I].Look := Box.Look;
+            Places[I].Layout := Box.Layout;
+            Places[I].Parts := Parts;
+          end;
+        end;
         AddBox(Result, Item, Bounds, Places[I].Look);
         AddTextLines(Result, Item, Bounds, Places[I].Look, Places[I].Layout, Places[I].Align, TextItem.VertAlign,
           TextItem.Padding, TextItem.Angle);
@@ -3758,26 +3945,37 @@ begin
         Continue;
 
       var Role := if Mark.Mark.Role = mrContent then FRole else Mark.Mark.Role;
+      var Final := Mark.Mark;
       if Mark.Box <> nil then
       begin
         { a cell, now that its size is known }
         var Drawn := TBandImage.Create;
         try
-          AddBox(Drawn, Mark.Box[0].Item, Mark.Mark.Bounds, Mark.Box[0].Look);
-          AddTextLines(Drawn, Mark.Box[0].Item, Mark.Mark.Bounds, Mark.Box[0].Look, Mark.Box[0].Layout,
-            Mark.Box[0].HorzAlign, Mark.Box[0].VertAlign, Mark.Box[0].Padding, Mark.Box[0].Angle);
+          var Box := Mark.Box[0];
+          var Parts: TArray<TReportCellPart>;
+          if ShrinkText(Box, Mark.Mark.Bounds, Parts) then
+          begin
+            { its own: a header's is on every page }
+            Final.Cell := Copy(Final.Cell);
+            Final.Cell[0].FontSize := Box.Look.FontSize;
+            Final.Cell[0].TextHeight := if Length(Box.Layout.Lines) > 1 then Box.Layout.Height else 0;
+            if Box.IsHtml then
+              Final.Cell[0].Parts := Parts;
+          end;
+          AddBox(Drawn, Box.Item, Mark.Mark.Bounds, Box.Look);
+          AddTextLines(Drawn, Box.Item, Mark.Mark.Bounds, Box.Look, Box.Layout, Box.HorzAlign, Box.VertAlign, Box.Padding,
+            Box.Angle);
           for var Part in Drawn.Marks do
           begin
-            var Final := Part.Mark;
-            Final.Role := Role;
-            Final.HiddenOn := Mark.Mark.HiddenOn;
-            FPage.Marks.Add(Final);
+            var Piece := Part.Mark;
+            Piece.Role := Role;
+            Piece.HiddenOn := Mark.Mark.HiddenOn;
+            FPage.Marks.Add(Piece);
           end;
         finally
           Drawn.Free;
         end;
       end;
-      var Final := Mark.Mark;
       Final.Role := Role;
       if Mark.Chart <> nil then
         Final.Image := ChartPicture(Mark.Chart[0]);
@@ -4112,6 +4310,9 @@ begin
     Above := EnsureRange(Trunc(Room / AUpper.Box[0].Layout.LineHeight + 0.01), 0, Length(Lines));
   AUpper.Box[0].Layout.Lines := Copy(Lines, 0, Above);
   ALower.Box[0].Layout.Lines := Copy(Lines, Above, MaxInt);
+  { its parts are as they were laid out }
+  AUpper.Box[0].Overflow := ofCut;
+  ALower.Box[0].Overflow := ofCut;
   { in a file of cells it is one text }
   ALower.Mark.Cell[0].Text := '';
   ALower.Mark.Cell[0].Parts := nil;
@@ -5205,6 +5406,7 @@ end;
 function TReportEngine.Run(AFonts: TReportFonts): TReportPages;
 begin
   FPages := TReportPages.Create(AFonts);
+  FCuts.Clear;
   try
     FPages.Title := FDocument.Title;
     FPages.Author := FDocument.Author;
@@ -5255,7 +5457,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingEngineResStrings: array[0..26] of TResStringItem;
+  ReportingEngineResStrings: array[0..29] of TResStringItem;
 
 initialization
   ReportingEngineResStrings[0].Res := @SReportNoSuchTable; ReportingEngineResStrings[0].Name := 'SReportNoSuchTable';
@@ -5285,6 +5487,9 @@ initialization
   ReportingEngineResStrings[24].Res := @SReportScriptsOff; ReportingEngineResStrings[24].Name := 'SReportScriptsOff';
   ReportingEngineResStrings[25].Res := @SReportCancelled; ReportingEngineResStrings[25].Name := 'SReportCancelled';
   ReportingEngineResStrings[26].Res := @SReportScriptTooLong; ReportingEngineResStrings[26].Name := 'SReportScriptTooLong';
+  ReportingEngineResStrings[27].Res := @SReportTextCut; ReportingEngineResStrings[27].Name := 'SReportTextCut';
+  ReportingEngineResStrings[28].Res := @SReportMoreCut; ReportingEngineResStrings[28].Name := 'SReportMoreCut';
+  ReportingEngineResStrings[29].Res := @SReportSeveralMasters; ReportingEngineResStrings[29].Name := 'SReportSeveralMasters';
   RegisterLangStrings('Reporting.Engine', ReportingEngineResStrings);
 
 finalization

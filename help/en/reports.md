@@ -117,8 +117,14 @@ A `table` item is made of columns and rows. `columns` has the widths, `rows` the
 | `kind` | `header` is repeated on the next pages, `data` comes for each row of the data, `footer` once at the end |
 | `columnSpan`, `rowSpan` | Merged cells. The covered places have no cell of their own |
 | `mergeSame` | Joins cells above each other that have equal values, within equal values of the column to the left |
+| `mergeBy` | An expression compared as well. `"mergeBy": "buyer_code"` keeps two buyers of one name apart |
+| `overflow` | A text too long for a row that does not grow (`"canGrow": false`): `cut` leaves its last lines out, `shrink` makes the letters smaller, down to 60% |
 | `minRows` | Fills up with empty rows when there is less data |
 | `html` | The cell's text has HTML tags, as in an `html` item. The cell's `tagsInData` takes the tags of values too |
+
+A table of detail data can have its master's fields too: `[buyer]` in a table of items is that of the order the item is under.
+
+A text that is cut is in the result's `Warnings`, with the name of its item. `text` and `html` items have `overflow` as well.
 
 A table that does not fit is split between its rows. A merged cell that is split shows its text on both parts.
 

@@ -49,6 +49,8 @@ type
     Ascent: Double;
     { the lines and the runs have their own looks and heights (Reporting.Html) }
     IsRich: Boolean;
+    { the text as it was before it was laid out, where the one who asked keeps it }
+    Source: string;
     function HeightOf(ALine: Integer): Double;
     function Height: Double;
   end;
