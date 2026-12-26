@@ -30,7 +30,7 @@ function ReleaseFolder(const AInstallation, AName: string): string;
 function FindReleaseFault(const AFolder: string): string;
 
 { the last thing done to a release: signing a file afterwards changes it }
-procedure WriteReleaseManifest(const AFolder, AName: string);
+procedure WriteReleaseManifest(const AFolder, AName: string; const ACommit: string = ''; AModified: Boolean = False);
 
 implementation
 
@@ -130,11 +130,16 @@ begin
     AddHashes(ARoot, Folder, AFiles);
 end;
 
-procedure WriteReleaseManifest(const AFolder, AName: string);
+procedure WriteReleaseManifest(const AFolder, AName: string; const ACommit: string; AModified: Boolean);
 begin
   var Root := IncludeTrailingPathDelimiter(AFolder);
   var Manifest := autofree TJsonObject.Create;
   Manifest.S['release'] := AName;
+  if ACommit <> '' then
+  begin
+    Manifest.S['commit'] := ACommit;
+    Manifest.B['modified'] := AModified;
+  end;
   AddHashes(Root, ExcludeTrailingPathDelimiter(AFolder), Manifest.O['files']);
   TFile.WriteAllBytes(Root + ReleaseManifest, TEncoding.UTF8.GetBytes(Manifest.ToJSON(False)));
 end;

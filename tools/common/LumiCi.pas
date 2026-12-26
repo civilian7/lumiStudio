@@ -36,7 +36,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.Json, LumiProjectFile;
+  System.SysUtils, System.Classes, System.Json, LumiOrigin, LumiProjectFile;
 {$ENDREGION}
 
 const
@@ -44,19 +44,9 @@ const
 
 function RepositoryOf(const AFolder: string): string;
 begin
-  Result := ExcludeTrailingPathDelimiter(AFolder);
-  var Folder := Result;
-  while Folder <> '' do
-  begin
-    { a folder, or a file in a worktree and a submodule }
-    var GitName := IncludeTrailingPathDelimiter(Folder) + '.git';
-    if DirectoryExists(GitName) or FileExists(GitName) then
-      Exit(Folder);
-    var Parent := ExtractFileDir(Folder);
-    if Parent = Folder then
-      Break;
-    Folder := Parent;
-  end;
+  Result := GitFolderOf(AFolder);
+  if Result = '' then
+    Result := ExcludeTrailingPathDelimiter(AFolder);
 end;
 
 function ReadProject(const AFolder, ARepository: string): TCiProject;

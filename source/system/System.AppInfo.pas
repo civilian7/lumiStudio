@@ -125,6 +125,21 @@ type
     function RecordText(const APlace: TSettingsPlace; AForThisCopy: Boolean): string;
   end;
 
+  { Where this program was built from (lumi build puts it in): the commit of its sources. All empty for a program that
+    git did not follow, or that has "buildInfo": false in its project file }
+  TAppBuild = record
+    { git's name of the commit, 40 digits }
+    Commit: string;
+    { the sources were not all as in the commit }
+    Modified: Boolean;
+    { when, UTC; 0 not known }
+    Time: TDateTime;
+    { the commit's first 8 digits, a + after them when Modified; '' not known }
+    function ShortCommit: string;
+    { 1a2b3c4d+, 2026-12-27 05:30 UTC; '' not known }
+    function ToString: string;
+  end;
+
   { The application's identity and folders. Title and Company name the folders; Paths follows them when they
     change (TApplication refuses the change once settings are loaded from those folders). }
   TAppInfo = class sealed
@@ -146,12 +161,16 @@ type
       { the string resource with the title the build put in (.lumiproj "title"; Delphi's Project Options >
         Application > Title) }
       TitleResource = 64000;
+      { the one with where it was built from: commit|modified|time }
+      BuildResource = 64001;
 
     { the application's name: set, else the title the build put in, else the executable's name }
     class property Title: string read GetTitle write SetTitle;
     { its publisher; may be empty }
     class property Company: string read FCompany write SetCompany;
     class property Paths: TAppPaths read GetPaths;
+    { which sources this program is made of }
+    class function Build: TAppBuild; static;
     { the application is ending (TApplication sets it when its message loop is over): work queued for the main
       thread is dropped instead of run on what is being freed }
     class property ShuttingDown: Boolean read FShuttingDown write FShuttingDown;
@@ -161,6 +180,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.DateUtils,
   System.IOUtils;
 {$ENDREGION}
 
@@ -540,6 +560,30 @@ class procedure TAppInfo.IdentityChanged;
 begin
   if Assigned(FPaths) then
     FPaths.Rename(FCompany, Title);
+end;
+
+function TAppBuild.ShortCommit: string;
+begin
+  Result := Copy(Commit, 1, 8) + (if Modified then '+' else '');
+end;
+
+function TAppBuild.ToString: string;
+begin
+  Result := ShortCommit;
+  if (Result <> '') and (Time <> 0) then
+    Result := Result + ', ' + FormatDateTime('yyyy"-"mm"-"dd hh":"nn "UTC"', Time);
+end;
+
+class function TAppInfo.Build: TAppBuild;
+begin
+  Result := Default(TAppBuild);
+  var Parts := LoadStr(BuildResource).Split(['|']);
+  if (Length(Parts) < 3) or (Parts[0] = '') then
+    Exit;
+  Result.Commit := Parts[0];
+  Result.Modified := Parts[1] <> '';
+  if not TryISO8601ToDate(Parts[2], Result.Time, True) then
+    Result.Time := 0;
 end;
 
 class function TAppInfo.GetPaths: TAppPaths;

@@ -54,7 +54,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiUnitGraph, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiStandIn, LumiAdapters, Migrate.Repairs, Migrate.Cases, Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiStandIn, LumiAdapters, Migrate.Repairs, Migrate.Cases, Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.Format;
 
 type
   TDiag = record
@@ -3658,6 +3658,21 @@ end;
 
 function PrepareResourcesScript(AGenerated: TStringList): Boolean; forward;
 
+var
+  { where this build's sources are from: into the program and a server's release ("buildInfo": false: not asked) }
+  Origin: TBuildOrigin;
+
+procedure FindOrigin(const ACommand: string);
+begin
+  Origin := Default(TBuildOrigin);
+  { a test's program is nobody's to trace }
+  if (ACommand = 'test') or (ACommand = 'tests') or (ACommand = 'check') then
+    Exit;
+  if (Project.Types['buildInfo'] = jdtBool) and not Project.B['buildInfo'] then
+    Exit;
+  Origin := OriginOf(ProjectDir + JStr(Project, 'main'), ProjectPaths);
+end;
+
 // the project file's "resources" (a list of file, name, type: Delphi's Resources and Images) into the program: a .rc
 // of them, lumires makes it a .res, a unit of the build's own (LumiResources, in out\dcu) links it and the
 // compiler adds that unit to the program (--project-uses). TResourceStream reads them by name. A package's unit is
@@ -3720,6 +3735,14 @@ begin
         Generated.Add('STRINGTABLE');
         Generated.Add('BEGIN');
         Generated.Add('  64000, ' + RcWide(Title));
+        Generated.Add('END');
+      end;
+      { TAppInfo.BuildResource }
+      if Origin.Commit <> '' then
+      begin
+        Generated.Add('STRINGTABLE');
+        Generated.Add('BEGIN');
+        Generated.Add('  64001, ' + RcWide(Origin.ResourceText));
         Generated.Add('END');
       end;
       if Project.Types['versionInfo'] = jdtObject then
@@ -4024,6 +4047,8 @@ begin
         FileStamp(PackageUnitsDir(Package.Name) + Package.Name + '.fcp')]));
     if IsPartOfApplication then
       Lines.Add('place=' + OwnImageBase);
+    if Origin.Commit <> '' then
+      Lines.Add('commit=' + Origin.Key);
 
     { packages.cfg is not one: lumi writes it, always the same }
     var Files := TStringList.Create;
@@ -5138,6 +5163,8 @@ var
   PackageEject, PackageCheck, PackageDistOnly: Boolean;
   { lumi ci init --force: over the workflow that is there }
   CiForce: Boolean;
+  { lumi ci run's }
+  CiOptions: TCiRunOptions;
   { lumi migrate: where to, a project's own rules, the code page of texts that are not Unicode; its report (--json) }
   { MigrateLib: the folders of the components' sources, with ; - read for what their classes descend from, not converted }
   MigrateOut, MigrateRules, MigrateTable, MigrateLib: string;
@@ -5492,7 +5519,7 @@ begin
   var SignArgs: TArray<string>;
   if not SignPackage(SignTool, SignArgs) then
     Exit;
-  WriteReleaseManifest(Release, Name);
+  WriteReleaseManifest(Release, Name, Origin.Commit, Length(Origin.Changed) > 0);
   WriteUtf8(PackageDist + 'current.txt', Name + #13#10);
   CopyFile(PChar(Config), PChar(PackageDist + 'config\server.json'), False);
   Say('  release ' + Release + ' (' + IntToStr(Length(FilesUnder(Release))) + ' files)');
@@ -5503,6 +5530,10 @@ function MakePackage: Boolean;
 begin
   Result := False;
   PackageSigned := 0;
+  { what is given to others and cannot be found again in git }
+  if Length(Origin.Changed) > 0 then
+    AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'warning', 'LUMI0043', Format('packaged with changes that are not committed: %s%s',
+      [string.Join(', ', Copy(Origin.Changed, 0, 3)), if Length(Origin.Changed) > 3 then Format(' and %d more', [Length(Origin.Changed) - 3]) else '']));
   if IsServiceProject then
     Exit(MakeServerPackage);
   if not SameText(ExtractFileExt(OutputExe), '.exe') then
@@ -6199,6 +6230,41 @@ begin
   OutputExe := Workflow;
   Say('  wrote ' + Workflow);
   Result := True;
+end;
+
+{ lumi ci run [folder] [--commit=<name>] [--fetch] [--only-new] [--sign] [--out=<folder>] [--keep=n] [--timeout=minutes]:
+  a commit built, tested and packaged in a clone of its own (LumiCiRun) }
+function CiRunCommand: Boolean;
+begin
+  CiOptions.Folder := ProjectDir;
+  CiOptions.OutFolder := ClientFile;
+  if TestTimeout > 0 then
+    CiOptions.TimeoutMinutes := TestTimeout;
+  CiOptions.LumiFile := ParamStr(0);
+  CiOptions.LumiVersion := LumiVersion;
+  CiOptions.HasServer := FileExists(RuntimeDir + 'lumiserver.exe');
+  CiOptions.OnSay := procedure(AText: string)
+    begin
+      Say(AText);
+    end;
+
+  var Run: TCiRunResult;
+  try
+    Run := RunCi(CiOptions);
+  except
+    on E: ECiRun do
+    begin
+      AddDiag(ExcludeTrailingPathDelimiter(ProjectDir), 0, 0, 'error', 'LUMI0093', E.Message);
+      Exit(False);
+    end;
+  end;
+  OutputExe := Run.RunFolder + '\result.json';
+  Say('  ' + (if Run.IsOld then 'built before: ' else 'result ') + OutputExe);
+  if not Run.IsOld then
+    for var Step in Run.Steps do
+      if not Step.Ok then
+        AddDiag(Run.RunFolder + '\' + Step.Log, 0, 0, 'error', 'LUMI0094', Format('%s of %s: %s', [Step.Kind, Step.Project, Step.Message]));
+  Result := Run.Ok;
 end;
 
 function ReadJsonFile(const AFileName: string): TJsonObject; forward;
@@ -9087,10 +9153,12 @@ begin
   if Command = 'form' then
     FormCommand;
   ProjectDir := '';
-  { ci init: the only one there is }
-  if (Command = 'ci') and not SameText(ParamStr(2), 'init') then
+  CiOptions.Keep := 20;
+  CiOptions.TimeoutMinutes := 30;
+  if (Command = 'ci') and not SameText(ParamStr(2), 'init') and not SameText(ParamStr(2), 'run') then
   begin
     WriteLn('usage: lumi ci init [folder] [--force] [--json]');
+    WriteLn('       lumi ci run [folder] [--commit=name] [--fetch] [--only-new] [--sign] [--out=folder] [--keep=runs] [--timeout=minutes] [--json]');
     Halt(2);
   end;
   if Command = 'manual' then
@@ -9128,6 +9196,25 @@ begin
     end
     else if Arg = '--eject' then PackageEject := True
     else if (Command = 'ci') and (Arg = '--force') then CiForce := True
+    else if (Command = 'ci') and Arg.StartsWith('--commit=') then CiOptions.Commit := Copy(Arg, Length('--commit=') + 1, MaxInt)
+    else if (Command = 'ci') and (Arg = '--fetch') then CiOptions.Fetch := True
+    else if (Command = 'ci') and (Arg = '--only-new') then CiOptions.OnlyNew := True
+    else if (Command = 'ci') and (Arg = '--sign') then CiOptions.Sign := True
+    else if (Command = 'ci') and Arg.StartsWith('--keep=') then
+    begin
+      CiOptions.Keep := StrToIntDef(Copy(Arg, Length('--keep=') + 1, MaxInt), -1);
+      if CiOptions.Keep < 0 then
+      begin
+        WriteLn('--keep: a number of runs (0: all)');
+        Halt(2);
+      end;
+    end
+    { a misspelt option is no folder }
+    else if (Command = 'ci') and Arg.StartsWith('--') then
+    begin
+      WriteLn('lumi ci: no option ' + Arg);
+      Halt(2);
+    end
     else if (Command = 'migrate') and Arg.StartsWith('--rules=') then MigrateRules := Copy(Arg, Length('--rules=') + 1, MaxInt)
     else if (Command = 'migrate') and Arg.StartsWith('--table=') then MigrateTable := Copy(Arg, Length('--table=') + 1, MaxInt)
     else if (Command = 'migrate') and (Arg = '--adapters') then MigrateAdapters := True
@@ -9320,7 +9407,7 @@ begin
   if (Command = 'lint') or (Command = 'format') or (Command = 'ci') or (Command = 'terms') then
   begin
     try
-      Ok := if Command = 'lint' then LintCommand else if Command = 'terms' then TermsCommand else if Command = 'ci' then CiCommand else FormatCommand;
+      Ok := if Command = 'lint' then LintCommand else if Command = 'terms' then TermsCommand else if Command = 'ci' then (if SameText(ParamStr(2), 'run') then CiRunCommand else CiCommand) else FormatCommand;
     except
       on E: Exception do
       begin
@@ -9402,6 +9489,8 @@ begin
 
     { nothing changed since the last build that succeeded: not built again }
     Phase('');
+    FindOrigin(Command);
+    Phase('origin');
     var MaySkip := MaySkipBuild(Command);
     var Inputs := if MaySkip then InputsFingerprint(ProjectDir + JStr(Project, 'main')) else '';
     Phase('inputs');

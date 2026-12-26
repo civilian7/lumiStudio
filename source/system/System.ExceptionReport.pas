@@ -32,7 +32,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Classes, Winapi.Windows, Winapi.TlHelp32, System.StackWalk;
+  System.Classes, Winapi.Windows, Winapi.TlHelp32, System.AppInfo, System.StackWalk;
 {$ENDREGION}
 
 const
@@ -280,6 +280,9 @@ begin
   try
     Lines.Add('Exception report: ' + ParamStr(0));
     Lines.Add('Time: ' + FormatDateTime('yyyy-mm-dd hh:nn:ss.zzz', Now));
+    { which sources the lines below are of }
+    if TAppInfo.Build.Commit <> '' then
+      Lines.Add('Build: ' + TAppInfo.Build.ToString);
     Lines.Add('');
     if Assigned(AObject) then
     begin

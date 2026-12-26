@@ -91,7 +91,7 @@ type
 
     { TAppInfo.Title }
     property ProgramName: string read FProgramName write SetProgramName;
-    { the program file's, without the zeros at its end (1.2.0.0: 1.2) }
+    { the program file's, without the zeros at its end (1.2.0.0: 1.2); shown with the commit it was built from }
     property Version: string read FVersion write SetVersion;
     { TAppInfo.Company }
     property Company: string read FCompany write SetCompany;
@@ -272,7 +272,11 @@ procedure TAboutDialog.ShowIdentity;
 begin
   SetTitle(SLang('about.title', [FProgramName]));
   FNameLabel.Caption := FProgramName;
-  FVersionLabel.Caption := if FVersion <> '' then SLang('about.version', [FVersion]) else '';
+  { the commit is of the program's own version, not of one set here }
+  var Shown := FVersion;
+  if (Shown <> '') and (Shown = ShortVersion(GetAppVersion)) and (TAppInfo.Build.Commit <> '') then
+    Shown := Shown + ' (' + TAppInfo.Build.ShortCommit + ')';
+  FVersionLabel.Caption := if Shown <> '' then SLang('about.version', [Shown]) else '';
   FCompanyLabel.Caption := FCompany;
   Arrange;
 end;

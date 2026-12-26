@@ -42,6 +42,8 @@ bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    also manual facts|check|set|accept|rename|page
 bin\lumi test  <project> [--json]   build the app and its test server, run the self-test
 bin\lumi ci init [folder] [--force]            a GitHub Actions workflow for the projects there
+bin\lumi ci run [folder] [--fetch] [--only-new]  a commit built, tested and packaged with nobody there
+                                   (Unattended builds below)
 bin\lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check] [--lib=folder;..]
                                               [--table=file.json] [--adapters] [--rules=file.json] [--codepage=n]; lumi migrate <project> --ask-delphi=<new folder>; lumi migrate --list
                                               Delphi's forms (.dfm) as form files, with a report
@@ -891,6 +893,21 @@ makes its installer with Inno Setup: `out\installer\<name>-setup-<version>.exe`.
   "sign": { "certificate": "auto", "timestamp": "http://timestamp.digicert.com" } }
 ```
 
+## Which sources a program was built from
+
+`lumi build` puts the git commit of the project's sources into the program, whether they were all as in that commit, and
+the time of the build:
+
+```pascal
+TAppInfo.Build.Commit      { 40 digits; '' when git does not follow the project }
+TAppInfo.Build.ShortCommit { 1a2b3c4d, 1a2b3c4d+ when there were changes that are not committed }
+```
+
+An exception report has it in its head and `TAboutDialog` beside the version; a server's release has it in
+`manifest.json`. Changes count in the project's folder and in its `"paths"` of the same repository: files git follows,
+and new sources. `"buildInfo": false` in the project file leaves it out. `lumi package` with changes that are not
+committed gives a warning, `LUMI0043`.
+
 ## Converting a Delphi project
 
 `lumi migrate <.dproj | .dfm | folder> --out=<new folder>` converts a Delphi
@@ -970,6 +987,38 @@ them, which you publish on GitHub.
 
 `help\github-actions.md` is the guide: releases, changing the workflow,
 troubleshooting.
+
+## Unattended builds
+
+`lumi ci run [folder]` builds a commit of the Git repository the folder is in: every project in the folder and below is
+built, each test project (`LumiTests`) run, and installers and server releases made. The commit is cloned into a folder
+of its own: what is not committed is neither built nor touched. A step that fails does not stop the others. Exit code 1
+when one failed.
+
+| Option | |
+|---|---|
+| `--commit=name` | a commit, tag or branch; left out: the one checked out |
+| `--fetch` | `git fetch` first; the commit is then what the server has of the branch. Nothing is checked out |
+| `--only-new` | nothing is done when the commit has a run that went well |
+| `--out=folder` | where the runs go; left out: `out\ci` in the folder |
+| `--keep=n` | runs kept, the oldest are deleted; left out: 20, 0: all |
+| `--timeout=n` | a step that says nothing for so many minutes is stopped; left out: 30 |
+| `--sign` | package the projects with a `"sign"` section too; the certificate has to work with nobody there |
+
+A run is a folder `<date>-<time>-<commit>` (UTC): `result.json` (the commit, each step with its first error, the
+artifacts), `logs\`, and `artifacts\` with the installers, the releases and the tests' results (JUnit).
+`LUMI0093`: the run could not begin; `LUMI0094`: a step failed.
+
+Every night at two, what was pushed since:
+
+```text
+schtasks /create /tn "Nightly build" /sc daily /st 02:00 /tr "C:\lumi\bin\lumi.exe ci run D:\build\orders --fetch --only-new --out=D:\build\runs"
+```
+
+- **It runs what is in the repository** (build events, tests). Use an account that is no administrator, and only a
+  repository whose authors you trust.
+- Git asks nobody for a password: the account needs its own access to the repository. Submodules are not supported.
+- A task that runs with nobody logged on has no desktop: a test that shows windows may fail there.
 
 ## A project
 
