@@ -951,6 +951,30 @@ begin
 end;
 
 { every edge of every cell is drawn, wherever a page cut it }
+{ the cells from the top down, those of a row from the left }
+function SortedCells(APage: TReportPage): TArray<TReportMark>;
+begin
+  Result := nil;
+  for var Mark in APage.Marks do
+    if Mark.Kind = rmCell then
+    begin
+      var Place := Length(Result);
+      while (Place > 0) and ((Result[Place - 1].Bounds.Top > Mark.Bounds.Top + 0.01) or
+        SameValue(Result[Place - 1].Bounds.Top, Mark.Bounds.Top, 0.01) and (Result[Place - 1].Bounds.Left > Mark.Bounds.Left)) do
+        Dec(Place);
+      Insert(Mark, Result, Place);
+    end;
+end;
+
+{ their texts }
+function CellTexts(APage: TReportPage): string;
+begin
+  Result := '';
+  for var Mark in SortedCells(APage) do
+    if Mark.Cell[0].Text <> '' then
+      Result := Result + (if Result = '' then '' else ' ') + Mark.Cell[0].Text;
+end;
+
 function FramesClosed(APages: TReportPages): Boolean;
 begin
   Result := True;
@@ -1225,6 +1249,200 @@ begin
     Table.Free;
     Master.Free;
   end;
+end;
+
+{ subtotals, a page's own rows, a page filled with empty ones }
+procedure CheckTableGroups;
+
+  { every page: its texts by lines, '|' between them; the pages apart }
+  function Lines(APages: TReportPages): string;
+  begin
+    Result := '';
+    for var I := 0 to APages.Count - 1 do
+    begin
+      if I > 0 then
+        Result := Result + ' // ';
+      Result := Result + CellTexts(APages[I]);
+    end;
+  end;
+
+  function Table(ARows, AMore: string; const AData: string; ALines: Integer = 6; ATop: Integer = 0): TReportPages;
+  begin
+    Result := Run(Paper(ALines, '{''type'':''title'',''height'':' + (ATop + 7 * (Length(ARows.Split(['cells'])) - 1)).ToString + ',''items'':[{''type'':''table'',''top'':' + ATop.ToString +
+      ',''table'':''t'',''columns'':[20,20]' + AMore + ',''rows'':[' + ARows + ']}]}'), AData);
+  end;
+
+const
+  Header = '{''kind'':''header'',''cells'':[''D'',''A'']},';
+  Row = '{''cells'':[''[d]'',''[a]'']}';
+  Total = ',{''kind'':''footer'',''cells'':[''합'',''[SUM(a)]'']}';
+  PageRow = ',{''kind'':''pageFooter'',''cells'':[''쪽'',''[SUM(a)]/[SUM(a, running)]'']}';
+  Carried = '{''kind'':''pageHeader'',''cells'':[''이월'',''[SUM(a, running)]'']},';
+  Data = '{''t'':[{''d'':''가'',''m'':1,''a'':10},{''d'':''가'',''m'':1,''a'':20},{''d'':''가'',''m'':2,''a'':30},{''d'':''나'',''m'':2,''a'':40}]}';
+begin
+  { two groups, one within the other }
+  var Pages := Table('{''kind'':''groupHeader'',''group'':1,''cells'':[''<[d]>'','''']},' + Row +
+    ',{''kind'':''groupFooter'',''group'':2,''cells'':[''월 [m]'',''[SUM(a)]'']},{''kind'':''groupFooter'',''group'':1,''cells'':[''계 [d]'',''[SUM(a)] [COUNT(a)]'']}' +
+    Total, ',''groups'':[''d'',''m'']', Data, 20);
+  try
+    CheckText('subtotals', Lines(Pages), '<가> 가 10 가 20 월 1 30 가 30 월 2 30 계 가 60 3 <나> 나 40 월 2 40 계 나 40 1 합 100');
+    Check('subtotals: frames', FramesClosed(Pages));
+  finally
+    Pages.Free;
+  end;
+
+  { the same value under two groups is two cells }
+  Pages := Table('{''cells'':[{''text'':''[m]'',''mergeSame'':true},''[a]'']},{''kind'':''groupFooter'',''cells'':[''계'',''[SUM(a)]'']}',
+    ',''groups'':[''d'']', Data, 20);
+  try
+    CheckText('a subtotal ends a merged cell', Lines(Pages), '1 10 20 2 30 계 60 2 40 계 40');
+  finally
+    Pages.Free;
+  end;
+
+  { a page has the room of 60: 8 rows of 7. The totals of the page, of all up to it, and what the next one begins with }
+  var Json := '';
+  for var I := 1 to 12 do
+    Json := Json + (if I = 1 then '' else ',') + Format('{''d'':''%d'',''a'':%d}', [I, I]);
+  Json := '{''t'':[' + Json + ']}';
+  Pages := Table(Header + Carried + Row + PageRow + Total, '', Json);
+  try
+    CheckText('page rows', Lines(Pages), 'D A 1 1 2 2 3 3 4 4 5 5 6 6 쪽 21/21 // D A 이월 21 7 7 8 8 9 9 10 10 11 11 쪽 45/66 // ' +
+      'D A 이월 66 12 12 쪽 12/78 합 78');
+    Check('page rows: frames', FramesClosed(Pages));
+    for var I := 0 to Pages.Count - 1 do
+      for var Mark in Pages[I].Marks do
+        if Mark.Bounds.Bottom > 70 + 0.01 then
+          Check('page rows: within the page', False, Format('%d: %.2f', [I, Mark.Bounds.Bottom]));
+  finally
+    Pages.Free;
+  end;
+
+  { one sheet has no pages }
+  Pages := Table(Header + Carried + Row + PageRow + Total, '', Json);
+  try
+    var Stream := TBytesStream.Create;
+    var Zip := TZipFile.Create;
+    try
+      TReportExcel.SaveToStream(Pages, Stream);
+      Stream.Position := 0;
+      Zip.Open(Stream, zmRead);
+      var Content: TBytes;
+      Zip.Read('xl/worksheets/sheet1.xml', Content);
+      var Strings := TEncoding.UTF8.GetString(Content);
+      Check('page rows are not on a sheet', Strings.Contains('합') and not Strings.Contains('쪽') and not Strings.Contains('이월'),
+        Strings);
+    finally
+      Zip.Free;
+      Stream.Free;
+    end;
+  finally
+    Pages.Free;
+  end;
+
+  { all on one page: once, before the total }
+  Pages := Table(Header + Carried + Row + PageRow + Total, '', Data);
+  try
+    CheckText('page rows on one page', Lines(Pages), 'D A 가 10 가 20 가 30 나 40 쪽 100/100 합 100');
+  finally
+    Pages.Free;
+  end;
+
+  { so many a page; the last filled up }
+  Pages := Table(Header + Row + PageRow + Total, ',''rowsPerPage'':5,''fillPage'':true', Json);
+  try
+    CheckText('rows of a page', Lines(Pages), 'D A 1 1 2 2 3 3 4 4 5 5 쪽 15/15 // D A 6 6 7 7 8 8 9 9 10 10 쪽 40/55 // D A 11 11 12 12 쪽 23/78 합 78');
+    Check('rows of a page: empty ones', CellsOf(Pages[2]).Contains('쪽@10,52,'), CellsOf(Pages[2]));
+  finally
+    Pages.Free;
+  end;
+
+  { to the page's end, whatever is over shared by the empty rows }
+  Pages := Table(Header + Row + Total, ',''fillPage'':true', Data, 6, 5);
+  try
+    Check('a page filled', (Pages.Count = 1) and FramesClosed(Pages) and CellsOf(Pages[0]).Contains('합@10,63,20,7'), CellsOf(Pages[0]));
+  finally
+    Pages.Free;
+  end;
+
+  { a group is not cut where it fits on a page }
+  Pages := Table(Row, ',''groups'':[''d''],''keepTogether'':true', '{''t'':[{''d'':1,''a'':1},{''d'':1,''a'':1},{''d'':1,''a'':1},{''d'':1,''a'':1},' +
+    '{''d'':1,''a'':1},{''d'':2,''a'':2},{''d'':2,''a'':2},{''d'':2,''a'':2},{''d'':2,''a'':2},{''d'':2,''a'':2}]}');
+  try
+    CheckText('groups together', Lines(Pages), '1 1 1 1 1 1 1 1 1 1 // 2 2 2 2 2 2 2 2 2 2');
+  finally
+    Pages.Free;
+  end;
+  Json := '';
+  for var I := 1 to 12 do
+    Json := Json + (if I = 1 then '' else ',') + '{''d'':1,''a'':1}';
+  Pages := Table(Row, ',''groups'':[''d''],''keepTogether'':true', '{''t'':[' + Json + ']}');
+  try
+    CheckText('a group longer than a page', Pages.Count.ToString, '2');
+  finally
+    Pages.Free;
+  end;
+
+  { random ones: each record once, and the pages' totals are the whole }
+  RandSeed := 20261226;
+  for var Trial := 1 to 60 do
+  begin
+    var Count := if Trial mod 20 = 0 then 0 else Random(60);
+    var Sum := 0;
+    Json := '';
+    { none at all, now and then: the one row is filtered out }
+    for var I := 0 to Count do
+    begin
+      Json := Json + (if I = 0 then '' else ',') + Format('{''d'':%d,''a'':%d}', [I div (1 + Trial mod 7), I]);
+      Sum := Sum + I;
+    end;
+    var More := ',''filter'':''a > 0'',''groups'':[''d'']' + (if Odd(Trial) then ',''keepTogether'':true' else '') + (if Random(3) = 0 then
+      ',''rowsPerPage'':' + (1 + Random(4)).ToString else '') + (if Random(2) = 0 then ',''fillPage'':true' else '');
+    Pages := Table((if Random(2) = 0 then Header else '') + (if Random(2) = 0 then Carried else '') + '{''cells'':[''r[a]'','''']},' +
+      '{''kind'':''groupFooter'',''cells'':[''g'',''[SUM(a)]'']},{''kind'':''pageFooter'',''cells'':[''p'',''[SUM(a)]'']},' +
+      '{''kind'':''footer'',''cells'':[''f'',''[SUM(a)]'']}', More, '{''t'':[' + Json + ']}', 12 + Random(8), Random(30));
+    try
+      var Seen := 0;
+      var GroupSum := 0;
+      var PageSum := 0;
+      var Finals := 0;
+      var Problem := '';
+      for var I := 0 to Pages.Count - 1 do
+      begin
+        var Name := '';
+        for var Mark in SortedCells(Pages[I]) do
+          begin
+            var Text := Mark.Cell[0].Text;
+            if Mark.Bounds.Bottom > Pages[I].Height - 10 + 0.02 then
+              Problem := Format('page %d: under its end %.2f', [I, Mark.Bounds.Bottom]);
+            if Mark.Bounds.Left > 20 then
+            begin
+              if Name = 'g' then
+                Inc(GroupSum, StrToInt(Text));
+              if Name = 'p' then
+                Inc(PageSum, StrToInt(Text));
+              if Name = 'f' then
+                Inc(Finals, StrToInt(Text));
+            end
+            else if Text.StartsWith('r') and (Text <> 'r') then
+            begin
+              Inc(Seen);
+              if Text <> 'r' + Seen.ToString then
+                Problem := 'after ' + (Seen - 1).ToString + ': ' + Text;
+            end;
+            Name := Text;
+          end;
+      end;
+      if Problem = '' then
+        Problem := if (Seen <> Count) or (GroupSum <> Sum) or (PageSum <> Sum) or (Finals <> Sum) or not FramesClosed(Pages) then
+          Format('%d of %d records, %d %d %d of %d', [Seen, Count, GroupSum, PageSum, Finals, Sum]) else '';
+      if Problem <> '' then
+        Check('random table ' + Trial.ToString + More, False, Problem);
+    finally
+      Pages.Free;
+    end;
+  end;
+  Check('random tables', True);
 end;
 
 { rows that are cut: every line once, none under the page's end }
@@ -2553,9 +2771,11 @@ begin
   if not FileExists(Page) then
     Exit;
   var Text := TFile.ReadAllText(Page, TEncoding.UTF8);
-  { a table alone first, a chart, then the whole template: an XML document }
+  { a table alone first, one with subtotals, a chart, then the whole template: an XML document }
   Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
   var Table := Copy(Text, 1, Pos('```', Text) - 1);
+  Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
+  var Grouped := Copy(Text, 1, Pos('```', Text) - 1);
   Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
   var Chart := Copy(Text, 1, Pos('```', Text) - 1);
   Text := Copy(Text, Pos('```xml', Text) + 6, MaxInt);
@@ -2565,6 +2785,14 @@ begin
     '{''sales'':[{''product'':''연필'',''qty'':2,''amount'':1200},{''product'':''연필'',''qty'':1,''amount'':600}]}');
   try
     Check('help: the table', TablePages.ToText.Contains('1,800'), TablePages.ToText);
+  finally
+    TablePages.Free;
+  end;
+  TablePages := Run('{''report'':1,''bands'':[{''type'':''title'',''height'':42,''items'':[' + Grouped + ']}]}',
+    '{''payroll'':[{''dept'':''가'',''name'':''김'',''pay'':1000},{''dept'':''가'',''name'':''이'',''pay'':2000},{''dept'':''나'',''name'':''박'',''pay'':4000}]}');
+  try
+    var Printed := CellTexts(TablePages[0]);
+    Check('help: the subtotals', Printed.Contains('가 소계 3,000') and Printed.EndsWith('쪽 계 7,000 합계 7,000'), Printed);
   finally
     TablePages.Free;
   end;
@@ -2630,6 +2858,7 @@ begin
   Section('crosstab', CheckCrossTab);
   Section('table', CheckTable);
   Section('table texts', CheckTableTexts);
+  Section('table groups', CheckTableGroups);
   Section('table edits', CheckTableEdits);
   Section('chart', CheckChart);
   Section('stamp', CheckStamp);

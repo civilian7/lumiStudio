@@ -26,7 +26,8 @@ type
   TReportMarkKind = (rmFill, rmFrame, rmRoundRect, rmEllipse, rmLine, rmText, rmImage, rmBars, rmCell);
 
   { why it is on this page: a file without pages leaves out what only a page needs again }
-  TReportMarkRole = (mrContent, mrPageHeader, mrPageFooter, mrRepeated, mrBackground);
+  { mrTablePage: a table's row for one page, its subtotal or what was carried over }
+  TReportMarkRole = (mrContent, mrPageHeader, mrPageFooter, mrRepeated, mrBackground, mrTablePage);
 
   { a part of a cell's text with a look of its own }
   TReportCellPart = record

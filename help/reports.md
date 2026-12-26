@@ -120,11 +120,46 @@ end;
 | `mergeBy` | 합칠 때 함께 비교할 식입니다. 이름이 같은 두 거래처를 나누려면 `"mergeBy": "buyer_code"`로 적습니다 |
 | `overflow` | 높이가 늘지 않는 행(`"canGrow": false`)에서 글이 넘칠 때: `cut`은 남는 줄을 버리고, `shrink`는 글자를 60%까지 줄입니다 |
 | `minRows` | 데이터가 모자라면 빈 행으로 채웁니다 |
+| `groups` | 소계를 낼 식의 목록입니다. 넓은 것부터 적습니다. 데이터는 `sort`로 같은 차례가 되게 합니다 |
+| `keepTogether` | 첫째 그룹을 쪽 사이에서 나누지 않습니다. 한 쪽보다 긴 그룹은 나눕니다 |
+| `rowsPerPage` | 한 쪽에 넣을 데이터의 행 수 |
+| `fillPage` | 마지막 쪽을 빈 행으로 채워 합계를 쪽의 끝에 둡니다. `rowsPerPage`가 있으면 그 수까지 채웁니다 |
 | `html` | 셀의 글에서 [HTML 태그](#html-글)를 씁니다. 데이터 값의 태그까지 쓰려면 셀의 `tagsInData`도 `true`로 둡니다 |
 
 디테일 데이터의 표에는 마스터의 필드도 적을 수 있습니다. 품목 표에서 `[buyer]`를 쓰면 그 품목이 딸린 주문의 값이 나옵니다.
 
 글이 잘리면 결과의 `Warnings`에 항목의 이름과 글이 남습니다. `overflow`는 `text`와 `html` 항목에도 있습니다.
+
+### 소계와 쪽 계
+
+그룹의 행과 쪽의 행은 `kind`로 적습니다. 행은 아래 차례로 둡니다.
+
+| `kind` | 나오는 자리 |
+|---|---|
+| `header` | 표의 처음과 다음 쪽의 처음 |
+| `pageHeader` | 둘째 쪽부터 머리글 다음. 이월 |
+| `groupHeader` | 그룹이 시작할 때 |
+| `data` | 데이터의 행마다 |
+| `groupFooter` | 그룹이 끝날 때. 소계 |
+| `pageFooter` | 쪽마다 그 쪽에 나온 행의 끝. 쪽 계 |
+| `footer` | 끝에 한 번. 합계 |
+
+```json
+{"type": "table", "table": "payroll", "columns": [30, 30, 30], "groups": ["dept"], "fillPage": true, "rows": [
+  {"kind": "header", "cells": ["부서", "성명", "지급액"]},
+  {"kind": "pageHeader", "cells": [{"text": "앞 쪽까지", "columnSpan": 2}, "{{SUM(pay, running)|#,##0}}"]},
+  {"cells": [{"text": "{{dept}}", "mergeSame": true}, "{{name}}", "{{pay|#,##0}}"]},
+  {"kind": "groupFooter", "cells": [{"text": "{{dept}} 소계", "columnSpan": 2}, "{{SUM(pay)|#,##0}}"]},
+  {"kind": "pageFooter", "cells": [{"text": "쪽 계", "columnSpan": 2}, "{{SUM(pay)|#,##0}}"]},
+  {"kind": "footer", "cells": [{"text": "합계", "columnSpan": 2}, "{{SUM(pay)|#,##0}}"]}
+]}
+```
+
+- `SUM(pay)`는 행의 종류에 따라 그 그룹, 그 쪽, 전체를 더합니다. `SUM(pay, running)`은 처음부터 그 자리까지입니다. `pageHeader`에서는 앞 쪽까지의 누계가 됩니다.
+- 그룹이 둘 이상이면 그룹의 행에 `group`을 적습니다. `1`이 `groups`의 첫째입니다.
+- `pageHeader`와 `pageFooter`는 적은 높이 그대로 나옵니다. 긴 글은 `overflow`로 맞춥니다.
+- `fillPage`인 표는 쪽을 끝까지 쓰므로 그 뒤의 밴드는 다음 쪽에 나옵니다.
+- 한 시트로 저장한 Excel 파일에는 `pageHeader`와 `pageFooter`가 없습니다.
 
 쪽을 넘는 표는 행 사이에서 나뉩니다. 병합한 셀이 나뉘면 글을 양쪽에 모두 씁니다.
 

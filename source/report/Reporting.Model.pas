@@ -701,7 +701,8 @@ type
     property OnCellPrint: string read FOnCellPrint write FOnCellPrint;
   end;
 
-  TReportRowKind = (rkHeader, rkData, rkFooter);
+  { in the order they stand in a table }
+  TReportRowKind = (rkHeader, rkPageHeader, rkGroupHeader, rkData, rkGroupFooter, rkPageFooter, rkFooter);
 
   { A table's cell. It stands in the first free column of its row, as in HTML: what a merged cell covers is left out }
   TReportTableCell = class(TReportStyle)
@@ -767,6 +768,7 @@ type
   TReportTableRow = class(TReportStyle)
   private
     FKind: TReportRowKind;
+    FGroup: Integer;
     FHeight: Double;
     FCanGrow: Boolean;
     FVisibleIf: string;
@@ -780,8 +782,12 @@ type
     function AddCell(const AText: string = ''): TReportTableCell;
     property Cells: TObjectList<TReportTableCell> read FCells;
   published
-    { header: again on each page the table goes on to; data: for each row of the table's data; footer: once }
+    { header: again on each page the table goes on to; data: for each row of the table's data; footer: once.
+      groupHeader, groupFooter: where a value of Groups changes. pageFooter: under the rows of each page; pageHeader:
+      from the second page on, under the header - its totals are of the pages before. The page's do not grow }
     property Kind: TReportRowKind read FKind write FKind default rkData;
+    { of a group's row: which of the table's Groups, from 1 }
+    property Group: Integer read FGroup write FGroup default 1;
     property Height: Double read FHeight write FHeight;
     property CanGrow: Boolean read FCanGrow write FCanGrow default True;
     property VisibleIf: string read FVisibleIf write FVisibleIf;
@@ -802,9 +808,14 @@ type
     FSort: string;
     FAlternateFill: string;
     FMinRows: Integer;
+    FGroups: TStrings;
+    FKeepTogether: Boolean;
+    FFillPage: Boolean;
+    FRowsPerPage: Integer;
     FColumns: TList<Double>;
     FRows: TObjectList<TReportTableRow>;
     procedure Rebuild(const APlaces: TArray<TReportCellPlace>);
+    procedure SetGroups(AValue: TStrings);
   public
     constructor Create; override;
     destructor Destroy; override;
@@ -851,6 +862,15 @@ type
     property AlternateFill: string read FAlternateFill write FAlternateFill;
     { empty rows up to this many }
     property MinRows: Integer read FMinRows write FMinRows default 0;
+    { expressions, the widest first: where one changes its groupFooter and groupHeader rows are printed. The rows are
+      to be sorted by them }
+    property Groups: TStrings read FGroups write SetGroups;
+    { a page ends between groups of the first of them, unless one is longer than a page }
+    property KeepTogether: Boolean read FKeepTogether write FKeepTogether default False;
+    { empty rows on the last page, so that the table ends where the page does, or has RowsPerPage of them }
+    property FillPage: Boolean read FFillPage write FFillPage default False;
+    { 0: as many as there is room for }
+    property RowsPerPage: Integer read FRowsPerPage write FRowsPerPage default 0;
   end;
 
   TReportBand = class(TReportElement)
@@ -1227,7 +1247,8 @@ resourcestring
   SReportMargins = '여백이 용지보다 큽니다';
   SReportTableEmpty = '표에 columns 와 rows 가 있어야 합니다';
   SReportTableCells = '열보다 셀이 많습니다';
-  SReportTableRows = '행은 header, data, footer 차례로 둡니다';
+  SReportTableRows = '행은 header, pageHeader, groupHeader, data, groupFooter, pageFooter, footer 차례로 둡니다';
+  SReportTableGroup = '표의 groups 에 %d 번째 그룹이 없습니다';
   SReportFormNoSource = 'form 에 source 가 없습니다';
   SReportFormNotRead = '템플릿을 읽지 못했습니다: %s (%s)';
   SReportFormNoBand = '템플릿 %s 에 없는 밴드입니다: %s';
@@ -2234,6 +2255,7 @@ begin
   inherited;
   FCells := TObjectList<TReportTableCell>.Create;
   FKind := rkData;
+  FGroup := 1;
   FHeight := 7;
   FCanGrow := True;
 end;
@@ -2293,6 +2315,7 @@ end;
 constructor TReportTableItem.Create;
 begin
   inherited;
+  FGroups := TStringList.Create;
   FColumns := TList<Double>.Create;
   FRows := TObjectList<TReportTableRow>.Create;
   FFrame := [rsLeft, rsTop, rsRight, rsBottom];
@@ -2302,6 +2325,7 @@ end;
 
 destructor TReportTableItem.Destroy;
 begin
+  FGroups.Free;
   FRows.Free;
   FColumns.Free;
   inherited;
@@ -2625,6 +2649,11 @@ begin
       Result.Text := Place.Cell.Text;
   end;
   Rebuild(Kept);
+end;
+
+procedure TReportTableItem.SetGroups(AValue: TStrings);
+begin
+  FGroups.Assign(AValue);
 end;
 
 procedure TReportTableItem.SplitCell(ACell: TReportTableCell);
@@ -3845,6 +3874,8 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
     if (ATable.Table <> '') and (AData <> nil) and (AData.FindTable(ATable.Table) = nil) then
       AIssues.Report(APlaceOf + '.table', SRes(@SReportUnknownTable, [ATable.Table]));
     CheckExpression(ATable.Filter, APlaceOf + '.filter');
+    for var I := 0 to ATable.Groups.Count - 1 do
+      CheckExpression(ATable.Groups[I], SysUtils.Format('%s.groups[%d]', [APlaceOf, I]));
     CheckLink(ATable.Link, ATable.Table, APlaceOf);
     CheckColor(ATable.AlternateFill, APlaceOf + '.alternateFill');
 
@@ -3854,6 +3885,8 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
       var RowPlace := SysUtils.Format('%s.rows[%d]', [APlaceOf, I]);
       if (I > 0) and (Row.Kind < ATable.Rows[I - 1].Kind) then
         AIssues.Report(RowPlace + '.kind', SRes(@SReportTableRows));
+      if (Row.Kind in [rkGroupHeader, rkGroupFooter]) and ((Row.Group < 1) or (Row.Group > ATable.Groups.Count)) then
+        AIssues.Report(RowPlace + '.group', SRes(@SReportTableGroup, [Row.Group]));
       CheckColors(Row, RowPlace);
       CheckExpression(Row.VisibleIf, RowPlace + '.visibleIf');
       for var J := 0 to Row.Cells.Count - 1 do
@@ -4381,7 +4414,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingModelResStrings: array[0..44] of TResStringItem;
+  ReportingModelResStrings: array[0..45] of TResStringItem;
 
 initialization
   ReportingModelResStrings[0].Res := @SReportUnknownProperty; ReportingModelResStrings[0].Name := 'SReportUnknownProperty';
@@ -4429,6 +4462,7 @@ initialization
   ReportingModelResStrings[42].Res := @SReportMasterCircle; ReportingModelResStrings[42].Name := 'SReportMasterCircle';
   ReportingModelResStrings[43].Res := @SReportMasterNoLink; ReportingModelResStrings[43].Name := 'SReportMasterNoLink';
   ReportingModelResStrings[44].Res := @SReportLinkColumn; ReportingModelResStrings[44].Name := 'SReportLinkColumn';
+  ReportingModelResStrings[45].Res := @SReportTableGroup; ReportingModelResStrings[45].Name := 'SReportTableGroup';
   RegisterLangStrings('Reporting.Model', ReportingModelResStrings);
 
 finalization

@@ -340,12 +340,14 @@ begin
     var First := I = FFirst;
     var Last := I = FLast;
     { the page's header at the top, its footer at the end }
-    var LeaveOut: array[0..4] of Boolean;
+    var LeaveOut: array[0..5] of Boolean;
     LeaveOut[Ord(mrContent)] := False;
     LeaveOut[Ord(mrPageHeader)] := HeaderShown;
     LeaveOut[Ord(mrPageFooter)] := not Last;
     LeaveOut[Ord(mrRepeated)] := not First;
     LeaveOut[Ord(mrBackground)] := True;
+    { the pages are not seen on one sheet }
+    LeaveOut[Ord(mrTablePage)] := not (First and Last);
 
     { this page's rows go on where the last one's ended }
     var Top := MaxDouble;
@@ -369,7 +371,8 @@ begin
     if Last and (FooterTop < MaxDouble) then
     begin
       { without the empty rest of the page before it }
-      Gather(FPages[I], Sheet, Place - Top, [False, LeaveOut[Ord(mrPageHeader)], True, not First, True]);
+      Gather(FPages[I], Sheet, Place - Top, [False, LeaveOut[Ord(mrPageHeader)], True, not First, True,
+        LeaveOut[Ord(mrTablePage)]]);
       if Bottom > 0 then
         Place := Place + Bottom - Top + 2;
       Gather(FPages[I], Sheet, Place - FooterTop, [True, True, False, True, True]);

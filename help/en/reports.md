@@ -120,11 +120,46 @@ A `table` item is made of columns and rows. `columns` has the widths, `rows` the
 | `mergeBy` | An expression compared as well. `"mergeBy": "buyer_code"` keeps two buyers of one name apart |
 | `overflow` | A text too long for a row that does not grow (`"canGrow": false`): `cut` leaves its last lines out, `shrink` makes the letters smaller, down to 60% |
 | `minRows` | Fills up with empty rows when there is less data |
+| `groups` | Expressions to subtotal by, the widest first. Bring the data into the same order with `sort` |
+| `keepTogether` | Pages do not end within one of the first groups. A group longer than a page is split |
+| `rowsPerPage` | How many rows of the data go on a page |
+| `fillPage` | Empty rows on the last page, so that the total stands at its end. With `rowsPerPage`, up to that many |
 | `html` | The cell's text has HTML tags, as in an `html` item. The cell's `tagsInData` takes the tags of values too |
 
 A table of detail data can have its master's fields too: `[buyer]` in a table of items is that of the order the item is under.
 
 A text that is cut is in the result's `Warnings`, with the name of its item. `text` and `html` items have `overflow` as well.
+
+### Subtotals and page totals
+
+A group's and a page's rows are told by `kind`. Rows go in this order.
+
+| `kind` | Where it is printed |
+|---|---|
+| `header` | At the start of the table and of each next page |
+| `pageHeader` | From the second page on, under the header: what is carried over |
+| `groupHeader` | Where a group begins |
+| `data` | For each row of the data |
+| `groupFooter` | Where a group ends: a subtotal |
+| `pageFooter` | On each page, under the rows that are on it: the page's total |
+| `footer` | Once at the end: the total |
+
+```json
+{"type": "table", "table": "payroll", "columns": [30, 30, 30], "groups": ["dept"], "fillPage": true, "rows": [
+  {"kind": "header", "cells": ["Department", "Name", "Pay"]},
+  {"kind": "pageHeader", "cells": [{"text": "Carried over", "columnSpan": 2}, "{{SUM(pay, running)|#,##0}}"]},
+  {"cells": [{"text": "{{dept}}", "mergeSame": true}, "{{name}}", "{{pay|#,##0}}"]},
+  {"kind": "groupFooter", "cells": [{"text": "{{dept}} total", "columnSpan": 2}, "{{SUM(pay)|#,##0}}"]},
+  {"kind": "pageFooter", "cells": [{"text": "Page total", "columnSpan": 2}, "{{SUM(pay)|#,##0}}"]},
+  {"kind": "footer", "cells": [{"text": "Total", "columnSpan": 2}, "{{SUM(pay)|#,##0}}"]}
+]}
+```
+
+- `SUM(pay)` is of the group, of the page or of all, as its row is. `SUM(pay, running)` is from the start up to there; in a `pageHeader`, of the pages before.
+- With more than one group, a group's row says which with `group`. `1` is the first of `groups`.
+- `pageHeader` and `pageFooter` rows keep the height they were given. Fit long texts with `overflow`.
+- A table with `fillPage` takes the page to its end: the band after it is on the next page.
+- An Excel file saved as one sheet has no `pageHeader` and `pageFooter` rows.
 
 A table that does not fit is split between its rows. A merged cell that is split shows its text on both parts.
 

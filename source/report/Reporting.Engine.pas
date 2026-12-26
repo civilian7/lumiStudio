@@ -199,11 +199,26 @@ type
   end;
 
   { rows of a table: a page cuts them between two rows, and their header comes again }
+  TBandImage = class;
+
+  TTableRun = class;
+
   TBandSection = record
-    Top, HeaderHeight, Bottom: Double;
+    { of the HeaderHeight, PageRows are those of a page's own header }
+    Top, HeaderHeight, PageRows, Bottom: Double;
     Header: TArray<TBandMark>;
     { the rows' ends }
     Breaks: TArray<Double>;
+    { of the groups that are kept together }
+    GroupEnds: TArray<Double>;
+    { nil: the rest says nothing }
+    Run: TTableRun;
+    { the record its first break ends }
+    FirstRecord: Integer;
+    Left: Double;
+    { where the page's footer goes, -1: it has it; where empty rows go }
+    Slot, FillAt: Double;
+    HiddenOn: TReportOutputs;
   end;
 
   TFormFrame = record
@@ -245,6 +260,26 @@ type
     HeaderShown: Boolean;
     { the rows of this page, and the last one on paper }
     PageFirst, PageLast, LastPrinted: Integer;
+  end;
+
+  { A table that has rows for each page, or a number of them on one: which of its rows are on a page is known when the
+    page is cut, and then it writes these }
+  TTableRun = class
+  public
+    Context: TRowContext;
+    { those it stood in, and its own }
+    Contexts: TArray<TRowContext>;
+    PageBand: TReportBand;
+    { with the empty ones }
+    Records: Integer;
+    HeaderHeight, FooterHeight, RecordHeight: Double;
+    RowsPerPage: Integer;
+    FillPage: Boolean;
+    { the rows of a kind, each record AStretch higher }
+    Write: TFunc<TReportRowKind, Double, TBandImage>;
+    { what Write holds holds it too }
+    Release: TProc;
+    destructor Destroy; override;
   end;
 
   TTotalState = record
@@ -332,6 +367,7 @@ type
     FTableBands: TObjectDictionary<TReportTableItem, TReportBand>;
     { the warnings of texts that were cut, of each item }
     FCuts: TDictionary<TReportItem, Integer>;
+    FTableRuns: TObjectList<TTableRun>;
     { drawn already, by what they show: a second run for TotalPages, a header repeated }
     FCharts: TDictionary<string, TBytes>;
     { the forms being drawn, the innermost last: where their styles and files are, the names they were given }
@@ -435,6 +471,14 @@ type
     procedure FlushColumns;
     function AtTop: Boolean;
     procedure Emit(AImage: TBandImage; ALeft, ATop: Double);
+    { a table's rows for a page that has its records AFirst..ALast; put into AInto at ATop }
+    procedure AddTableRows(AInto: TBandImage; const ASection: TBandSection; AKind: TReportRowKind; AFirst, ALast: Integer;
+      ATop: Double; AStretch: Double = 0);
+    { the page's footer of the tables that end on AImage }
+    procedure FinishTables(AImage: TBandImage);
+    { empty rows for the tables that fill their last page }
+    procedure FillTables(AImage: TBandImage; ARoom: Double);
+    function NeedsCut(AImage: TBandImage; ARoom: Double): Boolean;
     function Cut(AImage: TBandImage; ARoom: Double): TBandImage;
     function NewScript(ADocument: TReportDocument): TReportScript;
     procedure OpenScript;
@@ -909,6 +953,7 @@ begin
   FRepeated := TDictionary<TReportItem, string>.Create;
   FTableBands := TObjectDictionary<TReportTableItem, TReportBand>.Create([doOwnsValues]);
   FCuts := TDictionary<TReportItem, Integer>.Create;
+  FTableRuns := TObjectList<TTableRun>.Create;
   FCharts := TDictionary<string, TBytes>.Create;
   FFormScripts := TObjectDictionary<TReportDocument, TReportScript>.Create([doOwnsValues]);
   FAnswers := TDictionary<string, TEventAnswer>.Create;
@@ -925,6 +970,7 @@ begin
   FFormScripts.Free;
   FScript.Free;
   FCharts.Free;
+  FTableRuns.Free;
   FTableBands.Free;
   FCuts.Free;
   FRepeated.Free;
@@ -2482,6 +2528,8 @@ begin
   for var I := AFirstSection to High(AImage.Sections) do
     for var J := 0 to High(AImage.Sections[I].Header) do
       AImage.Sections[I].Header[J].Mark.HiddenOn := AImage.Sections[I].Header[J].Mark.HiddenOn + AOutputs;
+  for var I := AFirstSection to High(AImage.Sections) do
+    AImage.Sections[I].HiddenOn := AImage.Sections[I].HiddenOn + AOutputs;
 end;
 
 { where the last line of a text ends, and its middle; False: turned or without a line }
@@ -2969,7 +3017,7 @@ begin
           end;
         end;
 
-        var Section: TBandSection;
+        var Section := Default(TBandSection);
         Section.Top := BlockTop;
         Section.HeaderHeight := Levels * AItem.RowHeight;
         Section.Header := Header.Marks.ToArray;
@@ -3069,10 +3117,11 @@ begin
   var FirstData := 0;
   while (FirstData < AItem.Rows.Count) and (AItem.Rows[FirstData].Kind = rkHeader) do
     Inc(FirstData);
-  var FirstFooter := FirstData;
-  while (FirstFooter < AItem.Rows.Count) and (AItem.Rows[FirstFooter].Kind = rkData) do
-    Inc(FirstFooter);
+  var HeaderEnd := FirstData;
 
+  { a page's own rows have the room that was left for them; empty ones may be higher }
+  var IsFixed := False;
+  var Stretch: Double := 0;
   { the rows AFirst..ALast once; Running is the captured state of the data rows }
   var Image := Result;
   var Bottom: Double := 0;
@@ -3087,6 +3136,11 @@ begin
       for var I := AFirst to ALast do
         if IsTrue(AItem.Rows[I].VisibleIf) then
           Heights[I - AFirst] := Down[I + 1] - Down[I];
+      Heights[High(Heights)] := Heights[High(Heights)] + Stretch;
+      { a group's row ends the cells that went on over it }
+      if AItem.Rows[AFirst].Kind <> rkData then
+        for var I := 0 to High(Running) do
+          Running[I].Mark := -1;
 
       var Looks: TArray<TTextLook>;
       var Layouts: TArray<TReportTextLayout>;
@@ -3158,7 +3212,7 @@ begin
       end;
 
       { the rows grow for the cells of one row first, then the last row of a merged one }
-      if not FDesigning then
+      if not FDesigning and not IsFixed then
         for var Merged := False to True do
           for var I := 0 to High(Places) do
           begin
@@ -3193,7 +3247,7 @@ begin
           Continue;
         var Cell := Place.Cell;
         var CellTop := Tops[Place.Row - AFirst];
-        var CellBottom := Tops[Place.Row - AFirst + Place.RowSpan];
+        var CellBottom := Tops[Min(Place.Row - AFirst + Place.RowSpan, High(Tops))];
 
         { the script left it out: a hole, and the end of what went on above it }
         if Hidden[I] then
@@ -3248,12 +3302,35 @@ begin
       Bottom := Tops[High(Tops)];
     end;
 
-  var Section: TBandSection;
-  Section.Top := 0;
-  Section.HeaderHeight := 0;
-  Section.Header := nil;
-  Section.Breaks := nil;
+  { of a group's: those of one of them }
+  var WriteKind: TProc<TReportRowKind, Integer> :=
+    procedure(AKind: TReportRowKind; AGroup: Integer)
+    begin
+      var First := -1;
+      var Last := -1;
+      for var I := 0 to AItem.Rows.Count - 1 do
+        if (AItem.Rows[I].Kind = AKind) and ((AGroup = 0) or (AItem.Rows[I].Group = AGroup)) then
+        begin
+          if First < 0 then
+            First := I;
+          Last := I;
+        end;
+      if First >= 0 then
+        WriteRows(First, Last, 0);
+    end;
+  var HeightOfKind :=
+    function(AKind: TReportRowKind): Double
+    begin
+      Result := 0;
+      for var I := 0 to AItem.Rows.Count - 1 do
+        if AItem.Rows[I].Kind = AKind then
+          Result := Result + Down[I + 1] - Down[I];
+    end;
+
+  var Section := Default(TBandSection);
+  var Run: TTableRun := nil;
   var Ends := TList<Double>.Create;
+  var GroupEnds := TList<Double>.Create;
   var Before := FContexts;
   var PrintingBefore := FPrinting;
   var Context: TRowContext := nil;
@@ -3293,49 +3370,152 @@ begin
         Band.Kind := rbData;
         Band.Table := AItem.Table;
         FTableBands.Add(AItem, Band);
+        { its groups and its pages, for the totals of their rows }
+        for var I := 0 to AItem.Groups.Count - 1 do
+        begin
+          var GroupHeader := Band.AddBand(rbGroupHeader);
+          GroupHeader.Name := 'group' + IntToStr(I + 1);
+          GroupHeader.Expression := AItem.Groups[I];
+          Band.AddBand(rbGroupFooter).Group := GroupHeader.Name;
+        end;
+        Band.AddBand(rbPageFooter);
       end;
       Context := NewContext(Band, TableOf(AItem.Table, AItem));
       if (Before = nil) or not Before[High(Before)].Blank then
         SelectRows(Context, AItem.Link, AItem.Filter, AItem.Sort);
       Push(Context);
+      FindGroups(Context);
       { totals are the table's rows', wherever it stands }
       FPrinting := Band;
 
-      if FirstData > 0 then
+      if HeaderEnd > 0 then
       begin
-        WriteRows(0, FirstData - 1, 0);
+        WriteRows(0, HeaderEnd - 1, 0);
         Section.HeaderHeight := Bottom;
         Section.Header := Image.Marks.ToArray;
       end;
+      while (FirstData < AItem.Rows.Count) and (AItem.Rows[FirstData].Kind < rkData) do
+        Inc(FirstData);
+      var LastData := FirstData - 1;
+      while (LastData + 1 < AItem.Rows.Count) and (AItem.Rows[LastData + 1].Kind = rkData) do
+        Inc(LastData);
+      var FooterHeight := HeightOfKind(rkPageFooter);
       var RowTotal := Max(Length(Context.Rows), AItem.MinRows);
-      if FirstFooter > FirstData then
-        for var I := 0 to RowTotal - 1 do
-        begin
-          Context.Current := I;
-          Context.Blank := I >= Length(Context.Rows);
-          WriteRows(FirstData, FirstFooter - 1, I);
+      if HeightOfKind(rkData) = 0 then
+        RowTotal := 0;
+      for var I := 0 to RowTotal - 1 do
+      begin
+        Context.Current := I;
+        Context.Blank := I >= Length(Context.Rows);
+        if not Context.Blank then
+          for var J := 0 to High(Context.Groups) do
+          begin
+            if (I > 0) and (I <= Context.Groups[J].Last) then
+              Continue;
+            Context.OpenGroups := J;
+            Context.Groups[J].First := I;
+            Context.Groups[J].Last := GroupEnd(Context, J, I, if J = 0 then High(Context.Rows) else
+              Context.Groups[J - 1].Last);
+            FPrinting := Context.Groups[J].Header;
+            WriteKind(rkGroupHeader, J + 1);
+            Context.OpenGroups := J + 1;
+          end;
+        FPrinting := Band;
+        WriteRows(FirstData, LastData, I);
+        if not Context.Blank then
+          for var J := High(Context.Groups) downto 0 do
+            if Context.Groups[J].Last = I then
+            begin
+              Context.OpenGroups := J + 1;
+              FPrinting := Context.Groups[J].Footer;
+              WriteKind(rkGroupFooter, J + 1);
+              if J = 0 then
+                GroupEnds.Add(Bottom);
+            end;
+        FPrinting := Band;
+        Context.OpenGroups := Length(Context.Groups);
+        if I < RowTotal - 1 then
           Ends.Add(Bottom);
-        end;
+      end;
+      Context.OpenGroups := 0;
       Context.Blank := (Before <> nil) and Before[High(Before)].Blank;
       Context.Current := Max(High(Context.Rows), 0);
-      if FirstFooter < AItem.Rows.Count then
+
+      { what a page asks for later }
+      Section.FillAt := Bottom;
+      Section.Slot := if FooterHeight > 0 then Bottom else -1;
+      Bottom := Bottom + FooterHeight;
+      { the last record goes with it }
+      if RowTotal > 0 then
+        Ends.Add(Bottom);
+      if AItem.KeepTogether and (GroupEnds.Count > 0) then
       begin
-        WriteRows(FirstFooter, AItem.Rows.Count - 1, 0);
+        GroupEnds[GroupEnds.Count - 1] := Max(GroupEnds.Last, if RowTotal > Length(Context.Rows) then 0 else Bottom);
+        Section.GroupEnds := GroupEnds.ToArray;
+      end;
+      if (FooterHeight > 0) or (HeightOfKind(rkPageHeader) > 0) or AItem.FillPage or (AItem.RowsPerPage > 0) then
+      begin
+        Run := TTableRun.Create;
+        FTableRuns.Add(Run);
+        Run.Context := Context;
+        Run.Contexts := Copy(FContexts);
+        Run.PageBand := Band.Bands.Last;
+        Run.Records := RowTotal;
+        Run.HeaderHeight := HeightOfKind(rkPageHeader);
+        Run.FooterHeight := FooterHeight;
+        Run.RecordHeight := HeightOfKind(rkData);
+        Run.RowsPerPage := AItem.RowsPerPage;
+        Run.FillPage := AItem.FillPage;
+        Section.Run := Run;
+      end;
+      if HeightOfKind(rkFooter) > 0 then
+      begin
+        WriteKind(rkFooter, 0);
         Ends.Add(Bottom);
       end;
     end;
     Section.Breaks := Ends.ToArray;
+    Section.Bottom := Bottom;
+    Result.Height := Bottom;
+    Result.Sections := [Section];
   finally
-    WriteRows := nil;
     FPrinting := PrintingBefore;
     FContexts := Before;
-    Context.Free;
+    GroupEnds.Free;
     Ends.Free;
+    if Run = nil then
+    begin
+      WriteRows := nil;
+      WriteKind := nil;
+      Context.Free;
+    end;
   end;
+  if Run = nil then
+    Exit;
 
-  Section.Bottom := Bottom;
-  Result.Height := Bottom;
-  Result.Sections := [Section];
+  Run.Write :=
+    function(AKind: TReportRowKind; AStretch: Double): TBandImage
+    begin
+      var Rows := TBandImage.Create;
+      Image := Rows;
+      Bottom := 0;
+      IsFixed := AKind <> rkData;
+      Stretch := AStretch;
+      try
+        WriteKind(AKind, 0);
+        Rows.Height := Bottom;
+      except
+        Rows.Free;
+        raise;
+      end;
+      Result := Rows;
+    end;
+  Run.Release :=
+    procedure
+    begin
+      WriteRows := nil;
+      WriteKind := nil;
+    end;
 end;
 {$ENDREGION}
 
@@ -3879,6 +4059,13 @@ begin
           Moved.Breaks := Copy(Moved.Breaks);
           for var K := 0 to High(Moved.Breaks) do
             Moved.Breaks[K] := Moved.Breaks[K] + Bounds.Top;
+          Moved.GroupEnds := Copy(Moved.GroupEnds);
+          for var K := 0 to High(Moved.GroupEnds) do
+            Moved.GroupEnds[K] := Moved.GroupEnds[K] + Bounds.Top;
+          Moved.Left := Moved.Left + Bounds.Left;
+          if Moved.Slot >= 0 then
+            Moved.Slot := Moved.Slot + Bounds.Top;
+          Moved.FillAt := Moved.FillAt + Bounds.Top;
           { kept with the header's top at 0: where it goes on the next page }
           Moved.Header := MovedMarks(Section.Header, Bounds.Left, -Section.Top);
           Result.Sections := Result.Sections + [Moved];
@@ -3928,6 +4115,7 @@ end;
 
 procedure TReportEngine.Emit(AImage: TBandImage; ALeft, ATop: Double);
 begin
+  FinishTables(AImage);
   var Placed := TBandImage.Create;
   try
     MoveMarks(AImage, Placed, ALeft, ATop);
@@ -4320,6 +4508,139 @@ begin
   ALower.Mark.Cell[0].Value := Null;
 end;
 
+destructor TTableRun.Destroy;
+begin
+  Write := nil;
+  if Assigned(Release) then
+    Release();
+  Context.Free;
+  inherited;
+end;
+
+{ further down in the same image }
+procedure LowerMark(var AMark: TBandMark; ABy: Double);
+begin
+  AMark.Top := AMark.Top + ABy;
+  AMark.Bottom := AMark.Bottom + ABy;
+  AMark.Mark.Bounds.Top := AMark.Mark.Bounds.Top + ABy;
+  AMark.Mark.PivotY := AMark.Mark.PivotY + ABy;
+  AMark.Mark.Clip.Top := AMark.Mark.Clip.Top + ABy;
+  if AMark.Mark.Bars <> nil then
+  begin
+    AMark.Mark.Bars := Copy(AMark.Mark.Bars);
+    for var I := 0 to High(AMark.Mark.Bars) do
+      AMark.Mark.Bars[I].Top := AMark.Mark.Bars[I].Top + ABy;
+  end;
+end;
+
+procedure TReportEngine.AddTableRows(AInto: TBandImage; const ASection: TBandSection; AKind: TReportRowKind; AFirst,
+  ALast: Integer; ATop, AStretch: Double);
+begin
+  var Context := ASection.Run.Context;
+  var Before := FContexts;
+  var PrintingBefore := FPrinting;
+  var CurrentBefore := Context.Current;
+  var BlankBefore := Context.Blank;
+  var Rows: TBandImage := nil;
+  try
+    { the empty rows of a form are no rows of the page }
+    var Last := Min(ALast, High(Context.Rows));
+    FContexts := ASection.Run.Contexts;
+    Context.PageFirst := if AFirst > Last then -1 else AFirst;
+    Context.PageLast := Last;
+    Context.LastPrinted := Last;
+    Context.Current := Max(Last, 0);
+    Context.Blank := Context.Blank or (AKind = rkData);
+    FPrinting := if AKind = rkData then Context.Band else ASection.Run.PageBand;
+
+    Rows := ASection.Run.Write(AKind, AStretch);
+    for var I := 0 to Rows.Marks.Count - 1 do
+    begin
+      var Placed := Rows.Marks[I];
+      if AKind <> rkData then
+        Placed.Mark.Role := mrTablePage;
+      Placed.Mark.HiddenOn := Placed.Mark.HiddenOn + ASection.HiddenOn;
+      Rows.Marks[I] := Placed;
+    end;
+    MoveMarks(Rows, AInto, ASection.Left, ATop);
+  finally
+    Rows.Free;
+    Context.Current := CurrentBefore;
+    Context.Blank := BlankBefore;
+    FPrinting := PrintingBefore;
+    FContexts := Before;
+  end;
+end;
+
+procedure TReportEngine.FinishTables(AImage: TBandImage);
+begin
+  for var I := 0 to High(AImage.Sections) do
+  begin
+    var Section := AImage.Sections[I];
+    if (Section.Run = nil) or (Section.Slot < 0) then
+      Continue;
+    AddTableRows(AImage, Section, rkPageFooter, Section.FirstRecord, Section.Run.Records - 1, Section.Slot);
+    AImage.Sections[I].Slot := -1;
+  end;
+end;
+
+procedure TReportEngine.FillTables(AImage: TBandImage; ARoom: Double);
+begin
+  for var I := 0 to High(AImage.Sections) do
+  begin
+    var Section := AImage.Sections[I];
+    if (Section.Run = nil) or not Section.Run.FillPage or (Section.Run.RecordHeight < 1) then
+      Continue;
+
+    var Space := ARoom - AImage.Height;
+    var Count := Trunc(Space / Section.Run.RecordHeight + 0.001);
+    var Stretch: Double := 0;
+    if Section.Run.RowsPerPage > 0 then
+      Count := Min(Count, Section.Run.RowsPerPage - (Section.Run.Records - Section.FirstRecord))
+    else if Count > 0 then
+      Stretch := Max(Space / Count - Section.Run.RecordHeight, 0);
+    if Count <= 0 then
+      Continue;
+
+    var RowHeight := Section.Run.RecordHeight + Stretch;
+    Space := Count * RowHeight;
+    for var J := 0 to AImage.Marks.Count - 1 do
+      if AImage.Marks[J].Top >= Section.FillAt - Tolerance then
+      begin
+        var Placed := AImage.Marks[J];
+        LowerMark(Placed, Space);
+        AImage.Marks[J] := Placed;
+      end;
+    for var J := 0 to Count - 1 do
+      AddTableRows(AImage, Section, rkData, 0, -1, Section.FillAt + J * RowHeight, Stretch);
+    AImage.Height := AImage.Height + Space;
+    for var J := 0 to High(AImage.Sections) do
+      if AImage.Sections[J].Slot >= Section.FillAt - Tolerance then
+        AImage.Sections[J].Slot := AImage.Sections[J].Slot + Space;
+    { one takes all there is }
+    Break;
+  end;
+end;
+
+{ where the records of this page have to end; Infinity: anywhere }
+function RecordLimit(const ASection: TBandSection): Double;
+begin
+  Result := Infinity;
+  if (ASection.Run <> nil) and (ASection.Run.RowsPerPage > 0) and
+    (ASection.Run.Records - ASection.FirstRecord > ASection.Run.RowsPerPage) then
+    Result := ASection.Breaks[ASection.Run.RowsPerPage - 1];
+end;
+
+function TReportEngine.NeedsCut(AImage: TBandImage; ARoom: Double): Boolean;
+begin
+  if AImage.Height > ARoom + Tolerance then
+    Exit(True);
+  for var Section in AImage.Sections do
+    if RecordLimit(Section) < Infinity then
+      Exit(True);
+  Result := False;
+end;
+
 { AImage keeps what is above the cut; the rest is given back, from 0 }
 function TReportEngine.Cut(AImage: TBandImage; ARoom: Double): TBandImage;
 type
@@ -4328,6 +4649,18 @@ begin
   { A table of many pages is cut once a page, and each cut looked at - and copied - every mark that was left:
     16,000 rows took nine seconds, four times as long for twice the rows. Only the marks that can reach the cut
     are looked at now, and those under it stay in their list. Above[I]: no mark from I on starts higher. }
+  { a page's footer under the last of its rows }
+  var Room := ARoom;
+  for var Section in AImage.Sections do
+    if Section.Run <> nil then
+    begin
+      if (Section.Slot + Section.Run.FooterHeight > ARoom + Tolerance) and (Section.Slot >= 0) and
+        (Section.Top + Section.HeaderHeight < ARoom - Section.Run.FooterHeight) then
+        Room := Min(Room, ARoom - Section.Run.FooterHeight);
+      Room := Min(Room, RecordLimit(Section));
+    end;
+  ARoom := Room;
+
   var Count := AImage.Marks.Count;
   var Items := AImage.Marks.List;
   var Above: TArray<Double>;
@@ -4378,6 +4711,18 @@ begin
             RowEnd := Candidate
           else if Candidate > Place + Tolerance then
             Break;
+        { between two groups, if one of them has room }
+        if Section.GroupEnds <> nil then
+        begin
+          var GroupEnd := -1.0;
+          for var Candidate in Section.GroupEnds do
+            if (Candidate <= Place + Tolerance) and (Candidate > Section.Top + Section.HeaderHeight + Tolerance) then
+              GroupEnd := Candidate;
+          if GroupEnd >= 0 then
+            RowEnd := GroupEnd
+          else if ((Section.Top > 1) or not AtTop) and (Section.GroupEnds[0] - Section.Top <= FBottom - FTop) then
+            RowEnd := Section.Top;
+        end;
         { it can stand whole on the next page }
         if (RowEnd < 0) and (Section.Top > 1) then
           RowEnd := Section.Top;
@@ -4426,6 +4771,9 @@ begin
       Continue;
     var Rest := Section;
     Rest.Breaks := nil;
+    Rest.HeaderHeight := Section.HeaderHeight - Section.PageRows;
+    Rest.PageRows := 0;
+    var RecordsAbove := 0;
     { a header that would leave its rows no room is not repeated }
     if Rest.HeaderHeight > (FBottom - FTop) / 2 then
     begin
@@ -4434,7 +4782,21 @@ begin
     end;
     if Section.Top + Section.HeaderHeight <= Place + Tolerance then
     begin
-      { the table goes on: its header first }
+      { the table goes on: its header first, and what the pages before say }
+      if Section.Run <> nil then
+      begin
+        for var RowEnd in Section.Breaks do
+          if RowEnd <= Place + Tolerance then
+            Inc(RecordsAbove);
+        RecordsAbove := Min(RecordsAbove, Section.Run.Records - Section.FirstRecord);
+        Rest.FirstRecord := Section.FirstRecord + RecordsAbove;
+        if (Section.Run.HeaderHeight > 0) and (Rest.FirstRecord < Section.Run.Records) then
+        begin
+          AddTableRows(Result, Section, rkPageHeader, Section.FirstRecord, Rest.FirstRecord - 1, Rest.HeaderHeight);
+          Rest.PageRows := Section.Run.HeaderHeight;
+        end;
+      end;
+      Rest.HeaderHeight := Rest.HeaderHeight + Rest.PageRows;
       Shift := Shift + Rest.HeaderHeight;
       Result.Height := Result.Height + Rest.HeaderHeight;
       for var Mark in Rest.Header do
@@ -4467,6 +4829,16 @@ begin
       end;
     SetLength(Ends, EndCount);
     Rest.Breaks := Ends;
+    Rest.GroupEnds := nil;
+    for var GroupEnd in Section.GroupEnds do
+      if GroupEnd > Place + Tolerance then
+        Rest.GroupEnds := Rest.GroupEnds + [GroupEnd + Shift + Extra];
+    if Section.Run <> nil then
+    begin
+      Rest.Slot := if (Section.Slot < 0) or (Rest.FirstRecord >= Section.Run.Records) and (RecordsAbove > 0) then -1 else
+        Section.Slot + Shift + Extra;
+      Rest.FillAt := Max(Section.FillAt + Shift + Extra, Rest.Top + Rest.HeaderHeight);
+    end;
     Result.Sections := Result.Sections + [Rest];
   end;
 
@@ -4514,17 +4886,7 @@ begin
     for var I := Reach to Count - 1 do
     begin
       var Mark: PBandMark := @Items[I];
-      Mark.Top := Mark.Top + Shift + Extra;
-      Mark.Bottom := Mark.Bottom + Shift + Extra;
-      Mark.Mark.Bounds.Top := Mark.Mark.Bounds.Top + Shift + Extra;
-      Mark.Mark.PivotY := Mark.Mark.PivotY + Shift + Extra;
-      Mark.Mark.Clip.Top := Mark.Mark.Clip.Top + Shift + Extra;
-      if Mark.Mark.Bars <> nil then
-      begin
-        Mark.Mark.Bars := Copy(Mark.Mark.Bars);
-        for var J := 0 to High(Mark.Mark.Bars) do
-          Mark.Mark.Bars[J].Top := Mark.Mark.Bars[J].Top + Shift + Extra;
-      end;
+      LowerMark(Mark^, Shift + Extra);
     end;
     Items := nil;
     var Rest := AImage.Marks;
@@ -4535,6 +4897,23 @@ begin
     AImage.Marks.Clear;
     AImage.Marks.AddRange(Kept.Marks);
     AImage.Height := Place;
+
+    { the footer of this page, where the records go on on the next }
+    for var I := 0 to High(AImage.Sections) do
+    begin
+      var Section := AImage.Sections[I];
+      if (Section.Run = nil) or (Section.Slot < 0) or (Section.Slot + Section.Run.FooterHeight <= Place + Tolerance) then
+        Continue;
+      AImage.Sections[I].Slot := -1;
+      if Section.Top + Section.HeaderHeight > Place + Tolerance then
+        Continue;
+      var RecordsAbove := 0;
+      for var RowEnd in Section.Breaks do
+        if RowEnd <= Place + Tolerance then
+          Inc(RecordsAbove);
+      AddTableRows(AImage, Section, rkPageFooter, Section.FirstRecord, Section.FirstRecord + RecordsAbove - 1, Place);
+      AImage.Height := Max(AImage.Height, Place + Section.Run.FooterHeight);
+    end;
   finally
     Parts.Free;
     Below.Free;
@@ -4600,7 +4979,7 @@ begin
       end;
     end;
 
-    while Image.Height > FBottom - FRow + Tolerance do
+    while NeedsCut(Image, FBottom - FRow) do
     begin
       var Rest: TBandImage := nil;
       if (FBottom - FRow >= 1) or AtTop then
@@ -4626,6 +5005,7 @@ begin
       Image.Free;
       Image := Rest;
     end;
+    FillTables(Image, FBottom - FRow);
 
     if not IsNoted then
       NoteOutline(ABand);
@@ -5407,6 +5787,7 @@ function TReportEngine.Run(AFonts: TReportFonts): TReportPages;
 begin
   FPages := TReportPages.Create(AFonts);
   FCuts.Clear;
+  FTableRuns.Clear;
   try
     FPages.Title := FDocument.Title;
     FPages.Author := FDocument.Author;
