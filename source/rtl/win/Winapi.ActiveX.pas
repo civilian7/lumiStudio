@@ -28,6 +28,25 @@ type
   SYSUINT = Cardinal;
   PSYSINT = ^SYSINT;
   PSYSUINT = ^SYSUINT;
+  { Delphi's: the types of the OLE automation library (stdole) that imported units name }
+  OLE_COLOR = DWORD;
+  TOleColor = OLE_COLOR;
+  OLE_XPOS_PIXELS = Longint;
+  OLE_YPOS_PIXELS = Longint;
+  OLE_XSIZE_PIXELS = Longint;
+  OLE_YSIZE_PIXELS = Longint;
+  OLE_XPOS_HIMETRIC = Longint;
+  OLE_YPOS_HIMETRIC = Longint;
+  OLE_XSIZE_HIMETRIC = Longint;
+  OLE_YSIZE_HIMETRIC = Longint;
+  OLE_XPOS_CONTAINER = Single;
+  OLE_YPOS_CONTAINER = Single;
+  OLE_XSIZE_CONTAINER = Single;
+  OLE_YSIZE_CONTAINER = Single;
+  OLE_TRISTATE = SmallInt;
+  OLE_OPTEXCLUSIVE = WordBool;
+  OLE_CANCELBOOL = WordBool;
+  OLE_ENABLEDEFAULTBOOL = WordBool;
   PPointF = Types.PPointF;
   { Delphi's name of the SDK's VARIANT record (VARIANT_ in Win32.*: VARIANT would hide System.Variant) }
   TVariantArg = VARIANT_;

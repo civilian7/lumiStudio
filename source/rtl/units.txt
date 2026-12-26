@@ -3,6 +3,7 @@ System.Character
 System.Classes
 System.Win.ComConst
 System.Win.ComObj
+System.Win.StdVCL
 System.Contnrs
 System.Internal.Cpu
 System.Internal.CTypes
