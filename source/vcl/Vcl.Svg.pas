@@ -630,6 +630,9 @@ type
 
     /// <summary>현재 글꼴 설정으로 텍스트의 폭과 높이를 DirectWrite 에서 측정해 반환한다.</summary>
     function  MeasureText(const AText: string): TSizeF; override;
+    function  GetFontMetrics: TFontMetrics; override;
+    function  LeadingAbove(const AText: string): Single; override;
+    procedure SetBoldWeight(AWeight: Integer); override;
     /// <summary>현재 글꼴로 텍스트를 그린다. <c>AX</c> 는 가로 정렬 기준, <c>AY</c> 는 텍스트 상단이다.</summary>
     /// <param name="AAngle">정렬 기준점 <c>(AX, AY)</c> 을 중심으로 시계 방향으로 회전할 각도(도 단위).</param>
     procedure DrawText(const AText: string; AX, AY: Single; const AColor: TColorArgb; AAlign: TAlignment = taLeftJustify; AAngle: Single = 0); override;
@@ -4083,6 +4086,24 @@ end;
 procedure TSvgCanvas.LineTo(AX, AY: Single);
 begin
   FPath.Append('L ').Append(SvgNum(AX)).Append(' ').Append(SvgNum(AY)).Append(' ');
+end;
+
+procedure TSvgCanvas.SetBoldWeight(AWeight: Integer);
+begin
+  inherited;
+  FMeasurer.BoldWeight := BoldWeight;
+end;
+
+function TSvgCanvas.GetFontMetrics: TFontMetrics;
+begin
+  FMeasurer.SetFont(FFontFamily, FFontSize, FFontBold, FFontItalic);
+  Result := FMeasurer.GetFontMetrics;
+end;
+
+function TSvgCanvas.LeadingAbove(const AText: string): Single;
+begin
+  FMeasurer.SetFont(FFontFamily, FFontSize, FFontBold, FFontItalic);
+  Result := FMeasurer.LeadingAbove(AText);
 end;
 
 function TSvgCanvas.MeasureText(const AText: string): TSizeF;

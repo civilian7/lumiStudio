@@ -547,22 +547,13 @@ begin
 end;
 
 { The first family of a CSS list that is installed (or the last one). }
-function InstalledFamily(const AList: string): string;
-var
-  Fonts: IDWriteFontCollection;
-  Index: Cardinal;
-  Exists: BOOL;
-  F: string;
-  U: UnicodeString;
+function InstalledFace(const AList: string; AWeight: Integer): TFaceChoice;
 begin
-  Result := '';
-  if Failed(DWriteFactory.GetSystemFontCollection(Fonts, False)) then
-    Exit(Trim(AList.Split([','])[0]));
-  for F in AList.Split([',']) do
+  Result := Default(TFaceChoice);
+  for var Family in AList.Split([',']) do
   begin
-    Result := Trim(F);
-    U := Result;
-    if Succeeded(Fonts.FindFamilyName(PWideChar(U), Index, Exists)) and Exists then
+    Result := ChooseFace(Trim(Family), AWeight, False);
+    if Result.Installed then
       Exit;
   end;
 end;
@@ -571,15 +562,13 @@ end;
 function TCanvas.Format(const S: TStyle): IDWriteTextFormat;
 var
   I: Integer;
-  U: UnicodeString;
 begin
   for I := 0 to High(GFormats) do
     if (GFormats[I].Size = S.FontSize) and (GFormats[I].Weight = S.FontWeight) and (GFormats[I].Family = S.FontFamily) then
       Exit(GFormats[I].Format);
-  U := InstalledFamily(S.FontFamily);
   { weight 0 (a style made with Default(TStyle)): DirectWrite takes 1..999 only - the normal one }
-  if Failed(DWriteFactory.CreateTextFormat(PWideChar(U), nil, DWRITE_FONT_WEIGHT(if S.FontWeight <= 0 then 400 else S.FontWeight), DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_STRETCH_NORMAL, S.FontSize, 'ko-kr', Result)) then
+  var Face := InstalledFace(S.FontFamily, if S.FontWeight <= 0 then 400 else S.FontWeight);
+  if Failed(DWriteFactory.CreateTextFormat(PWideChar(Face.Family), nil, Face.Weight, Face.Style, Face.Stretch, S.FontSize, 'ko-kr', Result)) then
     raise Exception.Create('CreateTextFormat failed for ' + S.FontFamily);
   Result.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
   I := Length(GFormats);
