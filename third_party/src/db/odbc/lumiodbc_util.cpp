@@ -333,18 +333,68 @@ void SetError(OdbcDB* ADB, int ACode, const wchar_t* AMsg)
     ADB->lastSqlState.clear();   /* 비-진단 에러는 SQLSTATE 없음 */
 }
 
+/* The diagnostic record ARecord (from 1) of a handle. false = there is none. */
+static bool ReadRecord(SQLSMALLINT AHandleType, SQLHANDLE AHandle, SQLSMALLINT ARecord, std::wstring& AState,
+    SQLINTEGER& ANative, std::wstring& AMessage)
+{
+    SQLWCHAR LState[6] = {0}, LMessage[1024];
+    SQLSMALLINT LLength = 0;
+    ANative = 0;
+    /* WITH_INFO: the message is longer than the buffer */
+    if (!SQL_SUCCEEDED(SQLGetDiagRecW(AHandleType, AHandle, ARecord, LState, &ANative, LMessage, 1024, &LLength)))
+        return false;
+    if (LLength > 1023) LLength = 1023;
+    if (LLength < 0) LLength = 0;
+    AState.assign(LState, 5);
+    AMessage.assign(LMessage, LLength);
+    return true;
+}
+
+/* The first record that tells an error of SQL Server, or 0. An error of the server has a number and a severity over 10. A
+   record of the driver itself (HYC00 and the like) has the number 0: beside a success it is a remark. */
+static SQLSMALLINT ServerErrorRecord(SQLSMALLINT AHandleType, SQLHANDLE AHandle)
+{
+    constexpr SQLSMALLINT SEVERITY = -1151;   /* SQL_DIAG_SS_SEVERITY of odbcss.h and msodbcsql.h */
+    std::wstring LState, LMessage;
+    SQLINTEGER LNative = 0;
+    for (SQLSMALLINT LRecord = 1; ReadRecord(AHandleType, AHandle, LRecord, LState, LNative, LMessage); ++LRecord)
+    {
+        std::wstring LClass = LState.substr(0, 2);
+        if (LNative == 0 || LClass == L"00" || LClass == L"01" || LClass == L"02" || LClass == L"IM") continue;
+        SQLINTEGER LSeverity = 0;
+        if (SQL_SUCCEEDED(SQLGetDiagFieldW(AHandleType, AHandle, LRecord, SEVERITY, &LSeverity, SQL_IS_INTEGER, nullptr)) &&
+            LSeverity >= 1 && LSeverity <= 10)
+            continue;
+        return LRecord;
+    }
+    return 0;
+}
+
+SQLRETURN Settle(OdbcDB* ADB, SQLHSTMT AStmt, SQLRETURN ARC)
+{
+    if (ARC == SQL_SUCCESS_WITH_INFO && ADB->isSqlServer && ServerErrorRecord(SQL_HANDLE_STMT, AStmt) > 0)
+        return SQL_ERROR;
+    return ARC;
+}
+
 void SetOdbcError(OdbcDB* ADB, SQLSMALLINT AHandleType, SQLHANDLE AHandle)
 {
-    SQLWCHAR LSqlState[6], LMsg[1024];
-    SQLINTEGER LNativeErr;
-    SQLSMALLINT LMsgLen;
-
-    if (SQLGetDiagRecW(AHandleType, AHandle, 1, LSqlState, &LNativeErr,
-        LMsg, 1024, &LMsgLen) == SQL_SUCCESS)
+    std::wstring LState, LMessage;
+    SQLINTEGER LNative = 0;
+    bool LFound = ReadRecord(AHandleType, AHandle, 1, LState, LNative, LMessage);
+    /* what was told before the error (PRINT) is not the reason */
+    if (LFound && ADB->isSqlServer && LState.compare(0, 2, L"01") == 0)
     {
-        ADB->lastErrorCode = (int)LNativeErr;
-        ADB->lastError = std::wstring(LMsg, LMsgLen);
-        ADB->lastSqlState = std::wstring(LSqlState, 5);   /* SQLSTATE 5자 */
+        SQLSMALLINT LRecord = ServerErrorRecord(AHandleType, AHandle);
+        if (LRecord > 0)
+            ReadRecord(AHandleType, AHandle, LRecord, LState, LNative, LMessage);
+    }
+
+    if (LFound)
+    {
+        ADB->lastErrorCode = (int)LNative;
+        ADB->lastError = LMessage;
+        ADB->lastSqlState = LState;   /* SQLSTATE 5자 */
 
         /* 제한 시간을 둔 연결이 그 시간을 넘겼거나(HYT00·HYT01) 끊겼으면(08S01) 다시 쓰지 않는다. */
         if (ADB->commandTimeoutMs > 0 &&
@@ -363,25 +413,18 @@ void CollectInfoMessages(OdbcDB* ADB, SQLSMALLINT AHandleType, SQLHANDLE AHandle
 {
     if (!ADB || !AHandle) return;
 
-    SQLWCHAR LSqlState[6], LMsg[1024];
-    SQLINTEGER LNativeErr;
-    SQLSMALLINT LMsgLen;
+    std::wstring LState, LMessage;
+    SQLINTEGER LNative = 0;
 
     /* 모든 진단 레코드 순회 — SQLSTATE class '01' (warning) 만 채집.
        SQL Server PRINT / RAISERROR(severity ≤ 10) 도 '01000' 으로 도착. */
-    for (SQLSMALLINT LRec = 1; LRec <= 32; ++LRec)
+    for (SQLSMALLINT LRec = 1; LRec <= 32 && ReadRecord(AHandleType, AHandle, LRec, LState, LNative, LMessage); ++LRec)
     {
-        if (SQLGetDiagRecW(AHandleType, AHandle, LRec, LSqlState, &LNativeErr,
-            LMsg, 1024, &LMsgLen) != SQL_SUCCESS)
-            break;
-
-        std::wstring LState(LSqlState, 5);
-        if (LState.size() < 2 || LState.substr(0, 2) != L"01")
+        if (LState.compare(0, 2, L"01") != 0)
             continue;
 
         std::wstring LLine = LState + L"\t" +
-            std::to_wstring((int)LNativeErr) + L"\t" +
-            std::wstring(LMsg, LMsgLen);
+            std::to_wstring((int)LNative) + L"\t" + LMessage;
         ADB->infoMessages.push_back(LLine);
         if (ADB->infoMessages.size() > LumiOdbc_INFO_BUF_SIZE)
             ADB->infoMessages.erase(ADB->infoMessages.begin(),

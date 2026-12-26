@@ -1093,6 +1093,205 @@ begin
   end;
 end;
 
+{ a statement without parameters goes to SQL Server as a text: a prepared one takes the tables #... it makes, and what it
+  SETs, with it when it ends, and tells nothing }
+procedure CheckScope(AServer: TTransactionServer; ADatabase: TDatabase; const AName: string);
+
+  function Opened(const ASql: string; AEverything: Boolean): string;
+  begin
+    Result := '';
+    var Query := TQuery.Create(nil);
+    try
+      Query.Database := ADatabase;
+      Query.FetchAll := AEverything;
+      Query.SQL.Text := ASql;
+      try
+        Query.Open;
+      except
+        on E: ENoResultSet do
+          Result := '';
+        on E: Exception do
+          Result := E.Message;
+      end;
+    finally
+      Query.Free;
+    end;
+  end;
+
+begin
+  AServer.Forget;
+  var Error := RunQuery(ADatabase, 'create table #made (i int)');
+  Check((Error = '') and (AServer.Ways = 'b'), AName + ': ExecSQL without a parameter sends the text itself', Error + ' / ' + AServer.Ways);
+  Error := RunQuery(ADatabase, 'insert #made select 1');
+  Check(Error = '', AName + ': a table #... made by ExecSQL is there for the next statement', Error);
+  Error := RunQuery(ADatabase, 'insert #made select :p');
+  Check(Error = '', AName + ': and for one with a parameter', Error);
+
+  RunQuery(ADatabase, 'set language french');
+  RunQuery(ADatabase, 'set xact_abort on');
+  AServer.Forget;
+  Run(ADatabase, 'print session');
+  Check(AServer.Seen.Contains('xact_abort on, language "french"'), AName + ': a SET by ExecSQL stays', AServer.Seen);
+  RunQuery(ADatabase, 'set xact_abort off');
+  RunQuery(ADatabase, 'set language us_english');
+
+  for var Everything in [True, False] do
+  begin
+    AServer.Forget;
+    Error := Opened('select 1 as x into #opened' + (if Everything then '1' else '2'), Everything);
+    Check((Error = '') and not AServer.Ways.Contains('p'), AName + ': Open without a parameter sends the text itself', Error + ' / ' + AServer.Ways);
+    Error := RunQuery(ADatabase, 'insert #opened' + (if Everything then '1' else '2') + ' select 1');
+    Check(Error = '', AName + ': and the table it has made is there', Error);
+  end;
+  AServer.Forget;
+  ADatabase.Connection.QueryInt('select 1');
+  ADatabase.Connection.QueryStr('select 1');
+  Check(AServer.Ways = 'bb', AName + ': a query for one value as well', AServer.Ways);
+
+  { no column is added to the table it makes, and it is sent once }
+  AServer.Forget;
+  Error := RunQuery(ADatabase, 'select a into #copied from t');
+  Check((Error = '') and (AServer.Ways = 'b') and not AServer.Seen.Contains('physloc'),
+    AName + ': select ... into #... from is sent once, as it is', Error + ' / ' + AServer.Seen);
+
+  { a question mark that is no parameter }
+  AServer.Forget;
+  Error := RunQuery(ADatabase, 'create table #asked (i varchar(9) default ''?'') -- ?');
+  Check((Error = '') and (AServer.Ways = 'b') and (RunQuery(ADatabase, 'insert #asked select 1') = ''),
+    AName + ': a question mark in a literal is no parameter', Error + ' / ' + AServer.Ways);
+
+  { with one it is prepared, and the table ends with it: as the help says }
+  AServer.Forget;
+  Error := RunQuery(ADatabase, 'select 1 as x into #lost where 1 = :p');
+  Check((Error = '') and AServer.Ways.EndsWith('p'), AName + ': one with a parameter is prepared', Error + ' / ' + AServer.Ways);
+  Check(RunQuery(ADatabase, 'insert #lost select 1').Contains('#LOST'), AName + ': and its table #... ends with it');
+end;
+
+{ a statement in the middle of a text fails and the server goes on: the old driver "SQL Server" calls that a success with a
+  remark, and only its records tell the error }
+procedure CheckRemarks(AServer: TTransactionServer; ADatabase: TDatabase; const AName: string);
+const
+  Wanted = 'PRIMARY KEY';
+
+  { the error of a text that is sent in one of the ways there are }
+  function ErrorOf(const AWay, ASql: string): string;
+  begin
+    Result := '';
+    try
+      if AWay = 'Execute' then
+        ADatabase.Connection.Execute(ASql)
+      else
+      if AWay = 'QueryInt' then
+        ADatabase.Connection.QueryInt(ASql)
+      else
+      if AWay = 'QueryResult' then
+      begin
+        var Answer := ADatabase.Connection.QueryResult(ASql);
+        try
+          Result := Answer.ErrorMessage;
+          if (Result <> '') and (Answer.SqlState <> '23000') then
+            Result := 'SQLSTATE ' + Answer.SqlState;
+        finally
+          Answer.Free;
+        end;
+      end
+      else
+      begin
+        var Query := TQuery.Create(nil);
+        try
+          Query.Database := ADatabase;
+          Query.FetchAll := AWay <> 'Open in parts';
+          Query.SQL.Text := ASql;
+          if Query.Params.Count > 0 then
+            Query.Params[0].AsInteger := 1;
+          if AWay.StartsWith('ExecSQL') then
+            Query.ExecSQL
+          else
+            Query.Open;
+        finally
+          Query.Free;
+        end;
+      end;
+    except
+      on E: Exception do
+        Result := E.Message;
+    end;
+  end;
+
+  function Changed(const ASql: string): Integer;
+  begin
+    var Query := TQuery.Create(nil);
+    try
+      Query.Database := ADatabase;
+      Query.SQL.Text := ASql;
+      Query.ExecSQL;
+      Result := Query.RowsAffected;
+    finally
+      Query.Free;
+    end;
+  end;
+
+  procedure CheckChanged(const ASql: string; AWanted: Integer);
+  begin
+    var Found := Changed(ASql);
+    Check(Found = AWanted, Format('%s: %s changes %d', [AName, ASql, AWanted]), IntToStr(Found));
+  end;
+
+begin
+  for var Way in ['ExecSQL', 'Open', 'Open in parts', 'QueryResult', 'QueryInt', 'Execute'] do
+  begin
+    for var Text in ['insert refused; insert b', 'insert told refused; insert b', 'insert b; insert refused; insert c',
+      'insert b; insert told refused; insert c', 'insert told refused', 'insert refused; insert refused; insert b'] do
+    begin
+      var Error := ErrorOf(Way, Text);
+      Check(Error.Contains(Wanted), Format('%s: %s of "%s" fails', [AName, Way, Text]), Error);
+      { the connection is not left busy }
+      Error := ErrorOf('Execute', 'insert after');
+      Check(Error = '', Format('%s: and the next statement runs after %s of "%s"', [AName, Way, Text]), Error);
+    end;
+  end;
+  for var Text in ['insert :p refused; insert b', 'insert :p told refused; insert b'] do
+  begin
+    var Error := ErrorOf('ExecSQL', Text);
+    Check(Error.Contains(Wanted), Format('%s: with a parameter, "%s" fails', [AName, Text]), Error);
+  end;
+  Check(ErrorOf('ExecSQL', 'insert b; insert c') = '', AName + ': a text without an error is none');
+
+  { a statement that has no count changes 0 rows, with a parameter and without }
+  CheckChanged('truncate table t', 0);
+  CheckChanged('set dateformat dmy', 0);
+  CheckChanged('update nothing', 0);
+  CheckChanged('update a', 1);
+  CheckChanged('exec counted', 0);
+  CheckChanged('-- select nothing', 0);
+  CheckChanged('set nocount on', 0);
+  CheckChanged('update a', 0);
+  CheckChanged('update a where k = :p', 0);
+  CheckChanged('truncate table t', 0);
+  CheckChanged('set nocount off', 0);
+  CheckChanged('update a', 1);
+
+  { Interrupt reaches a statement of Execute as it does one of ExecSQL }
+  for var Way in ['ExecSQL', 'Execute'] do
+  begin
+    AServer.Forget;
+    var Stopper := TThread.CreateAnonymousThread(
+      procedure
+      begin
+        Sleep(400);
+        ADatabase.Connection.Interrupt;
+      end);
+    Stopper.FreeOnTerminate := False;
+    Stopper.Start;
+    var Error := ErrorOf(Way, 'waitfor delay ''00:00:03''');
+    Stopper.WaitFor;
+    Stopper.Free;
+    Check((Error <> '') and (AServer.Count('(stopped)') = 1), Format('%s: Interrupt stops %s', [AName, Way]), Error + ' / ' + AServer.Seen);
+    Error := ErrorOf('Execute', 'insert after');
+    Check(Error = '', Format('%s: and the connection goes on after %s', [AName, Way]), Error);
+  end;
+end;
+
 procedure CheckSqlServer(ADriver: TDatabaseDriver; const AName, AAddress: string);
 begin
   var Server := TTransactionServer.Create(TSqlServerSession);
@@ -1273,8 +1472,27 @@ begin
           Error + ' / ' + Server.Saved);
       end;
 
+      CheckScope(Server, Database, AName);
+      CheckRemarks(Server, Database, AName);
       CheckGone(Server, Database, AName);
       CheckLentAgain(Server, AName, if ADriver = dbODBC then 'odbc' else 'mssql', Format(AAddress, [Server.Port]));
+    finally
+      Database.Free;
+    end;
+  finally
+    Server.Free;
+  end;
+end;
+
+{ the driver that is in every Windows, taken when no newer one is installed }
+procedure CheckOldDriver;
+begin
+  var Server := TTransactionServer.Create(TSqlServerSession);
+  try
+    var Database := Connect(dbODBC, Format('odbc://tester:x@127.0.0.1:%d/standin?driver=SQL+Server', [Server.Port]));
+    try
+      CheckScope(Server, Database, 'SQL Server with the old driver');
+      CheckRemarks(Server, Database, 'SQL Server with the old driver');
     finally
       Database.Free;
     end;
@@ -1354,6 +1572,10 @@ begin
       CheckSqlServer(dbODBC, 'SQL Server through ODBC', 'odbc://tester:x@127.0.0.1:%d/standin?encrypt=no&driver=' +
         TOdbcDrivers.SqlServerDriver.Replace(' ', '+'));
     end;
+    if TOdbcDrivers.IsInstalled('SQL Server') then
+      CheckOldDriver
+    else
+      WriteLn('ok SQL Server with the old driver: skipped, it is not on this machine');
   except
     on E: Exception do
     begin

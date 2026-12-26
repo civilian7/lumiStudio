@@ -368,6 +368,37 @@ component has none of its own. Setting 0 lifts the pool's limit for as long as
 the component holds the connection (a long job); the pool puts its own back when
 the connection returns.
 
+## SQL Server: temporary tables and SET
+
+A statement without parameters is sent to SQL Server as it is, by `Open` and by
+`ExecSQL`. The `#` table it makes and what it sets (`SET IDENTITY_INSERT`,
+`SET DATEFORMAT`, `SET XACT_ABORT`, `USE`) stay for the following statements of the
+same connection, until the connection goes back to its pool.
+
+A statement with parameters is run the way a procedure is. A `#` table made in it,
+a `SET` and a `USE` end with the statement, and the server gives no error:
+
+```sql
+select * into #picked from orders where customer = :c   -- #picked is gone at once
+```
+
+Make the table first, without a parameter, and fill it with one:
+
+```sql
+select * into #picked from orders where 1 = 0
+insert into #picked select * from orders where customer = :c
+```
+
+(An identity column comes along with `select ... into`: name the columns, or make the
+table with `create table`.) A `SET` that a statement with parameters needs is sent
+before it, as a statement of its own. A global `##` table, too, is best made without a
+parameter. All of this goes for an ODBC connection to SQL Server as well.
+
+A `TDatabase` keeps one connection while it is open. `SET NOCOUNT ON` stays like the
+others: from then on `RowsAffected` is 0 whatever has changed, and `ApplyUpdates`
+takes a deleted record for one that another user has deleted before. Send
+`SET NOCOUNT OFF` when it is no longer needed.
+
 ## Log relay
 
 `TLogRelay.Install` (`System.Log.Relay`) sends the program's log (`TLog`) to a

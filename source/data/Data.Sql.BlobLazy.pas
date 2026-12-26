@@ -31,6 +31,7 @@ function KeepsBlobBytes(ASize: Int64): Boolean;
 ///   FROM 절: 단일 식별자 + 옵션 alias.
 ///   그 뒤: WHERE/ORDER/GROUP/HAVING/LIMIT 또는 끝.
 ///   DISTINCT 가 포함된 SELECT 는 제외 (행 고유 의사컬럼 주입 시 DISTINCT 의미가 깨지므로).
+///   INTO 가 있으면 제외 (결과가 아니라 표를 만드는 문장이라 덧붙인 열이 문법 오류가 되고, 같은 문장을 두 번 보낸다).
 ///   False negative 일부 허용 (CASE 등 SELECT 절 괄호), false positive 회피 우선.
 /// </summary>
 function IsSingleTableSelect(const ASQL: string; out ATableName: string): Boolean;
@@ -83,7 +84,7 @@ const
   // 단일 테이블 SELECT 감지 대상에서 제외한다. DISTINCT 쿼리는 lazy 비활성 → eager 폴백.
   SINGLE_TABLE_SELECT_PATTERN =
     '^\s*SELECT\s+' +
-    '(?:(?!\bDISTINCT\b|\bFROM\b|\bJOIN\b)[^()])+?' +
+    '(?:(?!\bDISTINCT\b|\bINTO\b|\bFROM\b|\bJOIN\b)[^()])+?' +
     '\s+FROM\s+' +
     '(?:"([^"]+)"|\[([^\]]+)\]|`([^`]+)`|(\w+))' +
     '(?:\s+(?:AS\s+)?\w+)?' +

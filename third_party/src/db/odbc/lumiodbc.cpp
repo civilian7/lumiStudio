@@ -189,7 +189,7 @@ static int PingImpl(HOdbcDB ADB)
         return LumiOdbc_ERROR;
     }
 
-    LRC = SQLExecDirectW(LStmt, (SQLWCHAR*)L"SELECT 1", SQL_NTS);
+    LRC = Settle(LDB, LStmt, SQLExecDirectW(LStmt, (SQLWCHAR*)L"SELECT 1", SQL_NTS));
     if (!SqlOk(LRC))
     {
         /* 진단 레코드는 STMT 에 붙으므로 free 전에 조회해야 실제 오류가 보존된다. */
@@ -218,7 +218,7 @@ static int ReadToEnd(OdbcDB* ADB, SQLHSTMT AStmt)
     if (!ADB->isSqlServer) return LumiOdbc_OK;
     for (;;)
     {
-        SQLRETURN LRC = SQLMoreResults(AStmt);
+        SQLRETURN LRC = Settle(ADB, AStmt, SQLMoreResults(AStmt));
         if (LRC == SQL_NO_DATA) return LumiOdbc_OK;
         if (!SqlOk(LRC))
         {
@@ -258,7 +258,28 @@ static void NoteSessionText(OdbcDB* ADB, const wchar_t* ASQL)
         ADB->isolationChanged = MentionsWord(LText, L"ISOLATION");
 }
 
-static int ExecuteImpl(HOdbcDB ADB, const wchar_t* ASQL)
+/* The count of a statement that has run. For a statement without a count (TRUNCATE, SET, a comment, a hidden count) SQL
+   Server's drivers tell 0 when it was prepared and -1 when it was sent as a text: it is 0 for both. */
+static void NoteRowCount(OdbcDB* ADB, SQLHSTMT AStmt, bool AHasColumns)
+{
+    SQLLEN LRows = 0;
+    SQLRowCount(AStmt, &LRows);
+    if (LRows < 0 && ADB->isSqlServer && !AHasColumns) LRows = 0;
+    ADB->lastAffectedRows = LRows;
+}
+
+/* Tells Cancel which statement runs; gives back the one before. */
+static SQLHSTMT SetActiveStmt(OdbcDB* ADB, SQLHSTMT AStmt)
+{
+    std::lock_guard<std::mutex> LLock(g_activeStmtMutex);
+    SQLHSTMT LBefore = ADB->activeStmt;
+    ADB->activeStmt = AStmt;
+    return LBefore;
+}
+
+/* ACancellable: false for the statements of a transaction itself. A COMMIT that is cancelled would leave open whether it
+   has saved. */
+static int ExecuteImpl(HOdbcDB ADB, const wchar_t* ASQL, bool ACancellable = true)
 {
     if (!ADB || !ASQL) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
@@ -271,11 +292,13 @@ static int ExecuteImpl(HOdbcDB ADB, const wchar_t* ASQL)
         return LumiOdbc_ERROR;
     }
 
-    LRC = SQLExecDirectW(LStmt, (SQLWCHAR*)ASQL, SQL_NTS);
+    SQLHSTMT LBefore = ACancellable ? SetActiveStmt(LDB, LStmt) : SQL_NULL_HSTMT;
+    LRC = Settle(LDB, LStmt, SQLExecDirectW(LStmt, (SQLWCHAR*)ASQL, SQL_NTS));
     if (!SqlExecOk(LRC))   /* SQL_NO_DATA(0행 UPDATE/DELETE)는 성공으로 취급 */
     {
         SetOdbcError(LDB, SQL_HANDLE_STMT, LStmt);
         CollectInfoMessages(LDB, SQL_HANDLE_STMT, LStmt);
+        if (ACancellable) SetActiveStmt(LDB, LBefore);
         SQLFreeHandle(SQL_HANDLE_STMT, LStmt);
         return LumiOdbc_ERROR;
     }
@@ -284,11 +307,12 @@ static int ExecuteImpl(HOdbcDB ADB, const wchar_t* ASQL)
     CollectInfoMessages(LDB, SQL_HANDLE_STMT, LStmt);
 
     /* Get affected rows */
-    SQLLEN LRows = 0;
-    SQLRowCount(LStmt, &LRows);
-    LDB->lastAffectedRows = LRows;
+    SQLSMALLINT LColumns = 0;
+    SQLNumResultCols(LStmt, &LColumns);
+    NoteRowCount(LDB, LStmt, LColumns > 0);
 
     int LRest = ReadToEnd(LDB, LStmt);
+    if (ACancellable) SetActiveStmt(LDB, LBefore);
     SQLFreeHandle(SQL_HANDLE_STMT, LStmt);
     if (LRest != LumiOdbc_OK) return LRest;
 
@@ -317,7 +341,7 @@ static int64_t LastInsertIdImpl(HOdbcDB ADB)
     /* SCOPE_IDENTITY() 는 "현재 스코프"의 identity 를 돌려주는데, 이 SELECT 는 직전
        INSERT 와 다른 스코프(별도 배치)라 항상 NULL 이 된다. 세션 전체의 마지막
        identity 를 주는 @@IDENTITY 를 사용한다. */
-    if (SqlOk(SQLExecDirectW(LStmt, (SQLWCHAR*)L"SELECT @@IDENTITY", SQL_NTS)))
+    if (SqlOk(Settle(LDB, LStmt, SQLExecDirectW(LStmt, (SQLWCHAR*)L"SELECT @@IDENTITY", SQL_NTS))))
     {
         if (SQL_SUCCEEDED(SQLFetch(LStmt)))
         {
@@ -462,9 +486,26 @@ static void SetupOdbcColumns(OdbcStmt* LSt)
     DescribeOdbcColumns(LSt);
 
     /* Get affected rows for non-SELECT */
-    SQLLEN LRows = 0;
-    SQLRowCount(LSt->hStmt, &LRows);
-    LSt->db->lastAffectedRows = LRows;
+    NoteRowCount(LSt->db, LSt->hStmt, LSt->colCount > 0);
+}
+
+/* Runs a statement without parameters: as a text of its own and not as a prepared one. SQL Server runs a prepared statement
+   (sp_prepexec) as it runs a procedure: with it end the #temp tables it has made, what it has SET and its USE, and nothing
+   tells so. */
+static SQLRETURN RunText(OdbcStmt* ASt)
+{
+    return Settle(ASt->db, ASt->hStmt, SQLExecDirectW(ASt->hStmt, (SQLWCHAR*)ASt->sql.c_str(), SQL_NTS));
+}
+
+/* A statement that has failed: every further Step fails too, and what the server has left to say is given up, so that the
+   connection is free for the next statement before this one is finalized. The error is noted already. */
+static int FailStmt(OdbcStmt* ASt)
+{
+    ASt->executeFailed = true;
+    ASt->rowFetched = false;
+    if (!ASt->db->broken)
+        SQLFreeStmt(ASt->hStmt, SQL_CLOSE);
+    return LumiOdbc_ERROR;
 }
 
 static int PrepareImpl(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
@@ -483,18 +524,23 @@ static int PrepareImpl(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
         return LumiOdbc_ERROR;
     }
 
-    /* Prepare */
-    LRC = SQLPrepareW(LStmt, (SQLWCHAR*)ASQL, SQL_NTS);
-    if (!SqlOk(LRC))
+    /* Prepare: only what may have a parameter. Whether a question mark is one the driver knows. */
+    bool LMarked = wcschr(ASQL, L'?') != nullptr;
+    if (LMarked)
     {
-        SetOdbcError(LDB, SQL_HANDLE_STMT, LStmt);
-        SQLFreeHandle(SQL_HANDLE_STMT, LStmt);
-        return LumiOdbc_ERROR;
+        LRC = Settle(LDB, LStmt, SQLPrepareW(LStmt, (SQLWCHAR*)ASQL, SQL_NTS));
+        if (!SqlOk(LRC))
+        {
+            SetOdbcError(LDB, SQL_HANDLE_STMT, LStmt);
+            SQLFreeHandle(SQL_HANDLE_STMT, LStmt);
+            return LumiOdbc_ERROR;
+        }
     }
 
     auto* LSt = new OdbcStmt();
     LSt->hStmt = LStmt;
     LSt->db = LDB;
+    LSt->sql = ASQL;
 
     /* Track active statement for Cancel — Cancel/Finalize 와 직렬화(UAF 방지) */
     {
@@ -504,13 +550,12 @@ static int PrepareImpl(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
 
     /* ? 파라미터가 있으면 즉시 실행하지 않고 deferred — Bind* 후 첫 Step 에서 실행 */
     SQLSMALLINT LNumParams = 0;
-    SQLNumParams(LStmt, &LNumParams);
+    if (LMarked)
+        SQLNumParams(LStmt, &LNumParams);
     if (LNumParams > 0)
     {
         LSt->deferred = true;
         LSt->executed = false;
-        if (LDB->isSqlServer)
-            LSt->sql = ASQL;
         LSt->paramCount = LNumParams;
         LSt->paramText.resize(LNumParams);
         LSt->paramBin.resize(LNumParams);
@@ -532,8 +577,8 @@ static int PrepareImpl(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
         return LumiOdbc_OK;
     }
 
-    /* 무파라미터: 즉시 실행 + 컬럼 메타데이터 (기존 스트리밍 경로 무변경) */
-    LRC = SQLExecute(LStmt);
+    /* 무파라미터: 즉시 실행 + 컬럼 메타데이터 */
+    LRC = RunText(LSt);
     if (!SqlExecOk(LRC))   /* SQL_NO_DATA(0행 UPDATE/DELETE)는 성공 */
     {
         SetOdbcError(LDB, SQL_HANDLE_STMT, LStmt);
@@ -618,10 +663,10 @@ static int ExecuteDeferredOdbcStmt(OdbcStmt* LSt)
         }
     }
 
-    if (!SqlExecOk(SQLExecute(LSt->hStmt)))   /* SQL_NO_DATA(0행 UPDATE/DELETE)는 성공 */
+    if (!SqlExecOk(Settle(LSt->db, LSt->hStmt, SQLExecute(LSt->hStmt))))   /* SQL_NO_DATA(0행 UPDATE/DELETE)는 성공 */
     {
         SetOdbcError(LSt->db, SQL_HANDLE_STMT, LSt->hStmt);
-        return LumiOdbc_ERROR;
+        return FailStmt(LSt);
     }
 
     SetupOdbcColumns(LSt);
@@ -740,9 +785,9 @@ static int AskParamTypes(OdbcStmt* ASt, int* ATypes, int ACount)
     SQLRETURN LRC = SQLBindParameter(LAsk, 1, SQL_PARAM_INPUT, SQL_C_WCHAR,
         LText.size() > 4000 ? SQL_WLONGVARCHAR : SQL_WVARCHAR, LText.size(), 0, (SQLPOINTER)LText.c_str(), 0, &LInd);
     if (SqlOk(LRC))
-        LRC = SQLExecDirectW(LAsk, (SQLWCHAR*)
+        LRC = Settle(LDB, LAsk, SQLExecDirectW(LAsk, (SQLWCHAR*)
             L"exec sp_executesql N'set xact_abort off; exec sp_describe_undeclared_parameters @tsql = @text', "
-            L"N'@text nvarchar(max)', @text = ?", SQL_NTS);
+            L"N'@text nvarchar(max)', @text = ?", SQL_NTS));
 
     int LFound = 0;
     while (SqlOk(LRC))
@@ -752,7 +797,7 @@ static int AskParamTypes(OdbcStmt* ASt, int* ATypes, int ACount)
         if (LColumns >= 3)
         {
             /* parameter_ordinal, name, suggested_system_type_id */
-            while (SqlOk(LRC = SQLFetch(LAsk)))
+            while (SqlOk(LRC = Settle(LDB, LAsk, SQLFetch(LAsk))))
             {
                 SQLINTEGER LOrdinal = 0, LType = 0;
                 SQLLEN LOrdinalInd = 0, LTypeInd = 0;
@@ -768,7 +813,7 @@ static int AskParamTypes(OdbcStmt* ASt, int* ATypes, int ACount)
         }
         /* read to the end: what is left would be cancelled with the handle, and with XACT_ABORT ON a cancel ends the
            transaction as well */
-        LRC = SQLMoreResults(LAsk);
+        LRC = Settle(LDB, LAsk, SQLMoreResults(LAsk));
     }
 
     bool LTold = LRC == SQL_NO_DATA && LFound == ACount;
@@ -825,7 +870,7 @@ static int StepImpl(HOdbcStmt AStmt)
     {
         LSt->executed = true;
         if (ExecuteDeferredOdbcStmt(LSt) != LumiOdbc_OK)
-            return LumiOdbc_ERROR;
+            return FailStmt(LSt);
     }
 
     if (LSt->executeFailed)
@@ -833,17 +878,17 @@ static int StepImpl(HOdbcStmt AStmt)
     if (LSt->finished)
         return LumiOdbc_DONE;
 
-    SQLRETURN LRC = LSt->colCount == 0 ? SQL_NO_DATA : SQLFetch(LSt->hStmt);
+    SQLRETURN LRC = LSt->colCount == 0 ? SQL_NO_DATA : Settle(LSt->db, LSt->hStmt, SQLFetch(LSt->hStmt));
     if (LRC == SQL_NO_DATA)
     {
         LSt->finished = true;
-        return ReadToEnd(LSt->db, LSt->hStmt) == LumiOdbc_OK ? LumiOdbc_DONE : LumiOdbc_ERROR;
+        return ReadToEnd(LSt->db, LSt->hStmt) == LumiOdbc_OK ? LumiOdbc_DONE : FailStmt(LSt);
     }
 
     if (!SqlOk(LRC))
     {
         SetOdbcError(LSt->db, SQL_HANDLE_STMT, LSt->hStmt);
-        return LumiOdbc_ERROR;
+        return FailStmt(LSt);
     }
 
     /* Fetch each column via SQLGetData (1-based!) */
@@ -979,17 +1024,17 @@ static int ResetImpl(HOdbcStmt AStmt)
            표시한다(Reset 후 Bind* 로 값을 바꾸면 옛 std::string/vector 버퍼가 재할당돼 dangling). */
         SQLFreeStmt(LSt->hStmt, SQL_RESET_PARAMS);
         LSt->executed = false;
-        LSt->executeFailed = false;
     }
     else if (LSt->executed)
     {
         /* 무파라미터 stmt 는 재실행해 커서를 처음으로 되감는다(스트리밍은 rewind 불가). */
-        if (!SqlExecOk(SQLExecute(LSt->hStmt)))   /* SQL_NO_DATA 는 성공 */
+        if (!SqlExecOk(RunText(LSt)))   /* SQL_NO_DATA 는 성공 */
         {
             SetOdbcError(LSt->db, SQL_HANDLE_STMT, LSt->hStmt);
-            return LumiOdbc_ERROR;
+            return FailStmt(LSt);
         }
     }
+    LSt->executeFailed = false;
     LSt->rowFetched = false;
     LSt->finished = false;
     return LumiOdbc_OK;
@@ -1115,10 +1160,7 @@ int __stdcall LumiOdbc_BindParamCount(HOdbcStmt AStmt)
 {
     if (!AStmt) return 0;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
-    if (LSt->db && LSt->db->broken) return LSt->paramCount;
-    SQLSMALLINT LCount = 0;
-    SQLNumParams(LSt->hStmt, &LCount);
-    return (int)LCount;
+    return LSt->paramCount;
 }
 
 int __stdcall LumiOdbc_BindInt64(HOdbcStmt AStmt, int AIdx, int64_t AValue)
@@ -1223,7 +1265,7 @@ static int BeginImpl(HOdbcDB ADB)
     if (LDB->isSqlServer)
     {
         if (LDB->inTransaction) return LumiOdbc_OK;
-        int LResult = ExecuteImpl(ADB, L"BEGIN TRANSACTION");
+        int LResult = ExecuteImpl(ADB, L"BEGIN TRANSACTION", false);
         if (LResult == LumiOdbc_OK) LDB->inTransaction = true;
         return LResult;
     }
@@ -1249,7 +1291,7 @@ static int CommitImpl(HOdbcDB ADB)
         /* Fails (3902) when the server has no transaction any more. A procedure that left a BEGIN of its own open has
            raised @@TRANCOUNT: the first COMMIT would then save nothing and tell no error. */
         int LResult = ExecuteImpl(ADB,
-            L"COMMIT TRANSACTION; WHILE @@TRANCOUNT > 0 AND XACT_STATE() = 1 COMMIT TRANSACTION");
+            L"COMMIT TRANSACTION; WHILE @@TRANCOUNT > 0 AND XACT_STATE() = 1 COMMIT TRANSACTION", false);
         if (LResult == LumiOdbc_OK) LDB->inTransaction = false;
         return LResult;
     }
@@ -1275,7 +1317,7 @@ static int RollbackImpl(HOdbcDB ADB)
     if (LDB->isSqlServer)
     {
         if (!LDB->inTransaction) return LumiOdbc_OK;
-        int LResult = ExecuteImpl(ADB, L"IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION");
+        int LResult = ExecuteImpl(ADB, L"IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION", false);
         if (LResult == LumiOdbc_OK) LDB->inTransaction = false;
         return LResult;
     }

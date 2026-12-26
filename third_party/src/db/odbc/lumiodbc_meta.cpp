@@ -87,7 +87,7 @@ static bool QuerySimple(OdbcDB* ADB, const wchar_t* ASQL, SimpleResult& AOut)
         return false;
     }
 
-    SQLRETURN LRC = SQLExecDirectW(LStmt, (SQLWCHAR*)ASQL, SQL_NTS);
+    SQLRETURN LRC = Settle(ADB, LStmt, SQLExecDirectW(LStmt, (SQLWCHAR*)ASQL, SQL_NTS));
     if (!SqlOk(LRC))
     {
         SetOdbcError(ADB, SQL_HANDLE_STMT, LStmt);

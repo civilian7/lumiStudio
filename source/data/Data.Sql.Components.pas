@@ -894,6 +894,11 @@ type
     ///     반환하지 않고 영향 받은 행 수만 <c>RowsAffected</c> 에 남긴다. 데이터셋이 열려 있으면
     ///     실행 전 먼저 <c>Close</c> 한다(결과셋 상태에서 실행 방지, 고전 TQuery 관례).
     /// </summary>
+    /// <remarks>
+    ///   주의: SQL Server 는 파라미터가 있는 문장을 프로시저처럼 실행한다. 그 안에서 만든 <c>#</c> 임시 표
+    ///   (<c>select ... into #t where x = :a</c>)와 <c>SET</c>, <c>USE</c> 는 문장이 끝나면 오류 없이 사라진다. 임시 표는
+    ///   파라미터 없는 문장으로 먼저 만들고 <c>insert into #t select ... where x = :a</c> 로 채울 것.
+    /// </remarks>
     /// <exception cref="EDatabaseError">Connection 이 지정되지 않았거나 SQL 실행이 실패한 경우 발생</exception>
     procedure ExecSQL;
 

@@ -72,7 +72,7 @@ constexpr unsigned char PARAM_DOUBLE = 2;
 struct OdbcStmt {
     SQLHSTMT     hStmt = SQL_NULL_HSTMT;
     OdbcDB*      db = nullptr;
-    std::wstring sql;                     /* SQL Server: the text with its ? markers, kept for DescribeParamsImpl */
+    std::wstring sql;                     /* the text as it was given, with its ? markers */
 
     int           colCount = 0;
     std::wstring* colNames = nullptr;
@@ -115,6 +115,10 @@ std::wstring JsonEscape(const std::wstring& AStr);
 
 void SetError(OdbcDB* ADB, int ACode, const wchar_t* AMsg);
 void SetOdbcError(OdbcDB* ADB, SQLSMALLINT AHandleType, SQLHANDLE AHandle);
+/* The answer of a call that ran or read a statement. SQL Server's old driver ("SQL Server") says SUCCESS_WITH_INFO when a
+   statement of a batch has failed and more of them follow, and tells the error only in its records: that is SQL_ERROR
+   here. Every SQLExecDirect, SQLExecute, SQLFetch and SQLMoreResults of a program's statement goes through it. */
+SQLRETURN Settle(OdbcDB* ADB, SQLHSTMT AStmt, SQLRETURN ARC);
 /* SQLSTATE class '01' (warning) 항목들을 ring buffer (max 64) 에 push.
    PRINT / RAISERROR(severity ≤ 10) / NULL eliminated / general warning 등 수집. */
 void CollectInfoMessages(OdbcDB* ADB, SQLSMALLINT AHandleType, SQLHANDLE AHandle);

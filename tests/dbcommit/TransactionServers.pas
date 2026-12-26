@@ -12,6 +12,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  System.StrUtils,
   System.Classes,
   System.SyncObjs;
 {$ENDREGION}
@@ -21,7 +22,7 @@ type
 
   TTransactionServer = class;
 
-  { one accepted connection: Serve returns when the client is gone }
+  { one accepted connection: Serve returns when the client is gone. The server ends it, waits for it and frees it. }
   TServerSession = class(TThread)
   protected
     FServer: TTransactionServer;
@@ -47,6 +48,8 @@ type
     FLock: TCriticalSection;
     FPort: Integer;
     FSessionClass: TServerSessionClass;
+    { made by the accepting thread alone }
+    FSessions: TArray<TServerSession>;
     FSaved: TArray<string>;
     FSeen: TArray<string>;
   protected
@@ -64,6 +67,8 @@ type
     AbortsAnyway: Boolean;
     { PostgreSQL: the names in the dictionary }
     Tables, Columns: TArray<string>;
+    { SQL Server: how the requests with a statement came since Forget: b = a text, p = by a procedure (sp_prepexec) }
+    Ways: string;
     { PostgreSQL: a table that is not there }
     Missing: string;
     constructor Create(ASessionClass: TServerSessionClass);
@@ -123,6 +128,16 @@ type
     FAborts: Boolean;
     FIsolation: string;
     FLanguage: string;
+    { the tables #... made in it }
+    FTemporary: TArray<string>;
+    { SET NOCOUNT ON }
+    FCountsHidden: Boolean;
+    { the driver has asked for TDS 7.1, as the old one "SQL Server" does }
+    FOlder: Boolean;
+    { sends an answer, in the form the driver knows }
+    procedure Reply(const ATokens: TBytes);
+    { waits like WAITFOR, until the driver says stop (its answer: stopped) or for three seconds }
+    function Wait: TBytes;
     { XACT_ABORT as it is now, of the session or of the server }
     function Aborts: Boolean;
     { as after the login, except for the isolation level; what the driver is told }
@@ -166,7 +181,9 @@ function getsockname(ASocket: TSocketHandle; var AAddress: TSocketAddress; var A
 function recv(ASocket: TSocketHandle; ABuffer: Pointer; ALength, AFlags: Integer): Integer; stdcall; external Winsock;
 function send(ASocket: TSocketHandle; ABuffer: Pointer; ALength, AFlags: Integer): Integer; stdcall; external Winsock;
 function closesocket(ASocket: TSocketHandle): Integer; stdcall; external Winsock;
+function shutdown(ASocket: TSocketHandle; AHow: Integer): Integer; stdcall; external Winsock;
 function ntohs(AValue: Word): Word; stdcall; external Winsock;
+function ioctlsocket(ASocket: TSocketHandle; ACommand: Integer; var AValue: Cardinal): Integer; stdcall; external Winsock;
 {$ENDREGION}
 
 {$REGION 'TServerSession'}
@@ -174,7 +191,6 @@ constructor TServerSession.Create(AServer: TTransactionServer; ASocket: TSocketH
 begin
   FServer := AServer;
   FSocket := ASocket;
-  FreeOnTerminate := True;
   inherited Create(False);
 end;
 
@@ -202,7 +218,8 @@ begin
   try
     Serve;
   finally
-    closesocket(FSocket);
+    { the client sees the end; the number stays taken until the server closes it, so nobody shuts down another's }
+    shutdown(FSocket, 2);
   end;
 end;
 
@@ -250,6 +267,15 @@ destructor TTransactionServer.Destroy;
 begin
   Terminate;
   closesocket(FListener);
+  { no session is made after the accepting thread has ended }
+  WaitFor;
+  for var Session in FSessions do
+  begin
+    shutdown(Session.FSocket, 2);
+    Session.WaitFor;
+    closesocket(Session.FSocket);
+    Session.Free;
+  end;
   inherited;
   FLock.Free;
 end;
@@ -261,7 +287,7 @@ begin
     var Client := accept(FListener, nil, nil);
     if Client = InvalidSocket then
       Break;
-    FSessionClass.Create(Self, Client);
+    FSessions := FSessions + [FSessionClass.Create(Self, Client)];
   end;
 end;
 
@@ -332,6 +358,7 @@ begin
   try
     FSaved := nil;
     FSeen := nil;
+    Ways := '';
     Trips := 0;
   finally
     FLock.Leave;
@@ -879,6 +906,15 @@ begin
   Result := [$AA, Length(Body) and $FF, Length(Body) shr 8] + Body + [$FD, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 end;
 
+{ a message that is no error, as of PRINT }
+function TdsTold(const AMessage: string): TBytes;
+begin
+  var Text := TEncoding.Unicode.GetBytes(AMessage);
+  var Body: TBytes := [0, 0, 0, 0, 1, 0, Length(AMessage), 0];
+  Body := Body + Text + [0, 0, 1, 0, 0, 0];
+  Result := [$AB, Length(Body) and $FF, Length(Body) shr 8] + Body;
+end;
+
 { the driver is told when a transaction begins (8), is committed (9) or rolled back (10) }
 function TdsTransaction(AKind: Byte): TBytes;
 begin
@@ -886,6 +922,75 @@ begin
     Result := [$E3, 11, 0, 8, 8, 1, 0, 0, 0, 0, 0, 0, 0, 0]
   else
     Result := [$E3, 11, 0, AKind, 0, 8, 1, 0, 0, 0, 0, 0, 0, 0];
+end;
+
+{ an answer of TDS 7.4 in the form of 7.1: shorter numbers, and no word about transactions }
+function InOlderForm(const ATokens: TBytes): TBytes;
+begin
+  Result := nil;
+  var Place := 0;
+  while Place < Length(ATokens) do
+  begin
+    case ATokens[Place] of
+      { done: the count has four bytes }
+      $FD:
+        begin
+          Result := Result + Copy(ATokens, Place, 9);
+          Inc(Place, 13);
+        end;
+      { an error, a message: the line has two bytes }
+      $AA, $AB:
+        begin
+          var Size := ATokens[Place + 1] or (Integer(ATokens[Place + 2]) shl 8);
+          Result := Result + [ATokens[Place], Byte(Size - 2), Byte((Size - 2) shr 8)] + Copy(ATokens, Place + 3, Size - 2);
+          Inc(Place, Size + 3);
+        end;
+      $E3:
+        begin
+          var Size := ATokens[Place + 1] or (Integer(ATokens[Place + 2]) shl 8);
+          if not (ATokens[Place + 3] in [8, 9, 10]) then
+            Result := Result + Copy(ATokens, Place, Size + 3);
+          Inc(Place, Size + 3);
+        end;
+      { one column of XACT_STATE: its user type has two bytes; the row follows }
+      $81:
+        begin
+          Result := Result + Copy(ATokens, Place, 3) + Copy(ATokens, Place + 5, 6);
+          Inc(Place, 11);
+        end;
+      $D1:
+        begin
+          Result := Result + Copy(ATokens, Place, 4);
+          Inc(Place, 4);
+        end;
+    else
+      raise Exception.CreateFmt('A token the stand-in does not know: %x', [ATokens[Place]]);
+    end;
+  end;
+end;
+
+procedure TSqlServerSession.Reply(const ATokens: TBytes);
+begin
+  SendBytes(TdsAnswer(if FOlder then InOlderForm(ATokens) else ATokens));
+end;
+
+function TSqlServerSession.Wait: TBytes;
+const
+  { FIONREAD: how many bytes have come }
+  AskWaiting = $4004667F;
+begin
+  for var I := 1 to 60 do
+  begin
+    Sleep(50);
+    var Waiting: Cardinal := 0;
+    if (ioctlsocket(FSocket, AskWaiting, Waiting) = 0) and (Waiting >= 8) then
+    begin
+      ReadBytes(8);
+      FServer.See('(stopped)');
+      Exit([$FD, $22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    end;
+  end;
+  Result := TdsDone;
 end;
 
 function TSqlServerSession.Aborts: Boolean;
@@ -900,6 +1005,8 @@ begin
   FImplicit := False;
   FAborts := False;
   FLanguage := '';
+  FTemporary := nil;
+  FCountsHidden := False;
   { ENVCHANGE 18: the reset is done }
   Result := Result + [$E3, 3, 0, 18, 0, 0];
 end;
@@ -962,6 +1069,20 @@ begin
     Exit(TdsDone);
   end;
 
+  var Mark := Pos('#', Text);
+  if Mark > 0 then
+  begin
+    var Table := Text.Substring(Mark - 1).Split([' ', '('])[0];
+    if Text.StartsWith('CREATE TABLE') or Text.Contains(' INTO #') and Text.StartsWith('SELECT') then
+      FTemporary := FTemporary + [Table]
+    else
+    if not MatchStr(Table, FTemporary) then
+      Exit(TdsError(208, 16, 'Invalid object name ''' + Table + '''.'));
+    Exit(TdsDone(1));
+  end;
+
+  if Text.StartsWith('WAITFOR') then
+    Exit(Wait);
   if Text.StartsWith('PRINT SESSION') then
   begin
     FServer.See(Format('(session: %s, xact_abort %s, language "%s", trancount %d)',
@@ -977,7 +1098,10 @@ begin
       FAborts := Text.Contains('ON')
     else
     if Text.Contains('LANGUAGE') then
-      FLanguage := ASql.Substring('set language '.Length);
+      FLanguage := ASql.Substring('set language '.Length)
+    else
+    if Text.Contains('NOCOUNT') then
+      FCountsHidden := Text.Contains(' ON');
     Exit(TdsDone);
   end;
   if Text.StartsWith('SELECT XACT_STATE') then
@@ -1044,9 +1168,22 @@ begin
     Exit(Result + TdsDone);
   end;
 
-  for var Part in ASql.Split([';']) do
+  var Parts := ASql.Split([';']);
+  for var I := 0 to High(Parts) do
   begin
-    var Statement := Part.Trim;
+    var Statement := Parts[I].Trim;
+    { a statement that fails, and the server goes on with the next one }
+    if Statement.Contains('refused') then
+    begin
+      if Statement.Contains('told') then
+        Result := Result + TdsTold('told before');
+      Result := Result + TdsError(2627, 14, 'Violation of PRIMARY KEY constraint.');
+      if I = High(Parts) then
+        Exit;
+      { more is to come }
+      Result[Length(Result) - 12] := 3;
+      Continue;
+    end;
     if FImplicit and not FInTransaction and ChangesData(Statement) then
     begin
       FInTransaction := True;
@@ -1070,11 +1207,16 @@ begin
     if ChangesData(Statement) then
     begin
       Change(Statement);
-      Result := Result + [$FD, $11, 0, $C3, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+      var Done: TBytes := [$FD, $11, 0, $C3, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+      if FCountsHidden then
+        Done[1] := 1;
+      if FCountsHidden or Statement.Contains('nothing') then
+        Done[5] := 0;
+      Result := Result + Done;
     end;
   end;
   if (Length(Result) > 13) and (Result[Length(Result) - 13] = $FD) then
-    Result[Length(Result) - 12] := $10
+    Result[Length(Result) - 12] := Result[Length(Result) - 12] and not 1
   else
     Result := Result + TdsDone;
 end;
@@ -1082,7 +1224,7 @@ end;
 { the text of the statement in a message: from its first word on, wherever it starts }
 function StatementIn(const AMessage: TBytes; AOffset: Integer): string;
 const
-  Starts: array[0..13] of string = ('print ', 'set ', 'exec ', 'begin tran', 'set implicit', 'select', 'insert', 'update', 'delete', 'create', 'if @@trancount', 'commit',
+  Starts: array[0..15] of string = ('waitfor', 'truncate', 'print ', 'set ', 'exec ', 'begin tran', 'set implicit', 'select', 'insert', 'update', 'delete', 'create', 'if @@trancount', 'commit',
     'rollback', 'save transaction');
 begin
   Result := '';
@@ -1133,19 +1275,21 @@ begin
       { the login: acknowledged (TDS 7.4, "Microsoft SQL Server" 15.0.2000), the packet size, done }
       $10:
         begin
-          var Acknowledge: TBytes := [$AD, 50, 0, 1, $74, 0, 0, 4, 20];
+          { the version it has asked for, the other way round }
+          FOlder := Message[7] = $71;
+          var Acknowledge: TBytes := [$AD, 50, 0, 1, Message[7], Message[6], Message[5], Message[4], 20];
           var ServerVersion: TBytes := [15, 0, 7, 208];
           var PacketSize: TBytes := [$E3, 19, 0, 4, 4];
           var OldSizeLength: TBytes := [4];
           SendBytes(TdsAnswer(
             Acknowledge + TEncoding.Unicode.GetBytes('Microsoft SQL Server') + ServerVersion +
             PacketSize + TEncoding.Unicode.GetBytes('4096') + OldSizeLength + TEncoding.Unicode.GetBytes('4096') +
-            TdsDone));
+            (if FOlder then InOlderForm(TdsDone) else TdsDone)));
         end;
     else
       if Header[0] = 14 then
       begin
-        SendBytes(TdsAnswer(Renewed + Manage(Message)));
+        Reply(Renewed + Manage(Message));
         Continue;
       end;
       var Statement := StatementIn(Message, 0);
@@ -1164,13 +1308,13 @@ begin
           not FServer.AbortsAnyway;
         if Aborts and not OffInside and Whole.Contains('untyped') then
           Refusal := Finish(10) + Refusal;
-        SendBytes(TdsAnswer(Renewed + Refusal));
+        Reply(Renewed + Refusal);
         Continue;
       end;
       if Whole.Contains('sp_describe') then
       begin
         FServer.See('(columns asked)');
-        SendBytes(TdsAnswer(Renewed + TdsDone));
+        Reply(Renewed + TdsDone);
         Continue;
       end;
       if Statement.Contains('die') then
@@ -1178,10 +1322,29 @@ begin
       if Statement = '' then
       begin
         FServer.See('(message ' + IntToStr(Header[0]) + ')');
-        SendBytes(TdsAnswer(Renewed + TdsDone));
+        Reply(Renewed + TdsDone);
       end
       else
-        SendBytes(TdsAnswer(Renewed + Run(Statement)));
+      if Header[0] = 1 then
+      begin
+        FServer.Ways := FServer.Ways + 'b';
+        Reply(Renewed + Run(Statement));
+      end
+      else
+      begin
+        { a prepared statement is run as a procedure is: what it SETs and the tables #... it makes end with it }
+        FServer.Ways := FServer.Ways + 'p';
+        var Aborted := FAborts;
+        var Isolated := FIsolation;
+        var Spoken := FLanguage;
+        var Made := FTemporary;
+        var Told := Run(Statement);
+        FAborts := Aborted;
+        FIsolation := Isolated;
+        FLanguage := Spoken;
+        FTemporary := Made;
+        Reply(Renewed + Told);
+      end;
     end;
   end;
 end;
