@@ -12,7 +12,7 @@ requires
   rtl,
   rtlwinx,
   barcode,
-  netserver,
+  phonelink,
   vcl,
   vclctrls,
   vclbarcode,

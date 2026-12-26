@@ -1,7 +1,7 @@
 package vclphonelink;
 
 { A phone in the same network on a form (TPhoneLinkView): the QR code of a TPhoneLink's address, the address and what
-  has come. Over netserver (TPhoneLink itself, without the screen) and vclbarcode (the code). Its own package, as an
+  has come. Over phonelink (TPhoneLink itself, without the screen) and vclbarcode (the code). Its own package, as an
   application without it needs neither the network nor lumibarcode.dll. }
 
 {$I package.inc}
@@ -11,7 +11,7 @@ requires
   rtl,
   rtlwinx,
   barcode,
-  netserver,
+  phonelink,
   vcl,
   vclctrls,
   vclbarcode;

@@ -1,0 +1,21 @@
+package phonelink;
+
+{ A phone in the same network, without the screen (TPhoneLink): the PC opens one address, the phone's browser sends
+  photos and text to it and takes what the PC hands out. A package of its own over netserver, so that a program with an
+  HTTP server does not carry the phone's page. vclphonelink shows it on a form. Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  net,
+  nettls,
+  nethttp,
+  netserver;
+
+contains
+  Net.PhoneLink;
+
+end.

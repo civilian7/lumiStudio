@@ -148,7 +148,7 @@ PACKAGES = [
     ('vclai', 'source/vcl/vclai.fpk', 'Vcl.AiReg', [
         ('AI', [('Vcl.AiChat', 'TAiChat', 'AiChat')]),
     ]),
-    # a phone in the same network: the link (netserver's, without the screen) and what shows its QR code
+    # a phone in the same network: the link (phonelink's, without the screen) and what shows its QR code
     ('vclphonelink', 'source/vcl/vclphonelink.fpk', 'Vcl.PhoneLinkReg', [
         ('Internet', [('Net.PhoneLink', 'TPhoneLink', None), ('Vcl.PhoneLinkView', 'TPhoneLinkView', 'Image')]),
     ]),

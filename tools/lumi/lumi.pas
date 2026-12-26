@@ -82,16 +82,16 @@ const
     (an application's too); vcllottie Lottie (lumithorvg.dll); vclwebview web pages (lumiwebview.dll); vclterminal the terminal (lumishell.dll); vclmermaid
     diagrams (lumimermaid.dll); vclscript the paint box a script draws (over script); vclchartbase what charts are drawn with (the figure, the axes, panes), vclchart the chart;
     vclx the remaining widgets, vclpivot, vclbarcode,
-    vclboards, vcldock, vclinspector, vclreport (reports: the component, the preview, the designer; over report), vclapp (an application's frame), appshell and vclshell (a business application's shell), vclai (a chat with an AI service, over ai), vclphonelink (a phone in the same network: the QR code of its address, over netserver and vclbarcode) by feature; designide the form designer (a design host's, an application's with a designer);
+    vclboards, vcldock, vclinspector, vclreport (reports: the component, the preview, the designer; over report), vclapp (an application's frame), appshell and vclshell (a business application's shell), vclai (a chat with an AI service, over ai), vclphonelink (a phone in the same network: the QR code of its address, over phonelink and vclbarcode) by feature; designide the form designer (a design host's, an application's with a designer);
     dbsql the database components (TDatabase, TQuery, TTable over the drivers' native libraries); dbrest the REST data
     components (TRestConnection, TRestDataSet over net); dataexport exporting rows and the xlsx engine;
     dataexcel Excel and a database (import, link, sync, XLReport); sheet a spreadsheet's workbook without the screen (formulas, .xlsx),
     vclsheet its control; compress the codecs
     and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); audio recording and playing speech (lumiaudio.dll); script JavaScript without the screen (lumiquickjs.dll), reportscript a report's script (over report and script); barcode a symbol's bars without the screen (lumibarcode.dll), reportbarcode a report's barcodes (over report and barcode), reportdata a report's data module (its own connections and queries, over report, dbsql and nethttp); net the sockets, nettls TLS (OpenSSL), nethttp the
-    clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's, scriptnet a script's WebSocket
+    clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, phonelink a phone in the same network without the screen (over netserver), netapiclient the API client tool's, scriptnet a script's WebSocket
     (over script and nethttp); ai asking an AI service (over nethttp), aitesting the pretended one for tests; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..58] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'sheet', 'report', 'compress', 'ripgrep', 'audio', 'script', 'reportscript', 'barcode', 'reportbarcode', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'reportdata', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..59] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'sheet', 'report', 'compress', 'ripgrep', 'audio', 'script', 'reportscript', 'barcode', 'reportbarcode', 'net', 'nettls', 'nethttp', 'netserver', 'phonelink', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'reportdata', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchartbase', 'vclchart', 'vclx', 'vclsheet',
     'vclinspector', 'vclreport', 'vclapp', 'appshell', 'vclshell', 'vclxweb', 'vclai', 'vclphonelink', 'designide', 'testing');
@@ -103,9 +103,9 @@ type
 
 const
   { the network by what it does, in build order: the sockets; TLS over OpenSSL; the clients (TCP, HTTP, REST,
-    WebSocket); the servers; the API client tool's engine }
-  NetPackages: array[0..5] of TControlPackage = ((Name: 'net'; Base: '11C000000'), (Name: 'nettls'; Base: '11B000000'),
-    (Name: 'nethttp'; Base: '141000000'), (Name: 'netserver'; Base: '142000000'), (Name: 'netapiclient'; Base: '143000000'),
+    WebSocket); the servers; a phone in the same network; the API client tool's engine }
+  NetPackages: array[0..6] of TControlPackage = ((Name: 'net'; Base: '11C000000'), (Name: 'nettls'; Base: '11B000000'),
+    (Name: 'nethttp'; Base: '141000000'), (Name: 'netserver'; Base: '142000000'), (Name: 'phonelink'; Base: '128000000'), (Name: 'netapiclient'; Base: '143000000'),
     (Name: 'scriptnet'; Base: '145000000'));
 
   { the visual library's packages (source\vcl\<name>.fpk), in the order lumi lib builds them (each after what it
@@ -114,7 +114,7 @@ const
     the terminal, Mermaid, JavaScript, the charts' base, the chart, the stock chart -, the data-aware ones in vcldb, or with their feature's; vclx the
     other widgets; the inspector; vclreport reports on the screen and their designer (over report); vclapp an application's frame; appshell a business shell's contracts
     and state without a window, vclshell its form and screens; vclxweb what draws with web pages over those;
-    vclai a chat with an AI service (over ai); vclphonelink a phone in the same network (over netserver and
+    vclai a chat with an AI service (over ai); vclphonelink a phone in the same network (over phonelink and
     vclbarcode); designide the form designer }
   ControlPackages: array[0..31] of TControlPackage = ((Name: 'vcl'; Base: '120000000'),
     (Name: 'vclctrls'; Base: '148000000'), (Name: 'vclgrid'; Base: '170000000'), (Name: 'vcldb'; Base: '130000000'),
@@ -2126,7 +2126,7 @@ begin
     ClearDir(LibDir + 'rtl\');
     ClearDir(RedistDir);
   end;
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, sheet, report, compress, ripgrep, audio, script, reportscript, barcode, reportbarcode, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, reportdata, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclx, vclsheet, vclreport, appshell, vclshell, vclai, vclphonelink, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, sheet, report, compress, ripgrep, audio, script, reportscript, barcode, reportbarcode, net, nettls, nethttp, netserver, phonelink, netapiclient, scriptnet, ai, aitesting, dbrest, reportdata, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclx, vclsheet, vclreport, appshell, vclshell, vclai, vclphonelink, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := True;
   if not LibIncremental then
@@ -2244,7 +2244,8 @@ begin
     Result := BuildPackage(PlatformDir + 'source\report\reportbarcode.fpk', PackageBase('reportbarcode'),
       ['@' + NetDir + '\net.cfg'], [LibDir, PlatformDir + 'source\report']);
   { the network (source\net, SC's), out of the rtl, by what it does: the sockets; TLS (OpenSSL); the clients
-    (TCP, HTTP, WebSocket) over compress; the servers; the API client tool's engine; a script's WebSocket }
+    (TCP, HTTP, WebSocket) over compress; the servers; a phone in the same network; the API client tool's engine; a
+    script's WebSocket }
   for var NetPackage in NetPackages do
     if Result then
       Result := BuildPackage(NetDir + '\' + NetPackage.Name + '.fpk', NetPackage.Base, ['@' + NetDir + '\net.cfg'],
@@ -2335,6 +2336,7 @@ begin
       PackageUnits(PlatformDir + 'source\data\sheet.fpk') +
       PackageUnits(PlatformDir + 'source\net\net.fpk') + PackageUnits(PlatformDir + 'source\net\nettls.fpk') +
       PackageUnits(PlatformDir + 'source\net\nethttp.fpk') + PackageUnits(PlatformDir + 'source\net\netserver.fpk') +
+      PackageUnits(PlatformDir + 'source\net\phonelink.fpk') +
       PackageUnits(PlatformDir + 'source\rtl\compress.fpk') + PackageUnits(PlatformDir + 'source\rtl\ripgrep.fpk') +
       PackageUnits(PlatformDir + 'source\rtl\audio.fpk') +
       PackageUnits(PlatformDir + 'source\rtl\script.fpk') + PackageUnits(PlatformDir + 'source\rtl\barcode.fpk') +

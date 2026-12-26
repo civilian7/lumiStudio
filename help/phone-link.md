@@ -84,3 +84,12 @@ PhoneLink1.OfferText('계좌 123-45-67890', '입금 계좌');
 ## 뷰
 
 `TPhoneLinkView`는 보여 주기만 합니다. `ShowAddress`를 끄면 주소 글자를, `ShowStatus`를 끄면 상태 줄을 숨깁니다. QR 코드는 테마와 관계없이 흰 바탕에 검게 그립니다.
+
+## 패키지
+
+| 패키지 | 유닛 |
+|---|---|
+| `phonelink` | `Net.PhoneLink`(`TPhoneLink`). 화면이 없습니다. |
+| `vclphonelink` | `Vcl.PhoneLinkView`(`TPhoneLinkView`) |
+
+앱은 유닛을 `uses`에 적기만 하면 됩니다. 앱을 자기 패키지로 나누어 `requires`를 직접 적는다면, `Net.PhoneLink`를 쓰는 패키지에 `phonelink`를 적습니다. 예전에는 `netserver`에 들어 있었으므로 `netserver`만 적은 패키지는 `LUMI0087` 오류가 납니다. `phonelink`를 더하면 되고, HTTP 서버를 따로 쓰지 않으면 `netserver`는 빼도 됩니다.

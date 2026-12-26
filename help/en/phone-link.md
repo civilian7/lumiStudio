@@ -84,3 +84,12 @@ Some limits remain:
 ## The view
 
 `TPhoneLinkView` only shows. Turn `ShowAddress` off to hide the address in letters, `ShowStatus` off to hide the state lines. The QR code is black on white whatever the theme.
+
+## Packages
+
+| Package | Unit |
+|---|---|
+| `phonelink` | `Net.PhoneLink` (`TPhoneLink`), without a screen |
+| `vclphonelink` | `Vcl.PhoneLinkView` (`TPhoneLinkView`) |
+
+An application only names the unit in its `uses`. If you split an application into packages of its own and write their `requires`, add `phonelink` to the one that uses `Net.PhoneLink`. The unit used to be in `netserver`, so a package that names only `netserver` now stops with `LUMI0087`. Add `phonelink`; `netserver` can go unless the package uses the HTTP server itself.

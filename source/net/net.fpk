@@ -4,7 +4,8 @@ package net;
   addresses and access lists, UDP, raw sockets, DNS records, the network interfaces; a program as an MCP server over
   standard input and output. No native library.
   Over it, by what they do: nettls (TLS over OpenSSL), nethttp (the TCP, HTTP and WebSocket clients), netserver
-  (the HTTP and WebSocket servers), netapiclient (the API client tool's engine). Run-only. }
+  (the HTTP and WebSocket servers), phonelink (a phone in the same network), netapiclient (the API client tool's
+  engine). Run-only. }
 {$RUNONLY}
 {$I package.inc}
 
