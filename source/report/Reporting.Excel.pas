@@ -56,6 +56,8 @@ const
   { a digit of the workbook's own font (Arial 10), in dots at 96 to an inch }
   DigitWidth = 7;
   EmuPerMm = 36000;
+  { Excel prints Malgun Gothic with 1.46 to 1.59 of its size from line to line, the report with 1.33 }
+  LineStretch = 1.2;
 
 type
   TSide = (sdLeft, sdRight, sdTop, sdBottom);
@@ -484,6 +486,10 @@ begin
   { row by row: only the cells something is in }
   var Grid: TArray<TArray<TGridCell>>;
   SetLength(Grid, RowCount, ColumnCount);
+  var Heights: TArray<Double>;
+  SetLength(Heights, RowCount);
+  for var J := 0 to RowCount - 1 do
+    Heights[J] := Rows[J + 1] - Rows[J];
   var Merges := TList<string>.Create;
   var Xml := TStringBuilder.Create;
   try
@@ -514,6 +520,15 @@ begin
         if Piece.Mark.Cell[0].Text <> '' then
           FPages.Warnings.Add(SRes(@SReportExcelOverlap, [Piece.Mark.Cell[0].Text]));
         Continue;
+      end;
+
+      { on paper Excel's lines are further apart than the report's: the last row makes room for them }
+      if (Piece.Mark.Cell[0].TextHeight > 0) and (Piece.Mark.Cell[0].Angle = 0) then
+      begin
+        var Missing := Piece.Mark.Cell[0].TextHeight * LineStretch;
+        for var J := Area.Top to Area.Bottom - 1 do
+          Missing := Missing - Heights[J];
+        Heights[Area.Bottom - 1] := Heights[Area.Bottom - 1] + Max(Missing, 0);
       end;
 
       var Border := BorderOf(Piece.Mark.Cell[0]);
@@ -602,7 +617,7 @@ begin
     begin
       { 409 points is the highest Excel has }
       Xml.Append(Format('<row r="%d" ht="%s" customHeight="1">', [J + 1,
-        ReportXmlNumber(Min((Rows[J + 1] - Rows[J]) / 25.4 * 72, 409))]));
+        ReportXmlNumber(Min(Heights[J] / 25.4 * 72, 409))]));
       for var K := 0 to ColumnCount - 1 do
       begin
         var Here := Grid[J, K];

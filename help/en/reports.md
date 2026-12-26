@@ -437,6 +437,8 @@ Cells get values, not texts: numbers and dates are kept with their format, so Ex
 Report1.ExportExcel('C:\work\ledger.xlsx', xsPages);
 ```
 
+A row with several lines of text may come out a little higher than in the report, so that nothing is cut off when Excel prints it. Bold, colours and subscripts of an HTML text are kept; the colour behind its letters is left out, since an Excel cell cannot have it.
+
 Ellipses, slanted lines, the background and the watermark are left out. A text that lies wholly over another one is left out too, and named in `Pages.Warnings`.
 
 ## Saving as a Hangul document
