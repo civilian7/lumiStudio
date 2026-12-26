@@ -41,7 +41,9 @@ With `--adapters`, a project that uses `TStringGrid` or `TDrawGrid` gets the uni
 `TGrid`, with Delphi's rows and columns. `Cells`, `ColCount`, `RowCount`, `ColWidths`, `RowHeights`, `Rows`, `Cols`,
 `Objects`, `Selection`, `MouseToCell`, `CellRect`, `OnSelectCell` and `OnDrawCell` work as before, and your forms and
 code keep them. So does a grid that makes its own editor: `CreateEditor`, `TInplaceEdit` with its `KeyDown`,
-`KeyPress` and `UpdateContents`, `InplaceEditor`, `EditorMode`, `CanEditShow` and `OnGetEditMask`. What `TGrid` adds, such as sorting and `Columns`, is there as well. The unit is yours to change.
+`KeyPress` and `UpdateContents`, `InplaceEditor`, `EditorMode`, `CanEditShow` and `OnGetEditMask`. A grid that follows
+the mouse works too: `FGridState`, `ColumnMoved`, `RowMoved`, `ColWidthsChanged`, `RowHeightsChanged`, `SizeChanged`,
+`CalcSizingState`, `FocusCell`, `MoveColRow`, `OnColumnMoved`, `OnRowMoved` and `OnFixedCellClick`. What `TGrid` adds, such as sorting and `Columns`, is there as well. The unit is yours to change.
 
 These things differ:
 
@@ -49,6 +51,11 @@ These things differ:
 - `OnDrawCell` draws on a picture of the cell: use the `Rect` it gets and the grid's `Canvas`.
 - When the user picks a cell that `OnSelectCell` refuses, the selection moves there and back.
 - `OnSetEditText` comes once, when the editor closes with another text, not at each key. Esc leaves the cell as it was.
+- Columns and rows are sized while the mouse moves, so `ColWidthsChanged` and `RowHeightsChanged` come more than once.
+- `FGridState` follows the mouse. Write `gsNormal` into it to drop the drag that goes on; another value starts nothing.
+- Rows are not moved while the grid is sorted, filtered or grouped, and the title row is not moved at all.
+- The wheel scrolls the grid after `DoMouseWheelDown` or `DoMouseWheelUp` returned False; it does not move the current cell.
+- `DrawingStyle` and `GetEditStyle` are not there.
 - There is no `TInplaceEditList`: give the column a list with `Columns[I].EditorKind` and `PickList`.
 
 Without `--adapters`, or when the table gives `TStringGrid` a class, the grid becomes that class (`TGrid` by itself),

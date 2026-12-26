@@ -18,6 +18,7 @@ uses
   Winapi.Windows,
   Winapi.Messages,
   fpcunit,
+  TestPictures,
   testregistry,
   Vcl.Base.Graphics,
   Vcl.Base.Controls,
@@ -191,7 +192,7 @@ end;
 procedure TMdiBackgroundTests.SetUp;
 begin
   Vcl.Base.Forms.Application.Unattended := True;
-  FFolder := IncludeTrailingPathDelimiter(TPath.Combine(ExtractFilePath(ParamStr(0)), 'background'));
+  FFolder := PictureFolder + 'background\';
   ForceDirectories(FFolder);
   FShot := Vcl.Graphics.TBitmap.Create;
   FPaints := 0;
@@ -1022,7 +1023,7 @@ begin
       AssertEquals('written the same again', Text, Design.Save);
 
       { from another folder: its full name, which is read as well }
-      var Outside := TPath.Combine(TPath.GetDirectoryName(ExcludeTrailingPathDelimiter(FFolder)), 'outside.png');
+      var Outside := PictureFolder + 'outside.png';
       TFile.WriteAllBytes(Outside, Bytes(OnePoint));
       Opened.MDIBackground.LoadFromFile(Outside);
       Text := Design.Save;

@@ -95,6 +95,9 @@ const
 type
   TCustomGrid = class;
 
+  /// <summary>누른 마우스가 그리드에서 하고 있는 일 — 없음, 칸 고르기, 열 폭·행 높이 조절, 열·행 옮기기.</summary>
+  TGridPointerAction = (gpaNone, gpaSelectCells, gpaSizeColumn, gpaSizeRow, gpaMoveColumn, gpaMoveRow);
+
   /// <summary>
   ///   행 번호 목록 — 넣은 순서를 지키면서 <c>Contains</c> 는 해시로 답합니다(선택된 행 집합).
   /// </summary>
@@ -2183,7 +2186,6 @@ type
     /// <param name="ATargetLine">옮겨갈 줄.</param>
     /// <returns>컬럼 인덱스. 찾지 못하면 -1.</returns>
     function NearestColInLine(ACol, ATargetLine: Integer): Integer;
-    function DataBottom: Integer;
     function DataRight: Integer;
     /// <summary>수직 스크롤바 띠 폭(px). 공용 규격(TScrollBarRenderer)에서 가져오며 DPI 스케일된다.</summary>
     function VScrollW: Integer;
@@ -2206,7 +2208,6 @@ type
     procedure ClearSelectionAndNotify;
     procedure UpdateActiveFiltersFlag;
     function FindSortKeyIndex(AColIndex: Integer): Integer;
-    function FindInsertCol(AX: Integer): Integer;
     function FixedColsWidth: Integer;
     /// <summary>우측 고정 컬럼들의 폭 합. 고정이 없으면 0.</summary>
     function FixedColsRightWidth: Integer;
@@ -2415,8 +2416,6 @@ type
     ///   그 자리에서만 마우스를 받는다(나머지는 디자이너 몫: 그리드 고르기·옮기기).
     /// </summary>
     procedure CMDesignHitTest(var AMsg: TCMDesignHitTest); message CM_DESIGNHITTEST;
-    /// <summary>머리글 열 경계(크기 조절 자리)에 있는 열. 없으면 -1. MouseDown 의 크기 조절 시작과 같은 판정.</summary>
-    function  ColResizeEdgeAt(X, Y: Integer): Integer;
     procedure WMTimer(var Message: TWMTimer); message WM_TIMER;
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
@@ -2452,6 +2451,33 @@ type
     property IsEditing: Boolean read FEditing;
     function  DrawsLiteralText: Boolean; override;
     procedure CancelPointerTracking; override;
+    /// <summary>머리글 열 경계(크기 조절 자리)에 있는 열. 없으면 -1. MouseDown 의 크기 조절 시작과 같은 판정.</summary>
+    function  ColResizeEdgeAt(X, Y: Integer): Integer;
+    /// <summary>끌던 열을 AX 에서 놓으면 들어갈 자리(그 열의 앞). 파생이 놓을 수 있는 자리를 좁힌다.</summary>
+    function  FindInsertCol(AX: Integer): Integer; virtual;
+    /// <summary>머리글을 끌어 이 열을 옮길 수 있는가. 기본은 모두 True.</summary>
+    function  CanMoveColumn(ACol: Integer): Boolean; virtual;
+    /// <summary>누른 마우스가 지금 하고 있는 일.</summary>
+    function  PointerAction: TGridPointerAction;
+    /// <summary>누른 마우스가 할 일이 정해졌다(<see cref="PointerAction"/>). OnMouseDown 보다 먼저 온다.</summary>
+    procedure PointerActionStarted; virtual;
+    { 마우스를 누른 자리에서 끌기를 시작한다 — 그다음은 MouseMove·MouseUp 이 맡는다. 인디케이터가 없는 파생 그리드가
+      제 손잡이 자리(고정 열)에서 쓴다. }
+    procedure StartSizingColumn(ACol, AX: Integer);
+    procedure StartSizingRow(ARow, AY: Integer);
+    procedure StartMovingColumn(ACol, AX, AY: Integer);
+    procedure StartMovingRow(ARow: Integer);
+    /// <summary>행이 옮겨진 뒤 — 끌기·Alt+화살표·<c>MoveRow</c>·실행 취소 모두. 데이터 행 번호다.</summary>
+    procedure RowWasMoved(AFrom, ATo: Integer); virtual;
+    /// <summary>한 행의 높이가 바뀐 뒤. 데이터 행 번호다.</summary>
+    procedure RowHeightWasSet(ARow: Integer); virtual;
+    /// <summary>행 수·열 수·열 폭 가운데 무엇이 바뀌었을 수 있다 — 바뀌는 길은 모두 여기를 지난다(묶음 갱신 중에는 끝에
+    ///   한 번). 무엇이 달라졌는지는 파생이 견준다.</summary>
+    procedure LayoutMayHaveChanged; virtual;
+    /// <summary>현재 칸을 옮긴다. 정렬·필터 중에는 화면 행이다.</summary>
+    /// <param name="AKeepAnchor">True 면 선택의 기준 칸을 두고 그 칸부터 새 칸까지 고른다(Shift+이동과 같다).</param>
+    /// <param name="AShow">True 면 새 칸이 보이게 굴린다.</param>
+    procedure MoveCurrentTo(ACol, ARow: Integer; AKeepAnchor, AShow: Boolean);
     /// <summary>디자인 중 열 머리글 → 그 열.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
     /// <summary>True — 열 끌기는 그리드 자신의 끌기(삽입 표시·밴드)를 쓴다.</summary>
@@ -2807,6 +2833,8 @@ type
     function GetTotalColumnsWidth: Integer;
     function GetIndicatorOffset: Integer;
     function GetDataRight: Integer;
+    /// <summary>행이 그려지는 자리의 아래 끝(그 아래는 푸터·가로 막대).</summary>
+    function DataBottom: Integer;
 
     procedure CreateParams(var Params: TCreateParams); override;
     procedure DblClick; override;
@@ -11945,6 +11973,7 @@ begin
     if Result then
     begin
       Invalidate;
+      RowWasMoved(AFrom, ATo);
     end;
 
     Exit;
@@ -11973,6 +12002,139 @@ begin
   Invalidate;
 
   Result := True;
+  RowWasMoved(AFrom, ATo);
+end;
+
+function TCustomGrid.PointerAction: TGridPointerAction;
+begin
+  if FResizing then
+  begin
+    Result := gpaSizeColumn;
+  end
+  else
+  if FRowResizing then
+  begin
+    Result := gpaSizeRow;
+  end
+  else
+  if FDraggingCol >= 0 then
+  begin
+    Result := gpaMoveColumn;
+  end
+  else
+  if FRowMoveFrom >= 0 then
+  begin
+    Result := gpaMoveRow;
+  end
+  else
+  if FCellDragging or FIndicatorDragging then
+  begin
+    Result := gpaSelectCells;
+  end
+  else
+  begin
+    Result := gpaNone;
+  end;
+end;
+
+procedure TCustomGrid.PointerActionStarted;
+begin
+end;
+
+function TCustomGrid.CanMoveColumn(ACol: Integer): Boolean;
+begin
+  Result := True;
+end;
+
+procedure TCustomGrid.StartSizingColumn(ACol, AX: Integer);
+begin
+  FResizing := True;
+  FResizeColIndex := ACol;
+  FResizeStartX := AX;
+  FResizeStartWidth := Sc96(FColumns[ACol].Width);
+  PointerActionStarted;
+end;
+
+procedure TCustomGrid.StartSizingRow(ARow, AY: Integer);
+begin
+  FRowResizing := True;
+  FResizeRowIndex := ARow;
+  FResizeStartY := AY;
+  FResizeStartHeight := GetActualRowHeight(ARow);
+  PointerActionStarted;
+end;
+
+procedure TCustomGrid.StartMovingColumn(ACol, AX, AY: Integer);
+begin
+  FDraggingCol := ACol;
+  FDragStartX := AX;
+  FDragX := AX;
+  FDragY := AY;
+  FDragInsertPos := ACol;
+  PointerActionStarted;
+end;
+
+procedure TCustomGrid.StartMovingRow(ARow: Integer);
+begin
+  FRowMoveFrom := ARow;
+  FRowMoveTo := ARow;
+  PointerActionStarted;
+end;
+
+procedure TCustomGrid.RowWasMoved(AFrom, ATo: Integer);
+begin
+end;
+
+procedure TCustomGrid.RowHeightWasSet(ARow: Integer);
+begin
+end;
+
+procedure TCustomGrid.LayoutMayHaveChanged;
+begin
+end;
+
+procedure TCustomGrid.MoveCurrentTo(ACol, ARow: Integer; AKeepAnchor, AShow: Boolean);
+begin
+  if FEditing then
+  begin
+    HideEditor(True);
+    if FEditing then
+    begin
+      Exit;   { 검증 거부 — 편집기가 남아 있는 동안은 옮기지 않는다 }
+    end;
+  end;
+
+  var LAnchorCol := FSelAnchorCol;
+  var LAnchorRow := FSelAnchorRow;
+  FCol := ACol;
+  FRow := ARow;
+  SyncSelectionToCurrent;
+
+  if AKeepAnchor and IsRangeSelect and (LAnchorCol >= 0) and (LAnchorRow >= 0) then
+  begin
+    FSelAnchorCol := LAnchorCol;
+    FSelAnchorRow := LAnchorRow;
+
+    if FSelectionMode = smRow then
+    begin
+      FSelectedRows.Clear;
+      for var I := Min(LAnchorRow, ARow) to Max(LAnchorRow, ARow) do
+      begin
+        FSelectedRows.Add(I);
+      end;
+    end
+    else
+    begin
+      FSelection.SelectRange(TGridRange.Create(LAnchorCol, LAnchorRow, ACol, ARow));
+    end;
+  end;
+
+  if AShow then
+  begin
+    MakeCellVisible(ACol, ARow);
+  end;
+
+  Invalidate;
 end;
 
 function TCustomGrid.NewItemRowEnabled: Boolean;
@@ -18132,10 +18294,7 @@ begin
 
         if Abs(Y - LRY) <= ResizeHitZone then
         begin
-          FRowResizing := True;
-          FResizeRowIndex := R;
-          FResizeStartY := Y;
-          FResizeStartHeight := GetActualRowHeight(R);
+          StartSizingRow(R, Y);
           inherited;
           Exit;
         end;
@@ -18182,13 +18341,13 @@ begin
         { 인디케이터 드래그 시작 — AllowRowMove 면 '행 이동', 아니면 기존 '범위 선택'. }
         if CanMoveRows and not IsNewItemRow(LRow) then
         begin
-          FRowMoveFrom := LRow;
-          FRowMoveTo := LRow;
+          StartMovingRow(LRow);
         end
         else
         begin
           FIndicatorDragging := True;
           FIndicatorDragAnchor := LRow;
+          PointerActionStarted;
         end;
 
         Invalidate;
@@ -18250,10 +18409,7 @@ begin
           Continue;
         end;
 
-        FResizing := True;
-        FResizeColIndex := LSlot.Col;
-        FResizeStartX := X;
-        FResizeStartWidth := Sc96(FColumns[LSlot.Col].Width);
+        StartSizingColumn(LSlot.Col, X);
         inherited;
 
         Exit;
@@ -18267,12 +18423,8 @@ begin
       LCol := HeaderColAtPos(X, Y);
       if (Button = mbLeft) and (LCol >= 0) then
       begin
-        FDraggingCol := LCol;
-        FDragStartX := X;
-        FDragX := X;
-        FDragY := Y;
-        FDragInsertPos := LCol;
         FHeaderClickCol := -1;
+        StartMovingColumn(LCol, X, Y);
       end;
 
       inherited;
@@ -18440,12 +18592,11 @@ begin
       LCol := ColAtX(X);
       if LCol >= 0 then
       begin
-        FDraggingCol := LCol;
-        FDragStartX := X;
-        FDragX := X;
-        FDragY := Y;
-        FDragInsertPos := LCol;
         FHeaderClickCol := LCol;
+        if CanMoveColumn(LCol) then
+        begin
+          StartMovingColumn(LCol, X, Y);
+        end;
       end;
     end;
 
@@ -18634,6 +18785,7 @@ begin
     FCellDragAdditive := IsRangeSelect and (ssCtrl in Shift);
     FCellDragLastRange := TGridRange.Empty;
     FAutoEditPending := EffectiveAutoEdit(LCol);
+    PointerActionStarted;
   end;
 
   Invalidate;
@@ -19331,6 +19483,16 @@ begin
     FHeaderClickCol := -1;
     inherited;
     Exit;
+  end;
+
+  { 끌어 옮길 수 없는 열의 머리글을 누른 것 — 끌기는 없었어도 누르면 열을 고르는 것은 같다. }
+  if (FHeaderClickCol >= 0) and (Button = mbLeft) and (FSelectionMode <> smRow) and
+     FIndicator.SelectColumnOnHeaderClick and (HeaderColAtPos(X, Y) = FHeaderClickCol) then
+  begin
+    SelectColumnRange(FHeaderClickCol, Shift);
+    Invalidate;
+
+    DoSelectionChanged;
   end;
 
   FHeaderClickCol := -1;
@@ -22488,10 +22650,23 @@ begin
   begin
     if AValue < 16 then
       AValue := 16;
+
+    var LChanged := TRowData(FRows[ARow]).RowHeight <> AValue;
     TRowData(FRows[ARow]).RowHeight := AValue;
 
     if FUpdateCount = 0 then
+    begin
+      if HandleAllocated then
+      begin
+        UpdateMetrics;   { 보이는 행 수가 달라진다 }
+      end;
       Invalidate;
+    end;
+
+    if LChanged then
+    begin
+      RowHeightWasSet(ARow);
+    end;
   end;
 end;
 
@@ -23382,6 +23557,10 @@ begin
   { Parent 미설정 / 핸들 미생성 시 ClientWidth 접근하면 EInvalidOperation }
   if not HandleAllocated then
   begin
+    if FUpdateCount = 0 then
+    begin
+      LayoutMayHaveChanged;
+    end;
     Exit;
   end;
 
@@ -23440,6 +23619,11 @@ begin
   LVisibleW := DataRight - IndicatorOffset;
   if FScrollLeft > LTotalW - LVisibleW then
     FScrollLeft := Max(0, LTotalW - LVisibleW);
+
+  if FUpdateCount = 0 then
+  begin
+    LayoutMayHaveChanged;
+  end;
 end;
 
 procedure TCustomGrid.IncrementalSearchChar(AChar: Char);

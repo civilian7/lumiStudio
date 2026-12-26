@@ -15,6 +15,7 @@ uses
   fpcunit,
   testregistry,
   TestChk,
+  TestPictures,
   Vcl.WinControls,
   Vcl.Controls,
   Vcl.Forms,
@@ -534,7 +535,7 @@ begin
   FMemo.SetFocus;
   Application.ProcessMessages;
 
-  var Picture := TPath.Combine(TPath.GetTempPath, 'lumi-edits-colors.bmp');
+  var Picture := PictureFile('colors.bmp');
   var Shot := TBitmap.Create;
   try
     FHost.SaveScreenshot(Picture);

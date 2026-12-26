@@ -20,6 +20,7 @@ uses
   fpcunit,
   testregistry,
   TestChk,
+  TestPictures,
   OwnDesktop,
   Vcl.Menus,
   Vcl.Themes,
@@ -890,7 +891,7 @@ const
   Titles: array[0..3] of string = ('A', 'B', 'C', 'D');
   Groups: array[0..3] of string = ('', 'G', 'G', '');
 begin
-  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'gridgroups.bmp');
+  var Picture := PictureFile('gridgroups.bmp');
   var Host := TForm.CreateNew(nil);
   var Shot := TBitmap.Create;
   try
@@ -945,7 +946,7 @@ end;
 
 procedure TControlsTests.Grid_RowSelection_LeavesOutRowMerges;
 begin
-  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'gridmerge.bmp');
+  var Picture := PictureFile('gridmerge.bmp');
   var Host := TForm.CreateNew(nil);
   var Shot := TBitmap.Create;
   try
@@ -1464,7 +1465,7 @@ const
   AllEdges = [beTop, beBottom, beLeft, beRight];
   Cases: array[0..4] of TBorderEdges = ([], AllEdges, [beLeft], [beTop, beRight], AllEdges);
 begin
-  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'gridframe.bmp');
+  var Picture := PictureFile('gridframe.bmp');
   var Host := TForm.CreateNew(nil);
   var Shot := TBitmap.Create;
   try
@@ -1520,7 +1521,7 @@ end;
 
 procedure TControlsTests.Grid_SelectedCell_KeepsItsFontStyle;
 begin
-  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'gridbold.bmp');
+  var Picture := PictureFile('gridbold.bmp');
   var Host := TForm.CreateNew(nil);
   var Shot := TBitmap.Create;
   try
@@ -1616,7 +1617,7 @@ end;
 
 procedure TControlsTests.Divider_IsItsParentsColor;
 begin
-  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'divider.bmp');
+  var Picture := PictureFile('divider.bmp');
   var Host := TForm.CreateNew(nil);
   var Shot := TBitmap.Create;
   try
@@ -1672,7 +1673,7 @@ begin
     Chk.AreEqual('수정한 날짜', SLang('shelllistview.col.modified'), 'Korean');
 
     { what the application loads goes over it }
-    var Own := TPath.Combine(TPath.GetTempPath, 'lumi-controls-test.lang');
+    var Own := TPath.Combine(TPath.GetTempPath, 'lumi-controls-test-' + IntToStr(GetCurrentProcessId) + '.lang');
     TFile.WriteAllText(Own, 'shelllistview.col.modified=Mine' + LineEnding, TEncoding.UTF8);
     LoadLangFile(Own);
     TFile.Delete(Own);
@@ -2151,7 +2152,7 @@ begin
 
     Viewer.SelectEntry(0);
     Viewer.CopySelected;
-    Host.SaveScreenshot(TPath.Combine(ExtractFilePath(ParamStr(0)), 'logvirtual.bmp'));
+    Host.SaveScreenshot(PictureFile('logvirtual.bmp'));
   finally
     Host.Free;
   end;
@@ -2200,7 +2201,7 @@ begin
     Viewer.ColumnWidth[lcSource] := 200;
     AssertEquals(200, Viewer.ColumnWidth[lcSource]);
     AssertTrue('the width is the application''s', Viewer.HeaderColumnRect(lcSource).Width > Measured);
-    Host.SaveScreenshot(TPath.Combine(ExtractFilePath(ParamStr(0)), 'logsource.bmp'));
+    Host.SaveScreenshot(PictureFile('logsource.bmp'));
   finally
     Host.Free;
   end;
@@ -2249,7 +2250,7 @@ begin
 
     Viewer.ColumnWidth[lcTimestamp] := 150;
     AssertEquals('set by the application', 150, Viewer.ColumnWidth[lcTimestamp]);
-    Host.SaveScreenshot(TPath.Combine(ExtractFilePath(ParamStr(0)), 'logcolumns.bmp'));
+    Host.SaveScreenshot(PictureFile('logcolumns.bmp'));
   finally
     Host.Free;
   end;
@@ -2424,7 +2425,7 @@ begin
     Viewer.Filter.Levels := [llError, llInfo];
     Viewer.SearchTerms := ['thr', 'ONE'];
     Application.ProcessMessages;
-    Host.SaveScreenshot(TPath.Combine(ExtractFilePath(ParamStr(0)), 'logheader.bmp'));
+    Host.SaveScreenshot(PictureFile('logheader.bmp'));
     Viewer.SearchTerms := nil;
     Viewer.Filter.Levels := [llError];
     AssertTrue(Viewer.ColumnFiltered(lcLevel));
@@ -2461,7 +2462,7 @@ end;
 { a line without a tag left the tag's column out: its message began where the tag would be }
 procedure TControlsTests.LogViewer_MessageStartsAfterAnEmptyTag;
 begin
-  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'logtag.bmp');
+  var Picture := PictureFile('logtag.bmp');
   var Shot := autofree TBitmap.Create;
   var Host := TForm.CreateNew(nil);
   try
@@ -2542,7 +2543,7 @@ begin
     AssertEquals('total', Grid.FooterValue(0));
     AssertEquals('-1,000', Grid.FooterValue(1));
     { a band with a box around each value, none where there is no value: looked at in the capture }
-    Host.SaveScreenshot(TPath.Combine(ExtractFilePath(ParamStr(0)), 'gridfooter.bmp'));
+    Host.SaveScreenshot(PictureFile('gridfooter.bmp'));
     Grid.Columns[1].FooterText := '';
     AssertEquals('the function again without a text', Summed, Grid.FooterValue(1));
   finally
@@ -2581,7 +2582,7 @@ end;
 
 procedure TControlsTests.Grid_EmptyBoxShowsOnTheSelectedRow;
 begin
-  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'gridbox.bmp');
+  var Picture := PictureFile('gridbox.bmp');
   var Shot := autofree TBitmap.Create;
   var Host := TForm.CreateNew(nil);
   try
@@ -2616,7 +2617,8 @@ begin
         Result := Canvas.Pixels[Round((Cell.CenterPoint.X + AFromCenter) * Factor), Round(Cell.CenterPoint.Y * Factor)];
       end;
     { This has failed a few times in a run among other tests and never alone: when it does, the picture is kept
-      beside the program (gridbox.failed.bmp) and the message says what was read and where the pointer was. }
+      in the pictures of this process, which stay after a failure (TestPictures), and the message says what was read
+      and where the pointer was. }
     var Pointer: TPoint;
     GetCursorPos(Pointer);
     if Pixel(0, 2, 20) = Pixel(0, 4, 20) then
@@ -4145,7 +4147,7 @@ end;
 
 procedure TControlsTests.Settings_CategoriesAreFrames;
 begin
-  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'settingsframes.bmp');
+  var Picture := PictureFile('settingsframes.bmp');
   var Shown := '';
   var Dialog: TSettingsForm := nil;
   var RightGap := -1;
@@ -4645,7 +4647,7 @@ end;
 
 procedure TControlsTests.VirtualKeyboard_TypesKoreanAndEnglish;
 begin
-  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'keyboard.bmp');
+  var Picture := PictureFile('keyboard.bmp');
   var Host := TForm.CreateNew(nil);
   try
     Host.SetBounds(0, 0, 900, 420);
@@ -4835,7 +4837,7 @@ end;
 
 procedure TControlsTests.Button_ConfirmNeedsASecondPress;
 begin
-  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'buttonconfirm.bmp');
+  var Picture := PictureFile('buttonconfirm.bmp');
   var Host := TForm.CreateNew(nil);
   try
     Host.SetBounds(0, 0, 420, 160);
@@ -4884,7 +4886,7 @@ end;
 
 procedure TControlsTests.VirtualKeyboard_MaxLengthAndPassword;
 begin
-  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'keyboardcompact.bmp');
+  var Picture := PictureFile('keyboardcompact.bmp');
   var Host := TForm.CreateNew(nil);
   try
     Host.SetBounds(0, 0, 820, 420);
@@ -5198,7 +5200,7 @@ begin
     Host.Show;
     Host.Repaint;
     Application.ProcessMessages;
-    var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'amountedit.bmp');
+    var Picture := PictureFile('amountedit.bmp');
     Host.SaveScreenshot(Picture);
     Chk.IsTrue(TFile.Exists(Picture), 'the picture');
   finally
@@ -5642,7 +5644,7 @@ end;
 
 procedure TControlsTests.Button_WordWrapBreaksTheCaption;
 begin
-  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'wordwrap.bmp');
+  var Picture := PictureFile('wordwrap.bmp');
   var Host := TForm.CreateNew(nil);
   var Shot := TBitmap.Create;
   try
@@ -5683,7 +5685,7 @@ end;
 
 procedure TControlsTests.SpeedButton_IconPositionPlacesThePicture;
 begin
-  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'iconposition.bmp');
+  var Picture := PictureFile('iconposition.bmp');
   var Host := TForm.CreateNew(nil);
   var Shot := TBitmap.Create;
   try
@@ -8019,7 +8021,7 @@ end;
 { the form as it is painted now }
 procedure Photograph(AHost: TForm; AShot: TBitmap);
 begin
-  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'toolpicture.bmp');
+  var Picture := PictureFile('toolpicture.bmp');
   AHost.Repaint;
   for var I := 1 to 3 do
     Application.ProcessMessages;
