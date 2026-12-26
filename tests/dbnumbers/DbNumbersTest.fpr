@@ -490,8 +490,37 @@ begin
       { a column of a type made in the database: a domain }
       Server.Rule('update t set dq = $1', [20000]);
       Server.Rule('update t set dw = $1', [20001], [True]);
+      Server.RefuseStatement('update t set dw = ''0.5''', '22P02');
       Expect('update t set dq = abs(:a)', 0.7, 'numeric 0.7');
       Refuse('update t set dw = abs(:a)', 0.7);
+      Server.Rule('insert into d values ($1, $2)', [PostgresInteger, 20001], [False, True]);
+      Server.RefuseStatement('insert into d values (null, ''0.5'')', '22P02');
+      Refuse('insert into d select 1, abs(:a)', 0.7);
+
+      { a number beside the value makes the server take a whole number: where a column keeps a fraction it is told }
+      Server.Rule('update t set q = coalesce($1, 0)', [PostgresInteger]);
+      Server.Rule('update t set q = greatest($1, 0)', [PostgresInteger]);
+      Expect('update t set q = coalesce(:a, 0)', 0.7, 'numeric 0.7');
+      Expect('update t set q = greatest(:a, 0)', Amount, 'numeric 1234.5678');
+      Expect('update t set q = coalesce(:a, 0)', Five, 'integer 5');
+      Server.Rule('update t set q = q + coalesce($1, 0)', [PostgresInteger]);
+      Expect('update t set q = q + coalesce(:a, 0)', 0.7, 'numeric 0.7');
+      Server.Rule('insert into t (q) select coalesce($1, 0)', [PostgresInteger]);
+      Server.Rule('insert into t (q) values ($1)', [PostgresNumeric]);
+      Expect('insert into t (q) select coalesce(:a, 0) from u', 0.7, 'numeric 0.7');
+      Server.Rule('update t set dq = coalesce($1, 0)', [PostgresInteger]);
+      Expect('update t set dq = coalesce(:a, 0)', 0.7, 'numeric 0.7');
+      { ... and where it would be lost it is refused, or left to the server as before }
+      Server.Rule('update t set w = coalesce($1, 0)', [PostgresInteger]);
+      Refuse('update t set w = coalesce(:a, 0)', 0.7);
+      Server.Rule('update t set dw = coalesce($1, 0)', [PostgresInteger]);
+      Refuse('update t set dw = coalesce(:a, 0)', 0.7);
+      Server.Rule('update t set q = coalesce($1, 0) / 2', [PostgresInteger]);
+      Refuse('update t set q = coalesce(:a, 0) / 2', 0.7);
+      Server.Rule('set q = coalesce($1, 0), w = cast($1 as integer)', [PostgresInteger]);
+      Refuse('update t set q = coalesce(:a, 0), w = cast(:a as integer)', 0.7);
+      Server.Rule('set q = pick(coalesce($1, 0))', [PostgresInteger], [True]);
+      Refuse('update t set q = pick(coalesce(:a, 0))', 0.7);
 
       { what the column was is not relied on to refuse }
       Server.Rule('update t set w = $1', [PostgresNumeric]);
@@ -599,6 +628,17 @@ begin
       Refuse('update t set i = i + :a', Amount);
       Expect('select i from t where i = :a', Whole, 'integer 777');
       Refuse('update t set i = i + :a', 0.7);
+      Expect('select i from t where i = :a', Whole, 'integer 777');
+      { nor one for a domain over whole numbers }
+      Refuse('update t set dw = :a', 0.7);
+      Check(not Server.Events.Contains('x'), 'PostgreSQL: in a transaction a domain refuses before the statement is sent', Server.Events);
+      Refuse('update t set dw = :a', 0.8);
+      Expect('update t set dq = :a', 0.7, '20000 0.7');
+      Expect('update t set dq = :a', 0.8, '20000 0.8');
+      Check(Server.Events = 'px', 'PostgreSQL: and what a domain takes is asked once', Server.Events);
+      Expect('update t set dw = :a', Five, '20001 5');
+      Refuse('update t set dw = coalesce(:a, 0)', 0.7);
+      Expect('update t set q = coalesce(:a, 0)', 0.7, 'numeric 0.7');
       Expect('select i from t where i = :a', Whole, 'integer 777');
       Server.Rule('(n) values ($1)', [PostgresNumeric]);
       Expect('insert into t (n) values (:a)', Amount, 'numeric 1234.5678');

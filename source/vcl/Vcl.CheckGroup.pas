@@ -115,7 +115,7 @@ type
     property Item[AIndex: Integer]: TCheckItem read GetItem;
   published
     /// <summary>사용자가 항목을 눌렀을 때 중간 상태를 거치는지. 기본 False.</summary>
-    /// <remarks>True 면 누를 때마다 꺼짐 → 켜짐 → 중간 → 꺼짐 으로 돕니다(표준
+    /// <remarks>True 면 누를 때마다 꺼짐 → 중간 → 켜짐 → 꺼짐 으로 돕니다(
     ///   <c>TCheckBox.AllowGrayed</c> 와 같은 순서).</remarks>
     property AllowGrayed: Boolean read FAllowGrayed write FAllowGrayed default False;
     /// <summary>항목을 가나다순으로 정렬해 보여 줍니다. 기본 False.</summary>
@@ -335,14 +335,14 @@ begin
     Exit;
   end;
 
-  // 3상태 순환 — 표준 TCheckBox.AllowGrayed 와 같은 순서(꺼짐 → 켜짐 → 중간 → 꺼짐).
+  // 3상태 순환 — TCheckBox.AllowGrayed 와 같은 순서(꺼짐 → 중간 → 켜짐 → 꺼짐).
   case GetState(AIndex) of
     scsUnchecked:
-      SetState(AIndex, scsChecked);
-    scsChecked:
       SetState(AIndex, scsGrayed);
+    scsChecked:
+      SetState(AIndex, scsUnchecked);
   else
-    SetState(AIndex, scsUnchecked);
+    SetState(AIndex, scsChecked);
   end;
 end;
 

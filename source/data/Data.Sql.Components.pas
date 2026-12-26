@@ -58,6 +58,8 @@ resourcestring
   SExecSqlNoResult = 'TQuery.ExecSQL: 실행 결과가 없습니다';
   SExecSqlFailed = 'TQuery.ExecSQL: 실행 실패: %s';
   SMapperStatementNotSelectUseExecSql = '매퍼 statement 가 SELECT 가 아닙니다 — ExecSQL 을 사용하세요';
+  SQueryNoResultSet = 'TQuery: 문장은 실행되었지만 돌려주는 결과 집합이 없습니다(바뀐 행 %d) — ' +
+    'insert·update 처럼 결과가 없는 문장은 Open 대신 ExecSQL 로 실행하세요';
   SQueryExecuteFailed = 'TQuery: 쿼리 실행 실패: %s';
   SQueryRefreshFailed = 'TQuery: refresh 실패: %s';
   SFetchMoreCursorInvalidatedByOtherExecution =
@@ -818,6 +820,8 @@ type
     procedure InternalOpen; override;
     procedure InternalRefresh; override;
     procedure LoadFromQueryResult(AQR: TQueryResult);
+    { Open 한 문장이 결과 집합을 돌려주지 않았으면 ENoResultSet }
+    procedure RequireResultSet(AQR: TQueryResult);
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     /// <summary>이 데이터셋이 무엇인지 적는 말. 데이터에는 영향이 없고, 데이터 모듈 디자이너의 찾기가 이름과 함께 봅니다.</summary>
@@ -1159,6 +1163,11 @@ type
     /// </summary>
     property OnUpdateRecord: TUpdateRecordEvent read FOnUpdateRecord write FOnUpdateRecord;
   end;
+
+  /// <summary>
+  ///   결과 집합을 돌려주지 않는 문장(insert, update 등)을 <c>Open</c> 했다. 문장은 이미 실행되었다.
+  /// </summary>
+  ENoResultSet = class(EDatabaseError);
 
   /// <summary>
   ///   SQL 질의 데이터셋. <c>Database</c> 와 <c>SQL</c> 을 넣고 <c>Open</c>(조회) 또는 <c>ExecSQL</c>(실행).
@@ -3829,6 +3838,16 @@ begin
   end;
 end;
 
+procedure TCustomQuery.RequireResultSet(AQR: TQueryResult);
+begin
+  if (AQR = nil) or (Length(AQR.Columns) > 0) then
+    Exit;
+
+  { 이미 실행된 문장이다 — ExecSQL 이 남겼을 것을 남긴다 }
+  FRowsAffected := AQR.Changes;
+  raise ENoResultSet.Create(SRes(@SQueryNoResultSet, [AQR.Changes]));
+end;
+
 procedure TCustomQuery.InternalOpen;
 var
   LQR: TQueryResult;
@@ -3866,6 +3885,7 @@ begin
       if (LQR <> nil) and (not LQR.Success) then
         raise EDatabaseError.Create(SRes(@SQueryExecuteFailed, [LQR.ErrorMessage]));
 
+      RequireResultSet(LQR);
       LoadFromQueryResult(LQR);
     finally
       LQR.Free;
@@ -3880,6 +3900,7 @@ begin
       if (LQR <> nil) and (not LQR.Success) then
         raise EDatabaseError.Create(SRes(@SQueryExecuteFailed, [LQR.ErrorMessage]));
 
+      RequireResultSet(LQR);
       LoadFromQueryResult(LQR);
       FAllFetched := (LQR = nil) or (not LQR.HasMore);
     finally

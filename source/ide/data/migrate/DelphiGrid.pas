@@ -24,7 +24,7 @@ interface
 
 uses
   Winapi.Windows, System.Classes, System.SysUtils, System.Types, System.Generics.Collections, Vcl.Graphics, Vcl.Direct2D,
-  Winapi.Messages, Vcl.WinControls, Vcl.Controls, Vcl.Edit, Vcl.Mask, Vcl.Grid, Vcl.GridEditors;
+  Winapi.Messages, Vcl.WinControls, Vcl.WinForms, Vcl.Controls, Vcl.Edit, Vcl.Mask, Vcl.Grid, Vcl.GridEditors;
 
 type
   TGridOption = (goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goRangeSelect, goDrawFocusSelected, goRowSizing,
@@ -112,6 +112,7 @@ type
   TDrawGrid = class(TGrid)
   private
     FOptions: TGridOptions;
+    FBorderStyle: TBorderStyle;
     FFixedRows: Integer;
     FGridLineWidth: Integer;
     FDefaultDrawing: Boolean;
@@ -168,6 +169,7 @@ type
     function GetLeftCol: Integer;
     procedure SetLeftCol(AValue: Integer);
     procedure SetOptions(AValue: TGridOptions);
+    procedure SetBorderStyle(AValue: TBorderStyle);
     procedure SetGridLineWidth(AValue: Integer);
     function GetRow: Integer;
     procedure SetRow(AValue: Integer);
@@ -294,6 +296,8 @@ type
     property VisibleColCount: Integer read GetVisibleColCount;
     property VisibleRowCount: Integer read GetVisibleRowCount;
   published
+    { a line around the grid, over the edge of its cells: they stay where they are without it }
+    property BorderStyle: TBorderStyle read FBorderStyle write SetBorderStyle default bsSingle;
     { before what follows from them }
     property DefaultColWidth: Integer read GetDefaultColWidth write SetDefaultColWidth default 64;
     property DefaultRowHeight: Integer read GetDefaultRowHeight write SetDefaultRowHeight default 24;
@@ -573,6 +577,7 @@ constructor TDrawGrid.Create(AOwner: TComponent);
 begin
   inherited;
   FDefaultDrawing := True;
+  FBorderStyle := bsSingle;
   FLastCol := -1;
   inherited DefaultColWidth := 64;
   FixedCols := 1;
@@ -764,6 +769,14 @@ begin
     ScrollLeft := ColLeft(AValue - FixedCols);
 end;
 
+procedure TDrawGrid.SetBorderStyle(AValue: TBorderStyle);
+begin
+  if FBorderStyle = AValue then
+    Exit;
+  FBorderStyle := AValue;
+  SetOptions(FOptions);
+end;
+
 procedure TDrawGrid.SetOptions(AValue: TGridOptions);
 begin
   FOptions := AValue;
@@ -778,6 +791,8 @@ begin
     Include(Ours, goGridLines);
   if (FGridLineWidth > 0) and (AValue * [goVertLine, goHorzLine] = [goHorzLine]) then
     Include(Ours, goGridLinesHorzOnly);
+  if FBorderStyle = bsSingle then
+    Include(Ours, goBorder);
   inherited Options := Ours;
   RowResizable := goRowSizing in AValue;
   AllowRowMove := goRowMoving in AValue;

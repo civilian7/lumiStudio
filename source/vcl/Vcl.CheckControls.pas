@@ -42,6 +42,8 @@ type
     FFocusBorder: TBorder;
     FLangKey: string;
     FState: TCheckBoxState;
+    { Toggle 이 이번 누름의 OnClick 을 이미 냈는가 — DoClick 참조 }
+    FIsClickTold: Boolean;
     { 검증 — Required 면 「동의」처럼 켜져 있어야 통과다. }
     FErrorText: string;
     FSavedHint: TSavedHint;
@@ -69,10 +71,15 @@ type
     procedure SetShowFocusRect(AValue: Boolean);
   protected
     /// <summary>
-    ///   클릭·스페이스가 부르는 상태 진행. <see cref="AllowGrayed"/> 면 3단으로 순환합니다.
+    ///   다음 상태로 넘기고 <c>OnClick</c>(또는 액션)을 낸다. 델파이의 <c>Toggle</c> 이다.
+    ///   마우스·스페이스·UIA 가 모두 이것을 부르고, 파생 클래스가 직접 불러도 된다.
     /// </summary>
-    /// <remarks>순환 차례를 바꾸려면 파생에서 재정의합니다.</remarks>
-    procedure ToggleState; virtual;
+    /// <remarks>
+    ///   차례는 델파이와 같다: 해제 → (<see cref="AllowGrayed"/> 면 부분 선택) → 체크 → 해제.
+    ///   재정의해 <c>inherited</c> 를 부르지 않으면 누름을 막고, 대신 <c>State</c> 를 바꾸면 그 누름의
+    ///   <c>OnClick</c> 은 그대로 난다.
+    /// </remarks>
+    procedure Toggle; virtual;
     /// <summary>연결된 액션의 <c>Checked</c> 를 이 체크박스로 옮깁니다.</summary>
     /// <param name="Sender">값을 공급하는 액션.</param>
     /// <param name="CheckDefaults">True 면 이미 값이 설정된 프로퍼티는 건드리지 않습니다.</param>
@@ -748,25 +755,27 @@ begin
   end;
 end;
 
-procedure TCustomCheckBox.ToggleState;
+procedure TCustomCheckBox.Toggle;
 begin
-  { AllowGrayed 면 해제 -> 체크 -> 부분 -> 해제 로 순환한다(표준 TCheckBox 와 같은 차례).
-    꺼져 있으면 부분 선택을 건너뛴다 — 코드로 세운 cbGrayed 는 클릭 한 번에 해제로 간다. }
+  { 부분 선택에서는 AllowGrayed 와 무관하게 체크로 간다 — 여러 값이 섞인 자리의 첫 누름이 「모두 켬」이다. }
   case FState of
     cbUnchecked:
-      SetState(cbChecked);
-    cbChecked:
       if FAllowGrayed then
       begin
         SetState(cbGrayed);
       end
       else
       begin
-        SetState(cbUnchecked);
+        SetState(cbChecked);
       end;
+    cbChecked:
+      SetState(cbUnchecked);
   else
-    SetState(cbUnchecked);
+    SetState(cbChecked);
   end;
+
+  FIsClickTold := True;
+  Click;
 end;
 
 procedure TCustomCheckBox.SetLangKey(const AValue: string);
@@ -971,8 +980,15 @@ end;
 
 procedure TCustomCheckBox.DoClick;
 begin
-  ToggleState;
-  DispatchControlClick(Self, FOnClick);
+  var LBefore := FState;
+  FIsClickTold := False;
+  Toggle;
+
+  { 재정의한 Toggle 이 inherited 없이 State 를 바꿨다 — 바뀌었으니 누름을 알린다(바뀌지 않았으면 막은 것이다). }
+  if not FIsClickTold and (FState <> LBefore) then
+  begin
+    Click;
+  end;
 end;
 
 function TCustomCheckBox.PressesOnEnter: Boolean;
@@ -1033,8 +1049,7 @@ begin
   // 실제 클릭 경로(MouseDown/KeyDown)와 동일하게 Enabled 가드 + OnClick 발화.
   if Enabled then
   begin
-    ToggleState;
-    DispatchControlClick(Self, FOnClick);
+    DoClick;
   end;
 end;
 
@@ -1398,7 +1413,7 @@ begin
   if not FChecked then
   begin
     Checked := True;
-    DispatchControlClick(Self, FOnClick);
+    Click;
   end;
 end;
 
@@ -1538,10 +1553,9 @@ end;
 procedure TRadioButton.UIASelectSelf;
 begin
   // 실제 클릭 경로(MouseDown/KeyDown)와 동일하게 Enabled 가드 + OnClick 발화.
-  if Enabled and not FChecked then
+  if Enabled then
   begin
-    Checked := True;
-    DispatchControlClick(Self, FOnClick);
+    DoClick;
   end;
 end;
 
