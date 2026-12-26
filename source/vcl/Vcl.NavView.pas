@@ -3314,6 +3314,8 @@ begin
       // Border.Visible 기본값이 False 라 켜지 않으면 기존과 동일하다.
       // (기본 인자 ssNormal — Vcl.Style 을 interface uses 에 끌어들이지 않기 위해 인자 생략)
       DrawBorder;
+      // 한 변만 긋는 선(BorderEdges) — 사이드바는 보통 본문 쪽 한 변만 쓴다. 접힌 상태(nvmCompact)도 이 길을 지난다.
+      DrawBorderEdges;
     finally
       D2D.EndDraw;
     end;
