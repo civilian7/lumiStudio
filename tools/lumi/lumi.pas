@@ -6291,6 +6291,8 @@ type
     function Compile(AUnit: TBroughtUnit): TArray<string>;
     { the lines the compiler blames changed where there is only one thing to do; False: there was none }
     function Repair(AUnit: TBroughtUnit): Boolean;
+    { the same for the units it is compiled with that nobody has had yet; ABefore: what the changed ones were }
+    function RepairAll(AUnit: TBroughtUnit; ABefore: TDictionary<TBroughtUnit, string>): Boolean;
     procedure StandIn(AUnit: TBroughtUnit);
     procedure Bring(AUnit: TBroughtUnit);
   public
@@ -6507,6 +6509,33 @@ begin
     WriteUtf8(AUnit.Target, Lines.Text);
 end;
 
+{ units that use each other are compiled together: the first one meets the errors of the others. Such a unit waits for
+  this one, so nobody else touches its file }
+function TLibraryBringer.RepairAll(AUnit: TBroughtUnit; ABefore: TDictionary<TBroughtUnit, string>): Boolean;
+begin
+  Result := Repair(AUnit);
+  var Seen := autofree TList<TBroughtUnit>.Create;
+  for var Text in AUnit.Errors do
+  begin
+    var Mark := Pos('.pas(', LowerCase(Text));
+    var Other: TBroughtUnit;
+    if (Mark = 0) or not FUnits.TryGetValue(LowerCase(ChangeFileExt(ExtractFileName(Copy(Text, 1, Mark + 3)), '')), Other) or
+      (Other = AUnit) or Other.IsTaken or Other.IsAsked or (Seen.IndexOf(Other) >= 0) then
+      Continue;
+    Seen.Add(Other);
+    var Was := ReadSourceText(Other.Target, 65001);
+    Other.Errors := AUnit.Errors;
+    var Changed := Repair(Other);
+    Other.Errors := nil;
+    if Changed then
+    begin
+      Result := True;
+      if not ABefore.ContainsKey(Other) then
+        ABefore.Add(Other, Was);
+    end;
+  end;
+end;
+
 procedure TLibraryBringer.StandIn(AUnit: TBroughtUnit);
 begin
   AUnit.IsStandIn := True;
@@ -6577,16 +6606,25 @@ begin
   begin
     { a fatal error hides the next one: some rounds }
     var Before := ReadSourceText(AUnit.Target, 65001);
+    var Others := autofree TDictionary<TBroughtUnit, string>.Create;
     for var Round := 1 to 30 do
     begin
-      if not Repair(AUnit) then
+      if not RepairAll(AUnit, Others) then
         Break;
       AUnit.Errors := Compile(AUnit);
       if Length(AUnit.Errors) = 0 then
         Break;
     end;
     if Length(AUnit.Errors) > 0 then
+    begin
       WriteUtf8(AUnit.Target, Before);
+      for var Pair in Others do
+      begin
+        WriteUtf8(Pair.Key.Target, Pair.Value);
+        Pair.Key.NotShown := nil;
+        Pair.Key.NotCalled := nil;
+      end;
+    end;
   end;
   if Length(AUnit.Errors) = 0 then
   begin

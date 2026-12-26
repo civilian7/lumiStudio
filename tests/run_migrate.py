@@ -1031,6 +1031,23 @@ def repaired_checks():
         check(subprocess.run([next((WORK / 'repaired-out').rglob('Fix.exe'))], timeout=30).returncode == 42, 'a unit of a library, changed where there is one way: it runs')
 
 
+# two units that use each other, each with a line to change: the compiler tells the errors of both when it is asked for one
+@side_by_side
+def circle_checks():
+    def half(name, other, result):
+        return (f'unit {name};\ninterface\nuses Windows, Classes, Controls, StdCtrls;\ntype\n  T{name} = class(TCustomLabel)\n  public\n    procedure Ink(DC: HDC);\n    function Value: Integer;\n  end;\n'
+                f'implementation\nuses {other};\nprocedure T{name}.Ink(DC: HDC);\nbegin\n  SetBkMode(DC, TRANSPARENT);\nend;\n'
+                f'function T{name}.Value: Integer;\nbegin\n  Result := {result};\n  if T{other}.ClassName = \'\' then\n    Result := 0;\nend;\nend.\n')
+    vendor = source('circle-lib', {'VendorSun.pas': half('VendorSun', 'VendorMoon', 20), 'VendorMoon.pas': half('VendorMoon', 'VendorSun', 13)})
+    code, result = lumi('migrate', source('circle', {
+        'Circle.dpr': "program Circle; uses VendorSun, VendorMoon; begin Halt(TVendorSun.Create(nil).Value + TVendorMoon.Create(nil).Value); end."}), f'--lib={vendor}', '--adapters', f'--out={WORK / "circle-out"}')
+    check(result['migrate']['standIns'] == 0, 'units of a library that use each other: their own code', result)
+    code, result = lumi('build', WORK / 'circle-out')
+    check(code == 0, 'units of a library that use each other: the project builds', result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'circle-out').rglob('Circle.exe'))], timeout=30).returncode == 33, 'units of a library that use each other: it runs')
+
+
 # a library without a source: Delphi writes down what it declares (interfaces, made by it from the sources in library), stand-ins
 # of that; the values a form leaves out, a part of a control, a class with the name of one here
 ASKED = SAMPLES / 'asked'
