@@ -488,6 +488,9 @@ end;
 
 function TBaseProvider.GetRowKeyNames(const ATable: string): TArray<string>;
 begin
+  { another connection may have made the table anew: with a key of before, a statement changes several rows }
+  InvalidateSchemaCache;
+
   { a deferrable key is checked at the commit: until then two rows may have the same one }
   var LDeferrable := False;
   for var LColumn in GetColumns(ATable) do
@@ -526,7 +529,9 @@ end;
 
 function TBaseProvider.GenerateUpdate(const ATable: string): string;
 begin
-  Result := BuildUpdateSQL(FDialect, ATable, GetColumnNames(ATable), GetRowKeyNames(ATable));
+  { first: it reads the table anew }
+  var Keys := GetRowKeyNames(ATable);
+  Result := BuildUpdateSQL(FDialect, ATable, GetColumnNames(ATable), Keys);
 end;
 
 function TBaseProvider.GenerateDelete(const ATable: string): string;

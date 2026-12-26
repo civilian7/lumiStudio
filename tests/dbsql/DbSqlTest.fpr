@@ -235,6 +235,48 @@ begin
     finally
       Data.Free;
     end;
+
+    { a column named rowid is not the place of the row: here each one has the place of the other }
+    Database.Connection.Execute('create table own(RowId integer, content blob)');
+    Database.Connection.Execute('insert into own values(2, zeroblob(6000000)), (1, x''0102'')');
+    for var Sql in ['select content from own', 'select * from own'] do
+    begin
+      var Own := autofree Database.Connection.QueryResult(Sql);
+      Check((Own.BlobList.Count = 2) and (Own.BlobList[0].RowKey = '') and (Length(Own.BlobList[0].Data) = 6000000) and
+        (Length(Own.BlobList[1].Data) = 2), 'row key: a column named rowid is none: ' + Sql);
+    end;
+    { and one named as the hidden column is not taken for it }
+    Database.Connection.Execute('create table hidden(_rowid_ integer, content blob)');
+    Database.Connection.Execute('insert into hidden values(2, zeroblob(6000000)), (1, x''0102'')');
+    var Hidden := autofree Database.Connection.QueryResult('select * from hidden');
+    Check((Hidden.BlobList.Count = 2) and (Hidden.BlobList[0].RowKey = '1') and
+      (Database.Connection.GetBlobSize('hidden', 'content', Hidden.BlobList[0].RowKey) = 6000000), 'row key: a column named _rowid_');
+
+    { a row that is gone is no empty BLOB, one that is null is }
+    var Gone := 0;
+    for var Attempt := 1 to 2 do
+      try
+        if Attempt = 1 then
+          Database.Connection.GetBlobSize('big', 'content', '77')
+        else
+          Database.Connection.ReadBlobChunk('big', 'content', '77', 0, -1);
+      except
+        on E: EDatabaseError do
+          if E.Message.Contains('77') then
+            Inc(Gone);
+      end;
+    Check(Gone = 2, 'row key: a row that is gone is an error, ' + IntToStr(Gone));
+    Database.Connection.Execute('insert into big values(3, 1, null), (4, 1, x'''')');
+    var Told := '';
+    try
+      for var Key in ['3', '4'] do
+        Told := Told + Format('%d %d;', [Database.Connection.GetBlobSize('big', 'content', Key),
+          Length(Database.Connection.ReadBlobChunk('big', 'content', Key, 0, -1))]);
+    except
+      on E: Exception do
+        Told := E.Message;
+    end;
+    Check(Told = '-1 0;0 0;', 'row key: a BLOB that is null or empty is none, ' + Told);
   finally
     Database.Free;
   end;

@@ -19,6 +19,7 @@ uses
 resourcestring
   SQueryNotConnected = '데이터베이스가 연결되어 있지 않습니다';
   SUnknownRowKey = 'BLOB 이 있는 행을 찾을 수 없습니다. 이 서버의 행 식별 값이 아닙니다: %s';
+  SBlobRowGone = 'BLOB 을 읽을 행이 없습니다. 그새 지워졌거나 자리나 키가 바뀌었습니다: %s';
 
 type
   /// <summary>DB 연결 구현체에서 공통으로 쓰는 다중 SQL 실행, 파라미터 치환·바인딩, SAVEPOINT 이름 검증, DDL 판별, 결과 셀 디코딩을 제공한다.</summary>
@@ -64,6 +65,9 @@ type
     ///   조건으로 바꿔 보내면 BLOB 이 비어 있는 것과 구별되지 않습니다.
     /// </summary>
     class procedure UnknownRowKey(const ARowKey: string); static;
+    /// <summary>BLOB 을 다시 읽는 조회가 그 행 하나를 찾았는지 봅니다. 없어진 행은 BLOB 이 비어 있는 것과 다릅니다.</summary>
+    /// <exception cref="EDatabaseError">조회가 실패했거나, 맞는 행이 하나가 아닐 때.</exception>
+    class procedure CheckBlobRow(AResult: TQueryResult; const ARowKey, ASQL: string); static;
     /// <summary>실패해도 되는 물음의 답을 읽습니다. 실패는 로그에 적고 AValue 는 빈 문자열입니다.</summary>
     /// <param name="AValue">첫 행의 첫 열. 행이 없거나 NULL 이어도 빈 문자열이고, 이때 결과는 True 입니다.</param>
     /// <returns>문장이 성공했는지.</returns>
@@ -189,6 +193,14 @@ uses
 class procedure TConnectionCommon.QueryFailed(const AMessage, ASQL: string);
 begin
   raise EDatabaseError.Create(AMessage + ' (' + ASQL + ')');
+end;
+
+class procedure TConnectionCommon.CheckBlobRow(AResult: TQueryResult; const ARowKey, ASQL: string);
+begin
+  if not AResult.Success then
+    QueryFailed(AResult.ErrorMessage, ASQL);
+  if AResult.RowCount <> 1 then
+    raise EDatabaseError.Create(SRes(@SBlobRowGone, [ARowKey]));
 end;
 
 class procedure TConnectionCommon.UnknownRowKey(const ARowKey: string);
@@ -589,11 +601,12 @@ end;
 {$ENDREGION}
 
 var
-  ConnectionCommonTexts: array[0..1] of TResStringItem;
+  ConnectionCommonTexts: array[0..2] of TResStringItem;
 
 initialization
   ConnectionCommonTexts[0].Res := @SQueryNotConnected; ConnectionCommonTexts[0].Name := 'SQueryNotConnected';
   ConnectionCommonTexts[1].Res := @SUnknownRowKey; ConnectionCommonTexts[1].Name := 'SUnknownRowKey';
+  ConnectionCommonTexts[2].Res := @SBlobRowGone; ConnectionCommonTexts[2].Name := 'SBlobRowGone';
   RegisterLangStrings('Data.Sql.Connection.Common', ConnectionCommonTexts);
 
 finalization

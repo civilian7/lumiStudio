@@ -71,6 +71,23 @@ begin
   Result := LumiSqlite_Changes(ADB);
 end;
 
+{ Whether the table has a column that is called rowid: then the name means that column and not the place of the row, and its value
+  is the place of another row. What cannot be asked is taken for yes: the bytes are kept. }
+function HasOwnRowId(ADB: HSQLiteDB; const ATable: string): Boolean;
+begin
+  Result := True;
+  var Statement: HSQLiteStmt := nil;
+  if LumiSqlite_PreparePrimary(ADB, 'SELECT 1 FROM pragma_table_xinfo(?) WHERE name = ''rowid'' COLLATE NOCASE', Statement, nil) <>
+    LumiSqlite_OK then
+    Exit;
+  try
+    LumiSqlite_BindText(Statement, 1, PWideChar(ATable));
+    Result := LumiSqlite_Step(Statement) <> LumiSqlite_DONE;
+  finally
+    LumiSqlite_Finalize(Statement);
+  end;
+end;
+
 class function TSQLiteQuery.Execute(ADB: HSQLiteDB; const ASQL: string): TQueryResult;
 var
   LStmt: HSQLiteStmt;
@@ -91,6 +108,7 @@ begin
     실패 시 RowIdColIdx = -1 (Lazy 불가, 안전 폴백). }
   LSourceTable := '';
   LRowIdColIdx := -1;
+  var IsPlaceChecked := False;
   if IsSingleTableSelect(ASQL, LSourceTable) then
     LFinalSQL := InjectColumnAfterSelect(ASQL, 'rowid', ROWID_HIDDEN_COL)
   else
@@ -140,7 +158,8 @@ begin
 
       { rowid 컬럼 인덱스 — InjectRowIdColumn 가 변환했으면 컬럼 [0] 일 가능성 높지만
         혹시 모를 변환 실패 대비 이름 매칭. }
-      for var I := 0 to LColCount - 1 do
+      { the last one: it stands behind the columns of the statement, which may have one of this name }
+      for var I := LColCount - 1 downto 0 do
         if SameText(LCols[I].Name, ROWID_HIDDEN_COL) then
         begin
           LRowIdColIdx := I;
@@ -187,12 +206,16 @@ begin
               LBlob.Row := Result.Rows.Count;
               LBlob.Col := I;
               LBlob.Size := LBlobSize;
+              if (LRowIdColIdx >= 0) and (LSourceTable <> '') and not IsPlaceChecked then
+              begin
+                IsPlaceChecked := True;
+                if HasOwnRowId(ADB, LSourceTable) then
+                  LSourceTable := '';
+              end;
+              if (LRowIdColIdx >= 0) and (LSourceTable <> '') and (LumiSqlite_ColumnType(LStmt, LRowIdColIdx) = LumiSqlite_INTEGER) then
+                LBlob.RowKey := IntToStr(LumiSqlite_ColumnInt64(LStmt, LRowIdColIdx));
               LBlob.SourceTable := LSourceTable;
               LBlob.SourceColumn := LCols[I].Name;
-              if (LRowIdColIdx >= 0) and (LSourceTable <> '') then
-                LBlob.RowKey := IntToStr(LumiSqlite_ColumnInt64(LStmt, LRowIdColIdx))
-              else
-                LBlob.RowKey := '';
 
               if KeepsBlobBytes(LBlobSize, LBlob.RowKey) then
               begin
@@ -244,6 +267,7 @@ begin
   { BLOB Lazy 인프라 — 단일 테이블 SELECT 면 rowid 컬럼 자동 부가. }
   LSourceTable := '';
   LRowIdColIdx := -1;
+  var IsPlaceChecked := False;
   if IsSingleTableSelect(ASQL, LSourceTable) then
     LFinalSQL := InjectColumnAfterSelect(ASQL, 'rowid', ROWID_HIDDEN_COL)
   else
@@ -335,7 +359,8 @@ begin
       Result.IsSelect := LColCount > 0;
 
       { rowid 컬럼 인덱스 추적 (단일 버전과 동일 패턴) }
-      for var I := 0 to LColCount - 1 do
+      { the last one: it stands behind the columns of the statement, which may have one of this name }
+      for var I := LColCount - 1 downto 0 do
         if SameText(LCols[I].Name, ROWID_HIDDEN_COL) then
         begin
           LRowIdColIdx := I;
@@ -383,12 +408,16 @@ begin
               LBlob.Row := Result.Rows.Count;
               LBlob.Col := I;
               LBlob.Size := LBlobSize;
+              if (LRowIdColIdx >= 0) and (LSourceTable <> '') and not IsPlaceChecked then
+              begin
+                IsPlaceChecked := True;
+                if HasOwnRowId(ADB, LSourceTable) then
+                  LSourceTable := '';
+              end;
+              if (LRowIdColIdx >= 0) and (LSourceTable <> '') and (LumiSqlite_ColumnType(LStmt, LRowIdColIdx) = LumiSqlite_INTEGER) then
+                LBlob.RowKey := IntToStr(LumiSqlite_ColumnInt64(LStmt, LRowIdColIdx));
               LBlob.SourceTable := LSourceTable;
               LBlob.SourceColumn := LCols[I].Name;
-              if (LRowIdColIdx >= 0) and (LSourceTable <> '') then
-                LBlob.RowKey := IntToStr(LumiSqlite_ColumnInt64(LStmt, LRowIdColIdx))
-              else
-                LBlob.RowKey := '';
 
               if KeepsBlobBytes(LBlobSize, LBlob.RowKey) then
               begin

@@ -503,7 +503,14 @@ begin
     if LKeepsAll then
       LSourceTable := ''
     else
-      LFinalSQL := InjectColumnAfterSelect(ASQL, 'ctid', ROWID_HIDDEN_COL);
+    begin
+      { A ctid is the place in one table: the partitions of a table, and those that inherit from it, have rows with the same one.
+        The rows of these get no key, and their bytes are kept. So do those of a name that is not the table's own (to_regclass is
+        null): it is written in other letters without quotes. }
+      var Name := '"' + LSourceTable.Replace('"', '""') + '"';
+      LFinalSQL := InjectColumnAfterSelect(ASQL, 'CASE WHEN tableoid = to_regclass(''' + Name.Replace('''', '''''') + ''') THEN ctid END',
+        ROWID_HIDDEN_COL);
+    end;
   end;
 
   try
@@ -1774,7 +1781,7 @@ begin
 
   { 식별자에 `"` 포함 시 `""` 로 escape — defense in depth. }
   LSql := Format(
-    'SELECT substring("%s" FROM %d FOR %d) FROM "%s" WHERE %s',
+    'SELECT substring("%s" FROM %d FOR %d) FROM ONLY "%s" WHERE %s',
     [StringReplace(AColumn, '"', '""', [rfReplaceAll]), AOffset + 1, LRequested,
      StringReplace(ATable, '"', '""', [rfReplaceAll]),
      BuildPgWhere(ARowKey)]);
@@ -1788,12 +1795,9 @@ begin
   end;
 
   try
-    if (LResult <> nil) and not LResult.Success then
-      TConnectionCommon.QueryFailed(LResult.ErrorMessage, LSql);
-    if (LResult = nil) or (LResult.BlobList.Count = 0) then
-      Exit;
-
-    Result := LResult.BlobList[0].Data;
+    TConnectionCommon.CheckBlobRow(LResult, ARowKey, LSql);
+    if LResult.BlobList.Count > 0 then
+      Result := LResult.BlobList[0].Data;
   finally
     LResult.Free;
   end;
@@ -1811,7 +1815,7 @@ begin
   if (ATable = '') or (AColumn = '') then
     Exit;
 
-  LSql := Format('SELECT octet_length("%s") FROM "%s" WHERE %s',
+  LSql := Format('SELECT octet_length("%s") FROM ONLY "%s" WHERE %s',
     [StringReplace(AColumn, '"', '""', [rfReplaceAll]),
      StringReplace(ATable, '"', '""', [rfReplaceAll]),
      BuildPgWhere(ARowKey)]);
@@ -1825,8 +1829,8 @@ begin
   end;
 
   try
-    if (LResult <> nil) and (LResult.RowCount = 1) and (Length(LResult.Rows[0]) > 0) then
-      Result := StrToInt64Def(LResult.Rows[0][0], -1);
+    TConnectionCommon.CheckBlobRow(LResult, ARowKey, LSql);
+    Result := StrToInt64Def(LResult.Rows[0][0], -1);
   finally
     LResult.Free;
   end;

@@ -1399,12 +1399,9 @@ begin
   end;
 
   try
-    if (LResult <> nil) and not LResult.Success then
-      TConnectionCommon.QueryFailed(LResult.ErrorMessage, LSql);
-    if (LResult = nil) or (LResult.BlobList.Count = 0) then
-      Exit;
-
-    Result := LResult.BlobList[0].Data;
+    TConnectionCommon.CheckBlobRow(LResult, ARowKey, LSql);
+    if LResult.BlobList.Count > 0 then
+      Result := LResult.BlobList[0].Data;
   finally
     LResult.Free;
   end;
@@ -1436,8 +1433,8 @@ begin
   end;
 
   try
-    if (LResult <> nil) and (LResult.RowCount = 1) and (Length(LResult.Rows[0]) > 0) then
-      Result := StrToInt64Def(LResult.Rows[0][0], -1);
+    TConnectionCommon.CheckBlobRow(LResult, ARowKey, LSql);
+    Result := StrToInt64Def(LResult.Rows[0][0], -1);
   finally
     LResult.Free;
   end;

@@ -13,6 +13,8 @@ unit StandInOci;
     select slow N        the server takes 20 ms for a row
     select stuck N       the server takes 5 seconds for a row
     select endless       rows without an end, 1 ms each
+    select dbms_lob.getlength or .substr           by the first letters of the rowid: GOOD has 40,000 bytes, HALF is gone
+                                                   after the first part, NONE is null, HUGE never ends, others are gone
     any other select     300 rows of twenty texts   anything else       runs, one row }
 
 interface
@@ -33,6 +35,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  System.StrUtils,
   System.Classes,
   Winapi.Windows;
 {$ENDREGION}
@@ -46,6 +49,7 @@ const
   TextType = 1;
   NamedType = 108;
   BlobType = 113;
+  BytesType = 23;
   CursorType = 116;
 
 type
@@ -64,6 +68,9 @@ type
     Memory: Integer;
     Buffers: TArray<Pointer>;
     Indicators: TArray<PSmallInt>;
+    Lengths: TArray<PWord>;
+    { a part of a BLOB; -1: null }
+    PartSize: Integer;
     function CanReadAhead: Boolean;
   end;
 
@@ -212,6 +219,26 @@ begin
 
   AStatement.Types := [NumberType, TextType];
   AStatement.RowCount := 300;
+  if Words[1].StartsWith('dbms_lob.') then
+  begin
+    var Row := AStatement.Text.Substring(AStatement.Text.LastIndexOf(' = ') + 4, 4);
+    var IsSize := Words[1].StartsWith('dbms_lob.getlength');
+    AStatement.Types := [if IsSize then NumberType else BytesType];
+    AStatement.RowCount := if MatchStr(Row, ['GOOD', 'HALF', 'NONE', 'HUGE']) then 1 else 0;
+    AStatement.PartSize := if Row = 'NONE' then -1 else 40000;
+    if not IsSize and (Row <> 'NONE') then
+    begin
+      { select dbms_lob.substr("photo", 32767, 1) from }
+      var Wanted := Words[2].TrimRight([',']).ToInteger;
+      var First := Words[3].TrimRight([')']).ToInteger;
+      if (Row = 'HALF') and (First > 1) then
+        AStatement.RowCount := 0;
+      AStatement.PartSize := if Row = 'HUGE' then Wanted else 40000 - First + 1;
+      if AStatement.PartSize > Wanted then
+        AStatement.PartSize := Wanted;
+    end;
+    Exit;
+  end;
   if Length(Words) = 3 then
     AStatement.RowCount := StrToIntDef(Words[2], 300);
   case Words[1] of
@@ -263,6 +290,8 @@ begin
   ADefine := nil;
   SetLength(AStatement.Buffers, Length(AStatement.Types));
   SetLength(AStatement.Indicators, Length(AStatement.Types));
+  SetLength(AStatement.Lengths, Length(AStatement.Types));
+  AStatement.Lengths[APosition - 1] := PWord(ALength);
   AStatement.Buffers[APosition - 1] := ABuffer;
   AStatement.Indicators[APosition - 1] := AIndicator;
   Result := Done;
@@ -304,10 +333,17 @@ begin
     case AStatement.Types[I] of
       NamedType, CursorType: Exit(Fail(932, 'inconsistent datatypes: expected CHAR got ADT'));
       BlobType: AStatement.Indicators[I]^ := -1;
+      BytesType:
+        begin
+          AStatement.Indicators[I]^ := if AStatement.PartSize < 0 then -1 else 0;
+          AStatement.Lengths[I]^ := if AStatement.PartSize < 0 then 0 else AStatement.PartSize;
+          if AStatement.PartSize > 0 then
+            FillChar(AStatement.Buffers[I]^, AStatement.PartSize, 7);
+        end;
     else
-      var Value := UnicodeString(IntToStr(AStatement.Given + 1));
+      var Value := UnicodeString(IntToStr(if AStatement.PartSize > 0 then AStatement.PartSize else AStatement.Given + 1));
       Move(PWideChar(Value)^, AStatement.Buffers[I]^, (Length(Value) + 1) * SizeOf(WideChar));
-      AStatement.Indicators[I]^ := 0;
+      AStatement.Indicators[I]^ := if AStatement.PartSize < 0 then -1 else 0;
     end;
   Inc(AStatement.Given);
   Result := Done;

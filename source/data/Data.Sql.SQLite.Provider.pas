@@ -520,6 +520,7 @@ var
   LSrc: TColumnInfoArray;
   LCols: TUpsertCols;
 begin
+  InvalidateSchemaCache;
   LSrc := SQLiteDatabase.GetColumns(ATable);
   LCols := Default(TUpsertCols);
   for var I := 0 to High(LSrc) do

@@ -39,13 +39,12 @@ type
     FCursorCols: TArray<TResultColumn>;
     FCursorColCount: Integer;
     { BLOB Lazy 인프라 — MySQL 는 pseudo-rowid 없어 PK 컬럼 자동 발견. }
-    { 테이블명 → 단일 정수 PK 컬럼명 ('' = 없음/복합).
-      **Thread-safety 전제 — FInternalQuery 와 동일**: TDictionary 는 동시 쓰기에
-      안전하지 않으므로 FPKCache 의 TryGetValue/AddOrSetValue 도 dual-connection
-      (connection-per-thread) 정책 하에서만 안전. 단일 인스턴스 동시 공유 시
-      TryGetValue/AddOrSetValue race 로 내부 자료구조 손상(AV/무한루프) 가능.
-      호출 측 정책으로 회피하며 lock 추가는 의도적으로 보류. }
-    FPKCache: TDictionary<string, string>;
+    { 나중에 읽을 큰 BLOB 이 없는 표: BLOB 열이 없거나 쓸 기본 키가 없다. 묻지 않고 넘어간다. 그새 바뀌었어도 키 없이 바이트를
+      바로 담을 뿐이라 틀리지 않는다. 반대쪽(기본 키의 열)은 기억하지 않는다: 다른 연결이 표를 다시 만들었을 수 있다.
+      주의: 한 연결을 여러 스레드가 함께 쓰지 않는다는 전제다(FInternalQuery 와 같다). }
+    FPlainTables: TDictionary<string, Boolean>;
+    { 표마다 마지막으로 준 키가 어느 열의 값인지. 다시 읽을 때 기본 키가 다른 열이면 그 값은 다른 행의 것이다. }
+    FKeyColumns: TDictionary<string, string>;
     /// <summary>
     ///   information_schema 재귀 호출 차단 플래그.
     ///   **Thread-safety 전제 — C2 리뷰 명시**: TMySQLConnection 인스턴스는
@@ -59,7 +58,11 @@ type
 
     class function EscapeLiteral(const AValue: string): string; static;
     function FetchRows(AStmt: HMySQLStmt; AResult: TQueryResult; AColCount, AMaxRows: Integer): Boolean;
-    function ResolveSinglePK(const ATable: string): string;
+    { 행을 다시 찾는 데 쓸 기본 키의 열 이름. 열이 하나이고, 글로 옮겨 견주어도 같은 행만 맞는 타입(정수·글·enum)일 때만.
+      바이너리, 소수, 시각은 '' — 그때는 BLOB 의 바이트를 바로 담는다. }
+    function ResolveSinglePK(const ATable: string; out AIsNumber: Boolean): string;
+    { ARowKey 의 행에서 AExpression 하나를 읽는다. 그런 행이 없으면 예외. 호출자가 Free. }
+    function ReadOfRow(const ATable, AExpression, ARowKey: string): TQueryResult;
   protected
     { TBaseConnection 훅 — 타입이 있는 FDatabase 위임. }
     function  DoDatabaseConnected: Boolean; override;
@@ -141,6 +144,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.StrUtils,
   System.Math,
   Data.Sql.Numbers,
   Data.Sql.NumberParams,
@@ -157,7 +161,8 @@ begin
 
   FDatabase := ADatabase;
   FOwnsDatabase := AOwnsDatabase;
-  FPKCache := TDictionary<string, string>.Create;
+  FPlainTables := TDictionary<string, Boolean>.Create;
+  FKeyColumns := TDictionary<string, string>.Create;
 
   { 페이징 커서 finalize 콜백 등록 — Database.Close/Destroy 가 네이티브 핸들을
     닫기 전에 CloseCursor 를 호출하도록 해 stale-handle finalize(UAF)를 막는다.
@@ -188,7 +193,8 @@ begin
     FDatabase.UnregisterCursorCloser(CloseCursor);
 
   CloseCursor;
-  FPKCache.Free;
+  FPlainTables.Free;
+  FKeyColumns.Free;
   if FOwnsDatabase then
     FDatabase.Free;
 
@@ -204,45 +210,98 @@ begin
   Result := AValue.Replace('\', '\\').Replace('''', '''''');
 end;
 
-function TMySQLConnection.ResolveSinglePK(const ATable: string): string;
+function TMySQLConnection.ResolveSinglePK(const ATable: string; out AIsNumber: Boolean): string;
 begin
+  AIsNumber := False;
   Result := '';
-  if FPKCache.TryGetValue(ATable, Result) then
-    Exit;
-
   { 재귀 차단 }
   if FInternalQuery then
     Exit;
 
-  var LLookupOK := False;
+  { 표마다 상수로 묻는다: 5.7 은 information_schema 의 표를 상수로 찾지 않으면 모든 표를 연다. }
+  var Place := Format('WHERE table_schema = DATABASE() AND table_name = ''%s''', [EscapeLiteral(ATable)]);
+  var Sql := 'SELECT column_name, data_type, ''column'' FROM information_schema.columns ' + Place +
+    ' UNION ALL SELECT column_name, '''', ''key'' FROM information_schema.key_column_usage ' + Place +
+    ' AND constraint_name = ''PRIMARY''';
+  var Rows: TQueryResult;
   FInternalQuery := True;
   try
-    { 단일 컬럼 PK 만 — 복합 PK 는 ARowKey 단일 문자열로 식별 불가. }
-    var LSql := Format(
-      'SELECT column_name FROM information_schema.key_column_usage ' +
-      'WHERE table_schema = DATABASE() AND table_name = ''%s'' ' +
-      'AND constraint_name = ''PRIMARY''',
-      [EscapeLiteral(ATable)]);
-
-    var LRes := QueryResult(LSql);
-    try
-      if (LRes <> nil) and LRes.Success then
-      begin
-        LLookupOK := True;
-        if (LRes.RowCount = 1) and (Length(LRes.Rows[0]) > 0) then
-          Result := LRes.Rows[0][0];
-      end;
-    finally
-      LRes.Free;
-    end;
+    Rows := QueryResult(Sql);
   finally
     FInternalQuery := False;
   end;
 
-  { 조회가 실제로 성공했을 때만 캐싱 — 서버 busy/lock 같은 transient 실패의
-    빈 결과('')를 영구 캐싱하면 그 테이블의 BLOB lazy 로드가 영구히 꺼진다. }
-  if LLookupOK then
-    FPKCache.AddOrSetValue(ATable, Result);
+  try
+    { 실패는 기억하지 않는다: 잠금처럼 지나가는 것일 수 있다 }
+    if not Rows.Success then
+      Exit;
+
+    { 열이 하나인 키만: 열이 여럿이면 한 값으로 행을 가리킬 수 없다 }
+    var KeyCount := 0;
+    var HasBlob := False;
+    for var I := 0 to Rows.RowCount - 1 do
+      if Rows.Rows[I][2] = 'key' then
+      begin
+        Inc(KeyCount);
+        Result := Rows.Rows[I][0];
+      end
+      else
+        HasBlob := HasBlob or Rows.Rows[I][1].ToLower.EndsWith('blob');
+
+    var KeyType := '';
+    if KeyCount = 1 then
+      for var I := 0 to Rows.RowCount - 1 do
+        if (Rows.Rows[I][2] <> 'key') and SameText(Rows.Rows[I][0], Result) then
+          KeyType := Rows.Rows[I][1].ToLower;
+    AIsNumber := MatchStr(KeyType, ['tinyint', 'smallint', 'mediumint', 'int', 'bigint', 'year']);
+    if not AIsNumber and not MatchStr(KeyType, ['char', 'varchar', 'enum']) then
+      Result := '';
+    if (Result = '') or not HasBlob then
+      FPlainTables.AddOrSetValue(ATable, True);
+  finally
+    Rows.Free;
+  end;
+end;
+
+function TMySQLConnection.ReadOfRow(const ATable, AExpression, ARowKey: string): TQueryResult;
+begin
+  var IsNumber: Boolean;
+  var KeyColumn := ResolveSinglePK(ATable, IsNumber);
+  var IsKey := KeyColumn <> '';
+  var KeyGiven: string;
+  if IsKey and FKeyColumns.TryGetValue(ATable, KeyGiven) and not SameText(KeyGiven, KeyColumn) then
+    IsKey := False;
+  if IsNumber then
+    for var I := 1 to ARowKey.Length do
+      IsKey := IsKey and (CharInSet(ARowKey[I], ['0'..'9']) or (I = 1) and (ARowKey[I] = '-') and (ARowKey.Length > 1));
+  if not IsKey then
+    TConnectionCommon.UnknownRowKey(ARowKey);
+
+  { 정수는 숫자 그대로: 글로 보내면 '5abc' 도 5 와 같다. 글은 16진으로: 백슬래시의 뜻이 sql_mode(NO_BACKSLASH_ESCAPES)에
+    따라 달라 다른 키가 될 수 있고, 문자 집합을 밝힌 리터럴이라 견주기는 열의 정렬 규칙을 따른다. }
+  var Key := ARowKey;
+  if not IsNumber then
+  begin
+    Key := '_utf8mb4 0x';
+    for var Item in TEncoding.UTF8.GetBytes(ARowKey) do
+      Key := Key + IntToHex(Item, 2);
+  end;
+
+  var Sql := Format('SELECT %s FROM `%s` WHERE `%s` = ', [AExpression, ATable.Replace('`', '``'), KeyColumn.Replace('`', '``')]) + Key;
+  { BLOB lazy 주입 차단(재귀/빈 데이터 방지) + eager-limit 우회 }
+  FInternalQuery := True;
+  try
+    Result := QueryResult(Sql);
+  finally
+    FInternalQuery := False;
+  end;
+
+  try
+    TConnectionCommon.CheckBlobRow(Result, ARowKey, Sql);
+  except
+    Result.Free;
+    raise;
+  end;
 end;
 
 function TMySQLConnection.DoDatabaseConnected: Boolean;
@@ -253,6 +312,8 @@ end;
 procedure TMySQLConnection.DoDatabaseExecute(const ASQL: string);
 begin
   FDatabase.Execute(ASQL);
+  if TConnectionCommon.IsDDLStatement(ASQL) then
+    FPlainTables.Clear;
 end;
 
 procedure TMySQLConnection.DoDatabaseClose;
@@ -369,7 +430,7 @@ begin
     Exit;
 
   FDatabase.ResetSession(stDatabase in FSessionTouches);
-  FPKCache.Clear;
+  FPlainTables.Clear;
 end;
 
 function TMySQLConnection.GetFilePath: string;
@@ -570,8 +631,10 @@ begin
 
   if not FInternalQuery and IsSingleTableSelect(ASQL, LSourceTable) then
   begin
-    LPKCol := ResolveSinglePK(LSourceTable);
-    if LPKCol <> '' then
+    var IsNumber: Boolean;
+    if not FPlainTables.ContainsKey(LSourceTable) then
+      LPKCol := ResolveSinglePK(LSourceTable, IsNumber);
+    if (LPKCol <> '') and not FPlainTables.ContainsKey(LSourceTable) then
       { 식별자에 backtick 포함 시 `` 로 escape — ReadBlobChunk/GetBlobSize 와 일관. }
       LFinalSQL := InjectColumnAfterSelect(ASQL,
         '`' + StringReplace(LPKCol, '`', '``', [rfReplaceAll]) + '`', ROWID_HIDDEN_COL)
@@ -633,7 +696,8 @@ begin
       Result.IsSelect := LColCount > 0;
 
       { _rowid_ 인덱스 추적 }
-      for var I := 0 to LColCount - 1 do
+      { the last one: it stands behind the columns of the statement, which may have one of this name }
+      for var I := LColCount - 1 downto 0 do
         if SameText(LCols[I].Name, ROWID_HIDDEN_COL) then
         begin
           LRowIdColIdx := I;
@@ -684,11 +748,16 @@ begin
                 LBlob.SourceColumn := LCols[I].Name;
                 if (LRowIdColIdx >= 0) and (LSourceTable <> '') then
                 begin
-                  { the text of a binary key is not its value, and one compared with a decimal or a float is compared as a
-                    float, which finds another row: without a key the bytes are kept }
+                  { The text ends at a NUL, which would be the key of another row, and one that is not the bytes of the value
+                    finds none. Without a key the bytes are kept. }
                   LText := LumiMysql_ColumnText(LStmt, LRowIdColIdx);
-                  if (LText <> nil) and (LumiMysql_ColumnType(LStmt, LRowIdColIdx) in [LumiMysql_INTEGER, LumiMysql_TEXT]) then
+                  var KeyType := LumiMysql_ColumnType(LStmt, LRowIdColIdx);
+                  if (LText <> nil) and ((KeyType = LumiMysql_INTEGER) or (KeyType = LumiMysql_TEXT) and
+                    (TEncoding.UTF8.GetByteCount(string(LText)) = LumiMysql_ColumnBytes(LStmt, LRowIdColIdx))) then
+                  begin
                     LBlob.RowKey := LText;
+                    FKeyColumns.AddOrSetValue(LSourceTable, LPKCol);
+                  end;
                 end;
 
                 { 내부 SELECT(ReadBlobChunk/GetBlobSize) 는 eager-limit 와 무관하게
@@ -734,7 +803,10 @@ begin
     여기서 보장한다. 실패한 statement 도 무효화 — DDL 이 부분 적용된 뒤 에러일 수
     있어 캐시를 보수적으로 버린다. }
   if TConnectionCommon.IsDDLStatement(ASQL) then
+  begin
     FDatabase.InvalidateSchemaCache;
+    FPlainTables.Clear;
+  end;
 end;
 
 function TMySQLConnection.DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
@@ -913,7 +985,10 @@ begin
 
   { raw 핸들 우회 경로 — DDL 무효화 보장. }
   if TConnectionCommon.IsDDLStatement(ASQL) then
+  begin
     FDatabase.InvalidateSchemaCache;
+    FPlainTables.Clear;
+  end;
 end;
 
 function TMySQLConnection.FetchRows(AStmt: HMySQLStmt; AResult: TQueryResult; AColCount, AMaxRows: Integer): Boolean;
@@ -1018,7 +1093,10 @@ begin
 
       { raw 핸들 우회 경로 — DDL 이 페이징 API 로 들어와도 무효화 보장. }
       if TConnectionCommon.IsDDLStatement(ASQL) then
+      begin
         FDatabase.InvalidateSchemaCache;
+        FPlainTables.Clear;
+      end;
 
       var LHasMore := FetchRows(FCursorStmt, Result, FCursorColCount, AMaxRows);
       Result.HasMore := LHasMore;
@@ -1147,9 +1225,6 @@ begin
 end;
 
 function TMySQLConnection.ReadBlobChunk(const ATable, AColumn, ARowKey: string; AOffset, ASize: Int64): TBytes;
-var
-  LPKCol, LSql: string;
-  LResult: TQueryResult;
 begin
   { 진짜 청크 읽기 — MySQL SUBSTRING(col, start, length) 는 1-based. }
   Result := nil;
@@ -1159,47 +1234,14 @@ begin
   if (ATable = '') or (AColumn = '') or (AOffset < 0) then
     Exit;
 
-  LPKCol := ResolveSinglePK(ATable);
-  if LPKCol = '' then
-    TConnectionCommon.UnknownRowKey(ARowKey);
-
-  var LRequested: Int64 := ASize;
-  if LRequested < 0 then
-    LRequested := MaxInt;
-
-  { 식별자에 backtick 포함 시 `` 로 escape — defense in depth (호출 경로상 보통 안 들어옴). }
-  LSql := Format(
-    'SELECT SUBSTRING(`%s`, %d, %d) FROM `%s` WHERE `%s` = ''%s''',
-    [StringReplace(AColumn, '`', '``', [rfReplaceAll]), AOffset + 1, LRequested,
-     StringReplace(ATable, '`', '``', [rfReplaceAll]),
-     StringReplace(LPKCol, '`', '``', [rfReplaceAll]),
-     EscapeLiteral(ARowKey)]);
-
-  { 내부 SELECT — BLOB lazy 주입 차단(재귀/빈 데이터 방지) + eager-limit 우회.
-    ResolveSinglePK 는 위에서 이미 호출 완료(자체 FInternalQuery 재귀 가드를
-    타지 않도록) — 여기서부터 QueryResult 만 감싼다. }
-  FInternalQuery := True;
-  try
-    LResult := QueryResult(LSql);
-  finally
-    FInternalQuery := False;
-  end;
-
-  try
-    if (LResult <> nil) and not LResult.Success then
-      TConnectionCommon.QueryFailed(LResult.ErrorMessage, LSql);
-    if (LResult = nil) or (LResult.BlobList.Count = 0) then
-      Exit;
-
+  var LRequested := if ASize < 0 then Int64(MaxInt) else ASize;
+  var LResult := autofree ReadOfRow(ATable, Format('SUBSTRING(`%s`, %d, %d)', [AColumn.Replace('`', '``'), AOffset + 1, LRequested]),
+    ARowKey);
+  if LResult.BlobList.Count > 0 then
     Result := LResult.BlobList[0].Data;
-  finally
-    LResult.Free;
-  end;
 end;
 
 function TMySQLConnection.GetBlobSize(const ATable, AColumn, ARowKey: string): Int64;
-var
-  LPKCol, LSql: string;
 begin
   Result := -1;
   if (FDatabase = nil) or not FDatabase.Connected or (ARowKey = '') then
@@ -1208,32 +1250,8 @@ begin
   if (ATable = '') or (AColumn = '') then
     Exit;
 
-  LPKCol := ResolveSinglePK(ATable);
-  if LPKCol = '' then
-    TConnectionCommon.UnknownRowKey(ARowKey);
-
-  LSql := Format('SELECT LENGTH(`%s`) FROM `%s` WHERE `%s` = ''%s''',
-    [StringReplace(AColumn, '`', '``', [rfReplaceAll]),
-     StringReplace(ATable, '`', '``', [rfReplaceAll]),
-     StringReplace(LPKCol, '`', '``', [rfReplaceAll]),
-     EscapeLiteral(ARowKey)]);
-
-  { 내부 SELECT — BLOB lazy 주입 차단. ResolveSinglePK 는 위에서 이미 호출
-    완료(자체 FInternalQuery 재귀 가드를 타지 않도록). }
-  var LResult: TQueryResult;
-  FInternalQuery := True;
-  try
-    LResult := QueryResult(LSql);
-  finally
-    FInternalQuery := False;
-  end;
-
-  try
-    if (LResult <> nil) and (LResult.RowCount = 1) and (Length(LResult.Rows[0]) > 0) then
-      Result := StrToInt64Def(LResult.Rows[0][0], -1);
-  finally
-    LResult.Free;
-  end;
+  var LResult := autofree ReadOfRow(ATable, Format('LENGTH(`%s`)', [AColumn.Replace('`', '``')]), ARowKey);
+  Result := StrToInt64Def(LResult.Rows[0][0], -1);
 end;
 
 {$ENDREGION}

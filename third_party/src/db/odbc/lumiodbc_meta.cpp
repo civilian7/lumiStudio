@@ -681,94 +681,121 @@ std::wstring MetaGetDBInfo(OdbcDB* ADB)
 
 /* ---- GetTableSQL ---- */
 
+/* A name between brackets; a ] in it is doubled. */
+static std::wstring Bracketed(const std::wstring& AName)
+{
+    std::wstring LResult = L"[";
+    for (wchar_t LChar : AName)
+    {
+        LResult += LChar;
+        if (LChar == L']') LResult += LChar;
+    }
+    return LResult + L"]";
+}
+
+/* The length of a type as it is declared. The catalog has bytes: only nchar and nvarchar have two for a character. */
+static std::wstring DeclaredLength(const std::wstring& AType, const std::wstring& ABytes)
+{
+    if (AType != L"varchar" && AType != L"nvarchar" && AType != L"char" && AType != L"nchar" &&
+        AType != L"varbinary" && AType != L"binary")
+        return L"";
+    if (ABytes == L"-1")
+        return L"(MAX)";
+    if (AType[0] == L'n')
+        return L"(" + std::to_wstring(_wtoi(ABytes.c_str()) / 2) + L")";
+    return L"(" + ABytes + L")";
+}
+
 std::wstring MetaGetTableSQL(OdbcDB* ADB, const wchar_t* ATable)
 {
     if (!ATable || !*ATable) return L"";
 
-    /* MSSQL doesn't have SHOW CREATE TABLE; construct DDL from metadata */
-    /* For now, query sp_helptext for views, or construct basic DDL */
-
+    /* SQL Server has no text of a table: it is written from the catalog. That of a view is kept. */
     TablePlace LPlace;
     if (!FindTable(ADB, ATable, LPlace) || LPlace.id.empty()) return L"";
 
-    /* Check if it's a view */
     std::wstring LSQL = L"SELECT definition FROM sys.sql_modules WHERE object_id = " + LPlace.id;
 
     SimpleResult LRes;
-    if (QuerySimple(ADB, LSQL.c_str(), LRes) && !LRes.rows.empty() && !LRes.rows[0].cols[0].empty())
-        return LRes.rows[0].cols[0];
+    if (QuerySimple(ADB, LSQL.c_str(), LRes) && !LRes.rows.empty())
+        return LRes.rows[0].cols[0];    /* empty: the text is encrypted */
 
-    /* Table: construct CREATE TABLE from columns */
-    /* Get columns */
     LSQL = L"SELECT c.name, t.name AS type_name, c.max_length, c.precision, c.scale, "
         L"c.is_nullable, c.is_identity, "
-        L"OBJECT_DEFINITION(c.default_object_id) AS def_val "
+        L"OBJECT_DEFINITION(c.default_object_id) AS def_val, "
+        L"cc.definition, cc.is_persisted, "
+        L"CAST(ic.seed_value AS nvarchar(40)), CAST(ic.increment_value AS nvarchar(40)), "
+        L"CASE WHEN t.is_user_defined = 1 THEN SCHEMA_NAME(t.schema_id) END, "
+        L"CASE WHEN c.collation_name COLLATE Latin1_General_BIN <> CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS nvarchar(128)) "
+        L"THEN c.collation_name END "
         L"FROM sys.columns c "
         L"JOIN sys.types t ON c.user_type_id = t.user_type_id "
+        L"LEFT JOIN sys.computed_columns cc ON cc.object_id = c.object_id AND cc.column_id = c.column_id "
+        L"LEFT JOIN sys.identity_columns ic ON ic.object_id = c.object_id AND ic.column_id = c.column_id "
         L"WHERE c.object_id = " + LPlace.id + L" "
         L"ORDER BY c.column_id";
 
     if (!QuerySimple(ADB, LSQL.c_str(), LRes))
         return L"";
 
-    std::wstring LDDL = L"CREATE TABLE [" + std::wstring(ATable) + L"] (\n";
+    std::wstring LDDL = L"CREATE TABLE " + Bracketed(LPlace.schema) + L"." + Bracketed(LPlace.name) + L" (\n";
     for (size_t i = 0; i < LRes.rows.size(); i++)
     {
         auto& R = LRes.rows[i].cols;
         if (i > 0) LDDL += L",\n";
-        LDDL += L"  [" + R[0] + L"] " + R[1];
+        LDDL += L"  " + Bracketed(R[0]) + L" ";
 
-        /* Size */
-        if (R[1] == L"varchar" || R[1] == L"nvarchar" || R[1] == L"char" || R[1] == L"nchar"
-            || R[1] == L"varbinary" || R[1] == L"binary")
+        if (!R[8].empty())
         {
-            if (R[2] == L"-1")
-                LDDL += L"(MAX)";
-            else
-            {
-                /* nvarchar max_length is in bytes, divide by 2 */
-                if (R[1].find(L'n') != std::wstring::npos)
-                {
-                    int LBytes = _wtoi(R[2].c_str());
-                    LDDL += L"(" + std::to_wstring(LBytes / 2) + L")";
-                }
-                else
-                    LDDL += L"(" + R[2] + L")";
-            }
+            LDDL += L"AS " + R[8];
+            if (R[9] == L"1")
+                LDDL += (R[5] == L"0") ? L" PERSISTED NOT NULL" : L" PERSISTED";
+            continue;
         }
-        else if (R[1] == L"decimal" || R[1] == L"numeric")
+
+        if (!R[12].empty())
+            LDDL += Bracketed(R[12]) + L"." + Bracketed(R[1]);
+        else
+            LDDL += R[1] + DeclaredLength(R[1], R[2]);
+        if (R[1] == L"decimal" || R[1] == L"numeric")
             LDDL += L"(" + R[3] + L"," + R[4] + L")";
+        else if (R[1] == L"datetime2" || R[1] == L"datetimeoffset" || R[1] == L"time")
+            LDDL += L"(" + R[4] + L")";
+        if (!R[13].empty() && R[12].empty())    /* a type of the database's own takes none */
+            LDDL += L" COLLATE " + R[13];
 
-        /* IDENTITY */
         if (R[6] == L"1")
-            LDDL += L" IDENTITY(1,1)";
+            LDDL += L" IDENTITY(" + R[10] + L"," + R[11] + L")";
 
-        /* NULL */
         if (R[5] == L"0")
             LDDL += L" NOT NULL";
         else
             LDDL += L" NULL";
 
-        /* Default */
         if (!R[7].empty())
             LDDL += L" DEFAULT " + R[7];
     }
 
-    /* Primary key */
-    LSQL = L"SELECT c.name FROM sys.index_columns ic "
+    /* Primary key; the name of its index is that of the constraint */
+    LSQL = L"SELECT c.name, i.name, i.type_desc, ic.is_descending_key FROM sys.index_columns ic "
         L"JOIN sys.columns c ON ic.object_id = c.object_id AND ic.column_id = c.column_id "
         L"JOIN sys.indexes i ON ic.object_id = i.object_id AND ic.index_id = i.index_id "
-        L"WHERE i.is_primary_key = 1 AND i.object_id = " + LPlace.id + L" "
+        L"WHERE i.is_primary_key = 1 AND ic.key_ordinal > 0 AND i.object_id = " + LPlace.id + L" "
         L"ORDER BY ic.key_ordinal";
 
     SimpleResult LPKRes;
-    if (QuerySimple(ADB, LSQL.c_str(), LPKRes) && !LPKRes.rows.empty())
+    if (!QuerySimple(ADB, LSQL.c_str(), LPKRes))
+        return L"";
+    if (!LPKRes.rows.empty())
     {
-        LDDL += L",\n  CONSTRAINT PK_" + std::wstring(ATable) + L" PRIMARY KEY (";
+        auto& LKey = LPKRes.rows[0].cols;
+        LDDL += L",\n  CONSTRAINT " + Bracketed(LKey[1]) + L" PRIMARY KEY " +
+            (LKey[2] == L"NONCLUSTERED" ? L"NONCLUSTERED (" : L"(");
         for (size_t i = 0; i < LPKRes.rows.size(); i++)
         {
             if (i > 0) LDDL += L", ";
-            LDDL += L"[" + LPKRes.rows[i].cols[0] + L"]";
+            LDDL += Bracketed(LPKRes.rows[i].cols[0]);
+            if (LPKRes.rows[i].cols[3] == L"1") LDDL += L" DESC";
         }
         LDDL += L")";
     }
@@ -867,20 +894,8 @@ std::wstring MetaGetTableInfo(OdbcDB* ADB, const wchar_t* ATable)
 
         /* Build type string */
         std::wstring LType = LTypeName;
-        if (LTypeName == L"varchar" || LTypeName == L"nvarchar" || LTypeName == L"char" ||
-            LTypeName == L"nchar" || LTypeName == L"varbinary" || LTypeName == L"binary")
-        {
-            if (LMaxLen == L"-1")
-                LType += L"(MAX)";
-            else if (LTypeName.find(L'n') != std::wstring::npos)
-            {
-                int LBytes = _wtoi(LMaxLen.c_str());
-                LType += L"(" + std::to_wstring(LBytes / 2) + L")";
-            }
-            else
-                LType += L"(" + LMaxLen + L")";
-        }
-        else if (LTypeName == L"decimal" || LTypeName == L"numeric")
+        LType += DeclaredLength(LTypeName, LMaxLen);
+        if (LTypeName == L"decimal" || LTypeName == L"numeric")
             LType += L"(" + LPrec + L"," + LScale + L")";
 
         bool LNotNull = (LNullable == L"0");

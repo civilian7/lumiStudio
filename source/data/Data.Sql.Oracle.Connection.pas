@@ -25,6 +25,7 @@ resourcestring
   SOracleCommitFailedNoConnection = 'Oracle 커밋 실패: 연결이 없습니다.';
   SOracleRollbackFailedNoConnection = 'Oracle 롤백 실패: 연결이 없습니다.';
   SOracleBlobChunkFetchFailedNoResult = 'Oracle BLOB 청크 조회 실패: 결과 객체가 없습니다.';
+  SOracleBlobTooLarge = 'BLOB 이 한 번에 읽는 한도(%d MB)를 넘습니다. ReadBlobChunk 의 AOffset 과 ASize 로 나누어 읽어 주세요';
   SOracleBlobChunkFetchFailed = 'Oracle BLOB 청크 조회 실패: %s';
 
 type
@@ -172,6 +173,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Data.DB,
   Data.Sql.Numbers,
   Data.Sql.NumberParams,
   Data.Sql.Trace,
@@ -1333,7 +1335,7 @@ function TOracleConnection.ReadBlobChunk(const ATable, AColumn, ARowKey: string;
   AOffset, ASize: Int64): TBytes;
 const
   MAX_SUBSTR = 32767;  { DBMS_LOB.SUBSTR amount 한계 (SQL RAW/VARCHAR) }
-  MAX_TOTAL_BYTES = 256 * 1024 * 1024;  { 전체 읽기(ASize<0) 누적 상한 — 폭주 방지 }
+  MAX_TOTAL_BYTES = 256 * 1024 * 1024;  { 전체 읽기(ASize<0) 누적 상한 — 폭주 방지. 넘으면 예외: 잘라서 주면 온전한 것으로 보인다 }
 var
   LSql: string;
   LResult: TQueryResult;
@@ -1387,10 +1389,15 @@ begin
           raise EOracleError.Create(LumiOracle_GetErrorCode(FDatabase.Handle),
             SRes(@SOracleBlobChunkFetchFailed, [LResult.ErrorMessage]));
 
+        { 앞 조각을 읽은 뒤에 행이 없어질 수도 있다 — LOB 의 끝이 아니다 }
+        TConnectionCommon.CheckBlobRow(LResult, ARowKey, LSql);
+
         if LResult.BlobList.Count > 0 then
         begin
           var LChunk := LResult.BlobList[0].Data;
           LGot := Length(LChunk);
+          if LReadAll and (Length(Result) + LGot > MAX_TOTAL_BYTES) then
+            raise EDatabaseError.Create(SRes(@SOracleBlobTooLarge, [MAX_TOTAL_BYTES div (1024 * 1024)]));
           if LGot > 0 then
           begin
             var LOld := Length(Result);
@@ -1410,11 +1417,6 @@ begin
       Inc(LCurOffset, LGot);
       if not LReadAll then
         Dec(LRemaining, LGot);
-
-      if LReadAll and (Length(Result) >= MAX_TOTAL_BYTES) then
-      begin
-        Break;  { 전체 읽기 누적 상한 도달 }
-      end;
 
       if LGot < LAmount then
       begin
@@ -1454,8 +1456,8 @@ begin
     Dec(FInternalQueryDepth);
   end;
   try
-    if (LResult <> nil) and (LResult.RowCount = 1) and (Length(LResult.Rows[0]) > 0) then
-      Result := StrToInt64Def(LResult.Rows[0][0], -1);
+    TConnectionCommon.CheckBlobRow(LResult, ARowKey, LSql);
+    Result := StrToInt64Def(LResult.Rows[0][0], -1);
   finally
     LResult.Free;
   end;
@@ -1464,7 +1466,7 @@ end;
 {$ENDREGION}
 
 var
-  OracleConnectionTexts: array[0..4] of TResStringItem;
+  OracleConnectionTexts: array[0..5] of TResStringItem;
 
 initialization
   OracleConnectionTexts[0].Res := @SOracleTransactionStartFailedNoConnection; OracleConnectionTexts[0].Name := 'SOracleTransactionStartFailedNoConnection';
@@ -1472,6 +1474,7 @@ initialization
   OracleConnectionTexts[2].Res := @SOracleRollbackFailedNoConnection; OracleConnectionTexts[2].Name := 'SOracleRollbackFailedNoConnection';
   OracleConnectionTexts[3].Res := @SOracleBlobChunkFetchFailedNoResult; OracleConnectionTexts[3].Name := 'SOracleBlobChunkFetchFailedNoResult';
   OracleConnectionTexts[4].Res := @SOracleBlobChunkFetchFailed; OracleConnectionTexts[4].Name := 'SOracleBlobChunkFetchFailed';
+  OracleConnectionTexts[5].Res := @SOracleBlobTooLarge; OracleConnectionTexts[5].Name := 'SOracleBlobTooLarge';
   RegisterLangStrings('Data.Sql.Oracle.Connection', OracleConnectionTexts);
 
 finalization

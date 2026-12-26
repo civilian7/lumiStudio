@@ -60,9 +60,12 @@ function FetchForeignKeys(AHandle: HPgDB; const ATable: string): TArray<TNavFore
 /// <summary>현재 스키마에서 지정한 테이블의 트리거 이름을 이름순으로 반환한다.</summary>
 /// <param name="ATable">테이블 이름이다. 빈 문자열이면 현재 스키마 전체에서 중복 이름을 제거한 목록을 반환한다.</param>
 function FetchTriggers(AHandle: HPgDB; const ATable: string): TArray<TNavTriggerInfo>;
-/// <summary>현재 스키마에서 조회한 뷰 정의로 CREATE OR REPLACE VIEW 문을, 테이블 열과 기본 키로 CREATE TABLE 문을 구성한다.</summary>
-/// <returns>구성한 SQL 문이다. 뷰 정의와 열 정보를 모두 얻지 못하면 빈 문자열을 반환한다.</returns>
-/// <remarks>주의: 테이블 생성문에는 IDENTITY 속성이 빠져 있어 해당 열의 자동 번호 생성을 복원할 수 없다.</remarks>
+/// <summary>현재 스키마의 테이블·뷰·구체화 뷰를 만드는 SQL. 테이블은 열과 기본 키까지입니다.</summary>
+/// <returns>
+///   없는 이름이면 빈 문자열. 이 문장 하나로 같은 것을 만들 수 없는 테이블(상속하는 것, 파티션, 외부 테이블, 복합 타입의
+///   테이블)도 빈 문자열입니다.
+/// </returns>
+/// <remarks>주의: 기본값과 열이 쓰는 타입·함수·시퀀스는 만들 곳에 있어야 합니다. serial 의 시퀀스는 함께 만들어집니다.</remarks>
 function FetchTableSQL(AHandle: HPgDB; const ATable: string): string;
 /// <summary>현재 스키마에서 지정한 테이블의 열 속성, 기본 키, 단일 열 고유 인덱스 여부, 외래 키 및 CHECK 식을 반환한다.</summary>
 /// <returns>열을 조회하지 못하면 Name이 비어 있는 기본 레코드를 반환한다.</returns>
@@ -172,29 +175,61 @@ const
      ORDER BY trigger_name
     ''';
 
-  SQL_VIEW_DEFINITION = '''
-    SELECT view_definition
-      FROM information_schema.views
-     WHERE table_schema = current_schema() AND table_name = $1
+  { hangs on another: it inherits, is a partition, or is of a composite type }
+  SQL_DDL_RELATION = '''
+    SELECT c.relkind, c.relpersistence, array_to_string(c.reloptions, ', '),
+           CASE WHEN c.relkind IN ('v', 'm') THEN pg_get_viewdef(c.oid) END,
+           c.reloftype <> 0 OR EXISTS (SELECT 1 FROM pg_inherits i WHERE i.inhrelid = c.oid) AS hangs
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = current_schema() AND c.relname = $1
+       AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
     ''';
 
-  SQL_TABLE_DDL_COLUMNS = '''
-    SELECT column_name, data_type, character_maximum_length,
-           is_nullable, column_default, is_identity, generation_expression
-      FROM information_schema.columns
-     WHERE table_schema = current_schema() AND table_name = $1
-     ORDER BY ordinal_position
+  { What only a newer server has is read as JSON (attgenerated, attidentity), or from information_schema, whose columns are null in
+    an older one. The last column: the default is the sequence of a serial, with nothing set in it. }
+  SQL_DDL_COLUMNS = '''
+    SELECT a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, pg_get_expr(d.adbin, d.adrelid),
+           to_jsonb(a) ->> 'attgenerated', to_jsonb(a) ->> 'attidentity',
+           i.identity_start, i.identity_increment, i.identity_minimum, i.identity_maximum, i.identity_cycle,
+           CASE WHEN a.attcollation <> t.typcollation THEN
+             (SELECT quote_ident(cn.nspname) || '.' || quote_ident(co.collname)
+                FROM pg_collation co
+                JOIN pg_namespace cn ON cn.oid = co.collnamespace
+               WHERE co.oid = a.attcollation) END,
+           COALESCE(pg_get_expr(d.adbin, d.adrelid) =
+             'nextval(' || quote_literal(sq.name::regclass::text) || '::regclass)'
+             AND EXISTS (SELECT 1 FROM information_schema.sequences s
+                          WHERE quote_ident(s.sequence_schema) || '.' || quote_ident(s.sequence_name) = sq.name
+                            AND s.start_value::text = '1' AND s.increment::text = '1' AND s.minimum_value::text = '1'
+                            AND s.cycle_option::text = 'NO'), false) AS is_serial
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+      JOIN pg_type t ON t.oid = a.atttypid
+      LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+      LEFT JOIN information_schema.columns i ON i.table_schema::text = n.nspname::text
+           AND i.table_name::text = c.relname::text AND i.column_name::text = a.attname::text
+     CROSS JOIN LATERAL (SELECT pg_get_serial_sequence(quote_ident(n.nspname) || '.' || quote_ident(c.relname),
+           a.attname::text) AS name) sq
+     WHERE n.nspname = current_schema() AND c.relname = $1 AND c.relkind IN ('r', 'p')
+     ORDER BY a.attnum
     ''';
 
-  SQL_TABLE_DDL_PK = '''
-    SELECT string_agg('"' || a.attname || '"', ', ' ORDER BY k.place)
-      FROM pg_index i
-     CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, place)
-      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
-     WHERE i.indrelid = (SELECT oid FROM pg_class WHERE relname = $1 AND relnamespace =
-           (SELECT oid FROM pg_namespace WHERE nspname = current_schema()))
-       AND i.indisprimary
-       AND k.place <= COALESCE((to_jsonb(i) ->> 'indnkeyatts')::int, i.indnatts)
+  SQL_DDL_PK = '''
+    SELECT quote_ident(k.conname), pg_get_constraintdef(k.oid)
+      FROM pg_constraint k
+      JOIN pg_class c ON c.oid = k.conrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = current_schema() AND c.relname = $1 AND k.contype = 'p'
+    ''';
+
+  { PostgreSQL 10 and later: an older one has neither the function nor a table of this kind }
+  SQL_DDL_PARTITION_KEY = '''
+    SELECT pg_get_partkeydef(c.oid)
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = current_schema() AND c.relname = $1
     ''';
 
   SQL_TABLE_INFO_COLUMNS = '''
@@ -439,69 +474,94 @@ begin
     Result[I].Name := Cell(LRows[I], 0);
 end;
 
-function FetchTableSQL(AHandle: HPgDB; const ATable: string): string;
-var
-  LViewRows: TArray<TMetaRow>;
-  LColRows: TArray<TMetaRow>;
-  LPKRows: TArray<TMetaRow>;
-  LDDL: TStringBuilder;
+{ one column of a CREATE TABLE, '' when its definition cannot be written }
+function ColumnSQL(const AColumn: TMetaRow): string;
 begin
-  Result := '';
+  var DataType := Cell(AColumn, 1);
+  var IsNotNull := SameText(Cell(AColumn, 2), 't');
+  var Expression := Cell(AColumn, 3);
+  var Generated := Cell(AColumn, 4);
+  var Identity := Cell(AColumn, 5);
 
-  { 뷰면 view_definition 반환 }
-  LViewRows := ExecMetaSQL(AHandle, SQL_VIEW_DEFINITION, [ATable]);
-  if (Length(LViewRows) > 0) and (Cell(LViewRows[0], 0) <> '') then
-    Exit('CREATE OR REPLACE VIEW ' + QuoteIdent(ATable) + ' AS' + sLineBreak +
-      Cell(LViewRows[0], 0));
-
-  { 테이블 컬럼 }
-  LColRows := ExecMetaSQL(AHandle, SQL_TABLE_DDL_COLUMNS, [ATable]);
-  if Length(LColRows) = 0 then
-    Exit;
-
-  LDDL := TStringBuilder.Create;
-  try
-    LDDL.Append('CREATE TABLE ').Append(QuoteIdent(ATable)).Append(' (').Append(sLineBreak);
-
-    for var I := 0 to High(LColRows) do
-    begin
-      var LName    := Cell(LColRows[I], 0);
-      var LType    := Cell(LColRows[I], 1);
-      var LMaxLen  := Cell(LColRows[I], 2);
-      var LNullStr := Cell(LColRows[I], 3);
-      var LDefault := Cell(LColRows[I], 4);
-      var LGenExpr := Cell(LColRows[I], 6);
-
-      if I > 0 then
-        LDDL.Append(',').Append(sLineBreak);
-
-      LDDL.Append('  ').Append(QuoteIdent(LName)).Append(' ').Append(LType);
-      if LMaxLen <> '' then
-        LDDL.Append('(').Append(LMaxLen).Append(')');
-
-      if LGenExpr <> '' then
-        LDDL.Append(' GENERATED ALWAYS AS (').Append(LGenExpr).Append(') STORED')
-      else
-      if LDefault <> '' then
-        LDDL.Append(' DEFAULT ').Append(LDefault);
-
-      if SameText(LNullStr, 'NO') then
-        LDDL.Append(' NOT NULL');
+  { the sequence of a serial goes with its table: a default that names it would fail elsewhere }
+  if IsNotNull and SameText(Cell(AColumn, 12), 't') then
+    case DataType of
+      'smallint': Exit(QuoteIdent(Cell(AColumn, 0)) + ' smallserial NOT NULL');
+      'integer': Exit(QuoteIdent(Cell(AColumn, 0)) + ' serial NOT NULL');
+      'bigint': Exit(QuoteIdent(Cell(AColumn, 0)) + ' bigserial NOT NULL');
     end;
 
-    { PK 제약 }
-    LPKRows := ExecMetaSQL(AHandle, SQL_TABLE_DDL_PK, [ATable]);
-    if (Length(LPKRows) > 0) and (Cell(LPKRows[0], 0) <> '') then
-    begin
-      LDDL.Append(',').Append(sLineBreak);
-      LDDL.Append('  PRIMARY KEY (').Append(Cell(LPKRows[0], 0)).Append(')');
-    end;
+  Result := QuoteIdent(Cell(AColumn, 0)) + ' ' + DataType;
+  if Cell(AColumn, 11) <> '' then
+    Result := Result + ' COLLATE ' + Cell(AColumn, 11);
 
-    LDDL.Append(sLineBreak).Append(');');
-    Result := LDDL.ToString;
-  finally
-    LDDL.Free;
+  if Generated <> '' then
+    case Generated of
+      's': Result := Result + ' GENERATED ALWAYS AS (' + Expression + ') STORED';
+      'v': Result := Result + ' GENERATED ALWAYS AS (' + Expression + ') VIRTUAL';
+    else
+      Exit('');
+    end
+  else
+  if Identity <> '' then
+  begin
+    { the start is told to those only who may use the table }
+    if Cell(AColumn, 6) = '' then
+      Exit('');
+    Result := Result + Format(' GENERATED %s AS IDENTITY (START WITH %s INCREMENT BY %s MINVALUE %s MAXVALUE %s%s)',
+      [if Identity = 'a' then 'ALWAYS' else 'BY DEFAULT', Cell(AColumn, 6), Cell(AColumn, 7), Cell(AColumn, 8), Cell(AColumn, 9),
+       if SameText(Cell(AColumn, 10), 'YES') then ' CYCLE' else '']);
+  end
+  else
+  if Expression <> '' then
+    Result := Result + ' DEFAULT ' + Expression;
+
+  if IsNotNull then
+    Result := Result + ' NOT NULL';
+end;
+
+function FetchTableSQL(AHandle: HPgDB; const ATable: string): string;
+begin
+  var Relation := ExecMetaSQL(AHandle, SQL_DDL_RELATION, [ATable]);
+  if Length(Relation) <> 1 then
+    Exit('');
+
+  var Kind := Cell(Relation[0], 0);
+  var Options := Cell(Relation[0], 2);
+  if Options <> '' then
+    Options := ' WITH (' + Options + ')';
+  var ViewText := Cell(Relation[0], 3);
+  if (Kind = 'v') or (Kind = 'm') then
+    Exit(if ViewText = '' then '' else (if Kind = 'v' then 'CREATE OR REPLACE VIEW ' else 'CREATE MATERIALIZED VIEW ') +
+      QuoteIdent(ATable) + Options + ' AS' + sLineBreak + ViewText);
+
+  { A table that inherits, a partition, one of a composite type and a foreign one: the statement below would make a table of its
+    own of them. }
+  if (Kind = 'f') or SameText(Cell(Relation[0], 4), 't') then
+    Exit('');
+
+  Result := (if Cell(Relation[0], 1) = 'u' then 'CREATE UNLOGGED TABLE ' else 'CREATE TABLE ') + QuoteIdent(ATable) + ' (' + sLineBreak;
+  var Separator := '  ';
+  for var Column in ExecMetaSQL(AHandle, SQL_DDL_COLUMNS, [ATable]) do
+  begin
+    var Definition := ColumnSQL(Column);
+    if Definition = '' then
+      Exit('');
+    Result := Result + Separator + Definition;
+    Separator := ',' + sLineBreak + '  ';
   end;
+  for var Key in ExecMetaSQL(AHandle, SQL_DDL_PK, [ATable]) do
+    Result := Result + Separator + 'CONSTRAINT ' + Cell(Key, 0) + ' ' + Cell(Key, 1);
+  Result := Result + sLineBreak + ')';
+
+  if Kind = 'p' then
+  begin
+    var PartitionKey := ExecMetaSQL(AHandle, SQL_DDL_PARTITION_KEY, [ATable]);
+    if (Length(PartitionKey) <> 1) or (Cell(PartitionKey[0], 0) = '') then
+      Exit('');
+    Result := Result + ' PARTITION BY ' + Cell(PartitionKey[0], 0);
+  end;
+  Result := Result + Options + ';';
 end;
 
 function FetchTableInfo(AHandle: HPgDB; const ATable: string): TNavTableDetail;

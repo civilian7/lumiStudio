@@ -704,8 +704,9 @@ type
     ///   미지원 dialect 또는 ARowKey 빈 문자열은 빈 TBytes 반환.
     ///   반환값 해석 (호출 측 가이드 — C1)
     ///     - Length(Result) &gt; 0: 정상 청크
-    ///     - Length(Result) = 0: 그 행이 이제 없거나(이동·삭제) 미지원 dialect.
-    ///     - 예외: ARowKey 가 이 서버의 꼴이 아니거나 조회가 실패함.
+    ///     - Length(Result) = 0: 그 값이 이제 NULL 이거나 끝을 지났거나, 미지원 dialect.
+    ///     - 예외: ARowKey 가 이 서버의 꼴이 아니거나, 그 행이 이제 없거나(이동·삭제), 조회가 실패함.
+    ///       나누어 읽는 도중에 행이 없어져도 예외입니다 — 그때까지 읽은 것은 온전하지 않습니다.
     ///       **0 byte 정상 BLOB 은 이 경로에 진입 안 함** — Query 결과 BlobList 진입
     ///       자체가 `LBlobSize &gt; 0` 가드로 필터되기 때문. 따라서 호출 측은
     ///       빈 결과를 "표시 불가" 로 안전 처리 가능.
@@ -718,7 +719,7 @@ type
     /// </param>
     /// <param name="ARowKey">
     ///   SQLite rowid (정수 문자열) / Oracle ROWID / PG ctid / MSSQL %%physloc%%(0x 와 16진 글자 16개)
-    ///   / MySQL 기본 키. 결과의 <c>TSqlBlobData.RowKey</c> 를 그대로 넘깁니다.
+    ///   / MySQL 기본 키(정수·글 열 하나일 때만). 결과의 <c>TSqlBlobData.RowKey</c> 를 그대로 넘깁니다.
     /// </param>
     /// <param name="AOffset">
     ///   읽기 시작 오프셋 (0-based)
@@ -728,7 +729,8 @@ type
     /// </param>
     function ReadBlobChunk(const ATable, AColumn, ARowKey: string; AOffset, ASize: Int64): TBytes;
     /// <summary>
-    ///   BLOB 컬럼의 전체 크기를 빠르게 조회. 미지원/실패 시 -1. ARowKey 가 이 서버의 꼴이 아니면 예외.
+    ///   BLOB 컬럼의 전체 크기를 빠르게 조회. NULL 이거나 미지원이면 -1.
+    ///   ARowKey 가 이 서버의 꼴이 아니거나, 그 행이 이제 없거나, 조회가 실패하면 예외.
     /// </summary>
     function GetBlobSize(const ATable, AColumn, ARowKey: string): Int64;
 
@@ -795,7 +797,7 @@ type
     { SQL 생성 }
     /// <summary>지정한 테이블의 전체 행 수를 COUNT(*)로 조회한다.</summary>
     function GetRowCount(const ATable: string): Int64;
-    /// <summary>지정한 테이블이나 뷰의 정의 SQL을 반환한다. 조회 미지원 시 빈 문자열.</summary>
+    /// <summary>지정한 테이블이나 뷰의 정의 SQL을 반환한다. 조회 미지원이거나 한 문장으로 적을 수 없으면 빈 문자열.</summary>
     function GetDDL(const ATable: string): string;
     /// <summary>테이블의 컬럼을 나열한 SELECT 문을 생성한다. ALimit이 양수이면 방언에 맞춰 행 수를 제한한다.</summary>
     function GenerateSelect(const ATable: string; ALimit: Integer = 0): string;

@@ -390,6 +390,7 @@ end;
 
 function TOracleProvider.GenerateUpsert(const ATable: string): string;
 begin
+  InvalidateSchemaCache;
   Result := TSQLUpsertBuilder.BuildOracleMerge(FDialect, ATable,
     TSQLUpsertBuilder.SplitColumns(OraDatabase.GetColumns(ATable)));
 end;

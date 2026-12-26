@@ -438,6 +438,14 @@ expected (a function that only a newer server has), ask with
 An error of a later statement of one text (`insert ...; select 1/0`) is raised too, with
 PostgreSQL as with SQL Server, and `ReadBlobChunk` raises when the BLOB cannot be read.
 
+`ReadBlobChunk` and `GetBlobSize` raise too when the row of the key (`TSqlBlobData.RowKey`)
+is not there any more, also when it goes between two parts: what has been read until then is
+not the whole BLOB. A row that is there with a BLOB that is NULL is no error: nothing, and
+the size -1. The key of PostgreSQL is the place of the row, and an update of the row gives
+it another one. A key is not to be kept for long: once a table has been made anew, or a deleted
+row has left its place, the same key may be that of another row.
+A call with `ASize` -1 reads at most 256 MB from Oracle, and raises for more: read it in parts.
+
 The lists of the provider (`GetTables`, `GetColumns`, `GetIndexes`, `GetForeignKeys`,
 `GetTriggers`, `GetTableDetail`, `GetProcedures`, `GetFunctions`, `GetSequences`) raise
 as well when the dictionary cannot be read, or not to its end. An empty list means that
@@ -449,6 +457,19 @@ in several other schemas, is an error: write it with its schema (`sales.orders`)
 
 Rows that end because the connection is lost are an error too, for these lists as for
 `Open`, `ExecSQL` and `QueryResult`: a result never ends early as if all had come.
+
+### The text of a table
+
+`GetDDL` gives the statement that makes a table or a view. That of SQL Server and PostgreSQL
+is written from the dictionary: the columns, with their defaults, identity and expressions,
+and the primary key. Not in it: other constraints and indexes, foreign keys, comments and
+privileges. Types, functions and sequences of the database's own must be there before it runs;
+the sequence of a `serial` comes with it.
+
+It is empty when one statement cannot make the same: with PostgreSQL a partition, a table that
+inherits, a foreign table, one of a composite type (`OF`), and an identity whose start the user
+may not see; with SQL Server a view whose text is encrypted. A partitioned table itself has its
+`PARTITION BY`, without the partitions.
 
 ### No UPDATE or DELETE without its condition
 

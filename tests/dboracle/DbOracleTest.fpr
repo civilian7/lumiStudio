@@ -217,24 +217,55 @@ begin
 end;
 
 procedure CheckKeys;
+
+  { size and number of bytes, or ! for each of the two that is an error }
+  function Read(const ARow: string): string;
+  begin
+    var Key := ARow + 'AAAAAAAAAAAAAA';
+    try
+      Result := IntToStr(Database.Connection.GetBlobSize('PICTURES', 'PHOTO', Key));
+    except
+      on E: EDatabaseError do
+        Result := if E.Message.Contains(Key) then '!' else E.Message;
+    end;
+    try
+      Result := Result + ' ' + IntToStr(Length(Database.Connection.ReadBlobChunk('PICTURES', 'PHOTO', Key, 0, -1)));
+    except
+      on E: Exception do
+        Result := Result + ' !' + (if E.Message.Contains(Key) then '' else E.Message);
+    end;
+  end;
+
 begin
   Renew;
+  var Told := Read('GOOD');
+  Check(Told = '40000 40000', 'a BLOB in two parts', Told);
+  Told := Read('NONE');
+  Check(Told = '-1 0', 'a BLOB that is null is no error', Told);
+  Told := Read('AAAA');
+  Check(Told = '! !', 'a row that is gone is an error', Told);
+  Told := Read('HALF');
+  Check(Told = '40000 !', 'and one that goes between two parts', Told);
+  Told := Read('HUGE');
+  Check(Told.StartsWith('40000 !') and Told.Contains('256'), 'more than the most bytes of one call is an error', Told);
+  Renew;
+  TakeTrips;
   for var Unknown in ['12', '(0,1)', '1'' or 1=1'] do
   begin
-    var Told := 0;
+    var Errors := 0;
     try
       Database.Connection.GetBlobSize('PICTURES', 'PHOTO', Unknown);
     except
       on E: EDatabaseError do
-        Inc(Told);
+        Inc(Errors);
     end;
     try
       Database.Connection.ReadBlobChunk('PICTURES', 'PHOTO', Unknown, 0, 10);
     except
       on E: EDatabaseError do
-        Inc(Told);
+        Inc(Errors);
     end;
-    Check((Told = 2) and (TakeTrips = 0), 'the unknown key "' + Unknown + '" is an error');
+    Check((Errors = 2) and (TakeTrips = 0), 'the unknown key "' + Unknown + '" is an error');
   end;
 end;
 

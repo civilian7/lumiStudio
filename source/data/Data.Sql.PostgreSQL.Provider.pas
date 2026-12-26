@@ -419,6 +419,7 @@ end;
 
 function TPgProvider.GenerateUpsert(const ATable: string): string;
 begin
+  InvalidateSchemaCache;
   Result := TSQLUpsertBuilder.BuildOnConflict(FDialect, ATable,
     TSQLUpsertBuilder.SplitColumns(PgDatabase.GetColumns(ATable)), 'EXCLUDED');
 end;

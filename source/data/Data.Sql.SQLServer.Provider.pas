@@ -405,6 +405,7 @@ end;
 
 function TMssqlProvider.GenerateUpsert(const ATable: string): string;
 begin
+  InvalidateSchemaCache;
   Result := TSQLUpsertBuilder.BuildMSSQLMerge(FDialect, ATable,
     TSQLUpsertBuilder.SplitColumns(OdbcDatabase.GetColumns(ATable)));
 end;

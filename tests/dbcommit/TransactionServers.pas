@@ -71,8 +71,10 @@ type
     { what becomes of a question to the dictionary: refused, or cut, a row and then the error, or lost, a row and the
       connection is closed; "" for the usual answer }
     Dictionary: string;
-    { SQL Server: whether the dictionary has the tables of TdsCatalog }
+    { whether the dictionary has the tables of TdsCatalog (SQL Server) or PostgresCatalog, and this one's table pictures is there }
     HasCatalog: Boolean;
+    { MySQL: the columns of the primary key of the tables pictures_, as another connection has made it; '': k }
+    KeyColumns: string;
     { PostgreSQL: the names in the dictionary }
     Tables, Columns: TArray<string>;
     { SQL Server: how the requests with a statement came since Forget: b = a text, p = by a procedure (sp_prepexec) }
@@ -446,6 +448,105 @@ begin
   Result := Result + PostgresText('C', 'SELECT ' + IntToStr(Length(ANames)));
 end;
 
+const
+  NullText = #1;
+
+{ rows of as many text columns as ATypes has; one of the type 17 is of bytes }
+function PostgresRows(const ATypes: TArray<Byte>; const ARows: TArray<TArray<string>>): TBytes;
+begin
+  Result := [0, Length(ATypes)];
+  for var I := 0 to High(ATypes) do
+    Result := Result + TEncoding.UTF8.GetBytes((if I = 1 then '_rowid_' else 'c' + IntToStr(I)) + #0) + BigEndian32(0) + [0, 0] +
+      BigEndian32(ATypes[I]) + [$FF, $FF] + BigEndian32($FFFFFFFF) + [0, 0];
+  Result := PostgresMessage('T', Result);
+  for var Row in ARows do
+  begin
+    var Body: TBytes := [0, Length(Row)];
+    for var Value in Row do
+      if Value = NullText then
+        Body := Body + BigEndian32($FFFFFFFF)
+      else
+        Body := Body + BigEndian32(Length(TEncoding.UTF8.GetBytes(Value))) + TEncoding.UTF8.GetBytes(Value);
+    Result := Result + PostgresMessage('D', Body);
+  end;
+  Result := Result + PostgresText('C', 'SELECT ' + IntToStr(Length(ARows)));
+end;
+
+{ The table pictures: its row (0,1), the row (0,3) whose photo is null, and one of a partition, which has no place in the table
+  itself. nil: a question of something else. }
+function PostgresPictures(const ASql: string): TBytes;
+begin
+  Result := nil;
+  if not ASql.Contains('pictures') then
+    Exit;
+  if ASql.StartsWith('select photo') then
+    Exit(PostgresRows([17, 27], [['\x010203', '(0,1)'], ['\x0405', NullText]]));
+  var Rows: TArray<TArray<string>> := nil;
+  if ASql.Contains('ONLY') and ASql.Contains('''(0,1)''') then
+    Rows := [[if ASql.Contains('octet_length') then '3' else '\x010203']]
+  else
+  if ASql.Contains('''(0,3)''') then
+    Rows := [[NullText]];
+  Result := PostgresRows([if ASql.Contains('octet_length') then 23 else 17], Rows);
+end;
+
+{ What the dictionary tells of a table, by its name (the parameter). First the relation: kind, persistence, options, the text of a
+  view, whether it hangs on another. Then the columns: name, type, not null, default or expression, the kind of the expression and
+  of the identity, start, step, least, greatest and cycle of the identity, collation, whether the default is a serial's. }
+function PostgresCatalog(const ASql, ATable: string): TBytes;
+const
+  N = NullText;
+begin
+  var Rows: TArray<TArray<string>> := nil;
+  if ASql.Contains('pg_get_partkeydef') then
+    Rows := [['RANGE (made)']]
+  else
+  if ASql.Contains('pg_get_constraintdef') then
+  begin
+    if ATable = 'goods "x"' then
+      Rows := [['"goods ""x""_pkey"', 'PRIMARY KEY ("n""o")']];
+  end
+  else
+  if ASql.Contains('pg_get_viewdef') then
+    case ATable of
+      'goods "x"': Rows := [['r', 'p', N, N, 'f']];
+      'parted': Rows := [['p', 'p', N, N, 'f']];
+      'part1': Rows := [['r', 'p', N, N, 't']];
+      'far': Rows := [['f', 'p', N, N, 'f']];
+      'fast': Rows := [['r', 'u', 'fillfactor=70', N, 'f']];
+      'seen': Rows := [['v', 'p', 'security_barrier=true', ' SELECT 1 AS a;', 'f']];
+      'kept': Rows := [['m', 'p', N, ' SELECT 2 AS a;', 'f']];
+    end
+  else
+  if ASql.Contains('format_type') then
+  begin
+    if ATable = 'goods "x"' then
+      Rows := [
+        ['n"o', 'bigint', 't', N, '', 'a', '100', '5', '1', '9223372036854775807', 'NO', N, 'f'],
+        ['price', 'numeric(12,3)', 't', '0.5', '', '', N, N, N, N, N, N, 'f'],
+        ['tags', 'text[]', 'f', '''{}''::text[]', '', '', N, N, N, N, N, N, 'f'],
+        ['kind', '"my kind"', 'f', N, '', '', N, N, N, N, N, N, 'f'],
+        ['twice', 'numeric', 'f', '(price * (2)::numeric)', 's', '', N, N, N, N, N, N, 'f'],
+        ['later', 'numeric', 'f', '(price * (3)::numeric)', 'v', '', N, N, N, N, N, N, 'f'],
+        ['old', 'integer', 't', 'nextval(''x_old_seq''::regclass)', '', '', N, N, N, N, N, N, 't'],
+        ['word', 'character varying(20)', 'f', N, '', '', N, N, N, N, N, 'pg_catalog."C"', 'f'],
+        ['turn', 'smallint', 't', N, '', 'd', '1', '1', '1', '9', 'YES', N, 'f']]
+    else
+      Rows := [['made', 'date', 't', N, '', '', N, N, N, N, N, N, 'f']];
+  end
+  else
+  { the questions of before }
+  if ASql.Contains('is_identity, generation_expression') then
+    Rows := [['n"o', 'bigint', N, 'NO', N, 'YES', N], ['price', 'numeric', N, 'NO', '0.5', 'NO', N], ['tags', 'ARRAY', N, 'YES', N, 'NO', N]]
+  else
+    Exit(PostgresRows([25], nil));
+  var Types: TArray<Byte>;
+  SetLength(Types, if Rows = nil then 1 else Length(Rows[0]));
+  for var I := 0 to High(Types) do
+    Types[I] := 25;
+  Result := PostgresRows(Types, Rows);
+end;
+
 { a question to the dictionary }
 function AsksDictionary(const ASql: string): Boolean;
 begin
@@ -474,6 +575,14 @@ begin
       Result := Row + Result;
     end;
     Exit;
+  end;
+  if FServer.HasCatalog then
+  begin
+    if Text.Contains('PG_CLASS') or Text.Contains('INFORMATION_SCHEMA') then
+      Exit(PostgresCatalog(ASql, FBound));
+    Result := PostgresPictures(ASql);
+    if Result <> nil then
+      Exit;
   end;
   var Tag := 'SET';
   if Text.StartsWith('ROLLBACK TO') then
@@ -737,10 +846,21 @@ begin
   Result := [Byte(Length(Bytes))] + Bytes;
 end;
 
-function MySqlColumn(const AName: string; AType: Byte): TBytes;
+function MySqlBytes(const ABytes: TBytes): TBytes;
+begin
+  Result := [Byte(Length(ABytes))] + ABytes;
+end;
+
+function MySqlNumber(ANumber: Byte): TBytes;
+begin
+  Result := [ANumber, 0, 0, 0, 0, 0, 0, 0];
+end;
+
+{ the character set 63 is that of bytes, 45 is utf8mb4 }
+function MySqlColumn(const AName: string; AType: Byte; ACharacters: Byte = 63): TBytes;
 begin
   Result := MySqlText('def') + MySqlText('') + MySqlText('') + MySqlText('') + MySqlText(AName) + MySqlText('') +
-    [$0C, 63, 0, 32, 0, 0, 0, AType, 0, 0, 0, 0, 0];
+    [$0C, ACharacters, 0, 32, 0, 0, 0, AType, 0, 0, 0, 0, 0];
 end;
 
 function MySqlError(ACode: Integer; const ASqlState, AMessage: string): TBytes;
@@ -753,6 +873,122 @@ function MySqlSpilling(ASequence: Byte): TBytes;
 begin
   Result := MySqlError(1114, 'HY000', 'The temporary table is full');
   Result[3] := ASequence;
+end;
+
+type
+  { the answer to a prepared statement }
+  TMySqlAnswer = record
+    Columns: TArray<TBytes>;
+    Rows: TArray<TBytes>;
+    { ACount columns, as the answer to the preparation and to the execution have them }
+    function Head(ASequence: Integer): TBytes;
+    function Whole: TBytes;
+  end;
+
+function TMySqlAnswer.Head(ASequence: Integer): TBytes;
+begin
+  Result := nil;
+  for var I := 0 to High(Columns) do
+    Result := Result + MySqlPacket(ASequence + I, Columns[I]);
+  Result := Result + MySqlPacket(ASequence + Length(Columns), [$FE, 0, 0, 2, 0]);
+end;
+
+function TMySqlAnswer.Whole: TBytes;
+begin
+  Result := MySqlPacket(1, [Length(Columns)]) + Head(2);
+  var Sequence := 3 + Length(Columns);
+  for var Row in Rows do
+  begin
+    Result := Result + MySqlPacket(Sequence, [0, 0] + Row);
+    Inc(Sequence);
+  end;
+  Result := Result + MySqlPacket(Sequence, [$FE, 0, 0, 2, 0]);
+end;
+
+{ The tables pictures_<type of the key k> with the BLOB photo. The keys of the text and of the bytes are A, A#0B and one with
+  a backslash and quotes; binary(4) has 5C 22 5C 00; of the numbers it is 5 and 6. False: a question of something else. }
+function MySqlPictures(const ASql, AKeyColumns: string; out AAnswer: TMySqlAnswer): Boolean;
+const
+  Letters = 45;
+begin
+  AAnswer := Default(TMySqlAnswer);
+  Result := ASql.Contains('pictures_');
+  if not Result then
+    Exit;
+
+  var Kind := ASql.Substring(ASql.IndexOf('pictures_') + 9).Split([' ', '`', ''''])[0];
+  if ASql.Contains('information_schema') then
+  begin
+    AAnswer.Columns := [MySqlColumn('column_name', 253, Letters)];
+    var KeyNames := (if AKeyColumns = '' then 'k' else AKeyColumns).Split([',']);
+    if ASql.Contains('UNION') then
+    begin
+      AAnswer.Columns := AAnswer.Columns + [MySqlColumn('data_type', 253, Letters), MySqlColumn('column', 253, Letters)];
+      AAnswer.Rows := [MySqlText('k') + MySqlText(Kind) + MySqlText('column'), MySqlText('part') + MySqlText('varchar') + MySqlText('column'),
+        MySqlText('photo') + MySqlText('longblob') + MySqlText('column')];
+      for var Name in KeyNames do
+        AAnswer.Rows := AAnswer.Rows + [MySqlText(Name) + MySqlText('') + MySqlText('key')];
+      Exit;
+    end;
+    var Row := MySqlText('k');
+    if ASql.Contains('data_type') then
+    begin
+      AAnswer.Columns := AAnswer.Columns + [MySqlColumn('data_type', 253, Letters)];
+      Row := Row + MySqlText(Kind);
+    end;
+    AAnswer.Rows := [Row];
+    Exit;
+  end;
+
+  var IsNumber := Kind = 'bigint';
+  var Keys: TArray<TBytes> := [[$41], [$41, 0, $42], [$61, $5C, $62, $27, $63]];
+  if Kind = 'binary' then
+    Keys := [[$5C, $22, $5C, 0]];
+  if IsNumber then
+    Keys := [[5], [6]];
+
+  { the condition: a text in quotes, with escapes; bytes in hexadecimal digits; or a number }
+  var IsRead := ASql.Contains(' WHERE ');
+  var Wanted: TBytes := nil;
+  if IsRead then
+  begin
+    var Text := ASql.Substring(ASql.LastIndexOf(' = ') + 3);
+    if Text.StartsWith('''') then
+      Wanted := TEncoding.UTF8.GetBytes(Text.Substring(1, Text.Length - 2).Replace('\\', '\').Replace('''''', ''''))
+    else
+    if Text.StartsWith('_utf8mb4 0x') then
+      for var I := 0 to (Text.Length - 11) div 2 - 1 do
+        Wanted := Wanted + [Byte(StrToInt('$' + Text.Substring(11 + I * 2, 2)))]
+    else
+      Wanted := TEncoding.UTF8.GetBytes(Text);
+    { a text compared with a number is the number it begins with }
+    if IsNumber then
+    begin
+      if Wanted <> nil then
+        SetLength(Wanted, 1);
+      Wanted[0] := Byte(Wanted[0] - Ord('0'));
+    end;
+  end;
+
+  var AsksSize := ASql.Contains('LENGTH(');
+  AAnswer.Columns := [if AsksSize then MySqlColumn('size', 8) else MySqlColumn('photo', 252)];
+  var HasKey := not IsRead and ASql.Contains('`k`');
+  if HasKey then
+    AAnswer.Columns := AAnswer.Columns +
+      [MySqlColumn('_rowid_', if IsNumber then 8 else if Kind = 'binary' then 254 else 253, if Kind.Contains('char') then Letters else 63)];
+
+  for var I := 0 to High(Keys) do
+  begin
+    if IsRead and (TEncoding.ANSI.GetString(Keys[I]) <> TEncoding.ANSI.GetString(Wanted)) then
+      Continue;
+    var Photo: TBytes;
+    SetLength(Photo, 3 + I);
+    Photo[0] := I + 1;
+    var Row: TBytes := if AsksSize then MySqlNumber(Length(Photo)) else MySqlBytes(Photo);
+    if HasKey then
+      Row := Row + (if IsNumber then MySqlNumber(Keys[I][0]) else MySqlBytes(Keys[I]));
+    AAnswer.Rows := AAnswer.Rows + [Row];
+  end;
 end;
 
 function TMySqlSession.Accepted: TBytes;
@@ -927,6 +1163,13 @@ begin
             Continue;
           end;
 
+          var Pictures: TMySqlAnswer;
+          if MySqlPictures(Statement, FServer.KeyColumns, Pictures) then
+          begin
+            SendBytes(MySqlPacket(1, [0, 1, 0, 0, 0, Length(Pictures.Columns), 0, 0, 0, 0, 0, 0]) + Pictures.Head(2));
+            Continue;
+          end;
+
           var Parameters := Statement.CountChar('?');
           var Columns := if Statement.Contains('@@') or Statement.StartsWith('select lost ') or Statement.StartsWith('select spilling ') then 1 else 0;
           var Sequence := 1;
@@ -946,6 +1189,14 @@ begin
         end;
       { COM_STMT_EXECUTE }
       $17:
+        begin
+        var Pictures: TMySqlAnswer;
+        if MySqlPictures(Statement, FServer.KeyColumns, Pictures) then
+        begin
+          FServer.See(Statement);
+          SendBytes(Pictures.Whole);
+        end
+        else
         if Statement.Contains('@@') and (FServer.Dictionary = '') then
         begin
           FServer.See(Statement);
@@ -975,6 +1226,7 @@ begin
           SendBytes(MySqlError(1142, '42000', DictionaryError))
         else
           SendBytes(Run(Statement));
+        end;
     else
       SendBytes(Accepted);
     end;
@@ -1131,7 +1383,8 @@ end;
 
 { What the dictionary tells of the tables my_table: dbo's has no primary key, but a unique index of two columns; the key of
   sales' one is a column that is not unique in dbo's. dbo has a table myXtable too, which fits the name as a pattern. The table
-  twice is in two other schemas, and a value of the table broken is no number. nil: a question of something else. }
+  twice is in two other schemas, and a value of the table broken is no number. The one with the number 10 has the name
+  it]s [odd, in the schema my]own. nil: a question of something else. }
 function TdsCatalog(const AAsked: string): TBytes;
 
   function Column(const ASchema, ATable, AName: string): TArray<string>;
@@ -1152,6 +1405,9 @@ begin
   var IsMine := AAsked.Contains('my_table');
   if AAsked.Contains('sys.all_objects') then
   begin
+    if AAsked.Contains('odd') then
+      Rows := [['10', 'my]own', 'it]s [odd', '1', '0']]
+    else
     if AAsked.Contains('[sales].[my_table]') then
       Rows := [['7', 'sales', 'my_table', '1', '0']]
     else
@@ -1170,6 +1426,24 @@ begin
     if AAsked.Contains('twice') then
       Rows := [['7', 'sales', 'twice', '0', '0'], ['8', 'stock', 'twice', '0', '0']];
   end
+  else
+  if AAsked.Contains('sys.sql_modules') then
+    Rows := nil
+  else
+  { name, type, length, precision, scale, nullable, identity, default; the expression, its PERSISTED, the start and the step of
+    the identity, the schema of a type of the database's own }
+  if AAsked.Contains('FROM sys.columns') then
+    Rows := [
+      ['n] ame', 'varchar', '20', '0', '0', '0', '0', '', '', '0', '', '', '', 'Korean_Wansung_CS_AS'],
+      ['bytes', 'varbinary', '8', '0', '0', '0', '0', '', '', '0', '', '', '', ''],
+      ['letters', 'nvarchar', '40', '0', '0', '1', '0', '(''-'')', '', '0', '', '', '', ''],
+      ['number', 'bigint', '8', '19', '0', '0', '1', '', '', '0', '100', '5', '', ''],
+      ['price', 'decimal', '9', '18', '4', '0', '0', '', '', '0', '', '', '', ''],
+      ['twice', 'numeric', '9', '19', '4', '1', '0', '', '([price]*(2))', '1', '', '', '', ''],
+      ['kind', 'my]kind', '4', '10', '0', '0', '0', '', '', '0', '', '', 'my]own', 'Korean_Wansung_CS_AS']]
+  else
+  if AAsked.Contains('is_primary_key = 1') and AAsked.Contains('object_id = 10 ') then
+    Rows := [['n] ame', 'PK_Odd ''n] ', 'NONCLUSTERED', '0'], ['bytes', 'PK_Odd ''n] ', 'NONCLUSTERED', '1']]
   else
   if AAsked.Contains('sys.index_columns') then
   begin
@@ -1287,19 +1561,27 @@ begin
   if ASql.EndsWith('= 2023000001000000') then
     Found := 0;
 
+  { a row whose BLOB is null by now }
+  var IsNull := ASql.EndsWith('= 0x3030000001000000');
   if ASql.Contains('DATALENGTH') then
   begin
     Result := [$81, 1, 0, 0, 0, 0, 0, 1, 0, $26, 4, 0];
     if Found >= 0 then
-      Result := Result + [$D1, 4, Byte(Length(Photos[Found])), 0, 0, 0];
+      Result := Result + [$D1, 4, Byte(Length(Photos[Found])), 0, 0, 0]
+    else
+    if IsNull then
+      Result := Result + [$D1, 0];
   end
   else
   begin
     Result := [$81, 1, 0] + Column('', 100);
     if Found >= 0 then
-      Result := Result + [$D1] + Value(Photos[Found]);
+      Result := Result + [$D1] + Value(Photos[Found])
+    else
+    if IsNull then
+      Result := Result + [$D1, $FF, $FF];
   end;
-  Result := Result + TdsDone(Ord(Found >= 0));
+  Result := Result + TdsDone(Ord((Found >= 0) or IsNull));
 end;
 
 function TSqlServerSession.IsStopped: Boolean;

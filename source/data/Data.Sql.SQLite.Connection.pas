@@ -45,6 +45,7 @@ type
     { FDatabase 가 살아있고 연결된 핸들을 보유하는지 확인. 외부 소유(AOwnsDatabase=False)
       DB 가 먼저 해제되었거나 Close 직후 호출 시 nil 핸들 역참조를 막는다. }
     function  EnsureOpenHandle(out AHandle: HSQLiteDB): Boolean;
+    function OpenBlobOfRow(const ATable, AColumn: string; ARowId: Int64): HSQLiteBlob;
   protected
     { TBaseConnection 훅 — 타입이 있는 FDatabase 위임. }
     function  DoDatabaseConnected: Boolean; override;
@@ -132,6 +133,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Data.Sql.SQLite.Types,
   Data.Sql.Trace,
   System.Lang,
   System.Math,
@@ -843,6 +845,24 @@ begin
   Result := '';
 end;
 
+{ nil: 그 값이 NULL 이다. SQLite 는 없는 행도 NULL 도 같은 오류로 알린다. }
+function TSQLiteConnection.OpenBlobOfRow(const ATable, AColumn: string; ARowId: Int64): HSQLiteBlob;
+begin
+  try
+    Result := FDatabase.BlobOpen(ATable, AColumn, ARowId, 0);
+  except
+    on ESQLiteError do
+    begin
+      var Sql := Format('SELECT "%s" IS NULL FROM main."%s" WHERE rowid = %d', [AColumn.Replace('"', '""'), ATable.Replace('"', '""'), ARowId]);
+      var Found := autofree QueryResult(Sql);
+      TConnectionCommon.CheckBlobRow(Found, IntToStr(ARowId), Sql);
+      if Found.Rows[0][0] <> '1' then
+        raise;
+      Result := nil;
+    end;
+  end;
+end;
+
 function TSQLiteConnection.ReadBlobChunk(const ATable, AColumn, ARowKey: string; AOffset, ASize: Int64): TBytes;
 var
   LBlob: HSQLiteBlob;
@@ -861,7 +881,7 @@ begin
   if not TryStrToInt64(ARowKey, LRowId) then
     TConnectionCommon.UnknownRowKey(ARowKey);
 
-  LBlob := FDatabase.BlobOpen(ATable, AColumn, LRowId, 0);
+  LBlob := OpenBlobOfRow(ATable, AColumn, LRowId);
   if LBlob = nil then
   begin
     Exit;
@@ -917,7 +937,7 @@ begin
   if not TryStrToInt64(ARowKey, LRowId) then
     TConnectionCommon.UnknownRowKey(ARowKey);
 
-  LBlob := FDatabase.BlobOpen(ATable, AColumn, LRowId, 0);
+  LBlob := OpenBlobOfRow(ATable, AColumn, LRowId);
   if LBlob = nil then
     Exit;
 

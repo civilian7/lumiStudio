@@ -412,6 +412,7 @@ end;
 
 function TMySQLProvider.GenerateUpsert(const ATable: string): string;
 begin
+  InvalidateSchemaCache;
   Result := TSQLUpsertBuilder.BuildMySQL(FDialect, ATable,
     TSQLUpsertBuilder.SplitColumns(MyDatabase.GetColumns(ATable)));
 end;
