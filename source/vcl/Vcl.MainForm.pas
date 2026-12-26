@@ -834,6 +834,9 @@ end;
 procedure TMainForm.MenuBarResized(ASender: TObject);
 begin
   CenterMenuBar;
+
+  { 제목은 메뉴바의 뒤에서 시작한다(TCaptionBar.TitleRect) — 메뉴바의 폭이 바뀌면 제목도 다시 그린다. }
+  CaptionBar.Invalidate;
 end;
 
 function TMainForm.CreateSidebarContainer(AAlign: TAlign;

@@ -186,6 +186,7 @@ type
     FHint: string;
     FTag: Integer;
     FIconName: string;
+    FImageIndex: Integer;
     FIsSeparator: Boolean;
     FMenuId: string;
 
@@ -196,6 +197,7 @@ type
     procedure SetColor(AValue: TColor);
     procedure SetEnabled(AValue: Boolean);
     procedure SetIconName(const AValue: string);
+    procedure SetImageIndex(AValue: Integer);
     procedure SetIsSeparator(AValue: Boolean);
     function  GetAction: TBasicAction;
     procedure SetAction(AValue: TBasicAction);
@@ -238,6 +240,8 @@ type
     property Enabled: Boolean read FEnabled write SetEnabled default True;
     /// <summary>SVG 아이콘 이름</summary>
     property IconName: string read FIconName write SetIconName;
+    /// <summary>바의 <c>Images</c> 에서 그릴 번호. 유효하면 <see cref="IconName"/> 보다 우선한다. -1 이면 쓰지 않는다.</summary>
+    property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
     /// <summary>
     ///   호출자가 쓰는 임의의 정수. 컴포넌트는 읽지도 쓰지도 않는다 — 셸이 "이 항목이
     ///   무엇인지" 를 항목 자신에 담아 두는 자리다(인덱스로 맞추면 항목을 끼워 넣는 순간
@@ -324,6 +328,10 @@ type
     FOnUpdate: TNotifyEvent;
     procedure SetTextColor(AValue: TColor);
     procedure SetColor(AValue: TColor);
+    { the picture ImageIndex gives of the bar's Images; nil: IconName is drawn }
+    function  ListIcon: TSvgIcon;
+    /// <summary>바의 Images 에서 그릴 번호 — 제 ImageIndex, 제 그림이 없으면 액션의 것.</summary>
+    function  ListIndex: Integer;
     procedure SetButtonStyle(AValue: TToolButtonStyle);
     procedure SetDisplayStyle(AValue: TDisplayStyle);
     procedure SetShowSubItemMarks(AValue: Boolean);
@@ -988,6 +996,7 @@ type
     property Orientation: TToolBarOrientation read GetOrientation write SetOrientation default tboHorizontal;
     /// <summary>
     ///   항목 아이콘을 줄 이미지 리스트. 항목의 <c>ImageIndex</c> 로 찾고, 없거나 -1 이면 <c>IconName</c>(SVG)으로 물러난다.
+    ///   자기 <c>Images</c> 가 없는 <c>TToolButton</c> 도 이 목록에서 그린다.
     /// </summary>
     property Images;
     /// <summary>위쪽 끝에 가로 구분선 하나(기본 꺼짐).</summary>
@@ -1195,6 +1204,8 @@ type
     ///   맨 위 메뉴의 것을 쓴다. 없으면 nil.
     /// </summary>
     function  MenuImages: TImageList;
+    /// <summary>메뉴의 Images 에서 그릴 번호 — 제 <c>ImageIndex</c>, 제 그림이 없으면 액션의 <c>ImageIndex</c>.</summary>
+    function  ListIndex: Integer;
     /// <summary>그릴 그림이 있는가 — <c>ImageIndex</c>(메뉴의 Images), <c>IconName</c>, <c>Bitmap</c> 중 하나.</summary>
     function  HasPicture: Boolean;
     /// <summary>항목의 그림을 (AX, AY)에 한 변 ASize 로 그린다. 우선순위는 ImageIndex → IconName → Bitmap.</summary>
@@ -3011,6 +3022,15 @@ begin
   end;
 end;
 
+procedure TToolSubItem.SetImageIndex(AValue: Integer);
+begin
+  if FImageIndex <> AValue then
+  begin
+    FImageIndex := AValue;
+    Changed(True);
+  end;
+end;
+
 procedure TToolSubItem.SetIsSeparator(AValue: Boolean);
 begin
   if FIsSeparator <> AValue then
@@ -3028,6 +3048,7 @@ begin
 
   FColor := clNone;
   FEnabled := True;
+  FImageIndex := -1;
 end;
 
 function TToolSubItem.HasSelectHandler: Boolean;
@@ -3540,6 +3561,7 @@ begin
     // 주의: 값을 고르는 드롭다운이면 지금 값에 체크 표시를 낸다 — 여는 클릭이 '확인' 을
     // 겸하게 되어, 무엇인지 보려고 열었다가 아무것도 못 보고 닫는 일이 없어진다.
     LListBox.ShowCheckMarks := FShowSubItemMarks;
+    LListBox.Images := LBar.Images;
 
     for var I := 0 to FSubItems.Count - 1 do
     begin
@@ -3551,6 +3573,7 @@ begin
       end;
 
       var LListItem := LListBox.Add(LSub.Caption, LSub.IconName);
+      LListItem.ImageIndex := LSub.ImageIndex;
       LListItem.Color := LSub.Color;
       LListItem.Enabled := LSub.Enabled;
       LListItem.Checked := LSub.Checked;
@@ -3627,13 +3650,26 @@ begin
   end;
 end;
 
+function TToolItem.ListIcon: TSvgIcon;
+begin
+  var LBar := GetBar;
+  Result := if (LBar <> nil) and (LBar.Images <> nil) then LBar.Images.GetIcon(ListIndex) else nil;
+end;
+
+function TToolItem.ListIndex: Integer;
+begin
+  Result := ImageIndex;
+  if (Result < 0) and (IconName = '') and (CommandName = '') and (FAction is TCustomAction) then
+    Result := TCustomAction(FAction).ImageIndex;
+end;
+
 function TToolItem.CalcWidth(AD2D: TD2DCanvas): Integer;
 var
   LBar: TToolBar;
   LIconSize: Integer;
   LPadding: Integer;
   LCaption: string;
-  LIcon: string;
+  LHasIcon: Boolean;
 begin
   LBar := GetBar;
   if LBar = nil then
@@ -3646,7 +3682,7 @@ begin
   LIconSize := MulDiv(LBar.IconSize, ItemPPI, 96);
   LPadding := MulDiv(LBar.ItemPadding, ItemPPI, 96);
   LCaption := GetDisplayCaption;
-  LIcon := GetDisplayIcon;
+  LHasIcon := (ListIcon <> nil) or (GetDisplayIcon <> '');
 
   case FItemType of
     tisSeparator:
@@ -3670,8 +3706,8 @@ begin
   Result := 2 * LPadding;
 
   { 디자인 중 아이콘 없는 새 항목: 아이콘 전용이면 빈 칸이라 추가한 것이 안 보인다 — 캡션을 보인다 }
-  var LDesignBlank := (csDesigning in LBar.ComponentState) and (LIcon = '');
-  var LShowIcon := (FDisplayStyle <> dsTextOnly) and (LIcon <> '');
+  var LDesignBlank := (csDesigning in LBar.ComponentState) and not LHasIcon;
+  var LShowIcon := (FDisplayStyle <> dsTextOnly) and LHasIcon;
   var LShowText := ((FDisplayStyle <> dsIconOnly) or LDesignBlank) and (LCaption <> '');
 
   if LShowText then
@@ -3849,7 +3885,9 @@ begin
 
   { 좌측 패딩 적용 — 단, 아이콘 전용 버튼은 전체 영역 중앙 정렬을 위해 인셋하지 않는다
     (DrawSegmentContent 가 아이콘 전용일 때 ARect 중앙에 그리므로, 인셋하면 중앙이 어긋난다). }
-  var LDesignBlank := (csDesigning in LBar.ComponentState) and (GetDisplayIcon = '');
+  var LListIcon := ListIcon;
+  var LHasIcon := (LListIcon <> nil) or (GetDisplayIcon <> '');
+  var LDesignBlank := (csDesigning in LBar.ComponentState) and not LHasIcon;
   var LStyle := FDisplayStyle;
   if LDesignBlank then
   begin
@@ -3857,13 +3895,13 @@ begin
     AD2D.FillRoundRect(Bounds, LItemRadius, LFg, 0.12);
     LStyle := dsTextOnly;
   end;
-  var LShowIcon := (LStyle <> dsTextOnly) and (GetDisplayIcon <> '');
+  var LShowIcon := (LStyle <> dsTextOnly) and LHasIcon;
   var LShowText := (LStyle <> dsIconOnly) and (GetDisplayCaption <> '');
   if not (LShowIcon and not LShowText) then
     Inc(LRect.Left, MulDiv(LBar.ItemPadding, ItemPPI, 96) div 2);
 
   DrawSegmentContent(AD2D, LRect, GetDisplayCaption, GetDisplayIcon,
-    DisplayToButtonDisplay(LStyle), LBar.IconSize, LFg, ItemPPI, taLeftJustify, not (bisDisabled in LState));
+    DisplayToButtonDisplay(LStyle), LBar.IconSize, LFg, ItemPPI, taLeftJustify, not (bisDisabled in LState), LListIcon);
 end;
 
 {$ENDREGION}
@@ -4354,6 +4392,18 @@ begin
   end;
 end;
 
+{ 제 번호가 없으면 액션의 것 — 제 그림(명령·아이콘 이름·비트맵)을 정한 항목은 빼고. 목록은 언제나 메뉴의 것이다
+  (델파이처럼 액션 목록의 Images 는 쓰지 않는다). }
+function TMenuItem.ListIndex: Integer;
+begin
+  Result := FImageIndex;
+  if (Result < 0) and (FCommand = nil) and (FIconName = '') and (not Assigned(FBitmap) or FBitmap.Empty) and
+    (FAction is TCustomAction) then
+  begin
+    Result := TCustomAction(FAction).ImageIndex;
+  end;
+end;
+
 function TMenuItem.HasPicture: Boolean;
 begin
   if IconName <> '' then
@@ -4366,21 +4416,23 @@ begin
     Exit(True);
   end;
 
-  if FImageIndex < 0 then
+  var LIndex := ListIndex;
+  if LIndex < 0 then
   begin
     Exit(False);
   end;
 
   var LImages := MenuImages;
-  Result := Assigned(LImages) and LImages.IsValidIndex(FImageIndex);
+  Result := Assigned(LImages) and LImages.IsValidIndex(LIndex);
 end;
 
 procedure TMenuItem.DrawPicture(AD2D: TD2DCanvas; AX, AY, ASize: Integer; AColor: TColor; AAlpha: Single);
 begin
-  var LImages: TImageList := if FImageIndex >= 0 then MenuImages else nil;
-  if Assigned(LImages) and LImages.IsValidIndex(FImageIndex) then
+  var LIndex := ListIndex;
+  var LImages: TImageList := if LIndex >= 0 then MenuImages else nil;
+  if Assigned(LImages) and LImages.IsValidIndex(LIndex) then
   begin
-    LImages.Draw(AD2D, FImageIndex, AX, AY, ASize, AColor, AAlpha);
+    LImages.Draw(AD2D, LIndex, AX, AY, ASize, AColor, AAlpha);
     Exit;
   end;
 
@@ -6495,8 +6547,10 @@ begin
             OnClick 으로 붙인 동작이 조용히 사라진다. }
           { 주의: 힌트를 함께 옮긴다 — 접힌 자리는 아이콘도 캡션도 줄어들어 설명이 더 필요한데,
             옮기지 않으면 툴바에서 뜨던 설명이 접히는 순간 사라진다. }
-          FOverflowItem.AddItem(OverflowLabel(AItem), AItem.IconName, clNone,
-            MakeItemClickProc(AItem)).Hint := AItem.Hint;
+          var LEntry := FOverflowItem.AddItem(OverflowLabel(AItem), AItem.GetDisplayIcon, clNone,
+            MakeItemClickProc(AItem));
+          LEntry.Hint := AItem.Hint;
+          LEntry.ImageIndex := AItem.ListIndex;
 
           Exit;
         end;
@@ -6514,6 +6568,7 @@ begin
               왔는지를 부모 힌트로 알린다. }
             var LNew := FOverflowItem.AddItem(LSub.Caption, LSub.IconName, LSub.Color,
               MakeSubSelectProc(LSub));
+            LNew.ImageIndex := LSub.ImageIndex;
             if LSub.Hint <> '' then
               LNew.Hint := LSub.Hint
             else
@@ -6524,11 +6579,13 @@ begin
   else
     { 단추·토글 — 누르면 그대로 실행한다. }
     var LTarget := AItem;
-    FOverflowItem.AddItem(OverflowLabel(AItem), AItem.IconName, clNone,
+    var LEntry := FOverflowItem.AddItem(OverflowLabel(AItem), AItem.GetDisplayIcon, clNone,
       procedure
       begin
         DispatchClick(LTarget);
-      end).Hint := AItem.Hint;
+      end);
+    LEntry.Hint := AItem.Hint;
+    LEntry.ImageIndex := AItem.ListIndex;
   end;
 end;
 

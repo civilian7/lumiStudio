@@ -12,6 +12,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.Math,
   System.Types,
   System.UITypes,
   Winapi.Windows,
@@ -24,6 +25,7 @@ uses
   Vcl.BarBase,
   Vcl.ButtonRender,
   Vcl.ButtonTypes,
+  Vcl.ImgList,
   Vcl.Buttons,
   Vcl.Style,
   Vcl.Svg,
@@ -45,7 +47,9 @@ type
     FKind: TToolButtonKind;
     FLastX: Integer;
 
+    procedure CMBarImages(var AMsg: TMessage); message CM_SCBAR_IMAGES;
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
+    procedure DrawGlyph(const AContent: TRect; AFg: TColor);
     function  DropWidth: Integer;
     function  GetToolIcon: string;
     procedure SetAutoFit(AValue: Boolean);
@@ -56,9 +60,13 @@ type
   protected
     procedure DoClick; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    function  ImageSource: TImageList; override;
     procedure Loaded; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
+    procedure PictureChanged; override;
+    procedure SetParent(AParent: TWinControl); override;
+    function  TakesActionImages: Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
 
@@ -69,7 +77,8 @@ type
     property AutoFit: Boolean read FAutoFit write SetAutoFit default True;
     /// <summary>드롭다운의 화살표를 누르면 펼칠 메뉴.</summary>
     property DropdownMenu: TPopupMenu read FDropdownMenu write SetDropdownMenu;
-    /// <summary>아이콘의 SVG 레지스트리 이름 — 바꾸면 폭도 다시 맞춘다.</summary>
+    /// <summary>아이콘의 SVG 레지스트리 이름 — 바꾸면 폭도 다시 맞춘다. 비어 있으면 <c>ImageIndex</c> 의 그림을
+    ///   <c>Images</c> 에서, 그것이 없으면 바의 <c>Images</c> 에서 그린다. 그것도 없으면 <c>Glyph</c>.</summary>
     property IconName: string read GetToolIcon write SetToolIcon;
     property Kind: TToolButtonKind read FKind write SetKind default tbkButton;
   end;
@@ -80,6 +89,12 @@ const
   CDropWidth = 14;     { 드롭다운 화살표 칸(96DPI 논리 px) }
   CSeparatorWidth = 8;
   CDividerWidth = 9;
+  { DrawSegmentContent 는 그림과 캡션 사이를 6 띄우고 캡션 좌우를 4 씩 비운다 — PreferredWidth 가 세는 것(4)보다
+    이만큼 더 있어야 캡션이 말줄임되지 않는다 }
+  CPictureCaptionRoom = 6;
+  { 그림과 캡션 사이 — DrawSegmentContent 와 같다 }
+  CPictureGap = 6;
+  CGlyphMargin = 3;
 
 { TToolButton }
 
@@ -100,7 +115,7 @@ end;
 
 procedure TToolButton.FitWidth;
 begin
-  if not FAutoFit or (csLoading in ComponentState) then
+  if not FAutoFit or (ComponentState * [csLoading, csDestroying] <> []) then
     Exit;
 
   var LWidth: Integer;
@@ -111,15 +126,69 @@ begin
       LWidth := Sc(CDividerWidth);
   else
     if Caption = '' then
-      LWidth := Height   { 아이콘만: 정사각 }
+    begin
+      LWidth := Height;   { 아이콘만: 정사각 }
+      if ShowsGlyph then
+        LWidth := Max(LWidth, GlyphPicture.Width + Sc(CGlyphMargin) * 2);
+    end
     else
+    begin
       LWidth := PreferredWidth;
+      if (IconName <> '') or ShowsGlyph or ((ImageSource <> nil) and ImageSource.IsValidIndex(ImageIndex)) then
+        Inc(LWidth, Sc(CPictureCaptionRoom));
+    end;
     if FKind = tbkDropDown then
       Inc(LWidth, DropWidth);
   end;
 
   if Width <> LWidth then
     Width := LWidth;
+end;
+
+function TToolButton.ImageSource: TImageList;
+begin
+  Result := Images;
+  if (Result = nil) and (Parent is TCustomBar) then
+    Result := TCustomBar(Parent).Images;
+end;
+
+{ 델파이처럼 툴바의 단추는 액션 목록의 Images 를 쓰지 않는다 — 번호만 액션에서 오고 그림은 바의 목록에서 나온다 }
+function TToolButton.TakesActionImages: Boolean;
+begin
+  Result := False;
+end;
+
+procedure TToolButton.PictureChanged;
+begin
+  inherited;
+  FitWidth;
+end;
+
+procedure TToolButton.CMBarImages(var AMsg: TMessage);
+begin
+  if (Images = nil) and (ImageIndex >= 0) then
+    PictureChanged;
+end;
+
+procedure TToolButton.SetParent(AParent: TWinControl);
+begin
+  inherited;
+  { another bar, another list }
+  if (Images = nil) and (ImageIndex >= 0) then
+    PictureChanged;
+end;
+
+{ Glyph 는 제 크기 그대로, 다른 그림과 같은 자리에: 혼자면 가운데, 캡션이 있으면 그 왼쪽 }
+procedure TToolButton.DrawGlyph(const AContent: TRect; AFg: TColor);
+begin
+  var LPicture := GlyphPicture;
+  var LGap := if Caption <> '' then Sc(CPictureGap) else 0;
+  var LCaptionWidth := if Caption <> '' then D2D.TextWidth(Caption) else 0;
+  var LLeft := Max(AContent.Left, AContent.Left + (AContent.Width - LPicture.Width - LGap - LCaptionWidth) div 2);
+  DrawSpeedImage(3, nil, LLeft, AContent.Top + (AContent.Height - LPicture.Height) div 2, 0, AFg);
+  if Caption <> '' then
+    D2D.DrawTextRect(Rect(LLeft + LPicture.Width + LGap, AContent.Top, AContent.Right, AContent.Bottom), Caption,
+      taLeftJustify, AFg, 1.0, 0);
 end;
 
 procedure TToolButton.CMTextChanged(var AMsg: TMessage);
@@ -255,14 +324,21 @@ begin
   if FKind = tbkDropDown then
     LContent.Right := Width - DropWidth;
 
+  var LListIcon: TSvgIcon := nil;
+  if IconName = '' then
+    LListIcon := ItemIcon(ImageSource, ImageIndex, '');
+
   var LDisplay := bdIconText;
   if Caption = '' then
     LDisplay := bdIcon
-  else if IconName = '' then
+  else if (IconName = '') and (LListIcon = nil) then
     LDisplay := bdText;
 
-  DrawSegmentContent(D2D, LContent, Caption, IconName, LDisplay, IconSize, LFg, CurrentPPI, taCenter,
-    not (bisDisabled in LState));
+  if ShowsGlyph then
+    DrawGlyph(LContent, LFg)
+  else
+    DrawSegmentContent(D2D, LContent, Caption, IconName, LDisplay, IconSize, LFg, CurrentPPI, taCenter,
+      not (bisDisabled in LState), LListIcon);
 
   if FKind = tbkDropDown then
     DrawDropChevron(D2D, Rect(Width - DropWidth, 0, Width, Height), LFg, CurrentPPI);

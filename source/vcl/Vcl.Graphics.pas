@@ -271,6 +271,9 @@ type
     destructor Destroy; override;
     procedure &Lock;
     procedure Unlock;
+    { Delphi's: the font, brush and pen are taken off the device context (its stock ones are back); the next
+      drawing puts them on again }
+    procedure Refresh;
     procedure MoveTo(X, Y: Integer);
     procedure LineTo(X, Y: Integer);
     procedure Rectangle(X1, Y1, X2, Y2: Integer); overload;
@@ -1312,6 +1315,16 @@ end;
 
 procedure TCanvas.Unlock;
 begin
+end;
+
+procedure TCanvas.Refresh;
+begin
+  if FHandle = 0 then
+    Exit;
+  ReleaseFont;
+  SelectObject(FHandle, GetStockObject(SYSTEM_FONT));
+  SelectObject(FHandle, GetStockObject(HOLLOW_BRUSH));
+  SelectObject(FHandle, GetStockObject(BLACK_PEN));
 end;
 
 procedure TCanvas.MoveTo(X, Y: Integer);

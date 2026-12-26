@@ -8,6 +8,7 @@ uses
   Winapi.Windows,
   Winapi.TlHelp32,
   Winapi.CommDlg,
+  Winapi.RichEdit,
   Winapi.ShlObj,
   fpcunit,
   testregistry,
@@ -28,6 +29,13 @@ type
     { HINST was not there: hInst: HINST was "Type identifier expected" (2026-12-24) }
     procedure Handles;
     procedure Records;
+    { System.SysUtils had an ANSI GetTempFileName that hid the W function (2026-12-26) }
+    procedure TempFileName;
+    { C's structure tags, as Delphi's Winapi.Windows has them (2026-12-26) }
+    procedure Tags;
+    { Winapi.RichEdit was not there (2026-12-26) }
+    procedure RichEditRecords;
+    procedure RichEditConstants;
   end;
 
   { a parameter named as its type, as the SDK's headers have it }
@@ -61,6 +69,79 @@ begin
   Chk.AreEqual(SizeOf(TChooseColorW), SizeOf(TChooseColor), 'ChooseColor');
   Chk.AreEqual(SizeOf(TChooseFontW), SizeOf(TChooseFont), 'ChooseFont');
   Chk.AreEqual(SizeOf(TPageSetupDlgW), SizeOf(TPageSetupDlg), 'PageSetupDlg');
+end;
+
+procedure TWin32NamesTests.TempFileName;
+var
+  Folder, FileName: array[0..MAX_PATH] of WideChar;
+begin
+  Chk.IsTrue(GetTempPath(MAX_PATH, Folder) > 0, 'GetTempPath');
+  { as Delphi code has it, with System.SysUtils behind Winapi.Windows }
+  Chk.IsTrue(GetTempFileName(Folder, PWideChar('한글'), 0, FileName) <> 0, 'GetTempFileName');
+  var Made: string := FileName;
+  Chk.IsTrue(FileExists(Made), 'the file is made');
+  Chk.IsTrue(DeleteFile(Made), 'and deleted');
+  Chk.AreEqual('한글', Copy(ExtractFileName(Made), 1, 2), 'the prefix, in Unicode');
+  { the RTL's own stay beside it }
+  Chk.IsTrue(ExtractFileName(System.SysUtils.GetTempFileName('', 'abc')).StartsWith('abc'), 'the RTL''s with a folder and a prefix');
+  Chk.IsTrue(GetTempFileName <> '', 'the RTL''s without');
+end;
+
+procedure TWin32NamesTests.Tags;
+begin
+  var RecordOfText: array[0..127] of Byte;
+  var Data: Pointer := @RecordOfText[0];
+  FillChar(RecordOfText, SizeOf(RecordOfText), 0);
+  tagENHMETARECORD(Data^).iType := EMR_EXTTEXTOUTW;
+  tagEMREXTTEXTOUTA(Data^).EMRText.offString := 76;
+  Chk.AreEqual(76, Integer(TEMRExtTextOut(Data^).EMRText.offString), 'the same record');
+  Chk.AreEqual(Integer(EMR_EXTTEXTOUTW), Integer(PEnhMetaRecord(Data)^.iType), 'its type');
+  Chk.AreEqual(SizeOf(TLogFontW), SizeOf(tagLOGFONTW), 'tagLOGFONTW');
+  Chk.AreEqual(SizeOf(TTrackMouseEvent), SizeOf(tagTRACKMOUSEEVENT), 'a structure named as its function');
+  Chk.AreEqual(SizeOf(TMsg), SizeOf(tagMSG), 'tagMSG');
+end;
+
+procedure TWin32NamesTests.RichEditRecords;
+begin
+  { the sizes and places that Delphi 13 and MSVC have }
+  Chk.AreEqual(56, SizeOf(TFormatRange), 'TFormatRange');
+  Chk.AreEqual(8, SizeOf(TCharRange), 'TCharRange');
+  Chk.AreEqual(8, SizeOf(TGetTextLengthEx), 'TGetTextLengthEx');
+  Chk.AreEqual(28, SizeOf(TGetTextEx), 'TGetTextEx');
+  Chk.AreEqual(92, SizeOf(TCharFormat), 'TCharFormat');
+  Chk.AreEqual(116, SizeOf(TCharFormat2), 'TCharFormat2');
+  Chk.AreEqual(156, SizeOf(TParaFormat), 'TParaFormat');
+  Chk.AreEqual(188, SizeOf(TParaFormat2), 'TParaFormat2');
+  Chk.AreEqual(20, SizeOf(TEditStream), 'TEditStream');
+  Chk.AreEqual(52, SizeOf(TENLink), 'TENLink');
+  Chk.AreEqual(44, SizeOf(TMsgFilter), 'TMsgFilter');
+  Chk.AreEqual(40, SizeOf(TReqSize), 'TReqSize');
+  Chk.AreEqual(24, SizeOf(TFindTextEx), 'TFindTextEx');
+  Chk.AreEqual(16, SizeOf(TFindText), 'TFindText');
+
+  { a structure C++ derives from another has its fields as its own }
+  var Format := Default(TCharFormat2);
+  Format.cbSize := SizeOf(Format);
+  Format.dwMask := CFM_WEIGHT;
+  Format.lid := 1042;
+  Format.dwReserved := 5;
+  Chk.AreEqual(1042, Integer(Format.lcid), 'lid is the header''s lcid');
+  Chk.AreEqual(5, Integer(Format.dwCookie), 'dwReserved is dwCookie');
+  { where the window reads it: C++ rounds CHARFORMATW up to 92 bytes }
+  Chk.AreEqual(92, Integer(NativeUInt(@Format.wWeight) - NativeUInt(@Format)), 'the place of wWeight');
+  Chk.AreEqual(96, Integer(NativeUInt(@Format.crBackColor) - NativeUInt(@Format)), 'the place of crBackColor');
+  var Paragraph := Default(TParaFormat2);
+  Chk.AreEqual(156, Integer(NativeUInt(@Paragraph.dySpaceBefore) - NativeUInt(@Paragraph)), 'the place of dySpaceBefore');
+end;
+
+procedure TWin32NamesTests.RichEditConstants;
+begin
+  Chk.AreEqual(WM_USER + 57, Integer(EM_FORMATRANGE), 'EM_FORMATRANGE');
+  Chk.AreEqual(WM_USER + 95, Integer(EM_GETTEXTLENGTHEX), 'EM_GETTEXTLENGTHEX');
+  Chk.AreEqual(8, Integer(GTL_NUMCHARS), 'GTL_NUMCHARS');
+  Chk.AreEqual('RichEdit20W', string(RICHEDIT_CLASS), 'the class name is the W one');
+  Chk.AreEqual(4, Integer(PFE_KEEPNEXT), 'PFE_KEEPNEXT');
+  Chk.AreEqual($FF, CFU_CF1UNDERLINE, 'CFU_CF1UNDERLINE');
 end;
 
 procedure TWin32NamesTests.Processes;

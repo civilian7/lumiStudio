@@ -358,9 +358,13 @@ type
     FViewBoxH: Single;
     FViewBoxW: Single;
 
+    { 화소 버퍼를 AAlpha 로 캔버스에 올린다. }
+    procedure DrawBuffer(AD2D: TCanvasBase; AX, AY, ASize: Integer; const ABuffer: TArray<Cardinal>; AAlpha: Single);
     function  GetFollowsColor: Boolean;
     function  GetIsColored: Boolean;
     function  PathGeometry: ID2D1PathGeometry;
+    { 비활성 색 아이콘: 제 색은 SVG_DISABLED_ALPHA 로, currentColor 부분은 AColor 그대로. }
+    function  RenderDisabledBuffer(ASize: Integer; AColor: TColor; out ABuffer: TArray<Cardinal>): Boolean;
     procedure TrimBufferCache;
     function  RenderPathBuffer(ASize: Integer; AColor: TColor; out ABuffer: TArray<Cardinal>): Boolean;
     procedure SetPathData(const AValue: string);
@@ -395,12 +399,15 @@ type
     /// </summary>
     /// <param name="AColor">그 상태의 글자 색(활성이면 활성 색, 비활성이면 비활성 색) — 지금까지 <c>Draw</c> 에 넘기던 그대로.</param>
     /// <param name="AEnabled">False 이고 제 색으로 그리는 아이콘(<see cref="IsColored"/>)이면
-    ///   <c>SVG_DISABLED_ALPHA</c> 를 곱해 옅게 그린다. 단색 아이콘은 AColor 가 이미 비활성 색이라 그대로다.</param>
+    ///   제 색 부분에 <c>SVG_DISABLED_ALPHA</c> 를 곱해 옅게 그린다. 단색 아이콘과 <c>currentColor</c> 부분은 AColor 가
+    ///   이미 비활성 색이라 그대로다.</param>
     procedure DrawState(AD2D: TCanvasBase; AX, AY, ASize: Integer; AColor: TColor; AEnabled: Boolean;
       AAlpha: Single = 1.0);
 
     /// <summary><see cref="DrawState"/> 가 쓰는 불투명도 — <c>Draw</c> 를 직접 부르는 곳(이미지 목록·제 알파가 있는 곳)이
     ///   같은 규칙을 쓰게 한다. 활성이거나 단색 아이콘이면 AAlpha 그대로.</summary>
+    /// <remarks>통째에 곱하는 값이라 <c>currentColor</c> 부분도 함께 옅어진다 — 그 부분을 글자 색 그대로 두려면
+    ///   <see cref="DrawState"/> 를 쓴다.</remarks>
     function StateAlpha(AEnabled: Boolean; AAlpha: Single = 1.0): Single;
 
     /// <summary>
@@ -1629,6 +1636,57 @@ begin
   Result := True;
 end;
 
+function TSvgIcon.RenderDisabledBuffer(ASize: Integer; AColor: TColor; out ABuffer: TArray<Cardinal>): Boolean;
+const
+  { 색은 24비트다 — 그 위의 비트로 활성 버퍼와 가른다. }
+  DISABLED_KEY = $1000000;
+begin
+  var LRgb := Cardinal(ColorToRGB(AColor)) and $FFFFFF;
+  var LKey := (UInt64(ASize) shl 32) or DISABLED_KEY or LRgb;
+
+  if FBufferCache.TryGetValue(LKey, ABuffer) then
+  begin
+    Exit(True);
+  end;
+
+  { 화소마다 currentColor 가 차지하는 몫을 안다: 검정으로 그린 것과 흰색으로 그린 것의 차이가 그 몫이다(알파를 곱한 값이라
+    검정은 0, 흰색은 몫 그대로 더해진다). 가려진 순서·가장자리·그라데이션까지 그대로 맞는다. }
+  var LOnBlack, LOnWhite: TArray<Cardinal>;
+  if not RenderBuffer(ASize, clBlack, LOnBlack) or not RenderBuffer(ASize, clWhite, LOnWhite) then
+  begin
+    Exit(False);
+  end;
+
+  { BGRA 의 차례 }
+  var LColor: array[0..2] of Integer;
+  LColor[0] := GetBValue(LRgb);
+  LColor[1] := GetGValue(LRgb);
+  LColor[2] := GetRValue(LRgb);
+
+  SetLength(ABuffer, Length(LOnBlack));
+  for var I := 0 to High(ABuffer) do
+  begin
+    var LOwn := LOnBlack[I];
+    var LAlpha := Integer(LOwn shr 24);
+    var LShare := EnsureRange(Integer((LOnWhite[I] shr 8) and $FF) - Integer((LOwn shr 8) and $FF), 0, LAlpha);
+
+    var LPixel := Cardinal(Min(255, Round((LAlpha - LShare) * SVG_DISABLED_ALPHA) + LShare)) shl 24;
+    for var J := 0 to 2 do
+    begin
+      var LChannel := Integer((LOwn shr (J * 8)) and $FF);
+      var LMixed := Round(LChannel * SVG_DISABLED_ALPHA + LShare * LColor[J] / 255);
+      LPixel := LPixel or (Cardinal(Min(LMixed, Integer(LPixel shr 24))) shl (J * 8));
+    end;
+
+    ABuffer[I] := LPixel;
+  end;
+
+  TrimBufferCache;
+  FBufferCache.Add(LKey, ABuffer);
+
+  Result := True;
+end;
+
 procedure TSvgIcon.TrimBufferCache;
 const
   MAX_BUFFERS = 24;
@@ -1727,15 +1785,19 @@ begin
     end;
   end;
 
-  if not RenderBuffer(ASize, AColor, LBuf) then
+  if RenderBuffer(ASize, AColor, LBuf) then
   begin
-    Exit;
+    DrawBuffer(AD2D, AX, AY, ASize, LBuf, AAlpha);
   end;
+end;
 
+procedure TSvgIcon.DrawBuffer(AD2D: TCanvasBase; AX, AY, ASize: Integer; const ABuffer: TArray<Cardinal>;
+  AAlpha: Single);
+begin
   { 주의: <b>ID2D1Bitmap 을 거치지 않는다</b> — 그것은 D2D 면에만 쓸 수 있어,
     이 아이콘을 PDF·SVG 로 내보내면 <b>통째로 빠진다</b>. 화소는 어차피 RenderBuffer 가
     만들므로, 손잡이로 올리면 어느 캔버스에나 나간다. }
-  var LImage := AD2D.CreateImage(ASize, ASize, PByte(LBuf), ASize * 4, scpfPBgra32);
+  var LImage := AD2D.CreateImage(ASize, ASize, PByte(ABuffer), ASize * 4, scpfPBgra32);
   if LImage = 0 then
   begin
     Exit;
@@ -1766,6 +1828,14 @@ end;
 procedure TSvgIcon.DrawState(AD2D: TCanvasBase; AX, AY, ASize: Integer; AColor: TColor; AEnabled: Boolean;
   AAlpha: Single);
 begin
+  { currentColor 부분은 AColor 가 이미 비활성 색이다 — 통째로 옅게 하면 두 번 흐려져 거의 보이지 않는다. }
+  var LBuf: TArray<Cardinal>;
+  if (AD2D <> nil) and not AEnabled and IsColored and FollowsColor and RenderDisabledBuffer(ASize, AColor, LBuf) then
+  begin
+    DrawBuffer(AD2D, AX, AY, ASize, LBuf, AAlpha);
+    Exit;
+  end;
+
   Draw(AD2D, AX, AY, ASize, AColor, StateAlpha(AEnabled, AAlpha));
 end;
 

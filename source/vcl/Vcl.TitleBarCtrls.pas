@@ -359,6 +359,8 @@ type
     /// <remarks>주의: <c>LayoutButtons</c> 와 같은 셈이다 — 그쪽에 단추를 더하면 여기도 함께 고친다.
     ///   <c>LayoutButtons</c> 가 끝나기 전(캡션바 <c>OnResize</c> 안)에도 맞는 값을 주도록 저장해 두지 않고 매번 센다.</remarks>
     function ContentRight: Integer;
+    /// <summary>제목을 그리는 자리 — 왼쪽에 얹힌 컨트롤(메뉴바)의 끝에서 오른쪽 무리의 앞까지. 넘치는 제목은 끝이 말줄임된다.</summary>
+    function TitleRect: TRect;
     /// <summary>캡션바 크기와 배율에 맞춰 버튼과 검색 상자의 위치와 크기를 갱신한다.</summary>
     procedure LayoutButtons;
 
@@ -452,6 +454,8 @@ const
   SIDE_GAP_W_96 = 8;
   { 그 컨트롤들이 서려면 왼쪽(아이콘 단추 뒤)에 남아야 하는 폭 — 메뉴 두엇과 「»」 }
   SIDE_MIN_LEFT_W_96 = 160;
+  { 이보다 좁으면 제목을 그리지 않는다 }
+  TITLE_MIN_W_96 = 24;
 
 const
   { 주의: 흰 글자를 얹으므로 밝은 색은 두지 않는다. BGR(TColor) 값이다. }
@@ -1644,6 +1648,40 @@ begin
   LForm.Perform(WM_NCLBUTTONDOWN, HTCAPTION, 0);
 end;
 
+function TCaptionBar.TitleRect: TRect;
+begin
+  var LLeft := Sc(8);
+  if FBtnMenu.Visible then
+  begin
+    LLeft := Sc(MENU_BTN_W_96 + 4);
+  end;
+
+  { 주의: 왼쪽 호스트 버튼 뒤로 제목을 민다 — LayoutHostButtons 가 이 버튼들을
+    MENU_BTN_W + GAP_W 부터 깔기 때문에, 빼 주지 않으면 제목과 겹친다. }
+  var LLeftBtns := HostButtonsWidthLeft;
+  if LLeftBtns > 0 then
+  begin
+    LLeft := Sc(MENU_BTN_W_96) + Sc(GAP_W_96) + LLeftBtns + Sc(GAP_W_96);
+  end;
+
+  { 오른쪽 경계: 창 단추·검색 상자·호스트 단추·앱이 세운 컨트롤의 왼쪽 }
+  var LRight := ContentRight - Sc(GAP_W_96);
+
+  { 앱이 왼쪽에 얹은 컨트롤(TMainForm 의 메뉴바)의 뒤에서 시작한다.
+    주의: 빼 주지 않으면 제목이 그 밑에서부터 그려져 앞부분이 말줄임표도 없이 가려진다. }
+  for var I := 0 to ControlCount - 1 do
+  begin
+    var LChild := Controls[I];
+    if LChild.Visible and (LChild <> FBtnMenu) and (LChild.Width > 0) and (LChild.Left >= 0) and (LChild.Left < LRight) and
+      not FSideControls.Contains(LChild) then
+    begin
+      LLeft := System.Math.Max(LLeft, Round(LChild.Left + LChild.Width) + Sc(SIDE_GAP_W_96));
+    end;
+  end;
+
+  Result := Rect(LLeft, 0, System.Math.Max(LLeft, LRight), ClientHeight);
+end;
+
 procedure TCaptionBar.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { CSS 스타일 해석 — StyleClass 미지정이면 전 필드 미설정이라 기존 렌더와 동일.
@@ -1656,36 +1694,10 @@ begin
     D2D.Clear(LBg);
   end;
 
-  if FShowTitle and (FTitle <> '') then
+  { 말줄임표만 남을 자리면 그리지 않는다. }
+  var LTextRect := TitleRect;
+  if FShowTitle and (FTitle <> '') and (LTextRect.Width >= Sc(TITLE_MIN_W_96)) then
   begin
-    var LLeft := Sc(8);
-    if FBtnMenu.Visible then
-    begin
-      LLeft := Sc(MENU_BTN_W_96 + 4);
-    end;
-
-    { 주의: 왼쪽 호스트 버튼 뒤로 제목을 민다 — LayoutHostButtons 가 이 버튼들을
-      MENU_BTN_W + GAP_W 부터 깔기 때문에, 빼 주지 않으면 제목과 겹친다. }
-    var LLeftBtns := HostButtonsWidthLeft;
-    if LLeftBtns > 0 then
-    begin
-      LLeft := Sc(MENU_BTN_W_96) + Sc(GAP_W_96) + LLeftBtns + Sc(GAP_W_96);
-    end;
-
-    { 타이틀 우측 경계: 검색 에디트 / 커스텀 버튼 영역 시작 }
-    var LRight := ClientWidth - (Sc(WIN_BTN_W_96) * 3) - Sc(GAP_W_96) - CustomButtonsWidth;
-    if (FSearchBox <> nil) and FSearchBox.Visible then
-    begin
-      Dec(LRight, Sc(FSearchWidth) + Sc(GAP_W_96));
-    end;
-    Dec(LRight, HostButtonsWidthRight);
-    Dec(LRight, SideControlsWidth);
-
-    if LRight < LLeft + Sc(10) then
-    begin
-      LRight := LLeft + Sc(10);
-    end;
-
     { 폰트 오버라이드 — 스타일에서 폰트가 지정된 경우에만 D2D.SetFont 호출.
       미지정이면 D2D 의 기본 폰트(기존 동작) 유지. }
     if (LStyle.FontName <> '') or (LStyle.FontSize >= 0) or LStyle.FontStyleSet then
@@ -1702,8 +1714,6 @@ begin
         fsBold in LFontStyle,
         fsItalic in LFontStyle);
     end;
-
-    var LTextRect := Rect(LLeft, 0, LRight, ClientHeight);
 
     { 텍스트색 — color 우선, 아니면 Theme('text'). transparent 면 텍스트 미출력. }
     var LTextColor: TColor;

@@ -1481,6 +1481,16 @@ begin
     Exit(LActive);
   end;
 
+  // 활성 창이 없을 때(다른 프로그램이 앞에 있거나 무인 실행)도 떠 있는 모달이 주인이다.
+  if not Assigned(LActive) then
+  begin
+    var LModal := InnermostModalForm;
+    if (LModal is TCustomWinForm) and (LModal <> AExclude) then
+    begin
+      Exit(TCustomWinForm(LModal));
+    end;
+  end;
+
   Result := nil;
   if Assigned(ActiveHostWindow) then
   begin

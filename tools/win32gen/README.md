@@ -70,7 +70,17 @@ that uses both - `Winapi.Windows` passes them all on - calls the function.
 
 `delphiParamTypes` in `win32gen.json` adds a form of a function with a parameter
 of another type, where Delphi's `Winapi.Windows` declares one beside the SDK's
-(`EnumFonts` with a pointer for its data: `EnumFonts(DC, nil, @Proc, Pointer(Self))`).
+(`EnumFonts` with a pointer for its data: `EnumFonts(DC, nil, @Proc, Pointer(Self))`);
+a type with `const` before it is taken by reference (`EnumEnhMetaFile` with the
+rectangle itself).
+
+`delphiTags` lists the C structure tags Delphi's units declare beside the
+structure's name (`tagENHMETARECORD`).
+
+`inlineBase` names the structures C++ derives from another one: the base's
+fields are written in their place, as Delphi's records and C have them
+(`Format.cbSize`, not `Format.Base.cbSize`), with the padding MSVC puts behind
+the base (`CHARFORMAT2W`).
 
 ## Namespaces that refer to each other
 

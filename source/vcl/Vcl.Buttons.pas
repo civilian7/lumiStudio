@@ -54,22 +54,47 @@ type
   TFlatButton = class(TCustomControl, IAccessibleControl)
   private
     FHot: Boolean;
+    { 액션 목록의 Images. 제 Images 가 없는 단추가 그것으로 그린다 }
+    FActionImages: TImageList;
     FImageIndex: Integer;
     FImages: TImageList;
     FPressed: Boolean;
 
     FOnClick: TNotifyEvent;
 
+    procedure ActionPictureChanged(ASender: TObject);
     procedure CMMouseEnter(var AMsg: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
+    procedure FollowActionImages(AImages: TImageList);
     procedure ImagesChanged(ASender: TObject);
+    function  IsImageIndexStored: Boolean;
+    /// <summary>그림이 액션 목록의 것인가 — 제 Images 가 없고 제 그림도 정하지 않았을 때.</summary>
+    function  PictureOfAction: Boolean;
     procedure SetImageIndex(AValue: Integer);
     procedure SetImages(AValue: TImageList);
   protected
+    /// <summary>액션의 <c>ImageIndex</c> 를 옮긴다. 단추가 제 번호를 따로 정했으면 그 뒤의 액션 변경은 따르지 않는다(델파이와 같다).</summary>
+    procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
+    /// <summary>제 <c>Images</c> 가 없을 때 액션 목록의 <c>Images</c> 로 그려도 되는가. 제 그림을 정한 파생은 False 를 준다.</summary>
+    function  AcceptsActionPicture: Boolean; virtual;
+    /// <summary>액션 목록의 <c>Images</c> 를 쓰는 단추인가. 툴바의 단추는 바의 목록만 쓴다(델파이와 같다).</summary>
+    function  TakesActionImages: Boolean; virtual;
+    /// <summary>지금 액션 목록의 Images 를 다시 읽는다.</summary>
+    procedure ActionImagesChanged;
+    /// <summary>제 아이콘 이름이 액션에서 오지 않은 것인가.</summary>
+    function  IsOwnIconName(const AIconName: string): Boolean;
     /// <summary>UIA Name 후보로 쓰이는 버튼 캡션. 캡션을 갖는 파생이 override 한다(기본 빈 문자열).</summary>
     function  ButtonCaption: string; virtual;
     function  ButtonState: TControlStyleState;
+    function  GetActionLinkClass: TControlActionLinkClass; override;
     procedure DoClick; virtual;
+    /// <summary>그림을 꺼내는 목록. 기본은 <c>Images</c>, 없으면 액션 목록의 것 — 툴바의 단추는 바의 목록을 물려받는다.</summary>
+    function  ImageSource: TImageList; virtual;
+    /// <summary><see cref="ImageSource"/> 에서 그릴 번호. 액션 목록의 그림이면 액션의 <c>ImageIndex</c>.</summary>
+    function  PictureIndex: Integer;
+    /// <summary>그릴 그림(<c>Images</c>·그 내용·<c>ImageIndex</c>)이 바뀌었다. 기본은 다시 그리기.</summary>
+    procedure PictureChanged; virtual;
+    procedure SetAction(AValue: TBasicAction); override;
     /// <summary>지금 "눌린" 모습으로 그려야 하는가. 기본은 마우스로 누르고 있는 동안만.</summary>
     /// <remarks>
     ///   주의: 토글 버튼은 손을 떼도 눌린 채로 남아야 한다 — <see cref="TSpeedButton.Down"/> 이
@@ -132,7 +157,7 @@ type
     /// <summary>SVG 이미지 리스트. 지정 + ImageIndex 유효 시 IconName 보다 우선해 그린다.</summary>
     property Images: TImageList read FImages write SetImages;
     /// <summary>Images 에서 그릴 항목 인덱스. -1 이면 미사용.</summary>
-    property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
+    property ImageIndex: Integer read FImageIndex write SetImageIndex stored IsImageIndexStored default -1;
     /// <summary>버튼을 눌렀을 때 발생합니다.</summary>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
   end;
@@ -294,6 +319,7 @@ type
     ///   액션 링크가 모르는 <c>ImageIndex</c> 만 여기서 옮긴다.
     /// </remarks>
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
+    function  GetActionLinkClass: TControlActionLinkClass; override;
     procedure DoClick; override;
     procedure DoEnter; override;
     procedure DoExit; override;
@@ -485,14 +511,10 @@ type
     FLangKey: string;
 
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
-    /// <summary>그림 하나를 (AX, AY)에 그린다 — AKind: 1 Images, 2 IconName(AIcon), 3 Glyph.</summary>
-    procedure DrawSpeedImage(AKind: Integer; AIcon: TSvgIcon; AX, AY, AIconPx: Integer; AFg: TColor);
     procedure SetIconPosition(AValue: TIconPosition);
     procedure SetGlyph(AValue: TBitmap);
     procedure SetNumGlyphs(AValue: TNumGlyphs);
     procedure GlyphChanged(ASender: TObject);
-    { 그릴 그림: Glyph 전체, 또는 NumGlyphs 로 나눈 것 가운데 지금 상태의 조각 }
-    function  GlyphPicture: TBitmap;
     procedure SetDown(AValue: Boolean);
     procedure SetIconName(const AValue: string);
     procedure SetIconSize(AValue: Integer);
@@ -509,6 +531,13 @@ type
     FState: TButtonState;
     /// <summary>지금 모습을 델파이의 <see cref="TButtonState"/> 로 준다.</summary>
     function  CurrentState: TButtonState;
+    function  AcceptsActionPicture: Boolean; override;
+    /// <summary>그림 하나를 (AX, AY)에 그린다 — AKind: 1 Images, 2 IconName(AIcon), 3 Glyph.</summary>
+    procedure DrawSpeedImage(AKind: Integer; AIcon: TSvgIcon; AX, AY, AIconPx: Integer; AFg: TColor);
+    /// <summary>그릴 그림: Glyph 전체, 또는 NumGlyphs 로 나눈 것 가운데 지금 상태의 조각.</summary>
+    function  GlyphPicture: TBitmap;
+    /// <summary>Glyph 를 그리는가 — Images 의 그림도 IconName 도 없을 때.</summary>
+    function  ShowsGlyph: Boolean;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     /// <summary>액션의 아이콘(ImageName)을 IconName 으로 옮긴다 — 캡션·활성·힌트·표시는 TControl.ActionChange 가 처리한다.</summary>
@@ -851,6 +880,7 @@ type
   protected
     /// <summary>액션의 아이콘(ImageName)을 IconName 으로 옮긴다 — 캡션·활성·힌트·표시는 TControl.ActionChange 가 처리한다.</summary>
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
+    function  AcceptsActionPicture: Boolean; override;
     function  ButtonCaption: string; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure PaintIconButtonD2D(ACanvas: TD2DCanvas);
@@ -1255,6 +1285,51 @@ uses
   Vcl.Validator;
 {$ENDREGION}
 
+type
+  { 단추의 ImageIndex 가 액션의 것과 같은 동안만 액션을 따른다(델파이의 TToolButtonActionLink·TSpeedButtonActionLink) }
+  TFlatActionLink = class(TControlActionLink)
+  protected
+    procedure ImagesChanged; override;
+    function  IsImageIndexLinked: Boolean; override;
+    procedure SetImageIndex(Value: Integer); override;
+  end;
+
+  TPushActionLink = class(TControlActionLink)
+  protected
+    function  IsImageIndexLinked: Boolean; override;
+    procedure SetImageIndex(Value: Integer); override;
+  end;
+
+procedure TFlatActionLink.ImagesChanged;
+begin
+  TFlatButton(FClient).ActionImagesChanged;
+end;
+
+function TFlatActionLink.IsImageIndexLinked: Boolean;
+begin
+  Result := inherited and (Action is TCustomAction) and
+    (TFlatButton(FClient).ImageIndex = TCustomAction(Action).ImageIndex);
+end;
+
+procedure TFlatActionLink.SetImageIndex(Value: Integer);
+begin
+  if IsImageIndexLinked then
+    TFlatButton(FClient).ImageIndex := Value;
+end;
+
+function TPushActionLink.IsImageIndexLinked: Boolean;
+begin
+  Result := inherited and (Action is TCustomAction) and
+    (TCustomButton(FClient).ImageIndex = TCustomAction(Action).ImageIndex);
+end;
+
+procedure TPushActionLink.SetImageIndex(Value: Integer);
+begin
+  if IsImageIndexLinked then
+    TCustomButton(FClient).ImageIndex := Value;
+end;
+
+
 var
   { SC 폼이 아닌 폼의 단추가 쓰는 검증기 — 말풍선을 쥐고 있어 바로 풀면 말풍선이 함께 사라진다. }
   GButtonValidator: TValidator;
@@ -1419,8 +1494,19 @@ begin
   begin
     FNumGlyphs := AValue;
     FGlyphPartIndex := -1;
-    Invalidate;
+    PictureChanged;
   end;
+end;
+
+function TCustomSpeedButton.AcceptsActionPicture: Boolean;
+begin
+  Result := not IsOwnIconName(FIconName) and Assigned(FGlyph) and FGlyph.Empty;
+end;
+
+function TCustomSpeedButton.ShowsGlyph: Boolean;
+begin
+  Result := (FIconName = '') and Assigned(FGlyph) and not FGlyph.Empty and
+    ((ImageSource = nil) or not ImageSource.IsValidIndex(PictureIndex));
 end;
 
 function TCustomSpeedButton.GlyphPicture: TBitmap;
@@ -1510,7 +1596,7 @@ begin
 
     { 아이콘이 있으면 그 폭과 간격을 더한다 — Paint 의 셋(Images·IconName·Glyph) 중
       하나라도 있으면 자리를 차지한다. }
-    if Assigned(FImages) and (FImageIndex >= 0) then
+    if (ImageSource <> nil) and ImageSource.IsValidIndex(PictureIndex) then
     begin
       Inc(LWidth, Sc(FIconSize) + Sc(CIconGap));
     end
@@ -1626,7 +1712,7 @@ begin
   var LImageWidth := 0;
   var LImageHeight := 0;
 
-  if Assigned(FImages) and FImages.IsValidIndex(FImageIndex) then
+  if Assigned(ImageSource) and ImageSource.IsValidIndex(PictureIndex) then
   begin
     LImageKind := 1;
     LImageWidth := LIconPx;
@@ -1726,7 +1812,7 @@ procedure TCustomSpeedButton.DrawSpeedImage(AKind: Integer; AIcon: TSvgIcon; AX,
 begin
   case AKind of
     1:
-      FImages.DrawState(D2D, FImageIndex, AX, AY, AIconPx, AFg, Enabled);
+      ImageSource.DrawState(D2D, PictureIndex, AX, AY, AIconPx, AFg, Enabled);
     2:
       AIcon.DrawState(D2D, AX, AY, AIconPx, AFg, Enabled);
     3:
@@ -1765,6 +1851,13 @@ begin
   end;
 
   var LAct := TCustomAction(Sender);
+  { 새 액션의 그림이 옛 Glyph 를 대신한다(델파이와 같다). 폼을 읽는 동안에는 폼의 Glyph 가 남는다 }
+  if not CheckDefaults and not FollowingAction and (FImages = nil) and not FGlyph.Empty and Assigned(FActionImages) and
+    FActionImages.IsValidIndex(LAct.ImageIndex) and TakesActionImages then
+  begin
+    Glyph := nil;
+  end;
+
   if (LAct.ImageName <> '') and (not CheckDefaults or (IconName = '')) then
   begin
     IconName := LAct.ImageName;
@@ -1854,7 +1947,7 @@ end;
 procedure TCustomSpeedButton.GlyphChanged(ASender: TObject);
 begin
   FGlyphPartIndex := -1;
-  Invalidate;
+  PictureChanged;
 end;
 
 procedure TCustomSpeedButton.SetGlyph(AValue: TBitmap);
@@ -1862,7 +1955,7 @@ begin
   { 값을 복사해 보관한다 — .dfm 스트리머가 넘겨 준 비트맵의 수명은 여기 있지 않다. }
   FGlyph.Assign(AValue);
   FGlyphPartIndex := -1;
-  Invalidate;
+  PictureChanged;
 end;
 
 procedure TCustomSpeedButton.SetIconName(const AValue: string);
@@ -1933,32 +2026,20 @@ begin
 
   D2D.Clear(LBg);
 
-  { SVG 아이콘 (캡션 없으면 중앙, 있으면 왼쪽) }
-  if FIconName <> '' then
+  { SVG 아이콘 (캡션 없으면 중앙, 있으면 왼쪽) — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
+  var LIcon := ItemIcon(ImageSource, PictureIndex, FIconName);
+  if LIcon <> nil then
   begin
-    var LIcon := SvgIcons.Get(FIconName);
-    if LIcon <> nil then
-    begin
-      if FCaption = '' then
-      begin
-        LIconX := (Width - Sc(FIconSize)) div 2;
-        LIconY := (Height - Sc(FIconSize)) div 2;
-      end
-      else
-      begin
-        LIconX := Sc(CPadH);
-        LIconY := (Height - Sc(FIconSize)) div 2;
-      end;
-
-      LIcon.DrawState(D2D, LIconX, LIconY, Sc(FIconSize), LFg, Enabled);
-    end;
+    LIconX := if FCaption = '' then (Width - Sc(FIconSize)) div 2 else Sc(CPadH);
+    LIconY := (Height - Sc(FIconSize)) div 2;
+    LIcon.DrawState(D2D, LIconX, LIconY, Sc(FIconSize), LFg, Enabled);
   end;
 
   { 캡션 (아이콘 오른쪽에 표시) }
   if FCaption <> '' then
   begin
     var LLeft := Sc(CPadH);
-    if FIconName <> '' then
+    if (LIcon <> nil) or (FIconName <> '') then
       LLeft := Sc(CPadH) + Sc(FIconSize) + Sc(4);
 
     D2D.SetFont(Font.Name, Font.Size);
@@ -2088,10 +2169,10 @@ begin
   var LIconPx := Sc(FIconSize);
 
   { SVG 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
-  if Assigned(FImages) and FImages.IsValidIndex(FImageIndex) then
+  if Assigned(ImageSource) and ImageSource.IsValidIndex(PictureIndex) then
   begin
     var LImgY := (Height - LIconPx) div 2;
-    FImages.DrawState(D2D, FImageIndex, LX, LImgY, LIconPx, LFg, Enabled);
+    ImageSource.DrawState(D2D, PictureIndex, LX, LImgY, LIconPx, LFg, Enabled);
     LX := LX + LIconPx + Sc(4);
   end
   else
@@ -2605,15 +2686,12 @@ begin
 
   LX := Sc(CPadH);
 
-  { SVG 아이콘 }
-  if FIconName <> '' then
+  { SVG 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
+  var LIcon := ItemIcon(ImageSource, PictureIndex, FIconName);
+  if LIcon <> nil then
   begin
-    var LIcon := SvgIcons.Get(FIconName);
-    if LIcon <> nil then
-    begin
-      LIcon.DrawState(D2D, LX, (Height - Sc(FIconSize)) div 2, Sc(FIconSize), LFg, Enabled);
-      Inc(LX, Sc(FIconSize) + Sc(4));
-    end;
+    LIcon.DrawState(D2D, LX, (Height - Sc(FIconSize)) div 2, Sc(FIconSize), LFg, Enabled);
+    Inc(LX, Sc(FIconSize) + Sc(4));
   end;
 
   { 캡션 }
@@ -2647,6 +2725,11 @@ begin
   begin
     IconName := LAct.ImageName;
   end;
+end;
+
+function TIconButton.AcceptsActionPicture: Boolean;
+begin
+  Result := not IsOwnIconName(FIconName);
 end;
 
 procedure TIconButton.SetIconSize(AValue: Integer);
@@ -2747,7 +2830,7 @@ begin
 
   { 아이콘 }
   { SVG 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
-  var LUseImages := Assigned(FImages) and FImages.IsValidIndex(FImageIndex);
+  var LUseImages := Assigned(ImageSource) and ImageSource.IsValidIndex(PictureIndex);
   var LNamedIcon: TSvgIcon := nil;
   if not LUseImages and (FIconName <> '') then
   begin
@@ -2765,7 +2848,7 @@ begin
     var LIconY := (Height - LIconPx) div 2;
     if LUseImages then
     begin
-      FImages.DrawState(D2D, FImageIndex, LIconX, LIconY, LIconPx, LFg, Enabled);
+      ImageSource.DrawState(D2D, PictureIndex, LIconX, LIconY, LIconPx, LFg, Enabled);
     end
     else
     begin
@@ -4097,7 +4180,104 @@ end;
 destructor TFlatButton.Destroy;
 begin
   SetImages(nil);   // 리스너 해제 + free-notification 제거
+  FollowActionImages(nil);
   inherited;
+end;
+
+function TFlatButton.GetActionLinkClass: TControlActionLinkClass;
+begin
+  Result := TFlatActionLink;
+end;
+
+procedure TFlatButton.SetAction(AValue: TBasicAction);
+begin
+  inherited;
+  if AValue = nil then
+    ActionImagesChanged;
+end;
+
+procedure TFlatButton.ActionChange(Sender: TObject; CheckDefaults: Boolean);
+begin
+  inherited;
+
+  if not (Sender is TCustomAction) then
+    Exit;
+
+  { 이미 이어진 액션이 바뀐 것이면 번호는 링크(TFlatActionLink)가 옮긴다 }
+  if not FollowingAction and (not CheckDefaults or (FImageIndex = -1)) then
+    ImageIndex := TCustomAction(Sender).ImageIndex;
+  ActionImagesChanged;
+end;
+
+procedure TFlatButton.ActionImagesChanged;
+begin
+  if csDestroying in ComponentState then
+    Exit;
+
+  var LImages: TImageList := nil;
+  if TakesActionImages and (Action is TCustomAction) then
+  begin
+    var LList := TCustomAction(Action).ActionList;
+    if Assigned(LList) and (LList.Images is TImageList) then
+      LImages := TImageList(LList.Images);
+  end;
+
+  { 액션의 캡션만 바뀌어도 여기로 온다 — 액션 목록의 그림을 쓰지 않는 단추는 할 일이 없다 }
+  if (LImages = nil) and (FActionImages = nil) then
+    Exit;
+  FollowActionImages(LImages);
+  PictureChanged;
+end;
+
+{ 액션 목록의 Images 는 단추의 Images 와 같은 목록일 수 있다 — 그래서 알림을 제 처리기로 받고, 해제 알림은
+  걷지 않는다(둘이 함께 쓴다) }
+procedure TFlatButton.FollowActionImages(AImages: TImageList);
+begin
+  if FActionImages = AImages then
+    Exit;
+  if Assigned(FActionImages) then
+    FActionImages.UnregisterChanges(ActionPictureChanged);
+  FActionImages := AImages;
+  if Assigned(FActionImages) then
+  begin
+    FActionImages.FreeNotification(Self);
+    FActionImages.RegisterChanges(ActionPictureChanged);
+  end;
+end;
+
+procedure TFlatButton.ActionPictureChanged(ASender: TObject);
+begin
+  PictureChanged;
+end;
+
+function TFlatButton.TakesActionImages: Boolean;
+begin
+  Result := True;
+end;
+
+function TFlatButton.AcceptsActionPicture: Boolean;
+begin
+  Result := True;
+end;
+
+function TFlatButton.IsOwnIconName(const AIconName: string): Boolean;
+begin
+  Result := (AIconName <> '') and not ((Action is TCustomAction) and (TCustomAction(Action).ImageName = AIconName));
+end;
+
+function TFlatButton.PictureOfAction: Boolean;
+begin
+  Result := (FImages = nil) and Assigned(FActionImages) and (Action is TCustomAction) and AcceptsActionPicture;
+end;
+
+function TFlatButton.PictureIndex: Integer;
+begin
+  Result := if PictureOfAction then TCustomAction(Action).ImageIndex else FImageIndex;
+end;
+
+function TFlatButton.IsImageIndexStored: Boolean;
+begin
+  Result := not ((Action is TCustomAction) and (TCustomAction(Action).ImageIndex = FImageIndex));
 end;
 
 function TFlatButton.ButtonCaption: string;
@@ -4167,6 +4347,16 @@ end;
 
 procedure TFlatButton.ImagesChanged(ASender: TObject);
 begin
+  PictureChanged;
+end;
+
+function TFlatButton.ImageSource: TImageList;
+begin
+  Result := if PictureOfAction then FActionImages else FImages;
+end;
+
+procedure TFlatButton.PictureChanged;
+begin
   Invalidate;
 end;
 
@@ -4179,7 +4369,18 @@ begin
     // 리스트에 죽은 컨트롤의 콜백이 남아 지연 UAF 발생
     FImages.UnregisterChanges(ImagesChanged);
     FImages := nil;
-    Invalidate;
+    PictureChanged;
+  end;
+  if Operation = opRemove then
+  begin
+    if AComponent = FActionImages then
+    begin
+      FollowActionImages(nil);
+      PictureChanged;
+    end
+    else
+    if Assigned(FActionImages) and (Action = nil) then
+      ActionImagesChanged;   { 액션이 해제됐다 }
   end;
 end;
 
@@ -4193,7 +4394,8 @@ begin
   if Assigned(FImages) then
   begin
     FImages.UnregisterChanges(ImagesChanged);
-    FImages.RemoveFreeNotification(Self);
+    if FImages <> FActionImages then
+      FImages.RemoveFreeNotification(Self);
   end;
 
   FImages := AValue;
@@ -4204,7 +4406,7 @@ begin
     FImages.RegisterChanges(ImagesChanged);
   end;
 
-  Invalidate;
+  PictureChanged;
 end;
 
 procedure TFlatButton.SetImageIndex(AValue: Integer);
@@ -4212,7 +4414,7 @@ begin
   if FImageIndex <> AValue then
   begin
     FImageIndex := AValue;
-    Invalidate;
+    PictureChanged;
   end;
 end;
 
@@ -4919,6 +5121,11 @@ end;
   '&' 해석은 <see cref="Vcl.Direct2D.TD2DCanvas"/> 의 몫이다(StripAccelerator +
   키보드 큐). 버튼은 원문을 그대로 넘긴다. }
 
+function TCustomButton.GetActionLinkClass: TControlActionLinkClass;
+begin
+  Result := TPushActionLink;
+end;
+
 procedure TCustomButton.ActionChange(Sender: TObject; CheckDefaults: Boolean);
 begin
   inherited;
@@ -4932,7 +5139,7 @@ begin
 
   { TControl.ActionChange 가 Caption/Enabled/Visible/Hint 를 이미 처리했다.
     액션 링크가 모르는 것만 여기서 옮긴다. }
-  if not CheckDefaults or (FImageIndex = -1) then
+  if not FollowingAction and (not CheckDefaults or (FImageIndex = -1)) then
   begin
     ImageIndex := LAct.ImageIndex;
   end;

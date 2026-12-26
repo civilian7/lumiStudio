@@ -10,6 +10,7 @@ uses
   Winapi.ActiveX,
   Winapi.Winsock2,
   Winapi.WinInet,
+  Winapi.RichEdit,
   System.SysUtils,
   System.Classes,
   System.Types,
@@ -18,6 +19,7 @@ uses
   testregistry,
   TestChk,
   Vcl.Graphics,
+  Vcl.Printers,
   Vcl.Controls,
   Vcl.Forms,
   Vcl.ExtCtrls,
@@ -50,6 +52,8 @@ type
     procedure Frame3D_DrawsAndShrinks;
     procedure Graphic_DataAndPalette;
     procedure ControlCanvas_Measures;
+    procedure Refresh_TakesTheObjectsOff;
+    procedure PrinterFonts_AreThePrinters;
   end;
 
   TDelphiMenuTests = class(TTestCase)
@@ -70,6 +74,8 @@ type
   published
     procedure GetParentForm_IsACustomForm;
     procedure DoubleBufferedAndHelpContext_OnAnyControl;
+    procedure BiDiMode_OnAnyControl;
+    procedure ChangeBiDiModeAlignment_SwapsTheSides;
     procedure Broadcast_ReachesChildrenUntilAnswered;
     procedure ConstrainedResize_HoldsTheSize;
     procedure Change_IsVirtualOnMemoAndDatePicker;
@@ -113,6 +119,8 @@ type
   published
     procedure Names_OfWinapiUnits;
     procedure EnumFonts_PassesAPointerOn;
+    procedure EnumEnhMetaFile_TakesARectangle;
+    procedure RichEdit_ReadsTheRecords;
     procedure ExtTextOut_IsTheFunction;
     procedure GetLocaleChar_IsAChar;
   end;
@@ -129,6 +137,59 @@ begin
 end;
 
 { ---- graphics ---- }
+
+procedure TDelphiGraphicsTests.Refresh_TakesTheObjectsOff;
+begin
+  var Bitmap := NewBitmap(20, 20, clWhite);
+  try
+    var Canvas := Bitmap.Canvas;
+    Canvas.Font.Name := 'Arial';
+    Canvas.Brush.Color := clRed;
+    Canvas.Pen.Color := clBlue;
+    Canvas.Rectangle(0, 0, 20, 20);
+    Canvas.Refresh;
+    Chk.IsTrue(GetCurrentObject(Canvas.Handle, OBJ_FONT) = GetStockObject(SYSTEM_FONT), 'the stock font');
+    Chk.IsTrue(GetCurrentObject(Canvas.Handle, OBJ_PEN) = GetStockObject(BLACK_PEN), 'the stock pen');
+    Chk.IsTrue(GetCurrentObject(Canvas.Handle, OBJ_BRUSH) = GetStockObject(HOLLOW_BRUSH), 'the stock brush');
+    { the canvas keeps its own and puts them on again }
+    Canvas.Rectangle(2, 2, 18, 18);
+    Chk.AreEqual(Integer(clRed), Integer(Canvas.Pixels[10, 10]), 'the brush');
+    Chk.AreEqual(Integer(clBlue), Integer(Canvas.Pixels[2, 2]), 'the pen');
+  finally
+    Bitmap.Free;
+  end;
+  { without a device context: nothing to do }
+  var Bare := TCanvas.Create;
+  try
+    Bare.Refresh;
+    Chk.IsFalse(Bare.HandleAllocated, 'none is made');
+  finally
+    Bare.Free;
+  end;
+end;
+
+procedure TDelphiGraphicsTests.PrinterFonts_AreThePrinters;
+begin
+  if Printer.Printers.Count = 0 then
+  begin
+    var Refused := False;
+    try
+      Printer.Fonts;
+    except
+      on EPrinter do
+        Refused := True;
+    end;
+    Chk.IsTrue(Refused, 'without a printer there are no fonts');
+    Exit;
+  end;
+  var Names: TStrings := Printer.Fonts;
+  Chk.IsTrue(Names.Count > 0, 'the fonts');
+  Chk.IsTrue(Names.IndexOf('Arial') >= 0, 'TrueType ones too');
+  Chk.IsTrue(Printer.Fonts = Names, 'read once');
+  var Count := Names.Count;
+  Printer.PrinterIndex := Printer.PrinterIndex;
+  Chk.AreEqual(Count, Printer.Fonts.Count, 'read again for the printer chosen');
+end;
 
 procedure TDelphiGraphicsTests.Polygon_FillsWithTheBrush;
 begin
@@ -768,6 +829,65 @@ begin
   end;
 end;
 
+type
+  { as a ported grid draws its cells }
+  TReading = class(TCustomControl)
+  public
+    function AlignmentHere: TAlignment;
+    function ReadsAs(AControl: TControl): Boolean;
+  end;
+
+function TReading.AlignmentHere: TAlignment;
+begin
+  Result := taLeftJustify;
+  if UseRightToLeftAlignment then
+    ChangeBiDiModeAlignment(Result);
+end;
+
+function TReading.ReadsAs(AControl: TControl): Boolean;
+begin
+  Result := BiDiMode = AControl.BiDiMode;
+end;
+
+procedure TDelphiControlTests.BiDiMode_OnAnyControl;
+begin
+  var Form := TForm.CreateNew(nil);
+  try
+    var Reading := TReading.Create(Form);
+    Reading.Parent := Form;
+    var Button := TButton.Create(Form);
+    Button.Parent := Form;
+    var Control: TControl := Button;
+    Chk.IsTrue(Control.BiDiMode = bdLeftToRight, 'left to right until set');
+    Chk.IsTrue(Reading.AlignmentHere = taLeftJustify, 'nothing swapped');
+    Reading.BiDiMode := bdRightToLeft;
+    Chk.IsTrue(Reading.AlignmentHere = taRightJustify, 'swapped');
+    Chk.IsFalse(Reading.ReadsAs(Button), 'read through another control');
+    Control.BiDiMode := bdRightToLeft;
+    Chk.IsTrue(Button.BiDiMode = bdRightToLeft, 'the control''s own');
+    Chk.IsTrue(Reading.ReadsAs(Button), 'and read again');
+
+    Control := Form;
+    Control.BiDiMode := bdRightToLeftNoAlign;
+    Chk.IsTrue(Form.BiDiMode = bdRightToLeftNoAlign, 'a form''s');
+    Chk.IsTrue(Control.BiDiMode = bdRightToLeftNoAlign, 'the same through TControl');
+  finally
+    Form.Free;
+  end;
+end;
+
+procedure TDelphiControlTests.ChangeBiDiModeAlignment_SwapsTheSides;
+begin
+  var Alignment: TAlignment := taLeftJustify;
+  ChangeBiDiModeAlignment(Alignment);
+  Chk.IsTrue(Alignment = taRightJustify, 'left to right');
+  ChangeBiDiModeAlignment(Alignment);
+  Chk.IsTrue(Alignment = taLeftJustify, 'and back');
+  Alignment := taCenter;
+  ChangeBiDiModeAlignment(Alignment);
+  Chk.IsTrue(Alignment = taCenter, 'the middle stays');
+end;
+
 procedure TDelphiControlTests.Broadcast_ReachesChildrenUntilAnswered;
 var
   Message: TMessage;
@@ -1393,6 +1513,103 @@ begin
 end;
 
 { ---- Win32 names ---- }
+
+type
+  TMetaRecords = record
+    Count, Texts: Integer;
+  end;
+  PMetaRecords = ^TMetaRecords;
+
+function CountRecord(DC: HDC; Handles: PHandleTable; MetaRecord: PEnhMetaRecord; HandleCount: Integer; Data: LPARAM): Integer; stdcall;
+begin
+  var Records := PMetaRecords(Data);
+  Inc(Records^.Count);
+  with tagENHMETARECORD(MetaRecord^) do
+    case iType of
+      EMR_EXTTEXTOUTW:
+        Inc(Records^.Texts);
+    end;
+  Result := 1;
+end;
+
+procedure TDelphiWin32Tests.EnumEnhMetaFile_TakesARectangle;
+begin
+  var DC := CreateEnhMetaFile(0, nil, nil, nil);
+  TextOut(DC, 1, 2, 'abc', 3);
+  var Metafile := CloseEnhMetaFile(DC);
+  Chk.IsTrue(Metafile <> 0, 'a metafile');
+  try
+    var Records := Default(TMetaRecords);
+    { as Delphi code has it: the rectangle itself }
+    Chk.IsTrue(EnumEnhMetaFile(0, Metafile, @CountRecord, @Records, Rect(0, 0, 10, 10)), 'with a rectangle');
+    Chk.IsTrue(Records.Count >= 3, 'the header, the text and the end');
+    Chk.AreEqual(1, Records.Texts, 'the text');
+
+    var ByPointer := Default(TMetaRecords);
+    var Area := Rect(0, 0, 10, 10);
+    Chk.IsTrue(EnumEnhMetaFile(0, Metafile, @CountRecord, @ByPointer, @Area), 'with its address');
+    Chk.IsTrue(EnumEnhMetaFile(0, Metafile, @CountRecord, @ByPointer, nil), 'with none');
+    Chk.AreEqual(2 * Records.Count, ByPointer.Count, 'the same records');
+  finally
+    DeleteEnhMetaFile(Metafile);
+  end;
+end;
+
+procedure TDelphiWin32Tests.RichEdit_ReadsTheRecords;
+begin
+  var Module := LoadLibrary('msftedit.dll');
+  Chk.IsTrue(Module <> 0, 'msftedit.dll');
+  var Window := CreateWindowEx(0, MSFTEDIT_CLASS, 'one two', WS_POPUP or ES_MULTILINE, 0, 0, 200, 100, 0, 0, HInstance, nil);
+  Chk.IsTrue(Window <> 0, 'the window');
+  try
+    var Asked: TGetTextLengthEx;
+    Asked.flags := GTL_NUMCHARS;
+    Asked.codepage := 1200;
+    Chk.AreEqual(7, Integer(SendMessage(Window, EM_GETTEXTLENGTHEX, WPARAM(@Asked), 0)), 'EM_GETTEXTLENGTHEX');
+
+    var Selected: TCharRange;
+    Selected.cpMin := 0;
+    Selected.cpMax := 3;
+    SendMessage(Window, EM_EXSETSEL, 0, LPARAM(@Selected));
+    var Format := Default(TCharFormat2);
+    Format.cbSize := SizeOf(Format);
+    Format.dwMask := CFM_WEIGHT or CFM_BACKCOLOR;
+    Format.wWeight := FW_BOLD;
+    Format.crBackColor := $112233;
+    Chk.IsTrue(SendMessage(Window, EM_SETCHARFORMAT, SCF_SELECTION, LPARAM(@Format)) <> 0, 'EM_SETCHARFORMAT');
+    var Kept := Default(TCharFormat2);
+    Kept.cbSize := SizeOf(Kept);
+    SendMessage(Window, EM_GETCHARFORMAT, SCF_SELECTION, LPARAM(@Kept));
+    Chk.AreEqual(FW_BOLD, Integer(Kept.wWeight), 'the weight');
+    Chk.AreEqual($112233, Integer(Kept.crBackColor), 'the background');
+
+    { measured for a page: how much of the text fits }
+    var DC := GetDC(0);
+    try
+      var Page: TFormatRange;
+      Page.hdc := DC;
+      Page.hdcTarget := DC;
+      Page.rc := Rect(0, 0, 14400, 14400);
+      Page.rcPage := Page.rc;
+      Page.chrg.cpMin := 0;
+      Page.chrg.cpMax := -1;
+      Chk.IsTrue(SendMessage(Window, EM_FORMATRANGE, 0, LPARAM(@Page)) >= 7, 'EM_FORMATRANGE takes all of it');
+      SendMessage(Window, EM_FORMATRANGE, 0, 0);
+    finally
+      ReleaseDC(0, DC);
+    end;
+
+    var Buffer := StringOfChar(' ', 20);
+    var Wanted := Default(TGetTextEx);
+    Wanted.cb := Length(Buffer) * SizeOf(Char);
+    Wanted.codepage := 1200;
+    Chk.AreEqual(7, Integer(SendEMGetTextExMessage(Window, EM_GETTEXTEX, Wanted, Buffer)), 'EM_GETTEXTEX');
+    Chk.AreEqual('one two', Buffer, 'the text');
+  finally
+    DestroyWindow(Window);
+    FreeLibrary(Module);
+  end;
+end;
 
 var
   EnumFontsData: Pointer;

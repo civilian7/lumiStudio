@@ -220,6 +220,7 @@ type
     property Bottom default 0;
   end;
   TScrollBarKind = (sbHorizontal, sbVertical);
+  TBiDiMode = (bdLeftToRight, bdRightToLeft, bdRightToLeftNoAlign, bdRightToLeftReadingOnly);
   TImeMode = (imDisable, imClose, imOpen, imDontCare, imSAlpha, imAlpha, imHira, imSKata, imKata,
     imChinese, imSHanguel, imHanguel);
   TImeName = type string;
@@ -406,6 +407,10 @@ type
     function GetDoubleBuffered: Boolean;
     procedure SetDoubleBuffered(AValue: Boolean);
     property DoubleBuffered: Boolean read GetDoubleBuffered write SetDoubleBuffered;
+    { an SC control's or form's reading direction (left to right on the platform's own, which keep none) }
+    function GetBiDiMode: TBiDiMode;
+    procedure SetBiDiMode(AValue: TBiDiMode);
+    property BiDiMode: TBiDiMode read GetBiDiMode write SetBiDiMode;
     { Delphi's: the message to each child control in turn, until one answers (Result <> 0) }
     procedure Broadcast(var Message);
     { Delphi's: the window of the outermost parent (the form's) }
@@ -462,7 +467,6 @@ type
 
   TCustomWinControl = class;
 
-  TBiDiMode = (bdLeftToRight, bdRightToLeft, bdRightToLeftNoAlign, bdRightToLeftReadingOnly);
   TDragDockObject = class(TObject);
   TDockDropEvent = procedure(Sender: TObject; Source: TDragDockObject; X, Y: Integer) of object;
   TDockOverEvent = procedure(Sender: TObject; Source: TDragDockObject; X, Y: Integer; State: TDragState;
@@ -628,6 +632,7 @@ type
     FBevelWidth: TBevelWidth;
     FCaption: TCaption;
     FUtilityWindow: HWND;
+    FFollowingAction: Boolean;
     FWindowCreated: Boolean;
     FWindowProc: TWndMethod;
     procedure SetCaption(const AValue: TCaption);
@@ -642,6 +647,9 @@ type
       the control still has its default }
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); virtual;
     function GetActionLinkClass: TControlActionLinkClass; virtual;
+    { ActionChange comes from a change of the action the control has already, not from a new action: what the
+      control's link brings one by one (ImageIndex) is not copied again }
+    property FollowingAction: Boolean read FFollowingAction;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     property ActionLink: TControlActionLink read FActionLink write FActionLink;
     { ---- the control's window, in VCL's terms ---- }
@@ -866,8 +874,8 @@ var
   NewStyleControls: Boolean = True;
   { DoKeyPress for the controls that are not a TCustomWinControl (Vcl.WinForms' forms) }
   SurfaceKeyPressHook: function(AControl: Vcl.Base.Controls.TControl; var Message: TWMKey): Boolean = nil;
-  { a form's HelpContext (AKind 0) and DoubleBuffered (1) for the helper, which cannot see Vcl.WinForms: False
-    when AControl is not such a form }
+  { a form's HelpContext (AKind 0), DoubleBuffered (1) and BiDiMode (2) for the helper, which cannot see
+    Vcl.WinForms: False when AControl is not such a form }
   FormSurfaceValueHook: function(AControl: Vcl.Base.Controls.TControl; AKind: Integer; AStore: Boolean;
     var AValue: Integer): Boolean = nil;
   { the class Application shows hints with }
@@ -1365,6 +1373,27 @@ begin
   begin
     var Value: Integer := Ord(AValue);
     FormSurfaceValueHook(Self, 1, True, Value);
+  end;
+end;
+
+function TControlHelper.GetBiDiMode: TBiDiMode;
+begin
+  if Self is TCustomWinControl then
+    Exit(TCustomWinControl(Self).BiDiMode);
+  var Value: Integer := Ord(bdLeftToRight);
+  if Assigned(FormSurfaceValueHook) then
+    FormSurfaceValueHook(Self, 2, False, Value);
+  Result := TBiDiMode(Value);
+end;
+
+procedure TControlHelper.SetBiDiMode(AValue: TBiDiMode);
+begin
+  if Self is TCustomWinControl then
+    TCustomWinControl(Self).BiDiMode := AValue
+  else if Assigned(FormSurfaceValueHook) then
+  begin
+    var Value: Integer := Ord(AValue);
+    FormSurfaceValueHook(Self, 2, True, Value);
   end;
 end;
 
@@ -2131,8 +2160,14 @@ end;
 
 procedure TCustomWinControl.DoActionChange(Sender: TObject);
 begin
-  if Sender = Action then
+  if Sender <> Action then
+    Exit;
+  FFollowingAction := True;
+  try
     ActionChange(Sender, False);
+  finally
+    FFollowingAction := False;
+  end;
 end;
 
 procedure TCustomWinControl.ActionChange(Sender: TObject; CheckDefaults: Boolean);

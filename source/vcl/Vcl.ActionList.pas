@@ -62,6 +62,8 @@ type
     { the action's OnChange, then every client link's Change (Delphi's: FPC's
       TBasicAction.Change does only the first) }
     procedure Change; override;
+    { the images ImageIndex counts in are others now: the list's Images, or the list itself }
+    procedure ImagesChanged;
     procedure SetCaption(const AValue: string); virtual;
     procedure SetChecked(AValue: Boolean); virtual;
     procedure SetEnabled(AValue: Boolean); virtual;
@@ -165,6 +167,7 @@ type
     FOnUpdate: TActionEvent;
     function GetAction(AIndex: Integer): TContainedAction;
     function GetActionCount: Integer;
+    procedure ActionImagesChanged;
     procedure SetImages(AValue: TComponent);
     procedure SetState(AValue: TActionListState);
   protected
@@ -214,6 +217,8 @@ type
     function IsImageNameLinked: Boolean; virtual;
     function IsShortCutLinked: Boolean; virtual;
     function IsVisibleLinked: Boolean; virtual;
+    { the action list's Images are others, or the action is in another list }
+    procedure ImagesChanged; virtual;
     procedure SetAutoCheck(Value: Boolean); virtual;
     procedure SetCaption(const Value: string); virtual;
     procedure SetChecked(Value: Boolean); virtual;
@@ -264,6 +269,13 @@ begin
   for var Index := ClientCount - 1 downto 0 do
     if Clients[Index] is TBasicActionLink then
       TLinkAccess(Clients[Index]).Change;
+end;
+
+procedure TContainedAction.ImagesChanged;
+begin
+  for var Index := ClientCount - 1 downto 0 do
+    if Clients[Index] is TActionLink then
+      TActionLink(Clients[Index]).ImagesChanged;
 end;
 
 constructor TContainedAction.Create(AOwner: TComponent);
@@ -372,6 +384,11 @@ procedure TContainedAction.SetImageIndex(AValue: TImageIndex);
 begin
   if FImageIndex <> AValue then
   begin
+    { as Delphi's: a client that still has the action's index takes the new one, one with its own keeps it - so
+      they are asked while the action has the old one }
+    for var Index := ClientCount - 1 downto 0 do
+      if Clients[Index] is TActionLink then
+        TActionLink(Clients[Index]).SetImageIndex(AValue);
     FImageIndex := AValue;
     Change;
   end;
@@ -594,6 +611,7 @@ begin
   FActions.Add(AAction);
   AAction.FActionList := Self;
   AAction.FreeNotification(Self);
+  AAction.ImagesChanged;
   Change;
 end;
 
@@ -602,6 +620,7 @@ begin
   if FActions.Remove(AAction) >= 0 then
   begin
     AAction.FActionList := nil;
+    AAction.ImagesChanged;
     Change;
   end;
 end;
@@ -610,6 +629,12 @@ procedure TCustomActionList.Change;
 begin
   if Assigned(FOnChange) then
     FOnChange(Self);
+end;
+
+procedure TCustomActionList.ActionImagesChanged;
+begin
+  for var Index := 0 to ActionCount - 1 do
+    Actions[Index].ImagesChanged;
 end;
 
 procedure TCustomActionList.SetImages(AValue: TComponent);
@@ -621,6 +646,7 @@ begin
     FImages := AValue;
     if Assigned(FImages) then
       FImages.FreeNotification(Self);
+    ActionImagesChanged;
     Change;
   end;
 end;
@@ -656,7 +682,10 @@ begin
   if Operation = opRemove then
   begin
     if AComponent = FImages then
-      FImages := nil
+    begin
+      FImages := nil;
+      ActionImagesChanged;
+    end
     else if AComponent is TContainedAction then
       RemoveAction(TContainedAction(AComponent));
   end;
@@ -696,6 +725,10 @@ begin
 end;
 
 { ---- TActionLink ---- }
+
+procedure TActionLink.ImagesChanged;
+begin
+end;
 
 function TActionLink.IsCaptionLinked: Boolean;
 begin

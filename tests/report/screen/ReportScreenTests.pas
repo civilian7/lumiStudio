@@ -69,6 +69,11 @@ type
     FShown: TPrintPreviewForm;
     FPreviewed: Integer;
     FShownDialog: string;
+    FHost: TForm;
+    FHostSteps: Integer;
+    FOwnedByHost: Boolean;
+    FHostInFront: Boolean;
+    procedure StepHost(ASender: TObject);
     procedure AnswerPrintDialog(ASender: TObject);
     procedure CloseShown(ASender: TObject);
     procedure BandPrinted(ASender: TObject; ABand: TReportBand; var APrint: Boolean);
@@ -95,6 +100,9 @@ type
     procedure Excel_BarsAndLines;
     procedure Charts_AreDrawn;
     procedure Preview_Opens;
+    { opened by Execute(document, title) from a modal dialog it belonged to no window, and the main form came to the
+      front of the dialog when it closed (2026-12-26) }
+    procedure Preview_BelongsToTheDialogItOpensFrom;
   end;
 
   TReportViewerTests = class(TTestCase)
@@ -830,6 +838,60 @@ begin
   finally
     RegisterPreviewExtender(nil);
     Timer.Free;
+  end;
+end;
+
+procedure TReportScreenTests.StepHost(ASender: TObject);
+begin
+  Inc(FHostSteps);
+  case FHostSteps of
+    1:
+      begin
+        var Rows := TListBox.Create(FHost);
+        Rows.Parent := FHost;
+        Rows.Items.Add('one');
+        var Document: IPrintable;
+        Chk.IsTrue(Supports(Rows, IPrintable, Document), 'a list prints');
+        TPrintPreviewForm.Execute(Document, 'rows');
+        FShown := nil;
+        { none is active while another program has the foreground (the user works beside the test) }
+        FHostInFront := (GetActiveWindow = FHost.Handle) or (GetActiveWindow = 0);
+        FHost.ModalResult := mrOk;
+      end;
+    3:
+      if FShown <> nil then
+        FOwnedByHost := GetWindow(FShown.Handle, GW_OWNER) = FHost.Handle;
+    4:
+      if FShown <> nil then
+        PostMessage(FShown.Handle, WM_KEYDOWN, VK_ESCAPE, 1);
+    20:
+      if FShown <> nil then
+        FShown.ModalResult := mrAbort;
+  end;
+end;
+
+procedure TReportScreenTests.Preview_BelongsToTheDialogItOpensFrom;
+begin
+  FHostSteps := 0;
+  FHost := TForm.CreateNew(nil);
+  var Timer := TTimer.Create(nil);
+  try
+    FHost.SetBounds(0, 0, 400, 300);
+    Timer.Interval := 200;
+    Timer.OnTimer := StepHost;
+    Timer.Enabled := True;
+    RegisterPreviewExtender(
+      procedure(AForm: TPrintPreviewForm)
+      begin
+        FShown := AForm;
+      end);
+    Chk.AreEqual(Integer(mrOk), FHost.ShowModal, 'the dialog goes on after the preview');
+    Chk.IsTrue(FOwnedByHost, 'the preview belongs to the dialog');
+    Chk.IsTrue(FHostInFront, 'and the dialog is the active one when it closes');
+  finally
+    RegisterPreviewExtender(nil);
+    Timer.Free;
+    FreeAndNil(FHost);
   end;
 end;
 {$ENDREGION}

@@ -1371,11 +1371,10 @@ end;
 
 function TScreen.GetActiveForm: TCustomWinForm;
 begin
-  var Active := GetActiveWindow;
-  for var I := 0 to GetFormCount - 1 do
-    if GetForm(I).Handle = Active then
-      Exit(GetForm(I));
-  Result := nil;
+  { by the window, not from Application's components: a form made without an owner (Create(nil), as most dialogs are) is
+    the active one all the same, and a dialog opened over it took the main form for its owner and brought it in front }
+  var Active := FormOfWindow(GetActiveWindow);
+  Result := if Active is TCustomWinForm then TCustomWinForm(Active) else nil;
 end;
 
 function TScreen.DataModuleCount: Integer;
@@ -1878,6 +1877,11 @@ begin
         Form.DoubleBuffered := AValue <> 0
       else
         AValue := Ord(Form.DoubleBuffered);
+    2:
+      if AStore then
+        Form.BiDiMode := TBiDiMode(AValue)
+      else
+        AValue := Ord(Form.BiDiMode);
   end;
 end;
 
