@@ -19,7 +19,8 @@ uses
   ControlDefectsTests,
   DownscaleTests,
   FontNameTests,
-  TextOutTests;
+  TextOutTests,
+  ScrollBoxTests;
 {$ENDREGION}
 
 begin
