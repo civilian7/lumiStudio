@@ -4466,12 +4466,11 @@ procedure AddModule(var List: TModuleList; Module: HMODULE);
   end;
 
 
-{ the loaded modules a module's import table names }
-function ImportedModules(Module: HMODULE): TModuleList;
+{ the files a module's import table names }
+function ImportedNames(Module: HMODULE): TStringArray;
   var
     base,optional,descriptor : PByte;
     importRva,nameRva : LongWord;
-    imported : HMODULE;
   begin
     Result:=nil;
     base:=PByte(Pointer(Module));
@@ -4489,11 +4488,72 @@ function ImportedModules(Module: HMODULE): TModuleList;
       nameRva:=PLongWord(descriptor+12)^;
       if nameRva=0 then
         Break;
-      imported:=GetModuleHandleW(PWideChar(UnicodeString(AnsiString(PAnsiChar(base+nameRva)))));
-      if imported<>0 then
-        AddModule(Result,imported);
+      SetLength(Result,Length(Result)+1);
+      Result[High(Result)]:=string(AnsiString(PAnsiChar(base+nameRva)));
       Inc(descriptor,20);
     until False;
+  end;
+
+
+{ the loaded modules a module's import table names }
+function ImportedModules(Module: HMODULE): TModuleList;
+  var
+    names : TStringArray;
+    imported : HMODULE;
+    i : SizeInt;
+  begin
+    Result:=nil;
+    names:=ImportedNames(Module);
+    for i:=0 to High(names) do
+      begin
+        imported:=GetModuleHandleW(PWideChar(UnicodeString(names[i])));
+        if imported<>0 then
+          AddModule(Result,imported);
+      end;
+  end;
+
+
+{ Why Windows did not find a module of FileName although the file is there: "sales.fpl, which stock.fpl needs, was not
+  found". '' when all it needs is found, or the file itself is not. The files are only mapped, nothing in them runs. }
+function MissingImport(const FileName: string; var Seen: string): string;
+  const
+    { LOAD_LIBRARY_AS_IMAGE_RESOURCE: laid out as an image, its imports not loaded; the handle's low bits are flags }
+    MapAsImage = $20;
+  var
+    mapped : HMODULE;
+    names : TStringArray;
+    found : HMODULE;
+    i : SizeInt;
+  begin
+    Result:='';
+    mapped:=LoadLibraryExW(PWideChar(UnicodeString(FileName)),0,MapAsImage);
+    if mapped=0 then
+      Exit;
+    try
+      names:=ImportedNames(HMODULE(PtrUInt(mapped) and not PtrUInt(3)));
+    finally
+      FreeLibrary(mapped);
+    end;
+    for i:=0 to High(names) do
+      begin
+        { loaded, looked at already, or an API set (a name of Windows' without a file) }
+        if (GetModuleHandleW(PWideChar(UnicodeString(names[i])))<>0) or
+          (Pos('|'+LowerCase(names[i])+'|',Seen)>0) or
+          SameText(Copy(names[i],1,7),'api-ms-') or SameText(Copy(names[i],1,7),'ext-ms-') then
+          Continue;
+        Seen:=Seen+LowerCase(names[i])+'|';
+        found:=LoadLibraryExW(PWideChar(UnicodeString(names[i])),0,MapAsImage);
+        if found=0 then
+          begin
+            if (GetLastError=ERROR_MOD_NOT_FOUND) or (GetLastError=ERROR_FILE_NOT_FOUND) then
+              Exit(Format('%s, which %s needs, was not found',[names[i],ExtractFileName(FileName)]));
+            Continue;
+          end;
+        FreeLibrary(found);
+        Result:=MissingImport(names[i],Seen);
+        if Result<>'' then
+          Exit;
+      end;
   end;
 
 
@@ -4647,10 +4707,24 @@ function LoadPackage(const Name: string): HMODULE;
   var
     visited : TModuleList;
     j : sizeint;
+    error : LongWord;
+    reason,seen : string;
   begin
     Result:=LoadLibraryW(PWideChar(UnicodeString(Name)));
     if Result=0 then
-      raise EPackageError.CreateFmt('Could not load package %s: %s',[Name,SysErrorMessage(GetLastError)]);
+      begin
+        error:=GetLastError;
+        reason:='';
+        { Windows says the same whether the package or one it needs is not there }
+        if error=ERROR_MOD_NOT_FOUND then
+          begin
+            seen:='|';
+            reason:=MissingImport(Name,seen);
+          end;
+        if reason='' then
+          reason:=SysErrorMessage(error);
+        raise EPackageError.CreateFmt('Could not load package %s: %s',[Name,reason]);
+      end;
     try
       visited:=nil;
       AddModule(visited,Result);

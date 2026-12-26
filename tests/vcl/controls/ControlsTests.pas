@@ -5120,7 +5120,17 @@ begin
     Amount.Text := '2500000';
     Chk.AreEqual('2,500,000', Amount.Text, 'a text given is arranged too');
     Amount.Value := -300;
-    Chk.AreEqual(Int64(300), Amount.Value, 'no negative unless allowed');
+    Chk.AreEqual(Int64(-300), Amount.Value, 'a value the program gives keeps its sign');
+    Chk.AreEqual('-300', Amount.Text);
+    Amount.SelStart := Length(Amount.Text);
+    Typed('5');
+    Chk.AreEqual(Int64(-3005), Amount.Value, 'and as a digit is typed');
+    Typed('-');
+    Chk.AreEqual(Int64(-3005), Amount.Value, 'the key is not taken there');
+    Amount.Value := 700;
+    Amount.SelectAll;
+    Amount.InsertText('-5,000');
+    Chk.AreEqual(Int64(700), Amount.Value, 'a negative pasted is not taken as 5,000');
 
     { negative where it is allowed: the key turns the sign }
     Minus.Value := -1500;
@@ -5133,7 +5143,7 @@ begin
     Typed('-0');
     Chk.AreEqual('-15,000', Minus.Text);
     Minus.AllowNegative := False;
-    Chk.AreEqual('15,000', Minus.Text, 'the sign goes with the permission');
+    Chk.AreEqual(Int64(-15000), Minus.Value, 'the value stays without the permission');
     Minus.AllowNegative := True;
     Minus.Value := -98765;
 

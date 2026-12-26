@@ -39,7 +39,6 @@ type
 
     function  GetIsEmpty: Boolean;
     function  GetValue: Int64;
-    procedure SetAllowNegative(AValue: Boolean);
     procedure SetValue(AValue: Int64);
     /// <summary>글에서 숫자와 부호만 뽑아 구분 기호를 넣은 글로 만든다.</summary>
     /// <param name="AText">사람이 치거나 붙여 넣은 글.</param>
@@ -76,12 +75,14 @@ type
     /// </summary>
     /// <remarks>
     ///   비우려면 <c>Clear</c> 를 부릅니다 — <c>Value := 0</c> 은 「0」 을 넣습니다.
-    ///   <para>주의: 음수는 <see cref="AllowNegative"/> 가 켜져 있을 때만 담긴다. 꺼져 있으면 부호를 뗀다.</para>
+    ///   <para>주의: 코드가 넣은 음수는 <see cref="AllowNegative"/> 가 꺼져 있어도 그대로 담긴다 — 부호를 떼면
+    ///   -5,000 이 말없이 5,000 이 된다. 꺼진 칸은 <b>사람이</b> 음수를 넣지 못할 뿐이다.</para>
     /// </remarks>
     property Value: Int64 read GetValue write SetValue;
   published
-    /// <summary>음수를 받을지. 기본 False. 켜면 「-」 를 칠 때마다 부호가 뒤집힙니다.</summary>
-    property AllowNegative: Boolean read FAllowNegative write SetAllowNegative default False;
+    /// <summary>사람이 음수를 넣을 수 있는지. 기본 False. 켜면 「-」 를 칠 때마다 부호가 뒤집힙니다. 꺼져 있으면 「-」 를
+    ///   받지 않고, 음수를 붙여 넣으면 아무것도 넣지 않습니다. 이미 든 값의 부호는 바꾸지 않습니다.</summary>
+    property AllowNegative: Boolean read FAllowNegative write FAllowNegative default False;
     /// <summary>금액 맞춤. 기본 오른쪽.</summary>
     property Alignment default taRightJustify;
     /// <summary>입력기. 숫자만 받는 칸이라 기본은 끔(<c>imDisable</c>).</summary>
@@ -137,7 +138,8 @@ end;
 
 function TAmountEdit.Arrange(const AText: string; var ADigitsLeft: Integer): string;
 begin
-  { 숫자만 모으고, 「-」 는 개수만 센다 — 홀수면 음수다(칠 때마다 뒤집힌다). }
+  { 숫자만 모으고, 「-」 는 개수만 센다 — 음수를 받는 칸에서는 홀수면 음수다(칠 때마다 뒤집힌다). 받지 않는 칸에서는
+    사람이 친 「-」 가 여기까지 오지 않으므로, 맨 앞의 「-」 는 코드가 넣은 값의 것이다. }
   var LDigits := '';
   var LMinusCount := 0;
   for var I := 1 to Length(AText) do
@@ -170,7 +172,7 @@ begin
 
   ADigitsLeft := Min(ADigitsLeft, Length(LDigits));
 
-  var LNegative := FAllowNegative and Odd(LMinusCount);
+  var LNegative := if FAllowNegative then Odd(LMinusCount) else TrimLeft(AText).StartsWith('-');
   var LSeparator := GroupSeparator;
   Result := if LNegative then '-' else '';
   var LCaret := Length(Result);
@@ -256,6 +258,12 @@ end;
 
 procedure TAmountEdit.InsertText(const AStr: string);
 begin
+  { 음수를 받지 않는 칸에 붙여 넣은 음수: 「-」 만 버리면 다른 금액이 되므로 통째로 받지 않는다. }
+  if (not FAllowNegative) and TrimLeft(AStr).StartsWith('-') then
+  begin
+    Exit;
+  end;
+
   { 붙여 넣은 글(여러 글자): 소수점 아래는 금액이 아니다 — 「1,234.50」 을 숫자만 모으면 123450 이 된다. }
   var LText := AStr;
   var LDecimal := FormatSettings.DecimalSeparator;
@@ -335,22 +343,6 @@ end;
 function TAmountEdit.ValueOr(AEmpty: Int64): Int64;
 begin
   Result := if GetIsEmpty then AEmpty else GetValue;
-end;
-
-procedure TAmountEdit.SetAllowNegative(AValue: Boolean);
-begin
-  if FAllowNegative = AValue then
-  begin
-    Exit;
-  end;
-
-  FAllowNegative := AValue;
-
-  { 끄면 남아 있던 부호를 뗀다. }
-  if (not AValue) and (FText <> '') and (FText[1] = '-') then
-  begin
-    Text := Copy(FText, 2, MaxInt);
-  end;
 end;
 
 {$ENDREGION}

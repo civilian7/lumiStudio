@@ -30,7 +30,8 @@ uses
   OsLayerTests,
   HolidayTests,
   JsonBoolTests,
-  AnsiStrTests;
+  AnsiStrTests,
+  LoadPackageTests;
 {$ENDREGION}
 
 begin
