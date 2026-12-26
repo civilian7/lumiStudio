@@ -51,7 +51,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math,
-  System.Generics.Collections;
+  System.Generics.Collections,
+  Reporting.Expressions;
 {$ENDREGION}
 
 const
@@ -168,24 +169,15 @@ begin
   var Position := 1;
   while Position <= Length(AText) do
   begin
-    var Last := Position;
-    if AText[Position] = '[' then
-    begin
-      var Depth := 0;
-      while Last <= Length(AText) do
-      begin
-        if AText[Last] = '[' then
-          Inc(Depth)
-        else if AText[Last] = ']' then
-          Dec(Depth);
-        if Depth = 0 then
-          Break;
-        Inc(Last);
-      end;
-      Result := Result + ReportHtmlEscape(Copy(AText, Position, Last - Position + 1));
-    end
+    var Last := ReportFieldEnd(AText, Position);
+    if Last > 0 then
+      Result := Result + ReportHtmlEscape(Copy(AText, Position, Last - Position + 1))
     else
-      Result := Result + AText[Position];
+    begin
+      { "[[" is one bracket, and opens nothing }
+      Last := if Copy(AText, Position, 2) = '[[' then Position + 1 else Position;
+      Result := Result + Copy(AText, Position, Last - Position + 1);
+    end;
     Position := Last + 1;
   end;
 end;

@@ -196,6 +196,17 @@ begin
   Expect('[{납품 일자}|yyyy-mm-dd]', '2026-12-24');
   Expect('[[대괄호] [Who]', '[대괄호] 홍길동');
   Expect('[Who + "님"]', '홍길동님');
+  Expect('{{Who}}님', '홍길동님');
+  Expect('합계 {{ Price * Qty | #,##0.00 }} 원', '합계 3,703.50 원');
+  Expect('합계 {{Price * Qty|#,##0.00}} 원, [Who]', '합계 3,703.50 원, 홍길동');
+  Expect('{{납품 일자|yyyy-mm-dd}}', '2026-12-24');
+  Expect('{{{납품 일자}|yyyy-mm-dd}}', '2026-12-24');
+  Expect('{{{납품 일자}}}', FormatReportValue(EncodeDate(2026, 12, 24), ''));
+  Expect('{{"}}" + Who}}', '}}홍길동');
+  Expect('{Who} {{Qty}}', '{Who} 3');
+  CheckText('a field in a text', ReportFieldText('Who') + ReportFieldText('{납품 일자}') + ReportFieldText('{a-b}'),
+    '{{Who}}{{납품 일자}}{{{a-b}}}');
+  ExpectError('{{Who');
   Expect('[Price]', '1,235', '#,##0');
   Expect('', '');
   Expect('[DATE("2026-07-01")|yyyy-mm-dd hh:nn]', '2026-07-01 00:00');
@@ -1148,7 +1159,7 @@ begin
       (Copied.Rows[0].Kind = rkHeader) and SameValue(Copied.Height, 34));
 
     Table.SetFields('t', ['d', '{납품 일자}'], [False, True]);
-    CheckText('from fields', Grid(Table), 'd00 납품 일자01 [d]10 [{납품 일자}]11');
+    CheckText('from fields', Grid(Table), 'd00 납품 일자01 {{d}}10 {{납품 일자}}11');
     Check('numbers to the right', (Table.Rows[1].Cells[1].HorzAlign = haRight) and (Table.Rows[0].Kind = rkHeader) and
       (Table.Table = 't'));
 
@@ -1540,6 +1551,7 @@ procedure CheckHtml;
 
 const
   Data = '{''t'':{''name'':''<b>A&B</b>'',''n'':1200}}';
+  RowData = '{''t'':[{''name'':''<b>A&B</b>'',''n'':1200}]}';
 begin
   { looks }
   var Pages := autofree Run(Html('plain <b>bold <i>both</i></b> <u>under</u> <s>gone</s> <font color=#FF0000 size=18pt>red</font>' +
@@ -1566,6 +1578,8 @@ begin
   CheckText('a value with tags as it is', Texts(Values).Replace('| ', ' '), '<b>A&B</b> 1,200');
   var Tagged := autofree Run(Html('[t.name]', ',''tagsInData'':true'), Data);
   CheckText('unless they are asked for', Texts(Tagged), 'A&B');
+  var Braces := autofree Run(Html('<b>{{t.name}}</b> {{t.n|#,##0}} {{IIF(t.n < 2, 1, 5)}}'), Data);
+  CheckText('fields in braces', Texts(Braces).Replace('| ', ' '), '<b>A&B</b> 1,200 5');
   Check('then it is bold', MarkOf(Tagged, 'A&B').Face.Bold);
   var Plain := autofree Run(Html('1 < 2 &amp; 3 &gt; 2 &#44032; &nosuch; <x>kept</x>'), '{}');
   CheckText('what is no tag', Texts(Plain).Replace('|', ''), '1 < 2 & 3 > 2 가 &nosuch; kept');
@@ -1605,6 +1619,47 @@ begin
   Check('a cell without tags, its looks beside it', IsKept);
   if OutputFolder <> '' then
     TReportExcel.SaveToFile(Pages, TPath.Combine(OutputFolder, 'html.xlsx'));
+
+  { a table's cell with tags }
+  var CellTable := '{''type'':''title'',''height'':10,''items'':[{''type'':''table'',''table'':''t'',''columns'':[40,20],' +
+    '''rows'':[{''height'':6,''cells'':[%s,''[n]'']}]}]}';
+  var InCell := autofree Run(Paper(12, Format(CellTable, ['{''text'':''<b>{{name}}</b> <font color=#FF0000>red</font>' +
+    '<br><i>[n|#,##0]</i>'',''html'':true}'])), RowData);
+  Check('looks in a cell', MarkOf(InCell, 'red').Color = $FFFF0000);
+  Check('a value in a cell is text', Texts(InCell).Contains('<b>A&B</b>') and MarkOf(InCell, '<b>A&B</b>').Face.Bold,
+    Texts(InCell));
+  Check('its own lines', MarkOf(InCell, '1,200').Face.Italic and
+    (MarkOf(InCell, '1,200').Bounds.Top > MarkOf(InCell, 'red').Bounds.Top + 2));
+  var CellRow := Default(TReportMark);
+  for var Mark in InCell[0].Marks do
+    if (Mark.Kind = rmCell) and (Mark.Cell <> nil) and (Mark.Cell[0].Parts <> nil) then
+      CellRow := Mark;
+  Check('without tags in a file of cells', (CellRow.Cell <> nil) and
+    (CellRow.Cell[0].Text = '<b>A&B</b> red'#10'1,200') and CellRow.Cell[0].Parts[0].Bold);
+  Check('the row grows', (CellRow.Cell <> nil) and (CellRow.Bounds.Height > 7));
+  var CellTagged := autofree Run(Paper(12, Format(CellTable, ['{''text'':''[name]'',''html'':true,''tagsInData'':true}'])), RowData);
+  Check('tags of a value in a cell', MarkOf(CellTagged, 'A&B').Face.Bold);
+  var CellPlain := autofree Run(Paper(12, Format(CellTable, ['''<b>x</b>'''])), RowData);
+  CheckText('a cell without html keeps its tags', Texts(CellPlain), '<b>x</b>|1200');
+
+  { a cell higher than the page: every line once, some on each }
+  var Long := '';
+  for var I := 1 to 14 do
+    Long := Long + (if I = 1 then '' else '<br>') + '<b>L' + I.ToString + '</b>';
+  var Split := autofree Run(Paper(4, Format(CellTable, ['{''text'':''' + Long + ''',''html'':true}'])), RowData);
+  var LineTotal := 0;
+  var IsOnEach := True;
+  for var Page in Split.Pages do
+  begin
+    var OnPage := 0;
+    for var Mark in Page.Marks do
+      if (Mark.Kind = rmText) and Mark.Text.StartsWith('L') then
+        Inc(OnPage);
+    IsOnEach := IsOnEach and (OnPage > 0);
+    LineTotal := LineTotal + OnPage;
+  end;
+  Check('a cell over pages', (Split.Pages.Count > 1) and IsOnEach and (LineTotal = 14),
+    Format('%d pages, %d lines', [Split.Pages.Count, LineTotal]));
 
   var Document := autofree TReportDocument.Create;
   Document.LoadFromText(Html('<blink>a</blink> [IIF(1 < 2, `<q>`, ``)]').Replace('''', '"').Replace('`', ''''));

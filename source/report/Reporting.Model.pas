@@ -694,6 +694,8 @@ type
     FLineSpacing: Double;
     FAngle: Double;
     FHideZero: Boolean;
+    FHtml: Boolean;
+    FTagsInData: Boolean;
     FMergeSame: Boolean;
     FTarget: string;
     FColumnSpan: Integer;
@@ -715,6 +717,10 @@ type
     property LineSpacing: Double read FLineSpacing write FLineSpacing;
     property Angle: Double read FAngle write FAngle;
     property HideZero: Boolean read FHideZero write FHideZero default False;
+    { its text has the basic tags of HTML, as an html item's }
+    property Html: Boolean read FHtml write FHtml default False;
+    { of an Html cell: a value of the data may have tags too; else it is printed as it is }
+    property TagsInData: Boolean read FTagsInData write FTagsInData default False;
     { one cell with those of the rows above that say the same, as long as the mergeSame cells left of it do too }
     property MergeSame: Boolean read FMergeSame write FMergeSame default False;
     { as an item's }
@@ -2488,7 +2494,7 @@ begin
   begin
     FColumns.Add(RoundTo(FWidth / Length(AFields), -2));
     Header.AddCell(AFields[I].Trim(['{', '}'])).HorzAlign := haCenter;
-    var Cell := Body.AddCell('[' + AFields[I] + ']');
+    var Cell := Body.AddCell(ReportFieldText(AFields[I]));
     if (I <= High(ANumbers)) and ANumbers[I] then
     begin
       Cell.HorzAlign := haRight;
@@ -3516,6 +3522,9 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
         var CellPlace := SysUtils.Format('%s.cells[%d]', [RowPlace, J]);
         CheckColors(Cell, CellPlace);
         CheckText(Cell.Text, CellPlace + '.text');
+        if Cell.Html then
+          for var Tag in ReportHtmlUnknownTags(Cell.Text) do
+            AIssues.Report(CellPlace + '.text', SysUtils.Format(SRes(@SReportUnknownTag), [Tag]), True);
         CheckText(Cell.Target, CellPlace + '.target');
         CheckStyleName(Cell.Style, CellPlace);
         CheckConditions(Cell.Conditions, CellPlace);

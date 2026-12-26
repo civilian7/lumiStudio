@@ -98,6 +98,7 @@ A `table` item is made of columns and rows. `columns` has the widths, `rows` the
 | `columnSpan`, `rowSpan` | Merged cells. The covered places have no cell of their own |
 | `mergeSame` | Joins cells above each other that have equal values, within equal values of the column to the left |
 | `minRows` | Fills up with empty rows when there is less data |
+| `html` | The cell's text has HTML tags, as in an `html` item. The cell's `tagsInData` takes the tags of values too |
 
 A table that does not fit is split between its rows. A merged cell that is split shows its text on both parts.
 
@@ -518,7 +519,7 @@ For other formats such as PNG use `TPrintExport.SaveToFile` (`Vcl.PrintExport`);
 
 ## Expressions
 
-Write `[expression]` or `[expression|format]` in a text.
+Write `{{field}}` or `{{expression|format}}` in a text, an HTML text or a table's cell. A name may have spaces: `{{order number}}`. Square brackets do the same: `[expression]`, `[expression|format]`; there a name with spaces is `[{order number}]`. The letter `[` is written `[[`.
 
 ```text
 [product]

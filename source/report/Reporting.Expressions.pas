@@ -79,7 +79,7 @@ type
   private
     FParts: TArray<TReportTextPart>;
   public
-    { "[[" is a bracket itself }
+    // [expression], [expression|format] and the same in {{ }}; "[[" is a bracket itself
     constructor Create(const ASource: string);
     destructor Destroy; override;
     { AFormat is for a part without one of its own }
@@ -131,6 +131,12 @@ function ReportNumberOf(const AValue: Variant): Variant;
 function CompareReportValues(const ALeft, ARight: Variant): Integer;
 { 12345 -> 일만이천삼백사십오 }
 function NumberInKorean(AValue: Int64): string;
+
+// the last letter of the [expression] or {{expression}} that begins there, the text's when it stays open; 0: none begins
+function ReportFieldEnd(const AText: string; APosition: Integer): Integer;
+function ReportTextHasField(const AText: string): Boolean;
+// as a text has it: {{amount}}, {{unit price}}
+function ReportFieldText(const AExpression: string): string;
 
 implementation
 
@@ -1214,6 +1220,82 @@ end;
 {$ENDREGION}
 
 {$REGION 'TReportTextTemplate'}
+// the length of what opens an expression there: [ or {{; 0: none does
+function OpeningAt(const ASource: string; APosition: Integer): Integer;
+begin
+  Result := if ASource[APosition] = '[' then 1 else
+    if Copy(ASource, APosition, 2) = '{{' then 2 else 0;
+end;
+
+// the first letter of what closes the expression opened there, past the texts and the {names} inside; 0: it stays open.
+// ABar: the last lone | starts the format; 0: none
+function ClosingOf(const ASource: string; APosition: Integer; out ABar: Integer): Integer;
+begin
+  Result := 0;
+  ABar := 0;
+  var Opening := OpeningAt(ASource, APosition);
+  var Quote := #0;
+  var InName := False;
+  for var I := APosition + Opening to Length(ASource) do
+  begin
+    var Mark := ASource[I];
+    if Quote <> #0 then
+    begin
+      if Mark = Quote then
+        Quote := #0;
+    end
+    else if InName then
+      InName := Mark <> '}'
+    else if (ABar = 0) and ((Mark = '''') or (Mark = '"')) then
+      Quote := Mark
+    else if (Opening = 2) and (ABar = 0) and (Mark = '{') then
+      InName := True
+    else if (Mark = '|') and (ABar = 0) and (ASource[I - 1] <> '|') and (Copy(ASource, I + 1, 1) <> '|') then
+      ABar := I
+    else if (Opening = 1) and (Mark = ']') or (Opening = 2) and (Copy(ASource, I, 2) = '}}') then
+      Exit(I);
+  end;
+end;
+
+{ words beside each other are no expression: the name of a field with spaces }
+function IsSpacedName(const AText: string): Boolean;
+begin
+  Result := False;
+  for var Letter in AText do
+    if Letter = ' ' then
+      Result := True
+    else if not Letter.IsLetterOrDigit and (Letter <> '_') and (Letter <> '.') then
+      Exit(False);
+  if not Result then
+    Exit;
+  for var Word in AText.Split([' ']) do
+    if SameText(Word, 'and') or SameText(Word, 'or') or SameText(Word, 'not') or SameText(Word, 'mod') then
+      Exit(False);
+end;
+
+function ReportFieldEnd(const AText: string; APosition: Integer): Integer;
+begin
+  var Opening := OpeningAt(AText, APosition);
+  if (Opening = 0) or (Copy(AText, APosition, 2) = '[[') then
+    Exit(0);
+  var Bar: Integer;
+  Result := ClosingOf(AText, APosition, Bar);
+  Result := if Result = 0 then Length(AText) else Result + Opening - 1;
+end;
+
+function ReportTextHasField(const AText: string): Boolean;
+begin
+  Result := (Pos('[', AText) > 0) or (Pos('{{', AText) > 0);
+end;
+
+function ReportFieldText(const AExpression: string): string;
+begin
+  Result := AExpression;
+  if Result.StartsWith('{') and Result.EndsWith('}') and IsSpacedName(Copy(Result, 2, Length(Result) - 2)) then
+    Result := Copy(Result, 2, Length(Result) - 2);
+  Result := '{{' + Result + '}}';
+end;
+
 constructor TReportTextTemplate.Create(const ASource: string);
 begin
   inherited Create;
@@ -1221,13 +1303,6 @@ begin
   var Position := 1;
   while Position <= Length(ASource) do
   begin
-    if ASource[Position] <> '[' then
-    begin
-      Literal := Literal + ASource[Position];
-      Inc(Position);
-      Continue;
-    end;
-
     if Copy(ASource, Position, 2) = '[[' then
     begin
       Literal := Literal + '[';
@@ -1235,28 +1310,16 @@ begin
       Continue;
     end;
 
-    { to the bracket's end, past the texts inside; the last lone | starts the format }
-    var Quote := #0;
-    var Closing := 0;
-    var Bar := 0;
-    for var I := Position + 1 to Length(ASource) do
+    var Opening := OpeningAt(ASource, Position);
+    if Opening = 0 then
     begin
-      var Mark := ASource[I];
-      if Quote <> #0 then
-      begin
-        if Mark = Quote then
-          Quote := #0;
-      end
-      else if (Bar = 0) and ((Mark = '''') or (Mark = '"')) then
-        Quote := Mark
-      else if (Mark = '|') and (Bar = 0) and (ASource[I - 1] <> '|') and (Copy(ASource, I + 1, 1) <> '|') then
-        Bar := I
-      else if Mark = ']' then
-      begin
-        Closing := I;
-        Break;
-      end;
+      Literal := Literal + ASource[Position];
+      Inc(Position);
+      Continue;
     end;
+
+    var Bar: Integer;
+    var Closing := ClosingOf(ASource, Position, Bar);
     if Closing = 0 then
       raise EReportExpression.CreateFmt(SRes(@SReportExprBracket), [ASource]);
 
@@ -1268,12 +1331,18 @@ begin
     end;
 
     var SourceEnd := if Bar > 0 then Bar else Closing;
-    var Expression := TReportExpression.Create(Copy(ASource, Position + 1, SourceEnd - Position - 1));
+    var Source := Copy(ASource, Position + Opening, SourceEnd - Position - Opening);
+    if (Opening = 2) and IsSpacedName(Trim(Source)) then
+      Source := '{' + Trim(Source) + '}';
+    var Expression := TReportExpression.Create(Source);
     SetLength(FParts, Length(FParts) + 1);
     FParts[High(FParts)].Expression := Expression;
     if Bar > 0 then
       FParts[High(FParts)].Format := Copy(ASource, Bar + 1, Closing - Bar - 1);
-    Position := Closing + 1;
+    // {{ price | #,##0 }}: the blanks are for the eye
+    if Opening = 2 then
+      FParts[High(FParts)].Format := Trim(FParts[High(FParts)].Format);
+    Position := Closing + Opening;
   end;
 
   if Literal <> '' then

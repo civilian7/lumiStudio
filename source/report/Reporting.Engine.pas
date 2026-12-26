@@ -263,7 +263,10 @@ type
       const ALook: TTextLook);
     procedure AddTextGround(AImage: TBandImage; AItem: TReportItem; const AWhole, ALineBox: TReportRect; ALeft, AExtra: Double;
       const ALine: TReportTextLine; const ALook: TTextLook; AAngle: Double);
-    function EvaluateHtml(AItem: TReportHtmlItem; out AValue: Variant; out AUsedFormat: string): string;
+    function EvaluateHtml(const ASource, AFormat: string; AHideZero, ATagsInData: Boolean; out AValue: Variant;
+      out AUsedFormat: string): string;
+    function LayoutText(AIsHtml: Boolean; const ALook: TTextLook; const AText: string; ARoom: Double; AWrap: TReportWrap;
+      ALineSpacing: Double; out AParts: TArray<TReportCellPart>): TReportTextLayout;
     function LayoutOf(AItem: TReportTextItem; const ALook: TTextLook; const AText: string; ARoom: Double;
       out AParts: TArray<TReportCellPart>): TReportTextLayout;
     procedure AddTextLines(AImage: TBandImage; AItem: TReportItem; const ABounds: TReportRect; const ALook: TTextLook;
@@ -1365,6 +1368,23 @@ begin
   AImage.Marks[AImage.Marks.Count - 1] := Cell;
 end;
 
+{ without its tags }
+function TextOfParts(const AParts: TArray<TReportCellPart>): string;
+begin
+  Result := '';
+  for var Part in AParts do
+    Result := Result + Part.Text;
+end;
+
+procedure MarkParts(AImage: TBandImage; const AParts: TArray<TReportCellPart>);
+begin
+  if AParts = nil then
+    Exit;
+  var Cell := AImage.Marks.Last;
+  Cell.Mark.Cell[0].Parts := AParts;
+  AImage.Marks[AImage.Marks.Count - 1] := Cell;
+end;
+
 procedure MarkTarget(AImage: TBandImage; const ATarget: string);
 begin
   var Placed := AImage.Marks.Last;
@@ -1712,7 +1732,7 @@ begin
   AddBox(AImage, AItem, ABounds, Look);
   { designed: a code that every symbology takes, unless the text is a fixed one }
   var Text := if not FDesigning then TemplateOf(AItem.Text).Evaluate(Self, '') else
-    if Pos('[', AItem.Text) > 0 then '0123456789' else AItem.Text;
+    if ReportTextHasField(AItem.Text) then '0123456789' else AItem.Text;
   if Text = '' then
     Exit;
 
@@ -1919,7 +1939,7 @@ begin
   end
   else
   begin
-    Stamp.Text := if (AItem.Text <> '') and (Pos('[', AItem.Text) = 0) then AItem.Text else
+    Stamp.Text := if (AItem.Text <> '') and not ReportTextHasField(AItem.Text) then AItem.Text else
       if AItem.Kind in [skRound, skOval] then SampleName else SampleCompany;
     Stamp.Title := AItem.Title;
   end;
@@ -2433,11 +2453,14 @@ begin
 
       var Looks: TArray<TTextLook>;
       var Layouts: TArray<TReportTextLayout>;
-      var Texts, Formats: TArray<string>;
+      var Texts, Printed, Formats: TArray<string>;
+      var Parts: TArray<TArray<TReportCellPart>>;
       var Values: TArray<Variant>;
       SetLength(Looks, Length(Places));
       SetLength(Layouts, Length(Places));
       SetLength(Texts, Length(Places));
+      SetLength(Printed, Length(Places));
+      SetLength(Parts, Length(Places));
       SetLength(Formats, Length(Places));
       SetLength(Values, Length(Places));
       for var I := 0 to High(Places) do
@@ -2458,12 +2481,14 @@ begin
         ApplyConditions(Looks[I], Cell.Conditions);
         Looks[I].Face := FPages.Fonts.Face(Looks[I].FontName, Looks[I].Bold, Looks[I].Italic);
 
-        Texts[I] := EvaluateText(Cell.Text, Cell.Format, Cell.HideZero, Values[I], Formats[I]);
+        Texts[I] := if Cell.Html then
+          EvaluateHtml(Cell.Text, Cell.Format, Cell.HideZero, Cell.TagsInData, Values[I], Formats[I]) else
+          EvaluateText(Cell.Text, Cell.Format, Cell.HideZero, Values[I], Formats[I]);
         var OnSide := (Cell.Angle = 90) or (Cell.Angle = 270);
         var Room := (if OnSide then Down[Place.Row + Place.RowSpan] - Down[Place.Row] else
           Across[Place.Column + Place.ColumnSpan] - Across[Place.Column]) - 2 * Cell.Padding;
-        Layouts[I] := LayoutReportText(FPages.Fonts, Looks[I].Face, Looks[I].FontSize, Texts[I], Room, Cell.Wrap,
-          Cell.LineSpacing);
+        Layouts[I] := LayoutText(Cell.Html, Looks[I], Texts[I], Room, Cell.Wrap, Cell.LineSpacing, Parts[I]);
+        Printed[I] := if Cell.Html then TextOfParts(Parts[I]) else Texts[I];
       end;
 
       { the rows grow for the cells of one row first, then the last row of a merged one }
@@ -2531,8 +2556,9 @@ begin
 
         AddCell(Image, AItem, TReportRect.Make(Across[Place.Column], CellTop,
           Across[Place.Column + Place.ColumnSpan] - Across[Place.Column], CellBottom - CellTop), Looks[I], Layouts[I],
-          Texts[I], Formats[I], Values[I], Cell.HorzAlign, Cell.VertAlign, Cell.Padding, Cell.Angle,
+          Printed[I], Formats[I], Values[I], Cell.HorzAlign, Cell.VertAlign, Cell.Padding, Cell.Angle,
           Cell.Wrap <> wrNone);
+        MarkParts(Image, Parts[I]);
         MarkMerged(Image, Place.RowSpan > 1);
         MarkSigned(Image, Cell.SignAs);
         if (Cell.Target <> '') and not FDesigning and not ((FContexts <> nil) and FContexts[High(FContexts)].Blank) then
@@ -2633,22 +2659,23 @@ end;
 {$ENDREGION}
 
 {$REGION 'a band laid out'}
-{ AValue and AUsedFormat: of a text that is one expression, else Null }
-{ the text of an item, its values as text unless they may have tags }
-function TReportEngine.EvaluateHtml(AItem: TReportHtmlItem; out AValue: Variant; out AUsedFormat: string): string;
+{ the text of an html item or cell, its values as text unless they may have tags. AValue and AUsedFormat: of a text that
+  is one expression, else Null }
+function TReportEngine.EvaluateHtml(const ASource, AFormat: string; AHideZero, ATagsInData: Boolean; out AValue: Variant;
+  out AUsedFormat: string): string;
 begin
   if FDesigning then
   begin
     AValue := Null;
     AUsedFormat := '';
-    Exit(ReportHtmlWritten(AItem.Text));
+    Exit(ReportHtmlWritten(ASource));
   end;
-  if AItem.TagsInData then
-    Exit(EvaluateText(AItem.Text, AItem.Format, AItem.HideZero, AValue, AUsedFormat));
+  if ATagsInData then
+    Exit(EvaluateText(ASource, AFormat, AHideZero, AValue, AUsedFormat));
 
-  var Template := TemplateOf(AItem.Text);
+  var Template := TemplateOf(ASource);
   if Template.IsSingleExpression or (FContexts <> nil) and FContexts[High(FContexts)].Blank then
-    Exit(ReportHtmlEscape(EvaluateText(AItem.Text, AItem.Format, AItem.HideZero, AValue, AUsedFormat)));
+    Exit(ReportHtmlEscape(EvaluateText(ASource, AFormat, AHideZero, AValue, AUsedFormat)));
   AValue := Null;
   AUsedFormat := '';
   Result := '';
@@ -2657,16 +2684,16 @@ begin
       Result := Result + Part.Text
     else
       Result := Result + ReportHtmlEscape(FormatReportValue(Part.Expression.Evaluate(Self),
-        if Part.Format <> '' then Part.Format else AItem.Format));
+        if Part.Format <> '' then Part.Format else AFormat));
 end;
 
 { the text broken into lines; AParts: of a text with tags, each with its look }
-function TReportEngine.LayoutOf(AItem: TReportTextItem; const ALook: TTextLook; const AText: string; ARoom: Double;
-  out AParts: TArray<TReportCellPart>): TReportTextLayout;
+function TReportEngine.LayoutText(AIsHtml: Boolean; const ALook: TTextLook; const AText: string; ARoom: Double;
+  AWrap: TReportWrap; ALineSpacing: Double; out AParts: TArray<TReportCellPart>): TReportTextLayout;
 begin
   AParts := nil;
-  if not (AItem is TReportHtmlItem) then
-    Exit(LayoutReportText(FPages.Fonts, ALook.Face, ALook.FontSize, AText, ARoom, AItem.Wrap, AItem.LineSpacing));
+  if not AIsHtml then
+    Exit(LayoutReportText(FPages.Fonts, ALook.Face, ALook.FontSize, AText, ARoom, AWrap, ALineSpacing));
 
   var Look := Default(TReportHtmlLook);
   Look.FontName := ALook.FontName;
@@ -2677,7 +2704,7 @@ begin
   Look.Strikeout := ALook.Strikeout;
   Look.Color := ALook.Color;
   var Pieces: TArray<TReportHtmlPiece>;
-  Result := LayoutReportHtml(FPages.Fonts, Look, AText, ARoom, AItem.Wrap, AItem.LineSpacing, Pieces);
+  Result := LayoutReportHtml(FPages.Fonts, Look, AText, ARoom, AWrap, ALineSpacing, Pieces);
   SetLength(AParts, Length(Pieces));
   for var I := 0 to High(Pieces) do
   begin
@@ -2691,6 +2718,12 @@ begin
     AParts[I].Color := Pieces[I].Look.Color;
     AParts[I].Rise := Pieces[I].Look.Rise;
   end;
+end;
+
+function TReportEngine.LayoutOf(AItem: TReportTextItem; const ALook: TTextLook; const AText: string; ARoom: Double;
+  out AParts: TArray<TReportCellPart>): TReportTextLayout;
+begin
+  Result := LayoutText(AItem is TReportHtmlItem, ALook, AText, ARoom, AItem.Wrap, AItem.LineSpacing, AParts);
 end;
 
 function TReportEngine.EvaluateText(const ASource, AFormat: string; AHideZero: Boolean; out AValue: Variant;
@@ -2861,7 +2894,8 @@ begin
         begin
           var TextItem := TReportTextItem(Item);
           var Text := if Item is TReportHtmlItem then
-            EvaluateHtml(TReportHtmlItem(Item), Places[ItemIndex].Value, Places[ItemIndex].Format) else
+            EvaluateHtml(TextItem.Text, TextItem.Format, TextItem.HideZero, TReportHtmlItem(Item).TagsInData,
+              Places[ItemIndex].Value, Places[ItemIndex].Format) else
             EvaluateText(TextItem.Text, TextItem.Format, TextItem.HideZero, Places[ItemIndex].Value, Places[ItemIndex].Format);
           if TextItem.HideRepeated and not FDesigning then
           begin
@@ -2880,12 +2914,7 @@ begin
           var TextRoom := (if OnSide then Item.Height else Item.Width) - 2 * TextItem.Padding;
           Places[ItemIndex].Layout := LayoutOf(TextItem, Places[ItemIndex].Look, Text, TextRoom, Places[ItemIndex].Parts);
           if Item is TReportHtmlItem then
-          begin
-            { without its tags }
-            Places[ItemIndex].Text := '';
-            for var Part in Places[ItemIndex].Parts do
-              Places[ItemIndex].Text := Places[ItemIndex].Text + Part.Text;
-          end;
+            Places[ItemIndex].Text := TextOfParts(Places[ItemIndex].Parts);
           var Needed := Places[ItemIndex].Layout.Height + 2 * TextItem.Padding;
           if not OnSide and not FDesigning and (TextItem.CanGrow and (Needed > Item.Height) or TextItem.CanShrink and
             (Needed < Item.Height)) then
@@ -2966,14 +2995,11 @@ begin
           AddCell(Result, Item, Bounds, Places[I].Look, Places[I].Layout, Places[I].Text, Places[I].Format,
             Places[I].Value, TextItem.HorzAlign, TextItem.VertAlign, TextItem.Padding, TextItem.Angle,
             TextItem.Wrap <> wrNone, True);
-        if not FDesigning and (Places[I].Parts <> nil) then
-        begin
-          var Cell := Result.Marks.Last;
-          Cell.Mark.Cell[0].Parts := Places[I].Parts;
-          Result.Marks[Result.Marks.Count - 1] := Cell;
-        end;
         if not FDesigning then
+        begin
+          MarkParts(Result, Places[I].Parts);
           MarkSigned(Result, TextItem.SignAs);
+        end;
       end
       else if Item is TReportLineItem then
       begin
@@ -3388,12 +3414,21 @@ begin
   ALower.Mark.Cell := Copy(ALower.Mark.Cell);
   var Lines := AUpper.Box[0].Layout.Lines;
   var Room := AUpper.Mark.Bounds.Height - 2 * AUpper.Box[0].Padding;
-  var Above := if AUpper.Box[0].Layout.LineHeight <= 0 then 0 else
-    EnsureRange(Trunc(Room / AUpper.Box[0].Layout.LineHeight + 0.01), 0, Length(Lines));
+  var Above := 0;
+  if AUpper.Box[0].Layout.IsRich then
+    { each line as high as its letters }
+    while (Above < Length(Lines)) and (AUpper.Box[0].Layout.HeightOf(Above) <= Room + 0.01) do
+    begin
+      Room := Room - AUpper.Box[0].Layout.HeightOf(Above);
+      Inc(Above);
+    end
+  else if AUpper.Box[0].Layout.LineHeight > 0 then
+    Above := EnsureRange(Trunc(Room / AUpper.Box[0].Layout.LineHeight + 0.01), 0, Length(Lines));
   AUpper.Box[0].Layout.Lines := Copy(Lines, 0, Above);
   ALower.Box[0].Layout.Lines := Copy(Lines, Above, MaxInt);
   { in a file of cells it is one text }
   ALower.Mark.Cell[0].Text := '';
+  ALower.Mark.Cell[0].Parts := nil;
   ALower.Mark.Cell[0].Value := Null;
 end;
 
