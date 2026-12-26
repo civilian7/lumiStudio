@@ -1095,6 +1095,41 @@ begin
   end;
 end;
 
+{ rows that are cut: every line once, none under the page's end }
+procedure CheckCutRows;
+
+  procedure Look(const ACaption: string; APages: TReportPages; ALines: Integer; ABottom: Double);
+  begin
+    var Lines := 0;
+    var Lowest: Double := 0;
+    for var Page in APages.Pages do
+      for var Mark in Page.Marks do
+        if Mark.Kind = rmText then
+        begin
+          if Mark.Text.StartsWith('w') then
+            Inc(Lines);
+          Lowest := Max(Lowest, Mark.Bounds.Top);
+        end;
+    Check(ACaption, (Lines = ALines) and (Lowest < ABottom), Format('%d lines, the lowest at %.2f', [Lines, Lowest]));
+  end;
+
+begin
+  { 3 mm are left after the third row: no line fits there }
+  var Short := autofree Run(Paper(3, '{''type'':''data'',''table'':''t'',''height'':9,''canSplit'':true,' +
+    Row(['[n]'], 9) + '}'), '{''t'':[{''n'':''w1''},{''n'':''w2''},{''n'':''w3''},{''n'':''w4''}]}');
+  Look('no line under the end of the page', Short, 4, 40);
+  Check('it goes on the next page', (Short.Pages.Count = 2) and Short.ToText.EndsWith(#12'w4'), Short.ToText);
+
+  { labels beside each other, one of them higher than two pages }
+  var Long := 'w0';
+  for var I := 1 to 39 do
+    Long := Long + '\nw' + I.ToString;
+  var Labels := autofree Run(Paper(5, '{''type'':''data'',''table'':''t'',''height'':6,''columnCount'':3,''items'':[' +
+    '{''type'':''text'',''width'':20,''height'':6,''canGrow'':true,''text'':''[n]''}]}'),
+    '{''t'':[{''n'':''w''},{''n'':''' + Long + '''},{''n'':''w''},{''n'':''w''}]}');
+  Look('a label over pages', Labels, 43, 60);
+end;
+
 { the edits of the grid, and what the file keeps }
 procedure CheckTableEdits;
 
@@ -2417,6 +2452,7 @@ begin
   Section('chart', CheckChart);
   Section('stamp', CheckStamp);
   Section('show on', CheckShowOn);
+  Section('cut rows', CheckCutRows);
   Section('html', CheckHtml);
   Section('outline', CheckOutline);
   Section('links', CheckLinks);

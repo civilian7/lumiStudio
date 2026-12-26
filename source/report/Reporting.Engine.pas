@@ -3507,8 +3507,13 @@ begin
       (Section.Top > 1) then
       Place := Section.Top;
   if Place < 1 then
+  begin
+    { not a line of it fits: all of it on the next page }
+    if not AtTop then
+      Exit(nil);
     { taller than the page itself: cut where the page ends }
     Place := ARoom;
+  end;
 
   { a row cut between its lines: the rest needs its margins once more, and what is under it goes down }
   var Extra: Double := 0;
@@ -3709,16 +3714,18 @@ begin
 
     while Image.Height > FBottom - FRow + Tolerance do
     begin
-      if (FBottom - FRow < 1) and not AtTop then
+      var Rest: TBandImage := nil;
+      if (FBottom - FRow >= 1) or AtTop then
+        Rest := Cut(Image, FBottom - FRow);
+      if Rest = nil then
       begin
         NewPage;
         Continue;
       end;
-      if not IsNoted then
-        NoteOutline(ABand);
-      IsNoted := True;
-      var Rest := Cut(Image, FBottom - FRow);
       try
+        if not IsNoted then
+          NoteOutline(ABand);
+        IsNoted := True;
         Emit(Image, FDocument.MarginLeft, FRow);
         FRow := FBottom;
         NewPage;
@@ -3758,6 +3765,21 @@ begin
           Image := BuildBand(Band, Width);
         end;
         NoteOutline(Band);
+        { taller than the page: it goes on in the first column of the next one, the rows after it beside its end }
+        while Image.Height > FBottom - FRow + Tolerance do
+        begin
+          var Rest := Cut(Image, FBottom - FRow);
+          try
+            Emit(Image, FDocument.MarginLeft, FRow);
+            FRow := FBottom;
+            NewPage;
+          except
+            Rest.Free;
+            raise;
+          end;
+          Image.Free;
+          Image := Rest;
+        end;
         Emit(Image, FDocument.MarginLeft + FColumn * (Width + Band.ColumnGap), FRow);
         FColumnHeight := Max(FColumnHeight, Image.Height);
         Inc(FColumn);
