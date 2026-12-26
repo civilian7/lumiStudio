@@ -12,6 +12,7 @@ uses
   System.Generics.Collections,
   Data.Sheet.Types,
   Data.Sheet.Formulas,
+  Data.Sheet.Tables,
   Data.Sheet.Calc;
 {$ENDREGION}
 
@@ -22,6 +23,11 @@ resourcestring
   SSheetNameTaken = '같은 이름의 시트가 있습니다: %s';
   SSheetLast = '시트가 하나는 있어야 합니다.';
   SSheetFull = '시트의 끝에 있는 셀이 밀려나 넣을 수 없습니다.';
+  SSheetTableName = '표';
+  SSheetTableColumn = '열';
+  SSheetTableBadName = '표 이름으로 쓸 수 없습니다: %s';
+  SSheetTableHeader = '표의 머리글 행만 지울 수 없습니다.';
+  SSheetTableMeets = '표가 다른 표나 병합된 셀과 겹칩니다.';
   SSheetMergeCut = '병합된 셀의 일부만 옮길 수 없습니다.';
 
 type
@@ -89,6 +95,7 @@ type
     FrozenRows: Integer;
     FrozenCols: Integer;
     HidesGrid: Boolean;
+    Tables: TArray<TSheetTable>;
     function Copied: TSheetLayout;
   end;
 
@@ -237,7 +244,7 @@ type
     After: TCellState;
   end;
 
-  TChangeKind = (ckCell, ckLayout, ckShift);
+  TChangeKind = (ckCell, ckLayout, ckShift, ckNames);
 
   TSheetChange = class
   public
@@ -305,6 +312,8 @@ type
       function FindSheet(const AName: string): TSheetCells; override;
       function SheetNameOf(ACells: TSheetCells): string; override;
       function FindName(const AName: string; ACells: TSheetCells): TFormulaTree; override;
+      function FindTable(const AReference: TTableReference; ACells: TSheetCells; ARow: Integer; out AFound: TSheetCells;
+        out AArea: TSheetArea): string; override;
       function CurrentTime: TDateTime; override;
     end;
   strict private
@@ -315,6 +324,10 @@ type
     FNameTrees: TObjectDictionary<string, TFormulaTree>;
     { by the sheet that asks and the name; nil for one that is not there }
     FKnownNames: TDictionary<string, TFormulaTree>;
+    { by its name in capitals, the sheet and which of its tables }
+    FKnownTables: TDictionary<string, TPair<TSheet, Integer>>;
+    FGrowsTables: Boolean;
+    FFileStyles: string;
     FHost: THost;
     FCalculator: TFormulaCalculator;
     FFormulas: TList<TSheetFormula>;
@@ -378,6 +391,21 @@ type
     procedure MapFormulas(const AMap: TFunc<TSheetFormula, string>);
     function UsualFormat(AFormula: TSheetFormula): string;
     procedure NamesChanged;
+    procedure TablesChanged(const ABefore, AAfter: TSheetLayout);
+    function PlaceOfTable(const AReference: TTableReference; ASheet: TSheet; ARow: Integer; out APlace: TSheetPlace): string;
+    { with the names of the tables as they are; False when it speaks of one that is not there }
+    function OwnTables(var AText: string; ASheet: TSheet; ARow, ACol: Integer): Boolean;
+    { the formulas, the names and the columns that speak of the table AName }
+    procedure ChangeTableFormulas(const AName: string; const AMap: TTableMap);
+    { the formulas of the columns of all tables: AMap gets the text and the name of the sheet }
+    procedure ChangeColumnFormulas(const AMap: TFunc<string, string, string>; AIsStep: Boolean);
+    { the tables that lie in AArea go; IsLost: what speaks of them has lost them }
+    function TakeTables(ASheet: TSheet; const AArea: TSheetArea; AIsLost: Boolean): TArray<TSheetTable>;
+    procedure FollowHeaders;
+    procedure GrowTable(ASheet: TSheet; ARow, ACol: Integer);
+    { nil: the whole table is gone }
+    procedure LoseColumns(const ATable: string; const AColumns: TArray<string>);
+    function FreeTableName(const AName: string): string;
   private
     { a value was asked for that is not ready; False when no formula did }
     function Miss(AFormula: TSheetFormula): Boolean;
@@ -419,6 +447,16 @@ type
     procedure DeleteName(const AName: string);
     property Names: TArray<TSheetName> read FNames;
     function FindNameTree(const AName: string; ASheet: TSheet): TFormulaTree;
+
+    { ---- tables; their columns have the names that stand in their header cells ---- }
+    { nil in ASheet when there is none }
+    function FindTable(const AName: string; out ASheet: TSheet; out ATable: TSheetTable): Boolean;
+    { '' gives it the next free name }
+    procedure AddTable(ASheet: TSheet; const AArea: TSheetArea; const AName: string = ''; AHasTotals: Boolean = False);
+    { what is typed right below or beside a table becomes a part of it }
+    property GrowsTables: Boolean read FGrowsTables write FGrowsTables;
+    { what the style part of the file had for its tables, as it stands there }
+    property FileStyles: string read FFileStyles write FFileStyles;
 
     { ---- changes; all of them between BeginChange and EndChange are one step ---- }
     procedure BeginChange;
@@ -531,6 +569,9 @@ begin
   Result.Rows := Copy(Rows);
   Result.Columns := Copy(Columns);
   Result.Merges := Copy(Merges);
+  Result.Tables := Copy(Tables);
+  for var I := 0 to High(Tables) do
+    Result.Tables[I] := Tables[I].Copied;
 end;
 
 constructor TChangeStep.Create;
@@ -990,6 +1031,15 @@ begin
   Result := Book.FindNameTree(AName, ACells as TSheet);
 end;
 
+function TSheetBook.THost.FindTable(const AReference: TTableReference; ACells: TSheetCells; ARow: Integer; out AFound: TSheetCells;
+  out AArea: TSheetArea): string;
+begin
+  var Place: TSheetPlace;
+  Result := Book.PlaceOfTable(AReference, ACells as TSheet, ARow, Place);
+  AFound := Place.Sheet;
+  AArea := Place.Area;
+end;
+
 function TSheetBook.THost.CurrentTime: TDateTime;
 begin
   Result := Book.FTime;
@@ -1013,6 +1063,8 @@ begin
   FNearby := TList<TSheetFormula>.Create;
   FCircles := TList<TSheetFormula>.Create;
   FKnownNames := TDictionary<string, TFormulaTree>.Create;
+  FKnownTables := TDictionary<string, TPair<TSheet, Integer>>.Create;
+  FGrowsTables := True;
   FRound := 1;
   FUndo := TObjectList<TChangeStep>.Create(True);
   FRedo := TObjectList<TChangeStep>.Create(True);
@@ -1024,6 +1076,7 @@ begin
   Clear;
   FRedo.Free;
   FUndo.Free;
+  FKnownTables.Free;
   FKnownNames.Free;
   FCircles.Free;
   FNearby.Free;
@@ -1050,6 +1103,8 @@ begin
   FSheets.Clear;
   FNames := nil;
   FKnownNames.Clear;
+  FKnownTables.Clear;
+  FFileStyles := '';
   FNameTrees.Clear;
   FIsIterating := False;
   FMaxIterations := 100;
@@ -1149,6 +1204,12 @@ begin
       if FFormulas[I].Sheet = ASheet then
         Bury(FFormulas[I]);
     var Name := ASheet.Name;
+    for var Table in ASheet.FLayout.Tables do
+      ChangeTableFormulas(Table.Name,
+        procedure(var AReference: TTableReference)
+        begin
+          AReference.IsLost := True;
+        end);
     var Kept: TArray<TSheetName> := nil;
     for var Item in FNames do
       if Item.Sheet <> ASheet then
@@ -1166,7 +1227,23 @@ begin
         Kept := Kept + [Changed];
       end;
     FNames := Kept;
+    FKnownTables.Clear;
     FSheets.Remove(ASheet);
+    ChangeColumnFormulas(
+      function(AText, AOwn: string): string
+      begin
+        Result := MapReferences(AText,
+          procedure(var AReference: TSheetReference)
+          begin
+            if (AReference.SheetName <> '') and SameSheet(AReference.SheetName, Name) then
+            begin
+              AReference.SheetName := '';
+              AReference.IsLost := True;
+            end;
+          end);
+      end, False);
+    { this cannot be taken back }
+    FStep.Changes.Clear;
     MapFormulas(
       function(AFormula: TSheetFormula): string
       begin
@@ -1204,6 +1281,11 @@ begin
       end);
     for var I := 0 to High(FNames) do
       FNames[I].Text := RenamedFormula(FNames[I].Text, Old, AName);
+    ChangeColumnFormulas(
+      function(AText, AOwn: string): string
+      begin
+        Result := RenamedFormula(AText, Old, AName);
+      end, False);
     NamesChanged;
     FIsModified := True;
   finally
@@ -1230,14 +1312,40 @@ begin
   Result.DefaultColWidth := ASheet.DefaultColWidth;
   BeginChange;
   try
+    { its tables are others, and its own formulas speak of them }
+    var Layout := ASheet.FLayout.Copied;
+    var Fresh := autofree TDictionary<string, string>.Create;
+    for var I := 0 to High(Layout.Tables) do
+    begin
+      var Name := FreeTableName(Layout.Tables[I].Name);
+      while Fresh.ContainsValue(Name) do
+        Name := FreeTableName(Name);
+      Fresh.Add(Layout.Tables[I].Name, Name);
+      Layout.Tables[I].Name := Name;
+      Layout.Tables[I].FileName := '';
+    end;
+    var Rename: TTableMap :=
+      procedure(var AReference: TTableReference)
+      begin
+        var Name: string;
+        if Fresh.TryGetValue(AReference.TableName, Name) then
+          AReference.TableName := Name;
+      end;
+    for var I := 0 to High(Layout.Tables) do
+      for var J := 0 to High(Layout.Tables[I].Columns) do
+        if Layout.Tables[I].Columns[J].Formula <> '' then
+          Layout.Tables[I].Columns[J].Formula := MapTables(Layout.Tables[I].Columns[J].Formula, Rename);
+    TablesChanged(Result.FLayout, Layout);
+    Result.FLayout := Layout;
     for var I := 0 to ASheet.UsedRows - 1 do
       for var J := 0 to ASheet.UsedCols - 1 do
       begin
         var State := CellState(ASheet, I, J);
+        if State.HasFormula and (Fresh.Count > 0) then
+          State.Formula := MapTables(State.Formula, Rename);
         if State.IsThere then
           Put(Result, I, J, State);
       end;
-    Result.FLayout := ASheet.FLayout.Copied;
   finally
     EndChange;
   end;
@@ -1349,6 +1457,396 @@ begin
   FKnownNames.Add(Asked, Result);
 end;
 
+{ ---- tables ---- }
+
+procedure TSheetBook.TablesChanged(const ABefore, AAfter: TSheetLayout);
+begin
+  var IsSame := Length(ABefore.Tables) = Length(AAfter.Tables);
+  if IsSame then
+    for var I := 0 to High(ABefore.Tables) do
+      IsSame := IsSame and ABefore.Tables[I].IsLike(AAfter.Tables[I]);
+  if IsSame then
+    Exit;
+  FKnownTables.Clear;
+  if (FLoading = 0) and (FFormulas.Count > 0) then
+    FNeedsRelink := True;
+end;
+
+function TSheetBook.FindTable(const AName: string; out ASheet: TSheet; out ATable: TSheetTable): Boolean;
+begin
+  if FKnownTables.Count = 0 then
+    for var Item in FSheets do
+      for var I := 0 to High(Item.FLayout.Tables) do
+        FKnownTables.AddOrSetValue(AnsiUpperCase(Item.FLayout.Tables[I].Name), TPair<TSheet, Integer>.Create(Item, I));
+  var Place: TPair<TSheet, Integer>;
+  Result := (FKnownTables.Count > 0) and FKnownTables.TryGetValue(AnsiUpperCase(AName), Place);
+  ASheet := nil;
+  if not Result then
+    Exit;
+  ASheet := Place.Key;
+  ATable := Place.Key.FLayout.Tables[Place.Value];
+end;
+
+function TSheetBook.PlaceOfTable(const AReference: TTableReference; ASheet: TSheet; ARow: Integer; out APlace: TSheetPlace): string;
+begin
+  APlace := Default(TSheetPlace);
+  var Table: TSheetTable;
+  if AReference.IsLost or not FindTable(AReference.TableName, APlace.Sheet, Table) then
+    Result := ErrorRef
+  else
+    Result := Table.Find(AReference, ARow, APlace.Area);
+end;
+
+function TSheetBook.OwnTables(var AText: string; ASheet: TSheet; ARow, ACol: Integer): Boolean;
+var
+  IsKnown: Boolean;
+begin
+  if (FKnownTables.Count = 0) and (Pos('[', AText) = 0) then
+    Exit(True);
+  IsKnown := True;
+  AText := MapTables(AText,
+    procedure(var AReference: TTableReference)
+    begin
+      var Home: TSheet;
+      var Table: TSheetTable;
+      if AReference.TableName = '' then
+        for var Item in ASheet.FLayout.Tables do
+          if Item.Area.Contains(ARow, ACol) then
+            AReference.TableName := Item.Name;
+      if not FindTable(AReference.TableName, Home, Table) then
+      begin
+        IsKnown := IsKnown and AReference.IsBare;
+        Exit;
+      end;
+      if AReference.IsBare and (FindNameTree(UpperCase(AReference.TableName), ASheet) <> nil) then
+        Exit;
+      AReference.TableName := Table.Name;
+      for var IsLast := False to True do
+      begin
+        var Column := if IsLast then AReference.Last else AReference.First;
+        if Column = '' then
+          Continue;
+        var At := Table.ColumnAt(Column);
+        if At < 0 then
+          IsKnown := False
+        else if IsLast then
+          AReference.Last := Table.Columns[At].Name
+        else
+          AReference.First := Table.Columns[At].Name;
+      end;
+    end);
+  Result := IsKnown;
+end;
+
+procedure TSheetBook.ChangeColumnFormulas(const AMap: TFunc<string, string, string>; AIsStep: Boolean);
+begin
+  for var Item in FSheets do
+  begin
+    var Layout := Item.FLayout;
+    var IsChanged := False;
+    for var I := 0 to High(Layout.Tables) do
+      for var J := 0 to High(Layout.Tables[I].Columns) do
+      begin
+        var Old := Layout.Tables[I].Columns[J].Formula;
+        var Text := if Old = '' then '' else AMap(Old, Item.Name);
+        if Text = Old then
+          Continue;
+        if not IsChanged then
+          Layout := Layout.Copied;
+        IsChanged := True;
+        Layout.Tables[I].Columns[J].Formula := Text;
+      end;
+    if IsChanged then
+      if AIsStep then
+        WriteLayout(Item, Layout)
+      else
+        Item.FLayout := Layout;
+  end;
+end;
+
+procedure TSheetBook.ChangeTableFormulas(const AName: string; const AMap: TTableMap);
+begin
+  var Changed: TFunc<string, string> :=
+    function(AText: string): string
+    begin
+      Result := AText;
+      if ContainsText(AText, AName) then
+        Result := MapTables(AText,
+          procedure(var AReference: TTableReference)
+          begin
+            if AnsiSameText(AReference.TableName, AName) then
+              AMap(AReference);
+          end);
+    end;
+  var Found: TArray<TSheetFormula> := nil;
+  for var Formula in FFormulas do
+    if Changed(Formula.Text) <> Formula.Text then
+      Found := Found + [Formula];
+  for var Formula in Found do
+  begin
+    var State := CellState(Formula.Sheet, Formula.Area.Top, Formula.Area.Left);
+    State.Formula := Changed(State.Formula);
+    Write(Formula.Sheet, Formula.Area.Top, Formula.Area.Left, State);
+  end;
+  ChangeColumnFormulas(
+    function(AText, AOwn: string): string
+    begin
+      Result := Changed(AText);
+    end, True);
+
+  var Names := Copy(FNames);
+  var IsOther := False;
+  for var I := 0 to High(Names) do
+  begin
+    Names[I].Text := Changed(Names[I].Text);
+    IsOther := IsOther or (Names[I].Text <> FNames[I].Text);
+  end;
+  if not IsOther then
+    Exit;
+  var Change := TSheetChange.Create;
+  Change.Kind := ckNames;
+  Change.NamesBefore := FNames;
+  Change.NamesAfter := Names;
+  FStep.Changes.Add(Change);
+  FNames := Copy(Names);
+  NamesChanged;
+end;
+
+function TSheetBook.TakeTables(ASheet: TSheet; const AArea: TSheetArea; AIsLost: Boolean): TArray<TSheetTable>;
+begin
+  Result := nil;
+  if ASheet.FLayout.Tables = nil then
+    Exit;
+  var Layout := ASheet.FLayout.Copied;
+  Layout.Tables := nil;
+  for var Table in ASheet.FLayout.Tables do
+    if AArea.Contains(Table.Area.Top, Table.Area.Left) and AArea.Contains(Table.Area.Bottom, Table.Area.Right) then
+      Result := Result + [Table.Copied]
+    else
+      Layout.Tables := Layout.Tables + [Table.Copied];
+  if Result = nil then
+    Exit;
+  WriteLayout(ASheet, Layout);
+  if AIsLost then
+    for var Table in Result do
+      ChangeTableFormulas(Table.Name,
+        procedure(var AReference: TTableReference)
+        begin
+          AReference.IsLost := True;
+        end);
+end;
+
+procedure TSheetBook.LoseColumns(const ATable: string; const AColumns: TArray<string>);
+begin
+  ChangeTableFormulas(ATable,
+    procedure(var AReference: TTableReference)
+    begin
+      AReference.IsLost := AReference.IsLost or (AColumns = nil);
+      for var Column in AColumns do
+        AReference.IsLost := AReference.IsLost or AnsiSameText(Column, AReference.First) or AnsiSameText(Column, AReference.Last);
+    end);
+end;
+
+{ the first free one: 표1, 표2; 매출2 when there is 매출 }
+function TSheetBook.FreeTableName(const AName: string): string;
+begin
+  var Home: TSheet;
+  var Table: TSheetTable;
+  var Stem := if AName = '' then SSheetTableName else AName;
+  if (AName <> '') and CharInSet(AName[Length(AName)], ['0'..'9']) then
+    Stem := Stem + '_';
+  var Number := if AName = '' then 1 else 2;
+  while FindTable(Stem + IntToStr(Number), Home, Table) or (FindNameTree(UpperCase(Stem + IntToStr(Number)), nil) <> nil) do
+    Inc(Number);
+  Result := Stem + IntToStr(Number);
+end;
+
+procedure TSheetBook.AddTable(ASheet: TSheet; const AArea: TSheetArea; const AName: string; AHasTotals: Boolean);
+begin
+  var Table := Default(TSheetTable);
+  Table.Area := AArea;
+  if Table.Area.IsCell or (Table.Area.RowCount < (if AHasTotals then 3 else 2)) then
+    Table.Area.Bottom := Table.Area.Top + (if AHasTotals then 2 else 1);
+  Table.Name := if AName = '' then FreeTableName('') else AName;
+  Table.HasHeader := True;
+  Table.HasTotals := AHasTotals;
+  Table.HasFilter := True;
+  Table.StyleXml := UsualTableStyle;
+  SetLength(Table.Columns, Table.Area.ColCount);
+  var Home: TSheet;
+  var Other: TSheetTable;
+  var Tokens := FormulaTokens(Table.Name);
+  if (Length(Tokens) <> 2) or (Tokens[0].Kind <> tkIdentifier) or FindTable(Table.Name, Home, Other) or
+    (FindNameTree(UpperCase(Table.Name), nil) <> nil) then
+    raise ESpreadsheet.CreateFmt(SSheetTableBadName, [Table.Name]);
+  for var Item in ASheet.FLayout.Tables do
+    if Item.Area.Meets(Table.Area) then
+      raise ESpreadsheet.Create(SSheetTableMeets);
+  for var Item in ASheet.FLayout.Merges do
+    if Item.Meets(Table.Area) then
+      raise ESpreadsheet.Create(SSheetTableMeets);
+  BeginChange;
+  try
+    var Layout := ASheet.FLayout.Copied;
+    Layout.Tables := Layout.Tables + [Table];
+    WriteLayout(ASheet, Layout);
+  finally
+    EndChange;
+  end;
+end;
+
+{ The columns take the names of their header cells, which are texts, each only once; what speaks of the columns follows.
+  Excel holds a file for broken in which they differ. }
+procedure TSheetBook.FollowHeaders;
+begin
+  for var Item in FSheets do
+    for var At := 0 to High(Item.FLayout.Tables) do
+    begin
+      var Table := Item.FLayout.Tables[At];
+      if not Table.HasHeader then
+        Continue;
+      var IsSame := True;
+      for var I := 0 to High(Table.Columns) do
+      begin
+        var Cell := Item.CellAt(Table.Area.Top, Table.Area.Left + I);
+        IsSame := IsSame and (Cell <> nil) and (Cell.Formula = nil) and (Cell.Value.Kind = svText) and
+          (Cell.Value.Text = Table.Columns[I].Name);
+      end;
+      if IsSame then
+        Continue;
+
+      { of two that are alike the first one keeps its name }
+      var Fresh: TArray<string>;
+      SetLength(Fresh, Length(Table.Columns));
+      var Taken := autofree TDictionary<string, Boolean>.Create;
+      var Wanted := autofree TDictionary<string, Boolean>.Create;
+      for var I := 0 to High(Fresh) do
+      begin
+        var Cell := Item.CellAt(Table.Area.Top, Table.Area.Left + I);
+        Fresh[I] := if (Cell <> nil) and (Cell.Value.Kind = svText) then Cell.Value.Text else Item.ShownText(Table.Area.Top, Table.Area.Left + I);
+        Wanted.AddOrSetValue(AnsiUpperCase(Fresh[I]), True);
+      end;
+      for var I := 0 to High(Fresh) do
+      begin
+        var Stem := if Fresh[I] = '' then SSheetTableColumn else Fresh[I];
+        var Number := if Fresh[I] = '' then 1 else 2;
+        while (Fresh[I] = '') or Taken.ContainsKey(AnsiUpperCase(Fresh[I])) do
+        begin
+          var Name := Stem + IntToStr(Number);
+          Inc(Number);
+          if not Wanted.ContainsKey(AnsiUpperCase(Name)) then
+            Fresh[I] := Name;
+        end;
+        Taken.AddOrSetValue(AnsiUpperCase(Fresh[I]), True);
+        Wanted.AddOrSetValue(AnsiUpperCase(Fresh[I]), True);
+        var Cell := Item.CellAt(Table.Area.Top, Table.Area.Left + I);
+        if (Cell <> nil) and (Cell.Formula = nil) and (Cell.Value.Kind = svText) and (Cell.Value.Text = Fresh[I]) then
+          Continue;
+        var State := Default(TCellState);
+        State.IsThere := True;
+        State.Style := Item.StyleIndexAt(Table.Area.Top, Table.Area.Left + I);
+        State.Value := TSheetValue.OfText(Fresh[I]);
+        Write(Item, Table.Area.Top, Table.Area.Left + I, State);
+      end;
+      IsSame := True;
+      for var I := 0 to High(Fresh) do
+        IsSame := IsSame and (Fresh[I] = Table.Columns[I].Name);
+      if IsSame then
+        Continue;
+
+      var Layout := Item.FLayout.Copied;
+      for var I := 0 to High(Fresh) do
+        Layout.Tables[At].Columns[I].Name := Fresh[I];
+      WriteLayout(Item, Layout);
+      ChangeTableFormulas(Table.Name,
+        procedure(var AReference: TTableReference)
+        begin
+          var First := if AReference.First = '' then -1 else Table.ColumnAt(AReference.First);
+          var Last := if AReference.Last = '' then -1 else Table.ColumnAt(AReference.Last);
+          if First >= 0 then
+            AReference.First := Fresh[First];
+          if Last >= 0 then
+            AReference.Last := Fresh[Last];
+        end);
+    end;
+end;
+
+procedure TSheetBook.GrowTable(ASheet: TSheet; ARow, ACol: Integer);
+begin
+  if not FGrowsTables then
+    Exit;
+  for var At := 0 to High(ASheet.FLayout.Tables) do
+  begin
+    var Table := ASheet.FLayout.Tables[At];
+    var Area := Table.Area;
+    var IsBelow := not Table.HasTotals and (ARow = Area.Bottom + 1) and (ACol >= Area.Left) and (ACol <= Area.Right);
+    if not IsBelow and not ((ACol = Area.Right + 1) and (ARow >= Area.Top) and (ARow <= Area.Bottom)) then
+      Continue;
+    var Added := if IsBelow then TSheetArea.Make(ARow, Area.Left, ARow, Area.Right) else TSheetArea.Make(Area.Top, ACol, Area.Bottom, ACol);
+    var IsFree := True;
+    for var I := Added.Top to Added.Bottom do
+      for var J := Added.Left to Added.Right do
+        IsFree := IsFree and ((I = ARow) and (J = ACol) or (ASheet.ValueAt(I, J)^.IsEmpty and not ASheet.HasFormula(I, J)));
+    for var Item in ASheet.FLayout.Merges do
+      IsFree := IsFree and not Item.Meets(Added);
+    for var Item in ASheet.FLayout.Tables do
+      IsFree := IsFree and not Item.Area.Meets(Added);
+    if not IsFree then
+      Exit;
+
+    var Layout := ASheet.FLayout.Copied;
+    Layout.Tables[At].SortXml := '';
+    if IsBelow then
+      Inc(Layout.Tables[At].Area.Bottom)
+    else
+    begin
+      Inc(Layout.Tables[At].Area.Right);
+      SetLength(Layout.Tables[At].Columns, Length(Table.Columns) + 1);
+    end;
+    WriteLayout(ASheet, Layout);
+    { what speaks of all its rows speaks of this one too }
+    if IsBelow then
+    begin
+      var Data := Table.DataArea;
+      var Changed: TArray<TCellRecord> := nil;
+      for var Formula in FFormulas do
+      begin
+        if Pos(':', Formula.Text) = 0 then
+          Continue;
+        var Text := AdjustedFormula(Formula.Text, Formula.Sheet.Name, ASheet.Name, True, SheetRowLimit, 1, [Data]);
+        if Text = Formula.Text then
+          Continue;
+        var Item := Default(TCellRecord);
+        Item.Sheet := Formula.Sheet;
+        Item.Row := Formula.Area.Top;
+        Item.Col := Formula.Area.Left;
+        Item.After := CellState(Formula.Sheet, Item.Row, Item.Col);
+        Item.After.Formula := Text;
+        Changed := Changed + [Item];
+      end;
+      for var Item in Changed do
+        Write(Item.Sheet, Item.Row, Item.Col, Item.After);
+    end;
+    { like the row above it }
+    if IsBelow then
+      for var I := 0 to High(Table.Columns) do
+      begin
+        var State := CellState(ASheet, ARow, Area.Left + I);
+        if State.Style = 0 then
+          State.Style := ASheet.StyleIndexAt(ARow - 1, Area.Left + I);
+        if (Table.Columns[I].Formula <> '') and (Area.Left + I <> ACol) then
+        begin
+          State.HasFormula := True;
+          State.Formula := CopiedFormula(Table.Columns[I].Formula, ARow - Table.DataArea.Top, 0);
+        end;
+        State.IsThere := State.HasFormula or not State.Value.IsEmpty or (State.Style <> 0);
+        if State.IsThere then
+          Write(ASheet, ARow, Area.Left + I, State);
+      end;
+    Exit;
+  end;
+end;
+
 { ---- what depends on what ---- }
 
 procedure TSheetBook.Bury(AFormula: TSheetFormula);
@@ -1380,9 +1878,18 @@ var
             if Place.Sheet <> nil then
               Found := Found + [Place];
           end;
-        nkName:
+        nkTable, nkName:
           begin
-            var Tree := FindNameTree(Node.Text, AFormula.Sheet);
+            var Tree := if Node.Kind = nkTable then nil else FindNameTree(Node.Text, AFormula.Sheet);
+            if Tree = nil then
+            begin
+              var Reference := Node.Table;
+              if Node.Kind = nkName then
+                Reference.TableName := Node.Text;
+              var Place: TSheetPlace;
+              if PlaceOfTable(Reference, AFormula.Sheet, AFormula.Area.Top, Place) = '' then
+                Found := Found + [Place];
+            end;
             var IsNew := Tree <> nil;
             for var Other in Seen do
               IsNew := IsNew and (Other <> Tree);
@@ -1836,6 +2343,7 @@ begin
     FStep.Area := TSheetArea.Cell(-1, -1);
   end;
   FStep.Changes.Add(Change);
+  TablesChanged(ASheet.FLayout, ALayout);
   ASheet.FLayout := ALayout;
 end;
 
@@ -1863,6 +2371,8 @@ begin
     Dec(FDepth);
     Exit;
   end;
+  if FStep.Changes.Count > 0 then
+    FollowHeaders;
   if FStep.Changes.Count > 0 then
   begin
     { the time and random numbers are new after each change }
@@ -1905,7 +2415,16 @@ begin
       ckCell:
         Put(Change.Sheet, Change.Cell.Row, Change.Cell.Col, if AIsBack then Change.Cell.Before else Change.Cell.After);
       ckLayout:
-        Change.Sheet.FLayout := (if AIsBack then Change.LayoutBefore else Change.LayoutAfter).Copied;
+        begin
+          var Layout := (if AIsBack then Change.LayoutBefore else Change.LayoutAfter).Copied;
+          TablesChanged(Change.Sheet.FLayout, Layout);
+          Change.Sheet.FLayout := Layout;
+        end;
+      ckNames:
+        begin
+          FNames := Copy(if AIsBack then Change.NamesBefore else Change.NamesAfter);
+          NamesChanged;
+        end;
       ckShift:
         begin
           if AIsBack then
@@ -2013,6 +2532,14 @@ function TSheetBook.UsualFormat(AFormula: TSheetFormula): string;
           if (AFormat = 'General') or (AFormat = '@') then
             AFormat := '';
         end;
+      nkTable:
+        begin
+          var Place: TSheetPlace;
+          if PlaceOfTable(ANode.Table, AFormula.Sheet, AFormula.Area.Top, Place) = '' then
+            AFormat := Place.Sheet.Style[Place.Area.Top, Place.Area.Left].NumberFormat;
+          if (AFormat = 'General') or (AFormat = '@') then
+            AFormat := '';
+        end;
       nkNegative:
         Result := Look(ANode.Items[0], AFormat);
       nkBinary:
@@ -2081,11 +2608,14 @@ begin
     end;
     var IsByItem := NeedsArray(Tree);
     Tree.Free;
+    Text := TidyFormula(Text);
+    if not OwnTables(Text, ASheet, ARow, ACol) then
+      Exit(False);
     CheckArrays(ASheet, TSheetArea.Cell(ARow, ACol));
     BeginChange;
     try
       State.HasFormula := True;
-      State.Formula := TidyFormula(Text);
+      State.Formula := Text;
       State.Value := TSheetValue.OfNumber(0);
       if IsByItem then
       begin
@@ -2131,6 +2661,8 @@ begin
   BeginChange;
   try
     Write(ASheet, ARow, ACol, State);
+    if not State.Value.IsEmpty then
+      GrowTable(ASheet, ARow, ACol);
   finally
     EndChange;
   end;
@@ -2143,6 +2675,9 @@ begin
   if Tree = nil then
     raise ESpreadsheet.Create(SSheetBadFormula);
   Tree.Free;
+  Text := TidyFormula(Text);
+  if not OwnTables(Text, ASheet, AArea.Top, AArea.Left) then
+    raise ESpreadsheet.Create(SSheetBadFormula);
   CheckArrays(ASheet, AArea);
   BeginChange;
   try
@@ -2151,7 +2686,7 @@ begin
     State.IsThere := True;
     State.Style := ASheet.StyleIndexAt(AArea.Top, AArea.Left);
     State.HasFormula := True;
-    State.Formula := TidyFormula(Text);
+    State.Formula := Text;
     State.ArrayRows := AArea.RowCount;
     State.ArrayCols := AArea.ColCount;
     Write(ASheet, AArea.Top, AArea.Left, State);
@@ -2166,7 +2701,19 @@ begin
   if Cell = nil then
     Exit('');
   if Cell.Formula <> nil then
-    Exit('=' + Cell.Formula.Text);
+  begin
+    Result := '=' + Cell.Formula.Text;
+    { a table is not named in itself }
+    for var Table in ASheet.FLayout.Tables do
+      if Table.Area.Contains(ARow, ACol) then
+        Exit('=' + MapTables(Cell.Formula.Text,
+          procedure(var AReference: TTableReference)
+          begin
+            if not AReference.IsBare and (AReference.TableName = Table.Name) and (AReference.AsText <> Table.Name) then
+              AReference.TableName := '';
+          end));
+    Exit;
+  end;
   var Format := StyleAt(Cell.Style).NumberFormat;
   case Cell.Value.Kind of
     svNumber:
@@ -2233,6 +2780,7 @@ procedure TSheetBook.ClearAll(ASheet: TSheet; const AArea: TSheetArea);
 begin
   BeginChange;
   try
+    TakeTables(ASheet, AArea, True);
     ClearContents(ASheet, AArea);
     Unmerge(ASheet, AArea);
     ChangeStyle(ASheet, AArea,
@@ -2584,6 +3132,9 @@ begin
   var Area := ASheet.WidenedArea(AArea);
   if Area.IsCell then
     Exit;
+  for var Table in ASheet.FLayout.Tables do
+    if Table.Area.Meets(Area) then
+      raise ESpreadsheet.Create(SSheetTableMeets);
   BeginChange;
   try
     Unmerge(ASheet, Area);
@@ -2689,6 +3240,30 @@ begin
         ((ACount < 0) and (First <= Last) and (Final >= AAt) and ((First < AAt) or (Final > Last))) then
         raise ESpreadsheet.Create(SSheetPartOfArray);
     end;
+  if AIsRows and (ACount < 0) then
+    for var Table in ASheet.FLayout.Tables do
+    begin
+      if (AAt <= Table.Area.Top) and (Last >= Table.Area.Bottom) then
+        Continue;
+      if Table.HasHeader and (AAt <= Table.Area.Top) and (Last >= Table.Area.Top) then
+        raise ESpreadsheet.Create(SSheetTableHeader);
+      { as Excel does: one row of data stays, the last }
+      var Data := Table.DataArea;
+      if (AAt > Data.Top) or (Last < Data.Bottom) then
+        Continue;
+      BeginChange;
+      try
+        if Last > Data.Bottom then
+          ShiftCells(ASheet, True, Data.Bottom + 1, Data.Bottom - Last);
+        if AAt < Data.Bottom then
+          ShiftCells(ASheet, True, AAt, AAt - Data.Bottom);
+        if Table.HasTotals then
+          ClearContents(ASheet, TSheetArea.Make(AAt, Data.Left, AAt, Data.Right));
+      finally
+        EndChange;
+      end;
+      Exit;
+    end;
 
   BeginChange;
   try
@@ -2719,9 +3294,15 @@ begin
       for var Item in Change.Lost do
         Put(ASheet, Item.Row, Item.Col, Default(TCellState));
     end;
+    { what speaks of all the data of a table speaks of its new rows too }
+    var Growing: TArray<TSheetArea> := nil;
+    if AIsRows and (ACount > 0) then
+      for var Table in ASheet.FLayout.Tables do
+        if Table.HasHeader and (AAt = Table.DataArea.Top) or (Table.HasTotals and (AAt = Table.Area.Bottom)) then
+          Growing := Growing + [Table.DataArea];
     for var Formula in FFormulas do
     begin
-      var Text := AdjustedFormula(Formula.Text, Formula.Sheet.Name, ASheet.Name, AIsRows, AAt, ACount);
+      var Text := AdjustedFormula(Formula.Text, Formula.Sheet.Name, ASheet.Name, AIsRows, AAt, ACount, Growing);
       if Text = Formula.Text then
         Continue;
       var Item := Default(TCellRecord);
@@ -2736,7 +3317,7 @@ begin
     for var Item in Change.Formulas do
       SetFormulaText(Item.Sheet, Item.Row, Item.Col, Item.After.Formula);
     for var I := 0 to High(FNames) do
-      FNames[I].Text := AdjustedFormula(FNames[I].Text, '', ASheet.Name, AIsRows, AAt, ACount);
+      FNames[I].Text := AdjustedFormula(FNames[I].Text, '', ASheet.Name, AIsRows, AAt, ACount, Growing);
     Change.NamesAfter := Copy(FNames);
     ASheet.Shift(AIsRows, AAt, ACount);
     ShiftLines(ASheet, AIsRows, AAt, ACount);
@@ -2781,7 +3362,43 @@ begin
         Merges := Merges + [Moved];
     end;
     Layout.Merges := Merges;
+    var Tables := Layout.Tables;
+    Layout.Tables := nil;
+    var LostTables: TArray<string> := nil;
+    var LostColumns: TArray<TArray<string>> := nil;
+    for var I := 0 to High(Tables) do
+    begin
+      var Lost: TArray<string>;
+      var OldTop := Tables[I].DataArea.Top;
+      var IsThere := Tables[I].Shift(AIsRows, AAt, ACount, Lost);
+      { the formula of a column is that of its first row: of the first that stays, and where that one is now }
+      if IsThere and AIsRows then
+      begin
+        var Kept := if (ACount < 0) and (AAt <= OldTop) and (OldTop < AAt - ACount) then AAt - ACount else OldTop;
+        var Now := Kept;
+        var Same := Kept;
+        AdjustSpan(Now, Same, AAt, ACount, SheetRowLimit);
+        for var J := 0 to High(Tables[I].Columns) do
+          if Tables[I].Columns[J].Formula <> '' then
+            Tables[I].Columns[J].Formula := CopiedFormula(AdjustedFormula(CopiedFormula(Tables[I].Columns[J].Formula, Kept - OldTop, 0),
+              ASheet.Name, ASheet.Name, True, AAt, ACount, Growing), Tables[I].DataArea.Top - Now, 0);
+      end;
+      if IsThere then
+        Layout.Tables := Layout.Tables + [Tables[I]];
+      if IsThere and (Lost = nil) then
+        Continue;
+      LostTables := LostTables + [Tables[I].Name];
+      LostColumns := LostColumns + [if IsThere then Lost else nil];
+    end;
     WriteLayout(ASheet, Layout);
+    ChangeColumnFormulas(
+      function(AText, AOwn: string): string
+      begin
+        Result := if AIsRows and SameSheet(AOwn, ASheet.Name) then AText
+          else AdjustedFormula(AText, AOwn, ASheet.Name, AIsRows, AAt, ACount, Growing);
+      end, True);
+    for var I := 0 to High(LostTables) do
+      LoseColumns(LostTables[I], LostColumns[I]);
 
     { and their cells like the cells before them }
     if (ACount > 0) and (AAt > 0) then
@@ -2798,6 +3415,24 @@ begin
             Write(ASheet, J, I, State)
           else
             Write(ASheet, I, J, State);
+      end;
+    { new rows of a table have the formulas of its columns }
+    if AIsRows and (ACount > 0) then
+      for var Table in ASheet.FLayout.Tables do
+      begin
+        var Data := Table.DataArea;
+        if (AAt < Data.Top) or (Last > Data.Bottom) then
+          Continue;
+        for var I := 0 to High(Table.Columns) do
+          if Table.Columns[I].Formula <> '' then
+            for var J := AAt to Last do
+            begin
+              var State := CellState(ASheet, J, Data.Left + I);
+              State.IsThere := True;
+              State.HasFormula := True;
+              State.Formula := CopiedFormula(Table.Columns[I].Formula, J - Data.Top, 0);
+              Write(ASheet, J, Data.Left + I, State);
+            end;
       end;
   finally
     EndChange;
@@ -2816,9 +3451,17 @@ begin
   CheckArrays(ASheet, AArea);
   if ASheet.WidenedArea(AArea).Address <> AArea.Address then
     raise ESpreadsheet.Create(SSheetMergeCut);
+  for var Table in ATarget.FLayout.Tables do
+    if Table.Area.Meets(Target) and not (Target.Contains(Table.Area.Top, Table.Area.Left) and
+      Target.Contains(Table.Area.Bottom, Table.Area.Right)) then
+      for var Moving in ASheet.FLayout.Tables do
+        if AArea.Contains(Moving.Area.Top, Moving.Area.Left) and AArea.Contains(Moving.Area.Bottom, Moving.Area.Right) and
+          (Moving.Name <> Table.Name) then
+          raise ESpreadsheet.Create(SSheetTableMeets);
   BeginChange;
   try
     var Clip := autofree CopyCells(ASheet, AArea);
+    var Tables := TakeTables(ASheet, AArea, False);
     ClearAll(ASheet, AArea);
     CheckArrays(ATarget, Target);
     ClearAll(ATarget, Target);
@@ -2873,6 +3516,23 @@ begin
         Layout.Merges := Layout.Merges + [TSheetArea.Make(Area.Top + Rows, Area.Left + Cols, Area.Bottom + Rows, Area.Right + Cols)];
       WriteLayout(ATarget, Layout);
     end;
+    if Tables <> nil then
+    begin
+      var Layout := ATarget.FLayout.Copied;
+      for var Table in Tables do
+      begin
+        var Moved := Table;
+        Moved.Area := TSheetArea.Make(Table.Area.Top + Rows, Table.Area.Left + Cols, Table.Area.Bottom + Rows, Table.Area.Right + Cols);
+        Moved.SortXml := '';
+        Layout.Tables := Layout.Tables + [Moved];
+      end;
+      WriteLayout(ATarget, Layout);
+    end;
+    ChangeColumnFormulas(
+      function(AText, AOwn: string): string
+      begin
+        Result := MovedFormula(AText, AOwn, ASheet.Name, AArea, ATarget.Name, Rows, Cols);
+      end, True);
   finally
     EndChange;
   end;
@@ -3409,12 +4069,22 @@ end;
 
 procedure TSheetBook.LoadCell(ASheet: TSheet; ARow, ACol: Integer; const AState: TCellState);
 begin
-  Put(ASheet, ARow, ACol, AState);
+  if not AState.HasFormula or (Pos('[', AState.Formula) = 0) then
+  begin
+    Put(ASheet, ARow, ACol, AState);
+    Exit;
+  end;
+  var State := AState;
+  { of a table that is not there: it keeps what the file says }
+  State.IsForeign := not OwnTables(State.Formula, ASheet, ARow, ACol);
+  Put(ASheet, ARow, ACol, State);
 end;
 
 procedure TSheetBook.LoadLayout(ASheet: TSheet; const ALayout: TSheetLayout);
 begin
+  TablesChanged(ASheet.FLayout, ALayout);
   ASheet.FLayout := ALayout.Copied;
+  FKnownTables.Clear;
 end;
 
 procedure TSheetBook.EndLoad(AIsAll: Boolean);
@@ -3422,13 +4092,21 @@ begin
   Dec(FLoading);
   if FLoading > 0 then
     Exit;
+  var Home: TSheet;
+  var Table: TSheetTable;
   { a function that is not known keeps what the file says }
   for var Formula in FFormulas do
     if Formula.Tree <> nil then
       for var Node in Formula.Tree.Nodes do
         if (Node.Kind = nkCall) and (FindSheetFunction(Node.Text) = nil) or
-          ((Node.Kind = nkName) and (FindNameTree(Node.Text, Formula.Sheet) = nil)) then
+          ((Node.Kind = nkName) and (FindNameTree(Node.Text, Formula.Sheet) = nil) and not FindTable(Node.Text, Home, Table)) then
           Formula.IsForeign := True;
+  { and says that there is something when the file has no value for it }
+  for var Formula in FFormulas do
+    if Formula.IsForeign and Formula.Sheet.ValueAt(Formula.Area.Top, Formula.Area.Left)^.IsEmpty then
+      for var I := Formula.Area.Top to Formula.Area.Bottom do
+        for var J := Formula.Area.Left to Formula.Area.Right do
+          Formula.Sheet.Need(I, J).Value := TSheetValue.OfError(if Pos('[', Formula.Text) > 0 then ErrorRef else ErrorName);
   if AIsAll then
     FNeedsRelink := True
   else

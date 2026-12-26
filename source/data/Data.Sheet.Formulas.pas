@@ -34,7 +34,28 @@ type
 
   TReferenceMap = reference to procedure(var AReference: TSheetReference);
 
-  TTokenKind = (tkNumber, tkText, tkReference, tkIdentifier, tkOperator, tkError, tkOpen, tkClose, tkComma, tkSemicolon,
+  TTablePart = (tpAll, tpHeaders, tpData, tpTotals, tpThisRow);
+  TTableParts = set of TTablePart;
+
+  { cells by the names of a table and its columns: 표1[금액], 표1[[#Headers],[금액]], 표1[@금액] }
+  TTableReference = record
+    { '' the table the formula stands in }
+    TableName: string;
+    { [] the data }
+    Parts: TTableParts;
+    { the columns; '' all of them, Last '' only the first }
+    First: string;
+    Last: string;
+    { a name alone, which may be of something else }
+    IsBare: Boolean;
+    IsLost: Boolean;
+    { a file has [#This Row] for @ }
+    function AsText(AIsFile: Boolean = False): string;
+  end;
+
+  TTableMap = reference to procedure(var AReference: TTableReference);
+
+  TTokenKind = (tkNumber, tkText, tkReference, tkTable, tkIdentifier, tkOperator, tkError, tkOpen, tkClose, tkComma, tkSemicolon,
     tkBraceOpen, tkBraceClose, tkBad, tkEnd);
 
   TFormulaToken = record
@@ -46,15 +67,17 @@ type
     Text: string;
     Number: Double;
     Reference: TSheetReference;
+    Table: TTableReference;
   end;
 
-  TNodeKind = (nkValue, nkReference, nkName, nkNegative, nkPercent, nkBinary, nkCall, nkArray, nkMissing);
+  TNodeKind = (nkValue, nkReference, nkTable, nkName, nkNegative, nkPercent, nkBinary, nkCall, nkArray, nkMissing);
 
   TFormulaNode = class
   public
     Kind: TNodeKind;
     Value: TSheetValue;
     Reference: TSheetReference;
+    Table: TTableReference;
     { of a name or a function, in capitals; of an operator its sign }
     Text: string;
     { the operands, the arguments, or the items of an array row by row }
@@ -93,12 +116,16 @@ type
 function FormulaTokens(const AText: string): TArray<TFormulaToken>;
 { the text with each reference as AMap leaves it }
 function MapReferences(const AText: string; const AMap: TReferenceMap): string;
+{ the same for the tables it speaks of }
+function MapTables(const AText: string; const AMap: TTableMap): string;
 { as a formula is written: functions and places in capitals }
 function TidyFormula(const AText: string): string;
 { copied that many cells further }
 function CopiedFormula(const AText: string; ARows, ACols: Integer): string;
-{ rows or columns came (ACount > 0) or went from AAt on in the sheet ASheet; AOwn is the sheet of the formula }
-function AdjustedFormula(const AText, AOwn, ASheet: string; AIsRows: Boolean; AAt, ACount: Integer): string;
+{ rows or columns came (ACount > 0) or went from AAt on in the sheet ASheet; AOwn is the sheet of the formula. A place
+  as high as one of AGrowing and within its columns grows with the rows that come at its edge: the data of a table }
+function AdjustedFormula(const AText, AOwn, ASheet: string; AIsRows: Boolean; AAt, ACount: Integer;
+  const AGrowing: TArray<TSheetArea> = nil): string;
 { the same for a stretch of rows or columns; False when it is gone }
 function AdjustSpan(var AFirst, ALast: Integer; AAt, ACount, ALimit: Integer): Boolean;
 { the cells of AArea in ASource were moved }
@@ -203,6 +230,50 @@ begin
   end;
   if (Area.Top < 0) or (Area.Left < 0) or (Area.Bottom >= SheetRowLimit) or (Area.Right >= SheetColLimit) then
     IsLost := True;
+end;
+
+{ a name within brackets }
+function EscapedColumn(const AName: string): string;
+begin
+  Result := '';
+  for var Letter in AName do
+    Result := Result + (if CharInSet(Letter, ['[', ']', '#', '''', '@']) then '''' else '') + Letter;
+end;
+
+function TTableReference.AsText(AIsFile: Boolean): string;
+const
+  Words: array[TTablePart] of string = ('#All', '#Headers', '#Data', '#Totals', '#This Row');
+begin
+  if IsLost then
+    Exit(ErrorRef);
+  if IsBare then
+    Exit(TableName);
+  var Columns := '';
+  if First <> '' then
+    Columns := '[' + EscapedColumn(First) + ']' + (if Last <> '' then ':[' + EscapedColumn(Last) + ']' else '');
+  if (tpThisRow in Parts) and not AIsFile then
+  begin
+    var IsPlain := Last = '';
+    for var Letter in First do
+      IsPlain := IsPlain and (CharInSet(Letter, ['A'..'Z', 'a'..'z', '0'..'9', '_', '.']) or (Letter >= #$80));
+    Exit(TableName + '[@' + (if IsPlain then First else Columns) + ']');
+  end;
+  var Items := '';
+  var Count := 0;
+  for var Part := Low(TTablePart) to High(TTablePart) do
+    if Part in Parts then
+    begin
+      Items := Items + (if Items = '' then '' else ',') + '[' + Words[Part] + ']';
+      Inc(Count);
+    end;
+  if Columns <> '' then
+    Inc(Count, if Last = '' then 1 else 2);
+  var IsPadded := (Count = 1) and (Items = '') and (Trim(First) <> First);
+  Items := Items + (if (Items <> '') and (Columns <> '') then ',' else '') + Columns;
+  if Count = 0 then
+    Result := TableName + (if (TableName = '') or AIsFile then '[]' else '')
+  else
+    Result := TableName + (if (Count = 1) and not IsPadded then Items else '[' + Items + ']');
 end;
 
 { ---- tokens ---- }
@@ -360,6 +431,108 @@ begin
   Result := True;
 end;
 
+{ the brackets of a table from AAt on, which goes behind them; False when they are something else }
+function ReadTable(const AText: string; var AAt: Integer; out AReference: TTableReference): Boolean;
+
+  { up to the bracket that closes, which it leaves; a name that begins with # stands for a part }
+  function ReadWords(out AWords: string; out AIsPart: Boolean): Boolean;
+  begin
+    AWords := '';
+    AIsPart := (AAt <= Length(AText)) and (AText[AAt] = '#');
+    while (AAt <= Length(AText)) and (AText[AAt] <> ']') do
+    begin
+      if AText[AAt] = '[' then
+        Exit(False);
+      if (AText[AAt] = '''') and (AAt < Length(AText)) then
+        Inc(AAt);
+      AWords := AWords + AText[AAt];
+      Inc(AAt);
+    end;
+    Result := AAt <= Length(AText);
+  end;
+
+  function Take(const AWords: string; AIsPart: Boolean): Boolean;
+  begin
+    Result := True;
+    if not AIsPart then
+    begin
+      Result := (AReference.First = '') and (AWords <> '');
+      AReference.First := AWords;
+    end
+    else if SameText(AWords, '#All') then
+      Include(AReference.Parts, tpAll)
+    else if SameText(AWords, '#Headers') then
+      Include(AReference.Parts, tpHeaders)
+    else if SameText(AWords, '#Data') then
+      Include(AReference.Parts, tpData)
+    else if SameText(AWords, '#Totals') then
+      Include(AReference.Parts, tpTotals)
+    else if SameText(AWords, '#This Row') then
+      Include(AReference.Parts, tpThisRow)
+    else
+      Result := False;
+  end;
+
+  function Follows(ALetter: Char): Boolean;
+  begin
+    while (AAt <= Length(AText)) and (AText[AAt] <= ' ') do
+      Inc(AAt);
+    Result := (AAt <= Length(AText)) and (AText[AAt] = ALetter);
+    if Result then
+      Inc(AAt);
+  end;
+
+  { [name] or [name]:[name] }
+  function ReadItem: Boolean;
+  begin
+    var Words: string;
+    var IsPart: Boolean;
+    if not ReadWords(Words, IsPart) or not Take(Words, IsPart) then
+      Exit(False);
+    Inc(AAt);
+    Result := True;
+    if not IsPart and Follows(':') then
+      Result := Follows('[') and ReadWords(AReference.Last, IsPart) and not IsPart and (AReference.Last <> '') and Follows(']');
+  end;
+
+begin
+  Result := False;
+  AReference := Default(TTableReference);
+  Inc(AAt);
+  if Follows(']') then
+    Exit(True);
+  var IsRow := Follows('@');
+  if IsRow then
+  begin
+    AReference.Parts := [tpThisRow];
+    if Follows(']') then
+      Exit(True);
+  end;
+  if Follows('[') then
+  begin
+    if not ReadItem then
+      Exit;
+    while not IsRow and Follows(',') do
+      if not Follows('[') or not ReadItem then
+        Exit;
+    Exit(Follows(']'));
+  end;
+  var Words: string;
+  var IsPart: Boolean;
+  if not ReadWords(Words, IsPart) or (IsRow and IsPart) or not Take(Words, IsPart) then
+    Exit;
+  Inc(AAt);
+  Result := True;
+end;
+
+{ behind a place in another file: [1]Sheet!A1. AAt is behind its bracket or its quotation mark }
+function BehindOutside(const AText: string; AAt: Integer): Integer;
+begin
+  Result := AAt;
+  while (Result <= Length(AText)) and (IsNameLetter(AText[Result]) or CharInSet(AText[Result], ['!', '$', ':', '#'])) do
+    Inc(Result);
+end;
+
 function FormulaTokens(const AText: string): TArray<TFormulaToken>;
 var
   Tokens: TArray<TFormulaToken>;
@@ -423,7 +596,41 @@ begin
     begin
       while (At <= Length(AText)) and IsNameLetter(AText[At]) do
         Inc(At);
-      Add(tkIdentifier, Start, At, UpperCase(Copy(AText, Start, At - Start)));
+      var Name := Copy(AText, Start, At - Start);
+      if (At > Length(AText)) or (AText[At] <> '[') then
+      begin
+        Add(tkIdentifier, Start, At, UpperCase(Name));
+        Continue;
+      end;
+      var Table: TTableReference;
+      var IsTable := ReadTable(AText, At, Table);
+      Add(if IsTable then tkTable else tkBad, Start, At, '');
+      Table.TableName := Name;
+      Tokens[Count - 1].Table := Table;
+      Continue;
+    end;
+    if Letter = '[' then
+    begin
+      var Table: TTableReference;
+      var IsTable := ReadTable(AText, At, Table);
+      var Behind := BehindOutside(AText, At);
+      if IsTable and (Behind > At) and (AText[At] <> ':') then
+      begin
+        IsTable := False;
+        At := Behind;
+      end;
+      Add(if IsTable then tkTable else tkBad, Start, At, '');
+      Tokens[Count - 1].Table := Table;
+      Continue;
+    end;
+    if Letter = '''' then
+    begin
+      { a sheet of another file: '[1]Sheet 2'!A1 }
+      Inc(At);
+      while (At <= Length(AText)) and ((AText[At] <> '''') or ((At < Length(AText)) and (AText[At + 1] = ''''))) do
+        Inc(At, if AText[At] = '''' then 2 else 1);
+      At := BehindOutside(AText, Min(At + 1, Length(AText) + 1));
+      Add(tkBad, Start, At, '');
       Continue;
     end;
     Inc(At);
@@ -498,6 +705,33 @@ begin
   Result := Result + Copy(AText, Done, MaxInt);
 end;
 
+function MapTables(const AText: string; const AMap: TTableMap): string;
+begin
+  Result := '';
+  var Done := 1;
+  var Tokens := FormulaTokens(AText);
+  for var I := 0 to High(Tokens) - 1 do
+  begin
+    var Reference := Tokens[I].Table;
+    var Old := Copy(AText, Tokens[I].Start, Tokens[I].Size);
+    if (Tokens[I].Kind = tkIdentifier) and (Tokens[I + 1].Kind <> tkOpen) then
+    begin
+      Reference := Default(TTableReference);
+      Reference.TableName := Old;
+      Reference.IsBare := True;
+    end
+    else if Tokens[I].Kind <> tkTable then
+      Continue;
+    AMap(Reference);
+    var Fresh := Reference.AsText;
+    if Fresh = Old then
+      Continue;
+    Result := Result + Copy(AText, Done, Tokens[I].Start - Done) + Fresh;
+    Done := Tokens[I].Start + Tokens[I].Size;
+  end;
+  Result := Result + Copy(AText, Done, MaxInt);
+end;
+
 function TidyFormula(const AText: string): string;
 begin
   Result := '';
@@ -557,13 +791,22 @@ begin
   Result := True;
 end;
 
-function AdjustedFormula(const AText, AOwn, ASheet: string; AIsRows: Boolean; AAt, ACount: Integer): string;
+function AdjustedFormula(const AText, AOwn, ASheet: string; AIsRows: Boolean; AAt, ACount: Integer;
+  const AGrowing: TArray<TSheetArea>): string;
 begin
   Result := MapReferences(AText,
     procedure(var AReference: TSheetReference)
     begin
       if AReference.IsLost or not SameSheet(if AReference.SheetName = '' then AOwn else AReference.SheetName, ASheet) then
         Exit;
+      if AIsRows and AReference.IsRange then
+        for var Place in AGrowing do
+          if (AReference.Area.Top = Place.Top) and (AReference.Area.Bottom = Place.Bottom) and
+            (AReference.Area.Left >= Place.Left) and (AReference.Area.Right <= Place.Right) then
+          begin
+            Inc(AReference.Area.Bottom, ACount);
+            Exit;
+          end;
       if AIsRows then
       begin
         if not AReference.WholeColumns then
@@ -840,6 +1083,12 @@ begin
         Inc(FNext);
         Result := Add(nkReference);
         Result.Reference := Token.Reference;
+      end;
+    tkTable:
+      begin
+        Inc(FNext);
+        Result := Add(nkTable);
+        Result.Table := Token.Table;
       end;
     tkOpen:
       begin

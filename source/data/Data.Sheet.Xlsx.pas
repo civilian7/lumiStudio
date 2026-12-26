@@ -31,6 +31,7 @@ uses
   Data.Sheet.Types,
   Data.Sheet.Formats,
   Data.Sheet.Formulas,
+  Data.Sheet.Tables,
   Data.Sheet.Calc,
   Data.Sheet.Functions;
 {$ENDREGION}
@@ -64,6 +65,9 @@ type
     FDigitWidth: Integer;
     FNeedsAll: Boolean;
     procedure KeepTheme(const APart: string; const AData: TBytes);
+    { the element the reader stands at, with all that is in it; '' when it speaks of names given outside of it }
+    function WholeXml(AXml: TXmlReader): string;
+    procedure ReadTables(ASheet: TSheet; const APart: string);
     procedure ReadThemeFont(var AStyle: TSheetStyle);
     function ReadColor(AXml: TXmlReader; AUsual: Integer): Integer;
     procedure ReadTheme;
@@ -90,6 +94,7 @@ type
     function StylesXml: string;
     function SheetXml(ASheet: TSheet; AAt: Integer): string;
     function FileFormula(const AText: string): string;
+    function TableXml(ASheet: TSheet; const ATable: TSheetTable; ANumber: Integer): string;
     function SharedAt(const AText: string): Integer;
   public
     constructor Create(ABook: TSheetBook);
@@ -299,6 +304,7 @@ begin
   var HasPattern := False;
   var Side := sdLeft;
   FStyles := nil;
+  var Looks := '';
   while Xml.Next <> xtEof do
   begin
     if Xml.Token = xtEnd then
@@ -329,7 +335,13 @@ begin
     else if Xml.NameIs('cellXfs') then
       Part := ptCells
     else if Xml.NameIs('dxfs') then
-      Xml.Skip
+    begin
+      Looks := WholeXml(Xml);
+      if Looks = '' then
+        Lose('dxfs');
+    end
+    else if (Looks <> '') and (Xml.NameIs('tableStyles') or Xml.NameIs('colors')) then
+      Looks := Looks + WholeXml(Xml)
     else if Xml.NameIs('numFmt') then
       FFormats.AddOrSetValue(StrToIntDef(Xml.Attr('numFmtId'), 0), Xml.Attr('formatCode'));
     case Part of
@@ -428,6 +440,7 @@ begin
   end;
   if FStyles = nil then
     FStyles := [0];
+  FBook.FileStyles := Looks;
 end;
 
 { as a formula is shown: without _xlfn. before the functions that are known here }
@@ -448,6 +461,142 @@ begin
       Done := Token.Start + Token.Size;
     end;
   Result := Result + Copy(AText, Done, MaxInt);
+end;
+
+function TXlsxReader.WholeXml(AXml: TXmlReader): string;
+begin
+  var Start := AXml.TokenStart;
+  if not AXml.SelfClosing then
+    AXml.Skip;
+  Result := TEncoding.UTF8.GetString(AXml.Data, Start, AXml.TokenEnd - Start);
+  if Pos(':', Result) = 0 then
+    Exit;
+  var Inner := autofree TXmlReader.Create(TEncoding.UTF8.GetBytes(Result));
+  while Inner.Next <> xtEof do
+  begin
+    if Inner.Token <> xtStart then
+      Continue;
+    var Names := [Inner.Prefix];
+    var Quote := #0;
+    var Word := '';
+    { an attribute has its name before the = }
+    for var Letter in Inner.AttrSource do
+      if Quote <> #0 then
+      begin
+        if Letter = Quote then
+          Quote := #0;
+      end
+      else if CharInSet(Letter, ['"', '''']) then
+        Quote := Letter
+      else if Letter = '=' then
+      begin
+        Names := Names + [Word];
+        Word := '';
+      end
+      else if Letter > ' ' then
+        Word := Word + Letter;
+    for var Name in Names do
+    begin
+      var At := Pos(':', Name);
+      if (At > 0) and not Name.StartsWith('xml') and (Pos('xmlns:' + Copy(Name, 1, At - 1) + '=', Result) = 0) then
+        Exit('');
+    end;
+  end;
+end;
+
+{ the attributes of these names, as they stand there }
+function KeptAttributes(AXml: TXmlReader; const ANames: array of string): string;
+begin
+  Result := '';
+  for var Name in ANames do
+  begin
+    var Value: string;
+    if AXml.TryAttr(Name, Value) then
+      Result := Result + ' ' + Name + '="' + XmlEscape(Value, True) + '"';
+  end;
+end;
+
+procedure TXlsxReader.ReadTables(ASheet: TSheet; const APart: string);
+begin
+  var Layout := Default(TSheetLayout);
+  var Parts := autofree FFile.ReadRels(APart);
+  var Keys := Parts.Keys.ToArray;
+  TArray.Sort<string>(Keys);
+  for var Key in Keys do
+  begin
+    var Data: TBytes;
+    if not Parts[Key].Value.EndsWith('/table') or not FFile.TryReadPart(Parts[Key].Key, Data) then
+      Continue;
+    var Table := Default(TSheetTable);
+    var Xml := autofree TXmlReader.Create(Data);
+    while Xml.Next <> xtEof do
+    begin
+      if Xml.Token <> xtStart then
+        Continue;
+      if Xml.NameIs('table') then
+      begin
+        Table.Name := XmlDecodeOoxml(Xml.Attr('displayName'));
+        Table.FileName := XmlDecodeOoxml(Xml.Attr('name'));
+        if not TryArea(Xml.Attr('ref'), Table.Area) then
+          Break;
+        Table.HasHeader := Xml.Attr('headerRowCount') <> '0';
+        Table.HasTotals := StrToIntDef(Xml.Attr('totalsRowCount'), 0) > 0;
+        Table.Attributes := KeptAttributes(Xml, ['totalsRowShown', 'published', 'comment']);
+        if FBook.FileStyles <> '' then
+          Table.Attributes := Table.Attributes + KeptAttributes(Xml, ['headerRowDxfId', 'dataDxfId', 'totalsRowDxfId',
+            'headerRowBorderDxfId', 'tableBorderDxfId', 'totalsRowBorderDxfId']);
+        { it goes on without what it was filled from }
+        if (Xml.Attr('tableType') <> '') and (Xml.Attr('tableType') <> 'worksheet') then
+          Lose('queryTable');
+      end
+      else if Xml.NameIs('autoFilter') then
+      begin
+        Table.HasFilter := True;
+        if not Xml.SelfClosing then
+        begin
+          var Whole := WholeXml(Xml);
+          if Whole = '' then
+            Lose('autoFilter')
+          else
+            Table.FilterXml := Copy(Whole, Pos('>', Whole) + 1, Whole.LastIndexOf('<') - Pos('>', Whole));
+        end;
+      end
+      else if Xml.NameIs('sortState') then
+        Table.SortXml := WholeXml(Xml)
+      else if Xml.NameIs('tableStyleInfo') then
+        Table.StyleXml := WholeXml(Xml)
+      else if Xml.NameIs('tableColumn') then
+      begin
+        var Column := Default(TSheetTableColumn);
+        Column.Name := XmlDecodeOoxml(Xml.Attr('name'));
+        if FBook.FileStyles <> '' then
+          Column.Attributes := KeptAttributes(Xml, ['headerRowDxfId', 'dataDxfId', 'totalsRowDxfId']);
+        Table.Columns := Table.Columns + [Column];
+      end
+      else if Xml.NameIs('calculatedColumnFormula') and (Table.Columns <> nil) then
+      begin
+        Table.Columns[High(Table.Columns)].IsArray := IsOn(Xml, 'array', False);
+        Table.Columns[High(Table.Columns)].Formula := KnownFormula(Xml.ElementText);
+      end;
+    end;
+    if (Table.Name = '') or (Length(Table.Columns) <> Table.Area.ColCount) then
+    begin
+      Lose('tableParts');
+      Continue;
+    end;
+    { its columns speak of it by name }
+    for var I := 0 to High(Table.Columns) do
+      if Pos('[', Table.Columns[I].Formula) > 0 then
+        Table.Columns[I].Formula := MapTables(Table.Columns[I].Formula,
+          procedure(var AReference: TTableReference)
+          begin
+            if AReference.TableName = '' then
+              AReference.TableName := Table.Name;
+          end);
+    Layout.Tables := Layout.Tables + [Table];
+  end;
+  if Layout.Tables <> nil then
+    FBook.LoadLayout(ASheet, Layout);
 end;
 
 function DayOfIso(const AText: string): Double;
@@ -471,6 +620,7 @@ begin
   var Xml := autofree TXmlReader.Create(Data);
   var Shared := autofree TDictionary<string, TSharedFormula>.Create;
   var Layout := Default(TSheetLayout);
+  Layout.Tables := ASheet.Layout.Tables;
   var Row := -1;
   var Col := -1;
   while Xml.Next <> xtEof do
@@ -666,7 +816,7 @@ begin
       ASheet.PageXml := ASheet.PageXml + Page + '/>';
     end
     else
-      for var Name in ['conditionalFormatting', 'dataValidations', 'hyperlinks', 'drawing', 'legacyDrawing', 'tableParts', 'autoFilter',
+      for var Name in ['conditionalFormatting', 'dataValidations', 'hyperlinks', 'drawing', 'legacyDrawing', 'autoFilter',
         'sheetProtection', 'oleObjects', 'controls'] do
         if Xml.NameIs(Name) then
         begin
@@ -727,6 +877,10 @@ begin
             FBook.SetName(Name, Text, if At >= 0 then Sheets[At] else nil, IsHidden);
         end;
   end;
+  { a formula may speak of the table of a later sheet }
+  for var I := 0 to High(Sheets) do
+    if Sheets[I] <> nil then
+      ReadTables(Sheets[I], FFile.Sheet(I).Part);
   for var I := 0 to High(Sheets) do
     if Sheets[I] <> nil then
       ReadSheet(Sheets[I], FFile.Sheet(I).Part);
@@ -868,7 +1022,7 @@ begin
   Result := Result + Group('fonts', Fonts) + Group('fills', Fills) + Group('borders', Borders) +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"><alignment vertical="center"/></xf></cellStyleXfs><cellXfs count="' +
     IntToStr(FBook.StyleCount) + '">' + Cells.ToString +
-    '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+    '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' + FBook.FileStyles + '</styleSheet>';
 end;
 
 function TXlsxWriter.FileFormula(const AText: string): string;
@@ -877,7 +1031,23 @@ begin
   var Done := 1;
   var Tokens := FormulaTokens(AText);
   for var I := 0 to High(Tokens) - 1 do
-    if (Tokens[I].Kind = tkIdentifier) and (Tokens[I + 1].Kind = tkOpen) then
+    if Tokens[I].Kind = tkTable then
+    begin
+      Result := Result + Copy(AText, Done, Tokens[I].Start - Done) + Tokens[I].Table.AsText(True);
+      Done := Tokens[I].Start + Tokens[I].Size;
+    end
+    else if (Tokens[I].Kind = tkIdentifier) and (Tokens[I + 1].Kind <> tkOpen) then
+    begin
+      { a file has brackets behind the name of a table }
+      var Home: TSheet;
+      var Table: TSheetTable;
+      if FBook.FindTable(Tokens[I].Text, Home, Table) and (FBook.FindNameTree(Tokens[I].Text, nil) = nil) then
+      begin
+        Result := Result + Copy(AText, Done, Tokens[I].Start - Done) + Table.Name + '[]';
+        Done := Tokens[I].Start + Tokens[I].Size;
+      end;
+    end
+    else if Tokens[I].Kind = tkIdentifier then
     begin
       var Info := FindSheetFunction(Tokens[I].Text);
       if (Info = nil) or not Info^.IsLater then
@@ -886,6 +1056,56 @@ begin
       Done := Tokens[I].Start;
     end;
   Result := XmlEscape(Result + Copy(AText, Done, MaxInt));
+end;
+
+function TXlsxWriter.TableXml(ASheet: TSheet; const ATable: TSheetTable; ANumber: Integer): string;
+const
+  Totals: array[0..7] of string = ('101 average', '102 countNums', '103 count', '104 max', '105 min', '107 stdDev', '109 sum', '110 var');
+begin
+  var Number := IntToStr(ANumber);
+  var Name := XmlEscape(ATable.Name, True);
+  Result := '<table xmlns="' + Main + '" id="' + Number + '" name="' + (if ATable.FileName = '' then Name else XmlEscape(ATable.FileName, True)) + '" displayName="' + Name + '" ref="' + ATable.Area.Address + '"' +
+    (if ATable.HasHeader then '' else ' headerRowCount="0"') + (if ATable.HasTotals then ' totalsRowCount="1"' else '') +
+    ATable.Attributes + '>';
+  if ATable.HasFilter and ATable.HasHeader then
+  begin
+    var Area := ATable.Area;
+    Area.Bottom := ATable.DataArea.Bottom;
+    Result := Result + '<autoFilter ref="' + Area.Address + '"' + (if ATable.FilterXml = '' then '/>' else '>' + ATable.FilterXml + '</autoFilter>');
+  end;
+  Result := Result + ATable.SortXml + '<tableColumns count="' + IntToStr(Length(ATable.Columns)) + '">';
+  for var I := 0 to High(ATable.Columns) do
+  begin
+    var Column := ATable.Columns[I];
+    var Inner := '';
+    if Column.Formula <> '' then
+      Inner := '<calculatedColumnFormula' + (if Column.IsArray then ' array="1"' else '') + '>' + FileFormula(Column.Formula) +
+        '</calculatedColumnFormula>';
+    Result := Result + '<tableColumn id="' + IntToStr(I + 1) + '" name="' + StringReplace(XmlEscape(Column.Name, True), #10, '_x000a_',
+      [rfReplaceAll]) + '"';
+    { the totals are what their cells are }
+    if ATable.HasTotals then
+    begin
+      var Cell := ASheet.CellAt(ATable.Area.Bottom, ATable.Area.Left + I);
+      if (Cell <> nil) and (Cell.Formula <> nil) then
+      begin
+        var Own := Default(TTableReference);
+        Own.TableName := ATable.Name;
+        Own.First := Column.Name;
+        var Sort := '';
+        for var Total in Totals do
+          if SameText(Cell.Formula.Text, 'SUBTOTAL(' + Copy(Total, 1, 3) + ',' + Own.AsText + ')') then
+            Sort := Copy(Total, 5, MaxInt);
+        if Sort = '' then
+          Inner := Inner + '<totalsRowFormula>' + FileFormula(Cell.Formula.Text) + '</totalsRowFormula>';
+        Result := Result + ' totalsRowFunction="' + (if Sort = '' then 'custom' else Sort) + '"';
+      end
+      else if (Cell <> nil) and (Cell.Value.Kind = svText) then
+        Result := Result + ' totalsRowLabel="' + XmlEscape(Cell.Value.Text, True) + '"';
+    end;
+    Result := Result + Column.Attributes + (if Inner = '' then '/>' else '>' + Inner + '</tableColumn>');
+  end;
+  Result := Result + '</tableColumns>' + ATable.StyleXml + '</table>';
 end;
 
 function TXlsxWriter.SheetXml(ASheet: TSheet; AAt: Integer): string;
@@ -1002,7 +1222,15 @@ begin
       Xml.Append('<mergeCell ref="' + Area.Address + '"/>');
     Xml.Append('</mergeCells>');
   end;
-  Xml.Append(ASheet.PageXml).Append('</worksheet>');
+  Xml.Append(ASheet.PageXml);
+  if Layout.Tables <> nil then
+  begin
+    Xml.Append('<tableParts count="' + IntToStr(Length(Layout.Tables)) + '">');
+    for var I := 1 to Length(Layout.Tables) do
+      Xml.Append('<tablePart r:id="rId' + IntToStr(I) + '"/>');
+    Xml.Append('</tableParts>');
+  end;
+  Xml.Append('</worksheet>');
   Result := Xml.ToString;
 end;
 
@@ -1030,9 +1258,24 @@ begin
         Kinds + 'sharedStrings+xml"/>';
       var Rels := '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">';
       var Sheets := '';
+      var TableCount := 0;
       for var I := 0 to FBook.SheetCount - 1 do
       begin
         var Number := IntToStr(I + 1);
+        var Tables := FBook.Sheet(I).Layout.Tables;
+        if Tables <> nil then
+        begin
+          var Parts := '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">';
+          for var J := 0 to High(Tables) do
+          begin
+            Inc(TableCount);
+            var Part := 'tables/table' + IntToStr(TableCount) + '.xml';
+            Types := Types + '<Override PartName="/xl/' + Part + '" ContentType="' + Kinds + 'table+xml"/>';
+            Parts := Parts + '<Relationship Id="rId' + IntToStr(J + 1) + '" Type="' + Relations + '/table" Target="../' + Part + '"/>';
+            Add('xl/' + Part, TableXml(FBook.Sheet(I), Tables[J], TableCount));
+          end;
+          Add('xl/worksheets/_rels/sheet' + Number + '.xml.rels', Parts + '</Relationships>');
+        end;
         Types := Types + '<Override PartName="/xl/worksheets/sheet' + Number + '.xml" ContentType="' + Kinds + 'worksheet+xml"/>';
         Rels := Rels + '<Relationship Id="rId' + Number + '" Type="' + Relations + '/worksheet" Target="worksheets/sheet' + Number + '.xml"/>';
         Sheets := Sheets + '<sheet name="' + XmlEscape(FBook.Sheet(I).Name, True) + '" sheetId="' + Number + '" r:id="rId' + Number + '"/>';

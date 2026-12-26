@@ -36,6 +36,12 @@ type
     function Line(const AText: string): string;
     procedure Fill(const ASource, ATarget: string; AIsOther: Boolean = False);
     function State: string;
+    { 매출: 품목, 단가 (원), a#b and 금액 in A1:D4, with a row of totals in 5 }
+    procedure MakeTable;
+    { 'name A1:D5 품목/단가', one after the other }
+    function Tables(ASheet: TSheet): string;
+    { what is written into a part of the file of the workbook, which is read back }
+    procedure ReadChanged(const APart, AOld, AFresh: string);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -72,6 +78,13 @@ type
     procedure NamedColumns;
     procedure FilesCalculated;
     procedure ThemeFontsKept;
+    procedure TableReferences;
+    procedure TablesThereAndBack;
+    procedure TablesWithRowsAndColumns;
+    procedure TableHeaders;
+    procedure TablesCopiedMovedGone;
+    procedure TablesGrow;
+    procedure UnknownIsNotEmpty;
   end;
 
 implementation
@@ -81,6 +94,7 @@ uses
   System.Zip,
   Winapi.Windows,
   Data.Sheet.Formulas,
+  Data.Sheet.Tables,
   Data.Sheet.Search,
   Data.Sheet.FormatKinds,
   Data.Sheet.Formats,
@@ -1153,6 +1167,266 @@ begin
   SaveAndLoad;
   Chk.AreEqual('Arial', FSheet.Style[0, 0].FontName);
   Chk.AreEqual('', FSheet.Style[0, 0].FontScheme);
+end;
+
+procedure TSheetTests.MakeTable;
+begin
+  PutAll('A1=품목;B1=단가 (원);C1=a#b;D1=금액;A2=가;B2=100;C2=1;A3=나;B3=200;C3=2;A4=다;B4=300;C4=3;A5=요약');
+  FBook.AddTable(FSheet, Area('A1:D5'), '매출', True);
+  for var I := 2 to 4 do
+    Put('D' + IntToStr(I), '=[@[단가 (원)]]*[@[a''#b]]');
+  Put('D5', '=SUBTOTAL(109,[금액])');
+end;
+
+function TSheetTests.Tables(ASheet: TSheet): string;
+begin
+  Result := '';
+  for var Table in ASheet.Layout.Tables do
+  begin
+    Result := Result + (if Result = '' then '' else ' ') + Table.Name + ' ' + Table.Area.Address + ' ';
+    for var I := 0 to High(Table.Columns) do
+      Result := Result + (if I = 0 then '' else '/') + Table.Columns[I].Name;
+  end;
+end;
+
+procedure TSheetTests.ReadChanged(const APart, AOld, AFresh: string);
+begin
+  var FileName := TPath.Combine(TPath.GetTempPath, 'SheetTest-' + TGUID.NewGuid.ToString + '.xlsx');
+  try
+    SaveXlsx(FBook, FileName);
+    var Source := autofree TZipFile.Create;
+    Source.Open(FileName, zmRead);
+    var Names := Source.FileNames;
+    var Datas: TArray<TBytes>;
+    SetLength(Datas, Length(Names));
+    for var I := 0 to High(Names) do
+      Source.Read(Names[I], Datas[I]);
+    Source.Close;
+    var Changed := autofree TZipFile.Create;
+    Changed.Open(FileName, zmWrite);
+    for var I := 0 to High(Names) do
+      if Names[I] = APart then
+      begin
+        var Text := TEncoding.UTF8.GetString(Datas[I]);
+        Chk.IsTrue(Pos(AOld, Text) > 0, AOld);
+        Changed.Add(TEncoding.UTF8.GetBytes(Text.Replace(AOld, AFresh)), Names[I]);
+      end
+      else
+        Changed.Add(Datas[I], Names[I]);
+    Changed.Close;
+    FBook.Free;
+    FBook := TSheetBook.Create;
+    LoadXlsx(FBook, FileName);
+    FSheet := FBook.Sheet(0);
+  finally
+    TFile.Delete(FileName);
+  end;
+end;
+
+procedure TSheetTests.TableReferences;
+begin
+  MakeTable;
+  Chk.AreEqual('100|400|900|1400', Shown('D2') + '|' + Shown('D3') + '|' + Shown('D4') + '|' + Shown('D5'));
+  { text and value; what is typed otherwise is written as Excel writes it }
+  for var Item in ['=SUM(매출[금액])~1400', '=SUM(매출)~2006', '=SUM(매출[[단가 (원)]:[금액]])~2006', '=매출[[#Totals],[금액]]~1400',
+    '=매출[[#Headers],[a''#b]]~a#b', '=ROWS(매출[#All])~5', '=ROWS(매출[#Data])~3', '=COUNTA(매출[[#Headers],[#Data],[품목]])~4',
+    '=매출[@금액]~400', '=SUM(매출[@])~602', '=SUM(매출[@[단가 (원)]:[a''#b]])~202', '=SUM(INDIRECT("매출[금액]"))~1400',
+    '=SUM(매출[@[단가 (원)]]:매출[@금액])~602', '=INDEX(매출[품목],2)~나'] do
+  begin
+    var Parts := Item.Split(['~']);
+    Put('F3', Parts[0]);
+    Chk.AreEqual(Parts[0], Formula('F3'));
+    Chk.AreEqual(Parts[1], Shown('F3'), Parts[0]);
+  end;
+  Put('F3', '=sum( 매출[[#this row],[a''#b]] , 매출[] )');
+  Chk.AreEqual('2008', Shown('F3'));
+  Chk.IsTrue(Pos('매출[@[a''#b]]', Formula('F3')) > 0, Formula('F3'));
+  { not in a row of the table; no row of totals; not there }
+  Put('F9', '=매출[@금액]');
+  Chk.AreEqual('#VALUE!', Shown('F9'));
+  Chk.IsFalse(FBook.TypeIn(FSheet, 9, 5, '=SUM(매출[없음])'));
+  Chk.IsFalse(FBook.TypeIn(FSheet, 9, 5, '=SUM(없음[금액])'));
+  Chk.IsFalse(FBook.TypeIn(FSheet, 9, 5, '=SUM([금액])'));
+  { what they read is worked out anew }
+  Put('F9', '=SUM(매출[금액])');
+  Put('B2', '1000');
+  Chk.AreEqual('2300', Shown('F9'));
+  Chk.AreEqual('=[@[단가 (원)]]*[@[a''#b]]', Formula('D3'));
+end;
+
+procedure TSheetTests.TablesThereAndBack;
+begin
+  MakeTable;
+  Put('F1', '=SUM(매출)');
+  Put('F3', '=매출[@금액]+매출[[#Totals],[금액]]');
+  var Second := FBook.AddSheet('둘째');
+  FBook.TypeIn(Second, 0, 0, 'x"<' + #10 + 'y');
+  FBook.TypeIn(Second, 1, 0, '5');
+  FBook.AddTable(Second, Area('A1:A2'));
+  var Before := State;
+  var First := Tables(FSheet);
+  var Other := Tables(Second);
+  for var Turn := 1 to 2 do
+  begin
+    SaveAndLoad;
+    Chk.AreEqual(Before, State);
+    Chk.AreEqual(First, Tables(FSheet));
+    Chk.AreEqual(Other, Tables(FBook.Sheet(1)));
+    Chk.AreEqual('1800', Shown('F3'));
+    Chk.IsTrue(FSheet.Layout.Tables[0].HasTotals and FSheet.Layout.Tables[0].HasFilter);
+    Chk.AreEqual(UsualTableStyle, FSheet.Layout.Tables[0].StyleXml);
+  end;
+  { what is not understood stays: a filter, the formula of a column, another style }
+  ReadChanged('xl/tables/table1.xml', '<autoFilter ref="A1:D4"/>',
+    '<autoFilter ref="A1:D4"><filterColumn colId="1"><top10 val="2"/></filterColumn></autoFilter>');
+  ReadChanged('xl/tables/table1.xml', 'name="금액" totalsRowFunction="sum"/>',
+    'name="금액" totalsRowFunction="sum"><calculatedColumnFormula>[단가 (원)]*2</calculatedColumnFormula></tableColumn>');
+  ReadChanged('xl/tables/table1.xml', 'TableStyleMedium2', 'TableStyleDark3');
+  SaveAndLoad;
+  var Table := FSheet.Layout.Tables[0];
+  Chk.AreEqual('<filterColumn colId="1"><top10 val="2"/></filterColumn>', Table.FilterXml);
+  Chk.AreEqual('매출[단가 (원)]*2', Table.Columns[3].Formula);
+  Chk.IsTrue(Pos('TableStyleDark3', Table.StyleXml) > 0);
+end;
+
+procedure TSheetTests.TablesWithRowsAndColumns;
+begin
+  MakeTable;
+  Put('F1', '=SUM(매출[금액])');
+  Put('G1', '=SUM(매출[a''#b])');
+  var Before := State;
+  var Whole := Tables(FSheet);
+  FBook.InsertRows(FSheet, 2, 2);
+  Chk.AreEqual('매출 A1:D7 품목/단가 (원)/a#b/금액', Tables(FSheet));
+  Put('B3', '10');
+  Put('D3', '7');
+  Chk.AreEqual('1407', Shown('F1'));
+  FBook.Undo;
+  FBook.Undo;
+  FBook.Undo;
+  Chk.AreEqual(Before, State);
+  Chk.AreEqual(Whole, Tables(FSheet));
+
+  FBook.DeleteRows(FSheet, 1, 3);
+  Chk.AreEqual('매출 A1:D3 품목/단가 (원)/a#b/금액', Tables(FSheet));
+  Chk.AreEqual('0', Shown('F1'));
+  FBook.Undo;
+  FBook.DeleteRows(FSheet, 4, 1);
+  Chk.IsFalse(FSheet.Layout.Tables[0].HasTotals);
+  Chk.AreEqual('1400', Shown('F1'));
+  FBook.Undo;
+  try
+    FBook.DeleteRows(FSheet, 0, 1);
+    Chk.IsTrue(False, 'a table without its header');
+  except
+    on Problem: ESpreadsheet do
+      Chk.AreEqual(Before, State);
+  end;
+
+  FBook.InsertCols(FSheet, 1, 1);
+  Chk.AreEqual('매출 A1:E5 품목/열1/단가 (원)/a#b/금액', Tables(FSheet));
+  Chk.AreEqual('열1', Shown('B1'));
+  FBook.Undo;
+  FBook.DeleteCols(FSheet, 2, 1);
+  Chk.AreEqual('매출 A1:C5 품목/단가 (원)/금액', Tables(FSheet));
+  Chk.AreEqual('=SUM(#REF!)', Formula('F1'));
+  Chk.AreEqual('=[@[단가 (원)]]*#REF!', Formula('C2'));
+  FBook.Undo;
+  Chk.AreEqual(Before, State);
+  Chk.AreEqual(Whole, Tables(FSheet));
+end;
+
+procedure TSheetTests.TableHeaders;
+begin
+  MakeTable;
+  Put('F1', '=SUM(매출[금액])');
+  FBook.SetName('모두', '매출[금액]');
+  Put('G1', '=SUM(모두)');
+  var Before := State;
+  Put('D1', '합계 [원]');
+  Chk.AreEqual('=SUM(매출[합계 ''[원'']])', Formula('F1'));
+  Chk.AreEqual('1400|1400', Shown('F1') + '|' + Shown('G1'));
+  FBook.Undo;
+  Chk.AreEqual(Before, State);
+  Chk.AreEqual('1400', Shown('G1'));
+  FBook.Redo;
+  Chk.AreEqual('1400', Shown('G1'));
+  { each only once, never empty, always a text }
+  Put('B1', '품목');
+  Chk.AreEqual('품목2', Shown('B1'));
+  Put('B1', '2026');
+  Chk.IsTrue(FSheet.Value[0, 1].Kind = svText);
+  FBook.ClearContents(FSheet, Area('B1'));
+  Chk.AreEqual('열1', Shown('B1'));
+  Chk.AreEqual('=[@열1]*[@[a''#b]]', Formula('D2'));
+end;
+
+procedure TSheetTests.TablesCopiedMovedGone;
+begin
+  MakeTable;
+  Put('F1', '=SUM(매출[금액])');
+  var Before := State;
+  FBook.MoveCells(FSheet, Area('A1:D5'), FSheet, 10, 2);
+  Chk.AreEqual('매출 C11:F15 품목/단가 (원)/a#b/금액', Tables(FSheet));
+  Chk.AreEqual('1400', Shown('F1'));
+  FBook.Undo;
+  Chk.AreEqual(Before, State);
+
+  var Copied := FBook.CopySheet(FSheet);
+  Chk.AreEqual('매출2 A1:D5 품목/단가 (원)/a#b/금액', Tables(Copied));
+  Chk.AreEqual('=SUM(매출2[금액])', FBook.EditText(Copied, 0, 5));
+  FBook.TypeIn(Copied, 1, 1, '0');
+  Chk.AreEqual('1300', Copied.ShownText(0, 5));
+  Chk.AreEqual('1400', Shown('F1'));
+  Put('G1', '=SUM(매출2[금액])');
+  FBook.DeleteSheet(Copied);
+  Chk.AreEqual('#REF!', Shown('G1'));
+
+  FBook.ClearAll(FSheet, Area('A1:D5'));
+  Chk.AreEqual('', Tables(FSheet));
+  Chk.AreEqual('#REF!', Shown('F1'));
+  FBook.Undo;
+  Chk.AreEqual('1400', Shown('F1'));
+end;
+
+procedure TSheetTests.TablesGrow;
+begin
+  PutAll('A1=이름;B1=값;A2=가;B2=1;A3=나;B3=2');
+  FBook.AddTable(FSheet, Area('A1:B3'));
+  Chk.AreEqual('표1 A1:B3 이름/값', Tables(FSheet));
+  Put('D1', '=SUM(표1[값])');
+  Put('E1', '=SUM(B2:B3)');
+  Put('B4', '4');
+  Chk.AreEqual('표1 A1:B4 이름/값', Tables(FSheet));
+  Chk.AreEqual('7|7', Shown('D1') + '|' + Shown('E1'));
+  FBook.Undo;
+  Chk.AreEqual('표1 A1:B3 이름/값', Tables(FSheet));
+  Chk.AreEqual('3|3', Shown('D1') + '|' + Shown('E1'));
+  Put('C1', '메모');
+  Chk.AreEqual('표1 A1:C3 이름/값/메모', Tables(FSheet));
+  FBook.Undo;
+  FBook.GrowsTables := False;
+  Put('B4', '4');
+  Chk.AreEqual('표1 A1:B3 이름/값', Tables(FSheet));
+end;
+
+procedure TSheetTests.UnknownIsNotEmpty;
+begin
+  PutAll('A1=2;B1==A1*3;C1==A1*4');
+  ReadChanged('xl/worksheets/sheet1.xml', '<f>A1*3</f>', '<f>없는함수(A1)</f>');
+  Chk.AreEqual('6', Shown('B1'), 'the value of the file');
+  Put('A1', '5');
+  Chk.AreEqual('6', Shown('B1'));
+  for var Item in ['없는함수(A1)~#NAME?', 'SUM(없는표[금액])~#REF!', '[1]Sheet1!A1~#REF!', '''[1]Sheet 1''!A1~#REF!'] do
+  begin
+    var Parts := Item.Split(['~']);
+    TearDown;
+    SetUp;
+    PutAll('A1=2;B1==A1*3');
+    ReadChanged('xl/worksheets/sheet1.xml', '<f>A1*3</f><v>6</v>', '<f>' + Parts[0] + '</f>');
+    Chk.AreEqual(Parts[1], Shown('B1'), Parts[0]);
+    Chk.AreEqual('=' + Parts[0], Formula('B1'));
+  end;
 end;
 
 initialization

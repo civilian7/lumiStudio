@@ -59,6 +59,9 @@ type
     function SheetNameOf(ACells: TSheetCells): string; virtual; abstract;
     { nil when there is no such name }
     function FindName(const AName: string; ACells: TSheetCells): TFormulaTree; virtual; abstract;
+    { the cells a table reference means in a formula of ACells in the row ARow; '' or the error }
+    function FindTable(const AReference: TTableReference; ACells: TSheetCells; ARow: Integer; out AFound: TSheetCells;
+      out AArea: TSheetArea): string; virtual; abstract;
     function CurrentTime: TDateTime; virtual;
   end;
 
@@ -125,6 +128,7 @@ type
     FNames: TList<TFormulaTree>;
     function Work(ANode: TFormulaNode; AByItem: Boolean): TOperand;
     function WorkReference(const AReference: TSheetReference): TOperand;
+    function WorkTable(const AReference: TTableReference): TOperand;
     function WorkRange(ANode: TFormulaNode): TOperand;
     function WorkCall(ANode: TFormulaNode; AByItem: Boolean): TOperand;
     function WorkLazy(ANode: TFormulaNode; AByItem: Boolean): TOperand;
@@ -520,6 +524,14 @@ begin
   Result := if Target = nil then TOperand.OfError(ErrorRef) else TOperand.OfArea(Target, AReference.Area);
 end;
 
+function TFormulaCalculator.WorkTable(const AReference: TTableReference): TOperand;
+begin
+  var Target: TSheetCells;
+  var Area: TSheetArea;
+  var Problem := FHost.FindTable(AReference, FCells, FRow, Target, Area);
+  Result := if Problem <> '' then TOperand.OfError(Problem) else TOperand.OfArea(Target, Area);
+end;
+
 { A1:INDEX(A:A,5) }
 function TFormulaCalculator.WorkRange(ANode: TFormulaNode): TOperand;
 begin
@@ -610,6 +622,8 @@ begin
       Result := TOperand.OfValue(ANode.Value);
     nkReference:
       Result := WorkReference(ANode.Reference);
+    nkTable:
+      Result := WorkTable(ANode.Table);
     nkArray:
       begin
         Result := TOperand.OfArray(Length(ANode.Items) div ANode.ColCount, ANode.ColCount);
@@ -619,7 +633,16 @@ begin
     nkName:
       begin
         var Tree := FHost.FindName(ANode.Text, FCells);
-        if (Tree = nil) or FNames.Contains(Tree) then
+        if Tree = nil then
+        begin
+          var Whole := Default(TTableReference);
+          Whole.TableName := ANode.Text;
+          Result := WorkTable(Whole);
+          if Result.Kind <> okArea then
+            Result := TOperand.OfError(ErrorName);
+          Exit;
+        end;
+        if FNames.Contains(Tree) then
           Exit(TOperand.OfError(ErrorName));
         FNames.Add(Tree);
         Result := Work(Tree.Root, AByItem);
@@ -668,7 +691,7 @@ function KindOf(AInfo: PSheetFunctionInfo; AIndex: Integer): Char;
 begin
   Result := AInfo^.Kinds[Min(AIndex + 1, Length(AInfo^.Kinds))];
   if Result = 'c' then
-    Result := if Odd(AIndex + 1 - Length(AInfo^.Kinds)) then 'v' else 'r';
+    Result := if Odd(AIndex + 1 - Length(AInfo^.Kinds)) then 'e' else 'r';
 end;
 
 function TFormulaCalculator.Apply(AInfo: PSheetFunctionInfo; const AArgs: TArray<TOperand>): TOperand;
@@ -856,7 +879,8 @@ function NeedsArray(ATree: TFormulaTree): Boolean;
   function IsManyIn(ANode: TFormulaNode): Boolean;
   begin
     Result := ((ANode.Kind = nkReference) and not ANode.Reference.IsLost and not ANode.Reference.Area.IsCell) or
-      (ANode.Kind = nkArray);
+      (ANode.Kind = nkArray) or ((ANode.Kind = nkTable) and not ((tpThisRow in ANode.Table.Parts) and (ANode.Table.First <> '') and
+      (ANode.Table.Last = '')));
   end;
 
   function HasItems(ANode: TFormulaNode): Boolean;

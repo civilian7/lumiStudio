@@ -1985,6 +1985,19 @@ begin
       Tokens[0].Reference := Tree.Root.Reference;
     end;
   end;
+  if (Length(Tokens) = 2) and (Tokens[0].Kind in [tkTable, tkIdentifier]) then
+  begin
+    if Tokens[0].Kind = tkIdentifier then
+      Tokens[0].Table.TableName := Text.Trim;
+    var Found: TSheetCells;
+    var Area: TSheetArea;
+    var Problem := C.Calculator.Host.FindTable(Tokens[0].Table, C.Calculator.Cells, C.Calculator.Row, Found, Area);
+    if Problem <> '' then
+      C.Fail(ErrorRef)
+    else
+      C.Output := TOperand.OfArea(Found, Area);
+    Exit;
+  end;
   if (Length(Tokens) <> 2) or (Tokens[0].Kind <> tkReference) or Tokens[0].Reference.IsLost then
   begin
     C.Fail(ErrorRef);
@@ -2401,9 +2414,9 @@ begin
   Add('SUBTOTAL', 2, 255, 'vr', DoSubtotal);
   Add('AGGREGATE', 3, 255, 'vvr', DoSubtotal, 1);
   Add('SUMPRODUCT', 1, 255, 'a', DoSumProduct);
-  Add('SUMIF', 2, 3, 'rvr', DoWhere, 0);
-  Add('COUNTIF', 2, 2, 'rv', DoWhere, 1);
-  Add('AVERAGEIF', 2, 3, 'rvr', DoWhere, 2);
+  Add('SUMIF', 2, 3, 'rer', DoWhere, 0);
+  Add('COUNTIF', 2, 2, 're', DoWhere, 1);
+  Add('AVERAGEIF', 2, 3, 'rer', DoWhere, 2);
   Add('SUMIFS', 3, 255, 'rc', DoWhere, 10);
   Add('COUNTIFS', 2, 255, 'c', DoWhere, 11);
   Add('AVERAGEIFS MAXIFS MINIFS', 3, 255, 'rc', DoWhere, 12);

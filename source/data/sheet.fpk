@@ -14,6 +14,7 @@ contains
   Data.Sheet.Types,
   Data.Sheet.Formats,
   Data.Sheet.Formulas,
+  Data.Sheet.Tables,
   Data.Sheet.Calc,
   Data.Sheet.Functions,
   Data.Sheet.FormatKinds,
