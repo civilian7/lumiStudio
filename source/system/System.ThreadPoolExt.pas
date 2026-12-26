@@ -41,6 +41,8 @@ type
     /// <remarks>주의: 이미 큐에 들어간 콜백은 취소 후에도 실행될 수 있음.</remarks>
     procedure Cancel;
   end;
+  // 주의: 타이머·대기·IO 핸들의 마지막 참조를 그 콜백 안에서 놓지 않는다 — 해제가 진행 중인 콜백을 기다리므로
+  //   (WaitForThreadpool*Callbacks) 콜백이 자기 자신을 기다려 멈춘다. 콜백에서는 Cancel 만 부른다.
 
   /// <summary>
   ///   대기 핸들.
@@ -109,6 +111,7 @@ type
     /// <summary>
     ///   현재 submit 된 작업 항목이 모두 끝날 때까지 대기(타이머/대기/IO 제외).
     /// </summary>
+    /// <remarks>주의: 이 풀의 작업 항목 안에서 부르면 자기 자신을 기다려 멈춘다. 풀 해제(Destroy)도 WaitAll 을 부르므로 같다.</remarks>
     procedure WaitAll;
   end;
 
@@ -459,7 +462,10 @@ begin
   LT.Proc := AWork;
   LT.Handle := CreateThreadpoolTimer(@TimerCallback, LT, FEnviron);
   if LT.Handle = nil then
+  begin
+    LT.Free;   // 아직 인터페이스로 넘기지 않아 참조 카운트가 0 이다 — 직접 풀지 않으면 샌다.
     raise Exception.Create(SRes(@SCreateThreadpoolTimerFailed));
+  end;
 
   Result := LT;   // 인터페이스 ref 확보(콜백 동안 생존)
   MsToRelFileTime(ADelayMs, LFt);
@@ -478,7 +484,10 @@ begin
   LW.Target := AHandle;
   LW.Handle := CreateThreadpoolWait(@WaitCallback, LW, FEnviron);
   if LW.Handle = nil then
+  begin
+    LW.Free;   // 아직 인터페이스로 넘기지 않아 참조 카운트가 0 이다 — 직접 풀지 않으면 샌다.
     raise Exception.Create(SRes(@SCreateThreadpoolWaitFailed));
+  end;
 
   Result := LW;
   if ATimeoutMs = INFINITE then
@@ -499,7 +508,10 @@ begin
   LIo.Proc := AOnComplete;
   LIo.Handle := CreateThreadpoolIo(AHandle, @IoCallback, LIo, FEnviron);
   if LIo.Handle = nil then
+  begin
+    LIo.Free;   // 아직 인터페이스로 넘기지 않아 참조 카운트가 0 이다 — 직접 풀지 않으면 샌다.
     raise Exception.Create(SRes(@SCreateThreadpoolIoFailed));
+  end;
 
   Result := LIo;
 end;

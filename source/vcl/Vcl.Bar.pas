@@ -1118,6 +1118,8 @@ type
     procedure SetRadioItem(AValue: Boolean);
     function GetCaption: string;
     function GetEnabled: Boolean;
+    /// <summary>자식을 집계하지 않은 자기 활성 상태(Command → Action → 자기 값).</summary>
+    function OwnEnabled: Boolean;
     function GetChecked: Boolean;
     procedure SetChecked(AValue: Boolean);
     function GetHint: string;
@@ -2159,6 +2161,48 @@ var
     창에 보내지 않게(Alt 뗌이 DefWindowProc 의 시스템 메뉴로 가지 않게) 뗄 때까지 삼킨다. }
   GMenuBarExitKey: Word = 0;
 
+  { 훅이 본 마지막 키 — 같은 메시지가 앱의 메시지 처리로 다시 와도 두 번 판정하지 않는다. }
+  GMenuKeySeen: TMsg;
+
+type
+  { 주의: 메시지 훅만으로는 모자란다 — 같은 스레드에 나중에 걸린 WH_GETMESSAGE 훅이 CallNextHookEx 를 부르지 않으면
+    앞서 건 우리 훅은 다시 불리지 않는다(화면 캡처 오버레이 DLL 이 든 앱에서는 시작 직후 끊긴다). 그래서 앱의 메시지
+    처리(TApplicationEvents.OnMessage)에도 걸어 두고, 훅이 이미 본 키는 건너뛴다. }
+  TMenuKeyAppHook = class(Vcl.Base.Forms.TApplicationEvents)
+  private
+    procedure KeyMessage(var AMsg: Win32.UI.WindowsAndMessaging.MSG; var AHandled: Boolean);
+  public
+    constructor Create(AOwner: TComponent); override;
+  end;
+
+var
+  GMenuKeyAppHook: TMenuKeyAppHook = nil;
+
+constructor TMenuKeyAppHook.Create(AOwner: TComponent);
+begin
+  inherited;
+  OnMessage := KeyMessage;
+end;
+
+procedure TMenuKeyAppHook.KeyMessage(var AMsg: Win32.UI.WindowsAndMessaging.MSG; var AHandled: Boolean);
+begin
+  if (AMsg.message < WM_KEYFIRST) or (AMsg.message > WM_KEYLAST) then
+  begin
+    Exit;
+  end;
+
+  if (AMsg.message = GMenuKeySeen.message) and (AMsg.wParam = GMenuKeySeen.wParam) and (AMsg.time = GMenuKeySeen.time) then
+  begin
+    GMenuKeySeen.message := WM_NULL;
+    Exit;
+  end;
+
+  if TMenuKeys.Route(TMsg(AMsg)) then
+  begin
+    AHandled := True;
+  end;
+end;
+
 function MenuKeyGetMsgProc(ACode: Integer; AWParam: WPARAM; ALParam: LPARAM): LRESULT; stdcall;
 begin
   { 주의: PM_REMOVE 일 때만 본다 — PM_NOREMOVE 로 엿본 메시지를 판정하면 같은 키를 두 번 처리한다. }
@@ -2166,6 +2210,11 @@ begin
   begin
     try
       var LMsg := PMsg(ALParam);
+      if (LMsg^.message >= WM_KEYFIRST) and (LMsg^.message <= WM_KEYLAST) then
+      begin
+        GMenuKeySeen := LMsg^;
+      end;
+
       if TMenuKeys.Route(LMsg^) then
       begin
         LMsg^.message := WM_NULL;
@@ -2194,6 +2243,16 @@ begin
       UnhookWindowsHookEx(GMenuKeyHook);
       GMenuKeyHook := 0;
     end;
+  end;
+
+  if LWant and (GMenuKeyAppHook = nil) and (GetCurrentThreadId = MainThreadID) then
+  begin
+    GMenuKeyAppHook := TMenuKeyAppHook.Create(nil);
+  end
+  else
+  if not LWant then
+  begin
+    FreeAndNil(GMenuKeyAppHook);
   end;
 end;
 
@@ -2296,7 +2355,10 @@ begin
       end;
     end;
 
-    if LItem.Enabled and (LItem.Items.Count > 0) then
+    { 주의: 하위 메뉴로는 부모 자신이 꺼졌을 때만 들어가지 않는다 — 부모의 Enabled 는 자식을 집계하는데, 자식 상태는
+      메뉴를 열 때(또는 위의 DoUpdate)에만 새로 매겨진다. 집계로 막으면 메뉴를 열었을 때 모두 꺼졌던 하위 메뉴의 단축키가
+      다시는 닿지 않는다. 자식은 저마다 DoUpdate 로 지금 상태를 매긴 뒤 본다. }
+    if (LItem.Items.Count > 0) and LItem.OwnEnabled then
     begin
       Result := MenuKeyFindIn(LItem.Items, AShortCut);
       if Result <> nil then
@@ -4854,24 +4916,24 @@ begin
   Result := FCaption;
 end;
 
-function TMenuItem.GetEnabled: Boolean;
-var
-  LOwn: Boolean;
+function TMenuItem.OwnEnabled: Boolean;
 begin
-  { 자체 활성 상태 — Command → Action → 자기 값 순으로 본다. }
   if FCommand <> nil then
   begin
-    LOwn := FCommand.Enabled;
-  end
-  else
+    Exit(FCommand.Enabled);
+  end;
+
   if (FAction <> nil) and (FAction is TCustomAction) then
   begin
-    LOwn := TCustomAction(FAction).Enabled;
-  end
-  else
-  begin
-    LOwn := FEnabled;
+    Exit(TCustomAction(FAction).Enabled);
   end;
+
+  Result := FEnabled;
+end;
+
+function TMenuItem.GetEnabled: Boolean;
+begin
+  var LOwn := OwnEnabled;
 
   { UI 원칙(CLAUDE.md): 서브메뉴(자식 있음)는 자식이 모두 비활성이면 부모도 비활성.
     구분선은 집계 제외, 하나라도 활성이면 부모 활성. 중첩 서브메뉴는 자식 GetEnabled 가
@@ -9424,6 +9486,7 @@ initialization
   RegisterClasses([TToolBar, TMenuBar, TPopupMenu]);
 
 finalization
+  FreeAndNil(GMenuKeyAppHook);
   if GMenuKeyHook <> 0 then
   begin
     UnhookWindowsHookEx(GMenuKeyHook);

@@ -1670,9 +1670,11 @@ begin
 
   { 주의: 길이가 4의 배수여도 줄바꿈·공백이 섞일 수 있다(64열 PEM 은 줄마다 66바이트) — 조각의 출력 자리를
     「시작 div 4 * 3」 으로 셈하므로 공백이 하나라도 있으면 바이트가 어긋나고 길이도 틀렸다. 단일 경로로 보낸다. }
+  { 주의: 끝 두 자리 밖의 '=' 도 단일 경로로 보낸다 — 조각 끝에 걸린 패딩은 그 조각 안에서는 올바른 끝으로 읽혀,
+    오류 없이 0 바이트 구멍이 낀 결과가 나온다. 단일 경로는 그 입력을 거절한다. }
   for var I := 0 to LCount - 1 do
   begin
-    if GReverse[AAscii[I]] = RV_SPACE then
+    if (GReverse[AAscii[I]] = RV_SPACE) or ((AAscii[I] = Ord('=')) and (I < LCount - 2)) then
     begin
       Result := Decode(AAscii);
       Exit;
@@ -1695,6 +1697,9 @@ begin
   LSrc := PByte(AAscii);
   LDst := PByte(Result);
   LChunks := AWorkers;
+  // 조각의 디코드 오류 — 병렬 루프가 EAggregateException 으로 싸지 않게 모았다가 EBase64Error 로 다시 낸다.
+  var LErrors: TArray<string>;
+  SetLength(LErrors, LChunks);
 
   TParallel.For(0, LChunks - 1,
     procedure(I: Integer)
@@ -1713,8 +1718,23 @@ begin
       end;
 
       // 비-마지막 청크는 tail 예약으로 경계 침범 방지. 마지막 청크는 +16 여유가 오버런 흡수.
-      DecodeInto(LSrc + LStart, LLen, LDst + (LStart div 4) * 3, I < LChunks - 1);
+      try
+        DecodeInto(LSrc + LStart, LLen, LDst + (LStart div 4) * 3, I < LChunks - 1);
+      except
+        on E: EBase64Error do
+        begin
+          LErrors[I] := E.Message;
+        end;
+      end;
     end);
+
+  for var LError in LErrors do
+  begin
+    if LError <> '' then
+    begin
+      raise EBase64Error.Create(LError);
+    end;
+  end;
 
   SetLength(Result, LOutLen);
 end;

@@ -778,6 +778,8 @@ begin
     Result.Title := AContext.Options.Title;
     for var I := AContext.FromPage to AContext.ToPage do
     begin
+      if not AContext.HasPage(I) then
+        Continue;
       var Bitmap := TPrintExport.RenderPage(AContext, I);
       if Bitmap = nil then
         Continue;
@@ -804,9 +806,30 @@ begin
   end;
 end;
 
+{ the odd or the even pages of a report, as they are; the pages, the pictures' bytes and the faces stay the report's own }
+function PagesInSet(ASource: TReportPages; const AContext: TPrintExportContext): TReportPages;
+begin
+  Result := TReportPages.Create(ASource.Fonts);
+  try
+    Result.Pages.OwnsObjects := False;
+    Result.Title := ASource.Title;
+    Result.Author := ASource.Author;
+    Result.Subject := ASource.Subject;
+    Result.Keywords := ASource.Keywords;
+    Result.Images.AddRange(ASource.Images);
+    for var I := AContext.FromPage to AContext.ToPage do
+      if AContext.HasPage(I) then
+        Result.Pages.Add(ASource[I - 1]);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
 function TPdfExportFilter.Execute(const AContext: TPrintExportContext): Integer;
 begin
-  var Whole := (AContext.FromPage <= 1) and (AContext.ToPage >= AContext.PageCount) and AContext.PageInfo.Watermark.IsEmpty;
+  var Whole := (AContext.FromPage <= 1) and (AContext.ToPage >= AContext.PageCount) and
+    (AContext.Options.PageSet = psAll) and AContext.PageInfo.Watermark.IsEmpty;
   var Report: IReportPrintable;
   if Whole and Supports(AContext.Doc, IReportPrintable, Report) then
   begin
@@ -856,7 +879,13 @@ begin
   var Report: IReportPrintable;
   if AContext.PageInfo.Watermark.IsEmpty and Supports(AContext.Doc, IReportPrintable, Report) then
   begin
-    TReportExcel.SaveToFile(Report.Pages, AContext.FileName, xsOne, AContext.FromPage, AContext.ToPage);
+    if AContext.Options.PageSet = psAll then
+      TReportExcel.SaveToFile(Report.Pages, AContext.FileName, xsOne, AContext.FromPage, AContext.ToPage)
+    else
+    begin
+      var Chosen := autofree PagesInSet(Report.Pages, AContext);
+      TReportExcel.SaveToFile(Chosen, AContext.FileName, xsOne);
+    end;
     Exit(1);
   end;
 
@@ -897,7 +926,13 @@ begin
   var Report: IReportPrintable;
   if AContext.PageInfo.Watermark.IsEmpty and Supports(AContext.Doc, IReportPrintable, Report) then
   begin
-    TReportHwpx.SaveToFile(Report.Pages, AContext.FileName, AContext.FromPage, AContext.ToPage);
+    if AContext.Options.PageSet = psAll then
+      TReportHwpx.SaveToFile(Report.Pages, AContext.FileName, AContext.FromPage, AContext.ToPage)
+    else
+    begin
+      var Chosen := autofree PagesInSet(Report.Pages, AContext);
+      TReportHwpx.SaveToFile(Chosen, AContext.FileName);
+    end;
     Exit(1);
   end;
 

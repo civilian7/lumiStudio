@@ -554,7 +554,10 @@ begin
   BorderStyle := bsNone;
   FormStyle := fsStayOnTop;
   DoubleBuffered := True;
-  KeyPreview := True;
+  { 주의: KeyPreview 를 켜지 않는다. 메뉴 키는 ShowAt 루프가 키 상태를 읽어 KeyDown 을 직접 부르므로 필요 없고,
+    켜면 메뉴에 얹은 입력 칸에 친 키가 칸보다 먼저 KeyDown 으로 가 니모닉·화살표로 처리된다(글자가 항목을 실행하고,
+    ← 가 메뉴를 옮긴다). Esc 는 칸에 포커스가 있어도 루프가 닫는다. }
+  KeyPreview := False;
   { 주의: 줌은 별도 창에 상속되지 않는다 — 여는 쪽이 넘겨 준 배율을 글꼴과 치수에 함께 먹인다. }
   FZoom := AZoom;
   if FZoom <= 0 then

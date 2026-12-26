@@ -652,10 +652,14 @@ begin
           //   LNeed <= AMaxSize 는 위에서 이미 보장되므로 여기서 멈춘다.
           while (LCapacity < LNeed) do
           begin
-            LCapacity := LCapacity * 2;
-            if (LCapacity > AMaxSize) then
+            // 주의: 곱하기 전에 본다 — 상한이 1GB 를 넘으면 배증한 Integer 가 음수·0 으로 감겨 루프가 끝나지 않는다.
+            if (LCapacity > AMaxSize div 2) then
             begin
               LCapacity := AMaxSize;
+            end
+            else
+            begin
+              LCapacity := LCapacity * 2;
             end;
           end;
 

@@ -43,6 +43,7 @@ resourcestring
   SJsonRequiredFieldMissing = '필수 JSON 필드 누락: %s';
   SFromJsonTMustBeRecordOrClass = 'FromJson<T>: T 는 레코드 또는 클래스여야 합니다';
   SFromJsonRootNotObject = 'FromJson<T>: 최상위 JSON 이 객체가 아닙니다';
+  SJsonDeserializeDepthExceeded = 'JSON nesting is too deep to map (more than %d levels)';
 
 type
   /// <summary>
@@ -91,7 +92,10 @@ type
     // deserialize
     class function  DeserializeRecord(const ATypeInfo: PTypeInfo; const AJson: TJsonObject): TValue; static;
     class function  DeserializeClass(const ATypeInfo: PTypeInfo; const AJson: TJsonObject): TValue; static;
+    /// <summary>깊이를 세고 <see cref="SetFieldsAt"/> 를 부른다. AJson 이 nil 이면 모든 키가 없는 것으로 본다.</summary>
     class procedure SetFields(const ARttiType: TRttiType; const AInstance: Pointer; const AJson: TJsonObject); static;
+    /// <summary>AJson 의 키를 AInstance 의 필드에 채운다. 중간에 실패하면 이미 만든 자식 객체를 해제한다.</summary>
+    class procedure SetFieldsAt(const ARttiType: TRttiType; const AInstance: Pointer; const AJson: TJsonObject); static;
     class function  ReadValue(const ATypeInfo: PTypeInfo; const AVal: TJsonDataValueHelper): TValue; static;
     class function  ReadArray(const ATypeInfo: PTypeInfo; const AArr: TJsonArray): TValue; static;
     /// <summary>역직렬화가 만든 객체를 해제한다 — 클래스 값이면 그 객체, 배열이면 원소를 차례로.</summary>
@@ -262,6 +266,9 @@ const
 
 threadvar
   GSerializeDepth: Integer;   // 현재 스레드의 직렬화 재귀 깊이(스레드별이라 락 불필요)
+  // 주의: 역직렬화도 깊이를 센다. 자기 형을 필드로 가진 클래스(TNode.Child: TNode)는 받은 문서가 깊은 만큼
+  //   재귀하고, 파서가 허용하는 512단을 RTTI 호출 프레임으로 내려가면 스택이 먼저 바닥난다.
+  GDeserializeDepth: Integer;
 
 class procedure TJsonMapper.SerializeInto(const ATarget: TJsonObject; const AValue: TValue);
 var
@@ -335,13 +342,14 @@ begin
     end;
   tkString, tkUString, tkLString, tkWString, tkChar, tkWChar:
     Result := TValue.From<string>(AVal.Value);
+  // 주의: JSON null 은 jdtObject(nil) 이다 — 형만 보고 들어가면 nil 객체의 Contains 를 불러 AV 가 난다.
   tkClass:
-    if (AVal.Typ = jdtObject) then
+    if (AVal.Typ = jdtObject) and (AVal.ObjectValue <> nil) then
       Result := DeserializeClass(ATypeInfo, AVal.ObjectValue)
     else
-      Result := TValue.From<TObject>(nil);
+      TValue.Make(nil, ATypeInfo, Result);
   tkRecord:
-    if (AVal.Typ = jdtObject) then
+    if (AVal.Typ = jdtObject) and (AVal.ObjectValue <> nil) then
       Result := DeserializeRecord(ATypeInfo, AVal.ObjectValue)
     else
       TValue.Make(nil, ATypeInfo, Result);
@@ -397,6 +405,18 @@ begin
 end;
 
 class procedure TJsonMapper.SetFields(const ARttiType: TRttiType; const AInstance: Pointer; const AJson: TJsonObject);
+begin
+  Inc(GDeserializeDepth);
+  try
+    if GDeserializeDepth > MAX_SERIALIZE_DEPTH then
+      raise EJsonMap.Create(SRes(@SJsonDeserializeDepthExceeded, [MAX_SERIALIZE_DEPTH]));
+    SetFieldsAt(ARttiType, AInstance, AJson);
+  finally
+    Dec(GDeserializeDepth);
+  end;
+end;
+
+class procedure TJsonMapper.SetFieldsAt(const ARttiType: TRttiType; const AInstance: Pointer; const AJson: TJsonObject);
 var
   // 부분 역직렬화 중 클래스-타입 필드에 생성·대입한 자식 인스턴스 추적.
   // 이후 필드에서 예외가 나면 부모 소멸자는 이 자식들을 해제하지 않으므로(누수),
@@ -413,7 +433,7 @@ begin
       end;
 
       var LKey := JsonKey(LField);
-      if not AJson.Contains(LKey) then
+      if (AJson = nil) or not AJson.Contains(LKey) then
       begin
         if IsRequired(LField) then
         begin

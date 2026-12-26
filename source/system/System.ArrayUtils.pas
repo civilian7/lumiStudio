@@ -569,16 +569,26 @@ begin
 end;
 
 class procedure TArrayUtils<T>.RemoveItem(var AArray: TArray<T>; const AItem: T);
-var
-  I: Integer;
 begin
-  while True do
+  { 한 번 훑으며 남길 것만 앞으로 당긴다 — 찾고 지우기를 되풀이하면 같은 값이 많을 때 O(n^2) 이다. }
+  var LComparer: IComparer<T> := TArrayComparer.Default;
+  var LKeep := 0;
+  for var I := 0 to High(AArray) do
   begin
-    I := IndexOfNoSort(AArray, AItem);
-    if (I < 0) then
-      Break;
+    if LComparer.Compare(AArray[I], AItem) <> 0 then
+    begin
+      if LKeep <> I then
+      begin
+        AArray[LKeep] := AArray[I];
+      end;
 
-    Remove(AArray, I, 1);
+      Inc(LKeep);
+    end;
+  end;
+
+  if LKeep <> Length(AArray) then
+  begin
+    SetLength(AArray, LKeep);
   end;
 end;
 

@@ -397,6 +397,15 @@ var
   /// </remarks>
   GCrashMarkProc: TProc<Cardinal> = nil;
 
+/// <summary>크래시 리포트에 실을 명령줄을 만든다 — 실행 파일과 스위치 이름만 남기고 값·위치 인자는 가린다.</summary>
+/// <param name="ACmdLine">원래 명령줄(<c>GetCommandLine</c>).</param>
+/// <returns>예: <c>"C:\App\app.exe" --instance=*** --verbose &lt;arg&gt;</c>.</returns>
+/// <remarks>
+///   주의: 리포트는 업로드된다 — 명령줄에는 <c>--password=…</c>·토큰 박힌 URL·문서 경로가 그대로 온다.
+///   어느 스위치가 비밀인지 이름으로 가려낼 수 없으므로 값은 모두 가린다.
+/// </remarks>
+function CrashRedactCommandLine(const ACmdLine: string): string;
+
 implementation
 
 {$REGION 'uses'}
@@ -449,7 +458,9 @@ type
     UserStreamParam: Pointer;
     CallbackParam: Pointer): BOOL; stdcall;
 
-  MINIDUMP_EXCEPTION_INFORMATION = record
+  { 주의: dbghelp.h 는 이 구조체를 4바이트 묶음(pshpack4)으로 선언한다 — Win64 에서 자연 정렬이면 포인터가
+    오프셋 8(규격은 4)에 놓여 dbghelp 가 엉뚱한 곳을 읽고 ERROR_NOACCESS 로 실패한다(예외 정보 없는 덤프만 남는다). }
+  MINIDUMP_EXCEPTION_INFORMATION = packed record
     ThreadId: DWORD;
     ExceptionPointers: PExceptionPointers;
     ClientPointers: BOOL;
@@ -2034,8 +2045,74 @@ begin
     end;
   end;
 
-  { 커맨드 라인 }
-  ALines.Add('  CommandLine: ' + GetCommandLine);
+  { 커맨드 라인 — 값은 가린다(CrashRedactCommandLine 참조). }
+  ALines.Add('  CommandLine: ' + CrashRedactCommandLine(GetCommandLine));
+end;
+
+function CrashRedactCommandLine(const ACmdLine: string): string;
+begin
+  Result := '';
+  var LPos := 1;
+  var LLen := Length(ACmdLine);
+  var LIndex := 0;
+
+  while LPos <= LLen do
+  begin
+    while (LPos <= LLen) and CharInSet(ACmdLine[LPos], [' ', #9]) do
+    begin
+      Inc(LPos);
+    end;
+
+    if LPos > LLen then
+    begin
+      Break;
+    end;
+
+    // 따옴표 안의 공백은 끊지 않는다. 이스케이프까지 풀 필요는 없다 — 잘못 끊어도 더 가릴 뿐이다.
+    var LStart := LPos;
+    var LQuoted := False;
+    while (LPos <= LLen) and (LQuoted or not CharInSet(ACmdLine[LPos], [' ', #9])) do
+    begin
+      if ACmdLine[LPos] = '"' then
+      begin
+        LQuoted := not LQuoted;
+      end;
+
+      Inc(LPos);
+    end;
+
+    var LToken := Copy(ACmdLine, LStart, LPos - LStart);
+    var LOut: string;
+    if LIndex = 0 then
+    begin
+      LOut := LToken;
+    end
+    else
+    if LToken.StartsWith('-') then
+    begin
+      var LEq := Pos('=', LToken);
+      if LEq > 0 then
+      begin
+        LOut := Copy(LToken, 1, LEq) + '***';
+      end
+      else
+      begin
+        LOut := LToken;
+      end;
+    end
+    else
+    begin
+      LOut := '<arg>';
+    end;
+
+    if Result <> '' then
+    begin
+      Result := Result + ' ';
+    end;
+
+    Result := Result + LOut;
+    Inc(LIndex);
+  end;
 end;
 
 { ---- Delphi 예외 메시지 추출 ---- }
@@ -2335,11 +2412,8 @@ begin
       begin
         LErr := GetLastError;
 
-        { 주의: 예외 정보를 붙이면 실패하는 경우가 있다 — Win64 에서 RTL 이 넘긴 ExceptionPointers
-          를 dbghelp 가 못 읽어 ERROR_NOACCESS(0x800703E6)로 떨어진다(실측. ClientPointers
-          True/False 둘 다 동일, 플래그 조합과 무관). 그때도 예외 정보 없는 덤프는 정상으로
-          만들어지고(실측 2.89MB) 전 스레드 스택·메모리를 담아 없는 것보다 훨씬 낫다.
-          한 번만 물러서서 다시 시도한다 — 실패 원인을 못 고쳐도 산출물은 건진다. }
+        { 주의: 예외 정보를 붙인 쓰기가 실패하면 예외 정보 없이 한 번 더 쓴다 — 전 스레드 스택·메모리를 담은
+          덤프는 없는 것보다 훨씬 낫다(손상된 예외 문맥에서는 구조체가 맞아도 실패할 수 있다). }
         SetFilePointer(LFile, 0, nil, FILE_BEGIN);
         SetEndOfFile(LFile);
 
@@ -3117,12 +3191,19 @@ begin
       begin
 {$IFDEF CPUX64}
         if ExceptionInfo.ExceptionRecord.ExceptionInformation[0] = 0 then
-          LLines.Add(Format('Attempted read of address 0x%.16x', [ExceptionInfo.ExceptionRecord.ExceptionInformation[1]]))
+        begin
+          LLines.Add(Format('Attempted read of address 0x%.16x', [ExceptionInfo.ExceptionRecord.ExceptionInformation[1]]));
+        end
         else
-        if ExceptionInfo.ExceptionRecord.ExceptionInformation[0] = 1 then LLines.Add(Format('Attempted write to address 0x%.16x',
-            [ExceptionInfo.ExceptionRecord.ExceptionInformation[1]]))
+        if ExceptionInfo.ExceptionRecord.ExceptionInformation[0] = 1 then
+        begin
+          LLines.Add(Format('Attempted write to address 0x%.16x',
+            [ExceptionInfo.ExceptionRecord.ExceptionInformation[1]]));
+        end
         else
+        begin
           LLines.Add(Format('DEP violation at address 0x%.16x', [ExceptionInfo.ExceptionRecord.ExceptionInformation[1]]));
+        end;
 
         { 해제된 객체 클래스 추정: RCX(Self 후보) 검사 }
         if (LCtx <> nil) and (LCtx.Rcx > $10000) then

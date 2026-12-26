@@ -438,8 +438,12 @@ function QuoteArg(const AArg: string): string;
 function BuildCmdLine(const AExe: string; const AArgs: array of string): string;
 
 /// <summary>PATH 에서 실행 파일을 찾습니다.</summary>
-/// <param name="AName">찾을 이름(확장자 없어도 됩니다)</param>
+/// <param name="AName">찾을 이름(확장자가 없으면 <c>.exe</c> 를 붙입니다). 경로가 든 이름은 찾지 않고 있는지만 봅니다.</param>
 /// <returns>찾은 전체 경로. 없으면 빈 문자열.</returns>
+/// <remarks>
+///   찾는 순서는 앱 폴더 → 시스템 폴더 → Windows 폴더 → <c>PATH</c> 의 절대 경로 항목입니다.
+///   주의: <b>현재 폴더와 상대 경로 PATH 항목은 보지 않습니다</b> — 열어 둔 폴더에 놓인 같은 이름의 exe 를 집지 않게.
+/// </remarks>
 function FindInPath(const AName: string): string;
 
 resourcestring
@@ -637,19 +641,82 @@ begin
   end;
 end;
 
-function FindInPath(const AName: string): string;
-var
-  LBuf: array[0..MAX_PATH] of WideChar;
-  LPart: PWideChar;
+{ ADir 안에 AFile 이 있으면 전체 경로. ADir 이 루트에서 시작하지 않으면(상대 PATH 항목) 보지 않는다. }
+function WhichInDir(const ADir, AFile: string): string;
 begin
-  LPart := nil;
-  if SearchPathW(nil, PWideChar(AName), PWideChar('.exe'), MAX_PATH, @LBuf[0], LPart) > 0 then
+  Result := '';
+  var LDir := ADir.Trim.DeQuotedString('"').Trim;
+  if (Length(LDir) = 2) and (LDir[2] = ':') then
   begin
-    Result := LBuf;
-  end
-  else
+    LDir := LDir + PathDelim;
+  end;
+
+  var LRooted := LDir.StartsWith('\\') or
+    ((Length(LDir) >= 3) and (LDir[2] = ':') and CharInSet(LDir[3], ['\', '/']));
+  if not LRooted then
   begin
-    Result := '';
+    Exit;
+  end;
+
+  var LPath := IncludeTrailingPathDelimiter(LDir) + AFile;
+  if FileExists(LPath) then
+  begin
+    Result := LPath;
+  end;
+end;
+
+function FindInPath(const AName: string): string;
+begin
+  Result := '';
+  if AName.Trim = '' then
+  begin
+    Exit;
+  end;
+
+  var LFile := AName;
+  if ExtractFileExt(LFile) = '' then
+  begin
+    LFile := LFile + '.exe';
+  end;
+
+  // 경로를 적어 준 이름은 찾지 않고 그대로 확인만 한다.
+  if (Pos('\', LFile) > 0) or (Pos('/', LFile) > 0) then
+  begin
+    LFile := ExpandFileName(LFile);
+    if FileExists(LFile) then
+    begin
+      Result := LFile;
+    end;
+
+    Exit;
+  end;
+
+  // 주의: SearchPathW(nil, …) 를 쓰지 않는다 — 그 순서에는 <b>현재 폴더</b>가 끼어, 저장소나 내려받기 폴더를 열어 둔
+  //   앱이 거기 놓인 git.exe·cmd.exe 를 찾아 돌렸다. 앱 폴더 → 시스템 폴더 → Windows 폴더 → PATH 의 절대 경로만 본다.
+  var LBuf: array[0..MAX_PATH] of Char;
+  var LDirs: TArray<string> := [ExtractFileDir(ParamStr(0))];
+
+  var LLen := GetSystemDirectory(LBuf, Length(LBuf));
+  if (LLen > 0) and (Integer(LLen) < Length(LBuf)) then
+  begin
+    LDirs := LDirs + [string(LBuf)];
+  end;
+
+  LLen := GetWindowsDirectory(LBuf, Length(LBuf));
+  if (LLen > 0) and (Integer(LLen) < Length(LBuf)) then
+  begin
+    LDirs := LDirs + [string(LBuf)];
+  end;
+
+  LDirs := LDirs + GetEnvironmentVariable('PATH').Split([';'], TStringSplitOptions.ExcludeEmpty);
+
+  for var LDir in LDirs do
+  begin
+    Result := WhichInDir(LDir, LFile);
+    if Result <> '' then
+    begin
+      Exit;
+    end;
   end;
 end;
 

@@ -181,6 +181,7 @@ type
     procedure FreeBlock(AP: Pointer; AClass: Byte);
     function NewNode(AKind: TXmlDomKind): TXmlDomNode;
     procedure ReleaseNode(ANode: TXmlDomNode);
+    procedure ReleaseOne(ANode: TXmlDomNode);
     procedure ReleaseSlice(var ASlice: TXmlSlice);
     procedure SetSlice(var ASlice: TXmlSlice; AP: PChar; ALength: Integer);
   public
@@ -966,18 +967,45 @@ end;
 
 procedure TXmlArena.ReleaseNode(ANode: TXmlDomNode);
 var
-  LChild: TXmlDomNode;
+  LNode: TXmlDomNode;
   LNext: TXmlDomNode;
+  LParent: TXmlDomNode;
+begin
+  // 주의: 재귀로 내려가지 않는다 — 수만 겹 중첩된 문서에서 노드 하나를 지우면 스택이 넘친다.
+  //   잎부터 거두고, 형제가 없으면 부모로 올라가 그 첫 자식 고리를 끊는다.
+  LNode := ANode;
+  while True do
+  begin
+    while LNode.FFirstChild <> nil do
+    begin
+      LNode := LNode.FFirstChild;
+    end;
+
+    if LNode = ANode then
+    begin
+      ReleaseOne(LNode);
+      Exit;
+    end;
+
+    LParent := LNode.FParent;
+    LNext := LNode.FNext;
+    ReleaseOne(LNode);
+    if LNext <> nil then
+    begin
+      LNode := LNext;
+    end
+    else
+    begin
+      LParent.FFirstChild := nil;
+      LNode := LParent;
+    end;
+  end;
+end;
+
+procedure TXmlArena.ReleaseOne(ANode: TXmlDomNode);
+var
   I: Integer;
 begin
-  LChild := ANode.FFirstChild;
-  while LChild <> nil do
-  begin
-    LNext := LChild.FNext;
-    ReleaseNode(LChild);
-    LChild := LNext;
-  end;
-
   ReleaseSlice(ANode.FName);
   ReleaseSlice(ANode.FValue);
   for I := 0 to ANode.FAttrCount - 1 do
@@ -2740,7 +2768,11 @@ begin
 
       if I > LStart then
       begin
-        LPred.Position := StrToInt(Copy(AExpr, LStart, I - LStart));
+        // 주의: 넘치는 번호([99999999999])는 예외 대신 받지 않는 식으로 돌려준다.
+        if not TryStrToInt(Copy(AExpr, LStart, I - LStart), LPred.Position) then
+        begin
+          Exit;
+        end;
       end
       else
       if Copy(AExpr, I, 6) = 'last()' then
@@ -3348,6 +3380,9 @@ end;
 function DecimalTextToDouble(const AText: string): Double;
 const
   CMaxGuessDigits = 19;
+  // 가장 가까운 Double 을 가리는 데 필요한 유효 숫자는 767개다 — 그 뒤는 「0 이 아닌 무엇이 더 있다」만 남겨도
+  // 중점과의 대소가 같다. 자르지 않으면 숫자 수십만 개짜리 속성값 하나가 큰 정수 연산으로 초 단위를 먹는다.
+  CMaxExactDigits = 800;
 var
   LDigits: string;
   LExp10: Integer;
@@ -3451,6 +3486,13 @@ begin
   if Length(LDigits) + LExp10 - 1 < -325 then
   begin
     Exit(0);
+  end;
+
+  // 끝자리가 0 이 아니므로 잘라 낸 부분은 0 보다 크다 — 그 사실을 끝에 1 하나로 남긴다.
+  if Length(LDigits) > CMaxExactDigits then
+  begin
+    Inc(LExp10, Length(LDigits) - CMaxExactDigits - 1);
+    LDigits := Copy(LDigits, 1, CMaxExactDigits) + '1';
   end;
 
   // 근삿값 — 앞 19자리를 정확한 10 의 거듭제곱(1e22 이하)으로 나눠 곱한다.

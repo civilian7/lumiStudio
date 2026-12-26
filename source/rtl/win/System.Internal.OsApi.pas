@@ -38,6 +38,9 @@ function OsFlushFile(const APath: UnicodeString): Boolean;
 function OsOpenAppend(const APath: UnicodeString; out AEmpty: Boolean): THandle;
 /// Writes what the system holds of the open file to the disk.
 function OsFlushHandle(AHandle: THandle): Boolean;
+/// The two paths name one file on the disk, whatever they look like: a short (8.3) name, a hard link, a junction.
+/// False when either cannot be opened.
+function OsIsSameFile(const AFirst, ASecond: UnicodeString): Boolean;
 
 { ---- threads ---- }
 
@@ -186,6 +189,33 @@ end;
 function OsFlushHandle(AHandle: THandle): Boolean;
 begin
   Result := FlushFileBuffers(AHandle);
+end;
+
+function OsIsSameFile(const AFirst, ASecond: UnicodeString): Boolean;
+
+  { held open while the two are compared: a file's number may be given to another once it is gone }
+  function OpenToLook(const APath: UnicodeString): THandle;
+  begin
+    Result := CreateFileW(PWideChar(APath), 0, FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil,
+      OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
+  end;
+
+var
+  First, Second: TByHandleFileInformation;
+begin
+  Result := False;
+  var FirstHandle := OpenToLook(AFirst);
+  if FirstHandle = INVALID_HANDLE_VALUE then
+    Exit;
+  var SecondHandle := OpenToLook(ASecond);
+  if SecondHandle <> INVALID_HANDLE_VALUE then
+  begin
+    Result := GetFileInformationByHandle(FirstHandle, @First) and GetFileInformationByHandle(SecondHandle, @Second) and
+      (First.dwVolumeSerialNumber = Second.dwVolumeSerialNumber) and
+      (First.nFileIndexHigh = Second.nFileIndexHigh) and (First.nFileIndexLow = Second.nFileIndexLow);
+    CloseHandle(SecondHandle);
+  end;
+  CloseHandle(FirstHandle);
 end;
 
 { ---- threads ---- }

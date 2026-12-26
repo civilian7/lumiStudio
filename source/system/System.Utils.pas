@@ -349,6 +349,8 @@ uses
   System.Character,
   System.Internal.OsApi,
   System.Log,
+  System.EncodingDetect,
+  System.StringsExt,
   System.Lang;
 {$ENDREGION}
 
@@ -577,9 +579,42 @@ end;
 
 function FormatEx(const AFmt: string; const AArgs: array of const): string;
 begin
-  Result := AFmt;
-  for var I := High(AArgs) downto 0 do
-    Result := Result.Replace('{{' + IntToStr(I) + '}}', VRecToStr(AArgs[I]));
+  // 주의: 한 번 훑으며 바꾼다 — 자리표시자마다 Replace 를 돌리면 앞서 넣은 인자 값 안의 자리표시자 모양 글까지
+  //   다시 치환되어, 사용자 입력이 다른 인자를 끌어들였다.
+  var LSB := TStringBuilder.Create(Length(AFmt) + 16);
+  try
+    var I := 1;
+    var LLen := Length(AFmt);
+    while I <= LLen do
+    begin
+      if (I < LLen) and (AFmt[I] = '{') and (AFmt[I + 1] = '{') then
+      begin
+        var J := I + 2;
+        var LIndex := 0;
+        var LDigits := 0;
+        while (J <= LLen) and (AFmt[J] >= '0') and (AFmt[J] <= '9') and (LDigits < 9) do
+        begin
+          LIndex := LIndex * 10 + (Ord(AFmt[J]) - Ord('0'));
+          Inc(LDigits);
+          Inc(J);
+        end;
+
+        if (LDigits > 0) and (J < LLen) and (AFmt[J] = '}') and (AFmt[J + 1] = '}') and (LIndex <= High(AArgs)) then
+        begin
+          LSB.Append(VRecToStr(AArgs[LIndex]));
+          I := J + 2;
+          Continue;
+        end;
+      end;
+
+      LSB.Append(AFmt[I]);
+      Inc(I);
+    end;
+
+    Result := LSB.ToString;
+  finally
+    LSB.Free;
+  end;
 end;
 
 function FormatHumanBytes(ABytes: Int64): string;
@@ -741,7 +776,20 @@ begin
       end
       else
       begin
-        LSB.Append(LCh);
+        { 주의: 나머지 글자는 HTML 로 이스케이프한다 — SQL 의 문자열 리터럴·비교 연산자(<, >, &)가 그대로 나가면
+          태그로 읽혀 글이 사라지거나 리터럴 안의 마크업이 실행된다. }
+        case LCh of
+          '<':
+            LSB.Append('&lt;');
+          '>':
+            LSB.Append('&gt;');
+          '&':
+            LSB.Append('&amp;');
+          '"':
+            LSB.Append('&quot;');
+        else
+          LSB.Append(LCh);
+        end;
         Inc(LPos);
       end;
     end;
@@ -1015,88 +1063,9 @@ begin
 end;
 
 class function TUtils.CompareStringIncludeNumber(const AStr1, AStr2: string; const AIgnoreCase: Boolean): Integer;
-var
-  I, J, LStrLen1, LStrLen2: Integer;
-  C1, C2: Char;
-  LNumStr1, LNumStr2: string;
-  LNum1, LNum2: Int64;
 begin
-  I := 0;
-  J := 0;
-  LStrLen1 := AStr1.Length;
-  LStrLen2 := AStr2.Length;
-
-  while (I < LStrLen1)
-   and (J < LStrLen2) do
-  begin
-    C1 := AStr1.Chars[I];
-    C2 := AStr2.Chars[J];
-
-    if C1.IsDigit and C2.IsDigit then
-    begin
-      LNumStr1 := C1;
-      LNumStr2 := C2;
-
-      Inc(I);
-      while (I < LStrLen1) do
-      begin
-        C1 := AStr1.Chars[I];
-        if not C1.IsDigit then
-          Break;
-
-        LNumStr1 := LNumStr1 + C1;
-        Inc(I);
-      end;
-
-      Inc(J);
-      while (J < LStrLen2) do
-      begin
-        C2 := AStr2.Chars[J];
-        if not C2.IsDigit then
-          Break;
-
-        LNumStr2 := LNumStr2 + C2;
-        Inc(J);
-      end;
-
-      LNum1 := StrToInt64Def(LNumStr1, -1);
-      LNum2 := StrToInt64Def(LNumStr2, -1);
-
-      if (LNum1 > LNum2) then
-        Exit(1)
-      else
-      if (LNum1 < LNum2) then
-        Exit(-1);
-    end
-    else
-    begin
-      if AIgnoreCase then
-      begin
-        C1 := C1.ToUpper;
-        C2 := C2.ToUpper;
-      end;
-
-      if (C1 > C2) then
-        Exit(1)
-      else
-      if (C1 < C2) then
-        Exit(-1);
-
-      Inc(I);
-      Inc(J);
-    end;
-  end;
-
-  LStrLen1 := LStrLen1 - I;
-  LStrLen2 := LStrLen2 - J;
-
-  if (LStrLen1 > LStrLen2) then
-    Exit(1)
-  else
-  if (LStrLen1 < LStrLen2) then
-    Exit(-1)
-  else
-    Exit(0);
+  { 자연 순서 비교는 TStringsExt.NaturalCompare 한 벌만 둔다. }
+  Result := TStringsExt.NaturalCompare(AStr1, AStr2, AIgnoreCase);
 end;
 
 class procedure TUtils.BinToHex(ABinBuf: Pointer; ABufSize: Integer; AText: PChar);
@@ -1127,6 +1096,16 @@ end;
 
 class function TUtils.BytesToHex(const ABytes: TBytes; AOffset, ACount: Integer): string;
 begin
+  if ACount <= 0 then
+  begin
+    Exit('');
+  end;
+
+  if (AOffset < 0) or (ACount > Length(ABytes) - AOffset) then
+  begin
+    raise ERangeError.CreateFmt('TUtils.BytesToHex: %d + %d > %d', [AOffset, ACount, Length(ABytes)]);
+  end;
+
   Result := BinToHex(@ABytes[AOffset], ACount);
 end;
 
@@ -1154,63 +1133,18 @@ begin
 end;
 
 class function TUtils.IsUTF8(const ABuf: Pointer; const ABufSize: Integer): Boolean;
-
-  function _IsUTF8(const P, PEnd: PByte; out AUTF8Size: ShortInt): Boolean;
-  var
-    I: ShortInt;
-  begin
-    Result := False;
-
-    // UTF8 은 최대 6바이트
-    // 첫 번째 바이트의 상위 비트에 1이 몇 개 있는지가 해당 문자가 차지하는 바이트 수를 나타냄
-
-    if (P^ and $FE) = $FC then // 1111110x 10xxxxxx 10xxxxxx 10xxxxxx 10xxxxxx 10xxxxxx
-      AUTF8Size := 6
-    else
-    if (P^ and $FC) = $F8 then // 111110xx 10xxxxxx 10xxxxxx 10xxxxxx 10xxxxxx
-      AUTF8Size := 5
-    else
-    if (P^ and $F8) = $F0 then // 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx
-      AUTF8Size := 4
-    else
-    if (P^ and $F0) = $E0 then // 1110xxxx 10xxxxxx 10xxxxxx
-      AUTF8Size := 3
-    else
-    if (P^ and $E0) = $C0 then // 110xxxxx 10xxxxxx
-      AUTF8Size := 2
-    else
-      Exit;
-
-    if (P + AUTF8Size > PEnd) then
-      Exit;
-
-    for I := 1 to AUTF8Size - 1 do
-      if (P[I] and $C0 <> $80) then
-        Exit;
-
-    Result := True;
-  end;
-
-var
-  P, PEnd: PByte;
-  LUTF8Size: ShortInt;
 begin
-  P := ABuf;
-  PEnd := P + ABufSize;
-
-  while (P < PEnd) do
+  { 주의: 판정은 TEncodingDetector.IsValidUtf8 한 곳에 둔다 — 여기 따로 둔 느슨한 판정은 C0·C1 선두·과잉 길이·서러게이트·
+    5~6바이트 열을 UTF-8 로 받아, CP949 글이 UTF-8 로 잘못 읽혀 깨졌다. }
+  if (ABuf = nil) or (ABufSize <= 0) then
   begin
-    // $00 - $7F
-    if P^ and $80 = 0 then
-      Inc(P)
-    else
-    if _IsUTF8(P, PEnd, LUTF8Size) then
-      Inc(P, LUTF8Size)
-    else
-      Exit(False);
+    Exit(True);
   end;
 
-  Result := True;
+  var LBytes: TBytes;
+  SetLength(LBytes, ABufSize);
+  Move(ABuf^, LBytes[0], ABufSize);
+  Result := TEncodingDetector.IsValidUtf8(LBytes);
 end;
 
 class function TUtils.GetBufEncoding(const ABuf: Pointer; const ABufSize: Integer;
@@ -1285,9 +1219,16 @@ end;
 class function TUtils.GetString(const AStrBytes: TBytes; AIndex, ACount: Integer; const AEncoding: TEncoding): string;
 begin
   if (AStrBytes = nil) or (ACount <= 0) then
-    Result := ''
-  else
-    Result := GetString(PByte(NativeUInt(PByte(AStrBytes)) + NativeUInt(AIndex)), ACount, AEncoding);
+  begin
+    Exit('');
+  end;
+
+  if (AIndex < 0) or (ACount > Length(AStrBytes) - AIndex) then
+  begin
+    raise ERangeError.CreateFmt('TUtils.GetString: %d + %d > %d', [AIndex, ACount, Length(AStrBytes)]);
+  end;
+
+  Result := GetString(PByte(NativeUInt(PByte(AStrBytes)) + NativeUInt(AIndex)), ACount, AEncoding);
 end;
 
 class function TUtils.GetString(const AStrBytes: TBytes; const AEncoding: TEncoding): string;

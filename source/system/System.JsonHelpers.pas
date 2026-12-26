@@ -348,6 +348,7 @@ implementation
 uses
   System.IOUtils,
   System.DateUtils,
+  System.Math,
   System.Internal.OsApi;
 {$ENDREGION}
 
@@ -379,7 +380,12 @@ begin
       else
         Exit('false');
     vtExtended:
-      Exit(FloatToStr(V.VExtended^, TFormatSettings.Invariant));
+      begin
+        // 주의: FloatToStr 는 NaN·무한대를 「NAN」「INF」로 써 JS 에서 정의되지 않은 이름이 된다 — JSON 처럼 null 로 낸다.
+        if IsNan(V.VExtended^) or IsInfinite(V.VExtended^) then
+          Exit('null');
+        Exit(FloatToStr(V.VExtended^, TFormatSettings.Invariant));
+      end;
     vtCurrency:
       Exit(CurrToStr(V.VCurrency^, TFormatSettings.Invariant));
     vtObject:
@@ -874,6 +880,13 @@ type
     jrkBool
   );
 
+/// 실수를 Trunc 로 정수에 담을 수 있는지 본다. 범위 밖·NaN 이면 Trunc 가 EInvalidOp 를 낸다.
+function FitsTrunc(const AValue: Double): Boolean; inline;
+begin
+  // NaN 은 어느 비교도 거짓이라 여기서 함께 걸러진다.
+  Result := (AValue > -9.2E18) and (AValue < 9.2E18);
+end;
+
 /// <summary>
 ///   System.Json 의 형변환 게터(<c>Value</c>·<c>IntValue</c>·<c>LongValue</c>·<c>FloatValue</c>·<c>BoolValue</c>)가 이 항목을
 ///   <c>EJsonCastException</c>·<c>EConvertError</c> 없이 읽어 내는지 미리 판정한다. 항목이 nil 이면 False.
@@ -882,8 +895,8 @@ type
 ///   주의: 홑값 헬퍼는 게터의 두 예외를 잡아 기본값으로 바꾸지 않고 형을 먼저 본다. 예외를 잡는 방식이면
 ///   형이 갈리는 설정을 읽는 쪽에서 정상 경로마다 첫 기회 예외가 나 디버거를 멈춰 세운다(PathObj 와 같은 까닭).
 ///   판정은 게터의 분기를 그대로 따른다 — 여기서 True 면 게터를 그대로 부르므로 변환 결과는 같고,
-///   False 면 게터가 예외를 낼 자리라 기본값을 쓴다. 그 밖의 예외(거대한 실수의 Trunc 등)는
-///   게터에서 그대로 올라간다.
+///   False 면 게터가 예외를 낼 자리라 기본값을 쓴다. 정수로 읽을 때는 실수가 Int64 범위 안인지도 본다 —
+///   「1e300」 을 Trunc 하면 EInvalidOp 다.
 /// </remarks>
 function CanRead(AItem: PJsonDataValue; AKind: TJsonReadKind): Boolean;
 begin
@@ -902,6 +915,10 @@ begin
         // null 은 jdtObject(nil) 이다. 게터는 설정이 켜졌을 때만 null 을 ''/0/False 로 바꾸고 아니면 형변환 예외를 낸다.
         Result := JsonSerializationConfig.NullConvertsToValueTypes and AItem.IsNull;
       end;
+    jdtFloat:
+      begin
+        Result := not (AKind in [jrkInt, jrkInt64]) or FitsTrunc(AItem.FloatValue);
+      end;
     jdtString:
       begin
         var LFloat: Double;
@@ -910,13 +927,13 @@ begin
             begin
               var LInt: Integer;
               var LText := AItem.Value;
-              Result := TryStrToInt(LText, LInt) or JsonTryConvertStrToFloat(LText, LFloat);
+              Result := TryStrToInt(LText, LInt) or (JsonTryConvertStrToFloat(LText, LFloat) and FitsTrunc(LFloat));
             end;
           jrkInt64:
             begin
               var LInt64: Int64;
               var LText := AItem.Value;
-              Result := TryStrToInt64(LText, LInt64) or JsonTryConvertStrToFloat(LText, LFloat);
+              Result := TryStrToInt64(LText, LInt64) or (JsonTryConvertStrToFloat(LText, LFloat) and FitsTrunc(LFloat));
             end;
           jrkFloat:
             begin

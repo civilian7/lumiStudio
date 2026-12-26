@@ -833,8 +833,10 @@ begin
   begin
     var LAt := FRegEx.MatchedOffset;
     var LSubject := FRegEx.Subject;
-    if (LAt > 1) and (LAt <= Length(LSubject)) and LSubject[LAt].IsLowSurrogate and
-       LSubject[LAt - 1].IsHighSurrogate then
+    // 주의: LSubject[LAt].IsLowSurrogate 처럼 글자 도우미를 문자열 칸에 바로 부르면 Self 를 넘기려고 문자열을
+    //   통째로 복사한다(UniqueString) — 일치마다 O(n) 이라 Split·Replace·Matches 가 O(n^2) 가 된다. 코드값으로 견준다.
+    if (LAt > 1) and (LAt <= Length(LSubject)) and (Ord(LSubject[LAt]) >= $DC00) and (Ord(LSubject[LAt]) <= $DFFF) and
+       (Ord(LSubject[LAt - 1]) >= $D800) and (Ord(LSubject[LAt - 1]) <= $DBFF) then
     begin
       Result := FRegEx.MatchAgain;
       Continue;

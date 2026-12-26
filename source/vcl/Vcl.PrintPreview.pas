@@ -1623,7 +1623,10 @@ begin
     인쇄가 던지는 예외(프린터 없음·드라이버 오류)는 여기서 받아 알린다 — 툴바 처리기 밖으로 새면 앱의 전역 처리기로 간다. }
   var LPrinted := 0;
   try
-    LPrinted := TPrintJob.Print(FDoc, FOptions);
+    { 대화상자의 「현재 페이지」 — 지금 보고 있는 쪽이다. }
+    var LOptions := FOptions;
+    LOptions.CurrentPage := FPageNo;
+    LPrinted := TPrintJob.Print(FDoc, LOptions);
   except
     on E: Exception do
     begin

@@ -316,6 +316,16 @@ type
   /// <summary>내보내기 선택의 집합. 비어 있으면 기본(벡터).</summary>
   TPrintExportOptions = set of TPrintExportOption;
 
+  /// <summary>범위 안에서 어느 페이지를 낼지.</summary>
+  TPrintPageSet = (
+    /// <summary>모든 페이지.</summary>
+    psAll,
+    /// <summary>홀수 페이지만(1, 3, 5 …).</summary>
+    psOdd,
+    /// <summary>짝수 페이지만(2, 4, 6 …).</summary>
+    psEven
+  );
+
   /// <summary>인쇄 여백·제목 등 잡 설정.</summary>
   TPrintOptions = record
     /// <summary>사방 여백(mm). 기본 12.7mm(0.5인치).</summary>
@@ -346,6 +356,10 @@ type
     FromPage: Integer;
     /// <summary>인쇄할 마지막 쪽. 0 이면 끝까지.</summary>
     ToPage: Integer;
+    /// <summary>범위 안에서 홀수·짝수 쪽만 낼지(쪽 번호 기준). 기본은 모든 쪽. 파일 내보내기도 따른다.</summary>
+    PageSet: TPrintPageSet;
+    /// <summary>지금 보고 있는 쪽(1부터). 인쇄 대화상자의 「현재 페이지」 가 이 쪽이다. 0 이면 고를 수 없다.</summary>
+    CurrentPage: Integer;
     /// <summary>매수. 1 이상.</summary>
     Copies: Integer;
     /// <summary>한 부씩(1·2·3, 1·2·3) 인쇄할지. False 면 쪽마다 매수만큼(1·1, 2·2, 3·3).</summary>
@@ -354,6 +368,9 @@ type
     InkLevel: Integer;
     /// <summary>파일 내보내기의 선택. 기본은 빈 집합 — PDF 는 글자·선(벡터)으로 나간다.</summary>
     ExportOptions: TPrintExportOptions;
+    /// <summary>쪽 번호가 <c>PageSet</c> 에 드는지. 범위(<c>FromPage</c>~<c>ToPage</c>)는 보지 않는다.</summary>
+    /// <param name="APageNo">쪽 번호(1부터).</param>
+    function InPageSet(APageNo: Integer): Boolean;
     /// <summary>기본값을 채운 옵션.</summary>
     class function Default: TPrintOptions; static;
   end;
@@ -1229,10 +1246,22 @@ begin
   Result.Title := '';
   Result.FromPage := 0;
   Result.ToPage := 0;
+  Result.PageSet := psAll;
+  Result.CurrentPage := 0;
   Result.Copies := 1;
   Result.Collate := True;
   Result.InkLevel := 100;
   Result.ExportOptions := [];
+end;
+
+function TPrintOptions.InPageSet(APageNo: Integer): Boolean;
+begin
+  case PageSet of
+    psOdd: Result := Odd(APageNo);
+    psEven: Result := not Odd(APageNo);
+  else
+    Result := True;
+  end;
 end;
 
 {$ENDREGION}
@@ -1679,20 +1708,26 @@ begin
     Exit;
   end;
 
+  var LPages: TArray<Integer> := nil;
+  for var P := LFrom to LTo do
+  begin
+    if AOptions.InPageSet(P) then
+    begin
+      LPages := LPages + [P];
+    end;
+  end;
+
   var LCopies := Max(1, AOptions.Copies);
   if AOptions.Collate then
   begin
     for var C := 1 to LCopies do
     begin
-      for var P := LFrom to LTo do
-      begin
-        Result := Result + [P];
-      end;
+      Result := Result + LPages;
     end;
   end
   else
   begin
-    for var P := LFrom to LTo do
+    for var P in LPages do
     begin
       for var C := 1 to LCopies do
       begin
@@ -1725,7 +1760,9 @@ begin
 
       var LChoice: TPrintResult;
       var LPrinterBefore := Vcl.Printers.Printer.PrinterIndex;
-      if not PrintConfirmPrinter(LMaxPage, LChoice, LOptions.InkLevel) then
+      { the page looked at may be beyond the last one on this printer's paper }
+      var LCurrentPage := if LOptions.CurrentPage <= LMaxPage then LOptions.CurrentPage else 0;
+      if not PrintConfirmPrinter(LMaxPage, LChoice, LOptions.InkLevel, LCurrentPage, LOptions.PageSet) then
       begin
         Exit;
       end;
@@ -1739,7 +1776,8 @@ begin
       LOptions.Copies := Max(1, LChoice.Copies);
       LOptions.Collate := LChoice.Collate;
       LOptions.InkLevel := LChoice.InkLevel;
-      if LChoice.Range = prPageRange then
+      LOptions.PageSet := LChoice.PageSet;
+      if LChoice.Range in [prPageRange, prCurrentPage] then
       begin
         LOptions.FromPage := LChoice.PageFrom;
         LOptions.ToPage := LChoice.PageTo;

@@ -39,6 +39,12 @@ type
     procedure Environment_OfTheTargetKeepsTheMask;
     { a detail longer than a message is cut after it was masked: the half of a token that is left would not match }
     procedure On_MasksBeforeItCuts;
+    { a datagram holds 64 KB, a Korean letter is three bytes: what did not fit went back to the front of the queue
+      again and again, and nothing after it was sent }
+    procedure Udp_TextBeyondADatagramDoesNotBlock;
+    procedure Udp_CutTextIsMaskedFirst;
+    procedure Udp_PortOutOfRangeIsTheDefault;
+    procedure Uninstall_WithoutAViewerDoesNotWait;
   end;
 
 implementation
@@ -50,6 +56,7 @@ uses
   System.SyncObjs,
   System.IOUtils,
   Winapi.Windows,
+  Winapi.Winsock2,
   System.NetEncoding,
   System.Json,
   System.Log,
@@ -472,6 +479,115 @@ begin
   AssertEquals('entries', 1, Length(Sent));
   AssertTrue('the token is not in it', Pos('eyJ', Sent[0].Detail) = 0);
   AssertTrue('its stars are: ' + Copy(Sent[0].Detail, Length(Sent[0].Detail) - 20, 21), Sent[0].Detail.EndsWith(' **** end'));
+end;
+
+{ the texts a UDP viewer on this PC gets, until one is ALast }
+function RelayedByUdp(AMask: Boolean; const ALast: string; const AWrite: TProc): TArray<string>;
+var
+  Data: TWSAData;
+  Address: TSockAddrIn;
+begin
+  Result := nil;
+  WSAStartup($0202, Data);
+  var Viewer := socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+  try
+    FillChar(Address, SizeOf(Address), 0);
+    Address.sin_family := AF_INET;
+    Address.sin_addr.S_addr := htonl(INADDR_LOOPBACK);
+    if bind(Viewer, PSockAddr(@Address)^, SizeOf(Address)) <> 0 then
+      raise Exception.Create('no port to listen on');
+    var Size: Integer := SizeOf(Address);
+    getsockname(Viewer, PSockAddr(@Address)^, Size);
+    var Wait: Cardinal := 200;
+    setsockopt(Viewer, SOL_SOCKET, SO_RCVTIMEO, PAnsiChar(@Wait), SizeOf(Wait));
+
+    var Options := TLogRelayOptions.Default;
+    Options.Transport := lrtUdp;
+    Options.UdpPort := ntohs(Address.sin_port);
+    Options.Mask := AMask;
+    TLogRelay.Install('LogRelayTest', Options);
+    try
+      AWrite();
+      var Ends := GetTickCount64 + 5000;
+      while GetTickCount64 < Ends do
+      begin
+        var Bytes: TBytes;
+        SetLength(Bytes, 65536);
+        var Got := recv(Viewer, PAnsiChar(@Bytes[0]), Length(Bytes), 0);
+        if Got <= 0 then
+          Continue;
+
+        SetLength(Bytes, Got);
+        var Parsed := TJsonBaseObject.Parse(TEncoding.UTF8.GetString(Bytes)) as TJsonObject;
+        try
+          if Parsed.S['type'] <> 'batch' then
+            Continue;
+
+          for var I := 0 to Parsed.A['items'].Count - 1 do
+          begin
+            Result := Result + [Parsed.A['items'].O[I].S['text']];
+            if Result[High(Result)] = ALast then
+              Exit;
+          end;
+        finally
+          Parsed.Free;
+        end;
+      end;
+    finally
+      TLogRelay.Uninstall;
+    end;
+  finally
+    closesocket(Viewer);
+    WSACleanup;
+  end;
+end;
+
+procedure TLogRelayPathTests.Udp_TextBeyondADatagramDoesNotBlock;
+begin
+  var Sent := RelayedByUdp(False, 'after', procedure
+    begin
+      TLog.Instance.Info('before', 'test');
+      TLog.Instance.Info(StringOfChar('가', 60000), 'test');
+      TLog.Instance.Info('after', 'test');
+    end);
+  AssertEquals('entries', 3, Length(Sent));
+  AssertEquals('before', Sent[0]);
+  AssertTrue('cut', Sent[1].StartsWith('가가가') and Sent[1].EndsWith('…') and (Length(Sent[1]) < 60000));
+  AssertEquals('after', Sent[2]);
+end;
+
+procedure TLogRelayPathTests.Udp_CutTextIsMaskedFirst;
+begin
+  { the cut falls into the token }
+  var Token := 'eyJ' + StringOfChar('a', 40) + '.' + StringOfChar('b', 40) + '.' + StringOfChar('c', 40);
+  var Sent := RelayedByUdp(True, 'after', procedure
+    begin
+      TLog.Instance.Info(StringOfChar('가', LOG_RELAY_UDP_CHARS div 4 - 21) + ' ' + Token + ' ' + StringOfChar('나', 60000), 'test');
+      TLog.Instance.Info('after', 'test');
+    end);
+  AssertEquals('entries', 2, Length(Sent));
+  AssertTrue('the token is not in it', Pos('eyJ', Sent[0]) = 0);
+  AssertTrue('its stars are', Pos(' **** ', Sent[0]) > 0);
+end;
+
+procedure TLogRelayPathTests.Udp_PortOutOfRangeIsTheDefault;
+begin
+  var Parsed: TLogRelayOptions;
+  AssertTrue(TLogRelayOptions.TryParse('udp://host:70000', Parsed));
+  AssertEquals(LOG_RELAY_UDP_PORT, Integer(Parsed.UdpPort));
+  AssertTrue(TLogRelayOptions.TryParse('udp://host:4464', Parsed));
+  AssertEquals(4464, Integer(Parsed.UdpPort));
+end;
+
+{ the program's end waited a second for a queue nobody empties }
+procedure TLogRelayPathTests.Uninstall_WithoutAViewerDoesNotWait;
+begin
+  TLogRelay.Install('LogRelayTest', OptionsFor(NewPipeName, False));
+  TLog.Instance.Info('nobody reads this', 'test');
+  Sleep(300);
+  var Began := GetTickCount64;
+  TLogRelay.Uninstall;
+  AssertTrue(Format('%d ms', [GetTickCount64 - Began]), GetTickCount64 - Began < 500);
 end;
 
 initialization

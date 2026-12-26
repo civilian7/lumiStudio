@@ -101,6 +101,7 @@ type
     FIconName: string;
     FMovable: Boolean;
     FPanelId: string;
+    FStacked: Boolean;
     FWorkbench: TWorkbench;
 
     FOnShownChanged: TWorkbenchShownEvent;
@@ -170,6 +171,14 @@ type
     /// <summary>판 ID. 저장본·명령 이름(<c>view.panel.&lt;ID&gt;</c>)의 열쇠다.</summary>
     /// <remarks>주의: 등록 뒤에는 바꿀 수 없다(클래스 설명 참조). 디자이너에서는 같은 워크벤치 안의 겹침을 그 자리에서 막는다.</remarks>
     property PanelId: string read FPanelId write SetPanelId;
+    /// <summary>
+    ///   True 면 기본 배치에서 같은 영역의 앞 판 <b>아래에 쌓는다</b> — 탭으로 합치지 않아 둘이 함께 보인다.
+    ///   기본은 False(탭).
+    /// </summary>
+    /// <remarks>
+    ///   예: 구조(위)·속성(아래). 기본 배치·저장본에 없던 판을 붙일 때만 쓴다 — 사람이 옮긴 배치는 저장본이 따른다.
+    /// </remarks>
+    property Stacked: Boolean read FStacked write FStacked default False;
     /// <summary>탭 순서 — 판은 도크 패널마다 하나뿐이라 뜻이 없어 <c>.dfm</c> 에 싣지 않는다.</summary>
     property TabOrder stored False;
     /// <summary>위 — 도크가 정하므로 <c>.dfm</c> 에 싣지 않는다.</summary>
@@ -240,6 +249,8 @@ type
     function  DesignTabStrip(const AArea: TRect): TRect;
     /// <summary>판의 탭 사각형. 미리보기에 없으면 빈 사각형.</summary>
     function  DesignTabRect(APanel: TWorkbenchPanel): TRect;
+    /// <summary>판을 기준 판 곁에 기본 방식으로 붙인다 — 탭(가운데), <c>Stacked</c> 면 아래.</summary>
+    procedure DockByDefault(AManager: TDockManager; const AAnchor, AId: string);
     procedure DockUnknownPanels(const AKnown: TArray<string>);
     procedure EndLayoutUpdate;
     procedure EnforceAllowedAreas;
@@ -957,7 +968,7 @@ begin
     LManager.AddFirstPanel(LIds[0]);
     for var I := 1 to High(LIds) do
     begin
-      LManager.DockPanel(LIds[0], daCenter, LIds[I]);
+      DockByDefault(LManager, LIds[0], LIds[I]);
     end;
 
     LManager.ShowPanel(LIds[0]);
@@ -1270,6 +1281,19 @@ begin
   end;
 end;
 
+procedure TWorkbench.DockByDefault(AManager: TDockManager; const AAnchor, AId: string);
+begin
+  var LPanel := FindPanel(AId);
+  if Assigned(LPanel) and LPanel.FStacked then
+  begin
+    AManager.DockPanel(AAnchor, daBottom, AId);
+  end
+  else
+  begin
+    AManager.DockPanel(AAnchor, daCenter, AId);
+  end;
+end;
+
 procedure TWorkbench.DockUnknownPanels(const AKnown: TArray<string>);
 begin
   for var LPanel in FPanels do
@@ -1301,7 +1325,7 @@ begin
     end
     else
     begin
-      LManager.DockPanel(LAnchors[0], daCenter, LId);
+      DockByDefault(LManager, LAnchors[0], LId);
     end;
   end;
 end;
@@ -1363,7 +1387,7 @@ begin
     end
     else
     begin
-      LTarget.DockPanel(LAnchors[0], daCenter, LId);
+      DockByDefault(LTarget, LAnchors[0], LId);
     end;
   end;
 end;

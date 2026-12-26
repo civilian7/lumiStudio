@@ -96,6 +96,8 @@ type
     /// <param name="ADetectDeleted">true 면 매니페스트에 없는 로컬 전용 파일도 ckDeleted 로 보고</param>
     /// <param name="AWorkers">병렬 해시 워커 수(0=코어 수)</param>
     /// <returns>모든 항목의 분류(ckUnchanged 포함). 변경만 원하면 ChangedOnly 사용</returns>
+    /// <remarks>주의: 상대경로가 <paramref name="ALocalRoot"/> 밖을 가리키는 항목(<c>..</c>·드라이브·UNC·뿌리 경로)은
+    ///   결과에서 뺀다. 매니페스트는 서버가 주는 값이라, 그대로 두면 받는 쪽이 루트 밖 파일을 읽고 덮어쓴다.</remarks>
     class function Compare(const AManifest: TArray<TFileEntry>; const ALocalRoot: string;
       ADetectDeleted: Boolean = False; AWorkers: Integer = 0): TArray<TFileChange>; static;
 
@@ -248,9 +250,32 @@ begin
   end;
 end;
 
+{ ARel 이 ARoot(전체 경로) 아래의 상대 경로면 그 전체 경로. 밖을 가리키면 빈 문자열. }
+function PathUnderRoot(const ARoot, ARel: string): string;
+begin
+  { ':' 는 드라이브(C:x)이거나 파일에 딸린 스트림(a.txt:b)이다. }
+  if (ARel = '') or (ARel.IndexOf(':') >= 0) or CharInSet(ARel[1], ['\', '/']) then
+  begin
+    Exit('');
+  end;
+
+  var LRoot := IncludeTrailingPathDelimiter(ARoot);
+  Result := ExpandFileName(LRoot + ARel);
+  if not Result.StartsWith(LRoot, True) then
+  begin
+    Result := '';
+  end;
+end;
+
 class function TManifest.Compare(const AManifest: TArray<TFileEntry>; const ALocalRoot: string;
   ADetectDeleted: Boolean; AWorkers: Integer): TArray<TFileChange>;
 begin
+  var LRootFull := GetCurrentDir;
+  if ALocalRoot <> '' then
+  begin
+    LRootFull := ExpandFileName(ALocalRoot);
+  end;
+
   var LChanges := TList<TFileChange>.Create;
   try
     // 매니페스트 상대경로 집합(삭제 감지 + 빠른 조회용, Windows 대소문자 무시)
@@ -265,7 +290,12 @@ begin
           var LRel := NormalizeRel(AManifest[I].RelPath);
           LSeen.AddOrSetValue(LRel.ToLower, True);
 
-          var LLocal := TPath.Combine(ALocalRoot, LRel);
+          { 다듬기 전의 경로로 본다 — 결과에 실리는 것도 그것이다. }
+          var LLocal := PathUnderRoot(LRootFull, AManifest[I].RelPath);
+          if LLocal = '' then
+          begin
+            Continue;
+          end;
 
           var LChange: TFileChange;
           LChange.RelPath := AManifest[I].RelPath;

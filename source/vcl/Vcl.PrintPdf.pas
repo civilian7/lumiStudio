@@ -2025,6 +2025,8 @@ begin
 
     for var I := Context.FromPage to Context.ToPage do
     begin
+      if not Context.HasPage(I) then
+        Continue;
       var Content := '';
       var Drawn := False;
       if Book <> nil then
@@ -2108,10 +2110,8 @@ begin
   if Context.PageCount <= 0 then
     Exit;
   Context.PageInfo.PageCount := Context.PageCount;
-  Context.FromPage := Max(1, AOptions.FromPage);
-  Context.ToPage := Context.PageCount;
-  if (AOptions.ToPage > 0) and (AOptions.ToPage < Context.ToPage) then
-    Context.ToPage := AOptions.ToPage;
+  if not Context.TakeRange then
+    Exit;
   Context.Dpi := 150;
 
   Result := Write(Context, AStream, ASettings);

@@ -13,7 +13,8 @@ uses
   FormVisibleTests,
   ListHeadingTests,
   MouseShiftTests,
-  ShowingChangedTests;
+  ShowingChangedTests,
+  ControlDefectsTests;
 {$ENDREGION}
 
 begin

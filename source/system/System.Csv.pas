@@ -48,7 +48,8 @@ type
     FReader: TStreamReader;
     FStream: TStream;
 
-    function ParseFields(const ABuf: string; AEofForce: Boolean; out AFields: TArray<string>): Boolean;
+    function ParseFields(const ABuf: string): TArray<string>;
+    function QuoteOpenAfter(const ALine: string; AOpen: Boolean): Boolean;
   public
     constructor Create(AStream: TStream; AOwnsStream: Boolean; const AOptions: TCsvOptions; AEncoding: TEncoding = nil);
     destructor Destroy; override;
@@ -236,7 +237,7 @@ begin
   inherited;
 end;
 
-function TCsvReader.ParseFields(const ABuf: string; AEofForce: Boolean; out AFields: TArray<string>): Boolean;
+function TCsvReader.ParseFields(const ABuf: string): TArray<string>;
 type
   TState = (sStart, sUnquoted, sQuoted, sQuoteEnd);
 var
@@ -316,55 +317,106 @@ begin
       end;
     end;
 
-    if (LState = sQuoted) and (not AEofForce) then
-      Exit(False);   // 따옴표 미종료 → 다음 줄 필요
-
-    AddField;        // 마지막 필드 마감(sStart/sUnquoted/sQuoteEnd/강제sQuoted)
-    AFields := LList.ToArray;
-    Result := True;
+    AddField;        // 마지막 필드 마감(닫히지 않은 따옴표도 여기서 끝낸다)
+    Result := LList.ToArray;
   finally
     LList.Free;
     LField.Free;
   end;
 end;
 
+function TCsvReader.QuoteOpenAfter(const ALine: string; AOpen: Boolean): Boolean;
+type
+  TState = (sStart, sUnquoted, sQuoted, sQuoteEnd);
+var
+  LState: TState;
+begin
+  // ParseFields 와 같은 상태 기계를 따옴표가 열려 있는지만 보며 돈다.
+  if AOpen then
+  begin
+    LState := sQuoted;
+  end
+  else
+  begin
+    LState := sStart;
+  end;
+
+  for var LCh in ALine do
+  begin
+    case LState of
+      sStart:
+        if LCh = FOptions.Quote then
+        begin
+          LState := sQuoted;
+        end
+        else
+        if LCh <> FOptions.Delimiter then
+        begin
+          LState := sUnquoted;
+        end;
+      sUnquoted:
+        if LCh = FOptions.Delimiter then
+        begin
+          LState := sStart;
+        end;
+      sQuoted:
+        if LCh = FOptions.Quote then
+        begin
+          LState := sQuoteEnd;
+        end;
+      sQuoteEnd:
+        if LCh = FOptions.Quote then
+        begin
+          LState := sQuoted;
+        end
+        else
+        if LCh = FOptions.Delimiter then
+        begin
+          LState := sStart;
+        end
+        else
+        begin
+          LState := sUnquoted;
+        end;
+    end;
+  end;
+
+  Result := LState = sQuoted;
+end;
+
 function TCsvReader.Next: Boolean;
 const
   MAX_RECORD_LEN = 16 * 1024 * 1024;   // 16MB — 미종료 따옴표로 한 레코드가 파일 전체를 누적하는 DoS 방어
 var
-  LBuf: string;
-  LLine: string;
-  LFields: TArray<string>;
-  LEof: Boolean;
+  LBuf: TStringBuilder;
+  LOpen: Boolean;
 begin
   if FReader.EndOfStream then
     Exit(False);
 
-  LBuf := '';
-  repeat
-    LLine := FReader.ReadLine;
-    if LBuf = '' then
-      LBuf := LLine
-    else
-      // 멀티라인 따옴표 필드의 줄바꿈 복원.
-      // 한계: FReader.ReadLine(TStreamReader)이 줄 종단자(CRLF/CR/LF)를 삼켜 원본을 알 수 없으므로
-      //       항상 LF(#10)로 정규화한다. 인용필드 내 CRLF 는 왕복 시 LF 로 손실됨(원본 종단자 정보 부재로 보존 불가).
-      LBuf := LBuf + #10 + LLine;
+  // 주의: 레코드가 끝났는지는 새 줄만 훑어 따옴표 상태를 이어 가며 가린다 — 줄마다 누적 버퍼 전체를 다시
+  //   파싱하면 닫히지 않은 따옴표 뒤의 짧은 줄 수십만 개가 O(n^2) 로 멈춘 것처럼 보인다.
+  LBuf := TStringBuilder.Create;
+  try
+    LOpen := False;
+    repeat
+      if LOpen then
+      begin
+        // 따옴표 필드 안의 줄바꿈. TStreamReader.ReadLine 이 종단자(CRLF/CR/LF)를 삼키므로 LF 로 맞춘다.
+        LBuf.Append(#10);
+      end;
 
-    LEof := FReader.EndOfStream;
+      var LLine := FReader.ReadLine;
+      LBuf.Append(LLine);
+      LOpen := QuoteOpenAfter(LLine, LOpen);
+    until (not LOpen) or FReader.EndOfStream or (LBuf.Length > MAX_RECORD_LEN);
 
-    { 미종료 따옴표로 레코드가 비정상적으로 커지면 강제로 종료 처리(force=True)해 무제한 누적을 막는다. }
-    if System.Length(LBuf) > MAX_RECORD_LEN then
-      LEof := True;
+    FCurrent := ParseFields(LBuf.ToString);
+  finally
+    LBuf.Free;
+  end;
 
-    if ParseFields(LBuf, LEof, LFields) then
-    begin
-      FCurrent := LFields;
-      Exit(True);
-    end;
-  until LEof;
-
-  Result := False;   // EOF 시 ParseFields(force=True)=True 라 실질 미도달
+  Result := True;
 end;
 
 function TCsvReader.FieldByIndex(AIndex: Integer): string;
