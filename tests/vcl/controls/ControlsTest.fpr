@@ -8,6 +8,7 @@ program ControlsTest;
 {$REGION 'uses'}
 uses
   LumiTests,
+  ActionUpdateTests,
   ControlsTests,
   FocusEnterTests,
   FormVisibleTests,

@@ -434,6 +434,10 @@ type
     FAutoHint: Boolean;
     FIdleText: string;
     FHintHooked: Boolean;
+    FSimplePanel: Boolean;
+    FSimpleText: string;
+    { SimplePanel 일 때 SimpleText 대신 보이는 롱힌트 }
+    FSimpleHint: string;
     { 메시지 칸이 지금 롱힌트를 보이고 있는가 — 빈 힌트가 「힌트를 걷어라」인지 「아무 일 없음」인지 가른다. }
     FHintShowing: Boolean;
 
@@ -454,6 +458,11 @@ type
     procedure ApplyLongHint(const AText: string);
     procedure SetAutoHint(AValue: Boolean);
     procedure SetIdleText(const AValue: string);
+    procedure SetSimplePanel(AValue: Boolean);
+    procedure SetSimpleText(const AValue: string);
+    /// <summary><c>SimplePanel</c> 이 지금 보이는 글.</summary>
+    function  ShownSimpleText: string;
+    function  SimpleTextRect: TRect;
     function  GetPanels: TStatusPanels;
     function  HasKeyboardPanel: Boolean;
     function  IsInGripArea(AX, AY: Integer): Boolean;
@@ -589,6 +598,17 @@ type
     ///   <c>.dfm</c> 에 실어, 언어를 바꿔도 폼에 남은 옛 문구가 이긴다.
     /// </remarks>
     property IdleText: string read GetIdleText write SetIdleText stored IsIdleTextStored;
+    /// <summary>
+    ///   True 면 칸들 대신 <see cref="SimpleText"/> 하나를 바 전체에 보입니다(델파이와 같음). 기본 False.
+    /// </summary>
+    /// <remarks>
+    ///   칸과 칸에 담긴 컨트롤은 감춰질 뿐 그대로 남아, False 로 되돌리면 다시 보입니다. 켜진 동안 롱힌트
+    ///   (<see cref="AutoHint"/>)는 이 자리에 보이고, 걷히면 <c>SimpleText</c> 로 돌아갑니다.
+    ///   주의: <see cref="ShowMessage"/> 의 메시지는 칸에 쓰이므로 켜진 동안에는 보이지 않습니다.
+    /// </remarks>
+    property SimplePanel: Boolean read FSimplePanel write SetSimplePanel default False;
+    /// <summary><see cref="SimplePanel"/> 이 True 일 때 보이는 글.</summary>
+    property SimpleText: string read FSimpleText write SetSimpleText;
     /// <summary>패널을 눌렀을 때 발생합니다. 패널 인덱스가 인자로 넘어옵니다.</summary>
     property OnPanelClick: TStatusBarClickEvent read FOnPanelClick write FOnPanelClick;
     /// <summary>패널을 더블클릭했을 때 발생합니다. 패널 인덱스가 인자로 넘어옵니다.</summary>
@@ -1854,6 +1874,18 @@ begin
     Exit;
   end;
 
+  { 주의: SimpleText 는 건드리지 않는다 — 앱이 넣은 글이 힌트에 덮여 사라지면 안 된다. }
+  if FSimplePanel then
+  begin
+    if FSimpleHint <> AText then
+    begin
+      FSimpleHint := AText;
+      Invalidate;
+    end;
+
+    Exit;
+  end;
+
   var LPanel := GetPanels.Find('message');
   if LPanel = nil then
   begin
@@ -1899,6 +1931,47 @@ begin
   if not (csDesigning in ComponentState) then
   begin
     HookHints(FAutoHint);
+  end;
+end;
+
+procedure TCustomStatusBar.SetSimplePanel(AValue: Boolean);
+begin
+  if FSimplePanel = AValue then
+  begin
+    Exit;
+  end;
+
+  FSimplePanel := AValue;
+  FSimpleHint := '';
+  LayoutPanels;
+  Invalidate;
+end;
+
+procedure TCustomStatusBar.SetSimpleText(const AValue: string);
+begin
+  if FSimpleText = AValue then
+  begin
+    Exit;
+  end;
+
+  FSimpleText := AValue;
+  if FSimplePanel then
+  begin
+    Invalidate;
+  end;
+end;
+
+function TCustomStatusBar.ShownSimpleText: string;
+begin
+  Result := if FSimpleHint <> '' then FSimpleHint else FSimpleText;
+end;
+
+function TCustomStatusBar.SimpleTextRect: TRect;
+begin
+  Result := Rect(MulDiv(FLeftPadding, CurrentPPI, 96), 1, ClientWidth, ClientHeight);
+  if FSizeGrip then
+  begin
+    Dec(Result.Right, MulDiv(GRIP_W, CurrentPPI, 96));
   end;
 end;
 
@@ -2042,6 +2115,21 @@ var
 
 begin
   LPanels := GetPanels;
+
+  { 칸은 자리가 없다 — 눌림·툴팁이 감춰진 칸을 가리키지 않게 사각을 비운다. }
+  if FSimplePanel then
+  begin
+    for var I := 0 to LPanels.Count - 1 do
+    begin
+      LPanels[I].Bounds := Rect(0, 0, 0, 0);
+      if Assigned(LPanels[I].Control) then
+      begin
+        LPanels[I].Control.Visible := False;
+      end;
+    end;
+
+    Exit;
+  end;
 
   LLeftPad := MulDiv(FLeftPadding, CurrentPPI, 96);
 
@@ -2393,6 +2481,11 @@ begin
 
   LPanels := GetPanels;
 
+  if FSimplePanel then
+  begin
+    D2D.DrawTextRect(SimpleTextRect, ShownSimpleText, taLeftJustify, FColors.Text);
+  end;
+
   { 보이는 마지막 패널 }
   var LastVisiblePanel := -1;
   for var I := 0 to LPanels.Count - 1 do
@@ -2404,7 +2497,7 @@ begin
   begin
     var LPanel := LPanels[I];
 
-    if not LPanel.Visible or (LPanel.PanelAlign <> spaLeft) then
+    if FSimplePanel or not LPanel.Visible or (LPanel.PanelAlign <> spaLeft) then
     begin
       Continue;
     end;
@@ -2423,7 +2516,7 @@ begin
   begin
     var LPanel := LPanels[I];
 
-    if not LPanel.Visible or (LPanel.PanelAlign <> spaRight) then
+    if FSimplePanel or not LPanel.Visible or (LPanel.PanelAlign <> spaRight) then
     begin
       Continue;
     end;
@@ -3063,6 +3156,22 @@ begin
   // 프로바이더가 메인 스레드에서 호출한다(VCL 접근 안전). 각 패널을 urText 항목으로 값복사 스냅샷 반환.
   Result := nil;
   LPanels := GetPanels;
+
+  if FSimplePanel then
+  begin
+    var LArea := SimpleTextRect;
+    var LText := Default(TUIAElement);
+    LText.Role := urText;
+    LText.Name := ShownSimpleText;
+    LText.Bounds := Rect(ClientToScreen(LArea.TopLeft), ClientToScreen(LArea.BottomRight));
+    LText.Row := -1;
+    LText.Col := -1;
+    LText.Enabled := True;
+    LText.Level := -1;
+    LText.ParentId := -1;
+    Exit([LText]);
+  end;
+
   if LPanels.Count = 0 then
   begin
     Exit;
@@ -3120,7 +3229,7 @@ begin
   // 마우스 클릭과 <b>같은 경로</b>로 보낸다 — 패널 OnClick·OnPanelClick·OnMessageClick 이
   // 모두 DispatchClick 에서 발생하므로, 따로 부르면 어느 하나가 빠진다.
   var LPanels := GetPanels;
-  if (AId < 0) or (AId >= LPanels.Count) then
+  if FSimplePanel or (AId < 0) or (AId >= LPanels.Count) then
   begin
     Exit;
   end;

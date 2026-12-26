@@ -37,9 +37,12 @@ type
 const
   poPortrait = System.UITypes.poPortrait;
   poLandscape = System.UITypes.poLandscape;
+  pcCopies = System.UITypes.pcCopies;
+  pcOrientation = System.UITypes.pcOrientation;
+  pcCollation = System.UITypes.pcCollation;
 type
-  TPrinterCapability = (pcCopies, pcOrientation, pcCollation);
-  TPrinterCapabilities = set of TPrinterCapability;
+  TPrinterCapability = System.UITypes.TPrinterCapability;
+  TPrinterCapabilities = System.UITypes.TPrinterCapabilities;
   EPrinter = class(Exception);
 
   TPrinter = class

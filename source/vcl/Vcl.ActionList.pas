@@ -50,6 +50,7 @@ type
     FGroupIndex: Integer;
     FOnHint: THintEvent;
     FChecking: Boolean;
+    FDisableIfNoHandler: Boolean;
     FLangKey: string;
     procedure SetLangKey(const AValue: string);
     function GetIndex: Integer;
@@ -84,6 +85,9 @@ type
     property AutoCheck: Boolean read FAutoCheck write SetAutoCheck default False;
     property Caption: string read FCaption write SetCaption;
     property Checked: Boolean read FChecked write SetChecked default False;
+    { Delphi's: an update nothing answers, of an action nothing executes, disables it. False as created; TAction sets
+      it. Not disabled when the list's OnExecute executes it (Delphi would, and a click then does nothing) }
+    property DisableIfNoHandler: Boolean read FDisableIfNoHandler write FDisableIfNoHandler default True;
     property Enabled: Boolean read FEnabled write SetEnabled default True;
     property GroupIndex: Integer read FGroupIndex write SetGroupIndex default 0;
     property HelpContext: THelpContext read FHelpContext write SetHelpContext default 0;
@@ -137,6 +141,8 @@ type
   TCustomActionClass = class of TCustomAction;
 
   TAction = class(TCustomAction)
+  public
+    constructor Create(AOwner: TComponent); override;
   published
     property AutoCheck;
     property Caption;
@@ -284,6 +290,12 @@ begin
   FEnabled := True;
   FVisible := True;
   FImageIndex := -1;
+end;
+
+constructor TAction.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  DisableIfNoHandler := True;
 end;
 
 destructor TContainedAction.Destroy;
@@ -529,6 +541,9 @@ begin
   if Suspended then
     Exit(False);
   Result := (Assigned(FActionList) and FActionList.UpdateAction(Self)) or inherited Update;
+  if not Result and FDisableIfNoHandler and Enabled and not (csDesigning in ComponentState) and
+    not (Assigned(FActionList) and Assigned(FActionList.OnExecute)) then
+    Enabled := Assigned(OnExecute);
 end;
 
 function TContainedAction.DoHint(var HintStr: string): Boolean;

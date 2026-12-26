@@ -621,8 +621,13 @@ begin
     Name.dwType := 1;   { PROPBAG2_TYPE_DATA }
     Name.vt := VT_R4;
     Name.pstrName := PWideChar('ImageQuality');
-    var Value: OleVariant := Single(EnsureRange(AQuality, 0, 100)) / 100;
-    Options.Write(1, @Name, @Value);
+    { VT_R4 set by hand: a Single put into a variant becomes a Double, which the encoder does not take - it went on with
+      its own quality }
+    var Value: OleVariant;
+    TVarData(Value).VType := varSingle;
+    TVarData(Value).VSingle := EnsureRange(AQuality, 0, 100) / 100;
+    if Options.Write(1, @Name, @Value) <> S_OK then
+      Fail(SRes(@SImageEncodeFailed));
   end;
   var Bgra := Converted(FPixels, FWidth, FHeight, FFormat, pfBGRA8);
   var Source := WicBitmap(FWidth, FHeight, Bgra);

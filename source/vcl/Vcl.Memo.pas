@@ -353,6 +353,8 @@ type
 
     /// <summary>현재 ImeMode 를 창에 적용한다(포커스 진입·레이아웃 변경 시).</summary>
     procedure ApplyImeMode;
+    procedure SetIme(AWindow: HWND); overload; override;
+    procedure ResetIme(AWindow: HWND); overload; override;
     procedure DoEnter; override;
     procedure DoExit; override;
     /// <summary>
@@ -2511,8 +2513,6 @@ procedure TCustomMemo.DoEnter;
 begin
   inherited;
 
-  ApplyImeMode;
-
   FCaretOn := True;
   SetTimer(Handle, CARET_TIMER_ID, GetCaretBlinkTime, nil);
   Invalidate;
@@ -3758,6 +3758,16 @@ begin
   end;
 
   ImeApply(Handle, FImeMode, FImeSavedContext);
+end;
+
+procedure TCustomMemo.SetIme(AWindow: HWND);
+begin
+  ApplyImeMode;
+end;
+
+procedure TCustomMemo.ResetIme(AWindow: HWND);
+begin
+  ImeRestore(WindowHandle, FImeSavedContext);
 end;
 
 procedure TCustomMemo.SetImeMode(AValue: TImeMode);

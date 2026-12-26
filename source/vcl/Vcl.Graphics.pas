@@ -2356,17 +2356,22 @@ end;
 class function TPicture.GraphicClassOf(const AExtension: string): TGraphicClass;
 begin
   var Wanted := LowerCase(AExtension.TrimLeft(['.']));
-  for var Entry in FileFormats do
-    if Entry.Extension = Wanted then
-      Exit(Entry.GraphicClass);
+  { the last registered first, as Delphi's }
+  for var Index := High(FileFormats) downto 0 do
+    if FileFormats[Index].Extension = Wanted then
+      Exit(FileFormats[Index].GraphicClass);
   Result := nil;
 end;
 
 class function TPicture.FileFilter: string;
 begin
   Result := '';
-  for var Entry in FileFormats do
+  for var Index := 0 to High(FileFormats) do
   begin
+    var Entry := FileFormats[Index];
+    { another class took the extension over: once in the list }
+    if GraphicClassOf(Entry.Extension) <> Entry.GraphicClass then
+      Continue;
     if Result <> '' then
       Result := Result + '|';
     Result := Result + Format('%s (*.%s)|*.%1:s', [Entry.Description, Entry.Extension]);
@@ -2450,7 +2455,9 @@ begin
   Result := '';
   var Masks := '';
   for var Entry in FileFormats do
-    if Entry.GraphicClass.InheritsFrom(GraphicClass) then
+    if Entry.GraphicClass.InheritsFrom(GraphicClass) and
+      ((TPicture.GraphicClassOf(Entry.Extension) = Entry.GraphicClass) or
+       not TPicture.GraphicClassOf(Entry.Extension).InheritsFrom(GraphicClass)) then
     begin
       if Result <> '' then
         Result := Result + '|';
@@ -2498,10 +2505,10 @@ end;
 procedure TPicture.LoadFromStream(AStream: TStream);
 begin
   { Delphi's: the registered class that says it reads the stream; a bitmap otherwise }
-  for var Format in FileFormats do
-    if Format.GraphicClass.CanLoadFromStream(AStream) then
+  for var Index := High(FileFormats) downto 0 do
+    if FileFormats[Index].GraphicClass.CanLoadFromStream(AStream) then
     begin
-      var NewGraphic := Format.GraphicClass.Create;
+      var NewGraphic := FileFormats[Index].GraphicClass.Create;
       try
         NewGraphic.LoadFromStream(AStream);
       except

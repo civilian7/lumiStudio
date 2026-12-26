@@ -629,6 +629,8 @@ const
 
 var
   Application: TApplication;
+  { the actions' updates, on idle after OnIdle (Done still True): the VCL's forms' (Vcl.WinForms) }
+  ActionIdleHook: procedure = nil;
 
 { The form AControl is drawn into, or nil. }
 function GetParentForm(AControl: TControl): TForm;
@@ -3125,6 +3127,8 @@ begin
   for var Events in ApplicationEventsSnapshot do
     if Assigned(Events.FOnIdle) then
       Events.FOnIdle(Self, Done);
+  if Done and Assigned(ActionIdleHook) then
+    ActionIdleHook();
   if Done and not FTerminated then
     WaitMessage;
 end;

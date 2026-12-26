@@ -153,6 +153,9 @@ type
     { VCL: the form is closing - OnClose decides what happens (Action) }
     procedure DoClose(var Action: TCloseAction); virtual;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+    { Delphi's: the actions of the controls showing on the form updated, whenever the application is idle (the form's
+      window visible and enabled). Tool bars and menus update theirs themselves }
+    procedure UpdateActions; virtual;
   public
     { the window SetTimer and PostMessage take: Handle, or for a form shown inside another (ShowInside, no window
       of its own) a message-only one, its messages to this form's WndProc }
@@ -458,10 +461,12 @@ procedure RegisterPopupOpenQuery(AQuery: Vcl.Base.Forms.TPopupOpenQuery);
 implementation
 
 uses
+  Winapi.Imm,
   Win32.UI.WindowsAndMessaging,
   { the tooltip window (themed, simple HTML) registers itself as HintWindowClass: a unit of a package starts only
     when something uses it }
   Vcl.HintWindow,
+  Vcl.Ime,
   Vcl.FormFile,
   { SC's theme follows the platform's style sheets (linked with every SC form program) }
   Vcl.Themes;
@@ -481,6 +486,10 @@ end;
 
 { ---- TCustomWinForm ---- }
 
+type
+  { Changed is protected }
+  TDrawnCanvas = class(Vcl.Graphics.TCanvas);
+
 {$DEFINE CONTROL_SURFACE_IMPL}
 {$I Vcl.VclSurface.inc}
 {$UNDEF CONTROL_SURFACE_IMPL}
@@ -499,8 +508,20 @@ begin
   PrepareNewForm;
 end;
 
+var
+  { every TCustomWinForm there is, under UILock }
+  LiveForms: TList;
+
 procedure TCustomWinForm.PrepareNewForm;
 begin
+  UILock;
+  try
+    if not Assigned(LiveForms) then
+      LiveForms := TList.Create;
+    LiveForms.Add(Self);
+  finally
+    UIUnlock;
+  end;
   FDefaultMonitor := dmActiveForm;
   FScaled := True;
   FPosition := poDefaultPosOnly;
@@ -569,6 +590,13 @@ end;
 
 destructor TCustomWinForm.Destroy;
 begin
+  UILock;
+  try
+    if Assigned(LiveForms) then
+      LiveForms.Remove(Self);
+  finally
+    UIUnlock;
+  end;
   if FReleasePending then
   begin
     FReleasePending := False;
@@ -1843,6 +1871,125 @@ begin
 end;
 { ---- forms ---- }
 
+{ ---- the actions' updates ---- }
+
+type
+  { an action whose update raised, and what it said }
+  TFailedUpdate = record
+    Source: Pointer;
+    Text: string;
+  end;
+
+var
+  FailedUpdates: TArray<TFailedUpdate>;
+
+{ an update that raises raises again on every idle: said once, and again when it says something else or has worked
+  in between }
+procedure UpdateFailed(ASource: Pointer; E: Exception);
+begin
+  var Text := string(E.ClassName) + ': ' + E.Message;
+  for var I := 0 to High(FailedUpdates) do
+    if FailedUpdates[I].Source = ASource then
+    begin
+      if FailedUpdates[I].Text = Text then
+        Exit;
+      FailedUpdates[I].Text := Text;
+      Vcl.Base.Forms.Application.HandleException(E);
+      Exit;
+    end;
+  var Failed: TFailedUpdate;
+  Failed.Source := ASource;
+  Failed.Text := Text;
+  FailedUpdates := FailedUpdates + [Failed];
+  Vcl.Base.Forms.Application.HandleException(E);
+end;
+
+procedure UpdateWorked(ASource: Pointer);
+begin
+  for var I := High(FailedUpdates) downto 0 do
+    if FailedUpdates[I].Source = ASource then
+      Delete(FailedUpdates, I, 1);
+end;
+
+{ on AForm and showing there. A control its action has hidden is asked too, as a tool bar's items are: its OnUpdate is
+  what shows it again }
+function IsAskedOn(AControl: TCustomWinControl; AForm: TCustomWinForm): Boolean;
+begin
+  Result := False;
+  if [csDestroying, csDesigning] * AControl.ComponentState <> [] then
+    Exit;
+  var Control: Vcl.Base.Controls.TControl := AControl;
+  if not Control.OwnVisible then
+  begin
+    if not (AControl.Action is TCustomAction) or TCustomAction(AControl.Action).Visible then
+      Exit;
+    Control := Control.Parent;
+  end;
+  while Assigned(Control) do
+  begin
+    if Control = Vcl.Base.Controls.TControl(AForm) then
+      Exit(True);
+    { of a form shown inside this one: that form's }
+    if (Control is Vcl.Base.Forms.TForm) or not Control.OwnVisible then
+      Exit;
+    Control := Control.Parent;
+  end;
+end;
+
+procedure TCustomWinForm.UpdateActions;
+begin
+  if (csDesigning in ComponentState) or not Showing then
+    Exit;
+  { an update may free controls, and this form: the list is asked again each time, and the form's own fields are not }
+  for var I := ActionClientCount - 1 downto 0 do
+  begin
+    var Client := ActionClientAt(I);
+    if not Assigned(Client) or not IsAskedOn(Client, Self) then
+      Continue;
+    var Source := Pointer(Client.Action);
+    if Source = nil then
+      Source := Client;
+    try
+      Client.InitiateAction;
+      if Length(FailedUpdates) > 0 then
+        UpdateWorked(Source);
+    except
+      on E: Exception do
+        UpdateFailed(Source, E);
+    end;
+  end;
+end;
+
+procedure UpdateActionsOnIdle;
+begin
+  if not Assigned(LiveForms) then
+    Exit;
+  for var I := LiveForms.Count - 1 downto 0 do
+  begin
+    var Form: TCustomWinForm := nil;
+    UILock;
+    try
+      if I < LiveForms.Count then
+        Form := TCustomWinForm(LiveForms[I]);
+    finally
+      UIUnlock;
+    end;
+    if not Assigned(Form) or (csDestroying in Form.ComponentState) then
+      Continue;
+    { a form shown inside another: its host's window }
+    var Host := Form.WindowControl;
+    if not Assigned(Host) or (Host.Handle = 0) or not IsWindowVisible(Host.Handle) or not IsWindowEnabled(Host.Handle) or
+      (GetWindowThreadProcessId(Host.Handle, nil) <> GetCurrentThreadId) then
+      Continue;
+    try
+      Form.UpdateActions;
+    except
+      on E: Exception do
+        UpdateFailed(Form, E);
+    end;
+  end;
+end;
+
 function GetParentForm(AControl: Vcl.Base.Controls.TControl; ATopForm: Boolean): TCustomWinForm;
 begin
   var Control := AControl;
@@ -1959,8 +2106,11 @@ initialization
   Screen := TScreen.Create;
   SurfaceKeyPressHook := FormKeyPress;
   FormSurfaceValueHook := FormSurfaceValue;
+  ActionIdleHook := UpdateActionsOnIdle;
 
 finalization
+  ActionIdleHook := nil;
+  FreeAndNil(LiveForms);
   if HoverTimer <> 0 then
     KillTimer(0, HoverTimer);
   if HoverHook <> 0 then

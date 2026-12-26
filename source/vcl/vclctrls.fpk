@@ -61,7 +61,6 @@ contains
   Vcl.Image,
   Vcl.Image.Types,
   Vcl.ImageBox,
-  Vcl.Ime,
   Vcl.ImgList,
   Vcl.InputStyle,
   Vcl.ItemAction,

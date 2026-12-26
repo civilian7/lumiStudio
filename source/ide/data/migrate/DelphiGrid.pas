@@ -88,6 +88,8 @@ type
     procedure SetSelection(const AValue: TGridRect);
     function GetTopRow: Integer;
     procedure SetTopRow(AValue: Integer);
+    function GetVisibleColCount: Integer;
+    function GetVisibleRowCount: Integer;
     procedure DrawTheCell(Sender: TObject; AD2D: TD2DCanvas; ACol, ARow: Integer; ARect: TRect; var AHandled: Boolean);
     procedure AskText(Sender: TObject; ACol, ARow: Integer; var AHandled: Boolean);
     procedure TellText(Sender: TObject; ACol, ADataRow: Integer; const AOldValue, ANewValue: string);
@@ -125,6 +127,10 @@ type
     property RowHeights[ARow: Integer]: Integer read GetRowHeight write SetRowHeight;
     property Selection: TGridRect read GetSelection write SetSelection;
     property TopRow: Integer read GetTopRow write SetTopRow;
+    { the columns and the rows wholly seen, without the fixed ones: LeftCol + VisibleColCount - 1 is the last such
+      column. 1 at least when there is one, as Delphi's }
+    property VisibleColCount: Integer read GetVisibleColCount;
+    property VisibleRowCount: Integer read GetVisibleRowCount;
   published
     { before what follows from them }
     property DefaultColWidth: Integer read GetDefaultColWidth write SetDefaultColWidth default 64;
@@ -466,6 +472,32 @@ end;
 procedure TDrawGrid.SetTopRow(AValue: Integer);
 begin
   inherited TopRow := AValue - HeaderRows;
+end;
+
+function TDrawGrid.GetVisibleColCount: Integer;
+begin
+  Result := 0;
+  var First := LeftCol;
+  if First < FixedCols then
+    First := FixedCols;
+  if First >= Columns.Count then
+    Exit;
+  var SeenRight := ScrollLeft + GetDataRight - IndicatorOffset;
+  for var I := First to Columns.Count - 1 do
+  begin
+    if ColLeft(I + 1) > SeenRight then
+      Break;
+    Inc(Result);
+  end;
+  if Result = 0 then
+    Result := 1;
+end;
+
+function TDrawGrid.GetVisibleRowCount: Integer;
+begin
+  Result := inherited VisibleRowCount;
+  if (Result = 0) and (inherited RowCount > inherited FixedRows) then
+    Result := 1;
 end;
 
 function TDrawGrid.CellRect(ACol, ARow: Integer): TRect;

@@ -8,7 +8,9 @@ program DelphiNamesTest;
 {$REGION 'uses'}
 uses
   LumiTests,
-  DelphiNamesTests;
+  DelphiNamesTests,
+  DelphiUnitsTests,
+  UITypesLastTests;
 {$ENDREGION}
 
 begin

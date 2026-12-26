@@ -37,6 +37,13 @@ uses
   export Vcl.Base.Controls;
 
 const
+  dmManual = System.UITypes.dmManual;
+  dmAutomatic = System.UITypes.dmAutomatic;
+  dkDrag = System.UITypes.dkDrag;
+  dkDock = System.UITypes.dkDock;
+  dsDragEnter = System.UITypes.dsDragEnter;
+  dsDragLeave = System.UITypes.dsDragLeave;
+  dsDragMove = System.UITypes.dsDragMove;
   { Delphi's control messages (Vcl.WinControls) }
   CM_BASE = $B000;
   CM_ACTIVATE = CM_BASE + 0;
@@ -174,9 +181,10 @@ type
     MousePos: TPoint; var Handled: Boolean) of object;
   TContextPopupEvent = procedure(Sender: TObject; MousePos: TPoint; var Handled: Boolean) of object;
 
-  TDragMode = (dmManual, dmAutomatic);
-  TDragKind = (dkDrag, dkDock);
-  TDragState = (dsDragEnter, dsDragLeave, dsDragMove);
+  { one type under both names: a unit that uses System.UITypes too had two }
+  TDragMode = System.UITypes.TDragMode;
+  TDragKind = System.UITypes.TDragKind;
+  TDragState = System.UITypes.TDragState;
   { what is being dragged (Delphi's): a class of its own may stand for the control, given in OnStartDrag }
   TDragObject = class
   end;
@@ -411,6 +419,9 @@ type
     function GetBiDiMode: TBiDiMode;
     procedure SetBiDiMode(AValue: TBiDiMode);
     property BiDiMode: TBiDiMode read GetBiDiMode write SetBiDiMode;
+    { Delphi's: DrawText's flags for the reading direction }
+    function DrawTextBiDiModeFlags(AFlags: Longint): Longint;
+    function DrawTextBiDiModeFlagsReadingOnly: Longint;
     { Delphi's: the message to each child control in turn, until one answers (Result <> 0) }
     procedure Broadcast(var Message);
     { Delphi's: the window of the outermost parent (the form's) }
@@ -623,6 +634,8 @@ type
     {$UNDEF CONTROL_SURFACE_DECL}
   private
     FActionLink: TControlActionLink;
+    { among the controls the idle update asks }
+    FActionClient: Boolean;
     FBevelEdges: TBevelEdges;
     FBevelInner: TBevelCut;
     FBevelKind: TBevelKind;
@@ -639,6 +652,7 @@ type
     function GetHandle: HWND;
     procedure EnsureWindowCreated;
     procedure DoActionChange(Sender: TObject);
+    procedure TrackActionClient;
   protected
     { ---- actions (VCL) ---- }
     function GetAction: TBasicAction; virtual;
@@ -700,7 +714,8 @@ type
     { VCL: make the window again (after a change CreateParams must see) }
     procedure RecreateWnd;
     property Action: TBasicAction read GetAction write SetAction;
-    { the action's Update (VCL: on idle, before a menu shows) }
+    { the action's Update, on idle while the control is showing (TCustomWinForm.UpdateActions). Asked are the controls
+      with csActionClient in ControlStyle: setting Action puts it there, a control that overrides this does it itself }
     procedure InitiateAction; virtual;
     { VCL's: every integer bounds change of an SC control comes here }
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); overload; virtual;
@@ -881,18 +896,34 @@ var
   { the class Application shows hints with }
   HintWindowClass: THintWindowClass = TCustomHintWindow;
 
+{ the controls with csActionClient, whatever form they are on. AIndex from ActionClientCount - 1 down: nil when they became
+  fewer meanwhile (an action's update may free controls) }
+function ActionClientCount: Integer;
+function ActionClientAt(AIndex: Integer): TCustomWinControl;
+
 { the window a control without one of its own takes its keys and input method through (the window drawing it),
   APoint (the control's, logical) made that window's pixels; AHandle itself, APoint as it is, for a real window -
   Vcl.Ime's: a windowless control's Handle is a message-only window the input method never talks to }
 function KeyWindowOf(AHandle: HWND; var APoint: TPoint): HWND;
 
+{ Delphi's: the input method of a window or a control on or off; what it was before. Off for a control without a window
+  of its own is off while it has the focus - the other controls of its window keep theirs }
+function Win32NLSEnableIME(AWindow: HWND; AEnable: Boolean): Boolean;
+
 { the VCL's message helpers over a TMessage }
 function SendControlMessage(AControl: Vcl.Base.Controls.TControl; AMsg: Cardinal; AWParam: WPARAM = 0; ALParam: LPARAM = 0): LRESULT;
+
+const
+  { BevelKind := bkFlat, as Delphi's sources have it. Not bkNone: the kind of a button (Vcl.Buttons) is meant by it }
+  bkTile = TBevelKind.bkTile;
+  bkSoft = TBevelKind.bkSoft;
+  bkFlat = TBevelKind.bkFlat;
 
 implementation
 
 uses
-  Vcl.Base.Forms;
+  Winapi.Imm,
+  Vcl.Base.Forms, Vcl.Ime;
 
 const
   UtilityWindowClass = 'SC.ControlMessageWindow';
@@ -900,16 +931,46 @@ const
 var
   UtilityClassRegistered: Boolean;
 
-function KeyWindowOf(AHandle: HWND; var APoint: TPoint): HWND;
+{ the control a message-only window stands for; nil for a real window }
+function WindowlessControlOf(AHandle: HWND): Vcl.Base.Controls.TControl;
 begin
-  Result := AHandle;
+  Result := nil;
   if AHandle = 0 then
     Exit;
   var Name: array[0..63] of WideChar;
   if (GetClassNameW(AHandle, @Name[0], Length(Name)) = 0) or (string(PWideChar(@Name[0])) <> UtilityWindowClass) or
     (GetWindowLongPtrW(AHandle, GWL_STYLE) and WS_POPUP <> 0) then
     Exit;
-  var Control := Vcl.Base.Controls.TControl(GetWindowLongPtrW(AHandle, GWLP_USERDATA));
+  Result := Vcl.Base.Controls.TControl(GetWindowLongPtrW(AHandle, GWLP_USERDATA));
+end;
+
+function Win32NLSEnableIME(AWindow: HWND; AEnable: Boolean): Boolean;
+begin
+  var Control := WindowlessControlOf(AWindow);
+  if Control is TCustomWinControl then
+  begin
+    Result := not TCustomWinControl(Control).FImeOff;
+    if Result <> AEnable then
+      TCustomWinControl(Control).TurnImeOff(not AEnable);
+    Exit;
+  end;
+
+  var Context := ImmGetContext(AWindow);
+  Result := Context <> 0;
+  if Result then
+    ImmReleaseContext(AWindow, Context);
+  if Result = AEnable then
+    Exit;
+  if AEnable then
+    ImmAssociateContextEx(AWindow, 0, IACE_DEFAULT)
+  else
+    ImmAssociateContext(AWindow, 0);
+end;
+
+function KeyWindowOf(AHandle: HWND; var APoint: TPoint): HWND;
+begin
+  Result := AHandle;
+  var Control := WindowlessControlOf(AHandle);
   if Control = nil then
     Exit;
   var Window := Control.WindowControl;
@@ -1379,6 +1440,21 @@ begin
   if Assigned(FormSurfaceValueHook) then
     FormSurfaceValueHook(Self, 2, False, Value);
   Result := TBiDiMode(Value);
+end;
+
+function TControlHelper.DrawTextBiDiModeFlags(AFlags: Longint): Longint;
+begin
+  if Self is TCustomWinControl then
+    Exit(TCustomWinControl(Self).DrawTextBiDiModeFlags(AFlags));
+  Result := AFlags;
+  if (BiDiMode = bdRightToLeft) and (Result and DT_CENTER = 0) then
+    Result := Result xor DT_RIGHT;
+  Result := Result or DrawTextBiDiModeFlagsReadingOnly;
+end;
+
+function TControlHelper.DrawTextBiDiModeFlagsReadingOnly: Longint;
+begin
+  Result := if BiDiMode <> bdLeftToRight then DT_RTLREADING else 0;
 end;
 
 procedure TControlHelper.SetBiDiMode(AValue: TBiDiMode);
@@ -2141,15 +2217,71 @@ end;
 procedure TCustomWinControl.SetAction(AValue: TBasicAction);
 begin
   if AValue = nil then
-    FreeAndNil(FActionLink)
+  begin
+    FreeAndNil(FActionLink);
+    ControlStyle := ControlStyle - [csActionClient];
+  end
   else
   begin
+    ControlStyle := ControlStyle + [csActionClient];
     if not Assigned(FActionLink) then
       FActionLink := GetActionLinkClass.Create(Self);
     FActionLink.Action := AValue;
     FActionLink.OnChange := DoActionChange;
     ActionChange(AValue, csLoading in AValue.ComponentState);
     AValue.FreeNotification(Self);
+  end;
+end;
+
+var
+  { TCustomWinControls, under UILock: a form may be made on another thread }
+  ActionClients: TList;
+
+function ActionClientCount: Integer;
+begin
+  UILock;
+  try
+    Result := if Assigned(ActionClients) then ActionClients.Count else 0;
+  finally
+    UIUnlock;
+  end;
+end;
+
+function ActionClientAt(AIndex: Integer): TCustomWinControl;
+begin
+  UILock;
+  try
+    Result := if Assigned(ActionClients) and (AIndex < ActionClients.Count) then TCustomWinControl(ActionClients[AIndex]) else nil;
+  finally
+    UIUnlock;
+  end;
+end;
+
+procedure TCustomWinControl.TrackActionClient;
+begin
+  var Asked := (csActionClient in ControlStyle) and not (csDestroying in ComponentState);
+  if Asked = FActionClient then
+    Exit;
+  FActionClient := Asked;
+  UILock;
+  try
+    if Asked then
+    begin
+      if not Assigned(ActionClients) then
+        ActionClients := TList.Create;
+      ActionClients.Add(Self);
+    end
+    else if Assigned(ActionClients) then
+    begin
+      { from the end: a form's controls go last made first }
+      var Index := ActionClients.Count - 1;
+      while (Index >= 0) and (ActionClients[Index] <> Pointer(Self)) do
+        Dec(Index);
+      if Index >= 0 then
+        ActionClients.Delete(Index);
+    end;
+  finally
+    UIUnlock;
   end;
 end;
 
@@ -2203,7 +2335,7 @@ procedure TCustomWinControl.Notification(AComponent: TComponent; Operation: TOpe
 begin
   inherited Notification(AComponent, Operation);
   if (Operation = opRemove) and Assigned(FActionLink) and (AComponent = FActionLink.Action) then
-    FreeAndNil(FActionLink);
+    Action := nil;
   if (Operation = opRemove) and (AComponent = FPopupMenu) then
     FPopupMenu := nil;
 end;
@@ -2474,6 +2606,10 @@ begin
 end;
 { ---- TCustomWinControl ---- }
 
+type
+  { Changed is protected }
+  TDrawnCanvas = class(Vcl.Graphics.TCanvas);
+
 {$DEFINE CONTROL_SURFACE_IMPL}
 {$I Vcl.VclSurface.inc}
 {$UNDEF CONTROL_SURFACE_IMPL}
@@ -2489,6 +2625,9 @@ end;
 
 destructor TCustomWinControl.Destroy;
 begin
+  { first: the action would tell a control that is gone of its changes }
+  FreeAndNil(FActionLink);
+  ControlStyle := ControlStyle - [csActionClient];
   if FWindowCreated then
     DestroyWnd;
   if FUtilityWindow <> 0 then
@@ -2719,6 +2858,7 @@ initialization
 
 finalization
   FreeAndNil(Mouse);
+  FreeAndNil(ActionClients);
   FreeAndNil(ScratchMargins);
   FreeAndNil(ScratchBrush);
   FreeAndNil(ScratchPadding);

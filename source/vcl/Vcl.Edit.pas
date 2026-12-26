@@ -489,6 +489,8 @@ type
     procedure CommitVisibleComposition;
     procedure ApplyImeMode;
     procedure SetImeMode(AValue: TImeMode);
+    procedure SetIme(AWindow: HWND); overload; override;
+    procedure ResetIme(AWindow: HWND); overload; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure KeyPress(var Key: Char); override;
   public
@@ -1060,8 +1062,6 @@ end;
 procedure TCustomEdit.DoEnter;
 begin
   inherited;
-
-  ApplyImeMode;
 
   FCaretOn := True;
   Invalidate;
@@ -2971,6 +2971,16 @@ begin
   end;
 
   ImeApply(Handle, FImeMode, FImeSavedContext);
+end;
+
+procedure TCustomEdit.SetIme(AWindow: HWND);
+begin
+  ApplyImeMode;
+end;
+
+procedure TCustomEdit.ResetIme(AWindow: HWND);
+begin
+  ImeRestore(WindowHandle, FImeSavedContext);
 end;
 
 procedure TCustomEdit.SetImeMode(AValue: TImeMode);

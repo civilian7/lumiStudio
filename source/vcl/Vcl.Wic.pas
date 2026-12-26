@@ -559,8 +559,15 @@ begin
     LName.vt := VT_R4;
     LName.pstrName := PWideChar('ImageQuality');
 
-    var LValue: OleVariant := Single(EnsureRange(AQuality, 0, 100)) / 100;
-    LProps.Write(1, @LName, @LValue);
+    { 주의: VT_R4 를 손으로 넣는다 — Single 을 variant 에 대입하면 Double 이 되고, 인코더는 그것을 받지 않아
+      <b>품질이 조용히 무시된다</b>. }
+    var LValue: OleVariant;
+    TVarData(LValue).VType := varSingle;
+    TVarData(LValue).VSingle := EnsureRange(AQuality, 0, 100) / 100;
+    if LProps.Write(1, @LName, @LValue) <> S_OK then
+    begin
+      Exit;
+    end;
   end;
 
   if LFrame.Initialize(LProps) <> S_OK then

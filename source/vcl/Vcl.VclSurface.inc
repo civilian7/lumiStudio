@@ -35,6 +35,12 @@
     FHelpKeyword: string;
     FImeMode: TImeMode;
     FImeName: TImeName;
+    { what SetIme and Win32NLSEnableIME took off the window drawing the control (HIMC), and that window }
+    FImeWindow: HWND;
+    FImeContext: THandle;
+    FImeOffWindow: HWND;
+    FImeOffContext: THandle;
+    FImeOff: Boolean;
     FStyleElements: TStyleElements;
     FTouch: TTouchManager;
     FHelpType: THelpType;
@@ -106,9 +112,16 @@
     function GetCurrentPPI: Integer;
     procedure SpacingChanged(Sender: TObject);
     procedure SetAlignWithMargins(AValue: Boolean);
+    procedure SetImeMode(AValue: TImeMode);
+    procedure TurnImeOff(AOff: Boolean);
+    procedure TakeImeOff;
+    procedure PutImeBack;
+    procedure RestoreIme;
+    procedure ImeFocusChanged(AFocused: Boolean);
 {$IFNDEF CONTROL_SURFACE_FORM}
     procedure SetConstraints(AValue: TSizeConstraints);
 {$ENDIF}
+    procedure SetControlStyle(AValue: TControlStyle);
     procedure SurfaceCreate;
     procedure SurfaceDestroy;
     function GetClientWidthI: Integer;
@@ -138,9 +151,15 @@
     { VCL touch gestures the control takes part in (data: the platform does not
       deliver gestures yet) }
     procedure DoGetGestureOptions(var Gestures: TInteractiveGestures; var Options: TInteractiveGestureOptions); virtual;
-    { the IME's state / name while this control has the focus (data: the
-      platform keeps the IME as the user left it) }
-    property ImeMode: TImeMode read FImeMode write FImeMode default imDontCare;
+    { Delphi's: the input method made ImeMode when the control gets the keyboard focus (after WM_SETFOCUS), and put
+      back when it goes. AWindow: the control's Handle - the window drawing it is the one changed }
+    procedure SetIme; overload;
+    procedure SetIme(AWindow: HWND); overload; virtual;
+    procedure ResetIme; overload;
+    procedure ResetIme(AWindow: HWND); overload; virtual;
+    { the input method's state while this control has the focus (imDontCare: as the user left it), and its name
+      (data: the input method stays the user's) }
+    property ImeMode: TImeMode read FImeMode write SetImeMode default imDontCare;
     property ImeName: TImeName read FImeName write FImeName;
     { VCL: the text CreateWnd gives the window (data: owned, freed with the control) }
     property WindowText: PChar read FWindowText write FWindowText;
@@ -301,9 +320,18 @@
     property OnEndDrag: TEndDragEvent read FOnEndDrag write FOnEndDrag;
     property OnStartDrag: TStartDragEvent read FOnStartDrag write FOnStartDrag;
   public
+    { Delphi's: DrawText's flags for the control's reading direction (BiDiMode) - left and right change places when it
+      aligns from the right, DT_RTLREADING when it reads so }
+    function DrawTextBiDiModeFlags(AFlags: Longint): Longint;
+    function DrawTextBiDiModeFlagsReadingOnly: Longint;
+    { Delphi's: the control and what is in it drawn onto a canvas or a device context at X, Y, a pixel for each of its
+      Width and Height whatever the monitor's scale is; what shows through it is what the target has there. It has to
+      be on a form that has its window }
+    procedure PaintTo(ADC: HDC; X, Y: Integer); overload;
+    procedure PaintTo(ACanvas: Vcl.Graphics.TCanvas; X, Y: Integer); overload;
     { the scale the control is measured at: DIPs (96); the target scales }
     property CurrentPPI: Integer read GetCurrentPPI;
-    property ControlStyle: TControlStyle read FControlStyle write FControlStyle;
+    property ControlStyle: TControlStyle read FControlStyle write SetControlStyle;
     property Font: TFont read FFont write SetFont;
     property ShowHint: Boolean read FShowHint write FShowHint;
     property DoubleBuffered: Boolean read FDoubleBuffered write FDoubleBuffered;
@@ -561,18 +589,28 @@ begin
   end;
 end;
 
+procedure CONTROL_SURFACE_CLASS.SetControlStyle(AValue: TControlStyle);
+begin
+  FControlStyle := AValue;
+{$IFNDEF CONTROL_SURFACE_FORM}
+  TrackActionClient;
+{$ENDIF}
+end;
+
 procedure CONTROL_SURFACE_CLASS.SurfaceDestroy;
 begin
+  PutImeBack;
+  RestoreIme;
   if Assigned(FCanvas) then
   begin
     var DC := FCanvas.Handle;
     FCanvas.Handle := 0;
     DeleteDC(DC);
     FreeAndNil(FCanvas);
+  end;
   FreeAndNil(FTouch);
   StrDispose(FWindowText);
   FWindowText := nil;
-  end;
   FreeAndNil(FFont);
 {$IFNDEF CONTROL_SURFACE_FORM}
   FreeAndNil(FConstraints);
@@ -605,6 +643,34 @@ end;
 function CONTROL_SURFACE_CLASS.UseRightToLeftReading: Boolean;
 begin
   Result := FBiDiMode <> bdLeftToRight;
+end;
+
+function CONTROL_SURFACE_CLASS.DrawTextBiDiModeFlags(AFlags: Longint): Longint;
+begin
+  Result := AFlags;
+  { the middle stays }
+  if UseRightToLeftAlignment and (Result and DT_CENTER = 0) then
+    Result := Result xor DT_RIGHT;
+  Result := Result or DrawTextBiDiModeFlagsReadingOnly;
+end;
+
+function CONTROL_SURFACE_CLASS.DrawTextBiDiModeFlagsReadingOnly: Longint;
+begin
+  Result := if UseRightToLeftReading then DT_RTLREADING else 0;
+end;
+
+procedure CONTROL_SURFACE_CLASS.PaintTo(ADC: HDC; X, Y: Integer);
+begin
+  var Window := WindowControl;
+  if (Window = nil) or (Window.Handle = 0) then
+    raise EInvalidOperation.CreateFmt('%s: PaintTo needs a control on a form that has its window', [Name]);
+  Window.PaintControlTo(Self, ADC, X, Y);
+end;
+
+procedure CONTROL_SURFACE_CLASS.PaintTo(ACanvas: Vcl.Graphics.TCanvas; X, Y: Integer);
+begin
+  PaintTo(ACanvas.Handle, X, Y);
+  TDrawnCanvas(ACanvas).Changed;
 end;
 
 procedure CONTROL_SURFACE_CLASS.SetAutoSize(AValue: Boolean);
@@ -826,18 +892,111 @@ begin
 end;
 {$ENDIF}
 
+procedure CONTROL_SURFACE_CLASS.SetIme;
+begin
+  SetIme(Handle);
+end;
+
+procedure CONTROL_SURFACE_CLASS.SetIme(AWindow: HWND);
+begin
+  if FImeMode = imDontCare then
+    Exit;
+  var Unused := Point(0, 0);
+  var KeyWindow := KeyWindowOf(AWindow, Unused);
+  if KeyWindow <> FImeWindow then
+    RestoreIme;
+  FImeWindow := KeyWindow;
+  var Context := HIMC(FImeContext);
+  ImeApply(KeyWindow, FImeMode, Context);
+  FImeContext := THandle(Context);
+end;
+
+procedure CONTROL_SURFACE_CLASS.ResetIme;
+begin
+  ResetIme(WindowHandle);
+end;
+
+procedure CONTROL_SURFACE_CLASS.ResetIme(AWindow: HWND);
+begin
+  RestoreIme;
+end;
+
+{ by the window it was taken off: the control may have left it by now }
+procedure CONTROL_SURFACE_CLASS.RestoreIme;
+begin
+  var Context := HIMC(FImeContext);
+  ImeRestore(FImeWindow, Context);
+  FImeContext := 0;
+  FImeWindow := 0;
+end;
+
+procedure CONTROL_SURFACE_CLASS.SetImeMode(AValue: TImeMode);
+begin
+  if FImeMode = AValue then
+    Exit;
+  RestoreIme;
+  FImeMode := AValue;
+  if Focused then
+    SetIme;
+end;
+
+{ Win32NLSEnableIME of a control without a window: the window drawing it has other controls, so the input method is
+  off only while this one has the focus }
+procedure CONTROL_SURFACE_CLASS.TurnImeOff(AOff: Boolean);
+begin
+  FImeOff := AOff;
+  if not AOff then
+    PutImeBack
+  else if Focused then
+    TakeImeOff;
+end;
+
+procedure CONTROL_SURFACE_CLASS.TakeImeOff;
+begin
+  if FImeOffWindow <> 0 then
+    Exit;
+  var Unused := Point(0, 0);
+  FImeOffWindow := KeyWindowOf(Handle, Unused);
+  FImeOffContext := THandle(ImmAssociateContext(FImeOffWindow, 0));
+end;
+
+procedure CONTROL_SURFACE_CLASS.PutImeBack;
+begin
+  if (FImeOffWindow <> 0) and (FImeOffContext <> 0) then
+    ImmAssociateContext(FImeOffWindow, HIMC(FImeOffContext));
+  FImeOffWindow := 0;
+  FImeOffContext := 0;
+end;
+
+procedure CONTROL_SURFACE_CLASS.ImeFocusChanged(AFocused: Boolean);
+begin
+  if AFocused then
+  begin
+    SetIme;
+    if FImeOff then
+      TakeImeOff;
+  end
+  else
+  begin
+    PutImeBack;
+    ResetIme;
+  end;
+end;
+
 procedure CONTROL_SURFACE_CLASS.FocusChanged(AFocused: Boolean);
 begin
   if AFocused then
   begin
     Perform(CM_ENTER, 0, 0);
     Perform(WM_SETFOCUS, 0, 0);
+    ImeFocusChanged(True);
     DoEnter;
   end
   else
   begin
     Perform(CM_EXIT, 0, 0);
     Perform(WM_KILLFOCUS, 0, 0);
+    ImeFocusChanged(False);
     DoExit;
   end;
   Invalidate;
@@ -861,6 +1020,7 @@ end;
 procedure CONTROL_SURFACE_CLASS.KeyFocusChanged(AFocused: Boolean);
 begin
   Perform(if AFocused then WM_SETFOCUS else WM_KILLFOCUS, 0, 0);
+  ImeFocusChanged(AFocused);
   Invalidate;
 end;
 
