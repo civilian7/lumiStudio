@@ -383,7 +383,7 @@ check({'TStringGrid.ColWidths', 'TStringGrid.RowHeights'} <= subjects(result, 't
 check('NoNameAtAll' in subjects(result, 'todo') and 'NoMemberOfOurs' not in subjects(result, 'todo'), 'with: a name may be a member of what stands there', subjects(result, 'todo'))
 drawn_by_hand = (WORK / 'with-out' / 'Main.form').read_text('utf-8-sig')
 check('Style = cbsDropDownList' in drawn_by_hand and 'OwnerDraw = true' in drawn_by_hand and 'LUMI1002' not in subjects(result, 'todo'), 'a combo box drawn by hand', (drawn_by_hand, subjects(result, 'todo')))
-check('TImageGraphic.Create' in within and 'Vcl.Image.Bridge.Graphic' in within, 'names: a picture class', within)
+check('TJPEGImage.Create' in within and 'Vcl.Imaging.jpeg' in within, 'names: a picture class that is here by its own name', within)
 
 code, result = coded_run.result()
 code, result = lumi('build', WORK / 'coded-out')
@@ -1103,6 +1103,22 @@ def left_out_checks():
     check(code == 0, 'left out on purpose: the project builds', result['diagnostics'])
     if code == 0:
         check(subprocess.run([next((WORK / 'left-out-out').rglob('LeftOut.exe'))], timeout=30).returncode == 9, 'left out on purpose: it runs')
+
+
+# a text box with its label, and the dialog of the page: components with Delphi's names, in the project's own units
+@side_by_side
+def labeled_checks():
+    code, result = lumi('migrate', source('labeled', {
+        'Labeled.dpr': "program Labeled; uses Forms, Main in 'Main.pas' {Main}; begin Application.CreateForm(TMain, MainForm); Halt(MainForm.Value); end.",
+        'Main.dfm': form('MainForm', '  object Who: TLabeledEdit\n    Left = 80\n    Top = 30\n    Width = 120\n    Height = 21\n    EditLabel.Width = 40\n    EditLabel.Height = 13\n    EditLabel.Caption = \'Name\'\n    LabelPosition = lpLeft\n    LabelSpacing = 5\n    Text = \'abc\'\n  end\n'
+                                     '  object Page: TPageSetupDialog\n    MarginLeft = 11\n    Options = [psoDisableMargins]\n    Units = pmMillimeters\n    Left = 10\n    Top = 90\n  end\n').replace(': TMainForm', ': TMain'),
+        'Main.pas': 'unit Main; interface uses Windows, Classes, Controls, Forms, StdCtrls, ExtCtrls, Dialogs; type TMain = class(TForm) Who: TLabeledEdit; Page: TPageSetupDialog; public function Value: Integer; end;\n'
+                    "var MainForm: TMain; implementation {$R *.dfm}\nfunction TMain.Value: Integer; begin Result := Page.MarginLeft;\n  if (Who.EditLabel.Caption = 'Name') and (Who.LabelPosition = lpLeft) and (Who.Text = 'abc') then Result := Result + Who.LabelSpacing; end; end."}), '--adapters', f'--out={WORK / "labeled-out"}')
+    check(result['migrate']['todo'] == 0, 'a text box with its label, the dialog of the page: nothing left to do', result)
+    code, result = lumi('build', WORK / 'labeled-out')
+    check(code == 0, 'a text box with its label, the dialog of the page: the project builds', result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'labeled-out').rglob('Labeled.exe'))], timeout=30).returncode == 16, 'a text box with its label, the dialog of the page: what the form says is there')
 
 
 # a case of its own (tools/common/migrate) that Migrate.Cases does not name is never asked, and nothing tells so; two with
