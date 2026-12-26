@@ -15,6 +15,7 @@ uses
   TypedMapper,
   MoneySamples,
   Data.DB,
+  Data.Sql.ActualNames,
   Data.Sql.Components,
   Data.Sql.MyBatis,
   Data.Sql.Provider,
@@ -523,6 +524,64 @@ const
     '<foreach collection="ids" item="one" open="(" separator="," close=")">#{one,javaType=Long}</foreach> ORDER BY Id</select>' +
     '<select id="loose">SELECT Id FROM Customer WHERE Name = #{name}</select>' +
     '</mapper>';
+
+{ a statement without a result set by Open: it has run, and the error says so. The names of tables, whatever their case. }
+procedure CheckNoResultSet(const AFile: string);
+begin
+  var Database := TDatabase.Create(nil);
+  var Query := TQuery.Create(nil);
+  try
+    Database.Driver := dbSQLite;
+    Database.DatabaseName := AFile;
+    Database.Connected := True;
+    Query.Database := Database;
+    Query.SQL.Text := 'CREATE TABLE "Goods_1" (Id INTEGER PRIMARY KEY, "이름" TEXT)';
+    Query.ExecSQL;
+    Query.SQL.Text := 'CREATE TABLE "GoodsX1" (Id INTEGER PRIMARY KEY)';
+    Query.ExecSQL;
+    Query.SQL.Text := 'CREATE VIEW "고객View" AS SELECT Id FROM "Goods_1"';
+    Query.ExecSQL;
+
+    var Saved := 0;
+    for var Everything in [True, False] do
+      for var Sql in ['INSERT INTO "Goods_1" DEFAULT VALUES',
+        'WITH n AS (SELECT ''a'' AS x) INSERT INTO "Goods_1" ("이름") SELECT x FROM n'] do
+      begin
+        var Told := '';
+        Query.FetchAll := Everything;
+        Query.SQL.Text := Sql;
+        try
+          Query.Open;
+        except
+          on E: ENoResultSet do
+            Told := E.Message;
+        end;
+        Inc(Saved);
+        Check(Told.Contains('ExecSQL') and not Query.Active and (Query.RowsAffected = 1) and
+          (CountRows(Database, 'SELECT COUNT(*) FROM "Goods_1"') = Saved), 'open: ' + Sql + ' has run, and the error tells it (' + Told + ')');
+      end;
+
+    Query.FetchAll := True;
+    Query.SQL.Text := 'SELECT Id FROM "Goods_1" WHERE Id < 0';
+    Query.Open;
+    Check(Query.Active and Query.IsEmpty and (Query.FieldCount = 1), 'open: a query without rows opens');
+    Query.Close;
+    Query.SQL.Text := 'INSERT INTO "Goods_1" DEFAULT VALUES RETURNING Id';
+    Query.Open;
+    Check(Query.Active and (Query.RecordCount = 1), 'open: an insert with returning opens');
+    Query.Close;
+
+    var Provider := Database.Lease.Provider;
+    Check(TActualNames.FindTable(Provider, 'goods_1') = 'Goods_1', 'names: a table is found, and _ is itself');
+    Check(TActualNames.FindTable(Provider, '고객VIEW') = '고객View', 'names: a view with a Korean name');
+    Check(TActualNames.FindTable(Provider, 'goods%') = '', 'names: % is itself');
+    Check(TActualNames.FindTable(Provider, 'it''s') = '', 'names: a quote in the name');
+    Check(TActualNames.Columns(Provider, 'Goods_1', ['ID', 'none'])[0] = 'Id', 'names: a column');
+  finally
+    Query.Free;
+    Database.Free;
+  end;
+end;
 
 { the typed unit: made from the XML, the committed TypedMapper.pas is exactly it (a change of the generator or
   the XML shows here), and it drives a query }
@@ -1491,6 +1550,11 @@ begin
     if TFile.Exists(LMoneyFile) then
       TFile.Delete(LMoneyFile);
     CheckMoney(LMoneyFile);
+
+    var LResultFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlresult.db');
+    if TFile.Exists(LResultFile) then
+      TFile.Delete(LResultFile);
+    CheckNoResultSet(LResultFile);
 
     CheckPoolRollback;
     var LGuardFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlguard.db');

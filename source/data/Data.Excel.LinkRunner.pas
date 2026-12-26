@@ -370,9 +370,7 @@ end;
 class procedure TExcelLinkRunner.EnsureCumulativeColumns(AProvider: IDatabaseProvider; const ATable: string);
 begin
   { 사전에 없는 이름은 적은 그대로 돌아온다(Oracle 은 대문자) — 있는 열만 추려 본다 }
-  var LKnown: TArray<string> := nil;
-  for var LColumn in AProvider.GetColumns(ATable) do
-    LKnown := LKnown + [LColumn.Name];
+  var LKnown := TActualNames.KnownColumns(AProvider, ATable);
 
   var LDialect := LowerCase(AProvider.Dialect.DialectName);
   var LAdd := if LDialect = 'oracle' then 'ADD %s VARCHAR2(4000)' else if LDialect = 'mssql' then 'ADD %s NVARCHAR(MAX)'

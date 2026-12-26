@@ -660,7 +660,6 @@ const
   Int8ArrayOid = 1016;
   RealOid = 700;
   DoubleOid = 701;
-  MoneyOid = 790;
   { types made in the database, such as a domain over one of its own }
   FirstOwnOid = 16384;
   { how a statement is refused when the types of its parameters are at fault: ambiguous or undefined operator or
@@ -668,6 +667,8 @@ const
   TypeStates: array[0..4] of string = ('42725', '42883', '42P18', '42P08', '42804');
 type
   TReply = (rpInferred, rpRefused, rpUnavailable);
+  { what a value ends in: a type that keeps a fraction or refuses it itself, whole numbers, or nobody can tell }
+  TColumnKind = (ckOther, ckWhole, ckUnknown);
 var
   Numbers: TArray<TDecimalNumber>;
   IsNumber, Asked, Filtered: TArray<Boolean>;
@@ -761,8 +762,6 @@ var
     comes there through a derived table or WITH, and of a shape that is not understood, if it cannot be told that it does
     not. ACheck: the places the values stand in. }
   function RefusedRounding(AStores: TStatementStores; const ACheck: TArray<TPassedValue>; ARemember: Boolean): string;
-  type
-    TColumnKind = (ckOther, ckWhole, ckUnknown);
   var
     Stored: TArray<TStoredValue>;
     Kinds: TArray<TColumnKind>;
@@ -785,6 +784,42 @@ var
       else
         Result := 'insert into ' + First.Table + (if First.Column <> '' then ' (' + Names + ')' else '') +
           (if First.Overriding then ' overriding system value' else '') + ' values (' + Marks + ')';
+    end;
+
+    { a column of a type made in the database: a domain over whole numbers refuses the text of a fraction where the statement
+      is read, before anything runs }
+    function KindOfOwn(const AColumn: TStoredValue): TColumnKind;
+    const
+      Half = '''0.5''';
+      { invalid text representation }
+      NoSuchValue = '22P02';
+    begin
+      var Statement: string;
+      if not AColumn.Inserted then
+        Statement := 'update ' + AColumn.Table + ' set ' + AColumn.Column + ' = ' + Half
+      else
+      begin
+        Statement := 'insert into ' + AColumn.Table + (if AColumn.Column <> '' then ' (' + AColumn.Column + ')' else '') +
+          (if AColumn.Overriding then ' overriding system value' else '') + ' values (';
+        for var I := 1 to AColumn.Ordinal do
+          Statement := Statement + 'null, ';
+        Statement := Statement + Half + ')';
+      end;
+
+      var Known: TInferredTypes := if ARemember then FInferred.Find(Statement) else nil;
+      if Known <> nil then
+        Remembered := True
+      else
+      begin
+        var Ignored: TArray<Integer>;
+        var Reply := Ask(Statement, [0], Ignored);
+        if (Reply <> rpInferred) and (string(LumiPgsql_GetSqlState(FDatabase.Handle)) <> NoSuchValue) then
+          Exit(ckUnknown);
+        Known := TInferredTypes.Create;
+        Known.Known := Reply = rpInferred;
+        FInferred.Put(Statement, Known);
+      end;
+      Result := if Known.Known then ckOther else ckWhole;
     end;
 
     { the kinds of the columns of one table, all with one question }
@@ -833,13 +868,7 @@ var
         if (Oids[I] > 0) and (Oids[I] < FirstOwnOid) then
           Kinds[I] := ckOther
         else
-        if Stored[I].Column <> '' then
-        begin
-          { a domain: money goes into decimals and texts, and not into whole numbers }
-          var Ignored: TArray<Integer>;
-          if AskOnce(Assigning([Stored[I]]), [MoneyOid], ARemember, Ignored) = rpInferred then
-            Kinds[I] := ckOther;
-        end;
+          Kinds[I] := KindOfOwn(Stored[I]);
       end;
     end;
 
@@ -976,8 +1005,9 @@ var
   end;
 
   { a statement that writes: the error text if the server would round a fraction in it without a word. A fraction the
-    server reads as a text it refuses itself, and what it calculates with one is what the statement asks for. }
-  function RefusedAsRounded: string;
+    server reads as a text it refuses itself, and what it calculates with one is what the statement asks for.
+    AEverywhere: these parameters are checked wherever they stand. }
+  function RefusedAsRounded(const AEverywhere: TArray<Boolean>): string;
   begin
     Result := '';
     var Check: TArray<TPassedValue> := nil;
@@ -987,7 +1017,7 @@ var
       begin
         if not IsNumber[Passed.Parameter] or not HasFraction(Numbers[Passed.Parameter]) then
           Continue;
-        var Needed := ANumeric[Passed.Parameter] or Passed.Signed;
+        var Needed := ANumeric[Passed.Parameter] or Passed.Signed or AEverywhere[Passed.Parameter];
         if not Needed and (Passed.Calculated or not (Passed.InValue or ContainsText(ASQL, 'select'))) then
           Continue;
         if Stores = nil then
@@ -1016,6 +1046,49 @@ var
     end;
   end;
 
+  { how often a parameter stands in the statement }
+  function MarksOf(AParameter: Integer): Integer;
+  begin
+    Result := 0;
+    var Mark := '$' + IntToStr(AParameter + 1);
+    var Place := Pos(Mark, ASQL);
+    while Place > 0 do
+    begin
+      if not CharInSet((Copy(ASQL, Place + Length(Mark), 1) + ' ')[1], ['0'..'9']) then
+        Inc(Result);
+      Place := Pos(Mark, ASQL, Place + 1);
+    end;
+  end;
+
+  { coalesce(:a, 0), greatest(:a, 0): the number beside it makes the server take a whole number, and refuse a fraction. Where
+    all that comes of the value goes into columns that keep a fraction it is told as numeric. Not beside a division, which
+    may be one of whole numbers, and not where the value also stands in a cast, a comparison or the like. }
+  procedure TellBesideWhole;
+  begin
+    for var I := 0 to Count - 1 do
+    begin
+      if ANumeric[I] or not IsNumber[I] or not HasFraction(Numbers[I]) or Places[I].WholeOnly or Places[I].Division then
+        Continue;
+      var Beside := False;
+      var Passings := 0;
+      for var Passed in Scan.Passed do
+        if Passed.Parameter = I then
+        begin
+          Beside := Beside or Passed.InValue;
+          Inc(Passings);
+        end;
+      var Types: TArray<Integer>;
+      if not Beside or (Passings <> MarksOf(I)) or (AskOnce(ASQL, ToldTypes, True, Types) <> rpInferred) or not IsWholeType(Types[I]) then
+        Continue;
+
+      ANumeric[I] := True;
+      var Only: TArray<Boolean>;
+      SetLength(Only, Count);
+      Only[I] := True;
+      ANumeric[I] := (RefusedAsRounded(Only) = '') and (AskOnce(ASQL, ToldTypes, True, Types) = rpInferred);
+    end;
+  end;
+
   { a statement that writes: the error text if it stores one of the marked values where a fraction would be lost.
     ARemember: what was learnt lately may do for the answer. }
   function RefusedStoring(const AStatement: string; const AMarked: TArray<Boolean>; ARemember: Boolean): string;
@@ -1039,8 +1112,23 @@ var
     if not Known.Known then
       Exit;
 
+    { a domain may be one over whole numbers. Asking may push Known out of the cache: its types are kept here. }
+    var Types: TArray<Integer> := Known.Types;
+    var Own: TArray<Boolean>;
+    SetLength(Own, Count);
+    var AnyOwn := False;
     for var I := 0 to High(AParams) do
-      if AMarked[I] and not Filtered[I] and IsWholeType(Known.Types[I]) then
+    begin
+      Own[I] := AMarked[I] and not Filtered[I] and HasFraction(Numbers[I]) and (Types[I] >= FirstOwnOid);
+      AnyOwn := AnyOwn or Own[I];
+    end;
+    if AnyOwn then
+      Result := RefusedAsRounded(Own);
+    if Result <> '' then
+      Exit;
+
+    for var I := 0 to High(AParams) do
+      if AMarked[I] and not Filtered[I] and IsWholeType(Types[I]) then
       begin
         { the column may have become a decimal one since }
         if WasKnown then
@@ -1115,7 +1203,13 @@ begin
     end;
   end;
   if not Scan.Reads then
-    Result := RefusedAsRounded;
+  begin
+    var None: TArray<Boolean>;
+    SetLength(None, Count);
+    Result := RefusedAsRounded(None);
+    if Result = '' then
+      TellBesideWhole;
+  end;
   if (Result <> '') or not AnyAsked then
     Exit;
 

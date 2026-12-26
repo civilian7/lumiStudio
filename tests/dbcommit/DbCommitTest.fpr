@@ -582,6 +582,19 @@ begin
     Analysis.FreeData;
     DeleteFile(Book);
 
+    { the dictionary is asked about the names, and not for all there are }
+    AServer.Forget;
+    ImportRows(Database, ['a'], elpAppend, False);
+    Check(AServer.Seen.Contains('lower(cast(c.relname') and not AServer.Seen.Contains('ORDER BY c.relname') and
+      not AServer.Seen.Contains('information_schema'), 'names, an Excel link: only the names in it are looked up', AServer.Seen);
+    { a letter whose case a plain lower() does not know: all of them }
+    AServer.Forget;
+    TActualNames.FindTable(Database.Lease.Provider, 'ÉTAT');
+    Check(AServer.Seen.Contains('ORDER BY c.relname'), 'names: every table is read for a letter with another case', AServer.Seen);
+    AServer.Tables := ['É_Tab'];
+    Check(TActualNames.FindTable(Database.Lease.Provider, 'é_tab') = 'É_Tab', 'names: É_Tab is found by é_tab');
+    Check(TActualNames.FindTable(Database.Lease.Provider, 'e_tab') = '', 'names: É_Tab is not e_tab');
+
     { two tables with the name: another connection made the second since the last import }
     AServer.Tables := ['GOODS', 'Goods'];
     AServer.Forget;

@@ -468,10 +468,10 @@ begin
     Tag := 'RELEASE';
   end
   else
-  if Text.Contains('AS TYPE') and Text.Contains('FROM PG_CLASS C') and (FServer.Tables <> nil) then
+  if Text.Contains('LOWER(CAST(C.RELNAME') and Text.Contains('FROM PG_CLASS C') and (FServer.Tables <> nil) then
     Exit(PostgresNames(FServer.Tables))
   else
-  if Text.Contains('INFORMATION_SCHEMA.COLUMNS') and (FServer.Columns <> nil) then
+  if Text.Contains('FROM PG_ATTRIBUTE') and (FServer.Columns <> nil) then
     Exit(PostgresNames(FServer.Columns))
   else
   if Text = 'DISCARD ALL' then
