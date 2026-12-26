@@ -35,6 +35,8 @@ type
     FontSize: Double;
     Bold, Italic, Underline, Strikeout: Boolean;
     Color: TReportColor;
+    { behind the letters; 0: nothing }
+    Fill: TReportColor;
     { 1 above the line, -1 below it }
     Rise: Integer;
   end;
@@ -58,6 +60,8 @@ type
     Angle: Double;
     { nil: the text has one look }
     Parts: TArray<TReportCellPart>;
+    { of a text of several lines, millimetres; 0: of one }
+    TextHeight: Double;
     { its name in the page's signed code; empty: not in it }
     SignAs: string;
   end;

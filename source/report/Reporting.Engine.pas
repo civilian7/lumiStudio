@@ -1590,6 +1590,8 @@ begin
   Placed.Mark.Cell[0].VertAlign := AVertAlign;
   Placed.Mark.Cell[0].Angle := AAngle;
   Placed.Mark.Cell[0].Wrap := AWrap;
+  if Length(ALayout.Lines) > 1 then
+    Placed.Mark.Cell[0].TextHeight := ALayout.Height;
 
   if not ADrawn then
   begin
@@ -2716,6 +2718,7 @@ begin
     AParts[I].Underline := Pieces[I].Look.Underline;
     AParts[I].Strikeout := Pieces[I].Look.Strikeout;
     AParts[I].Color := Pieces[I].Look.Color;
+    AParts[I].Fill := Pieces[I].Look.Fill;
     AParts[I].Rise := Pieces[I].Look.Rise;
   end;
 end;
@@ -3429,6 +3432,7 @@ begin
   { in a file of cells it is one text }
   ALower.Mark.Cell[0].Text := '';
   ALower.Mark.Cell[0].Parts := nil;
+  ALower.Mark.Cell[0].TextHeight := 0;
   ALower.Mark.Cell[0].Value := Null;
 end;
 

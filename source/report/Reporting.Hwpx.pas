@@ -105,7 +105,7 @@ type
     procedure Put(const AFileName, AText: string; ACompression: TZipCompression = zcDeflate);
     function BorderNumber(const ACell: TReportCell): Integer;
     function LetterNumber(const AFontName: string; ASize: Double; ABold, AItalic, AUnderline, AStrikeout: Boolean;
-      AColor: TReportColor; ARise: Integer): Integer;
+      AColor, AFill: TReportColor; ARise: Integer): Integer;
     function TinyLetters: Integer;
     { ALineHeight: millimetres, or 0 for as high as what is in the line }
     function ParagraphNumber(AAlign: TReportHorzAlign; ALineHeight: Double; ALeft: Double = 0; ARight: Double = 0;
@@ -197,7 +197,7 @@ begin
 
   { the first of each: nothing around, the document's own letters and paragraph }
   BorderNumber(Default(TReportCell));
-  LetterNumber('', 10, False, False, False, False, $FF000000, 0);
+  LetterNumber('', 10, False, False, False, False, $FF000000, 0, 0);
   ParagraphNumber(haLeft, 0);
 end;
 
@@ -241,7 +241,7 @@ begin
 end;
 
 function TDocumentWriter.LetterNumber(const AFontName: string; ASize: Double; ABold, AItalic, AUnderline,
-  AStrikeout: Boolean; AColor: TReportColor; ARise: Integer): Integer;
+  AStrikeout: Boolean; AColor, AFill: TReportColor; ARise: Integer): Integer;
 
   function EachLanguage(const ATag: string; AValue: Integer): string;
   begin
@@ -257,8 +257,9 @@ begin
   if Font < 0 then
     Font := FFonts.Add(FontName);
 
-  Result := FLetters.NumberOf(Format('height="%d" textColor="%s" shadeColor="none" useFontSpace="0" useKerning="0" ' +
-    'symMark="NONE" borderFillIDRef="1">', [Max(Round(ASize * 100), 100), ColorText(AColor)]) +
+  Result := FLetters.NumberOf(Format('height="%d" textColor="%s" shadeColor="%s" useFontSpace="0" useKerning="0" ' +
+    'symMark="NONE" borderFillIDRef="1">', [Max(Round(ASize * 100), 100), ColorText(AColor),
+    if AFill shr 24 = 0 then 'none' else ColorText(AFill)]) +
     EachLanguage('fontRef', Font) + EachLanguage('ratio', 100) + EachLanguage('spacing', 0) +
     EachLanguage('relSz', 100) + EachLanguage('offset', 0) + (if AItalic then '<hh:italic/>' else '') +
     (if ABold then '<hh:bold/>' else '') + Format('<hh:underline type="%s" shape="SOLID" color="%s"/>' +
@@ -270,7 +271,7 @@ end;
 
 function TDocumentWriter.TinyLetters: Integer;
 begin
-  Result := LetterNumber(FFonts[0], TinyFont, False, False, False, False, $FF000000, 0);
+  Result := LetterNumber(FFonts[0], TinyFont, False, False, False, False, $FF000000, 0, 0);
 end;
 
 function TDocumentWriter.ParagraphNumber(AAlign: TReportHorzAlign; ALineHeight, ALeft, ARight, ABefore,
@@ -481,7 +482,7 @@ begin
     for var Part in Parts do
     begin
       var Letters := LetterNumber(Part.FontName, Part.FontSize, Part.Bold, Part.Italic, Part.Underline, Part.Strikeout,
-        Part.Color, Part.Rise);
+        Part.Color, Part.Fill, Part.Rise);
       var Lines := Part.Text.Replace(#13#10, #10).Replace(#13, #10).Split([#10]);
       for var I := 0 to High(Lines) do
       begin

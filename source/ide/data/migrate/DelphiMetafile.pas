@@ -53,6 +53,15 @@ type
     destructor Destroy; override;
   end;
 
+  { Delphi's Picture.Metafile: the picture's metafile; an empty one takes the place of a picture of another kind }
+  TPictureMetafile = class helper for TPicture
+  private
+    function GetMetafile: TMetafile;
+    procedure SetMetafile(AValue: TMetafile);
+  public
+    property Metafile: TMetafile read GetMetafile write SetMetafile;
+  end;
+
 implementation
 
 const
@@ -285,6 +294,24 @@ begin
     FMetafile.FHeight := Height;
   end;
   inherited;
+end;
+
+{ TPictureMetafile }
+
+function TPictureMetafile.GetMetafile: TMetafile;
+begin
+  if not (Graphic is TMetafile) then
+  begin
+    { the picture keeps a copy }
+    var Empty := autofree TMetafile.Create;
+    Graphic := Empty;
+  end;
+  Result := Graphic as TMetafile;
+end;
+
+procedure TPictureMetafile.SetMetafile(AValue: TMetafile);
+begin
+  Graphic := AValue;
 end;
 
 initialization

@@ -2197,6 +2197,50 @@ begin
   end;
 end;
 
+{ a table's cell with tags, in a workbook and in a Hangul document }
+procedure CheckTagsInFiles;
+
+  function PartOf(const ABytes: TBytes; const AName: string): string;
+  begin
+    var Source := autofree TBytesStream.Create(ABytes);
+    var Zip := autofree TZipFile.Create;
+    Zip.Open(Source, zmRead);
+    var Bytes: TBytes;
+    Zip.Read(AName, Bytes);
+    Result := TEncoding.UTF8.GetString(Bytes);
+  end;
+
+  function RowHeight(const ASheet, AText: string): Double;
+  begin
+    var Before := Copy(ASheet, 1, Pos(AText, ASheet));
+    var Start := Before.LastIndexOf(' ht="') + Length(' ht="');
+    Result := StrToFloatDef(Before.Substring(Start, Before.IndexOf('"', Start) - Start), 0, TFormatSettings.Invariant);
+  end;
+
+begin
+  var Pages := autofree Run('{''report'':1,''bands'':[{''type'':''title'',''height'':40,''items'':[{''type'':''table'',' +
+    '''table'':''t'',''columns'':[60],''rows'':[{''height'':7,''cells'':[{''text'':''one {{n}}'',''html'':true}]},' +
+    '{''height'':7,''cells'':[{''text'':''first<br>second<br><span style=background-color:#FFF2A8>third</span>'',' +
+    '''html'':true}]}]}]}]}', '{''t'':[{''n'':1}]}');
+
+  var Book := autofree TBytesStream.Create;
+  TReportExcel.SaveToStream(Pages, Book);
+  var Sheet := PartOf(Book.Bytes, 'xl/worksheets/sheet1.xml');
+  Check('a row of one line as high as in the report', SameValue(RowHeight(Sheet, 'one '), 7 / 25.4 * 72, 0.1), Sheet);
+  { 10 points, three lines }
+  Check('room for the lines as Excel prints them', RowHeight(Sheet, 'second') >= 3 * 10 * 1.59, Sheet);
+
+  var Document := autofree TBytesStream.Create;
+  TReportHwpx.SaveToStream(Pages, Document);
+  var Section := PartOf(Document.Bytes, 'Contents/section0.xml');
+  var Before := Copy(Section, 1, Pos('<hp:t>third</hp:t>', Section));
+  var Start := Before.LastIndexOf('charPrIDRef="') + Length('charPrIDRef="');
+  var Header := PartOf(Document.Bytes, 'Contents/header.xml');
+  var Letters := Header.Substring(Header.IndexOf(Format('<hh:charPr id="%s"',
+    [Before.Substring(Start, Before.IndexOf('"', Start) - Start)])), 120);
+  Check('the colour behind the letters', Letters.Contains('shadeColor="#FFF2A8"'), Letters);
+end;
+
 { a PDF for keeping, and files in one }
 procedure CheckPdfArchive;
 
@@ -2464,6 +2508,7 @@ begin
   Section('parameters', CheckParameters);
   Section('excel', CheckExcel);
   Section('hwpx', CheckHwpx);
+  Section('tags in files', CheckTagsInFiles);
   Section('pdf archive', CheckPdfArchive);
   Section('signature', CheckSignature);
   Section('help', CheckHelp);

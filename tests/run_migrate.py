@@ -845,6 +845,164 @@ def named_like_checks():
         check(subprocess.run([next((WORK / 'named-like-out').rglob('Like.exe'))], timeout=30).returncode == 42, 'a control that draws itself has its font, and the numbers it read by itself', written)
 
 
+# Delphi's tool bar, while a unit of a library that the form does not use has a class of the button's name
+@side_by_side
+def tool_bar_checks():
+    vendor = source('bar-lib', {'VendorBar.pas': 'unit VendorBar; interface uses Classes, Controls; type TToolButton = class(TCustomControl) end; implementation end.'})
+    code, result = lumi('migrate', source('bar', {
+        'Bar.dpr': "program Bar; uses Forms, VendorBar, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Mode.Width); end.",
+        'Main.dfm': form('MainForm', '  object Bar: TToolBar\n    Left = 0\n    Top = 0\n    Width = 250\n    Height = 30\n    ButtonHeight = 24\n    ButtonWidth = 31\n    EdgeBorders = [ebBottom]\n    Images = Pictures\n    TabOrder = 0\n'
+                         "    object Mode: TToolButton\n      Left = 0\n      Top = 0\n      Caption = 'Mode'\n      ImageIndex = 1\n      Style = tbsCheck\n    end\n"
+                         "    object Gap: TToolButton\n      Left = 31\n      Top = 0\n      Width = 8\n      Caption = 'Gap'\n      ImageIndex = 2\n      Style = tbsSeparator\n    end\n  end\n"
+                         '  object Pictures: TImageList\n    Left = 8\n    Top = 40\n  end\n'),
+        'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, ComCtrls, ToolWin, ImgList; type TMainForm = class(TForm) Bar: TToolBar; Mode: TToolButton; Gap: TToolButton; Pictures: TImageList; end; var MainForm: TMainForm; implementation {$R *.dfm} end.'}),
+        f'--lib={vendor}', '--adapters', f'--out={WORK / "bar-out"}')
+    written = (WORK / 'bar-out/Main.form').read_text('utf-8-sig')
+    mode, _, gap = written[written.index('Mode: TToolButton'):].partition('Gap: TToolButton')
+    check(not [note for note in result['migrate'].get('notes', []) if note['grade'] == 'todo'] and 'Images = Pictures' in mode and 'ImageIndex = 1' in mode and 'Kind = tbkCheck' in mode and 'Caption' not in written.split('Bar: TToolBar')[1] and
+          'Kind = tbkSeparator' in gap and 'ImageIndex' not in gap, 'a tool bar: its buttons have what it said for them', (result, written))
+    code, result = lumi('build', WORK / 'bar-out')
+    check(code == 0, 'a tool bar: the project builds', result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'bar-out').rglob('Bar.exe'))], timeout=30).returncode == 31, 'a tool bar: a button has its width')
+
+
+# Delphi's dialogs stand on a form, with their values and events; Picture.Metafile
+@side_by_side
+def dialog_checks():
+    # a unit nobody uses has a class with the name of one of the dialogs: the others are there all the same
+    vendor = source('dialogs-lib', {'VendorPick.pas': 'unit VendorPick;\ninterface\nuses ExtDlgs;\ntype\n  TSavePictureDialog = class(TOpenPictureDialog)\n  end;\nimplementation\nend.\n'})
+    code, result = lumi('migrate', source('dialogs', {
+        'Dlg.dpr': "program Dlg;\nuses Forms, Main in 'Main.pas' {MainForm};\nbegin\n  Application.Initialize;\n  Application.CreateForm(TMainForm, MainForm);\n  MainForm.Check;\nend.\n",
+        'Main.dfm': '''object MainForm: TMainForm
+  Left = 0
+  Top = 0
+  Caption = 'M'
+  ClientHeight = 200
+  ClientWidth = 300
+  Font.Charset = DEFAULT_CHARSET
+  Font.Color = clWindowText
+  Font.Height = -11
+  Font.Name = 'Tahoma'
+  Font.Style = []
+  PixelsPerInch = 96
+  object Pic: TImage
+    Left = 1
+    Top = 1
+    Width = 10
+    Height = 10
+  end
+  object OpenDialog1: TOpenDialog
+    DefaultExt = 'txt'
+    Filter = 'Text|*.txt|All|*.*'
+    Options = [ofHideReadOnly, ofAllowMultiSelect, ofEnableSizing]
+    Title = 'Pick'
+    OnCanClose = OpenDialog1CanClose
+    Left = 40
+    Top = 8
+  end
+  object SaveDialog1: TSaveDialog
+    FileName = 'a.txt'
+    Options = [ofOverwritePrompt, ofHideReadOnly, ofPathMustExist, ofEnableSizing]
+    Left = 40
+    Top = 8
+  end
+  object OpenPictureDialog1: TOpenPictureDialog
+    Left = 40
+    Top = 8
+  end
+  object ColorDialog1: TColorDialog
+    Ctl3D = True
+    Color = 12345
+    CustomColors.Strings = (
+      'ColorA=00FF00')
+    Options = [cdFullOpen]
+    Left = 40
+    Top = 8
+  end
+  object FontDialog1: TFontDialog
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clRed
+    Font.Height = -16
+    Font.Name = 'Tahoma'
+    Font.Style = [fsBold]
+    MinFontSize = 6
+    MaxFontSize = 40
+    Left = 40
+    Top = 8
+  end
+  object PrintDialog1: TPrintDialog
+    Copies = 3
+    Options = [poPageNums]
+    Left = 40
+    Top = 8
+  end
+  object PrinterSetupDialog1: TPrinterSetupDialog
+    Left = 40
+    Top = 8
+  end
+end
+''',
+        'Main.pas': '''unit Main;
+
+interface
+
+uses
+  Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs, ExtCtrls, ExtDlgs, Printers;
+
+type
+  TMainForm = class(TForm)
+    Pic: TImage;
+    OpenDialog1: TOpenDialog;
+    SaveDialog1: TSaveDialog;
+    OpenPictureDialog1: TOpenPictureDialog;
+    ColorDialog1: TColorDialog;
+    FontDialog1: TFontDialog;
+    PrintDialog1: TPrintDialog;
+    PrinterSetupDialog1: TPrinterSetupDialog;
+    procedure OpenDialog1CanClose(Sender: TObject; var CanClose: Boolean);
+  public
+    procedure Check;
+  end;
+
+var
+  MainForm: TMainForm;
+
+implementation
+
+{$R *.dfm}
+
+procedure TMainForm.OpenDialog1CanClose(Sender: TObject; var CanClose: Boolean);
+begin
+  CanClose := OpenDialog1.FileName <> '';
+end;
+
+procedure TMainForm.Check;
+var
+  Printing: TPrintDialog;
+begin
+  if (OpenDialog1.DefaultExt <> 'txt') or not (ofAllowMultiSelect in OpenDialog1.Options) or not Assigned(OpenDialog1.OnCanClose) then Halt(1);
+  if (SaveDialog1.FileName <> 'a.txt') or not (SaveDialog1 is TOpenDialog) or (Pos('*.bmp', OpenPictureDialog1.Filter) = 0) then Halt(2);
+  if (ColorDialog1.Color <> 12345) or (FontDialog1.Font.Size <> 12) or (FontDialog1.Font.Name <> 'Tahoma') then Halt(3);
+  Pic.Picture.Metafile.Clear;
+  if not Pic.Picture.Metafile.Empty then Halt(4);
+  if (ColorDialog1.CustomColors.Count <> 1) or (FontDialog1.Font.Style <> [fsBold]) or (FontDialog1.Font.Color <> clRed) then Halt(5);
+  if (PrintDialog1.Copies <> 3) or (PrintDialog1.PrintRange <> prAllPages) then Halt(10);
+  Printing := TPrintDialog.Create(Self);
+  Printing.Options := [poPageNums, poWarning];
+  Halt(42);
+end;
+
+end.
+'''}), f'--lib={vendor}', '--adapters', f'--out={WORK / "dialogs-out"}')
+    written = (WORK / 'dialogs-out/Main.form').read_text('utf-8-sig')
+    check(code == 0 and not result['migrate'].get('notes') and 'PrintDialog1: TDelphiPrintDialog' in written, 'dialogs: components of the form', (result, written))
+    code, result = lumi('build', WORK / 'dialogs-out')
+    check(code == 0, 'dialogs: the project builds', result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'dialogs-out').rglob('Dlg.exe'))], timeout=30).returncode == 42, 'dialogs: what the form says of them is there')
+
+
 # a unit of a library that compiles once the lines with only one way out are changed; one that does not stays a stand-in, as it was
 @side_by_side
 def repaired_checks():

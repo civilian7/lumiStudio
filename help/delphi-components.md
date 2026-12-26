@@ -91,6 +91,17 @@ its place.
 With `--adapters`, a project that uses `TBitBtn` gets the unit `DelphiButton.pas`: `Glyph`, `Layout`, `Margin`,
 `Spacing` and `Kind` work as before. `Kind` sets the caption and the answer, and brings no picture.
 
+## Delphi's dialogs
+
+With `--adapters`, a project that uses `TOpenDialog`, `TSaveDialog`, `TOpenPictureDialog`, `TSavePictureDialog`,
+`TColorDialog`, `TFontDialog`, `TPrintDialog` or `TPrinterSetupDialog` gets the unit `DelphiDialogs.pas`. They stay
+components of the form, and `Execute` returns a `Boolean` as before. `TPrintDialog` is called `TDelphiPrintDialog`
+there, because lumi has a dialog of that name.
+
+- The dialogs for files are lumi's. The others are the ones of Windows.
+- `OnCanClose` is asked after the dialog has closed. When it says no, the dialog comes again.
+- `TFindDialog`, `TReplaceDialog` and `TPageSetupDialog` are not among them.
+
 ## Delphi's tree view
 
 With `--adapters`, a project that uses `TTreeView` gets the unit `DelphiTree.pas` with the class `TDelphiTreeView`, and

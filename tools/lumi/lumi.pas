@@ -5667,6 +5667,9 @@ begin
       Item.A['props'].Add(Added.O[K].Clone);
     ASchema.O['classes'].O[Name] := Item;
   end;
+  { members it gives to a class that is not its own (a class helper): 'picture.metafile' }
+  for var I := 0 to AOwn.A['helps'].Count - 1 do
+    OwnUnitTypes.AddOrSetValue(AOwn.A['helps'].S[I], UnitName);
   var Aliases := AOwn.O['aliases'];
   for var I := 0 to Aliases.Count - 1 do
   begin
@@ -6996,11 +6999,33 @@ begin
   var OwnUnits: TArray<string> := nil;
   var Named: TArray<Boolean>;
   SetLength(Named, Own.Count);
+  { the units that declare a class, each between line ends }
+  var DeclaringUnits := autofree TDictionary<string, string>.Create;
   for var FileName in Concat(Units.ToStringArray, LibraryUnits.ToStringArray, Programs.ToStringArray) do
   begin
     var Text := ReadSourceText(FileName, MigrateCodePage);
     if not SameText(ExtractFileExt(FileName), '.dpr') then
-      ReadDeclarations(Text, Declared);
+    begin
+      var OfUnit := autofree TDictionary<string, string>.Create;
+      ReadDeclarations(Text, OfUnit);
+      var IsNew := autofree TDictionary<string, Boolean>.Create;
+      for var Pair in OfUnit do
+        if Pos('.', Pair.Key) = 0 then
+        begin
+          var Before: string;
+          if not DeclaringUnits.TryGetValue(Pair.Key, Before) then
+            Before := #10;
+          DeclaringUnits.AddOrSetValue(Pair.Key, Before + LowerCase(ChangeFileExt(ExtractFileName(FileName), '')) + #10);
+          { the first says it }
+          IsNew.Add(Pair.Key, not Declared.ContainsKey(Pair.Key));
+        end;
+      for var Pair in OfUnit do
+      begin
+        var Adds: Boolean;
+        if IsNew.TryGetValue(Pair.Key.Split(['.'])[0], Adds) and Adds then
+          Declared.AddOrSetValue(Pair.Key, Pair.Value);
+      end;
+    end;
     var Small := LowerCase(Text);
     for var I := 0 to Own.Count - 1 do
       for var J := 0 to Own.O[I].A['words'].Count - 1 do
@@ -7016,17 +7041,26 @@ begin
       for var Name in Components.Keys do
         for var J := 0 to Item.A['words'].Count - 1 do
           IsWanted := IsWanted or (Pos(Item.A['words'].S[J], LowerCase(Name)) > 0);
-      for var J := 0 to Item.A['classes'].Count - 1 do
+      { a class that has its answer goes out of the entry alone, but with one that others stand on the entry goes }
+      for var J := Item.A['classes'].Count - 1 downto 0 do
       begin
         var Name := Item.A['classes'].S[J];
-        IsWanted := IsWanted and not Declared.ContainsKey(LowerCase(Name)) and not OwnTable.O['classes'].Contains(Name) and (Decided.IndexOf(Name) < 0);
+        if not Declared.ContainsKey(LowerCase(Name)) and not OwnTable.O['classes'].Contains(Name) and (Decided.IndexOf(Name) < 0) then
+          Continue;
+        var Aliases := Item.O['aliases'];
+        for var K := 0 to Aliases.Count - 1 do
+          IsWanted := IsWanted and not SameText(Aliases.S[Aliases.Names[K]], Name);
+        Item.A['classes'].Delete(J);
+        IsWanted := IsWanted and (Item.A['classes'].Count > 0);
       end;
       for var FileName in Units do
         IsWanted := IsWanted and not SameText(ExtractFileName(FileName), Item.S['unit'] + '.pas');
       if not IsWanted then
         Continue;
       UseOwnUnit(Rules, Schema, Item);
-      OwnUnits := OwnUnits + [Item.S['unit']];
+      { more than one entry may have the same unit }
+      if Pos(#10 + Item.S['unit'] + #10, #10 + string.Join(#10, OwnUnits) + #10) = 0 then
+        OwnUnits := OwnUnits + [Item.S['unit']];
     end;
   end;
   var Resolver := autofree TMigrateRules.Create(Rules, Schema, Declared);
@@ -7112,7 +7146,27 @@ begin
       end;
       Migration.Facts := TFormFacts.Create(Classes[I], Ancestor);
       Facts.AddOrSetValue(LowerCase(Classes[I]), Migration.Facts);
-      WriteUtf8(FormFile, Migration.Convert(Root, Read[I], FormFile, Ancestor));
+      { a control of Delphi's, and a unit this one does not use has another of that name }
+      var OnForm := autofree TObjectDictionary<string, TComponentCount>.Create([doOwnsValues]);
+      CountComponents(Root, Read[I], OnForm);
+      var Unseen: TArray<string> := nil;
+      for var Name in OnForm.Keys do
+      begin
+        var Places: string;
+        if (UnitText = '') or not Resolver.IsDelphis(Name) or not DeclaringUnits.TryGetValue(LowerCase(Name), Places) then
+          Continue;
+        var IsSeen := Pos(#10 + LowerCase(ChangeFileExt(ExtractFileName(UnitFile), '')) + #10, Places) > 0;
+        for var Used in UsedUnits(UnitText) do
+          IsSeen := IsSeen or (Pos(#10 + LowerCase(Used) + #10, Places) > 0);
+        if not IsSeen then
+          Unseen := Unseen + [Name];
+      end;
+      Resolver.Hide(Unseen);
+      try
+        WriteUtf8(FormFile, Migration.Convert(Root, Read[I], FormFile, Ancestor));
+      finally
+        Resolver.ShowAll;
+      end;
       for var Extracted in Migration.Files do
         TFile.WriteAllBytes(ExtractFilePath(FormFile) + Extracted.Name, Extracted.Data);
       if IsLibrary then
