@@ -115,6 +115,8 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     /// <summary>레코드를 편집 상태로 넣고 바꾼다 — 마우스·스페이스·UIA 가 모두 여기를 지난다.</summary>
     procedure Toggle; override;
+    /// <summary>필드 값을 체크 상태로 옮긴다 — 레코드를 옮기거나 필드가 바뀔 때마다 불린다.</summary>
+    procedure ShowFieldValue; virtual;
   public
     /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData 이벤트를 연결하며,
     ///   ValueChecked/ValueUnchecked 기본값을 'True'/'False' 로 초기화합니다.</summary>
@@ -1192,6 +1194,11 @@ begin
 end;
 
 procedure TDbCheckBox.DataChange(ASender: TObject);
+begin
+  ShowFieldValue;
+end;
+
+procedure TDbCheckBox.ShowFieldValue;
 begin
   Checked := GetFieldChecked;
 end;

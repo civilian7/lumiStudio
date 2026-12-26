@@ -248,6 +248,31 @@ rich = source('rich', {
                 'Lines.SaveToFile(ParamStr(1)); Kept.Free; Lines.Free; end; end.'})
 rich_run = start('migrate', rich, '--adapters', f'--out={WORK / "rich-out"}')
 gridded_run = start('migrate', gridded, '--adapters', f'--out={WORK / "gridded-out"}')
+# check boxes and radio buttons: OnClick at a change in code, not while a form is read, a form that inherits either
+ticked = source('ticked', {
+    'Ticked.dpr': "program Ticked; uses Forms, Base in 'Base.pas' {BaseForm}, Main in 'Main.pas' {MainForm}; {$R *.res} begin Application.Initialize; "
+                  'Application.CreateForm(TMainForm, MainForm); MainForm.Tell; end.',
+    'Base.dfm': form('BaseForm', '  object Paid: TCheckBox\n    Left = 1\n    Top = 1\n    Width = 90\n    Height = 17\n    Color = clBtnFace\n    OnClick = Clicked\n  end\n'
+                                 '  object Cash: TRadioButton\n    Left = 1\n    Top = 30\n    Width = 90\n    Height = 17\n    Checked = True\n    TabStop = True\n    OnClick = Clicked\n  end\n'
+                                 '  object Card: TRadioButton\n    Left = 1\n    Top = 60\n    Width = 90\n    Height = 17\n    OnClick = Clicked\n  end\n'),
+    'Base.pas': 'unit Base; interface uses SysUtils, Classes, Controls, StdCtrls, Forms; type TBaseForm = class(TForm) Paid: TCheckBox; Cash: TRadioButton; Card: TRadioButton; '
+                'procedure Clicked(Sender: TObject); public Said: string; end; var BaseForm: TBaseForm; implementation {$R *.dfm}\n'
+                "procedure TBaseForm.Clicked(Sender: TObject); begin Said := Said + TComponent(Sender).Name + ' '; end; end.",
+    'Main.dfm': 'inherited MainForm: TMainForm\n  inherited Paid: TCheckBox\n    Checked = True\n    State = cbChecked\n  end\n'
+                '  inherited Cash: TRadioButton\n    Checked = False\n    TabStop = False\n  end\n  inherited Card: TRadioButton\n    Checked = True\n    TabStop = True\n  end\nend\n',
+    'Main.pas': 'unit Main; interface uses SysUtils, Classes, Controls, StdCtrls, Forms, Base; type TMainForm = class(TBaseForm) public procedure Tell; end; '
+                'var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                'procedure TMainForm.Tell; var Lines: TStringList; Made: TCheckBox; begin Lines := TStringList.Create;\n'
+                "if Paid.Checked and Card.Checked and not Cash.Checked then Said := Said + 'read '; Paid.Checked := False; Paid.Checked := False; Cash.Checked := True;\n"
+                "Made := TCheckBox.Create(Self); Made.Name := 'Made'; Made.OnClick := Clicked; TCustomCheckBox(Made).Name := 'New'; Made.State := cbGrayed;\n"
+                'Lines.Text := Said; Lines.SaveToFile(ParamStr(1)); Lines.Free; end; end.'})
+ticked_run = start('migrate', ticked, '--adapters', f'--out={WORK / "ticked-out"}')
+ticked_rows = source('ticked-rows', {
+    'Rows.dfm': form('Rows', "  object Paid: TDBCheckBox\n    Left = 1\n    Top = 1\n    Width = 90\n    Height = 17\n    DataField = 'Paid'\n    ValueChecked = 'Y'\n    ValueUnchecked = 'False'\n  end\n"),
+    'Rows.pas': 'unit Rows; interface uses SysUtils, Classes, Controls, StdCtrls, DBCtrls, Forms; type TRows = class(TForm) Paid: TDBCheckBox; procedure Mark; end; '
+                'implementation {$R *.dfm} procedure TRows.Mark; begin Paid.Checked := True; end; end.',
+    'RowsTest.dpr': "program RowsTest; uses Forms, Rows in 'Rows.pas' {Rows}; begin end."})
+ticked_rows_run = start('migrate', ticked_rows, '--adapters', f'--out={WORK / "ticked-rows-out"}')
 shop = WORK / 'shop'
 shutil.copytree(SAMPLES / 'shop', shop)
 # a second program in the folder of another, and a library's file
@@ -405,6 +430,26 @@ if code == 0:
     subprocess.run([next((WORK / 'gridded-out').rglob('Gridded.exe')), said], timeout=30)
     check(said.is_file() and said.read_text('utf-8-sig').split() == '40 0 90 0Name 1tea 2 3 4end 1 3 ba'.split(),
           'grid: row 0 is the titles, a hidden column, a cell that may not be selected', said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
+
+code, result = ticked_run.result()
+check(code in (0, 3) and not any('Box' in name or 'Radio' in name for name in subjects(result, 'todo') | subjects(result, 'check')), 'check boxes: nothing to do about them', result)
+ticked_form = (WORK / 'ticked-out' / 'Base.form').read_text('utf-8-sig')
+check('Paid: TDelphiCheckBox' in ticked_form and 'Card: TDelphiRadioButton' in ticked_form and 'Color' not in ticked_form and
+      'Paid: TDelphiCheckBox' in (WORK / 'ticked-out' / 'Base.pas').read_text('utf-8-sig') and not (WORK / 'ticked-out' / 'DelphiDBCheckBox.pas').exists(),
+      'check boxes: the form and its unit have the classes of the unit, no data controls', ticked_form)
+code, result = lumi('build', WORK / 'ticked-out')
+check(code == 0, 'check boxes: the project builds', result['diagnostics'])
+if code == 0:
+    said = WORK / 'ticked.txt'
+    subprocess.run([next((WORK / 'ticked-out').rglob('Ticked.exe')), said], timeout=30)
+    check(said.is_file() and said.read_text('utf-8-sig').split() == 'read Paid Cash New'.split(),
+          'check boxes: OnClick for a change in code, once, and none while the forms are read', said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
+code, result = ticked_rows_run.result()
+rows_form = (WORK / 'ticked-rows-out' / 'Rows.form').read_text('utf-8-sig')
+check(code == 0 and result['ok'] and 'Paid: TDelphiDBCheckBox' in rows_form and "ValueChecked = 'Y'" in rows_form.replace('"', "'") and 'ValueUnchecked' not in rows_form,
+      'check boxes: one of a field', (result, rows_form))
+code, result = lumi('build', WORK / 'ticked-rows-out')
+check(code == 0, 'check boxes: one of a field builds', result['diagnostics'])
 
 code, result = rich_run.result()
 check(code == 0 and result['ok'], 'rich edit: nothing left to do', result)

@@ -68,6 +68,9 @@ var
   RunFormCheck: function: Boolean;
 { Apply the registered definition of AForm's class, if there is one. }
 procedure LoadRegisteredForm(AForm: TComponent);
+{ A form file is setting AComponent's properties just now. csLoading says so of a component the file makes; one of a
+  base form has been loaded by the time the form that extends it changes it, and has csLoading no more. }
+function IsSetByFormFile(AComponent: TComponent): Boolean;
 { Check one definition text against RTTI (used by tests and tools). }
 function CheckFormText(ARootClass: TClass; const AText, AFileName: string): TFormDiagnostics;
 { Where a form file's file("...") values are read: below FormFileBaseDir (the
@@ -666,12 +669,29 @@ begin
     Result := nil;
 end;
 
+var
+  { IsSetByFormFile; an object of a component's (its Font) leaves the component there }
+  GComponentBeingSet: TComponent;
+
+function IsSetByFormFile(AComponent: TComponent): Boolean;
+begin
+  Result := Assigned(AComponent) and (AComponent = GComponentBeingSet);
+end;
+
 procedure TWalker.WalkProps(AClass: TClass; AInstance: TObject; AProps: TList);
 begin
-  for var Index := 0 to AProps.Count - 1 do
-  begin
-    var Prop := TFormPropNode(AProps[Index]);
-    WalkProp(AClass, AInstance, Prop, Prop.Name);
+  { a setter may make another form }
+  var Before := GComponentBeingSet;
+  if AInstance is TComponent then
+    GComponentBeingSet := TComponent(AInstance);
+  try
+    for var Index := 0 to AProps.Count - 1 do
+    begin
+      var Prop := TFormPropNode(AProps[Index]);
+      WalkProp(AClass, AInstance, Prop, Prop.Name);
+    end;
+  finally
+    GComponentBeingSet := Before;
   end;
 end;
 
