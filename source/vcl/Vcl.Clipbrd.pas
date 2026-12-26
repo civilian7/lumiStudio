@@ -61,6 +61,8 @@ type
     procedure SetBytes(AFormat: Cardinal; const ABytes: TBytes);
     { a format by name, registered with Windows on first use }
     class function RegisterFormat(const AName: string): Cardinal;
+    { the same as AsText with a text of Windows; nil is an empty one }
+    procedure SetTextBuf(Buffer: PChar);
     property AsText: string read GetAsText write SetAsText;
   end;
 
@@ -202,6 +204,11 @@ begin
   while (Length < Count) and (Chars[Length] <> #0) do
     Inc(Length);
   SetString(Result, Chars, Length);
+end;
+
+procedure TClipboard.SetTextBuf(Buffer: PChar);
+begin
+  AsText := string(Buffer);
 end;
 
 procedure TClipboard.SetAsText(const AValue: string);

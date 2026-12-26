@@ -47,6 +47,12 @@ type
     dtkDateTime
   );
 
+  /// <summary>날짜를 고르는 방법(델파이의 같은 이름) — 달력을 펼치거나, 위/아래 단추로 칸을 올리고 내린다.</summary>
+  TDTDateMode = (
+    dmComboBox,
+    dmUpDown
+  );
+
   /// <summary>세그먼트 종류.</summary>
   TDtSegmentKind = (
     skYear,
@@ -86,7 +92,13 @@ type
     FDateTime:    TDateTime;
     { 값을 누가 대입했는가 — 아니면 생성자가 넣은 「지금」이라 .dfm 에 쓰지 않는다. }
     FDateTimeAssigned: Boolean;
-    FIsEmpty:     Boolean;   // 값이 없다 — 칸을 줄표로 보인다
+    FIsEmpty:     Boolean;   // 값이 없다 — Checked 는 이것의 반대로, 따로 두지 않는다
+    { Checked 를 꺼서 비운 것이라 체크 상자가 있으면 마지막 날짜를 흐리게 보인다. 아니면 칸을 줄표로 보인다. }
+    FShowsLastValue: Boolean;
+    { 폼 파일이 Checked 를 껐다 — 뒤이어 읽는 날짜가 다시 켜지 않는다. }
+    FIsUncheckedInFile: Boolean;
+    FShowCheckbox: Boolean;
+    FDateMode:    TDTDateMode;
     FAllowEmpty:  Boolean;
     FFocusedSeg:  Integer;
     FFormat:      string;
@@ -123,7 +135,7 @@ type
     ///   받는 enter/leave 가 그대로 맞는다.
     /// </remarks>
     FMouseInside: Boolean;
-    FHotPart:     Integer;  // 버튼 호버 부위(0=없음, 1=스핀 위, 2=스핀 아래, 3=드롭다운)
+    FHotPart:     Integer;  // 호버 부위(0=없음, 1=스핀 위, 2=스핀 아래, 3=드롭다운, 4=체크 상자)
     FPressedPart: Integer;  // 버튼 눌림 부위(값 의미는 FHotPart 와 동일)
     FTypeBuf:     string;
     FWeekOptions: TCalendarWeekOptions;   // 펼친 달력에 넘길 설정
@@ -132,6 +144,24 @@ type
     procedure SetShowBorder(AValue: Boolean);
     procedure SetShowSpinButtons(AValue: Boolean);   // 숫자 누적 입력 버퍼
 
+    function  GetChecked: Boolean;
+    procedure SetChecked(AValue: Boolean);
+    procedure SetShowCheckbox(AValue: Boolean);
+    procedure SetDateMode(AValue: TDTDateMode);
+    { 체크 상자가 꺼져 있다 — 켤 때까지 칸을 고를 수도 고칠 수도 없다. }
+    function  IsLocked: Boolean;
+    function  CanEditFields: Boolean;
+    { 달력 단추가 있다. 시간에는 달력이 없다. }
+    function  HasDropdown: Boolean;
+    { 위/아래 단추가 있다. }
+    function  HasSpin: Boolean;
+    function  ButtonCount: Integer;
+    { 포커스가 처음·마지막에 서는 자리. 체크 상자가 있으면 그것이 첫 자리다(CHECKBOX_STOP). }
+    function  FirstStop: Integer;
+    function  LastStop: Integer;
+    { 사용자가 체크 상자를 켜거나 끈다. OnChange 를 낸다. }
+    procedure ToggleChecked;
+    procedure ShowState(AWasChecked, AUser: Boolean);
     function  ClampDateTime(AValue: TDateTime): TDateTime;
     /// <summary>스핀 버튼을 누르고 있는 동안 반복 발화되는 핸들러.</summary>
     procedure DoSpinRepeat(ASender: TObject);
@@ -161,6 +191,14 @@ type
     /// <summary><see cref="DateTime"/> 을 <c>.dfm</c> 에 쓸지 — 누가 대입한 값일 때만.</summary>
     /// <returns>쓸 것이면 True.</returns>
     function  IsDateTimeStored: Boolean; virtual;
+    /// <summary><see cref="Checked"/> 를 <c>.dfm</c> 에 쓸지.</summary>
+    /// <returns>쓸 것이면 True.</returns>
+    function  IsCheckedStored: Boolean; virtual;
+    /// <summary>값을 비우고, 다시 고르기 시작할 날짜를 정한다(OnChange 없음).</summary>
+    /// <param name="AStart">칸을 다시 채울 때 출발하는 값.</param>
+    procedure ClearTo(AStart: TDateTime);
+    /// <summary>체크 상자의 사각형. 없으면 빈 사각형.</summary>
+    function  CheckBoxRect: TRect;
     // IAccessibleControl — UIA(DateTimePicker: Value + 캘린더 드롭다운 ExpandCollapse) 노출.
     function  UIARole: TUIARole;
     function  UIAName: string;
@@ -210,7 +248,8 @@ type
     /// </summary>
     procedure ApplyDateTime(AValue: TDateTime; AUser: Boolean);
     /// <summary>값을 비운다. <c>AUser</c> 가 True 면 OnChange 를 낸다.</summary>
-    procedure ClearValue(AUser: Boolean);
+    /// <param name="AShowsLastValue">True 면 체크 상자를 끈 것 — 날짜를 흐리게 남겨 보인다.</param>
+    procedure ClearValue(AUser: Boolean; AShowsLastValue: Boolean = False);
     /// <summary>OnChange 이벤트를 발생시킵니다.</summary>
     procedure DoChange; virtual;
     /// <summary>델파이의 <c>Change</c> — 값이 바뀌었다. OnChange 를 낸다. 옮겨 온 컨트롤이 재정의한다.</summary>
@@ -290,6 +329,25 @@ type
     /// <summary>시간 부분. 날짜는 기존 값을 유지합니다.</summary>
     /// <remarks><c>.dfm</c> 에는 쓰지 않는다 — <see cref="DateTime"/> 이 같은 값을 들고 있다.</remarks>
     property Time: TTime read GetTime write SetTime stored False;
+    /// <summary>날짜 앞에 체크 상자를 둔다 — 끄면 「값 없음」이다. 기본 False.</summary>
+    /// <remarks>
+    ///   꺼져 있는 동안 날짜는 흐리게 보이고 키·휠·위/아래 단추로 고칠 수 없습니다. 상자는 클릭이나 Space 로
+    ///   켜고 끄며, 달력에서 날짜를 고르면 켜집니다.
+    /// </remarks>
+    property ShowCheckbox: Boolean read FShowCheckbox write SetShowCheckbox default False;
+    /// <summary>값이 있는가 — 언제나 <see cref="IsEmpty"/> 의 반대다. 기본 True.</summary>
+    /// <remarks>
+    ///   코드로 바꾸면 <c>OnChange</c> 가 나지 않습니다. 날짜를 대입하면 켜집니다. <c>DateTime</c> 은 꺼져 있는
+    ///   동안에도 마지막 값을 돌려줍니다.
+    ///   주의: 체크 상자 없이 끄면 칸이 줄표로 보입니다(델파이는 날짜를 그대로 보여 값이 있는지 알 수 없다).
+    /// </remarks>
+    property Checked: Boolean read GetChecked write SetChecked stored IsCheckedStored default True;
+    /// <summary>날짜를 달력으로 고를지(<c>dmComboBox</c>), 위/아래 단추로 고를지(<c>dmUpDown</c>). 기본 dmComboBox.</summary>
+    /// <remarks>
+    ///   <c>dmUpDown</c> 은 달력 단추를 없애고 <see cref="ShowSpinButtons"/> 와 관계없이 위/아래 단추를 둡니다.
+    ///   <c>Kind = dtkTime</c> 이면 달력이 없으므로 이 속성은 아무것도 바꾸지 않습니다.
+    /// </remarks>
+    property DateMode: TDTDateMode read FDateMode write SetDateMode default dmComboBox;
     /// <summary>날짜/시간/복합 종류. 변경 시 포맷과 버튼 구성이 갱신됩니다.</summary>
     property Kind: TDtKind read FKind write SetKind default dtkDate;
     /// <summary>표시 포맷. 빈 문자열이면 Kind에 따른 기본 포맷을 사용합니다.</summary>
@@ -358,6 +416,7 @@ uses
   Vcl.Style,          { PickFloat — 테두리 두께 해석(FrameInset) }
   Vcl.UIAutomation,   { UIA_ValueValuePropertyId }
   Vcl.MonthCalendar,
+  Vcl.Glyphs,         { TGlyphs.DrawCheckBox — 체크 상자 공용 글리프 }
   Vcl.InputStyle,     { InputMarkedBorderColor — 오류·필수 테두리색(에디트·메모와 같은 규칙) }
   Vcl.Labels,         { TLabel.CaptionFor — 검증 문구의 항목 이름 }
   System.Lang;
@@ -367,6 +426,14 @@ type
   { SelectNext 는 protected 다 — 폼 이동을 우리가 대신하려면 이 통로가 필요하다.
     (같은 저장소의 Vcl.WinXCtrls·Vcl.TitleBarCtrls 도 같은 방식으로 부모 속성에 닿는다.) }
   TWinControlAccess = class(TWinControl);
+
+const
+  { FFocusedSeg 가 이 값이면 체크 상자에 서 있다 }
+  CHECKBOX_STOP = -1;
+  { TCheckBox 의 상자·글자 사이와 같은 크기 (96DPI) }
+  CHECKBOX_SIZE_96 = 16;
+  CHECKBOX_GAP_96 = 6;
+  PART_CHECKBOX = 4;
 
 {$REGION 'TDateTimePicker'}
 
@@ -390,6 +457,109 @@ begin
     { 값만 바꾸고 끝내지 않는다 — 코드로 바꿔도 화면이 그대로이던 자리. }
     Invalidate;
   end;
+end;
+
+procedure TDateTimePicker.SetShowCheckbox(AValue: Boolean);
+begin
+  if FShowCheckbox = AValue then
+    Exit;
+
+  FShowCheckbox := AValue;
+  RebuildSegments;
+  FFocusedSeg := FirstStop;
+  FTypeBuf := '';
+  Invalidate;
+end;
+
+procedure TDateTimePicker.SetDateMode(AValue: TDTDateMode);
+begin
+  if FDateMode = AValue then
+    Exit;
+
+  FDateMode := AValue;
+  if IsDropdownOpen and not HasDropdown then
+    FCalPopup.ClosePopup;
+  Invalidate;
+end;
+
+function TDateTimePicker.GetChecked: Boolean;
+begin
+  Result := not FIsEmpty;
+end;
+
+procedure TDateTimePicker.SetChecked(AValue: Boolean);
+begin
+  if csLoading in ComponentState then
+    FIsUncheckedInFile := not AValue;
+  if AValue = Checked then
+    Exit;
+
+  if AValue then
+    ApplyDateTime(FDateTime, False)
+  else
+    ClearValue(False, True);
+end;
+
+procedure TDateTimePicker.ToggleChecked;
+begin
+  if FReadOnly then
+    Exit;
+
+  if Checked then
+    ClearValue(True, True)
+  else
+    ApplyDateTime(FDateTime, True);
+end;
+
+function TDateTimePicker.IsCheckedStored: Boolean;
+begin
+  Result := True;
+end;
+
+function TDateTimePicker.IsLocked: Boolean;
+begin
+  Result := FShowCheckbox and FIsEmpty;
+end;
+
+function TDateTimePicker.CanEditFields: Boolean;
+begin
+  Result := not FReadOnly and not IsLocked;
+end;
+
+function TDateTimePicker.HasDropdown: Boolean;
+begin
+  Result := (FKind <> dtkTime) and (FDateMode = dmComboBox);
+end;
+
+function TDateTimePicker.HasSpin: Boolean;
+begin
+  Result := FShowSpinButtons or (FKind <> dtkTime) and (FDateMode = dmUpDown);
+end;
+
+function TDateTimePicker.ButtonCount: Integer;
+begin
+  Result := Ord(HasSpin) + Ord(HasDropdown);
+end;
+
+function TDateTimePicker.FirstStop: Integer;
+begin
+  Result := if FShowCheckbox then CHECKBOX_STOP else FirstEditableSeg;
+end;
+
+function TDateTimePicker.LastStop: Integer;
+begin
+  Result := if IsLocked then CHECKBOX_STOP else LastEditableSeg;
+end;
+
+function TDateTimePicker.CheckBoxRect: TRect;
+begin
+  if not FShowCheckbox then
+    Exit(TRect.Empty);
+
+  var LSize := MulDiv(CHECKBOX_SIZE_96, CurrentPPI, 96);
+  var LLeft := ControlPadding(DensityToSize(ResolvedDensity), CurrentPPI);
+  var LTop := (Height - LSize) div 2;
+  Result := Rect(LLeft, LTop, LLeft + LSize, LTop + LSize);
 end;
 
 constructor TDateTimePicker.Create(AOwner: TComponent);
@@ -575,7 +745,7 @@ begin
     end;
 
     { 값이 없으면 숫자 자리를 줄표로 보인다 — 폭은 그대로라 배치가 흔들리지 않는다. }
-    if FIsEmpty and (LSeg.Kind <> skLiteral) then
+    if FIsEmpty and not (FShowCheckbox and FShowsLastValue) and (LSeg.Kind <> skLiteral) then
     begin
       LSeg.Text := StringOfChar('-', Length(LSeg.Text));
     end;
@@ -590,20 +760,44 @@ begin
   ClearValue(False);
 end;
 
-procedure TDateTimePicker.ClearValue(AUser: Boolean);
+procedure TDateTimePicker.ClearTo(AStart: TDateTime);
 begin
-  if FIsEmpty then
+  FDateTime := ClampDateTime(AStart);
+  ClearValue(False);
+end;
+
+procedure TDateTimePicker.ClearValue(AUser, AShowsLastValue: Boolean);
+begin
+  if FIsEmpty and (FShowsLastValue = AShowsLastValue) then
   begin
     Exit;
   end;
 
+  var LWasChecked := Checked;
   FIsEmpty := True;
+  FShowsLastValue := AShowsLastValue;
   FTypeBuf := '';
+  if FShowCheckbox then
+  begin
+    FFocusedSeg := CHECKBOX_STOP;
+  end;
+
+  ShowState(LWasChecked, AUser);
+end;
+
+{ 값이나 체크가 바뀐 뒤 — 칸을 다시 만들고 화면과 화면 읽기 프로그램, 필요하면 OnChange 에 알린다. }
+procedure TDateTimePicker.ShowState(AWasChecked, AUser: Boolean);
+begin
   RebuildSegments;
 
+  { 주의: 키·휠·스핀이 전부 여기로 모인다 — 세터에 걸면 사용자 입력을 놓친다. }
   var LUIANew := UIAValue;
   NotifyUIAProperty(UIA_ValueValuePropertyId, FUIAValueLast, LUIANew);
   FUIAValueLast := LUIANew;
+  if FShowCheckbox and (AWasChecked <> Checked) then
+  begin
+    NotifyUIAProperty(UIA_ToggleToggleStatePropertyId, Ord(if AWasChecked then utOn else utOff), Ord(UIAToggleState));
+  end;
 
   Invalidate;
 
@@ -643,6 +837,11 @@ function TDateTimePicker.NextEditableSeg(AFromIdx: Integer): Integer;
 begin
   // 다음 편집 가능 세그먼트. 없으면 현재 인덱스 유지
   Result := AFromIdx;
+  if IsLocked then
+  begin
+    Exit;
+  end;
+
   for var I := AFromIdx + 1 to FSegments.Count - 1 do
   begin
     if FSegments[I].Kind <> skLiteral then
@@ -655,8 +854,8 @@ end;
 
 function TDateTimePicker.PrevEditableSeg(AFromIdx: Integer): Integer;
 begin
-  // 이전 편집 가능 세그먼트. 없으면 현재 인덱스 유지
-  Result := AFromIdx;
+  // 이전 편집 가능 세그먼트. 없으면 체크 상자, 그것도 없으면 현재 인덱스 유지
+  Result := if FShowCheckbox then CHECKBOX_STOP else AFromIdx;
   for var I := AFromIdx - 1 downto 0 do
   begin
     if FSegments[I].Kind <> skLiteral then
@@ -694,19 +893,7 @@ end;
 
 function TDateTimePicker.ButtonsRect: TRect;
 begin
-  // 스핀(옵션) + 드롭다운(날짜 종류만) 버튼 수를 합산
-  var LCount := 0;
-  if FShowSpinButtons then
-  begin
-    Inc(LCount);
-  end;
-
-  if FKind <> dtkTime then
-  begin
-    Inc(LCount);
-  end;
-
-  Result := Rect(Width - LCount * ButtonWidth, 0, Width, Height);
+  Result := Rect(Width - ButtonCount * ButtonWidth, 0, Width, Height);
 end;
 
 function TDateTimePicker.ButtonsHitRect: TRect;
@@ -717,20 +904,10 @@ begin
         ButtonsRect.Left 를 넘어가지 않는다).
       ② 그려진 세그먼트 텍스트를 덮지 않는다 — SegmentRect 가 쓰는 것과 같은 측정 수단
         (MeasureTextWidth)으로 텍스트 오른쪽 끝을 구해 그 지점까지만 넓힌다.
-    버튼 개수는 ButtonsRect 와 같은 기준(FShowSpinButtons·FKind)으로 센다. }
+    버튼 개수는 ButtonsRect 와 같은 기준(ButtonCount)으로 센다. }
   Result := ButtonsRect;
 
-  var LCount := 0;
-  if FShowSpinButtons then
-  begin
-    Inc(LCount);
-  end;
-
-  if FKind <> dtkTime then
-  begin
-    Inc(LCount);
-  end;
-
+  var LCount := ButtonCount;
   if LCount = 0 then
   begin
     Exit;
@@ -767,6 +944,10 @@ begin
   // 좌우 여백은 밀도를 따른다(ControlPadding 은 이미 device px 를 반환하므로 다시 스케일하지 않는다).
   LPadX  := ControlPadding(DensityToSize(ResolvedDensity), CurrentPPI);
   Result := Rect(LPadX, 0, ButtonsRect.Left - LPadX, Height);
+  if FShowCheckbox then
+  begin
+    Inc(Result.Left, MulDiv(CHECKBOX_SIZE_96 + CHECKBOX_GAP_96, CurrentPPI, 96));
+  end;
 end;
 
 function TDateTimePicker.SegmentRect(AIdx: Integer): TRect;
@@ -827,20 +1008,15 @@ begin
     Exit;
   end;
 
-  FIsEmpty := False;
+  var LWasChecked := Checked;
   FDateTime := ClampDateTime(AValue);
-  RebuildSegments;
-  { 주의: 키·휠·스핀이 전부 여기로 모인다 — 세터에 걸면 사용자 입력을 놓친다. }
-  var LUIANew := UIAValue;
-  NotifyUIAProperty(UIA_ValueValuePropertyId, FUIAValueLast, LUIANew);
-  FUIAValueLast := LUIANew;
-
-  Invalidate;
-
-  if AUser then
+  if not (FIsUncheckedInFile and (csLoading in ComponentState)) then
   begin
-    DoChange;
+    FIsEmpty := False;
+    FShowsLastValue := False;
   end;
+
+  ShowState(LWasChecked, AUser);
 end;
 
 procedure TDateTimePicker.ApplyDensity(ADensity: TDensity);
@@ -907,7 +1083,11 @@ begin
     System.DateUtils.SecondOf(FDateTime),
     0);
 
-  ApplyDateTime(LNew, True);   // 사용자 변경 → OnChange
+  { 읽기 전용이면 달력은 보기만 한다 }
+  if not FReadOnly then
+  begin
+    ApplyDateTime(LNew, True);   // 사용자 변경 → OnChange. 체크 상자가 꺼져 있었으면 켜진다
+  end;
 
   // 팝업 루프 종료 요청 — FCalPopup 은 ToggleDropdown의 finally 에서 해제
   if Assigned(FCalPopup) then
@@ -1025,7 +1205,7 @@ end;
 
 procedure TDateTimePicker.StepSegment(ADelta: Integer);
 begin
-  if FReadOnly then
+  if not CanEditFields then
   begin
     Exit;
   end;
@@ -1083,8 +1263,8 @@ end;
 
 procedure TDateTimePicker.ToggleDropdown;
 begin
-  // dtkTime 은 달력 없음
-  if FKind = dtkTime then
+  // dtkTime 과 dmUpDown 은 달력 없음
+  if not HasDropdown then
   begin
     Exit;
   end;
@@ -1242,7 +1422,7 @@ begin
   begin
     FKind := AValue;
     RebuildSegments;
-    FFocusedSeg := FirstEditableSeg;
+    FFocusedSeg := FirstStop;
     Invalidate;
   end;
 end;
@@ -1253,7 +1433,7 @@ begin
   begin
     FFormat := AValue;
     RebuildSegments;
-    FFocusedSeg := FirstEditableSeg;
+    FFocusedSeg := FirstStop;
     Invalidate;
   end;
 end;
@@ -1294,11 +1474,11 @@ begin
       (SetFocus 가 칸 판정보다 먼저라 순서가 어긋나지 않는다). }
   if GetKeyState(VK_SHIFT) < 0 then
   begin
-    FFocusedSeg := LastEditableSeg;
+    FFocusedSeg := LastStop;
   end
   else
   begin
-    FFocusedSeg := FirstEditableSeg;
+    FFocusedSeg := FirstStop;
   end;
 
   FTypeBuf := '';
@@ -1357,10 +1537,18 @@ begin
     Exit;
   end;
 
-  // Delete — 값을 비운다(AllowEmpty 일 때만. 입력 중인 숫자가 있으면 그것부터 버린다).
-  if (Key = VK_DELETE) and FAllowEmpty and not FReadOnly and (FTypeBuf = '') then
+  if (Key = VK_SPACE) and FShowCheckbox and (Shift = []) then
   begin
-    ClearValue(True);
+    ToggleChecked;
+    Key := 0;
+
+    Exit;
+  end;
+
+  // Delete — 값을 비운다(AllowEmpty 일 때만. 입력 중인 숫자가 있으면 그것부터 버린다). 체크 상자가 있으면 그것을 끈다.
+  if (Key = VK_DELETE) and FAllowEmpty and CanEditFields and (FTypeBuf = '') then
+  begin
+    ClearValue(True, True);
     Key := 0;
 
     Exit;
@@ -1427,13 +1615,13 @@ begin
       { 주의: 한계가 지정돼 있으면 <b>그 값으로</b> 간다(스핀의 Home/End 와 같은 뜻).
         지정되지 않았으면 갈 곳이 없으므로 첫 칸으로 포커스를 옮긴다. }
       FTypeBuf := '';
-      if FMinDate > 0 then
+      if (FMinDate > 0) and CanEditFields then
       begin
         ApplyDateTime(FMinDate + System.DateUtils.TimeOf(FDateTime), True);
       end
       else
       begin
-        FFocusedSeg := FirstEditableSeg;
+        FFocusedSeg := FirstStop;
       end;
 
       Invalidate;
@@ -1442,13 +1630,13 @@ begin
     VK_END:
     begin
       FTypeBuf := '';
-      if FMaxDate > 0 then
+      if (FMaxDate > 0) and CanEditFields then
       begin
         ApplyDateTime(FMaxDate + System.DateUtils.TimeOf(FDateTime), True);
       end
       else
       begin
-        FFocusedSeg := LastEditableSeg;
+        FFocusedSeg := LastStop;
       end;
 
       Invalidate;
@@ -1459,7 +1647,7 @@ end;
 
 function TDateTimePicker.DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean;
 begin
-  if (not Focused) or FReadOnly or (not Enabled) then
+  if (not Focused) or (not CanEditFields) or (not Enabled) then
   begin
     Exit(inherited DoMouseWheel(AShift, AWheelDelta, AMousePos));
   end;
@@ -1481,7 +1669,7 @@ procedure TDateTimePicker.KeyPress(var Key: Char);
 begin
   inherited;
 
-  if FReadOnly then
+  if not CanEditFields then
   begin
     Exit;
   end;
@@ -1499,6 +1687,15 @@ function TDateTimePicker.ButtonPartAt(AX, AY: Integer): Integer;
 begin
   Result := 0;
 
+  if FShowCheckbox then
+  begin
+    { 상자는 작다 — 판정은 앞쪽 여백과 뒤쪽 틈까지, 높이 전체로 넓힌다. }
+    if (AX >= 0) and (AX < FieldRect.Left) and (AY >= 0) and (AY < Height) then
+    begin
+      Exit(PART_CHECKBOX);
+    end;
+  end;
+
   var LBR := ButtonsHitRect;
   if (AX < LBR.Left) or (AX >= LBR.Right) then
   begin
@@ -1510,8 +1707,8 @@ begin
     왼쪽으로만 넓어지므로 경계가 통째로 왼쪽으로 밀린다 — 그러면 <b>그려진 스핀 버튼을
     눌러도 드롭다운으로 판정</b>돼 달력 팝업이 뜬다.
     넓힌 몫은 맨 왼쪽 버튼에만 준다. }
-  var LHasDrop := FKind <> dtkTime;
-  if not (LHasDrop or FShowSpinButtons) then
+  var LHasDrop := HasDropdown;
+  if not (LHasDrop or HasSpin) then
   begin
     Exit;
   end;
@@ -1520,7 +1717,7 @@ begin
   begin
     { 드롭다운은 항상 오른쪽 끝 버튼이다. 스핀이 없으면 넓힌 영역 전체가 드롭다운 몫. }
     var LDropLeft := LBR.Left;
-    if FShowSpinButtons then
+    if HasSpin then
     begin
       LDropLeft := LBR.Right - ButtonWidth;
     end;
@@ -1532,7 +1729,7 @@ begin
     end;
   end;
 
-  if FShowSpinButtons then
+  if HasSpin then
   begin
     if AY < Height div 2 then
     begin
@@ -1603,8 +1800,8 @@ end;
 
 procedure TDateTimePicker.DoSpinRepeat(ASender: TObject);
 begin
-  { 읽기 전용으로 바뀌었거나 세그먼트 포커스를 잃었으면 반복을 멈춘다. }
-  if FReadOnly then
+  { 읽기 전용으로 바뀌었거나 체크가 꺼졌으면 반복을 멈춘다. }
+  if not CanEditFields then
   begin
     FRepeater.Stop;
     Exit;
@@ -1632,8 +1829,24 @@ begin
     그 결과를 그대로 쓴다 — 두 곳이 각자 계산하면 판정 확대분이 어긋날 수 있다. }
   var LPart := ButtonPartAt(AX, AY);
 
+  if LPart = PART_CHECKBOX then
+  begin
+    FTypeBuf := '';
+    FFocusedSeg := CHECKBOX_STOP;
+    ToggleChecked;
+    Invalidate;
+
+    Exit;
+  end;
+
   if LPart in [1, 2] then
   begin
+    { 체크 상자에 서 있었으면 첫 칸을 올리고 내린다 }
+    if CanEditFields and (FFocusedSeg < 0) then
+    begin
+      FFocusedSeg := FirstEditableSeg;
+    end;
+
     { 상반부 = +1(↑), 하반부 = -1(↓). 누른 즉시 1회 반영하고 누르고 있는 동안 반복한다.
       주의: 스크롤바 화살표·Vcl.Samples.Spin 과 같은 TScrollRepeater 를 재사용해 조작감을 맞춘다. }
     FTypeBuf := '';
@@ -1669,6 +1882,11 @@ begin
       Invalidate;
     end;
 
+    Exit;
+  end;
+
+  if IsLocked then
+  begin
     Exit;
   end;
 
@@ -1830,6 +2048,23 @@ begin
     end;
   end;
 
+  if FShowCheckbox then
+  begin
+    var LBox := CheckBoxRect;
+    TGlyphs.DrawCheckBox(D2D, LBox, if Checked then cgsChecked else cgsUnchecked, FHotPart = PART_CHECKBOX, Enabled, CurrentPPI);
+    if Checked and not Enabled then
+    begin
+      { 비활성 상자의 채움은 비활성 칸의 바탕과 같은 색이다 — 테두리가 없으면 표식만 떠 보인다 }
+      D2D.DrawRoundRectOutline(LBox, MulDiv(3, CurrentPPI, 96), Theme('border'));
+    end;
+
+    if Focused and (FFocusedSeg = CHECKBOX_STOP) then
+    begin
+      LBox.Inflate(MulDiv(2, CurrentPPI, 96), MulDiv(2, CurrentPPI, 96));
+      D2D.DrawRoundRectOutline(LBox, MulDiv(3, CurrentPPI, 96), Theme('input.border.focus'));
+    end;
+  end;
+
   // 3. 세그먼트 텍스트 렌더링
   D2D.PushClip(LFR);
 
@@ -1841,6 +2076,12 @@ begin
     if Enabled then Theme('text.secondary') else Theme('text.disabled'), LLiteralColor);
   var LEditableColor: TColor;
   ResolveStyleColor(LStyle.Fg, if Enabled then Theme('input.fg') else Theme('text.disabled'), LEditableColor);
+  if IsLocked then
+  begin
+    { 체크가 꺼졌다 — 글자만 비활성 색으로 }
+    ResolveStyleColor(ResolvedStyle(ssDisabled).Fg, Theme('text.disabled'), LEditableColor);
+    LLiteralColor := LEditableColor;
+  end;
 
   var LX := LFR.Left;
   for var I := 0 to FSegments.Count - 1 do
@@ -1897,7 +2138,7 @@ begin
     이걸 빼고 폭의 절반으로만 중심을 잡으면 화살표가 인셋의 절반만큼 오른쪽으로 치우친다
     (버튼 폭이 좁을수록 눈에 띈다 — SpinEdit 이 같은 이유로 보정한다). }
   var LDropLeft := LBR.Left;
-  if FShowSpinButtons and (FKind <> dtkTime) then
+  if HasSpin and HasDropdown then
   begin
     LDropLeft := LSpinLeft + LBW;
   end;
@@ -1905,12 +2146,12 @@ begin
   { 호버/눌림 배경 — 글리프보다 먼저 깔아 화살표가 위에 얹히게 한다.
     주의: TSpinEdit·TButtonEdit 과 같은 캔버스 메서드(FillRoundRectCorners)를 쓴다. }
   var LRad := ControlRadius(LStyle.Radius, CurrentPPI);
-  if FShowSpinButtons then
+  if HasSpin then
   begin
     var LSpinBgRight := LSpinLeft + LBW;
     var LTopCorner: TCornerFlags := [];
     var LBotCorner: TCornerFlags := [];
-    if FKind = dtkTime then
+    if not HasDropdown then
     begin
       { 스핀이 마지막 버튼이면 컨트롤 오른쪽 모서리에 접한다 }
       LSpinBgRight := Width - LInset;
@@ -1922,18 +2163,18 @@ begin
     PaintButtonBg(2, Rect(LSpinLeft, LMidY, LSpinBgRight, Height - LInset), LRad, LBotCorner);
   end;
 
-  if FKind <> dtkTime then
+  if HasDropdown then
   begin
     PaintButtonBg(3, Rect(LDropLeft, LInset, Width - LInset, Height - LInset), LRad,
       [cfTopRight, cfBottomRight]);
   end;
 
   // 스피너(옵션) — 세로 구분선 + 공용 글리프(가로 구분선 + ▲▼)
-  if FShowSpinButtons then
+  if HasSpin then
   begin
     { 스핀 오른쪽에 드롭다운이 있으면 그 구분선이 경계, 없으면 컨트롤 가장자리(인셋 적용) }
     var LSpinRight := LSpinLeft + LBW;
-    if FKind = dtkTime then
+    if not HasDropdown then
     begin
       LSpinRight := Width - LInset;
     end;
@@ -1946,9 +2187,9 @@ begin
       LButtonGlyphColor, LButtonBorderColor, CurrentPPI);
   end;
 
-  // 드롭다운 버튼 — 날짜가 포함된 종류(dtkDate, dtkDateTime)에만 표시.
+  // 드롭다운 버튼 — 날짜가 포함된 종류(dtkDate, dtkDateTime)에만 표시(dmUpDown 이면 없다).
   // 스핀이 없으면 버튼 영역 맨 왼쪽에, 있으면 스핀 오른쪽에 배치.
-  if FKind <> dtkTime then
+  if HasDropdown then
   begin
     D2D.DrawVLine(LDropLeft, LInset, Height - LInset, LButtonBorderColor);
 
@@ -2021,7 +2262,7 @@ end;
 function TDateTimePicker.UIARole: TUIARole;
 begin
   // 날짜 종류는 캘린더 드롭다운이 있어 콤보박스로, 시간 전용은 에디트로 노출.
-  if FKind <> dtkTime then
+  if HasDropdown then
   begin
     Result := urComboBox;
   end
@@ -2055,9 +2296,14 @@ function TDateTimePicker.UIAPatterns: TUIAPatterns;
 begin
   Result := [upValue];
   // 날짜 종류에만 캘린더 드롭다운 → ExpandCollapse 패턴 추가.
-  if FKind <> dtkTime then
+  if HasDropdown then
   begin
     Include(Result, upExpandCollapse);
+  end;
+
+  if FShowCheckbox then
+  begin
+    Include(Result, upToggle);
   end;
 end;
 
@@ -2073,23 +2319,26 @@ end;
 
 function TDateTimePicker.UIAToggleState: TUIAToggle;
 begin
-  Result := utOff;
+  Result := if FShowCheckbox and Checked then utOn else utOff;
 end;
 
 procedure TDateTimePicker.UIAToggle;
 begin
-  // Toggle 패턴 미지원(no-op).
+  if FShowCheckbox and Enabled then
+  begin
+    ToggleChecked;
+  end;
 end;
 
 function TDateTimePicker.UIAReadOnly: Boolean;
 begin
-  Result := FReadOnly;
+  Result := not CanEditFields;
 end;
 
 procedure TDateTimePicker.UIASetValue(const AValue: string);
 begin
-  // 읽기 전용이면 변경 불가.
-  if FReadOnly then
+  // 읽기 전용이거나 체크가 꺼져 있으면 변경 불가.
+  if not CanEditFields then
   begin
     Exit;
   end;
@@ -2180,7 +2429,7 @@ begin
       LElement.Bounds := TRect.Create(LTopLeft.X, LTopLeft.Y, LBotRight.X, LBotRight.Y);
       LElement.Level := 0;
       LElement.Selected := (I = FFocusedSeg);
-      LElement.Enabled := Enabled;
+      LElement.Enabled := Enabled and not IsLocked;
       LElement.Patterns := [upSelectionItem];
       LList.Add(LElement);
     end;
@@ -2200,7 +2449,7 @@ procedure TDateTimePicker.UIAElementSelect(const AId: Integer);
 begin
   { 주의: 세그먼트 클릭(MouseDown)과 같은 경로 — 포커스 칸을 옮기고 타이핑 버퍼를 비운다.
     버퍼를 안 비우면 이전 칸에서 치던 숫자가 새 칸에 이어 붙는다. }
-  if not Enabled then
+  if not Enabled or IsLocked then
   begin
     Exit;
   end;
@@ -2263,8 +2512,8 @@ end;
 
 procedure TDateTimePicker.UIAExpandSelf(const AExpand: Boolean);
 begin
-  // 시간 전용은 드롭다운 없음.
-  if FKind = dtkTime then
+  // 시간 전용과 dmUpDown 은 드롭다운 없음.
+  if not HasDropdown then
   begin
     Exit;
   end;
@@ -2284,7 +2533,7 @@ procedure TDateTimePicker.CMSCUIAExpand(var AMessage: TMessage);
 begin
   // UIAExpandSelf 가 PostMessage 로 위임한 지연 오픈/클로즈 처리(메인 스레드에서 실행).
   // ToggleDropdown 의 모달 루프는 메인 스레드 소유이므로 UIA 스레드와 무관하다.
-  if FKind = dtkTime then
+  if not HasDropdown then
   begin
     Exit;
   end;

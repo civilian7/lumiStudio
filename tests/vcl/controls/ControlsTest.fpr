@@ -16,6 +16,7 @@ uses
   ItemActionTests,
   ListHeadingTests,
   MouseShiftTests,
+  PickerCheckTests,
   ShowingChangedTests,
   ControlDefectsTests,
   DownscaleTests,

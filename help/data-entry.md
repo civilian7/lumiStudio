@@ -76,6 +76,21 @@ Check.ClearCheckedKeys;
 
 키로 기억하는 체크는 실행 취소와 변경 추적에 남지 않습니다.
 
+## 날짜가 없을 수 있는 칸
+
+`TDateTimePicker`의 `ShowCheckbox`를 켜면 날짜 앞에 체크 상자가 생깁니다. 끈 상자는 값이 없다는 뜻이고, `Checked`는 언제나 `IsEmpty`의 반대입니다.
+
+```pascal
+dtpDue.ShowCheckbox := True;
+dtpDue.Checked := False;                // 날짜 없음. dtpDue.IsEmpty = True
+```
+
+상자는 클릭이나 Space로 켜고 끕니다. 꺼져 있는 동안 날짜는 흐리게 보이고 키, 휠, 위/아래 단추로 바뀌지 않습니다. 달력에서 날짜를 고르거나 코드로 날짜를 넣으면 켜집니다. 사용자가 바꾸면 `OnChange`가 나고, 코드로 바꾸면 나지 않습니다.
+
+`TDbDateTimePicker`에서는 끈 상자가 필드의 NULL입니다. NULL인 레코드에서는 상자가 꺼지고 칸이 줄표로 보입니다.
+
+`DateMode`가 `dmUpDown`이면 달력 단추 대신 위/아래 단추로 고른 칸(연, 월, 일)을 올리고 내립니다. `Kind`가 `dtkTime`이면 원래 달력이 없으므로 `DateMode`는 아무것도 바꾸지 않습니다.
+
 ## 확인 전에 검증
 
 모달 폼의 `OnValidate`에 규칙을 쓰면 확인이나 예로 닫히기 직전에 불립니다. `AError`를 채우면 폼이 닫히지 않고 그 글을 `AFocus` 칸의 말풍선으로 보인 뒤 그 칸에 포커스를 줍니다. `AFocus`를 주지 않으면 경고 상자로 알립니다.

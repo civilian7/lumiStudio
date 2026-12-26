@@ -76,6 +76,21 @@ When the user changes a check the grid's `OnCheckChange` comes once, also when t
 
 Checks remembered by key are not recorded for undo or change tracking.
 
+## A date that may be missing
+
+`ShowCheckbox` of a `TDateTimePicker` puts a check box before the date. A box that is off means no value: `Checked` is always the opposite of `IsEmpty`.
+
+```pascal
+dtpDue.ShowCheckbox := True;
+dtpDue.Checked := False;                // no date: dtpDue.IsEmpty is True
+```
+
+A click or Space turns the box on and off. While it is off the date is dimmed, and the keys, the wheel and the up/down buttons do not change it. Picking a day in the calendar, or setting the date in code, turns it on. `OnChange` comes for what the user changes, not for what code changes.
+
+In a `TDbDateTimePicker` a box that is off is NULL in the field. On a record with NULL the box is off and the fields show dashes.
+
+With `DateMode` set to `dmUpDown`, up/down buttons take the place of the calendar button and step the selected field (year, month, day). A picker with `Kind` set to `dtkTime` has no calendar, so `DateMode` changes nothing there.
+
 ## Validating before OK
 
 Rules written in a modal form's `OnValidate` are asked just before the form closes with OK or Yes. Fill `AError` and the form stays open: the text is shown in a balloon at the `AFocus` control, which gets the focus. Without `AFocus` a warning box shows it.

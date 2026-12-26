@@ -408,6 +408,9 @@ type
     /// <summary>필드에 묶여 있으면 쓰지 않는다 — 값은 필드에서 온다.</summary>
     /// <returns>쓸 것이면 True.</returns>
     function  IsDateTimeStored: Boolean; override;
+    /// <summary>필드에 묶여 있으면 쓰지 않는다 — 꺼짐은 필드가 NULL 이라는 뜻이다.</summary>
+    /// <returns>쓸 것이면 True.</returns>
+    function  IsCheckedStored: Boolean; override;
   end;
 
   /// <summary>
@@ -1847,14 +1850,20 @@ begin
   Result := (not FLink.Binding.IsBound) and inherited IsDateTimeStored;
 end;
 
+function TDbDateTimePicker.IsCheckedStored: Boolean;
+begin
+  Result := (not FLink.Binding.IsBound) and inherited IsCheckedStored;
+end;
+
 procedure TDbDateTimePicker.DataChange(ASender: TObject);
 begin
-  { 주의: NULL 은 「값 없음」으로 보인다. 날짜로 읽으면 1899-12-30 이 나오고, 그대로 저장하면 그 날짜가 들어간다. }
+  { 주의: NULL 은 「값 없음」으로 보인다. 날짜로 읽으면 1899-12-30 이 나오고, 그대로 저장하면 그 날짜가 들어간다.
+    채우기 시작하면 오늘에서 출발한다 — 앞 레코드의 날짜가 이 레코드로 옮겨 오지 않게. }
   if FLink.Binding.IsBound then
   begin
     if FLink.Binding.IsNull then
     begin
-      Clear;
+      ClearTo(if Kind = dtkDate then System.SysUtils.Date else System.SysUtils.Now);
     end
     else
     begin
