@@ -37,6 +37,8 @@ type
     procedure RequiredByTheProgram_Refuses;
     procedure GeneratedKey_Posts;
     procedure Insert_StaysOnTheNewRow;
+    procedure LoadOverUnsentChanges_Refuses;
+    procedure LoadedRows_AreSentAsInserted;
   end;
 
 implementation
@@ -180,6 +182,49 @@ begin
   FQuery.FieldByName('kind').AsString := 'x';
   FQuery.Post;
   Chk.AreEqual('second', FQuery.FieldByName('name').AsString);
+end;
+
+procedure TQueryRowTests.LoadOverUnsentChanges_Refuses;
+begin
+  OpenCached;
+  AddRow('second');
+  var Other := TMemoryDataSet.Create(nil);
+  var Stream := TMemoryStream.Create;
+  try
+    Other.AddField('name', ftWideString, 20);
+    Other.Open;
+    Other.SaveToStream(Stream);
+    Stream.Position := 0;
+    Chk.WillRaise(procedure begin FQuery.LoadFromDataSet(Other); end, EDatabaseError);
+    Chk.WillRaise(procedure begin FQuery.LoadFromStream(Stream); end, EDatabaseError);
+    Chk.IsTrue(FQuery.Active);
+    Chk.AreEqual(1, FQuery.ChangeCount);
+    FQuery.CancelUpdates;
+    FQuery.LoadFromDataSet(Other, [loData]);
+    Chk.AreEqual(0, FQuery.RecordCount);
+  finally
+    Stream.Free;
+    Other.Free;
+  end;
+end;
+
+procedure TQueryRowTests.LoadedRows_AreSentAsInserted;
+begin
+  OpenCached;
+  AddRow('second');
+  var Other := TMemoryDataSet.Create(nil);
+  try
+    Other.AddField('name', ftWideString, 20);
+    Other.AddField('kind', ftWideString, 20);
+    Other.Open;
+    Other.AppendRow(['third', 'loaded']);
+    FQuery.LoadFromDataSet(Other, [loData, loAppend, loAsInserted]);
+  finally
+    Other.Free;
+  end;
+
+  Chk.AreEqual(0, FQuery.ApplyUpdates);
+  Chk.AreEqual('first second third ', Saved);
 end;
 
 initialization

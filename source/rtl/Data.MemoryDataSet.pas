@@ -127,6 +127,8 @@ resourcestring
   SLoadFromDataSetSourceSelf = 'LoadFromDataSet: 자기 자신을 소스로 지정할 수 없습니다';
   SLoadFromDataSetFieldTypeUnsupported = 'LoadFromDataSet: 필드 "%s" 타입 미지원';
   SLoadFromDataSetAppendSchemaMustMatch = 'LoadFromDataSet: loAppend 시 스키마가 이미 일치해야 합니다';
+  SLoadFromDataSetInsertedNeedsLog = 'LoadFromDataSet: loAsInserted 는 loAppend 와 함께, LogChanges 가 켜져 있을 때만 쓸 수 있습니다';
+  SLoadOverUnsentChanges = '서버에 보내지 않은 변경이 %d건 있습니다. ApplyUpdates 로 보내거나 CancelUpdates 로 버린 뒤에 읽으십시오';
   SSchemaEmpty = 'Schema 가 비어 있습니다';
 
 type
@@ -447,11 +449,22 @@ type
     loData,
     /// <summary>대상의 기존 행을 비우지 않고 뒤에 이어 붙인다. 없으면 적재 전 기존 데이터를 비운다.</summary>
     loAppend,
+    /// <summary><c>loAppend</c> 로 붙인 행을 새로 넣은 행(<c>susInserted</c>)으로 변경 기록에 남긴다 — 서버로 보낼
+    ///   행일 때. 없으면 원래 있던 행으로 붙인다(서버로 보내지 않는다).</summary>
+    loAsInserted,
     /// <summary>Data.MemoryDataSet 이 지원하지 않는 소스 필드 타입을 건너뛴다. 없으면 예외가 발생한다.</summary>
     loSkipUnsupported
   );
   /// <summary><see cref="TLoadOption"/> 의 집합.</summary>
   TLoadOptions = set of TLoadOption;
+
+  /// <summary>스냅숏으로 저장할 행.</summary>
+  TSaveRows = (
+    /// <summary>지워지지 않은 모든 행 — 필터·범위·마스터 연결·상태 필터로 가려진 행도 담는다.</summary>
+    srAll,
+    /// <summary>지금 보이는 행만.</summary>
+    srVisible
+  );
 
   { 전방 선언 — TAggregates.DataSet 프로퍼티(소유 데이터셋 역참조)용 }
   TCustomMemoryDataSet = class;
@@ -673,6 +686,12 @@ type
     { a TFilterExpr (the type is the implementation's) }
     function CreateFilterExpr(const AText: string): TObject;
     procedure ApplySort;
+    procedure SortRows(ARows: TList<Integer>);
+    procedure WriteSnapshot(AStream: TStream; AIncludeDelta: Boolean; ARows: TSaveRows);
+    // 저장할 raw 행 — 정렬이 걸려 있으면 그 차례로
+    function  RowsToSave(ARows: TSaveRows): TArray<Integer>;
+    // 서버에 보낼 변경이 남아 있으면 예외 — 통째로 바꾸는 읽기가 그것을 말없이 버리지 않게
+    procedure CheckNoUnsentChanges;
     procedure ResetVisible;
     // MasterFields(세미콜론 구분) 각 이름을 디테일 스키마(FSchema)에서 찾아 인덱스 배열로 변환한다.
     //   이름이 디테일 스키마에 없으면 즉시 예외(미존재 필드는 조용히 무시하지 않는다).
@@ -781,6 +800,8 @@ type
     /// <summary>데이터 저장소를 비워도 되는가 — 저장소를 소유하고, 그것을 함께 보는 클론이 없을 때만 참.</summary>
     /// <remarks><see cref="Clear"/> 는 그렇지 않으면 예외를 낸다. 닫을 때 저장소를 비우는 파생 클래스가 먼저 묻는다.</remarks>
     function  CanClearStore: Boolean;
+    // 서버로 보낼 변경이 남아 있는지 — 메모리에만 있는 자료에서는 늘 False
+    function  HasUnsentChanges: Boolean; virtual;
     function  AllocRecordBuffer: TRecordBuffer; override;
     procedure FreeRecordBuffer(var Buffer: TRecordBuffer); override;
     procedure InternalInitRecord(Buffer: TRecBuf); override;
@@ -951,7 +972,7 @@ type
     //   private 아님)인 이유: 같은 유닛의 전역 함수(클래스 메서드 아님)가 호출해야 하기 때문
     //   — Delphi 는 strict private 를 그 클래스의 메서드로만 한정하지만 protected/private 는
     //   같은 유닛 전체에서 접근 가능하다.
-    procedure BuildJsonDatasetBody(ARoot: TJsonObject);
+    procedure BuildJsonDatasetBody(ARoot: TJsonObject; ARows: TSaveRows = srAll);
     // JSON {"schema":...,"rows":...} 본문을 이 인스턴스(Self)에 적재한다(Close+Clear 로 시작) —
     //   LoadFromJSONStream(최상위)과 ParseJsonCellValue(tcDataSet arm)의 중첩 재귀가 공유하는
     //   단일 원천. 로드 후에도 Open 하지 않는다(최상위 LoadFromJSONStream 관례와 동형).
@@ -960,7 +981,7 @@ type
     // <dataset>본문(schema+rows)을 ASb 에 추가한다(<?xml?> 프롤로그 제외) — SaveToXMLStream(최상위)
     //   과 AppendXmlCell(같은 클래스 메서드지만 LHolder.DataSet 이 TMemoryDataSet 정적 타입이라 strict
     //   private 로는 E2361 — protected 로 둔다)의 tcDataSet arm(중첩)이 재귀적으로 공유하는 단일 원천.
-    procedure AppendXmlDatasetBody(ASb: TStringBuilder);
+    procedure AppendXmlDatasetBody(ASb: TStringBuilder; ARows: TSaveRows = srAll);
     // 이미 파싱된 <dataset> 노드에서 schema+rows 를 이 인스턴스(Self)에 적재한다(Close+Clear 로
     //   시작) — LoadFromXMLStream(최상위)과 tcDataSet 셀 파싱(중첩, 재귀)이 공유하는 단일 원천.
     //   로드 후에도 Open 하지 않는다(최상위 LoadFromXMLStream 관례와 동형).
@@ -1182,10 +1203,12 @@ type
     ///   True 면 "브리프케이스" 모드로 저장한다 — 표시행뿐 아니라 삭제 표시된 행을 포함한
     ///   전 행을 각 행의 변경 상태(TRowUpdateStatus)와 함께 기록하고, 수정/삭제 행의 원본
     ///   스냅샷(FOriginal) 섹션도 덧붙인다. 로드하면 변경 이력(ChangeCount/BuildDelta 등
-    ///   델타 API)이 저장 시점 그대로 복원된다. False(기본값)면 현재 표시(visible)되는 살아
-    ///   있는 행만 기록하며 변경 이력은 담기지 않는다(순수 데이터 스냅샷).
+    ///   델타 API)이 저장 시점 그대로 복원된다. False(기본값)면 살아 있는 모든 행을(필터·범위로
+    ///   가려진 행도) 기록하며 변경 이력은 담기지 않는다(순수 데이터 스냅샷).
     /// </param>
-    procedure SaveToStream(AStream: TStream; AIncludeDelta: Boolean = False);
+    procedure SaveToStream(AStream: TStream; AIncludeDelta: Boolean = False); overload;
+    /// <summary>변경 이력 없이 <c>ARows</c> 가 가리키는 행만 저장한다. 중첩 데이터셋은 늘 모든 행을 담는다.</summary>
+    procedure SaveToStream(AStream: TStream; ARows: TSaveRows); overload;
 
     /// <summary>
     ///   SCMD2 이진 스트림을 읽어 스키마·데이터·(있다면)변경 이력을 복원한다. 로더는
@@ -1201,16 +1224,17 @@ type
     /// </summary>
     /// <param name="AFile">기록할 파일 경로(기존 파일은 덮어쓴다).</param>
     /// <param name="AIncludeDelta">브리프케이스(델타 포함) 저장 여부. 기본값 False.</param>
-    procedure SaveToFile(const AFile: string; AIncludeDelta: Boolean = False);
+    procedure SaveToFile(const AFile: string; AIncludeDelta: Boolean = False); overload;
+    /// <summary>변경 이력 없이 <c>ARows</c> 가 가리키는 행만 파일로 저장한다.</summary>
+    procedure SaveToFile(const AFile: string; ARows: TSaveRows); overload;
     /// <summary>SCMD 파일을 읽어 스키마·데이터를 되살립니다.</summary>
     /// <param name="AFileName">읽을 파일 경로.</param>
     /// <remarks>기존 내용은 대체됩니다. 저장할 때 델타를 포함했다면 변경 이력도 함께 복원됩니다.</remarks>
     procedure LoadFromFile(const AFile: string);
 
     /// <summary>
-    ///   현재 스키마와 표시(visible) 행 — 즉 <c>Filtered</c>/<c>Filter</c>/Range/마스터필터가
-    ///   적용된 상태의 뷰 — 만 XML 스냅샷으로 직렬화한다. 필터/Range/마스터필터로 가려진 행과
-    ///   변경 이력(델타)은 포함되지 않는다 — 전체 행 + 델타가 필요하면
+    ///   현재 스키마와 행을 XML 스냅샷으로 직렬화한다. 기본은 필터·범위·마스터 연결로 가려진 행까지
+    ///   모두이고, <c>srVisible</c> 이면 보이는 행만이다. 변경 이력(델타)은 포함되지 않는다 — 필요하면
     ///   <see cref="SaveToStream"/>의 SCMD v4 브리프케이스를 사용한다. 표현:
     ///   <c>&lt;dataset&gt;&lt;schema&gt;&lt;field name=".." type=".." size=".."/&gt;..&lt;/schema&gt;
     ///   &lt;rows&gt;&lt;row&gt;&lt;f name="..");&gt;val&lt;/f&gt;..&lt;/row&gt;..&lt;/rows&gt;&lt;/dataset&gt;</c>
@@ -1219,13 +1243,13 @@ type
     /// </summary>
     /// <param name="AStream">기록 대상 스트림. 현재 위치부터 이어서 쓴다.</param>
     /// <exception cref="EDatabaseError">스키마에 지원하지 않는 필드 타입이 섞여 있으면 발생.</exception>
-    procedure SaveToXMLStream(AStream: TStream);
+    procedure SaveToXMLStream(AStream: TStream; ARows: TSaveRows = srAll);
 
     /// <summary>
     ///   <see cref="SaveToXMLStream"/> 를 파일로 위임한다.
     /// </summary>
     /// <param name="AFileName">기록할 파일 경로(기존 파일은 덮어쓴다).</param>
-    procedure SaveToXML(const AFileName: string);
+    procedure SaveToXML(const AFileName: string; ARows: TSaveRows = srAll);
 
     /// <summary>
     ///   <see cref="SaveToXMLStream"/> 이 만든 XML 스냅샷을 <c>System.Xml.Api</c> 로 파싱해
@@ -1247,9 +1271,8 @@ type
     procedure LoadFromXML(const AFileName: string);
 
     /// <summary>
-    ///   현재 스키마와 표시(visible) 행 — 즉 <c>Filtered</c>/<c>Filter</c>/Range/마스터필터가
-    ///   적용된 상태의 뷰 — 만 JSON 스냅샷으로 직렬화한다. 필터/Range/마스터필터로 가려진 행과
-    ///   변경 이력(델타)은 포함되지 않는다 — 전체 행 + 델타가 필요하면
+    ///   현재 스키마와 행을 JSON 스냅샷으로 직렬화한다. 기본은 필터·범위·마스터 연결로 가려진 행까지
+    ///   모두이고, <c>srVisible</c> 이면 보이는 행만이다. 변경 이력(델타)은 포함되지 않는다 — 필요하면
     ///   <see cref="SaveToStream"/>의 SCMD v4 브리프케이스를 사용한다. 표현:
     ///   <c>{"schema":[{"name","type","size"}...],"rows":[{"field":value,...}...]}</c>
     ///   (NULL 셀은 JSON <c>null</c>, BLOB 은 Base64 문자열). <c>System.Json</c>(vendored
@@ -1257,13 +1280,13 @@ type
     /// </summary>
     /// <param name="AStream">기록 대상 스트림. 현재 위치부터 이어서 쓴다.</param>
     /// <exception cref="EDatabaseError">스키마에 지원하지 않는 필드 타입이 섞여 있으면 발생.</exception>
-    procedure SaveToJSONStream(AStream: TStream);
+    procedure SaveToJSONStream(AStream: TStream; ARows: TSaveRows = srAll);
 
     /// <summary>
     ///   <see cref="SaveToJSONStream"/> 를 파일로 위임한다.
     /// </summary>
     /// <param name="AFileName">기록할 파일 경로(기존 파일은 덮어쓴다).</param>
-    procedure SaveToJSON(const AFileName: string);
+    procedure SaveToJSON(const AFileName: string; ARows: TSaveRows = srAll);
 
     /// <summary>
     ///   <see cref="SaveToJSONStream"/> 이 만든 JSON 스냅샷을 <c>System.Json</c>으로 파싱해 복원한다.
@@ -1285,23 +1308,23 @@ type
     procedure LoadFromJSON(const AFileName: string);
 
     /// <summary>
-    ///   현재 스키마와 표시(visible) 행만 RFC4180 CSV 스냅샷으로 직렬화한다. 첫 행은 헤더
+    ///   현재 스키마와 행(기본은 모든 행, <c>srVisible</c> 이면 보이는 행만)을 RFC4180 CSV 스냅샷으로 직렬화한다. 첫 행은 헤더
     ///   (필드명), 이후 각 행은 데이터다(CRLF 행 구분, UTF-8, BOM 없음). 쉼표/큰따옴표/개행이
     ///   포함된 필드만 큰따옴표로 인용하고 내부 큰따옴표는 <c>""</c>로 이스케이프한다.
     ///   <c>NULL</c> 셀은 인용하지 않은 빈 필드로, 빈 문자열 셀은 강제로 인용한 <c>""</c>로
     ///   기록해 로드 시 서로 구별할 수 있게 한다. 값 변환은 <see cref="SaveToXMLStream"/>과
     ///   동일 규칙(Invariant Float/Currency·ISO8601 날짜·BLOB Base64·tcBcd 정규화 문자열)을
-    ///   공유한다. 필터/Range/마스터필터로 가려진 행과 변경 이력(델타)은 포함되지 않는다.
+    ///   공유한다. 변경 이력(델타)은 포함되지 않는다.
     /// </summary>
     /// <param name="AStream">기록 대상 스트림. 현재 위치부터 이어서 쓴다.</param>
     /// <exception cref="EDatabaseError">스키마에 지원하지 않는 필드 타입이 섞여 있으면 발생.</exception>
-    procedure SaveToCSVStream(AStream: TStream);
+    procedure SaveToCSVStream(AStream: TStream; ARows: TSaveRows = srAll);
 
     /// <summary>
     ///   <see cref="SaveToCSVStream"/> 를 파일로 위임한다.
     /// </summary>
     /// <param name="AFileName">기록할 파일 경로(기존 파일은 덮어쓴다).</param>
-    procedure SaveToCSV(const AFileName: string);
+    procedure SaveToCSV(const AFileName: string; ARows: TSaveRows = srAll);
 
     /// <summary>
     ///   <see cref="SaveToCSVStream"/> 이 만든(또는 호환되는) RFC4180 CSV 스냅샷을 자체 상태기계
@@ -1347,11 +1370,10 @@ type
     ///   소스 필드 타입 중 Data.MemoryDataSet 이 지원하지 않는 타입을 만나면 기본적으로 예외가
     ///   발생한다 — <c>loSkipUnsupported</c>를 주면 해당 필드를 조용히 건너뛴다.
     ///
-    ///   중요: 진입 시 대상의 <c>LogChanges</c>를 일시적으로 끄는데, 이 스위치의 setter는
-    ///   꺼질 때 현재까지의 변경 저널을 <see cref="MergeChangeLog"/>로 커밋한다 — 즉 적재는 대상에
-    ///   미적용 변경(델타)이 남아 있으면 그것을 먼저 현재 상태의 새 기준점으로 커밋(병합)한 뒤
-    ///   진행한다. 적재된 행 자체는 델타로 기록되지 않는다(<c>ChangeCount</c> 불변). 적재가 끝나면
-    ///   원래의 <c>LogChanges</c> 값으로 복원한다(꺼져 있었다면 계속 꺼진 채로 재개).
+    ///   변경 기록: 덧붙이는 읽기는 대기 중인 변경을 그대로 두고, 붙인 행은 원래 있던 행이 된다
+    ///   (<c>ChangeCount</c> 불변). 서버로 보낼 행이면 <c>loAsInserted</c> 를 준다. 통째로 바꾸는 읽기는
+    ///   새 자료가 기준이 되어 변경 기록을 비운다 — 서버에 보낼 변경이 남아 있는
+    ///   데이터셋(<c>CachedUpdates</c> 를 켠 <c>TQuery</c>)이면 비우지 않고 예외가 난다.
     ///
     ///   소스 커서의 북마크는 순회 후 원위치로 복원한다(북마크가 더 이상 유효하지 않으면 복원을
     ///   생략). 대상이 <c>Active</c> 상태이면 적재 후 표시 매핑을 재구성하고 첫 행으로 이동한다.
@@ -8491,8 +8513,13 @@ end;
 //   흐름). ②정렬은 ParallelSortPositions(청크 분할+TParallel.&For+k-way 머지)로 병렬화한다. 두
 //   단계 모두 임계값 미달 시 기존 단일 스레드 경로로 정확히 폴백해 소형 데이터셋은 무회귀다.
 procedure TCustomMemoryDataSet.ApplySort;
+begin
+  SortRows(FVisible);
+end;
+
+procedure TCustomMemoryDataSet.SortRows(ARows: TList<Integer>);
 var
-  LArr: TArray<Integer>;           // FVisible 원본 순서의 raw 행 인덱스(위치별)
+  LArr: TArray<Integer>;           // ARows 원본 순서의 raw 행 인덱스(위치별)
   LTypeClasses: TArray<TTypeClass>;
   LKeyTable: TArray<TSortCell>;  // flat [pos * LKeyCount + k]
   LPositions: TArray<Integer>;
@@ -8505,7 +8532,7 @@ begin
     Exit;
   end;
 
-  LArr := FVisible.ToArray;
+  LArr := ARows.ToArray;
   LCount := Length(LArr);
   LKeyCount := Length(FSortKeys);
   if LCount = 0 then
@@ -8581,12 +8608,50 @@ begin
     TArray.Sort<Integer>(LPositions, LComparer);
   end;
 
-  FVisible.Clear;
-  FVisible.Capacity := LCount;
+  ARows.Clear;
+  ARows.Capacity := LCount;
   for var I := 0 to LCount - 1 do
   begin
-    FVisible.Add(LArr[LPositions[I]]);
+    ARows.Add(LArr[LPositions[I]]);
   end;
+end;
+
+function TCustomMemoryDataSet.RowsToSave(ARows: TSaveRows): TArray<Integer>;
+begin
+  if ARows = srVisible then
+  begin
+    Exit(FVisible.ToArray);
+  end;
+
+  var LRows := TList<Integer>.Create;
+  try
+    LRows.Capacity := FStore.RowCount;
+    for var I := 0 to FStore.RowCount - 1 do
+    begin
+      if FRowStatus[I] <> susDeleted then
+      begin
+        LRows.Add(I);
+      end;
+    end;
+
+    SortRows(LRows);
+    Result := LRows.ToArray;
+  finally
+    LRows.Free;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.CheckNoUnsentChanges;
+begin
+  if HasUnsentChanges then
+  begin
+    raise EDatabaseError.Create(SRes(@SLoadOverUnsentChanges, [ChangeCount]));
+  end;
+end;
+
+function TCustomMemoryDataSet.HasUnsentChanges: Boolean;
+begin
+  Result := False;
 end;
 
 procedure TCustomMemoryDataSet.RebuildView;
@@ -9882,7 +9947,7 @@ end;
 
 // <dataset>본문(schema+rows) 을 ASb 에 추가한다(<?xml?> 프롤로그 제외) — SaveToXMLStream(최상위)과
 //   AppendXmlCell 의 tcDataSet arm(중첩, 재귀)이 공유하는 단일 원천.
-procedure TCustomMemoryDataSet.AppendXmlDatasetBody(ASb: TStringBuilder);
+procedure TCustomMemoryDataSet.AppendXmlDatasetBody(ASb: TStringBuilder; ARows: TSaveRows);
 begin
   // 자체 락 — 최상위(SaveToXMLStream)는 Self 기준으로 이미 잠겼지만, 중첩 재귀 호출은 자식
   //   인스턴스(자체 FDataLock)를 대상으로 하므로 여기서 다시 잠가야 한다(CS 재진입 안전).
@@ -9897,9 +9962,8 @@ begin
     end;
 
     ASb.Append('  </schema>'#10'  <rows>'#10);
-    for var I := 0 to FVisible.Count - 1 do
+    for var LRaw in RowsToSave(ARows) do
     begin
-      var LRaw := FVisible[I];
       ASb.Append('    <row>'#10);
       for var F := 0 to High(FSchema) do
       begin
@@ -9915,14 +9979,14 @@ begin
   end;
 end;
 
-procedure TCustomMemoryDataSet.SaveToXMLStream(AStream: TStream);
+procedure TCustomMemoryDataSet.SaveToXMLStream(AStream: TStream; ARows: TSaveRows);
 begin
   LockData;
   try
     var LSb := TStringBuilder.Create;
     try
       LSb.Append('<?xml version="1.0" encoding="UTF-8"?>'#10);
-      AppendXmlDatasetBody(LSb);
+      AppendXmlDatasetBody(LSb, ARows);
       var LBytes := TEncoding.UTF8.GetBytes(LSb.ToString);
       AStream.WriteBuffer(LBytes[0], Length(LBytes));
     finally
@@ -10057,6 +10121,7 @@ end;
 
 procedure TCustomMemoryDataSet.LoadFromXMLStream(AStream: TStream);
 begin
+  CheckNoUnsentChanges;
   LockData;
   try
     var LBytes: TBytes;
@@ -10101,12 +10166,12 @@ begin
   end;
 end;
 
-procedure TCustomMemoryDataSet.SaveToXML(const AFileName: string);
+procedure TCustomMemoryDataSet.SaveToXML(const AFileName: string; ARows: TSaveRows);
 var LFs: TFileStream;
 begin
   LFs := TFileStream.Create(AFileName, fmCreate);
   try
-    SaveToXMLStream(LFs);
+    SaveToXMLStream(LFs, ARows);
   finally
     LFs.Free;
   end;
@@ -10229,7 +10294,7 @@ end;
 
 // JSON {"schema":[...],"rows":[...]} 본문을 ARoot 에 채운다 — SaveToJSONStream(최상위)과
 //   SetJsonCellValue(전역 함수, tcDataSet arm — 중첩, 재귀)가 공유하는 단일 원천.
-procedure TCustomMemoryDataSet.BuildJsonDatasetBody(ARoot: TJsonObject);
+procedure TCustomMemoryDataSet.BuildJsonDatasetBody(ARoot: TJsonObject; ARows: TSaveRows);
 begin
   // 자체 락 — AppendXmlDatasetBody 와 동형(최상위는 Self 기준 이미 잠겼지만, 중첩 재귀는 자식
   //   인스턴스 대상이므로 다시 잠가야 한다. CS 재진입 안전).
@@ -10245,9 +10310,8 @@ begin
     end;
 
     var LRowsArr := ARoot.A['rows'];
-    for var I := 0 to FVisible.Count - 1 do
+    for var LRaw in RowsToSave(ARows) do
     begin
-      var LRaw := FVisible[I];
       var LRowObj := LRowsArr.AddObject;
       for var F := 0 to High(FSchema) do
       begin
@@ -10259,13 +10323,13 @@ begin
   end;
 end;
 
-procedure TCustomMemoryDataSet.SaveToJSONStream(AStream: TStream);
+procedure TCustomMemoryDataSet.SaveToJSONStream(AStream: TStream; ARows: TSaveRows);
 begin
   LockData;
   try
     var LRoot := TJsonObject.Create;
     try
-      BuildJsonDatasetBody(LRoot);
+      BuildJsonDatasetBody(LRoot, ARows);
       LRoot.SaveToStream(AStream);
     finally
       LRoot.Free;
@@ -10347,6 +10411,7 @@ end;
 
 procedure TCustomMemoryDataSet.LoadFromJSONStream(AStream: TStream);
 begin
+  CheckNoUnsentChanges;
   LockData;
   try
     var LParsed := TJsonBaseObject.ParseFromStream(AStream);
@@ -10367,12 +10432,12 @@ begin
   end;
 end;
 
-procedure TCustomMemoryDataSet.SaveToJSON(const AFileName: string);
+procedure TCustomMemoryDataSet.SaveToJSON(const AFileName: string; ARows: TSaveRows);
 var LFs: TFileStream;
 begin
   LFs := TFileStream.Create(AFileName, fmCreate);
   try
-    SaveToJSONStream(LFs);
+    SaveToJSONStream(LFs, ARows);
   finally
     LFs.Free;
   end;
@@ -10552,7 +10617,7 @@ begin
   ASb.Append(CsvQuoteField(LText, LText = ''));   // 빈 문자열은 강제 인용("") 해 NULL 과 구별
 end;
 
-procedure TCustomMemoryDataSet.SaveToCSVStream(AStream: TStream);
+procedure TCustomMemoryDataSet.SaveToCSVStream(AStream: TStream; ARows: TSaveRows);
 begin
   LockData;
   try
@@ -10579,9 +10644,8 @@ begin
       end;
       LSb.Append(#13#10);
 
-      for var I := 0 to FVisible.Count - 1 do
+      for var LRaw in RowsToSave(ARows) do
       begin
-        var LRaw := FVisible[I];
         for var F := 0 to High(FSchema) do
         begin
           if F > 0 then
@@ -10605,12 +10669,12 @@ begin
   end;
 end;
 
-procedure TCustomMemoryDataSet.SaveToCSV(const AFileName: string);
+procedure TCustomMemoryDataSet.SaveToCSV(const AFileName: string; ARows: TSaveRows);
 var LFs: TFileStream;
 begin
   LFs := TFileStream.Create(AFileName, fmCreate);
   try
-    SaveToCSVStream(LFs);
+    SaveToCSVStream(LFs, ARows);
   finally
     LFs.Free;
   end;
@@ -10618,6 +10682,7 @@ end;
 
 procedure TCustomMemoryDataSet.LoadFromCSVStream(AStream: TStream);
 begin
+  CheckNoUnsentChanges;
   LockData;
   try
     var LBytes: TBytes;
@@ -10754,6 +10819,11 @@ end;
 
 procedure TCustomMemoryDataSet.SaveToStream(AStream: TStream; AIncludeDelta: Boolean);
 begin
+  WriteSnapshot(AStream, AIncludeDelta, srAll);
+end;
+
+procedure TCustomMemoryDataSet.WriteSnapshot(AStream: TStream; AIncludeDelta: Boolean; ARows: TSaveRows);
+begin
   LockData;
   try
     AStream.WriteBuffer(CMagic, SizeOf(CMagic));
@@ -10823,12 +10893,12 @@ begin
     end
     else
     begin
-      // 데이터만: 표시(visible)되는 살아있는 행만 직렬화(현행)
-      var LRowCnt: Integer := FVisible.Count;
+      // 데이터만
+      var LSaved := RowsToSave(ARows);
+      var LRowCnt: Integer := Length(LSaved);
       AStream.WriteBuffer(LRowCnt, SizeOf(LRowCnt));
-      for var V := 0 to FVisible.Count - 1 do
+      for var LIdx in LSaved do
       begin
-        var LIdx: Integer := FVisible[V];
         for var F := 0 to High(FSchema) do
         begin
           WriteCell(AStream, FStore, LIdx, F);
@@ -10838,6 +10908,11 @@ begin
   finally
     UnlockData;
   end;
+end;
+
+procedure TCustomMemoryDataSet.SaveToStream(AStream: TStream; ARows: TSaveRows);
+begin
+  WriteSnapshot(AStream, False, ARows);
 end;
 
 procedure TCustomMemoryDataSet.LoadFromStream(AStream: TStream);
@@ -10854,6 +10929,7 @@ var
   LType: Byte;
   LHasDelta: Boolean;
 begin
+  CheckNoUnsentChanges;
   if Active then
   begin
     Close;
@@ -10994,6 +11070,16 @@ begin
   end;
 end;
 
+procedure TCustomMemoryDataSet.SaveToFile(const AFile: string; ARows: TSaveRows);
+begin
+  var LFs := TFileStream.Create(AFile, fmCreate);
+  try
+    SaveToStream(LFs, ARows);
+  finally
+    LFs.Free;
+  end;
+end;
+
 procedure TCustomMemoryDataSet.LoadFromFile(const AFile: string);
 var LFs: TFileStream;
 begin
@@ -11015,6 +11101,16 @@ begin
   if ASource = Self then
   begin
     raise EDatabaseError.Create(SRes(@SLoadFromDataSetSourceSelf));
+  end;
+
+  if (loAsInserted in AOptions) and not ((loAppend in AOptions) and LogChanges) then
+  begin
+    raise EDatabaseError.Create(SRes(@SLoadFromDataSetInsertedNeedsLog));
+  end;
+
+  if not (loAppend in AOptions) then
+  begin
+    CheckNoUnsentChanges;
   end;
 
   if not ASource.Active then
@@ -11086,11 +11182,6 @@ begin
       end;
     end;
 
-    // 적재는 현재 변경 로그를 기준점으로 커밋(Merge)한 뒤 진행 — LogChanges 해제 setter 가
-    //   MergeChangeLog 를 호출하므로(Task 4), 대상에 남아 있던 미적용 변경은 여기서 커밋된다.
-    //   적재되는 행 자체는 델타로 기록하지 않는다.
-    var LWasLog := LogChanges;
-    LogChanges := False;
     ASource.DisableControls;
     try
       var LBookmark := ASource.GetBookmark;
@@ -11124,7 +11215,13 @@ begin
             end;
           end;
 
-          AppendRow(LRow);
+          AppendRow(LRow);   // 변경 기록에는 남지 않는다
+          if loAsInserted in AOptions then
+          begin
+            FRowStatus[FStore.RowCount - 1] := susInserted;
+            JournalAppend(ckInsert, FStore.RowCount - 1, susUnmodified, nil);
+          end;
+
           ASource.Next;
         end;
       finally
@@ -11138,7 +11235,6 @@ begin
       end;
     finally
       ASource.EnableControls;
-      LogChanges := LWasLog;   // False→True 는 단순 재개(추가 Merge 없음)
     end;
   finally
     LMap.Free;

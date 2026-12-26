@@ -135,6 +135,12 @@ type
     procedure Csv_RoundTrip;
     procedure DataSet_Copy;
     procedure DataSet_AppendMatchesByName;
+    procedure Append_KeepsTheChanges;
+    procedure Append_AsInserted;
+    procedure Append_AsInsertedNeedsALog;
+    procedure Save_HiddenRowsToo;
+    procedure Save_OnlyWhatIsSeen;
+    procedure Save_DetailRowsOfAllMasters;
     procedure Reload_KeepsNoOldOrder;
   end;
 
@@ -1311,6 +1317,156 @@ begin
     Chk.IsTrue(FTable.FieldByName('Amount').IsNull);
   finally
     Other.Free;
+  end;
+end;
+
+procedure TMemFileTests.Append_KeepsTheChanges;
+begin
+  Fill;
+  FTable.Edit;
+  FTable.FieldByName('Name').AsString := 'plum';
+  FTable.Post;
+  FTable.Next;
+  FTable.Delete;
+
+  var Other := TMemoryDataSet.Create(nil);
+  try
+    Other.AddField('Id', ftInteger);
+    Other.Open;
+    Other.AppendRow([9]);
+    FTable.LoadFromDataSet(Other, [loData, loAppend]);
+    Chk.AreEqual('3,2,4,9', Ids);
+    Chk.AreEqual(2, FTable.ChangeCount, 'the changes are still there, the row is not one');
+    FTable.CancelUpdates;
+    Chk.AreEqual('3,1,2,4,9', Ids);
+    FTable.First;
+    Chk.AreEqual('cherry', FTable.FieldByName('Name').AsString);
+  finally
+    Other.Free;
+  end;
+end;
+
+procedure TMemFileTests.Append_AsInserted;
+begin
+  Fill;
+  var Other := TMemoryDataSet.Create(nil);
+  try
+    Other.AddField('Id', ftInteger);
+    Other.Open;
+    Other.AppendRow([8]);
+    Other.AppendRow([9]);
+    FTable.LoadFromDataSet(Other, [loData, loAppend, loAsInserted]);
+    Chk.AreEqual(2, FTable.ChangeCount);
+    Chk.IsTrue(FTable.BuildDelta[1].Status = susInserted);
+    FTable.UndoLastChange;
+    Chk.AreEqual('3,1,2,4,8', Ids);
+    FTable.CancelUpdates;
+    Chk.AreEqual('3,1,2,4', Ids);
+  finally
+    Other.Free;
+  end;
+end;
+
+procedure TMemFileTests.Append_AsInsertedNeedsALog;
+begin
+  Fill;
+  var Other := TMemoryDataSet.Create(nil);
+  try
+    Other.AddField('Id', ftInteger);
+    Other.Open;
+    Chk.WillRaise(procedure begin FTable.LoadFromDataSet(Other, [loData, loAsInserted]); end, EDatabaseError);
+    FTable.LogChanges := False;
+    Chk.WillRaise(procedure begin FTable.LoadFromDataSet(Other, [loData, loAppend, loAsInserted]); end, EDatabaseError);
+    Chk.AreEqual('3,1,2,4', Ids);
+  finally
+    Other.Free;
+  end;
+end;
+
+{ 0 binary, 1 XML, 2 JSON, 3 CSV }
+function SavedIds(ATable: TMemoryDataSet; AKind: Integer; ARows: TSaveRows): string;
+begin
+  var Stream := TMemoryStream.Create;
+  var Copied := TMemoryDataSet.Create(nil);
+  try
+    case AKind of
+      0: ATable.SaveToStream(Stream, ARows);
+      1: ATable.SaveToXMLStream(Stream, ARows);
+      2: ATable.SaveToJSONStream(Stream, ARows);
+    else
+      ATable.SaveToCSVStream(Stream, ARows);
+    end;
+
+    Stream.Position := 0;
+    case AKind of
+      0: Copied.LoadFromStream(Stream);
+      1: Copied.LoadFromXMLStream(Stream);
+      2: Copied.LoadFromJSONStream(Stream);
+    else
+      Copied.LoadFromCSVStream(Stream);
+    end;
+
+    Copied.Open;
+    Result := '';
+    while not Copied.Eof do
+    begin
+      Result := Result + Copied.Fields[0].AsString + ' ';
+      Copied.Next;
+    end;
+  finally
+    Copied.Free;
+    Stream.Free;
+  end;
+end;
+
+procedure TMemFileTests.Save_HiddenRowsToo;
+begin
+  Fill;
+  FTable.Locate('Id', 2, []);
+  FTable.Delete;
+  FTable.Filter := 'Id = 1';
+  FTable.Filtered := True;
+  for var I := 0 to 3 do
+    Chk.AreEqual('3 1 4 ', SavedIds(FTable, I, srAll), 'filter ' + IntToStr(I));
+
+  FTable.Filtered := False;
+  FTable.IndexFieldNames := 'Id';
+  FTable.SetRange([3], [3]);
+  for var I := 0 to 3 do
+    Chk.AreEqual('1 3 4 ', SavedIds(FTable, I, srAll), 'range, in order ' + IntToStr(I));
+
+  FTable.StatusFilter := [susDeleted];
+  for var I := 0 to 3 do
+    Chk.AreEqual('1 3 4 ', SavedIds(FTable, I, srAll), 'a deleted row is not saved ' + IntToStr(I));
+end;
+
+procedure TMemFileTests.Save_OnlyWhatIsSeen;
+begin
+  Fill;
+  FTable.Filter := 'Id > 2';
+  FTable.Filtered := True;
+  for var I := 0 to 3 do
+    Chk.AreEqual('3 4 ', SavedIds(FTable, I, srVisible), IntToStr(I));
+end;
+
+procedure TMemFileTests.Save_DetailRowsOfAllMasters;
+begin
+  Fill;
+  var Source := TDataSource.Create(nil);
+  var Detail := TMemoryDataSet.Create(nil);
+  try
+    Source.DataSet := FTable;
+    Detail.AddField('Id', ftInteger);
+    Detail.AppendRow([1]);
+    Detail.AppendRow([3]);
+    Detail.MasterSource := Source;
+    Detail.MasterFields := 'Id';
+    Detail.Open;
+    Chk.AreEqual(1, Detail.RecordCount);
+    Chk.AreEqual('1 3 ', SavedIds(Detail, 0, srAll));
+  finally
+    Detail.Free;
+    Source.Free;
   end;
 end;
 

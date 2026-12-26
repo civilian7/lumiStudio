@@ -813,6 +813,7 @@ type
     ///   예외를 전파해 엔진 변형을 중단시킨다(편집 상태 유지). 캐시 모드(<c>FCachedUpdates</c>)·
     ///   연결 없음·재진입(<c>FApplying</c>) 시에는 아무 것도 하지 않고 반환한다.
     /// </summary>
+    function  HasUnsentChanges: Boolean; override;
     procedure DoImmediateFlush(AKind: TRowChangeKind; ARawRowIdx: Integer;
       const AOldRow: TMemoryRow; var ANewRow: TMemoryRow); override;
     /// <summary>
@@ -4114,6 +4115,11 @@ begin
   begin
     Result[I] := Trim(LRaw[I]);
   end;
+end;
+
+function TCustomQuery.HasUnsentChanges: Boolean;
+begin
+  Result := FCachedUpdates and (ChangeCount > 0);
 end;
 
 procedure TCustomQuery.DoImmediateFlush(AKind: TRowChangeKind; ARawRowIdx: Integer;
