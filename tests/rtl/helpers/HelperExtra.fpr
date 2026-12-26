@@ -133,6 +133,18 @@ begin
   Check('Char IsAscii', B(Char('a').IsAscii) + B(Char('é').IsAscii) + B(Char(#127).IsAscii), 'TFT');
   Check('Char IsHexDigit', B(Char('0').IsHexDigit) + B(Char('f').IsHexDigit) + B(Char('F').IsHexDigit) + B(Char('g').IsHexDigit) + B(Char('٣').IsHexDigit), 'TTTFF');
 
+  { 7. LowerCase and UpperCase of a Char: A..Z only, as of a string and as in Delphi }
+  for var Letter: Char in 'AaÉéЖж각' do
+  begin
+    var Text: string := Letter;
+    Check('LowerCase ' + Letter, LowerCase(Letter), LowerCase(Text));
+    Check('UpperCase ' + Letter, UpperCase(Letter), UpperCase(Text));
+  end;
+  Check('LowerCase of letters', LowerCase(Char('A')) + LowerCase(Char('É')) + LowerCase('Q') + LowerCase(AnsiChar('Z')), 'aÉqz');
+  var Joined := LowerCase(Char('A'));
+  Joined := Joined + 'b';
+  Check('LowerCase of a Char is a string', Joined, 'ab');
+
   if Failures > 0 then
   begin
     WriteLn(Failures, ' FAILED');

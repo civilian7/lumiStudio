@@ -13,6 +13,7 @@ uses
   UITypesLastTests,
   SystemNamesTests,
   SmallNamesTests,
+  CheckBoxTests,
   GridEditorTests,
   GridMovingTests;
 {$ENDREGION}

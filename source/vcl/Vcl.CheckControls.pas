@@ -80,6 +80,14 @@ type
     ///   <c>OnClick</c> 은 그대로 난다.
     /// </remarks>
     procedure Toggle; virtual;
+    /// <summary>
+    ///   <c>State</c> 가 실제로 바뀐 뒤 불린다 — 누름·코드·액션·필드 어느 쪽이 바꿨든. 기본은 아무 일도 하지 않는다.
+    /// </summary>
+    /// <returns>
+    ///   이 변화의 <c>OnClick</c> 을 파생 클래스가 맡았으면 True — 누름이 다시 내지 않는다.
+    ///   값이 바뀔 때마다 <c>OnClick</c> 을 내는 델파이식 체크박스를 만드는 자리다(lumi migrate 의 DelphiCheckBox).
+    /// </returns>
+    function  CheckedChanged: Boolean; virtual;
     /// <summary>연결된 액션의 <c>Checked</c> 를 이 체크박스로 옮깁니다.</summary>
     /// <param name="Sender">값을 공급하는 액션.</param>
     /// <param name="CheckDefaults">True 면 이미 값이 설정된 프로퍼티는 건드리지 않습니다.</param>
@@ -224,6 +232,8 @@ type
     FFocusBorder: TBorder;
     FGroupIndex: Integer;
     FLangKey: string;
+    { CheckedChanged 가 이번 누름의 OnClick 을 맡았는가 — DoClick 참조 }
+    FIsClickTold: Boolean;
     FOnClick: TNotifyEvent;
 
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
@@ -236,6 +246,14 @@ type
     procedure SetLangKey(const AValue: string);
     procedure SetShowFocusRect(AValue: Boolean);
   protected
+    /// <summary>
+    ///   <c>Checked</c> 가 실제로 바뀐 뒤 불린다. 켜질 때는 같은 그룹의 다른 라디오가 이미 꺼져 있고, 함께 꺼지는
+    ///   라디오에서도 각자 불린다. 기본은 아무 일도 하지 않는다.
+    /// </summary>
+    /// <returns>
+    ///   이 변화의 <c>OnClick</c> 을 파생 클래스가 맡았으면 True — <see cref="TCustomCheckBox.CheckedChanged"/> 와 같다.
+    /// </returns>
+    function  CheckedChanged: Boolean; virtual;
     /// <summary>연결된 액션의 <c>Checked</c> 를 이 라디오버튼으로 옮깁니다.</summary>
     /// <param name="Sender">값을 공급하는 액션.</param>
     /// <param name="CheckDefaults">True 면 이미 값이 설정된 프로퍼티는 건드리지 않습니다.</param>
@@ -752,11 +770,21 @@ begin
     NotifyUIAProperty(UIA_ToggleToggleStatePropertyId, LOld, Ord(UIAToggleState));
     if Assigned(FOnChange) then
       FOnChange(Self);
+
+    if CheckedChanged then
+      FIsClickTold := True;
   end;
+end;
+
+function TCustomCheckBox.CheckedChanged: Boolean;
+begin
+  Result := False;
 end;
 
 procedure TCustomCheckBox.Toggle;
 begin
+  FIsClickTold := False;
+
   { 부분 선택에서는 AllowGrayed 와 무관하게 체크로 간다 — 여러 값이 섞인 자리의 첫 누름이 「모두 켬」이다. }
   case FState of
     cbUnchecked:
@@ -774,8 +802,11 @@ begin
     SetState(cbChecked);
   end;
 
-  FIsClickTold := True;
-  Click;
+  if not FIsClickTold then
+  begin
+    FIsClickTold := True;
+    Click;
+  end;
 end;
 
 procedure TCustomCheckBox.SetLangKey(const AValue: string);
@@ -1268,7 +1299,15 @@ begin
     end;
 
     Invalidate;
+
+    if CheckedChanged then
+      FIsClickTold := True;
   end;
+end;
+
+function TRadioButton.CheckedChanged: Boolean;
+begin
+  Result := False;
 end;
 
 procedure TRadioButton.SetLangKey(const AValue: string);
@@ -1412,8 +1451,12 @@ procedure TRadioButton.DoClick;
 begin
   if not FChecked then
   begin
+    FIsClickTold := False;
     Checked := True;
-    Click;
+    if not FIsClickTold then
+    begin
+      Click;
+    end;
   end;
 end;
 

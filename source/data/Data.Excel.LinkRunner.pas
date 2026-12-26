@@ -39,7 +39,7 @@ type
         Table: string;
         { INSERT 의 열 목록 — 누적 모드의 열까지 }
         Columns: string;
-        { 격리 테이블과 그 열 목록 }
+        { 격리 테이블과 그 열 목록. 표가 없어 만들지 않았으면 빈 글자 }
         Quarantine: string;
       end;
     const
@@ -47,7 +47,8 @@ type
       CCumulativeColumns: array[0..2] of string = ('_imported_at', '_source_file', '_source_tag');
     { 표와 열의 실제 이름을 찾고, 누적 열과 격리 테이블을 마련한다. 이름이 모호하면 예외. }
     class function PrepareTarget(AProvider: IDatabaseProvider; const ASheet: TExcelLinkSheet; ACumulative: Boolean): TTarget; static;
-    class procedure EnsureCumulativeColumns(AProvider: IDatabaseProvider; const ATable: string); static;
+    class procedure EnsureCumulativeColumns(AProvider: IDatabaseProvider; const ATable: string; const AKnown: TArray<string>); static;
+    class function CanRead(AProvider: IDatabaseProvider; const ATable: string): Boolean; static;
     class function EnsureQuarantineTable(AProvider: IDatabaseProvider; const ATableName: string): string; static;
     class procedure Reject(var AResult: TExcelLinkResult; const AReason: string); static;
     { 넣은 행 없이 거부만 되었을 때의 글 }
@@ -351,9 +352,15 @@ class function TExcelLinkRunner.PrepareTarget(AProvider: IDatabaseProvider; cons
 begin
   var LTable := TActualNames.Table(AProvider, ASheet.TableName);
   Result.Table := QuoteIdent(AProvider, LTable);
-  if ACumulative then
-    EnsureCumulativeColumns(AProvider, LTable);
-  Result.Quarantine := EnsureQuarantineTable(AProvider, ASheet.TableName);
+  { 표가 없으면 아무것도 만들지 않는다 — 까닭은 뒤의 DELETE 나 INSERT 가 서버의 말로 알린다 }
+  Result.Quarantine := '';
+  var LKnown := TActualNames.KnownColumns(AProvider, LTable);
+  if (LKnown <> nil) or CanRead(AProvider, LTable) then
+  begin
+    if ACumulative then
+      EnsureCumulativeColumns(AProvider, LTable, LKnown);
+    Result.Quarantine := EnsureQuarantineTable(AProvider, LTable);
+  end;
 
   var LNames: TArray<string> := nil;
   for var LColumn in ASheet.Columns do
@@ -361,22 +368,20 @@ begin
   if ACumulative then
     for var LName in CCumulativeColumns do
       LNames := LNames + [LName];
-  LNames := TActualNames.Columns(AProvider, LTable, LNames);
+  { 방금 더한 열은 사전에 없던 이름으로 다뤄지고, 그 이름이 곧 만들 때의 이름이다 }
+  LNames := TActualNames.ColumnsAmong(AProvider, LKnown, LNames);
   for var I := 0 to High(LNames) do
     LNames[I] := QuoteIdent(AProvider, LNames[I]);
   Result.Columns := string.Join(', ', LNames);
 end;
 
-class procedure TExcelLinkRunner.EnsureCumulativeColumns(AProvider: IDatabaseProvider; const ATable: string);
+class procedure TExcelLinkRunner.EnsureCumulativeColumns(AProvider: IDatabaseProvider; const ATable: string; const AKnown: TArray<string>);
 begin
-  { 사전에 없는 이름은 적은 그대로 돌아온다(Oracle 은 대문자) — 있는 열만 추려 본다 }
-  var LKnown := TActualNames.KnownColumns(AProvider, ATable);
-
   var LDialect := LowerCase(AProvider.Dialect.DialectName);
   var LAdd := if LDialect = 'oracle' then 'ADD %s VARCHAR2(4000)' else if LDialect = 'mssql' then 'ADD %s NVARCHAR(MAX)'
     else 'ADD COLUMN %s TEXT';
   for var LName in CCumulativeColumns do
-    if TActualNames.Pick(LName, LKnown) = '' then
+    if TActualNames.Pick(LName, AKnown) = '' then
       { fail-safe: 컬럼 추가 — race 로 이미 존재할 수 있음, swallow 정당 }
       try
         AProvider.Connection.Execute('ALTER TABLE ' + QuoteIdent(AProvider, ATable) + ' ' +
@@ -387,13 +392,24 @@ begin
       end;
 end;
 
-{ 격리 테이블의 이름과 열 목록(INSERT INTO 뒤에 올 글)을 돌려준다 }
+{ 사전에 열이 없는 이름(임시 표, 동의어)은 읽어 봐야 있는지 안다 }
+class function TExcelLinkRunner.CanRead(AProvider: IDatabaseProvider; const ATable: string): Boolean;
+begin
+  var LAnswer := AProvider.Connection.QueryResult('SELECT 1 FROM ' + QuoteIdent(AProvider, ATable) + ' WHERE 1 = 0');
+  try
+    Result := (LAnswer <> nil) and LAnswer.Success;
+  finally
+    LAnswer.Free;
+  end;
+end;
+
+{ 격리 테이블의 이름과 열 목록(INSERT INTO 뒤에 올 글)을 돌려준다. ATableName: 표의 실제 이름 }
 class function TExcelLinkRunner.EnsureQuarantineTable(AProvider: IDatabaseProvider; const ATableName: string): string;
 const
   CColumns: array[0..3] of string = ('_at', '_source_file', '_reason', '_row_data');
 begin
-  var LName := '_quarantine_' + ATableName.DeQuotedString('"');
-  var LFound := TActualNames.FindTable(AProvider, LName);
+  var LName := '_quarantine_' + ATableName;
+  var LFound := TActualNames.FindOwnTable(AProvider, LName);
   if LFound <> '' then
     LName := LFound;
   Result := QuoteIdent(AProvider, LName) + ' (';
@@ -586,7 +602,8 @@ begin
                QuoteText(AProvider, LImportedAt), QuoteText(AProvider, LSourceFile),
                QuoteText(AProvider, LReasons.ToString), QuoteText(AProvider, LRowJson.ToString)]);
             try
-              ExecuteApart(AProvider, LSQL, LInTransaction);
+              if LTarget.Quarantine <> '' then
+                ExecuteApart(AProvider, LSQL, LInTransaction);
             except
               on E: Exception do
                 ODS(llError, '[ExcelLinkRunner] quarantine INSERT failed: %s', [E.Message]);
@@ -829,12 +846,13 @@ begin
           begin
             { 격리 }
             try
-              ExecuteApart(AProvider, Format(
-                'INSERT INTO %s VALUES (%s, %s, %s, %s)',
-                [LTarget.Quarantine,
-                 QuoteText(AProvider, LImportedAt), QuoteText(AProvider, LSourceFile),
-                 QuoteText(AProvider, LReasons.ToString),
-                 QuoteText(AProvider, string.Join(#9, LRow))]), True);
+              if LTarget.Quarantine <> '' then
+                ExecuteApart(AProvider, Format(
+                  'INSERT INTO %s VALUES (%s, %s, %s, %s)',
+                  [LTarget.Quarantine,
+                   QuoteText(AProvider, LImportedAt), QuoteText(AProvider, LSourceFile),
+                   QuoteText(AProvider, LReasons.ToString),
+                   QuoteText(AProvider, string.Join(#9, LRow))]), True);
             except
               on E: Exception do
                 ODS(llError, '[ExcelLinkRunner] quarantine INSERT (raw row) failed: %s', [E.Message]);

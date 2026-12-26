@@ -17,7 +17,9 @@ uses
   MouseShiftTests,
   ShowingChangedTests,
   ControlDefectsTests,
-  DownscaleTests;
+  DownscaleTests,
+  FontNameTests,
+  TextOutTests;
 {$ENDREGION}
 
 begin

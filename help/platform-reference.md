@@ -669,7 +669,8 @@ that form alone.
   that declare the same and do nothing yet. A project with a `TStringGrid` gets
   `DelphiGrid.pas`, a grid with Delphi's rows and columns; one with a `TRichEdit`
   gets `DelphiRichEdit.pas`, one with a `TImage` gets `DelphiImage.pas`,
-  one with a `TTreeView` gets `DelphiTree.pas`, one with a `TOpenDialog` or another of Delphi's dialogs gets `DelphiDialogs.pas`, one with a `TMetafile` gets `DelphiMetafile.pas`, one with `TIdHTTP` gets `DelphiIndy.pas`, one with Delphi's
+  one with a `TTreeView` gets `DelphiTree.pas`, one with a `TCheckBox` or a `TRadioButton` gets `DelphiCheckBox.pas`,
+  one with a `TDBCheckBox` gets `DelphiDBCheckBox.pas`, one with a `TOpenDialog` or another of Delphi's dialogs gets `DelphiDialogs.pas`, one with a `TMetafile` gets `DelphiMetafile.pas`, one with `TIdHTTP` gets `DelphiIndy.pas`, one with Delphi's
   JSON classes gets `DelphiJson.pas`.
   `help\delphi-components.md` explains them.
 - `--ask-delphi=<new folder>` converts nothing: it writes `AskDelphi.dpr`, a program for the Delphi that has the

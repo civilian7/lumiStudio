@@ -1405,6 +1405,9 @@ function TrimRight(const S: unicodestring): unicodestring; {$ifdef SYSUTILSINLIN
 
 function UpperCase(const s: UnicodeString): UnicodeString; overload;
 function LowerCase(const s: UnicodeString): UnicodeString; overload;
+{ Delphi has none for a Char, which goes there as a string: A..Z only. Without this one the LowerCase of the System unit takes
+  it, which knows the case of every letter, unlike UpperCase. }
+function LowerCase(c: UnicodeChar): UnicodeString; overload;
 
 function UnicodeUpperCase(const s : UnicodeString) : UnicodeString;{$ifdef SYSUTILSINLINE}inline;{$endif}
 function UnicodeLowerCase(const s : UnicodeString) : UnicodeString;{$ifdef SYSUTILSINLINE}inline;{$endif}
@@ -14185,6 +14188,14 @@ Function UpperCase(Const S : UnicodeString) : UnicodeString;
 Function Lowercase(Const S : UnicodeString) : UnicodeString;
   begin
     Result:=InternalChangeCase(S,'A','Z');
+  end;
+
+
+function LowerCase(c: UnicodeChar): UnicodeString;
+  begin
+    if (c>='A') and (c<='Z') then
+      c:=UnicodeChar(Ord(c)+32);
+    Result:=c;
   end;
 
 

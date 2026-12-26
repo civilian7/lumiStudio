@@ -673,6 +673,7 @@ type
     class var FNextId: Cardinal;
   private
     FBrush: TCanvasBrush;
+    FBoldWeight: Integer;
     FFont: TCanvasFont;
     FPen: TCanvasPen;
     FPenPos: TPoint;
@@ -685,6 +686,7 @@ type
     /// <param name="AClose">True 면 마지막에 <c>ClosePath</c>.</param>
     procedure PathFromPoints(const APoints: array of TPoint; AClose: Boolean);
   protected
+    procedure SetBoldWeight(AWeight: Integer); virtual;
     /// <summary><see cref="DrawGlowText"/> 의 빛만 그린다(글자는 부르는 쪽이 그 위에 그린다).</summary>
     /// <remarks>
     ///   값은 이미 걸러져 온다: 글자는 비어 있지 않고, <c>ABlur</c> 는 0 보다 크고 <c>GLOW_BLUR_MAX</c> 이하,
@@ -717,6 +719,12 @@ type
     property Brush: TCanvasBrush read FBrush;
     /// <summary>상주 글꼴 상태. <c>SetFont</c> 를 읽고 쓰는 창구이며 색·밑줄·취소선을 더 얹는다.</summary>
     property Font: TCanvasFont read FFont;
+
+    /// <summary>굵은 글자의 굵기(<c>SetFont</c> 의 <c>ABold</c>, <c>fsBold</c>). 기본 600.</summary>
+    /// <remarks>600(Semibold)은 Windows 11 화면의 강조 글자다. 문서를 그리는 쪽은 700(Bold)을 고르면 델파이·Word 와 같은
+    ///   굵기가 된다. 주의: 둘이 다른 것은 Semibold 를 따로 가진 글꼴(Segoe UI, Cascadia Code …)뿐이다 — 맑은 고딕·Arial 처럼
+    ///   없는 글꼴은 600 에도 Bold 가 나온다. 잰 값도 함께 바뀌므로 재기 전에 정한다.</remarks>
+    property BoldWeight: Integer read FBoldWeight write SetBoldWeight;
 
     /// <summary><see cref="Pen"/>·<see cref="Brush"/>·<see cref="Font"/> 와 펜 위치를 한 벌로
     ///   담아 둔다. <see cref="PopState"/> 로 되돌린다.</summary>
@@ -765,8 +773,11 @@ type
     /// <remarks>주의: <b>펜 위치를 옮기지 않는다</b> — GDI 의 <c>Polyline</c> 과 같다.</remarks>
     procedure PenPolyline(const APoints: array of TPoint);
 
-    /// <summary><see cref="Font"/> 로 글자를 쓴다. <c>AY</c> 는 <b>상단 기준</b>이다.</summary>
-    /// <remarks>밑줄·취소선은 글꼴이 알려 준 위치·두께로 직접 긋는다.</remarks>
+    /// <summary><see cref="Font"/> 로 글자를 쓴다. <c>AY</c> 는 <b>상단 기준</b>이고, 기준선은 언제나
+    ///   <c>AY + GetFontMetrics.Ascent</c> 다(GDI 의 <c>TextOut</c> 과 같다).</summary>
+    /// <remarks>밑줄·취소선은 글꼴이 알려 준 위치·두께로 직접 긋는다.
+    ///   <para>주의: <c>DrawText</c> 와 다르다 — 그쪽은 글꼴의 줄 사이 여백(LineGap)을 글자 <b>위</b>에 넣고 그린다.
+    ///   <see cref="TextExtent"/> 로 잰 상자에 맞는 것은 이 메서드다.</para></remarks>
     /// <param name="AX">왼쪽.</param>
     /// <param name="AY">상단.</param>
     /// <param name="AText">쓸 글자.</param>
@@ -1149,6 +1160,10 @@ type
     ///   알려주는 값이 아니라 글자를 재어 나눈 값이다. 밑줄·취소선 위치가 미묘하게 다르다.
     ///   정확한 값이 있는 백엔드는 <c>override</c> 한다(D2D 는 DirectWrite 에서 받는다).</remarks>
     function  GetFontMetrics: TFontMetrics; virtual;
+    /// <summary><c>DrawText</c> 가 첫 줄의 기준선을 <c>Ascent</c> 보다 얼마나 아래에 놓는가(px).</summary>
+    /// <remarks>글꼴의 줄 사이 여백(LineGap)과, 줄에 섞인 대체 글꼴이 줄을 키우는 만큼이다. 둘 다 없으면 0.</remarks>
+    /// <param name="AText">그릴 글자.</param>
+    function  LeadingAbove(const AText: string): Single; virtual;
 
     /// <summary>마지막 <see cref="SetFont"/> 의 글꼴 가족. 세운 적 없으면 빈 문자열.</summary>
     function  FontFamily: string; virtual;
@@ -2431,6 +2446,16 @@ begin
   Result.StrikethroughThickness := Result.UnderlineThickness;
 end;
 
+procedure TCanvasBase.SetBoldWeight(AWeight: Integer);
+begin
+  FBoldWeight := EnsureRange(AWeight, 1, 999);
+end;
+
+function TCanvasBase.LeadingAbove(const AText: string): Single;
+begin
+  Result := 0;
+end;
+
 function TCanvasBase.FontFamily: string;
 begin
   Result := '';
@@ -2830,6 +2855,7 @@ begin
   Inc(FNextId);
   FId := FNextId;
 
+  FBoldWeight := 600;
   FPen := TCanvasPen.Create;
   FBrush := TCanvasBrush.Create;
   FFont := TCanvasFont.Create(Self);
@@ -3030,7 +3056,18 @@ begin
     Exit;
   end;
 
-  DrawText(AText, AX, AY, FFont.Color);
+  var LLeading := LeadingAbove(AText);
+  if LLeading = 0 then
+    DrawText(AText, AX, AY, FFont.Color)
+  else
+  begin
+    TranslateBy(0, -LLeading);
+    try
+      DrawText(AText, AX, AY, FFont.Color);
+    finally
+      PopTransform;
+    end;
+  end;
 
   var LStyle := FFont.Style;
   if (LStyle * [fsUnderline, fsStrikeOut]) = [] then

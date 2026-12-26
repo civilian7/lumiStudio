@@ -64,6 +64,8 @@ type
     AbortsAnyway: Boolean;
     { PostgreSQL: the names in the dictionary }
     Tables, Columns: TArray<string>;
+    { PostgreSQL: a table that is not there }
+    Missing: string;
     constructor Create(ASessionClass: TServerSessionClass);
     destructor Destroy; override;
     procedure Save(const AChange: string);
@@ -83,6 +85,8 @@ type
   TPostgresSession = class(TServerSession)
   private
     FFailed: Boolean;
+    { the first parameter of the statement being run }
+    FBound: string;
     { what SET and CREATE TEMP have left }
     FLeft: string;
     { the savepoints, and how many changes there were at each }
@@ -468,7 +472,17 @@ begin
     Tag := 'RELEASE';
   end
   else
-  if Text.Contains('LOWER(CAST(C.RELNAME') and Text.Contains('FROM PG_CLASS C') and (FServer.Tables <> nil) then
+  if Text.Contains('LOWER(CAST(C.RELNAME') and (FServer.Tables <> nil) then
+  begin
+    { under COLLATE "C" lower() knows A to Z only }
+    var Alike: TArray<string> := nil;
+    for var Known in FServer.Tables do
+      if LowerCase(Known) = FBound then
+        Alike := Alike + [Known];
+    Exit(PostgresNames(Alike));
+  end
+  else
+  if Text.Contains('AS TYPE') and Text.Contains('FROM PG_CLASS C') and (FServer.Tables <> nil) then
     Exit(PostgresNames(FServer.Tables))
   else
   if Text.Contains('FROM PG_ATTRIBUTE') and (FServer.Columns <> nil) then
@@ -487,6 +501,12 @@ begin
   else
   if Text = 'PRINT SESSION' then
     FServer.See('(session: ' + FLeft + ')')
+  else
+  if (FServer.Missing <> '') and Text.Contains('"' + FServer.Missing.ToUpper + '"') then
+  begin
+    FFailed := FInTransaction;
+    Exit(PostgresError('42P01', 'relation "' + FServer.Missing + '" does not exist'));
+  end
   else
   if Text.Contains('CTID') then
   begin
@@ -579,6 +599,23 @@ begin
             Inc(Finish);
           Statement := TEncoding.UTF8.GetString(Body, 1, Finish - 1);
           Steps := 'P';
+        end;
+      { the names of the portal and the statement, the formats, and the values with their lengths }
+      'B':
+        begin
+          FBound := '';
+          var Place := 0;
+          for var I := 1 to 2 do
+          begin
+            while Body[Place] <> 0 do
+              Inc(Place);
+            Inc(Place);
+          end;
+          Inc(Place, 2 + 2 * ((Integer(Body[Place]) shl 8) or Body[Place + 1]));
+          var Bound := (Integer(Body[Place]) shl 8) or Body[Place + 1];
+          Inc(Place, 2);
+          if (Bound > 0) and (Body[Place] <> $FF) then
+            FBound := TEncoding.UTF8.GetString(Body, Place + 4, (Integer(Body[Place + 2]) shl 8) or Body[Place + 3]);
         end;
       'D', 'E':
         Steps := Steps + string(AnsiChar(Header[0]));

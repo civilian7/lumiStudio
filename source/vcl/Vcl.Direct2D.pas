@@ -42,6 +42,16 @@ uses
 {$ENDREGION}
 
 type
+  /// <summary>글꼴 이름과 굵기를 DirectWrite 의 말로 옮긴 것(<c>ChooseFace</c>).</summary>
+  TFaceChoice = record
+    Family: string;
+    Weight: DWRITE_FONT_WEIGHT;
+    Stretch: DWRITE_FONT_STRETCH;
+    Style: DWRITE_FONT_STYLE;
+    /// <summary>설치된 글꼴인가. 아니면 <c>Family</c> 는 준 이름 그대로고, DirectWrite 가 다른 글꼴로 그린다.</summary>
+    Installed: Boolean;
+  end;
+
   /// <summary>
   ///   화살표 방향. <c>DrawArrow</c> 의 방향 인수.
   /// </summary>
@@ -525,6 +535,8 @@ type
       레이아웃 캐시가 이 키를 공유하므로 여기로 뽑아 중복을 없앤다. }
     function FontPx: Single;          { 현재 배율이 반영된 글꼴 픽셀 크기 }
     function EffectivePPI: Integer;    { FPPI 가 0 이면 96 으로 본다 }
+    { 지금 글꼴 — 그리는 쪽(GetTextFormat)과 재는 쪽(GetFontMetrics)이 같은 답을 쓴다 }
+    function ChosenFace: TFaceChoice;
     function FontKey: string;
     { 히트테스트 전용 IDWriteTextLayout — FLayoutCache 를 공유하되 키 앞에 'H' 를 붙여
       DrawText/DrawTextRect 가 만드는 레이아웃과 분리한다. }
@@ -1196,6 +1208,8 @@ type
     /// </summary>
     /// <returns>현재 폰트(FontFamily/FontSize/FontBold/FontItalic)의 수직 메트릭. 실패 시 전 필드 0.</returns>
     function GetFontMetrics: TFontMetrics; override;
+    function  LeadingAbove(const AText: string): Single; override;
+    procedure SetBoldWeight(AWeight: Integer); override;
     /// <summary>
     ///   현재 폰트로 한 줄을 DirectWrite 가 놓는 대로 잰다: 줄 높이와 줄 위에서 기준선까지(px).
     ///   DrawText·DrawTextRect 가 쓰는 레이아웃과 같아 그려지는 자리와 맞는다(디자이너가 글자
@@ -2257,6 +2271,16 @@ procedure SvgNaturalSize(const ASvg: string; out AWidth, AHeight: Integer);
 /// </remarks>
 function KbdCapKeys(const AShortcut: string): TArray<string>;
 
+/// <summary>GDI·델파이의 글꼴 이름으로 그릴 글꼴을 고른다. 재는 쪽과 그리는 쪽이 함께 쓴다.</summary>
+/// <param name="AFamily">글꼴 이름. 한글 이름과 영문 이름 모두.</param>
+/// <param name="AWeight">바라는 굵기(400 보통, 700 굵게 …).</param>
+/// <remarks>
+///   GDI 는 한 이름에 네 벌만 담아 「Arial Black」「나눔고딕 ExtraBold」 같은 이름을 따로 두지만, DirectWrite 에는 「Arial」
+///   「NanumGothic」 의 한 굵기로 들어 있어 그 이름으로는 찾지 못한다. 보통 굵기로 달라고 하면 이름에 든 굵기 그대로다. 굵게를 더
+///   켜면 둘 가운데 굵은 것이다: ExtraBold(800)는 가늘어지지 않고, Light(300)는 굵어진다.
+/// </remarks>
+function ChooseFace(const AFamily: string; AWeight: Integer; AItalic: Boolean): TFaceChoice;
+
 /// <summary>그림을 절반 미만으로 줄여 그리는가, 그렇다면 먼저 얼마로 줄일 것인가.</summary>
 /// <param name="ADrawnWidth">놓이는 너비(타깃의 단위 — 변환과 DPI 는 여기서 곱한다).</param>
 /// <param name="AByHalves">
@@ -3196,6 +3220,100 @@ begin
   Result := FTarget.CreateBitmap(D2D1SizeU(AWidth, AHeight), @Dots[0], AWidth * 4, AProps, ABitmap);
 end;
 
+type
+  { 이름 하나를 풀어 둔 것 — 굵게·기울임과 상관없다 }
+  TNamedFace = record
+    Family: string;
+    { 이름에 든 굵기. 0: 이름이 패밀리다 }
+    Weight: Integer;
+    Stretch: DWRITE_FONT_STRETCH;
+    Slanted: Boolean;
+    Installed: Boolean;
+  end;
+
+var
+  GNamedFaces: TDictionary<string, TNamedFace>;
+  GNamedFacesLock: TRTLCriticalSection;
+
+function FindNamedFace(const AFamily: string): TNamedFace;
+begin
+  Result.Family := AFamily;
+  Result.Weight := 0;
+  Result.Stretch := DWRITE_FONT_STRETCH_NORMAL;
+  Result.Slanted := False;
+  Result.Installed := False;
+
+  var LFactory := TD2DCanvas.DWriteFactory;
+  var LFonts: IDWriteFontCollection;
+  if (AFamily = '') or (LFactory = nil) or not Succeeded(LFactory.GetSystemFontCollection(LFonts, False)) then
+    Exit;
+
+  var LIndex: UINT32;
+  var LExists: BOOL := False;
+  if Succeeded(LFonts.FindFamilyName(PWideChar(AFamily), LIndex, LExists)) and LExists then
+  begin
+    Result.Installed := True;
+    Exit;
+  end;
+
+  { GDI 의 이름. 설치되지 않은 이름이면 DWRITE_E_NOFONT 다 — GDI 처럼 다른 글꼴을 골라 주지 않는다. }
+  var LInterop: IDWriteGdiInterop;
+  var LDescription: LOGFONTW;
+  FillChar(LDescription, SizeOf(LDescription), 0);
+  if (Length(AFamily) >= Length(LDescription.lfFaceName)) or not Succeeded(LFactory.GetGdiInterop(LInterop)) then
+    Exit;
+
+  LDescription.lfWeight := FW_NORMAL;
+  LDescription.lfCharSet := DEFAULT_CHARSET;
+  Move(AFamily[1], LDescription.lfFaceName, Length(AFamily) * SizeOf(Char));
+  var LFont: IDWriteFont;
+  var LFamily: IDWriteFontFamily;
+  var LNames: IDWriteLocalizedStrings;
+  var LLength: UINT32;
+  if not Succeeded(LInterop.CreateFontFromLOGFONT(LDescription, LFont)) or
+    not Succeeded(LFont.GetFontFamily(LFamily)) or not Succeeded(LFamily.GetFamilyNames(LNames)) or
+    not Succeeded(LNames.GetStringLength(0, LLength)) or (LLength = 0) then
+    Exit;
+
+  var LName: string;
+  SetLength(LName, LLength + 1);
+  if not Succeeded(LNames.GetString(0, PWideChar(LName), LLength + 1)) then
+    Exit;
+
+  SetLength(LName, LLength);
+  Result.Family := LName;
+  Result.Weight := Ord(LFont.GetWeight);
+  Result.Stretch := LFont.GetStretch;
+  Result.Slanted := LFont.GetStyle <> DWRITE_FONT_STYLE_NORMAL;
+  Result.Installed := True;
+end;
+
+function ChooseFace(const AFamily: string; AWeight: Integer; AItalic: Boolean): TFaceChoice;
+begin
+  { 이름마다 한 번만 찾는다. DirectWrite 의 글꼴 목록도 실행 중에는 바뀌지 않는다(위의 False). }
+  var LNamed: TNamedFace;
+  EnterCriticalSection(GNamedFacesLock);
+  try
+    if GNamedFaces = nil then
+      GNamedFaces := TDictionary<string, TNamedFace>.Create;
+    if not GNamedFaces.TryGetValue(AFamily, LNamed) then
+    begin
+      LNamed := FindNamedFace(AFamily);
+      GNamedFaces.Add(AFamily, LNamed);
+    end;
+  finally
+    LeaveCriticalSection(GNamedFacesLock);
+  end;
+
+  Result.Family := LNamed.Family;
+  { 보통 굵기를 바라면 이름의 굵기 그대로, 굵게를 바라면 둘 가운데 굵은 것 }
+  Result.Weight := DWRITE_FONT_WEIGHT(if (LNamed.Weight > 0) and (AWeight <= FW_NORMAL) then LNamed.Weight
+    else Max(AWeight, LNamed.Weight));
+  Result.Stretch := LNamed.Stretch;
+  Result.Style := if AItalic or LNamed.Slanted then DWRITE_FONT_STYLE_ITALIC else DWRITE_FONT_STYLE_NORMAL;
+  Result.Installed := LNamed.Installed;
+end;
+
 { 한 변이 ASide 화소인 그림이 표면에서 ADrawn 화소를 차지할 때 먼저 줄일 크기. 절반 이상이면 ASide 그대로(선형 보간으로
   충분하다). AByHalves: 반씩 줄인 단계 가운데 그릴 크기보다 작지 않은 가장 작은 것. }
 function ReducedSide(ASide: Integer; ADrawn: Single; AByHalves: Boolean): Integer;
@@ -3469,7 +3587,7 @@ begin
   if (FFontKey = '') or (FFontKeyPPI <> LPPI) then
   begin
     FFontKey := FFontFamily + ':' + IntToStr(Round(FFontSize * 10)) + ':' +
-      IntToStr(Ord(FFontBold)) + ':' + IntToStr(Ord(FFontItalic)) + ':' + IntToStr(LPPI);
+      IntToStr(if FFontBold then BoldWeight else 0) + ':' + IntToStr(Ord(FFontItalic)) + ':' + IntToStr(LPPI);
     FFontKeyHash := THashBobJenkins.GetHashValue(FFontKey);
     FFontKeyPPI := LPPI;
   end;
@@ -3490,10 +3608,20 @@ begin
   Result.Text := AText;
 end;
 
+function TD2DCanvas.ChosenFace: TFaceChoice;
+begin
+  Result := ChooseFace(FFontFamily, if FFontBold then BoldWeight else FW_NORMAL, FFontItalic);
+end;
+
+procedure TD2DCanvas.SetBoldWeight(AWeight: Integer);
+begin
+  inherited;
+  FFontKey := '';
+end;
+
 function TD2DCanvas.GetTextFormat: IDWriteTextFormat;
 var
   LKey: string;
-  LWeight: DWRITE_FONT_WEIGHT;
   LSlot: Integer;
 begin
   if GDWriteFactory = nil then
@@ -3512,21 +3640,10 @@ begin
     end;
   end;
 
-  if FFontBold then
-    // Windows 11 타입 램프에서는 강조 글자를 Bold(700)가 아닌 Semibold(600)로 표현
-    LWeight := DWRITE_FONT_WEIGHT_SEMI_BOLD
-  else
-    LWeight := DWRITE_FONT_WEIGHT_NORMAL;
-
-  var LStyle := DWRITE_FONT_STYLE_NORMAL;
-  if FFontItalic then
-  begin
-    LStyle := DWRITE_FONT_STYLE_ITALIC;
-  end;
-
   Result := nil;
-  GDWriteFactory.CreateTextFormat(PWideChar(FFontFamily), nil,
-    LWeight, LStyle, DWRITE_FONT_STRETCH_NORMAL,
+  var LFace := ChosenFace;
+  GDWriteFactory.CreateTextFormat(PWideChar(LFace.Family), nil,
+    LFace.Weight, LFace.Style, LFace.Stretch,
     FontPx, 'ko-KR', Result);
 
   { 주의: <b>실패를 캐시하지 않는다.</b> 만들지 못하면 nil 인데, 그것을 슬롯에 넣으면 같은
@@ -7459,11 +7576,14 @@ begin
 
   var LIndex: UINT32;
   var LExists: BOOL;
-  if not Succeeded(LColl.FindFamilyName(PWideChar(FFontFamily), LIndex, LExists)) or not LExists then
+  var LChosen := ChosenFace;
+  if not Succeeded(LColl.FindFamilyName(PWideChar(LChosen.Family), LIndex, LExists)) or not LExists then
   begin
-    { 폰트를 못 찾으면 인덱스 0(시스템 첫 패밀리)으로 폴백한다 — 0 을 반환하는 것보다 낫다. }
+    { 폰트를 못 찾으면 DirectWrite 는 Segoe UI 의 줄로 그린다 — 재는 값도 그것이어야 한다. 그것도 없으면 인덱스
+      0(시스템 첫 패밀리): 0 을 반환하는 것보다 낫다. }
     TLog.Instance.Warn(SRes(@SDirect2DFontFamilyNotFoundFallbackFormat, [FFontFamily]), 'D2D');
-    LIndex := 0;
+    if not Succeeded(LColl.FindFamilyName('Segoe UI', LIndex, LExists)) or not LExists then
+      LIndex := 0;
   end;
 
   var LFamily: IDWriteFontFamily;
@@ -7473,21 +7593,8 @@ begin
     Exit;
   end;
 
-  var LWeight := DWRITE_FONT_WEIGHT_NORMAL;
-  if FFontBold then
-  begin
-    // Windows 11 타입 램프에서는 강조 글자를 Bold(700)가 아닌 Semibold(600)로 표현
-    LWeight := DWRITE_FONT_WEIGHT_SEMI_BOLD;
-  end;
-
-  var LStyle := DWRITE_FONT_STYLE_NORMAL;
-  if FFontItalic then
-  begin
-    LStyle := DWRITE_FONT_STYLE_ITALIC;
-  end;
-
   var LFont: IDWriteFont;
-  if not Succeeded(LFamily.GetFirstMatchingFont(LWeight, DWRITE_FONT_STRETCH_NORMAL, LStyle, LFont)) then
+  if not Succeeded(LFamily.GetFirstMatchingFont(LChosen.Weight, LChosen.Stretch, LChosen.Style, LFont)) then
   begin
     TLog.Instance.Warn(SRes(@SDirect2DNoMatchingFontFormat, [FFontFamily, BoolToStr(FFontBold, True), BoolToStr(FFontItalic, True)]), 'D2D');
     Exit;
@@ -7534,6 +7641,32 @@ begin
   end;
 
   FMetricsCache.AddOrSetValue(LKey, Result);
+end;
+
+function TD2DCanvas.LeadingAbove(const AText: string): Single;
+begin
+  Result := 0;
+  var LLayout := GetLayout(AText, NOWRAP_WIDTH);
+  if LLayout = nil then
+    Exit;
+
+  { 줄이 여럿이면 자리가 모자란다고 답하며 몇 줄인지 알려 준다 }
+  var LLines: TArray<TDwriteLineMetrics>;
+  SetLength(LLines, 1);
+  var LCount: Cardinal := 0;
+  var LStatus := LLayout.GetLineMetrics(@LLines[0], 1, LCount);
+  if not Succeeded(LStatus) and (LCount > 1) then
+  begin
+    SetLength(LLines, LCount);
+    LStatus := LLayout.GetLineMetrics(@LLines[0], LCount, LCount);
+  end;
+  if not Succeeded(LStatus) or (LCount = 0) then
+    Exit;
+
+  { 0.01: 같은 값을 두 길로 셈한 차이 — 여백이 없는 글꼴은 변환 없이 그대로 그린다 }
+  var LDistance := LLines[0].baseline - GetFontMetrics.Ascent;
+  if Abs(LDistance) >= 0.01 then
+    Result := LDistance;
 end;
 
 function TD2DCanvas.GetLayout(const AText: string; AMaxWidth: Integer): IDWriteTextLayout;
@@ -10570,15 +10703,10 @@ begin
     Exit;
   end;
 
-  var LStyle := DWRITE_FONT_STYLE_NORMAL;
-  if AItalic then
-  begin
-    LStyle := DWRITE_FONT_STYLE_ITALIC;
-  end;
-
+  var LFace := ChooseFace(AFamily, AWeight, AItalic);
   var LFormat: IDWriteTextFormat := nil;
-  TD2DCanvas.GDWriteFactory.CreateTextFormat(PWideChar(AFamily), nil,
-    DWRITE_FONT_WEIGHT(AWeight), LStyle, DWRITE_FONT_STRETCH_NORMAL,
+  TD2DCanvas.GDWriteFactory.CreateTextFormat(PWideChar(LFace.Family), nil,
+    LFace.Weight, LFace.Style, LFace.Stretch,
     ASizePt * 96 / 72, PWideChar(ALocale), LFormat);
   if LFormat = nil then
   begin
@@ -10918,9 +11046,11 @@ begin
   end;
 
   var LRange := Range(AStart, ALength);
+  var LFace := ChooseFace(if AFamily <> '' then AFamily else FFamily, AWeight, AItalic);
   if AFamily <> '' then
   begin
-    FLayout.SetFontFamilyName(PWideChar(AFamily), LRange);
+    FLayout.SetFontFamilyName(PWideChar(LFace.Family), LRange);
+    FLayout.SetFontStretch(LFace.Stretch, LRange);
   end;
 
   if ASizePt > 0 then
@@ -10928,16 +11058,8 @@ begin
     FLayout.SetFontSize(ASizePt * 96 / 72, LRange);
   end;
 
-  FLayout.SetFontWeight(DWRITE_FONT_WEIGHT(AWeight), LRange);
-
-  if AItalic then
-  begin
-    FLayout.SetFontStyle(DWRITE_FONT_STYLE_ITALIC, LRange);
-  end
-  else
-  begin
-    FLayout.SetFontStyle(DWRITE_FONT_STYLE_NORMAL, LRange);
-  end;
+  FLayout.SetFontWeight(LFace.Weight, LRange);
+  FLayout.SetFontStyle(LFace.Style, LRange);
 end;
 
 procedure TD2DTextLayout.SetRunStrikeout(AStart, ALength: Integer; AValue: Boolean);
@@ -11439,6 +11561,7 @@ initialization
   RegisterLangStrings('Vcl.Direct2D', Direct2DResStrings);
   { Vcl.Direct2D }
 
+  InitializeCriticalSection(GNamedFacesLock);
   InitializeCriticalSection(GMeasureLock);
   GMeasureLockLive := True;
   InitAcceleratorCues;
@@ -11450,6 +11573,8 @@ finalization
   FreeAndNil(GMeasureCanvas);
   GMeasureLockLive := False;
   DeleteCriticalSection(GMeasureLock);
+  FreeAndNil(GNamedFaces);
+  DeleteCriticalSection(GNamedFacesLock);
 
   { 팩토리는 여기서 한 번만 놓는다. 이 유닛을 uses 하는 유닛은 모두 이보다 먼저 종료되므로
     (종료는 초기화의 역순이다) 이 시점에 남은 캔버스는 없다. }

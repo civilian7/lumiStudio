@@ -84,6 +84,20 @@ lumi's `TImage` shows a picture and nothing more. With `--adapters`, a project t
 A project that uses `TMetafile` gets the unit `DelphiMetafile.pas` as well, with `TMetafile` and `TMetafileCanvas` on
 Windows' enhanced metafiles.
 
+## Delphi's check boxes and radio buttons
+
+lumi's `TCheckBox` and `TRadioButton` call `OnClick` when the user presses them. Delphi's call it at every change of the
+value, in code too. With `--adapters`, a project that uses them gets the unit `DelphiCheckBox.pas` with `TDelphiCheckBox`
+and `TDelphiRadioButton`, and one that uses `TDBCheckBox` gets `DelphiDBCheckBox.pas` with `TDelphiDBCheckBox`. Your forms
+and code use those:
+
+- `Checked := True` or another `State` calls `OnClick`, or executes the action, once, when the value changes.
+- A radio button calls it when it goes on. The others in its group are off by then, and do not call theirs.
+- An action that changes its `Checked`, and a record that changes, call nothing. Nor does a change while `ClicksDisabled` is on.
+
+One thing differs: nothing is called while a form is loaded. Delphi calls `OnClick` there when a form that inherits has
+another `Checked` than its ancestor, before the form is complete. Call the handler in `OnCreate` if you need it.
+
 ## Pictures of buttons and image lists
 
 An icon of 16 x 16 points blurs when Windows scales the screen. `lumi migrate` makes the small pictures of a form into

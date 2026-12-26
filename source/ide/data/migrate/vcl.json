@@ -1039,6 +1039,32 @@
       "props": {"EditLabel.Width": "drop", "EditLabel.Height": "drop"}
     },
     {
+      "unit": "DelphiCheckBox",
+      "base": "TCheckBox",
+      "words": ["tcheckbox;", "tcheckbox)", "tcheckbox.create", "tcustomcheckbox"],
+      "classes": ["TDelphiCheckBox"],
+      "aliases": {"TCheckBox": "TDelphiCheckBox", "TCustomCheckBox": "TDelphiCheckBox"},
+      "types": [],
+      "props": {"Color": {"dropIf": ["clBtnFace"], "style": "background-color"}}
+    },
+    {
+      "unit": "DelphiCheckBox",
+      "base": "TRadioButton",
+      "words": ["tradiobutton;", "tradiobutton)", "tradiobutton.create"],
+      "classes": ["TDelphiRadioButton"],
+      "aliases": {"TRadioButton": "TDelphiRadioButton"},
+      "types": []
+    },
+    {
+      "unit": "DelphiDBCheckBox",
+      "base": "TDbCheckBox",
+      "words": ["tdbcheckbox"],
+      "classes": ["TDelphiDBCheckBox"],
+      "aliases": {"TDBCheckBox": "TDelphiDBCheckBox"},
+      "types": [],
+      "props": {"ValueChecked": {"dropIf": ["True"]}, "ValueUnchecked": {"dropIf": ["False"]}}
+    },
+    {
       "unit": "DelphiTree",
       "base": "TTreeView",
       "words": ["treeview", "ttreenode"],
