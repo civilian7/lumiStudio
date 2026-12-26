@@ -65,6 +65,7 @@ type
     procedure InlineDialog_LeavesTheCaptionBar;
     procedure InlineDialog_EnterIsItsOwn;
     procedure Button_DisabledTakesNoEnter;
+    procedure Footer_TheButtonNamedDefaultTakesEnter;
     procedure Shortcut_ReachesASubmenuLeftAllDisabled;
     procedure Shortcut_WhenAnotherHookCutsOursOff;
     procedure MenuPopup_LeavesTheKeysOfAHostedInput;
@@ -254,6 +255,30 @@ begin
     Pump;
     Chk.AreEqual(0, FClicks, 'the default button outside');
     Chk.AreEqual(mrOk, Answer, 'the default button of the dialog');
+  finally
+    Host.Free;
+  end;
+end;
+
+{ the footer's default is Cancel until the dialog names another }
+procedure TControlDefectsTests.Footer_TheButtonNamedDefaultTakesEnter;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(-4000, 100, 540, 200);
+    var Input := TEdit.Create(Host);
+    Input.Parent := Host;
+    var Footer := TDialogFooter.Create(Host, [dbOK, dbCancel]);
+    Footer.BtnOK.ModalResult := mrNone;
+    Footer.BtnOK.OnClick := Clicked;
+    Chk.IsTrue(Footer.BtnCancel.Default, 'the safe one at first');
+    Footer.BtnOK.Default := True;
+    Chk.IsFalse(Footer.BtnCancel.Default, 'one default only');
+    Host.Show;
+    Host.ActiveControl := Input;
+    Pump;
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_RETURN, 0);
+    Chk.AreEqual(1, FClicks, 'Enter is OK');
   finally
     Host.Free;
   end;

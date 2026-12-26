@@ -5091,6 +5091,18 @@ begin
   begin
     FDefault := AValue;
 
+    { one default button among the buttons side by side, the last one named: with two of them Enter went to the one
+      made first, so a dialog that named OK still answered Cancel }
+    if AValue and Assigned(Parent) and (ComponentState * [csLoading, csDesigning] = []) then
+    begin
+      for var I := 0 to Parent.ChildCount - 1 do
+      begin
+        var Beside := Parent.Children[I];
+        if (Beside <> Self) and (Beside is TCustomButton) then
+          TCustomButton(Beside).Default := False;
+      end;
+    end;
+
     { 주의: <b>여기서 Variant 를 건드리지 않는다.</b> <c>bvPrimary</c> 로 올리면
       「기본 단추」와 「주요 단추」가 같은 그림이 되고 되돌릴 수도 없다(한 번
       바꾼 Variant 는 Default 를 꺼도 남는다). 기본 단추는 색이 아니라 점선으로 표시한다(TakesEnter). }
