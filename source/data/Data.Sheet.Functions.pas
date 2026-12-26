@@ -205,6 +205,26 @@ end;
 
 procedure DoDescribe(var C: TSheetCall);
 begin
+  if C.Mode in [1, 2] then
+  begin
+    var Best: Double := 0;
+    var Found := Int64(0);
+    for var I := 0 to C.Count - 1 do
+      if not C.Calculator.BestOfRange(C.Args[I], C.Mode = 2, Best, Found) then
+      begin
+        var Items := C.Numbers(I, I);
+        if C.Error <> '' then
+          Exit;
+        for var Item in Items do
+        begin
+          if (Found = 0) or (if C.Mode = 2 then Item < Best else Item > Best) then
+            Best := Item;
+          Inc(Found);
+        end;
+      end;
+    C.Give(Best);
+    Exit;
+  end;
   if C.Mode <> 0 then
   begin
     Describe(C, C.Numbers, C.Mode);

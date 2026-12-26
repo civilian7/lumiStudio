@@ -101,6 +101,7 @@ type
     procedure ColumnsFilled;
     procedure UnknownIsNotEmpty;
     procedure RunningSums;
+    procedure RunningBests;
     procedure ConditionsThatAreErrors;
   end;
 
@@ -2090,6 +2091,60 @@ begin
   { a circle }
   Put('H50', '=SUM(H$1:H200)');
   Chk.IsTrue(FBook.HasCircle);
+end;
+
+procedure TSheetTests.RunningBests;
+const
+  Last = 300;
+
+  procedure Check(const AWhat: string);
+  begin
+    var Largest: Double := 0;
+    var Smallest: Double := 0;
+    var Count := 0;
+    for var I := 1 to Last do
+    begin
+      var Value := FSheet.Value[I - 1, 0];
+      if Value.Kind = svNumber then
+      begin
+        Largest := if Count = 0 then Value.Number else Max(Largest, Value.Number);
+        Smallest := if Count = 0 then Value.Number else Min(Smallest, Value.Number);
+        Inc(Count);
+      end;
+      if (FSheet.Value[I - 1, 1].Number <> Largest) or (FSheet.Value[I - 1, 2].Number <> Smallest) or
+        (FSheet.Value[I - 1, 3].Number <> Max(Largest, 5)) then
+        Fail(AWhat + ' ' + IntToStr(I));
+    end;
+  end;
+
+begin
+  for var IsUp in [False, True] do
+  begin
+    PutAll('A1=x');
+    FBook.BeginChange;
+    for var J := 1 to Last do
+    begin
+      var I := if IsUp then J else Last + 1 - J;
+      var Row := IntToStr(I);
+      { the first ones are texts, the first number is below zero }
+      Put('A' + Row, if (I < 40) or (I mod 11 = 0) then 't' else IntToStr((I * 7919) mod 1000 - 900));
+      Put('B' + Row, '=MAX(A$1:A' + Row + ')');
+      Put('C' + Row, '=MIN(A$1:A' + Row + ')');
+      Put('D' + Row, '=MAX(5,A$1:A' + Row + ')');
+    end;
+    FBook.EndChange;
+    Check('first');
+    Put('A100', '5000');
+    Check('typed');
+    Put('A100', '-5000');
+    Check('typed again');
+    Put('A200', '=1/0');
+    Chk.AreEqual('#DIV/0!', Shown('B200') );
+    Chk.AreEqual('#DIV/0!', Shown('D300'));
+    Chk.AreEqual('-5000', Shown('C199'));
+    Put('A200', '=SUM(A100,1)');
+    Check('without the error');
+  end;
 end;
 
 procedure TSheetTests.ConditionsThatAreErrors;

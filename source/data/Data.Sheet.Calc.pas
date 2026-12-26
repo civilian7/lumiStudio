@@ -152,6 +152,14 @@ type
     MarkCount: Integer;
   end;
 
+  { MAX(B$1:B5) goes on from MAX(B$1:B4) }
+  TRunningBest = record
+    { behind the last row that is in it }
+    Bottom: Integer;
+    Best: Double;
+    Count: Int64;
+  end;
+
   TFormulaCalculator = class
   strict private
     FHost: TFormulaHost;
@@ -163,6 +171,8 @@ type
     FColumns: TObjectDictionary<TPair<TSheetCells, Integer>, TColumnNumbers>;
     { by the cells, the first row and the first and last column }
     FSums: TObjectDictionary<TPair<TSheetCells, TPoint>, TRunningSum>;
+    { the largest, and the smallest }
+    FBests: array[Boolean] of TDictionary<TPair<TSheetCells, TPoint>, TRunningBest>;
     FMarkCount: Integer;
     FIsRemembering: Boolean;
     function Work(ANode: TFormulaNode; AByItem: Boolean): TOperand;
@@ -184,6 +194,8 @@ type
     procedure Remember(AIsOn: Boolean);
     { adds the numbers of a long range, row by row; False when it has to be read cell by cell, and nothing is added }
     function AddRange(const AOperand: TOperand; var ASum: Double; var ACount: Int64): Boolean;
+    { the same for the largest number, or the smallest; ACount = 0: there is none yet }
+    function BestOfRange(const AOperand: TOperand; AIsSmallest: Boolean; var ABest: Double; var ACount: Int64): Boolean;
     property Host: TFormulaHost read FHost;
     property Cells: TSheetCells read FCells;
     property Row: Integer read FRow;
@@ -552,11 +564,15 @@ begin
   FNames := TList<TFormulaTree>.Create;
   FColumns := TObjectDictionary<TPair<TSheetCells, Integer>, TColumnNumbers>.Create([doOwnsValues]);
   FSums := TObjectDictionary<TPair<TSheetCells, TPoint>, TRunningSum>.Create([doOwnsValues]);
+  for var IsSmallest := False to True do
+    FBests[IsSmallest] := TDictionary<TPair<TSheetCells, TPoint>, TRunningBest>.Create;
 end;
 
 destructor TFormulaCalculator.Destroy;
 begin
   FSums.Free;
+  FBests[False].Free;
+  FBests[True].Free;
   FColumns.Free;
   FNames.Free;
   inherited Destroy;
@@ -606,6 +622,8 @@ begin
   FIsRemembering := AIsOn;
   FColumns.Clear;
   FSums.Clear;
+  FBests[False].Clear;
+  FBests[True].Clear;
   FMarkCount := 0;
 end;
 
@@ -711,6 +729,51 @@ begin
   end;
   ASum := Now.Sum;
   ACount := ACount + Now.Count;
+  Result := True;
+end;
+
+function TFormulaCalculator.BestOfRange(const AOperand: TOperand; AIsSmallest: Boolean; var ABest: Double; var ACount: Int64): Boolean;
+const
+  Least = 32;
+begin
+  Result := False;
+  if not FIsRemembering or (AOperand.Kind <> okArea) or (AOperand.FilledRows < Least) or (AOperand.FilledCols <> 1) then
+    Exit;
+  var Top := AOperand.Area.Top;
+  var Left := AOperand.Area.Left;
+  var Bottom := Top + AOperand.FilledRows;
+  var Key := TPair<TSheetCells, TPoint>.Create(AOperand.Cells, Point(Left, Top));
+  var Known: TRunningBest;
+  var IsKnown := FBests[AIsSmallest].TryGetValue(Key, Known);
+  var IsLonger := not IsKnown or (Known.Bottom <= Bottom);
+  if not IsKnown or (Known.Bottom > Bottom) then
+  begin
+    Known := Default(TRunningBest);
+    Known.Bottom := Top;
+  end;
+  var Place := TPair<TSheetCells, Integer>.Create(AOperand.Cells, Left);
+  var Column: TColumnNumbers;
+  if not FColumns.TryGetValue(Place, Column) then
+  begin
+    Column := TColumnNumbers.Create;
+    FColumns.Add(Place, Column);
+  end;
+  if not Column.Reach(AOperand.Cells, Left, Known.Bottom, Bottom) then
+    Exit;
+  for var I := Known.Bottom to Bottom - 1 do
+    if Column.IsCounted[I] <> 0 then
+    begin
+      var Item := Column.Items[I];
+      if (Known.Count = 0) or (if AIsSmallest then Item < Known.Best else Item > Known.Best) then
+        Known.Best := Item;
+      Inc(Known.Count);
+    end;
+  Known.Bottom := Bottom;
+  if IsLonger then
+    FBests[AIsSmallest].AddOrSetValue(Key, Known);
+  if (Known.Count > 0) and ((ACount = 0) or (if AIsSmallest then Known.Best < ABest else Known.Best > ABest)) then
+    ABest := Known.Best;
+  ACount := ACount + Known.Count;
   Result := True;
 end;
 
