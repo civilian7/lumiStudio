@@ -1,0 +1,82 @@
+program WebMessageTest;
+
+{ What a page posts with chrome.webview.postMessage comes to OnWebMessage: a string as it is, anything else as its
+  JSON. Needs the WebView2 runtime of Windows; nothing is loaded from the network. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  Winapi.Windows,
+  Vcl.Forms,
+  Vcl.Controls,
+  Vcl.Edge;
+{$ENDREGION}
+
+type
+  TListener = class
+  public
+    Messages: TStringList;
+    Page: TWebView;
+    procedure Ready(Sender: TObject);
+    procedure Message(ASender: TObject; const AJson: string);
+  end;
+
+const
+  Html = '<!doctype html><script>const send = value => chrome.webview.postMessage(value);' +
+    'send("plain text"); send({name: "lumi", count: 3}); send([1, 2]); send(42); send(null); send(""); send("last");</script>';
+  Expected: array[0..6] of string = ('plain text', '{"name":"lumi","count":3}', '[1,2]', '42', 'null', '', 'last');
+
+procedure TListener.Ready(Sender: TObject);
+begin
+  Page.NavigateToString(Html);
+end;
+
+procedure TListener.Message(ASender: TObject; const AJson: string);
+begin
+  Messages.Add(AJson);
+end;
+
+begin
+  var Failed := False;
+  var Listener := TListener.Create;
+  Listener.Messages := TStringList.Create;
+  var Form := TForm.CreateNew(nil);
+  try
+    Form.SetBounds(0, 0, 400, 300);
+    Listener.Page := TWebView.Create(Form);
+    Listener.Page.UserDataFolder := ExtractFilePath(ParamStr(0)) + 'webview-data';
+    Listener.Page.OnReady := Listener.Ready;
+    Listener.Page.OnWebMessage := Listener.Message;
+    Listener.Page.Align := alClient;
+    Listener.Page.Parent := Form;
+    Form.Show;
+
+    var Started := GetTickCount64;
+    while (Listener.Messages.IndexOf('last') < 0) and (GetTickCount64 - Started < 30000) do
+    begin
+      Application.ProcessMessages;
+      Sleep(5);
+    end;
+
+    for var I := 0 to High(Expected) do
+    begin
+      var Got := if I < Listener.Messages.Count then Listener.Messages[I] else '(nothing)';
+      if Got = Expected[I] then
+        WriteLn('ok ', I, ': ', Got)
+      else
+      begin
+        WriteLn('FAIL ', I, ': expected ', Expected[I], ', got ', Got);
+        Failed := True;
+      end;
+    end;
+  finally
+    Form.Free;
+    Listener.Messages.Free;
+    Listener.Free;
+  end;
+  if Failed then
+    Halt(1);
+end.

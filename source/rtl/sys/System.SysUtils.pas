@@ -972,6 +972,9 @@ type
 
    THandle = System.THandle;
 
+   { Delphi's unit has the name, and code qualifies it (System.SysUtils.TBytes): System's type, not another one }
+   TBytes = System.TBytes;
+
    TProcedure = procedure;
 
    TFileName = type string;

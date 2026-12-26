@@ -28,6 +28,9 @@ type
     FWidth, FHeight: Integer;
     FSource: IWICBitmapSource;
     FBitmap: ID2D1Bitmap;
+    { what is drawn at less than half the picture's size: one of its halved steps, and that step's size }
+    FReduced: ID2D1Bitmap;
+    FReducedWidth, FReducedHeight: Integer;
     FBitmapTarget: Pointer;
     { with FBitmapTarget: a new target can have the address of the one before it }
     FBitmapGeneration: Cardinal;
@@ -41,6 +44,7 @@ type
     FOnChange: TNotifyEvent;
     procedure Decode;
     function MakeBitmap(const ATarget: ID2D1RenderTarget): Boolean;
+    function ReducedBitmap(const ATarget: ID2D1RenderTarget; APixelWidth, APixelHeight: Single): ID2D1Bitmap;
     function MakeSvgBitmap(const ATarget: ID2D1RenderTarget; ASide: Integer): Boolean;
     procedure Changed;
     function GetWidth: Integer;
@@ -58,8 +62,9 @@ type
     function Readable: Boolean;
     { its bitmap for a render target, kept until the picture or the target changes; nil when it cannot be made.
       AGeneration tells targets apart that had the same address (TD2DCanvas.DeviceGeneration). APixelWidth,
-      APixelHeight: how large it is drawn, in the target's pixels - an SVG is drawn into a bitmap that large. A
-      picture larger than MaxBitmapSide is reduced: draw the bitmap to a rectangle, its own size says nothing }
+      APixelHeight: how large it is drawn, in the target's pixels - an SVG is drawn into a bitmap that large, and of
+      another picture drawn at less than half its size a reduced one is given. A picture larger than MaxBitmapSide
+      is reduced: draw the bitmap to a rectangle, its own size says nothing }
     function BitmapFor(const ATarget: ID2D1RenderTarget; AGeneration: Cardinal; APixelWidth, APixelHeight: Single): ID2D1Bitmap;
     { the picture's size in pixels (0 when empty; raises when the bytes are not a picture) }
     property Width: Integer read GetWidth;
@@ -308,6 +313,32 @@ begin
   Result := Succeeded(ATarget.CreateBitmapFromWicBitmap(Source, nil, FBitmap));
 end;
 
+{ nil: drawn at half its size or more, onto paper, or no smaller one can be made - the picture itself then.
+  A linear sample reads four points: the ones between them, a thin line, would be lost }
+function TPicture.ReducedBitmap(const ATarget: ID2D1RenderTarget; APixelWidth, APixelHeight: Single): ID2D1Bitmap;
+begin
+  Result := nil;
+  var ScaleX, ScaleY: Single;
+  PixelsPerUnit(ATarget, ScaleX, ScaleY);
+  var NewWidth, NewHeight: Integer;
+  if (ScaleX <= 0) or (ScaleY <= 0) or not ReducedSize(ATarget, FWidth, FHeight, APixelWidth / ScaleX,
+    APixelHeight / ScaleY, True, NewWidth, NewHeight) or
+    (Max(NewWidth, NewHeight) > Min(Int64(ATarget.GetMaximumBitmapSize), Int64(MaxBitmapSide))) then
+    Exit;
+  if (FReduced = nil) or (FReducedWidth <> NewWidth) or (FReducedHeight <> NewHeight) then
+  begin
+    FReduced := nil;
+    var Scaler: IWICBitmapScaler;
+    if Failed(WICFactory.CreateBitmapScaler(Scaler)) or
+      Failed(Scaler.Initialize(FSource, NewWidth, NewHeight, WICBitmapInterpolationModeFant)) or
+      Failed(ATarget.CreateBitmapFromWicBitmap(Scaler, nil, FReduced)) then
+      Exit;
+    FReducedWidth := NewWidth;
+    FReducedHeight := NewHeight;
+  end;
+  Result := FReduced;
+end;
+
 { ASide: the longer side. The picture keeps its shape - a form that stretches it stretches the bitmap }
 function TPicture.MakeSvgBitmap(const ATarget: ID2D1RenderTarget; ASide: Integer): Boolean;
 begin
@@ -342,6 +373,7 @@ begin
   if (FBitmapTarget <> Pointer(ATarget)) or (FBitmapGeneration <> AGeneration) then
   begin
     FBitmap := nil;
+    FReduced := nil;
     FBitmapFailed := False;
     FBitmapTarget := Pointer(ATarget);
     FBitmapGeneration := AGeneration;
@@ -351,6 +383,9 @@ begin
 
   if FSvg = '' then
   begin
+    var Reduced := ReducedBitmap(ATarget, APixelWidth, APixelHeight);
+    if Reduced <> nil then
+      Exit(Reduced);
     if FBitmap = nil then
       FBitmapFailed := not MakeBitmap(ATarget);
   end
@@ -379,6 +414,7 @@ begin
   FSvg := '';
   FUnreadable := False;
   FBitmap := nil;
+  FReduced := nil;
   FBitmapTarget := nil;
   FBitmapFailed := False;
   FWidth := 0;

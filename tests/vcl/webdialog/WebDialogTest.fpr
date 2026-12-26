@@ -1,0 +1,114 @@
+program WebDialogTest;
+
+{ A modal dialog with a web view closes and the window under it is active again: the hidden window that keeps web
+  views between their hosts took the activation, and with it the keyboard. The first dialog is the one that failed:
+  the hidden window is made while it is open, so it was not among the windows the dialog had disabled. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  Winapi.Windows,
+  Winapi.Messages,
+  Vcl.Forms,
+  Vcl.Controls,
+  Vcl.Edge;
+{$ENDREGION}
+
+type
+  TDialogRun = class
+  public
+    Dialog: TForm;
+    Loaded: Boolean;
+    Page: TWebView;
+    procedure Ready(Sender: TObject);
+    procedure Message(ASender: TObject; const AJson: string);
+    procedure Shown(Sender: TObject);
+  end;
+
+procedure TDialogRun.Ready(Sender: TObject);
+begin
+  Page.NavigateToString('<!doctype html><script>chrome.webview.postMessage("loaded")</script>');
+end;
+
+procedure TDialogRun.Message(ASender: TObject; const AJson: string);
+begin
+  Loaded := True;
+end;
+
+procedure Pump(AMilliseconds: Integer);
+begin
+  var Started := GetTickCount64;
+  while GetTickCount64 - Started < AMilliseconds do
+  begin
+    Application.ProcessMessages;
+    Sleep(5);
+  end;
+end;
+
+procedure TDialogRun.Shown(Sender: TObject);
+begin
+  { the page is there and has the focus, then the dialog is closed by the program }
+  var Started := GetTickCount64;
+  while not Loaded and (GetTickCount64 - Started < 30000) do
+    Pump(20);
+  Page.SetFocus;
+  Pump(200);
+  Dialog.ModalResult := mrCancel;
+end;
+
+function ClassOf(AWindow: HWND): string;
+begin
+  var Name: array[0..255] of WideChar;
+  if (AWindow = 0) or (GetClassNameW(AWindow, @Name[0], Length(Name)) = 0) then
+    Exit('(none)');
+  Result := string(PWideChar(@Name[0]));
+end;
+
+begin
+  var Failed := False;
+  var Main := TForm.CreateNew(nil);
+  try
+    Main.SetBounds(50, 50, 500, 400);
+    Main.Show;
+    SetForegroundWindow(Main.Handle);
+    Pump(200);
+
+    for var I := 1 to 2 do
+    begin
+      var Run := TDialogRun.Create;
+      Run.Dialog := TForm.CreateNew(nil);
+      try
+        Run.Dialog.SetBounds(100, 100, 400, 300);
+        Run.Page := TWebView.Create(Run.Dialog);
+        Run.Page.UserDataFolder := ExtractFilePath(ParamStr(0)) + 'webview-data';
+        Run.Page.OnReady := Run.Ready;
+        Run.Page.OnWebMessage := Run.Message;
+        Run.Page.Align := alClient;
+        Run.Page.Parent := Run.Dialog;
+        Run.Dialog.OnShow := Run.Shown;
+        Run.Dialog.ShowModal;
+      finally
+        Run.Dialog.Free;
+      end;
+      Pump(800);
+
+      var Info: TGUIThreadInfo;
+      FillChar(Info, SizeOf(Info), 0);
+      Info.cbSize := SizeOf(Info);
+      GetGUIThreadInfo(GetCurrentThreadId, Info);
+      var IsMain := Info.hwndActive = Main.Handle;
+      WriteLn(if Run.Loaded and IsMain then 'ok ' else 'FAIL ', 'dialog ', I, ': loaded ', Run.Loaded, ', active ',
+        ClassOf(Info.hwndActive), ', focus ', ClassOf(Info.hwndFocus));
+      if not (Run.Loaded and IsMain) then
+        Failed := True;
+      Run.Free;
+    end;
+  finally
+    Main.Free;
+  end;
+  if Failed then
+    Halt(1);
+end.

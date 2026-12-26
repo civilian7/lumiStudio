@@ -163,6 +163,8 @@ type
     procedure SetItems(const AValue: TImageCollection);
     function  IsItemsStored: Boolean;
     procedure SetSquareSize(AValue: Integer);
+    /// <summary>GDI 캔버스에 그린다. 그릴 그림이 없거나 그리지 못했으면 False.</summary>
+    function  Painted(ACanvas: Vcl.Graphics.TCanvas; AX, AY, AIndex: Integer; AEnabled: Boolean): Boolean;
   protected
     /// <summary>Items 변경 시 OnChange 및 등록된 모든 리스너를 호출합니다.</summary>
     procedure DoChange; virtual;
@@ -199,6 +201,9 @@ type
     ///   인덱스가 범위 밖이면 아무것도 그리지 않는다.
     /// </remarks>
     procedure Draw(Canvas: Vcl.Graphics.TCanvas; X, Y, Index: Integer; Enabled: Boolean = True); overload;
+    /// <summary>델파이 모양 — 비트맵을 리스트의 크기로 맞추고 그림을 그린다. 그림이 없으면 False 이고 비트맵은 그대로다.</summary>
+    /// <remarks>비트맵에 있던 것 위에 얹는다(델파이와 같다): 아이콘의 투명한 자리에는 원래 화소가 남는다.</remarks>
+    function GetBitmap(Index: Integer; Image: Vcl.Graphics.TBitmap): Boolean;
     /// <summary>델파이의 Width — <see cref="Size"/> 와 같은 값이다(아이콘은 정사각형).</summary>
     /// <remarks>주의: Width 와 Height 는 <b>한 값</b>이라, 한쪽을 바꾸면 다른 쪽도 바뀐다.</remarks>
     property Width: Integer read FSize write SetSquareSize;
@@ -573,12 +578,29 @@ begin
 end;
 
 procedure TImageList.Draw(Canvas: Vcl.Graphics.TCanvas; X, Y, Index: Integer; Enabled: Boolean);
+begin
+  Painted(Canvas, X, Y, Index, Enabled);
+end;
+
+function TImageList.GetBitmap(Index: Integer; Image: Vcl.Graphics.TBitmap): Boolean;
+begin
+  if (Image = nil) or (GetIcon(Index) = nil) then
+  begin
+    Exit(False);
+  end;
+
+  Image.SetSize(FSize, FSize);
+  Result := Painted(Image.Canvas, 0, 0, Index, True);
+end;
+
+function TImageList.Painted(ACanvas: Vcl.Graphics.TCanvas; AX, AY, AIndex: Integer; AEnabled: Boolean): Boolean;
 const
   DisabledAlpha = Round(255 * SVG_DISABLED_ALPHA);  { 40 % — D2D 로 그릴 때(DrawState)와 같은 값 }
 begin
-  var LIcon := GetIcon(Index);
+  Result := False;
+  var LIcon := GetIcon(AIndex);
   var LPixels: TArray<Cardinal>;
-  if (LIcon = nil) or (Canvas = nil) or not LIcon.RenderBuffer(FSize, FColor, LPixels) or
+  if (LIcon = nil) or (ACanvas = nil) or not LIcon.RenderBuffer(FSize, FColor, LPixels) or
     (Length(LPixels) < FSize * FSize) then
   begin
     Exit;
@@ -608,9 +630,9 @@ begin
     var LBlend: TBlendFunction;
     LBlend.BlendOp := AC_SRC_OVER;
     LBlend.BlendFlags := 0;
-    LBlend.SourceConstantAlpha := if Enabled then 255 else DisabledAlpha;
+    LBlend.SourceConstantAlpha := if AEnabled then 255 else DisabledAlpha;
     LBlend.AlphaFormat := AC_SRC_ALPHA;
-    GdiAlphaBlend(Canvas.Handle, X, Y, FSize, FSize, LMemory, 0, 0, FSize, FSize, LBlend);
+    Result := GdiAlphaBlend(ACanvas.Handle, AX, AY, FSize, FSize, LMemory, 0, 0, FSize, FSize, LBlend);
 
     SelectObject(LMemory, LPrevious);
   finally
@@ -618,7 +640,7 @@ begin
     DeleteObject(LSection);
   end;
 
-  TCanvasAccess(Canvas).Changed;
+  TCanvasAccess(ACanvas).Changed;
 end;
 
 procedure TImageList.Draw(AD2D: TD2DCanvas; AIndex, AX, AY: Integer);
