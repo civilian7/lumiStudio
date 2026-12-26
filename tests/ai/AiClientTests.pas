@@ -27,6 +27,7 @@ type
     procedure Ask_HandsTheTextOutOnTheAskingThread;
     procedure Request_KeepsPartsInOrderAndCanBeAskedAgain;
     procedure Request_RefusesWhatIsNotAPictureOrPdfOrSchema;
+    procedure Picture_KindsTheApisTake;
     procedure Json_TellsNullFromZero;
     procedure Json_BrokenAnswerIsInvalid;
     procedure Retry_BusyThenDoneAddsUsage;
@@ -179,6 +180,19 @@ begin
   CheckEquals('image/png', First.Parts[0].MediaType);
   CheckEquals('t', First.Parts[1].Text);
   CheckEquals(3, Length(FProvider.Question(1).Parts));
+end;
+
+{ other pictures are known too, but the APIs do not take them }
+procedure TAiClientTests.Picture_KindsTheApisTake;
+begin
+  CheckEquals('image/jpeg', PictureMediaType([$FF, $D8, $FF, $E0]));
+  CheckEquals('image/png', PictureMediaType([$89, $50, $4E, $47, 13, 10, 26, 10]));
+  CheckEquals('image/gif', PictureMediaType(TEncoding.ASCII.GetBytes('GIF89a')));
+  CheckEquals('image/webp', PictureMediaType(TEncoding.ASCII.GetBytes('RIFF....WEBPVP8 ')));
+  CheckEquals('', PictureMediaType([$49, $49, 42, 0, 8, 0, 0, 0, 0, 0, 0, 0]), 'TIFF');
+  CheckEquals('', PictureMediaType([0, 0, 0, 16, $66, $74, $79, $70, $68, $65, $69, $63, 0, 0, 0, 0]), 'HEIC');
+  CheckEquals('', PictureMediaType(TEncoding.ASCII.GetBytes('GIF8 and more text')), 'a text');
+  CheckEquals('', PictureMediaType(nil), 'nothing');
 end;
 
 procedure TAiClientTests.Request_RefusesWhatIsNotAPictureOrPdfOrSchema;

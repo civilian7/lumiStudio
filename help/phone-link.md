@@ -33,7 +33,7 @@ end;
 |---|---|---|
 | `Accepts` | 받을 것. `plaPhotos`, `plaText` | 둘 다 |
 | `SaveFolder` | 사진을 저장할 폴더. 비우면 저장하지 않고 이벤트에만 넘깁니다. | 비어 있음 |
-| `PhotoFormats` | 받을 사진 형식. JPEG, PNG, WebP, HEIC | 넷 다 |
+| `PhotoFormats` | 받을 사진 형식. JPEG, PNG, WebP, HEIC, AVIF. 받지 않는 형식이면 휴대폰에 그렇게 알립니다. | 모두 |
 | `MaxPhotoSize` | 사진 한 장의 크기 상한(바이트) | 20 MB |
 | `MaxPhotos` | 한 번 열어서 받을 사진 수 | 100 |
 | `MaxTextSize` | 글 한 건의 크기 상한(UTF-8 바이트) | 256 KB |

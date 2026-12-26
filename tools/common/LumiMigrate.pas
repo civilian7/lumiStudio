@@ -35,7 +35,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.Generics.Collections, System.Json, LumiDfm, LumiAdapters, LumiTrace, Migrate.Objects;
+  System.SysUtils, System.Classes, System.Generics.Collections, System.ImageFiles, System.Json, LumiDfm, LumiAdapters, LumiTrace, Migrate.Objects;
 {$ENDREGION}
 
 type
@@ -563,21 +563,11 @@ begin
     Result := Result + (if I > 0 then #10 else '') + AValue.Items[I].Text;
 end;
 
+{ without the dot; '' for what is no picture a .dfm has }
 function PictureExtension(const AData: TBytes; AAt: Integer): string;
-
-  function Starts(const ASignature: array of Byte): Boolean;
-  begin
-    if AAt + Length(ASignature) > Length(AData) then
-      Exit(False);
-    for var I := 0 to High(ASignature) do
-      if AData[AAt + I] <> ASignature[I] then
-        Exit(False);
-    Result := True;
-  end;
-
 begin
-  Result := if Starts([$89, $50, $4E, $47]) then 'png' else if Starts([$42, $4D]) then 'bmp' else if Starts([$FF, $D8, $FF]) then 'jpg'
-    else if Starts([$47, $49, $46, $38]) then 'gif' else if Starts([0, 0, 1, 0]) then 'ico' else '';
+  var Kind := ImageFileKindOf(AData, AAt);
+  Result := if Kind in [ikPng, ikBmp, ikJpeg, ikGif, ikIcon] then ImageFileExtension(Kind).Substring(1) else '';
 end;
 
 { the picture file in a .dfm's binary data: itself, a TBitmap's (its size before it), a TPicture's (its graphic's

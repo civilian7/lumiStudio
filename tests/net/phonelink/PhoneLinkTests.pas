@@ -60,6 +60,8 @@ type
     procedure Photo_TooLargeIsNotReceived;
     procedure Photo_WithoutTokenIsNotReceived;
     procedure Photo_NotAPhoto;
+    procedure Photo_KindsThatAreTaken;
+    procedure Photo_KindThatIsNotTaken;
     procedure Photo_NameWithAPath;
     procedure Photo_Refused;
     procedure Text_IsReceived;
@@ -423,6 +425,64 @@ begin
   FLink.PhotoFormats := [ppfPng];
   FLink.Start;
   Chk.Contains(Post('/' + FLink.Token + '/photo', Jpeg(1000)), 'HTTP/1.1 415', 'a JPEG when only PNG is taken');
+end;
+
+{ '#' and two hexadecimal digits are a byte, the rest its letters }
+function Bytes(const AText: string): TBytes;
+begin
+  Result := nil;
+  var I := 1;
+  while I <= Length(AText) do
+    if AText[I] = '#' then
+    begin
+      Result := Result + [Byte(StrToInt('$' + Copy(AText, I + 1, 2)))];
+      Inc(I, 3);
+    end
+    else
+    begin
+      Result := Result + [Byte(Ord(AText[I]))];
+      Inc(I);
+    end;
+end;
+
+{ HEIF and AVIF are one kind of file to the decoder of Windows: both are taken, whichever brand comes first }
+procedure TPhoneLinkTests.Photo_KindsThatAreTaken;
+const
+  Kinds: array[0..7] of array[0..1] of string = (
+    ('.jpg', '#FF#D8#FF#E0#00#10JFIF#00'),
+    ('.png', '#89PNG#0D#0A#1A#0A#00#00#00#0DIHDR'),
+    ('.webp', 'RIFF#24#00#00#00WEBPVP8 '),
+    ('.heic', '#00#00#00#18ftypheic#00#00#00#00mif1heic'),
+    ('.heic', '#00#00#00#18ftypmif1#00#00#00#00mif1heic'),
+    ('.heic', '#00#00#00#14ftypmsf1#00#00#00#00hevc'),
+    ('.avif', '#00#00#00#18ftypmif1#00#00#00#00mif1avif'),
+    ('.avif', '#00#00#00#18ftypavif#00#00#00#00mif1miaf'));
+begin
+  FLink.Start;
+  for var I := 0 to High(Kinds) do
+  begin
+    Chk.Contains(Post('/' + FLink.Token + '/photo', Bytes(Kinds[I, 1])), 'HTTP/1.1 200', Kinds[I, 1]);
+    Chk.AreEqual(I + 1, Length(FPhotos), 'the event');
+    Chk.AreEqual(Kinds[I, 0], FPhotos[I].Extension, Kinds[I, 1]);
+  end;
+end;
+
+{ a picture is not said to be none: the phone is told that it is the format }
+procedure TPhoneLinkTests.Photo_KindThatIsNotTaken;
+begin
+  FLink.Start;
+  var Answer := Post('/' + FLink.Token + '/photo', Bytes('GIF89a#01#00#01#00'));
+  Chk.Contains(Answer, 'HTTP/1.1 415', 'a kind that phones do not make');
+  Chk.Contains(Answer, 'photo-format', 'why');
+  Chk.Contains(Get('/' + FLink.Token), '''photo-format'':', 'the page has words for it');
+
+  FLink.Stop;
+  FLink.PhotoFormats := [ppfJpeg, ppfPng];
+  FLink.Start;
+  Answer := Post('/' + FLink.Token + '/photo', Bytes('#00#00#00#18ftypheic#00#00#00#00mif1heic'));
+  Chk.Contains(Answer, 'HTTP/1.1 415', 'a kind that is switched off');
+  Chk.Contains(Answer, 'photo-format', 'why');
+  Chk.AreEqual(0, Length(FPhotos), 'no event');
 end;
 
 procedure TPhoneLinkTests.Photo_NameWithAPath;

@@ -382,6 +382,25 @@ begin
 end;
 ```
 
+## Kinds of picture files
+
+`System.ImageFiles` tells what a picture is by its first bytes, not by its name.
+It decodes nothing and needs no graphics library, so a server can use it too.
+
+```pascal
+var Kind := ImageFileKindOf(Bytes);              // ikJpeg, ikPng, ... or ikUnknown
+if Kind in [ikJpeg, ikPng, ikWebP] then
+  Save(Name + ImageFileExtension(Kind), ImageFileMediaType(Kind));   // '.jpg', 'image/jpeg'
+```
+
+- `ImageFileKindOf` takes bytes (and an offset in them), a stream, whose position
+  stays where it was, or a file name.
+- It knows JPEG, PNG, GIF, BMP, WebP, TIFF, HEIF (HEIC), AVIF, icons, PSD and
+  JPEG XL. Most camera raw files are told as TIFF, whose head they have.
+- A known kind does not mean that the picture is whole, or that this PC can draw
+  it: Windows reads WebP, HEIC and AVIF with extensions from the Store.
+  `TWic.CanDecode` (`Vcl.Wic`) decodes the picture and answers that.
+
 ## SQL trace
 
 `TSqlTrace.Enabled := True` (`Data.Sql.Trace`), or the environment variable

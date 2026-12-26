@@ -41,13 +41,15 @@ type
   TPhoneLinkAccept = (plaPhotos, plaText);
   TPhoneLinkAccepts = set of TPhoneLinkAccept;
 
-  TPhonePhotoFormat = (ppfJpeg, ppfPng, ppfWebp, ppfHeic);
+  { ppfHeic, ppfAvif: one kind of file (HEIF) with two codecs. Windows reads both with one decoder, given the codec from
+    the Store }
+  TPhonePhotoFormat = (ppfJpeg, ppfPng, ppfWebp, ppfHeic, ppfAvif);
   TPhonePhotoFormats = set of TPhonePhotoFormat;
 
   TPhonePhoto = record
     Content: TBytes;
     Format: TPhonePhotoFormat;
-    { with the dot: .jpg, .png, .webp, .heic - by what the bytes are }
+    { with the dot: .jpg, .png, .webp, .heic, .avif - by what the bytes are }
     Extension: string;
     { where it was saved (SaveFolder), '' when it was not }
     FileName: string;
@@ -238,7 +240,7 @@ type
     property Title: string read FTitle write SetTitle;
     property Accepts: TPhoneLinkAccepts read FAccepts write SetAccepts default [plaPhotos, plaText];
     property PhotoFormats: TPhonePhotoFormats read FPhotoFormats write SetPhotoFormats
-      default [ppfJpeg, ppfPng, ppfWebp, ppfHeic];
+      default [ppfJpeg, ppfPng, ppfWebp, ppfHeic, ppfAvif];
     { bytes of one photo }
     property MaxPhotoSize: Integer read FMaxPhotoSize write SetMaxPhotoSize default 20 * 1024 * 1024;
     { in one session }
@@ -266,7 +268,7 @@ type
 
 { the addresses of this PC in private networks, Wi-Fi first; those of virtual adapters only when there are no others }
 function PhoneLinkAddresses: TArray<string>;
-{ what kind of picture the bytes are; False none that is known }
+{ what kind of picture the bytes are; False none that a phone may send }
 function PhonePhotoFormatOf(const AContent: TBytes; out AFormat: TPhonePhotoFormat): Boolean;
 { a name a phone gave, without folders and without what a file name cannot have; to show only }
 function PhoneSentName(const AName: string): string;
@@ -277,6 +279,7 @@ implementation
 uses
   System.Lang,
   System.Crypt,
+  System.ImageFiles,
   Net.Socket.Base,
   Net.Acl,
   Net.IpUtils,
@@ -430,37 +433,24 @@ begin
 end;
 
 function PhonePhotoFormatOf(const AContent: TBytes; out AFormat: TPhonePhotoFormat): Boolean;
-
-  function Has(AAt: Integer; const ABytes: array of Byte): Boolean;
-  begin
-    Result := Length(AContent) >= AAt + Length(ABytes);
-    if Result then
-      for var I := 0 to High(ABytes) do
-        if AContent[AAt + I] <> ABytes[I] then
-          Exit(False);
-  end;
-
 begin
   Result := True;
-  if Has(0, [$FF, $D8, $FF]) then
-    AFormat := ppfJpeg
-  else if Has(0, [$89, $50, $4E, $47, $0D, $0A, $1A, $0A]) then
-    AFormat := ppfPng
-  else if Has(0, [$52, $49, $46, $46]) and Has(8, [$57, $45, $42, $50]) then
-    AFormat := ppfWebp
-  { ftyp, then heic, heix, hevc, hevx, mif1 or msf1 }
-  else if Has(4, [$66, $74, $79, $70, $68, $65, $69]) or Has(4, [$66, $74, $79, $70, $68, $65, $76])
-    or Has(4, [$66, $74, $79, $70, $6D, $69, $66, $31]) or Has(4, [$66, $74, $79, $70, $6D, $73, $66, $31]) then
-    AFormat := ppfHeic
+  case ImageFileKindOf(AContent) of
+    ikJpeg: AFormat := ppfJpeg;
+    ikPng: AFormat := ppfPng;
+    ikWebP: AFormat := ppfWebp;
+    ikHeif: AFormat := ppfHeic;
+    ikAvif: AFormat := ppfAvif;
   else
     Result := False;
+  end;
 end;
 
 function PhotoExtension(AFormat: TPhonePhotoFormat): string;
 const
-  Extensions: array[TPhonePhotoFormat] of string = ('.jpg', '.png', '.webp', '.heic');
+  Kinds: array[TPhonePhotoFormat] of TImageFileKind = (ikJpeg, ikPng, ikWebP, ikHeif, ikAvif);
 begin
-  Result := Extensions[AFormat];
+  Result := ImageFileExtension(Kinds[AFormat]);
 end;
 
 function PhoneSentName(const AName: string): string;
@@ -952,7 +942,9 @@ begin
 
   if not PhonePhotoFormatOf(AContent, Photo.Format) or not (Photo.Format in FPhotoFormats) then
   begin
-    SendAnswer(AResponse, TPhoneAnswer.Make(415, 'not-a-photo'));
+    { a picture is not said to be none }
+    var Reason := if ImageFileKindOf(AContent) = ikUnknown then 'not-a-photo' else 'photo-format';
+    SendAnswer(AResponse, TPhoneAnswer.Make(415, Reason));
     Exit;
   end;
 
@@ -1159,7 +1151,7 @@ begin
   FEventLock := TCriticalSection.Create;
   FStateLock := TCriticalSection.Create;
   FAccepts := [plaPhotos, plaText];
-  FPhotoFormats := [ppfJpeg, ppfPng, ppfWebp, ppfHeic];
+  FPhotoFormats := [ppfJpeg, ppfPng, ppfWebp, ppfHeic, ppfAvif];
   FMaxPhotoSize := 20 * 1024 * 1024;
   FMaxPhotos := 100;
   FMaxTextSize := 256 * 1024;

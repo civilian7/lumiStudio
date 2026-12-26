@@ -1,0 +1,15 @@
+program BlobViewerTest;
+
+{ What a grid's BLOB is taken for, and what the viewer shows of it. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  BlobViewerTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

@@ -1,0 +1,15 @@
+program ImageFilesTest;
+
+{ System.ImageFiles: the kind of a picture by its bytes. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  ImageFilesTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

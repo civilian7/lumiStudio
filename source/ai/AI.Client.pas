@@ -254,6 +254,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.ImageFiles,
   System.Log;
 {$ENDREGION}
 
@@ -396,22 +397,8 @@ type
 
 function PictureMediaType(const AData: TBytes): string;
 begin
-  Result := '';
-  if Length(AData) < 12 then
-    Exit;
-
-  if (AData[0] = $FF) and (AData[1] = $D8) and (AData[2] = $FF) then
-    Exit('image/jpeg');
-
-  if (AData[0] = $89) and (AData[1] = $50) and (AData[2] = $4E) and (AData[3] = $47) then
-    Exit('image/png');
-
-  if (AData[0] = $47) and (AData[1] = $49) and (AData[2] = $46) and (AData[3] = $38) then
-    Exit('image/gif');
-
-  if (AData[0] = $52) and (AData[1] = $49) and (AData[2] = $46) and (AData[3] = $46) and
-    (AData[8] = $57) and (AData[9] = $45) and (AData[10] = $42) and (AData[11] = $50) then
-    Exit('image/webp');
+  var Kind := ImageFileKindOf(AData);
+  Result := if Kind in [ikJpeg, ikPng, ikGif, ikWebP] then ImageFileMediaType(Kind) else '';
 end;
 
 { waits for a call on the thread that asked, handing out the text on the way }

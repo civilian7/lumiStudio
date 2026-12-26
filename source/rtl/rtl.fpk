@@ -73,6 +73,7 @@ contains
   System.Xml,
   System.Async,
   System.AtomicFile,
+  System.ImageFiles,
   System.CommonStrings,
   System.CompactStore,
   System.DictionaryExt,

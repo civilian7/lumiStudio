@@ -74,6 +74,11 @@ type
     /// <summary>바이트에서 읽는다. 실패하면 <c>nil</c>.</summary>
     class function LoadFromBytes(const ABytes: TBytes): TBitmap; static;
 
+    /// <summary>첫 그림의 점까지 풀 수 있는지. 크기만 읽히고 점은 풀리지 않는 것(깨진 파일, 코덱이 없는 HEIC·AVIF)은
+    ///   <c>False</c>.</summary>
+    /// <remarks>그림 전체를 한 번 디코딩한다. 잘린 PNG 는 WIC 가 있는 데까지 그려 주므로 <c>True</c> 다.</remarks>
+    class function CanDecode(const ABytes: TBytes): Boolean; static;
+
     /// <summary>
     ///   상자 안에 들어가게 <b>줄여서</b> 읽는다 — 썸네일용.
     /// </summary>
@@ -403,6 +408,39 @@ begin
   finally
     LStream.Free;
   end;
+end;
+
+class function TWic.CanDecode(const ABytes: TBytes): Boolean;
+begin
+  if (Length(ABytes) = 0) or (Factory = nil) then
+  begin
+    Exit(False);
+  end;
+
+  var LStream := TStreamAdapter.Create(TBytesStream.Create(ABytes), soOwned) as IStream;
+  var LDecoder: IWICBitmapDecoder;
+  if Factory.CreateDecoderFromStream(LStream, GUID_NULL, WICDecodeMetadataCacheOnDemand, LDecoder) <> S_OK then
+  begin
+    Exit(False);
+  end;
+
+  var LFrame := FirstFrame(LDecoder);
+  var LWidth: UINT := 0;
+  var LHeight: UINT := 0;
+  if (LFrame = nil) or (LFrame.GetSize(LWidth, LHeight) <> S_OK) or (LWidth = 0) or (LHeight = 0) then
+  begin
+    Exit(False);
+  end;
+
+  { 마지막 줄을 풀려면 그 앞을 모두 풀어야 한다. 한 점은 가장 큰 형식이 16바이트다. }
+  var LRow: TBytes;
+  SetLength(LRow, LWidth * 16);
+  var LRect: WICRect;
+  LRect.X := 0;
+  LRect.Y := Integer(LHeight) - 1;
+  LRect.Width := Integer(LWidth);
+  LRect.Height := 1;
+  Result := LFrame.CopyPixels(@LRect, Length(LRow), Length(LRow), @LRow[0]) = S_OK;
 end;
 
 class function TWic.LoadThumbnail(const AFileName: string;

@@ -41,7 +41,9 @@ implementation
 {$REGION 'uses'}
 uses
   Winapi.Windows,
+  System.ImageFiles,
   System.Lang,
+  Vcl.Wic,
   Vcl.WicImageView,
   System.Types,
   System.UITypes,
@@ -54,43 +56,9 @@ uses
   Vcl.Color;
 {$ENDREGION}
 
-function StartsWithBytes(const AData: TBytes; const APrefix: array of Byte): Boolean;
+{ 그림이 아닌 바이트가 글인지 아닌지 }
+function TextOrBinary(const AData: TBytes): TBlobKind;
 begin
-  Result := False;
-  if Length(AData) < Length(APrefix) then
-  begin
-    Exit;
-  end;
-
-  for var I := 0 to High(APrefix) do
-  begin
-    if AData[I] <> APrefix[I] then
-    begin
-      Exit;
-    end;
-  end;
-
-  Result := True;
-end;
-
-function DetectBlobKind(const AData: TBytes): TBlobKind;
-begin
-  if Length(AData) = 0 then
-  begin
-    Result := bkEmpty;
-    Exit;
-  end;
-
-  { 이미지 매직 바이트 }
-  if StartsWithBytes(AData, [$89, $50, $4E, $47]) or          // PNG
-     StartsWithBytes(AData, [$FF, $D8, $FF]) or               // JPEG
-     StartsWithBytes(AData, [$47, $49, $46, $38]) or          // GIF8
-     StartsWithBytes(AData, [$42, $4D]) then                  // BMP
-  begin
-    Result := bkImage;
-    Exit;
-  end;
-
   { 텍스트 판정 — 제어문자(탭/개행 제외) 비율이 낮으면 텍스트 }
   var LCtrl := 0;
   var LScan := Length(AData);
@@ -117,6 +85,16 @@ begin
   begin
     Result := bkBinary;
   end;
+end;
+
+function DetectBlobKind(const AData: TBytes): TBlobKind;
+begin
+  if Length(AData) = 0 then
+    Result := bkEmpty
+  else if ImageFileKindOf(AData) <> ikUnknown then
+    Result := bkImage
+  else
+    Result := TextOrBinary(AData);
 end;
 
 function BytesToHexDump(const AData: TBytes): string;
@@ -187,6 +165,14 @@ begin
   SetLength(AOutData, 0);
 
   var LKind := DetectBlobKind(AData);
+
+  { 주의: 내용이 깨졌거나 이 PC 에 코덱이 없으면(HEIC·AVIF) WIC 가 크기는 알려 주면서 점은 풀지 못한다.
+    크기만 보고 그림으로 띄우면 빈 화면이 나오므로, 그릴 수 있는지까지 보고 아니면 글이나 Hex 로 보인다. }
+  if (LKind = bkImage) and not TWic.CanDecode(AData) then
+  begin
+    LKind := TextOrBinary(AData);
+  end;
+
   var LEditable := (LKind = bkText) and (not AReadOnly);
 
   var LForm := TForm.CreateNew(Application);
@@ -247,7 +233,7 @@ begin
 
     { 본문 뷰어 }
     // 주의: 이미지는 WIC 로 그린다 — TImageBox(Vcl.ImageBox)는 lumiimage.dll(8.8MB)로 디코딩해, 쓰면 그리드를 쓰는
-    //   모든 앱이 그 DLL 을 안고 간다. WIC 가 읽지 못하는 형식(AVIF·PSD 등)은 빈 화면 대신 Hex 로 보인다.
+    //   모든 앱이 그 DLL 을 안고 간다.
     if LKind = bkImage then
     begin
       var LImg := TWicImageView.Create(LForm);

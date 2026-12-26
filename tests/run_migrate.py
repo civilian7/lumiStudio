@@ -684,6 +684,24 @@ def glyphs_checks():
           "the picture of a button code uses: one of its states, clear where Delphi's is", (result, drawn.is_file() and drawn.read_bytes()[54:].hex()))
 
 
+# the size before a bitmap is not the picture's first bytes, also where it reads as such: 19778 is 'BM', 65536 an icon's head
+@side_by_side
+def glyph_sizes_checks():
+    names = {'Plain': len(two_states), 'Letters': 0x4D42, 'IconHead': 0x10000}
+    buttons = ''.join(f'  object {name}: TSpeedButton\n    Left = {40 * index}\n    Top = 2\n    Width = 30\n    Height = 30\n    Glyph.Data = {{' +
+                      (struct.pack('<I', size) + two_states + bytes(size - len(two_states))).hex().upper() + '}\n    NumGlyphs = 2\n  end\n'
+                      for index, (name, size) in enumerate(names.items()))
+    uses = ' '.join(f'{name}.Glyph.Canvas.Pixels[0, 0] := clRed;' for name in names)
+    code, result = lumi('migrate', source('glyph-sizes', {
+        'Main.pas': 'unit Main; interface uses Forms, Buttons, Graphics; type TMainForm = class(TForm) ' + ' '.join(f'{name}: TSpeedButton;' for name in names) +
+                    ' procedure Go; end; var MainForm: TMainForm; implementation {$R *.dfm}\nprocedure TMainForm.Go; begin ' + uses + ' end; end.',
+        'Main.dfm': form('MainForm', buttons)}), f'--out={WORK / "glyph-sizes-out"}')
+    drawn = {name: WORK / f'glyph-sizes-out/Main.{name}.Glyph.bmp' for name in names}
+    plain = drawn['Plain'].read_bytes() if drawn['Plain'].is_file() else b'none'
+    for name in ('Letters', 'IconHead'):
+        check(drawn[name].is_file() and drawn[name].read_bytes() == plain, f'a glyph of {names[name]} bytes: its picture', result)
+
+
 # small pictures are shapes: of buttons in an image list of the form, one for the same picture; of an image list each in its place
 def square(back, front, side=16):
     return [[front if 4 <= x < 12 and 4 <= y < 12 else back for x in range(side)] for y in range(side)]
