@@ -57,8 +57,8 @@ type
   end;
 
 const
-  { the English names Delphi writes (its unlocalized resource strings) }
-  KeyNames: array[0..24] of TKeyName = (
+  { the English names Delphi writes (its unlocalized resource strings); Pause and ScrollLock as TKeyCaptureEdit does }
+  KeyNames: array[0..26] of TKeyName = (
     (Key: VK_BACK; Name: 'BkSp'), (Key: VK_TAB; Name: 'Tab'), (Key: VK_RETURN; Name: 'Enter'),
     (Key: VK_ESCAPE; Name: 'Esc'), (Key: VK_SPACE; Name: 'Space'), (Key: VK_PRIOR; Name: 'PgUp'),
     (Key: VK_NEXT; Name: 'PgDn'), (Key: VK_END; Name: 'End'), (Key: VK_HOME; Name: 'Home'),
@@ -67,7 +67,7 @@ const
     (Key: VK_ADD; Name: 'Num +'), (Key: VK_SUBTRACT; Name: 'Num -'), (Key: VK_MULTIPLY; Name: 'Num *'),
     (Key: VK_DIVIDE; Name: 'Num /'), (Key: VK_OEM_PLUS; Name: '+'), (Key: VK_OEM_MINUS; Name: '-'),
     (Key: VK_OEM_COMMA; Name: ','), (Key: VK_OEM_PERIOD; Name: '.'), (Key: VK_OEM_2; Name: '/'),
-    (Key: VK_OEM_1; Name: ';'));
+    (Key: VK_OEM_1; Name: ';'), (Key: VK_PAUSE; Name: 'Pause'), (Key: VK_SCROLL; Name: 'ScrollLock'));
 
 function KeyText(AKey: Word): string;
 begin

@@ -1,0 +1,15 @@
+program HotKeysTest;
+
+{ TGlobalHotKeys: what is registered with Windows, what a failure tells, and what a handler may do. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  GlobalHotKeysTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

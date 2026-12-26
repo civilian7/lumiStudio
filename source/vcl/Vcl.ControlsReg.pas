@@ -52,6 +52,7 @@ uses
   Vcl.StatusBar,
   Vcl.ToolButton,
   Vcl.ImgList,
+  Vcl.GlobalHotKeys,
   Vcl.WinXCtrls,
   Vcl.PrintDialog,
   Vcl.TaskDialog,
@@ -106,6 +107,7 @@ resourcestring
   SToolBarDescription = '단추를 늘어놓는 도구 모음입니다.';
   SToolButtonDescription = '도구 모음에 올리는 단추입니다. 단추, 체크, 드롭다운, 구분선을 고릅니다.';
   SImageListDescription = '메뉴와 단추 같은 컨트롤이 번호로 고르는 SVG 아이콘 모음입니다.';
+  SGlobalHotKeysDescription = '앱이 뒤에 있어도 받는 전역 핫키를 등록하고, 누르면 할 일을 실행합니다.';
   SSwitchDescription = '켬과 끔을 바꾸는 스위치입니다.';
   SSearchBoxDescription = '검색어 입력 칸입니다.';
   SPrintDialogDescription = '인쇄 대화상자입니다.';
@@ -115,7 +117,7 @@ resourcestring
   SShellTreeComboBoxDescription = '폴더를 고르는 펼침 상자입니다.';
 
 var
-  Descriptions: array[0..48] of TResStringItem;
+  Descriptions: array[0..49] of TResStringItem;
 
 {$embedstr MenuBarIcon 'icons\MenuBar.svg'}
 {$embedstr PopupMenuIcon 'icons\PopupMenu.svg'}
@@ -158,6 +160,7 @@ var
 {$embedstr ToolBarIcon 'icons\ToolBar.svg'}
 {$embedstr ToolButtonIcon 'icons\ToolButton.svg'}
 {$embedstr ImageIcon 'icons\Image.svg'}
+{$embedstr GlobalHotKeysIcon 'icons\GlobalHotKeys.svg'}
 {$embedstr SwitchIcon 'icons\Switch.svg'}
 {$embedstr SearchBoxIcon 'icons\SearchBox.svg'}
 {$embedstr PrintDialogIcon 'icons\PrintDialog.svg'}
@@ -168,6 +171,7 @@ begin
   RegisterComponents('Standard', [Vcl.Bar.TMenuBar, Vcl.Bar.TPopupMenu, Vcl.Edit.TEdit, Vcl.Memo.TMemo, Vcl.Buttons.TButton, Vcl.CheckControls.TCheckBox, Vcl.CheckControls.TRadioButton, Vcl.ListBox.TListBox, Vcl.ComboBox.TComboBox, Vcl.RangeControls.TScrollBar, Vcl.CheckControls.TGroupBox, Vcl.RadioGroup.TRadioGroup, Vcl.CheckGroup.TCheckGroup]);
   RegisterComponents('Additional', [Vcl.Buttons.TSpeedButton, Vcl.Mask.TMaskEdit, Vcl.Shape.TShape, Vcl.Bevel.TBevel, Vcl.ScrollBox.TScrollBox, Vcl.Splitter.TSplitter, Vcl.FlowPanel.TFlowPanel, Vcl.GridPanel.TGridPanel, Vcl.FieldPanel.TFieldPanel, Vcl.FieldPanel.TFieldBox, Vcl.FieldPanel.TFieldHeading, Vcl.ValEdit.TValueListEditor, Vcl.Samples.Spin.TSpinEdit, Vcl.AmountEdit.TAmountEdit, Vcl.PaintBox.TPaintBox, Vcl.OtpInput.TOtpInput]);
   RegisterComponents('Win32', [Vcl.TabControl.TTabControl, Vcl.PageControl.TPageControl, Vcl.RangeControls.TSlider, Vcl.RangeControls.TProgressBar, Vcl.UpDown.TUpDown, Vcl.DateTimePicker.TDateTimePicker, Vcl.MonthCalendar.TMonthCalendar, Vcl.TreeView.TTreeView, Vcl.ListView.TListView, Vcl.StatusBar.TStatusBar, Vcl.Bar.TToolBar, Vcl.ToolButton.TToolButton, Vcl.ImgList.TImageList]);
+  RegisterComponents('System', [Vcl.GlobalHotKeys.TGlobalHotKeys]);
   RegisterComponents('Windows 10', [Vcl.WinXCtrls.TSwitch, Vcl.WinXCtrls.TSearchBox]);
   RegisterComponents('Dialogs', [Vcl.PrintDialog.TPrintDialog, Vcl.TaskDialog.TTaskDialog]);
   RegisterComponents('Samples', [Vcl.Shell.ShellCtrls.TShellTreeView, Vcl.Shell.ShellCtrls.TShellListView, Vcl.Shell.ShellCtrls.TShellTreeComboBox]);
@@ -214,6 +218,7 @@ begin
   RegisterFormClassIcon(Vcl.Bar.TToolBar, DecodeEmbedded(ToolBarIcon));
   RegisterFormClassIcon(Vcl.ToolButton.TToolButton, DecodeEmbedded(ToolButtonIcon));
   RegisterFormClassIcon(Vcl.ImgList.TImageList, DecodeEmbedded(ImageIcon));
+  RegisterFormClassIcon(Vcl.GlobalHotKeys.TGlobalHotKeys, DecodeEmbedded(GlobalHotKeysIcon));
   RegisterFormClassIcon(Vcl.WinXCtrls.TSwitch, DecodeEmbedded(SwitchIcon));
   RegisterFormClassIcon(Vcl.WinXCtrls.TSearchBox, DecodeEmbedded(SearchBoxIcon));
   RegisterFormClassIcon(Vcl.PrintDialog.TPrintDialog, DecodeEmbedded(PrintDialogIcon));
@@ -239,6 +244,7 @@ begin
   RegisterComponentEditor(Vcl.ItemGroup.TCustomItemGroup, Vcl.Designer.Editors.TListItemsEditor);
   RegisterComponentEditor(Vcl.CheckControls.TRadioButtonGroup, Vcl.Designer.Editors.TListItemsEditor);
   RegisterComponentEditor(Vcl.ValEdit.TValueListEditor, Vcl.Designer.Editors.TListItemsEditor);
+  RegisterComponentEditor(Vcl.GlobalHotKeys.TGlobalHotKeys, Vcl.Designer.Editors.TListItemsEditor);
   RegisterComponentEditor(Vcl.TabControl.TCustomTabControl, Vcl.Designer.Editors.TTabsEditor);
   RegisterComponentEditor(Vcl.Bar.TMenuBar, Vcl.Designer.Editors.TMenuItemsEditor);
   RegisterComponentEditor(Vcl.Bar.TPopupMenu, Vcl.Designer.Editors.TMenuItemsEditor);
@@ -306,6 +312,7 @@ begin
   RegisterComponentDescription(Vcl.Bar.TToolBar, @SToolBarDescription);
   RegisterComponentDescription(Vcl.ToolButton.TToolButton, @SToolButtonDescription);
   RegisterComponentDescription(Vcl.ImgList.TImageList, @SImageListDescription);
+  RegisterComponentDescription(Vcl.GlobalHotKeys.TGlobalHotKeys, @SGlobalHotKeysDescription);
   RegisterComponentDescription(Vcl.WinXCtrls.TSwitch, @SSwitchDescription);
   RegisterComponentDescription(Vcl.WinXCtrls.TSearchBox, @SSearchBoxDescription);
   RegisterComponentDescription(Vcl.PrintDialog.TPrintDialog, @SPrintDialogDescription);
@@ -358,13 +365,14 @@ initialization
   Descriptions[39].Res := @SToolBarDescription; Descriptions[39].Name := 'SToolBarDescription';
   Descriptions[40].Res := @SToolButtonDescription; Descriptions[40].Name := 'SToolButtonDescription';
   Descriptions[41].Res := @SImageListDescription; Descriptions[41].Name := 'SImageListDescription';
-  Descriptions[42].Res := @SSwitchDescription; Descriptions[42].Name := 'SSwitchDescription';
-  Descriptions[43].Res := @SSearchBoxDescription; Descriptions[43].Name := 'SSearchBoxDescription';
-  Descriptions[44].Res := @SPrintDialogDescription; Descriptions[44].Name := 'SPrintDialogDescription';
-  Descriptions[45].Res := @STaskDialogDescription; Descriptions[45].Name := 'STaskDialogDescription';
-  Descriptions[46].Res := @SShellTreeViewDescription; Descriptions[46].Name := 'SShellTreeViewDescription';
-  Descriptions[47].Res := @SShellListViewDescription; Descriptions[47].Name := 'SShellListViewDescription';
-  Descriptions[48].Res := @SShellTreeComboBoxDescription; Descriptions[48].Name := 'SShellTreeComboBoxDescription';
+  Descriptions[42].Res := @SGlobalHotKeysDescription; Descriptions[42].Name := 'SGlobalHotKeysDescription';
+  Descriptions[43].Res := @SSwitchDescription; Descriptions[43].Name := 'SSwitchDescription';
+  Descriptions[44].Res := @SSearchBoxDescription; Descriptions[44].Name := 'SSearchBoxDescription';
+  Descriptions[45].Res := @SPrintDialogDescription; Descriptions[45].Name := 'SPrintDialogDescription';
+  Descriptions[46].Res := @STaskDialogDescription; Descriptions[46].Name := 'STaskDialogDescription';
+  Descriptions[47].Res := @SShellTreeViewDescription; Descriptions[47].Name := 'SShellTreeViewDescription';
+  Descriptions[48].Res := @SShellListViewDescription; Descriptions[48].Name := 'SShellListViewDescription';
+  Descriptions[49].Res := @SShellTreeComboBoxDescription; Descriptions[49].Name := 'SShellTreeComboBoxDescription';
   RegisterLangStrings('Vcl.ControlsReg', Descriptions);
 
 finalization
@@ -411,6 +419,7 @@ finalization
   UnregisterComponentDescription(Vcl.Bar.TToolBar);
   UnregisterComponentDescription(Vcl.ToolButton.TToolButton);
   UnregisterComponentDescription(Vcl.ImgList.TImageList);
+  UnregisterComponentDescription(Vcl.GlobalHotKeys.TGlobalHotKeys);
   UnregisterComponentDescription(Vcl.WinXCtrls.TSwitch);
   UnregisterComponentDescription(Vcl.WinXCtrls.TSearchBox);
   UnregisterComponentDescription(Vcl.PrintDialog.TPrintDialog);

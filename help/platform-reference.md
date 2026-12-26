@@ -335,6 +335,53 @@ in `source\rtl\rtl-os-users.txt`; the list only shrinks, and a unit on it that
 no longer uses the API is an error too. What a unit uses is read from its ppu,
 after conditional compilation.
 
+## Global hotkeys
+
+`TGlobalHotKeys` (`Vcl.GlobalHotKeys`, the palette's System page) registers
+keys that reach the application whichever program is in front. Each of its
+`Items` has a `Name`, a `ShortCut`, `WinKey` (a `TShortCut` cannot hold the
+Windows key), `Enabled`, `Repeats` (off: once per press, however long the key is
+held), and what to do: `OnExecute` or an `Action`. `Active` turns all of them on
+and off. Nothing is registered at design time.
+
+```pascal
+if not GlobalHotKeys1.Add('show', 'Ctrl+Alt+S', procedure begin Show; end) then
+  ShowMessage(GlobalHotKeys1.Find('show').ErrorText);   // another program has the key
+
+TGlobalHotKeys.Instance.Add('hide', MOD_ALT or MOD_CTRL, VK_F2, procedure begin Hide; end);
+```
+
+- **`Add`** takes a `TShortCut`, a text (`'Win+Shift+K'`) or Windows' modifiers
+  and key. It returns `False` when the key could not be registered; the item stays,
+  with `Status` (`ghInUse`, `ghFailed`), `ErrorCode` and `ErrorText`. `OnRegisterFailed`
+  tells every failure, a form file's items too. A name that is there already gets
+  the new key and the old one is released; names are not case-sensitive. `Retry`
+  tries the failed ones again.
+- **Order**: the component's `OnExecute` comes first and can set `AHandled`; then one
+  of the procedure given to `Add`, the item's `OnExecute`, its `Action`. A disabled
+  action runs nothing, but the key stays registered; `Enabled := False` on the item
+  gives the key back.
+- **Modal windows** do not stop a hotkey. While an item's handler is still running (a
+  dialog it opened is on the screen), pressing the same key again does nothing.
+- A handler may remove items or free the component. Its exceptions go to
+  `Application.HandleException`.
+- Use it from the main thread. A letter without a modifier can be registered, and then
+  no program receives that letter.
+
+With a `TKeyCaptureEdit` on a settings page:
+
+```pascal
+procedure TSettingsForm.FormShow(Sender: TObject);
+begin
+  HotKeys.Find('show').ShowIn(ShowKeyEdit);      // its key, and whether it is registered
+end;
+
+procedure TSettingsForm.ShowKeyEditChange(Sender: TObject);
+begin
+  HotKeys.Find('show').ApplyFrom(ShowKeyEdit);   // registers it; the edit shows the result
+end;
+```
+
 ## SQL trace
 
 `TSqlTrace.Enabled := True` (`Data.Sql.Trace`), or the environment variable

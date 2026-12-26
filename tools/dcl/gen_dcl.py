@@ -63,6 +63,7 @@ PACKAGES = [
                    ('Vcl.ListView', 'TListView', 'ListView'), ('Vcl.StatusBar', 'TStatusBar', 'StatusBar'),
                    ('Vcl.Bar', 'TToolBar', 'ToolBar'), ('Vcl.ToolButton', 'TToolButton', 'ToolButton'),
                    ('Vcl.ImgList', 'TImageList', 'Image')]),
+        ('System', [('Vcl.GlobalHotKeys', 'TGlobalHotKeys', 'GlobalHotKeys')]),
         ('Windows 10', [('Vcl.WinXCtrls', 'TSwitch', 'Switch'), ('Vcl.WinXCtrls', 'TSearchBox', 'SearchBox')]),
         ('Dialogs', [('Vcl.PrintDialog', 'TPrintDialog', 'PrintDialog'), ('Vcl.TaskDialog', 'TTaskDialog', 'TaskDialog')]),
         ('Samples', [('Vcl.Shell.ShellCtrls', 'TShellTreeView', 'TreeView'), ('Vcl.Shell.ShellCtrls', 'TShellListView', 'ListView'),
@@ -222,6 +223,8 @@ DESCRIPTIONS = {
     'TMenuBar': ('폼의 주 메뉴 막대입니다.', "The form's main menu bar."),
     'TImageList': ('메뉴와 단추 같은 컨트롤이 번호로 고르는 SVG 아이콘 모음입니다.',
                    'SVG icons that menus, buttons and other controls pick by index.'),
+    'TGlobalHotKeys': ('앱이 뒤에 있어도 받는 전역 핫키를 등록하고, 누르면 할 일을 실행합니다.',
+                       'Registers global hotkeys, received even when the application is in the background, and runs what each is for.'),
     'TPopupMenu': ('오른쪽 단추로 여는 문맥 메뉴입니다.', 'A context menu, opened with the right mouse button.'),
     'TEdit': ('한 줄 글자 입력 칸입니다.', 'A single-line text box.'),
     'TMemo': ('여러 줄 글자 입력 칸입니다.', 'A multi-line text box.'),
@@ -431,6 +434,7 @@ EDITORS = {
                  ('Vcl.Designer.Editors', 'TListItemsEditor', 'Vcl.ItemGroup', 'TCustomItemGroup'),
                  ('Vcl.Designer.Editors', 'TListItemsEditor', 'Vcl.CheckControls', 'TRadioButtonGroup'),
                  ('Vcl.Designer.Editors', 'TListItemsEditor', 'Vcl.ValEdit', 'TValueListEditor'),
+                 ('Vcl.Designer.Editors', 'TListItemsEditor', 'Vcl.GlobalHotKeys', 'TGlobalHotKeys'),
                  ('Vcl.Designer.Editors', 'TTabsEditor', 'Vcl.TabControl', 'TCustomTabControl'),
                  ('Vcl.Designer.Editors', 'TMenuItemsEditor', 'Vcl.Bar', 'TMenuBar'),
                  ('Vcl.Designer.Editors', 'TMenuItemsEditor', 'Vcl.Bar', 'TPopupMenu'),
@@ -609,7 +613,8 @@ write(ROOT / 'source' / 'ide' / 'IdePaletteOrder.inc', '\n'.join(inc))
 assert set(DESCRIPTIONS) == set(order), set(DESCRIPTIONS) ^ set(order)
 
 # the descriptions' keys in the library's language files (build-studio copies them to data\lang): one block,
-# written again whole
+# written again whole. A string of another unit that was put inside it is moved in front, not lost.
+REG_UNITS = {unit for package, dpk, unit, pages in PACKAGES}
 for code, entries in lang.items():
     path = VCL / 'lang' / f'{code}.lang'
     raw = path.read_bytes()
@@ -619,8 +624,9 @@ for code, entries in lang.items():
     text = text.replace('\r\n', '\n')
     if LANG_BEGIN in text:
         head, rest = text.split(LANG_BEGIN, 1)
-        tail = rest.split(LANG_END, 1)[1].lstrip('\n')
-        text = head.rstrip('\n') + '\n' + tail
+        written, tail = rest.split(LANG_END, 1)
+        strays = [line for line in written.split('\n') if line.strip() and line.split('=')[0].rpartition('.')[0] not in REG_UNITS]
+        text = '\n'.join([head.rstrip('\n')] + strays) + '\n' + tail.lstrip('\n')
     block = '\n'.join([LANG_BEGIN] + entries + [LANG_END]) + '\n'
     text = text.rstrip('\n') + '\n\n' + block
     data = (b'\xef\xbb\xbf' if bom else b'') + text.replace('\n', nl).encode('utf-8')

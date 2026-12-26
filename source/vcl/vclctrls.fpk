@@ -52,6 +52,7 @@ contains
   Vcl.FontStyleGroup,
   Vcl.FontTypes,
   Vcl.Forms,
+  Vcl.GlobalHotKeys,
   Vcl.AboutDialog,
   Vcl.InputDialog,
   Vcl.PinDialog,

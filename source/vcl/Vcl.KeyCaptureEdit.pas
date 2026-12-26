@@ -24,6 +24,7 @@ type
   /// <remarks>
   ///   주의: <b>컨트롤은 등록됐는지 <u>알 수 없다</u>.</b> <c>RegisterHotKey</c> 는 앱이
   ///   부르고 남이 이미 잡은 조합이면 실패한다 — 그 결과를 앱이 여기에 넣어 준다.
+  ///   전역 핫키 컴포넌트(<c>TGlobalHotKeys</c>)를 쓰면 항목의 <c>ApplyFrom</c> 이 등록하고 그 결과를 넣는다.
   ///   주의: 기본 <c>ksNone</c> 이면 <b>아무것도 그리지 않는다</b>. 이 값이 곧 기능 스위치다 —
   ///   따로 켜고 끄는 값을 두면 「켰는데 안 보인다」가 나올 자리가 하나 더 생긴다.
   /// </remarks>
@@ -182,7 +183,8 @@ type
     ///   기본 <see cref="ksNone"/> 이면 아무것도 그리지 않습니다.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>앱이 넣어 준다</b> — 컨트롤은 <c>RegisterHotKey</c> 결과를 알 수 없다.
+    ///   주의: <b>앱이 넣어 준다</b> — 컨트롤은 <c>RegisterHotKey</c> 결과를 알 수 없다
+    ///   (<c>TGlobalHotKeyItem.ApplyFrom</c>·<c>ShowIn</c> 이 대신 넣어 준다).
     ///   주의: 배지가 차지한 만큼 <b>단축키 글자 자리가 줄어든다</b>. 짧은 문자열이라
     ///   보통 남지만, 아주 좁은 칸에서는 글자가 <c>…</c> 로 줄 수 있다.
     /// </remarks>
@@ -236,11 +238,20 @@ type
     property RejectedKeys: TRejectedKeys read FRejected write SetRejectedKeys stored IsRejectedKeysStored;
   end;
 
+/// <summary><c>TKeyCaptureEdit.Shortcut</c> 의 글(<c>'Ctrl+Shift+PageDown'</c>)을 <c>TShortCut</c> 으로 푼다.</summary>
+/// <remarks><c>ShortCutToText</c> 의 표기(<c>'PgDn'</c>)도 받는다. 수정자의 순서와 대소문자는 가리지 않는다.</remarks>
+/// <returns>모르는 키면 0.</returns>
+function KeyTextToShortCut(const AText: string): TShortCut;
+
+/// <summary><c>TShortCut</c> 을 <c>TKeyCaptureEdit.Shortcut</c> 의 표기로 바꾼다. 키가 없으면 빈 문자열.</summary>
+function ShortCutToKeyText(AShortCut: TShortCut): string;
+
 implementation
 
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  Vcl.Menus,      { scCtrl, TextToShortCut }
   Vcl.WinForms,   { KeyDataToShiftState }
   Vcl.Style,
   Vcl.UIAutomation,
@@ -351,6 +362,68 @@ begin
   else
     Result := '';
   end;
+end;
+
+function KeyTextToShortCut(const AText: string): TShortCut;
+begin
+  var LRest := AText.Trim;
+  var LModifiers: TShortCut := 0;
+
+  while True do
+  begin
+    if LRest.StartsWith('Ctrl+', True) then
+    begin
+      LModifiers := LModifiers or scCtrl;
+      LRest := LRest.Substring(5);
+    end
+    else if LRest.StartsWith('Shift+', True) then
+    begin
+      LModifiers := LModifiers or scShift;
+      LRest := LRest.Substring(6);
+    end
+    else if LRest.StartsWith('Alt+', True) then
+    begin
+      LModifiers := LModifiers or scAlt;
+      LRest := LRest.Substring(4);
+    end
+    else
+      Break;
+  end;
+
+  if LRest = '' then
+    Exit(0);
+
+  for var I := 1 to 255 do
+  begin
+    if SameText(KeyName(Word(I)), LRest) then
+      Exit(TShortCut(I) or LModifiers);
+  end;
+
+  { 이 컨트롤이 잡지 않는 키(F13, 숫자판)와 메뉴의 표기 }
+  Result := TextToShortCut(LRest);
+  if Result <> 0 then
+    Result := Result or LModifiers;
+end;
+
+function ShortCutToKeyText(AShortCut: TShortCut): string;
+begin
+  var LKey: Word := AShortCut and $FF;
+  var LName := KeyName(LKey);
+  if LName = '' then
+    LName := ShortCutToText(LKey);
+
+  if LName = '' then
+    Exit('');
+
+  Result := '';
+  if AShortCut and scCtrl <> 0 then
+    Result := Result + 'Ctrl+';
+  if AShortCut and scShift <> 0 then
+    Result := Result + 'Shift+';
+  if AShortCut and scAlt <> 0 then
+    Result := Result + 'Alt+';
+
+  Result := Result + LName;
 end;
 
 constructor TKeyCaptureEdit.Create(AOwner: TComponent);

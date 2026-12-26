@@ -454,6 +454,9 @@ uses
   Vcl.Inspector.Dialogs;
 {$ENDREGION}
 
+resourcestring
+  SInspectorItemCount = '(%s, %d개)';
+
 type
   TPropertyEditorEntry = record
     TypeInfo: PTypeInfo;
@@ -1787,11 +1790,17 @@ begin
     Exit;
   end;
 
-  Result := Format('(%s, %d개)', [LCollection.ClassName, LCollection.Count]);
+  Result := Format(SRes(@SInspectorItemCount), [LCollection.ClassName, LCollection.Count]);
 end;
 {$ENDREGION}
 
+var
+  InspectorEditorsResStrings: array[0..0] of TResStringItem;
+
 initialization
+  InspectorEditorsResStrings[0].Res := @SInspectorItemCount; InspectorEditorsResStrings[0].Name := 'SInspectorItemCount';
+  RegisterLangStrings('Vcl.Inspector.Editors', InspectorEditorsResStrings);
+
   GClassEditors := TDictionary<TClass, TArray<TInspectorEditorClass>>.Create;
   GTypeEditors := TDictionary<PTypeInfo, TArray<TInspectorEditorClass>>.Create;
   AddModuleUnloadProc(InspectorEditorsModuleUnload);
@@ -1817,6 +1826,7 @@ initialization
   RegisterInspectorEditor(TCollection, TCollectionInspectorEditor);
 
 finalization
+  UnregisterLangStrings(InspectorEditorsResStrings);
   RemoveModuleUnloadProc(InspectorEditorsModuleUnload);
   FreeAndNil(GTypeEditors);
   FreeAndNil(GClassEditors);
