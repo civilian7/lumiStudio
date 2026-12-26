@@ -30,6 +30,8 @@ type
     FDocument: TReportDocument;
     FLayout: TReportDialog;
     FScript: TReportScript;
+    { what the application or an earlier dialog answered }
+    FGiven: TDictionary<string, Variant>;
     FHandlers: TDictionary<TObject, string>;
     FSenders: TDictionary<TObject, string>;
     FFiring: Boolean;
@@ -100,6 +102,7 @@ resourcestring
   SPromptRequired = '값을 넣어야 합니다: %s';
   SPromptNotNumber = '숫자가 아닙니다: %s';
   SPromptNoHandler = '스크립트에 %s 함수가 없습니다';
+  SPromptNoRows = '대화상자에서는 %s을(를) 쓸 수 없습니다. 매개변수는 params로 읽으십시오';
 
 const
   { at 96 dots an inch }
@@ -141,6 +144,7 @@ end;
 constructor TReportPromptDialog.CreateNew(AOwner: TComponent; ADummy: Integer);
 begin
   inherited CreateNew(AOwner, ADummy);
+  FGiven := TDictionary<string, Variant>.Create;
   FParameters := TList<TReportParam>.Create;
   FEditors := TList<TControl>.Create;
   FChoiceValues := TObjectDictionary<TControl, TStringList>.Create([doOwnsValues]);
@@ -158,6 +162,7 @@ end;
 destructor TReportPromptDialog.Destroy;
 begin
   FScript.Free;
+  FGiven.Free;
   FSenders.Free;
   FHandlers.Free;
   FChoiceValues.Free;
@@ -369,6 +374,10 @@ procedure TReportPromptDialog.Fill(ADocument: TReportDocument; AData: TReportDat
   AValues: TDictionary<string, Variant>; ALayout: TReportDialog);
 begin
   FDocument := ADocument;
+  FGiven.Clear;
+  if AValues <> nil then
+    for var Pair in AValues do
+      FGiven.Add(Pair.Key, Pair.Value);
   var Designed := ADocument.DesignedDialogs;
   if (ALayout = nil) and (Length(Designed) > 0) then
     ALayout := Designed[0];
@@ -496,6 +505,57 @@ begin
   Result := VarToStr(ALeft) = VarToStr(ARight);
 end;
 
+type
+  { no rows yet: the script of a dialog has the parameters }
+  TPromptHost = class(TReportScriptHost)
+  private
+    FDialog: TReportPromptDialog;
+  public
+    constructor Create(ADialog: TReportPromptDialog);
+    function Value(const AExpression: string): Variant; override;
+    function FindField(const AName: string; out AValue: Variant): Boolean; override;
+    function FindParameter(const AName: string; out AValue: Variant): Boolean; override;
+    procedure Log(const AText: string); override;
+  end;
+
+constructor TPromptHost.Create(ADialog: TReportPromptDialog);
+begin
+  inherited Create;
+  FDialog := ADialog;
+end;
+
+function TPromptHost.Value(const AExpression: string): Variant;
+begin
+  raise EReportEngine.Create(SRes(@SPromptNoRows, ['value()']));
+end;
+
+function TPromptHost.FindField(const AName: string; out AValue: Variant): Boolean;
+begin
+  raise EReportEngine.Create(SRes(@SPromptNoRows, ['row']));
+end;
+
+{ as the editors hold them now, else what was answered before, else the template's own }
+function TPromptHost.FindParameter(const AName: string; out AValue: Variant): Boolean;
+begin
+  var Ignored: string;
+  for var I := 0 to FDialog.FParameters.Count - 1 do
+    if SameText(FDialog.FParameters[I].Name, AName) then
+    begin
+      AValue := FDialog.EditorAnswer(I, Ignored);
+      Exit(True);
+    end;
+  if FDialog.FGiven.TryGetValue(LowerCase(AName), AValue) then
+    Exit(True);
+  var Parameter := FDialog.FDocument.FindParameter(AName);
+  Result := Parameter <> nil;
+  if Result then
+    AValue := ReportParameterValue(Parameter.Value);
+end;
+
+procedure TPromptHost.Log(const AText: string);
+begin
+end;
+
 { A function of the template's script for the dialog: an object with the parameters this dialog asks, as their
   editors hold them, and "sender". What the function left in a parameter goes into its editor. The result: what
   the function gave back; Unassigned when there is no such handler or no script engine }
@@ -507,16 +567,14 @@ begin
     (Trim(FDocument.Script.Text) = '') then
     Exit;
   if FScript = nil then
-    FScript := ReportScriptFactory(FDocument.Script.Text,
-      function(const AExpression: string): Variant
-      begin
-        Result := Null;
-      end, Cardinal(TThread.GetTickCount64 and $FFFFFFFF));
+    FScript := ReportScriptFactory(FDocument.Script.Text, TPromptHost.Create(Self),
+      Cardinal(TThread.GetTickCount64 and $FFFFFFFF));
   if not FScript.HasFunction(Name) then
     raise EReportEngine.CreateFmt(SRes(@SPromptNoHandler), [Name]);
 
-  var Names: TArray<string>;
-  var Values, Before: TArray<Variant>;
+  var Names: TArray<string> := ['sender'];
+  var Values: TArray<Variant> := [ASender];
+  var Before: TArray<Variant>;
   for var I := 0 to FParameters.Count - 1 do
   begin
     var Problem: string;
@@ -524,15 +582,13 @@ begin
     Values := Values + [EditorAnswer(I, Problem)];
   end;
   Before := Copy(Values);
-  Names := Names + ['sender'];
-  Values := Values + [ASender];
 
   FFiring := True;
   try
-    Result := FScript.CallWith(Name, Names, Values);
+    Result := FScript.CallWith(Name, Names, 1, Values);
     for var I := 0 to FParameters.Count - 1 do
-      if not SameAnswer(Before[I], Values[I]) then
-        SetEditor(I, Values[I]);
+      if not SameAnswer(Before[I + 1], Values[I + 1]) then
+        SetEditor(I, Values[I + 1]);
   finally
     FFiring := False;
   end;
@@ -714,13 +770,14 @@ begin
 end;
 
 var
-  ReportPromptResStrings: array[0..3] of TResStringItem;
+  ReportPromptResStrings: array[0..4] of TResStringItem;
 
 initialization
   ReportPromptResStrings[0].Res := @SPromptCaption; ReportPromptResStrings[0].Name := 'SPromptCaption';
   ReportPromptResStrings[1].Res := @SPromptRequired; ReportPromptResStrings[1].Name := 'SPromptRequired';
   ReportPromptResStrings[2].Res := @SPromptNotNumber; ReportPromptResStrings[2].Name := 'SPromptNotNumber';
   ReportPromptResStrings[3].Res := @SPromptNoHandler; ReportPromptResStrings[3].Name := 'SPromptNoHandler';
+  ReportPromptResStrings[4].Res := @SPromptNoRows; ReportPromptResStrings[4].Name := 'SPromptNoRows';
   RegisterLangStrings('Vcl.ReportPrompt', ReportPromptResStrings);
 
 finalization

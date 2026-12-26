@@ -914,6 +914,16 @@ type
   { a form's text by its name, for templates that are not files; False: read from the folder }
   TReportFormLoad = reference to function(const ASource: string; out AText: string): Boolean;
 
+  { A template's script as Validate looks at it. What loads it is the application's, as what runs it is
+    (Reporting.Script) }
+  TReportScriptProbe = class
+  public
+    function HasFunction(const AName: string): Boolean; virtual; abstract;
+  end;
+  { nil: it does not load, and why; ALine from 1, 0: not known }
+  TReportScriptProbeFactory = function(const ASource: string; out AMessage: string; out ALine: Integer):
+    TReportScriptProbe;
+
   TReportDocument = class;
 
   TReportDocumentFont = class(TReportFont)
@@ -965,6 +975,8 @@ type
     FBands: TObjectList<TReportBand>;
     FSampleData: TJsonObject;
     FBaseFolder: string;
+    { while Validate looks: the script, loaded; nil: none, or it does not load here }
+    FProbe: TReportScriptProbe;
     FScript: TStrings;
     FOnStart: string;
     FOnStartPage: string;
@@ -972,6 +984,9 @@ type
     FOnLoadForm: TReportFormLoad;
     procedure SetScript(AValue: TStrings);
     function GetDialog: TReportDialog;
+    procedure CheckScript(AData: TReportData; AIssues: TReportIssues);
+    { a function an event names }
+    procedure CheckHandler(const AHandler, APlace: string; AIssues: TReportIssues);
     procedure CheckBands(ABands: TObjectList<TReportBand>; const APlace: string; AData: TReportData;
       AIssues: TReportIssues);
   public
@@ -1117,6 +1132,9 @@ function SplitReportCondition(const ALine: string; out ACondition: string; AStyl
 { the text of a parameter's default as a value }
 function ReportParameterValue(const AText: string): Variant;
 
+var
+  ReportScriptProbeFactory: TReportScriptProbeFactory;
+
 implementation
 
 {$REGION 'uses'}
@@ -1135,6 +1153,8 @@ uses
 
 resourcestring
   SReportUnknownProperty = '모르는 속성입니다';
+  SReportUnknownHandler = '스크립트에 %s 함수가 없습니다';
+  SReportScriptNotChecked = '이 프로그램에는 스크립트 엔진이 없어 스크립트를 검사하지 않았습니다';
   SReportNoName = '이름이 없습니다';
   SReportNoBaseUrl = '주소(baseUrl)가 없습니다';
   SReportNoDatabase = '데이터베이스 이름이 없습니다';
@@ -3374,6 +3394,230 @@ begin
   end;
 end;
 
+{ What a script says of the report by name: value("SUM(amount)"), row.amount, row["unit price"], params.closing. A name
+  that is put together, or a row and params of the script's own, is not looked at }
+type
+  TScriptNameKind = (snValue, snRow, snParams);
+  TScriptName = record
+    Kind: TScriptNameKind;
+    Name: string;
+    Line: Integer;
+  end;
+
+function ScriptNames(const ASource: string): TArray<TScriptName>;
+const
+  Words: array[TScriptNameKind] of string = ('value', 'row', 'params');
+begin
+  Result := nil;
+  var Own: set of TScriptNameKind := [];
+  var Line := 1;
+  var Position := 1;
+  var Before: Char := #0;
+
+  var IsLetter :=
+    function(AChar: Char): Boolean
+    begin
+      Result := CharInSet(AChar, ['A'..'Z', 'a'..'z', '0'..'9', '_', '$']) or (AChar > #127);
+    end;
+  var CharAt :=
+    function(APlace: Integer): Char
+    begin
+      Result := if (APlace >= 1) and (APlace <= Length(ASource)) then ASource[APlace] else #0;
+    end;
+  var AfterBlanks :=
+    function(APlace: Integer): Integer
+    begin
+      while CharInSet(CharAt(APlace), [' ', #9]) do
+        Inc(APlace);
+      Result := APlace;
+    end;
+  { behind the closing quote; 0: not closed. AText: what is between }
+  var EndOfText :=
+    function(APlace: Integer; out AText: string): Integer
+    begin
+      AText := '';
+      var Quote := ASource[APlace];
+      Inc(APlace);
+      while (APlace <= Length(ASource)) and (ASource[APlace] <> Quote) do
+      begin
+        if ASource[APlace] = '\' then
+          Inc(APlace);
+        AText := AText + CharAt(APlace);
+        Inc(APlace);
+      end;
+      Result := if APlace <= Length(ASource) then APlace + 1 else 0;
+    end;
+
+  while Position <= Length(ASource) do
+  begin
+    var Letter := ASource[Position];
+    if Letter = #10 then
+      Inc(Line);
+    if (Letter = '/') and (CharAt(Position + 1) = '/') then
+    begin
+      while (Position <= Length(ASource)) and (ASource[Position] <> #10) do
+        Inc(Position);
+      Continue;
+    end;
+    if (Letter = '/') and (CharAt(Position + 1) = '*') then
+    begin
+      var Closing := PosEx('*/', ASource, Position + 2);
+      if Closing = 0 then
+        Break;
+      for var I := Position to Closing do
+        if ASource[I] = #10 then
+          Inc(Line);
+      Position := Closing + 2;
+      Continue;
+    end;
+    if CharInSet(Letter, ['"', '''', '`']) then
+    begin
+      var Ignored: string;
+      var Behind := EndOfText(Position, Ignored);
+      if Behind = 0 then
+        Break;
+      for var I := Position to Behind - 1 do
+        if ASource[I] = #10 then
+          Inc(Line);
+      Position := Behind;
+      Before := Letter;
+      Continue;
+    end;
+
+    if IsLetter(Letter) then
+    begin
+      var Start := Position;
+      while IsLetter(CharAt(Position)) do
+        Inc(Position);
+      var Word := Copy(ASource, Start, Position - Start);
+      if Before <> '.' then
+        for var Kind := Low(TScriptNameKind) to High(TScriptNameKind) do
+          if Word = Words[Kind] then
+          begin
+            var Found: TScriptName;
+            Found.Kind := Kind;
+            Found.Name := '';
+            Found.Line := Line;
+            var Next := AfterBlanks(Position);
+            if (Kind <> snValue) and (CharAt(Next) = '.') then
+            begin
+              var First := Next + 1;
+              var Last := First;
+              while IsLetter(CharAt(Last)) do
+                Inc(Last);
+              Found.Name := Copy(ASource, First, Last - First);
+            end
+            else if CharAt(Next) = (if Kind = snValue then '(' else '[') then
+            begin
+              Next := AfterBlanks(Next + 1);
+              if CharInSet(CharAt(Next), ['"', '''']) then
+              begin
+                var Behind := EndOfText(Next, Found.Name);
+                if (Behind = 0) or (CharAt(AfterBlanks(Behind)) <> (if Kind = snValue then ')' else ']')) then
+                  Found.Name := '';
+              end;
+            end
+            else
+              Include(Own, Kind);
+            if Found.Name <> '' then
+              Result := Result + [Found];
+          end;
+      Before := 'a';
+      Continue;
+    end;
+
+    if not CharInSet(Letter, [' ', #9, #10, #13]) then
+      Before := Letter;
+    Inc(Position);
+  end;
+
+  for var I := High(Result) downto 0 do
+    if Result[I].Kind in Own then
+      Delete(Result, I, 1);
+end;
+
+procedure TReportDocument.CheckHandler(const AHandler, APlace: string; AIssues: TReportIssues);
+begin
+  var Named := Trim(AHandler);
+  if Named = '' then
+    Exit;
+  { of a script that does not load only this is known: the name is nowhere in it }
+  var IsThere := if FProbe <> nil then FProbe.HasFunction(Named) else FScript.Text.Contains(Named);
+  if not IsThere then
+    AIssues.Report(APlace, SRes(@SReportUnknownHandler, [Named]));
+end;
+
+{ the script loads, and the report has what it names. FProbe stays for the bands' expressions }
+procedure TReportDocument.CheckScript(AData: TReportData; AIssues: TReportIssues);
+begin
+  if Trim(FScript.Text) <> '' then
+    if not Assigned(ReportScriptProbeFactory) then
+      AIssues.Report('script', SRes(@SReportScriptNotChecked), True)
+    else
+    begin
+      var Problem: string;
+      var Line: Integer;
+      FProbe := ReportScriptProbeFactory(FScript.Text, Problem, Line);
+      if FProbe = nil then
+        AIssues.Report(if Line > 0 then SysUtils.Format('script:%d', [Line]) else 'script', Problem);
+    end;
+
+  CheckHandler(FOnStart, 'report.onStart', AIssues);
+  CheckHandler(FOnStartPage, 'report.onStartPage', AIssues);
+  for var I := 0 to FDialogs.Count - 1 do
+  begin
+    var DialogPlace := if FDialogs.Count = 1 then 'dialog' else SysUtils.Format('dialogs[%d]', [I]);
+    CheckHandler(FDialogs[I].OnShow, DialogPlace + '.onShow', AIssues);
+    CheckHandler(FDialogs[I].OnAccept, DialogPlace + '.onAccept', AIssues);
+    for var J := 0 to FDialogs[I].Controls.Count - 1 do
+    begin
+      var Control := FDialogs[I].Controls[J];
+      CheckHandler(Control.OnChange, SysUtils.Format('%s.controls[%d].onChange', [DialogPlace, J]), AIssues);
+      CheckHandler(Control.OnClick, SysUtils.Format('%s.controls[%d].onClick', [DialogPlace, J]), AIssues);
+    end;
+  end;
+
+  if FProbe = nil then
+    Exit;
+  for var Named in ScriptNames(FScript.Text) do
+  begin
+    var Place := SysUtils.Format('script:%d', [Named.Line]);
+    case Named.Kind of
+      snValue:
+        try
+          var Expression := TReportExpression.Create(Named.Name);
+          var Names := TStringList.Create;
+          try
+            Expression.Root.CheckCalls(FProbe.HasFunction);
+            Expression.Root.CollectNames(Names);
+            if AData <> nil then
+              CheckNames(Names, Self, AData, Place, AIssues);
+          finally
+            Names.Free;
+            Expression.Free;
+          end;
+        except
+          on Error: EReportExpression do
+            AIssues.Report(Place, Error.Message);
+        end;
+      { which row it is depends on the band: a field no table has is wrong in any }
+      snRow:
+        if AData <> nil then
+        begin
+          var IsKnown := Pos('.', Named.Name) > 0;
+          for var Table in AData.Tables do
+            IsKnown := IsKnown or (Table.ColumnOf(Named.Name) >= 0);
+          if not IsKnown then
+            AIssues.Report(Place, SRes(@SReportUnknownField, [Named.Name]), True);
+        end;
+      snParams:
+        if (FindParameter(Named.Name) = nil) and
+          not ((AData <> nil) and AData.Values.ContainsKey(LowerCase(Named.Name))) then
+          AIssues.Report(Place, SRes(@SReportUnknownParameter, [Named.Name]), True);
+    end;
+  end;
+end;
+
 procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APlace: string; AData: TReportData;
   AIssues: TReportIssues);
 
@@ -3385,7 +3629,10 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
       var Expression := TReportExpression.Create(AText);
       var Names := TStringList.Create;
       try
-        if Trim(FScript.Text) = '' then
+        { a script that does not load is an error of its own }
+        if FProbe <> nil then
+          Expression.Root.CheckCalls(FProbe.HasFunction)
+        else if Trim(FScript.Text) = '' then
           Expression.Root.CheckCalls;
         if AData <> nil then
         begin
@@ -3408,9 +3655,11 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
       var Template := TReportTextTemplate.Create(AText);
       var Names := TStringList.Create;
       try
-        if Trim(FScript.Text) = '' then
-          for var Part in Template.Parts do
-            if Part.Expression <> nil then
+        for var Part in Template.Parts do
+          if Part.Expression <> nil then
+            if FProbe <> nil then
+              Part.Expression.Root.CheckCalls(FProbe.HasFunction)
+            else if Trim(FScript.Text) = '' then
               Part.Expression.Root.CheckCalls;
         if AData <> nil then
           for var Part in Template.Parts do
@@ -3575,6 +3824,8 @@ begin
     CheckExpression(Band.Filter, Place + '.filter');
     CheckColor(Band.Fill, Place + '.fill');
     CheckColor(Band.AlternateFill, Place + '.alternateFill');
+    CheckHandler(Band.OnBeforePrint, Place + '.onBeforePrint', AIssues);
+    CheckHandler(Band.OnAfterPrint, Place + '.onAfterPrint', AIssues);
 
     var BandRoom := if Band.ColumnCount > 1 then (Room - (Band.ColumnCount - 1) * Band.ColumnGap) / Band.ColumnCount
       else Room;
@@ -3583,6 +3834,7 @@ begin
       var Item := Band.Items[J];
       var ItemPlace := SysUtils.Format('%s.items[%d]', [Place, J]);
       CheckExpression(Item.VisibleIf, ItemPlace + '.visibleIf');
+      CheckHandler(Item.OnBeforePrint, ItemPlace + '.onBeforePrint', AIssues);
       CheckText(Item.Target, ItemPlace + '.target');
       CheckColors(Item, ItemPlace);
       if (Band.Kind <> rbBackground) and ((Item.Left < -0.01) or (Item.Left + Item.Width > BandRoom + 0.01)) then
@@ -3793,7 +4045,12 @@ begin
     Asked.Free;
   end;
 
-  CheckBands(FBands, '', AData, AIssues);
+  try
+    CheckScript(AData, AIssues);
+    CheckBands(FBands, '', AData, AIssues);
+  finally
+    FreeAndNil(FProbe);
+  end;
 end;
 
 {$REGION 'schema'}
@@ -3985,7 +4242,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingModelResStrings: array[0..37] of TResStringItem;
+  ReportingModelResStrings: array[0..39] of TResStringItem;
 
 initialization
   ReportingModelResStrings[0].Res := @SReportUnknownProperty; ReportingModelResStrings[0].Name := 'SReportUnknownProperty';
@@ -4026,6 +4283,8 @@ initialization
   ReportingModelResStrings[35].Res := @SReportNoOver; ReportingModelResStrings[35].Name := 'SReportNoOver';
   ReportingModelResStrings[36].Res := @SReportNothingSigned; ReportingModelResStrings[36].Name := 'SReportNothingSigned';
   ReportingModelResStrings[37].Res := @SReportNoSignatureCode; ReportingModelResStrings[37].Name := 'SReportNoSignatureCode';
+  ReportingModelResStrings[38].Res := @SReportUnknownHandler; ReportingModelResStrings[38].Name := 'SReportUnknownHandler';
+  ReportingModelResStrings[39].Res := @SReportScriptNotChecked; ReportingModelResStrings[39].Name := 'SReportScriptNotChecked';
   RegisterLangStrings('Reporting.Model', ReportingModelResStrings);
 
 finalization

@@ -118,6 +118,7 @@ type
     FOnGetData: TReportDataEvent;
     FOnGetValue: TReportValueEvent;
     FOnBandPrint: TReportBandEvent;
+    FOnScriptLog: TReportLogEvent;
     FOnLoadForm: TReportFormEvent;
     FOnAskParameters: TReportAskEvent;
     FFormFolder: string;
@@ -184,6 +185,8 @@ type
     property OnGetData: TReportDataEvent read FOnGetData write FOnGetData;
     property OnGetValue: TReportValueEvent read FOnGetValue write FOnGetValue;
     property OnBandPrint: TReportBandEvent read FOnBandPrint write FOnBandPrint;
+    { a line the template's script wrote with log(): the band and the row first }
+    property OnScriptLog: TReportLogEvent read FOnScriptLog write FOnScriptLog;
     property OnLoadForm: TReportFormEvent read FOnLoadForm write FOnLoadForm;
     property OnAskParameters: TReportAskEvent read FOnAskParameters write FOnAskParameters;
   end;
@@ -1131,6 +1134,7 @@ begin
     { the application's handler sees the report, not the engine }
     Engine.OnGetValue := FOnGetValue;
     Engine.OnBandPrint := FOnBandPrint;
+    Engine.OnScriptLog := FOnScriptLog;
     Engine.EventSender := Self;
     Engine.SigningKey := FSigningKey;
     Result := Engine.Run;

@@ -4,7 +4,14 @@ unit Reporting.Script;
   its reports; one that does not has no script engine in it, and a template with a script does not print there.
 
   The script has the language and nothing of the machine: no files, no network, no timers, no modules. What it has of
-  the report is value(), which evaluates a report expression: value("Amount"), value("SUM(Amount)"), value("Page").
+  the report:
+    value("SUM(Amount)")   a report expression
+    row.Amount             a field of the row under way; row["Unit price"]
+    params.Closing         a parameter
+    log(a, b)              a line for who writes the report (TReportEngine.OnScriptLog)
+    escapeHtml(text)       a text among the tags of an HTML item
+  A name the report does not have is an error, not null. The script runs in strict mode, and an event's object takes no
+  property it does not have: item.colour = ... is an error, with its line.
 
   Its functions are called by name:
     from an expression   [grade(Score)]   - a function the expressions do not know is the script's
@@ -29,7 +36,7 @@ uses
 
 type
   { the script does not compile, a function of it raised, or it took too long }
-  EReportScript = class(EReportEngine);
+  EReportScript = Reporting.Engine.EReportScript;
 
 var
   { one call into a script: milliseconds (0: as long as it takes) and bytes (0: as much as it takes) }
@@ -45,11 +52,15 @@ implementation
 {$REGION 'uses'}
 uses
   System.Lang,
-  System.Math;
+  System.Math,
+  Reporting.Html,
+  Reporting.Model;
 {$ENDREGION}
 
 resourcestring
-  SReportScriptFailed = '리포트 스크립트: %s';
+  SReportScriptNoField = '필드가 없습니다: %s';
+  SReportScriptNoParameter = '매개변수가 없습니다: %s';
+  SReportScriptOutside = '함수 밖에서는 리포트의 값을 읽을 수 없습니다';
 
 const
   { a TDateTime and a Date, by their parts: the machine's time zone moves nothing }
@@ -66,12 +77,31 @@ const
     ' var t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;' +
     ' return ((t ^ t >>> 14) >>> 0) / 4294967296; }; })(%d);';
 
+  { row, params and log of the natives beside them, which are taken away: properties that can be redefined, so a script
+    may have a row of its own }
+  ReportNames =
+    '(function () { var field = __field, parameter = __parameter, write = __log;' +
+    ' var named = function (name, read) {' +
+    ' var fixed = function (target, key) { throw new TypeError(name + "." + String(key) + " is read-only"); };' +
+    ' return new Proxy({}, { get: function (target, key) {' +
+    ' return typeof key === "symbol" || key === "toJSON" ? undefined : read(key); },' +
+    ' set: fixed, defineProperty: fixed, deleteProperty: fixed }); };' +
+    ' var give = function (name, value) {' +
+    ' Object.defineProperty(globalThis, name, { value: value, writable: true, configurable: true }); };' +
+    ' give("row", named("row", field)); give("params", named("params", parameter));' +
+    ' give("log", function () { write(Array.prototype.map.call(arguments, function (one) {' +
+    ' return typeof one === "object" && one !== null && !(one instanceof Date) ? JSON.stringify(one) : String(one);' +
+    ' }).join(" ")); });' +
+    ' delete globalThis.__field; delete globalThis.__parameter; delete globalThis.__log; })();';
+
 type
   TQuickJSReportScript = class(TReportScript)
   private
     FRuntime: IQuickJSRuntime;
     FContext: IQuickJSContext;
-    FValue: TReportScriptValue;
+    FHost: TReportScriptHost;
+    { the script itself runs, before any page: there is no row and no total yet }
+    FIsLoading: Boolean;
     { the script's functions by name; undefined: it has none of that name }
     FFunctions: TDictionary<string, JSValue>;
     { calls inside one another share the first one's time }
@@ -80,28 +110,34 @@ type
     FFromDate: TQuickJSValue;
     function TextOf(const AValue: JSValueConst): string;
     function FromScript(const AValue: JSValueConst): Variant;
+    { the exception the context holds, as one of ours }
+    procedure RaiseException(const AFunction: string);
     { not to be freed }
     function FunctionOf(const AName: string): JSValue;
     { the caller frees it }
     function ToScript(const AValue: Variant): JSValue;
   public
-    constructor Create(const ASource: string; const AValue: TReportScriptValue; ASeed: Cardinal);
+    constructor Create(const ASource: string; AHost: TReportScriptHost; ASeed, ATimeLimit: Cardinal);
     destructor Destroy; override;
     function HasFunction(const AName: string): Boolean; override;
     function Call(const AName: string; const AArguments: TArray<Variant>): Variant; override;
-    function CallWith(const AName: string; const ANames: TArray<string>; var AValues: TArray<Variant>): Variant;
-      override;
+    function CallWith(const AName: string; const ANames: TArray<string>; AFixed: Integer;
+      var AValues: TArray<Variant>): Variant; override;
   end;
 
-{ value(expression): no exception of ours may pass through the engine's frames, so it becomes the script's }
-function ScriptValue(AContext: PJSContext; AThis: JSValueConst; ACount: Integer; AArguments: PJSValueConst): JSValue;
-  cdecl;
+{ What a native function of ours answers. No exception of ours may pass through the engine's frames, so it becomes the
+  script's }
+type
+  TNativeAnswer = reference to function(AScript: TQuickJSReportScript; const AText: string): JSValue;
+
+function AnswerWith(AContext: PJSContext; ACount: Integer; AArguments: PJSValueConst; const AAnswer: TNativeAnswer):
+  JSValue;
 begin
   var Script := TQuickJSReportScript(JS_GetContextOpaque(AContext));
   try
     if ACount < 1 then
       Exit(JS_UNDEFINED);
-    Result := Script.ToScript(Script.FValue(Script.TextOf(AArguments^)));
+    Result := AAnswer(Script, Script.TextOf(AArguments^));
   except
     on Error: Exception do
     begin
@@ -109,6 +145,67 @@ begin
       Result := JS_EXCEPTION;
     end;
   end;
+end;
+
+function ScriptField(AContext: PJSContext; AThis: JSValueConst; ACount: Integer; AArguments: PJSValueConst): JSValue;
+  cdecl;
+begin
+  Result := AnswerWith(AContext, ACount, AArguments,
+    function(AScript: TQuickJSReportScript; const AText: string): JSValue
+    begin
+      if AScript.FIsLoading then
+        raise EReportEngine.Create(SRes(@SReportScriptOutside));
+      var Value: Variant;
+      if not AScript.FHost.FindField(AText, Value) then
+        raise EReportEngine.Create(SRes(@SReportScriptNoField, [AText]));
+      Result := AScript.ToScript(Value);
+    end);
+end;
+
+function ScriptParameter(AContext: PJSContext; AThis: JSValueConst; ACount: Integer; AArguments: PJSValueConst): JSValue;
+  cdecl;
+begin
+  Result := AnswerWith(AContext, ACount, AArguments,
+    function(AScript: TQuickJSReportScript; const AText: string): JSValue
+    begin
+      var Value: Variant;
+      if not AScript.FHost.FindParameter(AText, Value) then
+        raise EReportEngine.Create(SRes(@SReportScriptNoParameter, [AText]));
+      Result := AScript.ToScript(Value);
+    end);
+end;
+
+function ScriptLog(AContext: PJSContext; AThis: JSValueConst; ACount: Integer; AArguments: PJSValueConst): JSValue;
+  cdecl;
+begin
+  Result := AnswerWith(AContext, ACount, AArguments,
+    function(AScript: TQuickJSReportScript; const AText: string): JSValue
+    begin
+      AScript.FHost.Log(AText);
+      Result := JS_UNDEFINED;
+    end);
+end;
+
+function ScriptEscapeHtml(AContext: PJSContext; AThis: JSValueConst; ACount: Integer; AArguments: PJSValueConst):
+  JSValue; cdecl;
+begin
+  Result := AnswerWith(AContext, ACount, AArguments,
+    function(AScript: TQuickJSReportScript; const AText: string): JSValue
+    begin
+      Result := AScript.ToScript(ReportHtmlEscape(AText));
+    end);
+end;
+
+function ScriptValue(AContext: PJSContext; AThis: JSValueConst; ACount: Integer; AArguments: PJSValueConst): JSValue;
+  cdecl;
+begin
+  Result := AnswerWith(AContext, ACount, AArguments,
+    function(AScript: TQuickJSReportScript; const AText: string): JSValue
+    begin
+      if AScript.FIsLoading then
+        raise EReportEngine.Create(SRes(@SReportScriptOutside));
+      Result := AScript.ToScript(AScript.FHost.Value(AText));
+    end);
 end;
 
 { The functions of expressions, for a script: ROUND(amount, 2), KOREANMONEY(total). One entry of the engine's takes the
@@ -154,21 +251,25 @@ begin
   end;
 end;
 
-constructor TQuickJSReportScript.Create(const ASource: string; const AValue: TReportScriptValue; ASeed: Cardinal);
+constructor TQuickJSReportScript.Create(const ASource: string; AHost: TReportScriptHost; ASeed, ATimeLimit: Cardinal);
 begin
   inherited Create;
-  FValue := AValue;
+  FHost := AHost;
   FFunctions := TDictionary<string, JSValue>.Create;
 
   FRuntime := TQuickJSRuntime.Create;
   if ReportScriptMemoryLimit > 0 then
     FRuntime.SetMemoryLimit(ReportScriptMemoryLimit);
-  FRuntime.SetExecutionTimeout(ReportScriptTimeLimit);
+  FRuntime.SetExecutionTimeout(ATimeLimit);
   { the language's own objects alone: nothing of the runtime's (files, fetch, timers) is installed }
   FContext := TQuickJSContext.Create(FRuntime);
   JS_SetContextOpaque(FContext.Handle, Self);
   FContext.RegisterFunction('value', ScriptValue, 1);
   FContext.RegisterFunction('__report', ScriptFunction, 1);
+  FContext.RegisterFunction('__field', ScriptField, 1);
+  FContext.RegisterFunction('__parameter', ScriptParameter, 1);
+  FContext.RegisterFunction('__log', ScriptLog, 1);
+  FContext.RegisterFunction('escapeHtml', ScriptEscapeHtml, 1);
 
   try
     var Helpers := FContext.Eval(DateHelpers, 'dates');
@@ -176,16 +277,24 @@ begin
     FFromDate := Helpers.GetProperty('fromDate');
     FContext.Eval(Format(SeededRandom, [Int64(ASeed)]), 'random').Free;
     FContext.Eval(FunctionsForScripts, 'functions').Free;
-    Inc(FDepth);
-    try
-      FContext.Eval(ASource, 'script').Free;
-    finally
-      Dec(FDepth);
-    end;
+    FContext.Eval(ReportNames, 'names').Free;
   except
     on Error: EQuickJSException do
-      raise EReportScript.Create(SRes(@SReportScriptFailed, [Error.Message]));
+      raise EReportScript.Create('', Error.Message);
   end;
+
+  { strict: a variable that is not declared, a property an event's object does not have }
+  var Source := UTF8String(ASource);
+  FRuntime.ResetDeadline;
+  FIsLoading := True;
+  Inc(FDepth);
+  var Loaded := JS_Eval(FContext.Handle, PAnsiChar(Source), NativeUInt(Length(Source)), 'script',
+    JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_STRICT);
+  Dec(FDepth);
+  FIsLoading := False;
+  if JS_IsException_(Loaded) then
+    RaiseException('');
+  JS_FreeValue(FContext.Handle, Loaded);
 end;
 
 destructor TQuickJSReportScript.Destroy;
@@ -199,6 +308,7 @@ begin
   FContext := nil;
   FRuntime := nil;
   FFunctions.Free;
+  FHost.Free;
   inherited;
 end;
 
@@ -337,7 +447,7 @@ begin
   end;
 
   if JS_IsException_(Answer) then
-    raise EReportScript.Create(SRes(@SReportScriptFailed, [AName + '(): ' + FContext.GetException]));
+    RaiseException(AName);
   try
     Result := FromScript(Answer);
   finally
@@ -345,7 +455,7 @@ begin
   end;
 end;
 
-function TQuickJSReportScript.CallWith(const AName: string; const ANames: TArray<string>;
+function TQuickJSReportScript.CallWith(const AName: string; const ANames: TArray<string>; AFixed: Integer;
   var AValues: TArray<Variant>): Variant;
 begin
   var Context := FContext.Handle;
@@ -360,8 +470,10 @@ begin
     Names[I] := UTF8String(ANames[I]);
     Given[I] := ToScript(AValues[I]);
     { the object takes the value }
-    JS_SetPropertyStr(Context, Subject, PAnsiChar(Names[I]), JS_DupValue(Context, Given[I]));
+    JS_DefinePropertyValueStr(Context, Subject, PAnsiChar(Names[I]), JS_DupValue(Context, Given[I]),
+      if I < AFixed then JS_PROP_ENUMERABLE else JS_PROP_ENUMERABLE or JS_PROP_WRITABLE);
   end;
+  JS_PreventExtensions(Context, Subject);
 
   var Named := FunctionOf(AName);
   var Answer: JSValue;
@@ -376,9 +488,9 @@ begin
 
   try
     if JS_IsException_(Answer) then
-      raise EReportScript.Create(SRes(@SReportScriptFailed, [AName + '(): ' + FContext.GetException]));
+      RaiseException(AName);
     Result := FromScript(Answer);
-    for var I := 0 to High(ANames) do
+    for var I := AFixed to High(ANames) do
     begin
       var Left := JS_GetPropertyStr(Context, Subject, PAnsiChar(Names[I]));
       try
@@ -404,100 +516,162 @@ begin
   end;
 end;
 
-function CheckReportScript(const ASource: string; out AMessage: string; out ALine, AColumn: Integer): Boolean;
-const
-  FileName: UTF8String = 'script';
-var
-  Handle: PJSContext;
+{ what an error of the engine's says, and where in the script: 0, 0 when that is not known }
+procedure ReadError(AContext: PJSContext; const AError: JSValueConst; out AMessage: string; out ALine, AColumn: Integer);
 
   function TextOf(const AValue: JSValueConst): string;
   begin
-    var Text := JS_ToCString(Handle, AValue);
+    var Text := JS_ToCString(AContext, AValue);
     if Text = nil then
     begin
-      JS_FreeValue(Handle, JS_GetException(Handle));
+      JS_FreeValue(AContext, JS_GetException(AContext));
       Exit('');
     end;
     Result := string(UTF8String(Text));
-    JS_FreeCString(Handle, Text);
+    JS_FreeCString(AContext, Text);
   end;
 
-  function NumberOf(const AError: JSValueConst; AName: PAnsiChar): Integer;
+  function NumberOf(AName: PAnsiChar): Integer;
   begin
     Result := 0;
-    var Named := JS_GetPropertyStr(Handle, AError, AName);
+    var Named := JS_GetPropertyStr(AContext, AError, AName);
     if JS_IsException_(Named) then
-      JS_FreeValue(Handle, JS_GetException(Handle))
+      JS_FreeValue(AContext, JS_GetException(AContext))
     else if not JS_IsUndefined_(Named) then
     begin
       var Number: Int32 := 0;
-      if JS_ToInt32(Handle, @Number, Named) = 0 then
+      if JS_ToInt32(AContext, @Number, Named) = 0 then
         Result := Number;
     end;
-    JS_FreeValue(Handle, Named);
+    JS_FreeValue(AContext, Named);
   end;
 
+begin
+  ALine := 0;
+  AColumn := 0;
+  AMessage := TextOf(AError);
+  if not JS_IsObject_(AError) then
+    Exit;
+  ALine := NumberOf('lineNumber');
+  AColumn := NumberOf('columnNumber');
+  if ALine > 0 then
+    Exit;
+
+  { "    at amountBeforePrint (script:3:14)": the innermost of the script's own }
+  var Stack := JS_GetPropertyStr(AContext, AError, 'stack');
+  var Text := if JS_IsException_(Stack) or JS_IsUndefined_(Stack) then '' else TextOf(Stack);
+  JS_FreeValue(AContext, Stack);
+  var Found := Pos('script:', Text);
+  if Found = 0 then
+    Exit;
+  var Parts := Text.Substring(Found + Length('script:') - 1).Split([':', ')', #10, ' ']);
+  if Length(Parts) > 0 then
+    ALine := StrToIntDef(Parts[0], 0);
+  if Length(Parts) > 1 then
+    AColumn := StrToIntDef(Parts[1], 0);
+end;
+
+procedure TQuickJSReportScript.RaiseException(const AFunction: string);
+begin
+  var Problem: string;
+  var Line, Column: Integer;
+  var Error := JS_GetException(FContext.Handle);
+  ReadError(FContext.Handle, Error, Problem, Line, Column);
+  JS_FreeValue(FContext.Handle, Error);
+  raise EReportScript.Create(AFunction, Problem, Line, Column);
+end;
+
+function CheckReportScript(const ASource: string; out AMessage: string; out ALine, AColumn: Integer): Boolean;
 begin
   AMessage := '';
   ALine := 0;
   AColumn := 0;
   var Runtime: IQuickJSRuntime := TQuickJSRuntime.Create;
   var Context: IQuickJSContext := TQuickJSContext.Create(Runtime);
-  Handle := Context.Handle;
 
   var Source := UTF8String(ASource);
-  var Compiled := JS_Eval(Handle, PAnsiChar(Source), NativeUInt(Length(Source)), PAnsiChar(FileName),
-    JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_COMPILE_ONLY);
+  var Compiled := JS_Eval(Context.Handle, PAnsiChar(Source), NativeUInt(Length(Source)), 'script',
+    JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_STRICT or JS_EVAL_FLAG_COMPILE_ONLY);
   Result := not JS_IsException_(Compiled);
   if Result then
   begin
-    JS_FreeValue(Handle, Compiled);
+    JS_FreeValue(Context.Handle, Compiled);
     Exit;
   end;
 
-  var Error := JS_GetException(Handle);
+  var Error := JS_GetException(Context.Handle);
+  ReadError(Context.Handle, Error, AMessage, ALine, AColumn);
+  JS_FreeValue(Context.Handle, Error);
+end;
+
+function NewReportScript(const ASource: string; AHost: TReportScriptHost; ASeed: Cardinal): TReportScript;
+begin
+  Result := TQuickJSReportScript.Create(ASource, AHost, ASeed, ReportScriptTimeLimit);
+end;
+
+type
+  { a script that is loaded to be looked at: no report behind it }
+  TProbeHost = class(TReportScriptHost)
+  public
+    function Value(const AExpression: string): Variant; override;
+    function FindField(const AName: string; out AValue: Variant): Boolean; override;
+    function FindParameter(const AName: string; out AValue: Variant): Boolean; override;
+    procedure Log(const AText: string); override;
+  end;
+
+function TProbeHost.Value(const AExpression: string): Variant;
+begin
+  Result := Null;
+end;
+
+function TProbeHost.FindField(const AName: string; out AValue: Variant): Boolean;
+begin
+  AValue := Null;
+  Result := True;
+end;
+
+function TProbeHost.FindParameter(const AName: string; out AValue: Variant): Boolean;
+begin
+  AValue := Null;
+  Result := True;
+end;
+
+procedure TProbeHost.Log(const AText: string);
+begin
+end;
+
+function NewScriptProbe(const ASource: string; out AMessage: string; out ALine: Integer): TReportScriptProbe;
+const
+  { what runs outside the functions should be next to nothing }
+  LoadLimit = 1000;
+begin
+  AMessage := '';
+  ALine := 0;
   try
-    AMessage := TextOf(Error);
-    if JS_IsObject_(Error) then
+    Result := TQuickJSReportScript.Create(ASource, TProbeHost.Create, 0, LoadLimit);
+  except
+    on Error: EReportScript do
     begin
-      ALine := NumberOf(Error, 'lineNumber');
-      AColumn := NumberOf(Error, 'columnNumber');
-      if ALine = 0 then
-      begin
-        { "    at script:3:14" }
-        var Stack := JS_GetPropertyStr(Handle, Error, 'stack');
-        var Text := if JS_IsException_(Stack) or JS_IsUndefined_(Stack) then '' else TextOf(Stack);
-        JS_FreeValue(Handle, Stack);
-        var Found := Pos(string(FileName) + ':', Text);
-        if Found > 0 then
-        begin
-          var Parts := Text.Substring(Found + Length(FileName)).Split([':', ')', #10, ' ']);
-          if Length(Parts) > 0 then
-            ALine := StrToIntDef(Parts[0], 0);
-          if Length(Parts) > 1 then
-            AColumn := StrToIntDef(Parts[1], 0);
-        end;
-      end;
+      AMessage := Error.Problem;
+      ALine := Error.Line;
+      Result := nil;
     end;
-  finally
-    JS_FreeValue(Handle, Error);
   end;
 end;
 
-function NewReportScript(const ASource: string; const AValue: TReportScriptValue; ASeed: Cardinal): TReportScript;
-begin
-  Result := TQuickJSReportScript.Create(ASource, AValue, ASeed);
-end;
-
 var
-  ReportingScriptResStrings: array[0..0] of TResStringItem;
+  ReportingScriptResStrings: array[0..2] of TResStringItem;
 
 initialization
-  ReportingScriptResStrings[0].Res := @SReportScriptFailed; ReportingScriptResStrings[0].Name := 'SReportScriptFailed';
+  ReportingScriptResStrings[0].Res := @SReportScriptNoField; ReportingScriptResStrings[0].Name := 'SReportScriptNoField';
+  ReportingScriptResStrings[1].Res := @SReportScriptNoParameter; ReportingScriptResStrings[1].Name := 'SReportScriptNoParameter';
+  ReportingScriptResStrings[2].Res := @SReportScriptOutside; ReportingScriptResStrings[2].Name := 'SReportScriptOutside';
   RegisterLangStrings('Reporting.Script', ReportingScriptResStrings);
   ReportScriptFactory := NewReportScript;
+  ReportScriptProbeFactory := NewScriptProbe;
 
 finalization
+  ReportScriptProbeFactory := nil;
   ReportScriptFactory := nil;
   UnregisterLangStrings(ReportingScriptResStrings);
 

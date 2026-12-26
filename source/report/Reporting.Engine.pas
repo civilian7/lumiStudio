@@ -23,6 +23,29 @@ uses
 type
   EReportEngine = class(Exception);
 
+  { A script that does not load, a function of it that raised, took too long or set what cannot be printed. Message has
+    all of it; Problem what the script said }
+  EReportScript = class(EReportEngine)
+  private
+    FProblem, FFunctionName, FBandName, FItemName: string;
+    FLine, FColumn, FRow, FPage: Integer;
+    procedure WriteMessage;
+  public
+    constructor Create(const AFunction, AProblem: string; ALine: Integer = 0; AColumn: Integer = 0);
+    { the innermost place stays: a second call changes nothing }
+    procedure Locate(const ABand, AItem: string; ARow, APage: Integer);
+    property Problem: string read FProblem;
+    property FunctionName: string read FFunctionName;
+    { of the script, from 1; 0: not known }
+    property Line: Integer read FLine;
+    property Column: Integer read FColumn;
+    property BandName: string read FBandName;
+    property ItemName: string read FItemName;
+    { from 1; 0: outside the rows, before the pages }
+    property Row: Integer read FRow;
+    property Page: Integer read FPage;
+  end;
+
   { a name the application answers itself; AHandled False leaves it to the data }
   TReportValueEvent = procedure(ASender: TObject; const AName: string; var AValue: Variant; var AHandled: Boolean)
     of object;
@@ -30,21 +53,31 @@ type
 
   { The template's script as the engine sees it. This package has no script engine: what runs it is the
     application's (Reporting.Script, in reportscript: QuickJS) }
-  TReportScript = class
+  TReportScript = class(TReportScriptProbe)
   public
-    function HasFunction(const AName: string): Boolean; virtual; abstract;
     function Call(const AName: string; const AArguments: TArray<Variant>): Variant; virtual; abstract;
-    { an event: the function is called with one object that has ANames as its properties; AValues come back as the
-      function left them }
-    function CallWith(const AName: string; const ANames: TArray<string>; var AValues: TArray<Variant>): Variant;
-      virtual; abstract;
+    { an event: the function is called with one object that has ANames as its properties and takes no other; the first
+      AFixed of them cannot be set. AValues come back as the function left them }
+    function CallWith(const AName: string; const ANames: TArray<string>; AFixed: Integer;
+      var AValues: TArray<Variant>): Variant; virtual; abstract;
   end;
 
-  { a report expression for the script: "Amount", "SUM(Amount)" }
-  TReportScriptValue = reference to function(const AExpression: string): Variant;
-  { ASeed: where Math.random() begins, the same for each walk over a report's pages }
-  TReportScriptFactory = function(const ASource: string; const AValue: TReportScriptValue;
-    ASeed: Cardinal): TReportScript;
+  { what a script asks }
+  TReportScriptHost = class
+  public
+    { value("SUM(Amount)"): a report expression }
+    function Value(const AExpression: string): Variant; virtual; abstract;
+    { row.amount. False: there is no such field }
+    function FindField(const AName: string; out AValue: Variant): Boolean; virtual; abstract;
+    { params.closing }
+    function FindParameter(const AName: string; out AValue: Variant): Boolean; virtual; abstract;
+    procedure Log(const AText: string); virtual; abstract;
+  end;
+
+  { ASeed: where Math.random() begins, the same for each walk over a report's pages. AHost is the script's from then on,
+    which frees it }
+  TReportScriptFactory = function(const ASource: string; AHost: TReportScriptHost; ASeed: Cardinal): TReportScript;
+  TReportLogEvent = procedure(ASender: TObject; const AText: string) of object;
 
   TReportBarcodeImage = record
     { the bars in modules, within Width x Height }
@@ -214,6 +247,9 @@ type
     FFormScripts: TObjectDictionary<TReportDocument, TReportScript>;
     { by element and row (PlaceKey) }
     FAnswers: TDictionary<string, TEventAnswer>;
+    { what log() wrote, of the last walk }
+    FLog: TStringList;
+    FOnScriptLog: TReportLogEvent;
     FReads: TEventReads;
     { how often an event ran that is there to change the script's own variables: OnStartPage, OnAfterPrint }
     FScriptChanges: Integer;
@@ -342,12 +378,22 @@ type
     function FormScript(ADocument: TReportDocument): TReportScript;
     { an event of the template: False when the handler is empty or the report is only being designed; a name the
       script does not have is an error. A form's events are functions of the form's own script }
-    function Fire(const AHandler: string; const ANames: TArray<string>; var AValues: TArray<Variant>;
+    function Fire(const AHandler: string; const ANames: TArray<string>; AFixed: Integer; var AValues: TArray<Variant>;
       out AAnswer: Variant): Boolean;
     { Fire, or the answer there is for this element on this row. AIsPlain: called with the values as its arguments,
       not with an object }
-    function Ask(AElement: TReportElement; const AHandler: string; const ANames: TArray<string>;
+    function Ask(AElement: TReportElement; const AHandler: string; const ANames: TArray<string>; AFixed: Integer;
       var AValues: TArray<Variant>; out AAnswer: Variant; AIsPlain: Boolean = False): Boolean;
+    { the event's place in a script's error }
+    procedure Locate(AError: EReportScript; ABand: TReportBand; AItem: TReportItem);
+    function CurrentRow: Integer;
+    procedure WriteLog(const AText: string);
+    procedure SendLog;
+    { a script read a number that has more digits than it can hold }
+    procedure NoteInexact(const AName: string; const AValue: Variant);
+    function FindField(const AName: string; out AValue: Variant): Boolean;
+    function FindGiven(const AName: string; out AValue: Variant): Boolean;
+    function FindOutside(const AName: string; out AValue: Variant): Boolean;
     function PlaceKey(AElement: TReportElement): string;
     function GroupsNow: string;
     function PrintedNow: string;
@@ -355,7 +401,7 @@ type
     procedure ForgetAnswers(AContext: TRowContext);
     procedure ItemBeforePrint(AItem: TReportItem; var AShown: Boolean);
     procedure TextBeforePrint(AItem: TReportTextItem; var AShown: Boolean; var AText: string; var AValue: Variant;
-      const AFormat: string; var ALook: TTextLook);
+      var AFormat: string; var ALook: TTextLook; var AAlign: TReportHorzAlign);
     { by the template: VisibleIf, onBand, the band's event. Measured and printed alike }
     function Shown(ABand: TReportBand): Boolean;
     { and by the application (OnBandPrint), asked only when the band is printed }
@@ -386,6 +432,8 @@ type
     function CallFunction(const AName: string; const AArguments: TArray<Variant>; out AValue: Variant): Boolean; override;
     property OnGetValue: TReportValueEvent read FOnGetValue write FOnGetValue;
     property OnBandPrint: TReportBandEvent read FOnBandPrint write FOnBandPrint;
+    { what the script's log() wrote, a line each, when the report is made or has failed }
+    property OnScriptLog: TReportLogEvent read FOnScriptLog write FOnScriptLog;
     { what the events get as their sender: the component over the engine }
     property EventSender: TObject read FEventSender write FEventSender;
     { what signs the pages of a template with SignatureCode; the caller's. Without it such a report does not run: a
@@ -425,6 +473,15 @@ resourcestring
   SReportNoRoom = '쪽에 내용을 둘 자리가 없습니다. 여백, 머리글, 바닥글의 높이를 확인하십시오';
   SReportNoScript = '리포트에 스크립트가 있지만 이 프로그램에는 스크립트 엔진이 없습니다';
   SReportNoHandler = '스크립트에 %s 함수가 없습니다';
+  SReportScriptFailed = '리포트 스크립트: %s';
+  SReportBadScriptValue = '%s에 넣을 수 없는 값입니다: %s';
+  SReportAtLine = '스크립트 %d번째 줄';
+  SReportAtBand = '밴드 %s';
+  SReportAtItem = '항목 %s';
+  SReportAtRow = '%d번째 행';
+  SReportAtPage = '%d쪽';
+  SReportInexact = '%s: 자릿수가 많아 스크립트에서는 끝자리가 달라질 수 있습니다. 계산은 value("식")으로 하십시오';
+  SReportLogCut = '기록이 %d줄을 넘어 나머지는 버렸습니다';
   SReportItemError = '%s: %s';
   SReportFormDepth = '템플릿이 템플릿을 너무 깊이 부릅니다: %s';
   SReportFontReplaced = '글꼴 "%s" 이(가) 없거나 TrueType 이 아니어서 "%s" 으로 바꾸었습니다';
@@ -590,6 +647,140 @@ begin
 end;
 {$ENDREGION}
 
+{$REGION 'scripts'}
+constructor EReportScript.Create(const AFunction, AProblem: string; ALine, AColumn: Integer);
+begin
+  inherited Create('');
+  FFunctionName := AFunction;
+  FProblem := AProblem;
+  FLine := ALine;
+  FColumn := AColumn;
+  WriteMessage;
+end;
+
+procedure EReportScript.WriteMessage;
+begin
+  var Places: TArray<string> := nil;
+  if FLine > 0 then
+    Places := Places + [SRes(@SReportAtLine, [FLine])];
+  if FBandName <> '' then
+    Places := Places + [SRes(@SReportAtBand, [FBandName])];
+  if FItemName <> '' then
+    Places := Places + [SRes(@SReportAtItem, [FItemName])];
+  if FRow > 0 then
+    Places := Places + [SRes(@SReportAtRow, [FRow])];
+  if FPage > 0 then
+    Places := Places + [SRes(@SReportAtPage, [FPage])];
+
+  var Said := if FFunctionName = '' then FProblem else FFunctionName + '(): ' + FProblem;
+  Message := SRes(@SReportScriptFailed, [Said + (if Places = nil then '' else ' (' + string.Join(', ', Places) + ')')]);
+end;
+
+procedure EReportScript.Locate(const ABand, AItem: string; ARow, APage: Integer);
+begin
+  if FBandName <> '' then
+    Exit;
+  FBandName := ABand;
+  FItemName := AItem;
+  FRow := ARow;
+  FPage := APage;
+  WriteMessage;
+end;
+
+type
+  TEngineHost = class(TReportScriptHost)
+  private
+    FEngine: TReportEngine;
+  public
+    constructor Create(AEngine: TReportEngine);
+    function Value(const AExpression: string): Variant; override;
+    function FindField(const AName: string; out AValue: Variant): Boolean; override;
+    function FindParameter(const AName: string; out AValue: Variant): Boolean; override;
+    procedure Log(const AText: string); override;
+  end;
+
+constructor TEngineHost.Create(AEngine: TReportEngine);
+begin
+  inherited Create;
+  FEngine := AEngine;
+end;
+
+function TEngineHost.Value(const AExpression: string): Variant;
+begin
+  Result := FEngine.ExpressionOf(AExpression).Evaluate(FEngine);
+  FEngine.NoteInexact(AExpression, Result);
+end;
+
+function TEngineHost.FindField(const AName: string; out AValue: Variant): Boolean;
+begin
+  Result := FEngine.FindField(AName, AValue);
+  if Result then
+    FEngine.NoteInexact(AName, AValue);
+end;
+
+function TEngineHost.FindParameter(const AName: string; out AValue: Variant): Boolean;
+begin
+  Result := FEngine.FParameters.TryGetValue(LowerCase(AName), AValue) or
+    FEngine.FData.Values.TryGetValue(LowerCase(AName), AValue);
+  if Result then
+    FEngine.NoteInexact(AName, AValue);
+end;
+
+procedure TEngineHost.Log(const AText: string);
+begin
+  FEngine.WriteLog(AText);
+end;
+
+function TReportEngine.CurrentRow: Integer;
+begin
+  Result := if FContexts = nil then 0 else FContexts[High(FContexts)].Current + 1;
+end;
+
+procedure TReportEngine.Locate(AError: EReportScript; ABand: TReportBand; AItem: TReportItem);
+begin
+  var Band := if ABand.Name <> '' then ABand.Name else BandKindName(ABand.Kind);
+  var Item := if AItem = nil then '' else if AItem.Name <> '' then AItem.Name else AItem.TypeName;
+  AError.Locate(Band, Item, CurrentRow, FPages.Count);
+end;
+
+procedure TReportEngine.WriteLog(const AText: string);
+const
+  MostLines = 10000;
+begin
+  if FLog.Count > MostLines then
+    Exit;
+  if FLog.Count = MostLines then
+  begin
+    FLog.Add(SRes(@SReportLogCut, [MostLines]));
+    Exit;
+  end;
+
+  var Place := '';
+  if FPrinting <> nil then
+  begin
+    Place := SRes(@SReportAtBand, [if FPrinting.Name <> '' then FPrinting.Name else BandKindName(FPrinting.Kind)]);
+    if CurrentRow > 0 then
+      Place := Place + ', ' + SRes(@SReportAtRow, [CurrentRow]);
+    Place := Place + ': ';
+  end;
+  FLog.Add(Place + AText);
+end;
+
+procedure TReportEngine.NoteInexact(const AName: string; const AValue: Variant);
+begin
+  { a Double keeps every number of fifteen digits }
+  if ReportValueIsNull(AValue) or not VarIsNumeric(AValue) or (VarType(AValue) in [varDouble, varSingle, varBoolean]) or
+    VarIsOrdinal(AValue) and (Abs(Double(AValue)) < 1E15) then
+    Exit;
+  var Digits := '';
+  for var Letter in VarToStr(AValue) do
+    if CharInSet(Letter, ['1'..'9']) or (Letter = '0') and (Digits <> '') then
+      Digits := Digits + Letter;
+  if Length(Digits.TrimRight(['0'])) > 15 then
+    FPages.Warnings.Add(SRes(@SReportInexact, [AName]));
+end;
+{$ENDREGION}
+
 {$REGION 'life'}
 constructor TReportEngine.Create(ADocument: TReportDocument; AData: TReportData);
 begin
@@ -609,12 +800,14 @@ begin
   FCharts := TDictionary<string, TBytes>.Create;
   FFormScripts := TObjectDictionary<TReportDocument, TReportScript>.Create([doOwnsValues]);
   FAnswers := TDictionary<string, TEventAnswer>.Create;
+  FLog := TStringList.Create;
   for var Parameter in ADocument.Parameters do
     FParameters.AddOrSetValue(LowerCase(Parameter.Name), ReportParameterValue(Parameter.Value));
 end;
 
 destructor TReportEngine.Destroy;
 begin
+  FLog.Free;
   FAnswers.Free;
   FFormScripts.Free;
   FScript.Free;
@@ -923,7 +1116,8 @@ begin
     AValue := AContext.Table[AContext.Rows[AContext.Current], Column];
 end;
 
-function TReportEngine.FindValue(const AName: string; out AValue: Variant): Boolean;
+{ by the application, by the values a form item gives its form }
+function TReportEngine.FindGiven(const AName: string; out AValue: Variant): Boolean;
 begin
   if Assigned(FOnGetValue) then
   begin
@@ -946,7 +1140,13 @@ begin
         AValue := FForms[I].Values[J];
         Exit(True);
       end;
+  Result := False;
+end;
 
+function TReportEngine.FindValue(const AName: string; out AValue: Variant): Boolean;
+begin
+  if FindGiven(AName, AValue) then
+    Exit(True);
   for var I := High(FContexts) downto 0 do
     if FieldOf(FContexts[I], AName, AValue) then
       Exit(True);
@@ -986,25 +1186,40 @@ begin
     end;
   end
   else
-  begin
-    { outside its rows: the title's name of the first one, a table of one row (the company) }
-    var Main := if FContexts = nil then MainContext else nil;
-    if (Main <> nil) and FieldOf(Main, AName, AValue) then
-      Exit(True);
+    Exit(FindOutside(AName, AValue));
+  Result := True;
+end;
+
+{ outside its rows: the title's name of the first one, a table of one row (the company) }
+function TReportEngine.FindOutside(const AName: string; out AValue: Variant): Boolean;
+begin
+  var Main := if FContexts = nil then MainContext else nil;
+  if (Main <> nil) and FieldOf(Main, AName, AValue) then
+    Exit(True);
+  if Pos('.', AName) > 0 then
     for var Table in FData.Tables do
     begin
       var Single := NewContext(nil, Table);
       try
         Single.Rows := if Table.RowCount > 0 then TArray<Integer>.Create(0) else nil;
-        if (Pos('.', AName) > 0) and FieldOf(Single, AName, AValue) then
+        if FieldOf(Single, AName, AValue) then
           Exit(True);
       finally
         Single.Free;
       end;
     end;
-    Exit(False);
-  end;
-  Result := True;
+  Result := False;
+end;
+
+{ row.name of a script: a field, as an expression finds it, and nothing else of that name }
+function TReportEngine.FindField(const AName: string; out AValue: Variant): Boolean;
+begin
+  if FindGiven(AName, AValue) then
+    Exit(True);
+  for var I := High(FContexts) downto 0 do
+    if FieldOf(FContexts[I], AName, AValue) then
+      Exit(True);
+  Result := FindOutside(AName, AValue);
 end;
 
 { the data band that prints the rows a name belongs to; nil }
@@ -2907,6 +3122,7 @@ type
     Table: TBandImage;
     Text, Format: string;
     Value: Variant;
+    Align: TReportHorzAlign;
   end;
 begin
   Result := TBandImage.Create;
@@ -2973,8 +3189,9 @@ begin
             end;
           end;
           Places[ItemIndex].Look := LookOf(Item);
+          Places[ItemIndex].Align := TextItem.HorzAlign;
           TextBeforePrint(TextItem, Places[ItemIndex].Shown, Text, Places[ItemIndex].Value,
-            Places[ItemIndex].Format, Places[ItemIndex].Look);
+            Places[ItemIndex].Format, Places[ItemIndex].Look, Places[ItemIndex].Align);
           Places[ItemIndex].Text := Text;
           var OnSide := (TextItem.Angle = 90) or (TextItem.Angle = 270);
           var TextRoom := (if OnSide then Item.Height else Item.Width) - 2 * TextItem.Padding;
@@ -3003,6 +3220,11 @@ begin
             Places[ItemIndex].Height := Places[ItemIndex].Table.Height;
         end;
       except
+        on Error: EReportScript do
+        begin
+          Locate(Error, ABand, Item);
+          raise;
+        end;
         on Error: Exception do
           raise EReportEngine.CreateFmt(SRes(@SReportItemError), [if Item.Name <> '' then Item.Name else
             BandKindName(ABand.Kind), Error.Message]);
@@ -3055,11 +3277,11 @@ begin
       begin
         var TextItem := TReportTextItem(Item);
         AddBox(Result, Item, Bounds, Places[I].Look);
-        AddTextLines(Result, Item, Bounds, Places[I].Look, Places[I].Layout, TextItem.HorzAlign, TextItem.VertAlign,
+        AddTextLines(Result, Item, Bounds, Places[I].Look, Places[I].Layout, Places[I].Align, TextItem.VertAlign,
           TextItem.Padding, TextItem.Angle);
         if not FDesigning then
           AddCell(Result, Item, Bounds, Places[I].Look, Places[I].Layout, Places[I].Text, Places[I].Format,
-            Places[I].Value, TextItem.HorzAlign, TextItem.VertAlign, TextItem.Padding, TextItem.Angle,
+            Places[I].Value, Places[I].Align, TextItem.VertAlign, TextItem.Padding, TextItem.Angle,
             TextItem.Wrap <> wrNone, True);
         if not FDesigning then
         begin
@@ -3242,6 +3464,19 @@ begin
     FRepeated.AddOrSetValue(Pair.Key, Pair.Value);
 end;
 
+function SaidValue(const AValue: Variant): string;
+begin
+  Result := if ReportValueIsNull(AValue) then 'null' else VarToStr(AValue);
+end;
+
+{ a check the function may have set }
+function Truth(const AFunction, AProperty: string; const AValue: Variant): Boolean;
+begin
+  if VarType(AValue) <> varBoolean then
+    raise EReportScript.Create(AFunction, SRes(@SReportBadScriptValue, [AProperty, SaidValue(AValue)]));
+  Result := Boolean(AValue);
+end;
+
 function IsFalse(const AValue: Variant): Boolean;
 begin
   Result := (VarType(AValue) = varBoolean) and not Boolean(AValue);
@@ -3259,19 +3494,27 @@ begin
   var PrintingBefore := FPrinting;
   FPrinting := ABand;
   try
-    Result := IsTrue(ABand.VisibleIf);
-    var Answer: Variant;
-    if Result and (FScript <> nil) and FScript.HasFunction('onBand') then
-    begin
-      var Arguments: TArray<Variant> := [ABand.Name, BandKindName(ABand)];
-      Ask(ABand, 'onBand', nil, Arguments, Answer, True);
-      Result := not IsFalse(Answer);
-    end;
-    if Result and (Trim(ABand.OnBeforePrint) <> '') then
-    begin
-      var Values: TArray<Variant> := [ABand.Name, BandKindName(ABand), True];
-      if Ask(ABand, ABand.OnBeforePrint, ['name', 'kind', 'visible'], Values, Answer) then
-        Result := not IsFalse(Answer) and not IsFalse(Values[2]);
+    try
+      Result := IsTrue(ABand.VisibleIf);
+      var Answer: Variant;
+      if Result and (FScript <> nil) and FScript.HasFunction('onBand') then
+      begin
+        var Arguments: TArray<Variant> := [ABand.Name, BandKindName(ABand)];
+        Ask(ABand, 'onBand', nil, 0, Arguments, Answer, True);
+        Result := not IsFalse(Answer);
+      end;
+      if Result and (Trim(ABand.OnBeforePrint) <> '') then
+      begin
+        var Values: TArray<Variant> := [ABand.Name, BandKindName(ABand), True];
+        if Ask(ABand, ABand.OnBeforePrint, ['name', 'kind', 'visible'], 2, Values, Answer) then
+          Result := Truth(Trim(ABand.OnBeforePrint), 'visible', Values[2]) and not IsFalse(Answer);
+      end;
+    except
+      on Error: EReportScript do
+      begin
+        Locate(Error, ABand, nil);
+        raise;
+      end;
     end;
   finally
     FPrinting := PrintingBefore;
@@ -3287,8 +3530,16 @@ begin
   try
     var Values: TArray<Variant> := [ABand.Name, BandKindName(ABand), Int64(FPages.Count), AIsRepeated];
     var Answer: Variant;
-    if Fire(ABand.OnAfterPrint, ['name', 'kind', 'page', 'repeated'], Values, Answer) then
-      Inc(FScriptChanges);
+    try
+      if Fire(ABand.OnAfterPrint, ['name', 'kind', 'page', 'repeated'], 4, Values, Answer) then
+        Inc(FScriptChanges);
+    except
+      on Error: EReportScript do
+      begin
+        Locate(Error, ABand, nil);
+        raise;
+      end;
+    end;
   finally
     FPrinting := PrintingBefore;
   end;
@@ -3307,7 +3558,7 @@ begin
   FPages.Pages.Add(FPage);
   var PageValues: TArray<Variant> := [Int64(FPages.Count)];
   var PageAnswer: Variant;
-  if Fire(FDocument.OnStartPage, ['page'], PageValues, PageAnswer) then
+  if Fire(FDocument.OnStartPage, ['page'], 1, PageValues, PageAnswer) then
     Inc(FScriptChanges);
   FRow := FDocument.MarginTop;
   FSigned := nil;
@@ -4170,7 +4421,7 @@ begin
   FDocument.GetPageSize(FPageWidth, FPageHeight);
   var NoValues: TArray<Variant> := nil;
   var Answer: Variant;
-  Fire(FDocument.OnStart, nil, NoValues, Answer);
+  Fire(FDocument.OnStart, nil, 0, NoValues, Answer);
   StartPage;
 
   for var Band in FDocument.Bands do
@@ -4230,6 +4481,7 @@ end;
 { a new one for each walk: what the script counted in the first is not there in the second }
 procedure TReportEngine.OpenScript;
 begin
+  FLog.Clear;
   FFormScripts.Clear;
   FreeAndNil(FScript);
   FScript := NewScript(FDocument);
@@ -4245,12 +4497,7 @@ begin
   if not Assigned(ReportScriptFactory) then
     raise EReportEngine.Create(SRes(@SReportNoScript));
 
-  var Engine := Self;
-  Result := ReportScriptFactory(Source,
-    function(const AExpression: string): Variant
-    begin
-      Result := Engine.ExpressionOf(AExpression).Evaluate(Engine);
-    end, FSeed);
+  Result := ReportScriptFactory(Source, TEngineHost.Create(Self), FSeed);
 end;
 
 function TReportEngine.FormScript(ADocument: TReportDocument): TReportScript;
@@ -4261,7 +4508,8 @@ begin
   FFormScripts.Add(ADocument, Result);
 end;
 
-function TReportEngine.Fire(const AHandler: string; const ANames: TArray<string>; var AValues: TArray<Variant>;
+function TReportEngine.Fire(const AHandler: string; const ANames: TArray<string>; AFixed: Integer;
+  var AValues: TArray<Variant>;
   out AAnswer: Variant): Boolean;
 begin
   AAnswer := Null;
@@ -4271,7 +4519,7 @@ begin
   var Script := if FForms = nil then FScript else FormScript(FForms[High(FForms)].Document);
   if (Script = nil) or not Script.HasFunction(Name) then
     raise EReportEngine.Create(SRes(@SReportNoHandler, [Name]));
-  AAnswer := Script.CallWith(Name, ANames, AValues);
+  AAnswer := Script.CallWith(Name, ANames, AFixed, AValues);
   Result := True;
 end;
 
@@ -4334,6 +4582,7 @@ begin
 end;
 
 function TReportEngine.Ask(AElement: TReportElement; const AHandler: string; const ANames: TArray<string>;
+  AFixed: Integer;
   var AValues: TArray<Variant>; out AAnswer: Variant; AIsPlain: Boolean): Boolean;
 begin
   AAnswer := Null;
@@ -4368,7 +4617,7 @@ begin
     if AIsPlain then
       AAnswer := FScript.Call(AHandler, AValues)
     else
-      Fire(AHandler, ANames, AValues, AAnswer);
+      Fire(AHandler, ANames, AFixed, AValues, AAnswer);
     Known.Reads := FReads;
   finally
     FReads := FReads + ReadsBefore;
@@ -4387,17 +4636,23 @@ end;
 
 procedure TReportEngine.ItemBeforePrint(AItem: TReportItem; var AShown: Boolean);
 begin
-  var Values: TArray<Variant> := [AItem.Name, AShown];
+  var Values: TArray<Variant> := [AItem.Name, AItem.TypeName, AShown];
   var Answer: Variant;
-  if Ask(AItem, AItem.OnBeforePrint, ['name', 'visible'], Values, Answer) then
-    AShown := not IsFalse(Answer) and not IsFalse(Values[1]);
+  if Ask(AItem, AItem.OnBeforePrint, ['name', 'type', 'visible'], 2, Values, Answer) then
+    AShown := Truth(AItem.OnBeforePrint, 'visible', Values[2]) and not IsFalse(Answer);
 end;
 
 { A file of cells takes the value where there is one, so what the function wrote must not leave the old one behind: a
   new text alone is a text there too, a new value alone is printed with the format, and with both the paper says the
   text and the cell has the value }
 procedure TReportEngine.TextBeforePrint(AItem: TReportTextItem; var AShown: Boolean; var AText: string;
-  var AValue: Variant; const AFormat: string; var ALook: TTextLook);
+  var AValue: Variant; var AFormat: string; var ALook: TTextLook; var AAlign: TReportHorzAlign);
+const
+  Names: TArray<string> = ('name', 'type', 'visible', 'text', 'value', 'format', 'color', 'fill', 'bold',
+    'italic', 'underline', 'strikeout', 'fontSize', 'fontName', 'horzAlign');
+  Aligns: array[TReportHorzAlign] of string = ('left', 'center', 'right', 'justify');
+var
+  Values: TArray<Variant>;
 
   function ColorText(AColor: TReportColor): string;
   begin
@@ -4407,49 +4662,85 @@ procedure TReportEngine.TextBeforePrint(AItem: TReportTextItem; var AShown: Bool
       Result := Result + IntToHex(AColor shr 24, 2);
   end;
 
-  function Truth(const AValue: Variant; ADefault: Boolean): Boolean;
+  procedure Refuse(APlace: Integer);
   begin
-    Result := if VarType(AValue) = varBoolean then Boolean(AValue) else ADefault;
+    raise EReportScript.Create(Trim(AItem.OnBeforePrint), SRes(@SReportBadScriptValue, [Names[APlace],
+      SaidValue(Values[APlace])]));
+  end;
+
+  function ColorAt(APlace: Integer; ADefault: TReportColor): TReportColor;
+  begin
+    { no fill at all: null or '' }
+    if (Names[APlace] = 'fill') and (ReportValueIsNull(Values[APlace]) or (VarToStr(Values[APlace]) = '')) then
+      Exit(0);
+    if not VarIsStr(Values[APlace]) or (Trim(VarToStr(Values[APlace])) = '') or
+      not TryReportColor(VarToStr(Values[APlace]), ADefault, Result) then
+      Refuse(APlace);
+  end;
+
+  function TruthAt(APlace: Integer): Boolean;
+  begin
+    Result := Truth(Trim(AItem.OnBeforePrint), Names[APlace], Values[APlace]);
   end;
 
 begin
   if Trim(AItem.OnBeforePrint) = '' then
     Exit;
-  var Values: TArray<Variant> := [AItem.Name, AShown, AText, AValue, ColorText(ALook.Color), ColorText(ALook.Fill),
-    ALook.Bold, ALook.Italic, ALook.Underline, ALook.FontSize, ALook.FontName];
+  Values := [AItem.Name, AItem.TypeName, AShown, AText, AValue, AFormat, ColorText(ALook.Color), ColorText(ALook.Fill),
+    ALook.Bold, ALook.Italic, ALook.Underline, ALook.Strikeout, ALook.FontSize, ALook.FontName, Aligns[AAlign]];
   var Answer: Variant;
-  if not Ask(AItem, AItem.OnBeforePrint, ['name', 'visible', 'text', 'value', 'color', 'fill', 'bold', 'italic',
-    'underline', 'fontSize', 'fontName'], Values, Answer) then
+  if not Ask(AItem, AItem.OnBeforePrint, Names, 2, Values, Answer) then
     Exit;
 
-  AShown := not IsFalse(Answer) and Truth(Values[1], AShown);
-  var Written := if ReportValueIsNull(Values[2]) then '' else VarToStr(Values[2]);
+  AShown := TruthAt(2) and not IsFalse(Answer);
+
+  var Written := if ReportValueIsNull(Values[3]) then '' else VarToStr(Values[3]);
+  var NewFormat := if ReportValueIsNull(Values[5]) then '' else VarToStr(Values[5]);
   var IsNewText := Written <> AText;
-  var IsNewValue := not SameVariant(Values[3], AValue);
+  var IsNewValue := not SameVariant(Values[4], AValue);
+  var IsNewFormat := NewFormat <> AFormat;
+  AFormat := NewFormat;
   if IsNewValue then
   begin
-    AValue := Values[3];
-    if not IsNewText then
-    begin
-      Written := FormatReportValue(AValue, AFormat);
-      { a value is no tags, as in the text as designed }
-      if (AItem is TReportHtmlItem) and not TReportHtmlItem(AItem).TagsInData then
-        Written := ReportHtmlEscape(Written);
-    end;
+    { reckoned from one the script did not have whole }
+    NoteInexact(AItem.Name, AValue);
+    AValue := Values[4];
   end
   else if IsNewText then
     AValue := Null;
+  if not IsNewText and (IsNewValue or IsNewFormat and not ReportValueIsNull(AValue)) then
+  begin
+    Written := FormatReportValue(AValue, AFormat);
+    { a value is no tags, as in the text as designed }
+    if (AItem is TReportHtmlItem) and not TReportHtmlItem(AItem).TagsInData then
+      Written := ReportHtmlEscape(Written);
+  end;
   AText := Written;
-  ALook.Color := ReportColorOf(VarToStr(Values[4]), ALook.Color);
-  ALook.Fill := ReportColorOf(VarToStr(Values[5]), ALook.Fill);
-  ALook.Bold := Truth(Values[6], ALook.Bold);
-  ALook.Italic := Truth(Values[7], ALook.Italic);
-  ALook.Underline := Truth(Values[8], ALook.Underline);
-  if VarIsNumeric(Values[9]) and (Double(Values[9]) > 0) then
-    ALook.FontSize := Double(Values[9]);
-  if VarToStr(Values[10]) <> '' then
-    ALook.FontName := VarToStr(Values[10]);
+
+  ALook.Color := ColorAt(6, ALook.Color);
+  ALook.Fill := ColorAt(7, ALook.Fill);
+  ALook.Bold := TruthAt(8);
+  ALook.Italic := TruthAt(9);
+  ALook.Underline := TruthAt(10);
+  ALook.Strikeout := TruthAt(11);
+  if ReportValueIsNull(Values[12]) or not VarIsNumeric(Values[12]) or (VarType(Values[12]) = varBoolean) or
+    not (Double(Values[12]) > 0) then
+    Refuse(12);
+  ALook.FontSize := Double(Values[12]);
+  if not VarIsStr(Values[13]) or (VarToStr(Values[13]) = '') then
+    Refuse(13);
+  ALook.FontName := VarToStr(Values[13]);
   ALook.Face := FPages.Fonts.Face(ALook.FontName, ALook.Bold, ALook.Italic);
+
+  var IsAlign := False;
+  for var Align := Low(TReportHorzAlign) to High(TReportHorzAlign) do
+    if VarIsStr(Values[14]) and (Aligns[Align] = VarToStr(Values[14])) then
+    begin
+      AAlign := Align;
+      IsAlign := True;
+    end;
+  if not IsAlign then
+    Refuse(14);
 end;
 
 function TReportEngine.CallFunction(const AName: string; const AArguments: TArray<Variant>; out AValue: Variant): Boolean;
@@ -4500,15 +4791,26 @@ begin
     for var Family in FPages.Fonts.Substituted do
       FPages.Warnings.Add(SRes(@SReportFontReplaced, [Family, ReportFallbackFamily]));
     Result := FPages;
+    SendLog;
   except
+    { what it wrote before it failed is what is asked for }
+    SendLog;
     FreeAndNil(FPages);
     raise;
   end;
 end;
+
+procedure TReportEngine.SendLog;
+begin
+  if Assigned(FOnScriptLog) then
+    for var Line in FLog do
+      FOnScriptLog(FEventSender, Line);
+  FLog.Clear;
+end;
 {$ENDREGION}
 
 var
-  ReportingEngineResStrings: array[0..14] of TResStringItem;
+  ReportingEngineResStrings: array[0..23] of TResStringItem;
 
 initialization
   ReportingEngineResStrings[0].Res := @SReportNoSuchTable; ReportingEngineResStrings[0].Name := 'SReportNoSuchTable';
@@ -4526,6 +4828,15 @@ initialization
   ReportingEngineResStrings[10].Res := @SReportNoHandler; ReportingEngineResStrings[10].Name := 'SReportNoHandler';
   ReportingEngineResStrings[13].Res := @SReportNoSigningKey; ReportingEngineResStrings[13].Name := 'SReportNoSigningKey';
   ReportingEngineResStrings[14].Res := @SReportSmallCode; ReportingEngineResStrings[14].Name := 'SReportSmallCode';
+  ReportingEngineResStrings[15].Res := @SReportScriptFailed; ReportingEngineResStrings[15].Name := 'SReportScriptFailed';
+  ReportingEngineResStrings[16].Res := @SReportBadScriptValue; ReportingEngineResStrings[16].Name := 'SReportBadScriptValue';
+  ReportingEngineResStrings[17].Res := @SReportAtLine; ReportingEngineResStrings[17].Name := 'SReportAtLine';
+  ReportingEngineResStrings[18].Res := @SReportAtBand; ReportingEngineResStrings[18].Name := 'SReportAtBand';
+  ReportingEngineResStrings[19].Res := @SReportAtItem; ReportingEngineResStrings[19].Name := 'SReportAtItem';
+  ReportingEngineResStrings[20].Res := @SReportAtRow; ReportingEngineResStrings[20].Name := 'SReportAtRow';
+  ReportingEngineResStrings[21].Res := @SReportAtPage; ReportingEngineResStrings[21].Name := 'SReportAtPage';
+  ReportingEngineResStrings[22].Res := @SReportInexact; ReportingEngineResStrings[22].Name := 'SReportInexact';
+  ReportingEngineResStrings[23].Res := @SReportLogCut; ReportingEngineResStrings[23].Name := 'SReportLogCut';
   RegisterLangStrings('Reporting.Engine', ReportingEngineResStrings);
 
 finalization

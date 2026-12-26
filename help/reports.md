@@ -602,6 +602,12 @@ PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁�
 ```
 
 - `value("식")`은 리포트의 값을 읽습니다. `value("amount")`, `value("SUM(amount)")`, `value("Page")`처럼 식에 쓰는 것은 모두 됩니다.
+- `row.amount`는 지금 행의 필드, `params.closing`은 매개변수입니다. 이름에 빈칸이 있으면 `row["unit price"]`로 적습니다. 둘 다 읽기 전용이고 없는 이름을 읽으면 오류입니다.
+- 금액은 `value("price * qty")`처럼 식으로 계산하는 편이 정확합니다. 스크립트의 숫자는 15자리까지만 정확합니다. 그보다 긴 값을 스크립트가 읽으면 미리보기에 경고가 나옵니다.
+- 자릿수 구분은 `FORMAT(n, "#,##0")`으로 합니다. `toLocaleString()`은 쉼표를 넣지 않습니다.
+- `log(값, …)`은 확인용 기록을 남깁니다. lumiReport에서는 메시지 패널에 나오고 앱에서는 `TReport.OnScriptLog`로 받습니다.
+- HTML 항목에 넣을 글은 `escapeHtml(text)`로 바꿔서 넣습니다.
+- 스크립트는 엄격 모드(strict)로 실행됩니다. 선언하지 않은 변수에 값을 넣으면 오류입니다.
 - `onBand(name, kind)` 함수를 두면 밴드를 찍기 전에 부릅니다. `false`를 돌려주면 그 밴드는 찍지 않습니다. `kind`는 `title`, `data`, `groupHeader`처럼 템플릿에 적는 이름입니다.
 - 식의 함수는 스크립트에서도 그대로 부릅니다. `KOREANMONEY(ABS(n))`, `ROUND(n / 7, 1)`처럼 대문자 이름으로 적습니다. 집계는 `value("SUM(amount)")`로 읽습니다. 스크립트에 같은 이름의 함수를 적으면 스크립트 안에서는 그 함수가 불립니다.
 - 날짜는 `Date`로 주고받습니다.
@@ -622,16 +628,20 @@ PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁�
 ]}]
 ```
 
-- 항목의 함수는 `item`을 받습니다. `name`과 `visible`이 있고 글 항목은 `text`, `value`, `color`, `fill`, `bold`, `italic`, `underline`, `fontSize`, `fontName`도 있습니다. 함수가 바꾼 값대로 찍습니다.
+- 항목의 함수는 `item`을 받습니다. `name`, `type`, `visible`이 있고 글 항목은 `text`, `value`, `format`, `color`, `fill`, `bold`, `italic`, `underline`, `strikeout`, `fontSize`, `fontName`, `horzAlign`(`left` `center` `right` `justify`)도 있습니다. 함수가 바꾼 값대로 찍습니다.
+- `name`, `type`, `kind`, `page`, `repeated`, `sender`는 읽기 전용입니다. 여기에 값을 넣거나 `item.colour`처럼 없는 속성에 값을 넣으면 오류입니다. `color`에 `red`, `bold`에 `1`을 넣는 것처럼 맞지 않는 값도 오류입니다.
 - `value`만 바꾸면 항목의 서식을 입혀 찍고 Excel 파일에도 새 값이 들어갑니다. `text`만 바꾸면 Excel에도 그 글이 들어갑니다. 둘 다 바꾸면 종이에는 `text`, Excel에는 `value`가 들어갑니다.
 - 밴드의 `onBeforePrint` 함수는 `name`, `kind`, `visible`을 받습니다.
 - `false`를 돌려주거나 `visible`을 `false`로 두면 그 항목이나 밴드는 찍지 않습니다.
 - `onStart`는 첫 밴드 앞에서 인자 없이 부르고 `onStartPage`는 쪽이 시작될 때 `page`(쪽 번호)를 넘겨 부릅니다.
-- `onAfterPrint`는 밴드가 종이에 놓일 때마다 한 번 부르고 `name`, `kind`, `page`, `repeated`를 넘깁니다. 다음 쪽에 되풀이한 머리글이면 `repeated`가 `true`입니다. 이미 찍은 뒤라 함수가 바꾼 값은 쓰지 않습니다.
+- `onAfterPrint`는 밴드가 종이에 놓일 때마다 한 번 부르고 `name`, `kind`, `page`, `repeated`를 넘깁니다. 다음 쪽에 되풀이한 머리글이면 `repeated`가 `true`입니다. 이미 찍은 뒤라 값을 바꿀 수 없습니다.
 - 횟수를 세거나 더하는 일은 `onAfterPrint`에서 하세요. `onBeforePrint`는 한 행에 한 번 부르지만, 쪽 번호처럼 달라진 값을 읽었거나 그사이 `onStartPage`나 `onAfterPrint`가 실행됐으면 다시 부릅니다.
 - `Math.random()`은 쪽수를 세느라 리포트를 두 번 만들어도 같은 순서로 나옵니다.
 - 이벤트에 적은 함수가 스크립트에 없으면 오류입니다.
 - 표의 칸에는 이벤트가 없습니다.
+- 대화상자의 함수에서는 매개변수만 읽습니다. 아직 행이 없어 `row`와 `value()`는 오류입니다.
+
+스크립트 오류는 `EReportScript`입니다. `FunctionName`, `Line`, `BandName`, `ItemName`, `Row`, `Page`에 자리가 있고 메시지에도 `스크립트 3번째 줄, 밴드 rows, 항목 amount, 12번째 행`처럼 나옵니다. `Validate`는 인쇄하기 전에 스크립트를 읽어 보고 없는 함수와 필드를 찾습니다. lumiReport의 메시지 패널에서 줄을 두 번 누르면 그 자리로 갑니다.
 
 lumiReport에서는 속성 창의 이벤트 탭에서 줄을 두 번 누르면 함수가 만들어지고 소스 탭이 열립니다.
 

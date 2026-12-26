@@ -1455,11 +1455,15 @@ end;
 
 procedure TReportViewerTests.Prompt_ScriptEvents;
 const
-  Template = '{"report":1,"parameters":[{"name":"who","value":"kim"},{"name":"year","kind":"number","value":"2026"}],' +
+  Template = '{"report":1,"parameters":[{"name":"who","value":"kim"},{"name":"year","kind":"number","value":"2026"},' +
+    '{"name":"kept","value":"7"}],' +
     '"script":["function opened(d) { d.who = d.who + \"!\"; }",' +
     '"function whoChanged(d) { d.year = d.who.length; }",' +
     '"function accepted(d) { if (d.year < 2000) return \"too early\"; d.who = d.sender; }",' +
-    '"function pressed(d) { return d.year > 0; }"],' +
+    '"function pressed(d) { return d.year > 0; }",' +
+    '"function told(d) { return params.who + \" \" + params.year + \" \" + params.kept; }",' +
+    '"function total(d) { return value(\"SUM(amount)\"); }", "function field(d) { return row.amount; }",' +
+    '"function typo(d) { d.yaer = 1; }"],' +
     '"dialog":{"name":"ask","caption":"조건","width":300,"height":120,"onShow":"opened","onAccept":"accepted",' +
     '"controls":[{"name":"whoEdit","kind":"edit","left":16,"top":16,"width":200,"parameter":"who","onChange":"whoChanged"},' +
     '{"name":"yearEdit","kind":"edit","left":16,"top":48,"width":200,"parameter":"year"},' +
@@ -1497,6 +1501,19 @@ begin
       begin
         Dialog.FireEvent('nobody', 'go');
       end, EReportEngine, 'a handler the script does not have');
+
+    Chk.AreEqual('ask 2027 7', string(Dialog.FireEvent('told', 'go')), 'params: as answered now, and what no editor has');
+    for var Name in ['total', 'field', 'typo'] do
+    begin
+      var Said := '';
+      try
+        Dialog.FireEvent(Name, 'go');
+      except
+        on Error: EReportScript do
+          Said := Error.Problem;
+      end;
+      Chk.IsTrue(Said.Contains(if Name = 'typo' then 'extensible' else '대화상자에서는'), Name + ': ' + Said);
+    end;
   finally
     Dialog.Free;
     Values.Free;

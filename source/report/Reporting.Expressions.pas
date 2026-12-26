@@ -18,6 +18,7 @@ type
 
   TReportAggregate = (raSum, raAvg, raMin, raMax, raCount);
 
+  TReportKnownName = reference to function(const AName: string): Boolean;
   TReportNode = class;
 
   { What an expression is evaluated in: the engine's rows, or a test's names }
@@ -51,7 +52,9 @@ type
     { every name in the tree, the aggregates' too }
     procedure CollectNames(ANames: TStrings);
     { raises on a function the expressions do not have: a template without a script has nobody to answer it }
-    procedure CheckCalls;
+    procedure CheckCalls; overload;
+    { AIsKnown: the functions there are beside the engine's own - the script's }
+    procedure CheckCalls(const AIsKnown: TReportKnownName); overload;
   end;
 
   TReportExpression = class
@@ -695,11 +698,16 @@ end;
 
 procedure TReportNode.CheckCalls;
 begin
+  CheckCalls(nil);
+end;
+
+procedure TReportNode.CheckCalls(const AIsKnown: TReportKnownName);
+begin
   NeedFunctions;
-  if (Kind = rnCall) and not Functions.ContainsKey(Word) then
+  if (Kind = rnCall) and not Functions.ContainsKey(Word) and not (Assigned(AIsKnown) and AIsKnown(Written)) then
     raise EReportExpression.CreateFmt(SRes(@SReportExprUnknownFunction), [Written]);
   for var Child in Children do
-    Child.CheckCalls;
+    Child.CheckCalls(AIsKnown);
 end;
 
 function Arithmetic(const AOperator: string; const ALeft, ARight: Variant): Variant;

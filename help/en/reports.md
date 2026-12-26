@@ -602,6 +602,12 @@ What an expression cannot work out goes into the template's `script` as a JavaSc
 ```
 
 - `value("expression")` reads a value of the report: `value("amount")`, `value("SUM(amount)")`, `value("Page")` - anything an expression may say.
+- `row.amount` is a field of the row being printed, `params.closing` a parameter. A name with a space is `row["unit price"]`. Both are read-only, and a name that does not exist is an error.
+- Calculate money with an expression: `value("price * qty")`. A script's number is exact to 15 digits; when a script reads a longer one, the preview warns.
+- Group digits with `FORMAT(n, "#,##0")`. `toLocaleString()` adds no commas.
+- `log(value, ...)` writes a line for debugging. lumiReport shows it in the messages panel, an application gets it from `TReport.OnScriptLog`.
+- Text for an HTML item goes through `escapeHtml(text)`.
+- Scripts run in strict mode: setting a variable that was not declared is an error.
 - A function `onBand(name, kind)` is called before a band is printed; returning `false` leaves that band out. `kind` is the name a template uses: `title`, `data`, `groupHeader`.
 - The functions of expressions are a script's too, by their upper-case names: `KOREANMONEY(ABS(n))`, `ROUND(n / 7, 1)`. Totals are read with `value("SUM(amount)")`. A function of the same name written in the script is the one the script calls.
 - A date is a `Date` on the script's side.
@@ -622,16 +628,20 @@ An item's and a band's `onBeforePrint`, a band's `onAfterPrint`, and the report'
 ]}]
 ```
 
-- An item's function gets `item`: `name` and `visible`, and for a text item also `text`, `value`, `color`, `fill`, `bold`, `italic`, `underline`, `fontSize` and `fontName`. What the function sets is what is printed.
+- An item's function gets `item`: `name`, `type` and `visible`, and for a text item also `text`, `value`, `format`, `color`, `fill`, `bold`, `italic`, `underline`, `strikeout`, `fontSize`, `fontName` and `horzAlign` (`left` `center` `right` `justify`). What the function sets is what is printed.
+- `name`, `type`, `kind`, `page`, `repeated` and `sender` are read-only. Setting one is an error, and so is setting a property that does not exist, such as `item.colour`, or a value that does not fit, such as `red` for `color` or `1` for `bold`.
 - A new `value` alone is printed with the item's format and goes to an Excel file as the value. A new `text` alone goes to Excel as that text. With both, the paper has `text` and Excel has `value`.
 - A band's `onBeforePrint` function gets `name`, `kind` and `visible`.
 - Returning `false`, or setting `visible` to `false`, leaves the item or the band out.
 - `onStart` is called without arguments before the first band, `onStartPage` with `page` (the page's number) as a page begins.
-- `onAfterPrint` is called once each time the band is put on paper, with `name`, `kind`, `page` and `repeated`, which is `true` for a header that comes again on the next page. The band is printed by then, so what the function sets is not used.
+- `onAfterPrint` is called once each time the band is put on paper, with `name`, `kind`, `page` and `repeated`, which is `true` for a header that comes again on the next page. The band is printed by then, so nothing can be set.
 - Count and add up in `onAfterPrint`. `onBeforePrint` is called once for a row, and again when something it read has changed, such as the page number, or when `onStartPage` or `onAfterPrint` ran in between.
 - `Math.random()` gives the same numbers when a report is made twice to count its pages.
 - A function an event names and the script does not have is an error.
 - A table's cells have no events.
+- A dialog's functions read parameters only. There are no rows yet, so `row` and `value()` are errors.
+
+A script error is an `EReportScript`. `FunctionName`, `Line`, `BandName`, `ItemName`, `Row` and `Page` say where, and so does the message: `script line 3, band rows, item amount, row 12`. `Validate` loads the script before anything is printed and finds functions and fields that do not exist. In lumiReport, a double click on a line of the messages panel goes to the place.
 
 In lumiReport, a double click on a line of the Events tab of the properties makes the function and opens the Source tab.
 
