@@ -75,7 +75,7 @@ Set-Content $toolsCfg -Encoding ASCII -Value $cfg
 # only by its source; *.res is ignored by git). lumires is built twice: the second time with its own icon.
 function Build-Tool([string]$src, [string[]]$extra) {
   $log = & (Join-Path $Bin 'ppcx64.exe') -n "@$toolsCfg" "@$(Join-Path $Root 'platform.cfg')" `
-    -B "-FU$Out" "-FE$(Join-Path $Root 'bin')" "-Fu$(Join-Path $Root 'tools\common')" `
+    -B "-FU$Out" "-FE$(Join-Path $Root 'bin')" "-Fu$(Join-Path $Root 'tools\common')" "-Fu$(Join-Path $Root 'tools\common\migrate')" `
     "-Fu$(Join-Path $Root 'source\net')" "-Fu$(Join-Path $Root 'source\system')" @extra $src 2>&1 | ForEach-Object { "$_" }
   if ($LASTEXITCODE -ne 0) {
     $log | Select-String 'Error|Fatal' | ForEach-Object { "  $_" }
@@ -95,7 +95,7 @@ Write-Host '  [OK] bin\lumires.exe'
 foreach ($tool in 'lumi', 'lumilsp', 'lumidbg') {
   $src = Join-Path $Root "tools\$tool\$tool.pas"
   $log = & (Join-Path $Bin 'ppcx64.exe') -n "@$toolsCfg" "@$(Join-Path $Root 'platform.cfg')" `
-    -B "-FU$Out" "-FE$(Join-Path $Root 'bin')" "-Fu$(Join-Path $Root 'tools\common')" `
+    -B "-FU$Out" "-FE$(Join-Path $Root 'bin')" "-Fu$(Join-Path $Root 'tools\common')" "-Fu$(Join-Path $Root 'tools\common\migrate')" `
     "-Fu$(Join-Path $Root 'source\net')" "-Fu$(Join-Path $Root 'source\system')" `
     "-Fu$(Join-Path $Root 'source\ide\insight')" $src 2>&1 | ForEach-Object { "$_" }
   if ($LASTEXITCODE -ne 0) {
