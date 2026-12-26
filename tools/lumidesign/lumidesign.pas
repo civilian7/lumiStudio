@@ -21,8 +21,8 @@ program lumidesign;
                                  enumeration values - and events; with classes
                                  named, only those
     lumidesign formcheck File.form ... [--json]   each file loaded as the
-                                 designer loads it (its base forms from the same
-                                 folder): syntax, classes, properties, values,
+                                 designer loads it (its base forms from its
+                                 folder and its project's: LumiFormBases): syntax, classes, properties, values,
                                  component references - file, line, column and a
                                  stable code. Event handlers and fields are the
                                  program's: lumi check sees those.
@@ -52,7 +52,7 @@ uses
   Windows, SysUtils, Classes, TypInfo,
   Win32.Foundation, Win32.UI.WindowsAndMessaging, Win32.Macros,
   Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.FormFile.Surface, Vcl.FormFile.Check,
-  Vcl.Buttons, DesignShot;
+  Vcl.Buttons, DesignShot, LumiFormBases;
 
 type
   { the REGPROCS export of a package (doc\DYNAMIC_PACKAGES.md) }
@@ -350,53 +350,11 @@ begin
   end;
 end;
 
-function FormFilesIn(const AFolder: string): TStringArray;
-var
-  SR: TSearchRec;
+{ AFileName's base forms (its extends), where the IDE's designer finds them too; the project of the current folder is
+  asked besides the form's own }
+function BasesOf(const AFileName, AText: string): TFormBases;
 begin
-  Result := nil;
-  if FindFirst(IncludeTrailingPathDelimiter(AFolder) + '*.form', faAnyFile, SR) = 0 then
-  try
-    repeat
-      Result := Result + [IncludeTrailingPathDelimiter(AFolder) + SR.Name];
-    until FindNext(SR) <> 0;
-  finally
-    FindClose(SR);
-  end;
-end;
-
-{ the form files in AFolder: which one declares AClass (form X: AClass ...) }
-function FormFileOfClass(const AFolder, AClass: string): string;
-begin
-  Result := '';
-  for var Candidate in FormFilesIn(AFolder) do
-  begin
-    var Text := ReadUtf8(Candidate);
-    var Header := Copy(Text, Pos('form ', Text), 200);
-    Header := Copy(Header, 1, Pos('{', Header));
-    var Colon := Pos(':', Header);
-    if (Colon > 0) and SameText(Trim(Copy(Header, Colon + 1, MaxInt)).Split([' ', '{'])[0], AClass) then
-      Exit(Candidate);
-  end;
-end;
-
-{ AText's base forms (extends), the farthest first, from AFileName's folder - as the IDE's designer reads them }
-function BaseFormTexts(const AFileName, AText: string): TArray<string>;
-begin
-  Result := nil;
-  var Current := AText;
-  for var Depth := 1 to 8 do
-  begin
-    var At := Pos(' extends ', Copy(Current, 1, Pos('{', Current)));
-    if At = 0 then
-      Break;
-    var BaseClass := Trim(Copy(Current, At + 9, Pos('{', Current) - At - 9));
-    var BaseFile := FormFileOfClass(ExtractFilePath(ExpandFileName(AFileName)), BaseClass);
-    if BaseFile = '' then
-      Break;
-    Current := ReadUtf8(BaseFile);
-    Result := [Current] + Result;
-  end;
+  Result := FindFormBases(AFileName, AText, GetCurrentDir);
 end;
 
 { the files named after the command (not --options) }
@@ -471,12 +429,12 @@ begin
       for var FileName in FileArguments do
       begin
         var Text := ReadUtf8(FileName);
-        var BaseTexts := BaseFormTexts(FileName, Text);
-        var Surface := SurfaceClassFor(Text, BaseTexts).Create(nil);
+        var Bases := BasesOf(FileName, Text);
+        var Surface := SurfaceClassFor(Text, Bases.Texts).Create(nil);
         try
-          var Designed := TDesignedForm.Create(Surface, Text, FileName, BaseTexts);
+          var Designed := TDesignedForm.Create(Surface, Text, FileName, Bases.Texts);
           try
-            for var Diagnostic in Designed.Diagnostics do
+            for var Diagnostic in Bases.Problems + Designed.Diagnostics do
             begin
               Result := False;
               if JsonOut then
@@ -511,15 +469,16 @@ begin
     for var FileName in FileArguments do
     begin
       var Text := ReadUtf8(FileName);
-      var BaseTexts := BaseFormTexts(FileName, Text);
-      var Surface := SurfaceClassFor(Text, BaseTexts).Create(nil);
+      var Bases := BasesOf(FileName, Text);
+      var Surface := SurfaceClassFor(Text, Bases.Texts).Create(nil);
       try
-        var Designed := TDesignedForm.Create(Surface, Text, FileName, BaseTexts);
+        var Designed := TDesignedForm.Create(Surface, Text, FileName, Bases.Texts);
         try
-          if Length(Designed.Diagnostics) > 0 then
+          var Diagnostics := Bases.Problems + Designed.Diagnostics;
+          if Length(Diagnostics) > 0 then
           begin
             { a file with errors is not rewritten: what the writer would drop is what is wrong }
-            for var Diagnostic in Designed.Diagnostics do
+            for var Diagnostic in Diagnostics do
               WriteLn(ErrOutput, Diagnostic.ToText);
             Result := False;
             Continue;

@@ -94,6 +94,8 @@ type
     function ParseObjectValue: TFormPropNode;
     procedure ParseBlock(ANode: TFormObjNode);
     procedure ParseBlockAt(ANode: TFormObjNode);
+    { the file's first lines alone: format, form Name: Type [extends Base]; nil when it starts otherwise }
+    function ParseHeader(const AText: string): TFormObjNode;
     function Parse(const AText: string): TFormObjNode;
   end;
 
@@ -659,8 +661,7 @@ begin
   ANode.EndCol := LastEndCol;
 end;
 
-{ the file: format 1, then form Name: Type [extends Base] and its block }
-function TFormTextParser.Parse(const AText: string): TFormObjNode;
+function TFormTextParser.ParseHeader(const AText: string): TFormObjNode;
 begin
   Result := nil;
   Source := AText;
@@ -718,6 +719,14 @@ begin
     else
       Error(Token.Line, Token.Col, 'LUMI1008', 'expected the base form''s type after "extends"');
   end;
+end;
+
+{ the file: format 1, then form Name: Type [extends Base] and its block }
+function TFormTextParser.Parse(const AText: string): TFormObjNode;
+begin
+  Result := ParseHeader(AText);
+  if Result = nil then
+    Exit;
   ParseBlock(Result);
   if Token.Kind <> tkEnd then
     Error(Token.Line, Token.Col, 'LUMI1008', 'unexpected text after the form''s closing "}"');

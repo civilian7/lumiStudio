@@ -1254,7 +1254,6 @@ function UsesClause(const AUnits: array of string): string;
 function RunToEnd(const AProgram: string; const AArguments: array of string; out AOutput: string;
   const AFolder: string = ''; AWithErrors: Boolean = False): Integer;
 function FormClassSlots(ALines: TStrings; const AFormClass: string; out AFieldAt, AMethodAt: Integer): Boolean;
-function FormFileOfClass(const AFolder, AClass: string): string;
 function TabOrderMoveHandler(const AMove: TProc<Integer>; ADelta: Integer): TNotifyEvent;
 function K32EnumProcesses(lpidProcess: PCardinal; cb: Cardinal; out lpcbNeeded: Cardinal): BOOL;
 function PascalLiteralText(const AText: string): string;
@@ -7442,21 +7441,6 @@ begin
     Result := FindDockSplitter(Child);
     if Assigned(Result) then
       Exit;
-  end;
-end;
-
-{ the form file in AFolder whose header names AClass (form X: AClass ...) }
-function FormFileOfClass(const AFolder, AClass: string): string;
-begin
-  Result := '';
-  for var Candidate in TDirectory.GetFiles(AFolder, '*.form') do
-  begin
-    var Text := TFile.ReadAllText(Candidate, TEncoding.UTF8);
-    var Header := Copy(Text, Pos('form ', Text), 200);
-    Header := Copy(Header, 1, Pos('{', Header));
-    var Colon := Pos(':', Header);
-    if (Colon > 0) and SameText(Trim(Copy(Header, Colon + 1, MaxInt)).Split([' ', '{'])[0], AClass) then
-      Exit(Candidate);
   end;
 end;
 

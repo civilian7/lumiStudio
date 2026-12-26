@@ -320,6 +320,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                              ('run_format.py', 'format', 'FORMAT OK'),
                              ('run_testlimit.py', 'test limit', 'TEST LIMIT OK'),
                              ('run_apppackages.py', 'app packages', 'APP PACKAGES OK'),
+                             ('run_formbases.py', 'form bases', 'FORM BASES OK'),
                              ('net/client/run_client.py', 'lumi client', 'CLIENT OK')]:
     run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / script)], capture_output=True, timeout=900,
                          creationflags=FLAGS)

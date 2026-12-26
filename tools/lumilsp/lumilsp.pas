@@ -14,7 +14,7 @@ program lumilsp;
 {$R lumilsp.res}
 
 uses
-  Windows, SysUtils, Classes, System.Json, LumiUses, LumiRun, LumiProjectFile;
+  Windows, SysUtils, Classes, System.Json, LumiUses, LumiRun, LumiProjectFile, LumiFormBases;
 
 var
   StdIn, StdOut: THandleStream;
@@ -655,8 +655,9 @@ begin
   Result := JsonObjectOf(['uri', PathToUri(APath), 'range', JsonObjectOf(['start', Position, 'end', Position.Clone])]);
 end;
 
-{ "procedure TClass.AMethod" in the project's units, for AClass and its ancestors }
-function FindHandler(ASchema: TJsonObject; const AProjectDir, AClass, AMethod: string): TJsonObject;
+{ "procedure TClass.AMethod" in the units a form's class and its base forms' may be in (LumiFormBases), for AClass and
+  its ancestors }
+function FindHandler(ASchema: TJsonObject; const AFormFile, AClass, AMethod: string): TJsonObject;
 begin
   Result := nil;
   var Candidates := TStringList.Create;
@@ -669,29 +670,32 @@ begin
       var ClassInfo := SchemaClass(ASchema, Current);
       Current := if Assigned(ClassInfo) then JStr(ClassInfo, 'parent') else '';
     end;
-    var Search: TSearchRec;
-    if FindFirst(IncludeTrailingPathDelimiter(AProjectDir) + '*.pas', faAnyFile, Search) <> 0 then
-      Exit;
-    try
-      repeat
-        var UnitPath := IncludeTrailingPathDelimiter(AProjectDir) + Search.Name;
-        Lines.LoadFromFile(UnitPath, TEncoding.UTF8);
-        for var LineIndex := 0 to Lines.Count - 1 do
-        begin
-          var Line := Trim(Lines[LineIndex]);
-          if not (Line.StartsWith('procedure ', True) or Line.StartsWith('function ', True)) then
-            Continue;
-          for var Candidate in Candidates do
+    for var Folder in FormFoldersOf(AFormFile) do
+    begin
+      var Search: TSearchRec;
+      if FindFirst(Folder + '*.pas', faAnyFile, Search) <> 0 then
+        Continue;
+      try
+        repeat
+          var UnitPath := Folder + Search.Name;
+          Lines.LoadFromFile(UnitPath, TEncoding.UTF8);
+          for var LineIndex := 0 to Lines.Count - 1 do
           begin
-            var Wanted := Candidate + '.' + AMethod;
-            var At := Pos(LowerCase(Wanted), LowerCase(Line));
-            if (At > 0) and ((At + Length(Wanted) > Length(Line)) or not IsIdentChar(Line[At + Length(Wanted)])) then
-              Exit(LocationJson(UnitPath, LineIndex, Pos(LowerCase(Wanted), LowerCase(Lines[LineIndex])) - 1));
+            var Line := Trim(Lines[LineIndex]);
+            if not (Line.StartsWith('procedure ', True) or Line.StartsWith('function ', True)) then
+              Continue;
+            for var Candidate in Candidates do
+            begin
+              var Wanted := Candidate + '.' + AMethod;
+              var At := Pos(LowerCase(Wanted), LowerCase(Line));
+              if (At > 0) and ((At + Length(Wanted) > Length(Line)) or not IsIdentChar(Line[At + Length(Wanted)])) then
+                Exit(LocationJson(UnitPath, LineIndex, Pos(LowerCase(Wanted), LowerCase(Lines[LineIndex])) - 1));
+            end;
           end;
-        end;
-      until FindNext(Search) <> 0;
-    finally
-      FindClose(Search);
+        until FindNext(Search) <> 0;
+      finally
+        FindClose(Search);
+      end;
     end;
   finally
     Lines.Free;
@@ -736,7 +740,7 @@ begin
         Exit;
       if JStr(Prop, 'kind') = 'event' then
       begin
-        Result := FindHandler(Schema, ProjectDirOf(Path), Root, Value);
+        Result := FindHandler(Schema, Path, Root, Value);
       end
       else if JStr(Prop, 'kind') = 'reference' then
         for var Index := 0 to High(Lines) do

@@ -292,7 +292,7 @@ implementation
 uses
   System.IOUtils, System.StrUtils, System.UITypes, System.TypInfo, System.Async, Vcl.Styles, Vcl.Base.ExtCtrls, Vcl.IdeServices, Vcl.Buttons, System.Lang,
   Vcl.Commands, Vcl.ComboBox, System.RegularExpressions, System.Json, IdeShell, IdeStrings,
-  IdeMenus, IdeDesignApi, IdeFormSearch, Vcl.Controls, Vcl.BarBase, System.Math, Insight.Lexer;
+  IdeMenus, IdeDesignApi, IdeFormSearch, Vcl.Controls, Vcl.BarBase, System.Math, Insight.Lexer, LumiFormBases;
 {$ENDREGION}
 
 procedure SortByPosition(var AControls: TArray<Vcl.Base.Controls.TControl>);
@@ -1466,27 +1466,14 @@ end;
 function TIdeFormDesigner.OpenDesignText(const AFileName, AText: string): TDesign;
 begin
   var Text := AText;
-  { the base forms, the farthest first: each one's extends, in the same folder }
-  var BaseTexts: TArray<string> := nil;
-  var Current := Text;
-  for var Depth := 1 to 8 do
-  begin
-    var At := Pos(' extends ', Copy(Current, 1, Pos('{', Current)));
-    if At = 0 then
-      Break;
-    var BaseClass := Trim(Copy(Current, At + 9, Pos('{', Current) - At - 9));
-    var BaseFile := FormFileOfClass(ExtractFilePath(AFileName), BaseClass);
-    if BaseFile = '' then
-      Break;
-    Current := TFile.ReadAllText(BaseFile, TEncoding.UTF8);
-    BaseTexts := [Current] + BaseTexts;
-  end;
+  { the base forms (extends): in its folder, else in its project's or the open project's }
+  var Bases := FindFormBases(AFileName, Text, Shell.FFolder);
   Result := TDesign.Create;
   Result.FileName := AFileName;
   { owned, through the design's own owner, by the shell: it goes with it (after the shell's destructor lets go of
     it); the owner of its own keeps form names apart between designs (SurfaceOwner) }
   Result.SurfaceOwner := TComponent.Create(Shell);
-  if NeedsFrameSurface(Text, BaseTexts) then
+  if NeedsFrameSurface(Text, Bases.Texts) then
     Result.Surface := TDesignFrameSurface.Create(Result.SurfaceOwner)
   else
     Result.Surface := TDesignSurface.Create(Result.SurfaceOwner);
@@ -1527,13 +1514,23 @@ begin
   { the sheet before the form's controls are made: they are drawn with it from the start }
   ApplyDesignStyles(Result);
   { its full name: file("...") values are read beside it }
-  Result.Designed := TDesignedForm.Create(Result.Surface, Text, AFileName, BaseTexts);
+  Result.Designed := TDesignedForm.Create(Result.Surface, Text, AFileName, Bases.Texts);
   Result.IsDataModule := IsDataModuleUnit(UnitFile);
   { it is no window: no title bar, no caption buttons }
   Result.Backdrop.NoCaption := Result.IsDataModule;
   CreateActionBar(Result);
   { in from the tab's corner, under the title bar the backdrop draws (pixels of the host window) }
   Result.Backdrop.PlaceSurface;
+  { a base form that is not found: what it makes is missing from the design }
+  for var Problem in Bases.Problems do
+  begin
+    var Entry := TOutputEntry.Create;
+    Entry.FileName := Problem.FileName;
+    Entry.Line := Problem.Line;
+    Entry.Column := Problem.Col;
+    Entry.Code := Problem.Code;
+    Shell.LogEntry(Problem.ToText, okError, Entry);
+  end;
   for var Diag in Result.Designed.Diagnostics do
     Shell.Log(Diag.ToText);
   Result.Designer := TFormDesigner.CreateDesigned(Result.Designed);
@@ -1572,7 +1569,7 @@ begin
   { errors in the form: what could not be read is not in the design, and saving the design would drop it from the
     file (a line, a component, the whole form). Shown as text instead (Delphi's), the file as it is; Alt+F12 makes
     the design once it reads }
-  if Length(Result.Designed.Diagnostics) > 0 then
+  if Length(Bases.Problems) + Length(Result.Designed.Diagnostics) > 0 then
   begin
     Result.SavedText := AText;
     Shell.Inspector.Component := nil;

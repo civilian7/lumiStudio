@@ -7881,10 +7881,12 @@ begin
                 Base := Classes.IndexOf(Ancestors[Base]);
               end;
             end;
-        { a base form in another folder: the design host looks beside the form alone }
+        { a base form the design host did not find, but one of the project's own (the folder it is in is in no project
+          file yet), and what it would have made }
         if (Fault.S['code'] = 'LUMI1014') and (Pos('"', Fault.S['message']) > 0) then
         begin
           var Component := Fault.S['message'].Split(['"'])[1];
+          Ours := Ours or (Classes.IndexOf(Component) >= 0);
           var Base := -1;
           for var J := 0 to High(Written) do
             if SameText(Written[J], Fault.S['file']) then
