@@ -35,7 +35,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.Generics.Collections, System.Json, LumiDfm, LumiAdapters, LumiTrace;
+  System.SysUtils, System.Classes, System.Generics.Collections, System.Json, LumiDfm, LumiAdapters, LumiTrace, Migrate.Objects;
 {$ENDREGION}
 
 type
@@ -174,7 +174,7 @@ type
     destructor Destroy; override;
   end;
 
-  TFormMigration = class
+  TFormMigration = class(TFormContext)
   private type
     TFont = record
       Family: string;
@@ -210,8 +210,6 @@ type
     FButtonFiles: TArray<string>;
     { the largest side of a picture in it }
     FButtonSize: Integer;
-    { the menu being read has an image list of its own; an item of it has a picture in the form's }
-    FMenuHasImages, FMenuHasShapes: Boolean;
     procedure Note(AGrade: TMigrateGrade; ALine: Integer; const ASubject, AText: string);
     function SchemaOf(const AClass: string; out AName: string): TJsonObject;
     function PropertyOf(ASchema: TJsonObject; const AName: string): TJsonObject;
@@ -219,15 +217,12 @@ type
     function HasRule(const AClass, AName: string): Boolean;
     function FindRule(const AName: string; out AClass, AKey: string): Boolean;
     procedure Normalize(AObject: TDfmObject; ASchema: TJsonObject);
-    procedure ShareToolBar(ABar: TDfmObject);
     procedure NormalizeItems(AObject: TDfmObject; AProperty: TDfmProperty);
     procedure SplitFlags(AObject: TDfmObject; AIndex: Integer; ARule: TJsonObject);
     function Scaled(const AName: string; AValue: TDfmValue): string;
     function PlainValue(const AComponent, AName: string; AValue: TDfmValue; AIndent: Integer): string;
     function CheckedValue(AObject: TDfmObject; AProperty: TDfmProperty; const AName: string; AKind: TJsonObject;
       const ASubject: string; AIndent: Integer; out AText: string): Boolean;
-    procedure ReadMenus(AParent: TDfmObject);
-    function MenuItem(AItem: TDfmObject): TDfmValue;
     procedure FormSize(ARoot: TDfmObject);
     procedure AddDefaults(AObject: TDfmObject);
     procedure WriteProperties(AObject: TDfmObject; const AClass: string; ASchema: TJsonObject; AIsRoot: Boolean; AIndent: Integer);
@@ -254,11 +249,16 @@ type
     Files: TArray<TMigrateFile>;
     { properties of the project's own base form, kept: the design host does not know them }
     RootKept: TArray<string>;
-    { properties and components carried over, and those left out without a word }
-    Carried, Dropped: Integer;
     { ASchema: lumi form schema's answer; AProjectClasses: the project's own forms and frames }
     constructor Create(ARules: TJsonObject; AResolver: TMigrateRules; AProjectClasses: TStrings);
     destructor Destroy; override;
+    function Descends(const AClass, ABase: string): Boolean; override;
+    function HasComponent(const AName: string): Boolean; override;
+    procedure Speak(const AComponent: string); override;
+    procedure Check(ALine: Integer; const ASubject, AText: string); override;
+    procedure ToDo(ALine: Integer; const ASubject, AText: string); override;
+    function GlyphList: string; override;
+    function GlyphIndex(const AData: TBytes): Integer; override;
     { the form's text. AAncestor: the class its own comes from in the unit ('': not known) }
     function Convert(ARoot: TDfmObject; const ASource, ATarget, AAncestor: string): string;
   end;
@@ -349,16 +349,6 @@ const
   DefaultFonts: array[0..8] of string = ('Tahoma', 'MS Sans Serif', 'MS Shell Dlg', 'MS Shell Dlg 2', 'Segoe UI', 'Malgun Gothic',
     '맑은 고딕', '굴림', 'Gulim');
   { a menu item's properties the platform's has by the same name }
-  ItemProperties: array[0..11] of string = ('Action', 'Caption', 'Checked', 'Default', 'Enabled', 'GroupIndex', 'Hint', 'ImageIndex', 'RadioItem',
-    'Tag', 'Visible', 'OnClick');
-
-function IsIn(const AText: string; const AList: array of string): Boolean;
-begin
-  for var Item in AList do
-    if SameText(Item, AText) then
-      Exit(True);
-  Result := False;
-end;
 
 function NumberNamed(const AName: string; const AList: array of TNamedNumber; out AValue: Integer): Boolean;
 begin
@@ -715,22 +705,6 @@ begin
     for var Column := 0 to Width - 1 do
       { from the lowest row up }
       Put(54 + OutRow * Row + Column * Size, APicture.Points[(RowCount - 1 - Row) * Width + Column], Size);
-end;
-
-{ Delphi's TShortCut: a virtual key in the low byte, Shift $2000, Ctrl $4000, Alt $8000 }
-function ShortCutText(ACode: Integer): string;
-begin
-  var Key := ACode and $FF;
-  var Name := case Key of
-    8: 'BkSp'; 9: 'Tab'; 13: 'Enter'; 27: 'Esc'; 32: 'Space'; 33: 'PgUp'; 34: 'PgDn'; 35: 'End'; 36: 'Home'; 37: 'Left';
-    38: 'Up'; 39: 'Right'; 40: 'Down'; 45: 'Ins'; 46: 'Del'; 106: 'Num *'; 107: 'Num +'; 109: 'Num -'; 111: 'Num /';
-    187: '+'; 188: ','; 189: '-'; 190: '.'; 191: '/'
-    else if (Key in [48..57]) or (Key in [65..90]) then string(Char(Key)) else if Key in [112..135] then 'F' + IntToStr(Key - 111)
-      else if Key in [96..105] then 'Num ' + IntToStr(Key - 96) else '';
-  if Name = '' then
-    Exit('');
-  Result := (if (ACode and $2000) <> 0 then 'Shift+' else '') + (if (ACode and $4000) <> 0 then 'Ctrl+' else '') +
-    (if (ACode and $8000) <> 0 then 'Alt+' else '') + Name;
 end;
 
 { ---- classes ---- }
@@ -1539,46 +1513,6 @@ begin
 end;
 
 { what is another kind of value here, before the properties are written: lines that are items, a set that is several }
-{ what a tool bar of Delphi's says for its buttons, which here have it themselves: the pictures, the size, and no text
-  without ShowCaptions }
-procedure TFormMigration.ShareToolBar(ABar: TDfmObject);
-
-  function TextOf(AObject: TDfmObject; const AName, ADefault: string): string;
-  begin
-    var Value := AObject.Find(AName);
-    Result := if Assigned(Value) then Value.Text else ADefault;
-  end;
-
-begin
-  var Images := TextOf(ABar, 'Images', '');
-  var Shows := SameText(TextOf(ABar, 'ShowCaptions', 'False'), 'True');
-  for var Child in ABar.Children do
-  begin
-    if not SameText(Child.TypeName, 'TToolButton') or (Child.Kind = doInherited) then
-      Continue;
-    var Style := TextOf(Child, 'Style', 'tbsButton');
-    var IsGap := SameText(Style, 'tbsSeparator') or SameText(Style, 'tbsDivider');
-    if not Shows or IsGap then
-      for var I := Child.Properties.Count - 1 downto 0 do
-        if SameText(Child.Properties[I].Name, 'Caption') or (IsGap and SameText(Child.Properties[I].Name, 'ImageIndex')) then
-        begin
-          Child.Properties.Delete(I);
-          Inc(Dropped);
-        end;
-    if (Images <> '') and not IsGap and Assigned(Child.Find('ImageIndex')) then
-      Child.Properties.Insert(0, TDfmProperty.Create('Images', TDfmValue.Create(dvName, Images), Child.Line));
-    if Child.Find('Height') = nil then
-      Child.Properties.Insert(0, TDfmProperty.Create('Height', TDfmValue.Create(dvNumber, TextOf(ABar, 'ButtonHeight', '22')), Child.Line));
-    { a width the text decides is the button's to find }
-    if not Shows and not SameText(TextOf(Child, 'AutoSize', 'False'), 'True') then
-    begin
-      if Child.Find('Width') = nil then
-        Child.Properties.Insert(0, TDfmProperty.Create('Width', TDfmValue.Create(dvNumber, TextOf(ABar, 'ButtonWidth', '23')), Child.Line));
-      Child.Properties.Add(TDfmProperty.Create('AutoFit', TDfmValue.Create(dvName, 'False'), Child.Line));
-    end;
-  end;
-end;
-
 procedure TFormMigration.Normalize(AObject: TDfmObject; ASchema: TJsonObject);
 
   function ItemsOf(const AName: string; ACount: Integer): TDfmValue;
@@ -1597,8 +1531,8 @@ procedure TFormMigration.Normalize(AObject: TDfmObject; ASchema: TJsonObject);
   end;
 
 begin
-  if (AObject.Kind <> doInherited) and not FOwn and SameText(AObject.TypeName, 'TToolBar') then
-    ShareToolBar(AObject);
+  if not FOwn then
+    ConvertObject(omObject, AObject, Self);
   for var I := AObject.Properties.Count - 1 downto 0 do
   begin
     var Item := AObject.Properties[I];
@@ -1824,105 +1758,42 @@ begin
     Result := False;
 end;
 
-{ ---- menus: a TMenuItem is an item of its menu, not a component ---- }
+{ ---- what a case of Migrate.Objects asks ---- }
 
-function TFormMigration.MenuItem(AItem: TDfmObject): TDfmValue;
+function TFormMigration.Descends(const AClass, ABase: string): Boolean;
 begin
-  Result := TDfmValue.Create(dvItem);
-  FComponent := AItem.Name;
-  for var Item in AItem.Properties do
-    { without a list of the menu's the number says nothing }
-    if SameText(Item.Name, 'ImageIndex') and not FMenuHasImages then
-      Inc(Dropped)
-    else if IsIn(Item.Name, ItemProperties) then
-    begin
-      Result.Properties.Add(TDfmProperty.Create(Item.Name, TDfmValue.Create(Item.Value.Kind, Item.Value.Text), Item.Line));
-      Inc(Carried);
-    end
-    else if SameText(Item.Name, 'ShortCut') and (Item.Value.Kind = dvNumber) then
-    begin
-      var Text := ShortCutText(StrToIntDef(Item.Value.Text, 0));
-      if Text <> '' then
-        Result.Properties.Add(TDfmProperty.Create('Shortcut', TDfmValue.Create(dvText, Text), Item.Line))
-      else if Item.Value.Text <> '0' then
-        Note(mgTodo, Item.Line, 'TMenuItem.ShortCut', 'a key with no name: ' + Item.Value.Text);
-    end
-    { a picture of its own, in the form's image list as a button's is; an item with a number in the menu's list shows that }
-    else if SameText(Item.Name, 'Bitmap.Data') and (Item.Value.Kind = dvBinary) then
-    begin
-      var Side: Integer;
-      if FMenuHasImages and (AItem.Number('ImageIndex', -1) >= 0) then
-        Inc(Dropped)
-      else
-      begin
-        var Index := if FMenuHasImages then -1 else ShapeIndex(Item.Value.Data, 1, Side);
-        if Index >= 0 then
-        begin
-          FMenuHasShapes := True;
-          Result.Properties.Add(TDfmProperty.Create('ImageIndex', TDfmValue.Create(dvNumber, IntToStr(Index)), Item.Line));
-          Inc(Carried);
-        end
-        else
-          Note(mgTodo, Item.Line, 'TMenuItem.Bitmap', 'the picture of an item: IconName, or ImageIndex in the Images of its menu');
-      end;
-    end
-    { letters to press that a menu here never makes up }
-    else if not IsIn(Item.Name, ['AutoHotkeys', 'AutoLineReduction']) then
-      Note(mgTodo, Item.Line, 'TMenuItem.' + Item.Name, 'a menu item has no ' + Item.Name);
-  if AItem.Name <> '' then
-  begin
-    Result.Properties.Add(TDfmProperty.Create('Name', TDfmValue.Create(dvText, AItem.Name), AItem.Line));
-    { a separator is seldom named in code: its field goes without a word }
-    var Caption := AItem.Find('Caption');
-    if (Caption = nil) or not Caption.IsWord('-') then
-      Note(mgCheck, AItem.Line, 'TMenuItem', 'an item of its menu, not a field of the form');
-  end;
-  if AItem.Children.Count > 0 then
-  begin
-    var Items := TDfmValue.Create(dvCollection);
-    for var Child in AItem.Children do
-      Items.Items.Add(MenuItem(Child));
-    Result.Properties.Add(TDfmProperty.Create('Items', Items, AItem.Line));
-  end;
+  Result := FResolver.Descends(AClass, ABase);
 end;
 
-procedure TFormMigration.ReadMenus(AParent: TDfmObject);
+function TFormMigration.HasComponent(const AName: string): Boolean;
 begin
-  for var Child in AParent.Children do
-    if (Child.Kind = doObject) and (FResolver.Descends(Child.TypeName, 'TPopupMenu') or FResolver.Descends(Child.TypeName, 'TMainMenu') or SameText(Child.TypeName, 'TPopupActionBar')) then
-    begin
-      var Images := Child.Find('Images');
-      FMenuHasImages := Assigned(Images) and (Images.Kind = dvName) and (FComponents.IndexOf(Images.Text) >= 0);
-      FMenuHasShapes := False;
-      var Items := TDfmValue.Create(dvCollection);
-      for var Item in Child.Children do
-        Items.Items.Add(MenuItem(Item));
-      Child.Children.Clear;
-      for var I := Child.Properties.Count - 1 downto 0 do
-        if not SameText(Child.Properties[I].Name, 'OnPopup') and not (FMenuHasImages and SameText(Child.Properties[I].Name, 'Images')) then
-        begin
-          FComponent := Child.Name;
-          if not IsIn(Child.Properties[I].Name, ['Left', 'Top', 'AutoHotkeys', 'AutoLineReduction', 'MenuAnimation', 'TrackButton', 'OwnerDraw', 'AutoPopup', 'ParentBiDiMode']) then
-            Note(mgTodo, Child.Properties[I].Line, Child.TypeName + '.' + Child.Properties[I].Name, 'a menu has no ' + Child.Properties[I].Name);
-          Child.Properties.Delete(I);
-        end;
-      if FResolver.Descends(Child.TypeName, 'TMainMenu') then
-      begin
-        { a menu bar is a control on the form, not a component it names }
-        FComponent := Child.Name;
-        Child.TypeName := 'TMenuBar';
-        Child.Properties.Insert(0, TDfmProperty.Create('Align', TDfmValue.Create(dvName, 'alTop'), Child.Line));
-        Note(mgCheck, Child.Line, 'TMainMenu', 'a TMenuBar, a control at the top: the form''s height includes it');
-      end;
-      if FMenuHasShapes then
-        Child.Properties.Add(TDfmProperty.Create('Images', TDfmValue.Create(dvName, FButtonList), Child.Line));
-      if Items.Items.Count > 0 then
-        Child.Properties.Add(TDfmProperty.Create('Items', Items, Child.Line))
-      else
-        Items.Free;
-    end
-    else
-      ReadMenus(Child);
+  Result := FComponents.IndexOf(AName) >= 0;
+end;
+
+procedure TFormMigration.Speak(const AComponent: string);
+begin
+  FComponent := AComponent;
+end;
+
+procedure TFormMigration.Check(ALine: Integer; const ASubject, AText: string);
+begin
+  Note(mgCheck, ALine, ASubject, AText);
+end;
+
+procedure TFormMigration.ToDo(ALine: Integer; const ASubject, AText: string);
+begin
+  Note(mgTodo, ALine, ASubject, AText);
+end;
+
+function TFormMigration.GlyphList: string;
+begin
+  Result := FButtonList;
+end;
+
+function TFormMigration.GlyphIndex(const AData: TBytes): Integer;
+begin
+  var Side: Integer;
+  Result := ShapeIndex(AData, 1, Side);
 end;
 
 { ---- a form's size: Width and Height are its client area here, StartPosition is Position ---- }
@@ -2819,7 +2690,7 @@ begin
   FButtonList := ARoot.Name + 'Glyphs';
   while FComponents.IndexOf(FButtonList) >= 0 do
     FButtonList := FButtonList + '_';
-  ReadMenus(ARoot);
+  ConvertTree(ARoot, Self);
   FComponent := ARoot.Name;
   FLines.Add('format 1');
   FLines.Add('');

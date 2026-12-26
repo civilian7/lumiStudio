@@ -1064,6 +1064,20 @@ def circle_checks():
         check(subprocess.run([next((WORK / 'circle-out').rglob('Circle.exe'))], timeout=30).returncode == 33, 'units of a library that use each other: it runs')
 
 
+# a case of its own (tools/common/migrate) that Migrate.Cases does not name is never asked, and nothing tells so; two with
+# one order stop lumi as it starts
+@side_by_side
+def case_checks():
+    folder = ROOT / 'tools' / 'common' / 'migrate'
+    listed = (folder / 'Migrate.Cases.pas').read_text(encoding='utf-8')
+    texts = {path.stem: path.read_text(encoding='utf-8') for path in folder.glob('Migrate.*.pas')}
+    cases = {name for name, text in texts.items() if re.search(r'^initialization\s+Register', text, re.M)}
+    check(len(cases) >= 11, 'the cases: found', sorted(cases))
+    check(not [name for name in cases if not re.search(re.escape(name) + r'[,;]', listed)], 'the cases: each is named in Migrate.Cases', sorted(cases))
+    orders = [found for text in texts.values() for found in re.findall(r'^  (Register\w+\((?:\w+, )?\d+), \w+\.Create\)', text, re.M)]
+    check(len(orders) == len(cases) and len(set(orders)) == len(orders), 'the cases: an order of its own for each', sorted(orders))
+
+
 # a program's icon: the file its settings name, the one in its .res, the one a new project gets; a console program has none
 @side_by_side
 def icon_checks():

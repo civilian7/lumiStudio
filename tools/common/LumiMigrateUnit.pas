@@ -17,7 +17,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.Generics.Collections, System.Generics.Defaults, System.Json, Insight.Lexer, LumiMigrate, LumiAdapters;
+  System.SysUtils, System.Classes, System.Generics.Collections, System.Generics.Defaults, System.Json, Insight.Lexer, LumiMigrate, LumiAdapters, Migrate.Sources;
 {$ENDREGION}
 
 type
@@ -70,12 +70,8 @@ type
     property Questions: TObjectDictionary<string, TMemberQuestion> read FQuestions;
   end;
 
-  TUnitMigration = class
+  TUnitMigration = class(TSourceText)
   private type
-    TEdit = record
-      Offset, Length: Integer;
-      Text: string;
-    end;
     { X.Member: where, of which of Delphi's classes }
     TUse = record
       { of the first token of X and of the member }
@@ -94,17 +90,13 @@ type
     end;
   private
     FContext: TUnitContext;
-    FText, FFileName, FTarget: string;
-    FTokens: TArray<TToken>;
-    FEdits: TList<TEdit>;
+    FFileName, FTarget: string;
     FFacts: TFormFacts;
     FUses: TList<TUse>;
     { variables with one class of components wherever they are declared }
     FVariables: TDictionary<string, string>;
     FLocal: TStringList;
-    FIsProgram: Boolean;
     FNeedsAdapters: Boolean;
-    FImplementation: Integer;
     FUsesInterface, FUsesImplementation: TArray<string>;
     FTold: TStringList;
     { names that turned out to be members of what a "with" is about }
@@ -119,13 +111,8 @@ type
     FUsesBefore: TStringList;
     { the names of the project's that the code uses, in small letters; nil: not looked for yet }
     FProjectWords: TStringList;
-    procedure Edit(AFirst, ALast: Integer; const AText: string);
-    procedure TakeOut(AFirst, ALast: Integer);
-    procedure PutAfter(AToken: Integer; const AText: string);
     procedure Tell(AGrade: TMigrateGrade; AToken: Integer; const ASubject, AText: string);
     function IsProjects(const AName: string): Boolean;
-    function After(AToken: Integer): TToken;
-    function Matching(AToken: Integer): Integer;
     function UnitName(const AName: string; AToken: Integer; out AKeep: Boolean): string;
     procedure ReadUses;
     procedure ReadDeclared;
@@ -138,12 +125,8 @@ type
     procedure AddUse(var AUse: TUse);
     procedure ReadWiths;
     procedure ReadMembers;
-    procedure ReadProgram;
     function ClassOf(const AName: string): string;
     function CountOf(AMember: Integer): Integer;
-    function IsStatement(AToken: Integer): Boolean;
-    function EndOfStatement(AToken: Integer): Integer;
-    function CommentOut(AFirst, ALast: Integer): Boolean;
     function TakeValueOut(const AName: string): Boolean;
     procedure ApplyUse(const AUse: TUse);
     procedure LearnMember(const AUse: TUse; const AFound: TCounterpart);
@@ -164,9 +147,11 @@ type
     PlatformUses: TArray<string>;
     constructor Create(AContext: TUnitContext; const AText, AFileName, ATarget: string);
     destructor Destroy; override;
+    function IsDeclaredByProject(const AName: string): Boolean; override;
+    procedure Check(AToken: Integer; const ASubject, AText: string); override;
+    procedure ToDo(AToken: Integer; const ASubject, AText: string); override;
     { the text, with the answers }
     function Finish: string;
-    property IsProgram: Boolean read FIsProgram;
     { by the names they have here }
     property UsesInterface: TArray<string> read FUsesInterface;
     property UsesImplementation: TArray<string> read FUsesImplementation;
@@ -212,14 +197,6 @@ const
     'uppercase', 'lowercase', 'stringreplace', 'timetostr', 'datetimetostr', 'quotedstr', 'chr', 'currtostr', 'extractfilename',
     'extractfilepath', 'concat', 'inttohex'];
   NumberFunctions: array of string = ['strtoint', 'strtointdef', 'length', 'round', 'trunc', 'ord', 'pos', 'high', 'low', 'max', 'min', 'rgb'];
-
-function Among(const AText: string; const AList: array of string): Boolean;
-begin
-  for var Item in AList do
-    if SameText(Item, AText) then
-      Exit(True);
-  Result := False;
-end;
 
 function IsPlain(const AName: string): Boolean;
 begin
@@ -501,13 +478,10 @@ end;
 
 constructor TUnitMigration.Create(AContext: TUnitContext; const AText, AFileName, ATarget: string);
 begin
-  inherited Create;
+  inherited Create(AText);
   FContext := AContext;
-  FText := AText;
   FFileName := AFileName;
   FTarget := ATarget;
-  FTokens := Tokenize(AText);
-  FEdits := TList<TEdit>.Create;
   FUses := TList<TUse>.Create;
   FVariables := TDictionary<string, string>.Create;
   FLocal := TStringList.Create;
@@ -545,20 +519,7 @@ begin
   ReadFields;
   ReadTypes;
   ReadMembers;
-  if FIsProgram then
-    ReadProgram;
-  { a class of its own on TWinControl: here that is the name for a parent of any kind, the properties are TCustomControl's }
-  for var I := 0 to High(FTokens) - 3 do
-    if FTokens[I].IsWord('=') and FTokens[I + 1].IsWord('class') and FTokens[I + 2].IsWord('(') and FTokens[I + 3].IsWord('TWinControl') then
-      Edit(I + 3, I + 3, 'TCustomControl');
-  { words of 16 bits, and a "forward" the interface needs none of }
-  for var I := 1 to High(FTokens) - 1 do
-    if FTokens[I - 1].IsWord(';') and FTokens[I + 1].IsWord(';') and
-      (FTokens[I].IsWord('far') or FTokens[I].IsWord('near') or (FTokens[I].IsWord('forward') and (I < FImplementation) and not FIsProgram)) then
-      TakeOut(I, I + 1)
-    { Delphi does without the semicolon behind it }
-    else if FTokens[I - 1].IsWord(';') and (FTokens[I].IsWord('far') or FTokens[I].IsWord('near')) and (FTokens[I + 1].IsWord('function') or FTokens[I + 1].IsWord('procedure')) then
-      TakeOut(I, I);
+  ConvertSource(smEnd, Self);
   { the names it says that nothing in it declares }
   for var I := 0 to High(FTokens) do
     if (FTokens[I].Kind = tkIdentifier) and ((I = 0) or not FTokens[I - 1].IsWord('.')) and not Among(FTokens[I].Text, Keywords) and
@@ -576,7 +537,6 @@ end;
 
 destructor TUnitMigration.Destroy;
 begin
-  FEdits.Free;
   FUses.Free;
   FVariables.Free;
   FLocal.Free;
@@ -590,39 +550,6 @@ begin
   Names.Free;
   Missing.Free;
   inherited;
-end;
-
-{ AText in place of the tokens AFirst .. ALast }
-procedure TUnitMigration.Edit(AFirst, ALast: Integer; const AText: string);
-begin
-  var Item: TEdit;
-  Item.Offset := FTokens[AFirst].Offset;
-  Item.Length := FTokens[ALast].Offset + Length(FTokens[ALast].Text) - Item.Offset;
-  Item.Text := AText;
-  FEdits.Add(Item);
-end;
-
-{ text behind a token, which may be changed itself }
-procedure TUnitMigration.PutAfter(AToken: Integer; const AText: string);
-begin
-  var Item: TEdit;
-  Item.Offset := FTokens[AToken].Offset + Length(FTokens[AToken].Text);
-  Item.Length := 0;
-  Item.Text := AText;
-  FEdits.Add(Item);
-end;
-
-{ the tokens AFirst .. ALast away, with the blanks and line ends before them }
-procedure TUnitMigration.TakeOut(AFirst, ALast: Integer);
-begin
-  Edit(AFirst, ALast, '');
-  var Item := FEdits.Last;
-  while (Item.Offset > 0) and CharInSet(FText[Item.Offset], [' ', #9, #10, #13]) do
-  begin
-    Dec(Item.Offset);
-    Inc(Item.Length);
-  end;
-  FEdits[FEdits.Count - 1] := Item;
 end;
 
 procedure TUnitMigration.Tell(AGrade: TMigrateGrade; AToken: Integer; const ASubject, AText: string);
@@ -653,27 +580,6 @@ begin
   for var Used in FUsesInterface + FUsesImplementation do
     if FContext.DeclaredIn.ContainsKey(Name + '|' + LowerCase(Used)) then
       Exit(True);
-end;
-
-function TUnitMigration.After(AToken: Integer): TToken;
-begin
-  Result := if AToken < High(FTokens) then FTokens[AToken + 1] else Default(TToken);
-end;
-
-{ the bracket that closes the one at AToken; the last token when none does }
-function TUnitMigration.Matching(AToken: Integer): Integer;
-begin
-  var Depth := 0;
-  for var I := AToken to High(FTokens) do
-    if FTokens[I].IsWord('(') or FTokens[I].IsWord('[') then
-      Inc(Depth)
-    else if FTokens[I].IsWord(')') or FTokens[I].IsWord(']') then
-    begin
-      Dec(Depth);
-      if Depth = 0 then
-        Exit(I);
-    end;
-  Result := High(FTokens);
 end;
 
 { ---- uses ---- }
@@ -1275,15 +1181,7 @@ end;
 
 procedure TUnitMigration.ReadMembers;
 begin
-  { TMenuItem.Create(Self): an item is of its menu here, and of nobody before it is added }
-  if FContext.ProjectNames.IndexOf('tmenuitem') < 0 then
-    for var I := 0 to High(FTokens) - 5 do
-      if FTokens[I].IsWord('TMenuItem') and FTokens[I + 1].IsWord('.') and FTokens[I + 2].IsWord('Create') and FTokens[I + 3].IsWord('(') then
-      begin
-        var Last := Matching(I + 3) - 1;
-        if (Last > I + 3) and not ((Last = I + 4) and FTokens[Last].IsWord('nil')) then
-          Edit(I + 4, Last, 'nil');
-      end;
+  ConvertSource(smMembers, Self);
   { StdCtrls.TEdit: the unit that has it here }
   for var I := 0 to High(FTokens) - 2 do
     if FTokens[I + 1].IsWord('.') and (FTokens[I].Kind = tkIdentifier) and (FTokens[I + 2].Kind = tkIdentifier) and FTokens[I + 2].Text.StartsWith('T') and
@@ -1486,36 +1384,6 @@ begin
       Item.IsAlone := Scopes[I].Depth = 1;
       AddUse(Item);
     end;
-end;
-
-{ AToken begins a statement }
-function TUnitMigration.IsStatement(AToken: Integer): Boolean;
-begin
-  Result := (AToken > 0) and Among(FTokens[AToken - 1].Text, [';', 'begin', 'then', 'else', 'do', 'try', 'finally', 'except', 'repeat', ':']);
-end;
-
-{ the last token of the statement AToken is in, without its semicolon }
-function TUnitMigration.EndOfStatement(AToken: Integer): Integer;
-begin
-  Result := AToken;
-  var At := AToken;
-  while At < High(FTokens) do
-  begin
-    if FTokens[At].IsWord('(') or FTokens[At].IsWord('[') then
-      At := Matching(At);
-    if Among(FTokens[At].Text, [';', 'end', 'else', 'until', 'except', 'finally']) then
-      Exit(At - 1);
-    Inc(At);
-  end;
-end;
-
-{ a comment in place of a statement: an empty one is one too }
-function TUnitMigration.CommentOut(AFirst, ALast: Integer): Boolean;
-begin
-  var Text := Copy(FText, FTokens[AFirst].Offset + 1, FTokens[ALast].Offset + Length(FTokens[ALast].Text) - FTokens[AFirst].Offset);
-  Result := (Pos('}', Text) = 0) and (Pos('begin', LowerCase(Text)) = 0);
-  if Result then
-    Edit(AFirst, ALast, '{ migrate: ' + Text + ' }');
 end;
 
 { "noValues" of the rules: values Delphi has and lumi has not (alCustom). A line that sets one goes out; False: no rule }
@@ -1795,20 +1663,21 @@ begin
   Adapter.AddProperty(Name, Kind, Enum);
 end;
 
-{ ---- a program ---- }
+{ ---- what a case of Migrate.Sources asks ---- }
 
-procedure TUnitMigration.ReadProgram;
+function TUnitMigration.IsDeclaredByProject(const AName: string): Boolean;
 begin
-  for var I := 0 to High(FTokens) - 2 do
-    if IsStatement(I) and FTokens[I + 1].IsWord('.') and (FTokens[I].IsWord('Application') or FTokens[I].IsWord('TStyleManager')) then
-    begin
-      if Among(FTokens[I + 2].Text, ['initialize', 'createform', 'run', 'title', 'showmainform', 'terminate']) then
-        Continue;
-      if CommentOut(I, EndOfStatement(I)) then
-        Tell(if FTokens[I + 2].IsWord('MainFormOnTaskbar') then mgCheck else mgTodo, I, FTokens[I].Text + '.' + FTokens[I + 2].Text, 'not here: the line is out');
-    end
-    else if IsStatement(I) and FTokens[I].IsWord('ReportMemoryLeaksOnShutdown') then
-      CommentOut(I, EndOfStatement(I));
+  Result := FContext.ProjectNames.IndexOf(LowerCase(AName)) >= 0;
+end;
+
+procedure TUnitMigration.Check(AToken: Integer; const ASubject, AText: string);
+begin
+  Tell(mgCheck, AToken, ASubject, AText);
+end;
+
+procedure TUnitMigration.ToDo(AToken: Integer; const ASubject, AText: string);
+begin
+  Tell(mgTodo, AToken, ASubject, AText);
 end;
 
 { ---- the end ---- }
