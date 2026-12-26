@@ -234,12 +234,13 @@ std::wstring MetaGetViews(OracleDB* ADB)
 /* 열 메타 SQL. 주의: VIRTUAL_COLUMN 은 ALL_TAB_COLUMNS 가 아니라 ALL_TAB_COLS 에만 있다(11.2·12.1·12.2 실측 ORA-00904) —
    ALL_TAB_COLUMNS 에서 읽으면 질의가 통째로 실패해 열 목록이 빈 배열이 된다. 그래서 모든 판에서 ALL_TAB_COLS 를
    숨은 열을 빼고 읽는다(ALL_TAB_COLUMNS = ALL_TAB_COLS 중 HIDDEN_COLUMN='NO'). IDENTITY_COLUMN 은 12c 부터 —
-   11g 는 ID 열이 없으므로 'NO'. */
+   11g 는 ID 열이 없으므로 'NO'.
+   DATA_DEFAULT 는 LONG 이라 여기서 묻지 않는다: LONG 이 있는 조회는 행을 미리 받지 못해 열마다 왕복이 한 번이다(QueryColumns). */
 static std::string ColumnsSql(const OracleDB* ADB)
 {
     const bool LLegacy = ADB->majorVersion > 0 && ADB->majorVersion < 12;
     std::string LSql =
-        "SELECT c.COLUMN_NAME, c.DATA_TYPE, c.NULLABLE, c.DATA_DEFAULT, "
+        "SELECT c.COLUMN_NAME, c.DATA_TYPE, c.NULLABLE, c.DEFAULT_LENGTH, "
         "c.COLUMN_ID, c.DATA_LENGTH, c.DATA_PRECISION, c.DATA_SCALE, "
         "c.VIRTUAL_COLUMN, ";
     LSql += LLegacy ? "'NO' " : "c.IDENTITY_COLUMN ";
@@ -251,10 +252,39 @@ static std::string ColumnsSql(const OracleDB* ADB)
     return LSql;
 }
 
+/* The rows of ColumnsSql, with the text of the default (empty: none) in place of its length. */
+static bool QueryColumns(OracleDB* ADB, const wchar_t* ATable, SimpleResult& AOut)
+{
+    if (!QueryPrimaryParam(ADB, ColumnsSql(ADB).c_str(), ATable, AOut))
+        return false;
+
+    bool LHasDefaults = false;
+    for (auto& R : AOut.rows)
+        LHasDefaults = LHasDefaults || !R[3].empty();
+    if (!LHasDefaults)
+        return true;
+
+    SimpleResult LDefaults;
+    if (!QueryPrimaryParam(ADB,
+        "SELECT c.COLUMN_NAME, c.DATA_DEFAULT "
+        "FROM ALL_TAB_COLS c "
+        "WHERE c.OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
+        "AND c.TABLE_NAME = '%s' AND c.HIDDEN_COLUMN = 'NO' AND c.DEFAULT_LENGTH > 0", ATable, LDefaults))
+        return false;
+    for (auto& R : AOut.rows)
+    {
+        R[3].clear();
+        for (auto& D : LDefaults.rows)
+            if (D[0] == R[0])
+                R[3] = D[1];
+    }
+    return true;
+}
+
 std::wstring MetaGetColumns(OracleDB* ADB, const wchar_t* ATable)
 {
     SimpleResult LRes;
-    if (!QueryPrimaryParam(ADB, ColumnsSql(ADB).c_str(), ATable, LRes))
+    if (!QueryColumns(ADB, ATable, LRes))
         return MetaFailed(ADB);
 
     /* Find PK columns */
@@ -687,7 +717,7 @@ std::wstring MetaGetTableInfo(OracleDB* ADB, const wchar_t* ATable)
 {
     /* Columns */
     SimpleResult LColRes;
-    if (!QueryPrimaryParam(ADB, ColumnsSql(ADB).c_str(), ATable, LColRes))
+    if (!QueryColumns(ADB, ATable, LColRes))
         return MetaFailed(ADB);
 
     /* PK columns */

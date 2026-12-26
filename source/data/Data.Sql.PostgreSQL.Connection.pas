@@ -1775,16 +1775,14 @@ begin
   if (ATable = '') or (AColumn = '') or (AOffset < 0) then
     Exit;
 
-  var LRequested: Int64 := ASize;
-  if LRequested < 0 then
-    LRequested := MaxInt;
-
   { 식별자에 `"` 포함 시 `""` 로 escape — defense in depth. }
-  LSql := Format(
-    'SELECT substring("%s" FROM %d FOR %d) FROM ONLY "%s" WHERE %s',
-    [StringReplace(AColumn, '"', '""', [rfReplaceAll]), AOffset + 1, LRequested,
-     StringReplace(ATable, '"', '""', [rfReplaceAll]),
-     BuildPgWhere(ARowKey)]);
+  var Column := AColumn.Replace('"', '""');
+  { 주의: 14 앞의 서버는 시작+길이가 int4 를 넘으면 "negative substring length not allowed" 로 거절한다. bytea 는 1 GB 가
+    한도라 여기서 줄여도 잃는 바이트가 없다. }
+  var Start := Min(AOffset, MaxInt - 1) + 1;
+  var Count := if ASize < 0 then '' else Format(' FOR %d', [Min(ASize, MaxInt - Start)]);
+  LSql := Format('SELECT substring("%s" FROM %d%s), octet_length("%s") FROM ONLY "%s" WHERE %s',
+    [Column, Start, Count, Column, ATable.Replace('"', '""'), BuildPgWhere(ARowKey)]);
 
   { 내부 SELECT — BLOB lazy 주입 차단(재귀/빈 데이터 방지). }
   FInternalQuery := True;
@@ -1795,9 +1793,7 @@ begin
   end;
 
   try
-    TConnectionCommon.CheckBlobRow(LResult, ARowKey, LSql);
-    if LResult.BlobList.Count > 0 then
-      Result := LResult.BlobList[0].Data;
+    Result := TConnectionCommon.PartOfBlob(LResult, ARowKey, LSql, AOffset, ASize);
   finally
     LResult.Free;
   end;

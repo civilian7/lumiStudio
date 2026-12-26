@@ -13,8 +13,12 @@ unit StandInOci;
     select slow N        the server takes 20 ms for a row
     select stuck N       the server takes 5 seconds for a row
     select endless       rows without an end, 1 ms each
-    select dbms_lob.getlength or .substr           by the first letters of the rowid: GOOD has 40,000 bytes, HALF is gone
-                                                   after the first part, NONE is null, HUGE never ends, others are gone
+    select dbms_lob.getlength or .substr, and      by the first letters of the rowid: GOOD has 40,000 bytes, HALF gives half
+    select "column"                                of them only, NONE is null, HUGE has 300 MB, BADR is no rowid for the
+                                                   server, others are gone. Byte N, from 0, is N mod 251. DBMS_LOB.SUBSTR
+                                                   gives no more than 2,000 bytes in a statement
+    select ... all_tab_cols                        101 columns: COL1, COL2..; COL3 and COL50 have a default
+    select ... all_cons_columns                    the primary key COL1
     any other select     300 rows of twenty texts   anything else       runs, one row }
 
 interface
@@ -46,6 +50,7 @@ const
   Failed = -1;
   { SQLT_* }
   NumberType = 2;
+  LongType = 8;
   TextType = 1;
   NamedType = 108;
   BlobType = 113;
@@ -53,6 +58,10 @@ const
   CursorType = 116;
 
 type
+  { asks the program where the next piece of a LONG goes }
+  TAskPlace = function(AContext, ADefine: Pointer; AIteration: Cardinal; out ABuffer: Pointer; out ALength: PCardinal; APiece: PByte;
+    out AIndicator: PSmallInt; out ACode: PWord): Integer;
+
   TOciStatement = class
     Text: string;
     IsSelect: Boolean;
@@ -71,12 +80,31 @@ type
     Lengths: TArray<PWord>;
     { a part of a BLOB; -1: null }
     PartSize: Integer;
+    PartStart: Integer;
+    { of a BLOB read by its locator: how many bytes are given }
+    PartGiven: Integer;
+    { of the dictionary: what is asked for }
+    Names: TArray<string>;
+    Places: TArray<TAskPlace>;
+    Contexts: TArray<Pointer>;
+    { the error of the statement; 0: none }
+    ErrorNumber: Integer;
     function CanReadAhead: Boolean;
   end;
 
   TOciColumn = class
     Name: string;
     OciType: Integer;
+  end;
+
+  TOciLocator = class
+    Size: Int64;
+    Given: Int64;
+  end;
+
+  TOciDefine = class
+    Statement: TOciStatement;
+    Position: Integer;
   end;
 
 var
@@ -92,7 +120,7 @@ function TOciStatement.CanReadAhead: Boolean;
 begin
   Result := True;
   for var OciType in Types do
-    if OciType in [BlobType, NamedType, CursorType] then
+    if OciType in [LongType, BlobType, NamedType, CursorType] then
       Result := False;
 end;
 
@@ -136,7 +164,7 @@ end;
 
 function OCIDescriptorAlloc(AParent: Pointer; out AHandle: Pointer; AType: Cardinal; AExtra: NativeUInt; AMemory: Pointer): Integer;
 begin
-  AHandle := TObject.Create;
+  AHandle := if AType = 50 then Pointer(TOciLocator.Create) else Pointer(TObject.Create);
   Result := Done;
 end;
 
@@ -219,18 +247,34 @@ begin
 
   AStatement.Types := [NumberType, TextType];
   AStatement.RowCount := 300;
-  if Words[1].StartsWith('dbms_lob.') then
+  if AStatement.Text.Contains('FROM ALL_TAB_COLS') or AStatement.Text.Contains('FROM ALL_CONS_COLUMNS') then
+  begin
+    AStatement.Names := AStatement.Text.Substring(7, AStatement.Text.IndexOf(' FROM ') - 7).Split([', ']);
+    SetLength(AStatement.Types, Length(AStatement.Names));
+    for var I := 0 to High(AStatement.Names) do
+      AStatement.Types[I] := if AStatement.Names[I] = 'c.DATA_DEFAULT' then LongType else TextType;
+    AStatement.RowCount := if AStatement.Names[0] = 'cc.COLUMN_NAME' then 1 else if AStatement.Text.Contains('DEFAULT_LENGTH > 0') then 2 else 101;
+    Exit;
+  end;
+  if Words[1].StartsWith('dbms_lob.') or Words[1].StartsWith('"') then
   begin
     var Row := AStatement.Text.Substring(AStatement.Text.LastIndexOf(' = ') + 4, 4);
     var IsSize := Words[1].StartsWith('dbms_lob.getlength');
-    AStatement.Types := [if IsSize then NumberType else BytesType];
+    var IsWhole := Words[1].StartsWith('"');
+    AStatement.Types := [if IsSize then NumberType else if IsWhole then BlobType else BytesType];
     AStatement.RowCount := if MatchStr(Row, ['GOOD', 'HALF', 'NONE', 'HUGE']) then 1 else 0;
-    AStatement.PartSize := if Row = 'NONE' then -1 else 40000;
-    if not IsSize and (Row <> 'NONE') then
+    AStatement.PartSize := if Row = 'NONE' then -1 else if Row = 'HUGE' then 300 * 1024 * 1024 else 40000;
+    AStatement.PartGiven := if Row = 'HALF' then 20000 else AStatement.PartSize;
+    if Row = 'BADR' then
+      AStatement.ErrorNumber := 1410;
+    if not IsSize and not IsWhole and (Row <> 'NONE') then
     begin
       { select dbms_lob.substr("photo", 32767, 1) from }
       var Wanted := Words[2].TrimRight([',']).ToInteger;
       var First := Words[3].TrimRight([')']).ToInteger;
+      if (Wanted > 2000) and (AStatement.ErrorNumber = 0) then
+        AStatement.ErrorNumber := 6502;
+      AStatement.PartStart := First - 1;
       if (Row = 'HALF') and (First > 1) then
         AStatement.RowCount := 0;
       AStatement.PartSize := if Row = 'HUGE' then Wanted else 40000 - First + 1;
@@ -273,6 +317,8 @@ begin
     MemoryLimit := AStatement.Memory;
   end;
   Call(0, Result);
+  if (Result = Done) and (AStatement.ErrorNumber <> 0) then
+    Result := Fail(AStatement.ErrorNumber, if AStatement.ErrorNumber = 1410 then 'invalid ROWID' else 'PL/SQL: numeric or value error: raw variable length too long');
 end;
 
 function OCIParamGet(AStatement: TOciStatement; AType: Cardinal; AError: Pointer; out AColumn: Pointer; APosition: Cardinal): Integer;
@@ -288,6 +334,16 @@ function OCIDefineByPos(AStatement: TOciStatement; out ADefine: Pointer; AError:
   ASize: Integer; AType: Word; AIndicator: PSmallInt; ALength, ACode: Pointer; AMode: Cardinal): Integer;
 begin
   ADefine := nil;
+  { OCI_DYNAMIC_FETCH }
+  if AMode = 2 then
+  begin
+    var Define := TOciDefine.Create;
+    Define.Statement := AStatement;
+    Define.Position := APosition - 1;
+    ADefine := Define;
+  end;
+  SetLength(AStatement.Places, Length(AStatement.Types));
+  SetLength(AStatement.Contexts, Length(AStatement.Types));
   SetLength(AStatement.Buffers, Length(AStatement.Types));
   SetLength(AStatement.Indicators, Length(AStatement.Types));
   SetLength(AStatement.Lengths, Length(AStatement.Types));
@@ -295,6 +351,62 @@ begin
   AStatement.Buffers[APosition - 1] := ABuffer;
   AStatement.Indicators[APosition - 1] := AIndicator;
   Result := Done;
+end;
+
+function OCIDefineDynamic(ADefine: TOciDefine; AError, AContext: Pointer; APlace: TAskPlace): Integer;
+begin
+  ADefine.Statement.Places[ADefine.Position] := APlace;
+  ADefine.Statement.Contexts[ADefine.Position] := AContext;
+  ADefine.Free;
+  Result := Done;
+end;
+
+{ a value of the dictionary; empty: null }
+function DictionaryValue(AStatement: TOciStatement; const AName: string): string;
+begin
+  Result := '';
+  var Number := AStatement.Given + 1;
+  if AStatement.RowCount = 2 then
+    Number := if AStatement.Given = 0 then 3 else 50;
+  var HasDefault := (Number = 3) or (Number = 50);
+  case AName of
+    'c.COLUMN_NAME', 'cc.COLUMN_NAME': Result := 'COL' + IntToStr(Number);
+    'c.DATA_TYPE': Result := 'NUMBER';
+    'c.NULLABLE': Result := if Number = 1 then 'N' else 'Y';
+    'c.DATA_DEFAULT': Result := if HasDefault then IntToStr(Number) + ' ' else '';
+    'c.DEFAULT_LENGTH': Result := if HasDefault then '3' else '';
+    'c.DEFERRABLE': Result := 'NOT DEFERRABLE';
+    'c.VIRTUAL_COLUMN', 'c.IDENTITY_COLUMN': Result := 'NO';
+  end;
+end;
+
+procedure FillPart(ABuffer: PByte; AStart, ACount: Int64);
+begin
+  for var I: Int64 := 0 to ACount - 1 do
+    ABuffer[I] := Byte((AStart + I) mod 251);
+end;
+
+function OCILobGetLength2(AService, AError: Pointer; ALocator: TOciLocator; ALength: PInt64): Integer;
+begin
+  if Call(0, Result) then
+    ALength^ := ALocator.Size;
+end;
+
+{ of a BLOB: the amount is in bytes, the offset from 1 }
+function OCILobRead2(AService, AError: Pointer; ALocator: TOciLocator; ABytes, AChars: PInt64; AOffset: Int64; ABuffer: PByte;
+  ABufferSize: Int64; APiece: Byte; AContext, ACallback: Pointer; ACharset: Word; AForm: Byte): Integer;
+begin
+  if not Call(0, Result) then
+    Exit;
+  var Count := ABytes^;
+  if Count > ABufferSize then
+    Count := ABufferSize;
+  if Count > ALocator.Given - AOffset + 1 then
+    Count := ALocator.Given - AOffset + 1;
+  if Count < 0 then
+    Count := 0;
+  FillPart(ABuffer, AOffset - 1, Count);
+  ABytes^ := Count;
 end;
 
 function OCIStmtFetch2(AStatement: TOciStatement; AError: Pointer; ARows: Cardinal; AOrientation: Word; AOffset: Integer;
@@ -332,18 +444,38 @@ begin
   for var I := 0 to High(AStatement.Types) do
     case AStatement.Types[I] of
       NamedType, CursorType: Exit(Fail(932, 'inconsistent datatypes: expected CHAR got ADT'));
-      BlobType: AStatement.Indicators[I]^ := -1;
+      BlobType:
+        begin
+          AStatement.Indicators[I]^ := if AStatement.PartSize <= 0 then -1 else 0;
+          var Locator := TOciLocator(PPointer(AStatement.Buffers[I])^);
+          Locator.Size := AStatement.PartSize;
+          Locator.Given := AStatement.PartGiven;
+        end;
+      LongType:
+        begin
+          var Place: Pointer;
+          var Length: PCardinal;
+          var Piece: Byte := 0;
+          var Indicator: PSmallInt;
+          var Code: PWord;
+          AStatement.Places[I](AStatement.Contexts[I], nil, 0, Place, Length, @Piece, Indicator, Code);
+          var Value := UnicodeString(DictionaryValue(AStatement, AStatement.Names[I]));
+          Indicator^ := if Value = '' then -1 else 0;
+          Length^ := Value.Length * SizeOf(WideChar);
+          Move(PWideChar(Value)^, Place^, Length^);
+        end;
       BytesType:
         begin
           AStatement.Indicators[I]^ := if AStatement.PartSize < 0 then -1 else 0;
           AStatement.Lengths[I]^ := if AStatement.PartSize < 0 then 0 else AStatement.PartSize;
           if AStatement.PartSize > 0 then
-            FillChar(AStatement.Buffers[I]^, AStatement.PartSize, 7);
+            FillPart(AStatement.Buffers[I], AStatement.PartStart, AStatement.PartSize);
         end;
     else
-      var Value := UnicodeString(IntToStr(if AStatement.PartSize > 0 then AStatement.PartSize else AStatement.Given + 1));
+      var Value := UnicodeString(if AStatement.Names <> nil then DictionaryValue(AStatement, AStatement.Names[I]) else
+        IntToStr(if AStatement.PartSize > 0 then AStatement.PartSize else AStatement.Given + 1));
       Move(PWideChar(Value)^, AStatement.Buffers[I]^, (Length(Value) + 1) * SizeOf(WideChar));
-      AStatement.Indicators[I]^ := if AStatement.PartSize < 0 then -1 else 0;
+      AStatement.Indicators[I]^ := if (AStatement.PartSize < 0) or (Value = '') then -1 else 0;
     end;
   Inc(AStatement.Given);
   Result := Done;
@@ -393,6 +525,9 @@ begin
     'OCIStmtFetch2': Result := @OCIStmtFetch2;
     'OCIParamGet': Result := @OCIParamGet;
     'OCIDefineByPos': Result := @OCIDefineByPos;
+    'OCIDefineDynamic': Result := @OCIDefineDynamic;
+    'OCILobGetLength2': Result := @OCILobGetLength2;
+    'OCILobRead2': Result := @OCILobRead2;
     'OCIErrorGet': Result := @OCIErrorGet;
     'OCIBreak': Result := @OCIBreak;
   end;

@@ -135,6 +135,9 @@ LUMI_API int __stdcall LumiOracle_Cancel(HOracleDB ADB);
 
 LUMI_API int __stdcall LumiOracle_ReadLob(HOracleStmt AStmt, int ACol,
     void* ABuf, int ABufSize, int* AOutLen);
+LUMI_API int64_t __stdcall LumiOracle_ColumnLength(HOracleStmt AStmt, int ACol);
+LUMI_API int __stdcall LumiOracle_ReadPart(HOracleStmt AStmt, int ACol, int64_t AOffset,
+    void* ABuf, int ASize, int* AReceived);
 LUMI_API int __stdcall LumiOracle_ExecuteBlock(HOracleDB ADB, const wchar_t* ASQL);
 LUMI_API int __stdcall LumiOracle_ReadDbmsOutput(HOracleDB ADB,
     wchar_t* ABuf, int ABufLen);

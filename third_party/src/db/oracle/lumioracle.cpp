@@ -1307,6 +1307,74 @@ int __stdcall LumiOracle_ColumnBytes(HOracleStmt AStmt, int ACol)
     return (int)(LSt->rowTexts[ACol].size() * sizeof(wchar_t));
 }
 
+/* The number of bytes of a BLOB (above 2 GB too), RAW or LONG RAW; -1 with the error set. */
+int64_t __stdcall LumiOracle_ColumnLength(HOracleStmt AStmt, int ACol)
+{
+    if (!AStmt) return -1;
+    auto* LSt = static_cast<OracleStmt*>(AStmt);
+    if (!LSt->rowFetched || ACol < 0 || ACol >= LSt->colCount) return -1;
+    auto& LDef = LSt->defines[ACol];
+    if (LDef.indicator == -1) return 0;
+
+    if (LDef.ociType != SQLT_BLOB)
+    {
+        if (LDef.isBinary || LDef.ociType == SQLT_LBI)
+            return LumiOracle_ColumnBytes(AStmt, ACol);
+        SetError(LSt->db, LumiOracle_ERROR, L"The column is not binary");
+        return -1;
+    }
+
+    oraub8 LLength = 0;
+    sword LRC = OCILobGetLength2(LSt->db->svcWorker, LSt->db->errWorker, LDef.lobLocator, &LLength);
+    if (LRC != OCI_SUCCESS && LRC != OCI_SUCCESS_WITH_INFO)
+    {
+        SetErrorFromOCI(LSt->db, LSt->db->errWorker);
+        return -1;
+    }
+    return (int64_t)LLength;
+}
+
+/* Up to ASize bytes of a BLOB, RAW or LONG RAW from AOffset (from 0). Of a BLOB only these are read, in one call. The
+   offset of a CLOB counts characters, and its text is here with the row: not for this function. */
+int __stdcall LumiOracle_ReadPart(HOracleStmt AStmt, int ACol, int64_t AOffset, void* ABuf, int ASize, int* AReceived)
+{
+    if (!AStmt || !ABuf || ASize <= 0 || AOffset < 0 || !AReceived) return LumiOracle_MISUSE;
+    *AReceived = 0;
+    auto* LSt = static_cast<OracleStmt*>(AStmt);
+    if (!LSt->rowFetched || ACol < 0 || ACol >= LSt->colCount) return LumiOracle_MISUSE;
+    auto& LDef = LSt->defines[ACol];
+    if (LDef.indicator == -1) return LumiOracle_OK;
+
+    if (LDef.ociType != SQLT_BLOB)
+    {
+        int64_t LLength = LumiOracle_ColumnLength(AStmt, ACol);
+        if (LLength < 0)
+            return LumiOracle_ERROR;
+        int64_t LCount = LLength - AOffset;
+        if (LCount > ASize)
+            LCount = ASize;
+        if (LCount > 0)
+        {
+            memcpy(ABuf, (const char*)LumiOracle_ColumnBlob(AStmt, ACol) + AOffset, (size_t)LCount);
+            *AReceived = (int)LCount;
+        }
+        return LumiOracle_OK;
+    }
+
+    oraub8 LByteAmt = (oraub8)ASize;
+    oraub8 LCharAmt = 0;
+    sword LRC = OCILobRead2(LSt->db->svcWorker, LSt->db->errWorker, LDef.lobLocator,
+        &LByteAmt, &LCharAmt, (oraub8)AOffset + 1, ABuf, (oraub8)ASize,
+        OCI_ONE_PIECE, nullptr, nullptr, 0, SQLCS_IMPLICIT);
+    if (LRC != OCI_SUCCESS && LRC != OCI_SUCCESS_WITH_INFO)
+    {
+        SetErrorFromOCI(LSt->db, LSt->db->errWorker);
+        return LumiOracle_ERROR;
+    }
+    *AReceived = (int)LByteAmt;
+    return LumiOracle_OK;
+}
+
 int __stdcall LumiOracle_ColumnIsNull(HOracleStmt AStmt, int ACol)
 {
     if (!AStmt) return 1;

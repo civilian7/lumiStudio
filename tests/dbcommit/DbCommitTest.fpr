@@ -1116,6 +1116,66 @@ begin
   Check(Told = '', AName + ': a BLOB that is null is no error', Told);
 end;
 
+{ The parts of a BLOB of ASize bytes that begin with AFirst and go up by one, joined by the pieces' size; and what is after its
+  end. Then a key of which the server says that there are bytes, and gives none: no end of the BLOB, but an error. }
+procedure CheckBlobParts(ADatabase: TDatabase; const AName, ATable, AKey: string; AFirst, ASize: Integer; const ACutTable, ACutKey: string);
+begin
+  for var PartSize in [1, 2, ASize, ASize + 1, 100, 40000, 1000000, MaxInt, -1] do
+  begin
+    var Told := '';
+    var Offset := if PartSize in [-1, 100] then 1 else 0;
+    while Offset < ASize do
+    begin
+      var Bytes: TBytes := nil;
+      try
+        Bytes := ADatabase.Connection.ReadBlobChunk(ATable, 'photo', AKey, Offset, PartSize);
+      except
+        on E: EDatabaseError do
+        begin
+          Told := E.Message;
+          Break;
+        end;
+      end;
+      if Bytes = nil then
+      begin
+        Told := 'nothing at ' + IntToStr(Offset);
+        Break;
+      end;
+      for var I := 0 to High(Bytes) do
+        if Bytes[I] <> AFirst + Offset + I then
+          Told := 'another byte at ' + IntToStr(Offset + I);
+      Inc(Offset, Length(Bytes));
+    end;
+    Check((Told = '') and (Offset = ASize), Format('%s: a BLOB in parts of %d', [AName, PartSize]), Told);
+  end;
+  for var PartSize in [100, -1, MaxInt] do
+  begin
+    var Told := '';
+    try
+      if ADatabase.Connection.ReadBlobChunk(ATable, 'photo', AKey, ASize + 7, PartSize) <> nil then
+        Told := 'bytes';
+      if ADatabase.Connection.ReadBlobChunk(ATable, 'photo', AKey, ASize, PartSize) <> nil then
+        Told := 'bytes';
+    except
+      on E: EDatabaseError do
+        Told := E.Message;
+    end;
+    Check(Told = '', Format('%s: nothing after the end, asked for %d', [AName, PartSize]), Told);
+  end;
+
+  for var PartSize in [100, 1000000, -1] do
+  begin
+    var Told := '';
+    try
+      Told := IntToStr(Length(ADatabase.Connection.ReadBlobChunk(ACutTable, 'photo', ACutKey, 0, PartSize)));
+    except
+      on E: EDatabaseError do
+        Told := if E.Message.Contains(ACutKey) then '' else E.Message;
+    end;
+    Check(Told = '', Format('%s: an empty part of %d before the end is an error', [AName, PartSize]), Told);
+  end;
+end;
+
 procedure CheckPostgresTables(AServer: TTransactionServer; ADatabase: TDatabase);
 
   procedure Expect(const ATable, ADefinition: string);
@@ -1136,8 +1196,9 @@ begin
   Check(Rows.Success and (Rows.BlobList.Count = 2) and (Rows.BlobList[0].RowKey = '(0,1)') and (Rows.BlobList[1].RowKey = '') and
     (Length(Rows.BlobList[1].Data) = 2), 'PostgreSQL: the row of a partition has no key, and its bytes', Rows.ErrorMessage);
   Check((ADatabase.Connection.GetBlobSize('pictures', 'photo', '(0,1)') = 3) and
-    (Length(ADatabase.Connection.ReadBlobChunk('pictures', 'photo', '(0,1)', 0, -1)) = 3), 'PostgreSQL: a BLOB read later', AServer.Seen);
+    (Length(ADatabase.Connection.ReadBlobChunk('pictures', 'photo', '(0,1)', 0, 3)) = 3), 'PostgreSQL: a BLOB read later', AServer.Seen);
   CheckNullBlob(ADatabase, 'PostgreSQL', '(0,3)');
+  CheckBlobParts(ADatabase, 'PostgreSQL', 'pictures', '(0,1)', 1, 3, 'pictures', '(0,4)');
   CheckUnknownKeys(ADatabase, 'PostgreSQL, a row that is gone', ['(0,9)']);
 
   Expect('goods "x"', '''
@@ -1348,6 +1409,23 @@ begin
     CheckTable('varchar', ['A', '', 'a\b''c']);
   end;
   CheckTable('bigint', ['5', '6']);
+  CheckBlobParts(ADatabase, 'MySQL', 'pictures_varchar', 'a\b''c', 3, 5, 'pictures_mediumint', '5');
+
+  { the dictionary is asked for the key of a row only when a BLOB is among the columns }
+  for var Statement in ['select k from pictures_varchar', 'select count(*) from pictures_varchar', 'select k from pictures_varchar where k = ''a'''] do
+  begin
+    AServer.Forget;
+    var Rows := autofree ADatabase.Connection.QueryResult(Statement);
+    Check(Rows.Success and not AServer.Seen.Contains('information_schema') and not AServer.Seen.Contains('_rowid_'),
+      'MySQL: the key is not asked for by ' + Statement, AServer.Seen);
+  end;
+  for var Statement in ['select * from pictures_varchar', 'select k, `PHOTO` from pictures_varchar', 'select p.* from pictures_varchar p'] do
+  begin
+    AServer.Forget;
+    var Rows := autofree ADatabase.Connection.QueryResult(Statement);
+    Check(Rows.Success and AServer.Seen.Contains('information_schema') and (Rows.BlobList.Count = 3) and (Rows.BlobList[0].RowKey = 'A'),
+      'MySQL: the key is asked for by ' + Statement, AServer.Seen);
+  end;
   CheckUnknownKeys(ADatabase, 'MySQL', ['8']);
   CheckUnknownKeys(ADatabase, 'MySQL, a table with a text key', ['nobody', '8'], 'pictures_varchar');
   CheckUnknownKeys(ADatabase, 'MySQL, a table with a key of numbers', ['5abc', '5 or 1=1', '7', '-'], 'pictures_bigint');
@@ -2000,6 +2078,7 @@ begin
     AName + ': a key without 0x is no number', AServer.Seen);
 
   CheckNullBlob(ADatabase, AName, '0x3030000001000000');
+  CheckBlobParts(ADatabase, AName, 'pictures', '0x2023000001000000', 4, 5, 'pictures', '0x3031000001000000');
   CheckUnknownKeys(ADatabase, AName + ', a row that is gone', ['0x4040000001000000']);
 
   for var Unknown in ['8', '0x0102', '2023000001000', '1 or 1=1', '(0,1)'] do

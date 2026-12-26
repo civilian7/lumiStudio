@@ -1385,7 +1385,7 @@ begin
 
   { 식별자에 `]` 포함 시 `]]` 로 escape — defense in depth. }
   LSql := Format(
-    'SELECT SUBSTRING([%s], %d, %d) FROM [%s] WHERE %s',
+    'SELECT SUBSTRING([%0:s], %1:d, %2:d), DATALENGTH([%0:s]) FROM [%3:s] WHERE %4:s',
     [StringReplace(AColumn, ']', ']]', [rfReplaceAll]), AOffset + 1, LRequested,
      StringReplace(ATable, ']', ']]', [rfReplaceAll]),
      BuildOdbcWhere(ARowKey)]);
@@ -1399,9 +1399,7 @@ begin
   end;
 
   try
-    TConnectionCommon.CheckBlobRow(LResult, ARowKey, LSql);
-    if LResult.BlobList.Count > 0 then
-      Result := LResult.BlobList[0].Data;
+    Result := TConnectionCommon.PartOfBlob(LResult, ARowKey, LSql, AOffset, ASize);
   finally
     LResult.Free;
   end;

@@ -20,6 +20,7 @@ resourcestring
   SQueryNotConnected = '데이터베이스가 연결되어 있지 않습니다';
   SUnknownRowKey = 'BLOB 이 있는 행을 찾을 수 없습니다. 이 서버의 행 식별 값이 아닙니다: %s';
   SBlobRowGone = 'BLOB 을 읽을 행이 없습니다. 그새 지워졌거나 자리나 키가 바뀌었습니다: %s';
+  SBlobPartWrong = 'BLOB 에서 %d 바이트를 읽어야 하는데 %d 바이트가 왔습니다: %s';
 
 type
   /// <summary>DB 연결 구현체에서 공통으로 쓰는 다중 SQL 실행, 파라미터 치환·바인딩, SAVEPOINT 이름 검증, DDL 판별, 결과 셀 디코딩을 제공한다.</summary>
@@ -68,6 +69,18 @@ type
     /// <summary>BLOB 을 다시 읽는 조회가 그 행 하나를 찾았는지 봅니다. 없어진 행은 BLOB 이 비어 있는 것과 다릅니다.</summary>
     /// <exception cref="EDatabaseError">조회가 실패했거나, 맞는 행이 하나가 아닐 때.</exception>
     class procedure CheckBlobRow(AResult: TQueryResult; const ARowKey, ASQL: string); static;
+    /// <summary>
+    ///   읽은 조각의 길이가 BLOB 의 크기와 맞는지 봅니다. 끝이 아닌데 비었거나 모자란 조각을 그대로 주면 받은 쪽은 그것을
+    ///   끝으로 압니다.
+    /// </summary>
+    /// <param name="AReceived">받은 바이트 수.</param>
+    /// <param name="ATotal">같은 문장에서 본 BLOB 의 크기.</param>
+    /// <param name="ASize">청한 바이트 수. 음수면 끝까지.</param>
+    /// <exception cref="EDatabaseError">길이가 다를 때.</exception>
+    class procedure CheckBlobPart(AReceived, ATotal, AOffset, ASize: Int64; const ARowKey: string); static;
+    /// <summary>BLOB 의 조각과 전체 크기를 두 열로 물은 조회에서 조각을 꺼냅니다. NULL 이면 nil.</summary>
+    /// <exception cref="EDatabaseError">조회가 실패했거나, 행이 하나가 아니거나, 조각의 길이가 크기와 맞지 않을 때.</exception>
+    class function PartOfBlob(AResult: TQueryResult; const ARowKey, ASQL: string; AOffset, ASize: Int64): TBytes; static;
     /// <summary>실패해도 되는 물음의 답을 읽습니다. 실패는 로그에 적고 AValue 는 빈 문자열입니다.</summary>
     /// <param name="AValue">첫 행의 첫 열. 행이 없거나 NULL 이어도 빈 문자열이고, 이때 결과는 True 입니다.</param>
     /// <returns>문장이 성공했는지.</returns>
@@ -182,6 +195,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Math,
   System.Lang,
   System.Log,
   System.Utils,
@@ -201,6 +215,27 @@ begin
     QueryFailed(AResult.ErrorMessage, ASQL);
   if AResult.RowCount <> 1 then
     raise EDatabaseError.Create(SRes(@SBlobRowGone, [ARowKey]));
+end;
+
+class procedure TConnectionCommon.CheckBlobPart(AReceived, ATotal, AOffset, ASize: Int64; const ARowKey: string);
+begin
+  var Wanted := Max(Int64(0), ATotal - AOffset);
+  if ASize >= 0 then
+    Wanted := Min(Wanted, ASize);
+  if AReceived <> Wanted then
+    raise EDatabaseError.Create(SRes(@SBlobPartWrong, [Wanted, AReceived, ARowKey]));
+end;
+
+class function TConnectionCommon.PartOfBlob(AResult: TQueryResult; const ARowKey, ASQL: string; AOffset, ASize: Int64): TBytes;
+begin
+  CheckBlobRow(AResult, ARowKey, ASQL);
+  Result := nil;
+  if AResult.Rows[0][1] = NULL_MARKER then
+    Exit;
+
+  if AResult.BlobList.Count > 0 then
+    Result := AResult.BlobList[0].Data;
+  CheckBlobPart(Length(Result), StrToInt64(AResult.Rows[0][1]), AOffset, ASize, ARowKey);
 end;
 
 class procedure TConnectionCommon.UnknownRowKey(const ARowKey: string);
@@ -601,12 +636,13 @@ end;
 {$ENDREGION}
 
 var
-  ConnectionCommonTexts: array[0..2] of TResStringItem;
+  ConnectionCommonTexts: array[0..3] of TResStringItem;
 
 initialization
   ConnectionCommonTexts[0].Res := @SQueryNotConnected; ConnectionCommonTexts[0].Name := 'SQueryNotConnected';
   ConnectionCommonTexts[1].Res := @SUnknownRowKey; ConnectionCommonTexts[1].Name := 'SUnknownRowKey';
   ConnectionCommonTexts[2].Res := @SBlobRowGone; ConnectionCommonTexts[2].Name := 'SBlobRowGone';
+  ConnectionCommonTexts[3].Res := @SBlobPartWrong; ConnectionCommonTexts[3].Name := 'SBlobPartWrong';
   RegisterLangStrings('Data.Sql.Connection.Common', ConnectionCommonTexts);
 
 finalization

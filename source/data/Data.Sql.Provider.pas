@@ -699,12 +699,13 @@ type
     /// <summary>
     ///   BLOB 컬럼의 부분/전체 바이트를 읽는다. 대용량 BLOB 의 Lazy 로드용.
     ///   SQLite: sqlite3_blob_open + read 로 진짜 부분 읽기 (메모리 효율).
-    ///   그 외 dialect (PG/Oracle/MSSQL/MySQL): SUBSTRING/SUBSTR + WHERE pseudo-rowid
-    ///     로 진짜 부분 읽기 — DB 측에서 잘라서 반환 (Phase 2-5d).
+    ///   PG/MSSQL/MySQL: SUBSTRING + WHERE pseudo-rowid 로 DB 측에서 잘라서 반환.
+    ///   Oracle: 행의 LOB 로케이터로 그 조각만 읽기.
     ///   미지원 dialect 또는 ARowKey 빈 문자열은 빈 TBytes 반환.
     ///   반환값 해석 (호출 측 가이드 — C1)
     ///     - Length(Result) &gt; 0: 정상 청크
     ///     - Length(Result) = 0: 그 값이 이제 NULL 이거나 끝을 지났거나, 미지원 dialect.
+    ///       끝이 아닌데 비었거나 모자란 조각은 예외입니다.
     ///     - 예외: ARowKey 가 이 서버의 꼴이 아니거나, 그 행이 이제 없거나(이동·삭제), 조회가 실패함.
     ///       나누어 읽는 도중에 행이 없어져도 예외입니다 — 그때까지 읽은 것은 온전하지 않습니다.
     ///       **0 byte 정상 BLOB 은 이 경로에 진입 안 함** — Query 결과 BlobList 진입
@@ -810,9 +811,11 @@ type
     /// <returns>둘 다 없으면(뷰, 없는 테이블, 키 없는 테이블) 빈 배열.</returns>
     function GetRowKeyNames(const ATable: string): TArray<string>;
     /// <summary><see cref="GetRowKeyNames"/> 를 WHERE 조건으로 쓰고 나머지 컬럼을 갱신하는 UPDATE 문을 생성한다.</summary>
+    /// <remarks>부를 때마다 서버에 열과 키를 다시 묻는다(수 ms). 문장을 한 번 만들어 여러 행에 매개변수로 쓴다.</remarks>
     /// <exception cref="EDatabaseError">행을 가리키는 컬럼이 없을 때. 다른 컬럼으로 WHERE 절을 대신 만들지 않는다.</exception>
     function GenerateUpdate(const ATable: string): string;
     /// <summary><see cref="GetRowKeyNames"/> 를 WHERE 조건으로 쓰는 DELETE 문을 생성한다.</summary>
+    /// <remarks><see cref="GenerateUpdate"/> 처럼 부를 때마다 서버에 묻는다.</remarks>
     /// <exception cref="EDatabaseError">행을 가리키는 컬럼이 없을 때. 다른 컬럼으로 WHERE 절을 대신 만들지 않는다.</exception>
     function GenerateDelete(const ATable: string): string;
     /// <summary>키 충돌 시 기존 행을 갱신하는 SQL을 방언에 맞게 생성한다. 미지원 시 빈 문자열.</summary>

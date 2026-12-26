@@ -444,7 +444,10 @@ not the whole BLOB. A row that is there with a BLOB that is NULL is no error: no
 the size -1. The key of PostgreSQL is the place of the row, and an update of the row gives
 it another one. A key is not to be kept for long: once a table has been made anew, or a deleted
 row has left its place, the same key may be that of another row.
+A part is empty only after the end of the BLOB, or when the BLOB is NULL. Each part is compared
+with the size the server tells in the same statement, and one that is shorter than it must be raises.
 A call with `ASize` -1 reads at most 256 MB from Oracle, and raises for more: read it in parts.
+With Oracle a column that is no BLOB (a CLOB) raises: its text comes with an ordinary query.
 
 The lists of the provider (`GetTables`, `GetColumns`, `GetIndexes`, `GetForeignKeys`,
 `GetTriggers`, `GetTableDetail`, `GetProcedures`, `GetFunctions`, `GetSequences`) raise
@@ -483,6 +486,10 @@ it:
   the same value. Write the condition yourself for such a table. `GenerateDelete` used the
   first column before, and deleted every row with that value. `GenerateSelect` and
   `GenerateInsert` need no key.
+  Both ask the database for the columns and the key each time, so that a table that has been
+  made anew is not written to by its old key. That takes a few milliseconds a call (measured on a
+  local network: MySQL 1, PostgreSQL 2.6, Oracle 4.4, SQL Server 5.5), and more for a table with
+  many columns. Make the statement once, and use it for many rows with its parameters.
 - The SQL editor of a `TQuery` takes the key from `KeyFields`, or else asks the database
   for it. When it finds none among the columns of the `SELECT`, it makes the `INSERT` only
   and says so: write the columns in `KeyFields`.

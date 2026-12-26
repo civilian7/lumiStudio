@@ -104,6 +104,13 @@ function LumiOracle_ColumnText(AStmt: HOracleStmt; ACol: Integer): PWideChar; st
 function LumiOracle_ColumnBlob(AStmt: HOracleStmt; ACol: Integer): Pointer; stdcall; external OracleDll delayed;
 /// <summary>ColumnBlob이 가리키는 값의 길이를 바이트로 반환한다. 글은 UTF-16 바이트 단위다. BLOB의 길이를 읽지 못하면 -1이다.</summary>
 function LumiOracle_ColumnBytes(AStmt: HOracleStmt; ACol: Integer): Integer; stdcall; external OracleDll delayed;
+/// <summary>BLOB·RAW·LONG RAW 값의 길이(바이트). BLOB은 2 GB를 넘어도 된다. 읽지 못하거나 바이너리 열이 아니면 -1이다.</summary>
+function LumiOracle_ColumnLength(AStmt: HOracleStmt; ACol: Integer): Int64; stdcall; external OracleDll delayed;
+/// <summary>BLOB·RAW·LONG RAW 값의 AOffset(0부터) 자리에서 ASize 바이트까지 ABuffer에 읽는다. BLOB은 그 조각만 서버에서 읽는다.</summary>
+/// <param name="AReceived">읽은 바이트 수. 값의 끝에서는 ASize보다 적다.</param>
+/// <remarks>글(CLOB 포함)에는 쓰지 못한다. CLOB의 자리는 바이트가 아니라 글자로 세고, 글은 행과 함께 통째로 온다.</remarks>
+function LumiOracle_ReadPart(AStmt: HOracleStmt; ACol: Integer; AOffset: Int64; ABuffer: Pointer; ASize: Integer;
+  out AReceived: Integer): Integer; stdcall; external OracleDll delayed;
 /// <summary>현재 행의 컬럼이 NULL이거나 읽을 값이 없으면 1, 값이 있으면 0을 반환한다.</summary>
 function LumiOracle_ColumnIsNull(AStmt: HOracleStmt; ACol: Integer): Integer; stdcall; external OracleDll delayed;
 

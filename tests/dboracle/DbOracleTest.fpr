@@ -139,6 +139,12 @@ begin
   TakeTrips;
   Direct.GetTables;
   Check(TakeTrips < 12, 'the list of the tables: few calls to the server');
+  var Columns := Direct.GetColumns('WIDE');
+  var Trips := TakeTrips;
+  Check((Length(Columns) = 101) and Columns[0].NotNull and (Columns[0].PK = 1) and not Columns[0].HasDefault and Columns[2].HasDefault and
+    (Columns[2].DefaultValue = '3') and (Columns[49].DefaultValue = '50') and not Columns[50].HasDefault, 'the columns of a wide table',
+    IntToStr(Length(Columns)));
+  Check(Trips < 20, Format('the columns of a wide table: few calls to the server (%d)', [Trips]));
 end;
 
 procedure CheckObjects;
@@ -218,6 +224,21 @@ end;
 
 procedure CheckKeys;
 
+  { how many bytes a part has, or the error }
+  function Part(const ARow: string; AOffset, ASize: Int64): string;
+  begin
+    try
+      var Bytes := Database.Connection.ReadBlobChunk('PICTURES', 'PHOTO', ARow + 'AAAAAAAAAAAAAA', AOffset, ASize);
+      Result := IntToStr(Length(Bytes));
+      for var I := 0 to High(Bytes) do
+        if Bytes[I] <> (AOffset + I) mod 251 then
+          Exit(Result + ', but not the bytes of this place');
+    except
+      on E: Exception do
+        Result := E.ClassName + ': ' + E.Message;
+    end;
+  end;
+
   { size and number of bytes, or ! for each of the two that is an error }
   function Read(const ARow: string): string;
   begin
@@ -231,23 +252,43 @@ procedure CheckKeys;
     try
       Result := Result + ' ' + IntToStr(Length(Database.Connection.ReadBlobChunk('PICTURES', 'PHOTO', Key, 0, -1)));
     except
-      on E: Exception do
+      on E: EDatabaseError do
         Result := Result + ' !' + (if E.Message.Contains(Key) then '' else E.Message);
+      on E: Exception do
+        Result := Result + ' ' + E.ClassName + ': ' + E.Message;
     end;
   end;
 
 begin
   Renew;
   var Told := Read('GOOD');
-  Check(Told = '40000 40000', 'a BLOB in two parts', Told);
+  Check(Told = '40000 40000', 'a BLOB as a whole', Told);
+  for var Size in [1, 100, 1999, 2000, 2001, 32000, 32767, 32768, 40000] do
+  begin
+    Told := Part('GOOD', 0, Size);
+    Check(Told = IntToStr(Size), Format('the first %d bytes of a BLOB', [Size]), Told);
+  end;
+  Told := Part('GOOD', 39000, 1000) + ' ' + Part('GOOD', 39999, 5) + ' ' + Part('GOOD', 12345, 2000) + ' ' + Part('GOOD', 100, -1);
+  Check(Told = '1000 1 2000 39900', 'parts from other places', Told);
+  Told := Part('GOOD', 40000, 10) + ' ' + Part('GOOD', 50000, -1) + ' ' + Part('GOOD', 7, 0) + ' ' + Part('NONE', 0, 10);
+  Check(Told = '0 0 0 0', 'after the end there is nothing', Told);
+  TakeTrips;
+  Told := Part('HUGE', 5000000, 6400000);
+  var Trips := TakeTrips;
+  Check((Told = '6400000') and (Trips < 8), '6.4 MB with few calls to the server', Format('%s, %d', [Told, Trips]));
   Told := Read('NONE');
   Check(Told = '-1 0', 'a BLOB that is null is no error', Told);
   Told := Read('AAAA');
   Check(Told = '! !', 'a row that is gone is an error', Told);
   Told := Read('HALF');
-  Check(Told = '40000 !', 'and one that goes between two parts', Told);
-  Told := Read('HUGE');
-  Check(Told.StartsWith('40000 !') and Told.Contains('256'), 'more than the most bytes of one call is an error', Told);
+  Check(Told = '40000 !', 'fewer bytes than there are is an error', Told);
+  Told := Read('BADR');
+  Check(Told = '! !', 'a rowid the server refuses is an error of one kind', Told);
+  TakeTrips;
+  Told := Part('HUGE', 0, -1);
+  Trips := TakeTrips;
+  Check(Told.StartsWith('EDatabaseError') and Told.Contains('256') and (Trips < 12), 'more than the most bytes of one call is an error',
+    Format('%s, %d', [Told, Trips]));
   Renew;
   TakeTrips;
   for var Unknown in ['12', '(0,1)', '1'' or 1=1'] do

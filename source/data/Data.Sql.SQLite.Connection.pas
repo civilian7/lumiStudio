@@ -907,14 +907,7 @@ begin
       Exit;
     end;
 
-    { BlobRead 시그니처가 Integer(offset/size)이므로 범위 내임을 명시적으로 확인.
-      LTotal 이 Integer 범위(SQLITE_MAX_LENGTH)이므로 통상 항상 참이지만,
-      비정상 입력으로 절단 시 음수가 되는 것을 차단한다. }
-    if (AOffset > High(Integer)) or (LToRead > High(Integer)) then
-    begin
-      Exit;
-    end;
-
+    { 둘 다 LTotal 이하이고 LTotal 은 Integer 다. }
     SetLength(Result, Integer(LToRead));
     FDatabase.BlobRead(LBlob, @Result[0], Integer(LToRead), Integer(AOffset));
   finally

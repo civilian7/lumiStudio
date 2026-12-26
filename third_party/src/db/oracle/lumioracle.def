@@ -62,6 +62,8 @@ EXPORTS
 
     ; LOB / PL-SQL / DBMS_OUTPUT
     LumiOracle_ReadLob
+    LumiOracle_ColumnLength
+    LumiOracle_ReadPart
     LumiOracle_ExecuteBlock
     LumiOracle_ReadDbmsOutput
 

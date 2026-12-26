@@ -14,6 +14,7 @@ interface
 uses
   System.SysUtils,
   System.StrUtils,
+  System.Math,
   System.Classes,
   System.SyncObjs;
 {$ENDREGION}
@@ -482,12 +483,34 @@ begin
   if ASql.StartsWith('select photo') then
     Exit(PostgresRows([17, 27], [['\x010203', '(0,1)'], ['\x0405', NullText]]));
   var Rows: TArray<TArray<string>> := nil;
-  if ASql.Contains('ONLY') and ASql.Contains('''(0,1)''') then
-    Rows := [[if ASql.Contains('octet_length') then '3' else '\x010203']]
+  { three bytes, or a part of them: SELECT substring("photo" FROM 1 FOR 100), .., the length only when there is one. Of the row
+    (0,4) the part is empty. Before version 14 the start and the length together must not be more than an integer holds }
+  var Types: TArray<Byte> := nil;
+  var Values: TArray<string> := nil;
+  if ASql.Contains('substring(') then
+  begin
+    var Words := ASql.Substring(0, ASql.IndexOf(')')).Split([' ']);
+    var Count := if Length(Words) > 4 then Words[5].ToInteger else 3;
+    if Int64(Words[3].ToInteger) + Count > MaxInt then
+      Exit(PostgresError('22011', 'negative substring length not allowed'));
+    Types := [17];
+    Values := [if ASql.Contains('''(0,4)''') then '\x' else '\x' + '010203'.Substring(Words[3].ToInteger * 2 - 2, Min(Count, 3) * 2)];
+  end;
+  if ASql.Contains('octet_length') then
+  begin
+    Types := Types + [23];
+    Values := Values + ['3'];
+  end;
+  if ASql.Contains('ONLY') and (ASql.Contains('''(0,1)''') or ASql.Contains('''(0,4)''')) then
+    Rows := [Values]
   else
   if ASql.Contains('''(0,3)''') then
-    Rows := [[NullText]];
-  Result := PostgresRows([if ASql.Contains('octet_length') then 23 else 17], Rows);
+  begin
+    for var I := 0 to High(Values) do
+      Values[I] := NullText;
+    Rows := [Values];
+  end;
+  Result := PostgresRows(Types, Rows);
 end;
 
 { What the dictionary tells of a table, by its name (the parameter). First the relation: kind, persistence, options, the text of a
@@ -906,7 +929,9 @@ begin
 end;
 
 { The tables pictures_<type of the key k> with the BLOB photo. The keys of the text and of the bytes are A, A#0B and one with
-  a backslash and quotes; binary(4) has 5C 22 5C 00; of the numbers it is 5 and 6. False: a question of something else. }
+  a backslash and quotes; binary(4) has 5C 22 5C 00; of the numbers it is 5 and 6. A part of a BLOB comes as a varbinary when
+  no more than 65,535 bytes are asked for, as the real servers do; that of a table with a mediumint is empty.
+  False: a question of something else. }
 function MySqlPictures(const ASql, AKeyColumns: string; out AAnswer: TMySqlAnswer): Boolean;
 const
   Letters = 45;
@@ -940,7 +965,7 @@ begin
     Exit;
   end;
 
-  var IsNumber := Kind = 'bigint';
+  var IsNumber := Kind.EndsWith('int');
   var Keys: TArray<TBytes> := [[$41], [$41, 0, $42], [$61, $5C, $62, $27, $63]];
   if Kind = 'binary' then
     Keys := [[$5C, $22, $5C, 0]];
@@ -970,8 +995,22 @@ begin
     end;
   end;
 
+  { SELECT SUBSTRING(`photo`, 1, 100), .. }
+  var Start := 1;
+  var Count := MaxInt;
+  var AsksPart := ASql.Contains('SUBSTRING(');
+  if AsksPart then
+  begin
+    var Numbers := ASql.Substring(0, ASql.IndexOf(')')).Split([', ']);
+    Start := Numbers[1].ToInteger;
+    Count := Numbers[2].ToInteger;
+  end;
   var AsksSize := ASql.Contains('LENGTH(');
-  AAnswer.Columns := [if AsksSize then MySqlColumn('size', 8) else MySqlColumn('photo', 252)];
+  AAnswer.Columns := [];
+  if AsksPart or not AsksSize then
+    AAnswer.Columns := [MySqlColumn('photo', if Count > 65535 then 252 else 253)];
+  if AsksSize then
+    AAnswer.Columns := AAnswer.Columns + [MySqlColumn('size', 8)];
   var HasKey := not IsRead and ASql.Contains('`k`');
   if HasKey then
     AAnswer.Columns := AAnswer.Columns +
@@ -983,8 +1022,13 @@ begin
       Continue;
     var Photo: TBytes;
     SetLength(Photo, 3 + I);
-    Photo[0] := I + 1;
-    var Row: TBytes := if AsksSize then MySqlNumber(Length(Photo)) else MySqlBytes(Photo);
+    for var J := 0 to High(Photo) do
+      Photo[J] := I + 1 + J;
+    var Row: TBytes := nil;
+    if AsksPart or not AsksSize then
+      Row := MySqlBytes(if AsksPart and (Kind = 'mediumint') then nil else Copy(Photo, Start - 1, Count));
+    if AsksSize then
+      Row := Row + MySqlNumber(Length(Photo));
     if HasKey then
       Row := Row + (if IsNumber then MySqlNumber(Keys[I][0]) else MySqlBytes(Keys[I]));
     AAnswer.Rows := AAnswer.Rows + [Row];
@@ -1561,27 +1605,39 @@ begin
   if ASql.EndsWith('= 2023000001000000') then
     Found := 0;
 
-  { a row whose BLOB is null by now }
+  { a row whose BLOB is null by now, and one of whose BLOB no part comes }
   var IsNull := ASql.EndsWith('= 0x3030000001000000');
-  if ASql.Contains('DATALENGTH') then
+  var IsCut := ASql.EndsWith('= 0x3031000001000000');
+  if IsCut then
+    Found := 0;
+  var HasRow := (Found >= 0) or IsNull;
+  var AsksPart := ASql.Contains('SUBSTRING(');
+  var AsksSize := ASql.Contains('DATALENGTH');
+  Result := [$81, Ord(AsksPart) + Ord(AsksSize), 0];
+  var Row: TBytes := [$D1];
+  if AsksPart then
   begin
-    Result := [$81, 1, 0, 0, 0, 0, 0, 1, 0, $26, 4, 0];
-    if Found >= 0 then
-      Result := Result + [$D1, 4, Byte(Length(Photos[Found])), 0, 0, 0]
-    else
+    { SELECT SUBSTRING([photo], 1, 100), .. }
+    Result := Result + Column('', 100);
+    var Numbers := ASql.Substring(0, ASql.IndexOf(')')).Split([', ']);
     if IsNull then
-      Result := Result + [$D1, 0];
-  end
-  else
-  begin
-    Result := [$81, 1, 0] + Column('', 100);
-    if Found >= 0 then
-      Result := Result + [$D1] + Value(Photos[Found])
+      Row := Row + [$FF, $FF]
     else
-    if IsNull then
-      Result := Result + [$D1, $FF, $FF];
+    if HasRow then
+      Row := Row + Value(if IsCut then nil else Copy(Photos[Found], Numbers[1].ToInteger - 1, Numbers[2].ToInteger));
   end;
-  Result := Result + TdsDone(Ord((Found >= 0) or IsNull));
+  if AsksSize then
+  begin
+    Result := Result + [0, 0, 0, 0, 1, 0, $26, 4, 0];
+    if IsNull then
+      Row := Row + [0]
+    else
+    if HasRow then
+      Row := Row + [4, Byte(Length(Photos[Found])), 0, 0, 0];
+  end;
+  if HasRow then
+    Result := Result + Row;
+  Result := Result + TdsDone(Ord(HasRow));
 end;
 
 function TSqlServerSession.IsStopped: Boolean;
