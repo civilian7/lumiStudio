@@ -6268,6 +6268,8 @@ type
     Gone: Integer;
     { why its own code is not there: the errors of the compiler }
     Errors: TArray<string>;
+    { its own code, once a stand-in is in its place }
+    OwnText: string;
     { what had to change for its own code to compile: properties not shown, methods the platform never calls }
     NotShown, NotCalled: TArray<string>;
   end;
@@ -6300,6 +6302,12 @@ type
     function RepairAll(AUnit: TBroughtUnit; ABefore: TDictionary<TBroughtUnit, string>): Boolean;
     procedure StandIn(AUnit: TBroughtUnit);
     procedure Bring(AUnit: TBroughtUnit);
+    { the unit of the library an error is in; nil: another file }
+    function UnitBlamed(const AError: string): TBroughtUnit;
+    { a stand-in only because a unit it is compiled with did not compile, which is a stand-in now: its own code again.
+      False: it does not compile either }
+    function BringBack(AUnit: TBroughtUnit): Boolean;
+    procedure BringBackAll;
   public
     { the class of the platform a class of a library comes from }
     BaseOf: TBaseOf;
@@ -6509,10 +6517,62 @@ begin
   end;
 end;
 
+function TLibraryBringer.UnitBlamed(const AError: string): TBroughtUnit;
+begin
+  var Mark := Pos('.pas(', LowerCase(AError));
+  if (Mark = 0) or not FUnits.TryGetValue(LowerCase(ChangeFileExt(ExtractFileName(Copy(AError, 1, Mark + 3)), '')), Result) then
+    Result := nil;
+end;
+
+function TLibraryBringer.BringBack(AUnit: TBroughtUnit): Boolean;
+begin
+  var Made := ReadSourceText(AUnit.Target, 65001);
+  WriteUtf8(AUnit.Target, AUnit.OwnText);
+  AUnit.Errors := Compile(AUnit);
+  for var Round := 1 to 30 do
+  begin
+    if (Length(AUnit.Errors) = 0) or not Repair(AUnit) then
+      Break;
+    AUnit.Errors := Compile(AUnit);
+  end;
+  Result := (Length(AUnit.Errors) = 0) and (ObjectNotHere(AUnit.Target) = '');
+  if Result then
+  begin
+    AUnit.IsStandIn := False;
+    AUnit.Gone := 0;
+    Exit;
+  end;
+  if Length(AUnit.Errors) = 0 then
+    AUnit.Errors := ['its functions are in ' + ObjectNotHere(AUnit.Target) + ', an object file that is not here for 64 bits'];
+  WriteUtf8(AUnit.Target, Made);
+  AUnit.NotShown := nil;
+  AUnit.NotCalled := nil;
+end;
+
+{ one after the other: what comes back depends on what is back already, and is the same every time }
+procedure TLibraryBringer.BringBackAll;
+begin
+  for var Round := 1 to 5 do
+  begin
+    var IsAny := False;
+    for var Item in FOrder do
+    begin
+      if not Item.IsStandIn or Item.IsAsked or (Length(Item.Errors) = 0) then
+        Continue;
+      var Blamed := UnitBlamed(Item.Errors[0]);
+      if Assigned(Blamed) and (Blamed <> Item) and Blamed.IsStandIn then
+        IsAny := BringBack(Item) or IsAny;
+    end;
+    if not IsAny then
+      Break;
+  end;
+end;
+
 procedure TLibraryBringer.StandIn(AUnit: TBroughtUnit);
 begin
   AUnit.IsStandIn := True;
-  var Made := autofree TStandIn.Create(ReadSourceText(AUnit.Target, 65001),
+  AUnit.OwnText := ReadSourceText(AUnit.Target, 65001);
+  var Made := autofree TStandIn.Create(AUnit.OwnText,
     function(const AName: string): string
     begin
       var Place := ExtractFilePath(AUnit.Target) + ExtractFileName(AName);
@@ -6692,6 +6752,7 @@ begin
     end;
     if FFailure <> '' then
       raise Exception.Create(FFailure);
+    BringBackAll;
   finally
     TDirectory.Delete(FFolder, True);
   end;

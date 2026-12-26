@@ -1068,6 +1068,43 @@ def circle_checks():
         check(subprocess.run([next((WORK / 'circle-out').rglob('Circle.exe'))], timeout=30).returncode == 33, 'units of a library that use each other: it runs')
 
 
+# a unit that does not compile takes the one along that it is compiled with: that one has its own code again afterwards
+@side_by_side
+def blamed_checks():
+    vendor = source('blamed-lib', {
+        'VendorLeaf.pas': 'unit VendorLeaf;\ninterface\nuses Classes;\ntype\n  TVendorLeaf = class(TComponent)\n  public\n    function Value: Integer;\n  end;\n'
+                          "implementation\nuses VendorRoot;\nfunction TVendorLeaf.Value: Integer;\nbegin\n  Result := 7;\n  if TVendorRoot.ClassName = '' then\n    Result := 0;\nend;\nend.\n",
+        'VendorRoot.pas': 'unit VendorRoot;\ninterface\nuses Classes, VendorLeaf;\ntype\n  TVendorRoot = class(TVendorLeaf)\n  public\n    procedure Go;\n  end;\n'
+                          'implementation\nprocedure TVendorRoot.Go;\nbegin\n  NowhereAtAll;\nend;\nend.\n'})
+    code, result = lumi('migrate', source('blamed', {
+        'Blamed.dpr': 'program Blamed; uses VendorLeaf, VendorRoot; begin Halt(TVendorLeaf.Create(nil).Value + TVendorRoot.Create(nil).Value); end.'}), f'--lib={vendor}', '--adapters', f'--out={WORK / "blamed-out"}')
+    check(result['migrate']['standIns'] == 1, "a unit compiled with one that does not compile: only that one is a stand-in", result)
+    code, result = lumi('build', WORK / 'blamed-out')
+    check(code == 0, 'a unit compiled with one that does not compile: the project builds', result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'blamed-out').rglob('Blamed.exe'))], timeout=30).returncode == 14, 'a unit compiled with one that does not compile: it runs its own code')
+
+
+# what Delphi has and lumi leaves out on purpose, in a unit of a library: a style hook, csSimple; and a field by its name here
+@side_by_side
+def left_out_checks():
+    vendor = source('left-out-lib', {
+        'VendorHook.pas': 'unit VendorHook;\ninterface\nuses Windows, ActiveX, Messages, Classes, Graphics, Controls, StdCtrls, Themes;\ntype\n  TVendorCombo = class(TCustomComboBox)\n  private\n    class constructor Create;\n'
+                          '  public\n    function Value: Integer;\n  end;\n  TVendorHook = class(TEditStyleHook)\n  strict protected\n    procedure PaintNC(Canvas: TCanvas); override;\n  public\n    constructor Create(AControl: TWinControl); override;\n  end;\n'
+                          'implementation\nclass constructor TVendorCombo.Create;\nbegin\n  TCustomStyleEngine.RegisterStyleHook(TVendorCombo, TVendorHook);\nend;\n'
+                          'constructor TVendorHook.Create(AControl: TWinControl);\nbegin\n  inherited;\nend;\nprocedure TVendorHook.PaintNC(Canvas: TCanvas);\nbegin\n  if StyleServices.Enabled then\n  begin\n    case 1 of\n      1: Canvas.Refresh;\n    end;\n  end;\nend;\n'
+                          'function TVendorCombo.Value: Integer;\nvar\n  Medium: TStgMedium;\nbegin\n  Medium.unkForRelease := nil;\n  Result := 1;\n  if (Style <> csSimple) and (Medium.unkForRelease = nil) then\n    Result := 9;\n  if Style = csSimple then\n    Result := 2;\nend;\nend.\n'})
+    code, result = lumi('migrate', source('left-out', {
+        'LeftOut.dpr': 'program LeftOut; uses VendorHook; begin Halt(TVendorCombo.Create(nil).Value); end.'}), f'--lib={vendor}', '--adapters', f'--out={WORK / "left-out-out"}')
+    check(result['migrate']['standIns'] == 0, 'left out on purpose: a style hook, csSimple; the unit has its own code', result)
+    text = (WORK / 'left-out-out' / 'lib' / 'VendorHook.pas').read_text(encoding='utf-8-sig')
+    check('TVendorHook.' not in text and 'TVendorHook = ' not in text, 'left out on purpose: nothing of the hook stays', text)
+    code, result = lumi('build', WORK / 'left-out-out')
+    check(code == 0, 'left out on purpose: the project builds', result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'left-out-out').rglob('LeftOut.exe'))], timeout=30).returncode == 9, 'left out on purpose: it runs')
+
+
 # a case of its own (tools/common/migrate) that Migrate.Cases does not name is never asked, and nothing tells so; two with
 # one order stop lumi as it starts
 @side_by_side

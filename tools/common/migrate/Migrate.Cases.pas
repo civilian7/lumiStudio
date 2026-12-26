@@ -9,8 +9,10 @@ implementation
 {$REGION 'uses'}
 uses
   Migrate.Repair.ShownProperty, Migrate.Repair.BorderStyle, Migrate.Repair.Transparent, Migrate.Repair.MissingSemicolon, Migrate.Repair.NothingToOverride,
+  Migrate.Repair.MediumOwner, Migrate.Repair.SimpleCombo,
   Migrate.Objects.Menu, Migrate.Objects.ToolBar,
-  Migrate.Source.MenuItem, Migrate.Source.ProgramBody, Migrate.Source.WinControl, Migrate.Source.OldDirectives;
+  Migrate.Source.MenuItem, Migrate.Source.ProgramBody, Migrate.Source.WinControl, Migrate.Source.OldDirectives,
+  Migrate.Source.StyleHook;
 {$ENDREGION}
 
 end.
