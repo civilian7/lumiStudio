@@ -1194,10 +1194,10 @@ def left_out_checks():
 def older_checks():
     vendor = source('older-lib', {
         'VendorKnows.inc': '{$IFDEF VER130}{$DEFINE KNOWN}{$ENDIF}\n{$IFDEF VER230}\n{$DEFINE KNOWN}\n{$DEFINE NEWEST}\n{$ENDIF}\n',
-        'VendorOlder.pas': 'unit VendorOlder;\n{$I VendorKnows.inc}\ninterface\nuses SysUtils, TypInfo, Buttons;\ntype\n  TPair = class\n    FUp: TSpeedButton;\n  end;\n  TSpin = class\n    FPair: TPair;\n    procedure Even(Value: Boolean);\n  end;\n  TDays = set of (dyOne, dyTwo);\n  TVendorShape = class\n    procedure Put(A: Integer); virtual; abstract;\n  end;\n'
+        'VendorOlder.pas': 'unit VendorOlder;\n{$I VendorKnows.inc}\ninterface\nuses SysUtils, TypInfo, Buttons;\ntype\n  TPair = class\n    FUp: TSpeedButton;\n  end;\n  TArrow = class(TSpeedButton)\n    function Look: Integer;\n  end;\n  TSpin = class\n    FPair: TPair;\n    procedure Even(Value: Boolean);\n  end;\n  TDays = set of (dyOne, dyTwo);\n  TVendorShape = class\n    procedure Put(A: Integer); virtual; abstract;\n  end;\n'
                            '  TVendorDot = class(TVendorShape)\n    Total: Integer;\n    procedure Put(A: Integer); override;\n  end;\n'
                            '{$IFNDEF KNOWN}\n  TOlder = class(TNowhere) end;\n{$ENDIF}\nfunction Known: Integer;\nimplementation\n'
-                           'procedure TSpin.Even(Value: Boolean);\nbegin\n  if Value then\n    FPair.FUp.Flat := Value;\n  FPair.FUp.Down := Value;\nend;\n'
+                           'function TArrow.Look: Integer;\nconst\n  Flats: array[Boolean] of Integer = (0, 3);\nbegin\n  Result := 1 or Flats[flat];\nend;\nprocedure TSpin.Even(Value: Boolean);\nbegin\n  if Value then\n    FPair.FUp.Flat := Value;\n  FPair.FUp.Down := Value;\nend;\n'
                            'procedure TVendorDot.Put(A: Integer);\nbegin\n  inherited;\n  Total := A;\nend;\n'
                            'function BaseOf(Data: PTypeInfo): PTypeInfo;\nbegin\n  Result := GetTypeData(Data).CompType^;\nend;\n'
                            'procedure Drop(var Obj);\nbegin\n  SysUtils.FreeAndNil(Obj);\nend;\n'
