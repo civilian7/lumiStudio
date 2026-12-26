@@ -33,7 +33,8 @@ uses
   AnsiStrTests,
   LoadPackageTests,
   StrAllocTests,
-  OuterExceptionTests;
+  OuterExceptionTests,
+  RttiCharTests;
 {$ENDREGION}
 
 begin

@@ -540,6 +540,9 @@ var
 procedure InputTrace(const ALine: string);
 function InputTracing: Boolean;
 
+{ the buttons, Shift and Ctrl a mouse message tells of (MK_* in its wParam), and Alt from the keyboard }
+function MouseKeysToShiftState(AKeys: Word): TShiftState;
+
 type
   { A container that gives each child a cell of its own (TGridPanel), asked by the form designer: AChild was put at
     AX, AY (the container's units) - it goes into the cell there; -1, -1: back into the cell it has. }
@@ -599,6 +602,8 @@ const
   { in Win32.System.SystemServices (winuser.h): the buttons still down, in a mouse message's wParam }
   MK_LBUTTON = $0001;
   MK_RBUTTON = $0002;
+  MK_SHIFT = $0004;
+  MK_CONTROL = $0008;
   MK_MBUTTON = $0010;
 
 var
@@ -2136,6 +2141,19 @@ begin
     DiscardTarget;
 end;
 
+function MouseKeysToShiftState(AKeys: Word): TShiftState;
+begin
+  Result := [];
+  if AKeys and MK_SHIFT <> 0 then Include(Result, ssShift);
+  if AKeys and MK_CONTROL <> 0 then Include(Result, ssCtrl);
+  if AKeys and MK_LBUTTON <> 0 then Include(Result, ssLeft);
+  if AKeys and MK_RBUTTON <> 0 then Include(Result, ssRight);
+  if AKeys and MK_MBUTTON <> 0 then Include(Result, ssMiddle);
+  { the message does not say it }
+  if GetKeyState(VK_MENU) < 0 then Include(Result, ssAlt);
+end;
+
+{ the keyboard's state, for a key message (a mouse message says its own: MouseKeysToShiftState) }
 function TWinControl.ShiftState: TShiftState;
 begin
   Result := [];
@@ -2309,6 +2327,12 @@ function TWinControl.WndProc(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; o
     Result := SmallInt(HiWord(ALParam)) / Scale;
   end;
 
+  { what the message says, not the state now: one that waited in the queue, or that a program sent }
+  function MouseShift: TShiftState;
+  begin
+    Result := MouseKeysToShiftState(LoWord(AWParam));
+  end;
+
   function Target(X, Y: Single; out LX, LY: Single): TControl;
   var
     OX, OY: Single;
@@ -2450,9 +2474,9 @@ begin
           { a handler may free the control it is called for (an editor that closes itself): then no more of it }
           FInputTarget := C;
           if Assigned(C.FOnMouseDown) then
-            C.FOnMouseDown(C, Button, ShiftState, LX, LY);
+            C.FOnMouseDown(C, Button, MouseShift, LX, LY);
           if FInputTarget = C then
-            C.MouseButtonDown(Button, LX, LY, ShiftState);
+            C.MouseButtonDown(Button, LX, LY, MouseShift);
           FInputTarget := nil;
         end;
       end;
@@ -2471,9 +2495,9 @@ begin
         begin
           FInputTarget := C;
           if Assigned(C.FOnMouseUp) then
-            C.FOnMouseUp(C, Button, ShiftState, LX, LY);
+            C.FOnMouseUp(C, Button, MouseShift, LX, LY);
           if FInputTarget = C then
-            C.MouseButtonUp(Button, LX, LY, ShiftState);
+            C.MouseButtonUp(Button, LX, LY, MouseShift);
           FInputTarget := nil;
         end;
         { WM_CONTEXTMENU follows a right button up from DefWindowProc }
@@ -2531,8 +2555,8 @@ begin
             C.FOnMouseEnter(C);
         end;
         if Assigned(C.FOnMouseMove) then
-          C.FOnMouseMove(C, ShiftState, LX, LY);
-        C.MouseMove(LX, LY, ShiftState);
+          C.FOnMouseMove(C, MouseShift, LX, LY);
+        C.MouseMove(LX, LY, MouseShift);
       end;
     WM_MOUSELEAVE:
       begin

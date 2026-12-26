@@ -178,9 +178,9 @@ type
     /// <remarks>
     ///   <para>목록은 그릴 때·좌표로 항목을 찾을 때 모두 <c>ItemHeightAt</c> 로 항목마다
     ///   높이를 물어 누적하므로, 높이가 제각각인 항목이 한 목록에 섞여 있어도 됩니다.</para>
-    ///   <para>0 일 때의 기본 높이는 종류와 내용에 따라 갈립니다 — 구분선·그룹 머리글은
-    ///   얇은 고정 높이, <see cref="Description"/> 가 있으면 그 줄 수만큼 더 높아지고,
-    ///   그 밖에는 <c>TListBox.ItemHeight</c> 입니다.</para>
+    ///   <para>0 일 때의 기본 높이는 종류와 내용에 따라 갈립니다 — 구분선은 얇은 고정 높이,
+    ///   그룹 머리글은 늘 <c>TListBox.ItemHeight</c>, <see cref="Description"/> 가 있으면
+    ///   그 줄 수만큼 더 높아지고, 그 밖에는 <c>TListBox.ItemHeight</c> 입니다.</para>
     ///   <para>주의: 값을 주면 <b>종류보다 이것이 이깁니다</b> — 구분선·그룹 머리글에 지정하면
     ///   그 높이로 그려집니다. 설명 줄에 따른 자동 증가도 적용되지 않습니다.</para>
     /// </remarks>
@@ -2894,9 +2894,16 @@ begin
     Exit(MulDiv(ItemAt(AIndex).Height, CurrentPPI, 96));
   end;
 
-  if ItemAt(AIndex).IsSeparator or ItemAt(AIndex).IsGroupHeader then
+  { 구분선만 얇다. 묶음 머리글은 글자가 있으니 보통 줄 높이다 — 구분선 높이로 두면 글자 위쪽이 잘린다.
+    머리글은 캡션만 그리므로 설명이 있어도 한 줄이다. }
+  if ItemAt(AIndex).IsSeparator then
   begin
     Exit(MulDiv(CSeparatorHLogical, CurrentPPI, 96));
+  end;
+
+  if ItemAt(AIndex).IsGroupHeader then
+  begin
+    Exit(FItemHeight);
   end;
 
   Result := FItemHeight;

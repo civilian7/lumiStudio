@@ -2619,7 +2619,10 @@ end;
 
 function TValue.IsType(aTypeInfo: PTypeInfo): boolean;
 begin
-  result := ATypeInfo = TypeInfo;
+  { a character is a string too, as AsString and AsType read it (Delphi) }
+  result := (ATypeInfo = TypeInfo) or
+            ((Kind in [tkChar, tkWChar]) and Assigned(aTypeInfo) and
+             (aTypeInfo^.Kind in [tkSString, tkAString, tkWString, tkUString]));
 end;
 
 function TValue.GetIsEmpty: boolean;
@@ -2634,7 +2637,7 @@ function TValue.IsType(aTypeInfo: PTypeInfo; const EmptyAsAnyType: Boolean): Boo
 begin
   Result:=IsEmpty;
   if Not Result then
-    result := ATypeInfo = TypeInfo;
+    result := IsType(aTypeInfo);
 end;
 
 
@@ -2997,12 +3000,11 @@ begin
   case aDestType^.Kind of
     tkChar:
       TValue.Make(NativeInt(Tmp), aDestType, aDest);
-    tkString:
-      TValue.Make(@Tmp,System.TypeInfo(ShortString),aDest);
-    tkWString:
-      TValue.Make(@Tmp,System.TypeInfo(WideString),aDest);
+    { the string made of the character, not the character's address: that was read as a string's }
+    tkString,
+    tkWString,
     tkUString:
-      TValue.Make(@Tmp,System.TypeInfo(UnicodeString),aDest);
+      CastStringToString(aRes,aDest,aDestType);
     tkAString:
       begin
       SetString(S, PAnsiChar(@Tmp), 1);
@@ -3019,33 +3021,20 @@ procedure TValue.CastWCharToString(out aRes: Boolean; out ADest: TValue; aDestTy
 var
   Tmp: WideChar;
   RS: RawByteString;
-  SS : ShortString;
-  WS : WideString;
-  US : WideString;
 
 begin
   Tmp:=AsWideChar;
   aRes:=True;
   case aDestType^.Kind of
     tkWChar: TValue.Make(NativeInt(Tmp), aDestType, aDest);
-    tkString:
-      begin
-      SS:=Tmp;
-      TValue.Make(@SS,System.TypeInfo(ShortString),aDest);
-      end;
-    tkWString:
-      begin
-      WS:=Tmp;
-      TValue.Make(@WS,System.TypeInfo(WideString),aDest);
-      end;
+    tkString,
+    tkWString,
     tkUString:
-      begin
-      US:=Tmp;
-      TValue.Make(@US,System.TypeInfo(UnicodeString),aDest);
-      end;
+      CastStringToString(aRes,aDest,aDestType);
     tkAString:
       begin
-      SetString(RS,PAnsiChar(@Tmp),1);
+      { in the code page of the type, all its bytes: the first byte of the UTF-16 unit was taken alone }
+      RS:=UTF8Encode(UnicodeString(Tmp));
       SetCodePage(RS,GetTypeData(aDestType)^.CodePage);
       TValue.Make(@RS,aDestType,aDest);
       end;
@@ -4266,6 +4255,11 @@ begin
         Result := UnicodeString(PWideString(FData.FValueData.GetReferenceToRawData)^);
       tkUString:
         Result := UnicodeString(PUnicodeString(FData.FValueData.GetReferenceToRawData)^);
+      { a character is a string of itself (Delphi) }
+      tkChar:
+        Result := UnicodeString(AnsiString(AsAnsiChar));
+      tkWChar:
+        Result := AsWideChar;
     else
       raise EInvalidCast.Create(SErrInvalidTypecast);
     end;
@@ -4285,6 +4279,10 @@ begin
         Result := AnsiString(PWideString(FData.FValueData.GetReferenceToRawData)^);
       tkUString:
         Result := AnsiString(PUnicodeString(FData.FValueData.GetReferenceToRawData)^);
+      tkChar:
+        Result := AsAnsiChar;
+      tkWChar:
+        Result := AnsiString(UnicodeString(AsWideChar));
     else
       raise EInvalidCast.Create(SErrInvalidTypecast);
     end;
@@ -4717,7 +4715,7 @@ begin
     tkEnumeration: Result := GetEnumName(TypeInfo, Integer(AsOrdinal));
     tkSet: Result := SetToString(TypeInfo, GetReferenceToRawData, True);
     tkChar: Result := AnsiChar(FData.FAsUByte);
-    tkWChar: Result := UTF8Encode(WideChar(FData.FAsUWord));
+    tkWChar: Result := AsUnicodeString;
     tkClass :
       begin
       Obj:=AsObject;
