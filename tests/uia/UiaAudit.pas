@@ -38,7 +38,6 @@ uses
   Vcl.ListBox,
   Vcl.ListView,
   Vcl.Lottie,
-  Vcl.MapView,
   Vcl.Mask,
   Vcl.Memo,
   Vcl.MonthCalendar,
@@ -224,7 +223,6 @@ begin
   Add(TListView);
   Add(TLottieButton);
   Add(TLottieViewer);
-  Add(TMapView);
   Add(TMaskEdit);
   Add(TMemo);
   Add(TMenuBar);

@@ -166,6 +166,9 @@ type
     /// 주의: ATraits 를 생략(또는 []) 하면 이미 등록된 trait 가 그대로 남는다. 비우려면 명시적으로 새 집합을 넘긴다.</summary>
     class procedure RegisterRenderer(const ATraceType: string; const ARenderer: IChartTraceRenderer;
       ATraits: TChartTraceTraits = []);
+    /// <summary>AModule(패키지)에 든 렌더러를 모두 뺀다. 등록표는 이 패키지에 있어, 렌더러를 등록한 다른 패키지가
+    /// 내려간 뒤에도 남는다.</summary>
+    class procedure UnregisterModule(AModule: HMODULE);
     /// <summary>타입의 trait 집합. 미등록 타입은 [].</summary>
     class function  TraitsOf(const ATraceType: string): TChartTraceTraits;
     /// <summary>미등록 타입을 ChartWarn 으로 알린다 — 타입당 1회(렌더 프레임마다 반복 방지).
@@ -524,6 +527,18 @@ begin
   if (ATraits <> []) or (not GTraits.ContainsKey(ATraceType)) then
   begin
     GTraits.AddOrSetValue(ATraceType, ATraits);
+  end;
+end;
+
+class procedure TChartTraceRegistry.UnregisterModule(AModule: HMODULE);
+begin
+  for var LType in GRenderers.Keys.ToArray do
+  begin
+    if FindClassHInstance((GRenderers[LType] as TObject).ClassType) = AModule then
+    begin
+      GRenderers.Remove(LType);
+      GTraits.Remove(LType);
+    end;
   end;
 end;
 

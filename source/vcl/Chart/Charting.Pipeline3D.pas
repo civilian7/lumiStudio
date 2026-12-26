@@ -62,6 +62,9 @@ type
     class function  IsRegistered(const ATraceType: string): Boolean;
     /// <summary>타입 문자열에 렌더러를 등록한다. 같은 타입이면 기존 등록을 덮어쓴다.</summary>
     class procedure RegisterRenderer(const ATraceType: string; const ARenderer: IChartTrace3DRenderer);
+    /// <summary>AModule(패키지)에 든 렌더러를 모두 뺀다. 등록표는 이 패키지에 있어, 렌더러를 등록한 다른 패키지가
+    /// 내려간 뒤에도 남는다.</summary>
+    class procedure UnregisterModule(AModule: HMODULE);
     /// <summary>미등록 3D 타입을 ChartWarn 으로 알린다 — 타입당 1회(2D WarnUnregistered 와 대칭).</summary>
     class procedure WarnUnregistered(const ATraceType: string);
   end;
@@ -152,6 +155,17 @@ class procedure TChartTrace3DRegistry.RegisterRenderer(const ATraceType: string;
   const ARenderer: IChartTrace3DRenderer);
 begin
   GRenderers.AddOrSetValue(ATraceType, ARenderer);
+end;
+
+class procedure TChartTrace3DRegistry.UnregisterModule(AModule: HMODULE);
+begin
+  for var LType in GRenderers.Keys.ToArray do
+  begin
+    if FindClassHInstance((GRenderers[LType] as TObject).ClassType) = AModule then
+    begin
+      GRenderers.Remove(LType);
+    end;
+  end;
 end;
 
 class procedure TChartTrace3DRegistry.WarnUnregistered(const ATraceType: string);

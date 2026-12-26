@@ -21,11 +21,16 @@ uses
   Charting.Figure,
   Charting.TimeScale,
   Charting.Json,
-  Charting.ECharts,  { registers the ECharts reader }
   Charting.Finance,
   Charting.Candles,
-  Charting.Traces.RadialBar,
-  Charting.Traces.All,  { registers the renderers: without it nothing is drawn (LUMI0010 does not know) }
+  Charting.Traces.Scatter,  { their units register the renderers }
+  Charting.Traces.Bar,
+  Charting.Traces.Area,
+  Charting.Traces.BarRange,
+  Charting.Traces.AreaRange,
+  Charting.Traces.Candlestick,
+  Charting.Traces.OHLC,
+  Charting.Traces.Pie,
   Charting.Pipeline,
   Charting.Panes,
   Charting.Pipeline3D;
@@ -88,38 +93,18 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
-    procedure Waterfall_RangeFollowsTheRunningTotal;
     procedure Area_BaseIsAPosition;
     procedure Bar_BaseIsStillAdded;
     procedure SecondaryAxes_FormatTheirLabels;
-    procedure Beeswarm_DotsDoNotOverlapNorDrift;
-    procedure Sankey_EveryColumnFits;
     procedure RotatedLabels_StayBelowTheAxis;
     procedure RotatedLabels_BesideTheVerticalAxis;
     procedure RotatedLabels_KeepMoreCategories;
     procedure DataLabels_TakeTheirFont;
-    procedure VerticalAxis_AtTheRight;
-    procedure Scene3D_DrawsTheTitle;
     procedure Toolbox_IconsDiffer;
     procedure DataZoom_WindowsEveryAxis;
-    procedure ParallelCategories_RibbonsFillTheirBoxes;
     procedure PointFigure_ColumnsStartBesideTheLast;
-    procedure Splom_NamesTheDiagonal;
-    procedure Funnel_AscendingKeepsItsWidestStage;
-    procedure TreeRadial_LeavesStandApart;
-    procedure MarkLine_TakesItsStyle;
-    procedure MarkLine_LabelsStayInside;
-    procedure MarkLine_SharesItsLabel;
-    procedure MarkLine_SegmentEnds;
-    procedure BarH_NamesEveryCategory;
-    procedure ParallelCategories_NamesItsBoxes;
-    procedure Bar_WritesItsValues;
-    procedure Bar_SeriesSideBySide;
-    procedure Bar_LabelsInAStack;
     procedure Bar_WidthRatio;
     procedure Pie_LabelFontSize;
-    procedure Treemap_LabelFontSize;
-    procedure Box_LineColor;
     procedure Scatter_TranslucentFillKeepsItsBorder;
     procedure DateTicks_ByTheWeek;
     procedure Svg_TextSitsOnItsBaseline;
@@ -135,7 +120,6 @@ type
     procedure Candle_OneHandDrawsEveryShape;
     procedure Renko_OneCountForBothCharts;
     procedure Stack_SharesOfAHundred;
-    procedure RadialBar_TurnsByItsValue;
     procedure Sparkline_NothingButTheLine;
     procedure Legend_TellsWhereItsItemsAre;
     procedure Legend_WrapsWhenTooNarrow;
@@ -295,14 +279,6 @@ begin
   end;
 end;
 
-procedure TChartRenderTests.Waterfall_RangeFollowsTheRunningTotal;
-begin
-  FFigure.AddWaterfall([0, 1, 2, 3], [100, 80, -30, 50]);
-  Draw;
-  AssertTrue('top ' + FloatToStr(FInfo.YMax), (FInfo.YMax >= 200) and (FInfo.YMax < 400));
-  AssertEquals('bottom', 0.0, FInfo.YMin, 1e-9);
-end;
-
 procedure TChartRenderTests.Area_BaseIsAPosition;
 begin
   FFigure.AddArea([0, 1, 2], [110, 120, 130]).Base := [100, 100, 100];
@@ -333,59 +309,6 @@ begin
   AssertTrue('top label', FCanvas.Find('#0=0') >= 0);
   var LLabel := FCanvas.Texts[FCanvas.Find('100 percent')];
   AssertTrue('right label is inside the canvas', LLabel.X + LLabel.Size.cx <= CANVAS_WIDTH);
-end;
-
-procedure TChartRenderTests.Beeswarm_DotsDoNotOverlapNorDrift;
-begin
-  var LValues: TArray<Double> := nil;
-  for var I := 0 to 119 do
-  begin
-    LValues := LValues + [I * 0.5];
-  end;
-
-  FFigure.AddBeeswarm([0, 1], [LValues, LValues]);
-  Draw;
-  AssertEquals('dots', 240, Length(FCanvas.Circles));
-  var LCenter := FCanvas.Circles[0].X;
-  for var I := 0 to 119 do
-  begin
-    var LDrift := Abs(FCanvas.Circles[I].X - LCenter);
-    AssertTrue('dot ' + IntToStr(I) + ' is ' + FloatToStr(LDrift) + ' px away', LDrift < 40);
-    for var J := 0 to I - 1 do
-    begin
-      var LDistance := Hypot(FCanvas.Circles[I].X - FCanvas.Circles[J].X, FCanvas.Circles[I].Y - FCanvas.Circles[J].Y);
-      AssertTrue(Format('dots %d and %d are %.1f px apart', [J, I, LDistance]), LDistance >= 6);
-    end;
-  end;
-end;
-
-procedure TChartRenderTests.Sankey_EveryColumnFits;
-begin
-  // one source, forty targets; two of them are tiny
-  var LSources: TArray<Double> := nil;
-  var LTargets: TArray<Double> := nil;
-  var LFlows: TArray<Double> := nil;
-  for var I := 1 to 40 do
-  begin
-    LSources := LSources + [0];
-    LTargets := LTargets + [I];
-    LFlows := LFlows + [IfThen(I <= 2, 0.001, 10.0)];
-  end;
-
-  FFigure.AddSankey(LSources, LTargets, LFlows);
-  Draw;
-  var LNodes := 0;
-  for var LRect in FCanvas.Rects do
-  begin
-    if Abs(LRect.Width - 14) < 0.01 then
-    begin
-      Inc(LNodes);
-      AssertTrue('node bottom ' + FloatToStr(LRect.Bottom), LRect.Bottom <= FInfo.PlotRect.Bottom + 0.01);
-      AssertTrue('node is visible', LRect.Height > 1);
-    end;
-  end;
-
-  AssertEquals('nodes', 41, LNodes);
 end;
 
 procedure TChartRenderTests.RotatedLabels_StayBelowTheAxis;
@@ -493,63 +416,6 @@ begin
   AssertTrue('slanted: more than level', Named(45) >= 15);
 end;
 
-{ YAxis.Position was not looked at; the second axis goes to the side left free }
-procedure TChartRenderTests.VerticalAxis_AtTheRight;
-
-  procedure Check(const AWhat, AText: string; AAtRight: Boolean);
-  begin
-    var LAt := FCanvas.Find(AText);
-    AssertTrue(AWhat + ': drawn', LAt >= 0);
-    var LDrawn := FCanvas.Texts[LAt];
-    // Bounds knows centered texts only
-    var LFrom := LDrawn.X;
-    var LTo := LDrawn.X;
-    case LDrawn.Align of
-      taLeftJustify:  LTo := LDrawn.X + LDrawn.Size.cx;
-      taRightJustify: LFrom := LDrawn.X - LDrawn.Size.cx;
-    else
-      LFrom := LDrawn.Bounds.Left;
-      LTo := LDrawn.Bounds.Right;
-    end;
-
-    if AAtRight then
-      AssertTrue(AWhat + ': at the right', (LFrom >= FInfo.PlotRect.Right) and (LTo <= CANVAS_WIDTH))
-    else
-      AssertTrue(AWhat + ': at the left', (LTo <= FInfo.PlotRect.Left) and (LFrom >= 0));
-  end;
-
-begin
-  FFigure.AddScatter([0, 1, 2], [0, 5, 10]);
-  FFigure.Layout.YAxis.SetRange(0, 10);
-  FFigure.Layout.YAxis.LabelFormat := 'main {value}';
-  FFigure.Layout.YAxis.Title := 'main title';
-  FFigure.Layout.YAxisRight.LabelFormat := 'other {value}';
-  FFigure.Layout.YAxisRight.Title := 'other title';
-  for var LRight := False to True do
-  begin
-    FFigure.Layout.YAxis.Position := if LRight then cpapRight else cpapLeft;
-    Draw;
-    Check('main', 'main 10', LRight);
-    Check('main', 'main title', LRight);
-  end;
-
-  FFigure.AddScatter([0, 1, 2], [0, 50, 100]).VAxis := cvaRight;
-  FFigure.Layout.YAxisRight.SetRange(0, 100);
-  Draw;
-  Check('main of two', 'main 10', True);
-  Check('second', 'other 100', False);
-  Check('second', 'other title', False);
-
-  // categories, from the top down
-  FFigure.Free;
-  FFigure := TChartJson.FromJson('{"yAxis":{"type":"category","inverse":true,"data":["first name","last name"]},' +
-    '"xAxis":{"type":"value"},"series":[{"type":"bar","data":[1,2]}]}');
-  FFigure.Layout.YAxis.Position := cpapRight;
-  Draw;
-  Check('category', 'first name', True);
-  AssertTrue('inverse', FCanvas.Texts[FCanvas.Find('first name')].Y < FCanvas.Texts[FCanvas.Find('last name')].Y);
-end;
-
 procedure TChartRenderTests.DataLabels_TakeTheirFont;
 begin
   FFigure.AddPie([1, 2], ['a', 'b']);
@@ -558,16 +424,6 @@ begin
   FFigure.Layout.LabelFontName := 'Courier New';
   Draw;
   AssertTrue(FCanvas.AsSvg.Contains('Courier New'));
-end;
-
-procedure TChartRenderTests.Scene3D_DrawsTheTitle;
-begin
-  FFigure.AddSurface3D([[0, 1], [2, 3]]);
-  FFigure.Layout.Title := 'a surface';
-  FFigure.Layout.Subtitle := 'and more';
-  Draw;
-  AssertTrue('title', FCanvas.Find('a surface') >= 0);
-  AssertTrue('subtitle', FCanvas.Find('and more') >= 0);
 end;
 
 procedure TChartRenderTests.Toolbox_IconsDiffer;
@@ -634,51 +490,6 @@ begin
   AssertEquals('own to', 50.0, FInfo.XMax, 1e-6);
 end;
 
-procedure TChartRenderTests.ParallelCategories_RibbonsFillTheirBoxes;
-begin
-  var LDims: TArray<TArray<Double>> := nil;
-  SetLength(LDims, 3);
-  for var I := 0 to 890 do
-  begin
-    LDims[0] := LDims[0] + [I mod 3];
-    LDims[1] := LDims[1] + [I mod 2];
-    LDims[2] := LDims[2] + [I mod 7];
-  end;
-
-  FFigure.AddParallelCategories(LDims, ['Class', 'Sex', 'Deck']);
-  Draw;
-  AssertEquals('ribbons', 3 * 2 + 2 * 7, Length(FCanvas.Paths));
-  var LFromBoxes := 0.0;
-  for var LRect in FCanvas.Rects do
-  begin
-    if Abs(LRect.Width - 12) < 0.01 then
-    begin
-      AssertTrue('box inside', (LRect.Bottom <= FInfo.PlotRect.Bottom + 0.01) and (LRect.Right <= FInfo.PlotRect.Right + 0.01));
-      { the ribbons that leave or enter it take up its height }
-      var LLeaving := 0.0;
-      var LEntering := 0.0;
-      for var LPath in FCanvas.Paths do
-      begin
-        AssertEquals('points', 4, Length(LPath));
-        if (Abs(LPath[0].X - LRect.Right) < 0.01) and (LPath[0].Y >= LRect.Top - 0.1) and (LPath[3].Y <= LRect.Bottom + 0.1) then
-          LLeaving := LLeaving + LPath[3].Y - LPath[0].Y;
-        if (Abs(LPath[1].X - LRect.Left) < 0.01) and (LPath[1].Y >= LRect.Top - 0.1) and (LPath[2].Y <= LRect.Bottom + 0.1) then
-          LEntering := LEntering + LPath[2].Y - LPath[1].Y;
-      end;
-
-      if LRect.Right < FInfo.PlotRect.Right - 1 then
-        AssertEquals('leaving', Double(LRect.Height), LLeaving, 0.2);
-      if LRect.Left > FInfo.PlotRect.Left + 1 then
-        AssertEquals('entering', Double(LRect.Height), LEntering, 0.2);
-      LFromBoxes := LFromBoxes + 1;
-    end;
-  end;
-
-  AssertEquals('boxes', 12.0, LFromBoxes);
-  for var LName in ['Class', 'Sex', 'Deck'] do
-    AssertTrue(LName, FCanvas.Find(LName) >= 0);
-end;
-
 procedure TChartRenderTests.PointFigure_ColumnsStartBesideTheLast;
 begin
   { up to box 10, down to 6, up to 9 }
@@ -688,301 +499,6 @@ begin
   AssertEquals('O bottom', 6.0, LColumns[1].Low, 1e-9);
   AssertEquals('X bottom: a box above the O bottom', 7.0, LColumns[2].Low, 1e-9);
   AssertEquals('X top', 10.0, LColumns[2].High, 1e-9);
-end;
-
-procedure TChartRenderTests.Splom_NamesTheDiagonal;
-begin
-  FFigure.AddSplom([[1, 2, 3], [3, 1, 2], [2, 3, 1]], ['height', 'weight', 'age']);
-  Draw;
-  for var I := 0 to 2 do
-  begin
-    AssertTrue('drawn', FCanvas.Find(FFigure.Data[0].Headers[I]) >= 0);
-    var LDrawn := FCanvas.Texts[FCanvas.Find(FFigure.Data[0].Headers[I])];
-    AssertEquals('column', I, Trunc((LDrawn.X - FInfo.PlotRect.Left) / FInfo.PlotRect.Width * 3));
-    AssertEquals('row', I, Trunc((LDrawn.Y - FInfo.PlotRect.Top) / FInfo.PlotRect.Height * 3));
-  end;
-end;
-
-procedure TChartRenderTests.Funnel_AscendingKeepsItsWidestStage;
-begin
-  FFigure.AddFunnel([30, 20, 10]).Funnel.Sort := cpfsAscending;
-  Draw;
-  AssertEquals('stages', 3, Length(FCanvas.Paths));
-  var LLast := FCanvas.Paths[2];
-  AssertEquals('bottom', Double(LLast[1].X - LLast[0].X), Double(LLast[2].X - LLast[3].X), 0.01);
-end;
-
-procedure TChartRenderTests.TreeRadial_LeavesStandApart;
-begin
-  FFigure.AddTree([-1, 0, 0, 0, 0]).TreeLayout := 'radial';
-  Draw;
-  AssertEquals('nodes', 5, Length(FCanvas.Circles));
-  for var I := 0 to 4 do
-  begin
-    for var J := 0 to I - 1 do
-    begin
-      AssertTrue(Format('nodes %d and %d', [J, I]),
-        Hypot(FCanvas.Circles[I].X - FCanvas.Circles[J].X, FCanvas.Circles[I].Y - FCanvas.Circles[J].Y) > 20);
-    end;
-  end;
-end;
-
-const
-  MARK_LINE_OPTION = '{"xAxis":{"type":"category","data":["a","b"]},"yAxis":{"type":"value"},"series":[{"type":"line",'
-    + '"data":[5,-3],"markLine":{%s"data":[%s]}}]}';
-
-procedure TChartRenderTests.MarkLine_TakesItsStyle;
-
-  { the lines of the color #123456: strokes and arrow }
-  function Marked(const AStyle, AItem: string): TArray<TDrawnLine>;
-  begin
-    FFigure.Free;
-    FFigure := TChartJson.FromJson(Format(MARK_LINE_OPTION, [AStyle, AItem]));
-    Draw;
-    Result := nil;
-    for var LLine in FCanvas.Lines do
-    begin
-      if LLine.Color.Value = $FF123456 then
-      begin
-        Result := Result + [LLine];
-      end;
-    end;
-  end;
-
-const
-  COLORED = '"lineStyle":{"color":"#123456"%s},';
-begin
-  var LSolid := Marked('"symbol":"none",' + Format(COLORED, [',"type":"solid","width":3']), '{"yAxis":2}');
-  AssertEquals('one stroke, no arrow', 1, Length(LSolid));
-  AssertEquals('width', 3.0, LSolid[0].Width, 1e-6);
-  AssertEquals('from', Double(FInfo.PlotRect.Left), LSolid[0].FromPoint.X, 0.01);
-  AssertEquals('to the edge', Double(FInfo.PlotRect.Right), LSolid[0].ToPoint.X, 0.01);
-
-  var LDashed := Marked(Format(COLORED, ['']), '{"yAxis":2}');
-  var LBare := Marked('"symbol":["none","none"],' + Format(COLORED, ['']), '{"yAxis":2}');
-  AssertTrue('dashes', Length(LBare) > 10);
-  AssertEquals('an arrow has two lines', 1.5, LDashed[High(LDashed)].Width, 1e-6);
-  AssertEquals('dash', 6.0, LBare[0].ToPoint.X - LBare[0].FromPoint.X, 0.01);
-  AssertEquals('no arrow', 1.0, LBare[High(LBare)].Width, 1e-6);
-  AssertTrue('dots', Length(Marked('"symbol":"none",' + Format(COLORED, [',"type":"dotted"']), '{"yAxis":2}')) > Length(LBare));
-
-  { an item's own style comes before the mark line's }
-  AssertEquals('item', 1, Length(Marked('"lineStyle":{"color":"#ff0000"},',
-    '{"yAxis":2,"symbol":"none","lineStyle":{"color":"#123456","type":"solid"}}')));
-  AssertEquals('vertical', 1, Length(Marked('"symbol":"none",' + Format(COLORED, [',"type":"solid"']), '{"xAxis":"b"}')));
-  AssertEquals('segment', 1, Length(Marked('"symbol":"none",' + Format(COLORED, [',"type":"solid"']),
-    '[{"coord":["a",0]},{"coord":["b",4]}]')));
-end;
-
-procedure TChartRenderTests.MarkLine_LabelsStayInside;
-const
-  LONG_NAME = 'a rather long name of a mark line';
-begin
-  for var LItem in ['{"yAxis":2,"name":"%s"}', '{"yAxis":2,"name":"%s","label":{"position":"start"}}', '{"xAxis":"b","name":"%s"}'] do
-  begin
-    FFigure.Free;
-    FFigure := TChartJson.FromJson(Format(MARK_LINE_OPTION, ['', Format(LItem, [LONG_NAME])]));
-    Draw;
-    AssertTrue('drawn', FCanvas.Find(LONG_NAME) >= 0);
-    var LDrawn := FCanvas.Texts[FCanvas.Find(LONG_NAME)];
-    var LLeft := if LDrawn.Align = taRightJustify then LDrawn.X - LDrawn.Size.cx else LDrawn.X;
-    AssertTrue(LItem + ' left ' + FloatToStr(LLeft), LLeft >= 0);
-    AssertTrue(LItem + ' right ' + FloatToStr(LLeft + LDrawn.Size.cx), LLeft + LDrawn.Size.cx <= CANVAS_WIDTH);
-  end;
-
-  { one the margin has room for stands beside the plot, as before }
-  FFigure.Free;
-  FFigure := TChartJson.FromJson(Format(MARK_LINE_OPTION, ['', '{"yAxis":2,"name":"x"}']));
-  var LMargin := FFigure.Layout.OuterMargin;
-  LMargin.Right := 40;
-  FFigure.Layout.OuterMargin := LMargin;
-  Draw;
-  AssertEquals('short', Double(FInfo.PlotRect.Right) + 6, FCanvas.Texts[FCanvas.Find('x')].X, 0.01);
-end;
-
-procedure TChartRenderTests.MarkLine_SharesItsLabel;
-
-  function First(const AShared, AItem: string): TChartMarkLine;
-  begin
-    FFigure.Free;
-    FFigure := TChartJson.FromJson(Format(MARK_LINE_OPTION, [AShared, AItem]));
-    Result := FFigure.Layout.MarkLines[0];
-  end;
-
-const
-  SHARED = '"label":{"position":"insideStartTop","formatter":"{b} = {c}"},';
-begin
-  var LMark := First(SHARED, '{"yAxis":2,"name":"goal"}');
-  AssertEquals('formatter', 'goal = 2', LMark.Text);
-  AssertTrue('position', LMark.LabelPos = mlpInsideStartTop);
-
-  LMark := First(SHARED, '{"yAxis":2,"name":"goal","label":{"position":"middle"}}');
-  AssertTrue('the item places it', LMark.LabelPos = mlpMiddle);
-  AssertEquals('and keeps the formatter', 'goal = 2', LMark.Text);
-
-  AssertEquals('hidden', '', First('"label":{"show":false},', '{"yAxis":2,"name":"goal"}').Text);
-  AssertEquals('hidden average', '', First('"label":{"show":false},', '{"type":"average"}').Text);
-  AssertEquals('shown by the item', 'goal',
-    First('"label":{"show":false},', '{"yAxis":2,"name":"goal","label":{"show":true}}').Text);
-
-  AssertEquals('a fraction', 'low 2.25', First('', '{"yAxis":2.25,"name":"low","label":{"formatter":"{b} {c}"}}').Text);
-  AssertEquals('a category', 'b', First('"label":{"formatter":"{c}"},', '{"xAxis":"b"}').Text);
-
-  LMark := First('', '{"yAxis":2,"name":"goal"}');
-  AssertEquals('as before', 'goal', LMark.Text);
-  AssertTrue('at the end', LMark.LabelPos = mlpEnd);
-end;
-
-procedure TChartRenderTests.MarkLine_SegmentEnds;
-
-  function Segment(const AStart, AEnd: string): TChartMarkLine;
-  begin
-    FFigure.Free;
-    FFigure := TChartJson.FromJson(Format(MARK_LINE_OPTION, ['',
-      '[{"coord":["a",0]' + AStart + '},{"coord":["b",4]' + AEnd + '}]']));
-    Result := FFigure.Layout.MarkLines[0];
-  end;
-
-begin
-  AssertTrue('the start has no say in the arrow', Segment(',"symbol":"none"', '').HasArrow);
-  AssertFalse('the end has', Segment('', ',"symbol":"none"').HasArrow);
-  AssertEquals('the start comes first', 3.0, Segment(',"lineStyle":{"width":3}', ',"lineStyle":{"width":5}').Width, 1e-6);
-  AssertEquals('the end fills in', 5.0, Segment('', ',"lineStyle":{"width":5}').Width, 1e-6);
-  AssertEquals('label of the end', 'top', Segment('', ',"label":{"formatter":"top"}').Text);
-end;
-
-procedure TChartRenderTests.BarH_NamesEveryCategory;
-
-  { how many of the first ACount categories are named on the axis }
-  function Named(ACount: Integer; const ALabel: string): Integer;
-  begin
-    var LNames := '';
-    var LValues := '';
-    for var I := 1 to ACount do
-    begin
-      LNames := LNames + Format('%s"item %d."', [if I > 1 then ',' else '', I]);
-      LValues := LValues + (if I > 1 then ',' else '') + IntToStr(I);
-    end;
-
-    FFigure.Free;
-    FFigure := TChartJson.FromJson('{"yAxis":{"type":"category","data":[' + LNames + ']' + ALabel
-      + '},"xAxis":{"type":"value"},"series":[{"type":"bar","data":[' + LValues + ']}]}');
-    Draw;
-    Result := 0;
-    for var I := 1 to ACount do
-    begin
-      if FCanvas.Find(Format('item %d.', [I])) >= 0 then
-      begin
-        Inc(Result);
-      end;
-    end;
-  end;
-
-begin
-  AssertEquals('all fit', 14, Named(14, ''));
-  var LCrowded := Named(100, '');
-  AssertTrue('too many are thinned', (LCrowded > 10) and (LCrowded < 40));
-  AssertEquals('all asked for', 40, Named(40, ',"axisLabel":{"interval":0}'));
-  AssertEquals('every third', 5, Named(14, ',"axisLabel":{"interval":2}'));
-  AssertTrue('from the first', (FCanvas.Find('item 1.') >= 0) and (FCanvas.Find('item 4.') >= 0));
-  AssertEquals('auto', 14, Named(14, ',"axisLabel":{"interval":"auto"}'));
-end;
-
-procedure TChartRenderTests.ParallelCategories_NamesItsBoxes;
-begin
-  FFigure.AddParallelCategories([[0, 0, 1, 2], [0, 1, 1, 1]], ['Class', 'Sex'], '',
-    [['first', 'second', 'third', 'crew'], ['female', 'male']]);
-  Draw;
-  for var LName in ['first', 'second', 'third', 'female', 'male'] do
-  begin
-    var LFound := FCanvas.Find(LName);
-    AssertTrue(LName, LFound >= 0);
-    var LDrawn := FCanvas.Texts[LFound];
-    var LLeft := if LDrawn.Align = taRightJustify then LDrawn.X - LDrawn.Size.cx else LDrawn.X;
-    AssertTrue(LName + ' inside', (LLeft >= FInfo.PlotRect.Left) and (LLeft + LDrawn.Size.cx <= FInfo.PlotRect.Right));
-  end;
-
-  AssertEquals('no box, no name', -1, FCanvas.Find('crew'));
-
-  { the same from JSON }
-  FFigure.Free;
-  FFigure := TChartJson.FromJson('{"data":[{"type":"parcats","dims":[[0,1],[0,0]],"categories":[["yes","no"],["all"]]}]}');
-  Draw;
-  AssertTrue('json', (FCanvas.Find('yes') >= 0) and (FCanvas.Find('no') >= 0) and (FCanvas.Find('all') >= 0));
-end;
-
-procedure TChartRenderTests.Bar_WritesItsValues;
-
-  procedure Show(AHorizontal: Boolean; const ALabel: string);
-  const
-    CATEGORY = '{"type":"category","data":["a","b","c"]}';
-    VALUE = '{"type":"value"}';
-  begin
-    FFigure.Free;
-    FFigure := TChartJson.FromJson(Format('{"xAxis":%s,"yAxis":%s,"series":[{"name":"s","type":"bar","data":[71.25,-43.5,null]%s},'
-      + '{"type":"line","data":[1,1,1]}]}',
-      [if AHorizontal then VALUE else CATEGORY, if AHorizontal then CATEGORY else VALUE, ALabel]));
-    Draw;
-  end;
-
-  function Drawn(const AText: string): TDrawnText;
-  begin
-    AssertTrue(AText + ' is drawn', FCanvas.Find(AText) >= 0);
-    Result := FCanvas.Texts[FCanvas.Find(AText)];
-  end;
-
-  { the bar of a category: the filled boxes in the series color, in their order }
-  function Bar(AIndex: Integer): TRectF;
-  begin
-    var LFound := -1;
-    for var LRect in FCanvas.Rects do
-    begin
-      if (LRect.Width > 20) and (LRect.Height > 20) and (LRect.Width < FInfo.PlotRect.Width - 1)
-        and (LRect.Height < FInfo.PlotRect.Height - 1) then
-      begin
-        Inc(LFound);
-        if LFound = AIndex then
-        begin
-          Exit(LRect);
-        end;
-      end;
-    end;
-
-    Fail('no bar ' + IntToStr(AIndex));
-  end;
-
-begin
-  Show(False, '');
-  AssertEquals('none unless asked for', -1, FCanvas.Find('71.25'));
-  Show(False, ',"label":{"show":false}');
-  AssertEquals('hidden', -1, FCanvas.Find('71.25'));
-
-  Show(False, ',"label":{"show":true}');
-  var LText := Drawn('71.25');
-  AssertEquals('middle x', Double(Bar(0).CenterPoint.X), LText.X, 0.1);
-  AssertEquals('middle y', Double(Bar(0).CenterPoint.Y), LText.Y + LText.Size.cy / 2, 1);
-  Drawn('-43.5');
-
-  Show(False, ',"label":{"show":true,"position":"top"}');
-  LText := Drawn('71.25');
-  AssertTrue('above', LText.Y + LText.Size.cy <= Bar(0).Top);
-
-  Show(False, ',"label":{"show":true,"position":"outside"}');
-  AssertTrue('a negative one below', Drawn('-43.5').Y >= Bar(1).Bottom);
-
-  Show(True, ',"label":{"show":true,"position":"outside","formatter":"{a} {b}: {c}"}');
-  AssertTrue('right of it', Drawn('s a: 71.25').X >= Bar(0).Right);
-  LText := Drawn('s b: -43.5');
-  AssertTrue('left of it', (LText.X <= Bar(1).Left) and (LText.Align = taRightJustify));
-
-  { from code, with a mask }
-  FFigure.Free;
-  FFigure := TChartFigure.Create;
-  var LTrace := FFigure.AddBar([0, 1], [1234567, 20]);
-  LTrace.Bar.ShowLabels := True;
-  LTrace.Bar.LabelMask := '#,##0';
-  Draw;
-  Drawn('1,234,567');
 end;
 
 procedure TChartRenderTests.Bar_WidthRatio;
@@ -1083,53 +599,6 @@ begin
   AssertTrue('inside a slice, larger', LLabels[0].Size.cy > LDefault[0].Size.cy * 1.8);
 end;
 
-procedure TChartRenderTests.Treemap_LabelFontSize;
-
-  function LabelHeight(ASize: Single; const AText: string): Single;
-  begin
-    FFigure.Free;
-    FFigure := TChartFigure.Create;
-    var LTrace := FFigure.AddTreemap([60, 40]);
-    LTrace.Headers := ['large', 'small'];
-    if ASize > 0 then
-    begin
-      LTrace.Treemap.LabelFontSize := ASize;
-    end;
-    Draw;
-    var LIndex := FCanvas.Find(AText);
-    Result := if LIndex >= 0 then FCanvas.Texts[LIndex].Size.cy else 0;
-  end;
-
-begin
-  var LDefault := LabelHeight(0, 'large');
-  AssertTrue('drawn', LDefault > 0);
-  AssertEquals('the default is 11', LDefault, LabelHeight(11, 'large'), 0.001);
-  AssertEquals('twice as large', LDefault * 2, LabelHeight(22, 'large'), 2);
-  AssertEquals('one that does not fit is left out', 0, LabelHeight(300, 'large'), 0);
-end;
-
-procedure TChartRenderTests.Box_LineColor;
-
-  function Drawn(const AColor: TColorArgb): Integer;
-  begin
-    Result := 0;
-    Draw;
-    for var LLine in FCanvas.Lines do
-    begin
-      if LLine.Color.Value = AColor.Value then
-      begin
-        Inc(Result);
-      end;
-    end;
-  end;
-
-begin
-  var LTrace := FFigure.AddBoxPlot([1], [[1, 2, 3, 4, 9]]);
-  AssertTrue('dark gray unless told', Drawn(Argb($FF333333)) >= 5);
-  LTrace.Line.Color := Argb($FF00AA55);
-  AssertTrue('its own color', Drawn(Argb($FF00AA55)) >= 5);
-end;
-
 procedure TChartRenderTests.Scatter_TranslucentFillKeepsItsBorder;
 begin
   var LTrace := FFigure.AddScatter([1, 2, 3], [1, 2, 3]);
@@ -1143,83 +612,6 @@ begin
   LTrace.Marker.Color := Argb($601F77B4);
   Draw;
   AssertEquals('a translucent one with nothing behind it', 3, Length(FCanvas.Circles));
-end;
-
-procedure TChartRenderTests.Bar_SeriesSideBySide;
-
-  { the bars of ASeries over two categories, in their order }
-  function Bars(AHorizontal: Boolean; const ASeries: string): TArray<TRectF>;
-  const
-    CATEGORY = '{"type":"category","data":["a","b"]}';
-    VALUE = '{"type":"value"}';
-  begin
-    Result := nil;
-    FFigure.Free;
-    FFigure := TChartJson.FromJson(Format('{"xAxis":%s,"yAxis":%s,"series":[%s]}', [if AHorizontal then VALUE else CATEGORY,
-      if AHorizontal then CATEGORY else VALUE, ASeries]));
-    Draw;
-    for var LRect in FCanvas.Rects do
-    begin
-      if (LRect.Width > 12) and (LRect.Height > 12) and (LRect.Width < FInfo.PlotRect.Width - 1)
-        and (LRect.Height < FInfo.PlotRect.Height - 1) then
-      begin
-        Result := Result + [LRect];
-      end;
-    end;
-  end;
-
-const
-  PLAIN = '{"type":"bar","data":[40,50]}';
-  STACK = '{"type":"bar","stack":"%s","data":[30,40]}';
-begin
-  { lying: the first series above the second }
-  var LBars := Bars(True, PLAIN + ',' + PLAIN);
-  AssertEquals('lying bars', 4, Length(LBars));
-  AssertTrue('one above the other', LBars[0].Bottom <= LBars[2].Top);
-  AssertEquals('as thick', LBars[0].Height, LBars[2].Height, 0.1);
-
-  { a plain one beside a stack, whose two are in one place }
-  LBars := Bars(False, PLAIN + ',' + Format(STACK, ['s']) + ',' + Format(STACK, ['s']));
-  AssertEquals('a bar and a stack', 6, Length(LBars));
-  AssertTrue('the stack beside the bar', LBars[0].Right <= LBars[2].Left);
-  AssertEquals('one stack, one place', LBars[2].Left, LBars[4].Left, 0.1);
-  AssertTrue('and one on the other', LBars[4].Bottom <= LBars[2].Top + 0.1);
-
-  { two stacks }
-  LBars := Bars(False, Format(STACK, ['s']) + ',' + Format(STACK, ['t']));
-  AssertTrue('two stacks side by side', LBars[0].Right <= LBars[2].Left);
-  LBars := Bars(True, Format(STACK, ['s']) + ',' + Format(STACK, ['t']));
-  AssertTrue('and lying', LBars[0].Bottom <= LBars[2].Top);
-
-  { a stack alone keeps the whole width }
-  LBars := Bars(False, Format(STACK, ['s']) + ',' + Format(STACK, ['s']));
-  AssertEquals('a stack alone', FInfo.PlotRect.Width / 2 * 0.8, LBars[0].Width, 0.5);
-end;
-
-procedure TChartRenderTests.Bar_LabelsInAStack;
-begin
-  FFigure.Free;
-  FFigure := TChartJson.FromJson('{"xAxis":{"type":"category","data":["a","b"]},"yAxis":{"type":"value"},"series":['
-    + '{"type":"bar","stack":"t","label":{"show":true},"data":[41,"-"]},'
-    + '{"type":"bar","stack":"t","label":{"show":true},"data":[52,63]}]}');
-  Draw;
-  for var LText in ['41', '52', '63'] do
-  begin
-    AssertTrue(LText + ' its own value', FCanvas.Find(LText) >= 0);
-  end;
-
-  AssertTrue('the upper one above', FCanvas.Texts[FCanvas.Find('52')].Y < FCanvas.Texts[FCanvas.Find('41')].Y);
-  { the only 0 is the axis's }
-  var LZeros := 0;
-  for var LDrawn in FCanvas.Texts do
-  begin
-    if LDrawn.Text = '0' then
-    begin
-      Inc(LZeros);
-    end;
-  end;
-
-  AssertEquals('nothing for a missing value', 1, LZeros);
 end;
 
 { between two days and a month there are one and two weeks, from a Monday }
@@ -1662,37 +1054,6 @@ begin
     AssertEquals('and stands on the lower', 25, LAreas[1].Base[0], 1E-9);
     AssertEquals('as the lower band''s top', LAreas[0].Y[1], LAreas[1].Base[1], 1E-9);
   finally
-    LFigure.Free;
-  end;
-end;
-
-procedure TChartRenderTests.RadialBar_TurnsByItsValue;
-begin
-  AssertEquals('a full ring is three quarters of a turn', 1.5 * Pi, RadialBarSweep(100, 100), 1E-6);
-  AssertEquals('half of it', 0.75 * Pi, RadialBarSweep(50, 100), 1E-6);
-  AssertEquals('no further than full', 1.5 * Pi, RadialBarSweep(250, 100), 1E-6);
-  AssertEquals('nothing below zero', 0, RadialBarSweep(-3, 100), 0);
-  AssertEquals('nothing of no number', 0, RadialBarSweep(NaN, 100), 0);
-  AssertEquals('nothing against nothing', 0, RadialBarSweep(5, 0), 0);
-
-  var LFigure := TChartFigure.Create;
-  var LCanvas := TProbeCanvas.Create(400, 400);
-  try
-    LFigure.AddRadialBar([50, NaN, 100], ['half', 'none', 'full'], 100);
-    TChartPipeline.Render(LFigure, LCanvas, 400, 400);
-
-    var LNamed := 0;
-    for var LText in LCanvas.Texts do
-    begin
-      if LText.Text.StartsWith('half') or LText.Text.StartsWith('none') or LText.Text.StartsWith('full') then
-      begin
-        Inc(LNamed);
-      end;
-    end;
-
-    AssertEquals('every ring is named, the empty one too', 3, LNamed);
-  finally
-    LCanvas.Free;
     LFigure.Free;
   end;
 end;

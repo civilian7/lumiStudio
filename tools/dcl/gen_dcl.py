@@ -150,7 +150,7 @@ PACKAGES = [
     ]),
     # vclmermaid (TMermaid) has no component: the package is for programs that draw diagrams
     ('vclchart', 'source/vcl/vclchart.fpk', 'Vcl.ChartReg', [
-        ('Chart', [('Vcl.Chart', 'TChart', 'Chart'), ('Vcl.MapView', 'TMapView', 'MapView')]),
+        ('Chart', [('Vcl.Chart', 'TChart', 'Chart')]),
     ]),
     ('vclx', 'source/vcl/vclx.fpk', 'Vcl.ExtraReg', [
         ('Additional', [('Vcl.Tabs', 'TTabSet', 'TabControl'), ('Vcl.TableSizePicker', 'TTableSizePicker', 'Grid'),
@@ -320,9 +320,8 @@ DESCRIPTIONS = {
     # vclscript
     'TFormScript': ('폼과 폼의 컨트롤을 자바스크립트로 다룹니다.', 'Runs JavaScript over its form and the form\'s controls.'),
     # vclchart
-    'TChart': ('차트입니다. 선, 막대, 원, 분포, 계층, 지도, 금융, 3D 등을 Plotly JSON 이나 코드로 그립니다.',
-               'A chart: lines, bars, pies, distributions, hierarchies, maps, finance, 3D and more, from Plotly JSON or code.'),
-    'TMapView': ('GeoJSON 벡터 지도입니다. 지역 색칠과 표식을 그립니다.', 'A vector map from GeoJSON: shaded regions and markers.'),
+    'TChart': ('차트입니다. 선, 막대, 영역, 범위, 캔들, 원을 Plotly JSON 이나 코드로 그립니다.',
+               'A chart: lines, bars, areas, ranges, candlesticks and pies, from Plotly JSON or code.'),
     # vclterminal
     'TTerminal': ('명령줄 터미널입니다.', 'A command-line terminal.'),
     # vclx
@@ -438,8 +437,7 @@ EDITORS = {
     'dbsql': [('Vcl.Sql.Design', 'TQueryPreviewEditor', 'Data.Sql.Components', 'TQuery'),
               ('Vcl.Designer.Editors', 'TDatabaseEditor', 'Data.Sql.Components', 'TDatabase')],
     'dbrest': [('Vcl.Rest.Design', 'TRestDataSetEditor', 'Data.Rest.DataSet', 'TRestDataSet')],
-    'vclchart': [('Vcl.Chart.Design', 'TChartComponentEditor', 'Vcl.Chart', 'TChart'),
-                 ('Vcl.Designer.Editors', 'TMarkersEditor', 'Vcl.MapView', 'TMapView')],
+    'vclchart': [('Vcl.Chart.Design', 'TChartComponentEditor', 'Vcl.Chart', 'TChart')],
     'vclreport': [('Vcl.Report.Design', 'TReportComponentEditor', 'Vcl.Report', 'TReport')],
     'vclx': [('Vcl.Wizard.Design', 'TWizardEditor', 'Vcl.Wizard', 'TWizard'),
              ('Vcl.Wizard.Design', 'TWizardEditor', 'Vcl.Wizard', 'TWizardPage'),

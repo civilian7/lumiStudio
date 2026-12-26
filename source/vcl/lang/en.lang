@@ -4397,7 +4397,15 @@ Vcl.Grid.Design.SVerbClearColumns=Clear All Columns
 Vcl.DbGrid.Design.SVerbFieldColumns=Make Columns from Fields
 Vcl.DbGrid.Design.SNoGridDataSet=The grid's DataSource has no data set.
 Vcl.DbGrid.Design.SNoGridFields=The data set has no fields.
-
+Reporting.Engine.SReportNoSigningKey=No key to sign with (SigningKey)
+Reporting.Engine.SReportSmallCode=%s: a module of the code is %.2f mm and may not be read. Make it %.0f mm or larger, or sign fewer values
+Reporting.Model.SReportNoSignatureCode=Items have SignAs, but the report's SignatureCode is none: no signed code is printed
+Reporting.Model.SReportNothingSigned=Nothing to put in the signed code: write a name in an item's SignAs
+Reporting.Signature.SSignatureKeyFile=Not a signing key. It has to be a PEM file (PKCS #8) with a P-256 key
+Reporting.Signature.SSignaturePublicFile=Not a public key. It has to be a PEM file with a P-256 public key
+Reporting.Signature.SSignaturePassword=Wrong password for the signing key
+Reporting.Signature.SSignaturePasswordNeeded=The signing key has a password
+Reporting.Signature.SSignatureFieldName=A signed value has no name, or a name used twice: %s
 
 # ---- the design packages' component descriptions (tools\dcl\gen_dcl.py writes this block) ----
 Vcl.Reg.SLabelDescription=Shows text; takes no input.
@@ -4517,8 +4525,7 @@ Vcl.PhoneLinkReg.SPhoneLinkDescription=Receives photos and text from the browser
 Vcl.PhoneLinkReg.SPhoneLinkViewDescription=Shows a TPhoneLink's address as a QR code, and what has come.
 Vcl.TerminalReg.STerminalDescription=A command-line terminal.
 Vcl.ScriptReg.SFormScriptDescription=Runs JavaScript over its form and the form's controls.
-Vcl.ChartReg.SChartDescription=A chart: lines, bars, pies, distributions, hierarchies, maps, finance, 3D and more, from Plotly JSON or code.
-Vcl.ChartReg.SMapViewDescription=A vector map from GeoJSON: shaded regions and markers.
+Vcl.ChartReg.SChartDescription=A chart: lines, bars, areas, ranges, candlesticks and pies, from Plotly JSON or code.
 Vcl.ExtraReg.STabSetDescription=A row of tabs; fits in a tool bar or a status bar too.
 Vcl.ExtraReg.STableSizePickerDescription=Picks a table size by moving over a grid.
 Vcl.ExtraReg.SWizardDescription=Takes input step by step in a set order, a page for each step.
@@ -4535,12 +4542,3 @@ Vcl.AppReg.SBackstageDescription=The view that covers the whole window, opened b
 AppShell.Reg.SShellWorkspaceDescription=Opens screens in tabs that split and tear off into windows of their own.
 AppShell.Reg.SShellRailDescription=The icon bar that opens and closes a workbench's side panels.
 # ---- end of the design packages' component descriptions ----
-Reporting.Engine.SReportNoSigningKey=No key to sign with (SigningKey)
-Reporting.Engine.SReportSmallCode=%s: a module of the code is %.2f mm and may not be read. Make it %.0f mm or larger, or sign fewer values
-Reporting.Model.SReportNoSignatureCode=Items have SignAs, but the report's SignatureCode is none: no signed code is printed
-Reporting.Model.SReportNothingSigned=Nothing to put in the signed code: write a name in an item's SignAs
-Reporting.Signature.SSignatureKeyFile=Not a signing key. It has to be a PEM file (PKCS #8) with a P-256 key
-Reporting.Signature.SSignaturePublicFile=Not a public key. It has to be a PEM file with a P-256 public key
-Reporting.Signature.SSignaturePassword=Wrong password for the signing key
-Reporting.Signature.SSignaturePasswordNeeded=The signing key has a password
-Reporting.Signature.SSignatureFieldName=A signed value has no name, or a name used twice: %s

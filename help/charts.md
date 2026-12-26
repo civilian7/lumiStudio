@@ -1,13 +1,12 @@
 # 차트: 프로그래머 안내서
 
-차트 컨트롤은 둘입니다. 화면에서 차트를 다루는 방법은 [차트: 사용자 안내서](charts-user.md)에 있습니다.
+차트 컨트롤은 `TChart`입니다. 화면에서 차트를 다루는 방법은 [차트: 사용자 안내서](charts-user.md)에 있습니다.
 
 | 컨트롤 | 패키지 | 유닛 | 쓰는 곳 |
 |---|---|---|---|
-| `TChart` | vclchart | `Vcl.Chart` | 선, 막대, 원, 분포, 계층, 지도, 계기, 3D 등 일반 차트 |
-| `TMapView` | vclchart | `Vcl.MapView` | 구역을 색으로 칠하는 지도 |
+| `TChart` | vclchart | `Vcl.Chart` | 선, 막대, 영역, 범위, 산점도, 캔들, 원 차트 |
 
-둘 다 팔레트의 Chart 페이지에 있습니다. 예제는 샘플 저장소의 `chartexplorer`에 142개가 있고 차트마다 자료를 넘기는 방법과 소스를 보여 줍니다.
+팔레트의 Chart 페이지에 있습니다. 예제는 샘플 저장소의 `chartexplorer`에 67개가 있고 차트마다 자료를 넘기는 방법과 소스를 보여 줍니다.
 
 ## 시작하기
 
@@ -46,16 +45,13 @@ Chart1.Invalidate;
 
 | 묶음 | 함수 |
 |---|---|
-| 선과 영역 | `AddScatter`, `AddFastLine`, `AddArea`, `AddAreaH`, `AddAreaStacked`, `AddAreaStackedPercent`, `AddAreaRange`, `AddBump`, `AddThemeRiver`, `AddTrendline` |
-| 막대 | `AddBar`, `AddBarH`, `AddBarStacked`, `AddBarStackedPercent`, `AddBarRange`, `AddLollipop`, `AddDumbbell`, `AddWaterfall`, `AddWing`, `AddEqualizer`, `AddPareto`, `AddGantt` |
-| 점과 통계 | `AddBubble`, `AddEffectScatter`, `AddHistogram`, `AddBellCurve`, `AddBoxPlot`, `AddViolin`, `AddBeeswarm`, `AddErrorBars`, `AddDensity2D`, `AddSplom`, `AddArrows` |
-| 시세 | `AddCandlestick`, `AddOHLC`, `AddRenko`, `AddKagi`, `AddPointFigure`, `AddEquiVolume`, `AddDarvas` |
-| 비율과 관계 | `AddPie`, `AddFunnel`, `AddTreemap`, `AddTreemapTree`, `AddSunburst`, `AddSunburstTree`, `AddIcicle`, `AddSankey`, `AddTree`, `AddGraph`, `AddParallelCoords`, `AddParallelCategories`, `AddWordcloud` |
-| 격자와 특수 좌표 | `AddHeatmap`, `AddContour`, `AddCalendar`, `AddImage`, `AddTable`, `AddPolar`, `AddPolarBar`, `AddRadar`, `AddTernary`, `AddSmith`, `AddCarpet`, `AddPolygon` |
-| 지도 | `AddMap`, `AddGeoSvg` |
-| 계기 | `AddGauge`, `AddGaugeCircular`, `AddGaugeLinear`, `AddBulletGauge`, `AddRadialBar`, `AddSparkline`, `AddIndicator`, `AddIndicatorDelta` |
-| 3차원 | `AddSurface3D`, `AddScatter3D`, `AddLine3D`, `AddBubble3D`, `AddBar3D`, `AddMesh3D`, `AddCone3D` |
-| 많은 점 | `AddScatterGL`, `AddLinesGL`, `AddGraphGL` |
+| 선과 영역 | `AddScatter`, `AddFastLine`, `AddArea`, `AddAreaH`, `AddAreaStacked`, `AddAreaStackedPercent`, `AddAreaRange`, `AddTrendline`, `AddSparkline` |
+| 막대 | `AddBar`, `AddBarH`, `AddBarStacked`, `AddBarStackedPercent`, `AddBarRange`, `AddPareto` |
+| 점과 통계 | `AddBubble`, `AddHistogram`, `AddBellCurve` |
+| 시세 | `AddCandlestick`, `AddOHLC` |
+| 비율과 관계 | `AddPie` |
+
+`TChartFigure`에는 이 밖의 `Add…` 함수도 있습니다. 그 종류는 그리는 유닛이 다른 패키지에 있어서 이 패키지만으로는 그려지지 않고, 디버그 출력에 경고가 남습니다.
 
 선 차트는 `AddScatter`로 만듭니다. 선만, 점만, 둘 다는 `Mode`로 고릅니다.
 
@@ -171,7 +167,7 @@ Layout.AddMarkPoint(2021, 83.6, '최고', PointColor);            // 한 점
 
 ## JSON 으로 그리기
 
-`FigureJson`에 그림 전체를 JSON 으로 넣을 수 있습니다. Plotly 의 figure(`data`와 `layout`)와 ECharts 의 option 을 읽습니다. 읽은 뒤에는 코드로 만든 그림과 같아서 `Figure`로 더 고칠 수 있습니다.
+`FigureJson`에 그림 전체를 JSON 으로 넣을 수 있습니다. Plotly 의 figure(`data`와 `layout`)를 읽습니다. 읽은 뒤에는 코드로 만든 그림과 같아서 `Figure`로 더 고칠 수 있습니다.
 
 ```pascal
 Chart1.FigureJson.Text := TFile.ReadAllText('figure.json');

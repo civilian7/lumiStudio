@@ -4220,7 +4220,15 @@ Vcl.TextEditor.SQL.Editor.STextEditorSQLEditorUnavailable=(이 서버 버전에�
 Vcl.TextEditor.SQL.Editor.STextEditorSQLEditorUsageLoadFailed=자동완성 사용 기록을 읽지 못했습니다: %s (%s: %s)
 Vcl.Chart.Design.SEditChartVerb=차트 편집(&C)...
 Vcl.Chart.Design.SEditChartTitle=차트 JSON 편집
-
+Reporting.Engine.SReportNoSigningKey=서명할 키가 없습니다(SigningKey)
+Reporting.Engine.SReportSmallCode=%s: 코드의 한 칸이 %.2f mm 여서 읽히지 않을 수 있습니다. %.0f mm 이상으로 키우거나 서명할 값을 줄이십시오
+Reporting.Model.SReportNoSignatureCode=SignAs가 있지만 리포트의 SignatureCode가 없음이라 서명 코드를 찍지 않습니다
+Reporting.Model.SReportNothingSigned=서명 코드에 넣을 항목이 없습니다. 항목의 SignAs에 이름을 적으십시오
+Reporting.Signature.SSignatureKeyFile=서명 키 파일이 아닙니다. P-256 키를 담은 PEM(PKCS #8) 파일이어야 합니다
+Reporting.Signature.SSignaturePublicFile=공개 키 파일이 아닙니다. P-256 공개 키를 담은 PEM 파일이어야 합니다
+Reporting.Signature.SSignaturePassword=서명 키의 암호가 맞지 않습니다
+Reporting.Signature.SSignaturePasswordNeeded=서명 키에 암호가 걸려 있습니다
+Reporting.Signature.SSignatureFieldName=서명할 항목의 이름이 비었거나 겹칩니다: %s
 
 # ---- the design packages' component descriptions (tools\dcl\gen_dcl.py writes this block) ----
 Vcl.Reg.SLabelDescription=글자를 보여 줍니다. 입력은 받지 않습니다.
@@ -4340,8 +4348,7 @@ Vcl.PhoneLinkReg.SPhoneLinkDescription=같은 네트워크의 휴대폰 브라�
 Vcl.PhoneLinkReg.SPhoneLinkViewDescription=TPhoneLink 의 주소를 QR 코드로 보여 주고, 연결과 받은 것을 알립니다.
 Vcl.TerminalReg.STerminalDescription=명령줄 터미널입니다.
 Vcl.ScriptReg.SFormScriptDescription=폼과 폼의 컨트롤을 자바스크립트로 다룹니다.
-Vcl.ChartReg.SChartDescription=차트입니다. 선, 막대, 원, 분포, 계층, 지도, 금융, 3D 등을 Plotly JSON 이나 코드로 그립니다.
-Vcl.ChartReg.SMapViewDescription=GeoJSON 벡터 지도입니다. 지역 색칠과 표식을 그립니다.
+Vcl.ChartReg.SChartDescription=차트입니다. 선, 막대, 영역, 범위, 캔들, 원을 Plotly JSON 이나 코드로 그립니다.
 Vcl.ExtraReg.STabSetDescription=탭 줄입니다. 도구 모음이나 상태 표시줄에도 넣을 수 있습니다.
 Vcl.ExtraReg.STableSizePickerDescription=격자 위를 지나가며 표의 행과 열 수를 고릅니다.
 Vcl.ExtraReg.SWizardDescription=정해진 순서대로 단계를 넘기며 입력을 받습니다. 단계마다 페이지가 하나입니다.
@@ -4358,12 +4365,3 @@ Vcl.AppReg.SBackstageDescription=리본의 파일 단추가 여는, 창 전체�
 AppShell.Reg.SShellWorkspaceDescription=화면을 탭으로 열고, 나누고, 떼어 별도 창으로 띄우는 작업 영역입니다.
 AppShell.Reg.SShellRailDescription=작업대의 옆 판을 여닫는 아이콘 줄입니다.
 # ---- end of the design packages' component descriptions ----
-Reporting.Engine.SReportNoSigningKey=서명할 키가 없습니다(SigningKey)
-Reporting.Engine.SReportSmallCode=%s: 코드의 한 칸이 %.2f mm 여서 읽히지 않을 수 있습니다. %.0f mm 이상으로 키우거나 서명할 값을 줄이십시오
-Reporting.Model.SReportNoSignatureCode=SignAs가 있지만 리포트의 SignatureCode가 없음이라 서명 코드를 찍지 않습니다
-Reporting.Model.SReportNothingSigned=서명 코드에 넣을 항목이 없습니다. 항목의 SignAs에 이름을 적으십시오
-Reporting.Signature.SSignatureKeyFile=서명 키 파일이 아닙니다. P-256 키를 담은 PEM(PKCS #8) 파일이어야 합니다
-Reporting.Signature.SSignaturePublicFile=공개 키 파일이 아닙니다. P-256 공개 키를 담은 PEM 파일이어야 합니다
-Reporting.Signature.SSignaturePassword=서명 키의 암호가 맞지 않습니다
-Reporting.Signature.SSignaturePasswordNeeded=서명 키에 암호가 걸려 있습니다
-Reporting.Signature.SSignatureFieldName=서명할 항목의 이름이 비었거나 겹칩니다: %s

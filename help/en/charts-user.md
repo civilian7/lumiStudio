@@ -29,15 +29,6 @@ Some charts have a thin strip below them that sets the span in view.
 | Move the span | Drag the chosen span in the strip |
 | Widen or narrow it | Drag either end of the chosen span |
 
-### Charts in three dimensions
-
-| To | Do |
-|---|---|
-| Turn the chart | Drag |
-| Move it sideways | Drag with Shift held |
-| Come nearer or go farther | Turn the wheel |
-| Go back to the first view | Double-click |
-
 ### Charts whose points can be dragged or added
 
 Where the program allows it, a point can be dragged to change its value. Press near the point and drag; it does not leave the range of the axes.

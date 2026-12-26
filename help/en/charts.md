@@ -1,13 +1,12 @@
 # Charts: programmer's guide
 
-There are two chart controls. How a chart is worked on the screen is in [Charts: user's guide](charts-user.md).
+The chart control is `TChart`. How a chart is worked on the screen is in [Charts: user's guide](charts-user.md).
 
 | Control | Package | Unit | For |
 |---|---|---|---|
-| `TChart` | vclchart | `Vcl.Chart` | Lines, bars, pies, distributions, hierarchies, maps, gauges, 3D and the rest |
-| `TMapView` | vclchart | `Vcl.MapView` | A map whose regions are filled by colour |
+| `TChart` | vclchart | `Vcl.Chart` | Lines, bars, areas, ranges, scatter plots, candlesticks and pies |
 
-Both are on the palette's Chart page. The `chartexplorer` sample in the samples repository has 142 examples; for each it shows how the data reaches the chart, and the source.
+It is on the palette's Chart page. The `chartexplorer` sample in the samples repository has 67 examples; for each it shows how the data reaches the chart, and the source.
 
 ## Getting started
 
@@ -46,16 +45,13 @@ In the form designer, double-click the component to open its editor. It shows th
 
 | Group | Functions |
 |---|---|
-| Lines and areas | `AddScatter`, `AddFastLine`, `AddArea`, `AddAreaH`, `AddAreaStacked`, `AddAreaStackedPercent`, `AddAreaRange`, `AddBump`, `AddThemeRiver`, `AddTrendline` |
-| Bars | `AddBar`, `AddBarH`, `AddBarStacked`, `AddBarStackedPercent`, `AddBarRange`, `AddLollipop`, `AddDumbbell`, `AddWaterfall`, `AddWing`, `AddEqualizer`, `AddPareto`, `AddGantt` |
-| Points and statistics | `AddBubble`, `AddEffectScatter`, `AddHistogram`, `AddBellCurve`, `AddBoxPlot`, `AddViolin`, `AddBeeswarm`, `AddErrorBars`, `AddDensity2D`, `AddSplom`, `AddArrows` |
-| Prices | `AddCandlestick`, `AddOHLC`, `AddRenko`, `AddKagi`, `AddPointFigure`, `AddEquiVolume`, `AddDarvas` |
-| Shares and relations | `AddPie`, `AddFunnel`, `AddTreemap`, `AddTreemapTree`, `AddSunburst`, `AddSunburstTree`, `AddIcicle`, `AddSankey`, `AddTree`, `AddGraph`, `AddParallelCoords`, `AddParallelCategories`, `AddWordcloud` |
-| Grids and other coordinates | `AddHeatmap`, `AddContour`, `AddCalendar`, `AddImage`, `AddTable`, `AddPolar`, `AddPolarBar`, `AddRadar`, `AddTernary`, `AddSmith`, `AddCarpet`, `AddPolygon` |
-| Maps | `AddMap`, `AddGeoSvg` |
-| Gauges | `AddGauge`, `AddGaugeCircular`, `AddGaugeLinear`, `AddBulletGauge`, `AddRadialBar`, `AddSparkline`, `AddIndicator`, `AddIndicatorDelta` |
-| Three dimensions | `AddSurface3D`, `AddScatter3D`, `AddLine3D`, `AddBubble3D`, `AddBar3D`, `AddMesh3D`, `AddCone3D` |
-| Many points | `AddScatterGL`, `AddLinesGL`, `AddGraphGL` |
+| Lines and areas | `AddScatter`, `AddFastLine`, `AddArea`, `AddAreaH`, `AddAreaStacked`, `AddAreaStackedPercent`, `AddAreaRange`, `AddTrendline`, `AddSparkline` |
+| Bars | `AddBar`, `AddBarH`, `AddBarStacked`, `AddBarStackedPercent`, `AddBarRange`, `AddPareto` |
+| Points and statistics | `AddBubble`, `AddHistogram`, `AddBellCurve` |
+| Prices | `AddCandlestick`, `AddOHLC` |
+| Shares and relations | `AddPie` |
+
+`TChartFigure` has other `Add…` functions too. What draws those kinds is in other packages: with this one alone they are not drawn, and the debug output has a warning.
 
 A line chart is made with `AddScatter`; `Mode` chooses lines, markers or both.
 
@@ -171,7 +167,7 @@ Other properties of `Layout`:
 
 ## Drawing from JSON
 
-`FigureJson` takes a whole picture as JSON: a Plotly figure (`data` and `layout`) or an ECharts option. Once read it is a figure like one made in code, and `Figure` changes it further.
+`FigureJson` takes a whole picture as JSON: a Plotly figure (`data` and `layout`). Once read it is a figure like one made in code, and `Figure` changes it further.
 
 ```pascal
 Chart1.FigureJson.Text := TFile.ReadAllText('figure.json');

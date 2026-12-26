@@ -501,6 +501,11 @@ begin
       var LHandledByAdapter := Assigned(GOptionParser) and GOptionParser(Result, LRoot);
       if not LHandledByAdapter then
       begin
+        if not Assigned(GOptionParser) and (JArrOrNil(LRoot, 'series') <> nil) then
+        begin
+          ChartWarn('Chart: an ECharts option is read by vclchartpro only (Charting.Pro is not in the program)');
+        end;
+
         var LData := JArrOrNil(LRoot, 'data');
         if LData <> nil then
         begin

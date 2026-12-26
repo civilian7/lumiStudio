@@ -19,44 +19,35 @@ uses
   Vcl.FormFile.Design,
   Vcl.Designer,
   Vcl.Chart,
-  Vcl.MapView,
-  Vcl.Chart.Design,
-  Vcl.Designer.Editors;
+  Vcl.Chart.Design;
 {$ENDREGION}
 
 resourcestring
-  SChartDescription = '차트입니다. 선, 막대, 원, 분포, 계층, 지도, 금융, 3D 등을 Plotly JSON 이나 코드로 그립니다.';
-  SMapViewDescription = 'GeoJSON 벡터 지도입니다. 지역 색칠과 표식을 그립니다.';
+  SChartDescription = '차트입니다. 선, 막대, 영역, 범위, 캔들, 원을 Plotly JSON 이나 코드로 그립니다.';
 
 var
-  Descriptions: array[0..1] of TResStringItem;
+  Descriptions: array[0..0] of TResStringItem;
 
 {$embedstr ChartIcon 'icons\Chart.svg'}
-{$embedstr MapViewIcon 'icons\MapView.svg'}
 
 procedure Register;
 begin
-  RegisterComponents('Chart', [Vcl.Chart.TChart, Vcl.MapView.TMapView]);
+  RegisterComponents('Chart', [Vcl.Chart.TChart]);
 
   RegisterFormClassIcon(Vcl.Chart.TChart, DecodeEmbedded(ChartIcon));
-  RegisterFormClassIcon(Vcl.MapView.TMapView, DecodeEmbedded(MapViewIcon));
 
   RegisterComponentEditor(Vcl.Chart.TChart, Vcl.Chart.Design.TChartComponentEditor);
-  RegisterComponentEditor(Vcl.MapView.TMapView, Vcl.Designer.Editors.TMarkersEditor);
 
   RegisterComponentDescription(Vcl.Chart.TChart, @SChartDescription);
-  RegisterComponentDescription(Vcl.MapView.TMapView, @SMapViewDescription);
 end;
 
 initialization
   Descriptions[0].Res := @SChartDescription; Descriptions[0].Name := 'SChartDescription';
-  Descriptions[1].Res := @SMapViewDescription; Descriptions[1].Name := 'SMapViewDescription';
   RegisterLangStrings('Vcl.ChartReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.Chart.TChart);
-  UnregisterComponentDescription(Vcl.MapView.TMapView);
   UnregisterLangStrings(Descriptions);
 
 end.

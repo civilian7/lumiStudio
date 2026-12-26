@@ -326,13 +326,18 @@ implementation
 
 {$REGION 'uses'}
 uses
-  // FigureJson 은 ECharts option JSON 을 받는 계약 — 정적 링크(-U)에서도 어댑터의
-  // GOptionParser 배선(initialization)이 dead-strip 되지 않도록 여기서 링크를 보장한다.
-  Charting.ECharts,
   // the trace renderers register themselves in their initialization: a program that uses only TChart (a form
   // with one dropped on it) had none linked, and every figure drew empty
+  // the other traces, and ECharts' options in FigureJson, are vclchartpro's: Charting.Pro registers them
   Charting.Stats,
-  Charting.Traces.All;
+  Charting.Traces.Scatter,
+  Charting.Traces.Bar,
+  Charting.Traces.Area,
+  Charting.Traces.BarRange,
+  Charting.Traces.AreaRange,
+  Charting.Traces.Candlestick,
+  Charting.Traces.OHLC,
+  Charting.Traces.Pie;
 {$ENDREGION}
 
 {$REGION 'TChart'}
