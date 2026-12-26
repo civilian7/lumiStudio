@@ -1,0 +1,822 @@
+program DbNumbersTest;
+
+{ Numbers between a program and the servers' drivers: the type and the digits a parameter is sent with, and what
+  becomes of a result whose type the server changes when it sees the parameters. No database is needed: the program
+  runs its own stand-in servers on a local port (StandInServers), which keep the bytes the drivers send. SQL Server's
+  part needs Microsoft's ODBC driver on the machine and is skipped without one.
+  Prints one "ok ..." or "FAIL ..." line per check. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Variants,
+  Data.DB,
+  Data.FmtBcd,
+  Data.Sql.Provider,
+  Data.Sql.Components,
+  Data.Sql.Numbers,
+  Data.Sql.NumberParams,
+  Data.Sql.Odbc.Drivers,
+  StandInServers;
+{$ENDREGION}
+
+const
+  { MYSQL_TYPE_* }
+  MySqlDouble = 5;
+  MySqlBigint = 8;
+  MySqlDecimal = 246;
+  MySqlVarString = 253;
+  MySqlString = 254;
+  { PostgreSQL's type numbers }
+  PostgresInteger = 23;
+  PostgresNumeric = 1700;
+
+var
+  Failures: Integer = 0;
+
+procedure Check(ACondition: Boolean; const AName: string; const ADetail: string = '');
+begin
+  if ACondition then
+    WriteLn('ok ', AName)
+  else
+  begin
+    WriteLn('FAIL ', AName, if ADetail <> '' then ' (' + ADetail + ')' else '');
+    Inc(Failures);
+  end;
+end;
+
+type
+  { gives the parameters of a query their values }
+  TGiveValues = reference to procedure(AParams: TParams);
+
+function Connect(ADriver: TDatabaseDriver; const AAddress: string): TDatabase;
+begin
+  Result := TDatabase.Create(nil);
+  Result.Driver := ADriver;
+  Result.URI := AAddress;
+  Result.Pooling.Enabled := False;
+  Result.Connected := True;
+end;
+
+{ the first field of the answer as "type value"; "(null)" for a null, or the error }
+function Ask(ADatabase: TDatabase; const ASql: string; const AGive: TGiveValues): string;
+begin
+  var Query := TQuery.Create(nil);
+  try
+    try
+      Query.Database := ADatabase;
+      Query.SQL.Text := ASql;
+      AGive(Query.Params);
+      Query.Open;
+      if Query.Eof then
+        Exit(string(FieldTypeNames[Query.Fields[0].DataType]) + ' no row');
+      Result := string(FieldTypeNames[Query.Fields[0].DataType]) + ' ' +
+        (if Query.Fields[0].IsNull then '(null)' else Query.Fields[0].AsString);
+    except
+      on E: Exception do
+        Result := 'error ' + E.Message;
+    end;
+  finally
+    Query.Free;
+  end;
+end;
+
+procedure CheckAnswer(ADatabase: TDatabase; const AName, AExpected: string);
+begin
+  var Answer := Ask(ADatabase, 'select :a + 1',
+    procedure(AParams: TParams)
+    begin
+      AParams[0].AsCurrency := 1234.5678;
+    end);
+  Check(Answer = AExpected, AName, Answer);
+end;
+
+{$REGION 'the texts and bytes of numbers'}
+function DecimalOf(const AText: string): string;
+begin
+  var Number: TDecimalNumber;
+  if TryParseDecimal(AText, Number) then
+    Result := Format('%s %d,%d', [Number.Text, Number.Precision, Number.Scale])
+  else
+    Result := 'no';
+end;
+
+function OracleBytesOf(const AText: string): string;
+begin
+  var Bytes: TBytes;
+  if not TryEncodeOracleNumber(AText, Bytes) then
+    Exit('no');
+  Result := '';
+  for var Value in Bytes do
+    Result := Result + (if Result <> '' then ',' else '') + IntToStr(Value);
+end;
+
+procedure CheckNumbers;
+const
+  Decimals: array[0..12, 0..1] of string = (
+    ('1234.5678', '1234.5678 8,4'), ('-0.0001', '-0.0001 4,4'), ('0', '0 1,0'), ('0.00', '0.00 2,2'), ('5', '5 1,0'),
+    ('5.00', '5.00 3,2'), ('100', '100 3,0'), ('+007.10', '7.10 3,2'), ('1.5E-7', '0.00000015 8,8'),
+    ('1.5e3', '1500 4,0'), ('.5', '0.5 1,1'), ('12a', 'no'), ('', 'no'));
+  { as Oracle's dump() shows them }
+  OracleNumbers: array[0..12, 0..1] of string = (
+    ('0', '128'), ('1', '193,2'), ('100', '194,2'), ('123', '194,2,24'), ('0.01', '192,2'), ('-1', '62,100,102'),
+    ('1234.5678', '194,13,35,57,79'), ('-1234.5678', '61,89,67,45,23,102'), ('0.5', '192,51'), ('0.001', '191,11'),
+    ('1E-130', '128,2'), ('1E126', 'no'), ('1E-131', 'no'));
+begin
+  for var I := 0 to High(Decimals) do
+    Check(DecimalOf(Decimals[I, 0]) = Decimals[I, 1], Format('decimal of "%s"', [Decimals[I, 0]]), DecimalOf(Decimals[I, 0]));
+  for var I := 0 to High(OracleNumbers) do
+    Check(OracleBytesOf(OracleNumbers[I, 0]) = OracleNumbers[I, 1], Format('Oracle NUMBER of %s', [OracleNumbers[I, 0]]),
+      OracleBytesOf(OracleNumbers[I, 0]));
+  { more digits than a NUMBER holds: rounded, and carried over all of them }
+  Check(OracleBytesOf(StringOfChar('9', 42)) = '214,2', 'Oracle NUMBER of 42 nines', OracleBytesOf(StringOfChar('9', 42)));
+  Check(OracleBytesOf('-' + StringOfChar('1', 40)).CountChar(',') = 20, 'Oracle NUMBER of -(40 ones) fills 21 bytes');
+
+  Check(ShortestDoubleText(0.7) = '0.7', 'shortest text of 0.7', ShortestDoubleText(0.7));
+  Check(StrToFloat(ShortestDoubleText(0.1 + 0.2), TFormatSettings.Invariant) = 0.1 + 0.2, 'shortest text of 0.1 + 0.2');
+  var Number: TDecimalNumber;
+  Check(TryDoubleAsDecimal(1E20, 38, Number) and (Number.Precision = 21), 'the Double 1E20 is a decimal of 21 digits');
+  Check(not TryDoubleAsDecimal(1E300, 38, Number), 'the Double 1E300 is no decimal of 38 digits');
+  Check(not TryDoubleAsDecimal(0.1 + 0.2, 38, Number), 'the Double 0.1 + 0.2 is no short decimal');
+end;
+{$ENDREGION}
+
+{$REGION 'the messages of the servers'}
+procedure CheckExplanations;
+begin
+  var Params: TArray<TParamValue> := [TParamValue.FromFloat('rate', 0.5), TParamValue.FromFloat('a', 0.7)];
+  var Explained := ExplainFractionError('Conversion failed when converting the nvarchar value ''0.7'' to data type int.',
+    '''', Params);
+  Check(Explained.Contains('"a" is 0.7') and Explained.Contains('refused') and not Explained.Contains('was not run') and
+    Explained.Contains('Conversion failed'), 'a refusal of the server names the parameter', Explained);
+  Explained := ExplainFractionError('ERROR:  invalid input syntax for type bigint: "0.5"', '"', Params);
+  Check(Explained.Contains('"rate" is 0.5') and Explained.Contains('(bigint)'), 'and the type', Explained);
+  Check(ExplainFractionError('Error converting data type nvarchar to numeric.', '''', Params) =
+    'Error converting data type nvarchar to numeric.', 'another error stays as it is');
+end;
+{$ENDREGION}
+
+{$REGION 'integer fields'}
+procedure RunSql(ADatabase: TDatabase; const ASql: string);
+begin
+  var Query := TQuery.Create(nil);
+  try
+    Query.Database := ADatabase;
+    Query.SQL.Text := ASql;
+    Query.ExecSQL;
+  finally
+    Query.Free;
+  end;
+end;
+
+{ a value an INTEGER column of SQLite holds, as the integer field shows it }
+function AskSqlite(ADatabase: TDatabase; const AValue: string): string;
+begin
+  RunSql(ADatabase, 'delete from t');
+  RunSql(ADatabase, 'insert into t values (' + AValue + ')');
+  Result := Ask(ADatabase, 'select n from t where 1 = :one',
+    procedure(AParams: TParams)
+    begin
+      AParams[0].AsInteger := 1;
+    end);
+end;
+
+procedure CheckIntegerFields;
+begin
+  var Database := Connect(dbSQLite, ':memory:');
+  try
+    RunSql(Database, 'create table t (n bigint)');
+    Check(AskSqlite(Database, '12') = 'Largeint 12', 'an integer in an integer field', AskSqlite(Database, '12'));
+    Check(AskSqlite(Database, 'null') = 'Largeint (null)', 'a null in an integer field');
+    Check(AskSqlite(Database, '1235.5678').StartsWith('error The value 1235.5678 has a fraction'),
+      'a fraction in an integer field is an error, not a null', AskSqlite(Database, '1235.5678'));
+    Check(AskSqlite(Database, '''abc''') = 'Largeint (null)', 'a text in an integer field stays a null');
+  finally
+    Database.Free;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'MySQL'}
+procedure CheckMySql;
+begin
+  var Server := TStandInServer.Create(TMySqlSession);
+  try
+    var Database := Connect(dbMySQL, Format('mysql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]));
+    try
+      { "select ? + 1": the prepared statement says BIGINT, its execution DOUBLE or DECIMAL }
+      Server.PreparedType := MySqlBigint;
+      Server.ExecutedType := MySqlDouble;
+      Server.Row := DoubleBytes(1235.5678);
+      CheckAnswer(Database, 'MySQL: a result that became DOUBLE at its execution', 'Float 1235.5678');
+      Server.ExecutedType := MySqlDecimal;
+      Server.Row := MySqlText('1235.5678');
+      CheckAnswer(Database, 'MySQL: a result that became DECIMAL at its execution', 'Float 1235.5678');
+      Server.Row := nil;
+      CheckAnswer(Database, 'MySQL: the same without a row: the type is the one of the execution', 'Float no row');
+      Server.ExecutedType := MySqlBigint;
+      Server.Row := Int64Bytes(1235);
+      CheckAnswer(Database, 'MySQL: a BIGINT that stays one', 'Largeint 1235');
+
+      { an integer goes as a text, and MariaDB calls coalesce(?, 0) a text for that alone: the field stays an integer }
+      Server.ExecutedType := MySqlVarString;
+      Server.Row := MySqlText('5');
+      var Whole := Ask(Database, 'select coalesce(:a, 0)',
+        procedure(AParams: TParams)
+        begin
+          AParams[0].AsInteger := 5;
+        end);
+      Check(Whole = 'Largeint 5', 'MySQL: an integer in coalesce stays an integer field', Whole);
+      Server.PreparedType := MySqlVarString;
+      Whole := Ask(Database, 'select :a',
+        procedure(AParams: TParams)
+        begin
+          AParams[0].AsString := 'five';
+        end);
+      Check(Whole.StartsWith('WideString'), 'MySQL: a text stays a text field', Whole);
+      Server.PreparedType := MySqlBigint;
+      Server.ExecutedType := MySqlBigint;
+      Server.Row := Int64Bytes(1235);
+
+      { what is sent }
+      Server.Forget;
+      Ask(Database, 'select :a + :b + :c + :d + :e + :f',
+        procedure(AParams: TParams)
+        begin
+          AParams[0].AsCurrency := 1234.5678;
+          AParams[1].AsFloat := 0.7;
+          AParams[2].AsInteger := 5;
+          AParams[3].AsString := '12.5';
+          AParams[4].AsFMTBCD := StrToBcd('12345678901234567890.123456', TFormatSettings.Invariant);
+          AParams[5].DataType := ftFloat;
+          AParams[5].Clear;
+        end);
+      var Sent := Server.Sent;
+      Check(Length(Sent.Types) = 6, 'MySQL: six parameters are sent');
+      if Length(Sent.Types) = 6 then
+      begin
+        Check((Sent.Types[0] = MySqlDecimal) and (Sent.Texts[0] = '1234.5678'), 'MySQL: a Currency goes as DECIMAL',
+          Format('%d %s', [Sent.Types[0], Sent.Texts[0]]));
+        Check((Sent.Types[1] = MySqlDouble) and (Sent.Texts[1].StartsWith('0.7') or Sent.Texts[1].StartsWith('0.69')),
+          'MySQL: a Double goes as DOUBLE', Format('%d %s', [Sent.Types[1], Sent.Texts[1]]));
+        Check((Sent.Types[2] = MySqlString) and (Sent.Texts[2] = '5'), 'MySQL: an integer goes as before',
+          Format('%d %s', [Sent.Types[2], Sent.Texts[2]]));
+        Check((Sent.Types[3] = MySqlString) and (Sent.Texts[3] = '12.5'), 'MySQL: a text goes as a text',
+          Format('%d %s', [Sent.Types[3], Sent.Texts[3]]));
+        Check((Sent.Types[4] = MySqlDecimal) and (Sent.Texts[4] = '12345678901234567890.123456'),
+          'MySQL: a BCD goes as DECIMAL', Format('%d %s', [Sent.Types[4], Sent.Texts[4]]));
+        Check(Sent.Texts[5] = '(null)', 'MySQL: a null is a null', Sent.Texts[5]);
+      end;
+
+      { LIMIT takes whole numbers only }
+      var Limit :=
+        function(const ACount: Currency): string
+        begin
+          Result := Ask(Database, 'select a from t where b = :b limit :n',
+            procedure(AParams: TParams)
+            begin
+              AParams[0].AsCurrency := 0.5;
+              AParams[1].AsCurrency := ACount;
+            end);
+        end;
+      var Limited := Limit(1);
+      Check(Limited = 'Largeint 1235', 'MySQL: LIMIT takes a Currency of 1', Limited);
+      Sent := Server.Sent;
+      Check((Length(Sent.Types) = 2) and (Sent.Types[0] = MySqlDecimal), 'MySQL: beside it an amount is a DECIMAL still');
+      Server.Forget;
+      Limited := Limit(1.5);
+      Check(Limited.Contains('"n"') and Limited.Contains('1.5') and (Length(Server.Sent.Types) = 0),
+        'MySQL: LIMIT 1.5 is refused and names its parameter', Limited);
+
+      { a statement that returns nothing }
+      Server.ColumnCount := 0;
+      var Update := TQuery.Create(nil);
+      try
+        Update.Database := Database;
+        Update.SQL.Text := 'update t set a = :a';
+        Update.Params[0].AsCurrency := 0.5;
+        Update.ExecSQL;
+        Sent := Server.Sent;
+        Check((Length(Sent.Texts) = 1) and (Sent.Texts[0] = '0.5'), 'MySQL: an update sends its amount');
+      finally
+        Update.Free;
+      end;
+    finally
+      Database.Free;
+    end;
+  finally
+    Server.Free;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'PostgreSQL'}
+{ the end of a Parse message: how many parameter types it tells, and which }
+function TypeNumbers(const ATypes: array of Integer): TBytes;
+begin
+  Result := [0, Length(ATypes)];
+  for var Number in ATypes do
+  begin
+    var Bytes: TBytes := [0, 0, Number shr 8, Number and $FF];
+    Result := Result + Bytes;
+  end;
+end;
+
+{ what the last execution carried: "type text, type text" with the type of each parameter }
+function Carried(AServer: TStandInServer): string;
+begin
+  Result := '';
+  var Sent := AServer.Sent;
+  for var I := 0 to High(Sent.Types) do
+  begin
+    var TypeName := IntToStr(Sent.Types[I]);
+    case Sent.Types[I] of
+      20: TypeName := 'bigint';
+      PostgresInteger: TypeName := 'integer';
+      25: TypeName := 'text';
+      PostgresNumeric: TypeName := 'numeric';
+    end;
+    Result := Result + (if I > 0 then ', ' else '') + TypeName + ' ' + Sent.Texts[I];
+  end;
+end;
+
+procedure CheckPostgres;
+const
+  Text = 25;
+  Money = 790;
+  Real = 700;
+begin
+  var Server := TStandInServer.Create(TPostgresSession);
+  try
+    var Database := Connect(dbPostgreSQL, Format('postgresql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]));
+    try
+      Server.ExecutedType := PostgresNumeric;
+      Server.Row := TEncoding.ASCII.GetBytes('1235.5678');
+      Server.Rule(' + 1', [PostgresInteger]);
+      CheckAnswer(Database, 'PostgreSQL: a NUMERIC result', 'Float 1235.5678');
+
+      { one parameter: what the server got it as, or the error }
+      var Send :=
+        function(const ASql: string; const AValue: Variant): string
+        begin
+          Server.Forget;
+          var Answer := Ask(Database, ASql,
+            procedure(AParams: TParams)
+            begin
+              for var I := 0 to AParams.Count - 1 do
+                if VarType(AValue) = varCurrency then
+                  AParams[I].AsCurrency := AValue
+                else
+                  AParams[I].AsFloat := AValue;
+            end);
+          Result := if Answer.StartsWith('error') then Answer else Carried(Server);
+        end;
+      var Expect :=
+        procedure(const ASql: string; const AValue: Variant; const AExpected: string)
+        begin
+          var Got := Send(ASql, AValue);
+          Check(Got = AExpected, Format('PostgreSQL: %s with %s', [ASql, VarToStr(AValue)]), Got);
+        end;
+      { refused, and the message names the parameter and its value }
+      var Refuse :=
+        procedure(const ASql: string; const AValue: Variant)
+        begin
+          var Got := Send(ASql, AValue);
+          Check(Got.StartsWith('error') and Got.Contains('"a"') and Got.Contains(VarToStr(AValue)) and Got.Contains('cast('),
+            Format('PostgreSQL: %s with %s is refused', [ASql, VarToStr(AValue)]), Got);
+        end;
+      var Amount: Currency := 1234.5678;
+      var Whole: Currency := 777;
+      var Five: Currency := 5;
+
+      { the expressions }
+      Expect('select :a + 1', Amount, 'numeric 1234.5678');
+      Expect('select :a + 1', Five, 'numeric 5');
+      Server.Rule('$1 / 2', [PostgresInteger]);
+      Expect('select :a / 2', Five, 'numeric 5');
+      Server.Rule('$1 + $2', [0, 0]);
+      Expect('select :a + :b', Amount, 'numeric 1234.5678, numeric 1234.5678');
+      Server.Rule('coalesce($1, 0)', [PostgresInteger]);
+      Expect('select coalesce(:a, 0)', 0.7, 'numeric 0.7');
+      Server.Rule('else 0', [PostgresInteger]);
+      Expect('select case when 1 = 1 then :a else 0 end', 0.7, 'numeric 0.7');
+      Expect('select :a', 0.1 + 0.2, 'numeric 0.30000000000000004');
+
+      { whole-number columns }
+      Server.Rule('values ($1)', [PostgresInteger]);
+      Refuse('insert into t (i) values (:a)', Amount);
+      Refuse('insert into t (i) values (:a)', 0.7);
+      Expect('insert into t (i) values (:a)', Whole, 'integer 777');
+      Server.Rule('set i = $1', [PostgresInteger]);
+      Refuse('update t set i = :a', Amount);
+      Server.Rule('set i = i + $1', [PostgresInteger]);
+      Refuse('update t set i = i + :a', Amount);
+      Expect('update t set i = i + :a', Five, 'integer 5');
+      Server.Rule('set n = $1 / 2', [PostgresInteger]);
+      Refuse('update t set n = :a / 2', Five);
+      Refuse('with x as (insert into t (i) values (:a) returning i) select i from x', Amount);
+      Server.Rule('cast($1 as integer)', [PostgresInteger]);
+      Expect('update t set i = cast(:a as integer)', Amount, 'numeric 1234.5678');
+      Server.Rule('i = $1', [PostgresInteger]);
+      Expect('select i from t where i = :a', Whole, 'integer 777');
+      Expect('select i from t where i = :a', 777.25, 'numeric 777.25');
+      Expect('select i from t where i = :a', 777.0, 'integer 777');
+
+      { decimal columns }
+      Server.Rule('set n = $1', [PostgresNumeric]);
+      Expect('update t set n = :a', 0.7, 'numeric 0.7');
+      Server.Rule('n = $1', [PostgresNumeric]);
+      Expect('select n from t where n = :a', 0.7, 'numeric 0.7');
+
+      { columns that take no numeric }
+      Server.Rule('m = $1', [Money], [True]);
+      Expect('select m from t where m = :a', Amount, '790 1234.5678');
+      Server.Rule('r = $1', [Real]);
+      Expect('select r from t where r = :a', 0.7, '700 0.7');
+      Server.Rule('v = $1', [Text], [True]);
+      Expect('select v from t where v = :a', 0.7, 'text 0.7');
+      Server.Rule('current_date - $1', [PostgresInteger], [True]);
+      Expect('select current_date - :a', Five, 'integer 5');
+      Refuse('select current_date - :a', 1.5);
+
+      { a comparison beside an expression the server cannot infer }
+      Server.Rule('m = $1 and $2 + $3', [Money, 0, 0], [True, False, False]);
+      Expect('select m from t where m = :a and :b + :c > 1', 0.7, '790 0.7, numeric 0.7, numeric 0.7');
+
+      { arguments and LIMIT }
+      Server.Rule('left(', [PostgresInteger], [True]);
+      Expect('select left(''abcdef'', :a)', Five, 'integer 5');
+      Refuse('select left(''abcdef'', :a)', 2.5);
+      Server.Rule('limit $1', [20]);
+      Expect('select i from t limit :a', Five, 'bigint 5');
+      Refuse('select i from t limit :a', 1.5);
+
+      { a statement that writes: what its WHERE compares is not stored }
+      Server.Rule('k < $1', [PostgresInteger]);
+      Expect('delete from t where k < :a', 0.5, 'numeric 0.5');
+      Expect('delete from t where k < :a', Whole, 'integer 777');
+      Expect('update t set n = (select max(k) from u where k < :a)', 0.5, 'numeric 0.5');
+      Server.Rule('set n = $1 where k <> $2', [PostgresNumeric, PostgresInteger]);
+      Expect('update t set n = :a where k <> :b', Amount, 'numeric 1234.5678, numeric 1234.5678');
+      { ... and what looks like a comparison and stores }
+      Server.Rule('set k = $1', [PostgresInteger]);
+      Refuse('with x as (update t set k = :a where id = 1 returning k) select k from x', Amount);
+      Refuse('insert into t (id, k) values (1, 0) on conflict (id) where id > 0 do update set k = :a', 0.7);
+      Refuse('update t set k = :a where id = 1', 0.7);
+      Server.Rule('output = $1', [PostgresInteger]);
+      Refuse('update t set output = :a', 0.7);
+      Server.Rule('set k = (select $1', [PostgresInteger]);
+      Refuse('update t set k = (select :a from u where id = 1)', 0.7);
+
+      { how often the server is asked }
+      Send('insert into t (i) values (:a)', Whole);
+      Check(Server.Events = 'px', 'PostgreSQL: an insert costs no question', Server.Events);
+      Server.Rule('j = $1', [PostgresInteger]);
+      Send('select i from t where j = :a', Whole);
+      Check(Server.Events = 'pdpx', 'PostgreSQL: the first run of a select asks once', Server.Events);
+      Send('select i from t where j = :a', Five);
+      Check(Server.Events = 'px', 'PostgreSQL: the next asks nothing', Server.Events);
+      Send('select i from t where j = :a', 1.5);
+      Check((Server.Events = 'pdpx') and (Carried(Server) = 'numeric 1.5'),
+        'PostgreSQL: a fraction in the same statement is tried as numeric once', Server.Events + ' ' + Carried(Server));
+      Send('select i from t where j = :a', 2.5);
+      Check((Server.Events = 'px') and (Carried(Server) = 'numeric 2.5'), 'PostgreSQL: and the next goes at once', Server.Events);
+      Send('select i from t where j = :a', Whole);
+      Check((Server.Events = 'px') and (Carried(Server) = 'integer 777'), 'PostgreSQL: back to a whole number', Carried(Server));
+
+      { nulls, integers and texts are as they were }
+      Server.Forget;
+      Ask(Database, 'select :a, :b, :c, :d',
+        procedure(AParams: TParams)
+        begin
+          AParams[0].AsFloat := 0.7;
+          AParams[1].AsInteger := 5;
+          AParams[2].AsString := '12.5';
+          AParams[3].DataType := ftFloat;
+          AParams[3].Clear;
+        end);
+      Check(Server.WasSent(TypeNumbers([PostgresNumeric, 0, 0, 0])) and
+        (Carried(Server) = 'numeric 0.7, text 5, text 12.5, text (null)'),
+        'PostgreSQL: a Double goes as numeric; an integer, a text and a null as before', Carried(Server));
+
+      { in a transaction a refused question must not break it }
+      Database.StartTransaction;
+      Expect('select :a + :b, 1', 0.7, 'numeric 0.7, numeric 0.7');
+      Check(Server.Events = 'spbrspdrpx', 'PostgreSQL: in a transaction the questions stand behind savepoints', Server.Events);
+      Expect('select i from t where i = :a', Whole, 'integer 777');
+      Refuse('select left(''abcdef'', :a)', 2.5);
+      Expect('update t set i = i + :a', Five, 'integer 5');
+      { a fraction for a whole-number column is refused before the server sees it: the transaction goes on }
+      Refuse('update t set i = i + :a', Amount);
+      Expect('select i from t where i = :a', Whole, 'integer 777');
+      Refuse('update t set i = i + :a', 0.7);
+      Expect('select i from t where i = :a', Whole, 'integer 777');
+      Server.Rule('(n) values ($1)', [PostgresNumeric]);
+      Expect('insert into t (n) values (:a)', Amount, 'numeric 1234.5678');
+      Check(Server.Events = 'spdrpx', 'PostgreSQL: in a transaction the first amount stored asks once', Server.Events);
+      Expect('insert into t (n) values (:a)', 0.7, 'numeric 0.7');
+      Check(Server.Events = 'px', 'PostgreSQL: and the next asks nothing', Server.Events);
+      Database.Rollback;
+
+      { many rows, the kind of the value changing from one to the next }
+      var Insert := TQuery.Create(nil);
+      try
+        Insert.Database := Database;
+        Insert.SQL.Text := 'insert into t (i) values (:a)';
+        Server.Forget;
+        var Refused := 0;
+        for var I := 1 to 20 do
+        begin
+          if I mod 5 = 0 then
+            Insert.Params[0].AsCurrency := I + 0.5
+          else
+          if I mod 5 = 1 then
+            Insert.Params[0].Clear
+          else
+            Insert.Params[0].AsCurrency := I;
+          try
+            Insert.ExecSQL;
+          except
+            Inc(Refused);
+          end;
+        end;
+        Check((Refused = 4) and (Server.Events.CountChar('x') = 16) and (Server.Events.CountChar('d') = 0),
+          'PostgreSQL: twenty rows, the four with a fraction refused', Format('%d %s', [Refused, Server.Events]));
+      finally
+        Insert.Free;
+      end;
+    finally
+      Database.Free;
+    end;
+  finally
+    Server.Free;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'SQL Server'}
+{ how the driver writes a decimal value: type and length, precision, scale, bytes used, sign, the value in 16 bytes }
+function TdsDecimal(APrecision, AScale: Byte; APositive: Boolean; AValue: Int64): TBytes;
+begin
+  Result := [17, APrecision, AScale, 17, if APositive then 1 else 0];
+  Result := Result + Int64Bytes(AValue) + Int64Bytes(0);
+end;
+
+procedure CheckSqlServer;
+begin
+  if not TOdbcDrivers.HasModernSqlServerDriver then
+  begin
+    WriteLn('ok SQL Server: skipped, no ODBC driver 17 or 18');
+    Exit;
+  end;
+
+  var Server := TStandInServer.Create(TSqlServerSession);
+  try
+    var Database := Connect(dbSQLServer, Format('mssql://tester:x@127.0.0.1:%d/standin', [Server.Port]));
+    try
+      { one parameter at a time: this server answers no question, so a statement may end with an error - what it was
+        asked is what counts }
+      var Send :=
+        procedure(const AGive: TGiveValues)
+        begin
+          Server.Forget;
+          Ask(Database, 'select :a', AGive);
+        end;
+      Send(
+        procedure(AParams: TParams)
+        begin
+          AParams[0].AsCurrency := 1234.5678;
+        end);
+      Check(Server.WasSent(TEncoding.Unicode.GetBytes('decimal(8,4)')) and
+        Server.WasSent(TdsDecimal(8, 4, True, 12345678)), 'SQL Server: a Currency goes as decimal(8,4)');
+      Send(
+        procedure(AParams: TParams)
+        begin
+          AParams[0].AsCurrency := -0.0001;
+        end);
+      Check(Server.WasSent(TEncoding.Unicode.GetBytes('decimal(4,4)')) and
+        Server.WasSent(TdsDecimal(4, 4, False, 1)), 'SQL Server: a small negative amount goes as decimal(4,4)');
+      Send(
+        procedure(AParams: TParams)
+        begin
+          AParams[0].AsCurrency := StrToCurr('922337203685477.5807', TFormatSettings.Invariant);
+        end);
+      Check(Server.WasSent(TdsDecimal(19, 4, True, High(Int64))), 'SQL Server: the largest Currency keeps its digits');
+      Send(
+        procedure(AParams: TParams)
+        begin
+          AParams[0].AsFloat := 0.7;
+        end);
+      Check(Server.WasSent(TdsDecimal(1, 1, True, 7)), 'SQL Server: a Double of a few digits goes as decimal');
+      Send(
+        procedure(AParams: TParams)
+        begin
+          AParams[0].AsFloat := 0.1 + 0.2;
+        end);
+      Check(Server.WasSent(TEncoding.Unicode.GetBytes('float')) and Server.WasSent(DoubleBytes(0.1 + 0.2)),
+        'SQL Server: a Double that needs 17 digits goes as float');
+      Send(
+        procedure(AParams: TParams)
+        begin
+          AParams[0].AsInteger := 5;
+        end);
+      Check(Server.WasSent(TEncoding.Unicode.GetBytes('bigint')), 'SQL Server: an integer goes as bigint, as before');
+      Send(
+        procedure(AParams: TParams)
+        begin
+          AParams[0].AsString := '12.5';
+        end);
+      Check(Server.WasSent(TEncoding.Unicode.GetBytes('nvarchar(4)')), 'SQL Server: a text goes as nvarchar, as before');
+
+      { what a parameter is declared as, for each statement: SQL Server's types 56 int, 104 bit, 106 decimal, 231 nvarchar }
+      var Declared :=
+        function(const ASql: string; const AValue: Currency): string
+        begin
+          Server.Forget;
+          Result := Ask(Database, ASql,
+            procedure(AParams: TParams)
+            begin
+              for var I := 0 to AParams.Count - 1 do
+                AParams[I].AsCurrency := AValue;
+            end);
+          if Result.Contains('cast(') then
+            Exit(if Result.Contains('"a"') and Result.Contains(CurrToStr(AValue)) then 'refused' else Result);
+          for var TypeName in ['bigint', 'decimal(', 'nvarchar('] do
+            if Server.WasSent(TEncoding.Unicode.GetBytes('@P1 ' + TypeName)) then
+              Exit(TypeName.Trim(['(']));
+          Result := 'nothing: ' + Result;
+        end;
+      var Expect :=
+        procedure(const ASql: string; const AValue: Currency; const AExpected: string)
+        begin
+          var Got := Declared(ASql, AValue);
+          Check(Got = AExpected, Format('SQL Server: %s with %s is %s', [ASql, CurrToStr(AValue), AExpected]), Got);
+        end;
+
+      { stored as it is: a text, which SQL Server refuses for a whole-number column when it has a fraction }
+      Expect('update t set i = :a', 1234.5678, 'nvarchar');
+      Expect('insert into t (i) values (:a)', 1234.5678, 'nvarchar');
+      Expect('insert into t (i) select :a', 1234.5678, 'nvarchar');
+      Expect('exec p @x = :a', 1234.5678, 'nvarchar');
+      Expect('update t set i = :a', 777, 'nvarchar');
+      Check(Server.Events = '', 'SQL Server: an update asks nothing', Server.Events);
+      Expect('update t set i = cast(:a as int)', 2.5, 'decimal');
+      { calculated with and stored }
+      Server.Rule('i + ', [56]);
+      Expect('update t set i = i + :a', 1234.5678, 'refused');
+      Expect('update t set i = i + :a', 5, 'bigint');
+      Server.Rule('i += ', [56]);
+      Expect('update t set i += :a', 0.5, 'refused');
+      Server.Rule('b | ', [104]);
+      Expect('update t set b = b | :a', 0.5, 'refused');
+      Expect('update t set n = :a + :b', 0.5, 'refused');
+      Server.Rule(' / 2', [56]);
+      Expect('update t set n = :a / 2', 5, 'refused');
+      Expect('select :a / 2', 5, 'decimal');
+      Server.Rule('n * ', [106]);
+      Expect('update t set n = n * :a', 0.125, 'decimal');
+      { read }
+      Server.Rule(' + 1', [56]);
+      Expect('select :a + 1', 5, 'decimal');
+      Expect('select :a + 1', 1234.5678, 'decimal');
+      Expect('select :a + :b', 5, 'decimal');
+      Server.Rule('i = ', [56]);
+      Expect('select i from t where i = :a', 777, 'bigint');
+      Expect('select i from t where i = :a', 777.25, 'decimal');
+      Check(Server.Events = '', 'SQL Server: a select is asked about once', Server.Events);
+      Server.Rule('b = ', [104]);
+      Expect('select b from t where b = :a', 5, 'bigint');
+      Expect('select b from t where b = :a', 0.5, 'decimal');
+      Server.Rule('v = ', [231]);
+      Expect('select v from t where v = :a', 0.7, 'nvarchar');
+      Server.Rule('left(', [56]);
+      Expect('select left(''abcdef'', :a)', 2.5, 'refused');
+      Expect('select left(''abcdef'', :a)', 2, 'bigint');
+      Expect('select i from t order by i offset :a rows', 1.5, 'refused');
+      Expect('select i from t order by i offset :a rows', 1, 'bigint');
+      Expect('delete from #t where n = :a', 0.125, 'decimal');
+
+      { the server cannot tell the type: a text, which it refuses for a whole number and takes for a decimal }
+      Expect('update t set q = coalesce(:a, q)', 1234.5678, 'nvarchar');
+      Expect('update #t set q = q + :a', 0.5, 'nvarchar');
+      Expect('update #t set q += :a', 0.5, 'nvarchar');
+      Expect('update #t set q = q + :a - :b', 0.5, 'nvarchar');
+      Expect('update #t set q = coalesce(:a, :b)', 0.5, 'nvarchar');
+      Expect('update #t set q = case when k > 1 then :a else q end', 0.5, 'nvarchar');
+      Expect('insert into #t (id, q) select id, q + :a from u', 0.5, 'nvarchar');
+      Expect('update #t set q = q + :a', 5, 'nvarchar');
+      Expect('update #t set q = q / :a', 5, 'decimal');
+      Expect('delete from #t where n = :a', 5, 'bigint');
+      { ... unless a text would mean something else: joined to another, cut to the digits of the other side, in the
+        order of letters }
+      Expect('update #t set q = :a + :b', 0.5, 'refused');
+      Expect('update #t set q = (:a) + (:b)', 0.5, 'refused');
+      Expect('update #t set q = coalesce(:a, :b) + :c', 0.5, 'refused');
+      Expect('update #t set q = case when k > 1 then :a + :b end', 0.5, 'refused');
+      Expect('update #t set q = coalesce(q, (select :a + :b))', 0.5, 'refused');
+      Expect('update #t set q = q + (:a + :b)', 0.5, 'refused');
+      Expect('update #t set q = q * :a', 0.5, 'refused');
+      Expect('update #t set q *= :a', 0.5, 'refused');
+      Expect('update #t set q = greatest(:a, :b)', 0.5, 'refused');
+      Expect('update #t set q = coalesce(:a, 0.0)', 0.75, 'refused');
+      Expect('update #t set q = -:a', 0.5, 'refused');
+      { ... or stand beside a whole number that goes as decimal(1,0) and would round it }
+      var Beside :=
+        function(const ASql: string): string
+        begin
+          Server.Forget;
+          Result := Ask(Database, ASql,
+            procedure(AParams: TParams)
+            begin
+              AParams[0].AsCurrency := 0.5;
+              AParams[1].AsCurrency := 5;
+            end);
+        end;
+      Beside('update #t set q = coalesce(:a, :b)');
+      Check(Server.WasSent(TEncoding.Unicode.GetBytes('@P1 nvarchar(')) and Server.WasSent(TEncoding.Unicode.GetBytes('@P2 nvarchar(')),
+        'SQL Server: 0.5 beside 5 goes as a text, and so does the 5');
+      Check(Beside('update #t set q = coalesce(:a, :b * 2)').Contains('"a" is 0.5'), 'SQL Server: 0.5 beside 5 * 2 is refused');
+      { a change inside another statement stores too }
+      Expect('insert into l select k from (update t set i = :a output inserted.k) as x', 0.5, 'nvarchar');
+      { a name in brackets is no place for a parameter }
+      Expect('select :a + 1 as [a :b z]', 0.5, 'decimal');
+      Check(Server.WasSent(TEncoding.Unicode.GetBytes('[a :b z]')), 'SQL Server: a name in brackets keeps its colon');
+    finally
+      Database.Free;
+    end;
+  finally
+    Server.Free;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'the places of parameters'}
+{ the place of the first parameter in letters: R = the statement reads; then a = arithmetic, d = division, c = compared,
+  s = stored as it is, w = whole numbers only, v = inside a value expression, x = explicit cast, f = an argument }
+function PlaceOf(const ASql: string; ADialect: TNumberDialect): string;
+begin
+  var Count := 0;
+  for var Letter in ASql do
+    if CharInSet(Letter, ['?', '$']) then
+      Inc(Count);
+  var Scan := ScanNumberUses(ASql, ADialect, Count);
+  var Place := Scan.Places[0];
+  Result := (if Scan.Reads then 'R' else '') + (if Place.Arithmetic then 'a' else '') + (if Place.Division then 'd' else '') +
+    (if Place.Compare then 'c' else '') + (if Place.StoredAsIs then 's' else '') + (if Place.WholeOnly then 'w' else '') +
+    (if Place.InValue then 'v' else '') + (if Place.Explicit then 'x' else '') + (if Place.FunctionName <> '' then 'f' else '');
+end;
+
+procedure CheckPlaces;
+const
+  Statements: array[0..36, 0..1] of string = (
+    ('select ? + 1', 'Ra'), ('select ?', 'R'), ('select 1 / (?)', 'Rad'), ('select x from t where i = ?', 'Rc'),
+    ('select x from t where i = coalesce(?, 0)', 'Rcv'), ('select coalesce(?, 0) + 1', 'Rav'),
+    ('select case when i = ? then 1 end', 'Rc'), ('select case when 1 = 1 then ? else 0 end', 'Rv'),
+    ('select x from t where i in (1, ?)', 'Rc'), ('select x from t where i between ? and 5', 'Rc'),
+    ('select x from t where i between 5 and ?', 'Rc'), ('select x from t where 1 = 1 and ? is null', 'Rc'),
+    ('select x / (select i from t where i = ?)', 'Rc'), ('select left(''abc'', ?)', 'Rf'), ('select round(?, 2)', 'Rv'),
+    ('select round(1.5, ?)', 'Rf'), ('select isnull(i, ?) from t', 'Rf'), ('select dbo.coalesce(?)', 'Rf'),
+    ('select top (?) x from t', 'Rw'), ('select top ? x from t', 'Rw'), ('select x from t limit ?', 'Rw'),
+    ('select x from t order by x offset ? rows', 'Rw'), ('select sum(x) over (order by x rows ? preceding) from t', 'Rwf'),
+    ('select x from t limit 1 + ?', 'Raw'), ('select cast(? as int)', 'Rx'), ('select convert(int, ? / 2)', 'Radx'),
+    ('update t set i = ?', 's'), ('update t set i = (?) where x = 1', 's'), ('update t set x = 1 where i = ?', 'c'),
+    ('update t set i += ?', 'a'), ('update t set x = case when i = ? then 1 end', 'c'), ('insert into t values (1, ?)', 's'),
+    ('insert into t values (1), (?)', 's'), ('insert into t select ? from u', 's'),
+    ('merge into t using (values (?)) s (x) on t.x = s.x when matched then update set x = s.x', ''),
+    ('/* insert */ select ''update'' -- delete'#10', ?', 'R'), ('select ? into u; delete from t', ''));
+begin
+  for var I := 0 to High(Statements) do
+  begin
+    var Got := PlaceOf(Statements[I, 0], ndSqlServer);
+    Check(Got = Statements[I, 1], 'the place in: ' + Statements[I, 0].Replace(#10, ' '), Got);
+  end;
+  Check(PlaceOf('select a[$1]', ndPostgres) = 'Rw', 'the place in a subscript', PlaceOf('select a[$1]', ndPostgres));
+  Check(PlaceOf('select $1::int', ndPostgres) = 'Rx', 'the place before ::', PlaceOf('select $1::int', ndPostgres));
+  Check(PlaceOf('select x from t limit 10, ?', ndMySql) = 'Rw', 'the second number of LIMIT in MySQL');
+  Check(ScanNumberUses('select nvl(:1, 0) from dual', ndOracle, 1).Places[0].InValue, 'the place in Oracle''s nvl');
+end;
+{$ENDREGION}
+
+begin
+  try
+    CheckNumbers;
+    CheckPlaces;
+    CheckExplanations;
+    CheckIntegerFields;
+    CheckMySql;
+    CheckPostgres;
+    CheckSqlServer;
+  except
+    on E: Exception do
+    begin
+      WriteLn('FAIL exception ', E.ClassName, ': ', E.Message);
+      Inc(Failures);
+    end;
+  end;
+
+  if Failures > 0 then
+    ExitCode := 1;
+end.

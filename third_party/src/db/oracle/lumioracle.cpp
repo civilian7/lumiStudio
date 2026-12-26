@@ -517,6 +517,38 @@ static void FreeStmtBuffers(OracleStmt* AStmt)
     delete[] AStmt->rowTexts;    AStmt->rowTexts = nullptr;
 }
 
+/* The text OCI made of a number has the session's decimal character (NLS_NUMERIC_CHARACTERS): under ',.' it
+   is "1234,56". The caller reads numbers with a point. A conversion without a format writes no group
+   separators, so whatever is no digit, sign or letter (E, Nan, Inf) is the decimal character. */
+static void NormalizeNumberText(wchar_t* AText)
+{
+    for (; *AText; ++AText)
+    {
+        wchar_t LChar = *AText;
+        bool LPlain = (LChar >= L'0' && LChar <= L'9') || (LChar >= L'a' && LChar <= L'z') ||
+            (LChar >= L'A' && LChar <= L'Z') || LChar == L'-' || LChar == L'+' || LChar == L' ' || LChar == L'~';
+        if (!LPlain)
+            *AText = L'.';
+    }
+}
+
+static bool IsNumberType(ub2 AOCIType)
+{
+    switch (AOCIType)
+    {
+    case SQLT_INT:
+    case SQLT_NUM:
+    case SQLT_FLT:
+    case SQLT_BFLOAT:
+    case SQLT_BDOUBLE:
+    case SQLT_IBFLOAT:
+    case SQLT_IBDOUBLE:
+        return true;
+    default:
+        return false;
+    }
+}
+
 /* Map OCI data type to SCORA column type constant */
 static int MapOCIType(ub2 AOCIType)
 {
@@ -745,6 +777,12 @@ static int EnsureExecuted(OracleStmt* ASt)
         AcquireSRWLockExclusive(&LDB->stateLock);
         LDB->lastAffectedRows = (int64_t)LRowCount;
         ReleaseSRWLockExclusive(&LDB->stateLock);
+        /* the numbers of the OUT parameters (1=int64 2=double) */
+        for (auto& LOut : ASt->outs)
+        {
+            if (LOut.type != 3 && LOut.indicator != -1)
+                NormalizeNumberText(LOut.textBuf.data());
+        }
         return LumiOracle_OK;
     }
 
@@ -929,6 +967,8 @@ int __stdcall LumiOracle_Step(HOracleStmt AStmt)
             else
             {
                 /* String buffer (UTF-16, null-terminated by SQLT_STR) */
+                if (IsNumberType(LSt->defines[i].ociType))
+                    NormalizeNumberText(LSt->defines[i].buffer);
                 LSt->rowTexts[i] = LSt->defines[i].buffer;
             }
         }
@@ -1223,6 +1263,27 @@ int __stdcall LumiOracle_BindDouble(HOracleStmt AStmt, int AIdx, double AValue)
     return DoBindByPos(LSt, AIdx, SQLT_STR,
         (void*)LBind.textVal.c_str(),
         (sb4)((LBind.textVal.size() + 1) * sizeof(wchar_t)), &LBind.indicator);
+}
+
+/* A number in Oracle's own form (SQLT_NUM: the exponent and the base 100 digits, 1 to 21 bytes). As a text it
+   went through the session's NLS_NUMERIC_CHARACTERS: under ',.' the server refused 1234.56 (ORA-01722). */
+int __stdcall LumiOracle_BindNumber(HOracleStmt AStmt, int AIdx, const void* AData, int ASize)
+{
+    /* ASize 0 = NUMBER 타입의 NULL */
+    if (!AStmt || AIdx < 1 || ASize < 0 || ASize > 21 || (!AData && ASize > 0)) return LumiOracle_MISUSE;
+    auto* LSt = static_cast<OracleStmt*>(AStmt);
+
+    if ((int)LSt->binds.size() < AIdx)
+        LSt->binds.resize(AIdx);
+
+    auto& LBind = LSt->binds[AIdx - 1];
+    LBind.type = 6;
+    if (ASize > 0)
+        LBind.blobVal.assign((const char*)AData, (const char*)AData + ASize);
+    else
+        LBind.blobVal.assign(1, (char)0x80);
+    LBind.indicator = ASize > 0 ? 0 : -1;
+    return DoBindByPos(LSt, AIdx, SQLT_NUM, (void*)LBind.blobVal.data(), (sb4)LBind.blobVal.size(), &LBind.indicator);
 }
 
 int __stdcall LumiOracle_BindText(HOracleStmt AStmt, int AIdx, const wchar_t* AValue)

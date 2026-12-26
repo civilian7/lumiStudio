@@ -83,6 +83,23 @@ type
     FFocusWhenActive: Boolean;
     { ActiveControl := nil was asked for: the form is shown with no control focused }
     FNoFirstFocus: Boolean;
+    { the constructors and the form's file are done (FormBuilt): Visible shows and hides from here on. Before it, and
+      while designed or saved, Visible is only a value (FShowWanted) }
+    FBuilt: Boolean;
+    { what Visible was set to (Show and Hide leave it: a form file is written with it) }
+    FShowWanted: Boolean;
+    { in Show, its window not on the screen yet }
+    FShowing: Boolean;
+    { in another control, without a window of its own: OnShow has come }
+    FShownInParent: Boolean;
+    { Windows took it off the screen with its minimized owner, and brings it back with it }
+    FHiddenWithOwner: Boolean;
+    { hidden by the program meanwhile: it does not come back with its owner }
+    FStaysHidden: Boolean;
+    { Visible is a value of the design, or not to act on yet }
+    function VisibleIsValue: Boolean;
+    function HasStyleVisible: Boolean;
+    procedure ShowInParent;
     procedure ShowInactive;
     function GetFormLeft: Single;
     function GetFormTop: Single;
@@ -128,6 +145,14 @@ type
   protected
     function WndProc(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AHandled: Boolean): LRESULT; override;
     procedure Paint(ACanvas: TCanvas); override;
+    { shown or not: False until it is shown, and True shows it as Show does (Delphi) }
+    function GetVisible: Boolean; override;
+    procedure SetVisible(AValue: Boolean); override;
+    procedure SetParent(AValue: TControl); override;
+    { shown, though it may be off the screen with its minimized owner }
+    function WindowShown: Boolean; override;
+    { the last thing AfterConstruction does: a form its file or its constructor made Visible is shown }
+    procedure FormBuilt; virtual;
     procedure DoCreate; virtual;
     { called once the form's file (LoadRegisteredForm) is applied, before OnCreate: ASizeFromFile is True when the
       file set the form's Width or Height. A form whose window holds more than the designed surface (an own caption
@@ -230,6 +255,8 @@ type
     { the window's place (screen pixels, 0, 0 Windows'); in a designer's area the typed one, not where it is drawn }
     property Left: Single read GetFormLeft write SetFormLeft;
     property Top: Single read GetFormTop write SetFormTop;
+    { a form starts hidden: Show, ShowModal, Application.Run - or True here - show it }
+    property Visible default False;
     property Caption: string read GetCaption write SetCaption;
     { the smallest and largest Width and Height (0 = none): neither dragging nor code goes past them }
     property Constraints: TSizeConstraints read FConstraints write SetConstraints;
@@ -430,6 +457,8 @@ type
     FOnMessage: TMessageEvent;
     FOnIdle: TIdleEvent;
     FMainForm: TForm;
+    { the class of the main form while CreateForm makes it }
+    FMakingMainForm: TClass;
     FTerminated: Boolean;
     FOnException: TExceptionEvent;
     FLastError: string;
@@ -1108,6 +1137,105 @@ begin
   LoadRegisteredForm(Self);
   FormFileApplied((Width <> WidthBefore) or (Height <> HeightBefore));
   DoCreate;
+  FormBuilt;
+end;
+
+procedure TForm.FormBuilt;
+begin
+  { one made to be compared with, or in a designer: its Visible stays a value }
+  if FormMakingPrototype or FormDesignActive then
+    Exit;
+  FBuilt := True;
+  { the main form waits for Application.Run }
+  if FShowWanted and not (csDesigning in ComponentState) and not Visible and
+    not (Assigned(Application) and (Application.FMakingMainForm = ClassType)) then
+    Show;
+end;
+
+function TForm.VisibleIsValue: Boolean;
+begin
+  Result := not FBuilt or FormDesignActive or FormFileSaving or ([csDesigning, csLoading] * ComponentState <> []);
+end;
+
+function TForm.HasStyleVisible: Boolean;
+begin
+  Result := (FHandle <> 0) and (GetWindowLongPtrW(FHandle, GWL_STYLE) and WS_VISIBLE <> 0);
+end;
+
+function TForm.WindowShown: Boolean;
+begin
+  Result := FHiddenWithOwner or HasStyleVisible;
+end;
+
+function TForm.GetVisible: Boolean;
+begin
+  if VisibleIsValue then
+    { a constructor may have shown it }
+    Exit(FShowWanted or (not FBuilt and not FormFileSaving and not FormDesignActive and HasStyleVisible));
+  { in a frame inside another window (an MDI child): the frame is what is shown }
+  var Frame := PlaceControl;
+  if Frame <> Self then
+    Result := Frame.Visible
+  else if Assigned(FInsideHost) then
+    Result := ShownInside
+  else if FHandle <> 0 then
+    Result := FShowing or FHiddenWithOwner or HasStyleVisible
+  else if Assigned(Parent) then
+    Result := inherited GetVisible
+  else
+    Result := FShowing;
+end;
+
+{ the control's own flag (drawn, takes the focus) goes along: a form that shows its window itself says True after it }
+procedure TForm.SetVisible(AValue: Boolean);
+begin
+  FShowWanted := AValue;
+  if VisibleIsValue then
+  begin
+    if FormDesignActive or (csDesigning in ComponentState) then
+      Exit;
+    inherited SetVisible(AValue);
+    { its constructor showed it already }
+    if not AValue then
+      Hide;
+    Exit;
+  end;
+  if not AValue then
+  begin
+    if Visible then
+      Hide;
+    if PlaceControl = Self then
+      inherited SetVisible(False);
+    Exit;
+  end;
+  inherited SetVisible(True);
+  if (FHandle = 0) and Assigned(Parent) and (PlaceControl = Self) and not Assigned(FInsideHost) then
+  begin
+    { an MDI child being put in its frame is shown by the frame }
+    if FFormStyle <> fsMDIChild then
+      ShowInParent;
+  end
+  else if not Visible then
+    Show;
+end;
+
+procedure TForm.SetParent(AValue: TControl);
+begin
+  if AValue <> Parent then
+    FShownInParent := False;
+  inherited SetParent(AValue);
+end;
+
+{ in another control: drawn there, no window of its own }
+procedure TForm.ShowInParent;
+begin
+  inherited SetVisible(True);
+  FClosed := False;
+  if FShownInParent then
+    Exit;
+  FShownInParent := True;
+  LayoutChildren;
+  DoShow;
 end;
 
 function TForm.ShortCutForm: TForm;
@@ -1506,6 +1634,11 @@ var
 begin
   if ShowHosted then
     Exit;
+  if Assigned(Parent) and (FHandle = 0) and not Assigned(FInsideHost) then
+  begin
+    ShowInParent;
+    Exit;
+  end;
   EnsureDialogTitleBar;
   { the title bar's height is CSS: the height of TitleBar }
   if Assigned(TitleBar) then
@@ -1515,30 +1648,37 @@ begin
       TitleBar.Height := H;
   end;
   { Modeless dialogs start hidden. Their children need the visible form state to take focus. }
-  Visible := True;
+  inherited SetVisible(True);
   FClosed := False;
-  if FHandle = 0 then
-    CreateHandle;
-  LayoutChildren;
-  if FRememberState and not FStateTried and not (Assigned(Application) and Application.Unattended) then
-  begin
-    FStateTried := True;
-    RestoreState;
+  FStaysHidden := False;
+  FShowing := True;
+  try
+    if FHandle = 0 then
+      CreateHandle;
+    LayoutChildren;
+    if FRememberState and not FStateTried and not (Assigned(Application) and Application.Unattended) then
+    begin
+      FStateTried := True;
+      RestoreState;
+    end;
+    if Assigned(Application) and Application.Unattended then
+    begin
+      { the user's window: where the foreground goes back to }
+      if GUserForeground = 0 then
+        GUserForeground := GetForegroundWindow;
+      ShowWindow(FHandle, SW_SHOWNOACTIVATE);
+      SetTimer(FHandle, GiveBackTimerId, 50, nil);
+    end
+    else if FRestoreMaximized then
+      ShowWindow(FHandle, SW_SHOWMAXIMIZED)
+    else if not FShowActivated and (FParentWindow = 0) then
+      ShowInactive
+    else
+      ShowWindow(FHandle, SW_SHOW);
+  finally
+    FShowing := False;
   end;
-  if Assigned(Application) and Application.Unattended then
-  begin
-    { the user's window: where the foreground goes back to }
-    if GUserForeground = 0 then
-      GUserForeground := GetForegroundWindow;
-    ShowWindow(FHandle, SW_SHOWNOACTIVATE);
-    SetTimer(FHandle, GiveBackTimerId, 50, nil);
-  end
-  else if FRestoreMaximized then
-    ShowWindow(FHandle, SW_SHOWMAXIMIZED)
-  else if not FShowActivated and (FParentWindow = 0) then
-    ShowInactive
-  else
-    ShowWindow(FHandle, SW_SHOW);
+  FHiddenWithOwner := False;
   FRestoreMaximized := False;
   UpdateWindow(FHandle);
   FFocusWhenActive := not FShowActivated and (GetActiveWindow <> FHandle);
@@ -1708,7 +1848,7 @@ begin
   end;
   SetBounds(ALeft, ATop, Width, Height);
   { shown (a window's Show sets it; drawing skips a hidden control) }
-  Visible := True;
+  inherited SetVisible(True);
   AHost.AddOverlay(Self, True);
   LayoutChildren;
   DoShow;
@@ -1729,8 +1869,22 @@ end;
 
 procedure TForm.Hide;
 begin
+  { hidden by its constructor: not shown at its end either }
+  if not FBuilt then
+    FShowWanted := False;
   if HideHosted then
     Exit;
+  { in another control (its frame while modal inside a window is the modal loop's) }
+  if Assigned(Parent) and (FHandle = 0) and not Assigned(FInsideHost) and not FModal then
+  begin
+    inherited SetVisible(False);
+    if FShownInParent then
+    begin
+      FShownInParent := False;
+      DoHide;
+    end;
+    Exit;
+  end;
   if Assigned(FInsideHost) then
   begin
     var WasShown := FInsideHost.IsOverlay(Self);
@@ -1740,9 +1894,14 @@ begin
       DoHide;
     Exit;
   end;
-  if (FHandle <> 0) and IsWindowVisible(FHandle) then
+  { its own state, not whether it is seen: one in a hidden window, or hidden with its minimized owner, is hidden too }
+  if HasStyleVisible or FHiddenWithOwner then
   begin
+    FStaysHidden := FHiddenWithOwner;
+    FHiddenWithOwner := False;
     ShowWindow(FHandle, SW_HIDE);
+    { off the screen already: no window message tells it }
+    UpdateShown;
     DoHide;
   end;
 end;
@@ -1950,8 +2109,9 @@ begin
   Parent := Frame;
   SetBounds(1, ModalCaptionHeight + 1, Width, Height);
   { shown (a window's Show sets it; drawing skips a hidden control) }
-  var WasVisible := Visible;
-  Visible := True;
+  var WasVisible := inherited GetVisible;
+  inherited SetVisible(True);
+  FShownInParent := True;
   AHost.ModalScope := Frame;
   FModal := True;
   FModalResult := 0;
@@ -1967,7 +2127,7 @@ begin
     AHost.ModalScope := ScopeBefore;
     AHost.RemoveOverlay(Frame);
     AHost.RemoveOverlay(Scrim);
-    Visible := WasVisible;
+    inherited SetVisible(WasVisible);
     Parent := nil;
     Frame.Free;
     Scrim.Free;
@@ -2051,14 +2211,14 @@ begin
     FModalResult := 0;
     { shown, it is visible: a dialog starts with Visible off, and a control on a form that is not visible takes no
       focus (its first focus and a click on it were refused: no typing in a dialog's text) }
-    var WasVisible := Visible;
-    Visible := True;
+    var WasVisible := inherited GetVisible;
+    inherited SetVisible(True);
     try
       Show;
       while Assigned(Application) and not Application.Terminated and not ModalEnded do
         Application.HandleMessage;
     finally
-      Visible := WasVisible;
+      inherited SetVisible(WasVisible);
       FModal := False;
       { enabled again before this one hides: Windows activates the next window }
       EnableTaskWindows(Disabled);
@@ -2298,6 +2458,31 @@ begin
           FOnActivate(Self)
         else if (LoWord(AWParam) = WA_INACTIVE) and Assigned(FOnDeactivate) then
           FOnDeactivate(Self);
+        Result := inherited WndProc(AMsg, AWParam, ALParam, AHandled);
+      end;
+    WM_SHOWWINDOW:
+      begin
+        { lParam: its owner is being minimized (SW_PARENTCLOSING) or restored (SW_PARENTOPENING), not the program's own
+          ShowWindow - DefWindowProc hides or shows it then, with a second message (lParam 0) }
+        const OwnerMinimized = 1;
+        const OwnerRestored = 3;
+        if (AWParam = 0) and (ALParam = OwnerMinimized) then
+          FHiddenWithOwner := True
+        else if (AWParam <> 0) and (ALParam = OwnerRestored) and FStaysHidden then
+        begin
+          FStaysHidden := False;
+          Exit;
+        end;
+        Result := inherited WndProc(AMsg, AWParam, ALParam, AHandled);
+      end;
+    WM_WINDOWPOSCHANGED:
+      begin
+        { shown or hidden, whoever did it: its controls hear it, before OnShow }
+        var Flags := WINDOWPOS(Pointer(ALParam)^).flags;
+        if Flags and SWP_SHOWWINDOW <> 0 then
+          FHiddenWithOwner := False;
+        if Flags and (SWP_SHOWWINDOW or SWP_HIDEWINDOW) <> 0 then
+          UpdateShown;
         Result := inherited WndProc(AMsg, AWParam, ALParam, AHandled);
       end;
     WM_CLOSE:
@@ -2856,7 +3041,14 @@ end;
 procedure TApplication.CreateForm(AClass: TComponentClass; out AReference);
 begin
   AnswerFormCheck;
-  var Made := AClass.Create(Self);
+  var Made: TComponent;
+  if (FMainForm = nil) and AClass.InheritsFrom(TForm) then
+    FMakingMainForm := AClass;
+  try
+    Made := AClass.Create(Self);
+  finally
+    FMakingMainForm := nil;
+  end;
   TComponent(AReference) := Made;
   if (FMainForm = nil) and (Made is TForm) then
     FMainForm := TForm(Made);

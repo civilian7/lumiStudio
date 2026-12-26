@@ -81,10 +81,10 @@ function ApplyEase(AKind: TEaseKind; AT: Single): Single;
 /// <param name="AT">진행률(범위 제한 없음 — 되튐 이징을 그대로 통과시키기 위해).</param>
 function LerpSingle(AFrom, ATo, AT: Single): Single; inline;
 
-/// <summary>두 정수를 선형 보간합니다(반올림).</summary>
-function LerpInt(AFrom, ATo: Integer; AT: Single): Integer; inline;
+/// <summary>두 정수를 선형 보간합니다(반올림). AT 가 NaN 이면 AFrom 을 돌려줍니다.</summary>
+function LerpInt(AFrom, ATo: Integer; AT: Single): Integer;
 
-/// <summary>두 바이트를 선형 보간합니다(0..255 클램프).</summary>
+/// <summary>두 바이트를 선형 보간합니다(0..255 클램프). AT 가 NaN 이면 AFrom 을 돌려줍니다.</summary>
 /// <remarks><c>Opacity</c> 처럼 바이트 프로퍼티에 쓴다.</remarks>
 function LerpByte(AFrom, ATo: Byte; AT: Single): Byte;
 
@@ -163,10 +163,11 @@ const
 
 {$REGION '이징'}
 
-/// <summary>0..1 로 자른다.</summary>
+/// <summary>0..1 로 자른다. NaN 은 0 으로 본다.</summary>
 function Clamp01(AT: Single): Single; inline;
 begin
-  if AT < 0 then
+  { 주의: NaN 은 어느 비교에도 걸리지 않고 그대로 나가, 받는 쪽의 Round 가 EInvalidOp 를 던진다. }
+  if IsNan(AT) or (AT < 0) then
   begin
     Exit(0);
   end;
@@ -456,11 +457,22 @@ end;
 
 function LerpInt(AFrom, ATo: Integer; AT: Single): Integer;
 begin
+  { NaN 진행률(0/0 길이 등)은 Round 가 던진다 — 시작값에 머문다. }
+  if IsNan(AT) then
+  begin
+    Exit(AFrom);
+  end;
+
   Result := Round(AFrom + (ATo - AFrom) * AT);
 end;
 
 function LerpByte(AFrom, ATo: Byte; AT: Single): Byte;
 begin
+  if IsNan(AT) then
+  begin
+    Exit(AFrom);
+  end;
+
   var LValue := Round(AFrom + (Integer(ATo) - Integer(AFrom)) * AT);
 
   { 되튐 이징은 0..1 을 넘나든다 — 바이트 범위로 잘라야 한다. }

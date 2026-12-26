@@ -87,6 +87,7 @@ type
     FOnClick: TDialogButtonClick;
     FSideMargin: Integer;
     FSizeGrip: Boolean;
+    FLayingOut: Boolean;
 
     /// <summary>좌우 여백을 정한다 — 지정값 > 호스트 본문 > 밀도 기본값 순.</summary>
     function  ResolveSideMargin(ADefault: Integer): Integer;
@@ -107,6 +108,7 @@ type
     procedure HandleClick(Sender: TObject);
     /// 지금 밀도에 맞춰 푸터 높이와 버튼 크기·자리를 다시 잡는다.
     procedure RelayoutForDensity;
+    procedure DoRelayoutForDensity;
   protected
     /// <summary>
     ///   .dfm 을 다 읽은 뒤 한 번 더 배치한다.
@@ -116,6 +118,13 @@ type
     ///   생성 시점의 배치만 하면 그 버튼들은 디자인 좌표 그대로 남는다.
     /// </remarks>
     procedure Loaded; override;
+
+    /// <summary>단추 크기가 바뀌면(캡션을 바꿔 넓어지는 등) 줄을 다시 잡는다.</summary>
+    /// <remarks>
+    ///   주의: 호스트는 대개 푸터를 만든 <b>다음에</b> 캡션을 바꾼다. 단추는 왼쪽을 붙든 채 넓어지므로,
+    ///   다시 잡지 않으면 오른쪽 단추가 여백을 넘어 창 끝에 붙고 폭도 들쭉날쭉해진다.
+    /// </remarks>
+    procedure ChildBoundsChanged(AChild: Vcl.Base.Controls.TControl); override;
 
     /// <summary>
     ///   폭이 바뀔 때마다 단추 줄을 <b>다시 잡는다</b>.
@@ -537,7 +546,35 @@ begin
   RelayoutForDensity;
 end;
 
+procedure TDialogFooter.ChildBoundsChanged(AChild: Vcl.Base.Controls.TControl);
+begin
+  inherited;
+
+  if not (AChild is TButton) or (ComponentState * [csLoading, csDestroying] <> []) then
+  begin
+    Exit;
+  end;
+
+  RelayoutForDensity;
+end;
+
 procedure TDialogFooter.RelayoutForDensity;
+begin
+  // 배치가 단추 자리를 옮기면 ChildBoundsChanged 로 다시 온다 — 그 되돌이는 건너뛴다.
+  if FLayingOut then
+  begin
+    Exit;
+  end;
+
+  FLayingOut := True;
+  try
+    DoRelayoutForDensity;
+  finally
+    FLayingOut := False;
+  end;
+end;
+
+procedure TDialogFooter.DoRelayoutForDensity;
 begin
   { 주의: 밀도 <b>전 단계</b>를 여기서 처리한다 — compact 가 아닐 때 그냥 빠져나가면
     밀도를 올려도 푸터만 그대로라 본문과 리듬이 어긋난다. 버튼 높이는 밀도→크기 단계에서 오고, 나머지 치수는

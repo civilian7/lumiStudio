@@ -14,6 +14,8 @@ requires
   dbrtl;
 
 contains
+  Data.Sql.Numbers,
+  Data.Sql.NumberParams,
   Data.Sql.Provider,
   Data.Sql.QueryResult,
   Data.Sql.DialectVersion,

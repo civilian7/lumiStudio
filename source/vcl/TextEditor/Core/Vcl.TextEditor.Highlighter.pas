@@ -807,7 +807,12 @@ procedure TTextEditorHighlighter.UpdateAttributes(const ARange: TTextEditorRange
   var
     LElement: TTextEditorHighlighterElement;
   begin
-    FColors.Elements.TryGetValue(AAttribute.Element, LElement);
+    { 주의: 색표에 없는 요소(강조 정의를 싣지 않은 편집기의 기본 규칙은 요소 이름이 비어 있다)는 건드리지 않는다 —
+      못 찾은 채 대입하면 빈 레코드의 바탕 0(검정)이 들어가 첫 줄 글자 뒤에 검은 상자가 그려진다. }
+    if not FColors.Elements.TryGetValue(AAttribute.Element, LElement) then
+    begin
+      Exit;
+    end;
 
     // 주의: IfThen 으로 줄이지 않는다 — Assigned 검사가 AParentRange 역참조의 가드다.
     if AAttribute.ParentBackground and Assigned(AParentRange) then

@@ -1867,7 +1867,7 @@ function TShellForm.FocusPart(APart: TShellPart): Boolean;
   function FocusInside(AHost: TWinControl): Boolean;
   begin
     Result := False;
-    // 주의: 판의 CanFocus 를 묻지 않는다 — 우리 CanFocus 는 TabStop 까지 봐서, 입력을 받지 않는 판에서는 늘 False 다.
+    // 주의: 판의 CanFocus 를 묻지 않는다 — 판이 아니라 안의 컨트롤이 받는다.
     if not Assigned(AHost) or not AHost.Showing or not AHost.Enabled then
     begin
       Exit;
@@ -1943,7 +1943,7 @@ begin
           for var I := 0 to FToolBarsLink.Bands.Count - 1 do
           begin
             var LBar := FToolBarsLink.Bands[I].Bar;
-            if FToolBarsLink.Bands[I].Visible and Assigned(LBar) and LBar.CanFocus then
+            if FToolBarsLink.Bands[I].Visible and Assigned(LBar) and LBar.TabStop and LBar.CanFocus then
             begin
               LBar.SetFocus;
               Exit(True);
@@ -1969,7 +1969,7 @@ begin
       end;
     sptStatusBar:
       begin
-        if Assigned(StatusBar) and StatusBar.CanFocus then
+        if Assigned(StatusBar) and StatusBar.TabStop and StatusBar.CanFocus then
         begin
           StatusBar.SetFocus;
           Result := True;

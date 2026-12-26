@@ -39,6 +39,8 @@ const
 
   /// <summary>UDP 로 보낼 때 묶음 하나의 최대 글자 수 — 데이터그램 하나(64KB)에 들어가야 한다(UTF-8 은 글자당 최대 3바이트).</summary>
   LOG_RELAY_UDP_CHARS = 16 * 1024;
+  /// <summary>UDP 데이터그램 하나에 싣는 최대 바이트. IPv4 UDP 데이터 상한(65507)보다 조금 작게 둔다.</summary>
+  LOG_RELAY_UDP_MAX_BYTES = 65000;
   /// <summary>UDP 기본 포트.</summary>
   LOG_RELAY_UDP_PORT = 51515;
 
@@ -180,7 +182,14 @@ begin
     var LColon := LHostPort.LastIndexOf(':');
     if LColon >= 0 then
     begin
-      AOptions.UdpPort := StrToIntDef(LHostPort.Substring(LColon + 1), LOG_RELAY_UDP_PORT);
+      { 주의: Word 로 바로 넣으면 범위 밖 값(70000)이 잘려 엉뚱한 포트(4464)로 간다 — 범위 밖이면 기본 포트. }
+      var LPort := StrToIntDef(LHostPort.Substring(LColon + 1), LOG_RELAY_UDP_PORT);
+      if (LPort <= 0) or (LPort > High(Word)) then
+      begin
+        LPort := LOG_RELAY_UDP_PORT;
+      end;
+
+      AOptions.UdpPort := LPort;
       LHostPort := LHostPort.Substring(0, LColon);
     end;
 
@@ -1204,7 +1213,12 @@ type
     FHello: string;
     FOptions: TLogRelayOptions;
     FAppName: string;
+    { 받는 쪽을 찾아 보았고 없었는가 — Stop 이 줄지 않을 큐를 기다리지 않게 한다. 아직 찾아 보기 전에는 False 라
+      켜자마자 끝나는 프로그램의 로그도 보낼 틈이 있다. }
+    FNoReceiver: Boolean;
     procedure Run;
+    { 큐를 비워 묶음으로 보낸다. 보내지 못한 것은 큐 앞에 되돌린다. }
+    procedure SendPending(const ATransport: IRelayTransport);
     function  TakeAll: TArray<TLogEntry>;
     function  TakeAllLocked: TArray<TLogEntry>;
     procedure PutBackLocked(const AEntries: TArray<TLogEntry>; AFrom: Integer);
@@ -1264,7 +1278,7 @@ begin
   begin
     FLock.Enter;
     try
-      if FCount = 0 then
+      if (FCount = 0) or FNoReceiver then
       begin
         Break;
       end;
@@ -1383,6 +1397,145 @@ begin
   end;
 end;
 
+{ 글과 글자로 된 상세를 가린다. 바이트(base64)는 그대로 둔다. }
+procedure MaskEntry(var AEntry: TLogEntry);
+begin
+  AEntry.Text := TLogRelay.MaskText(AEntry.Text);
+  if (AEntry.Detail <> '') and (AEntry.DetailType <> 'binary') then
+  begin
+    AEntry.Detail := TLogRelay.MaskText(AEntry.Detail);
+  end;
+end;
+
+{ AMaxLength 글자를 넘는 글만 자르고 자른 표시를 단다. }
+function ShortText(const AText: string; AMaxLength: Integer): string;
+begin
+  Result := AText;
+  if Length(AText) > AMaxLength then
+  begin
+    Result := Copy(AText, 1, AMaxLength) + '…';
+  end;
+end;
+
+procedure TLogRelayHandler.SendPending(const ATransport: IRelayTransport);
+begin
+  var LBatch := TakeAll;
+  var LFrom := 0;
+  var LMaxChars := ATransport.MaxChars;
+  var LLimit := LOG_RELAY_BATCH;
+  var LShrunk := False;
+  while LFrom <= High(LBatch) do
+  begin
+    var LMsg := TJsonObject.Create;
+    try
+      LMsg.S['type'] := 'batch';
+      // 묶음마다 보낸 앱을 싣는다 — UDP 는 연결로 앱을 알 수 없다.
+      LMsg.S['app'] := FAppName;
+      LMsg.I['pid'] := Integer(GetCurrentProcessId);
+      FLock.Enter;
+      try
+        LMsg.L['dropped'] := FDropped;
+        FDropped := 0;
+      finally
+        FLock.Leave;
+      end;
+
+      var LItems := LMsg.A['items'];
+      var LChars := 0;
+      var LTo := LFrom;
+      while (LTo <= High(LBatch)) and (LTo - LFrom < LLimit) and
+        ((LTo = LFrom) or (LChars < LMaxChars)) do
+      begin
+        var LEntry := LBatch[LTo];
+        // 가리기는 자르기보다 먼저다 — 잘린 토큰·번호는 규칙에 맞지 않아 앞부분이 그대로 나간다.
+        if FOptions.Mask then
+        begin
+          MaskEntry(LEntry);
+        end;
+
+        // 한 건이 한도보다 크면 상세를 잘라 보낸다 — UDP 데이터그램에 들어가야 한다.
+        if Length(LEntry.Detail) > LMaxChars then
+        begin
+          LEntry.Detail := Copy(LEntry.Detail, 1, LMaxChars) + '…';
+        end;
+
+        AddJson(LItems, LEntry);
+        Inc(LChars, Length(LEntry.Text) + Length(LEntry.Detail) + Length(LEntry.Tag) + 64);
+        Inc(LTo);
+      end;
+
+      var LText := LMsg.ToJSON(True);
+
+      { 주의: 글자 수 한도는 넣기 전에만 보고 본문(Text)은 자르지 않는다 — 한글은 UTF-8 로 글자당 3바이트라 묶음이
+        데이터그램 상한을 넘을 수 있다. 그대로 보내면 sendto 가 늘 실패하고, 실패한 묶음을 큐 앞에 되돌리므로
+        그 뒤 로그가 영영 나가지 않는다. 넘치면 묶음을 반으로 줄이고, 한 건뿐이면 본문을 잘라 한 번 더 본다. }
+      if (FOptions.Transport = lrtUdp) and (TEncoding.UTF8.GetByteCount(LText) > LOG_RELAY_UDP_MAX_BYTES) then
+      begin
+        FLock.Enter;
+        try
+          Inc(FDropped, LMsg.L['dropped']);
+        finally
+          FLock.Leave;
+        end;
+
+        if LTo - LFrom > 1 then
+        begin
+          LLimit := (LTo - LFrom) div 2;
+        end
+        else
+        if not LShrunk then
+        begin
+          // 여기서도 먼저 가린다 — 자른 뒤에는 규칙이 알아보지 못한다.
+          if FOptions.Mask then
+          begin
+            MaskEntry(LBatch[LFrom]);
+          end;
+
+          LBatch[LFrom].Text := ShortText(LBatch[LFrom].Text, LMaxChars div 4);
+          LBatch[LFrom].Detail := ShortText(LBatch[LFrom].Detail, LMaxChars div 4);
+          LShrunk := True;
+        end
+        else
+        begin
+          // 잘라도 안 들어가면(태그 등) 버리고 센다 — 막힌 한 건이 뒤의 모든 로그를 붙잡지 않게.
+          FLock.Enter;
+          try
+            Inc(FDropped);
+          finally
+            FLock.Leave;
+          end;
+
+          LFrom := LTo;
+          LLimit := LOG_RELAY_BATCH;
+          LShrunk := False;
+        end;
+
+        Continue;
+      end;
+
+      if not ATransport.Send(LText) then
+      begin
+        ATransport.Disconnect;
+        FLock.Enter;
+        try
+          Inc(FDropped, LMsg.L['dropped']);
+          PutBackLocked(LBatch, LFrom);
+        finally
+          FLock.Leave;
+        end;
+
+        Break;
+      end;
+
+      LFrom := LTo;
+      LLimit := LOG_RELAY_BATCH;
+      LShrunk := False;
+    finally
+      LMsg.Free;
+    end;
+  end;
+end;
+
 procedure TLogRelayHandler.Run;
 begin
   var LTransport: IRelayTransport;
@@ -1415,10 +1568,13 @@ begin
 
       if not LTransport.Connected then
       begin
+        FNoReceiver := True;
         FWake.WaitFor(LOG_RELAY_RETRY_MS);
         Continue;
       end;
     end;
+
+    FNoReceiver := False;
 
     // UDP 는 연결이 없다 — 뒤늦게 켠 뷰어도 앱 정보를 알게 hello 를 5초마다 다시 보낸다.
     if (FOptions.Transport = lrtUdp) and (GetTickCount64 >= LNextHello) then
@@ -1429,70 +1585,13 @@ begin
 
     // 한꺼번에 가져와 묶음(최대 LOG_RELAY_BATCH 건·전송 방식의 최대 글자 수)으로 보낸다.
     // 보내다 끊기면 그 묶음부터 큐 앞에 되돌려 다음 연결에 보낸다.
-    var LBatch := TakeAll;
-    var LFrom := 0;
-    var LMaxChars := LTransport.MaxChars;
-    while LFrom <= High(LBatch) do
-    begin
-      var LMsg := TJsonObject.Create;
-      try
-        LMsg.S['type'] := 'batch';
-        // 묶음마다 보낸 앱을 싣는다 — UDP 는 연결로 앱을 알 수 없다.
-        LMsg.S['app'] := FAppName;
-        LMsg.I['pid'] := Integer(GetCurrentProcessId);
-        FLock.Enter;
-        try
-          LMsg.L['dropped'] := FDropped;
-          FDropped := 0;
-        finally
-          FLock.Leave;
-        end;
-
-        var LItems := LMsg.A['items'];
-        var LChars := 0;
-        var LTo := LFrom;
-        while (LTo <= High(LBatch)) and (LTo - LFrom < LOG_RELAY_BATCH) and
-          ((LTo = LFrom) or (LChars < LMaxChars)) do
-        begin
-          var LEntry := LBatch[LTo];
-          // 가리기는 자르기보다 먼저다 — 잘린 토큰·번호는 규칙에 맞지 않아 앞부분이 그대로 나간다.
-          if FOptions.Mask then
-          begin
-            LEntry.Text := TLogRelay.MaskText(LEntry.Text);
-            if (LEntry.Detail <> '') and (LEntry.DetailType <> 'binary') then
-            begin
-              LEntry.Detail := TLogRelay.MaskText(LEntry.Detail);
-            end;
-          end;
-
-          // 한 건이 한도보다 크면 상세를 잘라 보낸다 — UDP 데이터그램에 들어가야 한다.
-          if Length(LEntry.Detail) > LMaxChars then
-          begin
-            LEntry.Detail := Copy(LEntry.Detail, 1, LMaxChars) + '…';
-          end;
-
-          AddJson(LItems, LEntry);
-          Inc(LChars, Length(LEntry.Text) + Length(LEntry.Detail) + Length(LEntry.Tag) + 64);
-          Inc(LTo);
-        end;
-
-        if not LTransport.Send(LMsg.ToJSON(True)) then
-        begin
-          LTransport.Disconnect;
-          FLock.Enter;
-          try
-            Inc(FDropped, LMsg.L['dropped']);
-            PutBackLocked(LBatch, LFrom);
-          finally
-            FLock.Leave;
-          end;
-
-          Break;
-        end;
-
-        LFrom := LTo;
-      finally
-        LMsg.Free;
+    // 주의: 뒤 스레드는 예외로 죽으면 아무도 모른 채 큐만 넘친다 — 한 바퀴씩 감싸 다음 바퀴로 넘어간다.
+    try
+      SendPending(LTransport);
+    except
+      on E: Exception do
+      begin
+        OutputDebugString(PChar('[System.Log.Relay] ' + E.ClassName + ': ' + E.Message));
       end;
     end;
 

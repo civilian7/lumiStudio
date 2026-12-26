@@ -251,6 +251,17 @@ run = subprocess.run([str(TEST_OUT / 'dbtls' / 'DbTlsTest.exe')], capture_output
 db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
 check(run.returncode == 0 and len(db_lines) >= 96 and all(line.startswith('ok ') for line in db_lines),
       'dbtls: TLS required and a server without it: no login is sent', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
+# 2e'''-a4. number parameters: the type and the digits each driver sends (MySQL, PostgreSQL, and SQL Server where
+#       Microsoft's ODBC driver is installed), against stand-in servers; a result whose type the server changes at
+#       its execution; Oracle's NUMBER bytes; a fraction that comes to an integer field
+code, result = lumi('build', ROOT / 'tests' / 'dbnumbers')
+check(code == 0 and result.get('ok'), 'dbnumbers: the number parameter test builds',
+      str([d['message'] for d in result.get('diagnostics', [])]))
+run = subprocess.run([str(TEST_OUT / 'dbnumbers' / 'DbNumbersTest.exe')], capture_output=True, timeout=300,
+                     creationflags=FLAGS, env=db_env)
+db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
+check(run.returncode == 0 and len(db_lines) >= 130 and all(line.startswith('ok ') for line in db_lines),
+      'dbnumbers: numbers reach the server as numbers', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
 # 2e'''-b. lumi sqlmapper: the 2-way .sql files of a folder as the mapper XML (namespace = folder, id = file)
 sql_xml = TEST_OUT / 'shop.mapper.xml'
 run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'sqlmapper', str(ROOT / 'tests' / 'dbsql' / 'sql' / 'shop'), str(sql_xml)],

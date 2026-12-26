@@ -7,7 +7,7 @@
 ///   <list type="bullet">
 ///     <item>디자인할 때는 패널이다. 실행하면 숨은 채로 시작한다.</item>
 ///     <item>띄우면 <b>부모</b>(놓인 자리)를 어둡게 덮고 가운데에 뜬다. 부모의 다른 컨트롤은 입력을 받지 않는다 — 폼에 놓으면
-///       폼 전체, 워크스페이스의 화면 하나에 놓으면 그 화면만 막고 다른 탭은 그대로 쓴다.</item>
+///       폼 전체(테두리 없는 폼의 캡션바는 빼고 — 창은 옮기고 줄일 수 있다), 워크스페이스의 화면 하나에 놓으면 그 화면만 막고 다른 탭은 그대로 쓴다.</item>
 ///     <item>Esc 는 취소(안에 Cancel 단추가 있으면 그것이 먼저). Enter 는 안의 Default 단추.</item>
 ///     <item>안의 <c>TButton</c>·<c>TDialogFooter</c> 단추의 <c>ModalResult</c> 는 폼이 아니라 이 대화상자가 받는다
 ///       (<see cref="IModalScope"/>).</item>
@@ -95,6 +95,11 @@ type
 
 implementation
 
+{$REGION 'uses'}
+uses
+  Vcl.Forms;
+{$ENDREGION}
+
 const
   WM_SC_CLOSE_CHECK = WM_USER + 101;
   PW_CLIENTONLY = 1;
@@ -113,11 +118,13 @@ type
     procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
   protected
     procedure Paint; override;
+    { Paint 는 GDI(Canvas)로 그린다 — 알리지 않으면 창 없는 컨트롤이라 화면에 아무것도 나오지 않는다. }
+    function PaintsWithGdi: Boolean; override;
     procedure Resize; override;
   public
     OnResized: TNotifyEvent;
     destructor Destroy; override;
-    procedure Capture(AHost: TWinControl; AOpacity: Byte);
+    procedure Capture(AHost: TWinControl; const AArea: TRect; AOpacity: Byte);
 
   public
     function AutomationKind: TAutomationKind; override;
@@ -130,11 +137,36 @@ begin
   inherited;
 end;
 
-procedure TInlineBackdrop.Capture(AHost: TWinControl; AOpacity: Byte);
+{ AHost 의 AArea 자리에 지금 보이는 그림을 ATarget 에 담는다. }
+procedure TakePicture(AHost: TWinControl; const AArea: TRect; ATarget: TBitmap);
+begin
+  { 주의: 화면 DC 에서 베끼지 않는다 — 위에 겹친 다른 창까지 찍힌다. 최상위 창이 스스로 그린 것을 받아 이 자리만 잘라 낸다.
+    주의: 판(AHost)의 Handle 로 찍지 않는다 — 창 없는 컨트롤의 Handle 은 메시지 전용 창이라 빈 그림이 나온다. }
+  var LForm := GetParentForm(AHost);
+  if not Assigned(LForm) or not LForm.HandleAllocated then
+  begin
+    Exit;
+  end;
+
+  var LFull := TBitmap.Create;
+  try
+    LFull.PixelFormat := pf32bit;
+    LFull.SetSize(LForm.ClientWidth, LForm.ClientHeight);
+    if PrintWindow(LForm.Handle, LFull.Canvas.Handle, PW_CLIENTONLY or PW_RENDERFULLCONTENT) then
+    begin
+      var LCorner := LForm.ScreenToClient(AHost.ClientToScreen(AArea.TopLeft));
+      BitBlt(ATarget.Canvas.Handle, 0, 0, AArea.Width, AArea.Height, LFull.Canvas.Handle, LCorner.X, LCorner.Y, SRCCOPY);
+    end;
+  finally
+    LFull.Free;
+  end;
+end;
+
+procedure TInlineBackdrop.Capture(AHost: TWinControl; const AArea: TRect; AOpacity: Byte);
 begin
   FreeAndNil(FShot);
-  var LW := AHost.ClientWidth;
-  var LH := AHost.ClientHeight;
+  var LW := AArea.Width;
+  var LH := AArea.Height;
   var LRgb := ColorToRGB(AHost.Brush.Color);
   FDim := RGB(GetRValue(LRgb) * (255 - AOpacity) div 255, GetGValue(LRgb) * (255 - AOpacity) div 255,
     GetBValue(LRgb) * (255 - AOpacity) div 255);
@@ -146,8 +178,7 @@ begin
   FShot := TBitmap.Create;
   FShot.PixelFormat := pf32bit;
   FShot.SetSize(LW, LH);
-  { 주의: 화면에서 베끼지 않는다 — 다른 창에 가려진 부분까지 베낀다. 창이 스스로 그리게 한다. }
-  PrintWindow(AHost.Handle, FShot.Canvas.Handle, PW_CLIENTONLY or PW_RENDERFULLCONTENT);
+  TakePicture(AHost, AArea, FShot);
 
   var LBlack := TBitmap.Create;
   try
@@ -186,6 +217,11 @@ begin
   end;
 end;
 
+function TInlineBackdrop.PaintsWithGdi: Boolean;
+begin
+  Result := True;
+end;
+
 procedure TInlineBackdrop.Resize;
 begin
   inherited;
@@ -197,11 +233,31 @@ end;
 {$ENDREGION}
 
 {$REGION 'TInlineDialog'}
+{ 덮지도 막지도 않을 창 크롬 — 테두리 없는 폼의 캡션바. 덮으면 띄운 동안 창을 옮기거나 최소화할 수 없다. }
+function WindowChrome(AHost: TWinControl): TControl;
+begin
+  Result := nil;
+  if AHost is TFramelessForm then
+  begin
+    Result := TFramelessForm(AHost).CaptionBar;
+  end;
+
+  if Assigned(Result) and not (Result.Visible and (Result.Parent = AHost) and (Result.Align = alTop)) then
+  begin
+    Result := nil;
+  end;
+end;
+
 constructor TInlineDialog.Create(AOwner: TComponent);
 begin
   inherited;
   FBackdropOpacity := 96;
   FDisabled := TList<TControl>.Create;
+  { 코드로 만들면 Loaded 가 불리지 않는다 — 실행 중에는 처음부터 숨겨 두어야 띄우기 전에 패널로 드러나지 않는다. }
+  if not (csDesigning in ComponentState) then
+  begin
+    Visible := False;
+  end;
 end;
 
 destructor TInlineDialog.Destroy;
@@ -267,7 +323,14 @@ begin
     Exit;
   end;
 
-  SetBounds((Parent.ClientWidth - Width) div 2, (Parent.ClientHeight - Height) div 2, Width, Height);
+  { 덮개가 있으면 덮개(크롬을 뺀 자리)의 가운데. }
+  var LArea := Parent.ClientRect;
+  if Assigned(FBackdrop) then
+  begin
+    LArea := FBackdrop.BoundsRect;
+  end;
+
+  SetBounds(LArea.Left + (LArea.Width - Width) div 2, LArea.Top + (LArea.Height - Height) div 2, Width, Height);
 end;
 
 procedure TInlineDialog.BackdropResized(Sender: TObject);
@@ -293,11 +356,25 @@ begin
 
   { 덮개 — 부모를 찍어 두고 덮는다. 찍는 동안 이 대화상자는 숨어 있다. }
   Visible := False;
+  { 밀린 그리기를 먼저 끝낸다 — 아직 안 그려진 자리는 옛 그림으로 찍힌다. }
+  if Assigned(LForm) and LForm.HandleAllocated then
+  begin
+    LForm.Update;
+  end;
+
+  var LChrome := WindowChrome(LHost);
+  var LArea := LHost.ClientRect;
+  if Assigned(LChrome) then
+  begin
+    LArea.Top := LChrome.BoundsRect.Bottom;
+  end;
+
+  { 덮개를 부모에 붙이기 전에 찍는다. }
   var LBackdrop := TInlineBackdrop.Create(Self);
+  LBackdrop.Capture(LHost, LArea, FBackdropOpacity);
   LBackdrop.Parent := LHost;
-  LBackdrop.SetBounds(0, 0, LHost.ClientWidth, LHost.ClientHeight);
+  LBackdrop.SetBounds(LArea.Left, LArea.Top, LArea.Width, LArea.Height);
   LBackdrop.Anchors := [akLeft, akTop, akRight, akBottom];
-  LBackdrop.Capture(LHost, FBackdropOpacity);
   LBackdrop.OnResized := BackdropResized;
   FBackdrop := LBackdrop;
   FBackdrop.FreeNotification(Self);
@@ -307,7 +384,7 @@ begin
   for var I := 0 to LHost.ControlCount - 1 do
   begin
     var C := LHost.Controls[I];
-    if (C <> Self) and (C <> FBackdrop) and C.Enabled then
+    if (C <> Self) and (C <> FBackdrop) and (C <> LChrome) and C.Enabled then
     begin
       C.Enabled := False;
       C.FreeNotification(Self);

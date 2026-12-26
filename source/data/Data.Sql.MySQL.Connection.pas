@@ -135,6 +135,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math,
+  Data.Sql.Numbers,
+  Data.Sql.NumberParams,
   Data.Sql.BlobLazy,
   Data.Sql.Connection.Common,
   System.Log,
@@ -665,6 +667,29 @@ begin
     end;
 
     try
+      { limit·offset 은 DECIMAL·DOUBLE 을 받지 않고(Incorrect arguments), 글자로 보내면 1.5 를 말없이 1 로 읽는다 —
+        그 자리의 숫자만 정수로 보내고 소수는 거절한다 }
+      for var I := 0 to High(LOrdered) do
+        if LOrdered[I].Kind = pkFloat then
+        begin
+          var LScan := ScanNumberUses(LSQL, ndMySql, Length(LOrdered));
+          for var K := I to High(LOrdered) do
+          begin
+            var LNumber: TDecimalNumber;
+            if not LScan.Places[K].WholeOnly or not TryNumberOf(LOrdered[K], LNumber) then
+              Continue;
+            if HasFraction(LNumber) then
+            begin
+              Result.ErrorMessage := FractionRefusal(LOrdered[K].Name, LNumber, 'a number of rows');
+              Exit;
+            end;
+            var LWhole: Int64;
+            if TryStrToInt64(WholeText(LNumber), LWhole) then
+              LOrdered[K] := TParamValue.FromInt(LOrdered[K].Name, LWhole);
+          end;
+          Break;
+        end;
+
       { 파라미터 바인딩 — Kind 별 디스패치 (공통 헬퍼). LOrdered = SQL `?` 출현 순서. }
       TConnectionCommon.BindParams(LOrdered,
         procedure(AIdx: Integer)
@@ -679,6 +704,15 @@ begin
         begin
           LumiMysql_BindDouble(LStmt, AIdx, AValue);
         end,
+        procedure(AIdx: Integer; AValue: string)
+        begin
+          // DECIMAL 의 한도(65 자리, 소수 30 자리)를 넘으면 서버가 자른다 — 그때는 글자로
+          var LNumber: TDecimalNumber;
+          if TryParseDecimal(AValue, LNumber) and (LNumber.Precision <= 65) and (LNumber.Scale <= 30) then
+            LumiMysql_BindDecimal(LStmt, AIdx, PWideChar(LNumber.Text))
+          else
+            LumiMysql_BindText(LStmt, AIdx, PWideChar(AValue));
+        end,
         procedure(AIdx: Integer; AData: TBytes)
         begin
           LumiMysql_BindBlob(LStmt, AIdx, @AData[0], Length(AData));
@@ -687,6 +721,11 @@ begin
         begin
           LumiMysql_BindText(LStmt, AIdx, PWideChar(AValue));
         end);
+
+      // 주의: 첫 Step 이 컬럼을 읽기보다 먼저다. 서버는 파라미터의 타입을 실행할 때 알고 열의 타입을 그때 다시
+      //   알린다(select :a + 1 은 준비한 문에서는 정수, 금액을 넣으면 소수). 먼저 읽으면 소수가 정수 필드로 가서
+      //   오류 없이 Null 이 됐다. 0행이어도 첫 Step 이 실행을 마친 뒤 DONE 을 돌려준다.
+      LRC := LumiMysql_Step(LStmt);
 
       LColCount := LumiMysql_ColumnCount(LStmt);
 
@@ -710,12 +749,8 @@ begin
       Result.Columns := LCols;
       Result.IsSelect := LColCount > 0;
 
-      while True do
+      while LRC <> LumiMysql_DONE do
       begin
-        LRC := LumiMysql_Step(LStmt);
-        if LRC = LumiMysql_DONE then
-          Break;
-
         if LRC <> LumiMysql_ROW then
         begin
           Result.ErrorMessage := LumiMysql_GetErrorMessage(FDatabase.Handle);
@@ -760,6 +795,7 @@ begin
         end;
 
         Result.Rows.Add(LRow);
+        LRC := LumiMysql_Step(LStmt);
       end;
 
       if Result.ErrorMessage = '' then

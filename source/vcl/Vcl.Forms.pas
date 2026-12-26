@@ -315,6 +315,7 @@ type
     ///    폼만 이 이름으로 바꾸면 됩니다.
     /// </remarks>
     procedure CreateControls; virtual;
+    procedure FormBuilt; override;
   public
     /// <summary>델파이의 <c>TCustomForm.Designer</c> — 이 폼을 디자인하는 디자이너. 디자인 중이 아니면 <c>nil</c>.</summary>
     /// <remarks>
@@ -1819,6 +1820,15 @@ begin
   begin
     Show;
   end;
+
+  FormBuilt;
+end;
+
+procedure TCustomForm.FormBuilt;
+begin
+  { 바탕 클래스의 AfterConstruction 도 부른다 — 그때는 CreateControls 가 아직이라, 위에서 다 지은 뒤에만 띄운다 }
+  if FControlsCreated then
+    inherited FormBuilt;
 end;
 
 constructor TCustomForm.Create(AOwner: TComponent);

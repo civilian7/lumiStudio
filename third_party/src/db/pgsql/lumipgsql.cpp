@@ -543,6 +543,7 @@ int __stdcall LumiPgsql_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStm
         LDeferred->paramVals.resize(LNParams);
         LDeferred->paramLens.assign(LNParams, 0);
         LDeferred->paramFmts.assign(LNParams, 0);
+        LDeferred->paramTypes.assign(LNParams, 0);
         LDeferred->paramNull.assign(LNParams, 1);  /* 미바인딩 파라미터는 NULL 로 처리 */
         *AOutStmt = static_cast<HPgStmt>(LDeferred);
         return LumiPgsql_OK;
@@ -686,7 +687,7 @@ int __stdcall LumiPgsql_Step(HPgStmt AStmt)
         }
 
         if (!PgSendQueryParams(LSt->db, LSt->db->worker, LSt->sqlUtf8.c_str(), LSt->paramCount,
-                LVals.data(), LLens.data(), LFmts.data()))
+                LSt->paramTypes.data(), LVals.data(), LLens.data(), LFmts.data()))
         {
             SetErrorFromConn(LSt->db, LSt->db->worker);
             LSt->done = true;
@@ -962,6 +963,7 @@ static int BindPgText(PgStmt* ASt, int AIdx, const std::string& AVal)
     ASt->paramVals[LK] = AVal;
     ASt->paramLens[LK] = 0;
     ASt->paramFmts[LK] = 0;   /* text */
+    ASt->paramTypes[LK] = 0;
     ASt->paramNull[LK] = 0;
     return LumiPgsql_OK;
 }
@@ -982,6 +984,76 @@ int __stdcall LumiPgsql_BindDouble(HPgStmt AStmt, int AIdx, double AValue)
     return BindPgText(static_cast<PgStmt*>(AStmt), AIdx, LBuf);
 }
 
+/* AText: 십진수('.' 구분자). 타입을 numeric 으로 알린다 — 알리지 않으면 $1 + 1 의 $1 을 integer 로 정하고
+   1234.5678 을 거절하며, $1 / 2 는 값이 5 일 때 정수 나눗셈이 된다. */
+int __stdcall LumiPgsql_BindNumeric(HPgStmt AStmt, int AIdx, const wchar_t* AText)
+{
+    constexpr unsigned int NUMERIC_OID = 1700;
+    if (!AStmt || !AText) return LumiPgsql_MISUSE;
+    auto* LSt = static_cast<PgStmt*>(AStmt);
+    int LRC = BindPgText(LSt, AIdx, WideToUtf8(AText));
+    if (LSt->deferred && AIdx >= 1 && AIdx <= LSt->paramCount)
+        LSt->paramTypes[AIdx - 1] = NUMERIC_OID;
+    return LRC;
+}
+
+/* 서버가 문장의 파라미터를 어떤 타입으로 보는지 묻는다 — 준비만 하고 실행하지 않는다.
+   ATypes: 우리가 정해 알리는 타입(0 = 서버가 추론), AOutTypes: 답. 둘 다 ACount 칸.
+   OK = 답을 받음, ERROR = 서버가 문장을 거절(오류 글과 SQLSTATE), MISUSE = 물을 수 없는 상태(실패한 트랜잭션, 끊긴 연결).
+   트랜잭션 안에서는 거절이 트랜잭션을 깨므로 SAVEPOINT 로 감싼다. */
+int __stdcall LumiPgsql_DescribeParams(HPgDB ADB, const wchar_t* ASQL, const int* ATypes, int ACount, int* AOutTypes)
+{
+    if (!ADB || !ASQL || !ATypes || !AOutTypes || ACount < 1) return LumiPgsql_MISUSE;
+    auto* LDB = static_cast<PgDB*>(ADB);
+    PGconn* LConn = LDB->worker;
+    if (LDB->broken) return LumiPgsql_MISUSE;
+
+    PGTransactionStatusType LTransaction = PQtransactionStatus(LConn);
+    if (LTransaction != PQTRANS_IDLE && LTransaction != PQTRANS_INTRANS) return LumiPgsql_MISUSE;
+
+    try
+    {
+        std::string LSQL = WideToUtf8(ASQL);
+        int LCount = CountPgParams(LSQL);
+        if (LCount > ACount) return LumiPgsql_MISUSE;
+        std::vector<unsigned int> LTypes(ATypes, ATypes + LCount);
+        for (int I = 0; I < ACount; ++I) AOutTypes[I] = 0;
+
+        if (LTransaction == PQTRANS_INTRANS)
+        {
+            PGresult* LSp = PgExec(LDB, LConn, "SAVEPOINT _lumi_params");
+            bool LSaved = LSp && PQresultStatus(LSp) == PGRES_COMMAND_OK;
+            PQclear(LSp);
+            if (!LSaved) return LumiPgsql_MISUSE;
+        }
+
+        bool LOk = false;
+        PGresult* LRes = PgPrepareUnnamed(LDB, LConn, LSQL.c_str(), LCount, LTypes.data());
+        if (LRes && PQresultStatus(LRes) == PGRES_COMMAND_OK)
+        {
+            PQclear(LRes);
+            LRes = PgDescribeUnnamed(LDB, LConn);
+            if (LRes && PQresultStatus(LRes) == PGRES_COMMAND_OK)
+            {
+                LOk = true;
+                for (int I = 0; I < LCount && I < PQnparams(LRes); ++I)
+                    AOutTypes[I] = (int)PQparamtype(LRes, I);
+            }
+        }
+        if (!LOk && LRes) SetErrorFromResult(LDB, LRes);
+        bool LAnswered = LRes != nullptr;
+        PQclear(LRes);
+
+        if (LTransaction == PQTRANS_INTRANS && !LDB->broken)
+        {
+            if (!LOk) PQclear(PgExec(LDB, LConn, "ROLLBACK TO SAVEPOINT _lumi_params"));
+            PQclear(PgExec(LDB, LConn, "RELEASE SAVEPOINT _lumi_params"));
+        }
+        return LOk ? LumiPgsql_OK : (LAnswered ? LumiPgsql_ERROR : LumiPgsql_MISUSE);
+    }
+    catch (...) { return LumiPgsql_MISUSE; }
+}
+
 int __stdcall LumiPgsql_BindText(HPgStmt AStmt, int AIdx, const wchar_t* AValue)
 {
     if (!AStmt) return LumiPgsql_MISUSE;
@@ -1000,6 +1072,7 @@ int __stdcall LumiPgsql_BindBlob(HPgStmt AStmt, int AIdx, const void* AData, int
         LSt->paramVals[LK].clear();
     LSt->paramLens[LK] = ASize;
     LSt->paramFmts[LK] = 1;   /* binary */
+    LSt->paramTypes[LK] = 0;
     LSt->paramNull[LK] = 0;
     return LumiPgsql_OK;
 }
@@ -1010,6 +1083,7 @@ int __stdcall LumiPgsql_BindNull(HPgStmt AStmt, int AIdx)
     auto* LSt = static_cast<PgStmt*>(AStmt);
     if (!LSt->deferred || AIdx < 1 || AIdx > LSt->paramCount) return LumiPgsql_OK;
     LSt->paramNull[AIdx - 1] = 1;
+    LSt->paramTypes[AIdx - 1] = 0;
     return LumiPgsql_OK;
 }
 

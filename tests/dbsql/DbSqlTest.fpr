@@ -1358,7 +1358,7 @@ begin
   Check(RawOf(MoneyOf(AText)) = RawOf(AAmount), 'money: ' + AWhere + ' ' + AText + ' = ' + CurrToStr(AAmount));
 end;
 
-{ What the drivers of the servers are given for an amount: its text, never a Double. }
+{ What the drivers of the servers are given for an amount: its digits as a decimal, never a Double or a plain text. }
 procedure CheckMoneyBinding;
 begin
   var Values: TArray<TParamValue> := nil;
@@ -1368,14 +1368,17 @@ begin
 
   var Texts := autofree TStringList.Create;
   var Floats := 0;
+  var Plain := 0;
   TConnectionCommon.BindParams(Values,
     procedure(AIndex: Integer) begin end,
     procedure(AIndex: Integer; AValue: Int64) begin end,
     procedure(AIndex: Integer; AValue: Double) begin Inc(Floats); end,
+    procedure(AIndex: Integer; AValue: string) begin Texts.Add(AValue); end,
     procedure(AIndex: Integer; AValue: TBytes) begin end,
-    procedure(AIndex: Integer; AValue: string) begin Texts.Add(AValue); end);
+    procedure(AIndex: Integer; AValue: string) begin Inc(Plain); end);
 
-  Check((Texts.Count = Length(MoneyTexts) + 1) and (Floats = 1), 'money: amounts are bound as text, a Double as a Double');
+  Check((Texts.Count = Length(MoneyTexts) + 1) and (Floats = 1) and (Plain = 0),
+    'money: amounts are bound as decimals, a Double as a Double');
   for var I := 0 to High(MoneyTexts) do
     Check(Texts[I] = MoneyTexts[I], 'money: bound as ' + MoneyTexts[I]);
   Check(Texts[Texts.Count - 1] = '12345678901234567890.123456', 'money: a long decimal as it is');

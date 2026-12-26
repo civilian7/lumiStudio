@@ -1545,6 +1545,8 @@ type
     procedure SetTransparent(const AValue: Boolean);
     procedure SetUseTheme(const AValue: Boolean);
   protected
+    { 그림뿐이라 포커스를 받지 않는다(VCL 과 같다). TabStop 을 켠 것만 받는다. }
+    function FocusWithoutTabStop: Boolean; override;
     /// <summary>우클릭·Shift+F10·앱 키 — <c>OnContextPopup</c> 이 처리하지 않았으면 <c>PopupMenu</c> 를 띄운다.</summary>
     procedure DoContextPopup(AMousePos: TPoint; var AHandled: Boolean); override;
     /// <summary>글꼴이 생성자가 세운 SC 화면 글꼴과 다를 때만 <c>.dfm</c> 에 쓴다.</summary>
@@ -3515,9 +3517,13 @@ begin
     자동화·시험에서는 멀쩡해 보이므로 <b>없다는 사실 자체가 안 드러난다</b>.
     주의: 여기 한 곳에 두어 파생 117종이 저절로 얻는다. 듣는 쪽이 없거나 프로바이더가 아직
     없으면 NotifyFocus 안에서 곧바로 빠진다(비용 없음). }
-  FUIAHost.EnsureProvider(Self);
-  LogUIANotify(nkFocus, UIA_AutomationFocusChangedEventId, Null, Null);
-  FUIAHost.NotifyFocus;
+  { 안의 컨트롤이 받았으면 알리는 것은 그 컨트롤이다. }
+  if Focused then
+  begin
+    FUIAHost.EnsureProvider(Self);
+    LogUIANotify(nkFocus, UIA_AutomationFocusChangedEventId, Null, Null);
+    FUIAHost.NotifyFocus;
+  end;
 
   Invalidate;
 end;
@@ -6002,6 +6008,11 @@ end;
 function TGraphicControl.StyleTextColor(const AStyle: TResolvedStyle; ADefColor: TColor; out ADraw: Boolean): TColor;
 begin
   ADraw := ResolveStyleColor(AStyle.Fg, ADefColor, Result);
+end;
+
+function TGraphicControl.FocusWithoutTabStop: Boolean;
+begin
+  Result := False;
 end;
 
 procedure TGraphicControl.SetStyleClass(const AValue: string);

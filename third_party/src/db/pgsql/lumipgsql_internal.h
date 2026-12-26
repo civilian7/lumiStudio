@@ -71,6 +71,7 @@ struct PgStmt {
     std::vector<int>           paramLens;  /* 바이너리 길이 (텍스트는 0) */
     std::vector<int>           paramFmts;  /* 0=텍스트, 1=바이너리 */
     std::vector<unsigned char> paramNull;  /* 1=NULL */
+    std::vector<unsigned int>  paramTypes; /* 타입 OID, 0=서버가 문맥에서 정한다 */
 };
 
 /* ---- Utility functions (lumipgsql_util.cpp) ---- */
@@ -93,7 +94,10 @@ PGresult* PgExec(PgDB* ADB, PGconn* AConn, const char* ASQL);
 PGresult* PgGetResult(PgDB* ADB, PGconn* AConn);
 int PgSendQuery(PgDB* ADB, PGconn* AConn, const char* ASQL);
 int PgSendQueryParams(PgDB* ADB, PGconn* AConn, const char* ASQL, int ANParams,
-    const char* const* AVals, const int* ALens, const int* AFmts);
+    const unsigned int* ATypes, const char* const* AVals, const int* ALens, const int* AFmts);
+/* 이름 없는 문을 준비만 하고 / 그 문의 파라미터를 묻는다(실행하지 않는다). PgExec 처럼 결과를 다 받고 돌려준다. */
+PGresult* PgPrepareUnnamed(PgDB* ADB, PGconn* AConn, const char* ASQL, int ANParams, const unsigned int* ATypes);
+PGresult* PgDescribeUnnamed(PgDB* ADB, PGconn* AConn);
 int PgPutCopyData(PgDB* ADB, PGconn* AConn, const char* AData, int ALen);
 int PgPutCopyEnd(PgDB* ADB, PGconn* AConn, const char* AErrorMsg);
 void SetBrokenError(PgDB* ADB);

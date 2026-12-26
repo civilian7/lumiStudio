@@ -181,6 +181,7 @@ type
     FSubMenuTimer: NativeUInt;
     FPendingSubmenuIndex: Integer;
     FClosing: Boolean;
+    FFocusBefore: HWND;   // 얹은 컨트롤이 키보드를 가져오기 전의 포커스 창 — 닫힐 때 돌려준다
     FScrollOffset: Integer;
     FScrollTimer: NativeUInt;
     { 고해상도 휠에서 아직 한 칸을 못 채운 델타. <c>WheelNotches</c> 가 쓴다. }
@@ -208,7 +209,11 @@ type
     procedure AdoptHostedControls;
     /// <summary>자식으로 잡아 둔 앱 컨트롤의 Parent 를 놓아 준다(팝업 파괴 전 필수).</summary>
     procedure ReleaseHostedControls;
+    /// <summary>창 없는 얹은 컨트롤이 키보드를 쥐고 있는가 — 창의 포커스(<c>AFocus</c>)와 그 안의 포커스를 함께 본다.</summary>
+    function  HostedInputHasFocus(AFocus: HWND): Boolean;
   protected
+    /// <summary>얹은 컨트롤이 포커스를 얻으면 키보드도 이 창으로 가져온다.</summary>
+    procedure FocusedInside(ATarget: Vcl.Base.Controls.TControl); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     procedure DoScroll(ADelta: Integer);
     procedure DrawToolbarStrip;
@@ -554,7 +559,10 @@ begin
   BorderStyle := bsNone;
   FormStyle := fsStayOnTop;
   DoubleBuffered := True;
-  KeyPreview := True;
+  { 주의: KeyPreview 를 켜지 않는다. 메뉴 키는 ShowAt 루프가 키 상태를 읽어 KeyDown 을 직접 부르므로 필요 없고,
+    켜면 메뉴에 얹은 입력 칸에 친 키가 칸보다 먼저 KeyDown 으로 가 니모닉·화살표로 처리된다(글자가 항목을 실행하고,
+    ← 가 메뉴를 옮긴다). Esc 는 칸에 포커스가 있어도 루프가 닫는다. }
+  KeyPreview := False;
   { 주의: 줌은 별도 창에 상속되지 않는다 — 여는 쪽이 넘겨 준 배율을 글꼴과 치수에 함께 먹인다. }
   FZoom := AZoom;
   if FZoom <= 0 then
@@ -1062,6 +1070,33 @@ begin
   end;
 end;
 
+function TPopupWindow.HostedInputHasFocus(AFocus: HWND): Boolean;
+begin
+  Result := False;
+  var LWindow := WindowControl;
+  if (AFocus = 0) or not Assigned(LWindow) or (LWindow.Handle <> AFocus) then
+    Exit;
+
+  { 폼 안 오버레이로 떴으면 포커스는 그 폼의 창이 적어 둔다 — GetActiveControl 이 이 팝업 안의 것만 돌려준다 }
+  var LFocused := GetActiveControl;
+  Result := Assigned(LFocused) and (LFocused <> Self);
+end;
+
+procedure TPopupWindow.FocusedInside(ATarget: Vcl.Base.Controls.TControl);
+begin
+  inherited;
+
+  { 팝업은 활성화하지 않고 뜨므로 키보드는 연 폼에 있다. 얹은 컨트롤은 창이 없어 포커스가 이 창의 기록으로만
+    남는다 — 창의 포커스도 가져와야 글자와 입력기(조합은 포커스 창에만 온다)가 그 컨트롤로 온다.
+    닫힐 때 돌려준다(ClosePopup). }
+  if (ATarget <> Self) and not FClosing and not ShownInside and HandleAllocated and IsWindowVisible(Handle) and
+    (Winapi.Windows.GetFocus <> Handle) then
+  begin
+    FFocusBefore := Winapi.Windows.GetFocus;
+    Winapi.Windows.SetFocus(Handle);
+  end;
+end;
+
 procedure TPopupWindow.DoScroll(ADelta: Integer);
 var
   LMaxScroll: Integer;
@@ -1303,6 +1338,23 @@ var
     end;
   end;
 
+  { a key message of a control on the menu that has the focus and no window of its own: all but Esc and Tab, which stay
+    the menu's, and Alt with a key. What an input method took (VK_PROCESSKEY) is always its own - Esc then ends the
+    composition, not the menu }
+  function IsHostedInputKey(const AMsg: TMsg): Boolean;
+  begin
+    case AMsg.message of
+      WM_KEYDOWN, WM_KEYUP:
+        Result := (AMsg.wParam <> VK_ESCAPE) and (AMsg.wParam <> VK_TAB);
+      WM_SYSKEYDOWN:
+        Result := AMsg.wParam = VK_PROCESSKEY;
+      WM_CHAR, WM_DEADCHAR:
+        Result := True;
+    else
+      Result := False;
+    end;
+  end;
+
   { a key message for the menu (LKeysAsMessages): the same keys PollMenuKey reads - arrows also while held (the
     message's repeat), the rest once per press; Esc closes one level. True: the popup closed (leave the loop).
     The edge flags follow, so a key still held when the loop changes to polling does not fire again }
@@ -1463,9 +1515,11 @@ begin
     begin
       { 주의: <b>메뉴에 얹은 컨트롤(검색 칸 등)이 포커스를 쥐고 있으면 키는 그 컨트롤의 것이다.</b>
         그때도 글자·화살표를 메뉴 탐색으로 가져가면 칸에 아무것도 칠 수 없다 — 폴링을 쉬고
-        키 메시지를 그대로 보낸다. ESC 는 아래에서 여전히 메뉴를 닫는다. }
+        키 메시지를 그대로 보낸다. ESC 는 아래에서 여전히 메뉴를 닫는다.
+        제 창이 있는 컨트롤은 IsChild 로 알지만, 창 없는 컨트롤은 포커스 창이 이 팝업 자신이다(HostedInputHasFocus). }
       var LFocus := Winapi.Windows.GetFocus;
       var LHostedHasFocus := (LFocus <> 0) and (LFocus <> Handle) and IsChild(Handle, LFocus);
+      var LHostedInput := not LHostedHasFocus and HostedInputHasFocus(LFocus);
       { 주의: <b>키보드가 이 스레드에 있으면(포커스가 우리 창) 키는 메시지로 읽는다.</b> 폴링은 「지금 눌려 있는가」만
         보므로 루프가 바쁜 사이(그리기, 다른 스레드의 Synchronize) 눌렀다 뗀 키를 <b>잃었다</b> — 빠르게 친 ↓·Enter
         가 사라져 엉뚱한 항목이 남거나 메뉴가 그대로 떠 있었다(2026-12-08, 실제 입력 메뉴 점검). 메시지는 쌓이므로
@@ -1512,7 +1566,8 @@ begin
           이를 DispatchMessage 하면 폴링과 합쳐 KeyDown 이 한 번 입력에 두 번
           호출돼 ←/→ 가 두 칸 가거나 전환이 꼬인다(엉뚱한 동작). 키는 버린다.
           얹은 컨트롤이 포커스를 쥔 동안은 폴링을 쉬므로 겹칠 일이 없다 — 그 키는 보낸다. }
-        if LHostedHasFocus or (LMsg.message < WM_KEYFIRST) or (LMsg.message > WM_KEYLAST) then
+        if LHostedHasFocus or (LMsg.message < WM_KEYFIRST) or (LMsg.message > WM_KEYLAST) or
+          (LHostedInput and IsHostedInputKey(LMsg)) then
         begin
           TranslateMessage(LMsg);
           DispatchMessage(LMsg);
@@ -1655,6 +1710,12 @@ begin
 
   if GActivePopups <> nil then
     GActivePopups.Remove(Self);
+
+  { 얹은 컨트롤이 가져온 키보드를 돌려준다. 주의: 숨기기 전에 한다 — 숨기면 Windows 가 다음 활성 창을 고르는데 연 폼이
+    아닐 수 있다(이 창의 소유자는 뜰 때의 전경 창이다). 다른 창이 이미 가져갔으면 건드리지 않는다. }
+  if (FFocusBefore <> 0) and HandleAllocated and (Winapi.Windows.GetFocus = Handle) and IsWindow(FFocusBefore) then
+    Winapi.Windows.SetFocus(FFocusBefore);
+  FFocusBefore := 0;
 
   { VCL Hide 대신 Win32 직접 숨김 — "Cannot change Visible" 재진입 방지. 폼 안 오버레이면 거기서 내린다. }
   if ShownInside then

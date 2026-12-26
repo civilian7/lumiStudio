@@ -102,6 +102,7 @@ LUMI_API int __stdcall LumiOracle_ColumnIsNull(HOracleStmt AStmt, int ACol);
 LUMI_API int __stdcall LumiOracle_BindParamCount(HOracleStmt AStmt);
 LUMI_API int __stdcall LumiOracle_BindInt64(HOracleStmt AStmt, int AIdx, int64_t AValue);
 LUMI_API int __stdcall LumiOracle_BindDouble(HOracleStmt AStmt, int AIdx, double AValue);
+LUMI_API int __stdcall LumiOracle_BindNumber(HOracleStmt AStmt, int AIdx, const void* AData, int ASize);
 LUMI_API int __stdcall LumiOracle_BindText(HOracleStmt AStmt, int AIdx, const wchar_t* AValue);
 LUMI_API int __stdcall LumiOracle_BindBlob(HOracleStmt AStmt, int AIdx,
     const void* AData, int ASize);

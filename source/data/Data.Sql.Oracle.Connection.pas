@@ -52,7 +52,13 @@ type
     ///   IN 파라미터 1개를 지정 위치(1-based)에 바인딩합니다. Kind 별 디스패치는
     ///   TConnectionCommon.BindParams 와 동일한 매핑을 단건화한 것입니다.
     /// </summary>
-    procedure BindOneInParam(AStmt: HOracleStmt; APos: Integer; const AParam: TParamValue);
+    procedure BindOneInParam(AStmt: HOracleStmt; APos: Integer; const AParam: TParamValue; AAsNumber: Boolean);
+    { :1, :2 … 로 바뀐 문장을 한 번 실행한다 }
+    function RunBound(const ASQL, ANumberedSql: string; const AOrdered: TArray<TParamValue>;
+      const AAsNumber: TArray<Boolean>; out AErrorCode: Integer): TQueryResult;
+    { ORA-00932 뒤에 NUMBER 로 다시 묶어 볼 파라미터를 표시한다. 있으면 True }
+    function NumbersInValues(const ANumberedSql: string; const AOrdered: TArray<TParamValue>;
+      var AAsNumber: TArray<Boolean>): Boolean;
 
     /// <summary>
     ///   이름으로 AParams 배열에서 원소 인덱스를 찾습니다(대소문자 무시). 없으면 -1.
@@ -157,8 +163,11 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Data.Sql.Numbers,
+  Data.Sql.NumberParams,
   Data.Sql.Trace,
   System.Math,
+  System.StrUtils,
   Data.Sql.BlobLazy,
   Data.Sql.Connection.Common,
   System.Utils,
@@ -322,8 +331,20 @@ begin
     Result := '';
 end;
 
-procedure TOracleConnection.BindOneInParam(AStmt: HOracleStmt; APos: Integer; const AParam: TParamValue);
+procedure TOracleConnection.BindOneInParam(AStmt: HOracleStmt; APos: Integer; const AParam: TParamValue; AAsNumber: Boolean);
 begin
+  if AAsNumber then
+  begin
+    { SQLT_NUM 으로: Null 은 길이 0 }
+    var LWhole: TBytes;
+    if AParam.Kind = pkNull then
+      LumiOracle_BindNumber(AStmt, APos, nil, 0)
+    else
+    if TryEncodeOracleNumber(IntToStr(AParam.IntValue), LWhole) then
+      LumiOracle_BindNumber(AStmt, APos, @LWhole[0], Length(LWhole));
+    Exit;
+  end;
+
   { TConnectionCommon.BindParams 와 동일한 Kind 매핑을 단건(위치 지정) 바인드로 재사용. }
   case AParam.Kind of
     pkNull:
@@ -331,10 +352,22 @@ begin
     pkInteger, pkBoolean:
       LumiOracle_BindInt64(AStmt, APos, AParam.IntValue);
     pkFloat:
-      if AParam.IsDecimal then
-        LumiOracle_BindText(AStmt, APos, PWideChar(AParam.Value))   // BindDouble 도 글자로 묶는다 — 자리만 정확해진다
-      else
-        LumiOracle_BindDouble(AStmt, APos, AParam.FloatValue);
+      begin
+        { 주의: 글로 바인드하면 세션의 NLS_NUMERIC_CHARACTERS 를 거친다 — ',.' 인 세션은 1234.56 을 거부했다
+          (ORA-01722). NUMBER 의 바이트로 넘긴다. NUMBER 로 적을 수 없는 값(1E200, NaN)만 예전처럼 글로 간다. }
+        var LText := AParam.Value;
+        if not AParam.IsDecimal and IsFiniteNumber(AParam.FloatValue) then
+          LText := ShortestDoubleText(AParam.FloatValue);
+
+        var LNumber: TBytes;
+        if TryEncodeOracleNumber(LText, LNumber) then
+          LumiOracle_BindNumber(AStmt, APos, @LNumber[0], Length(LNumber))
+        else
+        if AParam.IsDecimal then
+          LumiOracle_BindText(AStmt, APos, PWideChar(AParam.Value))
+        else
+          LumiOracle_BindDouble(AStmt, APos, AParam.FloatValue);
+      end;
     pkBlob:
     begin
       if Length(AParam.BlobData) > 0 then
@@ -706,7 +739,12 @@ begin
   end;
 end;
 
-function TOracleConnection.DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+const
+  { ORA-00932: inconsistent datatypes }
+  InconsistentDatatypes = 932;
+
+function TOracleConnection.RunBound(const ASQL, ANumberedSql: string; const AOrdered: TArray<TParamValue>;
+  const AAsNumber: TArray<Boolean>; out AErrorCode: Integer): TQueryResult;
 var
   LStmt: HOracleStmt;
   LRC, LColCount: Integer;
@@ -714,18 +752,12 @@ var
   LRow: TArray<string>;
   LText: PWideChar;
 begin
-  if Length(AParams) = 0 then
-    Exit(DoQueryResult(ASQL));
-
-  CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음 }
-  var LOrdered: TArray<TParamValue>;
-  var LSQL := ReplaceNamedParams(ASQL, AParams, LOrdered);
-
+  AErrorCode := 0;
   Result := TQueryResult.Create;
   LSW := TStopwatch.StartNew;
 
   try
-    LRC := LumiOracle_Prepare(FDatabase.Handle, PWideChar(LSQL), LStmt);
+    LRC := LumiOracle_Prepare(FDatabase.Handle, PWideChar(ANumberedSql), LStmt);
     if LRC <> LumiOracle_OK then
     begin
       Result.ErrorMessage := LumiOracle_GetErrorMessage(FDatabase.Handle);
@@ -733,11 +765,11 @@ begin
     end;
 
     try
-      { 파라미터 바인딩 — Kind 별 디스패치 (공통 헬퍼). LOrdered = SQL :N 출현 순서. }
+      { 파라미터 바인딩 — Kind 별 디스패치 (공통 헬퍼). AOrdered = SQL :N 출현 순서. }
       { 주의: 공통 BindParams 가 아니라 제 것으로 바인드한다 — 날짜는 글이 아니라 값으로 가야 한다(BindOneInParam) }
-      for var LParamIndex := 0 to High(LOrdered) do
+      for var LParamIndex := 0 to High(AOrdered) do
       begin
-        BindOneInParam(LStmt, LParamIndex + 1, LOrdered[LParamIndex]);
+        BindOneInParam(LStmt, LParamIndex + 1, AOrdered[LParamIndex], AAsNumber[LParamIndex]);
       end;
 
       LColCount := LumiOracle_ColumnCount(LStmt);
@@ -770,6 +802,7 @@ begin
         if LRC <> LumiOracle_ROW then
         begin
           Result.ErrorMessage := LumiOracle_GetErrorMessage(FDatabase.Handle);
+          AErrorCode := LumiOracle_GetErrorCode(FDatabase.Handle);
           Break;
         end;
 
@@ -829,9 +862,104 @@ begin
   end;
 end;
 
+function TOracleConnection.DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+begin
+  if Length(AParams) = 0 then
+    Exit(DoQueryResult(ASQL));
+
+  CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음 }
+  var LOrdered: TArray<TParamValue>;
+  var LSQL := ReplaceNamedParams(ASQL, AParams, LOrdered);
+
+  var LAsNumber: TArray<Boolean>;
+  SetLength(LAsNumber, Length(LOrdered));
+  var LErrorCode: Integer;
+  Result := RunBound(ASQL, LSQL, LOrdered, LAsNumber, LErrorCode);
+  if (LErrorCode = InconsistentDatatypes) and NumbersInValues(LSQL, LOrdered, LAsNumber) then
+  begin
+    var LAgain := RunBound(ASQL, LSQL, LOrdered, LAsNumber, LErrorCode);
+    if LAgain.ErrorMessage = '' then
+    begin
+      Result.Free;
+      Result := LAgain;
+    end
+    else
+      { 그래도 안 되면 처음 오류가 진짜 까닭이다 }
+      LAgain.Free;
+  end;
+end;
+
+{ 정수와 Null 은 글로 바인드한다(varchar2 열과의 비교가 그대로다). coalesce(:a, 0) 과 case ... else 0 은 글과 수를 섞지
+  못해 ORA-00932 로 거절하는데, 문장을 풀 때 나는 오류라 아무것도 실행되지 않았다 — 그 자리의 것만 NUMBER 로 다시 묶는다. }
+function TOracleConnection.NumbersInValues(const ANumberedSql: string; const AOrdered: TArray<TParamValue>;
+  var AAsNumber: TArray<Boolean>): Boolean;
+begin
+  Result := False;
+  { PL/SQL 블록은 앞부분이 이미 돌았을 수 있다 }
+  var LWord := ANumberedSql.TrimLeft.Split([' ', #9, #13, #10, '('])[0];
+  if not MatchText(LWord, ['select', 'with', 'insert', 'update', 'delete', 'merge']) then
+    Exit;
+
+  var LScan := ScanNumberUses(ANumberedSql, ndOracle, Length(AOrdered));
+  for var I := 0 to High(AOrdered) do
+  begin
+    AAsNumber[I] := (AOrdered[I].Direction = pdIn) and (AOrdered[I].Kind in [pkNull, pkInteger, pkBoolean]) and
+      LScan.Places[I].InValue;
+    Result := Result or AAsNumber[I];
+  end;
+end;
+
 function TOracleConnection.DoExecuteBound(const ASQL: string; var AParams: TArray<TParamValue>): Int64;
 var
   LStmt: HOracleStmt;
+  LSQL: string;
+  LOrdered: TArray<TParamValue>;
+  LAsNumber: TArray<Boolean>;
+  LErrorCode: Integer;
+  LErrorMessage: string;
+
+  { 준비하고 바인드해 실행한다. False = 실패(LErrorCode, LErrorMessage)이고 LStmt 는 풀렸다 }
+  function BindAndStep: Boolean;
+  begin
+    if LumiOracle_Prepare(FDatabase.Handle, PWideChar(LSQL), LStmt) <> LumiOracle_OK then
+    begin
+      LErrorCode := LumiOracle_GetErrorCode(FDatabase.Handle);
+      LErrorMessage := LumiOracle_GetErrorMessage(FDatabase.Handle);
+      Exit(False);
+    end;
+
+    { IN 파라미터는 위치별 바인드, OUT 파라미터는 슬롯 등록. }
+    for var I := 0 to High(LOrdered) do
+    begin
+      var LPos := I + 1; { 1-based }
+      if LOrdered[I].Direction = pdIn then
+      begin
+        BindOneInParam(LStmt, LPos, LOrdered[I], LAsNumber[I]);
+      end
+      else
+      begin
+        case LOrdered[I].Kind of
+          pkInteger, pkBoolean:
+            LumiOracle_BindOutInt64(LStmt, LPos);
+          pkFloat:
+            LumiOracle_BindOutDouble(LStmt, LPos);
+        else
+          LumiOracle_BindOutText(LStmt, LPos, 4000);
+        end;
+      end;
+    end;
+
+    { 실행(지연 실행 유발). RETURNING ... INTO 는 결과셋이 없는 DML 이므로 Step 1회로 충분. }
+    var LStep := LumiOracle_Step(LStmt);
+    Result := (LStep = LumiOracle_DONE) or (LStep = LumiOracle_ROW);
+    if not Result then
+    begin
+      LErrorCode := LumiOracle_GetErrorCode(FDatabase.Handle);
+      LErrorMessage := LumiOracle_GetErrorMessage(FDatabase.Handle);
+      LumiOracle_Finalize(LStmt);
+    end;
+  end;
+
 begin
   { OUT 파라미터가 없으면 base(IN 전용) 경로로 위임한다 — QueryResult 파라미터 오버로드와 동일 실행. }
   var LHasOut := False;
@@ -853,43 +981,19 @@ begin
 
   { :name → :1, :2, ... positional 치환 (IN·OUT 모두 SQL 출현 순서대로) — 기존 인스턴스 헬퍼 재사용.
     OUT 파라미터도 RETURNING ... INTO :out_name 형태로 SQL 텍스트에 등장하므로 이름 매칭에 자동 포함된다. }
-  var LOrdered: TArray<TParamValue>;
-  var LSQL := ReplaceNamedParams(ASQL, AParams, LOrdered);
+  LSQL := ReplaceNamedParams(ASQL, AParams, LOrdered);
 
-  if LumiOracle_Prepare(FDatabase.Handle, PWideChar(LSQL), LStmt) <> LumiOracle_OK then
+  SetLength(LAsNumber, Length(LOrdered));
+  if not BindAndStep then
   begin
-    raise EOracleError.Create(LumiOracle_GetErrorCode(FDatabase.Handle), LumiOracle_GetErrorMessage(FDatabase.Handle));
+    { 정수와 Null 을 글과 섞지 못한다는 오류면 NUMBER 로 한 번 더 }
+    var LFirstCode := LErrorCode;
+    var LFirstMessage := LErrorMessage;
+    if (LFirstCode <> InconsistentDatatypes) or not NumbersInValues(LSQL, LOrdered, LAsNumber) or not BindAndStep then
+      raise EOracleError.Create(LFirstCode, LFirstMessage);
   end;
 
   try
-    { IN 파라미터는 위치별 바인드, OUT 파라미터는 슬롯 등록. }
-    for var I := 0 to High(LOrdered) do
-    begin
-      var LPos := I + 1; { 1-based }
-      if LOrdered[I].Direction = pdIn then
-      begin
-        BindOneInParam(LStmt, LPos, LOrdered[I]);
-      end
-      else
-      begin
-        case LOrdered[I].Kind of
-          pkInteger, pkBoolean:
-            LumiOracle_BindOutInt64(LStmt, LPos);
-          pkFloat:
-            LumiOracle_BindOutDouble(LStmt, LPos);
-        else
-          LumiOracle_BindOutText(LStmt, LPos, 4000);
-        end;
-      end;
-    end;
-
-    { 실행(지연 실행 유발). RETURNING ... INTO 는 결과셋이 없는 DML 이므로 Step 1회로 충분. }
-    var LStep := LumiOracle_Step(LStmt);
-    if (LStep <> LumiOracle_DONE) and (LStep <> LumiOracle_ROW) then
-    begin
-      raise EOracleError.Create(LumiOracle_GetErrorCode(FDatabase.Handle), LumiOracle_GetErrorMessage(FDatabase.Handle));
-    end;
-
     Result := LumiOracle_AffectedRows(FDatabase.Handle);
 
     { OUT 값 회수 → AParams 갱신(LOrdered 는 AParams 원소의 사본이므로 이름으로 원본 위치를 되찾는다). }

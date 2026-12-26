@@ -203,6 +203,13 @@ begin
 
     for var I := 0 to LFeats.Count - 1 do
     begin
+      // 주의: 원소의 형을 먼저 본다 — 형이 다른 값을 O[]·A[]·F[] 로 꺼내면 System.Json 이 예외를 내, 어긋난 피처 하나가
+      //   「형식이 아니면 결과가 빈다」 는 약속을 깨고 생성자 밖으로 터진다.
+      if LFeats.Types[I] <> jdtObject then
+      begin
+        Continue;
+      end;
+
       var LFeat := LFeats.O[I];
       if not Assigned(LFeat) then
       begin
@@ -236,7 +243,12 @@ begin
       begin
         for var LPair in LProps do
         begin
-          FFeatures[LN].Props.AddOrSetValue(LPair.Name.ToLower, LPair.Value.Value);
+          // 주의: 객체·배열 값은 글로 꺼낼 수 없어(System.Json 이 예외를 낸다) 담지 않는다 — 속성 하나 때문에 파일 전체를
+          //   못 읽는 일이 없게 한다.
+          if not (LPair.Value.Typ in [jdtObject, jdtArray]) then
+          begin
+            FFeatures[LN].Props.AddOrSetValue(LPair.Name.ToLower, LPair.Value.Value);
+          end;
         end;
       end;
 
@@ -249,7 +261,10 @@ begin
       begin
         for var P := 0 to LCoords.Count - 1 do
         begin
-          ReadPolygon(LCoords.A[P], FFeatures[LN], P);
+          if LCoords.Types[P] = jdtArray then
+          begin
+            ReadPolygon(LCoords.A[P], FFeatures[LN], P);
+          end;
         end;
       end;
 
@@ -300,6 +315,11 @@ begin
   Result := Length(FFeatures);
 end;
 
+function IsNumber(AType: TJsonDataType): Boolean;
+begin
+  Result := AType in [jdtInt, jdtLong, jdtULong, jdtFloat];
+end;
+
 function TGeoJson.ReadRing(AArr: TObject): TArray<TGeoJsonPoint>;
 begin
   Result := nil;
@@ -315,8 +335,13 @@ begin
 
   for var I := 0 to LArr.Count - 1 do
   begin
+    if LArr.Types[I] <> jdtArray then
+    begin
+      Continue;
+    end;
+
     var LPair := LArr.A[I];
-    if (not Assigned(LPair)) or (LPair.Count < 2) then
+    if (not Assigned(LPair)) or (LPair.Count < 2) or not IsNumber(LPair.Types[0]) or not IsNumber(LPair.Types[1]) then
     begin
       Continue;
     end;
@@ -341,6 +366,11 @@ begin
 
   for var R := 0 to LPoly.Count - 1 do
   begin
+    if LPoly.Types[R] <> jdtArray then
+    begin
+      Continue;
+    end;
+
     var LPts := ReadRing(LPoly.A[R]);
     if Length(LPts) < 3 then
     begin

@@ -19,6 +19,10 @@ type
   /// <summary>
   ///   문자열 알고리즘(클래스 메서드 전용).
   /// </summary>
+  /// <remarks>
+  ///   주의: 길이·거리·위치는 UTF-16 코드 단위로 센다. 서러게이트 쌍(이모지 등)은 두 글자로 세고, 공통 접두·접미
+  ///   길이가 쌍의 가운데에서 끝날 수 있다. 결합 문자도 정규화하지 않는다.
+  /// </remarks>
   TStringsExt = class
   private
     class function Norm(const S: string; AIgnoreCase: Boolean): string; static;
@@ -301,6 +305,12 @@ begin
 end;
 
 class function TStringsExt.NaturalCompare(const A, B: string; AIgnoreCase: Boolean): Integer;
+
+  function IsDigitAt(const S: string; AIdx, ALen: Integer): Boolean; inline;
+  begin
+    Result := (AIdx <= ALen) and (S[AIdx] >= '0') and (S[AIdx] <= '9');
+  end;
+
 var
   LSa: string;
   LSb: string;
@@ -308,17 +318,6 @@ var
   LIb: Integer;
   LLa: Integer;
   LLb: Integer;
-
-  function ChunkIsDigit(const S: string; AIdx: Integer): Boolean;
-  begin
-    Result := (AIdx <= Length(S)) and CharInSet(S[AIdx], ['0'..'9']);
-  end;
-
-var
-  LNumA: string;
-  LNumB: string;
-  LValA: UInt64;
-  LValB: UInt64;
 begin
   LSa := Norm(A, AIgnoreCase);
   LSb := Norm(B, AIgnoreCase);
@@ -329,43 +328,54 @@ begin
 
   while (LIa <= LLa) and (LIb <= LLb) do
   begin
-    if ChunkIsDigit(LSa, LIa) and ChunkIsDigit(LSb, LIb) then
+    if IsDigitAt(LSa, LIa, LLa) and IsDigitAt(LSb, LIb, LLb) then
     begin
-      LNumA := '';
-      while ChunkIsDigit(LSa, LIa) do
+      { 숫자 구간은 앞자리 0 을 건너뛴 뒤 「자릿수 → 글자」 순으로 견준다. 자릿수가 같은 십진 숫자열은 글자 순서가
+        곧 값 순서라 정수로 바꾸지 않는다 — 그래서 자릿수 제한도 넘침도 없다. }
+      while (LIa < LLa) and (LSa[LIa] = '0') and IsDigitAt(LSa, LIa + 1, LLa) do
       begin
-        LNumA := LNumA + LSa[LIa];
         Inc(LIa);
       end;
 
-      LNumB := '';
-      while ChunkIsDigit(LSb, LIb) do
+      while (LIb < LLb) and (LSb[LIb] = '0') and IsDigitAt(LSb, LIb + 1, LLb) do
       begin
-        LNumB := LNumB + LSb[LIb];
         Inc(LIb);
       end;
 
-      // 앞자리 0 무시 후 길이→값 비교(오버플로 안전)
-      LNumA := LNumA.TrimLeft(['0']);
-      LNumB := LNumB.TrimLeft(['0']);
-      if Length(LNumA) <> Length(LNumB) then
-        Exit(CompareValue(Length(LNumA), Length(LNumB)));
-
-      LValA := 0;
-      LValB := 0;
-      if (LNumA <> '') and TryStrToUInt64(LNumA, LValA) and TryStrToUInt64(LNumB, LValB) then
+      var LEndA := LIa;
+      while IsDigitAt(LSa, LEndA, LLa) do
       begin
-        if LValA <> LValB then
-          Exit(CompareValue(LValA, LValB));
-      end
-      else
-      if LNumA <> LNumB then
-        Exit(CompareStr(LNumA, LNumB));
+        Inc(LEndA);
+      end;
+
+      var LEndB := LIb;
+      while IsDigitAt(LSb, LEndB, LLb) do
+      begin
+        Inc(LEndB);
+      end;
+
+      if (LEndA - LIa) <> (LEndB - LIb) then
+      begin
+        Exit(CompareValue(LEndA - LIa, LEndB - LIb));
+      end;
+
+      while LIa < LEndA do
+      begin
+        if LSa[LIa] <> LSb[LIb] then
+        begin
+          Exit(CompareValue(Ord(LSa[LIa]), Ord(LSb[LIb])));
+        end;
+
+        Inc(LIa);
+        Inc(LIb);
+      end;
     end
     else
     begin
       if LSa[LIa] <> LSb[LIb] then
+      begin
         Exit(CompareValue(Ord(LSa[LIa]), Ord(LSb[LIb])));
+      end;
 
       Inc(LIa);
       Inc(LIb);
@@ -377,7 +387,9 @@ begin
   { 주의: 자연 순서로 같아도 글이 다르면 0 을 돌려주지 않는다 — 「a01」·「a1」 이 같다고 하면 중복을 버리는 정렬
     목록이 하나를 지우고, 정렬 결과도 그때그때 달라졌다. 마지막에 원문으로 가른다. }
   if Result = 0 then
-    Result := CompareStr(LSa, LSb);
+  begin
+    Result := Sign(CompareStr(LSa, LSb));
+  end;
 end;
 
 class function TStringsExt.Split(const S: string; ADelim: Char): TArray<string>;

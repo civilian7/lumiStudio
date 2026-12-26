@@ -92,9 +92,12 @@ LUMI_API int __stdcall LumiPgsql_ColumnIsNull(HPgStmt AStmt, int ACol);
 
 /* ---- Parameter Binding ---- */
 
+LUMI_API int __stdcall LumiPgsql_DescribeParams(HPgDB ADB, const wchar_t* ASQL, const int* ATypes, int ACount,
+    int* AOutTypes);
 LUMI_API int __stdcall LumiPgsql_BindParamCount(HPgStmt AStmt);
 LUMI_API int __stdcall LumiPgsql_BindInt64(HPgStmt AStmt, int AIdx, int64_t AValue);
 LUMI_API int __stdcall LumiPgsql_BindDouble(HPgStmt AStmt, int AIdx, double AValue);
+LUMI_API int __stdcall LumiPgsql_BindNumeric(HPgStmt AStmt, int AIdx, const wchar_t* AText);
 LUMI_API int __stdcall LumiPgsql_BindText(HPgStmt AStmt, int AIdx, const wchar_t* AValue);
 LUMI_API int __stdcall LumiPgsql_BindBlob(HPgStmt AStmt, int AIdx,
     const void* AData, int ASize);

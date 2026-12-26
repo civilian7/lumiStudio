@@ -36,13 +36,16 @@ type
     ///   위와 동일하나 placeholder 가 ParamIndex(1-base) 에 따라 동적.
     ///   PG `$1`, Oracle `:1` 등.
     /// </summary>
-    class function ReplaceNamedParams(const ASQL: string; const AParams: TArray<TParamValue>; const APlaceholder: TFunc<Integer, string>): string; overload; static;
+    class function ReplaceNamedParams(const ASQL: string; const AParams: TArray<TParamValue>; const APlaceholder: TFunc<Integer, string>;
+      ABracketNames: Boolean = False): string; overload; static;
     /// <summary>
     ///   `?` positional placeholder 전용. `?` 는 인덱스가 없으므로 바인딩 순서가
     ///   SQL 출현 순서와 정확히 일치해야 한다. AOrdered 에 SQL 에 나타난 순서대로
     ///   (중복/미사용 반영) 파라미터를 채워 반환하므로, 호출 측은 AOrdered 를 1:1 바인딩한다.
+    ///   ABracketNames 면 [ ] 를 SQL Server 의 이름으로 보고 건너뛴다(PostgreSQL 에서는 배열 첨자다).
     /// </summary>
-    class function ReplaceNamedParams(const ASQL: string; const AParams: TArray<TParamValue>; out AOrdered: TArray<TParamValue>): string; overload; static;
+    class function ReplaceNamedParams(const ASQL: string; const AParams: TArray<TParamValue>; out AOrdered: TArray<TParamValue>;
+      ABracketNames: Boolean = False): string; overload; static;
     /// <summary>
     ///   SAVEPOINT 이름 안전 인용 — [A-Za-z0-9_] 만 허용. 다른 문자는 거부 (예외).
     ///   SAVEPOINT 표준 식별자는 dialect 별 예약어 회피를 위해 그대로 노출.
@@ -137,6 +140,7 @@ type
       const ABindNull: TProc<Integer>;
       const ABindInt64: TProc<Integer, Int64>;
       const ABindFloat: TProc<Integer, Double>;
+      const ABindDecimal: TProc<Integer, string>;
       const ABindBlob: TProc<Integer, TBytes>;
       const ABindText: TProc<Integer, string>); static;
   end;
@@ -202,7 +206,8 @@ begin
   );
 end;
 
-class function TConnectionCommon.ReplaceNamedParams(const ASQL: string; const AParams: TArray<TParamValue>; out AOrdered: TArray<TParamValue>): string;
+class function TConnectionCommon.ReplaceNamedParams(const ASQL: string; const AParams: TArray<TParamValue>; out AOrdered: TArray<TParamValue>;
+  ABracketNames: Boolean): string;
 var
   LOrdered: TList<TParamValue>;
 begin
@@ -215,14 +220,15 @@ begin
           순서대로 누적. 미사용 파라미터는 누락, 중복 사용은 중복 추가된다. }
         LOrdered.Add(AParams[AIdx - 1]);
         Result := '?';
-      end);
+      end, ABracketNames);
     AOrdered := LOrdered.ToArray;
   finally
     LOrdered.Free;
   end;
 end;
 
-class function TConnectionCommon.ReplaceNamedParams(const ASQL: string; const AParams: TArray<TParamValue>; const APlaceholder: TFunc<Integer, string>): string;
+class function TConnectionCommon.ReplaceNamedParams(const ASQL: string; const AParams: TArray<TParamValue>; const APlaceholder: TFunc<Integer, string>;
+  ABracketNames: Boolean): string;
 var
   LSB: TStringBuilder;
   LLen, I, J, K: Integer;
@@ -268,10 +274,10 @@ begin
         Continue;
       end;
 
-      { 문자열 리터럴 ' 또는 " — 닫힘 따옴표까지 그대로 }
-      if (LCh = '''') or (LCh = '"') then
+      { 문자열 리터럴 ' 또는 ", 이름 ` 또는 [ — 닫힘 따옴표까지 그대로 }
+      if (LCh = '''') or (LCh = '"') or (LCh = '`') or (ABracketNames and (LCh = '[')) then
       begin
-        LQuote := LCh;
+        LQuote := if LCh = '[' then ']' else LCh;
         LSB.Append(LCh); Inc(I);
         while I <= LLen do
         begin
@@ -481,6 +487,7 @@ class procedure TConnectionCommon.BindParams(
   const ABindNull: TProc<Integer>;
   const ABindInt64: TProc<Integer, Int64>;
   const ABindFloat: TProc<Integer, Double>;
+  const ABindDecimal: TProc<Integer, string>;
   const ABindBlob: TProc<Integer, TBytes>;
   const ABindText: TProc<Integer, string>);
 begin
@@ -493,9 +500,9 @@ begin
       pkInteger, pkBoolean:
         ABindInt64(I + 1, AParams[I].IntValue);
       pkFloat:
-        // 네이티브의 실수 바인딩도 글자(%.17g)를 보낸다 — 십진수는 그 글자를 그대로 보내면 타입은 같고 자리만 정확하다
+        // 십진수(Currency·BCD)는 Double 을 거치지 않고 글자 그대로 — 드라이버가 서버의 십진 타입으로 묶는다
         if AParams[I].IsDecimal then
-          ABindText(I + 1, AParams[I].Value)
+          ABindDecimal(I + 1, AParams[I].Value)
         else
           ABindFloat(I + 1, AParams[I].FloatValue);
       pkBlob:

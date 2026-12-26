@@ -436,11 +436,44 @@ int PgSendQuery(PgDB* ADB, PGconn* AConn, const char* ASQL)
 }
 
 int PgSendQueryParams(PgDB* ADB, PGconn* AConn, const char* ASQL, int ANParams,
-    const char* const* AVals, const int* ALens, const int* AFmts)
+    const unsigned int* ATypes, const char* const* AVals, const int* ALens, const int* AFmts)
 {
     return SendTimed(ADB, AConn, false, [&]() {
-        return PQsendQueryParams(AConn, ASQL, ANParams, nullptr, AVals, ALens, AFmts, 0);
+        return PQsendQueryParams(AConn, ASQL, ANParams, ATypes, AVals, ALens, AFmts, 0);
     });
+}
+
+/* 앞 명령의 남은 결과를 버리고, ASend 로 보내고, 마지막 결과를 돌려준다. */
+template <typename TSend>
+static PGresult* AskTimed(PgDB* ADB, PGconn* AConn, TSend ASend)
+{
+    while (PGresult* LStale = PgGetResult(ADB, AConn))
+        PQclear(LStale);
+    if (!SendTimed(ADB, AConn, false, ASend))
+        return nullptr;
+
+    PGresult* LLast = nullptr;
+    while (PGresult* LRes = PgGetResult(ADB, AConn))
+    {
+        PQclear(LLast);
+        LLast = LRes;
+    }
+    if (ADB->broken)
+    {
+        PQclear(LLast);
+        return nullptr;
+    }
+    return LLast;
+}
+
+PGresult* PgPrepareUnnamed(PgDB* ADB, PGconn* AConn, const char* ASQL, int ANParams, const unsigned int* ATypes)
+{
+    return AskTimed(ADB, AConn, [&]() { return PQsendPrepare(AConn, "", ASQL, ANParams, ATypes); });
+}
+
+PGresult* PgDescribeUnnamed(PgDB* ADB, PGconn* AConn)
+{
+    return AskTimed(ADB, AConn, [&]() { return PQsendDescribePrepared(AConn, ""); });
 }
 
 int PgPutCopyData(PgDB* ADB, PGconn* AConn, const char* AData, int ALen)

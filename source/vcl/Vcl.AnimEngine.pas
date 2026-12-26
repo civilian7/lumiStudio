@@ -138,6 +138,8 @@ type
     FReducedMotionKnown: Boolean;
     FTick: IAnimTickSource;
     FTicking: Boolean;
+    { DoTick 이 이번 프레임에 다시 그릴 대상 — 도중에 해제된 대상을 Notification 이 여기서 뺀다. }
+    FTickDirty: TList<TComponent>;
     FTracks: TObjectList<TAnimTrack>;
 
     /// <summary>진행이 끝난·취소된 트랙을 실제로 지운다(순회 밖에서만).</summary>
@@ -799,7 +801,11 @@ begin
   var LSelf := FInstance;
 
   { 끝 상태를 적용한 뒤 취소한다. 콜백 안에서 또 취소가 들어올 수 있으므로
-    목록 사본을 만들어 순회한다. }
+    목록 사본을 만들어 순회한다.
+    주의: 도는 동안 FTicking 을 세워 둔다 — 콜백이 부른 Cancel·CancelFor 가 그 자리에서 Sweep 하면 사본에 남은 트랙
+    (지금 콜백을 돌리는 트랙까지)이 해제된 채 다음 반복에서 쓰인다. 거두는 일은 끝난 뒤 한 번만 한다. }
+  var LWasTicking := LSelf.FTicking;
+  LSelf.FTicking := True;
   var LSnapshot := TList<TAnimTrack>.Create;
   try
     for var LTrack in LSelf.FTracks do
@@ -812,6 +818,12 @@ begin
 
     for var LTrack in LSnapshot do
     begin
+      { 앞 트랙의 콜백이 이미 취소한 트랙은 콜백 없이 끝낸다. }
+      if LTrack.FCancelled then
+      begin
+        Continue;
+      end;
+
       LTrack.FCancelled := True;
 
       try
@@ -833,6 +845,7 @@ begin
     end;
   finally
     LSnapshot.Free;
+    LSelf.FTicking := LWasTicking;
   end;
 
   if not LSelf.FTicking then
@@ -895,6 +908,11 @@ begin
   if Operation <> opRemove then
   begin
     Exit;
+  end;
+
+  if FTickDirty <> nil then
+  begin
+    FTickDirty.Remove(AComponent);
   end;
 
   { 주의: 대상이 사라졌다 — 이 트랙들의 콜백은 이제 위험하다. 콜백 없이 취소한다. }
@@ -985,6 +1003,7 @@ begin
   try
     { 이번 프레임에 다시 그릴 컨트롤 — 여러 애니메이션이 같은 대상을 건드려도 한 번만 그린다. }
     var LDirty := TList<TComponent>.Create;
+    FTickDirty := LDirty;
     try
       { 주의: 순회 중 콜백이 트랙을 추가·취소할 수 있으므로 인덱스로 돌고, 실제 제거는 뒤에 한다. }
       for var I := 0 to FTracks.Count - 1 do
@@ -1042,6 +1061,7 @@ begin
         end;
       end;
     finally
+      FTickDirty := nil;
       LDirty.Free;
     end;
   finally

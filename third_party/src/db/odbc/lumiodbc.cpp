@@ -3,6 +3,7 @@
  */
 #include "lumiodbc.h"
 #include "lumiodbc_internal.h"
+#include <cmath>
 #include <cstring>
 #include <mutex>
 #include <memory>
@@ -108,6 +109,11 @@ int __stdcall LumiOdbc_Open(const wchar_t* AURI, HOdbcDB* AOutDB)
     SQLSMALLINT LVerLen = 0;
     if (SqlOk(SQLGetInfoW(LDB->hDbc, SQL_DBMS_VER, LVerBuf, sizeof(LVerBuf), &LVerLen)))
         LDB->serverVersion = std::wstring(LVerBuf, LVerLen / sizeof(SQLWCHAR));
+
+    SQLWCHAR LDbmsBuf[256];
+    SQLSMALLINT LDbmsLen = 0;
+    if (SqlOk(SQLGetInfoW(LDB->hDbc, SQL_DBMS_NAME, LDbmsBuf, sizeof(LDbmsBuf), &LDbmsLen)))
+        LDB->isSqlServer = std::wstring(LDbmsBuf, LDbmsLen / sizeof(SQLWCHAR)) == L"Microsoft SQL Server";
 
     /* Cache driver name */
     SQLWCHAR LDrvBuf[256];
@@ -458,6 +464,10 @@ static int PrepareImpl(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
         LSt->paramIsBlob.assign(LNumParams, 0);
         LSt->paramIsInt.assign(LNumParams, 0);
         LSt->paramInt.assign(LNumParams, 0);
+        LSt->paramNumber.assign(LNumParams, 0);
+        LSt->paramDbl.assign(LNumParams, 0.0);
+        LSt->paramPrecision.assign(LNumParams, 0);
+        LSt->paramScale.assign(LNumParams, 0);
         LSt->paramIsNull.assign(LNumParams, 1);   /* 미바인딩 파라미터는 NULL */
         LSt->paramInd.assign(LNumParams, 0);
         /* 열은 지금 알린다(드라이버가 준비된 문에서 읽는다). 못 읽으면 0 으로 두고 실행 뒤에 다시 읽는다. */
@@ -521,6 +531,20 @@ static int ExecuteDeferredOdbcStmt(OdbcStmt* LSt)
             LBindRC = SQLBindParameter(LSt->hStmt, (SQLUSMALLINT)(I + 1), SQL_PARAM_INPUT,
                 SQL_C_SBIGINT, SQL_BIGINT, 0, 0, &LSt->paramInt[I], 0, &LSt->paramInd[I]);
         }
+        else if (LSt->paramNumber[I] == PARAM_DECIMAL)
+        {
+            /* 리터럴을 적은 것과 같은 decimal(p,s). 글로 묶으면 :a + 1 은 변환 오류, :a + :b 는 글을 이어 붙인다 */
+            LSt->paramInd[I] = SQL_NTS;
+            LBindRC = SQLBindParameter(LSt->hStmt, (SQLUSMALLINT)(I + 1), SQL_PARAM_INPUT,
+                SQL_C_WCHAR, SQL_DECIMAL, (SQLULEN)LSt->paramPrecision[I], (SQLSMALLINT)LSt->paramScale[I],
+                (SQLPOINTER)LSt->paramText[I].c_str(), 0, &LSt->paramInd[I]);
+        }
+        else if (LSt->paramNumber[I] == PARAM_DOUBLE)
+        {
+            LSt->paramInd[I] = 0;
+            LBindRC = SQLBindParameter(LSt->hStmt, (SQLUSMALLINT)(I + 1), SQL_PARAM_INPUT,
+                SQL_C_DOUBLE, SQL_DOUBLE, 0, 0, &LSt->paramDbl[I], 0, &LSt->paramInd[I]);
+        }
         else
         {
             SQLLEN LChars = (SQLLEN)LSt->paramText[I].size();
@@ -545,6 +569,23 @@ static int ExecuteDeferredOdbcStmt(OdbcStmt* LSt)
     }
 
     SetupOdbcColumns(LSt);
+    return LumiOdbc_OK;
+}
+
+/* SQL Server 가 준비된 문의 파라미터를 어떤 타입(SQL_*)으로 보는지. 드라이버가 첫 물음에 한 번만 서버에 다녀온다.
+   추론하지 못하는 문장이면 ERROR — 문은 그대로 쓸 수 있고 연결의 오류 글은 바꾸지 않는다. */
+static int DescribeParamsImpl(HOdbcStmt AStmt, int* ATypes, int ACount)
+{
+    auto* LSt = static_cast<OdbcStmt*>(AStmt);
+    if (!LSt->deferred || LSt->executed || ACount != LSt->paramCount) return LumiOdbc_MISUSE;
+    for (int I = 0; I < ACount; ++I)
+    {
+        SQLSMALLINT LType = 0, LScale = 0, LNullable = 0;
+        SQLULEN LSize = 0;
+        if (!SqlOk(SQLDescribeParam(LSt->hStmt, (SQLUSMALLINT)(I + 1), &LType, &LSize, &LScale, &LNullable)))
+            return LumiOdbc_ERROR;
+        ATypes[I] = LType;
+    }
     return LumiOdbc_OK;
 }
 
@@ -863,6 +904,7 @@ int __stdcall LumiOdbc_BindInt64(HOdbcStmt AStmt, int AIdx, int64_t AValue)
     LSt->paramIsNull[LK] = 0;
     LSt->paramIsBlob[LK] = 0;
     LSt->paramIsInt[LK] = 1;
+    LSt->paramNumber[LK] = 0;
     return LumiOdbc_OK;
 }
 
@@ -870,7 +912,35 @@ int __stdcall LumiOdbc_BindDouble(HOdbcStmt AStmt, int AIdx, double AValue)
 {
     wchar_t LBuf[64];
     swprintf_s(LBuf, L"%.17g", AValue);
-    return LumiOdbc_BindText(AStmt, AIdx, LBuf);
+    int LRC = LumiOdbc_BindText(AStmt, AIdx, LBuf);
+    if (LRC != LumiOdbc_OK) return LRC;
+
+    /* 다른 DBMS 의 드라이버는 숫자 파라미터를 어떻게 다루는지 알 수 없어 글자 그대로 둔다 */
+    auto* LSt = static_cast<OdbcStmt*>(AStmt);
+    if (LSt->deferred && AIdx <= LSt->paramCount && LSt->db && LSt->db->isSqlServer && std::isfinite(AValue))
+    {
+        LSt->paramDbl[AIdx - 1] = AValue;
+        LSt->paramNumber[AIdx - 1] = PARAM_DOUBLE;
+    }
+    return LumiOdbc_OK;
+}
+
+/* AText: 지수 없는 십진수('.' 구분자)와 그 정밀도·소수 자릿수. SQL Server 가 아니거나 38 자리를 넘으면 글자로 보낸다. */
+int __stdcall LumiOdbc_BindDecimal(HOdbcStmt AStmt, int AIdx, const wchar_t* AText, int APrecision, int AScale)
+{
+    if (!AText) return LumiOdbc_MISUSE;
+    int LRC = LumiOdbc_BindText(AStmt, AIdx, AText);
+    if (LRC != LumiOdbc_OK) return LRC;
+
+    auto* LSt = static_cast<OdbcStmt*>(AStmt);
+    if (LSt->deferred && AIdx <= LSt->paramCount && LSt->db && LSt->db->isSqlServer &&
+        APrecision >= 1 && APrecision <= 38 && AScale >= 0 && AScale <= APrecision)
+    {
+        LSt->paramPrecision[AIdx - 1] = APrecision;
+        LSt->paramScale[AIdx - 1] = AScale;
+        LSt->paramNumber[AIdx - 1] = PARAM_DECIMAL;
+    }
+    return LumiOdbc_OK;
 }
 
 int __stdcall LumiOdbc_BindText(HOdbcStmt AStmt, int AIdx, const wchar_t* AValue)
@@ -880,6 +950,7 @@ int __stdcall LumiOdbc_BindText(HOdbcStmt AStmt, int AIdx, const wchar_t* AValue
     if (!LSt->deferred || AIdx > LSt->paramCount) return LumiOdbc_OK;
     int LK = AIdx - 1;
     LSt->paramText[LK] = AValue ? AValue : L"";
+    LSt->paramNumber[LK] = 0;
     LSt->paramIsNull[LK] = 0;
     LSt->paramIsBlob[LK] = 0;
     LSt->paramIsInt[LK] = 0;
@@ -898,6 +969,7 @@ int __stdcall LumiOdbc_BindBlob(HOdbcStmt AStmt, int AIdx, const void* AData, in
         LSt->paramBin[LK].clear();
     LSt->paramIsNull[LK] = 0;
     LSt->paramIsBlob[LK] = 1;
+    LSt->paramNumber[LK] = 0;
     LSt->paramIsInt[LK] = 0;
     return LumiOdbc_OK;
 }
@@ -1131,6 +1203,29 @@ static int GuardedStmt(HOdbcStmt AStmt, int (*AImpl)(HOdbcStmt), int AFailed)
     OdbcDB* LDB = LSt->db;
     if (!LDB || Unguarded(LDB)) return AImpl(AStmt);
     return GuardedInt(LDB, [AStmt, AImpl]() -> int64_t { return AImpl(AStmt); }, AFailed);
+}
+
+int __stdcall LumiOdbc_IsSqlServer(HOdbcDB ADB)
+{
+    return ADB && static_cast<OdbcDB*>(ADB)->isSqlServer ? 1 : 0;
+}
+
+int __stdcall LumiOdbc_DescribeParams(HOdbcStmt AStmt, int* ATypes, int ACount)
+{
+    if (!AStmt || !ATypes || ACount < 1) return LumiOdbc_MISUSE;
+    OdbcDB* LDB = static_cast<OdbcStmt*>(AStmt)->db;
+    if (!LDB || Unguarded(LDB)) return DescribeParamsImpl(AStmt, ATypes, ACount);
+    try
+    {
+        /* 버린 호출은 일꾼에서 계속 돈다 — 부른 쪽의 배열이 아니라 함께 가진 배열에 쓴다. */
+        auto LTypes = std::make_shared<std::vector<int>>(ACount, 0);
+        int LRC = GuardedInt(LDB, [AStmt, LTypes, ACount]() -> int64_t {
+            return DescribeParamsImpl(AStmt, LTypes->data(), ACount); });
+        if (LRC == LumiOdbc_OK && !LDB->abandoned)
+            for (int I = 0; I < ACount; ++I) ATypes[I] = (*LTypes)[I];
+        return LRC;
+    }
+    catch (...) { return LumiOdbc_ERROR; }
 }
 
 int __stdcall LumiOdbc_Step(HOdbcStmt AStmt)

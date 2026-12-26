@@ -51,6 +51,14 @@ type
     /// <summary>굽는 해상도(dpi). 벡터로 쓰는 필터(PDF)에서는 그림으로 대신 넣는 부분의 해상도다.</summary>
     Dpi: Integer;
 
+    /// <summary>잡 설정의 범위와 홀수·짝수로 <c>FromPage</c>·<c>ToPage</c> 를 정한다. <c>PageCount</c> 를 채운 뒤 부른다.</summary>
+    /// <returns>낼 쪽이 있으면 <c>True</c>.</returns>
+    /// <remarks>인쇄와 같은 규칙이다(<c>TPrintJob.PageSequence</c>). 매수·한 부씩은 파일에 뜻이 없어 보지 않는다.</remarks>
+    function TakeRange: Boolean;
+    /// <summary>범위 안의 이 쪽을 내는지 — 홀수·짝수만 낼 때 사이의 쪽은 건너뛴다.</summary>
+    /// <param name="APageNo">쪽 번호(1부터).</param>
+    function HasPage(APageNo: Integer): Boolean;
+
     /// <summary>이 페이지가 저장될 실제 경로.</summary>
     /// <param name="APageNo">페이지 번호(1부터).</param>
     /// <returns>한 장짜리면 <c>FileName</c> 그대로, 여러 장이면 <c>이름_001.png</c> 형태.</returns>
@@ -228,6 +236,34 @@ type
   end;
 
 {$REGION 'TPrintExportContext'}
+
+function TPrintExportContext.TakeRange: Boolean;
+begin
+  FromPage := Max(1, Options.FromPage);
+  ToPage := PageCount;
+  if (Options.ToPage > 0) and (Options.ToPage < ToPage) then
+  begin
+    ToPage := Options.ToPage;
+  end;
+
+  { 양 끝은 실제로 내는 쪽에 맞춘다 — 파일이 한 장인지(번호를 붙일지)를 이 값으로 가른다. }
+  while (FromPage <= ToPage) and not HasPage(FromPage) do
+  begin
+    Inc(FromPage);
+  end;
+
+  while (FromPage <= ToPage) and not HasPage(ToPage) do
+  begin
+    Dec(ToPage);
+  end;
+
+  Result := FromPage <= ToPage;
+end;
+
+function TPrintExportContext.HasPage(APageNo: Integer): Boolean;
+begin
+  Result := Options.InPageSet(APageNo);
+end;
 
 function TPrintExportContext.PageFileName(APageNo: Integer): string;
 begin
@@ -457,12 +493,12 @@ begin
 
   LContext.PageInfo.PageCount := LContext.PageCount;
   { 주의: 쪽 범위는 인쇄와 같은 규칙이다(TPrintJob.PageSequence) — 늘 전 쪽을 내면 2~3쪽을 고른 내보내기가 전 쪽을
-    썼다. 파일 번호는 쪽 번호를 따른다. 매수·한 부씩은 파일 내보내기에 뜻이 없어 보지 않는다. }
-  LContext.FromPage := Max(1, AOptions.FromPage);
-  LContext.ToPage := LContext.PageCount;
-  if (AOptions.ToPage > 0) and (AOptions.ToPage < LContext.ToPage) then
+    썼다. 파일 번호는 쪽 번호를 따른다. }
+  if not LContext.TakeRange then
   begin
-    LContext.ToPage := AOptions.ToPage;
+    TLog.Instance.Info(SRes(@SPrintExportNoPages), 'PRINT');
+
+    Exit;
   end;
 
   LContext.FileName := AFileName;
@@ -497,6 +533,11 @@ begin
 
   for var I := AContext.FromPage to AContext.ToPage do
   begin
+    if not AContext.HasPage(I) then
+    begin
+      Continue;
+    end;
+
     var LBmp := TPrintExport.RenderPage(AContext, I);
     if not Assigned(LBmp) then
     begin

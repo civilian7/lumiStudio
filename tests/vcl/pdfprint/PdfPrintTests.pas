@@ -40,6 +40,7 @@ type
     procedure Password_LocksTheFile;
     procedure ListAndTree_PrintAsText;
     procedure ReportPages_ARangeWithAStamp;
+    procedure OddOrEvenPages;
     procedure Drawing_ShadesLayersAndOnePicture;
     procedure Replaced_PartsAreNamed;
     procedure Sizes_FiftyPages;
@@ -697,6 +698,66 @@ begin
     Options.ExportOptions := [peoRasterPages];
     Chk.IsTrue(SavePrintableToPdf(ReportPrintable(Pages), OutFile('quotation-pictures.pdf'), Options), 'as pictures');
     Chk.AreEqual(2, TPrintPdf.LastResult.PicturePages, 'the same two pages');
+  finally
+    Pages.Free;
+    Fonts.Free;
+  end;
+end;
+
+{ the odd or the even pages of a range: both ways a PDF is written, and as pictures }
+procedure TPdfPrintTests.OddOrEvenPages;
+begin
+  var Fonts := TReportFonts.Create;
+  var Pages := TReportPages.Create;
+  try
+    for var I := 1 to 5 do
+    begin
+      var Page := TReportPage.Create(210, 297);
+      Pages.Pages.Add(Page);
+      var Mark := Default(TReportMark);
+      Mark.Kind := rmText;
+      Mark.Bounds := TReportRect.Make(20, 20, 170, 10);
+      Mark.Text := Format('Sheet%d', [I]);
+      Mark.Face := Fonts.Face('Malgun Gothic', False, False);
+      Mark.FontSize := 12;
+      Mark.Color := $FF000000;
+      Page.Marks.Add(Mark);
+    end;
+
+    for var Way := 0 to 2 do
+    begin
+      var Options := ReportPrintOptions(Pages);
+      if Way > 0 then
+        Options.Watermark := TPrintWatermark.Make('Stamp');
+      if Way = 2 then
+        Options.ExportOptions := [peoRasterPages];
+
+      Options.PageSet := psOdd;
+      var FileName := OutFile(Format('odd-%d.pdf', [Way]));
+      Chk.IsTrue(SavePrintableToPdf(ReportPrintable(Pages), FileName, Options), 'written');
+      var Pdf := ReadPdf(FileName);
+      try
+        Chk.AreEqual(3, Pdf.PageCount, Format('way %d: 1, 3 and 5', [Way]));
+        if Way < 2 then
+          Chk.IsTrue((Pos('Sheet3', Pdf.Letters) > 0) and (Pos('Sheet2', Pdf.Letters) = 0), 'the odd ones');
+      finally
+        Pdf.Free;
+      end;
+
+      Options.PageSet := psEven;
+      Options.FromPage := 3;
+      Options.ToPage := 5;
+      FileName := OutFile(Format('even-%d.pdf', [Way]));
+      Chk.IsTrue(SavePrintableToPdf(ReportPrintable(Pages), FileName, Options), 'written');
+      Pdf := ReadPdf(FileName);
+      try
+        Chk.AreEqual(1, Pdf.PageCount, Format('way %d: 4 alone', [Way]));
+        if Way < 2 then
+          Chk.IsTrue(Pos('Sheet4', Pdf.Letters) > 0, 'the even one of the range');
+      finally
+        Pdf.Free;
+      end;
+    end;
   finally
     Pages.Free;
     Fonts.Free;

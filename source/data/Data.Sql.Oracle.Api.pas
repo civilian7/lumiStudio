@@ -114,6 +114,8 @@ function LumiOracle_BindParamCount(AStmt: HOracleStmt): Integer; stdcall; extern
 function LumiOracle_BindInt64(AStmt: HOracleStmt; AIdx: Integer; AValue: Int64): Integer; stdcall; external OracleDll delayed;
 /// <summary>배정밀도 실수를 문자열로 변환해 1부터 시작하는 입력 바인드 위치에 등록한다.</summary>
 function LumiOracle_BindDouble(AStmt: HOracleStmt; AIdx: Integer; AValue: Double): Integer; stdcall; external OracleDll delayed;
+/// <summary>Oracle NUMBER 의 바이트(SQLT_NUM, 1~21 바이트)를 1부터 시작하는 입력 바인드 위치에 등록한다. 세션의 숫자 형식을 거치지 않는다.</summary>
+function LumiOracle_BindNumber(AStmt: HOracleStmt; AIdx: Integer; AData: Pointer; ASize: Integer): Integer; stdcall; external OracleDll delayed;
 /// <summary>UTF-16 문자열을 복사해 1부터 시작하는 입력 바인드 위치에 등록한다. AValue가 nil이면 SQL NULL을 바인딩한다.</summary>
 function LumiOracle_BindText(AStmt: HOracleStmt; AIdx: Integer; AValue: PWideChar): Integer; stdcall; external OracleDll delayed;
 /// <summary>AData에서 ASize 바이트를 복사해 1부터 시작하는 입력 바인드 위치에 등록한다.</summary>

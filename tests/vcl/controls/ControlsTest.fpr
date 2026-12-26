@@ -8,7 +8,13 @@ program ControlsTest;
 {$REGION 'uses'}
 uses
   LumiTests,
-  ControlsTests;
+  ControlsTests,
+  FocusEnterTests,
+  FormVisibleTests,
+  ListHeadingTests,
+  MouseShiftTests,
+  ShowingChangedTests,
+  ControlDefectsTests;
 {$ENDREGION}
 
 begin

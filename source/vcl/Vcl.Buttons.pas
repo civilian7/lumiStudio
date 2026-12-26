@@ -300,6 +300,7 @@ type
     procedure SetWordWrap(AValue: Boolean);
     procedure CMDialogChar(var AMsg: TCMDialogChar); message CM_DIALOGCHAR;
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
+    function AcceptsDialogKey: Boolean;
     /// <summary>캡션이 바뀌면 캐시를 다시 뜨고 폭·그림을 되맞춥니다.</summary>
     /// <remarks>
     ///   주의: 캡션을 누가 바꾸든 — 코드·<c>.dfm</c>·액션·<c>AddControl</c> — 결국 여기로
@@ -5617,8 +5618,57 @@ begin
     inherited;
 end;
 
+{ 누를 수 있고(조상까지 켜져 있고 보이고), 포커스와 같은 폼 안 대화상자 범위에 있는가. TabStop 은 보지 않는다 — Tab 으로
+  가지 않는 기본 단추도 Enter 는 받는다. }
+function TCustomButton.AcceptsDialogKey: Boolean;
+
+  function ScopeObject(AControl: TControl): TObject;
+  begin
+    Result := nil;
+    var LScope := FindModalScope(AControl);
+    if Assigned(LScope) then
+    begin
+      Result := LScope as TObject;
+    end;
+  end;
+
+begin
+  if not Enabled or not Visible then
+  begin
+    Exit(False);
+  end;
+
+  var LParent := Parent;
+  while Assigned(LParent) do
+  begin
+    if not LParent.Enabled or not LParent.Visible then
+    begin
+      Exit(False);
+    end;
+
+    LParent := LParent.Parent;
+  end;
+
+  var LForm := Vcl.WinForms.GetParentForm(Self);
+  if not Assigned(LForm) or not Assigned(LForm.ActiveControl) then
+  begin
+    Exit(True);
+  end;
+
+  Result := ScopeObject(LForm.ActiveControl) = ScopeObject(Self);
+end;
+
 procedure TCustomButton.CMDialogKey(var AMsg: TCMDialogKey);
 begin
+  { 주의: 폼은 CM_DIALOGKEY 를 자식 전부에 차례로 돌린다(꺼진 판 안까지). 그래서 누를 수 없는 단추와 다른 폼 안
+    대화상자(IModalScope) 쪽 단추는 받지 않는다 — 그러지 않으면 대화상자 입력칸의 Enter 가 덮개 뒤 화면의 기본 단추를
+    누르고 대화상자는 그대로 남는다. }
+  if ((AMsg.CharCode = VK_RETURN) or (AMsg.CharCode = VK_ESCAPE)) and not AcceptsDialogKey then
+  begin
+    inherited;
+    Exit;
+  end;
+
   { Enter → 포커스된 버튼 또는 Default 버튼, Escape → Cancel 버튼 }
   if (AMsg.CharCode = VK_RETURN) and (Focused or FDefault) then
   begin

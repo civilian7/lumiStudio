@@ -1258,12 +1258,23 @@ begin
 
       // 단어 경계(공백)에서 우선 분할 — 없으면 문자 단위 분할
       var LBreak := LCount;
-      for var K := LCount downto 1 do
+      { 주의: 남은 글이 다 들어오면 자르지 않는다. 이 확인이 없을 때는 마지막 행에서도 마지막 공백을 찾아 잘라,
+        넉넉히 들어오는 마지막 낱말이 홀로 다음 줄로 떨어졌다. }
+      if (LCount < Length(LRest)) and (LRest[LCount + 1] = ' ') then
       begin
-        if LLine[LStart + K] = ' ' then
+        { 낱말이 폭 끝에 꼭 맞게 끝나고 바로 뒤가 공백이면 그 공백까지 이 행에 둔다(앞 낱말로 되돌아가지 않는다). }
+        LBreak := LCount + 1;
+      end
+      else
+      if LCount < Length(LRest) then
+      begin
+        for var K := LCount downto 1 do
         begin
-          LBreak := K;
-          Break;
+          if LLine[LStart + K] = ' ' then
+          begin
+            LBreak := K;
+            Break;
+          end;
         end;
       end;
 

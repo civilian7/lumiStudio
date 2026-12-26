@@ -487,7 +487,8 @@ procedure TMdiChildFrame.PressedInside(ATarget: Vcl.Base.Controls.TControl);
 begin
   if Assigned(FClient) and Assigned(FForm) then
     { 눌린 컨트롤이 포커스를 받을 것이면 그리로 가게 둔다 }
-    FClient.Activate(Self, (ATarget = Self) or not FForm.HoldsControl(ATarget) or not ATarget.CanFocus);
+    FClient.Activate(Self, (ATarget = Self) or not FForm.HoldsControl(ATarget) or
+      not (ATarget.TabStop and ATarget.CanFocus));
 end;
 
 procedure TMdiChildFrame.FocusedInside(ATarget: Vcl.Base.Controls.TControl);

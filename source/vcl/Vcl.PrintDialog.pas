@@ -43,7 +43,11 @@ type
     /// <summary>지정한 페이지 구간(<c>PageFrom</c>~<c>PageTo</c>).</summary>
     prPageRange,
     /// <summary>선택 영역만. 호출자가 선택을 넘겨 주지 않으면 고를 수 없습니다.</summary>
-    prSelection
+    prSelection,
+    /// <summary>현재 페이지(<c>PageFrom = PageTo</c> = 현재 페이지). 호출자가 현재 페이지를 넘겨 주지 않으면 고를 수 없습니다.</summary>
+    prCurrentPage,
+    /// <summary>커서가 있는 줄부터 그 페이지 끝까지 — 반쯤 인쇄된 종이에 이어 찍을 때. 호출자가 허락할 때만 보입니다.</summary>
+    prFromCursor
   );
 
   /// <summary>인쇄 대화상자가 돌려주는 값.</summary>
@@ -56,9 +60,9 @@ type
     PrinterName: string;
     /// <summary>인쇄 범위.</summary>
     Range: TPrintDialogRange;
-    /// <summary>시작 페이지(<c>Range = prPageRange</c> 일 때만).</summary>
+    /// <summary>시작 페이지(<c>Range</c> 가 <c>prPageRange</c>·<c>prCurrentPage</c> 일 때만).</summary>
     PageFrom: Integer;
-    /// <summary>끝 페이지(<c>Range = prPageRange</c> 일 때만).</summary>
+    /// <summary>끝 페이지(<c>Range</c> 가 <c>prPageRange</c>·<c>prCurrentPage</c> 일 때만).</summary>
     PageTo: Integer;
     /// <summary>매수. 1 이상입니다.</summary>
     Copies: Integer;
@@ -68,6 +72,8 @@ type
     InkLevel: Integer;
     /// <summary>파일로 인쇄.</summary>
     PrintToFile: Boolean;
+    /// <summary>범위 안에서 홀수·짝수 페이지만 낼지. 「현재 페이지」 를 고르면 늘 <c>psAll</c> 입니다.</summary>
+    PageSet: TPrintPageSet;
   end;
 
   /// <summary>테마를 따르는 인쇄 대화상자.</summary>
@@ -93,8 +99,12 @@ type
     FRdoAll: TRadioButton;
     FRdoPages: TRadioButton;
     FRdoSelection: TRadioButton;
+    FRdoCurrent: TRadioButton;
+    FRdoFromCursor: TRadioButton;
+    FCmbPageSet: TComboBox;
     FSldInk: TSlider;
 
+    FCurrentPage: Integer;
     FHasSelection: Boolean;
     FMaxPage: Integer;
     FResult: TPrintResult;
@@ -109,7 +119,11 @@ type
     procedure DoPropsClick(ASender: TObject);
     /// <summary>페이지 칸을 만지면 '페이지 지정' 이 저절로 켜진다(윈도우와 같은 동작).</summary>
     procedure DoPageEditChange(ASender: TObject);
+    /// <summary>한 쪽만 찍는 「현재 페이지」 에서는 홀수·짝수를 고를 수 없게 한다.</summary>
+    procedure DoRangeClick(ASender: TObject);
     procedure LoadPrinters;
+    class function Ask(AMaxPage: Integer; AHasSelection: Boolean; ACurrentPage: Integer; AFromCursor: Boolean;
+      AInkLevel: Integer; APageSet: TPrintPageSet): TPrintResult; static;
   protected
     procedure InitializeNewForm; override;
     procedure CreateControls; override;
@@ -120,22 +134,37 @@ type
     ///   선택 영역이 있는지. False 면 '선택 영역' 을 고를 수 없게 막습니다 —
     ///   고를 수 있는데 아무 일도 안 일어나는 것보다 낫습니다.
     /// </param>
-    /// <param name="AInkLevel">농도의 처음 값(%).</param>
     /// <returns>사용자가 고른 값. 취소하면 <c>Confirmed = False</c>.</returns>
     class function Execute(AMaxPage: Integer = 0;
-      AHasSelection: Boolean = False; AInkLevel: Integer = 100): TPrintResult; static;
+      AHasSelection: Boolean = False): TPrintResult; overload; static;
+    /// <summary>현재 페이지·현재 줄부터도 고를 수 있는 인쇄 대화상자를 띄웁니다.</summary>
+    /// <param name="AMaxPage">문서의 마지막 페이지. 0 이면 페이지 수를 모른다는 뜻입니다.</param>
+    /// <param name="AHasSelection">선택 영역이 있는지.</param>
+    /// <param name="ACurrentPage">현재 페이지(1부터). 0 이면 '현재 페이지' 를 고를 수 없습니다.</param>
+    /// <param name="AFromCursor">True 면 '현재 줄부터' 를 보입니다. 호출자가 그 범위를 인쇄할 수 있을 때만 줍니다.</param>
+    /// <param name="AInkLevel">농도의 처음 값(%).</param>
+    /// <returns>사용자가 고른 값. 취소하면 <c>Confirmed = False</c>.</returns>
+    /// <remarks>
+    ///   주의: <c>AFromCursor</c> 에 기본값을 두지 않습니다. 셋째 값이 예전에는 농도였고 델파이용 SC 에서는 현재
+    ///   페이지라, 정수 셋째 값까지만 준 호출이 컴파일되면 한쪽에서 뜻이 조용히 바뀝니다. 지금은 컴파일 오류가 납니다.
+    /// </remarks>
+    class function Execute(AMaxPage: Integer; AHasSelection: Boolean; ACurrentPage: Integer;
+      AFromCursor: Boolean; AInkLevel: Integer = 100): TPrintResult; overload; static;
   end;
 
 /// <summary>인쇄 대화상자를 띄워 어느 프린터로, 어떤 범위·매수로 보낼지 확인합니다.</summary>
 /// <param name="AMaxPage">문서의 쪽 수(「끝」 칸의 처음 값). 모르면 0.</param>
 /// <param name="AResult">고른 값 — 범위·매수·한 부씩은 호출자가 인쇄에 반영한다.</param>
 /// <param name="AInkLevel">농도의 처음 값(%).</param>
+/// <param name="ACurrentPage">현재 페이지(1부터). 0 이면 '현재 페이지' 를 고를 수 없다.</param>
+/// <param name="APageSet">홀수·짝수의 처음 값.</param>
 /// <returns>인쇄를 누르면 <c>True</c>, 취소하면 <c>False</c>.</returns>
 /// <remarks>
 ///   고른 프린터를 <c>Vcl.Printers.Printer</c> 에 반영한 뒤 돌아온다 —
 ///   <c>TPrintJob.Print</c> 가 인쇄를 시작하기 전에 부른다.
 /// </remarks>
-function PrintConfirmPrinter(AMaxPage: Integer; out AResult: TPrintResult; AInkLevel: Integer = 100): Boolean;
+function PrintConfirmPrinter(AMaxPage: Integer; out AResult: TPrintResult; AInkLevel: Integer = 100;
+  ACurrentPage: Integer = 0; APageSet: TPrintPageSet = psAll): Boolean;
 
 implementation
 
@@ -295,11 +324,20 @@ begin
   var LRangeW := CGRP_RANGE_W - CGRP_PAD * 2;
   var LRy := CGRP_TOP;
 
+  { 오른쪽 칸 — 첫 줄은 '현재 페이지', 셋째 줄은 '현재 줄부터'. 왼쪽 라디오는 그 앞까지만. }
+  var LHalfW := 140;
+  var LRightX := CGRP_PAD + 150;
   FRdoAll := TRadioButton.Create(FGrpRange);
   FRdoAll.Parent := FGrpRange;
   FRdoAll.Caption := SLangDef('print.range.all', '모두');
-  FRdoAll.SetBounds(Sc(CGRP_PAD), Sc(LRy), Sc(LRangeW), Sc(22));
+  FRdoAll.SetBounds(Sc(CGRP_PAD), Sc(LRy), Sc(LHalfW), Sc(22));
   FRdoAll.Checked := True;
+  FRdoAll.OnClick := DoRangeClick;
+  FRdoCurrent := TRadioButton.Create(FGrpRange);
+  FRdoCurrent.Parent := FGrpRange;
+  FRdoCurrent.Caption := SLangDef('print.range.current', '현재 페이지');
+  FRdoCurrent.SetBounds(Sc(LRightX), Sc(LRy), Sc(LRangeW - LRightX + CGRP_PAD), Sc(22));
+  FRdoCurrent.OnClick := DoRangeClick;
 
   LRy := LRy + CGRP_ROW;
   FRdoPages := TRadioButton.Create(FGrpRange);
@@ -308,6 +346,7 @@ begin
   { 주의: 글자가 들어갈 만큼 넉넉히 준다 — 라디오·라벨은 좁으면 조용히 말줄임표가 붙는다.
     '페이지 지정' 은 라디오 동그라미 몫까지 있어야 해서 112 다. 합계는 아래 주석 참조. }
   FRdoPages.SetBounds(Sc(CGRP_PAD), Sc(LRy), Sc(112), Sc(22));
+  FRdoPages.OnClick := DoRangeClick;
 
   var LFromLbl := TLabel.Create(FGrpRange);
   LFromLbl.Parent := FGrpRange;
@@ -336,7 +375,13 @@ begin
   FRdoSelection := TRadioButton.Create(FGrpRange);
   FRdoSelection.Parent := FGrpRange;
   FRdoSelection.Caption := SLangDef('print.range.selection', '선택 영역');
-  FRdoSelection.SetBounds(Sc(CGRP_PAD), Sc(LRy), Sc(LRangeW), Sc(22));
+  FRdoSelection.SetBounds(Sc(CGRP_PAD), Sc(LRy), Sc(LHalfW), Sc(22));
+  FRdoSelection.OnClick := DoRangeClick;
+  FRdoFromCursor := TRadioButton.Create(FGrpRange);
+  FRdoFromCursor.Parent := FGrpRange;
+  FRdoFromCursor.Caption := SLangDef('print.range.fromcursor', '현재 줄부터');
+  FRdoFromCursor.SetBounds(Sc(LRightX), Sc(LRy), Sc(LRangeW - LRightX + CGRP_PAD), Sc(22));
+  FRdoFromCursor.OnClick := DoRangeClick;
 
   { ---- 인쇄 매수 ---- }
   FGrpCopies := TGroupBox.Create(LBody);
@@ -353,6 +398,16 @@ begin
   FEdtCopies.Parent := FGrpCopies;
   FEdtCopies.SetBounds(Sc(CGRP_PAD + 40), Sc(CGRP_TOP), Sc(56), Sc(CCTRL_H));
   FEdtCopies.Text := '1';
+
+  { 둘째 줄 — 범위 안에서 홀수·짝수만(양면을 손으로 뒤집어 찍을 때). }
+  FCmbPageSet := TComboBox.Create(FGrpCopies);
+  FCmbPageSet.Parent := FGrpCopies;
+  FCmbPageSet.Style := csDropDownList;
+  FCmbPageSet.Items.Add(SLangDef('print.set.all', '모든 페이지'));
+  FCmbPageSet.Items.Add(SLangDef('print.set.odd', '홀수 페이지'));
+  FCmbPageSet.Items.Add(SLangDef('print.set.even', '짝수 페이지'));
+  FCmbPageSet.ItemIndex := 0;
+  FCmbPageSet.SetBounds(Sc(CGRP_PAD), Sc(CGRP_TOP + CGRP_ROW), Sc(CGRP_COPIES_W - CGRP_PAD * 2), Sc(CCTRL_H));
 
   FChkCollate := TCheckBox.Create(FGrpCopies);
   FChkCollate.Parent := FGrpCopies;
@@ -608,6 +663,13 @@ begin
   begin
     FRdoPages.Checked := True;
   end;
+
+  DoRangeClick(FRdoPages);
+end;
+
+procedure TPrintDialog.DoRangeClick(ASender: TObject);
+begin
+  FCmbPageSet.Enabled := not FRdoCurrent.Checked;
 end;
 
 procedure TPrintDialog.CollectResult;
@@ -629,6 +691,11 @@ begin
   FResult.Collate := FChkCollate.Checked;
   FResult.InkLevel := Round(FSldInk.Position);
   FResult.PrintToFile := FChkToFile.Checked;
+  { 현재 페이지가 짝수인데 「홀수 페이지」 가 남아 있으면 한 장도 안 나온다. }
+  if (FCmbPageSet.ItemIndex > 0) and not FRdoCurrent.Checked then
+  begin
+    FResult.PageSet := TPrintPageSet(FCmbPageSet.ItemIndex);
+  end;
 
   if FRdoPages.Checked then
   begin
@@ -658,6 +725,18 @@ begin
     FResult.Range := prSelection;
   end
   else
+  if FRdoCurrent.Checked then
+  begin
+    FResult.Range := prCurrentPage;
+    FResult.PageFrom := FCurrentPage;
+    FResult.PageTo := FCurrentPage;
+  end
+  else
+  if FRdoFromCursor.Checked then
+  begin
+    FResult.Range := prFromCursor;
+  end
+  else
   begin
     FResult.Range := prAllPages;
   end;
@@ -679,8 +758,19 @@ begin
   end;
 end;
 
-class function TPrintDialog.Execute(AMaxPage: Integer;
-  AHasSelection: Boolean; AInkLevel: Integer): TPrintResult;
+class function TPrintDialog.Execute(AMaxPage: Integer; AHasSelection: Boolean): TPrintResult;
+begin
+  Result := Ask(AMaxPage, AHasSelection, 0, False, 100, psAll);
+end;
+
+class function TPrintDialog.Execute(AMaxPage: Integer; AHasSelection: Boolean; ACurrentPage: Integer;
+  AFromCursor: Boolean; AInkLevel: Integer): TPrintResult;
+begin
+  Result := Ask(AMaxPage, AHasSelection, ACurrentPage, AFromCursor, AInkLevel, psAll);
+end;
+
+class function TPrintDialog.Ask(AMaxPage: Integer; AHasSelection: Boolean; ACurrentPage: Integer; AFromCursor: Boolean;
+  AInkLevel: Integer; APageSet: TPrintPageSet): TPrintResult;
 begin
   Result := Default(TPrintResult);
   Result.PrinterIndex := -1;
@@ -692,6 +782,11 @@ begin
 
     { 선택 영역이 없으면 고를 수 없게 — 눌리는데 아무 일도 안 일어나는 항목을 두지 않는다. }
     LDlg.FRdoSelection.Enabled := AHasSelection;
+    LDlg.FCurrentPage := ACurrentPage;
+    LDlg.FRdoCurrent.Enabled := ACurrentPage > 0;
+    { 이어 찍기는 문서 쪽이 그 범위를 그릴 수 있어야 한다 — 못 하는 호출자에게는 아예 보이지 않는다. }
+    LDlg.FRdoFromCursor.Visible := AFromCursor;
+    LDlg.FCmbPageSet.ItemIndex := Ord(APageSet);
     LDlg.FSldInk.Position := if AInkLevel = 0 then 100 else AInkLevel;
 
     if AMaxPage > 0 then
@@ -716,9 +811,10 @@ end;
 
 { 주의: 인쇄 잡(TPrintJob.Print)이 인쇄 직전에 부른다. 고른 프린터를 여기서 Printer 에
   반영한다 — 대화상자는 고른 값을 돌려줄 뿐 프린터를 바꾸지 않는다. }
-function PrintConfirmPrinter(AMaxPage: Integer; out AResult: TPrintResult; AInkLevel: Integer = 100): Boolean;
+function PrintConfirmPrinter(AMaxPage: Integer; out AResult: TPrintResult; AInkLevel: Integer = 100;
+  ACurrentPage: Integer = 0; APageSet: TPrintPageSet = psAll): Boolean;
 begin
-  var LResult := TPrintDialog.Execute(AMaxPage, False, AInkLevel);
+  var LResult := TPrintDialog.Ask(AMaxPage, False, ACurrentPage, False, AInkLevel, APageSet);
   AResult := LResult;
   Result := LResult.Confirmed;
 

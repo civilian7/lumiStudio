@@ -40,6 +40,7 @@ EXPORTS
     LumiMysql_BindParamCount
     LumiMysql_BindInt64
     LumiMysql_BindDouble
+    LumiMysql_BindDecimal
     LumiMysql_BindText
     LumiMysql_BindBlob
     LumiMysql_BindNull

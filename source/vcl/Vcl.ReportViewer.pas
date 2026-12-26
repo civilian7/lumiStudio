@@ -1590,6 +1590,7 @@ begin
   var Options := ReportPrintOptions(FPages);
   Options.ConfirmPrinter := FConfirmPrinter;
   Options.InkLevel := FInkLevel;
+  Options.CurrentPage := PageNumber;
   Result := TPrintJob.Print(ReportPrintable(FPages, FBarcodeTrim), Options) > 0;
 end;
 

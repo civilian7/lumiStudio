@@ -74,8 +74,10 @@ type
     FHostSteps: Integer;
     FOwnedByHost: Boolean;
     FHostInFront: Boolean;
+    FDialogStep: TProc<TCustomWinForm>;
     procedure StepHost(ASender: TObject);
     procedure AnswerPrintDialog(ASender: TObject);
+    procedure StepPrintDialog(ASender: TObject);
     procedure CloseShown(ASender: TObject);
     procedure BandPrinted(ASender: TObject; ABand: TReportBand; var APrint: Boolean);
   protected
@@ -85,6 +87,8 @@ type
     procedure SignedCode_TakesTheReportsKey;
     procedure InkLevel_LightensAndDarkensThePaper;
     procedure InkLevel_IsAskedInTheDialog;
+    procedure Range_IsAskedInTheDialog;
+    procedure Export_OddOrEvenPages;
     procedure Painter_InkIsWhereTheEngineSays;
     procedure Painter_PictureOfAPage;
     procedure Barcodes_HaveBars;
@@ -322,10 +326,161 @@ begin
   var Watch := autofree TTimer.Create(nil);
   Watch.Interval := 100;
   Watch.OnTimer := AnswerPrintDialog;
-  var Choice := TPrintDialog.Execute(3, False, 80);
+  var Choice := TPrintDialog.Execute(3, False, 0, False, 80);
   Chk.AreEqual('80%', FShownDialog, 'it begins with what the program says');
   Chk.IsTrue(Choice.Confirmed);
   Chk.AreEqual(120, Choice.InkLevel, 'what was chosen, in steps of five');
+end;
+
+{ the radio button, combo box or label with ACaption (any, when that is empty) }
+function PartOf(AParent: TWinControl; AWanted: TControlClass; const ACaption: string): TControl;
+begin
+  Result := nil;
+  for var I := 0 to AParent.ControlCount - 1 do
+  begin
+    var Child := AParent.Controls[I];
+    if (Child is AWanted) and ((ACaption = '') or (Child is TRadioButton) and (TRadioButton(Child).Caption = ACaption)) then
+      Exit(Child);
+    if Child is TWinControl then
+      Result := PartOf(TWinControl(Child), AWanted, ACaption);
+    if Result <> nil then
+      Exit;
+  end;
+end;
+
+{ the combo box with the odd and even pages }
+function PageSetBox(AParent: TWinControl): TComboBox;
+begin
+  Result := nil;
+  for var I := 0 to AParent.ControlCount - 1 do
+  begin
+    var Child := AParent.Controls[I];
+    if (Child is TComboBox) and (TComboBox(Child).Items.IndexOf(SLang('print.set.odd')) >= 0) then
+      Exit(TComboBox(Child));
+    if Child is TWinControl then
+      Result := PageSetBox(TWinControl(Child));
+    if Result <> nil then
+      Exit;
+  end;
+end;
+
+procedure TReportScreenTests.StepPrintDialog(ASender: TObject);
+begin
+  for var I := 0 to Screen.CustomFormCount - 1 do
+    if Screen.CustomForms[I] is TPrintDialog then
+    begin
+      TTimer(ASender).Enabled := False;
+      var Dialog := Screen.CustomForms[I];
+      FDialogStep(Dialog);
+      if ShotFolder <> '' then
+      begin
+        Application.ProcessMessages;
+        var Picture := autofree TBitmap.Create;
+        Picture.SetSize(Dialog.Width, Dialog.Height);
+        PrintWindow(Dialog.Handle, Picture.Canvas.Handle, 2);
+        Picture.SaveToFile(TPath.Combine(ShotFolder, Format('printdialog-%d.bmp', [TTimer(ASender).Tag])));
+      end;
+      TDialogFooter(PartOf(Dialog, TDialogFooter, '')).OnClick(dbOK);
+      Exit;
+    end;
+end;
+
+procedure TReportScreenTests.Range_IsAskedInTheDialog;
+
+  function Asked(ACurrentPage: Integer; AFromCursor: Boolean; ATag: Integer; const AStep: TProc<TCustomWinForm>): TPrintResult;
+  begin
+    FDialogStep := AStep;
+    var Watch := autofree TTimer.Create(nil);
+    Watch.Tag := ATag;
+    Watch.Interval := 100;
+    Watch.OnTimer := StepPrintDialog;
+    Result := TPrintDialog.Execute(9, False, ACurrentPage, AFromCursor);
+  end;
+
+begin
+  { nobody said where the reader is: neither can be chosen }
+  var Current := False;
+  var FromCursor := False;
+  var Choice := Asked(0, False, 1,
+    procedure(ADialog: TCustomWinForm)
+    begin
+      Current := PartOf(ADialog, TRadioButton, SLang('print.range.current')).Enabled;
+      FromCursor := PartOf(ADialog, TRadioButton, SLang('print.range.fromcursor')).Visible;
+      PageSetBox(ADialog).ItemIndex := 2;
+    end);
+  Chk.IsFalse(Current, 'no current page');
+  Chk.IsFalse(FromCursor, 'no line');
+  Chk.IsTrue(Choice.Confirmed and (Choice.Range = prAllPages), 'all pages');
+  Chk.IsTrue(Choice.PageSet = psEven, 'the even ones');
+
+  { the current page alone: odd or even is nothing to ask then }
+  var SetEnabled := True;
+  Choice := Asked(4, False, 2,
+    procedure(ADialog: TCustomWinForm)
+    begin
+      PageSetBox(ADialog).ItemIndex := 1;
+      var Current := TRadioButton(PartOf(ADialog, TRadioButton, SLang('print.range.current')));
+      Current.Checked := True;
+      Current.OnClick(Current);
+      SetEnabled := PageSetBox(ADialog).Enabled;
+    end);
+  Chk.IsFalse(SetEnabled, 'the odd and even pages');
+  Chk.IsTrue(Choice.Range = prCurrentPage, 'the current page');
+  Chk.AreEqual(4, Choice.PageFrom);
+  Chk.AreEqual(4, Choice.PageTo);
+  Chk.IsTrue(Choice.PageSet = psAll, 'page 4 is not lost to the odd ones');
+
+  Choice := Asked(4, True, 3,
+    procedure(ADialog: TCustomWinForm)
+    begin
+      TRadioButton(PartOf(ADialog, TRadioButton, SLang('print.range.fromcursor'))).Checked := True;
+    end);
+  Chk.IsTrue(Choice.Range = prFromCursor, 'from the line');
+end;
+
+procedure TReportScreenTests.Export_OddOrEvenPages;
+
+  { all the text of a zip's parts }
+  function TextOf(const AFileName: string): string;
+  begin
+    Result := '';
+    var Zip := autofree TZipFile.Create;
+    Zip.Open(AFileName, zmRead);
+    for var I := 0 to Zip.FileCount - 1 do
+      if Zip.FileNames[I].EndsWith('.xml') then
+      begin
+        var Bytes: TBytes;
+        Zip.Read(I, Bytes);
+        Result := Result + TEncoding.UTF8.GetString(Bytes);
+      end;
+    Zip.Close;
+  end;
+
+begin
+  FReport.Template.Text := '{"report":1,"title":"t","bands":[{"type":"data","table":"sales","height":8,' +
+    '"items":[{"type":"text","left":0,"top":0,"width":60,"height":8,"text":"[product]"}],"bands":[' +
+    '{"type":"groupHeader","expression":"product","newPage":true,"height":5}]}]}';
+  FRows.AppendRecord(['third', 1]);
+  var Pages := autofree FReport.Prepare;
+  Chk.AreEqual(3, Pages.Count);
+  var Printed := ReportPrintable(Pages);
+  for var Extension in TArray<string>.Create('.xlsx', '.hwpx') do
+  begin
+    var Options := ReportPrintOptions(Pages);
+    var FileName := TPath.Combine(ExtractFilePath(ParamStr(0)), 'report-odd' + Extension);
+    var Filter := TPrintExport.IndexOfExtension(Extension);
+    Options.PageSet := psOdd;
+    Chk.AreEqual(1, TPrintExport.Execute(Filter, Printed, Options, FileName, 96), Extension);
+    var Text := TextOf(FileName);
+    Chk.IsTrue((Pos('지우개', Text) > 0) and (Pos('third', Text) > 0), Extension + ': the first and the third');
+    Chk.IsTrue(Pos('eraser', Text) = 0, Extension + ': not the second');
+    Options.PageSet := psEven;
+    TPrintExport.Execute(Filter, Printed, Options, FileName, 96);
+    Text := TextOf(FileName);
+    Chk.IsTrue((Pos('eraser', Text) > 0) and (Pos('third', Text) = 0), Extension + ': the second alone');
+    System.SysUtils.DeleteFile(FileName);
+  end;
+  Printed := nil;
 end;
 
 procedure TReportScreenTests.AnswerPrintDialog(ASender: TObject);

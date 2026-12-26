@@ -270,8 +270,9 @@ begin
   end;
 
   { 주의: 같은 파일이면 할 일이 없다 — 원본을 공유 모드로 연 채 대상을 새로 만들면(CREATE_ALWAYS) 원본이 0 바이트로
-    잘렸다. }
-  if SameText(ExpandFileName(ASrcFileName), ExpandFileName(ADstFileName)) then
+    잘렸다. 이름이 달라도 같은 파일(8.3 이름·하드 링크·정션)일 수 있어 디스크의 파일 번호로도 본다. }
+  if SameText(ExpandFileName(ASrcFileName), ExpandFileName(ADstFileName)) or
+    OsIsSameFile(ASrcFileName, ADstFileName) then
   begin
     Exit(True);
   end;

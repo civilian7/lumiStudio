@@ -36,6 +36,7 @@ EXPORTS
     LumiOracle_BindParamCount
     LumiOracle_BindInt64
     LumiOracle_BindDouble
+    LumiOracle_BindNumber
     LumiOracle_BindText
     LumiOracle_BindBlob
     LumiOracle_BindNull

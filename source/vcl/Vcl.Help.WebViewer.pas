@@ -256,13 +256,12 @@ begin
     VCL 의 <c>SetVisible</c> 이 보이게 하면서 제 나름의 배치를 다시 걸기 때문이다.
     그러면 예열이 화면 밖(-32000)에 둔 자리가 그대로 남아, 팝업은 「떠 있는데」
     화면에는 아무것도 없다.
-    주의: <c>Visible := True</c> 를 <b>먼저</b> 두는 것은 VCL 의 장부를 맞추기 위해서다 —
-    그것이 False 로 남으면 나중에 <c>Hide</c> 가 아무 일도 하지 않아 <b>팝업이 안 닫힌다</b>. }
-  Visible := True;
-
+    주의: <c>Visible := True</c> 는 창이 뜬 <b>뒤</b>에 둔다 — 먼저 두면 <c>Show</c> 처럼 창을 띄우며 활성화해
+    포커스를 가져간다. }
   Winapi.Windows.SetWindowPos(Handle, HWND_TOPMOST,
     LRect.Left, LRect.Top, LRect.Width, LRect.Height,
     SWP_NOACTIVATE or SWP_SHOWWINDOW);
+  Visible := True;
 
   { 주의: <b>본문은 <u>창이 보인 뒤에</u> 넣는다.</b> 숨어 있는 동안 넣으면 WebView2 가
     그것을 그리지 않고 <b>빈 화면</b>으로 남는다 — 팝업은 제자리에 뜨는데 안이 비어 있다.

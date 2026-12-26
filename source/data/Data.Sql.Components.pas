@@ -1265,6 +1265,7 @@ uses
   System.Log,
   System.Lang,
   Data.FmtBcd,
+  Data.Sql.Numbers,
   Data.Sql.BlobLazy,
   { the drivers: each one registers its factory, so TDatabase.Driver opens any of them }
   Data.Sql.SQLite.Provider,
@@ -2583,29 +2584,34 @@ begin
   end;
 end;
 
-// 정수 필드에 온 값이 숫자인데 Int64 에 안 들어가면 알린다 — 조용히 빈 값이 되면 틀린 합계가 그대로 쓰인다.
-//   숫자가 아닌 글(SQLite 의 느슨한 열)은 지금처럼 빈 값으로 둔다.
-procedure RaiseIfIntegerOverflow(const ACell: string);
+// 서버가 준 글자 → 정수 필드의 값. 숫자인데 정수 필드에 담을 수 없으면(소수가 있거나 Int64 를 넘으면) 알린다 —
+//   조용히 빈 값이 되면 틀린 합계가 그대로 쓰인다. 숫자가 아닌 글(SQLite 의 느슨한 열)은 빈 값으로 둔다.
+procedure ReadIntegerCell(const ACell: string; var AValue: Variant);
 begin
-  var LDigits := 0;
-
-  for var I := 1 to Length(ACell) do
+  var LInteger: Int64;
+  if TryStrToInt64(ACell, LInteger) then
   begin
-    if CharInSet(ACell[I], ['0'..'9']) then
-    begin
-      Inc(LDigits);
-    end
-    else
-    if not ((I = 1) and CharInSet(ACell[I], ['-', '+'])) then
-    begin
-      Exit;
-    end;
+    AValue := LInteger;
+    Exit;
   end;
 
-  if LDigits > 0 then
+  var LNumber: TDecimalNumber;
+  if not TryParseDecimal(ACell, LNumber) then
   begin
+    AValue := Null;
+    Exit;
+  end;
+
+  // 5.000 은 정수 5 다
+  var LPoint := Pos('.', LNumber.Text);
+  if (LPoint > 0) and (Copy(LNumber.Text, LPoint + 1, MaxInt).Trim(['0']) <> '') then
+    raise EDatabaseError.CreateFmt('The value %s has a fraction: it does not fit an integer field', [ACell]);
+
+  if LPoint > 0 then
+    SetLength(LNumber.Text, LPoint - 1);
+  if not TryStrToInt64(LNumber.Text, LInteger) then
     raise EDatabaseError.CreateFmt('The value %s does not fit an integer field (Int64)', [ACell]);
-  end;
+  AValue := LInteger;
 end;
 
 // TParam → TParamValue 변환(DataType 기준 팩토리 디스패치). BuildExecutionSQL 이 사용한다.
@@ -3432,7 +3438,6 @@ var
   LCell: string;
   LFS: TFormatSettings;
   LDt: TDateTime;
-  LIn: Int64;
 begin
   if AQR = nil then
   begin
@@ -3468,13 +3473,7 @@ begin
           case SchemaDefs[LSchemaIdx].DataType of
             ftInteger, ftSmallint, ftLargeint:
               begin
-                if TryStrToInt64(LCell, LIn) then
-                  LValues[LSchemaIdx] := LIn
-                else
-                begin
-                  RaiseIfIntegerOverflow(LCell);
-                  LValues[LSchemaIdx] := Null;
-                end;
+                ReadIntegerCell(LCell, LValues[LSchemaIdx]);
               end;
             ftFloat, ftCurrency, ftBCD:
               begin
@@ -5138,14 +5137,7 @@ begin
       case SchemaDefs[LSchemaIdx].DataType of
         ftInteger, ftSmallint, ftLargeint:
           begin
-            var LIn: Int64;
-            if TryStrToInt64(LCell, LIn) then
-              LRow[LSchemaIdx] := LIn
-            else
-            begin
-              RaiseIfIntegerOverflow(LCell);
-              LRow[LSchemaIdx] := Null;
-            end;
+            ReadIntegerCell(LCell, LRow[LSchemaIdx]);
           end;
         ftFloat, ftCurrency, ftBCD:
           begin
