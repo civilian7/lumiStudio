@@ -198,6 +198,7 @@ type
     Kind: TParamKind;
     IntValue: Int64;   // pkInteger / pkBoolean
     FloatValue: Double;// pkFloat
+    IsDecimal: Boolean; // pkFloat 인데 Value 가 십진 글자 그대로('.' 구분자) — 드라이버는 Double 대신 이 글자를 보낸다
     DateValue: TDateTime; // pkDateTime
     BlobData: TBytes;  // pkBlob
     Direction: TParamDirection;  // 기본 pdIn (Default 초기화)
@@ -209,6 +210,11 @@ type
     class function FromInt(const AName: string; AValue: Int64): TParamValue; static;
     /// <summary>이름을 지정한 배정밀도 실수 입력 파라미터를 생성하고 FloatToStr로 문자열 표현도 저장한다.</summary>
     class function FromFloat(const AName: string; AValue: Double): TParamValue; static;
+    /// <summary>금액 입력 파라미터를 생성한다. Kind 는 pkFloat 이고 소수 자리는 Value 에 정확히 남는다.</summary>
+    class function FromCurrency(const AName: string; const AValue: Currency): TParamValue; static;
+    /// <summary>십진수 글자('.' 구분자, 지수 없음)를 담은 입력 파라미터를 생성한다. Kind 는 pkFloat 이다.</summary>
+    /// <exception cref="EConvertError">숫자가 아닐 때.</exception>
+    class function FromDecimal(const AName, AText: string): TParamValue; static;
     /// <summary>참과 거짓을 각각 1과 0으로 담는 명명 입력 파라미터를 생성한다.</summary>
     class function FromBool(const AName: string; AValue: Boolean): TParamValue; static;
     /// <summary>날짜·시간 값을 담은 명명 입력 파라미터를 생성하고 초 단위 문자열 표현도 저장한다.</summary>
@@ -222,6 +228,8 @@ type
     /// <param name="AKind">회수될 값의 타입</param>
     /// <returns>Direction=pdOut, 지정 Kind 로 초기화된 TParamValue</returns>
     class function FromOut(const AName: string; AKind: TParamKind): TParamValue; static;
+    /// <summary>pkFloat 값의 글자. 금액·십진수는 적힌 자리 그대로, 실수는 FloatToStr 로 만든다.</summary>
+    function NumberText: string;
   end;
 
   /// <summary>방언이 지원하지 않는 기능 요청(예: 비-Oracle 방언에 OUT 파라미터).</summary>
@@ -1017,6 +1025,31 @@ begin
   Result.FloatValue := AValue;
   Result.Value := FloatToStr(AValue);
   Result.Kind := pkFloat;
+end;
+
+class function TParamValue.FromCurrency(const AName: string; const AValue: Currency): TParamValue;
+begin
+  Result := Default(TParamValue);
+  Result.Name := AName;
+  Result.FloatValue := CurrToFloat(AValue);
+  Result.Value := CurrToStr(AValue, TFormatSettings.Invariant);
+  Result.Kind := pkFloat;
+  Result.IsDecimal := True;
+end;
+
+class function TParamValue.FromDecimal(const AName, AText: string): TParamValue;
+begin
+  Result := Default(TParamValue);
+  Result.Name := AName;
+  Result.FloatValue := StrToFloat(AText, TFormatSettings.Invariant);
+  Result.Value := AText;
+  Result.Kind := pkFloat;
+  Result.IsDecimal := True;
+end;
+
+function TParamValue.NumberText: string;
+begin
+  Result := if IsDecimal then Value else FloatToStr(FloatValue);
 end;
 
 class function TParamValue.FromBool(const AName: string; AValue: Boolean): TParamValue;

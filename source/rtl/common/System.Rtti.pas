@@ -2944,7 +2944,17 @@ begin
     ftDouble:   begin D  := Tmp; TValue.Make(@D, Ti,aDest); end;
     ftExtended: begin E  := Tmp; TValue.Make(@E, Ti,aDest); end;
     ftComp:     begin Co := Tmp; TValue.Make(@Co,Ti,aDest); end;
-    ftCurr:     begin Cu := Tmp; TValue.Make(@Cu,Ti,aDest); end;
+    ftCurr:
+      begin
+      { a Currency holds whole numbers of up to 922337203685477 }
+      if (Tmp > High(Int64) div 10000) or (Tmp < Low(Int64) div 10000) then
+        begin
+        aRes := False;
+        Exit;
+        end;
+      PInt64(@Cu)^ := Tmp * 10000;
+      TValue.Make(@Cu,Ti,aDest);
+      end;
   else
     aRes := False;
     Exit;
@@ -3118,7 +3128,15 @@ begin
         ftSingle:   begin          TValue.Make(@S, Ti,aDest); end;
         ftDouble:   begin D := S;  TValue.Make(@D, Ti,aDest); end;
         ftExtended: begin E := S;  TValue.Make(@E, Ti,aDest); end;
-        ftCurr:     begin Cu := S; TValue.Make(@Cu,Ti,aDest); end;
+        ftCurr:
+          begin
+          if not TryFloatToCurr(S, Cu) then
+            begin
+            aRes := False;
+            Exit;
+            end;
+          TValue.Make(@Cu,Ti,aDest);
+          end;
       end;
       end;
     ftDouble:
@@ -3128,7 +3146,15 @@ begin
         ftSingle:   begin S  := D; TValue.Make(@S, Ti,aDest); end;
         ftDouble:   begin          TValue.Make(@D, Ti,aDest); end;
         ftExtended: begin E  := D; TValue.Make(@E, Ti,aDest); end;
-        ftCurr:     begin Cu := D; TValue.Make(@Cu,Ti,aDest); end;
+        ftCurr:
+          begin
+          if not TryFloatToCurr(D, Cu) then
+            begin
+            aRes := False;
+            Exit;
+            end;
+          TValue.Make(@Cu,Ti,aDest);
+          end;
       end;
       end;
     ftExtended:
@@ -3138,7 +3164,15 @@ begin
         ftSingle:   begin S  := E; TValue.Make(@S, Ti,aDest); end;
         ftDouble:   begin D  := E; TValue.Make(@D, Ti,aDest); end;
         ftExtended: begin          TValue.Make(@E, Ti,aDest); end;
-        ftCurr:     begin Cu := E; TValue.Make(@Cu,Ti,aDest); end;
+        ftCurr:
+          begin
+          if not TryFloatToCurr(E, Cu) then
+            begin
+            aRes := False;
+            Exit;
+            end;
+          TValue.Make(@Cu,Ti,aDest);
+          end;
       end;
       end;
     ftCurr:
@@ -3146,8 +3180,8 @@ begin
       Cu:=AsCurrency;
       case DestFloatType of
         ftSingle:   begin S  := Cu; TValue.Make(@S, Ti,aDest); end;
-        ftDouble:   begin D  := Cu; TValue.Make(@D, Ti,aDest); end;
-        ftExtended: begin E  := Cu; TValue.Make(@E, Ti,aDest); end;
+        ftDouble:   begin D  := CurrToFloat(Cu); TValue.Make(@D, Ti,aDest); end;
+        ftExtended: begin E  := CurrToFloat(Cu); TValue.Make(@E, Ti,aDest); end;
         ftCurr:     begin           TValue.Make(@Cu,Ti,aDest); end;
       end;
       end;
@@ -3357,25 +3391,23 @@ procedure TValue.CastQWordToFloat(out aRes: Boolean; out ADest: TValue; aDestTyp
 
 var
   Tmp : QWord;
-  Ti : PTypeInfo;
+  D : Double;
 
 begin
   Tmp:=FData.FAsUInt64;
-  Ti:=FloatTypeToTypeInfo(GetTypeData(aDestType)^.FloatType);
-  TValue.Make(@Tmp,Ti,aDest);
-  aRes:=True;
+  if Tmp <= QWord(High(Int64)) then
+    TValue.specialize From<Int64>(Int64(Tmp)).CastIntegerToFloat(aRes,aDest,aDestType)
+  else
+    begin
+    D:=Tmp;
+    TValue.specialize From<Double>(D).CastFloatToFloat(aRes,aDest,aDestType);
+    end;
 end;
 
 procedure TValue.CastInt64ToFloat(out aRes: Boolean; out ADest: TValue; aDestType: PTypeInfo);
 
-var
-  Tmp : Int64;
-  Ti : PTypeInfo;
 begin
-  Tmp:=AsInt64;
-  Ti:=FloatTypeToTypeInfo(GetTypeData(aDestType)^.FloatType);
-  TValue.Make(@Tmp,Ti,aDest);
-  aRes:=True;
+  CastIntegerToFloat(aRes,aDest,aDestType);
 end;
 
 procedure TValue.CastFloatToInteger(out aRes: Boolean; out ADest: TValue; aDestType: PTypeInfo);

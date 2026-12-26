@@ -18,8 +18,8 @@
 ///   않을 수 있다(BookmarkValid 는 범위만 검사하고 논리적 동일성은 보장하지 않음) — 편집(삭제)이
 ///   개입한 뒤에는 이전에 보관한 북마크를 재검증(재획득) 없이 재사용하지 않아야 한다.
 ///
-///   주의: 계약 타입(REST 서비스 계약 §3): decimal=ftFMTBCD/ftBCD(JSON 숫자, <b>유효 숫자 15자리까지</b> 정확 —
-///   System.Json 의 숫자가 Double 이라서다. 넘으면 Post 가 EDatabaseError), text·json=ftWideMemo(문자열),
+///   주의: 계약 타입(REST 서비스 계약 §3): decimal=ftFMTBCD/ftBCD(JSON 숫자, <b>금액(Currency 범위, 소수 4자리까지)이거나
+///   유효 숫자 15자리까지</b> 정확. 넘으면 Post 가 EDatabaseError), text·json=ftWideMemo(문자열),
 ///   bytes=ftBlob(base64 문자열), date='yyyy-mm-dd', time='hh:nn:ss', datetime='yyyy-mm-ddThh:nn:ss.zzzZ'.
 ///   주의: datetime 필드의 값은 <b>UTC</b> 다 — 읽을 때 'Z' 문자열을 그대로 두고, 쓸 때도 변환 없이 'Z' 를 붙인다.
 ///   (쓰기만 로컬로 간주해 바꿔 쓰면 편집할 때마다 시차만큼 밀린다.)
@@ -143,12 +143,14 @@ type
       pwkNull,
       pwkString,
       pwkInt,
+      pwkCurrency,
       pwkFloat,
       pwkBool
     );
 
     TPendingWrite = record
       B: Boolean;
+      C: Currency;
       F: Double;
       I: Int64;
       Kind: TPendingKind;
@@ -212,6 +214,9 @@ type
     function  ToPendingWrite(AField: TField; const AValue: Variant): TPendingWrite;
     procedure ViewChanged;
     function  WriteVariantToBuffer(const AValue: Variant; AField: TField; var ABuffer: TValueBuffer): Boolean;
+    procedure CheckCellEditable(AField: TField);
+    function  EditedCurrency(AField: TField; var AValue: Currency; var AIsAmount: Boolean): Boolean;
+    function  CurrentItem(AField: TField): PJsonDataValue;   // 현재 행의 칸 — 없거나 null 이면 nil
     procedure StoreEditValue(AField: TField; const AValue: Variant);
     procedure SetIndexFieldNames(const AValue: string);
     procedure SetSchemaSampleCount(const AValue: Integer);
@@ -248,6 +253,8 @@ type
     procedure SetBookmarkFlag(Buffer: TRecBuf; Value: TBookmarkFlag); override;
     procedure SetBookmarkData(Buffer: TRecBuf; Data: TBookmark); override;
     procedure SetFieldData(Field: TField; Buffer: TValueBuffer); override;
+    function  GetFieldCurrency(Field: TField; out Value: Currency): Boolean; override;
+    function  SetFieldCurrency(Field: TField; const Value: Currency): Boolean; override;
     procedure SetFiltered(Value: Boolean); override;
     procedure SetOnFilterRecord(const Value: TFilterRecordEvent); override;
     procedure SetRecNo(Value: Integer); override;
@@ -558,7 +565,13 @@ begin
       end;
     jdtFloat:
       begin
-        LText := FloatToStrF(AItem.FloatValue, ffGeneral, CMaxExactDecimalDigits, 0, TFormatSettings.Invariant);
+        // 금액(소수 4자리까지)이면 15자리에서 자르지 않는다 — 100000000000.1234 는 유효 숫자가 16자리다.
+        var LFloat := AItem.FloatValue;
+        if (VarType(AItem.VariantValue) = varCurrency) or
+          (Abs(LFloat) < 922337203685477.0) and (CurrToFloat(AItem.CurrencyValue) = LFloat) then
+          LText := CurrToStr(AItem.CurrencyValue, TFormatSettings.Invariant)
+        else
+          LText := FloatToStrF(LFloat, ffGeneral, CMaxExactDecimalDigits, 0, TFormatSettings.Invariant);
       end;
     jdtString:
       begin
@@ -1890,6 +1903,10 @@ begin
         begin
           AObj.L[LWrite.Name] := LWrite.I;
         end;
+      pwkCurrency:
+        begin
+          AObj.C[LWrite.Name] := LWrite.C;
+        end;
       pwkFloat:
         begin
           AObj.F[LWrite.Name] := LWrite.F;
@@ -1928,6 +1945,13 @@ begin
     Exit;
   end;
 
+  if IsFloatType(LType) and (VarType(AValue) = varCurrency) then
+  begin
+    Result.Kind := pwkCurrency;
+    Result.C := AValue;
+    Exit;
+  end;
+
   if IsFloatType(LType) then
   begin
     Result.Kind := pwkFloat;
@@ -1938,8 +1962,13 @@ begin
   if IsDecimalType(LType) then
   begin
     var LText := '';
+    var LBcd: TBcd;
     try
-      LText := BcdToStr(VarToBcd(AValue), TFormatSettings.Invariant);
+      LBcd := VarToBcd(AValue);
+      if VarType(AValue) = varCurrency then
+        LText := CurrToStr(AValue, TFormatSettings.Invariant)   // 소수 끝의 0 을 붙이지 않는다
+      else
+        LText := BcdToStr(LBcd, TFormatSettings.Invariant);
     except
       // 변환 실패는 셋 중 어느 것으로도 온다 — 값의 Variant 종류에 따라 VarToBcd 가 던지는 예외가 다르다.
       on E: EVariantError do
@@ -1965,6 +1994,15 @@ begin
 
     if SignificantDigits(LText) > CMaxExactDecimalDigits then
     begin
+      // 금액이면 JSON 숫자로 정확히 나간다(TJsonObject.C)
+      var LAmount: Currency;
+      if BCDToCurr(LBcd, LAmount) and (BcdCompare(CurrToBCD(LAmount), LBcd) = 0) then
+      begin
+        Result.Kind := pwkCurrency;
+        Result.C := LAmount;
+        Exit;
+      end;
+
       raise EDatabaseError.Create(SRes(@SPostDecimalTooPrecise, [AField.FieldName, LText]));
     end;
 
@@ -2051,7 +2089,10 @@ begin
   else
   if IsDecimalType(AField.DataType) then
   begin
-    Result := VarFMTBcdCreate(PBcd(@ABuffer[0])^);
+    if AField.DataType = ftBCD then
+      Result := PCurrency(@ABuffer[0])^   // TBCDField 의 버퍼는 Currency(DataSize 8)
+    else
+      Result := VarFMTBcdCreate(PBcd(@ABuffer[0])^);
   end
   else
   if AField.DataType = ftBoolean then
@@ -2197,7 +2238,10 @@ begin
     else
     if IsDecimalType(AField.DataType) then
     begin
-      PBcd(@ABuffer[0])^ := VarToBcd(AValue);
+      if AField.DataType = ftBCD then
+        PCurrency(@ABuffer[0])^ := VarAsType(AValue, varCurrency)   // TBCDField 의 버퍼는 Currency(DataSize 8)
+      else
+        PBcd(@ABuffer[0])^ := VarToBcd(AValue);
     end
     else
     if AField.DataType = ftBoolean then
@@ -2698,30 +2742,9 @@ begin
   Result := FArray.O[AItemIdx];
 end;
 
-function TJsonDataSet.GetFieldData(Field: TField; var Buffer: TValueBuffer): Boolean;
+function TJsonDataSet.CurrentItem(AField: TField): PJsonDataValue;
 begin
-  Result := False;
-  if not FCursorOpen then
-  begin
-    Exit;
-  end;
-
-  // 편집 중이면 편집 버퍼가 우선 — dsEdit 이고 아직 손대지 않은 필드는 원본 DOM 값으로 폴백(아래 계속).
-  //   dsInsert 는 원본 항목이 없으므로 편집 버퍼에 없는 필드는 곧바로 Null.
-  if FEditActive and (State in [dsEdit, dsInsert]) then
-  begin
-    var LEditValue: Variant;
-    if FEditRow.TryGetValue(Field.FieldName, LEditValue) then
-    begin
-      Exit(WriteVariantToBuffer(LEditValue, Field, Buffer));
-    end;
-
-    if State = dsInsert then
-    begin
-      Exit(False);
-    end;
-  end;
-
+  Result := nil;
   // 항목 인덱스: OnFilterRecord 콜백 중이면 평가 대상 항목, 아니면 활성 레코드 버퍼
   var LItemIdx: Int64;
   if FFilterItemIdx >= 0 then
@@ -2746,14 +2769,45 @@ begin
   end;
 
   // 단일 해시 조회 — 부재키/명시 null 은 곧바로 Null
-  var LKeyIdx := LObj.IndexOf(Field.FieldName);
+  var LKeyIdx := LObj.IndexOf(AField.FieldName);
   if LKeyIdx < 0 then
   begin
     Exit;
   end;
 
-  var LItem := LObj.Items[LKeyIdx];
-  if LItem.IsNull then
+  Result := LObj.Items[LKeyIdx];
+  if Result.IsNull then
+  begin
+    Result := nil;
+  end;
+end;
+
+function TJsonDataSet.GetFieldData(Field: TField; var Buffer: TValueBuffer): Boolean;
+begin
+  Result := False;
+  if not FCursorOpen then
+  begin
+    Exit;
+  end;
+
+  // 편집 중이면 편집 버퍼가 우선 — dsEdit 이고 아직 손대지 않은 필드는 원본 DOM 값으로 폴백(아래 계속).
+  //   dsInsert 는 원본 항목이 없으므로 편집 버퍼에 없는 필드는 곧바로 Null.
+  if FEditActive and (State in [dsEdit, dsInsert]) then
+  begin
+    var LEditValue: Variant;
+    if FEditRow.TryGetValue(Field.FieldName, LEditValue) then
+    begin
+      Exit(WriteVariantToBuffer(LEditValue, Field, Buffer));
+    end;
+
+    if State = dsInsert then
+    begin
+      Exit(False);
+    end;
+  end;
+
+  var LItem := CurrentItem(Field);
+  if not Assigned(LItem) then
   begin
     Exit;
   end;
@@ -2905,7 +2959,17 @@ begin
         Exit(False);
       end;
 
-      PBcd(@Buffer[0])^ := LBcd;
+      if Field.DataType = ftBCD then
+      begin
+        // TBCDField 의 버퍼는 Currency(DataSize 8). 범위를 넘는 값은 담을 수 없다.
+        var LAmount: Currency;
+        if not BCDToCurr(LBcd, LAmount) then
+          raise EDatabaseError.Create(SRes(@SPostDecimalNotNumber, [Field.FieldName]));
+
+        PCurrency(@Buffer[0])^ := LAmount;
+      end
+      else
+        PBcd(@Buffer[0])^ := LBcd;
     end
     else
     if Field.DataType = ftBoolean then
@@ -2928,13 +2992,8 @@ begin
   end;
 end;
 
-procedure TJsonDataSet.SetFieldData(Field: TField; Buffer: TValueBuffer);
+procedure TJsonDataSet.CheckCellEditable(AField: TField);
 begin
-  if not (State in [dsEdit, dsInsert]) then
-  begin
-    Exit;
-  end;
-
   // 중첩 오브젝트/배열(직렬화 텍스트) 셀 편집 차단 — dsEdit 이고 원본 DOM 값이 실제 배열/오브젝트인
   //   경우만(명시적 null 로 기록된 jdtObject+FObj=nil 셀은 스칼라 취급 — 덮어쓰기 허용).
   //   dsInsert 는 아직 원본 항목이 없으므로 이 검사 대상이 아니다(신규 필드는 항상 스칼라 편집 가능).
@@ -2944,18 +3003,28 @@ begin
     var LObj := GetItemObject(LItemIdx);
     if Assigned(LObj) then
     begin
-      var LKeyIdx := LObj.IndexOf(Field.FieldName);
+      var LKeyIdx := LObj.IndexOf(AField.FieldName);
       if LKeyIdx >= 0 then
       begin
         var LCurItem := LObj.Items[LKeyIdx];
         if (LCurItem.Typ in [jdtArray, jdtObject]) and not LCurItem.IsNull then
         begin
           raise EDatabaseError.CreateFmt(
-            SRes(@SSetFieldDataNestedCellNotEditable), [Field.FieldName]);
+            SRes(@SSetFieldDataNestedCellNotEditable), [AField.FieldName]);
         end;
       end;
     end;
   end;
+end;
+
+procedure TJsonDataSet.SetFieldData(Field: TField; Buffer: TValueBuffer);
+begin
+  if not (State in [dsEdit, dsInsert]) then
+  begin
+    Exit;
+  end;
+
+  CheckCellEditable(Field);
 
   var LValue: Variant;
   if Buffer = nil then
@@ -2968,6 +3037,65 @@ begin
   end;
 
   StoreEditValue(Field, LValue);
+end;
+
+// 편집 버퍼에 값이 있으면 True — 그것이 금액일 때만 AIsAmount 가 True 다.
+function TJsonDataSet.EditedCurrency(AField: TField; var AValue: Currency; var AIsAmount: Boolean): Boolean;
+begin
+  var LEditValue: Variant;
+  Result := FEditRow.TryGetValue(AField.FieldName, LEditValue);
+  AIsAmount := Result and (VarType(LEditValue) = varCurrency);
+  if AIsAmount then
+    AValue := TVarData(LEditValue).VCurrency;
+end;
+
+// ftCurrency·ftFloat 필드의 버퍼는 Double 이라 큰 금액의 소수가 틀어진다 — JSON 에 적힌 금액을 그대로 건넨다.
+function TJsonDataSet.GetFieldCurrency(Field: TField; out Value: Currency): Boolean;
+begin
+  Value := 0;
+  Result := False;
+  if not FCursorOpen or not (Field.DataType in [ftCurrency, ftFloat]) then
+  begin
+    Exit;
+  end;
+
+  if FEditActive and (State in [dsEdit, dsInsert]) then
+  begin
+    if EditedCurrency(Field, Value, Result) or (State = dsInsert) then
+      Exit;
+  end;
+
+  var LItem := CurrentItem(Field);
+  if not Assigned(LItem) or not (LItem.Typ in [jdtInt, jdtLong, jdtULong, jdtFloat, jdtString]) then
+  begin
+    Exit;
+  end;
+
+  try
+    var LAmount := LItem.CurrencyValue;
+    // 소수가 넷을 넘는 실수 필드는 Double 이 원래 값이다
+    Result := (Field.DataType = ftCurrency) or (CurrToFloat(LAmount) = LItem.FloatValue);
+    if Result then
+      Value := LAmount;
+  except
+    on EConvertError do
+    begin
+      Result := False;   // Double 쪽이 하던 대로 Null 로 다룬다
+    end;
+  end;
+end;
+
+function TJsonDataSet.SetFieldCurrency(Field: TField; const Value: Currency): Boolean;
+begin
+  Result := (State in [dsEdit, dsInsert]) and
+    ((Field.DataType = ftCurrency) or ((Field.DataType = ftFloat) and not CurrFitsFloat(Value)));
+  if not Result then
+  begin
+    Exit;
+  end;
+
+  CheckCellEditable(Field);
+  StoreEditValue(Field, Value);
 end;
 
 function TJsonDataSet.GetCellVariant(AItemIdx: Integer; const AFieldName: string; ADataType: TFieldType): Variant;
@@ -2999,7 +3127,9 @@ begin
     else
     if IsFloatType(ADataType) then
     begin
-      Result := LItem.FloatValue;
+      Result := LItem.VariantValue;
+      if VarType(Result) <> varCurrency then   // Double 이 담지 못하는 금액만 Currency 로 온다
+        Result := LItem.FloatValue;
     end
     else
     if IsDateTimeType(ADataType) then

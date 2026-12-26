@@ -10,8 +10,10 @@ uses
   System.Variants,
   System.Classes,
   System.TypInfo,
+  System.Rtti,
   fpcunit,
-  testregistry;
+  testregistry,
+  MoneySamples;
 {$ENDREGION}
 
 type
@@ -56,6 +58,17 @@ type
     procedure SingleAndCurrency_Unchanged;
   end;
 
+  /// <summary>A Double, an Int64 or a text that becomes a Currency in the library, not in an assignment.</summary>
+  TCurrencyConversionTests = class(TTestCase)
+  published
+    procedure FloatToCurr_WholeAmounts;
+    procedure FloatToCurr_OutOfRange;
+    procedure CurrToFloat_NearestDouble;
+    procedure CurrBeyondFloat_OnlyLostAmounts;
+    procedure Value_FloatAndInteger;
+    procedure Property_FromDouble;
+  end;
+
   /// <summary>SetPropValue takes what GetPropValue gave: an enumeration's or a set's name is a UnicodeString.</summary>
   TPropValueTests = class(TTestCase)
   published
@@ -70,10 +83,12 @@ type
     FAlignment: TAlignment;
     FAnchors: TShiftState;
     FActive: Boolean;
+    FPrice: Currency;
   published
     property Alignment: TAlignment read FAlignment write FAlignment;
     property Shift: TShiftState read FAnchors write FAnchors;
     property Active: Boolean read FActive write FActive;
+    property Price: Currency read FPrice write FPrice;
   end;
 
 procedure TPropValueTests.SetPropValue_TakesNamesAsUnicodeStrings;
@@ -147,6 +162,100 @@ end;
 function Invariant: TFormatSettings;
 begin
   Result := TFormatSettings.Invariant;
+end;
+
+const
+  { whole amounts a Double holds, whose product with 10000 it does not }
+  WholeAmounts: array[0..4] of Int64 = (14411518807587, -14411518807587, 100000000000001, 900000000000001,
+    -922337203685477);
+
+procedure TCurrencyConversionTests.FloatToCurr_WholeAmounts;
+begin
+  for var Amount in WholeAmounts do
+  begin
+    var Real: Double := Amount;
+    AssertEquals(IntToStr(Amount), Amount * 10000, Scaled(FloatToCurr(Real)));
+  end;
+end;
+
+procedure TCurrencyConversionTests.FloatToCurr_OutOfRange;
+begin
+  var Amount: Currency := 7;
+  for var Real: Double in TArray<Double>.Create(922337203685478.0, -922337203685478.0, 1e300) do
+    AssertFalse(FloatToStr(Real), TryFloatToCurr(Real, Amount));
+end;
+
+procedure TCurrencyConversionTests.CurrToFloat_NearestDouble;
+begin
+  for var Text in MoneyTexts do
+    AssertTrue(Text, CurrToFloat(MoneyOf(Text)) = StrToFloat(Text, Invariant));
+
+  { every amount below 2^39 comes back }
+  RandSeed := 20261226;
+  for var I := 1 to 100000 do
+  begin
+    var Raw := Int64(Random(Int64(5497558138880000)));
+    if Odd(I) then
+      Raw := -Raw;
+    if Scaled(FloatToCurr(CurrToFloat(CurrencyOf(Raw)))) <> Raw then
+      Fail(IntToStr(Raw));
+  end;
+
+  { above it the Double is still the one its text reads as }
+  for var I := 1 to 20000 do
+  begin
+    var Amount := CurrencyOf(Random(High(Int64)));
+    if CurrToFloat(Amount) <> StrToFloat(CurrToStr(Amount, Invariant), Invariant) then
+      Fail(CurrToStr(Amount, Invariant));
+  end;
+end;
+
+procedure TCurrencyConversionTests.CurrBeyondFloat_OnlyLostAmounts;
+
+  function Beyond(const AText: string): Boolean;
+  begin
+    var Amount: Currency;
+    Result := TryCurrBeyondFloat(AText, StrToFloat(AText, Invariant), Amount, Invariant);
+    if Result then
+      AssertEquals(AText, RawOf(MoneyOf(AText)), Scaled(Amount));
+  end;
+
+begin
+  AssertTrue('largest', Beyond('922337203685477.5807'));
+  AssertTrue('smallest', Beyond('-922337203685477.5807'));
+  AssertTrue('zeros after it', Beyond('922337203685477.580700'));
+  AssertFalse('a small amount', Beyond('1234.5678'));
+  AssertFalse('a whole amount', Beyond('900000000000001'));
+  AssertFalse('five decimals are no amount', Beyond('922337203685477.12345'));
+  AssertFalse('out of range', Beyond('922337203685477.5808'));
+  AssertFalse('an exponent', Beyond('1e14'));
+end;
+
+procedure TCurrencyConversionTests.Value_FloatAndInteger;
+begin
+  for var Amount in WholeAmounts do
+  begin
+    var Real: Double := Amount;
+    AssertEquals('Double ' + IntToStr(Amount), Amount * 10000, Scaled(TValue.From<Double>(Real).AsType<Currency>));
+    AssertEquals('Int64 ' + IntToStr(Amount), Amount * 10000, Scaled(TValue.From<Int64>(Amount).AsType<Currency>));
+  end;
+
+  for var Text in MoneyTexts do
+    AssertEquals(Text, RawOf(MoneyOf(Text)), Scaled(TValue.From<Currency>(MoneyOf(Text)).AsType<Currency>));
+end;
+
+procedure TCurrencyConversionTests.Property_FromDouble;
+begin
+  var Sample := TPropSample.Create;
+  try
+    for var Amount in WholeAmounts do
+    begin
+      SetFloatProp(Sample, 'Price', Amount);
+      AssertEquals('SetFloatProp ' + IntToStr(Amount), Amount * 10000, Scaled(Sample.Price));
+    end;
+  finally
+    Sample.Free;
+  end;
 end;
 
 { TCurrencyStaticTests }
@@ -606,5 +715,6 @@ initialization
   RegisterTest(TCurrencyStaticTests);
   RegisterTest(TCurrencyVariantTests);
   RegisterTest(TFloatDigitsTests);
+  RegisterTest(TCurrencyConversionTests);
   RegisterTest(TPropValueTests);
 end.

@@ -553,9 +553,10 @@ begin
     LValue := EnsureRange(LValue, FMin, FMax);
   end;
 
-  if FValueKind = cvkCurrency then
+  var LAmount: Currency;
+  if (FValueKind = cvkCurrency) and TryFloatToCurr(LValue, LAmount) then
   begin
-    LValue := Currency(LValue);
+    LValue := CurrToFloat(LAmount);
   end;
 
   Text := System.SysUtils.Format('%.*f', [FDecimalPlaces, LValue]);

@@ -229,11 +229,8 @@ begin
 
   { 주의: Currency 를 거쳐 되돌린다 — 그 타입이 곧 「소수 넷째 자리까지의 정수」다.
     범위를 넘으면 그대로 둔다(예외로 계산을 끊지 않는다). }
-  try
-    Result := Currency(AValue);
-  except
-    Result := AValue;
-  end;
+  var LAmount: Currency;
+  Result := if TryFloatToCurr(AValue, LAmount) then CurrToFloat(LAmount) else AValue;
 end;
 
 procedure TCalcEngine.Press(AKey: TCalcKey);

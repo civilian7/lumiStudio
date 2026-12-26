@@ -1264,6 +1264,7 @@ uses
   System.RegularExpressions,
   System.Log,
   System.Lang,
+  Data.FmtBcd,
   Data.Sql.BlobLazy,
   { the drivers: each one registers its factory, so TDatabase.Driver opens any of them }
   Data.Sql.SQLite.Provider,
@@ -2467,6 +2468,90 @@ begin
   end;
 end;
 
+// 숫자 값 → 파라미터. 금액(Currency)과 BCD 는 십진 글자로, 나머지는 실수로 보낸다.
+function NumberParam(const AName: string; const AValue: Variant): TParamValue;
+begin
+  if VarType(AValue) = varCurrency then
+    Result := TParamValue.FromCurrency(AName, TVarData(AValue).VCurrency)
+  else
+  if VarIsFMTBcd(AValue) then
+    Result := TParamValue.FromDecimal(AName, string(BCDToStr(VarToBCD(AValue), TFormatSettings.Invariant)))
+  else
+    Result := TParamValue.FromFloat(AName, Double(AValue));
+end;
+
+// 실수·통화 필드의 값. 버퍼가 Double 이라 담지 못한 소수는 AsCurrency 만 안다.
+function RealFieldParam(const AName: string; AField: TField): TParamValue;
+begin
+  var LFloat := AField.AsFloat;
+  if (AField.DataType = ftCurrency) or (Frac(LFloat) <> 0) then
+  begin
+    var LNear: Currency;
+    if TryFloatToCurr(LFloat, LNear) then
+    begin
+      var LAmount := AField.AsCurrency;
+      if CurrToFloat(LAmount) = LFloat then
+        Exit(TParamValue.FromCurrency(AName, LAmount));
+    end;
+  end;
+
+  Result := TParamValue.FromFloat(AName, LFloat);
+end;
+
+// 서버가 준 숫자 글자 → 셀 값. 금액이면 Double 을 거치지 않는다. 숫자가 아니면 Null.
+procedure ReadNumberCell(const ACell: string; AType: TFieldType; const ASettings: TFormatSettings; var AValue: Variant);
+begin
+  var LAmount: Currency;
+  if (AType in [ftCurrency, ftBCD]) and TryStrToCurr(ACell, LAmount, ASettings) then
+  begin
+    AValue := LAmount;
+    Exit;
+  end;
+
+  var LFloat: Double;
+  if not TryStrToFloat(ACell, LFloat, ASettings) then
+    AValue := Null
+  else
+  if TryCurrBeyondFloat(ACell, LFloat, LAmount, ASettings) then
+    AValue := LAmount
+  else
+    AValue := LFloat;
+end;
+
+// OUT 으로 받은 숫자 → 파라미터. 서버가 준 십진 글자가 있으면 그대로 쓴다.
+procedure TakeOutNumber(AParam: TParam; const AValue: TParamValue);
+begin
+  var LAmount: Currency;
+  if AValue.IsDecimal then
+  begin
+    case AParam.DataType of
+      ftFMTBcd:
+        begin
+          var LNumber: TBcd;
+          if TryStrToBCD(AnsiString(AValue.Value), LNumber, TFormatSettings.Invariant) then
+          begin
+            AParam.AsFMTBCD := LNumber;
+            Exit;
+          end;
+        end;
+      ftCurrency, ftBCD:
+        if TryStrToCurr(AValue.Value, LAmount, TFormatSettings.Invariant) then
+        begin
+          AParam.AsCurrency := LAmount;
+          Exit;
+        end;
+    end;
+
+    if TryCurrBeyondFloat(AValue.Value, AValue.FloatValue, LAmount, TFormatSettings.Invariant) then
+    begin
+      AParam.AsCurrency := LAmount;
+      Exit;
+    end;
+  end;
+
+  AParam.AsFloat := AValue.FloatValue;
+end;
+
 // TField → TParamValue 변환(DataType 기준 팩토리 디스패치, ParamToSCValue 의 TField 판).
 //   Master/Detail 자동 바인딩 전용 — FParams 엔트리를 mutate 하지 않고 매 조회마다 transient 값을 만든다.
 function FieldToSCValue(AField: TField; const AName: string): TParamValue;
@@ -2479,7 +2564,13 @@ begin
   case AField.DataType of
     ftSmallint, ftInteger, ftWord, ftLargeint, ftAutoInc, ftByte, ftShortint, ftLongWord:
       Result := TParamValue.FromInt(AName, AField.AsLargeInt);
-    ftFloat, ftCurrency, ftSingle, ftBCD, ftFMTBcd, ftExtended:
+    ftBCD:
+      Result := TParamValue.FromCurrency(AName, AField.AsCurrency);
+    ftFMTBcd:
+      Result := TParamValue.FromDecimal(AName, string(BCDToStr(AField.AsBCD, TFormatSettings.Invariant)));
+    ftFloat, ftCurrency:
+      Result := RealFieldParam(AName, AField);
+    ftSingle, ftExtended:
       Result := TParamValue.FromFloat(AName, AField.AsFloat);
     ftBoolean:
       Result := TParamValue.FromBool(AName, AField.AsBoolean);
@@ -2542,7 +2633,10 @@ begin
     ftSmallint, ftInteger, ftWord, ftLargeint, ftAutoInc, ftByte, ftShortint, ftLongWord:
       Result := TParamValue.FromInt(AParam.Name, AParam.AsLargeInt);
     ftFloat, ftCurrency, ftSingle, ftBCD, ftFMTBcd, ftExtended:
-      Result := TParamValue.FromFloat(AParam.Name, AParam.AsFloat);
+      if (VarType(AParam.Value) = varCurrency) or VarIsFMTBcd(AParam.Value) then
+        Result := NumberParam(AParam.Name, AParam.Value)
+      else
+        Result := TParamValue.FromFloat(AParam.Name, AParam.AsFloat);
     ftBoolean:
       Result := TParamValue.FromBool(AParam.Name, AParam.AsBoolean);
     ftDate, ftTime, ftDateTime, ftTimeStamp:
@@ -2839,8 +2933,8 @@ function TCustomQuery.CustomModifySQL(ASQL: TStrings; const ADelta: TDeltaRecord
       case AType of
         ftInteger, ftSmallint, ftLargeint, ftAutoInc:
           AParams[LIndex] := TParamValue.FromInt(AParamName, Int64(VarAsType(AValue, varInt64)));
-        ftFloat, ftCurrency:
-          AParams[LIndex] := TParamValue.FromFloat(AParamName, Double(AValue));
+        ftFloat, ftCurrency, ftBCD:
+          AParams[LIndex] := NumberParam(AParamName, AValue);
         ftBoolean:
           AParams[LIndex] := TParamValue.FromBool(AParamName, Boolean(AValue));
         ftDate, ftTime, ftDateTime, ftTimeStamp:
@@ -3338,7 +3432,6 @@ var
   LCell: string;
   LFS: TFormatSettings;
   LDt: TDateTime;
-  LFlt: Double;
   LIn: Int64;
 begin
   if AQR = nil then
@@ -3385,10 +3478,7 @@ begin
               end;
             ftFloat, ftCurrency, ftBCD:
               begin
-                if TryStrToFloat(LCell, LFlt, LFS) then
-                  LValues[LSchemaIdx] := LFlt
-                else
-                  LValues[LSchemaIdx] := Null;
+                ReadNumberCell(LCell, SchemaDefs[LSchemaIdx].DataType, LFS, LValues[LSchemaIdx]);
               end;
             ftBoolean:
               begin
@@ -3679,7 +3769,7 @@ begin
           pkInteger:
             LParam.AsLargeInt := LParams[I].IntValue;
           pkFloat:
-            LParam.AsFloat := LParams[I].FloatValue;
+            TakeOutNumber(LParam, LParams[I]);
         else
           LParam.AsString := LParams[I].Value;
         end;
@@ -4104,8 +4194,8 @@ var
       case AType of
         ftInteger, ftSmallint, ftLargeint:
           LParams[High(LParams)] := TParamValue.FromInt(LPName, Int64(VarAsType(AValue, varInt64)));
-        ftFloat, ftCurrency:
-          LParams[High(LParams)] := TParamValue.FromFloat(LPName, Double(AValue));
+        ftFloat, ftCurrency, ftBCD:
+          LParams[High(LParams)] := NumberParam(LPName, AValue);
         ftBoolean:
           LParams[High(LParams)] := TParamValue.FromBool(LPName, Boolean(AValue));
         ftDate, ftTime, ftDateTime, ftTimeStamp:
@@ -4969,8 +5059,8 @@ begin
     case FieldTypeOf(LK) of
       ftInteger, ftSmallint, ftLargeint, ftAutoInc:
         LParams[High(LParams)] := TParamValue.FromInt(LPName, Int64(VarAsType(LKeyVal, varInt64)));
-      ftFloat, ftCurrency:
-        LParams[High(LParams)] := TParamValue.FromFloat(LPName, Double(LKeyVal));
+      ftFloat, ftCurrency, ftBCD:
+        LParams[High(LParams)] := NumberParam(LPName, LKeyVal);
       ftBoolean:
         LParams[High(LParams)] := TParamValue.FromBool(LPName, Boolean(LKeyVal));
       ftDate, ftTime, ftDateTime, ftTimeStamp:
@@ -5059,11 +5149,7 @@ begin
           end;
         ftFloat, ftCurrency, ftBCD:
           begin
-            var LFlt: Double;
-            if TryStrToFloat(LCell, LFlt, LFS) then
-              LRow[LSchemaIdx] := LFlt
-            else
-              LRow[LSchemaIdx] := Null;
+            ReadNumberCell(LCell, SchemaDefs[LSchemaIdx].DataType, LFS, LRow[LSchemaIdx]);
           end;
         ftBoolean:
           begin

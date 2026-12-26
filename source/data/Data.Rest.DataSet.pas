@@ -249,6 +249,8 @@ implementation
 uses
   System.SysUtils,
   System.Math,
+  System.Variants,
+  Data.FmtBcd,
   System.NetEncoding,
   System.JsonHelpers;
 {$ENDREGION}
@@ -423,9 +425,21 @@ begin
   end;
 end;
 
+{ the amount a decimal parameter holds; False when it holds none, or more than a Currency }
+function TryBcdAsCurrency(AParam: TParam; out AAmount: Currency): Boolean;
+begin
+  AAmount := 0;
+  if not (AParam.DataType in [ftBCD, ftFMTBcd]) then
+    Exit(False);
+
+  var Number := AParam.AsFMTBCD;
+  Result := BCDToCurr(Number, AAmount) and (BcdCompare(CurrToBCD(AAmount), Number) = 0);
+end;
+
 { the parameters with a value, as JSON (caller's); an unsupported type goes as its string }
 function TRestDataSet.ParamsAsJson: TJsonObject;
 begin
+  var Amount: Currency;
   Result := TJsonObject.Create;
   try
     for var I := 0 to FParams.Count - 1 do
@@ -443,7 +457,12 @@ begin
         ftLargeint, ftLongWord:
           Result.L[Param.Name] := Param.AsLargeInt;
         ftFloat, ftCurrency, ftBCD, ftFMTBcd, ftSingle:
-          Result.F[Param.Name] := Param.AsFloat;
+          if VarType(Param.Value) = varCurrency then
+            Result.C[Param.Name] := Param.AsCurrency
+          else if TryBcdAsCurrency(Param, Amount) then
+            Result.C[Param.Name] := Amount
+          else
+            Result.F[Param.Name] := Param.AsFloat;
         ftBoolean:
           Result.B[Param.Name] := Param.AsBoolean;
         ftDate, ftTime, ftDateTime, ftTimeStamp:

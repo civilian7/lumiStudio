@@ -3899,9 +3899,9 @@ begin
               Result:=TGetExtendedProcIndex(AMethod)(PropInfo^.Index);
           ftCurr:
             if ((PropInfo^.PropProcs shr 6) and 1)=0 then
-              Result:=TGetCurrencyProc(AMethod)()
+              Result:=CurrToFloat(TGetCurrencyProc(AMethod)())
             else
-              Result:=TGetCurrencyProcIndex(AMethod)(PropInfo^.Index);
+              Result:=CurrToFloat(TGetCurrencyProcIndex(AMethod)(PropInfo^.Index));
         end;
       end;
   else
@@ -3984,7 +3984,10 @@ end;
 
 procedure SetFloatProp(Instance: TObject; PropInfo: PPropInfo; Value: Extended);
 begin
-  specialize WriteFloatProp<Extended>(Instance,PropInfo,Value);
+  if GetTypeData(PropInfo^.PropType)^.FloatType=ftCurr then
+    specialize WriteFloatProp<Currency>(Instance,PropInfo,FloatToCurr(Value))
+  else
+    specialize WriteFloatProp<Extended>(Instance,PropInfo,Value);
 end;
 
 function GetCurrencyProp(Instance: TObject; PropInfo: PPropInfo): Currency;

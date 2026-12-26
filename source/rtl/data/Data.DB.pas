@@ -507,6 +507,7 @@ type
   protected
     class procedure CheckTypeSize(AValue: Longint); override;
     function GetAsBoolean: Boolean; override;
+    function GetAsCurrency: Currency; override;
     function GetAsDateTime: TDateTime; override;
     function GetAsFloat: Double; override;
     function GetAsInteger: Longint; override;
@@ -521,6 +522,7 @@ type
     procedure GetText(var AText: string; ADisplayText: Boolean); override;
     function GetValue(out AValue: RawByteString): Boolean;
     procedure SetAsBoolean(AValue: Boolean); override;
+    procedure SetAsCurrency(AValue: Currency); override;
     procedure SetAsDateTime(AValue: TDateTime); override;
     procedure SetAsFloat(AValue: Double); override;
     procedure SetAsInteger(AValue: Longint); override;
@@ -755,6 +757,7 @@ type
     procedure SetPrecision(const AValue: Longint);
   protected
     function GetAsBCD: TBCD; override;
+    function GetAsCurrency: System.Currency; override;
     function GetAsFloat: Double; override;
     function GetAsLargeInt: LargeInt; override;
     function GetAsLongWord: LongWord; override;
@@ -764,6 +767,7 @@ type
     function GetDataSize: Integer; override;
     procedure GetText(var AText: string; ADisplayText: Boolean); override;
     procedure SetAsBCD(const AValue: TBCD); override;
+    procedure SetAsCurrency(AValue: System.Currency); override;
     procedure SetAsFloat(AValue: Double); override;
     procedure SetAsLargeInt(AValue: LargeInt); override;
     procedure SetAsLongWord(AValue: LongWord); override;
@@ -1918,6 +1922,11 @@ type
     procedure PSSetCommandText(const CommandText: string); virtual;
     procedure PSSetParams(AParams: TParams); virtual;
     procedure PSStartTransaction; virtual;
+    { The amount of a field whose buffer is a Double (ftCurrency, ftFloat), when the data set has it exactly; False:
+      it has none (null too) and the Double is asked. }
+    function GetFieldCurrency(Field: TField; out Value: Currency): Boolean; virtual;
+    { The same amount written: what SetFieldData does for the buffer. False: nothing was written, the Double is. }
+    function SetFieldCurrency(Field: TField; const Value: Currency): Boolean; virtual;
     function PSUpdateRecord(UpdateKind: TUpdateKind; Delta: TDataSet)
                                 : Boolean; virtual;
   public
@@ -2454,7 +2463,7 @@ operator Enumerator(ADataSet: TDataSet): TDataSetEnumerator;
 
 implementation
 
-uses DBConsts,typinfo;
+uses DBConsts,SysConst,typinfo;
 
 { ---------------------------------------------------------------------
     Auxiliary functions
@@ -3479,6 +3488,17 @@ begin
 end;
 
 function TDataSet.GetFieldData(Field: TField; var Buffer: TValueBuffer): Boolean;
+begin
+  Result := False;
+end;
+
+function TDataSet.GetFieldCurrency(Field: TField; out Value: Currency): Boolean;
+begin
+  Value := 0;
+  Result := False;
+end;
+
+function TDataSet.SetFieldCurrency(Field: TField; const Value: Currency): Boolean;
 begin
   Result := False;
 end;
@@ -6131,7 +6151,7 @@ end;
 
 function TField.GetAsCurrency: Currency;
 begin
-  Result := GetAsFloat;
+  Result := FloatToCurr(GetAsFloat);
 end;
 
 function TField.GetAsDateTime: TDateTime;
@@ -6394,7 +6414,7 @@ end;
 
 procedure TField.SetAsCurrency(AValue: Currency);
 begin
-  SetAsFloat(AValue);
+  SetAsFloat(CurrToFloat(AValue));
 end;
 
 function TField.GetIsNull: Boolean;
@@ -6817,6 +6837,12 @@ begin
   Result:=StrToDateTime(GetAsString);
 end;
 
+function TStringField.GetAsCurrency: Currency;
+
+begin
+  Result:=StrToCurr(GetAsString);
+end;
+
 function TStringField.GetAsFloat: Double;
 
 begin
@@ -6969,6 +6995,12 @@ procedure TStringField.SetAsDateTime(AValue: TDateTime);
 
 begin
   SetAsString(DateTimeToStr(AValue));
+end;
+
+procedure TStringField.SetAsCurrency(AValue: Currency);
+
+begin
+  SetAsString(CurrToStr(AValue));
 end;
 
 procedure TStringField.SetAsFloat(AValue: Double);
@@ -7836,12 +7868,25 @@ begin
 end;
 
 function TFloatField.GetAsBCD: TBCD;
-var f : Double;
+var
+  f : Double;
+  c : System.Currency;
 begin
-  if GetData(@f) then
-    Result := DoubleToBCD(f)
+  if not GetData(@f) then
+    Result := NullBCD
+  else if not FValidating and Assigned(DataSet) and DataSet.GetFieldCurrency(Self, c) and
+    not CurrFitsFloat(c) then
+    Result := CurrToBCD(c)
   else
-    Result := NullBCD;
+    Result := DoubleToBCD(f);
+end;
+
+{ The buffer of this field is a Double. A data set that has the amount itself gives it here. }
+function TFloatField.GetAsCurrency: System.Currency;
+
+begin
+  if FValidating or not Assigned(DataSet) or not DataSet.GetFieldCurrency(Self, Result) then
+    Result := FloatToCurr(GetAsFloat);
 end;
 
 function TFloatField.GetAsFloat: Double;
@@ -7930,8 +7975,26 @@ begin
 end;
 
 procedure TFloatField.SetAsBCD(const AValue: TBCD);
+var
+  c : System.Currency;
 begin
-  SetAsFloat(BCDToDouble(AValue));
+  if ((DataType = ftCurrency) or (BCDScale(AValue) <= 4)) and BCDToCurr(AValue, c) then
+    SetAsCurrency(c)
+  else
+    SetAsFloat(BCDToDouble(AValue));
+end;
+
+procedure TFloatField.SetAsCurrency(AValue: System.Currency);
+
+var
+  f : Double;
+
+begin
+  f := CurrToFloat(AValue);
+  if not CheckRange(f) then
+    RangeError(f,FMinValue,FMaxValue)
+  else if not Assigned(DataSet) or not DataSet.SetFieldCurrency(Self, AValue) then
+    SetData(@f);
 end;
 
 procedure TFloatField.SetAsFloat(AValue: Double);
@@ -7961,7 +8024,9 @@ end;
 
 procedure TFloatField.SetAsString(const AValue: string);
 
-var f : Double;
+var
+  f : Double;
+  c : System.Currency;
 
 begin
   If (AValue='') then
@@ -7970,13 +8035,19 @@ begin
     begin
     If not TryStrToFloat(AValue,F) then
       DatabaseErrorFmt(SNotAFloat, [AValue]);
-    SetAsFloat(f);
+    if TryCurrBeyondFloat(AValue, f, c, DefaultFormatSettings) then
+      SetAsCurrency(c)
+    else
+      SetAsFloat(f);
     end;
 end;
 
 procedure TFloatField.SetVarValue(const AValue: Variant);
 begin
-  SetAsFloat(AValue);
+  if VarType(AValue) = varCurrency then
+    SetAsCurrency(AValue)
+  else
+    SetAsFloat(AValue);
 end;
 
 constructor TFloatField.Create(AOwner: TComponent);
@@ -8883,7 +8954,7 @@ end;
 function TBCDField.GetAsFloat: Double;
 
 begin
-  result := GetAsCurrency;
+  result := CurrToFloat(GetAsCurrency);
 end;
 
 
@@ -8951,8 +9022,9 @@ procedure TBCDField.SetAsBCD(const AValue: TBCD);
 var
   c:system.currency;
 begin
-  if BCDToCurr(AValue,c) then
-    SetAsCurrency(c);
+  if not BCDToCurr(AValue,c) then
+    raise EConvertError.CreateFmt(SInvalidCurrency, [string(BCDToStr(AValue))]);
+  SetAsCurrency(c);
 end;
 
 procedure TBCDField.SetAsCurrency(AValue: Currency);
@@ -8981,7 +9053,7 @@ end;
 procedure TBCDField.SetAsFloat(AValue: Double);
 
 begin
-  SetAsCurrency(AValue);
+  SetAsCurrency(FloatToCurr(AValue));
 end;
 
 
@@ -9055,10 +9127,10 @@ end;
 function TFMTBCDField.GetAsCurrency: Currency;
 var bcd: TBCD;
 begin
-  if GetData(@bcd) then
-    BCDToCurr(bcd, Result)
-  else
-    Result := 0;
+  if not GetData(@bcd) then
+    Result := 0
+  else if not BCDToCurr(bcd, Result) then
+    raise EConvertError.CreateFmt(SInvalidCurrency, [string(BCDToStr(bcd))]);
 end;
 
 function TFMTBCDField.GetAsVariant: Variant;
@@ -9169,8 +9241,10 @@ end;
 procedure TFMTBCDField.SetAsCurrency(AValue: Currency);
 var bcd: TBCD;
 begin
-  if CurrToBCD(AValue, bcd, 32, Size) then
-    SetAsBCD(bcd);
+  { CurrToBCD answers False, and nothing was written, when the field has fewer than four decimals }
+  if not CurrToBCD(AValue, bcd, 32, Size) then
+    bcd := StrToBCD(CurrToStr(AValue, TFormatSettings.Invariant), TFormatSettings.Invariant);
+  SetAsBCD(bcd);
 end;
 
 procedure TFMTBCDField.SetVarValue(const AValue: Variant);
@@ -11988,6 +12062,9 @@ begin
   VT:=FieldTypetoVariantMap[AValue];
   If (VT=varError) then
     clear
+  { an amount stays an amount: the Double of ftFMTBcd would change it }
+  else if (AValue=ftFMTBcd) and ((VarType(FValue)=varCurrency) or VarIsFmtBCD(FValue)) then
+    Exit
   else
     if not VarIsEmpty(FValue) then
       begin
@@ -12233,7 +12310,7 @@ begin
     ftAutoInc  : PInteger(Buffer)^:=AsInteger;
     ftLargeInt : PInt64(Buffer)^:=AsLargeInt;
     ftLongWord : PLongWord(Buffer)^:=AsLongWord;
-    ftCurrency : PDouble(Buffer)^:=AsCurrency;
+    ftCurrency : PDouble(Buffer)^:=CurrToFloat(AsCurrency);
     ftFloat    : PDouble(Buffer)^:=AsFloat;
     ftBoolean  : PWordBool(Buffer)^:=AsBoolean;
     ftString,
@@ -12457,7 +12534,7 @@ begin
     ftAutoInc  : AsInteger:=PInteger(Buffer)^;
     ftLargeInt : AsLargeInt:=PInt64(Buffer)^;
     ftLongWord : AsLongWord:=PLongWord(Buffer)^;
-    ftCurrency : AsCurrency:= PDouble(Buffer)^;
+    ftCurrency : AsCurrency:= FloatToCurr(PDouble(Buffer)^);
     ftFloat    : AsFloat:=PDouble(Buffer)^;
     ftBoolean  : AsBoolean:=PWordBool(Buffer)^;
     ftString,

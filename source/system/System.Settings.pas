@@ -330,7 +330,8 @@ begin
     varBoolean: JsonBool[Boolean(AValue)];
     varNull, varEmpty: 'null';
     varShortInt, varSmallint, varInteger, varInt64, varByte, varWord, varLongWord, varQWord: IntToStr(Int64(AValue));
-    varSingle, varDouble, varCurrency: FloatToStr(Double(AValue), Invariant);
+    varSingle, varDouble: FloatToStr(Double(AValue), Invariant);
+    varCurrency: CurrToStr(Currency(AValue), Invariant);
   else
     if VarIsStr(AValue) then JsonQuote(string(AValue))
     else JsonValueText(AValue);

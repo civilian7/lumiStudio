@@ -4521,6 +4521,7 @@ procedure TFMTBcdFactory.CastTo(var Dest: TVarData; const Source: TVarData; cons
 var
   BCD: TBCD;
   IntegerValue: Int64;
+  CurrencyValue: Currency;
   TextValue: FmtBCDStringtype;
   v: TVarData;
 begin
@@ -4578,6 +4579,16 @@ begin
             VarDataInit(v);
             v.vType:=varInt64;
             v.vInt64:=IntegerValue;
+            VarDataCastTo(Dest,v,aVarType);
+          end;
+        varCurrency:
+          begin
+            { the digits themselves: a Double does not hold every amount }
+            if not BCDToCurr(BCD,CurrencyValue) then
+              RaiseCastError;
+            VarDataInit(v);
+            v.vType:=varCurrency;
+            v.vCurrency:=CurrencyValue;
             VarDataCastTo(Dest,v,aVarType);
           end;
       else

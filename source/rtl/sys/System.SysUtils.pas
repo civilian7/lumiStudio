@@ -797,8 +797,19 @@ Function FloatToText(Buffer: PWideChar; Value: Extended; format: TFloatFormat; P
 Function FloatToText(Buffer: PAnsiChar; Value: Extended; format: TFloatFormat; Precision, Digits: Integer): Longint;
 Function FloatToText(Buffer: PAnsiChar; Value: Extended; format: TFloatFormat; Precision, Digits: Integer; Const FormatSettings: TFormatSettings): Longint;
 Function FloatToDateTime (Const Value : Extended) : TDateTime;
+{ The amount nearest to Value, computed from its exact value (halves to even). An assignment of a Double variable
+  to a Currency multiplies as a Double first: 100000000000001 becomes 100000000000000.9984. }
 Function FloatToCurr (Const Value : Extended) : Currency;
 function TryFloatToCurr(const Value: Extended; var AResult: Currency): Boolean;
+{ The Double nearest to an amount. FloatToCurr gives the amount back when it is whole or below 549755813888 (2^39);
+  above that a Double has no room for four decimals and may give another. }
+function CurrToFloat(const Value: Currency): Double;
+{ Whether FloatToCurr(CurrToFloat(Value)) is Value }
+function CurrFitsFloat(const Value: Currency): Boolean;
+{ For a decimal text S that has also been read as the Double Value: True, and the amount, only when S is an amount (at
+  most four decimals, within a Currency) that Value does not give back. Answers from Value alone for nearly all. }
+function TryCurrBeyondFloat(const S: string; const Value: Double; out AResult: Currency;
+  const FormatSettings: TFormatSettings): Boolean;
 
 Function CurrToStr(Value: Currency): string;
 Function CurrToStr(Value: Currency; Const FormatSettings: TFormatSettings): string;
@@ -10538,10 +10549,130 @@ end;
 
 function TryFloatToCurr(const Value: Extended; var AResult: Currency): Boolean;
 
+var
+  Number : Double;
+  Bits, Scaled, Rest, Half : QWord;
+  Exponent, Shift : Integer;
+
 begin
-  Result:=(Value>=MinCurrency) and (Value<=MaxCurrency);
-  if Result then
-    AResult := Value;
+  Number := Value;
+  Bits := QWord(PInt64(@Number)^) and $7FFFFFFFFFFFFFFF;
+  Exponent := Integer(Bits shr 52);
+  { 922337203685477.5 is the largest Double a Currency takes; an infinity and a NaN have the exponent $7FF }
+  Result := (Exponent <> $7FF) and (Abs(Number) <= 922337203685477.5);
+  if not Result then
+    Exit;
+  { |Number| = Mantissa * 2^(Exponent - 1075), so the exact product is
+    Mantissa * 625 * 2^(Exponent - 1071); Mantissa * 625 is below 2^63 }
+  Scaled := ((Bits and $000FFFFFFFFFFFFF) or $0010000000000000) * 625;
+  Shift := 1071 - Exponent;
+  if (Exponent = 0) or (Shift >= 64) then
+    Scaled := 0
+  else if Shift <= 0 then
+    Scaled := Scaled shl (-Shift)
+  else
+    begin
+      Rest := Scaled and ((QWord(1) shl Shift) - 1);
+      Half := QWord(1) shl (Shift - 1);
+      Scaled := Scaled shr Shift;
+      if (Rest > Half) or ((Rest = Half) and Odd(Scaled)) then
+        Inc(Scaled);
+    end;
+  if Number < 0 then
+    PInt64(@AResult)^ := -Int64(Scaled)
+  else
+    PInt64(@AResult)^ := Int64(Scaled);
+end;
+
+function CurrToFloat(const Value: Currency): Double;
+
+const
+  ExactLimit = Int64(1) shl 53;
+
+var
+  Raw, Whole, Part, Bits : Int64;
+  Shift : Integer;
+
+begin
+  Raw := PInt64(@Value)^;
+  if (Raw >= -ExactLimit) and (Raw <= ExactLimit) then
+    begin
+      { both operands are exact: one rounding }
+      Result := Double(Raw) / 10000.0;
+      Exit;
+    end;
+  if Raw mod 10000 = 0 then
+    begin
+      Result := Raw div 10000;
+      Exit;
+    end;
+  { the amount in binary, with bits to spare and the lowest one set when digits were left out: the conversion to a
+    Double is then the only rounding }
+  Whole := Abs(Raw div 10000);
+  Part := Abs(Raw mod 10000);
+  if Whole >= Int64(1) shl 42 then
+    Shift := 13
+  else
+    Shift := 21;
+  Bits := (Whole shl Shift) + (Part shl Shift) div 10000;
+  if (Part shl Shift) mod 10000 <> 0 then
+    Bits := Bits or 1;
+  Result := Double(Bits) / Double(Int64(1) shl Shift);
+  if Raw < 0 then
+    Result := -Result;
+end;
+
+function CurrFitsFloat(const Value: Currency): Boolean;
+
+var
+  Back : Currency;
+
+begin
+  Result := TryFloatToCurr(CurrToFloat(Value), Back) and (PInt64(@Back)^ = PInt64(@Value)^);
+end;
+
+function TryCurrBeyondFloat(const S: string; const Value: Double; out AResult: Currency;
+  const FormatSettings: TFormatSettings): Boolean;
+
+var
+  Near : Currency;
+  Position, Decimals : Integer;
+
+begin
+  AResult := 0;
+  Result := False;
+  { written so that a NaN leaves here too }
+  if not ((Abs(Value) >= 549755813888.0) and (Abs(Value) <= 922337203685478.0)) then
+    Exit;
+  if Frac(Value) = 0.0 then
+    begin
+      { most likely a whole amount: the text has no decimals }
+      if Pos(FormatSettings.DecimalSeparator, S) = 0 then
+        Exit;
+    end;
+  if not TryStrToCurr(S, AResult, FormatSettings) then
+    Exit;
+  if TryFloatToCurr(Value, Near) and (PInt64(@Near)^ = PInt64(@AResult)^) then
+    Exit;
+  { digits past the fourth decimal belong to the Double, not to an amount }
+  Position := Pos(FormatSettings.DecimalSeparator, S);
+  if Position = 0 then
+    Exit;
+  Decimals := 0;
+  for Position := Position + 1 to Length(S) do
+    case S[Position] of
+      '0': Inc(Decimals);
+      '1'..'9':
+        begin
+          Inc(Decimals);
+          if Decimals > 4 then
+            Exit;
+        end;
+      ' ': ;
+    else
+      Exit;
+    end;
+  Result := True;
 end;
 
 function FloatToCurr(const Value: Extended): Currency;
