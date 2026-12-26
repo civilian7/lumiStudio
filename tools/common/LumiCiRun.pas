@@ -10,6 +10,9 @@ unit LumiCiRun;
       logs\          what each step wrote
       artifacts\     the installers, a service's release, the tests' results (JUnit)
 
+  The clone is deleted at the end. What cannot be - a program of a test still runs - is a warning, and the next run
+  deletes it, as it does with what a run that was cut off left.
+
   Building runs what is in the repository (build events, tests): only what one trusts. *)
 
 interface
@@ -70,6 +73,8 @@ type
     Steps: TArray<TCiStep>;
     { from the run's folder }
     Artifacts: TArray<string>;
+    { what could not be deleted }
+    Warnings: TArray<string>;
   end;
 
 function RunCi(const AOptions: TCiRunOptions): TCiRunResult;
@@ -83,6 +88,8 @@ uses
 
 const
   ResultFile = 'result.json';
+  { open while the run is at work, so that another knows one that was cut off }
+  RunningFile = 'running';
 
 type
   TCiRunner = class
@@ -92,9 +99,11 @@ type
     FResult: TCiRunResult;
     FStarted: TDateTime;
     FSource: string;
+    FRunning: TFileStream;
     procedure AddArtifacts(const AProject: TCiProject);
     procedure BuildProject(const AProject: TCiProject);
     procedure Clone;
+    procedure DeleteLeftovers;
     procedure DeleteOldRuns;
     function FindCommit: string;
     function FindRunOf(const ACommit: string): string;
@@ -102,6 +111,7 @@ type
     procedure MakeRunFolder;
     function RunStep(const AProject: TCiProject; const AKind: string; const AArguments: array of string): Boolean;
     procedure Say(const AText: string);
+    procedure TryDelete(const AFolder: string);
     procedure WriteResult;
   public
     constructor Create(const AOptions: TCiRunOptions);
@@ -129,6 +139,37 @@ begin
   if FOptions.OutFolder = '' then
     FOptions.OutFolder := FOptions.Folder + '\out\ci';
   FOptions.OutFolder := IncludeTrailingPathDelimiter(ExpandFileName(FOptions.OutFolder));
+end;
+
+{ a scanner or a program that is just ending may have a file open: tried for five seconds. What stays is told, not
+  passed over: a clone each night fills a disk }
+procedure TCiRunner.TryDelete(const AFolder: string);
+begin
+  for var I := 1 to 10 do
+    try
+      if DirectoryExists(AFolder) then
+        DeleteFolder(AFolder);
+      Exit;
+    except
+      on E: Exception do
+        if I = 10 then
+          FResult.Warnings := FResult.Warnings + [Format('not deleted, the next run tries again: %s (%s)', [AFolder, E.Message])]
+        else
+          Sleep(500);
+    end;
+end;
+
+{ clones that could not be deleted, and runs that were cut off (the computer went down): these have no result, and
+  nobody has their file open }
+procedure TCiRunner.DeleteLeftovers;
+begin
+  if not DirectoryExists(FOptions.OutFolder) then
+    Exit;
+  for var Folder in TDirectory.GetDirectories(FOptions.OutFolder, '????????-??????-????????') do
+    if FileExists(Folder + '\' + ResultFile) then
+      TryDelete(Folder + '\source')
+    else if FileExists(Folder + '\' + RunningFile) and System.SysUtils.DeleteFile(Folder + '\' + RunningFile) then
+      TryDelete(Folder);
 end;
 
 procedure TCiRunner.Say(const AText: string);
@@ -198,6 +239,8 @@ begin
   var Name := FOptions.OutFolder + FormatDateTime('yyyymmdd"-"hhnnss', FStarted) + '-' + Copy(FResult.Commit, 1, 8);
   if DirectoryExists(Name) then
     raise ECiRun.Create('a run of this commit began in this second: ' + Name);
+  ForceDirectories(Name);
+  FRunning := TFileStream.Create(Name + '\' + RunningFile, fmCreate or fmShareExclusive);
   ForceDirectories(Name + '\logs');
   ForceDirectories(Name + '\artifacts');
   FResult.RunFolder := Name;
@@ -337,13 +380,16 @@ begin
   var Artifacts := Document.A['artifacts'];
   for var Artifact in FResult.Artifacts do
     Artifacts.Add(Artifact.Replace('\', '/'));
+  var Warnings := Document.A['warnings'];
+  for var Warning in FResult.Warnings do
+    Warnings.Add(Warning);
   { whole or not at all: another run looks for it }
   var FileName := FResult.RunFolder + '\' + ResultFile;
   TFile.WriteAllBytes(FileName + '.new', TEncoding.UTF8.GetBytes(Document.ToJSON(False)));
   TFile.Move(FileName + '.new', FileName);
 end;
 
-{ the oldest finished runs go; one that has no result may be at work }
+{ the oldest finished runs go, this one (which has no result yet) counted; one that has none may be at work }
 procedure TCiRunner.DeleteOldRuns;
 begin
   if FOptions.Keep <= 0 then
@@ -353,14 +399,8 @@ begin
     if FileExists(Folder + '\' + ResultFile) then
       Runs.Add(Folder);
   Runs.Sort;
-  for var I := 0 to Runs.Count - FOptions.Keep - 1 do
-    try
-      DeleteFolder(Runs[I]);
-    except
-      { somebody has a file of it open: next time }
-      on E: Exception do
-        Say('  not deleted ' + Runs[I] + ': ' + E.Message);
-    end;
+  for var I := 0 to Runs.Count - FOptions.Keep do
+    TryDelete(Runs[I]);
 end;
 
 function TCiRunner.Run: TCiRunResult;
@@ -389,6 +429,7 @@ begin
   end;
 
   FStarted := UtcNow;
+  DeleteLeftovers;
   MakeRunFolder;
   FSource := FResult.RunFolder + '\source';
   try
@@ -403,21 +444,18 @@ begin
     FResult.Ok := True;
     for var Step in FResult.Steps do
       FResult.Ok := FResult.Ok and Step.Ok;
+    TryDelete(FSource);
+    DeleteOldRuns;
+    { last: the warnings of the two are in it }
     WriteResult;
   finally
-    try
-      if DirectoryExists(FSource) then
-        DeleteFolder(FSource);
+    FreeAndNil(FRunning);
+    if FileExists(FResult.RunFolder + '\' + ResultFile) then
+      System.SysUtils.DeleteFile(FResult.RunFolder + '\' + RunningFile)
+    else
       { it did not begin: nothing to keep }
-      if not FileExists(FResult.RunFolder + '\' + ResultFile) then
-        DeleteFolder(FResult.RunFolder);
-    except
-      { a program of a test may still be running }
-      on E: Exception do
-        Say('  not deleted ' + FSource + ': ' + E.Message);
-    end;
+      TryDelete(FResult.RunFolder);
   end;
-  DeleteOldRuns;
   Result := FResult;
 end;
 

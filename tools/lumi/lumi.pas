@@ -6259,6 +6259,8 @@ begin
     end;
   end;
   OutputExe := Run.RunFolder + '\result.json';
+  for var Warning in Run.Warnings do
+    AddDiag(Run.RunFolder, 0, 0, 'warning', 'LUMI0096', Warning);
   Say('  ' + (if Run.IsOld then 'built before: ' else 'result ') + OutputExe);
   if not Run.IsOld then
     for var Step in Run.Steps do

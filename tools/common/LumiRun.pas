@@ -96,6 +96,17 @@ begin
   Result := CreateProcessW(nil, PWideChar(Line), nil, nil, AStdout <> 0, CREATE_NO_WINDOW, nil, Dir, Startup, AInfo);
 end;
 
+{ a stopped process is not gone at once, and its program file stays locked until it is: all of the job's, ten seconds
+  at most }
+procedure WaitForJob(AJob: THandle);
+begin
+  var Deadline := GetTickCount64 + 10000;
+  var Accounting: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION;
+  while QueryInformationJobObject(AJob, JobObjectBasicAccountingInformation, @Accounting, SizeOf(Accounting), nil) and
+    (Accounting.ActiveProcesses > 0) and (GetTickCount64 < Deadline) do
+    Sleep(20);
+end;
+
 function RunCapture(const AExe: string; const AArgs: array of string; const ADir: string; AWithStderr: Boolean;
   AOnChunk: TRunChunk; out AOutput: RawByteString; AIdleMs: Cardinal; AStopped: PBoolean): Cardinal;
 begin
@@ -145,6 +156,7 @@ begin
             AStopped^ := True;
           TerminateJobObject(Job, 1);
           TerminateProcess(Info.hProcess, 1);
+          WaitForJob(Job);
           Break;
         end;
         if not ReadFile(ReadEnd, Chunk[0], SizeOf(Chunk), Count, nil) or (Count = 0) then

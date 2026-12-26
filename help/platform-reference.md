@@ -1007,7 +1007,8 @@ when one failed.
 
 A run is a folder `<date>-<time>-<commit>` (UTC): `result.json` (the commit, each step with its first error, the
 artifacts), `logs\`, and `artifacts\` with the installers, the releases and the tests' results (JUnit).
-`LUMI0093`: the run could not begin; `LUMI0094`: a step failed.
+`LUMI0093`: the run could not begin; `LUMI0094`: a step failed; `LUMI0096`: the clone or an old run could not be
+deleted, because a program still has a file of it open. The next run deletes it, and what a run that was cut off left.
 
 Every night at two, what was pushed since:
 

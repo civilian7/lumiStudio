@@ -3,9 +3,11 @@ touched, a failed and a hanging step are told and the others go on, --only-new, 
 
 Prints CI RUN OK, exit code 0, when every check passes."""
 
+import ctypes
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -153,7 +155,33 @@ commit(REPO, 'four')
 code, answer, result = run(REPO / 'tests', '--timeout=1')
 hung = step(result, 'tests', 'tests') if result else None
 check(code == 1 and hung and hung['stopped'] and 55 <= hung['seconds'] < 150, 'a step that says nothing is stopped', hung)
-check(not (runs()[-1] / 'source').exists(), 'what it had started is stopped too: the clone could be deleted')
+check(not (runs()[-1] / 'source').exists() and result['warnings'] == [], 'what it had started is stopped too: the clone could be deleted',
+      result['warnings'])
+
+# a clone somebody has a file open of; a run that was cut off; one that is at work
+shutil.rmtree(REPO / 'tests')
+commit(REPO, 'five')
+left, cut, busy = OUT / '20200101-000000-aaaaaaaa', OUT / '20200101-000001-bbbbbbbb', OUT / '20200101-000002-cccccccc'
+write(left / 'result.json', '{"ok": true, "commit": "a"}')
+write(left / 'source' / 'held.txt', 'x')
+write(cut / 'running', '')
+write(cut / 'source' / 'a.txt', 'x')
+write(busy / 'running', '')
+write(busy / 'source' / 'a.txt', 'x')
+kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+kernel.CreateFileW.restype = ctypes.c_void_p
+kernel.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+held = [kernel.CreateFileW(str(file), 0x80000000, 0, None, 3, 0, None) for file in (left / 'source' / 'held.txt', busy / 'running')]
+code, answer, result = run(REPO, '--keep=0')
+check(code == 0 and [d['code'] for d in answer['diagnostics']] == ['LUMI0096'] and len(result['warnings']) == 1 and str(left) in result['warnings'][0],
+      'a clone that cannot be deleted is told, in the result too', answer)
+check(not cut.exists() and (busy / 'source' / 'a.txt').exists(), 'a run that was cut off goes, one at work stays')
+for handle in held:
+    kernel.CloseHandle(handle)
+code, answer, result = run(REPO, '--keep=0')
+check(code == 0 and result['warnings'] == [] and not (left / 'source').exists() and left.exists() and not busy.exists(), 'the next run deletes it', answer)
+check(not list(OUT.glob('*/running')) and not list(OUT.glob('*/source')), 'nothing is left')
 
 print('CI RUN OK' if not failures else f'CI RUN FAILED: {failures}')
 sys.exit(1 if failures else 0)
