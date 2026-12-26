@@ -58,6 +58,8 @@ type
     procedure NoTabStop_IsLeftByTabAndClick;
     procedure MouseDown_MaySetFocus;
     procedure Label_TakesNone;
+    { a letter typed then filled the stack (2026-12-27) }
+    procedure FormItself_TakesTheKeys;
   end;
 
 implementation
@@ -71,6 +73,17 @@ type
     procedure DoExit; override;
   end;
 
+  { the form with the focus: how often its handler and its events saw a key }
+  TKeyForm = class(TForm)
+  public
+    Messages, Downs, Presses, Ups: Integer;
+    Typed: string;
+    procedure WMChar(var Message: TWMChar); message WM_CHAR;
+    procedure Down(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure Press(Sender: TObject; var Key: Char);
+    procedure Up(Sender: TObject; var Key: Word; Shift: TShiftState);
+  end;
+
   TClickedControl = class(TCustomControl)
   public
     Takes: Boolean;
@@ -80,6 +93,28 @@ type
 
 var
   Log: string;
+
+procedure TKeyForm.WMChar(var Message: TWMChar);
+begin
+  Inc(Messages);
+  inherited;
+end;
+
+procedure TKeyForm.Down(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  Inc(Downs);
+end;
+
+procedure TKeyForm.Press(Sender: TObject; var Key: Char);
+begin
+  Inc(Presses);
+  Typed := Typed + Key;
+end;
+
+procedure TKeyForm.Up(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  Inc(Ups);
+end;
 
 procedure TEnterPanel.DoEnter;
 begin
@@ -98,6 +133,31 @@ begin
   if Takes then
     SetFocus;
   inherited;
+end;
+
+procedure TFocusEnterTests.FormItself_TakesTheKeys;
+begin
+  var Keys := TKeyForm.CreateNew(nil);
+  try
+    Keys.SetBounds(-3000, -3000, 200, 100);
+    Keys.Visible := True;
+    Keys.OnKeyDown := Keys.Down;
+    Keys.OnKeyPress := Keys.Press;
+    Keys.OnKeyUp := Keys.Up;
+    Keys.SetFocus;
+    Chk.IsTrue(Keys.FocusedControl = Keys, 'the form itself has the focus');
+    SendMessage(Keys.Handle, WM_KEYDOWN, Ord('N'), 1);
+    SendMessage(Keys.Handle, WM_CHAR, Ord('n'), 1);
+    SendMessage(Keys.Handle, WM_CHAR, $AC00, 1);
+    SendMessage(Keys.Handle, WM_KEYUP, Ord('N'), 1);
+    Chk.AreEqual('n' + WideChar($AC00), Keys.Typed, 'each letter once');
+    Chk.AreEqual(2, Keys.Messages, 'the form''s own handler, once each');
+    Chk.AreEqual(1, Keys.Downs, 'OnKeyDown');
+    Chk.AreEqual(1, Keys.Ups, 'OnKeyUp');
+    SendMessage(Keys.Handle, WM_MOUSEWHEEL, WPARAM(120) shl 16, 0);
+  finally
+    Keys.Free;
+  end;
 end;
 
 function TFocusEnterTests.NewPanel(AParent: TWinControl; const AName: string): TPanel;

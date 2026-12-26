@@ -850,7 +850,14 @@ end;
 
 procedure CONTROL_SURFACE_CLASS.KeyChar(AChar: WideChar);
 begin
+  {$IFDEF CONTROL_SURFACE_FORM}
+  { the form's window procedure calls this for the WM_CHAR its own handlers have seen: sent again it came back here, and
+    a letter typed while the form itself had the focus filled the stack (2026-12-27) }
+  var Key: Char := Char(AChar);
+  KeyPress(Key);
+  {$ELSE}
   Perform(WM_CHAR, WPARAM(Ord(AChar)), 0);
+  {$ENDIF}
 end;
 
 {$IFNDEF CONTROL_SURFACE_FORM}
