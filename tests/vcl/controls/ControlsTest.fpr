@@ -16,7 +16,8 @@ uses
   ListHeadingTests,
   MouseShiftTests,
   ShowingChangedTests,
-  ControlDefectsTests;
+  ControlDefectsTests,
+  DownscaleTests;
 {$ENDREGION}
 
 begin

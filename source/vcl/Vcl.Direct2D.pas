@@ -258,7 +258,11 @@ type
     { BGRA32 · <b>미리 곱한 알파</b>로 정규화해 둔다 — D2D 가 그 형식을 원한다. }
     Pixels: TBytes;
     Bitmap: ID2D1Bitmap;
-    { 이 비트맵을 만든 타깃. 지금 타깃과 다르면 다시 만든다. }
+    { 절반 미만으로 그릴 때 쓰는, 반씩 줄인 단계 하나와 그 크기(ReducedSize). 원본이 필요 없으면 Bitmap 은 비어 있다. }
+    Reduced: ID2D1Bitmap;
+    ReducedWidth: Integer;
+    ReducedHeight: Integer;
+    { 이 비트맵들을 만든 타깃. 지금 타깃과 다르면 다시 만든다. }
     Target: ID2D1RenderTarget;
   end;
 
@@ -489,6 +493,11 @@ type
     /// </remarks>
     procedure BlitVclBitmap(ABitmap: Vcl.Graphics.TBitmap; const ADest: TRect;
       AHasAlpha, ASmooth: Boolean);
+    /// <summary>
+    ///   <c>NewBitmap</c> 과 같되, 매끄럽게 그리면서 절반 미만으로 줄어드는 그림은 그릴 크기로 줄여서 올린다.
+    /// </summary>
+    function NewBitmapFor(const ADest: TRectF; ASmooth: Boolean; AWidth, AHeight: Integer; ABits: Pointer;
+      AStride: Integer; const AProps: TD2D1BitmapProperties; out ABitmap: ID2D1Bitmap): HRESULT;
     /// <summary>VCL <c>pf32bit</c> 비트맵의 줄 간격. <b>bottom-up 이라 음수다.</b></summary>
     function  VclBitmapStride(ABitmap: Vcl.Graphics.TBitmap): Integer;
     function KbdCapMetrics(AHeight: Integer; out AFontPt: Single;
@@ -2248,6 +2257,22 @@ procedure SvgNaturalSize(const ASvg: string; out AWidth, AHeight: Integer);
 /// </remarks>
 function KbdCapKeys(const AShortcut: string): TArray<string>;
 
+/// <summary>그림을 절반 미만으로 줄여 그리는가, 그렇다면 먼저 얼마로 줄일 것인가.</summary>
+/// <param name="ADrawnWidth">놓이는 너비(타깃의 단위 — 변환과 DPI 는 여기서 곱한다).</param>
+/// <param name="AByHalves">
+///   저장해 둘 그림이면 True: 반씩 줄인 단계 가운데 그릴 크기보다 작지 않은 것을 고른다. 그릴 크기가 조금씩 바뀌어도(확대·축소,
+///   애니메이션) 같은 단계라 다시 줄이지 않는다. 한 번 그리고 버릴 그림이면 False: 그릴 크기 그대로.
+/// </param>
+/// <returns>
+///   줄일 것이 없으면 False. 주의: <b>명령 목록에 기록하는 중(인쇄·PDF)이면 언제나 False</b> — 종이의 화소는 여기서 알 수 없고,
+///   화면 크기로 줄이면 인쇄가 흐려진다.
+/// </returns>
+/// <remarks>
+///   Direct2D 의 선형 보간은 원본의 네 점만 섞는다. 절반 미만으로 줄이면 나머지 점은 버려져 가는 획이 끊긴다.
+/// </remarks>
+function ReducedSize(const ATarget: ID2D1RenderTarget; AWidth, AHeight: Integer; ADrawnWidth, ADrawnHeight: Single;
+  AByHalves: Boolean; out ANewWidth, ANewHeight: Integer): Boolean;
+
 
 implementation
 
@@ -3169,6 +3194,81 @@ begin
   end;
 
   Result := FTarget.CreateBitmap(D2D1SizeU(AWidth, AHeight), @Dots[0], AWidth * 4, AProps, ABitmap);
+end;
+
+{ 한 변이 ASide 화소인 그림이 표면에서 ADrawn 화소를 차지할 때 먼저 줄일 크기. 절반 이상이면 ASide 그대로(선형 보간으로
+  충분하다). AByHalves: 반씩 줄인 단계 가운데 그릴 크기보다 작지 않은 가장 작은 것. }
+function ReducedSide(ASide: Integer; ADrawn: Single; AByHalves: Boolean): Integer;
+begin
+  { 0.01: 배율을 곱했다 나눈 크기도 정확히 절반이면 절반이다 }
+  Result := ASide;
+  if (ADrawn <= 0) or (ADrawn * 2 >= ASide - 0.01) then
+    Exit;
+
+  if not AByHalves then
+    Exit(Max(1, Ceil(ADrawn - 0.01)));
+
+  var LParts := 1;
+  while ASide >= ADrawn * LParts * 2 do
+    LParts := LParts * 2;
+  Result := Max(1, (ASide + LParts - 1) div LParts);
+end;
+
+{ 줄인 화소(위에서 아래, 줄 간격은 너비 × 4). 새 화소 하나는 그 자리에 들어오는 원본 화소 모두의 가중 평균이다(Fant).
+  화소의 알파는 미리 곱해져 있어야 한다 — 아니면 투명한 화소의 색이 가장자리에 섞인다. 줄이지 못하면 nil. }
+function ReducedPixels(ABits: Pointer; AStride, AWidth, AHeight, ANewWidth, ANewHeight: Integer): TBytes;
+begin
+  Result := nil;
+  var LFactory := TWic.Factory;
+  var LSource: IWICBitmap;
+  var LScaler: IWICBitmapScaler;
+  if (LFactory = nil) or
+    not Succeeded(LFactory.CreateBitmapFromMemory(AWidth, AHeight, GUID_WICPixelFormat32bppPBGRA, AStride,
+      AStride * AHeight, PByte(ABits), LSource)) or
+    not Succeeded(LFactory.CreateBitmapScaler(LScaler)) or
+    not Succeeded(LScaler.Initialize(LSource, ANewWidth, ANewHeight, WICBitmapInterpolationModeFant)) then
+    Exit;
+
+  var LPixels: TBytes;
+  SetLength(LPixels, ANewWidth * ANewHeight * 4);
+  if Succeeded(LScaler.CopyPixels(nil, ANewWidth * 4, Length(LPixels), @LPixels[0])) then
+    Result := LPixels;
+end;
+
+function ReducedSize(const ATarget: ID2D1RenderTarget; AWidth, AHeight: Integer; ADrawnWidth, ADrawnHeight: Single;
+  AByHalves: Boolean; out ANewWidth, ANewHeight: Integer): Boolean;
+begin
+  var LDpiX, LDpiY: Single;
+  ATarget.GetDpi(LDpiX, LDpiY);
+  var LTransform: TD2D1Matrix3x2F;
+  ATarget.GetTransform(LTransform);
+  ANewWidth := ReducedSide(AWidth, Abs(ADrawnWidth) * LDpiX / 96 * Hypot(LTransform._11, LTransform._12), AByHalves);
+  ANewHeight := ReducedSide(AHeight, Abs(ADrawnHeight) * LDpiY / 96 * Hypot(LTransform._21, LTransform._22), AByHalves);
+  Result := (ANewWidth < AWidth) or (ANewHeight < AHeight);
+  if not Result then
+    Exit;
+
+  var LContext: ID2D1DeviceContext;
+  if Supports(ATarget, ID2D1DeviceContext, LContext) then
+  begin
+    var LSurface: ID2D1Image := nil;
+    LContext.GetTarget(LSurface);
+    Result := not Supports(LSurface, ID2D1CommandList);
+  end;
+end;
+
+function TD2DCanvas.NewBitmapFor(const ADest: TRectF; ASmooth: Boolean; AWidth, AHeight: Integer; ABits: Pointer;
+  AStride: Integer; const AProps: TD2D1BitmapProperties; out ABitmap: ID2D1Bitmap): HRESULT;
+begin
+  var LNewWidth, LNewHeight: Integer;
+  if ASmooth and ReducedSize(FTarget, AWidth, AHeight, ADest.Width, ADest.Height, False, LNewWidth, LNewHeight) then
+  begin
+    var LReduced := ReducedPixels(ABits, AStride, AWidth, AHeight, LNewWidth, LNewHeight);
+    if LReduced <> nil then
+      Exit(NewBitmap(LNewWidth, LNewHeight, @LReduced[0], LNewWidth * 4, AProps, ABitmap));
+  end;
+
+  Result := NewBitmap(AWidth, AHeight, ABits, AStride, AProps, ABitmap);
 end;
 
 function TD2DCanvas.BitmapFromSource(const ASource: IWICBitmapSource): ID2D1Bitmap;
@@ -4460,6 +4560,7 @@ begin
   var LSlot := FImages[AImage - 1];
   LSlot.Pixels := nil;
   LSlot.Bitmap := nil;
+  LSlot.Reduced := nil;
   LSlot.Target := nil;
   LSlot.Width := 0;
   LSlot.Height := 0;
@@ -4482,25 +4583,56 @@ begin
 
   { 주의: 비트맵은 <b>만든 타깃에 매인다</b>. 오프스크린으로 갈아탔거나 장치를 잃어
     타깃이 바뀌었으면 그대로 쓰면 안 된다 — 조용히 안 그려지거나 죽는다. }
-  if (LSlot.Bitmap = nil) or (LSlot.Target <> FTarget) then
+  if LSlot.Target <> FTarget then
   begin
-    var LProps: TD2D1BitmapProperties;
-    LProps.pixelFormat := D2D1PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
-      D2D1_ALPHA_MODE_PREMULTIPLIED);
-    LProps.dpiX := 96;
-    LProps.dpiY := 96;
+    LSlot.Bitmap := nil;
+    LSlot.Reduced := nil;
+    LSlot.Target := FTarget;
+  end;
 
-    var LBitmap: ID2D1Bitmap := nil;
-    if not Succeeded(NewBitmap(LSlot.Width, LSlot.Height,
-      @LSlot.Pixels[0], LSlot.Width * 4, LProps, LBitmap)) then
+  var LProps: TD2D1BitmapProperties;
+  LProps.pixelFormat := D2D1PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
+    D2D1_ALPHA_MODE_PREMULTIPLIED);
+  LProps.dpiX := 96;
+  LProps.dpiY := 96;
+
+  { 절반 미만으로 줄이면 반씩 줄인 단계를 만들어 두고 그것을 그린다 — 크기가 조금씩 바뀌는 동안에는 같은 단계다. }
+  var LBitmap: ID2D1Bitmap := nil;
+  var LNewWidth, LNewHeight: Integer;
+  if ASmooth and ReducedSize(FTarget, LSlot.Width, LSlot.Height, ARect.Width, ARect.Height, True, LNewWidth,
+    LNewHeight) then
+  begin
+    if (LSlot.Reduced = nil) or (LSlot.ReducedWidth <> LNewWidth) or (LSlot.ReducedHeight <> LNewHeight) then
     begin
-      Exit;
+      LSlot.Reduced := nil;
+      var LPixels := ReducedPixels(@LSlot.Pixels[0], LSlot.Width * 4, LSlot.Width, LSlot.Height, LNewWidth, LNewHeight);
+      if (LPixels <> nil) and Succeeded(NewBitmap(LNewWidth, LNewHeight, @LPixels[0], LNewWidth * 4, LProps, LBitmap)) then
+      begin
+        LSlot.Reduced := LBitmap;
+        LSlot.ReducedWidth := LNewWidth;
+        LSlot.ReducedHeight := LNewHeight;
+      end;
     end;
 
-    LSlot.Bitmap := LBitmap;
-    LSlot.Target := FTarget;
-    FImages[AImage - 1] := LSlot;
+    LBitmap := LSlot.Reduced;
   end;
+
+  if LBitmap = nil then
+  begin
+    if LSlot.Bitmap = nil then
+    begin
+      if not Succeeded(NewBitmap(LSlot.Width, LSlot.Height,
+        @LSlot.Pixels[0], LSlot.Width * 4, LProps, LBitmap)) then
+      begin
+        Exit;
+      end;
+
+      LSlot.Bitmap := LBitmap;
+    end;
+
+    LBitmap := LSlot.Bitmap;
+  end;
+  FImages[AImage - 1] := LSlot;
 
   var LMode := D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
   if ASmooth then
@@ -4509,7 +4641,7 @@ begin
   end;
 
   var LDest := D2DRectF(ARect);
-  FTarget.DrawBitmap(LSlot.Bitmap, @LDest, AOpacity, LMode, nil);
+  FTarget.DrawBitmap(LBitmap, @LDest, AOpacity, LMode, nil);
 end;
 
 procedure TD2DCanvas.DrawPixels(const ARect: TRectF; const ARgba: TArray<TColorArgb>;
@@ -4529,7 +4661,7 @@ begin
   LProps.dpiY := 96;
 
   var LBitmap: ID2D1Bitmap := nil;
-  if not Succeeded(NewBitmap(AGridW, AGridH, @ARgba[0],
+  if not Succeeded(NewBitmapFor(ARect, ASmooth, AGridW, AGridH, @ARgba[0],
     AGridW * SizeOf(TColorArgb), LProps, LBitmap)) then
   begin
     Exit;
@@ -8340,6 +8472,17 @@ begin
     주의: DeviceContext 메서드(FDCTarget QI)를 쓰지 않는다 — 오프스크린으로 그리는 동안에는
     FTarget 이 FDCTarget 과 다른 면이라, 그쪽에 그리면 엉뚱한 표면에 나간다.
     지금 그리고 있는 FTarget 을 그대로 승격해야 한다. }
+  { 선형으로 절반 미만까지 줄이면 원본의 점이 버려진다(ReducedSize) — 줄이는 만큼 커널이 넓어지는 모드로 그린다. 화소가
+    GPU 에만 있어 여기서는 미리 줄여 둘 수 없다. }
+  if AQuality = bqLinear then
+  begin
+    var LSize: TD2D1SizeU;
+    ABitmap.GetPixelSize(LSize);
+    var LNewWidth, LNewHeight: Integer;
+    if ReducedSize(FTarget, LSize.width, LSize.height, ADest.Width, ADest.Height, True, LNewWidth, LNewHeight) then
+      AQuality := bqHighCubic;
+  end;
+
   if (AQuality > bqLinear) and Supports(FTarget, ID2D1DeviceContext, LDC) then
   begin
     LDC.DrawBitmap(ABitmap, LDest, AAlpha, BitmapQualityToD2D(AQuality), nil, nil);
@@ -8519,8 +8662,11 @@ begin
     LProps.dpiX := 96;
     LProps.dpiY := 96;
 
+    { 주의: 줄인 그림을 기억하지 않는다 — TBitmap 은 내용이 바뀌었는지 알려 주지 않는다(DrawBitmap 의 주의). 화소는
+      어차피 호출마다 모두 옮긴다. }
+    var LPlace := TRectF.Create(ADest);
     var LBitmap: ID2D1Bitmap := nil;
-    if not Succeeded(NewBitmap(LW, LH, @LBuf[0], LW * 4, LProps, LBitmap)) then
+    if not Succeeded(NewBitmapFor(LPlace, ASmooth, LW, LH, @LBuf[0], LW * 4, LProps, LBitmap)) then
     begin
       { 주의: <c>ALPHA_MODE_IGNORE</c> 를 거절하는 타깃이 있을 수 있다. 그때는 알파를 채워
         미리 곱한 형식으로 되돌아간다 — <b>그림이 사라지는 것보다 느린 편이 낫다</b>. }
@@ -8537,7 +8683,7 @@ begin
       end;
 
       LProps.pixelFormat := D2D1PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
-      if not Succeeded(NewBitmap(LW, LH, @LBuf[0], LW * 4, LProps, LBitmap)) then
+      if not Succeeded(NewBitmapFor(LPlace, ASmooth, LW, LH, @LBuf[0], LW * 4, LProps, LBitmap)) then
       begin
         Exit;
       end;
@@ -8549,7 +8695,7 @@ begin
       LMode := D2D1_BITMAP_INTERPOLATION_MODE_LINEAR;
     end;
 
-    var LDestF := D2DRectF(TRectF.Create(ADest));
+    var LDestF := D2DRectF(LPlace);
     FTarget.DrawBitmap(LBitmap, @LDestF, 1.0, LMode, nil);
   finally
     if LOwned then
@@ -8584,7 +8730,7 @@ begin
   LProps.dpiY := 96;
 
   var LBitmap: ID2D1Bitmap := nil;
-  if not Succeeded(NewBitmap(ABuffer.Width, ABuffer.Height,
+  if not Succeeded(NewBitmapFor(TRectF.Create(ADest), ASmooth, ABuffer.Width, ABuffer.Height,
     ABuffer.Bits, ABuffer.Stride, LProps, LBitmap)) then
   begin
     Exit;
