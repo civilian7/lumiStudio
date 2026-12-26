@@ -48,6 +48,7 @@ contains
   System.SysInfo,
   System.Monitoring,
   System.FolderMonitor,
-  System.NetConnections;
+  System.NetConnections,
+  System.EventLog;
 
 end.
