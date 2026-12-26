@@ -216,6 +216,8 @@ resourcestring
   SSheetSortDown = '내림차순 정렬';
   SSheetTable = '표 만들기...';
   SSheetTotalsRow = '요약 행';
+  SSheetToRange = '범위로 변환';
+  SSheetToRangeAsk = '표를 정상 범위로 변환하시겠습니까?';
   SSheetFilter = '필터';
   SSheetFilterClear = '필터 지우기';
   SSheetFilterAgain = '필터 다시 적용';
@@ -1005,8 +1007,16 @@ begin
     FCellMenu.AddItem(SRes(@SSheetSortUp), procedure(ASender: TObject) begin FGrid.SortHere(False); end);
     FCellMenu.AddItem(SRes(@SSheetSortDown), procedure(ASender: TObject) begin FGrid.SortHere(True); end);
     if FGrid.TableHere >= 0 then
+    begin
       FCellMenu.AddItem(SRes(@SSheetTotalsRow), procedure(ASender: TObject) begin FGrid.ToggleTotals; end, 'Ctrl+Shift+T').Checked :=
-        FGrid.Sheet.Layout.Tables[FGrid.TableHere].HasTotals
+        FGrid.Sheet.Layout.Tables[FGrid.TableHere].HasTotals;
+      FCellMenu.AddItem(SRes(@SSheetToRange),
+        procedure(ASender: TObject)
+        begin
+          if MessageDlg(SRes(@SSheetToRangeAsk), mtConfirmation, [mbYes, mbNo], 0) = mrYes then
+            FGrid.ConvertTableToRange;
+        end);
+    end
     else
       FCellMenu.AddItem(SRes(@SSheetTable), procedure(ASender: TObject) begin AskTable; end, 'Ctrl+T', 'table');
     var Filter: TSheetFilter;
@@ -1308,7 +1318,7 @@ begin
 end;
 
 var
-  SheetStrings: array[0..73] of TResStringItem;
+  SheetStrings: array[0..75] of TResStringItem;
 
 initialization
   SheetStrings[0].Res := @SSheetUndo; SheetStrings[0].Name := 'SSheetUndo';
@@ -1385,6 +1395,8 @@ initialization
   SheetStrings[71].Res := @SSheetLessDecimals; SheetStrings[71].Name := 'SSheetLessDecimals';
   SheetStrings[72].Res := @SSheetTotals; SheetStrings[72].Name := 'SSheetTotals';
   SheetStrings[73].Res := @SSheetOnlyCount; SheetStrings[73].Name := 'SSheetOnlyCount';
+  SheetStrings[74].Res := @SSheetToRange; SheetStrings[74].Name := 'SSheetToRange';
+  SheetStrings[75].Res := @SSheetToRangeAsk; SheetStrings[75].Name := 'SSheetToRangeAsk';
   RegisterLangStrings('Vcl.Sheet', SheetStrings);
 
 finalization

@@ -876,11 +876,50 @@ begin
   if C.Error <> '' then
     Exit;
 
+  { a condition for one value knows its rows: the one with the fewest, when there are several }
+  var Index: TValueIndex := nil;
+  var Group := -1;
+  var IsNumber := False;
+  if Cols = 1 then
+    for var I := 0 to High(Conditions) do
+    begin
+      if (Criteria[I].Sign <> '=') or Criteria[I].HasPattern then
+        Continue;
+      var OtherIndex: TValueIndex;
+      var OtherGroup: Integer;
+      if not C.Calculator.FindEqual(C.Args[Conditions[I]], Criteria[I].Value, OtherIndex, OtherGroup) then
+        Continue;
+      if (Index <> nil) and (Index.SizeOf(Group) <= OtherIndex.SizeOf(OtherGroup)) then
+        Continue;
+      Index := OtherIndex;
+      Group := OtherGroup;
+      IsNumber := Criteria[I].Value.IsNumber;
+    end;
+  if (Index <> nil) and (Length(Conditions) = 1) and (Kind <= 2) and ((Sums < 0) or (C.Args[Sums].Kind = okArea)) then
+  begin
+    var Total: TGroupSum;
+    if C.Calculator.TotalOf(Index, Group, FilledRows, IsNumber, if Sums < 0 then TOperand.Missing else C.Args[Sums], Total) then
+    begin
+      case Kind of
+        0: C.Give(Total.Sum);
+        1: C.Give(Double(Total.Rows));
+      else
+        if Total.Numbers = 0 then
+          C.Fail(ErrorDiv)
+        else
+          C.Give(Total.Sum / Total.Numbers);
+      end;
+      Exit;
+    end;
+  end;
+
   { empty cells beyond the end count when nothing is asked for }
   var Count := Int64(0);
   var Items: TArray<Double> := nil;
   var Found := 0;
-  for var J := 0 to FilledRows - 1 do
+  var J := if Index = nil then 0 else Index.FirstOf(Group);
+  while (J >= 0) and (J < FilledRows) do
+  begin
     for var K := 0 to FilledCols - 1 do
     begin
       var IsIn := True;
@@ -906,6 +945,8 @@ begin
         Inc(Found);
       end;
     end;
+    J := if Index = nil then J + 1 else Index.NextOf(J, IsNumber);
+  end;
   SetLength(Items, Found);
   case Kind of
     0: C.Give(SumOf(Items));

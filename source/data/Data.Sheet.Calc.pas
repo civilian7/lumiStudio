@@ -152,6 +152,66 @@ type
     MarkCount: Integer;
   end;
 
+  { the rows of a column that have the same value, from above to below }
+  TRowGroup = record
+    First: Integer;
+    Last: Integer;
+    Count: Integer;
+  end;
+
+  { what the rows of a group come to in another column }
+  TGroupSum = record
+    { behind the last row that is in it }
+    Behind: Integer;
+    { the row that was taken last }
+    Last: Integer;
+    { all of them, and those with a number }
+    Rows: Integer;
+    Numbers: Integer;
+    Sum: Double;
+  end;
+
+  TGroupSums = class
+  public
+    Items: TArray<TGroupSum>;
+  end;
+
+  { Which rows of a column have a value, so that COUNTIF and its kin need not look at all of them each time. Rows count from
+    the first one of the range. It is good as long as cells that are ready keep their values }
+  TValueIndex = class
+  strict private
+    FCells: TSheetCells;
+    FTop: Integer;
+    FCol: Integer;
+    FBottom: Integer;
+    FGroups: TArray<TRowGroup>;
+    FGroupCount: Integer;
+    { a number as text is both }
+    FTexts: TDictionary<string, Integer>;
+    FNumbers: TDictionary<Int64, Integer>;
+    FNextText: TArray<Integer>;
+    FNextNumber: TArray<Integer>;
+    { those that may equal another one in more than the case of their letters }
+    FOdd: TList<string>;
+    FSums: TObjectDictionary<TPair<TSheetCells, TPoint>, TGroupSums>;
+    procedure Take(ARow: Integer; var AGroup: Integer; var ANext: TArray<Integer>);
+  public
+    { too much in it, or too odd }
+    IsUseless: Boolean;
+    constructor Create(ACells: TSheetCells; ATop, ACol: Integer);
+    destructor Destroy; override;
+    { False when a cell is not worked out yet; ASize grows by what it keeps }
+    function Reach(ABottom: Integer; var ASize: Integer): Boolean;
+    { the group of the rows that equal AValue, -1 when there is none; False when one by one has to tell }
+    function Find(const AValue: TSheetValue; out AGroup: Integer): Boolean;
+    function SizeOf(AGroup: Integer): Integer;
+    function FirstOf(AGroup: Integer): Integer;
+    { the next one of its group, -1 behind the last }
+    function NextOf(ARow: Integer; AIsNumber: Boolean): Integer;
+    { ASums is missing: only the rows count. False when a cell is not worked out yet, or an error }
+    function Total(AGroup, ABottom: Integer; AIsNumber: Boolean; const ASums: TOperand; out ATotal: TGroupSum; var ASize: Integer): Boolean;
+  end;
+
   { MAX(B$1:B5) goes on from MAX(B$1:B4) }
   TRunningBest = record
     { behind the last row that is in it }
@@ -173,6 +233,9 @@ type
     FSums: TObjectDictionary<TPair<TSheetCells, TPoint>, TRunningSum>;
     { the largest, and the smallest }
     FBests: array[Boolean] of TDictionary<TPair<TSheetCells, TPoint>, TRunningBest>;
+    { by the cells, the first row and the column }
+    FIndexes: TObjectDictionary<TPair<TSheetCells, TPoint>, TValueIndex>;
+    FIndexSize: Integer;
     FMarkCount: Integer;
     FIsRemembering: Boolean;
     function Work(ANode: TFormulaNode; AByItem: Boolean): TOperand;
@@ -196,6 +259,11 @@ type
     function AddRange(const AOperand: TOperand; var ASum: Double; var ACount: Int64): Boolean;
     { the same for the largest number, or the smallest; ACount = 0: there is none yet }
     function BestOfRange(const AOperand: TOperand; AIsSmallest: Boolean; var ABest: Double; var ACount: Int64): Boolean;
+    { The rows of a long column that equal AValue, a number or a text: AGroup of AIndex, -1 when there is none. False when each cell
+      has to be looked at: the first time, too, for one formula alone is as fast without }
+    function FindEqual(const AOperand: TOperand; const AValue: TSheetValue; out AIndex: TValueIndex; out AGroup: Integer): Boolean;
+    { the total of a group of AIndex as far as ABottom }
+    function TotalOf(AIndex: TValueIndex; AGroup, ABottom: Integer; AIsNumber: Boolean; const ASums: TOperand; out ATotal: TGroupSum): Boolean;
     property Host: TFormulaHost read FHost;
     property Cells: TSheetCells read FCells;
     property Row: Integer read FRow;
@@ -564,6 +632,7 @@ begin
   FNames := TList<TFormulaTree>.Create;
   FColumns := TObjectDictionary<TPair<TSheetCells, Integer>, TColumnNumbers>.Create([doOwnsValues]);
   FSums := TObjectDictionary<TPair<TSheetCells, TPoint>, TRunningSum>.Create([doOwnsValues]);
+  FIndexes := TObjectDictionary<TPair<TSheetCells, TPoint>, TValueIndex>.Create([doOwnsValues]);
   for var IsSmallest := False to True do
     FBests[IsSmallest] := TDictionary<TPair<TSheetCells, TPoint>, TRunningBest>.Create;
 end;
@@ -571,6 +640,7 @@ end;
 destructor TFormulaCalculator.Destroy;
 begin
   FSums.Free;
+  FIndexes.Free;
   FBests[False].Free;
   FBests[True].Free;
   FColumns.Free;
@@ -617,11 +687,254 @@ begin
   Result := True;
 end;
 
+{ ---- the rows with a value ---- }
+
+const
+  { rows and totals in all indexes, some 100 MB when all values differ }
+  MostIndexed = 1000000;
+  MostOdd = 50;
+
+{ Of these letters two texts are the same exactly when they are in capitals: ASCII, the syllables of Hangul, and Hanja }
+function IsPlainText(const AText: string): Boolean;
+begin
+  for var Letter in AText do
+    if not ((Letter >= ' ') and (Letter <= '~') or (Letter >= #$AC00) and (Letter <= #$D7A3) or
+      (Letter >= #$4E00) and (Letter <= #$9FFF)) then
+      Exit(False);
+  Result := True;
+end;
+
+{ a text in small letters is made anew, any other is shared }
+function InCapitals(const AText: string): string;
+begin
+  for var Letter in AText do
+    if (Letter >= 'a') and (Letter <= 'z') then
+      Exit(UpperCase(AText));
+  Result := AText;
+end;
+
+function BitsOf(ANumber: Double): Int64;
+begin
+  Result := if ANumber = 0 then 0 else PInt64(@ANumber)^;
+end;
+
+constructor TValueIndex.Create(ACells: TSheetCells; ATop, ACol: Integer);
+begin
+  inherited Create;
+  FCells := ACells;
+  FTop := ATop;
+  FCol := ACol;
+end;
+
+destructor TValueIndex.Destroy;
+begin
+  FTexts.Free;
+  FNumbers.Free;
+  FOdd.Free;
+  FSums.Free;
+  inherited Destroy;
+end;
+
+procedure TValueIndex.Take(ARow: Integer; var AGroup: Integer; var ANext: TArray<Integer>);
+begin
+  if Length(ANext) <= ARow then
+    SetLength(ANext, Max(ARow + 1, Min(Length(ANext) * 2 + 256, Max(ARow + 1, FCells.UsedRows - FTop))));
+  ANext[ARow] := -1;
+  if AGroup < 0 then
+  begin
+    AGroup := FGroupCount;
+    Inc(FGroupCount);
+    if FGroupCount > Length(FGroups) then
+      SetLength(FGroups, FGroupCount * 2 + 16);
+    FGroups[AGroup].First := ARow;
+  end
+  else
+    ANext[FGroups[AGroup].Last] := ARow;
+  FGroups[AGroup].Last := ARow;
+  Inc(FGroups[AGroup].Count);
+end;
+
+function TValueIndex.Reach(ABottom: Integer; var ASize: Integer): Boolean;
+begin
+  if IsUseless then
+    Exit(False);
+  if FTexts = nil then
+  begin
+    FTexts := TDictionary<string, Integer>.Create;
+    FNumbers := TDictionary<Int64, Integer>.Create;
+    FOdd := TList<string>.Create;
+    FSums := TObjectDictionary<TPair<TSheetCells, TPoint>, TGroupSums>.Create([doOwnsValues]);
+  end;
+  while FBottom < ABottom do
+  begin
+    if not FCells.IsReady(FTop + FBottom, FCol) then
+      Exit(False);
+    var Value := FCells.ValueAt(FTop + FBottom, FCol);
+    var Group: Integer;
+    var Number: Double;
+    var HasNumber := Value^.Kind = svNumber;
+    if HasNumber then
+      Number := Value^.Number;
+    if (Value^.Kind = svText) and (Value^.Text <> '') then
+    begin
+      if IsPlainText(Value^.Text) then
+      begin
+        var Key := InCapitals(Value^.Text);
+        if not FTexts.TryGetValue(Key, Group) then
+        begin
+          Group := -1;
+          Take(FBottom, Group, FNextText);
+          FTexts.Add(Key, Group);
+        end
+        else
+          Take(FBottom, Group, FNextText);
+      end
+      else if FOdd.IndexOf(Value^.Text) < 0 then
+        FOdd.Add(Value^.Text);
+      HasNumber := TryPlainNumber(Value^.Text, Number);
+    end;
+    if HasNumber then
+    begin
+      var Bits := BitsOf(Number);
+      if not FNumbers.TryGetValue(Bits, Group) then
+      begin
+        Group := -1;
+        Take(FBottom, Group, FNextNumber);
+        FNumbers.Add(Bits, Group);
+      end
+      else
+        Take(FBottom, Group, FNextNumber);
+    end;
+    Inc(FBottom);
+    Inc(ASize);
+    if (ASize > MostIndexed) or (FOdd.Count > MostOdd) then
+    begin
+      IsUseless := True;
+      { what it kept is free for others }
+      Dec(ASize, FBottom);
+      FreeAndNil(FTexts);
+      FreeAndNil(FNumbers);
+      FreeAndNil(FOdd);
+      FreeAndNil(FSums);
+      FGroups := nil;
+      FNextText := nil;
+      FNextNumber := nil;
+      Exit(False);
+    end;
+  end;
+  Result := True;
+end;
+
+function TValueIndex.Find(const AValue: TSheetValue; out AGroup: Integer): Boolean;
+const
+  { CompareNumbers lets no more than so many steps of the last bit pass }
+  Near = 5;
+begin
+  AGroup := -1;
+  Result := True;
+  if AValue.Kind = svText then
+  begin
+    if (AValue.Text = '') or not IsPlainText(AValue.Text) then
+      Exit(False);
+    for var Text in FOdd do
+      if CompareValues(TSheetValue.OfText(Text), AValue) = 0 then
+        Exit(False);
+    if not FTexts.TryGetValue(InCapitals(AValue.Text), AGroup) then
+      AGroup := -1;
+    Exit;
+  end;
+  var Bits := BitsOf(AValue.Number);
+  for var I := -Near to Near do
+  begin
+    if (Bits = 0) and (I <> 0) then
+      Continue;
+    var Found: Integer;
+    var Other := Bits + I;
+    if not FNumbers.TryGetValue(Other, Found) or (CompareNumbers(PDouble(@Other)^, AValue.Number) <> 0) then
+      Continue;
+    { neighbours that all pass are no one group }
+    if AGroup >= 0 then
+      Exit(False);
+    AGroup := Found;
+  end;
+end;
+
+function TValueIndex.SizeOf(AGroup: Integer): Integer;
+begin
+  Result := if AGroup < 0 then 0 else FGroups[AGroup].Count;
+end;
+
+function TValueIndex.FirstOf(AGroup: Integer): Integer;
+begin
+  Result := if AGroup < 0 then -1 else FGroups[AGroup].First;
+end;
+
+function TValueIndex.NextOf(ARow: Integer; AIsNumber: Boolean): Integer;
+begin
+  Result := if AIsNumber then FNextNumber[ARow] else FNextText[ARow];
+end;
+
+function TValueIndex.Total(AGroup, ABottom: Integer; AIsNumber: Boolean; const ASums: TOperand; out ATotal: TGroupSum;
+  var ASize: Integer): Boolean;
+begin
+  ATotal := Default(TGroupSum);
+  Result := True;
+  if AGroup < 0 then
+    Exit;
+  var Key := TPair<TSheetCells, TPoint>.Create(ASums.Cells, Point(ASums.Area.Left, ASums.Area.Top));
+  var Sums: TGroupSums;
+  if not FSums.TryGetValue(Key, Sums) then
+  begin
+    Sums := TGroupSums.Create;
+    FSums.Add(Key, Sums);
+  end;
+  if Length(Sums.Items) <= AGroup then
+  begin
+    { beyond the limit it still works, but keeps nothing }
+    var More := FGroupCount - Length(Sums.Items);
+    if ASize + More <= MostIndexed then
+    begin
+      SetLength(Sums.Items, FGroupCount);
+      Inc(ASize, More);
+    end;
+  end;
+  var IsKept := AGroup < Length(Sums.Items);
+  if IsKept and (Sums.Items[AGroup].Behind <= ABottom) then
+    ATotal := Sums.Items[AGroup]
+  else
+    IsKept := False;
+  var Row := if ATotal.Rows = 0 then FGroups[AGroup].First else NextOf(ATotal.Last, AIsNumber);
+  while (Row >= 0) and (Row < ABottom) do
+  begin
+    if (ASums.Kind = okArea) and (Row < ASums.RowCount) then
+    begin
+      if not ASums.Cells.IsReady(ASums.Area.Top + Row, ASums.Area.Left) then
+        Exit(False);
+      var Item := ASums.At(Row, 0);
+      if Item^.IsError then
+        Exit(False);
+      if Item^.IsNumber then
+      begin
+        ATotal.Sum := Added(ATotal.Sum, Item^.Number);
+        Inc(ATotal.Numbers);
+      end;
+    end;
+    Inc(ATotal.Rows);
+    ATotal.Last := Row;
+    ATotal.Behind := Row + 1;
+    Row := NextOf(Row, AIsNumber);
+  end;
+  if IsKept then
+    Sums.Items[AGroup] := ATotal;
+end;
+
 procedure TFormulaCalculator.Remember(AIsOn: Boolean);
 begin
   FIsRemembering := AIsOn;
   FColumns.Clear;
   FSums.Clear;
+  FIndexes.Clear;
+  FIndexSize := 0;
   FBests[False].Clear;
   FBests[True].Clear;
   FMarkCount := 0;
@@ -730,6 +1043,35 @@ begin
   ASum := Now.Sum;
   ACount := ACount + Now.Count;
   Result := True;
+end;
+
+function TFormulaCalculator.FindEqual(const AOperand: TOperand; const AValue: TSheetValue; out AIndex: TValueIndex;
+  out AGroup: Integer): Boolean;
+const
+  Least = 32;
+  MostIndexes = 10000;
+begin
+  Result := False;
+  AIndex := nil;
+  AGroup := -1;
+  if not FIsRemembering or (AOperand.Kind <> okArea) or (AOperand.Area.Left <> AOperand.Area.Right) or
+    not (AValue.Kind in [svNumber, svText]) or (AOperand.FilledRows < Least) or (AOperand.FilledCols <> 1) then
+    Exit;
+  var Key := TPair<TSheetCells, TPoint>.Create(AOperand.Cells, Point(AOperand.Area.Left, AOperand.Area.Top));
+  if not FIndexes.TryGetValue(Key, AIndex) then
+  begin
+    { ranges that all begin somewhere else gain nothing }
+    if FIndexes.Count < MostIndexes then
+      FIndexes.Add(Key, TValueIndex.Create(AOperand.Cells, AOperand.Area.Top, AOperand.Area.Left));
+    Exit;
+  end;
+  Result := AIndex.Reach(AOperand.FilledRows, FIndexSize) and AIndex.Find(AValue, AGroup);
+end;
+
+function TFormulaCalculator.TotalOf(AIndex: TValueIndex; AGroup, ABottom: Integer; AIsNumber: Boolean; const ASums: TOperand;
+  out ATotal: TGroupSum): Boolean;
+begin
+  Result := AIndex.Total(AGroup, ABottom, AIsNumber, ASums, ATotal, FIndexSize);
 end;
 
 function TFormulaCalculator.BestOfRange(const AOperand: TOperand; AIsSmallest: Boolean; var ABest: Double; var ACount: Int64): Boolean;

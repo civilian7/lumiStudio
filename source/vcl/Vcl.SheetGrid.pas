@@ -258,6 +258,8 @@ type
     function MakeTable(const AArea: TSheetArea; AHasHeader: Boolean): Boolean;
     { the last row of the table comes or goes }
     procedure ToggleTotals;
+    { that of the active cell }
+    procedure ConvertTableToRange;
     { the filter the active cell belongs to: that of its table, or that of the sheet; False when there is none }
     function FilterHere(out AFilter: TSheetFilter): Boolean;
     { puts one there, or takes it away }
@@ -2180,6 +2182,19 @@ begin
       { the row the cell was in is gone }
       if IsShown and (FActiveRow = Area.Bottom) then
         SelectArea(TSheetArea.Cell(FActiveRow - 1, FActiveCol));
+    end);
+end;
+
+procedure TSheetGrid.ConvertTableToRange;
+begin
+  Attempt(
+    procedure
+    begin
+      var Table := TableHere;
+      if Table < 0 then
+        Exit;
+      FBook.ConvertToRange(FSheet, Table);
+      ForgetClip;
     end);
 end;
 

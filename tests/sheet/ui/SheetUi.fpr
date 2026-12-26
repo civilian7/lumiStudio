@@ -432,6 +432,10 @@ begin
   G.SetFocus;
   Key(VK_OEM_PLUS, [ssAlt]);
   Check('sum below a table', '| =SUBTOTAL(109,[수량])|12 |', At('A5') + ' ' + At('B5') + ' ' + At('C5'));
+  G.ConvertTableToRange;
+  Check('a range', '0 =SUBTOTAL(109,' + S.Sheet.Name + '!$B$2:$B$4)|12', IntToStr(Length(S.Sheet.Layout.Tables)) + ' ' + At('B5'));
+  Key(Ord('Z'), [ssCtrl]);
+  Check('a table again', '1 =SUBTOTAL(109,[수량])|12', IntToStr(Length(S.Sheet.Layout.Tables)) + ' ' + At('B5'));
 end;
 
 { every string is read in the language of the application, and changes with it }

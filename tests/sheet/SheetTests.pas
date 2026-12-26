@@ -102,6 +102,9 @@ type
     procedure UnknownIsNotEmpty;
     procedure RunningSums;
     procedure RunningBests;
+    procedure ConditionsByIndex;
+    procedure TableToRange;
+    procedure TableOverMerged;
     procedure ConditionsThatAreErrors;
   end;
 
@@ -2145,6 +2148,162 @@ begin
     Put('A200', '=SUM(A100,1)');
     Check('without the error');
   end;
+end;
+
+procedure TSheetTests.TableToRange;
+begin
+  PutAll('A1=품목;B1=수량;C1=값;D1=계;A2=a;B2=2;C2=5;A3=b;B3=3;C3=6;A4=c;B4=4;C4=7');
+  var Other := FBook.AddSheet('다른 시트');
+  FBook.AddTable(FSheet, Area('A1:D4'), '매출');
+  Put('D2', '=[@수량]*[@값]');
+  FBook.FillTableColumn(FSheet, 1, 3);
+  FBook.ShowTotals(FSheet, 0);
+  FBook.SetName('이름1', '매출[값]');
+  var Texts: TArray<string> := ['=SUM(매출[값])', '=SUM(이름1)', '=SUM(매출)', '=SUM(매출[#All])', '=COUNTA(매출[#Headers])', '=매출[[#Totals],[계]]',
+    '=SUM(매출[[수량]:[값]])', '=SUM(매출[[#All],[값]])', '=ROWS(매출[[#Headers],[#Data],[값]])', '=매출[@값]'];
+  for var I := 0 to High(Texts) do
+    FBook.TypeIn(FSheet, 7 + I, 0, Texts[I]);
+  Put('F3', '=SUM(매출[@])');
+  FBook.TypeIn(Other, 0, 0, '=SUM(매출[수량]*매출[값])');
+  FSheet.Book.ChangeStyle(FSheet, Area('A2'), procedure(var AStyle: TSheetStyle) begin AStyle.Fill := $FF0000; end);
+  { b alone is seen }
+  FBook.SetFilterColumn(FSheet, 0, TFilterColumn.OfValues(0, ['b'], False));
+  Chk.IsTrue(FSheet.IsHiddenRow(1), 'filtered');
+
+  var Note: TFunc<string> :=
+    function: string
+    begin
+      Result := '';
+      for var I := 0 to 20 do
+        for var J := 0 to 5 do
+          Result := Result + FBook.EditText(FSheet, I, J) + '~' + FSheet.ShownText(I, J) + '~' + FSheet.LookAt(I, J).Key + '|';
+      Result := Result + FBook.EditText(Other, 0, 0) + FBook.Names[0].Text + BoolToStr(FSheet.IsHiddenRow(1), True);
+    end;
+  var Before := Note();
+  FBook.ConvertToRange(FSheet, 0);
+  Chk.AreEqual(0, Length(FSheet.Layout.Tables));
+  Chk.IsFalse(FSheet.IsHiddenRow(1), 'seen');
+  { as Excel writes them }
+  var Home := FSheet.Name + '!';
+  var Wanted: TArray<string> := ['=SUM(#$C$2:$C$4)', '=SUM(이름1)', '=SUM(#$A$2:$D$4)', '=SUM(#$A$1:$D$5)', '=COUNTA(#$A$1:$D$1)', '=#$D$5',
+    '=SUM(#$B$2:$C$4)', '=SUM(#$C$1:$C$5)', '=ROWS(#$C$1:$C$4)', '=#VALUE!'];
+  for var I := 0 to High(Wanted) do
+    Chk.AreEqual(Wanted[I].Replace('=#VALUE!', '=!').Replace('#', Home).Replace('=!', '=#VALUE!'), FBook.EditText(FSheet, 7 + I, 0));
+  Chk.AreEqual('=' + Home + '$B3*' + Home + '$C3', FBook.EditText(FSheet, 2, 3));
+  Chk.AreEqual('=SUM(' + Home + '$A3:$D3)', FBook.EditText(FSheet, 2, 5));
+  Chk.AreEqual('=SUM(' + Home + '$B$2:$B$4*' + Home + '$C$2:$C$4)', FBook.EditText(Other, 0, 0));
+  Chk.AreEqual(Home + '$C$2:$C$4', FBook.Names[0].Text);
+  Chk.AreEqual('18', Shown('A8'));
+  Chk.AreEqual('56', Shown('A13'));
+  { the style is that of the cells now, but not over their own }
+  Chk.IsTrue(FSheet.Style[0, 0].Bold, 'bold');
+  Chk.IsTrue(FSheet.Style[0, 0].Fill <> NoColor, 'header');
+  Chk.AreEqual($FF0000, FSheet.Style[1, 0].Fill);
+  Chk.AreEqual(NoColor, FSheet.Style[2, 1].Fill);
+  Chk.IsTrue(FSheet.Style[3, 1].Fill <> NoColor, 'stripe');
+  var After := Note();
+  FBook.Undo;
+  Chk.AreEqual(Before, Note());
+  { the formulas go by the table again }
+  Put('C3', '9');
+  Chk.AreEqual('21', Shown('A8'));
+  FBook.Undo;
+  FBook.ConvertToRange(FSheet, 0);
+  Chk.AreEqual(After, Note());
+  var Place: TSheetArea;
+  var PlaceSheet: TSheet;
+  Chk.IsTrue(FBook.LastPlace(PlaceSheet, Place), 'place');
+  Chk.AreEqual('A1:F17', Place.Address);
+end;
+
+procedure TSheetTests.TableOverMerged;
+begin
+  PutAll('A1=품목;B1=수량;A2=a;B2=2;C2=5;B3=3;C3=6;A4=c;B4=4;C4=7;A8=tail');
+  for var Place in ['A2:A3', 'B1:C1', 'D4:E4', 'F1:F2'] do
+    FBook.Merge(FSheet, Area(Place));
+  FBook.AddTable(FSheet, Area('A1:D4'));
+  Chk.AreEqual('A1:E4', FSheet.Layout.Tables[0].Area.Address);
+  Chk.AreEqual(1, Length(FSheet.Layout.Merges));
+  Chk.AreEqual('F1:F2', FSheet.Layout.Merges[0].Address);
+  FBook.Undo;
+  Chk.AreEqual(4, Length(FSheet.Layout.Merges));
+  Chk.AreEqual(0, Length(FSheet.Layout.Tables));
+  Chk.AreEqual('A2:A3', FSheet.MergeAt(2, 0).Address);
+  { without names the rows go down }
+  FBook.Merge(FSheet, Area('A4:A5'));
+  FBook.AddTable(FSheet, Area('A1:C4'), '', False, False);
+  Chk.AreEqual('A1:C6', FSheet.Layout.Tables[0].Area.Address);
+  Chk.AreEqual('품목 a c tail', Shown('A2') + ' ' + Shown('A3') + ' ' + Shown('A5') + ' ' + Shown('A9'));
+  Chk.IsTrue(FSheet.MergeAt(4, 0).IsCell);
+  FBook.Undo;
+  Chk.AreEqual('A4:A5', FSheet.MergeAt(3, 0).Address);
+  Chk.AreEqual('품목 tail', Shown('A1') + ' ' + Shown('A8'));
+end;
+
+{ one formula alone looks at each cell; worked out together they go by the rows of each value, and come to the same bits }
+procedure TSheetTests.ConditionsByIndex;
+const
+  Last = 120;
+  Formulas: array[0..11] of string = ('=COUNTIF(A$1:A#,A#)', '=COUNTIF(A$1:A$120,A#)', '=SUMIF(A$1:A$120,A#,B$1:B$120)', '=SUMIF(A$1:A#,A#,B$1)',
+    '=SUMIF(A:A,A#,B:B)', '=IFERROR(AVERAGEIF(A$1:A$120,A#,B$1:B$120),"none")', '=COUNTIFS(A$1:A$120,A#,C$1:C$120,C#)',
+    '=SUMIFS(B$1:B$120,C$1:C$120,C#,A$1:A$120,A#)', '=SUMIFS(B$1:B$120,A$1:A$120,A#,B$1:B$120,">1")',
+    '=COUNTIF(A$1:A$120,"<>"&A#)', '=SUMIF(A#:A$120,A#,B#:B$120)', '=SUMIF(D$1:D$120,D#)');
+  Kinds: array[0..15] of string = ('a', 'A', '가나', '=0.1+0.2', '0.3', '''0.3', 'co-op', 'coop', 'é', 'É', 'TRUE', '=1/0', '', 'a*', '=1/3', '0');
+begin
+  for var Turn := 1 to 3 do
+  begin
+    PutAll('A1=x');
+    FBook.BeginChange;
+    var Seed := Turn * 7919;
+    var Next := function(AMost: Integer): Integer
+      begin
+        Seed := (Seed * 1103 + 12345) mod 1000003;
+        Result := Seed mod AMost;
+      end;
+    for var I := 1 to Last do
+    begin
+      var Row := IntToStr(I);
+      Put('A' + Row, Kinds[Next(Length(Kinds))]);
+      Put('B' + Row, if Next(9) = 0 then 'text' else PlainNumber((Next(2000) - 700) / 7));
+      Put('C' + Row, 'k' + IntToStr(Next(4)));
+      Put('D' + Row, '=ROUND(B' + Row + ',0)');
+    end;
+    if Turn = 2 then
+      Put('B60', '=1/0');
+    FBook.EndChange;
+    { alone }
+    for var I := 1 to Last do
+      for var J := 0 to High(Formulas) do
+        Put(ColumnName(5 + J) + IntToStr(I), Formulas[J].Replace('#', IntToStr(I)));
+    var Alone: TArray<TSheetValue> := nil;
+    for var I := 1 to Last do
+      for var J := 0 to High(Formulas) do
+        Alone := Alone + [FSheet.Value[I - 1, 5 + J]];
+    for var Again := 1 to 2 do
+    begin
+      FBook.Calculate;
+      for var I := 1 to Last do
+        for var J := 0 to High(Formulas) do
+        begin
+          var Old := Alone[(I - 1) * Length(Formulas) + J];
+          var New := FSheet.Value[I - 1, 5 + J];
+          if (Old.Kind <> New.Kind) or (Old.Text <> New.Text) or (PInt64(@Old.Number)^ <> PInt64(@New.Number)^) then
+            Fail(Format('%d %s for %s: %s, together %s', [Turn, Formulas[J].Replace('#', IntToStr(I)), Shown('A' + IntToStr(I)),
+              Old.Text + PlainNumber(Old.Number, 17), New.Text + PlainNumber(New.Number, 17)]));
+        end;
+    end;
+  end;
+
+  { what changes in the range counts }
+  Put('A1', '가나');
+  var Before := StrToInt(Shown('G1'));
+  if Before < 2 then
+    Fail('too few');
+  for var I := 2 to Last do
+    Put('A' + IntToStr(I), '가나');
+  Chk.AreEqual(IntToStr(Last), Shown('G1'));
+  FBook.Undo;
+  Chk.AreEqual(IntToStr(Last - 1), Shown('G1'));
 end;
 
 procedure TSheetTests.ConditionsThatAreErrors;

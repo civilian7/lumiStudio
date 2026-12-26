@@ -36,6 +36,9 @@ resourcestring
   SSheetMergeCut = '병합된 셀의 일부만 옮길 수 없습니다.';
 
 type
+  { with the row of the formula, -1 when it has none }
+  TPlacedTableMap = reference to procedure(var AReference: TTableReference; ARow: Integer);
+
   { what the looks of a table are made of }
   TShownTable = record
     HasStyle: Boolean;
@@ -491,8 +494,9 @@ type
     function OwnTables(var AText: string; ASheet: TSheet; ARow, ACol: Integer): Boolean;
     { the formulas, the names and the columns that speak of the table AName }
     procedure ChangeTableFormulas(const AName: string; const AMap: TTableMap);
-    { the formulas of the columns of all tables: AMap gets the text and the name of the sheet }
-    procedure ChangeColumnFormulas(const AMap: TFunc<string, string, string>; AIsStep: Boolean);
+    procedure ChangePlacedFormulas(const AName: string; const AMap: TPlacedTableMap);
+    { the formulas of the columns of all tables: AMap gets the text, the name of the sheet and the row }
+    procedure ChangeColumnFormulas(const AMap: TFunc<string, string, Integer, string>; AIsStep: Boolean);
     { the tables that lie in AArea go; IsLost: what speaks of them has lost them }
     function TakeTables(ASheet: TSheet; const AArea: TSheetArea; AIsLost: Boolean): TArray<TSheetTable>;
     procedure FollowHeaders;
@@ -557,6 +561,8 @@ type
     function FillTableColumn(ASheet: TSheet; ARow, ACol: Integer): Boolean;
     { '' gives it the next free name; without AHasHeader a row of names comes above }
     procedure AddTable(ASheet: TSheet; const AArea: TSheetArea; const AName: string = ''; AHasTotals: Boolean = False; AHasHeader: Boolean = True);
+    { the cells stay as they are and look, with the style of the table as their own; what speaks of it speaks of its cells }
+    procedure ConvertToRange(ASheet: TSheet; ATable: Integer);
     { what is typed right below or beside a table becomes a part of it }
     property GrowsTables: Boolean read FGrowsTables write FGrowsTables;
     { what the style part of the file had for its tables, as it stands there }
@@ -1587,7 +1593,7 @@ begin
     FKnownTables.Clear;
     FSheets.Remove(ASheet);
     ChangeColumnFormulas(
-      function(AText, AOwn: string): string
+      function(AText, AOwn: string; ARow: Integer): string
       begin
         Result := MapReferences(AText,
           procedure(var AReference: TSheetReference)
@@ -1639,7 +1645,7 @@ begin
     for var I := 0 to High(FNames) do
       FNames[I].Text := RenamedFormula(FNames[I].Text, Old, AName);
     ChangeColumnFormulas(
-      function(AText, AOwn: string): string
+      function(AText, AOwn: string; ARow: Integer): string
       begin
         Result := RenamedFormula(AText, Old, AName);
       end, False);
@@ -1922,7 +1928,7 @@ begin
   Result := IsKnown;
 end;
 
-procedure TSheetBook.ChangeColumnFormulas(const AMap: TFunc<string, string, string>; AIsStep: Boolean);
+procedure TSheetBook.ChangeColumnFormulas(const AMap: TFunc<string, string, Integer, string>; AIsStep: Boolean);
 begin
   for var Item in FSheets do
   begin
@@ -1932,9 +1938,9 @@ begin
       for var J := 0 to High(Layout.Tables[I].Columns) do
       begin
         var Old := Layout.Tables[I].Columns[J].Formula;
-        var Text := if Old = '' then '' else AMap(Old, Item.Name);
+        var Text := if Old = '' then '' else AMap(Old, Item.Name, Layout.Tables[I].DataArea.Top);
         var OldTotal := Layout.Tables[I].Columns[J].Total;
-        var Total := if OldTotal.StartsWith('=') then '=' + AMap(Copy(OldTotal, 2, MaxInt), Item.Name) else OldTotal;
+        var Total := if OldTotal.StartsWith('=') then '=' + AMap(Copy(OldTotal, 2, MaxInt), Item.Name, Layout.Tables[I].DataArea.Bottom + 1) else OldTotal;
         if (Text = Old) and (Total = OldTotal) then
           Continue;
         if not IsChanged then
@@ -1953,8 +1959,17 @@ end;
 
 procedure TSheetBook.ChangeTableFormulas(const AName: string; const AMap: TTableMap);
 begin
-  var Changed: TFunc<string, string> :=
-    function(AText: string): string
+  ChangePlacedFormulas(AName,
+    procedure(var AReference: TTableReference; ARow: Integer)
+    begin
+      AMap(AReference);
+    end);
+end;
+
+procedure TSheetBook.ChangePlacedFormulas(const AName: string; const AMap: TPlacedTableMap);
+begin
+  var Changed: TFunc<string, Integer, string> :=
+    function(AText: string; ARow: Integer): string
     begin
       Result := AText;
       if ContainsText(AText, AName) then
@@ -1962,30 +1977,30 @@ begin
           procedure(var AReference: TTableReference)
           begin
             if AnsiSameText(AReference.TableName, AName) then
-              AMap(AReference);
+              AMap(AReference, ARow);
           end);
     end;
   var Found: TArray<TSheetFormula> := nil;
   for var Formula in FFormulas do
-    if Changed(Formula.Text) <> Formula.Text then
+    if Changed(Formula.Text, Formula.Area.Top) <> Formula.Text then
       Found := Found + [Formula];
   for var Formula in Found do
   begin
     var State := CellState(Formula.Sheet, Formula.Area.Top, Formula.Area.Left);
-    State.Formula := Changed(State.Formula);
+    State.Formula := Changed(State.Formula, Formula.Area.Top);
     Write(Formula.Sheet, Formula.Area.Top, Formula.Area.Left, State);
   end;
   ChangeColumnFormulas(
-    function(AText, AOwn: string): string
+    function(AText, AOwn: string; ARow: Integer): string
     begin
-      Result := Changed(AText);
+      Result := Changed(AText, ARow);
     end, True);
 
   var Names := Copy(FNames);
   var IsOther := False;
   for var I := 0 to High(Names) do
   begin
-    Names[I].Text := Changed(Names[I].Text);
+    Names[I].Text := Changed(Names[I].Text, -1);
     IsOther := IsOther or (Names[I].Text <> FNames[I].Text);
   end;
   if not IsOther then
@@ -2292,16 +2307,18 @@ end;
 procedure TSheetBook.AddTable(ASheet: TSheet; const AArea: TSheetArea; const AName: string; AHasTotals, AHasHeader: Boolean);
 begin
   var Table := Default(TSheetTable);
-  Table.Area := AArea;
-  if AHasHeader and (AArea.RowCount = 1) or not AHasHeader then
+  { merged cells are taken whole, and part }
+  var Whole := ASheet.WidenedArea(AArea);
+  Table.Area := Whole;
+  if AHasHeader and (Whole.RowCount = 1) or not AHasHeader then
   begin
     for var Item in ASheet.FLayout.Tables do
-      if Item.Area.Meets(AArea) then
+      if Item.Area.Meets(Whole) then
         raise ESpreadsheet.Create(SRes(@SSheetTableMeets));
     BeginChange;
     try
       { a row for the names, or for the first data }
-      var Added := AArea;
+      var Added := Whole;
       if AHasHeader then
         Inc(Added.Top);
       Added.Bottom := Added.Top;
@@ -2315,7 +2332,10 @@ begin
     Exit;
   end;
   if Table.Area.IsCell or (Table.Area.RowCount < (if AHasTotals then 3 else 2)) then
+  begin
     Table.Area.Bottom := Table.Area.Top + (if AHasTotals then 2 else 1);
+    Table.Area := ASheet.WidenedArea(Table.Area);
+  end;
   Table.Name := if AName = '' then FreeTableName('') else AName;
   Table.HasHeader := True;
   Table.HasTotals := AHasTotals;
@@ -2331,15 +2351,63 @@ begin
   for var Item in ASheet.FLayout.Tables do
     if Item.Area.Meets(Table.Area) then
       raise ESpreadsheet.Create(SRes(@SSheetTableMeets));
-  for var Item in ASheet.FLayout.Merges do
-    if Item.Meets(Table.Area) then
-      raise ESpreadsheet.Create(SRes(@SSheetTableMeets));
   BeginChange;
   try
+    Unmerge(ASheet, Table.Area);
     var Layout := ASheet.FLayout.Copied;
     if Layout.HasFilter and Layout.FilterArea.Meets(Table.Area) then
       DropFilter(Layout);
     Layout.Tables := Layout.Tables + [Table];
+    WriteLayout(ASheet, Layout);
+  finally
+    EndChange;
+  end;
+end;
+
+procedure TSheetBook.ConvertToRange(ASheet: TSheet; ATable: Integer);
+var
+  Table: TSheetTable;
+
+  procedure SetLook(ARow, ACol: Integer);
+  begin
+    var Look := ASheet.LookAt(ARow, ACol);
+    ChangeStyle(ASheet, TSheetArea.Cell(ARow, ACol),
+      procedure(var AStyle: TSheetStyle)
+      begin
+        AStyle := Look;
+      end);
+  end;
+
+begin
+  Table := ASheet.FLayout.Tables[ATable].Copied;
+  BeginChange;
+  try
+    { all rows are to be seen, and then have the stripes }
+    if Table.HasFilter then
+      DeleteFilter(ASheet, ATable);
+    for var I := Table.Area.Top to Table.Area.Bottom do
+      for var J := Table.Area.Left to Table.Area.Right do
+        SetLook(I, J);
+    ChangePlacedFormulas(Table.Name,
+      procedure(var AReference: TTableReference; ARow: Integer)
+      begin
+        var Place := Default(TSheetReference);
+        var Problem := Table.Find(AReference, ARow, Place.Area);
+        if Problem <> '' then
+        begin
+          AReference.Instead := Problem;
+          Exit;
+        end;
+        Place.SheetName := ASheet.Name;
+        Place.IsRange := not Place.Area.IsCell;
+        Place.LeftFixed := True;
+        Place.RightFixed := True;
+        Place.TopFixed := not (tpThisRow in AReference.Parts);
+        Place.BottomFixed := Place.TopFixed;
+        AReference.Instead := Place.AsText;
+      end);
+    var Layout := ASheet.FLayout.Copied;
+    Delete(Layout.Tables, ATable, 1);
     WriteLayout(ASheet, Layout);
   finally
     EndChange;
@@ -3269,7 +3337,8 @@ begin
   Change.Cell.Col := ACol;
   Change.Cell.Before := Before;
   Change.Cell.After := AState;
-  if FStep.Changes.Count = 0 then
+  { a change of the layout before it has no place }
+  if (FStep.Changes.Count = 0) or ((FStep.Sheet = ASheet) and (FStep.Area.Top < 0)) then
   begin
     FStep.Sheet := ASheet;
     FStep.Area := TSheetArea.Cell(ARow, ACol);
@@ -4449,7 +4518,7 @@ begin
     end;
     WriteLayout(ASheet, Layout);
     ChangeColumnFormulas(
-      function(AText, AOwn: string): string
+      function(AText, AOwn: string; ARow: Integer): string
       begin
         Result := if AIsRows and SameSheet(AOwn, ASheet.Name) then AText
           else AdjustedFormula(AText, AOwn, ASheet.Name, AIsRows, AAt, ACount, Growing);
@@ -4588,7 +4657,7 @@ begin
       WriteLayout(ATarget, Layout);
     end;
     ChangeColumnFormulas(
-      function(AText, AOwn: string): string
+      function(AText, AOwn: string; ARow: Integer): string
       begin
         Result := MovedFormula(AText, AOwn, ASheet.Name, AArea, ATarget.Name, Rows, Cols);
       end, True);

@@ -49,6 +49,8 @@ type
     { a name alone, which may be of something else }
     IsBare: Boolean;
     IsLost: Boolean;
+    { what comes in its place, when a table is one no more }
+    Instead: string;
     { a file has [#This Row] for @ }
     function AsText(AIsFile: Boolean = False): string;
   end;
@@ -244,6 +246,8 @@ function TTableReference.AsText(AIsFile: Boolean): string;
 const
   Words: array[TTablePart] of string = ('#All', '#Headers', '#Data', '#Totals', '#This Row');
 begin
+  if Instead <> '' then
+    Exit(Instead);
   if IsLost then
     Exit(ErrorRef);
   if IsBare then
