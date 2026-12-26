@@ -12,6 +12,7 @@ uses
   ControlsTests,
   FocusEnterTests,
   FormVisibleTests,
+  GridFilterTests,
   ItemActionTests,
   ListHeadingTests,
   MouseShiftTests,

@@ -80,6 +80,8 @@ type
     { of Excel, in English: 'General', '#,##0', 'yyyy-mm-dd' }
     NumberFormat: string;
     Borders: array[TSheetSide] of TSheetBorder;
+    { the cell style of the file it came with; '' the usual one }
+    Named: string;
     class function Standard: TSheetStyle; static;
     { the same for styles that look the same }
     function Key: string;
@@ -204,6 +206,7 @@ class function TSheetStyle.Standard: TSheetStyle;
 begin
   Result.FontName := '맑은 고딕';
   Result.FontScheme := '';
+  Result.Named := '';
   Result.FontSize := 11;
   Result.Bold := False;
   Result.Italic := False;
@@ -227,7 +230,7 @@ function TSheetStyle.Key: string;
 begin
   Result := FontName + '|' + FontScheme + '|' + PlainNumber(FontSize) + '|' + IntToStr(Ord(Bold) + Ord(Italic) * 2 + Ord(Underline) * 4 +
     Ord(Strike) * 8 + Ord(Wrap) * 16) + '|' + IntToStr(FontColor) + '|' + IntToStr(Fill) + '|' +
-    IntToStr(Ord(HAlign) * 10 + Ord(VAlign)) + '|' + IntToStr(Indent) + '|' + NumberFormat;
+    IntToStr(Ord(HAlign) * 10 + Ord(VAlign)) + '|' + IntToStr(Indent) + '|' + NumberFormat + '|' + Named;
   for var Side := Low(TSheetSide) to High(TSheetSide) do
     if Borders[Side].Style = slNone then
       Result := Result + '|'

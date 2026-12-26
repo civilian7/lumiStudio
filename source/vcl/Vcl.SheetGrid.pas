@@ -25,6 +25,7 @@ uses
   Vcl.Grid,
   Data.Sheet.Types,
   Data.Sheet.Formulas,
+  Data.Sheet.Filters,
   Data.Sheet.Book,
   Data.Sheet.Search;
 {$ENDREGION}
@@ -95,6 +96,7 @@ type
     FDragGrip: TPoint;
     FDragTimer: Boolean;
 
+    FIsChoosing: Boolean;
     FClip: TSheetClip;
     FClipSequence: Cardinal;
 
@@ -152,6 +154,9 @@ type
     procedure PaintSelection(const AClip: TRect);
     procedure PaintReferences;
     procedure PaintHeaders;
+    { of the button of a filter in a cell }
+    function FilterButtonRect(ARow, ACol: Integer): TRect;
+    procedure PaintFilterButtons(AFirstRow, ALastRow, AFirstCol, ALastCol: Integer);
     procedure PaintOutline(const AArea: TSheetArea; AColor: TColor; AIsDashed: Boolean; AWidth: Integer);
     function HandleRect: TRect;
 
@@ -175,10 +180,18 @@ type
     function CanPoint: Boolean;
     procedure PutPoint(ARow, ACol, AEndRow, AEndCol: Integer);
     procedure CycleReference;
-    function TypeCell(const AText: string): Boolean;
+    { AIsAlone: into no other cells }
+    function TypeCell(const AText: string; AIsAlone: Boolean = True): Boolean;
     procedure Attempt(const AAction: TProc);
     procedure InsertCells(AIsRows: Boolean);
     procedure DeleteCells(AIsRows: Boolean);
+    { what a command changes: the rows a filter hides are none of it }
+    function SeenAreas: TArray<TSheetArea>;
+    { the same for lines, which end with what is used }
+    function LinedAreas: TArray<TSheetArea>;
+    procedure FillSeen(const ASource, ATarget: TSheetArea; AIsOther: Boolean);
+    { the values of the column and the ways to sort it }
+    procedure ChooseFilter(const AFilter: TSheetFilter; ARow, ACol: Integer);
   protected
     procedure DoPaintExtraBottom; override;
     procedure DoSelectionChanged; override;
@@ -237,6 +250,24 @@ type
     { a formula for the numbers above or at the left of the active cell }
     procedure AutoSum(const AFunction: string = 'SUM');
     procedure FreezeHere;
+    { the table of the active cell; -1 none }
+    function TableHere: Integer;
+    { of the selection, or of the cells around the active one }
+    function AreaForTable: TSheetArea;
+    { False when it cannot be }
+    function MakeTable(const AArea: TSheetArea; AHasHeader: Boolean): Boolean;
+    { the last row of the table comes or goes }
+    procedure ToggleTotals;
+    { the filter the active cell belongs to: that of its table, or that of the sheet; False when there is none }
+    function FilterHere(out AFilter: TSheetFilter): Boolean;
+    { puts one there, or takes it away }
+    procedure ToggleFilter;
+    { all rows are seen again, the buttons stay }
+    procedure ClearFilterHere;
+    { once more, over what the cells have now }
+    procedure ApplyFilterHere;
+    { the list of the button in the active cell; False when it has none }
+    function OpenFilter: Boolean;
     procedure UndoLast;
     procedure RedoLast;
     { makes it the active cell; the selection stays when the cell is in it }
@@ -296,8 +327,10 @@ uses
   System.Math,
   System.StrUtils,
   System.DateUtils,
+  System.Lang,
   Vcl.Canvas,
   Vcl.Clipbrd,
+  Vcl.GridFilter,
   Vcl.ScrollBarRenderer,
   Data.Sheet.Formats;
 {$ENDREGION}
@@ -306,6 +339,13 @@ resourcestring
   SSheetWrongFormula = '수식에 문제가 있습니다.';
   SSheetCircle = '순환 참조가 있습니다. 수식이 자기 셀을 직접 또는 간접으로 참조하고 있습니다.';
   SSheetManyAreas = '여러 범위를 고른 채로는 할 수 없습니다.';
+  SSheetSortTextUp = '텍스트 오름차순 정렬';
+  SSheetSortTextDown = '텍스트 내림차순 정렬';
+  SSheetSortNumberUp = '숫자 오름차순 정렬';
+  SSheetSortNumberDown = '숫자 내림차순 정렬';
+  SSheetSortDateUp = '날짜/시간 오름차순 정렬';
+  SSheetSortDateDown = '날짜/시간 내림차순 정렬';
+  SSheetNoFieldValue = '(필드 값 없음)';
 
 const
   MinRows = 200;
@@ -1139,6 +1179,7 @@ begin
       for var J := Max(0, AFirstCol - 1) to Min(ALastCol + 1, Columns.Count - 1) do
         if FSheet.HasLook(I, J) then
           PaintBorders(I, J, if Merges = nil then TSheetArea.Cell(I, J) else FSheet.MergeAt(I, J));
+    PaintFilterButtons(AFirstRow, ALastRow, AFirstCol, ALastCol);
     PaintSelection(AClip);
   finally
     D2D.PopClip;
@@ -1273,6 +1314,7 @@ begin
   var Top := FixedRowsTop - Scaled(HeaderHeight);
   var Bottom := DataBottomEdge;
   var Right := GetDataRight;
+  var Filters := FSheet.Filters;
   D2D.SetFont(Font.Name, Font.Size);
   D2D.PushClip(Rect(0, Top, Right, Bottom));
   try
@@ -1338,7 +1380,10 @@ begin
         if IsIn then
           D2D.FillRect(Bounds, MarkColor, if IsWhole then 0.4 else 0.14);
         D2D.DrawHLine(0, Edge, Bounds.Bottom - 1, Colors.HeaderLine);
-        D2D.DrawTextRect(Bounds, IntToStr(I + 1), taCenter, Colors.HeaderFont, 1.0, 0);
+        var IsSifted := False;
+        for var Filter in Filters do
+          IsSifted := IsSifted or (Filter.IsOn and (I > Filter.Area.Top) and (I <= Filter.Area.Bottom));
+        D2D.DrawTextRect(Bounds, IntToStr(I + 1), taCenter, if IsSifted then MarkColor else Colors.HeaderFont, 1.0, 0);
         Inc(Y, Tall);
       end;
     end;
@@ -1351,6 +1396,58 @@ begin
       Point(Edge - Corner - Scaled(9), FixedRowsTop - Corner), Colors.HeaderFont, 0.4);
   finally
     D2D.PopClip;
+  end;
+end;
+
+function TSheetGrid.FilterButtonRect(ARow, ACol: Integer): TRect;
+begin
+  var Cell := Rect(ColX(ACol), RowY(ARow), ColX(ACol + 1) - 1, RowY(ARow) + RowPixels(ARow) - 1);
+  var Size := Scaled(17);
+  Result := Rect(Max(Cell.Left, Cell.Right - Size), Max(Cell.Top, Cell.Bottom - Size), Cell.Right, Cell.Bottom);
+end;
+
+procedure TSheetGrid.PaintFilterButtons(AFirstRow, ALastRow, AFirstCol, ALastCol: Integer);
+begin
+  for var Filter in FSheet.Filters do
+  begin
+    var Row := Filter.Area.Top;
+    if (Row < AFirstRow) or (Row > ALastRow) or (RowPixels(Row) = 0) then
+      Continue;
+    for var J := Max(AFirstCol, Filter.Area.Left) to Min(ALastCol, Filter.Area.Right) do
+    begin
+      if not Filter.HasButton(J) or (FLefts[J + 1] = FLefts[J]) then
+        Continue;
+      var Button := FilterButtonRect(Row, J);
+      if Button.IsEmpty then
+        Continue;
+      D2D.FillRect(Button, Colors.HeaderBg);
+      D2D.DrawRect(Button, Colors.HeaderLine);
+      var Middle := Button.CenterPoint;
+      var Column: TFilterColumn;
+      var IsSorted := Filter.SortedBy = J;
+      if Filter.Find(J, Column) then
+      begin
+        { a funnel }
+        if IsSorted then
+          Inc(Middle.X, Scaled(2));
+        D2D.FillPolygon([Point(Middle.X - Scaled(5), Middle.Y - Scaled(4)), Point(Middle.X + Scaled(5), Middle.Y - Scaled(4)),
+          Point(Middle.X + Scaled(1), Middle.Y + Scaled(1)), Point(Middle.X + Scaled(1), Middle.Y + Scaled(5)),
+          Point(Middle.X - Scaled(1), Middle.Y + Scaled(4)), Point(Middle.X - Scaled(1), Middle.Y + Scaled(1))], Colors.HeaderFont);
+        Middle.X := Button.Left + Scaled(4);
+      end
+      else if not IsSorted then
+        D2D.FillTriangle(Point(Middle.X - Scaled(4), Middle.Y - Scaled(2)), Point(Middle.X + Scaled(4), Middle.Y - Scaled(2)),
+          Point(Middle.X, Middle.Y + Scaled(2)), Colors.HeaderFont);
+      if IsSorted then
+      begin
+        { up when the smallest is first }
+        var Way := if Filter.IsFalling then 1 else -1;
+        var Tip := Middle.Y + Way * Scaled(5);
+        D2D.DrawLine(Middle.X, Middle.Y - Way * Scaled(4), Middle.X, Tip, Colors.HeaderFont, 1.0, Max(1, Scaled(1)));
+        D2D.FillTriangle(Point(Middle.X - Scaled(3), Tip - Way * Scaled(3)), Point(Middle.X + Scaled(3), Tip - Way * Scaled(3)),
+          Point(Middle.X, Tip), Colors.HeaderFont);
+      end;
+    end;
   end;
 end;
 
@@ -1650,21 +1747,7 @@ end;
 
 function TSheetGrid.RegionAround(ARow, ACol: Integer): TSheetArea;
 begin
-  Result := FSheet.MergeAt(ARow, ACol);
-  var IsMore := True;
-  while IsMore do
-  begin
-    IsMore := False;
-    var Wider := TSheetArea.Make(Max(0, Result.Top - 1), Max(0, Result.Left - 1), Min(FSheet.UsedRows, Result.Bottom + 1),
-      Min(FSheet.UsedCols, Result.Right + 1));
-    for var I := Wider.Top to Wider.Bottom do
-      for var J := Wider.Left to Wider.Right do
-        if not Result.Contains(I, J) and not FSheet.ValueAt(I, J)^.IsEmpty then
-        begin
-          Result := TSheetArea.Make(Min(Result.Top, I), Min(Result.Left, J), Max(Result.Bottom, I), Max(Result.Right, J));
-          IsMore := True;
-        end;
-  end;
+  Result := FSheet.RegionAt(ARow, ACol);
 end;
 
 { ---- commands ---- }
@@ -1685,6 +1768,27 @@ begin
   end;
 end;
 
+function TSheetGrid.SeenAreas: TArray<TSheetArea>;
+begin
+  Result := nil;
+  for var Area in FAreas do
+    Result := Result + FSheet.SeenParts(Area);
+end;
+
+function TSheetGrid.LinedAreas: TArray<TSheetArea>;
+begin
+  if not FSheet.IsFiltered then
+    Exit(FAreas);
+  Result := nil;
+  for var Area in FAreas do
+  begin
+    var Lined := Area;
+    if Lined.RowCount = SheetRowLimit then
+      Lined.Bottom := Max(0, FSheet.UsedRows - 1);
+    Result := Result + FSheet.SeenParts(Lined);
+  end;
+end;
+
 procedure TSheetGrid.ForgetClip;
 begin
   if FClip = nil then
@@ -1700,13 +1804,13 @@ begin
   if Length(FAreas) > 1 then
   begin
     if Assigned(FOnProblem) then
-      FOnProblem(Self, SSheetManyAreas);
+      FOnProblem(Self, SRes(@SSheetManyAreas));
     Exit;
   end;
   if AIsCut and FIsReadOnly then
     Exit;
   ForgetClip;
-  FClip := FBook.CopyCells(FSheet, FAreas[0], AIsCut);
+  FClip := FBook.CopyCells(FSheet, FAreas[0], AIsCut, not AIsCut);
   Clipboard.AsText := FClip.Text;
   FClipSequence := GetClipboardSequenceNumber;
   Invalidate;
@@ -1744,7 +1848,7 @@ begin
     begin
       FBook.BeginChange;
       try
-        for var Area in FAreas do
+        for var Area in SeenAreas do
           FBook.ClearContents(FSheet, Area);
       finally
         FBook.EndChange;
@@ -1762,7 +1866,7 @@ begin
       FBook.BeginChange;
       try
         for var Area in FAreas do
-          FBook.ChangeStyle(FSheet, Area, Change);
+          FBook.ChangeSeenStyle(FSheet, Area, Change);
       finally
         FBook.EndChange;
       end;
@@ -1778,7 +1882,7 @@ begin
     begin
       FBook.BeginChange;
       try
-        for var Area in FAreas do
+        for var Area in LinedAreas do
           FBook.SetBorders(FSheet, Area, Place, Border);
       finally
         FBook.EndChange;
@@ -1793,7 +1897,7 @@ begin
   Attempt(
     procedure
     begin
-      for var Area in FAreas do
+      for var Area in LinedAreas do
         FBook.SetEdge(FSheet, Area, Edge, Line);
     end);
 end;
@@ -1852,7 +1956,16 @@ begin
     begin
       var Area := CurrentArea;
       if IsRows then
-        FBook.DeleteRows(FSheet, Area.Top, Area.RowCount)
+      begin
+        var Parts := FSheet.SeenParts(Area);
+        FBook.BeginChange;
+        try
+          for var I := High(Parts) downto 0 do
+            FBook.DeleteRows(FSheet, Parts[I].Top, Parts[I].RowCount);
+        finally
+          FBook.EndChange;
+        end;
+      end
       else
         FBook.DeleteCols(FSheet, Area.Left, Area.ColCount);
       ForgetClip;
@@ -1946,9 +2059,13 @@ begin
     begin
       var Area := CurrentArea;
       if IsDown and (Area.RowCount = 1) and (Area.Top > 0) then
-        Dec(Area.Top)
+        repeat
+          Dec(Area.Top);
+        until (Area.Top = 0) or not FSheet.IsFiltered or not FSheet.IsHiddenRow(Area.Top)
       else if not IsDown and (Area.ColCount = 1) and (Area.Left > 0) then
         Dec(Area.Left);
+      if IsDown then
+        Area.Top := FSheet.SeenParts(Area)[0].Top;
       var Source := Area;
       if IsDown then
         Source.Bottom := Source.Top
@@ -1957,13 +2074,248 @@ begin
       if Source.Address = Area.Address then
         Exit;
       { copied, not gone on with }
-      var Clip := autofree FBook.CopyCells(FSheet, Source);
       if IsDown then
         Inc(Area.Top)
       else
         Inc(Area.Left);
-      FBook.Paste(Clip, FSheet, Area);
+      var Clip := autofree FBook.CopyCells(FSheet, Source);
+      FBook.BeginChange;
+      try
+        for var Part in FSheet.SeenParts(Area) do
+          if IsDown then
+            FBook.Paste(Clip, FSheet, Part)
+          else
+          begin
+            var Beside := autofree FBook.CopyCells(FSheet, TSheetArea.Make(Part.Top, Source.Left, Part.Bottom, Source.Left));
+            FBook.Paste(Beside, FSheet, Part);
+          end;
+      finally
+        FBook.EndChange;
+      end;
     end);
+end;
+
+{ pulled with the mouse over rows a filter hides: what is seen is copied to what is seen, nothing is gone on with }
+procedure TSheetGrid.FillSeen(const ASource, ATarget: TSheetArea; AIsOther: Boolean);
+begin
+  if (ATarget.Top = ASource.Top) and (ATarget.Bottom = ASource.Bottom) then
+  begin
+    for var Part in FSheet.SeenParts(ATarget) do
+      FBook.Fill(FSheet, TSheetArea.Make(Part.Top, ASource.Left, Part.Bottom, ASource.Right), Part, AIsOther);
+    Exit;
+  end;
+  var Rows: TArray<Integer> := nil;
+  for var Part in FSheet.SeenParts(ASource) do
+    for var I := Part.Top to Part.Bottom do
+      Rows := Rows + [I];
+  if Rows = nil then
+    Exit;
+  var Clips := autofree TObjectList<TSheetClip>.Create;
+  for var Row in Rows do
+    Clips.Add(FBook.CopyCells(FSheet, TSheetArea.Make(Row, ASource.Left, Row, ASource.Right)));
+  var IsDown := ATarget.Bottom > ASource.Bottom;
+  var At := if IsDown then 0 else High(Rows);
+  var Row := if IsDown then ASource.Bottom + 1 else ASource.Top - 1;
+  while (Row >= ATarget.Top) and (Row <= ATarget.Bottom) do
+  begin
+    if not FSheet.IsHiddenRow(Row) then
+    begin
+      FBook.Paste(Clips[At], FSheet, TSheetArea.Make(Row, ATarget.Left, Row, ATarget.Right));
+      At := if IsDown then (At + 1) mod Length(Rows) else (At + High(Rows)) mod Length(Rows);
+    end;
+    Inc(Row, if IsDown then 1 else -1);
+  end;
+end;
+
+{ ---- tables ---- }
+
+function TSheetGrid.TableHere: Integer;
+begin
+  Result := -1;
+  if FSheet <> nil then
+    for var I := 0 to High(FSheet.Layout.Tables) do
+      if FSheet.Layout.Tables[I].Area.Contains(FActiveRow, FActiveCol) then
+        Result := I;
+end;
+
+function TSheetGrid.AreaForTable: TSheetArea;
+begin
+  Result := CurrentArea;
+  if FSheet.MergeAt(Result.Top, Result.Left).Address = Result.Address then
+    Result := RegionAround(FActiveRow, FActiveCol);
+  if Result.RowCount = SheetRowLimit then
+    Result.Bottom := Max(Result.Top, FSheet.UsedRows - 1);
+  if Result.ColCount = SheetColLimit then
+    Result.Right := Max(Result.Left, FSheet.UsedCols - 1);
+end;
+
+function TSheetGrid.MakeTable(const AArea: TSheetArea; AHasHeader: Boolean): Boolean;
+begin
+  var Area := AArea;
+  var HasHeader := AHasHeader;
+  var IsMade := False;
+  Attempt(
+    procedure
+    begin
+      FBook.AddTable(FSheet, Area, '', False, HasHeader);
+      IsMade := True;
+      ForgetClip;
+      SelectArea(FSheet.Layout.Tables[High(FSheet.Layout.Tables)].Area);
+    end);
+  Result := IsMade;
+end;
+
+procedure TSheetGrid.ToggleTotals;
+begin
+  Attempt(
+    procedure
+    begin
+      var Table := TableHere;
+      if Table < 0 then
+        Exit;
+      var Area := FSheet.Layout.Tables[Table].Area;
+      var IsShown := FSheet.Layout.Tables[Table].HasTotals;
+      FBook.ShowTotals(FSheet, Table, not IsShown);
+      ForgetClip;
+      { the row the cell was in is gone }
+      if IsShown and (FActiveRow = Area.Bottom) then
+        SelectArea(TSheetArea.Cell(FActiveRow - 1, FActiveCol));
+    end);
+end;
+
+{ ---- filters ---- }
+
+function TSheetGrid.FilterHere(out AFilter: TSheetFilter): Boolean;
+begin
+  AFilter := Default(TSheetFilter);
+  if FSheet = nil then
+    Exit(False);
+  var Table := TableHere;
+  for var Filter in FSheet.Filters do
+    if Filter.Table = Table then
+    begin
+      AFilter := Filter;
+      Exit(True);
+    end;
+  Result := False;
+end;
+
+procedure TSheetGrid.ToggleFilter;
+begin
+  Attempt(
+    procedure
+    begin
+      var Filter: TSheetFilter;
+      if FilterHere(Filter) then
+        FBook.DeleteFilter(FSheet, Filter.Table)
+      else
+        FBook.AddFilter(FSheet, if CurrentArea.Contains(FActiveRow, FActiveCol) then CurrentArea
+          else TSheetArea.Cell(FActiveRow, FActiveCol));
+    end);
+end;
+
+procedure TSheetGrid.ClearFilterHere;
+begin
+  Attempt(
+    procedure
+    begin
+      var Filter: TSheetFilter;
+      if FilterHere(Filter) then
+        FBook.ClearFilter(FSheet, Filter.Table);
+    end);
+end;
+
+procedure TSheetGrid.ApplyFilterHere;
+begin
+  Attempt(
+    procedure
+    begin
+      var Filter: TSheetFilter;
+      if FilterHere(Filter) then
+        FBook.ApplyFilter(FSheet, Filter.Table);
+    end);
+end;
+
+function TSheetGrid.OpenFilter: Boolean;
+begin
+  var Filter: TSheetFilter;
+  Result := (FSheet <> nil) and not FIsReadOnly and FSheet.FilterAt(FActiveRow, FActiveCol, Filter);
+  if Result then
+  begin
+    ShowCell(FActiveRow, FActiveCol);
+    ChooseFilter(Filter, FActiveRow, FActiveCol);
+  end;
+end;
+
+procedure TSheetGrid.ChooseFilter(const AFilter: TSheetFilter; ARow, ACol: Integer);
+begin
+  if FIsChoosing then
+    Exit;
+  FIsChoosing := True;
+  try
+    var Table := AFilter.Table;
+    var First := AFilter.Area.Left;
+    var Items := FBook.FilterItems(FSheet, Table, ACol);
+    var Texts: TArray<string> := nil;
+    var Hidden: TArray<string> := nil;
+    SetLength(Texts, Length(Items));
+    var Numbers := 0;
+    var Dates := 0;
+    var Letters := 0;
+    for var I := 0 to High(Items) do
+    begin
+      Texts[I] := Items[I].Text;
+      if not Items[I].IsSeen then
+        Hidden := Hidden + [Items[I].Text];
+      if Items[I].IsDate then
+        Inc(Dates)
+      else if Items[I].Value.IsNumber then
+        Inc(Numbers)
+      else if Items[I].Text <> '' then
+        Inc(Letters);
+    end;
+
+    { done when the list is gone: the workbook may have something to say }
+    var Choice := 0;
+    var Chosen: TFilterColumn;
+    var List := autofree TGridFilterPopup.Create;
+    List.Content.Commands := if (Dates > 0) and (Dates >= Max(Numbers, Letters)) then [SRes(@SSheetSortDateUp), SRes(@SSheetSortDateDown)]
+      else (if (Numbers > 0) and (Numbers >= Letters) then [SRes(@SSheetSortNumberUp), SRes(@SSheetSortNumberDown)]
+        else [SRes(@SSheetSortTextUp), SRes(@SSheetSortTextDown)]);
+    List.Content.EmptyText := SRes(@SSheetNoFieldValue);
+    List.Content.SearchChooses := True;
+    List.OnCommand :=
+      procedure(ACommand: Integer)
+      begin
+        Choice := ACommand + 1;
+      end;
+    var Button := FilterButtonRect(ARow, ACol);
+    var Spot := ClientToScreen(Point(Button.Left, Button.Bottom));
+    List.Show(ACol, Texts, Hidden, Spot.X, Spot.Y,
+      procedure(AAt: Integer; const AExcluded: TArray<string>)
+      begin
+        Choice := 3;
+        Chosen := FilterWithout(ACol - First, Texts, AExcluded);
+      end,
+      procedure(AAt: Integer)
+      begin
+        Choice := 3;
+        Chosen := Default(TFilterColumn);
+        Chosen.Col := ACol - First;
+      end);
+    if (Choice = 0) or (csDestroying in ComponentState) then
+      Exit;
+    Attempt(
+      procedure
+      begin
+        if Choice = 3 then
+          FBook.SetFilterColumn(FSheet, Table, Chosen)
+        else
+          FBook.SortFilter(FSheet, Table, ACol, Choice = 2);
+      end);
+  finally
+    FIsChoosing := False;
+  end;
 end;
 
 procedure TSheetGrid.SortHere(AIsFalling: Boolean);
@@ -2007,7 +2359,8 @@ begin
     begin
       Result := (ARow >= 0) and (ACol >= 0) and (FSheet.ValueAt(ARow, ACol)^.Kind = svNumber);
     end;
-  var Name := AFunction;
+  { the sum of what a filter shows }
+  var Start := '=' + (if SameText(AFunction, 'SUM') and FSheet.IsFiltered then 'SUBTOTAL(9,' else AFunction + '(');
   var Area := CurrentArea;
   if not FSheet.MergeAt(Area.Top, Area.Left).IsCell or not Area.IsCell then
   begin
@@ -2022,7 +2375,7 @@ begin
           begin
             var HasRoom := FSheet.ValueAt(Last, J)^.IsEmpty and (Last > Area.Top);
             var Bottom := if HasRoom then Last - 1 else Last;
-            FBook.TypeIn(FSheet, Bottom + 1, J, '=' + Name + '(' + TSheetArea.Make(Area.Top, J, Bottom, J).Address + ')');
+            FBook.TypeIn(FSheet, Bottom + 1, J, Start + TSheetArea.Make(Area.Top, J, Bottom, J).Address + ')');
           end;
         finally
           FBook.EndChange;
@@ -2030,8 +2383,24 @@ begin
       end);
     Exit;
   end;
+  { right below a table its last row comes, with the sum }
+  if SameText(AFunction, 'SUM') then
+    for var I := 0 to High(FSheet.Layout.Tables) do
+    begin
+      var Table := FSheet.Layout.Tables[I];
+      if Table.HasTotals or (Table.Area.Bottom <> FActiveRow - 1) or (FActiveCol < Table.Area.Left) or (FActiveCol > Table.Area.Right) or
+        not FSheet.ValueAt(FActiveRow, FActiveCol)^.IsEmpty then
+        Continue;
+      var At := I;
+      Attempt(
+        procedure
+        begin
+          FBook.SumBelowTable(FSheet, At, FActiveCol);
+        end);
+      Exit;
+    end;
   { the numbers above come first, then those at the left; the formula is shown before it counts }
-  var Text := '=' + Name + '()';
+  var Text := Start + ')';
   var Row := FActiveRow - 1;
   while (Row >= 0) and FSheet.ValueAt(Row, FActiveCol)^.IsEmpty do
     Dec(Row);
@@ -2040,7 +2409,7 @@ begin
     var First := Row;
     while IsNumber(First - 1, FActiveCol) do
       Dec(First);
-    Text := '=' + Name + '(' + TSheetArea.Make(First, FActiveCol, FActiveRow - 1, FActiveCol).Address + ')';
+    Text := Start + TSheetArea.Make(First, FActiveCol, FActiveRow - 1, FActiveCol).Address + ')';
   end
   else
   begin
@@ -2052,7 +2421,7 @@ begin
       var First := Col;
       while IsNumber(FActiveRow, First - 1) do
         Dec(First);
-      Text := '=' + Name + '(' + TSheetArea.Make(FActiveRow, First, FActiveRow, FActiveCol - 1).Address + ')';
+      Text := Start + TSheetArea.Make(FActiveRow, First, FActiveRow, FActiveCol - 1).Address + ')';
     end;
   end;
   OpenEditor(emEnter, Text, False);
@@ -2245,6 +2614,13 @@ begin
         MouseCapture := True;
         Exit;
       end;
+    end;
+    var Filter: TSheetFilter;
+    if not IsHead and not IsSide and not FIsReadOnly and FSheet.FilterAt(Row, Col, Filter) and
+      FilterButtonRect(Row, Col).Contains(Point(X, Y)) then
+    begin
+      ChooseFilter(Filter, Row, Col);
+      Exit;
     end;
     var Knob := HandleRect;
     if not Knob.IsEmpty and Knob.Contains(Point(X, Y)) then
@@ -2450,10 +2826,14 @@ begin
     var IsHead := Y < FixedRowsTop;
     var IsSide := X < IndicatorOffset;
     var Knob := HandleRect;
+    var Filter: TSheetFilter;
     if IsHead and not IsSide then
       Wanted := if ColEdgeAt(X) >= 0 then crHSplit else crDefault
     else if IsSide and not IsHead then
       Wanted := if RowEdgeAt(Y) >= 0 then crVSplit else crDefault
+    else if not IsHead and not IsSide and FSheet.FilterAt(RowUnder(Y), ColUnder(X), Filter) and
+      FilterButtonRect(RowUnder(Y), ColUnder(X)).Contains(Point(X, Y)) then
+      Wanted := crDefault
     else if not Knob.IsEmpty and Knob.Contains(Point(X, Y)) then
       Wanted := crCross
     else if not IsHead and (Length(FAreas) = 1) and (FAreas[0].RowCount < SheetRowLimit) and (FAreas[0].ColCount < SheetColLimit) then
@@ -2504,7 +2884,15 @@ begin
         Attempt(
           procedure
           begin
-            FBook.Fill(FSheet, Source, Target, IsCopy);
+            FBook.BeginChange;
+            try
+              if Length(FSheet.SeenParts(Target)) > 1 then
+                FillSeen(Source, Target, IsCopy)
+              else
+                FBook.Fill(FSheet, Source, Target, IsCopy);
+            finally
+              FBook.EndChange;
+            end;
             SelectArea(Target);
           end);
     sdgMove:
@@ -2712,6 +3100,9 @@ begin
         end;
       VK_OEM_PLUS: AutoSum;
       VK_BACK: UndoLast;
+      VK_DOWN:
+        if not OpenFilter then
+          Exit;
     else
       if Assigned(FOnSheetKey) then
         FOnSheetKey(Self, Key, Shift);
@@ -3097,11 +3488,14 @@ begin
     FOnEditing(Self);
 end;
 
-function TSheetGrid.TypeCell(const AText: string): Boolean;
+function TSheetGrid.TypeCell(const AText: string; AIsAlone: Boolean): Boolean;
 begin
   Result := False;
   try
     Result := FBook.TypeIn(FEditSheet, FActiveRow, FActiveCol, AText);
+    { a step of its own: undone, the formula stays where it was typed }
+    if Result and AIsAlone then
+      FBook.FillTableColumn(FEditSheet, FActiveRow, FActiveCol);
   except
     on E: ESpreadsheet do
     begin
@@ -3112,9 +3506,9 @@ begin
   end;
   if Assigned(FOnProblem) then
     if not Result then
-      FOnProblem(Self, SSheetWrongFormula)
+      FOnProblem(Self, SRes(@SSheetWrongFormula))
     else if FBook.HasCircle and AText.StartsWith('=') then
-      FOnProblem(Self, SSheetCircle);
+      FOnProblem(Self, SRes(@SSheetCircle));
 end;
 
 function TSheetGrid.EndEdit(AIsKept: Boolean): Boolean;
@@ -3350,7 +3744,7 @@ begin
           var Chosen := FAreas;
           var Row := FActiveRow;
           var Col := FActiveCol;
-          if not TypeCell(Text) then
+          if not TypeCell(Text, False) then
             Exit;
           EndEdit(False);
           Attempt(
@@ -3424,5 +3818,24 @@ begin
       end;
   end;
 end;
+
+var
+  SheetGridStrings: array[0..9] of TResStringItem;
+
+initialization
+  SheetGridStrings[0].Res := @SSheetWrongFormula; SheetGridStrings[0].Name := 'SSheetWrongFormula';
+  SheetGridStrings[1].Res := @SSheetCircle; SheetGridStrings[1].Name := 'SSheetCircle';
+  SheetGridStrings[2].Res := @SSheetManyAreas; SheetGridStrings[2].Name := 'SSheetManyAreas';
+  SheetGridStrings[3].Res := @SSheetSortTextUp; SheetGridStrings[3].Name := 'SSheetSortTextUp';
+  SheetGridStrings[4].Res := @SSheetSortTextDown; SheetGridStrings[4].Name := 'SSheetSortTextDown';
+  SheetGridStrings[5].Res := @SSheetSortNumberUp; SheetGridStrings[5].Name := 'SSheetSortNumberUp';
+  SheetGridStrings[6].Res := @SSheetSortNumberDown; SheetGridStrings[6].Name := 'SSheetSortNumberDown';
+  SheetGridStrings[7].Res := @SSheetSortDateUp; SheetGridStrings[7].Name := 'SSheetSortDateUp';
+  SheetGridStrings[8].Res := @SSheetSortDateDown; SheetGridStrings[8].Name := 'SSheetSortDateDown';
+  SheetGridStrings[9].Res := @SSheetNoFieldValue; SheetGridStrings[9].Name := 'SSheetNoFieldValue';
+  RegisterLangStrings('Vcl.SheetGrid', SheetGridStrings);
+
+finalization
+  UnregisterLangStrings(SheetGridStrings);
 
 end.

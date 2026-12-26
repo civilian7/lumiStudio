@@ -5,8 +5,9 @@ program SheetUi;
 {$APPTYPE CONSOLE}
 
 uses
-  Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, System.Types, System.UITypes, Vcl.Controls, Vcl.WinControls, Vcl.Forms, Vcl.ExtCtrls,
+  Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, System.Types, System.UITypes, System.Lang, Vcl.Controls, Vcl.WinControls, Vcl.Forms, Vcl.ExtCtrls,
   Vcl.Edit, Vcl.Buttons, Vcl.ComboBox, Vcl.CheckControls, Vcl.ListBox, Vcl.PageControl, Vcl.Samples.Spin, Vcl.Grid,
+  Vcl.GridFilter, Vcl.PopupControl,
   Vcl.Sheet, Vcl.SheetGrid, Vcl.SheetDialogs, Data.Sheet.Types, Data.Sheet.Book;
 
 type
@@ -21,8 +22,14 @@ type
     procedure Press(AParent: TWinControl; const ACaption: string);
     procedure StepNow(Sender: TObject);
     { opens a window that waits, and does AStep in it }
-    procedure InFormat(const AStep: TProc);
+    procedure InFormat(const AStep: TProc; AKey: Word = Ord('1'));
     procedure CheckWindows;
+    { does AStep in the list the button of a cell opens }
+    procedure InList(const ACell: string; const AStep: TProc<TGridFilterContent>);
+    function Hidden: string;
+    procedure CheckFilters;
+    procedure CheckTables;
+    procedure CheckLanguage;
     procedure Go(Sender: TObject);
     procedure Key(AKey: Word; const AShift: TShiftState = []);
     procedure Text(const AText: string);
@@ -148,7 +155,7 @@ end;
 
 procedure TDriver.StepNow(Sender: TObject);
 begin
-  if not (TopWindow is TSheetFormatDialog) then
+  if not (TopWindow is TSheetFormatDialog) and not (TopWindow is TSheetTableDialog) then
     Exit;
   TTimer(Sender).Enabled := False;
   try
@@ -162,13 +169,13 @@ begin
   end;
 end;
 
-procedure TDriver.InFormat(const AStep: TProc);
+procedure TDriver.InFormat(const AStep: TProc; AKey: Word);
 begin
   Step := AStep;
   var Clock := autofree TTimer.Create(nil);
   Clock.Interval := 200;
   Clock.OnTimer := StepNow;
-  Key(Ord('1'), [ssCtrl]);
+  Key(AKey, [ssCtrl]);
 end;
 
 { find and replace, and the format of cells }
@@ -246,6 +253,234 @@ begin
       Press(TopWindow, '확인');
     end);
   Check('left alone', Before, S.Sheet.Style[0, 0].Key + S.Sheet.Style[1, 2].Key + S.Sheet.Style[4, 3].Key);
+end;
+
+procedure TDriver.InList(const ACell: string; const AStep: TProc<TGridFilterContent>);
+begin
+  var IsOpened := False;
+  PopupDriver :=
+    procedure(APopup: TPopupControl)
+    begin
+      IsOpened := True;
+      var List := Part(APopup, TGridFilterContent, 0) as TGridFilterContent;
+      List.HandleNeeded;
+      AStep(List);
+    end;
+  try
+    var Area: TSheetArea;
+    TryArea(ACell, Area);
+    var R := S.Grid.CellRect(Area.Left, Area.Top);
+    MouseAt(WM_LBUTTONDOWN, R.Right - 6, R.Bottom - 6, MK_LBUTTON);
+    MouseAt(WM_LBUTTONUP, R.Right - 6, R.Bottom - 6, 0);
+  finally
+    PopupDriver := nil;
+  end;
+  Check('list of ' + ACell, 'True', BoolToStr(IsOpened, True));
+end;
+
+function TDriver.Hidden: string;
+begin
+  Result := '';
+  for var I := 0 to 19 do
+    if S.Sheet.IsHiddenRow(I) then
+      Result := Result + ' ' + IntToStr(I + 1);
+  Result := Trim(Result);
+end;
+
+procedure PressIn(AList: TGridFilterContent; AKey: Word);
+begin
+  SendMessage(AList.Handle, WM_KEYDOWN, AKey, 1);
+end;
+
+procedure SayIn(AList: TGridFilterContent; const AText: string);
+begin
+  for var Letter in AText do
+    SendMessage(AList.Handle, WM_CHAR, Ord(Letter), 1);
+end;
+
+procedure TDriver.CheckFilters;
+begin
+  var G := S.Grid;
+  S.AddNewSheet;
+  G.SetFocus;
+  { names in A, numbers in B, a subtotal in D1 }
+  var Names: TArray<string> := ['품목', '연필', '공책', '', '연필', '자', '연필심'];
+  var Counts: TArray<string> := ['수량', '30', '10', '20', '40', '10', '5'];
+  for var I := 0 to 6 do
+  begin
+    S.Book.TypeIn(S.Sheet, I, 0, Names[I]);
+    S.Book.TypeIn(S.Sheet, I, 1, Counts[I]);
+  end;
+  S.Book.TypeIn(S.Sheet, 0, 3, '=SUBTOTAL(9,B2:B7)');
+  S.GoToPlace('B3');
+  G.SetFocus;
+  Key(Ord('L'), [ssCtrl, ssShift]);
+  Check('filter there', 'A1:B7', if S.Sheet.Filters = nil then '' else S.Sheet.Filters[0].Area.Address);
+
+  { found by typing: only what is found }
+  InList('A1',
+    procedure(AList: TGridFilterContent)
+    begin
+      Check('commands', '텍스트 오름차순 정렬', AList.Commands[0]);
+      SayIn(AList, '연필');
+      PressIn(AList, VK_RETURN);
+    end);
+  Check('searched', '3 4 6', Hidden);
+  Check('subtotal', '=SUBTOTAL(9,B2:B7)|75', At('D1'));
+  Check('active stays', 'B3', CellName(G.ActiveRow, G.ActiveCol));
+  { the first value off: down over two commands and the box for all }
+  InList('B1',
+    procedure(AList: TGridFilterContent)
+    begin
+      Check('commands of numbers', '숫자 오름차순 정렬', AList.Commands[0]);
+      for var I := 1 to 4 do
+        PressIn(AList, VK_DOWN);
+      SayIn(AList, ' ');
+      PressIn(AList, VK_RETURN);
+    end);
+  Check('one value off', '3 4 6 7', Hidden);
+
+  { what is hidden is left alone }
+  S.GoToPlace('B2:B7');
+  G.SetFocus;
+  Key(VK_DELETE);
+  Check('hidden keeps its value', '10|10 |', At('B3') + ' ' + At('B5'));
+  Key(Ord('Z'), [ssCtrl]);
+  G.StyleSelected(procedure(var AStyle: TSheetStyle) begin AStyle.Bold := True; end);
+  Check('hidden keeps its look', 'True False', BoolToStr(S.Sheet.Style[4, 1].Bold, True) + ' ' + BoolToStr(S.Sheet.Style[5, 1].Bold, True));
+  Key(Ord('Z'), [ssCtrl]);
+  G.SelectArea(TSheetArea.Make(0, 1, SheetRowLimit - 1, 1));
+  G.StyleSelected(procedure(var AStyle: TSheetStyle) begin AStyle.Bold := True; end);
+  Check('whole column', 'True False True', BoolToStr(S.Sheet.Style[4, 1].Bold, True) + ' ' + BoolToStr(S.Sheet.Style[5, 1].Bold, True) + ' ' +
+    BoolToStr(S.Sheet.Style[500, 1].Bold, True));
+  Key(Ord('Z'), [ssCtrl]);
+  S.GoToPlace('B8');
+  G.SetFocus;
+  Key(VK_OEM_PLUS, [ssAlt]);
+  Check('sum of a filter', '=SUBTOTAL(9,B2:B7)', G.Bar.Text);
+  Key(VK_ESCAPE);
+  S.GoToPlace('B2:B7');
+  G.SetFocus;
+  Key(Ord('D'), [ssCtrl]);
+  Check('filled down', '30|30 10|10 5|5', At('B5') + ' ' + At('B6') + ' ' + At('B7'));
+  Key(Ord('Z'), [ssCtrl]);
+  Check('fill taken back', '40|40', At('B5'));
+
+  { the keys }
+  S.GoToPlace('A1');
+  G.SetFocus;
+  PopupDriver :=
+    procedure(APopup: TPopupControl)
+    begin
+      var List := Part(APopup, TGridFilterContent, 0) as TGridFilterContent;
+      PressIn(List, VK_DOWN);
+      PressIn(List, VK_RETURN);
+    end;
+  Key(VK_DOWN, [ssAlt]);
+  PopupDriver := nil;
+  Check('sorted among the seen', '연필|연필 공책|공책 연필|연필', At('A2') + ' ' + At('A3') + ' ' + At('A5'));
+  G.ClearFilterHere;
+  Check('cleared', '', Hidden);
+  Key(Ord('L'), [ssCtrl, ssShift]);
+  Check('filter gone', '0', IntToStr(Length(S.Sheet.Filters)));
+end;
+
+procedure TDriver.CheckTables;
+begin
+  var G := S.Grid;
+  S.AddNewSheet;
+  G.SetFocus;
+  var Cells: TArray<string> := ['A1', '품목', 'B1', '수량', 'C1', '값', 'A2', '연필', 'B2', '3', 'A3', '자', 'B3', '4', 'A4', '공책', 'B4', '5',
+    'A6', '아래'];
+  for var I := 0 to High(Cells) div 2 do
+  begin
+    var Area: TSheetArea;
+    TryArea(Cells[I * 2], Area);
+    S.Book.TypeIn(S.Sheet, Area.Top, Area.Left, Cells[I * 2 + 1]);
+  end;
+  S.GoToPlace('B2');
+  G.SetFocus;
+  InFormat(
+    procedure
+    begin
+      Check('place of a table', '=$A$1:$C$4', (Part(TopWindow, TEdit, 0) as TEdit).Text);
+      Check('names', 'True', BoolToStr((Part(TopWindow, TCheckBox, 0) as TCheckBox).Checked, True));
+      Press(TopWindow, '확인');
+    end, Ord('T'));
+  Check('a table', 'A1:C4', if S.Sheet.Layout.Tables = nil then '' else S.Sheet.Layout.Tables[0].Area.Address);
+  { a formula goes to the whole column, and is taken back alone }
+  S.GoToPlace('C3');
+  G.SetFocus;
+  Text('=B3*10');
+  Key(VK_RETURN);
+  Check('column filled', '=B2*10|30 =B4*10|50', At('C2') + ' ' + At('C4'));
+  Key(Ord('Z'), [ssCtrl]);
+  Check('only the typed one', '| =B3*10|40', At('C2') + ' ' + At('C3'));
+  Key(Ord('Y'), [ssCtrl]);
+  Check('filled again', '=B2*10|30', At('C2'));
+  { the last row }
+  S.GoToPlace('A2');
+  G.SetFocus;
+  Key(Ord('T'), [ssCtrl, ssShift]);
+  Check('totals', '요약|요약 =SUBTOTAL(109,[값])|120 아래|아래', At('A5') + ' ' + At('C5') + ' ' + At('A7'));
+  Key(Ord('T'), [ssCtrl, ssShift]);
+  Check('no totals', '| 아래|아래', At('A5') + ' ' + At('A6'));
+  Key(Ord('Z'), [ssCtrl]);
+  Key(Ord('Z'), [ssCtrl]);
+  Check('taken back', '| 아래|아래', At('A5') + ' ' + At('A6'));
+  S.GoToPlace('B5');
+  G.SetFocus;
+  Key(VK_OEM_PLUS, [ssAlt]);
+  Check('sum below a table', '| =SUBTOTAL(109,[수량])|12 |', At('A5') + ' ' + At('B5') + ' ' + At('C5'));
+end;
+
+{ every string is read in the language of the application, and changes with it }
+procedure TDriver.CheckLanguage;
+begin
+  var Folder := ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\..\..\..\source\vcl\lang');
+  TLang.Instance.AddFolder(Folder);
+  { one of the application stays }
+  var Own := S.ToolBar.AddButton('undo', nil);
+  Own.Hint := 'own';
+  try
+    for var Code in ['en', 'ko'] do
+    begin
+      TLang.Instance.Change(Code);
+      S.ApplyLanguage;
+      Check('tool ' + Code, (if Code = 'en' then 'Undo' else '실행 취소') + ' (Ctrl+Z) own', S.ToolBar.Items[0].Hint + ' ' +
+        S.ToolBar.Items[S.ToolBar.Items.Count - 1].Hint);
+      S.GoToPlace('A1');
+      S.Grid.SetFocus;
+      InFormat(
+        procedure
+        begin
+          Check('title ' + Code, if Code = 'en' then 'Format Cells' else '셀 서식', TopWindow.Caption);
+          Check('first tab ' + Code, if Code = 'en' then 'Number' else '표시 형식', (Part(TopWindow, TPageControl, 0) as TPageControl).Tabs[0].Caption);
+          TForm(TopWindow).ModalResult := mrCancel;
+        end);
+    end;
+    { nothing of the spreadsheet is left in one language }
+    var Known := TStringList.Create;
+    try
+      for var Text in TLang.Instance.ResStringTexts do
+        if Text.Key.StartsWith('Vcl.Sheet') or Text.Key.StartsWith('Data.Sheet.') then
+        begin
+          Known.Add(Text.Key);
+          for var Code in ['en', 'ko'] do
+          begin
+            TLang.Instance.Change(Code);
+            if not HasLangKey(Text.Key) then
+              Check(Code, Text.Key, 'missing');
+          end;
+        end;
+      Check('strings', 'True', BoolToStr(Known.Count > 180, True));
+    finally
+      Known.Free;
+    end;
+  finally
+    TLang.Instance.Change('ko');
+    TLang.Instance.RemoveFolder(Folder);
+  end;
 end;
 
 procedure TDriver.Go(Sender: TObject);
@@ -377,6 +612,9 @@ begin
     S.LoadFromFile(ExtractFilePath(ParamStr(0)) + 'SheetUi.xlsx');
     Check('loaded', '=SUM(D2:D4)|27000', At('D5'));
     CheckWindows;
+    CheckFilters;
+    CheckTables;
+    CheckLanguage;
   except
     on Problem: Exception do
     begin

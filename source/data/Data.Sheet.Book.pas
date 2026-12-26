@@ -10,10 +10,12 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
+  System.Lang,
   Data.Sheet.Types,
   Data.Sheet.Formulas,
   Data.Sheet.Tables,
   Data.Sheet.TableStyles,
+  Data.Sheet.Filters,
   Data.Sheet.Calc;
 {$ENDREGION}
 
@@ -28,7 +30,9 @@ resourcestring
   SSheetTableColumn = '열';
   SSheetTableBadName = '표 이름으로 쓸 수 없습니다: %s';
   SSheetTableHeader = '표의 머리글 행만 지울 수 없습니다.';
+  SSheetTableTotal = '요약';
   SSheetTableMeets = '표가 다른 표나 병합된 셀과 겹칩니다.';
+  SSheetNothingToFilter = '선택한 범위에는 적용할 수 없습니다. 데이터가 있는 셀을 고르고 다시 시도하세요.';
   SSheetMergeCut = '병합된 셀의 일부만 옮길 수 없습니다.';
 
 type
@@ -39,6 +43,33 @@ type
     Options: TTableOptions;
     { which of the rows to be seen each row of the data is }
     SeenRows: TArray<Integer>;
+  end;
+
+  { the filter of a table, or the one a sheet can have besides }
+  TSheetFilter = record
+    { which one of the sheet; -1 none }
+    Table: Integer;
+    { with the row of the buttons, without totals }
+    Area: TSheetArea;
+    Columns: TArray<TFilterColumn>;
+    { the column of the sheet that was sorted by; -1 none }
+    SortedBy: Integer;
+    IsFalling: Boolean;
+    { it lets only some rows through }
+    function IsOn: Boolean;
+    { of a column of the sheet; False when there is none }
+    function Find(ACol: Integer; out AColumn: TFilterColumn): Boolean;
+    function HasButton(ACol: Integer): Boolean;
+  end;
+
+  { what a column has, each once }
+  TFilterItem = record
+    { as the cells show it; '' the empty ones }
+    Text: string;
+    Value: TSheetValue;
+    IsDate: Boolean;
+    { the condition of the column lets it through }
+    IsSeen: Boolean;
   end;
 
   TSheet = class;
@@ -106,7 +137,22 @@ type
     FrozenCols: Integer;
     HidesGrid: Boolean;
     Tables: TArray<TSheetTable>;
+    { the filter that is not of a table: its place, the conditions and the sorting as a file has them }
+    HasFilter: Boolean;
+    FilterArea: TSheetArea;
+    FilterXml: string;
+    SortXml: string;
     function Copied: TSheetLayout;
+  end;
+
+  { a named style of a file, for the cells and tables that speak of it }
+  TNamedStyle = record
+    Name: string;
+    Style: Integer;
+    { of a file, as they stand there }
+    Attributes: string;
+    { which parts of its look it is for }
+    Applies: string;
   end;
 
   { a cell apart from its sheet }
@@ -147,6 +193,8 @@ type
     FLayout: TSheetLayout;
     { how each table looks; made anew when the layout has changed }
     FShownTables: TArray<TShownTable>;
+    FFilters: TArray<TSheetFilter>;
+    FHasFilters: Boolean;
     FWatch: TSheetWatch;
     { the raw cells: nothing is remembered or worked out }
     function Need(ARow, ACol: Integer): TSheetCell;
@@ -166,6 +214,7 @@ type
     function UsedCols: Integer; override;
     function IsSubtotal(ARow, ACol: Integer): Boolean; override;
     function IsHiddenRow(ARow: Integer): Boolean; override;
+    function IsFiltered: Boolean; override;
     function HasFormula(ARow, ACol: Integer): Boolean; override;
     function IsReady(ARow, ACol: Integer): Boolean; override;
 
@@ -183,6 +232,13 @@ type
     function MergeAt(ARow, ACol: Integer): TSheetArea;
     { AArea with all the merged cells it touches }
     function WidenedArea(const AArea: TSheetArea): TSheetArea;
+    { the cells around it with something in them, up to the next empty row and column }
+    function RegionAt(ARow, ACol: Integer): TSheetArea;
+    function Filters: TArray<TSheetFilter>;
+    { the one with a button in the cell }
+    function FilterAt(ARow, ACol: Integer; out AFilter: TSheetFilter): Boolean;
+    { the parts of AArea that are to be seen while a filter is on; all of it when none is }
+    function SeenParts(const AArea: TSheetArea): TArray<TSheetArea>;
     { from A1 to the last cell with something in it }
     function UsedArea: TSheetArea;
 
@@ -310,6 +366,8 @@ type
   public
     Sheet: TSheet;
     Area: TSheetArea;
+    { those of the sheet its cells are of }
+    Rows: TArray<Integer>;
     Cells: TArray<TCellState>;
     Merges: TArray<TSheetArea>;
     IsCut: Boolean;
@@ -347,6 +405,7 @@ type
     FKnownTables: TDictionary<string, TPair<TSheet, Integer>>;
     FGrowsTables: Boolean;
     FFileStyles: string;
+    FNamedStyles: TArray<TNamedStyle>;
     FThemeColors: TThemeColors;
     { by name in capitals: those of the file, and the built-in ones that were asked for }
     FTableStyles: TDictionary<string, TTableStyle>;
@@ -403,6 +462,18 @@ type
     procedure Put(ASheet: TSheet; ARow, ACol: Integer; const AState: TCellState);
     procedure Write(ASheet: TSheet; ARow, ACol: Integer; const AState: TCellState);
     procedure WriteLayout(ASheet: TSheet; const ALayout: TSheetLayout);
+    { gives it the layout; what leaves out hidden rows is worked out anew when others are hidden }
+    procedure PutLayout(ASheet: TSheet; const ALayout: TSheetLayout);
+    { hides the rows the filter does not let through and shows the others }
+    procedure Sift(ASheet: TSheet; var ALayout: TSheetLayout; ATable: Integer);
+    procedure ShowFiltered(var ALayout: TSheetLayout; const AArea: TSheetArea);
+    procedure DropFilter(var ALayout: TSheetLayout);
+    function ShiftBelow(ASheet: TSheet; ARow, ALeft, ARight: Integer; AIsDown: Boolean): Boolean;
+    function IsFree(ASheet: TSheet; const AArea: TSheetArea): Boolean;
+    function TotalOf(const ATable: TSheetTable; ACol, AWay: Integer): string;
+    procedure TypeTotal(ASheet: TSheet; ARow, ACol: Integer; const AText: string);
+    { what is written below a filter belongs to it }
+    procedure GrowFilter(ASheet: TSheet; var ALayout: TSheetLayout);
     procedure CheckArrays(ASheet: TSheet; const AArea: TSheetArea);
     procedure ShiftCells(ASheet: TSheet; AIsRows: Boolean; AAt, ACount: Integer);
     procedure ShiftLines(ASheet: TSheet; AIsRows: Boolean; AAt, ACount: Integer);
@@ -459,6 +530,8 @@ type
     { of a style like this, a new one when there is none }
     function StyleIndex(const AStyle: TSheetStyle): Integer;
 
+    property NamedStyles: TArray<TNamedStyle> read FNamedStyles write FNamedStyles;
+
     { the theme the file had and what belongs to it, for the one that is written }
     property Theme: TArray<TSheetFilePart> read FTheme write FTheme;
     property ThemeFont[AIsMajor: Boolean]: string read GetThemeFont write SetThemeFont;
@@ -474,8 +547,16 @@ type
     { ---- tables; their columns have the names that stand in their header cells ---- }
     { nil in ASheet when there is none }
     function FindTable(const AName: string; out ASheet: TSheet; out ATable: TSheetTable): Boolean;
-    { '' gives it the next free name }
-    procedure AddTable(ASheet: TSheet; const AArea: TSheetArea; const AName: string = ''; AHasTotals: Boolean = False);
+    { a first row of texts, over something else or bolder }
+    function HasHeading(ASheet: TSheet; const AArea: TSheetArea): Boolean;
+    { the last row of a table, with what it had before or else a total of the last column; below it the cells make room }
+    procedure ShowTotals(ASheet: TSheet; ATable: Integer; AIsShown: Boolean = True; ASumsOnly: Boolean = False);
+    { the sum of a column in the last row, which comes when it is not there }
+    procedure SumBelowTable(ASheet: TSheet; ATable, ACol: Integer);
+    { the formula of a cell goes to its whole column of a table, when nothing else is there; False when it does not }
+    function FillTableColumn(ASheet: TSheet; ARow, ACol: Integer): Boolean;
+    { '' gives it the next free name; without AHasHeader a row of names comes above }
+    procedure AddTable(ASheet: TSheet; const AArea: TSheetArea; const AName: string = ''; AHasTotals: Boolean = False; AHasHeader: Boolean = True);
     { what is typed right below or beside a table becomes a part of it }
     property GrowsTables: Boolean read FGrowsTables write FGrowsTables;
     { what the style part of the file had for its tables, as it stands there }
@@ -483,6 +564,21 @@ type
     property ThemeColors: TThemeColors read FThemeColors write SetThemeColors;
     function FindTableStyle(const AName: string; out AStyle: TTableStyle): Boolean;
     procedure AddTableStyle(const AName: string; const AStyle: TTableStyle);
+
+    { ---- filters; ATable is one of the sheet, -1 the filter of the sheet itself ---- }
+    { over AArea, or the cells around it when it is one; that of a table when it is in one }
+    procedure AddFilter(ASheet: TSheet; const AArea: TSheetArea);
+    { all rows are to be seen again }
+    procedure DeleteFilter(ASheet: TSheet; ATable: Integer = -1);
+    { in the place of the one the column has; with fkNone it has none then }
+    procedure SetFilterColumn(ASheet: TSheet; ATable: Integer; const AColumn: TFilterColumn);
+    { the buttons stay }
+    procedure ClearFilter(ASheet: TSheet; ATable: Integer = -1);
+    { once more, over what is in the cells now }
+    procedure ApplyFilter(ASheet: TSheet; ATable: Integer = -1);
+    { what can be chosen in a column of the sheet: of the rows the other columns let through }
+    function FilterItems(ASheet: TSheet; ATable, ACol: Integer): TArray<TFilterItem>;
+    procedure SortFilter(ASheet: TSheet; ATable, ACol: Integer; AIsFalling: Boolean);
 
     { ---- changes; all of them between BeginChange and EndChange are one step ---- }
     procedure BeginChange;
@@ -499,6 +595,8 @@ type
     { their styles too }
     procedure ClearAll(ASheet: TSheet; const AArea: TSheetArea);
     procedure ChangeStyle(ASheet: TSheet; const AArea: TSheetArea; const AChange: TStyleChange);
+    { without the rows a filter hides }
+    procedure ChangeSeenStyle(ASheet: TSheet; const AArea: TSheetArea; const AChange: TStyleChange);
     procedure SetBorders(ASheet: TSheet; const AArea: TSheetArea; APlace: TBorderPlace; ABorder: TSheetBorderStyle = slThin;
       AColor: Integer = 0);
     procedure SetEdge(ASheet: TSheet; const AArea: TSheetArea; AEdge: TSheetEdge; const ABorder: TSheetBorder);
@@ -520,7 +618,8 @@ type
     procedure DeleteCols(ASheet: TSheet; AAt, ACount: Integer);
     { the formulas that speak of these cells follow them }
     procedure MoveCells(ASheet: TSheet; const AArea: TSheetArea; ATarget: TSheet; ARow, ACol: Integer);
-    function CopyCells(ASheet: TSheet; const AArea: TSheetArea; AIsCut: Boolean = False): TSheetClip;
+    { AIsSeenOnly: without the rows a filter hides }
+    function CopyCells(ASheet: TSheet; const AArea: TSheetArea; AIsCut: Boolean = False; AIsSeenOnly: Boolean = False): TSheetClip;
     { as often as it goes into ATarget. What it has written to }
     function Paste(AClip: TSheetClip; ATarget: TSheet; const AArea: TSheetArea; AKind: TPasteKind = pkAll): TSheetArea;
     { rows of texts with tabs between them, each as if typed }
@@ -528,6 +627,7 @@ type
     { goes on with ASource over ATarget, which holds it: 1 2 3, days, 월 화 수, formulas. AIsOther is with Ctrl: what
       goes on is repeated and a number alone goes on }
     procedure Fill(ASheet: TSheet; const ASource, ATarget: TSheetArea; AIsOther: Boolean = False);
+    { hidden rows stay as and where they are }
     procedure Sort(ASheet: TSheet; const AArea: TSheetArea; ACol: Integer; AIsFalling: Boolean; AHasHeader: Boolean = False);
 
     procedure Undo;
@@ -598,6 +698,30 @@ begin
   Result.Tables := Copy(Tables);
   for var I := 0 to High(Tables) do
     Result.Tables[I] := Tables[I].Copied;
+end;
+
+function TSheetFilter.IsOn: Boolean;
+begin
+  Result := False;
+  for var Column in Columns do
+    Result := Result or (Column.Kind <> fkNone);
+end;
+
+function TSheetFilter.Find(ACol: Integer; out AColumn: TFilterColumn): Boolean;
+begin
+  for var Column in Columns do
+    if Column.Col = ACol - Area.Left then
+    begin
+      AColumn := Column;
+      Exit(True);
+    end;
+  Result := False;
+end;
+
+function TSheetFilter.HasButton(ACol: Integer): Boolean;
+begin
+  var Column: TFilterColumn;
+  Result := (ACol >= Area.Left) and (ACol <= Area.Right) and not (Find(ACol, Column) and Column.HidesButton);
 end;
 
 constructor TChangeStep.Create;
@@ -889,6 +1013,116 @@ begin
   Result := (ARow < Length(FLayout.Rows)) and FLayout.Rows[ARow].IsHidden;
 end;
 
+function TSheet.IsFiltered: Boolean;
+begin
+  Result := False;
+  for var Filter in Filters do
+    Result := Result or Filter.IsOn;
+end;
+
+function TSheet.Filters: TArray<TSheetFilter>;
+begin
+  if FHasFilters then
+    Exit(FFilters);
+  FFilters := nil;
+  for var I := -1 to High(FLayout.Tables) do
+  begin
+    var Filter := Default(TSheetFilter);
+    Filter.Table := I;
+    var Rest: string;
+    if I >= 0 then
+    begin
+      if not FLayout.Tables[I].HasFilter or not FLayout.Tables[I].HasHeader then
+        Continue;
+      Filter.Area := FLayout.Tables[I].Area;
+      Filter.Area.Bottom := FLayout.Tables[I].DataArea.Bottom;
+      Filter.Columns := ReadFilterColumns(FLayout.Tables[I].FilterXml, Rest);
+      Filter.SortedBy := SortColumnOf(FLayout.Tables[I].SortXml, Filter.IsFalling);
+    end
+    else
+    begin
+      if not FLayout.HasFilter then
+        Continue;
+      Filter.Area := FLayout.FilterArea;
+      Filter.Columns := ReadFilterColumns(FLayout.FilterXml, Rest);
+      Filter.SortedBy := SortColumnOf(FLayout.SortXml, Filter.IsFalling);
+    end;
+    FFilters := FFilters + [Filter];
+  end;
+  FHasFilters := True;
+  Result := FFilters;
+end;
+
+function TSheet.FilterAt(ARow, ACol: Integer; out AFilter: TSheetFilter): Boolean;
+begin
+  for var Filter in Filters do
+    if (Filter.Area.Top = ARow) and Filter.HasButton(ACol) then
+    begin
+      AFilter := Filter;
+      Exit(True);
+    end;
+  Result := False;
+end;
+
+function TSheet.SeenParts(const AArea: TSheetArea): TArray<TSheetArea>;
+begin
+  if (AArea.RowCount = 1) or not IsFiltered then
+    Exit([AArea]);
+  Result := nil;
+  var First := AArea.Top;
+  for var I := AArea.Top to Min(AArea.Bottom, High(FLayout.Rows)) do
+    if FLayout.Rows[I].IsHidden then
+    begin
+      if First < I then
+        Result := Result + [TSheetArea.Make(First, AArea.Left, I - 1, AArea.Right)];
+      First := I + 1;
+    end;
+  if First <= AArea.Bottom then
+    Result := Result + [TSheetArea.Make(First, AArea.Left, AArea.Bottom, AArea.Right)];
+end;
+
+function TSheet.RegionAt(ARow, ACol: Integer): TSheetArea;
+
+  function IsEmptyLine(AIsRow: Boolean; AAt, AFirst, ALast: Integer): Boolean;
+  begin
+    for var I := Max(0, AFirst) to ALast do
+    begin
+      var Cell := if AIsRow then CellAt(AAt, I) else CellAt(I, AAt);
+      if (Cell <> nil) and (not Cell.Value.IsEmpty or (Cell.Formula <> nil)) then
+        Exit(False);
+    end;
+    Result := True;
+  end;
+
+begin
+  Result := MergeAt(ARow, ACol);
+  var IsGrowing := True;
+  while IsGrowing do
+  begin
+    IsGrowing := False;
+    if (Result.Top > 0) and not IsEmptyLine(True, Result.Top - 1, Result.Left - 1, Result.Right + 1) then
+    begin
+      Dec(Result.Top);
+      IsGrowing := True;
+    end;
+    if not IsEmptyLine(True, Result.Bottom + 1, Result.Left - 1, Result.Right + 1) then
+    begin
+      Inc(Result.Bottom);
+      IsGrowing := True;
+    end;
+    if (Result.Left > 0) and not IsEmptyLine(False, Result.Left - 1, Result.Top - 1, Result.Bottom + 1) then
+    begin
+      Dec(Result.Left);
+      IsGrowing := True;
+    end;
+    if not IsEmptyLine(False, Result.Right + 1, Result.Top - 1, Result.Bottom + 1) then
+    begin
+      Inc(Result.Right);
+      IsGrowing := True;
+    end;
+  end;
+end;
+
 function TSheet.IsHiddenCol(ACol: Integer): Boolean;
 begin
   Result := (ACol < Length(FLayout.Columns)) and FLayout.Columns[ACol].IsHidden;
@@ -927,6 +1161,7 @@ procedure TSheet.SetLayout(const ALayout: TSheetLayout);
 begin
   FLayout := ALayout;
   FShownTables := nil;
+  FHasFilters := False;
 end;
 
 procedure TSheet.ShowTable(ATable: Integer);
@@ -1107,7 +1342,7 @@ end;
 procedure TSheet.SetText(ARow, ACol: Integer; const AText: string);
 begin
   if not FBook.TypeIn(Self, ARow, ACol, AText) then
-    raise ESpreadsheet.Create(SSheetBadFormula);
+    raise ESpreadsheet.Create(SRes(@SSheetBadFormula));
 end;
 
 function TSheet.GetValue(ARow, ACol: Integer): TSheetValue;
@@ -1225,6 +1460,7 @@ begin
   FKnownNames.Clear;
   FKnownTables.Clear;
   FFileStyles := '';
+  FNamedStyles := nil;
   ThemeColors := OfficeColors;
   FNameTrees.Clear;
   FIsIterating := False;
@@ -1282,10 +1518,10 @@ end;
 procedure TSheetBook.CheckSheetName(const AName: string; AExcept: TSheet);
 begin
   if SheetNameProblem(AName) then
-    raise ESpreadsheet.CreateFmt(SSheetBadName, [AName]);
+    raise ESpreadsheet.CreateFmt(SRes(@SSheetBadName), [AName]);
   var Other := FindSheet(AName);
   if (Other <> nil) and (Other <> AExcept) then
-    raise ESpreadsheet.CreateFmt(SSheetNameTaken, [AName]);
+    raise ESpreadsheet.CreateFmt(SRes(@SSheetNameTaken), [AName]);
 end;
 
 function TSheetBook.AddSheet(const AName: string; AAt: Integer): TSheet;
@@ -1317,7 +1553,7 @@ end;
 procedure TSheetBook.DeleteSheet(ASheet: TSheet);
 begin
   if FSheets.Count = 1 then
-    raise ESpreadsheet.Create(SSheetLast);
+    raise ESpreadsheet.Create(SRes(@SSheetLast));
   ForgetChanges;
   BeginChange;
   try
@@ -1456,6 +1692,9 @@ begin
       for var J := 0 to High(Layout.Tables[I].Columns) do
         if Layout.Tables[I].Columns[J].Formula <> '' then
           Layout.Tables[I].Columns[J].Formula := MapTables(Layout.Tables[I].Columns[J].Formula, Rename);
+    { hidden totals are not taken along: they speak of the first one }
+    for var I := 0 to High(Layout.Tables) do
+      Layout.Tables[I].KnowsTotals := False;
     TablesChanged(Result.FLayout, Layout);
     Result.SetLayout(Layout);
     for var I := 0 to ASheet.UsedRows - 1 do
@@ -1694,12 +1933,15 @@ begin
       begin
         var Old := Layout.Tables[I].Columns[J].Formula;
         var Text := if Old = '' then '' else AMap(Old, Item.Name);
-        if Text = Old then
+        var OldTotal := Layout.Tables[I].Columns[J].Total;
+        var Total := if OldTotal.StartsWith('=') then '=' + AMap(Copy(OldTotal, 2, MaxInt), Item.Name) else OldTotal;
+        if (Text = Old) and (Total = OldTotal) then
           Continue;
         if not IsChanged then
           Layout := Layout.Copied;
         IsChanged := True;
         Layout.Tables[I].Columns[J].Formula := Text;
+        Layout.Tables[I].Columns[J].Total := Total;
       end;
     if IsChanged then
       if AIsStep then
@@ -1766,7 +2008,11 @@ begin
   Layout.Tables := nil;
   for var Table in ASheet.FLayout.Tables do
     if AArea.Contains(Table.Area.Top, Table.Area.Left) and AArea.Contains(Table.Area.Bottom, Table.Area.Right) then
-      Result := Result + [Table.Copied]
+    begin
+      Result := Result + [Table.Copied];
+      if Table.FilterXml <> '' then
+        ShowFiltered(Layout, Table.Area);
+    end
     else
       Layout.Tables := Layout.Tables + [Table.Copied];
   if Result = nil then
@@ -1797,7 +2043,7 @@ function TSheetBook.FreeTableName(const AName: string): string;
 begin
   var Home: TSheet;
   var Table: TSheetTable;
-  var Stem := if AName = '' then SSheetTableName else AName;
+  var Stem := if AName = '' then SRes(@SSheetTableName) else AName;
   if (AName <> '') and CharInSet(AName[Length(AName)], ['0'..'9']) then
     Stem := Stem + '_';
   var Number := if AName = '' then 1 else 2;
@@ -1806,10 +2052,268 @@ begin
   Result := Stem + IntToStr(Number);
 end;
 
-procedure TSheetBook.AddTable(ASheet: TSheet; const AArea: TSheetArea; const AName: string; AHasTotals: Boolean);
+{ the cells below ARow in some columns go down by one, or up over ARow; False when something is in the way }
+function TSheetBook.ShiftBelow(ASheet: TSheet; ARow, ALeft, ARight: Integer; AIsDown: Boolean): Boolean;
+begin
+  var Area := TSheetArea.Make(if AIsDown then ARow else ARow + 1, ALeft, Max(ASheet.UsedRows - 1, ARow + 1), ARight);
+  for var Item in ASheet.FLayout.Tables do
+    if Item.Area.Meets(Area) then
+    begin
+      if not Area.Contains(Item.Area.Top, Item.Area.Left) or not Area.Contains(Item.Area.Bottom, Item.Area.Right) then
+        Exit(False);
+      Area.Bottom := Max(Area.Bottom, Item.Area.Bottom);
+    end;
+  if ASheet.WidenedArea(Area).Address <> Area.Address then
+    Exit(False);
+  { what ends in the empty cells below goes with them; far below it would only cost time }
+  var Lowest := Area.Bottom;
+  var Farthest := Min(SheetRowLimit - 2, Lowest + 5000);
+  for var Formula in FFormulas do
+    if Pos(':', Formula.Text) > 0 then
+    begin
+      var Own := Formula.Sheet.Name;
+      MapReferences(Formula.Text,
+        procedure(var AReference: TSheetReference)
+        begin
+          if not AReference.IsLost and SameText(if AReference.SheetName = '' then Own else AReference.SheetName, ASheet.Name) and
+            (AReference.Area.Bottom <= Farthest) then
+            Lowest := Max(Lowest, AReference.Area.Bottom);
+        end);
+    end;
+  Area.Bottom := Lowest;
+  for var Formula in FFormulas do
+    if Formula.IsArray and (Formula.Sheet = ASheet) and Formula.Area.Meets(Area) and
+      not (Area.Contains(Formula.Area.Top, Formula.Area.Left) and Area.Contains(Formula.Area.Bottom, Formula.Area.Right)) then
+      Exit(False);
+  if AIsDown and (Area.Bottom >= SheetRowLimit - 1) then
+    raise ESpreadsheet.Create(SRes(@SSheetFull));
+  MoveCells(ASheet, Area, ASheet, if AIsDown then ARow + 1 else ARow, ALeft);
+  Result := True;
+end;
+
+function TSheetBook.IsFree(ASheet: TSheet; const AArea: TSheetArea): Boolean;
+begin
+  for var Item in ASheet.FLayout.Tables do
+    if Item.Area.Meets(AArea) then
+      Exit(False);
+  for var I := AArea.Top to AArea.Bottom do
+    for var J := AArea.Left to AArea.Right do
+      if not ASheet.ValueAt(I, J)^.IsEmpty or ASheet.HasFormula(I, J) then
+        Exit(False);
+  Result := True;
+end;
+
+function TSheetBook.HasHeading(ASheet: TSheet; const AArea: TSheetArea): Boolean;
+begin
+  if AArea.RowCount < 2 then
+    Exit(False);
+  Result := False;
+  for var J := AArea.Left to AArea.Right do
+  begin
+    if ASheet.ValueAt(AArea.Top, J)^.Kind <> svText then
+      Exit(False);
+    Result := Result or not (ASheet.ValueAt(AArea.Top + 1, J)^.Kind in [svText, svEmpty]) or
+      (ASheet.Style[AArea.Top, J].Bold and not ASheet.Style[AArea.Top + 1, J].Bold);
+  end;
+end;
+
+procedure TSheetBook.ShowTotals(ASheet: TSheet; ATable: Integer; AIsShown, ASumsOnly: Boolean);
+begin
+  var Table := ASheet.FLayout.Tables[ATable];
+  if Table.HasTotals = AIsShown then
+    Exit;
+  BeginChange;
+  try
+    if not AIsShown then
+    begin
+      var Layout := ASheet.FLayout.Copied;
+      Layout.Tables[ATable].HasTotals := False;
+      Layout.Tables[ATable].KnowsTotals := True;
+      for var I := 0 to High(Table.Columns) do
+      begin
+        { with the name of the table, which may change meanwhile }
+        var State := CellState(ASheet, Table.Area.Bottom, Table.Area.Left + I);
+        Layout.Tables[ATable].Columns[I].Total := if State.HasFormula then '=' + State.Formula
+          else EditText(ASheet, Table.Area.Bottom, Table.Area.Left + I);
+      end;
+      Dec(Layout.Tables[ATable].Area.Bottom);
+      { a formula there speaks of the table it goes from }
+      ClearAll(ASheet, TSheetArea.Make(Table.Area.Bottom, Table.Area.Left, Table.Area.Bottom, Table.Area.Right));
+      WriteLayout(ASheet, Layout);
+      ShiftBelow(ASheet, Table.Area.Bottom, Table.Area.Left, Table.Area.Right, False);
+      Exit;
+    end;
+
+    var Added := TSheetArea.Make(Table.Area.Bottom + 1, Table.Area.Left, Table.Area.Bottom + 1, Table.Area.Right);
+    if not ShiftBelow(ASheet, Added.Top, Added.Left, Added.Right, True) and not IsFree(ASheet, Added) then
+      raise ESpreadsheet.Create(SRes(@SSheetTableMeets));
+    { a table that went down is another one now }
+    var Layout := ASheet.FLayout.Copied;
+    var At := -1;
+    for var I := 0 to High(Layout.Tables) do
+      if Layout.Tables[I].Name = Table.Name then
+        At := I;
+    Layout.Tables[At].HasTotals := True;
+    Inc(Layout.Tables[At].Area.Bottom);
+    WriteLayout(ASheet, Layout);
+    if ASumsOnly then
+      Exit;
+    var Data := Table.DataArea;
+    for var I := 0 to High(Table.Columns) do
+    begin
+      var Col := Data.Left + I;
+      var Text := if Table.KnowsTotals then Table.Columns[I].Total else '';
+      if not Table.KnowsTotals and (I = 0) and (Length(Table.Columns) > 1) then
+        Text := SRes(@SSheetTableTotal);
+      if not Table.KnowsTotals and (I = High(Table.Columns)) then
+      begin
+        { a sum of numbers, a count of anything else }
+        var IsSum := False;
+        for var Row := Data.Top to Data.Bottom do
+        begin
+          var Value := ASheet.ValueAt(Row, Col);
+          if Value^.IsEmpty then
+            Continue;
+          IsSum := Value^.IsNumber and not IsDateFormat(ASheet.Style[Row, Col].NumberFormat);
+          if not IsSum then
+            Break;
+        end;
+        Text := TotalOf(Table, I, if IsSum then 109 else 103);
+      end;
+      if Text <> '' then
+        TypeTotal(ASheet, Data.Bottom + 1, Col, Text);
+    end;
+  finally
+    EndChange;
+  end;
+end;
+
+function TSheetBook.TotalOf(const ATable: TSheetTable; ACol, AWay: Integer): string;
+begin
+  var Own := Default(TTableReference);
+  Own.TableName := ATable.Name;
+  Own.First := ATable.Columns[ACol].Name;
+  Result := '=SUBTOTAL(' + IntToStr(AWay) + ',' + Own.AsText + ')';
+end;
+
+{ a sum looks like the numbers above it }
+procedure TSheetBook.TypeTotal(ASheet: TSheet; ARow, ACol: Integer; const AText: string);
+begin
+  TypeIn(ASheet, ARow, ACol, AText);
+  var Format := ASheet.Style[ARow - 1, ACol].NumberFormat;
+  if AText.StartsWith('=') and not StartsText('=SUBTOTAL(103,', AText) and not StartsText('=SUBTOTAL(102,', AText) and
+    (Format <> '@') and (ASheet.Style[ARow, ACol].NumberFormat = 'General') then
+    ChangeStyle(ASheet, TSheetArea.Cell(ARow, ACol),
+      procedure(var AStyle: TSheetStyle)
+      begin
+        AStyle.NumberFormat := Format;
+      end);
+end;
+
+procedure TSheetBook.SumBelowTable(ASheet: TSheet; ATable, ACol: Integer);
+begin
+  BeginChange;
+  try
+    var Table := ASheet.FLayout.Tables[ATable];
+    if not Table.HasTotals then
+    begin
+      ShowTotals(ASheet, ATable, True, True);
+      Inc(Table.Area.Bottom);
+    end;
+    TypeTotal(ASheet, Table.Area.Bottom, ACol, TotalOf(Table, ACol - Table.Area.Left, 109));
+  finally
+    EndChange;
+  end;
+end;
+
+function TSheetBook.FillTableColumn(ASheet: TSheet; ARow, ACol: Integer): Boolean;
+begin
+  Result := False;
+  var State := CellState(ASheet, ARow, ACol);
+  if not FGrowsTables or not State.HasFormula or (State.ArrayRows > 0) then
+    Exit;
+  var At := -1;
+  for var I := 0 to High(ASheet.FLayout.Tables) do
+    if ASheet.FLayout.Tables[I].DataArea.Contains(ARow, ACol) then
+      At := I;
+  if At < 0 then
+    Exit;
+  var Table := ASheet.FLayout.Tables[At];
+  var Data := Table.DataArea;
+  var Old := Table.Columns[ACol - Data.Left].Formula;
+  { everything else is empty, or has the formula the column had }
+  for var I := Data.Top to Data.Bottom do
+  begin
+    if I = ARow then
+      Continue;
+    var Other := CellState(ASheet, I, ACol);
+    if Old = '' then
+    begin
+      if Other.HasFormula or not Other.Value.IsEmpty or ASheet.HasFormula(I, ACol) then
+        Exit;
+    end
+    else if not Other.HasFormula or not SameText(Other.Formula, CopiedFormula(Old, I - Data.Top, 0)) then
+      Exit;
+  end;
+  { a place above the first row is none }
+  var Fresh := CopiedFormula(State.Formula, Data.Top - ARow, 0);
+  if (Pos(ErrorRef, Fresh) > 0) or not SameText(CopiedFormula(Fresh, ARow - Data.Top, 0), State.Formula) then
+    Exit;
+  if (Old <> '') and SameText(Old, Fresh) then
+    Exit;
+  var Format := ASheet.Style[ARow, ACol].NumberFormat;
+  BeginChange;
+  try
+    for var I := Data.Top to Data.Bottom do
+    begin
+      if I = ARow then
+        Continue;
+      var Filled := CellState(ASheet, I, ACol);
+      Filled.IsThere := True;
+      Filled.HasFormula := True;
+      Filled.Formula := CopiedFormula(Fresh, I - Data.Top, 0);
+      Filled.Value := TSheetValue.OfNumber(0);
+      var Style := StyleAt(ASheet.StyleIndexAt(I, ACol));
+      if Style.NumberFormat = 'General' then
+        Style.NumberFormat := Format;
+      Filled.Style := StyleIndex(Style);
+      Write(ASheet, I, ACol, Filled);
+    end;
+    var Layout := ASheet.FLayout.Copied;
+    Layout.Tables[At].Columns[ACol - Data.Left].Formula := Fresh;
+    Layout.Tables[At].Columns[ACol - Data.Left].IsArray := False;
+    WriteLayout(ASheet, Layout);
+  finally
+    EndChange;
+  end;
+  Result := True;
+end;
+
+procedure TSheetBook.AddTable(ASheet: TSheet; const AArea: TSheetArea; const AName: string; AHasTotals, AHasHeader: Boolean);
 begin
   var Table := Default(TSheetTable);
   Table.Area := AArea;
+  if AHasHeader and (AArea.RowCount = 1) or not AHasHeader then
+  begin
+    for var Item in ASheet.FLayout.Tables do
+      if Item.Area.Meets(AArea) then
+        raise ESpreadsheet.Create(SRes(@SSheetTableMeets));
+    BeginChange;
+    try
+      { a row for the names, or for the first data }
+      var Added := AArea;
+      if AHasHeader then
+        Inc(Added.Top);
+      Added.Bottom := Added.Top;
+      if not ShiftBelow(ASheet, Added.Top, Added.Left, Added.Right, True) and not IsFree(ASheet, Added) then
+        raise ESpreadsheet.Create(SRes(@SSheetTableMeets));
+      Inc(Table.Area.Bottom);
+      AddTable(ASheet, Table.Area, AName, AHasTotals);
+    finally
+      EndChange;
+    end;
+    Exit;
+  end;
   if Table.Area.IsCell or (Table.Area.RowCount < (if AHasTotals then 3 else 2)) then
     Table.Area.Bottom := Table.Area.Top + (if AHasTotals then 2 else 1);
   Table.Name := if AName = '' then FreeTableName('') else AName;
@@ -1823,16 +2327,18 @@ begin
   var Tokens := FormulaTokens(Table.Name);
   if (Length(Tokens) <> 2) or (Tokens[0].Kind <> tkIdentifier) or FindTable(Table.Name, Home, Other) or
     (FindNameTree(UpperCase(Table.Name), nil) <> nil) then
-    raise ESpreadsheet.CreateFmt(SSheetTableBadName, [Table.Name]);
+    raise ESpreadsheet.CreateFmt(SRes(@SSheetTableBadName), [Table.Name]);
   for var Item in ASheet.FLayout.Tables do
     if Item.Area.Meets(Table.Area) then
-      raise ESpreadsheet.Create(SSheetTableMeets);
+      raise ESpreadsheet.Create(SRes(@SSheetTableMeets));
   for var Item in ASheet.FLayout.Merges do
     if Item.Meets(Table.Area) then
-      raise ESpreadsheet.Create(SSheetTableMeets);
+      raise ESpreadsheet.Create(SRes(@SSheetTableMeets));
   BeginChange;
   try
     var Layout := ASheet.FLayout.Copied;
+    if Layout.HasFilter and Layout.FilterArea.Meets(Table.Area) then
+      DropFilter(Layout);
     Layout.Tables := Layout.Tables + [Table];
     WriteLayout(ASheet, Layout);
   finally
@@ -1873,7 +2379,7 @@ begin
       end;
       for var I := 0 to High(Fresh) do
       begin
-        var Stem := if Fresh[I] = '' then SSheetTableColumn else Fresh[I];
+        var Stem := if Fresh[I] = '' then SRes(@SSheetTableColumn) else Fresh[I];
         var Number := if Fresh[I] = '' then 1 else 2;
         while (Fresh[I] = '') or Taken.ContainsKey(AnsiUpperCase(Fresh[I])) do
         begin
@@ -1936,7 +2442,8 @@ begin
       IsFree := IsFree and not Item.Meets(Added);
     for var Item in ASheet.FLayout.Tables do
       IsFree := IsFree and not Item.Area.Meets(Added);
-    if not IsFree then
+    { what speaks of the table by its name would speak of itself in there }
+    if not IsFree or (ASheet.HasFormula(ARow, ACol) and ContainsText(CellState(ASheet, ARow, ACol).Formula, Table.Name)) then
       Exit;
 
     var Layout := ASheet.FLayout.Copied;
@@ -1956,7 +2463,8 @@ begin
       var Changed: TArray<TCellRecord> := nil;
       for var Formula in FFormulas do
       begin
-        if Pos(':', Formula.Text) = 0 then
+        { a sum just below the table keeps to what was above it }
+        if (Pos(':', Formula.Text) = 0) or (Formula.Sheet = ASheet) and (Formula.Area.Top = ARow) and (Formula.Area.Left = ACol) then
           Continue;
         var Text := AdjustedFormula(Formula.Text, Formula.Sheet.Name, ASheet.Name, True, SheetRowLimit, 1, [Data]);
         if Text = Formula.Text then
@@ -1989,6 +2497,297 @@ begin
           Write(ASheet, ARow, Area.Left + I, State);
       end;
     Exit;
+  end;
+end;
+
+{ ---- filters ---- }
+
+procedure TSheetBook.ShowFiltered(var ALayout: TSheetLayout; const AArea: TSheetArea);
+begin
+  for var I := AArea.Top to Min(AArea.Bottom, High(ALayout.Rows)) do
+    ALayout.Rows[I].IsHidden := False;
+end;
+
+procedure TSheetBook.DropFilter(var ALayout: TSheetLayout);
+begin
+  var Rest: string;
+  var IsOn := False;
+  for var Column in ReadFilterColumns(ALayout.FilterXml, Rest) do
+    IsOn := IsOn or (Column.Kind <> fkNone);
+  if IsOn then
+    ShowFiltered(ALayout, ALayout.FilterArea);
+  ALayout.HasFilter := False;
+  ALayout.FilterXml := '';
+  ALayout.SortXml := '';
+end;
+
+procedure TSheetBook.GrowFilter(ASheet: TSheet; var ALayout: TSheetLayout);
+begin
+  while ALayout.FilterArea.Bottom < ASheet.UsedRows - 1 do
+  begin
+    var Next := TSheetArea.Make(ALayout.FilterArea.Bottom + 1, ALayout.FilterArea.Left, ALayout.FilterArea.Bottom + 1,
+      ALayout.FilterArea.Right);
+    var IsEmpty := True;
+    for var I := Next.Left to Next.Right do
+      IsEmpty := IsEmpty and ASheet.ValueAt(Next.Top, I)^.IsEmpty and not ASheet.HasFormula(Next.Top, I);
+    for var Table in ALayout.Tables do
+      IsEmpty := IsEmpty or Table.Area.Meets(Next);
+    if IsEmpty then
+      Exit;
+    ALayout.FilterArea.Bottom := Next.Top;
+  end;
+end;
+
+{ the numbers of a column, for a condition that needs them all }
+function ColumnNumbers(ASheet: TSheet; const AColumn: TFilterColumn; const AData: TSheetArea): TArray<Double>;
+begin
+  Result := nil;
+  if not (AColumn.Kind in [fkTop, fkDynamic]) then
+    Exit;
+  SetLength(Result, AData.RowCount);
+  var Count := 0;
+  for var I := AData.Top to AData.Bottom do
+  begin
+    var Value := ASheet.ValueAt(I, AData.Left + AColumn.Col);
+    if Value^.IsNumber or Value^.IsError then
+    begin
+      Result[Count] := if Value^.IsError then Double(NaN) else Value^.Number;
+      Inc(Count);
+    end;
+  end;
+  SetLength(Result, Count);
+end;
+
+function FitsCell(AJudge: TFilterJudge; const AColumn: TFilterColumn; ASheet: TSheet; ARow, ACol: Integer): Boolean;
+begin
+  Result := AJudge.Fits(ASheet.ValueAt(ARow, ACol)^, if AColumn.Kind in [fkValues, fkRules] then ASheet.ShownText(ARow, ACol) else '',
+    ((AColumn.Kind = fkDynamic) or (AColumn.Dates <> nil)) and IsDateFormat(ASheet.Style[ARow, ACol].NumberFormat));
+end;
+
+procedure TSheetBook.Sift(ASheet: TSheet; var ALayout: TSheetLayout; ATable: Integer);
+begin
+  if ATable < 0 then
+    GrowFilter(ASheet, ALayout);
+  var Data := if ATable < 0 then ALayout.FilterArea else ALayout.Tables[ATable].DataArea;
+  if ATable < 0 then
+    Inc(Data.Top);
+  var Rest: string;
+  var Columns := ReadFilterColumns(if ATable < 0 then ALayout.FilterXml else ALayout.Tables[ATable].FilterXml, Rest);
+  var Judges := autofree TObjectList<TFilterJudge>.Create;
+  var IsKnown := True;
+  for var Column in Columns do
+  begin
+    Judges.Add(TFilterJudge.Create(Column, ColumnNumbers(ASheet, Column, Data), Now));
+    IsKnown := IsKnown and Judges[Judges.Count - 1].IsKnown;
+  end;
+  if Length(ALayout.Rows) <= Data.Bottom then
+    SetLength(ALayout.Rows, Data.Bottom + 1);
+  for var I := Data.Top to Data.Bottom do
+  begin
+    { where this cannot tell, a row that was hidden stays so }
+    var IsSeen := IsKnown or not ALayout.Rows[I].IsHidden;
+    for var J := 0 to High(Columns) do
+      if IsSeen then
+        IsSeen := FitsCell(Judges[J], Columns[J], ASheet, I, Data.Left + Columns[J].Col);
+    ALayout.Rows[I].IsHidden := not IsSeen;
+  end;
+end;
+
+procedure TSheetBook.AddFilter(ASheet: TSheet; const AArea: TSheetArea);
+begin
+  var Layout := ASheet.FLayout.Copied;
+  var IsOfTable := False;
+  for var I := 0 to High(Layout.Tables) do
+    if Layout.Tables[I].Area.Contains(AArea.Top, AArea.Left) then
+    begin
+      IsOfTable := True;
+      Layout.Tables[I].HasFilter := True;
+    end;
+  if not IsOfTable then
+  begin
+    { of some cells it goes down as far as there is something }
+    var Area := ASheet.RegionAt(AArea.Top, AArea.Left);
+    if not AArea.IsCell then
+      Area := TSheetArea.Make(AArea.Top, AArea.Left, Max(AArea.Top, Min(AArea.Bottom, ASheet.UsedRows - 1)),
+        Max(AArea.Left, Min(AArea.Right, ASheet.UsedCols - 1)));
+    var IsEmpty := True;
+    for var I := Area.Top to Area.Bottom do
+      for var J := Area.Left to Area.Right do
+        IsEmpty := IsEmpty and ASheet.ValueAt(I, J)^.IsEmpty;
+    for var Table in Layout.Tables do
+      if Table.Area.Meets(Area) then
+        raise ESpreadsheet.Create(SRes(@SSheetTableMeets));
+    if IsEmpty then
+      raise ESpreadsheet.Create(SRes(@SSheetNothingToFilter));
+    if Layout.HasFilter then
+      DropFilter(Layout);
+    Layout.HasFilter := True;
+    Layout.FilterArea := Area;
+    GrowFilter(ASheet, Layout);
+  end;
+  BeginChange;
+  try
+    WriteLayout(ASheet, Layout);
+  finally
+    EndChange;
+  end;
+end;
+
+procedure TSheetBook.DeleteFilter(ASheet: TSheet; ATable: Integer);
+begin
+  var Layout := ASheet.FLayout.Copied;
+  if ATable < 0 then
+    DropFilter(Layout)
+  else
+  begin
+    if ASheet.FLayout.Tables[ATable].FilterXml <> '' then
+      ShowFiltered(Layout, Layout.Tables[ATable].DataArea);
+    Layout.Tables[ATable].HasFilter := False;
+    Layout.Tables[ATable].FilterXml := '';
+  end;
+  BeginChange;
+  try
+    WriteLayout(ASheet, Layout);
+  finally
+    EndChange;
+  end;
+end;
+
+procedure TSheetBook.SetFilterColumn(ASheet: TSheet; ATable: Integer; const AColumn: TFilterColumn);
+begin
+  var Layout := ASheet.FLayout.Copied;
+  var Rest: string;
+  var Columns: TArray<TFilterColumn> := nil;
+  var Fresh := AColumn;
+  for var Column in ReadFilterColumns(if ATable < 0 then Layout.FilterXml else Layout.Tables[ATable].FilterXml, Rest) do
+    if Column.Col <> AColumn.Col then
+      Columns := Columns + [Column]
+    else
+      Fresh.HidesButton := Column.HidesButton;
+  var Xml := FilterColumnsXml(Columns + [Fresh], Rest);
+  if ATable < 0 then
+    Layout.FilterXml := Xml
+  else
+    Layout.Tables[ATable].FilterXml := Xml;
+  Sift(ASheet, Layout, ATable);
+  BeginChange;
+  try
+    WriteLayout(ASheet, Layout);
+  finally
+    EndChange;
+  end;
+end;
+
+procedure TSheetBook.ClearFilter(ASheet: TSheet; ATable: Integer);
+begin
+  var Layout := ASheet.FLayout.Copied;
+  var Rest: string;
+  var Columns := ReadFilterColumns(if ATable < 0 then Layout.FilterXml else Layout.Tables[ATable].FilterXml, Rest);
+  for var I := 0 to High(Columns) do
+    Columns[I].Xml := '';
+  if ATable < 0 then
+    Layout.FilterXml := FilterColumnsXml(Columns, Rest)
+  else
+    Layout.Tables[ATable].FilterXml := FilterColumnsXml(Columns, Rest);
+  Sift(ASheet, Layout, ATable);
+  BeginChange;
+  try
+    WriteLayout(ASheet, Layout);
+  finally
+    EndChange;
+  end;
+end;
+
+procedure TSheetBook.ApplyFilter(ASheet: TSheet; ATable: Integer);
+begin
+  var Layout := ASheet.FLayout.Copied;
+  Sift(ASheet, Layout, ATable);
+  BeginChange;
+  try
+    WriteLayout(ASheet, Layout);
+  finally
+    EndChange;
+  end;
+end;
+
+function TSheetBook.FilterItems(ASheet: TSheet; ATable, ACol: Integer): TArray<TFilterItem>;
+begin
+  Result := nil;
+  var Layout := ASheet.FLayout;
+  if ATable < 0 then
+    GrowFilter(ASheet, Layout);
+  var Data := if ATable < 0 then Layout.FilterArea else Layout.Tables[ATable].DataArea;
+  if ATable < 0 then
+    Inc(Data.Top);
+  var Rest: string;
+  var Columns := ReadFilterColumns(if ATable < 0 then Layout.FilterXml else Layout.Tables[ATable].FilterXml, Rest);
+  var Judges := autofree TObjectList<TFilterJudge>.Create;
+  for var Column in Columns do
+    Judges.Add(TFilterJudge.Create(Column, ColumnNumbers(ASheet, Column, Data), Now));
+  var Places := autofree TDictionary<string, Integer>.Create;
+  var Items := autofree TList<TFilterItem>.Create;
+  for var I := Data.Top to Data.Bottom do
+  begin
+    var Item := Default(TFilterItem);
+    Item.Value := ASheet.ValueAt(I, ACol)^;
+    Item.Text := Trim(ASheet.ShownText(I, ACol));
+    Item.IsSeen := True;
+    var IsWanted := True;
+    for var J := 0 to High(Columns) do
+      if Columns[J].Col <> ACol - Data.Left then
+        IsWanted := IsWanted and FitsCell(Judges[J], Columns[J], ASheet, I, Data.Left + Columns[J].Col)
+      else if Judges[J].IsKnown then
+        Item.IsSeen := FitsCell(Judges[J], Columns[J], ASheet, I, ACol)
+      else
+        Item.IsSeen := not ASheet.IsHiddenRow(I);
+    if not IsWanted then
+      Continue;
+    var At: Integer;
+    if Places.TryGetValue(AnsiUpperCase(Item.Text), At) then
+    begin
+      if Item.IsSeen and not Items[At].IsSeen then
+      begin
+        var Known := Items[At];
+        Known.IsSeen := True;
+        Items[At] := Known;
+      end;
+      Continue;
+    end;
+    Item.IsDate := Item.Value.IsNumber and IsDateFormat(ASheet.Style[I, ACol].NumberFormat);
+    Places.Add(AnsiUpperCase(Item.Text), Items.Add(Item));
+  end;
+  Result := Items.ToArray;
+  TArray.Sort<TFilterItem>(Result, TComparer<TFilterItem>.Construct(
+    function(const ALeft, ARight: TFilterItem): Integer
+    begin
+      { the empty ones are last }
+      if (ALeft.Text = '') <> (ARight.Text = '') then
+        Result := if ALeft.Text = '' then 1 else -1
+      else
+        Result := CompareValues(ALeft.Value, ARight.Value);
+      if Result = 0 then
+        Result := AnsiCompareText(ALeft.Text, ARight.Text);
+    end));
+end;
+
+procedure TSheetBook.SortFilter(ASheet: TSheet; ATable, ACol: Integer; AIsFalling: Boolean);
+begin
+  BeginChange;
+  try
+    var Layout := ASheet.FLayout.Copied;
+    if ATable < 0 then
+      GrowFilter(ASheet, Layout);
+    var Data := if ATable < 0 then Layout.FilterArea else Layout.Tables[ATable].DataArea;
+    if ATable < 0 then
+      Inc(Data.Top);
+    Sort(ASheet, Data, ACol, AIsFalling);
+    if ATable < 0 then
+      Layout.SortXml := SortXmlOf(Data, ACol, AIsFalling)
+    else
+      Layout.Tables[ATable].SortXml := SortXmlOf(Data, ACol, AIsFalling);
+    WriteLayout(ASheet, Layout);
+  finally
+    EndChange;
   end;
 end;
 
@@ -2495,8 +3294,23 @@ begin
     FStep.Area := TSheetArea.Cell(-1, -1);
   end;
   FStep.Changes.Add(Change);
+  PutLayout(ASheet, ALayout);
+end;
+
+procedure TSheetBook.PutLayout(ASheet: TSheet; const ALayout: TSheetLayout);
+begin
+  var Before := ASheet.FLayout.Rows;
+  var WasFiltered := ASheet.IsFiltered;
   TablesChanged(ASheet.FLayout, ALayout);
   ASheet.SetLayout(ALayout);
+  var IsSame := WasFiltered = ASheet.IsFiltered;
+  for var I := 0 to Max(Length(Before), Length(ALayout.Rows)) - 1 do
+    IsSame := IsSame and (((I < Length(Before)) and Before[I].IsHidden) = ((I < Length(ALayout.Rows)) and ALayout.Rows[I].IsHidden));
+  if IsSame or (FLoading > 0) then
+    Exit;
+  for var Formula in FFormulas do
+    if Formula.IsSubtotal then
+      Await(Formula);
 end;
 
 procedure TSheetBook.CheckArrays(ASheet: TSheet; const AArea: TSheetArea);
@@ -2504,7 +3318,7 @@ begin
   for var Formula in FFormulas do
     if Formula.IsArray and (Formula.Sheet = ASheet) and Formula.Area.Meets(AArea) and
       not (AArea.Contains(Formula.Area.Top, Formula.Area.Left) and AArea.Contains(Formula.Area.Bottom, Formula.Area.Right)) then
-      raise ESpreadsheet.Create(SSheetPartOfArray);
+      raise ESpreadsheet.Create(SRes(@SSheetPartOfArray));
 end;
 
 { ---- steps ---- }
@@ -2569,8 +3383,7 @@ begin
       ckLayout:
         begin
           var Layout := (if AIsBack then Change.LayoutBefore else Change.LayoutAfter).Copied;
-          TablesChanged(Change.Sheet.FLayout, Layout);
-          Change.Sheet.SetLayout(Layout);
+          PutLayout(Change.Sheet, Layout);
         end;
       ckNames:
         begin
@@ -2775,6 +3588,7 @@ begin
         State.ArrayCols := 1;
       end;
       Write(ASheet, ARow, ACol, State);
+      GrowTable(ASheet, ARow, ACol);
       if Style.NumberFormat = 'General' then
       begin
         var Usual := UsualFormat(ASheet.CellAt(ARow, ACol).Formula);
@@ -2825,11 +3639,11 @@ begin
   var Text := if AText.StartsWith('=') then Copy(AText, 2, MaxInt) else AText;
   var Tree := TFormulaTree.Parse(Text);
   if Tree = nil then
-    raise ESpreadsheet.Create(SSheetBadFormula);
+    raise ESpreadsheet.Create(SRes(@SSheetBadFormula));
   Tree.Free;
   Text := TidyFormula(Text);
   if not OwnTables(Text, ASheet, AArea.Top, AArea.Left) then
-    raise ESpreadsheet.Create(SSheetBadFormula);
+    raise ESpreadsheet.Create(SRes(@SSheetBadFormula));
   CheckArrays(ASheet, AArea);
   BeginChange;
   try
@@ -2922,6 +3736,26 @@ begin
         Emptied.Style := State.Style;
         Emptied.IsThere := State.Style <> 0;
         Write(ASheet, I, J, Emptied);
+      end;
+    { a column without anything has no formula of its own any more }
+    for var I := 0 to High(ASheet.FLayout.Tables) do
+      for var J := 0 to High(ASheet.FLayout.Tables[I].Columns) do
+      begin
+        if ASheet.FLayout.Tables[I].Columns[J].Formula = '' then
+          Continue;
+        var Data := ASheet.FLayout.Tables[I].DataArea;
+        Data.Left := Data.Left + J;
+        Data.Right := Data.Left;
+        if not Data.Meets(AArea) then
+          Continue;
+        var IsEmpty := True;
+        for var Row := Data.Top to Data.Bottom do
+          IsEmpty := IsEmpty and ASheet.ValueAt(Row, Data.Left)^.IsEmpty and not ASheet.HasFormula(Row, Data.Left);
+        if not IsEmpty then
+          Continue;
+        var Layout := ASheet.FLayout.Copied;
+        Layout.Tables[I].Columns[J].Formula := '';
+        WriteLayout(ASheet, Layout);
       end;
   finally
     EndChange;
@@ -3048,6 +3882,51 @@ begin
       end;
   finally
     Known.Free;
+    EndChange;
+  end;
+end;
+
+procedure TSheetBook.ChangeSeenStyle(ASheet: TSheet; const AArea: TSheetArea; const AChange: TStyleChange);
+begin
+  var Parts := ASheet.SeenParts(AArea);
+  BeginChange;
+  try
+    if (Length(Parts) < 2) or (AArea.RowCount < SheetRowLimit) then
+    begin
+      for var Part in Parts do
+        ChangeStyle(ASheet, Part, AChange);
+      Exit;
+    end;
+    { whole columns stay whole: what is hidden gets back the style it had }
+    var Right := Min(AArea.Right, ASheet.UsedCols - 1);
+    var Kept: TArray<TCellState> := nil;
+    for var I := 0 to High(ASheet.Layout.Rows) do
+      if ASheet.IsHiddenRow(I) then
+        for var J := AArea.Left to Right do
+        begin
+          var State := CellState(ASheet, I, J);
+          State.IsThere := True;
+          State.Style := ASheet.StyleIndexAt(I, J);
+          Kept := Kept + [State];
+        end;
+    ChangeStyle(ASheet, AArea, AChange);
+    var At := 0;
+    for var I := 0 to High(ASheet.Layout.Rows) do
+      if ASheet.IsHiddenRow(I) then
+        for var J := AArea.Left to Right do
+        begin
+          if ASheet.StyleIndexAt(I, J) <> Kept[At].Style then
+          begin
+            var Cell := ASheet.CellAt(I, J);
+            { a part of an array formula: only its look changes }
+            if (Cell <> nil) and (Cell.Formula <> nil) and not Kept[At].HasFormula then
+              Cell.Style := Kept[At].Style
+            else
+              Write(ASheet, I, J, Kept[At]);
+          end;
+          Inc(At);
+        end;
+  finally
     EndChange;
   end;
 end;
@@ -3286,7 +4165,7 @@ begin
     Exit;
   for var Table in ASheet.FLayout.Tables do
     if Table.Area.Meets(Area) then
-      raise ESpreadsheet.Create(SSheetTableMeets);
+      raise ESpreadsheet.Create(SRes(@SSheetTableMeets));
   BeginChange;
   try
     Unmerge(ASheet, Area);
@@ -3381,7 +4260,7 @@ begin
   var Last := AAt + Abs(ACount) - 1;
   if (ACount > 0) and ((if AIsRows then ASheet.UsedRows else ASheet.UsedCols) + ACount >
     (if AIsRows then SheetRowLimit else SheetColLimit)) then
-    raise ESpreadsheet.Create(SSheetFull);
+    raise ESpreadsheet.Create(SRes(@SSheetFull));
   { an array formula goes whole or stays whole }
   for var Formula in FFormulas do
     if Formula.IsArray and (Formula.Sheet = ASheet) then
@@ -3390,7 +4269,7 @@ begin
       var Final := if AIsRows then Formula.Area.Bottom else Formula.Area.Right;
       if (ACount > 0) and (First < AAt) and (Final >= AAt) or
         ((ACount < 0) and (First <= Last) and (Final >= AAt) and ((First < AAt) or (Final > Last))) then
-        raise ESpreadsheet.Create(SSheetPartOfArray);
+        raise ESpreadsheet.Create(SRes(@SSheetPartOfArray));
     end;
   if AIsRows and (ACount < 0) then
     for var Table in ASheet.FLayout.Tables do
@@ -3398,7 +4277,7 @@ begin
       if (AAt <= Table.Area.Top) and (Last >= Table.Area.Bottom) then
         Continue;
       if Table.HasHeader and (AAt <= Table.Area.Top) and (Last >= Table.Area.Top) then
-        raise ESpreadsheet.Create(SSheetTableHeader);
+        raise ESpreadsheet.Create(SRes(@SSheetTableHeader));
       { as Excel does: one row of data stays, the last }
       var Data := Table.DataArea;
       if (AAt > Data.Top) or (Last < Data.Bottom) then
@@ -3514,6 +4393,26 @@ begin
         Merges := Merges + [Moved];
     end;
     Layout.Merges := Merges;
+    if Layout.HasFilter then
+    begin
+      var Old := Layout.FilterArea;
+      var HasLost := False;
+      var IsThere := if AIsRows then AdjustSpan(Layout.FilterArea.Top, Layout.FilterArea.Bottom, AAt, ACount, SheetRowLimit)
+        else AdjustSpan(Layout.FilterArea.Left, Layout.FilterArea.Right, AAt, ACount, SheetColLimit);
+      if AIsRows and (ACount < 0) and (AAt <= Old.Top) and (Last >= Old.Top) or not IsThere then
+      begin
+        if AIsRows then
+          Old := Layout.FilterArea;
+        Layout.FilterArea := Old;
+        DropFilter(Layout);
+      end
+      else if not AIsRows then
+        Layout.FilterXml := ShiftFilter(Layout.FilterXml, Old, AAt, ACount, HasLost);
+      if Old.Address <> Layout.FilterArea.Address then
+        Layout.SortXml := '';
+      if HasLost then
+        Sift(ASheet, Layout, -1);
+    end;
     var Tables := Layout.Tables;
     Layout.Tables := nil;
     var LostTables: TArray<string> := nil;
@@ -3521,8 +4420,10 @@ begin
     for var I := 0 to High(Tables) do
     begin
       var Lost: TArray<string>;
+      var HasLostFilter: Boolean;
+      var OldArea := Tables[I].Area;
       var OldTop := Tables[I].DataArea.Top;
-      var IsThere := Tables[I].Shift(AIsRows, AAt, ACount, Lost);
+      var IsThere := Tables[I].Shift(AIsRows, AAt, ACount, Lost, HasLostFilter);
       { the formula of a column is that of its first row: of the first that stays, and where that one is now }
       if IsThere and AIsRows then
       begin
@@ -3537,6 +4438,10 @@ begin
       end;
       if IsThere then
         Layout.Tables := Layout.Tables + [Tables[I]];
+      if IsThere and HasLostFilter then
+        Sift(ASheet, Layout, High(Layout.Tables))
+      else if not IsThere and not AIsRows and (Tables[I].FilterXml <> '') then
+        ShowFiltered(Layout, OldArea);
       if IsThere and (Lost = nil) then
         Continue;
       LostTables := LostTables + [Tables[I].Name];
@@ -3602,14 +4507,14 @@ begin
   var Target := TSheetArea.Make(ARow, ACol, Min(SheetRowLimit, ARow + AArea.RowCount) - 1, Min(SheetColLimit, ACol + AArea.ColCount) - 1);
   CheckArrays(ASheet, AArea);
   if ASheet.WidenedArea(AArea).Address <> AArea.Address then
-    raise ESpreadsheet.Create(SSheetMergeCut);
+    raise ESpreadsheet.Create(SRes(@SSheetMergeCut));
   for var Table in ATarget.FLayout.Tables do
     if Table.Area.Meets(Target) and not (Target.Contains(Table.Area.Top, Table.Area.Left) and
       Target.Contains(Table.Area.Bottom, Table.Area.Right)) then
       for var Moving in ASheet.FLayout.Tables do
         if AArea.Contains(Moving.Area.Top, Moving.Area.Left) and AArea.Contains(Moving.Area.Bottom, Moving.Area.Right) and
           (Moving.Name <> Table.Name) then
-          raise ESpreadsheet.Create(SSheetTableMeets);
+          raise ESpreadsheet.Create(SRes(@SSheetTableMeets));
   BeginChange;
   try
     var Clip := autofree CopyCells(ASheet, AArea);
@@ -3676,6 +4581,8 @@ begin
         var Moved := Table;
         Moved.Area := TSheetArea.Make(Table.Area.Top + Rows, Table.Area.Left + Cols, Table.Area.Bottom + Rows, Table.Area.Right + Cols);
         Moved.SortXml := '';
+        { all its rows are to be seen where it goes }
+        Moved.FilterXml := '';
         Layout.Tables := Layout.Tables + [Moved];
       end;
       WriteLayout(ATarget, Layout);
@@ -3697,7 +4604,7 @@ begin
     Result := '"' + StringReplace(AText, '"', '""', [rfReplaceAll]) + '"';
 end;
 
-function TSheetBook.CopyCells(ASheet: TSheet; const AArea: TSheetArea; AIsCut: Boolean): TSheetClip;
+function TSheetBook.CopyCells(ASheet: TSheet; const AArea: TSheetArea; AIsCut, AIsSeenOnly: Boolean): TSheetClip;
 begin
   Result := TSheetClip.Create;
   Result.Sheet := ASheet;
@@ -3709,35 +4616,40 @@ begin
     Result.Area.Right := Max(AArea.Left, ASheet.UsedCols - 1);
   Result.IsCut := AIsCut;
   var Area := Result.Area;
-  SetLength(Result.Cells, Area.RowCount * Area.ColCount);
+  for var Part in (if AIsSeenOnly then ASheet.SeenParts(Area) else [Area]) do
+    for var I := Part.Top to Part.Bottom do
+      Result.Rows := Result.Rows + [I];
+  var IsWhole := Length(Result.Rows) = Area.RowCount;
+  SetLength(Result.Cells, Length(Result.Rows) * Area.ColCount);
   var Lines := autofree TStringBuilder.Create;
-  for var I := Area.Top to Area.Bottom do
+  for var At := 0 to High(Result.Rows) do
   begin
+    var I := Result.Rows[At];
     for var J := Area.Left to Area.Right do
     begin
       var State := CellState(ASheet, I, J);
       State.Style := ASheet.StyleIndexAt(I, J);
       State.IsThere := State.IsThere or (State.Style <> 0);
       { a part of an array formula is its value }
-      if State.HasFormula and ((I + State.ArrayRows - 1 > Area.Bottom) or (J + State.ArrayCols - 1 > Area.Right)) then
+      if State.HasFormula and (not IsWhole and (State.ArrayRows > 1) or (I + State.ArrayRows - 1 > Area.Bottom) or (J + State.ArrayCols - 1 > Area.Right)) then
         State.HasFormula := False;
-      Result.Cells[(I - Area.Top) * Area.ColCount + J - Area.Left] := State;
+      Result.Cells[At * Area.ColCount + J - Area.Left] := State;
       if J > Area.Left then
         Lines.Append(#9);
       Lines.Append(QuotedField(ASheet.ShownText(I, J)));
     end;
-    if I < Area.Bottom then
+    if At < High(Result.Rows) then
       Lines.Append(#13#10);
   end;
   Result.Text := Lines.ToString;
   for var Merged in ASheet.FLayout.Merges do
-    if Area.Contains(Merged.Top, Merged.Left) and Area.Contains(Merged.Bottom, Merged.Right) then
+    if IsWhole and Area.Contains(Merged.Top, Merged.Left) and Area.Contains(Merged.Bottom, Merged.Right) then
       Result.Merges := Result.Merges + [Merged];
 end;
 
 function TSheetBook.Paste(AClip: TSheetClip; ATarget: TSheet; const AArea: TSheetArea; AKind: TPasteKind): TSheetArea;
 begin
-  var Rows := AClip.Area.RowCount;
+  var Rows := Length(AClip.Rows);
   var Cols := AClip.Area.ColCount;
   if AClip.IsCut then
   begin
@@ -3765,7 +4677,7 @@ begin
       for var J := Result.Right downto Result.Left do
       begin
         var Source := AClip.Cells[(I - Result.Top) mod Rows * Cols + (J - Result.Left) mod Cols];
-        var FromRow := AClip.Area.Top + (I - Result.Top) mod Rows;
+        var FromRow := AClip.Rows[(I - Result.Top) mod Rows];
         var FromCol := AClip.Area.Left + (J - Result.Left) mod Cols;
         if Source.HasFormula then
           Source.Formula := CopiedFormula(Source.Formula, I - FromRow, J - FromCol);
@@ -4172,12 +5084,19 @@ begin
     Exit;
   for var Merged in ASheet.FLayout.Merges do
     if Merged.Meets(Area) then
-      raise ESpreadsheet.Create(SSheetMergeCut);
+      raise ESpreadsheet.Create(SRes(@SSheetMergeCut));
   CheckArrays(ASheet, Area);
   var Order: TArray<Integer>;
   SetLength(Order, Area.RowCount);
-  for var I := 0 to High(Order) do
-    Order[I] := Area.Top + I;
+  var Count := 0;
+  for var I := Area.Top to Area.Bottom do
+    if not ASheet.IsHiddenRow(I) then
+    begin
+      Order[Count] := I;
+      Inc(Count);
+    end;
+  SetLength(Order, Count);
+  var Places := Copy(Order);
   TArray.Sort<Integer>(Order, TComparer<Integer>.Construct(
     function(const ALeft, ARight: Integer): Integer
     begin
@@ -4199,13 +5118,13 @@ begin
   try
     var Clip := autofree CopyCells(ASheet, Area);
     for var I := 0 to High(Order) do
-      if Order[I] <> Area.Top + I then
+      if Order[I] <> Places[I] then
         for var J := 0 to Area.ColCount - 1 do
         begin
           var State := Clip.Cells[(Order[I] - Area.Top) * Area.ColCount + J];
           if State.HasFormula then
-            State.Formula := CopiedFormula(State.Formula, Area.Top + I - Order[I], 0);
-          Write(ASheet, Area.Top + I, Area.Left + J, State);
+            State.Formula := CopiedFormula(State.Formula, Places[I] - Order[I], 0);
+          Write(ASheet, Places[I], Area.Left + J, State);
         end;
   finally
     EndChange;
@@ -4271,5 +5190,28 @@ begin
   if Assigned(FOnChange) then
     FOnChange(Self);
 end;
+
+var
+  SheetBookStrings: array[0..13] of TResStringItem;
+
+initialization
+  SheetBookStrings[0].Res := @SSheetBadFormula; SheetBookStrings[0].Name := 'SSheetBadFormula';
+  SheetBookStrings[1].Res := @SSheetPartOfArray; SheetBookStrings[1].Name := 'SSheetPartOfArray';
+  SheetBookStrings[2].Res := @SSheetBadName; SheetBookStrings[2].Name := 'SSheetBadName';
+  SheetBookStrings[3].Res := @SSheetNameTaken; SheetBookStrings[3].Name := 'SSheetNameTaken';
+  SheetBookStrings[4].Res := @SSheetLast; SheetBookStrings[4].Name := 'SSheetLast';
+  SheetBookStrings[5].Res := @SSheetFull; SheetBookStrings[5].Name := 'SSheetFull';
+  SheetBookStrings[6].Res := @SSheetTableName; SheetBookStrings[6].Name := 'SSheetTableName';
+  SheetBookStrings[7].Res := @SSheetTableColumn; SheetBookStrings[7].Name := 'SSheetTableColumn';
+  SheetBookStrings[8].Res := @SSheetTableBadName; SheetBookStrings[8].Name := 'SSheetTableBadName';
+  SheetBookStrings[9].Res := @SSheetTableHeader; SheetBookStrings[9].Name := 'SSheetTableHeader';
+  SheetBookStrings[10].Res := @SSheetTableTotal; SheetBookStrings[10].Name := 'SSheetTableTotal';
+  SheetBookStrings[11].Res := @SSheetTableMeets; SheetBookStrings[11].Name := 'SSheetTableMeets';
+  SheetBookStrings[12].Res := @SSheetNothingToFilter; SheetBookStrings[12].Name := 'SSheetNothingToFilter';
+  SheetBookStrings[13].Res := @SSheetMergeCut; SheetBookStrings[13].Name := 'SSheetMergeCut';
+  RegisterLangStrings('Data.Sheet.Book', SheetBookStrings);
+
+finalization
+  UnregisterLangStrings(SheetBookStrings);
 
 end.

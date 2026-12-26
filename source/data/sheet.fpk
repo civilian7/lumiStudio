@@ -16,6 +16,7 @@ contains
   Data.Sheet.Formulas,
   Data.Sheet.Tables,
   Data.Sheet.TableStyles,
+  Data.Sheet.Filters,
   Data.Sheet.Calc,
   Data.Sheet.Functions,
   Data.Sheet.FormatKinds,

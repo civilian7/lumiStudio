@@ -1,7 +1,7 @@
 unit Data.Sheet.Xlsx;
 
 { A workbook from an Excel file (.xlsx, .xlsm) and into one: values, formulas, styles, sizes, merged cells, frozen
-  panes, names. What it has besides - charts, pictures, conditional formats, macros - is named in TSheetBook.Losses and
+  panes, names, tables, filters. What it has besides - charts, pictures, conditional formats, macros - is named in TSheetBook.Losses and
   is not in the file that is written. }
 
 interface
@@ -65,6 +65,13 @@ type
     { pixels a digit is wide in the usual font, the unit of the widths in the file }
     FDigitWidth: Integer;
     FNeedsAll: Boolean;
+    { the named styles of the file; Style is the place of its look }
+    FNamed: TArray<TNamedStyle>;
+    FNamedLooks: TArray<TSheetStyle>;
+    { False when the file has no style of this name }
+    function KeepNamedStyle(const AName: string): Boolean;
+    { those of ANames that the file has }
+    function KeptStyleNames(AXml: TXmlReader): string;
     procedure KeepTheme(const APart: string; const AData: TBytes);
     { the element the reader stands at, with all that is in it but what has a name that was given outside of it }
     function WholeXml(AXml: TXmlReader): string;
@@ -76,6 +83,8 @@ type
     procedure ReadTheme;
     procedure ReadStyles;
     procedure ReadSheet(ASheet: TSheet; const APart: string);
+    { by what is in an extension of a sheet }
+    procedure LoseExtensions(const AXml: string);
     procedure Lose(const AWhat: string);
     function IsOn(AXml: TXmlReader; const AName: string; AUsual: Boolean): Boolean;
     function PartOf(const AFrom, AKind: string): string;
@@ -128,6 +137,26 @@ procedure TXlsxReader.Lose(const AWhat: string);
 begin
   if not FLosses.Contains(AWhat) then
     FLosses.Add(AWhat);
+end;
+
+procedure TXlsxReader.LoseExtensions(const AXml: string);
+const
+  Kinds: array[0..6, 0..1] of string = (('conditionalFormatting', 'conditionalFormatting'), ('sparklineGroup', 'sparkline'),
+    ('slicerList', 'slicer'), ('timelineRefs', 'timeline'), ('dataValidation', 'dataValidations'), ('ignoredErrors', ''),
+    ('protectedRanges', 'sheetProtection'));
+begin
+  var Xml := autofree TXmlReader.Create(TEncoding.UTF8.GetBytes(AXml));
+  while Xml.Next <> xtEof do
+  begin
+    if (Xml.Token <> xtStart) or (Xml.Depth <> 3) then
+      Continue;
+    var What := 'extension';
+    for var I := 0 to High(Kinds) do
+      if Xml.LocalName.StartsWith(Kinds[I, 0]) then
+        What := Kinds[I, 1];
+    if What <> '' then
+      Lose(What);
+  end;
 end;
 
 function TXlsxReader.IsOn(AXml: TXmlReader; const AName: string; AUsual: Boolean): Boolean;
@@ -278,9 +307,21 @@ begin
     AStyle.FontScheme := '';
 end;
 
+{ the attributes of these names, as they stand there }
+function KeptAttributes(AXml: TXmlReader; const ANames: array of string): string;
+begin
+  Result := '';
+  for var Name in ANames do
+  begin
+    var Value: string;
+    if AXml.TryAttr(Name, Value) then
+      Result := Result + ' ' + Name + '="' + XmlEscape(Value, True) + '"';
+  end;
+end;
+
 procedure TXlsxReader.ReadStyles;
 type
-  TPart = (ptNone, ptFonts, ptFills, ptBorders, ptCells);
+  TPart = (ptNone, ptFonts, ptFills, ptBorders, ptCells, ptNamed);
 begin
   FStyles := [0];
   var Data: TBytes;
@@ -297,12 +338,18 @@ begin
   var HasPattern := False;
   var Side := sdLeft;
   FStyles := nil;
+  var NamedLooks: TArray<TSheetStyle> := nil;
+  var NamedApplies: TArray<string> := nil;
+  var CellLooks: TArray<TSheetStyle> := nil;
+  var CellNames: TArray<Integer> := nil;
+  var Applies := '';
+  var NameAt := 0;
   var Looks := '';
   while Xml.Next <> xtEof do
   begin
     if Xml.Token = xtEnd then
     begin
-      if Xml.NameIs('fonts') or Xml.NameIs('fills') or Xml.NameIs('borders') or Xml.NameIs('cellXfs') then
+      if Xml.NameIs('fonts') or Xml.NameIs('fills') or Xml.NameIs('borders') or Xml.NameIs('cellXfs') or Xml.NameIs('cellStyleXfs') then
         Part := ptNone
       else if (Part = ptFonts) and Xml.NameIs('font') then
       begin
@@ -314,7 +361,15 @@ begin
       else if (Part = ptBorders) and Xml.NameIs('border') then
         Borders := Borders + [Style]
       else if (Part = ptCells) and Xml.NameIs('xf') then
-        FStyles := FStyles + [FBook.StyleIndex(Style)];
+      begin
+        CellLooks := CellLooks + [Style];
+        CellNames := CellNames + [NameAt];
+      end
+      else if (Part = ptNamed) and Xml.NameIs('xf') then
+      begin
+        NamedLooks := NamedLooks + [Style];
+        NamedApplies := NamedApplies + [Applies];
+      end;
       Continue;
     end;
     if Xml.Token <> xtStart then
@@ -327,6 +382,24 @@ begin
       Part := ptBorders
     else if Xml.NameIs('cellXfs') then
       Part := ptCells
+    else if Xml.NameIs('cellStyleXfs') then
+      Part := ptNamed
+    else if Xml.NameIs('cellStyle') then
+    begin
+      var Named: TNamedStyle;
+      Named.Name := Xml.Attr('name');
+      Named.Style := StrToIntDef(Xml.Attr('xfId'), 0);
+      Named.Attributes := KeptAttributes(Xml, ['builtinId', 'iLevel', 'customBuiltin']);
+      if (Named.Style >= 0) and (Named.Style <= High(NamedLooks)) then
+      begin
+        Named.Applies := NamedApplies[Named.Style];
+        FNamed := FNamed + [Named];
+      end;
+    end
+    else if Xml.NameIs('slicerStyle') then
+      Lose('slicer')
+    else if Xml.NameIs('timelineStyle') then
+      Lose('timeline')
     else if Xml.NameIs('dxfs') then
     begin
       Looks := WholeXml(Xml);
@@ -386,10 +459,12 @@ begin
               Style.Borders[Each].Style := BorderOf(Xml.Attr('style'));
               Style.Borders[Each].Color := if Style.Borders[Each].Style = slNone then NoColor else 0;
             end;
-      ptCells:
+      ptCells, ptNamed:
         if Xml.NameIs('xf') then
         begin
           Style := TSheetStyle.Standard;
+          NameAt := StrToIntDef(Xml.Attr('xfId'), 0);
+          Applies := KeptAttributes(Xml, ['applyNumberFormat', 'applyFont', 'applyFill', 'applyBorder', 'applyAlignment', 'applyProtection']);
           var At := StrToIntDef(Xml.Attr('fontId'), 0);
           if At < Length(Fonts) then
             Style := Fonts[At];
@@ -420,6 +495,18 @@ begin
           Style.Indent := StrToIntDef(Xml.Attr('indent'), 0);
         end;
     end;
+  end;
+  FNamedLooks := NamedLooks;
+  { the names stand behind the cells that have them }
+  for var I := 0 to High(CellLooks) do
+  begin
+    for var Named in FNamed do
+      if (Named.Style = CellNames[I]) and (Pos(' builtinId="0"', Named.Attributes) = 0) and KeepNamedStyle(Named.Name) then
+      begin
+        CellLooks[I].Named := Named.Name;
+        Break;
+      end;
+    FStyles := FStyles + [FBook.StyleIndex(CellLooks[I])];
   end;
   if FStyles = nil then
     FStyles := [0];
@@ -639,16 +726,28 @@ begin
   Result := Whole.ToString;
 end;
 
-{ the attributes of these names, as they stand there }
-function KeptAttributes(AXml: TXmlReader; const ANames: array of string): string;
+function TXlsxReader.KeepNamedStyle(const AName: string): Boolean;
+begin
+  for var Named in FBook.NamedStyles do
+    if Named.Name = AName then
+      Exit(True);
+  for var Named in FNamed do
+    if Named.Name = AName then
+    begin
+      var Kept := Named;
+      Kept.Style := FBook.StyleIndex(FNamedLooks[Named.Style]);
+      FBook.NamedStyles := FBook.NamedStyles + [Kept];
+      Exit(True);
+    end;
+  Result := False;
+end;
+
+function TXlsxReader.KeptStyleNames(AXml: TXmlReader): string;
 begin
   Result := '';
-  for var Name in ANames do
-  begin
-    var Value: string;
-    if AXml.TryAttr(Name, Value) then
-      Result := Result + ' ' + Name + '="' + XmlEscape(Value, True) + '"';
-  end;
+  for var Name in ['headerRowCellStyle', 'dataCellStyle', 'totalsRowCellStyle'] do
+    if (AXml.Attr(Name) <> '') and KeepNamedStyle(AXml.Attr(Name)) then
+      Result := Result + KeptAttributes(AXml, [Name]);
 end;
 
 procedure TXlsxReader.ReadTables(ASheet: TSheet; const APart: string);
@@ -680,6 +779,7 @@ begin
         if FBook.FileStyles <> '' then
           Table.Attributes := Table.Attributes + KeptAttributes(Xml, ['headerRowDxfId', 'dataDxfId', 'totalsRowDxfId',
             'headerRowBorderDxfId', 'tableBorderDxfId', 'totalsRowBorderDxfId']);
+        Table.Attributes := Table.Attributes + KeptStyleNames(Xml);
         { it goes on without what it was filled from }
         if (Xml.Attr('tableType') <> '') and (Xml.Attr('tableType') <> 'worksheet') then
           Lose('queryTable');
@@ -697,12 +797,24 @@ begin
         Table.SortXml := WholeXml(Xml)
       else if Xml.NameIs('tableStyleInfo') then
         Table.StyleXml := WholeXml(Xml)
+      else if Xml.NameIs('extLst') then
+      begin
+        Table.ExtensionXml := WholeXml(Xml);
+        { only what is about the table and speaks of no cells }
+        if Pos(' altText', Table.ExtensionXml) = 0 then
+        begin
+          if Table.ExtensionXml <> '<extLst></extLst>' then
+            Lose('extension');
+          Table.ExtensionXml := '';
+        end;
+      end
       else if Xml.NameIs('tableColumn') then
       begin
         var Column := Default(TSheetTableColumn);
         Column.Name := XmlDecodeOoxml(Xml.Attr('name'));
         if FBook.FileStyles <> '' then
           Column.Attributes := KeptAttributes(Xml, ['headerRowDxfId', 'dataDxfId', 'totalsRowDxfId']);
+        Column.Attributes := Column.Attributes + KeptStyleNames(Xml);
         Table.Columns := Table.Columns + [Column];
       end
       else if Xml.NameIs('calculatedColumnFormula') and (Table.Columns <> nil) then
@@ -919,6 +1031,26 @@ begin
       if TryArea(Xml.Attr('ref'), Area) then
         Layout.Merges := Layout.Merges + [Area];
     end
+    else if Xml.NameIs('autoFilter') then
+    begin
+      Layout.HasFilter := TryArea(Xml.Attr('ref'), Layout.FilterArea);
+      var Whole := WholeXml(Xml);
+      if Layout.HasFilter and (Pos('>', Whole) < Whole.LastIndexOf('<')) then
+      begin
+        Whole := Copy(Whole, Pos('>', Whole) + 1, Whole.LastIndexOf('<') - Pos('>', Whole));
+        var First := Pos('<sortState', Whole);
+        if First > 0 then
+        begin
+          var Next := Pos('</sortState>', Whole);
+          Next := if Next > 0 then Next + Length('</sortState>') else Pos('>', Whole, First) + 1;
+          Layout.SortXml := Copy(Whole, First, Next - First);
+          Delete(Whole, First, Next - First);
+        end;
+        Layout.FilterXml := Whole;
+      end;
+    end
+    else if Xml.NameIs('extLst') then
+      LoseExtensions(WholeXml(Xml))
     else if Xml.NameIs('sheetView') then
       Layout.HidesGrid := not IsOn(Xml, 'showGridLines', True)
     else if Xml.NameIs('pane') then
@@ -945,7 +1077,7 @@ begin
       ASheet.PageXml := ASheet.PageXml + Page + '/>';
     end
     else
-      for var Name in ['conditionalFormatting', 'dataValidations', 'hyperlinks', 'drawing', 'legacyDrawing', 'autoFilter',
+      for var Name in ['conditionalFormatting', 'dataValidations', 'hyperlinks', 'drawing', 'legacyDrawing',
         'sheetProtection', 'oleObjects', 'controls'] do
         if Xml.NameIs(Name) then
         begin
@@ -1023,7 +1155,15 @@ begin
     else if Name.StartsWith('xl/comments') then
       Lose('comments')
     else if Name.StartsWith('xl/pivotTables/') then
-      Lose('pivotTable');
+      Lose('pivotTable')
+    else if Name.StartsWith('xl/slicers/') then
+      Lose('slicer')
+    else if Name.StartsWith('xl/timelines/') then
+      Lose('timeline')
+    else if Name = 'xl/connections.xml' then
+      Lose('connection')
+    else if SameText(Name, 'xl/xmlMaps.xml') then
+      Lose('xmlMap');
   if FLosses.Contains('chart') or FLosses.Contains('picture') then
     FLosses.Remove('drawing');
   FBook.Losses := FLosses.ToArray;
@@ -1092,6 +1232,43 @@ var
     Result := '<' + AName + ' count="' + IntToStr(AList.Count) + '">' + string.Join('', AList.ToArray) + '</' + AName + '>';
   end;
 
+  { the place of its named style, and what it has apart from that }
+  function OwnParts(const AStyle: TSheetStyle): string;
+  begin
+    Result := ' xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"';
+    if AStyle.Named = '' then
+      Exit;
+    var Place := 0;
+    for var Named in FBook.NamedStyles do
+    begin
+      if Pos(' builtinId="0"', Named.Attributes) > 0 then
+        Continue;
+      Inc(Place);
+      if Named.Name <> AStyle.Named then
+        Continue;
+      var Look := FBook.StyleAt(Named.Style);
+      Result := ' xfId="' + IntToStr(Place) + '"';
+      if AStyle.NumberFormat <> Look.NumberFormat then
+        Result := Result + ' applyNumberFormat="1"';
+      if (AStyle.FontName <> Look.FontName) or (AStyle.FontScheme <> Look.FontScheme) or (AStyle.FontSize <> Look.FontSize) or
+        (AStyle.Bold <> Look.Bold) or (AStyle.Italic <> Look.Italic) or (AStyle.Underline <> Look.Underline) or
+        (AStyle.Strike <> Look.Strike) or (AStyle.FontColor <> Look.FontColor) then
+        Result := Result + ' applyFont="1"';
+      if AStyle.Fill <> Look.Fill then
+        Result := Result + ' applyFill="1"';
+      for var Side := Low(TSheetSide) to High(TSheetSide) do
+        if (AStyle.Borders[Side].Style <> Look.Borders[Side].Style) or
+          ((AStyle.Borders[Side].Style <> slNone) and (AStyle.Borders[Side].Color <> Look.Borders[Side].Color)) then
+        begin
+          Result := Result + ' applyBorder="1"';
+          Break;
+        end;
+      if (AStyle.HAlign <> Look.HAlign) or (AStyle.VAlign <> Look.VAlign) or (AStyle.Wrap <> Look.Wrap) or (AStyle.Indent <> Look.Indent) then
+        Result := Result + ' applyAlignment="1"';
+      Exit;
+    end;
+  end;
+
 begin
   Fonts := autofree TList<string>.Create;
   Fills := autofree TList<string>.Create;
@@ -1100,6 +1277,8 @@ begin
   Fills.Add('<fill><patternFill patternType="none"/></fill>');
   Fills.Add('<fill><patternFill patternType="gray125"/></fill>');
   var Cells := autofree TStringBuilder.Create;
+  var Looks: TArray<string>;
+  SetLength(Looks, FBook.StyleCount);
   for var I := 0 to FBook.StyleCount - 1 do
   begin
     var Style := FBook.StyleAt(I);
@@ -1121,9 +1300,10 @@ begin
     var Format := BuiltInFormatId(Style.NumberFormat);
     if Format < 0 then
       Format := 164 + At(Formats, Style.NumberFormat);
+    var Start := Cells.Length;
     Cells.Append('<xf numFmtId="' + IntToStr(Format) + '" fontId="' + IntToStr(At(Fonts, Font)) + '" fillId="' + IntToStr(At(Fills, Fill)) +
       '" borderId="' + IntToStr(At(Borders, Border)) +
-      '" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment');
+      '"' + OwnParts(Style) + '><alignment');
     case Style.HAlign of
       haLeft: Cells.Append(' horizontal="left"');
       haCenter: Cells.Append(' horizontal="center"');
@@ -1139,6 +1319,25 @@ begin
     if Style.Indent > 0 then
       Cells.Append(' indent="' + IntToStr(Style.Indent) + '"');
     Cells.Append('/></xf>');
+    Looks[I] := StringReplace(Cells.ToString(Start, Cells.Length - Start), OwnParts(Style), #1, []);
+  end;
+  { the named styles the cells and tables speak of }
+  var NamedLooks := '';
+  var NamedStyles := '';
+  var HasNormal := False;
+  var NamedCount := 1;
+  for var I := 0 to High(FBook.NamedStyles) do
+  begin
+    var Named := FBook.NamedStyles[I];
+    var IsNormal := Pos(' builtinId="0"', Named.Attributes) > 0;
+    HasNormal := HasNormal or IsNormal;
+    if not IsNormal then
+    begin
+      NamedLooks := NamedLooks + StringReplace(Looks[Named.Style], #1, Named.Applies, []);
+      Inc(NamedCount);
+    end;
+    NamedStyles := NamedStyles + '<cellStyle name="' + XmlEscape(Named.Name, True) + '" xfId="' + IntToStr(if IsNormal then 0 else NamedCount - 1) + '"' +
+      Named.Attributes + '/>';
   end;
   Result := '<styleSheet xmlns="' + Main + '">';
   if Formats.Count > 0 then
@@ -1149,9 +1348,11 @@ begin
     Result := Result + '</numFmts>';
   end;
   Result := Result + Group('fonts', Fonts) + Group('fills', Fills) + Group('borders', Borders) +
-    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"><alignment vertical="center"/></xf></cellStyleXfs><cellXfs count="' +
+    '<cellStyleXfs count="' + IntToStr(NamedCount) +
+    '"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"><alignment vertical="center"/></xf>' + NamedLooks + '</cellStyleXfs><cellXfs count="' +
     IntToStr(FBook.StyleCount) + '">' + Cells.ToString +
-    '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' + FBook.FileStyles + '</styleSheet>';
+    '</cellXfs><cellStyles count="' + IntToStr(Length(FBook.NamedStyles) + Ord(not HasNormal)) + '">' +
+    (if HasNormal then '' else '<cellStyle name="Normal" xfId="0" builtinId="0"/>') + NamedStyles + '</cellStyles>' + FBook.FileStyles + '</styleSheet>';
 end;
 
 function TXlsxWriter.FileFormula(const AText: string): string;
@@ -1234,7 +1435,16 @@ begin
     end;
     Result := Result + Column.Attributes + (if Inner = '' then '/>' else '>' + Inner + '</tableColumn>');
   end;
-  Result := Result + '</tableColumns>' + ATable.StyleXml + '</table>';
+  Result := Result + '</tableColumns>' + ATable.StyleXml + ATable.ExtensionXml + '</table>';
+end;
+
+{ the sorting stands behind the columns and before the extensions }
+function FilterWithSort(const AFilter, ASort: string): string;
+begin
+  var At := AFilter.LastIndexOf('</filterColumn>');
+  At := if At >= 0 then At + Length('</filterColumn>') else 0;
+  var Rest := Pos('<extLst', AFilter, At + 1);
+  Result := if Rest = 0 then AFilter + ASort else Copy(AFilter, 1, Rest - 1) + ASort + Copy(AFilter, Rest, MaxInt);
 end;
 
 function TXlsxWriter.SheetXml(ASheet: TSheet; AAt: Integer): string;
@@ -1344,6 +1554,9 @@ begin
       Xml.Append('</row>');
   end;
   Xml.Append('</sheetData>');
+  if Layout.HasFilter then
+    Xml.Append('<autoFilter ref="' + Layout.FilterArea.Address + '"' + (if Layout.FilterXml + Layout.SortXml = '' then '/>'
+      else '>' + FilterWithSort(Layout.FilterXml, Layout.SortXml) + '</autoFilter>'));
   if Length(Layout.Merges) > 0 then
   begin
     Xml.Append('<mergeCells count="' + IntToStr(Length(Layout.Merges)) + '">');
@@ -1432,6 +1645,15 @@ begin
         Names := Names + '<definedName name="' + XmlEscape(Item.Name, True) + '"' + (if Item.Sheet <> nil then ' localSheetId="' +
           IntToStr(FBook.IndexOf(Item.Sheet)) + '"' else '') + (if Item.IsHidden then ' hidden="1"' else '') + '>' + FileFormula(Item.Text) +
           '</definedName>';
+      { as Excel has it for the filter of a sheet }
+      for var I := 0 to FBook.SheetCount - 1 do
+        if FBook.Sheet(I).Layout.HasFilter then
+        begin
+          var Area := FBook.Sheet(I).Layout.FilterArea;
+          Names := Names + '<definedName name="_xlnm._FilterDatabase" localSheetId="' + IntToStr(I) + '" hidden="1">' +
+            XmlEscape(QuotedSheet(FBook.Sheet(I).Name) + '!$' + ColumnName(Area.Left) + '$' + IntToStr(Area.Top + 1) + ':$' +
+            ColumnName(Area.Right) + '$' + IntToStr(Area.Bottom + 1)) + '</definedName>';
+        end;
       if Names <> '' then
         Names := '<definedNames>' + Names + '</definedNames>';
       Add('xl/workbook.xml', '<workbook xmlns="' + Main + '" xmlns:r="' + Relations + '"><bookViews><workbookView activeTab="' +

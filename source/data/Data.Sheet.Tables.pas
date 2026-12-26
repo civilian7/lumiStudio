@@ -10,6 +10,7 @@ uses
   System.SysUtils,
   Data.Sheet.Types,
   Data.Sheet.TableStyles,
+  Data.Sheet.Filters,
   Data.Sheet.Formulas;
 {$ENDREGION}
 
@@ -20,6 +21,8 @@ type
     { of all its cells, as the first of them has it; '' none }
     Formula: string;
     IsArray: Boolean;
+    { what stood below it as the totals were hidden, as it is typed }
+    Total: string;
     { what a file says of its looks, as it stands there }
     Attributes: string;
   end;
@@ -32,6 +35,8 @@ type
     Area: TSheetArea;
     HasHeader: Boolean;
     HasTotals: Boolean;
+    { the totals were there and are hidden; the columns know them }
+    KnowsTotals: Boolean;
     Columns: TArray<TSheetTableColumn>;
     { it has the buttons of a filter }
     HasFilter: Boolean;
@@ -40,14 +45,17 @@ type
     SortXml: string;
     StyleXml: string;
     Attributes: string;
+    { what it is about, for those who cannot see it }
+    ExtensionXml: string;
     function Copied: TSheetTable;
     function DataArea: TSheetArea;
     { -1 none }
     function ColumnAt(const AName: string): Integer;
     { the cells a reference means in a formula of the row ARow; '' or the error }
     function Find(const AReference: TTableReference; ARow: Integer; out AArea: TSheetArea): string;
-    { rows or columns came or went. False when nothing is left of it; ALost are the columns that are gone }
-    function Shift(AIsRows: Boolean; AAt, ACount: Integer; out ALost: TArray<string>): Boolean;
+    { rows or columns came or went. False when nothing is left of it; ALost are the columns that are gone. AHasLostFilter: a
+      condition went with them }
+    function Shift(AIsRows: Boolean; AAt, ACount: Integer; out ALost: TArray<string>; out AHasLostFilter: Boolean): Boolean;
     { the same place and names }
     function IsLike(const AOther: TSheetTable): Boolean;
     { of what a file says about its looks }
@@ -60,12 +68,27 @@ const
   UsualTableStyle = '<tableStyleInfo name="TableStyleMedium2" showFirstColumn="0" showLastColumn="0" showRowStripes="1" ' +
     'showColumnStripes="0"/>';
 
+{ AArea is the one before }
+function ShiftFilter(const AXml: string; const AArea: TSheetArea; AAt, ACount: Integer; out AHasLost: Boolean): string;
+
 implementation
 
 {$REGION 'uses'}
 uses
+  System.Math,
   System.StrUtils;
 {$ENDREGION}
+
+{ a filter counts the columns }
+function ShiftFilter(const AXml: string; const AArea: TSheetArea; AAt, ACount: Integer; out AHasLost: Boolean): string;
+begin
+  AHasLost := False;
+  Result := AXml;
+  var First := Max(AAt, AArea.Left);
+  var Count := if ACount > 0 then ACount else Min(0, First - Min(AArea.Right + 1, AAt - ACount));
+  if (AXml <> '') and (Count <> 0) and ((ACount < 0) or ((AAt > AArea.Left) and (AAt <= AArea.Right))) then
+    Result := ShiftFilterColumns(AXml, First - AArea.Left, Count, AHasLost);
+end;
 
 function TSheetTable.Copied: TSheetTable;
 begin
@@ -130,8 +153,9 @@ begin
     else Area.Top);
 end;
 
-function TSheetTable.Shift(AIsRows: Boolean; AAt, ACount: Integer; out ALost: TArray<string>): Boolean;
+function TSheetTable.Shift(AIsRows: Boolean; AAt, ACount: Integer; out ALost: TArray<string>; out AHasLostFilter: Boolean): Boolean;
 begin
+  AHasLostFilter := False;
   ALost := nil;
   var Before := Area;
   if AIsRows then
@@ -157,9 +181,7 @@ begin
       else
         Kept := Kept + [Columns[I]];
     end;
-    { a filter counts the columns }
-    if Length(Kept) <> Length(Columns) then
-      FilterXml := '';
+    FilterXml := ShiftFilter(FilterXml, Before, AAt, ACount, AHasLostFilter);
     Columns := Kept;
   end;
   if (Area.Top <> Before.Top) or (Area.Left <> Before.Left) or (Area.Bottom <> Before.Bottom) or (Area.Right <> Before.Right) then

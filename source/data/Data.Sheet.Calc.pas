@@ -26,6 +26,8 @@ type
     { its formula is a SUBTOTAL, which another one leaves out }
     function IsSubtotal(ARow, ACol: Integer): Boolean; virtual; abstract;
     function IsHiddenRow(ARow: Integer): Boolean; virtual; abstract;
+    { a filter of it has a condition }
+    function IsFiltered: Boolean; virtual; abstract;
     function HasFormula(ARow, ACol: Integer): Boolean; virtual; abstract;
     { the value there is that of its formula; asking does not count as reading }
     function IsReady(ARow, ACol: Integer): Boolean; virtual; abstract;

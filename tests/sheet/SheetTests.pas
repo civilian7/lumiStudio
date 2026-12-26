@@ -30,6 +30,8 @@ type
     function Widths: string;
     procedure Put(const ACell, AText: string);
     function Shown(const ACell: string): string;
+    { the rows that are not to be seen, counted from 1 }
+    function Hidden: string;
     function Formula(const ACell: string): string;
     function Area(const AText: string): TSheetArea;
     { the formulas, else the shown texts, of a line of cells, with | between them }
@@ -42,6 +44,8 @@ type
     function Tables(ASheet: TSheet): string;
     { what is written into a part of the file of the workbook, which is read back }
     procedure ReadChanged(const APart, AOld, AFresh: string);
+    { AMap gets the name and the text of each part }
+    procedure ReadMapped(const AMap: TFunc<string, string, string>);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -82,10 +86,19 @@ type
     procedure TablesThereAndBack;
     procedure WhatExcelAddsToTables;
     procedure TableLooks;
+    procedure FiltersHideRows;
+    procedure FilterConditions;
+    procedure FiltersWithRowsAndColumns;
+    procedure FiltersThereAndBack;
+    procedure WhatOfAFileStays;
+    procedure CellStylesStay;
     procedure TablesWithRowsAndColumns;
     procedure TableHeaders;
     procedure TablesCopiedMovedGone;
     procedure TablesGrow;
+    procedure TablesMade;
+    procedure TableTotals;
+    procedure ColumnsFilled;
     procedure UnknownIsNotEmpty;
     procedure RunningSums;
     procedure ConditionsThatAreErrors;
@@ -101,6 +114,7 @@ uses
   Data.Sheet.Formulas,
   Data.Sheet.Tables,
   Data.Sheet.TableStyles,
+  Data.Sheet.Filters,
   Data.Sheet.Calc,
   Data.Sheet.Search,
   Data.Sheet.FormatKinds,
@@ -135,6 +149,14 @@ function TSheetTests.Shown(const ACell: string): string;
 begin
   var Place := Area(ACell);
   Result := FSheet.ShownText(Place.Top, Place.Left);
+end;
+
+function TSheetTests.Hidden: string;
+begin
+  Result := '';
+  for var I := 0 to High(FSheet.Layout.Rows) do
+    if FSheet.Layout.Rows[I].IsHidden then
+      Result := Result + (if Result = '' then '' else ' ') + IntToStr(I + 1);
 end;
 
 function TSheetTests.Formula(const ACell: string): string;
@@ -1198,6 +1220,18 @@ end;
 
 procedure TSheetTests.ReadChanged(const APart, AOld, AFresh: string);
 begin
+  ReadMapped(
+    function(AName, AText: string): string
+    begin
+      if AName <> APart then
+        Exit(AText);
+      Chk.IsTrue(Pos(AOld, AText) > 0, AOld);
+      Result := AText.Replace(AOld, AFresh);
+    end);
+end;
+
+procedure TSheetTests.ReadMapped(const AMap: TFunc<string, string, string>);
+begin
   var FileName := TPath.Combine(TPath.GetTempPath, 'SheetTest-' + TGUID.NewGuid.ToString + '.xlsx');
   try
     SaveXlsx(FBook, FileName);
@@ -1212,14 +1246,8 @@ begin
     var Changed := autofree TZipFile.Create;
     Changed.Open(FileName, zmWrite);
     for var I := 0 to High(Names) do
-      if Names[I] = APart then
-      begin
-        var Text := TEncoding.UTF8.GetString(Datas[I]);
-        Chk.IsTrue(Pos(AOld, Text) > 0, AOld);
-        Changed.Add(TEncoding.UTF8.GetBytes(Text.Replace(AOld, AFresh)), Names[I]);
-      end
-      else
-        Changed.Add(Datas[I], Names[I]);
+      Changed.Add(if Names[I].EndsWith('.xml') then TEncoding.UTF8.GetBytes(AMap(Names[I], TEncoding.UTF8.GetString(Datas[I])))
+        else Datas[I], Names[I]);
     Changed.Close;
     FBook.Free;
     FBook := TSheetBook.Create;
@@ -1384,6 +1412,341 @@ begin
   end;
 end;
 
+procedure TSheetTests.FiltersHideRows;
+
+  function Sums: string;
+  begin
+    Result := Shown('D1') + '|' + Shown('D2') + '|' + Shown('D3') + '|' + Shown('D4');
+  end;
+
+begin
+  PutAll('A1=수;B1=글;A2=1;B2=a;A3=2;B3=b;A4=3;B4=c;A5=4;B5=a;A6=5;B6=b;D1==SUBTOTAL(9,A1:A6);D2==SUBTOTAL(109,A1:A6);' +
+    'D3==AGGREGATE(9,4,A1:A6);D4==AGGREGATE(9,5,A1:A6)');
+  FBook.HideRows(FSheet, 2, 2);
+  Chk.AreEqual('15|13|15|13', Sums);
+  FBook.AddFilter(FSheet, Area('B2'));
+  Chk.AreEqual('A1:B6', FSheet.Layout.FilterArea.Address);
+  { the buttons alone change nothing }
+  Chk.AreEqual('15|13|15|13', Sums);
+  var Before := State;
+  FBook.SetFilterColumn(FSheet, -1, TFilterColumn.OfValues(1, ['A', 'b'], False));
+  Chk.AreEqual('4', Hidden);
+  { all hidden rows count, whoever hid them }
+  Chk.AreEqual('12|12|15|12', Sums);
+  FBook.HideRows(FSheet, 4, 4);
+  Chk.AreEqual('8|8|15|8', Sums);
+  FBook.ApplyFilter(FSheet);
+  Chk.AreEqual('4', Hidden);
+  FBook.SetFilterColumn(FSheet, -1, TFilterColumn.OfRule(0, '>', '1'));
+  Chk.AreEqual('2 4', Hidden);
+  Chk.AreEqual('11', Shown('D1'));
+
+  { what can be chosen in a column is what the others let through }
+  var Items := '';
+  for var Item in FBook.FilterItems(FSheet, -1, 0) do
+    Items := Items + Item.Text + (if Item.IsSeen then '+ ' else '- ');
+  Chk.AreEqual('1- 2+ 4+ 5+ ', Items);
+  { a changed cell is judged when it is asked for }
+  Put('A3', '0');
+  Chk.AreEqual('2 4', Hidden);
+  FBook.ApplyFilter(FSheet);
+  Chk.AreEqual('2 3 4', Hidden);
+  { only what is seen is sorted }
+  FBook.SortFilter(FSheet, -1, 0, True);
+  Chk.AreEqual('1|0|3|5|4', Line('A2:A6'));
+  var Filter: TSheetFilter;
+  Chk.IsTrue(FSheet.FilterAt(0, 0, Filter) and (Filter.SortedBy = 0) and Filter.IsFalling);
+  var Parts := '';
+  for var Part in FSheet.SeenParts(Area('A1:B9')) do
+    Parts := Parts + Part.Address + ' ';
+  Chk.AreEqual('A1:B1 A5:B9 ', Parts);
+  FBook.ClearFilter(FSheet);
+  Chk.AreEqual('', Hidden);
+  Chk.AreEqual('13', Shown('D1'));
+  while FBook.CanUndo and (Before <> State) do
+    FBook.Undo;
+  Chk.AreEqual('3', Hidden);
+  Chk.AreEqual('15|13|15|13', Sums);
+  while FBook.CanRedo do
+    FBook.Redo;
+  Chk.AreEqual('', Hidden);
+  FBook.SetFilterColumn(FSheet, -1, TFilterColumn.OfRule(1, '=', 'c'));
+  FBook.DeleteFilter(FSheet);
+  Chk.AreEqual('', Hidden);
+  Chk.IsFalse(FSheet.Layout.HasFilter);
+end;
+
+{ as Excel 16 does it }
+procedure TSheetTests.FilterConditions;
+var
+  Columns: TArray<TFilterColumn>;
+
+  procedure Check(const AColumn: TFilterColumn; const AWanted: string);
+  begin
+    FBook.SetFilterColumn(FSheet, -1, AColumn);
+    var Seen := '';
+    for var I := 1 to FSheet.Layout.FilterArea.Bottom do
+      if not FSheet.IsHiddenRow(I) then
+        Seen := Seen + IntToStr(I + 1) + ' ';
+    Chk.AreEqual(AWanted, Trim(Seen), AColumn.Xml);
+    { and as it is read again }
+    var Rest: string;
+    Columns := ReadFilterColumns(FSheet.Layout.FilterXml, Rest);
+    Chk.AreEqual(1, Length(Columns), AColumn.Xml);
+    FBook.SetFilterColumn(FSheet, -1, Columns[0]);
+    Seen := '';
+    for var I := 1 to FSheet.Layout.FilterArea.Bottom do
+      if not FSheet.IsHiddenRow(I) then
+        Seen := Seen + IntToStr(I + 1) + ' ';
+    Chk.AreEqual(AWanted, Trim(Seen), 'again: ' + AColumn.Xml);
+  end;
+
+  function Rule(const ASign, AText: string): TFilterRule;
+  begin
+    Result.Sign := ASign;
+    Result.Text := AText;
+  end;
+
+begin
+  PutAll('A1=h;A2=1,000;A3=20;A4=abc;A5=ABC;A6=a*c;A7=TRUE;A9=20.4;A10=300;A11=#N/A;B8=x;B12=x');
+  FBook.ChangeStyle(FSheet, Area('A9'),
+    procedure(var AStyle: TSheetStyle)
+    begin
+      AStyle.NumberFormat := '0';
+    end);
+  FBook.TypeIn(FSheet, 11, 0, ' ');
+  FBook.AddFilter(FSheet, Area('A1:A12'));
+  { by what is shown }
+  Check(TFilterColumn.OfRule(0, '=', '20'), '3 9');
+  Check(TFilterColumn.OfRule(0, '=', '1000'), '');
+  Check(TFilterColumn.OfRule(0, '=', '1,000'), '2');
+  Check(TFilterColumn.OfRule(0, '=', 'abc'), '4 5');
+  Check(TFilterColumn.OfRule(0, '=', 'a*'), '4 5 6');
+  Check(TFilterColumn.OfRule(0, '=', 'a~*c'), '6');
+  Check(TFilterColumn.OfRule(0, '<>', 'a?c'), '2 3 7 8 9 10 11 12');
+  Check(TFilterColumn.OfRule(0, '=', ''), '8 12');
+  Check(TFilterColumn.OfRule(0, '<>', ''), '2 3 4 5 6 7 9 10 11');
+  { by what is in it }
+  Check(TFilterColumn.OfRule(0, '>', '20'), '2 9 10');
+  Check(TFilterColumn.OfRule(0, '<=', '20'), '3');
+  Check(TFilterColumn.OfRule(0, '>=', '1,000'), '2');
+  Check(TFilterColumn.OfRule(0, '<>', '1000'), '3 4 5 6 7 8 9 10 11 12');
+  Check(TFilterColumn.OfRule(0, '>', 'FALSE'), '7');
+  Check(TFilterColumn.OfRule(0, '<=', 'a?c'), '4 5 6');
+  Check(TFilterColumn.OfRule(0, '<', 'a?c'), '');
+  Check(TFilterColumn.OfRule(0, '=', '2*'), '');
+  { 20.4 is seen as 20 and is another number }
+  Check(TFilterColumn.OfRule(0, '<>', '20'), '2 4 5 6 7 8 9 10 11 12');
+  Check(TFilterColumn.OfRules(0, [Rule('>', '20'), Rule('<', '300')], True), '9');
+  Check(TFilterColumn.OfRules(0, [Rule('<', '21'), Rule('=', '*b*')], False), '3 4 5 9');
+  { in a list a star is a star }
+  Check(TFilterColumn.OfValues(0, ['a*c', '20'], False), '3 6 9');
+  Check(TFilterColumn.OfValues(0, ['TRUE'], True), '7 8 12');
+  { an error has no place in an order }
+  Check(TFilterColumn.OfTop(0, 2), '2 3 4 5 6 7 8 9 10 11 12');
+  Check(TFilterColumn.OfDynamic(0, 'belowAverage'), '');
+  FBook.TypeIn(FSheet, 10, 0, 'z');
+  Check(TFilterColumn.OfTop(0, 2), '2 10');
+  Check(TFilterColumn.OfTop(0, 1, False, True), '3');
+  Check(TFilterColumn.OfTop(0, 50, True), '2 10');
+  Check(TFilterColumn.OfTop(0, 10, True), '2');
+  Check(TFilterColumn.OfDynamic(0, 'aboveAverage'), '2');
+  Check(TFilterColumn.OfDynamic(0, 'belowAverage'), '3 9 10');
+
+  { days }
+  FBook.StartNew;
+  FSheet := FBook.Sheet(0);
+  var Today := Trunc(Now);
+  PutAll('A1=h;A6=2025-03-31;A7=2025-04-01;A8=2024-04-01;A9=x');
+  FBook.SetCellValue(FSheet, 1, 0, TSheetValue.OfNumber(Double(Today) + 0.5));
+  FBook.SetCellValue(FSheet, 2, 0, TSheetValue.OfNumber(Double(Today) - 1));
+  FBook.SetCellValue(FSheet, 3, 0, TSheetValue.OfNumber(Double(Today) + 1));
+  FBook.SetCellValue(FSheet, 4, 0, TSheetValue.OfNumber(Double(Today) + 7));
+  FBook.ChangeStyle(FSheet, Area('A2:A5'),
+    procedure(var AStyle: TSheetStyle)
+    begin
+      AStyle.NumberFormat := 'yyyy-mm-dd h:mm';
+    end);
+  FBook.AddFilter(FSheet, Area('A1'));
+  Check(TFilterColumn.OfDynamic(0, 'today'), '2');
+  Check(TFilterColumn.OfDynamic(0, 'yesterday'), '3');
+  Check(TFilterColumn.OfDynamic(0, 'tomorrow'), '4');
+  Check(TFilterColumn.OfDynamic(0, 'nextWeek'), if DayOfWeek(Today) = 7 then '4 5' else '5');
+  FBook.SetCellValue(FSheet, 1, 0, TSheetValue.OfText(''));
+  FBook.ClearContents(FSheet, Area('A3:A5'));
+  Check(TFilterColumn.OfDynamic(0, 'Q2'), '7 8');
+  Check(TFilterColumn.OfDynamic(0, 'M3'), '6');
+  var Rest: string;
+  Check(ReadFilterColumns('<filterColumn colId="0"><filters><dateGroupItem year="2025" month="4" dateTimeGrouping="month"/>' +
+    '<dateGroupItem year="2024" dateTimeGrouping="year"/></filters></filterColumn>', Rest)[0], '7 8');
+  { what it cannot judge stays as it is }
+  FBook.ClearFilter(FSheet);
+  FBook.HideRows(FSheet, 5, 5);
+  Check(ReadFilterColumns('<filterColumn colId="0"><colorFilter dxfId="0"/></filterColumn>', Rest)[0], '2 3 4 5 7 8 9');
+end;
+
+procedure TSheetTests.FiltersWithRowsAndColumns;
+
+  function Filtered: string;
+  begin
+    Result := if FSheet.Layout.HasFilter then FSheet.Layout.FilterArea.Address + ' ' + FSheet.Layout.FilterXml + ' ' + Hidden
+      else 'none ' + Hidden;
+  end;
+
+begin
+  PutAll('A1=a;B1=b;C1=c;A2=1;B2=5;C2=x;A3=2;B3=6;C3=y;A4=3;B4=7;C4=z');
+  FBook.AddFilter(FSheet, Area('A1'));
+  FBook.SetFilterColumn(FSheet, -1, TFilterColumn.OfRule(0, '>', '1'));
+  FBook.SetFilterColumn(FSheet, -1, TFilterColumn.OfRule(2, '=', 'z'));
+  var First := '<filterColumn colId="0"><customFilters><customFilter operator="greaterThan" val="1"/></customFilters></filterColumn>';
+  var Second := '<filterColumn colId="%d"><customFilters><customFilter val="z"/></customFilters></filterColumn>';
+  var Before := Filtered;
+  Chk.AreEqual('A1:C4 ' + First + Format(Second, [2]) + ' 2 3', Before);
+  FBook.InsertCols(FSheet, 1, 2);
+  Chk.AreEqual('A1:E4 ' + First + Format(Second, [4]) + ' 2 3', Filtered);
+  FBook.Undo;
+  FBook.InsertCols(FSheet, 0, 1);
+  Chk.AreEqual('B1:D4 ' + First + Format(Second, [2]) + ' 2 3', Filtered);
+  FBook.Undo;
+  FBook.DeleteCols(FSheet, 1, 1);
+  Chk.AreEqual('A1:B4 ' + First + Format(Second, [1]) + ' 2 3', Filtered);
+  FBook.Undo;
+  { a condition that goes with its column hides nothing any more }
+  FBook.DeleteCols(FSheet, 2, 1);
+  Chk.AreEqual('A1:B4 ' + First + ' 2', Filtered);
+  FBook.Undo;
+  FBook.DeleteCols(FSheet, 0, 3);
+  Chk.AreEqual('none ', Filtered);
+  FBook.Undo;
+  FBook.InsertRows(FSheet, 2, 1);
+  Chk.AreEqual('A1:C5 ' + First + Format(Second, [2]) + ' 2 4', Filtered);
+  FBook.Undo;
+  FBook.DeleteRows(FSheet, 0, 1);
+  Chk.AreEqual('none ', Filtered);
+  FBook.Undo;
+  Chk.AreEqual(Before, Filtered);
+  { copied without what is hidden }
+  var Clip := autofree FBook.CopyCells(FSheet, Area('A1:B4'), False, True);
+  FBook.Paste(Clip, FSheet, Area('E1'));
+  Chk.AreEqual('a|b|3|7||', Line('E1:F3'));
+  { a table over it takes its place }
+  FBook.AddTable(FSheet, Area('A1:C4'));
+  Chk.AreEqual('none ', Filtered);
+  FBook.SetFilterColumn(FSheet, 0, TFilterColumn.OfTop(1, 1));
+  Chk.AreEqual('2 3', Hidden);
+  FBook.DeleteCols(FSheet, 0, 1);
+  Chk.AreEqual('<filterColumn colId="0"><top10 val="1"/></filterColumn>', FSheet.Layout.Tables[0].FilterXml);
+  FBook.DeleteCols(FSheet, 0, 1);
+  Chk.AreEqual('', FSheet.Layout.Tables[0].FilterXml + Hidden);
+  FBook.Undo;
+  Chk.AreEqual('2 3', Hidden);
+  FBook.MoveCells(FSheet, Area('A1:B4'), FSheet, 9, 0);
+  Chk.AreEqual('', FSheet.Layout.Tables[0].FilterXml + Hidden);
+  FBook.Undo;
+  FBook.DeleteFilter(FSheet, 0);
+  Chk.AreEqual('', Hidden);
+end;
+
+procedure TSheetTests.FiltersThereAndBack;
+begin
+  FBook.RenameSheet(FSheet, '내 시트');
+  PutAll('A1=a;B1=b;A2=3;B2=x;A3=2;B3=y;A4=1;B4=z');
+  FBook.AddFilter(FSheet, Area('A1'));
+  FBook.SetFilterColumn(FSheet, -1, TFilterColumn.OfValues(1, ['x', '"&<'], True));
+  FBook.SortFilter(FSheet, -1, 0, False);
+  var Layout := FSheet.Layout;
+  for var Turn := 1 to 2 do
+  begin
+    SaveAndLoad;
+    Chk.AreEqual(Layout.FilterXml, FSheet.Layout.FilterXml);
+    Chk.AreEqual(Layout.SortXml, FSheet.Layout.SortXml);
+    Chk.AreEqual('A1:B4', FSheet.Layout.FilterArea.Address);
+    Chk.AreEqual('3 4', Hidden);
+    Chk.AreEqual(0, Length(FBook.Names));
+    Chk.AreEqual(0, Length(FBook.Losses));
+  end;
+  { the names of a file may have a prefix }
+  ReadChanged('xl/worksheets/sheet1.xml', '<autoFilter ref="A1:B4">', '<autoFilter xmlns:q="u" ref="A1:B4" q:uid="1">');
+  Chk.AreEqual(Layout.FilterXml, FSheet.Layout.FilterXml);
+  Chk.AreEqual(Layout.SortXml, FSheet.Layout.SortXml);
+end;
+
+function Prefixed(const AXml: string): string;
+begin
+  Result := AXml.Replace('</', #1).Replace('<', '<x:').Replace(#1, '</x:').Replace('xmlns=', 'xmlns:x=').Replace('<x:?', '<?');
+end;
+
+procedure TSheetTests.WhatOfAFileStays;
+begin
+  MakeTable;
+  var Extension := '<extLst><ext xmlns:x14="u" uri="1"><x14:table altText="매출 &amp; 표" altTextSummary="s"/></ext></extLst>';
+  { a table that speaks of a style, in a file whose names have a prefix }
+  ReadMapped(
+    function(AName, AText: string): string
+    begin
+      Result := AText;
+      if AName = 'xl/styles.xml' then
+        Result := AText.Replace('<cellStyleXfs count="1">', '<cellStyleXfs count="2">').Replace('</cellStyleXfs>',
+          '<xf numFmtId="0" fontId="0" fillId="0" borderId="0"><alignment horizontal="center"/></xf></cellStyleXfs>').Replace('</cellStyles>',
+          '<cellStyle name="내 &quot;것&quot;" xfId="1"/><cellStyle name="아무도" xfId="1"/></cellStyles>')
+      else if AName = 'xl/tables/table1.xml' then
+        Result := Prefixed(AText).Replace('<x:tableColumn id="1"', '<x:tableColumn dataCellStyle="내 &quot;것&quot;" id="1"')
+          .Replace('<x:tableColumn id="2"', '<x:tableColumn id="2" dataCellStyle="없는 것"').Replace('</x:table>', Extension.Replace(
+          '<ext', '<x:ext').Replace('</ext', '</x:ext') + '</x:table>');
+    end);
+  for var Turn := 1 to 2 do
+  begin
+    Chk.AreEqual(1, Length(FSheet.Layout.Tables));
+    Chk.AreEqual(Extension, FSheet.Layout.Tables[0].ExtensionXml);
+    Chk.AreEqual(UsualTableStyle, FSheet.Layout.Tables[0].StyleXml);
+    Chk.AreEqual(' dataCellStyle="내 &quot;것&quot;"', FSheet.Layout.Tables[0].Columns[0].Attributes);
+    Chk.AreEqual('', FSheet.Layout.Tables[0].Columns[1].Attributes);
+    Chk.AreEqual(1, Length(FBook.NamedStyles));
+    Chk.AreEqual('내 "것"', FBook.NamedStyles[0].Name);
+    Chk.IsTrue(FBook.StyleAt(FBook.NamedStyles[0].Style).HAlign = haCenter);
+    Chk.AreEqual(0, Length(FBook.Losses));
+    SaveAndLoad;
+  end;
+
+  { what speaks of cells or is not known is said to be lost }
+  ReadChanged('xl/worksheets/sheet1.xml', '</worksheet>', '<extLst><ext xmlns:x14="u" uri="1"><x14:sparklineGroups/></ext>' +
+    '<ext xmlns:x14="u" uri="2"><x14:conditionalFormattings/></ext><ext xmlns:x15="u" uri="3"><x15:slicerList/></ext>' +
+    '<ext xmlns:x9="u" uri="4"><x9:other/></ext></extLst></worksheet>');
+  Chk.AreEqual('sparkline conditionalFormatting slicer extension', string.Join(' ', FBook.Losses));
+  Chk.AreEqual(1, Length(FSheet.Layout.Tables));
+end;
+
+procedure TSheetTests.CellStylesStay;
+begin
+  PutAll('A1=1;B1=2');
+  FBook.ChangeStyle(FSheet, Area('A1'), procedure(var AStyle: TSheetStyle) begin AStyle.Fill := $C6EFCE; end);
+  ReadMapped(
+    function(AName, AText: string): string
+    begin
+      Result := AText;
+      if AName <> 'xl/styles.xml' then
+        Exit;
+      { the second look of the cells is of the second style, which is the same but for the format }
+      Result := AText.Replace('<cellStyleXfs count="1">', '<cellStyleXfs count="2">').Replace('</cellStyleXfs>',
+        '<xf numFmtId="9" fontId="0" fillId="2" borderId="0" applyBorder="0"><alignment vertical="center"/></xf></cellStyleXfs>')
+        .Replace('</cellStyles>', '<cellStyle name="좋음" xfId="1" builtinId="26"/></cellStyles>');
+      var Second := Pos('fillId="2"', Copy(Result, Pos('<cellXfs', Result), MaxInt)) + Pos('<cellXfs', Result) - 1;
+      Result := Copy(Result, 1, Second - 1) + Copy(Result, Second, MaxInt).Replace('xfId="0"', 'xfId="1"', []);
+    end);
+  for var Turn := 1 to 2 do
+  begin
+    Chk.AreEqual('좋음|', FSheet.Style[0, 0].Named + '|' + FSheet.Style[0, 1].Named);
+    Chk.AreEqual('좋음 builtinId="26" applyBorder="0"', FBook.NamedStyles[0].Name + FBook.NamedStyles[0].Attributes + FBook.NamedStyles[0].Applies);
+    Chk.AreEqual('General 0%', FSheet.Style[0, 0].NumberFormat + ' ' + FBook.StyleAt(FBook.NamedStyles[0].Style).NumberFormat);
+    SaveAndLoad;
+  end;
+  { a change of the cell keeps the name, a cleared cell has none }
+  FBook.ChangeStyle(FSheet, Area('A1'), procedure(var AStyle: TSheetStyle) begin AStyle.Bold := True; end);
+  Chk.AreEqual('좋음', FSheet.Style[0, 0].Named);
+  FBook.ClearAll(FSheet, Area('A1'));
+  Chk.AreEqual('', FSheet.Style[0, 0].Named);
+end;
+
 procedure TSheetTests.TablesWithRowsAndColumns;
 begin
   MakeTable;
@@ -1503,6 +1866,116 @@ begin
   FBook.GrowsTables := False;
   Put('B4', '4');
   Chk.AreEqual('표1 A1:B3 이름/값', Tables(FSheet));
+end;
+
+procedure TSheetTests.TablesMade;
+begin
+  { as Excel guesses }
+  PutAll('A1=a;B1=b;A2=1;B2=2');
+  Chk.IsTrue(FBook.HasHeading(FSheet, Area('A1:B2')), 'over numbers');
+  Put('A2', 'c'); Put('B2', 'd');
+  Chk.IsFalse(FBook.HasHeading(FSheet, Area('A1:B2')), 'all texts');
+  FBook.ChangeStyle(FSheet, Area('A1:B1'), procedure(var AStyle: TSheetStyle) begin AStyle.Bold := True; end);
+  Chk.IsTrue(FBook.HasHeading(FSheet, Area('A1:B2')), 'bold');
+  PutAll('A1=a;B1=2024;A2=c;B2=5');
+  Chk.IsFalse(FBook.HasHeading(FSheet, Area('A1:B2')), 'a year is no text');
+  PutAll('A1=a;A2=c;B2=5');
+  Chk.IsFalse(FBook.HasHeading(FSheet, Area('A1:B2')), 'one without a name');
+
+  { without names a row for them comes, and what is below goes down, but not what is beside }
+  PutAll('A1=1;B1=2;A2=3;B2=4;A3=low;C1=side;C3=s3');
+  FBook.AddTable(FSheet, Area('A1:B2'), '', False, False);
+  Chk.AreEqual('표1 A1:B3 열1/열2', Tables(FSheet));
+  Chk.AreEqual('1 4 low side s3', string.Join(' ', [Shown('A2'), Shown('B3'), Shown('A4'), Shown('C1'), Shown('C3')]));
+  FBook.Undo;
+  Chk.AreEqual('1 4 low', string.Join(' ', [Shown('A1'), Shown('B2'), Shown('A3')]));
+  Chk.AreEqual('', Tables(FSheet));
+  PutAll('A1=a;B1=b;A2=low;A3=low3');
+  FBook.AddTable(FSheet, Area('A1:B1'));
+  Chk.AreEqual('표1 A1:B2 a/b', Tables(FSheet));
+  Chk.AreEqual(' low low3', string.Join(' ', [Shown('A2'), Shown('A3'), Shown('A4')]));
+end;
+
+procedure TSheetTests.TableTotals;
+begin
+  PutAll('A1=이름;B1=수;C1=값;A2=가;B2=1;C2=2;A3=나;B3=3;C3=4;A5=low;E5=side;F1==A5;F2==SUM(A1:A9);F3==SUM(A1:E9)');
+  FBook.AddTable(FSheet, Area('A1:C3'));
+  FBook.ShowTotals(FSheet, 0);
+  Chk.AreEqual('표1 A1:C4 이름/수/값', Tables(FSheet));
+  Chk.AreEqual('요약||6|=SUBTOTAL(109,[값])', string.Join('|', [Shown('A4'), Shown('B4'), Shown('C4'), Formula('C4')]));
+  Chk.AreEqual('low|side|=A6|=SUM(A1:A10)|=SUM(A1:E9)', string.Join('|', [Shown('A6'), Shown('E5'), Formula('F1'), Formula('F2'), Formula('F3')]));
+  { what stood there comes back }
+  Put('A4', '모두');
+  Put('B4', '=SUBTOTAL(101,표1[수])');
+  Put('C4', '');
+  FBook.ShowTotals(FSheet, 0, False);
+  Chk.AreEqual('표1 A1:C3 이름/수/값', Tables(FSheet));
+  Chk.AreEqual('low||=A5', string.Join('|', [Shown('A5'), Shown('A4'), Formula('F1')]));
+  Put('B1', '개수');
+  FBook.ShowTotals(FSheet, 0);
+  Chk.AreEqual('모두|2||=SUBTOTAL(101,[개수])', string.Join('|', [Shown('A4'), Shown('B4'), Shown('C4'), Formula('B4')]));
+  FBook.Undo;
+  Chk.AreEqual('표1 A1:C3 이름/개수/값', Tables(FSheet));
+  Chk.AreEqual('low', Shown('A5'));
+
+  { days and texts are counted; a wider table below stays where it is }
+  PutAll('A1=a;B1=b;A2=1;B2=2027-01-02;A5=k;B5=l;C5=m;A6=1');
+  FBook.AddTable(FSheet, Area('A1:B2'));
+  FBook.AddTable(FSheet, Area('A5:C6'));
+  FBook.ShowTotals(FSheet, 0);
+  Chk.AreEqual('1|=SUBTOTAL(103,[b])', Shown('B3') + '|' + Formula('B3'));
+  Chk.AreEqual('표1 A1:B3 a/b 표2 A5:C6 k/l/m', Tables(FSheet));
+  FBook.ShowTotals(FSheet, 0, False);
+  Chk.AreEqual('표1 A1:B2 a/b 표2 A5:C6 k/l/m', Tables(FSheet));
+  { only the sum that was asked for }
+  FBook.SumBelowTable(FSheet, 0, 0);
+  Chk.AreEqual('=SUBTOTAL(109,[a])|', Formula('A3') + '|' + Shown('B3'));
+end;
+
+procedure TSheetTests.ColumnsFilled;
+
+  procedure Check(const AWhat, ACells, ACell, AText, AExpected: string);
+  begin
+    PutAll('A1=n;B1=v;C1=c;A2=a;B2=2;A3=b;B3=3;A4=c;B4=4');
+    FBook.AddTable(FSheet, Area('A1:C4'));
+    for var Item in ACells.Split([';'], TStringSplitOptions.ExcludeEmpty) do
+    begin
+      var At := Pos('=', Item);
+      var Place := Area(Copy(Item, 1, At - 1));
+      Put(Copy(Item, 1, At - 1), Copy(Item, At + 1, MaxInt));
+      FBook.FillTableColumn(FSheet, Place.Top, Place.Left);
+    end;
+    Put(ACell, AText);
+    FBook.FillTableColumn(FSheet, Area(ACell).Top, Area(ACell).Left);
+    var Col := ACell[1];
+    Chk.AreEqual(AExpected, FBook.EditText(FSheet, 1, Ord(Col) - 65) + ' ' + FBook.EditText(FSheet, 2, Ord(Col) - 65) + ' ' +
+      FBook.EditText(FSheet, 3, Ord(Col) - 65), AWhat);
+  end;
+
+begin
+  Check('empty', '', 'C3', '=B3*2', '=B2*2 =B3*2 =B4*2');
+  { first the others, then the one that was typed }
+  FBook.Undo;
+  Chk.AreEqual('|6|', string.Join('|', [Shown('C2'), Shown('C3'), Shown('C4')]));
+  FBook.Undo;
+  Chk.AreEqual('', Shown('C3'));
+  Check('a number there', 'C4=7', 'C3', '=B3*2', ' =B3*2 7');
+  Check('another formula', 'C2==B2*2', 'C3', '=B3*3', '=B2*3 =B3*3 =B4*3');
+  Check('an exception', 'C2==B2*2;C4=7', 'C3', '=B3*3', '=B2*2 =B3*3 7');
+  Check('a value', 'C2==B2*2', 'C3', '7', '=B2*2 7 =B4*2');
+  Check('above the sheet', '', 'C3', '=B1+H1', ' =B1+H1 ');
+  Check('beside the table', '', 'D3', '=B3*5', '=B2*5 =B3*5 =B4*5');
+  Chk.AreEqual('표1 A1:D4 n/v/c/열1', Tables(FSheet));
+  { below it a sum keeps to what it sums }
+  Check('below the table', 'B5==SUM(B2:B4)', 'A6', 'x', 'a b c');
+  Chk.AreEqual('=SUM(B2:B4)|표1 A1:C6 n/v/c', Formula('B5') + '|' + Tables(FSheet));
+  Check('of itself', '', 'C5', '=SUM(표1[v])', '  ');
+  Chk.AreEqual('9|표1 A1:C4 n/v/c', Shown('C5') + '|' + Tables(FSheet));
+  { emptied, it knows no formula }
+  Check('typed', '', 'C2', '=B2', '=B2 =B3 =B4');
+  FBook.ClearContents(FSheet, Area('C2:C4'));
+  Put('A5', 'd');
+  Chk.AreEqual('', Formula('C5'));
 end;
 
 procedure TSheetTests.UnknownIsNotEmpty;

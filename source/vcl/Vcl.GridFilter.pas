@@ -15,6 +15,7 @@ uses
   System.Generics.Defaults,
   Winapi.Windows,
   Winapi.Messages,
+  Vcl.Base.Controls,
   Vcl.WinControls,
   Vcl.WinForms,
   Vcl.Controls,
@@ -32,11 +33,14 @@ type
     Value: string;
     DisplayText: string;
     Checked: Boolean;
+    /// <summary>열었을 때의 체크 상태. 검색을 지우면 이 상태로 돌아간다.</summary>
+    WasChecked: Boolean;
     Visible: Boolean;
   end;
 
   TFilterApplyEvent = reference to procedure(ACol: Integer; const AExcluded: TArray<string>);
   TFilterClearEvent = reference to procedure(ACol: Integer);
+  TFilterCommandEvent = reference to procedure(ACommand: Integer);
 
   /// <summary>
   ///   그리드 컬럼 필터 팝업의 리스트 영역 (D2D 렌더링).
@@ -50,7 +54,16 @@ type
       CHECK_SIZE_96 = 12;
       PAD_96        = 8;
       SEARCH_H_96   = 28;
+      GAP_96        = 4;
+      { ItemAtY 가 돌려주는 자리: 항목은 0 부터, 명령은 여기서 아래로 }
+      ALL_ITEMS     = -2;
+      FIRST_COMMAND = -10;
     var
+      FCommands: TArray<string>;
+      FEmptyText: string;
+      FIsKeyed: Boolean;     // FHoverItem 을 화살표 키로 옮겼다
+      FSearchChooses: Boolean;
+      FOnCommand: TFilterCommandEvent;
       FAllChecked: Boolean;
       FColIndex: Integer;
       FHoverItem: Integer;
@@ -61,6 +74,11 @@ type
       FOnApply: TFilterApplyEvent;
       FOnClear: TFilterClearEvent;
 
+    { 위에 놓인 명령들의 높이. 명령이 없으면 0 }
+    function  HeadHeight: Integer;
+    procedure DoCommand(ACommand: Integer);
+    procedure StepItem(AStep: Integer);
+    procedure ClosePopup;
     function  ItemAtY(AY: Integer): Integer;
     /// <summary>항목 목록이 시작하는 Y(검색상자 + '(전체)' 줄 아래).</summary>
     /// <remarks>
@@ -96,6 +114,7 @@ type
     function  PreferredListHeight(AMaxItems: Integer): Integer;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    function WantKeys: TWantKeys; override;
 
     /// <summary>검색으로 숨겨진 항목도 포함해 체크가 해제된 값을 모아 대상 컬럼과 함께 등록된 적용 핸들러에 전달하고, 연결된 팝업을 닫는다.</summary>
     procedure DoApply;
@@ -134,6 +153,14 @@ type
     property OnApply: TFilterApplyEvent read FOnApply write FOnApply;
     /// <summary>팝업을 닫기 전에 필터를 해제할 컬럼 인덱스를 받는 초기화 이벤트.</summary>
     property OnClear: TFilterClearEvent read FOnClear write FOnClear;
+    /// <summary>검색 상자 위에 놓이는 명령들(정렬 등). 비우면 나오지 않는다.</summary>
+    property Commands: TArray<string> read FCommands write FCommands;
+    /// <summary>팝업을 닫은 뒤에 고른 명령의 번호를 받는다.</summary>
+    property OnCommand: TFilterCommandEvent read FOnCommand write FOnCommand;
+    /// <summary>빈 값의 표시 문구. 비우면 '(empty)'.</summary>
+    property EmptyText: string read FEmptyText write FEmptyText;
+    /// <summary>True 면 검색해서 찾은 것만 고른 것이 된다(엑셀 방식). 고른 것이 하나도 없으면 적용하지 않는다.</summary>
+    property SearchChooses: Boolean read FSearchChooses write FSearchChooses;
   end;
 
   /// <summary>
@@ -207,6 +234,8 @@ type
     FContent: TGridFilterContent;
     FFooter: TGridFilterFooter;
     FPopup: TPopupControl;
+    FCommand: Integer;
+    FOnCommand: TFilterCommandEvent;
 
     /// <summary>96DPI 기준 논리값을 현재 화면 배율로 올린다.</summary>
     /// <param name="AValue">96DPI 기준 값.</param>
@@ -226,6 +255,11 @@ type
       AScreenX, AScreenY: Integer;
       AOnApply: TFilterApplyEvent; AOnClear: TFilterClearEvent;
       ATruncated: Boolean = False);
+
+    /// <summary>목록. 명령·빈 값 문구·검색 방식은 띄우기 전에 여기서 정한다.</summary>
+    property Content: TGridFilterContent read FContent;
+    /// <summary>팝업이 닫힌 뒤에 고른 명령의 번호를 받는다.</summary>
+    property OnCommand: TFilterCommandEvent read FOnCommand write FOnCommand;
   end;
 
 implementation
@@ -272,8 +306,78 @@ begin
   inherited;
 end;
 
+function TGridFilterContent.WantKeys: TWantKeys;
+begin
+  Result := inherited WantKeys + [wkArrows, wkEnter, wkEscape];
+end;
+
+function TGridFilterContent.HeadHeight: Integer;
+begin
+  Result := if FCommands = nil then 0 else Length(FCommands) * Sc(ITEM_H_96) + Sc(GAP_96);
+end;
+
+procedure TGridFilterContent.ClosePopup;
+begin
+  if Parent is TPopupControl then
+    TPopupControl(Parent).ClosePopup
+  else
+  if (Parent <> nil) and (Parent.Parent is TPopupControl) then
+    TPopupControl(Parent.Parent).ClosePopup;
+end;
+
+procedure TGridFilterContent.DoCommand(ACommand: Integer);
+begin
+  if Assigned(FOnCommand) then
+    FOnCommand(ACommand);
+  ClosePopup;
+end;
+
+procedure TGridFilterContent.StepItem(AStep: Integer);
+begin
+  { 위에서 아래로: 명령, "모두 선택", 보이는 항목 }
+  var Places: TArray<Integer> := nil;
+  for var I := 0 to High(FCommands) do
+    Places := Places + [FIRST_COMMAND - I];
+  Places := Places + [ALL_ITEMS];
+  var FirstItem := Length(Places);
+  for var I := 0 to FItems.Count - 1 do
+    if FItems[I].Visible then
+      Places := Places + [I];
+
+  var At := -1;
+  if FIsKeyed then
+    for var I := 0 to High(Places) do
+      if Places[I] = FHoverItem then
+        At := I;
+  At := if At < 0 then (if AStep > 0 then 0 else High(Places)) else EnsureRange(At + AStep, 0, High(Places));
+  FIsKeyed := True;
+  FHoverItem := Places[At];
+  ChangeHotPart(if FHoverItem >= 0 then FHoverItem else -1);
+  if At >= FirstItem then
+    FTopItem := EnsureRange(FTopItem, At - FirstItem - Max(1, MaxVisibleItems) + 1, At - FirstItem);
+  Invalidate;
+end;
+
 procedure TGridFilterContent.DoApply;
 begin
+  if FSearchChooses then
+  begin
+    { 찾은 것만 고른 것이다 }
+    var HasAny := False;
+    for var I := 0 to FItems.Count - 1 do
+    begin
+      var Item := FItems[I];
+      Item.Checked := Item.Checked and Item.Visible;
+      HasAny := HasAny or Item.Checked;
+      FItems[I] := Item;
+    end;
+    if not HasAny then
+    begin
+      Invalidate;
+      Exit;
+    end;
+  end;
+
   var LExcluded := TList<string>.Create;
   try
     for var I := 0 to FItems.Count - 1 do
@@ -321,15 +425,18 @@ end;
 
 function TGridFilterContent.ListTopY: Integer;
 begin
-  Result := Sc(SEARCH_H_96) + Sc(ITEM_H_96);
+  Result := HeadHeight + Sc(SEARCH_H_96) + Sc(ITEM_H_96);
 end;
 
 function TGridFilterContent.ItemAtY(AY: Integer): Integer;
 begin
   Result := -1;
 
-  if (AY >= Sc(SEARCH_H_96)) and (AY < ListTopY) then
-    Exit(-2);
+  if AY < Length(FCommands) * Sc(ITEM_H_96) then
+    Exit(if AY < 0 then -1 else FIRST_COMMAND - AY div Sc(ITEM_H_96));
+
+  if (AY >= HeadHeight + Sc(SEARCH_H_96)) and (AY < ListTopY) then
+    Exit(ALL_ITEMS);
 
   var LY := ListTopY;
   var LIdx := 0;
@@ -364,12 +471,20 @@ begin
   end
   else
   if AKey = VK_RETURN then
-    DoApply;
+  begin
+    if FIsKeyed and (FHoverItem <= FIRST_COMMAND) then
+      DoCommand(FIRST_COMMAND - FHoverItem)
+    else
+      DoApply;
+  end
+  else
+  if (AKey = VK_DOWN) or (AKey = VK_UP) then
+    StepItem(if AKey = VK_DOWN then 1 else -1);
 end;
 
 function TGridFilterContent.ListHeight: Integer;
 begin
-  Result := ClientHeight - Sc(SEARCH_H_96) - Sc(ITEM_H_96);
+  Result := ClientHeight - ListTopY;
 end;
 
 procedure TGridFilterContent.LoadValues(ACol: Integer; const AValues: TArray<string>; const AExcluded: TArray<string>);
@@ -378,6 +493,8 @@ begin
   FItems.Clear;
   FTopItem := 0;
   FSearchText := '';
+  FIsKeyed := False;
+  FHoverItem := -1;
 
   var LExSet := TDictionary<string, Boolean>.Create;
   try
@@ -389,10 +506,11 @@ begin
       var LItem: TFilterItem;
       LItem.Value := AValues[I];
       if LItem.Value = '' then
-        LItem.DisplayText := '(empty)'
+        LItem.DisplayText := if FEmptyText = '' then '(empty)' else FEmptyText
       else
         LItem.DisplayText := LItem.Value;
       LItem.Checked := not LExSet.ContainsKey(LItem.Value);
+      LItem.WasChecked := LItem.Checked;
       LItem.Visible := True;
       FItems.Add(LItem);
     end;
@@ -416,7 +534,10 @@ begin
     Exit;
 
   var LIdx := ItemAtY(AY);
-  if LIdx = -2 then
+  if LIdx <= FIRST_COMMAND then
+    DoCommand(FIRST_COMMAND - LIdx)
+  else
+  if LIdx = ALL_ITEMS then
     ToggleAll
   else
   if LIdx >= 0 then
@@ -431,7 +552,8 @@ begin
   if LIdx <> FHoverItem then
   begin
     FHoverItem := LIdx;
-    ChangeHotPart(LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
+    FIsKeyed := False;
+    ChangeHotPart(if LIdx <= FIRST_COMMAND then -1 else LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 end;
@@ -474,28 +596,42 @@ begin
   var LSearchBg: TColor;
   ResolveStyleColor(LSearchStyle.Bg, Theme('bg.input'), LSearchBg);
 
+  { 명령 }
+  if FCommands <> nil then
+  begin
+    LD.SetFont(Font.Name, Font.Size);
+    for var I := 0 to High(FCommands) do
+    begin
+      var LRow := Rect(0, I * Sc(ITEM_H_96), Width, (I + 1) * Sc(ITEM_H_96));
+      if FHoverItem = FIRST_COMMAND - I then
+        LD.FillRect(LRow, LHoverBg);
+      LD.DrawText(FCommands[I], Sc(PAD_96), LRow.Top + 4, LTextColor);
+    end;
+    LD.DrawHLine(0, Width, HeadHeight - Sc(GAP_96) div 2, LBorderColor, 0.5);
+  end;
+
   { 검색바 }
-  LD.FillRoundRect(Rect(Sc(PAD_96), 4, Width - Sc(PAD_96), Sc(SEARCH_H_96) - 2), 3, LSearchBg);
-  LD.DrawRoundRectOutline(Rect(Sc(PAD_96), 4, Width - Sc(PAD_96), Sc(SEARCH_H_96) - 2), 3, LBorderColor, 1.0, 1);
+  LD.FillRoundRect(Rect(Sc(PAD_96), HeadHeight + 4, Width - Sc(PAD_96), HeadHeight + Sc(SEARCH_H_96) - 2), 3, LSearchBg);
+  LD.DrawRoundRectOutline(Rect(Sc(PAD_96), HeadHeight + 4, Width - Sc(PAD_96), HeadHeight + Sc(SEARCH_H_96) - 2), 3, LBorderColor, 1.0, 1);
 
   LD.SetFont(Font.Name, Font.Size);
   if FSearchText <> '' then
-    LD.DrawText(FSearchText, Sc(PAD_96) + 6, 7, LTextColor)
+    LD.DrawText(FSearchText, Sc(PAD_96) + 6, HeadHeight + 7, LTextColor)
   else
   if FTruncated then
     { 주의: 잘렸다는 사실을 <b>손이 가는 자리</b>에 적는다 — 목록만 짧게 보여 주면
       사용자는 없는 값을 찾다가 필터가 고장났다고 여긴다. }
     LD.DrawText(SLangDef('grid.filter.toomany', '값이 너무 많습니다 — 검색하세요'),
-      Sc(PAD_96) + 6, 7, LDimColor)
+      Sc(PAD_96) + 6, HeadHeight + 7, LDimColor)
   else
-    LD.DrawText(SLangDef('grid.filter.search', '검색...'), Sc(PAD_96) + 6, 7, LDimColor);
+    LD.DrawText(SLangDef('grid.filter.search', '검색...'), Sc(PAD_96) + 6, HeadHeight + 7, LDimColor);
 
   { 구분선 }
-  LD.DrawHLine(0, Width, Sc(SEARCH_H_96), LBorderColor, 0.5);
+  LD.DrawHLine(0, Width, HeadHeight + Sc(SEARCH_H_96), LBorderColor, 0.5);
 
   { "모두 선택" 행 }
-  var LY := Sc(SEARCH_H_96);
-  if FHoverItem = -2 then
+  var LY := HeadHeight + Sc(SEARCH_H_96);
+  if FHoverItem = ALL_ITEMS then
     LD.FillRect(Rect(0, LY, Width, LY + Sc(ITEM_H_96)), LHoverBg);
 
   var LCheckX := Sc(PAD_96);
@@ -578,6 +714,8 @@ begin
     var LItem := FItems[I];
     if LItem.Visible then
       LItem.Checked := FAllChecked;
+    if FSearchText = '' then
+      LItem.WasChecked := LItem.Checked;
     FItems[I] := LItem;
   end;
 
@@ -591,6 +729,8 @@ begin
 
   var LItem := FItems[AIndex];
   LItem.Checked := not LItem.Checked;
+  if FSearchText = '' then
+    LItem.WasChecked := LItem.Checked;
   FItems[AIndex] := LItem;
   UpdateAllCheckedState;
   Invalidate;
@@ -619,6 +759,8 @@ begin
       LItem.Visible := True
     else
       LItem.Visible := Pos(LLower, LowerCase(LItem.DisplayText)) > 0;
+    if FSearchChooses then
+      LItem.Checked := if LLower = '' then LItem.WasChecked else LItem.Visible;
     FItems[I] := LItem;
   end;
 
@@ -646,6 +788,17 @@ begin
       Delete(FSearchText, Length(FSearchText), 1);
       UpdateFilter;
     end;
+  end
+  else
+  if FIsKeyed and (LCh = ' ') then
+  begin
+    if FHoverItem <= FIRST_COMMAND then
+      DoCommand(FIRST_COMMAND - FHoverItem)
+    else
+    if FHoverItem = ALL_ITEMS then
+      ToggleAll
+    else
+      ToggleItem(FHoverItem);
   end
   else
   if LCh >= ' ' then
@@ -718,7 +871,7 @@ begin
   // Paint 의 뷰포트 레이아웃(검색바 + "모두 선택" 행 아래에서 시작, FTopItem 스크롤)과
   // 동일하게 화면상 보이는 필터 값 항목만 노출한다.
   Result := nil;
-  if FItems.Count = 0 then
+  if (FItems.Count = 0) and (FCommands = nil) then
   begin
     Exit;
   end;
@@ -731,6 +884,22 @@ begin
 
   LList := TList<TUIAElement>.Create;
   try
+    for var I := 0 to High(FCommands) do
+    begin
+      var LCommand := Default(TUIAElement);
+      LCommand.Id := FIRST_COMMAND - I;
+      LCommand.Role := urButton;
+      LCommand.Name := FCommands[I];
+      LCommand.Bounds := TRect.Create(ClientToScreen(Point(0, I * Sc(ITEM_H_96))), ClientToScreen(Point(Width, (I + 1) * Sc(ITEM_H_96))));
+      LCommand.Patterns := [upInvoke];
+      LCommand.Row := -1;
+      LCommand.Col := -1;
+      LCommand.Enabled := True;
+      LCommand.Level := -1;
+      LCommand.ParentId := -1;
+      LList.Add(LCommand);
+    end;
+
     var LY := ListTopY;
     var LVisIdx := 0;
     for var I := 0 to FItems.Count - 1 do
@@ -782,6 +951,12 @@ end;
 
 procedure TGridFilterContent.UIAElementInvoke(const AId: Integer);
 begin
+  if AId <= FIRST_COMMAND then
+  begin
+    DoCommand(FIRST_COMMAND - AId);
+    Exit;
+  end;
+
   // 항목 활성화 = 체크 전환(체크박스 항목).
   ToggleItem(AId);
 end;
@@ -1232,6 +1407,12 @@ procedure TGridFilterPopup.Show(ACol: Integer; const AValues, AExcluded: TArray<
 begin
   FContent.FTruncated := ATruncated;
   FContent.LoadValues(ACol, AValues, AExcluded);
+  FCommand := -1;
+  FContent.OnCommand :=
+    procedure(ACommand: Integer)
+    begin
+      FCommand := ACommand;
+    end;
   FContent.OnApply := AOnApply;
   FContent.OnClear := AOnClear;
 
@@ -1259,6 +1440,9 @@ begin
     FFooter.Parent := nil;
     FreeAndNil(FPopup);
   end;
+  { 명령은 대화상자를 띄울 수도 있어 팝업이 닫힌 뒤에 한다 }
+  if (FCommand >= 0) and Assigned(FOnCommand) then
+    FOnCommand(FCommand);
 end;
 
 {$ENDREGION}

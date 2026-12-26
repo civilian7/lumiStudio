@@ -217,11 +217,27 @@ type
     class function Execute(AGrid: TSheetGrid): Boolean; static;
   end;
 
+  { which cells become a table }
+  TSheetTableDialog = class(TDialog)
+  strict private
+    FGrid: TSheetGrid;
+    FPlace: TEdit;
+    FHeader: TCheckBox;
+    procedure FooterClicked(AButton: TDialogButton);
+  protected
+    procedure InitializeNewForm; override;
+    procedure CreateControls; override;
+  public
+    constructor CreateFor(AGrid: TSheetGrid); reintroduce;
+    class function Execute(AGrid: TSheetGrid): Boolean; static;
+  end;
+
 implementation
 
 {$REGION 'uses'}
 uses
   System.Math,
+  System.Lang,
   Vcl.Dialogs,
   Vcl.StdCtrls,
   Vcl.ControlEvents,
@@ -320,11 +336,82 @@ resourcestring
   SFillColor = '배경색';
   SFillNone = '색 없음';
 
+  STableTitle = '표 만들기';
+  STablePlace = '표에 사용할 데이터를 지정하십시오.';
+  STableHeader = '머리글 포함';
+  STableWrong = '참조가 잘못되었습니다.';
+
 const
   RowSize = 26;
   LineStyles: array[0..7] of TSheetBorderStyle = (slNone, slHair, slDotted, slDashed, slThin, slMedium, slThick, slDouble);
   { shown for numbers below zero }
   NegativeSample = -1234;
+
+{ ---- TSheetTableDialog ---- }
+
+constructor TSheetTableDialog.CreateFor(AGrid: TSheetGrid);
+begin
+  FGrid := AGrid;
+  inherited CreateNew(nil);
+end;
+
+class function TSheetTableDialog.Execute(AGrid: TSheetGrid): Boolean;
+begin
+  var Dialog := autofree TSheetTableDialog.CreateFor(AGrid);
+  Result := Dialog.ShowModal = mrOk;
+end;
+
+procedure TSheetTableDialog.InitializeNewForm;
+begin
+  inherited;
+  ContentPadding := 0;
+  Caption := SRes(@STableTitle);
+end;
+
+procedure TSheetTableDialog.CreateControls;
+begin
+  Width := ScaleValue(400);
+  Height := ScaleValue(190);
+  var Footer := TDialogFooter.Create(ContentPanel, [dbOK, dbCancel]);
+  Footer.OnClick := FooterClicked;
+  Footer.BtnCancel.Default := False;
+  Footer.BtnOK.Default := True;
+  var Prompt := TLabel.Create(Self);
+  Prompt.Parent := ContentPanel;
+  Prompt.AutoSize := False;
+  Prompt.Layout := svaCenter;
+  Prompt.Caption := SRes(@STablePlace);
+  Prompt.SetBounds(ScaleValue(16), ScaleValue(10), ScaleValue(368), ScaleValue(RowSize));
+  var Area := FGrid.AreaForTable;
+  FPlace := TEdit.Create(Self);
+  FPlace.Parent := ContentPanel;
+  FPlace.Text := '=' + '$' + ColumnName(Area.Left) + '$' + IntToStr(Area.Top + 1) + (if Area.IsCell then '' else ':$' + ColumnName(Area.Right) + '$' + IntToStr(Area.Bottom + 1));
+  FPlace.SetBounds(ScaleValue(16), ScaleValue(38), ScaleValue(368), ScaleValue(RowSize));
+  FHeader := TCheckBox.Create(Self);
+  FHeader.Parent := ContentPanel;
+  FHeader.Caption := SRes(@STableHeader);
+  FHeader.Checked := FGrid.Book.HasHeading(FGrid.Sheet, Area);
+  FHeader.SetBounds(ScaleValue(16), ScaleValue(74), ScaleValue(368), ScaleValue(RowSize));
+end;
+
+procedure TSheetTableDialog.FooterClicked(AButton: TDialogButton);
+begin
+  if AButton <> dbOK then
+  begin
+    ModalResult := mrCancel;
+    Exit;
+  end;
+  var Text := StringReplace(StringReplace(Trim(FPlace.Text), '$', '', [rfReplaceAll]), '=', '', []);
+  var Area: TSheetArea;
+  if not TryArea(Text, Area) then
+  begin
+    MessageDlg(SRes(@STableWrong), mtWarning, [mbOK], 0);
+    FPlace.SetFocus;
+    Exit;
+  end;
+  if FGrid.MakeTable(Area, FHeader.Checked) then
+    ModalResult := mrOk;
+end;
 
 { ---- TSheetFindDialog ---- }
 
@@ -338,7 +425,7 @@ procedure TSheetFindDialog.InitializeNewForm;
 begin
   inherited;
   ContentPadding := 0;
-  Caption := SFindTitle;
+  Caption := SRes(@SFindTitle);
 end;
 
 function TSheetFindDialog.AddLabel(const ACaption: string; ALeft, ATop, AWidth: Integer): TLabel;
@@ -368,47 +455,47 @@ begin
   Height := ScaleValue(300);
   FFooter := TDialogFooter.Create(ContentPanel, [dbClose]);
   FFooter.OnClick := FooterClicked;
-  FReplaceAll := FFooter.AddLeftButton('ReplaceAllButton', SFindReplaceAll, ReplaceAllClicked);
-  FReplace := FFooter.AddLeftButton('ReplaceButton', SFindReplace, ReplaceClicked);
-  FFindAll := FFooter.AddLeftButton('FindAllButton', SFindAll, FindAllClicked);
-  FNext := FFooter.AddLeftButton('FindNextButton', SFindNextOne, NextClicked);
+  FReplaceAll := FFooter.AddLeftButton('ReplaceAllButton', SRes(@SFindReplaceAll), ReplaceAllClicked);
+  FReplace := FFooter.AddLeftButton('ReplaceButton', SRes(@SFindReplace), ReplaceClicked);
+  FFindAll := FFooter.AddLeftButton('FindAllButton', SRes(@SFindAll), FindAllClicked);
+  FNext := FFooter.AddLeftButton('FindNextButton', SRes(@SFindNextOne), NextClicked);
   FFooter.BtnClose.Default := False;
   FNext.Default := True;
 
   FTabs := TTabSet.Create(Self);
   FTabs.Parent := ContentPanel;
   FTabs.TabStyle := tsLine;
-  FTabs.Items.Add(SFindTab);
-  FTabs.Items.Add(SReplaceTab);
+  FTabs.Items.Add(SRes(@SFindTab));
+  FTabs.Items.Add(SRes(@SReplaceTab));
   FTabs.TabIndex := 0;
   FTabs.OnChange := TabChanges;
   FTabs.SetBounds(0, 0, ContentPanel.ClientWidth, ScaleValue(30));
 
-  AddLabel(SFindText, 16, 40, 72);
+  AddLabel(SRes(@SFindText), 16, 40, 88);
   FText := TEdit.Create(Self);
   FText.Parent := ContentPanel;
-  FText.SetBounds(ScaleValue(92), ScaleValue(40), ScaleValue(482), ScaleValue(RowSize));
-  FReplaceLabel := AddLabel(SReplaceText, 16, 72, 72);
+  FText.SetBounds(ScaleValue(108), ScaleValue(40), ScaleValue(466), ScaleValue(RowSize));
+  FReplaceLabel := AddLabel(SRes(@SReplaceText), 16, 72, 88);
   FReplacement := TEdit.Create(Self);
   FReplacement.Parent := ContentPanel;
-  FReplacement.SetBounds(ScaleValue(92), ScaleValue(72), ScaleValue(482), ScaleValue(RowSize));
+  FReplacement.SetBounds(ScaleValue(108), ScaleValue(72), ScaleValue(466), ScaleValue(RowSize));
 
-  AddLabel(SFindWithin, 16, 112, 72);
-  FWithin := AddCombo([SFindSheet, SFindBook], 92, 112, 130);
-  AddLabel(SFindOrder, 16, 144, 72);
-  FOrder := AddCombo([SFindRows, SFindColumns], 92, 144, 130);
-  AddLabel(SFindLookIn, 16, 176, 72);
-  FLookIn := AddCombo([SFindFormulas, SFindValues], 92, 176, 130);
+  AddLabel(SRes(@SFindWithin), 16, 112, 88);
+  FWithin := AddCombo([SRes(@SFindSheet), SRes(@SFindBook)], 108, 112, 130);
+  AddLabel(SRes(@SFindOrder), 16, 144, 88);
+  FOrder := AddCombo([SRes(@SFindRows), SRes(@SFindColumns)], 108, 144, 130);
+  AddLabel(SRes(@SFindLookIn), 16, 176, 88);
+  FLookIn := AddCombo([SRes(@SFindFormulas), SRes(@SFindValues)], 108, 176, 130);
   FLookIn.OnChange := LookInChanged;
   FCase := TCheckBox.Create(Self);
   FCase.Parent := ContentPanel;
-  FCase.Caption := SFindCase;
-  FCase.SetBounds(ScaleValue(250), ScaleValue(112), ScaleValue(280), ScaleValue(RowSize));
+  FCase.Caption := SRes(@SFindCase);
+  FCase.SetBounds(ScaleValue(266), ScaleValue(112), ScaleValue(280), ScaleValue(RowSize));
   FWhole := TCheckBox.Create(Self);
   FWhole.Parent := ContentPanel;
-  FWhole.Caption := SFindWhole;
-  FWhole.SetBounds(ScaleValue(250), ScaleValue(144), ScaleValue(280), ScaleValue(RowSize));
-  FStatus := AddLabel('', 250, 176, 294);
+  FWhole.Caption := SRes(@SFindWhole);
+  FWhole.SetBounds(ScaleValue(266), ScaleValue(144), ScaleValue(280), ScaleValue(RowSize));
+  FStatus := AddLabel('', 266, 176, 294);
 
   FList := TGrid.Create(Self);
   FList.Parent := ContentPanel;
@@ -416,10 +503,10 @@ begin
   FList.SelectionMode := smRow;
   FList.Options := [goReadOnly, goGridLines, goColResize];
   FList.DefaultPopupMenus := False;
-  FList.Columns.AddColumn(SFindSheet, ScaleValue(100));
-  FList.Columns.AddColumn(SFindCell, ScaleValue(70));
-  FList.Columns.AddColumn(SFindValues, ScaleValue(150));
-  FList.Columns.AddColumn(SFindFormulas, ScaleValue(218));
+  FList.Columns.AddColumn(SRes(@SFindSheet), ScaleValue(100));
+  FList.Columns.AddColumn(SRes(@SFindCell), ScaleValue(70));
+  FList.Columns.AddColumn(SRes(@SFindValues), ScaleValue(150));
+  FList.Columns.AddColumn(SRes(@SFindFormulas), ScaleValue(218));
   FList.OnGetCellText := HitTextWanted;
   FList.OnCellClick := HitClicked;
   FList.SetBounds(ScaleValue(16), ScaleValue(214), ScaleValue(558), ScaleValue(160));
@@ -481,7 +568,7 @@ procedure TSheetFindDialog.FindNext(AIsBack: Boolean);
 begin
   var Wanted: TSheetSearch;
   if Search(Wanted) then
-    Say(if FGrid.FindNext(Wanted, AIsBack) then '' else SFindNothing);
+    Say(if FGrid.FindNext(Wanted, AIsBack) then '' else SRes(@SFindNothing));
 end;
 
 procedure TSheetFindDialog.NextClicked(Sender: TObject);
@@ -496,7 +583,7 @@ begin
     Exit;
   FHits := FindAllHits(FGrid.Book, Wanted, FGrid.Sheet);
   FList.RowCount := Length(FHits);
-  Say(if FHits = nil then SFindNothing else Format(SFindCount, [Length(FHits)]));
+  Say(if FHits = nil then SRes(@SFindNothing) else Format(SRes(@SFindCount), [Length(FHits)]));
   Arrange;
   FList.Invalidate;
   if FHits <> nil then
@@ -550,7 +637,7 @@ begin
   if not Search(Wanted) then
     Exit;
   var Count := FGrid.ReplaceAll(Wanted);
-  Say(if Count = 0 then SFindNothing else Format(SFindReplaced, [Count]));
+  Say(if Count = 0 then SRes(@SFindNothing) else Format(SRes(@SFindReplaced), [Count]));
 end;
 
 procedure TSheetFindDialog.FooterClicked(AButton: TDialogButton);
@@ -654,7 +741,7 @@ begin
     if Style = slNone then
     begin
       ACanvas.SetFont(Font.Name, Font.Size);
-      ACanvas.DrawTextRect(Place, SBorderNone, taCenter, Theme('text'));
+      ACanvas.DrawTextRect(Place, SRes(@SBorderNone), taCenter, Theme('text'));
       Continue;
     end;
     var Height := SheetLineWidth(Style) * Thick;
@@ -792,7 +879,7 @@ procedure TSheetFormatDialog.InitializeNewForm;
 begin
   inherited;
   ContentPadding := 0;
-  Caption := SFormatTitle;
+  Caption := SRes(@SFormatTitle);
 end;
 
 { what the selected cells have, and where they differ }
@@ -910,11 +997,11 @@ begin
   FPages.Align := alClient;
   FIsFilling := True;
   try
-    BuildNumbers(FPages.AddTab(SFormatNumbers));
-    BuildAlignment(FPages.AddTab(SFormatAlignment));
-    BuildFont(FPages.AddTab(SFormatFont));
-    BuildBorders(FPages.AddTab(SFormatBorders));
-    BuildFill(FPages.AddTab(SFormatFill));
+    BuildNumbers(FPages.AddTab(SRes(@SFormatNumbers)));
+    BuildAlignment(FPages.AddTab(SRes(@SFormatAlignment)));
+    BuildFont(FPages.AddTab(SRes(@SFormatFont)));
+    BuildBorders(FPages.AddTab(SRes(@SFormatBorders)));
+    BuildFill(FPages.AddTab(SRes(@SFormatFill)));
     FPages.TabIndex := 0;
   finally
     FIsFilling := False;
@@ -926,16 +1013,16 @@ end;
 
 procedure TSheetFormatDialog.BuildNumbers(APage: TWinControl);
 begin
-  AddLabel(APage, SFormatCategory, 16, 8, 140);
+  AddLabel(APage, SRes(@SFormatCategory), 16, 8, 140);
   FKinds := TListBox.Create(Self);
   FKinds.Parent := APage;
   FKinds.SetBounds(Px(16), Px(34), Px(140), Px(312));
-  for var Name in [SFormatGeneral, SFormatNumber, SFormatCurrency, SFormatAccounting, SFormatDate, SFormatTime, SFormatPercent,
-    SFormatFraction, SFormatScientific, SFormatText, SFormatSpecial, SFormatCustom] do
+  for var Name in [SRes(@SFormatGeneral), SRes(@SFormatNumber), SRes(@SFormatCurrency), SRes(@SFormatAccounting), SRes(@SFormatDate), SRes(@SFormatTime), SRes(@SFormatPercent),
+    SRes(@SFormatFraction), SRes(@SFormatScientific), SRes(@SFormatText), SRes(@SFormatSpecial), SRes(@SFormatCustom)] do
     FKinds.Add(Name);
   FKinds.OnSelect := KindPicked;
 
-  AddLabel(APage, SFormatSample, 172, 8, 200);
+  AddLabel(APage, SRes(@SFormatSample), 172, 8, 200);
   var Box := TPanel.Create(Self);
   Box.Parent := APage;
   Box.Caption := '';
@@ -947,21 +1034,21 @@ begin
   FSample.Layout := svaCenter;
   FSample.SetBounds(Px(8), Px(2), Px(340), Px(30));
 
-  FDecimalsLabel := AddLabel(APage, SFormatDecimals, 172, 78, 90);
+  FDecimalsLabel := AddLabel(APage, SRes(@SFormatDecimals), 172, 78, 90);
   FDecimals := TSpinEdit.Create(Self);
   FDecimals.Parent := APage;
   FDecimals.Min := 0;
   FDecimals.Max := MaxDecimals;
   FDecimals.SetBounds(Px(268), Px(78), Px(80), Px(RowSize));
   FDecimals.OnChange := NumberChanged;
-  FCommas := AddCheck(APage, SFormatCommas, 172, 110, 356);
+  FCommas := AddCheck(APage, SRes(@SFormatCommas), 172, 110, 356);
   FCommas.OnClick := NumberChanged;
-  FSymbolLabel := AddLabel(APage, SFormatSymbol, 172, 110, 90);
+  FSymbolLabel := AddLabel(APage, SRes(@SFormatSymbol), 172, 110, 90);
   FSymbols := AddCombo(APage, [], 268, 110, 120);
   for var I := 0 to High(CurrencyNames) do
-    FSymbols.Items.Add(if I = 0 then SFormatNoSymbol else CurrencyNames[I]);
+    FSymbols.Items.Add(if I = 0 then SRes(@SFormatNoSymbol) else CurrencyNames[I]);
   FSymbols.OnChange := NumberChanged;
-  FListLabel := AddLabel(APage, SFormatKindList, 172, 144, 200);
+  FListLabel := AddLabel(APage, SRes(@SFormatKindList), 172, 144, 200);
   FCustom := TEdit.Create(Self);
   FCustom.Parent := APage;
   FCustom.SetBounds(Px(172), Px(104), Px(356), Px(RowSize));
@@ -989,7 +1076,7 @@ begin
     FCustom.Visible := Kind = fkCustom;
     FFormats.Visible := Kind in [fkNumber, fkCurrency, fkDate, fkTime, fkFraction, fkSpecial, fkCustom];
     FListLabel.Visible := FFormats.Visible;
-    FListLabel.Caption := if Kind in [fkNumber, fkCurrency] then SFormatNegatives else SFormatKindList;
+    FListLabel.Caption := if Kind in [fkNumber, fkCurrency] then SRes(@SFormatNegatives) else SRes(@SFormatKindList);
     FDecimals.Value := FChoice.Decimals;
     FCommas.Checked := FChoice.HasCommas;
     FSymbols.ItemIndex := FChoice.Symbol;
@@ -1009,8 +1096,8 @@ begin
               (if Kind = fkFraction then '   (' + Offered + ')' else ''));
         end;
       fkSpecial:
-        for var Name in [SSpecialPost6, SSpecialPost5, SSpecialPhone3, SSpecialPhone4, SSpecialResident, SSpecialHanja,
-          SSpecialFormalHanja, SSpecialHangul] do
+        for var Name in [SRes(@SSpecialPost6), SRes(@SSpecialPost5), SRes(@SSpecialPhone3), SRes(@SSpecialPhone4), SRes(@SSpecialResident), SRes(@SSpecialHanja),
+          SRes(@SSpecialFormalHanja), SRes(@SSpecialHangul)] do
           FFormats.Add(Name);
       fkCustom:
         begin
@@ -1127,11 +1214,11 @@ end;
 
 procedure TSheetFormatDialog.BuildAlignment(APage: TWinControl);
 begin
-  AddLabel(APage, SAlignHorizontal, 16, 16, 80);
-  FHAlign := AddCombo(APage, [SAlignGeneral, SAlignLeft, SAlignCenter, SAlignRight, SAlignJustify], 100, 16, 180);
+  AddLabel(APage, SRes(@SAlignHorizontal), 16, 16, 80);
+  FHAlign := AddCombo(APage, [SRes(@SAlignGeneral), SRes(@SAlignLeft), SRes(@SAlignCenter), SRes(@SAlignRight), SRes(@SAlignJustify)], 100, 16, 180);
   FHAlign.ItemIndex := if sfHAlign in FMixed then -1 else Ord(FStyle.HAlign);
   FHAlign.OnChange := AlignmentChanged;
-  AddLabel(APage, SAlignIndent, 300, 16, 70);
+  AddLabel(APage, SRes(@SAlignIndent), 300, 16, 70);
   FIndent := TSpinEdit.Create(Self);
   FIndent.Parent := APage;
   FIndent.Min := 0;
@@ -1141,14 +1228,14 @@ begin
   if sfIndent in FMixed then
     FIndent.Text := '';
   FIndent.OnChange := AlignmentChanged;
-  AddLabel(APage, SAlignVertical, 16, 50, 80);
-  FVAlign := AddCombo(APage, [SAlignTop, SAlignCenter, SAlignBottom], 100, 50, 180);
+  AddLabel(APage, SRes(@SAlignVertical), 16, 50, 80);
+  FVAlign := AddCombo(APage, [SRes(@SAlignTop), SRes(@SAlignCenter), SRes(@SAlignBottom)], 100, 50, 180);
   FVAlign.ItemIndex := if sfVAlign in FMixed then -1 else Ord(FStyle.VAlign);
   FVAlign.OnChange := AlignmentChanged;
-  FWrap := AddCheck(APage, SAlignWrap, 16, 96, 300);
+  FWrap := AddCheck(APage, SRes(@SAlignWrap), 16, 96, 300);
   FWrap.State := if sfWrap in FMixed then cbGrayed else (if FStyle.Wrap then cbChecked else cbUnchecked);
   FWrap.OnClick := AlignmentChanged;
-  FMerge := AddCheck(APage, SAlignMerge, 16, 126, 300);
+  FMerge := AddCheck(APage, SRes(@SAlignMerge), 16, 126, 300);
   FMerge.Checked := FIsMerged;
   FMerge.Enabled := (Length(FGrid.Areas) = 1) and (FIsMerged or not FGrid.CurrentArea.IsCell);
 end;
@@ -1207,23 +1294,23 @@ end;
 
 procedure TSheetFormatDialog.BuildFont(APage: TWinControl);
 begin
-  AddLabel(APage, SFormatFont, 16, 8, 220);
+  AddLabel(APage, SRes(@SFormatFont), 16, 8, 220);
   FFontName := TFontComboBox.Create(Self);
   FFontName.Parent := APage;
   FFontName.SetBounds(Px(16), Px(34), Px(240), Px(RowSize));
-  AddLabel(APage, SFontStyle, 268, 8, 140);
-  FFontStyle := AddCombo(APage, [SFontRegular, SFontItalic, SFontBold, SFontBoldItalic], 268, 34, 150);
-  AddLabel(APage, SFontSize, 430, 8, 98);
+  AddLabel(APage, SRes(@SFontStyle), 268, 8, 140);
+  FFontStyle := AddCombo(APage, [SRes(@SFontRegular), SRes(@SFontItalic), SRes(@SFontBold), SRes(@SFontBoldItalic)], 268, 34, 150);
+  AddLabel(APage, SRes(@SFontSize), 430, 8, 98);
   FFontSize := TFontSizeComboBox.Create(Self);
   FFontSize.Parent := APage;
   FFontSize.SetBounds(Px(430), Px(34), Px(98), Px(RowSize));
-  FUnderline := AddCheck(APage, SFontUnderline, 16, 76, 200);
-  FStrike := AddCheck(APage, SFontStrike, 16, 106, 200);
-  AddLabel(APage, SFontColor, 268, 76, 60);
+  FUnderline := AddCheck(APage, SRes(@SFontUnderline), 16, 76, 200);
+  FStrike := AddCheck(APage, SRes(@SFontStrike), 16, 106, 200);
+  AddLabel(APage, SRes(@SFontColor), 268, 76, 60);
   FFontColor := TColorButton.Create(Self);
   FFontColor.Parent := APage;
   FFontColor.SetBounds(Px(332), Px(76), Px(196), Px(RowSize));
-  AddLabel(APage, SFormatSample, 16, 146, 200);
+  AddLabel(APage, SRes(@SFormatSample), 16, 146, 200);
   FFontSample := TPanel.Create(Self);
   FFontSample.Parent := APage;
   FFontSample.Caption := '';
@@ -1333,23 +1420,23 @@ end;
 procedure TSheetFormatDialog.BuildBorders(APage: TWinControl);
 begin
   AddLineIcons;
-  AddLabel(APage, SBorderLine, 16, 8, 160);
+  AddLabel(APage, SRes(@SBorderLine), 16, 8, 160);
   FLines := TSheetLinePicker.Create(Self);
   FLines.Parent := APage;
   FLines.SetBounds(Px(16), Px(34), Px(176), Px(136));
-  AddLabel(APage, SFontColor, 16, 180, 40);
+  AddLabel(APage, SRes(@SFontColor), 16, 180, 40);
   FLineColor := TColorButton.Create(Self);
   FLineColor.Parent := APage;
   FLineColor.Color := clBlack;
   FLineColor.SetBounds(Px(56), Px(180), Px(136), Px(RowSize));
   FLineColor.OnChange := LineColorChanged;
 
-  AddButton(APage, SBorderNone, 'border-none', 212, 34, 100,
+  AddButton(APage, SRes(@SBorderNone), 'border-none', 212, 34, 100,
     procedure
     begin
       SetEdges([seTop, seBottom, seLeft, seRight, seInnerRows, seInnerCols], False);
     end);
-  AddButton(APage, SBorderOutline, 'border-outer', 320, 34, 100,
+  AddButton(APage, SRes(@SBorderOutline), 'border-outer', 320, 34, 100,
     procedure
     begin
       SetEdges([seTop, seBottom, seLeft, seRight], True);
@@ -1361,7 +1448,7 @@ begin
     HasRows := HasRows or (Area.RowCount > 1);
     HasCols := HasCols or (Area.ColCount > 1);
   end;
-  AddButton(APage, SBorderInside, 'border-inner', 428, 34, 100,
+  AddButton(APage, SRes(@SBorderInside), 'border-inner', 428, 34, 100,
     procedure
     begin
       SetEdges([seInnerRows, seInnerCols], True);
@@ -1425,8 +1512,8 @@ end;
 
 procedure TSheetFormatDialog.BuildFill(APage: TWinControl);
 begin
-  AddLabel(APage, SFillColor, 16, 8, 200);
-  AddButton(APage, SFillNone, '', 16, 34, 120, procedure begin FillPicked(nil, clNone); end);
+  AddLabel(APage, SRes(@SFillColor), 16, 8, 200);
+  AddButton(APage, SRes(@SFillNone), '', 16, 34, 120, procedure begin FillPicked(nil, clNone); end);
   FFill := TColorPalette.Create(Self);
   FFill.Parent := APage;
   FFill.Left := Px(16);
@@ -1434,7 +1521,7 @@ begin
   if not (sfFill in FMixed) then
     FFill.Selected := ColorOfSheet(FStyle.Fill, clNone);
   FFill.OnPick := FillPicked;
-  AddLabel(APage, SFormatSample, 340, 8, 180);
+  AddLabel(APage, SRes(@SFormatSample), 340, 8, 180);
   FFillSample := TPanel.Create(Self);
   FFillSample.Parent := APage;
   FFillSample.Caption := '';
@@ -1460,7 +1547,7 @@ begin
     FStyle.NumberFormat := FChoice.AsFormat;
     if not IsUsableFormat(FStyle.NumberFormat) then
     begin
-      MessageDlg(SFormatWrong, mtWarning, [mbOK], 0);
+      MessageDlg(SRes(@SFormatWrong), mtWarning, [mbOK], 0);
       Exit(False);
     end;
   end;
@@ -1518,5 +1605,104 @@ begin
   else if Apply then
     ModalResult := mrOk;
 end;
+
+var
+  SheetDialogStrings: array[0..89] of TResStringItem;
+
+initialization
+  SheetDialogStrings[0].Res := @SFindTitle; SheetDialogStrings[0].Name := 'SFindTitle';
+  SheetDialogStrings[1].Res := @SFindTab; SheetDialogStrings[1].Name := 'SFindTab';
+  SheetDialogStrings[2].Res := @SReplaceTab; SheetDialogStrings[2].Name := 'SReplaceTab';
+  SheetDialogStrings[3].Res := @SFindText; SheetDialogStrings[3].Name := 'SFindText';
+  SheetDialogStrings[4].Res := @SReplaceText; SheetDialogStrings[4].Name := 'SReplaceText';
+  SheetDialogStrings[5].Res := @SFindWithin; SheetDialogStrings[5].Name := 'SFindWithin';
+  SheetDialogStrings[6].Res := @SFindSheet; SheetDialogStrings[6].Name := 'SFindSheet';
+  SheetDialogStrings[7].Res := @SFindBook; SheetDialogStrings[7].Name := 'SFindBook';
+  SheetDialogStrings[8].Res := @SFindOrder; SheetDialogStrings[8].Name := 'SFindOrder';
+  SheetDialogStrings[9].Res := @SFindRows; SheetDialogStrings[9].Name := 'SFindRows';
+  SheetDialogStrings[10].Res := @SFindColumns; SheetDialogStrings[10].Name := 'SFindColumns';
+  SheetDialogStrings[11].Res := @SFindLookIn; SheetDialogStrings[11].Name := 'SFindLookIn';
+  SheetDialogStrings[12].Res := @SFindFormulas; SheetDialogStrings[12].Name := 'SFindFormulas';
+  SheetDialogStrings[13].Res := @SFindValues; SheetDialogStrings[13].Name := 'SFindValues';
+  SheetDialogStrings[14].Res := @SFindCase; SheetDialogStrings[14].Name := 'SFindCase';
+  SheetDialogStrings[15].Res := @SFindWhole; SheetDialogStrings[15].Name := 'SFindWhole';
+  SheetDialogStrings[16].Res := @SFindReplaceAll; SheetDialogStrings[16].Name := 'SFindReplaceAll';
+  SheetDialogStrings[17].Res := @SFindReplace; SheetDialogStrings[17].Name := 'SFindReplace';
+  SheetDialogStrings[18].Res := @SFindAll; SheetDialogStrings[18].Name := 'SFindAll';
+  SheetDialogStrings[19].Res := @SFindNextOne; SheetDialogStrings[19].Name := 'SFindNextOne';
+  SheetDialogStrings[20].Res := @SFindNothing; SheetDialogStrings[20].Name := 'SFindNothing';
+  SheetDialogStrings[21].Res := @SFindCount; SheetDialogStrings[21].Name := 'SFindCount';
+  SheetDialogStrings[22].Res := @SFindReplaced; SheetDialogStrings[22].Name := 'SFindReplaced';
+  SheetDialogStrings[23].Res := @SFindCell; SheetDialogStrings[23].Name := 'SFindCell';
+  SheetDialogStrings[24].Res := @SFormatTitle; SheetDialogStrings[24].Name := 'SFormatTitle';
+  SheetDialogStrings[25].Res := @SFormatNumbers; SheetDialogStrings[25].Name := 'SFormatNumbers';
+  SheetDialogStrings[26].Res := @SFormatAlignment; SheetDialogStrings[26].Name := 'SFormatAlignment';
+  SheetDialogStrings[27].Res := @SFormatFont; SheetDialogStrings[27].Name := 'SFormatFont';
+  SheetDialogStrings[28].Res := @SFormatBorders; SheetDialogStrings[28].Name := 'SFormatBorders';
+  SheetDialogStrings[29].Res := @SFormatFill; SheetDialogStrings[29].Name := 'SFormatFill';
+  SheetDialogStrings[30].Res := @SFormatCategory; SheetDialogStrings[30].Name := 'SFormatCategory';
+  SheetDialogStrings[31].Res := @SFormatSample; SheetDialogStrings[31].Name := 'SFormatSample';
+  SheetDialogStrings[32].Res := @SFormatGeneral; SheetDialogStrings[32].Name := 'SFormatGeneral';
+  SheetDialogStrings[33].Res := @SFormatNumber; SheetDialogStrings[33].Name := 'SFormatNumber';
+  SheetDialogStrings[34].Res := @SFormatCurrency; SheetDialogStrings[34].Name := 'SFormatCurrency';
+  SheetDialogStrings[35].Res := @SFormatAccounting; SheetDialogStrings[35].Name := 'SFormatAccounting';
+  SheetDialogStrings[36].Res := @SFormatDate; SheetDialogStrings[36].Name := 'SFormatDate';
+  SheetDialogStrings[37].Res := @SFormatTime; SheetDialogStrings[37].Name := 'SFormatTime';
+  SheetDialogStrings[38].Res := @SFormatPercent; SheetDialogStrings[38].Name := 'SFormatPercent';
+  SheetDialogStrings[39].Res := @SFormatFraction; SheetDialogStrings[39].Name := 'SFormatFraction';
+  SheetDialogStrings[40].Res := @SFormatScientific; SheetDialogStrings[40].Name := 'SFormatScientific';
+  SheetDialogStrings[41].Res := @SFormatText; SheetDialogStrings[41].Name := 'SFormatText';
+  SheetDialogStrings[42].Res := @SFormatSpecial; SheetDialogStrings[42].Name := 'SFormatSpecial';
+  SheetDialogStrings[43].Res := @SFormatCustom; SheetDialogStrings[43].Name := 'SFormatCustom';
+  SheetDialogStrings[44].Res := @SFormatDecimals; SheetDialogStrings[44].Name := 'SFormatDecimals';
+  SheetDialogStrings[45].Res := @SFormatCommas; SheetDialogStrings[45].Name := 'SFormatCommas';
+  SheetDialogStrings[46].Res := @SFormatSymbol; SheetDialogStrings[46].Name := 'SFormatSymbol';
+  SheetDialogStrings[47].Res := @SFormatNoSymbol; SheetDialogStrings[47].Name := 'SFormatNoSymbol';
+  SheetDialogStrings[48].Res := @SFormatNegatives; SheetDialogStrings[48].Name := 'SFormatNegatives';
+  SheetDialogStrings[49].Res := @SFormatKindList; SheetDialogStrings[49].Name := 'SFormatKindList';
+  SheetDialogStrings[50].Res := @SFormatWrong; SheetDialogStrings[50].Name := 'SFormatWrong';
+  SheetDialogStrings[51].Res := @SSpecialPost6; SheetDialogStrings[51].Name := 'SSpecialPost6';
+  SheetDialogStrings[52].Res := @SSpecialPost5; SheetDialogStrings[52].Name := 'SSpecialPost5';
+  SheetDialogStrings[53].Res := @SSpecialPhone3; SheetDialogStrings[53].Name := 'SSpecialPhone3';
+  SheetDialogStrings[54].Res := @SSpecialPhone4; SheetDialogStrings[54].Name := 'SSpecialPhone4';
+  SheetDialogStrings[55].Res := @SSpecialResident; SheetDialogStrings[55].Name := 'SSpecialResident';
+  SheetDialogStrings[56].Res := @SSpecialHanja; SheetDialogStrings[56].Name := 'SSpecialHanja';
+  SheetDialogStrings[57].Res := @SSpecialFormalHanja; SheetDialogStrings[57].Name := 'SSpecialFormalHanja';
+  SheetDialogStrings[58].Res := @SSpecialHangul; SheetDialogStrings[58].Name := 'SSpecialHangul';
+  SheetDialogStrings[59].Res := @SAlignHorizontal; SheetDialogStrings[59].Name := 'SAlignHorizontal';
+  SheetDialogStrings[60].Res := @SAlignVertical; SheetDialogStrings[60].Name := 'SAlignVertical';
+  SheetDialogStrings[61].Res := @SAlignIndent; SheetDialogStrings[61].Name := 'SAlignIndent';
+  SheetDialogStrings[62].Res := @SAlignGeneral; SheetDialogStrings[62].Name := 'SAlignGeneral';
+  SheetDialogStrings[63].Res := @SAlignLeft; SheetDialogStrings[63].Name := 'SAlignLeft';
+  SheetDialogStrings[64].Res := @SAlignCenter; SheetDialogStrings[64].Name := 'SAlignCenter';
+  SheetDialogStrings[65].Res := @SAlignRight; SheetDialogStrings[65].Name := 'SAlignRight';
+  SheetDialogStrings[66].Res := @SAlignJustify; SheetDialogStrings[66].Name := 'SAlignJustify';
+  SheetDialogStrings[67].Res := @SAlignTop; SheetDialogStrings[67].Name := 'SAlignTop';
+  SheetDialogStrings[68].Res := @SAlignBottom; SheetDialogStrings[68].Name := 'SAlignBottom';
+  SheetDialogStrings[69].Res := @SAlignWrap; SheetDialogStrings[69].Name := 'SAlignWrap';
+  SheetDialogStrings[70].Res := @SAlignMerge; SheetDialogStrings[70].Name := 'SAlignMerge';
+  SheetDialogStrings[71].Res := @SFontStyle; SheetDialogStrings[71].Name := 'SFontStyle';
+  SheetDialogStrings[72].Res := @SFontSize; SheetDialogStrings[72].Name := 'SFontSize';
+  SheetDialogStrings[73].Res := @SFontRegular; SheetDialogStrings[73].Name := 'SFontRegular';
+  SheetDialogStrings[74].Res := @SFontItalic; SheetDialogStrings[74].Name := 'SFontItalic';
+  SheetDialogStrings[75].Res := @SFontBold; SheetDialogStrings[75].Name := 'SFontBold';
+  SheetDialogStrings[76].Res := @SFontBoldItalic; SheetDialogStrings[76].Name := 'SFontBoldItalic';
+  SheetDialogStrings[77].Res := @SFontUnderline; SheetDialogStrings[77].Name := 'SFontUnderline';
+  SheetDialogStrings[78].Res := @SFontStrike; SheetDialogStrings[78].Name := 'SFontStrike';
+  SheetDialogStrings[79].Res := @SFontColor; SheetDialogStrings[79].Name := 'SFontColor';
+  SheetDialogStrings[80].Res := @SBorderLine; SheetDialogStrings[80].Name := 'SBorderLine';
+  SheetDialogStrings[81].Res := @SBorderNone; SheetDialogStrings[81].Name := 'SBorderNone';
+  SheetDialogStrings[82].Res := @SBorderOutline; SheetDialogStrings[82].Name := 'SBorderOutline';
+  SheetDialogStrings[83].Res := @SBorderInside; SheetDialogStrings[83].Name := 'SBorderInside';
+  SheetDialogStrings[84].Res := @SFillColor; SheetDialogStrings[84].Name := 'SFillColor';
+  SheetDialogStrings[85].Res := @SFillNone; SheetDialogStrings[85].Name := 'SFillNone';
+  SheetDialogStrings[86].Res := @STableTitle; SheetDialogStrings[86].Name := 'STableTitle';
+  SheetDialogStrings[87].Res := @STablePlace; SheetDialogStrings[87].Name := 'STablePlace';
+  SheetDialogStrings[88].Res := @STableHeader; SheetDialogStrings[88].Name := 'STableHeader';
+  SheetDialogStrings[89].Res := @STableWrong; SheetDialogStrings[89].Name := 'STableWrong';
+  RegisterLangStrings('Vcl.SheetDialogs', SheetDialogStrings);
+
+finalization
+  UnregisterLangStrings(SheetDialogStrings);
 
 end.

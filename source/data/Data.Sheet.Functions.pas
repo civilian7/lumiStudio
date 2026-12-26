@@ -27,7 +27,8 @@ uses
   System.Generics.Defaults,
   Data.Sheet.Types,
   Data.Sheet.Formulas,
-  Data.Sheet.Formats;
+  Data.Sheet.Formats,
+  Data.Sheet.Filters;
 {$ENDREGION}
 
 { ---- numbers ---- }
@@ -309,9 +310,11 @@ begin
     if C.Args[I].Kind = okMissing then
       Continue;
     var IsArea := C.Args[I].Kind = okArea;
+    { while a filter lets only some rows through, SUBTOTAL leaves out all hidden ones of the sheet }
+    var IsSeenOnly := SkipsHidden or (IsArea and not IsAggregate and C.Args[I].Cells.IsFiltered);
     for var J := 0 to C.Args[I].FilledRows - 1 do
     begin
-      if IsArea and SkipsHidden and C.Args[I].Cells.IsHiddenRow(C.Args[I].Area.Top + J) then
+      if IsArea and IsSeenOnly and C.Args[I].Cells.IsHiddenRow(C.Args[I].Area.Top + J) then
         Continue;
       for var K := 0 to C.Args[I].FilledCols - 1 do
       begin
@@ -325,6 +328,8 @@ begin
         begin
           if not SkipsErrors and (Which <> 2) and (Which <> 3) then
             C.Fail(Item^.Text);
+          if not SkipsErrors then
+            Inc(Filled);
           Continue;
         end;
         Inc(Filled);
@@ -728,54 +733,6 @@ type
     procedure Read(const AFrom: TSheetValue);
     function Fits(AItem: PSheetValue): Boolean;
   end;
-
-{ * any letters, ? any one, ~ takes the next as it is }
-function FitsPattern(const AText, APattern: string): Boolean;
-begin
-  var T := 1;
-  var P := 1;
-  var StarAt := 0;
-  var Resume := 0;
-  while T <= Length(AText) do
-  begin
-    var Wanted := if P <= Length(APattern) then APattern[P] else #0;
-    if (Wanted = '*') and (P <= Length(APattern)) then
-    begin
-      StarAt := P;
-      Resume := T;
-      Inc(P);
-      Continue;
-    end;
-    var Step := 1;
-    var IsAny := Wanted = '?';
-    if (Wanted = '~') and (P < Length(APattern)) then
-    begin
-      Wanted := APattern[P + 1];
-      Step := 2;
-    end;
-    if (P <= Length(APattern)) and (IsAny or (Wanted = AText[T])) then
-    begin
-      Inc(P, Step);
-      Inc(T);
-    end
-    else if StarAt > 0 then
-    begin
-      Inc(Resume);
-      T := Resume;
-      P := StarAt + 1;
-    end
-    else
-      Exit(False);
-  end;
-  while (P <= Length(APattern)) and (APattern[P] = '*') do
-    Inc(P);
-  Result := P > Length(APattern);
-end;
-
-function HasPatternSigns(const AText: string): Boolean;
-begin
-  Result := (Pos('*', AText) > 0) or (Pos('?', AText) > 0) or (Pos('~', AText) > 0);
-end;
 
 procedure TCriterion.Read(const AFrom: TSheetValue);
 begin

@@ -51,6 +51,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math,
+  System.Lang,
   Data.Sheet.Formats;
 {$ENDREGION}
 
@@ -348,7 +349,7 @@ begin
   if Plain.IsNumber and (Format = '') and (Pos('%', AHit.Sheet.Style[AHit.Row, AHit.Col].NumberFormat) > 0) then
     ABook.SetCellValue(AHit.Sheet, AHit.Row, AHit.Col, Plain)
   else if not ABook.TypeIn(AHit.Sheet, AHit.Row, AHit.Col, Text) then
-    raise ESpreadsheet.Create(SSheetBadFormula);
+    raise ESpreadsheet.Create(SRes(@SSheetBadFormula));
 end;
 
 function ReplaceAllHits(ABook: TSheetBook; const ASearch: TSheetSearch; ASheet: TSheet; out AProblem: string): Integer;

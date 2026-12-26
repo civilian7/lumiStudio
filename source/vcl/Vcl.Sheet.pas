@@ -58,8 +58,19 @@ type
     property OnTabMoved: TNotifyEvent read FOnTabMoved write FOnTabMoved;
   end;
 
+  { a text of the tool bar, which changes with the language }
+  TSheetToolText = record
+    Item: TToolItem;
+    { of the list of Item; nil: the hint of Item }
+    Line: TToolSubItem;
+    Text: PResStringRec;
+    Keys: string;
+  end;
+
   TSpreadsheet = class(TPanel)
   strict private
+    FToolTexts: TArray<TSheetToolText>;
+    FFormats: TBarDropdownItem;
     FBook: TSheetBook;
     FGrid: TSheetGrid;
     FTools: TToolBar;
@@ -113,6 +124,8 @@ type
     procedure FeatureToggled(Sender: TObject; AFeature: TFontFeature; AOn: Boolean);
     procedure ColorPicked(Sender: TObject; AKind: TColorKind; AColor: TColor);
 
+    procedure SayHint(AItem: TToolItem; AText: PResStringRec; const AKeys: string = '');
+    procedure AddLine(AItem: TBarDropdownItem; AText: PResStringRec; const AIcon: string; const AAction: TProc);
     procedure FillTools;
     procedure ShowState;
     procedure ShowTotals;
@@ -127,6 +140,7 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    procedure ApplyLanguage; override;
 
     { an empty workbook }
     procedure NewBook;
@@ -140,6 +154,8 @@ type
     { 'B2', 'B2:C5', 'Sheet2!A1' or a name; False when there is no such place }
     function GoToPlace(const AText: string): Boolean;
     procedure AskFind(AIsReplacing: Boolean = False);
+    { the range of a new table, and whether it has names }
+    procedure AskTable;
     { the format of the selected cells }
     procedure AskFormat;
 
@@ -168,6 +184,7 @@ uses
   Winapi.Windows,
   System.Math,
   System.StrUtils,
+  System.Lang,
   Vcl.Dialogs,
   Vcl.InputDialog,
   Vcl.TabStyleRenderer,
@@ -197,6 +214,11 @@ resourcestring
   SSheetSort = '정렬';
   SSheetSortUp = '오름차순 정렬';
   SSheetSortDown = '내림차순 정렬';
+  SSheetTable = '표 만들기...';
+  SSheetTotalsRow = '요약 행';
+  SSheetFilter = '필터';
+  SSheetFilterClear = '필터 지우기';
+  SSheetFilterAgain = '필터 다시 적용';
   SSheetHide = '숨기기';
   SSheetShow = '숨기기 취소';
   SSheetFit = '자동 맞춤';
@@ -378,7 +400,7 @@ begin
   FAddButton.Margins.SetBounds(2, 2, 2, 2);
   FAddButton.Width := 28;
   FAddButton.Caption := '+';
-  FAddButton.Hint := SSheetNewTab;
+  FAddButton.Hint := SRes(@SSheetNewTab);
   FAddButton.ShowHint := True;
   FAddButton.TabStop := False;
   FAddButton.OnClick := AddClicked;
@@ -613,7 +635,10 @@ begin
   var Numbers := 0;
   var Sum := 0.0;
   var Cells := FGrid.Sheet;
+  var Areas: TArray<TSheetArea> := nil;
   for var Area in FGrid.Areas do
+    Areas := Areas + Cells.SeenParts(Area);
+  for var Area in Areas do
     for var I := Area.Top to Min(Area.Bottom, Cells.UsedRows - 1) do
       for var J := Area.Left to Min(Area.Right, Cells.UsedCols - 1) do
       begin
@@ -632,23 +657,66 @@ begin
   begin
     { in the format of the active cell }
     var Format := Cells.Style[FGrid.ActiveRow, FGrid.ActiveCol].NumberFormat;
-    Text := System.SysUtils.Format(SSheetTotals, [ShowValue(TSheetValue.OfNumber(Sum / Numbers), Format), Count,
+    Text := System.SysUtils.Format(SRes(@SSheetTotals), [ShowValue(TSheetValue.OfNumber(Sum / Numbers), Format), Count,
       ShowValue(TSheetValue.OfNumber(Sum), Format)]);
   end
   else if Count > 1 then
-    Text := System.SysUtils.Format(SSheetOnlyCount, [Count]);
+    Text := System.SysUtils.Format(SRes(@SSheetOnlyCount), [Count]);
   FTotals.Caption := Text;
   PlaceTabs;
 end;
 
 { ---- the tool bar ---- }
 
+procedure TSpreadsheet.ApplyLanguage;
+begin
+  inherited;
+  { the menus are made anew each time; the tools, among which an application may have its own, are not }
+  for var I := 0 to FTools.Items.Count - 1 do
+    for var Text in FToolTexts do
+    begin
+      if Text.Item <> FTools.Items[I] then
+        Continue;
+      if Text.Line = nil then
+        Text.Item.Hint := SRes(Text.Text) + Text.Keys
+      else
+        for var J := 0 to Text.Item.SubItems.Count - 1 do
+          if Text.Item.SubItems[J] = Text.Line then
+            Text.Line.Caption := SRes(Text.Text);
+    end;
+  FFormats.Caption := SRes(@SSheetFormat);
+  FAddButton.Hint := SRes(@SSheetNewTab);
+  if (FFinder <> nil) and not FFinder.Visible then
+    FreeAndNil(FFinder);
+  ShowState;
+  ShowTotals;
+end;
+
+procedure TSpreadsheet.SayHint(AItem: TToolItem; AText: PResStringRec; const AKeys: string);
+begin
+  var Said := Default(TSheetToolText);
+  Said.Item := AItem;
+  Said.Text := AText;
+  Said.Keys := AKeys;
+  FToolTexts := FToolTexts + [Said];
+  AItem.Hint := SRes(AText) + AKeys;
+end;
+
+procedure TSpreadsheet.AddLine(AItem: TBarDropdownItem; AText: PResStringRec; const AIcon: string; const AAction: TProc);
+begin
+  var Said := Default(TSheetToolText);
+  Said.Item := AItem;
+  Said.Text := AText;
+  Said.Line := AItem.AddItem(SRes(AText), AIcon, clNone, AAction);
+  FToolTexts := FToolTexts + [Said];
+end;
+
 procedure TSpreadsheet.FillTools;
 begin
   FUndoItem := FTools.AddButton('undo', procedure begin FGrid.UndoLast; end);
-  FUndoItem.Hint := SSheetUndo + ' (Ctrl+Z)';
+  SayHint(FUndoItem, @SSheetUndo, ' (Ctrl+Z)');
   FRedoItem := FTools.AddButton('redo', procedure begin FGrid.RedoLast; end);
-  FRedoItem.Hint := SSheetRedo + ' (Ctrl+Y)';
+  SayHint(FRedoItem, @SSheetRedo, ' (Ctrl+Y)');
   FTools.AddSeparator;
   FTools.AddFontNameCombo;
   FTools.AddFontSizeCombo;
@@ -661,20 +729,20 @@ begin
   FTools.OnColorChange := ColorPicked;
 
   var Borders := FTools.AddSplitButton('border-all', procedure begin FGrid.BorderSelected(bpAll); end);
-  Borders.Hint := SSheetBorders;
-  Borders.AddItem(SSheetBorderBottom, 'border-bottom', clNone, procedure begin FGrid.BorderSelected(bpBottom); end);
-  Borders.AddItem(SSheetBorderTop, 'border-top', clNone, procedure begin FGrid.BorderSelected(bpTop); end);
-  Borders.AddItem(SSheetBorderLeft, 'border-left', clNone, procedure begin FGrid.BorderSelected(bpLeft); end);
-  Borders.AddItem(SSheetBorderRight, 'border-right', clNone, procedure begin FGrid.BorderSelected(bpRight); end);
-  Borders.AddItem(SSheetBorderNone, 'border-none', clNone, procedure begin FGrid.BorderSelected(bpNone); end);
-  Borders.AddItem(SSheetBorderAll, 'border-all', clNone, procedure begin FGrid.BorderSelected(bpAll); end);
-  Borders.AddItem(SSheetBorderOutline, 'border-outer', clNone, procedure begin FGrid.BorderSelected(bpOutline); end);
-  Borders.AddItem(SSheetBorderThick, 'border-outer', clNone, procedure begin FGrid.BorderSelected(bpOutline, slMedium); end);
+  SayHint(Borders, @SSheetBorders);
+  AddLine(Borders, @SSheetBorderBottom, 'border-bottom', procedure begin FGrid.BorderSelected(bpBottom); end);
+  AddLine(Borders, @SSheetBorderTop, 'border-top', procedure begin FGrid.BorderSelected(bpTop); end);
+  AddLine(Borders, @SSheetBorderLeft, 'border-left', procedure begin FGrid.BorderSelected(bpLeft); end);
+  AddLine(Borders, @SSheetBorderRight, 'border-right', procedure begin FGrid.BorderSelected(bpRight); end);
+  AddLine(Borders, @SSheetBorderNone, 'border-none', procedure begin FGrid.BorderSelected(bpNone); end);
+  AddLine(Borders, @SSheetBorderAll, 'border-all', procedure begin FGrid.BorderSelected(bpAll); end);
+  AddLine(Borders, @SSheetBorderOutline, 'border-outer', procedure begin FGrid.BorderSelected(bpOutline); end);
+  AddLine(Borders, @SSheetBorderThick, 'border-outer', procedure begin FGrid.BorderSelected(bpOutline, slMedium); end);
   FTools.AddSeparator;
 
-  var Side := procedure(const AIcon, AHint: string; ASide: TSheetHAlign)
+  var Side := procedure(const AIcon: string; AHint: PResStringRec; ASide: TSheetHAlign)
     begin
-      FTools.AddButton(AIcon,
+      SayHint(FTools.AddButton(AIcon,
         procedure
         begin
           { once more takes it back }
@@ -684,14 +752,14 @@ begin
             begin
               AStyle.HAlign := if IsOn then haGeneral else ASide;
             end);
-        end).Hint := AHint;
+        end), AHint);
     end;
-  Side('text-align-left', SSheetLeft, haLeft);
-  Side('text-align-center', SSheetCenter, haCenter);
-  Side('text-align-right', SSheetRight, haRight);
-  var Upright := procedure(const AIcon, AHint: string; APlace: TSheetVAlign)
+  Side('text-align-left', @SSheetLeft, haLeft);
+  Side('text-align-center', @SSheetCenter, haCenter);
+  Side('text-align-right', @SSheetRight, haRight);
+  var Upright := procedure(const AIcon: string; AHint: PResStringRec; APlace: TSheetVAlign)
     begin
-      FTools.AddButton(AIcon,
+      SayHint(FTools.AddButton(AIcon,
         procedure
         begin
           FGrid.StyleSelected(
@@ -699,12 +767,12 @@ begin
             begin
               AStyle.VAlign := APlace;
             end);
-        end).Hint := AHint;
+        end), AHint);
     end;
-  Upright('align-top', SSheetTop, vaTop);
-  Upright('align-center-v', SSheetMiddle, vaMiddle);
-  Upright('align-bottom', SSheetBottom, vaBottom);
-  FTools.AddButton('wrap',
+  Upright('align-top', @SSheetTop, vaTop);
+  Upright('align-center-v', @SSheetMiddle, vaMiddle);
+  Upright('align-bottom', @SSheetBottom, vaBottom);
+  SayHint(FTools.AddButton('wrap',
     procedure
     begin
       var IsOn := not FGrid.Sheet.Style[FGrid.ActiveRow, FGrid.ActiveCol].Wrap;
@@ -713,43 +781,49 @@ begin
         begin
           AStyle.Wrap := IsOn;
         end);
-    end).Hint := SSheetWrap;
-  FTools.AddButton('table-merge', procedure begin FGrid.ToggleMerge; end).Hint := SSheetMerge;
+    end), @SSheetWrap);
+  SayHint(FTools.AddButton('table-merge', procedure begin FGrid.ToggleMerge; end), @SSheetMerge);
   FTools.AddSeparator;
 
-  var Formats := FTools.AddDropdown(SSheetFormat);
-  var Offer := procedure(const ACaption, AFormat: string)
+  FFormats := FTools.AddDropdown(SRes(@SSheetFormat));
+  var Formats := FFormats;
+  var Offer := procedure(AText: PResStringRec; const AFormat: string)
     begin
-      Formats.AddItem(ACaption, '', clNone, procedure begin FormatAs(AFormat); end);
+      AddLine(Formats, AText, '', procedure begin FormatAs(AFormat); end);
     end;
-  Offer(SSheetGeneral, 'General');
-  Offer(SSheetNumber, '#,##0');
-  Offer(SSheetCurrency, '"₩"#,##0;[Red]-"₩"#,##0');
-  Offer(SSheetDate, 'yyyy-mm-dd');
-  Offer(SSheetLongDate, 'yyyy"년" m"월" d"일" dddd');
-  Offer(SSheetTime, 'h:mm:ss');
-  Offer(SSheetPercent, '0%');
-  Offer(SSheetFraction, '# ?/?');
-  Offer(SSheetScientific, '0.00E+00');
-  Offer(SSheetText, '@');
+  Offer(@SSheetGeneral, 'General');
+  Offer(@SSheetNumber, '#,##0');
+  Offer(@SSheetCurrency, '"₩"#,##0;[Red]-"₩"#,##0');
+  Offer(@SSheetDate, 'yyyy-mm-dd');
+  Offer(@SSheetLongDate, 'yyyy"년" m"월" d"일" dddd');
+  Offer(@SSheetTime, 'h:mm:ss');
+  Offer(@SSheetPercent, '0%');
+  Offer(@SSheetFraction, '# ?/?');
+  Offer(@SSheetScientific, '0.00E+00');
+  Offer(@SSheetText, '@');
   Formats.AddSeparator;
-  Formats.AddItem(SSheetMoreDecimals, '', clNone, procedure begin ChangeDecimals(1); end);
-  Formats.AddItem(SSheetLessDecimals, '', clNone, procedure begin ChangeDecimals(-1); end);
-  Formats.AddItem(SSheetMoreFormats, '', clNone, procedure begin AskFormat; end);
+  AddLine(Formats, @SSheetMoreDecimals, '', procedure begin ChangeDecimals(1); end);
+  AddLine(Formats, @SSheetLessDecimals, '', procedure begin ChangeDecimals(-1); end);
+  AddLine(Formats, @SSheetMoreFormats, '', procedure begin AskFormat; end);
   FTools.AddSeparator;
 
   TSvgIconRegistry.Add('sheet-sum', 'M18 7V4H6l7 8-7 8h12v-3', 24, 24, SVG_ICON_STROKE);
   var Sums := FTools.AddSplitButton('sheet-sum', procedure begin FGrid.AutoSum; end);
-  Sums.Hint := SSheetSum + ' (Alt+=)';
-  Sums.AddItem(SSheetSum, '', clNone, procedure begin FGrid.AutoSum; end);
-  Sums.AddItem(SSheetAverage, '', clNone, procedure begin FGrid.AutoSum('AVERAGE'); end);
-  Sums.AddItem(SSheetCountNumbers, '', clNone, procedure begin FGrid.AutoSum('COUNT'); end);
-  Sums.AddItem(SSheetMaximum, '', clNone, procedure begin FGrid.AutoSum('MAX'); end);
-  Sums.AddItem(SSheetMinimum, '', clNone, procedure begin FGrid.AutoSum('MIN'); end);
+  SayHint(Sums, @SSheetSum, ' (Alt+=)');
+  AddLine(Sums, @SSheetSum, '', procedure begin FGrid.AutoSum; end);
+  AddLine(Sums, @SSheetAverage, '', procedure begin FGrid.AutoSum('AVERAGE'); end);
+  AddLine(Sums, @SSheetCountNumbers, '', procedure begin FGrid.AutoSum('COUNT'); end);
+  AddLine(Sums, @SSheetMaximum, '', procedure begin FGrid.AutoSum('MAX'); end);
+  AddLine(Sums, @SSheetMinimum, '', procedure begin FGrid.AutoSum('MIN'); end);
   var Sorts := FTools.AddSplitButton('sort', procedure begin FGrid.SortHere(False); end);
-  Sorts.Hint := SSheetSort;
-  Sorts.AddItem(SSheetSortUp, '', clNone, procedure begin FGrid.SortHere(False); end);
-  Sorts.AddItem(SSheetSortDown, '', clNone, procedure begin FGrid.SortHere(True); end);
+  SayHint(Sorts, @SSheetSort);
+  AddLine(Sorts, @SSheetSortUp, '', procedure begin FGrid.SortHere(False); end);
+  AddLine(Sorts, @SSheetSortDown, '', procedure begin FGrid.SortHere(True); end);
+  var Filters := FTools.AddSplitButton('filter', procedure begin FGrid.ToggleFilter; end);
+  SayHint(Filters, @SSheetFilter, ' (Ctrl+Shift+L)');
+  AddLine(Filters, @SSheetFilter, '', procedure begin FGrid.ToggleFilter; end);
+  AddLine(Filters, @SSheetFilterClear, '', procedure begin FGrid.ClearFilterHere; end);
+  AddLine(Filters, @SSheetFilterAgain, '', procedure begin FGrid.ApplyFilterHere; end);
 end;
 
 procedure TSpreadsheet.FontNamed(Sender: TObject; const AName: string);
@@ -864,6 +938,12 @@ begin
   FormatAs(Changed);
 end;
 
+procedure TSpreadsheet.AskTable;
+begin
+  if not ReadOnly and FGrid.EndEdit(True) and (FGrid.TableHere < 0) then
+    TSheetTableDialog.Execute(FGrid);
+end;
+
 procedure TSpreadsheet.AskFormat;
 begin
   if not ReadOnly and FGrid.EndEdit(True) then
@@ -879,40 +959,40 @@ begin
   var IsRows := Area.ColCount >= SheetColLimit;
   var IsCols := Area.RowCount >= SheetRowLimit;
   if not ReadOnly then
-    FCellMenu.AddItem(SSheetCut, procedure(ASender: TObject) begin FGrid.CopySelection(True); end, 'Ctrl+X', 'cut');
-  FCellMenu.AddItem(SSheetCopy, procedure(ASender: TObject) begin FGrid.CopySelection; end, 'Ctrl+C', 'copy');
+    FCellMenu.AddItem(SRes(@SSheetCut), procedure(ASender: TObject) begin FGrid.CopySelection(True); end, 'Ctrl+X', 'cut');
+  FCellMenu.AddItem(SRes(@SSheetCopy), procedure(ASender: TObject) begin FGrid.CopySelection; end, 'Ctrl+C', 'copy');
   if not ReadOnly then
   begin
-    FCellMenu.AddItem(SSheetPaste, procedure(ASender: TObject) begin FGrid.PasteHere; end, 'Ctrl+V', 'paste');
-    FCellMenu.AddItem(SSheetPasteValues, procedure(ASender: TObject) begin FGrid.PasteHere(pkValues); end, 'Ctrl+Shift+V');
-    FCellMenu.AddItem(SSheetPasteFormulas, procedure(ASender: TObject) begin FGrid.PasteHere(pkFormulas); end);
-    FCellMenu.AddItem(SSheetPasteStyles, procedure(ASender: TObject) begin FGrid.PasteHere(pkStyles); end);
+    FCellMenu.AddItem(SRes(@SSheetPaste), procedure(ASender: TObject) begin FGrid.PasteHere; end, 'Ctrl+V', 'paste');
+    FCellMenu.AddItem(SRes(@SSheetPasteValues), procedure(ASender: TObject) begin FGrid.PasteHere(pkValues); end, 'Ctrl+Shift+V');
+    FCellMenu.AddItem(SRes(@SSheetPasteFormulas), procedure(ASender: TObject) begin FGrid.PasteHere(pkFormulas); end);
+    FCellMenu.AddItem(SRes(@SSheetPasteStyles), procedure(ASender: TObject) begin FGrid.PasteHere(pkStyles); end);
     FCellMenu.AddSeparator;
     if IsRows then
     begin
-      FCellMenu.AddItem(SSheetInsert, procedure(ASender: TObject) begin FGrid.InsertRowsHere; end);
-      FCellMenu.AddItem(SSheetDelete, procedure(ASender: TObject) begin FGrid.DeleteRowsHere; end);
+      FCellMenu.AddItem(SRes(@SSheetInsert), procedure(ASender: TObject) begin FGrid.InsertRowsHere; end);
+      FCellMenu.AddItem(SRes(@SSheetDelete), procedure(ASender: TObject) begin FGrid.DeleteRowsHere; end);
     end
     else if IsCols then
     begin
-      FCellMenu.AddItem(SSheetInsert, procedure(ASender: TObject) begin FGrid.InsertColsHere; end);
-      FCellMenu.AddItem(SSheetDelete, procedure(ASender: TObject) begin FGrid.DeleteColsHere; end);
+      FCellMenu.AddItem(SRes(@SSheetInsert), procedure(ASender: TObject) begin FGrid.InsertColsHere; end);
+      FCellMenu.AddItem(SRes(@SSheetDelete), procedure(ASender: TObject) begin FGrid.DeleteColsHere; end);
     end
     else
     begin
-      FCellMenu.AddItem(SSheetInsertRows, procedure(ASender: TObject) begin FGrid.InsertRowsHere; end, '', 'table-row-above');
-      FCellMenu.AddItem(SSheetInsertCols, procedure(ASender: TObject) begin FGrid.InsertColsHere; end, '', 'table-column-left');
-      FCellMenu.AddItem(SSheetDeleteRows, procedure(ASender: TObject) begin FGrid.DeleteRowsHere; end, '', 'table-row-delete');
-      FCellMenu.AddItem(SSheetDeleteCols, procedure(ASender: TObject) begin FGrid.DeleteColsHere; end, '', 'table-column-delete');
+      FCellMenu.AddItem(SRes(@SSheetInsertRows), procedure(ASender: TObject) begin FGrid.InsertRowsHere; end, '', 'table-row-above');
+      FCellMenu.AddItem(SRes(@SSheetInsertCols), procedure(ASender: TObject) begin FGrid.InsertColsHere; end, '', 'table-column-left');
+      FCellMenu.AddItem(SRes(@SSheetDeleteRows), procedure(ASender: TObject) begin FGrid.DeleteRowsHere; end, '', 'table-row-delete');
+      FCellMenu.AddItem(SRes(@SSheetDeleteCols), procedure(ASender: TObject) begin FGrid.DeleteColsHere; end, '', 'table-column-delete');
     end;
-    FCellMenu.AddItem(SSheetClear, procedure(ASender: TObject) begin FGrid.ClearSelected; end, 'Del', 'eraser');
+    FCellMenu.AddItem(SRes(@SSheetClear), procedure(ASender: TObject) begin FGrid.ClearSelected; end, 'Del', 'eraser');
     FCellMenu.AddSeparator;
     if IsRows or IsCols then
     begin
       var OfRows := IsRows;
-      FCellMenu.AddItem(SSheetHide, procedure(ASender: TObject) begin FGrid.HideHere(OfRows, True); end);
-      FCellMenu.AddItem(SSheetShow, procedure(ASender: TObject) begin FGrid.HideHere(OfRows, False); end);
-      FCellMenu.AddItem(SSheetFit,
+      FCellMenu.AddItem(SRes(@SSheetHide), procedure(ASender: TObject) begin FGrid.HideHere(OfRows, True); end);
+      FCellMenu.AddItem(SRes(@SSheetShow), procedure(ASender: TObject) begin FGrid.HideHere(OfRows, False); end);
+      FCellMenu.AddItem(SRes(@SSheetFit),
         procedure(ASender: TObject)
         begin
           if OfRows then
@@ -922,12 +1002,25 @@ begin
         end);
       FCellMenu.AddSeparator;
     end;
-    FCellMenu.AddItem(SSheetSortUp, procedure(ASender: TObject) begin FGrid.SortHere(False); end);
-    FCellMenu.AddItem(SSheetSortDown, procedure(ASender: TObject) begin FGrid.SortHere(True); end);
+    FCellMenu.AddItem(SRes(@SSheetSortUp), procedure(ASender: TObject) begin FGrid.SortHere(False); end);
+    FCellMenu.AddItem(SRes(@SSheetSortDown), procedure(ASender: TObject) begin FGrid.SortHere(True); end);
+    if FGrid.TableHere >= 0 then
+      FCellMenu.AddItem(SRes(@SSheetTotalsRow), procedure(ASender: TObject) begin FGrid.ToggleTotals; end, 'Ctrl+Shift+T').Checked :=
+        FGrid.Sheet.Layout.Tables[FGrid.TableHere].HasTotals
+    else
+      FCellMenu.AddItem(SRes(@SSheetTable), procedure(ASender: TObject) begin AskTable; end, 'Ctrl+T', 'table');
+    var Filter: TSheetFilter;
+    FCellMenu.AddItem(SRes(@SSheetFilter), procedure(ASender: TObject) begin FGrid.ToggleFilter; end, 'Ctrl+Shift+L', 'filter').Checked :=
+      FGrid.FilterHere(Filter);
+    if Filter.IsOn then
+    begin
+      FCellMenu.AddItem(SRes(@SSheetFilterClear), procedure(ASender: TObject) begin FGrid.ClearFilterHere; end);
+      FCellMenu.AddItem(SRes(@SSheetFilterAgain), procedure(ASender: TObject) begin FGrid.ApplyFilterHere; end, 'Ctrl+Alt+L');
+    end;
     FCellMenu.AddSeparator;
-    FCellMenu.AddItem(SSheetCellFormat, procedure(ASender: TObject) begin AskFormat; end, 'Ctrl+1');
+    FCellMenu.AddItem(SRes(@SSheetCellFormat), procedure(ASender: TObject) begin AskFormat; end, 'Ctrl+1');
     var IsFrozen := (FGrid.Sheet.Layout.FrozenRows > 0) or (FGrid.Sheet.Layout.FrozenCols > 0);
-    FCellMenu.AddItem(if IsFrozen then SSheetUnfreeze else SSheetFreeze, procedure(ASender: TObject) begin FGrid.FreezeHere; end);
+    FCellMenu.AddItem(if IsFrozen then SRes(@SSheetUnfreeze) else SRes(@SSheetFreeze), procedure(ASender: TObject) begin FGrid.FreezeHere; end);
   end;
   var Spot := Mouse.CursorPos;
   FCellMenu.Popup(Spot.X, Spot.Y);
@@ -938,10 +1031,10 @@ begin
   if ReadOnly then
     Exit;
   FTabMenu.Clear;
-  FTabMenu.AddItem(SSheetInsert, procedure(ASender: TObject) begin AddNewSheet; end);
-  FTabMenu.AddItem(SSheetDelete, procedure(ASender: TObject) begin DeleteThisSheet; end);
-  FTabMenu.AddItem(SSheetRename, procedure(ASender: TObject) begin RenameThisSheet; end);
-  FTabMenu.AddItem(SSheetCopySheet,
+  FTabMenu.AddItem(SRes(@SSheetInsert), procedure(ASender: TObject) begin AddNewSheet; end);
+  FTabMenu.AddItem(SRes(@SSheetDelete), procedure(ASender: TObject) begin DeleteThisSheet; end);
+  FTabMenu.AddItem(SRes(@SSheetRename), procedure(ASender: TObject) begin RenameThisSheet; end);
+  FTabMenu.AddItem(SRes(@SSheetCopySheet),
     procedure(ASender: TObject)
     begin
       Attempt(
@@ -1017,7 +1110,7 @@ begin
       var Gone := Sheet;
       { an empty one goes without a question }
       if (Gone.UsedRows > 0) and
-        (MessageDlg(Format(SSheetDeleteAsk, [Gone.Name]), mtConfirmation, [mbOK, mbCancel], 0) <> mrOk) then
+        (MessageDlg(Format(SRes(@SSheetDeleteAsk), [Gone.Name]), mtConfirmation, [mbOK, mbCancel], 0) <> mrOk) then
         Exit;
       FBook.DeleteSheet(Gone);
     end);
@@ -1028,7 +1121,7 @@ begin
   if ReadOnly or not FGrid.EndEdit(True) then
     Exit;
   var Name := Sheet.Name;
-  if InputQuery(SSheetRename, SSheetSheetName, Name) then
+  if InputQuery(SRes(@SSheetRename), SRes(@SSheetSheetName), Name) then
     Attempt(
       procedure
       begin
@@ -1129,6 +1222,14 @@ begin
     FNameBox.SetFocus
   else if IsCtrl and (Key = Ord('1')) then
     AskFormat
+  else if IsCtrl and IsShift and (Key = Ord('T')) then
+    FGrid.ToggleTotals
+  else if IsCtrl and (Key in [Ord('T'), Ord('L')]) and not IsShift and not (ssAlt in Shift) then
+    AskTable
+  else if IsCtrl and IsShift and (Key = Ord('L')) then
+    FGrid.ToggleFilter
+  else if IsCtrl and (ssAlt in Shift) and (Key = Ord('L')) then
+    FGrid.ApplyFilterHere
   else if (Key = VK_F11) and IsShift then
     AddNewSheet
   else
@@ -1205,5 +1306,88 @@ procedure TSpreadsheet.SetShowTabs(AValue: Boolean);
 begin
   FBottom.Visible := AValue;
 end;
+
+var
+  SheetStrings: array[0..73] of TResStringItem;
+
+initialization
+  SheetStrings[0].Res := @SSheetUndo; SheetStrings[0].Name := 'SSheetUndo';
+  SheetStrings[1].Res := @SSheetRedo; SheetStrings[1].Name := 'SSheetRedo';
+  SheetStrings[2].Res := @SSheetCut; SheetStrings[2].Name := 'SSheetCut';
+  SheetStrings[3].Res := @SSheetCopy; SheetStrings[3].Name := 'SSheetCopy';
+  SheetStrings[4].Res := @SSheetPaste; SheetStrings[4].Name := 'SSheetPaste';
+  SheetStrings[5].Res := @SSheetPasteValues; SheetStrings[5].Name := 'SSheetPasteValues';
+  SheetStrings[6].Res := @SSheetPasteFormulas; SheetStrings[6].Name := 'SSheetPasteFormulas';
+  SheetStrings[7].Res := @SSheetPasteStyles; SheetStrings[7].Name := 'SSheetPasteStyles';
+  SheetStrings[8].Res := @SSheetInsert; SheetStrings[8].Name := 'SSheetInsert';
+  SheetStrings[9].Res := @SSheetDelete; SheetStrings[9].Name := 'SSheetDelete';
+  SheetStrings[10].Res := @SSheetInsertRows; SheetStrings[10].Name := 'SSheetInsertRows';
+  SheetStrings[11].Res := @SSheetInsertCols; SheetStrings[11].Name := 'SSheetInsertCols';
+  SheetStrings[12].Res := @SSheetDeleteRows; SheetStrings[12].Name := 'SSheetDeleteRows';
+  SheetStrings[13].Res := @SSheetDeleteCols; SheetStrings[13].Name := 'SSheetDeleteCols';
+  SheetStrings[14].Res := @SSheetClear; SheetStrings[14].Name := 'SSheetClear';
+  SheetStrings[15].Res := @SSheetSort; SheetStrings[15].Name := 'SSheetSort';
+  SheetStrings[16].Res := @SSheetSortUp; SheetStrings[16].Name := 'SSheetSortUp';
+  SheetStrings[17].Res := @SSheetSortDown; SheetStrings[17].Name := 'SSheetSortDown';
+  SheetStrings[18].Res := @SSheetTable; SheetStrings[18].Name := 'SSheetTable';
+  SheetStrings[19].Res := @SSheetTotalsRow; SheetStrings[19].Name := 'SSheetTotalsRow';
+  SheetStrings[20].Res := @SSheetFilter; SheetStrings[20].Name := 'SSheetFilter';
+  SheetStrings[21].Res := @SSheetFilterClear; SheetStrings[21].Name := 'SSheetFilterClear';
+  SheetStrings[22].Res := @SSheetFilterAgain; SheetStrings[22].Name := 'SSheetFilterAgain';
+  SheetStrings[23].Res := @SSheetHide; SheetStrings[23].Name := 'SSheetHide';
+  SheetStrings[24].Res := @SSheetShow; SheetStrings[24].Name := 'SSheetShow';
+  SheetStrings[25].Res := @SSheetFit; SheetStrings[25].Name := 'SSheetFit';
+  SheetStrings[26].Res := @SSheetFormat; SheetStrings[26].Name := 'SSheetFormat';
+  SheetStrings[27].Res := @SSheetCellFormat; SheetStrings[27].Name := 'SSheetCellFormat';
+  SheetStrings[28].Res := @SSheetMoreFormats; SheetStrings[28].Name := 'SSheetMoreFormats';
+  SheetStrings[29].Res := @SSheetFreeze; SheetStrings[29].Name := 'SSheetFreeze';
+  SheetStrings[30].Res := @SSheetUnfreeze; SheetStrings[30].Name := 'SSheetUnfreeze';
+  SheetStrings[31].Res := @SSheetMerge; SheetStrings[31].Name := 'SSheetMerge';
+  SheetStrings[32].Res := @SSheetWrap; SheetStrings[32].Name := 'SSheetWrap';
+  SheetStrings[33].Res := @SSheetLeft; SheetStrings[33].Name := 'SSheetLeft';
+  SheetStrings[34].Res := @SSheetCenter; SheetStrings[34].Name := 'SSheetCenter';
+  SheetStrings[35].Res := @SSheetRight; SheetStrings[35].Name := 'SSheetRight';
+  SheetStrings[36].Res := @SSheetTop; SheetStrings[36].Name := 'SSheetTop';
+  SheetStrings[37].Res := @SSheetMiddle; SheetStrings[37].Name := 'SSheetMiddle';
+  SheetStrings[38].Res := @SSheetBottom; SheetStrings[38].Name := 'SSheetBottom';
+  SheetStrings[39].Res := @SSheetBorders; SheetStrings[39].Name := 'SSheetBorders';
+  SheetStrings[40].Res := @SSheetBorderAll; SheetStrings[40].Name := 'SSheetBorderAll';
+  SheetStrings[41].Res := @SSheetBorderOutline; SheetStrings[41].Name := 'SSheetBorderOutline';
+  SheetStrings[42].Res := @SSheetBorderThick; SheetStrings[42].Name := 'SSheetBorderThick';
+  SheetStrings[43].Res := @SSheetBorderTop; SheetStrings[43].Name := 'SSheetBorderTop';
+  SheetStrings[44].Res := @SSheetBorderBottom; SheetStrings[44].Name := 'SSheetBorderBottom';
+  SheetStrings[45].Res := @SSheetBorderLeft; SheetStrings[45].Name := 'SSheetBorderLeft';
+  SheetStrings[46].Res := @SSheetBorderRight; SheetStrings[46].Name := 'SSheetBorderRight';
+  SheetStrings[47].Res := @SSheetBorderNone; SheetStrings[47].Name := 'SSheetBorderNone';
+  SheetStrings[48].Res := @SSheetSum; SheetStrings[48].Name := 'SSheetSum';
+  SheetStrings[49].Res := @SSheetAverage; SheetStrings[49].Name := 'SSheetAverage';
+  SheetStrings[50].Res := @SSheetCount; SheetStrings[50].Name := 'SSheetCount';
+  SheetStrings[51].Res := @SSheetCountNumbers; SheetStrings[51].Name := 'SSheetCountNumbers';
+  SheetStrings[52].Res := @SSheetMaximum; SheetStrings[52].Name := 'SSheetMaximum';
+  SheetStrings[53].Res := @SSheetMinimum; SheetStrings[53].Name := 'SSheetMinimum';
+  SheetStrings[54].Res := @SSheetNoPlace; SheetStrings[54].Name := 'SSheetNoPlace';
+  SheetStrings[55].Res := @SSheetNewTab; SheetStrings[55].Name := 'SSheetNewTab';
+  SheetStrings[56].Res := @SSheetRename; SheetStrings[56].Name := 'SSheetRename';
+  SheetStrings[57].Res := @SSheetCopySheet; SheetStrings[57].Name := 'SSheetCopySheet';
+  SheetStrings[58].Res := @SSheetSheetName; SheetStrings[58].Name := 'SSheetSheetName';
+  SheetStrings[59].Res := @SSheetDeleteAsk; SheetStrings[59].Name := 'SSheetDeleteAsk';
+  SheetStrings[60].Res := @SSheetGeneral; SheetStrings[60].Name := 'SSheetGeneral';
+  SheetStrings[61].Res := @SSheetNumber; SheetStrings[61].Name := 'SSheetNumber';
+  SheetStrings[62].Res := @SSheetCurrency; SheetStrings[62].Name := 'SSheetCurrency';
+  SheetStrings[63].Res := @SSheetDate; SheetStrings[63].Name := 'SSheetDate';
+  SheetStrings[64].Res := @SSheetLongDate; SheetStrings[64].Name := 'SSheetLongDate';
+  SheetStrings[65].Res := @SSheetTime; SheetStrings[65].Name := 'SSheetTime';
+  SheetStrings[66].Res := @SSheetPercent; SheetStrings[66].Name := 'SSheetPercent';
+  SheetStrings[67].Res := @SSheetFraction; SheetStrings[67].Name := 'SSheetFraction';
+  SheetStrings[68].Res := @SSheetScientific; SheetStrings[68].Name := 'SSheetScientific';
+  SheetStrings[69].Res := @SSheetText; SheetStrings[69].Name := 'SSheetText';
+  SheetStrings[70].Res := @SSheetMoreDecimals; SheetStrings[70].Name := 'SSheetMoreDecimals';
+  SheetStrings[71].Res := @SSheetLessDecimals; SheetStrings[71].Name := 'SSheetLessDecimals';
+  SheetStrings[72].Res := @SSheetTotals; SheetStrings[72].Name := 'SSheetTotals';
+  SheetStrings[73].Res := @SSheetOnlyCount; SheetStrings[73].Name := 'SSheetOnlyCount';
+  RegisterLangStrings('Vcl.Sheet', SheetStrings);
+
+finalization
+  UnregisterLangStrings(SheetStrings);
 
 end.
