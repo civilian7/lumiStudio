@@ -29,6 +29,11 @@ uses
   Vcl.UITypes;
 {$ENDREGION}
 
+const
+  /// <summary>바의 <c>Images</c> 가 바뀌었다 — 바가 자식 컨트롤에게 알린다(<c>TToolButton</c> 은 자기 목록이 없으면
+  ///   바의 목록에서 그린다).</summary>
+  CM_SCBAR_IMAGES = WM_APP + 224;
+
 var
   /// <summary>
   ///   <b>실행 수단이 없는 항목을 자동으로 비활성 표시</b>할지 여부. 기본 False.
@@ -474,11 +479,14 @@ type
     procedure SetStretchToParent(AValue: Boolean);
     procedure SetPad(AIndex: Integer; AValue: Integer);
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
+    { the list, or what is in it, is another: the items' widths and the children that draw from it }
+    procedure ImagesLinkChanged(ASender: TObject);
   protected
     { 주의: 키보드 포커스가 있는 항목. 파생(툴바)이 화살표로 옮기므로 protected 다.
       마우스 호버(FHotItem)와 <b>다른 뜻</b>이다 — 호버는 "가리키는 중", 포커스는
       "Enter 를 누르면 이것이 실행된다". }
     FFocusItem: TBarItem;
+    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     /// <summary>디자인 중 그 점의 항목(단추·패널).</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
     { 주의: 가리키는 항목을 바꾸는 <b>유일한 자리</b>. MouseMove·MouseUp·CMMouseLeave 가
@@ -1240,6 +1248,7 @@ begin
   FPadBottom := 0;
 
   FImagesLink := TImageListLink.Create(Self);
+  FImagesLink.OnChange := ImagesLinkChanged;
   FPadding := TBarPadding.Create(Self);
 end;
 
@@ -1667,7 +1676,30 @@ end;
 
 function TCustomBar.GetImages: TImageList;
 begin
-  Result := FImagesLink.Images;
+  { the children go after the link when the bar is freed, and may still ask }
+  Result := if FImagesLink <> nil then FImagesLink.Images else nil;
+end;
+
+procedure TCustomBar.ImagesLinkChanged(ASender: TObject);
+begin
+  if csDestroying in ComponentState then
+    Exit;
+
+  InvalidateLayout;
+  for var I := 0 to ControlCount - 1 do
+    Controls[I].Perform(CM_SCBAR_IMAGES, 0, 0);
+end;
+
+procedure TCustomBar.Notification(AComponent: TComponent; AOperation: TOperation);
+begin
+  inherited;
+
+  { the list is freed before the bar: without this the link kept pointing at it }
+  if (AOperation = opRemove) and (FImagesLink <> nil) and (AComponent = FImagesLink.Images) then
+  begin
+    FImagesLink.HandleNotification(AComponent, AOperation);
+    ImagesLinkChanged(FImagesLink);
+  end;
 end;
 
 procedure TCustomBar.SetImages(AValue: TImageList);

@@ -2088,6 +2088,13 @@ function ShortenPathText(AD2D: TD2DCanvas; const AText: string;
 /// </remarks>
 procedure ApplyDisplayText(AControl: TControl; const AText: string);
 
+/// <summary>
+///   왼쪽 정렬과 오른쪽 정렬을 서로 바꾼다. 가운데 정렬은 그대로다(델파이의 이름과 동작).
+/// </summary>
+/// <remarks>오른쪽에서 왼쪽으로 읽는 컨트롤(<c>UseRightToLeftAlignment</c>)이 글자를 그리기 전에 부른다.</remarks>
+/// <param name="Alignment">바꿀 정렬.</param>
+procedure ChangeBiDiModeAlignment(var Alignment: TAlignment);
+
 /// <summary>96DPI 기준 논리값을 주어진 배율(PPI)로 올린다.</summary>
 /// <remarks>
 ///   주의: <b>조상이 없는 자리를 위한 것</b>이다. <see cref="TCustomControl.Sc"/> 나
@@ -3128,6 +3135,16 @@ begin
   end;
 
   Result := Copy(AText, 1, LBest) + CEllipsis + LTail;
+end;
+
+procedure ChangeBiDiModeAlignment(var Alignment: TAlignment);
+begin
+  case Alignment of
+    taLeftJustify:
+      Alignment := taRightJustify;
+    taRightJustify:
+      Alignment := taLeftJustify;
+  end;
 end;
 
 procedure ApplyDisplayText(AControl: TControl; const AText: string);

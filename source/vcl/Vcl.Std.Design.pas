@@ -225,6 +225,7 @@ begin
     end;
     Button.Caption := Item.Caption;
     Button.IconName := Item.IconName;
+    Button.ImageIndex := Item.ImageIndex;
     Button.Hint := Item.Hint;
     Button.Enabled := Item.Enabled;
     Button.Visible := Item.Visible;

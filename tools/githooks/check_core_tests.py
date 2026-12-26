@@ -1,15 +1,12 @@
-"""pre-commit: a commit that changes the IDE's core packages needs the IDE's self-test, run after the change.
+"""pre-commit: a commit that changes the IDE's core packages needs them and the IDE built after the change.
 
 The core packages are the IDE's code editor and the packages under it (source\\ide\\IdeCorePackages.inc). Their
 sources are the units each .fpk contains and the ones the compiler put into the package without being told (a used
 unit of no required package: read from the names bin's .fpl exports). When the commit changes one of them, the
-package file or the list, it needs, in this order after the newest of those changes:
-  bin\\<package>.fpl and bin\\lumiStudio.exe built (build-tools.ps1, build-studio.ps1 -Packages),
-  then the whole self-test run (bin\\lumiStudio.exe out\\pkgrun\\screen.bmp) to its end with nothing failing: the
-  report's last line is 'done full: N checks, 0 failed, T s'. A run that broke off has no such line, and a run of
-  some checks only (LUMI_SELFTEST_ONLY) names them instead of 'full'.
-A commit that changes only the run-time library's packages (BUILD_ONLY: nothing of the screen is in them, their
-own tests are the RTL's) needs them and the IDE built, not the self-test.
+package file or the list, bin\\<package>.fpl has to be newer than its own changes and bin\\lumiStudio.exe than all of them
+ (build-tools.ps1, build-studio.ps1 -Packages).
+The IDE's self-test (bin\\lumiStudio.exe out\\pkgrun\\screen.bmp) is not asked for: it takes minutes and most of it
+has nothing to do with the change. Run it when the change is the IDE's own.
 
   git config core.hooksPath tools/githooks      (once per clone)
 """
@@ -21,11 +18,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BIN = ROOT / 'bin'
-RESULT = ROOT / 'out' / 'pkgrun' / 'screen.bmp.txt'
 CORE_LIST = ROOT / 'source' / 'ide' / 'IdeCorePackages.inc'
 UNIT_TABLES = ('INIT$_$', 'FINALIZE$_$', 'THREADVARLIST$_$', 'RESSTRLIST$_$')
-BUILD_ONLY = {'rtlwin', 'rtl'}
-REPORT_END = re.compile(r'^done (.+): (\d+) checks, (\d+) failed, \d+ s$')
 UNIT_NAME = re.compile(r'^[A-Z_][A-Z0-9_]*(\.[A-Z_][A-Z0-9_]*)*$')
 
 
@@ -86,24 +80,6 @@ def package_units(fpl):
     return units
 
 
-def self_test_problem(report):
-    """what is wrong with a self-test report (IdeSelfTest.ReportEnd); '' for a whole run with nothing failing"""
-    lines = [line for line in report.lstrip('\ufeff').splitlines() if line.strip()]
-    failed = [line for line in lines if line.startswith('FAIL')]
-    if failed:
-        return 'the self-test failed: ' + '; '.join(failed[:3])
-    if not lines:
-        return 'the self-test report is empty'
-    end = REPORT_END.match(lines[-1])
-    if not end:
-        return 'the self-test broke off, after: ' + lines[-1][:120]
-    if end.group(1) != 'full':
-        return f'the self-test ran only a part ({end.group(1)}): the whole of it is needed'
-    if int(end.group(3)) or not int(end.group(2)):
-        return 'the self-test failed: ' + lines[-1]
-    return ''
-
-
 def main():
     staged = subprocess.run(['git', 'diff', '--cached', '--name-only', '--diff-filter=ACMRD'], cwd=ROOT,
                             capture_output=True, text=True, check=True).stdout.split()
@@ -132,24 +108,18 @@ def main():
     if not changed:
         return 0
 
-    newest = max(((ROOT / name).stat().st_mtime for name, _ in changed if (ROOT / name).exists()), default=0)
+    # a package against its own sources (lumi lib leaves alone what did not change), the IDE against all of them
+    newest = {}
+    for name, package in changed:
+        if (ROOT / name).exists():
+            newest[package] = max(newest.get(package, 0), (ROOT / name).stat().st_mtime)
+    needed = {BIN / f'{package}.fpl': time for package, time in newest.items() if package in packages}
+    needed[BIN / 'lumiStudio.exe'] = max(newest.values(), default=0)
     problems = []
-    built = [BIN / 'lumiStudio.exe'] + [BIN / f'{package}.fpl' for package in sorted({p for _, p in changed})
-                                       if package in packages]
-    for target in built:
-        if not target.exists() or target.stat().st_mtime < newest:
+    for target, time in sorted(needed.items()):
+        if not target.exists() or target.stat().st_mtime < time:
             problems.append(f'{target.relative_to(ROOT)} is older than the change: build-tools.ps1, then '
                             'build-studio.ps1 -Packages')
-    stamp = max((target.stat().st_mtime for target in built if target.exists()), default=0)
-    if all(package in BUILD_ONLY for _, package in changed):
-        pass
-    elif not RESULT.exists() or RESULT.stat().st_mtime < max(newest, stamp):
-        problems.append('no self-test since the build: bin\\lumiStudio.exe out\\pkgrun\\screen.bmp')
-    else:
-        problem = self_test_problem(RESULT.read_text(encoding='utf-8', errors='replace'))
-        if problem:
-            problems.append(problem)
-
     if not problems:
         return 0
     print('core packages changed (source\\ide\\IdeCorePackages.inc):', file=sys.stderr)

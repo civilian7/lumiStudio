@@ -45,6 +45,7 @@ type
   TPrinter = class
   private
     FPrinters: TStringList;
+    FFonts: TStringList;
     FPrinterIndex: Integer;
     FDevMode: HGLOBAL;
     FHandle: HDC;
@@ -55,6 +56,7 @@ type
     FTitle: string;
     FFileName: string;
     function GetPrinters: TStrings;
+    function GetFonts: TStrings;
     function GetPrinterIndex: Integer;
     procedure SetPrinterIndex(AValue: Integer);
     function GetDeviceName: string;
@@ -91,6 +93,9 @@ type
     property Canvas: TCanvas read GetCanvas;
     property Capabilities: TPrinterCapabilities read GetCapabilities;
     property Copies: Integer read GetCopies write SetCopies;
+    { the names of the fonts the selected printer can print with (TrueType ones included), read when first asked
+      for; another printer has its own list }
+    property Fonts: TStrings read GetFonts;
     { print to this file instead of the device ('' the device) }
     property FileName: string read FFileName write FFileName;
     property Handle: HDC read GetHandle;
@@ -763,12 +768,14 @@ begin
   FCanvas.Free;
   if FDevMode <> 0 then
     GlobalFree(FDevMode);
+  FFonts.Free;
   FPrinters.Free;
   inherited Destroy;
 end;
 
 procedure TPrinter.Refresh;
 begin
+  FreeAndNil(FFonts);
   FreeAndNil(FPrinters);
   FPrinterIndex := -1;
   FreeHandle;
@@ -807,6 +814,26 @@ begin
   Result := FPrinters;
 end;
 
+function AddFontName(var ALogFont: TLogFont; var AMetric: TTextMetric; AFontType: Integer;
+  AFontNames: Pointer): Integer; stdcall;
+begin
+  TStrings(AFontNames).Add(PChar(@ALogFont.lfFaceName[0]));
+  { go on with the next one }
+  Result := 1;
+end;
+
+function TPrinter.GetFonts: TStrings;
+begin
+  if not Assigned(FFonts) then
+  begin
+    { first: without a printer this raises, and there is no list }
+    var DeviceContext := GetHandle;
+    FFonts := TStringList.Create;
+    EnumFonts(DeviceContext, nil, @AddFontName, Pointer(FFonts));
+  end;
+  Result := FFonts;
+end;
+
 function TPrinter.GetPrinterIndex: Integer;
 var
   Name: array[0..511] of WideChar;
@@ -832,6 +859,7 @@ begin
   if AValue = -1 then
     AValue := -1;
   FPrinterIndex := AValue;
+  FreeAndNil(FFonts);
   FreeHandle;
   if FDevMode <> 0 then
   begin

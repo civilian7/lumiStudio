@@ -44,6 +44,7 @@ contains
   Winapi.Messages,
   Winapi.MultiMon,
   Winapi.PsAPI,
+  Winapi.RichEdit,
   Winapi.ShellAPI,
   Winapi.TlHelp32,
   Winapi.UI.Notifications,

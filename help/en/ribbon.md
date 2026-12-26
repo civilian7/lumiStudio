@@ -29,6 +29,34 @@ To draw inside a gallery's cells yourself, handle the ribbon's `OnDrawGalleryCel
 
 `Size` is one of large (`risLarge`), medium (`risMedium`) and picture only (`risSmall`).
 
+## Icons
+
+Write the name of a registered icon in the `IconName` of a button or a group. If the pictures are in an image list (`TImageList`), attach it to the ribbon's `Images` and choose one with the button's `ImageIndex`.
+
+For icons in several colors, as in Word, use SVG files. Keep them in a folder and register it once when the program starts; the file name without its extension becomes the icon's name.
+
+```pascal
+uses
+  Vcl.Svg;
+
+SvgIcons.RegisterFromFolder(IconFolder);              // paste.svg → 'paste'
+SvgIcons.RegisterFromFile('paste', PasteFileName);    // a single file
+SvgIcons.AddSvg('paste', PasteSvg);                   // a string holding the SVG
+```
+
+In an image list, put the SVG in the item's `SvgText`.
+
+Colors written in the SVG stay the same in every theme. For an outline that would disappear on a dark theme, write `currentColor` instead of a color, and that part follows the text color. It does not follow if the outermost `<svg>` sets a `color` of its own.
+
+```xml
+<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+  <path d="M5 3h14v18H5z" fill="none" stroke="currentColor"/>
+  <path d="M8 8h8v3H8z" fill="#2b7cd3"/>
+</svg>
+```
+
+The icon of a disabled button is dimmed for you, so no separate dimmed picture is needed.
+
 ## When the window gets narrow
 
 When the groups do not fit, they shrink from the right. One group goes all the way down, from large buttons to medium ones, to pictures only, to a single collapsed button, before the group on its left starts to shrink. Clicking a collapsed group opens it as a panel.

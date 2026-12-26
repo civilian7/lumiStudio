@@ -6680,9 +6680,9 @@ begin
     if Assigned(LIcon) then
     begin
       var LSz := Sc(CSMALL_ICON);
-      LIcon.Draw(D2D,
+      LIcon.DrawState(D2D,
         LItem.FBounds.Left + (LItem.FBounds.Width - LSz) div 2,
-        LItem.FBounds.Top + (LItem.FBounds.Height - LSz) div 2, LSz, LFg);
+        LItem.FBounds.Top + (LItem.FBounds.Height - LSz) div 2, LSz, LFg, LEnabled);
     end;
 
     { 주의: QAT 키팁은 Office 에서 숫자다(Alt→1,2,3…). 아이템에 적어 두지 않아도
@@ -7024,7 +7024,7 @@ begin
 
     if Assigned(LIcon) then
     begin
-      LIcon.Draw(D2D, LR.Left + (LR.Width - LSz) div 2, LR.Top + Sc(3), LSz, LFg);
+      LIcon.DrawState(D2D, LR.Left + (LR.Width - LSz) div 2, LR.Top + Sc(3), LSz, LFg, LEnabled);
     end;
 
     if LTxt <> '' then
@@ -7072,7 +7072,7 @@ begin
 
     if Assigned(LIcon) then
     begin
-      LIcon.Draw(D2D, LX, LR.Top + (LR.Height - LSz) div 2, LSz, LFg);
+      LIcon.DrawState(D2D, LX, LR.Top + (LR.Height - LSz) div 2, LSz, LFg, LEnabled);
       Inc(LX, LSz + Sc(CTEXT_PAD));
     end;
 

@@ -152,8 +152,6 @@
     { touch and gesture settings (data: no gestures are delivered yet) }
     property Touch: TTouchManager read GetTouch write SetTouch;
     property AutoSize: Boolean read FAutoSize write SetAutoSize default False;
-    { right-to-left reading (data: the platform lays out left to right) }
-    property BiDiMode: TBiDiMode read FBiDiMode write FBiDiMode default bdLeftToRight;
     { VCL: a margin inside the control, around the client area the children use }
     property BorderWidth: Integer read FBorderWidth write SetBorderWidth default 0;
     property ParentBiDiMode: Boolean read FParentBiDiMode write FParentBiDiMode default True;
@@ -305,6 +303,8 @@
     property Font: TFont read FFont write SetFont;
     property ShowHint: Boolean read FShowHint write FShowHint;
     property DoubleBuffered: Boolean read FDoubleBuffered write FDoubleBuffered;
+    { right-to-left reading (data: the platform lays out left to right); public, as Delphi's }
+    property BiDiMode: TBiDiMode read FBiDiMode write FBiDiMode default bdLeftToRight;
     { VCL's GDI canvas, on a screen-compatible memory DC: SC measures text with it }
     property Canvas: Vcl.Graphics.TCanvas read GetCanvas;
     { integer geometry as the class's own properties, so a descendant that

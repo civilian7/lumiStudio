@@ -21,6 +21,8 @@
     "Windows.Win32.UI.Input.Ime",
     "Windows.Win32.UI.Controls",
     "Windows.Win32.UI.Controls.Dialogs",
+    // Delphi's Winapi.RichEdit
+    "Windows.Win32.UI.Controls.RichEdit",
     "Windows.Win32.UI.Shell",
     "Windows.Win32.UI.Shell.Common",
     "Windows.Win32.UI.Shell.PropertiesSystem",
@@ -120,9 +122,69 @@
     "POLEUIBUSY", "POLEUICHANGEICON", "POLEUICHANGESOURCE", "POLEUICONVERT", "POLEUIEDITLINKS", "POLEUIINSERTOBJECT", "POLEUIPASTESPECIAL",
     "LPFNCCINFO", "LPFNCCSIZETOTEXT", "LPFNCCSTYLE", "LPFNPSPCALLBACK", "LPOCNCONNPROC", "LPSERVICE_MAIN_FUNCTION", "SERVICE_MAIN_FUNCTION"
   ],
-  "delphiNames": { "DeviceModeW": "DEVMODEW", "DeviceMode": "DEVMODEW" },
+  // (and the metafile records whose Delphi name is not the SDK's)
+  "delphiNames": { "DeviceModeW": "DEVMODEW", "DeviceMode": "DEVMODEW",
+    "EMRExtTextOut": "EMREXTTEXTOUTA", "EMRPolyTextOut": "EMRPOLYTEXTOUTA", "EMRExtCreateFontIndirect": "EMREXTCREATEFONTINDIRECTW",
+    "EMRSelectColorSpace": "EMRSETCOLORSPACE", "EMGradientFill": "EMRGRADIENTFILL" },
+  // C's structure tags that Delphi's Winapi.Windows declares (tagENHMETARECORD(P^).iType)
+  "delphiTags": [
+    "tagHW_PROFILE_INFOA", "tagHW_PROFILE_INFOW", "tagXFORM", "tagBITMAP", "tagRGBTRIPLE", "tagRGBQUAD", "tagCIEXYZ",
+    "tagICEXYZTRIPLE", "tagLOGCOLORSPACEA", "tagLOGCOLORSPACEW", "tagBITMAPCOREHEADER", "tagBITMAPINFOHEADER",
+    "tagBITMAPINFO", "tagBITMAPCOREINFO", "tagBITMAPFILEHEADER", "tagFONTSIGNATURE", "tagCHARSETINFO",
+    "tagLOCALESIGNATURE", "tagHANDLETABLE", "tagMETARECORD", "tagMETAFILEPICT", "tagMETAHEADER", "tagENHMETARECORD",
+    "tagENHMETAHEADER", "tagTEXTMETRICA", "tagTEXTMETRICW", "tagNEWTEXTMETRICA", "tagNEWTEXTMETRICW",
+    "tagNEWTEXTMETRICEXA", "tagNEWTEXTMETRICEXW", "tagPELARRAY", "tagLOGBRUSH", "tagLOGBRUSH32", "tagLOGPEN",
+    "tagEXTLOGPEN", "tagEXTLOGPEN32", "tagPALETTEENTRY", "tagLOGPALETTE", "tagLOGFONTA", "tagLOGFONTW",
+    "tagENUMLOGFONTA", "tagENUMLOGFONTW", "tagENUMLOGFONTEXA", "tagENUMLOGFONTEXW", "tagPANOSE", "tagEXTLOGFONTA",
+    "tagEXTLOGFONTW", "tagPOLYTEXTA", "tagPOLYTEXTW", "tagPOINTFX", "tagTTPOLYCURVE", "tagTTPOLYGONHEADER",
+    "tagGCP_RESULTSA", "tagGCP_RESULTSW", "tagPIXELFORMATDESCRIPTOR", "tagWCRANGE", "tagGLYPHSET", "tagDESIGNVECTOR",
+    "tagAXISINFOA", "tagAXISINFOW", "tagAXESLISTA", "tagAXESLISTW", "tagENUMLOGFONTEXDVA", "tagENUMLOGFONTEXDVW",
+    "tagENUMTEXTMETRICA", "tagENUMTEXTMETRICW", "tagDIBSECTION", "tagCOLORADJUSTMENT", "tagKERNINGPAIR", "tagEMR",
+    "tagEMRTEXT", "tagABORTPATH", "tagEMRSELECTCLIPPATH", "tagEMRSETMITERLIMIT", "tagEMRRESTOREDC",
+    "tagEMRSETARCDIRECTION", "tagEMRSETMAPPERFLAGS", "tagEMRSETTEXTCOLOR", "tagEMRSELECTOBJECT",
+    "tagEMRSETCOLORSPACE", "tagEMRSELECTPALETTE", "tagEMRRESIZEPALETTE", "tagEMRSETPALETTEENTRIES",
+    "tagEMRSETCOLORADJUSTMENT", "tagEMRGDICOMMENT", "tagEMREOF", "tagEMRLINETO", "tagEMROFFSETCLIPRGN",
+    "tagEMRFILLPATH", "tagEMREXCLUDECLIPRECT", "tagEMRSETVIEWPORTORGEX", "tagEMRSETVIEWPORTEXTEX",
+    "tagEMRSCALEVIEWPORTEXTEX", "tagEMRSETWORLDTRANSFORM", "tagEMRMODIFYWORLDTRANSFORM", "tagEMRSETPIXELV",
+    "tagEMREXTFLOODFILL", "tagEMRELLIPSE", "tagEMRROUNDRECT", "tagEMRARC", "tagEMRANGLEARC", "tagEMRPOLYLINE",
+    "tagEMRPOLYLINE16", "tagEMRPOLYDRAW", "tagEMRPOLYDRAW16", "tagEMRPOLYPOLYLINE", "tagEMRPOLYPOLYLINE16",
+    "tagEMRINVERTRGN", "tagEMRFILLRGN", "tagEMRFRAMERGN", "tagEMRGRADIENTFILL", "tagEMREXTSELECTCLIPRGN",
+    "tagEMREXTTEXTOUTA", "tagEMRPOLYTEXTOUTA", "tagEMRBITBLT", "tagEMRSTRETCHBLT", "tagEMRMASKBLT", "tagEMRPLGBLT",
+    "tagEMRSETDIBITSTODEVICE", "tagEMRSTRETCHDIBITS", "tagEMRALPHABLEND", "tagEMRTRANSPARENTBLT",
+    "tagEMREXTCREATEFONTINDIRECTW", "tagEMRCREATEPALETTE", "tagEMRCREATECOLORSPACE", "tagEMRCREATEPEN",
+    "tagEMREXTCREATEPEN", "tagEMRCREATEBRUSHINDIRECT", "tagEMRCREATEMONOBRUSH", "tagEMRCREATEDIBPATTERNBRUSHPT",
+    "tagEMRFORMAT", "tagEMRGLSRECORD", "tagEMRGLSBOUNDEDRECORD", "tagEMRPIXELFORMAT", "tagLAYERPLANEDESCRIPTOR",
+    "tagCREATESTRUCTA", "tagCREATESTRUCTW", "tagCBT_CREATEWNDA", "tagCBTACTIVATESTRUCT", "tagEVENTMSG",
+    "tagCWPSTRUCT", "tagCWPRETSTRUCT", "tagDEBUGHOOKINFO", "tagMOUSEHOOKSTRUCT", "tagMOUSEHOOKSTRUCTEX",
+    "tagHARDWAREHOOKSTRUCT", "tagMOUSEMOVEPOINT", "tagUSEROBJECTFLAGS", "tagWNDCLASSEXA", "tagWNDCLASSEXW",
+    "tagWNDCLASSA", "tagWNDCLASSW", "tagMSG", "tagMINMAXINFO", "tagCOPYDATASTRUCT", "tagMDINEXTMENU", "tagWINDOWPOS",
+    "tagNCCALCSIZE_PARAMS", "tagTRACKMOUSEEVENT", "tagACCEL", "tagPAINTSTRUCT", "tagWINDOWPLACEMENT", "tagNMHDR",
+    "tagSTYLESTRUCT", "tagMEASUREITEMSTRUCT", "tagDRAWITEMSTRUCT", "tagDELETEITEMSTRUCT", "tagCOMPAREITEMSTRUCT",
+    "tagBROADCASTSYSMSG", "tagMOUSEINPUT", "tagKEYBDINPUT", "tagHARDWAREINPUT", "tagINPUT", "tagTOUCHINPUT",
+    "tagPOINTER_INFO", "tagPOINTER_TOUCH_INFO", "tagPOINTER_PEN_INFO", "tagUSAGE_PROPERTIES", "tagPOINTER_TYPE_INFO",
+    "tagINPUT_INJECTION_VALUE", "tagTOUCH_HIT_TESTING_PROXIMITY_EVALUATION", "tagTOUCH_HIT_TESTING_INPUT",
+    "tagINPUT_TRANSFORM", "tagPOINTER_DEVICE_INFO", "tagPOINTER_DEVICE_PROPERTY", "tagPOINTER_DEVICE_CURSOR_INFO",
+    "tagINPUT_MESSAGE_SOURCE", "tagLASTINPUTINFO", "tagTPMPARAMS", "tagMENUINFO", "tagMENUGETOBJECTINFO",
+    "tagMENUITEMINFOA", "tagMENUITEMINFOW", "tagDROPSTRUCT", "tagDRAWTEXTPARAMS", "tagHELPINFO", "tagMSGBOXPARAMSA",
+    "tagMSGBOXPARAMSW", "tagCURSORSHAPE", "tagSCROLLINFO", "tagMDICREATESTRUCTA", "tagMDICREATESTRUCTW",
+    "tagCLIENTCREATESTRUCT", "tagMULTIKEYHELPA", "tagMULTIKEYHELPW", "tagHELPWININFOA", "tagHELPWININFOW",
+    "tagNONCLIENTMETRICSA", "tagNONCLIENTMETRICSW", "tagMINIMIZEDMETRICS", "tagICONMETRICSA", "tagICONMETRICSW",
+    "tagANIMATIONINFO", "tagSERIALKEYSA", "tagSERIALKEYSW", "tagHIGHCONTRASTA", "tagHIGHCONTRASTW", "tagFILTERKEYS",
+    "tagSTICKYKEYS", "tagMOUSEKEYS", "tagACCESSTIMEOUT", "tagSOUNDSENTRYA", "tagSOUNDSENTRYW", "tagTOGGLEKEYS",
+    "tagAUDIODESCRIPTION", "tagGUITHREADINFO", "tagCURSORINFO", "tagWINDOWINFO", "tagTITLEBARINFO",
+    "tagTITLEBARINFOEX", "tagMENUBARINFO", "tagSCROLLBARINFO", "tagCOMBOBOXINFO", "tagALTTABINFO",
+    "tagVS_FIXEDFILEINFO", "tagGESTUREINFO", "tagGESTURENOTIFYSTRUCT", "tagGESTURECONFIG", "tagACTCTXA", "tagACTCTXW",
+    "tagACTCTX_SECTION_KEYED_DATA_2600", "tagACTCTX_SECTION_KEYED_DATA_ASSEMBLY_METADATA",
+    "tagACTCTX_SECTION_KEYED_DATA"
+  ],
+  // structures derived in C++: the base's fields in their place (Format.cbSize, not Format.Base.cbSize), and the padding
+  // behind them. The rich edit window reads wWeight behind it (measured, 2026-12-26: at 92 in CHARFORMAT2W); Delphi's
+  // own record has none there
+  "inlineBase": { "CHARFORMAT2A": "_wPad1: Word;", "CHARFORMAT2W": "_wPad1: Word;", "PARAFORMAT2": "" },
   // Delphi's field names where its headers renamed the SDK's (a property each)
-  "fieldAliases": { "NOTIFYICONDATAW": { "Wnd": "hWnd" },
+  "fieldAliases": {
+    "CHARFORMAT2A": { "lid": "lcid", "bReserved1": "bUnderlineColor" }, "CHARFORMAT2W": { "lid": "lcid", "bReserved1": "bUnderlineColor" },
+    "NOTIFYICONDATAW": { "Wnd": "hWnd" },
     "MULTI_QI": { "IID": "pIID", "Itf": "pItf" },
     "EXCEPINFO": { "Source": "bstrSource", "Description": "bstrDescription", "HelpFile": "bstrHelpFile" } },
   // POINTER_32 members (the 32-bit interop structures of iphlpapi): 4 bytes, the metadata has a pointer;
@@ -134,7 +196,8 @@
   // NTSTATUS constants as Delphi has them (STATUS_*, EXCEPTION_*: DWORD) - they compare with ExceptionCode
   "constantTypes": { "NTSTATUS": "Cardinal" },
   // Delphi's Winapi.Windows: EnumFonts(DC, nil, @Proc, Pointer(Self)) - its lpszData: PChar beside the SDK's LPARAM
-  "delphiParamTypes": { "EnumFontsW": { "lParam": "PWideChar" } },
+  // EnumEnhMetaFile(DC, Handle, @Proc, Data, Rect): the rectangle itself beside the SDK's pointer
+  "delphiParamTypes": { "EnumFontsW": { "lParam": "PWideChar" }, "EnumEnhMetaFile": { "lpRect": "const TRect" } },
   // DECLSPEC_ALIGN that the metadata leaves out (found by the MSVC size check)
   "align": {
     "SLIST_ENTRY": { "alignment": 16, "padding": "_Padding: Pointer;" },

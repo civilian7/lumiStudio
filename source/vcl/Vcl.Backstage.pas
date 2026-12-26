@@ -1354,7 +1354,7 @@ begin
 
     if Assigned(LIcon) then
     begin
-      LIcon.Draw(D2D, LIconX, LR.Top + (LR.Height - LSz) div 2, LSz, LFg);
+      LIcon.Draw(D2D, LIconX, LR.Top + (LR.Height - LSz) div 2, LSz, LFg, LAlpha);
     end;
 
     if LItem.Caption <> '' then

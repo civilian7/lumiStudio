@@ -1,4 +1,4 @@
-win32gen: 83 units, 23945 types, 16315 functions, 52285 constants, metadata 71.0.45-preview
+win32gen: 84 units, 24413 types, 16316 functions, 53569 constants, metadata 71.0.45-preview
 renamed type ACMDRIVERDETAILSW -> ACMDRIVERDETAILSW_ (a constant or function has the same name)
 renamed type ACMFORMATTAGDETAILSW -> ACMFORMATTAGDETAILSW_ (a constant or function has the same name)
 renamed type ACMFORMATCHOOSEW -> ACMFORMATCHOOSEW_ (a constant or function has the same name)
@@ -30,6 +30,7 @@ renamed type CONSOLEENDTASK -> CONSOLEENDTASK_ (a constant or function has the s
 renamed type CONSOLESETFOREGROUND -> CONSOLESETFOREGROUND_ (a constant or function has the same name)
 renamed type ABORTPATH -> ABORTPATH_ (a constant or function has the same name)
 renamed type VK_F -> VK_F_ (a constant or function has the same name)
+renamed type FINDTEXTW -> FINDTEXTW_ (a function of another unit has the same name)
 renamed type SYMADDSOURCESTREAM -> SYMADDSOURCESTREAM_ (a function of another unit has the same name)
 renamed type tcp_keepalive -> tcp_keepalive_ (a constant or function has the same name)
 renamed type WSASENDMSG -> WSASENDMSG_ (a constant or function has the same name)
@@ -111,5 +112,21 @@ delphi: SOUNDSENTRY not made (declared already)
 delphi: TSTATSTG not made (declared already)
 delphi: TShell not made (declared already)
 delphi: TTOOLBARITEM not made (declared already)
-delphi: 13773 type names, 9785 functions, 757 not made
+delphi: tagHW_PROFILE_INFOA -> HW_PROFILE_INFOA: no such structure
+delphi: tagHW_PROFILE_INFOW -> HW_PROFILE_INFOW: no such structure
+delphi: tagICEXYZTRIPLE -> ICEXYZTRIPLE: no such structure
+delphi: tagLOGCOLORSPACEA -> LOGCOLORSPACEA: no such structure
+delphi: tagLOGCOLORSPACEW -> LOGCOLORSPACEW: no such structure
+delphi: tagPIXELFORMATDESCRIPTOR -> PIXELFORMATDESCRIPTOR: no such structure
+delphi: tagEMRCREATECOLORSPACE -> EMRCREATECOLORSPACE: no such structure
+delphi: tagEMRPIXELFORMAT -> EMRPIXELFORMAT: no such structure
+delphi: tagLAYERPLANEDESCRIPTOR -> LAYERPLANEDESCRIPTOR: no such structure
+delphi: tagUSEROBJECTFLAGS -> USEROBJECTFLAGS: no such structure
+delphi: tagBROADCASTSYSMSG -> BROADCASTSYSMSG: no such structure
+delphi: tagACTCTXA -> ACTCTXA: no such structure
+delphi: tagACTCTXW -> ACTCTXW: no such structure
+delphi: tagACTCTX_SECTION_KEYED_DATA_2600 -> ACTCTX_SECTION_KEYED_DATA_2600: no such structure
+delphi: tagACTCTX_SECTION_KEYED_DATA_ASSEMBLY_METADATA -> ACTCTX_SECTION_KEYED_DATA_ASSEMBLY_METADATA: no such structure
+delphi: tagACTCTX_SECTION_KEYED_DATA -> ACTCTX_SECTION_KEYED_DATA: no such structure
+delphi: 14132 type names, 9786 functions, 759 not made
 shared types (Win32.Core.Shell): Win32.Data.Xml.MsXml, Win32.Graphics.DirectComposition, Win32.NetworkManagement.IpHelper, Win32.Networking.WinSock, Win32.Storage.FileSystem, Win32.System.Com, Win32.System.Com.StructuredStorage, Win32.System.Console, Win32.System.Diagnostics.Debug, Win32.System.Kernel, Win32.System.Ole, Win32.System.Search, Win32.System.SystemInformation, Win32.System.SystemServices, Win32.System.Threading, Win32.System.Variant, Win32.UI.Controls, Win32.UI.Controls.Dialogs, Win32.UI.Input.Pointer, Win32.UI.Shell, Win32.UI.Shell.Common, Win32.UI.Shell.PropertiesSystem, Win32.UI.WindowsAndMessaging

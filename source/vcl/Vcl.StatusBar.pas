@@ -32,6 +32,7 @@ uses
   Vcl.Themes,
   Vcl.Direct2D,
   Vcl.UIAProvider,
+  Vcl.Svg,
   Vcl.Color;
 {$ENDREGION}
 
@@ -186,6 +187,8 @@ type
     function  GetBar: TCustomStatusBar;
     function  GetText: string;
     function  ItemPPI: Integer;
+    /// <summary>바의 <c>Images</c> 에서 <c>ImageIndex</c> 가 가리키는 그림. 없으면 nil 이고 IconName 을 그린다.</summary>
+    function  ListIcon: TSvgIcon;
     procedure SetActive(AValue: Boolean);
     procedure SetAutoSizeToText(AValue: Boolean);
     procedure SetAutoWidth(AValue: Boolean);
@@ -664,8 +667,7 @@ uses
   Vcl.WinForms,
   Vcl.ButtonTypes,
   Vcl.ButtonRender,
-  Vcl.Style,
-  Vcl.Svg;
+  Vcl.Style;
 {$ENDREGION}
 
 type
@@ -1244,13 +1246,19 @@ begin
   Result := Assigned(FOnClick) or (FToggleKey <> 0) or (GetAction <> nil);
 end;
 
+function TStatusPanel.ListIcon: TSvgIcon;
+begin
+  var LBar := GetBar;
+  Result := if (LBar <> nil) and (LBar.Images <> nil) then LBar.Images.GetIcon(ImageIndex) else nil;
+end;
+
 function TStatusPanel.TextWidthNeeded(AD2D: TD2DCanvas): Integer;
 begin
   { 아이콘 슬롯 + 좌우 패딩 + 글자 — <c>PaintTo</c> 와 <b>같은 상수</b>를 쓴다. 갈리면 상자가
     글자보다 작아져 결국 잘린다. }
   Result := MulDiv(TEXT_PAD, ItemPPI, 96) * 2;
 
-  if IconName <> '' then
+  if (IconName <> '') or (ListIcon <> nil) then
   begin
     Inc(Result, MulDiv(ICON_SIZE + ICON_TEXT_GAP, ItemPPI, 96));
   end;
@@ -1414,7 +1422,9 @@ begin
 
   LIconW := 0;
 
-  if IconName <> '' then
+  var LListIcon := ListIcon;
+  var LHasIcon := (IconName <> '') or (LListIcon <> nil);
+  if LHasIcon then
   begin
     LIconW := LIconSize + LIconGap;   { 아이콘 슬롯 = 아이콘 + 간격 }
   end;
@@ -1437,7 +1447,7 @@ begin
         LText, taRightJustify, LTextColor, 1.0, 0);
     end;
 
-    if IconName <> '' then
+    if LHasIcon then
     begin
       var LIconX := LRect.Right - LTextPad - LTextW - LIconW;
 
@@ -1447,7 +1457,7 @@ begin
       end;
 
       DrawSegmentContent(AD2D, Rect(LIconX, LIconY, LIconX + LIconSize, LIconY + LIconSize),
-        '', IconName, bdIcon, ICON_SIZE, LIconColor, LPPI, taLeftJustify);
+        '', IconName, bdIcon, ICON_SIZE, LIconColor, LPPI, taLeftJustify, True, LListIcon);
     end;
 
     Exit;
@@ -1468,10 +1478,10 @@ begin
     LStart := LRect.Left + LTextPad;
   end;
 
-  if IconName <> '' then
+  if LHasIcon then
   begin
     DrawSegmentContent(AD2D, Rect(LStart, LIconY, LStart + LIconSize, LIconY + LIconSize),
-      '', IconName, bdIcon, ICON_SIZE, LIconColor, LPPI, taLeftJustify);
+      '', IconName, bdIcon, ICON_SIZE, LIconColor, LPPI, taLeftJustify, True, LListIcon);
     Inc(LStart, LIconSize + LIconGap);
   end;
 

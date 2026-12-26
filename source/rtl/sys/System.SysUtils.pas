@@ -321,10 +321,9 @@ function ExecuteProcess(Const Path: UnicodeString; Const ComLine: Array of Unico
 
 Function GetTempDir(Global : Boolean) : String;
 Function GetTempDir : String;
-Function GetTempFileName(Const Dir,Prefix : String) : String;
-Function GetTempFileName : String;
-{ For windows compatibility }
-function GetTempFileName(Dir,Prefix: PAnsiChar; uUnique: DWORD; TempFileName: PAnsiChar):DWORD;
+{ overload: Winapi.Windows' GetTempFileName (the W function) is found beside these }
+Function GetTempFileName(Const Dir,Prefix : String) : String; overload;
+Function GetTempFileName : String; overload;
 Function GetAppConfigDir(Global : Boolean) : String;
 Function GetAppConfigFile(Global : Boolean) : String;
 Function GetAppConfigFile(Global : Boolean; SubDir : Boolean) : String;
@@ -17925,13 +17924,6 @@ begin
       Result:=NewCount;
     end;
 end;
-
-function GetTempFileName(Dir,Prefix: PAnsiChar; uUnique: DWORD; TempFileName: PAnsiChar):DWORD;
-
-begin
-  Result:= System.Internal.WinRtl.GetTempFileNameA(Dir,Prefix,uUnique,TempFileName);
-end;
-
 
 { UUID generation. }
 

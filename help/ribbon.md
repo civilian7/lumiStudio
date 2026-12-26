@@ -29,6 +29,34 @@
 
 `Size`는 큰 단추(`risLarge`), 보통(`risMedium`), 그림만(`risSmall`) 가운데 하나입니다.
 
+## 아이콘
+
+단추와 그룹의 `IconName`에 등록된 아이콘 이름을 씁니다. 그림을 이미지 목록(`TImageList`)에 모아 두었다면 리본의 `Images`에 연결하고 단추의 `ImageIndex`로 고릅니다.
+
+Word처럼 여러 색이 들어간 아이콘은 SVG 파일로 준비합니다. 폴더에 모아 두고 프로그램이 시작할 때 한 번 등록하면 확장자를 뺀 파일 이름이 아이콘 이름이 됩니다.
+
+```pascal
+uses
+  Vcl.Svg;
+
+SvgIcons.RegisterFromFolder(IconFolder);              // paste.svg → 'paste'
+SvgIcons.RegisterFromFile('paste', PasteFileName);    // 파일 하나
+SvgIcons.AddSvg('paste', PasteSvg);                   // SVG 내용이 든 문자열
+```
+
+이미지 목록에서는 항목의 `SvgText`에 SVG 내용을 넣습니다.
+
+SVG에 적힌 색은 테마가 바뀌어도 그대로입니다. 어두운 테마에서 묻히는 윤곽선은 색 대신 `currentColor`로 적어 두면 그 부분만 글자색을 따라갑니다. 맨 바깥 `<svg>`에 `color`를 정해 두면 따라가지 않습니다.
+
+```xml
+<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+  <path d="M5 3h14v18H5z" fill="none" stroke="currentColor"/>
+  <path d="M8 8h8v3H8z" fill="#2b7cd3"/>
+</svg>
+```
+
+쓸 수 없는 단추의 아이콘은 저절로 흐려지므로 흐린 그림을 따로 만들지 않아도 됩니다.
+
 ## 창이 좁아질 때
 
 그룹이 다 들어가지 않으면 오른쪽 그룹부터 줄어듭니다. 한 그룹이 큰 단추 → 보통 단추 → 그림만 → 단추 하나로 접힘까지 다 줄어든 다음에 그 왼쪽 그룹이 줄기 시작합니다. 접힌 그룹을 누르면 그 그룹이 판으로 펼쳐집니다.

@@ -229,7 +229,16 @@ sealed class Config
     /// A form of a function Delphi's Winapi.Windows declares beside the SDK's, with a parameter of another type:
     /// function -> { parameter: type } (EnumFonts' lParam as a pointer, its lpszData: PChar). Made of the pointer
     /// form, under the function's W name and its unsuffixed one.
+    /// A type with "const" before it is a parameter by reference (EnumEnhMetaFile's lpRect: "const TRect").
     public Dictionary<string, Dictionary<string, string>> DelphiParamTypes { get; set; } = new();
+    /// C's structure tags as Delphi's Winapi units declare them (tagENHMETARECORD, beside ENHMETARECORD and
+    /// TEnhMetaRecord). The structure is the one named without "tag"; another one is written behind an equals sign
+    /// ("tagEMRSETCOLORSPACE=EMRSELECTCOLORSPACE").
+    public List<string> DelphiTags { get; set; } = new();
+    /// Structures that C++ derives from another one (CHARFORMAT2W : CHARFORMATW; the metadata has a Base field):
+    /// the base's fields are written in their place, as Delphi's records have them. The value is the padding MSVC
+    /// has behind the base ("" for none).
+    public Dictionary<string, string> InlineBase { get; set; } = new();
 }
 
 sealed class AlignFix
@@ -879,7 +888,12 @@ sealed class Gen
             Parameter? p = byIndex.TryGetValue(i + 1, out var pp) ? pp : null;
             // the pointer form takes any callback as Pointer (Delphi's @Fn is untyped: SetUnhandledExceptionFilter(@MyFilter))
             if (paramTypes != null && p.HasValue && paramTypes.TryGetValue(R.GetString(p.Value.Name), out var givenType))
-                list.Add(ParamName(R.GetString(p.Value.Name), used) + ": " + givenType);
+            {
+                // constref: a record by its address, whatever its size
+                bool byReference = givenType.StartsWith("const ");
+                list.Add((byReference ? "constref " : "") + ParamName(R.GetString(p.Value.Name), used) + ": "
+                    + (byReference ? givenType["const ".Length..] : givenType));
+            }
             else if (pointerForm && IsDelegate(sig.ParameterTypes[i]))
                 list.Add(ParamName(p.HasValue ? R.GetString(p.Value.Name) : "p" + i, used) + ": Pointer");
             else
@@ -1101,6 +1115,15 @@ sealed class Gen
                     if (pack != 0) sb.AppendLine($"  {{$PACKRECORDS {pack}}}");
                     sb.AppendLine($"  {Ident(name)} = record");
                     var fields = t.GetFields().Select(fh => R.GetFieldDefinition(fh)).Where(f => (f.Attributes & FieldAttributes.Static) == 0).ToList();
+                    // the first field behind an inlined base, and the padding before it
+                    string firstOwn = null, basePadding = "";
+                    if (C.InlineBase.TryGetValue(name, out var behindBase) && R.GetString(fields[0].Name) == "Base"
+                        && fields[0].DecodeSignature(M.P, null) is NamedTy baseType)
+                    {
+                        fields = InstanceFields(baseType.Def).Concat(fields.Skip(1)).ToList();
+                        firstOwn = R.GetString(fields[InstanceFields(baseType.Def).Count].Name);
+                        basePadding = behindBase;
+                    }
                     var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     string FieldText(FieldDefinition f)
                     {
@@ -1109,6 +1132,8 @@ sealed class Gen
                         ValueDeps(ft, valueDeps);
                         var fn = R.GetString(f.Name);
                         while (!used.Add(fn)) fn += "_";
+                        if (fn == firstOwn && basePadding != "")
+                            return basePadding + "  { padding: C++ rounds the base structure up }\r\n    " + FieldTextOf(f, ft, fn);
                         if (C.Align.TryGetValue(name, out var padFix) && padFix.PadBefore.TryGetValue(fn, out var pad))
                             return pad + "  { padding: MSVC aligns the next member past #pragma pack }\r\n    " + FieldTextOf(f, ft, fn);
                         return FieldTextOf(f, ft, fn);
@@ -1585,6 +1610,18 @@ sealed class Gen
             d.Uses.Add(found.Item2);
             if (Take("T" + stem)) d.Aliases.Add(("T" + stem, $"  T{stem} = {Ident(meta)};", new()));
             if (Take("P" + stem, true)) d.Aliases.Add(("P" + stem, $"  P{stem} = ^{Ident(meta)};", new()));
+        }
+        foreach (var entry in C.DelphiTags)
+        {
+            var equals = entry.IndexOf('=');
+            var tag = equals < 0 ? entry : entry[..equals];
+            var meta = equals < 0 ? tag["tag".Length..] : entry[(equals + 1)..];
+            // a structure renamed for its function has a _ behind (tagTRACKMOUSEEVENT: TRACKMOUSEEVENT_)
+            var found = structsEmitted.FirstOrDefault(s => s.Item1.Equals(meta, StringComparison.OrdinalIgnoreCase)
+                || s.Item1.Equals(meta + "_", StringComparison.OrdinalIgnoreCase));
+            if (found.Item1 == null) { report.AppendLine($"delphi: {tag} -> {meta}: no such structure"); continue; }
+            d.Uses.Add(found.Item2);
+            if (Take(tag)) d.Aliases.Add((tag, $"  {tag} = {Ident(found.Item1)};", new()));
         }
         var fnTaken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var fh in functions) fnTaken.Add(R.GetString(R.GetMethodDefinition(fh).Name));

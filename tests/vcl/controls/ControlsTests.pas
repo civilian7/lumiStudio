@@ -70,6 +70,7 @@ uses
   Vcl.ListView,
   Vcl.TreeView,
   Vcl.Buttons,
+  Vcl.ToolButton,
   Vcl.Timers,
   Vcl.Bar,
   Vcl.Bar.Popup,
@@ -247,6 +248,10 @@ type
     procedure Grid_EscClosesTheDialog;
     { a modal form ended by a button or Esc without asking OnCloseQuery: what was written was lost (2026-12-24) }
     procedure Modal_AsksBeforeItEnds;
+    { a sizable modal form belonged to no window, a dialog over one to the main form: once closed, the main form was in
+      front of the dialog that had opened it (2026-12-26) }
+    procedure Modal_BelongsToTheWindowItOpensFrom;
+    procedure Modal_StaysWhenItsOwnerGoes;
     { ShowActivated False: the active window stays the active one; the first focus comes with the activation (2026-12-24) }
     procedure Form_ShownWithoutActivating;
     { a '&' that is shown was left out of an AutoSize label's width (2026-12-24) }
@@ -355,6 +360,7 @@ type
     { the button of the application's icon did nothing: the window's menu on a click, closing on a double click, as
       the icon of a Windows title bar (2026-12-26) }
     procedure CaptionBar_IconOpensTheSystemMenu;
+    procedure CaptionBar_TitleStartsAfterTheMenuBar;
     procedure CaptionBar_IconClosesOnADoubleClick;
     { Ctrl+wheel came as a plain wheel: the keys of the window's message were dropped on the way to the control
       (2026-12-26) }
@@ -365,6 +371,19 @@ type
     procedure Theme_StateTokensExist;
     { Ctrl++ drew as [Ctrl][ ][ ]: a + that is the key's name (2026-12-26) }
     procedure Shortcut_PlusIsAKeyToo;
+    { Images and ImageIndex were in the form file and on no button: a tool button, an image button, a split button and
+      an item of the tool bar drew IconName only (2026-12-26) }
+    procedure ToolButton_DrawsTheImageOfItsList;
+    procedure ToolButton_TakesTheImagesOfItsBar;
+    procedure ImageIndex_IsDrawnByTheOtherButtons;
+    { an action's ImageIndex reached TButton only, and there every change of the action put it over the button's own
+      (2026-12-26) }
+    procedure Action_GivesTheButtonsItsImage;
+    procedure Action_GivesTheMenuItemItsImage;
+    { the glyph had a place in the width and was not drawn (2026-12-26) }
+    procedure ToolButton_DrawsItsGlyph;
+    procedure StatusPanel_DrawsTheImageOfItsBar;
+    procedure ToolItem_FoldedKeepsItsImage;
   end;
 
 implementation
@@ -438,8 +457,14 @@ begin
   Chk.AreEqual(mrOk, ClosedBy(TListBox, VK_RETURN), 'Enter in a list box');
 end;
 
+{ The keys the user holds are kept out: with Shift down (someone typing beside the test) Tab goes the other way. Nor
+  unattended (as an earlier test may have left it): then a key message taken for a device's is dropped. }
 procedure TControlsTests.Tab_LeavesListsAndMemos;
+var
+  NoKeys: TKeyboardState;
 begin
+  var WasUnattended := Application.Unattended;
+  Application.Unattended := False;
   var Host := TForm.CreateNew(nil);
   try
     var List := TListBox.Create(Host);
@@ -450,6 +475,9 @@ begin
     Input.Parent := Host;
     Host.Show;
     List.SetFocus;
+    { this thread's view of the keys only; showing the window took over what is held }
+    FillChar(NoKeys, SizeOf(NoKeys), 0);
+    SetKeyboardState(NoKeys);
     SendMessage(Host.Handle, WM_KEYDOWN, VK_TAB, 1);
     Chk.IsTrue(Notes.Focused, 'from the list to the memo');
     SendMessage(Host.Handle, WM_KEYDOWN, VK_TAB, 1);
@@ -460,6 +488,7 @@ begin
     Chk.IsTrue(Notes.Focused, 'a memo that wants tabs keeps them');
   finally
     Host.Free;
+    Application.Unattended := WasUnattended;
   end;
 end;
 
@@ -675,6 +704,28 @@ begin
     end
     else
       Sleep(1);
+end;
+
+{ Everything posted or queued so far has been done, and what that posted in its turn. In place of a wait for so many
+  milliseconds: one paint of a busy machine took longer (46 to 63 ms, measured 2026-12-26) and the message behind it
+  was not taken yet - what should happen had not, and what should not happen had not been given the chance. }
+procedure HandlePosted;
+begin
+  for var Round_ := 1 to 2 do
+  begin
+    { queued last, so what was queued before it has run }
+    var Passed := False;
+    TThread.ForceQueue(nil,
+      procedure
+      begin
+        Passed := True;
+      end);
+    Chk.IsTrue(Application.PumpUntil(
+      function: Boolean
+      begin
+        Result := Passed;
+      end, 10000), 'the queue is served');
+  end;
 end;
 
 { a panel hidden with the control it holds: given a width below zero at every paint, it asked for the next one }
@@ -3796,6 +3847,167 @@ begin
     end;
 end;
 
+{ AUpper is above ALower among the desktop's windows }
+function IsAbove(AUpper, ALower: HWND): Boolean;
+begin
+  var Window := ALower;
+  while (Window <> 0) and (Window <> AUpper) do
+    Window := GetWindow(Window, GW_HWNDPREV);
+  Result := Window <> 0;
+end;
+
+{ which windows are active and in front now: what a failed check of them needs to say }
+function WindowsInFront: string;
+
+  function Named(AWindow: HWND): string;
+  begin
+    if AWindow = 0 then
+      Exit('none');
+    var Name: array[0..127] of WideChar;
+    GetClassNameW(AWindow, Name, Length(Name));
+    Result := Format('%x %s', [AWindow, string(PWideChar(@Name[0]))]);
+    var Process: DWORD := 0;
+    GetWindowThreadProcessId(AWindow, Process);
+    if Process <> GetCurrentProcessId then
+      Result := Result + Format(' of process %d', [Process]);
+  end;
+
+begin
+  Result := Format(' (active %s, foreground %s)', [Named(GetActiveWindow), Named(GetForegroundWindow)]);
+end;
+
+procedure TControlsTests.Modal_BelongsToTheWindowItOpensFrom;
+begin
+  { unattended, no window is activated: the modal form it opens over is known all the same }
+  var WasUnattended := Application.Unattended;
+  for var Quiet := False to True do
+  begin
+    Application.Unattended := Quiet;
+    var What := if Quiet then 'unattended: ' else 'attended: ';
+    { none has an owner component, as most dialogs are made }
+    var Back := TForm.CreateNew(nil);
+    var Outer := TForm.CreateNew(nil);
+    var Inner := TForm.CreateNew(nil);
+    var Ask := TDialog.CreateNew(nil);
+    var Beside := TForm.CreateNew(nil);
+    try
+      Back.SetBounds(0, 0, 500, 400);
+      Outer.SetBounds(20, 20, 400, 300);
+      Inner.SetBounds(40, 40, 300, 200);
+      Beside.SetBounds(60, 60, 200, 100);
+      Back.Show;
+      if not Quiet then
+        SetActiveWindow(Back.Handle);
+      { made before it is shown, as by a form whose controls need the window }
+      Inner.HandleNeeded;
+      var OuterOwner, InnerOwner, AskOwner, BesideOwner: HWND;
+      var InnerActive: HWND := 0;
+      var OuterActive: HWND := 0;
+      var InnerSeen := '';
+      var OuterSeen := '';
+      var Placed := '';
+      BesideOwner := 1;
+      var Steps := autofree TStepper.Create([
+        procedure
+        begin
+          OuterOwner := GetWindow(Outer.Handle, GW_OWNER);
+          Inner.ShowModal;
+          OuterActive := GetActiveWindow;
+          OuterSeen := WindowsInFront;
+          if IsAbove(Outer.Handle, Back.Handle) then
+            Placed := Placed + 'outer over back;';
+        end,
+        procedure
+        begin
+          InnerOwner := GetWindow(Inner.Handle, GW_OWNER);
+          Ask.ShowModal;
+          InnerActive := GetActiveWindow;
+          InnerSeen := WindowsInFront;
+          if IsAbove(Inner.Handle, Outer.Handle) then
+            Placed := Placed + 'inner over outer;';
+        end,
+        procedure
+        begin
+          AskOwner := GetWindow(Ask.Handle, GW_OWNER);
+          Ask.ModalResult := mrOk;
+        end,
+        procedure
+        begin
+          Inner.ModalResult := mrOk;
+        end,
+        procedure
+        begin
+          { shown without waiting for it: as before, a window of its own }
+          Beside.Show;
+          BesideOwner := GetWindow(Beside.Handle, GW_OWNER);
+          Outer.ModalResult := mrOk;
+        end,
+        procedure
+        begin
+          Outer.ModalResult := mrAbort;
+        end]);
+      Chk.AreEqual(Integer(mrOk), Outer.ShowModal, What + 'the outer one ends');
+      if not Quiet then
+        Chk.IsTrue(OuterOwner = Back.Handle, What + 'the outer belongs to the active window');
+      Chk.IsTrue(InnerOwner = Outer.Handle, What + 'the inner to the outer');
+      Chk.IsTrue(AskOwner = Inner.Handle, What + 'a dialog over it to the inner');
+      Chk.AreEqual('inner over outer;outer over back;', Placed, What + 'the one it was opened from is in front again');
+      if not Quiet then
+      begin
+        { none is while another program has the foreground (the user works beside the test) }
+        Chk.IsTrue((InnerActive = Inner.Handle) or (InnerActive = 0), What +
+          Format('the inner %x is active after the dialog', [Inner.Handle]) + InnerSeen);
+        Chk.IsTrue((OuterActive = Outer.Handle) or (OuterActive = 0), What +
+          Format('the outer %x is active after the inner', [Outer.Handle]) + OuterSeen);
+      end;
+      Chk.IsTrue(BesideOwner = 0, What + 'a form shown without ShowModal belongs to none');
+      Chk.IsTrue(GetWindow(Inner.Handle, GW_OWNER) = 0, What + 'nor does a modal one any more: it may be shown again');
+    finally
+      Beside.Free;
+      Ask.Free;
+      Inner.Free;
+      Outer.Free;
+      Back.Free;
+      Application.Unattended := WasUnattended;
+    end;
+  end;
+end;
+
+{ Windows destroys the windows an owner has with it: a splash form freed under a modal sign-in would end it }
+procedure TControlsTests.Modal_StaysWhenItsOwnerGoes;
+begin
+  var WasUnattended := Application.Unattended;
+  Application.Unattended := False;
+  var Splash := TForm.CreateNew(nil);
+  var Host := TForm.CreateNew(nil);
+  try
+    Splash.SetBounds(0, 0, 300, 200);
+    Host.SetBounds(20, 20, 300, 200);
+    Splash.Show;
+    SetActiveWindow(Splash.Handle);
+    var Owned := False;
+    var Kept := False;
+    var Steps := autofree TStepper.Create([
+      procedure
+      begin
+        Owned := GetWindow(Host.Handle, GW_OWNER) = Splash.Handle;
+        FreeAndNil(Splash);
+        Kept := IsWindow(Host.Handle) and IsWindowVisible(Host.Handle);
+      end,
+      procedure
+      begin
+        Host.ModalResult := mrOk;
+      end]);
+    Chk.AreEqual(Integer(mrOk), Host.ShowModal, 'it ends by its own answer');
+    Chk.IsTrue(Owned, 'it belonged to the splash form');
+    Chk.IsTrue(Kept, 'and is still there without it');
+  finally
+    Host.Free;
+    Splash.Free;
+    Application.Unattended := WasUnattended;
+  end;
+end;
+
 type
   { a settings category: a frame that loads and saves its own values }
   TCountedPage = class(Vcl.Frame.TFrame, ISettingsPage, ISettingsPageValidation)
@@ -5179,6 +5391,13 @@ var
     end;
     Shot.SetSize(Host.ClientWidth, Host.ClientHeight);
     PrintWindow(Host.Handle, Shot.Canvas.Handle, PW_CLIENTONLY or PW_RENDERFULLCONTENT);
+    { it failed once with $006F6F6F, the window's own border color, on a disabled picker: a picture without the controls
+      in it says so (along the edit there is more than one color) }
+    var Colors := 0;
+    for var X := 1 to Shot.Width - 1 do
+      if Shot.Canvas.Pixels[X, 25] <> Shot.Canvas.Pixels[X - 1, 25] then
+        Inc(Colors);
+    Chk.IsTrue(Colors > 0, 'the picture is blank: ' + ColorToString(Shot.Canvas.Pixels[0, 25]));
   end;
 
   { the middle of the left edge }
@@ -6495,8 +6714,8 @@ begin
   end;
 end;
 
-{ a disabled colour icon is drawn at SVG_DISABLED_ALPHA: its colours cannot be changed for a disabled one. A path
-  icon is not - the colour it is given is the disabled one already }
+{ the own colours of a disabled icon are drawn at SVG_DISABLED_ALPHA: they cannot be changed for a disabled one. A path
+  icon and currentColor are not - the colour it is given is the disabled one already }
 procedure TControlsTests.Icons_DisabledColorIconIsFaint;
 
   { each channel within two of the colour looked for }
@@ -6521,8 +6740,12 @@ begin
     Chk.IsTrue(CloseTo(Faint, 255, 204, 153), 'disabled on white, faint: ' + Faint);
     Faint := IconColor(Icon, clBlack, clBlack, False, False);
     Chk.IsTrue(CloseTo(Faint, 102, 51, 0), 'disabled on black, faint: ' + Faint);
-    Faint := IconColor(Icon, clRed, clWhite, True, False);
-    Chk.IsTrue(CloseTo(Faint, 255, 153, 153), 'its currentColor half with it: ' + Faint);
+    { not faint a second time: the colour it is given is the disabled one }
+    Faint := IconColor(Icon, clGray, clWhite, True, False);
+    Chk.IsTrue(CloseTo(Faint, 128, 128, 128), 'its currentColor half as given: ' + Faint);
+    Faint := IconColor(Icon, clGray, clBlack, True, False);
+    Chk.IsTrue(CloseTo(Faint, 128, 128, 128), 'on black too: ' + Faint);
+    Chk.AreEqual('808080', IconColor(Icon, clGray, clWhite, True), 'enabled again: not the disabled buffer');
 
     Chk.AreEqual('808080', IconColor(Path, clGray, clWhite, True, False), 'a path icon stays the disabled colour it is given');
   finally
@@ -6562,9 +6785,9 @@ begin
     Chk.AreEqual('FF', Copy(Faint, 1, 2), 'disabled: the orange, red as it was');
     Chk.IsTrue(Abs(StrToInt('$' + Copy(Faint, 3, 2)) - 204) <= 2, 'faint: ' + Faint);
     Chk.IsTrue(Abs(StrToInt('$' + Copy(Faint, 5, 2)) - 153) <= 2, 'faint: ' + Faint);
-    { 40 % of the disabled grey over white }
+    { not faint a second time }
     Faint := Painted(14);
-    Chk.IsTrue(Abs(StrToInt('$' + Copy(Faint, 1, 2)) - 204) <= 2, 'its currentColor half the disabled colour, faint: ' + Faint);
+    Chk.IsTrue(Abs(StrToInt('$' + Copy(Faint, 1, 2)) - 128) <= 2, 'its currentColor half the disabled colour: ' + Faint);
   finally
     Buttons.Free;
   end;
@@ -7095,7 +7318,7 @@ begin
     { a click: under the button, at its left }
     Icon.Click;
     Chk.AreEqual(0, Shown, 'not inside the click: after it');
-    PaintsIn(100);
+    HandlePosted;
     Chk.AreEqual(1, Shown, 'a click shows the menu');
     Chk.IsTrue(Window = Host.Handle, 'the window''s own');
     var Below := Icon.ClientToScreen(Point(0, Icon.Height));
@@ -7106,24 +7329,24 @@ begin
     { UI Automation's Invoke is the click; the command chosen goes to the window }
     Choice := SC_MAXIMIZE;
     (Bar.BtnMenu as IAccessibleControl).UIAInvoke;
-    PaintsIn(100);
+    HandlePosted;
     Chk.AreEqual(2, Shown, 'Invoke shows it');
     Chk.IsTrue(IsZoomed(Host.Handle), 'the command chosen is done: maximized');
 
     { maximized: restore, not maximize; such a window is not moved or sized }
     Icon.Click;
-    PaintsIn(100);
+    HandlePosted;
     Chk.AreEqual(3, Shown);
     Chk.AreEqual('move;size;maximize;', Greyed, 'a maximized window');
     Choice := SC_RESTORE;
     Icon.Click;
-    PaintsIn(100);
+    HandlePosted;
     Chk.IsFalse(IsZoomed(Host.Handle), 'restored from the menu');
 
     { a right click on the bar: the same menu, where the mouse is }
     Shown := 0;
     TCaptionBarAccess(Bar).MouseUp(mbRight, [], 200, 10);
-    PaintsIn(100);
+    HandlePosted;
     Chk.AreEqual(1, Shown, 'a right click on the caption');
     var Clicked := Bar.ClientToScreen(Point(200, 10));
     Chk.AreEqual(Clicked.X, Place.X, 'at the mouse');
@@ -7138,7 +7361,7 @@ begin
       end;
     Shown := 0;
     Icon.Click;
-    PaintsIn(100);
+    HandlePosted;
     Chk.AreEqual(1, Own, 'the application''s action');
     Chk.AreEqual(0, Shown, 'and not the menu');
     Bar.BtnMenu.OnAction := nil;
@@ -7151,7 +7374,7 @@ begin
   try
     Shown := 0;
     TCaptionBarButtonAccess(Bar.BtnMenu).Click;
-    PaintsIn(100);
+    HandlePosted;
     Chk.AreEqual(1, Shown);
     Chk.AreEqual('restore;minimize;maximize;', Greyed, 'a window that is not minimized or maximized');
   finally
@@ -7161,11 +7384,47 @@ begin
   try
     Shown := 0;
     TCaptionBarButtonAccess(Bar.BtnMenu).Click;
-    PaintsIn(100);
+    HandlePosted;
     Chk.AreEqual(0, Shown, 'a window without a system menu');
   finally
     Host.Free;
     SystemMenuPopupHook := nil;
+  end;
+end;
+
+{ the menu bar stands on the caption: the title began under it, and its first letters were gone without an ellipsis }
+procedure TControlsTests.CaptionBar_TitleStartsAfterTheMenuBar;
+begin
+  Application.Unattended := True;
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.Position := poDesigned;
+    Host.SetBounds(-20000, 0, 900, 300);
+    var Bar := TCaptionBar.Create(Host);
+    Bar.Parent := Host;
+    Bar.SetBounds(0, 0, 900, 34);
+    Bar.Title := 'A long title of a window, longer than the place it has';
+    Host.Show;
+
+    var Alone := Bar.TitleRect;
+    Chk.IsTrue(Alone.Right <= Bar.ContentRight, 'before what stands at the right');
+
+    var Menu := TPanel.Create(Host);
+    Menu.Parent := Bar;
+    Menu.SetBounds(34, 2, 400, 28);
+    Chk.IsTrue(Bar.TitleRect.Left >= 434, 'after the menu bar: ' + IntToStr(Bar.TitleRect.Left));
+    Chk.AreEqual(Alone.Right, Bar.TitleRect.Right, 'the right end as it was');
+
+    Menu.Width := 300;
+    Chk.IsTrue((Bar.TitleRect.Left >= 334) and (Bar.TitleRect.Left < 434), 'follows its width');
+    Menu.Visible := False;
+    Chk.AreEqual(Alone.Left, Bar.TitleRect.Left, 'a hidden one takes no place');
+
+    Menu.Visible := True;
+    Menu.Width := 860;
+    Chk.IsTrue(Bar.TitleRect.Width >= 0, 'no place left: none, not a negative one');
+  finally
+    Host.Free;
   end;
 end;
 
@@ -7220,7 +7479,7 @@ begin
     { the first click: the menu, closed again (here at once) }
     Down;
     Up;
-    PaintsIn(50);
+    HandlePosted;
     Chk.AreEqual(1, Shown, 'the first click shows the menu');
     Chk.AreEqual(0, FCloseAsked, 'and closes nothing');
 
@@ -7228,7 +7487,7 @@ begin
     Down(6);
     Chk.IsTrue(GetCapture <> Host.Handle, 'the window does not hold the mouse: it would not hear the close command');
     Up(6);
-    PaintsIn(100);
+    HandlePosted;
     Chk.AreEqual(1, FCloseAsked, 'the double click asks the form to close, once');
     Chk.AreEqual(1, Shown, 'and does not show the menu again');
     Chk.IsTrue(Host.Visible, 'the form refused: still there');
@@ -7236,7 +7495,7 @@ begin
     { a third press is a first one again }
     Down(6);
     Up(6);
-    PaintsIn(50);
+    HandlePosted;
     Chk.AreEqual(2, Shown, 'a click after the double click');
     Chk.AreEqual(1, FCloseAsked);
 
@@ -7244,13 +7503,13 @@ begin
     Sleep(LaterThanADoubleClick);
     Down;
     Up;
-    PaintsIn(50);
+    HandlePosted;
     Chk.AreEqual(3, Shown);
     Down;
-    PaintsIn(100);
+    HandlePosted;
     Chk.AreEqual(2, FCloseAsked, 'asked while the button is still down');
     Up;
-    PaintsIn(100);
+    HandlePosted;
     Chk.AreEqual(3, Shown, 'the release shows no menu');
     Chk.AreEqual(2, FCloseAsked);
 
@@ -7260,7 +7519,7 @@ begin
     Up;
     Down;
     Up;
-    PaintsIn(100);
+    HandlePosted;
     Chk.AreEqual(3, FCloseAsked, 'two presses in a row close');
     Chk.AreEqual(3, Shown, 'and the menu of the first does not come up after it');
 
@@ -7268,11 +7527,11 @@ begin
     Sleep(LaterThanADoubleClick);
     Down;
     Up;
-    PaintsIn(50);
+    HandlePosted;
     Chk.AreEqual(4, Shown);
     SendMessage(Host.Handle, WM_LBUTTONDBLCLK, MK_LBUTTON, MakeLParam(5, 5));
     Up;
-    PaintsIn(100);
+    HandlePosted;
     Chk.AreEqual(4, FCloseAsked, 'WM_LBUTTONDBLCLK closes');
     Chk.AreEqual(4, Shown);
 
@@ -7281,11 +7540,16 @@ begin
     Linger := LaterThanADoubleClick;
     Down;
     Up;
-    PaintsIn(50);
+    { no longer than that: the next press counts as the one that closed the menu only shortly after }
+    Application.PumpUntil(
+      function: Boolean
+      begin
+        Result := Shown = 5;
+      end, 10000);
     Chk.AreEqual(5, Shown, 'the menu, up for longer than a double click');
     Down;
     Up;
-    PaintsIn(50);
+    HandlePosted;
     Chk.AreEqual(5, Shown, 'pressing the icon closes its menu');
     Chk.AreEqual(4, FCloseAsked);
 
@@ -7293,17 +7557,17 @@ begin
     Sleep(LaterThanADoubleClick);
     Down;
     Up;
-    PaintsIn(50);
+    HandlePosted;
     Chk.AreEqual(6, Shown, 'a click later');
 
     { a second press let go elsewhere leaves nothing behind: UI Automation's Invoke shows the menu }
     Down;
     Up(300, 200);
-    PaintsIn(100);
+    HandlePosted;
     Chk.AreEqual(5, FCloseAsked, 'asked although let go elsewhere');
     Chk.AreEqual(6, Shown, 'and no menu');
     (Bar.BtnMenu as IAccessibleControl).UIAInvoke;
-    PaintsIn(50);
+    HandlePosted;
     Chk.AreEqual(7, Shown, 'Invoke after a press let go elsewhere');
 
     { a form hidden before the menu came up (closing) gets none }
@@ -7311,7 +7575,7 @@ begin
     Down;
     Up;
     Host.Hide;
-    PaintsIn(100);
+    HandlePosted;
     Chk.AreEqual(7, Shown, 'no menu on a hidden form');
     Chk.AreEqual(5, FCloseAsked, 'nor a close');
   finally
@@ -7622,6 +7886,631 @@ begin
   var Canvas := autofree TD2DCanvas.Create;
   Chk.AreEqual(Canvas.MeasureKbdCap('Ctrl+-'), Canvas.MeasureKbdCap('Ctrl++'), 'Ctrl++ is two caps wide');
   Chk.AreEqual(Canvas.MeasureKbdCap('-'), Canvas.MeasureKbdCap('+'), 'a plain + is one cap');
+end;
+
+{ the square pictures of the image list tests: 0 is red, 1 blue }
+function ColoredImages(AOwner: TComponent): TImageList;
+begin
+  Result := TImageList.Create(AOwner);
+  for var Fill in ['#ff0000', '#0000ff'] do
+    Result.Items.Add.SvgText := '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="' +
+      Fill + '"/></svg>';
+end;
+
+{ the form as it is painted now }
+procedure Photograph(AHost: TForm; AShot: TBitmap);
+begin
+  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'toolpicture.bmp');
+  AHost.Repaint;
+  for var I := 1 to 3 do
+    Application.ProcessMessages;
+  AHost.SaveScreenshot(Picture);
+  AShot.LoadFromFile(Picture);
+  TFile.Delete(Picture);
+end;
+
+{ where AColor is in AArea of the form, relative to that area and in the form's units; empty: it is not there }
+function ColorIn(AShot: TBitmap; AHost: TForm; const AArea: TRect; AColor: TColor): TRect;
+begin
+  var Scale := AShot.Width / AHost.ClientWidth;
+  var Left := MaxInt;
+  var Top := MaxInt;
+  var Right := -1;
+  var Bottom := -1;
+  for var Y := Round(AArea.Top * Scale) to Round(AArea.Bottom * Scale) - 1 do
+    for var X := Round(AArea.Left * Scale) to Round(AArea.Right * Scale) - 1 do
+    begin
+      var Pixel := AShot.Canvas.Pixels[X, Y];
+      if (Abs(GetRValue(Pixel) - GetRValue(AColor)) < 24) and (Abs(GetGValue(Pixel) - GetGValue(AColor)) < 24) and
+        (Abs(GetBValue(Pixel) - GetBValue(AColor)) < 24) then
+      begin
+        Left := Min(Left, X);
+        Top := Min(Top, Y);
+        Right := Max(Right, X + 1);
+        Bottom := Max(Bottom, Y + 1);
+      end;
+    end;
+  if Right < 0 then
+    Exit(Rect(0, 0, 0, 0));
+  Result := Rect(Round(Left / Scale) - AArea.Left, Round(Top / Scale) - AArea.Top, Round(Right / Scale) - AArea.Left,
+    Round(Bottom / Scale) - AArea.Top);
+end;
+
+{ the area of a control two levels down at most (in a bar), in the form }
+function AreaOf(AControl: TControl; AHost: TForm): TRect;
+begin
+  Result := Rect(Round(AControl.Left), Round(AControl.Top), Round(AControl.Left + AControl.Width),
+    Round(AControl.Top + AControl.Height));
+  if AControl.Parent <> AHost then
+    Result.Offset(Round(AControl.Parent.Left), Round(AControl.Parent.Top));
+end;
+
+{ how wide what is drawn in AArea is, in the picture's pixels: the ground is the color of its left top corner }
+function InkWidth(AShot: TBitmap; AHost: TForm; const AArea: TRect): Integer;
+begin
+  var Scale := AShot.Width / AHost.ClientWidth;
+  var Ground := AShot.Canvas.Pixels[Round(AArea.Left * Scale), Round(AArea.Top * Scale)];
+  var First := MaxInt;
+  var Last := -1;
+  for var X := Round(AArea.Left * Scale) to Round(AArea.Right * Scale) - 1 do
+    for var Y := Round(AArea.Top * Scale) to Round(AArea.Bottom * Scale) - 1 do
+      if AShot.Canvas.Pixels[X, Y] <> Ground then
+      begin
+        First := Min(First, X);
+        Last := Max(Last, X);
+      end;
+  Result := if Last < 0 then 0 else Last - First + 1;
+end;
+
+function RectText(const ARect: TRect): string;
+begin
+  Result := Format('%d,%d,%d,%d', [ARect.Left, ARect.Top, ARect.Right, ARect.Bottom]);
+end;
+
+procedure TControlsTests.ToolButton_DrawsTheImageOfItsList;
+begin
+  var Host := TForm.CreateNew(nil);
+  var Shot := TBitmap.Create;
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Bar := TToolBar.Create(Host);
+    Bar.Parent := Host;
+    Bar.SetBounds(0, 0, 380, 40);
+    var Button := TToolButton.Create(Host);
+    Button.Parent := Bar;
+    Button.AutoFit := False;
+    Button.SetBounds(10, 5, 23, 22);
+    Button.Images := ColoredImages(Host);
+    Button.ImageIndex := 0;
+    Host.Show;
+
+    var Found := function(AColor: TColor): string
+      begin
+        Photograph(Host, Shot);
+        Result := RectText(ColorIn(Shot, Host, AreaOf(Button, Host), AColor));
+      end;
+
+    Chk.AreEqual('3,3,19,19', Found(clRed), 'in the middle of a button without a caption');
+    Chk.AreEqual(23, Button.Width, 'AutoFit is off');
+    Button.ImageIndex := 1;
+    Chk.AreEqual('3,3,19,19', Found(clBlue), 'another index');
+    Button.ImageIndex := 2;
+    Chk.AreEqual('0,0,0,0', Found(clBlue), 'past the end of the list');
+    Button.ImageIndex := 0;
+
+    { faded by the rule of the icons: what the list itself draws }
+    Button.Enabled := False;
+    Photograph(Host, Shot);
+    var Area := AreaOf(Button, Host);
+    var Scale := Shot.Width / Host.ClientWidth;
+    var Ground := Shot.Canvas.Pixels[Round((Area.Left + 1) * Scale), Round((Area.Top + 11) * Scale)];
+    var Faded := Shot.Canvas.Pixels[Round((Area.Left + 11) * Scale), Round((Area.Top + 11) * Scale)];
+    Chk.IsTrue(Abs(GetGValue(Faded) - Round(GetGValue(Ground) * (1 - SVG_DISABLED_ALPHA))) <= 3,
+      Format('faded while disabled: %s on %s', [ColorToString(Faded), ColorToString(Ground)]));
+    Button.Enabled := True;
+
+    { the named icon stays the one that is drawn }
+    Button.IconName := 'chevron-down';
+    Chk.AreEqual('0,0,0,0', Found(clRed), 'IconName is drawn when it is set');
+    Button.IconName := '';
+
+    { the picture has its place in the width }
+    Button.AutoFit := True;
+    Chk.AreEqual(Button.Height, Button.Width, 'a picture alone: a square');
+    Button.Images := nil;
+    Button.Caption := 'Save';
+    var CaptionWidth := Button.Width;
+    Photograph(Host, Shot);
+    var CaptionInk := InkWidth(Shot, Host, AreaOf(Button, Host));
+    Chk.IsTrue(CaptionInk > 0, 'the caption is drawn');
+    Button.Images := ColoredImages(Host);
+    Chk.AreEqual(CaptionWidth + 26, Button.Width, 'the caption and the picture');
+    Button.ImageIndex := -1;
+    Chk.AreEqual(CaptionWidth, Button.Width, 'the caption alone');
+    Button.ImageIndex := 0;
+    Photograph(Host, Shot);
+    var Red := ColorIn(Shot, Host, AreaOf(Button, Host), clRed);
+    Chk.IsTrue((Red.Width = 16) and (Red.Left >= 2) and (Red.Left <= 8), 'left of the caption: ' + RectText(Red));
+    Area := AreaOf(Button, Host);
+    Area.Left := Area.Left + Red.Right + 2;
+    Chk.IsTrue(Abs(InkWidth(Shot, Host, Area) - CaptionInk) <= 2, Format('the whole caption, no ellipsis: %d against %d',
+      [InkWidth(Shot, Host, Area), CaptionInk]));
+    { as with a named icon }
+    Button.ImageIndex := -1;
+    Button.IconName := 'chevron-down';
+    Chk.AreEqual(CaptionWidth + 26, Button.Width, 'the caption and a named icon');
+    Button.IconName := '';
+    Button.ImageIndex := 0;
+
+    { the arrow of a drop-down has its own place }
+    Button.Kind := tbkDropDown;
+    Chk.AreEqual(CaptionWidth + 40, Button.Width, 'the caption, the picture and the arrow');
+    Chk.AreEqual(RectText(Red), Found(clRed), 'the arrow does not move the picture');
+    Button.Caption := '';
+    Chk.AreEqual(Button.Height + 14, Button.Width, 'the picture and the arrow');
+    Chk.AreEqual('3,3,19,19', Found(clRed), 'in the middle of what the arrow leaves');
+
+    Button.Kind := tbkSeparator;
+    Chk.AreEqual('0,0,0,0', Found(clRed), 'a gap has no picture');
+    Button.Kind := tbkDivider;
+    Chk.AreEqual('0,0,0,0', Found(clRed), 'nor has a line');
+  finally
+    Shot.Free;
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.ToolButton_TakesTheImagesOfItsBar;
+begin
+  var Host := TForm.CreateNew(nil);
+  var Shot := TBitmap.Create;
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Bar := TToolBar.Create(Host);
+    Bar.Parent := Host;
+    Bar.SetBounds(0, 0, 380, 40);
+    Bar.ArrangeChildren := True;
+    var Images := ColoredImages(Host);
+    var Buttons: array[0..1] of TToolButton;
+    for var I := 0 to 1 do
+    begin
+      Buttons[I] := TToolButton.Create(Host);
+      Buttons[I].Caption := 'Save';
+      Buttons[I].Left := I * 100;
+      Buttons[I].Parent := Bar;
+      Buttons[I].ImageIndex := I;
+    end;
+    var CaptionWidth := Buttons[0].Width;
+    Host.Show;
+
+    { also when the list comes last, as a form file may give it }
+    Bar.Images := Images;
+    Chk.AreEqual(CaptionWidth + 26, Buttons[0].Width, 'the bar''s list has its place in the width');
+    Photograph(Host, Shot);
+    Chk.AreEqual(16, ColorIn(Shot, Host, AreaOf(Buttons[0], Host), clRed).Width, 'the first');
+    Chk.AreEqual(16, ColorIn(Shot, Host, AreaOf(Buttons[1], Host), clBlue).Width, 'the second');
+    Chk.IsTrue(Buttons[1].Left >= Buttons[0].Left + Buttons[0].Width, 'side by side');
+    Chk.IsTrue(Buttons[0].Images = nil, 'the button''s own list stays empty: the form file does not get the bar''s');
+
+    { what is in the list changes }
+    Images.Items[0].SvgText := Images.Items[1].SvgText;
+    for var I := 1 to 3 do
+      Application.ProcessMessages;
+    Photograph(Host, Shot);
+    Chk.AreEqual(16, ColorIn(Shot, Host, AreaOf(Buttons[0], Host), clBlue).Width, 'the changed picture');
+
+    { its own list goes before the bar's }
+    Buttons[0].Images := ColoredImages(Host);
+    Photograph(Host, Shot);
+    Chk.AreEqual(16, ColorIn(Shot, Host, AreaOf(Buttons[0], Host), clRed).Width, 'the button''s own list');
+    Buttons[0].Images := nil;
+
+    { a list that goes is let go by the bar }
+    Images.Free;
+    Chk.IsTrue(Bar.Images = nil, 'the freed list');
+    Chk.AreEqual(CaptionWidth, Buttons[0].Width, 'and no place for it');
+    Photograph(Host, Shot);
+    Chk.AreEqual(0, ColorIn(Shot, Host, AreaOf(Buttons[1], Host), clBlue).Width);
+  finally
+    Shot.Free;
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.ImageIndex_IsDrawnByTheOtherButtons;
+begin
+  var Host := TForm.CreateNew(nil);
+  var Shot := TBitmap.Create;
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Images := ColoredImages(Host);
+    var Top := 60;
+    var Buttons: TArray<TSpeedButton> := [TSpeedButton.Create(Host), TImageButton.Create(Host), TMenuButton.Create(Host),
+      TSplitButton.Create(Host)];
+    for var Button in Buttons do
+    begin
+      Button.Parent := Host;
+      Button.SetBounds(10, Top, 120, 30);
+      Button.Caption := 'Save';
+      Button.IconSize := 16;
+      Button.Images := Images;
+      Button.ImageIndex := 0;
+      Inc(Top, 40);
+    end;
+
+    { an item of the bar: the bar's list }
+    var Bar := TToolBar.Create(Host);
+    Bar.Parent := Host;
+    Bar.SetBounds(0, 0, 380, 40);
+    var Item := Bar.Items.Add as TToolItem;
+    Item.ImageIndex := 0;
+    var Second := Bar.Items.Add as TToolItem;
+    Second.Caption := 'Open';
+    Second.DisplayStyle := dsIconAndText;
+    Second.ImageIndex := 1;
+    Host.Show;
+    Photograph(Host, Shot);
+    var WidthBefore := Second.Bounds.Width;
+    Bar.Images := Images;
+    Photograph(Host, Shot);
+
+    for var Button in Buttons do
+    begin
+      var Red := ColorIn(Shot, Host, AreaOf(Button, Host), clRed);
+      Chk.AreEqual('6,7,22,23', RectText(Red), Button.ClassName);
+    end;
+    var AtItem := ColorIn(Shot, Host, Item.Bounds, clRed);
+    Chk.IsTrue((AtItem.Width = 16) and (Abs(AtItem.Left - (Item.Bounds.Width - 16) div 2) <= 1),
+      'an item of the bar: ' + RectText(AtItem) + ' in ' + RectText(Item.Bounds));
+    Chk.AreEqual(16, ColorIn(Shot, Host, Second.Bounds, clBlue).Width, 'an item with a caption');
+    Chk.AreEqual(WidthBefore + 22, Second.Bounds.Width, 'its width');
+  finally
+    Shot.Free;
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Action_GivesTheButtonsItsImage;
+begin
+  var Host := TForm.CreateNew(nil);
+  var Shot := TBitmap.Create;
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Images := ColoredImages(Host);
+    var Bar := TToolBar.Create(Host);
+    Bar.Parent := Host;
+    Bar.SetBounds(0, 0, 380, 40);
+    Bar.Images := Images;
+    var Actions := TActionList.Create(Host);
+    var Action := TAction.Create(Host);
+    Action.ActionList := Actions;
+    Action.Caption := 'Save';
+    Action.ImageIndex := 0;
+
+    var Tool := TToolButton.Create(Host);
+    Tool.Parent := Bar;
+    Tool.Left := 10;
+    Tool.Action := Action;
+    var Speed := TSpeedButton.Create(Host);
+    Speed.Parent := Host;
+    Speed.SetBounds(10, 60, 120, 30);
+    Speed.Images := Images;
+    Speed.Action := Action;
+    var Push := TButton.Create(Host);
+    Push.Parent := Host;
+    Push.SetBounds(10, 100, 120, 30);
+    Push.Images := Images;
+    Push.Action := Action;
+    { without a list of its own: a speed button takes the action list's, as Delphi's }
+    var Plain := TSpeedButton.Create(Host);
+    Plain.Parent := Host;
+    Plain.SetBounds(10, 140, 120, 30);
+    Plain.Action := Action;
+    Host.Show;
+
+    var WidthOf := function(AControl: TControl; AColor: TColor): Integer
+      begin
+        Photograph(Host, Shot);
+        Result := ColorIn(Shot, Host, AreaOf(AControl, Host), AColor).Width;
+      end;
+
+    Chk.AreEqual(0, Tool.ImageIndex, 'the tool button has the action''s index');
+    Chk.AreEqual(0, Speed.ImageIndex, 'the speed button too');
+    Chk.AreEqual(16, WidthOf(Tool, clRed), 'the tool button draws it');
+    Chk.AreEqual(16, WidthOf(Speed, clRed), 'the speed button too');
+    Chk.AreEqual(0, WidthOf(Plain, clRed), 'nothing without a list');
+    Actions.Images := Images;
+    Chk.AreEqual(16, WidthOf(Plain, clRed), 'the action list''s picture');
+    Bar.Images := nil;
+    Chk.AreEqual(0, WidthOf(Tool, clRed), 'a tool button has its bar''s list only');
+    Bar.Images := Images;
+
+    Action.ImageIndex := 1;
+    Chk.AreEqual(1, Tool.ImageIndex, 'the tool button follows');
+    Chk.AreEqual(1, Speed.ImageIndex, 'the speed button follows');
+    Chk.AreEqual(1, Push.ImageIndex, 'the button follows');
+    Chk.AreEqual(16, WidthOf(Tool, clBlue), 'and is drawn anew');
+    Chk.AreEqual(16, WidthOf(Plain, clBlue), 'the action list''s other picture');
+
+    { an index of its own: no longer the action's }
+    Tool.ImageIndex := 0;
+    Speed.ImageIndex := 0;
+    Push.ImageIndex := 0;
+    Action.Enabled := False;
+    Action.Enabled := True;
+    Chk.AreEqual('0,0,0', Format('%d,%d,%d', [Tool.ImageIndex, Speed.ImageIndex, Push.ImageIndex]),
+      'another change of the action leaves it');
+    Action.ImageIndex := 5;
+    Chk.AreEqual('0,0,0', Format('%d,%d,%d', [Tool.ImageIndex, Speed.ImageIndex, Push.ImageIndex]),
+      'and so does another index of the action');
+
+    { a new action is taken whole }
+    var Other := TAction.Create(Host);
+    Other.ActionList := Actions;
+    Other.ImageIndex := 1;
+    Tool.Action := Other;
+    Speed.Action := Other;
+    Push.Action := Other;
+    Plain.Action := Other;
+    Chk.AreEqual('1,1,1', Format('%d,%d,%d', [Tool.ImageIndex, Speed.ImageIndex, Push.ImageIndex]), 'another action');
+    Chk.AreEqual(16, WidthOf(Plain, clBlue), 'its picture');
+
+    { a glyph of its own goes before the action list's picture }
+    var Own := TBitmap.Create;
+    try
+      Own.PixelFormat := pf24bit;
+      Own.SetSize(10, 10);
+      Own.Canvas.Brush.Color := clRed;
+      Own.Canvas.FillRect(Rect(0, 0, 10, 10));
+      Plain.Glyph := Own;
+    finally
+      Own.Free;
+    end;
+    Chk.AreEqual(0, WidthOf(Plain, clBlue), 'the glyph instead');
+    Chk.AreEqual(10, WidthOf(Plain, clRed), 'is drawn');
+    Plain.Glyph := nil;
+    Chk.AreEqual(16, WidthOf(Plain, clBlue), 'and the picture is back');
+
+    { what is in the list changes; then the list goes, then the action }
+    Images.Items[1].SvgText := Images.Items[0].SvgText;
+    Chk.AreEqual(16, WidthOf(Plain, clRed), 'the changed picture');
+    Images.Free;
+    Chk.AreEqual(0, WidthOf(Plain, clRed), 'the freed list');
+    Actions.Images := ColoredImages(Host);
+    Chk.AreEqual(16, WidthOf(Plain, clBlue), 'a new list');
+    Other.Free;
+    Chk.AreEqual(0, WidthOf(Plain, clBlue), 'the freed action');
+  finally
+    Shot.Free;
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Action_GivesTheMenuItemItsImage;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Images := ColoredImages(Host);
+    var Actions := TActionList.Create(Host);
+    var Action := TAction.Create(Host);
+    Action.ActionList := Actions;
+    Action.Caption := 'Save';
+    Action.ImageIndex := 0;
+    var Menu := TPopupMenu.Create(Host);
+    var Item := Menu.Items.Add as Vcl.Bar.TMenuItem;
+    Item.Action := Action;
+    Actions.Images := Images;
+    Chk.IsFalse(Item.HasPicture, 'the action list''s images are not the menu''s');
+    Menu.Images := Images;
+    Chk.IsTrue(Item.HasPicture, 'the action''s index in the menu''s list');
+
+    { what is drawn }
+    var Canvas := TD2DCanvas.Create;
+    var Shot := TBitmap.Create;
+    try
+      Shot.PixelFormat := pf32bit;
+      Shot.SetSize(16, 16);
+      var Drawn := function: TColor
+        begin
+          Shot.Canvas.Brush.Color := clWhite;
+          Shot.Canvas.FillRect(Rect(0, 0, 16, 16));
+          Canvas.BeginDraw(Shot.Canvas.Handle, Rect(0, 0, 16, 16));
+          try
+            Item.DrawPicture(Canvas, 0, 0, 16, clBlack);
+          finally
+            Canvas.EndDraw;
+          end;
+          Result := Shot.Canvas.Pixels[8, 8];
+        end;
+      Chk.AreEqual(Integer(clRed), Integer(Drawn()), 'the action''s');
+      Action.ImageIndex := 1;
+      Chk.AreEqual(Integer(clBlue), Integer(Drawn()), 'it follows the action');
+      Item.ImageIndex := 0;
+      Chk.AreEqual(Integer(clRed), Integer(Drawn()), 'its own index');
+    finally
+      Shot.Free;
+      Canvas.Free;
+    end;
+    Item.ImageIndex := -1;
+    Action.ImageIndex := 9;
+    Chk.IsFalse(Item.HasPicture, 'past the end of the list');
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.ToolButton_DrawsItsGlyph;
+begin
+  var Host := TForm.CreateNew(nil);
+  var Shot := TBitmap.Create;
+  var Glyph := TBitmap.Create;
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Bar := TToolBar.Create(Host);
+    Bar.Parent := Host;
+    Bar.SetBounds(0, 0, 380, 40);
+    var Button := TToolButton.Create(Host);
+    Button.Parent := Bar;
+    Button.SetBounds(10, 5, 24, 24);
+    Host.Show;
+
+    { two pictures side by side: red, and blue for the disabled button }
+    Glyph.PixelFormat := pf24bit;
+    Glyph.SetSize(24, 12);
+    Glyph.Canvas.Brush.Color := clRed;
+    Glyph.Canvas.FillRect(Rect(0, 0, 12, 12));
+    Glyph.Canvas.Brush.Color := clBlue;
+    Glyph.Canvas.FillRect(Rect(12, 0, 24, 12));
+    Button.NumGlyphs := 2;
+    Button.Glyph := Glyph;
+
+    var Found := function(AColor: TColor): string
+      begin
+        Photograph(Host, Shot);
+        Result := RectText(ColorIn(Shot, Host, AreaOf(Button, Host), AColor));
+      end;
+    Chk.AreEqual('6,6,18,18', Found(clRed), 'in the middle');
+    Chk.AreEqual('0,0,0,0', Found(clBlue), 'one of the two');
+    Button.Enabled := False;
+    Chk.AreEqual('6,6,18,18', Found(clBlue), 'the picture of the disabled button');
+    Button.Enabled := True;
+
+    { with a caption: left of it, the whole caption beside it }
+    Button.Glyph := nil;
+    Button.Caption := 'Save';
+    var CaptionWidth := Button.Width;
+    Photograph(Host, Shot);
+    var CaptionInk := InkWidth(Shot, Host, AreaOf(Button, Host));
+    Button.Glyph := Glyph;
+    Chk.AreEqual(CaptionWidth + 22, Button.Width, 'the caption and the glyph');
+    Photograph(Host, Shot);
+    var Red := ColorIn(Shot, Host, AreaOf(Button, Host), clRed);
+    Chk.IsTrue((Red.Width = 12) and (Red.Left >= 2) and (Red.Left <= 8), 'left of the caption: ' + RectText(Red));
+    var Area := AreaOf(Button, Host);
+    Area.Left := Area.Left + Red.Right + 2;
+    Chk.IsTrue(Abs(InkWidth(Shot, Host, Area) - CaptionInk) <= 2, Format('the whole caption: %d against %d',
+      [InkWidth(Shot, Host, Area), CaptionInk]));
+
+    { the other pictures go before it }
+    Button.Images := ColoredImages(Host);
+    Button.ImageIndex := 1;
+    Chk.AreEqual('0,0,0,0', Found(clRed), 'the image of a list goes first');
+    Chk.AreEqual(CaptionWidth + 26, Button.Width, 'with its width');
+  finally
+    Glyph.Free;
+    Shot.Free;
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.StatusPanel_DrawsTheImageOfItsBar;
+begin
+  var Host := TForm.CreateNew(nil);
+  var Shot := TBitmap.Create;
+  try
+    Host.SetBounds(-20000, 0, 600, 300);
+    var Bar := TStatusBar.Create(Host);
+    Bar.Parent := Host;
+    var Panels: array[0..3] of TStatusPanel;
+    for var I := 0 to 3 do
+    begin
+      Panels[I] := Bar.Panels.Add('panel' + IntToStr(I));
+      Panels[I].Width := 100;
+      Panels[I].Text := 'Ready';
+      Panels[I].ImageIndex := 0;
+    end;
+    Panels[1].Alignment := taCenter;
+    Panels[2].Alignment := taRightJustify;
+    Panels[3].Width := 0;
+    Panels[3].AutoSizeToText := True;
+    Host.Show;
+    Photograph(Host, Shot);
+    var WidthBefore := Panels[3].Bounds.Width;
+
+    var RedOf := function(APanel: TStatusPanel; AColor: TColor): TRect
+      begin
+        var Area := APanel.Bounds;
+        Area.Offset(Round(Bar.Left), Round(Bar.Top));
+        Result := ColorIn(Shot, Host, Area, AColor);
+      end;
+
+    Bar.Images := ColoredImages(Host);
+    Photograph(Host, Shot);
+    var Size := RedOf(Panels[0], clRed).Width;
+    Chk.IsTrue(Size >= 12, Format('drawn: %d', [Size]));
+    for var I := 1 to 3 do
+      Chk.AreEqual(Size, RedOf(Panels[I], clRed).Width, 'panel ' + IntToStr(I));
+    Chk.IsTrue(RedOf(Panels[0], clRed).Left < RedOf(Panels[1], clRed).Left, 'the centered one is further right');
+    Chk.IsTrue(RedOf(Panels[1], clRed).Left < RedOf(Panels[2], clRed).Left, 'the right aligned one more so');
+    Chk.IsTrue(Panels[3].Bounds.Width >= WidthBefore + Size, Format('it has its place in the width: %d after %d',
+      [Panels[3].Bounds.Width, WidthBefore]));
+
+    Panels[0].ImageIndex := 1;
+    Photograph(Host, Shot);
+    Chk.AreEqual(Size, RedOf(Panels[0], clBlue).Width, 'another index');
+    Panels[0].ImageIndex := -1;
+    Photograph(Host, Shot);
+    Chk.AreEqual(0, RedOf(Panels[0], clBlue).Width, 'none');
+  finally
+    Shot.Free;
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.ToolItem_FoldedKeepsItsImage;
+begin
+  var Host := TForm.CreateNew(nil);
+  var Shot := TBitmap.Create;
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Images := ColoredImages(Host);
+    var Action := TAction.Create(Host);
+    Action.Caption := 'By action';
+    Action.ImageIndex := 1;
+    var Bar := TToolBar.Create(Host);
+    Bar.Parent := Host;
+    Bar.Align := alNone;
+    Bar.SetBounds(0, 0, 60, 40);
+    Bar.Images := Images;
+    for var I := 0 to 3 do
+    begin
+      var Item := Bar.Items.Add as TToolItem;
+      Item.Caption := 'Item ' + IntToStr(I);
+      Item.DisplayStyle := dsIconAndText;
+      if I = 3 then
+        Item.Action := Action
+      else
+        Item.ImageIndex := I mod 2;
+    end;
+    Host.Show;
+    Photograph(Host, Shot);
+
+    var More := Bar.Items[Bar.Items.Count - 1] as TToolItem;
+    Chk.AreEqual(4, More.SubItems.Count, 'all are folded');
+    var Seen := '';
+    PopupDriver := procedure(APopup: TPopupControl)
+      begin
+        for var I := 0 to APopup.ControlCount - 1 do
+          if APopup.Controls[I] is TListBox then
+          begin
+            var List := TListBox(APopup.Controls[I]);
+            for var J := 0 to List.Items.Count - 1 do
+              if ItemIcon(List.Images, List.Items[J].ImageIndex, '') = Images.GetIcon(0) then
+                Seen := Seen + 'red '
+              else
+              if ItemIcon(List.Images, List.Items[J].ImageIndex, '') = Images.GetIcon(1) then
+                Seen := Seen + 'blue '
+              else
+                Seen := Seen + 'none ';
+          end;
+      end;
+    More.ShowDropdown;
+    Chk.AreEqual('red blue red blue ', Seen, 'the pictures of the folded items');
+  finally
+    PopupDriver := nil;
+    Shot.Free;
+    Host.Free;
+  end;
 end;
 
 initialization
