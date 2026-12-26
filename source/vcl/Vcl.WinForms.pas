@@ -458,10 +458,12 @@ procedure RegisterPopupOpenQuery(AQuery: Vcl.Base.Forms.TPopupOpenQuery);
 implementation
 
 uses
+  Winapi.Imm,
   Win32.UI.WindowsAndMessaging,
   { the tooltip window (themed, simple HTML) registers itself as HintWindowClass: a unit of a package starts only
     when something uses it }
   Vcl.HintWindow,
+  Vcl.Ime,
   Vcl.FormFile,
   { SC's theme follows the platform's style sheets (linked with every SC form program) }
   Vcl.Themes;
@@ -480,6 +482,10 @@ begin
 end;
 
 { ---- TCustomWinForm ---- }
+
+type
+  { Changed is protected }
+  TDrawnCanvas = class(Vcl.Graphics.TCanvas);
 
 {$DEFINE CONTROL_SURFACE_IMPL}
 {$I Vcl.VclSurface.inc}

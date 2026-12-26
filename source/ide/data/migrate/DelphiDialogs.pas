@@ -1,7 +1,7 @@
 unit DelphiDialogs;
 
 { Delphi's dialogs as components of a form, for a converted project: TOpenDialog, TSaveDialog and those for pictures,
-  TColorDialog, TFontDialog, TPrintDialog and TPrinterSetupDialog, each with Delphi's properties and Execute: Boolean.
+  TColorDialog, TFontDialog, TPrintDialog, TPrinterSetupDialog and TPageSetupDialog, each with Delphi's properties and Execute: Boolean.
   The file dialogs are the platform's; the others are Windows' own, which take every value a program sets before and give
   it back after. lumi migrate puts the unit into the project; it is the project's from then on.
 
@@ -137,6 +137,54 @@ type
   TPrinterSetupDialog = class(TWindowsDialog)
   protected
     function Ask(AOwnerWindow: HWND): Boolean; override;
+  end;
+
+  TPageSetupBeforePaintEvent = procedure(Sender: TObject; const PaperSize: SmallInt; const Orientation: TPrinterOrientation;
+    const PageType: TPageType; var DoneDrawing: Boolean) of object;
+  TPaintPageEvent = procedure(Sender: TObject; Canvas: TCanvas; PageRect: TRect; var DoneDrawing: Boolean) of object;
+
+  { the paper, its orientation and the margins. Sizes are in Units: thousandths of an inch or hundredths of a millimeter,
+    pmDefault the one of Windows' region. The paper and the orientation are Printer's afterwards; the margins are the
+    program's to keep }
+  TPageSetupDialog = class(TWindowsDialog)
+  private
+    FOptions: TPageSetupDialogOptions;
+    FUnits: TPageMeasureUnits;
+    FMinMarginLeft, FMinMarginTop, FMinMarginRight, FMinMarginBottom: Integer;
+    FMarginLeft, FMarginTop, FMarginRight, FMarginBottom: Integer;
+    FPageWidth, FPageHeight: Integer;
+    FBeforePaint: TPageSetupBeforePaintEvent;
+    FOnDrawFullPage, FOnDrawMinMargin, FOnDrawMargin, FOnDrawGreekText, FOnDrawEnvStamp, FOnDrawRetAddress: TPaintPageEvent;
+    function FlagsOf: Cardinal;
+    procedure TakeSizes(const AData: PAGESETUPDLGW_);
+    function PaintPart(AMessage: Cardinal; AWParam: WPARAM; ALParam: LPARAM): Boolean;
+  protected
+    function Ask(AOwnerWindow: HWND): Boolean; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    { the paper and the margins of the default printer; False without a printer }
+    function GetDefaults: Boolean;
+  published
+    property MinMarginLeft: Integer read FMinMarginLeft write FMinMarginLeft;
+    property MinMarginTop: Integer read FMinMarginTop write FMinMarginTop;
+    property MinMarginRight: Integer read FMinMarginRight write FMinMarginRight;
+    property MinMarginBottom: Integer read FMinMarginBottom write FMinMarginBottom;
+    property MarginLeft: Integer read FMarginLeft write FMarginLeft;
+    property MarginTop: Integer read FMarginTop write FMarginTop;
+    property MarginRight: Integer read FMarginRight write FMarginRight;
+    property MarginBottom: Integer read FMarginBottom write FMarginBottom;
+    property Options: TPageSetupDialogOptions read FOptions write FOptions default [psoDefaultMinMargins];
+    property PageWidth: Integer read FPageWidth write FPageWidth;
+    property PageHeight: Integer read FPageHeight write FPageHeight;
+    property Units: TPageMeasureUnits read FUnits write FUnits default pmDefault;
+    { of the sample page in the dialog }
+    property BeforePaint: TPageSetupBeforePaintEvent read FBeforePaint write FBeforePaint;
+    property OnDrawFullPage: TPaintPageEvent read FOnDrawFullPage write FOnDrawFullPage;
+    property OnDrawMinMargin: TPaintPageEvent read FOnDrawMinMargin write FOnDrawMinMargin;
+    property OnDrawMargin: TPaintPageEvent read FOnDrawMargin write FOnDrawMargin;
+    property OnDrawGreekText: TPaintPageEvent read FOnDrawGreekText write FOnDrawGreekText;
+    property OnDrawEnvStamp: TPaintPageEvent read FOnDrawEnvStamp write FOnDrawEnvStamp;
+    property OnDrawRetAddress: TPaintPageEvent read FOnDrawRetAddress write FOnDrawRetAddress;
   end;
 
 implementation
@@ -345,37 +393,46 @@ end;
 
 { PrintDlg with Printer's settings. They go in as a copy: the dialog may free what it is given, and Printer keeps its own
   when the answer is no }
+function CopyOfSettings: HGLOBAL;
+begin
+  Result := 0;
+  if Printer.Printers.Count = 0 then
+    Exit;
+  var Kept: THandle := 0;
+  Printer.GetPrinter(nil, nil, nil, Kept);
+  if Kept = 0 then
+    Exit;
+  var Size := GlobalSize(HGLOBAL(Kept));
+  Result := GlobalAlloc(GMEM_MOVEABLE, Size);
+  Move(GlobalLock(HGLOBAL(Kept))^, GlobalLock(Result)^, Size);
+  GlobalUnlock(HGLOBAL(Kept));
+  GlobalUnlock(Result);
+end;
+
+{ what a dialog gives back: chosen, it is Printer's from now on }
+procedure TakePrinter(AChosen: Boolean; ADevNames, ADevMode: HGLOBAL);
+begin
+  if AChosen and (ADevNames <> 0) then
+  begin
+    var Names := PDevNames(GlobalLock(ADevNames));
+    try
+      Printer.SetPrinter(PWideChar(Names) + Names.wDeviceOffset, nil, nil, THandle(ADevMode));
+      ADevMode := 0;
+    finally
+      GlobalUnlock(ADevNames);
+    end;
+  end;
+  if ADevMode <> 0 then
+    GlobalFree(ADevMode);
+  if ADevNames <> 0 then
+    GlobalFree(ADevNames);
+end;
+
 function AskForPrinter(var AData: PRINTDLGW_): Boolean;
 begin
-  if Printer.Printers.Count > 0 then
-  begin
-    var Kept: THandle := 0;
-    Printer.GetPrinter(nil, nil, nil, Kept);
-    if Kept <> 0 then
-    begin
-      var Size := GlobalSize(HGLOBAL(Kept));
-      AData.hDevMode := GlobalAlloc(GMEM_MOVEABLE, Size);
-      Move(GlobalLock(HGLOBAL(Kept))^, GlobalLock(AData.hDevMode)^, Size);
-      GlobalUnlock(HGLOBAL(Kept));
-      GlobalUnlock(AData.hDevMode);
-    end;
-  end;
+  AData.hDevMode := CopyOfSettings;
   Result := PrintDlgW(AData);
-  if Result and (AData.hDevNames <> 0) then
-  begin
-    var Names := PDevNames(GlobalLock(AData.hDevNames));
-    try
-      Printer.SetPrinter(PWideChar(Names) + Names.wDeviceOffset, nil, nil, THandle(AData.hDevMode));
-      { Printer's from now on }
-      AData.hDevMode := 0;
-    finally
-      GlobalUnlock(AData.hDevNames);
-    end;
-  end;
-  if AData.hDevMode <> 0 then
-    GlobalFree(AData.hDevMode);
-  if AData.hDevNames <> 0 then
-    GlobalFree(AData.hDevNames);
+  TakePrinter(Result, AData.hDevNames, AData.hDevMode);
 end;
 
 { TDelphiPrintDialog }
@@ -439,7 +496,148 @@ begin
   Result := AskForPrinter(Data);
 end;
 
+{ TPageSetupDialog }
+
+const
+  WM_PSD_PAGESETUPDLG = $0400;
+
+var
+  { the one that is open: Windows' painting hook has no room for it }
+  AskingPageSetup: TPageSetupDialog;
+
+function PaintPagePart(AWindow: HWND; AMessage: Cardinal; AWParam: WPARAM; ALParam: LPARAM): NativeUInt; stdcall;
+begin
+  Result := 0;
+  if Assigned(AskingPageSetup) and AskingPageSetup.PaintPart(AMessage, AWParam, ALParam) then
+    Result := 1;
+end;
+
+constructor TPageSetupDialog.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  FOptions := [psoDefaultMinMargins];
+  GetDefaults;
+end;
+
+function TPageSetupDialog.FlagsOf: Cardinal;
+const
+  OptionFlags: array[TPageSetupDialogOption] of Cardinal = (Cardinal(PSD_DEFAULTMINMARGINS), Cardinal(PSD_DISABLEMARGINS),
+    Cardinal(PSD_DISABLEORIENTATION), Cardinal(PSD_DISABLEPAGEPAINTING), Cardinal(PSD_DISABLEPAPER),
+    Cardinal(PSD_DISABLEPRINTER), Cardinal(PSD_MARGINS), Cardinal(PSD_MINMARGINS), Cardinal(PSD_SHOWHELP),
+    0 { psoWarning: the other way round }, Cardinal(PSD_NONETWORKBUTTON));
+begin
+  Result := 0;
+  for var Option in FOptions do
+    Result := Result or OptionFlags[Option];
+  { there is no help for the button to show }
+  Result := Result and not Cardinal(PSD_SHOWHELP);
+  if not (psoWarning in FOptions) then
+    Result := Result or Cardinal(PSD_NOWARNING);
+  case FUnits of
+    pmInches: Result := Result or Cardinal(PSD_INTHOUSANDTHSOFINCHES);
+    pmMillimeters: Result := Result or Cardinal(PSD_INHUNDREDTHSOFMILLIMETERS);
+  end;
+end;
+
+procedure TPageSetupDialog.TakeSizes(const AData: PAGESETUPDLGW_);
+begin
+  FPageWidth := AData.ptPaperSize.X;
+  FPageHeight := AData.ptPaperSize.Y;
+  FMarginLeft := AData.rtMargin.Left;
+  FMarginTop := AData.rtMargin.Top;
+  FMarginRight := AData.rtMargin.Right;
+  FMarginBottom := AData.rtMargin.Bottom;
+end;
+
+function TPageSetupDialog.GetDefaults: Boolean;
+begin
+  Result := False;
+  if Printer.Printers.Count = 0 then
+    Exit;
+  var Data := Default(PAGESETUPDLGW_);
+  Data.lStructSize := SizeOf(Data);
+  Data.Flags := PAGESETUPDLG_FLAGS(FlagsOf or Cardinal(PSD_RETURNDEFAULT) or Cardinal(PSD_NOWARNING));
+  Result := PageSetupDlgW(Data);
+  if Result then
+  begin
+    TakeSizes(Data);
+    FMinMarginLeft := Data.rtMinMargin.Left;
+    FMinMarginTop := Data.rtMinMargin.Top;
+    FMinMarginRight := Data.rtMinMargin.Right;
+    FMinMarginBottom := Data.rtMinMargin.Bottom;
+  end;
+  TakePrinter(False, Data.hDevNames, Data.hDevMode);
+end;
+
+function TPageSetupDialog.Ask(AOwnerWindow: HWND): Boolean;
+begin
+  var Data := Default(PAGESETUPDLGW_);
+  Data.lStructSize := SizeOf(Data);
+  Data.hwndOwner := AOwnerWindow;
+  Data.ptPaperSize := Point(FPageWidth, FPageHeight);
+  Data.rtMinMargin := Rect(FMinMarginLeft, FMinMarginTop, FMinMarginRight, FMinMarginBottom);
+  Data.rtMargin := Rect(FMarginLeft, FMarginTop, FMarginRight, FMarginBottom);
+  Data.hDevMode := CopyOfSettings;
+  var Flags := FlagsOf;
+  if not (psoDisablePagePainting in FOptions) then
+  begin
+    Flags := Flags or Cardinal(PSD_ENABLEPAGEPAINTHOOK);
+    Data.lpfnPagePaintHook := @PaintPagePart;
+  end;
+  Data.Flags := PAGESETUPDLG_FLAGS(Flags);
+  var Outer := AskingPageSetup;
+  AskingPageSetup := Self;
+  try
+    Result := PageSetupDlgW(Data);
+  finally
+    AskingPageSetup := Outer;
+  end;
+  if Result then
+    TakeSizes(Data);
+  TakePrinter(Result, Data.hDevNames, Data.hDevMode);
+end;
+
+{ True: the program drew it }
+function TPageSetupDialog.PaintPart(AMessage: Cardinal; AWParam: WPARAM; ALParam: LPARAM): Boolean;
+begin
+  Result := False;
+  if AMessage = WM_PSD_PAGESETUPDLG then
+  begin
+    if Assigned(FBeforePaint) then
+    begin
+      { how the paper lies, as WM_PSD_PAGESETUPDLG has it: 1, 3 landscape paper; $B, $19 landscape envelopes }
+      var Lying := HiWord(Cardinal(AWParam));
+      FBeforePaint(Self, SmallInt(LoWord(Cardinal(AWParam))),
+        if (Lying = $1) or (Lying = $3) or (Lying = $B) or (Lying = $19) then poLandscape else poPortrait,
+        if Lying >= $B then ptEnvelope else ptPaper, Result);
+    end;
+    Exit;
+  end;
+  var Event: TPaintPageEvent := nil;
+  case AMessage of
+    WM_PSD_FULLPAGERECT: Event := FOnDrawFullPage;
+    WM_PSD_MINMARGINRECT: Event := FOnDrawMinMargin;
+    WM_PSD_MARGINRECT: Event := FOnDrawMargin;
+    WM_PSD_GREEKTEXTRECT: Event := FOnDrawGreekText;
+    WM_PSD_ENVSTAMPRECT: Event := FOnDrawEnvStamp;
+    WM_PSD_YAFULLPAGERECT: Event := FOnDrawRetAddress;
+  end;
+  if not Assigned(Event) then
+    Exit;
+  var Canvas := TCanvas.Create;
+  try
+    Canvas.Handle := HDC(AWParam);
+    try
+      Event(Self, Canvas, PRect(ALParam)^, Result);
+    finally
+      Canvas.Handle := 0;
+    end;
+  finally
+    Canvas.Free;
+  end;
+end;
+
 initialization
-  RegisterFormClasses([TOpenDialog, TSaveDialog, TOpenPictureDialog, TSavePictureDialog, TColorDialog, TFontDialog, TDelphiPrintDialog, TPrinterSetupDialog], 'Delphi');
+  RegisterFormClasses([TOpenDialog, TSaveDialog, TOpenPictureDialog, TSavePictureDialog, TColorDialog, TFontDialog, TDelphiPrintDialog, TPrinterSetupDialog, TPageSetupDialog], 'Delphi');
 
 end.

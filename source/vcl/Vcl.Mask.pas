@@ -24,6 +24,12 @@ uses
 
 
 type
+  /// <summary>
+  ///   델파이의 마스크 예외. 이 유닛은 스스로 내지 않는다 — <c>ValidateError</c> 의 기본은 경고 표시다. 예외가 필요한
+  ///   코드는 <c>ValidateError</c> 를 재정의해 이것을 낸다.
+  /// </summary>
+  EDBEditError = class(Exception);
+
   /// <summary>식 문법 오류.</summary>
   ERegexMaskError = class(Exception);
 

@@ -41,6 +41,7 @@ contains
   Vcl.Image.Bridge,
   Vcl.Image.Bridge.Graphic,
   Vcl.Image.Bridge.Registrar,
+  Vcl.Imaging.jpeg,
   Vcl.InfoBar,
   Vcl.InlineDialog,
   Vcl.InputBox,

@@ -479,6 +479,7 @@ type
     { a magnification of its own over the DPI (a designer's zoom); 1 normally }
     FZoom: Single;
     procedure Render;
+    procedure RenderInto(AOnly: TControl; ADC: HDC; AX, AY: Integer);
     procedure DiscardTarget;
     { Window messages; AHandled = False passes the message to DefWindowProc. }
     function WndProc(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AHandled: Boolean): LRESULT; virtual;
@@ -487,6 +488,8 @@ type
     destructor Destroy; override;
     { Ask for a repaint. Any thread. }
     procedure RequestPaint;
+    { AControl, one of this window's or the window itself, onto a device context now: see the VCL surface's PaintTo }
+    procedure PaintControlTo(AControl: TControl; ADC: HDC; X, Y: Integer);
     { device pixels per control unit (DPI / 96) }
     function Scale: Single;
     { The design host's hook; nil in an application. }
@@ -593,6 +596,9 @@ type
   end;
 
 implementation
+
+uses
+  Win32.Graphics.Dxgi.Common;
 
 const
   { the shadow under a menu or drop-down on the overlay layer, in the window's units }
@@ -2090,6 +2096,19 @@ begin
 end;
 
 procedure TWinControl.Render;
+begin
+  RenderInto(nil, 0, 0, 0);
+end;
+
+procedure TWinControl.PaintControlTo(AControl: TControl; ADC: HDC; X, Y: Integer);
+begin
+  if FRendering then
+    raise EInvalidOperation.Create('PaintControlTo while the window is painted');
+  RenderInto(AControl, ADC, X, Y);
+end;
+
+{ the window onto its screen; with AOnly, that control onto ADC instead }
+procedure TWinControl.RenderInto(AOnly: TControl; ADC: HDC; AX, AY: Integer);
 
   procedure PaintTree(C: TControl; X, Y: Single; ADesigner: TDesigner);
   var
@@ -2107,7 +2126,7 @@ procedure TWinControl.Render;
     var Before: D2D_MATRIX_3X2_F;
     if Zoom <> 1 then
     begin
-      FTarget.GetTransform(Before);
+      FCanvas.Target.GetTransform(Before);
       var Magnify: D2D_MATRIX_3X2_F;
       Magnify._11 := Zoom;
       Magnify._12 := 0;
@@ -2123,7 +2142,7 @@ procedure TWinControl.Render;
       Combined._22 := Magnify._21 * Before._12 + Magnify._22 * Before._22;
       Combined._31 := Magnify._31 * Before._11 + Magnify._32 * Before._21 + Before._31;
       Combined._32 := Magnify._31 * Before._12 + Magnify._32 * Before._22 + Before._32;
-      FTarget.SetTransform(Combined);
+      FCanvas.Target.SetTransform(Combined);
     end;
     FCanvas.SetOrigin(X, Y);
     FCanvas.PushClip(0, 0, C.FWidth, C.FHeight);
@@ -2155,7 +2174,60 @@ procedure TWinControl.Render;
       FCanvas.SetOrigin(X, Y);
       FCanvas.PopClip;
       if Zoom <> 1 then
-        FTarget.SetTransform(Before);
+        FCanvas.Target.SetTransform(Before);
+    end;
+  end;
+
+  { AOnly into a bitmap that begins as what ADC has there, and the bitmap back. A target compatible with the window's:
+    the bitmaps the controls keep are good for both }
+  procedure PaintOnly;
+
+    procedure Succeed(ACode: HRESULT);
+    begin
+      if Failed(ACode) then
+        raise EInvalidOperation.CreateFmt('%s: painted elsewhere: %.8x', [AOnly.Name, Cardinal(ACode)]);
+    end;
+
+  begin
+    var PixelWidth := Round(AOnly.FWidth);
+    var PixelHeight := Round(AOnly.FHeight);
+    if (PixelWidth <= 0) or (PixelHeight <= 0) then
+      Exit;
+    var Extent := Default(D2D_SIZE_F);
+    Extent.width := PixelWidth;
+    Extent.height := PixelHeight;
+    var Pixels := Default(D2D_SIZE_U);
+    Pixels.width := PixelWidth;
+    Pixels.height := PixelHeight;
+    var PixelFormat := Default(D2D1_PIXEL_FORMAT);
+    PixelFormat.format := DXGI_FORMAT_B8G8R8A8_UNORM;
+    PixelFormat.alphaMode := D2D1_ALPHA_MODE_IGNORE;
+    var Target: ID2D1BitmapRenderTarget := nil;
+    Succeed(FTarget.CreateCompatibleRenderTarget(@Extent, @Pixels, @PixelFormat,
+      D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_GDI_COMPATIBLE, Target));
+    var Interop := Target as ID2D1GdiInteropRenderTarget;
+    var TargetDC: HDC := 0;
+    UILock;
+    try
+      FRendering := True;
+      FCanvas.Attach(Target);
+      Target.BeginDraw;
+      try
+        Succeed(Interop.GetDC(D2D1_DC_INITIALIZE_MODE_COPY, TargetDC));
+        BitBlt(TargetDC, 0, 0, PixelWidth, PixelHeight, ADC, AX, AY, SRCCOPY);
+        Interop.ReleaseDC(nil);
+        PaintTree(AOnly, 0, 0, nil);
+        Succeed(Interop.GetDC(D2D1_DC_INITIALIZE_MODE_COPY, TargetDC));
+        BitBlt(ADC, AX, AY, PixelWidth, PixelHeight, TargetDC, 0, 0, SRCCOPY);
+        Interop.ReleaseDC(nil);
+      finally
+        Target.EndDraw(nil, nil);
+        FCanvas.SetOrigin(0, 0);
+        FCanvas.Attach(FTarget);
+        FRendering := False;
+      end;
+    finally
+      UIUnlock;
     end;
   end;
 
@@ -2194,6 +2266,11 @@ begin
     Size.width := R.Right - R.Left;
     Size.height := R.Bottom - R.Top;
     FTarget.Resize(Size);
+  end;
+  if Assigned(AOnly) then
+  begin
+    PaintOnly;
+    Exit;
   end;
   UILock;
   try

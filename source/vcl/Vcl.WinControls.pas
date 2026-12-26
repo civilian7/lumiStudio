@@ -411,6 +411,9 @@ type
     function GetBiDiMode: TBiDiMode;
     procedure SetBiDiMode(AValue: TBiDiMode);
     property BiDiMode: TBiDiMode read GetBiDiMode write SetBiDiMode;
+    { Delphi's: DrawText's flags for the reading direction }
+    function DrawTextBiDiModeFlags(AFlags: Longint): Longint;
+    function DrawTextBiDiModeFlagsReadingOnly: Longint;
     { Delphi's: the message to each child control in turn, until one answers (Result <> 0) }
     procedure Broadcast(var Message);
     { Delphi's: the window of the outermost parent (the form's) }
@@ -886,13 +889,18 @@ var
   Vcl.Ime's: a windowless control's Handle is a message-only window the input method never talks to }
 function KeyWindowOf(AHandle: HWND; var APoint: TPoint): HWND;
 
+{ Delphi's: the input method of a window or a control on or off; what it was before. Off for a control without a window
+  of its own is off while it has the focus - the other controls of its window keep theirs }
+function Win32NLSEnableIME(AWindow: HWND; AEnable: Boolean): Boolean;
+
 { the VCL's message helpers over a TMessage }
 function SendControlMessage(AControl: Vcl.Base.Controls.TControl; AMsg: Cardinal; AWParam: WPARAM = 0; ALParam: LPARAM = 0): LRESULT;
 
 implementation
 
 uses
-  Vcl.Base.Forms;
+  Winapi.Imm,
+  Vcl.Base.Forms, Vcl.Ime;
 
 const
   UtilityWindowClass = 'SC.ControlMessageWindow';
@@ -900,16 +908,46 @@ const
 var
   UtilityClassRegistered: Boolean;
 
-function KeyWindowOf(AHandle: HWND; var APoint: TPoint): HWND;
+{ the control a message-only window stands for; nil for a real window }
+function WindowlessControlOf(AHandle: HWND): Vcl.Base.Controls.TControl;
 begin
-  Result := AHandle;
+  Result := nil;
   if AHandle = 0 then
     Exit;
   var Name: array[0..63] of WideChar;
   if (GetClassNameW(AHandle, @Name[0], Length(Name)) = 0) or (string(PWideChar(@Name[0])) <> UtilityWindowClass) or
     (GetWindowLongPtrW(AHandle, GWL_STYLE) and WS_POPUP <> 0) then
     Exit;
-  var Control := Vcl.Base.Controls.TControl(GetWindowLongPtrW(AHandle, GWLP_USERDATA));
+  Result := Vcl.Base.Controls.TControl(GetWindowLongPtrW(AHandle, GWLP_USERDATA));
+end;
+
+function Win32NLSEnableIME(AWindow: HWND; AEnable: Boolean): Boolean;
+begin
+  var Control := WindowlessControlOf(AWindow);
+  if Control is TCustomWinControl then
+  begin
+    Result := not TCustomWinControl(Control).FImeOff;
+    if Result <> AEnable then
+      TCustomWinControl(Control).TurnImeOff(not AEnable);
+    Exit;
+  end;
+
+  var Context := ImmGetContext(AWindow);
+  Result := Context <> 0;
+  if Result then
+    ImmReleaseContext(AWindow, Context);
+  if Result = AEnable then
+    Exit;
+  if AEnable then
+    ImmAssociateContextEx(AWindow, 0, IACE_DEFAULT)
+  else
+    ImmAssociateContext(AWindow, 0);
+end;
+
+function KeyWindowOf(AHandle: HWND; var APoint: TPoint): HWND;
+begin
+  Result := AHandle;
+  var Control := WindowlessControlOf(AHandle);
   if Control = nil then
     Exit;
   var Window := Control.WindowControl;
@@ -1379,6 +1417,21 @@ begin
   if Assigned(FormSurfaceValueHook) then
     FormSurfaceValueHook(Self, 2, False, Value);
   Result := TBiDiMode(Value);
+end;
+
+function TControlHelper.DrawTextBiDiModeFlags(AFlags: Longint): Longint;
+begin
+  if Self is TCustomWinControl then
+    Exit(TCustomWinControl(Self).DrawTextBiDiModeFlags(AFlags));
+  Result := AFlags;
+  if (BiDiMode = bdRightToLeft) and (Result and DT_CENTER = 0) then
+    Result := Result xor DT_RIGHT;
+  Result := Result or DrawTextBiDiModeFlagsReadingOnly;
+end;
+
+function TControlHelper.DrawTextBiDiModeFlagsReadingOnly: Longint;
+begin
+  Result := if BiDiMode <> bdLeftToRight then DT_RTLREADING else 0;
 end;
 
 procedure TControlHelper.SetBiDiMode(AValue: TBiDiMode);
@@ -2473,6 +2526,10 @@ begin
     (Msg.message = WM_NCMOUSEMOVE);
 end;
 { ---- TCustomWinControl ---- }
+
+type
+  { Changed is protected }
+  TDrawnCanvas = class(Vcl.Graphics.TCanvas);
 
 {$DEFINE CONTROL_SURFACE_IMPL}
 {$I Vcl.VclSurface.inc}

@@ -721,6 +721,27 @@ resourcestring
 { ---- SCPlatformTheme ---- }
 
 
+type
+  { Delphi's question whether a VCL style draws. None does here - controls draw themselves, from the theme and the style
+    sheets - so code that asks takes its way without styles. What only the other way needs (DrawElement,
+    GetElementDetails, the style's colors) is not here: such code does not compile rather than draw nothing }
+  TCustomStyleServices = class
+  private
+    function IsNever: Boolean;
+    function IsAlways: Boolean;
+    function GetName: string;
+  public
+    { the color itself: no style replaces the system's }
+    function GetSystemColor(AColor: TColor): TColor;
+    property Available: Boolean read IsNever;
+    property Enabled: Boolean read IsNever;
+    property IsSystemStyle: Boolean read IsAlways;
+    property Name: string read GetName;
+  end;
+
+{ the same one for every control }
+function StyleServices(AControl: TControl = nil): TCustomStyleServices;
+
 var
   FollowPlatformTheme: Boolean = True;
 
@@ -2865,6 +2886,38 @@ end;
 var
   ThemesResStrings: array[0..130] of TResStringItem;
 
+{ ---- StyleServices ---- }
+
+var
+  NoStyles: TCustomStyleServices;
+
+function StyleServices(AControl: TControl): TCustomStyleServices;
+begin
+  if NoStyles = nil then
+    NoStyles := TCustomStyleServices.Create;
+  Result := NoStyles;
+end;
+
+function TCustomStyleServices.IsNever: Boolean;
+begin
+  Result := False;
+end;
+
+function TCustomStyleServices.IsAlways: Boolean;
+begin
+  Result := True;
+end;
+
+function TCustomStyleServices.GetName: string;
+begin
+  Result := 'Windows';
+end;
+
+function TCustomStyleServices.GetSystemColor(AColor: TColor): TColor;
+begin
+  Result := AColor;
+end;
+
 initialization
   ThemesResStrings[0].Res := @SThemeTokenCanvasBg; ThemesResStrings[0].Name := 'SThemeTokenCanvasBg';
   ThemesResStrings[1].Res := @SThemeTokenDiffAddedLine; ThemesResStrings[1].Name := 'SThemeTokenDiffAddedLine';
@@ -3013,5 +3066,6 @@ finalization
 
   RemoveStyleListener(ApplyPlatformTheme);
   UnregisterLangStrings(ThemesResStrings);
+  FreeAndNil(NoStyles);
 
 end.
