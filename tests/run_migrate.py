@@ -818,25 +818,31 @@ vendor_pages = source('named-lib', {
     'VendorTabs.pas': 'unit VendorTabs; interface uses Classes, Controls; type TButton = class(TCustomControl) end; TVendorTabs = class(TCustomControl) private FAt: Integer; public property ActivePageIndex: Integer read FAt write FAt; end; '
                       'TVendorAlign = (vaNear, vaFar); TVendorPageControl = class(TVendorTabs) private FHot: Boolean; FAlign: TVendorAlign; published property HotTrack: Boolean read FHot write FHot; '
                       'property TabPosition: TVendorAlign read FAlign write FAlign; end; implementation end.',
-    'VendorPages.pas': 'unit VendorPages; interface uses Classes, Controls; type TQRVendorLabel = class(TCustomControl) private FAuto: Boolean; published property Auto: Boolean read FAuto write FAuto; end; implementation end.'})
+    'VendorPages.pas': 'unit VendorPages; interface uses Classes, Controls; type TQRVendorLabel = class(TCustomControl) private FAuto: Boolean; published property Auto: Boolean read FAuto write FAuto; end; '
+                       'TVendorSize = class(TPersistent) private FHeight, FWidth: Extended; published property Height: Extended read FHeight write FHeight stored False; property Width: Extended read FWidth write FWidth stored False; end; '
+                       'TQRVendorBand = class(TCustomControl) private FSize: TVendorSize; public constructor Create(AOwner: TComponent); override; destructor Destroy; override; published property Size: TVendorSize read FSize write FSize; property Font; property Color; end; '
+                       'implementation constructor TQRVendorBand.Create(AOwner: TComponent); begin inherited; FSize := TVendorSize.Create; end; destructor TQRVendorBand.Destroy; begin FSize.Free; inherited; end; end.'})
 
 
 @side_by_side
 def named_like_checks():
     code, result = lumi('migrate', source('named-like', {
-        'Like.dpr': "program Like; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); end.",
+        'Like.dpr': "program Like; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); MainForm.Tell; end.",
         'Main.dfm': form('MainForm', '  object Pages: TVendorPageControl\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 40\n    AlignWithMargins = True\n    Margins.Left = 7\n    ShowHint = True\n    HotTrack = True\n    TabPosition = vaFar\n  end\n'
-                         '  object Press: TButton\n    Left = 1\n    Top = 90\n    Width = 30\n    Height = 20\n    Caption = \'Go\'\n    Default = True\n    WordWrap = True\n    ElevationRequired = True\n  end\n  object Title: TQRVendorLabel\n    Left = 1\n    Top = 50\n    Width = 30\n    Height = 40\n    Size.Values = (\n      1.5\n      2.5)\n    Auto = True\n    FontSize = 10\n  end\n'
+                         '  object Press: TButton\n    Left = 1\n    Top = 90\n    Width = 30\n    Height = 20\n    Caption = \'Go\'\n    Default = True\n    WordWrap = True\n    ElevationRequired = True\n  end\n  object Title: TQRVendorLabel\n    Left = 1\n    Top = 50\n    Width = 30\n    Height = 40\n    Size.Values = (\n      1.5\n      2.5)\n    Auto = True\n    FontSize = 10\n  end\n  object Band: TQRVendorBand\n    Left = 1\n    Top = 150\n    Width = 718\n    Height = 26\n    Color = clWhite\n    Font.Color = clWindowText\n    Font.Height = -24\n    Font.Name = \'Gulim\'\n    Font.Style = [fsBold]\n    ParentFont = False\n    Size.Values = (\n      68.791666666666670000\n      1899.708333333333000000)\n  end\n'
                          '  object Edge: TShape\n    Left = 90\n    Top = 50\n    Width = 30\n    Height = 30\n    Pen.Style = psInsideFrame\n  end\n  object Dots: TShape\n    Left = 50\n    Top = 50\n    Width = 30\n    Height = 1\n    Pen.Style = psDot\n  end\n').replace('  object Pages', '  TransparentColorValue = clGreen\n  object Pages', 1),
-        'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, Graphics, StdCtrls, ExtCtrls, VendorTabs, VendorPages; type TMainForm = class(TForm) Pages: TVendorPageControl; Title: TQRVendorLabel; Press: StdCtrls.TButton; Dots, Edge: TShape; public procedure Go; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
+        'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, Graphics, StdCtrls, ExtCtrls, VendorTabs, VendorPages; type TMainForm = class(TForm) Pages: TVendorPageControl; Title: TQRVendorLabel; Band: TQRVendorBand; Press: StdCtrls.TButton; Dots, Edge: TShape; public procedure Go; procedure Tell; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                    'procedure TMainForm.Tell; begin if (Round(Band.Size.Height * 1000) = 6879) and (Round(Band.Size.Width * 1000) = 189971) and (Band.Font.Height = -24) and (Band.Font.Name = \'Gulim\') and (fsBold in Band.Font.Style) and (Band.Color = clWhite) and (Band.Width = 718) then Halt(42); Halt(1); end;\n'
                     'procedure TMainForm.Go; begin Pages.ActivePageIndex := 1; Pages.Top := Pages.Left + 3; Dots.Pen.Style := psDash; end; end.'}), f'--lib={vendor_pages}', '--adapters', f'--out={WORK / "named-like-out"}')
     text = (WORK / 'named-like-out/Main.pas').read_text('utf-8-sig')
     check(code == 3 and 'Pages.ActivePageIndex := 1' in text, 'a member the library declares itself stays', text)
     written = (WORK / 'named-like-out/Main.form').read_text('utf-8-sig')
     check(subjects(result, 'todo') == {'TButton.ElevationRequired'} and 'WordWrap = true' in written and 'Pages.Top := Pages.Left + 3' in text and 'Dots.LineStyle := slsDash' in text and 'LineStyle = slsDot' in written and
-          'TabPosition = vaFar' in written and 'Margins.Left = 7' in written and 'ShowHint = true' in written and 'Auto = true' in written and 'Size' not in written, 'what a component says twice goes, its place and its own values stay', (result, text, written))
+          'TabPosition = vaFar' in written and 'Margins.Left = 7' in written and 'ShowHint = true' in written and 'Auto = true' in written and written.count('Size') == 2 and 'FontSize' not in written, 'what a component says twice goes, its place and its own values stay', (result, text, written))
     code, result = lumi('build', WORK / 'named-like-out')
     check(code == 0, 'a member the library declares itself: the project builds', result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'named-like-out').rglob('Like.exe'))], timeout=30).returncode == 42, 'a control that draws itself has its font, and the numbers it read by itself', written)
 
 
 # a unit of a library that compiles once the lines with only one way out are changed; one that does not stays a stand-in, as it was

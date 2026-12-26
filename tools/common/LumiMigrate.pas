@@ -130,6 +130,10 @@ type
     function IsOnlyLike(const AFound: TCounterpart): Boolean;
     { "repeated" of the rules: what a component writes a second time in its own way ("TQR*": Size.Values beside Left and Width) }
     function IsRepeated(const AClass, AProperty: string): Boolean;
+    { "lists": the numbers a component writes by itself, and the properties that take them one by one; nil: none }
+    function ListRule(const AClass, AProperty: string): TJsonObject;
+    { "ownPaint": it draws with its Font and Color, whatever its Style says }
+    function PaintsItself(const AClass: string): Boolean;
     { what is to be done with a property of a class with these ancestors; False: no rule. ARule nil and ADropped: left out }
     function RuleOf(const AChain: TArray<string>; const AName: string; out ARule: TJsonObject; out ADropped: Boolean): Boolean;
     { AText has not been said yet; it has now }
@@ -897,6 +901,32 @@ begin
   end;
 end;
 
+{ a name, or one that begins so (TQR*) }
+function IsMeant(const APattern, AClass: string): Boolean;
+begin
+  Result := if APattern.EndsWith('*') then AClass.StartsWith(Copy(APattern, 1, Length(APattern) - 1), True) else SameText(APattern, AClass);
+end;
+
+function TMigrateRules.ListRule(const AClass, AProperty: string): TJsonObject;
+begin
+  Result := nil;
+  var Patterns := FRules.O['lists'];
+  for var I := 0 to Patterns.Count - 1 do
+    if IsMeant(Patterns.Names[I], AClass) then
+    begin
+      var Name := SpelledAs(Patterns.O[Patterns.Names[I]], AProperty);
+      if Name <> '' then
+        Exit(Patterns.O[Patterns.Names[I]].O[Name]);
+    end;
+end;
+
+function TMigrateRules.PaintsItself(const AClass: string): Boolean;
+begin
+  Result := False;
+  for var I := 0 to FRules.A['ownPaint'].Count - 1 do
+    Result := Result or IsMeant(FRules.A['ownPaint'].S[I], AClass);
+end;
+
 function TMigrateRules.IsRepeated(const AClass, AProperty: string): Boolean;
 begin
   Result := False;
@@ -904,8 +934,7 @@ begin
   for var I := 0 to Patterns.Count - 1 do
   begin
     var Pattern := Patterns.Names[I];
-    var IsMeant := if Pattern.EndsWith('*') then LowerCase(AClass).StartsWith(LowerCase(Copy(Pattern, 1, Length(Pattern) - 1))) else SameText(Pattern, AClass);
-    if IsMeant then
+    if IsMeant(Pattern, AClass) then
       for var J := 0 to Patterns.A[Pattern].Count - 1 do
         if SameText(Patterns.A[Pattern].S[J], AProperty) then
           Exit(True);
@@ -1911,7 +1940,8 @@ begin
   var Style := '';
   var DelphiClass := if AIsRoot and (ASchema = nil) then 'TForm' else AObject.TypeName;
   var StyleEntry := PropertyOf(ASchema, 'Style');
-  var HasStyle := (AIsRoot and (ASchema = nil)) or (Assigned(StyleEntry) and (StyleEntry.S['kind'] = 'text'));
+  var PaintsItself := FOwn and not AIsRoot and FResolver.PaintsItself(DelphiClass);
+  var HasStyle := not PaintsItself and ((AIsRoot and (ASchema = nil)) or (Assigned(StyleEntry) and (StyleEntry.S['kind'] = 'text')));
   var FontNames: TArray<string> := nil;
   var FontColor := '';
   var Font := Default(TFont);
@@ -1929,7 +1959,7 @@ begin
     var Name := Item.Name;
     if IsIn(Name, DesignerProperties) or Name.StartsWith('Explicit') or IsIn(Name, Decided) or
       { a control's Style wins over its form's by itself }
-      (HasStyle and IsIn(Name, ['ParentFont', 'ParentColor'])) then
+      ((HasStyle or PaintsItself) and IsIn(Name, ['ParentFont', 'ParentColor'])) then
     begin
       Inc(Dropped);
       Continue;
@@ -1948,6 +1978,26 @@ begin
     begin
       Inc(Dropped);
       Continue;
+    end;
+
+    { a list of numbers it reads by itself: the properties they are }
+    if FOwn and (Item.Value.Kind = dvList) then
+    begin
+      var ListRule := FResolver.ListRule(DelphiClass, Name);
+      if Assigned(ListRule) and FResolver.MayHave(DelphiClass, Name.Split(['.'])[0]) then
+      begin
+        var Names := ListRule.A[IntToStr(Item.Value.Items.Count)];
+        for var I := 0 to Names.Count - 1 do
+        begin
+          var Number := StrToFloatDef(Item.Value.Items[I].Text, 0, TFormatSettings.Invariant) * ListRule.D['times'];
+          FLines.Add(Pad(AIndent) + Names.S[I] + ' = ' + FormatFloat('0.######', Number, TFormatSettings.Invariant));
+        end;
+        if Names.Count > 0 then
+        begin
+          Inc(Carried);
+          Continue;
+        end;
+      end;
     end;
 
     { the font, whole: below }
@@ -2079,7 +2129,7 @@ begin
         Item.Value.Kind := dvText;
     end
     { a control's own color; the usual ones are the platform's look }
-    else if SameText(Name, 'Color') and not HasStyle and IsIn(Item.Value.Text, ['clBtnFace', 'clWindow']) then
+    else if SameText(Name, 'Color') and not HasStyle and not PaintsItself and IsIn(Item.Value.Text, ['clBtnFace', 'clWindow']) then
     begin
       Inc(Dropped);
       Continue;
@@ -2271,7 +2321,7 @@ begin
         Font.Size := 0;
     end;
   end
-  else
+  else if not PaintsItself then
   begin
     if SameText(Font.Family, FFormFont.Family) then
       Font.Family := '';

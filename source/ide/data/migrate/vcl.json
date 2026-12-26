@@ -340,6 +340,15 @@
     "TStatusBar": {"Panels[].Width": "50"}
   },
   "repeated": {"TQR*": ["Size.Values", "FontSize"], "TQuickRep": ["Size.Values"]},
+  "lists": {
+    "TQR*": {
+      "Size.Values": {"times": 0.1, "2": ["Size.Height", "Size.Width"], "4": ["Size.Height", "Size.Left", "Size.Top", "Size.Width"]}
+    },
+    "TQuickRep": {
+      "Page.Values": {"times": 0.1, "7": ["Page.BottomMargin", "Page.Length", "Page.TopMargin", "Page.Width", "Page.LeftMargin", "Page.RightMargin", "Page.ColumnSpace"]}
+    }
+  },
+  "ownPaint": ["TQR*", "TQuickRep"],
   "form": ["Name", "Tag", "Left", "Top", "Width", "Height", "Visible", "Enabled", "Hint", "Cursor", "StyleClass", "Style", "Caption", "Constraints", "BorderStyle", "BorderIcons", "KeyPreview", "AlphaBlend", "AlphaBlendValue", "WindowState", "FormStyle", "WindowMenuName", "StartPosition", "OnClick", "OnDblClick", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseEnter", "OnMouseLeave", "OnMouseWheel", "OnKeyDown", "OnKeyUp", "OnKeyPress", "OnResize", "OnContextPopup", "OnCreate", "OnShow", "OnClose", "OnCloseQuery", "OnDestroy", "OnHide", "OnActivate", "OnDeactivate"],
   "props": {
     "*": {
