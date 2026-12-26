@@ -65,7 +65,7 @@ type
     FDigitWidth: Integer;
     FNeedsAll: Boolean;
     procedure KeepTheme(const APart: string; const AData: TBytes);
-    { the element the reader stands at, with all that is in it; '' when it speaks of names given outside of it }
+    { the element the reader stands at, with all that is in it but what has a name that was given outside of it }
     function WholeXml(AXml: TXmlReader): string;
     procedure ReadTables(ASheet: TSheet; const APart: string);
     procedure ReadThemeFont(var AStyle: TSheetStyle);
@@ -337,8 +337,6 @@ begin
     else if Xml.NameIs('dxfs') then
     begin
       Looks := WholeXml(Xml);
-      if Looks = '' then
-        Lose('dxfs');
     end
     else if (Looks <> '') and (Xml.NameIs('tableStyles') or Xml.NameIs('colors')) then
       Looks := Looks + WholeXml(Xml)
@@ -465,43 +463,96 @@ end;
 
 function TXlsxReader.WholeXml(AXml: TXmlReader): string;
 begin
-  var Start := AXml.TokenStart;
-  if not AXml.SelfClosing then
-    AXml.Skip;
-  Result := TEncoding.UTF8.GetString(AXml.Data, Start, AXml.TokenEnd - Start);
-  if Pos(':', Result) = 0 then
-    Exit;
-  var Inner := autofree TXmlReader.Create(TEncoding.UTF8.GetBytes(Result));
-  while Inner.Next <> xtEof do
-  begin
-    if Inner.Token <> xtStart then
-      Continue;
-    var Names := [Inner.Prefix];
-    var Quote := #0;
-    var Word := '';
-    { an attribute has its name before the = }
-    for var Letter in Inner.AttrSource do
-      if Quote <> #0 then
-      begin
-        if Letter = Quote then
-          Quote := #0;
-      end
-      else if CharInSet(Letter, ['"', '''']) then
-        Quote := Letter
-      else if Letter = '=' then
-      begin
-        Names := Names + [Word];
-        Word := '';
-      end
-      else if Letter > ' ' then
-        Word := Word + Letter;
-    for var Name in Names do
+  { the names that were given inside of it, and how deep }
+  var Given: TArray<TPair<Integer, string>> := nil;
+  var IsKnown: TFunc<string, Boolean> :=
+    function(APrefix: string): Boolean
     begin
-      var At := Pos(':', Name);
-      if (At > 0) and not Name.StartsWith('xml') and (Pos('xmlns:' + Copy(Name, 1, At - 1) + '=', Result) = 0) then
-        Exit('');
+      Result := (APrefix = '') or (APrefix = 'xml:') or (APrefix = 'xmlns:');
+      for var I := 0 to High(Given) do
+        Result := Result or (Given[I].Value = APrefix);
     end;
-  end;
+  var Whole := autofree TStringBuilder.Create;
+  { a program may give the names of the file itself a prefix; here they have none }
+  var Usual := AXml.Prefix;
+  var Depth := AXml.Depth;
+  { an extension that has lost something is no longer one }
+  var ExtensionDepth := 0;
+  var ExtensionStart := 0;
+  var IsBroken := False;
+  repeat
+    case AXml.Token of
+      xtStart:
+        begin
+          while (Given <> nil) and (Given[High(Given)].Key >= AXml.Depth) do
+            SetLength(Given, High(Given));
+          { a way of saying it for other programs, and one that everybody understands }
+          if AXml.NameIs('AlternateContent') or AXml.NameIs('Fallback') then
+            Continue;
+          if AXml.NameIs('Choice') then
+          begin
+            AXml.Skip;
+            Continue;
+          end;
+          if AXml.NameIs('ext') and (ExtensionDepth = 0) then
+          begin
+            ExtensionDepth := AXml.Depth;
+            ExtensionStart := Whole.Length;
+            IsBroken := False;
+          end;
+          var Attributes: TArray<TPair<string, string>> := nil;
+          var Quote := #0;
+          var Name := '';
+          var Value := '';
+          for var Letter in AXml.AttrSource do
+            if Quote <> #0 then
+            begin
+              Value := Value + Letter;
+              if Letter <> Quote then
+                Continue;
+              Quote := #0;
+              Attributes := Attributes + [TPair<string, string>.Create(Name, Value)];
+              if Name.StartsWith('xmlns:') then
+                Given := Given + [TPair<Integer, string>.Create(AXml.Depth, Copy(Name, 7, MaxInt) + ':')];
+              Name := '';
+            end
+            else if (Letter = '"') or (Letter = '''') then
+            begin
+              Quote := Letter;
+              Value := Letter;
+            end
+            else if (Letter > ' ') and (Letter <> '=') then
+              Name := Name + Letter;
+          var Prefix := if AXml.Prefix = Usual then '' else AXml.Prefix;
+          if not IsKnown(Prefix) then
+          begin
+            IsBroken := True;
+            AXml.Skip;
+            Continue;
+          end;
+          Whole.Append('<').Append(Prefix).Append(AXml.LocalName);
+          for var Attribute in Attributes do
+            if IsKnown(Copy(Attribute.Key, 1, Pos(':', Attribute.Key))) and not Attribute.Key.EndsWith(':Ignorable') then
+              Whole.Append(' ').Append(Attribute.Key).Append('=').Append(Attribute.Value);
+          Whole.Append(if AXml.SelfClosing then '/>' else '>');
+          { its end comes once more }
+          if AXml.SelfClosing then
+            AXml.Next;
+        end;
+      xtEnd:
+        if not AXml.NameIs('AlternateContent') and not AXml.NameIs('Fallback') then
+          Whole.Append('</').Append(if AXml.Prefix = Usual then '' else AXml.Prefix).Append(AXml.LocalName).Append('>');
+    else
+      Whole.Append(TEncoding.UTF8.GetString(AXml.Data, AXml.TokenStart, AXml.TokenEnd - AXml.TokenStart));
+    end;
+    if (ExtensionDepth > 0) and (AXml.Token = xtEnd) and (AXml.Depth = ExtensionDepth) then
+    begin
+      if IsBroken then
+        Whole.Length := ExtensionStart;
+      ExtensionDepth := 0;
+    end;
+  until ((AXml.Token = xtEnd) and (AXml.Depth = Depth)) or (AXml.Next = xtEof);
+  Result := Whole.ToString;
 end;
 
 { the attributes of these names, as they stand there }
@@ -555,10 +606,7 @@ begin
         if not Xml.SelfClosing then
         begin
           var Whole := WholeXml(Xml);
-          if Whole = '' then
-            Lose('autoFilter')
-          else
-            Table.FilterXml := Copy(Whole, Pos('>', Whole) + 1, Whole.LastIndexOf('<') - Pos('>', Whole));
+          Table.FilterXml := Copy(Whole, Pos('>', Whole) + 1, Whole.LastIndexOf('<') - Pos('>', Whole));
         end;
       end
       else if Xml.NameIs('sortState') then
@@ -801,10 +849,7 @@ begin
       ASheet.TabColor := ReadColor(Xml, NoColor)
     else if Xml.NameIs('printOptions') or Xml.NameIs('pageMargins') or Xml.NameIs('headerFooter') then
     begin
-      var Start := Xml.TokenStart;
-      if not Xml.SelfClosing then
-        Xml.Skip;
-      ASheet.PageXml := ASheet.PageXml + TEncoding.UTF8.GetString(Xml.Data, Start, Xml.TokenEnd - Start);
+      ASheet.PageXml := ASheet.PageXml + WholeXml(Xml);
     end
     else if Xml.NameIs('pageSetup') then
     begin

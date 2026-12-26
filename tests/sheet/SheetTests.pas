@@ -80,6 +80,7 @@ type
     procedure ThemeFontsKept;
     procedure TableReferences;
     procedure TablesThereAndBack;
+    procedure WhatExcelAddsToTables;
     procedure TablesWithRowsAndColumns;
     procedure TableHeaders;
     procedure TablesCopiedMovedGone;
@@ -1291,6 +1292,33 @@ begin
   Chk.AreEqual('<filterColumn colId="1"><top10 val="2"/></filterColumn>', Table.FilterXml);
   Chk.AreEqual('매출[단가 (원)]*2', Table.Columns[3].Formula);
   Chk.IsTrue(Pos('TableStyleDark3', Table.StyleXml) > 0);
+end;
+
+{ Excel puts marks of its own (xr:uid) on filters and styles, whose names are given at the top of the file }
+procedure TSheetTests.WhatExcelAddsToTables;
+begin
+  MakeTable;
+  var Names := ' xmlns:mc="m" mc:Ignorable="xr" xmlns:xr="r"';
+  ReadChanged('xl/tables/table1.xml', '<table ', '<table' + Names + ' ');
+  ReadChanged('xl/tables/table1.xml', '<autoFilter ref="A1:D4"/>', '<autoFilter ref="A1:D4" xr:uid="{1}">' +
+    '<filterColumn colId="0" xr:uid="{2}"><filters><filter val="a:b &amp; &quot;c&quot;"/></filters></filterColumn>' +
+    '<filterColumn colId="1"><mc:AlternateContent><mc:Choice Requires="x14"><x14:filter val="1"/></mc:Choice><mc:Fallback>' +
+    '<top10 val="2"/></mc:Fallback></mc:AlternateContent></filterColumn><extLst><ext uri="1"><x14:lost/></ext>' +
+    '<ext xmlns:x15="k" uri="2"><x15:kept x15:a="1" xr:uid="{3}">t</x15:kept></ext></extLst></autoFilter>' +
+    '<sortState ref="A2:D4" xr:uid="{4}"><sortCondition ref="A2:A4"/></sortState>');
+  Chk.AreEqual('<filterColumn colId="0"><filters><filter val="a:b &amp; &quot;c&quot;"/></filters></filterColumn>' +
+    '<filterColumn colId="1"><top10 val="2"/></filterColumn><extLst><ext xmlns:x15="k" uri="2"><x15:kept x15:a="1">t</x15:kept>' +
+    '</ext></extLst>', FSheet.Layout.Tables[0].FilterXml);
+  Chk.AreEqual('<sortState ref="A2:D4"><sortCondition ref="A2:A4"/></sortState>', FSheet.Layout.Tables[0].SortXml);
+  var Looks := '<dxfs count="1"><dxf><font><b/></font></dxf></dxfs><tableStyles count="1"><tableStyle name="내 것" count="1"%s>' +
+    '<tableStyleElement type="headerRow" dxfId="0"/></tableStyle></tableStyles>';
+  ReadChanged('xl/styles.xml', '</styleSheet>', Format(Looks, [' xr9:uid="{5}"']) + '</styleSheet>');
+  for var Turn := 1 to 2 do
+  begin
+    Chk.AreEqual(Format(Looks, ['']), FBook.FileStyles);
+    SaveAndLoad;
+  end;
+  Chk.IsTrue(Pos('<top10 val="2"/>', FSheet.Layout.Tables[0].FilterXml) > 0);
 end;
 
 procedure TSheetTests.TablesWithRowsAndColumns;
