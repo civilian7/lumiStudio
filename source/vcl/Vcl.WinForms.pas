@@ -846,6 +846,8 @@ begin
   if (Handle = 0) or IsWindowVisible(Handle) or not (FPosition in [poScreenCenter, poDesktopCenter,
     poMainFormCenter, poOwnerFormCenter]) then
     Exit;
+  { with the height it will show with }
+  SettleLayouts;
   GetWindowRect(Handle, WindowRect);
   var Reference: HWND := 0;
   case FPosition of

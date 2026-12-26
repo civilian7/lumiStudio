@@ -22,6 +22,8 @@ type
     Line, Col: Integer;
     Code: string;
     Message: string;
+    { told, but the form is good: a build goes on }
+    Warning: Boolean;
     { LUMI1012 for a component without a field: the field a tool adds to
       FixClass (lumi build --fix) - its name, type and the type's unit }
     FixClass, FixField, FixType, FixUnit: string;
@@ -125,13 +127,13 @@ end;
 
 function TFormDiagnostic.ToText: string;
 begin
-  Result := Format('%s(%d,%d) Error: %s %s', [FileName, Line, Col, Code, Message]);
+  Result := Format('%s(%d,%d) %s: %s %s', [FileName, Line, Col, if Warning then 'Warning' else 'Error', Code, Message]);
 end;
 
 function TFormDiagnostic.ToJson: string;
 begin
-  Result := Format('{"file":"%s","line":%d,"column":%d,"severity":"error","code":"%s","message":"%s"',
-    [FormFileJsonEscape(FileName), Line, Col, Code, FormFileJsonEscape(Message)]);
+  Result := Format('{"file":"%s","line":%d,"column":%d,"severity":"%s","code":"%s","message":"%s"',
+    [FormFileJsonEscape(FileName), Line, Col, if Warning then 'warning' else 'error', Code, FormFileJsonEscape(Message)]);
   if FixField <> '' then
     Result := Result + Format(',"fix":{"addField":"%s","type":"%s","unit":"%s","class":"%s"}',
       [FormFileJsonEscape(FixField), FormFileJsonEscape(FixType), FormFileJsonEscape(FixUnit), FormFileJsonEscape(FixClass)]);

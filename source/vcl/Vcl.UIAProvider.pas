@@ -203,12 +203,24 @@ type
   ///   주의: <b>디자이너에서 새로 넣을 것이 없다</b> — 라벨의 <c>FocusControl</c> 은 Alt
   ///   액셀러레이터 때문에 <b>이미 연결해 두는</b> 값이다. 그 연결을 이름으로도 쓴다.
   /// </remarks>
+  /// <seealso cref="IUIALabelHost"/>
   IUIALabelFor = interface
     ['{7A5C1E42-9D31-4B6A-8C0F-2E4B7D915AC3}']
     /// <summary>이름을 대신 줄 대상. 없으면 <c>nil</c>.</summary>
     function UIALabelTarget: TWinControl;
     /// <summary>대상에게 줄 이름(액셀러레이터 <c>&amp;</c> 는 뺀 캡션).</summary>
     function UIALabelText: string;
+  end;
+
+  /// <summary>안의 컨트롤들에게 이름을 지어 주는 컨테이너(입력 폼의 칸 <c>TFieldBox</c>).</summary>
+  /// <remarks>
+  ///   주의: 라벨 하나에 입력이 둘 이상일 때를 위한 것이다 — <see cref="IUIALabelFor"/> 는 첫 입력만 이름을 얻어,
+  ///   뒤의 것은 이름 없는 칸이 된다. 컨트롤 자신의 이름(대개 <c>Hint</c>)보다 먼저 묻는다.
+  /// </remarks>
+  IUIALabelHost = interface
+    ['{52D8E3B7-6C0A-4B19-9F4E-A1C7D03E8B66}']
+    /// <summary>안의 컨트롤의 이름. 스스로 캡션을 가진 것(단추·체크박스)이면 빈 문자열.</summary>
+    function UIALabelOf(AControl: TControl): string;
   end;
 
   /// <summary>
@@ -1065,6 +1077,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Variants,
+  System.TypInfo,
   System.Generics.Collections,
   System.Log,
   System.Lang,
@@ -1680,6 +1693,13 @@ begin
       case propertyId of
         UIA_NamePropertyId:
           LValue := RootName;
+        UIA_IsRequiredForFormPropertyId:
+          { 입력의 Required. 라벨의 Required 는 별표를 그리라는 뜻일 뿐이다. }
+          if RootRole <> urText then
+          begin
+            var LInfo := GetPropInfo(FControl, 'Required');
+            LValue := Assigned(LInfo) and (LInfo^.PropType^.Kind = tkBool) and (GetOrdProp(FControl, LInfo) <> 0);
+          end;
         UIA_HelpTextPropertyId:
           { 주의: 툴팁의 제자리는 Name 이 아니라 HelpText 다. 지금까지 힌트는 오직 Name 으로만
             소비돼(RootName 폴백) '이름이 곧 툴팁'이 되어 있었다 — 이름은 짧은 라벨,
@@ -1883,6 +1903,12 @@ begin
   end;
 
   var LParent := AControl.Parent;
+  var LHost: IUIALabelHost;
+  if Supports(LParent, IUIALabelHost, LHost) then
+  begin
+    Exit(LHost.UIALabelOf(AControl));
+  end;
+
   for var I := 0 to LParent.ControlCount - 1 do
   begin
     var LLabel: IUIALabelFor;
@@ -1908,6 +1934,17 @@ function TUIAProvider.RootName: string;
 var
   LAcc: IAccessibleControl;
 begin
+  { 칸 안의 입력은 칸이 이름을 짓는다 — 힌트는 그 이름의 일부거나 HelpText 다. }
+  var LHost: IUIALabelHost;
+  if Assigned(FControl.Parent) and Supports(FControl.Parent, IUIALabelHost, LHost) then
+  begin
+    Result := LHost.UIALabelOf(FControl);
+    if Result <> '' then
+    begin
+      Exit(PlainText(Result));
+    end;
+  end;
+
   var LSelf := '';
   if Acc(LAcc) then
   begin

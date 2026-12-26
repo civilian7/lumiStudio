@@ -823,9 +823,9 @@ const
       'TDbListView TDbTreeView TShellTreeView TShellListView'),
     (Kind: mkPopup; Classes: 'TPopupMenu'),
     (Kind: mkAction; Classes: 'TAction TBasicAction TContainedAction TCustomAction'),
-    (Kind: mkText; Classes: 'TLabel TCustomLabel'),
+    (Kind: mkText; Classes: 'TLabel TCustomLabel TFieldHeading'),
     (Kind: ckContainer; Classes: 'TPanel TCustomPanel TScrollBox TTitleBar TSplitter TPageControl TTabControl ' +
-      'TCustomTabControl TFlowPanel TCustomFlowPanel TGridPanel TCustomGridPanel TFrame TWinFrame TDockHost TDockPanel ' +
+      'TFieldPanel TFieldBox TCustomTabControl TFlowPanel TCustomFlowPanel TGridPanel TCustomGridPanel TFrame TWinFrame TDockHost TDockPanel ' +
       'TBarContainer TWorkbench TCustomContainer'),
     (Kind: ckToolBar; Classes: 'TToolBar'),
     (Kind: ckMenuBar; Classes: 'TMenuBar'),

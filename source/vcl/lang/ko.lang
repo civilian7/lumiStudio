@@ -4310,6 +4310,9 @@ Vcl.ControlsReg.SScrollBoxDescription=내용이 넘치면 스크롤되는 상자
 Vcl.ControlsReg.SSplitterDescription=끌어서 옆 컨트롤의 크기를 바꾸는 막대입니다.
 Vcl.ControlsReg.SFlowPanelDescription=자식 컨트롤을 차례로 흘려 배치하는 판입니다.
 Vcl.ControlsReg.SGridPanelDescription=자식 컨트롤을 행과 열의 칸에 배치하는 판입니다.
+Vcl.ControlsReg.SFieldPanelDescription=입력 폼의 칸을 줄과 단에 맞춰 놓는 판입니다. 칸의 자리와 폭은 적지 않습니다.
+Vcl.ControlsReg.SFieldBoxDescription=입력 폼의 칸입니다. 라벨과 입력 컨트롤이 한 줄에 놓입니다.
+Vcl.ControlsReg.SFieldHeadingDescription=입력 폼의 칸들을 구역으로 나누는 제목입니다.
 Vcl.ControlsReg.SValueListEditorDescription=이름=값 쌍을 표로 편집합니다.
 Vcl.ControlsReg.SSpinEditDescription=위아래 단추로 숫자를 바꾸는 입력 칸입니다.
 Vcl.ControlsReg.SAmountEditDescription=천 단위 구분 기호를 넣어 보이는 금액 입력 칸입니다.

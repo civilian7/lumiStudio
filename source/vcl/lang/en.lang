@@ -4490,6 +4490,9 @@ Vcl.ControlsReg.SScrollBoxDescription=A container that scrolls what does not fit
 Vcl.ControlsReg.SSplitterDescription=A bar dragged to resize the controls beside it.
 Vcl.ControlsReg.SFlowPanelDescription=A panel that lays its controls out one after another.
 Vcl.ControlsReg.SGridPanelDescription=A panel that lays its controls out in rows and columns.
+Vcl.ControlsReg.SFieldPanelDescription=Lays out the fields of an input form in lines and columns; no places or widths to give.
+Vcl.ControlsReg.SFieldBoxDescription=A field of an input form: a label and its input controls on one line.
+Vcl.ControlsReg.SFieldHeadingDescription=The heading of a group of fields on an input form.
 Vcl.ControlsReg.SValueListEditorDescription=Edits name=value pairs in a grid.
 Vcl.ControlsReg.SSpinEditDescription=A number box with up and down buttons.
 Vcl.ControlsReg.SAmountEditDescription=An amount box that shows thousands separators.

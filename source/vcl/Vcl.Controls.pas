@@ -107,6 +107,16 @@ type
     procedure ApplyTheme;
   end;
 
+  /// <summary>여러 줄을 보이는 컨트롤(메모·목록·표)이 줄 수에 맞는 자기 높이를 알려 줍니다.</summary>
+  /// <remarks><c>TFieldBox.LineCount</c> 가 씁니다 — 폼에는 픽셀이 아니라 줄 수를 적습니다.</remarks>
+  ILineSized = interface
+    ['{9C41B7E6-0D58-4F2B-A3C9-7E1D6B24F085}']
+    /// <summary><paramref name="ACount"/> 줄이 다 보이는 높이(머리글·바닥글·안 여백 포함, 논리 px).</summary>
+    function HeightForLines(ACount: Integer): Integer;
+    /// <summary>줄 수를 정하지 않았을 때의 줄 수.</summary>
+    function UsualLines: Integer;
+  end;
+
   /// <summary>
   ///   입력 컨트롤이 <b>오류 상태</b>를 표시할 수 있음을 알리는 인터페이스.
   /// </summary>

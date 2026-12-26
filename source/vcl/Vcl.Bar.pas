@@ -2622,8 +2622,8 @@ begin
   if LItem = nil then
   begin
     { Alt+글자: 단축키가 없으면 메뉴바의 그 니모닉 메뉴를 연다(윈도우 메뉴와 같다 — 단축키가 먼저).
-      주의: 이 프레임워크는 CM_DIALOGCHAR 를 폼 아래로 뿌리지 않는다 — 여기서 메뉴바에 보낸다. 없으면 캡션의 & 가
-      밑줄만 그리는 거짓 약속이었다(Alt+E 가 아무것도 열지 않았다). }
+      주의: 여기서 메뉴바에 보낸다 — 메뉴의 글쇠가 폼의 라벨·단추의 것(TCustomForm.TellAccelerator)보다 먼저다. 없으면
+      캡션의 & 가 밑줄만 그리는 거짓 약속이었다(Alt+E 가 아무것도 열지 않았다). }
     if LAlt and not LCtrl and (((LVk >= Ord('A')) and (LVk <= Ord('Z'))) or ((LVk >= Ord('0')) and (LVk <= Ord('9')))) then
     begin
       var LBar := FindKeyboardBar(LForm);

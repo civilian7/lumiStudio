@@ -1,0 +1,15 @@
+program FieldsTest;
+
+{ TFieldPanel: a form says what is on it, the panel where and how wide. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  FieldPanelTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

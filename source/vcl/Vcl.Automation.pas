@@ -78,7 +78,7 @@ function AutomationFirstChild(AControl: TControl): IRawElementProviderFragment;
 implementation
 
 uses
-  SysUtils, Classes, Types, Win32.Foundation, Win32.System.Com, Win32.System.Ole, Win32.System.Variant,
+  SysUtils, Classes, System.TypInfo, Types, Win32.Foundation, Win32.System.Com, Win32.System.Ole, Win32.System.Variant,
   Win32.Graphics.Gdi, Win32.UI.WindowsAndMessaging, Vcl.Base.Forms;
 
 const
@@ -494,6 +494,13 @@ begin
       UIA_IsControlElementPropertyId: VarBool(pRetVal, C.AutomationKind <> akDecoration);
       UIA_IsContentElementPropertyId: VarBool(pRetVal, C.AutomationKind <> akDecoration);
       UIA_IsOffscreenPropertyId: VarBool(pRetVal, not C.Visible);
+      UIA_IsRequiredForFormPropertyId:
+        { an input's Required; a label's only asks for the mark to be drawn }
+        if ElementControlType(C) <> UIA_TextControlTypeId then
+        begin
+          var Info := GetPropInfo(C, 'Required');
+          VarBool(pRetVal, Assigned(Info) and (Info^.PropType^.Kind = tkBool) and (GetOrdProp(C, Info) <> 0));
+        end;
     end;
   finally
     UIUnlock;

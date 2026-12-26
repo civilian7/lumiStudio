@@ -107,6 +107,8 @@ type
     procedure Click; override;
     /// <summary>글자 기준선(위에서 px) — 플랫폼 디자이너가 글자 줄을 맞출 때 쓴다. 캡션은 세로 가운데 한 줄이다.</summary>
     function TextBaseline: Single; override;
+    /// <summary>표시와 캡션이 한 줄에 다 보이는 폭.</summary>
+    function PreferredWidth: Integer;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -273,6 +275,8 @@ type
     procedure Click; override;
     /// <summary>글자 기준선(위에서 px) — 플랫폼 디자이너가 글자 줄을 맞출 때 쓴다. 캡션은 세로 가운데 한 줄이다.</summary>
     function TextBaseline: Single; override;
+    /// <summary>표시와 캡션이 한 줄에 다 보이는 폭.</summary>
+    function PreferredWidth: Integer;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -633,6 +637,8 @@ end;
 const
   CHK_BOX_SIZE = 14;
   CHK_TEXT_GAP = 6;
+  { 캡션을 그리는 DrawTextRect 가 양쪽에 두는 여백 }
+  CAPTION_PAD = 4;
 
 function TCustomCheckBox.TextBaseline: Single;
 begin
@@ -642,6 +648,23 @@ begin
   end;
 
   Result := CenteredTextBaseline(Font.Name, Font.Size, fsBold in Font.Style, fsItalic in Font.Style, CurrentPPI, Height);
+end;
+
+function TCustomCheckBox.PreferredWidth: Integer;
+begin
+  Result := CHK_BOX_SIZE;
+  if Size <> bsCustom then
+  begin
+    Result := ButtonMetrics(Size).IconSize;
+  end;
+
+  Result := MulDiv(Result, FCurrentPPI, 96);
+  if FCaption <> '' then
+  begin
+    { 가속키 표시는 그려지지 않는다. 한 픽셀은 잰 폭과 그린 폭의 반올림 차이다. }
+    var LPosition: Integer;
+    Result := Result + MulDiv(CHK_TEXT_GAP + 2 * CAPTION_PAD, FCurrentPPI, 96) + D2DMeasureTextWidth(Font, StripAccelerator(FCaption, LPosition), CurrentPPI) + 1;
+  end;
 end;
 
 constructor TCustomCheckBox.Create(AOwner: TComponent);
@@ -1167,6 +1190,23 @@ begin
   end;
 
   Result := CenteredTextBaseline(Font.Name, Font.Size, fsBold in Font.Style, fsItalic in Font.Style, CurrentPPI, Height);
+end;
+
+function TRadioButton.PreferredWidth: Integer;
+begin
+  Result := RB_CIRCLE_SIZE;
+  if Size <> bsCustom then
+  begin
+    Result := ButtonMetrics(Size).IconSize;
+  end;
+
+  Result := MulDiv(Result, FCurrentPPI, 96);
+  if FCaption <> '' then
+  begin
+    { 가속키 표시는 그려지지 않는다. 한 픽셀은 잰 폭과 그린 폭의 반올림 차이다. }
+    var LPosition: Integer;
+    Result := Result + MulDiv(RB_TEXT_GAP + 2 * CAPTION_PAD, FCurrentPPI, 96) + D2DMeasureTextWidth(Font, StripAccelerator(FCaption, LPosition), CurrentPPI) + 1;
+  end;
 end;
 
 constructor TRadioButton.Create(AOwner: TComponent);

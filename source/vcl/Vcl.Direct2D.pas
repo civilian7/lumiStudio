@@ -1893,6 +1893,10 @@ type
 /// </remarks>
 function D2DMeasureTextWidth(AFont: TFont; const AText: string; AForceBold: Boolean = False): Integer; overload;
 
+/// <summary>가속키 표시(<c>&amp;</c>)를 뺀, 그려지는 글자. <c>&amp;&amp;</c> 는 <c>&amp;</c> 하나가 됩니다.</summary>
+/// <param name="AUnderlinePos">밑줄 칠 글자의 자리(0부터). 없으면 -1.</param>
+function StripAccelerator(const AText: string; out AUnderlinePos: Integer): string;
+
 /// <summary>TFont 폰트로 텍스트의 D2D 픽셀 너비를 지정한 배율에서 측정합니다.</summary>
 /// <param name="AFont">잴 폰트.</param>
 /// <param name="AText">잴 문자열.</param>

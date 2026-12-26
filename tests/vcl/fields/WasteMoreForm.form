@@ -1,0 +1,17 @@
+format 1
+
+form WasteMoreForm: TWasteMoreForm extends TWasteForm {
+  inherited Fields {
+    PlaceField: TFieldBox {
+      Caption = "장소"
+      Before = ReasonField
+      PlaceEdit: TEdit {
+      }
+    }
+    CheckedField: TFieldBox {
+      Caption = "확인자"
+      CheckedEdit: TEdit {
+      }
+    }
+  }
+}

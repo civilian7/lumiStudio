@@ -51,6 +51,8 @@ PACKAGES = [
                         ('Vcl.Shape', 'TShape', 'Shape'), ('Vcl.Bevel', 'TBevel', 'Bevel'),
                         ('Vcl.ScrollBox', 'TScrollBox', 'ScrollBox'), ('Vcl.Splitter', 'TSplitter', 'Splitter'),
                         ('Vcl.FlowPanel', 'TFlowPanel', 'FlowPanel'), ('Vcl.GridPanel', 'TGridPanel', 'GridPanel'),
+                        ('Vcl.FieldPanel', 'TFieldPanel', 'FieldPanel'), ('Vcl.FieldPanel', 'TFieldBox', 'FieldBox'),
+                        ('Vcl.FieldPanel', 'TFieldHeading', 'FieldHeading'),
                         ('Vcl.ValEdit', 'TValueListEditor', 'ValueListEditor'), ('Vcl.Samples.Spin', 'TSpinEdit', 'SpinEdit'),
                         ('Vcl.AmountEdit', 'TAmountEdit', 'Edit'),
                         ('Vcl.PaintBox', 'TPaintBox', 'PaintBox'), ('Vcl.OtpInput', 'TOtpInput', 'OtpInput')]),
@@ -181,7 +183,8 @@ PACKAGES = [
 # in the table's order
 DELPHI_ORDER = '''TMenuBar TPopupMenu TLabel TEdit TMemo TButton TCheckBox TRadioButton TListBox TComboBox TScrollBar TGroupBox
 TRadioGroup TCheckGroup TPanel TActionList
-TSpeedButton TMaskEdit TImage TShape TBevel TScrollBox TSplitter TFlowPanel TGridPanel TValueListEditor TLinkLabel
+TSpeedButton TMaskEdit TImage TShape TBevel TScrollBox TSplitter TFlowPanel TGridPanel TFieldPanel TFieldBox TFieldHeading
+TValueListEditor TLinkLabel
 TSpinEdit TPaintBox TGrid
 TTabControl TPageControl TSlider TProgressBar TUpDown TDateTimePicker TMonthCalendar TTreeView TListView TStatusBar
 TToolBar TToolButton TImageList TTitleBar
@@ -239,6 +242,10 @@ DESCRIPTIONS = {
     'TSplitter': ('끌어서 옆 컨트롤의 크기를 바꾸는 막대입니다.', 'A bar dragged to resize the controls beside it.'),
     'TFlowPanel': ('자식 컨트롤을 차례로 흘려 배치하는 판입니다.', 'A panel that lays its controls out one after another.'),
     'TGridPanel': ('자식 컨트롤을 행과 열의 칸에 배치하는 판입니다.', 'A panel that lays its controls out in rows and columns.'),
+    'TFieldPanel': ('입력 폼의 칸을 줄과 단에 맞춰 놓는 판입니다. 칸의 자리와 폭은 적지 않습니다.',
+                    'Lays out the fields of an input form in lines and columns; no places or widths to give.'),
+    'TFieldBox': ('입력 폼의 칸입니다. 라벨과 입력 컨트롤이 한 줄에 놓입니다.', 'A field of an input form: a label and its input controls on one line.'),
+    'TFieldHeading': ('입력 폼의 칸들을 구역으로 나누는 제목입니다.', 'The heading of a group of fields on an input form.'),
     'TValueListEditor': ('이름=값 쌍을 표로 편집합니다.', 'Edits name=value pairs in a grid.'),
     'TOtpInput': ('인증 코드나 PIN 을 한 칸에 한 자리씩 받는 입력 칸입니다. 다 채우면 OnComplete 를 실행합니다.',
                   'A box for each digit of a code or a PIN; OnComplete runs when all are filled.'),

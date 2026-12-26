@@ -330,7 +330,7 @@ type
   ///   <para>주의: 대량 항목을 넣을 때는 <c>Items.BeginUpdate</c>/<c>EndUpdate</c> 로 감싸십시오 —
   ///   항목마다 배치를 다시 재면 O(N²) 가 됩니다.</para>
   /// </remarks>
-  TCustomListBox = class(TScrollControl, IAccessibleControl, IAccessibleSelectionState, IPrintable, IEditTarget)
+  TCustomListBox = class(TScrollControl, IAccessibleControl, IAccessibleSelectionState, IPrintable, IEditTarget, ILineSized)
   private
     { 구분선 논리 높이(96DPI 기준) — 일반 항목보다 얇게, 24px 통째 차지 방지 }
     const CSeparatorHLogical = 9;
@@ -428,6 +428,9 @@ type
     procedure SetHeaderCaption(const AValue: string);
     procedure SetFooterCaption(const AValue: string);
     procedure SetShowDeleteButton(AValue: Boolean);
+    { ILineSized }
+    function  HeightForLines(ACount: Integer): Integer;
+    function  UsualLines: Integer;
 
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     /// <summary>지정 항목의 삭제(x) 버튼 사각. 꺼져 있으면 빈 사각.</summary>
@@ -2462,6 +2465,16 @@ begin
   begin
     Result := Result + ItemHeightAt(I);
   end;
+end;
+
+function TCustomListBox.HeightForLines(ACount: Integer): Integer;
+begin
+  Result := EffectiveHeaderHeight + ACount * FItemHeight + EffectiveFooterHeight + 2;
+end;
+
+function TCustomListBox.UsualLines: Integer;
+begin
+  Result := 6;
 end;
 
 function TCustomListBox.EffectiveHeaderHeight: Integer;

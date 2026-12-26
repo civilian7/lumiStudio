@@ -487,6 +487,7 @@ controls (derived from `TOleControl`) are another matter: import the control aga
 | ... enum values that exist | `LUMI1004` |
 | ... event handlers that are published methods of the form | `LUMI1005` |
 | ... event handlers that take the event's parameters | `LUMI1021` |
+| ... no place or size inside a container that lays its controls out (`TFieldPanel`, `TFieldBox`); a warning | `LUMI1022` |
 | ... component references to components of the same form | `LUMI1006` |
 | Component names are unique | `LUMI1007` |
 | Form file syntax | `LUMI1008` |

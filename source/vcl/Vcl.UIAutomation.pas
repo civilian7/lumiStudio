@@ -385,6 +385,7 @@ const
   UIA_AccessKeyPropertyId           = $7537;   { 30007 }
   UIA_HasKeyboardFocusPropertyId    = $7538;   { 30008 }
   UIA_IsKeyboardFocusablePropertyId = $7539;   { 30009 }
+  UIA_IsRequiredForFormPropertyId   = $7549;   { 30025 }
   UIA_IsEnabledPropertyId           = $753A;   { 30010 }
   UIA_AutomationIdPropertyId        = $753B;   { 30011 }
   UIA_HelpTextPropertyId            = $753D;   { 30013 }

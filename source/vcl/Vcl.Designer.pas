@@ -207,6 +207,12 @@ type
     procedure Reparent(ATarget: TControl);
     { AControl into the cell of its container at X, Y of the form (IDesignCells); False: its container has no cells }
     function PlaceInCell(AControl: TControl; X, Y: Single): Boolean;
+    { a control of AClass may go into AContainer (IDesignLayout) }
+    function MayHold(AContainer: TControl; AClass: TClass): Boolean;
+    { the edges of the selected control a handle may move: its container works out the others }
+    function SizeEdges: TAnchors;
+    { the size handle AIndex is there: every edge it moves may be moved }
+    function HandleShown(AIndex: Integer): Boolean;
     { the selection back into the cells it has: moved or sized by a key, the inspector, an alignment }
     procedure KeepInCells;
     { the edges of the control at ALeft, ATop (in its parent) within SnapDistance of a sibling's edge go
@@ -237,6 +243,8 @@ type
     procedure PaintBackground(AControl: TControl; ACanvas: TCanvas); override;
     procedure Modified; override;
     function GetRoot: TComponent; override;
+    function IsInheritedComponent(AComponent: TComponent): Boolean; override;
+    function Dragging: Boolean; override;
     procedure Select(AControl: TControl);
     { a component selected by itself: a control, or a non-visual one's tile }
     procedure SelectComponent(AComponent: TComponent);
@@ -1104,6 +1112,49 @@ begin
   Y := case AIndex of 0, 1, 2: Top; 3, 7: Top + FSelected.Height / 2; else Top + FSelected.Height;
 end;
 
+function TFormDesigner.MayHold(AContainer: TControl; AClass: TClass): Boolean;
+begin
+  var Layout: IDesignLayout;
+  Result := AContainer.AcceptsControls and (not Supports(AContainer, IDesignLayout, Layout) or Layout.DesignAccepts(AClass));
+end;
+
+function TFormDesigner.SizeEdges: TAnchors;
+begin
+  Result := [akLeft, akTop, akRight, akBottom];
+  if FSelected = nil then
+    Exit;
+  var Layout: IDesignLayout;
+  if Supports(FSelected, IDesignLayout, Layout) then
+    Result := Layout.DesignSizeEdges(FSelected);
+  if Assigned(FSelected.Parent) and Supports(FSelected.Parent, IDesignLayout, Layout) then
+    Result := Result * Layout.DesignSizeEdges(FSelected);
+end;
+
+function TFormDesigner.HandleShown(AIndex: Integer): Boolean;
+begin
+  var Moves: TAnchors := case AIndex of
+    0: [akLeft, akTop];
+    1: [akTop];
+    2: [akTop, akRight];
+    3: [akRight];
+    4: [akRight, akBottom];
+    5: [akBottom];
+    6: [akLeft, akBottom];
+  else
+    [akLeft];
+  Result := Moves <= SizeEdges;
+end;
+
+function TFormDesigner.IsInheritedComponent(AComponent: TComponent): Boolean;
+begin
+  Result := IsInherited(AComponent);
+end;
+
+function TFormDesigner.Dragging: Boolean;
+begin
+  Result := FDrag in [ddMove, ddResize];
+end;
+
 function TFormDesigner.HandleAt(X, Y: Single): Integer;
 begin
   Result := -1;
@@ -1114,7 +1165,7 @@ begin
   begin
     var HandleX, HandleY: Single;
     HandlePoint(Index, HandleX, HandleY);
-    if (Abs(X - HandleX) <= HandleSize / 2 + 1) and (Abs(Y - HandleY) <= HandleSize / 2 + 1) then
+    if (Abs(X - HandleX) <= HandleSize / 2 + 1) and (Abs(Y - HandleY) <= HandleSize / 2 + 1) and HandleShown(Index) then
       Exit(Index);
   end;
 end;
@@ -1193,6 +1244,13 @@ function TFormDesigner.ContainerAt(X, Y: Single): TControl;
     end;
   end;
 
+  function MayHoldSelection(AContainer: TControl): Boolean;
+  begin
+    Result := AContainer.AcceptsControls;
+    for var Index := 0 to SelectionCount - 1 do
+      Result := Result and MayHold(AContainer, Selection[Index].ClassType);
+  end;
+
   function Search(AParent: TControl; AX, AY: Single): TControl;
   begin
     Result := nil;
@@ -1205,7 +1263,7 @@ function TFormDesigner.ContainerAt(X, Y: Single): TControl;
       if (AX >= Child.Left) and (AY >= Child.Top) and (AX < Child.Left + Child.Width) and (AY < Child.Top + Child.Height) then
       begin
         Result := Search(Child, AX - Child.Left, AY - Child.Top);
-        if (Result = nil) and Child.AcceptsControls then
+        if (Result = nil) and MayHoldSelection(Child) then
           Result := Child;
         if Assigned(Result) then
           Exit;
@@ -1812,7 +1870,7 @@ begin
         var Top := if Y < FDragY then Y else FDragY;
         { into the container under the click (a panel, a group box), else the form - its own coordinates }
         var Container := DesignedControl(AForm.ControlAt(FDragX, FDragY));
-        while Assigned(Container) and (Container <> FForm) and not Container.AcceptsControls do
+        while Assigned(Container) and (Container <> FForm) and not MayHold(Container, Placed) do
           Container := DesignedControl(Container.Parent);
         var Into: TControl := nil;
         if Assigned(Container) and (Container <> FForm) then
@@ -1866,6 +1924,10 @@ begin
         if WasMove and FDragMoved then
         begin
           var Target := ContainerAt(X, Y);
+          { a field dropped where there is no panel of fields goes back into its own }
+          if Supports(FSelected, IDesignLayout) and Supports(FSelected.Parent, IDesignLayout) and
+            not Supports(Target, IDesignLayout) then
+            Target := FSelected.Parent;
           if Target <> FSelected.Parent then
             Reparent(Target);
           { into the cell under the pointer; the others of the selection keep theirs }
@@ -1907,11 +1969,18 @@ procedure TFormDesigner.MoveSelected(ADeltaX, ADeltaY: Single);
 begin
   if (FSelected = nil) or (FSelected = FForm) then
     Exit;
+  var Moved := False;
   for var Index := 0 to SelectionCount - 1 do
   begin
     var Control := Selection[Index];
+    { its container decides where it is }
+    if Supports(Control.Parent, IDesignLayout) then
+      Continue;
     Control.SetBounds(Control.Left + ADeltaX, Control.Top + ADeltaY, Control.Width, Control.Height);
+    Moved := True;
   end;
+  if not Moved then
+    Exit;
   NotifyChange;
 end;
 
@@ -2105,6 +2174,14 @@ procedure TFormDesigner.ResizeSelected(ADeltaX, ADeltaY: Single);
 begin
   if (FSelected = nil) or (FSelected = FForm) then
     Exit;
+  { what its container or its content decides stays }
+  var Edges := SizeEdges;
+  if Edges * [akLeft, akRight] = [] then
+    ADeltaX := 0;
+  if Edges * [akTop, akBottom] = [] then
+    ADeltaY := 0;
+  if (ADeltaX = 0) and (ADeltaY = 0) then
+    Exit;
   var NewWidth := FSelected.Width + ADeltaX;
   var NewHeight := FSelected.Height + ADeltaY;
   if (NewWidth < 1) or (NewHeight < 1) then
@@ -2295,12 +2372,22 @@ begin
 end;
 
 function TFormDesigner.PasteText(const AText: string): Boolean;
+var
+  Holder: TForm;
+
+  function HoldsAll(AContainer: TControl): Boolean;
+  begin
+    Result := AContainer.AcceptsControls;
+    for var Index := 0 to Holder.ChildCount - 1 do
+      Result := Result and MayHold(AContainer, Holder.Children[Index].ClassType);
+  end;
+
 begin
   Result := False;
   if not AText.TrimLeft.StartsWith('format ') then
     Exit;
   { the text made in a form of its own, its events kept apart (a design load) }
-  var Holder := TForm.Create(nil);
+  Holder := TForm.Create(nil);
   try
     var Loaded := TDesignedForm.Create(Holder, AText, 'clipboard.form', []);
     try
@@ -2310,8 +2397,15 @@ begin
       var Target: TControl := FForm;
       if Assigned(FSelected) and (FSelected <> FForm) then
         Target := if FSelected.AcceptsControls then FSelected else DesignedControl(FSelected.Parent);
-      if (Target = nil) or not Target.AcceptsControls then
+      if Target = nil then
         Target := FForm;
+      { a field copied and pasted with the field still selected goes beside it }
+      while (Target <> FForm) and not HoldsAll(Target) do
+      begin
+        Target := DesignedControl(Target.Parent);
+        if Target = nil then
+          Target := FForm;
+      end;
       var Pasted := TList.Create;
       var NonVisual := TList.Create;
       try
@@ -2361,6 +2455,10 @@ begin
           end;
           Control.Parent := Target;
           Control.SetBounds(Left, Top, Control.Width, Control.Height);
+          { into a cell (a field panel puts a field around it) }
+          var Cells: IDesignCells;
+          if Supports(Target, IDesignCells, Cells) then
+            Cells.DesignPlaceChild(Control, -1, -1);
         end;
         { the non-visual ones: their tiles, a grid step lower right when that spot is taken }
         for var Index := 0 to NonVisual.Count - 1 do
@@ -2538,8 +2636,18 @@ begin
     Exit;
   { one selected: eight size handles (Delphi), an inherited one's in its colour }
   var Color := if IsInherited(FSelected) then InheritedColor else HandleColor;
+  { none that would do something (a field in its panel): a frame says it is chosen }
+  if SizeEdges = [] then
+  begin
+    var FrameLeft, FrameTop: Single;
+    FSelected.FormOrigin(FrameLeft, FrameTop);
+    ACanvas.FrameRect(FrameLeft - 3, FrameTop - 3, FSelected.Width + 6, FSelected.Height + 6, Color, 1, 3);
+    Exit;
+  end;
   for var Index := 0 to 7 do
   begin
+    if not HandleShown(Index) then
+      Continue;
     var HandleX, HandleY: Single;
     HandlePoint(Index, HandleX, HandleY);
     ACanvas.FillRect(HandleX - HandleSize / 2, HandleY - HandleSize / 2, HandleSize, HandleSize, Color);

@@ -1,0 +1,47 @@
+format 1
+
+form WasteForm: TWasteForm extends TBaseDialog {
+  Width = 400
+  Caption = "폐기·자가 사용"
+  Fields: TFieldPanel {
+    Align = alTop
+    FitForm = true
+    ColumnCount = 1
+    ProductField: TFieldBox {
+      Caption = "상품(&P)"
+      ProductCombo: TComboBox {
+        Required = true
+      }
+    }
+    DayField: TFieldBox {
+      Caption = "날짜(&D)"
+      DayPicker: TDateTimePicker {
+        Required = true
+      }
+    }
+    ReasonField: TFieldBox {
+      Caption = "사유(&R)"
+      ReasonCombo: TComboBox {
+      }
+      WayCombo: TComboBox {
+        Hint = "처리"
+      }
+    }
+    QuantityField: TFieldBox {
+      Caption = "수량(&Q)"
+      ReserveText = "남음 0,000개"
+      QuantityEdit: TEdit {
+        Required = true
+        Alignment = taRightJustify
+      }
+      LeftLabel: TLabel {
+        Caption = "남음 12개"
+      }
+    }
+    MemoField: TFieldBox {
+      Caption = "메모(&M)"
+      MemoEdit: TEdit {
+      }
+    }
+  }
+}

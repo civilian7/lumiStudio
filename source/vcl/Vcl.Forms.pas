@@ -165,6 +165,7 @@ type
     procedure SetWindowMenuName(const AValue: string);
     procedure WMKeyDown(var AMessage: TWMKey); message WM_KEYDOWN;
     procedure WMSysChar(var AMessage: TWMKey); message WM_SYSCHAR;
+    function  TellAccelerator(ACharacter: Word): Boolean;
     procedure MdiChanged(ASender: TObject);
     procedure MdiMoreWindows(ASender: TObject);
     procedure SetMdiOptions(AValue: TMdiOptions);
@@ -3795,7 +3796,37 @@ begin
     end;
   end;
 
+  { 라벨·단추의 글쇠(&S) }
+  if (AMessage.CharCode > Ord(' ')) and TellAccelerator(AMessage.CharCode) then
+  begin
+    AMessage.Result := 0;
+    Exit;
+  end;
+
   inherited;
+end;
+
+{ VCL 처럼 Alt+글자를 보이는 컨트롤들에게 차례로 묻는다(CM_DIALOGCHAR): 처음 받는 것이 갖는다. 숨은 것과 꺼진 것 안은 묻지
+  않는다. 폼 안 대화상자가 떠 있으면 그 안에서만. }
+function TCustomForm.TellAccelerator(ACharacter: Word): Boolean;
+
+  function Tell(AControl: Vcl.Base.Controls.TControl): Boolean;
+  begin
+    Result := False;
+    for var I := 0 to AControl.ChildCount - 1 do
+    begin
+      if I >= AControl.ChildCount then
+        Exit;
+      var LChild := AControl.Children[I];
+      if LChild.OwnVisible and LChild.Enabled and
+        ((LChild.Perform(CM_DIALOGCHAR, ACharacter, 0) <> 0) or Tell(LChild)) then
+        Exit(True);
+    end;
+  end;
+
+begin
+  var LScope: Vcl.Base.Controls.TControl := ModalScope;
+  Result := Tell(if Assigned(LScope) then LScope else Self);
 end;
 
 { 빌려 쓰는 창: 해제되면 놓는다 — 놓지 않으면 다음 ShowModal 이 해제된 창을 주인으로 삼는다 }

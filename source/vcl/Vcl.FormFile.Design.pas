@@ -40,8 +40,11 @@ type
     FEvents, FBaseEvents: TStringList;
     FInheritedNames: TArray<string>;
     FDiagnostics: TFormDiagnostics;
+    FWarnings: TFormDiagnostics;
   public
-    constructor Create(ARoot: TComponent; const AText, AFileName: string; const ABaseTexts: array of string);
+    constructor Create(ARoot: TComponent; const AText, AFileName: string; const ABaseTexts: array of string); overload;
+    { ABaseFiles: where the base texts are from, for what is wrong in one }
+    constructor Create(ARoot: TComponent; const AText, AFileName: string; const ABaseTexts, ABaseFiles: array of string); overload;
     destructor Destroy; override;
     { the form file now: only what differs from the base forms, deterministic,
       the original's comments kept }
@@ -56,6 +59,8 @@ type
     { the components the base forms make }
     property InheritedNames: TArray<string> read FInheritedNames;
     property Diagnostics: TFormDiagnostics read FDiagnostics;
+    { what the file says for nothing (LUMI1022): the form is good, Save leaves it out }
+    property Warnings: TFormDiagnostics read FWarnings;
   end;
 
 { For a designer: the components a new AFormClass has before its own form
@@ -174,6 +179,7 @@ type
     procedure WriteValueLines(const AName, AValue: string; AIndent: Integer);
     function ObjectLines(AInstance, APrototype: TObject; AIndent: Integer): TArray<string>;
     function CollectionText(ACollection: TCollection; AIndent: Integer): TArray<string>;
+    function HeightFollows(AComponent: TComponent): Boolean;
     procedure WriteProps(AInstance, APrototype: TObject; AIndent: Integer; AExpectedTabOrder: Integer);
     procedure WriteChildren(AParent: TComponent; APrototypeRoot: TComponent; AIndent: Integer);
   end;
@@ -318,6 +324,18 @@ begin
   end;
 end;
 
+{ AComponent's height is worked out from what is in it, by itself or - the form's - by a component on it }
+function TFormWriter.HeightFollows(AComponent: TComponent): Boolean;
+begin
+  var Layout: IFormFileLayout;
+  if AComponent <> Root then
+    Exit(Supports(AComponent, IFormFileLayout, Layout) and Layout.LayoutDecides(AComponent, 'Height'));
+  Result := False;
+  for var Index := 0 to Root.ComponentCount - 1 do
+    if Supports(Root.Components[Index], IFormFileLayout, Layout) and Layout.LayoutDecides(Root, 'Height') then
+      Exit(True);
+end;
+
 procedure TFormWriter.WriteProps(AInstance, APrototype: TObject; AIndent: Integer; AExpectedTabOrder: Integer);
 begin
   var List: PPropList := nil;
@@ -329,6 +347,13 @@ begin
   GetMem(List, Count * SizeOf(PPropInfo));
   try
     GetPropList(AInstance.ClassInfo, tkAny, List, False);
+    { nor are those a container of its own layout decides (TFieldPanel: IsFormLayoutClass) }
+    var InLayoutClass := False;
+    if AInstance is TComponent then
+    begin
+      var Parent := TComponent(AInstance).GetParentComponent;
+      InLayoutClass := Assigned(Parent) and IsFormLayoutClass(Parent.ClassType);
+    end;
     { the coordinates an Align decides are not written; the others as one Bounds }
     var AlignInfo := GetPropInfo(AInstance, 'Align');
     var AlignName := if Assigned(AlignInfo) and (AlignInfo^.PropType^.Kind = tkEnumeration) then
@@ -343,7 +368,7 @@ begin
     var BoundsNames: TArray<string> := ['Left', 'Top', 'Width', 'Height'];
     { the form itself: its Left and Top written on their own when typed (the window's place: a negative one keeps
       it off the screen), its size as Width and Height }
-    var HasBounds := (AInstance <> Root) and (Layout = nil) and Assigned(GetPropInfo(AInstance, 'Left')) and
+    var HasBounds := (AInstance <> Root) and not InLayoutClass and (Layout = nil) and Assigned(GetPropInfo(AInstance, 'Left')) and
       Assigned(GetPropInfo(AInstance, 'Top')) and Assigned(GetPropInfo(AInstance, 'Width')) and
       Assigned(GetPropInfo(AInstance, 'Height'));
     var Events := TStringList.Create;
@@ -359,7 +384,8 @@ begin
         for var LayoutName in Layout do
           if SameText(Name, LayoutName) then
             InLayout := True;
-        if InLayout then
+        if InLayout or (InLayoutClass and IsPlaceProperty(Name)) or
+          ((AInstance is TComponent) and SameText(Name, 'Height') and HeightFollows(TComponent(AInstance))) then
           Continue;
         if HasBounds and (SameText(Name, 'Top') or SameText(Name, 'Width') or SameText(Name, 'Height')) then
           Continue;
@@ -737,6 +763,11 @@ end;
 
 constructor TDesignedForm.Create(ARoot: TComponent; const AText, AFileName: string; const ABaseTexts: array of string);
 begin
+  Create(ARoot, AText, AFileName, ABaseTexts, []);
+end;
+
+constructor TDesignedForm.Create(ARoot: TComponent; const AText, AFileName: string; const ABaseTexts, ABaseFiles: array of string);
+begin
   inherited Create;
   FRoot := ARoot;
   FOriginal := AText;
@@ -755,15 +786,16 @@ begin
   try
     { the base forms first: what they make is inherited }
     FormDesignEvents := FBaseEvents;
-    for var BaseText in FBaseTexts do
-      FDiagnostics := FDiagnostics + WalkFormText(ARoot.ClassType, ARoot, BaseText, AFileName);
+    for var Index := 0 to High(FBaseTexts) do
+      FDiagnostics := FDiagnostics + WalkFormText(ARoot.ClassType, ARoot, FBaseTexts[Index],
+        if Index <= High(ABaseFiles) then ABaseFiles[Index] else AFileName);
     FInheritedNames := nil;
     for var Index := 0 to ARoot.ComponentCount - 1 do
       if ARoot.Components[Index].Name <> '' then
         FInheritedNames := FInheritedNames + [ARoot.Components[Index].Name];
     FEvents.Assign(FBaseEvents);
     FormDesignEvents := FEvents;
-    FDiagnostics := FDiagnostics + WalkFormText(ARoot.ClassType, ARoot, AText, AFileName);
+    FDiagnostics := FDiagnostics + WalkFormText(ARoot.ClassType, ARoot, AText, AFileName, FWarnings);
   finally
     GDesign := nil;
     FormDesignActive := False;

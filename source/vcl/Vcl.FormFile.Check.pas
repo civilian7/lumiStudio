@@ -98,7 +98,9 @@ begin
   finally
     Output.Free;
   end;
-  Result := Length(Diags) = 0;
+  Result := True;
+  for var Diagnostic in Diags do
+    Result := Result and Diagnostic.Warning;
 end;
 
 var

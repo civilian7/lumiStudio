@@ -119,7 +119,7 @@ type
   ///   Task 1 범위: TStrings 저장소, 읽기전용 표시, 수직 스크롤, 가시행 가상화.
   ///   Task 2 범위: 캐럿/선택 필드, 좌표 변환, 키보드 내비, 마우스 hit-test, 깜빡임.
   /// </summary>
-  TCustomMemo = class(TScrollControl, IAccessibleControl, IErrorState, IEditTarget, IEditMessageTarget, IUndoTarget, IValidatable)
+  TCustomMemo = class(TScrollControl, IAccessibleControl, IErrorState, IEditTarget, IEditMessageTarget, IUndoTarget, IValidatable, ILineSized)
   private
     FLines: TMemoStrings;
     FPlaceholder: string;
@@ -426,6 +426,9 @@ type
 
     /// <summary>첫 줄 글자의 기준선(디자이너의 기준선 맞춤) — Paint 와 같은 자리: 뷰포트 위 + 행 여백 절반 + 글꼴 기준선.</summary>
     function TextBaseline: Single; override;
+    { ILineSized }
+    function HeightForLines(ACount: Integer): Integer;
+    function UsualLines: Integer;
     /// <summary>여러 줄 입력 칸의 제자리는 <c>Text</c> 다.</summary>
     function SetDisplayText(const AValue: string): Boolean; override;
 
@@ -1070,6 +1073,27 @@ begin
   finally
     LD2D.Free;
   end;
+end;
+
+function TCustomMemo.HeightForLines(ACount: Integer): Integer;
+begin
+  { 주의: 재기 전용 캔버스로 잰다 — 배치는 창이 생기기 전에도 묻는다(LineHeight 는 그때 어림값이다). }
+  var LLineHeight, LBaseline: Single;
+  var LCanvas := MeasureBegin(CurrentPPI);
+  try
+    LCanvas.SetFont(Font.Name, Font.Size, fsBold in Font.Style, fsItalic in Font.Style);
+    LCanvas.MeasureTextLine(LLineHeight, LBaseline);
+  finally
+    MeasureEnd;
+  end;
+
+  var LPadding := ContentPaddingPx;
+  Result := LPadding.Top + LPadding.Bottom + ACount * (Max(Ceil(LLineHeight), LineHeight - LineSpacingPx) + LineSpacingPx);
+end;
+
+function TCustomMemo.UsualLines: Integer;
+begin
+  Result := 3;
 end;
 
 function TCustomMemo.LineHeight: Integer;

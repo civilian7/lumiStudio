@@ -3573,7 +3573,7 @@ begin
     for I := 0 to Data.Count - 1 do
     begin
       O := Data.O[I];
-      AddDiag(ProjectDir + JStr(O, 'file'), JInt(O, 'line'), JInt(O, 'column'), 'error',
+      AddDiag(ProjectDir + JStr(O, 'file'), JInt(O, 'line'), JInt(O, 'column'), JStr(O, 'severity'),
         JStr(O, 'code'), JStr(O, 'message'));
       { an unknown component class: the unit that declares it, added to the
         unit that holds the form file (the program does not link it yet) }

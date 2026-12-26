@@ -432,11 +432,11 @@ begin
         var Bases := BasesOf(FileName, Text);
         var Surface := SurfaceClassFor(Text, Bases.Texts).Create(nil);
         try
-          var Designed := TDesignedForm.Create(Surface, Text, FileName, Bases.Texts);
+          var Designed := TDesignedForm.Create(Surface, Text, FileName, Bases.Texts, Bases.Files);
           try
-            for var Diagnostic in Bases.Problems + Designed.Diagnostics do
+            for var Diagnostic in Bases.Problems + Designed.Diagnostics + Designed.Warnings do
             begin
-              Result := False;
+              Result := Result and Diagnostic.Warning;
               if JsonOut then
                 Items.Add(ParseJsonObject(Diagnostic.ToJson))
               else
@@ -472,7 +472,7 @@ begin
       var Bases := BasesOf(FileName, Text);
       var Surface := SurfaceClassFor(Text, Bases.Texts).Create(nil);
       try
-        var Designed := TDesignedForm.Create(Surface, Text, FileName, Bases.Texts);
+        var Designed := TDesignedForm.Create(Surface, Text, FileName, Bases.Texts, Bases.Files);
         try
           var Diagnostics := Bases.Problems + Designed.Diagnostics;
           if Length(Diagnostics) > 0 then

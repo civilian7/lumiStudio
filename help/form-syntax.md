@@ -103,6 +103,7 @@ form OrderForm: TOrderForm extends TBaseEditForm {
 | LUMI1004 | 열거·집합에 없는 값 |
 | LUMI1005 | 없는 이벤트 처리기(빌드 검사) |
 | LUMI1021 | 이벤트 처리기의 매개변수가 이벤트와 다름(빌드 검사) |
+| LUMI1022 | 자리를 스스로 정하는 컨테이너(`TFieldPanel`, `TFieldBox`) 안의 컨트롤에 `Bounds`·`Left`·`Top`·`Width`·`Height`·`Align` 이 있음(경고, 빌드는 됨) |
 | LUMI1006 | 없는 컴포넌트를 참조 |
 | LUMI1007 | 이름 중복 |
 | LUMI1008 | 문법 오류 |

@@ -1137,6 +1137,8 @@ begin
   var WidthBefore := Width;
   var HeightBefore := Height;
   LoadRegisteredForm(Self);
+  { the height a panel of fields gives the form (TFieldPanel.FitForm) is the form file's too }
+  SettleLayouts;
   FormFileApplied((Width <> WidthBefore) or (Height <> HeightBefore));
   DoCreate;
   FormBuilt;
@@ -1357,6 +1359,8 @@ begin
   ExStyle := WINDOW_EX_STYLE(Params.ExStyle);
   if Assigned(Application) and Application.Unattended then
     ExStyle := ExStyle or WS_EX_NOACTIVATE;
+  { what the program changed since the form file was read }
+  SettleLayouts;
   { the size and place asked for: the window gets WM_SIZE and WM_MOVE while it is created, with the creation's
     100 x 100 and Windows' own place, which would overwrite them }
   var WantedLeft := Left;
@@ -1658,6 +1662,7 @@ begin
     if FHandle = 0 then
       CreateHandle;
     LayoutChildren;
+    SettleLayouts;
     if FRememberState and not FStateTried and not (Assigned(Application) and Application.Unattended) then
     begin
       FStateTried := True;

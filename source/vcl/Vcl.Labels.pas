@@ -1252,6 +1252,13 @@ begin
     Exit;
   end;
 
+  { 입력 폼의 칸 안이면 그 칸의 라벨 }
+  var LHost: IUIALabelHost;
+  if Assigned(AControl.Parent) and Supports(AControl.Parent, IUIALabelHost, LHost) then
+  begin
+    Exit(LHost.UIALabelOf(AControl));
+  end;
+
   var LOwner := AControl.Owner;
   for var I := 0 to LOwner.ComponentCount - 1 do
   begin

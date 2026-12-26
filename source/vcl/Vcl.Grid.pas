@@ -1567,7 +1567,8 @@ type
   ///   나옵니다.</para>
   ///   <para>대량으로 채울 때는 <see cref="BeginUpdate"/>/<see cref="EndUpdate"/> 로 감싸십시오.</para>
   /// </remarks>
-  TCustomGrid = class(TCustomControl, IPrintable, IGridEditorHost, IEditTarget, IUndoTarget, IExportTarget)
+  TCustomGrid = class(TCustomControl, IPrintable, IGridEditorHost, IEditTarget, IUndoTarget, IExportTarget,
+    ILineSized)
   private
     { IPrintable — PreparePrint 가 계산해 두면 PrintPage 가 페이지마다 다시 쓴다. }
     FPrintLayoutF: TGridPrintLayoutF;
@@ -2905,6 +2906,9 @@ type
     function GetExtraTopHeight: Integer; virtual;
     /// <summary>찾기 패널 높이(꺼져 있으면 0). 그룹박스 <b>아래</b>에 놓인다.</summary>
     function FindPanelHeight: Integer;
+    { ILineSized }
+    function HeightForLines(ACount: Integer): Integer;
+    function UsualLines: Integer;
 
     /// <summary>필터 행 높이(꺼져 있으면 0). 헤더 <b>아래</b>에 놓인다.</summary>
     function FilterRowHeight: Integer;
@@ -15367,6 +15371,18 @@ end;
 function TCustomGrid.GetExtraTopHeight: Integer;
 begin
   Result := GroupBoxHeight + FindPanelHeight;
+end;
+
+function TCustomGrid.HeightForLines(ACount: Integer): Integer;
+begin
+  { ContentTop 까지가 머리 부분, DataBottom 아래가 바닥 부분이다 — 옆으로 넘치면 가로 막대도 든다. }
+  Result := ContentTop + ACount * Sc96(FDefaultRowHeight) + GetExtraBottomHeight + FilterPanelHeight +
+    FooterAreaHeight + GetEffectiveHScrollHeight + 1;
+end;
+
+function TCustomGrid.UsualLines: Integer;
+begin
+  Result := 6;
 end;
 
 function TCustomGrid.FindPanelHeight: Integer;

@@ -128,6 +128,10 @@ type
     { Something on the form changed outside the designer's own edits (a
       control's in-place editor); the host marks the form modified. }
     procedure Modified; virtual;
+    { a component a base form (extends) made }
+    function IsInheritedComponent(AComponent: TComponent): Boolean; virtual;
+    { a control is being moved or sized with the mouse: its container leaves it there until it is dropped }
+    function Dragging: Boolean; virtual;
   end;
 
   { the application's events (Delphi's shapes; places in the control's units) }
@@ -266,6 +270,13 @@ type
     function FocusWithoutTabStop: Boolean; virtual;
     procedure Tick; virtual;
     procedure LayoutChildren; virtual;
+    { A container that lays its children out once for many changes: LayoutChildren only notes that something changed,
+      and SettleLayout, asked right before its window is painted or shown, does the work. True: something moved. It
+      moves nothing while the window is painted. FollowLayout: ask this one }
+    function SettleLayout: Boolean; virtual;
+    procedure FollowLayout(AFollow: Boolean);
+    { AChild to the place AIndex among the children: drawn, reached with Tab and told to a screen reader in that order }
+    procedure MoveChild(AChild: TControl; AIndex: Integer);
     { a child was moved or resized by hand (a designer drag): its container that lays them out by itself may take
       the new place as an order }
     procedure ChildBoundsChanged(AChild: TControl); virtual;
@@ -461,6 +472,9 @@ type
     { a paint asked for while this one draws (see RequestPaint) }
     FRendering: Boolean;
     FPaintDeferred: Boolean;
+    { SettleLayouts at work: a paint asked for meanwhile comes after it }
+    FSettling: Boolean;
+    FPaintSkipped: Boolean;
     FTrackingLeave: Boolean;
     FDesigner: TDesigner;
     { the overlay layer: controls drawn over the tree, outside it (see AddOverlay) }
@@ -486,6 +500,9 @@ type
     { a magnification of its own over the DPI (a designer's zoom); 1 normally }
     FZoom: Single;
     procedure Render;
+    { every container inside that waits with its layout (TControl.SettleLayout) does it now: before a paint, and before
+      a form shows or its place is worked out }
+    procedure SettleLayouts;
     procedure RenderInto(AOnly: TControl; ADC: HDC; AX, AY: Integer);
     procedure DiscardTarget;
     { Window messages; AHandled = False passes the message to DefWindowProc. }
@@ -590,6 +607,16 @@ type
   IDesignCells = interface
     ['{6B0E7D1C-3C57-4B0D-9A43-1D5E0A7C52F8}']
     procedure DesignPlaceChild(AChild: TControl; AX, AY: Integer);
+  end;
+
+  { A container that decides itself where its children are and how large (TFieldPanel, TFieldBox), asked by the form
+    designer. }
+  IDesignLayout = interface
+    ['{3F5D2C8A-91B4-4E0C-8D37-5A6E1F90B7C4}']
+    { a control of AClass may be put into it }
+    function DesignAccepts(AClass: TClass): Boolean;
+    { the edges of AControl - a child, or the container itself - that a drag may move }
+    function DesignSizeEdges(AControl: TControl): TAnchors;
   end;
 
   { A container whose Tab goes from cell to cell, a cell to edit no control yet (TGridPanel). }
@@ -1217,6 +1244,46 @@ begin
   { the anchors measure from the last layout: the content moved with the growth, not against it }
   if FLaidOut then
     FLaidOutHeight := FLaidOutHeight + AHeight;
+end;
+
+function TControl.SettleLayout: Boolean;
+begin
+  Result := False;
+end;
+
+var
+  { the containers that lay out before a paint (FollowLayout) }
+  GLayoutFollowers: TList;
+
+procedure TControl.FollowLayout(AFollow: Boolean);
+begin
+  UILock;
+  try
+    if not Assigned(GLayoutFollowers) then
+      if AFollow then
+        GLayoutFollowers := TList.Create
+      else
+        Exit;
+    GLayoutFollowers.Remove(Self);
+    if AFollow then
+      GLayoutFollowers.Add(Self);
+  finally
+    UIUnlock;
+  end;
+end;
+
+procedure TControl.MoveChild(AChild: TControl; AIndex: Integer);
+begin
+  UILock;
+  try
+    var From := FChildren.IndexOf(AChild);
+    if (From < 0) or (From = AIndex) or (AIndex < 0) or (AIndex >= FChildren.Count) then
+      Exit;
+    FChildren.Move(From, AIndex);
+  finally
+    UIUnlock;
+  end;
+  Changed;
 end;
 
 procedure TControl.LayoutChildren;
@@ -2075,6 +2142,16 @@ procedure TDesigner.Modified;
 begin
 end;
 
+function TDesigner.IsInheritedComponent(AComponent: TComponent): Boolean;
+begin
+  Result := False;
+end;
+
+function TDesigner.Dragging: Boolean;
+begin
+  Result := False;
+end;
+
 procedure TDesigner.PaintBackground(AControl: TControl; ACanvas: TCanvas);
 begin
 end;
@@ -2107,6 +2184,46 @@ begin
     FTarget := nil;
   except
     Pointer(FTarget) := nil;
+  end;
+end;
+
+{ What waited for a layout inside this window, laid out now. One can move another (a form that grows with its content):
+  until nothing moves, four times at most. }
+procedure TWinControl.SettleLayouts;
+
+  function Inside(AControl: TControl): Boolean;
+  begin
+    while Assigned(AControl) and (AControl <> Self) do
+      AControl := AControl.FParent;
+    Result := Assigned(AControl);
+  end;
+
+begin
+  if FSettling or FRendering or not Assigned(GLayoutFollowers) or (GLayoutFollowers.Count = 0) then
+    Exit;
+  FSettling := True;
+  try
+    for var Pass := 1 to 4 do
+    begin
+      var Moved := False;
+      { a layout may run code of the program (OnResize) that makes or frees one }
+      for var Index := GLayoutFollowers.Count - 1 downto 0 do
+        if Index < GLayoutFollowers.Count then
+        begin
+          var Follower := TControl(GLayoutFollowers[Index]);
+          if Inside(Follower) and Follower.SettleLayout then
+            Moved := True;
+        end;
+      if not Moved then
+        Break;
+    end;
+  finally
+    FSettling := False;
+  end;
+  if FPaintSkipped then
+  begin
+    FPaintSkipped := False;
+    RequestPaint;
   end;
 end;
 
@@ -2253,6 +2370,23 @@ var
   Size: D2D_SIZE_U;
   HR: HRESULT;
 begin
+  { the size changed while the layouts settle (a form that follows its content): the paint comes after that }
+  if FSettling then
+  begin
+    FPaintSkipped := True;
+    Exit;
+  end;
+  { before anything is drawn: what this moves is in this paint, another one is not asked for }
+  if AOnly = nil then
+  begin
+    var Posted := FPaintPosted;
+    FPaintPosted := True;
+    SettleLayouts;
+    FPaintPosted := Posted;
+  end
+  else
+    SettleLayouts;
+  FPaintSkipped := False;
   GetClientRect(FHandle, R);
   { a target made for another window (the handle was made again): drawing there would leave this one blank }
   if (FTarget <> nil) and (FTarget.GetHwnd <> FHandle) then
@@ -3034,6 +3168,7 @@ finalization
   { the forms (and their controls) are freed before (Vcl.Base.Forms ends first); one freed later is not looked
     for (Assigned) }
   FreeAndNil(GWinControls);
+  FreeAndNil(GLayoutFollowers);
   DeleteCriticalSection(GLock);
 
 end.

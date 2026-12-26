@@ -132,6 +132,21 @@ type
 
 function FormExternalRefs: TFormExternalRefs;
 
+type
+  { a container that works out places or sizes a form file would otherwise hold: asked while one is written }
+  IFormFileLayout = interface
+    ['{D1A6C0F3-7B25-4C9E-96E8-2F40B8A5713D}']
+    { AProperty of AComponent - itself, or the form it is on - follows from its content: not written }
+    function LayoutDecides(AComponent: TComponent; const AProperty: string): Boolean;
+  end;
+
+{ The children of an AClass get their place and size from it (TFieldPanel, TFieldBox): a form file that says one is
+  warned about (LUMI1022), a designer does not write it. }
+procedure RegisterFormLayoutClass(AClass: TClass);
+function IsFormLayoutClass(AClass: TClass): Boolean;
+{ AProperty (of a form file: Bounds too) is a child's place or size }
+function IsPlaceProperty(const AProperty: string): Boolean;
+
 var
   { set by a designer: the components of other modules AEdited may refer to }
   FormModuleMembers: function(AEdited: TComponent): TArray<TFormModuleMember>;
@@ -144,7 +159,10 @@ function FindFormDef(AClass: TClass): TFormFileDef;
 { every form RegisterForms and RegisterFormText named, their texts read }
 function RegisteredFormDefs: TArray<TFormFileDef>;
 { AText checked against ARootClass and applied to ARoot (nil: checked only); its diagnostics }
-function WalkFormText(ARootClass: TClass; ARoot: TComponent; const AText, AFileName: string): TFormDiagnostics;
+function WalkFormText(ARootClass: TClass; ARoot: TComponent; const AText, AFileName: string): TFormDiagnostics; overload;
+{ AWarnings: what is told but keeps no form from loading }
+function WalkFormText(ARootClass: TClass; ARoot: TComponent; const AText, AFileName: string;
+  out AWarnings: TFormDiagnostics): TFormDiagnostics; overload;
 { the published component fields of AClass and its ancestors: name=class }
 procedure AddPublishedComponentFields(AClass: TClass; AList: TStringList);
 { an event's owner in the design's table: a component's name (Button1.OnClick), a collection item's path
@@ -299,6 +317,32 @@ begin
     Result := TComponent(AInstance).Name
   else if AInstance is TCollectionItem then
     Result := TCollectionItem(AInstance).GetNamePath;
+end;
+
+var
+  GLayoutClasses: TArray<TClass>;
+
+function IsFormLayoutClass(AClass: TClass): Boolean;
+begin
+  Result := False;
+  if Assigned(AClass) then
+    for var LayoutClass in GLayoutClasses do
+      if AClass.InheritsFrom(LayoutClass) then
+        Exit(True);
+end;
+
+procedure RegisterFormLayoutClass(AClass: TClass);
+begin
+  if not IsFormLayoutClass(AClass) then
+    GLayoutClasses := GLayoutClasses + [AClass];
+end;
+
+function IsPlaceProperty(const AProperty: string): Boolean;
+begin
+  Result := False;
+  for var Name in ['Bounds', 'Left', 'Top', 'Width', 'Height', 'Align'] do
+    if SameText(AProperty, Name) then
+      Exit(True);
 end;
 
 type
@@ -553,6 +597,8 @@ type
     { the components made from the file, in order: csLoading while their properties are read, Loaded at the end
       (as Delphi's reader: a data set's Active waits for its field definitions, a timer's Enabled for its interval) }
     Created: array of TComponent;
+    { told without keeping the form from loading (CheckPlaces) }
+    Warnings: TFormDiagnostics;
     procedure Error(ALine, ACol: Integer; const ACode, AMsg: string);
     { the class a form file names: a registered one, else (Delphi's reader) the type of one of the form class's
       published fields - a component whose unit registers nothing is placed on a form all the same }
@@ -564,7 +610,9 @@ type
     procedure ErrorAt(ARootNode: TFormObjNode; const AName, ACode, AMsg: string);
     procedure WalkProp(AClass: TClass; AInstance: TObject; AProp: TFormPropNode; const AName: string);
     procedure WalkProps(AClass: TClass; AInstance: TObject; AProps: TList);
-    procedure WalkChildren(AParentInstance: TComponent; ANode: TFormObjNode);
+    { AParentClass: what the children of ANode are put into }
+    procedure WalkChildren(AParentInstance: TComponent; ANode: TFormObjNode; AParentClass: TClass);
+    procedure CheckPlaces(AChild: TFormObjNode; AParentClass: TClass);
     procedure ResolveFixups;
   end;
 
@@ -1038,7 +1086,28 @@ begin
   end;
 end;
 
-procedure TWalker.WalkChildren(AParentInstance: TComponent; ANode: TFormObjNode);
+procedure TWalker.CheckPlaces(AChild: TFormObjNode; AParentClass: TClass);
+begin
+  if not IsFormLayoutClass(AParentClass) then
+    Exit;
+  for var Index := 0 to AChild.Props.Count - 1 do
+  begin
+    var Prop := TFormPropNode(AChild.Props[Index]);
+    if not IsPlaceProperty(Prop.Name) then
+      Continue;
+    var Diagnostic := Default(TFormDiagnostic);
+    Diagnostic.FileName := Parser.FileName;
+    Diagnostic.Line := Prop.Line;
+    Diagnostic.Col := Prop.Col;
+    Diagnostic.Code := 'LUMI1022';
+    Diagnostic.Message := Format('%s.%s has no effect: a %s places and sizes what is in it', [AChild.Name, Prop.Name,
+      AParentClass.ClassName]);
+    Diagnostic.Warning := True;
+    Warnings := Warnings + [Diagnostic];
+  end;
+end;
+
+procedure TWalker.WalkChildren(AParentInstance: TComponent; ANode: TFormObjNode; AParentClass: TClass);
 begin
   for var Index := 0 to ANode.Children.Count - 1 do
   begin
@@ -1062,8 +1131,9 @@ begin
       var BaseComponent: TComponent := nil;
       if Apply then
         BaseComponent := Root.FindComponent(Child.Name);
+      CheckPlaces(Child, AParentClass);
       WalkProps(BaseClass, BaseComponent, Child.Props);
-      WalkChildren(BaseComponent, Child);
+      WalkChildren(BaseComponent, Child, BaseClass);
       Continue;
     end;
     var ChildClass := ClassNamed(Child.TypeName);
@@ -1093,8 +1163,9 @@ begin
       TComponentAccess(Component).Loading;
       Created := Created + [Component];
     end;
+    CheckPlaces(Child, AParentClass);
     WalkProps(ChildClass, Component, Child.Props);
-    WalkChildren(Component, Child);
+    WalkChildren(Component, Child, ChildClass);
   end;
 end;
 
@@ -1254,8 +1325,10 @@ end;
 { ARootClass: the class whose form file AText is (checked against its form
   line); ARoot: the instance it is applied to (a descendant when a derived
   form loads its bases), nil to check only }
-function Walk(ARootClass: TClass; ARoot: TComponent; const AText, AFileName: string): TFormDiagnostics;
+function Walk(ARootClass: TClass; ARoot: TComponent; const AText, AFileName: string;
+  out AWarnings: TFormDiagnostics): TFormDiagnostics;
 begin
+  AWarnings := nil;
   var Parser := TFormTextParser.Create;
   var Walker := TWalker.Create;
   Walker.Names := TStringList.Create;
@@ -1311,7 +1384,7 @@ begin
         begin
           try
             Walker.WalkProps(ARootClass, ARoot, Node.Props);
-            Walker.WalkChildren(ARoot, Node);
+            Walker.WalkChildren(ARoot, Node, ARootClass);
             if Walker.Apply and (Length(Parser.Diags) = 0) then
               Walker.ResolveFixups;
           finally
@@ -1370,6 +1443,7 @@ begin
       Node.Free;
     end;
     Result := Parser.Diags;
+    AWarnings := Walker.Warnings;
   finally
     Walker.BaseComponents.Free;
     Walker.Names.Free;
@@ -1448,7 +1522,8 @@ begin
   end;
   for var Def in Chain do
   begin
-    var Diags := Walk(Def.FormClass, AForm, Def.Text, Def.FileName);
+    var Warnings: TFormDiagnostics;
+    var Diags := Walk(Def.FormClass, AForm, Def.Text, Def.FileName, Warnings);
     if Length(Diags) > 0 then
     begin
       var Message := '';
@@ -1491,7 +1566,9 @@ end;
 
 function CheckFormText(ARootClass: TClass; const AText, AFileName: string): TFormDiagnostics;
 begin
-  Result := Walk(ARootClass, nil, AText, AFileName);
+  var Warnings: TFormDiagnostics;
+  Result := Walk(ARootClass, nil, AText, AFileName, Warnings);
+  Result := Result + Warnings;
 end;
 
 var
@@ -1557,7 +1634,14 @@ end;
 
 function WalkFormText(ARootClass: TClass; ARoot: TComponent; const AText, AFileName: string): TFormDiagnostics;
 begin
-  Result := Walk(ARootClass, ARoot, AText, AFileName);
+  var Warnings: TFormDiagnostics;
+  Result := Walk(ARootClass, ARoot, AText, AFileName, Warnings);
+end;
+
+function WalkFormText(ARootClass: TClass; ARoot: TComponent; const AText, AFileName: string;
+  out AWarnings: TFormDiagnostics): TFormDiagnostics;
+begin
+  Result := Walk(ARootClass, ARoot, AText, AFileName, AWarnings);
 end;
 
 function ParseFormHeader(const AText, AFileName: string; out AClassName, ABaseClassName: string): TFormDiagnostics;
@@ -1635,6 +1719,9 @@ end;
 
 procedure FormFileModuleUnload(AModule: HMODULE);
 begin
+  for var Index := High(GLayoutClasses) downto 0 do
+    if InModule(GLayoutClasses[Index], AModule) then
+      Delete(GLayoutClasses, Index, 1);
   if Assigned(GFormClasses) then
     for var Index := GFormClasses.Count - 1 downto 0 do
       if InModule(GFormClasses[Index], AModule) then

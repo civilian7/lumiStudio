@@ -45,6 +45,7 @@ contains
   Vcl.EditMenu,
   Vcl.EditTarget,
   Vcl.ExtCtrls,
+  Vcl.FieldPanel,
   Vcl.FlapDisplay,
   Vcl.FlowPanel,
   Vcl.FontComboBox,

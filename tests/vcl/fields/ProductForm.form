@@ -1,0 +1,92 @@
+format 1
+
+form ProductForm: TProductForm extends TBaseDialog {
+  Width = 720
+  Caption = "상품"
+  Fields: TFieldPanel {
+    Align = alTop
+    FitForm = true
+    GoodsHeading: TFieldHeading {
+      Caption = "상품"
+    }
+    NameField: TFieldBox {
+      Caption = "상품명"
+      Size = fsFull
+      NameEdit: TEdit {
+        Required = true
+      }
+    }
+    SpecField: TFieldBox {
+      Caption = "규격"
+      SpecEdit: TEdit {
+      }
+    }
+    CodeField: TFieldBox {
+      Caption = "상품코드"
+      CodeEdit: TEdit {
+      }
+      CodeButton: TButton {
+        Caption = "새 번호"
+      }
+    }
+    ZipField: TFieldBox {
+      Caption = "원산지 코드"
+      Size = fsShort
+      ZipEdit: TEdit {
+      }
+    }
+    CategoryField: TFieldBox {
+      Caption = "분류"
+      CategoryCombo: TComboBox {
+      }
+      CategoryButton: TButton {
+        Caption = "분류 관리..."
+      }
+    }
+    PriceHeading: TFieldHeading {
+      Caption = "단가"
+    }
+    SellingField: TFieldBox {
+      Caption = "판매단가"
+      SellingEdit: TEdit {
+        Alignment = taRightJustify
+      }
+      SellingLabel: TLabel {
+        Caption = "부가세 포함"
+      }
+    }
+    BuyingField: TFieldBox {
+      Caption = "매입단가"
+      BuyingEdit: TEdit {
+        Alignment = taRightJustify
+      }
+      BuyingLabel: TLabel {
+        Caption = "부가세 포함"
+      }
+    }
+    TaxFreeField: TFieldBox {
+      TaxFreeCheck: TCheckBox {
+        Caption = "부가세 면세 상품"
+      }
+    }
+    OtherHeading: TFieldHeading {
+      Caption = "그 밖"
+    }
+    MemoField: TFieldBox {
+      Caption = "메모"
+      Size = fsFull
+      LineCount = 4
+      MemoEdit: TMemo {
+      }
+    }
+    LoadField: TFieldBox {
+      Size = fsFull
+      LoadButton: TButton {
+        Caption = "사진 불러오기..."
+      }
+      ExportButton: TButton {
+        Caption = "파일로 저장..."
+      }
+    }
+  }
+}
