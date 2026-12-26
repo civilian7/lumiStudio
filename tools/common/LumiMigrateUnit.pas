@@ -863,6 +863,10 @@ begin
     if FTokens[I + 1].IsWord('=') and Among(FTokens[I + 2].Text, ['class', 'record', 'packed', 'interface', 'set', 'array', 'procedure', 'function', '(', '^', 'type',
       'reference', 'dispinterface']) then
       FLocal.Add(FTokens[I].Lower);
+    { a type that is another by a second name: "TColorMap = ColorMap;" }
+    if (I > 0) and (I + 3 <= High(FTokens)) and (FTokens[I - 1].IsWord(';') or FTokens[I - 1].IsWord('type')) and FTokens[I + 1].IsWord('=') and
+      (FTokens[I + 2].Kind = tkIdentifier) and FTokens[I + 3].IsWord(';') and not SameText(FTokens[I].Text, FTokens[I + 2].Text) then
+      FLocal.Add(FTokens[I].Lower);
     { "A, B: T" - a label of a case is one too, and harmless }
     if FTokens[I + 1].IsWord(':') then
     begin
@@ -1913,6 +1917,10 @@ begin
       for var I := 0 to High(FTokens) do
         if (FTokens[I].Lower = Name) and ((I = 0) or not FTokens[I - 1].IsWord('.')) then
           IsMember := IsMember and (I <= High(FInWith)) and FInWith[I];
+      { or a class of this unit has it from one in another unit of the project's }
+      for var I := 0 to High(FTokens) - 2 do
+        if not IsMember and FTokens[I + 1].IsWord('=') and FTokens[I + 2].IsWord('class') then
+          IsMember := FContext.Resolver.DeclaresItself(FTokens[I].Text, Name) or FContext.Resolver.DeclaresItself(FTokens[I].Text, Name + '#');
       if (First >= 0) and not IsMember and (FContext.Resolver.Resolve(FTokens[First].Text).State = 'unknown') and not FContext.Resolver.IsAdapter(FTokens[First].Text) and
         FContext.Resolver.First('name ' + Name) then
         Tell(mgTodo, First, FTokens[First].Text, 'declared nowhere here');

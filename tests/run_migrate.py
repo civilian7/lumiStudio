@@ -52,7 +52,7 @@ def form(name, body='', kind='object', ppi=96):
 
 
 def subjects(result, grade):
-    return {note['subject'] for note in result['migrate']['notes'] if note['grade'] == grade}
+    return {note['subject'] for note in result['migrate'].get('notes', []) if note['grade'] == grade}
 
 
 shutil.rmtree(WORK, ignore_errors=True)
@@ -432,6 +432,7 @@ if code == 0:
           'grid: row 0 is the titles, a hidden column, a cell that may not be selected', said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
 
 code, result = ticked_run.result()
+check(not [note for note in result['migrate'].get('notes', []) if 'declared nowhere' in note['text']], 'check boxes: what a form has from the one it comes from is known', result['migrate'])
 check(code in (0, 3) and not any('Box' in name or 'Radio' in name for name in subjects(result, 'todo') | subjects(result, 'check')), 'check boxes: nothing to do about them', result)
 ticked_form = (WORK / 'ticked-out' / 'Base.form').read_text('utf-8-sig')
 check('Paid: TDelphiCheckBox' in ticked_form and 'Card: TDelphiRadioButton' in ticked_form and 'Color' not in ticked_form and
@@ -1105,7 +1106,7 @@ def repaired_checks():
     code, result = lumi('migrate', source('repaired', {
         'Fix.dpr': "program Fix; uses VendorGauge, VendorBroken; begin Halt(TVendorGauge.Create(nil).Twice(21)); end."}), f'--lib={vendor}', '--adapters', f'--out={WORK / "repaired-out"}')
     told = result['migrate']
-    notes = {note['subject']: note['text'] for note in told['notes'] if note['grade'] == 'todo'}
+    notes = {note['subject']: note['text'] for note in told.get('notes', []) if note['grade'] == 'todo'}
     unit = (WORK / 'repaired-out/lib/VendorGauge.pas').read_text('utf-8-sig')
     check(told['standIns'] == 1 and 'NowhereCalled' in notes['VendorGauge'] and 'NowhereShown' in notes['VendorGauge'] and 'NowhereAtAll' in notes['VendorBroken'],
           'a unit of a library, changed where there is one way: told', (told, unit))
@@ -1224,6 +1225,59 @@ def labeled_checks():
     check(code == 0, 'a text box with its label, the dialog of the page: the project builds', result['diagnostics'])
     if code == 0:
         check(subprocess.run([next((WORK / 'labeled-out').rglob('Labeled.exe'))], timeout=30).returncode == 16, 'a text box with its label, the dialog of the page: what the form says is there')
+
+
+# a socket library's TWSocket: DelphiWSocket stands for its units, also under a class of another library, and they stay away
+@side_by_side
+def sockets_checks():
+    library = source('sockets-lib', {
+        'OverbyteIcsTypes.pas': 'unit OverbyteIcsTypes; interface type TIcsThing = Integer; implementation end.',
+        'OverbyteIcsWSocket.pas': 'unit OverbyteIcsWSocket; interface uses Classes, OverbyteIcsTypes; type TWSocket = class(TComponent) procedure Old; end; implementation procedure TWSocket.Old; begin asm nop end; end; end.',
+        'Packets.pas': 'unit Packets; interface uses Classes, OverbyteIcsWSocket; type TPacketSocket = class(TWSocket) private FText: AnsiString; protected function TriggerDataAvailable(ErrCode: Word): Boolean; override; public property Text: AnsiString read FText; end; procedure Register;\n'
+                       "implementation procedure Register; begin RegisterComponents('Own', [TPacketSocket]); end;\nfunction TPacketSocket.TriggerDataAvailable(ErrCode: Word): Boolean; begin FText := FText + ReceiveStrA; Result := True; end; end."})
+    # its two ends in one program: the exit code counts what arrived
+    code, result = lumi('migrate', source('sockets', {
+        'Sockets.dpr': "program Sockets; uses Forms, Main in 'Main.pas' {Main}; begin Application.CreateForm(TMain, MainForm); Halt(MainForm.Value); end.",
+        'Main.dfm': form('MainForm', "  object Listener: TWSocket\n    LineMode = False\n    Addr = '127.0.0.1'\n    Port = '0'\n    Proto = 'tcp'\n    LocalAddr = '0.0.0.0'\n    MultiThreaded = False\n    ComponentOptions = []\n    OnSessionAvailable = ListenerSessionAvailable\n    Left = 10\n    Top = 10\n  end\n"
+                                     "  object Reader: TPacketSocket\n    Addr = '127.0.0.1'\n    Proto = 'tcp'\n    FlushTimeout = 60\n    ComponentOptions = [wsoTcpNoDelay]\n    Left = 50\n    Top = 10\n  end\n").replace(': TMainForm', ': TMain'),
+        'Main.pas': 'unit Main; interface uses Windows, Classes, Controls, Forms, OverbyteIcsWSocket, OverbyteIcsWndControl, Packets; type TMain = class(TForm) Listener: TWSocket; Reader: TPacketSocket; procedure ListenerSessionAvailable(Sender: TObject; ErrCode: Word); private FOther: TWSocket; public function Value: Integer; end;\n'
+                    'var MainForm: TMain; implementation {$R *.dfm}\n'
+                    "procedure TMain.ListenerSessionAvailable(Sender: TObject; ErrCode: Word); begin FOther := TWSocket.Create(Self); FOther.HSocket := Listener.Accept; FOther.SendStr('seven77'); end;\n"
+                    'function TMain.Value: Integer; var I: Integer; begin Listener.Listen; Reader.Port := Listener.GetXPort; Reader.Connect;\n'
+                    '  for I := 1 to 500 do begin Application.ProcessMessages; if Length(Reader.Text) >= 7 then Break; Sleep(10); end;\n'
+                    '  Result := Length(Reader.Text); if Reader.State = wsConnected then Inc(Result, 10); end; end.'}),
+        f'--lib={library}', '--adapters', f'--out={WORK / "sockets-out"}')
+    check(result['migrate']['todo'] == 0, "a socket library's TWSocket: nothing left to do", result)
+    written = {path.name for path in (WORK / 'sockets-out').rglob('*.pas')}
+    check('DelphiWSocket.pas' in written and 'Packets.pas' in written and not [name for name in written if name.startswith('Overbyte')], "a socket library's TWSocket: its own units stay away", sorted(written))
+    code, result = lumi('build', WORK / 'sockets-out')
+    check(code == 0, "a socket library's TWSocket: the project builds", result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'sockets-out').rglob('Sockets.exe'))], timeout=30).returncode == 17, "a socket library's TWSocket: two ends in one program talk")
+
+
+# copies of units under names of their own, one in the project and one in a library: the table says what stands for them
+@side_by_side
+def renamed_units_checks():
+    library = source('copies-lib', {
+        'OwnSockets.pas': 'unit OwnSockets; interface uses Classes; type TWSocket = class(TComponent) procedure Old; end; implementation procedure TWSocket.Old; begin asm nop end; end; end.'})
+    folder = source('copies', {
+        'Copies.dpr': "program Copies; uses Forms, OwnMath in 'OwnMath.pas', Work in 'Work.pas'; begin Halt(Value); end.",
+        'OwnMath.pas': 'unit OwnMath; interface function Max(A, B: Integer): Integer; implementation function Max(A, B: Integer): Integer; asm nop end; end.',
+        'Work.pas': 'unit Work; interface type State_ = (stOne, stTwo); TSocketState = State_; function Value: Integer; implementation uses Classes, OwnSockets,OwnMath;\nfunction Value: Integer; var S: OwnSockets.TWSocket; begin S := TWSocket.Create(nil); if S.State = wsClosed then Result := OwnMath.Max(3, 7) else Result := 0; S.Free; end; end.'})
+    table = WORK / 'copies.json'
+    table.write_text(json.dumps({'units': {'OwnMath': 'System.Math', 'OwnSockets': 'DelphiWSocket'}}), 'utf-8')
+    code, result = lumi('migrate', folder, f'--lib={library}', '--adapters', f'--table={table}', f'--out={WORK / "copies-out"}')
+    check(result['migrate']['todo'] == 0, 'units under other names: nothing left to do', result)
+    head = (WORK / 'copies-out' / 'Work.pas').read_text('utf-8-sig').split('implementation')[0]
+    check('DelphiWSocket' not in head, 'units under other names: a type the unit has itself, by a second name, needs no other unit', head)
+    written = {path.name for path in (WORK / 'copies-out').rglob('*.pas')}
+    check(written == {'Work.pas', 'DelphiWSocket.pas'}, 'units under other names: the copies stay away', sorted(written))
+    check(json.loads(table.read_text('utf-8-sig')).get('units', {}).get('OwnMath') == 'System.Math', 'units under other names: the table keeps them', table.read_text('utf-8-sig'))
+    code, result = lumi('build', WORK / 'copies-out')
+    check(code == 0, 'units under other names: the project builds', result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'copies-out').rglob('Copies.exe'))], timeout=30).returncode == 7, 'units under other names: it does its work')
 
 
 # a case of its own (tools/common/migrate) that Migrate.Cases does not name is never asked, and nothing tells so; two with

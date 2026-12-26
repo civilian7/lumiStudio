@@ -397,8 +397,26 @@ begin
         Exit;
 
       var Depth := 1;
+      { within the parameters of a method, or a property's; it begins at the end of the ancestors }
+      var Inside := if Tokens[At].IsWord(')') then 1 else 0;
       while (At < High(Tokens) - 1) and (Depth > 0) do
       begin
+        if Tokens[At].IsWord('(') or Tokens[At].IsWord('[') then
+          Inc(Inside)
+        else if Tokens[At].IsWord(')') or Tokens[At].IsWord(']') then
+          Dec(Inside)
+        { "A, B: T": fields, 'class.member#' }
+        else if (Depth = 1) and (Inside = 0) and Tokens[At].IsWord(':') then
+        begin
+          var Field := At - 1;
+          while Tokens[Field].Kind = tkIdentifier do
+          begin
+            ADeclared.AddOrSetValue(LowerCase(AClass + '.' + Tokens[Field].Text + '#'), '');
+            if not Tokens[Field - 1].IsWord(',') then
+              Break;
+            Dec(Field, 2);
+          end;
+        end;
         if Tokens[At].IsWord('record') then
           Inc(Depth)
         else if Tokens[At].IsWord('end') then
@@ -459,6 +477,14 @@ begin
   for var I := 0 to AFrom.Count - 1 do
   begin
     var Name := AFrom.Names[I];
+    { "units": the unit that stands for one of the project's or a library's }
+    if Name = 'units' then
+    begin
+      var Pairs := AFrom.O[Name];
+      for var J := 0 to Pairs.Count - 1 do
+        AInto.O[Name].O['instead'].S[Pairs.Names[J]] := Pairs.S[Pairs.Names[J]];
+      Continue;
+    end;
     { "classes", "props" and a class of "props" are joined; an action is whole }
     if (AFrom.Types[Name] = jdtObject) and (AInto.Types[Name] = jdtObject) and IsIn(Name, ['classes', 'props']) then
     begin
@@ -1269,7 +1295,7 @@ begin
     'that is not needed, or leave it to be reported; then run the same command again';
   { what a person wrote stays, whole }
   if Assigned(AOwn) then
-    for var Name in ['classes', 'props', 'defaults'] do
+    for var Name in ['classes', 'props', 'defaults', 'units'] do
       if AOwn.Types[Name] = jdtObject then
         Result.O[Name] := AOwn.O[Name].Clone;
   var Order := autofree TStringList.Create;

@@ -7607,6 +7607,16 @@ begin
         raise Exception.Create('--lib: no such folder: ' + Folder);
       FindDelphiFiles(ExpandFileName(Trim(Folder)), '.pas', LibraryUnits);
     end;
+  { those a table gives another unit for: neither converted nor brought along }
+  var Instead := Rules.O['units'].O['instead'];
+  for var List in [Units, LibraryUnits] do
+    for var I := List.Count - 1 downto 0 do
+      for var J := 0 to Instead.Count - 1 do
+        if SameText(ChangeFileExt(ExtractFileName(List[I]), ''), Instead.Names[J]) then
+        begin
+          List.Delete(I);
+          Break;
+        end;
   { a library folder within the project's: converted with it }
   for var I := LibraryUnits.Count - 1 downto 0 do
     if Units.IndexOf(LibraryUnits[I]) >= 0 then
@@ -7648,6 +7658,23 @@ begin
   var OwnUnits: TArray<string> := nil;
   var Named: TArray<Boolean>;
   SetLength(Named, Own.Count);
+  { who names a unit that a table gives another for means that one }
+  var StandWords: TArray<TArray<string>>;
+  SetLength(StandWords, Own.Count);
+  for var I := 0 to Instead.Count - 1 do
+  begin
+    var StandsFor := Instead.S[Instead.Names[I]];
+    var ShortWord := ' ' + LowerCase(StandsFor.Substring(StandsFor.LastIndexOf('.') + 1));
+    for var J := 0 to Own.Count - 1 do
+    begin
+      var IsFor := SameText(Own.O[J].S['unit'], StandsFor);
+      for var K := 0 to Own.O[J].A['words'].Count - 1 do
+        IsFor := IsFor or (Own.O[J].A['words'].S[K] = ShortWord);
+      if IsFor then
+        for var Before in [' ', ',', #9, #10] do
+          StandWords[J] := StandWords[J] + [Before + LowerCase(Instead.Names[I])];
+    end;
+  end;
   { a word that begins with what stands before a name in uses means a unit: not Delphi's when the project has one of that name }
   for var I := 0 to Own.Count - 1 do
     for var J := Own.O[I].A['words'].Count - 1 downto 0 do
@@ -7663,6 +7690,9 @@ begin
           Break;
         end;
     end;
+  for var I := 0 to Own.Count - 1 do
+    for var Word_ in StandWords[I] do
+      Own.O[I].A['words'].Add(Word_);
   { the units that declare a class, each between line ends }
   var DeclaringUnits := autofree TDictionary<string, string>.Create;
   for var FileName in Concat(Units.ToStringArray, LibraryUnits.ToStringArray, Programs.ToStringArray) do
@@ -7697,7 +7727,27 @@ begin
   end;
   if MigrateAdapters and IsProject then
   begin
+    { only units of a library's that the entry stands for declare it: the library's class goes with them }
+    var IsReplaced := function(AItem: TJsonObject; const AName: string): Boolean
+      begin
+        var Declaring: string;
+        if not DeclaringUnits.TryGetValue(AName, Declaring) then
+          Exit(False);
+        for var One in Declaring.Trim([#10]).Split([#10]) do
+        begin
+          var IsOne := False;
+          for var List in ['for', 'drop'] do
+            for var K := 0 to AItem.A[List].Count - 1 do
+              IsOne := IsOne or SameText(AItem.A[List].S[K], One);
+          for var FileName in Units do
+            IsOne := IsOne and not SameText(ChangeFileExt(ExtractFileName(FileName), ''), One);
+          if not IsOne then
+            Exit(False);
+        end;
+        Result := True;
+      end;
     OwnUnitTypes := TDictionary<string, string>.Create;
+    var IsLibraryLess := False;
     for var I := 0 to Own.Count - 1 do
     begin
       var Item := Own.O[I];
@@ -7709,7 +7759,7 @@ begin
       for var J := Item.A['classes'].Count - 1 downto 0 do
       begin
         var Name := Item.A['classes'].S[J];
-        if not Declared.ContainsKey(LowerCase(Name)) and not OwnTable.O['classes'].Contains(Name) and (Decided.IndexOf(Name) < 0) then
+        if (not Declared.ContainsKey(LowerCase(Name)) or IsReplaced(Item, LowerCase(Name))) and not OwnTable.O['classes'].Contains(Name) and (Decided.IndexOf(Name) < 0) then
           Continue;
         var Aliases := Item.O['aliases'];
         for var K := 0 to Aliases.Count - 1 do
@@ -7721,10 +7771,27 @@ begin
         IsWanted := IsWanted and not SameText(ExtractFileName(FileName), Item.S['unit'] + '.pas');
       if not IsWanted then
         Continue;
+      for var Name in Declared.Keys.ToArray do
+        if IsReplaced(Item, Name.Split(['.'])[0]) then
+          Declared.Remove(Name);
       UseOwnUnit(Rules, Schema, Item);
       { more than one entry may have the same unit }
       if Pos(#10 + Item.S['unit'] + #10, #10 + string.Join(#10, OwnUnits) + #10) = 0 then
         OwnUnits := OwnUnits + [Item.S['unit']];
+      { a library's unit that this one stands for does not come along, nor what only it used }
+      for var J := LibraryUnits.Count - 1 downto 0 do
+        for var K := 0 to Item.A['for'].Count - 1 do
+          if SameText(ChangeFileExt(ExtractFileName(LibraryUnits[J]), ''), Item.A['for'].S[K]) then
+          begin
+            LibraryUnits.Delete(J);
+            IsLibraryLess := True;
+            Break;
+          end;
+    end;
+    if IsLibraryLess then
+    begin
+      var InUse := autofree LibraryInUse(Units, Programs, LibraryUnits);
+      Brought.Assign(InUse);
     end;
   end;
   var Resolver := autofree TMigrateRules.Create(Rules, Schema, Declared);

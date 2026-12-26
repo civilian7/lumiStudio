@@ -959,6 +959,19 @@
       "props": {"IOHandler": "drop", "MaxLineAction": "drop", "MaxAuthRetries": "drop", "AuthRetries": "drop", "AuthProxyRetries": "drop", "ProtocolVersion": "drop", "HTTPOptions": {"dropIf": ["[hoForceEncodeParams]"], "report": "set it in code"}, "Request.UserAgent": {"dropIf": ["Mozilla/3.0 (compatible; Indy Library)"], "report": "set it in code"}, "Request.Accept": {"dropIf": ["text/html, */*"], "report": "set it in code"}, "Request.BasicAuthentication": {"dropIf": ["False"], "report": "set it in code"}, "Request.ContentLength": "drop", "Request.ContentRangeStart": "drop", "Request.ContentRangeEnd": "drop", "Request.ContentRangeInstanceLength": "drop", "Request.Ranges": "drop", "Request": {"report": "set it in code"}, "ProxyParams.ProxyPort": {"dropIf": ["0"], "report": "set it in code"}, "ProxyParams.BasicAuthentication": {"dropIf": ["False"], "report": "set it in code"}, "ProxyParams": {"report": "set it in code"}, "SSLOptions": "drop"}
     },
     {
+      "unit": "DelphiWSocket",
+      "for": ["OverbyteIcsWSocket", "OverbyteIcsWndControl", "WSocket"],
+      "drop": ["OverbyteIcsTypes", "OverbyteIcsDefs", "OverbyteIcsLibrary", "OverbyteIcsWinsock", "OverbyteIcsWinsock2", "OverbyteIcsWSockBuf", "OverbyteIcsUtils", "OverbyteIcsAvlTrees", "WSockBuf"],
+      "base": "TTimer",
+      "keep": ["Name", "Tag"],
+      "words": ["twsocket", "tcustomwsocket"],
+      "classes": ["TWSocket"],
+      "aliases": {},
+      "types": ["TCustomWSocket", "TIcsWndControl", "TIcsWndHandler", "ESocketException", "TSocketState", "TSocketLingerOnOff", "TSocketKeepAliveOnOff", "TWSocketOption", "TWSocketOptions", "TIcsBgExceptionEvent", "TBgExceptionEvent", "TDataAvailable", "TDataSent", "TSessionClosed", "TSessionAvailable", "TSessionConnected", "TChangeState", "wsInvalidState", "wsOpened", "wsBound", "wsConnecting", "wsSocksConnected", "wsConnected", "wsAccepting", "wsListening", "wsClosed"],
+      "schema": [{"name": "Addr", "kind": "text"}, {"name": "Port", "kind": "text"}, {"name": "Proto", "kind": "text"}, {"name": "ComponentOptions", "kind": "set", "values": ["wsoNoReceiveLoop", "wsoTcpNoDelay", "wsoSIO_RCVALL", "wsoNoHttp10Tunnel"]}, {"name": "KeepAliveOnOff", "kind": "enum", "values": ["wsKeepAliveOff", "wsKeepAliveOnCustom", "wsKeepAliveOnSystem"]}, {"name": "KeepAliveTime", "kind": "integer"}, {"name": "KeepAliveInterval", "kind": "integer"}, {"name": "LingerOnOff", "kind": "enum", "values": ["wsLingerOff", "wsLingerOn", "wsLingerNoSet"]}, {"name": "LingerTimeout", "kind": "integer"}, {"name": "ListenBacklog", "kind": "integer"}, {"name": "OnBgException", "kind": "event"}, {"name": "OnChangeState", "kind": "event"}, {"name": "OnDataAvailable", "kind": "event"}, {"name": "OnDataSent", "kind": "event"}, {"name": "OnError", "kind": "event"}, {"name": "OnSessionAvailable", "kind": "event"}, {"name": "OnSessionClosed", "kind": "event"}, {"name": "OnSessionConnected", "kind": "event"}],
+      "props": {"FlushTimeout": "drop", "SendFlags": "drop", "MultiThreaded": "drop", "MultiCast": "drop", "MultiCastIpTTL": "drop", "MultiCastAddrStr": "drop", "LocalAddr": {"dropIf": ["0.0.0.0", ""], "report": "a local address of its own is not in DelphiWSocket"}, "LocalPort": {"dropIf": ["0", ""], "report": "a local port of its own is not in DelphiWSocket"}, "LineMode": {"dropIf": ["False"], "report": "whole lines are not in DelphiWSocket: gather them in OnDataAvailable"}, "LineLimit": "drop", "LineEnd": "drop", "LineEcho": "drop", "LineEdit": "drop", "ReqVerLow": "drop", "ReqVerHigh": "drop"}
+    },
+    {
       "unit": "DelphiImage",
       "base": "TImage",
       "words": ["timage;", "timage)", "timage.create", "timage read"],

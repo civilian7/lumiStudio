@@ -32,6 +32,13 @@ Most applications have more of these than of Delphi's own. `lumi migrate` finds 
 3. Run the same command again, with `--out=<new folder>` in place of `--check`. What you wrote in the table stays; new
    components are added to it.
 
+A whole unit may be a copy under another name, of a unit of Delphi's or of one that `--adapters` brings. Say so under
+`units`, and the copy is neither converted nor brought along; who used it uses the other:
+
+```json
+"units": { "MyGdiPlus": "Winapi.GDIPOBJ", "MySockets": "DelphiWSocket" }
+```
+
 ## Delphi's string grid
 
 `TGrid` has a header and columns that are objects, and its row 0 is the first row of data. In Delphi's `TStringGrid`
@@ -149,6 +156,20 @@ belongs to nobody until it is added, so `TMenuItem.Create(Self)` becomes `TMenuI
 
 `Match`, `Operator`, `Defer`, `Otherwise`, `BitPacked`, `ConstRef` and `AutoFree` are words of the language here. Where your code
 has one as a name, it is written with `&`: `&Match`. It is the same name, and behind a dot it needs none.
+
+## ICS's TWSocket
+
+With `--adapters`, a project that uses `TWSocket` of the ICS library gets the unit `DelphiWSocket.pas`: a TCP socket with
+the same names, whose events come as window messages on the thread that made it. The library's own units
+(`OverbyteIcsWSocket`, `OverbyteIcsWndControl`) stay away, also when `--lib` has them, and a class of the project's or of
+another library that stands on `TWSocket` stands on this one.
+
+It has `Connect`, `Listen`, `Accept`, `Dup`, `HSocket`, `Send`, `SendStr`, `Receive`, `ReceiveStr`, `Close`,
+`CloseDelayed`, `Abort`, the options for keep-alive and lingering, and the events for the session, the data, the state and
+errors. A connection that fails says so in `OnSessionConnected`, and `OnSessionClosed` follows.
+
+It does not have UDP, proxies, TLS, `LineMode`, multicast, sockets on threads of their own or `TWSocketServer`. Host names
+are looked up while the program waits. New code has `Net.TcpClient`.
 
 ## Indy's TIdHTTP and Delphi's JSON classes
 
