@@ -556,7 +556,6 @@ begin
       else
       begin
         Open.Showing := True;
-        Open.Surface.Visible := True;
       end;
       LastDesign := Open;
       PlaceDesigns;
@@ -1561,7 +1560,6 @@ begin
   Result.Designer.ShowNonVisual := Shell.Options.ShowNonVisual;
   Result.Designer.LinkMode := TLinkMode(Shell.Options.LinkMode);
   Result.Surface.Designer := Result.Designer;
-  Result.Surface.Visible := True;
   Shell.Tabs.ActivePage := Page;
   Designs := Designs + [Result];
   LastDesign := Result;

@@ -9,8 +9,11 @@ program ControlsTest;
 uses
   LumiTests,
   ControlsTests,
+  FocusEnterTests,
+  FormVisibleTests,
   ListHeadingTests,
-  MouseShiftTests;
+  MouseShiftTests,
+  ShowingChangedTests;
 {$ENDREGION}
 
 begin

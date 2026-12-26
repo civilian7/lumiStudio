@@ -295,16 +295,9 @@ begin
 
   SetBounds(LX, LY, Width, Height);
 
-  { 주의: <b><c>Visible</c> 을 반드시 거친다.</b> <c>SetWindowPos</c> 로만 올리면 창은 뜨지만
-    <b>자식 컨트롤이 만들어지지 않는다</b> — VCL 은 부모의 <c>Visible</c> 이 True 가 될 때
-    <c>TWinControl.UpdateShowing</c> 으로 자식 핸들을 만들고 보이게 한다. 그 단계를
-    건너뛰면 폼 바탕(clBtnFace)만 뜨고 툴바는 <b>한 번도 그려지지 않는다</b> —
-    증상이 「창이 통째로 회색」이라 그리기 쪽을 아무리 뒤져도 원인이 안 나온다.
-    활성화 걱정은 <c>CMShowingChanged</c> 가 막는다. }
-  if not Visible then
-  begin
-    Visible := True;
-  end;
+  { 주의: 창은 아래에서 활성화하지 않고 올린다 — <c>Visible := True</c> 를 먼저 두면 <c>Show</c> 처럼 활성화해 편집기의
+    선택이 풀린다. }
+  HandleNeeded;
 
   { 주의: 소유자가 있어야 주 창 위에 붙는다 — 주 창 핸들이 생기기 전에 이 창이 만들어졌으면(CreateParams 가 소유자를
     못 걸었으면) 여기서 건다. 소유 창은 늘 소유자 위에 그려지고, 다른 앱이 앞에 오면 소유자와 함께 뒤로 간다. }
@@ -317,6 +310,7 @@ begin
   { 주의: HWND_TOPMOST 가 아니라 HWND_TOP 이다 — 최상위로 올리면 다른 앱의 창 위에도 뜬다. 자기 앱 안에서 맨 앞이면 된다. }
   SetWindowPos(Handle, HWND_TOP, LX, LY, Width, Height,
     SWP_NOACTIVATE or SWP_SHOWWINDOW);
+  Visible := True;
 end;
 
 procedure TFloatingBar.WMMouseActivate(var AMessage: TWMMouseActivate);

@@ -840,6 +840,7 @@ begin
   end;
   var Writer := TFormWriter.Create;
   Writer.Output := TStringList.Create;
+  FormFileSaving := True;
   try
     if Assigned(GDesign) then
     begin
@@ -871,6 +872,7 @@ begin
     if AOriginal <> '' then
       Result := KeepComments(AOriginal, Result);
   finally
+    FormFileSaving := False;
     Writer.Output.Free;
     Writer.Free;
     Prototype.Free;

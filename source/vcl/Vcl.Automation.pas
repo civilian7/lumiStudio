@@ -489,7 +489,7 @@ begin
       UIA_FrameworkIdPropertyId: VarStr(pRetVal, FrameworkName);
       UIA_HelpTextPropertyId: if C.Hint <> '' then VarStr(pRetVal, C.Hint);
       UIA_IsEnabledPropertyId: VarBool(pRetVal, C.Enabled and ElementEnabled(C));
-      UIA_IsKeyboardFocusablePropertyId: VarBool(pRetVal, C.CanFocus);
+      UIA_IsKeyboardFocusablePropertyId: VarBool(pRetVal, C.TabStop and C.CanFocus);
       UIA_HasKeyboardFocusPropertyId: VarBool(pRetVal, C.Focused);
       UIA_IsControlElementPropertyId: VarBool(pRetVal, C.AutomationKind <> akDecoration);
       UIA_IsContentElementPropertyId: VarBool(pRetVal, C.AutomationKind <> akDecoration);
@@ -662,7 +662,7 @@ begin
     begin
       UILock;
       try
-        if Assigned(E.FControl) and E.FControl.CanFocus then
+        if Assigned(E.FControl) and E.FControl.TabStop and E.FControl.CanFocus then
           E.FControl.SetFocus;
       finally
         UIUnlock;

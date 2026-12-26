@@ -412,13 +412,13 @@ begin
   SetForegroundWindow(Handle);
 
   { 콘텐츠 컨트롤에 키보드 포커스 전달 }
-  if (FContent <> nil) and FContent.CanFocus then
+  if (FContent <> nil) and FContent.TabStop and FContent.CanFocus then
     FContent.SetFocus
   else
   begin
     for var I := 0 to ControlCount - 1 do
     begin
-      if (Controls[I] is TWinControl) and TWinControl(Controls[I]).CanFocus then
+      if (Controls[I] is TWinControl) and TWinControl(Controls[I]).TabStop and TWinControl(Controls[I]).CanFocus then
       begin
         TWinControl(Controls[I]).SetFocus;
         Break;
@@ -491,7 +491,7 @@ begin
   RegisterOpenPopup(Self, False);
   try
     { 콘텐츠 컨트롤에 키보드 포커스 — 연 창의 포커스 체계 안에서 }
-    if (FContent <> nil) and FContent.CanFocus then
+    if (FContent <> nil) and FContent.TabStop and FContent.CanFocus then
       FContent.SetFocus;
     while ShownInside and not FClosing do
     begin

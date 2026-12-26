@@ -7043,8 +7043,8 @@ begin
   inherited;
 
   { 포커스를 받으면 어디에 있는지 보여야 한다 — 아무 데도 없으면 화살표를 눌러도
-    무엇이 움직이는지 알 수 없다. }
-  if FFocusIndex < 0 then
+    무엇이 움직이는지 알 수 없다. 얹은 컨트롤(콤보)이 받았으면 키는 그 컨트롤의 것이다. }
+  if Focused and (FFocusIndex < 0) then
   begin
     MoveKeyFocus(0);
   end;
@@ -7790,7 +7790,7 @@ procedure TMenuBar.DoEnter;
 begin
   inherited;
 
-  if FHotIndex >= 0 then
+  if not Focused or (FHotIndex >= 0) then
   begin
     Exit;
   end;

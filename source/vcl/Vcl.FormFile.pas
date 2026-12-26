@@ -161,6 +161,8 @@ threadvar
   FormDesignEvents: TStringList;
   { while a prototype is made: LoadRegisteredForm applies nothing (the writer applies the base forms itself) }
   FormMakingPrototype: Boolean;
+  { while a form file is written (SaveFormFile): a form's Visible is what it was set to, not whether it is shown now }
+  FormFileSaving: Boolean;
 
 { APointer is inside AModule's image (or in memory no longer committed): what a package going takes with it - the
   registries' module unload procs ask (form classes, component and property editors) }

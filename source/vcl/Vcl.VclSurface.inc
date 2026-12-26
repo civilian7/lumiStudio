@@ -187,12 +187,16 @@
     procedure DoubleClick(X, Y: Single); override;
     procedure KeyChar(AChar: WideChar); override;
     procedure FocusChanged(AFocused: Boolean); override;
+    procedure EnteredChanged(AEntered: Boolean); override;
+    procedure KeyFocusChanged(AFocused: Boolean); override;
+    function FocusWithoutTabStop: Boolean; override;
     procedure ContextPopup(X, Y: Single; var AHandled: Boolean); override;
     function WantKeys: TWantKeys; override;
     { a designer's container: VCL's csAcceptsControls (a panel, a group box, a scroll box) }
     function AcceptsControls: Boolean; override;
     procedure EnabledChanged; override;
     procedure VisibleChanged; override;
+    procedure ShownChanged; override;
     procedure Resize; override;
     procedure Paint(ACanvas: Vcl.Base.Graphics.TCanvas); overload; override;
     { the platform's layout, through VCL's AdjustClientRect / AlignControls }
@@ -839,6 +843,32 @@ begin
   Invalidate;
 end;
 
+{ a container: the focus is on a control inside it }
+procedure CONTROL_SURFACE_CLASS.EnteredChanged(AEntered: Boolean);
+begin
+  if AEntered then
+  begin
+    Perform(CM_ENTER, 0, 0);
+    DoEnter;
+  end
+  else
+  begin
+    Perform(CM_EXIT, 0, 0);
+    DoExit;
+  end;
+end;
+
+procedure CONTROL_SURFACE_CLASS.KeyFocusChanged(AFocused: Boolean);
+begin
+  Perform(if AFocused then WM_SETFOCUS else WM_KILLFOCUS, 0, 0);
+  Invalidate;
+end;
+
+function CONTROL_SURFACE_CLASS.FocusWithoutTabStop: Boolean;
+begin
+  Result := True;
+end;
+
 procedure CONTROL_SURFACE_CLASS.ContextPopup(X, Y: Single; var AHandled: Boolean);
 var
   Pos: TPoint;
@@ -872,6 +902,10 @@ end;
 procedure CONTROL_SURFACE_CLASS.VisibleChanged;
 begin
   Perform(CM_VISIBLECHANGED, Ord(Visible), 0);
+end;
+
+procedure CONTROL_SURFACE_CLASS.ShownChanged;
+begin
   Perform(CM_SHOWINGCHANGED, 0, 0);
 end;
 

@@ -3575,7 +3575,8 @@ begin
   LForm.SetBounds(APlacement.Left, APlacement.Top, LForm.Width, LForm.Height);
   var LScale := LForm.Scale;
   LForm.SetBounds(APlacement.Left, APlacement.Top, Round(APlacement.Width / LScale), Round(APlacement.Height / LScale));
-  if APlacement.Maximized and LForm.Visible then
+  { 아직 뜨지 않은 창이면 뜰 때 최대화된다 }
+  if APlacement.Maximized then
   begin
     LForm.WindowState := wsMaximized;
   end;
@@ -4779,7 +4780,7 @@ begin
   if Assigned(LSheet) then
   begin
     ActivateScreen(LSheet.InstanceId);
-    if Assigned(LSheet.Content) and LSheet.Content.CanFocus then
+    if Assigned(LSheet.Content) and LSheet.Content.TabStop and LSheet.Content.CanFocus then
     begin
       LSheet.Content.SetFocus;
     end;

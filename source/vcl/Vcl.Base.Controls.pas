@@ -155,6 +155,8 @@ type
     FOverlayHitTest: Boolean;
     FLeft, FTop, FWidth, FHeight: Single;
     FVisible, FEnabled, FTabStop: Boolean;
+    { it and everything it is in are visible, in a window that is shown - and what ShownChanged told last }
+    FShown, FShownTold: Boolean;
     FTabOrder: Integer;
     FAlign: TAlign;
     FAnchors: TAnchors;
@@ -183,8 +185,6 @@ type
     procedure SetTop(AValue: Single);
     procedure SetWidth(AValue: Single);
     procedure SetHeight(AValue: Single);
-    function GetVisible: Boolean;
-    procedure SetVisible(AValue: Boolean);
     function GetEnabled: Boolean;
     procedure SetAlign(AValue: TAlign);
     function GetMouseCapture: Boolean;
@@ -192,6 +192,9 @@ type
     function GetChildCount: Integer;
     function GetChild(AIndex: Integer): TControl;
   protected
+    { a form's is whether it is shown (TForm) }
+    function GetVisible: Boolean; virtual;
+    procedure SetVisible(AValue: Boolean); virtual;
     procedure SetParentComponent(AParent: TComponent); override;
     { Moves the control under another parent (nil: none). }
     procedure SetParent(AValue: TControl); virtual;
@@ -240,6 +243,7 @@ type
     procedure SizeChanged;
     { focus came (True) or went: FocusChanged, then OnEnter / OnExit }
     procedure FocusMoved(AFocused: Boolean);
+    procedure EnteredMoved(AEntered: Boolean);
     { The pointer shape over (X, Y); the default is Cursor. }
     function CursorAt(X, Y: Single): TCursor; virtual;
     { The color this control fills its whole face with, clNone when it has none to tell (the default). A page
@@ -249,6 +253,13 @@ type
       whose shapes are not all TCursor values (loaded ones, an editor's scroll arrows). }
     function CursorHandleAt(X, Y: Single): HCURSOR; virtual;
     procedure FocusChanged(AFocused: Boolean); virtual;
+    { The focus came into it or left it, to or from a control inside it (Delphi's CM_ENTER and CM_EXIT of a container):
+      not told while it moves about inside. For the focused control itself it is part of FocusChanged }
+    procedure EnteredChanged(AEntered: Boolean); virtual;
+    { The keys come to it or go, without its being entered or left: between it and a control inside it }
+    procedure KeyFocusChanged(AFocused: Boolean); virtual;
+    { it takes the focus with TabStop off too (Delphi's windowed controls: TabStop is for Tab, and here for the click) }
+    function FocusWithoutTabStop: Boolean; virtual;
     procedure Tick; virtual;
     procedure LayoutChildren; virtual;
     { a child was moved or resized by hand (a designer drag): its container that lays them out by itself may take
@@ -273,6 +284,14 @@ type
       over the control) hides or shows with it. }
     procedure ShowingChanged; virtual;
     procedure TellShowingChanged;
+    { Whether it really shows (it and all it is in are visible, the window shown) has changed: once for each change,
+      after it, the controls inside it first (Delphi's CM_SHOWINGCHANGED). A handler may add, move or free controls.
+      Nothing is told while it is destroyed. }
+    procedure ShownChanged; virtual;
+    { a window: shown }
+    function WindowShown: Boolean; virtual;
+    { After something it depends on changed: it and what is inside it are told. ASilent: only noted }
+    procedure UpdateShown(ASilent: Boolean = False);
     { Tell automation clients that the value (AutomationValue) changed. }
     procedure AutomationValueChanged;
   public
@@ -368,6 +387,9 @@ type
     { The mouse is meant for it: False for a mark over others (a drag line, a progress spinner) - the press goes
       to what is under it, as a window that answers WM_NCHITTEST with HTTRANSPARENT had it. }
     function HitTestVisible: Boolean; virtual;
+    { The control's own flag: drawn, takes the focus. Visible is the same but for a form, whose Visible is whether
+      it is shown - and in a designer only a value. }
+    function OwnVisible: Boolean;
     { How far around it the mouse still finds it (each side, in its units): a thin line (a splitter, 1 px) is
       taken from a few pixels beside it, before what lies under that margin. 0 by default. }
     function HitMargin: Single; virtual;
@@ -419,6 +441,11 @@ type
     FTarget: ID2D1HwndRenderTarget;
     FCanvas: TCanvas;
     FFocused: TControl;
+    { the innermost control told that the focus came into it (it and those around it are entered); the one told that the
+      keys come to it. Behind FFocused while it moves: a handler may move it on }
+    FEntered, FKeyTold: TControl;
+    { the control the focus is leaving, back to which an exception in its exit gives it }
+    FLeaving: TControl;
     FHover: TControl;
     FCapture: TControl;
     { the control an input message is being given to: nil when it is freed meanwhile (by its own handler) }
@@ -432,6 +459,10 @@ type
     { the overlay layer: controls drawn over the tree, outside it (see AddOverlay) }
     FOverlays: TList;
     FModalScope: TControl;
+    { a control goes away, or to another window (AOutside: what it was in) }
+    procedure ForgetEntered(AControl, AOutside: TControl);
+    procedure TellFocusMoved;
+    procedure TellFocusSteps;
     procedure SetDesigner(AValue: TDesigner);
     function OverlayAt(X, Y: Single): TControl;
     function OverlayPressedOutside(X, Y: Single): Boolean;
@@ -652,6 +683,7 @@ begin
       if W.FHover = Self then W.FHover := nil;
       if W.FCapture = Self then W.FCapture := nil;
       if W.FInputTarget = Self then W.FInputTarget := nil;
+      W.ForgetEntered(Self, FParent);
     end
     else if Assigned(GWinControls) then
       { freed out of any window (taken out first, then freed): any window may still name it }
@@ -662,6 +694,7 @@ begin
         if W.FHover = Self then W.FHover := nil;
         if W.FCapture = Self then W.FCapture := nil;
         if W.FInputTarget = Self then W.FInputTarget := nil;
+        W.ForgetEntered(Self, FParent);
       end;
     if Assigned(FAutomationProvider) and Assigned(AutomationNotify) then
       AutomationNotify(Self, anGone);
@@ -744,8 +777,12 @@ begin
           OldWindow.FCapture := nil;
         { focus only when it goes to another window: taken out for a moment (a relayout: Parent := nil, then back)
           it keeps the focus - clearing it there left the code editor without its caret (2026-12-07) }
-        if Assigned(NewWindow) and Inside(OldWindow.FFocused) then
-          OldWindow.FFocused := nil;
+        if Assigned(NewWindow) then
+        begin
+          if Inside(OldWindow.FFocused) then
+            OldWindow.FFocused := nil;
+          OldWindow.ForgetEntered(Self, FParent);
+        end;
       end;
     end;
     { an overlay leaves the layer (it was never a child) }
@@ -772,6 +809,7 @@ begin
   if Placed and ((FWidth > 0) or (FHeight > 0)) then
     SizeChanged;
   Changed;
+  UpdateShown;
 end;
 
 function TControl.GetLeft: Single;
@@ -881,6 +919,7 @@ begin
   VisibleChanged;
   TellShowingChanged;
   Changed;
+  UpdateShown;
 end;
 
 function TControl.GetEnabled: Boolean;
@@ -974,7 +1013,7 @@ function TControl.CanFocus: Boolean;
 var
   C: TControl;
 begin
-  Result := FTabStop;
+  Result := FTabStop or FocusWithoutTabStop;
   C := Self;
   while Result and Assigned(C) do
   begin
@@ -995,9 +1034,10 @@ begin
   if Old = Self then
     Exit;
   W.FFocused := Self;
-  if Assigned(Old) then
-    Old.FocusMoved(False);
-  FocusMoved(True);
+  W.TellFocusMoved;
+  { a handler moved it on, or freed this control }
+  if W.FFocused <> Self then
+    Exit;
   Changed;
   if Assigned(AutomationNotify) then
     AutomationNotify(Self, anFocus);
@@ -1094,6 +1134,11 @@ end;
 function TControl.HitMargin: Single;
 begin
   Result := 0;
+end;
+
+function TControl.OwnVisible: Boolean;
+begin
+  Result := FVisible;
 end;
 
 function TControl.HitTestVisible: Boolean;
@@ -1246,6 +1291,19 @@ begin
     FOnResize(Self);
 end;
 
+procedure TControl.EnteredChanged(AEntered: Boolean); begin end;
+procedure TControl.KeyFocusChanged(AFocused: Boolean); begin end;
+function TControl.FocusWithoutTabStop: Boolean; begin Result := False; end;
+
+procedure TControl.EnteredMoved(AEntered: Boolean);
+begin
+  EnteredChanged(AEntered);
+  if AEntered and Assigned(FOnEnter) then
+    FOnEnter(Self)
+  else if not AEntered and Assigned(FOnExit) then
+    FOnExit(Self);
+end;
+
 procedure TControl.FocusMoved(AFocused: Boolean);
 begin
   FocusChanged(AFocused);
@@ -1277,6 +1335,50 @@ begin
     for var I := FChildren.Count - 1 downto 0 do
       if I < FChildren.Count then
         TControl(FChildren[I]).TellShowingChanged;
+end;
+
+procedure TControl.ShownChanged; begin end;
+function TControl.WindowShown: Boolean; begin Result := False; end;
+
+procedure TControl.UpdateShown(ASilent: Boolean);
+begin
+  if csDestroying in ComponentState then
+    ASilent := True;
+  { nothing changed here: nothing did inside it either (each change below starts at its own control) }
+  var Now := FVisible and (if Assigned(FParent) then FParent.FShown else WindowShown);
+  if Now = FShown then
+    Exit;
+  FShown := Now;
+  { a handler may add, move or free the controls here: the list is walked again then, those done already are passed by }
+  var I := 0;
+  while Assigned(FChildren) and (I < FChildren.Count) do
+  begin
+    var Child := TControl(FChildren[I]);
+    Child.UpdateShown(ASilent);
+    if (I < FChildren.Count) and (FChildren[I] = Pointer(Child)) then
+      Inc(I)
+    else
+      I := 0;
+  end;
+  if Self is TWinControl then
+  begin
+    I := 0;
+    while I < TWinControl(Self).OverlayCount do
+    begin
+      var Overlay := TWinControl(Self).OverlayItem(I);
+      Overlay.UpdateShown(ASilent);
+      if (I < TWinControl(Self).OverlayCount) and (TWinControl(Self).OverlayItem(I) = Overlay) then
+        Inc(I)
+      else
+        I := 0;
+    end;
+  end;
+  { a handler inside it may have turned it back already. Last: a handler may free this control }
+  if FShownTold = FShown then
+    Exit;
+  FShownTold := FShown;
+  if not ASilent then
+    ShownChanged;
 end;
 
 procedure TControl.BringToFront;
@@ -1645,6 +1747,7 @@ begin
     UIUnlock;
   end;
   RequestPaint;
+  AControl.UpdateShown;
 end;
 
 procedure TWinControl.RemoveOverlay(AControl: TControl);
@@ -1663,6 +1766,7 @@ begin
     UIUnlock;
   end;
   RequestPaint;
+  AControl.UpdateShown;
 end;
 
 function TWinControl.DialogKey(AKey: Word): Boolean;
@@ -2187,7 +2291,7 @@ begin
     for I := 0 to Sorted.Count - 1 do
     begin
       C := TControl(Sorted[I]);
-      if C.CanFocus then
+      if C.FTabStop and C.CanFocus then
         AList.Add(C);
       CollectTabStops(C, AList);
     end;
@@ -2196,13 +2300,129 @@ begin
   end;
 end;
 
+procedure TWinControl.ForgetEntered(AControl, AOutside: TControl);
+begin
+  if FKeyTold = AControl then
+    FKeyTold := nil;
+  if FLeaving = AControl then
+    FLeaving := nil;
+  var Around := FEntered;
+  while Assigned(Around) and (Around <> AControl) do
+    Around := Around.FParent;
+  if not Assigned(Around) then
+    Exit;
+  { those around it stay entered until the focus goes on }
+  FEntered := AOutside;
+  while FEntered is TWinControl do
+    FEntered := FEntered.FParent;
+end;
+
+{ Tells the controls between where the focus was and FFocused, as Delphi does: the ones left from the inside out, then
+  the ones entered from the outside in - the focused control last. A form is not told. Every step looks at FFocused
+  again: a handler that moves the focus (an OnExit that takes it back) has told its own way already.
+  An exception in an exit (a value that is not accepted) leaves the focus where it was. }
+procedure TWinControl.TellFocusMoved;
+begin
+  { a move inside another's handler keeps the first one's }
+  var Outermost := FLeaving = nil;
+  if Outermost then
+    FLeaving := FKeyTold;
+  try
+    TellFocusSteps;
+  finally
+    if Outermost then
+      FLeaving := nil;
+  end;
+end;
+
+procedure TWinControl.TellFocusSteps;
+
+  function Holds(AOuter, AInner: TControl): Boolean;
+  begin
+    while Assigned(AInner) and (AInner <> AOuter) do
+      AInner := AInner.FParent;
+    Result := Assigned(AInner);
+  end;
+
+begin
+  while True do
+  begin
+    if Assigned(FEntered) and not Holds(FEntered, FFocused) then
+    begin
+      var Leaving := FEntered;
+      var Target := FFocused;
+      var TargetTook := Assigned(Target) and Target.CanFocus;
+      FEntered := Leaving.FParent;
+      while FEntered is TWinControl do
+        FEntered := FEntered.FParent;
+      try
+        if Leaving = FKeyTold then
+        begin
+          FKeyTold := nil;
+          Leaving.FocusMoved(False);
+        end
+        else
+          Leaving.EnteredMoved(False);
+      except
+        { nil when it was freed meanwhile }
+        if (FFocused = Target) and Assigned(FLeaving) and (FLeaving <> Target) then
+        begin
+          FFocused := FLeaving;
+          TellFocusSteps;
+        end;
+        raise;
+      end;
+      { hidden or disabled by the handler: no control takes the focus }
+      if TargetTook and (FFocused = Target) and not Target.CanFocus then
+        FFocused := nil;
+      Continue;
+    end;
+    { the outermost one not told yet }
+    var Next: TControl := nil;
+    var Around := FFocused;
+    while Assigned(Around) and (Around <> FEntered) do
+    begin
+      if not (Around is TWinControl) then
+        Next := Around;
+      Around := Around.FParent;
+    end;
+    if not Assigned(Next) then
+      Break;
+    { the container that had the keys stays entered }
+    if Assigned(FKeyTold) then
+    begin
+      var Container := FKeyTold;
+      FKeyTold := nil;
+      Container.KeyFocusChanged(False);
+      Continue;
+    end;
+    FEntered := Next;
+    if Next = FFocused then
+    begin
+      FKeyTold := Next;
+      Next.FocusMoved(True);
+    end
+    else
+      Next.EnteredMoved(True);
+  end;
+  { between a container and a control inside it: entered already }
+  if FKeyTold = FFocused then
+    Exit;
+  var Lost := FKeyTold;
+  FKeyTold := FFocused;
+  if Assigned(Lost) then
+    Lost.KeyFocusChanged(False);
+  if Assigned(FKeyTold) and (FKeyTold = FFocused) then
+    FKeyTold.KeyFocusChanged(True);
+end;
+
 procedure TWinControl.ClearFocus;
 begin
   var Old := FFocused;
   if not Assigned(Old) then
     Exit;
   FFocused := nil;
-  Old.FocusMoved(False);
+  TellFocusMoved;
   Changed;
 end;
 
@@ -2468,7 +2688,7 @@ begin
             Pressed.PressedInside(C);
             Pressed := Outer;
           end;
-          if (Button = mbLeft) and C.FocusOnClick and C.CanFocus then C.SetFocus;
+          if (Button = mbLeft) and C.FocusOnClick and C.FTabStop and C.CanFocus then C.SetFocus;
           FCapture := C;
           SetCapture(FHandle);
           { a handler may free the control it is called for (an editor that closes itself): then no more of it }
@@ -2516,7 +2736,7 @@ begin
             BoolToStr(C.FEnabled, True) + ' at ' + FloatToStr(LX) + ',' + FloatToStr(LY));
         if C.FEnabled then
         begin
-          if C.FocusOnClick and C.CanFocus then C.SetFocus;
+          if C.FocusOnClick and C.FTabStop and C.CanFocus then C.SetFocus;
           C.DoubleClick(LX, LY);
           if Assigned(C.FOnDblClick) then
             C.FOnDblClick(C);

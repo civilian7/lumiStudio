@@ -1105,10 +1105,9 @@ begin
 
   if AControl.CanFocus then
   begin
-    { 주의: CanFocus 는 폼 자신이 보이는지는 보지 않는다. 폼이 숨어 있거나 막혀 있으면 FocusControl 이 폼의 SetFocus 를
-      불러 예외다(Vcl.WinForms TCustomWinForm.SetFocus) — 폼을 만드는 중(FormCreate)에 포커스를 주려다 걸린다. }
+    { 아직 뜨지 않은 폼(FormCreate)에서도 준다 — 창이 없어도 포커스는 폼 안의 값이라 예외가 없고, 뜰 때 그 컨트롤이 갖는다. }
     var LForm := GetParentForm(AControl);
-    Result := not Assigned(LForm) or (LForm.Visible and LForm.Enabled) or (csDesigning in LForm.ComponentState);
+    Result := not Assigned(LForm) or LForm.Enabled or (csDesigning in LForm.ComponentState);
     Exit;
   end;
 

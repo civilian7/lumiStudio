@@ -1689,7 +1689,8 @@ procedure TMarkdownEditor.DoEnter;
 begin
   inherited;
 
-  if (csDestroying in ComponentState) or not Assigned(FWebView) then
+  { 안의 다른 컨트롤(도구 막대의 칸)이 받았으면 뺏지 않는다 }
+  if (csDestroying in ComponentState) or not Assigned(FWebView) or not Focused then
   begin
     Exit;
   end;

@@ -1128,7 +1128,8 @@ begin
   var Control: Vcl.Base.Controls.TControl := Self;
   while Assigned(Control) do
   begin
-    if not Control.Visible then
+    { a form's window is asked below; a designed form's Visible is only a value }
+    if not Control.OwnVisible then
       Exit(False);
     Control := Control.Parent;
   end;
