@@ -2109,6 +2109,8 @@ begin
   ToolsApiDir := PlatformDir + 'source\ToolsAPI';
   NetDir := PlatformDir + 'source\net';
   TestingDir := PlatformDir + 'source\testing';
+  { the sources as they are now: one saved while this builds is not in it, and the next lumi lib has to see that }
+  var KeyAtStart := if LibIncremental then '' else LibKey;
   { the Delphi-named Windows units (Winapi.*), all in one folder }
   WinDir := PlatformDir + 'source\rtl\win';
   ForceDirectories(LibDir);
@@ -2417,7 +2419,7 @@ begin
   end;
   CopyNativeLibraries(RuntimeDir);
   if Result and not LibIncremental then
-    WriteUtf8(LibDir + LibKeyFile, LibKey);
+    WriteUtf8(LibDir + LibKeyFile, KeyAtStart);
 end;
 
 const
