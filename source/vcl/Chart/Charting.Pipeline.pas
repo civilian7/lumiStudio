@@ -266,9 +266,6 @@ type
     /// <summary>멀티그리드 — SubPlots 각각을 세로 밴드에 렌더 + 전역 제목/범례.</summary>
     class function RenderMultiGrid(AFigure: TChartFigure; const ACanvas: TCanvasBase;
       AWidth, AHeight: Single; AAnimPhase: Single): TChartPlotInfo;
-    /// <summary>dataZoom 슬라이더를 ARect 에 렌더(트랙+미니 프리뷰+선택 창+핸들). AInfo 에 지오메트리 기록.</summary>
-    class procedure DrawSlider(const ACanvas: TCanvasBase; const ARect: TRectF;
-      ATrace: TChartTrace; AStart, AEnd: Double; var AInfo: TChartPlotInfo);
   end;
 
 implementation
@@ -1092,7 +1089,8 @@ begin
   Result := True;
 end;
 
-class procedure TChartPipeline.DrawSlider(const ACanvas: TCanvasBase; const ARect: TRectF;
+// dataZoom 슬라이더를 ARect 에 렌더(트랙+미니 프리뷰+선택 창+핸들). AInfo 에 지오메트리 기록.
+procedure DrawSlider(const ACanvas: TCanvasBase; const ARect: TRectF;
   ATrace: TChartTrace; AStart, AEnd: Double; var AInfo: TChartPlotInfo);
 begin
   ACanvas.FillRect(ARect, Argb($FFF6F6F6));
@@ -1524,6 +1522,772 @@ begin
   end;
 end;
 
+type
+  // plot 1개를 놓고 그리는 일 — 범위 → 스케일 → 틱 → 여백 → 자리 → 그리기 순서로, 단계마다 메서드 하나.
+  // 앞 단계가 정한 것(스케일·여백·plot 자리)을 뒤 단계가 필드로 이어받으므로 순서를 바꾸면 안 된다.
+  TPlotDrawing = class
+  strict private
+    FBase: TRectF;
+    FCanvas: TCanvasBase;
+    FContext: TChartRenderContext;
+    FEmphasisIndex: Integer;
+    FFigure: TChartFigure;
+    FInfo: TChartPlotInfo;
+    FLayout: TChartLayout;
+    FMargin: TChartMargin;
+    FPlotRect: TRectF;
+    FReveal: Single;
+    FTitleBandTop: Single;
+    FTraceClip: TRectF;
+    FUseRight: Boolean;
+    FUseTop: Boolean;
+    FXScale: TChartScale;
+    FXScaleTop: TChartScale;
+    FXWindowed: Boolean;
+    FYScale: TChartScale;
+    FYScaleRight: TChartScale;
+    FZoomHeight: Single;
+    procedure ResolveRanges;
+    procedure CreateScales(AAnimPhase: Single);
+    procedure SetDomains;
+    procedure SetSecondDomains;
+    procedure TakeTicks;
+    procedure FitMargin;
+    procedure PlacePlot;
+    procedure SetScaleRanges;
+    procedure ReportPlot;
+    procedure DrawGround;
+    procedure DrawSplitArea;
+    procedure DrawTraces;
+    procedure DrawTrace(const ARenderer: IChartTraceRenderer; ATrace: TChartTrace; AIndex: Integer);
+    procedure DrawEndLabels;
+    procedure DrawTopTexts;
+    procedure DrawMarksAndAxes;
+    procedure DrawZoomSlider;
+    procedure DrawDecor;
+    procedure DrawBorder;
+  public
+    constructor Create(AFigure: TChartFigure; const ACanvas: TCanvasBase; const ABase: TRectF;
+      AEmphasisIndex: Integer; AReveal: Single);
+    destructor Destroy; override;
+    // plot 의 자리와 축의 범위를 정한다. 아무것도 그리지 않는다
+    procedure Place(AAnimPhase: Single);
+    // Place 가 정한 자리에 그린다. ADecor=제목·범례처럼 plot 바깥의 것도
+    procedure Draw(AClearBg, ADecor: Boolean);
+    property Info: TChartPlotInfo read FInfo;
+  end;
+
+constructor TPlotDrawing.Create(AFigure: TChartFigure; const ACanvas: TCanvasBase; const ABase: TRectF;
+  AEmphasisIndex: Integer; AReveal: Single);
+begin
+  inherited Create;
+  FFigure := AFigure;
+  FCanvas := ACanvas;
+  FBase := ABase;
+  FEmphasisIndex := AEmphasisIndex;
+  FReveal := AReveal;
+  FLayout := AFigure.Layout;
+end;
+
+destructor TPlotDrawing.Destroy;
+begin
+  FContext.Free;
+  FXScale.Free;
+  FYScale.Free;
+  FXScaleTop.Free;
+  FYScaleRight.Free;
+  inherited;
+end;
+
+procedure TPlotDrawing.Place(AAnimPhase: Single);
+begin
+  ResolveRanges;
+  CreateScales(AAnimPhase);
+  SetDomains;
+  SetSecondDomains;
+
+  FMargin := FLayout.Margin;
+  if FLayout.ShowAxes then
+  begin
+    TakeTicks;
+    if FLayout.AutoMargin then
+    begin
+      FitMargin;
+    end;
+  end;
+
+  PlacePlot;
+  SetScaleRanges;
+  ReportPlot;
+end;
+
+procedure TPlotDrawing.Draw(AClearBg, ADecor: Boolean);
+begin
+  // 배경 → 격자 → 트레이스(클립) → 표시와 축 → 바깥 것
+  if AClearBg then
+  begin
+    FCanvas.Clear(FLayout.PaperColor);
+  end;
+
+  DrawGround;
+  DrawTraces;
+  DrawEndLabels;
+
+  // 축/범례는 기본축 스케일 기준
+  FContext.XScale := FXScale;
+  FContext.YScale := FYScale;
+  DrawTopTexts;
+  DrawMarksAndAxes;
+
+  // visualMap piecewise 범례 — Charting.Decor
+  if ADecor then
+  begin
+    DrawVisualMapPieces(FCanvas, FLayout, FBase, FTitleBandTop);
+  end;
+
+  if ADecor and FLayout.ShowLegend then
+  begin
+    FInfo.Legend := TChartLegendRenderer.Draw(FFigure, FContext, FCanvas);
+  end;
+
+  if FLayout.ShowDataZoom then
+  begin
+    DrawZoomSlider;
+  end;
+
+  if ADecor then
+  begin
+    DrawDecor;
+  end;
+end;
+
+// 보이는 트레이스가 쓰는 축을 찾고, 축마다 제 트레이스로 범위를 정한다
+procedure TPlotDrawing.ResolveRanges;
+begin
+  // 보조축(상단 X/우측 Y) 사용 여부 — 트레이스 배정으로 결정
+  FUseTop := False;
+  FUseRight := False;
+  for var LTrace in FFigure.Data do
+  begin
+    if LTrace.Visible then
+    begin
+      if LTrace.HAxis = chaTop then
+      begin
+        FUseTop := True;
+      end;
+
+      if LTrace.VAxis = cvaRight then
+      begin
+        FUseRight := True;
+      end;
+    end;
+  end;
+
+  // 1) Prepare — 축별 autorange(배정 트레이스만 집계)
+  ResolveAutoRange(FFigure, FLayout.XAxis, True, False, NegInfinity, Infinity);
+
+  // dataZoom(단일 plot) — 선택 창을 이번 렌더의 X 범위로만 적용(스크롤/줌).
+  // AutoRange 플래그는 보존(대신 FXWindowed) — 렌더가 모델 설정을 영구 변경하지 않는다.
+  // RangeMin/Max 는 AutoRange 스크래치 규약(매 렌더 재계산)과 동일 취급이라 되써도 무해.
+  FXWindowed := FLayout.ShowDataZoom
+    and ApplyDataZoom(FFigure, FLayout.XAxis, FLayout.DataZoomStart, FLayout.DataZoomEnd);
+
+  { Y 는 X 가 줌(dataZoom 창 또는 AutoRange=False)되어 있으면 보이는 X 구간 데이터에만 맞춘다. }
+  var LYFilterMin := NegInfinity;
+  var LYFilterMax := Infinity;
+  if FXWindowed or (not FLayout.XAxis.AutoRange) then
+  begin
+    LYFilterMin := FLayout.XAxis.RangeMin;
+    LYFilterMax := FLayout.XAxis.RangeMax;
+  end;
+  ResolveAutoRange(FFigure, FLayout.YAxis, False, False, LYFilterMin, LYFilterMax);
+
+  if FUseTop then
+  begin
+    ResolveAutoRange(FFigure, FLayout.XAxisTop, True, True, NegInfinity, Infinity);
+  end;
+
+  if FUseRight then
+  begin
+    ResolveAutoRange(FFigure, FLayout.YAxisRight, False, True, NegInfinity, Infinity);
+  end;
+end;
+
+procedure TPlotDrawing.CreateScales(AAnimPhase: Single);
+begin
+  FContext := TChartRenderContext.Create;
+  FContext.AnimPhase := AAnimPhase;
+  FContext.RevealFrac := FReveal;
+  if FLayout.XAxis.AxisType = cpatCategory then
+  begin
+    FContext.XCategories := FLayout.XAxis.Categories;
+  end;
+
+  if FLayout.YAxis.AxisType = cpatCategory then
+  begin
+    FContext.YCategories := FLayout.YAxis.Categories;
+  end;
+
+  FXScale := CreateScaleFor(FLayout.XAxis.AxisType);
+  FYScale := CreateScaleFor(FLayout.YAxis.AxisType);
+  FXScale.IntegerTicks := FLayout.XAxis.IntegerTicks;
+  FYScale.IntegerTicks := FLayout.YAxis.IntegerTicks;
+end;
+
+procedure TPlotDrawing.SetDomains;
+begin
+  // 2) Scale 도메인. 범주 축은 SetCategories 가 라벨 + 전체 도메인([-0.5,N-0.5])을 설정하되,
+  //    줌/팬(AutoRange=False)이면 그 범위로 도메인을 덮어써 일부 범주만 보이게 한다.
+  if (FLayout.XAxis.AxisType = cpatCategory) and (Length(FLayout.XAxis.Categories) > 0) then
+  begin
+    TChartCategoryScale(FXScale).SetCategories(FLayout.XAxis.Categories);
+    TChartCategoryScale(FXScale).Stride := FLayout.XAxis.LabelInterval + 1;
+    if FXWindowed or (not FLayout.XAxis.AutoRange) then
+      FXScale.SetDomain(FLayout.XAxis.RangeMin, FLayout.XAxis.RangeMax);
+  end
+  else
+    FXScale.SetDomain(FLayout.XAxis.RangeMin, FLayout.XAxis.RangeMax);
+
+  if (FLayout.YAxis.AxisType = cpatCategory) and (Length(FLayout.YAxis.Categories) > 0) then
+  begin
+    TChartCategoryScale(FYScale).SetCategories(FLayout.YAxis.Categories);
+    TChartCategoryScale(FYScale).Stride := FLayout.YAxis.LabelInterval + 1;
+    if not FLayout.YAxis.AutoRange then
+      FYScale.SetDomain(FLayout.YAxis.RangeMin, FLayout.YAxis.RangeMax);
+  end
+  else
+    FYScale.SetDomain(FLayout.YAxis.RangeMin, FLayout.YAxis.RangeMax);
+  FContext.XScale := FXScale;
+  FContext.YScale := FYScale;
+end;
+
+// 보조축(상단 X/우측 Y)의 스케일
+procedure TPlotDrawing.SetSecondDomains;
+begin
+  if FUseTop then
+  begin
+    FXScaleTop := CreateScaleFor(FLayout.XAxisTop.AxisType);
+    FXScaleTop.IntegerTicks := FLayout.XAxisTop.IntegerTicks;
+    if (FLayout.XAxisTop.AxisType = cpatCategory) and (Length(FLayout.XAxisTop.Categories) > 0) then
+    begin
+      TChartCategoryScale(FXScaleTop).SetCategories(FLayout.XAxisTop.Categories);
+      TChartCategoryScale(FXScaleTop).Stride := FLayout.XAxisTop.LabelInterval + 1;
+      if not FLayout.XAxisTop.AutoRange then
+      begin
+        FXScaleTop.SetDomain(FLayout.XAxisTop.RangeMin, FLayout.XAxisTop.RangeMax);
+      end;
+    end
+    else
+    begin
+      FXScaleTop.SetDomain(FLayout.XAxisTop.RangeMin, FLayout.XAxisTop.RangeMax);
+    end;
+
+    FContext.XScaleTop := FXScaleTop;
+  end;
+
+  if FUseRight then
+  begin
+    FYScaleRight := CreateScaleFor(FLayout.YAxisRight.AxisType);
+    FYScaleRight.IntegerTicks := FLayout.YAxisRight.IntegerTicks;
+    FYScaleRight.SetDomain(FLayout.YAxisRight.RangeMin, FLayout.YAxisRight.RangeMax);
+    FContext.YScaleRight := FYScaleRight;
+  end;
+end;
+
+procedure TPlotDrawing.TakeTicks;
+begin
+  // X 틱 목표 개수: 범주 축은 실제 라벨 폭 기준(날짜 등 넓은 라벨 겹침 방지),
+  // 그 외 축은 80px 기준.
+  var LXTarget := Max(2, Round(FBase.Width / 80));
+  if FLayout.XAxis.AxisType = cpatCategory then
+  begin
+    LXTarget := Max(2, Trunc(FBase.Width / TChartAxisRenderer.CategoryPitch(FCanvas, FLayout.XAxis, True)));
+  end;
+
+  FContext.XTicks := TicksOf(FLayout.XAxis, FXScale, LXTarget);
+
+  // Y 는 50px 기준. 범주 축은 글자 높이로 잰다 — 겹치지 않는 한 이름을 모두 적는다.
+  var LYTarget := Max(2, Round(FBase.Height / 50));
+  if FLayout.YAxis.AxisType = cpatCategory then
+  begin
+    LYTarget := Max(2, Trunc(FBase.Height / TChartAxisRenderer.CategoryPitch(FCanvas, FLayout.YAxis, False)));
+  end;
+
+  FContext.YTicks := TicksOf(FLayout.YAxis, FYScale, LYTarget);
+
+  // 숫자 축 틱 라벨에 사용자 포맷/단위 적용 (프로퍼티는 var 인자로 못 넘기므로 로컬 경유)
+  var LXTicksF := FContext.XTicks;
+  ApplyTickFormat(LXTicksF, FLayout.XAxis);
+  FContext.XTicks := LXTicksF;
+
+  var LYTicksF := FContext.YTicks;
+  ApplyTickFormat(LYTicksF, FLayout.YAxis);
+  FContext.YTicks := LYTicksF;
+  if FUseTop then
+  begin
+    FContext.XTicksTop := TicksOf(FLayout.XAxisTop, FXScaleTop, Max(2, Round(FBase.Width / 80)));
+  end;
+
+  if FUseRight then
+  begin
+    FContext.YTicksRight := TicksOf(FLayout.YAxisRight, FYScaleRight, Max(2, Round(FBase.Height / 50)));
+  end;
+end;
+
+// 자동 여백 — 4변 각각 축 라벨/틱/제목으로 산출
+procedure TPlotDrawing.FitMargin;
+begin
+  var LXExtent := AxisExtent(FCanvas, FLayout.XAxis, FContext.XTicks, True);
+  // 주 X축이 상단이면 보조 X축은 하단으로 간다.
+  var LXOtherExtent: Single := 8;
+  if FUseTop then
+  begin
+    LXOtherExtent := AxisExtent(FCanvas, FLayout.XAxisTop, FContext.XTicksTop, True);
+  end;
+
+  var LXMainAtTop := FLayout.XAxis.Position = cpapTop;
+  FMargin.Top := if LXMainAtTop then LXExtent else LXOtherExtent;
+  FMargin.Bottom := if LXMainAtTop then LXOtherExtent else LXExtent;
+
+  // 주 Y축이 오른쪽이면 보조 Y축은 왼쪽으로 간다.
+  var LMainExtent := AxisExtent(FCanvas, FLayout.YAxis, FContext.YTicks, False);
+  var LOtherExtent: Single := 8;
+  if FUseRight then
+  begin
+    LOtherExtent := AxisExtent(FCanvas, FLayout.YAxisRight, FContext.YTicksRight, False);
+  end;
+
+  var LMainAtRight := FLayout.YAxis.Position = cpapRight;
+  FMargin.Left := if LMainAtRight then LOtherExtent else LMainExtent;
+  FMargin.Right := if LMainAtRight then LMainExtent else LOtherExtent;
+
+  // visualMap 우측 범례 공간 확보
+  if Length(FLayout.VisualMapPieces) > 0 then
+  begin
+    FMargin.Right := Max(FMargin.Right, 92);
+  end;
+
+  // endLabel(라인 끝 라벨) 공간 확보 — 이름+값이 우측 여백에 들어가도록.
+  for var LET in FFigure.Data do
+  begin
+    if LET.Visible and LET.EndLabel then
+    begin
+      FMargin.Right := Max(FMargin.Right, 130);
+      Break;
+    end;
+  end;
+
+  FMargin.Left := Max(FMargin.Left, FLayout.MinMargin.Left);
+  FMargin.Top := Max(FMargin.Top, FLayout.MinMargin.Top);
+  FMargin.Right := Max(FMargin.Right, FLayout.MinMargin.Right);
+  FMargin.Bottom := Max(FMargin.Bottom, FLayout.MinMargin.Bottom);
+end;
+
+// 여백에 제목·범례·슬라이더의 자리를 더해 plot 의 자리를 정한다
+procedure TPlotDrawing.PlacePlot;
+begin
+  // 외부마진(chart.margin) — 컨트롤 가장자리와 콘텐츠(제목·플롯·테두리) 사이 여백. 4변에 가산(기본 0=변화 없음).
+  FMargin.Left := FMargin.Left + FLayout.OuterMargin.Left;
+  FMargin.Right := FMargin.Right + FLayout.OuterMargin.Right;
+  FMargin.Top := FMargin.Top + FLayout.OuterMargin.Top;
+  FMargin.Bottom := FMargin.Bottom + FLayout.OuterMargin.Bottom;
+
+  // 제목 밴드는 콘텐츠 최상단(외부마진 안쪽)에 그린다 — FMargin.Top 에 이미 들어간 상단 X축
+  // 예약분을 더하지 않는다. (더하면 상단축은 plot 근처에 그려지는데 맨 위에 그 높이만큼 빈 공간이
+  // 남는다.) 상단축은 plot.Top 기준으로 별도 렌더되고, 제목/범례는 그 위 밴드에 순서대로 놓인다.
+  FTitleBandTop := FBase.Top + FLayout.OuterMargin.Top + FLayout.TitleTop;
+  var LTitleH: Single := 0;
+  if FLayout.Title <> '' then
+  begin
+    LTitleH := TitleBandHeight(FCanvas, FLayout);
+    FMargin.Top := FMargin.Top + LTitleH + FLayout.TitleTop;
+  end;
+
+  // 상단 범례 공간 확보 — 제목 아래에 범례 밴드.
+  if FLayout.ShowLegend then
+  begin
+    // 범례는 plot 폭 안에서 줄을 넘긴다 — 그릴 때와 같은 폭으로 재야 줄 수가 맞는다
+    FMargin.Top := FMargin.Top + TChartLegendRenderer.ReservedTopHeight(FFigure, FCanvas,
+      FBase.Width - FMargin.Left - FMargin.Right - 16);
+  end;
+
+  // dataZoom 슬라이더 밴드(하단) 공간 확보.
+  FZoomHeight := 0;
+  if FLayout.ShowDataZoom then
+  begin
+    FZoomHeight := 40;
+    FMargin.Bottom := FMargin.Bottom + FZoomHeight;
+  end;
+
+  FPlotRect := TRectF.Create(FBase.Left + FMargin.Left, FBase.Top + FMargin.Top,
+    FBase.Right - FMargin.Right, FBase.Bottom - FMargin.Bottom);
+end;
+
+procedure TPlotDrawing.SetScaleRanges;
+begin
+  FContext.PlotRect := FPlotRect;
+  FContext.BaseRect := FBase;
+  FContext.LabelColor := FLayout.LabelColor;
+  // 트레이스 라벨 폰트 — 따로 정하지 않았으면 X 축 라벨과 같다
+  FContext.FontName := if FLayout.LabelFontName <> '' then FLayout.LabelFontName else FLayout.XAxis.LabelFontName;
+  FXScale.SetRange(FPlotRect.Left, FPlotRect.Right);
+  // Y 는 기본적으로 (아래=최소, 위=최대). inverse 면 뒤집는다.
+  if FLayout.YAxis.Inverse then
+  begin
+    FYScale.SetRange(FPlotRect.Top, FPlotRect.Bottom);
+  end
+  else
+  begin
+    FYScale.SetRange(FPlotRect.Bottom, FPlotRect.Top);
+  end;
+  if FUseTop then
+  begin
+    FXScaleTop.SetRange(FPlotRect.Left, FPlotRect.Right);
+  end;
+
+  if FUseRight then
+  begin
+    if FLayout.YAxisRight.Inverse then
+    begin
+      FYScaleRight.SetRange(FPlotRect.Top, FPlotRect.Bottom);
+    end
+    else
+    begin
+      FYScaleRight.SetRange(FPlotRect.Bottom, FPlotRect.Top);
+    end;
+  end;
+end;
+
+procedure TPlotDrawing.ReportPlot;
+begin
+  FInfo.PlotRect := FPlotRect;
+  // hover 히트테스트가 렌더와 동일 매핑을 쓰도록 실제 스케일 도메인을 저장.
+  // (category 축은 [-0.5, N-0.5] 라 Layout.RangeMin/Max 와 다름 → 툴팁 위치 어긋남 방지)
+  FInfo.XMin := FXScale.DomainMin;
+  FInfo.XMax := FXScale.DomainMax;
+  FInfo.YMin := FYScale.DomainMin;
+  FInfo.YMax := FYScale.DomainMax;
+  // 축 종류(로그 보간)와 보조축 도메인 — 이중축·로그축 호버/줌 매핑용
+  FInfo.XAxisType := FLayout.XAxis.AxisType;
+  FInfo.YAxisType := FLayout.YAxis.AxisType;
+  FInfo.YInverse := FLayout.YAxis.Inverse;
+  FInfo.HasXTop := Assigned(FXScaleTop);
+  if FInfo.HasXTop then
+  begin
+    FInfo.XTopMin := FXScaleTop.DomainMin;
+    FInfo.XTopMax := FXScaleTop.DomainMax;
+    FInfo.XTopAxisType := FLayout.XAxisTop.AxisType;
+  end;
+
+  FInfo.HasYRight := Assigned(FYScaleRight);
+  if FInfo.HasYRight then
+  begin
+    FInfo.YRightMin := FYScaleRight.DomainMin;
+    FInfo.YRightMax := FYScaleRight.DomainMax;
+    FInfo.YRightAxisType := FLayout.YAxisRight.AxisType;
+    FInfo.YRightInverse := FLayout.YAxisRight.Inverse;
+  end;
+
+  FInfo.Valid := True;
+end;
+
+procedure TPlotDrawing.DrawGround;
+begin
+  FCanvas.FillRect(FPlotRect, FLayout.PlotColor);
+  // plot 영역 테두리(4변) — 차트 영역을 명확히 보이게 한다.
+  FCanvas.StrokeRect(FPlotRect, FLayout.AxisColor, 1);
+
+  if FLayout.SplitArea then
+  begin
+    DrawSplitArea;
+  end;
+
+  if FLayout.ShowAxes then
+  begin
+    TChartAxisRenderer.DrawGrid(FContext, FCanvas, FLayout);
+  end;
+
+  // 표시영역(markArea) — Charting.Marks
+  DrawMarkAreas(FCanvas, FLayout, FXScale, FPlotRect);
+end;
+
+// splitArea — 교대 세로 배경 밴드(주 X 틱 사이). 홀수 밴드만 연한 색
+procedure TPlotDrawing.DrawSplitArea;
+begin
+  var LEdges: TArray<Single> := [FPlotRect.Left];
+  for var LT in FContext.XTicks do
+  begin
+    if not LT.IsMinor then
+    begin
+      var LEx := FXScale.Map(LT.Value);
+      if (LEx > FPlotRect.Left + 0.5) and (LEx < FPlotRect.Right - 0.5) then
+      begin
+        LEdges := LEdges + [LEx];
+      end;
+    end;
+  end;
+
+  LEdges := LEdges + [FPlotRect.Right];
+  for var I := 0 to High(LEdges) - 1 do
+  begin
+    if I mod 2 = 1 then
+    begin
+      FCanvas.FillRect(TRectF.Create(LEdges[I], FPlotRect.Top, LEdges[I + 1], FPlotRect.Bottom),
+        Argb($14000000));
+    end;
+  end;
+end;
+
+procedure TPlotDrawing.DrawTraces;
+begin
+  var LBarSlotCounts: TArray<Integer>;
+  var LBarSlots := AssignBarSlots(FFigure, LBarSlotCounts);
+  FInfo.BarSlots := LBarSlots;
+  FInfo.BarSlotCounts := LBarSlotCounts;
+
+  // 트레이스 클립 — reveal(<1) 이면 왼쪽 진행률 만큼만 노출(라인이 왼→오 로 그려지는 효과).
+  FTraceClip := FPlotRect;
+  if FReveal < 1.0 then
+  begin
+    FTraceClip.Right := FPlotRect.Left + Max(0, FReveal) * FPlotRect.Width;
+  end;
+
+  FCanvas.PushClip(FTraceClip);
+  try
+    for var I := 0 to FFigure.Data.Count - 1 do
+    begin
+      var LTrace := FFigure.Data[I];
+      if not LTrace.Visible then
+      begin
+        Continue;
+      end;
+
+      var LRenderer := TChartTraceRegistry.Find(LTrace.TraceType);
+      if LRenderer = nil then
+      begin
+        // 미등록 타입 — 조용히 사라지면 uses 누락을 디버깅하기 어렵다. 타입당 1회 경고.
+        TChartTraceRegistry.WarnUnregistered(LTrace.TraceType);
+        Continue;
+      end;
+
+      FContext.BarGroupCount := LBarSlotCounts[I];
+      FContext.BarGroupIndex := LBarSlots[I];
+      DrawTrace(LRenderer, LTrace, I);
+    end;
+  finally
+    FCanvas.PopClip;
+  end;
+end;
+
+procedure TPlotDrawing.DrawTrace(const ARenderer: IChartTraceRenderer; ATrace: TChartTrace; AIndex: Integer);
+begin
+  // 트레이스가 배정한 축의 스케일로 교체 후 렌더
+  if (ATrace.HAxis = chaTop) and (FXScaleTop <> nil) then
+  begin
+    FContext.XScale := FXScaleTop;
+  end
+  else
+  begin
+    FContext.XScale := FXScale;
+  end;
+
+  if (ATrace.VAxis = cvaRight) and (FYScaleRight <> nil) then
+  begin
+    FContext.YScale := FYScaleRight;
+  end
+  else
+  begin
+    FContext.YScale := FYScale;
+  end;
+
+  // 호버 강조(ECharts focus:'series'): 대상은 선 굵게, 나머지는 알파를 낮춰 흐리게.
+  // 트레이스의 Line/Fill/Marker 색·폭을 일시 변경 후 렌더가 끝나면 원복한다.
+  var LSaveLineColor := ATrace.Line.Color;
+  var LSaveLineWidth := ATrace.Line.Width;
+  var LSaveFillColor := ATrace.Fill.Color;
+  var LSaveFillColor2 := ATrace.Fill.Color2;
+  var LSaveMarkerColor := ATrace.Marker.Color;
+  var LSaveMarkerArr := ATrace.Marker.ColorArray;
+  if FEmphasisIndex >= 0 then
+  begin
+    if AIndex = FEmphasisIndex then
+    begin
+      if ATrace.Line.Width < 0.1 then
+      begin
+        ATrace.Line.Width := 2;
+      end;
+
+      ATrace.Line.Width := ATrace.Line.Width * 1.7;
+    end
+    else
+    begin
+      ATrace.Line.Color := DimAlpha(LSaveLineColor, 0.2);
+      ATrace.Fill.Color := DimAlpha(LSaveFillColor, 0.2);
+      ATrace.Fill.Color2 := DimAlpha(LSaveFillColor2, 0.2);
+      ATrace.Marker.Color := DimAlpha(LSaveMarkerColor, 0.2);
+      if Length(LSaveMarkerArr) > 0 then
+      begin
+        var LDimArr: TArray<TChartColor>;
+        SetLength(LDimArr, Length(LSaveMarkerArr));
+        for var K := 0 to High(LSaveMarkerArr) do
+        begin
+          LDimArr[K] := DimAlpha(LSaveMarkerArr[K], 0.2);
+        end;
+
+        ATrace.Marker.ColorArray := LDimArr;
+      end;
+    end;
+  end;
+
+  try
+    ARenderer.Render(ATrace, FContext, FCanvas);
+  finally
+    if FEmphasisIndex >= 0 then
+    begin
+      ATrace.Line.Color := LSaveLineColor;
+      ATrace.Line.Width := LSaveLineWidth;
+      ATrace.Fill.Color := LSaveFillColor;
+      ATrace.Fill.Color2 := LSaveFillColor2;
+      ATrace.Marker.Color := LSaveMarkerColor;
+      ATrace.Marker.ColorArray := LSaveMarkerArr;
+    end;
+  end;
+end;
+
+procedure TPlotDrawing.DrawEndLabels;
+begin
+  // endLabel — 라인 끝(reveal 팁)에 'Name: 값' 라벨. plot 우측 여백에 클립 없이 표시.
+  var LHasEndLabel := False;
+  for var LT in FFigure.Data do
+  begin
+    if LT.Visible and LT.EndLabel then
+    begin
+      LHasEndLabel := True;
+      Break;
+    end;
+  end;
+
+  if LHasEndLabel then
+  begin
+    FCanvas.SetFont(FLayout.XAxis.LabelFontName, 9);
+    var LClipX := FPlotRect.Left + Max(0, Min(1, FReveal)) * FPlotRect.Width;
+    for var LT in FFigure.Data do
+    begin
+      if (not LT.Visible) or (not LT.EndLabel) then
+      begin
+        Continue;
+      end;
+
+      var LEN := Min(Length(LT.X), Length(LT.Y));
+      if LEN = 0 then
+      begin
+        Continue;
+      end;
+
+      var LXs := FXScale;
+      if (LT.HAxis = chaTop) and (FXScaleTop <> nil) then
+      begin
+        LXs := FXScaleTop;
+      end;
+
+      var LYs := FYScale;
+      if (LT.VAxis = cvaRight) and (FYScaleRight <> nil) then
+      begin
+        LYs := FYScaleRight;
+      end;
+
+      // 팁 인덱스 — reveal 클립 경계 안의 마지막 유효점
+      var LTip := -1;
+      for var I := 0 to LEN - 1 do
+      begin
+        if IsNan(LT.X[I]) or IsNan(LT.Y[I]) then
+        begin
+          Continue;
+        end;
+
+        if LXs.Map(LT.X[I]) <= LClipX + 0.5 then
+        begin
+          LTip := I;
+        end;
+      end;
+
+      if LTip < 0 then
+      begin
+        Continue;
+      end;
+
+      var LEPx := LXs.Map(LT.X[LTip]);
+      var LEPy := LYs.Map(LT.Y[LTip]);
+      var LTxt := LT.Name + ': ' + FormatRounded(LT.Y[LTip]);
+      FCanvas.DrawText(LTxt, LEPx + 6, LEPy - 7, LT.Line.Color, ctaLeft);
+    end;
+  end;
+end;
+
+procedure TPlotDrawing.DrawTopTexts;
+begin
+  // 트레이스가 맡긴 글(막대 값) — 모든 트레이스 위에. reveal 중이면 드러난 데까지만
+  for var LTopText in FContext.TopTexts do
+  begin
+    if LTopText.X <= FTraceClip.Right + 0.5 then
+    begin
+      FCanvas.SetFont(FContext.FontName, LTopText.FontSize);
+      FCanvas.DrawText(LTopText.Text, LTopText.X, Max(FBase.Top, LTopText.Y), LTopText.Color, LTopText.Align);
+    end;
+  end;
+end;
+
+procedure TPlotDrawing.DrawMarksAndAxes;
+begin
+  // 기준선(markLine) — Charting.Marks 로 이동(순수 분리)
+  DrawMarkLines(FCanvas, FLayout, FXScale, FYScale, FPlotRect, FBase);
+
+  // 표시점(markPoint) — Charting.Marks 로 이동(순수 분리)
+  DrawMarkPoints(FCanvas, FLayout, FXScale, FYScale);
+
+  if FLayout.ShowAxes then
+  begin
+    TChartAxisRenderer.DrawAxes(FContext, FCanvas, FLayout);
+  end;
+end;
+
+// dataZoom 슬라이더(단일 plot) — 하단 밴드
+procedure TPlotDrawing.DrawZoomSlider;
+begin
+  var LSliderRect := TRectF.Create(FPlotRect.Left, FBase.Bottom - FZoomHeight + 6,
+    FPlotRect.Right, FBase.Bottom - 6);
+  var LPrevTr: TChartTrace := nil;
+  if FFigure.Data.Count > 0 then
+  begin
+    LPrevTr := FFigure.Data[0];
+  end;
+
+  DrawSlider(FCanvas, LSliderRect, LPrevTr, FLayout.DataZoomStart, FLayout.DataZoomEnd, FInfo);
+end;
+
+// 제목·toolbox 아이콘·graphic 요소 — Charting.Decor. 테두리는 맨 위에
+procedure TPlotDrawing.DrawDecor;
+begin
+  DrawTitle(FCanvas, FLayout, FBase, FMargin.Left, FTitleBandTop, FInfo.TitleRect, FInfo.SubtitleRect);
+  DrawToolbox(FCanvas, FLayout, FBase, FMargin.Right, FTitleBandTop);
+  DrawGraphics(FCanvas, FLayout, FBase);
+  if FLayout.ShowBorder and (FLayout.BorderWidth > 0) then
+  begin
+    DrawBorder;
+  end;
+end;
+
+// 차트 테두리(chart.borderWidth) — 외부마진 안쪽 콘텐츠 사각형
+procedure TPlotDrawing.DrawBorder;
+begin
+  var LBorderRect := TRectF.Create(
+    FBase.Left + FLayout.OuterMargin.Left,
+    FBase.Top + FLayout.OuterMargin.Top,
+    FBase.Right - FLayout.OuterMargin.Right,
+    FBase.Bottom - FLayout.OuterMargin.Bottom);
+  FCanvas.StrokeRect(LBorderRect, FLayout.BorderColor, FLayout.BorderWidth);
+end;
+
 class function TChartPipeline.RenderAt(AFigure: TChartFigure; const ACanvas: TCanvasBase;
   const ABase: TRectF): TChartPlotInfo;
 begin
@@ -1546,630 +2310,17 @@ begin
     Exit;
   end;
 
-  var LPlotW := ABase.Width;
-  var LPlotH := ABase.Height;
-
-  var LLayout := AFigure.Layout;
-
-  // 보조축(상단 X/우측 Y) 사용 여부 — 트레이스 배정으로 결정
-  var LUseTop := False;
-  var LUseRight := False;
-  for var LTrace in AFigure.Data do
-  begin
-    if LTrace.Visible then
-    begin
-      if LTrace.HAxis = chaTop then
-      begin
-        LUseTop := True;
-      end;
-
-      if LTrace.VAxis = cvaRight then
-      begin
-        LUseRight := True;
-      end;
-    end;
-  end;
-
-  // 1) Prepare — 축별 autorange(배정 트레이스만 집계)
-  ResolveAutoRange(AFigure, LLayout.XAxis, True, False, NegInfinity, Infinity);
-
-  // dataZoom(단일 plot) — 선택 창을 이번 렌더의 X 범위로만 적용(스크롤/줌).
-  // AutoRange 플래그는 보존(지역 LXWindowed) — 렌더가 모델 설정을 영구 변경하지 않는다.
-  // RangeMin/Max 는 AutoRange 스크래치 규약(매 렌더 재계산)과 동일 취급이라 되써도 무해.
-  var LXWindowed := LLayout.ShowDataZoom
-    and ApplyDataZoom(AFigure, LLayout.XAxis, LLayout.DataZoomStart, LLayout.DataZoomEnd);
-
-  { Y 는 X 가 줌(dataZoom 창 또는 AutoRange=False)되어 있으면 보이는 X 구간 데이터에만 맞춘다. }
-  var LYFilterMin := NegInfinity;
-  var LYFilterMax := Infinity;
-  if LXWindowed or (not LLayout.XAxis.AutoRange) then
-  begin
-    LYFilterMin := LLayout.XAxis.RangeMin;
-    LYFilterMax := LLayout.XAxis.RangeMax;
-  end;
-  ResolveAutoRange(AFigure, LLayout.YAxis, False, False, LYFilterMin, LYFilterMax);
-
-  if LUseTop then
-  begin
-    ResolveAutoRange(AFigure, LLayout.XAxisTop, True, True, NegInfinity, Infinity);
-  end;
-
-  if LUseRight then
-  begin
-    ResolveAutoRange(AFigure, LLayout.YAxisRight, False, True, NegInfinity, Infinity);
-  end;
-
-  var LCtx := TChartRenderContext.Create;
-  LCtx.AnimPhase := AAnimPhase;
-  LCtx.RevealFrac := AReveal;
-  if LLayout.XAxis.AxisType = cpatCategory then
-  begin
-    LCtx.XCategories := LLayout.XAxis.Categories;
-  end;
-
-  if LLayout.YAxis.AxisType = cpatCategory then
-  begin
-    LCtx.YCategories := LLayout.YAxis.Categories;
-  end;
-
-  var LXScale := CreateScaleFor(LLayout.XAxis.AxisType);
-  var LYScale := CreateScaleFor(LLayout.YAxis.AxisType);
-  LXScale.IntegerTicks := LLayout.XAxis.IntegerTicks;
-  LYScale.IntegerTicks := LLayout.YAxis.IntegerTicks;
-  var LXScaleTop: TChartScale := nil;
-  var LYScaleRight: TChartScale := nil;
+  var LPlot := TPlotDrawing.Create(AFigure, ACanvas, ABase, AEmphasisIndex, AReveal);
   try
-    // 2) Scale 도메인. 범주 축은 SetCategories 가 라벨 + 전체 도메인([-0.5,N-0.5])을 설정하되,
-    //    줌/팬(AutoRange=False)이면 그 범위로 도메인을 덮어써 일부 범주만 보이게 한다.
-    if (LLayout.XAxis.AxisType = cpatCategory) and (Length(LLayout.XAxis.Categories) > 0) then
+    LPlot.Place(AAnimPhase);
+    if not AMeasureOnly then
     begin
-      TChartCategoryScale(LXScale).SetCategories(LLayout.XAxis.Categories);
-      TChartCategoryScale(LXScale).Stride := LLayout.XAxis.LabelInterval + 1;
-      if LXWindowed or (not LLayout.XAxis.AutoRange) then
-        LXScale.SetDomain(LLayout.XAxis.RangeMin, LLayout.XAxis.RangeMax);
-    end
-    else
-      LXScale.SetDomain(LLayout.XAxis.RangeMin, LLayout.XAxis.RangeMax);
-
-    if (LLayout.YAxis.AxisType = cpatCategory) and (Length(LLayout.YAxis.Categories) > 0) then
-    begin
-      TChartCategoryScale(LYScale).SetCategories(LLayout.YAxis.Categories);
-      TChartCategoryScale(LYScale).Stride := LLayout.YAxis.LabelInterval + 1;
-      if not LLayout.YAxis.AutoRange then
-        LYScale.SetDomain(LLayout.YAxis.RangeMin, LLayout.YAxis.RangeMax);
-    end
-    else
-      LYScale.SetDomain(LLayout.YAxis.RangeMin, LLayout.YAxis.RangeMax);
-    LCtx.XScale := LXScale;
-    LCtx.YScale := LYScale;
-
-    if LUseTop then
-    begin
-      LXScaleTop := CreateScaleFor(LLayout.XAxisTop.AxisType);
-      LXScaleTop.IntegerTicks := LLayout.XAxisTop.IntegerTicks;
-      if (LLayout.XAxisTop.AxisType = cpatCategory) and (Length(LLayout.XAxisTop.Categories) > 0) then
-      begin
-        TChartCategoryScale(LXScaleTop).SetCategories(LLayout.XAxisTop.Categories);
-        TChartCategoryScale(LXScaleTop).Stride := LLayout.XAxisTop.LabelInterval + 1;
-        if not LLayout.XAxisTop.AutoRange then
-        begin
-          LXScaleTop.SetDomain(LLayout.XAxisTop.RangeMin, LLayout.XAxisTop.RangeMax);
-        end;
-      end
-      else
-      begin
-        LXScaleTop.SetDomain(LLayout.XAxisTop.RangeMin, LLayout.XAxisTop.RangeMax);
-      end;
-
-      LCtx.XScaleTop := LXScaleTop;
+      LPlot.Draw(AClearBg, ADrawDecor);
     end;
 
-    if LUseRight then
-    begin
-      LYScaleRight := CreateScaleFor(LLayout.YAxisRight.AxisType);
-      LYScaleRight.IntegerTicks := LLayout.YAxisRight.IntegerTicks;
-      LYScaleRight.SetDomain(LLayout.YAxisRight.RangeMin, LLayout.YAxisRight.RangeMax);
-      LCtx.YScaleRight := LYScaleRight;
-    end;
-
-    var LMargin := LLayout.Margin;
-    if LLayout.ShowAxes then
-    begin
-      // X 틱 목표 개수: 범주 축은 실제 라벨 폭 기준(날짜 등 넓은 라벨 겹침 방지),
-      // 그 외 축은 80px 기준.
-      var LXTarget := Max(2, Round(LPlotW / 80));
-      if LLayout.XAxis.AxisType = cpatCategory then
-      begin
-        LXTarget := Max(2, Trunc(LPlotW / TChartAxisRenderer.CategoryPitch(ACanvas, LLayout.XAxis, True)));
-      end;
-
-      LCtx.XTicks := TicksOf(LLayout.XAxis, LXScale, LXTarget);
-
-      // Y 는 50px 기준. 범주 축은 글자 높이로 잰다 — 겹치지 않는 한 이름을 모두 적는다.
-      var LYTarget := Max(2, Round(LPlotH / 50));
-      if LLayout.YAxis.AxisType = cpatCategory then
-      begin
-        LYTarget := Max(2, Trunc(LPlotH / TChartAxisRenderer.CategoryPitch(ACanvas, LLayout.YAxis, False)));
-      end;
-
-      LCtx.YTicks := TicksOf(LLayout.YAxis, LYScale, LYTarget);
-
-      // 숫자 축 틱 라벨에 사용자 포맷/단위 적용 (프로퍼티는 var 인자로 못 넘기므로 로컬 경유)
-      var LXTicksF := LCtx.XTicks;
-      ApplyTickFormat(LXTicksF, LLayout.XAxis);
-      LCtx.XTicks := LXTicksF;
-
-      var LYTicksF := LCtx.YTicks;
-      ApplyTickFormat(LYTicksF, LLayout.YAxis);
-      LCtx.YTicks := LYTicksF;
-      if LUseTop then
-      begin
-        LCtx.XTicksTop := TicksOf(LLayout.XAxisTop, LXScaleTop, Max(2, Round(LPlotW / 80)));
-      end;
-
-      if LUseRight then
-      begin
-        LCtx.YTicksRight := TicksOf(LLayout.YAxisRight, LYScaleRight, Max(2, Round(LPlotH / 50)));
-      end;
-
-      // 3) 자동 마진 — 4변 각각 축 라벨/틱/제목으로 산출
-      if LLayout.AutoMargin then
-      begin
-        var LXExtent := AxisExtent(ACanvas, LLayout.XAxis, LCtx.XTicks, True);
-        // 주 X축이 상단이면 보조 X축은 하단으로 간다.
-        var LXOtherExtent: Single := 8;
-        if LUseTop then
-        begin
-          LXOtherExtent := AxisExtent(ACanvas, LLayout.XAxisTop, LCtx.XTicksTop, True);
-        end;
-
-        var LXMainAtTop := LLayout.XAxis.Position = cpapTop;
-        LMargin.Top := if LXMainAtTop then LXExtent else LXOtherExtent;
-        LMargin.Bottom := if LXMainAtTop then LXOtherExtent else LXExtent;
-
-        // 주 Y축이 오른쪽이면 보조 Y축은 왼쪽으로 간다.
-        var LMainExtent := AxisExtent(ACanvas, LLayout.YAxis, LCtx.YTicks, False);
-        var LOtherExtent: Single := 8;
-        if LUseRight then
-        begin
-          LOtherExtent := AxisExtent(ACanvas, LLayout.YAxisRight, LCtx.YTicksRight, False);
-        end;
-
-        var LMainAtRight := LLayout.YAxis.Position = cpapRight;
-        LMargin.Left := if LMainAtRight then LOtherExtent else LMainExtent;
-        LMargin.Right := if LMainAtRight then LMainExtent else LOtherExtent;
-
-        // visualMap 우측 범례 공간 확보
-        if Length(LLayout.VisualMapPieces) > 0 then
-        begin
-          LMargin.Right := Max(LMargin.Right, 92);
-        end;
-
-        // endLabel(라인 끝 라벨) 공간 확보 — 이름+값이 우측 여백에 들어가도록.
-        for var LET in AFigure.Data do
-        begin
-          if LET.Visible and LET.EndLabel then
-          begin
-            LMargin.Right := Max(LMargin.Right, 130);
-            Break;
-          end;
-        end;
-
-        LMargin.Left := Max(LMargin.Left, LLayout.MinMargin.Left);
-        LMargin.Top := Max(LMargin.Top, LLayout.MinMargin.Top);
-        LMargin.Right := Max(LMargin.Right, LLayout.MinMargin.Right);
-        LMargin.Bottom := Max(LMargin.Bottom, LLayout.MinMargin.Bottom);
-      end;
-    end;
-
-    // 외부마진(chart.margin) — 컨트롤 가장자리와 콘텐츠(제목·플롯·테두리) 사이 여백. 4변에 가산(기본 0=변화 없음).
-    LMargin.Left := LMargin.Left + LLayout.OuterMargin.Left;
-    LMargin.Right := LMargin.Right + LLayout.OuterMargin.Right;
-    LMargin.Top := LMargin.Top + LLayout.OuterMargin.Top;
-    LMargin.Bottom := LMargin.Bottom + LLayout.OuterMargin.Bottom;
-
-    // 제목 밴드는 콘텐츠 최상단(외부마진 안쪽)에 그린다 — LMargin.Top 에 이미 들어간 상단 X축
-    // 예약분을 더하지 않는다. (더하면 상단축은 plot 근처에 그려지는데 맨 위에 그 높이만큼 빈 공간이
-    // 남는다.) 상단축은 plot.Top 기준으로 별도 렌더되고, 제목/범례는 그 위 밴드에 순서대로 놓인다.
-    var LTitleBandTop := ABase.Top + LLayout.OuterMargin.Top + LLayout.TitleTop;
-    var LTitleH: Single := 0;
-    if LLayout.Title <> '' then
-    begin
-      LTitleH := TitleBandHeight(ACanvas, LLayout);
-      LMargin.Top := LMargin.Top + LTitleH + LLayout.TitleTop;
-    end;
-
-    // 상단 범례 공간 확보 — 제목 아래에 범례 밴드.
-    if LLayout.ShowLegend then
-    begin
-      // 범례는 plot 폭 안에서 줄을 넘긴다 — 그릴 때와 같은 폭으로 재야 줄 수가 맞는다
-      LMargin.Top := LMargin.Top + TChartLegendRenderer.ReservedTopHeight(AFigure, ACanvas,
-        ABase.Width - LMargin.Left - LMargin.Right - 16);
-    end;
-
-    // dataZoom 슬라이더 밴드(하단) 공간 확보.
-    var LZoomH: Single := 0;
-    if LLayout.ShowDataZoom then
-    begin
-      LZoomH := 40;
-      LMargin.Bottom := LMargin.Bottom + LZoomH;
-    end;
-
-    var LPlotRect := TRectF.Create(ABase.Left + LMargin.Left, ABase.Top + LMargin.Top,
-      ABase.Right - LMargin.Right, ABase.Bottom - LMargin.Bottom);
-    LCtx.PlotRect := LPlotRect;
-    LCtx.BaseRect := ABase;
-    LCtx.LabelColor := LLayout.LabelColor;
-    // 트레이스 라벨 폰트 — 따로 정하지 않았으면 X 축 라벨과 같다
-    LCtx.FontName := if LLayout.LabelFontName <> '' then LLayout.LabelFontName else LLayout.XAxis.LabelFontName;
-    LXScale.SetRange(LPlotRect.Left, LPlotRect.Right);
-    // Y 는 기본적으로 (아래=최소, 위=최대). inverse 면 뒤집는다.
-    if LLayout.YAxis.Inverse then
-    begin
-      LYScale.SetRange(LPlotRect.Top, LPlotRect.Bottom);
-    end
-    else
-    begin
-      LYScale.SetRange(LPlotRect.Bottom, LPlotRect.Top);
-    end;
-    if LUseTop then
-    begin
-      LXScaleTop.SetRange(LPlotRect.Left, LPlotRect.Right);
-    end;
-
-    if LUseRight then
-    begin
-      if LLayout.YAxisRight.Inverse then
-      begin
-        LYScaleRight.SetRange(LPlotRect.Top, LPlotRect.Bottom);
-      end
-      else
-      begin
-        LYScaleRight.SetRange(LPlotRect.Bottom, LPlotRect.Top);
-      end;
-    end;
-
-    Result.PlotRect := LPlotRect;
-    // hover 히트테스트가 렌더와 동일 매핑을 쓰도록 실제 스케일 도메인을 저장.
-    // (category 축은 [-0.5, N-0.5] 라 Layout.RangeMin/Max 와 다름 → 툴팁 위치 어긋남 방지)
-    Result.XMin := LXScale.DomainMin;
-    Result.XMax := LXScale.DomainMax;
-    Result.YMin := LYScale.DomainMin;
-    Result.YMax := LYScale.DomainMax;
-    // 축 종류(로그 보간)와 보조축 도메인 — 이중축·로그축 호버/줌 매핑용
-    Result.XAxisType := LLayout.XAxis.AxisType;
-    Result.YAxisType := LLayout.YAxis.AxisType;
-    Result.YInverse := LLayout.YAxis.Inverse;
-    Result.HasXTop := Assigned(LXScaleTop);
-    if Result.HasXTop then
-    begin
-      Result.XTopMin := LXScaleTop.DomainMin;
-      Result.XTopMax := LXScaleTop.DomainMax;
-      Result.XTopAxisType := LLayout.XAxisTop.AxisType;
-    end;
-
-    Result.HasYRight := Assigned(LYScaleRight);
-    if Result.HasYRight then
-    begin
-      Result.YRightMin := LYScaleRight.DomainMin;
-      Result.YRightMax := LYScaleRight.DomainMax;
-      Result.YRightAxisType := LLayout.YAxisRight.AxisType;
-      Result.YRightInverse := LLayout.YAxisRight.Inverse;
-    end;
-
-    Result.Valid := True;
-    if AMeasureOnly then
-    begin
-      Exit;
-    end;
-
-    // 4) Render — 배경 → 격자 → 트레이스(클립) → 축
-    if AClearBg then
-    begin
-      ACanvas.Clear(LLayout.PaperColor);
-    end;
-
-    ACanvas.FillRect(LPlotRect, LLayout.PlotColor);
-    // plot 영역 테두리(4변) — 차트 영역을 명확히 보이게 한다.
-    ACanvas.StrokeRect(LPlotRect, LLayout.AxisColor, 1);
-
-    // splitArea — 교대 세로 배경 밴드(주 X 틱 사이). 홀수 밴드만 연한 색.
-    if LLayout.SplitArea then
-    begin
-      var LEdges: TArray<Single> := [LPlotRect.Left];
-      for var LT in LCtx.XTicks do
-      begin
-        if not LT.IsMinor then
-        begin
-          var LEx := LXScale.Map(LT.Value);
-          if (LEx > LPlotRect.Left + 0.5) and (LEx < LPlotRect.Right - 0.5) then
-          begin
-            LEdges := LEdges + [LEx];
-          end;
-        end;
-      end;
-
-      LEdges := LEdges + [LPlotRect.Right];
-      for var I := 0 to High(LEdges) - 1 do
-      begin
-        if I mod 2 = 1 then
-        begin
-          ACanvas.FillRect(TRectF.Create(LEdges[I], LPlotRect.Top, LEdges[I + 1], LPlotRect.Bottom),
-            Argb($14000000));
-        end;
-      end;
-    end;
-
-    if LLayout.ShowAxes then
-    begin
-      TChartAxisRenderer.DrawGrid(LCtx, ACanvas, LLayout);
-    end;
-
-    // 표시영역(markArea) — Charting.Marks 로 이동(순수 분리)
-    DrawMarkAreas(ACanvas, LLayout, LXScale, LPlotRect);
-
-    var LBarSlotCounts: TArray<Integer>;
-    var LBarSlots := AssignBarSlots(AFigure, LBarSlotCounts);
-    Result.BarSlots := LBarSlots;
-    Result.BarSlotCounts := LBarSlotCounts;
-
-    // 트레이스 클립 — reveal(<1) 이면 왼쪽 진행률 만큼만 노출(라인이 왼→오 로 그려지는 효과).
-    var LTraceClip := LPlotRect;
-    if AReveal < 1.0 then
-    begin
-      LTraceClip.Right := LPlotRect.Left + Max(0, AReveal) * LPlotRect.Width;
-    end;
-
-    ACanvas.PushClip(LTraceClip);
-    try
-      var LTraceIdx := -1;
-      for var LTrace in AFigure.Data do
-      begin
-        Inc(LTraceIdx);
-        if not LTrace.Visible then
-        begin
-          Continue;
-        end;
-
-        var LRenderer := TChartTraceRegistry.Find(LTrace.TraceType);
-        if LRenderer <> nil then
-        begin
-          LCtx.BarGroupCount := LBarSlotCounts[LTraceIdx];
-          LCtx.BarGroupIndex := LBarSlots[LTraceIdx];
-
-          // 트레이스가 배정한 축의 스케일로 교체 후 렌더
-          if (LTrace.HAxis = chaTop) and (LXScaleTop <> nil) then
-          begin
-            LCtx.XScale := LXScaleTop;
-          end
-          else
-          begin
-            LCtx.XScale := LXScale;
-          end;
-
-          if (LTrace.VAxis = cvaRight) and (LYScaleRight <> nil) then
-          begin
-            LCtx.YScale := LYScaleRight;
-          end
-          else
-          begin
-            LCtx.YScale := LYScale;
-          end;
-
-          // 호버 강조(ECharts focus:'series'): 대상은 선 굵게, 나머지는 알파를 낮춰 흐리게.
-          // 트레이스의 Line/Fill/Marker 색·폭을 일시 변경 후 렌더가 끝나면 원복한다.
-          var LSaveLineColor := LTrace.Line.Color;
-          var LSaveLineWidth := LTrace.Line.Width;
-          var LSaveFillColor := LTrace.Fill.Color;
-          var LSaveFillColor2 := LTrace.Fill.Color2;
-          var LSaveMarkerColor := LTrace.Marker.Color;
-          var LSaveMarkerArr := LTrace.Marker.ColorArray;
-          if AEmphasisIndex >= 0 then
-          begin
-            if LTraceIdx = AEmphasisIndex then
-            begin
-              if LTrace.Line.Width < 0.1 then
-              begin
-                LTrace.Line.Width := 2;
-              end;
-
-              LTrace.Line.Width := LTrace.Line.Width * 1.7;
-            end
-            else
-            begin
-              LTrace.Line.Color := DimAlpha(LSaveLineColor, 0.2);
-              LTrace.Fill.Color := DimAlpha(LSaveFillColor, 0.2);
-              LTrace.Fill.Color2 := DimAlpha(LSaveFillColor2, 0.2);
-              LTrace.Marker.Color := DimAlpha(LSaveMarkerColor, 0.2);
-              if Length(LSaveMarkerArr) > 0 then
-              begin
-                var LDimArr: TArray<TChartColor>;
-                SetLength(LDimArr, Length(LSaveMarkerArr));
-                for var K := 0 to High(LSaveMarkerArr) do
-                begin
-                  LDimArr[K] := DimAlpha(LSaveMarkerArr[K], 0.2);
-                end;
-
-                LTrace.Marker.ColorArray := LDimArr;
-              end;
-            end;
-          end;
-
-          try
-            LRenderer.Render(LTrace, LCtx, ACanvas);
-          finally
-            if AEmphasisIndex >= 0 then
-            begin
-              LTrace.Line.Color := LSaveLineColor;
-              LTrace.Line.Width := LSaveLineWidth;
-              LTrace.Fill.Color := LSaveFillColor;
-              LTrace.Fill.Color2 := LSaveFillColor2;
-              LTrace.Marker.Color := LSaveMarkerColor;
-              LTrace.Marker.ColorArray := LSaveMarkerArr;
-            end;
-          end;
-        end
-        else
-        begin
-          // 미등록 타입 — 조용히 사라지면 uses 누락을 디버깅하기 어렵다. 타입당 1회 경고.
-          TChartTraceRegistry.WarnUnregistered(LTrace.TraceType);
-        end;
-      end;
-    finally
-      ACanvas.PopClip;
-    end;
-
-    // endLabel — 라인 끝(reveal 팁)에 'Name: 값' 라벨. plot 우측 여백에 클립 없이 표시.
-    var LHasEndLabel := False;
-    for var LT in AFigure.Data do
-    begin
-      if LT.Visible and LT.EndLabel then
-      begin
-        LHasEndLabel := True;
-        Break;
-      end;
-    end;
-
-    if LHasEndLabel then
-    begin
-      ACanvas.SetFont(LLayout.XAxis.LabelFontName, 9);
-      var LClipX := LPlotRect.Left + Max(0, Min(1, AReveal)) * LPlotRect.Width;
-      for var LT in AFigure.Data do
-      begin
-        if (not LT.Visible) or (not LT.EndLabel) then
-        begin
-          Continue;
-        end;
-
-        var LEN := Min(Length(LT.X), Length(LT.Y));
-        if LEN = 0 then
-        begin
-          Continue;
-        end;
-
-        var LXs := LXScale;
-        if (LT.HAxis = chaTop) and (LXScaleTop <> nil) then
-        begin
-          LXs := LXScaleTop;
-        end;
-
-        var LYs := LYScale;
-        if (LT.VAxis = cvaRight) and (LYScaleRight <> nil) then
-        begin
-          LYs := LYScaleRight;
-        end;
-
-        // 팁 인덱스 — reveal 클립 경계 안의 마지막 유효점
-        var LTip := -1;
-        for var I := 0 to LEN - 1 do
-        begin
-          if IsNan(LT.X[I]) or IsNan(LT.Y[I]) then
-          begin
-            Continue;
-          end;
-
-          if LXs.Map(LT.X[I]) <= LClipX + 0.5 then
-          begin
-            LTip := I;
-          end;
-        end;
-
-        if LTip < 0 then
-        begin
-          Continue;
-        end;
-
-        var LEPx := LXs.Map(LT.X[LTip]);
-        var LEPy := LYs.Map(LT.Y[LTip]);
-        var LTxt := LT.Name + ': ' + FormatRounded(LT.Y[LTip]);
-        ACanvas.DrawText(LTxt, LEPx + 6, LEPy - 7, LT.Line.Color, ctaLeft);
-      end;
-    end;
-
-    // 축/범례는 기본축 스케일 기준
-    LCtx.XScale := LXScale;
-    LCtx.YScale := LYScale;
-
-    // 트레이스가 맡긴 글(막대 값) — 모든 트레이스 위에. reveal 중이면 드러난 데까지만
-    for var LTopText in LCtx.TopTexts do
-    begin
-      if LTopText.X <= LTraceClip.Right + 0.5 then
-      begin
-        ACanvas.SetFont(LCtx.FontName, LTopText.FontSize);
-        ACanvas.DrawText(LTopText.Text, LTopText.X, Max(ABase.Top, LTopText.Y), LTopText.Color, LTopText.Align);
-      end;
-    end;
-
-    // 기준선(markLine) — Charting.Marks 로 이동(순수 분리)
-    DrawMarkLines(ACanvas, LLayout, LXScale, LYScale, LPlotRect, ABase);
-
-    // 표시점(markPoint) — Charting.Marks 로 이동(순수 분리)
-    DrawMarkPoints(ACanvas, LLayout, LXScale, LYScale);
-
-    if LLayout.ShowAxes then
-    begin
-      TChartAxisRenderer.DrawAxes(LCtx, ACanvas, LLayout);
-    end;
-
-    // visualMap piecewise 범례 — Charting.Decor 로 이동(순수 분리)
-    if ADrawDecor then
-    begin
-      DrawVisualMapPieces(ACanvas, LLayout, ABase, LTitleBandTop);
-    end;
-
-    if ADrawDecor and LLayout.ShowLegend then
-    begin
-      Result.Legend := TChartLegendRenderer.Draw(AFigure, LCtx, ACanvas);
-    end;
-
-    // dataZoom 슬라이더(단일 plot) — 하단 밴드에 렌더.
-    if LLayout.ShowDataZoom then
-    begin
-      var LSliderRect := TRectF.Create(LPlotRect.Left, ABase.Bottom - LZoomH + 6,
-        LPlotRect.Right, ABase.Bottom - 6);
-      var LPrevTr: TChartTrace := nil;
-      if AFigure.Data.Count > 0 then
-      begin
-        LPrevTr := AFigure.Data[0];
-      end;
-
-      DrawSlider(ACanvas, LSliderRect, LPrevTr, LLayout.DataZoomStart, LLayout.DataZoomEnd, Result);
-    end;
-
-    // 제목/부제 — Charting.Decor 로 이동(순수 분리)
-    if ADrawDecor then
-    begin
-      DrawTitle(ACanvas, LLayout, ABase, LMargin.Left, LTitleBandTop, Result.TitleRect, Result.SubtitleRect);
-    end;
-
-    // toolbox 아이콘 — Charting.Decor 로 이동(순수 분리)
-    if ADrawDecor then
-    begin
-      DrawToolbox(ACanvas, LLayout, ABase, LMargin.Right, LTitleBandTop);
-    end;
-
-    // graphic 요소 — Charting.Decor 로 이동(순수 분리)
-    if ADrawDecor then
-    begin
-      DrawGraphics(ACanvas, LLayout, ABase);
-    end;
-
-    // 차트 테두리(chart.borderWidth) — 외부마진 안쪽 콘텐츠 사각형에 그린다(맨 위, 기본 off).
-    if ADrawDecor and LLayout.ShowBorder and (LLayout.BorderWidth > 0) then
-    begin
-      var LBorderRect := TRectF.Create(
-        ABase.Left + LLayout.OuterMargin.Left,
-        ABase.Top + LLayout.OuterMargin.Top,
-        ABase.Right - LLayout.OuterMargin.Right,
-        ABase.Bottom - LLayout.OuterMargin.Bottom);
-      ACanvas.StrokeRect(LBorderRect, LLayout.BorderColor, LLayout.BorderWidth);
-    end;
+    Result := LPlot.Info;
   finally
-    LCtx.Free;
-    LXScale.Free;
-    LYScale.Free;
-    LXScaleTop.Free;
-    LYScaleRight.Free;
+    LPlot.Free;
   end;
 end;
 {$ENDREGION}
