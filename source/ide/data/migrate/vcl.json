@@ -914,6 +914,30 @@
       "props": {"ImeMode": "drop", "OEMConvert": "drop", "Zoom": "drop", "OnResizeRequest": "drop", "OnSaveClipboard": "drop", "OnProtectChange": {"report": "not asked: Protected text is not guarded by an event"}, "Print": {"report": "no printing of its own: print its text, or a report"}}
     },
     {
+      "unit": "Winapi.GDIPAPI",
+      "for": ["Winapi.GDIPAPI"],
+      "words": [" gdipapi", ",gdipapi", ".gdipapi", "\tgdipapi", "\ngdipapi", " gdipobj", ",gdipobj", ".gdipobj", "\tgdipobj", "\ngdipobj", " gdiputil", ",gdiputil", ".gdiputil", "\tgdiputil", "\ngdiputil"],
+      "classes": [],
+      "aliases": {},
+      "types": ["TGPPoint", "TGPPointF", "TGPRect", "TGPRectF", "TGPSize", "TGPSizeF", "TCharacterRange", "TPathData", "TMetafileHeader", "TBitmapData", "TEncoderParameter", "TEncoderParameters", "TImageCodecInfo", "TColorMatrix", "TColorMap", "TPropertyItem"]
+    },
+    {
+      "unit": "Winapi.GDIPOBJ",
+      "for": ["Winapi.GDIPOBJ"],
+      "words": [" gdipobj", ",gdipobj", ".gdipobj", "\tgdipobj", "\ngdipobj", " gdiputil", ",gdiputil", ".gdiputil", "\tgdiputil", "\ngdiputil"],
+      "classes": [],
+      "aliases": {},
+      "types": ["TGPMatrix", "TGPRegion", "TGPFontFamily", "TGPFontCollection", "TGPInstalledFontCollection", "TGPPrivateFontCollection", "TGPFont", "TGPStringFormat", "TGPImageAttributes", "TGPImage", "TGPBitmap", "TGPMetafile", "TGPCachedBitmap", "TGPBrush", "TGPSolidBrush", "TGPTextureBrush", "TGPLinearGradientBrush", "TGPHatchBrush", "TGPGraphicsPath", "TGPCustomLineCap", "TGPAdjustableArrowCap", "TGPPathGradientBrush", "TGPGraphicsPathIterator", "TGPPen", "TGPGraphics"]
+    },
+    {
+      "unit": "Winapi.GDIPUTIL",
+      "for": ["Winapi.GDIPUTIL"],
+      "words": [" gdiputil", ",gdiputil", ".gdiputil", "\tgdiputil", "\ngdiputil"],
+      "classes": [],
+      "aliases": {},
+      "types": []
+    },
+    {
       "unit": "DelphiJson",
       "for": ["System.JSON", "Data.DBXJSON"],
       "words": ["dbxjson", "system.json"],

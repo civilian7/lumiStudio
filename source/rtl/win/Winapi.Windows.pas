@@ -72,6 +72,15 @@ const
   ID_TRYAGAIN = IDTRYAGAIN;
   ID_CONTINUE = IDCONTINUE;
 
+  { THighContrast.dwFlags of SPI_GETHIGHCONTRAST; the metadata keeps them in Win32.UI.Accessibility, Delphi here }
+  HCF_HIGHCONTRASTON = $00000001;
+  HCF_AVAILABLE = $00000002;
+  HCF_HOTKEYACTIVE = $00000004;
+  HCF_CONFIRMHOTKEY = $00000008;
+  HCF_HOTKEYSOUND = $00000010;
+  HCF_INDICATOR = $00000020;
+  HCF_HOTKEYAVAILABLE = $00000040;
+
   kernel32 = 'kernel32.dll';
   user32 = 'user32.dll';
   gdi32 = 'gdi32.dll';
