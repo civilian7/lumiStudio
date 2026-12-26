@@ -149,6 +149,7 @@ type
     property Fill: string read FFill write FFill;
     property Frame: TReportSides read FFrame write FFrame default [];
     property FrameColor: string read FFrameColor write FFrameColor;
+    { millimetres; 0: no line on any side }
     property FrameWidth: Double read FFrameWidth write FFrameWidth;
     property FrameStyle: TReportLineStyle read FFrameStyle write FFrameStyle default lsSolid;
   end;

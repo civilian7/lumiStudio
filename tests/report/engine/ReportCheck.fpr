@@ -1318,6 +1318,20 @@ begin
     Pages.Free;
   end;
 
+  { a cell without lines, and one that has them in a row without }
+  Pages := Run('{''report'':1,''bands'':[{''type'':''title'',''height'':14,''items'':[{''type'':''table'',''width'':60,''height'':14,''columns'':[1,1],''rows'':[' +
+    '{''cells'':[''a'',{''text'':''b'',''frameWidth'':0}]},{''frameWidth'':0,''cells'':[''c'',{''text'':''d'',''frame'':[''top'']}]}]}]}]}', '{}');
+  try
+    var Sides := '';
+    for var Mark in Pages[0].Marks do
+      if Mark.Kind = rmCell then
+        Sides := Sides + Mark.Cell[0].Text + IntToStr(Ord(rsTop in Mark.Cell[0].Frame)) +
+          IntToStr(Ord(rsLeft in Mark.Cell[0].Frame)) + ' ';
+    CheckText('frameWidth 0 is no line', Sides, 'a11 b00 c00 d10 ');
+  finally
+    Pages.Free;
+  end;
+
   { one sheet has no pages }
   Pages := Table(Header + Carried + Row + PageRow + Total, '', Json);
   try

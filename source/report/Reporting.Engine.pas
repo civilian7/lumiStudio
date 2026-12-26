@@ -1843,12 +1843,20 @@ begin
   ALook.Color := ReportColorOf(AStyle.Color, ALook.Color);
   ALook.Fill := ReportColorOf(AStyle.Fill, ALook.Fill);
   if AStyle.Frame <> [] then
+  begin
     ALook.Frame := AStyle.Frame;
+    { a cell's own lines in a row that has none }
+    if ALook.FrameWidth <= 0 then
+      ALook.FrameWidth := 0.2;
+  end;
   ALook.FrameColor := ReportColorOf(AStyle.FrameColor, ALook.FrameColor);
   if not SameValue(AStyle.FrameWidth, 0.2, 1E-6) then
     ALook.FrameWidth := AStyle.FrameWidth;
   if AStyle.FrameStyle <> lsSolid then
     ALook.FrameStyle := AStyle.FrameStyle;
+  { no width, no line: how a cell of a table says it has none }
+  if ALook.FrameWidth <= 0 then
+    ALook.Frame := [];
 end;
 
 function TReportEngine.DocumentLook: TTextLook;

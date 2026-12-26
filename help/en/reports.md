@@ -120,6 +120,7 @@ A `table` item is made of columns and rows. `columns` has the widths, `rows` the
 | `mergeBy` | An expression compared as well. `"mergeBy": "buyer_code"` keeps two buyers of one name apart |
 | `overflow` | A text too long for a row that does not grow (`"canGrow": false`): `cut` leaves its last lines out, `shrink` makes the letters smaller, down to 60% |
 | `minRows` | Fills up with empty rows when there is less data |
+| `frame`, `frameWidth` | Lines of the table, a row or a cell. A cell that says nothing has all four. With `frameWidth` `0` there are none |
 | `groups` | Expressions to subtotal by, the widest first. Bring the data into the same order with `sort` |
 | `keepTogether` | Pages do not end within one of the first groups. A group longer than a page is split |
 | `rowsPerPage` | How many rows of the data go on a page |
