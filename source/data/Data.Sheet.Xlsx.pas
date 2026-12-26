@@ -32,6 +32,7 @@ uses
   Data.Sheet.Formats,
   Data.Sheet.Formulas,
   Data.Sheet.Tables,
+  Data.Sheet.TableStyles,
   Data.Sheet.Calc,
   Data.Sheet.Functions;
 {$ENDREGION}
@@ -67,6 +68,8 @@ type
     procedure KeepTheme(const APart: string; const AData: TBytes);
     { the element the reader stands at, with all that is in it but what has a name that was given outside of it }
     function WholeXml(AXml: TXmlReader): string;
+    { from what the file says of its looks: the styles that are not Excel's }
+    procedure ReadTableStyles;
     procedure ReadTables(ASheet: TSheet; const APart: string);
     procedure ReadThemeFont(var AStyle: TSheetStyle);
     function ReadColor(AXml: TXmlReader; AUsual: Integer): Integer;
@@ -144,27 +147,6 @@ begin
       Exit(Item.Key);
 end;
 
-{ lighter (above 0) or darker }
-{ lighter or darker with the hue and the saturation it had, as Excel does it }
-function Tinted(AColor: Integer; ATint: Double): Integer;
-begin
-  if ATint = 0 then
-    Exit(AColor);
-  var Red := (AColor shr 16 and $FF) / 255;
-  var Green := (AColor shr 8 and $FF) / 255;
-  var Blue := (AColor and $FF) / 255;
-  var Most := Max(Red, Max(Green, Blue));
-  var Least := Min(Red, Min(Green, Blue));
-  var Light := (Most + Least) / 2;
-  var Spread := 1 - Abs(2 * Light - 1);
-  var Wanted := if ATint < 0 then Light * (1 + ATint) else Light * (1 - ATint) + ATint;
-  { how far the parts lie from the middle grows and shrinks with the room there is at that lightness }
-  var Factor := if Spread < 1E-9 then 0.0 else (1 - Abs(2 * Wanted - 1)) / Spread;
-  Result := EnsureRange(Round((Wanted + (Red - Light) * Factor) * 255), 0, 255) shl 16 or
-    EnsureRange(Round((Wanted + (Green - Light) * Factor) * 255), 0, 255) shl 8 or
-    EnsureRange(Round((Wanted + (Blue - Light) * Factor) * 255), 0, 255);
-end;
-
 function TXlsxReader.ReadColor(AXml: TXmlReader; AUsual: Integer): Integer;
 begin
   Result := AUsual;
@@ -186,6 +168,15 @@ begin
   var Tint: Double;
   if (Result <> NoColor) and AXml.TryAttr('tint', Value) and TryPlainNumber(Value, Tint) then
     Result := Tinted(Result, Tint);
+end;
+
+{ one that is not known is as the most like it }
+function BorderOf(const AName: string): TSheetBorderStyle;
+begin
+  for var Known := Low(TSheetBorderStyle) to High(TSheetBorderStyle) do
+    if AName = BorderNames[Known] then
+      Exit(Known);
+  Result := if AName = '' then slNone else (if AName.StartsWith('medium') then slMedium else slDashed);
 end;
 
 { '' of a kind that is not known }
@@ -233,12 +224,10 @@ const
   { in the order a style counts them }
   Names: array[0..11] of string = ('lt1', 'dk1', 'lt2', 'dk2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6',
     'hlink', 'folHlink');
-  Usual: array[0..11] of Integer = ($FFFFFF, $000000, $E7E6E6, $44546A, $4472C4, $ED7D31, $A5A5A5, $FFC000, $5B9BD5, $70AD47,
-    $0563C1, $954F72);
 begin
   SetLength(FTheme, 12);
   for var I := 0 to 11 do
-    FTheme[I] := Usual[I];
+    FTheme[I] := OfficeColors[I];
   var Data: TBytes;
   var Part := PartOf(FFile.WorkbookPart, 'theme');
   if (Part = '') or not FFile.TryReadPart(Part, Data) then
@@ -266,6 +255,10 @@ begin
     else if Xml.NameIs('sysClr') then
       FTheme[At] := StrToIntDef('$' + Xml.Attr('lastClr'), FTheme[At]);
   end;
+  var Colors: TThemeColors;
+  for var I := 0 to 11 do
+    Colors[I] := FTheme[I];
+  FBook.ThemeColors := Colors;
 end;
 
 { a font of the theme has the name the theme gives it, not the one written beside it }
@@ -390,16 +383,8 @@ begin
             if Xml.NameIs(SideNames[Each]) or ((Each = sdLeft) and Xml.NameIs('start')) or ((Each = sdRight) and Xml.NameIs('end')) then
             begin
               Side := Each;
-              var Line := Xml.Attr('style');
-              Style.Borders[Each].Color := 0;
-              Style.Borders[Each].Style := slNone;
-              for var Known := Low(TSheetBorderStyle) to High(TSheetBorderStyle) do
-                if Line = BorderNames[Known] then
-                  Style.Borders[Each].Style := Known;
-              if (Style.Borders[Each].Style = slNone) and (Line <> '') and (Line <> 'none') then
-                Style.Borders[Each].Style := if Line.StartsWith('medium') then slMedium else slDashed;
-              if Style.Borders[Each].Style = slNone then
-                Style.Borders[Each].Color := NoColor;
+              Style.Borders[Each].Style := BorderOf(Xml.Attr('style'));
+              Style.Borders[Each].Color := if Style.Borders[Each].Style = slNone then NoColor else 0;
             end;
       ptCells:
         if Xml.NameIs('xf') then
@@ -439,6 +424,105 @@ begin
   if FStyles = nil then
     FStyles := [0];
   FBook.FileStyles := Looks;
+  ReadTableStyles;
+end;
+
+procedure TXlsxReader.ReadTableStyles;
+const
+  Lines: array[TLookLine] of string = ('left', 'top', 'right', 'bottom', 'vertical', 'horizontal');
+
+  function SwitchOf(AXml: TXmlReader): TLookSwitch;
+  begin
+    Result := if IsOn(AXml, 'val', True) then lsOn else lsOff;
+  end;
+
+begin
+  if Pos('<tableStyle ', FBook.FileStyles) = 0 then
+    Exit;
+  var Looks: TArray<TTableLook> := nil;
+  var Style: TTableStyle;
+  var Name := '';
+  var IsInFont := False;
+  var IsInFill := False;
+  var Line := llLeft;
+  var Xml := autofree TXmlReader.Create(TEncoding.UTF8.GetBytes('<x>' + FBook.FileStyles + '</x>'));
+  while Xml.Next <> xtEof do
+  begin
+    if Xml.Token = xtEnd then
+    begin
+      if Xml.NameIs('tableStyle') and (Name <> '') then
+        FBook.AddTableStyle(Name, Style);
+      Continue;
+    end;
+    if Xml.Token <> xtStart then
+      Continue;
+    var Last := High(Looks);
+    if Xml.NameIs('dxf') then
+      Looks := Looks + [TTableLook.Nothing]
+    else if Xml.NameIs('tableStyle') then
+    begin
+      Name := Xml.Attr('name');
+      for var Place := Low(TTablePlace) to High(TTablePlace) do
+        Style[Place] := TTableLook.Nothing;
+    end
+    else if Xml.NameIs('tableStyleElement') then
+    begin
+      for var Place := Low(TTablePlace) to High(TTablePlace) do
+        if Xml.Attr('type') = TablePlaceNames[Place] then
+        begin
+          var At := StrToIntDef(Xml.Attr('dxfId'), -1);
+          if (At >= 0) and (At <= High(Looks)) then
+            Style[Place] := Looks[At];
+          Style[Place].Size := Max(1, StrToIntDef(Xml.Attr('size'), 1));
+          Style[Place].IsThere := True;
+        end;
+    end
+    else if Last < 0 then
+      Continue
+    else if Xml.NameIs('font') or Xml.NameIs('fill') or Xml.NameIs('border') then
+    begin
+      IsInFont := Xml.NameIs('font');
+      IsInFill := Xml.NameIs('fill');
+    end
+    else if IsInFont then
+    begin
+      if Xml.NameIs('b') then
+        Looks[Last].Bold := SwitchOf(Xml)
+      else if Xml.NameIs('i') then
+        Looks[Last].Italic := SwitchOf(Xml)
+      else if Xml.NameIs('strike') then
+        Looks[Last].Strike := SwitchOf(Xml)
+      else if Xml.NameIs('u') then
+        Looks[Last].Underline := if Xml.Attr('val') = 'none' then lsOff else lsOn
+      else if Xml.NameIs('color') then
+        Looks[Last].FontColor := ReadColor(Xml, NoColor);
+    end
+    else if IsInFill then
+    begin
+      { here the color behind the pattern is that of a plain fill }
+      if Xml.NameIs('patternFill') and (Xml.Attr('patternType') = 'none') then
+        Xml.Skip
+      else if Xml.NameIs('bgColor') then
+        Looks[Last].Fill := ReadColor(Xml, NoColor)
+      else if Xml.NameIs('fgColor') and (Looks[Last].Fill = NoColor) and (Xml.Attr('auto') = '') then
+        Looks[Last].Fill := ReadColor(Xml, NoColor)
+      else if Xml.NameIs('color') and (Looks[Last].Fill = NoColor) then
+        Looks[Last].Fill := ReadColor(Xml, NoColor);
+    end
+    else if Xml.NameIs('color') then
+    begin
+      if Looks[Last].Lines[Line].Style <> slNone then
+        Looks[Last].Lines[Line].Color := ReadColor(Xml, 0);
+    end
+    else
+      for var Each := Low(TLookLine) to High(TLookLine) do
+        if Xml.NameIs(Lines[Each]) or ((Each = llLeft) and Xml.NameIs('start')) or ((Each = llRight) and Xml.NameIs('end')) then
+        begin
+          Line := Each;
+          Looks[Last].Lines[Each].Style := BorderOf(Xml.Attr('style'));
+          Looks[Last].Lines[Each].Color := if Looks[Last].Lines[Each].Style = slNone then NoColor else 0;
+        end;
+  end;
 end;
 
 { as a formula is shown: without _xlfn. before the functions that are known here }

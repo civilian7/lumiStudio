@@ -9,6 +9,7 @@ interface
 uses
   System.SysUtils,
   Data.Sheet.Types,
+  Data.Sheet.TableStyles,
   Data.Sheet.Formulas;
 {$ENDREGION}
 
@@ -49,6 +50,10 @@ type
     function Shift(AIsRows: Boolean; AAt, ACount: Integer; out ALost: TArray<string>): Boolean;
     { the same place and names }
     function IsLike(const AOther: TSheetTable): Boolean;
+    { of what a file says about its looks }
+    function StyleName: string;
+    function StyleOptions: TTableOptions;
+    procedure SetLooks(const AName: string; AOptions: TTableOptions);
   end;
 
 const
@@ -56,6 +61,11 @@ const
     'showColumnStripes="0"/>';
 
 implementation
+
+{$REGION 'uses'}
+uses
+  System.StrUtils;
+{$ENDREGION}
 
 function TSheetTable.Copied: TSheetTable;
 begin
@@ -154,6 +164,45 @@ begin
   end;
   if (Area.Top <> Before.Top) or (Area.Left <> Before.Left) or (Area.Bottom <> Before.Bottom) or (Area.Right <> Before.Right) then
     SortXml := '';
+end;
+
+{ the value of an attribute of StyleXml, as it stands there }
+function LookAttribute(const AXml, AName: string): string;
+begin
+  Result := '';
+  var At := Pos(' ' + AName + '="', AXml);
+  if At = 0 then
+    Exit;
+  Inc(At, Length(AName) + 3);
+  Result := Copy(AXml, At, Pos('"', AXml, At) - At);
+end;
+
+function TSheetTable.StyleName: string;
+begin
+  Result := LookAttribute(StyleXml, 'name').Replace('&lt;', '<').Replace('&gt;', '>').Replace('&quot;', '"').Replace('&amp;', '&');
+end;
+
+function TSheetTable.StyleOptions: TTableOptions;
+const
+  Names: array[toFirstColumn..toColumnStripes] of string = ('showFirstColumn', 'showLastColumn', 'showRowStripes',
+    'showColumnStripes');
+begin
+  Result := [];
+  if HasHeader then
+    Include(Result, toHeader);
+  if HasTotals then
+    Include(Result, toTotals);
+  for var Option := toFirstColumn to toColumnStripes do
+    if MatchStr(LookAttribute(StyleXml, Names[Option]), ['1', 'true']) then
+      Include(Result, Option);
+end;
+
+procedure TSheetTable.SetLooks(const AName: string; AOptions: TTableOptions);
+begin
+  StyleXml := '<tableStyleInfo' + (if AName = '' then '' else ' name="' + AName.Replace('&', '&amp;').Replace('<', '&lt;').Replace('"',
+    '&quot;') + '"') + ' showFirstColumn="' + IntToStr(Ord(toFirstColumn in AOptions)) + '" showLastColumn="' +
+    IntToStr(Ord(toLastColumn in AOptions)) + '" showRowStripes="' + IntToStr(Ord(toRowStripes in AOptions)) +
+    '" showColumnStripes="' + IntToStr(Ord(toColumnStripes in AOptions)) + '"/>';
 end;
 
 function TSheetTable.IsLike(const AOther: TSheetTable): Boolean;

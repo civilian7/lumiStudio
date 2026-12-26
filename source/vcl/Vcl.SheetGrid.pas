@@ -711,7 +711,7 @@ begin
       var Count := 1;
       if HasLines and (D2D <> nil) then
       begin
-        UseFont(Style);
+        UseFont(FSheet.LookAt(ARow, I));
         Count := Length(WrappedLines(Cell.Value.Text, Scaled(Round(FSheet.ColWidth(I) * FZoom / 100)) - Scaled(5), True));
       end;
       Result := Max(Result, Min(546, Ceil(LineHeight * Count + 2)));
@@ -906,7 +906,7 @@ end;
 
 procedure TSheetGrid.PaintText(ARow, ACol: Integer; const ABounds, ASpan, AClip: TRect; const AText: string; AColor: Integer);
 begin
-  var Style := FBook.StyleAt(FSheet.StyleIndexAt(ARow, ACol));
+  var Style := FSheet.LookAt(ARow, ACol);
   var Value := FSheet.ValueAt(ARow, ACol);
   UseFont(Style);
   var Pad := Scaled(2);
@@ -960,11 +960,10 @@ begin
 end;
 
 procedure TSheetGrid.PaintBorders(ARow, ACol: Integer; const AArea: TSheetArea);
+const
+  Beyond: array[TSheetSide] of TSheetSide = (sdRight, sdBottom, sdLeft, sdTop);
 begin
-  var Index := FSheet.StyleIndexAt(ARow, ACol);
-  if Index = 0 then
-    Exit;
-  var Style := FBook.StyleAt(Index);
+  var Style := FSheet.LookAt(ARow, ACol);
   var Bounds := Rect(ColX(ACol) - 1, RowY(ARow) - 1, ColX(ACol + 1) - 1, 0);
   Bounds.Bottom := Bounds.Top + RowPixels(ARow);
   if (Bounds.Width <= 0) or (Bounds.Height <= 0) then
@@ -977,6 +976,22 @@ begin
     { inside a merged cell there are none }
     if ((Side = sdLeft) and (ACol > AArea.Left)) or ((Side = sdRight) and (ACol < AArea.Right)) or
       ((Side = sdTop) and (ARow > AArea.Top)) or ((Side = sdBottom) and (ARow < AArea.Bottom)) then
+      Continue;
+    { the cell beyond it may have another one at the same place }
+    var Row := ARow;
+    var Col := ACol;
+    repeat
+      case Side of
+        sdLeft: Dec(Col);
+        sdRight: Inc(Col);
+        sdTop: Dec(Row);
+      else
+        Inc(Row);
+      end;
+    until (Row < 0) or (Col < 0) or (Row >= SheetRowLimit) or (Col >= Columns.Count) or
+      ((RowPixels(Row) > 0) and (FLefts[Col + 1] > FLefts[Col]));
+    if (Row >= 0) and (Col >= 0) and (Row < SheetRowLimit) and (Col < Columns.Count) and FSheet.HasLook(Row, Col) and
+      not IsStronger(Border, FSheet.LookAt(Row, Col).Borders[Beyond[Side]]) then
       Continue;
     var Color := ColorOfSheet(Border.Color, Colors.FontColor);
     var Thick := Max(1, Scaled(1));
@@ -1028,10 +1043,9 @@ begin
     for var I := AFirstRow to ALastRow do
       for var J := AFirstCol to ALastCol do
       begin
-        var Index := FSheet.StyleIndexAt(I, J);
-        if Index = 0 then
+        if not FSheet.HasLook(I, J) then
           Continue;
-        var Fill := FBook.StyleAt(Index).Fill;
+        var Fill := FSheet.LookAt(I, J).Fill;
         if (Fill <> NoColor) and (Tops[I - AFirstRow + 1] > Tops[I - AFirstRow]) and (FLefts[J + 1] > FLefts[J]) then
           D2D.FillRect(Rect(ColX(J) - 1, Tops[I - AFirstRow] - 1, ColX(J + 1), Tops[I - AFirstRow + 1]), ColorOfSheet(Fill, clWhite));
       end;
@@ -1041,7 +1055,7 @@ begin
       var Bounds := Rect(ColX(Merge.Left) - 1, RowY(Merge.Top) - 1, ColX(Merge.Right + 1), RowY(Merge.Bottom) + RowPixels(Merge.Bottom));
       if (Merge.Left < FixedCols) and (Merge.Right >= FixedCols) and (AFirstCol >= FixedCols) then
         Bounds.Left := ColX(FixedCols) - (FLefts[FixedCols] - FLefts[Merge.Left]);
-      var Fill := FBook.StyleAt(FSheet.StyleIndexAt(Merge.Top, Merge.Left)).Fill;
+      var Fill := FSheet.LookAt(Merge.Top, Merge.Left).Fill;
       if HasLines and (Fill = NoColor) then
         D2D.FillRect(Bounds, Colors.GridLine);
       if HasLines and (Fill = NoColor) then
@@ -1075,7 +1089,7 @@ begin
           Continue;
         var Bounds := Rect(ColX(J), Top, ColX(J + 1), Bottom);
         var Span := Rect(Bounds.Left, Bounds.Top, Bounds.Right - 1, Bounds.Bottom);
-        var Style := FBook.StyleAt(FSheet.StyleIndexAt(I, J));
+        var Style := FSheet.LookAt(I, J);
         if (Value^.Kind = svText) and not Style.Wrap and (Style.HAlign <> haJustify) then
         begin
           UseFont(Style);
@@ -1089,8 +1103,8 @@ begin
             begin
               Dec(OnRight, FLefts[K + 1] - FLefts[K]);
               { the line it crosses }
-              if HasLines and (K > AFirstCol) and (FBook.StyleAt(FSheet.StyleIndexAt(I, K - 1)).Fill = NoColor) and
-                (FBook.StyleAt(FSheet.StyleIndexAt(I, K)).Fill = NoColor) then
+              if HasLines and (K > AFirstCol) and (FSheet.LookAt(I, K - 1).Fill = NoColor) and
+                (FSheet.LookAt(I, K).Fill = NoColor) then
                 D2D.FillRect(Rect(ColX(K) - 1, Top, ColX(K), Bottom - 1), Colors.Background);
               Span.Right := ColX(K + 1) - 1;
               Inc(K);
@@ -1099,8 +1113,8 @@ begin
             while (OnLeft > 0) and (K >= 0) and FSheet.ValueAt(I, K)^.IsEmpty and FSheet.MergeAt(I, K).IsCell do
             begin
               Dec(OnLeft, FLefts[K + 1] - FLefts[K]);
-              if HasLines and (FBook.StyleAt(FSheet.StyleIndexAt(I, K)).Fill = NoColor) and
-                (FBook.StyleAt(FSheet.StyleIndexAt(I, K + 1)).Fill = NoColor) then
+              if HasLines and (FSheet.LookAt(I, K).Fill = NoColor) and
+                (FSheet.LookAt(I, K + 1).Fill = NoColor) then
                 D2D.FillRect(Rect(ColX(K + 1) - 1, Top, ColX(K + 1), Bottom - 1), Colors.Background);
               Span.Left := ColX(K);
               Dec(K);
@@ -1123,7 +1137,7 @@ begin
     { borders lie on the lines, half in the neighbour }
     for var I := Max(0, AFirstRow - 1) to ALastRow + 1 do
       for var J := Max(0, AFirstCol - 1) to Min(ALastCol + 1, Columns.Count - 1) do
-        if FSheet.StyleIndexAt(I, J) > 0 then
+        if FSheet.HasLook(I, J) then
           PaintBorders(I, J, if Merges = nil then TSheetArea.Cell(I, J) else FSheet.MergeAt(I, J));
     PaintSelection(AClip);
   finally
@@ -1909,7 +1923,7 @@ begin
               var Text := FSheet.ShownText(I, J);
               if (Text = '') or not FSheet.MergeAt(I, J).IsCell then
                 Continue;
-              var Style := FBook.StyleAt(FSheet.StyleIndexAt(I, J));
+              var Style := FSheet.LookAt(I, J);
               UseFont(Style);
               for var Line in WrappedLines(Text, MaxInt, Style.Wrap) do
                 Wide := Max(Wide, Ceil(D2D.TextWidth(Line) * 9600 / FZoom / CurrentPPI) + Style.Indent * 9);
@@ -3042,7 +3056,7 @@ begin
   end;
   var Merge := FSheet.MergeAt(FActiveRow, FActiveCol);
   var Bounds := Rect(ColX(Merge.Left), RowY(Merge.Top), ColX(Merge.Right + 1) - 1, RowY(Merge.Bottom) + RowPixels(Merge.Bottom) - 1);
-  var Style := FSheet.Style[FActiveRow, FActiveCol];
+  var Style := FSheet.LookAt(FActiveRow, FActiveCol);
   if D2D <> nil then
   begin
     UseFont(Style);

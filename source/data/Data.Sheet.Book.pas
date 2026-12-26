@@ -13,6 +13,7 @@ uses
   Data.Sheet.Types,
   Data.Sheet.Formulas,
   Data.Sheet.Tables,
+  Data.Sheet.TableStyles,
   Data.Sheet.Calc;
 {$ENDREGION}
 
@@ -31,6 +32,15 @@ resourcestring
   SSheetMergeCut = '병합된 셀의 일부만 옮길 수 없습니다.';
 
 type
+  { what the looks of a table are made of }
+  TShownTable = record
+    HasStyle: Boolean;
+    Style: TTableStyle;
+    Options: TTableOptions;
+    { which of the rows to be seen each row of the data is }
+    SeenRows: TArray<Integer>;
+  end;
+
   TSheet = class;
   TSheetBook = class;
 
@@ -135,6 +145,8 @@ type
     function GetStyle(ARow, ACol: Integer): TSheetStyle;
   private
     FLayout: TSheetLayout;
+    { how each table looks; made anew when the layout has changed }
+    FShownTables: TArray<TShownTable>;
     FWatch: TSheetWatch;
     { the raw cells: nothing is remembered or worked out }
     function Need(ARow, ACol: Integer): TSheetCell;
@@ -143,6 +155,8 @@ type
     procedure CountUsed;
     procedure SetTitle(const AName: string);
     procedure SetSeenHeight(ARow, AHeight: Integer);
+    procedure ShowTable(ATable: Integer);
+    procedure SetLayout(const ALayout: TSheetLayout);
   public
     constructor Create(ABook: TSheetBook; const AName: string);
     destructor Destroy; override;
@@ -159,6 +173,10 @@ type
     function CellAt(ARow, ACol: Integer): TSheetCell;
     function StyleIndexAt(ARow, ACol: Integer): Integer;
     { as the cell shows it }
+    { its style over that of the table it is in }
+    function LookAt(ARow, ACol: Integer): TSheetStyle;
+    { False when it looks as every empty cell does }
+    function HasLook(ARow, ACol: Integer): Boolean;
     function ShownText(ARow, ACol: Integer): string; overload;
     function ShownText(ARow, ACol: Integer; out AColor: Integer): string; overload;
     { the merged cells around it, or itself }
@@ -329,6 +347,9 @@ type
     FKnownTables: TDictionary<string, TPair<TSheet, Integer>>;
     FGrowsTables: Boolean;
     FFileStyles: string;
+    FThemeColors: TThemeColors;
+    { by name in capitals: those of the file, and the built-in ones that were asked for }
+    FTableStyles: TDictionary<string, TTableStyle>;
     FHost: THost;
     FCalculator: TFormulaCalculator;
     FFormulas: TList<TSheetFormula>;
@@ -392,6 +413,7 @@ type
     procedure MapFormulas(const AMap: TFunc<TSheetFormula, string>);
     function UsualFormat(AFormula: TSheetFormula): string;
     procedure NamesChanged;
+    procedure SetThemeColors(const AColors: TThemeColors);
     procedure TablesChanged(const ABefore, AAfter: TSheetLayout);
     function PlaceOfTable(const AReference: TTableReference; ASheet: TSheet; ARow: Integer; out APlace: TSheetPlace): string;
     { with the names of the tables as they are; False when it speaks of one that is not there }
@@ -458,6 +480,9 @@ type
     property GrowsTables: Boolean read FGrowsTables write FGrowsTables;
     { what the style part of the file had for its tables, as it stands there }
     property FileStyles: string read FFileStyles write FFileStyles;
+    property ThemeColors: TThemeColors read FThemeColors write SetThemeColors;
+    function FindTableStyle(const AName: string; out AStyle: TTableStyle): Boolean;
+    procedure AddTableStyle(const AName: string; const AStyle: TTableStyle);
 
     { ---- changes; all of them between BeginChange and EndChange are one step ---- }
     procedure BeginChange;
@@ -898,6 +923,91 @@ begin
   Result := FBook.StyleAt(StyleIndexAt(ARow, ACol));
 end;
 
+procedure TSheet.SetLayout(const ALayout: TSheetLayout);
+begin
+  FLayout := ALayout;
+  FShownTables := nil;
+end;
+
+procedure TSheet.ShowTable(ATable: Integer);
+begin
+  if Length(FShownTables) <> Length(FLayout.Tables) then
+    SetLength(FShownTables, Length(FLayout.Tables));
+  if FShownTables[ATable].SeenRows <> nil then
+    Exit;
+  FShownTables[ATable].HasStyle := FBook.FindTableStyle(FLayout.Tables[ATable].StyleName, FShownTables[ATable].Style);
+  FShownTables[ATable].Options := FLayout.Tables[ATable].StyleOptions;
+  { the last one is how many there are }
+  var Data := FLayout.Tables[ATable].DataArea;
+  var Seen := 0;
+  SetLength(FShownTables[ATable].SeenRows, Data.RowCount + 1);
+  for var I := 0 to Data.RowCount do
+  begin
+    FShownTables[ATable].SeenRows[I] := Seen;
+    if not IsHiddenRow(Data.Top + I) then
+      Inc(Seen);
+  end;
+end;
+
+function TSheet.HasLook(ARow, ACol: Integer): Boolean;
+begin
+  Result := StyleIndexAt(ARow, ACol) > 0;
+  if not Result then
+    for var I := 0 to High(FLayout.Tables) do
+      if FLayout.Tables[I].Area.Contains(ARow, ACol) then
+        Exit(True);
+end;
+
+function TSheet.LookAt(ARow, ACol: Integer): TSheetStyle;
+const
+  Lines: array[TSheetSide] of TLookLine = (llLeft, llTop, llRight, llBottom);
+begin
+  Result := GetStyle(ARow, ACol);
+  for var I := 0 to High(FLayout.Tables) do
+  begin
+    if not FLayout.Tables[I].Area.Contains(ARow, ACol) then
+      Continue;
+    ShowTable(I);
+    if not FShownTables[I].HasStyle then
+      Exit;
+    var Table := FLayout.Tables[I].Area;
+    var Data := FLayout.Tables[I].DataArea;
+    var Spot: TTableSpot;
+    Spot.Row := ARow - Table.Top;
+    Spot.Col := ACol - Table.Left;
+    Spot.RowCount := Table.RowCount;
+    Spot.ColCount := Table.ColCount;
+    Spot.SeenRow := if (ARow >= Data.Top) and (ARow <= Data.Bottom) then FShownTables[I].SeenRows[ARow - Data.Top] else 0;
+    Spot.SeenCount := FShownTables[I].SeenRows[Data.RowCount];
+    var Look := LookOfSpot(FShownTables[I].Style, FShownTables[I].Options, Spot);
+    if Result.Fill = NoColor then
+      Result.Fill := Look.Fill;
+    { black where nothing is filled is the usual color, whatever the screen makes of that }
+    if Result.Fill = NoColor then
+    begin
+      if Look.FontColor = 0 then
+        Look.FontColor := NoColor;
+      for var Line := Low(TLookLine) to High(TLookLine) do
+        if Look.Lines[Line].Color = 0 then
+          Look.Lines[Line].Color := NoColor;
+    end;
+    if Result.FontColor = NoColor then
+      Result.FontColor := Look.FontColor;
+    if Look.Bold <> lsUnsaid then
+      Result.Bold := Result.Bold or (Look.Bold = lsOn);
+    if Look.Italic <> lsUnsaid then
+      Result.Italic := Result.Italic or (Look.Italic = lsOn);
+    if Look.Underline <> lsUnsaid then
+      Result.Underline := Result.Underline or (Look.Underline = lsOn);
+    if Look.Strike <> lsUnsaid then
+      Result.Strike := Result.Strike or (Look.Strike = lsOn);
+    for var Side := sdLeft to sdBottom do
+      if Result.Borders[Side].Style = slNone then
+        Result.Borders[Side] := Look.Lines[Lines[Side]];
+    Exit;
+  end;
+end;
+
 function TSheet.ShownText(ARow, ACol: Integer; out AColor: Integer): string;
 begin
   AColor := NoColor;
@@ -1072,6 +1182,8 @@ begin
   FKnownNames := TDictionary<string, TFormulaTree>.Create;
   FKnownTables := TDictionary<string, TPair<TSheet, Integer>>.Create;
   FGrowsTables := True;
+  FThemeColors := OfficeColors;
+  FTableStyles := TDictionary<string, TTableStyle>.Create;
   FRound := 1;
   FUndo := TObjectList<TChangeStep>.Create(True);
   FRedo := TObjectList<TChangeStep>.Create(True);
@@ -1083,6 +1195,7 @@ begin
   Clear;
   FRedo.Free;
   FUndo.Free;
+  FTableStyles.Free;
   FKnownTables.Free;
   FKnownNames.Free;
   FCircles.Free;
@@ -1112,6 +1225,7 @@ begin
   FKnownNames.Clear;
   FKnownTables.Clear;
   FFileStyles := '';
+  ThemeColors := OfficeColors;
   FNameTrees.Clear;
   FIsIterating := False;
   FMaxIterations := 100;
@@ -1343,7 +1457,7 @@ begin
         if Layout.Tables[I].Columns[J].Formula <> '' then
           Layout.Tables[I].Columns[J].Formula := MapTables(Layout.Tables[I].Columns[J].Formula, Rename);
     TablesChanged(Result.FLayout, Layout);
-    Result.FLayout := Layout;
+    Result.SetLayout(Layout);
     for var I := 0 to ASheet.UsedRows - 1 do
       for var J := 0 to ASheet.UsedCols - 1 do
       begin
@@ -1466,6 +1580,30 @@ end;
 
 { ---- tables ---- }
 
+{ before the styles of the file, which come with their colors }
+procedure TSheetBook.SetThemeColors(const AColors: TThemeColors);
+begin
+  FThemeColors := AColors;
+  FTableStyles.Clear;
+end;
+
+function TSheetBook.FindTableStyle(const AName: string; out AStyle: TTableStyle): Boolean;
+begin
+  if AName = '' then
+    Exit(False);
+  Result := FTableStyles.TryGetValue(AnsiUpperCase(AName), AStyle);
+  if Result then
+    Exit;
+  Result := BuiltInTableStyle(AName, FThemeColors, AStyle);
+  if Result then
+    FTableStyles.Add(AnsiUpperCase(AName), AStyle);
+end;
+
+procedure TSheetBook.AddTableStyle(const AName: string; const AStyle: TTableStyle);
+begin
+  FTableStyles.AddOrSetValue(AnsiUpperCase(AName), AStyle);
+end;
+
 procedure TSheetBook.TablesChanged(const ABefore, AAfter: TSheetLayout);
 begin
   var IsSame := Length(ABefore.Tables) = Length(AAfter.Tables);
@@ -1567,7 +1705,7 @@ begin
       if AIsStep then
         WriteLayout(Item, Layout)
       else
-        Item.FLayout := Layout;
+        Item.SetLayout(Layout);
   end;
 end;
 
@@ -2358,7 +2496,7 @@ begin
   end;
   FStep.Changes.Add(Change);
   TablesChanged(ASheet.FLayout, ALayout);
-  ASheet.FLayout := ALayout;
+  ASheet.SetLayout(ALayout);
 end;
 
 procedure TSheetBook.CheckArrays(ASheet: TSheet; const AArea: TSheetArea);
@@ -2432,7 +2570,7 @@ begin
         begin
           var Layout := (if AIsBack then Change.LayoutBefore else Change.LayoutAfter).Copied;
           TablesChanged(Change.Sheet.FLayout, Layout);
-          Change.Sheet.FLayout := Layout;
+          Change.Sheet.SetLayout(Layout);
         end;
       ckNames:
         begin
@@ -4097,7 +4235,7 @@ end;
 procedure TSheetBook.LoadLayout(ASheet: TSheet; const ALayout: TSheetLayout);
 begin
   TablesChanged(ASheet.FLayout, ALayout);
-  ASheet.FLayout := ALayout.Copied;
+  ASheet.SetLayout(ALayout.Copied);
   FKnownTables.Clear;
 end;
 

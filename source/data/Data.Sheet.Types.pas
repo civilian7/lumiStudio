@@ -102,6 +102,8 @@ type
     function Address: string;
   end;
 
+{ two cells side by side have one line between them: whether it is this one, not that of the other }
+function IsStronger(const ABorder, AOther: TSheetBorder): Boolean;
 { 0 is A }
 function ColumnName(ACol: Integer): string;
 { -1 when it is none }
@@ -231,6 +233,22 @@ begin
       Result := Result + '|'
     else
       Result := Result + '|' + IntToStr(Ord(Borders[Side].Style)) + ',' + IntToStr(Borders[Side].Color);
+end;
+
+{ as Excel has it: the thicker one, of two alike the darker }
+function IsStronger(const ABorder, AOther: TSheetBorder): Boolean;
+const
+  Ranks: array[TSheetBorderStyle] of Integer = (0, 5, 6, 7, 4, 3, 8, 2);
+
+  function LightOf(AColor: Integer): Integer;
+  begin
+    Result := if AColor = NoColor then 0 else (AColor shr 16 and $FF) * 299 + (AColor shr 8 and $FF) * 587 + (AColor and $FF) * 114;
+  end;
+
+begin
+  if ABorder.Style <> AOther.Style then
+    Exit(Ranks[ABorder.Style] > Ranks[AOther.Style]);
+  Result := LightOf(ABorder.Color) <= LightOf(AOther.Color);
 end;
 
 { ---- places ---- }

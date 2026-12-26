@@ -81,6 +81,7 @@ type
     procedure TableReferences;
     procedure TablesThereAndBack;
     procedure WhatExcelAddsToTables;
+    procedure TableLooks;
     procedure TablesWithRowsAndColumns;
     procedure TableHeaders;
     procedure TablesCopiedMovedGone;
@@ -99,6 +100,7 @@ uses
   Winapi.Windows,
   Data.Sheet.Formulas,
   Data.Sheet.Tables,
+  Data.Sheet.TableStyles,
   Data.Sheet.Calc,
   Data.Sheet.Search,
   Data.Sheet.FormatKinds,
@@ -1319,6 +1321,67 @@ begin
     SaveAndLoad;
   end;
   Chk.IsTrue(Pos('<top10 val="2"/>', FSheet.Layout.Tables[0].FilterXml) > 0);
+end;
+
+procedure TSheetTests.TableLooks;
+
+  function Look(const ACell: string): string;
+  begin
+    var At := Area(ACell);
+    var Style := FSheet.LookAt(At.Top, At.Left);
+    Result := (if Style.Fill = NoColor then '-' else IntToHex(Style.Fill, 6)) + ' ' +
+      (if Style.FontColor = NoColor then '-' else IntToHex(Style.FontColor, 6)) + (if Style.Bold then ' bold' else '');
+    for var Side := sdLeft to sdBottom do
+      if Style.Borders[Side].Style <> slNone then
+        Result := Result + ' ' + Copy('LTRB', Ord(Side) + 1, 1) + IntToStr(Ord(Style.Borders[Side].Style)) + ':' +
+          IntToHex(Style.Borders[Side].Color and $FFFFFF, 6);
+  end;
+
+begin
+  { as Excel has them }
+  Chk.AreEqual($C0E6F5, Tinted($156082, 0.799981688894314));
+  Chk.AreEqual($BE5014, Tinted($E97132, -0.249977111117893));
+  Chk.AreEqual($737373, Tinted(0, 0.449995422223579));
+  var Style: TTableStyle;
+  for var I := 0 to TableStyleCount - 1 do
+    Chk.IsTrue(BuiltInTableStyle(TableStyleName(I), OfficeColors, Style), TableStyleName(I));
+  Chk.IsFalse(BuiltInTableStyle('TableStyleLight22', OfficeColors, Style));
+  Chk.IsFalse(BuiltInTableStyle('TableStyleDark0', OfficeColors, Style));
+
+  MakeTable;
+  Chk.AreEqual('156082 FFFFFF bold L1:44B3E1 T1:44B3E1 B1:44B3E1', Look('A1'));
+  Chk.AreEqual('C0E6F5 000000 L1:44B3E1 T1:44B3E1 B1:44B3E1', Look('A2'));
+  Chk.AreEqual('- - T1:44B3E1 B1:44B3E1', Look('B3'));
+  Chk.AreEqual('- - bold T6:156082 R1:44B3E1 B1:44B3E1', Look('D5'));
+  Chk.AreEqual('- -', Look('E3'));
+  { a hidden row does not count for the stripes }
+  FBook.HideRows(FSheet, 2, 2, True);
+  Chk.AreEqual('- - T1:44B3E1 B1:44B3E1', Look('B4'));
+  FBook.Undo;
+  Chk.AreEqual('C0E6F5 000000 T1:44B3E1 B1:44B3E1', Look('B4'));
+  { its own look comes first }
+  FBook.ChangeStyle(FSheet, Area('A2'),
+    procedure(var AStyle: TSheetStyle)
+    begin
+      AStyle.Fill := $FFFF00;
+      AStyle.FontColor := $FF0000;
+      AStyle.Borders[sdBottom].Style := slThick;
+      AStyle.Borders[sdBottom].Color := $00FF00;
+    end);
+  Chk.AreEqual('FFFF00 FF0000 L1:44B3E1 T1:44B3E1 B3:00FF00', Look('A2'));
+
+  { a style of the file }
+  ReadChanged('xl/tables/table1.xml', 'TableStyleMedium2', '내 것');
+  Chk.AreEqual('- -', Look('A3'));
+  ReadChanged('xl/styles.xml', '</styleSheet>', '<dxfs count="2"><dxf><font><b/><color rgb="FF112233"/></font></dxf>' +
+    '<dxf><fill><patternFill><bgColor theme="4"/></patternFill></fill><border><top style="thin"><color rgb="FF445566"/></top></border>' +
+    '</dxf></dxfs><tableStyles count="1"><tableStyle name="내 것" count="2"><tableStyleElement type="headerRow" dxfId="0"/>' +
+    '<tableStyleElement type="secondRowStripe" size="2" dxfId="1"/></tableStyle></tableStyles></styleSheet>');
+  for var Turn := 1 to 2 do
+  begin
+    Chk.AreEqual('- 112233 bold|- -|156082 - T1:445566|156082 -', Look('B1') + '|' + Look('B2') + '|' + Look('B3') + '|' + Look('B4'));
+    SaveAndLoad;
+  end;
 end;
 
 procedure TSheetTests.TablesWithRowsAndColumns;
