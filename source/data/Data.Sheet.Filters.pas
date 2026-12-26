@@ -54,6 +54,26 @@ type
     class function OfDynamic(ACol: Integer; const AName: string): TFilterColumn; static;
   end;
 
+  { what a column has, each once; a date is the same when its second is }
+  TFilterItem = record
+    { as the cells show it; '' the empty ones }
+    Text: string;
+    Value: TSheetValue;
+    IsDate: Boolean;
+    { the condition of the column lets it through }
+    IsSeen: Boolean;
+  end;
+
+  { a rule as people say it: 'begins with a' is = a* }
+  TFilterTest = (ftNone, ftEqual, ftNotEqual, ftAbove, ftAtLeast, ftBelow, ftAtMost, ftBegins, ftNotBegins, ftEnds, ftNotEnds,
+    ftContains, ftNotContains);
+
+  TFilterCondition = record
+    Test: TFilterTest;
+    Text: string;
+    class function Make(ATest: TFilterTest; const AText: string): TFilterCondition; static;
+  end;
+
   { a condition made ready for the cells of its column }
   TFilterJudge = class
   strict private
@@ -82,8 +102,18 @@ type
 
 { of the parts of an autoFilter as they stand there; ARest is what is none of a column }
 function ReadFilterColumns(const AXml: string; out ARest: string): TArray<TFilterColumn>;
-{ of the column ACol, whose values are AAll, without AExcluded; none when nothing is left out. '' are the empty cells }
-function FilterWithout(ACol: Integer; const AAll, AExcluded: TArray<string>): TFilterColumn;
+{ those of AItems that AIsChosen says; none when nothing is left out. Dates go by the year, the month or the day of which
+  all are chosen, as in Excel }
+function ChosenFilter(ACol: Integer; const AItems: TArray<TFilterItem>; const AIsChosen: TArray<Boolean>): TFilterColumn;
+{ ADateFormat is that of a column of dates, else ''. None when no condition says anything }
+function ConditionsFilter(ACol: Integer; const AConditions: TArray<TFilterCondition>; ANeedsAll: Boolean;
+  const ADateFormat: string = ''): TFilterColumn;
+{ the other way round; nil when it is another kind of condition }
+function ConditionsOf(const AColumn: TFilterColumn; const ADateFormat: string = ''): TArray<TFilterCondition>;
+{ to the second }
+function FilterDateOf(ANumber: Double): TFilterDate;
+{ a number that is a day; a time alone is none }
+function IsFilterDate(ANumber: Double): Boolean;
 function FilterColumnsXml(const AColumns: TArray<TFilterColumn>; const ARest: string = ''): string;
 { columns came or went at AAt, counted from the first one of the filter. HasLost: conditions went with them }
 function ShiftFilterColumns(const AXml: string; AAt, ACount: Integer; out AHasLost: Boolean): string;
@@ -223,27 +253,229 @@ begin
   Result.Xml := '<dynamicFilter type="' + AName + '"/>';
 end;
 
-function FilterWithout(ACol: Integer; const AAll, AExcluded: TArray<string>): TFilterColumn;
+class function TFilterCondition.Make(ATest: TFilterTest; const AText: string): TFilterCondition;
+begin
+  Result.Test := ATest;
+  Result.Text := AText;
+end;
+
+function IsFilterDate(ANumber: Double): Boolean;
+begin
+  Result := (ANumber >= 1) and (ANumber < 2958466);
+end;
+
+function FilterDateOf(ANumber: Double): TFilterDate;
+begin
+  var Seconds := Round(Frac(ANumber) * 86400);
+  var Year, Month, Day: Word;
+  DatePartsOf(Trunc(ANumber) + Seconds div 86400, Year, Month, Day);
+  Seconds := Seconds mod 86400;
+  Result.Year := Year;
+  Result.Parts[0] := Month;
+  Result.Parts[1] := Day;
+  Result.Parts[2] := Seconds div 3600;
+  Result.Parts[3] := Seconds div 60 mod 60;
+  Result.Parts[4] := Seconds mod 60;
+end;
+
+function ChosenFilter(ACol: Integer; const AItems: TArray<TFilterItem>; const AIsChosen: TArray<Boolean>): TFilterColumn;
+
+  { the date down to its first ACount parts }
+  function KeyOf(const ADate: TFilterDate; ACount: Integer): Int64;
+  begin
+    Result := ADate.Year;
+    for var I := 0 to 4 do
+      Result := Result * 64 + (if I < ACount then ADate.Parts[I] + 1 else 0);
+  end;
+
 begin
   Result := Default(TFilterColumn);
   Result.Col := ACol;
-  if AExcluded = nil then
+  { the parts of dates in which something is left out }
+  var Broken := autofree TDictionary<Int64, Boolean>.Create;
+  var Excluded := 0;
+  var IsBlankOut := False;
+  for var I := 0 to High(AItems) do
+  begin
+    if AIsChosen[I] then
+      Continue;
+    Inc(Excluded);
+    IsBlankOut := IsBlankOut or (AItems[I].Text = '') and not AItems[I].IsDate;
+    if AItems[I].IsDate then
+      for var J := 0 to 5 do
+        Broken.AddOrSetValue(KeyOf(FilterDateOf(AItems[I].Value.Number), J), True);
+  end;
+  if Excluded = 0 then
     Exit;
-  if (Length(AExcluded) = 1) and (AExcluded[0] = '') then
+  if (Excluded = 1) and IsBlankOut then
     Exit(TFilterColumn.OfRule(ACol, '<>', ''));
-  var Without := autofree TDictionary<string, Boolean>.Create;
-  for var Text in AExcluded do
-    Without.AddOrSetValue(Text, True);
+
   var Values := autofree TList<string>.Create;
+  var Dates := autofree TList<TFilterDate>.Create;
+  var Known := autofree TDictionary<Int64, Boolean>.Create;
   var HasBlanks := False;
-  for var Text in AAll do
-    if Without.ContainsKey(Text) then
-      Continue
-    else if Text = '' then
+  for var I := 0 to High(AItems) do
+  begin
+    if not AIsChosen[I] then
+      Continue;
+    if not AItems[I].IsDate then
+    begin
+      if AItems[I].Text = '' then
+        HasBlanks := True
+      else
+        Values.Add(AItems[I].Text);
+      Continue;
+    end;
+    var Date := FilterDateOf(AItems[I].Value.Number);
+    var Count := 0;
+    while (Count < 5) and Broken.ContainsKey(KeyOf(Date, Count)) do
+      Inc(Count);
+    var Key := KeyOf(Date, Count);
+    if Known.ContainsKey(Key) then
+      Continue;
+    Known.Add(Key, True);
+    for var J := Count to 4 do
+      Date.Parts[J] := -1;
+    Dates.Add(Date);
+  end;
+  Result := TFilterColumn.OfValues(ACol, Values.ToArray, HasBlanks);
+  if Dates.Count = 0 then
+    Exit;
+  Result.Dates := Dates.ToArray;
+  var Xml := '';
+  for var Date in Result.Dates do
+  begin
+    var Grouping := 'year';
+    Xml := Xml + '<dateGroupItem year="' + IntToStr(Date.Year) + '"';
+    for var J := 0 to 4 do
+      if Date.Parts[J] >= 0 then
+      begin
+        Grouping := DateParts[J];
+        Xml := Xml + ' ' + Grouping + '="' + IntToStr(Date.Parts[J]) + '"';
+      end;
+    Xml := Xml + ' dateTimeGrouping="' + Grouping + '"/>';
+  end;
+  Insert(Xml, Result.Xml, Length(Result.Xml) - Length('</filters>') + 1);
+end;
+
+const
+  { what stands before and behind the text; the signs of the tests that have no pattern }
+  TestSigns: array[ftEqual..ftNotContains] of string = ('=', '<>', '>', '>=', '<', '<=', '=', '<>', '=', '<>', '=', '<>');
+
+function ConditionsFilter(ACol: Integer; const AConditions: TArray<TFilterCondition>; ANeedsAll: Boolean;
+  const ADateFormat: string): TFilterColumn;
+begin
+  Result := Default(TFilterColumn);
+  Result.Col := ACol;
+  var Rules: TArray<TFilterRule> := nil;
+  { some values are a list of them }
+  var IsList := True;
+  for var Condition in AConditions do
+  begin
+    var Text := Trim(Condition.Text);
+    if (Condition.Test = ftNone) or (Condition.Test >= ftBegins) and (Text = '') then
+      Continue;
+    var Format: string;
+    var Typed := ReadTyped(Text, Format);
+    if Typed.IsNumber then
+      if Condition.Test in [ftNotEqual..ftAtMost] then
+        Text := PlainNumber(Typed.Number)
+      else if (Condition.Test = ftEqual) and (ADateFormat <> '') then
+        { the same is what looks the same }
+        Text := Trim(ShowValue(Typed, ADateFormat));
+    if Condition.Test in [ftEnds..ftNotContains] then
+      Text := '*' + Text;
+    if Condition.Test in [ftBegins, ftNotBegins, ftContains, ftNotContains] then
+      Text := Text + '*';
+    var Rule: TFilterRule;
+    Rule.Sign := TestSigns[Condition.Test];
+    Rule.Text := Text;
+    Rules := Rules + [Rule];
+    IsList := IsList and (Condition.Test = ftEqual) and not HasPatternSigns(Text);
+  end;
+  if Rules = nil then
+    Exit;
+  if not IsList or ANeedsAll and (Length(Rules) > 1) then
+    Exit(TFilterColumn.OfRules(ACol, Rules, ANeedsAll and (Length(Rules) > 1)));
+  var Values: TArray<string> := nil;
+  var HasBlanks := False;
+  for var Rule in Rules do
+    if Rule.Text = '' then
       HasBlanks := True
     else
-      Values.Add(Text);
-  Result := TFilterColumn.OfValues(ACol, Values.ToArray, HasBlanks);
+      Values := Values + [Rule.Text];
+  Result := TFilterColumn.OfValues(ACol, Values, HasBlanks);
+end;
+
+{ a star at the end that is one }
+function EndsWithStar(const AText: string): Boolean;
+begin
+  var At := Length(AText);
+  Result := (At > 0) and (AText[At] = '*');
+  if not Result then
+    Exit;
+  Dec(At);
+  while (At > 0) and (AText[At] = '~') do
+  begin
+    Result := not Result;
+    Dec(At);
+  end;
+end;
+
+{ a number of a rule as a date that can be typed again }
+function DateText(const AText, ADateFormat: string): string;
+begin
+  Result := AText;
+  var Number: Double;
+  if (ADateFormat = '') or not TryPlainNumber(AText, Number) or not IsFilterDate(Number) then
+    Exit;
+  for var Format in [ADateFormat, 'yyyy-mm-dd', 'yyyy-mm-dd hh:mm:ss'] do
+  begin
+    var Shown := Trim(ShowValue(TSheetValue.OfNumber(Number), Format));
+    var Other: string;
+    var Typed := ReadTyped(Shown, Other);
+    if Typed.IsNumber and (Abs(Typed.Number - Number) < 0.000005) then
+      Exit(Shown);
+  end;
+end;
+
+function ConditionsOf(const AColumn: TFilterColumn; const ADateFormat: string): TArray<TFilterCondition>;
+begin
+  Result := nil;
+  if (AColumn.Kind = fkValues) and (AColumn.Dates = nil) and (Length(AColumn.Values) + Ord(AColumn.HasBlanks) <= 2) then
+  begin
+    for var Value in AColumn.Values do
+      Result := Result + [TFilterCondition.Make(ftEqual, Value)];
+    if AColumn.HasBlanks then
+      Result := Result + [TFilterCondition.Make(ftEqual, '')];
+  end;
+  if AColumn.Kind <> fkRules then
+    Exit;
+  for var Rule in AColumn.Rules do
+  begin
+    var Text := Trim(Rule.Text);
+    var Test := ftEqual;
+    while TestSigns[Test] <> Rule.Sign do
+      Inc(Test);
+    if (Test in [ftEqual, ftNotEqual]) and (Text <> '*') and (Text <> '**') then
+    begin
+      var IsBehind := StartsStr('*', Text);
+      var IsBefore := EndsWithStar(Text);
+      if IsBehind then
+        Delete(Text, 1, 1);
+      if IsBefore then
+        Delete(Text, Length(Text), 1);
+      if IsBehind and IsBefore then
+        Inc(Test, Ord(ftContains) - Ord(ftEqual))
+      else if IsBehind then
+        Inc(Test, Ord(ftEnds) - Ord(ftEqual))
+      else if IsBefore then
+        Inc(Test, Ord(ftBegins) - Ord(ftEqual));
+    end;
+    if Test in [ftNotEqual..ftAtMost] then
+      Text := DateText(Text, ADateFormat);
+    Result := Result + [TFilterCondition.Make(Test, Text)];
+  end;
 end;
 
 { ---- as a file has them ---- }
@@ -538,6 +770,9 @@ begin
       Exit(not IsShown);
     Exit((AValue.Kind <> Wanted.Kind) or (CompareNumbers(AValue.Number, Wanted.Number) <> 0));
   end;
+  { more or less than nothing is what is not empty, as in Excel }
+  if Trim(FColumn.Rules[AAt].Text) = '' then
+    Exit(Trim(AShown) <> '');
   { numbers with numbers and texts with texts }
   if AValue.Kind <> Wanted.Kind then
     Exit(False);
@@ -564,21 +799,12 @@ begin
         Result := TArray.BinarySearch<string>(FValues, Shown, At);
         if Result or (FColumn.Dates = nil) or not AValue.IsNumber or not AIsDate or (AValue.Number < 0) or (AValue.Number >= 2958466) then
           Exit;
-        var Seconds := Round(Frac(AValue.Number) * 86400);
-        var Year, Month, Day: Word;
-        DatePartsOf(Trunc(AValue.Number) + Seconds div 86400, Year, Month, Day);
-        Seconds := Seconds mod 86400;
-        var Parts: array[0..4] of Integer;
-        Parts[0] := Month;
-        Parts[1] := Day;
-        Parts[2] := Seconds div 3600;
-        Parts[3] := Seconds div 60 mod 60;
-        Parts[4] := Seconds mod 60;
+        var Date := FilterDateOf(AValue.Number);
         for var Item in FColumn.Dates do
         begin
-          Result := Item.Year = Year;
+          Result := Item.Year = Date.Year;
           for var I := 0 to 4 do
-            Result := Result and ((Item.Parts[I] < 0) or (Item.Parts[I] = Parts[I]));
+            Result := Result and ((Item.Parts[I] < 0) or (Item.Parts[I] = Date.Parts[I]));
           if Result then
             Exit;
         end;

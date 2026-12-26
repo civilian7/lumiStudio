@@ -65,16 +65,6 @@ type
     function HasButton(ACol: Integer): Boolean;
   end;
 
-  { what a column has, each once }
-  TFilterItem = record
-    { as the cells show it; '' the empty ones }
-    Text: string;
-    Value: TSheetValue;
-    IsDate: Boolean;
-    { the condition of the column lets it through }
-    IsSeen: Boolean;
-  end;
-
   TSheet = class;
   TSheetBook = class;
 
@@ -2810,8 +2800,10 @@ begin
         Item.IsSeen := not ASheet.IsHiddenRow(I);
     if not IsWanted then
       Continue;
+    Item.IsDate := Item.Value.IsNumber and IsFilterDate(Item.Value.Number) and IsDateFormat(ASheet.Style[I, ACol].NumberFormat);
+    var Key := if Item.IsDate then #1 + IntToStr(Round(Item.Value.Number * 86400)) else AnsiUpperCase(Item.Text);
     var At: Integer;
-    if Places.TryGetValue(AnsiUpperCase(Item.Text), At) then
+    if Places.TryGetValue(Key, At) then
     begin
       if Item.IsSeen and not Items[At].IsSeen then
       begin
@@ -2821,14 +2813,19 @@ begin
       end;
       Continue;
     end;
-    Item.IsDate := Item.Value.IsNumber and IsDateFormat(ASheet.Style[I, ACol].NumberFormat);
-    Places.Add(AnsiUpperCase(Item.Text), Items.Add(Item));
+    Places.Add(Key, Items.Add(Item));
   end;
   Result := Items.ToArray;
   TArray.Sort<TFilterItem>(Result, TComparer<TFilterItem>.Construct(
     function(const ALeft, ARight: TFilterItem): Integer
     begin
-      { the empty ones are last }
+      { the dates are first, from the last year on; the empty ones are last }
+      if ALeft.IsDate and ARight.IsDate then
+        Result := FilterDateOf(ARight.Value.Number).Year - FilterDateOf(ALeft.Value.Number).Year
+      else
+        Result := Ord(ARight.IsDate) - Ord(ALeft.IsDate);
+      if Result <> 0 then
+        Exit;
       if (ALeft.Text = '') <> (ARight.Text = '') then
         Result := if ALeft.Text = '' then 1 else -1
       else

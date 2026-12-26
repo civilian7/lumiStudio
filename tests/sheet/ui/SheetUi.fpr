@@ -7,7 +7,7 @@ program SheetUi;
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, System.Types, System.UITypes, System.Lang, Vcl.Controls, Vcl.WinControls, Vcl.Forms, Vcl.ExtCtrls,
   Vcl.Edit, Vcl.Buttons, Vcl.ComboBox, Vcl.CheckControls, Vcl.ListBox, Vcl.PageControl, Vcl.Samples.Spin, Vcl.Grid,
-  Vcl.GridFilter, Vcl.PopupControl,
+  Vcl.GridFilter, Vcl.Bar, Vcl.SheetFilters, Vcl.UIAProvider, Vcl.PopupControl,
   Vcl.Sheet, Vcl.SheetGrid, Vcl.SheetDialogs, Data.Sheet.Types, Data.Sheet.Book;
 
 type
@@ -17,17 +17,24 @@ type
     Form: TForm;
     Fails: Integer;
     Step: TProc;
+    KeysLeft: TArray<Word>;
     { the controls of a class in a window, in the order they were made }
     function Part(AParent: TWinControl; AClass: TControlClass; ANumber: Integer): TControl;
     procedure Press(AParent: TWinControl; const ACaption: string);
     procedure StepNow(Sender: TObject);
     { opens a window that waits, and does AStep in it }
+    procedure KeyNow(Sender: TObject);
+    procedure InDialog(const AStep, AOpen: TProc);
     procedure InFormat(const AStep: TProc; AKey: Word = Ord('1'));
     procedure CheckWindows;
     { does AStep in the list the button of a cell opens }
     procedure InList(const ACell: string; const AStep: TProc<TGridFilterContent>);
     function Hidden: string;
+    { does AStep in the menu of conditions under the list of a cell }
+    procedure InMenu(const ACell: string; const AStep: TProc<TPopupMenu>);
     procedure CheckFilters;
+    procedure CheckDates;
+    procedure CheckConditions;
     procedure CheckTables;
     procedure CheckLanguage;
     procedure Go(Sender: TObject);
@@ -155,7 +162,8 @@ end;
 
 procedure TDriver.StepNow(Sender: TObject);
 begin
-  if not (TopWindow is TSheetFormatDialog) and not (TopWindow is TSheetTableDialog) then
+  if not (TopWindow is TSheetFormatDialog) and not (TopWindow is TSheetTableDialog) and not (TopWindow is TSheetFilterDialog) and
+    not (TopWindow is TSheetTopDialog) then
     Exit;
   TTimer(Sender).Enabled := False;
   try
@@ -167,6 +175,25 @@ begin
       TopWindow.ModalResult := mrCancel;
     end;
   end;
+end;
+
+procedure TDriver.KeyNow(Sender: TObject);
+begin
+  if KeysLeft = nil then
+    Exit;
+  if KeysLeft[0] <> 0 then
+    PostMessage(GetFocus, WM_KEYDOWN, KeysLeft[0], 1);
+  Delete(KeysLeft, 0, 1);
+end;
+
+{ does AStep in the window AOpen opens }
+procedure TDriver.InDialog(const AStep, AOpen: TProc);
+begin
+  Step := AStep;
+  var Clock := autofree TTimer.Create(nil);
+  Clock.Interval := 200;
+  Clock.OnTimer := StepNow;
+  AOpen();
 end;
 
 procedure TDriver.InFormat(const AStep: TProc; AKey: Word);
@@ -328,12 +355,12 @@ begin
   Check('searched', '3 4 6', Hidden);
   Check('subtotal', '=SUBTOTAL(9,B2:B7)|75', At('D1'));
   Check('active stays', 'B3', CellName(G.ActiveRow, G.ActiveCol));
-  { the first value off: down over two commands and the box for all }
+  { the first value off: down over three commands and the box for all }
   InList('B1',
     procedure(AList: TGridFilterContent)
     begin
       Check('commands of numbers', '숫자 오름차순 정렬', AList.Commands[0]);
-      for var I := 1 to 4 do
+      for var I := 1 to 5 do
         PressIn(AList, VK_DOWN);
       SayIn(AList, ' ');
       PressIn(AList, VK_RETURN);
@@ -383,6 +410,270 @@ begin
   Check('cleared', '', Hidden);
   Key(Ord('L'), [ssCtrl, ssShift]);
   Check('filter gone', '0', IntToStr(Length(S.Sheet.Filters)));
+end;
+
+{ what the list shows: + or - for the box, and the caption }
+function Listed(AList: TGridFilterContent): string;
+begin
+  Result := '';
+  for var Element in AList.UIAElements do
+    if Element.Role = urCheckBox then
+      Result := Result + ' ' + (if Element.Checked then '+' else '-') + Element.Name;
+  Result := Trim(Result);
+end;
+
+procedure TDriver.InMenu(const ACell: string; const AStep: TProc<TPopupMenu>);
+begin
+  var IsOpened := False;
+  FilterMenuDriver :=
+    procedure(AMenu: TPopupMenu)
+    begin
+      IsOpened := True;
+      AStep(AMenu);
+    end;
+  try
+    InList(ACell,
+      procedure(AList: TGridFilterContent)
+      begin
+        for var I := 1 to 3 do
+          PressIn(AList, VK_DOWN);
+        PressIn(AList, VK_RETURN);
+      end);
+  finally
+    FilterMenuDriver := nil;
+  end;
+  Check('menu of ' + ACell, 'True', BoolToStr(IsOpened, True));
+end;
+
+function ItemOf(AMenu: TPopupMenu; const ACaption: string): TMenuItem;
+begin
+  Result := nil;
+  for var I := 0 to AMenu.Items.Count - 1 do
+    if AMenu.Items[I].Caption = ACaption then
+      Exit(AMenu.Items[I]);
+end;
+
+procedure Choose(AItem: TMenuItem);
+begin
+  var Handler := AItem.ClickHandler();
+  Handler(AItem);
+end;
+
+{ the captions with a mark }
+function Marked(AMenu: TPopupMenu): string;
+begin
+  Result := '';
+  for var I := 0 to AMenu.Items.Count - 1 do
+    if AMenu.Items[I].Checked then
+      Result := Result + AMenu.Items[I].Caption;
+end;
+
+procedure TDriver.CheckDates;
+begin
+  var G := S.Grid;
+  S.AddNewSheet;
+  G.SetFocus;
+  var Days: TArray<string> := ['날짜', '2026-03-05', '2025-12-31', '2026-03-20', '2026-01-01', '2026-03-05', '미정', '2025-12-30'];
+  for var I := 0 to High(Days) do
+    S.Book.TypeIn(S.Sheet, I, 0, Days[I]);
+  S.GoToPlace('A1');
+  G.SetFocus;
+  Key(Ord('L'), [ssCtrl, ssShift]);
+  InList('A1',
+    procedure(AList: TGridFilterContent)
+    begin
+      Check('commands of dates', '날짜/시간 오름차순 정렬 날짜 필터', AList.Commands[0] + ' ' + AList.Commands[2]);
+      Check('years', '+2026년 +2025년 +미정', Listed(AList));
+      for var I := 1 to 5 do
+        PressIn(AList, VK_DOWN);
+      PressIn(AList, VK_RIGHT);
+      Check('a year open', '+2026년 +1월 +3월 +2025년 +미정', Listed(AList));
+      PressIn(AList, VK_DOWN);
+      PressIn(AList, VK_DOWN);
+      PressIn(AList, VK_RIGHT);
+      PressIn(AList, VK_DOWN);
+      SayIn(AList, ' ');
+      Check('a day off', '-2026년 +1월 -3월 -5일 +20일 +2025년 +미정', Listed(AList));
+      PressIn(AList, VK_LEFT);
+      PressIn(AList, VK_LEFT);
+      Check('a month closed', '-2026년 +1월 -3월 +2025년 +미정', Listed(AList));
+      PressIn(AList, VK_RETURN);
+    end);
+  Check('a day hidden', '2 6', Hidden);
+  Check('saved by parts', '<filterColumn colId="0"><filters><filter val="미정"/><dateGroupItem year="2026" month="1" dateTimeGrouping="month"/>' +
+    '<dateGroupItem year="2026" month="3" day="20" dateTimeGrouping="day"/><dateGroupItem year="2025" dateTimeGrouping="year"/></filters></filterColumn>',
+    S.Sheet.Layout.FilterXml);
+  { a branch as a whole; what is there is shown }
+  InList('A1',
+    procedure(AList: TGridFilterContent)
+    begin
+      Check('years again', '-2026년 +2025년 +미정', Listed(AList));
+      for var I := 1 to 5 do
+        PressIn(AList, VK_DOWN);
+      SayIn(AList, ' ');
+      SayIn(AList, ' ');
+      Check('a year off', '-2026년 +2025년 +미정', Listed(AList));
+      PressIn(AList, VK_RETURN);
+    end);
+  Check('a year hidden', '2 4 5 6', Hidden);
+  { looked for }
+  InList('A1',
+    procedure(AList: TGridFilterContent)
+    begin
+      SayIn(AList, '3월');
+      Check('found', '+2026년 +3월 +5일 +20일', Listed(AList));
+      PressIn(AList, VK_RETURN);
+    end);
+  Check('only what was found', '3 5 7 8', Hidden);
+  G.ClearFilterHere;
+  InMenu('A1',
+    procedure(AMenu: TPopupMenu)
+    begin
+      Check('nothing marked', '', Marked(AMenu));
+      Check('periods', '4사분기 1월', ItemOf(AMenu, '해당 기간의 모든 날짜').Items[3].Caption + ' ' + ItemOf(AMenu, '해당 기간의 모든 날짜').Items[5].Caption);
+      Choose(ItemOf(AMenu, '해당 기간의 모든 날짜').Items[7]);
+    end);
+  Check('march', '3 5 7 8', Hidden);
+  InMenu('A1',
+    procedure(AMenu: TPopupMenu)
+    begin
+      Check('period marked', '해당 기간의 모든 날짜', Marked(AMenu));
+      InDialog(
+        procedure
+        begin
+          Check('between', '4 6', IntToStr((Part(TopWindow, TComboBox, 0) as TComboBox).ItemIndex) + ' ' +
+            IntToStr((Part(TopWindow, TComboBox, 2) as TComboBox).ItemIndex));
+          (Part(TopWindow, TComboBox, 1) as TComboBox).Text := '2025-12-31';
+          (Part(TopWindow, TComboBox, 3) as TComboBox).Text := '2026-03-05';
+          Press(TopWindow, '확인');
+        end,
+        procedure
+        begin
+          Choose(ItemOf(AMenu, '해당 범위...'));
+        end);
+    end);
+  Check('days between', '4 7 8', Hidden);
+  InMenu('A1',
+    procedure(AMenu: TPopupMenu)
+    begin
+      Check('between marked', '해당 범위...', Marked(AMenu));
+      InDialog(
+        procedure
+        begin
+          Check('typed dates', '2025-12-31 2026-03-05', (Part(TopWindow, TComboBox, 1) as TComboBox).Text + ' ' +
+            (Part(TopWindow, TComboBox, 3) as TComboBox).Text);
+          Press(TopWindow, '취소');
+        end,
+        procedure
+        begin
+          Choose(ItemOf(AMenu, '해당 범위...'));
+        end);
+    end);
+  Check('left as it was', '4 7 8', Hidden);
+end;
+
+procedure TDriver.CheckConditions;
+begin
+  var G := S.Grid;
+  S.AddNewSheet;
+  G.SetFocus;
+  var Names: TArray<string> := ['품목', '연필', '공책', '', '색연필', '자', '연필심'];
+  var Counts: TArray<string> := ['수량', '30', '10', '20', '40', '15', '5'];
+  for var I := 0 to 6 do
+  begin
+    S.Book.TypeIn(S.Sheet, I, 0, Names[I]);
+    S.Book.TypeIn(S.Sheet, I, 1, Counts[I]);
+  end;
+  S.GoToPlace('A1:B7');
+  G.SetFocus;
+  Key(Ord('L'), [ssCtrl, ssShift]);
+  InMenu('A1',
+    procedure(AMenu: TPopupMenu)
+    begin
+      InDialog(
+        procedure
+        begin
+          Check('begins with', '7 True', IntToStr((Part(TopWindow, TComboBox, 0) as TComboBox).ItemIndex) + ' ' +
+            BoolToStr((Part(TopWindow, TRadioButton, 0) as TRadioButton).Checked, True));
+          Check('values to choose', '5', IntToStr((Part(TopWindow, TComboBox, 1) as TComboBox).Items.Count));
+          (Part(TopWindow, TComboBox, 1) as TComboBox).Text := '연';
+          (Part(TopWindow, TComboBox, 2) as TComboBox).ItemIndex := 1;
+          (Part(TopWindow, TComboBox, 3) as TComboBox).Text := '자';
+          (Part(TopWindow, TRadioButton, 1) as TRadioButton).Checked := True;
+          Press(TopWindow, '확인');
+        end,
+        procedure
+        begin
+          Choose(ItemOf(AMenu, '시작 문자...'));
+        end);
+    end);
+  Check('one or the other', '3 4 5', Hidden);
+  Check('saved as Excel does', '<filterColumn colId="0"><customFilters><customFilter val="연*"/><customFilter val="자"/></customFilters></filterColumn>',
+    S.Sheet.Layout.FilterXml);
+  InMenu('A1',
+    procedure(AMenu: TPopupMenu)
+    begin
+      Check('own marked', '사용자 지정 필터...', Marked(AMenu));
+      InDialog(
+        procedure
+        begin
+          Check('as it was said', '7 연 1 자 True', IntToStr((Part(TopWindow, TComboBox, 0) as TComboBox).ItemIndex) + ' ' +
+            (Part(TopWindow, TComboBox, 1) as TComboBox).Text + ' ' + IntToStr((Part(TopWindow, TComboBox, 2) as TComboBox).ItemIndex) + ' ' +
+            (Part(TopWindow, TComboBox, 3) as TComboBox).Text + ' ' + BoolToStr((Part(TopWindow, TRadioButton, 1) as TRadioButton).Checked, True));
+          Press(TopWindow, '취소');
+        end,
+        procedure
+        begin
+          Choose(ItemOf(AMenu, '사용자 지정 필터...'));
+        end);
+    end);
+  G.ClearFilterHere;
+  InMenu('B1',
+    procedure(AMenu: TPopupMenu)
+    begin
+      InDialog(
+        procedure
+        begin
+          Check('ten at first', '10', FloatToStr((Part(TopWindow, TSpinEdit, 0) as TSpinEdit).Value));
+          (Part(TopWindow, TSpinEdit, 0) as TSpinEdit).Value := 2;
+          Press(TopWindow, '확인');
+        end,
+        procedure
+        begin
+          Choose(ItemOf(AMenu, '상위 10...'));
+        end);
+    end);
+  Check('the two largest', '3 4 6 7', Hidden);
+  InMenu('B1',
+    procedure(AMenu: TPopupMenu)
+    begin
+      Check('top marked', '상위 10...', Marked(AMenu));
+      Choose(ItemOf(AMenu, '평균 초과'));
+    end);
+  Check('above average', '3 4 6 7', Hidden);
+  InMenu('B1',
+    procedure(AMenu: TPopupMenu)
+    begin
+      Check('average marked', '평균 초과', Marked(AMenu));
+    end);
+  Key(Ord('Z'), [ssCtrl]);
+  Key(Ord('Z'), [ssCtrl]);
+  Check('conditions taken back', '', Hidden);
+  Key(Ord('Y'), [ssCtrl]);
+  Check('and again', '3 4 6 7', Hidden);
+  G.ClearFilterHere;
+
+  { with the real list and the real menu: they get their keys as messages }
+  var Keys: TArray<Word> := [VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN, 0, VK_UP, VK_UP, VK_RETURN];
+  var Clock := autofree TTimer.Create(nil);
+  Clock.Interval := 150;
+  KeysLeft := Keys;
+  Clock.OnTimer := KeyNow;
+  var R := G.CellRect(1, 0);
+  MouseAt(WM_LBUTTONDOWN, R.Right - 6, R.Bottom - 6, MK_LBUTTON);
+  MouseAt(WM_LBUTTONUP, R.Right - 6, R.Bottom - 6, 0);
+  { the last but one of the numbers: below average }
+  Check('by the real menu', '2 4 5', Hidden);
 end;
 
 procedure TDriver.CheckTables;
@@ -617,6 +908,8 @@ begin
     Check('loaded', '=SUM(D2:D4)|27000', At('D5'));
     CheckWindows;
     CheckFilters;
+    CheckDates;
+    CheckConditions;
     CheckTables;
     CheckLanguage;
   except

@@ -36,6 +36,27 @@ type
     /// <summary>열었을 때의 체크 상태. 검색을 지우면 이 상태로 돌아간다.</summary>
     WasChecked: Boolean;
     Visible: Boolean;
+    /// <summary>가지의 깊이. 가지로 묶지 않은 목록은 모두 0.</summary>
+    Level: Integer;
+    /// <summary>아래 줄들을 묶는 가지 — 값이 아니라 <c>Value</c> 가 비어 있다.</summary>
+    IsGroup: Boolean;
+    IsOpen: Boolean;
+    /// <summary>가지 아래에 켜진 것과 꺼진 것이 섞여 있다.</summary>
+    IsMixed: Boolean;
+    /// <summary>접힌 가지 안에 있어 목록에 나오지 않는다. 검색과 적용에는 그대로 낀다.</summary>
+    IsFolded: Boolean;
+    /// <summary>이 글자로도 찾아진다(위 가지들의 이름과 셀에 보이는 글).</summary>
+    SearchText: string;
+  end;
+
+  /// <summary>목록의 값 하나가 들어갈 자리.</summary>
+  TFilterPlace = record
+    /// <summary>위 가지들의 이름, 바깥부터. 비우면 가지에 넣지 않는다.</summary>
+    Branches: TArray<string>;
+    /// <summary>목록에 보일 이름. 비우면 값 그대로.</summary>
+    Caption: string;
+    /// <summary>이 글자로도 찾아진다.</summary>
+    SearchText: string;
   end;
 
   TFilterApplyEvent = reference to procedure(ACol: Integer; const AExcluded: TArray<string>);
@@ -60,6 +81,9 @@ type
       FIRST_COMMAND = -10;
     var
       FCommands: TArray<string>;
+      FMenuCommand: Integer;    // 하위 메뉴가 있는 명령 번호, 없으면 -1
+      FIsMenuChecked: Boolean;
+      FPlaces: TArray<TFilterPlace>;
       FEmptyText: string;
       FIsKeyed: Boolean;     // FHoverItem 을 화살표 키로 옮겼다
       FSearchChooses: Boolean;
@@ -78,6 +102,16 @@ type
     function  HeadHeight: Integer;
     procedure DoCommand(ACommand: Integer);
     procedure StepItem(AStep: Integer);
+    function  IsListed(AIndex: Integer): Boolean;
+    /// <summary>항목 줄에서 체크 상자의 왼쪽 끝. 가지로 묶은 목록은 깊이만큼 들어간다.</summary>
+    function  CheckLeft(AIndex: Integer): Integer;
+    procedure AddBranches(const APlace: TFilterPlace; var AOpen: TArray<string>);
+    procedure FoldItems;
+    procedure UpdateGroups;
+    procedure OpenGroup(AIndex: Integer; AIsOpen: Boolean);
+    { 왼쪽·오른쪽 화살표 키 }
+    procedure StepLevel(AIsInto: Boolean);
+    procedure PaintArrow(ACanvas: TD2DCanvas; AX, AY: Integer; AIsDown: Boolean; AColor: TColor);
     procedure ClosePopup;
     function  ItemAtY(AY: Integer): Integer;
     /// <summary>항목 목록이 시작하는 Y(검색상자 + '(전체)' 줄 아래).</summary>
@@ -157,6 +191,12 @@ type
     property Commands: TArray<string> read FCommands write FCommands;
     /// <summary>팝업을 닫은 뒤에 고른 명령의 번호를 받는다.</summary>
     property OnCommand: TFilterCommandEvent read FOnCommand write FOnCommand;
+    /// <summary>하위 메뉴가 있는 명령의 번호(오른쪽 끝에 화살표). 기본 -1 — 없음.</summary>
+    property MenuCommand: Integer read FMenuCommand write FMenuCommand;
+    /// <summary>하위 메뉴의 것이 지금 쓰이고 있다(명령 앞에 체크 표시).</summary>
+    property IsMenuChecked: Boolean read FIsMenuChecked write FIsMenuChecked;
+    /// <summary>값마다 들어갈 가지. 값 차례대로이고, 같은 가지의 값은 이어져 있어야 한다. 비우면(기본) 가지 없는 목록이다.</summary>
+    property Places: TArray<TFilterPlace> read FPlaces write FPlaces;
     /// <summary>빈 값의 표시 문구. 비우면 '(empty)'.</summary>
     property EmptyText: string read FEmptyText write FEmptyText;
     /// <summary>True 면 검색해서 찾은 것만 고른 것이 된다(엑셀 방식). 고른 것이 하나도 없으면 적용하지 않는다.</summary>
@@ -235,6 +275,7 @@ type
     FFooter: TGridFilterFooter;
     FPopup: TPopupControl;
     FCommand: Integer;
+    FCommandSpot: TPoint;
     FOnCommand: TFilterCommandEvent;
 
     /// <summary>96DPI 기준 논리값을 현재 화면 배율로 올린다.</summary>
@@ -258,6 +299,8 @@ type
 
     /// <summary>목록. 명령·빈 값 문구·검색 방식은 띄우기 전에 여기서 정한다.</summary>
     property Content: TGridFilterContent read FContent;
+    /// <summary>고른 명령이 있던 줄의 왼쪽 위(화면 좌표).</summary>
+    property CommandSpot: TPoint read FCommandSpot;
     /// <summary>팝업이 닫힌 뒤에 고른 명령의 번호를 받는다.</summary>
     property OnCommand: TFilterCommandEvent read FOnCommand write FOnCommand;
   end;
@@ -283,6 +326,9 @@ begin
   { 검색바 + '모두 선택' 한 줄 + 항목들. 전부 같은 Sc 를 지나므로 배율이 어긋나지 않는다. }
   Result := ListTopY +
     Min(VisibleItemCount, AMaxItems) * Sc(ITEM_H_96);
+  { 가지를 펼칠 자리 }
+  if FPlaces <> nil then
+    Result := ListTopY + AMaxItems * Sc(ITEM_H_96);
 end;
 
 constructor TGridFilterContent.Create(AOwner: TComponent);
@@ -294,6 +340,7 @@ begin
   FHoverItem := -1;
   FSearchText := '';
   FAllChecked := True;
+  FMenuCommand := -1;
   Width := Sc(POPUP_W_96);
   Height := 300;
   TabStop := True;
@@ -341,7 +388,7 @@ begin
   Places := Places + [ALL_ITEMS];
   var FirstItem := Length(Places);
   for var I := 0 to FItems.Count - 1 do
-    if FItems[I].Visible then
+    if IsListed(I) then
       Places := Places + [I];
 
   var At := -1;
@@ -368,7 +415,7 @@ begin
     begin
       var Item := FItems[I];
       Item.Checked := Item.Checked and Item.Visible;
-      HasAny := HasAny or Item.Checked;
+      HasAny := HasAny or Item.Checked and not Item.IsGroup;
       FItems[I] := Item;
     end;
     if not HasAny then
@@ -382,7 +429,7 @@ begin
   try
     for var I := 0 to FItems.Count - 1 do
     begin
-      if not FItems[I].Checked then
+      if not FItems[I].Checked and not FItems[I].IsGroup then
         LExcluded.Add(FItems[I].Value);
     end;
 
@@ -442,7 +489,7 @@ begin
   var LIdx := 0;
   for var I := 0 to FItems.Count - 1 do
   begin
-    if not FItems[I].Visible then
+    if not IsListed(I) then
       Continue;
 
     if LIdx >= FTopItem then
@@ -479,7 +526,10 @@ begin
   end
   else
   if (AKey = VK_DOWN) or (AKey = VK_UP) then
-    StepItem(if AKey = VK_DOWN then 1 else -1);
+    StepItem(if AKey = VK_DOWN then 1 else -1)
+  else
+  if (FPlaces <> nil) and ((AKey = VK_LEFT) or (AKey = VK_RIGHT)) then
+    StepLevel(AKey = VK_RIGHT);
 end;
 
 function TGridFilterContent.ListHeight: Integer;
@@ -496,6 +546,7 @@ begin
   FIsKeyed := False;
   FHoverItem := -1;
 
+  var LBranches: TArray<string> := nil;
   var LExSet := TDictionary<string, Boolean>.Create;
   try
     for var I := 0 to High(AExcluded) do
@@ -503,7 +554,7 @@ begin
 
     for var I := 0 to High(AValues) do
     begin
-      var LItem: TFilterItem;
+      var LItem := Default(TFilterItem);
       LItem.Value := AValues[I];
       if LItem.Value = '' then
         LItem.DisplayText := if FEmptyText = '' then '(empty)' else FEmptyText
@@ -512,12 +563,24 @@ begin
       LItem.Checked := not LExSet.ContainsKey(LItem.Value);
       LItem.WasChecked := LItem.Checked;
       LItem.Visible := True;
+      if I < Length(FPlaces) then
+      begin
+        AddBranches(FPlaces[I], LBranches);
+        LItem.Level := Length(FPlaces[I].Branches);
+        LItem.SearchText := FPlaces[I].SearchText;
+        for var LBranch in FPlaces[I].Branches do
+          LItem.SearchText := LItem.SearchText + #10 + LBranch;
+        if FPlaces[I].Caption <> '' then
+          LItem.DisplayText := FPlaces[I].Caption;
+      end;
       FItems.Add(LItem);
     end;
   finally
     LExSet.Free;
   end;
 
+  FoldItems;
+  UpdateGroups;
   UpdateAllCheckedState;
   Invalidate;
 end;
@@ -541,7 +604,13 @@ begin
     ToggleAll
   else
   if LIdx >= 0 then
-    ToggleItem(LIdx);
+  begin
+    { 체크 상자 왼쪽은 펼치는 자리다 }
+    if FItems[LIdx].IsGroup and (AX < CheckLeft(LIdx) - Sc(2)) then
+      OpenGroup(LIdx, not FItems[LIdx].IsOpen)
+    else
+      ToggleItem(LIdx);
+  end;
 end;
 
 procedure TGridFilterContent.MouseMove(AShift: TShiftState; AX, AY: Integer);
@@ -605,7 +674,20 @@ begin
       var LRow := Rect(0, I * Sc(ITEM_H_96), Width, (I + 1) * Sc(ITEM_H_96));
       if FHoverItem = FIRST_COMMAND - I then
         LD.FillRect(LRow, LHoverBg);
-      LD.DrawText(FCommands[I], Sc(PAD_96), LRow.Top + 4, LTextColor);
+      { 하위 메뉴가 있으면 모두 체크 표시 자리만큼 들인다 }
+      var LLeft := Sc(PAD_96) + (if FMenuCommand < 0 then 0 else Sc(CHECK_SIZE_96) + 6);
+      LD.DrawText(FCommands[I], LLeft, LRow.Top + 4, LTextColor);
+      if I = FMenuCommand then
+      begin
+        var LMiddle := LRow.Top + Sc(ITEM_H_96) div 2;
+        PaintArrow(LD, Width - Sc(PAD_96) - Sc(4), LMiddle, False, LTextColor);
+        if FIsMenuChecked then
+        begin
+          var LMark := Sc(PAD_96);
+          LD.DrawLine(LMark + Sc(1), LMiddle, LMark + Sc(4), LMiddle + Sc(3), LTextColor, 1.0, 2);
+          LD.DrawLine(LMark + Sc(4), LMiddle + Sc(3), LMark + Sc(10), LMiddle - Sc(4), LTextColor, 1.0, 2);
+        end;
+      end;
     end;
     LD.DrawHLine(0, Width, HeadHeight - Sc(GAP_96) div 2, LBorderColor, 0.5);
   end;
@@ -649,7 +731,7 @@ begin
 
   for var I := 0 to FItems.Count - 1 do
   begin
-    if not FItems[I].Visible then
+    if not IsListed(I) then
       Continue;
 
     if LVisIdx >= FTopItem then
@@ -665,14 +747,21 @@ begin
       end;
 
       LCheckY := LY + (Sc(ITEM_H_96) - Sc(CHECK_SIZE_96)) div 2;
+      LCheckX := CheckLeft(I);
       PaintCheck(LD, LCheckX, LCheckY, FItems[I].Checked, LAccent, LBorderColor);
+      if FItems[I].IsGroup then
+      begin
+        PaintArrow(LD, LCheckX - Sc(9), LY + Sc(ITEM_H_96) div 2, FItems[I].IsOpen, LDimColor);
+        if FItems[I].IsMixed then
+          LD.FillRect(Rect(LCheckX + Sc(3), LCheckY + Sc(3), LCheckX + Sc(CHECK_SIZE_96 - 3), LCheckY + Sc(CHECK_SIZE_96 - 3)), LAccent);
+      end;
 
       var LDisplayText := FItems[I].DisplayText;
       if Length(LDisplayText) > 35 then
         LDisplayText := Copy(LDisplayText, 1, 35) + '...';
 
       LD.SetFont(Font.Name, Font.Size);
-      if FItems[I].Value = '' then
+      if (FItems[I].Value = '') and not FItems[I].IsGroup then
         LD.DrawText(LDisplayText, LCheckX + Sc(CHECK_SIZE_96) + 6, LY + 4, LDimColor)
       else
         LD.DrawText(LDisplayText, LCheckX + Sc(CHECK_SIZE_96) + 6, LY + 4, LTextColor);
@@ -706,6 +795,149 @@ begin
   end;
 end;
 
+function TGridFilterContent.IsListed(AIndex: Integer): Boolean;
+begin
+  Result := FItems[AIndex].Visible and not FItems[AIndex].IsFolded;
+end;
+
+function TGridFilterContent.CheckLeft(AIndex: Integer): Integer;
+const
+  LEVEL_W_96 = 16;
+begin
+  Result := Sc(PAD_96);
+  if FPlaces <> nil then
+    Inc(Result, (FItems[AIndex].Level + 1) * Sc(LEVEL_W_96));
+end;
+
+procedure TGridFilterContent.PaintArrow(ACanvas: TD2DCanvas; AX, AY: Integer; AIsDown: Boolean; AColor: TColor);
+begin
+  var LHalf := Sc(3);
+  var LDeep := Sc(2);
+  if AIsDown then
+  begin
+    ACanvas.DrawLine(AX - LHalf, AY - LDeep, AX, AY + LDeep, AColor, 1.0, 1);
+    ACanvas.DrawLine(AX, AY + LDeep, AX + LHalf, AY - LDeep, AColor, 1.0, 1);
+  end
+  else
+  begin
+    ACanvas.DrawLine(AX - LDeep, AY - LHalf, AX + LDeep, AY, AColor, 1.0, 1);
+    ACanvas.DrawLine(AX + LDeep, AY, AX - LDeep, AY + LHalf, AColor, 1.0, 1);
+  end;
+end;
+
+{ 앞 값과 달라지는 데부터 가지를 새로 놓는다 }
+procedure TGridFilterContent.AddBranches(const APlace: TFilterPlace; var AOpen: TArray<string>);
+begin
+  var LSame := 0;
+  while (LSame < Length(AOpen)) and (LSame < Length(APlace.Branches)) and (AOpen[LSame] = APlace.Branches[LSame]) do
+    Inc(LSame);
+  for var I := LSame to High(APlace.Branches) do
+  begin
+    var LGroup := Default(TFilterItem);
+    LGroup.DisplayText := APlace.Branches[I];
+    LGroup.Level := I;
+    LGroup.IsGroup := True;
+    LGroup.Visible := True;
+    FItems.Add(LGroup);
+  end;
+  AOpen := APlace.Branches;
+end;
+
+procedure TGridFilterContent.FoldItems;
+begin
+  if FPlaces = nil then
+    Exit;
+  { 이 깊이보다 깊은 것은 접혀 있다 }
+  var LClosed := MaxInt;
+  for var I := 0 to FItems.Count - 1 do
+  begin
+    var LItem := FItems[I];
+    if LItem.Level <= LClosed then
+      LClosed := MaxInt;
+    LItem.IsFolded := LItem.Level > LClosed;
+    if LItem.IsGroup and not LItem.IsOpen and not LItem.IsFolded then
+      LClosed := LItem.Level;
+    FItems[I] := LItem;
+  end;
+  FTopItem := EnsureRange(FTopItem, 0, Max(0, VisibleItemCount - Max(1, MaxVisibleItems)));
+end;
+
+{ 가지의 체크와 검색 결과는 그 아래 값들에서 나온다 }
+procedure TGridFilterContent.UpdateGroups;
+begin
+  if FPlaces = nil then
+    Exit;
+  { 깊이마다 아래에서 모은 것: 찾아진 것, 켜진 것, 꺼진 것 }
+  var LFound: TArray<Integer>;
+  var LOn: TArray<Integer>;
+  SetLength(LFound, 16);
+  SetLength(LOn, 16);
+  for var I := FItems.Count - 1 downto 0 do
+  begin
+    var LItem := FItems[I];
+    if not LItem.IsGroup then
+    begin
+      if LItem.Visible then
+        for var J := 0 to LItem.Level - 1 do
+        begin
+          Inc(LFound[J]);
+          Inc(LOn[J], Ord(LItem.Checked));
+        end;
+      Continue;
+    end;
+    var LCount := LFound[LItem.Level];
+    LItem.Visible := LCount > 0;
+    LItem.Checked := (LCount > 0) and (LOn[LItem.Level] = LCount);
+    LItem.IsMixed := (LOn[LItem.Level] > 0) and not LItem.Checked;
+    LFound[LItem.Level] := 0;
+    LOn[LItem.Level] := 0;
+    FItems[I] := LItem;
+  end;
+end;
+
+procedure TGridFilterContent.OpenGroup(AIndex: Integer; AIsOpen: Boolean);
+begin
+  if (AIndex < 0) or (AIndex >= FItems.Count) or not FItems[AIndex].IsGroup or (FItems[AIndex].IsOpen = AIsOpen) then
+    Exit;
+  var LItem := FItems[AIndex];
+  LItem.IsOpen := AIsOpen;
+  FItems[AIndex] := LItem;
+  FoldItems;
+  Invalidate;
+end;
+
+procedure TGridFilterContent.StepLevel(AIsInto: Boolean);
+begin
+  if not FIsKeyed or (FHoverItem < 0) or (FHoverItem >= FItems.Count) then
+    Exit;
+  var LItem := FItems[FHoverItem];
+  if AIsInto then
+  begin
+    if LItem.IsGroup and LItem.IsOpen then
+      StepItem(1)
+    else
+      OpenGroup(FHoverItem, True);
+    Exit;
+  end;
+  if LItem.IsGroup and LItem.IsOpen then
+  begin
+    OpenGroup(FHoverItem, False);
+    Exit;
+  end;
+  { 위 가지로 }
+  var LSteps := 0;
+  for var I := FHoverItem - 1 downto 0 do
+  begin
+    if IsListed(I) then
+      Inc(LSteps);
+    if FItems[I].Level < LItem.Level then
+    begin
+      StepItem(-LSteps);
+      Exit;
+    end;
+  end;
+end;
+
 procedure TGridFilterContent.ToggleAll;
 begin
   FAllChecked := not FAllChecked;
@@ -719,6 +951,7 @@ begin
     FItems[I] := LItem;
   end;
 
+  UpdateGroups;
   Invalidate;
 end;
 
@@ -732,6 +965,20 @@ begin
   if FSearchText = '' then
     LItem.WasChecked := LItem.Checked;
   FItems[AIndex] := LItem;
+  if LItem.IsGroup then
+    for var I := AIndex + 1 to FItems.Count - 1 do
+    begin
+      var LInside := FItems[I];
+      if LInside.Level <= LItem.Level then
+        Break;
+      if not LInside.Visible then
+        Continue;
+      LInside.Checked := LItem.Checked;
+      if FSearchText = '' then
+        LInside.WasChecked := LInside.Checked;
+      FItems[I] := LInside;
+    end;
+  UpdateGroups;
   UpdateAllCheckedState;
   Invalidate;
 end;
@@ -758,13 +1005,18 @@ begin
     if LLower = '' then
       LItem.Visible := True
     else
-      LItem.Visible := Pos(LLower, LowerCase(LItem.DisplayText)) > 0;
+      LItem.Visible := (Pos(LLower, LowerCase(LItem.DisplayText)) > 0) or (LItem.SearchText <> '') and (Pos(LLower, LowerCase(LItem.SearchText)) > 0);
+    { 찾은 것은 펼쳐 보인다 }
+    if LItem.IsGroup then
+      LItem.IsOpen := LLower <> '';
     if FSearchChooses then
       LItem.Checked := if LLower = '' then LItem.WasChecked else LItem.Visible;
     FItems[I] := LItem;
   end;
 
   FTopItem := 0;
+  UpdateGroups;
+  FoldItems;
   UpdateAllCheckedState;
   Invalidate;
 end;
@@ -774,7 +1026,7 @@ begin
   Result := 0;
 
   for var I := 0 to FItems.Count - 1 do
-    if FItems[I].Visible then
+    if IsListed(I) then
       Inc(Result);
 end;
 
@@ -904,7 +1156,7 @@ begin
     var LVisIdx := 0;
     for var I := 0 to FItems.Count - 1 do
     begin
-      if not FItems[I].Visible then
+      if not IsListed(I) then
       begin
         Continue;
       end;
@@ -934,6 +1186,14 @@ begin
         LElement.Enabled := True;
         LElement.Level := -1;
         LElement.ParentId := -1;
+        if FPlaces <> nil then
+          LElement.Level := FItems[I].Level + 1;
+        if FItems[I].IsGroup then
+        begin
+          LElement.Patterns := LElement.Patterns + [upExpandCollapse];
+          LElement.Expandable := True;
+          LElement.Expanded := FItems[I].IsOpen;
+        end;
 
         LList.Add(LElement);
 
@@ -969,7 +1229,8 @@ end;
 
 procedure TGridFilterContent.UIAElementExpand(const AId: Integer; AExpand: Boolean);
 begin
-  // 체크리스트 항목은 확장/축소 개념 없음(no-op).
+  // 가지만 펼치고 접는다.
+  OpenGroup(AId, AExpand);
 end;
 
 function TGridFilterContent.UIASelected: Boolean;
@@ -1434,6 +1695,8 @@ begin
 
     { SetFocus는 ShowAt 내부에서 Show 이후 처리됨 — 여기서 호출 금지 }
     FPopup.ShowAt(AScreenX, AScreenY);
+    if FCommand >= 0 then
+      FCommandSpot := FContent.ClientToScreen(Point(0, FCommand * FContent.Sc(TGridFilterContent.ITEM_H_96)));
   finally
     FContent.Parent := nil;
     FContent.Align := alNone;

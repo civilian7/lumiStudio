@@ -22,7 +22,9 @@ uses
   Vcl.Direct2D,
   Vcl.Themes,
   Vcl.Memo,
+  Vcl.Bar,
   Vcl.Grid,
+  Vcl.SheetFilters,
   Data.Sheet.Types,
   Data.Sheet.Formulas,
   Data.Sheet.Filters,
@@ -97,6 +99,7 @@ type
     FDragTimer: Boolean;
 
     FIsChoosing: Boolean;
+    FFilterMenu: TPopupMenu;
     FClip: TSheetClip;
     FClipSequence: Cardinal;
 
@@ -192,6 +195,8 @@ type
     procedure FillSeen(const ASource, ATarget: TSheetArea; AIsOther: Boolean);
     { the values of the column and the ways to sort it }
     procedure ChooseFilter(const AFilter: TSheetFilter; ARow, ACol: Integer);
+    { the conditions of such a column, under the list that has closed }
+    procedure ChooseCondition(const ASubject: TSheetFilterSubject; ATable: Integer; const ASpot: TPoint);
   protected
     procedure DoPaintExtraBottom; override;
     procedure DoSelectionChanged; override;
@@ -2262,6 +2267,28 @@ begin
   end;
 end;
 
+procedure TSheetGrid.ChooseCondition(const ASubject: TSheetFilterSubject; ATable: Integer; const ASpot: TPoint);
+begin
+  var Table := ATable;
+  { its window can stay a while behind the choice }
+  if FFilterMenu = nil then
+    FFilterMenu := TPopupMenu.Create(Self);
+  FillFilterMenu(FFilterMenu, ASubject,
+    procedure(const AColumn: TFilterColumn)
+    begin
+      var Column := AColumn;
+      Attempt(
+        procedure
+        begin
+          FBook.SetFilterColumn(FSheet, Table, Column);
+        end);
+    end);
+  if Assigned(FilterMenuDriver) then
+    FilterMenuDriver(FFilterMenu)
+  else
+    FFilterMenu.Popup(ASpot.X, ASpot.Y);
+end;
+
 procedure TSheetGrid.ChooseFilter(const AFilter: TSheetFilter; ARow, ACol: Integer);
 begin
   if FIsChoosing then
@@ -2271,17 +2298,43 @@ begin
     var Table := AFilter.Table;
     var First := AFilter.Area.Left;
     var Items := FBook.FilterItems(FSheet, Table, ACol);
-    var Texts: TArray<string> := nil;
+    { a date goes by what it is: two can look the same }
+    var Keys: TArray<string> := nil;
     var Hidden: TArray<string> := nil;
-    SetLength(Texts, Length(Items));
+    var Places: TArray<TFilterPlace> := nil;
+    SetLength(Keys, Length(Items));
+    SetLength(Places, Length(Items));
+    var Subject := Default(TSheetFilterSubject);
+    Subject.Current.Col := ACol - First;
+    for var Column in AFilter.Columns do
+      if Column.Col = ACol - First then
+        Subject.Current := Column;
+    var DateCount := 0;
+    var HasTime := False;
+    for var Item in Items do
+      if Item.IsDate then
+      begin
+        Inc(DateCount);
+        HasTime := HasTime or (Round(Frac(Item.Value.Number) * 86400) mod 86400 <> 0);
+      end;
     var Numbers := 0;
     var Dates := 0;
     var Letters := 0;
     for var I := 0 to High(Items) do
     begin
-      Texts[I] := Items[I].Text;
+      Keys[I] := Items[I].Text;
+      if Items[I].Text <> '' then
+        Subject.Values := Subject.Values + [Items[I].Text];
+      if Items[I].IsDate then
+      begin
+        Keys[I] := #1 + IntToStr(Round(Items[I].Value.Number * 86400));
+        var Names := FilterDateNames(FilterDateOf(Items[I].Value.Number), HasTime);
+        Places[I].Branches := Copy(Names, 0, High(Names));
+        Places[I].Caption := Names[High(Names)];
+        Places[I].SearchText := Items[I].Text;
+      end;
       if not Items[I].IsSeen then
-        Hidden := Hidden + [Items[I].Text];
+        Hidden := Hidden + [Keys[I]];
       if Items[I].IsDate then
         Inc(Dates)
       else if Items[I].Value.IsNumber then
@@ -2290,13 +2343,32 @@ begin
         Inc(Letters);
     end;
 
+    Subject.Kind := if (Dates > 0) and (Dates >= Max(Numbers, Letters)) then colDates
+      else (if (Numbers > 0) and (Numbers >= Letters) then colNumbers else colTexts);
+    Subject.Heading := FilterHeading(FSheet.ShownText(AFilter.Area.Top, ACol), ColumnName(ACol));
+    if Subject.Kind = colDates then
+      for var I := AFilter.Area.Top + 1 to Min(AFilter.Area.Bottom, FSheet.UsedRows - 1) do
+      begin
+        var Value := FSheet.ValueAt(I, ACol);
+        if Value^.IsNumber and IsDateFormat(FSheet.Style[I, ACol].NumberFormat) then
+        begin
+          Subject.DateFormat := FSheet.Style[I, ACol].NumberFormat;
+          Break;
+        end;
+      end;
+
     { done when the list is gone: the workbook may have something to say }
     var Choice := 0;
     var Chosen: TFilterColumn;
     var List := autofree TGridFilterPopup.Create;
-    List.Content.Commands := if (Dates > 0) and (Dates >= Max(Numbers, Letters)) then [SRes(@SSheetSortDateUp), SRes(@SSheetSortDateDown)]
-      else (if (Numbers > 0) and (Numbers >= Letters) then [SRes(@SSheetSortNumberUp), SRes(@SSheetSortNumberDown)]
-        else [SRes(@SSheetSortTextUp), SRes(@SSheetSortTextDown)]);
+    var UpNames: TArray<string> := [SRes(@SSheetSortTextUp), SRes(@SSheetSortNumberUp), SRes(@SSheetSortDateUp)];
+    var DownNames: TArray<string> := [SRes(@SSheetSortTextDown), SRes(@SSheetSortNumberDown), SRes(@SSheetSortDateDown)];
+    List.Content.Commands := [UpNames[Ord(Subject.Kind)], DownNames[Ord(Subject.Kind)], FilterMenuName(Subject.Kind)];
+    List.Content.MenuCommand := 2;
+    var Asked := autofree TPopupMenu.Create(nil);
+    List.Content.IsMenuChecked := FillFilterMenu(Asked, Subject, nil);
+    if DateCount > 0 then
+      List.Content.Places := Places;
     List.Content.EmptyText := SRes(@SSheetNoFieldValue);
     List.Content.SearchChooses := True;
     List.OnCommand :=
@@ -2306,24 +2378,36 @@ begin
       end;
     var Button := FilterButtonRect(ARow, ACol);
     var Spot := ClientToScreen(Point(Button.Left, Button.Bottom));
-    List.Show(ACol, Texts, Hidden, Spot.X, Spot.Y,
+    List.Show(ACol, Keys, Hidden, Spot.X, Spot.Y,
       procedure(AAt: Integer; const AExcluded: TArray<string>)
       begin
-        Choice := 3;
-        Chosen := FilterWithout(ACol - First, Texts, AExcluded);
+        Choice := 4;
+        var Left := autofree TDictionary<string, Boolean>.Create;
+        for var Key in AExcluded do
+          Left.AddOrSetValue(Key, True);
+        var IsChosen: TArray<Boolean> := nil;
+        SetLength(IsChosen, Length(Keys));
+        for var I := 0 to High(Keys) do
+          IsChosen[I] := not Left.ContainsKey(Keys[I]);
+        Chosen := ChosenFilter(ACol - First, Items, IsChosen);
       end,
       procedure(AAt: Integer)
       begin
-        Choice := 3;
+        Choice := 4;
         Chosen := Default(TFilterColumn);
         Chosen.Col := ACol - First;
       end);
     if (Choice = 0) or (csDestroying in ComponentState) then
       Exit;
+    if Choice = 3 then
+    begin
+      ChooseCondition(Subject, Table, Point(List.CommandSpot.X + List.Content.Width, List.CommandSpot.Y));
+      Exit;
+    end;
     Attempt(
       procedure
       begin
-        if Choice = 3 then
+        if Choice = 4 then
           FBook.SetFilterColumn(FSheet, Table, Chosen)
         else
           FBook.SortFilter(FSheet, Table, ACol, Choice = 2);
@@ -2467,6 +2551,9 @@ begin
   if FBook.LastPlace(Place, Area) then
   begin
     ShowSheet(Place);
+    { a filter or a size alone has no cells }
+    if Area.Top < 0 then
+      Exit;
     SelectArea(Area);
     ShowCell(Area.Top, Area.Left);
   end;
@@ -2483,6 +2570,9 @@ begin
   if FBook.LastPlace(Place, Area) then
   begin
     ShowSheet(Place);
+    { a filter or a size alone has no cells }
+    if Area.Top < 0 then
+      Exit;
     SelectArea(Area);
     ShowCell(Area.Top, Area.Left);
   end;

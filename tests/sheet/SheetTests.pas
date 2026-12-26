@@ -88,6 +88,8 @@ type
     procedure TableLooks;
     procedure FiltersHideRows;
     procedure FilterConditions;
+    procedure FilterDates;
+    procedure FilterConditionsAsSaid;
     procedure FiltersWithRowsAndColumns;
     procedure FiltersThereAndBack;
     procedure WhatOfAFileStays;
@@ -1538,6 +1540,7 @@ begin
   Check(TFilterColumn.OfRule(0, '>', 'FALSE'), '7');
   Check(TFilterColumn.OfRule(0, '<=', 'a?c'), '4 5 6');
   Check(TFilterColumn.OfRule(0, '<', 'a?c'), '');
+  Check(TFilterColumn.OfRule(0, '<', ''), '2 3 4 5 6 7 9 10 11');
   Check(TFilterColumn.OfRule(0, '=', '2*'), '');
   { 20.4 is seen as 20 and is another number }
   Check(TFilterColumn.OfRule(0, '<>', '20'), '2 4 5 6 7 8 9 10 11 12');
@@ -1587,6 +1590,85 @@ begin
   FBook.ClearFilter(FSheet);
   FBook.HideRows(FSheet, 5, 5);
   Check(ReadFilterColumns('<filterColumn colId="0"><colorFilter dxfId="0"/></filterColumn>', Rest)[0], '2 3 4 5 7 8 9');
+end;
+
+procedure TSheetTests.FilterDates;
+
+  { the list with those at AOut, counted from 0, left out }
+  function Without(const AOut: array of Integer): string;
+  begin
+    FBook.SetFilterColumn(FSheet, -1, ChosenFilter(0, nil, nil));
+    var Items := FBook.FilterItems(FSheet, -1, 0);
+    var IsChosen: TArray<Boolean> := nil;
+    SetLength(IsChosen, Length(Items));
+    for var I := 0 to High(Items) do
+      IsChosen[I] := True;
+    for var Number in AOut do
+      IsChosen[Number] := False;
+    FBook.SetFilterColumn(FSheet, -1, ChosenFilter(0, Items, IsChosen));
+    Result := Hidden + ' ' + FSheet.Layout.FilterXml;
+    { the list shows the same again }
+    Items := FBook.FilterItems(FSheet, -1, 0);
+    for var I := 0 to High(Items) do
+      Chk.AreEqual(IsChosen[I], Items[I].IsSeen, 'item ' + IntToStr(I));
+  end;
+
+const
+  Start = '<filterColumn colId="0"><filters';
+  Finish = '</filters></filterColumn>';
+begin
+  PutAll('A1=날짜;A2=2026-03-05;A3=2025-12-31;A4=2026-03-20;A5=2026-01-01;A6=2026-03-05;A8=미정;A9=2025-12-30;B9=x');
+  FBook.AddFilter(FSheet, Area('A1:A9'));
+  var Texts := '';
+  for var Item in FBook.FilterItems(FSheet, -1, 0) do
+    Texts := Texts + Item.Text + ' ';
+  Chk.AreEqual('2026-01-01 2026-03-05 2026-03-20 2025-12-30 2025-12-31 미정  ', Texts);
+  { a year of which all is chosen is one line }
+  Chk.AreEqual('4 7 ' + Start + '><filter val="미정"/><dateGroupItem year="2026" month="1" dateTimeGrouping="month"/>' +
+    '<dateGroupItem year="2026" month="3" day="5" dateTimeGrouping="day"/><dateGroupItem year="2025" dateTimeGrouping="year"/>' + Finish,
+    Without([2, 6]));
+  Chk.AreEqual('3 9 ' + Start + ' blank="1"><filter val="미정"/><dateGroupItem year="2026" dateTimeGrouping="year"/>' + Finish, Without([3, 4]));
+  Chk.AreEqual('7 <filterColumn colId="0"><customFilters><customFilter operator="notEqual" val=" "/></customFilters></filterColumn>', Without([6]));
+  Chk.AreEqual(' ', Without([]));
+  { two moments of a day look the same }
+  FBook.TypeIn(FSheet, 5, 0, '46086.5');
+  Chk.AreEqual(8, Length(FBook.FilterItems(FSheet, -1, 0)));
+  Chk.IsTrue(Pos('6 ' + Start + ' blank="1"><filter val="미정"/><dateGroupItem year="2026" month="1" dateTimeGrouping="month"/>' +
+    '<dateGroupItem year="2026" month="3" day="5" hour="0" dateTimeGrouping="hour"/>', Without([2])) = 1);
+end;
+
+procedure TSheetTests.FilterConditionsAsSaid;
+
+  function Conditions(const AColumn: TFilterColumn; const ADateFormat: string = ''): string;
+  begin
+    Result := '';
+    for var Condition in ConditionsOf(AColumn, ADateFormat) do
+      Result := Result + IntToStr(Ord(Condition.Test)) + ':' + Condition.Text + ' ';
+  end;
+
+begin
+  { every test comes back as it was said }
+  for var Test := ftEqual to ftNotContains do
+    Chk.AreEqual(IntToStr(Ord(Test)) + ':12 ', Conditions(ConditionsFilter(0, [TFilterCondition.Make(Test, '12')], True)));
+  Chk.AreEqual('<customFilters and="1"><customFilter operator="notEqual" val="a*"/>' +
+    '<customFilter operator="notEqual" val="*c"/></customFilters>',
+    ConditionsFilter(0, [TFilterCondition.Make(ftNotBegins, 'a'), TFilterCondition.Make(ftNotEnds, 'c')], True).Xml);
+  { a list where it says the same }
+  Chk.AreEqual('<filters><filter val="9"/><filter val="12"/></filters>',
+    ConditionsFilter(0, [TFilterCondition.Make(ftEqual, '9'), TFilterCondition.Make(ftEqual, '12')], False).Xml);
+  Chk.AreEqual('<filters blank="1"></filters>', ConditionsFilter(0, [TFilterCondition.Make(ftEqual, '')], True).Xml);
+  { dates are typed as such, and saved as numbers }
+  var Between := ConditionsFilter(0, [TFilterCondition.Make(ftAtLeast, '2026-03-05'), TFilterCondition.Make(ftAtMost, '2026-03-20')], True, 'yyyy-mm-dd');
+  Chk.AreEqual('<customFilters and="1"><customFilter operator="greaterThanOrEqual" val="46086"/>' +
+    '<customFilter operator="lessThanOrEqual" val="46101"/></customFilters>', Between.Xml);
+  Chk.AreEqual('4:2026-03-05 6:2026-03-20 ', Conditions(Between, 'yyyy-mm-dd'));
+  { a format that does not say the day }
+  Chk.AreEqual('4:2026-03-05 6:2026-03-20 ', Conditions(Between, 'yyyy"년" m"월"'));
+  Chk.AreEqual('', Conditions(ConditionsFilter(0, [TFilterCondition.Make(ftNone, 'a'), TFilterCondition.Make(ftContains, '')], True)));
+  Chk.AreEqual('', Conditions(TFilterColumn.OfDynamic(0, 'today')));
+  { a star that is one stays }
+  Chk.AreEqual('1:a~* ', Conditions(TFilterColumn.OfRule(0, '=', 'a~*')));
+  Chk.AreEqual('11:a~* ', Conditions(TFilterColumn.OfRule(0, '=', '*a~**')));
 end;
 
 procedure TSheetTests.FiltersWithRowsAndColumns;
