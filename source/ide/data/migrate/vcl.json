@@ -339,7 +339,7 @@
     "TStackPanel": {"Orientation": "spoVertical"},
     "TStatusBar": {"Panels[].Width": "50"}
   },
-  "repeated": {"TQR*": ["Size.Values", "FontSize"], "TQuickRep": ["Size.Values"]},
+  "repeated": {"TQR*": ["Size.Values", "FontSize"], "TQuickRep": ["Size.Values", "Functions.DATA"]},
   "lists": {
     "TQR*": {
       "Size.Values": {"times": 0.1, "2": ["Size.Height", "Size.Width"], "4": ["Size.Height", "Size.Left", "Size.Top", "Size.Width"]}
@@ -348,7 +348,7 @@
       "Page.Values": {"times": 0.1, "7": ["Page.BottomMargin", "Page.Length", "Page.TopMargin", "Page.Width", "Page.LeftMargin", "Page.RightMargin", "Page.ColumnSpace"]}
     }
   },
-  "ownPaint": ["TQR*", "TQuickRep"],
+  "ownPaint": ["TQR*", "TQuickRep", "TFontDialog", "TColorDialog"],
   "form": ["Name", "Tag", "Left", "Top", "Width", "Height", "Visible", "Enabled", "Hint", "Cursor", "StyleClass", "Style", "Caption", "Constraints", "BorderStyle", "BorderIcons", "KeyPreview", "AlphaBlend", "AlphaBlendValue", "WindowState", "FormStyle", "WindowMenuName", "StartPosition", "OnClick", "OnDblClick", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseEnter", "OnMouseLeave", "OnMouseWheel", "OnKeyDown", "OnKeyUp", "OnKeyPress", "OnResize", "OnContextPopup", "OnCreate", "OnShow", "OnClose", "OnCloseQuery", "OnDestroy", "OnHide", "OnActivate", "OnDeactivate"],
   "props": {
     "*": {
@@ -484,6 +484,37 @@
       "Layout": {"to": "IconPosition", "values": {"blGlyphLeft": "ipLeft", "blGlyphRight": "ipRight", "blGlyphTop": "ipTop"}},
       "Margin": "drop",
       "Spacing": "drop"
+    },
+    "TToolBar": {
+      "Images": "drop",
+      "ButtonHeight": "drop",
+      "ButtonWidth": "drop",
+      "ShowCaptions": "drop",
+      "AutoSize": "drop",
+      "Flat": "drop",
+      "List": {"dropIf": ["False"], "check": "the text of a button stands beside its picture"},
+      "Indent": "drop",
+      "Wrapable": "drop",
+      "BorderWidth": "drop",
+      "EdgeInner": "drop",
+      "EdgeOuter": "drop",
+      "EdgeBorders": "drop",
+      "DrawingStyle": "drop",
+      "GradientStartColor": "drop",
+      "GradientEndColor": "drop",
+      "DisabledImages": "drop",
+      "HotImages": "drop",
+      "Customizable": "drop",
+      "Color": "drop",
+      "ParentColor": "drop"
+    },
+    "TToolButton": {
+      "Style": {"dropIf": ["tbsButton", "tbsTextButton"], "to": "Kind", "values": {"tbsCheck": "tbkCheck", "tbsDropDown": "tbkDropDown", "tbsSeparator": "tbkSeparator", "tbsDivider": "tbkDivider"}},
+      "Grouped": {"dropIf": ["False"], "report": "of the buttons beside each other one is down: set Down of the others in OnClick"},
+      "AutoSize": "drop",
+      "Indeterminate": "drop",
+      "Marked": "drop",
+      "Wrap": {"dropIf": ["False"], "report": "one row: a second TToolBar"}
     },
     "TSpeedButton": {
       "Flat": "drop",
@@ -926,10 +957,66 @@
     },
     {
       "unit": "DelphiMetafile",
-      "words": ["tmetafile"],
+      "words": ["tmetafile", "picture.metafile"],
+      "helps": ["picture.metafile"],
       "classes": [],
       "aliases": {},
       "types": ["TMetafile", "TMetafileCanvas"]
+    },
+    {
+      "unit": "DelphiDialogs",
+      "base": "TTimer",
+      "keep": ["Name", "Tag"],
+      "words": ["topendialog", "tsavedialog", "topenpicturedialog", "tsavepicturedialog"],
+      "classes": ["TOpenDialog", "TSaveDialog", "TOpenPictureDialog", "TSavePictureDialog"],
+      "aliases": {},
+      "types": [],
+      "schema": [{"name": "DefaultExt", "kind": "text"}, {"name": "FileName", "kind": "text"}, {"name": "Filter", "kind": "text"}, {"name": "InitialDir", "kind": "text"}, {"name": "Title", "kind": "text"}, {"name": "FilterIndex", "kind": "integer"}, {"name": "Options", "kind": "set", "values": ["ofReadOnly", "ofOverwritePrompt", "ofHideReadOnly", "ofNoChangeDir", "ofShowHelp", "ofNoValidate", "ofAllowMultiSelect", "ofExtensionDifferent", "ofPathMustExist", "ofFileMustExist", "ofCreatePrompt", "ofShareAware", "ofNoReadOnlyReturn", "ofNoTestFileCreate", "ofNoNetworkButton", "ofNoLongNames", "ofOldStyleDialog", "ofNoDereferenceLinks", "ofEnableIncludeNotify", "ofEnableSizing", "ofDontAddToRecent", "ofForceShowHidden"]}, {"name": "OnCanClose", "kind": "event"}, {"name": "OnShow", "kind": "event"}, {"name": "OnClose", "kind": "event"}],
+      "props": {"Ctl3D": "drop", "HelpContext": "drop", "OptionsEx": "drop", "HistoryList": "drop", "FileEditStyle": "drop"}
+    },
+    {
+      "unit": "DelphiDialogs",
+      "base": "TTimer",
+      "keep": ["Name", "Tag"],
+      "words": ["tcolordialog"],
+      "classes": ["TColorDialog"],
+      "aliases": {},
+      "types": ["TColorDialogOption", "TColorDialogOptions", "cdFullOpen", "cdPreventFullOpen", "cdShowHelp", "cdSolidColor", "cdAnyColor"],
+      "schema": [{"name": "Color", "kind": "integer"}, {"name": "CustomColors", "kind": "lines", "class": "TStrings"}, {"name": "Options", "kind": "set", "values": ["cdFullOpen", "cdPreventFullOpen", "cdShowHelp", "cdSolidColor", "cdAnyColor"]}, {"name": "OnShow", "kind": "event"}, {"name": "OnClose", "kind": "event"}],
+      "props": {"Ctl3D": "drop", "HelpContext": "drop"}
+    },
+    {
+      "unit": "DelphiDialogs",
+      "base": "TTimer",
+      "keep": ["Name", "Tag"],
+      "words": ["tfontdialog"],
+      "classes": ["TFontDialog"],
+      "aliases": {},
+      "types": ["TFontDialogOption", "TFontDialogOptions", "TFontDialogDevice", "fdScreen", "fdPrinter", "fdBoth", "fdAnsiOnly", "fdTrueTypeOnly", "fdEffects", "fdFixedPitchOnly", "fdForceFontExist", "fdNoFaceSel", "fdNoOEMFonts", "fdNoSimulations", "fdNoSizeSel", "fdNoStyleSel", "fdNoVectorFonts", "fdShowHelp", "fdWysiwyg", "fdLimitSize", "fdScalableOnly", "fdApplyButton"],
+      "schema": [{"name": "Font", "kind": "object", "class": "TFont"}, {"name": "Device", "kind": "enum", "values": ["fdScreen", "fdPrinter", "fdBoth"]}, {"name": "Options", "kind": "set", "values": ["fdAnsiOnly", "fdTrueTypeOnly", "fdEffects", "fdFixedPitchOnly", "fdForceFontExist", "fdNoFaceSel", "fdNoOEMFonts", "fdNoSimulations", "fdNoSizeSel", "fdNoStyleSel", "fdNoVectorFonts", "fdShowHelp", "fdWysiwyg", "fdLimitSize", "fdScalableOnly", "fdApplyButton"]}, {"name": "MinFontSize", "kind": "integer"}, {"name": "MaxFontSize", "kind": "integer"}, {"name": "OnShow", "kind": "event"}, {"name": "OnClose", "kind": "event"}],
+      "props": {"Ctl3D": "drop", "HelpContext": "drop", "OnApply": {"report": "no Apply button: the font is there after Execute"}}
+    },
+    {
+      "unit": "DelphiDialogs",
+      "base": "TTimer",
+      "keep": ["Name", "Tag"],
+      "words": ["tprintdialog"],
+      "classes": ["TDelphiPrintDialog"],
+      "aliases": {"TPrintDialog": "TDelphiPrintDialog"},
+      "types": ["TPrintRange", "TPrintDialogOption", "TPrintDialogOptions", "prAllPages", "prSelection", "prPageNums", "poPrintToFile", "poPageNums", "poSelection", "poWarning", "poHelp", "poDisablePrintToFile"],
+      "schema": [{"name": "Collate", "kind": "boolean"}, {"name": "PrintToFile", "kind": "boolean"}, {"name": "Copies", "kind": "integer"}, {"name": "FromPage", "kind": "integer"}, {"name": "ToPage", "kind": "integer"}, {"name": "MinPage", "kind": "integer"}, {"name": "MaxPage", "kind": "integer"}, {"name": "Options", "kind": "set", "values": ["poPrintToFile", "poPageNums", "poSelection", "poWarning", "poHelp", "poDisablePrintToFile"]}, {"name": "PrintRange", "kind": "enum", "values": ["prAllPages", "prSelection", "prPageNums"]}, {"name": "OnShow", "kind": "event"}, {"name": "OnClose", "kind": "event"}],
+      "props": {"Ctl3D": "drop", "HelpContext": "drop"}
+    },
+    {
+      "unit": "DelphiDialogs",
+      "base": "TTimer",
+      "keep": ["Name", "Tag"],
+      "words": ["tprintersetupdialog"],
+      "classes": ["TPrinterSetupDialog"],
+      "aliases": {},
+      "types": [],
+      "schema": [{"name": "OnShow", "kind": "event"}, {"name": "OnClose", "kind": "event"}],
+      "props": {"Ctl3D": "drop", "HelpContext": "drop"}
     },
     {
       "unit": "DelphiTree",

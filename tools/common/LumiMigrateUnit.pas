@@ -2013,6 +2013,14 @@ begin
     if Into.IndexOf(Found) < 0 then
       Into.Add(Found);
   end;
+  { a member that a unit of the project's gives to a class of the platform's }
+  for var I := 2 to High(FTokens) do
+    if FTokens[I].IsWord('metafile') and FTokens[I - 1].IsWord('.') and FTokens[I - 2].IsWord('picture') then
+    begin
+      var Found := FContext.UnitOf('picture.metafile');
+      if (Found <> '') and not Among(Found, FUsesInterface + FUsesImplementation) and (ForInterface.IndexOf(Found) < 0) and (ForImplementation.IndexOf(Found) < 0) then
+        (if (I >= FImplementation) and not FIsProgram then ForImplementation else ForInterface).Add(Found);
+    end;
   { one that only the implementation uses, and the interface has its name: Delphi's Controls gave TImageList as well }
   var Raised: TArray<string> := nil;
   { conditions in that clause: it is not taken apart }
