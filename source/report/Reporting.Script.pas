@@ -9,6 +9,7 @@ unit Reporting.Script;
   Its functions are called by name:
     from an expression   [grade(Score)]   - a function the expressions do not know is the script's
     onBand(name, kind)                     - before a band is printed; false leaves it out
+    the events of the template             - onStart, onStartPage, onBeforePrint, onAfterPrint: with one object
 
   A date is a Date on the script's side, the wall clock on both. A call may take ReportScriptTimeLimit. }
 
@@ -59,23 +60,32 @@ const
     ' fromDate: function (v) { return v instanceof Date ? Date.UTC(v.getFullYear(), v.getMonth(), v.getDate(),' +
     ' v.getHours(), v.getMinutes(), v.getSeconds(), v.getMilliseconds()) / 86400000 + 25569 : undefined; }})';
 
+  { a report whose pages are walked twice (TotalPages) says the same both times }
+  SeededRandom =
+    'Math.random = (function (s) { return function () { s = s + 0x6D2B79F5 | 0;' +
+    ' var t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;' +
+    ' return ((t ^ t >>> 14) >>> 0) / 4294967296; }; })(%d);';
+
 type
   TQuickJSReportScript = class(TReportScript)
   private
     FRuntime: IQuickJSRuntime;
     FContext: IQuickJSContext;
     FValue: TReportScriptValue;
-    FKnown: TDictionary<string, Boolean>;
+    { the script's functions by name; undefined: it has none of that name }
+    FFunctions: TDictionary<string, JSValue>;
     { calls inside one another share the first one's time }
     FDepth: Integer;
     FToDate: TQuickJSValue;
     FFromDate: TQuickJSValue;
     function TextOf(const AValue: JSValueConst): string;
     function FromScript(const AValue: JSValueConst): Variant;
+    { not to be freed }
+    function FunctionOf(const AName: string): JSValue;
     { the caller frees it }
     function ToScript(const AValue: Variant): JSValue;
   public
-    constructor Create(const ASource: string; const AValue: TReportScriptValue);
+    constructor Create(const ASource: string; const AValue: TReportScriptValue; ASeed: Cardinal);
     destructor Destroy; override;
     function HasFunction(const AName: string): Boolean; override;
     function Call(const AName: string; const AArguments: TArray<Variant>): Variant; override;
@@ -144,11 +154,11 @@ begin
   end;
 end;
 
-constructor TQuickJSReportScript.Create(const ASource: string; const AValue: TReportScriptValue);
+constructor TQuickJSReportScript.Create(const ASource: string; const AValue: TReportScriptValue; ASeed: Cardinal);
 begin
   inherited Create;
   FValue := AValue;
-  FKnown := TDictionary<string, Boolean>.Create;
+  FFunctions := TDictionary<string, JSValue>.Create;
 
   FRuntime := TQuickJSRuntime.Create;
   if ReportScriptMemoryLimit > 0 then
@@ -164,6 +174,7 @@ begin
     var Helpers := FContext.Eval(DateHelpers, 'dates');
     FToDate := Helpers.GetProperty('toDate');
     FFromDate := Helpers.GetProperty('fromDate');
+    FContext.Eval(Format(SeededRandom, [Int64(ASeed)]), 'random').Free;
     FContext.Eval(FunctionsForScripts, 'functions').Free;
     Inc(FDepth);
     try
@@ -180,11 +191,14 @@ end;
 destructor TQuickJSReportScript.Destroy;
 begin
   { the values before their context, the context before its runtime }
+  if FContext <> nil then
+    for var Named in FFunctions.Values do
+      JS_FreeValue(FContext.Handle, Named);
   FToDate.Free;
   FFromDate.Free;
   FContext := nil;
   FRuntime := nil;
-  FKnown.Free;
+  FFunctions.Free;
   inherited;
 end;
 
@@ -266,22 +280,36 @@ begin
   Result := JS_NewStringLen(Context, PAnsiChar(Text), NativeUInt(Length(Text)));
 end;
 
-function TQuickJSReportScript.HasFunction(const AName: string): Boolean;
+{ By its name in the script, not as a property of the global object: const grade = (n) => ... is no property }
+function TQuickJSReportScript.FunctionOf(const AName: string): JSValue;
 begin
-  if FKnown.TryGetValue(AName, Result) then
+  if FFunctions.TryGetValue(AName, Result) then
     Exit;
 
-  var Context := FContext.Handle;
-  var Utf8Name := UTF8String(AName);
-  var Global := JS_GetGlobalObject(Context);
-  var Named := JS_GetPropertyStr(Context, Global, PAnsiChar(Utf8Name));
-  try
-    Result := JS_IsFunction(Context, Named);
-  finally
-    JS_FreeValue(Context, Named);
-    JS_FreeValue(Context, Global);
+  Result := JS_UNDEFINED;
+  var IsName := (AName <> '') and not CharInSet(AName[1], ['0'..'9']);
+  for var Letter in AName do
+    IsName := IsName and (CharInSet(Letter, ['A'..'Z', 'a'..'z', '0'..'9', '_', '$']) or (Letter > #127));
+  if IsName then
+  begin
+    var Context := FContext.Handle;
+    var Source := UTF8String('typeof ' + AName + ' === "function" ? ' + AName + ' : undefined');
+    if FDepth = 0 then
+      FRuntime.ResetDeadline;
+    Result := JS_Eval(Context, PAnsiChar(Source), NativeUInt(Length(Source)), 'name', JS_EVAL_TYPE_GLOBAL);
+    { a word of the language }
+    if JS_IsException_(Result) then
+    begin
+      JS_FreeValue(Context, JS_GetException(Context));
+      Result := JS_UNDEFINED;
+    end;
   end;
-  FKnown.Add(AName, Result);
+  FFunctions.Add(AName, Result);
+end;
+
+function TQuickJSReportScript.HasFunction(const AName: string): Boolean;
+begin
+  Result := not JS_IsUndefined_(FunctionOf(AName));
 end;
 
 function TQuickJSReportScript.Call(const AName: string; const AArguments: TArray<Variant>): Variant;
@@ -295,9 +323,7 @@ begin
   if Arguments <> nil then
     First := @Arguments[0];
 
-  var Utf8Name := UTF8String(AName);
-  var Global := JS_GetGlobalObject(Context);
-  var Named := JS_GetPropertyStr(Context, Global, PAnsiChar(Utf8Name));
+  var Named := FunctionOf(AName);
   var Answer: JSValue;
   if FDepth = 0 then
     FRuntime.ResetDeadline;
@@ -308,8 +334,6 @@ begin
     Dec(FDepth);
     for var Argument in Arguments do
       JS_FreeValue(Context, Argument);
-    JS_FreeValue(Context, Named);
-    JS_FreeValue(Context, Global);
   end;
 
   if JS_IsException_(Answer) then
@@ -328,16 +352,18 @@ begin
   var Subject := JS_NewObject(Context);
   var Names: TArray<UTF8String>;
   SetLength(Names, Length(ANames));
+  { as they went in: what the function left alone keeps its own type and every digit }
+  var Given: TArray<JSValue>;
+  SetLength(Given, Length(ANames));
   for var I := 0 to High(ANames) do
   begin
     Names[I] := UTF8String(ANames[I]);
+    Given[I] := ToScript(AValues[I]);
     { the object takes the value }
-    JS_SetPropertyStr(Context, Subject, PAnsiChar(Names[I]), ToScript(AValues[I]));
+    JS_SetPropertyStr(Context, Subject, PAnsiChar(Names[I]), JS_DupValue(Context, Given[I]));
   end;
 
-  var Utf8Name := UTF8String(AName);
-  var Global := JS_GetGlobalObject(Context);
-  var Named := JS_GetPropertyStr(Context, Global, PAnsiChar(Utf8Name));
+  var Named := FunctionOf(AName);
   var Answer: JSValue;
   if FDepth = 0 then
     FRuntime.ResetDeadline;
@@ -346,8 +372,6 @@ begin
     Answer := JS_Call(Context, Named, JS_UNDEFINED, 1, @Subject);
   finally
     Dec(FDepth);
-    JS_FreeValue(Context, Named);
-    JS_FreeValue(Context, Global);
   end;
 
   try
@@ -358,12 +382,23 @@ begin
     begin
       var Left := JS_GetPropertyStr(Context, Subject, PAnsiChar(Names[I]));
       try
-        AValues[I] := FromScript(Left);
+        if not JS_IsStrictEqual(Context, Left, Given[I]) then
+          AValues[I] := FromScript(Left)
+        else if JS_IsObject_(Left) then
+        begin
+          { the same Date, which the function may have moved }
+          var Moved := FromScript(Left);
+          if (VarType(Moved) <> varDate) or (VarType(AValues[I]) <> varDate) or
+            not SameValue(Double(VarToDateTime(Moved)), Double(VarToDateTime(AValues[I])), 1 / 86400000) then
+            AValues[I] := Moved;
+        end;
       finally
         JS_FreeValue(Context, Left);
       end;
     end;
   finally
+    for var Value in Given do
+      JS_FreeValue(Context, Value);
     JS_FreeValue(Context, Answer);
     JS_FreeValue(Context, Subject);
   end;
@@ -449,9 +484,9 @@ begin
   end;
 end;
 
-function NewReportScript(const ASource: string; const AValue: TReportScriptValue): TReportScript;
+function NewReportScript(const ASource: string; const AValue: TReportScriptValue; ASeed: Cardinal): TReportScript;
 begin
-  Result := TQuickJSReportScript.Create(ASource, AValue);
+  Result := TQuickJSReportScript.Create(ASource, AValue, ASeed);
 end;
 
 var

@@ -272,7 +272,7 @@ Report1.Print;
 | `band` | 그 템플릿에서 그릴 밴드의 `name`. 비우면 첫 밴드입니다 |
 | `values` | 공통 템플릿에 넘길 값. `이름=식`을 한 줄에 하나씩 적습니다 |
 
-공통 템플릿 안의 식은 이 리포트의 필드와 매개변수를 읽습니다. `values`에 적은 이름이 있으면 그것을 먼저 씁니다. 스타일은 공통 템플릿의 것을 먼저 찾고, 그림 파일은 공통 템플릿의 폴더에서 찾습니다. 항목의 높이는 공통 템플릿 밴드의 높이를 따릅니다. 공통 템플릿의 `script`는 실행하지 않습니다.
+공통 템플릿 안의 식은 이 리포트의 필드와 매개변수를 읽습니다. `values`에 적은 이름이 있으면 그것을 먼저 씁니다. 스타일은 공통 템플릿의 것을 먼저 찾고, 그림 파일은 공통 템플릿의 폴더에서 찾습니다. 항목의 높이는 공통 템플릿 밴드의 높이를 따릅니다. 공통 템플릿의 항목 이벤트는 공통 템플릿의 `script`에 있는 함수를 부릅니다. 식에서 부른 함수는 공통 템플릿의 `script`에서 먼저 찾고, 없으면 이 리포트의 것을 씁니다.
 
 템플릿을 폼에 넣어 둔 `TReport`는 공통 템플릿을 실행 파일 폴더에서 찾습니다. 공통 템플릿이 파일이 아니면 `OnLoadForm`에서 템플릿 글을 줍니다.
 
@@ -609,7 +609,7 @@ PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁�
 
 ### 이벤트
 
-항목과 밴드의 `onBeforePrint`, 리포트의 `onStart`와 `onStartPage`에는 스크립트 함수 이름을 적습니다. 엔진은 그때마다 그 함수를 부릅니다.
+항목과 밴드의 `onBeforePrint`, 밴드의 `onAfterPrint`, 리포트의 `onStart`와 `onStartPage`에는 스크립트 함수 이름을 적습니다. 엔진은 그때마다 그 함수를 부릅니다.
 
 ```text
 "script": [
@@ -623,10 +623,13 @@ PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁�
 ```
 
 - 항목의 함수는 `item`을 받습니다. `name`과 `visible`이 있고 글 항목은 `text`, `value`, `color`, `fill`, `bold`, `italic`, `underline`, `fontSize`, `fontName`도 있습니다. 함수가 바꾼 값대로 찍습니다.
-- 밴드의 함수는 `name`, `kind`, `visible`을 받습니다.
+- `value`만 바꾸면 항목의 서식을 입혀 찍고 Excel 파일에도 새 값이 들어갑니다. `text`만 바꾸면 Excel에도 그 글이 들어갑니다. 둘 다 바꾸면 종이에는 `text`, Excel에는 `value`가 들어갑니다.
+- 밴드의 `onBeforePrint` 함수는 `name`, `kind`, `visible`을 받습니다.
 - `false`를 돌려주거나 `visible`을 `false`로 두면 그 항목이나 밴드는 찍지 않습니다.
 - `onStart`는 첫 밴드 앞에서 인자 없이 부르고 `onStartPage`는 쪽이 시작될 때 `page`(쪽 번호)를 넘겨 부릅니다.
-- 밴드는 쪽에 들어가는지 재 보느라 두 번 그려질 수 있습니다. 그래서 이 함수 안에서 횟수를 세면 틀립니다. 값을 정하는 일만 하세요.
+- `onAfterPrint`는 밴드가 종이에 놓일 때마다 한 번 부르고 `name`, `kind`, `page`, `repeated`를 넘깁니다. 다음 쪽에 되풀이한 머리글이면 `repeated`가 `true`입니다. 이미 찍은 뒤라 함수가 바꾼 값은 쓰지 않습니다.
+- 횟수를 세거나 더하는 일은 `onAfterPrint`에서 하세요. `onBeforePrint`는 한 행에 한 번 부르지만, 쪽 번호처럼 달라진 값을 읽었거나 그사이 `onStartPage`나 `onAfterPrint`가 실행됐으면 다시 부릅니다.
+- `Math.random()`은 쪽수를 세느라 리포트를 두 번 만들어도 같은 순서로 나옵니다.
 - 이벤트에 적은 함수가 스크립트에 없으면 오류입니다.
 - 표의 칸에는 이벤트가 없습니다.
 

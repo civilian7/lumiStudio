@@ -342,11 +342,353 @@ begin
   end;
 end;
 
+{ the template printed with the forms (name, template) it draws; "error: ..." }
+function PrintedWith(const AForms: TArray<string>; const ATemplate, AData: string): string;
+begin
+  Result := '';
+  var Document := TReportDocument.Create;
+  var Rows := TReportData.Create;
+  try
+    Document.OnLoadForm :=
+      function(const ASource: string; out AText: string): Boolean
+      begin
+        Result := False;
+        for var I := 0 to Length(AForms) div 2 - 1 do
+          if AForms[I * 2] = ASource then
+          begin
+            AText := AForms[I * 2 + 1].Replace('''', '"').Replace('`', '''');
+            Result := True;
+          end;
+      end;
+    Document.LoadFromText(ATemplate.Replace('''', '"').Replace('`', ''''));
+    Rows.AddJson(AData.Replace('''', '"'));
+
+    var Engine := TReportEngine.Create(Document, Rows);
+    try
+      try
+        var Pages := Engine.Run;
+        try
+          for var I := 0 to Pages.Count - 1 do
+          begin
+            if I > 0 then
+              Result := Result + '/';
+            for var Mark in Pages[I].Marks do
+              if Mark.Kind = rmCell then
+                Result := Result + Mark.Cell[0].Text + ';';
+          end;
+        finally
+          Pages.Free;
+        end;
+      except
+        on Error: Exception do
+          Result := 'error: ' + Error.Message;
+      end;
+    finally
+      Engine.Free;
+    end;
+  finally
+    Rows.Free;
+    Document.Free;
+  end;
+end;
+
+{ text=value of each cell: a file of cells takes the value }
+function PrintedValues(const ATemplate: string): string;
+begin
+  Result := '';
+  var Document := TReportDocument.Create;
+  var Rows := TReportData.Create;
+  try
+    Document.LoadFromText(ATemplate.Replace('''', '"').Replace('`', ''''));
+    Rows.AddJson(Sales.Replace('''', '"'));
+
+    var Engine := TReportEngine.Create(Document, Rows);
+    try
+      var Pages := Engine.Run;
+      try
+        for var Mark in Pages[0].Marks do
+          if Mark.Kind = rmCell then
+            Result := Result + Mark.Cell[0].Text + '=' +
+              (if ReportValueIsNull(Mark.Cell[0].Value) then 'null' else VarToStr(Mark.Cell[0].Value)) + ';';
+      finally
+        Pages.Free;
+      end;
+    finally
+      Engine.Free;
+    end;
+  finally
+    Rows.Free;
+    Document.Free;
+  end;
+end;
+
+procedure CheckValues;
+
+  function WithEvent(const ABody: string): string;
+  begin
+    Result := PrintedValues(Template(6, '''function change(item) { ' + ABody + ' }''', '[amount]').Replace(
+      '''text'':''[amount]''}', '''text'':''[amount]'',''format'':''#,##0'',''name'':''amount'',' +
+      '''onBeforePrint'':''change''}'));
+  end;
+
+begin
+  CheckText('left alone', WithEvent('item.bold = true;'), '100=100;-30=-30;1,200=1200;');
+  CheckText('a new value: printed with the format, and in the cell', WithEvent('item.value = item.value * 10;'),
+    '1,000=1000;-300=-300;12,000=12000;');
+  CheckText('a new text: no old value behind it', WithEvent('if (item.value < 0) item.text = "none";'),
+    '100=100;none=null;1,200=1200;');
+  CheckText('both: the text on paper, the value in the cell',
+    WithEvent('if (item.value < 0) { item.text = "(30)"; item.value = 30; }'), '100=100;(30)=30;1,200=1200;');
+end;
+
+procedure CheckArrows;
+begin
+  CheckText('a function in a const', Printed(Template(5,
+    '''const grade = (n) => n >= 1000 ? "A" : "B";'',''let twice = function (n) { return n * 2; };''',
+    '[grade(amount)] [twice(amount)]')), 'B 200;B -60;A 2400;');
+  CheckText('as an event', Printed(Template(6, '''const paint = (item) => { item.text = "<" + item.text + ">"; };''',
+    '[name]').Replace('''text'':''[name]''}', '''text'':''[name]'',''onBeforePrint'':''paint''}')), '<A>;<B>;<C>;');
+  CheckHas('a const that is no function', ErrorOf(Template(5, '''const grade = 5;''', '[grade(amount)]')),
+    '알 수 없는 함수: grade');
+end;
+
+procedure CheckSeed;
+
+  function Numbers(ASeed: Cardinal): string;
+  begin
+    var Script := ReportScriptFactory('function pick() { return [Math.random(), Math.random()].join(" "); }',
+      function(const AExpression: string): Variant
+      begin
+        Result := Null;
+      end, ASeed);
+    try
+      Result := VarToStr(Script.Call('pick', nil));
+    finally
+      Script.Free;
+    end;
+  end;
+
+begin
+  { a report that says TotalPages is made twice: each time with a script of its own and the same seed }
+  CheckText('the same seed, the same numbers', Numbers(7), Numbers(7));
+  Check('another one, others', Numbers(7) <> Numbers(8));
+  var Parts := Numbers(4294967295).Split([' ']);
+  Check('two numbers from 0 to 1', (Length(Parts) = 2) and (Parts[0] <> Parts[1]) and Parts[0].StartsWith('0.') and
+    Parts[1].StartsWith('0.'), string.Join(' ', Parts));
+end;
+
+{ the rows 1..ACount in groups of AEach }
+function RowsOf(ACount, AEach: Integer): string;
+begin
+  Result := '';
+  for var I := 1 to ACount do
+    Result := Result + (if I > 1 then ',' else '') + Format('{''n'':%d,''g'':%d}', [I, (I - 1) div AEach + 1]);
+  Result := '{''t'':[' + Result + ']}';
+end;
+
+{ How often the functions were called, said by the summary: the row's item, the row's band, the group's header, put on
+  paper, put there again }
+function Counted(ALines, ACount, AEach: Integer; const ABand, AInside: string; const AText: string = '[n]'): string;
+const
+  Script = '''var items = 0, bands = 0, headers = 0, printed = 0, again = 0;'',''function item(i) { items++; }'',' +
+    '''function band(b) { bands++; }'',''function header(b) { headers++; }'',' +
+    '''function after(b) { if (b.repeated) again++; else printed++; }'',' +
+    '''function said() { return [items, bands, headers, printed, again].join(` `); }''';
+begin
+  var Said := PrintedWith([], Format('{''report'':1,''paper'':''custom'',''paperWidth'':120,''paperHeight'':%d,' +
+    '''marginLeft'':10,''marginTop'':10,''marginRight'':10,''marginBottom'':10,''script'':[%s],''bands'':[' +
+    '{''type'':''data'',''name'':''rows'',''table'':''t'',''height'':10,''onBeforePrint'':''band''%s,''items'':[' +
+    '{''type'':''text'',''width'':30,''height'':10,''text'':''%s'',''onBeforePrint'':''item''}]%s},' +
+    '{''type'':''summary'',''height'':10,''items'':[{''type'':''text'',''width'':100,''height'':10,' +
+    '''text'':''= [said()]''}]}]}', [20 + ALines * 10, Script, ABand, AText, AInside]), RowsOf(ACount, AEach));
+  var Place := Pos('= ', Said);
+  Result := if Place = 0 then Said else Copy(Said, Place + 2, MaxInt).TrimRight([';']);
+end;
+
+procedure CheckCounts;
+
+  function Group(const AMore: string): string;
+  begin
+    Result := ',''bands'':[{''type'':''groupHeader'',''name'':''head'',''expression'':''g'',''height'':10,' +
+      '''onBeforePrint'':''header''' + AMore + ',''items'':[{''type'':''text'',''width'':30,''height'':10,' +
+      '''text'':''g[g]''}]}]';
+  end;
+
+begin
+  { items, bands, headers, printed, again }
+  CheckText('once for a row over the pages', Counted(4, 10, 100, '', ''), '10 10 0 0 0');
+  CheckText('and when the pages are walked twice', Counted(4, 10, 100, '', '', '[n] [TotalPages]'), '10 10 0 0 0');
+  CheckText('in columns', Counted(3, 14, 100, ',''columnCount'':2,''onAfterPrint'':''after''', ''), '14 14 0 14 0');
+  CheckText('a header kept with its first row', Counted(4, 9, 3, '', Group('')), '9 9 3 0 0');
+  CheckText('a group kept together', Counted(5, 9, 3, '', Group(',''keepTogether'':true')), '9 9 3 0 0');
+  { six rows on pages of four lines. The fourth is made on the first page, and once more after the header that comes
+    again on the second: the header's onAfterPrint may have changed what the item's function reads }
+  CheckText('a header that comes again', Counted(4, 6, 6, '',
+    Group(',''repeatOnPage'':true,''onAfterPrint'':''after''')), '7 6 2 1 1');
+end;
+
+procedure CheckMeasured;
+begin
+  var Footer := Template(3, '''function none(band) { return false; }''', '[name]',
+    ',{''type'':''pageFooter'',''name'':''foot'',''height'':10,''onBeforePrint'':''none'',''items'':[' +
+    '{''type'':''text'',''width'':100,''height'':10,''text'':''foot''}]}');
+  CheckText('a page footer left out leaves its room to the rows', Printed(Footer), 'A;B;C;');
+
+  { the third row is made on the first page, and does not fit there }
+  var OfPage := Template(2, '''function page(item) { item.text = item.text + value("Page"); }''', '[name]').Replace(
+    '''text'':''[name]''}', '''text'':''[name]'',''onBeforePrint'':''page''}');
+  CheckText('the page a band is printed on', Printed(OfPage), 'A1;B1;/C2;');
+end;
+
+procedure CheckAfterPrint;
+begin
+  var Carried := Template(3, '''var sum = 0;'',''function add(band) { sum += value("amount"); }'',' +
+    '''function carried() { return sum; }''', '[name]',
+    ',{''type'':''pageFooter'',''height'':10,''items'':[{''type'':''text'',''width'':100,''height'':10,' +
+    '''text'':''[carried()]''}]}').Replace('''name'':''rows''', '''name'':''rows'',''onAfterPrint'':''add''');
+  CheckText('a sum carried from page to page', Printed(Carried), 'A;B;70;/C;1270;');
+
+  var Late := Template(6, '''function late(band) { band.visible = false; return false; }''', '[name]').Replace(
+    '''name'':''rows''', '''name'':''rows'',''onAfterPrint'':''late''');
+  CheckText('what is on paper stays', Printed(Late), 'A;B;C;');
+  CheckHas('a name the script does not have', ErrorOf(Late.Replace('function late', 'function other')), 'late');
+
+  var Document := TReportDocument.Create;
+  try
+    Document.LoadFromText(Late.Replace('''', '"'));
+    CheckHas('written to the template', Document.ToText, '"onAfterPrint": "late"');
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure CheckForms;
+const
+  Head = '{''report'':1,''script'':[''function own() { return `form`; }'',' +
+    '''function paint(item) { item.text = item.text + `!`; }''],''bands'':[{''type'':''title'',''height'':10,' +
+    '''items'':[{''type'':''text'',''width'':60,''height'':10,''text'':''%s'',''onBeforePrint'':''%s''}]}]}';
+  Host = '{''report'':1,''script'':[''function own() { return `report`; }'',''function outer() { return `outer`; }'',' +
+    '''function theirs() {}''],''bands'':[{''type'':''title'',''height'':10,''items'':[' +
+    '{''type'':''form'',''width'':60,''source'':''head''}]},{''type'':''title'',''height'':10,''items'':[' +
+    '{''type'':''text'',''width'':60,''height'':10,''text'':''[own()]''}]}]}';
+begin
+  CheckText('a form''s functions are its own script''s, then the report''s',
+    PrintedWith(['head', Format(Head, ['[own()] [outer()]', 'paint'])], Host, '{}'), 'form outer!;report;');
+  CheckHas('its events are not looked for in the report''s',
+    PrintedWith(['head', Format(Head, ['x', 'theirs'])], Host, '{}'), 'theirs');
+end;
+
+{ An answer that is kept is the one the function would give again: reports by chance, of groups, rows below rows, columns
+  and pages of any height, printed as they are and with an onAfterPrint on each band, which drops the answers kept }
+procedure CheckKept;
+const
+  Script = '''function text(i) { i.text = [i.text, value(`Page`), value(`SUM(n)`), value(`SUM(n, page)`), ' +
+    'value(`SUM(n, running)`), value(`GroupRow`)].join(` `); }'',' +
+    '''function band(b) { return (value(`n`) + value(`Page`)) % 7 !== 3; }'',''function after(b) {}''';
+
+  function Text(const ASource: string): string;
+  begin
+    Result := '''items'':[{''type'':''text'',''width'':80,''height'':10,''text'':''' + ASource +
+      ''',''onBeforePrint'':''text''}]';
+  end;
+
+  function Band(const AKind, AMore: string): string;
+  begin
+    Result := '{''type'':''' + AKind + ''',''height'':10,''onAfterPrint'':''after'',' + AMore + '}';
+  end;
+
+begin
+  RandSeed := 20261226;
+  var Different := '';
+  var PageTotal := 0;
+  for var I := 1 to 150 do
+  begin
+    var Truths: TArray<string> := ['false', 'true'];
+    var Inside := '';
+    if Random(3) > 0 then
+    begin
+      Inside := Band('groupHeader', '''name'':''outer'',''expression'':''g'',''repeatOnPage'':' + Truths[Random(2)] +
+        ',''keepTogether'':' + Truths[Random(2)] + ',' + Text('G[g]')) + ',' +
+        Band('groupFooter', '''group'':''outer'',' + Text('g[g]')) + ',';
+      if Random(2) = 0 then
+        Inside := Inside + Band('groupHeader', '''name'':''inner'',''expression'':''h'',' + Text('H[h]')) + ',' +
+          Band('groupFooter', '''group'':''inner'',' + Text('h[h]')) + ',';
+    end;
+    if Random(3) = 0 then
+      Inside := Inside + Band('data', '''table'':''c'',''link'':''n=n'',' + Text('c[m]')) + ',';
+    Inside := Inside + Band('dataHeader', Text('top')) + ',' + Band('dataFooter', Text('end'));
+
+    var Template := Format('{''report'':1,''paper'':''custom'',''paperWidth'':200,''paperHeight'':%d,' +
+      '''marginTop'':10,''marginBottom'':10,''script'':[%s],''bands'':[%s,%s,%s]}', [20 + (6 + Random(9)) * 10, Script,
+      Band('pageHeader', Text('page')), Band('pageFooter', Text('foot')),
+      Band('data', '''table'':''t'',' + (if Random(3) = 0 then '''onBeforePrint'':''band'',' else '') +
+        '''columnCount'':' + IntToStr(1 + Random(2)) + ',' + Text('[n]') + ',''bands'':[' + Inside + ']')]);
+
+    var Rows := '';
+    var Below := '';
+    var Count := 1 + Random(40);
+    for var J := 1 to Count do
+    begin
+      Rows := Rows + (if J > 1 then ',' else '') +
+        Format('{''n'':%d,''g'':%d,''h'':%d}', [J, J div 9, J div 4]);
+      for var K := 1 to Random(3) do
+        Below := Below + (if Below <> '' then ',' else '') + Format('{''n'':%d,''m'':%d}', [J, K]);
+    end;
+    if Below = '' then
+      Below := '{''n'':1,''m'':1}';
+    var Data := '{''t'':[' + Rows + '],''c'':[' + Below + ']}';
+
+    var Asked := PrintedWith([], Template, Data);
+    var Kept := PrintedWith([], Template.Replace('''onAfterPrint'':''after'',', ''), Data);
+    PageTotal := PageTotal + Length(Kept.Split(['/']));
+    if ((Asked <> Kept) or Kept.StartsWith('error')) and (Different = '') then
+      Different := Format('%d: kept <%s> asked <%s> of %s', [I, Kept, Asked, Template]);
+  end;
+  Check(Format('answers kept and asked again are the same, on %d pages', [PageTotal]), (Different = '') and
+    (PageTotal > 300), Different);
+end;
+
+{ 50,000 rows with three events each. The time is said; the limit is far above it, for a busy machine }
+procedure CheckSpeed;
+const
+  RowCount = 50000;
+
+  function TimeOf(AWithEvents: Boolean; const AData: string): Int64;
+  begin
+    var Text := '{''report'':1,''script'':[''function row(b) {}'',''function cell(i) { if (i.value < 0) i.bold = ' +
+      'true; }''],''bands'':[{''type'':''data'',''table'':''t'',''height'':6,''onBeforePrint'':''row'',''items'':[' +
+      '{''type'':''text'',''width'':30,''height'':6,''text'':''[n]'',''onBeforePrint'':''cell''},' +
+      '{''type'':''text'',''left'':40,''width'':30,''height'':6,''text'':''[g]'',''onBeforePrint'':''cell''}]}]}';
+    if not AWithEvents then
+      Text := Text.Replace(',''onBeforePrint'':''row''', '').Replace(',''onBeforePrint'':''cell''', '');
+
+    var Started := TThread.GetTickCount64;
+    var Said := PrintedWith([], Text, AData);
+    Result := TThread.GetTickCount64 - Started;
+    Check('all the rows', Said.EndsWith(Format('%d;%d;', [RowCount, RowCount div 100])));
+  end;
+
+begin
+  var Data := RowsOf(RowCount, 100);
+  var Without := TimeOf(False, Data);
+  var Events := TimeOf(True, Data) - Without;
+  Check(Format('150,000 events: %d ms over the %d ms without them', [Events, Without]), Events < 5000);
+end;
+
 begin
   Section('functions', CheckFunctions);
   Section('value', CheckValue);
   Section('bands', CheckBands);
   Section('events', CheckEvents);
+  Section('values', CheckValues);
+  Section('arrows', CheckArrows);
+  Section('seed', CheckSeed);
+  Section('counts', CheckCounts);
+  Section('kept', CheckKept);
+  Section('measured', CheckMeasured);
+  Section('after print', CheckAfterPrint);
+  Section('forms', CheckForms);
+  Section('speed', CheckSpeed);
   Section('syntax', CheckSyntax);
   Section('dates', CheckDates);
   Section('limits', CheckLimits);

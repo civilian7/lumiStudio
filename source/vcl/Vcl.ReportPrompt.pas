@@ -511,7 +511,7 @@ begin
       function(const AExpression: string): Variant
       begin
         Result := Null;
-      end);
+      end, Cardinal(TThread.GetTickCount64 and $FFFFFFFF));
   if not FScript.HasFunction(Name) then
     raise EReportEngine.CreateFmt(SRes(@SPromptNoHandler), [Name]);
 
