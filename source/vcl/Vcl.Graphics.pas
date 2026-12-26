@@ -293,6 +293,8 @@ type
     procedure BrushCopy(const Dest: TRect; Bitmap: TBitmap; const Source: TRect; Color: TColor);
     procedure FillRect(const ARect: TRect);
     procedure FrameRect(const ARect: TRect);
+    { the dotted frame of the focus, put on by exclusive or: drawn a second time in the same place it is gone }
+    procedure DrawFocusRect(const ARect: TRect);
     procedure TextOut(X, Y: Integer; const AText: string);
     procedure TextRect(ARect: TRect; X, Y: Integer; const AText: string); overload;
     { VCL: Text laid out in Rect as TextFormat says (tfCalcRect: Rect becomes the size it needs) }
@@ -1434,6 +1436,13 @@ procedure TCanvas.FrameRect(const ARect: TRect);
 begin
   RequiredState;
   Winapi.Windows.FrameRect(FHandle, ARect, FBrush.Handle);
+  Changed;
+end;
+
+procedure TCanvas.DrawFocusRect(const ARect: TRect);
+begin
+  RequiredState;
+  Winapi.Windows.DrawFocusRect(FHandle, ARect);
   Changed;
 end;
 
