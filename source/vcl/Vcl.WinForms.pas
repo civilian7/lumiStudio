@@ -458,10 +458,22 @@ var
 { the platform's (Vcl.Base.Forms): a form keeps its active look while a popup of the program's is open }
 procedure RegisterPopupOpenQuery(AQuery: Vcl.Base.Forms.TPopupOpenQuery);
 
+{ an action's update raised, and it worked: a failure is told once, and again when it says something else or the update
+  has worked in between. ASource (an action, or an item with an OnUpdate) is compared only, never read }
+procedure UpdateFailed(ASource: Pointer; E: Exception);
+procedure UpdateWorked(ASource: Pointer);
+
+{ AControl is on AForm (or is AForm) and nothing up to it is hidden; a form shown inside another answers for itself }
+function IsShownOn(AControl: Vcl.Base.Controls.TControl; AForm: TCustomWinForm): Boolean;
+
+var
+  { the actions of items that are no controls (a ribbon's, a status bar's): Vcl.ItemAction. AForm may be gone after it }
+  ItemActionsHook: procedure(AForm: TCustomWinForm) = nil;
+
 implementation
 
 uses
-  Winapi.Imm,
+  Vcl.ActionList, Winapi.Imm,
   Win32.UI.WindowsAndMessaging,
   { the tooltip window (themed, simple HTML) registers itself as HintWindowClass: a unit of a package starts only
     when something uses it }
@@ -1901,6 +1913,7 @@ begin
   Failed.Source := ASource;
   Failed.Text := Text;
   FailedUpdates := FailedUpdates + [Failed];
+  Vcl.ActionList.ActionFreedHook := UpdateWorked;
   Vcl.Base.Forms.Application.HandleException(E);
 end;
 
@@ -1915,16 +1928,22 @@ end;
   what shows it again }
 function IsAskedOn(AControl: TCustomWinControl; AForm: TCustomWinForm): Boolean;
 begin
-  Result := False;
   if [csDestroying, csDesigning] * AControl.ComponentState <> [] then
-    Exit;
+    Exit(False);
   var Control: Vcl.Base.Controls.TControl := AControl;
   if not Control.OwnVisible then
   begin
     if not (AControl.Action is TCustomAction) or TCustomAction(AControl.Action).Visible then
-      Exit;
+      Exit(False);
     Control := Control.Parent;
   end;
+  Result := IsShownOn(Control, AForm);
+end;
+
+function IsShownOn(AControl: Vcl.Base.Controls.TControl; AForm: TCustomWinForm): Boolean;
+begin
+  Result := False;
+  var Control := AControl;
   while Assigned(Control) do
   begin
     if Control = Vcl.Base.Controls.TControl(AForm) then
@@ -1940,6 +1959,8 @@ procedure TCustomWinForm.UpdateActions;
 begin
   if (csDesigning in ComponentState) or not Showing then
     Exit;
+  if Assigned(ItemActionsHook) then
+    ItemActionsHook(Self);
   { an update may free controls, and this form: the list is asked again each time, and the form's own fields are not }
   for var I := ActionClientCount - 1 downto 0 do
   begin
@@ -1951,8 +1972,7 @@ begin
       Source := Client;
     try
       Client.InitiateAction;
-      if Length(FailedUpdates) > 0 then
-        UpdateWorked(Source);
+      UpdateWorked(Source);
     except
       on E: Exception do
         UpdateFailed(Source, E);

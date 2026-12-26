@@ -18,6 +18,7 @@ uses
   fpcunit,
   testregistry,
   TestChk,
+  OwnDesktop,
   Vcl.Graphics,
   Vcl.Base.Controls,
   Vcl.WinControls,
@@ -53,6 +54,9 @@ type
     FSearchSeen: string;
     procedure SearchInThePopup(ASender: TObject);
     procedure RunMenuWithSearch(AFirstStep: Integer);
+  protected
+    procedure RunBare; override;
+  private
     procedure RunUpdate(ASender: TObject);
     procedure Clicked(ASender: TObject);
     function  NewWorkbench(AHost: TForm): TWorkbench;
@@ -101,6 +105,23 @@ begin
 end;
 
 { the texts are set after the footer was made: a widened button went over the right margin, and each had its own width }
+{ keys, menus and focus: whoever sits at the keyboard would have a hand in them }
+procedure TControlDefectsTests.RunBare;
+const
+  INPUT_TESTS =
+    'MenuPopup_TypingInAHostedInput,' +
+    'MenuPopup_KeysAreTheMenusUntilTheInputIsPressed,' +
+    'MenuPopup_InputMethodKeysOfAHostedInput,' +
+    'MenuPopup_LeavesTheKeysOfAHostedInput,' +
+    'Shortcut_WhenAnotherHookCutsOursOff,' +
+    'InlineDialog_EnterIsItsOwn,' +
+    'Footer_TheButtonNamedDefaultTakesEnter,' +
+    'Button_DisabledTakesNoEnter';
+begin
+  if not RanOnOwnDesktop(Self, INPUT_TESTS) then
+    inherited RunBare;
+end;
+
 procedure TControlDefectsTests.Footer_CaptionWidenedKeepsTheMarginAndOneWidth;
 begin
   var Host := TForm.CreateNew(nil);

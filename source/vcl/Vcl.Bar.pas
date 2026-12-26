@@ -3284,6 +3284,7 @@ end;
 
 destructor TToolItem.Destroy;
 begin
+  UpdateWorked(Self);
   { FControl(호스팅 자식)은 Owner=toolbar 라 별도 해제하지 않는다.
     아이템 개별 삭제 시의 자식 해제는 TToolBar.ItemRemoved 가 담당한다. }
   FreeAndNil(FSubItems);
@@ -3590,6 +3591,16 @@ begin
       end;
     end;
   end;
+
+  { 하위 항목의 액션은 펼 때 묻는다 — 닫혀 있는 동안은 아무도 보지 않는다. 처리기가 목록을 다시 짤 수 있어 매번 개수를 본다 }
+  var LAsked := 0;
+  while LAsked < FSubItems.Count do
+  begin
+    UpdateItemAction(FSubItems[LAsked].Action);
+    Inc(LAsked);
+  end;
+  if FSubItems.Count = 0 then
+    Exit;
 
   { 주의: 자리를 <b>먼저</b> 잡는다 — 목록을 어느 모니터의 배율로 잴지가 여기서 정해진다. }
   LPt := DropdownOrigin;
@@ -5620,6 +5631,8 @@ var
   LChanged: Boolean;
 begin
   LChanged := False;
+  { 처리기가 이 툴바를 없앴으면 목록에 없다 }
+  var LOnIdleList := FIdleHooked;
 
   { 주의: 앱의 갱신 처리기(액션 OnUpdate·항목 OnUpdate)가 이 툴바의 항목을 다시 짤 수 있다 — 상한을 고정한 for 는 범위 밖을
     읽고, 처리기 뒤에 붙잡아 둔 항목에 쓰면 해제된 항목에 쓴다. 매번 개수를 다시 보고, 처리기 뒤에는 그 자리가 아직 그
@@ -5634,7 +5647,17 @@ begin
       { 주의: 액션이 없는 항목은 OnUpdate 로 앱에 기회를 준다 — 액션이 있으면 그쪽이
         상태의 원천이므로 부르지 않는다(둘 다 쓰면 어느 쪽이 이겼는지 알 수 없다).
         상태를 바꾸면 항목 세터가 Changed 를 불러 바가 스스로 다시 그린다. }
-      LItem.DoUpdate;
+      var LSource := Pointer(LItem);
+      try
+        LItem.DoUpdate;
+        UpdateWorked(LSource);
+      except
+        { 폼의 유휴 갱신과 같다 — 같은 내용은 한 번만 알리고 다음 항목으로 간다 }
+        on E: Exception do
+          UpdateFailed(LSource, E);
+      end;
+      if LOnIdleList and (GIdleBars.IndexOf(Self) < 0) then
+        Exit;
       Inc(I);
 
       Continue;
@@ -5644,7 +5667,9 @@ begin
     var LWasChecked := LItem.Checked;
     var LWasVisible := LItem.Visible;
 
-    LAct.Update;
+    UpdateItemAction(LAct);
+    if LOnIdleList and (GIdleBars.IndexOf(Self) < 0) then
+      Exit;
 
     if (I >= Items.Count) or (Items[I] <> LItem) then
     begin
@@ -9451,13 +9476,17 @@ begin
     Exit;
   end;
 
-  { 주의: 액션이 아니라 링크에서 읽는다 — 액션은 링크에 알린 뒤에야 자기 값을 바꾼다. }
+  { 주의: 액션이 아니라 링크에서 읽는다. 바뀐 값만 옮긴다 — 항목이 따로 정한 캡션이 액션이 꺼질 때 되돌아가지 않게. }
   var LAct := FActionLink;
-  Caption := LAct.Caption;
-  Enabled := LAct.Enabled;
-  Hint := LAct.Hint;
-  Checked := LAct.Checked;
-  if LAct.ImageName <> '' then
+  if icCaption in LAct.Changes then
+    Caption := LAct.Caption;
+  if icEnabled in LAct.Changes then
+    Enabled := LAct.Enabled;
+  if icHint in LAct.Changes then
+    Hint := LAct.Hint;
+  if icChecked in LAct.Changes then
+    Checked := LAct.Checked;
+  if (icImage in LAct.Changes) and (LAct.ImageName <> '') then
   begin
     IconName := LAct.ImageName;
   end;

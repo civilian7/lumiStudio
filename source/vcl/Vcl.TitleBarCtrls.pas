@@ -86,6 +86,7 @@ type
     function  GetLinkedAction: TBasicAction;
     procedure SetLinkedAction(AValue: TBasicAction);
     procedure ActionChanged;
+    function ActionShownOn: TControl;
   public
     FRect: TRect;        // 런타임 레이아웃 캐시 (LayoutButtons 계산)
     FHovered: Boolean;   // 런타임 호버 상태
@@ -625,7 +626,13 @@ end;
 
 procedure TCaptionButtonItem.SetLinkedAction(AValue: TBasicAction);
 begin
-  SetItemAction(FActionLink, Self, AValue, ActionChanged);
+  SetItemAction(FActionLink, Self, AValue, ActionChanged, ActionShownOn);
+end;
+
+{ 유휴 갱신이 묻는 자리 — 보이지 않으면 nil }
+function TCaptionButtonItem.ActionShownOn: TControl;
+begin
+  Result := if (Collection <> nil) and (Collection.Owner is TControl) then TControl(Collection.Owner) else nil;
 end;
 
 procedure TCaptionButtonItem.ActionChanged;
@@ -635,13 +642,17 @@ begin
     Exit;
   end;
 
-  { 주의: 액션이 아니라 링크에서 읽는다 — 액션은 링크에 알린 뒤에야 자기 값을 바꾼다. }
+  { 주의: 액션이 아니라 링크에서 읽는다. 바뀐 값만 옮긴다 — 항목이 따로 정한 캡션이 액션이 꺼질 때 되돌아가지 않게. }
   var LAct := FActionLink;
-  Caption := LAct.Caption;
-  Enabled := LAct.Enabled;
-  Visible := LAct.Visible;
-  Hint := LAct.Hint;
-  if LAct.ImageName <> '' then
+  if icCaption in LAct.Changes then
+    Caption := LAct.Caption;
+  if icEnabled in LAct.Changes then
+    Enabled := LAct.Enabled;
+  if icVisible in LAct.Changes then
+    Visible := LAct.Visible;
+  if icHint in LAct.Changes then
+    Hint := LAct.Hint;
+  if (icImage in LAct.Changes) and (LAct.ImageName <> '') then
   begin
     IconName := LAct.ImageName;
   end;

@@ -8,6 +8,8 @@ interface
 {$REGION 'uses'}
 uses
   System.Classes,
+  System.Types,
+  Vcl.Graphics,
   Vcl.Controls,
   Vcl.Forms,
   Vcl.Edit,
@@ -31,6 +33,7 @@ type
   TUITypesLastTests = class(TTestCase)
   published
     procedure OneTypeUnderBothNames;
+    procedure DrawFocusRect_TwiceIsGone;
   end;
 
 implementation
@@ -64,6 +67,35 @@ begin
     Chk.IsTrue(pcCopies in Can, 'the printer');
   finally
     Form.Free;
+  end;
+end;
+
+procedure TUITypesLastTests.DrawFocusRect_TwiceIsGone;
+
+  function Painted(ABitmap: TBitmap): Integer;
+  begin
+    Result := 0;
+    for var I := 0 to ABitmap.Height - 1 do
+      for var J := 0 to ABitmap.Width - 1 do
+        if ABitmap.Canvas.Pixels[J, I] <> clWhite then
+          Inc(Result);
+  end;
+
+begin
+  var Bitmap := TBitmap.Create;
+  try
+    Bitmap.PixelFormat := pf24bit;
+    Bitmap.SetSize(20, 12);
+    Bitmap.Canvas.Brush.Color := clWhite;
+    Bitmap.Canvas.FillRect(TRect.Create(0, 0, 20, 12));
+    var Frame := TRect.Create(2, 2, 18, 10);
+    Bitmap.Canvas.DrawFocusRect(Frame);
+    Chk.IsTrue(Painted(Bitmap) > 10, 'the frame is drawn');
+    Chk.IsTrue(Bitmap.Canvas.Pixels[9, 6] = clWhite, 'not its inside');
+    Bitmap.Canvas.DrawFocusRect(Frame);
+    Chk.AreEqual(0, Painted(Bitmap), 'the second one takes it away');
+  finally
+    Bitmap.Free;
   end;
 end;
 

@@ -7,12 +7,15 @@ unit DelphiGrid;
   Here the rows are Delphi's: with FixedRows, row 0 is the header and row 1 the first row of data. Columns, sorting,
   export and the rest of TGrid are there as well: Columns[I], and the rows of its own events, are TGrid's.
 
-  Not the same: OnDrawCell is not asked for the header. }
+  Not the same: OnDrawCell is not asked for the header. SetEditText is told once, when the editor closes, not at each key;
+  Esc leaves the cell as it was. A column that is made a list, a number with buttons or a date (Columns[I].EditorKind,
+  ColumnType) keeps TGrid's editor: InplaceEditor is for the cells that are text. }
 
 interface
 
 uses
-  Winapi.Windows, System.Classes, System.SysUtils, System.Types, System.Generics.Collections, Vcl.Graphics, Vcl.Direct2D, Vcl.Grid;
+  Winapi.Windows, System.Classes, System.SysUtils, System.Types, System.Generics.Collections, Vcl.Graphics, Vcl.Direct2D,
+  Vcl.WinControls, Vcl.Controls, Vcl.Edit, Vcl.Mask, Vcl.Grid, Vcl.GridEditors;
 
 type
   TGridOption = (goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goRangeSelect, goDrawFocusSelected, goRowSizing,
@@ -38,6 +41,43 @@ type
   { Delphi's name, for a handler's type: rows and columns are not moved through it here }
   TMovedEvent = procedure(Sender: TObject; FromIndex, ToIndex: Integer) of object;
 
+  TDrawGrid = class;
+
+  { Delphi's editor of a cell. A project's own descends from it, and its grid makes it in CreateEditor. The keys that move
+    or close go to the grid's KeyDown and KeyPress first, as in Delphi }
+  TInplaceEdit = class(TCustomMaskEdit, IGridInplaceEditor)
+  private
+    FGrid: TDrawGrid;
+    procedure Place(const ALoc: TRect);
+  protected
+    procedure DblClick; override;
+    procedure DoExit; override;
+    function EditCanModify: Boolean; virtual;
+    function IsReadOnly: Boolean; override;
+    function ProcessChar(var AChar: Char; APos: Integer): Boolean; override;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure KeyPress(var Key: Char); override;
+    procedure KeyUp(var Key: Word; Shift: TShiftState); override;
+    { after it was placed over its cell }
+    procedure BoundsChanged; reintroduce; virtual;
+    { the mask, the text and the limit of the grid's cell, when the editor opens }
+    procedure UpdateContents; virtual;
+    property Grid: TDrawGrid read FGrid;
+  public
+    constructor Create(AOwner: TComponent); override;
+    procedure Deselect;
+    { in the grid's client area; an empty one hides it }
+    procedure Move(const Loc: TRect);
+    function PosEqual(const Rect: TRect): Boolean;
+    procedure UpdateLoc(const Loc: TRect);
+    { TGrid's side }
+    procedure Activate(const ACellRect: TRect; const AContext: TInplaceEditContext; const AText: string);
+    procedure PostActivate;
+    function GetValue(out AAccepted: Boolean): string;
+    procedure Deactivate;
+    function IsModalActive: Boolean;
+  end;
+
   { a grid without texts of its own: OnDrawCell draws }
   TDrawGrid = class(TGrid)
   private
@@ -51,9 +91,16 @@ type
     FIsReturning: Boolean;
     FOnDrawCell: TDrawCellEvent;
     FOnSelectCell: TSelectCellEvent;
+    FInplaceEdit: TInplaceEdit;
+    FEditedRow: Integer;
+    FEditorPassesKey: Boolean;
+    FOnGetEditMask: TGetEditEvent;
     FOnGetEditText: TGetEditEvent;
     FOnSetEditText: TSetEditEvent;
     FOnTopLeftChanged: TNotifyEvent;
+    procedure SetEditorMode(AValue: Boolean);
+    function IsEditingNow: Boolean;
+    procedure MoveFromEditor(AKey: Word; AShift: TShiftState);
     function HeaderRows: Integer;
     function DrawCellIsOverridden: Boolean;
     procedure HookDrawing;
@@ -109,6 +156,28 @@ type
       was left with (OnSetEditText; the grid has stored it by then) }
     function GetEditText(ACol, ARow: Longint): string; virtual;
     procedure SetEditText(ACol, ARow: Longint; const Value: string); virtual;
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+    function ResolveInplaceEditor(ACol: Integer): IGridInplaceEditor; override;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure KeyPress(var Key: Char); override;
+    procedure DblClick; override;
+    { Delphi's. The editor is made once, for the first cell that is edited }
+    function CreateEditor: TInplaceEdit; virtual;
+    { whether the cell may be edited at all }
+    function CanEditShow: Boolean; virtual;
+    { False: the editor opens, its text cannot be changed }
+    function CanEditModify: Boolean; virtual;
+    { asked for pasted and composed text too, a character at a time }
+    function CanEditAcceptKey(Key: Char): Boolean; virtual;
+    { the characters a cell takes; 0: any number, -1: the text cannot be changed }
+    function GetEditLimit: Integer; virtual;
+    function GetEditMask(ACol, ARow: Longint): string; virtual;
+    { keeps what was typed }
+    procedure HideEditor; reintroduce;
+    { the text of the cell again; what was typed is dropped }
+    procedure InvalidateEditor;
+    { nil until a cell was edited }
+    property InplaceEditor: TInplaceEdit read FInplaceEdit;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -120,6 +189,7 @@ type
     property Col: Integer read GetCol write SetCol;
     { of the cells, and of the titles }
     property Color: TColor read GetColor write SetColor;
+    property EditorMode: Boolean read IsEditingNow write SetEditorMode;
     property FixedColor: TColor read GetFixedColor write SetFixedColor;
     property ColWidths[ACol: Integer]: Integer read GetColWidth write SetColWidth;
     property LeftCol: Integer read GetLeftCol write SetLeftCol;
@@ -147,6 +217,7 @@ type
     property Options: TGridOptions read FOptions write SetOptions default [goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goRangeSelect];
     property OnDrawCell: TDrawCellEvent read FOnDrawCell write SetOnDrawCell;
     property OnSelectCell: TSelectCellEvent read FOnSelectCell write FOnSelectCell;
+    property OnGetEditMask: TGetEditEvent read FOnGetEditMask write FOnGetEditMask;
     property OnGetEditText: TGetEditEvent read FOnGetEditText write FOnGetEditText;
     property OnSetEditText: TSetEditEvent read FOnSetEditText write FOnSetEditText;
     property OnTopLeftChanged: TNotifyEvent read FOnTopLeftChanged write FOnTopLeftChanged;
@@ -202,6 +273,202 @@ type
     procedure Delete(AIndex: Integer); override;
     procedure Insert(AIndex: Integer; const AText: string); override;
   end;
+
+{ ---- TInplaceEdit ---- }
+
+constructor TInplaceEdit.Create(AOwner: TComponent);
+begin
+  inherited;
+  TabStop := False;
+  Visible := False;
+  Standalone := False;
+  ShowClearButton := False;
+  { Enter and Esc come here, not to the form's buttons }
+  SpecialKeys := [eskReturn, eskEscape];
+end;
+
+procedure TInplaceEdit.UpdateContents;
+begin
+  EditMask := Grid.GetEditMask(Grid.Col, Grid.FEditedRow);
+  Text := Grid.GetEditText(Grid.Col, Grid.FEditedRow);
+  var Limit := Grid.GetEditLimit;
+  MaxLength := if Limit > 0 then Limit else 0;
+end;
+
+procedure TInplaceEdit.BoundsChanged;
+begin
+end;
+
+procedure TInplaceEdit.Place(const ALoc: TRect);
+begin
+  if ALoc.IsEmpty then
+  begin
+    Hide;
+    Exit;
+  end;
+  SetBounds(ALoc.Left, ALoc.Top, ALoc.Width, ALoc.Height);
+  Visible := True;
+  BoundsChanged;
+end;
+
+procedure TInplaceEdit.Move(const Loc: TRect);
+begin
+  Place(Loc);
+  if Visible then
+  begin
+    BringToFront;
+    Invalidate;
+  end;
+end;
+
+procedure TInplaceEdit.UpdateLoc(const Loc: TRect);
+begin
+  Place(Loc);
+end;
+
+function TInplaceEdit.PosEqual(const Rect: TRect): Boolean;
+begin
+  Result := BoundsRect = Rect;
+end;
+
+procedure TInplaceEdit.Deselect;
+begin
+  SelStart := Length(Text);
+  SelLength := 0;
+end;
+
+function TInplaceEdit.EditCanModify: Boolean;
+begin
+  Result := not Assigned(Grid) or Grid.CanEditModify;
+end;
+
+function TInplaceEdit.IsReadOnly: Boolean;
+begin
+  Result := inherited or not EditCanModify;
+end;
+
+{ typed, pasted and composed text all come through here }
+function TInplaceEdit.ProcessChar(var AChar: Char; APos: Integer): Boolean;
+begin
+  Result := EditCanModify and (not Assigned(Grid) or Grid.CanEditAcceptKey(AChar)) and inherited ProcessChar(AChar, APos);
+end;
+
+procedure TInplaceEdit.DblClick;
+begin
+  inherited;
+  Grid.DblClick;
+end;
+
+{ the focus went elsewhere: the text is kept }
+procedure TInplaceEdit.DoExit;
+begin
+  inherited;
+  if Assigned(Grid) and not (csDestroying in Grid.ComponentState) then
+  begin
+    var Host: IGridEditorHost := Grid;
+    Host.EditorCommit;
+  end;
+end;
+
+procedure TInplaceEdit.KeyDown(var Key: Word; Shift: TShiftState);
+begin
+  case Key of
+    VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT, VK_ESCAPE, VK_TAB:
+      begin
+        Grid.KeyDown(Key, Shift);
+        Key := 0;
+        Exit;
+      end;
+    VK_INSERT:
+      if Shift = [] then
+      begin
+        Grid.KeyDown(Key, Shift);
+        Key := 0;
+        Exit;
+      end;
+  end;
+  if Assigned(Grid.OnKeyDown) then
+    Grid.OnKeyDown(Grid, Key, Shift);
+  case Key of
+    0:
+      Exit;
+    VK_F2:
+      begin
+        Deselect;
+        Key := 0;
+        Exit;
+      end;
+    VK_DELETE:
+      if not EditCanModify then
+      begin
+        Key := 0;
+        Exit;
+      end;
+  end;
+  inherited;
+end;
+
+procedure TInplaceEdit.KeyPress(var Key: Char);
+begin
+  Grid.FEditorPassesKey := True;
+  try
+    Grid.KeyPress(Key);
+  finally
+    Grid.FEditorPassesKey := False;
+  end;
+  if (Key >= #32) and (Key <> #127) and not Grid.CanEditAcceptKey(Key) then
+  begin
+    Key := #0;
+    MessageBeep(0);
+  end;
+  case Key of
+    #9, #13, #27:
+      Key := #0;
+    #8, #32..High(Char):
+      if not EditCanModify then
+        Key := #0;
+  end;
+  if Key <> #0 then
+    inherited;
+end;
+
+procedure TInplaceEdit.KeyUp(var Key: Word; Shift: TShiftState);
+begin
+  Grid.KeyUp(Key, Shift);
+end;
+
+procedure TInplaceEdit.Activate(const ACellRect: TRect; const AContext: TInplaceEditContext; const AText: string);
+begin
+  Font.Assign(Grid.Font);
+  BaseFontSize := Font.Size;
+  Alignment := AContext.Alignment;
+  UpdateContents;
+  SelectAll;
+  Move(Rect(ACellRect.Left, ACellRect.Top, ACellRect.Right + 1, ACellRect.Bottom + 1));
+  if CanFocus then
+    SetFocus;
+end;
+
+procedure TInplaceEdit.PostActivate;
+begin
+end;
+
+function TInplaceEdit.GetValue(out AAccepted: Boolean): string;
+begin
+  AAccepted := True;
+  { of a mask nothing was typed into: its own characters are no text }
+  Result := if (EditMask <> '') and (EditText = '') then '' else Text;
+end;
+
+procedure TInplaceEdit.Deactivate;
+begin
+  Visible := False;
+end;
+
+function TInplaceEdit.IsModalActive: Boolean;
+begin
+  Result := False;
+end;
 
 { ---- TDrawGrid ---- }
 
@@ -658,8 +925,194 @@ begin
   AHandled := True;
 end;
 
+procedure TDrawGrid.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited;
+  if (Operation = opRemove) and (AComponent = FInplaceEdit) then
+    FInplaceEdit := nil;
+end;
+
+function TDrawGrid.CreateEditor: TInplaceEdit;
+begin
+  Result := TInplaceEdit.Create(Self);
+end;
+
+{ a cell that is text: the editor is CreateEditor's. The others keep TGrid's }
+function TDrawGrid.ResolveInplaceEditor(ACol: Integer): IGridInplaceEditor;
+begin
+  Result := inherited ResolveInplaceEditor(ACol);
+  if not Assigned(Result) or not ((Result as TObject) is TGridTextEdit) or (Columns[ACol].ColumnType = ctDate) then
+    Exit;
+  if not Assigned(FInplaceEdit) then
+  begin
+    FInplaceEdit := CreateEditor;
+    if not Assigned(FInplaceEdit) then
+      Exit;
+    FInplaceEdit.FreeNotification(Self);
+    FInplaceEdit.FGrid := Self;
+    FInplaceEdit.Visible := False;
+    FInplaceEdit.Parent := Self;
+  end;
+  Result := FInplaceEdit;
+end;
+
+function TDrawGrid.CanEditShow: Boolean;
+begin
+  Result := ([goRowSelect, goEditing] * FOptions = [goEditing]) and not (csDesigning in ComponentState);
+end;
+
+function TDrawGrid.CanEditModify: Boolean;
+begin
+  Result := GetEditLimit <> -1;
+end;
+
+function TDrawGrid.CanEditAcceptKey(Key: Char): Boolean;
+begin
+  Result := (Col < 0) or (Col >= Columns.Count) or (Columns[Col].ColumnType <> ctNumber) or CharInSet(Key, ['0'..'9', '-', '.', ',']);
+end;
+
+function TDrawGrid.GetEditLimit: Integer;
+begin
+  Result := 0;
+end;
+
+function TDrawGrid.GetEditMask(ACol, ARow: Longint): string;
+begin
+  Result := Columns[ACol].EditMask;
+  if Assigned(FOnGetEditMask) then
+    FOnGetEditMask(Self, ACol, ARow, Result);
+end;
+
+function TDrawGrid.IsEditingNow: Boolean;
+begin
+  Result := IsEditing;
+end;
+
+procedure TDrawGrid.SetEditorMode(AValue: Boolean);
+begin
+  if not AValue then
+    HideEditor
+  else
+  begin
+    ShowEditor;
+    if IsEditing and Assigned(FInplaceEdit) and FInplaceEdit.Visible then
+      FInplaceEdit.Deselect;
+  end;
+end;
+
+procedure TDrawGrid.HideEditor;
+begin
+  inherited HideEditor(True);
+end;
+
+procedure TDrawGrid.InvalidateEditor;
+begin
+  if not IsEditing or not Assigned(FInplaceEdit) or not FInplaceEdit.Visible then
+    Exit;
+  FInplaceEdit.UpdateContents;
+  FInplaceEdit.SelectAll;
+  EditorTextWasSet;
+end;
+
+{ while a cell is edited the keys come from its editor: OnKeyDown first, then the text is kept and the cell changes }
+procedure TDrawGrid.KeyDown(var Key: Word; Shift: TShiftState);
+begin
+  var WasEditing := IsEditing;
+  inherited;
+  if WasEditing and IsEditing and (Key <> 0) then
+  begin
+    MoveFromEditor(Key, Shift);
+    Key := 0;
+  end;
+end;
+
+procedure TDrawGrid.MoveFromEditor(AKey: Word; AShift: TShiftState);
+begin
+  if AKey = VK_ESCAPE then
+  begin
+    inherited HideEditor(False);
+    Exit;
+  end;
+  if not (AKey in [VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT, VK_TAB]) then
+    Exit;
+  HideEditor;
+  { the text was refused, or a handler has opened another cell }
+  if IsEditing then
+    Exit;
+  var First := HeaderRows + inherited FixedRows;
+  var NewRow := Row;
+  case AKey of
+    VK_UP:
+      Dec(NewRow);
+    VK_DOWN:
+      Inc(NewRow);
+    VK_PRIOR:
+      Dec(NewRow, VisibleRowCount);
+    VK_NEXT:
+      Inc(NewRow, VisibleRowCount);
+    VK_TAB:
+      begin
+        { the next cell that is seen, on the next row after the last }
+        var Step := if ssShift in AShift then -1 else 1;
+        var NewCol := Col + Step;
+        for var I := 0 to Columns.Count * 2 do
+        begin
+          if (NewCol < FixedCols) or (NewCol >= Columns.Count) then
+          begin
+            Inc(NewRow, Step);
+            NewCol := if Step > 0 then FixedCols else Columns.Count - 1;
+          end;
+          if Columns[NewCol].Visible then
+            Break;
+          Inc(NewCol, Step);
+        end;
+        if (NewRow < First) or (NewRow >= RowCount) then
+          Exit;
+        Col := NewCol;
+      end;
+  end;
+  if NewRow >= RowCount then
+    NewRow := RowCount - 1;
+  if NewRow < First then
+    NewRow := First;
+  if NewRow <> Row then
+    Row := NewRow;
+end;
+
+{ Enter in the editor keeps the text and stays on the cell }
+procedure TDrawGrid.KeyPress(var Key: Char);
+begin
+  inherited;
+  if FEditorPassesKey and (Key = #13) then
+  begin
+    if IsEditing then
+      HideEditor;
+    Key := #0;
+  end;
+end;
+
+{ TGrid looks for the cell under the click, and the editor was clicked }
+procedure TDrawGrid.DblClick;
+begin
+  if not IsEditing then
+    inherited
+  else
+  if Assigned(OnDblClick) then
+    OnDblClick(Self);
+end;
+
+{ a cell is about to be edited. TInplaceEdit asks for its text itself, and the cell stays as it is until it was changed }
 procedure TDrawGrid.AskText(Sender: TObject; ACol, ARow: Integer; var AHandled: Boolean);
 begin
+  if not CanEditShow then
+  begin
+    AHandled := True;
+    Exit;
+  end;
+  FEditedRow := ARow + HeaderRows;
+  var Editor := ResolveInplaceEditor(ACol);
+  if Assigned(Editor) and ((Editor as TObject) is TInplaceEdit) then
+    Exit;
   var Value := GetEditText(ACol, ARow + HeaderRows);
   if Value <> TextOf(ACol, ARow + HeaderRows) then
     inherited Cells[ACol, ARow] := Value;
@@ -743,7 +1196,12 @@ begin
   if ARow < HeaderRows then
     Columns[ACol].Title := AValue
   else
+  begin
     inherited Cells[ACol, ARow - HeaderRows] := AValue;
+    { the cell that is being edited: its editor has the new text, or it would write the old one back }
+    if IsEditing and (ACol = Col) and (ARow = FEditedRow) then
+      InvalidateEditor;
+  end;
 end;
 
 function TStringGrid.GetObject(ACol, ARow: Integer): TObject;

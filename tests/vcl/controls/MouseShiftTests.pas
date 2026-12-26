@@ -16,6 +16,7 @@ uses
   fpcunit,
   testregistry,
   TestChk,
+  OwnDesktop,
   Vcl.Controls,
   Vcl.Forms,
   Vcl.PaintBox;
@@ -35,6 +36,7 @@ type
     function  Told(AMsg: Cardinal; AKeys: WPARAM): string;
   protected
     procedure SetUp; override;
+    procedure RunBare; override;
     procedure TearDown; override;
   published
     procedure Move_HasTheButtonsOfTheMessage;
@@ -63,6 +65,16 @@ begin
   if ssRight in AShift then Result := Result + ' right';
   if ssMiddle in AShift then Result := Result + ' middle';
   if ssDouble in AShift then Result := Result + ' double';
+end;
+
+{ keys, menus and focus: whoever sits at the keyboard would have a hand in them }
+procedure TMouseShiftTests.RunBare;
+const
+  INPUT_TESTS =
+    'Key_IsStillTheKeyboards';
+begin
+  if not RanOnOwnDesktop(Self, INPUT_TESTS) then
+    inherited RunBare;
 end;
 
 procedure TMouseShiftTests.SetUp;

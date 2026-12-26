@@ -243,6 +243,10 @@ type
   so this is how its key works. }
 function ActionShortCut(AForm: TComponent; AShortCut: TShortCut): Boolean;
 
+var
+  { an action goes: Vcl.WinForms forgets what its updates said (a new action may have the same address) }
+  ActionFreedHook: procedure(AAction: Pointer) = nil;
+
 implementation
 
 {$REGION 'uses'}
@@ -300,6 +304,8 @@ end;
 
 destructor TContainedAction.Destroy;
 begin
+  if Assigned(ActionFreedHook) then
+    ActionFreedHook(Self);
   if Assigned(FActionList) then
     FActionList.RemoveAction(Self);
   FSecondaryShortCuts.Free;

@@ -10,7 +10,8 @@ uses
   LumiTests,
   DelphiNamesTests,
   DelphiUnitsTests,
-  UITypesLastTests;
+  UITypesLastTests,
+  GridEditorTests;
 {$ENDREGION}
 
 begin
