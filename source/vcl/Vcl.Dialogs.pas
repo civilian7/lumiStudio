@@ -43,12 +43,31 @@ const
   mbAbortRetryIgnore = [mbAbort, mbRetry, mbIgnore];
   mbAbortIgnore = [mbAbort, mbIgnore];
 
+  ofReadOnly = System.UITypes.ofReadOnly;
+  ofOverwritePrompt = System.UITypes.ofOverwritePrompt;
+  ofHideReadOnly = System.UITypes.ofHideReadOnly;
+  ofNoChangeDir = System.UITypes.ofNoChangeDir;
+  ofShowHelp = System.UITypes.ofShowHelp;
+  ofNoValidate = System.UITypes.ofNoValidate;
+  ofAllowMultiSelect = System.UITypes.ofAllowMultiSelect;
+  ofExtensionDifferent = System.UITypes.ofExtensionDifferent;
+  ofPathMustExist = System.UITypes.ofPathMustExist;
+  ofFileMustExist = System.UITypes.ofFileMustExist;
+  ofCreatePrompt = System.UITypes.ofCreatePrompt;
+  ofShareAware = System.UITypes.ofShareAware;
+  ofNoReadOnlyReturn = System.UITypes.ofNoReadOnlyReturn;
+  ofNoTestFileCreate = System.UITypes.ofNoTestFileCreate;
+  ofNoNetworkButton = System.UITypes.ofNoNetworkButton;
+  ofNoLongNames = System.UITypes.ofNoLongNames;
+  ofOldStyleDialog = System.UITypes.ofOldStyleDialog;
+  ofNoDereferenceLinks = System.UITypes.ofNoDereferenceLinks;
+  ofEnableIncludeNotify = System.UITypes.ofEnableIncludeNotify;
+  ofEnableSizing = System.UITypes.ofEnableSizing;
+  ofDontAddToRecent = System.UITypes.ofDontAddToRecent;
+  ofForceShowHidden = System.UITypes.ofForceShowHidden;
 type
-  TOpenOption = (ofReadOnly, ofOverwritePrompt, ofHideReadOnly, ofNoChangeDir, ofShowHelp, ofNoValidate,
-    ofAllowMultiSelect, ofExtensionDifferent, ofPathMustExist, ofFileMustExist, ofCreatePrompt, ofShareAware,
-    ofNoReadOnlyReturn, ofNoTestFileCreate, ofNoNetworkButton, ofNoLongNames, ofOldStyleDialog,
-    ofNoDereferenceLinks, ofEnableIncludeNotify, ofEnableSizing, ofDontAddToRecent, ofForceShowHidden);
-  TOpenOptions = set of TOpenOption;
+  TOpenOption = System.UITypes.TOpenOption;
+  TOpenOptions = System.UITypes.TOpenOptions;
 
   TFileDialogOption = Vcl.Base.Dialogs.TFileDialogOption;
   TFileDialogOptions = Vcl.Base.Dialogs.TFileDialogOptions;

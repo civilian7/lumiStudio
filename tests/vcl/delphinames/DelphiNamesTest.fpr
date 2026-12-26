@@ -9,7 +9,8 @@ program DelphiNamesTest;
 uses
   LumiTests,
   DelphiNamesTests,
-  DelphiUnitsTests;
+  DelphiUnitsTests,
+  UITypesLastTests;
 {$ENDREGION}
 
 begin

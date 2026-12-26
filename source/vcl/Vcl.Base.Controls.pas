@@ -27,6 +27,10 @@ const
   mbMiddle = System.UITypes.mbMiddle;
   mbExtra1 = System.UITypes.mbExtra1;
   mbExtra2 = System.UITypes.mbExtra2;
+  akLeft = System.UITypes.akLeft;
+  akTop = System.UITypes.akTop;
+  akRight = System.UITypes.akRight;
+  akBottom = System.UITypes.akBottom;
 type
   TAlign = (alNone, alTop, alBottom, alLeft, alRight, alClient);
 
@@ -35,8 +39,8 @@ type
 
   { Which edges of its parent a control keeps its distance to when the parent
     is resized (alNone controls; Delphi's). Left and right: it stretches. }
-  TAnchorKind = (akLeft, akTop, akRight, akBottom);
-  TAnchors = set of TAnchorKind;
+  TAnchorKind = System.UITypes.TAnchorKind;
+  TAnchors = System.UITypes.TAnchors;
 
   { The keys a focused control handles itself instead of the window: with wkTab
     the Tab key reaches KeyDown instead of moving the focus (Delphi's

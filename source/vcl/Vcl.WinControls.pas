@@ -37,6 +37,13 @@ uses
   export Vcl.Base.Controls;
 
 const
+  dmManual = System.UITypes.dmManual;
+  dmAutomatic = System.UITypes.dmAutomatic;
+  dkDrag = System.UITypes.dkDrag;
+  dkDock = System.UITypes.dkDock;
+  dsDragEnter = System.UITypes.dsDragEnter;
+  dsDragLeave = System.UITypes.dsDragLeave;
+  dsDragMove = System.UITypes.dsDragMove;
   { Delphi's control messages (Vcl.WinControls) }
   CM_BASE = $B000;
   CM_ACTIVATE = CM_BASE + 0;
@@ -174,9 +181,10 @@ type
     MousePos: TPoint; var Handled: Boolean) of object;
   TContextPopupEvent = procedure(Sender: TObject; MousePos: TPoint; var Handled: Boolean) of object;
 
-  TDragMode = (dmManual, dmAutomatic);
-  TDragKind = (dkDrag, dkDock);
-  TDragState = (dsDragEnter, dsDragLeave, dsDragMove);
+  { one type under both names: a unit that uses System.UITypes too had two }
+  TDragMode = System.UITypes.TDragMode;
+  TDragKind = System.UITypes.TDragKind;
+  TDragState = System.UITypes.TDragState;
   { what is being dragged (Delphi's): a class of its own may stand for the control, given in OnStartDrag }
   TDragObject = class
   end;
@@ -904,6 +912,12 @@ function Win32NLSEnableIME(AWindow: HWND; AEnable: Boolean): Boolean;
 
 { the VCL's message helpers over a TMessage }
 function SendControlMessage(AControl: Vcl.Base.Controls.TControl; AMsg: Cardinal; AWParam: WPARAM = 0; ALParam: LPARAM = 0): LRESULT;
+
+const
+  { BevelKind := bkFlat, as Delphi's sources have it. Not bkNone: the kind of a button (Vcl.Buttons) is meant by it }
+  bkTile = TBevelKind.bkTile;
+  bkSoft = TBevelKind.bkSoft;
+  bkFlat = TBevelKind.bkFlat;
 
 implementation
 
