@@ -1,0 +1,13 @@
+package ReportsPkg;
+
+{ a part of the application that it loads while it runs (LoadPackage) }
+
+requires
+  rtl,
+  vclctrls,
+  CorePkg;
+
+contains
+  ReportForm;
+
+end.

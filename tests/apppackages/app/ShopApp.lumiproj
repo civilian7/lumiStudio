@@ -1,0 +1,6 @@
+{
+	"main": "ShopApp.fpr",
+	"runtimePackages": true,
+	"packages": ["../sales"],
+	"loadedPackages": ["../reports"]
+}

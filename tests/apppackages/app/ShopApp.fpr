@@ -1,0 +1,93 @@
+program ShopApp;
+
+{ ShopApp <report.txt>: an application in packages of its own (.lumiproj "packages", "loadedPackages"). CorePkg and
+  SalesPkg are linked, ReportsPkg is loaded while it runs. One line per check, "ok" or "FAIL"; exit code 1 when one
+  fails. }
+
+{$APPTYPE GUI}
+
+{$REGION 'uses'}
+uses
+  Winapi.Windows,
+  System.SysUtils,
+  System.Classes,
+  Vcl.Base.Forms,
+  Vcl.WinForms,
+  Vcl.Forms,
+  Shop.Core,
+  MainForm;
+{$ENDREGION}
+
+var
+  Failed: Integer;
+  Report: TStringList;
+
+procedure Check(const AName: string; AOk: Boolean; const ADetail: string = '');
+begin
+  if AOk then
+    Report.Add('ok ' + AName)
+  else
+  begin
+    Report.Add('FAIL ' + AName + ': ' + ADetail);
+    Inc(Failed);
+  end;
+end;
+
+{ the class is the package's: it is not in the program }
+function ModuleOf(AClass: TClass): string;
+begin
+  Result := if AClass = nil then 'no class' else ExtractFileName(GetModuleName(FindClassHInstance(AClass)));
+end;
+
+{ a form by its class's name, as a menu opens one: its form file is a resource of its package }
+procedure CheckForm(const AClassName, ACaption, APackage: string);
+begin
+  var FormClass := GetClass(AClassName);
+  Check(AClassName + ' is found by name', FormClass <> nil);
+  if FormClass = nil then
+    Exit;
+  Check(AClassName + ' is in ' + APackage, SameText(ModuleOf(FormClass), APackage), ModuleOf(FormClass));
+  var Form := TComponentClass(FormClass).Create(nil) as TForm;
+  try
+    Check(AClassName + ' has its form file', Form.Caption = ACaption, Form.Caption);
+  finally
+    Form.Free;
+  end;
+end;
+
+procedure Run;
+begin
+  Check('a unit of a linked package', SameText(ModuleOf(TShopCore), 'CorePkg.fpl'), ModuleOf(TShopCore));
+  Check('a resource of a linked package', ShopRates = 'standard=10', ShopRates);
+  Check('the program''s own form', MainWindow.Caption = 'Shop', MainWindow.Caption);
+  { no unit of the program uses SalesForm }
+  CheckForm('TSalesForm', 'Sales', 'SalesPkg.fpl');
+
+  Check('the loaded package is not there yet', GetClass('TReportForm') = nil);
+  ShopVisits := 5;
+  var Module := LoadPackage('ReportsPkg.fpl');
+  try
+    CheckForm('TReportForm', 'Report: layout=wide', 'ReportsPkg.fpl');
+    { its form counted one more, in the same CorePkg }
+    Check('one CorePkg in the process', ShopVisits = 6, IntToStr(ShopVisits));
+  finally
+    UnloadPackage(Module);
+  end;
+  Check('the package is gone', (GetClass('TReportForm') = nil) and (GetModuleHandle('ReportsPkg.fpl') = 0));
+end;
+
+begin
+  Report := TStringList.Create;
+  try
+    Application.Unattended := True;
+    Application.Initialize;
+    Application.CreateForm(TMainWindow, MainWindow);
+    Run;
+  except
+    on E: Exception do
+      Check('no exception', False, string(E.ClassName) + ': ' + E.Message);
+  end;
+  if ParamCount >= 1 then
+    Report.SaveToFile(ParamStr(1));
+  ExitCode := if Failed > 0 then 1 else 0;
+end.

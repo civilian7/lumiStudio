@@ -1,0 +1,102 @@
+# 앱을 패키지로 나누기
+
+앱 하나를 여러 패키지(`.fpl`)로 나누어 지을 수 있습니다. 공통 코드를 한 패키지에 두고 업무마다 패키지를 따로 두면, 한 업무를 고쳤을 때 그 패키지와 그것을 쓰는 것만 다시 짓습니다. 자주 쓰지 않는 업무는 실행 중에 필요할 때만 불러올 수 있습니다.
+
+## 폴더와 프로젝트 파일
+
+패키지마다 폴더 하나, 프로젝트 파일(`.lumiproj`) 하나를 둡니다.
+
+```text
+app\Shop.lumiproj          Shop.fpr
+packages\core\CorePkg.lumiproj      CorePkg.fpk
+packages\sales\SalesPkg.lumiproj    SalesPkg.fpk
+packages\reports\ReportsPkg.lumiproj  ReportsPkg.fpk
+```
+
+앱의 프로젝트 파일에 패키지 폴더를 적습니다.
+
+```json
+{
+  "main": "Shop.fpr",
+  "runtimePackages": true,
+  "packages": ["../packages/core", "../packages/sales"],
+  "loadedPackages": ["../packages/reports"]
+}
+```
+
+| 키 | 뜻 |
+|---|---|
+| `packages` | 앱에 링크합니다. 앱이 이 패키지의 유닛을 `uses`에 적어 쓸 수 있습니다. |
+| `loadedPackages` | 같이 짓기만 합니다. 앱은 실행 중에 `LoadPackage`로 불러옵니다. |
+
+경로는 `paths`와 같이 프로젝트 파일 기준이고, `$(LUMI)`는 플랫폼 폴더입니다. 플랫폼 패키지(`rtl`, `vcl` 등)는 적지 않습니다. 앱은 플랫폼 패키지를 쓰는 방식(`"runtimePackages": true`)이어야 합니다. 구성(configuration)마다 값이 다르면 짓는 구성에서 켜져 있어야 합니다.
+
+패키지의 프로젝트 파일에도 같은 키를 씁니다. 그래야 그 패키지만 따로 지을 수 있습니다.
+
+```json
+{ "main": "SalesPkg.fpk", "packages": ["../core"] }
+```
+
+패키지가 적은 패키지는 앱에 다시 적지 않아도 됩니다. 링크하는 패키지가 `requires`에 적은 것은 함께 링크됩니다.
+
+## 패키지 소스
+
+```pascal
+package SalesPkg;
+
+requires
+  rtl,
+  vcl,
+  vclctrls,
+  CorePkg;
+
+contains
+  SalesForm;
+
+end.
+```
+
+- 다른 패키지의 유닛을 쓰면 그 패키지를 `requires`에 적습니다.
+- 패키지에 들어갈 유닛은 모두 `contains`에 적습니다.
+- 한 유닛은 한 패키지에만 둡니다. 두 곳에 있으면 클래스와 전역 변수가 둘이 됩니다.
+- 패키지 이름은 플랫폼 패키지와 겹치면 안 됩니다.
+
+## 짓기
+
+`lumi build`, `run`, `test`, `tests`, `package`가 앱보다 패키지를 먼저 짓습니다. 순서는 `requires`가 정하고, 바뀌지 않은 패키지는 건너뜁니다. 어떤 패키지를 고치면 그 패키지와 그것을 `requires`한 패키지, 앱을 다시 짓습니다.
+
+- `.fpl`은 앱의 출력 폴더에, 앱 옆에 놓입니다. 유닛과 `.fcp`는 그 아래 `dcu\packages\<패키지>\`(디버그 정보가 있으면 `dcu-debug\packages\<패키지>\`)에 놓입니다. 패키지의 소스 폴더와 플랫폼 폴더에는 아무것도 쓰지 않습니다.
+- 플랫폼의 `.fpl`은 복사하지 않고 `bin`의 것을 씁니다.
+- 컴파일러 옵션, `paths`, `resources`, 빌드 이벤트는 패키지 자신의 프로젝트 파일을 따릅니다. 출력 폴더(`outputDir`)만 앱의 것을 씁니다.
+- 구성은 앱과 같은 이름이 패키지에 있으면 그것을, 없으면 패키지의 기본 구성을 씁니다.
+- 목록에서 뺀 패키지의 `.fpl`은 다음 빌드에서 지워집니다.
+- `lumi package`는 앱 옆의 `.fpl`과 그것이 쓰는 플랫폼 패키지를 배포 폴더에 담습니다.
+
+## 실행 중에 불러오기
+
+```pascal
+var Module := LoadPackage('ReportsPkg.fpl');
+var FormClass := GetClass('TReportForm');
+```
+
+패키지의 폼은 불러올 때 이름으로 등록되므로 `GetClass`로 찾을 수 있습니다. 링크한 패키지의 폼은 앱이 시작할 때 등록됩니다. `UnloadPackage`를 부르기 전에 그 패키지의 폼과 객체를 모두 없애야 합니다.
+
+## 리소스
+
+폼 파일(`.form`)과 프로젝트 파일의 `resources`는 그 패키지의 `.fpl`에 들어갑니다. 패키지 안의 코드에서도 `HInstance`는 앱의 것이므로, 패키지의 리소스는 그 패키지 클래스의 모듈에서 읽습니다.
+
+```pascal
+var Stream := TResourceStream.Create(FindClassHInstance(TReportForm), 'LAYOUT', RT_RCDATA);
+```
+
+## 오류
+
+| 경우 | 번호 |
+|---|---|
+| 한 유닛이 두 패키지에, 또는 앱과 패키지에 있습니다. | `LUMI0021` |
+| `requires`에 없는 패키지의 유닛을 씁니다. `contains`에 없는 유닛을 씁니다. 불러오기만 하는 패키지의 유닛을 앱이 씁니다. | `LUMI0087` |
+| 목록이 잘못됐습니다. 폴더에 패키지 프로젝트가 없거나, 이름이 겹치거나, `requires`가 서로 맞물리거나, 필요한 패키지가 없습니다. 앱이 플랫폼 패키지를 쓰지 않습니다. | `LUMI0088` |
+
+## IDE
+
+IDE의 빌드와 실행도 패키지를 함께 짓습니다. 목록을 고치는 화면은 없으니 프로젝트 파일에 직접 적습니다. 편집기에서 앱의 코드가 패키지의 유닛으로 이어지게 하려면 링크하는 패키지의 폴더를 앱의 `paths`에도 적습니다. 컴파일에는 패키지의 유닛이 쓰입니다. `loadedPackages`의 폴더는 `paths`에 적지 마세요. 그 폼이 앱에 들어가 `LUMI0021`이 됩니다.

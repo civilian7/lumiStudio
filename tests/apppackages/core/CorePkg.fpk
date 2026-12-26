@@ -1,0 +1,11 @@
+package CorePkg;
+
+{ what the application's other packages are built on }
+
+requires
+  rtl;
+
+contains
+  Shop.Core;
+
+end.

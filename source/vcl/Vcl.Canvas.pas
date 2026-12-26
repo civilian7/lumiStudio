@@ -3073,7 +3073,7 @@ end;
 
 procedure TCanvasBase.ReleaseImage(AImage: TCanvasImage);
 begin
-  { 되돌릴 수 없는 백엔드(PDF·SVG)는 그대로 둔다 — 부르는 쪽은 언제나 불러도 된다. }
+  { 놓을 것이 없는 백엔드는 그대로 둔다 — 부르는 쪽은 언제나 불러도 된다. }
 end;
 
 procedure TCanvasBase.PathPolyline(const APts: TArray<TPointF>; ASmooth: Boolean);

@@ -389,6 +389,9 @@ type
     procedure SvgPixels_FewCellsStayRectangles;
     procedure SvgPixels_ManyCellsBecomeOnePicture;
     procedure SvgPixels_SmoothIsAPicture;
+    procedure SvgImage_DataIsWrittenOnce;
+    procedure SvgImage_SharpWhenEnlarged;
+    procedure SvgImage_SharpUnderAScale;
   end;
 
 implementation
@@ -8643,6 +8646,67 @@ begin
       ACanvas.DrawPixels(TRectF.Create(0, 0, 120, 120), Colors, 6, 6, True);
     end, 'smooth');
   Chk.AreEqual(1, CountOf(Document, '<image'), 'rectangles cannot blend into each other');
+end;
+
+{ ---- TSvgCanvas.DrawImage: the data stood twice in the document, and what was to stay sharp was blended by readers
+  that do not know image-rendering (Direct2D's) (2026-12-26) ---- }
+
+{ registers a picture of PixelGrid's colours on ACanvas }
+function GridImage(ACanvas: TCanvasBase; ASide: Integer): TCanvasImage;
+begin
+  var Colors := PixelGrid(ASide, ASide);
+  Result := ACanvas.CreateImage(ASide, ASide, PByte(Colors), ASide * SizeOf(TColorArgb), scpfPBgra32);
+end;
+
+procedure TControlsTests.SvgImage_DataIsWrittenOnce;
+begin
+  for var Smooth := False to True do
+  begin
+    var Document := SvgAsOnBitmap(procedure(ACanvas: TCanvasBase)
+      begin
+        var Image := GridImage(ACanvas, 30);
+        for var I := 0 to 3 do
+          ACanvas.DrawImage(Image, TRectF.Create(I * 30, I * 30, I * 30 + 30, I * 30 + 30), 1.0, Smooth);
+        ACanvas.ReleaseImage(Image);
+      end, 'four times');
+    Chk.AreEqual(4, CountOf(Document, '<use'), 'drawn four times');
+    Chk.AreEqual(1, CountOf(Document, 'data:image/png'), 'one copy of the data');
+  end;
+end;
+
+procedure TControlsTests.SvgImage_SharpWhenEnlarged;
+begin
+  var Document := SvgAsOnBitmap(procedure(ACanvas: TCanvasBase)
+    begin
+      var Image := GridImage(ACanvas, 6);
+      ACanvas.DrawImage(Image, TRectF.Create(0, 0, 60, 60), 1.0, False);
+      ACanvas.DrawImage(Image, TRectF.Create(60, 0, 120, 60), 0.5, False);
+      ACanvas.DrawImage(Image, TRectF.Create(0, 60, 30, 120), 1.0, False);
+      ACanvas.DrawImage(Image, TRectF.Create(60, 60, 120, 120), 1.0, True);
+    end, 'enlarged');
+  { 10 x 10, 5 x 10 and the smooth one as it is }
+  Chk.AreEqual(3, CountOf(Document, 'data:image/png'), 'a copy for each enlargement');
+end;
+
+procedure TControlsTests.SvgImage_SharpUnderAScale;
+begin
+  SvgAsOnBitmap(procedure(ACanvas: TCanvasBase)
+    begin
+      var Image := GridImage(ACanvas, 6);
+      ACanvas.ScaleBy(5, 5);
+      ACanvas.PushClip(TRectF.Create(2, 2, 20, 20));
+      ACanvas.ScaleBy(2, 2);
+      ACanvas.DrawImage(Image, TRectF.Create(0, 0, 6, 6), 1.0, False);
+      ACanvas.PopTransform;
+      ACanvas.PopClip;
+      ACanvas.PopTransform;
+    end, 'an image');
+  SvgAsOnBitmap(procedure(ACanvas: TCanvasBase)
+    begin
+      ACanvas.ScaleBy(5, 5);
+      ACanvas.DrawPixels(TRectF.Create(-60, -60, 24, 24), PixelGrid(84, 84), 84, 84, False);
+      ACanvas.PopTransform;
+    end, 'cells');
 end;
 
 initialization

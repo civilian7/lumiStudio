@@ -1,0 +1,4 @@
+{
+	"main": "CorePkg.fpk",
+	"resources": [{ "file": "rates.txt", "name": "RATES", "type": "RCDATA" }]
+}

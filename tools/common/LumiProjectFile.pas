@@ -2,7 +2,8 @@ unit LumiProjectFile;
 
 { The project file: one <name>.lumiproj (JSON) in a project folder, its name the project's (Delphi's .dproj).
   Every tool finds it here - lumi, lumilsp, the IDE - so the rule is in one place: a folder holds one project; more
-  than one .lumiproj is an error lumi build reports, the others take the first by name. }
+  than one .lumiproj is an error lumi build reports, the others take the first by name.
+  An application in several packages names the folders of theirs ("packages", "loadedPackages"): LumiProjectPackages. }
 
 interface
 

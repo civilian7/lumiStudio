@@ -96,6 +96,15 @@ rebuilt.
   `TCustomForm(Owner).Designer`, Delphi's `IDesignerHook` (`UniqueName`,
   `Modified`, `GetRoot`), `nil` at run time.
 
+### An application's own packages
+
+An application may be several packages: `"packages": ["../packages/core", ...]` in its
+`.lumiproj` names the folders of the ones it is linked with, `"loadedPackages"` those it
+loads while it runs. `lumi build` builds them first, in the order of their `requires`, and
+only what changed; the `.fpl` go beside the program, their units under its `dcu\packages\`.
+`help\en\app-packages.md` is the guide. `lumi lib add` is for components that every project
+uses: it adds packages to the platform itself.
+
 ## Styles (CSS)
 
 How controls look is CSS, not properties. The cascade, later winning:
@@ -246,7 +255,8 @@ what it imports from the packages (`LUMI0011`); Windows would otherwise
 refuse to start it (0xC0000139).
 `lumi lib` also checks that no unit is in two of the platform's packages
 (`LUMI0021`): a package that uses a unit of a package it does not require gets
-a copy of it, and a process loading both would have two.
+a copy of it, and a process loading both would have two. An application's own
+packages are checked in the same way when it is built.
 It checks as well that the `rtl` package's units do not use the system's API
 (`LUMI0022`): of `rtlwin`, below it, they see only `System`, `objpas` and the
 shared types, not `Win32.*`, `Winapi.*` or `System.Internal.WinRtl`, so `rtl`
@@ -380,6 +390,10 @@ A day that is already a holiday or a substitute holiday keeps its name, so a who
 | `lumi manual` can draw a form for its page, whole (a warning: the picture, or what the message names, is left out) | `LUMI0066` |
 | A page or a picture `lumi manual` would write is one it did not make: it is left as it is (a warning) | `LUMI0067` |
 | The manual's texts, lock and word files can be read (an error; a form file left out of the manual: a warning) | `LUMI0065` |
+
+| No unit is in two packages of an application, or in the program and in a package | `LUMI0021` |
+| A package requires the packages whose units it uses, and contains every unit of its own | `LUMI0087` |
+| The packages a project names (`"packages"`, `"loadedPackages"`) can be built | `LUMI0088` |
 
 Form files are checked when the application is built, not when a form opens.
 
