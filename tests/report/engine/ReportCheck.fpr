@@ -906,6 +906,30 @@ begin
     Pages.Free;
   end;
 
+  { a box a little higher than the page: its text is once in a file of cells, and what is left of it is still a cell }
+  Pages := Run(Paper(3, '{''type'':''title'',''height'':30.3,''canSplit'':true,''items'':[{''type'':''text'',''width'':50,' +
+    '''height'':30.3,''text'':''ONCE'',''frame'':''all''}]}'), '{}');
+  try
+    var Said := 0;
+    var Boxes := 0;
+    for var I := 0 to Pages.Count - 1 do
+      for var Mark in Pages[I].Marks do
+        if (Mark.Kind = rmCell) and (Mark.Cell <> nil) then
+        begin
+          Inc(Boxes);
+          if Mark.Cell[0].Text = 'ONCE' then
+            Inc(Said);
+        end;
+    Check('a cut box', (Pages.Count = 2) and (Boxes = 2) and (Said = 1),
+      Format('%d pages, %d boxes, %d texts', [Pages.Count, Boxes, Said]));
+
+    var Written := autofree TMemoryStream.Create;
+    TReportHwpx.SaveToStream(Pages, Written);
+    Check('its thin rest in a Hangul document', Written.Size > 0);
+  finally
+    Pages.Free;
+  end;
+
   { the picture's own shape inside its frame }
   Pages := Run(Paper(5, '{''type'':''title'',''height'':20,''items'':[{''type'':''image'',''left'':0,''top'':0,' +
     '''width'':40,''height'':20,''data'':''iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kg' +

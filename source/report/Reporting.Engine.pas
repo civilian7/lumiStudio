@@ -5573,13 +5573,22 @@ begin
   end;
 end;
 
+{ in a file of cells a text cut by the end of a page is one text, in its upper part }
+procedure ClearCellText(var ALower: TBandMark);
+begin
+  ALower.Mark.Cell := Copy(ALower.Mark.Cell);
+  ALower.Mark.Cell[0].Text := '';
+  ALower.Mark.Cell[0].Parts := nil;
+  ALower.Mark.Cell[0].TextHeight := 0;
+  ALower.Mark.Cell[0].Value := Null;
+end;
+
 { a row higher than the page: the lines that fit above, the rest below }
 procedure SplitCellText(var AUpper, ALower: TBandMark);
 begin
   { each part its own copy }
   AUpper.Box := Copy(AUpper.Box);
   ALower.Box := Copy(ALower.Box);
-  ALower.Mark.Cell := Copy(ALower.Mark.Cell);
   var Lines := AUpper.Box[0].Layout.Lines;
   var Room := AUpper.Mark.Bounds.Height - 2 * AUpper.Box[0].Padding;
   var Above := 0;
@@ -5597,11 +5606,7 @@ begin
   { its parts are as they were laid out }
   AUpper.Box[0].Overflow := ofCut;
   ALower.Box[0].Overflow := ofCut;
-  { in a file of cells it is one text }
-  ALower.Mark.Cell[0].Text := '';
-  ALower.Mark.Cell[0].Parts := nil;
-  ALower.Mark.Cell[0].TextHeight := 0;
-  ALower.Mark.Cell[0].Value := Null;
+  ClearCellText(ALower);
 end;
 
 destructor TTableRun.Destroy;
@@ -5966,7 +5971,9 @@ begin
         Lower.Mark.Bounds.Top := Place;
         Lower.Mark.Bounds.Height := Mark.Bottom - Place;
         if (Mark.Box <> nil) and not Mark.Box[0].Merged then
-          SplitCellText(Upper, Lower);
+          SplitCellText(Upper, Lower)
+        else if (Mark.Box = nil) and (Mark.Mark.Kind = rmCell) and (Mark.Mark.Cell <> nil) then
+          ClearCellText(Lower);
         if Mark.Box <> nil then
         begin
           Lower.Bottom := Lower.Bottom + Extra;

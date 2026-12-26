@@ -540,6 +540,11 @@ begin
     end;
     var Columns := JoinReportEdges(Lefts);
     var Rows := JoinReportEdges(Tops);
+    { thinner than two edges can be apart: still a cell }
+    if Length(Columns) = 1 then
+      Columns := [Columns[0], Columns[0] + ReportEdgeStep];
+    if Length(Rows) = 1 then
+      Rows := [Rows[0], Rows[0] + ReportEdgeStep];
     var ColumnCount := High(Columns);
     var RowCount := High(Rows);
 
