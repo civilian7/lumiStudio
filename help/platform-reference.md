@@ -659,6 +659,128 @@ TDecimal.Sum(Values); TDecimal.Average(Values)
 
 Why amounts come out one won off, and what to do about it: *Data entry*.
 
+## Math expressions
+
+`TMathExpression` (unit `System.MathExpression`, no screen needed) works out a formula a person wrote: in a settings
+file, in a price rule, in an edit box.
+
+```pascal
+Total := TMathExpression.Evaluate('1200*3+10%').ToCurrency;       // 3960
+
+var Value: TDecimal;
+var Error: string;
+if not TMathExpression.TryEvaluate(Edit1.Text, FormatSettings, Value, Error) then
+  ShowMessage(Error);                                             // what is wrong and at which character
+
+var Expression := TMathExpression.Create('price * qty * (1 + vat)');   // parsed once
+Expression['price'] := Price;                                     // integers and Currency go in as they are
+Expression['qty'] := 3;
+Expression['vat'] := 0.1;                                         // a Double as the 15 digits it shows
+Amount := Expression.AsCurrency;                                  // or Value, AsFloat, AsInteger
+```
+
+- **Decimal**: the values are `TDecimal`, so `0.1+0.2` is 0.3 and whole numbers and `Currency` keep every digit. A
+  division that does not come out even has 40 significant digits, the last one rounded half up (away from zero).
+  `SQRT`, `EXP`, `LN`, `LOG`, the trigonometric functions and a power that is not a whole number go through `Double`
+  and come back with 15 significant digits.
+- **Reading the result**: `AsCurrency` and `AsInteger` raise `ERangeError` when the value does not fit; nothing is cut
+  off. `100/3` is no `Currency`: write `ROUND(100/3, 4)`, or round the `TDecimal`.
+- **Operators**, the weakest first: `or`, `and`, `not`, `= <> < <= > >=`, `+ -`, `* / div mod`, the sign, `^`, `%`.
+  `-2^2` is -4 and `2^3^2` is 512. A comparison gives 1 or 0, and anything but 0 is true; comparisons cannot be
+  chained (`1 < x < 5` is an error). `div` drops the fraction toward zero and `mod` has the sign of the left side; both
+  take fractions (`7.5 mod 2` is 1.5).
+- **Functions**: `ABS`, `SIGN`, `MIN`, `MAX`, `SUM`, `AVG`, `SQRT`, `POWER`, `EXP`, `LN`, `LOG(x, base)` (base 10
+  without the second), `SIN`, `COS`, `TAN`, `ASIN`, `ACOS`, `ATAN` (radians), `PI` and the
+  rounding functions below. `IF(condition, yes, no)` works out only the side it takes, and `and` and `or` stop when the
+  left side decides.
+- **Names** are not case-sensitive and may be Korean. Full-width digits and signs and `×`, `÷`, `−` are read as the
+  usual ones.
+
+**Percent.** `10%` is 0.1. Alone on the right of `+` or `-` it is a part of what stands on the left, as on a
+calculator:
+
+| Expression | Value | With `moPlainPercent` |
+|---|---|---|
+| `1200 + 10%` | 1320 | 1200.1 |
+| `100 + 5 - 10%` | 94.5 | 104.9 |
+| `10% + 5%` | 0.105 | 0.15 |
+| `1200 + (10%)`, `1200 + 10% * 1` | 1200.1 | 1200.1 |
+| `1200 * 10%` | 120 | 120 |
+
+`%` is never the remainder; that is `mod`.
+
+**Rounding.** `ROUND`, `ROUNDUP` and `ROUNDDOWN` take a number of digits and go the way they go in Excel, below zero
+too. The `MROUND` functions go the same ways with a unit instead: dropping what is under 10 won is
+`ROUNDDOWN(x, -1)` or `MROUNDDOWN(x, 10)`, and `MROUND(x, 0.05)` or `MROUNDUP(x, 500)` has no number of digits at all.
+
+| To a digit | To a unit | Direction | 1234.5 | -1234.5 |
+|---|---|---|---|---|
+| `ROUND(x, 0)` | `MROUND(x, 1)` | nearest, a half away from zero | 1235 | -1235 |
+| `ROUNDUP(x, 0)` | `MROUNDUP(x, 1)` | away from zero | 1235 | -1235 |
+| `ROUNDDOWN(x, 0)`, `TRUNC(x, 0)` | `MROUNDDOWN(x, 1)` | toward zero | 1234 | -1234 |
+| | `CEIL(x, 1)`, `CEILING` | the larger number | 1235 | -1234 |
+| | `FLOOR(x, 1)` | the smaller number | 1234 | -1235 |
+
+Without the second argument the digits are 0 and the unit of `CEIL` and `FLOOR` is 1; the `MROUND` functions need it.
+Unlike Excel, a unit is always above zero, for a negative number too.
+
+**Every step.** `Explain` works out the same value and lists how: each variable, each operation with its numbers, each
+rounding with the value before and after. It finds the step where two results went apart by one won, and it is a record
+of how an amount came about.
+
+```pascal
+var Steps: TArray<TMathStep>;
+Total := Expression.Explain(Steps).ToCurrency;       // ROUND(price * qty, 0)
+for var Step in Steps do
+  Memo1.Lines.Add(Step.ToString);
+// price = 1234.5
+// qty = 3
+// price * qty = 1234.5 * 3 = 3703.5
+// ROUND(price * qty, 0) = ROUND(3703.5, 0) = 3704
+```
+
+A step has its `Kind` (`skRounding` for the rounding functions), `Source`, `Arguments`, `Value`, `Position`, and
+`Difference`, what the rounding added or took away; `Rule` is the rounding as a `TRoundingRule` (`10 Down`). `IsExact` is `False` where digits were lost; a division that does
+not come out even is written with `≈`, a comparison with arrows (`qty > 5 → 3 > 5 → 0`). When the calculation ends in an error, the steps up to it are there. `Value`
+does not collect them and is no slower for it.
+
+**Numbers.** An expression in code has `.` for the decimal point and `,` between arguments, whatever the user's
+locale. For what a user types, pass a `TFormatSettings`: its decimal and thousands separators are read, thousands only
+in groups of three. When one of the two is a comma, `;` alone separates arguments:
+
+| Typed | Korea (`1,234.5`) | Germany (`1.234,5`) | France (`1 234,5`) |
+|---|---|---|---|
+| `1,234.5*2` | 2469 | error | error |
+| `1.234,5*2` | error | 2469 | error |
+| `MAX(1; 2)` | 2 | 2 | 2 |
+| `MAX(1, 2)` | error: use `;` | error: use `;` | error: use `;` |
+| `MAX(1,234)` | error | error | error |
+
+The last could be one number or two arguments, so it is refused; `MAX(1,234; 5)` and `ABS(1,234)` are clear.
+
+**Variables.** `Variables` lists the names. A value set for a name the expression does not have is ignored, so an
+application can offer everything it knows to a user's formula. A variable without a value is an error, not 0;
+`OnVariable` is asked for it first, each time it is needed. Functions of the application's own go in when the
+expression is made:
+
+```pascal
+var Functions := TMathFunctions.Create;
+Functions.Add('RATE', 1, 2,                                       // one or two arguments
+  function(const AArguments: TArray<TDecimal>): TDecimal
+  begin
+    Result := FindRate(AArguments);
+  end);
+var Expression := TMathExpression.Create('amount * RATE(grade)', [], Functions);
+Functions.Free;                                                   // the expression has what it needs
+```
+
+**Errors** are `EMathExpression` with `Kind`, `Position` (from 1) and a message in the application's language. An
+expression is at most 4096 characters and 100 brackets deep, and a value that grows too big (`9^9^9^9`) is an error, so
+no input runs on for long.
+
+**Threads.** Working an expression out does not change it: several threads may call `Calculate` on the same one, each
+with a callback for its own values. `Value` uses the values stored in the expression, so nobody may set them meanwhile.
+
 ## Uses clauses
 
 - **A missing unit is named.** "Identifier not found" comes with the unit

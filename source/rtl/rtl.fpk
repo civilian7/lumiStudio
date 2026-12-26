@@ -130,6 +130,7 @@ contains
   System.Format,
   System.FormText,
   System.Markdown,
+  System.MathExpression,
   System.StringsExt,
   System.Uuid,
   System.Manifest,

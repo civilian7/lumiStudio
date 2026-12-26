@@ -1,0 +1,17 @@
+program MathExpressionTest;
+
+{ System.MathExpression: what binds first, percentages, exact answers against Python's decimal, numbers as Korea,
+  Germany and France write them, each error and its place, the limits, variables and an application's functions, IF
+  working out one side only, one expression in several threads. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  MathExpressionTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.
