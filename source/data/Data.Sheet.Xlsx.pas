@@ -27,6 +27,7 @@ uses
   Winapi.Windows,
   Data.Excel.Xlsx.Xml,
   Data.Excel.Xlsx.Book,
+  Data.Excel.Xlsx.Widths,
   Data.Sheet.Types,
   Data.Sheet.Formats,
   Data.Sheet.Formulas,
@@ -59,7 +60,7 @@ type
     { a style of the file is a style of the workbook }
     FStyles: TArray<Integer>;
     FLosses: TList<string>;
-    { pixels a letter is wide in the usual font }
+    { pixels a digit is wide in the usual font, the unit of the widths in the file }
     FDigitWidth: Integer;
     function ReadColor(AXml: TXmlReader; AUsual: Integer): Integer;
     procedure ReadTheme;
@@ -221,7 +222,6 @@ type
   TPart = (ptNone, ptFonts, ptFills, ptBorders, ptCells);
 begin
   FStyles := [0];
-  FDigitWidth := 8;
   var Data: TBytes;
   var Name := PartOf(FFile.WorkbookPart, 'styles');
   if (Name = '') or not FFile.TryReadPart(Name, Data) then
@@ -360,10 +360,6 @@ begin
   end;
   if FStyles = nil then
     FStyles := [0];
-  if Length(Fonts) > 0 then
-    FDigitWidth := if Fonts[0].FontName.StartsWith('맑은') or Fonts[0].FontName.StartsWith('Malgun') then Round(8 * Fonts[0].FontSize / 11)
-      else Round(7 * Fonts[0].FontSize / 11);
-  FDigitWidth := Max(FDigitWidth, 4);
 end;
 
 { as a formula is shown: without _xlfn. before the functions that are known here }
@@ -403,6 +399,7 @@ begin
   var Data: TBytes;
   if not FFile.TryReadPart(APart, Data) then
     Exit;
+  ASheet.DefaultColWidth := XlsxDefaultColumnPixels(FDigitWidth);
   var Xml := autofree TXmlReader.Create(Data);
   var Shared := autofree TDictionary<string, TSharedFormula>.Create;
   var Layout := Default(TSheetLayout);
@@ -546,11 +543,9 @@ begin
       if TryPlainNumber(Xml.Attr('defaultRowHeight'), Size) and (Size > 0) then
         ASheet.DefaultRowHeight := Round(Size * 96 / 72);
       if TryPlainNumber(Xml.Attr('defaultColWidth'), Size) and (Size > 0) then
-        ASheet.DefaultColWidth := Round(Size * FDigitWidth)
-      else if TryPlainNumber(Xml.Attr('baseColWidth'), Size) then
-        ASheet.DefaultColWidth := (Round(Size) * FDigitWidth + 5 + 7) div 8 * 8
+        ASheet.DefaultColWidth := XlsxWidthToPixels(Size, FDigitWidth)
       else
-        ASheet.DefaultColWidth := (8 * FDigitWidth + 5 + 7) div 8 * 8;
+        ASheet.DefaultColWidth := XlsxDefaultColumnPixels(FDigitWidth, StrToIntDef(Xml.Attr('baseColWidth'), 8));
     end
     else if Xml.NameIs('col') then
     begin
@@ -563,7 +558,7 @@ begin
       for var I := First to Last do
       begin
         if HasWidth then
-          Layout.Columns[I].Size := Round(Width * FDigitWidth);
+          Layout.Columns[I].Size := XlsxWidthToPixels(Width, FDigitWidth);
         Layout.Columns[I].IsHidden := IsOn(Xml, 'hidden', False) or (HasWidth and (Width = 0));
         Layout.Columns[I].Style := FStyles[EnsureRange(StrToIntDef(Xml.Attr('style'), 0), 0, High(FStyles))];
       end;
@@ -619,6 +614,7 @@ procedure TXlsxReader.Read;
 begin
   ReadTheme;
   ReadStyles;
+  FDigitWidth := XlsxDigitWidth(XlsxDefaultFont(FFile));
   var Sheets: TArray<TSheet> := nil;
   for var I := 0 to FFile.SheetCount - 1 do
     if FFile.Sheet(I).IsWorksheet then
@@ -818,6 +814,9 @@ function TXlsxWriter.SheetXml(ASheet: TSheet; AAt: Integer): string;
 begin
   var Xml := autofree TStringBuilder.Create;
   var Layout := ASheet.Layout;
+  { style 0 is the first font of the file, so its usual one }
+  var Usual := FBook.StyleAt(0);
+  var DigitWidth := XlsxDigitWidth(TXlsxFont.Create(Usual.FontName, Usual.FontSize, Usual.Bold, Usual.Italic));
   Xml.Append('<worksheet xmlns="' + Main + '" xmlns:r="' + Relations + '">');
   if ASheet.TabColor <> NoColor then
     Xml.Append('<sheetPr>' + ColorXml('tabColor', ASheet.TabColor) + '</sheetPr>');
@@ -828,7 +827,7 @@ begin
       (if Layout.FrozenRows > 0 then ' ySplit="' + IntToStr(Layout.FrozenRows) + '"' else '') + ' topLeftCell="' +
       CellName(Layout.FrozenRows, Layout.FrozenCols) + '" activePane="' + (if Layout.FrozenCols = 0 then 'bottomLeft'
       else (if Layout.FrozenRows = 0 then 'topRight' else 'bottomRight')) + '" state="frozen"/>');
-  Xml.Append('</sheetView></sheetViews><sheetFormatPr defaultColWidth="' + PlainNumber(ASheet.DefaultColWidth / 8) + '" defaultRowHeight="' +
+  Xml.Append('</sheetView></sheetViews><sheetFormatPr defaultColWidth="' + PlainNumber(XlsxPixelsToWidth(ASheet.DefaultColWidth, DigitWidth)) + '" defaultRowHeight="' +
     PlainNumber(ASheet.DefaultRowHeight * 0.75) + '" customHeight="1"/>');
 
   { columns that look the same go together }
@@ -843,7 +842,7 @@ begin
       Inc(Last);
     if (Line.Size > 0) or Line.IsHidden or (Line.Style <> 0) then
       Cols := Cols + '<col min="' + IntToStr(First + 1) + '" max="' + IntToStr(Last + 1) + '" width="' +
-        PlainNumber((if Line.Size > 0 then Line.Size else ASheet.DefaultColWidth) / 8) + '" customWidth="1"' +
+        PlainNumber(XlsxPixelsToWidth(if Line.Size > 0 then Line.Size else ASheet.DefaultColWidth, DigitWidth)) + '" customWidth="1"' +
         (if Line.IsHidden then ' hidden="1"' else '') + (if Line.Style <> 0 then ' style="' + IntToStr(Line.Style) + '"' else '') + '/>';
     First := Last + 1;
   end;

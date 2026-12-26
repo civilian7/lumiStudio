@@ -19,6 +19,10 @@ type
   private
     FBook: TSheetBook;
     FSheet: TSheet;
+    { reads a file made of a usual font, sheetFormatPr and cols }
+    procedure ReadFile(const AFont, AFormat, ACols: string; const ATheme: string = '');
+    { the pixels of the first columns and of one without a width }
+    function Widths: string;
     procedure Put(const ACell, AText: string);
     function Shown(const ACell: string): string;
     function Formula(const ACell: string): string;
@@ -55,12 +59,16 @@ type
     procedure EdgesOfAreas;
     procedure TimesEdited;
     procedure FilesThereAndBack;
+    procedure WidthsAsExcelHasThem;
+    procedure WidthsStayAsTheyAre;
   end;
 
 implementation
 
 {$REGION 'uses'}
 uses
+  System.Zip,
+  Winapi.Windows,
   Data.Sheet.Formulas,
   Data.Sheet.Search,
   Data.Sheet.FormatKinds,
@@ -430,7 +438,7 @@ begin
   FBook.SetRowHeight(FSheet, 2, 3, 40); Note();
   FBook.SetColWidth(FSheet, 1, 1, 120); Note();
   FBook.ClearAll(FSheet, Area('A1:Z99')); Note();
-  for var Round := 1 to 2 do
+  for var Pass := 1 to 2 do
   begin
     for var I := High(States) - 1 downto 0 do
     begin
@@ -751,6 +759,132 @@ begin
         LoadXlsx(FBook, FileName);
       end, Exception);
     Chk.AreEqual(Before, State);
+  finally
+    TFile.Delete(FileName);
+  end;
+end;
+
+procedure TSheetTests.ReadFile(const AFont, AFormat, ACols, ATheme: string);
+const
+  Main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  Office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  Package = 'http://schemas.openxmlformats.org/package/2006/relationships';
+begin
+  var FileName := TPath.Combine(TPath.GetTempPath, 'SheetTest-' + TGUID.NewGuid.ToString + '.xlsx');
+  try
+    var Zip := autofree TZipFile.Create;
+    Zip.Open(FileName, zmWrite);
+    Zip.Add(TEncoding.UTF8.GetBytes('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/></Types>'), '[Content_Types].xml');
+    Zip.Add(TEncoding.UTF8.GetBytes('<Relationships xmlns="' + Package + '"><Relationship Id="rId1" Type="' + Office +
+      '/officeDocument" Target="xl/workbook.xml"/></Relationships>'), '_rels/.rels');
+    Zip.Add(TEncoding.UTF8.GetBytes('<workbook xmlns="' + Main + '" xmlns:r="' + Office +
+      '"><sheets><sheet name="A" sheetId="1" r:id="rId1"/></sheets></workbook>'), 'xl/workbook.xml');
+    Zip.Add(TEncoding.UTF8.GetBytes('<Relationships xmlns="' + Package + '"><Relationship Id="rId1" Type="' + Office +
+      '/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="' + Office + '/styles" Target="styles.xml"/>' +
+      (if ATheme <> '' then '<Relationship Id="rId3" Type="' + Office + '/theme" Target="theme/theme1.xml"/>' else '') +
+      '</Relationships>'), 'xl/_rels/workbook.xml.rels');
+    Zip.Add(TEncoding.UTF8.GetBytes('<styleSheet xmlns="' + Main + '"><fonts><font>' + AFont +
+      '</font><font><sz val="24"/><name val="Verdana"/></font></fonts><cellStyleXfs><xf fontId="1"/></cellStyleXfs>' +
+      '<cellXfs><xf fontId="1" xfId="0"/></cellXfs></styleSheet>'), 'xl/styles.xml');
+    if ATheme <> '' then
+      Zip.Add(TEncoding.UTF8.GetBytes('<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements>' +
+        '<a:clrScheme name="x"/><a:fontScheme name="x"><a:majorFont><a:latin typeface="Impact"/><a:ea typeface="Impact"/></a:majorFont>' +
+        '<a:minorFont>' + ATheme + '</a:minorFont></a:fontScheme></a:themeElements></a:theme>'), 'xl/theme/theme1.xml');
+    Zip.Add(TEncoding.UTF8.GetBytes('<worksheet xmlns="' + Main + '">' + AFormat +
+      (if ACols <> '' then '<cols>' + ACols + '</cols>' else '') + '<sheetData/></worksheet>'), 'xl/worksheets/sheet1.xml');
+    Zip.Close;
+    LoadXlsx(FBook, FileName);
+    FSheet := FBook.Sheet(0);
+  finally
+    TFile.Delete(FileName);
+  end;
+end;
+
+function TSheetTests.Widths: string;
+begin
+  Result := '';
+  for var I := 0 to 3 do
+    Result := Result + IntToStr(FSheet.ColWidth(I)) + ' ';
+  Result := Result + IntToStr(FSheet.ColWidth(20));
+end;
+
+{ the numbers are those of Excel 16 (Korean, 96 dots to an inch) with the same files }
+procedure TSheetTests.WidthsAsExcelHasThem;
+const
+  Cols = '<col min="1" max="1" width="10"/><col min="2" max="2" width="8.7109375" customWidth="1"/>' +
+    '<col min="3" max="3" width="20.5" customWidth="1"/><col min="4" max="4" width="0.5" customWidth="1"/>';
+
+  procedure Check(const AName, ASize, AExpected: string; const AMore: string = '');
+  begin
+    ReadFile(AMore + '<sz val="' + ASize + '"/><name val="' + AName + '"/>', '<sheetFormatPr defaultRowHeight="15"/>', Cols);
+    Chk.AreEqual(AExpected, Widths, AName + ' ' + ASize);
+  end;
+
+begin
+  Check('Calibri', '11', '70 61 143 3 64');
+  Check('맑은 고딕', '11', '80 70 164 4 72');
+  Check('Malgun Gothic', '10', '70 61 143 3 64');
+  Check('Arial', '10', '70 61 143 3 64');
+  Check('Arial', '12', '90 78 184 4 80');
+  Check('Verdana', '11', '100 87 205 5 88');
+  Check('Verdana', '11', '110 96 225 5 96', '<b/>');
+  Check('굴림', '20', '160 139 328 8 144');
+  Check('궁서', '14', '100 87 205 5 88');
+  { digits of several widths }
+  Check('Georgia', '20', '150 131 307 7 136');
+  { these Excel brings along, Windows does not have them }
+  Check('Aptos Narrow', '11', '70 61 143 3 64');
+  Check('Aptos', '11', '80 70 164 4 72');
+
+  ReadFile('<sz val="11"/><name val="Verdana"/>', '<sheetFormatPr baseColWidth="10" defaultRowHeight="15"/>', '');
+  Chk.AreEqual(112, FSheet.DefaultColWidth, 'baseColWidth');
+  ReadFile('<sz val="11"/><name val="Verdana"/>', '<sheetFormatPr defaultColWidth="12.3" defaultRowHeight="15"/>', '');
+  Chk.AreEqual(123, FSheet.DefaultColWidth, 'defaultColWidth');
+  ReadFile('<sz val="11"/><name val="Verdana"/>', '', '');
+  Chk.AreEqual(88, FSheet.DefaultColWidth, 'no sheetFormatPr');
+
+  { a font of the theme is the one for the language of the screen }
+  if GetUserDefaultUILanguage and $3FF = LANG_KOREAN then
+  begin
+    ReadFile('<sz val="11"/><name val="Calibri"/><scheme val="minor"/>', '', Cols,
+      '<a:latin typeface="Impact"/><a:ea typeface="Arial"/><a:font script="Jpan" typeface="Arial"/><a:font script="Hang" typeface="Verdana"/>');
+    Chk.AreEqual('100 87 205 5 88', Widths, 'theme, Hang');
+    ReadFile('<sz val="11"/><name val="Calibri"/><scheme val="minor"/>', '', Cols, '<a:latin typeface="Impact"/><a:ea typeface="Verdana"/>');
+    Chk.AreEqual('100 87 205 5 88', Widths, 'theme, ea');
+    ReadFile('<sz val="11"/><name val="Verdana"/><scheme val="minor"/>', '', Cols, '<a:latin typeface="Impact"/><a:ea typeface=""/>');
+    Chk.AreEqual('100 87 205 5 88', Widths, 'theme without a font');
+  end;
+end;
+
+procedure TSheetTests.WidthsStayAsTheyAre;
+begin
+  var Cols := '';
+  for var I := 1 to 300 do
+    Cols := Cols + '<col min="' + IntToStr(I) + '" max="' + IntToStr(I) + '" width="' + PlainNumber(I * 0.37) + '" customWidth="1"/>';
+  ReadFile('<sz val="20"/><name val="Verdana"/>', '<sheetFormatPr defaultColWidth="12.3" defaultRowHeight="15"/>', Cols);
+  var FileName := TPath.Combine(TPath.GetTempPath, 'SheetTest-' + TGUID.NewGuid.ToString + '.xlsx');
+  try
+    { with the usual font of the workbook and with one of another width }
+    for var Pass := 1 to 2 do
+    begin
+      if Pass = 2 then
+        ReadFile('<sz val="11"/><name val="Calibri"/>', '<sheetFormatPr defaultColWidth="9.3" defaultRowHeight="12.75"/>', Cols);
+      var Before: TArray<Integer> := nil;
+      for var I := 0 to 300 do
+        Before := Before + [FSheet.ColWidth(I)];
+      var Height := FSheet.DefaultRowHeight;
+      for var Times := 1 to 3 do
+      begin
+        SaveXlsx(FBook, FileName);
+        LoadXlsx(FBook, FileName);
+        FSheet := FBook.Sheet(0);
+        for var I := 0 to 300 do
+          Chk.AreEqual(Before[I], FSheet.ColWidth(I), 'column ' + IntToStr(I) + ', time ' + IntToStr(Times));
+        Chk.AreEqual(Height, FSheet.DefaultRowHeight, 'row');
+      end;
+    end;
   finally
     TFile.Delete(FileName);
   end;

@@ -128,6 +128,7 @@ uses
   Winapi.Windows,
   Data.Excel.Xlsx.Xml,
   Data.Excel.Xlsx.Book,
+  Data.Excel.Xlsx.Widths,
   System.Lang;
 {$ENDREGION}
 
@@ -1815,7 +1816,6 @@ type
     FPartNames: TDictionary<string, Boolean>;
     FMedia: TDictionary<string, string>;
     FTypes: TStringList;
-    FMdw: Integer;
     procedure LoadParts;
     procedure LoadSst(const APart: string);
     procedure ParseSheet(ASheet: TSheetTpl);
@@ -1846,7 +1846,6 @@ type
     function CurrentPart(AParts: TDictionary<string, TBytes>; const AName: string): TBytes;
     function NewPartName(AParts: TDictionary<string, TBytes>; const APrefix, AExt: string): string;
     function AddRel(AParts: TDictionary<string, TBytes>; const AOwner, AType, ATarget: string): string;
-    function MaxDigitWidth: Integer;
     procedure PlacePictures(ASheet: TSheetTpl; AParts: TDictionary<string, TBytes>);
     procedure AddContentTypes(AParts: TDictionary<string, TBytes>);
     procedure WriteOutput(const AOutputPath: string; AParts: TDictionary<string, TBytes>; ARemoved: TList<string>);
@@ -4418,108 +4417,13 @@ begin
   AParts.AddOrSetValue(NormPart(LPath), TEncoding.UTF8.GetBytes(S));
 end;
 
-// 기본 글꼴의 숫자 최대 폭(px, 96DPI) — 엑셀이 열 너비 단위로 쓰는 값. 재지 못하면 7(Calibri 11).
-function TReportJob.MaxDigitWidth: Integer;
-begin
-  if FMdw > 0 then
-  begin
-    Exit(FMdw);
-  end;
-
-  FMdw := 7;
-  var LName := 'Calibri';
-  var LSize: Double := 11;
-  var LData: TBytes;
-  if (FStylesPart <> '') and FBook.TryReadPart(FStylesPart, LData) then
-  begin
-    var R := TXmlReader.Create(LData);
-    try
-      var LInFont := False;
-      while R.Next <> xtEof do
-      begin
-        if (R.Token = xtEnd) and R.NameIs('font') then
-        begin
-          Break;
-        end;
-
-        if R.Token <> xtStart then
-        begin
-          Continue;
-        end;
-
-        if R.NameIs('font') then
-        begin
-          LInFont := True;
-        end
-        else
-        begin
-          if LInFont and R.NameIs('sz') then
-          begin
-            LSize := StrToFloatDef(R.Attr('val'), 11, TFormatSettings.Invariant);
-          end
-          else
-          begin
-            if LInFont and R.NameIs('name') then
-            begin
-              LName := R.Attr('val');
-            end;
-          end;
-        end;
-      end;
-    finally
-      R.Free;
-    end;
-  end;
-
-  var DC := CreateCompatibleDC(0);
-  if DC = 0 then
-  begin
-    Exit(FMdw);
-  end;
-
-  try
-    var LFont := CreateFont(-Round(LSize * 96 / 72), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-      CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH, PChar(LName));
-    if LFont = 0 then
-    begin
-      Exit(FMdw);
-    end;
-
-    var LOld := SelectObject(DC, LFont);
-    try
-      var LMax := 0;
-      for var C := '0' to '9' do
-      begin
-        var LExtent: TSize;
-        if GetTextExtentPoint32(DC, PChar(string(C)), 1, LExtent) then
-        begin
-          LMax := Max(LMax, LExtent.cx);
-        end;
-      end;
-
-      if LMax > 0 then
-      begin
-        FMdw := LMax;
-      end;
-    finally
-      SelectObject(DC, LOld);
-      DeleteObject(LFont);
-    end;
-  finally
-    DeleteDC(DC);
-  end;
-
-  Result := FMdw;
-end;
-
 // 그림 자리표시자마다 그림을 셀(병합이면 병합 영역) 안에 비율을 지켜 가운데 맞춰 놓는다.
 procedure TReportJob.PlacePictures(ASheet: TSheetTpl; AParts: TDictionary<string, TBytes>);
 begin
   // 시트의 기본 행 높이·열 너비, 열 너비, 병합
   var LDefRowPt: Double := 15;
-  // 기본 열 너비: 기본 8글자 + 여백 5px 를 8px 단위로 올린 값(Calibri 11 이면 64px)
-  var LMdw := MaxDigitWidth;
-  var LDefColPx := ((8 * LMdw + 5 + 7) div 8) * 8;
+  var LMdw := XlsxDigitWidth(XlsxDefaultFont(FBook));
+  var LDefColPx := XlsxDefaultColumnPixels(LMdw);
   var LCols := TList<TArea>.Create;   // R1=min, R2=max 열, C1=너비 px
   var LMerges := TList<TArea>.Create;
   var LRowPt := TDictionary<Integer, Double>.Create;
@@ -4528,8 +4432,7 @@ begin
     var WidthPx :=
       function(const AText: string): Integer
       begin
-        var W := StrToFloatDef(AText, 0, TFormatSettings.Invariant);
-        Result := Trunc(((256 * W + Trunc(128 / LMdw)) / 256) * LMdw);
+        Result := XlsxWidthToPixels(StrToFloatDef(AText, 0, TFormatSettings.Invariant), LMdw);
       end;
 
     var R := TXmlReader.Create(ASheet.Raw);
@@ -4547,6 +4450,10 @@ begin
           if R.Attr('defaultColWidth') <> '' then
           begin
             LDefColPx := WidthPx(R.Attr('defaultColWidth'));
+          end
+          else
+          begin
+            LDefColPx := XlsxDefaultColumnPixels(LMdw, StrToIntDef(R.Attr('baseColWidth'), 8));
           end;
         end
         else

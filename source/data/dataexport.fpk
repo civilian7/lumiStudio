@@ -23,6 +23,7 @@ contains
   Data.Export.Xml,
   Data.Excel.Xlsx.Xml,
   Data.Excel.Xlsx.Book,
+  Data.Excel.Xlsx.Widths,
   Data.Excel.Xlsx.Api,
   Data.Excel.Xls.Book,
   Data.Export.Xlsx,
