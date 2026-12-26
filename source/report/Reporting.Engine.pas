@@ -402,6 +402,8 @@ type
     FTableRuns: TObjectList<TTableRun>;
     { drawn already, by what they show: a second run for TotalPages, a header repeated }
     FCharts: TDictionary<string, TBytes>;
+    { pictures that were of another kind, and the PNG of each; nil: not to be read }
+    FConverted: TArray<TPair<TBytes, TBytes>>;
     { the forms being drawn, the innermost last: where their styles and files are, the names they were given }
     FForms: TArray<TFormFrame>;
 
@@ -466,6 +468,7 @@ type
     procedure AddCaption(AImage: TBandImage; AItem: TReportItem; const ABounds: TReportRect; const AText: string);
     procedure AddShape(AImage: TBandImage; AItem: TReportShapeItem; const ABounds: TReportRect;
       const AChange: TItemChange);
+    function UsualPictureOf(const ABytes: TBytes): TBytes;
     procedure AddImage(AImage: TBandImage; AItem: TReportImageItem; const ABounds: TReportRect);
     { a cell of Digits places; False: the text has more characters than places, or it is no single line }
     function AddDigits(AImage: TBandImage; AItem: TReportItem; ACell: TReportTableCell; const ABounds: TReportRect;
@@ -637,7 +640,9 @@ uses
   System.Math,
   System.TypInfo,
   System.IOUtils,
-  System.Generics.Defaults;
+  System.ImageFiles,
+  System.Generics.Defaults,
+  Reporting.Pictures;
 {$ENDREGION}
 
 resourcestring
@@ -701,22 +706,23 @@ begin
   if Length(ABytes) < 26 then
     Exit(False);
 
-  if (Big(0) = $8950) and (Big(2) = $4E47) then
+  var Kind := ImageFileKindOf(ABytes);
+  if Kind = ikPng then
   begin
     AWidth := (Big(16) shl 16) or Big(18);
     AHeight := (Big(20) shl 16) or Big(22);
   end
-  else if (ABytes[0] = Ord('G')) and (ABytes[1] = Ord('I')) then
+  else if Kind = ikGif then
   begin
     AWidth := Small(6);
     AHeight := Small(8);
   end
-  else if (ABytes[0] = Ord('B')) and (ABytes[1] = Ord('M')) then
+  else if Kind = ikBmp then
   begin
     AWidth := Small(18) or (Small(20) shl 16);
     AHeight := Abs(Small(22) or (Small(24) shl 16));
   end
-  else if Big(0) = $FFD8 then
+  else if Kind = ikJpeg then
   begin
     var Place := 2;
     while Place + 9 < Length(ABytes) do
@@ -2390,6 +2396,17 @@ begin
   AddMark(AImage, Mark, ABounds.Top, ABounds.Bottom);
 end;
 
+{ one that every file can have; what is on each page is converted once }
+function TReportEngine.UsualPictureOf(const ABytes: TBytes): TBytes;
+begin
+  for var Known in FConverted do
+    if (Length(Known.Key) = Length(ABytes)) and CompareMem(@Known.Key[0], @ABytes[0], Length(ABytes)) then
+      Exit(Known.Value);
+  Result := ReportUsualPicture(ABytes);
+  if (Result = nil) or (@Result[0] <> @ABytes[0]) then
+    FConverted := FConverted + [TPair<TBytes, TBytes>.Create(ABytes, Result)];
+end;
+
 procedure TReportEngine.AddImage(AImage: TBandImage; AItem: TReportImageItem; const ABounds: TReportRect);
 begin
   AddBox(AImage, AItem, ABounds, LookOf(AItem));
@@ -2415,10 +2432,12 @@ begin
   if Bytes = nil then
     Exit;
 
+  var Usual := UsualPictureOf(Bytes);
   var PixelWidth, PixelHeight: Integer;
-  if not ReportImageSize(Bytes, PixelWidth, PixelHeight) then
+  if not ReportImageSize(Usual, PixelWidth, PixelHeight) then
   begin
-    FPages.Warnings.Add(SRes(@SReportImageBad, [AItem.Name]));
+    var Kind := ReportPictureKindName(Bytes);
+    FPages.Warnings.Add(SRes(@SReportImageBad, [AItem.Name + (if Kind = '' then '' else ' (' + Kind + ')')]));
     Exit;
   end;
 
@@ -2436,7 +2455,7 @@ begin
   end;
 
   var Mark := NewMark(rmImage, Place, AItem);
-  Mark.Image := FPages.AddImage(Bytes);
+  Mark.Image := FPages.AddImage(Usual);
   AddMark(AImage, Mark, Place.Top, Place.Bottom);
 end;
 

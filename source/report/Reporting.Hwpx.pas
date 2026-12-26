@@ -30,6 +30,7 @@ implementation
 uses
   System.Math,
   System.Zip,
+  System.ImageFiles,
   System.Generics.Collections,
   System.Generics.Defaults,
   Reporting.Model,
@@ -659,15 +660,15 @@ begin
   var Number := 0;
   if IsBars or not FPictures.TryGetValue(AMark.Image, Number) then
   begin
-    var Extension := if Bytes[0] = $FF then 'jpg' else if Bytes[0] = Ord('G') then 'gif' else
-      if Bytes[0] = Ord('B') then 'bmp' else 'png';
+    var Kind := ImageFileKindOf(Bytes);
+    var Extension := ImageFileExtension(Kind).Substring(1);
     Inc(FPictureCount);
     Number := FPictureCount;
     if not IsBars then
       FPictures.Add(AMark.Image, Number);
     FZip.Add(Bytes, Format('BinData/image%d.%s', [Number, Extension]));
-    FPictureItems := FPictureItems + Format('<opf:item id="image%d" href="BinData/image%d.%s" media-type="image/%s" ' +
-      'isEmbeded="1"/>', [Number, Number, Extension, if Extension = 'jpg' then 'jpeg' else Extension]);
+    FPictureItems := FPictureItems + Format('<opf:item id="image%d" href="BinData/image%d.%s" media-type="%s" ' +
+      'isEmbeded="1"/>', [Number, Number, Extension, ImageFileMediaType(Kind)]);
   end;
 
   var Width := Abs(AMark.Bounds.Width);

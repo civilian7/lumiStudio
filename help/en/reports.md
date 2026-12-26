@@ -370,6 +370,8 @@ Raise it for a printer whose small codes come out filled in; set it to 0 for one
 
 With the picture of a preprinted form set like this, only the values go on the paper. A picture that is not for `export` is not in the PDF at all.
 
+PNG, JPEG, GIF and BMP pictures are used as they are. Others that Windows can read, such as WebP, TIFF and icons, become PNG. One that cannot be read is left out, and the result's `Warnings` names the item and the kind of the picture.
+
 ## Shared forms
 
 A `form` item draws one band of another template in its place. A company heading or an approval box is kept in one file and many reports use it.

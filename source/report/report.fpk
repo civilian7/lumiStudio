@@ -25,6 +25,7 @@ contains
   Reporting.TextLayout,
   Reporting.Html,
   Reporting.Pages,
+  Reporting.Pictures,
   Reporting.Engine,
   Reporting.PdfCrypt,
   Reporting.PdfArchive,

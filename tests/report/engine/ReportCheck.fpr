@@ -12,6 +12,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Zip,
+  System.ImageFiles,
   System.Variants,
   System.Math,
   System.Generics.Collections,
@@ -885,6 +886,22 @@ begin
         Fits := Fits and (Mark.Bounds.Bottom - (if Mark.Kind = rmText then Mark.Bounds.Height else 0) <= 110.01);
     Check('split over pages', (Pages.Count = 3) and Fits and (Whole = Many.Replace('\n', #10)),
       Format('%d pages, %s', [Pages.Count, Pages.ToText]));
+  finally
+    Pages.Free;
+  end;
+
+  { a TIFF of two dots, twice: the files get a PNG, the same one. What Windows cannot read is said with its kind }
+  const Tiff = 'SUkqAAgAAAAJAAABAwABAAAAAgAAAAEBAwABAAAAAQAAAAIBAwADAAAAegAAAAMBAwABAAAAAQAAAAYBAwABAAAAAgAAABEBBAABAAAAgAAAABUBAwABAAAAAwAAABYBAwABAAAAAQAAABcBBAABAAAABgAAAAAAAAAIAAgACAD/AAAAAP8=';
+  const Photoshop = 'OEJQUwABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==';
+  Pages := Run(Paper(5, '{''type'':''title'',''height'':20,''items'':[{''type'':''image'',''name'':''logo'',''width'':40,''height'':20,' +
+    '''data'':''' + Tiff + '''},{''type'':''image'',''left'':100,''width'':40,''height'':20,''data'':''' + Tiff + '''},{''type'':''image'',''name'':''drawing'',''left'':50,''width'':40,''height'':20,''data'':''' + Photoshop + '''}]}'), '{}');
+  try
+    var Name := Format('%d pages, %d pictures, %s', [Pages.Count, Pages.Images.Count, Pages.Warnings.CommaText]);
+    Check('a picture of another kind', (Pages.Pages[0].Marks.Count = 2) and (Pages.Images.Count = 1) and (ImageFileKindOf(Pages.Images[0]) = ikPng), Name);
+    if Pages.Images.Count = 1 then
+      Check('its shape', SameValue(Pages.Pages[0].Marks[0].Bounds.Width, 40, 0.01) and
+        SameValue(Pages.Pages[0].Marks[0].Bounds.Height, 20, 0.01), Name);
+    Check('one that cannot be read', (Pages.Warnings.Count = 1) and Pages.Warnings[0].Contains('drawing (PSD)'), Name);
   finally
     Pages.Free;
   end;

@@ -39,6 +39,7 @@ uses
   System.Variants,
   System.Math,
   System.Zip,
+  System.ImageFiles,
   System.Generics.Collections,
   System.Generics.Defaults,
   Reporting.Model,
@@ -730,14 +731,8 @@ begin
     Exit;
 
   var Bytes := if IsBars then ReportBarsPicture(APiece.Mark) else FPages.Images[APiece.Mark.Image];
-  var Extension := 'png';
-  if (Length(Bytes) > 2) and not IsBars then
-    if Bytes[0] = $FF then
-      Extension := 'jpeg'
-    else if Bytes[0] = Ord('G') then
-      Extension := 'gif'
-    else if Bytes[0] = Ord('B') then
-      Extension := 'bmp';
+  { 'image/jpeg': the same word names the file }
+  var Extension := ImageFileMediaType(ImageFileKindOf(Bytes)).Substring(Length('image/'));
   Inc(FPictureCount);
   Result := Format('image%d.%s', [FPictureCount, Extension]);
   FExtensions.Add(Extension);
