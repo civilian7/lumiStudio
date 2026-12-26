@@ -34,6 +34,30 @@ type
     procedure AsPythonDoes;
   end;
 
+  { what makes work with amounts short: texts of a locale, percentages, VAT, multiples, shares, lists, and the
+    helpers of the other types }
+  TDecimalUseTests = class(TTestCase)
+  published
+    procedure TextsOfALocale;
+    procedure GroupsMustBeOfThree;
+    procedure TextsToShow;
+    procedure ComparedByName;
+    procedure Percentages;
+    procedure RoundedToAMultiple;
+    procedure VatAddsUp;
+    procedure SharesAddUp;
+    procedure SharesByWeight;
+    procedure WhichWayARoundingGoes;
+    procedure ARuleIsAValue;
+    procedure SharesByARule;
+    procedure RoundingEachIsNotRoundingTheSum;
+    procedure WhatAColumnHolds;
+    procedure Lists;
+    procedure OtherTypesHaveToDecimal;
+    procedure TheOtherHelpersStay;
+    procedure TheOtherHelpersStayOneAtATime;
+  end;
+
 implementation
 
 const
@@ -435,7 +459,370 @@ begin
   Writeln(Lines.Count, ' more cases');
 end;
 
+function German: TFormatSettings;
+begin
+  Result := TFormatSettings.Invariant;
+  Result.DecimalSeparator := ',';
+  Result.ThousandSeparator := '.';
+end;
+
+function French: TFormatSettings;
+begin
+  Result := TFormatSettings.Invariant;
+  Result.DecimalSeparator := ',';
+  Result.ThousandSeparator := #$00A0;
+end;
+
+function Texts(const AValues: array of TDecimal): string;
+begin
+  Result := '';
+  for var I := 0 to High(AValues) do
+    Result := Result + (if I = 0 then '' else ' ') + AValues[I].ToString;
+end;
+
+procedure TDecimalUseTests.TextsOfALocale;
+begin
+  var Plain := TFormatSettings.Invariant;
+  Same('groups', TDecimal.Parse('1,234,567.50', Plain), '1234567.5');
+  Same('without groups', TDecimal.Parse('1234567.5', Plain), '1234567.5');
+  Same('spaces around', TDecimal.Parse(#9' -1,234 '#13#10, Plain), '-1234');
+  Same('German', TDecimal.Parse('-1.234,5', German), '-1234.5');
+  Same('French', TDecimal.Parse('1'#$00A0'234'#$00A0'567,25', French), '1234567.25');
+  Same('an exponent', TDecimal.Parse('1,5E3', German), '1500');
+end;
+
+procedure TDecimalUseTests.GroupsMustBeOfThree;
+const
+  Wrong: array[0..9] of string = ('1,5', '1,23', '12,34', ',123', '1,,234', '1,234,5', '1234,567', '1,234.5,6', '1.2.3', '1,');
+begin
+  for var Text in Wrong do
+  begin
+    var Value: TDecimal;
+    Chk(Text, not TDecimal.TryParse(Text, Value, TFormatSettings.Invariant));
+  end;
+  { a text of another locale is no number, not another number }
+  var Other: TDecimal;
+  Chk('1.5 in German', not TDecimal.TryParse('1.5', Other, German));
+  Chk('1234.5 in French', not TDecimal.TryParse('1234.5', Other, French));
+end;
+
+procedure TDecimalUseTests.TextsToShow;
+begin
+  var Plain := TFormatSettings.Invariant;
+  Chk('two decimals', D('1234.5').Format(2, Plain) = '1,234.50');
+  Chk('rounded', D('-1234.567').Format(1, Plain) = '-1,234.6');
+  Chk('German', D('1234567.891').Format(2, German) = '1.234.567,89');
+  Chk('no groups', D('1234.5').ToString(2) = '1234.50');
+  Chk('rounded without groups', D('0.005').ToString(2) = '0.01');
+  Chk('there and back', TDecimal.Parse(D('-9876543.21').Format, FormatSettings) = D('-9876543.21'));
+end;
+
+procedure TDecimalUseTests.ComparedByName;
+begin
+  Chk('Zero, One', TDecimal.Zero.IsZero and (TDecimal.One = 1));
+  Chk('Sign', (D('-2').Sign = -1) and (D('0').Sign = 0) and (D('0.1').Sign = 1));
+  Same('Negate', D('2').Negate, '-2');
+  Same('Negate 0', D('0').Negate, '0');
+  Chk('IsInteger', D('2.0').IsInteger and D('100').IsInteger and D('0').IsInteger and not D('2.5').IsInteger);
+  Chk('CompareTo', (D('1').CompareTo(2) < 0) and (D('2').CompareTo(2) = 0) and (D('10').CompareTo(9) > 0) and
+    (D('-10').CompareTo(-9) < 0));
+  Chk('Equals', D('1.50').Equals(D('1.5')));
+  Chk('InRange', D('1').InRange(1, 2) and D('2').InRange(1, 2) and not D('2.1').InRange(1, 2));
+  Same('Clamp up', D('0').Clamp(1, 2), '1');
+  Same('Clamp down', D('3').Clamp(1, 2), '2');
+  Same('Clamp within', D('1.5').Clamp(1, 2), '1.5');
+  Chk('a range the wrong way round', RaisedBy(procedure begin D('1').Clamp(2, 1); end) = 'EArgumentException');
+  Same('Min', TDecimal.Min(2, D('1.5')), '1.5');
+  Same('Max', TDecimal.Max(2, D('1.5')), '2');
+end;
+
+procedure TDecimalUseTests.Percentages;
+begin
+  Same('10% of 1200', D('1200').Percent(10), '120');
+  Same('12.5% of 99', D('99').Percent(12.5), '12.375');
+  Same('1200 + 10%', D('1200').AddPercent(10), '1320');
+  Same('15% off 9900', D('9900').AddPercent(-15), '8415');
+  Same('of 0', D('0').Percent(10), '0');
+end;
+
+procedure TDecimalUseTests.RoundedToAMultiple;
+begin
+  Same('tens', D('12345').RoundToMultiple(10), '12350');
+  Same('tens, cut', D('12349').RoundToMultiple(10, drDown), '12340');
+  Same('hundreds, up', D('12301').RoundToMultiple(100, drUp), '12400');
+  Same('0.05', D('1.23').RoundToMultiple(0.05), '1.25');
+  Same('500', D('1750').RoundToMultiple(500), '2000');
+  Same('500, halves to even', D('1250').RoundToMultiple(500, drHalfEven), '1000');
+  Same('negative', D('-12345').RoundToMultiple(10), '-12350');
+  Same('negative, floor', D('-12341').RoundToMultiple(10, drFloor), '-12350');
+  Same('less than one', D('-4').RoundToMultiple(10), '0');
+  Same('less than one, up', D('-4').RoundToMultiple(10, drUp), '-10');
+  { a third: the quotient has no end }
+  Same('threes', D('4.5').RoundToMultiple(3), '6');
+  Same('just below a half', (D('4.5') - D('1E-60')).RoundToMultiple(3), '3');
+  Same('a multiple stays', D('120').RoundToMultiple(10, drUp), '120');
+  Chk('0', RaisedBy(procedure begin D('1').RoundToMultiple(0); end) = 'EArgumentException');
+end;
+
+procedure TDecimalUseTests.VatAddsUp;
+begin
+  var Supply, Tax: TDecimal;
+  D('10000').SplitVat(Supply, Tax);
+  Chk('10000', (Supply = 9091) and (Tax = 909));
+  D('11000').SplitVat(Supply, Tax);
+  Chk('11000', (Supply = 10000) and (Tax = 1000));
+  D('119').SplitVat(Supply, Tax, 19, 2);
+  Chk('19%', (Supply = 100) and (Tax = 19));
+  D('100').SplitVat(Supply, Tax, 0);
+  Chk('0%', (Supply = 100) and (Tax = 0));
+  D('10000').SplitVat(Supply, Tax, 10, 0, drDown);
+  Chk('the supply cut', (Supply = 9090) and (Tax = 910));
+
+  for var I := -2000 to 2000 do
+  begin
+    var Total: TDecimal := I * 7;
+    Total.SplitVat(Supply, Tax);
+    if (Supply + Tax <> Total) or not Supply.IsInteger or not Tax.IsInteger then
+      Fail(Total.ToString + ': ' + Supply.ToString + ' + ' + Tax.ToString);
+  end;
+
+  { the value itself as one of the two }
+  var Reused := D('11000');
+  Reused.SplitVat(Reused, Tax);
+  Chk('into itself', (Reused = 10000) and (Tax = 1000));
+  Chk('a negative rate', RaisedBy(procedure
+    begin
+      var OneOf, Other: TDecimal;
+      D('1').SplitVat(OneOf, Other, -1);
+    end) = 'EArgumentException');
+end;
+
+procedure TDecimalUseTests.SharesAddUp;
+begin
+  Chk('100 in 3: ' + Texts(D('100').Allocate(3)), Texts(D('100').Allocate(3)) = '34 33 33');
+  Chk('-100 in 3', Texts(D('-100').Allocate(3)) = '-34 -33 -33');
+  Chk('cents', Texts(D('100').Allocate(3, 2)) = '33.34 33.33 33.33');
+  Chk('decimals of its own', Texts(D('0.05').Allocate(2)) = '0.03 0.02');
+  Chk('fewer than the shares', Texts(D('2').Allocate(5)) = '1 1 0 0 0');
+  Chk('nothing', Texts(D('0').Allocate(2)) = '0 0');
+  Chk('one', Texts(D('7').Allocate(1)) = '7');
+  Chk('none', RaisedBy(procedure begin D('1').Allocate(0); end) = 'EArgumentException');
+
+  for var I := 1 to 60 do
+    if TDecimal.Sum(D('99999999999999.99').Allocate(I)) <> D('99999999999999.99') then
+      Fail('in ' + IntToStr(I));
+end;
+
+procedure TDecimalUseTests.SharesByWeight;
+begin
+  Chk('5 : 3 : 2', Texts(D('1000').Allocate([5, 3, 2])) = '500 300 200');
+  Chk('1 : 1 : 1', Texts(D('100').Allocate([1, 1, 1])) = '34 33 33');
+  { 33.33, 66.67: the share that lost the most gets the rest }
+  Chk('1 : 2', Texts(D('100').Allocate([1, 2])) = '33 67');
+  Chk('a weight of 0', Texts(D('101').Allocate([0, 1, 1])) = '0 51 50');
+  Chk('fractions', Texts(D('10').Allocate([0.25, 0.75], 1)) = '2.5 7.5');
+  Chk('no weights', RaisedBy(procedure begin D('1').Allocate([]); end) = 'EArgumentException');
+  Chk('all 0', RaisedBy(procedure begin D('1').Allocate([0, 0]); end) = 'EArgumentException');
+  Chk('a negative one', RaisedBy(procedure begin D('1').Allocate([2, -1]); end) = 'EArgumentException');
+
+  for var I := 1 to 300 do
+  begin
+    var Total: TDecimal := I * 37 - 5000;
+    var Shares := Total.Allocate([I, 7, 13, 0, 29]);
+    if TDecimal.Sum(Shares) <> Total then
+      Fail(Total.ToString + ': ' + Texts(Shares));
+  end;
+end;
+
+{ the table in the documentation of TDecimal }
+procedure TDecimalUseTests.WhichWayARoundingGoes;
+const
+  Values: array[0..5] of string = ('2.4', '2.5', '2.6', '-2.4', '-2.5', '-2.6');
+  Expected: array[TDecimalRounding] of string = (
+    '2 3 3 -2 -3 -3', '2 2 3 -2 -2 -3', '2 2 3 -2 -2 -3', '3 3 3 -3 -3 -3', '2 2 2 -2 -2 -2', '3 3 3 -2 -2 -2',
+    '2 2 2 -3 -3 -3');
+begin
+  for var Mode := Low(TDecimalRounding) to High(TDecimalRounding) do
+  begin
+    var Rounded, Tens: TArray<TDecimal>;
+    for var Text in Values do
+    begin
+      Rounded := Rounded + [D(Text).Round(0, Mode)];
+      Tens := Tens + [(D(Text) * 10).RoundToMultiple(10, Mode) / 10];
+    end;
+    Chk(IntToStr(Ord(Mode)) + ': ' + Texts(Rounded), Texts(Rounded) = Expected[Mode]);
+    Chk(IntToStr(Ord(Mode)) + ' in tens: ' + Texts(Tens), Texts(Tens) = Expected[Mode]);
+  end;
+end;
+
+procedure TDecimalUseTests.ARuleIsAValue;
+begin
+  Same('10 won', D('12349').Round(TRoundingRule.TenWonDown), '12340');
+  Same('10 won back', D('-12349').Round(TRoundingRule.TenWonDown), '-12340');
+  Same('1 won', TRoundingRule.WonDown.Apply(D('123.9')), '123');
+  Same('decimals', D('1.005').Round(TRoundingRule.Decimals(2)), '1.01');
+  Same('thousands', D('1500').Round(TRoundingRule.Decimals(-3, drHalfEven)), '2000');
+  Same('0.05', D('1.23').Round(TRoundingRule.Create(0.05)), '1.25');
+  Same('Round of its own still there', D('1.5').Round, '2');
+  Chk('Accepts', TRoundingRule.TenWonDown.Accepts(120) and not TRoundingRule.TenWonDown.Accepts(125));
+
+  for var Mode := Low(TDecimalRounding) to High(TDecimalRounding) do
+  begin
+    var Rule := TRoundingRule.Create(0.01, Mode);
+    var Back := TRoundingRule.Parse(Rule.ToString);
+    Chk(Rule.ToString, (Back.Mode = Mode) and (Back.Multiple = 0.01));
+  end;
+  Chk('10 Down', TRoundingRule.TenWonDown.ToString = '10 Down');
+  Chk('read', TRoundingRule.Parse(' 100  halfup ').Multiple = 100);
+
+  var Nothing := Default(TRoundingRule);
+  Chk('None', (Nothing.ToString = 'None') and (Nothing.Apply(D('1.234')) = D('1.234')) and
+    (TRoundingRule.Parse('None').Multiple = 0));
+  for var Text in ['', '10', 'Down', '0 Down', '-1 Down', '10 Sideways'] do
+    Chk('"' + Text + '"', not TRoundingRule.TryParse(Text, Nothing));
+  Chk('0', RaisedBy(procedure begin TRoundingRule.Create(0); end) = 'EArgumentException');
+end;
+
+procedure TDecimalUseTests.SharesByARule;
+begin
+  var TenDown := TRoundingRule.TenWonDown;
+  Chk('spread', Texts(D('100').Allocate([1, 1, 1], TenDown)) = '40 30 30');
+  Chk('first', Texts(D('200').Allocate([1, 1, 1], TenDown, arFirst)) = '80 60 60');
+  Chk('last', Texts(D('200').Allocate([1, 1, 1], TenDown, arLast)) = '60 60 80');
+  Chk('largest', Texts(D('1000').Allocate([1, 1.5, 1.2], TenDown, arLargest)) = '270 410 320');
+  { rounded up they come to more than there is: the ones that gained most give it back }
+  Chk('up', Texts(D('100').Allocate([1, 1, 1], TRoundingRule.Create(10, drUp))) = '30 30 40');
+  Chk('up, last', Texts(D('100').Allocate([1, 1, 1], TRoundingRule.Create(10, drUp), arLast)) = '40 40 20');
+  Chk('not in tens', RaisedBy(procedure begin D('105').Allocate([1, 2], TRoundingRule.TenWonDown); end) = 'EArgumentException');
+  Chk('no rule', RaisedBy(procedure begin D('105').Allocate([1, 2], Default(TRoundingRule)); end) = 'EArgumentException');
+
+  for var I := -150 to 150 do
+    for var Mode := Low(TDecimalRounding) to High(TDecimalRounding) do
+      for var Rest := Low(TAllocationRest) to High(TAllocationRest) do
+      begin
+        var Total: TDecimal := I * 10;
+        var Shares := Total.Allocate([3, 7, 0, 11.5], TRoundingRule.Create(10, Mode), Rest);
+        if TDecimal.Sum(Shares) <> Total then
+          Fail(Total.ToString + ': ' + Texts(Shares));
+        for var Share in Shares do
+          if not Share.IsMultipleOf(10) then
+            Fail(Total.ToString + ': ' + Texts(Shares));
+      end;
+end;
+
+{ the trouble Allocate is for }
+procedure TDecimalUseTests.RoundingEachIsNotRoundingTheSum;
+begin
+  var Each: TDecimal := 0;
+  for var I := 1 to 3 do
+    Each := Each + (D('1000') / 3).Round(TRoundingRule.WonDown);
+  Same('each', Each, '999');
+  Same('shared out', TDecimal.Sum(D('1000').Allocate([1, 1, 1], TRoundingRule.WonDown)), '1000');
+
+  { a rate in a Currency loses its fifth decimal; dividing first loses digits too }
+  var RateAsCurrency: Currency := 0.12345;
+  Same('the rate in a Currency', D('10000000') * RateAsCurrency, '1235000');
+  Same('the rate', D('10000000') * 0.12345, '1234500');
+  Same('divided last', D('100') * 7 / 7, '100');
+end;
+
+procedure TDecimalUseTests.WhatAColumnHolds;
+begin
+  Chk('NUMERIC(15,2)', D('9999999999999.99').Fits(15, 2) and not D('10000000000000').Fits(15, 2) and
+    not D('0.001').Fits(15, 2) and D('-9999999999999.99').Fits(15, 2));
+  Chk('NUMERIC(2,2)', D('0.99').Fits(2, 2) and not D('1').Fits(2, 2) and D('0').Fits(2, 2));
+  Chk('NUMERIC(5,0)', D('99999').Fits(5, 0) and not D('100000').Fits(5, 0));
+  D('1.25').CheckFits(5, 2);
+  Chk('CheckFits', RaisedBy(procedure begin D('1.255').CheckFits(5, 2); end) = 'ERangeError');
+  Chk('IsMultipleOf', D('120').IsMultipleOf(10) and not D('125').IsMultipleOf(10) and D('0.15').IsMultipleOf(0.05) and
+    D('-20').IsMultipleOf(10) and D('0').IsMultipleOf(10));
+end;
+
+procedure TDecimalUseTests.Lists;
+begin
+  var Values: TArray<TDecimal> := [D('1.5'), D('-2'), D('4')];
+  Same('Sum', TDecimal.Sum(Values), '3.5');
+  Same('Min', TDecimal.Min(Values), '-2');
+  Same('Max', TDecimal.Max(Values), '4');
+  Same('Average', TDecimal.Average([1, 2]), '1.5');
+  Same('no values', TDecimal.Sum([]), '0');
+  Chk('no average', RaisedBy(procedure begin TDecimal.Average([]); end) = 'EArgumentException');
+end;
+
+procedure TDecimalUseTests.OtherTypesHaveToDecimal;
+begin
+  Same('a text', TDecimal.Parse('1,234.50', TFormatSettings.Invariant), '1234.5');
+  Same('of this PC''s locale', D('1234.5').Format(2).ToDecimal, '1234.5');
+  Same('of another', '1.234,5'.ToDecimal(German), '1234.5');
+  Same('or else', 'abc'.ToDecimal(TDecimal(7)), '7');
+  var Value: TDecimal;
+  Chk('asked', not 'abc'.TryToDecimal(Value) and '12'.TryToDecimal(Value) and (Value = 12));
+  Chk('no number', RaisedBy(procedure begin 'abc'.ToDecimal; end) = 'EConvertError');
+
+  Same('a literal', (1200).ToDecimal, '1200');
+  Same('a small one', (7).ToDecimal, '7');
+  Same('a negative one', (-7).ToDecimal, '-7');
+  var Count := 70000;
+  Same('Integer', Count.ToDecimal, '70000');
+  var Big := High(Int64);
+  Same('Int64', Big.ToDecimal, '9223372036854775807');
+  var Handle: NativeInt := 5;
+  Same('NativeInt', Handle.ToDecimal, '5');
+  var Amount: Currency := 1234.5678;
+  Same('Currency', Amount.ToDecimal, '1234.5678');
+  var Short: Single := 0.1;
+  Same('Single', Short.ToDecimal, '0.1');
+  var Unsigned := High(UInt64);
+  Same('UInt64', Unsigned.ToDecimal, '18446744073709551615');
+  var Sum: Double := 0.1;
+  Sum := Sum + 0.2;
+  Same('Double', Sum.ToDecimal, '0.3');
+  Same('chained', Amount.ToDecimal.Percent(10).Round(2), '123.46');
+end;
+
+{ What System.SysUtils gives the other types is still there in a unit that uses System.Decimals. }
+procedure CheckSysUtilsHelpers;
+begin
+  var Text := ' abc ';
+  Chk('string', (Text.Trim = 'abc') and (Text.Length = 5) and Text.Contains('b') and (Length('a,b'.Split([','])) = 2) and
+    ('12'.ToInteger = 12) and (string.Join('-', ['a', 'b']) = 'a-b') and string.IsNullOrEmpty('') and
+    (Text.Chars[1] = 'a') and (string.Empty = ''));
+  var Count := 12;
+  Chk('Integer', (Count.ToString = '12') and (Integer.Parse('7') = 7) and (Count.ToHexString(4) = '000C') and
+    (Integer.MaxValue = 2147483647));
+  var Big: Int64 := 12;
+  Chk('Int64', (Big.ToString = '12') and (Int64.Parse('7') = 7));
+  var Amount: Currency := 1.5;
+  Chk('Currency', (Amount.Trunc = 1) and (Currency.MaxValue > 1) and (Amount.ToString <> ''));
+  var Real: Double := 1.5;
+  Chk('Double', (Real.ToString <> '') and not Real.IsNan and (Double.MaxValue > 1));
+  var Small: Byte := 9;
+  Chk('Byte', Small.ToString = '9');
+end;
+
+procedure TDecimalUseTests.TheOtherHelpersStay;
+begin
+  CheckSysUtilsHelpers;
+end;
+
+{ Delphi's rule, one helper for a type: the last one, which inherits the one before }
+{$push}{$modeswitch multihelpers-}
+procedure TDecimalUseTests.TheOtherHelpersStayOneAtATime;
+begin
+  var Text := ' abc ';
+  Chk('string', (Text.Trim = 'abc') and (Text.Length = 5) and ('12'.ToInteger = 12) and
+    (string.Join('-', ['a', 'b']) = 'a-b') and string.IsNullOrEmpty('') and (Text.Chars[1] = 'a'));
+  var Count := 12;
+  Chk('Integer', (Count.ToString = '12') and (Integer.Parse('7') = 7) and (Count.ToDecimal = 12));
+  var Amount: Currency := 1.5;
+  Chk('Currency', (Amount.Trunc = 1) and (Amount.ToDecimal = 1.5));
+  var Real: Double := 1.5;
+  Chk('Double', (Real.ToString <> '') and (Real.ToDecimal = 1.5) and not Real.IsNan);
+end;
+{$pop}
+
 initialization
+  RegisterTest(TDecimalUseTests);
   RegisterTest(TDecimalsTests);
 
 end.

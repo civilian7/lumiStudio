@@ -18,6 +18,18 @@ uses
 {$ENDREGION}
 
 type
+  /// <summary>나눈 몫의 합이 원래 값과 어긋날 때, 남는(모자라는) 단수를 붙일 곳.</summary>
+  TAllocationRest = (
+    /// <summary>한 단위씩, 단수 처리로 가장 많이 잃은 몫부터. 같으면 앞의 것이 먼저입니다.</summary>
+    arSpread,
+    /// <summary>첫째 몫에 모두.</summary>
+    arFirst,
+    /// <summary>마지막 몫에 모두.</summary>
+    arLast,
+    /// <summary>비율이 가장 큰 몫에 모두. 같으면 앞의 것입니다.</summary>
+    arLargest
+  );
+
   /// <summary>십진수 하나. 정수, <c>Currency</c>, <c>Double</c> 을 그대로 대입할 수 있습니다.</summary>
   /// <remarks>
   ///   <para><b>자릿수.</b> 더하기·빼기·곱하기는 정확합니다. 결과의 유효 숫자가 200자리를 넘을 때만 200자리로
@@ -35,7 +47,18 @@ type
   ///   없으면(정수로 읽는데 소수가 있거나 범위를 넘으면) 잘라 내지 않고 예외를 냅니다.</para>
   ///   <para>주의: 소스에 적은 실수도 <c>Double</c> 을 거친다. 유효 숫자가 15자리를 넘는 값은 글로 적는다:
   ///   <c>TDecimal.Parse('1234567890.123456789')</c>. <c>Single</c> 변수는 7자리 남짓만 맞으므로 0.1 이
-  ///   0.100000001490116 이 된다.</para>
+  ///   0.100000001490116 이 된다. <c>ToDecimal</c> 은 그 자릿수로 읽는다.</para>
+  ///   <para><b>반올림의 방향.</b> 환급처럼 음수가 되는 금액에서 갈리므로 방식(<c>TDecimalRounding</c>)마다 적습니다.</para>
+  ///   <code>
+  ///                2.4   2.5   2.6  -2.4  -2.5  -2.6
+  ///   drHalfUp      2     3     3    -2    -3    -3    사사오입. 딱 절반은 0 에서 먼 쪽
+  ///   drHalfDown    2     2     3    -2    -2    -3    딱 절반은 0 쪽
+  ///   drHalfEven    2     2     3    -2    -2    -3    딱 절반은 짝수 쪽(은행식)
+  ///   drUp          3     3     3    -3    -3    -3    올림. 0 에서 먼 쪽
+  ///   drDown        2     2     2    -2    -2    -2    버림. 0 쪽
+  ///   drCeiling     3     3     3    -2    -2    -2    언제나 큰 쪽
+  ///   drFloor       2     2     2    -3    -3    -3    언제나 작은 쪽
+  ///   </code>
   ///   <para>주의: 초기화하지 않은 값도 0 이다. 빈 값을 뜻하는 것은 없다.</para>
   /// </remarks>
   TDecimal = record
@@ -46,6 +69,8 @@ type
     FExponent: Integer;
     FNegative: Boolean;
 
+    { AValue 를 AOver 로 나눈 몫을 정수로. 나눗셈을 거쳐 반올림하면 40자리에서 한 번 더 반올림되므로 나머지로 정한다. }
+    class function RoundedQuotient(const AValue, AOver: TDecimal; AMode: TDecimalRounding): TDecimal; static;
     class function Make(const ADigits: string; AExponent: Integer; ANegative: Boolean): TDecimal; static;
     class function WholeQuotient(const ALeft, ARight: TDecimal): TDecimal; static;
     function  GetDecimals: Integer;
@@ -87,11 +112,24 @@ type
     class operator GreaterThan(const ALeft, ARight: TDecimal): Boolean;
     class operator GreaterThanOrEqual(const ALeft, ARight: TDecimal): Boolean;
 
+    /// <summary>0.</summary>
+    class function Zero: TDecimal; static;
+    /// <summary>1.</summary>
+    class function One: TDecimal; static;
     /// <summary>로캘과 상관없는 글(<c>-1234.5</c>, <c>1.5E3</c>)을 읽습니다. 자리 구분 기호나 빈칸은 받지 않습니다.</summary>
     /// <exception cref="EConvertError">숫자가 아니거나 5000자리를 넘을 때.</exception>
-    class function Parse(const AText: string): TDecimal; static;
+    class function Parse(const AText: string): TDecimal; overload; static;
     /// <summary><see cref="Parse"/> 와 같고, 예외 대신 False 를 돌려줍니다.</summary>
-    class function TryParse(const AText: string; out AValue: TDecimal): Boolean; static;
+    class function TryParse(const AText: string; out AValue: TDecimal): Boolean; overload; static;
+    /// <summary>사람이 보는 글(<c>1,234.50</c>)을 <paramref name="ASettings"/> 의 소수점과 천 단위 구분 기호로 읽습니다.</summary>
+    /// <remarks>
+    ///   앞뒤 빈칸은 뗍니다. 구분 기호는 없어도 되지만, 있으면 세 자리마다 있어야 합니다.
+    ///   <para>주의: <c>1,5</c> 를 15 로 읽지 않는다 — 소수점이 쉼표인 곳에서 온 글일 수 있다. 숫자가 아닌 것으로 본다.</para>
+    /// </remarks>
+    /// <exception cref="EConvertError">숫자가 아닐 때.</exception>
+    class function Parse(const AText: string; const ASettings: TFormatSettings): TDecimal; overload; static;
+    /// <summary>로캘의 글을 읽습니다. 숫자가 아니면 예외 대신 False.</summary>
+    class function TryParse(const AText: string; out AValue: TDecimal; const ASettings: TFormatSettings): Boolean; overload; static;
     /// <summary><c>Double</c> 을 보이는 값으로 읽습니다.</summary>
     /// <param name="AValue">읽을 수.</param>
     /// <param name="ADigits">유효 숫자. 기본 15 면 <c>0.1 + 0.2</c> 가 0.3 이고, 17 이면 0.30000000000000004 입니다.</param>
@@ -99,11 +137,87 @@ type
     class function FromDouble(const AValue: Double; ADigits: Integer = 15): TDecimal; static;
     /// <summary><paramref name="ALeft"/> 가 작으면 음수, 같으면 0, 크면 양수.</summary>
     class function Compare(const ALeft, ARight: TDecimal): Integer; static;
+    class function Min(const ALeft, ARight: TDecimal): TDecimal; overload; static;
+    class function Max(const ALeft, ARight: TDecimal): TDecimal; overload; static;
+    /// <exception cref="EArgumentException">비어 있을 때.</exception>
+    class function Min(const AValues: array of TDecimal): TDecimal; overload; static;
+    /// <exception cref="EArgumentException">비어 있을 때.</exception>
+    class function Max(const AValues: array of TDecimal): TDecimal; overload; static;
+    /// <summary>합. 비어 있으면 0.</summary>
+    class function Sum(const AValues: array of TDecimal): TDecimal; static;
+    /// <summary>평균. 자릿수는 나누기와 같습니다(유효 숫자 40자리).</summary>
+    /// <exception cref="EArgumentException">비어 있을 때.</exception>
+    class function Average(const AValues: array of TDecimal): TDecimal; static;
     /// <summary>값으로 견주는 비교기. <c>TDictionary&lt;TDecimal, string&gt;.Create(TDecimal.EqualityComparer)</c> 처럼 씁니다.</summary>
     /// <remarks>주의: 넘기지 않으면 기본 비교기가 메모리를 견줘 같은 값을 다른 키로 본다.</remarks>
     class function EqualityComparer: IEqualityComparer<TDecimal>; static;
 
     function Abs: TDecimal;
+    /// <summary>부호를 뒤집은 값.</summary>
+    function Negate: TDecimal;
+    /// <summary>음수면 -1, 0 이면 0, 양수면 1.</summary>
+    function Sign: Integer;
+    /// <summary>소수가 없는지.</summary>
+    function IsInteger: Boolean;
+    /// <summary><see cref="Compare"/>(Self, AOther).</summary>
+    function CompareTo(const AOther: TDecimal): Integer;
+    function Equals(const AOther: TDecimal): Boolean;
+    /// <summary><paramref name="AMin"/> 과 <paramref name="AMax"/> 를 포함해 그 사이인지.</summary>
+    function InRange(const AMin, AMax: TDecimal): Boolean;
+    /// <summary>범위를 벗어나면 가까운 끝값.</summary>
+    /// <exception cref="EArgumentException"><paramref name="AMin"/> 이 <paramref name="AMax"/> 보다 클 때.</exception>
+    function Clamp(const AMin, AMax: TDecimal): TDecimal;
+
+    /// <summary>값의 <paramref name="APercent"/> 퍼센트. <c>Price.Percent(10)</c> 은 값의 10% 입니다. 반올림하지 않습니다.</summary>
+    function Percent(const APercent: TDecimal): TDecimal;
+    /// <summary><paramref name="APercent"/> 퍼센트를 더한 값. 음수면 깎습니다: <c>Price.AddPercent(-15).Round</c>.</summary>
+    function AddPercent(const APercent: TDecimal): TDecimal;
+    /// <summary><paramref name="AMultiple"/> 의 배수로 반올림합니다. <c>Total.RoundToMultiple(10, drDown)</c> 은 10원 미만 절사입니다.</summary>
+    /// <param name="AMultiple">0 보다 큰 수. 0.05 나 500 처럼 10 의 거듭제곱이 아니어도 됩니다.</param>
+    /// <param name="AMode">반올림 방식. 기본은 사사오입.</param>
+    /// <exception cref="EArgumentException"><paramref name="AMultiple"/> 이 0 이하일 때.</exception>
+    function RoundToMultiple(const AMultiple: TDecimal; AMode: TDecimalRounding = drHalfUp): TDecimal;
+    /// <summary>부가세가 든 합계를 공급가액과 세액으로 나눕니다. 둘을 더하면 언제나 이 값입니다.</summary>
+    /// <remarks>공급가액을 셈해 반올림하고 나머지를 세액으로 둡니다: 10,000원은 9,091원과 909원.</remarks>
+    /// <param name="ASupply">공급가액.</param>
+    /// <param name="ATax">세액.</param>
+    /// <param name="ARate">세율(퍼센트). 0 이상.</param>
+    /// <param name="ADecimals">공급가액의 소수 자릿수. 원이면 0.</param>
+    /// <param name="AMode">공급가액의 반올림 방식.</param>
+    /// <exception cref="EArgumentException">세율이 음수일 때.</exception>
+    procedure SplitVat(var ASupply, ATax: TDecimal; const ARate: TDecimal; ADecimals: Integer = 0;
+      AMode: TDecimalRounding = drHalfUp); overload;
+    /// <summary>세율 10% 로 나눕니다.</summary>
+    procedure SplitVat(var ASupply, ATax: TDecimal); overload;
+    /// <summary>똑같이 나눕니다. 합은 언제나 이 값입니다: 100 을 셋으로 나누면 34, 33, 33.</summary>
+    /// <param name="ACount">몫의 개수. 1 이상.</param>
+    /// <param name="ADecimals">몫의 소수 자릿수. 이 값의 소수가 더 길면 그 자릿수를 씁니다.</param>
+    function Allocate(ACount: Integer; ADecimals: Integer = 0): TArray<TDecimal>; overload;
+    /// <summary>비율대로 나눕니다. 합은 언제나 이 값입니다.</summary>
+    /// <remarks>끝수는 버린 것이 큰 몫부터 하나씩 더합니다. 버린 것이 같으면 앞의 것이 먼저입니다.</remarks>
+    /// <param name="AWeights">비율. 음수가 없고 합이 0 보다 커야 합니다. 합이 1 이나 100 일 필요는 없습니다.</param>
+    /// <param name="ADecimals">몫의 소수 자릿수. 이 값의 소수가 더 길면 그 자릿수를 씁니다.</param>
+    /// <exception cref="EArgumentException">비율이 없거나, 음수가 있거나, 합이 0 일 때.</exception>
+    function Allocate(const AWeights: array of TDecimal; ADecimals: Integer = 0): TArray<TDecimal>; overload;
+    /// <summary>비율대로 나누되, 몫마다 <paramref name="AMultiple"/> 의 배수로 단수 처리합니다. 합은 언제나 이 값입니다.</summary>
+    /// <remarks>항목마다 단수 처리한 합은 원래 값과 어긋나기 마련이다. 그 차이를 <paramref name="ARest"/> 가 정한 몫에
+    ///   붙인다.</remarks>
+    /// <exception cref="EArgumentException">이 값이 <paramref name="AMultiple"/> 의 배수가 아닐 때(몫이 모두 배수이면서 합이
+    ///   이 값일 수 없습니다), 비율이 틀렸을 때.</exception>
+    function Allocate(const AWeights: array of TDecimal; const AMultiple: TDecimal; AMode: TDecimalRounding;
+      ARest: TAllocationRest = arSpread): TArray<TDecimal>; overload;
+
+    /// <summary>
+    ///   DB 의 <c>NUMERIC(APrecision, ADecimals)</c> 에 그대로 들어가는지: 전체 <paramref name="APrecision"/> 자리 중 소수가
+    ///   <paramref name="ADecimals"/> 자리. False 면 저장할 때 반올림되거나 넘칩니다.
+    /// </summary>
+    function Fits(APrecision, ADecimals: Integer): Boolean;
+    /// <summary><see cref="Fits"/> 가 아니면 예외를 냅니다.</summary>
+    /// <exception cref="ERangeError">들어가지 않을 때.</exception>
+    procedure CheckFits(APrecision, ADecimals: Integer);
+    /// <summary><paramref name="AMultiple"/> 로 나누어떨어지는지. <c>Paid.IsMultipleOf(10)</c></summary>
+    /// <exception cref="EArgumentException"><paramref name="AMultiple"/> 이 0 이하일 때.</exception>
+    function IsMultipleOf(const AMultiple: TDecimal): Boolean;
     /// <summary>정수 부분(0 쪽으로 버림).</summary>
     function Truncate: TDecimal;
     /// <summary>이 값보다 작지 않은 가장 작은 정수: -1.5 는 -1.</summary>
@@ -117,13 +231,21 @@ type
     /// <summary>소수점 아래 <paramref name="ADecimals"/> 자리까지 반올림합니다. 음수면 정수 자리(-3 은 천 단위)입니다.</summary>
     /// <param name="ADecimals">남길 소수 자릿수.</param>
     /// <param name="AMode">반올림 방식. 기본은 사사오입(0.5 는 0 에서 먼 쪽).</param>
-    function Round(ADecimals: Integer = 0; AMode: TDecimalRounding = drHalfUp): TDecimal;
+    function Round(ADecimals: Integer = 0; AMode: TDecimalRounding = drHalfUp): TDecimal; overload;
     /// <summary>유효 숫자 <paramref name="ACount"/> 자리까지 반올림합니다.</summary>
     function RoundSignificant(ACount: Integer; AMode: TDecimalRounding = drHalfUp): TDecimal;
 
     /// <summary>로캘과 상관없는 글: 소수점은 <c>.</c>, 자리 구분 기호와 지수는 없습니다. <see cref="Parse"/> 로 읽으면
     ///   같은 값입니다.</summary>
-    function ToString: string;
+    function ToString: string; overload;
+    /// <summary>로캘과 상관없는 글을 소수 <paramref name="ADecimals"/> 자리로(사사오입, 모자라면 0 을 채움): <c>1.5</c> 는 <c>1.50</c>.</summary>
+    function ToString(ADecimals: Integer): string; overload;
+    /// <summary>사람이 볼 글: 천 단위 구분 기호를 넣고 소수를 <paramref name="ADecimals"/> 자리로 맞춥니다. <c>1,234.50</c></summary>
+    function Format(ADecimals: Integer): string; overload;
+    /// <summary>소수 자리를 줄이지도 채우지도 않습니다. <c>1,234.5</c></summary>
+    function Format: string; overload;
+    /// <summary><paramref name="ASettings"/> 의 소수점과 구분 기호를 씁니다.</summary>
+    function Format(ADecimals: Integer; const ASettings: TFormatSettings): string; overload;
     /// <summary>보일 글.</summary>
     /// <param name="AMinDecimals">소수를 적어도 이만큼 보입니다(모자라면 0 을 채움). 값의 자리는 줄이지 않습니다.</param>
     /// <param name="APoint">소수점.</param>
@@ -141,6 +263,8 @@ type
     function TryToInt64(out AValue: Int64): Boolean;
     /// <summary>소수가 넷째 자리를 넘거나 <c>Currency</c> 의 범위를 넘으면 False.</summary>
     function TryToCurrency(out AValue: Currency): Boolean;
+    /// <summary><c>Double</c> 의 범위를 넘으면 False.</summary>
+    function TryToDouble(out AValue: Double): Boolean;
     /// <summary>같은 값은 같은 해시입니다.</summary>
     function GetHashCode: Integer;
 
@@ -154,6 +278,128 @@ type
     property SignificantDigits: Integer read GetSignificantDigits;
   end;
 
+  /// <summary>
+  ///   단수 처리 규칙 하나: 어느 단위로(<see cref="Multiple"/>), 어느 쪽으로(<see cref="Mode"/>).
+  /// </summary>
+  /// <remarks>
+  ///   업무의 규칙에 이름을 붙여 한 곳에 두고, 셈하는 곳에서는 그 이름만 씁니다. 글로 바꿔 설정이나 DB 의 규칙 표에 둘 수
+  ///   있습니다.
+  ///   <code>
+  ///   var TaxRule := TRoundingRule.TenWonDown;             // 10원 미만 버림
+  ///   Tax := (Base * Rate).Round(TaxRule);
+  ///   Settings.Values['tax'] := TaxRule.ToString;          // '10 Down'
+  ///   TaxRule := TRoundingRule.Parse(Settings.Values['tax']);
+  ///   </code>
+  ///   <para>채우지 않은 규칙(<c>Default(TRoundingRule)</c>)은 아무것도 바꾸지 않고, 글은 <c>None</c> 입니다.</para>
+  /// </remarks>
+  TRoundingRule = record
+  private
+    FMode: TDecimalRounding;
+    FMultiple: TDecimal;
+  public
+    /// <param name="AMultiple">단위. 0.01, 1, 10, 1000 처럼 0 보다 큰 수.</param>
+    /// <param name="AMode">방식. 음수에서의 방향은 <see cref="TDecimal"/> 의 표에 있습니다.</param>
+    /// <exception cref="EArgumentException">단위가 0 이하일 때.</exception>
+    class function Create(const AMultiple: TDecimal; AMode: TDecimalRounding = drHalfUp): TRoundingRule; static;
+    /// <summary>소수 <paramref name="ADecimals"/> 자리로. 음수면 10, 100 단위입니다.</summary>
+    class function Decimals(ADecimals: Integer; AMode: TDecimalRounding = drHalfUp): TRoundingRule; static;
+    /// <summary>1원 미만 버림. 음수도 0 쪽으로 버립니다.</summary>
+    class function WonDown: TRoundingRule; static;
+    /// <summary>10원 미만 버림. 음수도 0 쪽으로 버립니다.</summary>
+    class function TenWonDown: TRoundingRule; static;
+
+    /// <summary><c>10 Down</c> 같은 글을 읽습니다. 방식은 <c>HalfUp</c>, <c>HalfDown</c>, <c>HalfEven</c>, <c>Up</c>,
+    ///   <c>Down</c>, <c>Ceiling</c>, <c>Floor</c> 입니다.</summary>
+    /// <exception cref="EConvertError">규칙이 아닐 때. 빈 글도 규칙이 아닙니다.</exception>
+    class function Parse(const AText: string): TRoundingRule; static;
+    class function TryParse(const AText: string; out ARule: TRoundingRule): Boolean; static;
+
+    /// <summary>규칙대로 다듬은 값.</summary>
+    function Apply(const AValue: TDecimal): TDecimal;
+    /// <summary>이미 규칙에 맞는 값인지(<see cref="Apply"/> 가 바꾸지 않는지).</summary>
+    function Accepts(const AValue: TDecimal): Boolean;
+    /// <summary>로캘과 상관없는 글: <c>10 Down</c>, <c>0.01 HalfUp</c>.</summary>
+    function ToString: string;
+
+    property Mode: TDecimalRounding read FMode;
+    property Multiple: TDecimal read FMultiple;
+  end;
+
+  /// <summary>단수 처리 규칙을 받는 <see cref="TDecimal"/> 의 메서드.</summary>
+  TDecimalRuleHelper = record helper for TDecimal
+    /// <summary><c>ARule.Apply(Self)</c> 와 같습니다.</summary>
+    function Round(const ARule: TRoundingRule): TDecimal; overload;
+    /// <summary>비율대로 나누고 몫마다 규칙을 적용합니다. 합은 언제나 이 값입니다.</summary>
+    /// <exception cref="EArgumentException">이 값이 규칙의 단위로 나누어떨어지지 않을 때, 비율이 틀렸을 때, 채우지 않은
+    ///   규칙일 때.</exception>
+    function Allocate(const AWeights: array of TDecimal; const ARule: TRoundingRule;
+      ARest: TAllocationRest = arSpread): TArray<TDecimal>; overload;
+  end;
+
+  { 다른 타입에서 TDecimal 로. SysUtils 의 헬퍼를 이어받는다 — 이 유닛을 uses 한 곳에서도 'abc'.Trim 이나 I.ToString 이
+    그대로 있다. }
+
+  /// <summary>글에서 <see cref="TDecimal"/> 로.</summary>
+  TDecimalStringHelper = type helper(TStringHelper) for string
+    /// <summary>이 PC 의 로캘로 읽습니다: <c>'1,234.50'.ToDecimal</c>. 규칙은 <c>TDecimal.Parse</c> 와 같습니다.</summary>
+    /// <exception cref="EConvertError">숫자가 아닐 때.</exception>
+    function ToDecimal: TDecimal; overload;
+    function ToDecimal(const ASettings: TFormatSettings): TDecimal; overload;
+    /// <summary>숫자가 아니면 <paramref name="ADefault"/>.</summary>
+    function ToDecimal(const ADefault: TDecimal): TDecimal; overload;
+    function TryToDecimal(out AValue: TDecimal): Boolean;
+  end;
+
+  TDecimalDoubleHelper = type helper(TDoubleHelper) for Double
+    /// <summary>보이는 값으로 읽습니다: 0.1 은 정확히 0.1 이고, <c>0.1 + 0.2</c> 는 0.3 입니다(<c>TDecimal.FromDouble</c>).</summary>
+    function ToDecimal: TDecimal;
+  end;
+
+  TDecimalCurrencyHelper = type helper(TCurrencyHelper) for Currency
+    function ToDecimal: TDecimal;
+  end;
+
+  TDecimalInt64Helper = type helper(TInt64Helper) for Int64
+    function ToDecimal: TDecimal;
+  end;
+
+  TDecimalIntegerHelper = type helper(TIntegerHelper) for Integer
+    function ToDecimal: TDecimal;
+  end;
+
+  TDecimalCardinalHelper = type helper(TCardinalHelper) for Cardinal
+    function ToDecimal: TDecimal;
+  end;
+
+  TDecimalSmallIntHelper = type helper(TSmallIntHelper) for SmallInt
+    function ToDecimal: TDecimal;
+  end;
+
+  TDecimalWordHelper = type helper(TWordHelper) for Word
+    function ToDecimal: TDecimal;
+  end;
+
+  TDecimalShortIntHelper = type helper(TShortIntHelper) for ShortInt
+    function ToDecimal: TDecimal;
+  end;
+
+  TDecimalByteHelper = type helper(TByteHelper) for Byte
+    function ToDecimal: TDecimal;
+  end;
+
+  TDecimalNativeIntHelper = type helper(TNativeIntHelper) for NativeInt
+    function ToDecimal: TDecimal;
+  end;
+
+  TDecimalUInt64Helper = type helper(TQWordHelper) for UInt64
+    function ToDecimal: TDecimal;
+  end;
+
+  TDecimalSingleHelper = type helper(TSingleHelper) for Single
+    /// <summary>유효 숫자 7자리로 읽습니다. 0.1 은 정확히 0.1 입니다.</summary>
+    function ToDecimal: TDecimal;
+  end;
+
 implementation
 
 resourcestring
@@ -164,6 +410,15 @@ resourcestring
   SDecimalTooBig = 'The number is too big';
   SDecimalNotFinite = 'Infinity and NaN are not decimal numbers';
   SDecimalZeroDivide = 'Division by zero';
+  SDecimalNotRule = '"%s" is not a rounding rule';
+  SDecimalDoesNotFit = '%s does not fit in NUMERIC(%d,%d)';
+  SDecimalNotMultiple = '%s cannot be shared out in multiples of %s';
+  SDecimalNoValues = 'There are no values';
+  SDecimalBadRange = 'The lowest value is greater than the highest';
+  SDecimalBadMultiple = 'The multiple must be greater than 0';
+  SDecimalBadRate = 'The rate must not be negative';
+  SDecimalBadCount = 'The count must be at least 1';
+  SDecimalBadWeights = 'The weights must not be negative and must add up to more than 0';
 
 const
   CMaxDigits = 200;
@@ -789,6 +1044,403 @@ begin
   Result.FNegative := False;
 end;
 
+class function TDecimal.Zero: TDecimal;
+begin
+  Result := Default(TDecimal);
+end;
+
+class function TDecimal.One: TDecimal;
+begin
+  Result := 1;
+end;
+
+class function TDecimal.TryParse(const AText: string; out AValue: TDecimal; const ASettings: TFormatSettings): Boolean;
+begin
+  AValue := Default(TDecimal);
+  Result := False;
+
+  { 구분 기호를 걷고 소수점을 '.' 로 바꾼 뒤 로캘과 상관없는 글로 읽는다 }
+  var LText := System.SysUtils.Trim(AText);
+  var LPlain := '';
+  var LGroup := 0;        { 지난 구분 기호 뒤의 숫자 수 }
+  var LGrouped := False;
+  var LWhole := True;     { 아직 정수 부분인지 }
+  for var I := 1 to Length(LText) do
+  begin
+    var LChar := LText[I];
+    if LWhole and (LChar = ASettings.ThousandSeparator) and (LChar <> ASettings.DecimalSeparator) then
+    begin
+      if (LGroup = 0) or (LGroup > 3) or (LGrouped and (LGroup <> 3)) then
+      begin
+        Exit;
+      end;
+
+      LGrouped := True;
+      LGroup := 0;
+
+      Continue;
+    end;
+
+    if (LChar >= '0') and (LChar <= '9') then
+    begin
+      Inc(LGroup);
+    end
+    else
+    if not ((I = 1) and ((LChar = '-') or (LChar = '+'))) then
+    begin
+      if LWhole and LGrouped and (LGroup <> 3) then
+      begin
+        Exit;
+      end;
+
+      LWhole := False;
+      if LChar = ASettings.DecimalSeparator then
+      begin
+        LChar := '.';
+      end
+      else
+      if LChar = '.' then
+      begin
+        Exit;
+      end;
+    end;
+
+    LPlain := LPlain + LChar;
+  end;
+
+  if LWhole and LGrouped and (LGroup <> 3) then
+  begin
+    Exit;
+  end;
+
+  Result := TryParse(LPlain, AValue);
+end;
+
+class function TDecimal.Parse(const AText: string; const ASettings: TFormatSettings): TDecimal;
+begin
+  if not TryParse(AText, Result, ASettings) then
+  begin
+    raise EConvertError.CreateFmt(SDecimalInvalid, [AText]);
+  end;
+end;
+
+class function TDecimal.Min(const ALeft, ARight: TDecimal): TDecimal;
+begin
+  Result := if ARight < ALeft then ARight else ALeft;
+end;
+
+class function TDecimal.Max(const ALeft, ARight: TDecimal): TDecimal;
+begin
+  Result := if ARight > ALeft then ARight else ALeft;
+end;
+
+class function TDecimal.Min(const AValues: array of TDecimal): TDecimal;
+begin
+  if Length(AValues) = 0 then
+  begin
+    raise EArgumentException.Create(SDecimalNoValues);
+  end;
+
+  Result := AValues[0];
+  for var I := 1 to High(AValues) do
+  begin
+    Result := Min(Result, AValues[I]);
+  end;
+end;
+
+class function TDecimal.Max(const AValues: array of TDecimal): TDecimal;
+begin
+  if Length(AValues) = 0 then
+  begin
+    raise EArgumentException.Create(SDecimalNoValues);
+  end;
+
+  Result := AValues[0];
+  for var I := 1 to High(AValues) do
+  begin
+    Result := Max(Result, AValues[I]);
+  end;
+end;
+
+class function TDecimal.Sum(const AValues: array of TDecimal): TDecimal;
+begin
+  Result := Default(TDecimal);
+  for var I := 0 to High(AValues) do
+  begin
+    Result := Result + AValues[I];
+  end;
+end;
+
+class function TDecimal.Average(const AValues: array of TDecimal): TDecimal;
+begin
+  if Length(AValues) = 0 then
+  begin
+    raise EArgumentException.Create(SDecimalNoValues);
+  end;
+
+  Result := Sum(AValues) / TDecimal(Int64(Length(AValues)));
+end;
+
+function TDecimal.Negate: TDecimal;
+begin
+  Result := -Self;
+end;
+
+function TDecimal.Sign: Integer;
+begin
+  Result := if IsZero then 0 else (if FNegative then -1 else 1);
+end;
+
+function TDecimal.IsInteger: Boolean;
+begin
+  Result := FExponent >= 0;
+end;
+
+function TDecimal.CompareTo(const AOther: TDecimal): Integer;
+begin
+  Result := Compare(Self, AOther);
+end;
+
+function TDecimal.Equals(const AOther: TDecimal): Boolean;
+begin
+  Result := Self = AOther;
+end;
+
+function TDecimal.InRange(const AMin, AMax: TDecimal): Boolean;
+begin
+  Result := (Self >= AMin) and (Self <= AMax);
+end;
+
+function TDecimal.Clamp(const AMin, AMax: TDecimal): TDecimal;
+begin
+  if AMin > AMax then
+  begin
+    raise EArgumentException.Create(SDecimalBadRange);
+  end;
+
+  Result := Max(AMin, Min(AMax, Self));
+end;
+
+function TDecimal.Percent(const APercent: TDecimal): TDecimal;
+begin
+  Result := Self * APercent;
+  if not Result.IsZero then
+  begin
+    Dec(Result.FExponent, 2);
+  end;
+end;
+
+function TDecimal.AddPercent(const APercent: TDecimal): TDecimal;
+begin
+  Result := Self + Percent(APercent);
+end;
+
+class function TDecimal.RoundedQuotient(const AValue, AOver: TDecimal; AMode: TDecimalRounding): TDecimal;
+begin
+  Result := AValue div AOver;
+  var LRest := (AValue - Result * AOver).Abs;
+  if LRest.IsZero then
+  begin
+    Exit;
+  end;
+
+  { 나머지를 절반과 견준 크기에 따라 0.4, 0.5, 0.6 으로 바꿔 같은 반올림 규칙에 맡긴다 }
+  var LHalf := Compare(LRest + LRest, AOver.Abs);
+  Result := (Result + Make(if LHalf < 0 then '4' else (if LHalf = 0 then '5' else '6'), -1,
+    AValue.FNegative <> AOver.FNegative)).Round(0, AMode);
+end;
+
+function TDecimal.RoundToMultiple(const AMultiple: TDecimal; AMode: TDecimalRounding): TDecimal;
+begin
+  if AMultiple.Sign <= 0 then
+  begin
+    raise EArgumentException.Create(SDecimalBadMultiple);
+  end;
+
+  Result := RoundedQuotient(Self, AMultiple, AMode) * AMultiple;
+end;
+
+function TDecimal.IsMultipleOf(const AMultiple: TDecimal): Boolean;
+begin
+  if AMultiple.Sign <= 0 then
+  begin
+    raise EArgumentException.Create(SDecimalBadMultiple);
+  end;
+
+  Result := (Self mod AMultiple).IsZero;
+end;
+
+function TDecimal.Fits(APrecision, ADecimals: Integer): Boolean;
+begin
+  Result := (GetDecimals <= ADecimals) and (IsZero or (GetIntegerDigits <= APrecision - ADecimals));
+end;
+
+procedure TDecimal.CheckFits(APrecision, ADecimals: Integer);
+begin
+  if not Fits(APrecision, ADecimals) then
+  begin
+    raise ERangeError.CreateFmt(SDecimalDoesNotFit, [ToString, APrecision, ADecimals]);
+  end;
+end;
+
+procedure TDecimal.SplitVat(var ASupply, ATax: TDecimal; const ARate: TDecimal; ADecimals: Integer;
+  AMode: TDecimalRounding);
+begin
+  if ARate.IsNegative then
+  begin
+    raise EArgumentException.Create(SDecimalBadRate);
+  end;
+
+  { 결과를 이 값 자신에 받아도 되게 먼저 다 셈한다 }
+  var LUnit := Make('1', -ADecimals, False);
+  var LSupply := RoundedQuotient(Self * TDecimal(100), (ARate + TDecimal(100)) * LUnit, AMode) * LUnit;
+  var LTax := Self - LSupply;
+
+  ASupply := LSupply;
+  ATax := LTax;
+end;
+
+procedure TDecimal.SplitVat(var ASupply, ATax: TDecimal);
+begin
+  SplitVat(ASupply, ATax, 10);
+end;
+
+function TDecimal.Allocate(ACount: Integer; ADecimals: Integer): TArray<TDecimal>;
+var
+  LWeights: TArray<TDecimal>;
+begin
+  if ACount < 1 then
+  begin
+    raise EArgumentException.Create(SDecimalBadCount);
+  end;
+
+  SetLength(LWeights, ACount);
+  for var I := 0 to ACount - 1 do
+  begin
+    LWeights[I] := 1;
+  end;
+
+  Result := Allocate(LWeights, ADecimals);
+end;
+
+function TDecimal.Allocate(const AWeights: array of TDecimal; ADecimals: Integer): TArray<TDecimal>;
+begin
+  if GetDecimals > ADecimals then
+  begin
+    ADecimals := GetDecimals;
+  end;
+
+  Result := Allocate(AWeights, Make('1', -ADecimals, False), drDown, arSpread);
+end;
+
+function TDecimal.Allocate(const AWeights: array of TDecimal; const AMultiple: TDecimal; AMode: TDecimalRounding;
+  ARest: TAllocationRest): TArray<TDecimal>;
+var
+  LLost: TArray<TDecimal>;
+begin
+  var LTotal := Default(TDecimal);
+  var LLargest := 0;
+  for var I := 0 to High(AWeights) do
+  begin
+    if AWeights[I].IsNegative then
+    begin
+      raise EArgumentException.Create(SDecimalBadWeights);
+    end;
+
+    LTotal := LTotal + AWeights[I];
+    if AWeights[I] > AWeights[LLargest] then
+    begin
+      LLargest := I;
+    end;
+  end;
+
+  if LTotal.IsZero then
+  begin
+    raise EArgumentException.Create(SDecimalBadWeights);
+  end;
+
+  if not IsMultipleOf(AMultiple) then
+  begin
+    raise EArgumentException.CreateFmt(SDecimalNotMultiple, [ToString, AMultiple.ToString]);
+  end;
+
+  { 단위(1원, 10원, 0.01달러)를 세는 정수로 나눈다. 잃은 만큼은 분모가 모두 LTotal 이라 분자끼리 견준다. }
+  var LUnits := Self div AMultiple;
+  var LRest := LUnits;
+
+  SetLength(Result, Length(AWeights));
+  SetLength(LLost, Length(AWeights));
+  for var I := 0 to High(AWeights) do
+  begin
+    var LShare := LUnits * AWeights[I];
+    Result[I] := RoundedQuotient(LShare, LTotal, AMode);
+    LLost[I] := LShare - Result[I] * LTotal;
+    LRest := LRest - Result[I];
+  end;
+
+  case ARest of
+    arFirst:
+      Result[0] := Result[0] + LRest;
+
+    arLast:
+      Result[High(Result)] := Result[High(Result)] + LRest;
+
+    arLargest:
+      Result[LLargest] := Result[LLargest] + LRest;
+  else
+    { 모자라면 가장 많이 잃은 몫에 하나 더하고, 남으면 가장 많이 얻은 몫에서 하나 뺀다 }
+    var LStep: TDecimal := LRest.Sign;
+    while not LRest.IsZero do
+    begin
+      var LPlace := 0;
+      for var I := 1 to High(LLost) do
+      begin
+        if (LLost[I] - LLost[LPlace]).Sign = LStep.Sign then
+        begin
+          LPlace := I;
+        end;
+      end;
+
+      Result[LPlace] := Result[LPlace] + LStep;
+      LLost[LPlace] := LLost[LPlace] - LStep * LTotal;
+      LRest := LRest - LStep;
+    end;
+  end;
+
+  for var I := 0 to High(Result) do
+  begin
+    Result[I] := Result[I] * AMultiple;
+  end;
+end;
+
+function TDecimal.ToString(ADecimals: Integer): string;
+begin
+  Result := Round(ADecimals).ToText(ADecimals, '.');
+end;
+
+function TDecimal.Format(ADecimals: Integer; const ASettings: TFormatSettings): string;
+begin
+  Result := Round(ADecimals).ToText(ADecimals, ASettings.DecimalSeparator, ASettings.ThousandSeparator);
+end;
+
+function TDecimal.Format(ADecimals: Integer): string;
+begin
+  Result := Format(ADecimals, FormatSettings);
+end;
+
+function TDecimal.Format: string;
+begin
+  Result := ToText(0, FormatSettings.DecimalSeparator, FormatSettings.ThousandSeparator);
+end;
+
+function TDecimal.TryToDouble(out AValue: Double): Boolean;
+begin
+  AValue := 0;
+  Result := IsZero or ((GetIntegerDigits <= 309) and
+    TryStrToFloat((if FNegative then '-' else '') + FDigits + 'E' + IntToStr(FExponent), AValue,
+      TFormatSettings.Invariant));
+end;
+
 function TDecimal.Truncate: TDecimal;
 begin
   Result := Round(0, drDown);
@@ -989,17 +1641,195 @@ end;
 
 function TDecimal.ToDouble: Double;
 begin
-  if IsZero then
-  begin
-    Exit(0);
-  end;
-
-  if (GetIntegerDigits > 309) or
-     not TryStrToFloat((if FNegative then '-' else '') + FDigits + 'E' + IntToStr(FExponent), Result,
-       TFormatSettings.Invariant) then
+  if not TryToDouble(Result) then
   begin
     raise ERangeError.Create(SDecimalNotDouble);
   end;
+end;
+
+{$ENDREGION}
+
+{$REGION 'TRoundingRule'}
+
+const
+  CRoundingNames: array[TDecimalRounding] of string = ('HalfUp', 'HalfDown', 'HalfEven', 'Up', 'Down', 'Ceiling', 'Floor');
+  CNoRounding = 'None';
+
+class function TRoundingRule.Create(const AMultiple: TDecimal; AMode: TDecimalRounding): TRoundingRule;
+begin
+  if AMultiple.Sign <= 0 then
+  begin
+    raise EArgumentException.Create(SDecimalBadMultiple);
+  end;
+
+  Result.FMode := AMode;
+  Result.FMultiple := AMultiple;
+end;
+
+class function TRoundingRule.Decimals(ADecimals: Integer; AMode: TDecimalRounding): TRoundingRule;
+begin
+  Result := Create(TDecimal.Make('1', -ADecimals, False), AMode);
+end;
+
+class function TRoundingRule.WonDown: TRoundingRule;
+begin
+  Result := Create(1, drDown);
+end;
+
+class function TRoundingRule.TenWonDown: TRoundingRule;
+begin
+  Result := Create(10, drDown);
+end;
+
+class function TRoundingRule.TryParse(const AText: string; out ARule: TRoundingRule): Boolean;
+begin
+  ARule := Default(TRoundingRule);
+
+  var LText := System.SysUtils.Trim(AText);
+  if SameText(LText, CNoRounding) then
+  begin
+    Exit(True);
+  end;
+
+  Result := False;
+  var LSpace := Pos(' ', LText);
+  var LMultiple: TDecimal;
+  if (LSpace = 0) or not TDecimal.TryParse(Copy(LText, 1, LSpace - 1), LMultiple) or (LMultiple.Sign <= 0) then
+  begin
+    Exit;
+  end;
+
+  var LName := System.SysUtils.Trim(Copy(LText, LSpace + 1, MaxInt));
+  for var LMode := Low(TDecimalRounding) to High(TDecimalRounding) do
+  begin
+    if SameText(LName, CRoundingNames[LMode]) then
+    begin
+      ARule := Create(LMultiple, LMode);
+
+      Exit(True);
+    end;
+  end;
+end;
+
+class function TRoundingRule.Parse(const AText: string): TRoundingRule;
+begin
+  if not TryParse(AText, Result) then
+  begin
+    raise EConvertError.CreateFmt(SDecimalNotRule, [AText]);
+  end;
+end;
+
+function TRoundingRule.Apply(const AValue: TDecimal): TDecimal;
+begin
+  Result := if FMultiple.IsZero then AValue else AValue.RoundToMultiple(FMultiple, FMode);
+end;
+
+function TRoundingRule.Accepts(const AValue: TDecimal): Boolean;
+begin
+  Result := FMultiple.IsZero or AValue.IsMultipleOf(FMultiple);
+end;
+
+function TRoundingRule.ToString: string;
+begin
+  Result := if FMultiple.IsZero then CNoRounding else FMultiple.ToString + ' ' + CRoundingNames[FMode];
+end;
+
+function TDecimalRuleHelper.Round(const ARule: TRoundingRule): TDecimal;
+begin
+  Result := ARule.Apply(Self);
+end;
+
+function TDecimalRuleHelper.Allocate(const AWeights: array of TDecimal; const ARule: TRoundingRule;
+  ARest: TAllocationRest): TArray<TDecimal>;
+begin
+  Result := Allocate(AWeights, ARule.FMultiple, ARule.FMode, ARest);
+end;
+
+{$ENDREGION}
+
+{$REGION '다른 타입에서'}
+
+function TDecimalStringHelper.ToDecimal: TDecimal;
+begin
+  Result := TDecimal.Parse(Self, FormatSettings);
+end;
+
+function TDecimalStringHelper.ToDecimal(const ASettings: TFormatSettings): TDecimal;
+begin
+  Result := TDecimal.Parse(Self, ASettings);
+end;
+
+function TDecimalStringHelper.ToDecimal(const ADefault: TDecimal): TDecimal;
+begin
+  if not TDecimal.TryParse(Self, Result, FormatSettings) then
+  begin
+    Result := ADefault;
+  end;
+end;
+
+function TDecimalStringHelper.TryToDecimal(out AValue: TDecimal): Boolean;
+begin
+  Result := TDecimal.TryParse(Self, AValue, FormatSettings);
+end;
+
+function TDecimalDoubleHelper.ToDecimal: TDecimal;
+begin
+  Result := TDecimal.FromDouble(Self);
+end;
+
+function TDecimalCurrencyHelper.ToDecimal: TDecimal;
+begin
+  Result := Self;
+end;
+
+function TDecimalInt64Helper.ToDecimal: TDecimal;
+begin
+  Result := Self;
+end;
+
+function TDecimalIntegerHelper.ToDecimal: TDecimal;
+begin
+  Result := Self;
+end;
+
+function TDecimalCardinalHelper.ToDecimal: TDecimal;
+begin
+  Result := Int64(Self);
+end;
+
+function TDecimalSmallIntHelper.ToDecimal: TDecimal;
+begin
+  Result := Int64(Self);
+end;
+
+function TDecimalWordHelper.ToDecimal: TDecimal;
+begin
+  Result := Int64(Self);
+end;
+
+function TDecimalShortIntHelper.ToDecimal: TDecimal;
+begin
+  Result := Int64(Self);
+end;
+
+function TDecimalByteHelper.ToDecimal: TDecimal;
+begin
+  Result := Int64(Self);
+end;
+
+function TDecimalNativeIntHelper.ToDecimal: TDecimal;
+begin
+  Result := Int64(Self);
+end;
+
+function TDecimalUInt64Helper.ToDecimal: TDecimal;
+begin
+  Result := Self;
+end;
+
+function TDecimalSingleHelper.ToDecimal: TDecimal;
+begin
+  Result := TDecimal.FromDouble(Self, 7);
 end;
 
 {$ENDREGION}

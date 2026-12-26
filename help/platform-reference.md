@@ -617,6 +617,48 @@ DueDate := TKoreanHolidays.WorkdayOnOrAfter(DueDate);   // the day itself, or th
 
 A day that is already a holiday or a substitute holiday keeps its name, so a whole year's list can be added as it is.
 
+## Decimal numbers
+
+`TDecimal` (unit `System.Decimals`) holds a number as its decimal digits, so 0.1 is 0.1 and adding it ten times is 1.
+Sums, differences and products are exact (up to 200 significant digits); a quotient is rounded at 40.
+
+```pascal
+var Price: TDecimal := 1234.5;                     // whole numbers, Currency and Double convert by themselves
+var Total := Price * 3 + 0.1;                      // 3703.6
+Total.ToString                                     // '3703.6', the same in every locale
+Total.Format(2)                                    // '3,703.60' in the locale of the PC
+Total.Round(0)                                     // 3704; the second argument is a TDecimalRounding
+Total.ToCurrency; Total.ToInt64                    // an error when the value does not fit, never a cut value
+'1,234.50'.ToDecimal; (1200).ToDecimal; Amount.ToDecimal
+
+Price.Percent(10); Price.AddPercent(-15)           // 10% of it; 15% off
+Total.SplitVat(Supply, Tax)                        // Supply + Tax is always Total
+TDecimal(100).Allocate(3)                          // 34, 33, 33
+TDecimal(1000).Allocate([5, 3, 2])                 // 500, 300, 200
+Total.Fits(15, 2)                                  // would NUMERIC(15,2) hold it as it is?
+TDecimal.Sum(Values); TDecimal.Average(Values)
+```
+
+- A `Double` is read as the 15 digits it shows. A number with more than 15 digits is written as a text:
+  `TDecimal.Parse('1234567890.123456789')`.
+- `TRoundingRule` gives a rounding a name and keeps it in one place: a multiple and a way to round. `ToString` and `Parse`
+  (`10 Down`) let a table of rules live in the settings or in the database.
+
+  ```pascal
+  TaxRule := TRoundingRule.TenWonDown;             // multiples of 10, toward 0
+  Tax := (Base * Rate).Round(TaxRule);
+  Shares := Total.Allocate(Weights, TaxRule, arLast);   // each a multiple of 10, together Total
+  ```
+
+- Which way a negative amount goes depends on the way to round: `drDown` cuts toward 0 (-2.5 is -2), `drFloor` goes to the
+  smaller number (-3), `drHalfUp` sends an exact half away from 0 (-3), `drCeiling` to the greater number (-2). The whole
+  table is in the documentation of `TDecimal`.
+- `ToDecimal` comes from helpers that inherit the ones of `System.SysUtils`, so `Text.Trim` and `Count.ToString` stay. A
+  helper of the program's own works beside them. Only in a unit that turns `multihelpers` off does the last helper in sight
+  win, as in Delphi; there, inherit from `TDecimalStringHelper` or `TDecimalIntegerHelper`.
+
+Why amounts come out one won off, and what to do about it: *Data entry*.
+
 ## Uses clauses
 
 - **A missing unit is named.** "Identifier not found" comes with the unit

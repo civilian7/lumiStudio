@@ -117,3 +117,45 @@ Footer.BtnOK.Validates := True;
 ```
 
 A button that saves without closing calls `ValidateAccept` itself. It runs the same checks and returns True when they pass.
+
+## Why an amount is one won off
+
+Amounts that are off by one usually have one of these five causes. `TDecimal` (`System.Decimals`) loses no digits, but
+where to round is still for the business to say. The rates below only show the arithmetic.
+
+**The rate was kept in a `Currency`.** A `Currency` has four decimals. The rate 0.12345 becomes 0.1235, and ten million
+times it gives 1,235,000 instead of 1,234,500. Keep rates in a `TDecimal`, and in the database in a column with enough
+decimals.
+
+**Divided first, multiplied later.** A quotient may have no end and is cut there. Multiply first and divide once, last.
+
+```pascal
+Amount := Base * Days / 31;          // not Base / 31 * Days
+```
+
+**Rounded at every step.** Round only where the law or the business says so. Give the rule a name and keep it in one place
+instead of a `Round(…)` here and there. For an amount that can be negative, such as a refund, also decide whether cutting
+goes toward 0 (`drDown`) or to the smaller number (`drFloor`).
+
+```pascal
+const
+  // the one place that says how
+  TaxRuleText = '10 Down';           // below 10 won is cut, toward 0
+...
+TaxRule := TRoundingRule.Parse(TaxRuleText);
+Tax := (Base * Rate).Round(TaxRule);
+```
+
+**The sum of the rounded items was compared with the rounded sum.** 1,000 won in three, cut to whole won, is 333 each and
+999 together. Where the sum has to agree, share the amount out; which share gets the rest can be chosen.
+
+```pascal
+Shares := Total.Allocate([1, 1, 1], TRoundingRule.WonDown);           // 334, 333, 333
+Shares := Total.Allocate([1, 1, 1], TRoundingRule.WonDown, arLast);   // 333, 333, 334
+Total.SplitVat(Supply, Tax);                                          // Supply + Tax = Total
+```
+
+**What was shown was not what was held.** When a format shows 1,234.4 as 1,234, the numbers on the screen add up to
+something else than the stored ones. If the work has to go by the shown amount, `Round` first and store that. A database
+also rounds to the decimals of its column without a word: ask `Value.Fits(15, 2)` whether `NUMERIC(15,2)` holds the value
+as it is, or stop with `CheckFits`.
