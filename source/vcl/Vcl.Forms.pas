@@ -148,8 +148,7 @@ type
     FWindowMenu: TMenuItem;
     FWindowMenuName: string;
     FMdiOptions: TMdiOptions;
-    FMdiBackground: Vcl.Base.Graphics.TPicture;
-    FMdiBackgroundStyle: TMdiBackgroundStyle;
+    FMdiBackground: TMdiBackground;
     FMdiDeferShow: Boolean;
 
     FOnCaptionLanguage: TProc<string>;
@@ -169,8 +168,14 @@ type
     procedure MdiChanged(ASender: TObject);
     procedure MdiMoreWindows(ASender: TObject);
     procedure SetMdiOptions(AValue: TMdiOptions);
+    function  MdiBackgroundOf: TMdiBackground;
     function  GetMdiBackground: Vcl.Base.Graphics.TPicture;
+    function  GetMdiBackgroundOpacity: Integer;
+    function  GetMdiBackgroundSaturation: Integer;
+    function  GetMdiBackgroundStyle: TMdiBackgroundStyle;
     procedure SetMdiBackground(AValue: Vcl.Base.Graphics.TPicture);
+    procedure SetMdiBackgroundOpacity(AValue: Integer);
+    procedure SetMdiBackgroundSaturation(AValue: Integer);
     procedure SetMdiBackgroundStyle(AValue: TMdiBackgroundStyle);
     procedure MdiBackgroundChanged(ASender: TObject);
     function  GetMdiAutoShow: Boolean;
@@ -728,7 +733,16 @@ type
     /// </summary>
     property MDIBackground: Vcl.Base.Graphics.TPicture read GetMdiBackground write SetMdiBackground;
     /// <summary>MDI 메인 폼: 배경 그림을 되풀이할지, 늘릴지, 제 크기로 가운데에 둘지.</summary>
-    property MDIBackgroundStyle: TMdiBackgroundStyle read FMdiBackgroundStyle write SetMdiBackgroundStyle default mdbTile;
+    property MDIBackgroundStyle: TMdiBackgroundStyle read GetMdiBackgroundStyle write SetMdiBackgroundStyle default mdbTile;
+    /// <summary>
+    ///   MDI 메인 폼: 배경 그림의 채도, 퍼센트. 0 은 회색조, 100 은 원래 색이다. 0~100 밖의 값은 <c>ERangeError</c>.
+    /// </summary>
+    property MDIBackgroundSaturation: Integer read GetMdiBackgroundSaturation write SetMdiBackgroundSaturation default 100;
+    /// <summary>
+    ///   MDI 메인 폼: 배경 그림의 불투명도, 퍼센트. 작을수록 배경색과 섞여 연해지고 0 이면 보이지 않는다.
+    ///   0~100 밖의 값은 <c>ERangeError</c>.
+    /// </summary>
+    property MDIBackgroundOpacity: Integer read GetMdiBackgroundOpacity write SetMdiBackgroundOpacity default 100;
     /// <summary>
     ///   MDI 자식 폼: 만들어지면 곧 보인다(델파이). False 로 두면 — 폼 파일이나 <c>OnCreate</c> 에서 —
     ///   <c>Show</c> 를 부를 때까지 보이지 않는다: 준비가 끝난 뒤에 띄울 수 있다.
@@ -3277,7 +3291,6 @@ begin
 
     FMdiClient.Options := FMdiOptions;
     FMdiClient.Background := FMdiBackground;
-    FMdiClient.BackgroundStyle := FMdiBackgroundStyle;
     FMdiClient.OnActiveChanged := MdiChanged;
     FMdiClient.OnMoreWindows := MdiMoreWindows;
     FMdiClient.WindowMenu := GetWindowMenu;
@@ -3455,12 +3468,12 @@ begin
   end;
 end;
 
-function TCustomForm.GetMdiBackground: Vcl.Base.Graphics.TPicture;
+function TCustomForm.MdiBackgroundOf: TMdiBackground;
 begin
   { 대부분의 폼은 쓰지 않는다 — 처음 찾을 때 만든다 }
   if FMdiBackground = nil then
   begin
-    FMdiBackground := Vcl.Base.Graphics.TPicture.Create;
+    FMdiBackground := TMdiBackground.Create;
     FMdiBackground.OnChange := MdiBackgroundChanged;
 
     if Assigned(FMdiClient) then
@@ -3472,26 +3485,44 @@ begin
   Result := FMdiBackground;
 end;
 
+function TCustomForm.GetMdiBackground: Vcl.Base.Graphics.TPicture;
+begin
+  Result := MdiBackgroundOf.Picture;
+end;
+
 procedure TCustomForm.SetMdiBackground(AValue: Vcl.Base.Graphics.TPicture);
 begin
-  GetMdiBackground.Assign(AValue);
+  MdiBackgroundOf.Picture := AValue;
+end;
+
+function TCustomForm.GetMdiBackgroundStyle: TMdiBackgroundStyle;
+begin
+  Result := MdiBackgroundOf.Style;
 end;
 
 procedure TCustomForm.SetMdiBackgroundStyle(AValue: TMdiBackgroundStyle);
 begin
-  if FMdiBackgroundStyle = AValue then
-  begin
-    Exit;
-  end;
+  MdiBackgroundOf.Style := AValue;
+end;
 
-  FMdiBackgroundStyle := AValue;
+function TCustomForm.GetMdiBackgroundSaturation: Integer;
+begin
+  Result := MdiBackgroundOf.Saturation;
+end;
 
-  if Assigned(FMdiClient) then
-  begin
-    FMdiClient.BackgroundStyle := AValue;
-  end;
+procedure TCustomForm.SetMdiBackgroundSaturation(AValue: Integer);
+begin
+  MdiBackgroundOf.Saturation := AValue;
+end;
 
-  MdiBackgroundChanged(Self);
+function TCustomForm.GetMdiBackgroundOpacity: Integer;
+begin
+  Result := MdiBackgroundOf.Opacity;
+end;
+
+procedure TCustomForm.SetMdiBackgroundOpacity(AValue: Integer);
+begin
+  MdiBackgroundOf.Opacity := AValue;
 end;
 
 procedure TCustomForm.MdiBackgroundChanged(ASender: TObject);

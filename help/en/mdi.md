@@ -47,6 +47,8 @@ When the main form is closed, it first asks each child's `OnCloseQuery`. If one 
 | `MDIOptions` | The choices described under "Better than Delphi" |
 | `MDIBackground` | The picture behind the child windows |
 | `MDIBackgroundStyle` | How that picture is placed |
+| `MDIBackgroundSaturation` | The saturation of that picture: 0 is grayscale, 100 its own colors (the default) |
+| `MDIBackgroundOpacity` | The opacity of that picture. A smaller number mixes it with the background color, so it looks fainter: 0 is invisible, 100 leaves it as it is (the default) |
 
 ### A background picture
 
@@ -70,7 +72,9 @@ MDIBackground = file("images/logo.png")
 MDIBackgroundStyle = mdbCenter
 ```
 
-Where the picture does not reach, and where it is transparent, the usual background color is seen. At a display scale of 150% the picture is 1.5 times as large, as in `TImage`. A picture changed in code is drawn at once, and `MDIBackground.Clear` removes it.
+Where the picture does not reach, and where it is transparent, the usual background color is seen. At a display scale of 150% the picture is 1.5 times as large, as in `TImage`. To keep the picture from distracting, turn its color and strength down, for example `MDIBackgroundSaturation := 30` and `MDIBackgroundOpacity := 25`. Both take 0 to 100; another value raises `ERangeError`.
+
+A picture changed in code is drawn at once, and `MDIBackground.Clear` removes it.
 
 ## Child windows
 

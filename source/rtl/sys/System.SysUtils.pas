@@ -1018,6 +1018,8 @@ type
       fhelpcontext : longint;
       fdiagnosticcontext: TObject;
       fstackinfo: Pointer;
+      finnerexception: Exception;
+      class procedure TakeHandledException(E: Exception); static;
       procedure SetDiagnosticContext(Value: TObject);
       function GetStackTrace: string;
     public
@@ -1043,7 +1045,14 @@ type
         AHelpContext: Longint);
       Function ToString : RTLString; override;
 
+      { The first cause: the innermost of the InnerExceptions, or the exception itself. }
       function GetBaseException : Exception;virtual;
+      property BaseException: Exception read GetBaseException;
+      { What was being handled when RaiseOuterException raised this one; nil otherwise. Freed with this exception. }
+      property InnerException: Exception read finnerexception;
+      { In an except block: raises E with the exception being handled as its InnerException. Outside of one, a plain raise. }
+      class procedure RaiseOuterException(E: Exception); static;
+      class procedure ThrowOuterException(E: Exception); static;
 
       property HelpContext : longint read fhelpcontext write fhelpcontext;
       property Message : string read fmessage write fmessage;
@@ -17231,7 +17240,21 @@ begin
 end;
 
     destructor Exception.Destroy;
+    var
+      Handled: PExceptObject;
     begin
+      { Swallowed inside the except block that still handles the inner one: that block frees it. }
+      if Assigned(finnerexception) then
+        begin
+          Handled:=RaiseList;
+          while Assigned(Handled) and (pointer(Handled^.FObject)<>pointer(finnerexception)) do
+            Handled:=Handled^.Next;
+          if not Assigned(Handled) then
+            finnerexception.Free
+          else if Handled^.refcount>0 then
+            Dec(Handled^.refcount);
+          finnerexception:=nil;
+        end;
       { EHeapMemoryError instances can survive Destroy and be raised again. }
       FreeAndNil(fdiagnosticcontext);
       if Assigned(fstackinfo) and Assigned(CleanUpStackInfoProc) then
@@ -17340,6 +17363,8 @@ end;
     Function Exception.ToString : RTLString;
     begin
       Result:=ClassName+': '+Message;
+      if Assigned(finnerexception) then
+        Result:=Result+sLineBreak+finnerexception.ToString;
     end;
 
 Var OutOfMemory : EOutOfMemory;
@@ -17353,15 +17378,33 @@ Var OutOfMemory : EOutOfMemory;
 
 
     function Exception.GetBaseException : Exception;
-      var
-        _ExceptObjectStack : PExceptObject;
       begin
-        _ExceptObjectStack:=RaiseList;
-        While Assigned(_ExceptObjectStack) do
-          begin
-            result:=Exception(_ExceptObjectStack^.FObject);
-            _ExceptObjectStack:=_ExceptObjectStack^.Next;
-          end;
+        Result:=Self;
+        while Assigned(Result.finnerexception) do
+          Result:=Result.finnerexception;
+      end;
+
+    class procedure Exception.TakeHandledException(E: Exception);
+      var
+        Handled: PExceptObject;
+      begin
+        Handled:=RaiseList;
+        if (E=nil) or Assigned(E.finnerexception) or (Handled=nil) or not (Handled^.FObject is Exception) or
+          (pointer(Handled^.FObject)=pointer(E)) then
+          exit;
+        E.finnerexception:=Exception(AcquireExceptionObject);
+      end;
+
+    class procedure Exception.RaiseOuterException(E: Exception);
+      begin
+        TakeHandledException(E);
+        raise E at get_caller_addr(get_frame), get_caller_frame(get_frame);
+      end;
+
+    class procedure Exception.ThrowOuterException(E: Exception);
+      begin
+        TakeHandledException(E);
+        raise E at get_caller_addr(get_frame), get_caller_frame(get_frame);
       end;
 
 

@@ -811,7 +811,13 @@ begin
           Error(AProp.Line, AProp.Col, 'LUMI1003', Format('%s.%s expects an integer, got %s %s',
             [Owner, AName, ValueKindNames[AProp.Kind], AProp.Value]))
         else if Apply and Assigned(AInstance) then
-          SetInt64Prop(AInstance, Info, IntValue);
+          try
+            SetInt64Prop(AInstance, Info, IntValue);
+          except
+            { a value the property refuses is told with its place in the file }
+            on E: ERangeError do
+              Error(AProp.Line, AProp.Col, 'LUMI1003', E.Message);
+          end;
       end;
     tkFloat:
       begin

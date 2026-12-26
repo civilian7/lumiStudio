@@ -32,7 +32,8 @@ uses
   JsonBoolTests,
   AnsiStrTests,
   LoadPackageTests,
-  StrAllocTests;
+  StrAllocTests,
+  OuterExceptionTests;
 {$ENDREGION}
 
 begin

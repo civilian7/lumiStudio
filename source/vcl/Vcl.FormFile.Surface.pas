@@ -21,13 +21,18 @@ type
     FAlphaBlendValue: Byte;
     FBorderIcons: TBorderIcons;
     FKeyPreview: Boolean;
-    FMdiBackground: Vcl.Base.Graphics.TPicture;
-    FMdiBackgroundStyle: TMdiBackgroundStyle;
+    FMdiBackground: TMdiBackground;
     FPadding: TPadding;
     procedure MdiBackgroundChanged(ASender: TObject);
+    function GetMdiBackground: Vcl.Base.Graphics.TPicture;
+    function GetMdiBackgroundOpacity: Integer;
+    function GetMdiBackgroundSaturation: Integer;
+    function GetMdiBackgroundStyle: TMdiBackgroundStyle;
     function MdiArea: TRectF;
     procedure PaddingChanged(ASender: TObject);
     procedure SetMdiBackground(AValue: Vcl.Base.Graphics.TPicture);
+    procedure SetMdiBackgroundOpacity(AValue: Integer);
+    procedure SetMdiBackgroundSaturation(AValue: Integer);
     procedure SetMdiBackgroundStyle(AValue: TMdiBackgroundStyle);
     procedure SetPadding(AValue: TPadding);
   protected
@@ -45,8 +50,10 @@ type
     property AlphaBlend: Boolean read FAlphaBlend write FAlphaBlend default False;
     property AlphaBlendValue: Byte read FAlphaBlendValue write FAlphaBlendValue default 255;
     { an MDI main form's (Vcl.Forms): shown where the area of its children will be }
-    property MDIBackground: Vcl.Base.Graphics.TPicture read FMdiBackground write SetMdiBackground;
-    property MDIBackgroundStyle: TMdiBackgroundStyle read FMdiBackgroundStyle write SetMdiBackgroundStyle default mdbTile;
+    property MDIBackground: Vcl.Base.Graphics.TPicture read GetMdiBackground write SetMdiBackground;
+    property MDIBackgroundStyle: TMdiBackgroundStyle read GetMdiBackgroundStyle write SetMdiBackgroundStyle default mdbTile;
+    property MDIBackgroundSaturation: Integer read GetMdiBackgroundSaturation write SetMdiBackgroundSaturation default 100;
+    property MDIBackgroundOpacity: Integer read GetMdiBackgroundOpacity write SetMdiBackgroundOpacity default 100;
   end;
   TFormSurfaceClass = class of TFormSurface;
   TFrameSurface = class(TFormSurface)
@@ -64,7 +71,7 @@ implementation
 constructor TFormSurface.Create(AOwner: TComponent);
 begin
   FPadding := TPadding.Create;
-  FMdiBackground := Vcl.Base.Graphics.TPicture.Create;
+  FMdiBackground := TMdiBackground.Create;
   FAlphaBlendValue := 255;
   inherited Create(AOwner);
   FPadding.OnChange := PaddingChanged;
@@ -84,23 +91,50 @@ begin
     Invalidate;
 end;
 
+function TFormSurface.GetMdiBackground: Vcl.Base.Graphics.TPicture;
+begin
+  Result := FMdiBackground.Picture;
+end;
+
 procedure TFormSurface.SetMdiBackground(AValue: Vcl.Base.Graphics.TPicture);
 begin
-  FMdiBackground.Assign(AValue);
+  FMdiBackground.Picture := AValue;
+end;
+
+function TFormSurface.GetMdiBackgroundStyle: TMdiBackgroundStyle;
+begin
+  Result := FMdiBackground.Style;
 end;
 
 procedure TFormSurface.SetMdiBackgroundStyle(AValue: TMdiBackgroundStyle);
 begin
-  if FMdiBackgroundStyle = AValue then
-    Exit;
-  FMdiBackgroundStyle := AValue;
-  MdiBackgroundChanged(Self);
+  FMdiBackground.Style := AValue;
+end;
+
+function TFormSurface.GetMdiBackgroundSaturation: Integer;
+begin
+  Result := FMdiBackground.Saturation;
+end;
+
+procedure TFormSurface.SetMdiBackgroundSaturation(AValue: Integer);
+begin
+  FMdiBackground.Saturation := AValue;
+end;
+
+function TFormSurface.GetMdiBackgroundOpacity: Integer;
+begin
+  Result := FMdiBackground.Opacity;
+end;
+
+procedure TFormSurface.SetMdiBackgroundOpacity(AValue: Integer);
+begin
+  FMdiBackground.Opacity := AValue;
 end;
 
 procedure TFormSurface.FormStyleChanged(AOld: TFormStyle);
 begin
   inherited;
-  if not FMdiBackground.Empty then
+  if not FMdiBackground.Picture.Empty then
     Invalidate;
 end;
 
@@ -125,11 +159,11 @@ end;
 procedure TFormSurface.Paint(ACanvas: Vcl.Base.Graphics.TCanvas);
 begin
   inherited;
-  if (FormStyle <> fsMDIForm) or FMdiBackground.Empty then
+  if (FormStyle <> fsMDIForm) or FMdiBackground.Picture.Empty then
     Exit;
   var Area := MdiArea;
   Area.Offset(ACanvas.OriginX, ACanvas.OriginY);
-  PaintMdiBackground(ACanvas.Target, ACanvas.TargetGeneration, Area, FMdiBackground, FMdiBackgroundStyle);
+  FMdiBackground.Paint(ACanvas.Target, ACanvas.TargetGeneration, Area);
 end;
 
 procedure TFormSurface.PaddingChanged(ASender: TObject);

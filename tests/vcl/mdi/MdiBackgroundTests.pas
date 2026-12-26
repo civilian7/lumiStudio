@@ -54,6 +54,8 @@ type
     procedure Load(const AName: string; const ABytes: TBytes);
     procedure CheckQuadrantsStretched(const AWhat: string);
     procedure CheckQuadrantsCentered(const AWhat: string);
+    { AColor over what is under it, at APercent }
+    function  Mixed(AColor: Cardinal; APercent: Integer): Cardinal;
     function  NewChild(AWidth, AHeight: Integer): TForm;
     { where the children's frames are, how far the area is scrolled and how much of it is seen }
     function  Places(const AChildren: TArray<TForm>): string;
@@ -72,6 +74,13 @@ type
     procedure Transparent_ShowsTheColorUnderIt;
     procedure Svg_InEveryStyle;
     procedure Magnified_IsAsMuchLarger;
+    procedure Saturation_ZeroIsGray_InEveryStyle;
+    procedure Saturation_InBetween;
+    procedure Saturation_KeepsTransparentEdges;
+    procedure Saturation_IsMadeOnce;
+    procedure Saturation_LeavesTheSamePictureElsewhere;
+    procedure Opacity_MixesWithTheColorUnderIt;
+    procedure Percent_OutOfRange_IsRefused;
     procedure Changed_IsSeenAtOnce;
     procedure NotAPicture_DrawsNothing;
     procedure VeryLarge_IsDrawn;
@@ -119,16 +128,30 @@ const
     'AAAAAAAAfAMOOM76TIpavW0AAAAASUVORK5CYII=';
   { 1 x 1, red }
   OnePoint = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP4z8DwHwAFAAH/VscvDQAAAABJRU5ErkJggg==';
+  { 32 x 32: red at half its opacity (12 columns), red (12), transparent with green in it (8) }
+  RedEdges = 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAM0lEQVR42u3OsQ0AMAgEsR+dzUk2QFQ01ul6p5Na3pt/mQYAAAAA' +
+    'AAAAAAAAAAAAADgFPFPyOtv76j7iAAAAAElFTkSuQmCC';
   QuadrantsSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">' +
     '<rect width="16" height="16" fill="#ff0000"/><rect x="16" width="16" height="16" fill="#00ff00"/>' +
     '<rect y="16" width="16" height="16" fill="#0000ff"/><rect x="16" y="16" width="16" height="16" fill="#ffff00"/></svg>';
 
 type
   TPaintingForm = class(TForm);
+  { draws a picture it does not own, as another control showing the same one would }
+  TSharedPicture = class(Vcl.Base.Controls.TControl)
+  public
+    Picture: Vcl.Base.Graphics.TPicture;
+    procedure Paint(ACanvas: Vcl.Base.Graphics.TCanvas); override;
+  end;
   { VisibleItems is protected }
   TOpenInspector = class(TObjectInspector);
   { SetDesigning is protected }
   TDesigningForm = class(TFormSurface);
+
+procedure TSharedPicture.Paint(ACanvas: Vcl.Base.Graphics.TCanvas);
+begin
+  ACanvas.DrawPicture(Picture, 0, 0, Width, Height);
+end;
 
 function Bytes(const ABase64: string): TBytes;
 begin
@@ -491,6 +514,280 @@ begin
   end;
 end;
 
+{ a color's saturation, as Direct2D changes it (SVG's matrix) }
+function Saturated(AColor: Cardinal; APercent: Integer): Cardinal;
+begin
+  var Red: Double := (AColor shr 16) and $FF;
+  var Green: Double := (AColor shr 8) and $FF;
+  var Blue: Double := AColor and $FF;
+  var Gray := 0.213 * Red + 0.715 * Green + 0.072 * Blue;
+  var Part := APercent / 100;
+  Result := (Cardinal(Round(Gray + (Red - Gray) * Part)) shl 16) or (Cardinal(Round(Gray + (Green - Gray) * Part)) shl 8) or
+    Cardinal(Round(Gray + (Blue - Gray) * Part));
+end;
+
+function TMdiBackgroundTests.Mixed(AColor: Cardinal; APercent: Integer): Cardinal;
+begin
+  Result := 0;
+  for var I := 0 to 2 do
+  begin
+    var Over := (AColor shr (I * 8)) and $FF;
+    var Under := (PlainColor shr (I * 8)) and $FF;
+    Result := Result or (Cardinal(Round((Over * APercent + Under * (100 - APercent)) / 100)) shl (I * 8));
+  end;
+end;
+
+procedure TMdiBackgroundTests.Saturation_ZeroIsGray_InEveryStyle;
+begin
+  FMain.MDIBackgroundSaturation := 0;
+  for var Extension in ['png', 'svg'] do
+  begin
+    if Extension = 'svg' then
+      Load('quadrants.svg', TEncoding.UTF8.GetBytes(QuadrantsSvg))
+    else
+      Load('quadrants.png', Bytes(Quadrants));
+    for var Style := Low(TMdiBackgroundStyle) to High(TMdiBackgroundStyle) do
+    begin
+      FMain.MDIBackgroundStyle := Style;
+      Pump;
+      Shoot(Format('gray-%s-%d', [Extension, Ord(Style)]));
+      { a point of each of the four colors, near the middle of the area }
+      var Seen: TArray<Cardinal> := nil;
+      for var Color in [Red, Lime, Blue, Yellow] do
+      begin
+        var X: Single := if (Color = Red) or (Color = Blue) then 392 else 408;
+        var Y: Single := if (Color = Red) or (Color = Lime) then 292 else 308;
+        { tiles: 392 and 292 are the second quarter of a tile and the first }
+        if Style = mdbTile then
+        begin
+          X := if (Color = Red) or (Color = Blue) then 392 else 376;
+          Y := if (Color = Red) or (Color = Lime) then 296 else 280;
+        end;
+        if Style = mdbStretch then
+        begin
+          X := if (Color = Red) or (Color = Blue) then 100 else 700;
+          Y := if (Color = Red) or (Color = Lime) then 100 else 500;
+        end;
+        var Found := ColorAt(X, Y);
+        AssertTrue(Format('red, green and blue the same: #%.6x', [Found]), ((Found shr 16) = (Found and $FF)) and
+          (((Found shr 8) and $FF) = (Found and $FF)));
+        AssertTrue(Format('style %d, as bright as #%.6x: #%.6x', [Ord(Style), Color, Found]),
+          Near(Found, Saturated(Color, 0), 3));
+        Seen := Seen + [Found];
+      end;
+      AssertTrue('the shapes are still there', (Seen[0] <> Seen[1]) and (Seen[1] <> Seen[2]) and (Seen[2] <> Seen[3]));
+    end;
+  end;
+end;
+
+procedure TMdiBackgroundTests.Saturation_InBetween;
+begin
+  FMain.MDIBackgroundStyle := mdbStretch;
+  Load('quadrants.png', Bytes(Quadrants));
+  for var Percent in [25, 50, 75, 100] do
+  begin
+    FMain.MDIBackgroundSaturation := Percent;
+    Pump;
+    Shoot('saturation-' + IntToStr(Percent));
+    for var Color in [Red, Lime, Blue, Yellow] do
+    begin
+      var Found := ColorAt(if (Color = Red) or (Color = Blue) then 100 else 700,
+        if (Color = Red) or (Color = Lime) then 100 else 500);
+      AssertTrue(Format('%d: #%.6x expected, #%.6x found', [Percent, Saturated(Color, Percent), Found]),
+        Near(Found, Saturated(Color, Percent), 3));
+    end;
+  end;
+end;
+
+procedure TMdiBackgroundTests.Saturation_KeepsTransparentEdges;
+begin
+  FMain.MDIBackgroundStyle := mdbStretch;
+  Load('edges.png', Bytes(RedEdges));
+  for var Percent in [0, 50] do
+  begin
+    FMain.MDIBackgroundSaturation := Percent;
+    Pump;
+    Shoot('edges-' + IntToStr(Percent));
+    { a column is 25 units wide }
+    CheckColor('half transparent', Mixed(Saturated(Red, Percent), 50), 150, 300);
+    CheckColor('opaque', Saturated(Red, Percent), 450, 300);
+    CheckPlain('transparent', 750, 300);
+    { from red to nothing: every point between them is a mix of the two, no other color and none darker or lighter }
+    for var I := 580 to 625 do
+    begin
+      var Found := ColorAt(I, 300);
+      for var J := 0 to 2 do
+      begin
+        var One := Integer((Saturated(Red, Percent) shr (J * 8)) and $FF);
+        var Other := Integer((PlainColor shr (J * 8)) and $FF);
+        var Value := Integer((Found shr (J * 8)) and $FF);
+        AssertTrue(Format('the edge at %d: #%.6x', [I, Found]), (Value >= (if One < Other then One else Other) - 3) and
+          (Value <= (if One > Other then One else Other) + 3));
+      end;
+      if Percent = 0 then
+        AssertTrue(Format('a gray edge at %d: #%.6x', [I, Found]), Near(Found, (Found and $FF) * $010101, 3));
+    end;
+  end;
+end;
+
+procedure TMdiBackgroundTests.Saturation_IsMadeOnce;
+begin
+  FMain.MDIBackgroundStyle := mdbStretch;
+  Load('quadrants.png', Bytes(Quadrants));
+  var Background := Client.Background;
+  Shoot('once');
+  AssertEquals('100: nothing to make', 0, Background.TonedCount);
+
+  FMain.MDIBackgroundSaturation := 30;
+  Pump;
+  Shoot('once');
+  AssertEquals('made', 1, Background.TonedCount);
+
+  { painted again, resized, another style, another opacity, a child over it: the same one }
+  FPaints := 0;
+  for var I := 1 to 5 do
+  begin
+    FMain.SetBounds(0, 0, 800 + I * 20, 600 + TopPanelHeight);
+    FMain.MDIBackgroundOpacity := 100 - I * 10;
+    FMain.MDIBackgroundStyle := TMdiBackgroundStyle(I mod 3);
+    Pump;
+  end;
+  NewChild(200, 100);
+  Pump;
+  AssertTrue('painted', FPaints >= 5);
+  AssertEquals('kept', 1, Background.TonedCount);
+
+  FMain.MDIBackgroundSaturation := 60;
+  Pump;
+  AssertEquals('another value', 2, Background.TonedCount);
+  Load('half.png', Bytes(HalfTransparent));
+  AssertEquals('another picture', 3, Background.TonedCount);
+  TPaintingForm(FMain).DiscardTarget;
+  FMain.Invalidate;
+  Pump;
+  AssertEquals('another target', 4, Background.TonedCount);
+  FMain.MDIBackgroundSaturation := 100;
+  Pump;
+  AssertEquals('100: its own colors, nothing made', 4, Background.TonedCount);
+end;
+
+procedure TMdiBackgroundTests.Saturation_LeavesTheSamePictureElsewhere;
+begin
+  FMain.MDIBackgroundStyle := mdbStretch;
+  FMain.MDIBackgroundSaturation := 0;
+  Load('quadrants.png', Bytes(Quadrants));
+  { the very same TPicture, drawn by both in one frame }
+  var Shown := TSharedPicture.Create(FMain);
+  Shown.Parent := FMain;
+  Shown.SetBounds(200, 200, 200, 200);
+  Shown.Picture := FMain.MDIBackground;
+  Shown.BringToFront;
+  Pump;
+  for var I := 1 to 3 do
+  begin
+    FMain.Invalidate;
+    Pump;
+    Shoot('shared');
+    CheckColor('the other control''s red', Red, 230, 200);
+    CheckColor('the other control''s yellow', Yellow, 370, 330);
+    CheckColor('the background is gray', Saturated(Red, 0), 100, 100);
+  end;
+end;
+
+procedure TMdiBackgroundTests.Opacity_MixesWithTheColorUnderIt;
+begin
+  var Before := Vcl.Themes.ThemeName;
+  try
+    for var Name in ['Light', 'Dark'] do
+    begin
+      SetThemeByName(Name);
+      Pump;
+      AssertEquals('a light and a dark color under it', Name = 'Dark', (PlainColor and $FF) < 100);
+      Load('quadrants.png', Bytes(Quadrants));
+      for var Percent in [0, 1, 25, 50, 100] do
+        for var Style := Low(TMdiBackgroundStyle) to High(TMdiBackgroundStyle) do
+        begin
+          FMain.MDIBackgroundOpacity := Percent;
+          FMain.MDIBackgroundStyle := Style;
+          Pump;
+          Shoot(Format('opacity-%s-%d-%d', [Name, Percent, Ord(Style)]));
+          var What := Format('%s, %d%%, style %d', [Name, Percent, Ord(Style)]);
+          if Style = mdbStretch then
+          begin
+            CheckColor(What, Mixed(Red, Percent), 100, 100);
+            CheckColor(What, Mixed(Yellow, Percent), 700, 500);
+          end
+          else if Style = mdbCenter then
+          begin
+            CheckColor(What, Mixed(Red, Percent), 392, 292);
+            CheckColor(What, Mixed(Yellow, Percent), 408, 308);
+            CheckPlain(What + ', beside it', 300, 300);
+          end
+          else
+          begin
+            CheckColor(What, Mixed(Red, Percent), 8, 8);
+            CheckColor(What, Mixed(Yellow, Percent), 32 * 7 + 24, 32 * 5 + 24);
+          end;
+        end;
+
+      { both at once }
+      FMain.MDIBackgroundStyle := mdbStretch;
+      FMain.MDIBackgroundSaturation := 0;
+      FMain.MDIBackgroundOpacity := 40;
+      Pump;
+      Shoot('faint-gray-' + Name);
+      CheckColor('gray and faint', Mixed(Saturated(Lime, 0), 40), 700, 100);
+      FMain.MDIBackgroundSaturation := 100;
+    end;
+  finally
+    SetThemeByName(Before);
+  end;
+end;
+
+procedure TMdiBackgroundTests.Percent_OutOfRange_IsRefused;
+begin
+  AssertEquals('its own colors to begin with', 100, FMain.MDIBackgroundSaturation);
+  AssertEquals('opaque to begin with', 100, FMain.MDIBackgroundOpacity);
+  FMain.MDIBackgroundSaturation := 40;
+  FMain.MDIBackgroundOpacity := 60;
+  for var Wrong in [-1, 101, 1000] do
+  begin
+    var Refused := 0;
+    try
+      FMain.MDIBackgroundSaturation := Wrong;
+    except
+      on E: ERangeError do
+        Inc(Refused);
+    end;
+    try
+      FMain.MDIBackgroundOpacity := Wrong;
+    except
+      on E: ERangeError do
+        Inc(Refused);
+    end;
+    AssertEquals('both say so', 2, Refused);
+  end;
+  AssertEquals('the value before stays', 40, FMain.MDIBackgroundSaturation);
+  AssertEquals('the value before stays', 60, FMain.MDIBackgroundOpacity);
+
+  { in a form file: with its place }
+  var Edited := TFormSurface.Create(nil);
+  try
+    var Design := TDesignedForm.Create(Edited, 'format 1'#10#10'form Main: TMain {'#10'  MDIBackgroundOpacity = 250'#10 +
+      '  FormStyle = fsMDIForm'#10'}'#10, FFolder + 'Main.form', []);
+    try
+      AssertEquals('one complaint', 1, Length(Design.Diagnostics));
+      AssertEquals('its line', 4, Design.Diagnostics[0].Line);
+      AssertTrue(Design.Diagnostics[0].ToText, Pos('250 is not within 0 .. 100', Design.Diagnostics[0].ToText) > 0);
+      AssertTrue('what follows it is read', Edited.FormStyle = fsMDIForm);
+    finally
+      Design.Free;
+    end;
+  finally
+    Edited.Free;
+  end;
+end;
+
 procedure TMdiBackgroundTests.Changed_IsSeenAtOnce;
 begin
   FMain.MDIBackgroundStyle := mdbStretch;
@@ -694,6 +991,9 @@ begin
       { as the inspector's dialog does: a file chosen by its full name }
       Edited.MDIBackground.LoadFromFile(Inside);
       Edited.MDIBackgroundStyle := mdbCenter;
+      AssertEquals('100 is not written', 0, Pos('MDIBackgroundSaturation', Design.Save) + Pos('MDIBackgroundOpacity', Design.Save));
+      Edited.MDIBackgroundSaturation := 0;
+      Edited.MDIBackgroundOpacity := 35;
       Text := Design.Save;
     finally
       Design.Free;
@@ -703,6 +1003,9 @@ begin
   end;
   AssertTrue('the picture, from the form''s folder:'#10 + Text, Pos('  MDIBackground = file("quadrants.png")', Text) > 0);
   AssertTrue('the style:'#10 + Text, Pos('  MDIBackgroundStyle = mdbCenter', Text) > 0);
+
+  AssertTrue('the saturation:'#10 + Text, Pos('  MDIBackgroundSaturation = 0', Text) > 0);
+  AssertTrue('the opacity:'#10 + Text, Pos('  MDIBackgroundOpacity = 35', Text) > 0);
 
   var Opened := TFormSurface.Create(nil);
   try
@@ -714,6 +1017,8 @@ begin
       AssertEquals('read back without a complaint', '', Complaints);
       AssertEquals('the picture', 32, Opened.MDIBackground.Width);
       AssertTrue('the style', Opened.MDIBackgroundStyle = mdbCenter);
+      AssertEquals('the saturation', 0, Opened.MDIBackgroundSaturation);
+      AssertEquals('the opacity', 35, Opened.MDIBackgroundOpacity);
       AssertEquals('written the same again', Text, Design.Save);
 
       { from another folder: its full name, which is read as well }
@@ -733,6 +1038,8 @@ begin
   try
     LoadFormText(Again, Text.Replace(': TMain', ': TForm'), FormFile);
     AssertTrue('the application''s form has the style', Again.MDIBackgroundStyle = mdbCenter);
+    AssertEquals('and the saturation', 0, Again.MDIBackgroundSaturation);
+    AssertEquals('and the opacity', 35, Again.MDIBackgroundOpacity);
     AssertEquals('read by its full name', 1, Again.MDIBackground.Width);
   finally
     Again.Free;
@@ -788,6 +1095,18 @@ begin
     CheckColor('bottom right', Yellow, 394, 294);
     AssertFalse('not outside the form', Near(ColorAt(420, 294), Yellow));
 
+    { the inspector's way: the published property set by its editor }
+    Surface.MDIBackgroundSaturation := 0;
+    Pump;
+    Shoot('designer-gray', Host);
+    CheckColor('gray in the designer', Saturated(Red, 0), 4, 4);
+    Surface.MDIBackgroundOpacity := 0;
+    Pump;
+    Shoot('designer-invisible', Host);
+    AssertFalse('invisible in the designer', Near(ColorAt(4, 4), Saturated(Red, 0)));
+    Surface.MDIBackgroundSaturation := 100;
+    Surface.MDIBackgroundOpacity := 100;
+
     Surface.FormStyle := fsNormal;
     Pump;
     Shoot('designer-ordinary', Host);
@@ -819,6 +1138,19 @@ begin
       var Row := Inspector.VisibleItems[I];
       if SameText(Row.Caption, 'MDIBackgroundStyle') then
         Inc(Found);
+      if SameText(Row.Caption, 'MDIBackgroundSaturation') or SameText(Row.Caption, 'MDIBackgroundOpacity') then
+      begin
+        Inc(Found);
+        var Number := FindInspectorEditorClass(Row).Create(Inspector, Row, Inspector.Source, nil);
+        try
+          AssertEquals('100 to begin with', '100', Number.GetValueText);
+          AssertTrue('typed', Number.SetValueText('45'));
+          AssertFalse('out of range: refused', Number.SetValueText('101'));
+          AssertEquals('the value before stays', '45', Number.GetValueText);
+        finally
+          Number.Free;
+        end;
+      end;
       if not SameText(Row.Caption, 'MDIBackground') then
         Continue;
       Inc(Found);
@@ -831,7 +1163,9 @@ begin
         Editor.Free;
       end;
     end;
-    AssertEquals('both properties are there', 2, Found);
+    AssertEquals('all four are there', 4, Found);
+    AssertEquals('set on the form', 45, Surface.MDIBackgroundSaturation);
+    AssertEquals('set on the form', 45, Surface.MDIBackgroundOpacity);
 
     Dialog := TInspectorGraphicDialog.CreateFor(Surface.MDIBackground);
     Dialog.Show;
@@ -847,7 +1181,7 @@ end;
 procedure TMdiBackgroundTests.Times;
 
   { milliseconds a frame, off the screen (no waiting for the monitor), until its points can be read }
-  function Measure(APicture: Vcl.Base.Graphics.TPicture; AStyle: TMdiBackgroundStyle; AWidth, AHeight, AStep: Integer): Double;
+  function Measure(ABackground: TMdiBackground; AWidth, AHeight, AStep: Integer): Double;
   const
     Frames = 40;
   begin
@@ -865,9 +1199,9 @@ procedure TMdiBackgroundTests.Times;
           QueryPerformanceCounter(Before);
         AssertTrue('a frame', Surface.BeginDraw);
         Surface.FillRect(Rect(0, 0, AWidth, AHeight), clGray);
-        if Assigned(APicture) then
-          PaintMdiBackground(Surface.CurrentTarget, Surface.DeviceGeneration,
-            TRectF.Create(0, 0, AWidth - I * AStep, AHeight - I * AStep), APicture, AStyle);
+        if Assigned(ABackground) then
+          ABackground.Paint(Surface.CurrentTarget, Surface.DeviceGeneration,
+            TRectF.Create(0, 0, AWidth - I * AStep, AHeight - I * AStep));
         Surface.EndDraw;
       end;
       Surface.CopyPixelsTo(@Pixels[0], AWidth * 4);
@@ -882,11 +1216,12 @@ begin
   if GetEnvironmentVariable('LUMI_MDI_TIMES') = '' then
     Exit;
 
-  WriteLn(Format('3840x2160, no picture: %.2f ms a frame', [Measure(nil, mdbTile, 3840, 2160, 0)]));
+  WriteLn(Format('3840x2160, no picture: %.2f ms a frame', [Measure(nil, 3840, 2160, 0)]));
   for var Kind in ['32x32 PNG', '1x1 PNG', '1400x900 BMP', 'SVG'] do
   begin
-    var Picture := Vcl.Base.Graphics.TPicture.Create;
+    var Background := TMdiBackground.Create;
     try
+      var Picture := Background.Picture;
       if Kind = 'SVG' then
         Picture.LoadFromBytes(TEncoding.UTF8.GetBytes(QuadrantsSvg))
       else if Kind = '1x1 PNG' then
@@ -896,12 +1231,48 @@ begin
       else
         Picture.LoadFromBytes(WideBitmap(1400, 900));
       for var Style := Low(TMdiBackgroundStyle) to High(TMdiBackgroundStyle) do
-        WriteLn(Format('3840x2160, %s, %s: %.2f ms a frame, %.2f while the size changes', [Kind,
-          (if Style = mdbTile then 'tile' else if Style = mdbStretch then 'stretch' else 'center'),
-          Measure(Picture, Style, 3840, 2160, 0), Measure(Picture, Style, 3840, 2160, 20)]));
+        for var Tone in [100, 40] do
+        begin
+          Background.Style := Style;
+          Background.Saturation := Tone;
+          Background.Opacity := Tone;
+          WriteLn(Format('3840x2160, %s, %s, saturation and opacity %d: %.2f ms a frame, %.2f while the size changes', [Kind,
+            (if Style = mdbTile then 'tile' else if Style = mdbStretch then 'stretch' else 'center'), Tone,
+            Measure(Background, 3840, 2160, 0), Measure(Background, 3840, 2160, 20)]));
+        end;
     finally
-      Picture.Free;
+      Background.Free;
     end;
+  end;
+
+  { what changing the saturation costs, once: a picture as large as the area }
+  var Large := TMdiBackground.Create;
+  try
+    Large.Style := mdbStretch;
+    Large.Picture.LoadFromBytes(WideBitmap(3840, 2160));
+    var Surface := TD2DBitmapCanvas.Create(3840, 2160);
+    try
+      var Pixels: TBytes;
+      SetLength(Pixels, 3840 * 2160 * 4);
+      for var Percent in [100, 99, 98, 98, 97] do
+      begin
+        Large.Saturation := Percent;
+        var Frequency, Before, After: Int64;
+        QueryPerformanceFrequency(Frequency);
+        QueryPerformanceCounter(Before);
+        AssertTrue('a frame', Surface.BeginDraw);
+        Large.Paint(Surface.CurrentTarget, Surface.DeviceGeneration, TRectF.Create(0, 0, 3840, 2160));
+        Surface.EndDraw;
+        Surface.CopyPixelsTo(@Pixels[0], 3840 * 4);
+        QueryPerformanceCounter(After);
+        WriteLn(Format('3840x2160 picture, saturation %d: %.2f ms with reading it back, made %d times', [Percent,
+          (After - Before) * 1000 / Frequency, Large.TonedCount]));
+      end;
+    finally
+      Surface.Free;
+    end;
+  finally
+    Large.Free;
   end;
 end;
 

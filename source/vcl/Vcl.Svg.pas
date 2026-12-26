@@ -258,11 +258,12 @@ type
     /// </summary>
     /// <param name="ABaseline">Y 좌표의 해석 기준. 기본값 <c>sbAuto</c> 는 SVG 기본(베이스라인).</param>
     /// <param name="ATransform">transform 속성 값. 회전 텍스트는 <c>SvgRotate(deg, cx, cy)</c> 로 만든다.</param>
+    /// <param name="ATextLength">0 보다 크면 보는 쪽이 글의 폭을 이 값에 맞춘다(<c>textLength</c>, 글자와 사이를 함께).</param>
     function AddText(AX, AY: Single; const AText: string; AFontSize: Single;
       const AStyle: TSvgStyle; const AFontFamily: string = 'sans-serif';
       AAnchor: TSvgTextAnchor = taStart; AWeight: TSvgFontWeight = fwNormal;
       AFontStyle: TSvgFontStyle = sfsNormal; ABaseline: TSvgBaseline = sbAuto;
-      const ATransform: string = ''): TSvgBuilder; overload;
+      const ATransform: string = ''; ATextLength: Single = 0): TSvgBuilder; overload;
     /// <summary>지정한 기준선 좌표에 텍스트를 추가하고 크기, 채움색, 글꼴, 가로 정렬을 지정한다.</summary>
     function AddText(AX, AY: Single; const AText: string;
       AFontSize: Single = 16; const AFill: string = '#000000';
@@ -531,6 +532,7 @@ type
     FClipDepth: Integer;
     FClipCounter: Integer;
     FGlowCounter: Integer;
+    FFitTextLength: Boolean;
     FFontBold: Boolean;
     FFontFamily: string;
     FFontItalic: Boolean;
@@ -671,6 +673,11 @@ type
     /// <param name="APath">저장할 파일 경로.</param>
     procedure SaveToFile(const APath: string);
 
+    /// <summary>
+    ///   True 면 글 조각마다 잰 폭을 <c>textLength</c> 로 적는다. 보는 쪽(브라우저)의 글꼴이 잰 글꼴과 달라도 글이
+    ///   옆 글과 겹치거나 틈이 벌어지지 않는다. 기본 False.
+    /// </summary>
+    property FitTextLength: Boolean read FFitTextLength write FFitTextLength;
     /// <summary>문서 높이(생성 시 지정).</summary>
     property Height: Integer read FHeight;
     /// <summary>문서 폭(생성 시 지정).</summary>
@@ -1225,7 +1232,7 @@ end;
 function TSvgBuilder.AddText(AX, AY: Single; const AText: string; AFontSize: Single;
   const AStyle: TSvgStyle; const AFontFamily: string; AAnchor: TSvgTextAnchor;
   AWeight: TSvgFontWeight; AFontStyle: TSvgFontStyle; ABaseline: TSvgBaseline;
-  const ATransform: string): TSvgBuilder;
+  const ATransform: string; ATextLength: Single): TSvgBuilder;
 const
   BASELINE_NAMES: array[TSvgBaseline] of string =
     ('', 'text-before-edge', 'central', 'text-after-edge');
@@ -1242,6 +1249,8 @@ begin
     LAttr := LAttr + ' font-style="italic"';
   if ABaseline <> sbAuto then
     LAttr := LAttr + Format(' dominant-baseline="%s"', [BASELINE_NAMES[ABaseline]]);
+  if ATextLength > 0 then
+    LAttr := LAttr + Format(' textLength="%s" lengthAdjust="spacingAndGlyphs"', [FloatStr(ATextLength)]);
   if ATransform <> '' then
     LAttr := LAttr + Format(' transform="%s"', [ATransform]);
 
@@ -3939,7 +3948,14 @@ begin
   FMeasurer.SetFont(FFontFamily, FFontSize, FFontBold, FFontItalic);
   var LLineHeight, LBaseline: Single;
   FMeasurer.MeasureTextLine(LLineHeight, LBaseline, AText);
-  FBuilder.AddText(AX, AY + LBaseline, AText, FontPx, FillStyle(AColor), FFontFamily, ANCHORS[AAlign], LWeight, LStyle, sbAuto, LTransform);
+  var LLength: Single := 0;
+  if FFitTextLength then
+  begin
+    LLength := FMeasurer.MeasureText(AText).Width;
+  end;
+
+  FBuilder.AddText(AX, AY + LBaseline, AText, FontPx, FillStyle(AColor), FFontFamily, ANCHORS[AAlign], LWeight, LStyle, sbAuto,
+    LTransform, LLength);
 end;
 
 procedure TSvgCanvas.DrawTextGlow(const ARect: TRect; const AText: string; AAlignment: TAlignment;

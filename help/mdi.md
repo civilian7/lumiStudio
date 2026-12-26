@@ -47,6 +47,8 @@ end;
 | `MDIOptions` | 아래 "델파이보다 나은 점"의 선택 사항 |
 | `MDIBackground` | 자식 창 뒤에 깔리는 그림 |
 | `MDIBackgroundStyle` | 그 그림을 넣는 방식 |
+| `MDIBackgroundSaturation` | 그 그림의 채도. 0은 회색조, 100은 원래 색(기본값) |
+| `MDIBackgroundOpacity` | 그 그림의 불투명도. 작을수록 배경색과 섞여 연해집니다. 0은 보이지 않고 100은 그대로(기본값) |
 
 ### 배경 그림
 
@@ -70,7 +72,9 @@ MDIBackground = file("images/logo.png")
 MDIBackgroundStyle = mdbCenter
 ```
 
-그림이 덮지 않는 곳과 투명한 곳에는 원래 배경색이 보입니다. 화면 배율이 150%이면 그림도 1.5배로 커집니다. `TImage`와 같습니다. 코드에서 그림을 바꾸면 바로 다시 그리고, `MDIBackground.Clear`로 지웁니다.
+그림이 덮지 않는 곳과 투명한 곳에는 원래 배경색이 보입니다. 화면 배율이 150%이면 그림도 1.5배로 커집니다. `TImage`와 같습니다. 그림이 자식 창보다 눈에 띄면 색과 세기를 낮춥니다. 예를 들어 `MDIBackgroundSaturation := 30`, `MDIBackgroundOpacity := 25`로 둡니다. 둘 다 0에서 100까지이고, 벗어난 값을 넣으면 `ERangeError`가 납니다.
+
+코드에서 그림을 바꾸면 바로 다시 그리고, `MDIBackground.Clear`로 지웁니다.
 
 ## 자식 창
 
