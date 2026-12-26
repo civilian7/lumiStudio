@@ -284,6 +284,7 @@ ComPtr<ICoreWebView2Environment> GetCachedEnvironment() {
 
 static const UINT WM_SC_WARM_TAKEN  = WM_APP + 0x31;
 static const UINT WM_SC_WARM_REFILL = WM_APP + 0x32;
+static const UINT WM_SC_GIVE_BACK = WM_APP + 0x35;    /* 보관 창이 받은 활성화를 돌려준다. lp: 그 전의 창 */
 
 static HWND g_parkHwnd = nullptr;
 static std::vector<ComPtr<ICoreWebView2Controller>> g_warmPool;
@@ -299,7 +300,38 @@ struct WarmTake {
 
 static void RefillWarmPool();
 
+/* 보관 창이 활성 창이 되었다 — 그 전의 창(prev)에 돌려준다. 그 창이 그새 사라졌거나 숨었으면
+   이 스레드의 창 가운데 맨 위의 쓸 수 있는 창. */
+static void GiveActivationBack(HWND park, HWND prev) {
+    if (GetActiveWindow() != park) return;    /* 그새 다른 창이 활성이 되었다 */
+
+    auto usable = [park](HWND w) {
+        return w && w != park && IsWindow(w) && IsWindowVisible(w) && IsWindowEnabled(w) &&
+            GetWindowThreadProcessId(w, nullptr) == GetCurrentThreadId() &&
+            !(GetWindowLongPtrW(w, GWL_EXSTYLE) & WS_EX_NOACTIVATE);
+    };
+
+    if (!usable(prev)) {
+        prev = GetTopWindow(nullptr);
+        while (prev && !usable(prev)) prev = GetWindow(prev, GW_HWNDNEXT);
+    }
+    if (prev) SetActiveWindow(prev);
+}
+
 static LRESULT CALLBACK ParkWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    /* 주의: WebView2 는 숨거나 닫힐 때 쥐고 있던 포커스를 부모 창에 넘긴다. 맡겨진 웹뷰의 부모는 이 창이라
+       화면 밖의 창이 활성 창이 되고 키보드가 앱으로 오지 않는다. 브라우저 프로세스가 나중에 하는 일이라
+       맡기기 전에 포커스를 옮겨 두는 것으로는 막지 못한다. 활성화 도중에 되돌리면 순서가 꼬이므로 부친다. */
+    if (msg == WM_ACTIVATE && LOWORD(wp) != WA_INACTIVE) {
+        PostMessageW(hwnd, WM_SC_GIVE_BACK, 0, lp);
+        return 0;    /* DefWindowProc 은 여기서 포커스까지 가져온다 */
+    }
+
+    if (msg == WM_SC_GIVE_BACK) {
+        GiveActivationBack(hwnd, (HWND)lp);
+        return 0;
+    }
+
     if (msg == WM_SC_WARM_TAKEN) {
         WarmTake* t = (WarmTake*)lp;
         /* 주의: 해제된 컨텍스트에 붙이지 않는다 — 꺼낸 뒤 이 메시지가 처리되기 전에
@@ -322,6 +354,8 @@ static LRESULT CALLBACK ParkWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 /* 예열 컨트롤러가 붙어 있을 창. 화면 밖에 두고 작업표시줄·Alt+Tab 에서 숨긴다.
    주의: 보이는 창이어야 한다 — 숨긴 창에 붙이면 크로미움이 렌더러를 늦게 띄워 예열의
    뜻이 사라진다. 좌표를 -32000 으로 두어 어느 모니터에도 걸리지 않게 한다.
+   주의: 비활성(WS_DISABLED)이어야 한다 — WS_EX_NOACTIVATE 는 마우스만 막는다. 대화상자가 닫힐 때
+   윈도우가 이 창을 다음 활성 창으로 골라, 키보드가 앱으로 오지 않았다.
    주의: 판 200 부터 <b>모든 생성</b>이 이 창에서 낳으므로, 없거나 누가 부숴 버렸으면 다시 만든다.
    주의: 창은 만든 스레드에 묶인다 — 웹뷰는 STA 라 늘 메인(UI) 스레드에서만 만든다는 전제에 기댄다.
    만들지 못하면 nullptr — 부르는 쪽은 ParkOr 로 호스트 창에 물러난다. */
@@ -342,7 +376,7 @@ static HWND EnsureParkWindow() {
     }
 
     g_parkHwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kClass, L"",
-        WS_POPUP | WS_VISIBLE, -32000, -32000, 800, 600,
+        WS_POPUP | WS_VISIBLE | WS_DISABLED, -32000, -32000, 800, 600,
         nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
 
     if (!g_parkHwnd) {
