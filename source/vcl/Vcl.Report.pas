@@ -502,7 +502,7 @@ procedure TReportPainter.PaintMark(ACanvas: TCanvasBase; const AMark: TReportMar
       Stroke.DashPattern := [4, 3]
     else if AMark.LineStyle = lsDot then
       Stroke.DashPattern := [1, 2];
-    if AMark.LineStyle = lsSolid then
+    if AMark.LineStyle in [lsSolid, lsDouble] then
     begin
       { the corners of a frame closed }
       Stroke.StartCap := csSquare;
@@ -555,7 +555,12 @@ begin
       end;
 
     rmLine:
-      if AMark.LineWidth > 0 then
+      if (AMark.LineWidth > 0) and (AMark.LineStyle = lsDouble) then
+      begin
+        for var Line in ReportDoubleLines(AMark) do
+          PaintMark(ACanvas, Line);
+      end
+      else if AMark.LineWidth > 0 then
       begin
         ACanvas.BeginPath;
         ACanvas.MoveTo(AMark.Bounds.Left, AMark.Bounds.Top);

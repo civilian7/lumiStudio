@@ -155,7 +155,8 @@ end;
 
 function LineStyleText(AStyle: TReportLineStyle): string;
 begin
-  Result := if AStyle = lsDash then 'DASH' else if AStyle = lsDot then 'DOT' else 'SOLID';
+  Result := if AStyle = lsDash then 'DASH' else if AStyle = lsDot then 'DOT' else if AStyle = lsDouble then 'DOUBLE_SLIM' else
+    'SOLID';
 end;
 
 { clockwise, 0 up to 360 }
@@ -168,7 +169,8 @@ end;
 
 function TPiece.IsPlain: Boolean;
 begin
-  Result := (Cell.Frame = []) and (Cell.Fill shr 24 = 0) and (TurnOf(Cell.Angle) = 0);
+  Result := (Cell.Frame = []) and (Cell.Fill shr 24 = 0) and (TurnOf(Cell.Angle) = 0) and (Cell.Diagonal = dgNone) and
+    not Cell.Vertical;
 end;
 
 function TPiece.IsOver(const APiece: TPiece): Boolean;
@@ -225,17 +227,22 @@ function TDocumentWriter.BorderNumber(const ACell: TReportCell): Integer;
   function Side(const ATag: string; ASide: TReportSide): string;
   begin
     if ASide in ACell.Frame then
-      Result := Format('<hh:%s type="%s" width="%s" color="%s"/>', [ATag, LineStyleText(ACell.FrameStyle),
-        LineWidthText(ACell.FrameWidth), ColorText(ACell.FrameColor)])
+      Result := Format('<hh:%s type="%s" width="%s" color="%s"/>', [ATag, LineStyleText(ACell.Edges[ASide].Style),
+        LineWidthText(ACell.Edges[ASide].Weight), ColorText(ACell.Edges[ASide].Color)])
     else
       Result := Format('<hh:%s type="NONE" width="0.1 mm" color="#000000"/>', [ATag]);
   end;
 
 begin
   Result := FBorders.NumberOf('threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0">' +
-    '<hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/>' +
+    Format('<hh:slash type="%s" Crooked="0" isCounter="0"/><hh:backSlash type="%s" Crooked="0" isCounter="0"/>',
+    [if ACell.Diagonal in [dgUp, dgBoth] then 'CENTER' else 'NONE', if ACell.Diagonal in [dgDown, dgBoth] then 'CENTER' else
+    'NONE']) +
     Side('leftBorder', rsLeft) + Side('rightBorder', rsRight) + Side('topBorder', rsTop) +
-    Side('bottomBorder', rsBottom) + '<hh:diagonal type="SOLID" width="0.1 mm" color="#000000"/>' +
+    Side('bottomBorder', rsBottom) + (if ACell.Diagonal = dgNone then
+    '<hh:diagonal type="SOLID" width="0.1 mm" color="#000000"/>' else
+    Format('<hh:diagonal type="%s" width="%s" color="%s"/>', [LineStyleText(ACell.DiagonalEdge.Style),
+    LineWidthText(ACell.DiagonalEdge.Weight), ColorText(ACell.DiagonalEdge.Color)])) +
     (if ACell.Fill shr 24 = 0 then '' else Format('<hc:fillBrush><hc:winBrush faceColor="%s" hatchColor="#000000" ' +
     'alpha="0"/></hc:fillBrush>', [ColorText(ACell.Fill)])) + '</hh:borderFill>') + 1;
 end;
@@ -284,7 +291,8 @@ begin
     else '<hh:lineSpacing type="PERCENT" value="100" unit="HWPUNIT"/>');
   Result := FParagraphs.NumberOf('tabPrIDRef="0" condense="0" fontLineHeight="0" snapToGrid="0" ' +
     'suppressLineNumbers="0" checked="0" textDir="LTR"><hh:align horizontal="' + (if AAlign = haCenter then 'CENTER' else
-    if AAlign = haRight then 'RIGHT' else if AAlign = haJustify then 'JUSTIFY' else 'LEFT') + '" vertical="BASELINE"/>' +
+    if AAlign = haRight then 'RIGHT' else if AAlign = haJustify then 'JUSTIFY' else if AAlign = haDistribute then 'DISTRIBUTE' else
+    'LEFT') + '" vertical="BASELINE"/>' +
     '<hh:heading type="NONE" idRef="0" level="0"/><hh:breakSetting breakLatinWord="KEEP_WORD" ' +
     'breakNonLatinWord="KEEP_WORD" widowOrphan="0" keepWithNext="0" keepLines="0" pageBreakBefore="0" ' +
     'lineWrap="BREAK"/><hh:autoSpacing eAsianEng="0" eAsianNum="0"/>' + Margins +
@@ -298,7 +306,8 @@ begin
   for var Mark in APage.Marks do
   begin
     if (Mark.Kind <> rmCell) or (roExport in Mark.HiddenOn) or
-      (Mark.Cell[0].Text = '') and (Mark.Cell[0].Frame = []) and (Mark.Cell[0].Fill shr 24 = 0) then
+      (Mark.Cell[0].Text = '') and (Mark.Cell[0].Frame = []) and (Mark.Cell[0].Fill shr 24 = 0) and
+      (Mark.Cell[0].Diagonal = dgNone) then
       Continue;
 
     var Piece := Default(TPiece);
@@ -308,7 +317,15 @@ begin
     Piece.Top := Min(Mark.Bounds.Top, Mark.Bounds.Bottom);
     Piece.Bottom := Max(Mark.Bounds.Top, Mark.Bounds.Bottom);
 
-    if Piece.Cell.Text <> '' then
+    { on its side there: along the letters is down, and its columns begin at the right }
+    if Piece.Cell.Vertical then
+    begin
+      Piece.Cell.HorzAlign := if Mark.Cell[0].VertAlign = vaTop then haLeft else if Mark.Cell[0].VertAlign = vaBottom then haRight
+        else haCenter;
+      Piece.Cell.VertAlign := if Mark.Cell[0].HorzAlign = haLeft then vaBottom else if Mark.Cell[0].HorzAlign = haRight then vaTop
+        else vaMiddle;
+    end
+    else if Piece.Cell.Text <> '' then
     begin
       var FirstLine: Double := 0;
       var LastLine: Double := 0;
@@ -573,7 +590,7 @@ begin
         Builder.Append(Format('<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" ' +
           'borderFillIDRef="%d"><hp:subList id="" textDirection="%s" lineWrap="%s" vertAlign="%s" linkListIDRef="0" ' +
           'linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">', [BorderNumber(Piece.Cell),
-          if (Turn = 90) or (Turn = 270) then 'VERTICAL' else 'HORIZONTAL',
+          if Piece.Cell.Vertical then 'VERTICALALL' else if (Turn = 90) or (Turn = 270) then 'VERTICAL' else 'HORIZONTAL',
           { one line stays one, whatever the letters are as wide as there }
           if (Piece.Lines = 1) and (Turn = 0) then 'SQUEEZE' else 'BREAK',
           if Piece.Cell.VertAlign = vaTop then 'TOP' else if Piece.Cell.VertAlign = vaBottom then 'BOTTOM' else 'CENTER']));

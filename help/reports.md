@@ -120,7 +120,12 @@ end;
 | `mergeBy` | 합칠 때 함께 비교할 식입니다. 이름이 같은 두 거래처를 나누려면 `"mergeBy": "buyer_code"`로 적습니다 |
 | `overflow` | 높이가 늘지 않는 행(`"canGrow": false`)에서 글이 넘칠 때: `cut`은 남는 줄을 버리고, `shrink`는 글자를 60%까지 줄입니다 |
 | `minRows` | 데이터가 모자라면 빈 행으로 채웁니다 |
-| `frame`, `frameWidth` | 표, 행, 셀의 선. 셀에 적지 않으면 네 변에 선이 있습니다. `frameWidth`가 `0`이면 선이 없습니다 |
+| `frame`, `frameWidth` | 표, 행, 셀의 선. 셀에 적지 않으면 네 변에 선이 있습니다. `frameWidth`가 `0`이면 선이 없습니다. `frameStyle`은 `solid`, `dash`, `dot`, `double` |
+| `borders` | 한 변만 다른 셀의 선. `["top:double 0.4 #000", "left,right:none"]`처럼 변, 모양, 굵기, 색을 적습니다. 맞닿은 두 셀이 다르면 굵은 쪽을, 굵기가 같으면 아래쪽이나 오른쪽 셀의 것을 긋습니다 |
+| `diagonal` | 셀의 사선. `down`은 왼쪽 위에서, `up`은 왼쪽 아래에서 긋고 `both`는 둘 다 긋습니다 |
+| `horzAlign` | `left`, `center`, `right`, `justify`. `distribute`는 줄마다 글자를 너비 전체에 벌립니다(균등 배분) |
+| `vertical` | `true`면 글자를 위에서 아래로 씁니다. 줄을 바꾸면 왼쪽에 새 줄이 섭니다 |
+| `digits` | 셀을 그 수만큼 나눠 오른쪽부터 한 자리씩 찍습니다. 쉼표는 뺍니다. 자리가 모자라면 보통 글로 찍고 `Warnings`에 남깁니다 |
 | `groups` | 소계를 낼 식의 목록입니다. 넓은 것부터 적습니다. 데이터는 `sort`로 같은 차례가 되게 합니다 |
 | `keepTogether` | 첫째 그룹을 쪽 사이에서 나누지 않습니다. 한 쪽보다 긴 그룹은 나눕니다 |
 | `rowsPerPage` | 한 쪽에 넣을 데이터의 행 수 |
@@ -694,7 +699,7 @@ PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁�
 ]}]
 ```
 
-- 항목의 함수는 `item`을 받습니다. `name`, `type`, `visible`이 있고 글 항목은 `text`, `value`, `format`, `color`, `fill`, `bold`, `italic`, `underline`, `strikeout`, `fontSize`, `fontName`, `horzAlign`(`left` `center` `right` `justify`)도 있습니다. 함수가 바꾼 값대로 찍습니다.
+- 항목의 함수는 `item`을 받습니다. `name`, `type`, `visible`이 있고 글 항목은 `text`, `value`, `format`, `color`, `fill`, `bold`, `italic`, `underline`, `strikeout`, `fontSize`, `fontName`, `horzAlign`(`left` `center` `right` `justify` `distribute`)도 있습니다. 함수가 바꾼 값대로 찍습니다.
 - `name`, `type`, `kind`, `page`, `repeated`, `sender`는 읽기 전용입니다. 여기에 값을 넣거나 `item.colour`처럼 없는 속성에 값을 넣으면 오류입니다. `color`에 `red`, `bold`에 `1`을 넣는 것처럼 맞지 않는 값도 오류입니다.
 - `value`만 바꾸면 항목의 서식을 입혀 찍고 Excel 파일에도 새 값이 들어갑니다. `text`만 바꾸면 Excel에도 그 글이 들어갑니다. 둘 다 바꾸면 종이에는 `text`, Excel에는 `value`가 들어갑니다.
 - 다른 항목에는 저마다의 속성이 있습니다. 바코드는 `text`, 체크 상자는 `checked`, 선은 `color`와 `lineWidth`, 도형은 `color`, `lineWidth`, `fill`입니다.

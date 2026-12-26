@@ -42,6 +42,16 @@ type
     Rise: Integer;
   end;
 
+  { a line on a side of a cell }
+  TReportEdge = record
+    Style: TReportLineStyle;
+    Width: Double;
+    Color: TReportColor;
+    { how thick it looks: of two lines on one place the greater is drawn }
+    function Weight: Double;
+    function IsLike(const AEdge: TReportEdge): Boolean;
+  end;
+
   TReportCell = record
     { as printed }
     Text: string;
@@ -51,10 +61,14 @@ type
     FontName: string;
     FontSize: Double;
     Bold, Italic, Underline, Strikeout: Boolean;
-    Color, Fill, FrameColor: TReportColor;
+    Color, Fill: TReportColor;
+    { the sides that have a line, and their lines }
     Frame: TReportSides;
-    FrameWidth: Double;
-    FrameStyle: TReportLineStyle;
+    Edges: array[TReportSide] of TReportEdge;
+    Diagonal: TReportDiagonal;
+    DiagonalEdge: TReportEdge;
+    { its letters under one another }
+    Vertical: Boolean;
     HorzAlign: TReportHorzAlign;
     VertAlign: TReportVertAlign;
     Wrap: Boolean;
@@ -189,6 +203,11 @@ type
 
 const
   MillimetresPerPoint = 25.4 / 72;
+
+{ A double line is two strokes: how wide each is, and how far from the middle. Never so close that they are one }
+procedure ReportDoubleStroke(AWidth: Double; out AStroke, AOffset: Double);
+{ and the two for a line's bounds }
+function ReportDoubleLines(const AMark: TReportMark): TArray<TReportMark>;
 
 implementation
 
@@ -343,6 +362,49 @@ begin
   Result := '';
   for var I := 0 to FPages.Count - 1 do
     Result := Result + (if I = 0 then '' else #12) + FPages[I].ToText;
+end;
+{$ENDREGION}
+
+{$REGION 'lines'}
+procedure ReportDoubleStroke(AWidth: Double; out AStroke, AOffset: Double);
+begin
+  AStroke := Max(AWidth / 3, 0.1);
+  AOffset := Max(AWidth / 3, 0.17);
+end;
+
+function ReportDoubleLines(const AMark: TReportMark): TArray<TReportMark>;
+begin
+  var Long := Hypot(AMark.Bounds.Width, AMark.Bounds.Height);
+  var Stroke, Offset: Double;
+  ReportDoubleStroke(AMark.LineWidth, Stroke, Offset);
+  var One := AMark;
+  One.LineStyle := lsSolid;
+  One.LineWidth := Stroke;
+  if Long < 1E-6 then
+    Exit([One]);
+
+  var Across := -AMark.Bounds.Height / Long * Offset;
+  var Down := AMark.Bounds.Width / Long * Offset;
+  var Other := One;
+  One.Bounds.Left := One.Bounds.Left + Across;
+  One.Bounds.Top := One.Bounds.Top + Down;
+  Other.Bounds.Left := Other.Bounds.Left - Across;
+  Other.Bounds.Top := Other.Bounds.Top - Down;
+  Result := [One, Other];
+end;
+
+function TReportEdge.Weight: Double;
+begin
+  if Style <> lsDouble then
+    Exit(Width);
+  var Stroke, Offset: Double;
+  ReportDoubleStroke(Width, Stroke, Offset);
+  Result := 2 * Offset + Stroke;
+end;
+
+function TReportEdge.IsLike(const AEdge: TReportEdge): Boolean;
+begin
+  Result := (Style = AEdge.Style) and (Color = AEdge.Color) and SameValue(Width, AEdge.Width, 1E-6);
 end;
 {$ENDREGION}
 

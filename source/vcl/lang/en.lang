@@ -4438,6 +4438,7 @@ Reporting.Model.SReportMasterCircle=The masters lead back to the query itself: %
 Reporting.Model.SReportMasterNoLink=A query with a master needs a link
 Reporting.Model.SReportLinkColumn=A column that is not in the data: %s
 Reporting.Model.SReportTableGroup=The groups of the table have no number %d
+Reporting.Model.SReportBadBorder=Not "side:style width color": %s
 Reporting.Script.SReportScriptNoField=No such field: %s
 Reporting.Script.SReportScriptNoParameter=No such parameter: %s
 Reporting.Script.SReportScriptOutside=The values of the report cannot be read outside a function

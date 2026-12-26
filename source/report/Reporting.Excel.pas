@@ -167,12 +167,14 @@ begin
     Result := Result + '"';
 end;
 
-function BorderOf(const AMark: TReportCell): string;
+{ thin and dashed ones have a thicker kin there, a dotted one has none }
+function BorderOf(const AEdge: TReportEdge): string;
 begin
-  var Line := if AMark.FrameStyle = lsDash then 'dashed' else if AMark.FrameStyle = lsDot then 'dotted' else
-    if AMark.FrameWidth < 0.08 then 'hair' else if AMark.FrameWidth <= 0.35 then 'thin' else
-    if AMark.FrameWidth <= 0.7 then 'medium' else 'thick';
-  Result := Format('style="%s"><color %s/>', [Line, ColorXml(AMark.FrameColor)]);
+  var Line := if AEdge.Style = lsDouble then 'double' else if AEdge.Style = lsDot then 'dotted' else
+    if AEdge.Style = lsDash then (if AEdge.Width <= 0.35 then 'dashed' else 'mediumDashed') else
+    if AEdge.Width < 0.08 then 'hair' else if AEdge.Width <= 0.35 then 'thin' else
+    if AEdge.Width <= 0.7 then 'medium' else 'thick';
+  Result := Format('style="%s"><color %s/>', [Line, ColorXml(AEdge.Color)]);
 end;
 {$ENDREGION}
 
@@ -266,7 +268,8 @@ begin
       case Mark.Kind of
         rmCell:
           { an empty text without a look is nothing }
-          if (Mark.Cell[0].Text <> '') or (Mark.Cell[0].Frame <> []) or (Mark.Cell[0].Fill shr 24 <> 0) then
+          if (Mark.Cell[0].Text <> '') or (Mark.Cell[0].Frame <> []) or (Mark.Cell[0].Fill shr 24 <> 0) or
+            (Mark.Cell[0].Diagonal <> dgNone) then
             Take(ASheet.Cells, Mark, Mark.Bounds);
 
         rmLine:
@@ -387,7 +390,9 @@ end;
 
 function TWorkbookWriter.StyleOf(const ACell: TReportCell; const AGrid: TGridCell; AHasCell: Boolean): Integer;
 begin
-  var Border := '<border>';
+  { of merged cells each has it, and Excel draws one }
+  var Border := '<border' + (if ACell.Diagonal in [dgUp, dgBoth] then ' diagonalUp="1"' else '') +
+    (if ACell.Diagonal in [dgDown, dgBoth] then ' diagonalDown="1"' else '') + '>';
   for var Side := sdLeft to sdBottom do
   begin
     var SideName := if Side = sdLeft then 'left' else if Side = sdRight then 'right' else if Side = sdTop then 'top'
@@ -397,7 +402,8 @@ begin
     else
       Border := Border + '<' + SideName + ' ' + AGrid.Borders[Side] + '</' + SideName + '>';
   end;
-  var BorderNumber := FBorders.NumberOf(Border + '<diagonal/></border>');
+  var BorderNumber := FBorders.NumberOf(Border + (if ACell.Diagonal = dgNone then '<diagonal/>' else
+    '<diagonal ' + BorderOf(ACell.DiagonalEdge) + '</diagonal>') + '</border>');
   var FillNumber := if AGrid.Fill shr 24 = 0 then 0 else FFills.NumberOf(
     '<fill><patternFill patternType="solid"><fgColor ' + ColorXml(AGrid.Fill) +
     '/><bgColor indexed="64"/></patternFill></fill>');
@@ -422,14 +428,18 @@ begin
   end;
 
   var Across := if ACell.HorzAlign = haCenter then 'center' else if ACell.HorzAlign = haRight then 'right' else
-    if ACell.HorzAlign = haJustify then 'justify' else 'left';
+    if ACell.HorzAlign = haJustify then 'justify' else if (ACell.HorzAlign = haDistribute) and not ACell.Vertical then
+    'distributed' else if ACell.HorzAlign = haDistribute then 'center' else 'left';
   var Down := if ACell.VertAlign = vaTop then 'top' else if ACell.VertAlign = vaMiddle then 'center' else 'bottom';
   { clockwise there: 91 is one degree }
   var Turn := Round(ACell.Angle) mod 360;
   if Turn < 0 then
     Inc(Turn, 360);
   var Rotation := '';
-  if (Turn > 0) and (Turn <= 90) then
+  if ACell.Vertical then
+    { the letters under one another }
+    Rotation := ' textRotation="255"'
+  else if (Turn > 0) and (Turn <= 90) then
     Rotation := Format(' textRotation="%d"', [90 + Turn])
   else if Turn >= 270 then
     Rotation := Format(' textRotation="%d"', [360 - Turn]);
@@ -534,7 +544,6 @@ begin
         Heights[Area.Bottom - 1] := Heights[Area.Bottom - 1] + Max(Missing, 0);
       end;
 
-      var Border := BorderOf(Piece.Mark.Cell[0]);
       for var J := Area.Top to Area.Bottom - 1 do
         for var K := Area.Left to Area.Right - 1 do
         begin
@@ -542,13 +551,13 @@ begin
           Grid[J, K].IsFirst := (J = Area.Top) and (K = Area.Left);
           Grid[J, K].Fill := Piece.Mark.Cell[0].Fill;
           if (rsLeft in Piece.Mark.Cell[0].Frame) and (K = Area.Left) then
-            Grid[J, K].Borders[sdLeft] := Border;
+            Grid[J, K].Borders[sdLeft] := BorderOf(Piece.Mark.Cell[0].Edges[rsLeft]);
           if (rsRight in Piece.Mark.Cell[0].Frame) and (K = Area.Right - 1) then
-            Grid[J, K].Borders[sdRight] := Border;
+            Grid[J, K].Borders[sdRight] := BorderOf(Piece.Mark.Cell[0].Edges[rsRight]);
           if (rsTop in Piece.Mark.Cell[0].Frame) and (J = Area.Top) then
-            Grid[J, K].Borders[sdTop] := Border;
+            Grid[J, K].Borders[sdTop] := BorderOf(Piece.Mark.Cell[0].Edges[rsTop]);
           if (rsBottom in Piece.Mark.Cell[0].Frame) and (J = Area.Bottom - 1) then
-            Grid[J, K].Borders[sdBottom] := Border;
+            Grid[J, K].Borders[sdBottom] := BorderOf(Piece.Mark.Cell[0].Edges[rsBottom]);
         end;
       if (Area.Right - Area.Left > 1) or (Area.Bottom - Area.Top > 1) then
         Merges.Add(Format('%s%d:%s%d', [ColumnName(Area.Left + 1), Area.Top + 1, ColumnName(Area.Right), Area.Bottom]));
@@ -561,10 +570,10 @@ begin
       var Right := ReportEdgeAt(Columns, Piece.Right);
       var Top := ReportEdgeAt(Rows, Piece.Top);
       var Bottom := ReportEdgeAt(Rows, Piece.Bottom);
-      var Look := Default(TReportCell);
-      Look.FrameWidth := Piece.Mark.LineWidth;
-      Look.FrameColor := Piece.Mark.Color;
-      Look.FrameStyle := Piece.Mark.LineStyle;
+      var Look: TReportEdge;
+      Look.Width := Piece.Mark.LineWidth;
+      Look.Color := Piece.Mark.Color;
+      Look.Style := Piece.Mark.LineStyle;
       var Border := BorderOf(Look);
       var IsLine := Piece.Mark.Kind = rmLine;
       var IsLevel := IsLine and (Piece.Bottom - Piece.Top <= ReportEdgeStep);

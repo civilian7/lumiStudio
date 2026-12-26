@@ -888,12 +888,13 @@ begin
 
         rmLine:
           if Mark.LineWidth > 0 then
-            Builder.Append('q ').Append(AlphaText(Mark.Color)).Append(Pen(Mark))
-              { square ends: the corners of a frame closed }
-              .Append(if Mark.LineStyle = lsSolid then '2 J ' else '')
-              .Append(Format('%s %s m %s %s l S Q'#10, [Num(Mark.Bounds.Left * PointsPerMm),
-              Num((APage.Height - Mark.Bounds.Top) * PointsPerMm), Num(Mark.Bounds.Right * PointsPerMm),
-              Num((APage.Height - Mark.Bounds.Bottom) * PointsPerMm)]));
+            for var Line in (if Mark.LineStyle = lsDouble then ReportDoubleLines(Mark) else [Mark]) do
+              Builder.Append('q ').Append(AlphaText(Line.Color)).Append(Pen(Line))
+                { square ends: the corners of a frame closed }
+                .Append(if Line.LineStyle = lsSolid then '2 J ' else '')
+                .Append(Format('%s %s m %s %s l S Q'#10, [Num(Line.Bounds.Left * PointsPerMm),
+                Num((APage.Height - Line.Bounds.Top) * PointsPerMm), Num(Line.Bounds.Right * PointsPerMm),
+                Num((APage.Height - Line.Bounds.Bottom) * PointsPerMm)]));
 
         rmText:
           WriteTextMark(Builder, APage, Mark);

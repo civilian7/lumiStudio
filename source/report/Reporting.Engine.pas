@@ -179,8 +179,11 @@ type
     Overflow: TReportOverflow;
     Source: string;
     IsHtml: Boolean;
+    IsVertical: Boolean;
     Wrap: TReportWrap;
     LineSpacing: Double;
+    { of a cell with Digits, on its first place: the whole text, for the signed code }
+    SignText: string;
   end;
 
   { A mark on a band, with what it takes of the band's height: where a page may be cut }
@@ -418,7 +421,8 @@ type
     function EvaluateHtml(const ASource, AFormat: string; AHideZero, ATagsInData: Boolean; out AValue: Variant;
       out AUsedFormat: string): string;
     function LayoutText(AIsHtml: Boolean; const ALook: TTextLook; const AText: string; ARoom: Double; AWrap: TReportWrap;
-      ALineSpacing: Double; out AParts: TArray<TReportCellPart>; AScale: Double = 1): TReportTextLayout;
+      ALineSpacing: Double; out AParts: TArray<TReportCellPart>; AScale: Double = 1;
+      AVertical: Boolean = False): TReportTextLayout;
     { ABox.Layout and its look made smaller until they fit in ABounds; False: they stay as they are }
     function ShrinkText(var ABox: TCellBox; const ABounds: TReportRect; out AParts: TArray<TReportCellPart>): Boolean;
     { some of a text is not printed }
@@ -434,6 +438,9 @@ type
     procedure AddShape(AImage: TBandImage; AItem: TReportShapeItem; const ABounds: TReportRect;
       const AChange: TItemChange);
     procedure AddImage(AImage: TBandImage; AItem: TReportImageItem; const ABounds: TReportRect);
+    { a cell of Digits places; False: the text has more characters than places, or it is no single line }
+    function AddDigits(AImage: TBandImage; AItem: TReportItem; ACell: TReportTableCell; const ABounds: TReportRect;
+      const ALook: TTextLook; const AText: string; AMerged: Boolean): Boolean;
     procedure NoteSigned(const AName, AText: string);
     function SignatureRoom: TReportRect;
     { AError says why there is none }
@@ -1976,6 +1983,22 @@ begin
     AddLine(AImage, AItem, ABounds.Left, ABounds.Bottom, ABounds.Right, ABounds.Bottom, ALook);
 end;
 
+procedure AddDiagonal(AImage: TBandImage; const ACell: TReportMark);
+begin
+  var Which := ACell.Cell[0].Diagonal;
+  for var Line in [dgDown, dgUp] do
+    if (Which = Line) or (Which = dgBoth) then
+    begin
+      var Mark := NewMark(rmLine, if Line = dgDown then ACell.Bounds else TReportRect.Make(ACell.Bounds.Left,
+        ACell.Bounds.Bottom, ACell.Bounds.Width, -ACell.Bounds.Height), nil);
+      Mark.Source := ACell.Source;
+      Mark.Color := ACell.Cell[0].DiagonalEdge.Color;
+      Mark.LineWidth := ACell.Cell[0].DiagonalEdge.Width;
+      Mark.LineStyle := ACell.Cell[0].DiagonalEdge.Style;
+      AddMark(AImage, Mark, ACell.Bounds.Top, ACell.Bounds.Bottom);
+    end;
+end;
+
 { the last cell added }
 procedure MarkSigned(AImage: TBandImage; const AName: string);
 begin
@@ -2080,6 +2103,34 @@ begin
   end;
 end;
 
+{ the letters of a line over ARoom, each a run of its own; one letter stays a line to be put in the middle }
+procedure SpreadLine(AFonts: TReportFonts; ASize: Double; ARoom: Double; var ALine: TReportTextLine);
+begin
+  var Runs: TArray<TReportTextRun>;
+  for var Run in ALine.Runs do
+  begin
+    var Position := 1;
+    while Position <= Length(Run.Text) do
+    begin
+      var Size: Integer;
+      ReportCodeAt(Run.Text, Position, Size);
+      var One := Run;
+      One.Text := Copy(Run.Text, Position, Size);
+      One.Width := ReportTextWidth(AFonts, Run.Face, if ASize > 0 then ASize else Run.FontSize, One.Text);
+      Runs := Runs + [One];
+      Inc(Position, Size);
+    end;
+  end;
+  if (Length(Runs) < 2) or (ALine.Width >= ARoom) then
+    Exit;
+
+  var Gap := (ARoom - ALine.Width) / High(Runs);
+  for var I := 0 to High(Runs) - 1 do
+    Runs[I].Width := Runs[I].Width + Gap;
+  ALine.Runs := Runs;
+  ALine.Width := ARoom;
+end;
+
 procedure TReportEngine.AddTextLines(AImage: TBandImage; AItem: TReportItem; const ABounds: TReportRect;
   const ALook: TTextLook; const ALayout: TReportTextLayout; AHorzAlign: TReportHorzAlign;
   AVertAlign: TReportVertAlign; APadding: Double; AAngle: Double);
@@ -2124,8 +2175,13 @@ begin
     var Baseline := LineTop + (if ALayout.IsRich then Line.Gap + Line.Ascent else ALayout.Ascent);
     LineTop := LineTop + Line.Gap;
     var LineLeft := Inner.Left + Line.Indent;
-    case if Line.HasAlign then Line.Align else AHorzAlign of
-      haCenter: LineLeft := LineLeft + (Room - Line.Width) / 2;
+    var LineAlign := if Line.HasAlign then Line.Align else AHorzAlign;
+    if ALayout.IsUpright and (LineAlign in [haJustify, haDistribute]) then
+      LineAlign := haCenter;
+    if (LineAlign = haDistribute) and not Line.IsRule then
+      SpreadLine(FPages.Fonts, if ALayout.IsRich then 0 else ALook.FontSize, Room, Line);
+    case LineAlign of
+      haCenter, haDistribute: LineLeft := LineLeft + (Room - Line.Width) / 2;
       haRight: LineLeft := Inner.Right - Line.Width;
       haJustify:
         if not Line.EndsParagraph and (Line.SpaceCount > 0) then
@@ -2144,6 +2200,11 @@ begin
         Extra, Line, ALook, AAngle);
     for var Run in Line.Runs do
     begin
+      if Run.Text = '' then
+      begin
+        LineLeft := LineLeft + Run.Width;
+        Continue;
+      end;
       var Mark := NewMark(rmText, TReportRect.Make(LineLeft, Baseline - Run.Rise, Run.Width, LineHeight),
         AItem);
       Mark.Text := Run.Text;
@@ -2184,6 +2245,13 @@ begin
   end;
 end;
 
+function EdgeOf(const ALook: TTextLook): TReportEdge;
+begin
+  Result.Style := ALook.FrameStyle;
+  Result.Width := ALook.FrameWidth;
+  Result.Color := ALook.FrameColor;
+end;
+
 { ADrawn: its marks are there already, this one is for a file of cells. Else the box and the text are drawn when the band
   goes on the page }
 procedure TReportEngine.AddCell(AImage: TBandImage; AItem: TReportItem; const ABounds: TReportRect;
@@ -2210,9 +2278,8 @@ begin
   Placed.Mark.Cell[0].Color := ALook.Color;
   Placed.Mark.Cell[0].Fill := ALook.Fill;
   Placed.Mark.Cell[0].Frame := ALook.Frame;
-  Placed.Mark.Cell[0].FrameColor := ALook.FrameColor;
-  Placed.Mark.Cell[0].FrameWidth := ALook.FrameWidth;
-  Placed.Mark.Cell[0].FrameStyle := ALook.FrameStyle;
+  for var Side := Low(TReportSide) to High(TReportSide) do
+    Placed.Mark.Cell[0].Edges[Side] := EdgeOf(ALook);
   Placed.Mark.Cell[0].HorzAlign := AHorzAlign;
   Placed.Mark.Cell[0].VertAlign := AVertAlign;
   Placed.Mark.Cell[0].Angle := AAngle;
@@ -2506,8 +2573,43 @@ begin
   Placed.Box[0].Overflow := ACell.Overflow;
   Placed.Box[0].Source := ASource;
   Placed.Box[0].IsHtml := ACell.Html;
+  Placed.Box[0].IsVertical := ACell.Vertical;
   Placed.Box[0].Wrap := ACell.Wrap;
   Placed.Box[0].LineSpacing := ACell.LineSpacing;
+  AImage.Marks[AImage.Marks.Count - 1] := Placed;
+end;
+
+{ the sides that are not as the frame of the cell just added, and its diagonal }
+procedure MarkLines(AImage: TBandImage; ACell: TReportTableCell; const ALook: TTextLook);
+const
+  UsualWidth = 0.2;
+begin
+  if not ACell.Vertical and (ACell.Diagonal = dgNone) and (ACell.Borders.Count = 0) then
+    Exit;
+
+  var Placed := AImage.Marks.Last;
+  Placed.Mark.Cell[0].Vertical := ACell.Vertical and not ACell.Html;
+  Placed.Mark.Cell[0].Diagonal := ACell.Diagonal;
+  Placed.Mark.Cell[0].DiagonalEdge := EdgeOf(ALook);
+  if ALook.FrameWidth <= 0 then
+    Placed.Mark.Cell[0].DiagonalEdge.Width := UsualWidth;
+  for var Line in ACell.Borders do
+  begin
+    var Edge := EdgeOf(ALook);
+    if Edge.Width <= 0 then
+      Edge.Width := UsualWidth;
+    var Sides: TReportSides;
+    if not ParseReportBorder(Line, Sides, Edge.Style, Edge.Width, Edge.Color) then
+      Continue;
+    for var Side in Sides do
+      if Edge.Width > 0 then
+      begin
+        Include(Placed.Mark.Cell[0].Frame, Side);
+        Placed.Mark.Cell[0].Edges[Side] := Edge;
+      end
+      else
+        Exclude(Placed.Mark.Cell[0].Frame, Side);
+  end;
   AImage.Marks[AImage.Marks.Count - 1] := Placed;
 end;
 
@@ -2519,6 +2621,54 @@ begin
   var Placed := AImage.Marks.Last;
   Placed.Box[0].Merged := True;
   AImage.Marks[AImage.Marks.Count - 1] := Placed;
+end;
+
+function TReportEngine.AddDigits(AImage: TBandImage; AItem: TReportItem; ACell: TReportTableCell;
+  const ABounds: TReportRect; const ALook: TTextLook; const AText: string; AMerged: Boolean): Boolean;
+begin
+  { the places are the thousands' separators }
+  var Letters := Trim(AText).Replace(',', '').Replace(' ', '');
+  if (Length(Letters) > ACell.Digits) or (Pos(#10, Letters) > 0) then
+    Exit(False);
+
+  var Width := ABounds.Width / ACell.Digits;
+  for var I := 0 to ACell.Digits - 1 do
+  begin
+    var Place := I - (ACell.Digits - Length(Letters));
+    var Letter := if Place >= 0 then Letters[Place + 1] else '';
+    { a digit is a number in a file of cells, too }
+    var Value: Variant := Null;
+    if (Letter >= '0') and (Letter <= '9') then
+      Value := StrToInt(Letter);
+    var Parts: TArray<TReportCellPart>;
+    AddCell(AImage, AItem, TReportRect.Make(ABounds.Left + I * Width, ABounds.Top, Width, ABounds.Height), ALook,
+      LayoutText(False, ALook, Letter, Width, wrNone, ACell.LineSpacing, Parts), Letter, '', Value, haCenter,
+      ACell.VertAlign, 0, 0, False);
+    MarkLines(AImage, ACell, ALook);
+
+    { between two places the frame's line, whatever the cell's own sides are }
+    var Placed := AImage.Marks.Last;
+    Placed.Mark.Cell[0].Diagonal := dgNone;
+    Placed.Mark.Cell[0].Vertical := False;
+    for var Side in [rsLeft, rsRight] do
+    begin
+      if I = (if Side = rsLeft then 0 else ACell.Digits - 1) then
+        Continue;
+      Placed.Mark.Cell[0].Edges[Side] := EdgeOf(ALook);
+      if ALook.Frame <> [] then
+        Include(Placed.Mark.Cell[0].Frame, Side)
+      else
+        Exclude(Placed.Mark.Cell[0].Frame, Side);
+    end;
+    if I = 0 then
+    begin
+      Placed.Mark.Cell[0].SignAs := ACell.SignAs;
+      Placed.Box[0].SignText := Letters;
+    end;
+    AImage.Marks[AImage.Marks.Count - 1] := Placed;
+    MarkMerged(AImage, AMerged);
+  end;
+  Result := True;
 end;
 
 { the mark just added is a link }
@@ -3100,6 +3250,11 @@ end;
 {$ENDREGION}
 
 {$REGION 'the table'}
+function HasPlaces(ACell: TReportTableCell): Boolean;
+begin
+  Result := (ACell.Digits > 1) and not ACell.Html;
+end;
+
 function TReportEngine.BuildTable(AItem: TReportTableItem): TBandImage;
 type
   { a column's cell that goes on as long as the text stays }
@@ -3164,6 +3319,8 @@ begin
       SetLength(Values, Length(Places));
       var Aligns: TArray<TReportHorzAlign>;
       var Hidden: TArray<Boolean>;
+      var Angles: TArray<Double>;
+      SetLength(Angles, Length(Places));
       SetLength(Aligns, Length(Places));
       SetLength(Hidden, Length(Places));
       for var I := 0 to High(Places) do
@@ -3212,10 +3369,13 @@ begin
           end;
           Hidden[I] := not IsShown;
         end;
-        var OnSide := (Cell.Angle = 90) or (Cell.Angle = 270);
+        { the letters under one another: there is nothing to turn }
+        Angles[I] := if Cell.Vertical and not Cell.Html then 0 else Cell.Angle;
+        var OnSide := (Angles[I] = 90) or (Angles[I] = 270);
         var Room := (if OnSide then Down[Place.Row + Place.RowSpan] - Down[Place.Row] else
           Across[Place.Column + Place.ColumnSpan] - Across[Place.Column]) - 2 * Cell.Padding;
-        Layouts[I] := LayoutText(Cell.Html, Looks[I], Texts[I], Room, Cell.Wrap, Cell.LineSpacing, Parts[I]);
+        Layouts[I] := LayoutText(Cell.Html, Looks[I], Texts[I], Room, if HasPlaces(Cell) then wrNone else Cell.Wrap,
+          Cell.LineSpacing, Parts[I], 1, Cell.Vertical);
         Printed[I] := if Cell.Html then TextOfParts(Parts[I]) else Texts[I];
       end;
 
@@ -3226,7 +3386,7 @@ begin
           begin
             var Place := Places[I];
             if (Place.Row < AFirst) or (Place.Row > ALast) or ((Place.RowSpan > 1) <> Merged) or Hidden[I] or
-              (Place.Cell.Angle = 90) or (Place.Cell.Angle = 270) then
+              (Angles[I] = 90) or (Angles[I] = 270) then
               Continue;
             var Last := Place.Row + Place.RowSpan - 1;
             while (Last > Place.Row) and (Heights[Last - AFirst] = 0) do
@@ -3260,7 +3420,7 @@ begin
         { the script left it out: a hole, and the end of what went on above it }
         if Hidden[I] then
         begin
-          if Cell.MergeSame then
+          if Cell.MergeSame and not HasPlaces(Cell) then
           begin
             StillSame := False;
             Running[Place.Column].Mark := -1;
@@ -3269,7 +3429,8 @@ begin
         end;
 
         { over the rows of the data only when it is as high as they are }
-        if Cell.MergeSame and (AItem.Rows[Place.Row].Kind = rkData) and (Place.RowSpan = ALast - AFirst + 1) and
+        if Cell.MergeSame and not HasPlaces(Cell) and (AItem.Rows[Place.Row].Kind = rkData) and
+          (Place.RowSpan = ALast - AFirst + 1) and
           not FDesigning then
         begin
           var Key := Texts[I];
@@ -3296,16 +3457,44 @@ begin
           Continue;
         end;
 
-        AddCell(Image, AItem, TReportRect.Make(Across[Place.Column], CellTop,
-          Across[Place.Column + Place.ColumnSpan] - Across[Place.Column], CellBottom - CellTop), Looks[I], Layouts[I],
-          Printed[I], Formats[I], Values[I], Aligns[I], Cell.VertAlign, Cell.Padding, Cell.Angle,
-          Cell.Wrap <> wrNone);
+        var Area := TReportRect.Make(Across[Place.Column], CellTop,
+          Across[Place.Column + Place.ColumnSpan] - Across[Place.Column], CellBottom - CellTop);
+        var IsLink := (Cell.Target <> '') and not FDesigning and not ((FContexts <> nil) and
+          FContexts[High(FContexts)].Blank);
+        if HasPlaces(Cell) and not FDesigning then
+        begin
+          var FirstPlace := Image.Marks.Count;
+          if AddDigits(Image, AItem, Cell, Area, Looks[I], Texts[I], Place.RowSpan > 1) then
+          begin
+            if IsLink then
+            begin
+              var Placed := Image.Marks[FirstPlace];
+              for var K := FirstPlace to Image.Marks.Count - 1 do
+              begin
+                Placed := Image.Marks[K];
+                Placed.Target := Trim(TemplateOf(Cell.Target).Evaluate(Self, ''));
+                Image.Marks[K] := Placed;
+              end;
+            end;
+            Continue;
+          end;
+          { more than there are places: as it is, and said }
+          NoteCut(AItem, Layouts[I]);
+        end;
+
+        AddCell(Image, AItem, Area, Looks[I], Layouts[I], Printed[I], Formats[I], Values[I], Aligns[I], Cell.VertAlign,
+          Cell.Padding, Angles[I], Cell.Wrap <> wrNone);
+        MarkLines(Image, Cell, Looks[I]);
         MarkParts(Image, Parts[I]);
         MarkMerged(Image, Place.RowSpan > 1);
         MarkShrunk(Image, Cell, Texts[I]);
         MarkSigned(Image, Cell.SignAs);
-        if (Cell.Target <> '') and not FDesigning and not ((FContexts <> nil) and FContexts[High(FContexts)].Blank) then
+        if IsLink then
           MarkTarget(Image, TemplateOf(Cell.Target).Evaluate(Self, ''));
+        if HasPlaces(Cell) and FDesigning and (Looks[I].Frame <> []) then
+          for var K := 1 to Cell.Digits - 1 do
+            AddLine(Image, AItem, Area.Left + Area.Width * K / Cell.Digits, Area.Top, Area.Left + Area.Width * K / Cell.Digits,
+              Area.Bottom, Looks[I]);
       end;
       Bottom := Tops[High(Tops)];
     end;
@@ -3558,9 +3747,16 @@ end;
 
 { the text broken into lines; AParts: of a text with tags, each with its look }
 function TReportEngine.LayoutText(AIsHtml: Boolean; const ALook: TTextLook; const AText: string; ARoom: Double;
-  AWrap: TReportWrap; ALineSpacing: Double; out AParts: TArray<TReportCellPart>; AScale: Double): TReportTextLayout;
+  AWrap: TReportWrap; ALineSpacing: Double; out AParts: TArray<TReportCellPart>; AScale: Double;
+  AVertical: Boolean): TReportTextLayout;
 begin
   AParts := nil;
+  if AVertical and not AIsHtml then
+  begin
+    Result := LayoutReportColumns(FPages.Fonts, ALook.Face, ALook.FontSize * AScale, AText, ALineSpacing);
+    Result.Source := AText;
+    Exit;
+  end;
   if not AIsHtml then
   begin
     Result := LayoutReportText(FPages.Fonts, ALook.Face, ALook.FontSize * AScale, AText, ARoom, AWrap, ALineSpacing);
@@ -3632,14 +3828,15 @@ begin
   var Fits := False;
   for var IsLast := False to True do
   begin
-    if Fits or IsLast and (ABox.Wrap <> wrWord) then
+    if Fits or IsLast and ((ABox.Wrap <> wrWord) or ABox.IsVertical) then
       Break;
     var Wrap := if IsLast then wrLetter else ABox.Wrap;
     Percent := if IsLast then 100 + StepPercent else 100;
     repeat
       Dec(Percent, StepPercent);
       var Spacing := ABox.LineSpacing * (1 - (1 - ClosestLines) * (100 - Percent) / (100 - SmallestPercent));
-      ABox.Layout := LayoutText(ABox.IsHtml, ABox.Look, ABox.Source, Room.Width, Wrap, Spacing, AParts, Percent / 100);
+      ABox.Layout := LayoutText(ABox.IsHtml, ABox.Look, ABox.Source, Room.Width, Wrap, Spacing, AParts, Percent / 100,
+        ABox.IsVertical);
       Fits := TextFits(ABox.Layout, Room);
     until Fits or (Percent <= SmallestPercent);
   end;
@@ -4121,14 +4318,243 @@ begin
   Result := FRow <= FTop + Tolerance;
 end;
 
+{ The lines of a table's cells: where two cells touch one line is drawn, the thicker, and of two as thick the lower or
+  the right cell's. The cells get it too, for the files that draw their own. ALines: after which mark each is drawn }
+procedure JoinCellLines(AImage: TBandImage; ALines: TList<TPair<Integer, TReportMark>>);
+type
+  { a side of a cell: a level one goes across at Place }
+  TCellSide = record
+    Place, First, Last: Double;
+    Cell: Integer;
+    Side: TReportSide;
+    HasLine: Boolean;
+    Edge: TReportEdge;
+  end;
+const
+  Near = 0.02;
+
+  procedure Join(ASides: TList<TCellSide>; AIsLevel: Boolean; ALastMark: Integer);
+  begin
+    ASides.Sort(TComparer<TCellSide>.Construct(
+      function(const ALeftSide, ARightSide: TCellSide): Integer
+      begin
+        Result := CompareValue(ALeftSide.Place, ARightSide.Place, 1E-9);
+        if Result = 0 then
+          Result := CompareValue(ALeftSide.First, ARightSide.First, 1E-9);
+        if Result = 0 then
+          Result := ALeftSide.Cell - ARightSide.Cell;
+      end));
+
+    var GroupStart := 0;
+    while GroupStart < ASides.Count do
+    begin
+      var GroupEnd := GroupStart;
+      while (GroupEnd + 1 < ASides.Count) and (ASides[GroupEnd + 1].Place - ASides[GroupStart].Place <= Near) do
+        Inc(GroupEnd);
+
+      { every place where one of them begins or ends }
+      var Sides: TArray<TCellSide>;
+      var Stops: TArray<Double>;
+      SetLength(Sides, GroupEnd - GroupStart + 1);
+      SetLength(Stops, 2 * Length(Sides));
+      for var I := 0 to High(Sides) do
+      begin
+        Sides[I] := ASides[GroupStart + I];
+        Stops[2 * I] := Sides[I].First;
+        Stops[2 * I + 1] := Sides[I].Last;
+      end;
+      TArray.Sort<Double>(Stops);
+      GroupStart := GroupEnd + 1;
+
+      { of each side: what is drawn along it, is it one line, has the other cell one everywhere }
+      var Drawn: TArray<TReportEdge>;
+      var IsDrawn, IsMixed, IsAlone: TArray<Boolean>;
+      SetLength(Drawn, Length(Sides));
+      SetLength(IsDrawn, Length(Sides));
+      SetLength(IsMixed, Length(Sides));
+      SetLength(IsAlone, Length(Sides));
+
+      var Open := -1;
+      var OpenFrom: Double := 0;
+      var OpenTo: Double := 0;
+      var Finish: TProc :=
+        procedure
+        begin
+          if Open < 0 then
+            Exit;
+          var Side := Sides[Open];
+          var Whole := AImage.Marks[Side.Cell].Mark;
+          var Line := NewMark(rmLine, if AIsLevel then TReportRect.Make(OpenFrom, Side.Place, OpenTo - OpenFrom, 0) else
+            TReportRect.Make(Side.Place, OpenFrom, 0, OpenTo - OpenFrom), nil);
+          Line.Source := Whole.Source;
+          Line.Role := Whole.Role;
+          Line.HiddenOn := Whole.HiddenOn;
+          Line.Color := Side.Edge.Color;
+          Line.LineWidth := Side.Edge.Width;
+          Line.LineStyle := Side.Edge.Style;
+          ALines.Add(TPair<Integer, TReportMark>.Create(ALastMark, Line));
+          Open := -1;
+        end;
+
+      { the sides are in the order they begin: those before Passed have ended }
+      var Passed := 0;
+      for var I := 0 to High(Stops) - 1 do
+      begin
+        if Stops[I + 1] - Stops[I] <= Near then
+          Continue;
+        var Middle := (Stops[I] + Stops[I + 1]) / 2;
+        while (Passed <= High(Sides)) and (Sides[Passed].Last < Middle) do
+          Inc(Passed);
+
+        var Winner := -1;
+        var Here: TArray<Integer> := nil;
+        for var K := Passed to High(Sides) do
+        begin
+          if Sides[K].First > Middle then
+            Break;
+          if Sides[K].Last < Middle then
+            Continue;
+          Here := Here + [K];
+          if not Sides[K].HasLine then
+            Continue;
+          if Winner < 0 then
+            Winner := K
+          else
+          begin
+            var More := Sides[K].Edge.Weight - Sides[Winner].Edge.Weight;
+            if (More > 0.001) or (More > -0.001) and (Sides[K].Side in [rsLeft, rsTop]) then
+              Winner := K;
+          end;
+        end;
+
+        for var K in Here do
+        begin
+          var OtherHas := False;
+          for var Other in Here do
+            OtherHas := OtherHas or (Other <> K) and Sides[Other].HasLine;
+          IsAlone[K] := IsAlone[K] or not OtherHas;
+          if Winner < 0 then
+            Continue;
+          if IsDrawn[K] and not Drawn[K].IsLike(Sides[Winner].Edge) then
+            IsMixed[K] := True;
+          Drawn[K] := Sides[Winner].Edge;
+          IsDrawn[K] := True;
+        end;
+
+        { on with the line where it looks the same }
+        if (Open >= 0) and ((Winner < 0) or (Stops[I] - OpenTo > Near) or
+          not Sides[Open].Edge.IsLike(Sides[Winner].Edge) or
+          (AImage.Marks[Sides[Open].Cell].Mark.Role <> AImage.Marks[Sides[Winner].Cell].Mark.Role) or
+          (AImage.Marks[Sides[Open].Cell].Mark.HiddenOn <> AImage.Marks[Sides[Winner].Cell].Mark.HiddenOn)) then
+          Finish();
+        if Winner >= 0 then
+        begin
+          if Open < 0 then
+          begin
+            Open := Winner;
+            OpenFrom := Stops[I];
+          end;
+          OpenTo := Stops[I + 1];
+        end;
+      end;
+      Finish();
+      Finish := nil;
+
+      for var I := 0 to High(Sides) do
+      begin
+        if not Sides[I].HasLine or not IsDrawn[I] or not IsMixed[I] and Drawn[I].IsLike(Sides[I].Edge) or
+          IsMixed[I] and IsAlone[I] then
+          Continue;
+        var Placed := AImage.Marks[Sides[I].Cell];
+        { its own: a header's is on every page }
+        Placed.Mark.Cell := Copy(Placed.Mark.Cell);
+        if IsMixed[I] then
+          { the cells beside it have each their part }
+          Exclude(Placed.Mark.Cell[0].Frame, Sides[I].Side)
+        else
+          Placed.Mark.Cell[0].Edges[Sides[I].Side] := Drawn[I];
+        AImage.Marks[Sides[I].Cell] := Placed;
+      end;
+    end;
+  end;
+
+begin
+  var Items := TDictionary<NativeUInt, Integer>.Create;
+  var Level := TList<TCellSide>.Create;
+  var Upright := TList<TCellSide>.Create;
+  try
+    { the last cell of each table }
+    for var I := 0 to AImage.Marks.Count - 1 do
+      if AImage.Marks[I].Box <> nil then
+        Items.AddOrSetValue(AImage.Marks[I].Mark.Source, I);
+
+    { the tables in the order they end: so the lines are in the marks' order }
+    for var LastCell := 0 to AImage.Marks.Count - 1 do
+    begin
+      var Source := AImage.Marks[LastCell].Mark.Source;
+      if (AImage.Marks[LastCell].Box = nil) or (Items[Source] <> LastCell) then
+        Continue;
+      Level.Clear;
+      Upright.Clear;
+      for var I := 0 to LastCell do
+      begin
+        var Placed := AImage.Marks[I];
+        if (Placed.Box = nil) or (Placed.Mark.Source <> Source) then
+          Continue;
+        for var Side := Low(TReportSide) to High(TReportSide) do
+        begin
+          var IsLevel := Side in [rsTop, rsBottom];
+          var One: TCellSide;
+          One.Cell := I;
+          One.Side := Side;
+          One.HasLine := Side in Placed.Mark.Cell[0].Frame;
+          One.Edge := Placed.Mark.Cell[0].Edges[Side];
+          One.Place := if Side = rsLeft then Placed.Mark.Bounds.Left else if Side = rsRight then Placed.Mark.Bounds.Right else
+            if Side = rsTop then Placed.Mark.Bounds.Top else Placed.Mark.Bounds.Bottom;
+          One.First := if IsLevel then Placed.Mark.Bounds.Left else Placed.Mark.Bounds.Top;
+          One.Last := if IsLevel then Placed.Mark.Bounds.Right else Placed.Mark.Bounds.Bottom;
+          if IsLevel then
+            Level.Add(One)
+          else
+            Upright.Add(One);
+        end;
+      end;
+      Join(Upright, False, LastCell);
+      Join(Level, True, LastCell);
+    end;
+  finally
+    Upright.Free;
+    Level.Free;
+    Items.Free;
+  end;
+end;
+
 procedure TReportEngine.Emit(AImage: TBandImage; ALeft, ATop: Double);
 begin
   FinishTables(AImage);
   var Placed := TBandImage.Create;
+  var CellLines := TList<TPair<Integer, TReportMark>>.Create;
   try
     MoveMarks(AImage, Placed, ALeft, ATop);
-    for var Mark in Placed.Marks do
+    JoinCellLines(Placed, CellLines);
+    var NextLine := 0;
+    { those of the tables whose last cell is before AMark }
+    var DrawLines: TProc<Integer> :=
+      procedure(AMark: Integer)
+      begin
+        while (NextLine < CellLines.Count) and (CellLines[NextLine].Key < AMark) do
+        begin
+          var Line := CellLines[NextLine].Value;
+          if Line.Role = mrContent then
+            Line.Role := FRole;
+          FPage.Marks.Add(Line);
+          Inc(NextLine);
+        end;
+      end;
+    for var I := 0 to Placed.Marks.Count - 1 do
     begin
+      var Mark := Placed.Marks[I];
+      DrawLines(I);
       if Mark.Target <> '' then
       begin
         var Link: TReportLink;
@@ -4158,7 +4584,10 @@ begin
             if Box.IsHtml then
               Final.Cell[0].Parts := Parts;
           end;
+          { its lines come when all the cells are there }
+          Box.Look.Frame := [];
           AddBox(Drawn, Box.Item, Mark.Mark.Bounds, Box.Look);
+          AddDiagonal(Drawn, Mark.Mark);
           AddTextLines(Drawn, Box.Item, Mark.Mark.Bounds, Box.Look, Box.Layout, Box.HorzAlign, Box.VertAlign, Box.Padding,
             Box.Angle);
           for var Part in Drawn.Marks do
@@ -4182,10 +4611,14 @@ begin
           Continue;
       end;
       if (Final.Kind = rmCell) and not (roPrint in Final.HiddenOn) then
-        NoteSigned(Final.Cell[0].SignAs, Final.Cell[0].Text);
+        NoteSigned(Final.Cell[0].SignAs, if (Mark.Box <> nil) and (Mark.Box[0].SignText <> '') then Mark.Box[0].SignText else
+          Final.Cell[0].Text);
       FPage.Marks.Add(Final);
     end;
+    DrawLines(MaxInt);
+    DrawLines := nil;
   finally
+    CellLines.Free;
     Placed.Free;
   end;
   for var Pair in AImage.Repeats do
@@ -5687,7 +6120,7 @@ procedure TReportEngine.TextBeforePrint(const ASubject: TEventText; var AShown: 
 const
   Changeable: TArray<string> = ('visible', 'text', 'value', 'format', 'color', 'fill', 'bold',
     'italic', 'underline', 'strikeout', 'fontSize', 'fontName', 'horzAlign');
-  Aligns: array[TReportHorzAlign] of string = ('left', 'center', 'right', 'justify');
+  Aligns: array[TReportHorzAlign] of string = ('left', 'center', 'right', 'justify', 'distribute');
 var
   Names: TArray<string>;
   { the changeable ones, in their order }

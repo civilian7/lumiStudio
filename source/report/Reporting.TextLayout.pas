@@ -49,6 +49,8 @@ type
     Ascent: Double;
     { the lines and the runs have their own looks and heights (Reporting.Html) }
     IsRich: Boolean;
+    { its letters stand under one another (LayoutReportColumns) }
+    IsUpright: Boolean;
     { the text as it was before it was laid out, where the one who asked keeps it }
     Source: string;
     function HeightOf(ALine: Integer): Double;
@@ -58,6 +60,9 @@ type
 { AWidth in millimetres, the size in points }
 function LayoutReportText(AFonts: TReportFonts; AFace: TReportFace; ASize: Double; const AText: string; AWidth: Double;
   AWrap: TReportWrap; ALineSpacing: Double = 1): TReportTextLayout;
+{ the letters under one another, a paragraph a column, the first at the right. A line has a letter of each column }
+function LayoutReportColumns(AFonts: TReportFonts; AFace: TReportFace; ASize: Double; const AText: string;
+  ALineSpacing: Double = 1): TReportTextLayout;
 function ReportTextWidth(AFonts: TReportFonts; AFace: TReportFace; ASize: Double; const AText: string): Double;
 
 { the character at a place, one letter or two }
@@ -184,6 +189,57 @@ end;
 function ReportTextWidth(AFonts: TReportFonts; AFace: TReportFace; ASize: Double; const AText: string): Double;
 begin
   Result := MakeLine(AFonts, AFace, ASize, AText).Width;
+end;
+
+function LayoutReportColumns(AFonts: TReportFonts; AFace: TReportFace; ASize: Double; const AText: string;
+  ALineSpacing: Double): TReportTextLayout;
+const
+  { from one column to the next, of the letters' size }
+  ColumnStep = 1.2;
+begin
+  Result := LayoutReportText(AFonts, AFace, ASize, '', 0, wrNone, ALineSpacing);
+  Result.IsUpright := True;
+  if AText = '' then
+    Exit;
+
+  var Columns := AText.Replace(#13#10, #10).Replace(#13, #10).Split([#10]);
+  var Places: TArray<Integer>;
+  SetLength(Places, Length(Columns));
+  for var I := 0 to High(Places) do
+    Places[I] := 1;
+  var ColumnWidth := ASize * MmPerPoint * (if Length(Columns) > 1 then ColumnStep else 1);
+  while True do
+  begin
+    var Line := Default(TReportTextLine);
+    Line.EndsParagraph := True;
+    Line.Width := ColumnWidth * Length(Columns);
+    var HasLetter := False;
+    for var I := High(Columns) downto 0 do
+    begin
+      var Run := Default(TReportTextRun);
+      Run.Width := ColumnWidth;
+      if Places[I] <= Length(Columns[I]) then
+      begin
+        var Size: Integer;
+        var Code := ReportCodeAt(Columns[I], Places[I], Size);
+        var Letter := Default(TReportTextRun);
+        Letter.Text := Copy(Columns[I], Places[I], Size);
+        Letter.Face := AFonts.FaceFor(AFace, Code);
+        { in the middle of its column }
+        var Before := Max((ColumnWidth - Letter.Face.GlyphWidth(Letter.Face.GlyphOf(Code)) / 1000 * ASize * MmPerPoint) / 2, 0);
+        Run.Width := Before;
+        Letter.Width := ColumnWidth - Before;
+        Line.Runs := Line.Runs + [Run, Letter];
+        Inc(Places[I], Size);
+        HasLetter := True;
+      end
+      else
+        Line.Runs := Line.Runs + [Run];
+    end;
+    if not HasLetter then
+      Break;
+    Result.Lines := Result.Lines + [Line];
+  end;
 end;
 
 function LayoutReportText(AFonts: TReportFonts; AFace: TReportFace; ASize: Double; const AText: string; AWidth: Double;

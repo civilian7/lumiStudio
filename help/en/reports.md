@@ -120,7 +120,12 @@ A `table` item is made of columns and rows. `columns` has the widths, `rows` the
 | `mergeBy` | An expression compared as well. `"mergeBy": "buyer_code"` keeps two buyers of one name apart |
 | `overflow` | A text too long for a row that does not grow (`"canGrow": false`): `cut` leaves its last lines out, `shrink` makes the letters smaller, down to 60% |
 | `minRows` | Fills up with empty rows when there is less data |
-| `frame`, `frameWidth` | Lines of the table, a row or a cell. A cell that says nothing has all four. With `frameWidth` `0` there are none |
+| `frame`, `frameWidth` | Lines of the table, a row or a cell. A cell that says nothing has all four. With `frameWidth` `0` there are none. `frameStyle` is `solid`, `dash`, `dot` or `double` |
+| `borders` | Sides of a cell that differ: `["top:double 0.4 #000", "left,right:none"]` - the sides, a style, a width, a colour. Where two cells that touch differ the thicker line is drawn, and of two as thick the lower or the right cell's |
+| `diagonal` | A line across the cell: `down` from the upper left, `up` from the lower left, `both` |
+| `horzAlign` | `left`, `center`, `right`, `justify`. `distribute` spreads the letters of each line over the whole width |
+| `vertical` | `true` writes the letters under one another. A new line starts a column to the left |
+| `digits` | Divides the cell into so many places and prints a character in each, from the right, without commas. With too few places it is printed as usual text, and `Warnings` says so |
 | `groups` | Expressions to subtotal by, the widest first. Bring the data into the same order with `sort` |
 | `keepTogether` | Pages do not end within one of the first groups. A group longer than a page is split |
 | `rowsPerPage` | How many rows of the data go on a page |
@@ -694,7 +699,7 @@ An item's and a band's `onBeforePrint`, a band's `onAfterPrint`, and the report'
 ]}]
 ```
 
-- An item's function gets `item`: `name`, `type` and `visible`, and for a text item also `text`, `value`, `format`, `color`, `fill`, `bold`, `italic`, `underline`, `strikeout`, `fontSize`, `fontName` and `horzAlign` (`left` `center` `right` `justify`). What the function sets is what is printed.
+- An item's function gets `item`: `name`, `type` and `visible`, and for a text item also `text`, `value`, `format`, `color`, `fill`, `bold`, `italic`, `underline`, `strikeout`, `fontSize`, `fontName` and `horzAlign` (`left` `center` `right` `justify` `distribute`). What the function sets is what is printed.
 - `name`, `type`, `kind`, `page`, `repeated` and `sender` are read-only. Setting one is an error, and so is setting a property that does not exist, such as `item.colour`, or a value that does not fit, such as `red` for `color` or `1` for `bold`.
 - A new `value` alone is printed with the item's format and goes to an Excel file as the value. A new `text` alone goes to Excel as that text. With both, the paper has `text` and Excel has `value`.
 - Other items have properties of their own: a barcode `text`, a check box `checked`, a line `color` and `lineWidth`, a shape `color`, `lineWidth` and `fill`.

@@ -982,15 +982,183 @@ begin
     for var Mark in Page.Marks do
       if Mark.Kind = rmCell then
       begin
-        var Sides := 0;
+        { two cells that touch share a line, and it may go on over others }
+        var Covered: Double := 0;
         for var Line in Page.Marks do
-          if (Line.Kind = rmLine) and SameValue(Line.Bounds.Width, Mark.Bounds.Width, 0.001) and
-            SameValue(Line.Bounds.Left, Mark.Bounds.Left, 0.001) and
+          if (Line.Kind = rmLine) and SameValue(Line.Bounds.Height, 0, 0.001) and
             (SameValue(Line.Bounds.Top, Mark.Bounds.Top, 0.001) or
             SameValue(Line.Bounds.Top, Mark.Bounds.Bottom, 0.001)) then
-            Inc(Sides);
-        Result := Result and (Sides >= 2);
+            Covered := Covered + Max(Min(Line.Bounds.Right, Mark.Bounds.Right) - Max(Line.Bounds.Left, Mark.Bounds.Left), 0);
+        Result := Result and SameValue(Covered, 2 * Mark.Bounds.Width, 0.01);
       end;
+end;
+
+{ the lines of a page: style, width, from and to }
+function LinesOf(APage: TReportPage): string;
+begin
+  Result := '';
+  for var Mark in APage.Marks do
+    if Mark.Kind = rmLine then
+      Result := Result + Format('%d/%g@%g,%g,%g,%g ', [Ord(Mark.LineStyle), Mark.LineWidth, Mark.Bounds.Left,
+        Mark.Bounds.Top, Mark.Bounds.Width, Mark.Bounds.Height], TFormatSettings.Invariant);
+  Result := Trim(Result);
+end;
+
+{ the file of an archive with all of a kind of its files in it }
+function ArchiveText(AStream: TStream): string;
+begin
+  Result := '';
+  var Zip := autofree TZipFile.Create;
+  AStream.Position := 0;
+  Zip.Open(AStream, zmRead);
+  for var Name in Zip.FileNames do
+    if Name.EndsWith('.xml') then
+    begin
+      var Content: TBytes;
+      Zip.Read(Name, Content);
+      Result := Result + TEncoding.UTF8.GetString(Content);
+    end;
+end;
+
+procedure CheckCellLooks;
+
+  { a table of 60 by 20 at 10, 10, two columns and two rows }
+  function Table(const ACells: string; const AData: string = '{}'): TReportPages;
+  begin
+    Result := Run('{''report'':1,''bands'':[{''type'':''title'',''height'':20,''items'':[{''type'':''table'',''width'':60,''height'':20,' +
+      '''columns'':[1,1],''rows'':[' + ACells + ']}]}]}', AData);
+  end;
+
+  function TextPlaces(APage: TReportPage): string;
+  begin
+    Result := '';
+    for var Mark in APage.Marks do
+      if Mark.Kind = rmText then
+        Result := Result + Format('%s@%.1f,%.1f ', [Mark.Text, Mark.Bounds.Left, Mark.Bounds.Top], TFormatSettings.Invariant);
+    Result := Trim(Result);
+  end;
+
+begin
+  { one line where two cells touch, over the whole table where it looks the same }
+  var Pages := Table('{''height'':10,''cells'':[''a'',''b'']},{''height'':10,''cells'':[''c'',''d'']}');
+  try
+    CheckText('one line between two cells', LinesOf(Pages[0]), '0/0.2@10,10,0,20 0/0.2@40,10,0,20 0/0.2@70,10,0,20 ' +
+      '0/0.2@10,10,60,0 0/0.2@10,20,60,0 0/0.2@10,30,60,0');
+  finally
+    Pages.Free;
+  end;
+
+  { the thicker one, whichever cell has it; a side with none leaves the other's; the lower one's of two as thick }
+  Pages := Table('{''height'':10,''cells'':[{''text'':''a'',''borders'':[''right:0.6'',''bottom:dash'']},{''text'':''b'',''borders'':[''bottom:none'']}]},' +
+    '{''height'':10,''cells'':[{''text'':''c'',''borders'':[''all:none'',''top:dot'']},{''text'':''d'',''borders'':[''top:double 0.3 #FF0000'',''left,right:none'']}]}');
+  try
+    CheckText('the thicker line', LinesOf(Pages[0]), '0/0.2@10,10,0,10 0/0.6@40,10,0,10 0/0.2@70,10,0,10 ' +
+      '0/0.2@10,10,60,0 2/0.2@10,20,30,0 3/0.3@40,20,30,0 0/0.2@40,30,30,0');
+    for var Mark in Pages[0].Marks do
+      if (Mark.Kind = rmCell) and (Mark.Cell[0].Text = 'b') then
+        Check('both cells have it', SameValue(Mark.Cell[0].Edges[rsLeft].Width, 0.6));
+  finally
+    Pages.Free;
+  end;
+
+  { beside a merged cell each part has its own }
+  Pages := Table('{''height'':10,''cells'':[{''text'':''a'',''rowSpan'':2},{''text'':''b'',''borders'':[''left:0.5'']}]},{''height'':10,''cells'':[''c'']}');
+  try
+    CheckText('the lines beside a merged cell', LinesOf(Pages[0]).Substring(0, 50), '0/0.2@10,10,0,20 0/0.5@40,10,0,10 0/0.2@40,20,0,10');
+    for var Mark in Pages[0].Marks do
+      if (Mark.Kind = rmCell) and (Mark.Cell[0].Text = 'a') then
+        Check('its side is the others''', not (rsRight in Mark.Cell[0].Frame));
+  finally
+    Pages.Free;
+  end;
+
+  { the first letter at the left, the last one at the right }
+  Pages := Table('{''height'':20,''cells'':[{''text'':''가나다'',''horzAlign'':''distribute'',''padding'':1},{''text'':''가'',''horzAlign'':''distribute'',''padding'':1}]}');
+  try
+    var Lefts: TArray<Double>;
+    var LastRight: Double := 0;
+    for var Mark in Pages[0].Marks do
+      if Mark.Kind = rmText then
+      begin
+        Lefts := Lefts + [Mark.Bounds.Left];
+        if Length(Lefts) = 3 then
+          LastRight := Mark.Bounds.Right;
+      end;
+    Check('letters over the width', (Length(Lefts) = 4) and SameValue(Lefts[0], 11, 0.01) and SameValue(LastRight, 39, 0.01) and
+      SameValue(Lefts[1] - Lefts[0], Lefts[2] - Lefts[1], 0.01), TextPlaces(Pages[0]));
+    Check('one letter in the middle', (Length(Lefts) = 4) and (Lefts[3] > 50) and (Lefts[3] < 55), TextPlaces(Pages[0]));
+  finally
+    Pages.Free;
+  end;
+
+  { under one another, the row as high as they need; the first paragraph at the right }
+  Pages := Table('{''height'':5,''cells'':[{''text'':''공급받는자\n가나'',''vertical'':true,''horzAlign'':''center''},''b'']}');
+  try
+    var Order := '';
+    var First, Second: Double;
+    First := 0;
+    Second := 0;
+    for var Mark in Pages[0].Marks do
+      if (Mark.Kind = rmText) and (Mark.Text <> 'b') then
+      begin
+        Order := Order + Mark.Text;
+        if Mark.Text = '공' then
+          First := Mark.Bounds.Left;
+        if Mark.Text = '가' then
+          Second := Mark.Bounds.Left;
+      end;
+    CheckText('letters under one another', Order, '가공나급받는자');
+    Check('the first column at the right', First > Second + 2, TextPlaces(Pages[0]));
+    Check('the row grows for them', Pages[0].Marks[0].Bounds.Height > 0);
+    for var Mark in Pages[0].Marks do
+      if (Mark.Kind = rmCell) and Mark.Cell[0].Vertical then
+        Check('as high as five letters', Mark.Bounds.Height > 17, FloatToStr(Mark.Bounds.Height));
+  finally
+    Pages.Free;
+  end;
+
+  { a digit a place, from the right }
+  Pages := Table('{''height'':10,''cells'':[{''text'':''[1234567]'',''format'':''#,##0'',''digits'':10,''signAs'':''amount''},''b'']}');
+  try
+    CheckText('places for digits', CellsOf(Pages[0]), '@10,10,3,20 @13,10,3,20 @16,10,3,20 1@19,10,3,20 2@22,10,3,20 3@25,10,3,20 ' +
+      '4@28,10,3,20 5@31,10,3,20 6@34,10,3,20 7@37,10,3,20 b@40,10,30,20');
+  finally
+    Pages.Free;
+  end;
+  Pages := Table('{''height'':10,''cells'':[{''text'':''1234567'',''digits'':5},''b'']}');
+  try
+    CheckText('more than there are places', CellsOf(Pages[0]), '1234567@10,10,30,20 b@40,10,30,20');
+    Check('and said', Pages.Warnings.Count = 1);
+  finally
+    Pages.Free;
+  end;
+
+  { a line that can not be read }
+  var Document := autofree TReportDocument.Create;
+  Document.LoadFromText('{''report'':1,''bands'':[{''type'':''title'',''height'':10,''items'':[{''type'':''table'',''width'':60,''height'':10,''columns'':[1],''rows'':[{''cells'':[{''borders'':[''top:wavy'',''side:0.2'',''top'',''left:dash 0.3 #123'']}]}]}]}]}'.Replace('''', '"'));
+  var Issues := autofree TReportIssues.Create;
+  Document.Validate(Issues, nil);
+  Check('borders that can not be read', Issues.Count = 3, Issues.ToText);
+
+  { the files say the same }
+  Pages := Table('{''height'':10,''cells'':[{''text'':''가나'',''horzAlign'':''distribute'',''borders'':[''top:double 0.4''],''diagonal'':''down''},{''diagonal'':''both''}]},' +
+    '{''height'':10,''cells'':[{''text'':''다라'',''vertical'':true},''d'']}');
+  try
+    var Stream := autofree TBytesStream.Create;
+    TReportExcel.SaveToStream(Pages, Stream);
+    var Xlsx := ArchiveText(Stream);
+    for var Part in TArray<string>(['<top style="double">', 'diagonalDown="1"', 'diagonalUp="1" diagonalDown="1"',
+      'horizontal="distributed"', 'textRotation="255"']) do
+      Check('Excel: ' + Part, Xlsx.Contains(Part));
+    var Other := autofree TBytesStream.Create;
+    TReportHwpx.SaveToStream(Pages, Other);
+    var Hwpx := ArchiveText(Other);
+    for var Part in TArray<string>(['type="DOUBLE_SLIM"', '<hh:backSlash type="CENTER"', '<hh:slash type="CENTER"',
+      'horizontal="DISTRIBUTE"', 'textDirection="VERTICALALL"']) do
+      Check('Hangul: ' + Part, Hwpx.Contains(Part));
+  finally
+    Pages.Free;
+  end;
 end;
 
 procedure CheckTable;
@@ -1007,7 +1175,10 @@ begin
     CheckText('merged cells', CellsOf(Pages[0]), 'A@10,10,30,20 B@40,10,60,10 C@40,20,30,10 D@70,20,30,10 ' +
       'E@10,30,30,10 F@40,30,30,10 3@70,30,30,10');
     Check('frames', FramesClosed(Pages));
-    Check('a number stays one', Pages[0].Marks.Last.Cell[0].Value = 3);
+    var LastCell := Pages[0].Marks.Count - 1;
+    while Pages[0].Marks[LastCell].Kind <> rmCell do
+      Dec(LastCell);
+    Check('a number stays one', Pages[0].Marks[LastCell].Cell[0].Value = 3);
   finally
     Pages.Free;
   end;
@@ -1331,6 +1502,8 @@ begin
   finally
     Pages.Free;
   end;
+
+  CheckCellLooks;
 
   { one sheet has no pages }
   Pages := Table(Header + Carried + Row + PageRow + Total, '', Json);

@@ -37,13 +37,16 @@ type
     function ToText: string;
   end;
 
-  TReportHorzAlign = (haLeft, haCenter, haRight, haJustify);
+  { haDistribute: the letters of each line over the whole width }
+  TReportHorzAlign = (haLeft, haCenter, haRight, haJustify, haDistribute);
   TReportVertAlign = (vaTop, vaMiddle, vaBottom);
   { wrWord keeps a Korean word whole, wrLetter breaks between its syllables as a browser does }
   TReportWrap = (wrWord, wrLetter, wrNone);
   { a text that is longer than its place: its last lines are left out, or its letters made smaller }
   TReportOverflow = (ofCut, ofShrink);
-  TReportLineStyle = (lsSolid, lsDash, lsDot);
+  TReportLineStyle = (lsSolid, lsDash, lsDot, lsDouble);
+  { from the upper left to the lower right corner, from the lower left to the upper right one }
+  TReportDiagonal = (dgNone, dgDown, dgUp, dgBoth);
   TReportSide = (rsLeft, rsTop, rsRight, rsBottom);
   TReportSides = set of TReportSide;
   TReportShape = (rshRectangle, rshRoundRect, rshEllipse);
@@ -729,11 +732,25 @@ type
     FSignAs: string;
     FConditions: TStrings;
     FOnBeforePrint: string;
+    FBorders: TStrings;
+    FDiagonal: TReportDiagonal;
+    FVertical: Boolean;
+    FDigits: Integer;
     procedure SetConditions(AValue: TStrings);
+    procedure SetBorders(AValue: TStrings);
   public
     constructor Create; override;
     destructor Destroy; override;
   published
+    { sides unlike the frame, a line each: "top:double 0.4 #000", "left,right:none" (ParseReportBorder). Where two cells
+      that touch differ the thicker line is drawn; of two as thick the lower or the right cell's }
+    property Borders: TStrings read FBorders write SetBorders;
+    { in the frame's look }
+    property Diagonal: TReportDiagonal read FDiagonal write FDiagonal default dgNone;
+    { the letters under one another, a paragraph a column from the right. Not of an Html cell }
+    property Vertical: Boolean read FVertical write FVertical default False;
+    { so many places in the cell, a character in each from the right: the amount of a tax invoice. 0: none }
+    property Digits: Integer read FDigits write FDigits default 0;
     { a function of the script, called before the cell is printed, as an item's }
     property OnBeforePrint: string read FOnBeforePrint write FOnBeforePrint;
     property Text: string read FText write FText;
@@ -1185,6 +1202,10 @@ function BandKindName(AKind: TReportBandKind): string;
 { False: not a colour. An empty text gives ADefault }
 function TryReportColor(const AText: string; ADefault: TReportColor; out AColor: TReportColor): Boolean;
 function ReportColorOf(const AText: string; ADefault: TReportColor): TReportColor;
+{ A line of a cell's Borders, "top:double 0.4 #000": sides (left, top, right, bottom, all; several with commas), then a
+  style, a width and a colour, or none. What it does not say stays as it was; none is a width of 0. False: it can not be read }
+function ParseReportBorder(const ALine: string; out ASides: TReportSides; var AStyle: TReportLineStyle;
+  var AWidth: Double; var AColor: TReportColor): Boolean;
 { "Amount < 0 => color:#C00000; bold:true" applied over a style; the condition's part alone }
 function SplitReportCondition(const ALine: string; out ACondition: string; AStyle: TReportStyle): Boolean;
 { the text of a parameter's default as a value }
@@ -1250,6 +1271,7 @@ resourcestring
   SReportTableCells = '열보다 셀이 많습니다';
   SReportTableRows = '행은 header, pageHeader, groupHeader, data, groupFooter, pageFooter, footer 차례로 둡니다';
   SReportTableGroup = '표의 groups 에 %d 번째 그룹이 없습니다';
+  SReportBadBorder = '"변:모양 굵기 색"이 아닙니다: %s';
   SReportFormNoSource = 'form 에 source 가 없습니다';
   SReportFormNotRead = '템플릿을 읽지 못했습니다: %s (%s)';
   SReportFormNoBand = '템플릿 %s 에 없는 밴드입니다: %s';
@@ -1315,6 +1337,55 @@ function ReportColorOf(const AText: string; ADefault: TReportColor): TReportColo
 begin
   if not TryReportColor(AText, ADefault, Result) then
     Result := ADefault;
+end;
+
+function ParseReportBorder(const ALine: string; out ASides: TReportSides; var AStyle: TReportLineStyle;
+  var AWidth: Double; var AColor: TReportColor): Boolean;
+begin
+  ASides := [];
+  var Colon := Pos(':', ALine);
+  if Colon = 0 then
+    Exit(False);
+  for var Name in Copy(ALine, 1, Colon - 1).Split([',']) do
+    if SameText(Trim(Name), 'all') then
+      ASides := [rsLeft .. rsBottom]
+    else
+    begin
+      var Side := TextToEnum(TypeInfo(TReportSide), Trim(Name));
+      if Side < 0 then
+        Exit(False);
+      Include(ASides, TReportSide(Side));
+    end;
+
+  var IsSaid := False;
+  for var Word in Copy(ALine, Colon + 1, MaxInt).Split([' ']) do
+  begin
+    if Word = '' then
+      Continue;
+    IsSaid := True;
+    if SameText(Word, 'none') then
+    begin
+      AWidth := 0;
+      Continue;
+    end;
+    if Word[1] = '#' then
+    begin
+      if not TryReportColor(Word, AColor, AColor) then
+        Exit(False);
+      Continue;
+    end;
+    var Style := TextToEnum(TypeInfo(TReportLineStyle), Word);
+    if Style >= 0 then
+    begin
+      AStyle := TReportLineStyle(Style);
+      Continue;
+    end;
+    var Width: Double;
+    if not TryStrToFloat(Word, Width, TFormatSettings.Invariant) or not (Width >= 0) then
+      Exit(False);
+    AWidth := Width;
+  end;
+  Result := IsSaid and (ASides <> []);
 end;
 
 function ReportParameterValue(const AText: string): Variant;
@@ -2233,6 +2304,7 @@ constructor TReportTableCell.Create;
 begin
   inherited;
   FConditions := TStringList.Create;
+  FBorders := TStringList.Create;
   FVertAlign := vaMiddle;
   FPadding := 0.8;
   FLineSpacing := 1;
@@ -2242,6 +2314,7 @@ end;
 
 destructor TReportTableCell.Destroy;
 begin
+  FBorders.Free;
   FConditions.Free;
   inherited;
 end;
@@ -2249,6 +2322,11 @@ end;
 procedure TReportTableCell.SetConditions(AValue: TStrings);
 begin
   FConditions.Assign(AValue);
+end;
+
+procedure TReportTableCell.SetBorders(AValue: TStrings);
+begin
+  FBorders.Assign(AValue);
 end;
 
 constructor TReportTableRow.Create;
@@ -3902,6 +3980,15 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
             AIssues.Report(CellPlace + '.text', SysUtils.Format(SRes(@SReportUnknownTag), [Tag]), True);
         CheckText(Cell.Target, CellPlace + '.target');
         CheckExpression(Cell.MergeBy, CellPlace + '.mergeBy');
+        for var K := 0 to Cell.Borders.Count - 1 do
+        begin
+          var Sides: TReportSides;
+          var LineStyle := lsSolid;
+          var LineWidth: Double := 0;
+          var LineColor: TReportColor := 0;
+          if not ParseReportBorder(Cell.Borders[K], Sides, LineStyle, LineWidth, LineColor) then
+            AIssues.Report(SysUtils.Format('%s.borders[%d]', [CellPlace, K]), SRes(@SReportBadBorder, [Cell.Borders[K]]));
+        end;
         CheckStyleName(Cell.Style, CellPlace);
         CheckConditions(Cell.Conditions, CellPlace);
       end;
@@ -4415,7 +4502,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingModelResStrings: array[0..45] of TResStringItem;
+  ReportingModelResStrings: array[0..46] of TResStringItem;
 
 initialization
   ReportingModelResStrings[0].Res := @SReportUnknownProperty; ReportingModelResStrings[0].Name := 'SReportUnknownProperty';
@@ -4464,6 +4551,7 @@ initialization
   ReportingModelResStrings[43].Res := @SReportMasterNoLink; ReportingModelResStrings[43].Name := 'SReportMasterNoLink';
   ReportingModelResStrings[44].Res := @SReportLinkColumn; ReportingModelResStrings[44].Name := 'SReportLinkColumn';
   ReportingModelResStrings[45].Res := @SReportTableGroup; ReportingModelResStrings[45].Name := 'SReportTableGroup';
+  ReportingModelResStrings[46].Res := @SReportBadBorder; ReportingModelResStrings[46].Name := 'SReportBadBorder';
   RegisterLangStrings('Reporting.Model', ReportingModelResStrings);
 
 finalization
