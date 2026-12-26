@@ -7,6 +7,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  System.Types,
   System.SysUtils,
   System.Generics.Collections,
   Data.Sheet.Types,
@@ -26,6 +27,8 @@ type
     function IsSubtotal(ARow, ACol: Integer): Boolean; virtual; abstract;
     function IsHiddenRow(ARow: Integer): Boolean; virtual; abstract;
     function HasFormula(ARow, ACol: Integer): Boolean; virtual; abstract;
+    { the value there is that of its formula; asking does not count as reading }
+    function IsReady(ARow, ACol: Integer): Boolean; virtual; abstract;
   end;
 
   TOperandKind = (okMissing, okValue, okArea, okArray);
@@ -118,6 +121,35 @@ type
 
   PSheetFunctionInfo = ^TSheetFunctionInfo;
 
+  { The numbers of a column as they lie one after the other, from Top to Bottom - 1; 0 where there is none, which
+    changes no sum. Nothing unready and no error is among them }
+  TColumnNumbers = class
+  public
+    Items: TArray<Double>;
+    IsCounted: TArray<Byte>;
+    Top: Integer;
+    Bottom: Integer;
+    { False when a cell is in the way }
+    function Reach(ACells: TSheetCells; ACol, ATop, ABottom: Integer): Boolean;
+  end;
+
+  TSumMark = record
+    Sum: Double;
+    Count: Int64;
+  end;
+
+  { SUM(B$1:B5) goes on from what SUM(B$1:B4) came to: the same additions in the same order }
+  TRunningSum = class
+  public
+    { behind the last row that is in it }
+    Bottom: Integer;
+    Last: TSumMark;
+    { what it came to every so many rows, once a shorter one was asked for after a longer one }
+    HasMarks: Boolean;
+    Marks: TArray<TSumMark>;
+    MarkCount: Integer;
+  end;
+
   TFormulaCalculator = class
   strict private
     FHost: TFormulaHost;
@@ -126,6 +158,11 @@ type
     FCol: Integer;
     { the names being worked out: one that leads back to itself has no value }
     FNames: TList<TFormulaTree>;
+    FColumns: TObjectDictionary<TPair<TSheetCells, Integer>, TColumnNumbers>;
+    { by the cells, the first row and the first and last column }
+    FSums: TObjectDictionary<TPair<TSheetCells, TPoint>, TRunningSum>;
+    FMarkCount: Integer;
+    FIsRemembering: Boolean;
     function Work(ANode: TFormulaNode; AByItem: Boolean): TOperand;
     function WorkReference(const AReference: TSheetReference): TOperand;
     function WorkTable(const AReference: TTableReference): TOperand;
@@ -141,6 +178,10 @@ type
     function Calculate(ATree: TFormulaTree; ACells: TSheetCells; ARow, ACol: Integer; AByItem: Boolean): TOperand;
     { the one value of cells that stand where one is wanted: that in the row or the column of the formula }
     function One(const AOperand: TOperand): TSheetValue;
+    { While it remembers, a cell that is ready keeps its value. Each call forgets what there was }
+    procedure Remember(AIsOn: Boolean);
+    { adds the numbers of a long range, row by row; False when it has to be read cell by cell, and nothing is added }
+    function AddRange(const AOperand: TOperand; var ASum: Double; var ACount: Int64): Boolean;
     property Host: TFormulaHost read FHost;
     property Cells: TSheetCells read FCells;
     property Row: Integer read FRow;
@@ -153,6 +194,11 @@ function ToBoolean(const AValue: TSheetValue; out AIsTrue: Boolean): string;
 { numbers, then texts, then booleans; an empty one is as the other's nothing }
 function CompareValues(const ALeft, ARight: TSheetValue): Integer;
 function CompareNumbers(ALeft, ARight: Double): Integer;
+{ The sum as Excel has it. It adds with 64 bits and then rounds to the 53 of a Double, so one sum in some thousands is
+  the other neighbour of what lies almost halfway }
+function Added(ALeft, ARight: Double): Double; inline;
+{ where Added has to look closer: the sum, and what it has lost }
+function RoundedTwice(ASum, ALost: Double): Double;
 { the formula is worked out item by item, as Excel does since 2019: SUM(A1:A3*B1:B3) }
 function NeedsArray(ATree: TFormulaTree): Boolean;
 
@@ -169,6 +215,34 @@ const
   EmptyValue: TSheetValue = (Kind: svEmpty; Number: 0; Text: '');
 
 { ---- values ---- }
+
+function RoundedTwice(ASum, ALost: Double): Double;
+const
+  { half a step but for half the last of the 64 bits }
+  AlmostHalf: Double = 0.499755859375;
+begin
+  Result := ASum;
+  var Bits := PInt64(@ASum)^;
+  var Exponent := (Bits shr 52) and $7FF;
+  { halfway goes to the even one }
+  if not Odd(Bits) or (Exponent <= 52) or (Exponent = $7FF) then
+    Exit;
+  Exponent := (Exponent - 52) shl 52;
+  var Step := PDouble(@Exponent)^;
+  if Abs(ALost) >= Step * AlmostHalf then
+    Result := if ALost > 0 then ASum + Step else ASum - Step;
+end;
+
+function Added(ALeft, ARight: Double): Double;
+const
+  LittleMore: Double = 1.001;
+begin
+  Result := ALeft + ARight;
+  var Second: Double := Result - ALeft;
+  var Lost: Double := (ALeft - (Result - Second)) + (ARight - Second);
+  if Result + Lost * LittleMore <> Result then
+    Result := RoundedTwice(Result, Lost);
+end;
 
 function ToNumber(const AValue: TSheetValue; out ANumber: Double): string;
 begin
@@ -474,12 +548,168 @@ begin
   inherited Create;
   FHost := AHost;
   FNames := TList<TFormulaTree>.Create;
+  FColumns := TObjectDictionary<TPair<TSheetCells, Integer>, TColumnNumbers>.Create([doOwnsValues]);
+  FSums := TObjectDictionary<TPair<TSheetCells, TPoint>, TRunningSum>.Create([doOwnsValues]);
 end;
 
 destructor TFormulaCalculator.Destroy;
 begin
+  FSums.Free;
+  FColumns.Free;
   FNames.Free;
   inherited Destroy;
+end;
+
+function TColumnNumbers.Reach(ACells: TSheetCells; ACol, ATop, ABottom: Integer): Boolean;
+
+  function Take(ARow: Integer): Boolean;
+  begin
+    Result := ACells.IsReady(ARow, ACol);
+    if not Result then
+      Exit;
+    var Value := ACells.ValueAt(ARow, ACol);
+    Result := Value^.Kind <> svError;
+    IsCounted[ARow] := if Value^.Kind = svNumber then 1 else 0;
+    Items[ARow] := if Value^.Kind = svNumber then Value^.Number else 0;
+  end;
+
+begin
+  if Length(Items) < ABottom then
+  begin
+    SetLength(Items, Max(ABottom, ACells.UsedRows));
+    SetLength(IsCounted, Length(Items));
+  end;
+  if Bottom = Top then
+  begin
+    Top := ATop;
+    Bottom := ATop;
+  end;
+  while Bottom < ABottom do
+  begin
+    if not Take(Bottom) then
+      Exit(False);
+    Inc(Bottom);
+  end;
+  while Top > ATop do
+  begin
+    if not Take(Top - 1) then
+      Exit(False);
+    Dec(Top);
+  end;
+  Result := True;
+end;
+
+procedure TFormulaCalculator.Remember(AIsOn: Boolean);
+begin
+  FIsRemembering := AIsOn;
+  FColumns.Clear;
+  FSums.Clear;
+  FMarkCount := 0;
+end;
+
+function TFormulaCalculator.AddRange(const AOperand: TOperand; var ASum: Double; var ACount: Int64): Boolean;
+const
+  { shorter ones are as fast cell by cell }
+  Least = 32;
+  Most = 16;
+  RowsOfMark = 128;
+  { 16 MB }
+  MostMarks = 1000000;
+begin
+  Result := False;
+  if not FIsRemembering or (AOperand.Kind <> okArea) then
+    Exit;
+  var Rows := AOperand.FilledRows;
+  var Cols := AOperand.FilledCols;
+  if (Rows < Least) or (Cols < 1) or (Cols > Most) then
+    Exit;
+  var Top := AOperand.Area.Top;
+  var Left := AOperand.Area.Left;
+  var Bottom := Top + Rows;
+  var Now: TSumMark;
+  Now.Sum := ASum;
+  Now.Count := 0;
+  var Start := Top;
+  { only what begins with it: added to something else it comes to something else }
+  var IsRunning := (ASum = 0) and (ACount = 0);
+  var Known: TRunningSum := nil;
+  if IsRunning then
+  begin
+    var Key := TPair<TSheetCells, TPoint>.Create(AOperand.Cells, Point(Left * SheetColLimit + Left + Cols - 1, Top));
+    if not FSums.TryGetValue(Key, Known) then
+    begin
+      Known := TRunningSum.Create;
+      Known.Bottom := Top;
+      FSums.Add(Key, Known);
+    end;
+    if Known.Bottom > Bottom then
+    begin
+      Known.HasMarks := True;
+      var Marks := Min(Known.MarkCount, Rows div RowsOfMark);
+      if Marks > 0 then
+      begin
+        Start := Top + Marks * RowsOfMark;
+        Now := Known.Marks[Marks - 1];
+      end;
+    end
+    else if Known.Bottom > Top then
+    begin
+      Start := Known.Bottom;
+      Now := Known.Last;
+    end;
+  end;
+
+  var Columns: array[0..Most - 1] of TColumnNumbers;
+  for var I := 0 to Cols - 1 do
+  begin
+    var Place := TPair<TSheetCells, Integer>.Create(AOperand.Cells, Left + I);
+    if not FColumns.TryGetValue(Place, Columns[I]) then
+    begin
+      Columns[I] := TColumnNumbers.Create;
+      FColumns.Add(Place, Columns[I]);
+    end;
+    if not Columns[I].Reach(AOperand.Cells, Left + I, Start, Bottom) then
+      Exit;
+  end;
+  while Start < Bottom do
+  begin
+    var Stop := Bottom;
+    if (Known <> nil) and Known.HasMarks then
+      Stop := Min(Bottom, Start + RowsOfMark - (Start - Top) mod RowsOfMark);
+    if Cols = 1 then
+    begin
+      var Column := Columns[0];
+      for var I := Start to Stop - 1 do
+      begin
+        Now.Sum := Added(Now.Sum, Column.Items[I]);
+        Now.Count := Now.Count + Column.IsCounted[I];
+      end;
+    end
+    else
+      for var I := Start to Stop - 1 do
+        for var J := 0 to Cols - 1 do
+        begin
+          Now.Sum := Added(Now.Sum, Columns[J].Items[I]);
+          Now.Count := Now.Count + Columns[J].IsCounted[I];
+        end;
+    Start := Stop;
+    if (Known <> nil) and Known.HasMarks and (Stop - Top = (Known.MarkCount + 1) * RowsOfMark) and (FMarkCount < MostMarks) then
+    begin
+      if Known.MarkCount = Length(Known.Marks) then
+        SetLength(Known.Marks, Known.MarkCount * 2 + 8);
+      Known.Marks[Known.MarkCount] := Now;
+      Inc(Known.MarkCount);
+      Inc(FMarkCount);
+    end;
+  end;
+  if (Known <> nil) and (Known.Bottom <= Bottom) then
+  begin
+    Known.Bottom := Bottom;
+    Known.Last := Now;
+  end;
+  ASum := Now.Sum;
+  ACount := ACount + Now.Count;
+  Result := True;
 end;
 
 function TFormulaCalculator.Calculate(ATree: TFormulaTree; ACells: TSheetCells; ARow, ACol: Integer; AByItem: Boolean): TOperand;
@@ -569,7 +799,7 @@ begin
   case ASign of
     '+', '-':
       begin
-        Number := if ASign = '+' then Left + Right else Left - Right;
+        Number := Added(Left, if ASign = '+' then Right else -Right);
         { what is left of 0.3 - 0.1 - 0.2 is nothing }
         if Abs(Number) <= Abs(Left) * 5E-16 then
           Number := 0;

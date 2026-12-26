@@ -85,6 +85,8 @@ type
     procedure TablesCopiedMovedGone;
     procedure TablesGrow;
     procedure UnknownIsNotEmpty;
+    procedure RunningSums;
+    procedure ConditionsThatAreErrors;
   end;
 
 implementation
@@ -92,9 +94,11 @@ implementation
 {$REGION 'uses'}
 uses
   System.Zip,
+  System.Math,
   Winapi.Windows,
   Data.Sheet.Formulas,
   Data.Sheet.Tables,
+  Data.Sheet.Calc,
   Data.Sheet.Search,
   Data.Sheet.FormatKinds,
   Data.Sheet.Formats,
@@ -1426,6 +1430,122 @@ begin
     ReadChanged('xl/worksheets/sheet1.xml', '<f>A1*3</f><v>6</v>', '<f>' + Parts[0] + '</f>');
     Chk.AreEqual(Parts[1], Shown('B1'), Parts[0]);
     Chk.AreEqual('=' + Parts[0], Formula('B1'));
+  end;
+end;
+
+{ to the last digit what the numbers come to one after the other, as in Excel, however the sums are asked for }
+procedure TSheetTests.RunningSums;
+const
+  Last = 700;
+
+  procedure Check(const AWhat: string);
+  begin
+    var Down: Double := 0;
+    var Both: Double := 0;
+    var Count := 0;
+    for var I := 1 to Last do
+    begin
+      var First := FSheet.Value[I - 1, 0];
+      var Second := FSheet.Value[I - 1, 1];
+      if First.Kind = svNumber then
+      begin
+        Down := Added(Down, First.Number);
+        Both := Added(Both, First.Number);
+        Inc(Count);
+      end;
+      if Second.Kind = svNumber then
+        Both := Added(Both, Second.Number);
+      if FSheet.Value[I - 1, 3].Number <> Down then
+        Fail(AWhat + ' D' + IntToStr(I));
+      if FSheet.Value[I - 1, 4].Number <> Both then
+        Fail(AWhat + ' E' + IntToStr(I));
+      if (Count > 0) and (FSheet.Value[I - 1, 5].Number <> Down / Count + Count) then
+        Fail(AWhat + ' F' + IntToStr(I));
+      var Up: Double := 0;
+      if I mod 50 = 0 then
+      begin
+        for var J := I to Last do
+          if FSheet.Value[J - 1, 0].Kind = svNumber then
+            Up := Added(Up, FSheet.Value[J - 1, 0].Number);
+        if FSheet.Value[I - 1, 6].Number <> Up then
+          Fail(AWhat + ' G' + IntToStr(I));
+      end;
+    end;
+  end;
+
+begin
+  FBook.BeginChange;
+  for var I := 1 to Last do
+  begin
+    var Row := IntToStr(I);
+    if I mod 13 = 0 then
+      Put('A' + Row, '글')
+    else
+      Put('A' + Row, PlainNumber(((I * 7919) mod 1000 - 400) / 10));
+    Put('B' + Row, '=A' + IntToStr(Last + 1 - I) + '&""');
+    if I mod 3 = 0 then
+      Put('B' + Row, '=' + IntToStr(I) + '/7');
+  end;
+  { the longest first, too }
+  for var I := Last downto 1 do
+  begin
+    var Row := IntToStr(I);
+    Put('D' + Row, '=SUM(A$1:A' + Row + ')');
+    Put('E' + Row, '=SUM(A$1:B' + Row + ')');
+    Put('F' + Row, '=AVERAGE(A$1:A' + Row + ')+COUNT(A$1:A' + Row + ')');
+    Put('G' + Row, '=SUM(A' + Row + ':A$' + IntToStr(Last) + ')');
+  end;
+  FBook.EndChange;
+  Check('first');
+  Put('A300', '0.7');
+  Check('typed');
+  Put('A301', 'x');
+  Check('text');
+  FBook.Undo;
+  Check('undone');
+  { an error stops those that read it and no other }
+  Put('A500', '=1/0');
+  Chk.AreEqual('#DIV/0!', Shown('D500'));
+  Chk.AreEqual('#DIV/0!', Shown('G500'));
+  Chk.IsTrue(FSheet.Value[498, 3].Kind = svNumber);
+  Chk.IsTrue(FSheet.Value[500, 6].Kind = svNumber);
+  Put('A500', '1');
+  Check('without the error');
+  { one that reads the sums above it }
+  Put('H1', '1');
+  FBook.BeginChange;
+  for var I := 2 to 200 do
+    Put('H' + IntToStr(I), '=SUM(H$1:H' + IntToStr(I - 1) + ')/1024+1');
+  FBook.EndChange;
+  var Sum: Double := 0;
+  for var I := 2 to 200 do
+  begin
+    Sum := Added(Sum, FSheet.Value[I - 2, 7].Number);
+    Chk.IsTrue(FSheet.Value[I - 1, 7].Number = Sum / 1024 + 1, 'H' + IntToStr(I));
+  end;
+  { a circle }
+  Put('H50', '=SUM(H$1:H200)');
+  Chk.IsTrue(FBook.HasCircle);
+end;
+
+procedure TSheetTests.ConditionsThatAreErrors;
+begin
+  { sums that Excel rounds twice, and ones like them that it does not }
+  var Whole: Double := 2790.229837854144;
+  var Part: Double := 0.6916506020982068;
+  Chk.IsTrue(Added(Whole, Part) = 2790.9214884562425);
+  Chk.IsTrue(Added(-Whole, -Part) = -2790.9214884562425);
+  Part := 0.69165;
+  Chk.IsTrue(Added(Whole, Part) = Whole + Part);
+  Chk.IsTrue(IsInfinite(Added(1E308, 1E308)));
+
+  PutAll('A1==1/0;A2==NA();A3=3;B1=5;B2=6;B3=7');
+  for var Item in ['=COUNTIF(A1:A3,1/0)~1', '=COUNTIF(A1:A3,A2)~1', '=COUNTIF(A1:A3,SQRT(-1))~0', '=SUMIF(A1:A3,NA(),B1:B3)~6',
+    '=COUNTIFS(A1:A3,1/0)~1', '=SUMIFS(B1:B3,A1:A3,NA())~6'] do
+  begin
+    var Parts := Item.Split(['~']);
+    Put('D1', Parts[0]);
+    Chk.AreEqual(Parts[1], Shown('D1'), Parts[0]);
   end;
 end;
 

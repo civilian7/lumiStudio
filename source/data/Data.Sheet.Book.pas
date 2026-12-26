@@ -153,6 +153,7 @@ type
     function IsSubtotal(ARow, ACol: Integer): Boolean; override;
     function IsHiddenRow(ARow: Integer): Boolean; override;
     function HasFormula(ARow, ACol: Integer): Boolean; override;
+    function IsReady(ARow, ACol: Integer): Boolean; override;
 
     { nil where nothing is }
     function CellAt(ARow, ACol: Integer): TSheetCell;
@@ -872,6 +873,12 @@ function TSheet.HasFormula(ARow, ACol: Integer): Boolean;
 begin
   var Cell := CellAt(ARow, ACol);
   Result := (Cell <> nil) and (Cell.Formula <> nil);
+end;
+
+function TSheet.IsReady(ARow, ACol: Integer): Boolean;
+begin
+  var Cell := CellAt(ARow, ACol);
+  Result := (Cell = nil) or (Cell.Formula = nil) or (Cell.Formula.State = fsReady);
 end;
 
 function TSheet.StyleIndexAt(ARow, ACol: Integer): Integer;
@@ -1955,7 +1962,8 @@ end;
 
 procedure TSheetBook.Touch(ASheet: TSheet; ARow, ACol: Integer);
 begin
-  if FLoading > 0 then
+  { all will be worked out }
+  if (FLoading > 0) or FNeedsRelink then
     Exit;
   var Found := autofree TList<TSheetFormula>.Create;
   ASheet.FWatch.Collect(ARow, ACol, FRound, Found);
@@ -2204,9 +2212,15 @@ begin
   if not IsAll then
     Spread;
   { WorkOut never adds to the list }
-  for var Formula in FWaiting do
-    if Formula.IsAlive and (Formula.State = fsWaiting) then
-      WorkOut(Formula);
+  FCalculator.Remember(True);
+  try
+    for var Formula in FWaiting do
+      if Formula.IsAlive and (Formula.State = fsWaiting) then
+        WorkOut(Formula);
+  finally
+    { while circles go round, values change }
+    FCalculator.Remember(False);
+  end;
   for var Formula in FWaiting do
     Formula.State := fsReady;
   FWaiting.Clear;
@@ -2427,6 +2441,7 @@ begin
         end;
       ckShift:
         begin
+          FNeedsRelink := True;
           if AIsBack then
           begin
             Change.Sheet.Shift(Change.IsRows, Change.At, -Change.Count);
@@ -2448,7 +2463,6 @@ begin
             FNames := Copy(Change.NamesAfter);
           end;
           NamesChanged;
-          FNeedsRelink := True;
         end;
     end;
   end;
@@ -3274,6 +3288,7 @@ begin
     Change.At := AAt;
     Change.Count := ACount;
     Change.NamesBefore := Copy(FNames);
+    FNeedsRelink := True;
     var Records := autofree TList<TCellRecord>.Create;
     if ACount < 0 then
     begin
@@ -3328,7 +3343,6 @@ begin
     end;
     FStep.Changes.Add(Change);
     NamesChanged;
-    FNeedsRelink := True;
 
     var Layout := ASheet.FLayout.Copied;
     var Lines := if AIsRows then Layout.Rows else Layout.Columns;

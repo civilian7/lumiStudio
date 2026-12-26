@@ -54,19 +54,10 @@ end;
 
 function SumOf(const AItems: TArray<Double>): Double;
 begin
-  { what small ones lose among large ones is carried along }
+  { one after the other, as Excel does: a sum that carries along what is lost would differ from it in the last digits }
   Result := 0;
-  var Lost := 0.0;
   for var Item in AItems do
-  begin
-    var Sum := Result + Item;
-    if Abs(Result) >= Abs(Item) then
-      Lost := Lost + ((Result - Sum) + Item)
-    else
-      Lost := Lost + ((Item - Sum) + Result);
-    Result := Sum;
-  end;
-  Result := Result + Lost;
+    Result := Added(Result, Item);
 end;
 
 function MeanOf(const AItems: TArray<Double>): Double;
@@ -83,9 +74,30 @@ begin
     Result := Result + Sqr(Item - Mean);
 end;
 
+{ the sum and the number of all numbers; False when there is an error among them }
+function AddUp(var C: TSheetCall; out ASum: Double; out ACount: Int64): Boolean;
+begin
+  ASum := 0;
+  ACount := 0;
+  for var I := 0 to C.Count - 1 do
+    if not C.Calculator.AddRange(C.Args[I], ASum, ACount) then
+    begin
+      var Items := C.Numbers(I, I);
+      if C.Error <> '' then
+        Exit(False);
+      for var Item in Items do
+        ASum := Added(ASum, Item);
+      Inc(ACount, Length(Items));
+    end;
+  Result := True;
+end;
+
 procedure DoSum(var C: TSheetCall);
 begin
-  C.Give(SumOf(C.Numbers));
+  var Sum: Double;
+  var Count: Int64;
+  if AddUp(C, Sum, Count) then
+    C.Give(Sum);
 end;
 
 procedure DoProduct(var C: TSheetCall);
@@ -192,7 +204,19 @@ end;
 
 procedure DoDescribe(var C: TSheetCall);
 begin
-  Describe(C, C.Numbers, C.Mode);
+  if C.Mode <> 0 then
+  begin
+    Describe(C, C.Numbers, C.Mode);
+    Exit;
+  end;
+  var Sum: Double;
+  var Count: Int64;
+  if not AddUp(C, Sum, Count) then
+    Exit;
+  if Count = 0 then
+    C.Fail(ErrorDiv)
+  else
+    C.Give(Sum / Count);
 end;
 
 { AVERAGEA, MAXA, MINA: a text is 0, a boolean 1 or 0 }
@@ -223,6 +247,9 @@ begin
       Inc(Count);
       Continue;
     end;
+    var Sum: Double := 0;
+    if (C.Mode = 0) and C.Calculator.AddRange(C.Args[I], Sum, Count) then
+      Continue;
     for var J := 0 to C.Args[I].FilledRows - 1 do
       for var K := 0 to C.Args[I].FilledCols - 1 do
       begin
@@ -357,7 +384,7 @@ begin
           C.Fail(Item^.Text);
         Product := Product * (if Item^.IsNumber then Item^.Number else 0);
       end;
-      Sum := Sum + Product;
+      Sum := Added(Sum, Product);
     end;
   C.Give(Sum);
 end;
