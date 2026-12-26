@@ -76,6 +76,8 @@ type
   /// <summary>델파이는 이 유닛에 둔다 — 스크롤 상자와 폼의 한쪽 막대(<c>Vcl.ScrollBox</c> 의 것).</summary>
   TControlScrollBar = Vcl.ScrollBox.TControlScrollBar;
 
+  IDesignerHook = interface;
+
   /// <summary>
   ///   프레임리스 커스텀 폼 베이스. DWM 통합, 테마를 제공합니다.
   ///   캡션바/frameless 인프라는 TFramelessForm 이 담당합니다.
@@ -97,6 +99,7 @@ type
     function  GetVertScrollBar: TControlScrollBar;
     procedure SetHorzScrollBar(AValue: TControlScrollBar);
     procedure SetVertScrollBar(AValue: TControlScrollBar);
+    function  GetDesignerHook: IDesignerHook;
   private
     /// <summary>뜬 직후 포커스를 줄 컨트롤 — 창이 뜨기 전에 지정됐을 때만 들고 있다.</summary>
     FActiveSCControl: TCustomControl;
@@ -299,6 +302,15 @@ type
     /// </remarks>
     procedure CreateControls; virtual;
   public
+    /// <summary>델파이의 <c>TCustomForm.Designer</c> — 이 폼을 디자인하는 디자이너. 디자인 중이 아니면 <c>nil</c>.</summary>
+    /// <remarks>
+    ///   컴포넌트 코드의 <c>TCustomForm(Owner).Designer.UniqueName('Band')</c>·<c>.Modified</c> 가 그대로 된다.
+    ///   주의: <b>읽기 전용이다</b> — 디자이너를 거는 쪽(IDE)은 플랫폼 클래스 <c>TDesigner</c> 를
+    ///   <c>Vcl.Base.Controls.TWinControl(Form).Designer</c> 에 건다. 여기서 보이는 것은 그 디자이너의 델파이식 창구다.
+    ///   주의: 폼 파일을 <b>읽는 동안</b>(<c>csLoading</c>)에는 IDE 가 아직 디자이너를 걸지 않아 <c>nil</c> 이다.
+    /// </remarks>
+    property Designer: IDesignerHook read GetDesignerHook;
+
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>생성이 끝난 뒤 <see cref="CreateControls"/> 를 한 번 부릅니다.</summary>
@@ -871,12 +883,15 @@ type
   TFormClass = class of TForm;
 
   /// <summary>
-  ///   델파이의 <c>IDesignerHook</c> — 컴포넌트가 폼 디자이너에게 말을 거는 창구의 <b>선언</b>.
+  ///   델파이의 <c>IDesignerHook</c> — 컴포넌트가 폼 디자이너에게 말을 거는 창구. <c>TCustomForm.Designer</c> 가 준다.
   /// </summary>
   /// <remarks>
-  ///   옮겨 온 컴포넌트 코드(<c>var D: IDesignerHook; if D &lt;&gt; nil then D.Modified</c>)가 컴파일되게 한다.
-  ///   주의: 플랫폼의 디자이너는 이것을 <b>구현하지 않는다</b> — 플랫폼의 훅은 <c>TWinControl.Designer</c>
-  ///   (<c>Vcl.Base.Controls.TDesigner</c>, 클래스)이고 IDE 만 건다. 이 타입의 변수는 채워 주는 곳이 없어 늘 <c>nil</c> 이다.
+  ///   IDE 가 거는 디자이너(<c>Vcl.Base.Controls.TDesigner</c>, 클래스)에 이어진다 — <c>Modified</c>·<c>UniqueName</c>·
+  ///   <c>GetRoot</c>·<c>ValidateRename</c>·<c>UpdateDesigner</c>·<c>DesignPPI</c> 가 뜻대로 답한다.
+  ///   주의: 디자이너가 입력과 격자를 스스로 맡으므로 <c>IsDesignMsg</c> 는 늘 <c>False</c> 이고 <c>PaintGrid</c>·
+  ///   <c>PaintMenu</c>·<c>UpdateCaption</c>·<c>Notification</c>, <c>Form</c>·<c>IsControl</c> 대입은 아무 일도 하지 않는다.
+  ///   주의: IDE 는 폼을 제 디자인 판 위에 열고 그 판은 <c>TCustomForm</c> 이 아니다 — 그때 <c>Form</c> 은 <c>nil</c> 이다.
+  ///   소유자를 얻으려면 <c>GetRoot</c> 를 쓴다.
   /// </remarks>
   IDesignerHook = interface(IDesignerNotify)
     ['{1E431DA5-2BEA-4DE7-A330-CC45FD2FB1EC}']
@@ -1178,6 +1193,133 @@ uses
 { 주의: 캡션을 잡을 수 있으려면 최소한 이만큼은 화면에 보여야 한다(96DPI 논리값). }
 const
   ONSCREEN_MIN_GRAB_96 = 120;
+
+type
+  { Delphi's interface of the platform's designer }
+  TFormDesignerHook = class(TDesignerLink, IDesignerNotify, IDesignerHook)
+  public
+    { IDesignerNotify }
+    procedure Modified;
+    procedure Notification(AnObject: TPersistent; Operation: TOperation);
+    { IDesignerHook }
+    function  GetCustomForm: TCustomForm;
+    procedure SetCustomForm(Value: TCustomForm);
+    function  GetIsControl: Boolean;
+    procedure SetIsControl(Value: Boolean);
+    function  IsDesignMsg(Sender: TControl; var Message: TMessage): Boolean;
+    procedure PaintGrid;
+    procedure PaintMenu;
+    procedure UpdateCaption(AVisible: Boolean; AUpdateFrame: Boolean);
+    procedure ValidateRename(AComponent: TComponent; const CurName, NewName: string);
+    procedure UpdateDesigner;
+    function  UniqueName(const BaseName: string): string;
+    function  GetRoot: TComponent;
+    function  DesignPPI(AControl: TWinControl): Integer;
+  end;
+
+procedure TFormDesignerHook.Modified;
+begin
+  if Assigned(Designer) then
+  begin
+    Designer.Modified;
+  end;
+end;
+
+procedure TFormDesignerHook.Notification(AnObject: TPersistent; Operation: TOperation);
+begin
+  { 디자이너는 컴포넌트가 드나드는 것을 폼에서 직접 본다 }
+end;
+
+function TFormDesignerHook.GetCustomForm: TCustomForm;
+begin
+  var LRoot := GetRoot;
+  Result := if LRoot is TCustomForm then TCustomForm(LRoot) else nil;
+end;
+
+procedure TFormDesignerHook.SetCustomForm(Value: TCustomForm);
+begin
+  { 디자이너가 맡은 폼은 바뀌지 않는다 }
+end;
+
+function TFormDesignerHook.GetIsControl: Boolean;
+begin
+  Result := False;
+end;
+
+procedure TFormDesignerHook.SetIsControl(Value: Boolean);
+begin
+end;
+
+function TFormDesignerHook.IsDesignMsg(Sender: TControl; var Message: TMessage): Boolean;
+begin
+  { 디자이너가 받을 입력은 컨트롤에 오기 전에 이미 걸러졌다 — 여기까지 온 메시지는 컨트롤의 것이다 }
+  Result := False;
+end;
+
+procedure TFormDesignerHook.PaintGrid;
+begin
+  { 디자이너가 스스로 그린다(TDesigner.PaintBackground) }
+end;
+
+procedure TFormDesignerHook.PaintMenu;
+begin
+end;
+
+procedure TFormDesignerHook.UpdateCaption(AVisible: Boolean; AUpdateFrame: Boolean);
+begin
+end;
+
+procedure TFormDesignerHook.ValidateRename(AComponent: TComponent; const CurName, NewName: string);
+begin
+  var LRoot := GetRoot;
+  if not Assigned(LRoot) or (NewName = '') or SameText(CurName, NewName) then
+  begin
+    Exit;
+  end;
+
+  var LTaken := LRoot.FindComponent(NewName);
+  if Assigned(LTaken) and (LTaken <> AComponent) then
+  begin
+    raise EComponentError.CreateFmt('A component named %s already exists', [NewName]);
+  end;
+end;
+
+procedure TFormDesignerHook.UpdateDesigner;
+begin
+  var LRoot := GetRoot;
+  if LRoot is TControl then
+  begin
+    TControl(LRoot).Invalidate;
+  end;
+end;
+
+function TFormDesignerHook.UniqueName(const BaseName: string): string;
+begin
+  { 디자이너가 사라진 뒤에도 쥐고 있을 수 있다 — 그때는 견줄 이름이 없다 }
+  Result := if Assigned(Designer) then Designer.UniqueName(BaseName) else BaseName + '1';
+end;
+
+function TFormDesignerHook.GetRoot: TComponent;
+begin
+  Result := if Assigned(Designer) then Designer.GetRoot else nil;
+end;
+
+function TFormDesignerHook.DesignPPI(AControl: TWinControl): Integer;
+begin
+  Result := if Assigned(AControl) then AControl.CurrentPPI else USER_DEFAULT_SCREEN_DPI;
+end;
+
+{ 주의: Self 가 TCustomForm 이 아닐 수 있다 — 컴포넌트는 소유자를 확인 없이 TCustomForm 으로 바꿔 부르고, IDE 의 디자인
+  판은 TCustomForm 이 아니다(Vcl.FormFile.Surface.TFormSurface). 두 클래스가 함께 물려받은 Designer 말고는 이 폼의 필드나
+  가상 메서드를 건드리지 않는다. }
+function TCustomForm.GetDesignerHook: IDesignerHook;
+begin
+  Result := nil;
+  if Assigned(inherited Designer) then
+  begin
+    Result := TFormDesignerHook(inherited Designer.Link(TFormDesignerHook));
+  end;
+end;
 
 function WorkspaceToScreen(const ARect, AWork, AMonitor: TRect): TRect;
 begin

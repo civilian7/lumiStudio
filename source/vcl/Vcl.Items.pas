@@ -78,6 +78,8 @@ type
   protected
     procedure Update(AItem: TCollectionItem); override;
   public
+    /// <summary>다른 컬렉션을 복사한다. <c>TStrings</c> 를 주면 한 줄이 항목 하나가 된다(객체는 <c>Tag</c> 로).</summary>
+    procedure Assign(ASource: TPersistent); override;
     /// <summary>표시 텍스트와 선택적 아이콘 이름을 지정해 컬렉션 끝에 항목을 추가하고 반환한다.</summary>
     function Add(const ACaption: string; const AIconName: string = ''): TItem;
     /// <summary>표시 텍스트가 대소문자 구분 없이 일치하는 첫 항목의 인덱스를 반환한다. 없으면 -1.</summary>
@@ -188,6 +190,28 @@ end;
 {$ENDREGION}
 
 {$REGION 'TItems'}
+
+procedure TItems.Assign(ASource: TPersistent);
+begin
+  if not (ASource is TStrings) then
+  begin
+    inherited Assign(ASource);
+    Exit;
+  end;
+
+  { 델파이에서 라디오 그룹·탭의 목록은 TStrings 다 — 옮겨 온 Items.Assign(목록) 이 그대로 된다. }
+  var LLines := TStrings(ASource);
+  BeginUpdate;
+  try
+    Clear;
+    for var I := 0 to LLines.Count - 1 do
+    begin
+      Add(LLines[I]).Tag := NativeInt(LLines.Objects[I]);
+    end;
+  finally
+    EndUpdate;
+  end;
+end;
 
 function TItems.Add(const ACaption: string; const AIconName: string): TItem;
 begin

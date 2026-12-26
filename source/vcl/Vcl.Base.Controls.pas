@@ -76,14 +76,42 @@ type
   end;
 
   TWinControl = class;
+  TDesigner = class;
+
+  { what Vcl.Forms' IDesignerHook of a designer is made on: it may be held longer than the designer lives,
+    Designer is nil then }
+  TDesignerLink = class(TInterfacedObject)
+  private
+    FDesigner: TDesigner;
+  public
+    property Designer: TDesigner read FDesigner;
+  end;
+  TDesignerLinkClass = class of TDesignerLink;
 
   { Design-time hook, Delphi's IDesignerHook: while a form has a designer,
     mouse and keyboard input goes to the designer instead of the controls
     (which never see a click or a key, so no event handler runs), and the
     designer paints its marks (selection, grid) over the form. Set by a
-    design host (the IDE), never by an application. }
+    design host (the IDE), never by an application. Delphi's interface itself
+    is what TCustomForm.Designer (Vcl.Forms) gives, made on this class. }
   TDesigner = class
+  private
+    FLink: TDesignerLink;
+    { holds FLink }
+    FLinkHeld: IInterface;
+    FSurface: TWinControl;
+  protected
+    { ABase with the first number that is free among the root's components: Button1, Button2, ... }
+    function NumberedName(const ABase: string): string;
   public
+    destructor Destroy; override;
+    { the designer's one link, made as ALinkClass the first time }
+    function Link(ALinkClass: TDesignerLinkClass): TDesignerLink;
+    { the form being designed: the one this is the Designer of }
+    function GetRoot: TComponent; virtual;
+    { Delphi's: a free name for a new component of the root, from a class name (TButton: Button1) or a name
+      (Band: Band1) }
+    function UniqueName(const ABaseName: string): string; virtual;
     { A mouse or keyboard message for AForm. True: handled, the controls do
       not get it. Coordinates in lParam are device pixels; divide by
       AForm.Scale for the controls' units. }
@@ -1872,6 +1900,47 @@ begin
   PostMessageW(FHandle, WM_UI_PAINT, 0, 0);
 end;
 
+destructor TDesigner.Destroy;
+begin
+  if Assigned(FLink) then
+    FLink.FDesigner := nil;
+  inherited Destroy;
+end;
+
+function TDesigner.Link(ALinkClass: TDesignerLinkClass): TDesignerLink;
+begin
+  if FLink = nil then
+  begin
+    FLink := ALinkClass.Create;
+    FLink.FDesigner := Self;
+    FLinkHeld := FLink;
+  end;
+  Result := FLink;
+end;
+
+function TDesigner.GetRoot: TComponent;
+begin
+  Result := FSurface;
+end;
+
+function TDesigner.NumberedName(const ABase: string): string;
+begin
+  var Root := GetRoot;
+  var Number := 1;
+  while Assigned(Root) and (Root.FindComponent(ABase + IntToStr(Number)) <> nil) do
+    Inc(Number);
+  Result := ABase + IntToStr(Number);
+end;
+
+function TDesigner.UniqueName(const ABaseName: string): string;
+begin
+  { the T of a class name goes; Table is a name of its own }
+  var Base := ABaseName;
+  if (Length(Base) > 1) and (Base[1] = 'T') and (CharInSet(Base[2], ['A'..'Z']) or (GetClass(Base) <> nil)) then
+    Delete(Base, 1, 1);
+  Result := NumberedName(Base);
+end;
+
 procedure TDesigner.Modified;
 begin
 end;
@@ -1886,6 +1955,8 @@ end;
 
 procedure TWinControl.SetDesigner(AValue: TDesigner);
 begin
+  if Assigned(AValue) then
+    AValue.FSurface := Self;
   FDesigner := AValue;
   FCapture := nil;
   FHover := nil;

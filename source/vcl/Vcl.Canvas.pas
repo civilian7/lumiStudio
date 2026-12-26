@@ -932,14 +932,15 @@ type
     procedure ScaleBy(ASX, ASY: Single); virtual;
 
     /// <summary>픽셀 그리드를 그린다(heatmap 용).</summary>
-    /// <param name="ARgba">좌상단부터 행 우선으로 채운 <c>AGridW * AGridH</c> 개 색.</param>
+    /// <param name="ARgba">좌상단부터 행 우선으로 채운 <c>AGridW * AGridH</c> 개 색. 반투명한 색은 RGB 에 알파를
+    ///   미리 곱해 넘긴다(premultiplied).</param>
     /// <param name="ASmooth">True 면 보간 확대, False 면 최근접(픽셀 경계 유지).</param>
     /// <remarks>
     ///   주의: <b>그림에는 쓰지 말 것</b> — 부를 때마다 화소 전체를 넘기므로, 문서 백엔드는
     ///   같은 그림을 <b>그릴 때마다 새로 싣는다</b>. 그림은
     ///   <see cref="CreateImage"/>/<see cref="DrawImage"/> 로 <b>한 번 등록해 여러 번</b> 그린다.
-    ///   주의: 셀 하나가 곧 색인 격자(열지도·범례)에는 이쪽이 맞다 — SVG 백엔드가 셀마다
-    ///   사각형을 내므로 사진에 쓰면 도형이 수백만 개가 된다.
+    ///   셀 하나가 곧 색인 격자(열지도·범례)에는 이쪽이 맞다 — SVG 백엔드는 보이는 칸이 적으면
+    ///   셀마다 사각형을, 많으면 그림 한 장을 낸다.
     /// </remarks>
     procedure DrawPixels(const ARect: TRectF; const ARgba: TArray<TColorArgb>;
       AGridW, AGridH: Integer; ASmooth: Boolean); virtual; abstract;
@@ -1077,8 +1078,8 @@ type
     ///   <see cref="DrawBitmapAlpha"/> 를 쓴다.</para>
     ///
     ///   <para>주의: <b>구현이 <see cref="DrawPixels"/> 가 아니라 <see cref="CreateImage"/> 인 이유</b> —
-    ///   <c>DrawPixels</c> 는 색인 격자용이라 SVG 백엔드가 <b>셀마다 사각형</b>을 낸다. 사진을
-    ///   그리로 보내면 도형이 수백만 개가 된다. D2D 의 같은 이름 메서드는 <c>DrawPixels</c> 로
+    ///   <c>DrawPixels</c> 는 색인 격자용이라 SVG 백엔드가 작은 그림을 <b>셀마다 사각형</b>으로 내고,
+    ///   큰 그림도 그릴 때마다 새로 싣는다. D2D 의 같은 이름 메서드는 <c>DrawPixels</c> 로
     ///   푸는데(그쪽에선 그냥 비트맵 업로드다) <b>그 구현을 여기로 옮겨오면 안 된다</b>.</para>
     ///
     ///   <para>주의: 한 번 그리고 <see cref="ReleaseImage"/> 로 놓는다 — 매 프레임 부르면 화소를

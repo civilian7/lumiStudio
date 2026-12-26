@@ -1038,13 +1038,13 @@ begin
         LCombo.OnDrawItem := nil;
       end;
 
-      // Sorted 를 켜두면 이후 항목까지 계속 정렬되므로, 채운 뒤 한 번만 Sort 한다.
-      LCombo.Items.Sorted := False;
+      // Sorted 를 켜두면 이후 항목까지 계속 정렬되므로, 채운 뒤 한 번 정렬하고 도로 끈다.
       LCombo.Items.Clear;
       LEditor.GetValues(LCombo.Items);
       if ieaSortValues in LAttrs then
       begin
-        LCombo.Items.Sort;
+        LCombo.Sorted := True;
+        LCombo.Sorted := False;
       end;
 
       LCombo.Text := LEditor.GetValueText;

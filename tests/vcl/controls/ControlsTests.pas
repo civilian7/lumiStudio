@@ -7,6 +7,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.Types,
   System.UITypes,
   System.TypInfo,
   System.Math,
@@ -384,6 +385,10 @@ type
     procedure ToolButton_DrawsItsGlyph;
     procedure StatusPanel_DrawsTheImageOfItsBar;
     procedure ToolItem_FoldedKeepsItsImage;
+    procedure SvgPixels_TransparentCellsAreNotWritten;
+    procedure SvgPixels_FewCellsStayRectangles;
+    procedure SvgPixels_ManyCellsBecomeOnePicture;
+    procedure SvgPixels_SmoothIsAPicture;
   end;
 
 implementation
@@ -8511,6 +8516,133 @@ begin
     Shot.Free;
     Host.Free;
   end;
+end;
+
+{ ---- TSvgCanvas.DrawPixels: a point cloud over 1200x700 cells made a document of 80 million characters, and the
+  premultiplied colours of the cells were written as if they were not (2026-12-26) ---- }
+
+{ a grid whose colours are premultiplied, as DrawPixels takes them; every fifth cell is transparent }
+function PixelGrid(AWidth, AHeight: Integer): TArray<TColorArgb>;
+begin
+  Result := nil;
+  SetLength(Result, AWidth * AHeight);
+  for var I := 0 to High(Result) do
+  begin
+    var Alpha := (I mod 5) * 255 div 4;
+    Result[I] := TColorArgb.FromARGB(Alpha, (I * 37 mod 256) * Alpha div 255, (I * 91 mod 256) * Alpha div 255,
+      (I * 11 mod 256) * Alpha div 255);
+  end;
+end;
+
+function CountOf(const AText, APart: string): Integer;
+begin
+  Result := 0;
+  var Position := Pos(APart, AText);
+  while Position > 0 do
+  begin
+    Inc(Result);
+    Position := Pos(APart, AText, Position + Length(APart));
+  end;
+end;
+
+{ the document of what ADraw draws, after checking that it looks as the same calls do on a bitmap }
+function SvgAsOnBitmap(const ADraw: TProc<TCanvasBase>; const AWhat: string): string;
+const
+  Side = 120;
+begin
+  var Svg := TSvgCanvas.Create(Side, Side);
+  var Bitmap := TD2DBitmapCanvas.Create(Side, Side);
+  try
+    Svg.BeginDraw;
+    ADraw(Svg);
+    Svg.EndDraw;
+    Result := Svg.AsSvg;
+
+    Bitmap.BeginDraw;
+    ADraw(Bitmap);
+    Bitmap.EndDraw;
+    var Expected: TArray<Cardinal>;
+    SetLength(Expected, Side * Side);
+    Chk.IsTrue(Bitmap.CopyPixelsTo(PByte(Expected), Side * 4), AWhat + ': the bitmap');
+
+    var Drawn: TArray<Cardinal>;
+    Chk.IsTrue(RenderSvgToBuffer(UTF8Encode(Result), Side, Side, Drawn), AWhat + ': the document is read');
+
+    var Worst := 0;
+    for var I := 0 to High(Expected) do
+      for var J := 0 to 3 do
+        Worst := Max(Worst, Abs(Integer((Expected[I] shr (J * 8)) and 255) - Integer((Drawn[I] shr (J * 8)) and 255)));
+    Chk.IsTrue(Worst <= 3, AWhat + ': a colour is off by ' + IntToStr(Worst));
+  finally
+    Bitmap.Free;
+    Svg.Free;
+  end;
+end;
+
+procedure TControlsTests.SvgPixels_TransparentCellsAreNotWritten;
+begin
+  var Colors: TArray<TColorArgb> := nil;
+  SetLength(Colors, 120 * 120);
+  Colors[5 * 120 + 7] := argbRed;
+  Colors[60 * 120 + 80] := argbBlue;
+  var Document := SvgAsOnBitmap(procedure(ACanvas: TCanvasBase)
+    begin
+      ACanvas.DrawPixels(TRectF.Create(0, 0, 120, 120), Colors, 120, 120, False);
+    end, 'two points');
+  Chk.AreEqual(2, CountOf(Document, '<rect'), 'a rectangle for each point');
+
+  Colors[5 * 120 + 7] := argbNone;
+  Colors[60 * 120 + 80] := argbNone;
+  for var Smooth := False to True do
+  begin
+    Document := SvgAsOnBitmap(procedure(ACanvas: TCanvasBase)
+      begin
+        ACanvas.DrawPixels(TRectF.Create(0, 0, 120, 120), Colors, 120, 120, Smooth);
+      end, 'nothing');
+    Chk.AreEqual(0, CountOf(Document, '<rect') + CountOf(Document, '<image'), 'nothing to see, nothing written');
+  end;
+end;
+
+procedure TControlsTests.SvgPixels_FewCellsStayRectangles;
+begin
+  var Document := SvgAsOnBitmap(procedure(ACanvas: TCanvasBase)
+    begin
+      ACanvas.DrawPixels(TRectF.Create(10, 20, 110, 100), PixelGrid(10, 8), 10, 8, False);
+    end, 'a heat map');
+  Chk.AreEqual(64, CountOf(Document, '<rect'), 'the cells that can be seen');
+  Chk.AreEqual(0, CountOf(Document, '<image'), 'no picture');
+end;
+
+procedure TControlsTests.SvgPixels_ManyCellsBecomeOnePicture;
+begin
+  var Document := SvgAsOnBitmap(procedure(ACanvas: TCanvasBase)
+    begin
+      ACanvas.DrawPixels(TRectF.Create(0, 0, 120, 120), PixelGrid(120, 120), 120, 120, False);
+    end, 'a cell for each pixel');
+  Chk.AreEqual(1, CountOf(Document, '<image'), 'one picture');
+  Chk.AreEqual(0, CountOf(Document, '<rect'), 'no rectangles');
+  Chk.IsTrue(Length(Document) < 120 * 120 * 6, 'the document has ' + IntToStr(Length(Document)) + ' characters');
+
+  { enlarged, moved and clipped: the edges of the cells stay sharp }
+  Document := SvgAsOnBitmap(procedure(ACanvas: TCanvasBase)
+    begin
+      ACanvas.PushClip(TRectF.Create(20, 10, 100, 90));
+      ACanvas.PushTransform(TMatrix.Translation(-30, -60));
+      ACanvas.DrawPixels(TRectF.Create(0, 0, 240, 240), PixelGrid(80, 80), 80, 80, False);
+      ACanvas.PopTransform;
+      ACanvas.PopClip;
+    end, 'enlarged and clipped');
+  Chk.AreEqual(1, CountOf(Document, '<image'), 'one picture, enlarged');
+end;
+
+procedure TControlsTests.SvgPixels_SmoothIsAPicture;
+begin
+  var Colors := PixelGrid(6, 6);
+  var Document := SvgAsOnBitmap(procedure(ACanvas: TCanvasBase)
+    begin
+      ACanvas.DrawPixels(TRectF.Create(0, 0, 120, 120), Colors, 6, 6, True);
+    end, 'smooth');
+  Chk.AreEqual(1, CountOf(Document, '<image'), 'rectangles cannot blend into each other');
 end;
 
 initialization
