@@ -101,6 +101,8 @@ type
     FRules, FClasses: TJsonObject;
     FDeclared: TDictionary<string, string>;
     FKnown: TDictionary<string, TCounterpart>;
+    { what Hide took out of FDeclared }
+    FHidden: TDictionary<string, string>;
     { what is said once in a run: a class of the project's, a property of it }
     FSaid: TStringList;
     { the names of the platform's enumerations }
@@ -117,6 +119,11 @@ type
     destructor Destroy; override;
     function SchemaOf(const AClass: string; out AName: string): TJsonObject;
     function Resolve(const AClass: string): TCounterpart;
+    { a class of Delphi's, by its own name: another of that name has to be seen to be meant }
+    function IsDelphis(const AClass: string): Boolean;
+    { classes the sources declare where the next form does not see them, until ShowAll }
+    procedure Hide(const AClasses: TArray<string>);
+    procedure ShowAll;
     { False: a class whose source is read, and neither it nor one it comes from there has the property. It is Delphi's }
     function MayHave(const AClass, AProperty: string): Boolean;
     { it, or one it comes from by the sources, declares the property: more than showing its ancestor's }
@@ -212,6 +219,7 @@ type
     function HasRule(const AClass, AName: string): Boolean;
     function FindRule(const AName: string; out AClass, AKey: string): Boolean;
     procedure Normalize(AObject: TDfmObject; ASchema: TJsonObject);
+    procedure ShareToolBar(ABar: TDfmObject);
     procedure NormalizeItems(AObject: TDfmObject; AProperty: TDfmProperty);
     procedure SplitFlags(AObject: TDfmObject; AIndex: Integer; ARule: TJsonObject);
     function Scaled(const AName: string; AValue: TDfmValue): string;
@@ -754,6 +762,7 @@ begin
   FClasses := ASchema.O['classes'];
   FDeclared := ADeclared;
   FKnown := TDictionary<string, TCounterpart>.Create;
+  FHidden := TDictionary<string, string>.Create;
   FSaid := TStringList.Create;
   FSaid.Sorted := True;
   FTaken := TStringList.Create;
@@ -774,6 +783,7 @@ begin
   Adapters.Free;
   FTaken.Free;
   FKnown.Free;
+  FHidden.Free;
   FSaid.Free;
   inherited;
 end;
@@ -939,6 +949,34 @@ begin
         if SameText(Patterns.A[Pattern].S[J], AProperty) then
           Exit(True);
   end;
+end;
+
+function TMigrateRules.IsDelphis(const AClass: string): Boolean;
+begin
+  Result := (SpelledAs(FClasses, AClass) <> '') or (SpelledAs(FRules.O['classes'], AClass) <> '');
+end;
+
+procedure TMigrateRules.Hide(const AClasses: TArray<string>);
+begin
+  if Length(AClasses) = 0 then
+    Exit;
+  for var Pair in FDeclared do
+    for var Name in AClasses do
+      if SameText(Pair.Key.Split(['.'])[0], Name) then
+        FHidden.AddOrSetValue(Pair.Key, Pair.Value);
+  for var Key in FHidden.Keys do
+    FDeclared.Remove(Key);
+  FKnown.Clear;
+end;
+
+procedure TMigrateRules.ShowAll;
+begin
+  if FHidden.Count = 0 then
+    Exit;
+  for var Pair in FHidden do
+    FDeclared.AddOrSetValue(Pair.Key, Pair.Value);
+  FHidden.Clear;
+  FKnown.Clear;
 end;
 
 function TMigrateRules.IsOnlyLike(const AFound: TCounterpart): Boolean;
@@ -1501,6 +1539,46 @@ begin
 end;
 
 { what is another kind of value here, before the properties are written: lines that are items, a set that is several }
+{ what a tool bar of Delphi's says for its buttons, which here have it themselves: the pictures, the size, and no text
+  without ShowCaptions }
+procedure TFormMigration.ShareToolBar(ABar: TDfmObject);
+
+  function TextOf(AObject: TDfmObject; const AName, ADefault: string): string;
+  begin
+    var Value := AObject.Find(AName);
+    Result := if Assigned(Value) then Value.Text else ADefault;
+  end;
+
+begin
+  var Images := TextOf(ABar, 'Images', '');
+  var Shows := SameText(TextOf(ABar, 'ShowCaptions', 'False'), 'True');
+  for var Child in ABar.Children do
+  begin
+    if not SameText(Child.TypeName, 'TToolButton') or (Child.Kind = doInherited) then
+      Continue;
+    var Style := TextOf(Child, 'Style', 'tbsButton');
+    var IsGap := SameText(Style, 'tbsSeparator') or SameText(Style, 'tbsDivider');
+    if not Shows or IsGap then
+      for var I := Child.Properties.Count - 1 downto 0 do
+        if SameText(Child.Properties[I].Name, 'Caption') or (IsGap and SameText(Child.Properties[I].Name, 'ImageIndex')) then
+        begin
+          Child.Properties.Delete(I);
+          Inc(Dropped);
+        end;
+    if (Images <> '') and not IsGap and Assigned(Child.Find('ImageIndex')) then
+      Child.Properties.Insert(0, TDfmProperty.Create('Images', TDfmValue.Create(dvName, Images), Child.Line));
+    if Child.Find('Height') = nil then
+      Child.Properties.Insert(0, TDfmProperty.Create('Height', TDfmValue.Create(dvNumber, TextOf(ABar, 'ButtonHeight', '22')), Child.Line));
+    { a width the text decides is the button's to find }
+    if not Shows and not SameText(TextOf(Child, 'AutoSize', 'False'), 'True') then
+    begin
+      if Child.Find('Width') = nil then
+        Child.Properties.Insert(0, TDfmProperty.Create('Width', TDfmValue.Create(dvNumber, TextOf(ABar, 'ButtonWidth', '23')), Child.Line));
+      Child.Properties.Add(TDfmProperty.Create('AutoFit', TDfmValue.Create(dvName, 'False'), Child.Line));
+    end;
+  end;
+end;
+
 procedure TFormMigration.Normalize(AObject: TDfmObject; ASchema: TJsonObject);
 
   function ItemsOf(const AName: string; ACount: Integer): TDfmValue;
@@ -1519,6 +1597,8 @@ procedure TFormMigration.Normalize(AObject: TDfmObject; ASchema: TJsonObject);
   end;
 
 begin
+  if (AObject.Kind <> doInherited) and not FOwn and SameText(AObject.TypeName, 'TToolBar') then
+    ShareToolBar(AObject);
   for var I := AObject.Properties.Count - 1 downto 0 do
   begin
     var Item := AObject.Properties[I];
@@ -1940,7 +2020,7 @@ begin
   var Style := '';
   var DelphiClass := if AIsRoot and (ASchema = nil) then 'TForm' else AObject.TypeName;
   var StyleEntry := PropertyOf(ASchema, 'Style');
-  var PaintsItself := FOwn and not AIsRoot and FResolver.PaintsItself(DelphiClass);
+  var PaintsItself := not AIsRoot and FResolver.PaintsItself(DelphiClass);
   var HasStyle := not PaintsItself and ((AIsRoot and (ASchema = nil)) or (Assigned(StyleEntry) and (StyleEntry.S['kind'] = 'text')));
   var FontNames: TArray<string> := nil;
   var FontColor := '';
