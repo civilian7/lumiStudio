@@ -48,6 +48,11 @@ type
     FClicks: Integer;
     FPopupsSeen: Integer;
     FPopupPreviewsKeys: Boolean;
+    FSearch: TEdit;
+    FSearchStep: Integer;
+    FSearchSeen: string;
+    procedure SearchInThePopup(ASender: TObject);
+    procedure RunMenuWithSearch(AFirstStep: Integer);
     procedure RunUpdate(ASender: TObject);
     procedure Clicked(ASender: TObject);
     function  NewWorkbench(AHost: TForm): TWorkbench;
@@ -63,6 +68,9 @@ type
     procedure Shortcut_ReachesASubmenuLeftAllDisabled;
     procedure Shortcut_WhenAnotherHookCutsOursOff;
     procedure MenuPopup_LeavesTheKeysOfAHostedInput;
+    procedure MenuPopup_TypingInAHostedInput;
+    procedure MenuPopup_InputMethodKeysOfAHostedInput;
+    procedure MenuPopup_KeysAreTheMenusUntilTheInputIsPressed;
     procedure Memo_TheLastWordStaysOnItsRow;
     procedure Editor_WithoutARuleSetHasNoBlackBox;
     procedure Animation_FinishWhileACallbackCancels;
@@ -401,6 +409,138 @@ begin
   finally
     Host.Free;
   end;
+end;
+
+{ a key as the keyboard sends it: to the window that has the focus now }
+procedure PostKey(AKey: Word; AOnlyItsScanCode: Boolean = False);
+begin
+  var Scan := LPARAM(MapVirtualKey(AKey, 0)) shl 16 or 1;
+  var Sent: Word := if AOnlyItsScanCode then VK_PROCESSKEY else AKey;
+  PostMessage(Winapi.Windows.GetFocus, WM_KEYDOWN, Sent, Scan);
+  PostMessage(Winapi.Windows.GetFocus, WM_KEYUP, AKey, Scan or LPARAM($C0000000));
+end;
+
+{ one step a tick, from within the menu's own message loop; each notes the text and whether the menu is open }
+procedure TControlDefectsTests.SearchInThePopup(ASender: TObject);
+begin
+  if not HasActivePopup then
+    Exit;
+
+  FSearchSeen := FSearchSeen + FSearch.Text + '|';
+  Inc(FSearchStep);
+  case FSearchStep of
+    1:
+      begin
+        { a press in the middle of the input, to the window that draws it }
+        var Window := Vcl.Base.Controls.TControl(FSearch).WindowControl;
+        var Origin := FSearch.ClientToScreen(Point(FSearch.Width div 2, FSearch.Height div 2));
+        Winapi.Windows.ScreenToClient(Window.Handle, Origin);
+        PostMessage(Window.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(Word(Origin.X), Word(Origin.Y)));
+        PostMessage(Window.Handle, WM_LBUTTONUP, 0, MakeLParam(Word(Origin.X), Word(Origin.Y)));
+      end;
+    2:
+      begin
+        PostKey(Ord('R'));
+        PostKey(Ord('O'));
+      end;
+    3:
+      begin
+        PostKey(VK_HOME);
+        PostKey(Ord('O'));
+      end;
+    4:
+      begin
+        PostKey(VK_RIGHT);
+        PostKey(VK_BACK);
+      end;
+    5:
+      begin
+        PostKey(VK_END);
+        PostKey(VK_LEFT);
+        PostKey(Ord('N'));
+      end;
+    6:
+      PostKey(VK_TAB);
+    7:
+      PostKey(VK_ESCAPE);
+    { without a press: the letter is the menu's }
+    31:
+      PostKey(Ord('R'));
+    { an input method on: the key is its own, the scan code tells which it was }
+    41:
+      FSearch.SetFocus;
+    42:
+      begin
+        PostKey(Ord('R'), True);
+        PostKey(VK_ESCAPE, True);
+      end;
+    43:
+      ;
+  else
+    begin
+      FSearchSeen := FSearchSeen + 'open';
+      CloseAllBarPopups;
+    end;
+  end;
+end;
+
+procedure TControlDefectsTests.RunMenuWithSearch(AFirstStep: Integer);
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    FSearch := TEdit.Create(Host);
+    FSearch.TextHint := 'find';
+    var Menu := TPopupMenu.Create(Host);
+    Menu.AddControl(FSearch);
+    var Run := Menu.Items.Add as TMenuItem;
+    Run.Caption := '&Run';
+    Run.OnClick := Clicked;
+    var Open := Menu.Items.Add as TMenuItem;
+    Open.Caption := '&Open';
+    Open.OnClick := Clicked;
+    Host.SetBounds(-4000, 40, 300, 200);
+    Host.Show;
+    SetActiveWindow(Host.Handle);
+    Winapi.Windows.SetFocus(Host.Handle);
+    Pump;
+
+    FSearchStep := AFirstStep;
+    var Steps := TTimer.Create(Host);
+    Steps.Interval := 80;
+    Steps.OnTimer := SearchInThePopup;
+    Steps.Enabled := True;
+    Menu.Popup(60, 60);
+    Steps.Enabled := False;
+    Pump;
+    Chk.IsTrue(Winapi.Windows.GetFocus = Host.Handle, 'the keyboard is the opener''s again');
+  finally
+    Host.Free;
+  end;
+end;
+
+{ letters typed in a search box on a menu ran the item with that mnemonic, arrows and Home moved the highlight: the
+  box has no window of its own, so the menu did not see that it had the focus }
+procedure TControlDefectsTests.MenuPopup_TypingInAHostedInput;
+begin
+  RunMenuWithSearch(0);
+  Chk.AreEqual(0, FClicks, 'no item ran: ' + FSearchSeen);
+  { before the press, after it, then after each step's keys: typed; Home; Right and Backspace; End and Left; Tab.
+    Esc closed the menu, so there is no 'open' }
+  Chk.AreEqual('||ro|oro|oo|ono|ono|', FSearchSeen);
+end;
+
+procedure TControlDefectsTests.MenuPopup_InputMethodKeysOfAHostedInput;
+begin
+  RunMenuWithSearch(40);
+  Chk.AreEqual(0, FClicks, 'no item ran');
+  Chk.AreEqual('||||open', FSearchSeen, 'Esc that ends a composition does not close the menu');
+end;
+
+procedure TControlDefectsTests.MenuPopup_KeysAreTheMenusUntilTheInputIsPressed;
+begin
+  RunMenuWithSearch(30);
+  Chk.AreEqual(1, FClicks, 'the item with that letter');
+  Chk.AreEqual('|', FSearchSeen);
 end;
 
 type
