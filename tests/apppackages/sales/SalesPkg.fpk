@@ -1,0 +1,13 @@
+package SalesPkg;
+
+{ a part of the application that is linked: it brings CorePkg along (its project names it) }
+
+requires
+  rtl,
+  vclctrls,
+  CorePkg;
+
+contains
+  SalesForm;
+
+end.

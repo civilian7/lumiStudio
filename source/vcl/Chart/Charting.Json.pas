@@ -490,6 +490,7 @@ begin
   var LRoot := TJsonHelper.TryParseObj(AJson);
   if LRoot = nil then
   begin
+    ChartWarn('Chart: the figure is not a JSON object, or its JSON is broken');
     Exit;
   end;
 
@@ -568,19 +569,22 @@ begin
       //   되돌려 버린다. 기본값은 TChartLayout 생성자가 이미 들고 있다.
       ApplyCss(Result.Layout.Css, Result);
     except
-      { 주의: <b>이 except 가 결함을 통째로 숨긴다.</b> 파싱 중 어떤 예외가 나도 「빈 figure」가
-        되어 나가므로, 접근 위반이 나도 <b>화면에는 빈 차트만</b> 보이고 오류는 어디에도
-        남지 않는다. 실제로 System.Json 전환 때 표본 두 개가 그렇게 조용히 죽어 있었고,
+      { 주의: 파싱 중 어떤 예외가 나도 「빈 figure」가 되어 나가므로 화면에는 빈 차트만 보인다 — 까닭은
+        ChartWarn 으로 남긴다. 실제로 System.Json 전환 때 표본 두 개가 그렇게 조용히 죽어 있었고,
         황금 기준선이 아니었으면 못 찾았다.
-        원인을 볼 때는 <c>-DCP_JSON_DEBUG_RAISE</c> 로 빌드해 예외를 그대로 올린다. }
+        원인을 볼 때는 <c>-dCHART_JSON_DEBUG_RAISE</c> 로 빌드해 예외를 그대로 올린다. }
       {$IFDEF CHART_JSON_DEBUG_RAISE}
       raise;
       {$ENDIF}
       // 관용 파싱 계약("미지원/비정형 속성은 무시, 실패 시 빈 figure") — 편집 중인 JSON 이
       // 실시간으로 들어오는 경로라 예외 대신 빈 figure 를 반환한다. 부분 파싱 결과는 폐기
       // (이 지점에서 삼키지 않으면 Result 가 누수된 채 예외 전파).
-      FreeAndNil(Result);
-      Result := TChartFigure.Create;
+      on E: Exception do
+      begin
+        ChartWarn(Format('Chart: the figure could not be read: %s: %s', [E.ClassName, E.Message]));
+        FreeAndNil(Result);
+        Result := TChartFigure.Create;
+      end;
     end;
   finally
     LRoot.Free;

@@ -1,0 +1,5 @@
+{
+	"main": "ReportsPkg.fpk",
+	"packages": ["../core"],
+	"resources": [{ "file": "layout.txt", "name": "LAYOUT", "type": "RCDATA" }]
+}

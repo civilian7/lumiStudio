@@ -18,7 +18,7 @@ Total := Total + edtAmount.ValueOr(0);   // 0 when empty
 | `Value` | The amount (`Int64`). An empty box reads 0. |
 | `IsEmpty` | True when there is no digit. A box with `0` in it is not empty. |
 | `ValueOr(AEmpty)` | `AEmpty` when empty, else `Value` |
-| `AllowNegative` | Whether a negative amount is taken. False by default. When on, each `-` typed turns the sign. |
+| `AllowNegative` | Whether the user can enter a negative amount. False by default. When on, each `-` typed turns the sign. A negative value set in code is kept and shown either way. |
 | `Clear` | Empties the box. `Value := 0` puts `0` in it. |
 
 Of a pasted text only the digits stay: commas, spaces and currency letters are dropped, and what follows the decimal point is cut. `Text` has the commas in it, so read the amount with `Value`. Up to 18 digits are taken.

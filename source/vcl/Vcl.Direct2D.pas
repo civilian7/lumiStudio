@@ -52,6 +52,35 @@ type
   /// </summary>
   TBrushKey = Int64;
 
+  /// <summary>구워 둔 흐림(그림자·글자의 빛) 비트맵들. 오래 안 쓴 것부터 버려 개수와 메모리를 붙잡아 둔다.</summary>
+  TBlurCache = class
+  private type
+    TEntry = class
+      Bitmap: ID2D1Bitmap;
+      ByteCount: Int64;
+      LastUse: UInt64;
+    end;
+  private
+    FEntries: TObjectDictionary<string, TEntry>;
+    FByteCount: Int64;
+    FClock: UInt64;
+    function GetCount: Integer;
+    procedure DropOldest;
+  public
+    const
+      MAX_COUNT = 256;
+      MAX_BYTES = 64 * 1024 * 1024;
+    constructor Create;
+    destructor Destroy; override;
+    /// <summary>기억해 둔 비트맵. 없으면 <c>nil</c>.</summary>
+    function  Find(const AKey: string): ID2D1Bitmap;
+    /// <remarks>방금 넣은 것은 혼자서 상한을 넘어도 남긴다 — 버리면 그것을 프레임마다 다시 굽는다.</remarks>
+    procedure Add(const AKey: string; const ABitmap: ID2D1Bitmap; AByteCount: Int64);
+    procedure Clear;
+    property ByteCount: Int64 read FByteCount;
+    property Count: Integer read GetCount;
+  end;
+
 const
   { the bounds of a print's darkness (InkLevel), in percent }
   INK_LEVEL_MIN = 50;
@@ -260,6 +289,9 @@ type
       ArcSweep: Single;
     end;
 
+    { 흐릴 모양을 그리는 코드(BakeBlurred). 모양의 색은 뜻이 없고 알파만 쓰인다. }
+    TBlurShapeProc = reference to procedure(AContext: ID2D1DeviceContext; ABrush: ID2D1SolidColorBrush);
+
     /// <summary>레이아웃 캐시(FLayoutCache) 키. 글꼴·크기·정렬·문자열 등 레이아웃을 가르는 요소를 담는다.</summary>
     /// <remarks>
     ///   주의: 문자열로 결합하지 않는 까닭 — 캐시 히트여도 호출마다 IntToStr·결합으로 힙 할당이
@@ -423,8 +455,8 @@ type
       (RenderTarget 은 in-place 재생성되어 TD2DCanvas 객체 포인터는 불변이므로
        Pointer(D2D) 비교로는 디바이스 로스를 감지할 수 없다.) }
     FDeviceGeneration: Cardinal;
-    { 그림자 비트맵 캐시 — 키 = (폭, 높이, 반경, 블러, 색, 알파).
-      카드가 매 프레임 블러를 다시 굽지 않게 한다.
+    { 흐림 비트맵 캐시 — 그림자(DrawShadow)의 키 = (폭, 높이, 반경, 블러, 색, 알파), 글자의 빛(DrawGlowText)의
+      키 = (글꼴, 레이아웃, 글자, 블러, 화소 밀도). 매 프레임 블러를 다시 굽지 않게 한다.
       주의: 렌더타깃(FTarget/FOffscreenTarget) 소속이 아니라 BuildShadowBitmap 이 화면 ID2D1Device 에서
       직접 뽑아낸 독립 ID2D1DeviceContext 소속이다 — 즉 브러시·그라디언트·레이어 캐시와 달리
       "디바이스 소유"이지 "렌더타깃 소유"가 아니다. 그래서 화면 타깃에서도, 그 디바이스로 만든
@@ -432,7 +464,8 @@ type
       통째로 스왑할 필요가 없다(스왑하면 오프스크린 안에서 그린 그림자가 매번 캐시 미스가 되어
       가우시안 블러를 매 프레임 다시 굽는다). 디바이스 로스 시에만(RecreateRenderTarget) 무효화하고,
       Destroy 에서 해제한다 — TD2DTargetState 에 넣지 않는다(Important I-2). }
-    FShadowCache: TDictionary<string, ID2D1Bitmap>;
+    FShadowCache: TBlurCache;
+    FBlurBakes: Cardinal;
     { ID2D1DeviceContext 를 못 얻는 환경에서 폴백 경로를 탔다는 경고를 한 번만 남기기 위한 플래그. }
     FShadowFallbackLogged: Boolean;
 
@@ -517,9 +550,12 @@ type
     procedure PushLayerInternal(AGeometry: ID2D1Geometry; AOpacity: Single);
     { 현재 FTarget 의 변환 행렬을 얻는다. FTarget 이 nil 이면 항등 행렬을 돌려준다. }
     function CurrentTransform: TD2D1Matrix3x2F;
-    { DrawShadow 가 캐시할 그림자 비트맵을 실제로 굽는다. 모양(둥근 사각형)을 오프스크린에
-      그린 뒤 D2D 그림자 이펙트(가우시안 블러)를 먹여 다시 오프스크린으로 굽는다.
-      ID2D1DeviceContext 를 못 얻으면(D2D 1.1 미지원) nil. }
+    { 모양을 오프스크린에 그린 뒤 D2D 그림자 이펙트(가우시안 블러)를 먹여 AColor 로 물들인 비트맵을 굽는다.
+      그림자와 글자의 빛이 함께 쓴다. ID2D1DeviceContext 를 못 얻으면(D2D 1.1 미지원) nil. }
+    function  BakeBlurred(const ASize: TD2D1SizeU; ABlur: Single; const AColor: TD2D1ColorF; const ADrawShape: TBlurShapeProc): ID2D1Bitmap;
+    { DrawTextRect 가 그리는 레이아웃과 그 자리. 글자의 빛도 같은 것을 써야 어긋나지 않는다. 그릴 것이 없으면 nil. }
+    function  RectTextLayout(const ARect: TRect; const AText: string; AAlignment: TAlignment; APadding: Integer; ATrimming, AUnderline, AStrikeOut: Boolean; out AOrigin: TD2D1Point2F; out AKey: TLayoutKey): IDWriteTextLayout;
+    { DrawShadow 가 캐시할 그림자 비트맵을 굽는다. 실패하면 nil. }
     function  BuildShadowBitmap(AWidth, AHeight, ARadius: Integer; ABlur: Single; AColor: TColor; AAlpha: Single): ID2D1Bitmap;
     { ID2D1DeviceContext 를 못 얻는 환경 또는 오프스크린 중첩 상황에서의 폴백 —
       반경을 넓혀가며 알파를 낮춘 둥근 사각형을 여러 겹 그려 그라데이션을 흉내 낸다. }
@@ -527,7 +563,10 @@ type
     { WIC 디코딩 공통부 — CreateBitmapFromFile/Bytes/Stream/Resource 가 모두 이 함수로
       귀결된다(파일도 TFileStream 으로 열어 스트림 경로를 태운다). 실패 시 nil. }
     function  CreateBitmapFromWicStream(AStream: IStream): ID2D1Bitmap;
+    function  GetBlurCacheBytes: Int64;
+    function  GetBlurCacheCount: Integer;
   protected
+    procedure DrawTextGlow(const ARect: TRect; const AText: string; AAlignment: TAlignment; AGlowColor: TColor; ABlur, AIntensity, AAlpha: Single; APadding: Integer; ATrimming: Boolean; AUnderline, AStrikeOut: Boolean); override;
     /// <summary>
     ///   렌더타깃 실물을 만든다. 기본 구현은 DC 렌더타깃(<c>BindDC</c> 로 화면 DC 에 붙이는 것)이다.
     ///   파생 클래스가 다른 표면(WIC 비트맵 등)을 공급하려면 이것만 재정의하면 되고,
@@ -1704,6 +1743,12 @@ type
     ///   BeginOffscreen 은 이 값을 자동으로 taGrayscale 로 바꾸고 EndOffscreen 에서 복구한다.
     /// </summary>
     property TextAntialiasMode: TTextAntialias read FTextAntialiasMode write SetTextAntialiasMode;
+    /// <summary>흐림 비트맵(그림자·글자의 빛)을 지금까지 구운 횟수. 그대로면 캐시에서 나온 것이다.</summary>
+    property BlurBakes: Cardinal read FBlurBakes;
+    /// <summary>기억해 둔 흐림 비트맵의 수(최대 <c>TBlurCache.MAX_COUNT</c>).</summary>
+    property BlurCacheCount: Integer read GetBlurCacheCount;
+    /// <summary>기억해 둔 흐림 비트맵의 크기(최대 <c>TBlurCache.MAX_BYTES</c>, 한 장이 넘으면 그 한 장).</summary>
+    property BlurCacheBytes: Int64 read GetBlurCacheBytes;
     /// <summary>지금 그리기가 향하는 렌더타깃(화면 또는 오프스크린).</summary>
     property CurrentTarget: ID2D1RenderTarget read FTarget;
     /// <summary>이 캔버스의 주 렌더타깃(화면·창·비트맵·인쇄 표면). 아직 없으면 <c>nil</c>.</summary>
@@ -2276,6 +2321,76 @@ begin
 end;
 {$ENDREGION}
 
+{$REGION 'TBlurCache'}
+constructor TBlurCache.Create;
+begin
+  inherited Create;
+  FEntries := TObjectDictionary<string, TEntry>.Create([doOwnsValues]);
+end;
+
+destructor TBlurCache.Destroy;
+begin
+  FEntries.Free;
+  inherited;
+end;
+
+function TBlurCache.GetCount: Integer;
+begin
+  Result := FEntries.Count;
+end;
+
+function TBlurCache.Find(const AKey: string): ID2D1Bitmap;
+begin
+  Result := nil;
+  var LEntry: TEntry;
+  if FEntries.TryGetValue(AKey, LEntry) then
+  begin
+    Inc(FClock);
+    LEntry.LastUse := FClock;
+    Result := LEntry.Bitmap;
+  end;
+end;
+
+procedure TBlurCache.Add(const AKey: string; const ABitmap: ID2D1Bitmap; AByteCount: Int64);
+begin
+  while (FEntries.Count > 0) and ((FEntries.Count >= MAX_COUNT) or (FByteCount + AByteCount > MAX_BYTES)) do
+  begin
+    DropOldest;
+  end;
+
+  Inc(FClock);
+  var LEntry := TEntry.Create;
+  LEntry.Bitmap := ABitmap;
+  LEntry.ByteCount := AByteCount;
+  LEntry.LastUse := FClock;
+  FEntries.Add(AKey, LEntry);
+  Inc(FByteCount, AByteCount);
+end;
+
+procedure TBlurCache.DropOldest;
+begin
+  var LOldestKey := '';
+  var LOldest: TEntry := nil;
+  for var LPair in FEntries do
+  begin
+    if (LOldest = nil) or (LPair.Value.LastUse < LOldest.LastUse) then
+    begin
+      LOldest := LPair.Value;
+      LOldestKey := LPair.Key;
+    end;
+  end;
+
+  Dec(FByteCount, LOldest.ByteCount);
+  FEntries.Remove(LOldestKey);
+end;
+
+procedure TBlurCache.Clear;
+begin
+  FEntries.Clear;
+  FByteCount := 0;
+end;
+{$ENDREGION}
+
 {$REGION 'TD2DCanvas'}
 class procedure TD2DCanvas.EnsureFactories;
 begin
@@ -2345,7 +2460,7 @@ begin
   FClipStack := TStack<TClipKind>.Create;
   FTransformStack := TStack<TD2D1Matrix3x2F>.Create;
   FLayerPool := TList<ID2D1Layer>.Create;
-  FShadowCache := TDictionary<string, ID2D1Bitmap>.Create;
+  FShadowCache := TBlurCache.Create;
   FAntialiasMode := aaDefault;
   FTextAntialiasMode := taDefault;
 
@@ -2424,7 +2539,6 @@ begin
     FRadialGradCache.Free;
     FBitmapBrushCache.Clear;
     FBitmapBrushCache.Free;
-    FShadowCache.Clear;
     FShadowCache.Free;
     FTextWidthCache.Free;
     FSvgBitmaps.Free;
@@ -2873,6 +2987,16 @@ begin
   begin
     Result := nil;
   end;
+end;
+
+function TD2DCanvas.GetBlurCacheBytes: Int64;
+begin
+  Result := FShadowCache.ByteCount;
+end;
+
+function TD2DCanvas.GetBlurCacheCount: Integer;
+begin
+  Result := FShadowCache.Count;
 end;
 
 function TD2DCanvas.BitmapToBuffer(ABitmap: ID2D1Bitmap;
@@ -6528,11 +6652,10 @@ begin
   end;
 end;
 
-procedure TD2DCanvas.DrawTextRect(const ARect: TRect; const AText: string;
-  AAlignment: TAlignment; AColor: TColor; AAlpha: Single; APadding: Integer;
-  ATrimming: Boolean; AUnderline: Boolean; AStrikeOut: Boolean);
+function TD2DCanvas.RectTextLayout(const ARect: TRect; const AText: string; AAlignment: TAlignment;
+  APadding: Integer; ATrimming, AUnderline, AStrikeOut: Boolean; out AOrigin: TD2D1Point2F;
+  out AKey: TLayoutKey): IDWriteTextLayout;
 var
-  LBrush: ID2D1SolidColorBrush;
   LFormat: IDWriteTextFormat;
   LLayout: IDWriteTextLayout;
   LRect: TD2D1RectF;
@@ -6541,14 +6664,8 @@ var
   LRange: TDwriteTextRange;
   LTrimming: TDwriteTrimming;
   LTrimmingSign: IDWriteInlineObject;
-  LKey: TLayoutKey;
 begin
-  LBrush := GetBrush(AColor, AAlpha);
-  { FillRect 와 동일한 device-loss nil 가드 }
-  if (FTarget = nil) or (LBrush = nil) then
-  begin
-    Exit;
-  end;
+  Result := nil;
 
   LFormat := GetTextFormat;
   if LFormat = nil then
@@ -6584,15 +6701,17 @@ begin
     Exit;
   end;
 
+  AOrigin := D2DPointF(LRect.left, LRect.top);
+
   { 레이아웃 캐시 조회 — 키: 'R' + 폰트키 + 크기 + 정렬 + 말줄임 + 밑줄위치 + 텍스트.
     셀 rect 는 정수 픽셀이므로 너비/높이를 정수로 라운딩해 키에 포함(부호 안전).
     ParagraphAlignment(CENTER) 은 메서드 프리픽스 'R' 이 보장. }
   { 주의: 밑줄·취소선도 <b>키에 넣는다</b> — 레이아웃에 구워지는 값이라, 키에서 빠지면 같은
     글자를 밑줄 있는 채로 한 번 그린 뒤에는 꺼도 계속 밑줄이 나온다. }
-  LKey := MakeLayoutKey('R', Round(LRect.right - LRect.left), Round(LRect.bottom - LRect.top),
+  AKey := MakeLayoutKey('R', Round(LRect.right - LRect.left), Round(LRect.bottom - LRect.top),
     Ord(AAlignment) or (Ord(ATrimming) shl 4) or (Ord(AUnderline) shl 5) or (Ord(AStrikeOut) shl 6),
     LUnderlinePos, LDisplayText);
-  if not FLayoutCache.TryGetValue(LKey, LLayout) then
+  if not FLayoutCache.TryGetValue(AKey, LLayout) then
   begin
     GDWriteFactory.CreateTextLayout(PWideChar(LDisplayText), Length(LDisplayText),
       LFormat, LRect.right - LRect.left, LRect.bottom - LRect.top, LLayout);
@@ -6654,10 +6773,151 @@ begin
       end;
     end;
 
-    StoreLayout(LKey, LLayout);
+    StoreLayout(AKey, LLayout);
   end;
 
-  FTarget.DrawTextLayout(D2DPointF(LRect.left, LRect.top), LLayout, LBrush, D2D_DRAW_TEXT_COLOR_FONT);
+  Result := LLayout;
+end;
+
+procedure TD2DCanvas.DrawTextRect(const ARect: TRect; const AText: string;
+  AAlignment: TAlignment; AColor: TColor; AAlpha: Single; APadding: Integer;
+  ATrimming: Boolean; AUnderline: Boolean; AStrikeOut: Boolean);
+var
+  LOrigin: TD2D1Point2F;
+  LKey: TLayoutKey;
+begin
+  var LBrush := GetBrush(AColor, AAlpha);
+  { FillRect 와 동일한 device-loss nil 가드 }
+  if (FTarget = nil) or (LBrush = nil) then
+  begin
+    Exit;
+  end;
+
+  var LLayout := RectTextLayout(ARect, AText, AAlignment, APadding, ATrimming, AUnderline, AStrikeOut, LOrigin, LKey);
+  if LLayout <> nil then
+  begin
+    FTarget.DrawTextLayout(LOrigin, LLayout, LBrush, D2D_DRAW_TEXT_COLOR_FONT);
+  end;
+end;
+
+procedure TD2DCanvas.DrawTextGlow(const ARect: TRect; const AText: string; AAlignment: TAlignment;
+  AGlowColor: TColor; ABlur, AIntensity, AAlpha: Single; APadding: Integer; ATrimming: Boolean;
+  AUnderline, AStrikeOut: Boolean);
+const
+  { 흐린 그림은 표준편차가 이만한 화소면 충분하다 — 그보다 촘촘해도 눈에 보이는 차이가 없다. }
+  BLUR_PIXELS = 4.0;
+  { 한 장의 화소 수 상한(BGRA 16MB). 넘으면 성기게 굽는다. }
+  MASK_PIXELS = 4 * 1024 * 1024;
+  MASK_SIDE = 8192;
+  DENSITY_STEPS = 4096;
+  BLUR_STEPS = 16;
+var
+  LOrigin: TD2D1Point2F;
+  LKey: TLayoutKey;
+  LOverhang: TDwriteOverhangMetrics;
+  LMetrics: TDwriteTextMetrics;
+  LDpiX, LDpiY: Single;
+begin
+  if FTarget = nil then
+  begin
+    Exit;
+  end;
+
+  var LLayout := RectTextLayout(ARect, AText, AAlignment, APadding, ATrimming, AUnderline, AStrikeOut, LOrigin, LKey);
+  if (LLayout = nil) or not Succeeded(LLayout.GetMetrics(LMetrics)) or
+     not Succeeded(LLayout.GetOverhangMetrics(LOverhang)) then
+  begin
+    Exit;
+  end;
+
+  { 화면에 놓이는 배율 — 변환과 렌더타깃의 DPI(고해상도 비트맵 캔버스)를 함께 본다. }
+  var LTransform := CurrentTransform;
+  FTarget.GetDpi(LDpiX, LDpiY);
+  var LScale: Single := Max(Hypot(LTransform._11, LTransform._12), Hypot(LTransform._21, LTransform._22)) * LDpiX / 96;
+  if IsNan(LScale) or IsInfinite(LScale) or (LScale < 0.001) then
+  begin
+    Exit;
+  end;
+
+  { 글자가 실제로 덮는 자리(레이아웃 상자 기준). 상자 밖으로 넘친 글자와 밑줄까지 넣는다. }
+  var LInkLeft: Single := Min(LMetrics.left, -LOverhang.left);
+  var LInkTop: Single := Min(LMetrics.top, -LOverhang.top);
+  var LInkWidth: Single := Max(LMetrics.left + LMetrics.width, LMetrics.layoutWidth + LOverhang.right) - LInkLeft;
+  var LInkHeight: Single := Max(LMetrics.top + LMetrics.height, LMetrics.layoutHeight + LOverhang.bottom) - LInkTop;
+  if (LInkWidth <= 0) or (LInkHeight <= 0) then
+  begin
+    Exit;
+  end;
+
+  { 주의: 캔버스 한 단위에 화소 몇 개로 구울지. 흐림이 크면 배율과 무관해져서, 확대·축소 애니메이션에서도 한 장을
+    계속 쓰고 메모리도 흐림이 클수록 준다. 배율이 그대로 드러나는 작은 흐림은 1/4 단위로 올려 잡는다. }
+  var LBlur: Single := Max(1, Round(ABlur * BLUR_STEPS)) / BLUR_STEPS;
+  var LDensity: Single := Min(Ceil(Min(LScale, 1000) * 4) / 4, BLUR_PIXELS / LBlur);
+  LDensity := Min(LDensity, MASK_SIDE / (Max(LInkWidth, LInkHeight) + LBlur * 8));
+  LDensity := Min(LDensity, Sqrt(MASK_PIXELS / ((LInkWidth + LBlur * 8) * (LInkHeight + LBlur * 8))));
+  var LDensityStep := Max(1, Round(LDensity * DENSITY_STEPS));
+  LDensity := LDensityStep / DENSITY_STEPS;
+
+  var LPad := Ceil(LBlur * LDensity * 3) + 1;
+  var LSize: TD2D1SizeU;
+  LSize.width := Ceil(LInkWidth * LDensity) + LPad * 2;
+  LSize.height := Ceil(LInkHeight * LDensity) + LPad * 2;
+
+  { 주의: 색·세기·투명도는 키에 없다 — 알파만 굽고 색은 그릴 때 입히므로, 색을 바꾸는 애니메이션도 한 장을 쓴다. }
+  var LCacheKey := Format('glow|%s|%d|%d|%d|%d|%d|%d|%s', [LKey.FontKey, LKey.Width, LKey.Height, LKey.Flags,
+    LKey.UnderlinePos, Round(LBlur * BLUR_STEPS), LDensityStep, LKey.Text]);
+  var LMask := FShadowCache.Find(LCacheKey);
+  if LMask = nil then
+  begin
+    LMask := BakeBlurred(LSize, LBlur * LDensity, D2D1ColorF(1, 1, 1, 1),
+      procedure(AContext: ID2D1DeviceContext; ABrush: ID2D1SolidColorBrush)
+      begin
+        AContext.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        AContext.SetTransform(TD2D1Matrix3x2F.Scale(LDensity, LDensity, D2D1PointF(0, 0)) *
+          TD2D1Matrix3x2F.Translation(LPad - LInkLeft * LDensity, LPad - LInkTop * LDensity));
+        AContext.DrawTextLayout(D2DPointF(0, 0), LLayout, ABrush, D2D_DRAW_TEXT_COLOR_FONT);
+        AContext.SetTransform(TD2D1Matrix3x2F.Identity);
+      end);
+    if LMask = nil then
+    begin
+      { 흐리지 못하는 환경 — 글자는 부르는 쪽이 그린다. 매 프레임 남기지 않도록 한 번만 적는다. }
+      if not FShadowFallbackLogged then
+      begin
+        TLog.Instance.Warn(SRes(@SDirect2DShadowBitmapBakeFailedFormat, [ClassName]), 'D2D');
+        FShadowFallbackLogged := True;
+      end;
+
+      Exit;
+    end;
+
+    FShadowCache.Add(LCacheKey, LMask, Int64(LSize.width) * LSize.height * 4);
+  end;
+
+  var LDest: TD2D1RectF;
+  LDest.left := LOrigin.x + LInkLeft - LPad / LDensity;
+  LDest.top := LOrigin.y + LInkTop - LPad / LDensity;
+  LDest.right := LDest.left + LSize.width / LDensity;
+  LDest.bottom := LDest.top + LSize.height / LDensity;
+
+  { 주의: FillOpacityMask 는 도형 안티에일리어싱이 꺼져 있어야 그린다(아니면 프레임 전체가 D2DERR_WRONG_STATE). }
+  var LMode := FTarget.GetAntialiasMode;
+  FTarget.SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+  try
+    { 1 을 넘는 세기는 겹쳐 그린다. }
+    while AIntensity > 0.002 do
+    begin
+      var LBrush := GetBrush(AGlowColor, AAlpha * Min(AIntensity, 1));
+      if LBrush = nil then
+      begin
+        Break;
+      end;
+
+      FTarget.FillOpacityMask(LMask, LBrush, D2D1_OPACITY_MASK_CONTENT_GRAPHICS, @LDest, nil);
+      AIntensity := AIntensity - 1;
+    end;
+  finally
+    FTarget.SetAntialiasMode(LMode);
+  end;
 end;
 
 procedure TD2DCanvas.DrawTextRectHighlight(const ARect: TRect; const AText: string;
@@ -8376,17 +8636,17 @@ begin
   Result.cy := Round(LSz.height);
 end;
 
-function TD2DCanvas.BuildShadowBitmap(AWidth, AHeight, ARadius: Integer;
-  ABlur: Single; AColor: TColor; AAlpha: Single): ID2D1Bitmap;
+function TD2DCanvas.BakeBlurred(const ASize: TD2D1SizeU; ABlur: Single; const AColor: TD2D1ColorF;
+  const ADrawShape: TBlurShapeProc): ID2D1Bitmap;
 begin
   Result := nil;
 
-  { 주의: DrawShadow 는 이미 오프스크린(FOffscreenTarget<>nil) 중이어도 호출될 수 있다 — 예를 들어
+  { 주의: DrawShadow·DrawGlowText 는 이미 오프스크린(FOffscreenTarget<>nil) 중이어도 호출될 수 있다 — 예를 들어
     이 캔버스로 아이콘/카드 스냅샷을 만드는 도중에도 그림자가 필요할 수 있다. 그런데
     BeginOffscreen(=ID2D1RenderTarget.CreateCompatibleRenderTarget)은 FOffscreenTarget 필드
     하나만 쓰므로 중첩을 허용하지 않는다(Offscreen_Nested_ReturnsFalse). 그래서 그림자는
     FTarget/FOffscreenTarget 을 전혀 건드리지 않는 완전히 독립된 ID2D1DeviceContext 를 화면
-    디바이스에서 새로 뽑아, 그 위에 모양(둥근 사각형)과 이펙트(가우시안 블러) 출력을 모두
+    디바이스에서 새로 뽑아, 그 위에 모양(둥근 사각형·글자)과 이펙트(가우시안 블러) 출력을 모두
     직접 그린다. 이 방식은 (a) 화면 FDCTarget 이 이미 BeginDraw 중이어도, (b) 다른 오프스크린이
     이미 열려 있어도 안전하다 — 전부 별개의 리소스/컨텍스트이기 때문이다. }
   var LScreenDC := DeviceContext;
@@ -8408,14 +8668,6 @@ begin
     Exit;
   end;
 
-  var LPad := Ceil(ABlur * 3);
-  var LW := AWidth + LPad * 2;
-  var LH := AHeight + LPad * 2;
-
-  var LSize: TD2D1SizeU;
-  LSize.width := LW;
-  LSize.height := LH;
-
   var LProps: D2D1_BITMAP_PROPERTIES1;
   FillChar(LProps, SizeOf(LProps), 0);
   LProps.pixelFormat.format := DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -8424,36 +8676,31 @@ begin
   LProps.dpiY := 96;
   LProps.bitmapOptions := D2D1_BITMAP_OPTIONS_TARGET;
 
-  { 1) 그림자의 '모양'(둥근 사각형)을 이 독립 컨텍스트 소속의 비트맵에 직접 그린다.
-    TD2DCanvas.FillRoundRect 는 FTarget(화면/오프스크린)에 그리므로 여기서는 쓸 수 없다 —
-    LWorkDC 에 직접 브러시를 만들어 그린다. 블러가 번질 여백(LPad)을 사방에 둔다. }
+  { 1) '모양'을 이 독립 컨텍스트 소속의 비트맵에 직접 그린다(ADrawShape).
+    TD2DCanvas 의 그리기 메서드는 FTarget(화면/오프스크린)에 그리므로 여기서는 쓸 수 없다 —
+    LWorkDC 에 직접 브러시를 만들어 그린다. 블러가 번질 여백은 부르는 쪽이 ASize 에 넣어 둔다. }
   var LShapeBmp: ID2D1Bitmap1;
-  if not Succeeded(LWorkDC.CreateBitmap(LSize, nil, 0, @LProps, LShapeBmp)) then
+  if not Succeeded(LWorkDC.CreateBitmap(ASize, nil, 0, @LProps, LShapeBmp)) then
   begin
     Exit;
   end;
 
   { 주의: 모양(Shape) 비트맵의 색상 자체는 D2D 그림자 이펙트에 아무 의미가 없다 — 이펙트는 입력의
     알파 채널만 읽어 블러링한 뒤 D2D1_SHADOW_PROP_COLOR 의 알파를 곱해 최종 알파를 만든다.
-    여기서 AAlpha 를 또 넣으면 실제 전달 알파가 AAlpha × AAlpha 로 이중 적용된다(Critical) —
+    여기서 AColor 의 알파를 또 넣으면 실제 전달 알파가 AAlpha × AAlpha 로 이중 적용된다(Critical) —
     예: AAlpha=0.25 를 넣으면 중심 알파가 0.0625 로, SCCard 가 대체한 하드 섀도(0.1)보다도
     옅어진다. 모양은 항상 불투명(1.0)으로 채우고, 실제 알파는 아래 SHADOW_PROP_COLOR 에서만
     적용한다. }
   var LBrush: ID2D1SolidColorBrush;
-  if not Succeeded(LWorkDC.CreateSolidColorBrush(D2DColor(AColor, 1.0), nil, LBrush)) then
+  if not Succeeded(LWorkDC.CreateSolidColorBrush(D2D1ColorF(1, 1, 1, 1), nil, LBrush)) then
   begin
     Exit;
   end;
 
-  var LRR: TD2D1RoundedRect;
-  LRR.rect := D2DRectF(Rect(LPad, LPad, LPad + AWidth, LPad + AHeight));
-  LRR.radiusX := ARadius;
-  LRR.radiusY := ARadius;
-
   LWorkDC.SetTarget(LShapeBmp as ID2D1Image);
   LWorkDC.BeginDraw;
   LWorkDC.Clear(D2D1ColorF(0, 0, 0, 0));   // 완전 투명 — TARGET 비트맵의 초기 내용은 미정의
-  LWorkDC.FillRoundedRectangle(LRR, LBrush);
+  ADrawShape(LWorkDC, LBrush);
 
   if not Succeeded(LWorkDC.EndDraw) then
   begin
@@ -8479,7 +8726,7 @@ begin
   LEffect.SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, D2D1_PROPERTY_TYPE_FLOAT,
     PByte(@ABlur), SizeOf(Single));
 
-  var LColor := D2DColor(AColor, AAlpha);
+  var LColor := AColor;
   LEffect.SetValue(D2D1_SHADOW_PROP_COLOR, D2D1_PROPERTY_TYPE_VECTOR4,
     PByte(@LColor), SizeOf(TD2D1ColorF));
 
@@ -8490,7 +8737,7 @@ begin
   LEffect.GetOutput(LOutputImage);
 
   var LTargetBmp: ID2D1Bitmap1;
-  if not Succeeded(LWorkDC.CreateBitmap(LSize, nil, 0, @LProps, LTargetBmp)) then
+  if not Succeeded(LWorkDC.CreateBitmap(ASize, nil, 0, @LProps, LTargetBmp)) then
   begin
     Exit;
   end;
@@ -8515,7 +8762,29 @@ begin
     Exit;
   end;
 
+  Inc(FBlurBakes);
   Result := LTargetBmp;
+end;
+
+function TD2DCanvas.BuildShadowBitmap(AWidth, AHeight, ARadius: Integer;
+  ABlur: Single; AColor: TColor; AAlpha: Single): ID2D1Bitmap;
+begin
+  { 블러가 번질 여백을 사방에 둔다. }
+  var LPad := Ceil(ABlur * 3);
+  var LSize: TD2D1SizeU;
+  LSize.width := AWidth + LPad * 2;
+  LSize.height := AHeight + LPad * 2;
+
+  var LRR: TD2D1RoundedRect;
+  LRR.rect := D2DRectF(Rect(LPad, LPad, LPad + AWidth, LPad + AHeight));
+  LRR.radiusX := ARadius;
+  LRR.radiusY := ARadius;
+
+  Result := BakeBlurred(LSize, ABlur, D2DColor(AColor, AAlpha),
+    procedure(AContext: ID2D1DeviceContext; ABrush: ID2D1SolidColorBrush)
+    begin
+      AContext.FillRoundedRectangle(LRR, ABrush);
+    end);
 end;
 
 procedure TD2DCanvas.DrawShadowFallback(const ARect: TRect; ARadius: Integer;
@@ -8572,8 +8841,8 @@ begin
   var LKey := Format('%d|%d|%d|%.1f|%d|%.2f',
     [ARect.Width, ARect.Height, ARadius, ABlur, ColorToRGB(AColor), AAlpha]);
 
-  var LBmp: ID2D1Bitmap := nil;
-  if not FShadowCache.TryGetValue(LKey, LBmp) then
+  var LBmp := FShadowCache.Find(LKey);
+  if LBmp = nil then
   begin
     LBmp := BuildShadowBitmap(ARect.Width, ARect.Height, ARadius, ABlur, AColor, AAlpha);
 
@@ -8583,12 +8852,9 @@ begin
       Exit;
     end;
 
-    if FShadowCache.Count >= 32 then
-    begin
-      FShadowCache.Clear;
-    end;
-
-    FShadowCache.Add(LKey, LBmp);
+    var LPixels: TD2D1SizeU;
+    LBmp.GetPixelSize(LPixels);
+    FShadowCache.Add(LKey, LBmp, Int64(LPixels.width) * LPixels.height * 4);
   end;
 
   { BuildShadowBitmap 이 사방에 Ceil(ABlur*3) 만큼 여백을 두었다 — 그만큼 왼쪽·위로 당겨 그린다. }

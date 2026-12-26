@@ -32,6 +32,9 @@
   at the service's routes, check compares them with openapi.json beside the project file - the ones its clients were
   made for, written by lumi client - and run starts lumiserver.
 
+  A project may name packages of its own ("packages", "loadedPackages": LumiProjectPackages). They are built first,
+  each by a lumi of its own that is told where the application is (--packages=<the list>, not for a person to give).
+
   Diagnostics carry file, line, column, a stable code and a message. With
   --json the whole result is one JSON object on stdout:
     {"ok":true|false,"command":"build","output":"...","diagnostics":[...],"checks":[...]}
@@ -48,7 +51,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiStandIn, LumiAdapters, Insight.Inspections, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiStandIn, LumiAdapters, Insight.Inspections, Insight.Format;
 
 type
   TDiag = record
@@ -146,7 +149,8 @@ var
   AddedNames: TArray<string>;
   AddedPackages: TArray<TAddedPackage>;
   PlatformDir, ToolchainDir, ProjectDir, BuildDir, OutDir, DcuDir, LibDir, RedistDir, RuntimeDir: string;
-  Diags: array of TDiag;
+  { PackageDiags: what the builds of the project's own packages said }
+  Diags, PackageDiags: array of TDiag;
   Checks: TJsonArray;
   JsonOut, FixMode: Boolean;
   { lumi tests: line coverage (lumidbg cover), the results for build servers (JUnit, Cobertura); a test failed }
@@ -215,6 +219,19 @@ var
   BuiltConfig: string;
   { the build events' output lines (.lumiproj "preBuild" / "postBuild"), for the report: the IDE's Messages }
   EventOutput: TStringArray;
+  { the packages of the project's own (.lumiproj "packages", "loadedPackages"), each after the ones it requires; in a
+    build of one of them for an application (--packages) the application's }
+  OwnPackages: TArray<TProjectPackage>;
+  { their list, in the folder with a folder of units for each ('' the project has none) }
+  PackagesFile: string;
+  { this is the build of one of an application's packages }
+  IsPartOfApplication: Boolean;
+  { which of them were built (not up to date), for the report }
+  PackageResults: TJsonArray;
+  { units the compiler took into a package without its source naming them (its note 13005) }
+  ImplicitUnits: TStringArray;
+  { nothing had changed: not built again }
+  BuildSkipped: Boolean;
 
 { the compiler's number of a message ("(5024) Parameter ..."; LUMI0010 is its 5023, a unit not used) }
 function MessageNumber(const ACode, AMessage: string): string;
@@ -679,6 +696,7 @@ end;
 
 { the project's unit folders (.lumiproj "paths") }
 function ProjectPaths: TStringArray; forward;
+procedure ExplainMissingUnit(var ADiagnostic: TDiag); forward;
 
 procedure ParseCompilerOutput(const AText: string; const ADir: string);
 var
@@ -694,6 +712,12 @@ begin
     for var Raw in L do
     begin
       S := CompilerLineText(UTF8Encode(Raw), Candidates);
+      if (PackagesFile <> '') and (Pos('(13005) Unit ', S) > 0) then
+      begin
+        U := Copy(S, Pos('(13005) Unit ', S) + Length('(13005) Unit '), MaxInt);
+        ImplicitUnits := ImplicitUnits + [Copy(U, 1, Pos(' ', U + ' ') - 1)];
+        Continue;
+      end;
       P1 := Pos('(', S);
       P2 := Pos(') ', S);
       if (P1 < 2) or (P2 < P1) then
@@ -755,7 +779,7 @@ begin
         U := Copy(Msg, Pos('"', Msg) + 1, MaxInt);
         U := Copy(U, 1, Pos('"', U) - 1);
         { the build's own resources unit is there for its resources, not to be used by name }
-        if not SameText(U, 'LumiResources') then
+        if not U.StartsWith('LumiResources', True) then
         begin
           AddDiag(F, Line, Col, 'warning', 'LUMI0010', Format('unit %s is not used here: remove it from uses', [U]));
           Diags[High(Diags)].FixRemoveUses := U;
@@ -772,6 +796,8 @@ begin
       end;
       AddDiag(F, Line, Col, Kind, 'FPC', Msg);
       Diags[High(Diags)].Candidates := Candidates;
+      if PackagesFile <> '' then
+        ExplainMissingUnit(Diags[High(Diags)]);
       { (5000) Identifier not found "X": which unit declares it }
       if Pos('(5000) Identifier not found "', Msg) = 1 then
       begin
@@ -866,6 +892,9 @@ begin
     Args.Add('@' + PlatformDir + 'platform.cfg');
     { the package search path is only read from a configuration file }
     Args.Add('@' + PackagePathCfg);
+    { and of the project's own packages }
+    if PackagesFile <> '' then
+      Args.Add('@' + ChangeFileExt(PackagesFile, '.cfg'));
     Args.Add('-FU' + AUnitOut);
     Args.Add('-FE' + AOut);
     Args.Add('-vq');
@@ -936,6 +965,9 @@ begin
           Args.Add('-FP' + P);
         for var Package in AddedNames do
           Args.Add('-FP' + Package);
+        for var Package in OwnPackages do
+          if Package.Linked then
+            Args.Add('-FP' + Package.Name);
       end;
     end
     else if not BuildingLib then
@@ -1542,97 +1574,12 @@ end;
   sources. }
 { LUMI0011: a module imports from a package what that package does not
   export - Windows would refuse to start it (0xC0000139). }
-function CheckPackageImports(const AFileName, APackageDir: string): Boolean;
+function CheckPackageImports(const AFileName: string; const APackageDirs: array of string): Boolean;
 begin
-  var Missing := MissingPackageImports(AFileName, APackageDir);
+  var Missing := MissingPackageImports(AFileName, APackageDirs);
   for var Item in Missing do
     AddDiag(AFileName, 0, 0, 'error', 'LUMI0011', $'imports {Item}, which the package does not export');
   Result := Length(Missing) = 0;
-end;
-
-{ the names in a package source's clause (AClause: 'contains' or 'requires'), in their order: the source
-  without its comments and strings (a comment may run over lines and hold commas; an include directive is
-  not followed), from the clause's word to its ';', the first word of each item ("X in 'x.pas'") }
-function PackageClauseIn(const AText, AClause: string): TStringArray;
-begin
-  Result := nil;
-  var Text := AText;
-  var Clean := autofree TStringBuilder.Create(Length(Text));
-  var I := 1;
-  while I <= Length(Text) do
-  begin
-    if Text[I] = '{' then
-    begin
-      while (I <= Length(Text)) and (Text[I] <> '}') do
-        Inc(I);
-      Clean.Append(' ');
-    end
-    else if (Text[I] = '(') and (I < Length(Text)) and (Text[I + 1] = '*') then
-    begin
-      Inc(I, 2);
-      while (I < Length(Text)) and not ((Text[I] = '*') and (Text[I + 1] = ')')) do
-        Inc(I);
-      Inc(I);
-      Clean.Append(' ');
-    end
-    else if (Text[I] = '/') and (I < Length(Text)) and (Text[I + 1] = '/') then
-    begin
-      while (I <= Length(Text)) and not CharInSet(Text[I], [#10, #13]) do
-        Inc(I);
-      Clean.Append(' ');
-      Continue;
-    end
-    else if Text[I] = #39 then
-    begin
-      Inc(I);
-      while (I <= Length(Text)) and (Text[I] <> #39) do
-        Inc(I);
-      Clean.Append(' ');
-    end
-    else
-      Clean.Append(Text[I]);
-    Inc(I);
-  end;
-
-  var Words := Clean.ToString.Split([' ', #9, #10, #13], TStringSplitOptions.ExcludeEmpty);
-  var Start := -1;
-  for var K := 0 to High(Words) do
-    if SameText(Words[K], AClause) then
-    begin
-      Start := K + 1;
-      Break;
-    end;
-  if Start < 0 then
-    Exit;
-  var Clause := string.Join(' ', Words, Start, Length(Words) - Start);
-  var Stop := Clause.IndexOf(';');
-  if Stop >= 0 then
-    Clause := Clause.Substring(0, Stop);
-  for var Item in Clause.Split([','], TStringSplitOptions.ExcludeEmpty) do
-  begin
-    var Parts := Trim(Item).Split([' '], TStringSplitOptions.ExcludeEmpty);
-    if Length(Parts) > 0 then
-      Result := Result + [Parts[0]];
-  end;
-end;
-
-function PackageClause(const ADpk, AClause: string): TStringArray;
-begin
-  var Source := autofree TStringList.Create;
-  Source.LoadFromFile(ADpk);
-  Result := PackageClauseIn(Source.Text, AClause);
-end;
-
-{ The units a package (.fpk) contains, in its order. }
-function PackageUnits(const ADpk: string): TStringArray;
-begin
-  Result := PackageClause(ADpk, 'contains');
-end;
-
-{ a package source's required packages }
-function PackageRequires(const ADpk: string): TStringArray;
-begin
-  Result := PackageClause(ADpk, 'requires');
 end;
 
 { the source of a package of the platform's (source\rtl, vcl, testing) or of one added to it }
@@ -2439,7 +2386,7 @@ begin
   begin
     { every package finds what it imports from the others }
     for P in All do
-      if not CheckPackageImports(RedistDir + FplName(P), RedistDir) then
+      if not CheckPackageImports(RedistDir + FplName(P), [RedistDir]) then
         Result := False;
     if not CheckDuplicateUnits(All) then
       Result := False;
@@ -2661,7 +2608,7 @@ begin
   Result := StampPlatformPackages(All, Names) and CheckDuplicateUnits(All);
   for var Package in Added.Packages do
   begin
-    Result := CheckPackageImports(RedistDir + FplName(Package.Name), RedistDir) and Result;
+    Result := CheckPackageImports(RedistDir + FplName(Package.Name), [RedistDir]) and Result;
     for var Extension in ['.fpl', '.dbg'] do
     begin
       var FileName := ChangeFileExt(FplName(Package.Name), Extension);
@@ -2872,6 +2819,8 @@ end;
 { The project's options a compiled unit carries (its code, checks, debug information, the packages it is linked
   against): one changed, the units are thrown away - the compiler does not notice it. The linker's and the
   messages' (-Xm, -Xs, -Cs, -vm) are not among them. }
+function UsedPackages: TArray<TProjectPackage>; forward;
+
 function UnitOptionsStamp: string;
 begin
   Result := 'uses=' + string.Join(',', ProjectUses) + ' defines=' + string.Join(',', ProjectDefines) +
@@ -2880,6 +2829,12 @@ begin
     BoolToStr(ProjectIOChecks, True) + BoolToStr(ProjectStackChecks, True) + BoolToStr(ProjectAssertions, True) +
     ' debug=' + BoolToStr(ProjectDebugInfo or ProjectReportExceptions, True) +
     ' packages=' + BoolToStr(ProjectRuntimePackages, True);
+  { the interface of the packages of its own }
+  for var Package in UsedPackages do
+  begin
+    var Abi: TPackageAbi;
+    Result := Result + ' ' + Package.Name + '=' + (if ReadPackageAbi(OutDir + FplName(Package.Name), Abi) then Abi.Own else '');
+  end;
 end;
 
 { the files the unit AUnitPath (its lines ALines) embeds ($embedstr Name 'file') and links ($R 'file', $R *.form:
@@ -3004,9 +2959,7 @@ end;
 { a path of the project file: relative to it, or to the platform's folder: $(LUMI)/tools/common }
 function ProjectPath(const APath: string): string;
 begin
-  var Text := APath.Replace('$(LUMI)', ExcludeTrailingPathDelimiter(PlatformDir), [rfIgnoreCase]);
-  var IsRooted := ((Length(Text) > 1) and (Text[2] = ':')) or Text.StartsWith('\\') or Text.StartsWith('/');
-  Result := ExpandFileName(if IsRooted then Text else ProjectDir + Text);
+  Result := PathOfProject(APath, ProjectDir, PlatformDir);
 end;
 
 function ProjectPaths: TStringArray;
@@ -3038,10 +2991,13 @@ begin
   if Project = nil then
     raise Exception.Create(ProjectFileOf(ProjectDir) + ' is not a JSON object');
   { the build configuration's keys over the project's }
+  var Configs := if Project.Types['configurations'] = jdtObject then Project.O['configurations'] else nil;
+  { a package is built in the application's configuration when it has one of that name, else as its own file says }
+  if IsPartOfApplication and not (Assigned(Configs) and (Configs.Types[ConfigName] = jdtObject)) then
+    ConfigName := '';
   BuiltConfig := ConfigName;
   if BuiltConfig = '' then
     BuiltConfig := JStr(Project, 'configuration');
-  var Configs := if Project.Types['configurations'] = jdtObject then Project.O['configurations'] else nil;
   if (BuiltConfig <> '') and Assigned(Configs) then
   begin
     if Configs.Types[BuiltConfig] <> jdtObject then
@@ -3105,6 +3061,35 @@ begin
     OutDir := IncludeTrailingPathDelimiter(ProjectPath(OutputSetting));
 end;
 
+{ ---- the packages of the project's own (LumiProjectPackages) ---- }
+
+{ the units of one of them, with its .fcp }
+function PackageUnitsDir(const AName: string): string;
+begin
+  Result := ExtractFilePath(PackagesFile) + AName + '\';
+end;
+
+{ the ones the module being built is built on: those a package requires, those a program is linked with }
+function UsedPackages: TArray<TProjectPackage>;
+begin
+  Result := nil;
+  if Length(OwnPackages) = 0 then
+    Exit;
+  var Main := ProjectDir + JStr(Project, 'main');
+  if IsPackageFileName(Main) then
+    Exit(RequiredPackages(OwnPackages, PackageRequires(Main)));
+  for var Package in OwnPackages do
+    if Package.Linked then
+      Result := Result + [Package];
+end;
+
+{ where the package being built for an application is loaded }
+function OwnImageBase: string;
+begin
+  var Index := PackageIndex(OwnPackages, ChangeFileExt(ExtractFileName(JStr(Project, 'main')), ''));
+  Result := if Index >= 0 then OwnPackages[Index].ImageBase else '';
+end;
+
 { The library's symbol index plus the project's own units (marked *). }
 procedure LoadSymbols;
 var
@@ -3116,6 +3101,9 @@ begin
     Symbols.LoadFromFile(LibDir + 'symbols.txt', TEncoding.UTF8);
   for D in ProjectPaths do
     IndexDir(D, '*', Symbols);
+  for var Package in UsedPackages do
+    for D in Package.Folders do
+      IndexDir(D, '*', Symbols);
   Symbols.Sorted := True;
 end;
 
@@ -3312,6 +3300,27 @@ end;
 var
   { the unit PrepareFormsUnit made ('' none): -Fa adds it to the program, to the package's contained units }
   FormsUnitName: string;
+  { it registers forms of the project itself, not only its packages' }
+  HasOwnForms: Boolean;
+  { the unit PrepareResources made for a package's "resources" ('' none; a program's is in ProjectUses) }
+  ResourcesUnitName: string;
+
+{ the name of a unit the build makes for a program or package (AMain): a package's is its own, no two packages have
+  a unit of the same name }
+function GeneratedUnitName(const APrefix, AMain: string): string;
+begin
+  var Owner := ChangeFileExt(ExtractFileName(AMain), '');
+  for var Index := 1 to Owner.Length do
+    if not CharInSet(Owner[Index], ['A'..'Z', 'a'..'z', '0'..'9', '_']) then
+      Owner[Index] := '_';
+  Result := APrefix + Owner;
+end;
+
+procedure DeleteUnit(const AFolder, AUnitName: string);
+begin
+  DeleteFile(AFolder + AUnitName + '.ppu');
+  DeleteFile(AFolder + AUnitName + '.o');
+end;
 
 { the class a form file's header names ("form Form1: TForm1 {" - TForm1); '' none }
 function FormFileClass(const AFormFile: string): string;
@@ -3379,15 +3388,17 @@ end;
 { the build checks the forms (--formcheck): PrepareFormsUnit made the unit that links the check }
 function ProjectHasForms: Boolean;
 begin
-  Result := FormsUnitName <> '';
+  Result := HasOwnForms;
 end;
 
 { The project's forms registered by name (Delphi's RegisterClasses, which a Delphi program writes itself): a unit of
   the build's own in out\dcu, from the form files in the project's folders - each one's class, in the unit that
-  declares it. A package's (AMain the program or package): only its contained units' (AContained), each package its own unit (its name in it). }
-procedure PrepareFormsUnit(const AMain: string; const AContained: TStringArray);
+  declares it. A package's (AMain the program or package): only its contained units' (AContained), each package its own unit (its name in it).
+  APackageUnits: those units of the packages of its own a program is linked with, which nothing else in it would use. }
+procedure PrepareFormsUnit(const AMain: string; const AContained, APackageUnits: TStringArray);
 begin
   FormsUnitName := '';
+  HasOwnForms := False;
   var Units: TArray<string> := nil;
   var Classes: TArray<string> := nil;
   for var Dir in ProjectPaths do
@@ -3417,18 +3428,20 @@ begin
       FindClose(Search);
     end;
   end;
-  if (Length(Classes) = 0) and not SourcesRegisterForms then
+  HasOwnForms := (Length(Classes) > 0) or SourcesRegisterForms;
+  if not HasOwnForms and (Length(APackageUnits) = 0) then
+  begin
+    { no form any more: the program a package is linked to must not find its unit }
+    if IsPartOfApplication then
+      DeleteUnit(DcuDir, GeneratedUnitName('LumiForms_', AMain));
     Exit;
-  var Owner := ChangeFileExt(ExtractFileName(AMain), '');
-  for var Index := 1 to Owner.Length do
-    if not CharInSet(Owner[Index], ['A'..'Z', 'a'..'z', '0'..'9', '_']) then
-      Owner[Index] := '_';
-  FormsUnitName := 'LumiForms_' + Owner;
+  end;
+  FormsUnitName := GeneratedUnitName('LumiForms_', AMain);
   var Text := 'unit ' + FormsUnitName + ';' + LineEnding + LineEnding +
     '{ made by lumi build from the project''s form files: their classes, found by name (FindClass) and checked by' + LineEnding +
     '  --formcheck (Vcl.FormFile.Check, linked here); each form''s text is its unit''s $R *.form }' + LineEnding + LineEnding +
     'interface' + LineEnding + LineEnding + 'implementation' + LineEnding + LineEnding +
-    'uses' + LineEnding + '  ' + string.Join(', ', ['Vcl.FormFile', 'Vcl.FormFile.Check'] + Units) + ';' + LineEnding + LineEnding +
+    'uses' + LineEnding + '  ' + string.Join(', ', ['Vcl.FormFile', 'Vcl.FormFile.Check'] + Units + APackageUnits) + ';' + LineEnding + LineEnding +
     'initialization' + LineEnding +
     (if Length(Classes) > 0 then '  RegisterForms([' + string.Join(', ', Classes) + ']);' + LineEnding else '') + LineEnding +
     'end.' + LineEnding;
@@ -3644,13 +3657,18 @@ function PrepareResourcesScript(AGenerated: TStringList): Boolean; forward;
 
 // the project file's "resources" (a list of file, name, type: Delphi's Resources and Images) into the program: a .rc
 // of them, lumires makes it a .res, a unit of the build's own (LumiResources, in out\dcu) links it and the
-// compiler adds that unit to the program (--project-uses). TResourceStream reads them by name.
+// compiler adds that unit to the program (--project-uses). TResourceStream reads them by name. A package's unit is
+// LumiResources_<package>, one of its contained units (-Fa): its resources are in the .fpl, found by the module's handle
+// (FindClassHInstance of a class of the package; HInstance is the program's).
 // A program also gets what Delphi's Application and Version Info pages make: its manifest ("manifest": auto, the
 // default; none; or a file), its icon ("icon": MAINICON), its title ("title": the LUMITITLE string
 // Application.Title reads) and its version information ("versionInfo": version, language, strings).
 function PrepareResources(const APaths: array of string; AProgram: Boolean): Boolean;
 begin
   Result := True;
+  ResourcesUnitName := 'LumiResources';
+  if IsPackageFileName(JStr(Project, 'main')) then
+    ResourcesUnitName := GeneratedUnitName('LumiResources_', JStr(Project, 'main'));
   var Generated := TStringList.Create;
   try
     if AProgram then
@@ -3748,7 +3766,8 @@ begin
       if Generated.Count = 0 then
       begin
         { none any more: an earlier build's unit goes }
-        DeleteFile(DcuDir + 'LumiResources.pas');
+        DeleteFile(DcuDir + ResourcesUnitName + '.pas');
+        ResourcesUnitName := '';
         Exit;
       end;
     Result := PrepareResourcesScript(Generated);
@@ -3802,25 +3821,26 @@ begin
   end;
   var UnitText := TStringList.Create;
   try
-    UnitText.Text := 'unit LumiResources;' + LineEnding + LineEnding +
+    UnitText.Text := 'unit ' + ResourcesUnitName + ';' + LineEnding + LineEnding +
       '{ made by lumi build from the project file''s "resources": it links them into the program }' + LineEnding + LineEnding +
       'interface' + LineEnding + LineEnding + 'implementation' + LineEnding + LineEnding + '{$R resources.res}' + LineEnding + LineEnding +
       'end.' + LineEnding;
     UnitText.WriteBOM := False;
     { unchanged: not written, the unit not compiled again (the linker reads resources.res itself) }
     var Existing := '';
-    if FileExists(DcuDir + 'LumiResources.pas') then
+    if FileExists(DcuDir + ResourcesUnitName + '.pas') then
     begin
       var Before := autofree TStringList.Create;
-      Before.LoadFromFile(DcuDir + 'LumiResources.pas', TEncoding.UTF8);
+      Before.LoadFromFile(DcuDir + ResourcesUnitName + '.pas', TEncoding.UTF8);
       Existing := Before.Text;
     end;
     if Existing <> UnitText.Text then
-      UnitText.SaveToFile(DcuDir + 'LumiResources.pas', TEncoding.UTF8);
+      UnitText.SaveToFile(DcuDir + ResourcesUnitName + '.pas', TEncoding.UTF8);
   finally
     UnitText.Free;
   end;
-  ProjectUses := ProjectUses + ['LumiResources'];
+  if SameText(ResourcesUnitName, 'LumiResources') then
+    ProjectUses := ProjectUses + ['LumiResources'];
 end;
 
 { ---- build events ---- }
@@ -3995,6 +4015,12 @@ begin
     Lines.Add(FileStamp(PlatformDir + 'platform.cfg'));
     Lines.Add(FileStamp(IncludeTrailingPathDelimiter(GetEnvironmentVariable('LOCALAPPDATA')) + 'Lumi\lumiStudio\options.json'));
     Lines.Add('config=' + ConfigName + ' debug=' + BoolToStr(ProjectDebugInfo, True));
+    { the packages of its own: as they are now (they are built before) }
+    for var Package in if IsPackageFileName(AMain) then UsedPackages else OwnPackages do
+      Lines.Add(Format('%s linked=%s %s', [FileStamp(OutDir + FplName(Package.Name)), BoolToStr(Package.Linked, True),
+        FileStamp(PackageUnitsDir(Package.Name) + Package.Name + '.fcp')]));
+    if IsPartOfApplication then
+      Lines.Add('place=' + OwnImageBase);
 
     { packages.cfg is not one: lumi writes it, always the same }
     var Files := TStringList.Create;
@@ -4022,6 +4048,10 @@ begin
 
       for var Named in NamedInFiles(AMain) do
         Files.Add(FileStamp(Named));
+      { "resources" may be from any folder }
+      if Project.Types['resources'] = jdtArray then
+        for var I := 0 to Project.A['resources'].Count - 1 do
+          Files.Add(FileStamp(ExpandFileName(ProjectDir + JStr(Project.A['resources'].O[I], 'file'))));
 
       Files.Sort;
       Lines.AddStrings(Files);
@@ -4130,6 +4160,368 @@ end;
 
 {$ENDREGION}
 
+{$REGION 'packages of the project''s own'}
+
+{ a package of the platform or added to it, in its library }
+function IsLibraryPackage(const AName: string): Boolean;
+begin
+  Result := FileExists(LibDir + AName + '.fcp');
+end;
+
+{ a unit of the library: its packages' }
+function IsLibraryUnit(const AUnitName: string): Boolean;
+begin
+  Result := FileExists(LibDir + AUnitName + '.ppu') or FileExists(LibDir + 'rtl\' + AUnitName + '.ppu');
+end;
+
+{ the library's package a unit is in ('' none): by their sources, where they are there (a unit of types alone is not
+  seen in a .fpl), else by what the .fpl export. Asked for a message only: it reads them all }
+function LibraryPackageOf(const AUnitName: string): string;
+begin
+  Result := '';
+  var Names: TArray<string> := nil;
+  for var Package in PlatformPackages do
+    Names := Names + [Package];
+  Names := Names + AddedNames;
+  for var Package in Names do
+    if FileExists(PlatformDpk(Package)) and NameIn(AUnitName, PackageUnits(PlatformDpk(Package))) then
+      Exit(Package);
+  for var Package in Names do
+  begin
+    var Units := autofree PackageUnitNames(RedistDir + FplName(Package));
+    if Units.IndexOf(UpperCase(AUnitName)) >= 0 then
+      Exit(Package);
+  end;
+end;
+
+{ the project's own package a unit is in; -1 none }
+function OwnPackageOf(const AUnitName: string): Integer;
+begin
+  for var I := 0 to High(OwnPackages) do
+    if NameIn(AUnitName, PackageUnits(OwnPackages[I].Source)) then
+      Exit(I);
+  Result := -1;
+end;
+
+{ the file of a unit in the first of AFolders that has it; '' none }
+function UnitFileIn(const AUnitName: string; const AFolders: array of string): string;
+begin
+  for var Folder in AFolders do
+  begin
+    Result := ExpandFileName(IncludeTrailingPathDelimiter(Folder) + AUnitName + '.pas');
+    if FileExists(Result) then
+      Exit;
+  end;
+  Result := '';
+end;
+
+{ the compiler did not find a unit that is in one of the project's packages: which one, and what to write (LUMI0087) }
+procedure ExplainMissingUnit(var ADiagnostic: TDiag);
+begin
+  var Text := ADiagnostic.Message;
+  var Start := Pos('(10022) Can''t find unit ', Text);
+  if Start <> 1 then
+    Exit;
+  Delete(Text, 1, Length('(10022) Can''t find unit '));
+  var UnitName := Copy(Text, 1, Pos(' ', Text + ' ') - 1);
+  var Index := OwnPackageOf(UnitName);
+  if Index < 0 then
+    Exit;
+  var Owner := OwnPackages[Index].Name;
+  var Main := JStr(Project, 'main');
+  ADiagnostic.Code := 'LUMI0087';
+  ADiagnostic.Message := if IsPackageFileName(Main) then
+    Format('the unit %s is in the package %s: add %s to the requires of %s', [UnitName, Owner, Owner, ExtractFileName(Main)])
+  else
+    Format('the unit %s is in the package %s, which the program only loads ("%s"): name it in "%s" to use its units',
+      [UnitName, Owner, LoadedPackagesKey, LinkedPackagesKey]);
+end;
+
+{ the packages can be built: nothing the platform has too, everything they require there, no unit in two of them, a
+  program on the platform's packages }
+function CheckOwnPackages: Boolean;
+begin
+  Result := True;
+  var Main := ProjectDir + JStr(Project, 'main');
+  if not IsPackageFileName(Main) and not ProjectRuntimePackages then
+  begin
+    AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0088', 'a program with packages of its own runs on the ' +
+      'platform''s packages too: "runtimePackages": true' + (if BuiltConfig <> '' then ' (configuration ' + BuiltConfig + ')' else ''));
+    Result := False;
+  end;
+
+  for var I := 0 to High(OwnPackages) do
+  begin
+    var Package := OwnPackages[I];
+    if IsLibraryPackage(Package.Name) then
+    begin
+      AddDiag(Package.Source, 0, 0, 'error', 'LUMI0088', Format('the platform has a package %s: this one takes another name',
+        [Package.Name]));
+      Exit(False);
+    end;
+    for var Required in Package.Required do
+      if (PackageIndex(OwnPackages, Required) < 0) and not IsLibraryPackage(Required) then
+      begin
+        AddDiag(Package.Source, 0, 0, 'error', 'LUMI0088', Format('%s requires %s, which is no package of the platform ' +
+          'and not in "%s" or "%s" of the project', [Package.Name, Required, LinkedPackagesKey, LoadedPackagesKey]));
+        Result := False;
+      end;
+
+    for var UnitName in PackageUnits(Package.Source) do
+    begin
+      var Other := '';
+      for var K := 0 to I - 1 do
+        if (Other = '') and NameIn(UnitName, PackageUnits(OwnPackages[K].Source)) then
+          Other := OwnPackages[K].Name;
+      if (Other = '') and IsLibraryUnit(UnitName) then
+        Other := LibraryPackageOf(UnitName);
+      if Other <> '' then
+      begin
+        AddDiag(Package.Source, 0, 0, 'error', 'LUMI0021', Format('the unit %s is in %s and in %s: leave it in one and ' +
+          'require that one', [UnitName, Other, Package.Name]));
+        Result := False;
+        Continue;
+      end;
+      { the compiler takes the package's unit: another file of that name in the project's folders would be passed over }
+      if IsPackageFileName(Main) then
+        Continue;
+      var OwnFile := UnitFileIn(UnitName, ProjectPaths);
+      if (OwnFile <> '') and not SameText(OwnFile, UnitFileIn(UnitName, Package.Folders)) then
+      begin
+        AddDiag(OwnFile, 0, 0, 'error', 'LUMI0021', Format('the unit %s is in the program and, from another file, in the package %s',
+          [UnitName, Package.Name]));
+        Result := False;
+      end;
+    end;
+  end;
+end;
+
+{ after a package is made: the units the compiler put into it without its source naming them. One of another package
+  would be there twice, with two sets of classes and globals. One message for each package that is missing (with one of
+  its units come the ones that one uses), one for each unit no package contains }
+function CheckImplicitUnits(const AMain: string): Boolean;
+begin
+  Result := True;
+  var Contained := PackageUnits(AMain);
+  var PackageFile := ExtractFileName(AMain);
+  var UsedByUnit: TArray<TStringArray> := nil;
+  var Owners: TArray<string> := nil;
+  { the units the package's own use; what those brought only when there is none to name (it goes with them) }
+  for var IsDirect in [True, False] do
+  begin
+    if not Result then
+      Break;
+    for var UnitName in ImplicitUnits do
+    begin
+      { made by the build, or the compiler's own }
+      if SameText(UnitName, FormsUnitName) or SameText(UnitName, ResourcesUnitName) or
+        FileExists(LibDir + 'base\' + UnitName + '.ppu') then
+        Continue;
+      if UsedByUnit = nil then
+        for var Name in Contained do
+          UsedByUnit := UsedByUnit + [PpuUsedUnits(DcuDir + Name + '.ppu')];
+      { a unit of the package that uses it: where to look }
+      var User := '';
+      for var I := 0 to High(Contained) do
+        if (User = '') and NameIn(UnitName, UsedByUnit[I]) then
+          User := Contained[I];
+      if (User <> '') <> IsDirect then
+        Continue;
+
+      var Owner := '';
+      var Index := OwnPackageOf(UnitName);
+      if Index >= 0 then
+        Owner := OwnPackages[Index].Name
+      else if IsLibraryUnit(UnitName) then
+        Owner := LibraryPackageOf(UnitName);
+      Result := False;
+      if (Owner <> '') and NameIn(Owner, Owners) then
+        Continue;
+      Owners := Owners + [Owner];
+      var UsedBy := if User <> '' then User + ' uses ' else 'it uses ';
+      AddDiag(if User <> '' then UnitFileIn(User, [ProjectDir] + ProjectPaths) else AMain, 0, 0, 'error', 'LUMI0087',
+        if Owner <> '' then
+          Format('%s%s, which is in the package %s: add %s to the requires of %s', [UsedBy, UnitName, Owner, Owner, PackageFile])
+        else
+          Format('%s%s, which no package contains: add it to the contains of %s', [UsedBy, UnitName, PackageFile]));
+    end;
+  end;
+end;
+
+{ after a program is made: a unit of a package it only loads, compiled into the program from a folder of its "paths" }
+function CheckLoadedUnits(const AMain: string): Boolean;
+begin
+  Result := True;
+  for var Package in OwnPackages do
+    if not Package.Linked then
+      for var UnitName in PackageUnits(Package.Source) do
+        if FileExists(DcuDir + UnitName + '.ppu') then
+        begin
+          AddDiag(AMain, 0, 0, 'error', 'LUMI0021', Format('the unit %s is in the program and in the package %s it loads: ' +
+            'the process would have two. Name the package in "%s", or do not use the unit in the program',
+            [UnitName, Package.Name, LinkedPackagesKey]));
+          Result := False;
+        end;
+end;
+
+{ a diagnostic of a package's build as this one's }
+function DiagnosticOf(AItem: TJsonObject): TDiag;
+begin
+  Result := Default(TDiag);
+  Result.FileName := JStr(AItem, 'file');
+  Result.Line := JInt(AItem, 'line');
+  Result.Col := JInt(AItem, 'column');
+  Result.Severity := JStr(AItem, 'severity');
+  Result.Code := JStr(AItem, 'code');
+  Result.Message := JStr(AItem, 'message');
+  Result.Candidates := TArray<string>(JStrings(AItem, 'candidates'));
+  if AItem.Types['fix'] <> jdtObject then
+    Exit;
+  var Fix := AItem.O['fix'];
+  Result.FixAddUses := JStr(Fix, 'addUses');
+  Result.FixRemoveUses := JStr(Fix, 'removeUses');
+  Result.FixField := JStr(Fix, 'addField');
+  Result.FixType := JStr(Fix, 'type');
+  Result.FixUnit := JStr(Fix, 'unit');
+  Result.FixClass := JStr(Fix, 'class');
+  Result.FixOldKey := JStr(Fix, 'key');
+  Result.FixRenameKey := JStr(Fix, 'renameKey');
+end;
+
+{ one package, by a lumi of its own: its options, events, forms and resources are those of its project file }
+function BuildOwnPackage(const APackage: TProjectPackage; ARebuild: Boolean): Boolean;
+begin
+  if ProgressMode then
+  begin
+    WriteLn('progress: Compiling ' + ExtractFileName(APackage.Source));
+    Flush(Output);
+  end;
+  var Arguments: TArray<string> := [if ARebuild then 'rebuild' else 'build', ExcludeTrailingPathDelimiter(APackage.Folder),
+    '--json', '--packages=' + PackagesFile];
+  if BuiltConfig <> '' then
+    Arguments := Arguments + ['--config=' + BuiltConfig];
+  if DebugBuild then
+    Arguments := Arguments + ['--debug'];
+  if FixMode then
+    Arguments := Arguments + ['--fix'];
+  var Answer: string;
+  RunTool(ParamStr(0), Arguments, ProjectDir, Answer);
+  var Lines := Trim(Answer).Split([#10]);
+  var Built := autofree ParseJsonObject(if Length(Lines) > 0 then Trim(Lines[High(Lines)]) else '');
+  if Built = nil then
+  begin
+    AddDiag(APackage.Source, 0, 0, 'error', 'LUMI0002', 'the package was not built: ' + Trim(Answer));
+    Exit(False);
+  end;
+
+  Result := JBool(Built, 'ok');
+  if Built.Types['diagnostics'] = jdtArray then
+    for var I := 0 to Built.A['diagnostics'].Count - 1 do
+      Diags := Diags + [DiagnosticOf(Built.A['diagnostics'].O[I])];
+  for var Line in JStrings(Built, 'applied') do
+    Applied.Add(Line);
+  EventOutput := EventOutput + JStrings(Built, 'buildEvents');
+  var IsUpToDate := JBool(Built, 'upToDate');
+  PackageResults.Add(JsonObjectOf(['name', APackage.Name, 'output', JStr(Built, 'output'), 'linked', APackage.Linked,
+    'upToDate', IsUpToDate]));
+  Say('  package ' + APackage.Name + (if IsUpToDate then ': up to date' else if Result then ': built' else ': FAILED'));
+end;
+
+{ the project's packages, before the project: read, checked and built, the ones no longer named taken away. False:
+  told why }
+function BuildOwnPackages(ARebuild: Boolean): Boolean;
+begin
+  var ListFile := DcuDir + 'packages\packages.json';
+  if not HasProjectPackages(Project) and not FileExists(ListFile) then
+    Exit(True);
+  if not LibReady then
+    Exit(False);
+  var Problems: TArray<TPackageProblem>;
+  OwnPackages := ReadProjectPackages(ProjectDir, Project, PlatformDir, Problems);
+  for var Problem in Problems do
+    AddDiag(Problem.FileName, 0, 0, 'error', 'LUMI0088', Problem.Text);
+  if (Length(Problems) > 0) or not CheckOwnPackages then
+    Exit(False);
+
+  PackagesFile := ListFile;
+  var OldOutput: string;
+  for var Package in LoadProjectPackages(PackagesFile, OldOutput) do
+  begin
+    var IsNamed := PackageIndex(OwnPackages, Package.Name) >= 0;
+    if IsNamed and SameText(OldOutput, OutDir) then
+      Continue;
+    DeleteFile(OldOutput + FplName(Package.Name));
+    if not IsNamed then
+      ClearDir(PackageUnitsDir(Package.Name));
+  end;
+  if Length(OwnPackages) = 0 then
+  begin
+    DeleteFile(PackagesFile);
+    DeleteFile(ChangeFileExt(PackagesFile, '.cfg'));
+    PackagesFile := '';
+    Exit(True);
+  end;
+
+  SaveProjectPackages(PackagesFile, OutDir, OwnPackages);
+  var Config := autofree TStringList.Create;
+  for var Package in OwnPackages do
+    Config.Add('-Fp$THISCFGDIR\' + Package.Name + '\');
+  Config.WriteBOM := False;
+  Config.SaveToFile(ChangeFileExt(PackagesFile, '.cfg'), TEncoding.UTF8);
+  ForceDirectories(OutDir);
+  { a package is loaded to check its forms, a program run: theirs are beside them }
+  SetEnvironmentVariable('PATH', PChar(ExcludeTrailingPathDelimiter(OutDir) + ';' + GetEnvironmentVariable('PATH')));
+
+  PackageResults := TJsonArray.Create;
+  Result := True;
+  for var Package in OwnPackages do
+    if Result then
+      Result := BuildOwnPackage(Package, ARebuild);
+  Phase('packages');
+  if Result then
+  begin
+    { a build's rounds start with none: put before its own at the end }
+    PackageDiags := Diags;
+    Diags := nil;
+  end;
+end;
+
+{ a package that did not build: does it require one that neither the platform has nor its project file names? }
+procedure ExplainMissingPackages;
+begin
+  var Main := ProjectDir + JStr(Project, 'main');
+  if IsPackageFileName(Main) and FileExists(Main) then
+    for var Required in PackageRequires(Main) do
+      if not IsLibraryPackage(Required) and (PackageIndex(OwnPackages, Required) < 0) then
+        AddDiag(Main, 0, 0, 'error', 'LUMI0088', Format('%s requires %s, which is no package of the platform: name the ' +
+          'folder of its project in "%s"', [ChangeFileExt(ExtractFileName(Main), ''), Required, LinkedPackagesKey]));
+end;
+
+{ --packages: this project is one of an application's packages. Its .fpl goes beside the program, its units into the
+  application's folder of units }
+procedure UseApplicationPackages;
+begin
+  var Output: string;
+  OwnPackages := LoadProjectPackages(PackagesFile, Output);
+  if PackageIndex(OwnPackages, ChangeFileExt(ExtractFileName(JStr(Project, 'main')), '')) < 0 then
+    raise Exception.Create('not a package of ' + PackagesFile);
+  if not LibReady then
+    raise Exception.Create('the platform library is not built');
+  DcuDir := PackageUnitsDir(ChangeFileExt(ExtractFileName(JStr(Project, 'main')), ''));
+  BuildDir := DcuDir;
+  OutDir := Output;
+end;
+
+{ the files of the packages, for a distribution }
+function OwnPackageFiles: TArray<string>;
+begin
+  Result := nil;
+  for var Package in OwnPackages do
+    Result := Result + [FplName(Package.Name)];
+end;
+
+{$ENDREGION}
+
 function Build: Boolean;
 var
   Main, P: string;
@@ -4172,6 +4564,22 @@ begin
   if not SyntaxOnly and not RunBuildEvents('preBuild', Main) then
     Exit(False);
   PrepareDcu(ProjectPaths);
+  { units of the packages of its own from an earlier build, when they were the project's: the packages' are used }
+  for var Package in OwnPackages do
+    if not SameText(Package.Source, ExpandFileName(Main)) then
+      for var UnitName in PackageUnits(Package.Source) do
+        DeleteUnit(DcuDir, UnitName);
+  { against the units of its packages, before the project's folders }
+  var UnitPaths: TStringArray := nil;
+  var PackageForms: TStringArray := nil;
+  for var Package in UsedPackages do
+  begin
+    UnitPaths := UnitPaths + [PackageUnitsDir(Package.Name)];
+    var FormsOfPackage := GeneratedUnitName('LumiForms_', Package.Source);
+    if not IsPackage and FileExists(PackageUnitsDir(Package.Name) + FormsOfPackage + '.ppu') then
+      PackageForms := PackageForms + [FormsOfPackage];
+  end;
+  UnitPaths := UnitPaths + ProjectPaths;
   Phase('prepare units');
   { a syntax check links nothing: no resources }
   if not SyntaxOnly and not PrepareResources(ProjectPaths, not IsPackage and SameText(ExtractFileExt(OutputExe), '.exe')) then
@@ -4180,20 +4588,31 @@ begin
   { the forms' classes registered by name: a unit of the build's own (a package's: of its contained units) }
   FormsUnitName := '';
   if not SyntaxOnly then
-    PrepareFormsUnit(Main, if IsPackage then PackageUnits(Main) else nil);
+    PrepareFormsUnit(Main, if IsPackage then PackageUnits(Main) else nil, PackageForms);
   var FormsArgs: TArray<string> := nil;
+  { a package's resources: a contained unit too }
+  if IsPackage and not SyntaxOnly and (ResourcesUnitName <> '') then
+  begin
+    if not Compile(DcuDir + ResourcesUnitName + '.pas', ['-Fu' + LibDir], DcuDir, DcuDir, [], False) then
+      Exit(False);
+    FormsArgs := ['-Fu' + DcuDir, '-Fa' + ResourcesUnitName];
+  end;
   if FormsUnitName <> '' then
   begin
-    FormsArgs := ['-Fu' + DcuDir, '-Fa' + FormsUnitName];
+    { one -Fa: a second one would replace the first }
+    if Length(FormsArgs) > 0 then
+      FormsArgs[High(FormsArgs)] := FormsArgs[High(FormsArgs)] + ',' + FormsUnitName
+    else
+      FormsArgs := ['-Fu' + DcuDir, '-Fa' + FormsUnitName];
     { compiled first: the compiler loads a -Fa unit as it does a package's contained ones, from its compiled unit
       only (Internal error 2026032615 otherwise - docs\compiler-backlog.md); against the library's units, not linked
       to its packages (a unit compiled alone with -FP stops the compiler: Internal error 2013053103); a program's with
       the project's options (its units are compiled here first: debug information, defines) }
     Say('  compile the forms'' registration');
     var FormsCompiled := if IsPackage then
-      Compile(DcuDir + FormsUnitName + '.pas', ['-Fu' + LibDir], DcuDir, DcuDir, ProjectPaths, False)
+      Compile(DcuDir + FormsUnitName + '.pas', ['-Fu' + LibDir], DcuDir, DcuDir, UnitPaths, False)
     else
-      Compile(DcuDir + FormsUnitName + '.pas', ['-Fu' + DcuDir], DcuDir, DcuDir, ProjectPaths, True, '', False);
+      Compile(DcuDir + FormsUnitName + '.pas', ['-Fu' + DcuDir], DcuDir, DcuDir, UnitPaths, True, '', False);
     if not FormsCompiled then
       Exit(False);
   end;
@@ -4215,7 +4634,7 @@ begin
       end;
       Say('  compile the package''s units');
       { as a package's units: against the library's units, not linked to its packages (requires does that) }
-      if not Compile(Driver, ['-Fu' + LibDir], DcuDir, DcuDir, ProjectPaths, False) then
+      if not Compile(Driver, ['-Fu' + LibDir], DcuDir, DcuDir, UnitPaths, False) then
         Exit(False);
     end;
   end;
@@ -4224,19 +4643,29 @@ begin
   StreamCompiler := ProgressMode;
   try
     if SyntaxOnly then
-      Compiled := Compile(Main, ['-Cn'], OutDir, DcuDir, ProjectPaths, not IsPackage)
+      Compiled := Compile(Main, ['-Cn'], OutDir, DcuDir, UnitPaths, not IsPackage)
     else if IsPackage then
     begin
       { made beside its units, then moved out: with -FE elsewhere the compiler does not find the units' objects
         (docs\compiler-backlog.md) }
-      Compiled := Compile(Main, ['-Fu' + LibDir] + FormsArgs, DcuDir, DcuDir, ProjectPaths, False);
+      ImplicitUnits := nil;
+      var PackageArgs: TArray<string> := ['-Fu' + LibDir] + FormsArgs;
+      { notes: the units it takes in that its source does not name (ImplicitUnits) }
+      if PackagesFile <> '' then
+        PackageArgs := PackageArgs + ['-vn'];
+      if IsPartOfApplication then
+        PackageArgs := PackageArgs + ['-WB' + OwnImageBase];
+      Compiled := Compile(Main, PackageArgs, DcuDir, DcuDir, UnitPaths, False);
+      if Compiled and (PackagesFile <> '') then
+        Compiled := CheckImplicitUnits(Main);
       if Compiled then
       begin
         ForceDirectories(OutDir);
         DeleteFile(OutputExe);
         Compiled := RenameFile(DcuDir + ExtractFileName(OutputExe), OutputExe);
         if not Compiled then
-          AddDiag(Main, 0, 0, 'error', 'LUMI0002', 'no ' + DcuDir + ExtractFileName(OutputExe));
+          AddDiag(Main, 0, 0, 'error', 'LUMI0002', if FileExists(OutputExe) then OutputExe +
+            ' is not replaced: a running program has it open' else 'no ' + DcuDir + ExtractFileName(OutputExe));
       end;
       { its binary interface and the one of each package it was built against (bin's): the IDE loads it only on
         the same ones (LumiAbi) }
@@ -4248,7 +4677,8 @@ begin
         begin
           var RequiredAbi: TPackageAbi;
           Abi.Names := Abi.Names + [Required];
-          Abi.Abis := Abi.Abis + [if ReadPackageAbi(RuntimeDir + FplName(Required), RequiredAbi) then RequiredAbi.Own else ''];
+          var Folder := if PackageIndex(OwnPackages, Required) >= 0 then OutDir else RuntimeDir;
+          Abi.Abis := Abi.Abis + [if ReadPackageAbi(Folder + FplName(Required), RequiredAbi) then RequiredAbi.Own else ''];
         end;
         if (Abi.Own <> '') and not WritePackageAbi(OutputExe, Abi) then
           AddDiag(Main, 0, 0, 'warning', 'LUMI0008', 'cannot stamp the package''s interface');
@@ -4257,7 +4687,7 @@ begin
     else
       { the resources' unit, when there is one, is in out\dcu }
       Compiled := Compile(Main, (if FileExists(DcuDir + 'LumiResources.pas') then ['-Fu' + DcuDir] else []) + FormsArgs,
-        OutDir, DcuDir, ProjectPaths, True);
+        OutDir, DcuDir, ProjectPaths, True) and CheckLoadedUnits(Main);
   finally
     StreamCompiler := False;
   end;
@@ -4269,8 +4699,8 @@ begin
     Exit(False);
   if SyntaxOnly then
     Exit(ErrorCount = 0);
-  { the program runs on bin's packages (lumi lib puts them there), nothing beside it }
-  if not CheckPackageImports(OutputExe, RuntimeDir) then
+  { the program runs on bin's packages (lumi lib puts them there), nothing beside it but the packages of its own }
+  if not CheckPackageImports(OutputExe, if PackagesFile <> '' then [OutDir, RuntimeDir] else [RuntimeDir]) then
     Exit(False);
   Phase('package imports');
   CopyFormFiles;
@@ -5038,7 +5468,7 @@ begin
     Loads := Loads + [Tool];
   if PackageSection <> nil then
     Loads := Loads + TArray<string>(JStrings(PackageSection, 'loads'));
-  if not GatherModules(RuntimeDir + 'lumiserver.exe', Loads, Release) or not GatherModules(OutputExe, nil, Release) then
+  if not GatherModules(RuntimeDir + 'lumiserver.exe', Loads, Release) or not GatherModules(OutputExe, OwnPackageFiles, Release) then
     Exit;
   for var Copied in [RuntimeDir + 'lumiserver.exe', OutputExe] do
   begin
@@ -5212,6 +5642,10 @@ begin
         O.A['checks'] := Checks.Clone;
       for var EventLine in EventOutput do
         O.A['buildEvents'].Add(EventLine);
+      if Assigned(PackageResults) then
+        O.A['packages'] := PackageResults.Clone;
+      if IsPartOfApplication then
+        O.B['upToDate'] := BuildSkipped;
       WriteLn(O.ToJSON);
     finally
       O.Free;
@@ -5857,6 +6291,8 @@ type
     function Compile(AUnit: TBroughtUnit): TArray<string>;
     { the lines the compiler blames changed where there is only one thing to do; False: there was none }
     function Repair(AUnit: TBroughtUnit): Boolean;
+    { the same for the units it is compiled with that nobody has had yet; ABefore: what the changed ones were }
+    function RepairAll(AUnit: TBroughtUnit; ABefore: TDictionary<TBroughtUnit, string>): Boolean;
     procedure StandIn(AUnit: TBroughtUnit);
     procedure Bring(AUnit: TBroughtUnit);
   public
@@ -6073,6 +6509,33 @@ begin
     WriteUtf8(AUnit.Target, Lines.Text);
 end;
 
+{ units that use each other are compiled together: the first one meets the errors of the others. Such a unit waits for
+  this one, so nobody else touches its file }
+function TLibraryBringer.RepairAll(AUnit: TBroughtUnit; ABefore: TDictionary<TBroughtUnit, string>): Boolean;
+begin
+  Result := Repair(AUnit);
+  var Seen := autofree TList<TBroughtUnit>.Create;
+  for var Text in AUnit.Errors do
+  begin
+    var Mark := Pos('.pas(', LowerCase(Text));
+    var Other: TBroughtUnit;
+    if (Mark = 0) or not FUnits.TryGetValue(LowerCase(ChangeFileExt(ExtractFileName(Copy(Text, 1, Mark + 3)), '')), Other) or
+      (Other = AUnit) or Other.IsTaken or Other.IsAsked or (Seen.IndexOf(Other) >= 0) then
+      Continue;
+    Seen.Add(Other);
+    var Was := ReadSourceText(Other.Target, 65001);
+    Other.Errors := AUnit.Errors;
+    var Changed := Repair(Other);
+    Other.Errors := nil;
+    if Changed then
+    begin
+      Result := True;
+      if not ABefore.ContainsKey(Other) then
+        ABefore.Add(Other, Was);
+    end;
+  end;
+end;
+
 procedure TLibraryBringer.StandIn(AUnit: TBroughtUnit);
 begin
   AUnit.IsStandIn := True;
@@ -6143,16 +6606,25 @@ begin
   begin
     { a fatal error hides the next one: some rounds }
     var Before := ReadSourceText(AUnit.Target, 65001);
+    var Others := autofree TDictionary<TBroughtUnit, string>.Create;
     for var Round := 1 to 30 do
     begin
-      if not Repair(AUnit) then
+      if not RepairAll(AUnit, Others) then
         Break;
       AUnit.Errors := Compile(AUnit);
       if Length(AUnit.Errors) = 0 then
         Break;
     end;
     if Length(AUnit.Errors) > 0 then
+    begin
       WriteUtf8(AUnit.Target, Before);
+      for var Pair in Others do
+      begin
+        WriteUtf8(Pair.Key.Target, Pair.Value);
+        Pair.Key.NotShown := nil;
+        Pair.Key.NotCalled := nil;
+      end;
+    end;
   end;
   if Length(AUnit.Errors) = 0 then
   begin
@@ -8166,6 +8638,11 @@ begin
     else if Arg = '--progress' then ProgressMode := True
     else if Arg = '--debug' then DebugBuild := True
     else if Arg.StartsWith('--config=') then ConfigName := Copy(Arg, Length('--config=') + 1, MaxInt)
+    else if Arg.StartsWith('--packages=') then
+    begin
+      PackagesFile := Copy(Arg, Length('--packages=') + 1, MaxInt);
+      IsPartOfApplication := True;
+    end
     else if Arg = '--eject' then PackageEject := True
     else if (Command = 'ci') and (Arg = '--force') then CiForce := True
     else if (Command = 'migrate') and Arg.StartsWith('--rules=') then MigrateRules := Copy(Arg, Length('--rules=') + 1, MaxInt)
@@ -8396,6 +8873,8 @@ begin
       units, which have none }
     if ProjectDebugInfo then
       DcuDir := BuildDir + 'dcu-debug\';
+    if IsPartOfApplication then
+      UseApplicationPackages;
     if Rebuild then
       ClearDir(DcuDir);
 
@@ -8403,6 +8882,12 @@ begin
     begin
       AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0084', 'a service needs lumiServer, a product of its own, ' +
         'which is not in this platform: lumi lib add <the folder of lumiServer>');
+      Report(Command, False);
+      Halt(1);
+    end;
+
+    if not IsPartOfApplication and not BuildOwnPackages(Rebuild) then
+    begin
       Report(Command, False);
       Halt(1);
     end;
@@ -8416,6 +8901,7 @@ begin
     if Skipped then
     begin
       Say('  up to date');
+      BuildSkipped := True;
       Ok := True;
     end
     else
@@ -8437,6 +8923,8 @@ begin
         else
           Ok := Build;
       until not FixMode or (Round >= 3) or (ApplyFixes = 0);
+      if not Ok then
+        ExplainMissingPackages;
 
       if MaySkip and Ok and (ErrorCount = 0) then
         SaveUpToDate(Inputs);
@@ -8444,6 +8932,7 @@ begin
     end;
 
     { after the build: its rounds start with no diagnostics }
+    Diags := PackageDiags + Diags;
     CheckDocuments;
     { code that does not compile is not looked at: half a statement looks like many things }
     if Ok and (ErrorCount = 0) then

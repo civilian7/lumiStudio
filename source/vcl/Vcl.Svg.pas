@@ -514,12 +514,23 @@ type
   ///   DC 바인딩 없이 동작한다.</para>
   /// </summary>
   TSvgCanvas = class(TCanvasBase)
+  private type
+    { 등록한 그림 — 곱하지 않은 RGBA32. 얼마나 키워 실을지는 그릴 때 정해지므로 화소로 들고 있는다. }
+    TRegisteredImage = record
+      Width: Integer;
+      Height: Integer;
+      Pixels: TBytes;
+    end;
   private
     FBuilder: TSvgBuilder;
-    { 등록한 그림 — data URI 문자열로 들고 있다가 <image> 에 그대로 넣는다. }
-    FImages: TStringList;
+    FImages: TList<TRegisteredImage>;
+    { 지금 문서에 실은 그림의 id }
+    FWrittenImages: TStringList;
+    { 열린 그룹마다 그 안에서 그리는 것이 문서에 놓이는 배율. FClipDepth 가 개수다. }
+    FGroupScales: TArray<TPointF>;
     FClipDepth: Integer;
     FClipCounter: Integer;
+    FGlowCounter: Integer;
     FFontBold: Boolean;
     FFontFamily: string;
     FFontItalic: Boolean;
@@ -542,8 +553,13 @@ type
       AVertical: Boolean): string;
     { PathArc 한 조각을 d 버퍼에 덧붙인다. }
     procedure AppendArc(ACx, ACy, AR, AStart, ASweep: Single);
+    function  CurrentScale: TPointF;
+    procedure GroupOpened(AScaleX, AScaleY: Single);
     { pt 단위 글꼴 크기를 px em 높이로 — D2D 백엔드와 동일한 96/72 환산. }
     function  FontPx: Single;
+  protected
+    { 빛을 <filter>(feGaussianBlur)로 적는다. 필터를 모르는 프로그램에서는 같은 자리의 글자가 되어 위 글자에 가린다. }
+    procedure DrawTextGlow(const ARect: TRect; const AText: string; AAlignment: TAlignment; AGlowColor: TColor; ABlur, AIntensity, AAlpha: Single; APadding: Integer; ATrimming: Boolean; AUnderline, AStrikeOut: Boolean); override;
   public
     /// <summary>고정 크기 SVG 표면을 만든다. 좌표 단위는 호출자가 정의한다(보통 96DPI 논리 px).</summary>
     /// <param name="AWidth">문서 폭(viewBox 기준).</param>
@@ -632,11 +648,14 @@ type
     /// <summary><c>PopClip</c> 과 같이 가장 안쪽 SVG 그룹을 닫아 그 그룹의 적용 범위를 끝낸다.</summary>
     procedure PopTransform; override;
 
-    /// <summary>화소를 PNG 로 구워 등록하고 손잡이를 돌려준다. 문서에는 처음 그릴 때 실린다.</summary>
+    /// <summary>화소를 등록하고 손잡이를 돌려준다. 문서에는 처음 그릴 때 PNG 로 실린다.</summary>
     function  CreateImage(AWidth, AHeight: Integer; APixels: PByte; AStride: Integer;
       AFormat: TCanvasPixelFormat): TCanvasImage; override;
-    /// <summary>등록된 PNG 를 지정 사각형의 폭과 높이에 맞춰 삽입한다. 범위를 벗어난 핸들은 건너뛴다.</summary>
-    /// <param name="ASmooth">False 면 SVG 의 <c>image-rendering</c> 을 <c>pixelated</c> 로, True 면 <c>auto</c> 로 지정한다.</param>
+    /// <summary>등록한 그림의 화소를 놓는다. 이미 문서에 그린 것은 그대로 남고, 놓은 손잡이는 더 그려지지 않는다.</summary>
+    procedure ReleaseImage(AImage: TCanvasImage); override;
+    /// <summary>등록된 그림을 지정 사각형의 폭과 높이에 맞춰 삽입한다. 범위를 벗어난 핸들은 건너뛴다.</summary>
+    /// <param name="ASmooth">False 면 화소 경계를 지킨다 — SVG 의 <c>image-rendering</c> 을 <c>pixelated</c> 로 두고,
+    ///   확대할 때는 그만큼 키운 그림을 싣는다. True 면 <c>auto</c> 로 둔다.</param>
     procedure DrawImage(AImage: TCanvasImage; const ARect: TRectF;
       AOpacity: Single = 1.0; ASmooth: Boolean = True); override;
     /// <summary>행 우선으로 받은 픽셀 격자를 대상 사각형에 맞춰 그린다. 색은 미리 곱한 알파다.</summary>
@@ -3287,7 +3306,8 @@ begin
   FWidth := AWidth;
   FHeight := AHeight;
   FPath := TStringBuilder.Create;
-  FImages := TStringList.Create;
+  FImages := TList<TRegisteredImage>.Create;
+  FWrittenImages := TStringList.Create;
   FBuilder := TSvgBuilder.Create(AWidth, AHeight, Format('0 0 %d %d', [AWidth, AHeight]));
   FMeasurer := TD2DCanvas.Create;
   FFontFamily := 'Segoe UI';
@@ -3298,6 +3318,7 @@ destructor TSvgCanvas.Destroy;
 begin
   FreeAndNil(FMeasurer);
   FreeAndNil(FBuilder);
+  FreeAndNil(FWrittenImages);
   FreeAndNil(FImages);
   FreeAndNil(FPath);
 
@@ -3363,12 +3384,10 @@ begin
   FPath.Clear;
 
   // 새 문서에는 그림 정의가 아직 없다 — 처음 그릴 때 다시 싣는다(DrawImage 참조).
-  for var I := 0 to FImages.Count - 1 do
-  begin
-    FImages.Objects[I] := nil;
-  end;
+  FWrittenImages.Clear;
   FClipDepth := 0;
   FClipCounter := 0;
+  FGlowCounter := 0;
   Result := True;
 end;
 
@@ -3498,13 +3517,21 @@ begin
     LHdr[12] := 0;   { 인터레이스 없음 }
     SvgPngChunk(LOut, 'IHDR', LHdr);
 
-    { 주의: 행마다 <b>필터 바이트</b>가 앞에 붙는다 — 0(없음)을 쓴다. 빠뜨리면 그림이
-      비스듬히 밀린 것처럼 나온다. }
+    { 주의: 행마다 <b>필터 바이트</b>가 앞에 붙는다. 빠뜨리면 그림이 비스듬히 밀린 것처럼 나온다.
+      0(없음)을 쓰되, 윗행과 똑같은 행은 2(윗행과의 차)로 적어 0 만 남긴다 — 키워 구운 그림의
+      되풀이되는 행이 거의 자리를 차지하지 않는다. }
     var LRaw: TBytes;
     SetLength(LRaw, AHeight * (1 + AWidth * 4));
     for var Y := 0 to AHeight - 1 do
     begin
       var LDst := Y * (1 + AWidth * 4);
+      if (Y > 0) and CompareMem(@ARgba[Y * AWidth * 4], @ARgba[(Y - 1) * AWidth * 4], AWidth * 4) then
+      begin
+        // SetLength 가 0 으로 채워 두었다.
+        LRaw[LDst] := 2;
+        Continue;
+      end;
+
       LRaw[LDst] := 0;
       Move(ARgba[Y * AWidth * 4], LRaw[LDst + 1], AWidth * 4);
     end;
@@ -3521,6 +3548,78 @@ begin
     LOut.Free;
   end;
 end;
+
+{ 화소 경계를 지키는 그림의 화소 하나를 가로·세로 몇 개로 늘려 구울지. ACellW·ACellH 는 화소 하나가 문서에 놓이는 크기.
+  주의: image-rendering 을 무시하고 늘 보간해 늘이는 뷰어가 있다(Direct2D 의 SVG 문서에는 보간을 정하는 길이 없다).
+  놓일 크기만큼 미리 키워 구우면 뷰어가 늘일 일이 없어 경계가 번지지 않는다. }
+procedure SvgPixelRepeats(AWidth, AHeight: Integer; ACellW, ACellH: Double; out ARepeatX, ARepeatY: Integer);
+const
+  { 키운 뒤의 화소 수 한도. 넘으면 덜 키운다. }
+  MAX_ENLARGED_PIXELS = 4 * 1024 * 1024;
+begin
+  // 크기가 음수거나 NaN 인 것까지 키우지 않는 쪽으로 보낸다.
+  ARepeatX := 1;
+  if ACellW > 1 then
+  begin
+    ARepeatX := Ceil(Min(ACellW, 4096) - 0.01);
+  end;
+
+  ARepeatY := 1;
+  if ACellH > 1 then
+  begin
+    ARepeatY := Ceil(Min(ACellH, 4096) - 0.01);
+  end;
+
+  while (Int64(AWidth) * AHeight * ARepeatX * ARepeatY > MAX_ENLARGED_PIXELS) and (ARepeatX * ARepeatY > 1) do
+  begin
+    if ARepeatX >= ARepeatY then
+    begin
+      Dec(ARepeatX);
+    end
+    else
+    begin
+      Dec(ARepeatY);
+    end;
+  end;
+end;
+
+{ RGBA32(곱하지 않은 알파) 화소를, 화소마다 ARepeatX x ARepeatY 개로 늘려 PNG data URI 로. }
+function SvgPngDataUri(AWidth, AHeight: Integer; const APixels: TBytes; ARepeatX, ARepeatY: Integer): string;
+begin
+  var LPixels := APixels;
+  if (ARepeatX > 1) or (ARepeatY > 1) then
+  begin
+    var LRowBytes := AWidth * ARepeatX * 4;
+    LPixels := nil;
+    SetLength(LPixels, NativeInt(LRowBytes) * AHeight * ARepeatY);
+
+    var LSource := PCardinal(APixels);
+    for var Y := 0 to AHeight - 1 do
+    begin
+      var LRowStart := PByte(LPixels) + NativeInt(Y) * ARepeatY * LRowBytes;
+      var LTarget := PCardinal(LRowStart);
+      for var X := 0 to AWidth - 1 do
+      begin
+        for var I := 1 to ARepeatX do
+        begin
+          LTarget^ := LSource^;
+          Inc(LTarget);
+        end;
+
+        Inc(LSource);
+      end;
+
+      for var I := 1 to ARepeatY - 1 do
+      begin
+        Move(LRowStart^, (LRowStart + NativeInt(I) * LRowBytes)^, LRowBytes);
+      end;
+    end;
+  end;
+
+  Result := 'data:image/png;base64,' +
+    TNetEncoding.Base64String.EncodeBytesToString(SvgPngEncode(AWidth * ARepeatX, AHeight * ARepeatY, LPixels));
+end;
+
 function TSvgCanvas.CreateImage(AWidth, AHeight: Integer; APixels: PByte;
   AStride: Integer; AFormat: TCanvasPixelFormat): TCanvasImage;
 begin
@@ -3609,19 +3708,60 @@ begin
     end;
   end;
 
-  var LPng := SvgPngEncode(AWidth, AHeight, LRgba);
-
-  FImages.Add('data:image/png;base64,' +
-    TNetEncoding.Base64.EncodeBytesToString(LPng));
+  var LImage: TRegisteredImage;
+  LImage.Width := AWidth;
+  LImage.Height := AHeight;
+  LImage.Pixels := LRgba;
+  FImages.Add(LImage);
 
   { 손잡이는 1부터 — 0 이 「없음」이다. }
   Result := FImages.Count;
+end;
+
+procedure TSvgCanvas.ReleaseImage(AImage: TCanvasImage);
+begin
+  if (AImage <= 0) or (AImage > FImages.Count) then
+  begin
+    Exit;
+  end;
+
+  { 주의: 칸을 지우지 않고 비운다 — 지우면 뒤 손잡이가 밀려 다른 그림을 가리킨다(TD2DCanvas 와 같다). }
+  FImages[AImage - 1] := Default(TRegisteredImage);
+end;
+
+{ 지금 열린 그룹 안에서 그리는 것이 문서에 놓이는 배율. }
+function TSvgCanvas.CurrentScale: TPointF;
+begin
+  Result := TPointF.Create(1, 1);
+  if FClipDepth > 0 then
+  begin
+    Result := FGroupScales[FClipDepth - 1];
+  end;
+end;
+
+{ <g> 를 연 뒤에 부른다. 배율은 바깥 그룹의 것에 곱한다. }
+procedure TSvgCanvas.GroupOpened(AScaleX, AScaleY: Single);
+begin
+  var LScale := CurrentScale;
+  if FClipDepth >= Length(FGroupScales) then
+  begin
+    SetLength(FGroupScales, FClipDepth + 8);
+  end;
+
+  FGroupScales[FClipDepth] := TPointF.Create(LScale.X * AScaleX, LScale.Y * AScaleY);
+  Inc(FClipDepth);
 end;
 
 procedure TSvgCanvas.DrawImage(AImage: TCanvasImage; const ARect: TRectF;
   AOpacity: Single; ASmooth: Boolean);
 begin
   if (AImage <= 0) or (AImage > FImages.Count) then
+  begin
+    Exit;
+  end;
+
+  var LImage := FImages[AImage - 1];
+  if Length(LImage.Pixels) = 0 then
   begin
     Exit;
   end;
@@ -3642,15 +3782,29 @@ begin
 
   { 주의: 그림 데이터는 처음 그릴 때 한 번만 싣고(1x1 단위 <image>), 그 뒤로는 <use> 로 늘려 놓는다 — 그릴 때마다
     base64 를 다시 실으면 한 번 등록해 여러 번 그리는 타일 채우기에서 200KB 그림 50장이 13MB SVG 가 됐다.
-    참조는 SVG 2(href)와 1.1(xlink:href)을 함께 적는다 — 1.1 소비자는 href 만 있으면 그림을 조용히 뺀다. }
-  var LId := 'scimg' + IntToStr(AImage);
-  if FImages.Objects[AImage - 1] = nil then
+    데이터는 xlink:href 로 한 번만 적는다 — 1.1 소비자도 브라우저도 읽고, href 와 둘 다 적으면 두 배가 된다. 짧은
+    <use> 의 참조는 SVG 2(href)와 1.1(xlink:href)을 함께 적는다 — 1.1 소비자는 href 만 있으면 그림을 조용히 뺀다.
+    화소 경계를 지키며 확대할 때는 배율마다 한 벌씩 싣는다(SvgPixelRepeats 참조). }
+  var LRepeatX := 1;
+  var LRepeatY := 1;
+  if not ASmooth then
   begin
-    FBuilder.AddRaw(Format(
-      '<defs><image id="%s" width="1" height="1" preserveAspectRatio="none" href="%s" xlink:href="%s"/></defs>',
-      [LId, FImages[AImage - 1], FImages[AImage - 1]], TFormatSettings.Invariant));
-    // 이 문서에 실었다는 표시 — BeginDraw 가 새 문서를 열 때 지운다.
-    FImages.Objects[AImage - 1] := TObject(1);
+    var LScale := CurrentScale;
+    SvgPixelRepeats(LImage.Width, LImage.Height, ARect.Width * LScale.X / LImage.Width,
+      ARect.Height * LScale.Y / LImage.Height, LRepeatX, LRepeatY);
+  end;
+
+  var LId := 'scimg' + IntToStr(AImage);
+  if (LRepeatX > 1) or (LRepeatY > 1) then
+  begin
+    LId := LId + Format('x%dx%d', [LRepeatX, LRepeatY]);
+  end;
+
+  if FWrittenImages.IndexOf(LId) < 0 then
+  begin
+    FBuilder.AddRaw('<defs><image id="' + LId + '" width="1" height="1" preserveAspectRatio="none" xlink:href="' +
+      SvgPngDataUri(LImage.Width, LImage.Height, LImage.Pixels, LRepeatX, LRepeatY) + '"/></defs>');
+    FWrittenImages.Add(LId);
   end;
 
   FBuilder.AddRaw(Format(
@@ -3682,8 +3836,6 @@ procedure TSvgCanvas.DrawPixels(const ARect: TRectF; const ARgba: TArray<TColorA
 const
   { 이보다 많은 칸은 사각형 대신 그림 한 장으로 쓴다. 사각형 하나가 90자쯤이라 이 수에서 400KB 안팎이다. }
   MAX_CELL_RECTS = 4096;
-  { 칸을 키워 구울 때의 화소 수 한도. 격자가 이보다 크면 키우지 않는다. }
-  MAX_ENLARGED_PIXELS = 4 * 1024 * 1024;
 begin
   if (AGridW <= 0) or (AGridH <= 0) or (Length(ARgba) < AGridW * AGridH) then
   begin
@@ -3729,57 +3881,25 @@ begin
     Exit;
   end;
 
-  { 주의: 칸 경계를 지키는 그림은 칸을 놓일 크기만큼 키워 굽는다. image-rendering 을 무시하고 늘 보간해 늘이는
-    뷰어가 있어(Direct2D 의 SVG 문서) 1칸 1화소로 실으면 칸이 번진다. 같은 화소가 이어지므로 PNG 는 조금만 커진다. }
+  var LPixels: TBytes;
+  SetLength(LPixels, LCellCount * 4);
+  for var I := 0 to LCellCount - 1 do
+  begin
+    var LColor := UnpremultipliedColor(ARgba[I]);
+    LPixels[I * 4] := LColor.R;
+    LPixels[I * 4 + 1] := LColor.G;
+    LPixels[I * 4 + 2] := LColor.B;
+    LPixels[I * 4 + 3] := LColor.A;
+  end;
+
+  var LRender := 'auto';
   var LRepeatX := 1;
   var LRepeatY := 1;
   if not ASmooth then
   begin
-    LRepeatX := Max(1, Ceil(Min(LCellW, 4096) - 0.01));
-    LRepeatY := Max(1, Ceil(Min(LCellH, 4096) - 0.01));
-    while (Int64(LCellCount) * LRepeatX * LRepeatY > MAX_ENLARGED_PIXELS) and (LRepeatX * LRepeatY > 1) do
-    begin
-      if LRepeatX >= LRepeatY then
-      begin
-        Dec(LRepeatX);
-      end
-      else
-      begin
-        Dec(LRepeatY);
-      end;
-    end;
-  end;
-
-  var LRowBytes := AGridW * LRepeatX * 4;
-  var LPixels: TBytes;
-  SetLength(LPixels, NativeInt(LRowBytes) * AGridH * LRepeatY);
-  for var LRow := 0 to AGridH - 1 do
-  begin
-    var LRowStart := NativeInt(LRow) * LRepeatY * LRowBytes;
-    var LTarget := LRowStart;
-    for var LCol := 0 to AGridW - 1 do
-    begin
-      var LColor := UnpremultipliedColor(ARgba[LRow * AGridW + LCol]);
-      for var I := 1 to LRepeatX do
-      begin
-        LPixels[LTarget] := LColor.R;
-        LPixels[LTarget + 1] := LColor.G;
-        LPixels[LTarget + 2] := LColor.B;
-        LPixels[LTarget + 3] := LColor.A;
-        Inc(LTarget, 4);
-      end;
-    end;
-
-    for var I := 1 to LRepeatY - 1 do
-    begin
-      Move(LPixels[LRowStart], LPixels[LRowStart + NativeInt(I) * LRowBytes], LRowBytes);
-    end;
-  end;
-
-  var LRender := 'pixelated';
-  if ASmooth then
-  begin
-    LRender := 'auto';
+    LRender := 'pixelated';
+    var LScale := CurrentScale;
+    SvgPixelRepeats(AGridW, AGridH, LCellW * LScale.X, LCellH * LScale.Y, LRepeatX, LRepeatY);
   end;
 
   { 주의: CreateImage 로 등록하지 않는다 — 한 번 그리고 마는 화소라, 등록하면 다시 그릴 때마다 FImages 에 쌓인다.
@@ -3787,8 +3907,8 @@ begin
   FBuilder.AddRaw(
     '  <image x="' + SvgNum(ARect.Left) + '" y="' + SvgNum(ARect.Top) +
     '" width="' + SvgNum(ARect.Width) + '" height="' + SvgNum(ARect.Height) +
-    '" preserveAspectRatio="none" image-rendering="' + LRender + '" xlink:href="data:image/png;base64,' +
-    TNetEncoding.Base64String.EncodeBytesToString(SvgPngEncode(AGridW * LRepeatX, AGridH * LRepeatY, LPixels)) + '"/>');
+    '" preserveAspectRatio="none" image-rendering="' + LRender + '" xlink:href="' +
+    SvgPngDataUri(AGridW, AGridH, LPixels, LRepeatX, LRepeatY) + '"/>');
 end;
 
 procedure TSvgCanvas.DrawText(const AText: string; AX, AY: Single; const AColor: TColorArgb; AAlign: TAlignment; AAngle: Single);
@@ -3820,6 +3940,41 @@ begin
   var LLineHeight, LBaseline: Single;
   FMeasurer.MeasureTextLine(LLineHeight, LBaseline, AText);
   FBuilder.AddText(AX, AY + LBaseline, AText, FontPx, FillStyle(AColor), FFontFamily, ANCHORS[AAlign], LWeight, LStyle, sbAuto, LTransform);
+end;
+
+procedure TSvgCanvas.DrawTextGlow(const ARect: TRect; const AText: string; AAlignment: TAlignment;
+  AGlowColor: TColor; ABlur, AIntensity, AAlpha: Single; APadding: Integer; ATrimming: Boolean;
+  AUnderline, AStrikeOut: Boolean);
+begin
+  if ARect.IsEmpty then
+  begin
+    Exit;
+  end;
+
+  { 글자는 DrawTextRect 가 ARect 로 자르므로 빛은 그 둘레 세 배까지다. 필터의 기본 영역(+10%)은 빛을 자른다. }
+  var LReach := ABlur * 3;
+  var LFilter := Format('<filter id="glow%d" filterUnits="userSpaceOnUse" x="%s" y="%s" width="%s" height="%s" ' +
+    'color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="%s" result="light"/>',
+    [FGlowCounter, SvgNum(ARect.Left - LReach), SvgNum(ARect.Top - LReach), SvgNum(ARect.Width + LReach * 2),
+     SvgNum(ARect.Height + LReach * 2), SvgNum(ABlur)]);
+
+  { 세기: 정수 몫만큼 겹치고 나머지는 옅은 한 겹 — D2D 와 같은 합성이다. }
+  LFilter := LFilter + '<feComponentTransfer in="light" result="rest"><feFuncA type="linear" slope="' +
+    SvgNum(Frac(AIntensity)) + '"/></feComponentTransfer><feMerge>';
+  for var I := 1 to Trunc(AIntensity) do
+  begin
+    LFilter := LFilter + '<feMergeNode in="light"/>';
+  end;
+  FBuilder.AddDef(LFilter + '<feMergeNode in="rest"/></feMerge></filter>');
+
+  FBuilder.AddRaw(Format('  <g filter="url(#glow%d)">', [FGlowCounter]));
+  Inc(FGlowCounter);
+  GroupOpened(1, 1);
+  try
+    DrawTextRect(ARect, AText, AAlignment, AGlowColor, AAlpha, APadding, ATrimming, AUnderline, AStrikeOut);
+  finally
+    PopClip;
+  end;
 end;
 
 procedure TSvgCanvas.EndDraw;
@@ -3971,7 +4126,7 @@ begin
 
   { BeginGroup 은 transform/id/opacity 만 다루므로 clip-path 속성은 직접 넣는다. }
   FBuilder.AddRaw(Format('  <g clip-path="url(#%s)">', [LId]));
-  Inc(FClipDepth);
+  GroupOpened(1, 1);
 end;
 
 procedure TSvgCanvas.PushClipPath;
@@ -3984,7 +4139,7 @@ begin
   if LData = '' then
   begin
     FBuilder.AddRaw('  <g>');
-    Inc(FClipDepth);
+    GroupOpened(1, 1);
     Exit;
   end;
 
@@ -3995,7 +4150,7 @@ begin
 
   { BeginGroup 은 transform/id/opacity 만 다루므로 clip-path 속성은 직접 넣는다. }
   FBuilder.AddRaw(Format('  <g clip-path="url(#%s)">', [LId]));
-  Inc(FClipDepth);
+  GroupOpened(1, 1);
 end;
 
 { 주의: SVG 는 Y 가 아래로 가는 화면 좌표계라 PDF 와 달리 <b>켤레(뒤집기)가 필요 없다</b> —
@@ -4006,7 +4161,7 @@ begin
   FBuilder.AddRaw(Format('  <g transform="matrix(%s,%s,%s,%s,%s,%s)">',
     [SvgNum(AMatrix.M11), SvgNum(AMatrix.M12), SvgNum(AMatrix.M21),
      SvgNum(AMatrix.M22), SvgNum(AMatrix.DX), SvgNum(AMatrix.DY)]));
-  Inc(FClipDepth);
+  GroupOpened(Hypot(AMatrix.M11, AMatrix.M12), Hypot(AMatrix.M21, AMatrix.M22));
 end;
 
 procedure TSvgCanvas.PopTransform;

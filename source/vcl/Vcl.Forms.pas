@@ -4288,6 +4288,12 @@ begin
     Exit;
   end;
 
+  { bsNone: 캡션도 테두리도 없는 창 — 바탕(Vcl.Base.Forms)이 만든 스타일 그대로 둔다. }
+  if BorderStyle = bsNone then
+  begin
+    Exit;
+  end;
+
   { OS 표준 캡션/시스템메뉴 부여 — 베이스(TCustomForm)가 WS_CLIPCHILDREN + 스크롤 제거. }
   Params.Style := Params.Style or WS_CAPTION or WS_SYSMENU;
 

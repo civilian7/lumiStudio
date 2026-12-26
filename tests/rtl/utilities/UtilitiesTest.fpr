@@ -29,7 +29,9 @@ uses
   UrlFetchTests,
   OsLayerTests,
   HolidayTests,
-  JsonBoolTests;
+  JsonBoolTests,
+  AnsiStrTests,
+  LoadPackageTests;
 {$ENDREGION}
 
 begin

@@ -25,7 +25,8 @@ uses
   System.Classes,
   System.Generics.Collections,
   System.Json,
-  System.FormText;
+  System.FormText,
+  LumiProjectPackages;
 {$ENDREGION}
 
 const
@@ -1947,6 +1948,13 @@ begin
   var Folders: TArray<string> := [Folder];
   for var Path in StringsOf(AProject, 'paths') do
     Folders := Folders + [ExpandFileName(Folder + Path)];
+  { the forms in the packages of its own are the application's too }
+  if HasProjectPackages(AProject) then
+  begin
+    var Problems: TArray<TPackageProblem>;
+    for var Package in ReadProjectPackages(Folder, AProject, ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\'), Problems) do
+      Folders := Folders + Package.Folders;
+  end;
   var Text: string;
   var HasBom: Boolean;
   var Schema: TJsonObject := nil;

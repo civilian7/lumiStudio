@@ -96,6 +96,15 @@ rebuilt.
   `TCustomForm(Owner).Designer`, Delphi's `IDesignerHook` (`UniqueName`,
   `Modified`, `GetRoot`), `nil` at run time.
 
+### An application's own packages
+
+An application may be several packages: `"packages": ["../packages/core", ...]` in its
+`.lumiproj` names the folders of the ones it is linked with, `"loadedPackages"` those it
+loads while it runs. `lumi build` builds them first, in the order of their `requires`, and
+only what changed; the `.fpl` go beside the program, their units under its `dcu\packages\`.
+`help\en\app-packages.md` is the guide. `lumi lib add` is for components that every project
+uses: it adds packages to the platform itself.
+
 ## Styles (CSS)
 
 How controls look is CSS, not properties. The cascade, later winning:
@@ -139,6 +148,34 @@ and column: `LUMI2001` syntax, `LUMI2002` unknown property, `LUMI2003`
 invalid value, `LUMI2004` unknown control type, `LUMI2005` no such
 component in the form, `LUMI2006` unknown pseudo-class or part,
 `LUMI2007` undefined variable.
+
+## Glowing text
+
+`DrawGlowText` draws text as `DrawTextRect` does, with light in the shape of the letters behind
+it, as a neon sign has. It works on every canvas (`TCanvasBase`):
+
+```pascal
+// the blur follows the height of the font
+Canvas.DrawGlowText(ClientRect, 'OPEN', taCenter, clWhite, clAqua);
+
+// blur 12, intensity 2; then DrawTextRect's own: opacity, padding, trimming (False: lines wrap)
+Canvas.DrawGlowText(Cell, Letter, taCenter, clWhite, clAqua, 12, 2, 1.0, 0, False);
+```
+
+- The blur is a standard deviation in the canvas's units, like `DrawShadow`'s; it grows with
+  `ScaleBy` but not by itself with the monitor (`ScaledPx(12)`). The light reaches three times
+  that far and is not cut at the rectangle; `PushClip` holds it in.
+- An intensity of 1 is the blurred letters as they are, 2 two layers of them, up to 8. On a light
+  ground take a strong colour for the light.
+- A blur or an intensity of 0, less, or not a number, and `clNone` as the light's colour, leave
+  the text alone. A blur over 1000 counts as 1000.
+- Neighbours drawn later put their light over text drawn before. For letters drawn one by one,
+  draw the unlit ones first.
+- The blurred shape is remembered by text, font, size of the rectangle and blur. Its colour,
+  intensity, opacity and place are not part of that, so animating them blurs nothing again. A canvas keeps up to
+  256 blurred pictures (shadows included) and 64 MB, dropping what was not used the longest.
+- In a PDF the light is a picture under text that stays text; in an SVG document it is a
+  `filter`, and a program that does not know filters shows the letters without light.
 
 ## Title bar
 
@@ -246,7 +283,8 @@ what it imports from the packages (`LUMI0011`); Windows would otherwise
 refuse to start it (0xC0000139).
 `lumi lib` also checks that no unit is in two of the platform's packages
 (`LUMI0021`): a package that uses a unit of a package it does not require gets
-a copy of it, and a process loading both would have two.
+a copy of it, and a process loading both would have two. An application's own
+packages are checked in the same way when it is built.
 It checks as well that the `rtl` package's units do not use the system's API
 (`LUMI0022`): of `rtlwin`, below it, they see only `System`, `objpas` and the
 shared types, not `Win32.*`, `Winapi.*` or `System.Internal.WinRtl`, so `rtl`
@@ -380,6 +418,10 @@ A day that is already a holiday or a substitute holiday keeps its name, so a who
 | `lumi manual` can draw a form for its page, whole (a warning: the picture, or what the message names, is left out) | `LUMI0066` |
 | A page or a picture `lumi manual` would write is one it did not make: it is left as it is (a warning) | `LUMI0067` |
 | The manual's texts, lock and word files can be read (an error; a form file left out of the manual: a warning) | `LUMI0065` |
+
+| No unit is in two packages of an application, or in the program and in a package | `LUMI0021` |
+| A package requires the packages whose units it uses, and contains every unit of its own | `LUMI0087` |
+| The packages a project names (`"packages"`, `"loadedPackages"`) can be built | `LUMI0088` |
 
 Form files are checked when the application is built, not when a form opens.
 

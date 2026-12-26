@@ -95,6 +95,7 @@ uses
   Vcl.StatusBar,
   Vcl.PrintPreview,
   Vcl.PrintExport,
+  Vcl.PrintPdf,
   Vcl.Report,
   Vcl.AmountEdit,
   Vcl.GridFilterBuilderDlg,
@@ -315,6 +316,7 @@ type
     procedure Picker_TellsDropDownAndCloseUp;
     procedure Wheel_DownAndUpComeAfterAnUnhandledWheel;
     procedure Form_AlphaBlendMakesTheWindowLayered;
+    procedure Form_BorderlessHasNoCaption;
     procedure Ported_DelphiNamesOfTheAncestors;
     procedure Tree_ExpandMenuJoinsTheApplicationsMenu;
     procedure Settings_CategoriesAreFrames;
@@ -389,6 +391,19 @@ type
     procedure SvgPixels_FewCellsStayRectangles;
     procedure SvgPixels_ManyCellsBecomeOnePicture;
     procedure SvgPixels_SmoothIsAPicture;
+    procedure SvgImage_DataIsWrittenOnce;
+    procedure SvgImage_SharpWhenEnlarged;
+    procedure SvgImage_SharpUnderAScale;
+    procedure GlowText_LightAroundTheLetters;
+    procedure GlowText_OnALightGround;
+    procedure GlowText_BadValuesLeaveTheText;
+    procedure GlowText_BlursOnceForAllColours;
+    procedure GlowText_CacheHasALimit;
+    procedure GlowText_FollowsTheScale;
+    procedure GlowText_LinesClipAndOpacity;
+    procedure GlowText_LostDevice;
+    procedure GlowText_OnPaperAndInSvg;
+    procedure Shadow_SharesTheBlur;
   end;
 
 implementation
@@ -668,6 +683,49 @@ begin
     Chk.IsTrue(Made.Input.ClassType = TEdit, 'the unit''s own TEdit, not the one it extends');
   finally
     Made.Free;
+  end;
+end;
+
+{ bsNone, before the window exists and on a window that has a caption: the client area is the whole window }
+procedure TControlsTests.Form_BorderlessHasNoCaption;
+
+  function HasCaption(AForm: TForm): Boolean;
+  begin
+    Result := GetWindowLongPtrW(AForm.Handle, GWL_STYLE) and WS_CAPTION = WS_CAPTION;
+  end;
+
+  procedure ClientIsTheWindow(AForm: TForm; const AWhen: string);
+  begin
+    var Outer := Default(TRect);
+    var Inner := Default(TRect);
+    GetWindowRect(AForm.Handle, Outer);
+    GetClientRect(AForm.Handle, Inner);
+    Chk.AreEqual(Outer.Right - Outer.Left, Inner.Right, AWhen + ': width');
+    Chk.AreEqual(Outer.Bottom - Outer.Top, Inner.Bottom, AWhen + ': height');
+  end;
+
+begin
+  var Form := TForm.CreateNew(nil);
+  try
+    Form.BorderStyle := bsNone;
+    Form.HandleNeeded;
+    Chk.IsFalse(HasCaption(Form), 'made borderless');
+    ClientIsTheWindow(Form, 'made borderless');
+  finally
+    Form.Free;
+  end;
+
+  Form := TForm.CreateNew(nil);
+  try
+    Form.HandleNeeded;
+    Chk.IsTrue(HasCaption(Form), 'an ordinary form has its caption');
+    Form.BorderStyle := bsNone;
+    Chk.IsFalse(HasCaption(Form), 'changed to borderless');
+    ClientIsTheWindow(Form, 'changed to borderless');
+    Form.BorderStyle := bsSizeable;
+    Chk.IsTrue(HasCaption(Form), 'and back');
+  finally
+    Form.Free;
   end;
 end;
 
@@ -5062,7 +5120,17 @@ begin
     Amount.Text := '2500000';
     Chk.AreEqual('2,500,000', Amount.Text, 'a text given is arranged too');
     Amount.Value := -300;
-    Chk.AreEqual(Int64(300), Amount.Value, 'no negative unless allowed');
+    Chk.AreEqual(Int64(-300), Amount.Value, 'a value the program gives keeps its sign');
+    Chk.AreEqual('-300', Amount.Text);
+    Amount.SelStart := Length(Amount.Text);
+    Typed('5');
+    Chk.AreEqual(Int64(-3005), Amount.Value, 'and as a digit is typed');
+    Typed('-');
+    Chk.AreEqual(Int64(-3005), Amount.Value, 'the key is not taken there');
+    Amount.Value := 700;
+    Amount.SelectAll;
+    Amount.InsertText('-5,000');
+    Chk.AreEqual(Int64(700), Amount.Value, 'a negative pasted is not taken as 5,000');
 
     { negative where it is allowed: the key turns the sign }
     Minus.Value := -1500;
@@ -5075,7 +5143,7 @@ begin
     Typed('-0');
     Chk.AreEqual('-15,000', Minus.Text);
     Minus.AllowNegative := False;
-    Chk.AreEqual('15,000', Minus.Text, 'the sign goes with the permission');
+    Chk.AreEqual(Int64(-15000), Minus.Value, 'the value stays without the permission');
     Minus.AllowNegative := True;
     Minus.Value := -98765;
 
@@ -8643,6 +8711,504 @@ begin
       ACanvas.DrawPixels(TRectF.Create(0, 0, 120, 120), Colors, 6, 6, True);
     end, 'smooth');
   Chk.AreEqual(1, CountOf(Document, '<image'), 'rectangles cannot blend into each other');
+end;
+
+{ ---- TSvgCanvas.DrawImage: the data stood twice in the document, and what was to stay sharp was blended by readers
+  that do not know image-rendering (Direct2D's) (2026-12-26) ---- }
+
+{ registers a picture of PixelGrid's colours on ACanvas }
+function GridImage(ACanvas: TCanvasBase; ASide: Integer): TCanvasImage;
+begin
+  var Colors := PixelGrid(ASide, ASide);
+  Result := ACanvas.CreateImage(ASide, ASide, PByte(Colors), ASide * SizeOf(TColorArgb), scpfPBgra32);
+end;
+
+procedure TControlsTests.SvgImage_DataIsWrittenOnce;
+begin
+  for var Smooth := False to True do
+  begin
+    var Document := SvgAsOnBitmap(procedure(ACanvas: TCanvasBase)
+      begin
+        var Image := GridImage(ACanvas, 30);
+        for var I := 0 to 3 do
+          ACanvas.DrawImage(Image, TRectF.Create(I * 30, I * 30, I * 30 + 30, I * 30 + 30), 1.0, Smooth);
+        ACanvas.ReleaseImage(Image);
+      end, 'four times');
+    Chk.AreEqual(4, CountOf(Document, '<use'), 'drawn four times');
+    Chk.AreEqual(1, CountOf(Document, 'data:image/png'), 'one copy of the data');
+  end;
+end;
+
+procedure TControlsTests.SvgImage_SharpWhenEnlarged;
+begin
+  var Document := SvgAsOnBitmap(procedure(ACanvas: TCanvasBase)
+    begin
+      var Image := GridImage(ACanvas, 6);
+      ACanvas.DrawImage(Image, TRectF.Create(0, 0, 60, 60), 1.0, False);
+      ACanvas.DrawImage(Image, TRectF.Create(60, 0, 120, 60), 0.5, False);
+      ACanvas.DrawImage(Image, TRectF.Create(0, 60, 30, 120), 1.0, False);
+      ACanvas.DrawImage(Image, TRectF.Create(60, 60, 120, 120), 1.0, True);
+    end, 'enlarged');
+  { 10 x 10, 5 x 10 and the smooth one as it is }
+  Chk.AreEqual(3, CountOf(Document, 'data:image/png'), 'a copy for each enlargement');
+end;
+
+procedure TControlsTests.SvgImage_SharpUnderAScale;
+begin
+  SvgAsOnBitmap(procedure(ACanvas: TCanvasBase)
+    begin
+      var Image := GridImage(ACanvas, 6);
+      ACanvas.ScaleBy(5, 5);
+      ACanvas.PushClip(TRectF.Create(2, 2, 20, 20));
+      ACanvas.ScaleBy(2, 2);
+      ACanvas.DrawImage(Image, TRectF.Create(0, 0, 6, 6), 1.0, False);
+      ACanvas.PopTransform;
+      ACanvas.PopClip;
+      ACanvas.PopTransform;
+    end, 'an image');
+  SvgAsOnBitmap(procedure(ACanvas: TCanvasBase)
+    begin
+      ACanvas.ScaleBy(5, 5);
+      ACanvas.DrawPixels(TRectF.Create(-60, -60, 24, 24), PixelGrid(84, 84), 84, 84, False);
+      ACanvas.PopTransform;
+    end, 'cells');
+end;
+
+{ ---- TCanvasBase.DrawGlowText: the light of a neon sign, in the shape of the letters (2026-12-26) ---- }
+
+const
+  GlowSide = 200;
+  { the letters' place: everything the light does outside it is seen there }
+  GlowPlace: TRect = (Left: 60; Top: 82; Right: 140; Bottom: 118);
+
+type
+  { reaches what a lost device does to a canvas }
+  TLosingCanvas = class(TD2DBitmapCanvas)
+  public
+    procedure LoseDevice;
+  end;
+
+  TGlowDocument = class(TInterfacedObject, IPrintable)
+    function PreparePrint(const APage: TPrintPageInfo): Integer;
+    procedure PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
+  end;
+
+procedure TLosingCanvas.LoseDevice;
+begin
+  RecreateRenderTarget;
+end;
+
+function TGlowDocument.PreparePrint(const APage: TPrintPageInfo): Integer;
+begin
+  Result := 1;
+end;
+
+procedure TGlowDocument.PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
+begin
+  ACanvas.SetFont('맑은 고딕', 24, True);
+  ACanvas.DrawGlowText(Rect(100, 100, 300, 160), '네온', taCenter, clBlack, clRed, 6, 2);
+end;
+
+{ the pixels of one frame of ADraw on ASurface }
+function FrameOf(ASurface: TD2DBitmapCanvas; AGround: TColor; const ADraw: TProc<TD2DCanvas>): TArray<Cardinal>;
+begin
+  Chk.IsTrue(ASurface.BeginDraw, 'a frame');
+  ASurface.Clear(AGround);
+  ASurface.SetFont('맑은 고딕', 24, True);
+  ADraw(ASurface);
+  ASurface.EndDraw;
+  Result := nil;
+  SetLength(Result, ASurface.BitmapWidth * ASurface.BitmapHeight);
+  Chk.IsTrue(ASurface.CopyPixelsTo(PByte(Result), ASurface.BitmapWidth * 4), 'the pixels');
+end;
+
+function GlowFrame(AGround: TColor; const ADraw: TProc<TD2DCanvas>): TArray<Cardinal>;
+begin
+  var Surface := TD2DBitmapCanvas.Create(GlowSide, GlowSide);
+  try
+    Result := FrameOf(Surface, AGround, ADraw);
+  finally
+    Surface.Free;
+  end;
+end;
+
+function Channel(APixel: Cardinal; AShift: Integer): Integer;
+begin
+  Result := (APixel shr AShift) and 255;
+end;
+
+{ how many pixels of two frames differ by more than ABy in a channel; outside APlace only, when it is given }
+function PixelsApart(const AOne, AOther: TArray<Cardinal>; ABy: Integer; const APlace: TRect): Integer;
+begin
+  Result := 0;
+  for var I := 0 to High(AOne) do
+  begin
+    if APlace.Contains(Point(I mod GlowSide, I div GlowSide)) then
+      Continue;
+    for var J := 0 to 2 do
+      if Abs(Channel(AOne[I], J * 8) - Channel(AOther[I], J * 8)) > ABy then
+      begin
+        Inc(Result);
+        Break;
+      end;
+  end;
+end;
+
+function PlainText(AColor: TColor): TProc<TD2DCanvas>;
+begin
+  Result := procedure(ACanvas: TD2DCanvas)
+    begin
+      ACanvas.DrawTextRect(GlowPlace, '네온', taCenter, AColor);
+    end;
+end;
+
+function GlowText(AColor, AGlowColor: TColor; ABlur, AIntensity: Single): TProc<TD2DCanvas>;
+begin
+  Result := procedure(ACanvas: TD2DCanvas)
+    begin
+      ACanvas.DrawGlowText(GlowPlace, '네온', taCenter, AColor, AGlowColor, ABlur, AIntensity);
+    end;
+end;
+
+procedure TControlsTests.GlowText_LightAroundTheLetters;
+begin
+  var Plain := GlowFrame(clBlack, PlainText(clWhite));
+  var Dark := GlowFrame(clBlack, GlowText(clWhite, clAqua, 10, 0));
+  var Lit := GlowFrame(clBlack, GlowText(clWhite, clAqua, 10, 2));
+
+  Chk.AreEqual(0, PixelsApart(Plain, Dark, 0, TRect.Create(0, 0, 0, 0)), 'no intensity: DrawTextRect to the pixel');
+  Chk.IsTrue(PixelsApart(Plain, Lit, 8, TRect.Create(0, 0, 0, 0)) > 3000, 'light around the letters');
+  Chk.IsTrue(PixelsApart(Plain, Lit, 8, GlowPlace) > 200, 'light beyond the rectangle, not cut at it');
+
+  var Letters := 0;
+  var Lights := 0;
+  for var I := 0 to High(Lit) do
+  begin
+    if Plain[I] and $FFFFFF = $FFFFFF then
+    begin
+      Inc(Letters);
+      Chk.AreEqual(Integer($FFFFFF), Integer(Lit[I] and $FFFFFF), 'the letters keep their colour');
+    end
+    else
+    if Plain[I] and $FFFFFF = 0 then
+    begin
+      { aqua light: no red in it, green and blue alike }
+      Chk.AreEqual(0, Channel(Lit[I], 16), 'the colour of the light: red');
+      Chk.AreEqual(Channel(Lit[I], 0), Channel(Lit[I], 8), 'the colour of the light: green as blue');
+      Inc(Lights, Channel(Lit[I], 0));
+    end;
+  end;
+  Chk.IsTrue(Letters > 100, 'letters were drawn: ' + IntToStr(Letters));
+
+  { it dies away: next to the letters brighter than far from them, and three deviations away there is none }
+  Chk.IsTrue(Channel(Lit[100 * GlowSide + 62], 0) > Channel(Lit[100 * GlowSide + 45], 0), 'it fades');
+  Chk.AreEqual(0, Channel(Lit[10 * GlowSide + 10], 0), 'and ends');
+
+  var More := 0;
+  var Brighter := GlowFrame(clBlack, GlowText(clWhite, clAqua, 10, 3.5));
+  for var I := 0 to High(Brighter) do
+    if Plain[I] and $FFFFFF = 0 then
+      Inc(More, Channel(Brighter[I], 0));
+  Chk.IsTrue(More > Lights * 5 div 4, 'a greater intensity is brighter');
+
+  { the short form lights too }
+  var Short := GlowFrame(clBlack, procedure(ACanvas: TD2DCanvas)
+    begin
+      ACanvas.DrawGlowText(GlowPlace, '네온', taCenter, clWhite, clAqua);
+    end);
+  Chk.IsTrue(PixelsApart(Plain, Short, 8, TRect.Create(0, 0, 0, 0)) > 1000, 'the short form');
+end;
+
+procedure TControlsTests.GlowText_OnALightGround;
+begin
+  var Plain := GlowFrame(clWhite, PlainText(clBlack));
+  var Lit := GlowFrame(clWhite, GlowText(clBlack, clRed, 8, 2));
+  Chk.IsTrue(PixelsApart(Plain, Lit, 8, GlowPlace) > 100, 'light on white, beyond the rectangle');
+  for var I := 0 to High(Lit) do
+    if Plain[I] and $FFFFFF = 0 then
+      Chk.AreEqual(0, Integer(Lit[I] and $FFFFFF), 'the letters keep their colour')
+    else
+    if Plain[I] and $FFFFFF = $FFFFFF then
+      Chk.AreEqual(255, Channel(Lit[I], 16), 'red light leaves the red of white');
+end;
+
+procedure TControlsTests.GlowText_BadValuesLeaveTheText;
+begin
+  var Plain := GlowFrame(clBlack, PlainText(clWhite));
+  for var Blur in [Single(0), Single(-5), Single(NaN), Single(Infinity), Single(NegInfinity)] do
+    Chk.AreEqual(0, PixelsApart(Plain, GlowFrame(clBlack, GlowText(clWhite, clAqua, Blur, 2)), 0, TRect.Create(0, 0, 0, 0)),
+      'the text alone, blur ' + FloatToStr(Blur));
+  for var Intensity in [Single(-1), Single(NaN), Single(Infinity)] do
+    Chk.AreEqual(0, PixelsApart(Plain, GlowFrame(clBlack, GlowText(clWhite, clAqua, 8, Intensity)), 0, TRect.Create(0, 0, 0, 0)),
+      'the text alone, intensity ' + FloatToStr(Intensity));
+  Chk.AreEqual(0, PixelsApart(Plain, GlowFrame(clBlack, GlowText(clWhite, clNone, 8, 2)), 0, TRect.Create(0, 0, 0, 0)), 'no colour, no light');
+
+  { too much is the most there is }
+  var Most := GlowFrame(clBlack, GlowText(clWhite, clAqua, 8, GLOW_INTENSITY_MAX));
+  Chk.AreEqual(0, PixelsApart(Most, GlowFrame(clBlack, GlowText(clWhite, clAqua, 8, 1E9)), 0, TRect.Create(0, 0, 0, 0)), 'intensity');
+  Most := GlowFrame(clBlack, GlowText(clWhite, clAqua, GLOW_BLUR_MAX, 2));
+  Chk.AreEqual(0, PixelsApart(Most, GlowFrame(clBlack, GlowText(clWhite, clAqua, 1E30, 2)), 0, TRect.Create(0, 0, 0, 0)), 'blur');
+
+  { nothing to draw, and a frame that still goes out }
+  var Empty := GlowFrame(clBlack, procedure(ACanvas: TD2DCanvas)
+    begin
+      ACanvas.DrawGlowText(GlowPlace, '', taCenter, clWhite, clAqua, 8);
+      ACanvas.DrawGlowText(GlowPlace, '   ', taCenter, clWhite, clAqua, 8);
+      ACanvas.DrawGlowText(TRect.Create(0, 0, 0, 0), '네온', taCenter, clWhite, clAqua, 8);
+      ACanvas.DrawGlowText(Rect(100, 100, 50, 50), '네온', taCenter, clWhite, clAqua, 8);
+      ACanvas.PushTransform(TMatrix.Scaling(0, 0));
+      ACanvas.DrawGlowText(GlowPlace, '네온', taCenter, clWhite, clAqua, 8);
+      ACanvas.PopTransform;
+      ACanvas.FillRect(Rect(0, 0, 1, 1), clRed);
+    end);
+  Chk.AreEqual(255, Channel(Empty[0], 16), 'the frame was drawn');
+  Chk.AreEqual(1, PixelsApart(Empty, GlowFrame(clBlack, procedure(ACanvas: TD2DCanvas) begin end), 0, TRect.Create(0, 0, 0, 0)), 'and nothing else in it');
+end;
+
+procedure TControlsTests.GlowText_BlursOnceForAllColours;
+begin
+  var Surface := TD2DBitmapCanvas.Create(GlowSide, GlowSide);
+  try
+    var Aqua := FrameOf(Surface, clBlack, GlowText(clWhite, clAqua, 8, 2));
+    Chk.AreEqual(1, Integer(Surface.BlurBakes), 'blurred');
+    var Again := FrameOf(Surface, clBlack, GlowText(clWhite, clAqua, 8, 2));
+    Chk.AreEqual(1, Integer(Surface.BlurBakes), 'the next frame: remembered');
+    Chk.AreEqual(0, PixelsApart(Aqua, Again, 0, TRect.Create(0, 0, 0, 0)), 'and the same');
+
+    var Red := FrameOf(Surface, clBlack, GlowText(clYellow, clRed, 8, 1.3));
+    FrameOf(Surface, clBlack, procedure(ACanvas: TD2DCanvas)
+      begin
+        var Place := GlowPlace;
+        Place.Offset(7, -9);
+        ACanvas.DrawGlowText(Place, '네온', taCenter, clWhite, clAqua, 8, 2, 0.5);
+      end);
+    Chk.AreEqual(1, Integer(Surface.BlurBakes), 'another colour, intensity, opacity and place: still the one');
+    Chk.AreEqual(0, PixelsApart(Red, GlowFrame(clBlack, GlowText(clYellow, clRed, 8, 1.3)), 0, TRect.Create(0, 0, 0, 0)), 'in its own colour');
+
+    FrameOf(Surface, clBlack, GlowText(clWhite, clAqua, 9, 2));
+    Chk.AreEqual(2, Integer(Surface.BlurBakes), 'another blur');
+    FrameOf(Surface, clBlack, procedure(ACanvas: TD2DCanvas)
+      begin
+        ACanvas.DrawGlowText(GlowPlace, '형광', taCenter, clWhite, clAqua, 8, 2);
+        ACanvas.SetFont('맑은 고딕', 20, True);
+        ACanvas.DrawGlowText(GlowPlace, '네온', taCenter, clWhite, clAqua, 8, 2);
+      end);
+    Chk.AreEqual(4, Integer(Surface.BlurBakes), 'another text and another size');
+    Chk.AreEqual(4, Surface.BlurCacheCount, 'all remembered');
+  finally
+    Surface.Free;
+  end;
+end;
+
+procedure TControlsTests.GlowText_CacheHasALimit;
+begin
+  var Surface := TD2DBitmapCanvas.Create(GlowSide, GlowSide);
+  try
+    FrameOf(Surface, clBlack, procedure(ACanvas: TD2DCanvas)
+      begin
+        for var I := 1 to TBlurCache.MAX_COUNT + 40 do
+        begin
+          ACanvas.DrawGlowText(GlowPlace, IntToStr(I), taCenter, clWhite, clAqua, 12);
+          { used all the time: the last to go }
+          ACanvas.DrawGlowText(GlowPlace, 'kept', taCenter, clWhite, clAqua, 12);
+        end;
+      end);
+    Chk.AreEqual(TBlurCache.MAX_COUNT, Surface.BlurCacheCount, 'no more than the limit');
+    Chk.AreEqual(TBlurCache.MAX_COUNT + 41, Integer(Surface.BlurBakes), 'what is in use is not blurred again');
+
+    FrameOf(Surface, clBlack, procedure(ACanvas: TD2DCanvas)
+      begin
+        ACanvas.SetFont('맑은 고딕', 600, True);
+        for var I := 1 to 9 do
+          ACanvas.DrawGlowText(Rect(0, 0, 4000, 1600), '큰글 ' + IntToStr(I), taCenter, clWhite, clAqua, 2);
+      end);
+    Chk.IsTrue(Surface.BlurCacheBytes <= TBlurCache.MAX_BYTES, 'no more memory than the limit: ' + IntToStr(Surface.BlurCacheBytes));
+    Chk.IsTrue(Surface.BlurCacheBytes > TBlurCache.MAX_BYTES div 2, 'large ones were there: ' + IntToStr(Surface.BlurCacheBytes));
+  finally
+    Surface.Free;
+  end;
+end;
+
+procedure TControlsTests.GlowText_FollowsTheScale;
+begin
+  var Small := GlowFrame(clBlack, GlowText(clBlack, clAqua, 6, 2));
+  var Doubled := TD2DBitmapCanvas.Create(GlowSide * 2, GlowSide * 2, 192);
+  var Scaled := TD2DBitmapCanvas.Create(GlowSide * 2, GlowSide * 2);
+  try
+    var ByDpi := FrameOf(Doubled, clBlack, GlowText(clBlack, clAqua, 6, 2));
+    var ByMatrix := FrameOf(Scaled, clBlack, procedure(ACanvas: TD2DCanvas)
+      begin
+        ACanvas.ScaleBy(2, 2);
+        ACanvas.DrawGlowText(GlowPlace, '네온', taCenter, clBlack, clAqua, 6, 2);
+        ACanvas.PopTransform;
+      end);
+
+    { away from the letters, where only light is: the same picture, twice as large }
+    var Lit := 0;
+    for var I := 0 to High(Small) do
+    begin
+      var X := I mod GlowSide;
+      var Y := I div GlowSide;
+      if GlowPlace.Contains(Point(X, Y)) then
+        Continue;
+      var Light := Channel(Small[I], 0);
+      if Light > 8 then
+        Inc(Lit);
+      var Large := (Y * 2 * GlowSide * 2) + X * 2;
+      Chk.IsTrue(Abs(Light - Channel(ByDpi[Large], 0)) <= 12, Format('192 dpi at %d,%d: %d, %d', [X, Y, Light, Channel(ByDpi[Large], 0)]));
+      Chk.IsTrue(Abs(Light - Channel(ByMatrix[Large], 0)) <= 12, Format('ScaleBy at %d,%d: %d, %d', [X, Y, Light, Channel(ByMatrix[Large], 0)]));
+    end;
+    Chk.IsTrue(Lit > 100, 'light was compared: ' + IntToStr(Lit));
+
+    { a zoom that runs does not blur at every step }
+    var Before := Scaled.BlurBakes;
+    FrameOf(Scaled, clBlack, procedure(ACanvas: TD2DCanvas)
+      begin
+        for var I := 100 to 200 do
+        begin
+          ACanvas.ScaleBy(I / 100, I / 100);
+          ACanvas.DrawGlowText(GlowPlace, '네온', taCenter, clBlack, clAqua, 6, 2);
+          ACanvas.PopTransform;
+        end;
+      end);
+    Chk.IsTrue(Scaled.BlurBakes - Before <= 1, 'zoomed: blurred ' + IntToStr(Scaled.BlurBakes - Before));
+  finally
+    Scaled.Free;
+    Doubled.Free;
+  end;
+end;
+
+procedure TControlsTests.GlowText_LinesClipAndOpacity;
+begin
+  { what DrawTextRect leaves out has no light: the end of a trimmed line }
+  var Trimmed := GlowFrame(clBlack, procedure(ACanvas: TD2DCanvas)
+    begin
+      ACanvas.DrawGlowText(Rect(20, 10, 90, 50), '아주 긴 글자는 줄인다', taLeftJustify, clWhite, clAqua, 3, 2);
+    end);
+  Chk.AreEqual(0, Integer(Trimmed[30 * GlowSide + 110] and $FFFFFF), 'nothing where the text was cut off');
+  Chk.IsTrue(Channel(Trimmed[30 * GlowSide + 22], 0) > 0, 'light at its beginning');
+
+  { every line of a wrapped text, and a colour emoji by its shape }
+  var Wrapped := GlowFrame(clBlack, procedure(ACanvas: TD2DCanvas)
+    begin
+      ACanvas.DrawGlowText(Rect(20, 0, 100, 200), '하나 둘 셋', taLeftJustify, clBlack, clAqua, 3, 2, 1, 0, False);
+      ACanvas.DrawGlowText(Rect(130, 60, 200, 140), '😀', taCenter, clBlack, clRed, 5, 2);
+    end);
+  var Upper := 0;
+  var Lower := 0;
+  var Emoji := 0;
+  for var I := 0 to High(Wrapped) do
+    if I mod GlowSide < 110 then
+    begin
+      if I div GlowSide < 80 then
+        Inc(Upper, Channel(Wrapped[I], 0))
+      else
+      if I div GlowSide > 120 then
+        Inc(Lower, Channel(Wrapped[I], 0));
+    end
+    else
+    if (Channel(Wrapped[I], 16) > 40) and (Channel(Wrapped[I], 0) = 0) then
+      Inc(Emoji);
+  Chk.IsTrue((Upper > 1000) and (Lower > 1000), Format('light on both ends of three lines: %d, %d', [Upper, Lower]));
+  Chk.IsTrue(Emoji > 50, 'red light around the emoji');
+
+  { a clip of the caller holds the light }
+  var Clipped := GlowFrame(clBlack, procedure(ACanvas: TD2DCanvas)
+    begin
+      ACanvas.PushClip(GlowPlace);
+      ACanvas.DrawGlowText(GlowPlace, '네온', taCenter, clWhite, clAqua, 10, 2);
+      ACanvas.PopClip;
+      { lines are smooth again after the light, as they were before it }
+      ACanvas.DrawLine(10.0, 150.0, 190.0, 190.0, argbWhite, 1);
+    end);
+  var Lined := GlowFrame(clBlack, procedure(ACanvas: TD2DCanvas)
+    begin
+      ACanvas.DrawLine(10.0, 150.0, 190.0, 190.0, argbWhite, 1);
+    end);
+  Chk.AreEqual(0, PixelsApart(Clipped, Lined, 0, GlowPlace), 'inside the clip only, and the line as without it');
+
+  { opacity takes the light with the letters }
+  var Faint := GlowFrame(clBlack, procedure(ACanvas: TD2DCanvas)
+    begin
+      ACanvas.DrawGlowText(GlowPlace, '네온', taCenter, clWhite, clAqua, 10, 1, 0.25);
+    end);
+  var Full := GlowFrame(clBlack, GlowText(clWhite, clAqua, 10, 1));
+  var At := 100 * GlowSide + 62;
+  Chk.IsTrue(Abs(Channel(Full[At], 0) - Channel(Faint[At], 0) * 4) <= 6,
+    Format('a quarter of the light: %d of %d', [Channel(Faint[At], 0), Channel(Full[At], 0)]));
+end;
+
+procedure TControlsTests.GlowText_LostDevice;
+begin
+  var Surface := TLosingCanvas.Create(GlowSide, GlowSide);
+  try
+    var Before := FrameOf(Surface, clBlack, GlowText(clWhite, clAqua, 8, 2));
+    Surface.LoseDevice;
+    Chk.AreEqual(0, Surface.BlurCacheCount, 'what the old device held is dropped');
+    Chk.AreEqual(0, Integer(Surface.BlurCacheBytes), 'and not counted');
+    var After := FrameOf(Surface, clBlack, GlowText(clWhite, clAqua, 8, 2));
+    Chk.AreEqual(2, Integer(Surface.BlurBakes), 'blurred again');
+    Chk.AreEqual(0, PixelsApart(Before, After, 0, TRect.Create(0, 0, 0, 0)), 'and the same');
+  finally
+    Surface.Free;
+  end;
+end;
+
+procedure TControlsTests.GlowText_OnPaperAndInSvg;
+begin
+  var Svg := TSvgCanvas.Create(GlowSide, GlowSide);
+  try
+    Svg.BeginDraw;
+    Svg.SetFont('맑은 고딕', 24, True);
+    Svg.DrawGlowText(GlowPlace, '네온', taCenter, clWhite, clAqua, 8, 2.5);
+    Svg.DrawGlowText(GlowPlace, '형광', taCenter, clWhite, clAqua, 0);
+    Svg.EndDraw;
+    var Document := Svg.AsSvg;
+    Chk.AreEqual(1, CountOf(Document, '<feGaussianBlur stdDeviation="8"'), 'a filter for the one with light');
+    Chk.AreEqual(2, CountOf(Document, '<feMergeNode in="light"/>'), 'two layers of it, and a half');
+    Chk.AreEqual(2, CountOf(Document, '네온'), 'the light and the letters');
+    Chk.AreEqual(1, CountOf(Document, '형광'), 'the letters alone');
+    Chk.AreEqual(CountOf(Document, '<g'), CountOf(Document, '</g>'), 'groups are closed');
+  finally
+    Svg.Free;
+  end;
+
+  if not TPrintPdf.IsAvailable then
+    Exit;
+  var Glowing: IPrintable := TGlowDocument.Create;
+  var Stream := TMemoryStream.Create;
+  try
+    var Made := TPrintPdf.SaveToStream(Glowing, Stream, TPrintOptions.Default, TPrintPdfSettings.Default);
+    Chk.AreEqual(1, Made.Pages, 'a page');
+    Chk.AreEqual(0, Made.PicturePages, 'its letters are letters');
+    Chk.AreEqual(1, Integer(Length(Made.Notes)), 'the light is a picture');
+  finally
+    Stream.Free;
+  end;
+end;
+
+{ DrawShadow blurs by the same code and remembers in the same place }
+procedure TControlsTests.Shadow_SharesTheBlur;
+begin
+  var Surface := TD2DBitmapCanvas.Create(GlowSide, GlowSide);
+  try
+    var Shadow: TProc<TD2DCanvas> := procedure(ACanvas: TD2DCanvas)
+      begin
+        ACanvas.DrawShadow(Rect(50, 50, 150, 150), 0, 8, 0, 0, clBlack, 0.5);
+      end;
+    FrameOf(Surface, clWhite, Shadow);
+    var Pixels := FrameOf(Surface, clWhite, Shadow);
+    Chk.AreEqual(1, Integer(Surface.BlurBakes), 'blurred once');
+    Chk.IsTrue(Abs(Channel(Pixels[100 * GlowSide + 100], 0) - 128) <= 2, 'its alpha in the middle');
+    Chk.IsTrue(Abs(Channel(Pixels[100 * GlowSide + 50], 0) - 191) <= 5, 'half of it at the edge');
+    Chk.AreEqual(255, Channel(Pixels[100 * GlowSide + 20], 0), 'none past three deviations');
+
+    FrameOf(Surface, clWhite, GlowText(clBlack, clRed, 8, 1));
+    FrameOf(Surface, clWhite, Shadow);
+    Chk.AreEqual(2, Integer(Surface.BlurBakes), 'a light beside it does not take its place');
+  finally
+    Surface.Free;
+  end;
 end;
 
 initialization

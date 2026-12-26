@@ -29,9 +29,9 @@ function ReadImports(const AFileName: string): TPeImports;
   import directory) }
 function ReadImportModules(const AFileName: string; out ADelayed: TStringArray): TStringArray;
 function ReadExports(const AFileName: string): TStringList;
-{ Imports of AFileName from packages (*.fpl) that the package in APackageDir
-  does not export: "module: name". }
-function MissingPackageImports(const AFileName, APackageDir: string): TStringArray;
+{ Imports of AFileName from packages (*.fpl) that the package (in the first of
+  APackageDirs that has it) does not export: "module: name". }
+function MissingPackageImports(const AFileName: string; const APackageDirs: array of string): TStringArray;
 { The units compiled into a package (.fpl), upper case, read from the names it exports (a package exports all its
   symbols: UNIT_$$_NAME, RTTI_$UNIT_$$_NAME, INIT$_$UNIT ...) - the ones it contains and the ones the compiler put in
   without being told (note 13005: used, not in a required package). A unit that exports nothing (types and
@@ -277,7 +277,7 @@ begin
   end;
 end;
 
-function MissingPackageImports(const AFileName, APackageDir: string): TStringArray;
+function MissingPackageImports(const AFileName: string; const APackageDirs: array of string): TStringArray;
 begin
   Result := nil;
   var Packages := autofree TStringList.Create;
@@ -289,8 +289,11 @@ begin
     var Index := Packages.IndexOf(Import.Module);
     if Index < 0 then
     begin
-      var PackageFile := IncludeTrailingPathDelimiter(APackageDir) + Import.Module;
-      if not FileExists(PackageFile) then
+      var PackageFile := '';
+      for var Dir in APackageDirs do
+        if (PackageFile = '') and FileExists(IncludeTrailingPathDelimiter(Dir) + Import.Module) then
+          PackageFile := IncludeTrailingPathDelimiter(Dir) + Import.Module;
+      if PackageFile = '' then
       begin
         Result += [$'{Import.Module}: the package is missing'];
         Index := Packages.AddObject(Import.Module, TStringList.Create);

@@ -288,8 +288,8 @@ for native_dir, native_exe, native_name in [('rtl/hash', 'HashCheck.exe', 'hash'
           '%s: %d checks' % (native_name, len(native_ok)), '\n'.join(native_bad) or str(run.returncode))
 # 2e'''-c. the RTL checks with their own runners (System.Math accuracy and properties at -O1 and -O3,
 #       System.Xml against SC's cases, the string/number/char helpers against Delphi's output, the RTL
-#       semantic checks taken from MoonCompiler's RTL-test), the user's manual (lumi manual), lumi lint and the LumiTests
-#       projects of the JSON and REST datasets
+#       semantic checks taken from MoonCompiler's RTL-test), the user's manual (lumi manual), lumi lint, an application in
+#       packages of its own and the LumiTests projects of the JSON and REST datasets
 for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), ('rtl/xml/run_xml.py', 'xml', 'XML OK'),
                              ('rtl/helpers/run_helpers.py', 'helpers', 'HELPER COMPARE OK'),
                              ('rtl/netencoding/run_netencoding.py', 'netencoding', 'NETENCODING COMPARE OK'),
@@ -297,6 +297,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                              ('run_manual.py', 'manual', 'MANUAL OK'), ('run_lint.py', 'lint', 'LINT OK'),
                              ('run_format.py', 'format', 'FORMAT OK'),
                              ('run_testlimit.py', 'test limit', 'TEST LIMIT OK'),
+                             ('run_apppackages.py', 'app packages', 'APP PACKAGES OK'),
                              ('net/client/run_client.py', 'lumi client', 'CLIENT OK')]:
     run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / script)], capture_output=True, timeout=900,
                          creationflags=FLAGS)
