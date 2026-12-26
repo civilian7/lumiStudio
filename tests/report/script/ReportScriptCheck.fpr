@@ -578,6 +578,76 @@ begin
     PrintedWith(['head', Format(Head, ['x', 'theirs'])], Host, '{}'), 'theirs');
 end;
 
+{ An answer that is kept is the one the function would give again: reports by chance, of groups, rows below rows, columns
+  and pages of any height, printed as they are and with an onAfterPrint on each band, which drops the answers kept }
+procedure CheckKept;
+const
+  Script = '''function text(i) { i.text = [i.text, value(`Page`), value(`SUM(n)`), value(`SUM(n, page)`), ' +
+    'value(`SUM(n, running)`), value(`GroupRow`)].join(` `); }'',' +
+    '''function band(b) { return (value(`n`) + value(`Page`)) % 7 !== 3; }'',''function after(b) {}''';
+
+  function Text(const ASource: string): string;
+  begin
+    Result := '''items'':[{''type'':''text'',''width'':80,''height'':10,''text'':''' + ASource +
+      ''',''onBeforePrint'':''text''}]';
+  end;
+
+  function Band(const AKind, AMore: string): string;
+  begin
+    Result := '{''type'':''' + AKind + ''',''height'':10,''onAfterPrint'':''after'',' + AMore + '}';
+  end;
+
+begin
+  RandSeed := 20261226;
+  var Different := '';
+  var PageTotal := 0;
+  for var I := 1 to 150 do
+  begin
+    var Truths: TArray<string> := ['false', 'true'];
+    var Inside := '';
+    if Random(3) > 0 then
+    begin
+      Inside := Band('groupHeader', '''name'':''outer'',''expression'':''g'',''repeatOnPage'':' + Truths[Random(2)] +
+        ',''keepTogether'':' + Truths[Random(2)] + ',' + Text('G[g]')) + ',' +
+        Band('groupFooter', '''group'':''outer'',' + Text('g[g]')) + ',';
+      if Random(2) = 0 then
+        Inside := Inside + Band('groupHeader', '''name'':''inner'',''expression'':''h'',' + Text('H[h]')) + ',' +
+          Band('groupFooter', '''group'':''inner'',' + Text('h[h]')) + ',';
+    end;
+    if Random(3) = 0 then
+      Inside := Inside + Band('data', '''table'':''c'',''link'':''n=n'',' + Text('c[m]')) + ',';
+    Inside := Inside + Band('dataHeader', Text('top')) + ',' + Band('dataFooter', Text('end'));
+
+    var Template := Format('{''report'':1,''paper'':''custom'',''paperWidth'':200,''paperHeight'':%d,' +
+      '''marginTop'':10,''marginBottom'':10,''script'':[%s],''bands'':[%s,%s,%s]}', [20 + (6 + Random(9)) * 10, Script,
+      Band('pageHeader', Text('page')), Band('pageFooter', Text('foot')),
+      Band('data', '''table'':''t'',' + (if Random(3) = 0 then '''onBeforePrint'':''band'',' else '') +
+        '''columnCount'':' + IntToStr(1 + Random(2)) + ',' + Text('[n]') + ',''bands'':[' + Inside + ']')]);
+
+    var Rows := '';
+    var Below := '';
+    var Count := 1 + Random(40);
+    for var J := 1 to Count do
+    begin
+      Rows := Rows + (if J > 1 then ',' else '') +
+        Format('{''n'':%d,''g'':%d,''h'':%d}', [J, J div 9, J div 4]);
+      for var K := 1 to Random(3) do
+        Below := Below + (if Below <> '' then ',' else '') + Format('{''n'':%d,''m'':%d}', [J, K]);
+    end;
+    if Below = '' then
+      Below := '{''n'':1,''m'':1}';
+    var Data := '{''t'':[' + Rows + '],''c'':[' + Below + ']}';
+
+    var Asked := PrintedWith([], Template, Data);
+    var Kept := PrintedWith([], Template.Replace('''onAfterPrint'':''after'',', ''), Data);
+    PageTotal := PageTotal + Length(Kept.Split(['/']));
+    if ((Asked <> Kept) or Kept.StartsWith('error')) and (Different = '') then
+      Different := Format('%d: kept <%s> asked <%s> of %s', [I, Kept, Asked, Template]);
+  end;
+  Check(Format('answers kept and asked again are the same, on %d pages', [PageTotal]), (Different = '') and
+    (PageTotal > 300), Different);
+end;
+
 { 50,000 rows with three events each. The time is said; the limit is far above it, for a busy machine }
 procedure CheckSpeed;
 const
@@ -614,6 +684,7 @@ begin
   Section('arrows', CheckArrows);
   Section('seed', CheckSeed);
   Section('counts', CheckCounts);
+  Section('kept', CheckKept);
   Section('measured', CheckMeasured);
   Section('after print', CheckAfterPrint);
   Section('forms', CheckForms);
