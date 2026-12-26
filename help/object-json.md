@@ -28,6 +28,7 @@ var Schema := TObjectJson.Schema(Chart);          // 받는 키와 값의 종류
 | `TDateTime`, `TDate`, `TTime` | `"2026-12-25T09:30:00"`, `"2026-12-25"`, `"09:30:00"` |
 | 안에 든 객체(`TFont` 등) | 객체 |
 | `TStrings` | 문자열 배열. 문자열 하나를 주면 `Text`로 넣습니다. |
+| 콤보 상자의 `Items` | 문자열 배열. 이름과 다른 값이나 아이콘이 있으면 `[{"Caption":"가","Value":"1"}]`처럼 목록 상자의 항목과 같은 객체 배열입니다. 읽을 때는 둘 다 받고, `Value`를 뺀 항목은 이름이 값입니다. |
 | `TCollection` | 객체 배열. 배열이 항목 전체를 바꿉니다. |
 | 다른 컴포넌트 | 그 컴포넌트의 `Name`. `null`은 `nil`입니다. |
 | `TColor` | `"#RRGGBB"`. 시스템 색은 `"clBtnFace"`처럼 이름으로 적습니다. |

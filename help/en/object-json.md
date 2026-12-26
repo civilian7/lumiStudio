@@ -28,6 +28,7 @@ The key is the property's name. Reading ignores case.
 | `TDateTime`, `TDate`, `TTime` | `"2026-12-25T09:30:00"`, `"2026-12-25"`, `"09:30:00"` |
 | a nested object (`TFont`) | an object |
 | `TStrings` | an array of strings; one string is read as its `Text` |
+| a combo box's `Items` | an array of strings; with values other than the names, or icons, an array of objects like a list box's items: `[{"Caption":"A","Value":"1"}]`. Both are read, and an item without `Value` has its name as the value |
 | `TCollection` | an array of objects; the array replaces every item |
 | another component | its `Name`; `null` is `nil` |
 | `TColor` | `"#RRGGBB"`; a system color by its name, `"clBtnFace"` |

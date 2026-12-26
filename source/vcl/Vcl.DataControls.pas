@@ -485,6 +485,7 @@ type
     procedure SetDataSource(AValue: TDataSource);
     procedure UpdateData(ASender: TObject);
   protected
+    procedure ItemsReloaded; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
@@ -587,6 +588,7 @@ type
     { 주의: 가로채기를 <b>이벤트 대입</b>으로 하지 않는다 — 그러면 사용자가 쓸 OnSelect 슬롯을
       컴포넌트가 차지해 버린다. 가상 디스패처를 재정의해 DB 반영을 먼저 하고 넘긴다. }
     procedure DoSelect(AIndex: Integer); override;
+    procedure ItemsReloaded; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
@@ -868,6 +870,7 @@ type
   protected
     procedure DoChange; override;
     procedure DoExit; override;
+    function  KeepsTextOnReload(AItemIndex: Integer): Boolean; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
@@ -2220,6 +2223,14 @@ begin
   end;
 end;
 
+{ the list came after the record: its value is looked for in it }
+procedure TDbComboBox.ItemsReloaded;
+begin
+  inherited;
+  if (ItemIndex < 0) and (Text = '') and FLink.Binding.IsBound then
+    DataChange(Self);
+end;
+
 procedure TDbComboBox.KeyDown(var AKey: Word; AShift: TShiftState);
 begin
   if (AKey in [VK_SPACE, VK_F4, VK_UP, VK_DOWN]) and (FLink.Binding.IsBound) and (not FLink.Binding.BeginEdit) then
@@ -2435,6 +2446,14 @@ begin
   end;
 
   inherited;
+end;
+
+{ the list came after the record: its value is looked for in it }
+procedure TDbListBox.ItemsReloaded;
+begin
+  inherited;
+  if (SelectedIndex < 0) and FLink.Binding.IsBound then
+    DataChange(Self);
 end;
 
 procedure TDbListBox.KeyDown(var AKey: Word; AShift: TShiftState);
@@ -3181,6 +3200,12 @@ begin
       end;
     end;
   end;
+end;
+
+{ the text is the field's value, in the list or not }
+function TDbComboEdit.KeepsTextOnReload(AItemIndex: Integer): Boolean;
+begin
+  Result := FLink.Binding.IsBound or inherited KeepsTextOnReload(AItemIndex);
 end;
 
 procedure TDbComboEdit.DoExit;

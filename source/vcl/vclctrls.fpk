@@ -72,6 +72,7 @@ contains
   Vcl.Keymap,
   Vcl.Knob,
   Vcl.ItemSearch,
+  Vcl.ItemsJson,
   Vcl.ListBox,
   Vcl.ListView,
   Vcl.MarkdownTypes,

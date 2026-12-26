@@ -15,6 +15,7 @@ uses
   System.Types,
   System.Generics.Collections,
   System.Generics.Defaults,
+  System.Json,
   Winapi.Windows,
   Winapi.Messages,
   Vcl.WinControls,
@@ -27,6 +28,7 @@ uses
   Vcl.ImgList,
   Vcl.ScrollControl,
   Vcl.ItemSearch,
+  Vcl.ItemsJson,
   Vcl.Svg,
   Vcl.Themes,
   Vcl.UIAProvider,
@@ -506,6 +508,7 @@ type
     function  GetTopIndex: Integer;
     procedure SetTopIndex(AValue: Integer);
     function  ItemIndexAtContentY(AContentY: Integer): Integer;
+    procedure ReplaceItems(const AItems: TJsonListItems);
     /// <summary>콘텐츠 크기를 스크롤 컨트롤러에 알립니다 — 캐시는 <b>무효화하지 않는다</b>.</summary>
     /// <remarks>
     ///   주의: <c>MouseMove</c>·<c>Paint</c> 처럼 자주 도는 자리는 이것을 쓴다. 배치가 바뀌었다는
@@ -547,6 +550,8 @@ type
     procedure DoCancel; virtual;
     procedure DoDblClickItem(AIndex: Integer); virtual;
     procedure DoSelect(AIndex: Integer); virtual;
+    /// <summary><see cref="LoadFromJson"/> 이 목록과 선택을 바꾼 뒤에 불립니다. 기본은 no-op.</summary>
+    procedure ItemsReloaded; virtual;
 
     // IAccessibleControl — UIA 리스트(Selection FragmentRoot + 항목 프래그먼트) 노출.
     function  UIARole: TUIARole;
@@ -840,6 +845,23 @@ type
     /// <param name="AIconName">아이콘 이름(선택).</param>
     /// <returns>추가된 항목 — 설명·체크 등을 이어서 지정할 수 있습니다.</returns>
     function AddItem(const ACaption, AValue: string; const AIconName: string = ''): TListItem;
+    /// <summary>항목 전체를 JSON 배열로 바꿉니다 — <c>["가","나"]</c> 나 <c>[{"name":"가","value":"1","icon":"star"}]</c>.</summary>
+    /// <param name="AJson">JSON 글.</param>
+    /// <param name="ANameKey">화면에 보일 이름의 키.</param>
+    /// <param name="AValueKey">저장값의 키. <c>value</c> 가 아닌 것을 주면 모든 항목에 있어야 합니다.</param>
+    /// <param name="AIconKey">아이콘 이름의 키.</param>
+    /// <remarks>
+    ///   <para>모두 읽은 뒤에 바꾼다. 글이 틀렸거나 모양이 다르면 <c>EJsonException</c> 이 나고 목록과 선택은 그대로다.
+    ///   이름·값·<c>null</c> 을 읽는 규칙은 <see cref="Vcl.ItemsJson"/> 에 있다.</para>
+    ///   <para>고른 항목, 여럿 고른 항목, 체크한 항목을 <b>값</b>으로 다시 찾는다. 새 목록에 없는 것은 풀린다. 있던
+    ///   그룹 머리글과 구분선은 없어진다. <c>OnSelect</c>·<c>OnCheckClick</c> 은 나지 않는다.</para>
+    ///   <para>주의: 문자열만 넣은 항목은 이름이 <c>Value</c> 에도 들어간다. 가상 모드에서는 예외다.</para>
+    /// </remarks>
+    procedure LoadFromJson(const AJson: string; const ANameKey: string = DefaultNameKey;
+      const AValueKey: string = DefaultValueKey; const AIconKey: string = DefaultIconKey); overload;
+    /// <summary>이미 읽은 배열로 항목 전체를 바꿉니다. 배열은 부른 쪽이 해제합니다.</summary>
+    procedure LoadFromJson(AItems: TJsonArray; const ANameKey: string = DefaultNameKey;
+      const AValueKey: string = DefaultValueKey; const AIconKey: string = DefaultIconKey); overload;
     /// <summary>선택된 항목의 <b>코드값</b>(<c>Item.Value</c>).</summary>
     /// <returns>선택이 없으면 빈 문자열.</returns>
     function GetSelectedValue: string;
@@ -1160,6 +1182,9 @@ uses
   Vcl.UIAutomation,   { UIA_SelectionItem_ElementSelectedEventId }
   Vcl.Style;
 {$ENDREGION}
+
+resourcestring
+  SListBoxVirtualItems = '가상 모드(VirtualCount)의 목록에는 항목을 넣을 수 없습니다';
 
 {$REGION 'TListItem'}
 
@@ -2292,6 +2317,110 @@ begin
     FSelectedIndex := -1;
     Invalidate;
   end;
+end;
+
+procedure TCustomListBox.LoadFromJson(const AJson, ANameKey, AValueKey, AIconKey: string);
+begin
+  ReplaceItems(ParseListItems(AJson, ANameKey, AValueKey, AIconKey));
+end;
+
+procedure TCustomListBox.LoadFromJson(AItems: TJsonArray; const ANameKey, AValueKey, AIconKey: string);
+begin
+  ReplaceItems(ParseListItems(AItems, ANameKey, AValueKey, AIconKey));
+end;
+
+procedure TCustomListBox.ReplaceItems(const AItems: TJsonListItems);
+
+  { AItem in the new list; -1 when it is gone. APlain: no item had a value, the captions stand for them }
+  function PlaceOf(AReloaded: TReloadedItems; const AItem: TJsonListItem; APlain: Boolean): Integer;
+  begin
+    Result := if APlain then AReloaded.FindPlain(AItem.Caption) else AReloaded.Find(AItem.Caption, AItem.Value);
+  end;
+
+  function Remember(AItem: TListItem): TJsonListItem;
+  begin
+    Result.Caption := AItem.Caption;
+    Result.Value := AItem.Value;
+    Result.IconName := '';
+  end;
+
+begin
+  if not CanModifyItems then
+    raise EInvalidOperation.Create(SListBoxVirtualItems);
+
+  var Plain := True;
+  var ChosenItems := autofree TList<TJsonListItem>.Create;
+  var CheckedItems := autofree TList<TJsonListItem>.Create;
+  for var I := 0 to FItems.Count - 1 do
+  begin
+    var ListItem := FItems[I];
+    if ListItem.IsSeparator or ListItem.IsGroupHeader then
+      Continue;
+    if ListItem.Value <> '' then
+      Plain := False;
+    if ListItem.Selected then
+      ChosenItems.Add(Remember(ListItem));
+    if ListItem.Checked then
+      CheckedItems.Add(Remember(ListItem));
+  end;
+  var OldIndex := FSelectedIndex;
+  var Current: TJsonListItem;
+  if OldIndex >= FItems.Count then
+    OldIndex := -1;
+  if OldIndex >= 0 then
+    Current := Remember(FItems[OldIndex]);
+
+  FItems.BeginUpdate;
+  try
+    FSelectedIndex := -1;
+    FSelAnchor := -1;
+    FHoverIndex := -1;
+    ChangeHotPart(NO_PART);
+    FItems.Clear;
+    { sorted once at the end, not at every item }
+    var WasSorted := FSorted;
+    FSorted := False;
+    try
+      for var I := 0 to High(AItems) do
+        FItems.Add(AItems[I].Caption, AItems[I].IconName).Value := AItems[I].Value;
+    finally
+      FSorted := WasSorted;
+    end;
+    if FSorted then
+      SortItems;
+
+    if (OldIndex >= 0) or (ChosenItems.Count > 0) or (CheckedItems.Count > 0) then
+    begin
+      var Reloaded := autofree TReloadedItems.Create;
+      for var I := 0 to FItems.Count - 1 do
+        Reloaded.Add(FItems[I].Caption, FItems[I].Value);
+      if OldIndex >= 0 then
+        FSelectedIndex := PlaceOf(Reloaded, Current, Plain);
+      for var I := 0 to ChosenItems.Count - 1 do
+      begin
+        var Place := PlaceOf(Reloaded, ChosenItems[I], Plain);
+        if Place >= 0 then
+          FItems[Place].Selected := True;
+      end;
+      for var I := 0 to CheckedItems.Count - 1 do
+      begin
+        var Place := PlaceOf(Reloaded, CheckedItems[I], Plain);
+        if Place >= 0 then
+          FItems[Place].Checked := True;
+      end;
+    end;
+  finally
+    FItems.EndUpdate;
+  end;
+
+  { the chosen item has moved: shown, as SelectedIndex shows it }
+  if (FSelectedIndex >= 0) and (FSelectedIndex <> OldIndex) and not (csLoading in ComponentState) then
+    EnsureItemVisible(FSelectedIndex);
+  ItemsReloaded;
+end;
+
+procedure TCustomListBox.ItemsReloaded;
+begin
 end;
 
 function TCustomListBox.GetSelectedValue: string;

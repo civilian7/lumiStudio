@@ -1,6 +1,6 @@
 # Entry screens
 
-Parts that screens for entering vouchers and lists use often: an amount box, a grid combo that commits when you pick, grid checks that survive a reload, and validation when OK is pressed.
+Parts that screens for entering vouchers and lists use often: an amount box, combo and list boxes filled from JSON, a grid combo that commits when you pick, grid checks that survive a reload, and validation when OK is pressed.
 
 ## The amount box
 
@@ -26,6 +26,38 @@ Of a pasted text only the digits stay: commas, spaces and currency letters are d
 `TDbAmountEdit` is the same box bound to a field. It is on the **Data Controls** page; set `DataSource` and `DataField`. An empty box is stored as NULL.
 
 For decimals, a range or up and down buttons use `TSpinEdit`.
+
+## Filling a combo box and a list box from JSON
+
+`LoadFromJson` puts in a list of codes a server gave. `TComboBox`, `TListBox` and their data-aware versions follow the same rules.
+
+```pascal
+Combo1.LoadFromJson('["Seoul","Busan"]');
+Combo1.LoadFromJson('[{"name":"Seoul","value":"02"},{"name":"Busan","value":"051","icon":"star"}]');
+Combo1.LoadFromJson(Response, 'codeName', 'id');        // the name's key and the value's; the fourth is the icon's
+ListBox1.LoadFromJson(Reply.A['codes'], 'codeName', 'id');  // a TJsonArray already read
+
+Combo1.SelectedValue := '051';                          // choose by value
+Code := Combo1.SelectedValue;
+```
+
+| JSON | What goes in |
+|---|---|
+| an item that is a string | the string is both the name and the value |
+| the name | a string or a number. A missing key or `null` raises an exception that says which item it is |
+| the value | a string, a number, `true` or `false`. `null` is an empty string |
+| an item without the value's key | the name is the value. With a value key other than `value` it is an exception |
+| the icon | a registered icon's name. Missing or `null` means no icon |
+
+Keys are case-sensitive, and other keys are passed over. A number in JSON text goes in as it is written (`1.50`, twenty digits). A `TJsonArray` no longer has what was written: `1.50` becomes `1.5`, and a number too large to be held exactly is an exception.
+
+When the JSON is wrong or has another shape, an `EJsonException` is raised and the list and the selection stay as they were.
+
+After the list is replaced, the chosen item is still chosen when its **value** is in the new list; otherwise nothing is. The items chosen in a multiple selection and the checked ones are found again by their values too. `OnChange`, `OnSelect` and `OnCheckClick` are not raised. Text typed into a `csDropDown` combo box stays.
+
+Setting `SelectedValue` to a value that is not in the list clears the selection and the combo box's text. To keep the selection use `SelectByValue` and look at its result. In a data-aware combo box a value chosen by code is not written to the field.
+
+A form file holds only the names of a combo box's items. Put the values in from code.
 
 ## A grid combo that commits when you pick
 

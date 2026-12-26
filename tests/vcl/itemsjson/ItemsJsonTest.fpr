@@ -1,0 +1,15 @@
+program ItemsJsonTest;
+
+{ LoadFromJson of a combo box and a list box, a combo box's SelectedValue, and a combo box's lines through TObjectJson. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  ItemsJsonTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

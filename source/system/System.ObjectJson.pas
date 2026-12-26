@@ -17,7 +17,8 @@ unit System.ObjectJson;
     set                            ["fsBold","fsItalic"]; the string "[fsBold,fsItalic]" is read too
     TDateTime, TDate, TTime        "2026-12-25T09:30:00", "2026-12-25", "09:30:00" (ISO 8601, local time)
     a nested object                an object
-    TStrings                       ["line", "line"]; one string is read as its Text
+    TStrings                       ["line", "line"]; one string is read as its Text. A list whose lines have more
+                                   than their text (IJsonLines: a combo box's values) takes an array of objects too
     TCollection                    an array of objects: the array replaces every item (the class is the
                                    collection's ItemClass, never a name from the JSON)
     a component                    its Name, looked for under the same Owner; null is nil
@@ -114,6 +115,18 @@ type
       var AHandledKeys: TArray<string>);
   end;
 
+  { A TStrings whose lines have more than their text (a combo box's values and icons) implements it: its lines are
+    then read from an array of objects as well as from one of strings. }
+  IJsonLines = interface
+    ['{0C6D1B0E-5B1F-4E0B-9A67-3F0C2C1F7D52}']
+    { the lines as objects put into ALines; False, with nothing put, when their text says it all }
+    function SaveJsonLines(ALines: TJsonArray): Boolean;
+    { an empty collection whose items' published properties are what a line may have; the caller frees it }
+    function CreateJsonLines: TCollection;
+    { ALines in place of the lines there are }
+    procedure AssignJsonLines(ALines: TCollection);
+  end;
+
   { A type this unit does not know (a color, a cursor, a picture) as JSON. Registered by its type information;
     whoever registers it owns it and takes it back (UnregisterType) before freeing it. }
   TJsonTypeConverter = class
@@ -161,7 +174,7 @@ type
     class function Apply(AObject: TObject; AJson: TJsonObject; AOptions: TObjectJsonOptions = []): TJsonProblems; static;
     { The keys a class takes: "class", and "properties" with a member for each key - its "kind", and where they
       apply "readOnly", "values" (an enumeration's or a set's), "default", "class" and "properties" (a nested
-      object), "itemClass" and "item" (a collection), "aliases", "layout", "secret"; "extras" when the object has
+      object), "itemClass" and "item" (a collection, a combo box's lines), "aliases", "layout", "secret"; "extras" when the object has
       keys of its own. From an object the nested objects and the collections' items are those it has; from a
       class, the declared ones (a collection's item class is not known). }
     class function Schema(AClass: TClass): TJsonObject; overload; static;
@@ -905,8 +918,24 @@ end;
 function StringsArray(AStrings: TStrings): TJsonArray;
 begin
   Result := TJsonArray.Create;
+  var Lines: Pointer := nil;
+  if AStrings.GetInterfaceWeak(IJsonLines, Lines) and IJsonLines(Lines).SaveJsonLines(Result) then
+    Exit;
   for var I := 0 to AStrings.Count - 1 do
     Result.Add(AStrings[I]);
+end;
+
+{ the same lines, and nothing beside their text in either }
+function SameLines(ALeft, ARight: TStrings): Boolean;
+begin
+  if ALeft.Text <> ARight.Text then
+    Exit(False);
+  var Lines: Pointer := nil;
+  if not ALeft.GetInterfaceWeak(IJsonLines, Lines) and not ARight.GetInterfaceWeak(IJsonLines, Lines) then
+    Exit(True);
+  var LeftJson := autofree StringsArray(ALeft);
+  var RightJson := autofree StringsArray(ARight);
+  Result := LeftJson.ToJSON(True) = RightJson.ToJSON(True);
 end;
 
 type
@@ -949,7 +978,8 @@ type
     function ApplyValue(AObject: TObject; const AEntry: TJsonPropertyInfo; AConverter: TJsonTypeConverter;
       AValue: PJsonDataValue; const APath: string; AStage: TApplyStage): TApplyResult;
     function CustomText(AObject: TObject; const AEntry: TJsonPropertyInfo; AConverter: TJsonTypeConverter): string;
-    procedure ApplyStrings(AStrings: TStrings; AValue: PJsonDataValue; const APath: string);
+    procedure ApplyStrings(AStrings: TStrings; AValue: PJsonDataValue; const APath: string; ADepth: Integer;
+      AScope: TComponent);
     procedure ApplyCollection(ACollection: TCollection; AValue: PJsonDataValue; const APath: string; ADepth: Integer;
       AScope: TComponent);
     procedure ApplyReference(AObject: TObject; const AEntry: TJsonPropertyInfo; AValue: PJsonDataValue;
@@ -1206,7 +1236,7 @@ begin
           if SkipDefaults then
             if Theirs is TStrings then
             begin
-              if TStrings(Theirs).Text = TStrings(Value).Text then
+              if SameLines(TStrings(Theirs), TStrings(Value)) then
                 Continue;
             end
             else if TStrings(Value).Count = 0 then
@@ -1644,7 +1674,8 @@ begin
     Result := arVerify;
 end;
 
-procedure TApplyRun.ApplyStrings(AStrings: TStrings; AValue: PJsonDataValue; const APath: string);
+procedure TApplyRun.ApplyStrings(AStrings: TStrings; AValue: PJsonDataValue; const APath: string; ADepth: Integer;
+  AScope: TComponent);
 begin
   if not AValue^.IsNull and (AValue^.Typ = jdtString) then
   begin
@@ -1658,6 +1689,16 @@ begin
     Exit;
   end;
   var Lines := AValue^.ArrayValue;
+  var Detailed: Pointer := nil;
+  if (Lines.Count > 0) and not Lines.IsNull(0) and (Lines.Types[0] = jdtObject) and Assigned(AStrings) and
+    AStrings.GetInterfaceWeak(IJsonLines, Detailed) then
+  begin
+    var Collected := autofree IJsonLines(Detailed).CreateJsonLines;
+    ApplyCollection(Collected, AValue, APath, ADepth, AScope);
+    if not CheckOnly then
+      IJsonLines(Detailed).AssignJsonLines(Collected);
+    Exit;
+  end;
   for var I := 0 to Lines.Count - 1 do
     if Lines.Types[I] <> jdtString then
     begin
@@ -1783,7 +1824,7 @@ begin
   var Kind := KindOfValue(Entry.Kind, Current);
   case Kind of
     jpkComponent: ApplyReference(AObject, Entry, AValue, APath, AScope);
-    jpkStrings: ApplyStrings(TStrings(Current), AValue, APath);
+    jpkStrings: ApplyStrings(TStrings(Current), AValue, APath, ADepth, AScope);
     jpkCollection: ApplyCollection(TCollection(Current), AValue, APath, ADepth, AScope);
   else
     begin
@@ -2052,6 +2093,17 @@ begin
             if TCollection(Value).Count > 0 then
               First := TCollection(Value).Items[0];
             WriteSchema(if Assigned(First) then First.ClassType else ItemClass, First, Item.O['item'], ADepth + 1);
+          end
+          else if (Kind = jpkStrings) and Assigned(Value) then
+          begin
+            { what an object in place of a string may have }
+            var Lines: Pointer := nil;
+            if TStrings(Value).GetInterfaceWeak(IJsonLines, Lines) then
+            begin
+              var LineItems := autofree IJsonLines(Lines).CreateJsonLines;
+              Item.S['itemClass'] := LineItems.ItemClass.ClassName;
+              WriteSchema(LineItems.ItemClass, nil, Item.O['item'], ADepth + 1);
+            end;
           end;
         end;
     end;

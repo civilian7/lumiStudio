@@ -18,6 +18,8 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
+  System.Json,
+  System.ObjectJson,   { IJsonLines }
   Winapi.Windows,
   Winapi.Messages,
   Vcl.WinControls,
@@ -25,6 +27,7 @@ uses
   Vcl.Direct2D,
   Vcl.ImgList,
   Vcl.ItemSearch,
+  Vcl.ItemsJson,
   Vcl.ListBox,
   Vcl.Svg,          { TSvgIcon — 항목 아이콘 }
   Vcl.UIAProvider;
@@ -102,8 +105,11 @@ type
   ///   주의: 부가 정보를 <c>Objects[]</c> <b>밖으로 빼지 않는</b> 이유: <c>TStringList.QuickSort</c> 는
   ///   비가상 <c>ExchangeItems</c> 를 부르므로 <c>Exchange</c> 를 재정의해도 병렬 배열이
   ///   조용히 어긋난다. <c>Objects[]</c> 는 문자열과 함께 옮겨진다.
+  ///
+  ///   <para><c>TObjectJson</c> 은 이 목록을 문자열 배열로 적되, 이름과 다른 값이나 아이콘이 있으면
+  ///   <c>[{"Caption":"가","Value":"1"}]</c> 로 적는다. 읽을 때는 두 모양을 모두 받는다.</para>
   /// </remarks>
-  TComboStrings = class(TStringList)
+  TComboStrings = class(TStringList, IJsonLines)
   private
     /// <summary>
     ///   이 목록이 만들어 소유한 부가 정보의 <b>주소값</b>. 판별의 유일한 근거다.
@@ -117,6 +123,13 @@ type
     /// </remarks>
     FOwnData: TDictionary<NativeUInt, Boolean>;
     FPlaceSorted: Boolean;
+    { IJsonLines, without reference counting: the combo box owns the list }
+    function QueryInterface(constref AIid: TGUID; out AObject): HResult; stdcall;
+    function _AddRef: Integer; stdcall;
+    function _Release: Integer; stdcall;
+    function SaveJsonLines(ALines: TJsonArray): Boolean;
+    function CreateJsonLines: TCollection;
+    procedure AssignJsonLines(ALines: TCollection);
   protected
     /// <summary>이 인덱스의 부가 정보만 해제한다(남의 객체는 건드리지 않는다).</summary>
     procedure FreeOwnData(AIndex: Integer);
@@ -217,6 +230,7 @@ type
     FColumnSeparator: Char;
     FDropDownCount: Integer;
     FDropDownItemHeight: Integer;   // 96DPI 논리 px, 0 = 목록의 기본
+    FFillingList: Boolean;    // OnDropDown 이 도는 중이거나, 그것을 부르지 않고 펼친 목록만 다시 채우는 중
     FFilterOnShow: Boolean;   // True 인 동안(타이핑 오픈)만 ShowDropdown 이 Text 로 필터
     FImagesLink: TImageListLink;
     FItems: TComboStrings;
@@ -264,6 +278,8 @@ type
     /// </summary>
     /// <returns>표시할 항목이 하나라도 있으면 True.</returns>
     function  PopulateList: Boolean;
+    procedure SetSelectedValue(const AValue: string);
+    procedure ReplaceItems(const AItems: TJsonListItems);
   protected
     { ---- 델파이 TComboBox 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다 ---- }
     /// <summary>목록 한 줄의 높이 — <see cref="DropDownItemHeight"/> 의 델파이 이름(96DPI 논리 px, 0 = 기본).</summary>
@@ -387,6 +403,11 @@ type
     procedure NotifyPicked;
     /// <summary>WM_SETTEXT — 목록에서만 고르는 콤보는 이름이 같은 항목을 고른다.</summary>
     procedure SetMessageText(const AValue: string); override;
+    /// <summary><see cref="LoadFromJson"/> 이 목록을 바꿀 때 칸의 글을 그대로 둘지. <c>AItemIndex</c> 는 바꾸기 전에 고른 항목이다.</summary>
+    /// <remarks>기본은 <c>cbsDropDown</c> 에 직접 친 글만 그대로 둔다. 글이 곧 값인 파생(<c>TDbComboEdit</c>)이 재정의한다.</remarks>
+    function  KeepsTextOnReload(AItemIndex: Integer): Boolean; virtual;
+    /// <summary><see cref="LoadFromJson"/> 이 목록과 선택을 바꾼 뒤에 불립니다. 기본은 no-op.</summary>
+    procedure ItemsReloaded; virtual;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -402,7 +423,7 @@ type
     function AddItem(const AName, AValue: string; AImageIndex: Integer): Integer; overload;
     /// <summary>이름·값·<b>레지스트리 아이콘 이름</b>으로 항목을 더합니다.</summary>
     /// <param name="AName">화면에 보이는 이름.</param>
-    /// <param name="AValue">숨은 저장값. 빈 문자열이면 이름과 같습니다.</param>
+    /// <param name="AValue">숨은 저장값. 빈 문자열을 주면 <c>SelectedValue</c> 도 빈 문자열입니다.</param>
     /// <param name="AIconName">전역 SVG 레지스트리의 아이콘 이름.</param>
     /// <returns>추가된 항목의 인덱스.</returns>
     /// <remarks>
@@ -410,8 +431,24 @@ type
     ///   이미지 리스트를 붙이던 일이 사라진다.
     /// </remarks>
     function AddItem(const AName, AValue, AIconName: string): Integer; overload;
+    /// <summary>항목 전체를 JSON 배열로 바꿉니다 — <c>["가","나"]</c> 나 <c>[{"name":"가","value":"1","icon":"star"}]</c>.</summary>
+    /// <param name="AJson">JSON 글.</param>
+    /// <param name="ANameKey">화면에 보일 이름의 키.</param>
+    /// <param name="AValueKey">저장값의 키. <c>value</c> 가 아닌 것을 주면 모든 항목에 있어야 합니다.</param>
+    /// <param name="AIconKey">아이콘 이름의 키.</param>
+    /// <remarks>
+    ///   <para>모두 읽은 뒤에 바꾼다. 글이 틀렸거나 모양이 다르면 <c>EJsonException</c> 이 나고 목록과 선택은 그대로다.
+    ///   이름·값·<c>null</c> 을 읽는 규칙은 <see cref="Vcl.ItemsJson"/> 에 있다.</para>
+    ///   <para>고른 항목의 <b>값</b>이 새 목록에도 있으면 그 항목이 골라져 있고(이름은 새 이름), 없으면 선택이 풀린다.
+    ///   고른 것이 없었거나 <c>cbsDropDown</c> 에 직접 친 글이면 글은 그대로 둔다. <c>OnChange</c> 는 나지 않는다.</para>
+    /// </remarks>
+    procedure LoadFromJson(const AJson: string; const ANameKey: string = DefaultNameKey;
+      const AValueKey: string = DefaultValueKey; const AIconKey: string = DefaultIconKey); overload;
+    /// <summary>이미 읽은 배열로 항목 전체를 바꿉니다. 배열은 부른 쪽이 해제합니다.</summary>
+    procedure LoadFromJson(AItems: TJsonArray; const ANameKey: string = DefaultNameKey;
+      const AValueKey: string = DefaultValueKey; const AIconKey: string = DefaultIconKey); overload;
     /// <summary>저장값으로 항목을 찾아 선택합니다.</summary>
-    /// <returns>찾아서 선택했으면 True.</returns>
+    /// <returns>찾아서 선택했으면 True. 없으면 False 이고 고른 것은 그대로입니다.</returns>
     function SelectByValue(const AValue: string): Boolean;
     /// <summary><c>AText</c> 로 시작하는 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(CB_FINDSTRING).</summary>
     function  FindItem(const AText: string; AStart: Integer = -1): Integer;
@@ -450,8 +487,13 @@ type
     property ItemEnabled[AIndex: Integer]: Boolean read GetItemEnabled write SetItemEnabled;
     /// <summary>선택된 항목의 표시명. 선택이 없으면 빈 문자열.</summary>
     property SelectedName: string read GetSelectedName;
-    /// <summary>선택된 항목의 저장값. 선택이 없으면 빈 문자열.</summary>
-    property SelectedValue: string read GetSelectedValue;
+    /// <summary>선택된 항목의 저장값. 선택이 없으면 빈 문자열. 대입하면 그 값을 가진 항목을 고릅니다.</summary>
+    /// <remarks>
+    ///   없는 값을 대입하면 선택이 풀리고 칸의 글도 비워진다(<c>ItemIndex := -1</c> 과 같다. <c>cbsDropDown</c> 에
+    ///   직접 친 글도 지워진다). 전 선택을 지키려면 <see cref="SelectByValue"/> 를 쓴다. 대소문자를 가린다.
+    ///   <c>OnChange</c> 는 나지 않는다.
+    /// </remarks>
+    property SelectedValue: string read GetSelectedValue write SetSelectedValue;
 
     /// <summary>
     ///   IAccessibleControl — 역할을 콤보박스로 보고합니다(베이스는 urEdit). ExpandCollapse 는
@@ -609,6 +651,41 @@ type
     procedure Invoke(Sender: TObject; AItems: TStrings);
   end;
 
+  { one line of a combo box as TObjectJson.Apply reads it: the keys are those of a list box's TListItem }
+  TComboLine = class(TCollectionItem)
+  private
+    FCaption: string;
+    FEnabled: Boolean;
+    FHasValue: Boolean;
+    FIconName: string;
+    FImageIndex: Integer;
+    FValue: string;
+    procedure SetValue(const AValue: string);
+  public
+    constructor Create(ACollection: TCollection); override;
+    { the JSON had the key: without it the caption is the value }
+    property HasValue: Boolean read FHasValue;
+  published
+    property Caption: string read FCaption write FCaption;
+    property Value: string read FValue write SetValue;
+    property IconName: string read FIconName write FIconName;
+    property ImageIndex: Integer read FImageIndex write FImageIndex default -1;
+    property Enabled: Boolean read FEnabled write FEnabled default True;
+  end;
+
+constructor TComboLine.Create(ACollection: TCollection);
+begin
+  inherited Create(ACollection);
+  FEnabled := True;
+  FImageIndex := -1;
+end;
+
+procedure TComboLine.SetValue(const AValue: string);
+begin
+  FValue := AValue;
+  FHasValue := True;
+end;
+
 procedure TComboDropDownAdapter.Invoke(Sender: TObject; AItems: TStrings);
 begin
   // 주의: 지역 변수로 붙잡고 부른다 — 람다가 주인을 해제해도 도는 클로저는 산다.
@@ -676,6 +753,73 @@ begin
   if Assigned(AData) then
   begin
     FOwnData.AddOrSetValue(NativeUInt(AData), True);
+  end;
+end;
+
+function TComboStrings.QueryInterface(constref AIid: TGUID; out AObject): HResult;
+begin
+  Result := if GetInterface(AIid, AObject) then S_OK else E_NOINTERFACE;
+end;
+
+function TComboStrings._AddRef: Integer;
+begin
+  Result := -1;
+end;
+
+function TComboStrings._Release: Integer;
+begin
+  Result := -1;
+end;
+
+function TComboStrings.SaveJsonLines(ALines: TJsonArray): Boolean;
+begin
+  Result := False;
+  for var I := 0 to Count - 1 do
+    if IsOwnData(Objects[I]) then
+    begin
+      var Data := TComboItemData(Objects[I]);
+      if (Data.Value <> Strings[I]) or (Data.IconName <> '') or (Data.ImageIndex >= 0) or not Data.Enabled then
+        Result := True;
+    end;
+  if not Result then
+    Exit;
+
+  for var I := 0 to Count - 1 do
+  begin
+    var Line := ALines.AddObject;
+    Line.S['Caption'] := Strings[I];
+    if not IsOwnData(Objects[I]) then
+      Continue;
+    var Data := TComboItemData(Objects[I]);
+    Line.S['Value'] := Data.Value;
+    if Data.IconName <> '' then
+      Line.S['IconName'] := Data.IconName;
+    if Data.ImageIndex >= 0 then
+      Line.I['ImageIndex'] := Data.ImageIndex;
+    if not Data.Enabled then
+      Line.B['Enabled'] := False;
+  end;
+end;
+
+function TComboStrings.CreateJsonLines: TCollection;
+begin
+  Result := TCollection.Create(TComboLine);
+end;
+
+procedure TComboStrings.AssignJsonLines(ALines: TCollection);
+begin
+  BeginUpdate;
+  try
+    Clear;
+    for var I := 0 to ALines.Count - 1 do
+    begin
+      var Line := TComboLine(ALines.Items[I]);
+      var Data := TComboItemData.Create(if Line.HasValue then Line.Value else Line.Caption, Line.ImageIndex, Line.IconName);
+      Data.Enabled := Line.Enabled;
+      AddOwnData(Line.Caption, Data);
+    end;
+  finally
+    EndUpdate;
   end;
 end;
 
@@ -1002,6 +1146,16 @@ begin
   Result := Item[CurrentItemIndex].Value;
 end;
 
+procedure TCustomComboBox.SetSelectedValue(const AValue: string);
+begin
+  { of items with the same value, the chosen one stays }
+  if (CurrentItemIndex >= 0) and (GetSelectedValue = AValue) then
+    Exit;
+
+  if not SelectByValue(AValue) then
+    ItemIndex := -1;
+end;
+
 procedure TCustomComboBox.ClearItems;
 begin
   FItems.Clear;
@@ -1023,6 +1177,82 @@ begin
       Exit;
     end;
   end;
+end;
+
+procedure TCustomComboBox.LoadFromJson(const AJson, ANameKey, AValueKey, AIconKey: string);
+begin
+  ReplaceItems(ParseListItems(AJson, ANameKey, AValueKey, AIconKey));
+end;
+
+procedure TCustomComboBox.LoadFromJson(AItems: TJsonArray; const ANameKey, AValueKey, AIconKey: string);
+begin
+  ReplaceItems(ParseListItems(AItems, ANameKey, AValueKey, AIconKey));
+end;
+
+procedure TCustomComboBox.ReplaceItems(const AItems: TJsonListItems);
+begin
+  var OldIndex := CurrentItemIndex;
+  var Old := Item[OldIndex];
+  var KeepsText := (OldIndex < 0) or KeepsTextOnReload(OldIndex);
+
+  FPickedIndex := -1;
+  FItems.BeginUpdate;
+  try
+    FItems.Clear;
+    for var I := 0 to High(AItems) do
+      AddItem(AItems[I].Caption, AItems[I].Value, AItems[I].IconName);
+  finally
+    FItems.EndUpdate;
+  end;
+
+  if OldIndex >= 0 then
+  begin
+    { looked for in the list itself: Sorted may have put the items elsewhere }
+    var Reloaded := autofree TReloadedItems.Create;
+    for var I := 0 to FItems.Count - 1 do
+      Reloaded.Add(FItems[I], Item[I].Value);
+    var Found := Reloaded.Find(Old.Name, Old.Value);
+
+    if KeepsText then
+    begin
+      { of items with the same text, the one chosen before }
+      if (Found >= 0) and (FItems[Found] = Text) then
+        FPickedIndex := Found;
+    end
+    else if Found >= 0 then
+    begin
+      FPickedIndex := Found;
+      if Text <> FItems[Found] then
+        Text := FItems[Found];
+    end
+    else
+      ItemIndex := -1;
+  end;
+
+  ItemsReloaded;
+  Invalidate;
+
+  { an open list shows the new items; while OnDropDown runs it is about to be filled anyway. OnDropDown is not raised:
+    one that asks a server and loads the answer would ask again for ever }
+  if ListOpen and not FFillingList then
+  begin
+    FFillingList := True;
+    try
+      if not PopulateList then
+        CloseDropdown;
+    finally
+      FFillingList := False;
+    end;
+  end;
+end;
+
+function TCustomComboBox.KeepsTextOnReload(AItemIndex: Integer): Boolean;
+begin
+  Result := (FStyle = cbsDropDown) and (FPickedIndex <> AItemIndex);
+end;
+
+procedure TCustomComboBox.ItemsReloaded;
+begin
 end;
 
 function TCustomComboBox.FindItem(const AText: string; AStart: Integer): Integer;
@@ -1701,9 +1931,14 @@ begin
   Result := False;
 
   { OnDropDown 에서 Items 동적 갱신 }
-  if Assigned(FOnDropDown) then
+  if Assigned(FOnDropDown) and not FFillingList then
   begin
-    FOnDropDown(Self, FItems);
+    FFillingList := True;
+    try
+      FOnDropDown(Self, FItems);
+    finally
+      FFillingList := False;
+    end;
   end;
 
   if FItems.Count = 0 then
