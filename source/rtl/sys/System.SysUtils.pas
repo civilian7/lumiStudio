@@ -858,12 +858,17 @@ Type
   TMbcsByteType = (mbSingleByte, mbLeadByte, mbTrailByte);
 
 Function ByteType(const S: string; Index: SizeUInt): TMbcsByteType;
-Function StrByteType(Str: PAnsiChar; Index: SizeUInt): TMbcsByteType;
+Function StrByteType(Str: PAnsiChar; Index: SizeUInt): TMbcsByteType; overload;
+{ The PWideChar versions are over UTF-16: a pair of surrogates is one character. Index is that of the first
+  character from 1, as in Delphi; StrCharLength is in bytes, 2 or 4. }
+Function StrByteType(Str: PWideChar; Index: Cardinal): TMbcsByteType; overload;
 Function ByteToCharLen(const S: string; MaxLen: SizeInt): SizeInt;
 Function CharToByteLen(const S: string; MaxLen: SizeInt): SizeInt;
 Function ByteToCharIndex(const S: string; Index: SizeInt): SizeInt;
-Function StrCharLength(const Str: PAnsiChar): SizeInt;
-function StrNextChar(const Str: PAnsiChar): PAnsiChar;
+Function StrCharLength(const Str: PAnsiChar): SizeInt; overload;
+Function StrCharLength(const Str: PWideChar): Integer; overload;
+function StrNextChar(const Str: PAnsiChar): PAnsiChar; overload;
+function StrNextChar(const Str: PWideChar): PWideChar; overload;
 function IsLeadChar(C: AnsiChar): Boolean; inline; overload;
 function IsLeadChar(B: Byte): Boolean; inline; overload;
 
@@ -1013,6 +1018,8 @@ type
       fhelpcontext : longint;
       fdiagnosticcontext: TObject;
       fstackinfo: Pointer;
+      finnerexception: Exception;
+      class procedure TakeHandledException(E: Exception); static;
       procedure SetDiagnosticContext(Value: TObject);
       function GetStackTrace: string;
     public
@@ -1038,7 +1045,14 @@ type
         AHelpContext: Longint);
       Function ToString : RTLString; override;
 
+      { The first cause: the innermost of the InnerExceptions, or the exception itself. }
       function GetBaseException : Exception;virtual;
+      property BaseException: Exception read GetBaseException;
+      { What was being handled when RaiseOuterException raised this one; nil otherwise. Freed with this exception. }
+      property InnerException: Exception read finnerexception;
+      { In an except block: raises E with the exception being handled as its InnerException. Outside of one, a plain raise. }
+      class procedure RaiseOuterException(E: Exception); static;
+      class procedure ThrowOuterException(E: Exception); static;
 
       property HelpContext : longint read fhelpcontext write fhelpcontext;
       property Message : string read fmessage write fmessage;
@@ -1271,7 +1285,8 @@ function StrNew(p : PAnsiChar) : PAnsiChar; overload;
 function StrPas(Str: PAnsiChar): string;overload;
 function StrPCopy(Dest: PAnsiChar; Const Source: RawByteString): PAnsiChar;overload;
 function StrPLCopy(Dest: PAnsiChar; Const Source: RawByteString; MaxLen: SizeUInt): PAnsiChar;overload;
-function StrAlloc(Size: cardinal): PAnsiChar;
+{ A buffer of Size 8-bit characters. StrAlloc, as Delphi's, is one of Size PChar characters (WideStrAlloc). }
+function AnsiStrAlloc(Size: cardinal): PAnsiChar;
 procedure StrDispose(Str: PAnsiChar);
 function StrBufSize(Str: PAnsiChar): Cardinal;
 
@@ -1438,7 +1453,9 @@ function strlicomp(str1,str2 : pwidechar;l : SizeInt) : SizeInt;
 function strpos(str1,str2 : pwidechar) : pwidechar;
 function TextPos(Str,SubStr : PWideChar) : PWideChar; overload;
 
+{ Size and StrBufSize are in characters }
 function WideStrAlloc(size: cardinal): pwidechar;
+function StrAlloc(Size: cardinal): PChar;
 function StrBufSize(str: pwidechar): Cardinal;
 procedure StrDispose(str: pwidechar);
 
@@ -11412,6 +11429,19 @@ begin
 end;
 
 
+Function StrByteType(Str: PWideChar; Index: Cardinal): TMbcsByteType;
+begin
+  Result:=mbSingleByte;
+  { there is no character before the first }
+  if Index=0 then
+    exit;
+  case Str[Index-1] of
+    #$D800..#$DBFF: Result:=mbLeadByte;
+    #$DC00..#$DFFF: Result:=mbTrailByte;
+  end;
+end;
+
+
 Function StrCharLength(const Str: PAnsiChar): SizeInt;
 begin
   result:=widestringmanager.CharLengthPCharProc(Str);
@@ -11421,6 +11451,33 @@ end;
 function StrNextChar(const Str: PAnsiChar): PAnsiChar;
 begin
   result:=Str+StrCharLength(Str);
+end;
+
+
+{ a high surrogate and the low one after it }
+function IsPairAt(Str: PWideChar): Boolean; inline;
+begin
+  Result:=(Str[0]>=#$D800) and (Str[0]<=#$DBFF) and (Str[1]>=#$DC00) and (Str[1]<=#$DFFF);
+end;
+
+
+Function StrCharLength(const Str: PWideChar): Integer;
+begin
+  if IsPairAt(Str) then
+    Result:=2*SizeOf(WideChar)
+  else
+    Result:=SizeOf(WideChar);
+end;
+
+
+function StrNextChar(const Str: PWideChar): PWideChar;
+begin
+  Result:=Str;
+  if IsPairAt(Str) then
+    Inc(Result,2)
+  { not past the end }
+  else if Str^<>#0 then
+    Inc(Result);
 end;
 
 
@@ -13577,12 +13634,15 @@ end ;
 
 
 
-{  StrAlloc allocates a buffer of Size + 4
+{  AnsiStrAlloc allocates a buffer of Size + 4
    the size of the allocated buffer is stored at result - 4
    StrDispose should be used to destroy the buffer  }
 
-function StrAlloc(Size: cardinal): PAnsiChar;
+function AnsiStrAlloc(Size: cardinal): PAnsiChar;
 begin
+  { the size with its own four bytes has to fit in them }
+  if Size>High(cardinal)-sizeof(cardinal) then
+    OutOfMemoryError;
   inc(size,sizeof(cardinal));
   getmem(result,size);
   cardinal(pointer(result)^):=size;
@@ -13590,7 +13650,7 @@ begin
 end;
 
 
-{ Allocates a new string using StrAlloc, you need StrDispose to dispose the
+{ Allocates a new string using AnsiStrAlloc, you need StrDispose to dispose the
   string }
 
 function strnew(p : PAnsiChar) : PAnsiChar;
@@ -13598,10 +13658,10 @@ var
   len : longint;
 begin
   Result:=nil;
-  if (p=nil) or (p^=#0) then
+  if p=nil then
    exit;
   len:=strlen(p)+1;
-  Result:=StrAlloc(Len);
+  Result:=AnsiStrAlloc(Len);
   if Result<>nil then
    move(p^,Result^,len);
 end;
@@ -13631,7 +13691,7 @@ if Result <> Nil then
   end;
 end;
 
-{   StrDispose clears the memory allocated with StrAlloc   }
+{   StrDispose clears the memory allocated with AnsiStrAlloc   }
 
 procedure StrDispose(Str: PAnsiChar);
 begin
@@ -13685,7 +13745,7 @@ begin
     end;
 end;
 
-{  StrBufSize returns the amount of memory allocated for pansichar Str allocated with StrAlloc  }
+{  StrBufSize returns the amount of memory allocated for pansichar Str allocated with AnsiStrAlloc  }
 
 function StrBufSize(Str: PAnsiChar): Cardinal;
 begin
@@ -15019,6 +15079,9 @@ function strnew(p : pwidechar) : pwidechar; overload;
   var
     len: sizeint;
   begin
+    result:=nil;
+    if p=nil then
+      exit;
     len:=strlen(p)+1;
     result:=WideStrAlloc(Len);
     if result<>nil then
@@ -15028,15 +15091,23 @@ function strnew(p : pwidechar) : pwidechar; overload;
 
 function WideStrAlloc(Size: cardinal): PWideChar;
   begin
+    { the bytes, with the four of the size itself, have to fit in them }
+    if Size>(High(cardinal)-sizeof(cardinal)) div sizeof(widechar) then
+      OutOfMemoryError;
     getmem(result,size*2+sizeof(cardinal));
     PCardinal(result)^:=size*2+sizeof(cardinal);
     result:=PWideChar(PByte(result)+sizeof(cardinal));
   end;
 
+function StrAlloc(Size: cardinal): PChar;
+  begin
+    result:=WideStrAlloc(Size);
+  end;
+
 function StrBufSize(str: pwidechar): cardinal;
   begin
     if assigned(str) then
-      result:=(PCardinal(PByte(str)-sizeof(cardinal))^)-sizeof(cardinal)
+      result:=((PCardinal(PByte(str)-sizeof(cardinal))^)-sizeof(cardinal)) div sizeof(widechar)
     else
       result := 0;
   end;
@@ -17169,7 +17240,21 @@ begin
 end;
 
     destructor Exception.Destroy;
+    var
+      Handled: PExceptObject;
     begin
+      { Swallowed inside the except block that still handles the inner one: that block frees it. }
+      if Assigned(finnerexception) then
+        begin
+          Handled:=RaiseList;
+          while Assigned(Handled) and (pointer(Handled^.FObject)<>pointer(finnerexception)) do
+            Handled:=Handled^.Next;
+          if not Assigned(Handled) then
+            finnerexception.Free
+          else if Handled^.refcount>0 then
+            Dec(Handled^.refcount);
+          finnerexception:=nil;
+        end;
       { EHeapMemoryError instances can survive Destroy and be raised again. }
       FreeAndNil(fdiagnosticcontext);
       if Assigned(fstackinfo) and Assigned(CleanUpStackInfoProc) then
@@ -17278,6 +17363,8 @@ end;
     Function Exception.ToString : RTLString;
     begin
       Result:=ClassName+': '+Message;
+      if Assigned(finnerexception) then
+        Result:=Result+sLineBreak+finnerexception.ToString;
     end;
 
 Var OutOfMemory : EOutOfMemory;
@@ -17291,15 +17378,33 @@ Var OutOfMemory : EOutOfMemory;
 
 
     function Exception.GetBaseException : Exception;
-      var
-        _ExceptObjectStack : PExceptObject;
       begin
-        _ExceptObjectStack:=RaiseList;
-        While Assigned(_ExceptObjectStack) do
-          begin
-            result:=Exception(_ExceptObjectStack^.FObject);
-            _ExceptObjectStack:=_ExceptObjectStack^.Next;
-          end;
+        Result:=Self;
+        while Assigned(Result.finnerexception) do
+          Result:=Result.finnerexception;
+      end;
+
+    class procedure Exception.TakeHandledException(E: Exception);
+      var
+        Handled: PExceptObject;
+      begin
+        Handled:=RaiseList;
+        if (E=nil) or Assigned(E.finnerexception) or (Handled=nil) or not (Handled^.FObject is Exception) or
+          (pointer(Handled^.FObject)=pointer(E)) then
+          exit;
+        E.finnerexception:=Exception(AcquireExceptionObject);
+      end;
+
+    class procedure Exception.RaiseOuterException(E: Exception);
+      begin
+        TakeHandledException(E);
+        raise E at get_caller_addr(get_frame), get_caller_frame(get_frame);
+      end;
+
+    class procedure Exception.ThrowOuterException(E: Exception);
+      begin
+        TakeHandledException(E);
+        raise E at get_caller_addr(get_frame), get_caller_frame(get_frame);
       end;
 
 

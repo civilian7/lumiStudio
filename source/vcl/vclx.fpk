@@ -18,6 +18,8 @@ contains
   Vcl.DialogService,
   Vcl.FontDialog,
   Vcl.OleControl,
+  Vcl.OleCtrls,
+  Vcl.OleServer,
   Vcl.TableSizePicker,
   Vcl.Tabs,
   Vcl.Accordion,

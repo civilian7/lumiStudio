@@ -249,7 +249,7 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
 - **Folders** (`Application.Paths`): `Config` (%APPDATA%\Company\Title),
   `Data`, `Cache`, `Logs` (%LOCALAPPDATA%), `Machine` (%PROGRAMDATA%),
   `Documents`. A `portable` file next to the executable keeps everything in
-  `data\` beside it; `LUMI_APP_ROOT` does the same for tests.
+  `userdata\` beside it; `LUMI_APP_ROOT` does the same for tests.
 - **Settings are any object**, read and written by RTTI: published
   properties, nested objects as groups, attributes for keys, `[Transient]`,
   `[Secret]`. Layers, later wins: the object's values, `<name>.json` next to
@@ -262,13 +262,53 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
   The values themselves are read and written by `System.ObjectJson`, which
   does the same for any object's published properties (a control's options,
   a saved layout): `help\object-json.md`.
+- **Where the settings are** (`Application.SettingsLocations`): the user can
+  choose, while the application runs. `slUser` (the default), `slExe` (beside
+  the executable, as `Title.settings.json`; `settings.json` there stays the
+  shipped defaults), `slExeConfig` (`config\`), `slUserData` (`userdata\`) or
+  `slCustom` (any folder, also as `Title.settings.json`). The settings
+  objects' files, `config.json` and `state.json` go together; `Paths.Config`,
+  `Data`, `Logs` and the rest stay. `Paths.SettingsLocation` and
+  `Paths.SettingsFolder` say where they are now.
+
+  ```pascal
+  var Found := Application.SettingsLocations.Check(slExe);
+  if not Found.Usable then
+    ShowMessage(Found.Problem)                     // Program Files, no such drive ...
+  else if Length(Found.ExistingFiles) = 0 then
+    Application.SettingsLocations.Change(slExe)
+  else if AskUseTheirs then                        // other settings are there
+    Application.SettingsLocations.Change(slExe, '', esUse)
+  else
+    Application.SettingsLocations.Change(slExe, '', esOverwrite);   // theirs kept as .bak
+  Application.SettingsLocations.Change(slCustom, 'D:\Sync\Settings');
+  ```
+
+  `Change` copies, reads the copies back and only then writes down the place;
+  an error or a power cut before that leaves the old place in use. The old
+  files are never removed, so going back later asks about them. Without the
+  third argument other settings there raise `ESettingsExist`. A place beside
+  the executable is written in `Title.location` there and holds for everyone
+  who runs that copy; the user's folders and a chosen folder are this user's
+  own choice, kept in `%LOCALAPPDATA%\Company\Title`. This user's choice for
+  this copy comes first, then `Title.location`, then `portable`, then the
+  user's general choice; an application may ship a `Title.location` with the
+  line `location=config`. `LUMI_APP_ROOT` comes before all and cannot be
+  changed.
+
+  When the chosen folder is not there (a drive taken out), `LoadSettings`,
+  `SaveSettings` and `Application.Config` raise `ESettingsLocation` instead of
+  starting empty; `Paths.SettingsProblem` says why. To go on without it:
+  `Change(slUser, '', esUse)`. `[Secret]` values are in the Windows Credential
+  Manager of this user and PC, wherever the files are: on another PC they are
+  empty.
 - **Command line**: split by Windows' rule (`CommandLineToArgvW`), GNU
   syntax (`--name=value`, `--name value`, `-n value`, `-abc`, `--no-flag`,
   `--`). Options are an object's published properties: `[Option('o',
   'output', 'help', 'FILE')]`, `[Required]`, `[Arguments('FILE', 'help')]`
   on a `TStrings`, `[Description]` on the class; `--help` is made from them.
 - **Window state**: `RememberState = True` on a form keeps its place, size,
-  maximized state and DPI in `Data\state.json`; a monitor that is gone is
+  maximized state and DPI in `state.json` (`Paths.StateFile`); a monitor that is gone is
   ignored.
 - **Instances**: `MaxInstances` (one named mutex per slot); a start beyond
   it hands its command line to a running copy (`OnSecondInstance`), which
@@ -394,6 +434,16 @@ A day that is already a holiday or a substitute holiday keeps its name, so a who
   (`--project-uses`). Naming them again is no duplicate.
 - A unit of yours can pass units on too: `uses export Orders.Model, Orders.Rules;`
   in its interface.
+
+## COM servers of a Delphi project
+
+A unit Delphi's importer wrote for a type library (`MSXML_TLB`, `Excel2010`) compiles as it is. Its server classes
+derive from `TOleServer` (`Vcl.OleServer`, in `vclx.fpl`): `Connect`, `ConnectTo`, `Disconnect`, `ConnectKind`,
+`AutoConnect`, `RemoteMachineName` and the events work as in Delphi. With the old unit names in its `uses` clause
+(`OleServer`, `Graphics`), give the project `"unitScopes": ["Vcl"]`.
+
+An exception in an event's handler goes to the application, not into the server's code. The classes of ActiveX
+controls (derived from `TOleControl`) are another matter: import the control again with Component > Import Component.
 
 ## Rules the build enforces
 
@@ -774,7 +824,7 @@ its text with it. The open API has the same as `manual.*` commands.
 |---|---|---|
 | `rtlwin.fpl` | `System`, the types shared with the Windows API, `Win32.*` (generated by `tools\win32gen` from Microsoft's Win32 metadata), `Winapi.Windows` and the other `Winapi.*` that need no rtl unit | the system's part, below rtl; another system has its own package. The bindings are declarations only: a module imports from Windows just the functions it calls |
 | `rtl.fpl` | SysUtils, Classes, Variants, Generics, Rtti, IOUtils, `System.Json`, `System.Xml`, `System.Lang`, ... | one RTL for every module, the same source on every system: its units do not use the Windows API beyond the ones still listed in `source\rtl\rtl-os-users.txt` (`LUMI0022`) |
-| `rtlwinx.fpl` | `System.Win.Registry`, `System.Win.RegistryExt`, `System.Win.ComObj`, `Winapi.ActiveX`, `Winapi.ShlObj`, `System.Win.WinRT` | the Windows-only units over rtl's classes; `vcl` requires it |
+| `rtlwinx.fpl` | `System.Win.Registry`, `System.Win.RegistryExt`, `System.Win.ComObj`, `System.Win.StdVCL`, `Winapi.ActiveX`, `Winapi.ShlObj`, `System.Win.WinRT` | the Windows-only units over rtl's classes; `vcl` requires it |
 | `ui.fpl` | `Vcl.Base.Graphics` (`TCanvas`, colors), `Vcl.Base.Controls` (`TControl`, `TWinControl`), `Vcl.Base.Forms` (`TForm`, `TApplication`, `Application`), `Vcl.Base.StdCtrls` (`TLabel`, `TButton`, `TEdit`), `Vcl.Grid` (`TGrid`), `Vcl.FormFile` | windowless controls, one HWND per form, Direct2D + DirectWrite |
 | `dbrest.fpl` | `Data.Rest.Connection` (`TRestConnection`), `Data.Rest.DataSet` (`TRestDataSet`) | a data set over REST: open (async), edit, track changes, save the changed rows |
 | `dclvcl.fpl` (design time) | `Vcl.Reg` | registers the components for the IDE's palette: Standard (TLabel, TButton, TEdit), Data (TGrid, TDbGrid) |

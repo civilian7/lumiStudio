@@ -20,6 +20,7 @@ contains
   System.Win.ComConst,
   Winapi.ActiveX,
   System.Win.ComObj,
+  System.Win.StdVCL,
   Winapi.ShlObj,
   System.Win.WinRT,
   Winapi.Security.Credentials,

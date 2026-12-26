@@ -31,7 +31,9 @@ uses
   HolidayTests,
   JsonBoolTests,
   AnsiStrTests,
-  LoadPackageTests;
+  LoadPackageTests,
+  StrAllocTests,
+  OuterExceptionTests;
 {$ENDREGION}
 
 begin

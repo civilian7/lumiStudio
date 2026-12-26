@@ -53,6 +53,7 @@ contains
   Vcl.IdeServices.Api,
   Vcl.Jobs,
   Vcl.Labels,
+  Vcl.Mdi.Background,
   Vcl.Menus,
   Vcl.ObjectJsonTypes,
   Vcl.Palette,

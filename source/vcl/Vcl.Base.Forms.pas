@@ -215,7 +215,7 @@ type
     { The form's own title bar (a TTitleBar child), or nil: then Windows draws one. }
     function TitleBar: TTitleBar;
     { The window's place (position, size, maximized, at its DPI) in
-      Application.Paths.Data\state.json under StateKey. RememberState does it
+      Application.Paths.StateFile (state.json) under StateKey. RememberState does it
       on its own: restored before the first Show, saved on close. }
     function StateKey: string; virtual;
     { the window exists (it is not shown) }
@@ -456,6 +456,7 @@ type
     function GetAppId: string;
     procedure SetAppId(const AValue: string);
     function GetPaths: TAppPaths;
+    function GetSettingsLocations: TSettingsLocationsClass;
     function GetSecrets: TSecrets;
     function GetConfig: TAppConfig;
     function GetExeName: string;
@@ -522,6 +523,9 @@ type
       default Company.Title without spaces }
     property AppUserModelID: string read GetAppId write SetAppId;
     property Paths: TAppPaths read GetPaths;
+    { let the user choose where the settings files are (Check, Change: System.Settings); Paths.SettingsLocation and
+      Paths.SettingsFolder say where they are }
+    property SettingsLocations: TSettingsLocationsClass read GetSettingsLocations;
     { the executable: its full file name, and its folder (with the trailing backslash, ExtractFilePath's form) }
     property ExeName: string read GetExeName;
     property ExePath: string read GetExePath;
@@ -3858,6 +3862,11 @@ end;
 function TApplication.GetPaths: TAppPaths;
 begin
   Result := TAppInfo.Paths;
+end;
+
+function TApplication.GetSettingsLocations: TSettingsLocationsClass;
+begin
+  Result := TSettingsLocations;
 end;
 
 function TApplication.GetExeName: string;

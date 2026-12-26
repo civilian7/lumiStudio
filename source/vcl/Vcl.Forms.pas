@@ -12,6 +12,8 @@ interface
 
 {$REGION 'uses'}
 uses
+  { 맨 앞: 여기의 TColor·TCanvas 가 뒤 유닛의 것을 가리지 않는다 }
+  Vcl.Base.Graphics,
   System.UITypes,
   System.Generics.Collections,
   System.SysUtils,
@@ -24,6 +26,7 @@ uses
   Vcl.Bar,
   Vcl.Controls,
   Vcl.Mdi,
+  export Vcl.Mdi.Background,   { MDIBackgroundStyle 의 값(mdbTile …)을 폼을 쓰는 쪽이 본다 }
   Vcl.TitleBarCtrls,
   System.Embeddable,
   Vcl.CommandManager,
@@ -145,6 +148,7 @@ type
     FWindowMenu: TMenuItem;
     FWindowMenuName: string;
     FMdiOptions: TMdiOptions;
+    FMdiBackground: TMdiBackground;
     FMdiDeferShow: Boolean;
 
     FOnCaptionLanguage: TProc<string>;
@@ -164,6 +168,16 @@ type
     procedure MdiChanged(ASender: TObject);
     procedure MdiMoreWindows(ASender: TObject);
     procedure SetMdiOptions(AValue: TMdiOptions);
+    function  MdiBackgroundOf: TMdiBackground;
+    function  GetMdiBackground: Vcl.Base.Graphics.TPicture;
+    function  GetMdiBackgroundOpacity: Integer;
+    function  GetMdiBackgroundSaturation: Integer;
+    function  GetMdiBackgroundStyle: TMdiBackgroundStyle;
+    procedure SetMdiBackground(AValue: Vcl.Base.Graphics.TPicture);
+    procedure SetMdiBackgroundOpacity(AValue: Integer);
+    procedure SetMdiBackgroundSaturation(AValue: Integer);
+    procedure SetMdiBackgroundStyle(AValue: TMdiBackgroundStyle);
+    procedure MdiBackgroundChanged(ASender: TObject);
     function  GetMdiAutoShow: Boolean;
     procedure SetMdiAutoShow(AValue: Boolean);
     function  GetActiveSCControl: TCustomControl;
@@ -713,6 +727,22 @@ type
     property WindowMenuName: string read FWindowMenuName write SetWindowMenuName;
     /// <summary>MDI 메인 폼: Windows 의 MDI 와 달리 할 것들. 기본은 <c>[mdoIconsFollowResize]</c>.</summary>
     property MDIOptions: TMdiOptions read FMdiOptions write SetMdiOptions default [mdoIconsFollowResize];
+    /// <summary>
+    ///   MDI 메인 폼: 작업 영역의 배경 그림. 그림이 덮지 않는 곳과 투명한 곳에는 원래 배경색이 보인다.
+    ///   MDI 메인 폼이 아니면 아무 일도 하지 않는다.
+    /// </summary>
+    property MDIBackground: Vcl.Base.Graphics.TPicture read GetMdiBackground write SetMdiBackground;
+    /// <summary>MDI 메인 폼: 배경 그림을 되풀이할지, 늘릴지, 제 크기로 가운데에 둘지.</summary>
+    property MDIBackgroundStyle: TMdiBackgroundStyle read GetMdiBackgroundStyle write SetMdiBackgroundStyle default mdbTile;
+    /// <summary>
+    ///   MDI 메인 폼: 배경 그림의 채도, 퍼센트. 0 은 회색조, 100 은 원래 색이다. 0~100 밖의 값은 <c>ERangeError</c>.
+    /// </summary>
+    property MDIBackgroundSaturation: Integer read GetMdiBackgroundSaturation write SetMdiBackgroundSaturation default 100;
+    /// <summary>
+    ///   MDI 메인 폼: 배경 그림의 불투명도, 퍼센트. 작을수록 배경색과 섞여 연해지고 0 이면 보이지 않는다.
+    ///   0~100 밖의 값은 <c>ERangeError</c>.
+    /// </summary>
+    property MDIBackgroundOpacity: Integer read GetMdiBackgroundOpacity write SetMdiBackgroundOpacity default 100;
     /// <summary>
     ///   MDI 자식 폼: 만들어지면 곧 보인다(델파이). False 로 두면 — 폼 파일이나 <c>OnCreate</c> 에서 —
     ///   <c>Show</c> 를 부를 때까지 보이지 않는다: 준비가 끝난 뒤에 띄울 수 있다.
@@ -1971,8 +2001,13 @@ begin
     FBorderBrush := 0;
   end;
 
+  { 작업 영역은 컴포넌트와 함께 뒤에 풀린다 — 그때까지 풀린 그림을 가리키지 않게 }
+  if Assigned(FMdiClient) then
+    FMdiClient.Background := nil;
+
   inherited;
 
+  FreeAndNil(FMdiBackground);
   FreeAndNil(FCaptionButtons);
   FreeAndNil(FCommands);
   FreeAndNil(FValidator);
@@ -3255,6 +3290,7 @@ begin
       FMdiClient.Parent := Self;
 
     FMdiClient.Options := FMdiOptions;
+    FMdiClient.Background := FMdiBackground;
     FMdiClient.OnActiveChanged := MdiChanged;
     FMdiClient.OnMoreWindows := MdiMoreWindows;
     FMdiClient.WindowMenu := GetWindowMenu;
@@ -3429,6 +3465,71 @@ begin
   if Assigned(FMdiClient) then
   begin
     FMdiClient.Options := AValue;
+  end;
+end;
+
+function TCustomForm.MdiBackgroundOf: TMdiBackground;
+begin
+  { 대부분의 폼은 쓰지 않는다 — 처음 찾을 때 만든다 }
+  if FMdiBackground = nil then
+  begin
+    FMdiBackground := TMdiBackground.Create;
+    FMdiBackground.OnChange := MdiBackgroundChanged;
+
+    if Assigned(FMdiClient) then
+    begin
+      FMdiClient.Background := FMdiBackground;
+    end;
+  end;
+
+  Result := FMdiBackground;
+end;
+
+function TCustomForm.GetMdiBackground: Vcl.Base.Graphics.TPicture;
+begin
+  Result := MdiBackgroundOf.Picture;
+end;
+
+procedure TCustomForm.SetMdiBackground(AValue: Vcl.Base.Graphics.TPicture);
+begin
+  MdiBackgroundOf.Picture := AValue;
+end;
+
+function TCustomForm.GetMdiBackgroundStyle: TMdiBackgroundStyle;
+begin
+  Result := MdiBackgroundOf.Style;
+end;
+
+procedure TCustomForm.SetMdiBackgroundStyle(AValue: TMdiBackgroundStyle);
+begin
+  MdiBackgroundOf.Style := AValue;
+end;
+
+function TCustomForm.GetMdiBackgroundSaturation: Integer;
+begin
+  Result := MdiBackgroundOf.Saturation;
+end;
+
+procedure TCustomForm.SetMdiBackgroundSaturation(AValue: Integer);
+begin
+  MdiBackgroundOf.Saturation := AValue;
+end;
+
+function TCustomForm.GetMdiBackgroundOpacity: Integer;
+begin
+  Result := MdiBackgroundOf.Opacity;
+end;
+
+procedure TCustomForm.SetMdiBackgroundOpacity(AValue: Integer);
+begin
+  MdiBackgroundOf.Opacity := AValue;
+end;
+
+procedure TCustomForm.MdiBackgroundChanged(ASender: TObject);
+begin
+  if Assigned(FMdiClient) then
+  begin
+    FMdiClient.Invalidate;
   end;
 end;
 

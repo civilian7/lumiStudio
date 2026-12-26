@@ -51,6 +51,8 @@ type
     FItems: TStringList;
     FMatchText: string;
     FSelectedIndex: Integer;
+    FPickedIndex: Integer;
+    FSelectFirst: Boolean;
     FOnFooter: TNotifyEvent;
     FOnPick: TSuggestPickEvent;
 
@@ -106,6 +108,15 @@ type
     /// <param name="AAnchor">기준 컨트롤(보통 검색 상자). 화면 좌표·폭을 여기서 얻습니다.</param>
     procedure ShowBelow(AAnchor: TWinControl);
 
+    /// <summary>
+    ///   화면의 한 점 아래에 팝업을 표시합니다. 편집기 캐럿 아래처럼 컨트롤 모서리가 아닌 자리에 띄울 때 씁니다.
+    ///   항목이 없으면 숨깁니다.
+    /// </summary>
+    /// <param name="AAnchor">배율(DPI)을 얻을 컨트롤. 키를 넘겨 줄 컨트롤이기도 합니다.</param>
+    /// <param name="AScreenPt">팝업의 왼쪽 위(화면 좌표). <see cref="ShowBelow"/> 처럼 조금 띄웁니다.</param>
+    /// <param name="AWidth">팝업 폭(화소). 최소 폭보다 작으면 최소 폭.</param>
+    procedure ShowAt(AAnchor: TWinControl; const AScreenPt: TPoint; AWidth: Integer);
+
     /// <summary>팝업을 숨깁니다.</summary>
     procedure HidePopup;
 
@@ -149,6 +160,20 @@ type
 
     /// <summary>항목을 골랐을 때 발생합니다(Enter·클릭).</summary>
     property OnPick: TSuggestPickEvent read FOnPick write FOnPick;
+
+    /// <summary>
+    ///   목록을 채우면 첫 항목을 골라 둡니다(기본 <c>False</c>). 자동완성처럼 Enter 한 번으로 받아들이게 할 때 켭니다.
+    /// </summary>
+    /// <remarks>
+    ///   주의: 검색 상자는 끈 채로 둔다 — 켜면 Enter 가 검색 대신 첫 제안을 고른다.
+    /// </remarks>
+    property SelectFirst: Boolean read FSelectFirst write FSelectFirst;
+
+    /// <summary>
+    ///   마지막으로 고른 항목 번호(<see cref="SetItems"/> 순서), 없으면 -1. <see cref="OnPick"/> 안에서 읽으면 지금 고른
+    ///   것입니다. 같은 글의 항목이 여럿일 때 글 대신 이것으로 가립니다.
+    /// </summary>
+    property PickedIndex: Integer read FPickedIndex;
   end;
 
 resourcestring
@@ -173,6 +198,7 @@ begin
 
   FItems := TStringList.Create;
   FSelectedIndex := -1;
+  FPickedIndex := -1;
   FHoverIndex := -1;
 
   Visible := False;
@@ -457,6 +483,7 @@ begin
   end;
 
   var LText := FItems[AIndex];
+  FPickedIndex := AIndex;
   HidePopup;
 
   if Assigned(FOnPick) then
@@ -492,6 +519,11 @@ begin
   // 주의: 목록이 바뀌면 선택을 반드시 초기화한다. 남겨 두면 이전 목록의 인덱스가 다른 항목을
   //   가리켜, Enter 를 눌렀을 때 엉뚱한 값이 들어간다.
   FSelectedIndex := -1;
+  if FSelectFirst and (FItems.Count > 0) then
+  begin
+    FSelectedIndex := 0;
+  end;
+
   FHoverIndex := -1;
   ScrollTop := 0;
 
@@ -500,6 +532,17 @@ begin
 end;
 
 procedure TSuggestView.ShowBelow(AAnchor: TWinControl);
+begin
+  if AAnchor = nil then
+  begin
+    HidePopup;
+    Exit;
+  end;
+
+  ShowAt(AAnchor, AAnchor.ClientToScreen(Point(0, AAnchor.Height)), AAnchor.Width);
+end;
+
+procedure TSuggestView.ShowAt(AAnchor: TWinControl; const AScreenPt: TPoint; AWidth: Integer);
 begin
   if (FItems.Count = 0) or (AAnchor = nil) then
   begin
@@ -517,9 +560,9 @@ begin
     ScaleForPPI(FAnchorPPI);
   end;
 
-  var LPt := AAnchor.ClientToScreen(Point(0, AAnchor.Height));
+  var LPt := AScreenPt;
   var LH := Min(RowCount, SUGGEST_MAX_VISIBLE) * ItemHeightPx + MulDiv(4, FAnchorPPI, 96);
-  var LW := Max(AAnchor.Width, MulDiv(160, FAnchorPPI, 96));
+  var LW := Max(AWidth, MulDiv(160, FAnchorPPI, 96));
 
   // 핸들을 먼저 확보한 뒤 SetBounds 한다 — 핸들 생성 전에는 필드만 바뀌고 실제 창 위치가
   // 핸들 생성 타이밍에 좌우된다(Vcl.CommandView 에서 같은 함정을 겪었다).

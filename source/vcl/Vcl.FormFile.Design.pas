@@ -153,6 +153,16 @@ begin
   Result := Result + '"';
 end;
 
+{ a picture's file as the form file names it: below the form's folder it is written from there (the build copies it
+  beside the program), another one keeps its full path }
+function PictureFileText(const ASourceName: string): string;
+begin
+  Result := ASourceName;
+  var Folder := if Assigned(GDesign) then ExtractFilePath(GDesign.FFileName) else '';
+  if (Folder <> '') and (Length(Result) > Length(Folder)) and SameText(Copy(Result, 1, Length(Folder)), Folder) then
+    Result := Copy(Result, Length(Folder) + 1, MaxInt).Replace(PathDelim, '/');
+end;
+
 type
   TFormWriter = class
     Output: TStringList;
@@ -399,9 +409,10 @@ begin
               else if Value is TPicture then
               begin
                 { a picture is the file it came from }
-                var Theirs := if PrototypeValue is TPicture then TPicture(PrototypeValue).SourceName else '';
-                if (TPicture(Value).SourceName <> '') and (TPicture(Value).SourceName <> Theirs) then
-                  Output.Add(Pad(AIndent) + Name + ' = file(' + QuoteText(TPicture(Value).SourceName) + ')');
+                var Mine := PictureFileText(TPicture(Value).SourceName);
+                var Theirs := if PrototypeValue is TPicture then PictureFileText(TPicture(PrototypeValue).SourceName) else '';
+                if (Mine <> '') and (Mine <> Theirs) then
+                  Output.Add(Pad(AIndent) + Name + ' = file(' + QuoteText(Mine) + ')');
               end
               else if Value is TStrings then
               begin

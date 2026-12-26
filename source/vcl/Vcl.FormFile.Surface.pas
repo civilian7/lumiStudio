@@ -8,7 +8,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  SysUtils, Classes, Types, System.UITypes, Vcl.Base.Forms, Vcl.WinControls, Vcl.FormFile;
+  SysUtils, Classes, Types, System.UITypes, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.WinControls, Vcl.FormFile, Vcl.Mdi.Background;
 {$ENDREGION}
 
 type
@@ -21,11 +21,24 @@ type
     FAlphaBlendValue: Byte;
     FBorderIcons: TBorderIcons;
     FKeyPreview: Boolean;
+    FMdiBackground: TMdiBackground;
     FPadding: TPadding;
+    procedure MdiBackgroundChanged(ASender: TObject);
+    function GetMdiBackground: Vcl.Base.Graphics.TPicture;
+    function GetMdiBackgroundOpacity: Integer;
+    function GetMdiBackgroundSaturation: Integer;
+    function GetMdiBackgroundStyle: TMdiBackgroundStyle;
+    function MdiArea: TRectF;
     procedure PaddingChanged(ASender: TObject);
+    procedure SetMdiBackground(AValue: Vcl.Base.Graphics.TPicture);
+    procedure SetMdiBackgroundOpacity(AValue: Integer);
+    procedure SetMdiBackgroundSaturation(AValue: Integer);
+    procedure SetMdiBackgroundStyle(AValue: TMdiBackgroundStyle);
     procedure SetPadding(AValue: TPadding);
   protected
     function AlignRect: TRectF; override;
+    procedure FormStyleChanged(AOld: TFormStyle); override;
+    procedure Paint(ACanvas: Vcl.Base.Graphics.TCanvas); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -36,6 +49,11 @@ type
     property KeyPreview: Boolean read FKeyPreview write FKeyPreview default False;
     property AlphaBlend: Boolean read FAlphaBlend write FAlphaBlend default False;
     property AlphaBlendValue: Byte read FAlphaBlendValue write FAlphaBlendValue default 255;
+    { an MDI main form's (Vcl.Forms): shown where the area of its children will be }
+    property MDIBackground: Vcl.Base.Graphics.TPicture read GetMdiBackground write SetMdiBackground;
+    property MDIBackgroundStyle: TMdiBackgroundStyle read GetMdiBackgroundStyle write SetMdiBackgroundStyle default mdbTile;
+    property MDIBackgroundSaturation: Integer read GetMdiBackgroundSaturation write SetMdiBackgroundSaturation default 100;
+    property MDIBackgroundOpacity: Integer read GetMdiBackgroundOpacity write SetMdiBackgroundOpacity default 100;
   end;
   TFormSurfaceClass = class of TFormSurface;
   TFrameSurface = class(TFormSurface)
@@ -53,15 +71,99 @@ implementation
 constructor TFormSurface.Create(AOwner: TComponent);
 begin
   FPadding := TPadding.Create;
+  FMdiBackground := TMdiBackground.Create;
   FAlphaBlendValue := 255;
   inherited Create(AOwner);
   FPadding.OnChange := PaddingChanged;
+  FMdiBackground.OnChange := MdiBackgroundChanged;
 end;
 
 destructor TFormSurface.Destroy;
 begin
   inherited Destroy;
+  FreeAndNil(FMdiBackground);
   FreeAndNil(FPadding);
+end;
+
+procedure TFormSurface.MdiBackgroundChanged(ASender: TObject);
+begin
+  if FormStyle = fsMDIForm then
+    Invalidate;
+end;
+
+function TFormSurface.GetMdiBackground: Vcl.Base.Graphics.TPicture;
+begin
+  Result := FMdiBackground.Picture;
+end;
+
+procedure TFormSurface.SetMdiBackground(AValue: Vcl.Base.Graphics.TPicture);
+begin
+  FMdiBackground.Picture := AValue;
+end;
+
+function TFormSurface.GetMdiBackgroundStyle: TMdiBackgroundStyle;
+begin
+  Result := FMdiBackground.Style;
+end;
+
+procedure TFormSurface.SetMdiBackgroundStyle(AValue: TMdiBackgroundStyle);
+begin
+  FMdiBackground.Style := AValue;
+end;
+
+function TFormSurface.GetMdiBackgroundSaturation: Integer;
+begin
+  Result := FMdiBackground.Saturation;
+end;
+
+procedure TFormSurface.SetMdiBackgroundSaturation(AValue: Integer);
+begin
+  FMdiBackground.Saturation := AValue;
+end;
+
+function TFormSurface.GetMdiBackgroundOpacity: Integer;
+begin
+  Result := FMdiBackground.Opacity;
+end;
+
+procedure TFormSurface.SetMdiBackgroundOpacity(AValue: Integer);
+begin
+  FMdiBackground.Opacity := AValue;
+end;
+
+procedure TFormSurface.FormStyleChanged(AOld: TFormStyle);
+begin
+  inherited;
+  if not FMdiBackground.Picture.Empty then
+    Invalidate;
+end;
+
+{ what the controls aligned to its edges leave: TMdiClient, aligned alClient, takes it when the form runs }
+function TFormSurface.MdiArea: TRectF;
+begin
+  Result := AlignRect;
+  for var I := 0 to ControlCount - 1 do
+  begin
+    var Child := Controls[I];
+    if not Child.Visible then
+      Continue;
+    case Child.Align of
+      alTop: if Child.Top + Child.Height > Result.Top then Result.Top := Child.Top + Child.Height;
+      alBottom: if Child.Top < Result.Bottom then Result.Bottom := Child.Top;
+      alLeft: if Child.Left + Child.Width > Result.Left then Result.Left := Child.Left + Child.Width;
+      alRight: if Child.Left < Result.Right then Result.Right := Child.Left;
+    end;
+  end;
+end;
+
+procedure TFormSurface.Paint(ACanvas: Vcl.Base.Graphics.TCanvas);
+begin
+  inherited;
+  if (FormStyle <> fsMDIForm) or FMdiBackground.Picture.Empty then
+    Exit;
+  var Area := MdiArea;
+  Area.Offset(ACanvas.OriginX, ACanvas.OriginY);
+  FMdiBackground.Paint(ACanvas.Target, ACanvas.TargetGeneration, Area);
 end;
 
 procedure TFormSurface.PaddingChanged(ASender: TObject);

@@ -492,7 +492,7 @@ end;
 
 function AnsiStrAlloc(Size: Cardinal): PAnsiChar;
 begin
-  Result:=StrAlloc(Size);
+  Result:=SysUtils.AnsiStrAlloc(Size);
 end;
 
 function AnsiStrComp(S1, S2: PAnsiChar): Integer;
@@ -1325,7 +1325,7 @@ end;
 
 function StrPas(const Str: PAnsiChar): AnsiString;
 begin
-  Result:=SysUtils.StrNextChar(Str);
+  Result:=Str;
 end;
 
 function StrPCopy(Dest: PAnsiChar; const Source: AnsiString): PAnsiChar;

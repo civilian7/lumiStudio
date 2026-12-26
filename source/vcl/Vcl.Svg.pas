@@ -258,11 +258,12 @@ type
     /// </summary>
     /// <param name="ABaseline">Y 좌표의 해석 기준. 기본값 <c>sbAuto</c> 는 SVG 기본(베이스라인).</param>
     /// <param name="ATransform">transform 속성 값. 회전 텍스트는 <c>SvgRotate(deg, cx, cy)</c> 로 만든다.</param>
+    /// <param name="ATextLength">0 보다 크면 보는 쪽이 글의 폭을 이 값에 맞춘다(<c>textLength</c>, 글자와 사이를 함께).</param>
     function AddText(AX, AY: Single; const AText: string; AFontSize: Single;
       const AStyle: TSvgStyle; const AFontFamily: string = 'sans-serif';
       AAnchor: TSvgTextAnchor = taStart; AWeight: TSvgFontWeight = fwNormal;
       AFontStyle: TSvgFontStyle = sfsNormal; ABaseline: TSvgBaseline = sbAuto;
-      const ATransform: string = ''): TSvgBuilder; overload;
+      const ATransform: string = ''; ATextLength: Single = 0): TSvgBuilder; overload;
     /// <summary>지정한 기준선 좌표에 텍스트를 추가하고 크기, 채움색, 글꼴, 가로 정렬을 지정한다.</summary>
     function AddText(AX, AY: Single; const AText: string;
       AFontSize: Single = 16; const AFill: string = '#000000';
@@ -531,6 +532,7 @@ type
     FClipDepth: Integer;
     FClipCounter: Integer;
     FGlowCounter: Integer;
+    FFitTextLength: Boolean;
     FFontBold: Boolean;
     FFontFamily: string;
     FFontItalic: Boolean;
@@ -671,6 +673,11 @@ type
     /// <param name="APath">저장할 파일 경로.</param>
     procedure SaveToFile(const APath: string);
 
+    /// <summary>
+    ///   True 면 글 조각마다 잰 폭을 <c>textLength</c> 로 적는다. 보는 쪽(브라우저)의 글꼴이 잰 글꼴과 달라도 글이
+    ///   옆 글과 겹치거나 틈이 벌어지지 않는다. 기본 False.
+    /// </summary>
+    property FitTextLength: Boolean read FFitTextLength write FFitTextLength;
     /// <summary>문서 높이(생성 시 지정).</summary>
     property Height: Integer read FHeight;
     /// <summary>문서 폭(생성 시 지정).</summary>
@@ -1225,7 +1232,7 @@ end;
 function TSvgBuilder.AddText(AX, AY: Single; const AText: string; AFontSize: Single;
   const AStyle: TSvgStyle; const AFontFamily: string; AAnchor: TSvgTextAnchor;
   AWeight: TSvgFontWeight; AFontStyle: TSvgFontStyle; ABaseline: TSvgBaseline;
-  const ATransform: string): TSvgBuilder;
+  const ATransform: string; ATextLength: Single): TSvgBuilder;
 const
   BASELINE_NAMES: array[TSvgBaseline] of string =
     ('', 'text-before-edge', 'central', 'text-after-edge');
@@ -1242,6 +1249,8 @@ begin
     LAttr := LAttr + ' font-style="italic"';
   if ABaseline <> sbAuto then
     LAttr := LAttr + Format(' dominant-baseline="%s"', [BASELINE_NAMES[ABaseline]]);
+  if ATextLength > 0 then
+    LAttr := LAttr + Format(' textLength="%s" lengthAdjust="spacingAndGlyphs"', [FloatStr(ATextLength)]);
   if ATransform <> '' then
     LAttr := LAttr + Format(' transform="%s"', [ATransform]);
 
@@ -3939,7 +3948,14 @@ begin
   FMeasurer.SetFont(FFontFamily, FFontSize, FFontBold, FFontItalic);
   var LLineHeight, LBaseline: Single;
   FMeasurer.MeasureTextLine(LLineHeight, LBaseline, AText);
-  FBuilder.AddText(AX, AY + LBaseline, AText, FontPx, FillStyle(AColor), FFontFamily, ANCHORS[AAlign], LWeight, LStyle, sbAuto, LTransform);
+  var LLength: Single := 0;
+  if FFitTextLength then
+  begin
+    LLength := FMeasurer.MeasureText(AText).Width;
+  end;
+
+  FBuilder.AddText(AX, AY + LBaseline, AText, FontPx, FillStyle(AColor), FFontFamily, ANCHORS[AAlign], LWeight, LStyle, sbAuto,
+    LTransform, LLength);
 end;
 
 procedure TSvgCanvas.DrawTextGlow(const ARect: TRect; const AText: string; AAlignment: TAlignment;
@@ -4297,76 +4313,6 @@ end;
 { ---- SCSvgGraphic ---- }
 
 
-{ 문자열에서 정수 부분을 파싱(공백/부호/소수 허용, 첫 숫자군만). }
-function ExtractNum(const AText: string; var APos: Integer): Integer;
-begin
-  var LLen := Length(AText);
-  while (APos <= LLen) and not CharInSet(AText[APos], ['0'..'9', '-', '.']) do
-  begin
-    Inc(APos);
-  end;
-
-  var LStart := APos;
-  while (APos <= LLen) and CharInSet(AText[APos], ['0'..'9', '-', '.']) do
-  begin
-    Inc(APos);
-  end;
-
-  Result := Trunc(StrToFloatDef(Copy(AText, LStart, APos - LStart), 0, TFormatSettings.Invariant));
-end;
-
-{ 태그 문자열 안에서 실제 속성으로 쓰인 AName 의 위치를 찾는다(없으면 0).
-  단어 경계 검사: 앞 문자가 공백/따옴표류여야 하고('stroke-width' 등 오매치 방지),
-  이름 뒤(공백 허용)에 '=' 가 와야 한다(style="width:..." 값 내부 오매치 방지). }
-function FindAttr(const ATag, AName: string): Integer;
-begin
-  Result := 0;
-  var LLen := Length(ATag);
-  var LFrom := 1;
-  repeat
-    var LPos := Pos(AName, ATag, LFrom);
-    if LPos <= 0 then
-    begin
-      Exit;
-    end;
-
-    // 이름 끝 다음부터 공백을 건너뛰고 '=' 인지 확인
-    var LAfter := LPos + Length(AName);
-    while (LAfter <= LLen) and CharInSet(ATag[LAfter], [' ', #9, #10, #13]) do
-    begin
-      Inc(LAfter);
-    end;
-
-    if (LPos > 1) and CharInSet(ATag[LPos - 1], [' ', #9, #10, #13, '"', '''']) and
-       (LAfter <= LLen) and (ATag[LAfter] = '=') then
-    begin
-      Exit(LPos);
-    end;
-
-    LFrom := LPos + 1;
-  until False;
-end;
-
-{ 길이 속성(width·height)의 값(px). 없거나 백분율이면 0. }
-function AttrLength(const ATag, AName: string): Integer;
-begin
-  Result := 0;
-  var LAt := FindAttr(ATag, AName);
-  if LAt <= 0 then
-  begin
-    Exit;
-  end;
-
-  var LP: Integer := LAt + Length(AName);
-  var LValue := ExtractNum(ATag, LP);
-  if (LP <= Length(ATag)) and (ATag[LP] = '%') then
-  begin
-    Exit;
-  end;
-
-  Result := LValue;
-end;
-
 destructor TSvgGraphic.Destroy;
 begin
   FreeAndNil(FCacheBmp);
@@ -4382,70 +4328,7 @@ end;
 
 procedure TSvgGraphic.ParseSize;
 begin
-  FWidth := 0;
-  FHeight := 0;
-  var LSvg := string(FSvg);
-
-  { <svg 루트 태그 구간(첫 '<svg' ~ 그 뒤 첫 '>')만 잘라 속성을 찾는다
-    — 주석/스타일/자식 요소의 stroke-width 등 오매치 방지 }
-  var LTag := '';
-  var LOpen := Pos('<svg', LSvg);
-  if LOpen > 0 then
-  begin
-    var LClose := Pos('>', LSvg, LOpen);
-    if LClose > LOpen then
-    begin
-      LTag := Copy(LSvg, LOpen, LClose - LOpen + 1);
-    end;
-  end;
-
-  if LTag = '' then
-  begin
-    LTag := LSvg;   // 루트 태그를 못 찾으면 기존처럼 전체에서 검색(방어적 폴백)
-  end;
-
-  { 주의: 고유 크기는 width·height 다 — viewBox 는 좌표계일 뿐이다. viewBox 를 먼저 쓰면 Material Symbols 처럼
-    width="24" viewBox="0 -960 960 960" 인 아이콘이 960 x 960 이 되어 AutoSize 인 TImage 가 40배로 커졌다.
-    백분율(width="100%")은 크기가 아니므로 건너뛰고, 없는 쪽만 viewBox 로 채운다. }
-  FWidth := AttrLength(LTag, 'width');
-  FHeight := AttrLength(LTag, 'height');
-
-  var LVb := FindAttr(LTag, 'viewBox');
-  if (LVb > 0) and ((FWidth <= 0) or (FHeight <= 0)) then
-  begin
-    var LP := LVb;
-    ExtractNum(LTag, LP);   // minx
-    ExtractNum(LTag, LP);   // miny
-    var LVbW := ExtractNum(LTag, LP);
-    var LVbH := ExtractNum(LTag, LP);
-
-    // 한쪽만 있으면 viewBox 의 비율로 다른 쪽을 정한다(브라우저와 같다).
-    if (FWidth > 0) and (LVbW > 0) then
-    begin
-      FHeight := Round(FWidth * LVbH / LVbW);
-    end
-    else
-    if (FHeight > 0) and (LVbH > 0) then
-    begin
-      FWidth := Round(FHeight * LVbW / LVbH);
-    end
-    else
-    begin
-      FWidth := LVbW;
-      FHeight := LVbH;
-    end;
-  end;
-
-  { 최종 기본값 }
-  if FWidth <= 0 then
-  begin
-    FWidth := 24;
-  end;
-
-  if FHeight <= 0 then
-  begin
-    FHeight := 24;
-  end;
+  SvgNaturalSize(string(FSvg), FWidth, FHeight);
 end;
 
 procedure TSvgGraphic.Draw(ACanvas: TCanvas; const ARect: TRect);

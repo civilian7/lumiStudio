@@ -1527,7 +1527,8 @@ begin
   Result.Surface.Parent := Backdrop;
   { the sheet before the form's controls are made: they are drawn with it from the start }
   ApplyDesignStyles(Result);
-  Result.Designed := TDesignedForm.Create(Result.Surface, Text, ExtractFileName(AFileName), BaseTexts);
+  { its full name: file("...") values are read beside it }
+  Result.Designed := TDesignedForm.Create(Result.Surface, Text, AFileName, BaseTexts);
   Result.IsDataModule := IsDataModuleUnit(UnitFile);
   { it is no window: no title bar, no caption buttons }
   Result.Backdrop.NoCaption := Result.IsDataModule;

@@ -582,6 +582,8 @@ check(code == 0 and result.get('ok') and not result.get('diagnostics'), 'app ser
 sys.path.insert(0, str(ROOT / 'tests' / 'app'))
 import app_services
 app_services.run_all(check, TEST_OUT / 'app' / 'AppTest.exe')
+import settings_location
+settings_location.run_all(check, TEST_OUT / 'app' / 'AppTest.exe')
 
 # 3. language server
 def frame(obj):

@@ -12,7 +12,21 @@ unit System.AppInfo;
     Machine    %PROGRAMDATA%\Company\App   for every user (administrators)
     Resources  <exe>\data                  what the application ships, read only (themes, highlighters, languages)
   A file named "portable" next to the executable keeps the writable ones in a "userdata" folder beside it (not in
-  "data": that is Resources); LUMI_APP_ROOT does the same for any folder (tests). }
+  "data": that is Resources); LUMI_APP_ROOT does the same for any folder (tests).
+
+  The settings files (a settings class's name.json, config.json, state.json) can live elsewhere: the place the user
+  chose (TSettingsLocations.Change, System.Settings) is written down in a small file and found again at the next
+  start. Only those files go there; the folders above stay what they are, so no other file of the application is
+  left behind by a choice. The first of these that is there decides:
+    1. LUMI_APP_ROOT                              nothing can be chosen
+    2. <LocalAppData>\Company\App\settings.<hash of the executable's folder>.location
+                                                  this user's choice for this copy of the application
+    3. <exe>\App.location                         for everyone who runs this copy; an application may ship it
+    4. <exe>\portable                             userdata, as ever
+    5. <LocalAppData>\Company\App\settings.location   this user's choice for the copies that have none of 2-4
+    6. the user's folders
+  A file that cannot be read, or that names a folder that is not there, is a problem (SettingsProblem) and never
+  skipped: going on to the next one would start with empty settings and save them. }
 
 interface
 
@@ -22,13 +36,54 @@ uses
 {$ENDREGION}
 
 type
+  { where the settings files are }
+  TSettingsLocation = (
+    { the user's folders: Config, and Data for state.json (the default) }
+    slUser,
+    { beside the executable, as App.settings.json: settings.json there is what the application ships }
+    slExe,
+    { <exe>\config }
+    slExeConfig,
+    { <exe>\userdata, as with a "portable" file }
+    slUserData,
+    { a folder the user chose, as App.settings.json (applications may share it) }
+    slCustom,
+    { under LUMI_APP_ROOT; it cannot be chosen, or left }
+    slAppRoot);
+
+  { the settings' place cannot be used, or cannot be changed }
+  ESettingsLocation = class(Exception);
+
+  { one place: its folders and the names of the files in it }
+  TSettingsPlace = record
+    Location: TSettingsLocation;
+    { state.json has its own folder in the user's folders and in userdata }
+    Folder, StateFolder: string;
+    { before every file's name, in a folder that is not the settings' alone }
+    Prefix: string;
+    { the file of the settings called AName ("settings", "config") }
+    function FileOf(const AName: string): string;
+    function StateFile: string;
+  end;
+
   TAppPaths = class
-  private
+  strict private
     FFolder, FExeDir, FRoot: string;
     FPortable: Boolean;
+    { the settings' place, read on first use and by RefreshSettings; any thread asks for it }
+    FPlace: TSettingsPlace;
+    FPlaceKnown: Boolean;
+    FProblem: string;
+    FLock: TRTLCriticalSection;
+    procedure ResolveSettings(out APlace: TSettingsPlace; out AProblem: string);
+    function GetPlace: TSettingsPlace;
+    function GetSettingsFolder: string;
+    function GetSettingsLocation: TSettingsLocation;
+    function GetSettingsProblem: string;
   public
     { ACompany may be empty: then the folders are just AName }
     constructor Create(const ACompany, AName: string);
+    destructor Destroy; override;
     { the folders of another name (TAppInfo when Title or Company changes) }
     procedure Rename(const ACompany, AName: string);
     function Config: string;
@@ -44,6 +99,30 @@ type
     property Portable: Boolean read FPortable;
     { the folder the writable ones are under when portable or LUMI_APP_ROOT is set, else '' }
     property Root: string read FRoot;
+
+    { where the settings files are now, and their folder (for a settings window) }
+    property SettingsLocation: TSettingsLocation read GetSettingsLocation;
+    property SettingsFolder: string read GetSettingsFolder;
+    { why they cannot be reached ('' when they can): the chosen folder is not there (a drive taken out), or the file
+      that names it is damaged. SettingsFile and StateFile raise then }
+    property SettingsProblem: string read GetSettingsProblem;
+    { the file of the settings called AName; raises ESettingsLocation when there is a SettingsProblem }
+    function SettingsFile(const AName: string): string;
+    { the windows' places }
+    function StateFile: string;
+
+    { For TSettingsLocations (System.Settings), which changes the place: }
+    { read again where the settings are (another copy of the application may have moved them) }
+    procedure RefreshSettings;
+    property Place: TSettingsPlace read GetPlace;
+    { another place; raises ESettingsLocation for a folder that cannot be one }
+    function PlaceOf(ALocation: TSettingsLocation; const AFolder: string): TSettingsPlace;
+    { the files that name the place: 3, 2 and 5 of the list above }
+    function ExeRecordFile: string;
+    function CopyRecordFile: string;
+    function UserRecordFile: string;
+    { what such a file says for APlace; AForThisCopy: CopyRecordFile's }
+    function RecordText(const APlace: TSettingsPlace; AForThisCopy: Boolean): string;
   end;
 
   { The application's identity and folders. Title and Company name the folders; Paths follows them when they
@@ -85,10 +164,98 @@ uses
   System.IOUtils;
 {$ENDREGION}
 
+const
+  { what a .location file calls each place (slAppRoot is never written) }
+  LocationNames: array[slUser..slCustom] of string = ('user', 'exe', 'config', 'userdata', 'folder');
+  MaxRecordSize = 4096;
+  { the files' names and a temporary one's tail still fit in MAX_PATH }
+  MaxFolderLength = 180;
+
+{$REGION 'TSettingsPlace'}
+function TSettingsPlace.FileOf(const AName: string): string;
+begin
+  Result := $'{Folder}\{Prefix}{AName}.json';
+end;
+
+function TSettingsPlace.StateFile: string;
+begin
+  Result := $'{StateFolder}\{Prefix}state.json';
+end;
+{$ENDREGION}
+
+{ a chosen folder in its one spelling, or why it cannot be one }
+function PlainFolder(const AFolder: string; out AResult, AProblem: string): Boolean;
+begin
+  AResult := ExcludeTrailingPathDelimiter(AFolder.Replace('/', '\'));
+  AProblem := '';
+  var OnDrive := (Length(AResult) >= 2) and CharInSet(AResult[1], ['A'..'Z', 'a'..'z']) and (AResult[2] = ':');
+  var OnServer := AResult.StartsWith('\\') and not AResult.StartsWith('\\?') and not AResult.StartsWith('\\.');
+  if Length(UnicodeString(AResult)) > MaxFolderLength then
+    AProblem := $'the folder''s path is longer than {MaxFolderLength} characters'
+  else if OnDrive and (Length(AResult) = 2) then
+    AProblem := $'"{AFolder}" is a whole drive, not a folder: any disk put there would be taken for it'
+  else if not OnServer and not (OnDrive and (AResult[3] = '\')) then
+    AProblem := $'"{AFolder}" is not a full path (C:\Folder or \\server\share)';
+  if AProblem = '' then
+  begin
+    var Parts := Copy(AResult, 3, MaxInt).Split(['\']);
+    if OnServer and (Length(Parts) < 2) then
+      AProblem := $'"{AFolder}" is not a full path (C:\Folder or \\server\share)';
+    { the part before the drive's first backslash is empty }
+    for var I := (if OnDrive then 1 else 0) to High(Parts) do
+    begin
+      { "." and ".." too: a name does not end with a dot or a space }
+      if (Parts[I] = '') or Parts[I].EndsWith('.') or Parts[I].EndsWith(' ') then
+        AProblem := $'"{AFolder}" is not a plain path';
+      for var Ch in Parts[I] do
+        if (Ch < ' ') or CharInSet(Ch, [':', '*', '?', '"', '<', '>', '|']) then
+          AProblem := $'"{AFolder}" is not a plain path';
+    end;
+  end;
+  Result := AProblem = '';
+end;
+
+{ a small text file whole; another program may be replacing it at this moment }
+function ReadRecord(const AFileName: string): string;
+begin
+  for var Attempt := 1 to 5 do
+    try
+      var Bytes := TFile.ReadAllBytes(AFileName);
+      if Length(Bytes) > MaxRecordSize then
+        raise ESettingsLocation.Create('it is too long');
+      var BomLength := if (Length(Bytes) >= 3) and (Bytes[0] = $EF) and (Bytes[1] = $BB) and (Bytes[2] = $BF) then 3
+        else 0;
+      Exit(TEncoding.UTF8.GetString(Bytes, BomLength, Length(Bytes) - BomLength));
+    except
+      on E: ESettingsLocation do
+        raise;
+      on E: Exception do
+        if Attempt = 5 then
+          raise
+        else
+          Sleep(20);
+    end;
+end;
+
+{ FNV-1a: the same folder gives the same name in every build }
+function FolderHash(const AFolder: string): string;
+begin
+  var Hash: UInt64 := UInt64($CBF29CE484222325);
+  for var Value in TEncoding.UTF8.GetBytes(AFolder.ToLower) do
+  begin
+    Hash := Hash xor Value;
+    {$PUSH}{$Q-}{$R-}
+    Hash := Hash * UInt64($100000001B3);
+    {$POP}
+  end;
+  Result := IntToHex(Int64(Hash), 16);
+end;
+
 {$REGION 'TAppPaths'}
 constructor TAppPaths.Create(const ACompany, AName: string);
 begin
   inherited Create;
+  InitCriticalSection(FLock);
   Rename(ACompany, AName);
   FExeDir := ExtractFilePath(ExpandFileName(ParamStr(0)));
   FRoot := GetEnvironmentVariable('LUMI_APP_ROOT');
@@ -102,9 +269,224 @@ begin
     FRoot := ExcludeTrailingPathDelimiter(ExpandFileName(FRoot));
 end;
 
+destructor TAppPaths.Destroy;
+begin
+  DoneCriticalSection(FLock);
+  inherited Destroy;
+end;
+
 procedure TAppPaths.Rename(const ACompany, AName: string);
 begin
-  FFolder := if ACompany <> '' then TPath.Combine(ACompany, AName) else AName;
+  EnterCriticalSection(FLock);
+  try
+    FFolder := if ACompany <> '' then TPath.Combine(ACompany, AName) else AName;
+    { the files that name the settings' place are called after the application }
+    FPlaceKnown := False;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
+function TAppPaths.PlaceOf(ALocation: TSettingsLocation; const AFolder: string): TSettingsPlace;
+begin
+  Result := Default(TSettingsPlace);
+  Result.Location := ALocation;
+  { the application's name, as a file's }
+  var FilePrefix := ExtractFileName(FFolder);
+  for var I := 1 to Length(FilePrefix) do
+    if (FilePrefix[I] < ' ') or CharInSet(FilePrefix[I], ['/', ':', '*', '?', '"', '<', '>', '|']) then
+      FilePrefix[I] := '_';
+  FilePrefix := FilePrefix + '.';
+  case ALocation of
+    slUser:
+    begin
+      Result.Folder := TPath.Combine(TPath.GetHomePath, FFolder);
+      Result.StateFolder := TPath.Combine(TPath.GetCachePath, FFolder);
+    end;
+    slExe:
+    begin
+      Result.Folder := ExeDir;
+      Result.Prefix := FilePrefix;
+    end;
+    slExeConfig:
+      Result.Folder := FExeDir + 'config';
+    slUserData:
+    begin
+      Result.Folder := FExeDir + 'userdata\config';
+      Result.StateFolder := FExeDir + 'userdata\data';
+    end;
+    slAppRoot:
+    begin
+      Result.Folder := FRoot + '\config';
+      Result.StateFolder := FRoot + '\data';
+    end;
+    slCustom:
+    begin
+      if not PlainFolder(AFolder, Result.Folder, var Problem) then
+        raise ESettingsLocation.Create('Settings folder: ' + Problem);
+      { one of the known places by its path: that place, so that it is found when the folder with the program moves }
+      for var Known in [slUser, slExe, slExeConfig, slUserData] do
+      begin
+        var KnownPlace := PlaceOf(Known, '');
+        if SameText(KnownPlace.Folder, Result.Folder) then
+          Exit(KnownPlace);
+      end;
+      Result.Prefix := FilePrefix;
+    end;
+  end;
+  if Result.StateFolder = '' then
+    Result.StateFolder := Result.Folder;
+end;
+
+function TAppPaths.ExeRecordFile: string;
+begin
+  Result := PlaceOf(slExe, '').Folder + '\' + PlaceOf(slExe, '').Prefix + 'location';
+end;
+
+function TAppPaths.CopyRecordFile: string;
+begin
+  Result := PlaceOf(slUser, '').StateFolder + $'\settings.{FolderHash(ExeDir)}.location';
+end;
+
+function TAppPaths.UserRecordFile: string;
+begin
+  Result := PlaceOf(slUser, '').StateFolder + '\settings.location';
+end;
+
+function TAppPaths.RecordText(const APlace: TSettingsPlace; AForThisCopy: Boolean): string;
+begin
+  Result := 'location=' + LocationNames[APlace.Location] + sLineBreak;
+  if APlace.Location = slCustom then
+    Result := Result + 'folder=' + APlace.Folder + sLineBreak;
+  if AForThisCopy then
+    Result := Result + 'exe=' + ExeDir + sLineBreak;
+end;
+
+procedure TAppPaths.ResolveSettings(out APlace: TSettingsPlace; out AProblem: string);
+
+  { the place AFileName names; what is wrong with the file is raised }
+  function PlaceIn(const AFileName: string): TSettingsPlace;
+  begin
+    var LocationName := '';
+    var ChosenFolder := '';
+    for var Line in ReadRecord(AFileName).Split([#13, #10]) do
+    begin
+      if Trim(Line) = '' then
+        Continue;
+      var Equals := Pos('=', Line);
+      var Key := Trim(Copy(Line, 1, Equals - 1));
+      var Value := Trim(Copy(Line, Equals + 1, MaxInt));
+      if (Key = 'location') and (LocationName = '') then
+        LocationName := Value
+      else if (Key = 'folder') and (ChosenFolder = '') then
+        ChosenFolder := Value
+      else if Key = 'exe' then
+      begin
+        if not SameText(Value, ExeDir) then
+          raise ESettingsLocation.Create($'it is for the program in {Value}');
+      end
+      else
+        raise ESettingsLocation.Create('it is damaged');
+    end;
+    for var Known := Low(LocationNames) to High(LocationNames) do
+      if LocationNames[Known] = LocationName then
+        Exit(PlaceOf(Known, ChosenFolder));
+    raise ESettingsLocation.Create($'it names no place that is known ("{LocationName}")');
+  end;
+
+begin
+  AProblem := '';
+  if (FRoot <> '') and not FPortable then
+  begin
+    APlace := PlaceOf(slAppRoot, '');
+    Exit;
+  end;
+  for var RecordFile in [CopyRecordFile, ExeRecordFile, FExeDir + 'portable', UserRecordFile] do
+  begin
+    if not FileExists(RecordFile) then
+      Continue;
+    { asked when the application started: a file put there since does not move what is running }
+    if SameText(RecordFile, FExeDir + 'portable') then
+    begin
+      if not FPortable then
+        Continue;
+      APlace := PlaceOf(slUserData, '');
+      Exit;
+    end;
+    try
+      APlace := PlaceIn(RecordFile);
+      { the other places are made when they are first written; this one was there when it was chosen }
+      if (APlace.Location = slCustom) and not DirectoryExists(APlace.Folder) then
+        AProblem := $'The settings are in {APlace.Folder}, which cannot be reached ({RecordFile} says so)';
+    except
+      on E: Exception do
+      begin
+        APlace := Default(TSettingsPlace);
+        AProblem := $'Where the settings are cannot be read from {RecordFile}: {E.Message}';
+      end;
+    end;
+    Exit;
+  end;
+  APlace := PlaceOf(if FPortable then slUserData else slUser, '');
+end;
+
+procedure TAppPaths.RefreshSettings;
+begin
+  EnterCriticalSection(FLock);
+  try
+    ResolveSettings(FPlace, FProblem);
+    FPlaceKnown := True;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
+function TAppPaths.GetPlace: TSettingsPlace;
+begin
+  EnterCriticalSection(FLock);
+  try
+    if not FPlaceKnown then
+      RefreshSettings;
+    Result := FPlace;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
+function TAppPaths.GetSettingsProblem: string;
+begin
+  EnterCriticalSection(FLock);
+  try
+    if not FPlaceKnown then
+      RefreshSettings;
+    Result := FProblem;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+end;
+
+function TAppPaths.GetSettingsLocation: TSettingsLocation;
+begin
+  Result := Place.Location;
+end;
+
+function TAppPaths.GetSettingsFolder: string;
+begin
+  Result := Place.Folder;
+end;
+
+function TAppPaths.SettingsFile(const AName: string): string;
+begin
+  if SettingsProblem <> '' then
+    raise ESettingsLocation.Create(SettingsProblem);
+  Result := Place.FileOf(AName);
+end;
+
+function TAppPaths.StateFile: string;
+begin
+  if SettingsProblem <> '' then
+    raise ESettingsLocation.Create(SettingsProblem);
+  Result := Place.StateFile;
 end;
 
 function TAppPaths.Config: string;

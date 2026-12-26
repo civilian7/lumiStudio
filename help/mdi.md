@@ -45,6 +45,36 @@ end;
 | `Next`, `Previous` | 다음, 이전 자식 창으로 갑니다. |
 | `WindowMenu` | 이 메뉴 항목 아래에 열린 창의 목록을 붙입니다. |
 | `MDIOptions` | 아래 "델파이보다 나은 점"의 선택 사항 |
+| `MDIBackground` | 자식 창 뒤에 깔리는 그림 |
+| `MDIBackgroundStyle` | 그 그림을 넣는 방식 |
+| `MDIBackgroundSaturation` | 그 그림의 채도. 0은 회색조, 100은 원래 색(기본값) |
+| `MDIBackgroundOpacity` | 그 그림의 불투명도. 작을수록 배경색과 섞여 연해집니다. 0은 보이지 않고 100은 그대로(기본값) |
+
+### 배경 그림
+
+`MDIBackground`에 그림을 넣으면 자식 창 뒤의 영역에 보입니다. 인스펙터에서 `...` 단추로 파일을 고르면 디자인 화면에도 나타납니다. PNG, JPEG, BMP, GIF, ICO, TIFF와 SVG를 읽습니다. 델파이에는 없는 속성입니다.
+
+| `MDIBackgroundStyle` | 보이는 모습 |
+|---|---|
+| `mdbTile` | 왼쪽 위부터 되풀이해 채웁니다. 기본값입니다. |
+| `mdbStretch` | 늘려서 영역 전체를 채웁니다. 가로세로 비율은 지키지 않습니다. |
+| `mdbCenter` | 제 크기로 가운데에 놓습니다. 영역보다 크면 가운데 부분만 보입니다. |
+
+```pascal
+MDIBackground.LoadFromFile('logo.png');
+MDIBackgroundStyle := mdbCenter;
+```
+
+폼 파일에는 이렇게 적힙니다. 그림 파일을 폼과 같은 폴더나 그 아래에 두면 빌드할 때 실행 파일 옆으로 복사됩니다. 다른 곳의 그림은 전체 경로로 적히고 복사되지 않습니다.
+
+```
+MDIBackground = file("images/logo.png")
+MDIBackgroundStyle = mdbCenter
+```
+
+그림이 덮지 않는 곳과 투명한 곳에는 원래 배경색이 보입니다. 화면 배율이 150%이면 그림도 1.5배로 커집니다. `TImage`와 같습니다. 그림이 자식 창보다 눈에 띄면 색과 세기를 낮춥니다. 예를 들어 `MDIBackgroundSaturation := 30`, `MDIBackgroundOpacity := 25`로 둡니다. 둘 다 0에서 100까지이고, 벗어난 값을 넣으면 `ERangeError`가 납니다.
+
+코드에서 그림을 바꾸면 바로 다시 그리고, `MDIBackground.Clear`로 지웁니다.
 
 ## 자식 창
 

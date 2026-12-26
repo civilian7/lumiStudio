@@ -9,7 +9,8 @@ program MdiTest;
 uses
   LumiTests,
   MdiTests,
-  MdiParityTests;
+  MdiParityTests,
+  MdiBackgroundTests;
 {$ENDREGION}
 
 begin

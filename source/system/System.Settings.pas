@@ -10,6 +10,9 @@ unit System.Settings;
   "portable" file next to the executable keeps the writable ones in
   <exe>\userdata, LUMI_APP_ROOT in any folder (tests).
 
+  TSettingsLocations: the user chooses where the settings files are (beside
+  the executable, a folder of their own ...), while the application runs.
+
   Settings: any object. Its published properties are read and written by
   RTTI, nested objects are groups, attributes say the rest:
 
@@ -31,7 +34,8 @@ unit System.Settings;
     1. the object's values when it is loaded (its defaults)
     2. name.json next to the executable (shipped with the application)
     3. Machine\name.json (an administrator's policy)
-    4. Config\name.json (the user's: the only one Save writes)
+    4. Config\name.json (the user's: the only one Save writes), or where
+       the user keeps the settings (Paths.SettingsFile)
     5. environment variables PREFIX_PATH (APPTEST_PAGESIZE,
        APPTEST_WINDOW_WIDTH) and command-line options --set Path=Value;
        never saved
@@ -100,6 +104,52 @@ type
     procedure Delete(const AKey: string);
   end;
 
+  { Change found other settings where the settings are to go: whose are to be used? }
+  TExistingSettings = (
+    { ask: ESettingsExist, and nothing is changed }
+    esRaise,
+    { those: the application reads them; only a file that is missing there is copied. Also the way on when the
+      settings in use cannot be reached }
+    esUse,
+    { the application's own; the files that were there are kept beside them (.bak) }
+    esOverwrite);
+
+  { other settings are where the settings were to go (Files) }
+  ESettingsExist = class(ESettingsLocation)
+  public
+    Files: TArray<string>;
+  end;
+
+  { what TSettingsLocations.Check found }
+  TSettingsLocationCheck = record
+    Usable: Boolean;
+    { why not }
+    Problem: string;
+    { the folder it would be }
+    Folder: string;
+    { settings files there that differ from the ones in use: Change needs to be told what to do with them }
+    ExistingFiles: TArray<string>;
+  end;
+
+  { Where the settings files are: the application's settings (LoadSettings), its values (TAppConfig.Default) and the
+    windows' places. Where they are now: TAppInfo.Paths.SettingsLocation, SettingsFolder.
+      if Application.SettingsLocations.Check(slExe).Usable then
+        Application.SettingsLocations.Change(slExe);
+    Change copies the files, reads the copies back, and only then writes down the new place: until that moment the
+    old files are the settings, and whatever stops it - an error, the power - leaves them so. The old files are
+    never removed: another user, or another copy of the application, may be using them. What was loaded stays
+    loaded, and what is saved from now on goes to the new place. [Secret] properties are in the Windows Credential
+    Manager wherever the files are. }
+  TSettingsLocations = class sealed
+  public
+    { can the settings be there? Nothing is changed. AFolder: slCustom's, a full path }
+    class function Check(ALocation: TSettingsLocation; const AFolder: string = ''): TSettingsLocationCheck;
+    { move there; raises ESettingsLocation, ESettingsExist or the file's error, and then nothing has changed }
+    class procedure Change(ALocation: TSettingsLocation; const AFolder: string = '';
+      AExisting: TExistingSettings = esRaise);
+  end;
+  TSettingsLocationsClass = class of TSettingsLocations;
+
   { What to do for an older settings file: AValues is the file as read
     (version AFromVersion); rename or convert what changed since, e.g.
     AValues.Rename('Size', 'PageSize'). }
@@ -116,7 +166,10 @@ type
     FMigration: TSettingsMigration;
     FDefaults, FBase, FUser, FOverrides: TFlatJson;
     FProblems: TStringList;
-    FUserStamp: string;
+    { the user's file as last read or written, and its stamp then }
+    FUserFile, FUserStamp: string;
+    { it was there but could not be read: kept as .bad by the next save }
+    FUserUnread: Boolean;
     FOnChanged: TNotifyEvent;
     function ReadLayer(const AFileName: string; ALayer: TFlatJson; out AMigrated: Boolean): Boolean;
     procedure ApplyLayer(ALayer: TFlatJson; const ASource: string);
@@ -124,6 +177,9 @@ type
     procedure ReadSecrets;
     procedure WriteSecrets;
     function UserFile: string;
+    { the settings are in another place now (TSettingsLocations.Change, here or in another copy of the application):
+      go on there. When what is there is not what was read here, True and AReload reads it; else it raises }
+    function Follow(AReload: Boolean): Boolean;
   public
     { the file's name and version come from the target class's
       [Persistent(...)]; AEnvPrefix names the environment variables (APPTEST:
@@ -159,8 +215,15 @@ type
     FValues: TFlatJson;
     FAutoSave: Boolean;
     FLoadError: string;
+    { Default: the file is where the settings are, wherever that is }
+    FFollows: Boolean;
+    FStamp: string;
     { every thread may use it (Default is the whole program's): the values and the file under one lock }
     FLock: TCriticalSection;
+    { under the lock: before a change, and before the file is written }
+    procedure Follow(AReload: Boolean);
+    procedure BeforeChange;
+    procedure ReadFile;
     procedure Changed;
     function TryGet(const AName: string; out AJson: string): Boolean;
     procedure Put(const AName, AJson: string);
@@ -204,14 +267,14 @@ type
     class function GetDefault: TAppConfig; static;
     class destructor Destroy;
   public
-    { The application's own values, for every unit (Application.Config is this one): TAppInfo.Paths.Config\config.json,
-      made on first use. }
+    { The application's own values, for every unit (Application.Config is this one): config.json in Paths.Config, or
+      where the user keeps the settings; made on first use. }
     class property Default: TAppConfig read GetDefault;
     { Default was made: its file is fixed (the application's name can no longer change) }
     class function HasDefault: Boolean; static;
   end;
 
-  { A window's place, for TForm.RememberState (Data\state.json). }
+  { A window's place, for TForm.RememberState (Data\state.json, or where the user keeps the settings). }
   TWindowState = record
     Left, Top, Width, Height, Dpi: Integer;
     Maximized: Boolean;
@@ -236,11 +299,14 @@ procedure WriteFileAtomic(const AFileName, AText: string);
 implementation
 
 uses
-  Variants, System.TypInfoExt, System.CommandLine, System.Json,
-  Win32.Foundation, Win32.UI.Shell, Win32.System.Com, Win32.Storage.FileSystem, Win32.Security.Credentials;
+  Variants, System.TypInfoExt, System.CommandLine, System.Json, System.AtomicFile, System.IOUtils,
+  Win32.Foundation, Win32.UI.Shell, Win32.System.Com, Win32.Storage.FileSystem, Win32.Security.Credentials,
+  Win32.System.Threading;
 
 var
   Invariant: TFormatSettings;
+  { the settings objects in use: they follow when the settings move (the main thread's, as they are) }
+  Stores: TList;
 
 const
   JsonBool: array[Boolean] of string = ('false', 'true');
@@ -657,6 +723,64 @@ begin
     end;
 end;
 
+{ last write time and size: changes when anyone writes the file }
+function FileStamp(const AFileName: string): string;
+var
+  Attributes: WIN32_FILE_ATTRIBUTE_DATA;
+begin
+  Result := '-';
+  if GetFileAttributesExW(PWideChar(UnicodeString(AFileName)), GetFileExInfoStandard, @Attributes) then
+    with Attributes do
+      Result := $'{ftLastWriteTime.dwHighDateTime}.{ftLastWriteTime.dwLowDateTime}.{nFileSizeLow}';
+end;
+
+{ the same bytes, or neither is there }
+function SameFiles(const AFirst, ASecond: string): Boolean;
+begin
+  if not FileExists(AFirst) or not FileExists(ASecond) then
+    Exit(FileExists(AFirst) = FileExists(ASecond));
+  var First := TFile.ReadAllBytes(AFirst);
+  var Second := TFile.ReadAllBytes(ASecond);
+  Result := (Length(First) = Length(Second)) and
+    ((Length(First) = 0) or CompareMem(@First[0], @Second[0], Length(First)));
+end;
+
+{ One copy of the application at a time writes the settings or moves them: what one saves while another copies the
+  files would stay behind in the old place. 0 when Windows does not let this process have the mutex (another copy
+  runs as administrator): then as if it ran alone. }
+function EnterSettings: HANDLE;
+begin
+  var Name := $'{TAppInfo.Company}.{TAppInfo.Title}'.ToLower.Replace('\', '_');
+  Result := CreateMutexW(nil, False, PWideChar(UnicodeString($'Local\lumi.settings.{Name}')));
+  if Result = 0 then
+    Exit;
+  var Waited := WaitForSingleObject(Result, 15000);
+  { abandoned: the copy that had it is gone; every file it wrote is whole }
+  if (Waited <> WAIT_OBJECT_0) and (Waited <> WAIT_ABANDONED) then
+  begin
+    CloseHandle(Result);
+    raise ESettingsLocation.Create('Another copy of the application is using the settings; try again');
+  end;
+end;
+
+procedure LeaveSettings(AMutex: HANDLE);
+begin
+  if AMutex = 0 then
+    Exit;
+  ReleaseMutex(AMutex);
+  CloseHandle(AMutex);
+end;
+
+{ a file that could not be read is put aside before another takes its place }
+procedure KeepUnread(const AFileName, AError: string);
+begin
+  if not FileExists(AFileName) then
+    Exit;
+  DeleteFile(AFileName + '.bad');
+  if not RenameFile(AFileName, AFileName + '.bad') then
+    raise EInOutError.Create(AError);
+end;
+
 { ---- TSettingsStore ---- }
 
 constructor TSettingsStore.Create(ATarget: TObject; APaths: TAppPaths; ASecrets: TSecrets; const AEnvPrefix: string;
@@ -684,10 +808,19 @@ begin
   FOverrides := TFlatJson.Create;
   FProblems := TStringList.Create;
   ReadObject(FTarget, FDefaults);
+  if not Assigned(Stores) then
+    Stores := TList.Create;
+  Stores.Add(Self);
 end;
 
 destructor TSettingsStore.Destroy;
 begin
+  if Assigned(Stores) then
+  begin
+    Stores.Remove(Self);
+    if Stores.Count = 0 then
+      FreeAndNil(Stores);
+  end;
   FProblems.Free;
   FOverrides.Free;
   FUser.Free;
@@ -698,7 +831,36 @@ end;
 
 function TSettingsStore.UserFile: string;
 begin
-  Result := $'{FPaths.Config}\{FName}.json';
+  Result := FPaths.SettingsFile(FName);
+end;
+
+function TSettingsStore.Follow(AReload: Boolean): Boolean;
+begin
+  FPaths.RefreshSettings;
+  var NewFile := UserFile;
+  Result := False;
+  if SameText(NewFile, FUserFile) then
+    Exit;
+  { saved without having been loaded: there is nothing it could lose sight of }
+  if not AReload and (FUserFile = '') and (FUserStamp = '') then
+  begin
+    FUserFile := NewFile;
+    Exit;
+  end;
+  { a copy of what was read here (the old files stay): nothing to read }
+  if (FileStamp(FUserFile) = FUserStamp) and SameFiles(FUserFile, NewFile) then
+  begin
+    FUserFile := NewFile;
+    FUserStamp := FileStamp(NewFile);
+    Exit;
+  end;
+  if not AReload then
+    raise ESettingsLocation.Create($'The settings are in {NewFile} now, and they are not the ones that were loaded: ' +
+      'load them again before saving');
+  Reload;
+  if Assigned(FOnChanged) then
+    FOnChanged(Self);
+  Result := True;
 end;
 
 procedure TSettingsStore.ApplyLayer(ALayer: TFlatJson; const ASource: string);
@@ -805,26 +967,22 @@ begin
     end);
 end;
 
-{ last write time and size: changes when anyone writes the file }
-function FileStamp(const AFileName: string): string;
-var
-  Attributes: WIN32_FILE_ATTRIBUTE_DATA;
-begin
-  Result := '-';
-  if GetFileAttributesExW(PWideChar(UnicodeString(AFileName)), GetFileExInfoStandard, @Attributes) then
-    with Attributes do
-      Result := $'{ftLastWriteTime.dwHighDateTime}.{ftLastWriteTime.dwLowDateTime}.{nFileSizeLow}';
-end;
-
 procedure TSettingsStore.Reload;
 begin
+  FPaths.RefreshSettings;
+  if FUserFile = '' then
+    FUserStamp := 'not read';
+  { raises when the settings cannot be reached: going on without them would save the defaults in their place }
+  var FileToRead := UserFile;
   FProblems.Clear;
   FBase.Assign(FDefaults);
   ApplyLayer(FDefaults, 'defaults');
   { the shipped file, then the administrator's: together the base Save compares with }
   var Layer := autofree TFlatJson.Create;
   for var LayerFile in [$'{FPaths.ExeDir}\{FName}.json', $'{FPaths.Machine}\{FName}.json'] do
-    if ReadLayer(LayerFile, Layer, _) then
+    { the user's own file is not a layer below itself (LUMI_APP_ROOT above the executable's "config" folder): every
+      saved value would equal the base, and the next save would leave it out }
+    if not SameText(ExpandFileName(LayerFile), ExpandFileName(FileToRead)) and ReadLayer(LayerFile, Layer, _) then
     begin
       ApplyLayer(Layer, LayerFile);
       for var Index := 0 to Layer.Count - 1 do
@@ -832,9 +990,10 @@ begin
           FBase.Put(Layer.Path(Index), Layer.Json(Index));
     end;
   { the user's }
-  FUserStamp := FileStamp(UserFile);
-  ReadLayer(UserFile, FUser, var Migrated);
-  ApplyLayer(FUser, UserFile);
+  FUserFile := FileToRead;
+  FUserStamp := FileStamp(FileToRead);
+  FUserUnread := not ReadLayer(FileToRead, FUser, var Migrated) and FileExists(FileToRead);
+  ApplyLayer(FUser, FileToRead);
   ReadSecrets;
   ReadOverrides;
   ApplyLayer(FOverrides, 'override');
@@ -844,6 +1003,9 @@ end;
 
 procedure TSettingsStore.Save;
 begin
+  var Mutex := EnterSettings;
+  defer LeaveSettings(Mutex);
+  Follow(False);
   var Current := autofree TFlatJson.Create;
   var ToWrite := autofree TFlatJson.Create;
   ReadObject(FTarget, Current);
@@ -866,16 +1028,25 @@ begin
   for var Index := 0 to FUser.Count - 1 do
     if FDefaults.IndexOf(FUser.Path(Index)) < 0 then
       ToWrite.Put(FUser.Path(Index), FUser.Json(Index));
-  ToWrite.SaveToFile(UserFile);
+  if FUserUnread then
+    KeepUnread(FUserFile, $'{FUserFile} could not be read, and is not written over');
+  FUserUnread := False;
+  ToWrite.SaveToFile(FUserFile);
   ToWrite.Remove('$version');
   FUser.Assign(ToWrite);
-  FUserStamp := FileStamp(UserFile);
+  FUserStamp := FileStamp(FUserFile);
   WriteSecrets;
 end;
 
 function TSettingsStore.CheckForChanges: Boolean;
 begin
-  Result := FileStamp(UserFile) <> FUserStamp;
+  FPaths.RefreshSettings;
+  { a drive that was taken out may come back: saving says so, looking does not }
+  if FPaths.SettingsProblem <> '' then
+    Exit(False);
+  if Follow(True) then
+    Exit(True);
+  Result := FileStamp(FUserFile) <> FUserStamp;
   if Result then
   begin
     Reload;
@@ -936,7 +1107,8 @@ begin
   if not Assigned(FDefault) then
   begin
     { two threads asking at once: one is kept }
-    var Made := TAppConfig.Create(TAppInfo.Paths.Config + '\config.json');
+    var Made := TAppConfig.Create(TAppInfo.Paths.SettingsFile('config'));
+    Made.FFollows := True;
     if InterlockedCompareExchange(Pointer(FDefault), Pointer(Made), nil) <> nil then
       Made.Free;
   end;
@@ -984,6 +1156,7 @@ procedure TAppConfig.Put(const AName, AJson: string);
 begin
   FLock.Enter;
   try
+    BeforeChange;
     FValues.Put(AName, AJson);
     Changed;
   finally
@@ -991,39 +1164,82 @@ begin
   end;
 end;
 
+procedure TAppConfig.ReadFile;
+begin
+  FLoadError := '';
+  FStamp := FileStamp(FFileName);
+  try
+    FValues.LoadFromFile(FFileName);
+  except
+    on E: Exception do
+    begin
+      FValues.Clear;
+      FLoadError := E.Message;
+    end;
+  end;
+end;
+
 procedure TAppConfig.Reload;
 begin
   FLock.Enter;
   try
-    FLoadError := '';
-    try
-      FValues.LoadFromFile(FFileName);
-    except
-      on E: Exception do
-      begin
-        FValues.Clear;
-        FLoadError := E.Message;
-      end;
+    if FFollows then
+    begin
+      TAppInfo.Paths.RefreshSettings;
+      FFileName := TAppInfo.Paths.SettingsFile('config');
     end;
+    ReadFile;
   finally
     FLock.Leave;
   end;
+end;
+
+{ as TSettingsStore.Follow }
+procedure TAppConfig.Follow(AReload: Boolean);
+begin
+  if not FFollows then
+    Exit;
+  TAppInfo.Paths.RefreshSettings;
+  var NewFile := TAppInfo.Paths.SettingsFile('config');
+  if SameText(NewFile, FFileName) then
+    Exit;
+  if (FileStamp(FFileName) = FStamp) and SameFiles(FFileName, NewFile) then
+  begin
+    FFileName := NewFile;
+    FStamp := FileStamp(NewFile);
+    Exit;
+  end;
+  if not AReload then
+    raise ESettingsLocation.Create($'The settings are in {NewFile} now, and they are not the ones that were read: ' +
+      'Reload before saving');
+  FFileName := NewFile;
+  ReadFile;
+end;
+
+{ saved at once: the change is made to what is in the file, wherever that is now. With AutoSave off the values here
+  are not the file's, and Save is where it matters }
+procedure TAppConfig.BeforeChange;
+begin
+  if FAutoSave then
+    Follow(True);
 end;
 
 procedure TAppConfig.Save;
 begin
   FLock.Enter;
   try
+    var Mutex: HANDLE := if FFollows then EnterSettings else 0;
+    defer LeaveSettings(Mutex);
+    Follow(False);
     { a file that could not be read is kept beside the new one (.bad): the store started empty, and saving it over
       the file took every setting the user had for one damaged character }
-    if (FLoadError <> '') and FileExists(FFileName) then
+    if FLoadError <> '' then
     begin
-      DeleteFile(FFileName + '.bad');
-      if not RenameFile(FFileName, FFileName + '.bad') then
-        raise EInOutError.Create(FLoadError);
+      KeepUnread(FFileName, FLoadError);
       FLoadError := '';
     end;
     FValues.SaveToFile(FFileName);
+    FStamp := FileStamp(FFileName);
   finally
     FLock.Leave;
   end;
@@ -1114,6 +1330,7 @@ procedure TAppConfig.Delete(const AName: string);
 begin
   FLock.Enter;
   defer FLock.Leave;
+  BeforeChange;
   var Prefix := AName + '.';
   var Removed := False;
   for var I := FValues.Count - 1 downto 0 do
@@ -1165,6 +1382,7 @@ begin
   var Group := if AGroup = '' then DefaultGroupOf(ASource) else AGroup;
   FLock.Enter;
   defer FLock.Leave;
+  BeforeChange;
   { the group is written whole: what the object no longer has is not left behind }
   var Saved := FAutoSave;
   FAutoSave := False;
@@ -1202,11 +1420,6 @@ end;
 
 { ---- window state ---- }
 
-function StateFile(APaths: TAppPaths): string;
-begin
-  Result := APaths.Data + '\state.json';
-end;
-
 function ReadWindowState(APaths: TAppPaths; const AKey: string; out AState: TWindowState): Boolean;
 var
   Store: TFlatJson;
@@ -1219,7 +1432,7 @@ var
 begin
   AState := Default(TWindowState);
   Store := autofree TFlatJson.Create;
-  if not (try Store.LoadFromFile(StateFile(APaths)) except False) then
+  if not (try Store.LoadFromFile(APaths.StateFile) except False) then
     Exit(False);
   Result := ReadInt('left', AState.Left) and ReadInt('top', AState.Top) and ReadInt('width', AState.Width) and
     ReadInt('height', AState.Height) and ReadInt('dpi', AState.Dpi) and (AState.Width > 0) and
@@ -1230,8 +1443,13 @@ end;
 procedure WriteWindowState(APaths: TAppPaths; const AKey: string; const AState: TWindowState);
 begin
   var Store := autofree TFlatJson.Create;
+  var Mutex := EnterSettings;
+  defer LeaveSettings(Mutex);
+  { written as the application ends: where the settings are by then }
+  APaths.RefreshSettings;
+  var FileToWrite := APaths.StateFile;
   try
-    Store.LoadFromFile(StateFile(APaths));
+    Store.LoadFromFile(FileToWrite);
   except
     Store.Clear;  { a damaged file: start again }
   end;
@@ -1241,7 +1459,339 @@ begin
   Store.Put($'{AKey}.height', IntToStr(AState.Height));
   Store.Put($'{AKey}.dpi', IntToStr(AState.Dpi));
   Store.Put($'{AKey}.maximized', JsonBool[AState.Maximized]);
-  Store.SaveToFile(StateFile(APaths));
+  Store.SaveToFile(FileToWrite);
+end;
+
+{ ---- where the settings are ---- }
+
+{ why files cannot be made in AFolder ('' when they can). Tried, not asked: the rights of a folder, a share and a
+  write-protected disk are not told by one question. The folder itself is not made. }
+function FolderProblem(const AFolder: string): string;
+begin
+  var Existing := AFolder;
+  while not DirectoryExists(Existing) do
+  begin
+    if FileExists(Existing) then
+      Exit($'{Existing} is a file, not a folder');
+    var Parent := ExtractFileDir(Existing);
+    if (Parent = '') or (Parent = Existing) then
+      Exit($'{AFolder} cannot be reached');
+    Existing := Parent;
+  end;
+  var Probe := UnicodeString($'{ExcludeTrailingPathDelimiter(Existing)}\~lumi{GetCurrentProcessId}.tmp');
+  if Existing <> AFolder then
+  begin
+    { its first missing folder }
+    if not CreateDirectoryW(PWideChar(Probe)) then
+      Exit($'{AFolder} cannot be made: {SysErrorMessage(GetLastError)}');
+    RemoveDirectoryW(PWideChar(Probe));
+    Exit('');
+  end;
+  var ProbeFile := CreateFileW(PWideChar(Probe), GENERIC_WRITE, FILE_SHARE_MODE(0), nil, CREATE_ALWAYS,
+    FILE_FLAG_DELETE_ON_CLOSE, 0);
+  if ProbeFile = INVALID_HANDLE_VALUE then
+    Exit($'{AFolder} cannot be written to: {SysErrorMessage(GetLastError)}');
+  CloseHandle(ProbeFile);
+  Result := '';
+end;
+
+function PlaceProblem(const APlace: TSettingsPlace): string;
+begin
+  Result := FolderProblem(APlace.Folder);
+  if (Result = '') and (APlace.StateFolder <> APlace.Folder) then
+    Result := FolderProblem(APlace.StateFolder);
+end;
+
+function SamePlace(const AFirst, ASecond: TSettingsPlace): Boolean;
+begin
+  Result := SameText(AFirst.FileOf('settings'), ASecond.FileOf('settings')) and
+    SameText(AFirst.StateFile, ASecond.StateFile);
+end;
+
+const
+  CannotLeaveRoot = 'The settings are where LUMI_APP_ROOT says; they cannot be moved';
+
+type
+  { one settings file, where it is and where it would be }
+  TSettingsMove = record
+    Source, Target: string;
+  end;
+
+{ The settings files of the place in use, with their files in APlace: those of the objects in use, config.json, the
+  windows' places, and the settings an earlier run saved (they carry "$version") that this one has not loaded. A
+  folder may hold other files too: they are not the settings', and are not touched. }
+function MovesTo(const APlace: TSettingsPlace): TArray<TSettingsMove>;
+begin
+  var Paths := TAppInfo.Paths;
+  var Current := Paths.Place;
+  var Names := autofree TStringList.Create;
+  Names.CaseSensitive := False;
+  Names.Add('config');
+  if Assigned(Stores) then
+    for var I := 0 to Stores.Count - 1 do
+    begin
+      var Store := TSettingsStore(Stores[I]);
+      if (Store.FPaths = Paths) and (Names.IndexOf(Store.Name) < 0) then
+        Names.Add(Store.Name);
+    end;
+  if (Paths.SettingsProblem = '') and DirectoryExists(Current.Folder) then
+    for var Found in TDirectory.GetFiles(Current.Folder, Current.Prefix + '*.json') do
+    begin
+      var FoundName := ChangeFileExt(ExtractFileName(Found), '').Substring(Length(Current.Prefix));
+      { a short name lets "*.json" match longer extensions too }
+      if (FoundName = '') or not SameText(ExtractFileExt(Found), '.json') or (Names.IndexOf(FoundName) >= 0) or SameText(Found, Current.StateFile) then
+        Continue;
+      if ReadUtf8File(Found, var Text) and (Pos('"$version"', Text) > 0) then
+        Names.Add(FoundName);
+    end;
+  Result := nil;
+  for var Name in Names do
+  begin
+    var Item: TSettingsMove;
+    Item.Source := Current.FileOf(Name);
+    Item.Target := APlace.FileOf(Name);
+    if SameText(Item.Target, APlace.StateFile) then
+      raise ESettingsLocation.Create($'The settings called "{Name}" would be the same file as the windows'' places ' +
+        $'({Item.Target})');
+    Result := Result + [Item];
+  end;
+  var State: TSettingsMove;
+  State.Source := Current.StateFile;
+  State.Target := APlace.StateFile;
+  Result := Result + [State];
+  { nothing can be read there: no source }
+  if Paths.SettingsProblem <> '' then
+    for var I := 0 to High(Result) do
+      Result[I].Source := '';
+end;
+
+{ the files in the new place that say something else than the ones in use }
+function OtherFiles(const AMoves: TArray<TSettingsMove>): TArray<string>;
+begin
+  Result := nil;
+  for var Item in AMoves do
+    if FileExists(Item.Target) and not SameFiles(Item.Source, Item.Target) then
+      Result := Result + [Item.Target];
+end;
+
+class function TSettingsLocations.Check(ALocation: TSettingsLocation; const AFolder: string): TSettingsLocationCheck;
+begin
+  Result := Default(TSettingsLocationCheck);
+  var Paths := TAppInfo.Paths;
+  Paths.RefreshSettings;
+  if (Paths.SettingsLocation = slAppRoot) or (ALocation = slAppRoot) then
+  begin
+    Result.Folder := Paths.SettingsFolder;
+    Result.Problem := CannotLeaveRoot;
+    Exit;
+  end;
+  try
+    var Place := Paths.PlaceOf(ALocation, AFolder);
+    Result.Folder := Place.Folder;
+    Result.Problem := PlaceProblem(Place);
+    if Result.Problem = '' then
+      Result.ExistingFiles := OtherFiles(MovesTo(Place));
+  except
+    on E: Exception do
+      Result.Problem := E.Message;
+  end;
+  Result.Usable := Result.Problem = '';
+end;
+
+type
+  { What Change has done to files, to take it back. Until the new place is written down nothing of it counts, so
+    what cannot be taken back is only litter. }
+  TFileChanges = class
+  private
+    { each: the file written, and the copy of what it was ('' when it was not there) }
+    FWritten, FBefore: TStringList;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    { keep what AFileName is now, in a file beside it (AMark); its name }
+    procedure Keep(const AFileName, AMark: string);
+    procedure TakeBack;
+  end;
+
+constructor TFileChanges.Create;
+begin
+  inherited Create;
+  FWritten := TStringList.Create;
+  FBefore := TStringList.Create;
+end;
+
+destructor TFileChanges.Destroy;
+begin
+  FBefore.Free;
+  FWritten.Free;
+  inherited Destroy;
+end;
+
+procedure WriteChecked(const AFileName: string; const ABytes: TBytes);
+begin
+  try
+    TAtomicFile.WriteAllBytes(AFileName, ABytes);
+  except
+    on E: Exception do
+      raise ESettingsLocation.Create($'{AFileName} could not be written: {E.Message}');
+  end;
+  var Written := TFile.ReadAllBytes(AFileName);
+  if (Length(Written) <> Length(ABytes)) or
+    ((Length(ABytes) > 0) and not CompareMem(@Written[0], @ABytes[0], Length(ABytes))) then
+    raise ESettingsLocation.Create($'{AFileName} was not written correctly');
+end;
+
+procedure TFileChanges.Keep(const AFileName, AMark: string);
+begin
+  var Before := '';
+  if FileExists(AFileName) then
+  begin
+    Before := $'{AFileName}.{AMark}';
+    var Number := 1;
+    while FileExists(Before) do
+    begin
+      Number += 1;
+      Before := $'{AFileName}.{Number}.{AMark}';
+    end;
+    WriteChecked(Before, TFile.ReadAllBytes(AFileName));
+  end;
+  FWritten.Add(AFileName);
+  FBefore.Add(Before);
+end;
+
+procedure TFileChanges.TakeBack;
+begin
+  for var I := FWritten.Count - 1 downto 0 do
+  begin
+    if FBefore[I] = '' then
+      DeleteFile(FWritten[I])
+    { the one that could not be written: it is still what it was }
+    else if SameFiles(FBefore[I], FWritten[I]) then
+      DeleteFile(FBefore[I])
+    else
+      MoveFileExW(PWideChar(UnicodeString(FBefore[I])), PWideChar(UnicodeString(FWritten[I])),
+        MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH);
+  end;
+end;
+
+{ Write down that the settings are in APlace. What belongs to the program's folder goes beside the executable, for
+  everyone who runs it from there; the user's folders and a chosen folder are this user's business. The last file
+  written or removed is the one that decides, so there is no moment at which neither place is named. }
+procedure RecordPlace(const APlace: TSettingsPlace; AChanges: TFileChanges);
+
+  procedure Put(const AFileName: string; AForThisCopy: Boolean);
+  begin
+    AChanges.Keep(AFileName, 'old');
+    WriteChecked(AFileName, TEncoding.UTF8.GetBytes(TAppInfo.Paths.RecordText(APlace, AForThisCopy)));
+  end;
+
+  procedure Remove(const AFileName: string);
+  begin
+    if not FileExists(AFileName) then
+      Exit;
+    AChanges.Keep(AFileName, 'old');
+    if not DeleteFile(AFileName) then
+      RaiseLastOSError;
+  end;
+
+begin
+  var Paths := TAppInfo.Paths;
+  var WithProgram := APlace.Location in [slExe, slExeConfig, slUserData];
+  if WithProgram and (FolderProblem(Paths.ExeDir) = '') then
+  begin
+    Put(Paths.ExeRecordFile, False);
+    Remove(Paths.CopyRecordFile);
+  end
+  { a place beside this executable says nothing about the application's other copies, and a user's choice against
+    what is written beside the executable is one for this copy }
+  else if WithProgram or Paths.Portable or FileExists(Paths.ExeRecordFile) or FileExists(Paths.CopyRecordFile) then
+    Put(Paths.CopyRecordFile, True)
+  else if APlace.Location = slUser then
+    Remove(Paths.UserRecordFile)
+  else
+    Put(Paths.UserRecordFile, False);
+end;
+
+class procedure TSettingsLocations.Change(ALocation: TSettingsLocation; const AFolder: string;
+  AExisting: TExistingSettings);
+begin
+  var Paths := TAppInfo.Paths;
+  { the values first, then the settings: the order in which TAppConfig.Save takes them }
+  var Config: TAppConfig := if TAppConfig.HasDefault then TAppConfig.Default else nil;
+  if Assigned(Config) then
+    Config.FLock.Enter;
+  try
+    var Mutex := EnterSettings;
+    defer LeaveSettings(Mutex);
+    Paths.RefreshSettings;
+    if (Paths.SettingsLocation = slAppRoot) or (ALocation = slAppRoot) then
+      raise ESettingsLocation.Create(CannotLeaveRoot);
+    var Place := Paths.PlaceOf(ALocation, AFolder);
+    var Lost := Paths.SettingsProblem;
+    if (Lost = '') and SamePlace(Place, Paths.Place) then
+      Exit;
+    if (Lost <> '') and (AExisting <> esUse) then
+      raise ESettingsLocation.Create(Lost + '. Nothing can be taken along from there');
+    var Problem := PlaceProblem(Place);
+    if Problem <> '' then
+      raise ESettingsLocation.Create(Problem);
+    var Moves := MovesTo(Place);
+    var Others := OtherFiles(Moves);
+    if (Length(Others) > 0) and (AExisting = esRaise) then
+    begin
+      var Error := ESettingsExist.Create('Other settings are there already: ' + string.Join(', ', Others));
+      Error.Files := Others;
+      raise Error;
+    end;
+
+    var Changes := autofree TFileChanges.Create;
+    var Records := autofree TFileChanges.Create;
+    var Mark := FormatDateTime('yyyymmdd-hhnnss', Now) + '.bak';
+    try
+      ForceDirectories(Place.Folder);
+      ForceDirectories(Place.StateFolder);
+      for var Item in Moves do
+      begin
+        var Taken := FileExists(Item.Source);
+        if FileExists(Item.Target) then
+        begin
+          if (AExisting = esUse) or SameFiles(Item.Source, Item.Target) then
+            Continue;
+        end
+        else if not Taken then
+          Continue;
+        Changes.Keep(Item.Target, Mark);
+        if Taken then
+          WriteChecked(Item.Target, TFile.ReadAllBytes(Item.Source))
+        { only the other settings had it: left there, it would now be read as this application's }
+        else if not DeleteFile(Item.Target) then
+          RaiseLastOSError;
+      end;
+      RecordPlace(Place, Records);
+      Paths.RefreshSettings;
+      if (Paths.SettingsProblem <> '') or not SamePlace(Place, Paths.Place) then
+        raise ESettingsLocation.Create($'The settings'' new place could not be written down ({Place.Folder})');
+    except
+      { the place first: while it names the new one, its files are needed }
+      Records.TakeBack;
+      Changes.TakeBack;
+      Paths.RefreshSettings;
+      raise;
+    end;
+    for var Before in Records.FBefore do
+      if Before <> '' then
+        DeleteFile(Before);
+    if Assigned(Config) then
+      Config.Follow(True);
+  finally
+    if Assigned(Config) then
+      Config.FLock.Leave;
+  end;
+  { the objects in use go on in the new place; other values there are read, and OnChanged runs }
+  if Assigned(Stores) then
+    for var I := Stores.Count - 1 downto 0 do
+      if TSettingsStore(Stores[I]).FPaths = Paths then
+        TSettingsStore(Stores[I]).Follow(True);
 end;
 
 initialization

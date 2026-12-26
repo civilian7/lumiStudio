@@ -52,6 +52,9 @@ unit System.Win.ComObj;
 
       EOleRegistrationError = class(EOleSysError);
 
+      { Delphi's: the arguments of an event, in the order it declares them (Vcl.OleServer) }
+      TOleVariantArray = array of OleVariant;
+
       TOleStream = Class(TProxyStream)
         procedure Check(err:integer);override;
       end;

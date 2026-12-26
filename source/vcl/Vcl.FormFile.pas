@@ -811,7 +811,13 @@ begin
           Error(AProp.Line, AProp.Col, 'LUMI1003', Format('%s.%s expects an integer, got %s %s',
             [Owner, AName, ValueKindNames[AProp.Kind], AProp.Value]))
         else if Apply and Assigned(AInstance) then
-          SetInt64Prop(AInstance, Info, IntValue);
+          try
+            SetInt64Prop(AInstance, Info, IntValue);
+          except
+            { a value the property refuses is told with its place in the file }
+            on E: ERangeError do
+              Error(AProp.Line, AProp.Col, 'LUMI1003', E.Message);
+          end;
       end;
     tkFloat:
       begin
@@ -1440,6 +1446,9 @@ end;
 
 function ResolveFormFile(const AFormFileName, APath: string): string;
 begin
+  { a full path is itself (a picture chosen in the designer from outside the form's folder) }
+  if (Length(APath) > 2) and ((APath[2] = ':') or APath.StartsWith('\\') or APath.StartsWith('//')) then
+    Exit(ExpandFileName(APath.Replace('/', PathDelim)));
   var Base := ExtractFilePath(AFormFileName);
   if not ((Length(Base) > 1) and ((Base[2] = ':') or Base.StartsWith('\\'))) then
     Base := IncludeTrailingPathDelimiter(if FormFileBaseDir <> '' then FormFileBaseDir else ExtractFilePath(ParamStr(0))) + Base;

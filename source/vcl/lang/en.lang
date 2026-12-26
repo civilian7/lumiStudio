@@ -4393,6 +4393,9 @@ Vcl.Db.Design.SPlaced=Placed %d fields on the form.
 
 Vcl.OleControl.Design.SOleProperties=Property pages...
 
+Vcl.OleServer.SOleServerNotRunning=No running OLE object: %s %s
+Vcl.OleServer.SOleServerNeedsInterface=%s: with ConnectKind ckAttachToInterface, connect with ConnectTo, not Connect
+
 Vcl.Grid.Design.SVerbClearColumns=Clear All Columns
 Vcl.DbGrid.Design.SVerbFieldColumns=Make Columns from Fields
 Vcl.DbGrid.Design.SNoGridDataSet=The grid's DataSource has no data set.

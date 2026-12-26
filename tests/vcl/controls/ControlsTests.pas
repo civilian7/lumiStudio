@@ -113,6 +113,7 @@ uses
   Vcl.ButtonEdit,
   Vcl.Commands,
   Vcl.CommandManager,
+  Vcl.SearchSuggest,
   Vcl.WinXCtrls,
   Vcl.CommandView;
 {$ENDREGION}
@@ -404,6 +405,8 @@ type
     procedure GlowText_LostDevice;
     procedure GlowText_OnPaperAndInSvg;
     procedure Shadow_SharesTheBlur;
+    procedure Svg_FitTextLength;
+    procedure Suggest_AtAPoint;
   end;
 
 implementation
@@ -9208,6 +9211,61 @@ begin
     Chk.AreEqual(2, Integer(Surface.BlurBakes), 'a light beside it does not take its place');
   finally
     Surface.Free;
+  end;
+end;
+
+procedure TControlsTests.Svg_FitTextLength;
+begin
+  var Svg := TSvgCanvas.Create(400, 100);
+  try
+    Svg.BeginDraw;
+    Svg.SetFont('맑은 고딕', 12);
+    Svg.DrawText('as it is', 0, 0, ToArgb(clBlack), taLeftJustify, 0);
+    Svg.FitTextLength := True;
+    Svg.DrawText('환자 이름', 0, 30, ToArgb(clBlack), taLeftJustify, 0);
+    Svg.DrawText('', 0, 60, ToArgb(clBlack), taLeftJustify, 0);
+    var Wide := Svg.MeasureText('환자 이름').Width;
+    Svg.EndDraw;
+    var Document := Svg.AsSvg;
+    Chk.AreEqual(1, CountOf(Document, ' textLength="'), 'only the text that asked for it');
+    var At := Pos(' textLength="', Document) + Length(' textLength="');
+    var Written := StrToFloat(Copy(Document, At, Pos('"', Document, At) - At), TFormatSettings.Invariant);
+    Chk.IsTrue((Wide > 0) and (Abs(Written - Wide) < 0.05), Format('%g is the measured %g', [Written, Wide]));
+  finally
+    Svg.Free;
+  end;
+end;
+
+procedure TControlsTests.Suggest_AtAPoint;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(100, 100, 300, 200);
+    Host.HandleNeeded;
+    var List := TSuggestView.Create(Host);
+    Chk.AreEqual(-1, List.PickedIndex, 'nothing picked yet');
+    List.SetItems(['one', 'same', 'same']);
+    Chk.AreEqual('', List.SelectedText, 'nothing selected, as before');
+    List.SelectFirst := True;
+    List.SetItems(['one', 'same', 'same']);
+    Chk.AreEqual('one', List.SelectedText, 'the first one');
+
+    List.ShowAt(Host, Point(220, 240), 260);
+    Chk.IsTrue(List.Visible and (List.Left = 220) and (List.Top >= 240) and (List.Width = 260), 'where it was told');
+    var Key: Word := VK_DOWN;
+    List.HandleKey(Key);
+    Key := VK_DOWN;
+    List.HandleKey(Key);
+    Key := VK_RETURN;
+    Chk.IsTrue(List.HandleKey(Key), 'taken');
+    Chk.AreEqual(2, List.PickedIndex, 'which of the two');
+    Chk.IsFalse(List.Visible, 'and gone');
+
+    List.SetItems([]);
+    List.ShowAt(Host, Point(220, 240), 260);
+    Chk.IsFalse(List.Visible, 'nothing to show');
+  finally
+    Host.Free;
   end;
 end;
 

@@ -1221,6 +1221,8 @@ begin
       Shell.ProjectArea.BuildProject;
       Check('new project: the shell application', (Problems = '0') and not Unfilled and Shell.LastBuildOk,
         Problems + ' ' + BoolToStr(Unfilled, True) + ' ' + BoolToStr(Shell.LastBuildOk, True));
+      Check('new project: a template without an icon gets the default one', FileExists(TPath.Combine(Project, 'ShellUse.ico')) and
+        (Shell.ProjectArea.ReadProjectApplication(Project).Icon = 'ShellUse.ico'), Shell.ProjectArea.ReadProjectApplication(Project).Icon);
     end
     else
       Check('new project: the shell application', False, 'no template');

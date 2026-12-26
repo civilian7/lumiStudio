@@ -19,6 +19,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  export Vcl.Mdi.Background,
   System.UITypes,
   System.SysUtils,
   System.Classes,
@@ -162,6 +163,8 @@ type
     { 겹침 순서: [0] 이 맨 위. 다음·이전 창과 닫은 뒤의 활성 창은 이 순서로 정한다(Windows) }
     FStack: TList<TMdiChildFrame>;
     FOptions: TMdiOptions;
+    { 폼의 것이다 — 여기서 풀지 않는다 }
+    FBackground: TMdiBackground;
     { 최대화한 창의 버튼과 시스템 메뉴가 올라가는 메뉴 막대와 그 항목들 }
     FMenuBar: TMenuBar;
     FBarSystem: TMenuItem;
@@ -217,6 +220,8 @@ type
     procedure PlaceNew(AFrame: TMdiChildFrame);
     procedure SetWindowMenu(AValue: TMenuItem);
     procedure StripsToFront;
+    function  BackgroundCovered: Boolean;
+    procedure SetBackground(AValue: TMdiBackground);
     function  Arrangeable: TArray<TMdiChildFrame>;
   protected
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
@@ -274,6 +279,8 @@ type
     /// <summary>최대화한 창의 버튼이 올라갈 메뉴 막대. 정하지 않으면 창 메뉴가 있는 막대, 없으면 폼의 첫 막대.</summary>
     property MenuBar: TMenuBar read FMenuBar write FMenuBar;
     property Options: TMdiOptions read FOptions write FOptions;
+    /// <summary>배경 그림. 메인 폼의 것을 가리킨다(이 컨트롤이 갖지 않는다). 쓰지 않으면 nil.</summary>
+    property Background: TMdiBackground read FBackground write SetBackground;
     /// <summary>창 메뉴의 「기타 창」 항목을 눌렀다.</summary>
     property OnMoreWindows: TNotifyEvent read FOnMoreWindows write FOnMoreWindows;
     /// <summary>이 항목 아래에 열린 창의 목록을 붙인다.</summary>
@@ -1172,6 +1179,22 @@ end;
 procedure TMdiClient.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   D2D.FillRect(ClientRect, Theme('bg.tertiary'));
+
+  if Assigned(FBackground) and not FBackground.Picture.Empty and not BackgroundCovered then
+    FBackground.Paint(ACanvas.CurrentTarget, ACanvas.DeviceGeneration, TRectF.Create(ClientRect));
+end;
+
+function TMdiClient.BackgroundCovered: Boolean;
+begin
+  var Zoomed := MaximizedFrame;
+  Result := Assigned(Zoomed) and (Zoomed.Left <= 0) and (Zoomed.Top <= 0) and
+    (Zoomed.Left + Zoomed.Width >= ClientWidth) and (Zoomed.Top + Zoomed.Height >= ClientHeight);
+end;
+
+procedure TMdiClient.SetBackground(AValue: TMdiBackground);
+begin
+  FBackground := AValue;
+  Invalidate;
 end;
 
 function TMdiClient.Adopt(AForm: TCustomWinForm): TMdiChildFrame;
