@@ -24,7 +24,6 @@ endif()
 
 add_library(lumipgsql SHARED
     lumipgsql.cpp
-    lumipgsql_meta.cpp
     lumipgsql_util.cpp
     lumipgsql.def
 )

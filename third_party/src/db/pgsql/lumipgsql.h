@@ -5,7 +5,6 @@
  *   - Calling convention: __stdcall
  *   - Strings: const wchar_t* (UTF-16LE)
  *   - Handles: opaque void* (HPgDB, HPgStmt)
- *   - Metadata: JSON wchar_t* buffer + length
  *   - Result codes: LumiPgsql_OK(0), LumiPgsql_ERROR(1), LumiPgsql_ROW(100), LumiPgsql_DONE(101)
  */
 #ifndef LUMI_PGSQL_H
@@ -142,23 +141,6 @@ LUMI_API int __stdcall LumiPgsql_GetNoticeCount(HPgDB ADB);
 LUMI_API int __stdcall LumiPgsql_CopyBegin(HPgDB ADB, const wchar_t* ASQL);
 LUMI_API int __stdcall LumiPgsql_CopyData(HPgDB ADB, const char* AData, int ALen);
 LUMI_API int __stdcall LumiPgsql_CopyEnd(HPgDB ADB, const wchar_t* AErrorMsg);
-
-/* ---- Metadata (JSON) ---- */
-
-LUMI_API int __stdcall LumiPgsql_GetTables(HPgDB ADB, wchar_t* ABuf, int ABufLen);
-LUMI_API int __stdcall LumiPgsql_GetColumns(HPgDB ADB, const wchar_t* ATable,
-    wchar_t* ABuf, int ABufLen);
-LUMI_API int __stdcall LumiPgsql_GetIndexes(HPgDB ADB, const wchar_t* ATable,
-    wchar_t* ABuf, int ABufLen);
-LUMI_API int __stdcall LumiPgsql_GetForeignKeys(HPgDB ADB, const wchar_t* ATable,
-    wchar_t* ABuf, int ABufLen);
-LUMI_API int __stdcall LumiPgsql_GetTriggers(HPgDB ADB, const wchar_t* ATable,
-    wchar_t* ABuf, int ABufLen);
-LUMI_API int __stdcall LumiPgsql_GetDBInfo(HPgDB ADB, wchar_t* ABuf, int ABufLen);
-LUMI_API int __stdcall LumiPgsql_GetTableSQL(HPgDB ADB, const wchar_t* ATable,
-    wchar_t* ABuf, int ABufLen);
-LUMI_API int __stdcall LumiPgsql_GetTableInfo(HPgDB ADB, const wchar_t* ATable,
-    wchar_t* ABuf, int ABufLen);
 
 #ifdef __cplusplus
 }

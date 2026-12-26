@@ -50,7 +50,7 @@ type
     /// <summary>지정한 테이블의 인덱스 이름, 고유 여부, 구성 컬럼을 ODBC 카탈로그에서 조회한다.</summary>
     function  GetIndexes(const ATable: string): TArray<TNavIndexInfo>; override;
     /// <summary>SQL Server의 <c>sys.triggers</c>에서 지정한 테이블의 트리거 이름을 조회한다. 테이블명이 비어 있으면 전체를 조회한다.</summary>
-    /// <remarks>주의: <c>sys.triggers</c> 조회에 실패하면 빈 목록을 반환한다.</remarks>
+    /// <remarks>다른 서버에는 묻지 않고 빈 목록을 반환한다.</remarks>
     function  GetTriggers(const ATable: string): TArray<TNavTriggerInfo>; override;
     /// <summary>드라이버별 연결 속성을 조회하지 않고 <c>nil</c>을 반환한다.</summary>
     function  GetProperties: TArray<TNavPropertyInfo>; override;
@@ -65,7 +65,7 @@ type
     /// <summary>엔진별 방언을 알 수 없어 삽입 또는 갱신 SQL을 생성하지 않고 빈 문자열을 반환한다.</summary>
     function  GenerateUpsert(const ATable: string): string; override;
     /// <summary>SQL Server 시스템 카탈로그에서 지정한 테이블의 컬럼과 제약 조건 상세 정보를 조회한다.</summary>
-    /// <remarks>주의: 컬럼 조회에 실패하면 테이블 이름과 컬럼 목록이 비어 있는 레코드를 반환한다.</remarks>
+    /// <remarks>다른 서버에는 묻지 않고 테이블 이름과 컬럼 목록이 비어 있는 레코드를 반환한다.</remarks>
     function  GetTableDetail(const ATable: string): TNavTableDetail; override;
     /// <summary>지정한 테이블의 외래 키 컬럼, 참조 테이블과 컬럼, 갱신 및 삭제 규칙을 ODBC 카탈로그에서 조회한다.</summary>
     function  GetForeignKeys(const ATable: string): TArray<TNavForeignKeyInfo>; override;

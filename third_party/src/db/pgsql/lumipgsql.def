@@ -54,16 +54,6 @@ EXPORTS
     ; Interrupt
     LumiPgsql_Cancel
 
-    ; Metadata (JSON)
-    LumiPgsql_GetTables
-    LumiPgsql_GetColumns
-    LumiPgsql_GetIndexes
-    LumiPgsql_GetForeignKeys
-    LumiPgsql_GetTriggers
-    LumiPgsql_GetDBInfo
-    LumiPgsql_GetTableSQL
-    LumiPgsql_GetTableInfo
-
     ; COPY / 알림 — 여기 빠져 있어 x86 에서만 _SCPG_Xxx@N 으로 데코레이트 export 되고 있었다
     ; (declspec 로는 나가지만 .def 를 거치지 않아 이름이 어긋난다). Delphi 는 언데코레이트
     ; 이름을 찾으므로 32비트에서 이 다섯만 GetProcAddress 실패 → $C06D007F.

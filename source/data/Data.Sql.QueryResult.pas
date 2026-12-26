@@ -60,6 +60,7 @@ type
     FBlobIndexCount: Integer;
     FBlobList: TList<TSqlBlobData>;
     FChanges: Int64;
+    FChangesUnknown: Boolean;
     FColumns: TArray<TResultColumn>;
     FElapsedMs: Double;
     FErrorMessage: string;
@@ -91,7 +92,11 @@ type
     /// <remarks>주의: 항목은 끝에만 추가합니다. 개수를 바꾸지 않고 순서나 좌표를 변경하면 조회 인덱스에 반영되지 않을 수 있습니다.</remarks>
     property BlobList: TList<TSqlBlobData> read FBlobList;
     /// <summary>SQL 실행으로 영향을 받은 행 수.</summary>
+    /// <remarks>주의: SQL Server 에서 <c>SET NOCOUNT ON</c> 이면 바뀐 행이 있어도 0 이다. 0 을 「그 행이 없다」로 읽을 문장은
+    ///   <c>IDbChangeCount.QueryCounted</c> 로 실행하고 <c>ChangesUnknown</c> 도 볼 것.</remarks>
     property Changes: Int64 read FChanges write FChanges;
+    /// <summary><c>QueryCounted</c> 로 실행한 문장의 행 수를 알 수 없었으면 True. 그때 Changes 의 0 은 「모름」이다.</summary>
+    property ChangesUnknown: Boolean read FChangesUnknown write FChangesUnknown;
     /// <summary>결과 열 순서대로 담은 열 이름과 선언 타입 정보.</summary>
     property Columns: TArray<TResultColumn> read FColumns write FColumns;
     /// <summary>쿼리 처리에 걸린 시간 (밀리초).</summary>
@@ -273,6 +278,7 @@ begin
   FSuccess := False;
   FIsSelect := False;
   FChanges := 0;
+  FChangesUnknown := False;
   FElapsedMs := 0;
 end;
 

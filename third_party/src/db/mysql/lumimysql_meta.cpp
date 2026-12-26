@@ -13,6 +13,13 @@ struct SimpleResult {
     int colCount;
 };
 
+/* What is given in place of a list that could not be read, or not to its end: the caller raises it.
+   An empty list says that there is nothing. */
+static std::wstring MetaFailed(MySQLDB* ADB)
+{
+    return L"{\"error\":\"" + JsonEscape(ADB->lastError) + L"\"}";
+}
+
 static bool QueryPrimary(MySQLDB* ADB, const char* ASQL, SimpleResult& AOut)
 {
     AOut.rows.clear();
@@ -27,8 +34,9 @@ static bool QueryPrimary(MySQLDB* ADB, const char* ASQL, SimpleResult& AOut)
     MYSQL_RES* LRes = mysql_store_result(ADB->primary);
     if (!LRes)
     {
-        /* Non-SELECT or error */
-        if (mysql_field_count(ADB->primary) > 0)
+        /* Not a SELECT, or an error. The number of fields alone does not tell: it is 0 when the connection was lost
+           among the rows. */
+        if (mysql_errno(ADB->primary) != 0 || mysql_field_count(ADB->primary) > 0)
         {
             SetErrorFromConn(ADB, ADB->primary);
             return false;
@@ -50,8 +58,12 @@ static bool QueryPrimary(MySQLDB* ADB, const char* ASQL, SimpleResult& AOut)
         AOut.rows.push_back(std::move(LRowData));
     }
 
+    /* no more rows, or no more could be read */
+    bool LWhole = mysql_errno(ADB->primary) == 0;
+    if (!LWhole)
+        SetErrorFromConn(ADB, ADB->primary);
     mysql_free_result(LRes);
-    return true;
+    return LWhole;
 }
 
 static bool QueryPrimaryParam(MySQLDB* ADB, const char* ASQL,
@@ -83,7 +95,7 @@ std::wstring MetaGetTables(MySQLDB* ADB)
         "FROM information_schema.TABLES "
         "WHERE TABLE_SCHEMA = DATABASE() "
         "ORDER BY TABLE_NAME", LRes))
-        return L"[]";
+        return MetaFailed(ADB);
 
     std::wstring LJson = L"[";
     for (size_t i = 0; i < LRes.rows.size(); i++)
@@ -108,7 +120,7 @@ std::wstring MetaGetColumns(MySQLDB* ADB, const wchar_t* ATable)
         "FROM information_schema.COLUMNS "
         "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '%s' "
         "ORDER BY ORDINAL_POSITION", ATable, LRes))
-        return L"[]";
+        return MetaFailed(ADB);
 
     std::wstring LJson = L"[";
     for (size_t i = 0; i < LRes.rows.size(); i++)
@@ -157,13 +169,15 @@ std::wstring MetaGetIndexes(MySQLDB* ADB, const wchar_t* ATable)
 {
     SimpleResult LRes;
     if (!QueryPrimaryParam(ADB,
-        "SELECT INDEX_NAME, NON_UNIQUE, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) "
+        "SELECT INDEX_NAME, NON_UNIQUE, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX), "
+        /* a part that is an expression has no column name */
+        "SUM(CASE WHEN COLUMN_NAME IS NULL THEN 1 ELSE 0 END) "
         "FROM information_schema.STATISTICS "
         "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '%s' "
         "AND INDEX_NAME != 'PRIMARY' "
         "GROUP BY INDEX_NAME, NON_UNIQUE "
         "ORDER BY INDEX_NAME", ATable, LRes))
-        return L"[]";
+        return MetaFailed(ADB);
 
     std::wstring LJson = L"[";
     for (size_t i = 0; i < LRes.rows.size(); i++)
@@ -173,9 +187,11 @@ std::wstring MetaGetIndexes(MySQLDB* ADB, const wchar_t* ATable)
         auto LName = R.size() > 0 ? R[0] : L"";
         bool LUnique = (R.size() > 1 && R[1] == L"0");
         auto LCols = R.size() > 2 ? R[2] : L"";
+        bool LPartial = R.size() < 4 || R[3] != L"0";
 
         LJson += L"{\"name\":\"" + JsonEscape(LName) + L"\"";
         LJson += L",\"unique\":" + std::wstring(LUnique ? L"true" : L"false");
+        LJson += L",\"partial\":" + std::wstring(LPartial ? L"true" : L"false");
         LJson += L",\"columns\":[";
 
         /* Split comma-separated columns */
@@ -216,7 +232,7 @@ std::wstring MetaGetForeignKeys(MySQLDB* ADB, const wchar_t* ATable)
         "WHERE kcu.TABLE_SCHEMA = DATABASE() AND kcu.TABLE_NAME = '%s' "
         "AND kcu.REFERENCED_TABLE_NAME IS NOT NULL "
         "ORDER BY kcu.ORDINAL_POSITION", ATable, LRes))
-        return L"[]";
+        return MetaFailed(ADB);
 
     std::wstring LJson = L"[";
     for (size_t i = 0; i < LRes.rows.size(); i++)
@@ -256,7 +272,7 @@ std::wstring MetaGetTriggers(MySQLDB* ADB, const wchar_t* ATable)
             "ORDER BY TRIGGER_NAME", LRes);
     }
     if (!LOk)
-        return L"[]";
+        return MetaFailed(ADB);
 
     std::wstring LJson = L"[";
     for (size_t i = 0; i < LRes.rows.size(); i++)
@@ -353,11 +369,11 @@ std::wstring MetaGetTableInfo(MySQLDB* ADB, const wchar_t* ATable)
         "FROM information_schema.COLUMNS c "
         "WHERE c.TABLE_SCHEMA = DATABASE() AND c.TABLE_NAME = '%s' "
         "ORDER BY c.ORDINAL_POSITION", ATable, LColRes))
-        return L"{\"name\":\"\",\"columns\":[]}";
+        return MetaFailed(ADB);
 
     /* FK lookup */
     SimpleResult LFKRes;
-    QueryPrimaryParam(ADB,
+    if (!QueryPrimaryParam(ADB,
         "SELECT kcu.COLUMN_NAME, kcu.REFERENCED_TABLE_NAME, "
         "kcu.REFERENCED_COLUMN_NAME, rc.UPDATE_RULE, rc.DELETE_RULE "
         "FROM information_schema.KEY_COLUMN_USAGE kcu "
@@ -365,24 +381,18 @@ std::wstring MetaGetTableInfo(MySQLDB* ADB, const wchar_t* ATable)
         "  ON rc.CONSTRAINT_SCHEMA = kcu.CONSTRAINT_SCHEMA "
         "  AND rc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME "
         "WHERE kcu.TABLE_SCHEMA = DATABASE() AND kcu.TABLE_NAME = '%s' "
-        "AND kcu.REFERENCED_TABLE_NAME IS NOT NULL", ATable, LFKRes);
+        "AND kcu.REFERENCED_TABLE_NAME IS NOT NULL", ATable, LFKRes))
+        return MetaFailed(ADB);
 
     /* Unique columns from STATISTICS */
     SimpleResult LUniRes;
-    QueryPrimaryParam(ADB,
+    if (!QueryPrimaryParam(ADB,
         "SELECT COLUMN_NAME FROM information_schema.STATISTICS "
         "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '%s' "
         "AND NON_UNIQUE = 0 AND INDEX_NAME != 'PRIMARY' "
         "GROUP BY COLUMN_NAME "
-        "HAVING COUNT(DISTINCT INDEX_NAME) > 0", ATable, LUniRes);
-
-    /* Check constraints (MySQL 8.0.16+) */
-    SimpleResult LChkRes;
-    QueryPrimaryParam(ADB,
-        "SELECT cc.CONSTRAINT_NAME, cc.CHECK_CLAUSE "
-        "FROM information_schema.CHECK_CONSTRAINTS cc "
-        "WHERE cc.CONSTRAINT_SCHEMA = DATABASE() "
-        "AND cc.CONSTRAINT_NAME LIKE '%s%%'", ATable, LChkRes);
+        "HAVING COUNT(DISTINCT INDEX_NAME) > 0", ATable, LUniRes))
+        return MetaFailed(ADB);
 
     /* Build FK map */
     struct FKInfo { std::wstring table, col, onUpdate, onDelete; };

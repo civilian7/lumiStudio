@@ -104,6 +104,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Generics.Collections,
+  Data.Sql.Connection.Common,
   Data.Sql.Manager,
   System.Lang,
   System.Log,
@@ -319,11 +320,11 @@ begin
   Result[0].Name := 'version';
   Result[0].Value := string(LumiMysql_ServerVersion(MyDatabase.Handle));
   Result[1].Name := 'character_set';
-  Result[1].Value := LConn.QueryStr('SELECT @@character_set_database');
+  TConnectionCommon.TryQueryStr(LConn, 'SELECT @@character_set_database', Result[1].Value);
   Result[2].Name := 'collation';
-  Result[2].Value := LConn.QueryStr('SELECT @@collation_database');
+  TConnectionCommon.TryQueryStr(LConn, 'SELECT @@collation_database', Result[2].Value);
   Result[3].Name := 'max_connections';
-  Result[3].Value := LConn.QueryStr('SELECT @@max_connections');
+  TConnectionCommon.TryQueryStr(LConn, 'SELECT @@max_connections', Result[3].Value);
 end;
 
 function TMySQLProvider.GetFunctions: TArray<TNavRoutineInfo>;
@@ -332,27 +333,17 @@ begin
   if not GetConnected then
     Exit;
 
-  try
-    var LQR := FConnection.Query(
-      'SELECT ROUTINE_NAME, DATA_TYPE FROM information_schema.ROUTINES ' +
-      'WHERE ROUTINE_TYPE=''FUNCTION'' AND ROUTINE_SCHEMA=DATABASE() ORDER BY ROUTINE_NAME');
+  var LQR := ListOf(
+    'SELECT ROUTINE_NAME, DATA_TYPE FROM information_schema.ROUTINES ' +
+    'WHERE ROUTINE_TYPE=''FUNCTION'' AND ROUTINE_SCHEMA=DATABASE() ORDER BY ROUTINE_NAME');
 
-    if (LQR <> nil) and LQR.Success then
-    begin
-      SetLength(Result, LQR.RowCount);
-      for var I := 0 to LQR.RowCount - 1 do
-      begin
-        Result[I].Name := LQR.GetCell(0, I);
-        Result[I].RoutineType := 'FUNCTION';
-        Result[I].ReturnType := LQR.GetCell(1, I);
-        Result[I].Language := '';
-      end;
-    end;
-  except
-    on E: Exception do
-      // 읽기 메타데이터 조회 실패 — nil 반환은 치명적이지 않으나 진단을 위해 영구 로깅
-      TLog.Instance.Warn(Format('함수 목록 조회 실패: %s: %s',
-        [E.ClassName, E.Message]), 'DB');
+  SetLength(Result, LQR.RowCount);
+  for var I := 0 to LQR.RowCount - 1 do
+  begin
+    Result[I].Name := LQR.GetCell(0, I);
+    Result[I].RoutineType := 'FUNCTION';
+    Result[I].ReturnType := LQR.GetCell(1, I);
+    Result[I].Language := '';
   end;
 end;
 
@@ -362,26 +353,16 @@ begin
   if not GetConnected then
     Exit;
 
-  try
-    var LQR := FConnection.Query(
-      'SELECT ROUTINE_NAME FROM information_schema.ROUTINES ' +
-      'WHERE ROUTINE_TYPE=''PROCEDURE'' AND ROUTINE_SCHEMA=DATABASE() ORDER BY ROUTINE_NAME');
-    if (LQR <> nil) and LQR.Success then
-    begin
-      SetLength(Result, LQR.RowCount);
-      for var I := 0 to LQR.RowCount - 1 do
-      begin
-        Result[I].Name := LQR.GetCell(0, I);
-        Result[I].RoutineType := 'PROCEDURE';
-        Result[I].ReturnType := '';
-        Result[I].Language := '';
-      end;
-    end;
-  except
-    on E: Exception do
-      // 읽기 메타데이터 조회 실패 — nil 반환은 치명적이지 않으나 진단을 위해 영구 로깅
-      TLog.Instance.Warn(Format('프로시저 목록 조회 실패: %s: %s',
-        [E.ClassName, E.Message]), 'DB');
+  var LQR := ListOf(
+    'SELECT ROUTINE_NAME FROM information_schema.ROUTINES ' +
+    'WHERE ROUTINE_TYPE=''PROCEDURE'' AND ROUTINE_SCHEMA=DATABASE() ORDER BY ROUTINE_NAME');
+  SetLength(Result, LQR.RowCount);
+  for var I := 0 to LQR.RowCount - 1 do
+  begin
+    Result[I].Name := LQR.GetCell(0, I);
+    Result[I].RoutineType := 'PROCEDURE';
+    Result[I].ReturnType := '';
+    Result[I].Language := '';
   end;
 end;
 

@@ -14,6 +14,7 @@
 #include <windows.h>
 
 #include <oci.h>
+#include <deque>
 #include <string>
 #include <map>
 #include <vector>
@@ -27,10 +28,9 @@
 static const int ORA_COL_BUF_SIZE = 32768;    /* wchar_t units per column */
 static const int ORA_LOB_PREFETCH = 1048576;   /* 1MB LOB prefetch bytes */
 static const int ORA_DBMS_OUTPUT_SIZE = 100000; /* DBMS_OUTPUT buffer lines */
-/* LumiOracle_ColumnBlob eager cache cap: LOBs up to this size are read whole into
-   lobCache (matches the Delphi BLOB_EAGER_LIMIT = 5MB). Larger LOBs are left
-   uncached and served lazily via ReadBlobChunk (DBMS_LOB.SUBSTR). */
-static const int ORA_LOB_EAGER_CAP = 5 * 1024 * 1024;
+static const ub4 ORA_ROWS_AHEAD = 1024;        /* rows read ahead at most, and the bytes for them */
+static const ub4 ORA_BYTES_AHEAD = 2 * 1024 * 1024;
+static const int ORA_LONG_PIECE = 65536;       /* bytes of one piece of a LONG (even: whole UTF-16 units) */
 
 /* ---- Internal structures ---- */
 
@@ -85,6 +85,26 @@ struct OracleDB {
      * broken: 그 시간을 넘겨(또는 그 제한 아래에서 연결이 끊겨) 다시 쓰지 않을 연결. */
     int          commandTimeoutMs = 0;
     bool         broken = false;
+
+    /* How many times LumiOracle_Cancel was called. OCIBreak ends only a call that is under way; a statement whose rows are
+       here already notices by this number. */
+    volatile LONG interrupts = 0;
+};
+
+/* A value whose length is not known before it is read (LONG, LONG RAW, a CLOB read as text): OCI asks for a
+   buffer for each piece (DefineLong). Its address is given to OCI, so it stays where it is. */
+struct LongValue {
+    struct Piece {
+        std::vector<char> data;
+        ub4  length = 0;               /* in: the room, out: what was written */
+    };
+    std::deque<Piece> pieces;          /* a deque: the pieces do not move when one is added */
+    size_t       used = 0;             /* the pieces of this row */
+    sb2          indicator = 0;
+
+    bool IsNull() const { return indicator == -1; }
+    void AppendTo(std::vector<char>& ABytes) const;
+    std::wstring Text() const;
 };
 
 /* Column define info for a single column.
@@ -103,17 +123,30 @@ struct OraColDef {
     OCILobLocator* lobLocator = nullptr; /* LOB locator (if isLob) */
     ub1          csForm = SQLCS_IMPLICIT; /* SQLCS_NCHAR for NCLOB, else IMPLICIT */
 
-    /* LOB cache: LumiOracle_ColumnBlob reads the whole LOB into this buffer so it can
-       return a real data pointer (not the locator) and ColumnBytes the length. */
+    bool         isLong = false;  /* LONG / LONG RAW: read in pieces into longValue */
+    LongValue    longValue;
+
+    /* The bytes of a BLOB (read whole by the first LumiOracle_ColumnBlob of the row) or a LONG RAW.
+       lobBytes: its length, -1 = not asked yet. Once the bytes are here it is their number. */
     std::vector<char> lobCache;
-    int          lobCacheLen = 0; /* valid byte length in lobCache */
-    int          lobTotalBytes = 0; /* true LOB byte length (may exceed cached bytes) */
-    bool         lobRead = false; /* true once lobCache is resolved for this row */
+    int          lobBytes = -1;
+    bool         lobRead = false; /* true once lobCache holds the value of this row */
+};
+
+/* How many rows of a query OCI reads ahead with one call to the server (OCI_ATTR_PREFETCH_ROWS; OCI reads one unless told).
+   OCI reads none ahead when a LONG, LOB or opaque column is there: each such row is a call of its own. */
+struct RowsAhead {
+    ub4          rows = 1;
+    ub4          round = 1;       /* after so many fetches a call with this number of rows was among them */
+    ub4          fetched = 0;     /* the fetches of this round, and the longest one, ms */
+    ULONGLONG    longest = 0;
 };
 
 struct OracleStmt {
     OCIStmt*     stmt = nullptr;  /* OCI statement handle */
     OracleDB*    db = nullptr;
+    RowsAhead    ahead;
+    LONG         interrupts = 0;  /* OracleDB::interrupts when it was executed */
 
     /* Column metadata */
     int          colCount = 0;
@@ -169,6 +202,15 @@ void SetError(OracleDB* ADB, int ACode, const wchar_t* AMsg);
 void SetErrorFromOCI(OracleDB* ADB, OCIError* AErr);
 
 int CopyToBuffer(const std::wstring& ASrc, wchar_t* ABuf, int ABufLen);
+
+/* Defines a column to be read in pieces into AValue, whatever its length. AValue.used is set to 0 before each fetch. */
+sword DefineLong(OCIStmt* AStmt, OCIError* AErr, ub4 APos, bool ABinary, LongValue& AValue, OCIDefine** ADefine);
+
+/* Limits the memory for the rows read ahead. Called before the statement is executed. */
+void LimitRowsAhead(OCIStmt* AStmt, OCIError* AErr);
+
+/* OCIStmtFetch2 of the next row, and more rows with the next call to the server when this one was quick. */
+sword FetchRow(OCIStmt* AStmt, OCIError* AErr, RowsAhead& AAhead);
 
 /* ---- URI parsing (lumioracle_util.cpp) ---- */
 

@@ -474,37 +474,20 @@ begin
     begin
       Result := False;
       AResult := nil;
+      var LArr := MetaList(CallMetaAPI(MetaHandle, @LumiOracle_GetTables));
       try
-        { Parse 결과를 base 변수로 받아 무조건 Free 보장 — 하드캐스트 누수 방지. }
-        var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @LumiOracle_GetTables));
-        if LBase = nil then
+        SetLength(AResult, LArr.Count);
+        for var I := 0 to LArr.Count - 1 do
         begin
-          Exit;
+          var LObj := LArr.O[I];
+          AResult[I].Name := LObj.S['name'];
+          AResult[I].TableType := LObj.S['type'];
         end;
 
-        try
-          if not (LBase is TJsonArray) then
-          begin
-            Exit;
-          end;
-
-          var LArr := TJsonArray(LBase);
-          SetLength(AResult, LArr.Count);
-          for var I := 0 to LArr.Count - 1 do
-          begin
-            var LObj := LArr.O[I];
-            AResult[I].Name := LObj.S['name'];
-            AResult[I].TableType := LObj.S['type'];
-          end;
-
-          { 정상 파싱 완료 — 캐시 적재 지시. }
-          Result := True;
-        finally
-          LBase.Free;
-        end;
-      except
-        on E: Exception do
-          ODS('[Oracle] GetTables: %s', [E.Message]);
+        { 정상 파싱 완료 — 캐시 적재 지시. }
+        Result := True;
+      finally
+        LArr.Free;
       end;
     end);
 end;
@@ -521,44 +504,28 @@ begin
     begin
       Result := False;
       AResult := nil;
+      var LArr := MetaList(CallMetaAPI(MetaHandle, @LumiOracle_GetColumns, ATable));
       try
-        { Parse 결과를 base 변수로 받아 무조건 Free 보장 — 하드캐스트 누수 방지. }
-        var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @LumiOracle_GetColumns, ATable));
-        if LBase = nil then
+        SetLength(AResult, LArr.Count);
+        for var I := 0 to LArr.Count - 1 do
         begin
-          Exit;
+          var LObj := LArr.O[I];
+          AResult[I].Name := LObj.S['name'];
+          AResult[I].ColType := LObj.S['type'];
+          AResult[I].NotNull := LObj.B['notnull'];
+          AResult[I].PK := LObj.I['pk'];
+          AResult[I].PKDeferrable := LObj.B['pk_deferrable'];
+          AResult[I].HasDefault := not LObj.IsNull('dflt_value');
+          if AResult[I].HasDefault then
+            AResult[I].DefaultValue := LObj.S['dflt_value'];
+          AResult[I].AutoIncrement := LObj.B['auto_increment'];
+          AResult[I].Generated := LObj.I['generated'];
         end;
 
-        try
-          if not (LBase is TJsonArray) then
-          begin
-            Exit;
-          end;
-
-          var LArr := TJsonArray(LBase);
-          SetLength(AResult, LArr.Count);
-          for var I := 0 to LArr.Count - 1 do
-          begin
-            var LObj := LArr.O[I];
-            AResult[I].Name := LObj.S['name'];
-            AResult[I].ColType := LObj.S['type'];
-            AResult[I].NotNull := LObj.B['notnull'];
-            AResult[I].PK := LObj.I['pk'];
-            AResult[I].HasDefault := not LObj.IsNull('dflt_value');
-            if AResult[I].HasDefault then
-              AResult[I].DefaultValue := LObj.S['dflt_value'];
-            AResult[I].AutoIncrement := LObj.B['auto_increment'];
-            AResult[I].Generated := LObj.I['generated'];
-          end;
-
-          { 정상 파싱 완료 — 캐시 적재 지시. }
-          Result := True;
-        finally
-          LBase.Free;
-        end;
-      except
-        on E: Exception do
-          ODS('[Oracle] GetColumns: %s', [E.Message]);
+        { 정상 파싱 완료 — 캐시 적재 지시. }
+        Result := True;
+      finally
+        LArr.Free;
       end;
     end);
 end;
@@ -575,46 +542,28 @@ begin
     begin
       Result := False;
       AResult := nil;
+      var LArr := MetaList(CallMetaAPI(MetaHandle, @LumiOracle_GetIndexes, ATable));
       try
-        { Parse 결과를 base 변수로 받아 무조건 Free 보장 — 하드캐스트 누수 방지. }
-        var LBase := TJsonBaseObject.Parse(
-          CallMetaAPI(MetaHandle, @LumiOracle_GetIndexes, ATable));
-        if LBase = nil then
+        SetLength(AResult, LArr.Count);
+        for var I := 0 to LArr.Count - 1 do
         begin
-          Exit;
+          var LObj := LArr.O[I];
+          AResult[I].Name := LObj.S['name'];
+          AResult[I].IsUnique := LObj.B['unique'];
+
+          var LCols := LObj.A['columns'];
+          if LCols = nil then
+            Continue;
+
+          SetLength(AResult[I].Columns, LCols.Count);
+          for var J := 0 to LCols.Count - 1 do
+            AResult[I].Columns[J] := LCols.S[J];
         end;
 
-        try
-          if not (LBase is TJsonArray) then
-          begin
-            Exit;
-          end;
-
-          var LArr := TJsonArray(LBase);
-          SetLength(AResult, LArr.Count);
-          for var I := 0 to LArr.Count - 1 do
-          begin
-            var LObj := LArr.O[I];
-            AResult[I].Name := LObj.S['name'];
-            AResult[I].IsUnique := LObj.B['unique'];
-
-            var LCols := LObj.A['columns'];
-            if LCols = nil then
-              Continue;
-
-            SetLength(AResult[I].Columns, LCols.Count);
-            for var J := 0 to LCols.Count - 1 do
-              AResult[I].Columns[J] := LCols.S[J];
-          end;
-
-          { 정상 파싱 완료 — 캐시 적재 지시. }
-          Result := True;
-        finally
-          LBase.Free;
-        end;
-      except
-        on E: Exception do
-          ODS('[Oracle] GetIndexes: %s', [E.Message]);
+        { 정상 파싱 완료 — 캐시 적재 지시. }
+        Result := True;
+      finally
+        LArr.Free;
       end;
     end);
 end;
@@ -631,41 +580,23 @@ begin
     begin
       Result := False;
       AResult := nil;
+      var LArr := MetaList(CallMetaAPI(MetaHandle, @LumiOracle_GetForeignKeys, ATable));
       try
-        { Parse 결과를 base 변수로 받아 무조건 Free 보장 — 하드캐스트 누수 방지. }
-        var LBase := TJsonBaseObject.Parse(
-          CallMetaAPI(MetaHandle, @LumiOracle_GetForeignKeys, ATable));
-        if LBase = nil then
+        SetLength(AResult, LArr.Count);
+        for var I := 0 to LArr.Count - 1 do
         begin
-          Exit;
+          var LObj := LArr.O[I];
+          AResult[I].FromColumn := LObj.S['from'];
+          AResult[I].ToTable := LObj.S['table'];
+          AResult[I].ToColumn := LObj.S['to'];
+          AResult[I].OnUpdate := LObj.S['on_update'];
+          AResult[I].OnDelete := LObj.S['on_delete'];
         end;
 
-        try
-          if not (LBase is TJsonArray) then
-          begin
-            Exit;
-          end;
-
-          var LArr := TJsonArray(LBase);
-          SetLength(AResult, LArr.Count);
-          for var I := 0 to LArr.Count - 1 do
-          begin
-            var LObj := LArr.O[I];
-            AResult[I].FromColumn := LObj.S['from'];
-            AResult[I].ToTable := LObj.S['table'];
-            AResult[I].ToColumn := LObj.S['to'];
-            AResult[I].OnUpdate := LObj.S['on_update'];
-            AResult[I].OnDelete := LObj.S['on_delete'];
-          end;
-
-          { 정상 파싱 완료 — 캐시 적재 지시. }
-          Result := True;
-        finally
-          LBase.Free;
-        end;
-      except
-        on E: Exception do
-          ODS('[Oracle] GetForeignKeys: %s', [E.Message]);
+        { 정상 파싱 완료 — 캐시 적재 지시. }
+        Result := True;
+      finally
+        LArr.Free;
       end;
     end);
 end;
@@ -682,37 +613,19 @@ begin
     begin
       Result := False;
       AResult := nil;
+      var LArr := MetaList(CallMetaAPI(MetaHandle, @LumiOracle_GetTriggers, ATable));
       try
-        { Parse 결과를 base 변수로 받아 무조건 Free 보장 — 하드캐스트 누수 방지. }
-        var LBase := TJsonBaseObject.Parse(
-          CallMetaAPI(MetaHandle, @LumiOracle_GetTriggers, ATable));
-        if LBase = nil then
+        SetLength(AResult, LArr.Count);
+        for var I := 0 to LArr.Count - 1 do
         begin
-          Exit;
+          var LObj := LArr.O[I];
+          AResult[I].Name := LObj.S['name'];
         end;
 
-        try
-          if not (LBase is TJsonArray) then
-          begin
-            Exit;
-          end;
-
-          var LArr := TJsonArray(LBase);
-          SetLength(AResult, LArr.Count);
-          for var I := 0 to LArr.Count - 1 do
-          begin
-            var LObj := LArr.O[I];
-            AResult[I].Name := LObj.S['name'];
-          end;
-
-          { 정상 파싱 완료 — 캐시 적재 지시. }
-          Result := True;
-        finally
-          LBase.Free;
-        end;
-      except
-        on E: Exception do
-          ODS('[Oracle] GetTriggers: %s', [E.Message]);
+        { 정상 파싱 완료 — 캐시 적재 지시. }
+        Result := True;
+      finally
+        LArr.Free;
       end;
     end);
 end;
@@ -723,31 +636,13 @@ begin
   if FHandle = nil then
     Exit;
 
-  { 다른 메타데이터 getter 와 동일하게 예외를 삼켜 빈 배열을 반환한다.
-    Parse 결과를 base 변수로 받아 무조건 Free 보장 — 하드캐스트 누수 방지. }
+  var LArr := MetaList(CallMetaAPI(MetaHandle, @LumiOracle_GetSequences));
   try
-    var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @LumiOracle_GetSequences));
-    if LBase = nil then
-    begin
-      Exit;
-    end;
-
-    try
-      if not (LBase is TJsonArray) then
-      begin
-        Exit;
-      end;
-
-      var LArr := TJsonArray(LBase);
-      SetLength(Result, LArr.Count);
-      for var I := 0 to LArr.Count - 1 do
-        Result[I] := LArr.S[I];
-    finally
-      LBase.Free;
-    end;
-  except
-    on E: Exception do
-      ODS('[Oracle] GetSequences: %s', [E.Message]);
+    SetLength(Result, LArr.Count);
+    for var I := 0 to LArr.Count - 1 do
+      Result[I] := LArr.S[I];
+  finally
+    LArr.Free;
   end;
 end;
 
@@ -771,78 +666,55 @@ begin
     begin
       Result := False;
       AResult := Default(TNavTableDetail);
+      var LRoot := MetaObject(CallMetaAPI(MetaHandle, @LumiOracle_GetTableInfo, ATable, META_BUF_LARGE));
       try
-        var LJSON := CallMetaAPI(MetaHandle, @LumiOracle_GetTableInfo, ATable, META_BUF_LARGE);
-        if LJSON = '' then
+        AResult.Name := LRoot.S['name'];
+        AResult.WithoutRowId := False; { Oracle은 ROWID 있음 (내부 관리) }
+        AResult.IsStrict := False;
+
+        { Columns }
+        var LCols := LRoot.A['columns'];
+        if LCols <> nil then
         begin
-          Exit;
+          SetLength(AResult.Columns, LCols.Count);
+          for var I := 0 to LCols.Count - 1 do
+          begin
+            var LObj := LCols.O[I];
+            var LCol: TNavColumnDetail;
+            LCol := Default(TNavColumnDetail);
+            LCol.Cid := LObj.I['cid'];
+            LCol.Name := LObj.S['name'];
+            LCol.ColType := LObj.S['type'];
+            LCol.PK := LObj.I['pk'];
+            LCol.NotNull := LObj.B['notnull'];
+            LCol.IsUnique := LObj.B['unique'];
+            LCol.HasDefault := not LObj.IsNull('dflt_value');
+            if LCol.HasDefault then
+              LCol.DefaultValue := LObj.S['dflt_value'];
+            LCol.FKTable := LObj.S['fk_table'];
+            LCol.FKColumn := LObj.S['fk_column'];
+            LCol.FKOnUpdate := LObj.S['fk_on_update'];
+            LCol.FKOnDelete := LObj.S['fk_on_delete'];
+            LCol.CheckExpr := LObj.S['check'];
+            LCol.Collation := LObj.S['collate'];
+            LCol.Generated := LObj.I['generated'];
+            AResult.Columns[I] := LCol;
+          end;
         end;
 
-        { Parse 결과를 base 변수로 받아 무조건 Free 보장 — 하드캐스트 누수 방지. }
-        var LBase := TJsonBaseObject.Parse(LJSON);
-        if LBase = nil then
+        { Table-level checks }
+        var LChecks := LRoot.A['checks'];
+        if (LChecks <> nil) and (LChecks.Count > 0) then
         begin
-          Exit;
+          SetLength(AResult.TableChecks, LChecks.Count);
+          for var I := 0 to LChecks.Count - 1 do
+            AResult.TableChecks[I] := LChecks.S[I];
         end;
 
-        try
-          if not (LBase is TJsonObject) then
-          begin
-            Exit;
-          end;
-
-          var LRoot := TJsonObject(LBase);
-          AResult.Name := LRoot.S['name'];
-          AResult.WithoutRowId := False; { Oracle은 ROWID 있음 (내부 관리) }
-          AResult.IsStrict := False;
-
-          { Columns }
-          var LCols := LRoot.A['columns'];
-          if LCols <> nil then
-          begin
-            SetLength(AResult.Columns, LCols.Count);
-            for var I := 0 to LCols.Count - 1 do
-            begin
-              var LObj := LCols.O[I];
-              var LCol: TNavColumnDetail;
-              LCol := Default(TNavColumnDetail);
-              LCol.Cid := LObj.I['cid'];
-              LCol.Name := LObj.S['name'];
-              LCol.ColType := LObj.S['type'];
-              LCol.PK := LObj.I['pk'];
-              LCol.NotNull := LObj.B['notnull'];
-              LCol.IsUnique := LObj.B['unique'];
-              LCol.HasDefault := not LObj.IsNull('dflt_value');
-              if LCol.HasDefault then
-                LCol.DefaultValue := LObj.S['dflt_value'];
-              LCol.FKTable := LObj.S['fk_table'];
-              LCol.FKColumn := LObj.S['fk_column'];
-              LCol.FKOnUpdate := LObj.S['fk_on_update'];
-              LCol.FKOnDelete := LObj.S['fk_on_delete'];
-              LCol.CheckExpr := LObj.S['check'];
-              LCol.Collation := LObj.S['collate'];
-              LCol.Generated := LObj.I['generated'];
-              AResult.Columns[I] := LCol;
-            end;
-          end;
-
-          { Table-level checks }
-          var LChecks := LRoot.A['checks'];
-          if (LChecks <> nil) and (LChecks.Count > 0) then
-          begin
-            SetLength(AResult.TableChecks, LChecks.Count);
-            for var I := 0 to LChecks.Count - 1 do
-              AResult.TableChecks[I] := LChecks.S[I];
-          end;
-
-          { 정상 파싱 완료 — 캐시 적재 지시. }
-          Result := True;
-        finally
-          LBase.Free;
-        end;
-      except
-        on E: Exception do
-          ODS('[Oracle] GetTableInfo: %s', [E.Message]);
+        { 정상 파싱 완료 — 캐시 적재 지시. }
+        Result := True;
+      finally
+        LRoot.Free;
       end;
     end);
 end;

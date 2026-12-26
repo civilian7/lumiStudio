@@ -72,7 +72,18 @@ LUMI_API int64_t __stdcall LumiOdbc_LastInsertId(HOdbcDB ADB);
 
 LUMI_API int __stdcall LumiOdbc_Prepare(HOdbcDB ADB, const wchar_t* ASQL,
     HOdbcStmt* AOutStmt);
+/* SQL Server: a statement whose changed rows are to be counted for certain. It is run together with a question for
+   @@ROWCOUNT, which SET NOCOUNT ON does not hide and the counts of a trigger do not change; its own result sets are read
+   and dropped. The first Step answers DONE, and then LumiOdbc_AffectedRows is what @@ROWCOUNT says. */
+LUMI_API int __stdcall LumiOdbc_PrepareCounted(HOdbcDB ADB, const wchar_t* ASQL,
+    HOdbcStmt* AOutStmt);
+/* After the Step of such a statement: the largest count the server has told by itself (of a statement of a procedure or a
+   trigger too), -1 when it has told none (SET NOCOUNT ON). */
+LUMI_API int64_t __stdcall LumiOdbc_ToldRows(HOdbcDB ADB);
 LUMI_API int __stdcall LumiOdbc_Step(HOdbcStmt AStmt);
+/* For a statement whose rows nobody wants: runs it, if it has not run, and reads its results to the end. The command
+   timeout holds for all of it, not for each row. LumiOdbc_DONE, or an error. */
+LUMI_API int __stdcall LumiOdbc_ReadRest(HOdbcStmt AStmt);
 LUMI_API int __stdcall LumiOdbc_Finalize(HOdbcStmt AStmt);
 LUMI_API int __stdcall LumiOdbc_Reset(HOdbcStmt AStmt);
 

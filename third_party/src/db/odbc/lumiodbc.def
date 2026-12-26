@@ -43,6 +43,9 @@ EXPORTS
     LumiOdbc_SessionState
     LumiOdbc_RenewSession
     LumiOdbc_DescribeParams
+    LumiOdbc_PrepareCounted
+    LumiOdbc_ReadRest
+    LumiOdbc_ToldRows
     LumiOdbc_BindText
     LumiOdbc_BindBlob
     LumiOdbc_BindNull

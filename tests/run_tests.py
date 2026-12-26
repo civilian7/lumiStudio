@@ -273,6 +273,16 @@ run = subprocess.run([str(TEST_OUT / 'dbcommit' / 'DbCommitTest.exe')], capture_
 db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
 check(run.returncode == 0 and len(db_lines) >= 140 and all(line.startswith('ok ') for line in db_lines),
       'dbcommit: Commit raises when the server has rolled back', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
+# 2e'''-a6. how the Oracle driver reads rows (many with one call, a memory limit, Interrupt, the time limit): the test
+#       takes the place of Oracle's client itself, so neither a client nor a server is needed
+code, result = lumi('build', ROOT / 'tests' / 'dboracle')
+check(code == 0 and result.get('ok'), 'dboracle: the Oracle row reading test builds',
+      str([d['message'] for d in result.get('diagnostics', [])]))
+run = subprocess.run([str(TEST_OUT / 'dboracle' / 'DbOracleTest.exe')], capture_output=True, timeout=180,
+                     creationflags=FLAGS, env=db_env)
+db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
+check(run.returncode == 0 and len(db_lines) >= 40 and all(line.startswith('ok ') for line in db_lines),
+      'dboracle: rows are read ahead, and still end when told', '\n'.join(line for line in db_lines if not line.startswith('ok ')))
 # 2e'''-b. lumi sqlmapper: the 2-way .sql files of a folder as the mapper XML (namespace = folder, id = file)
 sql_xml = TEST_OUT / 'shop.mapper.xml'
 run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'sqlmapper', str(ROOT / 'tests' / 'dbsql' / 'sql' / 'shop'), str(sql_xml)],

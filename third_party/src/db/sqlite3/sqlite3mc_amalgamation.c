@@ -340834,6 +340834,9 @@ leave_rekey:
     if (sqlite3mcHasReadCipher(codec))
     {
       sqlite3mcCopyCipher(codec, 1);
+      /* LUMI: removing the key took the write cipher away: without it the next write put plain pages into the
+      ** encrypted file, and destroyed it. */
+      sqlite3mcSetHasWriteCipher(codec, 1);
     }
     else
     {
@@ -340852,6 +340855,11 @@ leave_rekey:
   if (rc != SQLITE_OK && err != NULL)
   {
     sqlite3ErrorWithMsg(db, rc, err);
+  }
+  /* LUMI: a locked file was reported as "not an error" */
+  else if (rc != SQLITE_OK)
+  {
+    sqlite3Error(db, rc);
   }
   return rc;
 }

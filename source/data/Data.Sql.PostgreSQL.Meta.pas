@@ -32,7 +32,7 @@ type
 
 /// <summary>
 ///   워커 핸들에 SQL 을 prepare/bind/step 으로 실행하고 행 배열을 반환합니다.
-///   실패 시 빈 배열을 반환하며 에러는 ODS 로그로 남깁니다.
+///   실패하면, 행을 읽다가 실패해도, <c>EDatabaseError</c> 를 냅니다.
 /// </summary>
 /// <param name="AHandle">
 ///   PG 핸들 (보통 worker)
@@ -80,6 +80,9 @@ uses
   current_schema() 기준 (search_path 따름). Supabase 다중 스키마 지원은
   Phase 2 에서 SET search_path / 동적 스키마로 확장 예정. }
 
+{ The columns of an index are read by their place: those after the key columns are only carried (INCLUDE). Before PostgreSQL 11
+  pg_index has no indnkeyatts, and all columns are of the key. }
+
 const
   SQL_TABLES = '''
     SELECT c.relname,
@@ -98,12 +101,15 @@ const
     ''';
 
   SQL_PK_COLUMNS = '''
-    SELECT a.attname
+    SELECT a.attname, NOT i.indimmediate AS is_deferrable
       FROM pg_index i
-      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+     CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, place)
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
      WHERE i.indrelid = (SELECT oid FROM pg_class WHERE relname = $1 AND relnamespace =
            (SELECT oid FROM pg_namespace WHERE nspname = current_schema()))
        AND i.indisprimary
+       AND k.place <= COALESCE((to_jsonb(i) ->> 'indnkeyatts')::int, i.indnatts)
+     ORDER BY k.place
     ''';
 
   SQL_COLUMNS = '''
@@ -117,9 +123,12 @@ const
   SQL_INDEXES = '''
     SELECT i.relname AS index_name,
            ix.indisunique,
-           array_to_string(ARRAY(SELECT a.attname FROM pg_attribute a
-              WHERE a.attrelid = ix.indrelid AND a.attnum = ANY(ix.indkey)
-              ORDER BY array_position(ix.indkey, a.attnum)), ',') AS columns
+           array_to_string(ARRAY(SELECT a.attname
+              FROM unnest(ix.indkey) WITH ORDINALITY AS k(attnum, place)
+              JOIN pg_attribute a ON a.attrelid = ix.indrelid AND a.attnum = k.attnum
+             WHERE k.place <= COALESCE((to_jsonb(ix) ->> 'indnkeyatts')::int, ix.indnatts)
+             ORDER BY k.place), ',') AS columns,
+           (ix.indpred IS NOT NULL OR ix.indexprs IS NOT NULL OR NOT ix.indisvalid OR NOT ix.indimmediate) AS is_partial
       FROM pg_index ix
       JOIN pg_class t ON t.oid = ix.indrelid
       JOIN pg_class i ON i.oid = ix.indexrelid
@@ -129,18 +138,22 @@ const
      ORDER BY i.relname
     ''';
 
+  { from pg_constraint: a constraint's name is unique in its table only, and information_schema joins by the name }
   SQL_FOREIGN_KEYS = '''
-    SELECT kcu.column_name, ccu.table_name, ccu.column_name AS ref_column,
-           rc.update_rule, rc.delete_rule
-      FROM information_schema.key_column_usage kcu
-      JOIN information_schema.referential_constraints rc
-        ON rc.constraint_schema = kcu.constraint_schema
-       AND rc.constraint_name = kcu.constraint_name
-      JOIN information_schema.constraint_column_usage ccu
-        ON ccu.constraint_schema = rc.constraint_schema
-       AND ccu.constraint_name = rc.constraint_name
-     WHERE kcu.table_schema = current_schema() AND kcu.table_name = $1
-     ORDER BY kcu.ordinal_position
+    SELECT a.attname, rt.relname AS ref_table, ra.attname AS ref_column,
+           CASE c.confupdtype WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL' WHEN 'd' THEN 'SET DEFAULT'
+             WHEN 'r' THEN 'RESTRICT' ELSE 'NO ACTION' END AS update_rule,
+           CASE c.confdeltype WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL' WHEN 'd' THEN 'SET DEFAULT'
+             WHEN 'r' THEN 'RESTRICT' ELSE 'NO ACTION' END AS delete_rule
+      FROM pg_constraint c
+      JOIN pg_class t ON t.oid = c.conrelid
+      JOIN pg_namespace n ON n.oid = t.relnamespace
+      JOIN pg_class rt ON rt.oid = c.confrelid
+     CROSS JOIN LATERAL unnest(c.conkey, c.confkey) WITH ORDINALITY AS k(attnum, refnum, place)
+      JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+      JOIN pg_attribute ra ON ra.attrelid = c.confrelid AND ra.attnum = k.refnum
+     WHERE c.contype = 'f' AND n.nspname = current_schema() AND t.relname = $1
+     ORDER BY c.conname, k.place
     ''';
 
   { 트리거 SQL — cpp 원본은 'public' 하드코딩이었으나 current_schema() 로 통일.
@@ -174,13 +187,14 @@ const
     ''';
 
   SQL_TABLE_DDL_PK = '''
-    SELECT string_agg('"' || a.attname || '"', ', '
-           ORDER BY array_position(i.indkey, a.attnum))
+    SELECT string_agg('"' || a.attname || '"', ', ' ORDER BY k.place)
       FROM pg_index i
-      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+     CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, place)
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
      WHERE i.indrelid = (SELECT oid FROM pg_class WHERE relname = $1 AND relnamespace =
            (SELECT oid FROM pg_namespace WHERE nspname = current_schema()))
        AND i.indisprimary
+       AND k.place <= COALESCE((to_jsonb(i) ->> 'indnkeyatts')::int, i.indnatts)
     ''';
 
   SQL_TABLE_INFO_COLUMNS = '''
@@ -246,27 +260,18 @@ begin
 
   LRC := LumiPgsql_Prepare(AHandle, PWideChar(ASQL), LStmt);
   if LRC <> LumiPgsql_OK then
-  begin
-    ODS('[PG.Meta] Prepare failed: %s', [string(LumiPgsql_GetErrorMessage(AHandle))]);
-    Exit;
-  end;
+    raise MetaError(LumiPgsql_GetErrorMessage(AHandle));
 
   try
     for var I := 0 to High(AParams) do
     begin
       LRC := LumiPgsql_BindText(LStmt, I + 1, PWideChar(AParams[I]));
       if LRC <> LumiPgsql_OK then
-      begin
-        ODS('[PG.Meta] BindText[%d] failed: %s',
-          [I + 1, string(LumiPgsql_GetErrorMessage(AHandle))]);
-        Exit;
-      end;
+        raise MetaError(LumiPgsql_GetErrorMessage(AHandle));
     end;
 
     LRows := TList<TMetaRow>.Create;
     try
-      // Step 도중 오류로 중단되면 부분 결과를 성공처럼 반환하지 않기 위한 실패 플래그
-      var LFailed := False;
       while True do
       begin
         LRC := LumiPgsql_Step(LStmt);
@@ -274,22 +279,13 @@ begin
           Break;
 
         if LRC <> LumiPgsql_ROW then
-        begin
-          ODS('[PG.Meta] Step failed: %s', [string(LumiPgsql_GetErrorMessage(AHandle))]);
-          LFailed := True;
-          Break;
-        end;
+          raise MetaError(LumiPgsql_GetErrorMessage(AHandle));
 
         // 주의: 컬럼 수는 Step 뒤에 읽는다 — $N 파라미터 문장은 네이티브가 첫 Step 에서야 실행해
         //   그 전엔 0 이다(앞에서 읽으면 행마다 빈 배열이 되어 Cell 이 전부 '' 가 된다).
         LColCount := LumiPgsql_ColumnCount(LStmt);
-        // 컬럼 수가 음수면 native 래퍼 오류 상황 — SetLength(음수) 예외를 피하고 빈 결과 반환
         if LColCount < 0 then
-        begin
-          ODS('[PG.Meta] ColumnCount negative: %d', [LColCount]);
-          LFailed := True;
-          Break;
-        end;
+          raise MetaError(LumiPgsql_GetErrorMessage(AHandle));
 
         var LRow: TMetaRow;
         SetLength(LRow, LColCount);
@@ -311,13 +307,6 @@ begin
           end;
         end;
         LRows.Add(LRow);
-      end;
-
-      // 도중 오류로 중단된 경우 누적 행을 정상 결과로 반환하지 않는다(Prepare/Bind 실패와 동일 의미)
-      if LFailed then
-      begin
-        Result := nil;
-        Exit;
       end;
 
       Result := LRows.ToArray;
@@ -355,8 +344,12 @@ var
 begin
   LPKRows := ExecMetaSQL(AHandle, SQL_PK_COLUMNS, [ATable]);
   SetLength(LPKSet, Length(LPKRows));
+  var LDeferrable := False;
   for var I := 0 to High(LPKRows) do
+  begin
     LPKSet[I] := Cell(LPKRows[I], 0);
+    LDeferrable := SameText(Cell(LPKRows[I], 1), 't');
+  end;
 
   LRows := ExecMetaSQL(AHandle, SQL_COLUMNS, [ATable]);
   SetLength(Result, Length(LRows));
@@ -378,6 +371,7 @@ begin
       if LPKSet[P] = LName then
       begin
         Result[I].PK := 1;
+        Result[I].PKDeferrable := LDeferrable;
         Break;
       end;
 
@@ -405,6 +399,7 @@ begin
   begin
     Result[I].Name := Cell(LRows[I], 0);
     Result[I].IsUnique := SameText(Cell(LRows[I], 1), 't');
+    Result[I].IsPartial := SameText(Cell(LRows[I], 3), 't');
 
     var LColsStr := Cell(LRows[I], 2);
     if LColsStr <> '' then

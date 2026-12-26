@@ -412,6 +412,100 @@ const wchar_t* __stdcall LumiOracle_ServerVersion(HOracleDB ADB)
 /*                     Query Execution (simple)                      */
 /* ================================================================ */
 
+static int EnsureExecuted(OracleStmt* ASt);
+
+/* LumiOracle_Cancel was called since the statement was executed: the rows OCI has read ahead are not given out either. */
+static bool IsInterrupted(OracleStmt* ASt)
+{
+    if (ASt->interrupts == ASt->db->interrupts)
+        return false;
+    SetError(ASt->db, 1013, L"ORA-01013: user requested cancel of current operation");
+    return true;
+}
+
+/* Whether OCI makes a text (or the LOB) of a column of this type. A named type (object, collection, SYS.ANYDATA, XMLTYPE), a
+   REF, a nested cursor and a BFILE fail with ORA-00932 when the row is fetched. */
+static bool CanBeFetched(ub2 AOCIType)
+{
+    switch (AOCIType)
+    {
+    case SQLT_CHR:
+    case SQLT_NUM:
+    case SQLT_INT:
+    case SQLT_FLT:
+    case SQLT_STR:
+    case SQLT_LNG:
+    case SQLT_VCS:
+    case SQLT_RID:
+    case SQLT_DAT:
+    case SQLT_BFLOAT:
+    case SQLT_BDOUBLE:
+    case SQLT_BIN:
+    case SQLT_LBI:
+    case SQLT_AFC:
+    case SQLT_AVC:
+    case SQLT_IBFLOAT:
+    case SQLT_IBDOUBLE:
+    case SQLT_RDD:
+    case SQLT_CLOB:
+    case SQLT_BLOB:
+    case SQLT_DATE:
+    case SQLT_TIME:
+    case SQLT_TIME_TZ:
+    case SQLT_TIMESTAMP:
+    case SQLT_TIMESTAMP_TZ:
+    case SQLT_TIMESTAMP_LTZ:
+    case SQLT_INTERVAL_YM:
+    case SQLT_INTERVAL_DS:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* A SELECT that LumiOracle_Execute has been given: an error of a row (a division by zero) comes with the row only, so the
+   rows are fetched to the end and dropped. Nobody wants them, so a column that cannot be fetched is no error here: the
+   rows are left alone then. (OCI does not say that a fetch works with some of the columns undefined.) */
+static int ReadSelect(OracleDB* ADB, const wchar_t* ASQL)
+{
+    HOracleStmt LHandle = nullptr;
+    int LResult = LumiOracle_Prepare(ADB, ASQL, &LHandle);
+    if (LResult != LumiOracle_OK) return LResult;
+
+    auto* LSt = static_cast<OracleStmt*>(LHandle);
+    /* does nothing when the statement has run; one with a parameter fails here, as nothing is bound */
+    LResult = EnsureExecuted(LSt);
+    bool LFetches = true;
+    for (int I = 0; I < LSt->colCount; ++I)
+        LFetches = LFetches && CanBeFetched(LSt->defines[I].ociType);
+    while (LFetches && LResult == LumiOracle_OK)
+    {
+        if (IsInterrupted(LSt))
+        {
+            LResult = LumiOracle_ERROR;
+            break;
+        }
+        for (int I = 0; I < LSt->colCount; ++I)
+            LSt->defines[I].longValue.used = 0;
+        sword LRC = FetchRow(LSt->stmt, ADB->errWorker, LSt->ahead);
+        if (LRC == OCI_NO_DATA) break;
+        if (LRC != OCI_SUCCESS && LRC != OCI_SUCCESS_WITH_INFO)
+        {
+            SetErrorFromOCI(ADB, ADB->errWorker);
+            LResult = LumiOracle_ERROR;
+        }
+    }
+    LumiOracle_Finalize(LHandle);
+    if (LResult != LumiOracle_OK) return LResult;
+
+    AcquireSRWLockExclusive(&ADB->stateLock);
+    ADB->lastAffectedRows = 0;
+    ADB->lastErrorCode = 0;
+    ADB->lastError.clear();
+    ReleaseSRWLockExclusive(&ADB->stateLock);
+    return LumiOracle_OK;
+}
+
 int __stdcall LumiOracle_Execute(HOracleDB ADB, const wchar_t* ASQL)
 {
     if (!ADB || !ASQL) return LumiOracle_MISUSE;
@@ -440,14 +534,15 @@ int __stdcall LumiOracle_Execute(HOracleDB ADB, const wchar_t* ASQL)
     OCIAttrGet(LStmt, OCI_HTYPE_STMT, &LStmtType, nullptr,
         OCI_ATTR_STMT_TYPE, LDB->errWorker);
 
-    /* Execute: iters=1 for non-SELECT, 0 for SELECT */
-    ub4 LIters = (LStmtType == OCI_STMT_SELECT) ? 0 : 1;
-    ub4 LExecMode = LDB->autoCommit ? OCI_COMMIT_ON_SUCCESS : OCI_DEFAULT;
     if (LStmtType == OCI_STMT_SELECT)
-        LExecMode = OCI_DEFAULT;
+    {
+        OCIHandleFree(LStmt, OCI_HTYPE_STMT);
+        return ReadSelect(LDB, ASQL);
+    }
 
+    ub4 LExecMode = LDB->autoCommit ? OCI_COMMIT_ON_SUCCESS : OCI_DEFAULT;
     LRC = OCIStmtExecute(LDB->svcWorker, LStmt, LDB->errWorker,
-        LIters, 0, nullptr, nullptr, LExecMode);
+        1, 0, nullptr, nullptr, LExecMode);
     if (LRC != OCI_SUCCESS && LRC != OCI_SUCCESS_WITH_INFO)
     {
         SetErrorFromOCI(LDB, LDB->errWorker);
@@ -701,9 +796,23 @@ static int SetupSelectDefines(OracleStmt* ASt)
                 (LOCIType == SQLT_BLOB) ? SQLT_BLOB : SQLT_CLOB,
                 &ASt->defines[i].indicator, nullptr, nullptr, OCI_DEFAULT);
         }
-        else if (LOCIType == SQLT_BIN || LOCIType == SQLT_LBI)
+        else if (LOCIType == SQLT_LNG || LOCIType == SQLT_LBI)
         {
-            /* RAW / LONG RAW: fetch as raw bytes (NOT text). This is also the
+            /* LONG / LONG RAW: up to 2 GB, so in pieces. A buffer of a fixed size cut them without an error. */
+            ASt->defines[i].isLong = true;
+            ASt->defines[i].isBinary = LOCIType == SQLT_LBI;
+            sword LRC = DefineLong(LStmt, LDB->errWorker, (ub4)(i + 1), LOCIType == SQLT_LBI,
+                ASt->defines[i].longValue, &ASt->defines[i].define);
+            if (LRC != OCI_SUCCESS && LRC != OCI_SUCCESS_WITH_INFO)
+            {
+                SetErrorFromOCI(LDB, LDB->errWorker);
+                OCIDescriptorFree(LParam, OCI_DTYPE_PARAM);
+                return LumiOracle_ERROR;
+            }
+        }
+        else if (LOCIType == SQLT_BIN)
+        {
+            /* RAW: fetch as raw bytes (NOT text). This is also the
                shape DBMS_LOB.SUBSTR(blob,...) returns, so LumiOracle_ColumnBlob can
                hand the bytes straight to the caller. */
             ASt->defines[i].isBinary = true;
@@ -754,6 +863,10 @@ static int EnsureExecuted(OracleStmt* ASt)
 
     auto* LDB = ASt->db;
     OCIStmt* LStmt = ASt->stmt;
+
+    ASt->interrupts = LDB->interrupts;
+    if (ASt->stmtType == OCI_STMT_SELECT)
+        LimitRowsAhead(LStmt, LDB->errWorker);
 
     ub4 LIters = (ASt->stmtType == OCI_STMT_SELECT) ? 0 : 1;
     ub4 LExecMode = OCI_DEFAULT;
@@ -931,8 +1044,13 @@ int __stdcall LumiOracle_Step(HOracleStmt AStmt)
     if (LSt->stmtType != OCI_STMT_SELECT || LSt->colCount == 0)
         return LumiOracle_DONE;
 
-    sword LRC = OCIStmtFetch2(LSt->stmt, LSt->db->errWorker,
-        1, OCI_FETCH_NEXT, 0, OCI_DEFAULT);
+    if (IsInterrupted(LSt))
+        return LumiOracle_ERROR;
+
+    for (int i = 0; i < LSt->colCount; i++)
+        LSt->defines[i].longValue.used = 0;
+
+    sword LRC = FetchRow(LSt->stmt, LSt->db->errWorker, LSt->ahead);
 
     if (LRC == OCI_SUCCESS || LRC == OCI_SUCCESS_WITH_INFO)
     {
@@ -941,8 +1059,9 @@ int __stdcall LumiOracle_Step(HOracleStmt AStmt)
         {
             /* Reset this row's LOB cache resolution — LumiOracle_ColumnBlob re-reads. */
             LSt->defines[i].lobRead = false;
-            LSt->defines[i].lobCacheLen = 0;
-            LSt->defines[i].lobTotalBytes = 0;
+            LSt->defines[i].lobBytes = -1;
+            if (LSt->defines[i].isLong)
+                LSt->defines[i].indicator = LSt->defines[i].longValue.indicator;
 
             if (LSt->defines[i].indicator == -1)
             {
@@ -958,6 +1077,20 @@ int __stdcall LumiOracle_Step(HOracleStmt AStmt)
                     LSt->rowTexts[i] = L"(BLOB)";
                 else if (!ReadClobText(LSt->defines[i], LSt->db, LSt->rowTexts[i]))
                     return LumiOracle_ERROR;
+            }
+            else if (LSt->defines[i].isLong)
+            {
+                auto& LDef = LSt->defines[i];
+                if (LDef.isBinary)
+                {
+                    LDef.lobCache.clear();
+                    LDef.longValue.AppendTo(LDef.lobCache);
+                    LDef.lobBytes = (int)LDef.lobCache.size();
+                    LDef.lobRead = true;
+                    LSt->rowTexts[i] = L"(RAW)";
+                }
+                else
+                    LSt->rowTexts[i] = LDef.longValue.Text();
             }
             else if (LSt->defines[i].isBinary)
             {
@@ -1079,67 +1212,60 @@ const wchar_t* __stdcall LumiOracle_ColumnText(HOracleStmt AStmt, int ACol)
     return LSt->rowTexts[ACol].c_str();
 }
 
-/* Resolve a LOB column's true byte length and, for LOBs up to ORA_LOB_EAGER_CAP,
-   read the whole content into lobCache. Idempotent per fetched row (guarded by
-   lobRead, which LumiOracle_Step clears on each row). */
-static void EnsureLobCached(OraColDef& ADef, OracleDB* ADB)
+/* The length of a BLOB of the fetched row in bytes; -1 with the error set when the server does not say it. */
+static int BlobLength(OraColDef& ADef, OracleDB* ADB)
 {
-    if (!ADef.isLob || ADef.lobRead)
-        return;
-    ADef.lobRead = true;
-    ADef.lobCacheLen = 0;
-    ADef.lobTotalBytes = 0;
-    if (ADef.indicator == -1 || !ADef.lobLocator)
-        return;
+    if (ADef.lobBytes >= 0)
+        return ADef.lobBytes;
 
-    /* BLOB length is in bytes; CLOB length is in characters. */
-    oraub8 LLobLen = 0;
-    sword LRC = OCILobGetLength2(ADB->svcWorker, ADB->errWorker,
-        ADef.lobLocator, &LLobLen);
+    oraub8 LLength = 0;
+    sword LRC = OCILobGetLength2(ADB->svcWorker, ADB->errWorker, ADef.lobLocator, &LLength);
     if (LRC != OCI_SUCCESS && LRC != OCI_SUCCESS_WITH_INFO)
     {
         SetErrorFromOCI(ADB, ADB->errWorker);
-        return;
+        return -1;
     }
-    if (LLobLen == 0)
-        return;
-
-    bool LIsChar = (ADef.ociType == SQLT_CLOB);
-    int64_t LTotalBytes = LIsChar
-        ? (int64_t)LLobLen * (int64_t)sizeof(wchar_t)  /* CLOB chars → UTF-16 bytes */
-        : (int64_t)LLobLen;
-    ADef.lobTotalBytes = (LTotalBytes > 0x7FFFFFFF) ? 0x7FFFFFFF : (int)LTotalBytes;
-
-    /* Only eagerly cache LOBs within the cap. Larger LOBs are served lazily by
-       the Delphi ReadBlobChunk (DBMS_LOB.SUBSTR) path; we still hand back a valid
-       non-null pointer (via a 1-byte cache) so the caller registers metadata. */
-    if (LTotalBytes > ORA_LOB_EAGER_CAP)
+    if (LLength > 0x7FFFFFFF)
     {
-        ADef.lobCache.resize(1);
-        ADef.lobCacheLen = 0;
-        return;
+        SetError(ADB, LumiOracle_ERROR, L"The BLOB is too long to read as one value");
+        return -1;
     }
-
-    ADef.lobCache.resize((size_t)LTotalBytes);
-    ub1 LCsForm = LIsChar ? ADef.csForm : (ub1)SQLCS_IMPLICIT;
-    ub2 LCsId = LIsChar ? (ub2)OCI_UTF16ID : (ub2)0;
-    oraub8 LByteAmt = LIsChar ? 0 : (oraub8)LLobLen;
-    oraub8 LCharAmt = LIsChar ? (oraub8)LLobLen : 0;
-
-    LRC = OCILobRead2(ADB->svcWorker, ADB->errWorker, ADef.lobLocator,
-        &LByteAmt, &LCharAmt, 1,
-        ADef.lobCache.data(), (oraub8)LTotalBytes,
-        OCI_ONE_PIECE, nullptr, nullptr, LCsId, LCsForm);
-    if (LRC != OCI_SUCCESS && LRC != OCI_SUCCESS_WITH_INFO)
-    {
-        SetErrorFromOCI(ADB, ADB->errWorker);
-        ADef.lobCacheLen = 0;
-        return;
-    }
-
-    ADef.lobCacheLen = LIsChar ? (int)(LCharAmt * sizeof(wchar_t)) : (int)LByteAmt;
+    ADef.lobBytes = (int)LLength;
+    return ADef.lobBytes;
 }
 
+/* Reads a BLOB of the fetched row whole into lobCache, once. lobBytes is then the number of bytes there. */
+static bool ReadBlob(OraColDef& ADef, OracleDB* ADB)
+{
+    if (ADef.lobRead)
+        return true;
+
+    int LLength = BlobLength(ADef, ADB);
+    if (LLength < 0)
+        return false;
+
+    ADef.lobCache.resize((size_t)LLength);
+    if (LLength > 0)
+    {
+        oraub8 LByteAmt = (oraub8)LLength;
+        oraub8 LCharAmt = 0;
+        sword LRC = OCILobRead2(ADB->svcWorker, ADB->errWorker, ADef.lobLocator,
+            &LByteAmt, &LCharAmt, 1, ADef.lobCache.data(), (oraub8)LLength,
+            OCI_ONE_PIECE, nullptr, nullptr, 0, SQLCS_IMPLICIT);
+        if (LRC != OCI_SUCCESS && LRC != OCI_SUCCESS_WITH_INFO)
+        {
+            SetErrorFromOCI(ADB, ADB->errWorker);
+            return false;
+        }
+        ADef.lobCache.resize((size_t)LByteAmt);
+        ADef.lobBytes = (int)LByteAmt;
+    }
+    ADef.lobRead = true;
+    return true;
+}
+
+/* The bytes of a value, LumiOracle_ColumnBytes of them. Null for NULL, for no bytes, and with the error set
+   when a BLOB cannot be read. The caller asks ColumnBytes first when it may not want them all. */
 const void* __stdcall LumiOracle_ColumnBlob(HOracleStmt AStmt, int ACol)
 {
     if (!AStmt) return nullptr;
@@ -1148,22 +1274,22 @@ const void* __stdcall LumiOracle_ColumnBlob(HOracleStmt AStmt, int ACol)
     auto& LDef = LSt->defines[ACol];
     if (LDef.indicator == -1) return nullptr;
 
-    /* RAW / LONG RAW: bytes were fetched inline. */
-    if (LDef.isBinary)
-        return LDef.buffer;
-
-    /* LOB: read into the stmt-owned cache and return a real data pointer (the
-       locator itself is never handed to the caller). */
-    if (LDef.isLob)
+    if (LDef.ociType == SQLT_BLOB)
     {
-        EnsureLobCached(LDef, LSt->db);
-        if (LDef.lobTotalBytes <= 0)
+        if (!LDef.lobLocator || !ReadBlob(LDef, LSt->db))
             return nullptr;
         return LDef.lobCache.empty() ? nullptr : LDef.lobCache.data();
     }
-    return nullptr;
+    if (LDef.ociType == SQLT_LBI)
+        return LDef.lobCache.empty() ? nullptr : LDef.lobCache.data();
+    if (LDef.isBinary)
+        return LDef.buffer;
+
+    /* a text (CLOB, NCLOB and LONG too) was read with the row */
+    return LSt->rowTexts[ACol].empty() ? nullptr : LSt->rowTexts[ACol].data();
 }
 
+/* The number of bytes LumiOracle_ColumnBlob gives; -1 with the error set when a BLOB's length cannot be read. */
 int __stdcall LumiOracle_ColumnBytes(HOracleStmt AStmt, int ACol)
 {
     if (!AStmt) return 0;
@@ -1172,17 +1298,13 @@ int __stdcall LumiOracle_ColumnBytes(HOracleStmt AStmt, int ACol)
     auto& LDef = LSt->defines[ACol];
     if (LDef.indicator == -1) return 0;
 
-    /* RAW / LONG RAW: actual bytes fetched. */
+    if (LDef.ociType == SQLT_BLOB)
+        return LDef.lobLocator ? BlobLength(LDef, LSt->db) : 0;
+    if (LDef.ociType == SQLT_LBI)
+        return LDef.lobBytes;
     if (LDef.isBinary)
         return (int)LDef.retLen;
-
-    /* LOB: true byte length (may exceed the eagerly cached bytes). */
-    if (LDef.isLob)
-    {
-        EnsureLobCached(LDef, LSt->db);
-        return LDef.lobTotalBytes;
-    }
-    return (int)LDef.retLen;
+    return (int)(LSt->rowTexts[ACol].size() * sizeof(wchar_t));
 }
 
 int __stdcall LumiOracle_ColumnIsNull(HOracleStmt AStmt, int ACol)
@@ -1570,6 +1692,8 @@ int __stdcall LumiOracle_Cancel(HOracleDB ADB)
     OCIError* LErr = LDB->errCancel ? LDB->errCancel : LDB->errWorker;
 
     if (LDB->broken) return LumiOracle_ERROR;
+
+    InterlockedIncrement(&LDB->interrupts);
 
     /* OCIBreak is thread-safe: can be called from UI thread to cancel worker */
     sword LRC = OCIBreak(LDB->svcWorker, LErr);

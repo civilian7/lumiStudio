@@ -536,6 +536,13 @@ begin
     { replace 정책 — 우선 TRUNCATE/DELETE }
     if ALink.Policy = elpReplace then
     begin
+      { without a transaction the emptied table could not be put back }
+      if not LInTransaction then
+      begin
+        Result.ErrorMessage := 'Replace: no transaction could be started, the table is left as it was.';
+        Exit;
+      end;
+
       try
         AProvider.Connection.Execute('DELETE FROM ' + LTarget.Table);
       except

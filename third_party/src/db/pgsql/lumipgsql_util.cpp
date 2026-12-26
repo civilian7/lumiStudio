@@ -168,38 +168,6 @@ std::string WideToUtf8(const wchar_t* AStr)
     return LResult;
 }
 
-/* ---- JSON helpers ---- */
-
-std::wstring JsonEscape(const std::wstring& AStr)
-{
-    std::wstring LResult;
-    LResult.reserve(AStr.size() + 16);
-    for (auto C : AStr)
-    {
-        switch (C)
-        {
-        case L'"':  LResult += L"\\\""; break;
-        case L'\\': LResult += L"\\\\"; break;
-        case L'\b': LResult += L"\\b";  break;
-        case L'\f': LResult += L"\\f";  break;
-        case L'\n': LResult += L"\\n";  break;
-        case L'\r': LResult += L"\\r";  break;
-        case L'\t': LResult += L"\\t";  break;
-        default:
-            if (C < 0x20)
-            {
-                wchar_t LBuf[8];
-                swprintf_s(LBuf, L"\\u%04x", (unsigned)C);
-                LResult += LBuf;
-            }
-            else
-                LResult += C;
-            break;
-        }
-    }
-    return LResult;
-}
-
 /* ---- Error handling ---- */
 
 void SetError(PgDB* ADB, int ACode, const char* AMsg)
@@ -282,32 +250,6 @@ void SetErrorFromResult(PgDB* ADB, PGresult* ARes)
     /* SQLSTATE (5자 ASCII, 예: "23505") — 결과 기반 에러에서만 제공. */
     const char* LState = PQresultErrorField(ARes, PG_DIAG_SQLSTATE);
     ADB->lastSqlState = LState ? Utf8ToWide(LState) : L"";
-}
-
-/* ---- Buffer copy ---- */
-
-int CopyToBuffer(const std::wstring& ASrc, wchar_t* ABuf, int ABufLen)
-{
-    int LLen = static_cast<int>(ASrc.size());
-    if (ABuf && ABufLen > 0)
-    {
-        int LCopy = (LLen < ABufLen - 1) ? LLen : ABufLen - 1;
-        wmemcpy(ABuf, ASrc.c_str(), LCopy);
-        ABuf[LCopy] = L'\0';
-    }
-    return LLen;
-}
-
-/* ---- SQL escape helper ---- */
-
-std::string PgEscapeLiteral(PGconn* AConn, const std::string& AStr)
-{
-    char* LEscaped = PQescapeLiteral(AConn, AStr.c_str(), AStr.size());
-    if (!LEscaped)
-        return "''";
-    std::string LResult(LEscaped);
-    PQfreemem(LEscaped);
-    return LResult;
 }
 
 /* ---- Command timeout ---- */

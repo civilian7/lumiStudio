@@ -6,6 +6,7 @@
  */
 
 #include "lumisqlite_internal.h"
+#include <functional>
 #include <map>
 #include <vector>
 
@@ -29,56 +30,47 @@ static std::string EscapeSqlLiteral(const std::string& AStr)
 
 using RowCallback = void(*)(sqlite3_stmt* AStmt, std::wstring& AOut, bool AFirst);
 
-static std::wstring QueryToJson(SQLiteDB* ADB, const char* ASQL, RowCallback ACb)
+/* What is given in place of a list that could not be read, or not to its end: the caller raises it.
+   An empty list says that there is nothing. */
+static std::wstring MetaFailed(SQLiteDB* ADB)
+{
+    return L"{\"error\":\"" + JsonEscape(CopyErrorMessage(ADB)) + L"\"}";
+}
+
+/* Calls ARow for each row. false: the statement failed, at the start or between two rows. */
+static bool ReadRows(SQLiteDB* ADB, const char* ASQL, const wchar_t* AParam,
+                     const std::function<void(sqlite3_stmt*)>& ARow)
 {
     sqlite3_stmt* LStmt = nullptr;
     int LRC = sqlite3_prepare_v2(ADB->primary, ASQL, -1, &LStmt, nullptr);
-    if (LRC != SQLITE_OK)
+    if (LRC == SQLITE_OK)
     {
+        if (AParam)
+            sqlite3_bind_text(LStmt, 1, WideToUtf8(AParam).c_str(), -1, SQLITE_TRANSIENT);
+        while ((LRC = sqlite3_step(LStmt)) == SQLITE_ROW)
+            ARow(LStmt);
+    }
+
+    bool LWhole = LRC == SQLITE_DONE;
+    if (!LWhole)
         SetErrorFromDB(ADB, ADB->primary);
-        return L"[]";
-    }
-
-    std::wstring LResult = L"[";
-    bool LFirst = true;
-
-    while (sqlite3_step(LStmt) == SQLITE_ROW)
-    {
-        ACb(LStmt, LResult, LFirst);
-        LFirst = false;
-    }
-
-    LResult += L"]";
     sqlite3_finalize(LStmt);
-    return LResult;
+    return LWhole;
 }
 
 static std::wstring QueryToJsonParam(SQLiteDB* ADB, const char* ASQL,
                                       const wchar_t* AParam, RowCallback ACb)
 {
-    sqlite3_stmt* LStmt = nullptr;
-    int LRC = sqlite3_prepare_v2(ADB->primary, ASQL, -1, &LStmt, nullptr);
-    if (LRC != SQLITE_OK)
-    {
-        SetErrorFromDB(ADB, ADB->primary);
-        return L"[]";
-    }
-
-    std::string LParamUtf8 = WideToUtf8(AParam);
-    sqlite3_bind_text(LStmt, 1, LParamUtf8.c_str(), -1, SQLITE_TRANSIENT);
-
     std::wstring LResult = L"[";
     bool LFirst = true;
+    if (!ReadRows(ADB, ASQL, AParam, [&](sqlite3_stmt* S) { ACb(S, LResult, LFirst); LFirst = false; }))
+        return MetaFailed(ADB);
+    return LResult + L"]";
+}
 
-    while (sqlite3_step(LStmt) == SQLITE_ROW)
-    {
-        ACb(LStmt, LResult, LFirst);
-        LFirst = false;
-    }
-
-    LResult += L"]";
-    sqlite3_finalize(LStmt);
-    return LResult;
+static std::wstring QueryToJson(SQLiteDB* ADB, const char* ASQL, RowCallback ACb)
+{
+    return QueryToJsonParam(ADB, ASQL, nullptr, ACb);
 }
 
 /* ── Helper: get column text as wstring ── */
@@ -157,25 +149,16 @@ std::wstring MetaGetIndexes(SQLiteDB* ADB, const wchar_t* ATable)
     /* Step 1: get index list */
     std::string LSql = "PRAGMA index_list('" + LTableUtf8 + "')";
 
-    sqlite3_stmt* LStmt = nullptr;
-    int LRC = sqlite3_prepare_v2(ADB->primary, LSql.c_str(), -1, &LStmt, nullptr);
-    if (LRC != SQLITE_OK)
-        return L"[]";
-
     struct IndexInfo {
         std::wstring name;
         bool unique;
+        bool partial;   /* has a WHERE, or a part that is an expression: unique says nothing of the columns alone */
     };
 
     std::vector<IndexInfo> LIndexes;
-    while (sqlite3_step(LStmt) == SQLITE_ROW)
-    {
-        IndexInfo LInfo;
-        LInfo.name = ColText(LStmt, 1);
-        LInfo.unique = ColInt(LStmt, 2) != 0;
-        LIndexes.push_back(LInfo);
-    }
-    sqlite3_finalize(LStmt);
+    if (!ReadRows(ADB, LSql.c_str(), nullptr, [&](sqlite3_stmt* S)
+        { LIndexes.push_back({ ColText(S, 1), ColInt(S, 2) != 0, ColInt(S, 4) != 0 }); }))
+        return MetaFailed(ADB);
 
     /* Step 2: get columns for each index */
     std::wstring LResult = L"[";
@@ -187,24 +170,21 @@ std::wstring MetaGetIndexes(SQLiteDB* ADB, const wchar_t* ATable)
         LFirst = false;
 
         std::string LIdxSql = "PRAGMA index_info('" + EscapeSqlLiteral(WideToUtf8(LIdx.name.c_str())) + "')";
-        sqlite3_stmt* LStmt2 = nullptr;
-        sqlite3_prepare_v2(ADB->primary, LIdxSql.c_str(), -1, &LStmt2, nullptr);
-
         std::wstring LCols = L"[";
         bool LColFirst = true;
-
-        while (LStmt2 && sqlite3_step(LStmt2) == SQLITE_ROW)
-        {
-            if (!LColFirst) LCols += L",";
-            LColFirst = false;
-            LCols += L"\"" + JsonEscape(ColText(LStmt2, 2)) + L"\"";
-        }
-
+        if (!ReadRows(ADB, LIdxSql.c_str(), nullptr, [&](sqlite3_stmt* S)
+            {
+                if (!LColFirst) LCols += L",";
+                LColFirst = false;
+                if (ColInt(S, 1) == -2) LIdx.partial = true;
+                LCols += L"\"" + JsonEscape(ColText(S, 2)) + L"\"";
+            }))
+            return MetaFailed(ADB);
         LCols += L"]";
-        if (LStmt2) sqlite3_finalize(LStmt2);
 
         LResult += L"{\"name\":\"" + JsonEscape(LIdx.name)
                 +  L"\",\"unique\":" + (LIdx.unique ? L"true" : L"false")
+                +  L",\"partial\":" + (LIdx.partial ? L"true" : L"false")
                 +  L",\"columns\":" + LCols + L"}";
     }
 
@@ -489,25 +469,21 @@ std::wstring MetaGetTableInfo(SQLiteDB* ADB, const wchar_t* ATable)
     std::vector<ColInfo> LCols;
     {
         std::string LSql = "PRAGMA table_xinfo('" + LTableUtf8 + "')";
-        sqlite3_stmt* LStmt = nullptr;
-        if (sqlite3_prepare_v2(ADB->primary, LSql.c_str(), -1, &LStmt, nullptr) == SQLITE_OK)
-        {
-            while (sqlite3_step(LStmt) == SQLITE_ROW)
+        if (!ReadRows(ADB, LSql.c_str(), nullptr, [&](sqlite3_stmt* S)
             {
                 ColInfo LC;
-                LC.cid     = ColInt(LStmt, 0);
-                LC.name    = ColText(LStmt, 1);
-                LC.type    = ColText(LStmt, 2);
-                LC.notnull = ColInt(LStmt, 3) != 0;
-                LC.hasDflt = sqlite3_column_type(LStmt, 4) != SQLITE_NULL;
-                LC.dfltValue = ColText(LStmt, 4);
-                LC.pk      = ColInt(LStmt, 5);
-                LC.hidden  = ColInt(LStmt, 6);
+                LC.cid     = ColInt(S, 0);
+                LC.name    = ColText(S, 1);
+                LC.type    = ColText(S, 2);
+                LC.notnull = ColInt(S, 3) != 0;
+                LC.hasDflt = sqlite3_column_type(S, 4) != SQLITE_NULL;
+                LC.dfltValue = ColText(S, 4);
+                LC.pk      = ColInt(S, 5);
+                LC.hidden  = ColInt(S, 6);
                 LC.isUnique = false;
                 LCols.push_back(LC);
-            }
-            sqlite3_finalize(LStmt);
-        }
+            }))
+            return MetaFailed(ADB);
     }
 
     /* ────────────────────────────────────────────────────
@@ -515,48 +491,25 @@ std::wstring MetaGetTableInfo(SQLiteDB* ADB, const wchar_t* ATable)
        ──────────────────────────────────────────────────── */
     {
         std::string LSql = "PRAGMA index_list('" + LTableUtf8 + "')";
-        sqlite3_stmt* LStmt = nullptr;
-        if (sqlite3_prepare_v2(ADB->primary, LSql.c_str(), -1, &LStmt, nullptr) == SQLITE_OK)
+        std::vector<std::wstring> LUniqueIndexes;
+        if (!ReadRows(ADB, LSql.c_str(), nullptr, [&](sqlite3_stmt* S)
+            { if (ColInt(S, 2) != 0) LUniqueIndexes.push_back(ColText(S, 1)); }))
+            return MetaFailed(ADB);
+
+        for (auto& LIdx : LUniqueIndexes)
         {
-            struct IdxEntry { std::wstring name; bool unique; std::wstring origin; };
-            std::vector<IdxEntry> LIdxList;
+            /* Get columns in this index */
+            std::string LIdxSql = "PRAGMA index_info('" + EscapeSqlLiteral(WideToUtf8(LIdx.c_str())) + "')";
+            std::vector<std::wstring> LIdxCols;
+            if (!ReadRows(ADB, LIdxSql.c_str(), nullptr, [&](sqlite3_stmt* S)
+                { LIdxCols.push_back(ColText(S, 2)); }))
+                return MetaFailed(ADB);
 
-            while (sqlite3_step(LStmt) == SQLITE_ROW)
-            {
-                IdxEntry LE;
-                LE.name = ColText(LStmt, 1);
-                LE.unique = ColInt(LStmt, 2) != 0;
-                LE.origin = ColText(LStmt, 3);  /* 'c'=CREATE INDEX, 'u'=UNIQUE constraint */
-                LIdxList.push_back(LE);
-            }
-            sqlite3_finalize(LStmt);
-
-            for (auto& LIdx : LIdxList)
-            {
-                if (!LIdx.unique)
-                    continue;
-
-                /* Get columns in this index */
-                std::string LIdxSql = "PRAGMA index_info('" + EscapeSqlLiteral(WideToUtf8(LIdx.name.c_str())) + "')";
-                sqlite3_stmt* LStmt2 = nullptr;
-                if (sqlite3_prepare_v2(ADB->primary, LIdxSql.c_str(), -1, &LStmt2, nullptr) == SQLITE_OK)
-                {
-                    std::vector<std::wstring> LIdxCols;
-                    while (sqlite3_step(LStmt2) == SQLITE_ROW)
-                        LIdxCols.push_back(ColText(LStmt2, 2));
-                    sqlite3_finalize(LStmt2);
-
-                    /* Single-column unique → mark that column */
-                    if (LIdxCols.size() == 1)
-                    {
-                        for (auto& LC : LCols)
-                        {
-                            if (LC.name == LIdxCols[0])
-                                LC.isUnique = true;
-                        }
-                    }
-                }
-            }
+            /* Single-column unique → mark that column */
+            if (LIdxCols.size() == 1)
+                for (auto& LC : LCols)
+                    if (LC.name == LIdxCols[0])
+                        LC.isUnique = true;
         }
     }
 
@@ -565,30 +518,19 @@ std::wstring MetaGetTableInfo(SQLiteDB* ADB, const wchar_t* ATable)
        ──────────────────────────────────────────────────── */
     {
         std::string LSql = "PRAGMA foreign_key_list('" + LTableUtf8 + "')";
-        sqlite3_stmt* LStmt = nullptr;
-        if (sqlite3_prepare_v2(ADB->primary, LSql.c_str(), -1, &LStmt, nullptr) == SQLITE_OK)
-        {
-            while (sqlite3_step(LStmt) == SQLITE_ROW)
+        if (!ReadRows(ADB, LSql.c_str(), nullptr, [&](sqlite3_stmt* S)
             {
-                std::wstring LFrom     = ColText(LStmt, 3);
-                std::wstring LToTable  = ColText(LStmt, 2);
-                std::wstring LToCol    = ColText(LStmt, 4);
-                std::wstring LOnUpdate = ColText(LStmt, 5);
-                std::wstring LOnDelete = ColText(LStmt, 6);
-
+                std::wstring LFrom = ColText(S, 3);
                 for (auto& LC : LCols)
-                {
                     if (LC.name == LFrom)
                     {
-                        LC.fkTable    = LToTable;
-                        LC.fkColumn   = LToCol;
-                        LC.fkOnUpdate = LOnUpdate;
-                        LC.fkOnDelete = LOnDelete;
+                        LC.fkTable    = ColText(S, 2);
+                        LC.fkColumn   = ColText(S, 4);
+                        LC.fkOnUpdate = ColText(S, 5);
+                        LC.fkOnDelete = ColText(S, 6);
                     }
-                }
-            }
-            sqlite3_finalize(LStmt);
-        }
+            }))
+            return MetaFailed(ADB);
     }
 
     /* ────────────────────────────────────────────────────
@@ -676,20 +618,18 @@ std::wstring MetaGetTableInfo(SQLiteDB* ADB, const wchar_t* ATable)
        ──────────────────────────────────────────────────── */
     {
         std::string LSql = "PRAGMA table_list('" + LTableUtf8 + "')";
-        sqlite3_stmt* LStmt = nullptr;
-        if (sqlite3_prepare_v2(ADB->primary, LSql.c_str(), -1, &LStmt, nullptr) == SQLITE_OK)
-        {
-            if (sqlite3_step(LStmt) == SQLITE_ROW)
+        bool LFirst = true;
+        if (!ReadRows(ADB, LSql.c_str(), nullptr, [&](sqlite3_stmt* S)
             {
                 /* table_list: schema, name, type, ncol, wr, strict */
-                if (sqlite3_column_count(LStmt) >= 6)
+                if (LFirst && sqlite3_column_count(S) >= 6)
                 {
-                    LWithoutRowid = ColInt(LStmt, 4) != 0;
-                    LStrict = ColInt(LStmt, 5) != 0;
+                    LWithoutRowid = ColInt(S, 4) != 0;
+                    LStrict = ColInt(S, 5) != 0;
                 }
-            }
-            sqlite3_finalize(LStmt);
-        }
+                LFirst = false;
+            }))
+            return MetaFailed(ADB);
     }
 
     /* ────────────────────────────────────────────────────

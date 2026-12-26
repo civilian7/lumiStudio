@@ -3,7 +3,8 @@
 /// <remarks>What a statement does is told by a word in it: "broken" fails, "deadlock" fails as a deadlock victim,
 /// "endsitself" commits what the transaction holds and fails after it, "untyped" cannot be described before it runs,
 /// "leavesopen" leaves a transaction of its own open, "lockwait" as a lock waited for too long, "conversion" as a failed conversion, "die" closes the connection. An
-/// insert, an update and a create are kept as text. SQL Server's session keeps its options, which "print session" shows in
+/// insert, an update and a create are kept as text. MySQL and SQL Server: "select lost 3" gives three rows and no end: the
+/// connection is closed. SQL Server's session keeps its options, which "print session" shows in
 /// what was seen; the mark in a packet's head that renews the session is obeyed.</remarks>
 unit TransactionServers;
 
@@ -30,6 +31,8 @@ type
     { what the open transaction holds }
     FPending: TArray<string>;
     FInTransaction: Boolean;
+    { the answer being made has no end: it is sent as far as it goes, and the connection is closed }
+    FLost: Boolean;
     function ReadBytes(ACount: Integer): TBytes;
     procedure SendBytes(const ABytes: TBytes);
     procedure Execute; override;
@@ -65,6 +68,11 @@ type
     AbortsOnError: Boolean;
     { SQL Server: ON stays ON in the question for the types, whatever the text around it says }
     AbortsAnyway: Boolean;
+    { what becomes of a question to the dictionary: refused, or cut, a row and then the error, or lost, a row and the
+      connection is closed; "" for the usual answer }
+    Dictionary: string;
+    { SQL Server: whether the dictionary has the tables of TdsCatalog }
+    HasCatalog: Boolean;
     { PostgreSQL: the names in the dictionary }
     Tables, Columns: TArray<string>;
     { SQL Server: how the requests with a statement came since Forget: b = a text, p = by a procedure (sp_prepexec) }
@@ -138,6 +146,10 @@ type
     procedure Reply(const ATokens: TBytes);
     { waits like WAITFOR, until the driver says stop (its answer: stopped) or for three seconds }
     function Wait: TBytes;
+    { whether the driver says stop }
+    function IsStopped: Boolean;
+    { sends rows until the driver says stop, or for six seconds }
+    procedure Flood(const ASql: string);
     { XACT_ABORT as it is now, of the session or of the server }
     function Aborts: Boolean;
     { as after the login, except for the isolation level; what the driver is told }
@@ -147,6 +159,8 @@ type
     { a request to the transaction manager: this is how the driver begins, commits and rolls back }
     function Manage(const AMessage: TBytes): TBytes;
     function Run(const ASql: string): TBytes;
+    { runs a statement that has "select @@rowcount" behind it }
+    function RunCounted(const ASql: string; AIsProcedure: Boolean): TBytes;
   protected
     procedure Serve; override;
   end;
@@ -432,10 +446,35 @@ begin
   Result := Result + PostgresText('C', 'SELECT ' + IntToStr(Length(ANames)));
 end;
 
+{ a question to the dictionary }
+function AsksDictionary(const ASql: string): Boolean;
+begin
+  Result := False;
+  for var Part in ['INFORMATION_SCHEMA.', 'PG_CLASS', 'PG_CONSTRAINT', 'PG_NAMESPACE', 'PG_DATABASE', 'PG_SETTINGS', '@@CHARACTER',
+    '@@COLLATION', '@@MAX_', 'SYS.', 'SP_TABLES', 'SP_COLUMNS', 'SP_PKEYS', 'SP_STATISTICS', 'SP_FKEYS', 'DB_NAME()'] do
+    Result := Result or ASql.ToUpper.Contains(Part);
+end;
+
+const
+  DictionaryError = 'the dictionary cannot be read';
+
 function TPostgresSession.Answer(const ASql: string): TBytes;
 begin
   FServer.See(ASql);
   var Text := ASql.ToUpper;
+  if (FServer.Dictionary <> '') and AsksDictionary(ASql) then
+  begin
+    FFailed := FInTransaction;
+    Result := PostgresError('42501', DictionaryError);
+    if FServer.Dictionary = 'cut' then
+    begin
+      { without its last message, "SELECT 1" }
+      var Row := PostgresNames(['first']);
+      SetLength(Row, Length(Row) - 14);
+      Result := Row + Result;
+    end;
+    Exit;
+  end;
   var Tag := 'SET';
   if Text.StartsWith('ROLLBACK TO') then
   begin
@@ -709,14 +748,55 @@ begin
   Result := MySqlPacket(1, [$FF, Byte(ACode), Byte(ACode shr 8), Ord('#')] + TEncoding.UTF8.GetBytes(ASqlState + AMessage));
 end;
 
+{ the error in place of a row }
+function MySqlSpilling(ASequence: Byte): TBytes;
+begin
+  Result := MySqlError(1114, 'HY000', 'The temporary table is full');
+  Result[3] := ASequence;
+end;
+
 function TMySqlSession.Accepted: TBytes;
 begin
   Result := MySqlPacket(1, [0, 0, 0, if FInTransaction then 3 else 2, 0, 0, 0]);
 end;
 
+{ one row of two text columns, without the end }
+function MySqlNames: TBytes;
+begin
+  Result := MySqlPacket(1, [2]) + MySqlPacket(2, MySqlColumn('name', 253)) + MySqlPacket(3, MySqlColumn('type', 253)) +
+    MySqlPacket(4, [$FE, 0, 0, 2, 0]) + MySqlPacket(5, MySqlText('first') + MySqlText('table'));
+end;
+
 function TMySqlSession.Run(const ASql: string): TBytes;
 begin
   FServer.See(ASql);
+  if (FServer.Dictionary <> '') and AsksDictionary(ASql) then
+  begin
+    Result := MySqlError(1142, '42000', DictionaryError);
+    if FServer.Dictionary = 'cut' then
+    begin
+      Result[3] := 6;
+      Result := MySqlNames + Result;
+    end;
+    if FServer.Dictionary = 'lost' then
+    begin
+      FLost := True;
+      Result := MySqlNames;
+    end;
+    Exit;
+  end;
+  { rows, and then the connection is closed, or an error comes in place of a row }
+  if ASql.StartsWith('select lost ') or ASql.StartsWith('select spilling ') then
+  begin
+    FLost := ASql.StartsWith('select lost ');
+    var Count := ASql.Trim.Split([' '])[2].ToInteger;
+    Result := MySqlPacket(1, [1]) + MySqlPacket(2, MySqlColumn('answer', 253)) + MySqlPacket(3, [$FE, 0, 0, 2, 0]);
+    for var I := 1 to Count do
+      Result := Result + MySqlPacket(3 + I, MySqlText('1'));
+    if not FLost then
+      Result := Result + MySqlSpilling(4 + Count);
+    Exit;
+  end;
   var Text := ASql.ToUpper;
   if Text = 'START TRANSACTION' then
   begin
@@ -831,6 +911,8 @@ begin
           if Command.Contains('die') then
             Exit;
           SendBytes(Run(Command));
+          if FLost then
+            Exit;
         end;
       { COM_STMT_PREPARE }
       $16:
@@ -846,7 +928,7 @@ begin
           end;
 
           var Parameters := Statement.CountChar('?');
-          var Columns := if Statement.Contains('@@') then 1 else 0;
+          var Columns := if Statement.Contains('@@') or Statement.StartsWith('select lost ') or Statement.StartsWith('select spilling ') then 1 else 0;
           var Sequence := 1;
           var Reply := MySqlPacket(1, [0, 1, 0, 0, 0, Columns, 0, Parameters, 0, 0, 0, 0]);
           for var I := 1 to Parameters do
@@ -864,7 +946,7 @@ begin
         end;
       { COM_STMT_EXECUTE }
       $17:
-        if Statement.Contains('@@') then
+        if Statement.Contains('@@') and (FServer.Dictionary = '') then
         begin
           FServer.See(Statement);
           SendBytes(MySqlPacket(1, [1]) + MySqlPacket(2, MySqlColumn('answer', 8)) +
@@ -872,6 +954,25 @@ begin
             MySqlPacket(4, [0, 0, Ord(FServer.RollbackOnTimeout), 0, 0, 0, 0, 0, 0, 0]) +
             MySqlPacket(5, [$FE, 0, 0, if FInTransaction then 3 else 2, 0]));
         end
+        else
+        if Statement.StartsWith('select lost ') or Statement.StartsWith('select spilling ') then
+        begin
+          FServer.See(Statement);
+          var Count := Statement.Trim.Split([' '])[2].ToInteger;
+          var Reply := MySqlPacket(1, [1]) + MySqlPacket(2, MySqlColumn('answer', 8)) + MySqlPacket(3, [$FE, 0, 0, 2, 0]);
+          for var I := 1 to Count do
+            Reply := Reply + MySqlPacket(3 + I, [0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+          if Statement.StartsWith('select lost ') then
+          begin
+            SendBytes(Reply);
+            Exit;
+          end;
+          SendBytes(Reply + MySqlSpilling(4 + Count));
+        end
+        else
+        { a prepared statement's rows have another form than the ones Run gives }
+        if (FServer.Dictionary <> '') and AsksDictionary(Statement) then
+          SendBytes(MySqlError(1142, '42000', DictionaryError))
         else
           SendBytes(Run(Statement));
     else
@@ -882,11 +983,11 @@ end;
 {$ENDREGION}
 
 {$REGION 'TSqlServerSession'}
-{ one TDS packet of a server's answer (type 4), marked as the last of its message }
-function TdsAnswer(const ABody: TBytes): TBytes;
+{ one TDS packet of a server's answer (type 4), marked as the last of its message, or not }
+function TdsAnswer(const ABody: TBytes; ALast: Boolean = True): TBytes;
 begin
   var Size := Length(ABody) + 8;
-  Result := [4, 1, Size shr 8, Size and $FF, 0, 0, 1, 0] + ABody;
+  Result := [4, Ord(ALast), Size shr 8, Size and $FF, 0, 0, 1, 0] + ABody;
 end;
 
 { the token "done": ACount rows when it is not negative }
@@ -928,12 +1029,20 @@ end;
 function InOlderForm(const ATokens: TBytes): TBytes;
 begin
   Result := nil;
+  { the types of the columns }
+  var Columns: TBytes := nil;
   var Place := 0;
   while Place < Length(ATokens) do
   begin
     case ATokens[Place] of
-      { done: the count has four bytes }
-      $FD:
+      { the end of a procedure's answer: what it returns }
+      $79:
+        begin
+          Result := Result + Copy(ATokens, Place, 5);
+          Inc(Place, 5);
+        end;
+      { done, in a procedure, of a procedure: the count has four bytes }
+      $FD, $FE, $FF:
         begin
           Result := Result + Copy(ATokens, Place, 9);
           Inc(Place, 13);
@@ -952,16 +1061,35 @@ begin
             Result := Result + Copy(ATokens, Place, Size + 3);
           Inc(Place, Size + 3);
         end;
-      { one column of XACT_STATE: its user type has two bytes; the row follows }
+      { columns: small integers ($26), bytes ($A5) and texts ($E7), whose user type has two bytes; the rows follow }
       $81:
         begin
-          Result := Result + Copy(ATokens, Place, 3) + Copy(ATokens, Place + 5, 6);
-          Inc(Place, 11);
+          Columns := nil;
+          Result := Result + Copy(ATokens, Place, 3);
+          var Left := ATokens[Place + 1];
+          Inc(Place, 3);
+          while Left > 0 do
+          begin
+            var Kind := ATokens[Place + 6];
+            Columns := Columns + [Kind];
+            { user type, flags, type, its size (a text's has a collation), the length of the name }
+            var Size := case Kind of $E7: 15; $A5: 10; else 9;
+            Inc(Size, 2 * ATokens[Place + Size - 1]);
+            Result := Result + Copy(ATokens, Place + 2, Size - 2);
+            Inc(Place, Size);
+            Dec(Left);
+          end;
         end;
       $D1:
         begin
-          Result := Result + Copy(ATokens, Place, 4);
-          Inc(Place, 4);
+          var Size := 1;
+          for var Kind in Columns do
+            if Kind in [$A5, $E7] then
+              Inc(Size, 2 + (ATokens[Place + Size] or (Integer(ATokens[Place + Size + 1]) shl 8)))
+            else
+              Inc(Size, 1 + ATokens[Place + Size]);
+          Result := Result + Copy(ATokens, Place, Size);
+          Inc(Place, Size);
         end;
     else
       raise Exception.CreateFmt('A token the stand-in does not know: %x', [ATokens[Place]]);
@@ -969,28 +1097,265 @@ begin
   end;
 end;
 
-procedure TSqlServerSession.Reply(const ATokens: TBytes);
+{ rows of text columns, without the end }
+function TdsRow(const AValues: TArray<string>): TBytes;
 begin
-  SendBytes(TdsAnswer(if FOlder then InOlderForm(ATokens) else ATokens));
+  Result := [$81, Length(AValues), 0];
+  for var Value in AValues do
+    Result := Result + [0, 0, 0, 0, 1, 0, $E7, 128, 0, 9, 4, $D0, 0, $34, 1, Ord('c'), 0];
+  Result := Result + [$D1];
+  for var Value in AValues do
+    Result := Result + [Length(Value) * 2, 0] + TEncoding.Unicode.GetBytes(Value);
 end;
 
-function TSqlServerSession.Wait: TBytes;
+{ rows of as many text columns as the first has }
+function TdsRows(const ARows: TArray<TArray<string>>): TBytes;
+begin
+  Result := nil;
+  for var Row in ARows do
+  begin
+    var Whole := TdsRow(Row);
+    if Result <> nil then
+      Delete(Whole, 0, 3 + Length(Row) * 17);
+    Result := Result + Whole;
+  end;
+  if ARows = nil then
+  begin
+    { the columns come without a row as well }
+    var Names: TArray<string>;
+    SetLength(Names, 20);
+    Result := Copy(TdsRow(Names), 0, 3 + Length(Names) * 17);
+  end;
+  Result := Result + TdsDone(Length(ARows));
+end;
+
+{ What the dictionary tells of the tables my_table: dbo's has no primary key, but a unique index of two columns; the key of
+  sales' one is a column that is not unique in dbo's. dbo has a table myXtable too, which fits the name as a pattern. The table
+  twice is in two other schemas, and a value of the table broken is no number. nil: a question of something else. }
+function TdsCatalog(const AAsked: string): TBytes;
+
+  function Column(const ASchema, ATable, AName: string): TArray<string>;
+  begin
+    Result := ['standin', ASchema, ATable, AName, '4', 'int', '10', '4', '0', '10', if ATable = 'broken' then 'many' else '0',
+      '', '', '4', '', '', '1', 'NO', '56'];
+  end;
+
+  function Statistic(const ASchema, AIndex, AColumn: string): TArray<string>;
+  begin
+    Result := ['standin', ASchema, 'my_table', '0', 'my_table', AIndex, '3', '1', AColumn, 'A', '', '', ''];
+  end;
+
+begin
+  Result := nil;
+  var Rows: TArray<TArray<string>> := nil;
+  var Everywhere := not AAsked.Contains('dbo');
+  var IsMine := AAsked.Contains('my_table');
+  if AAsked.Contains('sys.all_objects') then
+  begin
+    if AAsked.Contains('[sales].[my_table]') then
+      Rows := [['7', 'sales', 'my_table', '1', '0']]
+    else
+    if AAsked.Contains('[dbo].[myXtable]') then
+      Rows := [['6', 'dbo', 'myXtable', '1', '0']]
+    else
+    if AAsked.Contains('[dbo].[my_table]') then
+      Rows := [['5', 'dbo', 'my_table', '1', '0']]
+    else
+    if IsMine then
+      Rows := [['7', 'sales', 'my_table', '0', '0'], ['5', 'dbo', 'my_table', '1', '0']]
+    else
+    if AAsked.Contains('broken') then
+      Rows := [['8', 'sys', 'broken', '0', '1'], ['9', 'dbo', 'broken', '0', '0']]
+    else
+    if AAsked.Contains('twice') then
+      Rows := [['7', 'sales', 'twice', '0', '0'], ['8', 'stock', 'twice', '0', '0']];
+  end
+  else
+  if AAsked.Contains('sys.index_columns') then
+  begin
+    if AAsked.Contains('object_id = 5 ') then
+      Rows := [['ux_place', '1', '0', 'shelf'], ['ux_place', '1', '0', 'box'], ['ux_some', '1', '1', 'name']];
+  end
+  else
+  if AAsked.Contains('sys.indexes') then
+    Rows := [['ux_some']]
+  else
+  if AAsked.Contains('sp_statistics') then
+  begin
+    Rows := [Statistic('dbo', 'ux_place', 'shelf'), Statistic('dbo', 'ux_place', 'box'), Statistic('dbo', 'ux_some', 'name')];
+    if Everywhere then
+      Rows := Rows + [Statistic('sales', 'ux_code', 'code')];
+  end
+  else
+  if AAsked.Contains('sp_pkeys') then
+  begin
+    if Everywhere and IsMine then
+      Rows := [['standin', 'sales', 'my_table', 'name', '1', 'PK_sales']];
+  end
+  else
+  if AAsked.Contains('sp_columns') then
+  begin
+    if AAsked.Contains('myXtable') then
+      Rows := [Column('dbo', 'myXtable', 'other')]
+    else
+    if IsMine then
+      Rows := [Column('dbo', 'my_table', 'name'), Column('dbo', 'my_table', 'shelf'), Column('dbo', 'my_table', 'box'),
+        Column('dbo', 'myXtable', 'other'), Column('sales', 'my_table', 'code')]
+    else
+      Rows := [Column('dbo', 'broken', 'name')];
+  end
+  else
+  if AAsked.Contains('sp_tables') then
+    Rows := [['standin', 'dbo', 'my_table', 'TABLE', ''], ['standin', 'dbo', 'myXtable', 'TABLE', ''],
+      ['standin', 'sales', 'my_table', 'TABLE', ''], ['standin', 'sys', 'columns', 'VIEW', '']]
+  else
+  if AAsked.Contains('sp_fkeys') then
+  begin
+    Rows := [['standin', 'dbo', 'shelves', 'id', 'standin', 'dbo', 'my_table', 'shelf', '1', '3', '0', 'FK', 'PK', '7']];
+    if Everywhere then
+    begin
+      var Other: TArray<string> := ['standin', 'sales', 'codes', 'id', 'standin', 'sales', 'my_table', 'code', '1', '3', '3', 'FK',
+        'PK', '7'];
+      Rows := Rows + [Other];
+    end;
+  end
+  else
+    Exit;
+  Result := TdsRows(Rows);
+end;
+
+procedure TSqlServerSession.Reply(const ATokens: TBytes);
+begin
+  SendBytes(TdsAnswer(if FOlder then InOlderForm(ATokens) else ATokens, not FLost));
+end;
+
+{ one column of small integers and as many rows }
+function TdsNumbers(ACount: Integer): TBytes;
+begin
+  Result := [$81, 1, 0, 0, 0, 0, 0, 1, 0, $26, 2, 0];
+  var Start := Length(Result);
+  SetLength(Result, Start + ACount * 4);
+  for var I := 0 to ACount - 1 do
+  begin
+    Result[Start + I * 4] := $D1;
+    Result[Start + I * 4 + 1] := 2;
+    Result[Start + I * 4 + 2] := 1;
+    Result[Start + I * 4 + 3] := 0;
+  end;
+end;
+
+{ Two rows of the table pictures with a BLOB. %%physloc%% is a binary(8): it comes as bytes, and the driver makes
+  hexadecimal digits without 0x of them. The second one has no letter among its digits: taken for a number it is
+  another value, and here that number finds the other row. }
+function TdsPictures(const ASql: string): TBytes;
+const
+  Places: array[0..1] of TBytes = ([$D0, $23, 0, 0, 1, 0, 0, 0], [$20, $23, 0, 0, 1, 0, 0, 0]);
+  Keys: array[0..1] of string = ('= 0xD023000001000000', '= 0x2023000001000000');
+  Photos: array[0..1] of TBytes = ([1, 2, 3], [4, 5, 6, 7, 8]);
+
+  { a varbinary column with a name }
+  function Column(const AName: string; ASize: Byte): TBytes;
+  begin
+    Result := [0, 0, 0, 0, 1, 0, $A5, ASize, 0, Byte(Length(AName))] + TEncoding.Unicode.GetBytes(AName);
+  end;
+
+  function Value(const ABytes: TBytes): TBytes;
+  begin
+    Result := [Byte(Length(ABytes)), 0] + ABytes;
+  end;
+
+begin
+  if not ASql.Contains('WHERE') then
+  begin
+    var Placed := ASql.Contains('_rowid_');
+    Result := [$81, if Placed then 2 else 1, 0] + Column('photo', 100);
+    if Placed then
+      Result := Result + Column('_rowid_', 8);
+    for var I := 0 to 1 do
+    begin
+      Result := Result + [$D1] + Value(Photos[I]);
+      if Placed then
+        Result := Result + Value(Places[I]);
+    end;
+    Exit(Result + TdsDone(2));
+  end;
+
+  var Found := -1;
+  for var I := 0 to 1 do
+    if ASql.EndsWith(Keys[I]) then
+      Found := I;
+  if ASql.EndsWith('= 2023000001000000') then
+    Found := 0;
+
+  if ASql.Contains('DATALENGTH') then
+  begin
+    Result := [$81, 1, 0, 0, 0, 0, 0, 1, 0, $26, 4, 0];
+    if Found >= 0 then
+      Result := Result + [$D1, 4, Byte(Length(Photos[Found])), 0, 0, 0];
+  end
+  else
+  begin
+    Result := [$81, 1, 0] + Column('', 100);
+    if Found >= 0 then
+      Result := Result + [$D1] + Value(Photos[Found]);
+  end;
+  Result := Result + TdsDone(Ord(Found >= 0));
+end;
+
+function TSqlServerSession.IsStopped: Boolean;
 const
   { FIONREAD: how many bytes have come }
   AskWaiting = $4004667F;
 begin
+  var Waiting: Cardinal := 0;
+  Result := (ioctlsocket(FSocket, AskWaiting, Waiting) = 0) and (Waiting >= 8);
+  if Result then
+  begin
+    ReadBytes(8);
+    FServer.See('(stopped)');
+  end;
+end;
+
+const
+  { the end of an answer that was stopped }
+  TdsStopped: TBytes = [$FD, $22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+function TSqlServerSession.Wait: TBytes;
+begin
   for var I := 1 to 60 do
   begin
     Sleep(50);
-    var Waiting: Cardinal := 0;
-    if (ioctlsocket(FSocket, AskWaiting, Waiting) = 0) and (Waiting >= 8) then
-    begin
-      ReadBytes(8);
-      FServer.See('(stopped)');
-      Exit([$FD, $22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    end;
+    if IsStopped then
+      Exit(TdsStopped);
   end;
   Result := TdsDone;
+end;
+
+procedure TSqlServerSession.Flood(const ASql: string);
+const
+  RowsAtOnce = 1000;
+begin
+  FServer.See(ASql);
+  var Rows := TdsNumbers(RowsAtOnce);
+  if FOlder then
+    Rows := InOlderForm(Rows);
+  SendBytes(TdsAnswer(Rows, False));
+  Rows := Copy(Rows, Length(Rows) - RowsAtOnce * 4, RowsAtOnce * 4);
+  var Finish := GetTickCount64 + 6000;
+  while GetTickCount64 < Finish do
+  begin
+    if IsStopped then
+    begin
+      Reply(TdsStopped);
+      Exit;
+    end;
+    SendBytes(TdsAnswer(Rows, False));
+    { crowded: more than the client can read, which never waits for a row then }
+    if not ASql.Contains('crowded') then
+      Sleep(1);
+  end;
+  FServer.See('(all sent)');
+  Reply([$FD, $10, 0, $C1, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
 end;
 
 function TSqlServerSession.Aborts: Boolean;
@@ -1146,6 +1511,8 @@ begin
       FServer.Save(Kept);
     Exit(Result + TdsError(2627, 14, 'Violation of PRIMARY KEY constraint.'));
   end;
+  if Text.Contains('PICTURES') then
+    Exit(TdsPictures(ASql));
   if Text.Contains('PHYSLOC') then
   begin
     if Aborts then
@@ -1172,6 +1539,27 @@ begin
   for var I := 0 to High(Parts) do
   begin
     var Statement := Parts[I].Trim;
+    { "select rows 3" gives rows; "select dividing 3" gives them, fails in the next one, and the server goes on }
+    if Statement.StartsWith('select rows ') then
+    begin
+      var Ended: TBytes := [$FD, 1, 0, $C1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+      Result := Result + TdsNumbers(Statement.Substring('select rows '.Length).ToInteger) + Ended;
+      Continue;
+    end;
+    if Statement.StartsWith('select lost ') then
+    begin
+      FLost := True;
+      Exit(Result + TdsNumbers(Statement.Substring('select lost '.Length).ToInteger));
+    end;
+    if Statement.StartsWith('select dividing ') then
+    begin
+      Result := Result + TdsNumbers(Statement.Substring('select dividing '.Length).ToInteger) +
+        TdsError(8134, 16, 'Divide by zero error encountered.');
+      if I = High(Parts) then
+        Exit;
+      Result[Length(Result) - 12] := 3;
+      Continue;
+    end;
     { a statement that fails, and the server goes on with the next one }
     if Statement.Contains('refused') then
     begin
@@ -1219,6 +1607,66 @@ begin
     Result[Length(Result) - 12] := Result[Length(Result) - 12] and not 1
   else
     Result := Result + TdsDone;
+end;
+
+{ The tables say what happens: "nothing" has no such row, "logged" has a trigger that changes rows of its own - none for the
+  row deleted, one when there was none. "exec quiet" is a procedure with SET NOCOUNT ON that ends with a SET, "exec loud" one
+  without either. }
+function TSqlServerSession.RunCounted(const ASql: string; AIsProcedure: Boolean): TBytes;
+begin
+  var Text := ASql.ToLower;
+  var Found := not Text.Contains('nothing');
+  var Told: TArray<Integer> := nil;
+  var Counted := Ord(Found);
+  if Text.StartsWith('exec ') then
+  begin
+    FServer.See(ASql);
+    Change(ASql);
+    if Text.Contains('quiet') then
+      Counted := 0
+    else
+      Told := [Ord(Found)];
+    Result := nil;
+  end
+  else
+  begin
+    Result := Run(ASql);
+    if Text.Contains('conversion') or Text.Contains('doomed') then
+      Exit;
+    if Text.Contains('broken') then
+    begin
+      { the server goes on with the question }
+      if Aborts then
+        Exit;
+      Result[Length(Result) - 12] := 3;
+      Counted := 0;
+    end
+    else
+    begin
+      Result := nil;
+      if Text.Contains('logged') then
+        Told := [Ord(not Found)];
+      if Text.Contains('talks') then
+        { a trigger with a SELECT }
+        Result := [$81, 1, 0, 0, 0, 0, 0, 1, 0, $26, 2, 0, $D1, 2, 7, 0, $FF, $11, 0, $C1, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+      Told := Told + [Ord(Found)];
+    end;
+  end;
+
+  if not FCountsHidden then
+    for var Rows in Told do
+      Result := Result + [if AIsProcedure then $FF else $FD, $11, 0, $C3, 0, Rows, 0, 0, 0, 0, 0, 0, 0]
+  else
+  { without a count: a text is told that the statement is done, a procedure is not }
+  if not AIsProcedure then
+    for var Rows in Told do
+      Result := Result + [$FD, 1, 0, $C3, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+  Result := Result + [$81, 1, 0, 0, 0, 0, 0, 1, 0, $26, 2, 0, $D1, 2, Counted, 0];
+  if AIsProcedure then
+    Result := Result + [$FF, $11, 0, $C1, 0, 1, 0, 0, 0, 0, 0, 0, 0, $79, 0, 0, 0, 0, $FE, 0, 0, $E0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  else
+    Result := Result + TdsDone(1);
 end;
 
 { the text of the statement in a message: from its first word on, wherever it starts }
@@ -1298,6 +1746,32 @@ begin
       { the driver asks for a statement's columns before it runs it: none }
       var Whole := TEncoding.Unicode.GetString(Message, 0, Length(Message) and not 1) +
         TEncoding.Unicode.GetString(Message, 1, (Length(Message) - 1) and not 1);
+      if (FServer.Dictionary <> '') and AsksDictionary(Whole) then
+      begin
+        FServer.See('(dictionary)');
+        var Refusal := TdsError(229, 14, DictionaryError);
+        if (FServer.Dictionary = 'cut') and not FOlder then
+          Refusal := TdsRow(['standin', 'dbo', 'first', 'TABLE', '']) + Refusal;
+        if FServer.Dictionary = 'lost' then
+        begin
+          FLost := True;
+          Refusal := TdsRow(['standin', 'dbo', 'first', 'TABLE', '']);
+        end;
+        Reply(Renewed + Refusal);
+        if FLost then
+          Exit;
+        Continue;
+      end;
+      if FServer.HasCatalog then
+      begin
+        var Told := TdsCatalog(Whole);
+        if Told <> nil then
+        begin
+          FServer.See('(catalog)');
+          Reply(Renewed + Told);
+          Continue;
+        end;
+      end;
       if Whole.Contains('undeclared') then
       begin
         { the types of the parameters: this stand-in never knows them }
@@ -1319,6 +1793,11 @@ begin
       end;
       if Statement.Contains('die') then
         Exit;
+      if Statement.StartsWith('select endless') then
+      begin
+        Flood(Statement);
+        Continue;
+      end;
       if Statement = '' then
       begin
         FServer.See('(message ' + IntToStr(Header[0]) + ')');
@@ -1328,7 +1807,9 @@ begin
       if Header[0] = 1 then
       begin
         FServer.Ways := FServer.Ways + 'b';
-        Reply(Renewed + Run(Statement));
+        Reply(Renewed + (if Whole.Contains('select @@rowcount') then RunCounted(Statement, False) else Run(Statement)));
+        if FLost then
+          Exit;
       end
       else
       begin
@@ -1338,12 +1819,14 @@ begin
         var Isolated := FIsolation;
         var Spoken := FLanguage;
         var Made := FTemporary;
-        var Told := Run(Statement);
+        var Told := if Whole.Contains('select @@rowcount') then RunCounted(Statement, True) else Run(Statement);
         FAborts := Aborted;
         FIsolation := Isolated;
         FLanguage := Spoken;
         FTemporary := Made;
         Reply(Renewed + Told);
+        if FLost then
+          Exit;
       end;
     end;
   end;

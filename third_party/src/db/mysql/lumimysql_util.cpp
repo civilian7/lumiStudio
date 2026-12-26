@@ -1,6 +1,7 @@
 /**
  * lumimysql_util.cpp - UTF conversion, JSON helpers, error handling
  */
+#include "lumimysql.h"
 #include "lumimysql_internal.h"
 #include <basetsd.h>
 typedef SSIZE_T ssize_t;   /* ma_pvio.h 가 쓴다(MSVC 에는 없다) */
@@ -295,6 +296,17 @@ void ApplyCommandTimeout(MYSQL* AConn, int ATimeoutMs)
 /* 준비된 statement 실행 에러 — errno/message/SQLSTATE 를 stmt 핸들에서 가져온다. */
 void SetErrorFromStmt(MySQLDB* ADB, MYSQL_STMT* AStmt)
 {
+    /* an error that comes in place of a row, or the loss of the connection among the rows, is told to the connection
+       only: the statement has none, and its message would be empty */
+    if (mysql_stmt_errno(AStmt) == 0)
+    {
+        if (mysql_errno(ADB->worker) != 0)
+            SetErrorFromConn(ADB, ADB->worker);
+        else
+            SetError(ADB, LumiMysql_ERROR, "The rows could not be read to the end, and the server gave no reason");
+        return;
+    }
+
     ADB->lastErrorCode = static_cast<int>(mysql_stmt_errno(AStmt));
     ADB->lastError = SafeToWide(mysql_stmt_error(AStmt));
     ADB->lastSqlState = SafeToWide(mysql_stmt_sqlstate(AStmt));

@@ -31,6 +31,10 @@ type
     /// <summary>
     ///   데이터베이스 전체를 SQL 덤프합니다 (CREATE TABLE + INSERT).
     /// </summary>
+    /// <remarks>
+    ///   주의: 결과는 암호화되지 않은 글입니다. 암호화 DB 도 그렇습니다. 쓰는 동안에는 같은 폴더의 <c>AFileName + '.tmp'</c> 에
+    ///   있고, 실패하면 지웁니다. 암호화된 사본이 필요하면 <c>TSQLiteDatabase.BackupToFile</c> 을 쓰십시오.
+    /// </remarks>
     class procedure DumpDatabase(ADB: HSQLiteDB; const AFileName: string; const ATables: TArray<string> = nil);
   end;
 
@@ -463,5 +467,22 @@ begin
 end;
 
 {$ENDREGION}
+
+var
+  SQLiteExportTexts: array[0..7] of TResStringItem;
+
+initialization
+  SQLiteExportTexts[0].Res := @SSqliteExportDdlPrepare; SQLiteExportTexts[0].Name := 'SSqliteExportDdlPrepare';
+  SQLiteExportTexts[1].Res := @SSqliteExportDdlStep; SQLiteExportTexts[1].Name := 'SSqliteExportDdlStep';
+  SQLiteExportTexts[2].Res := @SSqliteExportDataPrepare; SQLiteExportTexts[2].Name := 'SSqliteExportDataPrepare';
+  SQLiteExportTexts[3].Res := @SSqliteExportDataStep; SQLiteExportTexts[3].Name := 'SSqliteExportDataStep';
+  SQLiteExportTexts[4].Res := @SSqliteExportObjPrepare; SQLiteExportTexts[4].Name := 'SSqliteExportObjPrepare';
+  SQLiteExportTexts[5].Res := @SSqliteExportObjStep; SQLiteExportTexts[5].Name := 'SSqliteExportObjStep';
+  SQLiteExportTexts[6].Res := @SSqliteExportListPrepare; SQLiteExportTexts[6].Name := 'SSqliteExportListPrepare';
+  SQLiteExportTexts[7].Res := @SSqliteExportListStep; SQLiteExportTexts[7].Name := 'SSqliteExportListStep';
+  RegisterLangStrings('Data.Sql.SQLite.Export', SQLiteExportTexts);
+
+finalization
+  UnregisterLangStrings(SQLiteExportTexts);
 
 end.

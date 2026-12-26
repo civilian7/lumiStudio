@@ -17,10 +17,11 @@ if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
 endif()
 
 # ---------- SQLite3 Multiple Ciphers amalgamation (C) ----------
+# lumisqlite3mc.c includes the amalgamation, and adds what needs its inside.
 # SQLite3MC 2.5.1 (SQLite 3.53.4): one amalgamation, the cipher sources are inside it.
 # sqlite-vec.c (v0.1.9): vector search (vec0 virtual table + vec_* functions), linked statically (SQLITE_CORE);
 #   DllMain registers it for every connection with sqlite3_auto_extension(sqlite3_vec_init).
-add_library(sqlite3_obj OBJECT sqlite3mc_amalgamation.c dbdata.c sqlite3recover.c sqlite-vec.c fts5_icu.c)
+add_library(sqlite3_obj OBJECT lumisqlite3mc.c dbdata.c sqlite3recover.c sqlite-vec.c fts5_icu.c)
 target_include_directories(sqlite3_obj PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(sqlite3_obj PRIVATE
     SQLITE_ENABLE_FTS5=1
@@ -28,6 +29,7 @@ target_compile_definitions(sqlite3_obj PRIVATE
     SQLITE_ENABLE_RTREE=1
     SQLITE_ENABLE_COLUMN_METADATA=1
     SQLITE_ENABLE_DBSTAT_VTAB=1
+    SQLITE_ENABLE_DBPAGE_VTAB=1     # sqlite3recover.c reads the damaged file through it
     SQLITE_ENABLE_STMTVTAB=1
     SQLITE_ENABLE_MATH_FUNCTIONS=1
     SQLITE_DQS=0

@@ -183,7 +183,7 @@ begin
             if (LBlobPtr <> nil) and (LBlobSize > 0) then
             begin
               LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(LBlobSize)]);
-              var LBlob: TSqlBlobData;
+              var LBlob := Default(TSqlBlobData);
               LBlob.Row := Result.Rows.Count;
               LBlob.Col := I;
               LBlob.Size := LBlobSize;
@@ -194,7 +194,7 @@ begin
               else
                 LBlob.RowKey := '';
 
-              if KeepsBlobBytes(LBlobSize) then
+              if KeepsBlobBytes(LBlobSize, LBlob.RowKey) then
               begin
                 { 작은 BLOB — 즉시 캐싱 }
                 SetLength(LBlob.Data, LBlobSize);
@@ -379,7 +379,7 @@ begin
             if (LBlobPtr <> nil) and (LBlobSize > 0) then
             begin
               LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(LBlobSize)]);
-              var LBlob: TSqlBlobData;
+              var LBlob := Default(TSqlBlobData);
               LBlob.Row := Result.Rows.Count;
               LBlob.Col := I;
               LBlob.Size := LBlobSize;
@@ -390,7 +390,7 @@ begin
               else
                 LBlob.RowKey := '';
 
-              if KeepsBlobBytes(LBlobSize) then
+              if KeepsBlobBytes(LBlobSize, LBlob.RowKey) then
               begin
                 SetLength(LBlob.Data, LBlobSize);
                 Move(LBlobPtr^, LBlob.Data[0], LBlobSize);

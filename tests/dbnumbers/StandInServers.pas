@@ -60,6 +60,7 @@ type
     FMessages: TArray<TBytes>;
     FPort: Integer;
     FSessionClass: TStandInSessionClass;
+    FSessions: TArray<TStandInSession>;
     FSent: TSentParameters;
     FRules: TArray<TStatementRule>;
     FEvents: string;
@@ -145,6 +146,7 @@ function getsockname(ASocket: TSocketHandle; var AAddress: TSocketAddress; var A
 function recv(ASocket: TSocketHandle; ABuffer: Pointer; ALength, AFlags: Integer): Integer; stdcall; external Winsock;
 function send(ASocket: TSocketHandle; ABuffer: Pointer; ALength, AFlags: Integer): Integer; stdcall; external Winsock;
 function closesocket(ASocket: TSocketHandle): Integer; stdcall; external Winsock;
+function shutdown(ASocket: TSocketHandle; AHow: Integer): Integer; stdcall; external Winsock;
 function ntohs(AValue: Word): Word; stdcall; external Winsock;
 {$ENDREGION}
 
@@ -171,7 +173,6 @@ constructor TStandInSession.Create(AServer: TStandInServer; ASocket: TSocketHand
 begin
   FServer := AServer;
   FSocket := ASocket;
-  FreeOnTerminate := True;
   inherited Create(False);
 end;
 
@@ -206,7 +207,8 @@ begin
   try
     Serve;
   finally
-    closesocket(FSocket);
+    { the client sees the end; the number stays taken until the server closes it, so nobody shuts down another's }
+    shutdown(FSocket, 2);
   end;
 end;
 {$ENDREGION}
@@ -239,6 +241,15 @@ destructor TStandInServer.Destroy;
 begin
   Terminate;
   closesocket(FListener);
+  { no session is made after the accepting thread has ended }
+  WaitFor;
+  for var Session in FSessions do
+  begin
+    shutdown(Session.FSocket, 2);
+    Session.WaitFor;
+    closesocket(Session.FSocket);
+    Session.Free;
+  end;
   inherited;
   FLock.Free;
 end;
@@ -250,7 +261,7 @@ begin
     var Client := accept(FListener, nil, nil);
     if Client = InvalidSocket then
       Break;
-    FSessionClass.Create(Self, Client);
+    FSessions := FSessions + [FSessionClass.Create(Self, Client)];
   end;
 end;
 

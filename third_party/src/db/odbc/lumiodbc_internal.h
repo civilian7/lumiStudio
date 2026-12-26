@@ -31,12 +31,17 @@ struct OdbcDB {
     int          lastErrorCode;
     std::wstring lastSqlState;   /* SQL_DIAG_SQLSTATE (5자 ASCII) — 진단 레코드 기반 에러에만 채움 */
     SQLLEN       lastAffectedRows;
+    SQLLEN       lastToldRows = -1;       /* LumiOdbc_ToldRows */
 
     std::wstring serverVersion;
     bool         isSqlServer = false;   /* SQL_DBMS_NAME: 숫자 파라미터를 숫자 타입으로 묶는 것은 SQL Server 만 */
 
     /* Worker statement handle for Cancel support */
     SQLHSTMT     activeStmt;
+    /* What activeStmt does, for Cancel. PHASE_RUNS: a call waits for the server's first word. PHASE_READS: its rows
+       come, and whoever reads them looks at stopAsked before each. */
+    std::atomic<int>   activePhase{0};
+    std::atomic<bool>  stopAsked{false};
 
     /* Server-side info messages (PRINT / RAISERROR severity≤10).
        SQLGetDiagRec class '01000' (general warning) / '01003' (NULL eliminated) /
@@ -65,6 +70,10 @@ struct OdbcDB {
     bool               isolationChanged = false;
 };
 
+constexpr int PHASE_IDLE = 0;
+constexpr int PHASE_RUNS = 1;
+constexpr int PHASE_READS = 2;
+
 /* OdbcStmt::paramNumber */
 constexpr unsigned char PARAM_DECIMAL = 1;
 constexpr unsigned char PARAM_DOUBLE = 2;
@@ -72,6 +81,7 @@ constexpr unsigned char PARAM_DOUBLE = 2;
 struct OdbcStmt {
     SQLHSTMT     hStmt = SQL_NULL_HSTMT;
     OdbcDB*      db = nullptr;
+    ULONGLONG    startedAt = 0;           /* GetTickCount64 when it was sent */
     std::wstring sql;                     /* the text as it was given, with its ? markers */
 
     int           colCount = 0;
@@ -87,6 +97,7 @@ struct OdbcStmt {
     bool          rowFetched = false;
     bool          executed = false;
     bool          executeFailed = false;  /* the error is the connection's last one; Step reports it */
+    bool          counted = false;        /* LumiOdbc_PrepareCounted: runs with COUNT_QUESTION behind it */
     bool          finished = false;       /* Step has answered DONE: the results are read to their end */
 
     /* 파라미터 바인딩 — ? 마커가 있으면 deferred 실행.

@@ -186,42 +186,6 @@ function LumiPgsql_CopyData(ADB: HPgDB; AData: PAnsiChar; ALen: Integer): Intege
 /// <param name="AErrorMsg">오류로 중단할 때 서버에 전달할 메시지. nil 또는 빈 문자열이면 정상 종료를 요청한다.</param>
 function LumiPgsql_CopyEnd(ADB: HPgDB; AErrorMsg: PWideChar): Integer; stdcall; external PgSQLDll delayed;
 
-{ ---- Metadata (JSON) ---- }
-
-/// <summary>현재 스키마의 테이블과 뷰 등에서 이름과 종류를 조회해 JSON 배열로 ABuf에 쓴다.</summary>
-/// <returns>널 문자를 제외한 전체 길이(UTF-16 코드 단위).</returns>
-/// <remarks>버퍼가 작으면 출력이 잘린다. 전체를 기록하려면 반환 길이에 널 문자 한 자리를 더해 버퍼를 확보한다.</remarks>
-function LumiPgsql_GetTables(ADB: HPgDB; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external PgSQLDll delayed;
-/// <summary>현재 스키마에서 지정한 테이블의 열 타입, 기본값, 기본 키 등을 조회해 JSON 배열로 ABuf에 쓴다.</summary>
-/// <returns>널 문자를 제외한 전체 길이(UTF-16 코드 단위).</returns>
-/// <remarks>버퍼가 작으면 출력이 잘린다. 전체를 기록하려면 반환 길이에 널 문자 한 자리를 더해 버퍼를 확보한다.</remarks>
-function LumiPgsql_GetColumns(ADB: HPgDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external PgSQLDll delayed;
-/// <summary>현재 스키마에서 지정한 테이블의 인덱스 이름, 고유 여부, 열 목록을 JSON 배열로 ABuf에 쓴다.</summary>
-/// <returns>널 문자를 제외한 전체 길이(UTF-16 코드 단위).</returns>
-/// <remarks>버퍼가 작으면 출력이 잘린다. 전체를 기록하려면 반환 길이에 널 문자 한 자리를 더해 버퍼를 확보한다.</remarks>
-function LumiPgsql_GetIndexes(ADB: HPgDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external PgSQLDll delayed;
-/// <summary>현재 스키마에서 지정한 테이블의 외래 키 참조 대상과 갱신·삭제 규칙을 JSON 배열로 ABuf에 쓴다.</summary>
-/// <returns>널 문자를 제외한 전체 길이(UTF-16 코드 단위).</returns>
-/// <remarks>버퍼가 작으면 출력이 잘린다. 전체를 기록하려면 반환 길이에 널 문자 한 자리를 더해 버퍼를 확보한다.</remarks>
-function LumiPgsql_GetForeignKeys(ADB: HPgDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external PgSQLDll delayed;
-/// <summary>public 스키마에서 트리거 이름을 조회해 JSON 배열로 ABuf에 쓴다.</summary>
-/// <param name="ATable">조회할 테이블 이름. nil 또는 빈 문자열이면 public 스키마 전체를 조회한다.</param>
-/// <returns>널 문자를 제외한 전체 길이(UTF-16 코드 단위).</returns>
-/// <remarks>버퍼가 작으면 출력이 잘린다. 전체를 기록하려면 반환 길이에 널 문자 한 자리를 더해 버퍼를 확보한다.</remarks>
-function LumiPgsql_GetTriggers(ADB: HPgDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external PgSQLDll delayed;
-/// <summary>데이터베이스 크기, 현재 스키마의 테이블과 뷰 수, 서버 버전과 인코딩을 JSON 객체로 ABuf에 쓴다.</summary>
-/// <returns>널 문자를 제외한 전체 길이(UTF-16 코드 단위).</returns>
-/// <remarks>버퍼가 작으면 출력이 잘린다. 전체를 기록하려면 반환 길이에 널 문자 한 자리를 더해 버퍼를 확보한다.</remarks>
-function LumiPgsql_GetDBInfo(ADB: HPgDB; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external PgSQLDll delayed;
-/// <summary>현재 스키마의 테이블이나 뷰에 대한 생성 SQL을 재구성해 ABuf에 쓴다.</summary>
-/// <returns>널 문자를 제외한 전체 길이(UTF-16 코드 단위).</returns>
-/// <remarks>버퍼가 작으면 출력이 잘린다. 전체를 기록하려면 반환 길이에 널 문자 한 자리를 더해 버퍼를 확보한다.</remarks>
-function LumiPgsql_GetTableSQL(ADB: HPgDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external PgSQLDll delayed;
-/// <summary>현재 스키마에서 지정한 테이블의 열과 제약 조건 정보를 JSON 객체로 ABuf에 쓴다.</summary>
-/// <returns>널 문자를 제외한 전체 길이(UTF-16 코드 단위).</returns>
-/// <remarks>버퍼가 작으면 출력이 잘린다. 전체를 기록하려면 반환 길이에 널 문자 한 자리를 더해 버퍼를 확보한다.</remarks>
-function LumiPgsql_GetTableInfo(ADB: HPgDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external PgSQLDll delayed;
-
 implementation
 
 uses

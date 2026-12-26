@@ -6,6 +6,7 @@ program DbSqlTest;
 
 {$REGION 'uses'}
 uses
+  Winapi.Windows,
   System.SysUtils,
   System.Classes,
   System.Variants,
@@ -16,13 +17,18 @@ uses
   MoneySamples,
   Data.DB,
   Data.Sql.ActualNames,
+  Data.Sql.BlobLazy,
   Data.Sql.Components,
+  Data.Sql.ModifySql,
   Data.Sql.MyBatis,
   Data.Sql.Provider,
   Data.Sql.QueryResult,
+  Data.Sql.SQLite.Api,
+  Data.Sql.SQLite.Database,
   Data.Sql.Connection.Base,
   Data.Sql.Connection.Common,
   Data.Sql.Trace,
+  System.Lang,
   System.Log,
   System.NetEncoding,
   Vcl.Base.Forms,
@@ -156,6 +162,82 @@ end;
 function SameBytes(const A, B: TBytes): Boolean;
 begin
   Result := (Length(A) = Length(B)) and ((Length(A) = 0) or CompareMem(@A[0], @B[0], Length(A)));
+end;
+
+{ to which SELECT a column that finds the row again may be added }
+procedure CheckRowKeys(const AFile: string);
+
+  procedure Expect(const ASql, ATable: string);
+  begin
+    var Table: string;
+    var Found := IsSingleTableSelect(ASql, Table);
+    Check((Found = (ATable <> '')) and (Table = ATable), 'row key: ' + (if ATable = '' then 'none for ' else '') + ASql.Replace(#10, ' / '));
+    if ATable = '' then
+      Check(InjectColumnAfterSelect(ASql, 'k', 'r') = ASql, 'row key: and it stays as it is');
+  end;
+
+begin
+  for var Sql in ['select a from X', 'select * from X', 'select *from X', 'select b.* from X b', 'select a from X as b;', 'select a from "X"',
+    'select a from [X]', 'select a from `X` where a=1', 'select all a, b as c, d e from X', 'select top 5 a from X order by a desc',
+    'select top 5 percent a from X', 'select a from X where a = 1 and b like ''%for json%'' order by 2, a desc limit 5 offset 3',
+    'select a from X where a in (select a from y group by a for json path)', 'select a from X where not (a = :p or b is not null)',
+    'select a from X order by a offset 5 rows fetch next 10 rows only', 'select ''a from b'' as s, a from X',
+    'select a -- the text'#10'from X -- for json'#10'where a = @p', 'select /* from y */ a from X /* union */', 'select a * 2 t, b || ''x'' from X',
+    'select case when a = 1 then b else c end d from X order by case when a = 1 then 2 end desc nulls last',
+    'select a::text from X where b between 1 and 2 and c = n''x'''] do
+    Expect(Sql, 'X');
+  Expect('select 값 from 고객 where 이름 = ''가''', '고객');
+
+  for var Sql in ['select id, t from x order by id for json path', 'select id, t from x for json auto', 'select a from x where a = 1 for xml raw',
+    'select a from x for xml path', 'select a from x t for xml explicit', 'select a from x for browse', 'select a from x where a=1for json path',
+    'select a from x order by a desc for json path', 'select a from x order by 1 offset 5 rows for json path',
+    'select a from x where b = ''c''for json auto, root(''r'')', 'select a from x order by match for json path',
+    'select a from x where a = 1 for update', 'select a from x where a = 1 lock in share mode', 'select a from x where a = 1 option (maxdop 1)',
+    'select distinct a from x', 'select distinctrow a from x', 'select unique a from x', 'select /* */ distinct a from x',
+    'select top 5 with ties a from x order by a', 'select top (5) a from x', 'select count(*) from x', 'select a from x group by a',
+    'select a from x where a = 1 group by a having a > 1', 'select a from x having 1 = 1', 'select a from x union select a from y',
+    'select a from x where a = 1 union all select b from y', 'select a from x where a = 1 except select b from y',
+    'select a from x where (a = 1) intersect select b from y', 'select a from x, y', 'select a from x join y on x.a = y.a',
+    'select a from x natural join y', 'select a from (select a from x) q', 'select (select 1) a from x', 'with q as (select 1 a) select a from q',
+    'select a from dbo.x', 'select a from #x', 'select a from @x', 'select a from openjson(@p)', 'select a from x tablesample (10 percent)',
+    'select a from x pivot (sum(a) for b in ([1])) p', 'select a from x with (nolock)', 'select a from x for system_time all',
+    'select a into y from x', 'select a from x where a = 1 into outfile ''f''', 'select @a = a from x', 'select @a := a from x',
+    'select a from only x', 'select a from x where a = 1; delete from y', 'select a from x where a = 1 update y set b = 2',
+    'select a from x where a = 1 exec p', 'select a from x where a = ''b\'' for json path --''', 'select a from x where a = 1 --1',
+    'select a from x where a = $$ for $$', 'select a from x where a = q''[it''s]''', 'select a from x where a = 1 /*! union select 2 */',
+    'select a from x /* /* */ union select 1 */', 'select a from x where (a = 1', 'select a from x where a = 1)', 'select from x', 'select 1',
+    'select a from x order by a window w as (order by a)', 'select a from x where a = 1 connect by prior a = b', 'update x set a = 1', ''] do
+    Expect(Sql, '');
+
+  Check(InjectColumnAfterSelect('select a -- the text'#10'from x', 'k', 'r') = 'select a, k AS r  -- the text'#10'from x', 'row key: not into a comment');
+  Check(InjectColumnAfterSelect('select ''a from b'' s, a from x order by 2', 'k', 'r') = 'select ''a from b'' s, a, k AS r  from x order by 2',
+    'row key: not into a text');
+
+  var Database := TDatabase.Create(nil);
+  try
+    Database.Driver := dbSQLite;
+    Database.DatabaseName := AFile;
+    Database.Connected := True;
+    Database.Connection.Execute('create table big(id integer primary key, part integer, content blob)');
+    Database.Connection.Execute('insert into big values(1, 1, zeroblob(6000000)), (2, 1, x''0102'')');
+    var Data := Database.Connection.QueryResult('select id, content from big order by id');
+    try
+      Check((Data.BlobList.Count = 2) and (Data.BlobList[0].RowKey = '1') and (Data.BlobList[0].Data = nil) and
+        (Length(Data.BlobList[1].Data) = 2), 'row key: a large BLOB is read later, by the key of its row');
+    finally
+      Data.Free;
+    end;
+    { no row can be found again: the bytes come with the result }
+    Data := Database.Connection.QueryResult('select a.id, a.content from big a join big b on a.id = b.id order by a.id');
+    try
+      Check((Data.BlobList.Count = 2) and (Data.BlobList[0].RowKey = '') and (Length(Data.BlobList[0].Data) = 6000000) and
+        (Length(Data.BlobList[1].Data) = 2), 'row key: a large BLOB without one is kept');
+    finally
+      Data.Free;
+    end;
+  finally
+    Database.Free;
+  end;
 end;
 
 { a BLOB field holds the stored bytes, of any size: not the result's '(BLOB 300 bytes)' }
@@ -863,6 +945,203 @@ begin
 end;
 
 { the query on a mapper: inline statements, a wrapper with an id, the registry's id; open and exec }
+{ no UPDATE or DELETE without a WHERE is made for a program that did not write it so }
+procedure CheckWholeTable(const AFile: string);
+
+  function Refusal(const AAsk: TFunc<string>): string;
+  begin
+    try
+      Result := 'made: ' + Flat(AAsk());
+    except
+      on E: Exception do
+        Result := E.Message;
+    end;
+  end;
+
+begin
+  var Database := TDatabase.Create(nil);
+  var Query := TQuery.Create(nil);
+  try
+    Database.Driver := dbSQLite;
+    Database.DatabaseName := AFile;
+    Database.Connected := True;
+    Database.Connection.Execute('CREATE TABLE Keyed (A INTEGER, B INTEGER, Name TEXT, PRIMARY KEY (A, B))');
+    Database.Connection.Execute('CREATE TABLE Loose (Name TEXT, City TEXT)');
+    Database.Connection.Execute('INSERT INTO Keyed VALUES (1, 1, ''x''), (1, 2, ''y'')');
+    var Provider := Database.Lease.Provider;
+    Check(Flat(Provider.GenerateDelete('Keyed')).Contains('WHERE "A" = :A AND "B" = :B'),
+      'generated DELETE: the whole key: ' + Flat(Provider.GenerateDelete('Keyed')));
+    Check(Flat(Provider.GenerateUpdate('Keyed')).Contains('WHERE "A" = :A AND "B" = :B'),
+      'generated UPDATE: the whole key: ' + Flat(Provider.GenerateUpdate('Keyed')));
+    var Told := Refusal(
+      function: string
+      begin
+        Result := Provider.GenerateDelete('NotThere');
+      end);
+    Check(not Told.StartsWith('made') and Told.Contains('NotThere'), 'generated DELETE of a table that is not there: ' + Told);
+    { nothing names a row: no key at all, a unique column that may be NULL, one that is unique among some rows only, one
+      that is unique together with an expression }
+    Database.Connection.Execute('CREATE TABLE MayBeNull (Code TEXT UNIQUE, Name TEXT)');
+    Database.Connection.Execute('CREATE TABLE SomeRows (Code TEXT NOT NULL, Gone INTEGER NOT NULL)');
+    Database.Connection.Execute('CREATE UNIQUE INDEX SomeRowsCode ON SomeRows (Code) WHERE Gone = 0');
+    Database.Connection.Execute('CREATE TABLE WithExpression (Code TEXT NOT NULL, Name TEXT NOT NULL)');
+    Database.Connection.Execute('CREATE UNIQUE INDEX WithExpressionCode ON WithExpression (Code, lower(Name))');
+    for var Table in ['NotThere', 'Loose', 'MayBeNull', 'SomeRows', 'WithExpression'] do
+    begin
+      Told := Refusal(
+        function: string
+        begin
+          Result := Provider.GenerateUpdate(Table);
+        end);
+      Check(not Told.StartsWith('made') and Told.Contains(Table), 'generated UPDATE of a table without a key: ' + Told);
+      Told := Refusal(
+        function: string
+        begin
+          Result := Provider.GenerateDelete(Table);
+        end);
+      Check(not Told.StartsWith('made') and Told.Contains(Table), 'generated DELETE of a table without a key: ' + Told);
+    end;
+    { the others need no key }
+    Check(Flat(Provider.GenerateSelect('Loose')).Contains('"City"') and Flat(Provider.GenerateSelectAlias('Loose')).Contains('"City"') and
+      Flat(Provider.GenerateInsert('Loose')).Contains(':City'), 'generated SELECT and INSERT of a table without a key');
+
+    { a unique index of columns that are never NULL names a row; the one of the fewest columns is taken }
+    Database.Connection.Execute('CREATE TABLE Unique2 (A TEXT NOT NULL, B TEXT NOT NULL, C TEXT NOT NULL, D TEXT, UNIQUE (A, B), UNIQUE (C))');
+    Check(Flat(Provider.GenerateDelete('Unique2')).EndsWith('WHERE "C" = :C ;'),
+      'generated DELETE by a unique index: ' + Flat(Provider.GenerateDelete('Unique2')));
+    Check(Flat(Provider.GenerateUpdate('Unique2')).Contains('"A" = :A , "B" = :B , "D" = :D WHERE "C" = :C'),
+      'generated UPDATE by a unique index: ' + Flat(Provider.GenerateUpdate('Unique2')));
+
+    { what the designer makes of a SELECT }
+    var Modify: TModifySql;
+    var Reason := '';
+    for var Keys in [TArray<string>(nil), TArray<string>.Create('Missing'), TArray<string>.Create('id', 'Missing')] do
+    begin
+      Check(GenerateModifySql('SELECT id, Name FROM T', ['id', 'Name'], Keys, Modify, Reason) and (Modify.Insert <> '') and
+        (Modify.Update = '') and (Modify.Delete = '') and (Reason <> ''),
+        Format('designer: no UPDATE and DELETE without the whole key (%d): %s %s', [Length(Keys), Modify.Delete, Reason]));
+    end;
+    Check(GenerateModifySql('SELECT id, Name FROM T', ['id', 'Name'], ['ID'], Modify, Reason) and (Reason = '') and
+      Flat(Modify.Update).EndsWith('SET Name = :Name WHERE ID = :OLD_ID') and Flat(Modify.Delete).EndsWith('WHERE ID = :OLD_ID'),
+      'designer: with the key: ' + Flat(Modify.Update) + ' / ' + Flat(Modify.Delete));
+
+    Query.Database := Database;
+    for var Asked in ['keyed=A;B', '"Keyed"=A;B', 'unique2=C', 'loose=', 'NotThere=', 'main.Keyed='] do
+    begin
+      var Table := Asked.Split(['='])[0];
+      Told := string.Join(';', RowKeyOfTable(Query, TPath.GetDirectoryName(AFile), Table));
+      Check(Table + '=' + Told = Asked, 'designer: the key of the table ' + Table + ': ' + Told);
+    end;
+
+    { the texts of these units are translated }
+    var Folder := TPath.Combine(TPath.GetDirectoryName(AFile), 'lang-test');
+    TDirectory.CreateDirectory(Folder);
+    TFile.WriteAllText(TPath.Combine(Folder, 'en.lang'), '@lang=English' + sLineBreak +
+      'Data.Sql.Provider.SNoRowCondition=no key in %s, no %s' + sLineBreak, TEncoding.UTF8);
+    var Before := TLang.Instance.CurrentCode;
+    TLang.Instance.AddFolder(Folder);
+    try
+      TLang.Instance.Change('en');
+      Told := Refusal(
+        function: string
+        begin
+          Result := Provider.GenerateDelete('Loose');
+        end);
+      Check(Told = 'no key in Loose, no DELETE', 'the text of an error in another language: ' + Told);
+    finally
+      TLang.Instance.RemoveFolder(Folder);
+      TLang.Instance.Change(Before);
+      TDirectory.Delete(Folder, True);
+    end;
+
+    { a key the rows do not have whole would find other rows too }
+    Query.Database := Database;
+    Query.TableName := 'Keyed';
+    Query.KeyFields := 'A;B';
+    Query.CachedUpdates := True;
+    for var Deletes in [False, True] do
+    begin
+      Query.SQL.Text := 'SELECT A, Name FROM Keyed WHERE B = 1';
+      Query.Open;
+      if Deletes then
+        Query.Delete
+      else
+      begin
+        Query.Edit;
+        Query.FieldByName('Name').AsString := 'changed';
+        Query.Post;
+      end;
+      Told := '';
+      try
+        Query.ApplyUpdates(-1);
+      except
+        on E: Exception do
+          Told := E.Message;
+      end;
+      Query.Close;
+      Check((Told <> '') and (Database.Connection.QueryInt('SELECT count(*) FROM Keyed WHERE Name IN (''x'', ''y'')') = 2),
+        'ApplyUpdates with a part of the key only changes no row' + (if Deletes then ' (delete): ' else ': ') + Told);
+    end;
+  finally
+    Query.Free;
+    Database.Free;
+  end;
+
+  var Mapper := TMyBatis.Create;
+  var Params := TMyBatisParams.Create;
+  try
+    Mapper.LoadMapperString('<mapper namespace="m"><sql id="byId"><if test="id != null">WHERE Id = #{id}</if></sql>' +
+      '<delete id="where">DELETE FROM T <where><if test="id != null">AND Id = #{id}</if></where></delete>' +
+      '<delete id="trim">DELETE FROM T <trim prefix="WHERE" prefixOverrides="AND "><if test="id != null">AND Id = #{id}</if></trim></delete>' +
+      '<delete id="if">DELETE FROM T <if test="id != null">WHERE Id = #{id}</if></delete>' +
+      '<delete id="choose">DELETE FROM T <choose><when test="id != null">WHERE Id = #{id}</when></choose></delete>' +
+      '<delete id="include">DELETE FROM T <include refid="byId"/></delete>' +
+      '<update id="update">UPDATE T SET A = (SELECT max(B) FROM S WHERE S.C = 1) <where><if test="id != null">Id = #{id}</if></where></update>' +
+      '<update id="second">DELETE FROM S WHERE X = 1; UPDATE T SET A = ''where'' <where><if test="id != null">Id = #{id}</if></where></update>' +
+      '<delete id="foreach">DELETE FROM T <foreach collection="ids" item="one" open="WHERE Id IN (" separator="," close=")">#{one}</foreach></delete>' +
+      '<delete id="all">DELETE FROM T</delete>' +
+      '<delete id="fixed">DELETE FROM T WHERE X = 1 <if test="id != null">AND Id = #{id}</if></delete>' +
+      '<update id="inner">UPDATE T SET A = (SELECT max(B) FROM S <where><if test="id != null">Id = #{id}</if></where>)</update>' +
+      '<select id="select">SELECT Id FROM T <where><if test="id != null">Id = #{id}</if></where> FOR UPDATE</select>' +
+      '<select id="cte">WITH x AS (SELECT 1) SELECT Id FROM T <where><if test="id != null">Id = #{id}</if></where></select>' +
+      '</mapper>');
+    var Bound: TArray<TParamValue>;
+    var Losing: TArray<string> := ['where', 'trim', 'if', 'choose', 'include', 'update', 'second', 'foreach'];
+    for var Id in Losing do
+    begin
+      var Told := Refusal(
+        function: string
+        begin
+          Result := Mapper.BuildSQL('m.' + Id, Params, Bound);
+        end);
+      Check(not Told.StartsWith('made') and Told.Contains('m.' + Id), 'mapper: the conditions of "' + Id + '" are all left out: ' + Told);
+    end;
+    for var Id in ['all', 'fixed', 'inner', 'select', 'cte'] do
+    begin
+      var Told := Refusal(
+        function: string
+        begin
+          Result := Mapper.BuildSQL('m.' + Id, Params, Bound);
+        end);
+      Check(Told.StartsWith('made') and not Told.Contains(#1), 'mapper: "' + Id + '" is what was written: ' + Told);
+    end;
+
+    Mapper.AllowsAllRows := True;
+    Check(Flat(Mapper.BuildSQL('m.where', Params, Bound)) = 'DELETE FROM T', 'mapper: AllowsAllRows lets it through');
+    Mapper.AllowsAllRows := False;
+    Params.SetInt('id', 7);
+    Params.SetList('ids', [Int64(1), Int64(2)]);
+    for var Id in Losing do
+    begin
+      var Sql := Flat(Mapper.BuildSQL('m.' + Id, Params, Bound));
+      Check(Sql.Contains('Id ') and not Sql.Contains(#1) and (Length(Bound) >= 1), 'mapper: "' + Id + '" with its condition: ' + Sql);
+    end;
+  finally
+    Params.Free;
+    Mapper.Free;
+  end;
+end;
+
 procedure CheckMapperQuery(const AFile: string);
 begin
   var Database := TDatabase.Create(nil);
@@ -1516,6 +1795,665 @@ begin
     (Abs(Query.FieldByName('Large').AsFloat - 123456789012345.67) < 0.01), 'money: a large real keeps its decimals');
 end;
 
+{ the bytes of a file another connection may have open; nothing for a file that is not there }
+function BytesNow(const AFile: string): TBytes;
+begin
+  Result := nil;
+  if not TFile.Exists(AFile) then
+    Exit;
+  var Stream := TFileStream.Create(AFile, fmOpenRead or fmShareDenyNone);
+  try
+    SetLength(Result, Stream.Size);
+    if Result <> nil then
+      Stream.ReadBuffer(Result[0], Length(Result));
+  finally
+    Stream.Free;
+  end;
+end;
+
+function HasText(const ABytes: TBytes; const AText: string): Boolean;
+begin
+  var Wanted := TEncoding.UTF8.GetBytes(AText);
+  for var I := 0 to Length(ABytes) - Length(Wanted) do
+    if CompareMem(@ABytes[I], @Wanted[0], Length(Wanted)) then
+      Exit(True);
+  Result := False;
+end;
+
+{ an SQLite file by itself (no pool), not connected yet }
+function Prepared(const AFile, APassword: string): TDatabase;
+begin
+  Result := TDatabase.Create(nil);
+  Result.Driver := dbSQLite;
+  Result.DatabaseName := AFile;
+  Result.Password := APassword;
+  Result.Pooling.Enabled := False;
+end;
+
+{ the text of the first field, or of the error }
+function Answer(ADatabase: TDatabase; const ASql: string): string;
+begin
+  var Query := TQuery.Create(nil);
+  try
+    Query.Database := ADatabase;
+    Query.SQL.Text := ASql;
+    try
+      ADatabase.Connected := True;
+      if ASql.StartsWith('SELECT', True) or ASql.StartsWith('PRAGMA', True) then
+      begin
+        Query.Open;
+        Result := if Query.IsEmpty then '' else Query.Fields[0].AsString;
+      end
+      else
+      begin
+        Query.ExecSQL;
+        Result := 'done';
+      end;
+    except
+      on E: Exception do
+        Result := E.Message;
+    end;
+  finally
+    Query.Free;
+  end;
+end;
+
+function AnswerOnce(const AFile, APassword, ASql: string): string;
+begin
+  var Database := Prepared(AFile, APassword);
+  try
+    Result := Answer(Database, ASql);
+  finally
+    Database.Free;
+  end;
+end;
+
+{ An SQLite file with a password (TDatabase.Password): encrypted from its first byte, its journal mode left alone,
+  and never taken for encrypted when it is not. }
+procedure CheckEncryptedFiles(const AFolder: string);
+const
+  Password = 'pass-1234';
+  Marker = 'MARKERTEXT';
+
+  function Fresh(const AName: string): string;
+  begin
+    Result := TPath.Combine(AFolder, 'dbsqlkey-' + AName + '.db');
+    for var Ending in ['', '-wal', '-shm', '-journal'] do
+      if TFile.Exists(Result + Ending) then
+        TFile.Delete(Result + Ending);
+  end;
+
+  { '' when neither the name of the format nor the text put in is in the file or beside it }
+  function PlainParts(const AFile: string): string;
+  begin
+    Result := '';
+    for var Ending in ['', '-wal', '-journal'] do
+      for var Text in ['SQLite format', Marker, 'secrets'] do
+        if HasText(BytesNow(AFile + Ending), Text) then
+          Result := Result + Text + ' in *' + Ending + '; ';
+    if Length(BytesNow(AFile)) = 0 then
+      Result := Result + 'an empty file';
+  end;
+
+  { the steps of a new file: every one answers, nothing plain is on the disk at any time }
+  procedure CheckNew(const AFile, APassword, AWhat: string; const APath: string = '');
+  begin
+    var Name := if APath = '' then AFile else APath;
+    var Database := Prepared(Name, APassword);
+    try
+      var Told := Answer(Database, 'SELECT 1');
+      Check((Told = '1') and (PlainParts(AFile) = ''), AWhat + ': connected: ' + Told + ' ' + PlainParts(AFile));
+      Told := Answer(Database, 'CREATE TABLE secrets (id INTEGER PRIMARY KEY, name TEXT)');
+      Check((Told = 'done') and (PlainParts(AFile) = ''), AWhat + ': the first statement: ' + Told + ' ' + PlainParts(AFile));
+      Told := Answer(Database, 'INSERT INTO secrets (name) VALUES (''' + Marker + ''')');
+      Check((Told = 'done') and (PlainParts(AFile) = ''), AWhat + ': a row: ' + Told + ' ' + PlainParts(AFile));
+      Told := Answer(Database, 'PRAGMA journal_mode');
+      Check(Told = 'delete', AWhat + ': no log beside the file, as in a file encrypted later: ' + Told);
+    finally
+      Database.Free;
+    end;
+    Check(PlainParts(AFile) = '', AWhat + ': closed: ' + PlainParts(AFile));
+    Check(AnswerOnce(AFile, Password, 'SELECT name FROM secrets') = Marker, AWhat + ': read again');
+    Check(AnswerOnce(AFile, 'other', 'SELECT name FROM secrets').Contains('not a database'), AWhat + ': not with another password');
+    Check(AnswerOnce(AFile, '', 'SELECT name FROM secrets').Contains('not a database'), AWhat + ': not without the password');
+  end;
+
+begin
+  CheckNew(Fresh('new'), Password, 'password: a new file');
+
+  var EmptyFile := Fresh('empty');
+  TFile.WriteAllBytes(EmptyFile, nil);
+  CheckNew(EmptyFile, Password, 'password: an empty file');
+
+  var UriFile := Fresh('uri');
+  CheckNew(UriFile, '', 'password: a new file by key= of the name', 'file:' + UriFile.Replace('\', '/') + '?key=' + Password);
+
+  { two connections on a file neither has written to }
+  var SharedFile := Fresh('two');
+  var First := Prepared(SharedFile, Password);
+  var Second := Prepared(SharedFile, Password);
+  try
+    First.Connected := True;
+    Second.Connected := True;
+    var Told := Answer(First, 'CREATE TABLE secrets (name TEXT)') + ', ' +
+      Answer(Second, 'INSERT INTO secrets VALUES (''' + Marker + ''')') + ', ' + Answer(First, 'SELECT name FROM secrets');
+    Check(Told = 'done, done, ' + Marker, 'password: two connections on a new file: ' + Told);
+  finally
+    Second.Free;
+    First.Free;
+  end;
+
+  { many at once: whichever makes the file, the others read what it made }
+  for var Round := 1 to 5 do
+  begin
+    var CrowdFile := Fresh('crowd' + Round.ToString);
+    var ByName := Round > 3;
+    var CrowdName := if ByName then 'file:' + CrowdFile.Replace('\', '/') + '?key=' + Password else CrowdFile;
+    var CrowdPassword := if ByName then '' else Password;
+    var Failed := 0;
+    var Threads: TArray<TThread> := nil;
+    for var I := 1 to 8 do
+    begin
+      var Worker := TThread.CreateAnonymousThread(
+        procedure
+        begin
+          if AnswerOnce(CrowdName, CrowdPassword, 'SELECT COUNT(*) FROM sqlite_master') <> '0' then
+            AtomicIncrement(Failed);
+        end);
+      Worker.FreeOnTerminate := False;
+      Threads := Threads + [Worker];
+    end;
+    for var Worker in Threads do
+      Worker.Start;
+    for var Worker in Threads do
+    begin
+      Worker.WaitFor;
+      Worker.Free;
+    end;
+    Check((Failed = 0) and (PlainParts(CrowdFile) = ''), Format('password: 8 connections make one file, round %d: %d failed', [Round, Failed]));
+  end;
+
+  { by a pool }
+  var PooledFile := Fresh('pool');
+  var Pooled := Prepared(PooledFile, Password);
+  try
+    Pooled.Pooling.Enabled := True;
+    var Told := Answer(Pooled, 'CREATE TABLE secrets (name TEXT)') + ', ' +
+      Answer(Pooled, 'INSERT INTO secrets VALUES (''' + Marker + ''')') + ', ' + Answer(Pooled, 'SELECT name FROM secrets');
+    Check((Told = 'done, done, ' + Marker) and (PlainParts(PooledFile) = ''), 'password: a new file by a pool: ' + Told);
+  finally
+    Pooled.Free;
+  end;
+
+  { a file that is encrypted already keeps its journal mode, whichever it is }
+  var NewFile := TPath.Combine(AFolder, 'dbsqlkey-new.db');
+  Check(AnswerOnce(NewFile, Password, 'PRAGMA journal_mode') = 'delete', 'password: opened again, still no log');
+  var NewUri := 'file:' + NewFile.Replace('\', '/') + '?key=' + Password;
+  Check(AnswerOnce(NewUri, '', 'PRAGMA journal_mode') = 'delete', 'password: opened by key= of the name, still no log');
+  var Logged := Prepared(NewFile, Password);
+  try
+    Check(Answer(Logged, 'PRAGMA journal_mode = WAL') = 'wal', 'password: a log when it is asked for');
+    Answer(Logged, 'UPDATE secrets SET name = ''' + Marker + '2''');
+    Check((Length(BytesNow(NewFile + '-wal')) > 0) and (PlainParts(NewFile) = ''), 'password: the log is encrypted: ' + PlainParts(NewFile));
+  finally
+    Logged.Free;
+  end;
+  Check(AnswerOnce(NewFile, Password, 'PRAGMA journal_mode') = 'wal', 'password: the log stays when it was asked for');
+
+  { a file that is not encrypted: refused with the reason, and not one byte of it changed }
+  var PlainFile := Fresh('plain');
+  Check(AnswerOnce(PlainFile, '', 'CREATE TABLE secrets (name TEXT)') = 'done', 'no password: a table');
+  Check(AnswerOnce(PlainFile, '', 'INSERT INTO secrets VALUES (''' + Marker + ''')') = 'done', 'no password: a row');
+  Check(AnswerOnce(PlainFile, '', 'PRAGMA journal_mode') = 'wal', 'no password: a log, as before');
+  Check(AnswerOnce(PlainFile, '', 'PRAGMA journal_mode = DELETE') = 'delete', 'no password: the log put away');
+  var Before := BytesNow(PlainFile);
+  for var Name in [PlainFile, 'file:' + PlainFile.Replace('\', '/') + '?key=' + Password] do
+  begin
+    var Refused := Prepared(Name, if Name = PlainFile then Password else '');
+    try
+      var How := if Name = PlainFile then 'a password' else 'key= of the name';
+      for var Sql in ['SELECT COUNT(*) FROM secrets', 'INSERT INTO secrets VALUES (''x'')', 'CREATE TABLE more (id INTEGER)'] do
+      begin
+        var Told := Answer(Refused, Sql);
+        Check(Told.Contains('not a database') and Told.Contains('not encrypted') and not Told.Contains(Password),
+          'a file without encryption and ' + How + ': ' + Told);
+      end;
+    finally
+      Refused.Free;
+    end;
+    Check(SameBytes(Before, BytesNow(PlainFile)) and not TFile.Exists(PlainFile + '-wal'),
+      'a file without encryption is not changed by a refused password');
+  end;
+  Check(AnswerOnce(PlainFile, '', 'SELECT name FROM secrets') = Marker, 'a file without encryption still opens without a password');
+
+  { attached: a new file takes the key of the connection, a plain one is not taken for an encrypted one }
+  var AttachedFile := Fresh('attached');
+  var Main := Prepared(TPath.Combine(AFolder, 'dbsqlkey-empty.db'), Password);
+  try
+    Answer(Main, 'ATTACH ''' + AttachedFile + ''' AS side');
+    Answer(Main, 'CREATE TABLE side.secrets (name TEXT)');
+    Answer(Main, 'INSERT INTO side.secrets VALUES (''' + Marker + ''')');
+    Check((Answer(Main, 'SELECT name FROM side.secrets') = Marker) and (PlainParts(AttachedFile) = ''),
+      'attached: a new file is encrypted: ' + PlainParts(AttachedFile));
+    var Told := Answer(Main, 'ATTACH ''' + PlainFile + ''' AS plain');
+    Check(Told.Contains('not a database'), 'attached: a file without encryption is refused: ' + Told);
+    Told := Answer(Main, 'ATTACH ''' + PlainFile + ''' AS plain KEY ''''');
+    Check((Told = 'done') and (Answer(Main, 'SELECT name FROM plain.secrets') = Marker), 'attached: a file without encryption, with no key: ' + Told);
+
+    { copies }
+    var CopyFile := Fresh('copy');
+    Told := Answer(Main, 'VACUUM INTO ''' + CopyFile + '''');
+    Check((Told = 'done') and (PlainParts(CopyFile) = '') and (AnswerOnce(CopyFile, Password, 'SELECT name FROM secrets') = Marker),
+      'copied by VACUUM INTO: encrypted with the same password: ' + Told + ' ' + PlainParts(CopyFile));
+  finally
+    Main.Free;
+  end;
+
+  { with the second connection of the metadata }
+  var MetaFile := Fresh('meta');
+  var Direct := TSQLiteDatabase.Create;
+  try
+    var Flags := LumiSqlite_OPEN_READWRITE or LumiSqlite_OPEN_CREATE or LumiSqlite_OPEN_WAL or LumiSqlite_OPEN_META;
+    Direct.Open(MetaFile, Flags, Password);
+    Direct.Execute('CREATE TABLE secrets (name TEXT)');
+    Direct.Execute('INSERT INTO secrets VALUES (''' + Marker + ''')');
+    Direct.Open(MetaFile, Flags, Password);
+    Check((Direct.MetaHandle <> Direct.Handle) and (Length(Direct.GetTables) = 1) and (PlainParts(MetaFile) = ''),
+      'metadata connection: a new file is encrypted, and both connections read it: ' + PlainParts(MetaFile));
+
+    { a copy is encrypted as well }
+    var BackupFile := Fresh('backup');
+    var Told := '';
+    try
+      Direct.BackupToFile(BackupFile);
+    except
+      on E: Exception do
+        Told := E.Message;
+    end;
+    Check((Told = '') and (PlainParts(BackupFile) = ''), 'backup of an encrypted file: ' + Told + ' ' + PlainParts(BackupFile));
+
+    { the key after Open: too late for a new file, which has been written by then }
+    Told := '';
+    try
+      Direct.Open(Fresh('late'));
+      Direct.SetKey(Password);
+    except
+      on E: Exception do
+        Told := E.Message;
+    end;
+    Check(Told.Contains('not encrypted'), 'the key of a new file after Open is refused: ' + Told);
+    Direct.Open(MetaFile, Flags);
+    Direct.SetKey(Password);
+    Check(Direct.GetPragma('journal_mode') = 'delete', 'the key of an encrypted file after Open, as before');
+  finally
+    Direct.Free;
+  end;
+end;
+
+{ What SQLite writes beside an encrypted file, and the files made of it. }
+procedure CheckEncryptedCopies(const AFolder: string);
+const
+  Password = 'pass-1234';
+  Marker = 'MARKERTEXT';
+  FillRows = 'WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < %d) ' +
+    'INSERT INTO secrets (name) SELECT ''MARKERTEXT'' || i || hex(zeroblob(100)) FROM c';
+
+  function Fresh(const AName: string): string;
+  begin
+    Result := TPath.Combine(AFolder, 'dbsqlcopy-' + AName + '.db');
+    for var Ending in ['', '-wal', '-shm', '-journal'] do
+      if TFile.Exists(Result + Ending) then
+        TFile.Delete(Result + Ending);
+  end;
+
+  function Filled(const AName, APassword: string; ARows: Integer = 2000): string;
+  begin
+    Result := Fresh(AName);
+    var Database := Prepared(Result, APassword);
+    try
+      Answer(Database, 'PRAGMA journal_mode = DELETE');
+      Answer(Database, 'CREATE TABLE secrets (id INTEGER PRIMARY KEY, name TEXT)');
+      Answer(Database, Format(FillRows, [ARows]));
+    finally
+      Database.Free;
+    end;
+  end;
+
+  function RowsOf(const AFile, APassword: string): string;
+  begin
+    Result := AnswerOnce(AFile, APassword, 'SELECT COUNT(*) FROM secrets');
+  end;
+
+  function ErrorOf(const AWork: TProc): string;
+  begin
+    Result := '';
+    try
+      AWork();
+    except
+      on E: Exception do
+        Result := E.Message;
+    end;
+  end;
+
+  { what is in a temporary file: SQLite deletes it when it closes it, and others may only read it that way }
+  function TemporaryText(const AFile: string): string;
+  begin
+    var Handle := CreateFile(PChar(AFile), GENERIC_READ, FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil,
+      OPEN_EXISTING, 0, 0);
+    if Handle = INVALID_HANDLE_VALUE then
+      Exit('a file that cannot be read');
+    var Bytes: TBytes;
+    SetLength(Bytes, 1024 * 1024);
+    var Got: Cardinal := 0;
+    ReadFile(Handle, Bytes[0], Length(Bytes), Got, nil);
+    CloseHandle(Handle);
+    SetLength(Bytes, Got);
+    Result := if HasText(Bytes, Marker) then 'plain text' else 'a file';
+  end;
+
+  procedure CheckTemporary;
+  begin
+    { a folder of its own: the files there are of this process }
+    var Folder := TPath.Combine(AFolder, 'dbsqlcopy-temp');
+    TDirectory.CreateDirectory(Folder);
+    var Former := GetEnvironmentVariable('TMP');
+    SetEnvironmentVariable('TMP', PChar(Folder));
+    try
+      for var Way in ['no password', 'the password', 'key= of the name', 'the key after Open'] do
+      begin
+        var Encrypted := Way <> 'no password';
+        var FileName := Filled('temporary', if Encrypted then Password else '');
+        if Way = 'the key after Open' then
+        begin
+          var Direct := TSQLiteDatabase.Create;
+          try
+            Direct.Open(FileName, LumiSqlite_OPEN_READWRITE);
+            Direct.SetKey(Password);
+            Check(Direct.GetPragma('temp_store') = '2', 'temporary files: in memory with ' + Way);
+          finally
+            Direct.Free;
+          end;
+          Continue;
+        end;
+        var Database := if Way = 'key= of the name' then
+          Prepared('file:' + FileName.Replace('\', '/') + '?key=' + Password, '') else
+          Prepared(FileName, if Encrypted then Password else '');
+        try
+          var Told := Answer(Database, 'CREATE TEMP TABLE t AS WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c ' +
+            'WHERE i < 60000) SELECT ''MARKERTEXT'' || i || hex(zeroblob(100)) AS name FROM c');
+          Check(Told = 'done', 'temporary files: a big temporary table, ' + Way + ': ' + Told);
+          Told := '';
+          for var Found in TDirectory.GetFiles(Folder) do
+            Told := Told + TemporaryText(Found) + '; ';
+          if Encrypted then
+            Check(Told = '', 'temporary files: none with ' + Way + ': ' + Told)
+          else
+            Check(Told <> '', 'temporary files: on the disk as before with ' + Way);
+        finally
+          Database.Free;
+        end;
+      end;
+    finally
+      SetEnvironmentVariable('TMP', if Former = '' then nil else PChar(Former));
+    end;
+  end;
+
+  procedure CheckReKey;
+  begin
+    { a change of the password that fails because another one reads: the file goes on with the old one }
+    for var Wanted in ['', 'other'] do
+    begin
+      var FileName := Filled('rekey', Password);
+      var What := if Wanted = '' then 'the password taken away' else 'the password changed';
+      var Changing := TSQLiteDatabase.Create;
+      var Reading := Prepared(FileName, Password);
+      try
+        Reading.Connection.Execute('BEGIN');
+        Answer(Reading, 'SELECT COUNT(*) FROM secrets');
+        Changing.Open(FileName, LumiSqlite_OPEN_READWRITE, Password);
+        LumiSqlite_SetBusyTimeout(Changing.Handle, 100);
+        var Told := ErrorOf(
+          procedure
+          begin
+            Changing.ReKey(Wanted);
+          end);
+        Check(Told <> '', What + ' while another one reads: refused: ' + Told);
+        Reading.Connection.Execute('ROLLBACK');
+        Told := ErrorOf(
+          procedure
+          begin
+            Changing.Execute('INSERT INTO secrets (name) VALUES (''after'')');
+          end);
+        Check(Told = '', What + ' in vain, and then a row: ' + Told);
+      finally
+        Changing.Free;
+        Reading.Free;
+      end;
+      Check((RowsOf(FileName, Password) = '2001') and (AnswerOnce(FileName, Password, 'PRAGMA integrity_check') = 'ok'),
+        What + ' in vain: the file is whole: ' + RowsOf(FileName, Password));
+    end;
+
+    var FileName := Filled('rekey', Password);
+    var Direct := TSQLiteDatabase.Create;
+    var Other := Prepared(FileName, Password);
+    try
+      Answer(Other, 'SELECT COUNT(*) FROM secrets');
+      Direct.Open(FileName, LumiSqlite_OPEN_READWRITE or LumiSqlite_OPEN_META, Password);
+      Direct.Execute('BEGIN');
+      Direct.Execute('DELETE FROM secrets');
+      var Told := ErrorOf(
+        procedure
+        begin
+          Direct.ReKey('other');
+        end);
+      Direct.Execute('ROLLBACK');
+      Check((Told <> '') and (RowsOf(FileName, Password) = '2000'), 'rekey in a transaction: refused, nothing is committed: ' + Told);
+
+      Told := ErrorOf(
+        procedure
+        begin
+          Direct.ReKey('other');
+          Told := IntToStr(Length(Direct.GetTables));
+        end);
+      Check((Told = '') and (Direct.MetaHandle <> Direct.Handle), 'rekey: the connection of the metadata has the new password: ' + Told);
+      Told := Answer(Other, 'SELECT COUNT(*) FROM secrets');
+      Check(Told.Contains('not a database'), 'rekey: another connection is told that its password is old: ' + Told);
+    finally
+      Other.Free;
+      Direct.Free;
+    end;
+    Check((RowsOf(FileName, 'other') = '2000') and RowsOf(FileName, Password).Contains('not a database'), 'rekey: only the new password');
+  end;
+
+  procedure CheckRecovery;
+  begin
+    for var Key in ['', Password] do
+    begin
+      var What := if Key = '' then 'recovered: ' else 'recovered, encrypted: ';
+      var Broken := Filled('broken', Key);
+      var Bytes := TFile.ReadAllBytes(Broken);
+      { two pages in the middle }
+      for var Page in [20, 41] do
+        for var I := 0 to 100 do
+          Bytes[Page * 4096 + I] := Bytes[Page * 4096 + I] xor $5A;
+      TFile.WriteAllBytes(Broken, Bytes);
+      Check(AnswerOnce(Broken, Key, 'SELECT SUM(LENGTH(name)) FROM secrets').Contains('malformed') or
+        AnswerOnce(Broken, Key, 'SELECT SUM(LENGTH(name)) FROM secrets').Contains('not a database') or
+        (AnswerOnce(Broken, Key, 'PRAGMA integrity_check') <> 'ok'), What + 'the file is broken');
+      { a file without a password got a log by these }
+      Bytes := BytesNow(Broken);
+
+      var Saved := Fresh('saved');
+      var Message: array[0..511] of Char;
+      Message[0] := #0;
+      var Code := LumiSqlite_Recover(PChar(Broken), PChar(Saved), if Key = '' then nil else PChar(Key), Message, Length(Message));
+      var Rows := StrToIntDef(RowsOf(Saved, Key), 0);
+      Check((Code = LumiSqlite_OK) and (Rows > 1800) and (AnswerOnce(Saved, Key, 'PRAGMA integrity_check') = 'ok'),
+        Format('%s%d of 2000 rows, %d %s', [What, Rows, Code, string(Message)]));
+      Check((Key = '') or not HasText(BytesNow(Saved), Marker), What + 'and no plain text in the new file');
+      Check(SameBytes(Bytes, BytesNow(Broken)), What + 'the broken file is not changed');
+    end;
+
+    { what cannot be done leaves the file there alone }
+    var Kept := Filled('saved', '', 3);
+    var Before := BytesNow(Kept);
+    var Message: array[0..511] of Char;
+    var Code := LumiSqlite_Recover(PChar(TPath.Combine(AFolder, 'dbsqlcopy-broken.db')), PChar(Kept), 'wrong', Message, Length(Message));
+    Check((Code <> LumiSqlite_OK) and SameBytes(Before, BytesNow(Kept)), 'recovered with a wrong password: an error, and the file there stays');
+  end;
+
+  procedure CheckBackup;
+  begin
+    for var Key in ['', Password] do
+    begin
+      var What := if Key = '' then 'backup: ' else 'backup, encrypted: ';
+      var Source := Filled('source', Key);
+      var Target := Filled('target', '', 5);
+      var Direct := TSQLiteDatabase.Create;
+      try
+        Direct.Open(Source, LumiSqlite_OPEN_READWRITE, Key);
+
+        { the file there is used by another one }
+        var User := Prepared(Target, '');
+        try
+          Answer(User, 'SELECT COUNT(*) FROM secrets');
+          var Before := BytesNow(Target);
+          var Told := ErrorOf(
+            procedure
+            begin
+              Direct.BackupToFile(Target);
+            end);
+          Check((Told <> '') and SameBytes(Before, BytesNow(Target)), What + 'a file in use is not written over: ' + Told);
+        finally
+          User.Free;
+        end;
+
+        var Told := ErrorOf(
+          procedure
+          begin
+            Direct.BackupToFile(Target);
+          end);
+        Check((Told = '') and (RowsOf(Target, Key) = '2000'), What + 'over a file: ' + Told + ' ' + RowsOf(Target, Key));
+        Check((Key = '') or not HasText(BytesNow(Target), Marker), What + 'no plain text');
+
+        { while another one writes: every row of a copy has the same value }
+        Direct.Execute('ALTER TABLE secrets ADD COLUMN round INTEGER DEFAULT 0');
+        var Stopped := False;
+        var Rounds := 0;
+        var Writer := TThread.CreateAnonymousThread(
+          procedure
+          begin
+            var Writing := Prepared(Source, Key);
+            try
+              while not Stopped do
+                if Answer(Writing, 'UPDATE secrets SET round = round + 1') = 'done' then
+                  AtomicIncrement(Rounds);
+            finally
+              Writing.Free;
+            end;
+          end);
+        Writer.FreeOnTerminate := False;
+        Writer.Start;
+        var Mixed := '';
+        try
+          for var I := 1 to 10 do
+          begin
+            Told := ErrorOf(
+              procedure
+              begin
+                Direct.BackupToFile(Target);
+              end);
+            if Told = '' then
+              Told := AnswerOnce(Target, Key, 'SELECT COUNT(DISTINCT round) || ''/'' || COUNT(*) FROM secrets');
+            if Told <> '1/2000' then
+              Mixed := Mixed + Told + '; ';
+          end;
+        finally
+          Stopped := True;
+          Writer.WaitFor;
+          Writer.Free;
+        end;
+        Check((Mixed = '') and (Rounds > 0), Format('%swhile another one writes (%d times): %s', [What, Rounds, Mixed]));
+
+        Direct.Execute('DELETE FROM secrets');
+        Told := ErrorOf(
+          procedure
+          begin
+            Direct.RestoreFromFile(Target);
+          end);
+        Check((Told = '') and (RowsOf(Source, Key) = '2000'), What + 'restored: ' + Told + ' ' + RowsOf(Source, Key));
+
+        var Foreign := Filled('foreign', if Key = '' then Password else '', 7);
+        Told := ErrorOf(
+          procedure
+          begin
+            Direct.RestoreFromFile(Foreign);
+          end);
+        Check((Told <> '') and (RowsOf(Source, Key) = '2000'), What + 'a copy of the other kind is not restored: ' + Told);
+
+        Told := Direct.GetColumnMetadata('secrets', 'name');
+        Check(Told.Contains('TEXT') and (Direct.GetColumnMetadata('secrets', 'missing') = ''), What + 'the metadata of a column: ' + Told);
+      finally
+        Direct.Free;
+      end;
+      Check(TDirectory.GetFiles(AFolder, 'dbsqlcopy-*.tmp*') = nil, What + 'no file is left over');
+    end;
+  end;
+
+begin
+  CheckTemporary;
+  CheckReKey;
+  CheckRecovery;
+  CheckBackup;
+end;
+
+{ What SQLite says stays whole in the error, in whichever language: applications look for these texts. }
+procedure CheckErrorTexts(const AFile: string);
+begin
+  var Folder := SourceFolder.Replace('\tests\dbsql\', '\source\vcl\lang\', [rfIgnoreCase]);
+  Check(TFile.Exists(Folder + 'en.lang') and TFile.Exists(Folder + 'ko.lang'), 'error texts: the languages of the platform: ' + Folder);
+  var Before := TLang.Instance.CurrentCode;
+  TLang.Instance.AddFolder(Folder);
+  var Database := TDatabase.Create(nil);
+  var Query := TQuery.Create(nil);
+  try
+    Database.Driver := dbSQLite;
+    Database.DatabaseName := AFile;
+    Database.Connected := True;
+    Database.Connection.Execute('CREATE TABLE partner (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)');
+    Database.Connection.Execute('CREATE TRIGGER closed BEFORE UPDATE ON partner BEGIN SELECT RAISE(ABORT, ''YEAR_CLOSED''); END');
+    Database.Connection.Execute('INSERT INTO partner (name) VALUES (''a'')');
+    Query.Database := Database;
+    var Wrappers: TArray<string> := nil;
+    for var Language in ['ko', 'en'] do
+    begin
+      TLang.Instance.Change(Language);
+      for var Pair in ['INSERT INTO partner (name) VALUES (:name)|UNIQUE constraint failed: partner.name',
+        'UPDATE partner SET name = :name|YEAR_CLOSED'] do
+      begin
+        var Parts := Pair.Split(['|']);
+        var Told := '';
+        Query.SQL.Text := Parts[0];
+        Query.ParamByName('name').AsString := 'a';
+        try
+          Query.ExecSQL;
+        except
+          on E: Exception do
+            Told := E.Message;
+        end;
+        Check(Told.EndsWith(Parts[1]), 'error texts: ' + Language + ': ' + Told);
+        Wrappers := Wrappers + [Told];
+      end;
+    end;
+    Check(Wrappers[0] <> Wrappers[2], 'error texts: the words around it are in the language');
+  finally
+    Query.Free;
+    Database.Free;
+    TLang.Instance.RemoveFolder(Folder);
+    TLang.Instance.Change(Before);
+  end;
+end;
+
 begin
   try
     CheckMoneyBinding;
@@ -1546,6 +2484,11 @@ begin
       TFile.Delete(LBlobFile);
     CheckBlobs(LBlobFile);
 
+    var KeyedFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlrowkey.db');
+    if TFile.Exists(KeyedFile) then
+      TFile.Delete(KeyedFile);
+    CheckRowKeys(KeyedFile);
+
     var LMoneyFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlmoney.db');
     if TFile.Exists(LMoneyFile) then
       TFile.Delete(LMoneyFile);
@@ -1563,6 +2506,10 @@ begin
     CheckDeltaSavepoints(LGuardFile);
     CheckDeltaSavepointsOnPostgres;
     CheckMapperEngine;
+    var WholeFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlwhole.db');
+    if TFile.Exists(WholeFile) then
+      TFile.Delete(WholeFile);
+    CheckWholeTable(WholeFile);
     var LMapperFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlmapper.db');
     if TFile.Exists(LMapperFile) then
       TFile.Delete(LMapperFile);
@@ -1578,6 +2525,12 @@ begin
     if TFile.Exists(LGenFile) then
       TFile.Delete(LGenFile);
     CheckMapperGen(LGenFile);
+    CheckEncryptedFiles(TPath.GetDirectoryName(ParamStr(0)));
+    CheckEncryptedCopies(TPath.GetDirectoryName(ParamStr(0)));
+    var TextFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqltexts.db');
+    if TFile.Exists(TextFile) then
+      TFile.Delete(TextFile);
+    CheckErrorTexts(TextFile);
   except
     on E: Exception do
     begin

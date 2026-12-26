@@ -513,16 +513,26 @@ static void CacheColumnMetadata(PgStmt* ASt, PGresult* ARes)
     }
 }
 
-/* Consume all remaining PQgetResult until NULL */
-static void ConsumeResults(PgDB* ADB, PGconn* AConn)
+/* Consume all remaining PQgetResult until NULL. False: a later statement of the same text failed, or the answer did not
+   come to its end; the error is set. */
+static bool ConsumeResults(PgDB* ADB, PGconn* AConn)
 {
+    bool LAllRight = true;
     while (PGresult* LRes = PgGetResult(ADB, AConn))
     {
-        /* a later statement of the same text failed: keep its error, a COMMIT that finds the transaction failed tells it */
         if (PQresultStatus(LRes) == PGRES_FATAL_ERROR)
+        {
             SetErrorFromResult(ADB, LRes);
+            LAllRight = false;
+        }
         PQclear(LRes);
     }
+    if (ADB->broken)
+    {
+        SetBrokenError(ADB);
+        return false;
+    }
+    return LAllRight;
 }
 
 int __stdcall LumiPgsql_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStmt)
@@ -580,6 +590,7 @@ int __stdcall LumiPgsql_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStm
 
     auto* LSt = new PgStmt();
     LSt->db = LDB;
+    bool LAllRight = true;
 
     if (LStatus == PGRES_SINGLE_TUPLE)
     {
@@ -593,7 +604,7 @@ int __stdcall LumiPgsql_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStm
         CacheColumnMetadata(LSt, LFirst);
         LSt->done = true;
         PQclear(LFirst);
-        ConsumeResults(LDB, LDB->worker);
+        LAllRight = ConsumeResults(LDB, LDB->worker);
     }
     else if (LStatus == PGRES_COMMAND_OK)
     {
@@ -605,7 +616,7 @@ int __stdcall LumiPgsql_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStm
         LDB->lastAffectedRows = LRowStr && *LRowStr ? _atoi64(LRowStr) : 0;
 
         PQclear(LFirst);
-        ConsumeResults(LDB, LDB->worker);
+        LAllRight = ConsumeResults(LDB, LDB->worker);
     }
     else
     {
@@ -613,6 +624,14 @@ int __stdcall LumiPgsql_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStm
         SetErrorFromResult(LDB, LFirst);
         PQclear(LFirst);
         ConsumeResults(LDB, LDB->worker);
+        delete LSt;
+        return LumiPgsql_ERROR;
+    }
+
+    /* "insert ...; select 1/0": the first statement went well, the text did not */
+    if (!LAllRight)
+    {
+        FreeStmtBuffers(LSt);
         delete LSt;
         return LumiPgsql_ERROR;
     }
@@ -722,7 +741,7 @@ int __stdcall LumiPgsql_Step(HPgStmt AStmt)
             CacheColumnMetadata(LSt, LFirst);
             LSt->done = true;
             PQclear(LFirst);
-            ConsumeResults(LSt->db, LSt->db->worker);
+            if (!ConsumeResults(LSt->db, LSt->db->worker)) return LumiPgsql_ERROR;
         }
         else if (LStatus == PGRES_COMMAND_OK)
         {
@@ -731,7 +750,7 @@ int __stdcall LumiPgsql_Step(HPgStmt AStmt)
             const char* LRowStr = PQcmdTuples(LFirst);
             LSt->db->lastAffectedRows = LRowStr && *LRowStr ? _atoi64(LRowStr) : 0;
             PQclear(LFirst);
-            ConsumeResults(LSt->db, LSt->db->worker);
+            if (!ConsumeResults(LSt->db, LSt->db->worker)) return LumiPgsql_ERROR;
         }
         else
         {
@@ -798,9 +817,8 @@ int __stdcall LumiPgsql_Step(HPgStmt AStmt)
 
     /* PGRES_TUPLES_OK = end of rows; consume final NULL result */
     PQclear(LRow);
-    ConsumeResults(LSt->db, LSt->db->worker);
     LSt->done = true;
-    return LumiPgsql_DONE;
+    return ConsumeResults(LSt->db, LSt->db->worker) ? LumiPgsql_DONE : LumiPgsql_ERROR;
 }
 
 int __stdcall LumiPgsql_Finalize(HPgStmt AStmt)
@@ -1287,60 +1305,4 @@ int __stdcall LumiPgsql_CopyEnd(HPgDB ADB, const wchar_t* AErrorMsg)
         LRes = PgGetResult(LDB, LConn);
     }
     return LumiPgsql_OK;
-}
-
-/* ---- Metadata (JSON) — delegate to lumipgsql_meta.cpp ---- */
-
-int __stdcall LumiPgsql_GetTables(HPgDB ADB, wchar_t* ABuf, int ABufLen)
-{
-    if (!ADB) return 0;
-    return CopyToBuffer(MetaGetTables(static_cast<PgDB*>(ADB)), ABuf, ABufLen);
-}
-
-int __stdcall LumiPgsql_GetColumns(HPgDB ADB, const wchar_t* ATable,
-    wchar_t* ABuf, int ABufLen)
-{
-    if (!ADB) return 0;
-    return CopyToBuffer(MetaGetColumns(static_cast<PgDB*>(ADB), ATable), ABuf, ABufLen);
-}
-
-int __stdcall LumiPgsql_GetIndexes(HPgDB ADB, const wchar_t* ATable,
-    wchar_t* ABuf, int ABufLen)
-{
-    if (!ADB) return 0;
-    return CopyToBuffer(MetaGetIndexes(static_cast<PgDB*>(ADB), ATable), ABuf, ABufLen);
-}
-
-int __stdcall LumiPgsql_GetForeignKeys(HPgDB ADB, const wchar_t* ATable,
-    wchar_t* ABuf, int ABufLen)
-{
-    if (!ADB) return 0;
-    return CopyToBuffer(MetaGetForeignKeys(static_cast<PgDB*>(ADB), ATable), ABuf, ABufLen);
-}
-
-int __stdcall LumiPgsql_GetTriggers(HPgDB ADB, const wchar_t* ATable,
-    wchar_t* ABuf, int ABufLen)
-{
-    if (!ADB) return 0;
-    return CopyToBuffer(MetaGetTriggers(static_cast<PgDB*>(ADB), ATable), ABuf, ABufLen);
-}
-
-int __stdcall LumiPgsql_GetDBInfo(HPgDB ADB, wchar_t* ABuf, int ABufLen)
-{
-    if (!ADB) return 0;
-    return CopyToBuffer(MetaGetDBInfo(static_cast<PgDB*>(ADB)), ABuf, ABufLen);
-}
-
-int __stdcall LumiPgsql_GetTableSQL(HPgDB ADB, const wchar_t* ATable,
-    wchar_t* ABuf, int ABufLen)
-{
-    if (!ADB) return 0;
-    return CopyToBuffer(MetaGetTableSQL(static_cast<PgDB*>(ADB), ATable), ABuf, ABufLen);
-}
-
-int __stdcall LumiPgsql_GetTableInfo(HPgDB ADB, const wchar_t* ATable,
-    wchar_t* ABuf, int ABufLen)
-{
-    if (!ADB) return 0;
-    return CopyToBuffer(MetaGetTableInfo(static_cast<PgDB*>(ADB), ATable), ABuf, ABufLen);
 }

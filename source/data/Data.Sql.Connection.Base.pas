@@ -45,13 +45,16 @@ type
   TSessionTouch = (stSetting, stDatabase);
   TSessionTouches = set of TSessionTouch;
 
+  { 매개변수를 묶어 실행하는 엔진별 구현 하나 }
+  TBoundRun = function(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult of object;
+
   /// <summary>
   ///   IDatabaseConnection 구현체 공통 베이스.
   ///   IDatabaseConnection 자체는 파생 클래스가 선언한다 — 베이스의 public
   ///   메서드가 인터페이스 메서드를 그대로 충족하므로 매핑은 문제없다.
   ///   추가로 IDbPoolable 옵션 인터페이스를 구현(풀 환원 시 자동 호출).
   /// </summary>
-  TBaseConnection = class(TInterfacedObject, IDbPoolable, IDbCommandTimeout)
+  TBaseConnection = class(TInterfacedObject, IDbPoolable, IDbCommandTimeout, IDbChangeCount, IDbRowlessRun)
   protected
     /// <summary>
     ///   명령 하나의 답을 기다리는 최대 시간(ms). 0 은 제한 없음.
@@ -112,6 +115,12 @@ type
     function DoQueryStr(const ASQL: string): string; virtual; abstract;
     function DoQueryResult(const ASQL: string): TQueryResult; overload; virtual; abstract;
     function DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; virtual; abstract;
+    { 바꾼 행 수로 판단할 문장(QueryCounted). 행 수를 늘 알려 주는 엔진은 여느 실행과 같다. }
+    function DoQueryCounted(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; virtual;
+    { 결과 행이 필요 없는 문장(RunRowless). 기본은 여느 실행과 같다. }
+    function DoRunRowless(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; virtual;
+    { 매개변수가 있는 실행의 공통 몸체: 거절·추적·트랜잭션 감시. ARun: 엔진별 구현(Do...) }
+    function RunBound(const ASQL: string; const AParams: TArray<TParamValue>; const ARun: TBoundRun): TQueryResult;
     function DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; virtual; abstract;
     { 기본 구현은 OUT 파라미터를 거절하고 DoQueryResult 로 넘긴다. }
     function DoExecuteBound(const ASQL: string; var AParams: TArray<TParamValue>): Int64; virtual;
@@ -173,14 +182,20 @@ type
     procedure Execute(const ASQL: string);
     /// <summary>SQL 을 실행하고 행을 하나씩 읽는 결과를 돌려준다.</summary>
     function Query(const ASQL: string): IQueryResult;
-    /// <summary>첫 행의 첫 열을 정수로 돌려준다.</summary>
+    /// <summary>첫 행의 첫 열을 정수로 돌려준다. 행이 없거나 NULL 이면 0, 문장이 실패하면 예외다.</summary>
     function QueryInt(const ASQL: string): Int64;
-    /// <summary>첫 행의 첫 열을 글로 돌려준다.</summary>
+    /// <summary>첫 행의 첫 열을 글로 돌려준다. 행이 없거나 NULL 이면 빈 문자열, 문장이 실패하면 예외다.</summary>
     function QueryStr(const ASQL: string): string;
     /// <summary>SQL 을 실행하고 모든 행을 담아 돌려준다. 호출자가 Free.</summary>
     function QueryResult(const ASQL: string): TQueryResult; overload;
     /// <summary>파라미터를 바인딩해 실행한다. 호출자가 Free.</summary>
     function QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload;
+    { IDbChangeCount }
+    /// <summary>바꾼 행 수로 판단할 문장을 실행한다. 호출자가 Free.</summary>
+    function QueryCounted(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+    { IDbRowlessRun }
+    /// <summary>결과 행이 필요 없는 문장을 끝까지 실행한다. 호출자가 Free.</summary>
+    function RunRowless(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
     /// <summary>첫 페이지를 읽고 다음 페이지를 위해 커서를 열어 둔다. 호출자가 Free.</summary>
     function QueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
     /// <summary>
@@ -260,6 +275,7 @@ type
     /// <summary>
     ///   명령 하나의 답을 기다리는 최대 시간(ms)을 정한다. 0 은 제한 없음.
     ///   그 시간 동안 서버가 답하지 않으면 그 명령은 예외로 끝나고 연결은 망가진 것으로 표시된다.
+    ///   행을 읽는 QueryResult 는 행마다 다시 센다 — 전체 시간의 제한이 아니다.
     /// </summary>
     procedure SetCommandTimeoutMs(AValue: Integer);
     /// <summary>
@@ -278,6 +294,9 @@ function LeadingWords(const ASQL: string; ACount: Integer): TArray<string>;
 /// <summary>What a text of one or more statements may leave in the session. Too much is said rather than too little; what a
 ///   function or a trigger does inside the server is not seen.</summary>
 function SessionTouchesOf(const ASQL: string; AMySql: Boolean): TSessionTouches;
+/// <summary>Whether a text is one INSERT, UPDATE, DELETE or MERGE and nothing else, so that a count asked for after it is its
+///   own. In doubt (a semicolon within, an EXEC) it says no.</summary>
+function IsSingleChange(const ASQL: string): Boolean;
 /// <summary>Whether a statement ends the transaction by a rollback; one that goes back to a savepoint does not.</summary>
 function IsFullRollback(const ASQL: string): Boolean;
 /// <summary>Whether a statement is a COMMIT (or PostgreSQL's END).</summary>
@@ -360,6 +379,75 @@ begin
     end
     else
       Exit;
+  end;
+end;
+
+function IsSingleChange(const ASQL: string): Boolean;
+begin
+  Result := False;
+  var IsEnded := False;
+  var Position := 1;
+  while Position <= Length(ASQL) do
+  begin
+    var Letter := ASQL[Position];
+    if Letter <= ' ' then
+      Inc(Position)
+    else
+    if Copy(ASQL, Position, 2) = '--' then
+      Position := AfterLine(ASQL, Position)
+    else
+    if Copy(ASQL, Position, 2) = '/*' then
+    begin
+      var Finish := Pos('*/', ASQL, Position + 2);
+      if Finish = 0 then
+        Exit(False);
+      Position := Finish + 2;
+    end
+    else
+    if Letter = ';' then
+    begin
+      IsEnded := True;
+      Inc(Position);
+    end
+    else
+    begin
+      { something behind the semicolon }
+      if IsEnded then
+        Exit(False);
+      if CharInSet(Letter, ['A'..'Z', 'a'..'z', '_', '@', '#']) or (Letter > #127) then
+      begin
+        var Start := Position;
+        while (Position <= Length(ASQL)) and
+          (CharInSet(ASQL[Position], ['A'..'Z', 'a'..'z', '0'..'9', '_', '@', '#', '$']) or (ASQL[Position] > #127)) do
+          Inc(Position);
+        var Word := if Position - Start <= 32 then UpperCase(Copy(ASQL, Start, Position - Start)) else '-';
+        if not Result then
+        begin
+          Result := MatchStr(Word, ['INSERT', 'UPDATE', 'DELETE', 'MERGE', 'WITH']);
+          if not Result then
+            Exit;
+        end
+        else
+        if MatchStr(Word, ['EXEC', 'EXECUTE', 'PRINT', 'COMMIT', 'ROLLBACK']) then
+          Exit(False);
+      end
+      else
+      if not Result then
+        Exit
+      else
+      if CharInSet(Letter, ['''', '"']) then
+        Position := AfterQuoted(ASQL, Position, False)
+      else
+      if Letter = '[' then
+      begin
+        Position := Pos(']', ASQL, Position);
+        if Position = 0 then
+          Exit(False);
+        Inc(Position);
+      end
+      else
+        Inc(Position);
+    end;
   end;
 end;
 
@@ -766,6 +854,31 @@ end;
 
 function TBaseConnection.QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
 begin
+  Result := RunBound(ASQL, AParams, DoQueryResult);
+end;
+
+function TBaseConnection.QueryCounted(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+begin
+  Result := RunBound(ASQL, AParams, DoQueryCounted);
+end;
+
+function TBaseConnection.RunRowless(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+begin
+  Result := RunBound(ASQL, AParams, DoRunRowless);
+end;
+
+function TBaseConnection.DoRunRowless(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+begin
+  Result := if Length(AParams) > 0 then DoQueryResult(ASQL, AParams) else DoQueryResult(ASQL);
+end;
+
+function TBaseConnection.DoQueryCounted(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+begin
+  Result := if Length(AParams) > 0 then DoQueryResult(ASQL, AParams) else DoQueryResult(ASQL);
+end;
+
+function TBaseConnection.RunBound(const ASQL: string; const AParams: TArray<TParamValue>; const ARun: TBoundRun): TQueryResult;
+begin
   var Refusal := TextWithZero(AParams);
   if Refusal <> '' then
   begin
@@ -783,11 +896,11 @@ begin
   end;
 
   if not TSqlTrace.Enabled and not FTxWatched then
-    Exit(DoQueryResult(ASQL, AParams));
+    Exit(ARun(ASQL, AParams));
 
   var LStarted := TSqlTrace.Start;
   try
-    Result := DoQueryResult(ASQL, AParams);
+    Result := ARun(ASQL, AParams);
   except
     on E: Exception do
     begin
@@ -1066,5 +1179,20 @@ begin
 end;
 
 {$ENDREGION}
+
+var
+  ConnectionBaseTexts: array[0..5] of TResStringItem;
+
+initialization
+  ConnectionBaseTexts[0].Res := @SDialectOutParamsNotSupported; ConnectionBaseTexts[0].Name := 'SDialectOutParamsNotSupported';
+  ConnectionBaseTexts[1].Res := @STextHoldsZero; ConnectionBaseTexts[1].Name := 'STextHoldsZero';
+  ConnectionBaseTexts[2].Res := @STransactionNotCommitted; ConnectionBaseTexts[2].Name := 'STransactionNotCommitted';
+  ConnectionBaseTexts[3].Res := @STransactionLost; ConnectionBaseTexts[3].Name := 'STransactionLost';
+  ConnectionBaseTexts[4].Res := @STransactionEnded; ConnectionBaseTexts[4].Name := 'STransactionEnded';
+  ConnectionBaseTexts[5].Res := @STransactionEndedBefore; ConnectionBaseTexts[5].Name := 'STransactionEndedBefore';
+  RegisterLangStrings('Data.Sql.Connection.Base', ConnectionBaseTexts);
+
+finalization
+  UnregisterLangStrings(ConnectionBaseTexts);
 
 end.

@@ -248,4 +248,14 @@ begin
   end;
 end;
 
+var
+  ActualNamesTexts: array[0..0] of TResStringItem;
+
+initialization
+  ActualNamesTexts[0].Res := @SAmbiguousName; ActualNamesTexts[0].Name := 'SAmbiguousName';
+  RegisterLangStrings('Data.Sql.ActualNames', ActualNamesTexts);
+
+finalization
+  UnregisterLangStrings(ActualNamesTexts);
+
 end.

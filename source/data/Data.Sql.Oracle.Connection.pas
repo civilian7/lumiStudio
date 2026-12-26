@@ -28,6 +28,9 @@ resourcestring
   SOracleBlobChunkFetchFailed = 'Oracle BLOB 청크 조회 실패: %s';
 
 type
+  { which BLOBs a result keeps the bytes of: all, all but the large ones whose row can be found again, all but the large }
+  TBlobKeep = (bkAll, bkUnlessFoundAgain, bkBySize);
+
   /// <summary>
   ///   Oracle IQueryResult 구현 (간이 쿼리용)
   /// </summary>
@@ -47,6 +50,12 @@ type
     FCursorColCount: Integer;
 
     function FetchRows(AStmt: HOracleStmt; AResult: TQueryResult; AColCount, AMaxRows: Integer): Boolean;
+    /// <summary>
+    ///   BLOB·RAW 칸 하나를 읽어 결과의 BlobList 에 넣습니다. 읽지 못하면 AResult.ErrorMessage 를 채우고 False 입니다
+    ///   (반쪽 값이나 빈 칸으로 넘기지 않습니다).
+    /// </summary>
+    function ReadBlobCell(AStmt: HOracleStmt; AResult: TQueryResult; ACol: Integer; const ASourceTable, ASourceColumn,
+      ARowKey: string; AKeep: TBlobKeep; out ACell: string): Boolean;
 
     /// <summary>
     ///   IN 파라미터 1개를 지정 위치(1-based)에 바인딩합니다. Kind 별 디스패치는
@@ -93,10 +102,10 @@ type
     /// <summary>SQL을 실행해 텍스트 행과 실행 상태를 IQueryResult로 반환합니다.</summary>
     function  DoQuery(const ASQL: string): IQueryResult; override;
     /// <summary>첫 행의 첫 열을 Int64로 읽습니다.</summary>
-    /// <remarks>주의: SQL 준비나 첫 행 읽기에 실패하거나 결과 행이 없으면 0을 반환합니다.</remarks>
+    /// <remarks>행이 없거나 NULL 이면 0입니다. 미연결이거나 문장이 실패하면 예외를 냅니다.</remarks>
     function  DoQueryInt(const ASQL: string): Int64; override;
     /// <summary>첫 행의 첫 열을 문자열로 읽습니다.</summary>
-    /// <remarks>주의: SQL 준비나 첫 행 읽기에 실패하거나 결과 행이 없으면 빈 문자열을 반환합니다.</remarks>
+    /// <remarks>행이 없거나 NULL 이면 빈 문자열입니다. 미연결이거나 문장이 실패하면 예외를 냅니다.</remarks>
     function  DoQueryStr(const ASQL: string): string; override;
     /// <summary>열린 페이징 커서를 닫고 SQL을 실행해 행과 BLOB 정보를 반환합니다.</summary>
     /// <remarks>단일 테이블 SELECT에서는 BLOB을 나중에 읽을 수 있도록 ROWID 추가를 시도합니다.</remarks>
@@ -554,17 +563,84 @@ var
   LStmt: HOracleStmt;
 begin
   Result := '';
-  if LumiOracle_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = LumiOracle_OK then
+
+  if LumiOracle_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) <> LumiOracle_OK then
+    TConnectionCommon.QueryFailed(LumiOracle_GetErrorMessage(FDatabase.Handle), ASQL);
+
   try
-    if LumiOracle_Step(LStmt) = LumiOracle_ROW then
+    var LStep := LumiOracle_Step(LStmt);
+    if LStep = LumiOracle_ROW then
     begin
       var LText := LumiOracle_ColumnText(LStmt, 0);
       if LText <> nil then
         Result := string(LText);
-    end;
+    end
+    else
+    if LStep <> LumiOracle_DONE then
+      TConnectionCommon.QueryFailed(LumiOracle_GetErrorMessage(FDatabase.Handle), ASQL);
   finally
     LumiOracle_Finalize(LStmt);
   end;
+end;
+
+function IsOracleRowId(const AKey: string): Boolean;
+var
+  LCh: Char;
+begin
+  Result := Length(AKey) = 18;
+  if not Result then
+  begin
+    Exit;
+  end;
+
+  for LCh in AKey do
+    if not CharInSet(LCh, ['A'..'Z', 'a'..'z', '0'..'9', '+', '/']) then
+      Exit(False);
+end;
+
+function TOracleConnection.ReadBlobCell(AStmt: HOracleStmt; AResult: TQueryResult; ACol: Integer;
+  const ASourceTable, ASourceColumn, ARowKey: string; AKeep: TBlobKeep; out ACell: string): Boolean;
+begin
+  Result := False;
+  ACell := '(BLOB)';
+
+  { the length first: the bytes are asked for only when they are kept }
+  var LSize := LumiOracle_ColumnBytes(AStmt, ACol);
+  if LSize < 0 then
+  begin
+    AResult.ErrorMessage := LumiOracle_GetErrorMessage(FDatabase.Handle);
+    Exit;
+  end;
+
+  if LSize = 0 then
+    Exit(True);
+
+  var LBlob := Default(TSqlBlobData);
+  LBlob.Row := AResult.Rows.Count;
+  LBlob.Col := ACol;
+  LBlob.SourceTable := ASourceTable;
+  LBlob.SourceColumn := ASourceColumn;
+  LBlob.RowKey := ARowKey;
+  if (AKeep = bkAll) or ((AKeep = bkUnlessFoundAgain) and KeepsBlobBytes(LSize, ARowKey)) or
+     ((AKeep = bkBySize) and KeepsBlobBytes(LSize)) then
+  begin
+    var LBytes := LumiOracle_ColumnBlob(AStmt, ACol);
+    { how many there are at LBytes }
+    LSize := LumiOracle_ColumnBytes(AStmt, ACol);
+    if (LBytes = nil) or (LSize <= 0) then
+    begin
+      AResult.ErrorMessage := LumiOracle_GetErrorMessage(FDatabase.Handle);
+      Exit;
+    end;
+
+    SetLength(LBlob.Data, LSize);
+    Move(LBytes^, LBlob.Data[0], LSize);
+  end;
+
+  LBlob.Size := LSize;
+  ACell := Format('(BLOB %s)', [FormatHumanBytes(LSize)]);
+  AResult.BlobList.Add(LBlob);
+  Result := True;
 end;
 
 function TOracleConnection.DoQueryResult(const ASQL: string): TQueryResult;
@@ -674,38 +750,21 @@ begin
             var LColType := LumiOracle_ColumnType(LStmt, I);
             if (LColType = LumiOracle_BLOB) then
             begin
-              var LBlobPtr := LumiOracle_ColumnBlob(LStmt, I);
-              var LBlobSize := LumiOracle_ColumnBytes(LStmt, I);
-              if (LBlobPtr <> nil) and (LBlobSize > 0) then
+              var LRowKey := '';
+              if (LRowIdColIdx >= 0) and (LSourceTable <> '') then
               begin
-                LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(LBlobSize)]);
-                var LBlob: TSqlBlobData;
-                LBlob.Row := Result.Rows.Count;
-                LBlob.Col := I;
-                LBlob.Size := LBlobSize;
-                LBlob.SourceTable := LSourceTable;
-                LBlob.SourceColumn := LCols[I].Name;
-                if (LRowIdColIdx >= 0) and (LSourceTable <> '') then
-                begin
-                  LText := LumiOracle_ColumnText(LStmt, LRowIdColIdx);
-                  if LText <> nil then
-                    LBlob.RowKey := LText;
-                end;
+                LText := LumiOracle_ColumnText(LStmt, LRowIdColIdx);
+                { an index-organized table has another kind ("*BAFA...") that is not looked up again: without a key the
+                  bytes are kept }
+                if (LText <> nil) and IsOracleRowId(LText) then
+                  LRowKey := LText;
+              end;
 
-                { 내부 SELECT(ReadBlobChunk/GetBlobSize) 는 eager-limit 와 무관하게 항상
-                  전체 바이트를 채운다. 내부 쿼리 모드에서는 ROWID 메타가 없어 lazy 재조회가
-                  불가하므로, 5MB 초과 청크/전체읽기에서도 .Data 가 비지 않도록 게이트를
-                  우회한다. (ODBC Data.Sql.Odbc.Connection 의 FInternalQuery 게이트와 동일 패턴.) }
-                if (FInternalQueryDepth > 0) or (KeepsBlobBytes(LBlobSize)) then
-                begin
-                  SetLength(LBlob.Data, LBlobSize);
-                  Move(LBlobPtr^, LBlob.Data[0], LBlobSize);
-                end;
-
-                Result.BlobList.Add(LBlob);
-              end
-              else
-                LRow[I] := '(BLOB)';
+              { 내부 SELECT(ReadBlobChunk/GetBlobSize) 는 크기와 무관하게 항상 전체 바이트를 채운다: ROWID 메타가
+                없어 나중에 다시 읽을 수 없다. }
+              var LKeep := if FInternalQueryDepth > 0 then bkAll else bkUnlessFoundAgain;
+              if not ReadBlobCell(LStmt, Result, I, LSourceTable, LCols[I].Name, LRowKey, LKeep, LRow[I]) then
+                Exit;
             end
             else
             begin
@@ -815,22 +874,11 @@ begin
           if LumiOracle_ColumnType(LStmt, I) = LumiOracle_BLOB then
           begin
             { 바이너리 열은 바이트로(파라미터가 없는 조회와 같은 길): 글로만 읽어 AsBytes 가 비거나 틀렸다 }
-            var LBlobPtr := LumiOracle_ColumnBlob(LStmt, I);
-            var LBlobSize := LumiOracle_ColumnBytes(LStmt, I);
-            if (LBlobPtr <> nil) and (LBlobSize > 0) then
+            if not ReadBlobCell(LStmt, Result, I, '', LCols[I].Name, '', bkAll, LRow[I]) then
             begin
-              LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(LBlobSize)]);
-              var LBlob := Default(TSqlBlobData);
-              LBlob.Row := Result.Rows.Count;
-              LBlob.Col := I;
-              LBlob.Size := LBlobSize;
-              LBlob.SourceColumn := LCols[I].Name;
-              SetLength(LBlob.Data, LBlobSize);
-              Move(LBlobPtr^, LBlob.Data[0], LBlobSize);
-              Result.BlobList.Add(LBlob);
-            end
-            else
-              LRow[I] := '(BLOB)';
+              AErrorCode := LumiOracle_GetErrorCode(FDatabase.Handle);
+              Exit;
+            end;
           end
           else
           begin
@@ -1075,24 +1123,18 @@ begin
     for var I := 0 to AColCount - 1 do
     begin
       var LIsNull := LumiOracle_ColumnIsNull(AStmt, I) <> 0;
-      var LIsBlob := False;
-      var LBlobPtr: Pointer := nil;
-      var LBlobSize := 0;
-      LText := nil;
-      if not LIsNull then
+      if not LIsNull and (LumiOracle_ColumnType(AStmt, I) = LumiOracle_BLOB) then
       begin
-        LIsBlob := LumiOracle_ColumnType(AStmt, I) = LumiOracle_BLOB;
-        if LIsBlob then
-        begin
-          LBlobPtr := LumiOracle_ColumnBlob(AStmt, I);
-          LBlobSize := LumiOracle_ColumnBytes(AStmt, I);
-        end
-        else
-          LText := LumiOracle_ColumnText(AStmt, I);
+        { 페이징 커서 — rowid 메타 없음, SourceTable/RowKey 비움. }
+        if not ReadBlobCell(AStmt, AResult, I, '', '', '', bkBySize, LRow[I]) then
+          Exit;
+        Continue;
       end;
 
-      { 페이징 커서 — rowid 메타 없음, SourceTable/RowKey 비움(기본값). }
-      TConnectionCommon.DecodeCell(AResult, LRow[I], I, LIsNull, LIsBlob, LBlobPtr, LBlobSize, LText);
+      LText := nil;
+      if not LIsNull then
+        LText := LumiOracle_ColumnText(AStmt, I);
+      TConnectionCommon.DecodeCell(AResult, LRow[I], I, LIsNull, False, nil, 0, LText);
     end;
     AResult.Rows.Add(LRow);
 
@@ -1279,31 +1321,12 @@ begin
     호환성을 위해 no-op. BeginSavepoint/RollbackToSavepoint 는 베이스 기본 구현 사용. }
 end;
 
-function IsOracleRowId(const AKey: string): Boolean;
-var
-  LCh: Char;
-begin
-  Result := Length(AKey) = 18;
-  if not Result then
-  begin
-    Exit;
-  end;
-
-  for LCh in AKey do
-    if not CharInSet(LCh, ['A'..'Z', 'a'..'z', '0'..'9', '+', '/']) then
-      Exit(False);
-end;
-
-{ Oracle WHERE 절 — ROWID 형식만 지원. InjectColumnAfterSelect 가 항상 ROWID 컬럼을
-  부착하므로 정상 경로에서는 항상 ROWID 형식 (18자 base64-ish). 비-ROWID RowKey 는
-  호출 측 버그/외부 위·변조 → 매칭되지 않는 WHERE 로 안전 폴백. }
+{ 보안 불변식: [A-Za-z0-9+/] 만 통과시키므로 SQL 에 직접 넣을 수 있다 — 이 검사를 약화시키면 안 된다. }
 function BuildOracleWhere(const ARowKey: string): string;
 begin
-  if IsOracleRowId(ARowKey) then
-    { IsOracleRowId 가 이미 [A-Za-z0-9+/] 만 통과시킴 — single-quote 등 위험 문자 차단 }
-    Result := Format('ROWID = ''%s''', [ARowKey])
-  else
-    Result := '1=0';
+  if not IsOracleRowId(ARowKey) then
+    TConnectionCommon.UnknownRowKey(ARowKey);
+  Result := Format('ROWID = ''%s''', [ARowKey]);
 end;
 
 function TOracleConnection.ReadBlobChunk(const ATable, AColumn, ARowKey: string;
@@ -1439,5 +1462,19 @@ begin
 end;
 
 {$ENDREGION}
+
+var
+  OracleConnectionTexts: array[0..4] of TResStringItem;
+
+initialization
+  OracleConnectionTexts[0].Res := @SOracleTransactionStartFailedNoConnection; OracleConnectionTexts[0].Name := 'SOracleTransactionStartFailedNoConnection';
+  OracleConnectionTexts[1].Res := @SOracleCommitFailedNoConnection; OracleConnectionTexts[1].Name := 'SOracleCommitFailedNoConnection';
+  OracleConnectionTexts[2].Res := @SOracleRollbackFailedNoConnection; OracleConnectionTexts[2].Name := 'SOracleRollbackFailedNoConnection';
+  OracleConnectionTexts[3].Res := @SOracleBlobChunkFetchFailedNoResult; OracleConnectionTexts[3].Name := 'SOracleBlobChunkFetchFailedNoResult';
+  OracleConnectionTexts[4].Res := @SOracleBlobChunkFetchFailed; OracleConnectionTexts[4].Name := 'SOracleBlobChunkFetchFailed';
+  RegisterLangStrings('Data.Sql.Oracle.Connection', OracleConnectionTexts);
+
+finalization
+  UnregisterLangStrings(OracleConnectionTexts);
 
 end.

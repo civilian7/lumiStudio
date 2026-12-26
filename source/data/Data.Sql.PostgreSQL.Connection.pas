@@ -80,10 +80,10 @@ type
     /// <summary>SQL을 실행하고 컬럼 정보, 문자열로 읽은 행, 실행 상태를 결과 인터페이스로 반환한다.</summary>
     function DoQuery(const ASQL: string): IQueryResult; override;
     /// <summary>첫 행의 첫 컬럼을 64비트 정수로 읽는다.</summary>
-    /// <returns>첫 컬럼의 정수 값이다. 준비에 실패하거나 첫 행을 읽지 못하면 0을 반환한다.</returns>
+    /// <returns>첫 컬럼의 값이다. 행이 없거나 NULL 이면 0을 반환하고, 문장이 실패하면 예외를 낸다.</returns>
     function DoQueryInt(const ASQL: string): Int64; override;
     /// <summary>첫 행의 첫 컬럼을 문자열로 읽는다.</summary>
-    /// <returns>첫 컬럼의 문자열이다. 준비에 실패하거나 첫 행 또는 컬럼 텍스트를 얻지 못하면 빈 문자열을 반환한다.</returns>
+    /// <returns>첫 컬럼의 값이다. 행이 없거나 NULL 이면 빈 문자열을 반환하고, 문장이 실패하면 예외를 낸다.</returns>
     function DoQueryStr(const ASQL: string): string; override;
     /// <summary>열린 페이징 커서를 닫고 SQL을 실행해 컬럼, 전체 행, BLOB 정보를 반환한다.</summary>
     /// <remarks>주의: 일반 조회에서 크기 제한을 넘는 BLOB은 결과에 바이트가 채워지지 않는다.</remarks>
@@ -455,14 +455,20 @@ var
   LStmt: HPgStmt;
 begin
   Result := '';
-  if LumiPgsql_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = LumiPgsql_OK then
+  if LumiPgsql_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) <> LumiPgsql_OK then
+    TConnectionCommon.QueryFailed(LumiPgsql_GetErrorMessage(FDatabase.Handle), ASQL);
+
   try
-    if LumiPgsql_Step(LStmt) = LumiPgsql_ROW then
+    var LStep := LumiPgsql_Step(LStmt);
+    if LStep = LumiPgsql_ROW then
     begin
       var LText := LumiPgsql_ColumnText(LStmt, 0);
       if LText <> nil then
         Result := string(LText);
-    end;
+    end
+    else
+    if LStep <> LumiPgsql_DONE then
+      TConnectionCommon.QueryFailed(LumiPgsql_GetErrorMessage(FDatabase.Handle), ASQL);
   finally
     LumiPgsql_Finalize(LStmt);
   end;
@@ -586,7 +592,7 @@ begin
               if (LBlobPtr <> nil) and (LBlobSize > 0) then
               begin
                 LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(LBlobSize)]);
-                var LBlob: TSqlBlobData;
+                var LBlob := Default(TSqlBlobData);
                 LBlob.Row := Result.Rows.Count;
                 LBlob.Col := I;
                 LBlob.Size := LBlobSize;
@@ -603,7 +609,7 @@ begin
                   바이트를 채운다. FInternalQuery 모드에서는 rowid 메타가 없어 lazy
                   재조회가 불가하므로, 5MB 초과 청크/전체읽기에서도 .Data 가 비지
                   않도록 게이트를 우회한다. }
-                if FInternalQuery or LKeepsAll or KeepsBlobBytes(LBlobSize) then
+                if FInternalQuery or LKeepsAll or KeepsBlobBytes(LBlobSize, LBlob.RowKey) then
                 begin
                   SetLength(LBlob.Data, LBlobSize);
                   Move(LBlobPtr^, LBlob.Data[0], LBlobSize);
@@ -1736,18 +1742,16 @@ begin
   end;
 end;
 
-{ PG WHERE 절 — ctid 형식 `(N,M)` 만 지원. InjectColumnAfterSelect 가 항상 ctid 컬럼을
-  부착하므로 정상 경로에서는 항상 ctid 형식. 비-ctid RowKey 는 호출 측 버그/외부 위·변조 →
-  매칭되지 않는 WHERE 로 안전 폴백 (PK 컬럼 추론은 ATable 이 'public.foo' 등 스키마 한정될 때
-  올바르게 동작하지 않아 의도적으로 비활성화). }
+{ 행의 자리는 ctid 의 꼴 (블록,번호) 이다. PK 열은 추론하지 않는다(ATable 에 스키마가 붙으면 맞지 않는다).
+  보안 불변식: 숫자만 SQL 에 직접 넣는다 — 이 검사를 약화시키면 안 된다. }
 function BuildPgWhere(const ARowKey: string): string;
 begin
-  if ARowKey.StartsWith('(') and ARowKey.EndsWith(')') then
-    { ARowKey 안의 single-quote escape — ctid 자체에 single-quote 가 들어갈 수
-      없지만 외부 위·변조 차단용 defense in depth. }
-    Result := Format('ctid = ''%s''::tid', [StringReplace(ARowKey, '''', '''''', [rfReplaceAll])])
-  else
-    Result := '1=0';
+  var Parts := ARowKey.Trim(['(', ')']).Split([',']);
+  var Block, Item: Int64;
+  if (Length(Parts) <> 2) or not TryStrToInt64(Parts[0], Block) or not TryStrToInt64(Parts[1], Item) or
+    (ARowKey <> Format('(%d,%d)', [Block, Item])) then
+    TConnectionCommon.UnknownRowKey(ARowKey);
+  Result := Format('ctid = ''%s''::tid', [ARowKey]);
 end;
 
 function TPgConnection.ReadBlobChunk(const ATable, AColumn, ARowKey: string;  AOffset, ASize: Int64): TBytes;
@@ -1784,6 +1788,8 @@ begin
   end;
 
   try
+    if (LResult <> nil) and not LResult.Success then
+      TConnectionCommon.QueryFailed(LResult.ErrorMessage, LSql);
     if (LResult = nil) or (LResult.BlobList.Count = 0) then
       Exit;
 
@@ -2073,5 +2079,16 @@ begin
 end;
 
 {$ENDREGION}
+
+var
+  PostgreSQLConnectionTexts: array[0..1] of TResStringItem;
+
+initialization
+  PostgreSQLConnectionTexts[0].Res := @SPgCopyDataSendFailed; PostgreSQLConnectionTexts[0].Name := 'SPgCopyDataSendFailed';
+  PostgreSQLConnectionTexts[1].Res := @SPgCopyCompleteFailed; PostgreSQLConnectionTexts[1].Name := 'SPgCopyCompleteFailed';
+  RegisterLangStrings('Data.Sql.PostgreSQL.Connection', PostgreSQLConnectionTexts);
+
+finalization
+  UnregisterLangStrings(PostgreSQLConnectionTexts);
 
 end.

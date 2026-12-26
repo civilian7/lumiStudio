@@ -210,16 +210,57 @@ const wchar_t* __stdcall LumiOdbc_ServerVersion(HOdbcDB ADB)
 
 /* ---- Query Execution (simple, no result set) ---- */
 
+/* Before each row that is read: whether to go on. The driver is not asked to cancel, which it does badly while rows come:
+   the old one leaves the cancel to the next statement. The rows are left with the statement, when it is closed. */
+static bool ReadingStops(OdbcDB* ADB, ULONGLONG AStartedAt)
+{
+    if (ADB->stopAsked.exchange(false))
+    {
+        SetError(ADB, LumiOdbc_ERROR, L"The statement was cancelled while its rows were read");
+        ADB->lastSqlState = L"HY008";
+        return true;
+    }
+    if (AStartedAt != 0 && ADB->commandTimeoutMs > 0 &&
+        GetTickCount64() - AStartedAt > static_cast<ULONGLONG>(ADB->commandTimeoutMs))
+    {
+        SetError(ADB, LumiOdbc_ERROR, L"Query timeout expired while the rows were read");
+        ADB->lastSqlState = L"HYT00";
+        return true;
+    }
+    return false;
+}
+
 /* Reads what is left of a statement's results. A batch or a procedure answers statement by statement, and an error of a
    later one is seen only here; without this it would be lost, and the rest of the batch cancelled with the handle.
+   The rows are fetched, though nobody asks for their values: an error in the middle of them (a division by zero, a
+   conversion) is told by SQLFetch only, and SQLMoreResults passes it over in silence. The rows travel either way.
+   ARowsLeft: the result that is open now has rows that have not been fetched.
+   AStartedAt: since when the command timeout counts. The driver's own ends with the first answer; the rows may take
+   much longer than that.
    SQL Server only: a driver of another DBMS may not know SQLMoreResults. */
-static int ReadToEnd(OdbcDB* ADB, SQLHSTMT AStmt)
+static int ReadToEnd(OdbcDB* ADB, SQLHSTMT AStmt, bool ARowsLeft, ULONGLONG AStartedAt)
 {
     if (!ADB->isSqlServer) return LumiOdbc_OK;
+    ADB->activePhase = PHASE_READS;
     for (;;)
     {
-        SQLRETURN LRC = Settle(ADB, AStmt, SQLMoreResults(AStmt));
-        if (LRC == SQL_NO_DATA) return LumiOdbc_OK;
+        SQLRETURN LRC = SQL_NO_DATA;
+        if (ARowsLeft)
+            do
+            {
+                if (ReadingStops(ADB, AStartedAt)) return LumiOdbc_ERROR;
+                LRC = Settle(ADB, AStmt, SQLFetch(AStmt));
+            }
+            while (SqlOk(LRC));
+        if (LRC == SQL_NO_DATA)
+        {
+            LRC = Settle(ADB, AStmt, SQLMoreResults(AStmt));
+            if (LRC == SQL_NO_DATA)
+            {
+                ADB->activePhase = PHASE_IDLE;
+                return LumiOdbc_OK;
+            }
+        }
         if (!SqlOk(LRC))
         {
             SetOdbcError(ADB, SQL_HANDLE_STMT, AStmt);
@@ -227,6 +268,9 @@ static int ReadToEnd(OdbcDB* ADB, SQLHSTMT AStmt)
             return LumiOdbc_ERROR;
         }
         CollectInfoMessages(ADB, SQL_HANDLE_STMT, AStmt);
+        SQLSMALLINT LColumns = 0;
+        SQLNumResultCols(AStmt, &LColumns);
+        ARowsLeft = LColumns > 0;
     }
 }
 
@@ -274,6 +318,8 @@ static SQLHSTMT SetActiveStmt(OdbcDB* ADB, SQLHSTMT AStmt)
     std::lock_guard<std::mutex> LLock(g_activeStmtMutex);
     SQLHSTMT LBefore = ADB->activeStmt;
     ADB->activeStmt = AStmt;
+    ADB->activePhase = PHASE_IDLE;
+    ADB->stopAsked = false;
     return LBefore;
 }
 
@@ -293,6 +339,8 @@ static int ExecuteImpl(HOdbcDB ADB, const wchar_t* ASQL, bool ACancellable = tru
     }
 
     SQLHSTMT LBefore = ACancellable ? SetActiveStmt(LDB, LStmt) : SQL_NULL_HSTMT;
+    ULONGLONG LStartedAt = GetTickCount64();
+    LDB->activePhase = PHASE_RUNS;
     LRC = Settle(LDB, LStmt, SQLExecDirectW(LStmt, (SQLWCHAR*)ASQL, SQL_NTS));
     if (!SqlExecOk(LRC))   /* SQL_NO_DATA(0행 UPDATE/DELETE)는 성공으로 취급 */
     {
@@ -311,7 +359,7 @@ static int ExecuteImpl(HOdbcDB ADB, const wchar_t* ASQL, bool ACancellable = tru
     SQLNumResultCols(LStmt, &LColumns);
     NoteRowCount(LDB, LStmt, LColumns > 0);
 
-    int LRest = ReadToEnd(LDB, LStmt);
+    int LRest = ReadToEnd(LDB, LStmt, LColumns > 0, LStartedAt);
     if (ACancellable) SetActiveStmt(LDB, LBefore);
     SQLFreeHandle(SQL_HANDLE_STMT, LStmt);
     if (LRest != LumiOdbc_OK) return LRest;
@@ -481,9 +529,88 @@ static void DescribeOdbcColumns(OdbcStmt* LSt)
     }
 }
 
+/* A statement that has failed: every further Step fails too, and what the server has left to say is given up, so that the
+   connection is free for the next statement before this one is finalized. The error is noted already. */
+static int FailStmt(OdbcStmt* ASt)
+{
+    ASt->executeFailed = true;
+    ASt->rowFetched = false;
+    ASt->db->activePhase = PHASE_IDLE;
+    if (!ASt->db->broken)
+        SQLFreeStmt(ASt->hStmt, SQL_CLOSE);
+    return LumiOdbc_ERROR;
+}
+
+/* A value of the row that cannot be read, or not to its end, is an error: it is not an empty or a shorter one. */
+static int FailValue(OdbcStmt* ASt)
+{
+    SetOdbcError(ASt->db, SQL_HANDLE_STMT, ASt->hStmt);
+    return FailStmt(ASt);
+}
+
+/* On a line of its own: the statement may end in a comment. Without a semicolon: it may have one already. */
+static const wchar_t* const COUNT_QUESTION = L"\nselect @@rowcount";
+
+/* The text a statement is sent with. */
+static std::wstring SentText(OdbcStmt* ASt)
+{
+    return ASt->counted ? ASt->sql + COUNT_QUESTION : ASt->sql;
+}
+
+/* Reads the answers of a counted statement that has just run: the counts the server tells, and last the answer to
+   COUNT_QUESTION. */
+static int ReadCounts(OdbcStmt* ASt)
+{
+    OdbcDB* LDB = ASt->db;
+    LDB->activePhase = PHASE_READS;
+    SQLLEN LTold = -1;
+    SQLBIGINT LCount = 0;
+    for (;;)
+    {
+        CollectInfoMessages(LDB, SQL_HANDLE_STMT, ASt->hStmt);
+        SQLSMALLINT LColumns = 0;
+        SQLNumResultCols(ASt->hStmt, &LColumns);
+        SQLRETURN LRC;
+        if (LColumns == 0)
+        {
+            SQLLEN LRows = -1;
+            SQLRowCount(ASt->hStmt, &LRows);
+            if (LRows > LTold) LTold = LRows;
+        }
+        else
+        {
+            /* the last result set is the answer: whatever a trigger or a procedure selects comes before it */
+            for (;;)
+            {
+                if (ReadingStops(LDB, ASt->startedAt)) return FailStmt(ASt);
+                if (!SqlOk(LRC = Settle(LDB, ASt->hStmt, SQLFetch(ASt->hStmt)))) break;
+                SQLLEN LInd = 0;
+                /* any one column that a trigger or a procedure selects comes here too: a text is no count, and no error */
+                if (LColumns == 1 && (!SqlOk(SQLGetData(ASt->hStmt, 1, SQL_C_SBIGINT, &LCount, 0, &LInd)) || LInd == SQL_NULL_DATA))
+                    LCount = 0;
+            }
+            if (LRC != SQL_NO_DATA) break;
+        }
+        LRC = Settle(LDB, ASt->hStmt, SQLMoreResults(ASt->hStmt));
+        if (LRC == SQL_NO_DATA)
+        {
+            LDB->lastToldRows = LTold;
+            LDB->lastAffectedRows = (SQLLEN)LCount;
+            ASt->finished = true;
+            LDB->activePhase = PHASE_IDLE;
+            return LumiOdbc_OK;
+        }
+        if (!SqlOk(LRC)) break;
+    }
+    SetOdbcError(LDB, SQL_HANDLE_STMT, ASt->hStmt);
+    CollectInfoMessages(LDB, SQL_HANDLE_STMT, ASt->hStmt);
+    return FailStmt(ASt);
+}
+
 static void SetupOdbcColumns(OdbcStmt* LSt)
 {
     DescribeOdbcColumns(LSt);
+    LSt->db->activePhase = LSt->colCount > 0 ? PHASE_READS : PHASE_IDLE;
 
     /* Get affected rows for non-SELECT */
     NoteRowCount(LSt->db, LSt->hStmt, LSt->colCount > 0);
@@ -494,21 +621,12 @@ static void SetupOdbcColumns(OdbcStmt* LSt)
    tells so. */
 static SQLRETURN RunText(OdbcStmt* ASt)
 {
-    return Settle(ASt->db, ASt->hStmt, SQLExecDirectW(ASt->hStmt, (SQLWCHAR*)ASt->sql.c_str(), SQL_NTS));
+    ASt->startedAt = GetTickCount64();
+    ASt->db->activePhase = PHASE_RUNS;
+    return Settle(ASt->db, ASt->hStmt, SQLExecDirectW(ASt->hStmt, (SQLWCHAR*)SentText(ASt).c_str(), SQL_NTS));
 }
 
-/* A statement that has failed: every further Step fails too, and what the server has left to say is given up, so that the
-   connection is free for the next statement before this one is finalized. The error is noted already. */
-static int FailStmt(OdbcStmt* ASt)
-{
-    ASt->executeFailed = true;
-    ASt->rowFetched = false;
-    if (!ASt->db->broken)
-        SQLFreeStmt(ASt->hStmt, SQL_CLOSE);
-    return LumiOdbc_ERROR;
-}
-
-static int PrepareImpl(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
+static int PrepareImpl(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt, bool ACounted = false)
 {
     if (!ADB || !ASQL || !AOutStmt) return LumiOdbc_MISUSE;
     *AOutStmt = nullptr;
@@ -516,6 +634,7 @@ static int PrepareImpl(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
     auto* LDB = static_cast<OdbcDB*>(ADB);
     SQLHSTMT LStmt;
     NoteSessionText(LDB, ASQL);
+    ACounted = ACounted && LDB->isSqlServer;
 
     SQLRETURN LRC = AllocStmt(LDB, &LStmt);
     if (!SqlOk(LRC))
@@ -528,7 +647,9 @@ static int PrepareImpl(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
     bool LMarked = wcschr(ASQL, L'?') != nullptr;
     if (LMarked)
     {
-        LRC = Settle(LDB, LStmt, SQLPrepareW(LStmt, (SQLWCHAR*)ASQL, SQL_NTS));
+        std::wstring LSent(ASQL);
+        if (ACounted) LSent += COUNT_QUESTION;
+        LRC = Settle(LDB, LStmt, SQLPrepareW(LStmt, (SQLWCHAR*)LSent.c_str(), SQL_NTS));
         if (!SqlOk(LRC))
         {
             SetOdbcError(LDB, SQL_HANDLE_STMT, LStmt);
@@ -541,11 +662,14 @@ static int PrepareImpl(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
     LSt->hStmt = LStmt;
     LSt->db = LDB;
     LSt->sql = ASQL;
+    LSt->counted = ACounted;
 
     /* Track active statement for Cancel — Cancel/Finalize 와 직렬화(UAF 방지) */
     {
         std::lock_guard<std::mutex> LLock(g_activeStmtMutex);
         LDB->activeStmt = LStmt;
+        LDB->activePhase = PHASE_RUNS;
+        LDB->stopAsked = false;
     }
 
     /* ? 파라미터가 있으면 즉시 실행하지 않고 deferred — Bind* 후 첫 Step 에서 실행 */
@@ -571,8 +695,10 @@ static int PrepareImpl(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
         /* 열은 지금 알린다(드라이버가 준비된 문에서 읽는다). 못 읽으면 0 으로 두고 실행 뒤에 다시 읽는다. */
         /* Not inside a transaction of SQL Server: the question goes to the server (sp_describe_first_result_set) and may
            fail, on a #temp table for one; with XACT_ABORT ON that would take the transaction with it, unnoticed. */
-        if (!LDB->isSqlServer || (!LDB->inTransaction && !LDB->textTransaction))
+        /* Nor for a counted one: it gives no columns. */
+        if (!ACounted && (!LDB->isSqlServer || (!LDB->inTransaction && !LDB->textTransaction)))
             DescribeOdbcColumns(LSt);
+        LDB->activePhase = PHASE_IDLE;
         *AOutStmt = static_cast<HOdbcStmt>(LSt);
         return LumiOdbc_OK;
     }
@@ -596,7 +722,10 @@ static int PrepareImpl(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
         return LumiOdbc_ERROR;
     }
     LSt->executed = true;
-    SetupOdbcColumns(LSt);
+    if (ACounted)
+        ReadCounts(LSt);   /* an error is noted: Step tells it */
+    else
+        SetupOdbcColumns(LSt);
 
     *AOutStmt = static_cast<HOdbcStmt>(LSt);
     return LumiOdbc_OK;
@@ -663,12 +792,17 @@ static int ExecuteDeferredOdbcStmt(OdbcStmt* LSt)
         }
     }
 
+    LSt->startedAt = GetTickCount64();
+    LSt->db->stopAsked = false;
+    LSt->db->activePhase = PHASE_RUNS;
     if (!SqlExecOk(Settle(LSt->db, LSt->hStmt, SQLExecute(LSt->hStmt))))   /* SQL_NO_DATA(0행 UPDATE/DELETE)는 성공 */
     {
         SetOdbcError(LSt->db, SQL_HANDLE_STMT, LSt->hStmt);
         return FailStmt(LSt);
     }
 
+    if (LSt->counted)
+        return ReadCounts(LSt);
     SetupOdbcColumns(LSt);
     return LumiOdbc_OK;
 }
@@ -779,6 +913,8 @@ static int AskParamTypes(OdbcStmt* ASt, int* ATypes, int ACount)
     {
         std::lock_guard<std::mutex> LLock(g_activeStmtMutex);
         LDB->activeStmt = LAsk;
+        LDB->activePhase = PHASE_RUNS;
+        LDB->stopAsked = false;
     }
 
     SQLLEN LInd = SQL_NTS;
@@ -825,6 +961,7 @@ static int AskParamTypes(OdbcStmt* ASt, int* ATypes, int ACount)
         std::lock_guard<std::mutex> LLock(g_activeStmtMutex);
         if (LDB->activeStmt == LAsk)
             LDB->activeStmt = ASt->hStmt;
+        LDB->activePhase = PHASE_IDLE;
     }
     if (!LDB->broken)
         SQLFreeHandle(SQL_HANDLE_STMT, LAsk);
@@ -878,11 +1015,14 @@ static int StepImpl(HOdbcStmt AStmt)
     if (LSt->finished)
         return LumiOdbc_DONE;
 
+    if (LSt->colCount > 0 && ReadingStops(LSt->db, 0))
+        return FailStmt(LSt);
+
     SQLRETURN LRC = LSt->colCount == 0 ? SQL_NO_DATA : Settle(LSt->db, LSt->hStmt, SQLFetch(LSt->hStmt));
     if (LRC == SQL_NO_DATA)
     {
         LSt->finished = true;
-        return ReadToEnd(LSt->db, LSt->hStmt) == LumiOdbc_OK ? LumiOdbc_DONE : FailStmt(LSt);
+        return ReadToEnd(LSt->db, LSt->hStmt, false, 0) == LumiOdbc_OK ? LumiOdbc_DONE : FailStmt(LSt);
     }
 
     if (!SqlOk(LRC))
@@ -907,8 +1047,11 @@ static int StepImpl(HOdbcStmt AStmt)
             {
                 SQLLEN LBinInd = 0;
                 LRC = SQLGetData(LSt->hStmt, (SQLUSMALLINT)(i + 1), SQL_C_BINARY, LBin, sizeof(LBin), &LBinInd);
-                if (LRC == SQL_NO_DATA || !(SqlOk(LRC) || LRC == SQL_SUCCESS_WITH_INFO))
+                LRC = Settle(LSt->db, LSt->hStmt, LRC);
+                if (LRC == SQL_NO_DATA)
                     break;
+                if (!SqlOk(LRC))
+                    return FailValue(LSt);
                 if (LBinInd == SQL_NULL_DATA)
                 {
                     LSt->indicators[i] = SQL_NULL_DATA;
@@ -929,6 +1072,9 @@ static int StepImpl(HOdbcStmt AStmt)
 
         LRC = SQLGetData(LSt->hStmt, (SQLUSMALLINT)(i + 1),
             SQL_C_WCHAR, LBuf, sizeof(LBuf), &LInd);
+        LRC = Settle(LSt->db, LSt->hStmt, LRC);
+        if (!SqlOk(LRC) && LRC != SQL_NO_DATA)
+            return FailValue(LSt);
 
         if (LInd == SQL_NULL_DATA)
         {
@@ -967,9 +1113,10 @@ static int StepImpl(HOdbcStmt AStmt)
 
                     LRC = SQLGetData(LSt->hStmt, (SQLUSMALLINT)(i + 1),
                         SQL_C_WCHAR, LBuf, sizeof(LBuf), &LInd);
-                    if (!(SqlOk(LRC) || LRC == SQL_SUCCESS_WITH_INFO))
-                        break;
-                    if (LInd == SQL_NULL_DATA)
+                    LRC = Settle(LSt->db, LSt->hStmt, LRC);
+                    if (!SqlOk(LRC) && LRC != SQL_NO_DATA)
+                        return FailValue(LSt);
+                    if (LRC == SQL_NO_DATA || LInd == SQL_NULL_DATA)
                         break;
                 }
             }
@@ -987,6 +1134,23 @@ static int StepImpl(HOdbcStmt AStmt)
     }
 }
 
+/* Runs a statement, if it has not run, and reads its results to the end without handing out a row. */
+static int ReadRestImpl(HOdbcStmt AStmt)
+{
+    auto* LSt = static_cast<OdbcStmt*>(AStmt);
+    LSt->rowFetched = false;
+    if (LSt->deferred && !LSt->executed)
+    {
+        LSt->executed = true;
+        if (ExecuteDeferredOdbcStmt(LSt) != LumiOdbc_OK)
+            return FailStmt(LSt);
+    }
+    if (LSt->executeFailed) return LumiOdbc_ERROR;
+    if (LSt->finished) return LumiOdbc_DONE;
+    LSt->finished = true;
+    return ReadToEnd(LSt->db, LSt->hStmt, LSt->colCount > 0, LSt->startedAt) == LumiOdbc_OK ? LumiOdbc_DONE : FailStmt(LSt);
+}
+
 static int FinalizeImpl(HOdbcStmt AStmt)
 {
     if (!AStmt) return LumiOdbc_MISUSE;
@@ -998,7 +1162,11 @@ static int FinalizeImpl(HOdbcStmt AStmt)
     {
         std::lock_guard<std::mutex> LLock(g_activeStmtMutex);
         if (LSt->db && LSt->db->activeStmt == LSt->hStmt)
+        {
             LSt->db->activeStmt = SQL_NULL_HSTMT;
+            LSt->db->activePhase = PHASE_IDLE;
+            LSt->db->stopAsked = false;
+        }
     }
 
     /* 망가진 연결의 문은 서버에 알리지 않는다 — 연결을 끊을 때 드라이버가 함께 푼다. */
@@ -1032,6 +1200,12 @@ static int ResetImpl(HOdbcStmt AStmt)
         {
             SetOdbcError(LSt->db, SQL_HANDLE_STMT, LSt->hStmt);
             return FailStmt(LSt);
+        }
+        LSt->db->activePhase = LSt->colCount > 0 ? PHASE_READS : PHASE_IDLE;
+        if (LSt->counted)
+        {
+            LSt->executeFailed = false;
+            return ReadCounts(LSt);
         }
     }
     LSt->executeFailed = false;
@@ -1360,10 +1534,29 @@ int __stdcall LumiOdbc_Cancel(HOdbcDB ADB)
     /* 망가진 연결은 취소할 것이 없다(취소도 서버의 답을 기다린다). */
     if (LDB->broken) return LumiOdbc_ERROR;
 
-    std::lock_guard<std::mutex> LLock(g_activeStmtMutex);
-    if (LDB->activeStmt != SQL_NULL_HSTMT)
-        SQLCancel(LDB->activeStmt);
+    SQLHSTMT LStmt;
+    {
+        std::lock_guard<std::mutex> LLock(g_activeStmtMutex);
+        LStmt = LDB->activeStmt;
+        /* a statement that does nothing must not be cancelled: the next one would find the cancel */
+        if (LStmt == SQL_NULL_HSTMT || LDB->activePhase == PHASE_IDLE) return LumiOdbc_OK;
+        LDB->stopAsked = true;
+        if (LDB->activePhase == PHASE_RUNS)
+        {
+            SQLCancel(LStmt);
+            return LumiOdbc_OK;
+        }
+    }
 
+    /* its rows come: whoever reads them stops before the next one, unless that one does not come */
+    for (int I = 0; I < 30; ++I)
+    {
+        Sleep(10);
+        if (!LDB->stopAsked || LDB->broken) return LumiOdbc_OK;
+    }
+    std::lock_guard<std::mutex> LLock(g_activeStmtMutex);
+    if (LDB->activeStmt == LStmt && LDB->stopAsked && LDB->activePhase != PHASE_IDLE)
+        SQLCancel(LStmt);
     return LumiOdbc_OK;
 }
 
@@ -1478,23 +1671,39 @@ int64_t __stdcall LumiOdbc_LastInsertId(HOdbcDB ADB)
     return LResult;
 }
 
-int __stdcall LumiOdbc_Prepare(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
+static int GuardedPrepare(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt, bool ACounted)
 {
     if (!ADB || !ASQL || !AOutStmt) return LumiOdbc_MISUSE;
     *AOutStmt = nullptr;
     auto* LDB = static_cast<OdbcDB*>(ADB);
-    if (Unguarded(LDB)) return PrepareImpl(ADB, ASQL, AOutStmt);
+    if (Unguarded(LDB)) return PrepareImpl(ADB, ASQL, AOutStmt, ACounted);
     try
     {
         std::wstring LSQL(ASQL);
         auto LStmt = std::make_shared<HOdbcStmt>(nullptr);
-        int LRC = GuardedInt(LDB, [ADB, LSQL, LStmt]() -> int64_t { return PrepareImpl(ADB, LSQL.c_str(), LStmt.get()); });
+        int LRC = GuardedInt(LDB, [ADB, LSQL, LStmt, ACounted]() -> int64_t {
+            return PrepareImpl(ADB, LSQL.c_str(), LStmt.get(), ACounted); });
         /* 버려졌으면 LStmt 는 일꾼이 쓰는 중일 수 있다 — 읽지 않는다. */
         if (!LDB->abandoned)
             *AOutStmt = *LStmt;
         return LRC;
     }
     catch (...) { return LumiOdbc_ERROR; }
+}
+
+int __stdcall LumiOdbc_Prepare(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
+{
+    return GuardedPrepare(ADB, ASQL, AOutStmt, false);
+}
+
+int __stdcall LumiOdbc_PrepareCounted(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
+{
+    return GuardedPrepare(ADB, ASQL, AOutStmt, true);
+}
+
+int64_t __stdcall LumiOdbc_ToldRows(HOdbcDB ADB)
+{
+    return ADB ? static_cast<OdbcDB*>(ADB)->lastToldRows : -1;
 }
 
 /* 문 하나를 받는 export 공통: 버려진 연결의 문은 일꾼이 쓰는 중일 수 있어 건드리지 않는다. */
@@ -1556,6 +1765,12 @@ int __stdcall LumiOdbc_Step(HOdbcStmt AStmt)
 {
     if (!AStmt) return LumiOdbc_MISUSE;
     return GuardedStmt(AStmt, StepImpl, LumiOdbc_ERROR);
+}
+
+int __stdcall LumiOdbc_ReadRest(HOdbcStmt AStmt)
+{
+    if (!AStmt) return LumiOdbc_MISUSE;
+    return GuardedStmt(AStmt, ReadRestImpl, LumiOdbc_ERROR);
 }
 
 int __stdcall LumiOdbc_Reset(HOdbcStmt AStmt)
@@ -1634,7 +1849,7 @@ static int MetaToBuffer(HOdbcDB ADB, const wchar_t* ATable, wchar_t* ABuf, int A
                 *LJson = AProduce(LDB, LHasTable ? LTable.c_str() : nullptr);
                 return 0;
             }, LIgnored))
-            return 0;
+            return CopyToBuffer(L"{\"error\":\"" + JsonEscape(LumiOdbc_GetErrorMessage(ADB)) + L"\"}", ABuf, ABufLen);
         return CopyToBuffer(*LJson, ABuf, ABufLen);
     }
     catch (...) { return 0; }

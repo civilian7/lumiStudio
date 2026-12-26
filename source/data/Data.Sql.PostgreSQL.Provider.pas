@@ -121,6 +121,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Data.Sql.Connection.Common,
   Data.Sql.Manager,
   System.Lang,
   System.Log,
@@ -285,7 +286,14 @@ begin
     { 활성 스키마 — 기본 public 이면 표시 생략 (잡음 감소) }
     if GetConnected then
     begin
-      var LSchema := PgDatabase.GetCurrentSchema;
+      var LSchema := '';
+      try
+        LSchema := PgDatabase.GetCurrentSchema;
+      except
+        { a hint is shown without it }
+        on E: Exception do
+          TLog.Instance.Warn(E.Message, 'PG');
+      end;
       if (LSchema <> '') and not SameText(LSchema, 'public') then
         Result := Result +
           '<span style="color:#909090">schema: ' + Esc(LSchema) + '</span><br>';
@@ -333,11 +341,11 @@ begin
   Result[0].Name := 'version';
   Result[0].Value := string(LumiPgsql_ServerVersion(PgDatabase.Handle));
   Result[1].Name := 'encoding';
-  Result[1].Value := LConn.QueryStr('SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()');
+  TConnectionCommon.TryQueryStr(LConn, 'SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()', Result[1].Value);
   Result[2].Name := 'collation';
-  Result[2].Value := LConn.QueryStr('SELECT datcollate FROM pg_database WHERE datname = current_database()');
+  TConnectionCommon.TryQueryStr(LConn, 'SELECT datcollate FROM pg_database WHERE datname = current_database()', Result[2].Value);
   Result[3].Name := 'max_connections';
-  Result[3].Value := LConn.QueryStr('SELECT setting FROM pg_settings WHERE name = ''max_connections''');
+  TConnectionCommon.TryQueryStr(LConn, 'SELECT setting FROM pg_settings WHERE name = ''max_connections''', Result[3].Value);
 end;
 
 function TPgProvider.GetFunctions: TArray<TNavRoutineInfo>;
@@ -348,26 +356,17 @@ begin
     Exit;
   end;
 
-  try
-    var LQR := FConnection.Query(
-      'SELECT routine_name, data_type, external_language FROM information_schema.routines ' +
-      'WHERE routine_schema NOT IN (''pg_catalog'',''information_schema'') ' +
-      'AND routine_type=''FUNCTION'' ORDER BY routine_name');
-    if (LQR <> nil) and LQR.Success then
-    begin
-      SetLength(Result, LQR.RowCount);
-      for var I := 0 to LQR.RowCount - 1 do
-      begin
-        Result[I].Name := LQR.GetCell(0, I);
-        Result[I].RoutineType := 'FUNCTION';
-        Result[I].ReturnType := LQR.GetCell(1, I);
-        Result[I].Language := LQR.GetCell(2, I);
-      end;
-    end;
-  except
-    on E: Exception do
-      TLog.Instance.Error(Format('함수 목록 조회 실패: %s: %s',
-        [E.ClassName, E.Message]), 'PG');
+  var LQR := ListOf(
+    'SELECT routine_name, data_type, external_language FROM information_schema.routines ' +
+    'WHERE routine_schema NOT IN (''pg_catalog'',''information_schema'') ' +
+    'AND routine_type=''FUNCTION'' ORDER BY routine_name');
+  SetLength(Result, LQR.RowCount);
+  for var I := 0 to LQR.RowCount - 1 do
+  begin
+    Result[I].Name := LQR.GetCell(0, I);
+    Result[I].RoutineType := 'FUNCTION';
+    Result[I].ReturnType := LQR.GetCell(1, I);
+    Result[I].Language := LQR.GetCell(2, I);
   end;
 end;
 
@@ -379,26 +378,17 @@ begin
     Exit;
   end;
 
-  try
-    var LQR := FConnection.Query(
-      'SELECT routine_name FROM information_schema.routines ' +
-      'WHERE routine_schema NOT IN (''pg_catalog'',''information_schema'') ' +
-      'AND routine_type=''PROCEDURE'' ORDER BY routine_name');
-    if (LQR <> nil) and LQR.Success then
-    begin
-      SetLength(Result, LQR.RowCount);
-      for var I := 0 to LQR.RowCount - 1 do
-      begin
-        Result[I].Name := LQR.GetCell(0, I);
-        Result[I].RoutineType := 'PROCEDURE';
-        Result[I].ReturnType := '';
-        Result[I].Language := '';
-      end;
-    end;
-  except
-    on E: Exception do
-      TLog.Instance.Error(Format('프로시저 목록 조회 실패: %s: %s',
-        [E.ClassName, E.Message]), 'PG');
+  var LQR := ListOf(
+    'SELECT routine_name FROM information_schema.routines ' +
+    'WHERE routine_schema NOT IN (''pg_catalog'',''information_schema'') ' +
+    'AND routine_type=''PROCEDURE'' ORDER BY routine_name');
+  SetLength(Result, LQR.RowCount);
+  for var I := 0 to LQR.RowCount - 1 do
+  begin
+    Result[I].Name := LQR.GetCell(0, I);
+    Result[I].RoutineType := 'PROCEDURE';
+    Result[I].ReturnType := '';
+    Result[I].Language := '';
   end;
 end;
 
@@ -410,24 +400,15 @@ begin
     Exit;
   end;
 
-  try
-    var LQR := FConnection.Query(
-      'SELECT sequence_name, 0, increment FROM information_schema.sequences ' +
-      'WHERE sequence_schema NOT IN (''pg_catalog'',''information_schema'') ORDER BY sequence_name');
-    if (LQR <> nil) and LQR.Success then
-    begin
-      SetLength(Result, LQR.RowCount);
-      for var I := 0 to LQR.RowCount - 1 do
-      begin
-        Result[I].Name := LQR.GetCell(0, I);
-        Result[I].CurrentValue := 0;
-        Result[I].Increment := StrToInt64Def(LQR.GetCell(2, I), 1);
-      end;
-    end;
-  except
-    on E: Exception do
-      TLog.Instance.Error(Format('시퀀스 목록 조회 실패: %s: %s',
-        [E.ClassName, E.Message]), 'PG');
+  var LQR := ListOf(
+    'SELECT sequence_name, 0, increment FROM information_schema.sequences ' +
+    'WHERE sequence_schema NOT IN (''pg_catalog'',''information_schema'') ORDER BY sequence_name');
+  SetLength(Result, LQR.RowCount);
+  for var I := 0 to LQR.RowCount - 1 do
+  begin
+    Result[I].Name := LQR.GetCell(0, I);
+    Result[I].CurrentValue := 0;
+    Result[I].Increment := StrToInt64Def(LQR.GetCell(2, I), 1);
   end;
 end;
 

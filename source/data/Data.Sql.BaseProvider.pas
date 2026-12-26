@@ -47,6 +47,10 @@ type
     FOwnsDatabase: Boolean;
     FReadOnly: Boolean;
 
+    /// <summary>함수·프로시저·시퀀스 목록처럼 카탈로그를 묻는 문을 실행합니다.</summary>
+    /// <exception cref="EDatabaseError">문장이 실패하거나 행을 읽다가 멈췄을 때. 빈 목록으로 보이지 않습니다.</exception>
+    function ListOf(const ASQL: string): IQueryResult;
+
     { ---- abstract 훅 — 서브클래스가 구체 FDatabase 로 구현 ---- }
 
     /// <summary>
@@ -150,15 +154,16 @@ type
     function  GenerateSelectAlias(const ATable: string): string;
     /// <summary>테이블의 모든 컬럼에 이름 있는 파라미터로 값을 넣는 INSERT 문을 생성한다.</summary>
     function  GenerateInsert(const ATable: string): string;
-    /// <summary>기본 키를 WHERE 조건으로 쓰고 나머지 컬럼을 갱신하는 UPDATE 문을 생성한다.</summary>
-    /// <remarks>주의: 기본 키가 없으면 WHERE 절을 생략하므로 실행 시 모든 행이 갱신된다.</remarks>
+    /// <summary>행 하나를 가리키는 컬럼. 기본 키이고, 없으면 컬럼이 모두 NOT NULL 인 고유 색인이다. 둘 다 없으면 빈 배열.</summary>
+    function  GetRowKeyNames(const ATable: string): TArray<string>;
+    /// <summary><see cref="GetRowKeyNames"/> 를 WHERE 조건으로 쓰고 나머지 컬럼을 갱신하는 UPDATE 문을 생성한다.</summary>
+    /// <exception cref="EDatabaseError">행을 가리키는 컬럼이 없을 때.</exception>
     function  GenerateUpdate(const ATable: string): string;
-    /// <summary>기본 키를 WHERE 조건으로 쓰는 DELETE 문을 생성한다.</summary>
-    /// <remarks>주의: 기본 키가 없으면 첫 컬럼을 조건으로 써서 같은 값을 가진 여러 행이 삭제될 수 있다. 컬럼 목록도 비어 있으면 WHERE 절을 생략한다.</remarks>
+    /// <summary><see cref="GetRowKeyNames"/> 를 WHERE 조건으로 쓰는 DELETE 문을 생성한다.</summary>
+    /// <exception cref="EDatabaseError">행을 가리키는 컬럼이 없을 때.</exception>
     function  GenerateDelete(const ATable: string): string;
     /// <summary>지정한 테이블의 전체 행 수를 COUNT(*)로 조회한다.</summary>
-    /// <returns>조회한 행 수. 베이스 구현은 미접속 상태에서 -1을 반환한다.</returns>
-    /// <remarks>주의: 베이스 구현이 사용하는 QueryInt는 조회 실패 시 0을 돌려줄 수 있어 빈 테이블과 구별되지 않는다.</remarks>
+    /// <returns>조회한 행 수. 미접속이거나 셀 수 없으면 -1을 반환한다.</returns>
     function  GetRowCount(const ATable: string): Int64; virtual;
     /// <summary>지정한 컬럼에서 NULL을 제외한 고유값을 문자열 배열로 반환한다.</summary>
     /// <param name="ALimit">양수이면 반환할 최대 값 개수. 0 이하이면 제한하지 않는다.</param>
@@ -217,9 +222,11 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Classes,
   System.Json,
   System.Log,
   Data.DB,
+  Data.Sql.Connection.Common,
   Data.Sql.QueryResult;
 {$ENDREGION}
 
@@ -317,7 +324,7 @@ begin
       if LSql = '' then
         Exit;
 
-      Result := FConnection.QueryStr(LSql);
+      TConnectionCommon.TryQueryStr(FConnection, LSql, Result);
       if Result = NULL_MARKER then
         Result := '';
     end);
@@ -381,6 +388,15 @@ begin
       InvalidateSchemaCache;
       Result := 'ok';
     end);
+end;
+
+function TBaseProvider.ListOf(const ASQL: string): IQueryResult;
+begin
+  Result := FConnection.Query(ASQL);
+  if Result = nil then
+    raise MetaError('');
+  if not Result.Success then
+    raise MetaError(Result.ErrorMessage);
 end;
 
 procedure TBaseProvider.InitCommandRouter;
@@ -470,15 +486,52 @@ begin
   Result := BuildInsertSQL(FDialect, ATable, GetColumnNames(ATable));
 end;
 
+function TBaseProvider.GetRowKeyNames(const ATable: string): TArray<string>;
+begin
+  { a deferrable key is checked at the commit: until then two rows may have the same one }
+  var LDeferrable := False;
+  for var LColumn in GetColumns(ATable) do
+    LDeferrable := LDeferrable or LColumn.PKDeferrable;
+  if not LDeferrable then
+    Result := GetPKColumnNames(ATable);
+  if Length(Result) > 0 then
+    Exit;
+
+  { rows with NULL in a unique column may be many: every column of the index must refuse it }
+  var LRequired := TStringList.Create;
+  try
+    LRequired.UseLocale := False;
+    LRequired.CaseSensitive := True;
+    for var LColumn in GetColumns(ATable) do
+      if LColumn.NotNull then
+        LRequired.Add(LColumn.Name);
+
+    for var LEntry in GetIndexes(ATable) do
+    begin
+      if not LEntry.IsUnique or LEntry.IsPartial or (Length(LEntry.Columns) = 0) then
+        Continue;
+      if (Length(Result) > 0) and (Length(Result) <= Length(LEntry.Columns)) then
+        Continue;
+
+      var LAllRequired := True;
+      for var LName in LEntry.Columns do
+        LAllRequired := LAllRequired and (LRequired.IndexOf(LName) >= 0);
+      if LAllRequired then
+        Result := LEntry.Columns;
+    end;
+  finally
+    LRequired.Free;
+  end;
+end;
+
 function TBaseProvider.GenerateUpdate(const ATable: string): string;
 begin
-  Result := BuildUpdateSQL(FDialect, ATable, GetColumnNames(ATable),
-    GetPKColumnNames(ATable));
+  Result := BuildUpdateSQL(FDialect, ATable, GetColumnNames(ATable), GetRowKeyNames(ATable));
 end;
 
 function TBaseProvider.GenerateDelete(const ATable: string): string;
 begin
-  Result := BuildDeleteSQL(FDialect, ATable, GetColumnNames(ATable), GetPKColumnNames(ATable));
+  Result := BuildDeleteSQL(FDialect, ATable, GetRowKeyNames(ATable));
 end;
 
 function TBaseProvider.GetRowCount(const ATable: string): Int64;

@@ -265,3 +265,90 @@ int CopyToBuffer(const std::wstring& ASrc, wchar_t* ABuf, int ABufLen)
     }
     return LLen;
 }
+
+/* ---- Values read in pieces ---- */
+
+void LongValue::AppendTo(std::vector<char>& ABytes) const
+{
+    size_t LTotal = ABytes.size();
+    for (size_t i = 0; i < used; i++)
+        LTotal += pieces[i].length;
+    ABytes.reserve(LTotal);
+    for (size_t i = 0; i < used; i++)
+        ABytes.insert(ABytes.end(), pieces[i].data.begin(), pieces[i].data.begin() + pieces[i].length);
+}
+
+std::wstring LongValue::Text() const
+{
+    std::wstring LText;
+    if (IsNull())
+        return LText;
+    size_t LTotal = 0;
+    for (size_t i = 0; i < used; i++)
+        LTotal += pieces[i].length / sizeof(wchar_t);
+    LText.reserve(LTotal);
+    for (size_t i = 0; i < used; i++)
+        LText.append((const wchar_t*)pieces[i].data.data(), pieces[i].length / sizeof(wchar_t));
+    return LText;
+}
+
+void LimitRowsAhead(OCIStmt* AStmt, OCIError* AErr)
+{
+    ub4 LBytes = ORA_BYTES_AHEAD;
+    OCIAttrSet(AStmt, OCI_HTYPE_STMT, &LBytes, 0, OCI_ATTR_PREFETCH_MEMORY, AErr);
+}
+
+/* 주의: 처음부터 많이 읽으면 행이 늦게 만들어지는 조회에서 첫 행이 그만큼 늦고, 왕복 하나에 거는 제한 시간
+   (OCI_ATTR_CALL_TIMEOUT)이 행이 계속 오는 문장을 끝낸다. 그래서 한 행부터 시작해, 빨리 온 동안만 늘린다. */
+sword FetchRow(OCIStmt* AStmt, OCIError* AErr, RowsAhead& AAhead)
+{
+    ULONGLONG LStart = GetTickCount64();
+    sword LRC = OCIStmtFetch2(AStmt, AErr, 1, OCI_FETCH_NEXT, 0, OCI_DEFAULT);
+    ULONGLONG LTook = GetTickCount64() - LStart;
+    if (LTook > AAhead.longest)
+        AAhead.longest = LTook;
+
+    if (++AAhead.fetched > AAhead.round)
+    {
+        ub4 LRows = AAhead.rows;
+        if (AAhead.longest < 100 && LRows < ORA_ROWS_AHEAD)
+            LRows *= 4;
+        else if (AAhead.longest > 1000 && LRows > 1)
+            LRows /= 4;
+        if (LRows != AAhead.rows)
+            OCIAttrSet(AStmt, OCI_HTYPE_STMT, &LRows, 0, OCI_ATTR_PREFETCH_ROWS, AErr);
+        /* the rows that are here already came with the old number */
+        AAhead.round = LRows > AAhead.rows ? LRows : AAhead.rows;
+        AAhead.rows = LRows;
+        AAhead.longest = 0;
+        AAhead.fetched = 0;
+    }
+    return LRC;
+}
+
+/* OCI asks where the next piece goes. */
+static sb4 LongPiece(void* AContext, OCIDefine*, ub4, void** ABuffer, ub4** ALength, ub1*, void** AIndicator, ub2** ACode)
+{
+    auto* LValue = static_cast<LongValue*>(AContext);
+    if (LValue->used == LValue->pieces.size())
+    {
+        LValue->pieces.emplace_back();
+        LValue->pieces.back().data.resize(ORA_LONG_PIECE);
+    }
+    auto& LPiece = LValue->pieces[LValue->used++];
+    LPiece.length = ORA_LONG_PIECE;
+    *ABuffer = LPiece.data.data();
+    *ALength = &LPiece.length;
+    *AIndicator = &LValue->indicator;
+    *ACode = nullptr;
+    return OCI_CONTINUE;
+}
+
+sword DefineLong(OCIStmt* AStmt, OCIError* AErr, ub4 APos, bool ABinary, LongValue& AValue, OCIDefine** ADefine)
+{
+    sword LRC = OCIDefineByPos(AStmt, ADefine, AErr, APos, nullptr, (sb4)0x7FFFFFFF,
+        (ub2)(ABinary ? SQLT_BIN : SQLT_CHR), nullptr, nullptr, nullptr, OCI_DYNAMIC_FETCH);
+    if (LRC != OCI_SUCCESS && LRC != OCI_SUCCESS_WITH_INFO)
+        return LRC;
+    return OCIDefineDynamic(*ADefine, AErr, &AValue, LongPiece);
+}

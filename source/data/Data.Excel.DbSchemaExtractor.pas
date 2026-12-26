@@ -22,6 +22,7 @@ type
     ///   활성 DB → TDbTemplate 변환. 사용자가 이름/설명 수정 가능하도록
     ///   기본값만 채움.
     /// </summary>
+    /// <remarks>서버의 시스템 뷰(sys, INFORMATION_SCHEMA)는 뺀다. 여러 스키마에 있는 이름은 <c>스키마_이름</c> 이 된다.</remarks>
     class function Extract(AProvider: IDatabaseProvider;
       const ATemplateName, ADescription: string): TDbTemplate; static;
   end;
@@ -36,6 +37,21 @@ uses
 { TDbSchemaExtractor }
 
 {$REGION 'TDbSchemaExtractor'}
+function IsSystemSchema(const ASchema: string): Boolean;
+begin
+  Result := SameText(ASchema, 'sys') or SameText(ASchema, 'INFORMATION_SCHEMA');
+end;
+
+{ whether more than one schema has a table of this name }
+function IsRepeated(const ATables: TArray<TNavTableInfo>; const AName: string): Boolean;
+begin
+  var Count := 0;
+  for var Table in ATables do
+    if SameText(Table.Name, AName) and not IsSystemSchema(Table.SchemaName) then
+      Inc(Count);
+  Result := Count > 1;
+end;
+
 class function TDbSchemaExtractor.Extract(AProvider: IDatabaseProvider;
   const ATemplateName, ADescription: string): TDbTemplate;
 var
@@ -78,12 +94,17 @@ begin
     LTables := AProvider.GetTables;
     for var TInfo in LTables do
     begin
+      if IsSystemSchema(TInfo.SchemaName) then
+        Continue;
+
       LTbl := Default(TDbTplTable);
       LTbl.Name := TInfo.Name;
+      if (TInfo.SchemaName <> '') and IsRepeated(LTables, TInfo.Name) then
+        LTbl.Name := TInfo.SchemaName + '_' + TInfo.Name;
 
       LColList := TList<TDbTplColumn>.Create;
       try
-        LCols := AProvider.GetColumns(TInfo.Name);
+        LCols := AProvider.GetColumns(TDbProviderHelper.TableReference(TInfo));
         for var CInfo in LCols do
         begin
           LCol := Default(TDbTplColumn);

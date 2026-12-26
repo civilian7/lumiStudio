@@ -78,7 +78,6 @@ struct PgStmt {
 std::wstring Utf8ToWide(const char* AStr);
 std::wstring Utf8ToWide(const char* AStr, int ALen);
 std::string  WideToUtf8(const wchar_t* AStr);
-std::wstring JsonEscape(const std::wstring& AStr);
 
 void SetError(PgDB* ADB, int ACode, const char* AMsg);
 void SetError(PgDB* ADB, int ACode, const wchar_t* AMsg);
@@ -101,10 +100,6 @@ int PgPutCopyData(PgDB* ADB, PGconn* AConn, const char* AData, int ALen);
 int PgPutCopyEnd(PgDB* ADB, PGconn* AConn, const char* AErrorMsg);
 void SetBrokenError(PgDB* ADB);
 
-int CopyToBuffer(const std::wstring& ASrc, wchar_t* ABuf, int ABufLen);
-
-std::string PgEscapeLiteral(PGconn* AConn, const std::string& AStr);
-
 /* ---- URI parsing (lumipgsql_util.cpp) ---- */
 
 struct URIParams {
@@ -118,16 +113,5 @@ struct URIParams {
 };
 
 bool ParseURI(const wchar_t* AURI, URIParams& AOut);
-
-/* ---- Metadata functions (lumipgsql_meta.cpp) ---- */
-
-std::wstring MetaGetTables(PgDB* ADB);
-std::wstring MetaGetColumns(PgDB* ADB, const wchar_t* ATable);
-std::wstring MetaGetIndexes(PgDB* ADB, const wchar_t* ATable);
-std::wstring MetaGetForeignKeys(PgDB* ADB, const wchar_t* ATable);
-std::wstring MetaGetTriggers(PgDB* ADB, const wchar_t* ATable);
-std::wstring MetaGetDBInfo(PgDB* ADB);
-std::wstring MetaGetTableSQL(PgDB* ADB, const wchar_t* ATable);
-std::wstring MetaGetTableInfo(PgDB* ADB, const wchar_t* ATable);
 
 #endif /* LUMI_PGSQL_INTERNAL_H */

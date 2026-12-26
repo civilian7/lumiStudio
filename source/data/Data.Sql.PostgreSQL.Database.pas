@@ -471,14 +471,8 @@ begin
   Result := FCache.GetOrLoadTables(
     function(var AResult: TArray<TNavTableInfo>): Boolean
     begin
-      Result := False;
-      try
-        AResult := FetchTables(MetaHandle);
-        Result := True;
-      except
-        on E: Exception do
-          ODS('[PG] GetTables: %s', [E.Message]);
-      end;
+      AResult := FetchTables(MetaHandle);
+      Result := True;
     end);
 end;
 
@@ -494,14 +488,8 @@ begin
     FCache.KeyOf(ATable),
     function(var AResult: TArray<TNavColumnInfo>): Boolean
     begin
-      Result := False;
-      try
-        AResult := FetchColumns(MetaHandle, ATable);
-        Result := True;
-      except
-        on E: Exception do
-          ODS('[PG] GetColumns: %s', [E.Message]);
-      end;
+      AResult := FetchColumns(MetaHandle, ATable);
+      Result := True;
     end);
 end;
 
@@ -517,14 +505,8 @@ begin
     FCache.KeyOf(ATable),
     function(var AResult: TArray<TNavIndexInfo>): Boolean
     begin
-      Result := False;
-      try
-        AResult := FetchIndexes(MetaHandle, ATable);
-        Result := True;
-      except
-        on E: Exception do
-          ODS('[PG] GetIndexes: %s', [E.Message]);
-      end;
+      AResult := FetchIndexes(MetaHandle, ATable);
+      Result := True;
     end);
 end;
 
@@ -540,14 +522,8 @@ begin
     FCache.KeyOf(ATable),
     function(var AResult: TArray<TNavForeignKeyInfo>): Boolean
     begin
-      Result := False;
-      try
-        AResult := FetchForeignKeys(MetaHandle, ATable);
-        Result := True;
-      except
-        on E: Exception do
-          ODS('[PG] GetForeignKeys: %s', [E.Message]);
-      end;
+      AResult := FetchForeignKeys(MetaHandle, ATable);
+      Result := True;
     end);
 end;
 
@@ -563,14 +539,8 @@ begin
     FCache.KeyOf(ATable),
     function(var AResult: TArray<TNavTriggerInfo>): Boolean
     begin
-      Result := False;
-      try
-        AResult := FetchTriggers(MetaHandle, ATable);
-        Result := True;
-      except
-        on E: Exception do
-          ODS('[PG] GetTriggers: %s', [E.Message]);
-      end;
+      AResult := FetchTriggers(MetaHandle, ATable);
+      Result := True;
     end);
 end;
 
@@ -596,15 +566,9 @@ begin
     FCache.KeyOf(ATable),
     function(var AResult: TNavTableDetail): Boolean
     begin
-      Result := False;
-      try
-        AResult := FetchTableInfo(MetaHandle, ATable);
-        { Name 이 비어있다면 fetch 실패 — 캐시 적재 거부 }
-        Result := AResult.Name <> '';
-      except
-        on E: Exception do
-          ODS('[PG] GetTableInfo: %s', [E.Message]);
-      end;
+      AResult := FetchTableInfo(MetaHandle, ATable);
+      { Name 이 비어있다면 fetch 실패 — 캐시 적재 거부 }
+      Result := AResult.Name <> '';
     end);
 end;
 

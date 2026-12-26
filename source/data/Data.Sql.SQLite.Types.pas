@@ -42,6 +42,7 @@ type
   TIndexInfo = record
     Name: string;
     IsUnique: Boolean;
+    IsPartial: Boolean;
     Columns: TArray<string>;
   end;
 

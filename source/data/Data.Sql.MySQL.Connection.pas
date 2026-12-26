@@ -72,7 +72,7 @@ type
     /// <summary>SQL을 실행하고 열 정보, 문자열로 읽은 행 데이터, 실행 상태를 IQueryResult로 반환합니다.</summary>
     function  DoQuery(const ASQL: string): IQueryResult; override;
     /// <summary>SQL 결과의 첫 행 첫 열을 64비트 정수로 반환합니다.</summary>
-    /// <remarks>주의: SQL 준비나 실행에 실패해도 첫 행이 없을 때와 같은 0을 반환합니다.</remarks>
+    /// <remarks>행이 없거나 NULL 이면 0입니다. 미연결이거나 문장이 실패하면 예외를 냅니다.</remarks>
     function  DoQueryInt(const ASQL: string): Int64; override;
     /// <summary>SQL을 실행하고 열 정보, 행 데이터, BLOB 정보를 TQueryResult로 반환합니다.</summary>
     function  DoQueryResult(const ASQL: string): TQueryResult; overload; override;
@@ -83,7 +83,7 @@ type
     /// <remarks>행 수 제한에 도달하면 다음 행의 존재를 확인하기 전에 HasMore가 True로 설정됩니다.</remarks>
     function  DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; override;
     /// <summary>SQL 결과의 첫 행 첫 열을 문자열로 반환합니다.</summary>
-    /// <remarks>주의: SQL 준비나 실행에 실패해도 첫 행이 없을 때와 같은 빈 문자열을 반환합니다.</remarks>
+    /// <remarks>행이 없거나 NULL 이면 빈 문자열입니다. 미연결이거나 문장이 실패하면 예외를 냅니다.</remarks>
     function  DoQueryStr(const ASQL: string): string; override;
     { MySQL 은 START TRANSACTION 으로 트랜잭션 시작. }
     function  BeginTransactionSQL: string; override;
@@ -507,12 +507,7 @@ begin
   CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음 — CR_COMMANDS_OUT_OF_SYNC 방지 }
 
   if LumiMysql_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) <> LumiMysql_OK then
-  begin
-    { 무음 실패 방지 — prepare 실패를 0 반환과 구분 못 하므로 최소한 경고 로깅. }
-    TLog.Instance.Warn(Format('QueryInt prepare 실패: %s (%s)',
-      [string(LumiMysql_GetErrorMessage(FDatabase.Handle)), ASQL]), 'DB');
     TConnectionCommon.QueryFailed(LumiMysql_GetErrorMessage(FDatabase.Handle), ASQL);
-  end;
 
   try
     var LStep := LumiMysql_Step(LStmt);
@@ -534,13 +529,7 @@ begin
   CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음 — CR_COMMANDS_OUT_OF_SYNC 방지 }
 
   if LumiMysql_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) <> LumiMysql_OK then
-  begin
-    { 무음 실패 방지 — prepare 실패를 빈 결과와 구분 못 하므로 최소한 경고 로깅. }
-    TLog.Instance.Warn(Format('QueryStr prepare 실패: %s (%s)',
-      [string(LumiMysql_GetErrorMessage(FDatabase.Handle)), ASQL]), 'DB');
-    StatementFailed(ASQL, LumiMysql_GetErrorMessage(FDatabase.Handle));
-    Exit;
-  end;
+    TConnectionCommon.QueryFailed(LumiMysql_GetErrorMessage(FDatabase.Handle), ASQL);
 
   try
     var LStep := LumiMysql_Step(LStmt);
@@ -552,7 +541,7 @@ begin
     end
     else
     if LStep <> LumiMysql_DONE then
-      StatementFailed(ASQL, LumiMysql_GetErrorMessage(FDatabase.Handle));
+      TConnectionCommon.QueryFailed(LumiMysql_GetErrorMessage(FDatabase.Handle), ASQL);
   finally
     LumiMysql_Finalize(LStmt);
   end;
@@ -676,6 +665,10 @@ begin
           else
           begin
             var LColType := LumiMysql_ColumnType(LStmt, I);
+            { the hidden key column is no BLOB of the result }
+            if (LColType = LumiMysql_BLOB) and (I = LRowIdColIdx) and (LSourceTable <> '') then
+              LRow[I] := '(BLOB)'
+            else
             if LColType = LumiMysql_BLOB then
             begin
               var LBlobPtr := LumiMysql_ColumnBlob(LStmt, I);
@@ -683,7 +676,7 @@ begin
               if (LBlobPtr <> nil) and (LBlobSize > 0) then
               begin
                 LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(LBlobSize)]);
-                var LBlob: TSqlBlobData;
+                var LBlob := Default(TSqlBlobData);
                 LBlob.Row := Result.Rows.Count;
                 LBlob.Col := I;
                 LBlob.Size := LBlobSize;
@@ -691,19 +684,18 @@ begin
                 LBlob.SourceColumn := LCols[I].Name;
                 if (LRowIdColIdx >= 0) and (LSourceTable <> '') then
                 begin
+                  { the text of a binary key is not its value, and one compared with a decimal or a float is compared as a
+                    float, which finds another row: without a key the bytes are kept }
                   LText := LumiMysql_ColumnText(LStmt, LRowIdColIdx);
-                  if LText <> nil then
-                  begin
+                  if (LText <> nil) and (LumiMysql_ColumnType(LStmt, LRowIdColIdx) in [LumiMysql_INTEGER, LumiMysql_TEXT]) then
                     LBlob.RowKey := LText;
-                  end;
-
                 end;
 
                 { 내부 SELECT(ReadBlobChunk/GetBlobSize) 는 eager-limit 와 무관하게
                   항상 전체 바이트를 채운다. FInternalQuery 모드에는 rowid 메타가 없어
                   lazy 재조회가 불가하므로, 5MB 초과 청크에서도 .Data 가 비지 않도록
                   게이트를 우회한다. }
-                if FInternalQuery or (KeepsBlobBytes(LBlobSize)) then
+                if FInternalQuery or KeepsBlobBytes(LBlobSize, LBlob.RowKey) then
                 begin
                   SetLength(LBlob.Data, LBlobSize);
                   Move(LBlobPtr^, LBlob.Data[0], LBlobSize);
@@ -1169,7 +1161,7 @@ begin
 
   LPKCol := ResolveSinglePK(ATable);
   if LPKCol = '' then
-    Exit;
+    TConnectionCommon.UnknownRowKey(ARowKey);
 
   var LRequested: Int64 := ASize;
   if LRequested < 0 then
@@ -1194,6 +1186,8 @@ begin
   end;
 
   try
+    if (LResult <> nil) and not LResult.Success then
+      TConnectionCommon.QueryFailed(LResult.ErrorMessage, LSql);
     if (LResult = nil) or (LResult.BlobList.Count = 0) then
       Exit;
 
@@ -1216,7 +1210,7 @@ begin
 
   LPKCol := ResolveSinglePK(ATable);
   if LPKCol = '' then
-    Exit;
+    TConnectionCommon.UnknownRowKey(ARowKey);
 
   LSql := Format('SELECT LENGTH(`%s`) FROM `%s` WHERE `%s` = ''%s''',
     [StringReplace(AColumn, '`', '``', [rfReplaceAll]),

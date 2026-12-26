@@ -98,10 +98,11 @@ function LumiOracle_ColumnInt64(AStmt: HOracleStmt; ACol: Integer): Int64; stdca
 function LumiOracle_ColumnDouble(AStmt: HOracleStmt; ACol: Integer): Double; stdcall; external OracleDll delayed;
 /// <summary>현재 행의 컬럼을 UTF-16 문자열로 반환한다. NULL은 nil, LOB와 RAW 계열은 종류를 나타내는 표시 문자열을 반환한다.</summary>
 function LumiOracle_ColumnText(AStmt: HOracleStmt; ACol: Integer): PWideChar; stdcall; external OracleDll delayed;
-/// <summary>현재 행의 RAW 계열 또는 LOB 컬럼에 대해 문장이 관리하는 버퍼의 포인터를 반환한다.</summary>
-/// <remarks>주의: 5 MiB를 넘는 LOB은 1바이트 버퍼의 포인터만 돌려주므로 ColumnBytes의 길이만큼 복사하면 버퍼 범위를 벗어난다.</remarks>
+/// <summary>현재 행의 컬럼 값 전체를 담은, 문장이 관리하는 버퍼의 포인터를 반환한다. 길이는 ColumnBytes다.</summary>
+/// <remarks>NULL과 빈 값, 그리고 BLOB을 읽지 못했을 때는 nil이다. BLOB은 이 함수가 처음 불릴 때 서버에서 통째로 읽으므로, 다 필요하지 않으면
+/// 먼저 ColumnBytes로 길이를 본다.</remarks>
 function LumiOracle_ColumnBlob(AStmt: HOracleStmt; ACol: Integer): Pointer; stdcall; external OracleDll delayed;
-/// <summary>현재 행의 컬럼 데이터 길이를 바이트로 반환한다. LOB은 전체 길이를 반환하며 문자 LOB은 UTF-16 바이트 단위로 환산한다.</summary>
+/// <summary>ColumnBlob이 가리키는 값의 길이를 바이트로 반환한다. 글은 UTF-16 바이트 단위다. BLOB의 길이를 읽지 못하면 -1이다.</summary>
 function LumiOracle_ColumnBytes(AStmt: HOracleStmt; ACol: Integer): Integer; stdcall; external OracleDll delayed;
 /// <summary>현재 행의 컬럼이 NULL이거나 읽을 값이 없으면 1, 값이 있으면 0을 반환한다.</summary>
 function LumiOracle_ColumnIsNull(AStmt: HOracleStmt; ACol: Integer): Integer; stdcall; external OracleDll delayed;

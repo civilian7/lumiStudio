@@ -13,13 +13,16 @@ program DbCommitTest;
 uses
   System.SysUtils,
   System.Classes,
+  System.Diagnostics,
   Data.DB,
+  Data.MemoryDataSet,
   Data.Sql.Provider,
   Data.Sql.QueryResult,
   Data.Sql.Components,
   Data.Sql.ActualNames,
   Data.Sql.Manager,
   Data.Sql.Connection.Base,
+  Data.Sql.Connection.Common,
   Data.Sql.Connection.Pool,
   Data.Sql.Odbc.Drivers,
   Data.Excel.Xlsx.Api,
@@ -29,6 +32,8 @@ uses
   Data.Excel.LinkRegistry,
   Data.Excel.LinkRunner,
   Data.Excel.Merge,
+  Data.Excel.DbTemplate,
+  Data.Excel.DbSchemaExtractor,
   Data.Excel.ImportManifest,
   Data.Excel.SyncRunner,
   Data.Excel.Differ,
@@ -797,6 +802,303 @@ begin
   Expect('/* set */ select 1 # ; set x = 1', 's', '');
 end;
 
+{ what cannot be read is told: no empty text, no empty list, and no list that ends where the error came }
+procedure CheckUnread(AServer: TTransactionServer; ADatabase: TDatabase; const AName, AFailing, AWanted: string);
+const
+  DictionaryError = 'the dictionary cannot be read';
+type
+  TAsk = reference to function: Integer;
+
+  procedure Expect(const AWhat, AError: string; const AAsk: TAsk);
+  begin
+    var Told := '';
+    try
+      Told := IntToStr(AAsk()) + ' came back';
+    except
+      on E: EDatabaseError do
+        Told := E.Message;
+    end;
+    Check(Told.Contains(AError), AName + ': ' + AWhat, Told);
+  end;
+
+begin
+  var Connection := ADatabase.Connection;
+  Expect('QueryStr of a statement that fails', AWanted,
+    function: Integer
+    begin
+      Result := Connection.QueryStr(AFailing).Length;
+    end);
+  var Answer := 'x';
+  Check(not TConnectionCommon.TryQueryStr(Connection, AFailing, Answer) and (Answer = ''), AName + ': TryQueryStr may fail');
+
+  if AServer = nil then
+    Exit;
+  var Provider := ADatabase.Lease.Provider;
+  for var Way in ['refused', 'cut'] do
+  begin
+    AServer.Dictionary := Way;
+    Provider.SendCommand('invalidate_schema_cache');
+    var Name := ' (' + Way + ')';
+    Expect('the tables' + Name, DictionaryError,
+      function: Integer
+      begin
+        Result := Length(Provider.GetTables);
+      end);
+    Expect('the columns, and of which table' + Name, DictionaryError,
+      function: Integer
+      begin
+        Result := Length(Provider.GetColumns('goods'));
+      end);
+    Expect('the indexes' + Name, DictionaryError,
+      function: Integer
+      begin
+        Result := Length(Provider.GetIndexes('goods'));
+      end);
+    Expect('the foreign keys' + Name, DictionaryError,
+      function: Integer
+      begin
+        Result := Length(Provider.GetForeignKeys('goods'));
+      end);
+    if ADatabase.Driver <> dbODBC then
+    begin
+      Expect('the triggers' + Name, DictionaryError,
+        function: Integer
+        begin
+          Result := Length(Provider.GetTriggers('goods'));
+        end);
+      Expect('the details of a table' + Name, DictionaryError,
+        function: Integer
+        begin
+          Result := Length(Provider.GetTableDetail('goods').Columns);
+        end);
+      Expect('the procedures' + Name, DictionaryError,
+        function: Integer
+        begin
+          Result := Length(Provider.GetProcedures);
+        end);
+      { a DELETE made without the columns would have no WHERE }
+      Expect('a DELETE for a table' + Name, DictionaryError,
+        function: Integer
+        begin
+          Result := Provider.GenerateDelete('goods').Length;
+        end);
+      { the information about the server has a line for each, and one that cannot be read is empty }
+      var Properties := Provider.GetProperties;
+      Check((Length(Properties) = 4) and (Properties[0].Value <> ''), AName + ': the information about the server is shown' + Name,
+        IntToStr(Length(Properties)));
+    end;
+  end;
+  AServer.Dictionary := '';
+end;
+
+{ an error among the rows that nobody reads }
+procedure CheckUnreadRows(AServer: TTransactionServer; ADatabase: TDatabase; const AName: string);
+
+  function OpenError(const ASql: string): string;
+  begin
+    Result := '';
+    var Query := TQuery.Create(nil);
+    try
+      Query.Database := ADatabase;
+      Query.SQL.Text := ASql;
+      try
+        Query.Open;
+        while not Query.Eof do
+          Query.Next;
+      except
+        on E: Exception do
+          Result := E.Message;
+      end;
+    finally
+      Query.Free;
+    end;
+  end;
+
+begin
+  for var Statement in ['select dividing 0', 'select dividing 3', 'select rows 2; select dividing 3',
+    'select dividing 3; select rows 2', 'insert b; select dividing 1', 'select rows 2; insert refused'] do
+  begin
+    var Wanted := if Statement.Contains('refused') then 'PRIMARY KEY' else 'Divide by zero';
+    var Told := Run(ADatabase, Statement);
+    Check(Told.Contains(Wanted), AName + ': Execute of "' + Statement + '" tells the error', Told);
+    Told := RunQuery(ADatabase, Statement);
+    Check(Told.Contains(Wanted), AName + ': ExecSQL of "' + Statement + '" tells the error', Told);
+    if Statement.StartsWith('select') then
+    begin
+      Told := OpenError(Statement);
+      Check(Told.Contains(Wanted), AName + ': Open of "' + Statement + '" tells the error', Told);
+    end;
+    Told := Run(ADatabase, 'insert after');
+    Check(Told = '', AName + ': and the connection goes on', Told);
+  end;
+  for var Statement in ['select rows 0', 'select rows 3', 'select rows 2; insert b; select rows 3', 'insert b; select rows 0'] do
+  begin
+    var Told := Run(ADatabase, Statement) + RunQuery(ADatabase, Statement);
+    Check(Told = '', AName + ': "' + Statement + '" is run', Told);
+  end;
+
+  { a column more would be seen in what these make of the rows, or in the rows themselves }
+  for var Ending in [' for json path', ' for json auto', ' for xml raw', ' for browse', ' option (maxdop 1)', '; update y set a = 1'] do
+  begin
+    AServer.Forget;
+    RunQuery(ADatabase, 'select id, t from x order by id' + Ending);
+    ADatabase.Connection.QueryResult('select id, t from x order by id' + Ending).Free;
+    Check(not AServer.Seen.Contains('physloc'), AName + ': no column is added to a SELECT with' + Ending, AServer.Seen);
+  end;
+end;
+
+{ an error that comes late: after rows that have come, or in a later statement of the same text }
+procedure CheckLateError(ADatabase: TDatabase; const AName, ASql, AWanted: string);
+begin
+  for var Way in ['ExecSQL', 'Open', 'QueryResult', 'Query', 'Execute'] do
+  begin
+    var Told := '';
+    try
+      if Way = 'Execute' then
+        ADatabase.Connection.Execute(ASql)
+      else
+      if Way = 'Query' then
+        Told := ADatabase.Connection.Query(ASql).GetErrorMessage
+      else
+      if Way = 'QueryResult' then
+      begin
+        var Rows := autofree ADatabase.Connection.QueryResult(ASql);
+        Told := Rows.ErrorMessage;
+      end
+      else
+      begin
+        var Query := autofree TQuery.Create(nil);
+        Query.Database := ADatabase;
+        Query.SQL.Text := ASql;
+        if Way = 'ExecSQL' then
+          Query.ExecSQL
+        else
+          Query.Open;
+      end;
+    except
+      on E: Exception do
+        Told := E.Message;
+    end;
+    Check(Told.Contains(AWanted), Format('%s: %s of "%s" tells the error', [AName, Way, ASql]), Told);
+    Told := Run(ADatabase, 'insert after');
+    Check(Told = '', Format('%s: and the next statement runs after %s of "%s"', [AName, Way, ASql]), Told);
+  end;
+end;
+
+{ the connection is gone among the rows: what has come is not all there is }
+procedure CheckLostRows(AServer: TTransactionServer; ADatabase: TDatabase; const AName: string);
+
+  procedure Expect(const AWhat: string; const AAsk: TProc);
+  begin
+    var Told := '';
+    try
+      AAsk();
+    except
+      on E: Exception do
+        Told := E.Message;
+    end;
+    AServer.Dictionary := '';
+    Check(Told <> '', AName + ': ' + AWhat + ' does not end as if all had come');
+    Check(not Told.Contains('Unknown'), AName + ': ' + AWhat + ' tells what happened', Told);
+    ADatabase.Connected := False;
+    ADatabase.Connected := True;
+  end;
+
+begin
+  for var Statement in ['select lost 0', 'select lost 3', 'select lost 300'] do
+  begin
+    Expect('Execute of "' + Statement + '"',
+      procedure
+      begin
+        ADatabase.Connection.Execute(Statement);
+      end);
+    Expect('ExecSQL of "' + Statement + '"',
+      procedure
+      begin
+        var Told := RunQuery(ADatabase, Statement);
+        if Told <> '' then
+          raise Exception.Create(Told);
+      end);
+    Expect('QueryResult of "' + Statement + '"',
+      procedure
+      begin
+        var Rows := ADatabase.Connection.QueryResult(Statement);
+        try
+          if not Rows.Success then
+            raise Exception.Create(if Rows.ErrorMessage = '' then 'Unknown' else Rows.ErrorMessage);
+        finally
+          Rows.Free;
+        end;
+      end);
+    Expect('Query of "' + Statement + '"',
+      procedure
+      begin
+        var Rows := ADatabase.Connection.Query(Statement);
+        if not Rows.GetSuccess then
+          raise Exception.Create(if Rows.GetErrorMessage = '' then 'Unknown' else Rows.GetErrorMessage);
+      end);
+    for var Everything in [False, True] do
+      Expect('Open of "' + Statement + '"' + (if Everything then ', all at once' else ''),
+        procedure
+        begin
+          var Query := TQuery.Create(nil);
+          try
+            Query.Database := ADatabase;
+            Query.FetchAll := Everything;
+            Query.SQL.Text := Statement;
+            Query.Open;
+            while not Query.Eof do
+              Query.Next;
+          finally
+            Query.Free;
+          end;
+        end);
+  end;
+
+  for var List in ['tables', 'columns', 'indexes', 'foreign keys'] do
+    Expect('the list of the ' + List,
+      procedure
+      begin
+        AServer.Dictionary := 'lost';
+        var Provider := ADatabase.Lease.Provider;
+        Provider.SendCommand('invalidate_schema_cache');
+        if List = 'tables' then
+          Provider.GetTables
+        else
+        if List = 'columns' then
+          Provider.GetColumns('goods')
+        else
+        if List = 'indexes' then
+          Provider.GetIndexes('goods')
+        else
+          Provider.GetForeignKeys('goods');
+      end);
+end;
+
+{ a key of another kind is an error, not a row that is not found }
+procedure CheckUnknownKeys(ADatabase: TDatabase; const AName: string; const AKeys: TArray<string>);
+begin
+  for var Unknown in AKeys do
+  begin
+    var Told := 0;
+    try
+      ADatabase.Connection.GetBlobSize('pictures', 'photo', Unknown);
+    except
+      on E: EDatabaseError do
+        if E.Message.Contains(Unknown) then
+          Inc(Told);
+    end;
+    try
+      ADatabase.Connection.ReadBlobChunk('pictures', 'photo', Unknown, 0, 10);
+    except
+      on E: EDatabaseError do
+        if E.Message.Contains(Unknown) then
+          Inc(Told);
+    end;
+    Check(Told = 2, AName + ': the unknown key "' + Unknown + '" is an error', IntToStr(Told));
+  end;
+end;
+
 procedure CheckPostgres;
 begin
   var Server := TTransactionServer.Create(TPostgresSession);
@@ -804,7 +1106,9 @@ begin
     var Database := Connect(dbPostgreSQL, Format('postgresql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]));
     try
       CheckPlain(Server, Database, 'PostgreSQL');
+      CheckUnknownKeys(Database, 'PostgreSQL', ['5', '(1,2', '(1,2)(', '(1,'')', '0x01']);
       CheckLost(Server, Database, 'PostgreSQL', 'update broken', 'invalid input syntax');
+      CheckUnread(Server, Database, 'PostgreSQL', 'update broken', 'invalid input syntax');
 
       Server.Forget;
       Database.StartTransaction;
@@ -894,6 +1198,8 @@ begin
       Check(not Table.Success and (Table.TablesCreated = 0) and (Table.RowsInserted = 0) and (Table.Error <> '') and
         (Server.Saved = ''), 'PostgreSQL, Excel as a table: a failed row, and nothing is said to be saved',
         IntToStr(Table.TablesCreated) + ' / ' + Table.Error + ' / ' + Server.Saved);
+      CheckLateError(Database, 'PostgreSQL', 'insert b; update broken', 'invalid input syntax');
+      CheckLateError(Database, 'PostgreSQL', 'insert b; insert c; update broken; insert d', 'invalid input syntax');
       CheckGone(Server, Database, 'PostgreSQL');
     finally
       Database.Free;
@@ -971,6 +1277,10 @@ begin
       Database.Rollback;
 
       CheckExcel(Server, Database, 'MySQL', 'deadlock');
+      CheckUnread(Server, Database, 'MySQL', 'update broken', 'Incorrect integer');
+      CheckLateError(Database, 'MySQL', 'select spilling 0', 'table is full');
+      CheckLateError(Database, 'MySQL', 'select spilling 3', 'table is full');
+      CheckLostRows(Server, Database, 'MySQL');
       CheckGone(Server, Database, 'MySQL');
     finally
       Database.Free;
@@ -1292,6 +1602,331 @@ begin
   end;
 end;
 
+{ a statement whose rows do not end: the time limit and Interrupt end it while the rows come }
+procedure CheckEndless(AServer: TTransactionServer; ADatabase: TDatabase; const AName: string);
+const
+  Endless = 'select endless';
+
+  { how it ended, and after how many milliseconds }
+  function Ending(const AWay, ASql: string; out AMilliseconds: Integer): string;
+  begin
+    Result := '';
+    var Watch := TStopwatch.StartNew;
+    try
+      if AWay = 'Execute' then
+        ADatabase.Connection.Execute(ASql)
+      else
+      begin
+        var Query := TQuery.Create(nil);
+        try
+          Query.Database := ADatabase;
+          Query.SQL.Text := ASql;
+          if Query.Params.Count > 0 then
+            Query.Params[0].AsInteger := 1;
+          if AWay = 'ExecSQL' then
+            Query.ExecSQL
+          else
+            Query.Open;
+        finally
+          Query.Free;
+        end;
+      end;
+    except
+      on E: Exception do
+        Result := E.Message;
+    end;
+    AMilliseconds := Watch.ElapsedMilliseconds;
+  end;
+
+  procedure CheckNext(const AWhat: string);
+  begin
+    var Milliseconds: Integer;
+    var Error := Ending('Execute', 'insert after', Milliseconds);
+    Check(Error = '', AName + ': the next statement runs after ' + AWhat, Error);
+  end;
+
+  { each case on a connection of its own: one that failed must not end the others }
+  procedure Renew;
+  begin
+    ADatabase.Connected := False;
+    ADatabase.Connected := True;
+    AServer.Forget;
+  end;
+
+begin
+  var Milliseconds: Integer;
+  for var Way in ['ExecSQL', 'ExecSQL with a parameter', 'Execute'] do
+  begin
+    Renew;
+    ADatabase.CommandTimeoutMs := 1000;
+    var Error := Ending(Way.Split([' '])[0], Endless + (if Way.Contains('parameter') then ' :p' else ''), Milliseconds);
+    var Unlimited := '';
+    try
+      ADatabase.CommandTimeoutMs := 0;
+    except
+      on E: Exception do
+        Unlimited := E.Message;
+    end;
+    Check(Unlimited = '', AName + ': the limit is lifted after ' + Way, Unlimited);
+    Check((Error <> '') and (Milliseconds < 2500), AName + ': the limit of a second ends ' + Way + ' while the rows come',
+      Format('%d ms, %s / %s', [Milliseconds, Error, AServer.Seen]));
+    CheckNext('the limit of ' + Way);
+  end;
+
+  for var Way in ['ExecSQL', 'Execute', 'Open'] do
+  begin
+    Renew;
+    var Stopper := TThread.CreateAnonymousThread(
+      procedure
+      begin
+        Sleep(500);
+        ADatabase.Connection.Interrupt;
+      end);
+    Stopper.FreeOnTerminate := False;
+    Stopper.Start;
+    var Error := Ending(Way, Endless, Milliseconds);
+    Stopper.WaitFor;
+    Stopper.Free;
+    Check((Error <> '') and (Milliseconds < 2000), AName + ': Interrupt ends ' + Way + ' while the rows come',
+      Format('%d ms, %s / %s', [Milliseconds, Error, AServer.Seen]));
+    CheckNext('Interrupt of ' + Way);
+  end;
+
+  { a reader that never waits for the server is between two rows when it is stopped. It takes some luck to meet that: more
+    than once, and later each time }
+  for var Way in ['ExecSQL', 'Execute', 'Open'] do
+  begin
+    var Late := '';
+    var After := '';
+    for var I := 1 to 8 do
+    begin
+      Renew;
+      var Pause := 200 + I * 13;
+      var Stopper := TThread.CreateAnonymousThread(
+        procedure
+        begin
+          Sleep(Pause);
+          ADatabase.Connection.Interrupt;
+        end);
+      Stopper.FreeOnTerminate := False;
+      Stopper.Start;
+      var Error := Ending(Way, Endless + ' crowded', Milliseconds);
+      Stopper.WaitFor;
+      Stopper.Free;
+      if (Error = '') or (Milliseconds > 1500) then
+        Late := Late + Format(' %d ms "%s"', [Milliseconds, Error]);
+      var Ignored: Integer;
+      Error := Ending('Execute', 'insert after', Ignored);
+      if Error <> '' then
+        After := After + ' "' + Error + '"';
+    end;
+    Check(Late = '', AName + ': Interrupt ends ' + Way + ' between two rows', Late);
+    Check(After = '', AName + ': and leaves nothing to the next statement after ' + Way, After);
+  end;
+
+  { nobody reads the rows at that moment }
+  Renew;
+  var Partly := TQuery.Create(nil);
+  try
+    Partly.Database := ADatabase;
+    Partly.FetchAll := False;
+    Partly.SQL.Text := Endless;
+    Partly.Open;
+    ADatabase.Connection.Interrupt;
+    Partly.Close;
+  finally
+    Partly.Free;
+  end;
+  CheckNext('Interrupt of rows nobody reads');
+
+  { the row a large BLOB is read from later; this server does not know the place of a row }
+  Renew;
+  ADatabase.Connection.GetBlobSize('goods', 'photo', '0x0102030405060708');
+  var Told := '';
+  try
+    ADatabase.Connection.ReadBlobChunk('goods', 'photo', '0x0102030405060708', 0, 100);
+  except
+    on E: EDatabaseError do
+      Told := E.Message;
+  end;
+  Check(Told.Contains('physloc'), AName + ': a part of a large BLOB that cannot be read is an error', Told);
+  Check(AServer.Count('WHERE %%physloc%% = 0x0102030405060708') = 2, AName + ': the row of a large BLOB is asked for by its place', AServer.Seen);
+end;
+
+{ the lists of the one table that a name means, with the values as the driver gives them: from left to right only }
+procedure CheckCatalog(AServer: TTransactionServer; ADatabase: TDatabase; const AName: string);
+
+  function ErrorOf(const ATable: string): string;
+  begin
+    Result := '';
+    try
+      ADatabase.Lease.Provider.GetColumns(ATable);
+    except
+      on E: EDatabaseError do
+        Result := E.Message;
+    end;
+  end;
+
+begin
+  AServer.HasCatalog := True;
+  var Provider := ADatabase.Lease.Provider;
+  Provider.SendCommand('invalidate_schema_cache');
+
+  var Told := '';
+  for var Entry in Provider.GetIndexes('my_table') do
+    Told := Told + Format('%s(%s)%s%s ', [Entry.Name, string.Join(',', Entry.Columns), if Entry.IsUnique then ' unique' else '',
+      if Entry.IsPartial then ' partial' else '']);
+  Check(Told = 'ux_place(shelf,box) unique ux_some(name) unique partial ', AName + ': the indexes of a table', Told);
+
+  Told := '';
+  for var Column in Provider.GetColumns('my_table') do
+    Told := Told + Column.Name + (if Column.PK > 0 then '* ' else if Column.NotNull then ' ' else '? ');
+  Check(Told = 'name shelf box ', AName + ': the columns are those of one table', Told);
+
+  Told := '';
+  for var Key in Provider.GetForeignKeys('my_table') do
+    Told := Told + Format('%s=%s.%s %s %s;', [Key.FromColumn, Key.ToTable, Key.ToColumn, Key.OnUpdate, Key.OnDelete]);
+  Check(Told = 'shelf=shelves.id NO ACTION CASCADE;', AName + ': the foreign keys are those of one table', Told);
+
+  Told := string.Join(',', Provider.GetRowKeyNames('my_table'));
+  Check(Told = 'shelf,box', AName + ': the key of a row is not that of another schema''s table', Told);
+
+  Told := '';
+  for var Table in TDbSchemaExtractor.Extract(Provider, 'copy', '').Tables do
+  begin
+    Told := Told + Table.Name;
+    for var Column in Table.Columns do
+      Told := Told + ' ' + Column.Name + (if Column.PrimaryKey then '*' else '');
+    Told := Told + ';';
+  end;
+  Check(Told = 'dbo_my_table name shelf box;myXtable other;sales_my_table code;', AName + ': the template has the tables of every schema', Told);
+
+  Told := ErrorOf('twice');
+  Check(Told.Contains('sales.twice') and Told.Contains('stock.twice'), AName + ': a name of two tables is an error', Told);
+  Told := ErrorOf('broken');
+  Check(Told <> '', AName + ': a value of a list that cannot be read is an error', Told);
+  Told := ErrorOf('missing');
+  Check((Told = '') and (Provider.GetIndexes('missing') = nil), AName + ': a table that is not there has nothing', Told);
+  Provider.SendCommand('invalidate_schema_cache');
+  AServer.HasCatalog := False;
+end;
+
+{ a BLOB read later, by the key its result gave }
+procedure CheckBlobKeys(AServer: TTransactionServer; ADatabase: TDatabase; const AName: string);
+begin
+  ADatabase.Connected := False;
+  ADatabase.Connected := True;
+  AServer.Forget;
+  var Rows := autofree ADatabase.Connection.QueryResult('select photo from pictures');
+  Check(Rows.Success and (Rows.RowCount = 2), AName + ': two rows with a BLOB', Rows.ErrorMessage);
+  Check(Rows.BlobList.Count = 2, AName + ': the hidden place of a row is no BLOB of the result', IntToStr(Rows.BlobList.Count));
+
+  for var I := 0 to 1 do
+  begin
+    var Key := Rows.BlobList[Rows.BlobList.Count div 2 * I].RowKey;
+    var Wanted := if I = 0 then 3 else 5;
+    var Name := AName + (if I = 0 then ': a key with letters' else ': a key of digits only');
+    var Size := ADatabase.Connection.GetBlobSize('pictures', 'photo', Key);
+    Check(Size = Wanted, Name + ' gives the size', Format('%s: %d', [Key, Size]));
+    var Bytes := ADatabase.Connection.ReadBlobChunk('pictures', 'photo', Key, 0, -1);
+    Check((Length(Bytes) = Wanted) and (Bytes[0] = I * 3 + 1), Name + ' gives the bytes', Format('%s: %d', [Key, Length(Bytes)]));
+  end;
+
+  { the same bytes without 0x, as a program may have kept them }
+  Check(ADatabase.Connection.GetBlobSize('pictures', 'photo', '2023000001000000') = 5,
+    AName + ': a key without 0x is no number', AServer.Seen);
+
+  for var Unknown in ['8', '0x0102', '2023000001000', '1 or 1=1', '(0,1)'] do
+  begin
+    AServer.Forget;
+    CheckUnknownKeys(ADatabase, AName, [Unknown]);
+    Check(AServer.Seen = '', AName + ': and the server is not asked', AServer.Seen);
+  end;
+end;
+
+{ ApplyUpdates takes a deleted row the server does not find for one that another user has deleted. The count must be the
+  statement's own: not hidden by SET NOCOUNT ON, not that of a trigger; and what cannot be known is no conflict. }
+procedure CheckDeletedRows(AServer: TTransactionServer; ADatabase: TDatabase; const AName: string);
+const
+  Conflict = '동시성';
+
+  function Apply(const ATable, ACustom: string; AIsNumber: Boolean): string;
+  begin
+    Result := '';
+    var Rows := autofree TMemoryDataSet.Create(nil);
+    if AIsNumber then
+      Rows.AddField('k', ftFloat)
+    else
+      Rows.AddField('k', ftInteger);
+    Rows.Open;
+    Rows.Append;
+    Rows.Fields[0].AsFloat := 7;
+    Rows.Post;
+    Rows.MergeChangeLog;
+    Rows.Delete;
+
+    var Query := autofree TQuery.Create(nil);
+    Query.Database := ADatabase;
+    Query.TableName := ATable;
+    Query.KeyFields := 'k';
+    Query.SQLDelete.Text := ACustom;
+    AServer.Forget;
+    try
+      if Query.ApplyDelta(Rows) <> 0 then
+        Result := 'errors';
+    except
+      on E: Exception do
+        Result := E.Message;
+    end;
+  end;
+
+  procedure Expect(const AWhat, AError, AWanted: string);
+  begin
+    Check((AError = '') and (AWanted = '') or (AWanted <> '') and AError.Contains(AWanted), AName + ', ' + AWhat,
+      AError + ' / ' + AServer.Seen + ' / ' + AServer.Saved);
+  end;
+
+begin
+  for var Text in ['delete from a where k = 1', ' /* x; */ Delete a; -- exec', 'with x as (select 1 a) delete x',
+    'update a set b = ''; exec'', [exec] = 1;'] do
+    Check(IsSingleChange(Text), AName + ', one statement: ' + Text);
+  for var Text in ['', 'exec p', 'delete a; delete b', 'delete a exec p', '{call p(1)}', 'set nocount on delete a'] do
+    Check(not IsSingleChange(Text), AName + ', more than one statement: ' + Text);
+
+  for var IsHidden in [False, True] do
+  begin
+    Run(ADatabase, if IsHidden then 'set nocount on' else 'set nocount off');
+    var Mode := if IsHidden then 'NOCOUNT ON: ' else 'NOCOUNT OFF: ';
+
+    Expect(Mode + 'a row that is there is deleted', Apply('orders', '', False), '');
+    Check(AServer.Saved.StartsWith('DELETE FROM'), AName + ', ' + Mode + 'and that is saved', AServer.Saved);
+    Check((AServer.Count('DELETE') = 1) and (AServer.Count('asked') = 0), AName + ', ' + Mode + 'in one request', AServer.Seen);
+    Expect(Mode + 'one that is gone is a conflict', Apply('nothing', '', False), Conflict);
+    Check(AServer.Saved = '', AName + ', ' + Mode + 'and nothing is saved', AServer.Saved);
+    Expect(Mode + 'a key with a fraction', Apply('orders', '', True), '');
+    Expect(Mode + 'and one that is gone', Apply('nothing', '', True), Conflict);
+    Expect(Mode + 'the count of a trigger is not taken for the statement''s', Apply('logged', '', False), '');
+    Expect(Mode + 'nor hides it a conflict', Apply('logged nothing', '', False), Conflict);
+    Expect(Mode + 'a trigger with a SELECT', Apply('talks', '', False), '');
+    Expect(Mode + 'a trigger with a SELECT, the row is gone', Apply('talks nothing', '', False), Conflict);
+    Expect(Mode + 'an error is told as it is', Apply('broken', '', False), 'PRIMARY KEY');
+    Expect(Mode + 'one that ends the transaction too', Apply('conversion', '', False), 'Conversion failed');
+
+    Expect(Mode + 'a text of the program', Apply('t', 'delete from orders where k = :k -- mine', False), '');
+    Expect(Mode + 'a text of the program, the row is gone', Apply('t', 'delete from nothing where k = :k;', False), Conflict);
+    Expect(Mode + 'a text without a parameter', Apply('t', 'delete from orders where k = 7', False), '');
+    Expect(Mode + 'a text without a parameter, the row is gone', Apply('t', 'delete from nothing where k = 7', False), Conflict);
+    Expect(Mode + 'a text without a parameter, an error', Apply('t', 'delete from broken where k = 7', False), 'PRIMARY KEY');
+    Expect(Mode + 'a procedure that tells its count', Apply('t', 'exec loud :k', False), '');
+    { the option holds in the procedure too: it tells nothing }
+    Expect(Mode + 'a procedure that tells its count, the row is gone', Apply('t', 'exec loud nothing, :k', False),
+      if IsHidden then '' else Conflict);
+    Expect(Mode + 'a procedure that tells nothing is no conflict', Apply('t', 'exec quiet :k', False), '');
+    Check(Run(ADatabase, 'insert after') = '', AName + ', ' + Mode + 'the connection goes on');
+  end;
+  Run(ADatabase, 'set nocount off');
+end;
+
 procedure CheckSqlServer(ADriver: TDatabaseDriver; const AName, AAddress: string);
 begin
   var Server := TTransactionServer.Create(TSqlServerSession);
@@ -1474,6 +2109,13 @@ begin
 
       CheckScope(Server, Database, AName);
       CheckRemarks(Server, Database, AName);
+      CheckDeletedRows(Server, Database, AName);
+      CheckUnread(Server, Database, AName, 'update broken', 'PRIMARY KEY');
+      CheckUnreadRows(Server, Database, AName);
+      CheckLostRows(Server, Database, AName);
+      CheckEndless(Server, Database, AName);
+      CheckBlobKeys(Server, Database, AName);
+      CheckCatalog(Server, Database, AName);
       CheckGone(Server, Database, AName);
       CheckLentAgain(Server, AName, if ADriver = dbODBC then 'odbc' else 'mssql', Format(AAddress, [Server.Port]));
     finally
@@ -1493,6 +2135,13 @@ begin
     try
       CheckScope(Server, Database, 'SQL Server with the old driver');
       CheckRemarks(Server, Database, 'SQL Server with the old driver');
+      CheckDeletedRows(Server, Database, 'SQL Server with the old driver');
+      CheckUnread(Server, Database, 'SQL Server with the old driver', 'update broken', 'PRIMARY KEY');
+      CheckUnreadRows(Server, Database, 'SQL Server with the old driver');
+      CheckLostRows(Server, Database, 'SQL Server with the old driver');
+      CheckEndless(Server, Database, 'SQL Server with the old driver');
+      CheckBlobKeys(Server, Database, 'SQL Server with the old driver');
+      CheckCatalog(Server, Database, 'SQL Server with the old driver');
     finally
       Database.Free;
     end;
@@ -1512,6 +2161,7 @@ begin
   var Database := Connect(dbSQLite, ':memory:');
   try
     Run(Database, 'create table t(id integer primary key, q integer not null on conflict rollback)');
+    CheckUnknownKeys(Database, 'SQLite', ['(0,1)', 'x']);
 
     { a plain failure ends the statement only }
     Database.StartTransaction;
@@ -1552,6 +2202,30 @@ begin
     Database.Connection.RollbackToSavepoint('s1');
     Run(Database, 'create table u(id integer)');
     Check((CommitAsProgramsDo(Database) = '') and (Rows(Database) = 3), 'SQLite: back to a savepoint, a create, and Commit');
+
+    CheckUnread(nil, Database, 'SQLite', 'select * from missing', 'missing');
+    Check((Database.Connection.QueryStr('select q from t where id = 77') = '') and (Database.Connection.QueryStr('select null') = ''),
+      'SQLite: QueryStr of no row and of NULL is empty');
+    var Provider := Database.Lease.Provider;
+    Check((Length(Provider.GetTables) = 2) and (Length(Provider.GetColumns('t')) = 2) and (Provider.GetSequences = nil),
+      'SQLite: the lists, and no sequences where nothing counts');
+    Run(Database, 'create table counted(id integer primary key autoincrement, name text collate nocase unique, t_id integer references t(id))');
+    Run(Database, 'insert into counted(name) values(''a'')');
+    var Detail := Provider.GetTableDetail('counted');
+    Check((Length(Provider.GetSequences) = 1) and (Length(Detail.Columns) = 3) and Detail.Columns[1].IsUnique and
+      (Detail.Columns[2].FKTable = 't') and (Length(Provider.GetIndexes('counted')) = 1) and
+      (Provider.GetIndexes('counted')[0].Columns[0] = 'name') and (Length(Provider.GetForeignKeys('counted')) = 1),
+      'SQLite: a table with all of them');
+    Run(Database, 'create view shown as select * from u');
+    Run(Database, 'drop table u');
+    var Told := '';
+    try
+      Told := IntToStr(Length(Provider.GetColumns('shown')));
+    except
+      on E: EDatabaseError do
+        Told := E.Message;
+    end;
+    Check(Told.Contains('"shown"') and Told.Contains('main.u'), 'SQLite: the columns of a view whose table is gone', Told);
   finally
     Database.Free;
   end;

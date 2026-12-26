@@ -76,7 +76,14 @@ type
     /// <param name="AFlags">
     ///   Open flags (LumiSqlite_OPEN_*)
     /// </param>
-    procedure Open(const AFilePath: string; AFlags: Integer = LumiSqlite_OPEN_READWRITE or LumiSqlite_OPEN_CREATE or LumiSqlite_OPEN_WAL);
+    /// <param name="AKey">
+    ///   Passphrase of an encrypted file. A new or empty file is encrypted from its first byte.
+    /// </param>
+    /// <remarks>
+    ///   주의: 열쇠가 있으면 <c>LumiSqlite_OPEN_WAL</c> 은 무시합니다. 있는 파일의 <c>journal_mode</c> 는 그대로이고 새 파일은
+    ///   <c>delete</c> 입니다. 암호화되지 않은 파일이면 예외가 나고 파일은 바뀌지 않습니다.
+    /// </remarks>
+    procedure Open(const AFilePath: string; AFlags: Integer = LumiSqlite_OPEN_READWRITE or LumiSqlite_OPEN_CREATE or LumiSqlite_OPEN_WAL; const AKey: string = '');
 
     /// <summary>
     ///   Close the database connection
@@ -239,6 +246,10 @@ type
     /// <summary>
     ///   Set encryption key. Must be called right after Open.
     /// </summary>
+    /// <remarks>
+    ///   주의: 새 파일에는 쓸 수 없습니다. 열쇠 없이 연 <c>Open</c> 이 이미 평문 파일을 만들었으므로 예외가 납니다.
+    ///   열쇠는 <c>Open</c> 의 <c>AKey</c> 로 주십시오.
+    /// </remarks>
     /// <param name="AKey">
     ///   Passphrase
     /// </param>
@@ -247,6 +258,11 @@ type
     /// <summary>
     ///   Change encryption key (re-encrypt entire database)
     /// </summary>
+    /// <remarks>
+    ///   주의: 이 연결의 열쇠만 바뀝니다. 같은 파일의 다른 연결(풀에 있는 것 포함)은 옛 열쇠로 남아, 그 뒤의 문장이 모두
+    ///   "file is not a database" 로 실패합니다. 혼자 연 연결에서 부르고, 나머지는 새 비밀번호로 다시 여십시오.
+    ///   다른 연결이 쓰는 중이거나 트랜잭션 안이면 예외가 나고 파일은 그대로입니다.
+    /// </remarks>
     /// <param name="ANewKey">
     ///   New passphrase. Empty string to decrypt.
     /// </param>
@@ -255,6 +271,10 @@ type
     /// <summary>
     ///   One-shot backup to file. Blocks until complete.
     /// </summary>
+    /// <remarks>
+    ///   암호화 DB 의 백업은 같은 비밀번호로 암호화됩니다. 임시 이름으로 다 쓴 뒤 제 이름으로 바꾸므로, 실패하면 있던 파일이
+    ///   그대로입니다. 다른 연결이 쓰는 동안에도 한 시점의 내용입니다.
+    /// </remarks>
     /// <param name="ADestPath">
     ///   Destination file path
     /// </param>
@@ -263,6 +283,10 @@ type
     /// <summary>
     ///   Restore database from a backup file. Blocks until complete.
     /// </summary>
+    /// <remarks>
+    ///   주의: 암호화 DB 에는 같은 비밀번호의 백업만 되돌립니다. 비밀번호가 다르거나 암호화되지 않은 백업이면 예외가 나고 DB 는
+    ///   그대로입니다.
+    /// </remarks>
     /// <param name="ASrcPath">
     ///   Source backup file path
     /// </param>
@@ -581,12 +605,16 @@ begin
     Result := FHandle;
 end;
 
-procedure TSQLiteDatabase.Open(const AFilePath: string; AFlags: Integer);
+procedure TSQLiteDatabase.Open(const AFilePath: string; AFlags: Integer; const AKey: string);
 var
   LRC: Integer;
   LMsg: string;
 begin
   Close;
+
+  { nothing is written to the file before its key }
+  if AKey <> '' then
+    AFlags := AFlags or LumiSqlite_OPEN_KEY;
 
   LRC := LumiSqlite_Open(PWideChar(AFilePath), AFlags, FHandle);
   if LRC <> LumiSqlite_OK then
@@ -600,6 +628,9 @@ begin
     end;
 
     { 주의: 경로에 열쇠가 붙어 있을 수 있다(file:…?key=…) — 가려서 넣는다. }
+    if LRC = LumiSqlite_NOTADB then
+      LMsg := 'file is not a database: the file is not encrypted, but a password was given'
+    else
     if LMsg = '' then
       LMsg := 'Failed to open database: ' + RedactConnectionString(AFilePath)
     else
@@ -646,13 +677,23 @@ begin
     ODS('[SQLite] worker handle open failed — metadata falls back to primary handle');
   end;
 
+  if AKey <> '' then
+  begin
+    try
+      SetKey(AKey);
+    except
+      Close;
+      raise;
+    end;
+  end;
+
   { 최소 지원 버전 검증 — 등록된 콜백으로 토스트 (30일 throttle).
     LumiSqlite_VersionString 은 래퍼 DLL 버전("1.0.0")이므로 SQLite 엔진 버전을
     반환하는 LumiSqlite_SQLiteVersionString 을 사용해야 한다 (그렇지 않으면 항상
     "1.0.0 < 최소 3.40.0" 로 오판해 매번 경고). }
   TDialectVersionPolicy.NotifyIfBelowMin('sqlite', string(LumiSqlite_SQLiteVersionString));
 
-  { 초기화 완료 후 hook — 메타 핸들 open·버전 검증까지 끝난 뒤에 호출한다.
+  { 초기화 완료 후 hook — 메타 핸들 open·키 적용·버전 검증까지 끝난 뒤에 호출한다.
     (primary open 직후에 부르면 메타 핸들이 아직 없어 반쪽 초기화 상태이고,
     암호화 DB 는 키 적용 전이라 hook 안의 SQL 함수 등록이 실패할 수 있다.)
     상위(app)가 사용자 정의 SQL 함수(ai_embed 등)를 primary 핸들에 등록한다.
@@ -833,36 +874,22 @@ begin
     if FCacheTablesValid then
       Exit(FCacheTables);
 
+    var LArr := MetaList(CallMetaAPI(MetaHandle, @LumiSqlite_GetTables));
     try
-      { Parse 는 TJsonBaseObject 를 먼저 생성하므로, as 캐스트 실패 시 누수를
-        막기 위해 기반 타입으로 받아 try 로 보호한 뒤 is 로 안전 분기한다. }
-      var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @LumiSqlite_GetTables));
-      if LBase = nil then
-        Exit;
+      SetLength(Result, LArr.Count);
 
-      try
-        if not (LBase is TJsonArray) then
-          Exit;
-
-        var LArr := TJsonArray(LBase);
-        SetLength(Result, LArr.Count);
-
-        for var I := 0 to LArr.Count - 1 do
-        begin
-          var LObj := LArr.O[I];
-          Result[I].Name := LObj.S['name'];
-          Result[I].TableType := LObj.S['type'];
-        end;
-
-        { 정상 파싱 완료 — 캐시 적재. }
-        FCacheTables := Result;
-        FCacheTablesValid := True;
-      finally
-        LBase.Free;
+      for var I := 0 to LArr.Count - 1 do
+      begin
+        var LObj := LArr.O[I];
+        Result[I].Name := LObj.S['name'];
+        Result[I].TableType := LObj.S['type'];
       end;
-    except
-      on E: Exception do
-        ODS('[SQLite] GetTables: %s', [E.Message]);
+
+      { 정상 파싱 완료 — 캐시 적재. }
+      FCacheTables := Result;
+      FCacheTablesValid := True;
+    finally
+      LArr.Free;
     end;
   finally
     FMetaCS.Leave;
@@ -887,40 +914,26 @@ begin
     if FCacheColumns.TryGetValue(UpperCase(ATable), Result) then
       Exit;
 
+    var LArr := MetaList(CallMetaAPI(MetaHandle, @LumiSqlite_GetColumns, ATable));
     try
-      { Parse 는 TJsonBaseObject 를 먼저 생성하므로, as 캐스트 실패 시 누수를
-        막기 위해 기반 타입으로 받아 try 로 보호한 뒤 is 로 안전 분기한다. }
-      var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @LumiSqlite_GetColumns, ATable));
-      if LBase = nil then
-        Exit;
+      SetLength(Result, LArr.Count);
 
-      try
-        if not (LBase is TJsonArray) then
-          Exit;
-
-        var LArr := TJsonArray(LBase);
-        SetLength(Result, LArr.Count);
-
-        for var I := 0 to LArr.Count - 1 do
-        begin
-          var LObj := LArr.O[I];
-          Result[I].Name := LObj.S['name'];
-          Result[I].ColType := LObj.S['type'];
-          Result[I].NotNull := LObj.B['notnull'];
-          Result[I].PK := LObj.I['pk'];
-          Result[I].HasDefault := not LObj.IsNull('dflt_value');
-          if Result[I].HasDefault then
-            Result[I].DefaultValue := LObj.S['dflt_value'];
-        end;
-
-        { 정상 파싱 완료 — 캐시 적재. }
-        FCacheColumns.AddOrSetValue(UpperCase(ATable), Result);
-      finally
-        LBase.Free;
+      for var I := 0 to LArr.Count - 1 do
+      begin
+        var LObj := LArr.O[I];
+        Result[I].Name := LObj.S['name'];
+        Result[I].ColType := LObj.S['type'];
+        Result[I].NotNull := LObj.B['notnull'];
+        Result[I].PK := LObj.I['pk'];
+        Result[I].HasDefault := not LObj.IsNull('dflt_value');
+        if Result[I].HasDefault then
+          Result[I].DefaultValue := LObj.S['dflt_value'];
       end;
-    except
-      on E: Exception do
-        ODS('[SQLite] GetColumns: %s', [E.Message]);
+
+      { 정상 파싱 완료 — 캐시 적재. }
+      FCacheColumns.AddOrSetValue(UpperCase(ATable), Result);
+    finally
+      LArr.Free;
     end;
   finally
     FMetaCS.Leave;
@@ -945,43 +958,30 @@ begin
     if FCacheIndexes.TryGetValue(UpperCase(ATable), Result) then
       Exit;
 
+    var LArr := MetaList(CallMetaAPI(MetaHandle, @LumiSqlite_GetIndexes, ATable));
     try
-      { Parse 는 TJsonBaseObject 를 먼저 생성하므로, as 캐스트 실패 시 누수를
-        막기 위해 기반 타입으로 받아 try 로 보호한 뒤 is 로 안전 분기한다. }
-      var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @LumiSqlite_GetIndexes, ATable));
-      if LBase = nil then
-        Exit;
+      SetLength(Result, LArr.Count);
 
-      try
-        if not (LBase is TJsonArray) then
-          Exit;
+      for var I := 0 to LArr.Count - 1 do
+      begin
+        var LObj := LArr.O[I];
+        Result[I].Name := LObj.S['name'];
+        Result[I].IsUnique := LObj.B['unique'];
+        Result[I].IsPartial := LObj.B['partial'];
 
-        var LArr := TJsonArray(LBase);
-        SetLength(Result, LArr.Count);
+        var LCols := LObj.A['columns'];
+        if LCols = nil then
+          Continue;
 
-        for var I := 0 to LArr.Count - 1 do
-        begin
-          var LObj := LArr.O[I];
-          Result[I].Name := LObj.S['name'];
-          Result[I].IsUnique := LObj.B['unique'];
-
-          var LCols := LObj.A['columns'];
-          if LCols = nil then
-            Continue;
-
-          SetLength(Result[I].Columns, LCols.Count);
-          for var J := 0 to LCols.Count - 1 do
-            Result[I].Columns[J] := LCols.S[J];
-        end;
-
-        { 정상 파싱 완료 — 캐시 적재. }
-        FCacheIndexes.AddOrSetValue(UpperCase(ATable), Result);
-      finally
-        LBase.Free;
+        SetLength(Result[I].Columns, LCols.Count);
+        for var J := 0 to LCols.Count - 1 do
+          Result[I].Columns[J] := LCols.S[J];
       end;
-    except
-      on E: Exception do
-        ODS('[SQLite] GetIndexes: %s', [E.Message]);
+
+      { 정상 파싱 완료 — 캐시 적재. }
+      FCacheIndexes.AddOrSetValue(UpperCase(ATable), Result);
+    finally
+      LArr.Free;
     end;
   finally
     FMetaCS.Leave;
@@ -1006,38 +1006,24 @@ begin
     if FCacheForeignKeys.TryGetValue(UpperCase(ATable), Result) then
       Exit;
 
+    var LArr := MetaList(CallMetaAPI(MetaHandle, @Data.Sql.SQLite.Api.LumiSqlite_GetForeignKeys, ATable));
     try
-      { Parse 는 TJsonBaseObject 를 먼저 생성하므로, as 캐스트 실패 시 누수를
-        막기 위해 기반 타입으로 받아 try 로 보호한 뒤 is 로 안전 분기한다. }
-      var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @Data.Sql.SQLite.Api.LumiSqlite_GetForeignKeys, ATable));
-      if LBase = nil then
-        Exit;
+      SetLength(Result, LArr.Count);
 
-      try
-        if not (LBase is TJsonArray) then
-          Exit;
-
-        var LArr := TJsonArray(LBase);
-        SetLength(Result, LArr.Count);
-
-        for var I := 0 to LArr.Count - 1 do
-        begin
-          var LObj := LArr.O[I];
-          Result[I].FromColumn := LObj.S['from'];
-          Result[I].ToTable := LObj.S['table'];
-          Result[I].ToColumn := LObj.S['to'];
-          Result[I].OnUpdate := LObj.S['on_update'];
-          Result[I].OnDelete := LObj.S['on_delete'];
-        end;
-
-        { 정상 파싱 완료 — 캐시 적재. }
-        FCacheForeignKeys.AddOrSetValue(UpperCase(ATable), Result);
-      finally
-        LBase.Free;
+      for var I := 0 to LArr.Count - 1 do
+      begin
+        var LObj := LArr.O[I];
+        Result[I].FromColumn := LObj.S['from'];
+        Result[I].ToTable := LObj.S['table'];
+        Result[I].ToColumn := LObj.S['to'];
+        Result[I].OnUpdate := LObj.S['on_update'];
+        Result[I].OnDelete := LObj.S['on_delete'];
       end;
-    except
-      on E: Exception do
-        ODS('[SQLite] GetForeignKeys: %s', [E.Message]);
+
+      { 정상 파싱 완료 — 캐시 적재. }
+      FCacheForeignKeys.AddOrSetValue(UpperCase(ATable), Result);
+    finally
+      LArr.Free;
     end;
   finally
     FMetaCS.Leave;
@@ -1062,35 +1048,21 @@ begin
     if FCacheTriggers.TryGetValue(UpperCase(ATable), Result) then
       Exit;
 
+    var LArr := MetaList(CallMetaAPI(MetaHandle, @Data.Sql.SQLite.Api.LumiSqlite_GetTriggers, ATable));
     try
-      { Parse 는 TJsonBaseObject 를 먼저 생성하므로, as 캐스트 실패 시 누수를
-        막기 위해 기반 타입으로 받아 try 로 보호한 뒤 is 로 안전 분기한다. }
-      var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @Data.Sql.SQLite.Api.LumiSqlite_GetTriggers, ATable));
-      if LBase = nil then
-        Exit;
+      SetLength(Result, LArr.Count);
 
-      try
-        if not (LBase is TJsonArray) then
-          Exit;
-
-        var LArr := TJsonArray(LBase);
-        SetLength(Result, LArr.Count);
-
-        for var I := 0 to LArr.Count - 1 do
-        begin
-          var LObj := LArr.O[I];
-          Result[I].Name := LObj.S['name'];
-          Result[I].SQL := LObj.S['sql'];
-        end;
-
-        { 정상 파싱 완료 — 캐시 적재. }
-        FCacheTriggers.AddOrSetValue(UpperCase(ATable), Result);
-      finally
-        LBase.Free;
+      for var I := 0 to LArr.Count - 1 do
+      begin
+        var LObj := LArr.O[I];
+        Result[I].Name := LObj.S['name'];
+        Result[I].SQL := LObj.S['sql'];
       end;
-    except
-      on E: Exception do
-        ODS('[SQLite] GetTriggers: %s', [E.Message]);
+
+      { 정상 파싱 완료 — 캐시 적재. }
+      FCacheTriggers.AddOrSetValue(UpperCase(ATable), Result);
+    finally
+      LArr.Free;
     end;
   finally
     FMetaCS.Leave;
@@ -1119,8 +1091,6 @@ begin
     LBuf[High(LBuf)] := #0;
 
     try
-      { Parse 는 TJsonBaseObject 를 먼저 생성하므로, as 캐스트 실패 시 누수를
-        막기 위해 기반 타입으로 받아 try 로 보호한 뒤 is 로 안전 분기한다. }
       var LBase := TJsonBaseObject.Parse(PChar(@LBuf[0]));
       if LBase = nil then
         Exit;
@@ -1138,7 +1108,7 @@ begin
         LBase.Free;
       end;
     except
-      { 다른 메타데이터 getter 와 동일하게 파싱 실패를 흡수하고 기본값 반환. }
+      { 파싱 실패를 흡수하고 기본값 반환. }
       on E: Exception do
         ODS('[SQLite] GetDBInfo: %s', [E.Message]);
     end;
@@ -1189,72 +1159,54 @@ begin
     if FCacheTableInfo.TryGetValue(UpperCase(ATable), Result) then
       Exit;
 
+    var LRoot := MetaObject(CallMetaAPI(MetaHandle, @LumiSqlite_GetTableInfo, ATable, META_BUF_LARGE));
     try
-      var LJSON := CallMetaAPI(MetaHandle, @LumiSqlite_GetTableInfo, ATable, META_BUF_LARGE);
-      if LJSON = '' then
-        Exit;
+      Result.Name := LRoot.S['name'];
+      Result.WithoutRowId := LRoot.B['without_rowid'];
+      Result.IsStrict := LRoot.B['strict'];
 
-      { Parse 는 TJsonBaseObject 를 먼저 생성하므로, as 캐스트 실패 시 누수를
-        막기 위해 기반 타입으로 받아 try 로 보호한 뒤 is 로 안전 분기한다. }
-      var LBase := TJsonBaseObject.Parse(LJSON);
-      if LBase = nil then
-        Exit;
-
-      try
-        if not (LBase is TJsonObject) then
-          Exit;
-
-        var LRoot := TJsonObject(LBase);
-        Result.Name := LRoot.S['name'];
-        Result.WithoutRowId := LRoot.B['without_rowid'];
-        Result.IsStrict := LRoot.B['strict'];
-
-        { Columns }
-        var LCols := LRoot.A['columns'];
-        if LCols <> nil then
+      { Columns }
+      var LCols := LRoot.A['columns'];
+      if LCols <> nil then
+      begin
+        SetLength(Result.Columns, LCols.Count);
+        for var I := 0 to LCols.Count - 1 do
         begin
-          SetLength(Result.Columns, LCols.Count);
-          for var I := 0 to LCols.Count - 1 do
-          begin
-            var LObj := LCols.O[I];
-            LCol := Default(TColumnDetail);
-            LCol.Cid := LObj.I['cid'];
-            LCol.Name := LObj.S['name'];
-            LCol.ColType := LObj.S['type'];
-            LCol.PK := LObj.I['pk'];
-            LCol.NotNull := LObj.B['notnull'];
-            LCol.IsUnique := LObj.B['unique'];
-            LCol.HasDefault := not LObj.IsNull('dflt_value');
-            if LCol.HasDefault then
-              LCol.DefaultValue := LObj.S['dflt_value'];
-            LCol.FKTable := LObj.S['fk_table'];
-            LCol.FKColumn := LObj.S['fk_column'];
-            LCol.FKOnUpdate := LObj.S['fk_on_update'];
-            LCol.FKOnDelete := LObj.S['fk_on_delete'];
-            LCol.CheckExpr := LObj.S['check'];
-            LCol.Collation := LObj.S['collate'];
-            LCol.Generated := LObj.I['generated'];
-            Result.Columns[I] := LCol;
-          end;
+          var LObj := LCols.O[I];
+          LCol := Default(TColumnDetail);
+          LCol.Cid := LObj.I['cid'];
+          LCol.Name := LObj.S['name'];
+          LCol.ColType := LObj.S['type'];
+          LCol.PK := LObj.I['pk'];
+          LCol.NotNull := LObj.B['notnull'];
+          LCol.IsUnique := LObj.B['unique'];
+          LCol.HasDefault := not LObj.IsNull('dflt_value');
+          if LCol.HasDefault then
+            LCol.DefaultValue := LObj.S['dflt_value'];
+          LCol.FKTable := LObj.S['fk_table'];
+          LCol.FKColumn := LObj.S['fk_column'];
+          LCol.FKOnUpdate := LObj.S['fk_on_update'];
+          LCol.FKOnDelete := LObj.S['fk_on_delete'];
+          LCol.CheckExpr := LObj.S['check'];
+          LCol.Collation := LObj.S['collate'];
+          LCol.Generated := LObj.I['generated'];
+          Result.Columns[I] := LCol;
         end;
-
-        { Table-level checks }
-        var LChecks := LRoot.A['checks'];
-        if (LChecks <> nil) and (LChecks.Count > 0) then
-        begin
-          SetLength(Result.TableChecks, LChecks.Count);
-          for var I := 0 to LChecks.Count - 1 do
-            Result.TableChecks[I] := LChecks.S[I];
-        end;
-
-        { 정상 파싱 완료 — 캐시 적재. }
-        FCacheTableInfo.AddOrSetValue(UpperCase(ATable), Result);
-      finally
-        LBase.Free;
       end;
-    except
-      on E: Exception do
-        ODS('[SQLite] GetTableInfo: %s', [E.Message]);
+
+      { Table-level checks }
+      var LChecks := LRoot.A['checks'];
+      if (LChecks <> nil) and (LChecks.Count > 0) then
+      begin
+        SetLength(Result.TableChecks, LChecks.Count);
+        for var I := 0 to LChecks.Count - 1 do
+          Result.TableChecks[I] := LChecks.S[I];
+      end;
+
+      { 정상 파싱 완료 — 캐시 적재. }
+      FCacheTableInfo.AddOrSetValue(UpperCase(ATable), Result);
+    finally
+      LRoot.Free;
     end;
   finally
     FMetaCS.Leave;
@@ -1291,6 +1243,10 @@ begin
 
     SetLength(LBuf, META_BUF_SIZE);
     var LNeeded := LumiSqlite_IntegrityCheck(MetaHandle, @LBuf[0], META_BUF_SIZE);
+
+    { a file that could not be checked is not one without a finding }
+    if LNeeded < 0 then
+      Exit(string(LumiSqlite_GetErrorMessage(MetaHandle)));
     if LNeeded >= META_BUF_SIZE then
     begin
       SetLength(LBuf, LNeeded + 1);
@@ -1403,7 +1359,8 @@ begin
     begin
       LumiSqlite_Close(FMetaHandle);
       FMetaHandle := nil;
-      LRC := LumiSqlite_Open(PWideChar(FilePath), LumiSqlite_OPEN_READWRITE or LumiSqlite_OPEN_WAL, FMetaHandle);
+      LRC := LumiSqlite_Open(PWideChar(FilePath), LumiSqlite_OPEN_READWRITE or
+        (if ANewKey <> '' then LumiSqlite_OPEN_KEY else LumiSqlite_OPEN_WAL), FMetaHandle);
       if (LRC = LumiSqlite_OK) and (FMetaHandle <> nil) then
       begin
         LRC := LumiSqlite_Key(FMetaHandle, PWideChar(ANewKey));
@@ -1446,7 +1403,6 @@ end;
 function TSQLiteDatabase.GetColumnMetadata(const ATable, AColumn: string): string;
 var
   LBuf: array[0..1023] of WideChar;
-  LRC: Integer;
 begin
   if FHandle = nil then
     Exit('');
@@ -1461,8 +1417,9 @@ begin
       Exit('');
     end;
 
-    LRC := LumiSqlite_TableColumnMetadata(MetaHandle, PWideChar(ATable), PWideChar(AColumn), @LBuf[0], Length(LBuf));
-    if LRC <> LumiSqlite_OK then
+    { the length of the text, or an error below zero }
+    var TextLength := LumiSqlite_TableColumnMetadata(MetaHandle, PWideChar(ATable), PWideChar(AColumn), @LBuf[0], Length(LBuf));
+    if TextLength <= 0 then
       Exit('');
 
     { DLL 이 NUL 종단을 빠뜨려도 버퍼를 넘어 스캔하지 않도록 보장. }
@@ -1483,6 +1440,8 @@ begin
   LRC := LumiSqlite_RestoreFromFile(FHandle, PWideChar(ASrcPath));
   if LRC <> LumiSqlite_OK then
     raise ESQLiteError.Create(LRC, LumiSqlite_GetErrorMessage(FHandle));
+
+  InvalidateSchemaCache;
 end;
 
 procedure TSQLiteDatabase.WalCheckpoint(AMode: Integer);

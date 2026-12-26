@@ -17,8 +17,9 @@ type
 { The table a SELECT reads: '' when it reads none or several (a join, a list of tables, a sub-query) }
 function SelectTable(const ASelect: string): string;
 
-{ The statements for ASelect with the columns AColumns it returns (what a run of it says) and the key AKeys (empty:
-  the column named id, else the first). False, why in AReason: no single table, no columns }
+{ The statements for ASelect with the columns AColumns it returns (what a run of it says) and the key AKeys. A key
+  that is not known, or not whole among the columns, is not guessed: UPDATE and DELETE are left empty then, AReason
+  says so. False, why in AReason: no single table, no columns }
 function GenerateModifySql(const ASelect: string; const AColumns, AKeys: TArray<string>; out AResult: TModifySql;
   out AReason: string): Boolean;
 
@@ -26,12 +27,13 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Character;
+  System.SysUtils, System.Character, System.Lang;
 {$ENDREGION}
 
-const
+resourcestring
   SModifyNoTable = 'SELECT 가 테이블 하나만 읽어야 만들 수 있습니다';
   SModifyNoColumns = '열 이름을 알 수 없습니다 - 먼저 실행해 보세요';
+  SModifyNoKey = '행 하나를 가리키는 열(기본 키나 NOT NULL 고유 색인)을 SELECT 에서 찾지 못해 UPDATE 와 DELETE 는 만들지 않았습니다. KeyFields 에 적어 주세요';
 
 { a name is written bare when it is plain, else in double quotes }
 function NameInSql(const AName: string): string;
@@ -143,25 +145,22 @@ begin
   AResult.Table := SelectTable(ASelect);
   if AResult.Table = '' then
   begin
-    AReason := SModifyNoTable;
+    AReason := SRes(@SModifyNoTable);
     Exit;
   end;
   if Length(AColumns) = 0 then
   begin
-    AReason := SModifyNoColumns;
+    AReason := SRes(@SModifyNoColumns);
     Exit;
   end;
 
-  var LKeys := AKeys;
-  if Length(LKeys) = 0 then
+  var LKeyFound := Length(AKeys) > 0;
+  for var LKey in AKeys do
   begin
-    LKeys := [AColumns[0]];
+    var LFound := False;
     for var LColumn in AColumns do
-      if SameText(LColumn, 'id') then
-      begin
-        LKeys := [LColumn];
-        Break;
-      end;
+      LFound := LFound or SameText(LColumn, LKey);
+    LKeyFound := LKeyFound and LFound;
   end;
 
   var LNames := '';
@@ -170,7 +169,7 @@ begin
   for var LColumn in AColumns do
   begin
     var LIsKey := False;
-    for var LKey in LKeys do
+    for var LKey in AKeys do
       if SameText(LKey, LColumn) then
         LIsKey := True;
     if LNames <> '' then
@@ -188,21 +187,39 @@ begin
     end;
   end;
 
+  AResult.Insert := 'INSERT INTO ' + AResult.Table + sLineBreak + '  (' + LNames + ')' + sLineBreak + 'VALUES' + sLineBreak +
+    '  (' + LValues + ')';
+  Result := True;
+  if not LKeyFound then
+  begin
+    AReason := SRes(@SModifyNoKey);
+    Exit;
+  end;
+
   var LWhere := '';
-  for var LKey in LKeys do
+  for var LKey in AKeys do
   begin
     if LWhere <> '' then
       LWhere := LWhere + ' AND ';
     LWhere := LWhere + NameInSql(LKey) + ' = ' + ParamName('OLD_' + LKey);
   end;
 
-  AResult.Insert := 'INSERT INTO ' + AResult.Table + sLineBreak + '  (' + LNames + ')' + sLineBreak + 'VALUES' + sLineBreak +
-    '  (' + LValues + ')';
   { every column is a key: nothing to set - the statement is left out }
   if LSets <> '' then
     AResult.Update := 'UPDATE ' + AResult.Table + sLineBreak + '   SET ' + LSets + sLineBreak + ' WHERE ' + LWhere;
   AResult.Delete := 'DELETE FROM ' + AResult.Table + sLineBreak + ' WHERE ' + LWhere;
-  Result := True;
 end;
+
+var
+  ModifySqlTexts: array[0..2] of TResStringItem;
+
+initialization
+  ModifySqlTexts[0].Res := @SModifyNoTable; ModifySqlTexts[0].Name := 'SModifyNoTable';
+  ModifySqlTexts[1].Res := @SModifyNoColumns; ModifySqlTexts[1].Name := 'SModifyNoColumns';
+  ModifySqlTexts[2].Res := @SModifyNoKey; ModifySqlTexts[2].Name := 'SModifyNoKey';
+  RegisterLangStrings('Data.Sql.ModifySql', ModifySqlTexts);
+
+finalization
+  UnregisterLangStrings(ModifySqlTexts);
 
 end.

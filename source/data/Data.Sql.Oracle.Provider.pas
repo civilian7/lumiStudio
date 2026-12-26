@@ -100,6 +100,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Data.Sql.Connection.Common,
   Data.Sql.Manager,
   System.Lang,
   System.Log,
@@ -317,11 +318,11 @@ begin
   Result[0].Name := 'version';
   Result[0].Value := string(LumiOracle_ServerVersion(OraDatabase.Handle));
   Result[1].Name := 'character_set';
-  Result[1].Value := LConn.QueryStr('SELECT VALUE FROM NLS_DATABASE_PARAMETERS WHERE PARAMETER = ''NLS_CHARACTERSET''');
+  TConnectionCommon.TryQueryStr(LConn, 'SELECT VALUE FROM NLS_DATABASE_PARAMETERS WHERE PARAMETER = ''NLS_CHARACTERSET''', Result[1].Value);
   Result[2].Name := 'nls_language';
-  Result[2].Value := LConn.QueryStr('SELECT VALUE FROM NLS_DATABASE_PARAMETERS WHERE PARAMETER = ''NLS_LANGUAGE''');
+  TConnectionCommon.TryQueryStr(LConn, 'SELECT VALUE FROM NLS_DATABASE_PARAMETERS WHERE PARAMETER = ''NLS_LANGUAGE''', Result[2].Value);
   Result[3].Name := 'instance_name';
-  Result[3].Value := LConn.QueryStr('SELECT SYS_CONTEXT(''USERENV'', ''INSTANCE_NAME'') FROM DUAL');
+  TConnectionCommon.TryQueryStr(LConn, 'SELECT SYS_CONTEXT(''USERENV'', ''INSTANCE_NAME'') FROM DUAL', Result[3].Value);
 end;
 
 function TOracleProvider.GetFunctions: TArray<TNavRoutineInfo>;
@@ -330,29 +331,17 @@ begin
   if not GetConnected then
     Exit;
 
-  try
-    var LQR := FConnection.Query(
-      'SELECT OBJECT_NAME FROM ALL_PROCEDURES ' +
-      'WHERE OBJECT_TYPE=''FUNCTION'' AND OWNER=USER ORDER BY OBJECT_NAME');
+  var LQR := ListOf(
+    'SELECT OBJECT_NAME FROM ALL_PROCEDURES ' +
+    'WHERE OBJECT_TYPE=''FUNCTION'' AND OWNER=USER ORDER BY OBJECT_NAME');
 
-    if (LQR <> nil) and LQR.Success then
-    begin
-      SetLength(Result, LQR.RowCount);
-      for var I := 0 to LQR.RowCount - 1 do
-      begin
-        Result[I].Name := LQR.GetCell(0, I);
-        Result[I].RoutineType := 'FUNCTION';
-        Result[I].ReturnType := '';
-        Result[I].Language := '';
-      end;
-    end;
-  except
-    on E: Exception do
-    begin
-      // 읽기 전용 조회 — 실패해도 빈 목록으로 처리하되 빌드 구성과 무관하게 로깅
-      TLog.Instance.Error(
-        Format('Oracle GetFunctions 실패: %s: %s', [E.ClassName, E.Message]), 'Oracle');
-    end;
+  SetLength(Result, LQR.RowCount);
+  for var I := 0 to LQR.RowCount - 1 do
+  begin
+    Result[I].Name := LQR.GetCell(0, I);
+    Result[I].RoutineType := 'FUNCTION';
+    Result[I].ReturnType := '';
+    Result[I].Language := '';
   end;
 end;
 
@@ -362,28 +351,16 @@ begin
   if not GetConnected then
     Exit;
 
-  try
-    var LQR := FConnection.Query(
-      'SELECT OBJECT_NAME FROM ALL_PROCEDURES ' +
-      'WHERE OBJECT_TYPE=''PROCEDURE'' AND OWNER=USER ORDER BY OBJECT_NAME');
-    if (LQR <> nil) and LQR.Success then
-    begin
-      SetLength(Result, LQR.RowCount);
-      for var I := 0 to LQR.RowCount - 1 do
-      begin
-        Result[I].Name := LQR.GetCell(0, I);
-        Result[I].RoutineType := 'PROCEDURE';
-        Result[I].ReturnType := '';
-        Result[I].Language := '';
-      end;
-    end;
-  except
-    on E: Exception do
-    begin
-      // 읽기 전용 조회 — 실패해도 빈 목록으로 처리하되 빌드 구성과 무관하게 로깅
-      TLog.Instance.Error(
-        Format('Oracle GetProcedures 실패: %s: %s', [E.ClassName, E.Message]), 'Oracle');
-    end;
+  var LQR := ListOf(
+    'SELECT OBJECT_NAME FROM ALL_PROCEDURES ' +
+    'WHERE OBJECT_TYPE=''PROCEDURE'' AND OWNER=USER ORDER BY OBJECT_NAME');
+  SetLength(Result, LQR.RowCount);
+  for var I := 0 to LQR.RowCount - 1 do
+  begin
+    Result[I].Name := LQR.GetCell(0, I);
+    Result[I].RoutineType := 'PROCEDURE';
+    Result[I].ReturnType := '';
+    Result[I].Language := '';
   end;
 end;
 
@@ -393,28 +370,16 @@ begin
   if not GetConnected then
     Exit;
 
-  try
-    var LQR := FConnection.Query(
-      'SELECT SEQUENCE_NAME, LAST_NUMBER, INCREMENT_BY FROM ALL_SEQUENCES ' +
-      'WHERE SEQUENCE_OWNER=USER ORDER BY SEQUENCE_NAME');
+  var LQR := ListOf(
+    'SELECT SEQUENCE_NAME, LAST_NUMBER, INCREMENT_BY FROM ALL_SEQUENCES ' +
+    'WHERE SEQUENCE_OWNER=USER ORDER BY SEQUENCE_NAME');
 
-    if (LQR <> nil) and LQR.Success then
-    begin
-      SetLength(Result, LQR.RowCount);
-      for var I := 0 to LQR.RowCount - 1 do
-      begin
-        Result[I].Name := LQR.GetCell(0, I);
-        Result[I].CurrentValue := StrToInt64Def(LQR.GetCell(1, I), 0);
-        Result[I].Increment := StrToInt64Def(LQR.GetCell(2, I), 1);
-      end;
-    end;
-  except
-    on E: Exception do
-    begin
-      // 읽기 전용 조회 — 실패해도 빈 목록으로 처리하되 빌드 구성과 무관하게 로깅
-      TLog.Instance.Error(
-        Format('Oracle GetSequences 실패: %s: %s', [E.ClassName, E.Message]), 'Oracle');
-    end;
+  SetLength(Result, LQR.RowCount);
+  for var I := 0 to LQR.RowCount - 1 do
+  begin
+    Result[I].Name := LQR.GetCell(0, I);
+    Result[I].CurrentValue := StrToInt64Def(LQR.GetCell(1, I), 0);
+    Result[I].Increment := StrToInt64Def(LQR.GetCell(2, I), 1);
   end;
 end;
 

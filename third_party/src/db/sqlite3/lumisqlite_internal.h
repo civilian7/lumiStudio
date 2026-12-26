@@ -9,6 +9,11 @@
 #include "sqlite3mc.h"
 #include "lumisqlite.h"
 #include <string>
+
+/* lumisqlite3mc.c */
+extern "C" int lumi_sqlite3_is_encrypted(sqlite3* db);
+extern "C" int lumi_sqlite3_copy_key(sqlite3* pFrom, sqlite3* pTo);
+
 #include <mutex>
 #include <vector>
 
@@ -42,6 +47,7 @@ struct SQLiteDB {
     sqlite3*     primary;       // UI thread (metadata, PRAGMA)
     sqlite3*     meta;        // Worker thread (query, export)
     std::wstring filePath;
+    std::string  password;      // 마지막으로 받은 열쇠 글. salt 가 다른 옛 백업을 되돌릴 때만 쓴다
     std::wstring lastError;
     int          lastErrorCode;
     bool         readOnly;

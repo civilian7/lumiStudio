@@ -253,4 +253,14 @@ end;
 
 {$ENDREGION}
 
+var
+  PostgreSQLDialectTexts: array[0..0] of TResStringItem;
+
+initialization
+  PostgreSQLDialectTexts[0].Res := @SParamPlaceholderIndexMustBePositive; PostgreSQLDialectTexts[0].Name := 'SParamPlaceholderIndexMustBePositive';
+  RegisterLangStrings('Data.Sql.PostgreSQL.Dialect', PostgreSQLDialectTexts);
+
+finalization
+  UnregisterLangStrings(PostgreSQLDialectTexts);
+
 end.

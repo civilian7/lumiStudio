@@ -32,6 +32,7 @@ const
   LumiSqlite_CANTOPEN   = 14;
   LumiSqlite_CONSTRAINT = 19;
   LumiSqlite_MISUSE     = 21;
+  LumiSqlite_NOTADB     = 26;
   LumiSqlite_RANGE      = 25;
   LumiSqlite_ROW        = 100;
   LumiSqlite_DONE       = 101;
@@ -48,6 +49,11 @@ const
   ///   지정하지 않으면 메타 조회가 primary 연결로 폴백하므로 기능 차이는 없습니다.
   /// </summary>
   LumiSqlite_OPEN_META      = $10;
+  /// <summary>
+  ///   열쇠가 <see cref="LumiSqlite_Key"/> 로 뒤따릅니다. 그 전에는 파일에 아무것도 쓰지 않으며
+  ///   <c>LumiSqlite_OPEN_WAL</c> 은 무시합니다. 새 파일은 열쇠를 걸 때 암호화된 채로 만들어집니다.
+  /// </summary>
+  LumiSqlite_OPEN_KEY       = $20;
   { 구 이름 — 새 코드는 LumiSqlite_OPEN_META 를 쓴다. }
   LumiSqlite_OPEN_WORKER    = LumiSqlite_OPEN_META deprecated 'LumiSqlite_OPEN_META 를 사용하십시오';
 
@@ -118,7 +124,10 @@ type
 { ── Lifecycle ── }
 
 /// <summary>지정한 플래그로 SQLite 데이터베이스를 열고 <paramref name="AOutDB"/>에 연결 핸들을 돌려줍니다.</summary>
-/// <remarks>주의: <c>LumiSqlite_OPEN_WAL</c>로 열기에 성공해도 WAL 모드 전환이 보장되지는 않습니다.</remarks>
+/// <remarks>
+///   주의: <c>LumiSqlite_OPEN_WAL</c>로 열기에 성공해도 WAL 모드 전환이 보장되지는 않습니다. 열쇠가 있는 연결
+///   (<c>LumiSqlite_OPEN_KEY</c>, 경로의 <c>key=</c>)에서는 무시합니다.
+/// </remarks>
 function LumiSqlite_Open(AFilePath: PWideChar; AFlags: Integer; out AOutDB: HSQLiteDB): Integer; stdcall; external SQLiteDll delayed;
 /// <summary>주 연결과 메타데이터 연결을 닫고 DB 핸들을 해제합니다.</summary>
 /// <remarks>닫기 전에 이 연결로 만든 문과 BLOB 핸들을 정리합니다.</remarks>
@@ -235,7 +244,7 @@ function LumiSqlite_IsAutoCommit(ADB: HSQLiteDB): Integer; stdcall; external SQL
 { ── PRAGMA ── }
 
 /// <summary>주 연결에서 지정한 PRAGMA의 첫 행 첫 열을 UTF-16 버퍼에 복사합니다.</summary>
-/// <returns>정상 조회 시 널 종료 문자를 제외한 전체 UTF-16 길이입니다. 버퍼가 작아 잘린 경우에도 전체 길이를 반환합니다.</returns>
+/// <returns>정상 조회 시 널 종료 문자를 제외한 전체 UTF-16 길이입니다. 버퍼가 작아 잘린 경우에도 전체 길이를 반환합니다. 실패하면 오류 코드의 음수입니다.</returns>
 function LumiSqlite_GetPragma(ADB: HSQLiteDB; AName: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external SQLiteDll delayed;
 /// <summary>주 연결에서 지정한 이름과 값으로 <c>PRAGMA 이름=값</c> 문을 실행합니다.</summary>
 function LumiSqlite_SetPragma(ADB: HSQLiteDB; AName, AValue: PWideChar): Integer; stdcall; external SQLiteDll delayed;
@@ -284,21 +293,22 @@ function LumiSqlite_Vacuum(ADB: HSQLiteDB): Integer; stdcall; external SQLiteDll
 /// <summary>주 연결에서 <c>ANALYZE</c>를 실행해 쿼리 계획에 쓰이는 테이블과 인덱스 통계를 갱신합니다.</summary>
 function LumiSqlite_Analyze(ADB: HSQLiteDB): Integer; stdcall; external SQLiteDll delayed;
 /// <summary>주 연결에서 무결성을 검사하고 결과 행을 줄바꿈으로 연결해 버퍼에 복사합니다.</summary>
+/// <returns>잘리기 전 UTF-16 길이입니다. 검사하지 못했으면 오류 코드의 음수입니다.</returns>
 function LumiSqlite_IntegrityCheck(ADB: HSQLiteDB; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external SQLiteDll delayed;
 
 { ── Recovery ── }
 
 /// <summary>
-///   손상된 DB를 새 파일로 복구합니다.
+///   손상된 DB를 새 파일로 복구합니다. 손상된 파일은 읽기만 합니다.
 /// </summary>
 /// <param name="ASrcPath">
 ///   손상된 DB 경로
 /// </param>
 /// <param name="ADestPath">
-///   복구된 DB 출력 경로
+///   복구된 DB 출력 경로. 성공했을 때만 만들거나 바꿉니다.
 /// </param>
 /// <param name="APassword">
-///   암호화 비밀번호 (nil이면 미암호화)
+///   암호화 비밀번호 (nil이면 미암호화). 복구한 파일도 이 비밀번호로 암호화됩니다.
 /// </param>
 /// <param name="ABuf">
 ///   복구 결과 메시지 버퍼
@@ -331,9 +341,16 @@ function LumiSqlite_ExecuteScript(ADB: HSQLiteDB; ASQL: PWideChar; AOnResult: TS
 { ── Encryption ── }
 
 /// <summary>주 연결에 암호화 키를 설정하고 열린 메타데이터 연결에도 적용합니다. nil 또는 빈 키는 아무 동작 없이 성공합니다.</summary>
-/// <remarks>주의: 메타데이터 연결에 키를 적용하지 못하면 해당 연결을 닫고 주 연결의 성공을 반환합니다.</remarks>
+/// <returns>암호화되지 않은 파일이면 <c>LumiSqlite_NOTADB</c> 입니다. 틀린 키는 여기서 알 수 없고 첫 문장이 실패합니다.</returns>
+/// <remarks>
+///   주의: 새 파일이면 <c>LumiSqlite_OPEN_KEY</c> 로 연 뒤 부르십시오. 메타데이터 연결에 키를 적용하지 못하면 해당 연결을
+///   닫고 주 연결의 성공을 반환합니다.
+/// </remarks>
 function LumiSqlite_Key(ADB: HSQLiteDB; AKey: PWideChar): Integer; stdcall; external SQLiteDll delayed;
 /// <summary>주 데이터베이스를 새 키로 다시 암호화합니다. 키가 nil이거나 비어 있으면 암호화를 해제합니다.</summary>
+/// <remarks>
+///   주의: 트랜잭션 안에서는 실패합니다. 다른 연결은 옛 키로 남아 그 뒤의 문장이 모두 <c>LumiSqlite_NOTADB</c> 로 실패합니다.
+/// </remarks>
 function LumiSqlite_ReKey(ADB: HSQLiteDB; ANewKey: PWideChar): Integer; stdcall; external SQLiteDll delayed;
 /// <summary>파일을 읽기 전용으로 열어 키 없이 스키마를 읽을 수 있는지 검사합니다.</summary>
 /// <returns>스키마를 읽으면 0, 스키마 조회가 <c>SQLITE_NOTADB</c>이면 1, 파일 열기 실패 등 판정할 수 없는 경우는 -1입니다.</returns>
@@ -353,10 +370,12 @@ procedure LumiSqlite_CipherName(AIndex: Integer; ABuf: PWideChar; ABufLen: Integ
 
 /// <summary>대상 파일을 열거나 생성해 주 데이터베이스를 온라인 백업할 핸들을 만듭니다.</summary>
 /// <returns>백업 핸들입니다. 초기화에 실패하면 nil입니다.</returns>
+/// <remarks>대상 옆에 임시 이름으로 쓰고 <see cref="LumiSqlite_BackupFinish"/> 가 제 이름으로 바꿉니다. 암호화 DB 의 백업은 같은 키로 암호화됩니다.</remarks>
 function LumiSqlite_BackupInit(ADB: HSQLiteDB; ADestPath: PWideChar): HSQLiteBackup; stdcall; external SQLiteDll delayed;
 /// <summary>온라인 백업에서 지정한 수만큼 페이지를 복사합니다. 페이지 수가 음수이면 남은 페이지를 모두 복사합니다.</summary>
 function LumiSqlite_BackupStep(ABackup: HSQLiteBackup; ANPages: Integer): Integer; stdcall; external SQLiteDll delayed;
 /// <summary>온라인 백업을 종료하고 대상 연결과 백업 핸들을 정리합니다.</summary>
+/// <returns>모든 페이지를 복사하지 않았으면 오류이고, 파일을 만들지 않습니다(있던 대상 파일은 그대로입니다).</returns>
 function LumiSqlite_BackupFinish(ABackup: HSQLiteBackup): Integer; stdcall; external SQLiteDll delayed;
 /// <summary>가장 최근 백업 단계가 끝난 시점에 복사할 페이지가 몇 개 남았는지 반환합니다.</summary>
 function LumiSqlite_BackupRemaining(ABackup: HSQLiteBackup): Integer; stdcall; external SQLiteDll delayed;
@@ -376,6 +395,7 @@ function LumiSqlite_WalCheckpoint(ADB: HSQLiteDB; AMode: Integer; AOutLog, AOutC
 { ── Table Column Metadata ── }
 
 /// <summary>지정한 테이블 열의 선언 타입, 정렬 규칙, NOT NULL, 기본 키와 자동 증가 여부를 JSON으로 버퍼에 복사합니다.</summary>
+/// <returns>잘리기 전 JSON 의 UTF-16 길이입니다. 그런 열이 없는 등 실패하면 오류 코드의 음수입니다.</returns>
 function LumiSqlite_TableColumnMetadata(ADB: HSQLiteDB; ATable, AColumn: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external SQLiteDll delayed;
 
 { ── BLOB I/O ── }

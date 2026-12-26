@@ -81,11 +81,21 @@ function LumiOdbc_Prepare(ADB: HOdbcDB; ASQL: PWideChar; out AOutStmt: HOdbcStmt
 /// <summary>실행이 지연된 문장을 실행하고 결과의 다음 행을 읽어 각 컬럼 값을 UTF-16 문자열로 저장한다.</summary>
 /// <returns>행을 읽으면 LumiOdbc_ROW, 결과 컬럼이나 남은 행이 없으면 LumiOdbc_DONE, 실패하면 오류 코드를 반환한다.</returns>
 function LumiOdbc_Step(AStmt: HOdbcStmt): Integer; stdcall; external OdbcDll delayed;
+/// <summary>행이 필요 없는 문장을 (아직이면) 실행하고 결과를 끝까지 읽어 버린다. 명령의 제한 시간은 그 모두를 센다.</summary>
+/// <returns>끝까지 갔으면 LumiOdbc_DONE, 실패하면 오류 코드.</returns>
+function LumiOdbc_ReadRest(AStmt: HOdbcStmt): Integer; stdcall; external OdbcDll delayed;
 /// <summary>ODBC 문장 핸들과 문장이 관리하는 컬럼 및 바인드 버퍼를 해제한다.</summary>
 function LumiOdbc_Finalize(AStmt: HOdbcStmt): Integer; stdcall; external OdbcDll delayed;
 /// <summary>결과 커서를 닫고 문장을 다시 실행할 수 있게 한다. 매개변수 값은 보존해 다음 LumiOdbc_Step에서 사용한다.</summary>
 /// <remarks>주의: 매개변수가 없는 SQL은 호출 즉시 다시 실행되므로 데이터 변경도 반복될 수 있다.</remarks>
 function LumiOdbc_Reset(AStmt: HOdbcStmt): Integer; stdcall; external OdbcDll delayed;
+
+/// <summary>LumiOdbc_Prepare 와 같되, SQL Server 면 문장이 바꾼 행 수를 틀림없이 세게 @@ROWCOUNT 를 묻는 말을 붙여 실행한다.</summary>
+/// <remarks>결과 행은 읽어서 버린다. 첫 LumiOdbc_Step 이 LumiOdbc_DONE 을 준 뒤 LumiOdbc_AffectedRows 가 @@ROWCOUNT 다.
+///   SET NOCOUNT ON 이 가리지 못하고 트리거의 행 수도 섞이지 않는다.</remarks>
+function LumiOdbc_PrepareCounted(ADB: HOdbcDB; ASQL: PWideChar; out AOutStmt: HOdbcStmt): Integer; stdcall; external OdbcDll delayed;
+/// <summary>그렇게 실행한 문장에서 서버가 스스로 알린 행 수 가운데 가장 큰 것. 하나도 알리지 않았으면 -1.</summary>
+function LumiOdbc_ToldRows(ADB: HOdbcDB): Int64; stdcall; external OdbcDll delayed;
 
 { ---- Column Info ---- }
 

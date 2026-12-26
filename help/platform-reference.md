@@ -368,6 +368,23 @@ component has none of its own. Setting 0 lifts the pool's limit for as long as
 the component holds the connection (a long job); the pool puts its own back when
 the connection returns.
 
+`Open` and `QueryResult` read rows, and for them the limit is not a total: it counts
+anew for each answer of the server, the first row and then every further row (or the
+packet it comes in). A million rows that keep coming may take minutes with a limit of
+ten seconds; it ends the statement only when nothing comes for ten seconds. To end one
+after a total time, call `Interrupt` from another thread, or ask for fewer rows.
+
+`ExecSQL` and `Connection.Execute` want no rows, but a statement that has some is read to
+its end, for an error may come with a later row. Only with SQL Server does the limit hold for
+that whole statement, its rows included. With PostgreSQL, MySQL and Oracle it does not: as
+with `Open` it counts anew for each answer of the server, so an `ExecSQL` of a `select`
+whose rows keep coming runs past the limit. SQLite has no limit at all. `Interrupt` ends
+either while the rows come, with every server.
+
+Oracle sends rows by the lot: one at first, then up to 1,024 (or 2 MB) as long as they come
+quickly, and the limit is for one lot. Rows with a `LONG`, LOB or `XMLTYPE` column come one
+by one, a call to the server for each.
+
 ## SQL Server: temporary tables and SET
 
 A statement without parameters is sent to SQL Server as it is, by `Open` and by
@@ -395,9 +412,69 @@ before it, as a statement of its own. A global `##` table, too, is best made wit
 parameter. All of this goes for an ODBC connection to SQL Server as well.
 
 A `TDatabase` keeps one connection while it is open. `SET NOCOUNT ON` stays like the
-others: from then on `RowsAffected` is 0 whatever has changed, and `ApplyUpdates`
-takes a deleted record for one that another user has deleted before. Send
-`SET NOCOUNT OFF` when it is no longer needed.
+others: from then on `RowsAffected` is 0 whatever has changed. A program that reads a 0
+as "no such row" must send `SET NOCOUNT OFF` first.
+
+`ApplyUpdates` does not depend on it. It asks for `@@ROWCOUNT` together with each
+delete, so neither `SET NOCOUNT ON` nor the row counts of a trigger make it take a
+deleted record for one that another user has deleted before. When `SQLDelete` calls a
+procedure with `SET NOCOUNT ON` in it, or sends several statements, the count may not be
+known: a row that was gone already then goes unnoticed. Let such a procedure or text
+raise an error (`THROW`) when it finds no row.
+
+An error among the rows of SQL Server (`select 1/id from t` with an id of 0) comes with
+the row, not with the statement. `Connection.Execute` and `ExecSQL` read all results to
+the end, so they raise it too, although nobody has asked for the rows. That costs little,
+because the rows are sent in any case, but a large `select` belongs in `Open`. `QueryInt`
+and `QueryStr` read the first row only: an error after it is not seen.
+
+### What cannot be read is an error
+
+`QueryStr` raises `EDatabaseError` when its statement fails, like `QueryInt`. An empty
+text means that there is no row, or that the value is NULL or empty. Where a failure is
+expected (a function that only a newer server has), ask with
+`TConnectionCommon.TryQueryStr` (`Data.Sql.Connection.Common`): it returns False.
+
+An error of a later statement of one text (`insert ...; select 1/0`) is raised too, with
+PostgreSQL as with SQL Server, and `ReadBlobChunk` raises when the BLOB cannot be read.
+
+The lists of the provider (`GetTables`, `GetColumns`, `GetIndexes`, `GetForeignKeys`,
+`GetTriggers`, `GetTableDetail`, `GetProcedures`, `GetFunctions`, `GetSequences`) raise
+as well when the dictionary cannot be read, or not to its end. An empty list means that
+there is nothing, or that the connection is closed.
+
+The lists of a table are those of the one table that the name means: in the schema of the
+user, and with SQL Server in `dbo` after it. With SQL Server a name that is in neither, but
+in several other schemas, is an error: write it with its schema (`sales.orders`).
+
+Rows that end because the connection is lost are an error too, for these lists as for
+`Open`, `ExecSQL` and `QueryResult`: a result never ends early as if all had come.
+
+### No UPDATE or DELETE without its condition
+
+A statement that would change every row is not made for a program that has not asked for
+it:
+
+- `GenerateUpdate` and `GenerateDelete` name the row by the primary key, or else by a
+  unique index whose columns are all `NOT NULL` (`GetRowKeyNames`). A table with neither, a
+  view and a table that is not there raise `EDatabaseError`. A `DEFERRABLE` key or unique
+  constraint (PostgreSQL, Oracle) is not taken either: until the commit two rows may have
+  the same value. Write the condition yourself for such a table. `GenerateDelete` used the
+  first column before, and deleted every row with that value. `GenerateSelect` and
+  `GenerateInsert` need no key.
+- The SQL editor of a `TQuery` takes the key from `KeyFields`, or else asks the database
+  for it. When it finds none among the columns of the `SELECT`, it makes the `INSERT` only
+  and says so: write the columns in `KeyFields`.
+- `ApplyUpdates` needs every column of `KeyFields` in the row. With a part of the key only,
+  the row fails and nothing is changed; before, the rest of the key found other rows too.
+- A mapper statement whose conditions are all left out (`<where>`, `<if>`, `<choose>`,
+  `<foreach>`) raises `EMyBatisError` when it is an `update` or a `delete`. One that is
+  written without a condition runs as it is written. `TMyBatis.AllowsAllRows := True` lets
+  the others through as well.
+- The import of Excel that replaces a table's rows does not empty the table when it cannot
+  begin a transaction.
+
+What the program writes itself (`SQL`, `SQLUpdate`, `SQLDelete`) is sent as it is.
 
 ## Log relay
 

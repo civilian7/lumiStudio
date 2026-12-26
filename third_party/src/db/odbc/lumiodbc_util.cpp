@@ -370,8 +370,20 @@ static SQLSMALLINT ServerErrorRecord(SQLSMALLINT AHandleType, SQLHANDLE AHandle)
     return 0;
 }
 
+/* Whether the driver has found the connection gone. It asks the server nothing. */
+static bool ConnectionIsDead(OdbcDB* ADB)
+{
+    SQLUINTEGER LDead = SQL_CD_FALSE;
+    return ADB->isSqlServer &&
+        SQL_SUCCEEDED(SQLGetConnectAttrW(ADB->hDbc, SQL_ATTR_CONNECTION_DEAD, &LDead, SQL_IS_UINTEGER, nullptr)) &&
+        LDead == SQL_CD_TRUE;
+}
+
 SQLRETURN Settle(OdbcDB* ADB, SQLHSTMT AStmt, SQLRETURN ARC)
 {
+    /* the driver "SQL Server" gives SQL_NO_DATA for the end of the connection too: the rows that have come are not all */
+    if (ARC == SQL_NO_DATA && ConnectionIsDead(ADB))
+        return SQL_ERROR;
     if (ARC == SQL_SUCCESS_WITH_INFO && ADB->isSqlServer && ServerErrorRecord(SQL_HANDLE_STMT, AStmt) > 0)
         return SQL_ERROR;
     return ARC;
@@ -388,6 +400,15 @@ void SetOdbcError(OdbcDB* ADB, SQLSMALLINT AHandleType, SQLHANDLE AHandle)
         SQLSMALLINT LRecord = ServerErrorRecord(AHandleType, AHandle);
         if (LRecord > 0)
             ReadRecord(AHandleType, AHandle, LRecord, LState, LNative, LMessage);
+    }
+
+    /* no reason is given when the rows end with the connection */
+    if ((!LFound || LState.compare(0, 2, L"01") == 0) && ConnectionIsDead(ADB))
+    {
+        LFound = true;
+        LNative = 0;
+        LState = L"08S01";
+        LMessage = L"The connection to the server was lost before all the rows had come";
     }
 
     if (LFound)

@@ -33,6 +33,11 @@ mysql,oracle,odbc}, win64 only) and what they link: the SQLite3 Multiple Ciphers
 mecab-ko's static library (prebuilt, sqlite3\mecab\README.md), MariaDB Connector/C (prebuilt) and the Oracle Instant
 Client SDK (headers and oci.lib; terms in its SDK_LICENSE). Each library's license text is beside it.
 
+sqlite3mc_amalgamation.c (SQLite3 Multiple Ciphers 2.5.1) has one change of ours, in sqlite3_rekey_v2 and marked "LUMI": after
+a failed removal of the key the connection has its write cipher again, and a failure without a text has one. Without it
+"PRAGMA rekey = ''" on a file another connection was using failed, and the next write destroyed the file. Keep it when
+the amalgamation is updated (tests\dbsql checks it).
+
 Prerequisites:
 
 - Visual Studio 2022 or 2026 with "Desktop development with C++" (its bundled CMake is used; found with vswhere).

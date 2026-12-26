@@ -334,16 +334,16 @@ begin
     on E: Exception do
     begin
       TLog.Instance.Warn(Format('[MSSQL] LumiOdbc_ServerVersion 실패, @@VERSION 폴백: %s: %s', [E.ClassName, E.Message]), 'DB');
-      Result[0].Value := LConn.QueryStr('SELECT @@VERSION');
+      TConnectionCommon.TryQueryStr(LConn, 'SELECT @@VERSION', Result[0].Value);
     end;
   end;
 
   Result[1].Name := 'database';
-  Result[1].Value := LConn.QueryStr('SELECT DB_NAME()');
+  TConnectionCommon.TryQueryStr(LConn, 'SELECT DB_NAME()', Result[1].Value);
   Result[2].Name := 'collation';
-  Result[2].Value := LConn.QueryStr('SELECT DATABASEPROPERTYEX(DB_NAME(), ''Collation'')');
+  TConnectionCommon.TryQueryStr(LConn, 'SELECT DATABASEPROPERTYEX(DB_NAME(), ''Collation'')', Result[2].Value);
   Result[3].Name := 'compatibility_level';
-  Result[3].Value := LConn.QueryStr('SELECT compatibility_level FROM sys.databases WHERE name = DB_NAME()');
+  TConnectionCommon.TryQueryStr(LConn, 'SELECT compatibility_level FROM sys.databases WHERE name = DB_NAME()', Result[3].Value);
 end;
 
 function TMssqlProvider.GetFunctions: TArray<TNavRoutineInfo>;
@@ -352,26 +352,16 @@ begin
   if not GetConnected then
     Exit;
 
-  try
-    var LQR := FConnection.Query(
-      'SELECT name, type_desc FROM sys.objects WHERE type IN (''FN'',''IF'',''TF'') ORDER BY name');
+  var LQR := ListOf(
+    'SELECT name, type_desc FROM sys.objects WHERE type IN (''FN'',''IF'',''TF'') ORDER BY name');
 
-    if (LQR <> nil) and LQR.Success then
-    begin
-      SetLength(Result, LQR.RowCount);
-      for var I := 0 to LQR.RowCount - 1 do
-      begin
-        Result[I].Name := LQR.GetCell(0, I);
-        Result[I].RoutineType := 'FUNCTION';
-        Result[I].ReturnType := LQR.GetCell(1, I);
-        Result[I].Language := '';
-      end;
-    end;
-  except
-    on E: Exception do
-    begin
-      TLog.Instance.Error(Format('[MSSQL] GetFunctions 실패: %s: %s', [E.ClassName, E.Message]), 'DB');
-    end;
+  SetLength(Result, LQR.RowCount);
+  for var I := 0 to LQR.RowCount - 1 do
+  begin
+    Result[I].Name := LQR.GetCell(0, I);
+    Result[I].RoutineType := 'FUNCTION';
+    Result[I].ReturnType := LQR.GetCell(1, I);
+    Result[I].Language := '';
   end;
 end;
 
@@ -381,24 +371,14 @@ begin
   if not GetConnected then
     Exit;
 
-  try
-    var LQR := FConnection.Query('SELECT name FROM sys.procedures ORDER BY name');
-    if (LQR <> nil) and LQR.Success then
-    begin
-      SetLength(Result, LQR.RowCount);
-      for var I := 0 to LQR.RowCount - 1 do
-      begin
-        Result[I].Name := LQR.GetCell(0, I);
-        Result[I].RoutineType := 'PROCEDURE';
-        Result[I].ReturnType := '';
-        Result[I].Language := '';
-      end;
-    end;
-  except
-    on E: Exception do
-    begin
-      TLog.Instance.Error(Format('[MSSQL] GetProcedures 실패: %s: %s', [E.ClassName, E.Message]), 'DB');
-    end;
+  var LQR := ListOf('SELECT name FROM sys.procedures ORDER BY name');
+  SetLength(Result, LQR.RowCount);
+  for var I := 0 to LQR.RowCount - 1 do
+  begin
+    Result[I].Name := LQR.GetCell(0, I);
+    Result[I].RoutineType := 'PROCEDURE';
+    Result[I].ReturnType := '';
+    Result[I].Language := '';
   end;
 end;
 
@@ -408,23 +388,13 @@ begin
   if not GetConnected then
     Exit;
 
-  try
-    var LQR := FConnection.Query('SELECT name, current_value, increment FROM sys.sequences ORDER BY name');
-    if (LQR <> nil) and LQR.Success then
-    begin
-      SetLength(Result, LQR.RowCount);
-      for var I := 0 to LQR.RowCount - 1 do
-      begin
-        Result[I].Name := LQR.GetCell(0, I);
-        Result[I].CurrentValue := StrToInt64Def(LQR.GetCell(1, I), 0);
-        Result[I].Increment := StrToInt64Def(LQR.GetCell(2, I), 1);
-      end;
-    end;
-  except
-    on E: Exception do
-    begin
-      TLog.Instance.Error(Format('[MSSQL] GetSequences 실패: %s: %s', [E.ClassName, E.Message]), 'DB');
-    end;
+  var LQR := ListOf('SELECT name, current_value, increment FROM sys.sequences ORDER BY name');
+  SetLength(Result, LQR.RowCount);
+  for var I := 0 to LQR.RowCount - 1 do
+  begin
+    Result[I].Name := LQR.GetCell(0, I);
+    Result[I].CurrentValue := StrToInt64Def(LQR.GetCell(1, I), 0);
+    Result[I].Increment := StrToInt64Def(LQR.GetCell(2, I), 1);
   end;
 end;
 

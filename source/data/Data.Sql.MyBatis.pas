@@ -43,6 +43,7 @@ resourcestring
   SSingleStatementMapperMultipleRoots = '단일 statement 매퍼에 루트가 2개 이상입니다';
   SRootElementMustBeMapper = '루트 엘리먼트는 <mapper> 여야 하는데 <%s> 입니다';
   SUnknownStatement = '알 수 없는 statement: %s';
+  SStatementLostCondition = 'statement "%s": 조건이 모두 빠져 WHERE 없는 UPDATE·DELETE 가 되었습니다. 모든 행을 바꾸는 문장은 조건 없이 따로 쓰거나 AllowsAllRows 를 켜세요';
 
 type
   /// <summary>매퍼 XML 로드, statement 조회 및 동적 SQL 처리 중 발생하는 오류.</summary>
@@ -151,6 +152,7 @@ type
     FKinds: TDictionary<string, TMyBatisStmtKind>;   // 'namespace.id' → statement kind
     FResultMaps: TDictionary<string, TArray<TResultMapping>>;   // 'namespace.resultMapId' → 매핑 배열
     FStmtResultMap: TDictionary<string, string>;                  // statement fqId → resultMap fqId
+    FAllowsAllRows: Boolean;
     FDatabaseId: string;
     FSpecific: TDictionary<string, Boolean>;   // fqId → a databaseId statement took the place
     procedure RegisterNode(const ANamespace, AId, AKind: string; ANode: TObject; AAllowEmptyId: Boolean = False;
@@ -165,6 +167,12 @@ type
     ///   <c>databaseId=".."</c> 가 붙은 문장은 일치할 때만 등록되고 같은 id 의 일반 문장보다 우선한다.
     /// </summary>
     property DatabaseId: string read FDatabaseId write FDatabaseId;
+    /// <summary>
+    ///   <c>&lt;where&gt;</c> 나 <c>&lt;if&gt;</c> 안의 조건이 모두 빠져 WHERE 가 없어진 UPDATE·DELETE 를 허락한다.
+    ///   기본은 False 이고 그런 문장은 <see cref="EMyBatisError"/> 를 낸다. 처음부터 WHERE 를 쓰지 않은 문장은 이 값과 관계없이
+    ///   그대로 나온다.
+    /// </summary>
+    property AllowsAllRows: Boolean read FAllowsAllRows write FAllowsAllRows;
 
     /// <summary>
     ///   매퍼 XML 파일 로드. UTF-8 가정. 루트가 <c>&lt;mapper&gt;</c> 이면 그 자식 statement 들을,
@@ -1159,6 +1167,9 @@ end;
 {$ENDREGION}
 
 {$REGION 'Node → SQL 렌더링 (param 추출 포함)'}
+const
+  LEFT_OUT = #1;
+
 type
   TRenderCtx = class
   strict private
@@ -1171,13 +1182,17 @@ type
     FParamCounter: Integer;
     FIncludeStack: TList<string>;   // 현재 전개 중인 fragment id (순환 가드)
 
-    function MakeUniqueName(const ABase: string): string;
+    { LEFT_OUT stands where an element that would have written the WHERE wrote nothing, until GetSQL takes it out }
+    function  ConditionLeftOut(const ASql: string): Boolean;
+    function  HasWhere(ANode: TNode): Boolean;
+    function  HasWhereInside(ANode: TNode): Boolean;
+    function  MakeUniqueName(const ABase: string): string;
   public
     constructor Create(AParams: TMyBatisParams; AMyBatis: TMyBatis; const ANamespace: string);
     destructor Destroy; override;
 
     function  GetOrderedParams: TArray<TParamValue>;
-    function  GetSQL: string;
+    function  GetSQL(out ALostCondition: Boolean): string;
     procedure RenderNode(ANode: TNode);
     procedure RenderText(const ARawText: string);
 
@@ -1215,9 +1230,134 @@ begin
   Result := ABase + '__' + IntToStr(FParamCounter);
 end;
 
-function TRenderCtx.GetSQL: string;
+/// <summary>문장(<c>;</c> 으로 나뉜 하나하나)이 UPDATE·DELETE 이고, 빠진 WHERE 의 표시만 있고 WHERE 는 없는가.</summary>
+function TRenderCtx.ConditionLeftOut(const ASql: string): Boolean;
+begin
+  Result := False;
+  var LVerb := '';
+  var LLost := False;
+  var LWhere := False;
+  var LDepth := 0;
+  var I := 1;
+  while I <= Length(ASql) do
+  begin
+    var LChar := ASql[I];
+    var LClose := #0;
+    case LChar of
+      '''', '"', '`':
+        LClose := LChar;
+      '[':
+        LClose := ']';
+      '(':
+        Inc(LDepth);
+      ')':
+        Dec(LDepth);
+      LEFT_OUT:
+        LLost := LLost or (LDepth = 0);
+      ';':
+        begin
+          if LLost and not LWhere and ((LVerb = 'DELETE') or (LVerb = 'UPDATE')) then
+            Exit(True);
+          LVerb := '';
+          LLost := False;
+          LWhere := False;
+        end;
+    end;
+
+    if LClose <> #0 then
+    begin
+      Inc(I);
+      while (I <= Length(ASql)) and (ASql[I] <> LClose) do
+        Inc(I);
+    end
+    else
+    if (LChar = '-') and (Copy(ASql, I, 2) = '--') then
+    begin
+      while (I < Length(ASql)) and (ASql[I + 1] <> #10) do
+        Inc(I);
+    end
+    else
+    if (LChar = '/') and (Copy(ASql, I, 2) = '/*') then
+    begin
+      Inc(I, 2);
+      while (I < Length(ASql)) and not ((ASql[I] = '*') and (ASql[I + 1] = '/')) do
+        Inc(I);
+      Inc(I);
+    end
+    else
+    if LChar.IsLetter or (LChar = '_') then
+    begin
+      var LStart := I;
+      while (I < Length(ASql)) and (ASql[I + 1].IsLetterOrDigit or (ASql[I + 1] = '_')) do
+        Inc(I);
+      { :where and t.update are names }
+      if (LDepth = 0) and ((LStart = 1) or not CharInSet(ASql[LStart - 1], [':', '.', '@', '$', '#'])) then
+      begin
+        var LWord := UpperCase(Copy(ASql, LStart, I - LStart + 1));
+        if LWord = 'WHERE' then
+          LWhere := True
+        else
+        if (LVerb = '') and ((LWord = 'DELETE') or (LWord = 'UPDATE') or (LWord = 'INSERT') or (LWord = 'SELECT') or
+           (LWord = 'MERGE') or (LWord = 'REPLACE')) then
+          LVerb := LWord;
+      end;
+    end;
+
+    Inc(I);
+  end;
+
+  if LLost and not LWhere and ((LVerb = 'DELETE') or (LVerb = 'UPDATE')) then
+    Result := True;
+end;
+
+/// <summary>이 노드가 나왔으면 WHERE 를 쓸 수 있었는가(글의 <c>WHERE</c>, <c>&lt;where&gt;</c>, <c>&lt;trim prefix="WHERE"&gt;</c>).</summary>
+function TRenderCtx.HasWhere(ANode: TNode): Boolean;
+begin
+  case ANode.Kind of
+    nkWhere:
+      Exit(True);
+    nkText:
+      Exit(TRegEx.IsMatch(ANode.Text, '\bWHERE\b', [roIgnoreCase]));
+    nkTrim:
+      if TRegEx.IsMatch(ANode.TrimPrefix, '\bWHERE\b', [roIgnoreCase]) then
+        Exit(True);
+    nkForeach:
+      if TRegEx.IsMatch(ANode.ForOpen, '\bWHERE\b', [roIgnoreCase]) then
+        Exit(True);
+    nkInclude:
+      begin
+        var LFragmentId := FMyBatis.ResolveId(FCurrentNamespace, ANode.RefId);
+        var LFragment: TObject;
+        if not FMyBatis.FFragments.TryGetValue(LFragmentId, LFragment) or FIncludeStack.Contains(LFragmentId) then
+          Exit(False);
+        FIncludeStack.Add(LFragmentId);
+        try
+          Exit(HasWhereInside(LFragment as TNode));
+        finally
+          FIncludeStack.Delete(FIncludeStack.Count - 1);
+        end;
+      end;
+  end;
+  Result := HasWhereInside(ANode);
+end;
+
+function TRenderCtx.HasWhereInside(ANode: TNode): Boolean;
+begin
+  for var LChild in ANode.Children do
+    if HasWhere(LChild) then
+      Exit(True);
+  Result := False;
+end;
+
+function TRenderCtx.GetSQL(out ALostCondition: Boolean): string;
 begin
   Result := FOut.ToString;
+  ALostCondition := False;
+  if Pos(LEFT_OUT, Result) > 0 then
+  begin
+    ALostCondition := ConditionLeftOut(Result);
+    Result := StringReplace(Result, LEFT_OUT, '', [rfReplaceAll]);
+  end;
   // a bound name ends where its text ends: two if elements side by side (the second starting with AND) must not
   //   read as the name city__1AND (a JDBC question mark has no such reach, the named :name has)
   if Pos(':', Result) > 0 then
@@ -1400,7 +1540,10 @@ begin
     nkIf:
       if TExprEvaluator.Evaluate(ANode.TestExpr, FParams) then
         for var I := 0 to ANode.Children.Count - 1 do
-          RenderNode(ANode.Children[I] as TNode);
+          RenderNode(ANode.Children[I] as TNode)
+      else
+      if HasWhereInside(ANode) then
+        FOut.Append(LEFT_OUT);
     nkChoose:
       begin
         LMatched := False;
@@ -1424,6 +1567,10 @@ begin
             LMatched := True;
           end;
         end;
+
+        { the branch taken may not be the one that writes the WHERE }
+        if HasWhereInside(ANode) then
+          FOut.Append(LEFT_OUT);
       end;
     nkWhere, nkSet, nkTrim:
       begin
@@ -1434,6 +1581,10 @@ begin
         try
           for var I := 0 to ANode.Children.Count - 1 do
             RenderNode(ANode.Children[I] as TNode);
+
+          { trimming takes the marks at the edges away as it does blanks: one is kept in front }
+          if HasWhere(ANode) then
+            LSavedOut.Append(LEFT_OUT);
 
           case ANode.Kind of
             nkWhere:
@@ -1481,11 +1632,12 @@ begin
       end;
     nkForeach:
       begin
-        if not FParams.TryGetList(ANode.ForCollection, LItems) then
+        if not FParams.TryGetList(ANode.ForCollection, LItems) or (Length(LItems) = 0) then
+        begin
+          if HasWhere(ANode) then
+            FOut.Append(LEFT_OUT);
           Exit;
-
-        if Length(LItems) = 0 then
-          Exit;
+        end;
 
         FOut.Append(ANode.ForOpen);
         LHadSavedItem := FForeachVars.TryGetValue(ANode.ForItem, LSavedItem);
@@ -2031,7 +2183,10 @@ begin
   LCtx := TRenderCtx.Create(AParams, Self, LNamespace);
   try
     LCtx.RenderNode(LStmt);
-    Result := Trim(LCtx.GetSQL);
+    var LLostCondition: Boolean;
+    Result := Trim(LCtx.GetSQL(LLostCondition));
+    if LLostCondition and not FAllowsAllRows then
+      raise EMyBatisError.Create(SRes(@SStatementLostCondition, [AStmtId]));
     AOutParams := LCtx.GetOrderedParams;
   finally
     LCtx.Free;
@@ -2171,6 +2326,7 @@ begin
     Result := TMyBatis.Create;
     try
       Result.DatabaseId := ADatabaseId;
+      Result.AllowsAllRows := FMb.AllowsAllRows;
       for var Source in FSources do
         Result.LoadMapperString(Source);
     except
@@ -2181,5 +2337,27 @@ begin
   end;
 end;
 {$ENDREGION}
+
+var
+  MyBatisTexts: array[0..12] of TResStringItem;
+
+initialization
+  MyBatisTexts[0].Res := @SOperatorMissingOperand; MyBatisTexts[0].Name := 'SOperatorMissingOperand';
+  MyBatisTexts[1].Res := @SUnknownSqlFragment; MyBatisTexts[1].Name := 'SUnknownSqlFragment';
+  MyBatisTexts[2].Res := @SCircularIncludeDetected; MyBatisTexts[2].Name := 'SCircularIncludeDetected';
+  MyBatisTexts[3].Res := @SElementMissingIdAttribute; MyBatisTexts[3].Name := 'SElementMissingIdAttribute';
+  MyBatisTexts[4].Res := @SSubstitutionNotAllowed; MyBatisTexts[4].Name := 'SSubstitutionNotAllowed';
+  MyBatisTexts[5].Res := @SStatementNotFound; MyBatisTexts[5].Name := 'SStatementNotFound';
+  MyBatisTexts[6].Res := @SXmlDocumentCreateFailed; MyBatisTexts[6].Name := 'SXmlDocumentCreateFailed';
+  MyBatisTexts[7].Res := @SXmlParseError; MyBatisTexts[7].Name := 'SXmlParseError';
+  MyBatisTexts[8].Res := @SMapperXmlRootElementMissing; MyBatisTexts[8].Name := 'SMapperXmlRootElementMissing';
+  MyBatisTexts[9].Res := @SSingleStatementMapperMultipleRoots; MyBatisTexts[9].Name := 'SSingleStatementMapperMultipleRoots';
+  MyBatisTexts[10].Res := @SRootElementMustBeMapper; MyBatisTexts[10].Name := 'SRootElementMustBeMapper';
+  MyBatisTexts[11].Res := @SUnknownStatement; MyBatisTexts[11].Name := 'SUnknownStatement';
+  MyBatisTexts[12].Res := @SStatementLostCondition; MyBatisTexts[12].Name := 'SStatementLostCondition';
+  RegisterLangStrings('Data.Sql.MyBatis', MyBatisTexts);
+
+finalization
+  UnregisterLangStrings(MyBatisTexts);
 
 end.

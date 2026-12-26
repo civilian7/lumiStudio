@@ -658,6 +658,12 @@ int __stdcall LumiMysql_Execute(HMySQLDB ADB, const wchar_t* ASQL)
         MYSQL_RES* LRes = mysql_store_result(LDB->worker);
         if (LRes)
             mysql_free_result(LRes);
+        else if (mysql_errno(LDB->worker) != 0)
+        {
+            /* the rows ended with an error, or with the connection */
+            SetErrorFromConn(LDB, LDB->worker);
+            return LumiMysql_ERROR;
+        }
 
         int LNext = mysql_next_result(LDB->worker);
         if (LNext > 0)
@@ -970,7 +976,11 @@ int __stdcall LumiMysql_Step(HMySQLStmt AStmt)
                 LSt->resultBinds[i].buffer_length = LFullLen;
 
                 /* 현재 행의 컬럼 i 를 키운 버퍼로 offset 0 부터 재페치. lengths[i] 는 실제 길이로 갱신됨. */
-                mysql_stmt_fetch_column(LSt->stmt, &LSt->resultBinds[i], i, 0);
+                if (mysql_stmt_fetch_column(LSt->stmt, &LSt->resultBinds[i], i, 0) != 0)
+                {
+                    SetErrorFromStmt(LSt->db, LSt->stmt);
+                    return LumiMysql_ERROR;
+                }
                 LRebind = true;
             }
 

@@ -1,0 +1,258 @@
+program DbOracleTest;
+
+{ How the Oracle driver reads rows: many with one call to the server, within a memory limit, and still ended by
+  Interrupt and by the time limit. No Oracle is needed: StandInOci takes the client's place and counts the calls.
+  Prints one "ok ..." or "FAIL ..." line per check. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Diagnostics,
+  Data.DB,
+  Data.Sql.Components,
+  Data.Sql.Oracle.Database,
+  Data.Sql.QueryResult,
+  StandInOci;
+{$ENDREGION}
+
+const
+  Address = 'oracle://tester:x@nowhere:1521/standin';
+
+var
+  Failures: Integer = 0;
+  Database: TDatabase;
+
+procedure Check(ACondition: Boolean; const AName: string; const ADetail: string = '');
+begin
+  if ACondition then
+    WriteLn('ok ', AName)
+  else
+  begin
+    WriteLn('FAIL ', AName, if ADetail <> '' then ' (' + ADetail + ')' else '');
+    Inc(Failures);
+  end;
+  Flush(Output);
+end;
+
+{ how the statement ended, and the rows it gave (-1: this way gives none) }
+function Ending(const AWay, ASql: string; out ARows: Integer): string;
+begin
+  Result := '';
+  ARows := -1;
+  try
+    if AWay = 'Execute' then
+      Database.Connection.Execute(ASql)
+    else
+    if AWay = 'QueryResult' then
+    begin
+      var Rows := autofree Database.Connection.QueryResult(ASql);
+      ARows := Rows.RowCount;
+      if not Rows.Success then
+        Result := Rows.ErrorMessage;
+    end
+    else
+    begin
+      var Query := autofree TQuery.Create(nil);
+      Query.Database := Database;
+      Query.FetchAll := AWay <> 'Open in parts';
+      Query.SQL.Text := ASql;
+      if AWay = 'ExecSQL' then
+        Query.ExecSQL
+      else
+      begin
+        Query.Open;
+        ARows := 0;
+        while not Query.Eof do
+        begin
+          Inc(ARows);
+          if Query.Fields[0].AsInteger <> ARows then
+            Exit(Format('row %d has %d', [ARows, Query.Fields[0].AsInteger]));
+          Query.Next;
+        end;
+      end;
+    end;
+  except
+    on E: Exception do
+      Result := E.Message;
+  end;
+end;
+
+{ calls Interrupt after a while; the caller waits for it and frees it }
+function StopAfter(AMilliseconds: Integer): TThread;
+begin
+  Result := TThread.CreateAnonymousThread(
+    procedure
+    begin
+      Sleep(AMilliseconds);
+      Database.Connection.Interrupt;
+    end);
+  Result.FreeOnTerminate := False;
+  Result.Start;
+end;
+
+procedure Renew;
+begin
+  Database.Connected := False;
+  Database.Connected := True;
+  TakeTrips;
+end;
+
+procedure CheckTrips;
+begin
+  var Rows: Integer;
+  for var Way in ['Execute', 'ExecSQL', 'Open', 'Open in parts', 'QueryResult'] do
+  begin
+    Renew;
+    var Error := Ending(Way, 'select rows 20000', Rows);
+    var Trips := TakeTrips;
+    Check((Error = '') and ((Rows = -1) or (Rows = 20000)), Way + ': all rows, in their order', Error + ' ' + IntToStr(Rows));
+    Check(Trips < 40, Way + ': 20,000 rows with few calls to the server', IntToStr(Trips));
+    Check((MemoryLimit > 0) and (MemoryLimit <= 4 * 1024 * 1024), Way + ': the memory for them has a limit', IntToStr(MemoryLimit));
+
+    Error := Ending(Way, 'select wide 200', Rows);
+    Trips := TakeTrips;
+    Check((Error = '') and (Trips < 60) and (MostRows <= 42), Way + ': wide rows come fewer at a time',
+      Format('%s, %d calls, %d rows', [Error, Trips, MostRows]));
+
+    Error := Ending(Way, 'select dividing 5000', Rows);
+    TakeTrips;
+    Check(Error.Contains('ORA-01476'), Way + ': an error after 5,000 rows is told', Error);
+  end;
+
+  { the first rows do not wait for a thousand others }
+  Renew;
+  var Watch := TStopwatch.StartNew;
+  var Query := autofree TQuery.Create(nil);
+  Query.Database := Database;
+  Query.FetchAll := False;
+  Query.FetchRows := 10;
+  Query.SQL.Text := 'select slow 100000';
+  Query.Open;
+  Check(Watch.ElapsedMilliseconds < 5000, 'Open in parts: the first rows of a slow query come soon', IntToStr(Watch.ElapsedMilliseconds));
+  Query.Close;
+
+  var Direct := autofree TOracleDatabase.Create;
+  Direct.Open(Address);
+  TakeTrips;
+  Direct.GetTables;
+  Check(TakeTrips < 12, 'the list of the tables: few calls to the server');
+end;
+
+procedure CheckObjects;
+begin
+  var Rows: Integer;
+  for var Sql in ['select objects 5', 'select cursors 5'] do
+  begin
+    Renew;
+    var Error := Ending('Execute', Sql, Rows);
+    Check(Error = '', 'Execute: ' + Sql + ' ends without an error', Error);
+    Error := Ending('Open', Sql, Rows);
+    Check(Error.Contains('ORA-00932'), 'Open: ' + Sql + ' is an error', Error);
+  end;
+  var Error := Ending('Execute', 'select blob 5', Rows);
+  Check(Error = '', 'Execute: a BLOB column', Error);
+end;
+
+procedure CheckEnds;
+begin
+  var Rows: Integer;
+  for var Way in ['Execute', 'ExecSQL', 'Open', 'QueryResult'] do
+  begin
+    Renew;
+    var Late := '';
+    for var I := 1 to 6 do
+    begin
+      var Stopper := StopAfter(150 + I * 37);
+      var Watch := TStopwatch.StartNew;
+      var Error := Ending(Way, 'select endless', Rows);
+      Stopper.WaitFor;
+      Stopper.Free;
+      if not Error.Contains('ORA-01013') or (Watch.ElapsedMilliseconds > 1500) then
+        Late := Late + Format(' %d ms "%s"', [Watch.ElapsedMilliseconds, Error]);
+      Error := Ending('Execute', 'insert after', Rows);
+      if Error <> '' then
+        Late := Late + ' then ' + Error;
+    end;
+    Check(Late = '', Way + ': Interrupt ends it, and leaves nothing to the next statement', Late);
+  end;
+
+  { while the program works on rows it already has, no call to the server is under way that could be broken off }
+  Renew;
+  var Query := autofree TQuery.Create(nil);
+  Query.Database := Database;
+  Query.FetchAll := False;
+  Query.FetchRows := 10;
+  Query.SQL.Text := 'select rows 100000';
+  Query.Open;
+  Database.Connection.Interrupt;
+  var Told := '';
+  try
+    Query.FetchMore;
+  except
+    on E: Exception do
+      Told := E.Message;
+  end;
+  Check(Told.Contains('ORA-01013'), 'Open in parts: Interrupt between two rows ends it', Told);
+  Query.Close;
+  var Error := Ending('Open', 'select rows 100', Rows);
+  Check((Error = '') and (Rows = 100), 'and the next one reads its rows', Error);
+
+  for var Way in ['Execute', 'Open'] do
+  begin
+    Renew;
+    Database.CommandTimeoutMs := 300;
+    var Watch := TStopwatch.StartNew;
+    Error := Ending(Way, 'select slow 40', Rows);
+    Check(Error = '', Way + ': the time limit does not end rows that keep coming', Error);
+    Watch := TStopwatch.StartNew;
+    Error := Ending(Way, 'select stuck 5', Rows);
+    Check(Error.Contains('ORA-03156') and (Watch.ElapsedMilliseconds < 3000), Way + ': the time limit ends a slow answer',
+      Format('%d ms %s', [Watch.ElapsedMilliseconds, Error]));
+    Database.Connected := False;
+    Database.CommandTimeoutMs := 0;
+  end;
+end;
+
+procedure CheckKeys;
+begin
+  Renew;
+  for var Unknown in ['12', '(0,1)', '1'' or 1=1'] do
+  begin
+    var Told := 0;
+    try
+      Database.Connection.GetBlobSize('PICTURES', 'PHOTO', Unknown);
+    except
+      on E: EDatabaseError do
+        Inc(Told);
+    end;
+    try
+      Database.Connection.ReadBlobChunk('PICTURES', 'PHOTO', Unknown, 0, 10);
+    except
+      on E: EDatabaseError do
+        Inc(Told);
+    end;
+    Check((Told = 2) and (TakeTrips = 0), 'the unknown key "' + Unknown + '" is an error');
+  end;
+end;
+
+begin
+  var Without := InstallStandIn;
+  Check(not Without.Contains('lumioracle'), 'the stand-in is in place', Without);
+  Database := TDatabase.Create(nil);
+  try
+    Database.Driver := dbOracle;
+    Database.URI := Address;
+    Database.Connected := True;
+    CheckTrips;
+    CheckObjects;
+    CheckEnds;
+    CheckKeys;
+  finally
+    Database.Free;
+  end;
+  if Failures > 0 then
+    Halt(1);
+end.

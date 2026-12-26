@@ -16,6 +16,10 @@ uses
   Data.Sql.QueryResult;
 {$ENDREGION}
 
+resourcestring
+  SQueryNotConnected = '데이터베이스가 연결되어 있지 않습니다';
+  SUnknownRowKey = 'BLOB 이 있는 행을 찾을 수 없습니다. 이 서버의 행 식별 값이 아닙니다: %s';
+
 type
   /// <summary>DB 연결 구현체에서 공통으로 쓰는 다중 SQL 실행, 파라미터 치환·바인딩, SAVEPOINT 이름 검증, DDL 판별, 결과 셀 디코딩을 제공한다.</summary>
   TConnectionCommon = class
@@ -51,10 +55,23 @@ type
     ///   SAVEPOINT 표준 식별자는 dialect 별 예약어 회피를 위해 그대로 노출.
     /// </summary>
     class function QuoteSavepointName(const AName: string): string; static;
-    /// <summary>값 하나를 묻는 문(QueryInt)이 실패했음을 알립니다.</summary>
-    /// <remarks>전에는 0 을 돌려줘, 표가 없거나 문법이 틀려도 <c>count(*)</c> 가 0 으로 보였습니다.</remarks>
+    /// <summary>값 하나를 묻는 문(QueryInt, QueryStr)이 실패했음을 알립니다.</summary>
+    /// <remarks>전에는 0 이나 빈 문자열을 돌려줘, 표가 없거나 문법이 틀려도 <c>count(*)</c> 가 0 으로 보였습니다.</remarks>
     /// <exception cref="EDatabaseError">항상.</exception>
     class procedure QueryFailed(const AMessage, ASQL: string); static;
+    /// <summary>
+    ///   BLOB 을 다시 읽을 행의 식별 값(<c>TSqlBlobData.RowKey</c>)이 이 서버의 꼴이 아닐 때 예외를 냅니다. 아무 행도 찾지 않는
+    ///   조건으로 바꿔 보내면 BLOB 이 비어 있는 것과 구별되지 않습니다.
+    /// </summary>
+    class procedure UnknownRowKey(const ARowKey: string); static;
+    /// <summary>실패해도 되는 물음의 답을 읽습니다. 실패는 로그에 적고 AValue 는 빈 문자열입니다.</summary>
+    /// <param name="AValue">첫 행의 첫 열. 행이 없거나 NULL 이어도 빈 문자열이고, 이때 결과는 True 입니다.</param>
+    /// <returns>문장이 성공했는지.</returns>
+    /// <remarks>
+    ///   서버 정보 화면처럼 한 칸이 비어도 되는 곳에만 씁니다. 나머지는 <c>QueryStr</c> 이 예외로 알립니다.
+    ///   주의: 트랜잭션 안에서 쓰지 마세요. PostgreSQL 은 실패한 문장 하나가 트랜잭션을 깹니다.
+    /// </remarks>
+    class function TryQueryStr(const AConn: IDatabaseConnection; const ASQL: string; out AValue: string): Boolean; static;
     /// <summary>
     ///   실패해도 그 문장만 빠지고 트랜잭션의 나머지는 남게 실행한다. 실패를 삼키고 계속하는 코드에서 쓴다.
     ///   PostgreSQL 은 문장 하나의 실패가 트랜잭션 전체를 깨므로 저장점을 같은 왕복에 실어 보낸다.
@@ -161,6 +178,8 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Lang,
+  System.Log,
   System.Utils,
   Data.DB,
   Data.Sql.BlobLazy;
@@ -170,6 +189,26 @@ uses
 class procedure TConnectionCommon.QueryFailed(const AMessage, ASQL: string);
 begin
   raise EDatabaseError.Create(AMessage + ' (' + ASQL + ')');
+end;
+
+class procedure TConnectionCommon.UnknownRowKey(const ARowKey: string);
+begin
+  raise EDatabaseError.Create(SRes(@SUnknownRowKey, [ARowKey]));
+end;
+
+class function TConnectionCommon.TryQueryStr(const AConn: IDatabaseConnection; const ASQL: string; out AValue: string): Boolean;
+begin
+  AValue := '';
+  try
+    AValue := AConn.QueryStr(ASQL);
+    Result := True;
+  except
+    on E: Exception do
+    begin
+      TLog.Instance.Warn(E.Message, 'DB');
+      Result := False;
+    end;
+  end;
 end;
 
 class function TConnectionCommon.QueryMultiResult(const AConn: IDatabaseConnection; const ASQL: string): TArray<TQueryResult>;
@@ -548,5 +587,16 @@ begin
 end;
 
 {$ENDREGION}
+
+var
+  ConnectionCommonTexts: array[0..1] of TResStringItem;
+
+initialization
+  ConnectionCommonTexts[0].Res := @SQueryNotConnected; ConnectionCommonTexts[0].Name := 'SQueryNotConnected';
+  ConnectionCommonTexts[1].Res := @SUnknownRowKey; ConnectionCommonTexts[1].Name := 'SUnknownRowKey';
+  RegisterLangStrings('Data.Sql.Connection.Common', ConnectionCommonTexts);
+
+finalization
+  UnregisterLangStrings(ConnectionCommonTexts);
 
 end.

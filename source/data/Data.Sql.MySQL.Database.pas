@@ -885,39 +885,20 @@ begin
       end;
 
       try
+        var LArr := MetaList(CallMetaAPI(LMetaHandle, @LumiMysql_GetTables));
         try
-          { Parse 는 입력 첫 문자에 따라 배열/객체/원시값 인스턴스를 생성해 반환하므로,
-            먼저 무캐스트 base 로 받아 try..finally 로 해제를 보장한 뒤 타입을 검사한다.
-            (배열이 아닌 응답에 'as TJsonArray' 하드캐스트를 쓰면 캐스트 예외 시 누수) }
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiMysql_GetTables));
-          if LBase = nil then
+          SetLength(AResult, LArr.Count);
+          for var I := 0 to LArr.Count - 1 do
           begin
-            Exit;
+            var LObj := LArr.O[I];
+            AResult[I].Name := LObj.S['name'];
+            AResult[I].TableType := LObj.S['type'];
           end;
 
-          try
-            if not (LBase is TJsonArray) then
-            begin
-              Exit;
-            end;
-
-            var LArr := TJsonArray(LBase);
-            SetLength(AResult, LArr.Count);
-            for var I := 0 to LArr.Count - 1 do
-            begin
-              var LObj := LArr.O[I];
-              AResult[I].Name := LObj.S['name'];
-              AResult[I].TableType := LObj.S['type'];
-            end;
-
-            { 정상 파싱 완료 — 캐시 적재 지시. }
-            Result := True;
-          finally
-            LBase.Free;
-          end;
-        except
-          on E: Exception do
-            ODS('[MySQL] GetTables: %s', [E.Message]);
+          { 정상 파싱 완료 — 캐시 적재 지시. }
+          Result := True;
+        finally
+          LArr.Free;
         end;
       finally
         ReleaseMetaHandle;
@@ -945,44 +926,27 @@ begin
       end;
 
       try
+        var LArr := MetaList(CallMetaAPI(LMetaHandle, @LumiMysql_GetColumns, ATable));
         try
-          { 무캐스트 base 로 받아 try..finally 해제 보장 후 타입 검사 (누수 방지). }
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiMysql_GetColumns, ATable));
-          if LBase = nil then
+          SetLength(AResult, LArr.Count);
+          for var I := 0 to LArr.Count - 1 do
           begin
-            Exit;
+            var LObj := LArr.O[I];
+            AResult[I].Name := LObj.S['name'];
+            AResult[I].ColType := LObj.S['type'];
+            AResult[I].NotNull := LObj.B['notnull'];
+            AResult[I].PK := LObj.I['pk'];
+            AResult[I].HasDefault := not LObj.IsNull('dflt_value');
+            if AResult[I].HasDefault then
+              AResult[I].DefaultValue := LObj.S['dflt_value'];
+            AResult[I].AutoIncrement := LObj.B['auto_increment'];
+            AResult[I].Generated := LObj.I['generated'];
           end;
 
-          try
-            if not (LBase is TJsonArray) then
-            begin
-              Exit;
-            end;
-
-            var LArr := TJsonArray(LBase);
-            SetLength(AResult, LArr.Count);
-            for var I := 0 to LArr.Count - 1 do
-            begin
-              var LObj := LArr.O[I];
-              AResult[I].Name := LObj.S['name'];
-              AResult[I].ColType := LObj.S['type'];
-              AResult[I].NotNull := LObj.B['notnull'];
-              AResult[I].PK := LObj.I['pk'];
-              AResult[I].HasDefault := not LObj.IsNull('dflt_value');
-              if AResult[I].HasDefault then
-                AResult[I].DefaultValue := LObj.S['dflt_value'];
-              AResult[I].AutoIncrement := LObj.B['auto_increment'];
-              AResult[I].Generated := LObj.I['generated'];
-            end;
-
-            { 정상 파싱 완료 — 캐시 적재 지시. }
-            Result := True;
-          finally
-            LBase.Free;
-          end;
-        except
-          on E: Exception do
-            ODS('[MySQL] GetColumns: %s', [E.Message]);
+          { 정상 파싱 완료 — 캐시 적재 지시. }
+          Result := True;
+        finally
+          LArr.Free;
         end;
       finally
         ReleaseMetaHandle;
@@ -1010,49 +974,33 @@ begin
       end;
 
       try
+        var LArr := MetaList(CallMetaAPI(LMetaHandle, @LumiMysql_GetIndexes, ATable));
         try
-          { 무캐스트 base 로 받아 try..finally 해제 보장 후 타입 검사 (누수 방지). }
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiMysql_GetIndexes, ATable));
-          if LBase = nil then
+          SetLength(AResult, LArr.Count);
+          for var I := 0 to LArr.Count - 1 do
           begin
-            Exit;
-          end;
+            var LObj := LArr.O[I];
+            AResult[I].Name := LObj.S['name'];
+            AResult[I].IsUnique := LObj.B['unique'];
+            AResult[I].IsPartial := LObj.B['partial'];
 
-          try
-            if not (LBase is TJsonArray) then
+            { A['columns'] getter 는 키가 없으면 빈 배열을 생성·반환하므로 nil 검사는
+              무의미하다. 키 존재 여부로 분기하려면 Contains 로 확인한다. }
+            if not LObj.Contains('columns') then
             begin
-              Exit;
+              Continue;
             end;
 
-            var LArr := TJsonArray(LBase);
-            SetLength(AResult, LArr.Count);
-            for var I := 0 to LArr.Count - 1 do
-            begin
-              var LObj := LArr.O[I];
-              AResult[I].Name := LObj.S['name'];
-              AResult[I].IsUnique := LObj.B['unique'];
-
-              { A['columns'] getter 는 키가 없으면 빈 배열을 생성·반환하므로 nil 검사는
-                무의미하다. 키 존재 여부로 분기하려면 Contains 로 확인한다. }
-              if not LObj.Contains('columns') then
-              begin
-                Continue;
-              end;
-
-              var LCols := LObj.A['columns'];
-              SetLength(AResult[I].Columns, LCols.Count);
-              for var J := 0 to LCols.Count - 1 do
-                AResult[I].Columns[J] := LCols.S[J];
-            end;
-
-            { 정상 파싱 완료 — 캐시 적재 지시. }
-            Result := True;
-          finally
-            LBase.Free;
+            var LCols := LObj.A['columns'];
+            SetLength(AResult[I].Columns, LCols.Count);
+            for var J := 0 to LCols.Count - 1 do
+              AResult[I].Columns[J] := LCols.S[J];
           end;
-        except
-          on E: Exception do
-            ODS('[MySQL] GetIndexes: %s', [E.Message]);
+
+          { 정상 파싱 완료 — 캐시 적재 지시. }
+          Result := True;
+        finally
+          LArr.Free;
         end;
       finally
         ReleaseMetaHandle;
@@ -1080,40 +1028,23 @@ begin
       end;
 
       try
+        var LArr := MetaList(CallMetaAPI(LMetaHandle, @LumiMysql_GetForeignKeys, ATable));
         try
-          { 무캐스트 base 로 받아 try..finally 해제 보장 후 타입 검사 (누수 방지). }
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiMysql_GetForeignKeys, ATable));
-          if LBase = nil then
+          SetLength(AResult, LArr.Count);
+          for var I := 0 to LArr.Count - 1 do
           begin
-            Exit;
+            var LObj := LArr.O[I];
+            AResult[I].FromColumn := LObj.S['from'];
+            AResult[I].ToTable := LObj.S['table'];
+            AResult[I].ToColumn := LObj.S['to'];
+            AResult[I].OnUpdate := LObj.S['on_update'];
+            AResult[I].OnDelete := LObj.S['on_delete'];
           end;
 
-          try
-            if not (LBase is TJsonArray) then
-            begin
-              Exit;
-            end;
-
-            var LArr := TJsonArray(LBase);
-            SetLength(AResult, LArr.Count);
-            for var I := 0 to LArr.Count - 1 do
-            begin
-              var LObj := LArr.O[I];
-              AResult[I].FromColumn := LObj.S['from'];
-              AResult[I].ToTable := LObj.S['table'];
-              AResult[I].ToColumn := LObj.S['to'];
-              AResult[I].OnUpdate := LObj.S['on_update'];
-              AResult[I].OnDelete := LObj.S['on_delete'];
-            end;
-
-            { 정상 파싱 완료 — 캐시 적재 지시. }
-            Result := True;
-          finally
-            LBase.Free;
-          end;
-        except
-          on E: Exception do
-            ODS('[MySQL] GetForeignKeys: %s', [E.Message]);
+          { 정상 파싱 완료 — 캐시 적재 지시. }
+          Result := True;
+        finally
+          LArr.Free;
         end;
       finally
         ReleaseMetaHandle;
@@ -1141,36 +1072,19 @@ begin
       end;
 
       try
+        var LArr := MetaList(CallMetaAPI(LMetaHandle, @LumiMysql_GetTriggers, ATable));
         try
-          { 무캐스트 base 로 받아 try..finally 해제 보장 후 타입 검사 (누수 방지). }
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiMysql_GetTriggers, ATable));
-          if LBase = nil then
+          SetLength(AResult, LArr.Count);
+          for var I := 0 to LArr.Count - 1 do
           begin
-            Exit;
+            var LObj := LArr.O[I];
+            AResult[I].Name := LObj.S['name'];
           end;
 
-          try
-            if not (LBase is TJsonArray) then
-            begin
-              Exit;
-            end;
-
-            var LArr := TJsonArray(LBase);
-            SetLength(AResult, LArr.Count);
-            for var I := 0 to LArr.Count - 1 do
-            begin
-              var LObj := LArr.O[I];
-              AResult[I].Name := LObj.S['name'];
-            end;
-
-            { 정상 파싱 완료 — 캐시 적재 지시. }
-            Result := True;
-          finally
-            LBase.Free;
-          end;
-        except
-          on E: Exception do
-            ODS('[MySQL] GetTriggers: %s', [E.Message]);
+          { 정상 파싱 완료 — 캐시 적재 지시. }
+          Result := True;
+        finally
+          LArr.Free;
         end;
       finally
         ReleaseMetaHandle;
@@ -1186,7 +1100,7 @@ begin
     Exit;
   end;
 
-  { 형제 메타데이터 메서드와 동일하게 DLL 호출/파싱 예외를 삼키고 로깅 —
+  { DLL 호출 예외를 삼키고 로깅 —
     구버전/미빌드 DLL 의 delayed import 예외가 호출자(Provider)로 전파되지 않게 한다. }
   var LMetaHandle := AcquireMetaHandle;
   if LMetaHandle = nil then
@@ -1229,72 +1143,49 @@ begin
       end;
 
       try
+        var LRoot := MetaObject(CallMetaAPI(LMetaHandle, @LumiMysql_GetTableInfo, ATable, META_BUF_LARGE));
         try
-          var LJSON := CallMetaAPI(LMetaHandle, @LumiMysql_GetTableInfo, ATable, META_BUF_LARGE);
-          if LJSON = '' then
+          AResult.Name := LRoot.S['name'];
+          AResult.WithoutRowId := False; { MySQL은 ROWID 없음 }
+          AResult.IsStrict := False;
+
+          { Columns — A[] getter 는 키가 없으면 빈 배열을 반환하므로 nil 검사 불필요. }
+          var LCols := LRoot.A['columns'];
+          SetLength(AResult.Columns, LCols.Count);
+          for var I := 0 to LCols.Count - 1 do
           begin
-            Exit;
+            var LObj := LCols.O[I];
+            var LCol: TNavColumnDetail;
+            LCol := Default(TNavColumnDetail);
+            LCol.Cid := LObj.I['cid'];
+            LCol.Name := LObj.S['name'];
+            LCol.ColType := LObj.S['type'];
+            LCol.PK := LObj.I['pk'];
+            LCol.NotNull := LObj.B['notnull'];
+            LCol.IsUnique := LObj.B['unique'];
+            LCol.HasDefault := not LObj.IsNull('dflt_value');
+            if LCol.HasDefault then
+              LCol.DefaultValue := LObj.S['dflt_value'];
+            LCol.FKTable := LObj.S['fk_table'];
+            LCol.FKColumn := LObj.S['fk_column'];
+            LCol.FKOnUpdate := LObj.S['fk_on_update'];
+            LCol.FKOnDelete := LObj.S['fk_on_delete'];
+            LCol.CheckExpr := LObj.S['check'];
+            LCol.Collation := LObj.S['collate'];
+            LCol.Generated := LObj.I['generated'];
+            AResult.Columns[I] := LCol;
           end;
 
-          { 무캐스트 base 로 받아 try..finally 해제 보장 후 타입 검사 (누수 방지). }
-          var LBase := TJsonBaseObject.Parse(LJSON);
-          if LBase = nil then
-          begin
-            Exit;
-          end;
+          { Table-level checks — 빈 배열이면 Count=0 이라 그대로 통과. }
+          var LChecks := LRoot.A['checks'];
+          SetLength(AResult.TableChecks, LChecks.Count);
+          for var I := 0 to LChecks.Count - 1 do
+            AResult.TableChecks[I] := LChecks.S[I];
 
-          try
-            if not (LBase is TJsonObject) then
-            begin
-              Exit;
-            end;
-
-            var LRoot := TJsonObject(LBase);
-            AResult.Name := LRoot.S['name'];
-            AResult.WithoutRowId := False; { MySQL은 ROWID 없음 }
-            AResult.IsStrict := False;
-
-            { Columns — A[] getter 는 키가 없으면 빈 배열을 반환하므로 nil 검사 불필요. }
-            var LCols := LRoot.A['columns'];
-            SetLength(AResult.Columns, LCols.Count);
-            for var I := 0 to LCols.Count - 1 do
-            begin
-              var LObj := LCols.O[I];
-              var LCol: TNavColumnDetail;
-              LCol := Default(TNavColumnDetail);
-              LCol.Cid := LObj.I['cid'];
-              LCol.Name := LObj.S['name'];
-              LCol.ColType := LObj.S['type'];
-              LCol.PK := LObj.I['pk'];
-              LCol.NotNull := LObj.B['notnull'];
-              LCol.IsUnique := LObj.B['unique'];
-              LCol.HasDefault := not LObj.IsNull('dflt_value');
-              if LCol.HasDefault then
-                LCol.DefaultValue := LObj.S['dflt_value'];
-              LCol.FKTable := LObj.S['fk_table'];
-              LCol.FKColumn := LObj.S['fk_column'];
-              LCol.FKOnUpdate := LObj.S['fk_on_update'];
-              LCol.FKOnDelete := LObj.S['fk_on_delete'];
-              LCol.CheckExpr := LObj.S['check'];
-              LCol.Collation := LObj.S['collate'];
-              LCol.Generated := LObj.I['generated'];
-              AResult.Columns[I] := LCol;
-            end;
-
-            { Table-level checks — 빈 배열이면 Count=0 이라 그대로 통과. }
-            var LChecks := LRoot.A['checks'];
-            SetLength(AResult.TableChecks, LChecks.Count);
-            for var I := 0 to LChecks.Count - 1 do
-              AResult.TableChecks[I] := LChecks.S[I];
-
-            { 정상 파싱 완료 — 캐시 적재 지시. }
-            Result := True;
-          finally
-            LBase.Free;
-          end;
-        except
-          on E: Exception do
-            ODS('[MySQL] GetTableInfo: %s', [E.Message]);
+          { 정상 파싱 완료 — 캐시 적재 지시. }
+          Result := True;
+        finally
+          LRoot.Free;
         end;
       finally
         ReleaseMetaHandle;

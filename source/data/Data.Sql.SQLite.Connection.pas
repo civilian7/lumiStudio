@@ -56,10 +56,10 @@ type
     /// <remarks>BLOB 셀에는 바이트 데이터 대신 크기 표시를 담습니다.</remarks>
     function  DoQuery(const ASQL: string): IQueryResult; override;
     /// <summary>SQL 결과의 첫 행 첫 열을 64비트 정수로 읽습니다.</summary>
-    /// <remarks>주의: 미연결, SQLite 실행 오류, 결과 행 없음, SQL NULL이 모두 0으로 반환됩니다.</remarks>
+    /// <remarks>행이 없거나 NULL 이면 0입니다. 미연결이거나 문장이 실패하면 예외를 냅니다.</remarks>
     function  DoQueryInt(const ASQL: string): Int64; override;
     /// <summary>SQL 결과의 첫 행 첫 열을 문자열로 읽습니다.</summary>
-    /// <remarks>주의: 미연결, SQLite 실행 오류, 결과 행 없음, SQL NULL이 모두 빈 문자열로 반환됩니다.</remarks>
+    /// <remarks>행이 없거나 NULL 이면 빈 문자열입니다. 미연결이거나 문장이 실패하면 예외를 냅니다.</remarks>
     function  DoQueryStr(const ASQL: string): string; override;
     /// <summary>SQL 한 문을 실행해 전체 결과 행과 실행 상태를 결과 객체에 담아 반환합니다.</summary>
     function  DoQueryResult(const ASQL: string): TQueryResult; overload; override;
@@ -133,6 +133,7 @@ implementation
 {$REGION 'uses'}
 uses
   Data.Sql.Trace,
+  System.Lang,
   System.Math,
   System.SyncObjs,
   Data.Sql.BlobLazy,
@@ -493,9 +494,7 @@ begin
   Result := 0;
   var LDb: HSQLiteDB;
   if not EnsureOpenHandle(LDb) then
-  begin
-    Exit;
-  end;
+    TConnectionCommon.QueryFailed(SRes(@SQueryNotConnected), ASQL);
 
   if LumiSqlite_PreparePrimary(LDb, PWideChar(ASQL), LStmt, nil) <> LumiSqlite_OK then
     TConnectionCommon.QueryFailed(LumiSqlite_GetErrorMessage(LDb), ASQL);
@@ -519,18 +518,22 @@ begin
   Result := '';
   var LDb: HSQLiteDB;
   if not EnsureOpenHandle(LDb) then
-  begin
-    Exit;
-  end;
+    TConnectionCommon.QueryFailed(SRes(@SQueryNotConnected), ASQL);
 
-  if LumiSqlite_PreparePrimary(LDb, PWideChar(ASQL), LStmt, nil) = LumiSqlite_OK then
+  if LumiSqlite_PreparePrimary(LDb, PWideChar(ASQL), LStmt, nil) <> LumiSqlite_OK then
+    TConnectionCommon.QueryFailed(LumiSqlite_GetErrorMessage(LDb), ASQL);
+
   try
-    if LumiSqlite_Step(LStmt) = LumiSqlite_ROW then
+    var LStep := LumiSqlite_Step(LStmt);
+    if LStep = LumiSqlite_ROW then
     begin
       var LText := LumiSqlite_ColumnText(LStmt, 0);
       if LText <> nil then
         Result := string(LText);
-    end;
+    end
+    else
+    if LStep <> LumiSqlite_DONE then
+      TConnectionCommon.QueryFailed(LumiSqlite_GetErrorMessage(LDb), ASQL);
   finally
     LumiSqlite_Finalize(LStmt);
   end;
@@ -851,10 +854,12 @@ begin
     Exit;
   end;
 
+  if ARowKey = '' then
+    Exit;
+
+  { SQLite rowid 는 정수 }
   if not TryStrToInt64(ARowKey, LRowId) then
-  begin
-    Exit;  { SQLite rowid 는 정수 — 변환 불가 시 미지원 }
-  end;
+    TConnectionCommon.UnknownRowKey(ARowKey);
 
   LBlob := FDatabase.BlobOpen(ATable, AColumn, LRowId, 0);
   if LBlob = nil then
@@ -906,8 +911,11 @@ begin
   if (FDatabase = nil) or not FDatabase.Connected then
     Exit;
 
-  if not TryStrToInt64(ARowKey, LRowId) then
+  if ARowKey = '' then
     Exit;
+
+  if not TryStrToInt64(ARowKey, LRowId) then
+    TConnectionCommon.UnknownRowKey(ARowKey);
 
   LBlob := FDatabase.BlobOpen(ATable, AColumn, LRowId, 0);
   if LBlob = nil then

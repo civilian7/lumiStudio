@@ -59,6 +59,10 @@ typedef void* HSQLiteResult;
 /* 구 이름 — 바깥 코드가 깨지지 않도록 남긴다. 새 코드는 LumiSqlite_OPEN_META 를 쓴다. */
 #define LumiSqlite_OPEN_WORKER       LumiSqlite_OPEN_META
 
+/* 열쇠가 LumiSqlite_Key 로 뒤따른다. 그 전에는 파일에 아무것도 쓰지 않으며 LumiSqlite_OPEN_WAL 은 무시한다
+   (암호화 파일의 journal_mode 는 열면서 바꾸지 않는다). 새 파일은 LumiSqlite_Key 가 암호화된 채로 만든다. */
+#define LumiSqlite_OPEN_KEY          0x20
+
 /* ── Column types ── */
 #define LumiSqlite_INTEGER    1
 #define LumiSqlite_FLOAT      2
@@ -299,6 +303,7 @@ LUMI_API int  __stdcall LumiSqlite_Key(HSQLiteDB ADB, const wchar_t* AKey);
 
 /* Change encryption key (re-encrypt entire database).
  * ANewKey: new passphrase. NULL/empty to decrypt (remove encryption).
+ * Not within a transaction. Other connections keep the old key: each statement of theirs fails with NOTADB.
  * Returns LumiSqlite_OK on success. */
 LUMI_API int  __stdcall LumiSqlite_ReKey(HSQLiteDB ADB, const wchar_t* ANewKey);
 
@@ -328,7 +333,8 @@ LUMI_API void __stdcall LumiSqlite_CipherName(int AIndex, wchar_t* ABuf, int ABu
    ══════════════════════════════════════════════════════════════════ */
 
 /* Initialize backup from source DB to a file.
- * ADestPath: destination file path (will be created/overwritten).
+ * ADestPath: destination file path. Written under a temporary name beside it, and put in place of it by
+ *   LumiSqlite_BackupFinish. Encrypted with the key of the source.
  * Returns opaque backup handle, or NULL on error. */
 LUMI_API HSQLiteBackup __stdcall LumiSqlite_BackupInit(HSQLiteDB ADB, const wchar_t* ADestPath);
 
@@ -336,7 +342,7 @@ LUMI_API HSQLiteBackup __stdcall LumiSqlite_BackupInit(HSQLiteDB ADB, const wcha
  * Returns LumiSqlite_OK (more pages), LumiSqlite_DONE (complete), or error. */
 LUMI_API int __stdcall LumiSqlite_BackupStep(HSQLiteBackup ABackup, int ANPages);
 
-/* Finish and release backup resources. Returns final status. */
+/* Finish and release backup resources. Returns final status: an error, and no file, when not every page was copied. */
 LUMI_API int __stdcall LumiSqlite_BackupFinish(HSQLiteBackup ABackup);
 
 /* Number of pages remaining to be backed up. */
@@ -350,6 +356,7 @@ LUMI_API int __stdcall LumiSqlite_BackupPageCount(HSQLiteBackup ABackup);
 LUMI_API int __stdcall LumiSqlite_BackupToFile(HSQLiteDB ADB, const wchar_t* ADestPath);
 
 /* Convenience: restore from file. Blocks until complete.
+ * An encrypted database takes a backup with its own password only; the database is as it was when it fails.
  * Returns LumiSqlite_OK on success. */
 LUMI_API int __stdcall LumiSqlite_RestoreFromFile(HSQLiteDB ADB, const wchar_t* ASrcPath);
 
@@ -497,7 +504,8 @@ LUMI_API int __stdcall LumiSqlite_CommentList(HSQLiteDB ADB,
 
 /* ── Recover ── */
 
-/* Recover a damaged database to a new file.
+/* Recover a damaged database to a new file. The damaged file is only read; ADestPath is made, or replaced, only on
+ * success, and is encrypted with APassword when that is given.
  * ASrcPath: path to damaged DB
  * ADestPath: path to output recovered DB
  * APassword: encryption password (NULL if not encrypted)

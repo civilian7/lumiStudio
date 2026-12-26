@@ -176,6 +176,9 @@ type
     /// <remarks>
     ///   연결은 열려 있는데 서버가 답하지 않을 때(장비 전원 차단, 방화벽) 그 시간 뒤 명령이 예외로 끝나고
     ///   그 연결은 버려집니다. 오래 걸리는 정상 쿼리도 끊기므로 가장 긴 쿼리보다 크게 잡으십시오.
+    ///   Open·QueryResult 처럼 행을 읽을 때는 전체 시간이 아니라 <b>다음 행이 올 때까지</b>의 시간입니다 — 행이 계속
+    ///   오면 모두 읽는 데는 더 걸릴 수 있습니다. 전체 시간으로 끝내려면 다른 스레드에서 <c>Interrupt</c> 를 부르십시오.
+    ///   ExecSQL·Execute 도 그렇습니다: 행을 돌려주는 문장이면 SQL Server 에서만 문장 전체에 걸립니다.
     /// </remarks>
     property CommandTimeoutMs: Integer read FCommandTimeoutMs write FCommandTimeoutMs default 0;
     /// <summary>
@@ -376,6 +379,9 @@ type
     ///   (<c>TDbPool.CommandTimeoutMs</c>, <c>TConnectionPoolConfig.CommandTimeoutMs</c>)이 건 값이 나옵니다.
     ///   0 을 넣으면 풀이 건 제한도 이 컴포넌트가 쓰는 동안은 풀립니다(오래 걸리는 작업용). 연결을 돌려주면 풀이
     ///   제 값으로 되돌리므로 다른 대여자에게는 번지지 않습니다.
+    ///   Open·QueryResult 처럼 행을 읽을 때는 전체 시간이 아니라 <b>다음 행이 올 때까지</b>의 시간입니다 — 행이 계속
+    ///   오면 모두 읽는 데는 더 걸릴 수 있습니다. 전체 시간으로 끝내려면 다른 스레드에서 <c>Interrupt</c> 를 부르십시오.
+    ///   ExecSQL·Execute 도 그렇습니다: 행을 돌려주는 문장이면 SQL Server 에서만 문장 전체에 걸립니다.
     /// </remarks>
     property CommandTimeoutMs: Integer read GetCommandTimeoutMs write SetCommandTimeoutMs default 0;
     /// <summary>
@@ -390,9 +396,17 @@ type
     /// </summary>
     property Params: TStrings read FParams write SetParams;
     /// <summary>
-    ///   접속 비밀번호.
+    ///   접속 비밀번호. SQLite 는 파일을 암호화하는 열쇠입니다.
     /// </summary>
     /// <remarks>
+    ///   SQLite: 없거나 빈 파일은 처음부터 암호화되어 만들어집니다. 암호화되지 않은 파일이면 <c>Connected</c> 에서 예외가
+    ///   나고 파일은 바뀌지 않습니다. 틀린 비밀번호는 첫 문장이 "file is not a database" 로 실패합니다.
+    ///   <c>journal_mode</c> 는 비밀번호가 없으면 열 때 <c>wal</c> 이 됩니다. 비밀번호가 있으면 새 파일은 <c>delete</c>
+    ///   이고 있는 파일은 바꾸지 않습니다(필요하면 <c>PRAGMA journal_mode = WAL</c>). 큰 정렬과 임시 테이블은 암호화되지 않은
+    ///   임시 파일 대신 메모리에 둡니다. 650MB 파일에서 <c>VACUUM</c> 이 약 0.8GB, 전체 행의 정렬이 약 2.6GB 를 씁니다.
+    ///   모자라면 <c>PRAGMA temp_store = FILE</c> 로 되돌릴 수 있지만 그 파일은 평문입니다. 비밀번호를 바꾸는 <c>PRAGMA rekey</c> 는 그 연결에만
+    ///   적용됩니다: 풀을 끄고 혼자 연 연결에서 실행한 뒤 이 값을 바꾸십시오.
+    ///
     ///   주의: <c>.dfm</c> 은 평문 파일입니다 — 디자이너에 넣으면 소스 관리에 그대로 남으므로
     ///   <b>코드나 설정 파일에서</b> 채우십시오.
     /// </remarks>
@@ -724,7 +738,8 @@ type
     //   같은 스캐너 공유). SQL 인젝션 경고는 공개 Macros/TMacro.Value 프로퍼티 문서 참조.
     function  ApplyMacros(const ASQL: string): string;
     // SQL 실행 → TQueryResult(호출자 Free). Connection.Connection 이 nil 이면 예외.
-    function  ExecuteSQLToResult: TQueryResult;
+    { AWantsRows = False: ExecSQL, which only asks for the number of changed rows }
+    function  ExecuteSQLToResult(AWantsRows: Boolean = True): TQueryResult;
     // FetchAll=False 시 QueryResultPaged 로 첫 배치만 조회 → TQueryResult(호출자 Free).
     //   Params/Macros 로 바인딩 파라미터가 있으면 예외(provider QueryResultPaged 는 파라미터
     //   바인딩을 받지 않음 — SCDatabaseProvider.pas:460).
@@ -3638,7 +3653,7 @@ begin
   AppendRowsFromQueryResult(AQR);
 end;
 
-function TCustomQuery.ExecuteSQLToResult: TQueryResult;
+function TCustomQuery.ExecuteSQLToResult(AWantsRows: Boolean): TQueryResult;
 var
   LSQL: string;
   LParams: TArray<TParamValue>;
@@ -3651,6 +3666,10 @@ begin
   LSQL := BuildExecutionSQL(LParams);
   BeginFullBlobs;
   try
+    var Rowless: IDbRowlessRun;
+    if not AWantsRows and Supports(LConn, IDbRowlessRun, Rowless) then
+      Result := Rowless.RunRowless(LSQL, LParams)
+    else
     if Length(LParams) > 0 then
       Result := LConn.QueryResult(LSQL, LParams)
     else
@@ -3825,7 +3844,7 @@ begin
   end;
 
   // 연결 획득 + SQL/파라미터 빌드는 ExecuteSQLToResult 와 동일 경로를 재사용한다.
-  LQR := ExecuteSQLToResult;
+  LQR := ExecuteSQLToResult(False);
   try
     if LQR = nil then
     begin
@@ -4196,6 +4215,37 @@ procedure TCustomQuery.ExecuteOneDelta(AConn: IDatabaseConnection; ADialect: ISQ
     Result := False;
   end;
 
+  // 주의: 키 열 가운데 하나라도 행에 없으면 남은 열만으로 찾게 되어 다른 행까지 바뀐다.
+  procedure RequireKeys;
+  begin
+    var LFound := 0;
+    for var LKey in AKeyFields do
+    begin
+      if LKey = '' then
+      begin
+        Continue;
+      end;
+
+      var LKnown := False;
+      for var LField in ADelta.FieldNames do
+      begin
+        LKnown := LKnown or SameText(LField, LKey);
+      end;
+
+      if not LKnown then
+      begin
+        raise Exception.Create(SRes(@SApplyUpdatesKeyFieldsNotMatched) + ' (' + LKey + ')');
+      end;
+
+      Inc(LFound);
+    end;
+
+    if LFound = 0 then
+    begin
+      raise Exception.Create(SRes(@SApplyUpdatesKeyFieldsNotMatched));
+    end;
+  end;
+
   function FieldTypeOf(const AName: string): TFieldType;
   begin
     var LF := FindField(AName);
@@ -4414,10 +4464,7 @@ begin
             Exit;       // 바뀐 열이 없다
           end;
 
-          if LWherePart = '' then
-          begin
-            raise Exception.Create(SRes(@SApplyUpdatesKeyFieldsNotMatched));
-          end;
+          RequireKeys;
 
           LSQL := Format('UPDATE %s SET %s WHERE %s',
             [ADialect.QuoteIdentifier(FTableName), LSetPart, LWherePart]);
@@ -4442,10 +4489,7 @@ begin
               + ' = ' + AddParam(ADelta.OriginalValues[I], FieldTypeOf(LName));
           end;
 
-          if LWherePart = '' then
-          begin
-            raise Exception.Create(SRes(@SApplyUpdatesKeyFieldsNotMatched));
-          end;
+          RequireKeys;
 
           LSQL := Format('DELETE FROM %s WHERE %s',
             [ADialect.QuoteIdentifier(FTableName), LWherePart]);
@@ -4484,7 +4528,12 @@ begin
 
   // 값 있는/없는 경로 모두 QueryResult 로 실행해 Success/Changes 를 회수한다.
   //   (Execute 는 결과를 안 돌려줘 실패/영향행수를 검사할 수 없다.)
+  //   삭제는 행 수로 충돌을 가리므로 그 수를 틀림없이 세는 길로 보낸다(SQL Server 의 SET NOCOUNT ON·트리거).
   var LQR: TQueryResult;
+  var Counting: IDbChangeCount;
+  if (ADelta.Status = susDeleted) and Supports(AConn, IDbChangeCount, Counting) then
+    LQR := Counting.QueryCounted(LSQL, LParams)
+  else
   if Length(LParams) > 0 then
     LQR := AConn.QueryResult(LSQL, LParams)
   else
@@ -4529,7 +4578,9 @@ begin
     //   즉 값을 동일하게 편집한 정상 UPDATE(no-op) 도 Changes=0 이 되어, 여기서 UPDATE 까지
     //   검사하면 정상 델타를 충돌로 오검출해 전체 rollback 되는 회귀가 발생한다.
     //   DELETE 는 WHERE 매칭 자체가 0행이면 이미 없는 행이므로 이 함정이 없다.
-    if (ADelta.Status = susDeleted) and (LQR.Changes = 0) then
+    //   몇 행인지 알 수 없으면(지정한 SQLDelete 가 SET NOCOUNT ON 을 둔 프로시저) 충돌로 보지 않는다 — 지워졌는데도
+    //   실패로 알리고 되돌리게 된다.
+    if (ADelta.Status = susDeleted) and (LQR.Changes = 0) and not LQR.ChangesUnknown then
     begin
       raise EDatabaseError.Create(SRes(@SApplyUpdatesOptimisticConcurrencyConflict));
     end;
@@ -5409,6 +5460,8 @@ begin
         var ForDatabase := TMyBatis.Create;
         try
           ForDatabase.DatabaseId := DatabaseId;
+          { built with no values: every condition is left out here }
+          ForDatabase.AllowsAllRows := True;
           ForDatabase.LoadMapperString(AXml);
           for var Id in ExtractMapperStatementIds(AXml) do
           begin
@@ -5491,7 +5544,61 @@ end;
 
 {$ENDREGION}
 
+var
+  ComponentsTexts: array[0..46] of TResStringItem;
+
 initialization
+  ComponentsTexts[0].Res := @SDbConnectionProviderFactoryNotRegistered; ComponentsTexts[0].Name := 'SDbConnectionProviderFactoryNotRegistered';
+  ComponentsTexts[1].Res := @STransactionAlreadyActive; ComponentsTexts[1].Name := 'STransactionAlreadyActive';
+  ComponentsTexts[2].Res := @SNoActiveTransaction; ComponentsTexts[2].Name := 'SNoActiveTransaction';
+  ComponentsTexts[3].Res := @SMacroNotFound; ComponentsTexts[3].Name := 'SMacroNotFound';
+  ComponentsTexts[4].Res := @SMapperActiveXmlAndStatementIdBothEmpty; ComponentsTexts[4].Name := 'SMapperActiveXmlAndStatementIdBothEmpty';
+  ComponentsTexts[5].Res := @SMapperDuplicateStatement; ComponentsTexts[5].Name := 'SMapperDuplicateStatement';
+  ComponentsTexts[6].Res := @SMapperStatementFault; ComponentsTexts[6].Name := 'SMapperStatementFault';
+  ComponentsTexts[7].Res := @SMapperStatementIdNotInXml; ComponentsTexts[7].Name := 'SMapperStatementIdNotInXml';
+  ComponentsTexts[8].Res := @SMacroValueNotSet; ComponentsTexts[8].Name := 'SMacroValueNotSet';
+  ComponentsTexts[9].Res := @SParamNotFound; ComponentsTexts[9].Name := 'SParamNotFound';
+  ComponentsTexts[10].Res := @SParamValueNotSet; ComponentsTexts[10].Name := 'SParamValueNotSet';
+  ComponentsTexts[11].Res := @SSetParamListMapperModeOnly; ComponentsTexts[11].Name := 'SSetParamListMapperModeOnly';
+  ComponentsTexts[12].Res := @SQueryBlobNotRead; ComponentsTexts[12].Name := 'SQueryBlobNotRead';
+  ComponentsTexts[13].Res := @SQueryFetchAllFalseParamBindingNotSupported; ComponentsTexts[13].Name := 'SQueryFetchAllFalseParamBindingNotSupported';
+  ComponentsTexts[14].Res := @SMapperStatementIsSelectUseOpen; ComponentsTexts[14].Name := 'SMapperStatementIsSelectUseOpen';
+  ComponentsTexts[15].Res := @SExecSqlConnectionNotSpecified; ComponentsTexts[15].Name := 'SExecSqlConnectionNotSpecified';
+  ComponentsTexts[16].Res := @SExecSqlNoResult; ComponentsTexts[16].Name := 'SExecSqlNoResult';
+  ComponentsTexts[17].Res := @SExecSqlFailed; ComponentsTexts[17].Name := 'SExecSqlFailed';
+  ComponentsTexts[18].Res := @SMapperStatementNotSelectUseExecSql; ComponentsTexts[18].Name := 'SMapperStatementNotSelectUseExecSql';
+  ComponentsTexts[19].Res := @SQueryNoResultSet; ComponentsTexts[19].Name := 'SQueryNoResultSet';
+  ComponentsTexts[20].Res := @SQueryExecuteFailed; ComponentsTexts[20].Name := 'SQueryExecuteFailed';
+  ComponentsTexts[21].Res := @SQueryRefreshFailed; ComponentsTexts[21].Name := 'SQueryRefreshFailed';
+  ComponentsTexts[22].Res := @SFetchMoreCursorInvalidatedByOtherExecution; ComponentsTexts[22].Name := 'SFetchMoreCursorInvalidatedByOtherExecution';
+  ComponentsTexts[23].Res := @SFetchMoreConnectionNotSpecified; ComponentsTexts[23].Name := 'SFetchMoreConnectionNotSpecified';
+  ComponentsTexts[24].Res := @SFetchMoreQueryFailed; ComponentsTexts[24].Name := 'SFetchMoreQueryFailed';
+  ComponentsTexts[25].Res := @SCachedUpdatesToggleBlockedByPendingChanges; ComponentsTexts[25].Name := 'SCachedUpdatesToggleBlockedByPendingChanges';
+  ComponentsTexts[26].Res := @SImmediateFlushConnectionNil; ComponentsTexts[26].Name := 'SImmediateFlushConnectionNil';
+  ComponentsTexts[27].Res := @SApplyUpdatesKeyFieldsNotMatched; ComponentsTexts[27].Name := 'SApplyUpdatesKeyFieldsNotMatched';
+  ComponentsTexts[28].Res := @SApplyUpdatesDeltaExecFailed; ComponentsTexts[28].Name := 'SApplyUpdatesDeltaExecFailed';
+  ComponentsTexts[29].Res := @SApplyUpdatesDeltaResultNil; ComponentsTexts[29].Name := 'SApplyUpdatesDeltaResultNil';
+  ComponentsTexts[30].Res := @SApplyUpdatesOptimisticConcurrencyConflict; ComponentsTexts[30].Name := 'SApplyUpdatesOptimisticConcurrencyConflict';
+  ComponentsTexts[31].Res := @SApplyDeltaConnectionNotSpecified; ComponentsTexts[31].Name := 'SApplyDeltaConnectionNotSpecified';
+  ComponentsTexts[32].Res := @SApplyDeltaTableNameNotSpecified; ComponentsTexts[32].Name := 'SApplyDeltaTableNameNotSpecified';
+  ComponentsTexts[33].Res := @SApplyDeltaKeyFieldsNotSpecified; ComponentsTexts[33].Name := 'SApplyDeltaKeyFieldsNotSpecified';
+  ComponentsTexts[34].Res := @SApplyDeltaConnectionNil; ComponentsTexts[34].Name := 'SApplyDeltaConnectionNil';
+  ComponentsTexts[35].Res := @SApplyDeltaSourceNil; ComponentsTexts[35].Name := 'SApplyDeltaSourceNil';
+  ComponentsTexts[36].Res := @SRefreshRecordConnectionNotSpecified; ComponentsTexts[36].Name := 'SRefreshRecordConnectionNotSpecified';
+  ComponentsTexts[37].Res := @SRefreshRecordTableNameNotSpecified; ComponentsTexts[37].Name := 'SRefreshRecordTableNameNotSpecified';
+  ComponentsTexts[38].Res := @SRefreshRecordKeyFieldsNotSpecified; ComponentsTexts[38].Name := 'SRefreshRecordKeyFieldsNotSpecified';
+  ComponentsTexts[39].Res := @SRefreshRecordCursorNotOnValidRow; ComponentsTexts[39].Name := 'SRefreshRecordCursorNotOnValidRow';
+  ComponentsTexts[40].Res := @SRefreshRecordConnectionNil; ComponentsTexts[40].Name := 'SRefreshRecordConnectionNil';
+  ComponentsTexts[41].Res := @SRefreshRecordKeyFieldNotInSchema; ComponentsTexts[41].Name := 'SRefreshRecordKeyFieldNotInSchema';
+  ComponentsTexts[42].Res := @SRefreshRecordRequeryFailed; ComponentsTexts[42].Name := 'SRefreshRecordRequeryFailed';
+  ComponentsTexts[43].Res := @SRefreshRecordRequeryResultNil; ComponentsTexts[43].Name := 'SRefreshRecordRequeryResultNil';
+  ComponentsTexts[44].Res := @SRefreshRecordRowNoLongerExists; ComponentsTexts[44].Name := 'SRefreshRecordRowNoLongerExists';
+  ComponentsTexts[45].Res := @SDatabaseNothingToOpen; ComponentsTexts[45].Name := 'SDatabaseNothingToOpen';
+  ComponentsTexts[46].Res := @STableNameEmpty; ComponentsTexts[46].Name := 'STableNameEmpty';
+  RegisterLangStrings('Data.Sql.Components', ComponentsTexts);
   RegisterObjectPropertyCheck(TMapper, CheckMapperValues);
+
+finalization
+  UnregisterLangStrings(ComponentsTexts);
 
 end.

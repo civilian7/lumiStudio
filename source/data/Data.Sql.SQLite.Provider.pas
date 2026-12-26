@@ -438,6 +438,7 @@ begin
     Result[I].Name := LSrc[I].Name;
     Result[I].Columns := LSrc[I].Columns;
     Result[I].IsUnique := LSrc[I].IsUnique;
+    Result[I].IsPartial := LSrc[I].IsPartial;
   end;
 end;
 
@@ -477,26 +478,17 @@ begin
   if not GetConnected then
     Exit;
 
-  try
-    var LQR := FConnection.Query('SELECT name, seq FROM sqlite_sequence ORDER BY name');
-    if (LQR <> nil) and LQR.Success then
-    begin
-      SetLength(Result, LQR.RowCount);
-      for var I := 0 to LQR.RowCount - 1 do
-      begin
-        Result[I].Name := LQR.GetCell(0, I);
-        Result[I].CurrentValue := StrToInt64Def(LQR.GetCell(1, I), 0);
-        Result[I].Increment := 1;
-      end;
-    end;
-  except
-    { sqlite_sequence 는 AUTOINCREMENT 를 사용하지 않는 DB 에는 존재하지 않으며,
-      이 경우 Query 가 nil/Success=False 로 반환되어 정상 분기(Result=nil)로 처리된다.
-      여기 도달하는 예외는 진짜 결함이므로 영구 로깅 후 무시한다(시퀀스 조회는 보조 정보). }
-    on E: Exception do
-    begin
-      TLog.Instance.Error(Format('시퀀스 조회 실패: %s: %s', [E.ClassName, E.Message]), 'DB');
-    end;
+  { made with the first AUTOINCREMENT table }
+  if FConnection.QueryInt('SELECT count(*) FROM sqlite_master WHERE name = ''sqlite_sequence''') = 0 then
+    Exit;
+
+  var LQR := ListOf('SELECT name, seq FROM sqlite_sequence ORDER BY name');
+  SetLength(Result, LQR.RowCount);
+  for var I := 0 to LQR.RowCount - 1 do
+  begin
+    Result[I].Name := LQR.GetCell(0, I);
+    Result[I].CurrentValue := StrToInt64Def(LQR.GetCell(1, I), 0);
+    Result[I].Increment := 1;
   end;
 end;
 
@@ -713,9 +705,7 @@ var
 begin
   LDB := TSQLiteDatabase.Create;
   try
-    LDB.Open(AFilePath);
-    if APassword <> '' then
-      LDB.SetKey(APassword);
+    LDB.Open(AFilePath, LumiSqlite_OPEN_READWRITE or LumiSqlite_OPEN_CREATE or LumiSqlite_OPEN_WAL, APassword);
   except
     LDB.Free;
     raise;

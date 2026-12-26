@@ -28,6 +28,9 @@ type
   TOdbcQueryResult = class(TBaseQueryResult)
   end;
 
+  { what a statement is run for: its rows, the number of rows it changes for certain (QueryCounted), neither (RunRowless) }
+  TRunWay = (rwRows, rwCounted, rwRowless);
+
   /// <summary>
   ///   ODBC IDatabaseConnection 구현
   /// </summary>
@@ -61,15 +64,20 @@ type
     /// <summary>SQL을 실행하고 행 값을 문자열로 담은 IQueryResult를 반환합니다.</summary>
     function  DoQuery(const ASQL: string): IQueryResult; override;
     /// <summary>첫 행의 첫 열을 64비트 정수로 반환합니다.</summary>
-    /// <remarks>주의: 미연결 상태이거나 SQL 준비 또는 첫 행 읽기에 실패해도 0을 반환합니다.</remarks>
+    /// <remarks>행이 없거나 NULL 이면 0입니다. 미연결이거나 문장이 실패하면 예외를 냅니다.</remarks>
     function  DoQueryInt(const ASQL: string): Int64; override;
     /// <summary>첫 행의 첫 열을 문자열로 반환합니다.</summary>
-    /// <remarks>주의: 미연결 상태이거나 SQL 준비 또는 첫 행 읽기에 실패해도 빈 문자열을 반환합니다.</remarks>
+    /// <remarks>행이 없거나 NULL 이면 빈 문자열입니다. 미연결이거나 문장이 실패하면 예외를 냅니다.</remarks>
     function  DoQueryStr(const ASQL: string): string; override;
     /// <summary>SQL을 실행하고 열 정보, 행 및 BLOB 데이터를 TQueryResult에 담아 반환합니다.</summary>
     function  DoQueryResult(const ASQL: string): TQueryResult; overload; override;
     /// <summary>이름 있는 SQL 매개변수를 등장 순서대로 바인딩해 실행하고 TQueryResult를 반환합니다.</summary>
     function  DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; override;
+    { SQL Server hides the count of a statement after SET NOCOUNT ON, and a trigger may tell counts of its own before it:
+      @@ROWCOUNT is asked for along with the statement }
+    function  DoQueryCounted(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; override;
+    function  DoRunRowless(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; override;
+    function  RunPrepared(const ASQL: string; const AParams: TArray<TParamValue>; AWay: TRunWay): TQueryResult;
     /// <summary>SQL을 실행해 첫 페이지를 반환하고 다음 조회에 사용할 커서를 유지할 수 있습니다.</summary>
     /// <param name="AMaxRows">가져올 최대 행 수입니다. 0 이하면 남은 행을 모두 읽습니다.</param>
     /// <remarks>주의: 행 수가 한도에 도달하면 다음 행을 확인하지 않고 HasMore를 설정합니다.</remarks>
@@ -143,6 +151,7 @@ implementation
 uses
   Data.Sql.Numbers,
   Data.Sql.Trace,
+  System.Lang,
   System.Math,
   System.StrUtils,
   System.RegularExpressions,
@@ -455,9 +464,7 @@ var
 begin
   Result := 0;
   if (FDatabase = nil) or not FDatabase.Connected then
-  begin
-    Exit;
-  end;
+    TConnectionCommon.QueryFailed(SRes(@SQueryNotConnected), ASQL);
 
   CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음 — 연결 사용 중 오류 방지 }
 
@@ -482,13 +489,13 @@ var
 begin
   Result := '';
   if (FDatabase = nil) or not FDatabase.Connected then
-  begin
-    Exit;
-  end;
+    TConnectionCommon.QueryFailed(SRes(@SQueryNotConnected), ASQL);
 
   CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음 — 연결 사용 중 오류 방지 }
 
-  if LumiOdbc_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = LumiOdbc_OK then
+  if LumiOdbc_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) <> LumiOdbc_OK then
+    TConnectionCommon.QueryFailed(LumiOdbc_GetErrorMessage(FDatabase.Handle), ASQL);
+
   try
     var LStep := LumiOdbc_Step(LStmt);
     if LStep = LumiOdbc_ROW then
@@ -499,12 +506,25 @@ begin
     end
     else
     if LStep <> LumiOdbc_DONE then
-      StatementFailed(ASQL, LumiOdbc_GetErrorMessage(FDatabase.Handle));
+      TConnectionCommon.QueryFailed(LumiOdbc_GetErrorMessage(FDatabase.Handle), ASQL);
   finally
     LumiOdbc_Finalize(LStmt);
-  end
-  else
-    StatementFailed(ASQL, LumiOdbc_GetErrorMessage(FDatabase.Handle));
+  end;
+end;
+
+{ %%physloc%% 는 binary(8) 이다 — 결과에서 바이트로 읽어 0x 와 16진 글자 16개로 적는다. }
+function PhysicalPlace(AStmt: HOdbcStmt; ACol: Integer): string;
+begin
+  Result := '';
+  if (LumiOdbc_ColumnType(AStmt, ACol) <> LumiOdbc_BLOB) or (LumiOdbc_ColumnBytes(AStmt, ACol) <> SizeOf(Int64)) then
+    Exit;
+  var Bytes: PByte := LumiOdbc_ColumnBlob(AStmt, ACol);
+  if Bytes = nil then
+    Exit;
+
+  Result := '0x';
+  for var I := 0 to SizeOf(Int64) - 1 do
+    Result := Result + IntToHex(Bytes[I], 2);
 end;
 
 function TOdbcConnection.DoQueryResult(const ASQL: string): TQueryResult;
@@ -615,6 +635,9 @@ begin
           else
           begin
             var LColType := LumiOdbc_ColumnType(LStmt, I);
+            if (I = LRowIdColIdx) and (LSourceTable <> '') then
+              LRow[I] := PhysicalPlace(LStmt, I)
+            else
             if LColType = LumiOdbc_BLOB then
             begin
               var LBlobPtr := LumiOdbc_ColumnBlob(LStmt, I);
@@ -622,26 +645,19 @@ begin
               if (LBlobPtr <> nil) and (LBlobSize > 0) then
               begin
                 LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(LBlobSize)]);
-                var LBlob: TSqlBlobData;
+                var LBlob := Default(TSqlBlobData);
                 LBlob.Row := Result.Rows.Count;
                 LBlob.Col := I;
                 LBlob.Size := LBlobSize;
                 LBlob.SourceTable := LSourceTable;
                 LBlob.SourceColumn := LCols[I].Name;
                 if (LRowIdColIdx >= 0) and (LSourceTable <> '') then
-                begin
-                  LText := LumiOdbc_ColumnText(LStmt, LRowIdColIdx);
-                  if LText <> nil then
-                  begin
-                    LBlob.RowKey := LText;
-                  end;
-
-                end;
+                  LBlob.RowKey := PhysicalPlace(LStmt, LRowIdColIdx);
                 { 내부 SELECT(ReadBlobChunk) 는 eager-limit 와 무관하게 항상 전체
                   바이트를 채운다. FInternalQuery 모드에서는 rowid 메타가 없어 lazy
                   재조회가 불가하므로, 5MB 초과 청크/전체읽기에서도 .Data 가 비지
                   않도록 게이트를 우회한다. }
-                if FInternalQuery or LKeepsAll or KeepsBlobBytes(LBlobSize) then
+                if FInternalQuery or LKeepsAll or KeepsBlobBytes(LBlobSize, LBlob.RowKey) then
                 begin
                   SetLength(LBlob.Data, LBlobSize);
                   Move(LBlobPtr^, LBlob.Data[0], LBlobSize);
@@ -834,6 +850,24 @@ begin
 end;
 
 function TOdbcConnection.DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+begin
+  if Length(AParams) = 0 then
+    Exit(DoQueryResult(ASQL));
+
+  Result := RunPrepared(ASQL, AParams, rwRows);
+end;
+
+function TOdbcConnection.DoQueryCounted(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+begin
+  Result := if IsSqlServer then RunPrepared(ASQL, AParams, rwCounted) else inherited DoQueryCounted(ASQL, AParams);
+end;
+
+function TOdbcConnection.DoRunRowless(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+begin
+  Result := if IsSqlServer then RunPrepared(ASQL, AParams, rwRowless) else inherited DoRunRowless(ASQL, AParams);
+end;
+
+function TOdbcConnection.RunPrepared(const ASQL: string; const AParams: TArray<TParamValue>; AWay: TRunWay): TQueryResult;
 var
   LStmt: HOdbcStmt;
   LRC, LColCount: Integer;
@@ -841,9 +875,6 @@ var
   LRow: TArray<string>;
   LText: PWideChar;
 begin
-  if Length(AParams) = 0 then
-    Exit(DoQueryResult(ASQL));
-
   CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음 }
 
   { :name → ? 치환 — 토크나이저로 문자열 리터럴/주석 보호.
@@ -855,7 +886,8 @@ begin
   LSW := TStopwatch.StartNew;
 
   try
-    LRC := LumiOdbc_Prepare(FDatabase.Handle, PWideChar(LSQL), LStmt);
+    LRC := if AWay = rwCounted then LumiOdbc_PrepareCounted(FDatabase.Handle, PWideChar(LSQL), LStmt)
+      else LumiOdbc_Prepare(FDatabase.Handle, PWideChar(LSQL), LStmt);
     if LRC <> LumiOdbc_OK then
     begin
       Result.ErrorMessage := LumiOdbc_GetErrorMessage(FDatabase.Handle);
@@ -930,7 +962,7 @@ begin
       // 주의: 첫 Step 이 컬럼을 읽기보다 먼저다. 서버는 파라미터의 타입을 실행할 때 알고 열의 타입을 그때 다시
       //   알린다(select :a + 1 은 준비한 문에서는 정수, 금액을 넣으면 소수). 먼저 읽으면 소수가 정수 필드로 가서
       //   오류 없이 Null 이 됐다. 0행이어도 첫 Step 이 실행을 마친 뒤 DONE 을 돌려준다.
-      LRC := LumiOdbc_Step(LStmt);
+      LRC := if AWay = rwRowless then LumiOdbc_ReadRest(LStmt) else LumiOdbc_Step(LStmt);
 
       LColCount := LumiOdbc_ColumnCount(LStmt);
 
@@ -1008,6 +1040,14 @@ begin
       begin
         Result.Success := True;
         Result.Changes := LumiOdbc_AffectedRows(FDatabase.Handle);
+        if (AWay = rwCounted) and not IsSingleChange(ASQL) then
+        begin
+          { a procedure or several statements: @@ROWCOUNT tells of the last one, which may be a SET or a RETURN, and makes
+            0 of all. What the server has told in between counts too; when it has told nothing, 0 says nothing }
+          var LTold := LumiOdbc_ToldRows(FDatabase.Handle);
+          Result.ChangesUnknown := (LTold < 0) and (Result.Changes = 0);
+          Result.Changes := Max(LTold, Result.Changes);
+        end;
       end;
     finally
       LumiOdbc_Finalize(LStmt);
@@ -1310,34 +1350,18 @@ begin
   end;
 end;
 
-{ MSSQL %%physloc%% 형식만 지원. InjectColumnAfterSelect 가 항상 %%physloc%% 을 부착
-  하므로 정상 경로에서는 항상 hex (0x...) 또는 정수. 비-physloc RowKey 는 호출 측
-  버그/외부 위·변조 → 매칭되지 않는 WHERE 로 안전 폴백. }
-function IsHexLiteral(const S: string): Boolean;
-begin
-  Result := (Length(S) >= 3) and (S[1] = '0') and ((S[2] = 'x') or (S[2] = 'X'));
-  if not Result then
-  begin
-    Exit;
-  end;
-
-  for var I := 3 to Length(S) do
-    if not CharInSet(S[I], ['0'..'9', 'a'..'f', 'A'..'F']) then
-      Exit(False);
-end;
-
+{ 보안 불변식: 키는 16진 글자 16개일 때만 SQL 에 직접 넣는다 — 이 검사를 약화시키면 안 된다.
+  주의: 언제나 0x 를 붙인 바이너리로 보낸다. 숫자로만 된 키(2023000001000000)를 10진수로 보내면 다른 값과 비교되어 행이
+  없거나 다른 행의 BLOB 이 온다. }
 function BuildOdbcWhere(const ARowKey: string): string;
-var
-  LDummy: Int64;
 begin
-  { 보안 불변식: ARowKey 는 hex(0x..) 또는 10진 정수로 검증됐을 때만 SQL 에
-    직접 삽입한다. IsHexLiteral/TryStrToInt64 가 [0-9A-Fa-fxX] 외 문자를 모두
-    거부하므로 인젝션 불가 — 이 두 검증기를 약화시키면 안 된다.
-    검증 실패 시 1=0 으로 폴백(잘못된 RowKey → 빈 결과). }
-  if IsHexLiteral(ARowKey) or TryStrToInt64(ARowKey, LDummy) then
-    Result := Format('%%physloc%% = %s', [ARowKey])
-  else
-    Result := '1=0';
+  var Digits := if ARowKey.StartsWith('0x', True) then ARowKey.Substring(2) else ARowKey;
+  var IsPlace := Length(Digits) = SizeOf(Int64) * 2;
+  for var Digit in Digits do
+    IsPlace := IsPlace and CharInSet(Digit, ['0'..'9', 'a'..'f', 'A'..'F']);
+  if not IsPlace then
+    TConnectionCommon.UnknownRowKey(ARowKey);
+  Result := '%%physloc%% = 0x' + Digits;
 end;
 
 function TOdbcConnection.ReadBlobChunk(const ATable, AColumn, ARowKey: string;
@@ -1375,6 +1399,8 @@ begin
   end;
 
   try
+    if (LResult <> nil) and not LResult.Success then
+      TConnectionCommon.QueryFailed(LResult.ErrorMessage, LSql);
     if (LResult = nil) or (LResult.BlobList.Count = 0) then
       Exit;
 

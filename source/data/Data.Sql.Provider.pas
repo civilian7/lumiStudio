@@ -10,9 +10,16 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
+  System.Json,
   Data.DB,
   Data.Sql.QueryResult;
 {$ENDREGION}
+
+resourcestring
+  SMetaUnread = '데이터베이스의 목록을 끝까지 읽지 못했습니다: %s';
+  SMetaTableUnread = '"%s" 의 정보를 끝까지 읽지 못했습니다: %s';
+  SMetaNoAnswer = '드라이버의 답이 없습니다';
+  SNoRowCondition = '"%s" 에 행 하나를 가리키는 열(기본 키나 NOT NULL 고유 색인)이 없어 %s 문을 만들지 않습니다';
 
 const
   /// <summary>
@@ -46,13 +53,26 @@ type
   /// </summary>
   TMetaTableFunc = function(AHandle: Pointer; ATable: PWideChar; ABuf: PWideChar; ABufSize: Integer): Integer; stdcall;
 
+/// <summary>표·열 같은 목록을 읽지 못했거나 읽다가 멈췄음을 알리는 예외를 만듭니다.</summary>
+/// <param name="AMessage">서버나 드라이버의 오류. 비었으면 답이 없었다고 적습니다.</param>
+/// <param name="ATable">물은 표. 비면 적지 않습니다.</param>
+function MetaError(const AMessage: string; const ATable: string = ''): EDatabaseError;
+/// <summary><c>CallMetaAPI</c> 가 준 목록. 호출자가 Free.</summary>
+/// <exception cref="EDatabaseError">답이 목록이 아닐 때. 빈 목록은 정말 없을 때만 나옵니다.</exception>
+function MetaList(const AJSON: string): TJsonArray;
+/// <summary><c>CallMetaAPI</c> 가 준 표 하나의 정보. 호출자가 Free.</summary>
+/// <exception cref="EDatabaseError">답이 개체가 아닐 때.</exception>
+function MetaObject(const AJSON: string): TJsonObject;
+
 /// <summary>
 ///   DLL 메타데이터 API를 호출하여 JSON 문자열을 반환합니다.
 /// </summary>
+/// <exception cref="EDatabaseError">목록을 끝까지 읽지 못했을 때.</exception>
 function CallMetaAPI(AHandle: Pointer; AFunc: TMetaFunc; ABufSize: Integer = META_BUF_SIZE): string; overload;
 /// <summary>
 ///   DLL 메타데이터 API를 호출하여 JSON 문자열을 반환합니다 (테이블 지정).
 /// </summary>
+/// <exception cref="EDatabaseError">목록을 끝까지 읽지 못했을 때.</exception>
 function CallMetaAPI(AHandle: Pointer; AFunc: TMetaTableFunc; const ATable: string; ABufSize: Integer = META_BUF_SIZE): string; overload;
 
 type
@@ -61,6 +81,7 @@ type
   /// <summary>테이블·뷰의 이름과 일반 테이블, 뷰, 구체화 뷰, 파티션 테이블을 구분하는 종류.</summary>
   TNavTableInfo = record
     Name: string;
+    SchemaName: string; // SQL Server 와 ODBC 만: 모든 스키마의 테이블이 나온다. 다른 DB 는 현재 스키마뿐이라 비어 있다
     TableType: string;  // 'table' / 'view' / 'mview' (materialized view) / 'partitioned'
   end;
 
@@ -76,6 +97,7 @@ type
     ColType: string;
     NotNull: Boolean;
     PK: Integer;
+    PKDeferrable: Boolean; // 기본 키의 중복이 커밋 때에야 검사될 수 있다: 트랜잭션 도중에는 두 행이 같은 키일 수 있다
   end;
 
   /// <summary>인덱스 이름, 구성 컬럼 이름 목록, 고유 인덱스 여부.</summary>
@@ -83,6 +105,7 @@ type
     Name: string;
     Columns: TArray<string>;
     IsUnique: Boolean;
+    IsPartial: Boolean;   // 고유해도 Columns 로 행을 가리키지 못한다: WHERE 가 있는 색인, 식을 쓰는 색인, 꺼진 색인, 커밋 때에야 검사되는(DEFERRABLE) 고유 제약
   end;
 
   /// <summary>테이블에 연결된 트리거의 이름을 담는다.</summary>
@@ -544,6 +567,33 @@ type
     procedure DetachDatabase;
   end;
 
+  /// <summary>바꾼 행 수로 판단할 문장(0 이면 「그 행이 이미 없다」)을 실행하는 연결의 옵션 인터페이스.</summary>
+  IDbChangeCount = interface
+    ['{B5C1E1F2-3C0B-4B57-9A43-6D0B7C2E51A8}']
+    /// <summary>문장을 실행하고 바꾼 행 수를 틀림없이 센다. 호출자가 Free.</summary>
+    /// <remarks>
+    ///   SQL Server 는 <c>SET NOCOUNT ON</c> 이면 행 수를 알리지 않고, 트리거가 있으면 트리거의 행 수를 먼저 알린다. 그래서
+    ///   <c>@@ROWCOUNT</c> 를 같은 요청에 물어 <c>Changes</c> 에 담는다. 그래도 알 수 없으면(<c>SET NOCOUNT ON</c> 을 둔
+    ///   프로시저) <c>ChangesUnknown</c> 이 True 다. 문장이 고른 행은 버린다. 다른 엔진은 여느 실행과 같다.
+    /// </remarks>
+    /// <param name="ASQL">INSERT·UPDATE·DELETE·MERGE 하나, 또는 그것을 하는 프로시저 호출.</param>
+    /// <param name="AParams">매개변수. 없어도 된다.</param>
+    function QueryCounted(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+  end;
+
+  /// <summary>결과 행이 필요 없는 문장(TQuery.ExecSQL)을 실행하는 연결의 옵션 인터페이스.</summary>
+  IDbRowlessRun = interface
+    ['{6E0C7A53-54B5-4E0B-8C1E-2F1B9D7A6C40}']
+    /// <summary>문장을 끝까지 실행하고 바꾼 행 수만 돌려준다. 호출자가 Free.</summary>
+    /// <remarks>
+    ///   SQL Server 는 문장이 고른 행을 담지 않고 읽어 버리며, 명령의 제한 시간이 그 행을 읽는 동안까지 모두 센다. 다른
+    ///   엔진은 여느 실행과 같다(<c>QueryResult</c>).
+    /// </remarks>
+    /// <param name="ASQL">실행할 문장. 여럿이어도 된다.</param>
+    /// <param name="AParams">매개변수. 없어도 된다.</param>
+    function RunRowless(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+  end;
+
   /// <summary>
   ///   범용 데이터베이스 연결 인터페이스.
   /// </summary>
@@ -567,8 +617,10 @@ type
     /// </summary>
     function QueryInt(const ASQL: string): Int64;
     /// <summary>
-    ///   단일 문자열 값 조회
+    ///   단일 문자열 값 조회. 행이 없거나 NULL 이면 빈 문자열.
     /// </summary>
+    /// <remarks>실패해도 되는 물음은 <c>TConnectionCommon.TryQueryStr</c>.</remarks>
+    /// <exception cref="EDatabaseError">문장이 실패하면.</exception>
     function QueryStr(const ASQL: string): string;
 
     /// <summary>
@@ -652,7 +704,8 @@ type
     ///   미지원 dialect 또는 ARowKey 빈 문자열은 빈 TBytes 반환.
     ///   반환값 해석 (호출 측 가이드 — C1)
     ///     - Length(Result) &gt; 0: 정상 청크
-    ///     - Length(Result) = 0: Lazy 조회 실패 (잘못된 RowKey / SQL 에러 / 미지원 dialect).
+    ///     - Length(Result) = 0: 그 행이 이제 없거나(이동·삭제) 미지원 dialect.
+    ///     - 예외: ARowKey 가 이 서버의 꼴이 아니거나 조회가 실패함.
     ///       **0 byte 정상 BLOB 은 이 경로에 진입 안 함** — Query 결과 BlobList 진입
     ///       자체가 `LBlobSize &gt; 0` 가드로 필터되기 때문. 따라서 호출 측은
     ///       빈 결과를 "표시 불가" 로 안전 처리 가능.
@@ -664,8 +717,8 @@ type
     ///   BLOB 컬럼 이름
     /// </param>
     /// <param name="ARowKey">
-    ///   SQLite rowid (정수 문자열) / Oracle ROWID / PG ctid / MSSQL hex.
-    ///   dialect 별로 자유 형식 — Provider 가 해석.
+    ///   SQLite rowid (정수 문자열) / Oracle ROWID / PG ctid / MSSQL %%physloc%%(0x 와 16진 글자 16개)
+    ///   / MySQL 기본 키. 결과의 <c>TSqlBlobData.RowKey</c> 를 그대로 넘깁니다.
     /// </param>
     /// <param name="AOffset">
     ///   읽기 시작 오프셋 (0-based)
@@ -675,7 +728,7 @@ type
     /// </param>
     function ReadBlobChunk(const ATable, AColumn, ARowKey: string; AOffset, ASize: Int64): TBytes;
     /// <summary>
-    ///   BLOB 컬럼의 전체 크기를 빠르게 조회. 미지원/실패 시 -1.
+    ///   BLOB 컬럼의 전체 크기를 빠르게 조회. 미지원/실패 시 -1. ARowKey 가 이 서버의 꼴이 아니면 예외.
     /// </summary>
     function GetBlobSize(const ATable, AColumn, ARowKey: string): Int64;
 
@@ -713,10 +766,14 @@ type
     ///   모든 테이블/뷰 반환 (TableType 으로 'table' / 'view' 구분).
     ///   분리 필요하면 SCDbProviderHelper.FilterTables/FilterViews 사용.
     /// </summary>
+    /// <remarks>이것과 아래 목록들은 연결되어 있지 않으면 비어 있고, 읽다가 실패하면 <c>EDatabaseError</c> 를 낸다.</remarks>
     function GetTables: TArray<TNavTableInfo>;
     /// <summary>지정한 테이블의 컬럼 이름, 타입, 키와 기본값 등 스키마 정보를 반환한다.</summary>
+    /// <remarks>스키마를 적지 않은 이름은 접속한 사용자의 기본 스키마(SQL Server 는 그다음 dbo)의 테이블이다. SQL Server 와 ODBC 에서
+    /// 기본 스키마에는 없고 다른 여러 스키마에 있는 이름은 <c>EDatabaseError</c> 이다(<c>TDbProviderHelper.TableReference</c> 를 쓰면 가려진다). 테이블을 받는 다른 목록도 같다.</remarks>
     function GetColumns(const ATable: string): TArray<TNavColumnInfo>;
     /// <summary>지정한 테이블의 인덱스 이름, 구성 컬럼과 고유 여부를 반환한다.</summary>
+    /// <remarks>컬럼은 키 컬럼만이다(INCLUDE 로 딸린 컬럼은 뺀다). SQL Server, PostgreSQL 과 MySQL 에서는 기본 키의 색인이 빠진다.</remarks>
     function GetIndexes(const ATable: string): TArray<TNavIndexInfo>;
     /// <summary>지정한 테이블에 연결된 트리거의 이름 목록을 반환한다.</summary>
     function GetTriggers(const ATable: string): TArray<TNavTriggerInfo>;
@@ -746,11 +803,15 @@ type
     function GenerateSelectAlias(const ATable: string): string;
     /// <summary>테이블의 컬럼마다 명명 파라미터를 사용하는 INSERT 문을 생성한다.</summary>
     function GenerateInsert(const ATable: string): string;
-    /// <summary>기본 키를 WHERE 조건으로 쓰고 나머지 컬럼을 갱신하는 UPDATE 문을 생성한다.</summary>
-    /// <remarks>주의: 기본 키가 없으면 WHERE 절을 생략하므로 그대로 실행하면 모든 행이 갱신된다.</remarks>
+    /// <summary>행 하나를 가리키는 컬럼. 기본 키이고, 없으면 컬럼이 모두 NOT NULL 인 고유 색인이다(컬럼이 가장 적은 것).</summary>
+    /// <remarks>DEFERRABLE 인 기본 키와 고유 제약은 쓰지 않는다. 커밋 전에는 두 행이 같은 값일 수 있다.</remarks>
+    /// <returns>둘 다 없으면(뷰, 없는 테이블, 키 없는 테이블) 빈 배열.</returns>
+    function GetRowKeyNames(const ATable: string): TArray<string>;
+    /// <summary><see cref="GetRowKeyNames"/> 를 WHERE 조건으로 쓰고 나머지 컬럼을 갱신하는 UPDATE 문을 생성한다.</summary>
+    /// <exception cref="EDatabaseError">행을 가리키는 컬럼이 없을 때. 다른 컬럼으로 WHERE 절을 대신 만들지 않는다.</exception>
     function GenerateUpdate(const ATable: string): string;
-    /// <summary>기본 키를 WHERE 조건으로 쓰는 DELETE 문을 생성한다.</summary>
-    /// <remarks>주의: 기본 키가 없으면 첫 컬럼을 조건으로 쓰므로 같은 값을 가진 여러 행이 삭제될 수 있다.</remarks>
+    /// <summary><see cref="GetRowKeyNames"/> 를 WHERE 조건으로 쓰는 DELETE 문을 생성한다.</summary>
+    /// <exception cref="EDatabaseError">행을 가리키는 컬럼이 없을 때. 다른 컬럼으로 WHERE 절을 대신 만들지 않는다.</exception>
     function GenerateDelete(const ATable: string): string;
     /// <summary>키 충돌 시 기존 행을 갱신하는 SQL을 방언에 맞게 생성한다. 미지원 시 빈 문자열.</summary>
     /// <remarks>주의: 기본 키가 없으면 일부 방언에서 INSERT 문만 생성한다.</remarks>
@@ -942,15 +1003,15 @@ function BuildInsertSQL(ADialect: ISQLDialect; const ATable: string;
   const AColumnNames: TArray<string>): string;
 
 /// <summary>
-///   UPDATE SQL 생성 헬퍼 — PK 컬럼은 SET 에서 제외하고 WHERE 조건으로 사용.
-///   PK 가 없으면 WHERE 절 생략 (호출자가 안전 조치).
+///   UPDATE SQL 생성 헬퍼 — 행을 가리키는 컬럼은 SET 에서 제외하고 WHERE 조건으로 사용.
+///   그 컬럼이 없으면 EDatabaseError.
 /// </summary>
 function BuildUpdateSQL(ADialect: ISQLDialect; const ATable: string; const AColumnNames, APKColumnNames: TArray<string>): string;
 
 /// <summary>
-///   DELETE SQL 생성 헬퍼 — PK 기반 WHERE. PK 없으면 첫 컬럼 사용.
+///   DELETE SQL 생성 헬퍼 — 행을 가리키는 컬럼을 WHERE 조건으로 사용. 그 컬럼이 없으면 EDatabaseError.
 /// </summary>
-function BuildDeleteSQL(ADialect: ISQLDialect; const ATable: string; const AColumnNames, APKColumnNames: TArray<string>): string;
+function BuildDeleteSQL(ADialect: ISQLDialect; const ATable: string; const AKeyColumnNames: TArray<string>): string;
 
 type
   /// <summary>
@@ -960,6 +1021,9 @@ type
   /// </summary>
   TDbProviderHelper = class
   public
+    /// <summary><c>GetTables</c> 가 준 테이블을 <c>GetColumns</c>, <c>GetIndexes</c> 같은 목록에 넘길 때 쓰는 이름.</summary>
+    /// <returns>스키마가 있으면 <c>[스키마].[테이블]</c> 이다. 여러 스키마에 같은 이름이 있어도 그 테이블만 가리킨다.</returns>
+    class function TableReference(const ATable: TNavTableInfo): string; static;
     /// <summary>종류가 table이거나 비어 있는 항목을 입력 순서대로 반환한다. 대소문자는 무시한다.</summary>
     class function FilterTables(const AAll: TArray<TNavTableInfo>): TArray<TNavTableInfo>; static;
     /// <summary>종류가 view인 항목을 입력 순서대로 반환한다. 대소문자는 무시한다.</summary>
@@ -995,6 +1059,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.DateUtils,
+  System.Lang,
   System.Settings,
   System.Utils;
 {$ENDREGION}
@@ -1122,54 +1187,81 @@ begin
   Result := False;
 end;
 
-function CallMetaAPI(AHandle: Pointer; AFunc: TMetaFunc; ABufSize: Integer): string;
-var
-  LBuf: TArray<WideChar>;
-  LNeeded: Integer;
+function MetaError(const AMessage: string; const ATable: string): EDatabaseError;
 begin
-  // 0/음수 버퍼 크기는 빈 배열 → @LBuf[0]/High(LBuf) 접근 시 AV 위험. 최소 크기 보장.
-  if ABufSize <= 0 then
-  begin
-    ABufSize := META_BUF_SIZE;
-  end;
+  var Reason := if AMessage = '' then SRes(@SMetaNoAnswer) else AMessage;
+  Result := EDatabaseError.Create(if ATable = '' then SRes(@SMetaUnread, [Reason]) else SRes(@SMetaTableUnread, [ATable, Reason]));
+end;
 
-  SetLength(LBuf, ABufSize);
-  LNeeded := AFunc(AHandle, @LBuf[0], ABufSize);
+function MetaList(const AJSON: string): TJsonArray;
+begin
+  var Answer: TJsonBaseObject := if AJSON = '' then nil else TJsonBaseObject.Parse(AJSON);
+  if Answer is TJsonArray then
+    Exit(TJsonArray(Answer));
+  Answer.Free;
+  raise MetaError('');
+end;
 
-  if LNeeded >= ABufSize then
-  begin
-    SetLength(LBuf, LNeeded + 1);
-    AFunc(AHandle, @LBuf[0], LNeeded + 1);
-  end;
+function MetaObject(const AJSON: string): TJsonObject;
+begin
+  var Answer: TJsonBaseObject := if AJSON = '' then nil else TJsonBaseObject.Parse(AJSON);
+  if Answer is TJsonObject then
+    Exit(TJsonObject(Answer));
+  Answer.Free;
+  raise MetaError('');
+end;
+
+type
+  { the call of one driver function: into the buffer, telling the length the answer has }
+  TMetaCall = reference to function(ABuffer: PWideChar; ASize: Integer): Integer;
+
+function AnswerOf(const ACall: TMetaCall; ASize: Integer; const ATable: string): string;
+const
+  { what a driver gives in place of a list it could not read, or not to its end }
+  Failure = '{"error":';
+begin
+  if ASize <= 0 then
+    ASize := META_BUF_SIZE;
+  var Buffer: TArray<WideChar>;
+  repeat
+    SetLength(Buffer, ASize);
+    { it is asked again, and the list may have grown since }
+    var Needed := ACall(@Buffer[0], ASize);
+    var Fits := Needed < ASize;
+    ASize := Needed + 1;
+  until Fits;
 
   { DLL 이 NUL 종단을 빠뜨려도 PChar 변환이 버퍼를 넘어 스캔하지 않도록 보장. }
-  LBuf[High(LBuf)] := #0;
-  Result := PChar(@LBuf[0]);
+  Buffer[High(Buffer)] := #0;
+  Result := PChar(@Buffer[0]);
+
+  if Result.StartsWith(Failure) then
+  begin
+    var Answer := MetaObject(Result);
+    try
+      raise MetaError(Answer.S['error'], ATable);
+    finally
+      Answer.Free;
+    end;
+  end;
+end;
+
+function CallMetaAPI(AHandle: Pointer; AFunc: TMetaFunc; ABufSize: Integer): string;
+begin
+  Result := AnswerOf(
+    function(ABuffer: PWideChar; ASize: Integer): Integer
+    begin
+      Result := AFunc(AHandle, ABuffer, ASize);
+    end, ABufSize, '');
 end;
 
 function CallMetaAPI(AHandle: Pointer; AFunc: TMetaTableFunc; const ATable: string; ABufSize: Integer): string;
-var
-  LBuf: TArray<WideChar>;
-  LNeeded: Integer;
 begin
-  // 0/음수 버퍼 크기는 빈 배열 → @LBuf[0]/High(LBuf) 접근 시 AV 위험. 최소 크기 보장.
-  if ABufSize <= 0 then
-  begin
-    ABufSize := META_BUF_SIZE;
-  end;
-
-  SetLength(LBuf, ABufSize);
-  LNeeded := AFunc(AHandle, PWideChar(ATable), @LBuf[0], ABufSize);
-
-  if LNeeded >= ABufSize then
-  begin
-    SetLength(LBuf, LNeeded + 1);
-    AFunc(AHandle, PWideChar(ATable), @LBuf[0], LNeeded + 1);
-  end;
-
-  { DLL 이 NUL 종단을 빠뜨려도 PChar 변환이 버퍼를 넘어 스캔하지 않도록 보장. }
-  LBuf[High(LBuf)] := #0;
-  Result := PChar(@LBuf[0]);
+  Result := AnswerOf(
+    function(ABuffer: PWideChar; ASize: Integer): Integer
+    begin
+      Result := AFunc(AHandle, PWideChar(ATable), ABuffer, ASize);
+    end, ABufSize, ATable);
 end;
 
 { TBaseQueryResult }
@@ -1436,6 +1528,9 @@ function BuildUpdateSQL(ADialect: ISQLDialect; const ATable: string; const AColu
   end;
 
 begin
+  if Length(APKColumnNames) = 0 then
+    raise EDatabaseError.Create(SRes(@SNoRowCondition, [ATable, 'UPDATE']));
+
   var LSB := TStringBuilder.Create;
   var LFirst := True;
   try
@@ -1455,17 +1550,14 @@ begin
       LFirst := False;
     end;
 
-    if Length(APKColumnNames) > 0 then
+    LSB.AppendLine(FmtKeyword('where'));
+    for var I := 0 to High(APKColumnNames) do
     begin
-      LSB.AppendLine(FmtKeyword('where'));
-      for var I := 0 to High(APKColumnNames) do
-      begin
-        if I = 0 then
-          LSB.Append('  ' + ADialect.QuoteIdentifier(APKColumnNames[I]) + ' = :' + APKColumnNames[I])
-        else
-          LSB.Append('  ' + FmtKeyword('and') + ' ' + ADialect.QuoteIdentifier(APKColumnNames[I]) + ' = :' + APKColumnNames[I]);
-        LSB.AppendLine;
-      end;
+      if I = 0 then
+        LSB.Append('  ' + ADialect.QuoteIdentifier(APKColumnNames[I]) + ' = :' + APKColumnNames[I])
+      else
+        LSB.Append('  ' + FmtKeyword('and') + ' ' + ADialect.QuoteIdentifier(APKColumnNames[I]) + ' = :' + APKColumnNames[I]);
+      LSB.AppendLine;
     end;
 
     LSB.Append(';');
@@ -1475,28 +1567,21 @@ begin
   end;
 end;
 
-function BuildDeleteSQL(ADialect: ISQLDialect; const ATable: string; const AColumnNames, APKColumnNames: TArray<string>): string;
+function BuildDeleteSQL(ADialect: ISQLDialect; const ATable: string; const AKeyColumnNames: TArray<string>): string;
 begin
-  var LWhere: TArray<string>;
+  if Length(AKeyColumnNames) = 0 then
+    raise EDatabaseError.Create(SRes(@SNoRowCondition, [ATable, 'DELETE']));
+
   var LSB := TStringBuilder.Create;
   try
     LSB.AppendLine(FmtKeyword('delete from') + ' ' + ADialect.QuoteIdentifier(ATable));
 
-    { PK 기반 WHERE — 없으면 첫 컬럼으로 폴백 }
-    if Length(APKColumnNames) > 0 then
-      LWhere := APKColumnNames
-    else
-    if Length(AColumnNames) > 0 then
-      LWhere := [AColumnNames[0]]
-    else
-      LWhere := [];
-
-    for var I := 0 to High(LWhere) do
+    for var I := 0 to High(AKeyColumnNames) do
     begin
       if I = 0 then
-        LSB.Append(FmtKeyword('where') + ' ' + ADialect.QuoteIdentifier(LWhere[I]) + ' = :' + LWhere[I])
+        LSB.Append(FmtKeyword('where') + ' ' + ADialect.QuoteIdentifier(AKeyColumnNames[I]) + ' = :' + AKeyColumnNames[I])
       else
-        LSB.Append('  ' + FmtKeyword('and') + ' ' + ADialect.QuoteIdentifier(LWhere[I]) + ' = :' + LWhere[I]);
+        LSB.Append('  ' + FmtKeyword('and') + ' ' + ADialect.QuoteIdentifier(AKeyColumnNames[I]) + ' = :' + AKeyColumnNames[I]);
 
       LSB.AppendLine;
     end;
@@ -1838,6 +1923,13 @@ begin
     LTrimmed.StartsWith('REVOKE ');
 end;
 
+class function TDbProviderHelper.TableReference(const ATable: TNavTableInfo): string;
+begin
+  Result := ATable.Name;
+  if ATable.SchemaName <> '' then
+    Result := '[' + ATable.SchemaName.Replace(']', ']]') + '].[' + ATable.Name.Replace(']', ']]') + ']';
+end;
+
 class function TDbProviderHelper.FilterTables(const AAll: TArray<TNavTableInfo>): TArray<TNavTableInfo>;
 begin
   var LList := TList<TNavTableInfo>.Create;
@@ -1892,5 +1984,18 @@ begin
     LList.Free;
   end;
 end;
+
+var
+  ProviderTexts: array[0..3] of TResStringItem;
+
+initialization
+  ProviderTexts[0].Res := @SMetaUnread; ProviderTexts[0].Name := 'SMetaUnread';
+  ProviderTexts[1].Res := @SMetaTableUnread; ProviderTexts[1].Name := 'SMetaTableUnread';
+  ProviderTexts[2].Res := @SMetaNoAnswer; ProviderTexts[2].Name := 'SMetaNoAnswer';
+  ProviderTexts[3].Res := @SNoRowCondition; ProviderTexts[3].Name := 'SNoRowCondition';
+  RegisterLangStrings('Data.Sql.Provider', ProviderTexts);
+
+finalization
+  UnregisterLangStrings(ProviderTexts);
 
 end.

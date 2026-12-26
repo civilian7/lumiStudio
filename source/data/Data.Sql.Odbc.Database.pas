@@ -609,34 +609,21 @@ begin
       end;
 
       try
+        var LArr := MetaList(CallMetaAPI(LMetaHandle, @LumiOdbc_GetTables));
         try
-          { 무캐스트 base 로 받아 try..finally 해제 보장 후 타입 검사 (배열 아닌 응답에
-            'as TJsonArray' 하드캐스트 시 캐스트 예외로 파싱 객체 누수 — 형제 엔진과 동일 패턴) }
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiOdbc_GetTables));
-          if not (LBase is TJsonArray) then
+          SetLength(AResult, LArr.Count);
+          for var I := 0 to LArr.Count - 1 do
           begin
-            LBase.Free;
-            Exit;
+            var LObj := LArr.O[I];
+            AResult[I].Name := LObj.S['name'];
+            AResult[I].SchemaName := LObj.S['schema'];
+            AResult[I].TableType := LObj.S['type'];
           end;
 
-          var LArr := TJsonArray(LBase);
-          try
-            SetLength(AResult, LArr.Count);
-            for var I := 0 to LArr.Count - 1 do
-            begin
-              var LObj := LArr.O[I];
-              AResult[I].Name := LObj.S['name'];
-              AResult[I].TableType := LObj.S['type'];
-            end;
-
-            { 정상 파싱 완료 — 캐시 적재 지시. }
-            Result := True;
-          finally
-            LArr.Free;
-          end;
-        except
-          on E: Exception do
-            ODS('[ODBC] GetTables: %s', [E.Message]);
+          { 정상 파싱 완료 — 캐시 적재 지시. }
+          Result := True;
+        finally
+          LArr.Free;
         end;
       finally
         ReleaseMetaHandle;
@@ -664,39 +651,27 @@ begin
       end;
 
       try
+        var LArr := MetaList(CallMetaAPI(LMetaHandle, @LumiOdbc_GetColumns, ATable));
         try
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiOdbc_GetColumns, ATable));
-          if not (LBase is TJsonArray) then
+          SetLength(AResult, LArr.Count);
+          for var I := 0 to LArr.Count - 1 do
           begin
-            LBase.Free;
-            Exit;
+            var LObj := LArr.O[I];
+            AResult[I].Name := LObj.S['name'];
+            AResult[I].ColType := LObj.S['type'];
+            AResult[I].NotNull := LObj.B['notnull'];
+            AResult[I].PK := LObj.I['pk'];
+            AResult[I].HasDefault := not LObj.IsNull('dflt_value');
+            if AResult[I].HasDefault then
+              AResult[I].DefaultValue := LObj.S['dflt_value'];
+            AResult[I].AutoIncrement := LObj.B['auto_increment'];
+            AResult[I].Generated := LObj.I['generated'];
           end;
 
-          var LArr := TJsonArray(LBase);
-          try
-            SetLength(AResult, LArr.Count);
-            for var I := 0 to LArr.Count - 1 do
-            begin
-              var LObj := LArr.O[I];
-              AResult[I].Name := LObj.S['name'];
-              AResult[I].ColType := LObj.S['type'];
-              AResult[I].NotNull := LObj.B['notnull'];
-              AResult[I].PK := LObj.I['pk'];
-              AResult[I].HasDefault := not LObj.IsNull('dflt_value');
-              if AResult[I].HasDefault then
-                AResult[I].DefaultValue := LObj.S['dflt_value'];
-              AResult[I].AutoIncrement := LObj.B['auto_increment'];
-              AResult[I].Generated := LObj.I['generated'];
-            end;
-
-            { 정상 파싱 완료 — 캐시 적재 지시. }
-            Result := True;
-          finally
-            LArr.Free;
-          end;
-        except
-          on E: Exception do
-            ODS('[ODBC] GetColumns: %s', [E.Message]);
+          { 정상 파싱 완료 — 캐시 적재 지시. }
+          Result := True;
+        finally
+          LArr.Free;
         end;
       finally
         ReleaseMetaHandle;
@@ -724,38 +699,28 @@ begin
       end;
 
       try
+        var LArr := MetaList(CallMetaAPI(LMetaHandle, @LumiOdbc_GetIndexes, ATable));
         try
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiOdbc_GetIndexes, ATable));
-          if not (LBase is TJsonArray) then
+          SetLength(AResult, LArr.Count);
+          for var I := 0 to LArr.Count - 1 do
           begin
-            LBase.Free;
-            Exit;
-          end;
-          var LArr := TJsonArray(LBase);
-          try
-            SetLength(AResult, LArr.Count);
-            for var I := 0 to LArr.Count - 1 do
-            begin
-              var LObj := LArr.O[I];
-              AResult[I].Name := LObj.S['name'];
-              AResult[I].IsUnique := LObj.B['unique'];
+            var LObj := LArr.O[I];
+            AResult[I].Name := LObj.S['name'];
+            AResult[I].IsUnique := LObj.B['unique'];
+            AResult[I].IsPartial := LObj.B['partial'];
 
-              { A[] 게터는 키 부재 시 빈 배열을 생성하므로 nil 이 될 수 없다.
-                컬럼이 없으면 Count=0 으로 루프가 돌지 않아 빈 배열 처리와 동일. }
-              var LCols := LObj.A['columns'];
-              SetLength(AResult[I].Columns, LCols.Count);
-              for var J := 0 to LCols.Count - 1 do
-                AResult[I].Columns[J] := LCols.S[J];
-            end;
-
-            { 정상 파싱 완료 — 캐시 적재 지시. }
-            Result := True;
-          finally
-            LArr.Free;
+            { A[] 게터는 키 부재 시 빈 배열을 생성하므로 nil 이 될 수 없다.
+              컬럼이 없으면 Count=0 으로 루프가 돌지 않아 빈 배열 처리와 동일. }
+            var LCols := LObj.A['columns'];
+            SetLength(AResult[I].Columns, LCols.Count);
+            for var J := 0 to LCols.Count - 1 do
+              AResult[I].Columns[J] := LCols.S[J];
           end;
-        except
-          on E: Exception do
-            ODS('[ODBC] GetIndexes: %s', [E.Message]);
+
+          { 정상 파싱 완료 — 캐시 적재 지시. }
+          Result := True;
+        finally
+          LArr.Free;
         end;
       finally
         ReleaseMetaHandle;
@@ -783,35 +748,23 @@ begin
       end;
 
       try
+        var LArr := MetaList(CallMetaAPI(LMetaHandle, @LumiOdbc_GetForeignKeys, ATable));
         try
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiOdbc_GetForeignKeys, ATable));
-          if not (LBase is TJsonArray) then
+          SetLength(AResult, LArr.Count);
+          for var I := 0 to LArr.Count - 1 do
           begin
-            LBase.Free;
-            Exit;
+            var LObj := LArr.O[I];
+            AResult[I].FromColumn := LObj.S['from'];
+            AResult[I].ToTable := LObj.S['table'];
+            AResult[I].ToColumn := LObj.S['to'];
+            AResult[I].OnUpdate := LObj.S['on_update'];
+            AResult[I].OnDelete := LObj.S['on_delete'];
           end;
 
-          var LArr := TJsonArray(LBase);
-          try
-            SetLength(AResult, LArr.Count);
-            for var I := 0 to LArr.Count - 1 do
-            begin
-              var LObj := LArr.O[I];
-              AResult[I].FromColumn := LObj.S['from'];
-              AResult[I].ToTable := LObj.S['table'];
-              AResult[I].ToColumn := LObj.S['to'];
-              AResult[I].OnUpdate := LObj.S['on_update'];
-              AResult[I].OnDelete := LObj.S['on_delete'];
-            end;
-
-            { 정상 파싱 완료 — 캐시 적재 지시. }
-            Result := True;
-          finally
-            LArr.Free;
-          end;
-        except
-          on E: Exception do
-            ODS('[ODBC] GetForeignKeys: %s', [E.Message]);
+          { 정상 파싱 완료 — 캐시 적재 지시. }
+          Result := True;
+        finally
+          LArr.Free;
         end;
       finally
         ReleaseMetaHandle;
@@ -839,30 +792,19 @@ begin
       end;
 
       try
+        var LArr := MetaList(CallMetaAPI(LMetaHandle, @LumiOdbc_GetTriggers, ATable));
         try
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiOdbc_GetTriggers, ATable));
-          if not (LBase is TJsonArray) then
+          SetLength(AResult, LArr.Count);
+          for var I := 0 to LArr.Count - 1 do
           begin
-            LBase.Free;
-            Exit;
+            var LObj := LArr.O[I];
+            AResult[I].Name := LObj.S['name'];
           end;
-          var LArr := TJsonArray(LBase);
-          try
-            SetLength(AResult, LArr.Count);
-            for var I := 0 to LArr.Count - 1 do
-            begin
-              var LObj := LArr.O[I];
-              AResult[I].Name := LObj.S['name'];
-            end;
 
-            { 정상 파싱 완료 — 캐시 적재 지시. }
-            Result := True;
-          finally
-            LArr.Free;
-          end;
-        except
-          on E: Exception do
-            ODS('[ODBC] GetTriggers: %s', [E.Message]);
+          { 정상 파싱 완료 — 캐시 적재 지시. }
+          Result := True;
+        finally
+          LArr.Free;
         end;
       finally
         ReleaseMetaHandle;
@@ -878,7 +820,7 @@ begin
     Exit;
   end;
 
-  { 형제 메타데이터 메서드와 동일하게 DLL 호출/파싱 예외를 삼키고 로깅 —
+  { DLL 호출 예외를 삼키고 로깅 —
     구버전/미빌드 DLL 의 delayed import 예외가 호출자(Provider)로 전파되지 않게 한다. }
   var LMetaHandle := AcquireMetaHandle;
   if LMetaHandle = nil then
@@ -921,72 +863,53 @@ begin
       end;
 
       try
+        var LRoot := MetaObject(CallMetaAPI(LMetaHandle, @LumiOdbc_GetTableInfo, ATable, META_BUF_LARGE));
         try
-          var LJSON := CallMetaAPI(LMetaHandle, @LumiOdbc_GetTableInfo, ATable, META_BUF_LARGE);
-          if LJSON = '' then
-            Exit;
+          AResult.Name := LRoot.S['name'];
+          AResult.WithoutRowId := False;
+          AResult.IsStrict := False;
 
-          { 무캐스트 base 로 받아 타입 검사 후 사용 — 객체 아닌 응답(배열/원시값)에
-            'as TJsonObject' 하드캐스트 시 캐스트 예외로 파싱 객체가 누수된다.
-            형제 메서드(GetTables 등)의 'is TJsonArray' 검사 패턴과 통일. }
-          var LBase := TJsonBaseObject.Parse(LJSON);
-          if not (LBase is TJsonObject) then
+          { Columns — A[] 게터는 키 부재 시 빈 배열을 생성하므로 nil 이 될 수 없다.
+            컬럼이 없으면 Count=0 으로 루프가 돌지 않는다. }
+          var LCols := LRoot.A['columns'];
+          SetLength(AResult.Columns, LCols.Count);
+          for var I := 0 to LCols.Count - 1 do
           begin
-            LBase.Free;
-            Exit;
+            var LObj := LCols.O[I];
+            var LCol: TNavColumnDetail;
+            LCol := Default(TNavColumnDetail);
+            LCol.Cid := LObj.I['cid'];
+            LCol.Name := LObj.S['name'];
+            LCol.ColType := LObj.S['type'];
+            LCol.PK := LObj.I['pk'];
+            LCol.NotNull := LObj.B['notnull'];
+            LCol.IsUnique := LObj.B['unique'];
+            LCol.HasDefault := not LObj.IsNull('dflt_value');
+            if LCol.HasDefault then
+              LCol.DefaultValue := LObj.S['dflt_value'];
+            LCol.FKTable := LObj.S['fk_table'];
+            LCol.FKColumn := LObj.S['fk_column'];
+            LCol.FKOnUpdate := LObj.S['fk_on_update'];
+            LCol.FKOnDelete := LObj.S['fk_on_delete'];
+            LCol.CheckExpr := LObj.S['check'];
+            LCol.Collation := LObj.S['collate'];
+            LCol.Generated := LObj.I['generated'];
+            AResult.Columns[I] := LCol;
           end;
 
-          var LRoot := TJsonObject(LBase);
-          try
-            AResult.Name := LRoot.S['name'];
-            AResult.WithoutRowId := False;
-            AResult.IsStrict := False;
-
-            { Columns — A[] 게터는 키 부재 시 빈 배열을 생성하므로 nil 이 될 수 없다.
-              컬럼이 없으면 Count=0 으로 루프가 돌지 않는다. }
-            var LCols := LRoot.A['columns'];
-            SetLength(AResult.Columns, LCols.Count);
-            for var I := 0 to LCols.Count - 1 do
-            begin
-              var LObj := LCols.O[I];
-              var LCol: TNavColumnDetail;
-              LCol := Default(TNavColumnDetail);
-              LCol.Cid := LObj.I['cid'];
-              LCol.Name := LObj.S['name'];
-              LCol.ColType := LObj.S['type'];
-              LCol.PK := LObj.I['pk'];
-              LCol.NotNull := LObj.B['notnull'];
-              LCol.IsUnique := LObj.B['unique'];
-              LCol.HasDefault := not LObj.IsNull('dflt_value');
-              if LCol.HasDefault then
-                LCol.DefaultValue := LObj.S['dflt_value'];
-              LCol.FKTable := LObj.S['fk_table'];
-              LCol.FKColumn := LObj.S['fk_column'];
-              LCol.FKOnUpdate := LObj.S['fk_on_update'];
-              LCol.FKOnDelete := LObj.S['fk_on_delete'];
-              LCol.CheckExpr := LObj.S['check'];
-              LCol.Collation := LObj.S['collate'];
-              LCol.Generated := LObj.I['generated'];
-              AResult.Columns[I] := LCol;
-            end;
-
-            { Table-level checks }
-            var LChecks := LRoot.A['checks'];
-            if (LChecks <> nil) and (LChecks.Count > 0) then
-            begin
-              SetLength(AResult.TableChecks, LChecks.Count);
-              for var I := 0 to LChecks.Count - 1 do
-                AResult.TableChecks[I] := LChecks.S[I];
-            end;
-
-            { 정상 파싱 완료 — 캐시 적재 지시. }
-            Result := True;
-          finally
-            LRoot.Free;
+          { Table-level checks }
+          var LChecks := LRoot.A['checks'];
+          if (LChecks <> nil) and (LChecks.Count > 0) then
+          begin
+            SetLength(AResult.TableChecks, LChecks.Count);
+            for var I := 0 to LChecks.Count - 1 do
+              AResult.TableChecks[I] := LChecks.S[I];
           end;
-        except
-          on E: Exception do
-            ODS('[ODBC] GetTableInfo: %s', [E.Message]);
+
+          { 정상 파싱 완료 — 캐시 적재 지시. }
+          Result := True;
+        finally
+          LRoot.Free;
         end;
       finally
         ReleaseMetaHandle;

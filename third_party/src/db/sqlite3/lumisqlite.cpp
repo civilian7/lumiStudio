@@ -9,6 +9,8 @@
 #include "sqlite3recover.h"
 #include "sqlite-vec.h"
 #include <windows.h>
+#include <atomic>
+#include <memory>
 
 /* FTS5 "icu" 토크나이저 등록 진입점(fts5_icu.c, C 링크) */
 extern "C" int sqlite3_fts5icu_init(sqlite3*, char**, const sqlite3_api_routines*);
@@ -90,6 +92,123 @@ static int OpenConnection(const char* APath, int AFlags, sqlite3** AOut)
     return sqlite3_open_v2(APath, AOut, LFlags, nullptr);
 }
 
+static const int BUSY_TIMEOUT_MS = 5000;
+
+/* main 파일의 처음 16바이트(평문의 머리말, 암호화 파일의 salt). 빈 파일이면 빈 글, 파일이 없거나(:memory:) 못 읽으면
+   AOutRead 가 false. */
+static std::string ReadFileStart(sqlite3* ADB, bool* AOutRead = nullptr)
+{
+    if (AOutRead)
+        *AOutRead = false;
+
+    const char* LName = sqlite3_db_filename(ADB, "main");
+    if (!LName || !LName[0])
+        return std::string();
+
+    std::wstring LPath = Utf8ToWide(LName);
+    HANDLE LFile = CreateFileW(LPath.c_str(), GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (LFile == INVALID_HANDLE_VALUE)
+        return std::string();
+
+    char LStart[16];
+    DWORD LRead = 0;
+    BOOL LDone = ReadFile(LFile, LStart, sizeof(LStart), &LRead, nullptr);
+    CloseHandle(LFile);
+    if (!LDone)
+        return std::string();
+
+    if (AOutRead)
+        *AOutRead = true;
+    return std::string(LStart, LRead);
+}
+
+/* 이 열쇠로 읽히지 않는가(틀린 열쇠, 평문 파일, 낡은 salt). 잠겨서 모르면 아니라고 답한다. */
+static bool IsUnreadable(sqlite3* ADB)
+{
+    return sqlite3_exec(ADB, "SELECT count(*) FROM sqlite_master", nullptr, nullptr, nullptr) == SQLITE_NOTADB;
+}
+
+/* 열쇠를 건 연결의 파일이 사실은 평문인가: 머리말이 평문이고, 이 열쇠로 읽히지 않는다.
+   (머리말만 평문으로 두는 cipher 설정이 있어 머리말만 보고 정하지 않는다.) */
+static bool HasPlainStart(sqlite3* ADB)
+{
+    return ReadFileStart(ADB) == std::string("SQLite format 3", 16);
+}
+
+static bool IsPlainFile(sqlite3* ADB)
+{
+    return HasPlainStart(ADB) && IsUnreadable(ADB);
+}
+
+/* 경로에 열쇠가 있는가(file:...?key= 또는 hexkey=) */
+static bool HasKeyInPath(sqlite3* ADB)
+{
+    const char* LName = sqlite3_db_filename(ADB, "main");
+    if (!LName)
+        return false;
+
+    for (const char* LParam : { "key", "hexkey" })
+    {
+        const char* LValue = sqlite3_uri_parameter(LName, LParam);
+        if (LValue && LValue[0])
+            return true;
+    }
+    return false;
+}
+
+/* 열쇠를 건 연결의 파일이 비어 있으면 암호화된 첫 쪽을 써서 파일을 만든다.
+
+   salt 는 파일의 첫 16바이트다. 빈 파일에 열쇠를 건 연결은 저마다 새 salt 를 뽑으므로, 파일을 바로 만들지 않으면
+   함께 연 다른 연결(풀)은 먼저 쓴 쪽의 파일을 끝내 읽지 못한다. 쓰기 잠금 아래에서 만들며, 그 사이에 다른
+   연결이 만들었으면 SQLITE_NOTADB 다. */
+static int StartEncryptedFile(sqlite3* ADB)
+{
+    bool LRead = false;
+    if (sqlite3_db_readonly(ADB, "main") != 0 || !ReadFileStart(ADB, &LRead).empty() || !LRead)
+        return SQLITE_OK;
+
+    int LRC = sqlite3_exec(ADB, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
+    if (LRC == SQLITE_OK)
+    {
+        LRC = sqlite3_exec(ADB, "COMMIT", nullptr, nullptr, nullptr);
+        if (LRC != SQLITE_OK)
+            sqlite3_exec(ADB, "ROLLBACK", nullptr, nullptr, nullptr);
+    }
+    return LRC;
+}
+
+/* 열쇠를 걸고(AApplyKey), 빈 파일이면 만든다. 열쇠는 거는 순간의 파일에서 salt 를 읽는다: 그 사이에 다른 연결이
+   파일을 만들고 있었으면 salt 가 낡아 옳은 열쇠로도 읽히지 않으므로 다시 건다. 파일이 그대로인데 읽히지 않으면
+   열쇠가 틀렸거나 평문이다 — 여기서는 오류가 아니다. */
+template <typename TApplyKey>
+static int KeyAndStart(sqlite3*& ADB, TApplyKey AApplyKey)
+{
+    int LRC = SQLITE_OK;
+    for (int I = 0; I < 5; I++)
+    {
+        std::string LBefore = ReadFileStart(ADB);
+        LRC = AApplyKey();
+        if (LRC != SQLITE_OK)
+            return LRC;
+
+        sqlite3_busy_timeout(ADB, BUSY_TIMEOUT_MS);
+        LRC = StartEncryptedFile(ADB);
+        if (LRC != SQLITE_OK && LRC != SQLITE_NOTADB)
+            return LRC;
+        if (!IsUnreadable(ADB) || (!LBefore.empty() && ReadFileStart(ADB) == LBefore))
+            return SQLITE_OK;
+    }
+    return LRC;
+}
+
+/* SQLite 는 큰 정렬, 임시 테이블, VACUUM 의 사본을 임시 폴더의 파일로 내리고, 그 파일은 암호화되지 않는다. 열쇠가 있는
+   연결은 그것을 메모리에 둔다. */
+static void KeepTempInMemory(sqlite3* ADB)
+{
+    sqlite3_exec(ADB, "PRAGMA temp_store=MEMORY", nullptr, nullptr, nullptr);
+}
+
 /* FTS5 토크나이저를 이 연결에 등록한다.
 
    실패는 무시한다 — 암호화 DB 는 키를 주기 전이라 실패하는 것이 정상이고,
@@ -159,6 +278,32 @@ int __stdcall LumiSqlite_Open(const wchar_t* AFilePath, int AFlags, HSQLiteDB* A
 
     /* Primary connection (UI thread) */
     int LRC = OpenConnection(LPath.c_str(), AFlags, &LDB->primary);
+
+    /* 열쇠가 있는 연결은 열쇠가 걸리기 전에 파일에 아무것도 쓰지 않는다: 새 파일에 WAL 을 켜면 평문 머리말이
+       남고 뒤에 건 열쇠와 맞지 않는다. 열쇠는 경로(file:...?key=)로 이미 걸렸거나, LumiSqlite_OPEN_KEY 로
+       알린 대로 곧 LumiSqlite_Key 로 온다. */
+    bool LKeyInPath = false;
+    if (LRC == SQLITE_OK)
+    {
+        LKeyInPath = HasKeyInPath(LDB->primary);
+        if (LKeyInPath)
+        {
+            LRC = KeyAndStart(LDB->primary, [&]() {
+                sqlite3_close(LDB->primary);
+                LDB->primary = nullptr;
+                return OpenConnection(LPath.c_str(), AFlags, &LDB->primary);
+            });
+            if (LRC == SQLITE_OK && IsPlainFile(LDB->primary))
+                LRC = SQLITE_NOTADB;
+            if (LRC == SQLITE_OK)
+            {
+                const char* LValue = sqlite3_uri_parameter(sqlite3_db_filename(LDB->primary, "main"), "key");
+                LDB->password = LValue ? LValue : "";
+                KeepTempInMemory(LDB->primary);
+            }
+        }
+    }
+
     if (LRC != SQLITE_OK)
     {
         SetError(LDB, LRC, LDB->primary ? sqlite3_errmsg(LDB->primary) : "Failed to open database");
@@ -190,21 +335,29 @@ int __stdcall LumiSqlite_Open(const wchar_t* AFilePath, int AFlags, HSQLiteDB* A
             delete LDB;
             return LErr;
         }
+        if (LKeyInPath)
+            KeepTempInMemory(LDB->meta);
     }
 
-    /* 평문 DB 는 여기서 토크나이저가 붙는다. 암호화 DB 는 실패하고, LumiSqlite_Key 가
-       키를 건 뒤 다시 등록한다. */
-    RegisterConnectionExtensions(LDB->primary);
-    if (LDB->meta)
-        RegisterConnectionExtensions(LDB->meta);
-
     /* Default busy timeout (5 seconds) */
-    sqlite3_busy_timeout(LDB->primary, 5000);
+    sqlite3_busy_timeout(LDB->primary, BUSY_TIMEOUT_MS);
     if (LDB->meta)
-        sqlite3_busy_timeout(LDB->meta, 5000);
+        sqlite3_busy_timeout(LDB->meta, BUSY_TIMEOUT_MS);
 
-    /* WAL mode if requested */
-    if (AFlags & LumiSqlite_OPEN_WAL)
+    /* 평문 DB 는 여기서 토크나이저가 붙는다. 열쇠가 뒤따르면 LumiSqlite_Key 가 열쇠를 건 뒤 등록한다 —
+       그 전에 등록하면 빈 스키마가 읽혀 남는다. */
+    if (!(AFlags & LumiSqlite_OPEN_KEY))
+    {
+        RegisterConnectionExtensions(LDB->primary);
+        if (LDB->meta)
+            RegisterConnectionExtensions(LDB->meta);
+    }
+
+    /* WAL mode if requested.
+       열쇠가 있는 연결은 journal_mode 를 정하지 않는다: 있는 파일은 제 방식 그대로, 새 파일은 rekey 로 암호화한
+       파일(WAL 에서는 rekey 가 안 된다)과 같은 delete 다. 파일 하나만 복사해 백업하는 앱이 최근 내용을
+       빠뜨리지 않는다. WAL 이 필요하면 앱이 PRAGMA journal_mode=WAL 을 실행한다(파일에 남는다). */
+    if ((AFlags & LumiSqlite_OPEN_WAL) && !(AFlags & LumiSqlite_OPEN_KEY) && !LKeyInPath)
     {
         sqlite3_exec(LDB->primary, "PRAGMA journal_mode=WAL", nullptr, nullptr, nullptr);
         if (LDB->meta)
@@ -670,7 +823,7 @@ int __stdcall LumiSqlite_GetPragma(HSQLiteDB ADB, const wchar_t* AName,
                                wchar_t* ABuf, int ABufLen)
 {
     if (!ADB || !AName)
-        return LumiSqlite_MISUSE;
+        return -LumiSqlite_MISUSE;
 
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     std::string LSql = "PRAGMA " + WideToUtf8(AName);
@@ -680,18 +833,23 @@ int __stdcall LumiSqlite_GetPragma(HSQLiteDB ADB, const wchar_t* AName,
     if (LRC != SQLITE_OK)
     {
         SetErrorFromDB(LDB, LDB->primary);
-        return LRC;
+        return -LRC;
     }
 
     std::wstring LValue;
-    if (sqlite3_step(LStmt) == SQLITE_ROW)
+    LRC = sqlite3_step(LStmt);
+    if (LRC == SQLITE_ROW)
     {
         const void* LText = sqlite3_column_text16(LStmt, 0);
         if (LText)
             LValue = static_cast<const wchar_t*>(LText);
     }
 
+    if (LRC != SQLITE_ROW && LRC != SQLITE_DONE)
+        SetErrorFromDB(LDB, LDB->primary);
     sqlite3_finalize(LStmt);
+    if (LRC != SQLITE_ROW && LRC != SQLITE_DONE)
+        return -LRC;
     return CopyToBuffer(LValue, ABuf, ABufLen);
 }
 
@@ -902,7 +1060,7 @@ int __stdcall LumiSqlite_Analyze(HSQLiteDB ADB)
 
 int __stdcall LumiSqlite_IntegrityCheck(HSQLiteDB ADB, wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB) return LumiSqlite_MISUSE;
+    if (!ADB) return -LumiSqlite_MISUSE;
 
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     sqlite3_stmt* LStmt = nullptr;
@@ -911,11 +1069,11 @@ int __stdcall LumiSqlite_IntegrityCheck(HSQLiteDB ADB, wchar_t* ABuf, int ABufLe
     if (LRC != SQLITE_OK)
     {
         SetErrorFromDB(LDB, LDB->primary);
-        return LRC;
+        return -LRC;
     }
 
     std::wstring LResult;
-    while (sqlite3_step(LStmt) == SQLITE_ROW)
+    while ((LRC = sqlite3_step(LStmt)) == SQLITE_ROW)
     {
         const void* LText = sqlite3_column_text16(LStmt, 0);
         if (LText)
@@ -925,7 +1083,11 @@ int __stdcall LumiSqlite_IntegrityCheck(HSQLiteDB ADB, wchar_t* ABuf, int ABufLe
         }
     }
 
+    if (LRC != SQLITE_DONE)
+        SetErrorFromDB(LDB, LDB->primary);
     sqlite3_finalize(LStmt);
+    if (LRC != SQLITE_DONE)
+        return -LRC;
     return CopyToBuffer(LResult, ABuf, ABufLen);
 }
 
@@ -1177,12 +1339,24 @@ LUMI_API int __stdcall LumiSqlite_Key(HSQLiteDB ADB, const wchar_t* AKey)
 
     std::string LKeyUtf8 = WideToUtf8(AKey);
 
-    int LRC = sqlite3_key(LDB->primary, LKeyUtf8.c_str(), static_cast<int>(LKeyUtf8.size()));
+    int LRC = KeyAndStart(LDB->primary, [&]() {
+        return sqlite3_key(LDB->primary, LKeyUtf8.c_str(), static_cast<int>(LKeyUtf8.size()));
+    });
     if (LRC != SQLITE_OK)
     {
         SetErrorFromDB(LDB, LDB->primary);
         return LRC;
     }
+
+    /* 평문 파일을 암호화된 줄 알고 쓰지 않게 여기서 까닭을 말한다. SQLite 의 글은 앱이 찾으므로 앞에 남긴다. */
+    if (IsPlainFile(LDB->primary))
+    {
+        SetError(LDB, SQLITE_NOTADB, "file is not a database: the file is not encrypted, but a password was given");
+        return SQLITE_NOTADB;
+    }
+
+    LDB->password = LKeyUtf8;
+    KeepTempInMemory(LDB->primary);
 
     /* 이제야 스키마를 읽을 수 있다 — 열기 때 실패했던 토크나이저 등록을 여기서 마친다. */
     RegisterConnectionExtensions(LDB->primary);
@@ -1202,6 +1376,7 @@ LUMI_API int __stdcall LumiSqlite_Key(HSQLiteDB ADB, const wchar_t* AKey)
         }
         else
         {
+            KeepTempInMemory(LDB->meta);
             RegisterConnectionExtensions(LDB->meta);
         }
     }
@@ -1215,22 +1390,40 @@ LUMI_API int __stdcall LumiSqlite_ReKey(HSQLiteDB ADB, const wchar_t* ANewKey)
     if (!LDB || !LDB->primary)
         return SQLITE_MISUSE;
 
-    int LRC;
-    if (!ANewKey || ANewKey[0] == L'\0')
+    /* rekey 는 제 트랜잭션을 확정한다: 열려 있던 변경까지 함께 확정하고 뒤의 ROLLBACK 이 조용히 무의미해진다. */
+    if (!sqlite3_get_autocommit(LDB->primary))
     {
-        LRC = sqlite3_rekey(LDB->primary, nullptr, 0);
-    }
-    else
-    {
-        std::string LKeyUtf8 = WideToUtf8(ANewKey);
-
-        LRC = sqlite3_rekey(LDB->primary, LKeyUtf8.c_str(), static_cast<int>(LKeyUtf8.size()));
+        SetError(LDB, SQLITE_ERROR, "the password cannot be changed within a transaction");
+        return SQLITE_ERROR;
     }
 
+    std::string LKeyUtf8 = ANewKey ? WideToUtf8(ANewKey) : std::string();
+    if (!LKeyUtf8.empty())
+        KeepTempInMemory(LDB->primary);
+
+    int LRC = sqlite3_rekey(LDB->primary, LKeyUtf8.empty() ? nullptr : LKeyUtf8.c_str(), static_cast<int>(LKeyUtf8.size()));
     if (LRC != SQLITE_OK)
+    {
         SetErrorFromDB(LDB, LDB->primary);
+        return LRC;
+    }
+    LDB->password = LKeyUtf8;
 
-    return LRC;
+    /* meta 연결도 새 열쇠로 읽는다. */
+    if (LDB->meta)
+    {
+        LRC = lumi_sqlite3_copy_key(LDB->primary, LDB->meta);
+        if (LRC != SQLITE_OK)
+        {
+            SetError(LDB, LRC, "the password was changed, but not for the metadata connection: open the database again");
+            return LRC;
+        }
+        if (!LKeyUtf8.empty())
+            KeepTempInMemory(LDB->meta);
+    }
+
+    ClearError(LDB);
+    return SQLITE_OK;
 }
 
 LUMI_API int __stdcall LumiSqlite_IsEncrypted(const wchar_t* AFilePath)
@@ -1315,11 +1508,88 @@ LUMI_API void __stdcall LumiSqlite_CipherName(int AIndex, wchar_t* ABuf, int ABu
    API — Online Backup
    ══════════════════════════════════════════════════════════════════ */
 
-struct SQLiteBackup {
-    sqlite3_backup* backup;
-    sqlite3*        destConn;
-    SQLiteDB*       srcDB;
+/* 새로 만드는 DB 파일. 임시 이름으로 다 쓴 뒤 제 이름으로 바꾼다: 실패하거나 도중에 그만두면 남는 것이 없고,
+   이미 있던 파일은 그대로다. */
+class NewDatabaseFile
+{
+public:
+    explicit NewDatabaseFile(const wchar_t* ATarget) : FTarget(ATarget)
+    {
+        static std::atomic<unsigned> LCount{ 0 };
+        FTemp = FTarget + L"." + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++LCount) + L".tmp";
+        DeleteTemp();
+    }
+
+    ~NewDatabaseFile() { DeleteTemp(); }
+
+    std::string TempName() const { return WideToUtf8(FTemp.c_str()); }
+
+    /* 임시 파일의 연결을 모두 닫은 뒤 부른다. 빈 글이면 바뀌었고, 아니면 까닭이다. */
+    std::string Replace()
+    {
+        /* 대상이 마무리되지 않은 DB 다: 본 파일만 바꾸면 SQLite 가 옛 기록을 새 파일에 덧씌운다. */
+        if (IsUnfinished(FTarget + L"-wal", 0) || IsUnfinished(FTarget + L"-journal", 0xd9))
+            return "the file to replace is a database in use, or one that was not closed (it has a -wal or -journal file)";
+
+        if (!MoveFileExW(FTemp.c_str(), FTarget.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            return "cannot write the file (Windows error " + std::to_string(GetLastError()) + ")";
+
+        for (const wchar_t* LEnding : { L"-wal", L"-shm", L"-journal" })
+            DeleteFileW((FTarget + LEnding).c_str());
+        return std::string();
+    }
+
+private:
+    std::wstring FTarget;
+    std::wstring FTemp;
+
+    void DeleteTemp()
+    {
+        for (const wchar_t* LEnding : { L"", L"-wal", L"-shm", L"-journal" })
+            DeleteFileW((FTemp + LEnding).c_str());
+    }
+
+    /* 내용이 있는 기록 파일인가. AFirst 가 0 이 아니면 첫 바이트가 그것일 때만(다 쓴 -journal 은 0 으로 지워져 있다).
+       읽지 못하면 쓰는 중으로 본다. */
+    static bool IsUnfinished(const std::wstring& AFile, unsigned char AFirst)
+    {
+        HANDLE LFile = CreateFileW(AFile.c_str(), GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (LFile == INVALID_HANDLE_VALUE)
+        {
+            DWORD LError = GetLastError();
+            return LError != ERROR_FILE_NOT_FOUND && LError != ERROR_PATH_NOT_FOUND;
+        }
+
+        unsigned char LByte = 0;
+        DWORD LRead = 0;
+        BOOL LDone = ReadFile(LFile, &LByte, 1, &LRead, nullptr);
+        CloseHandle(LFile);
+        return !LDone || (LRead == 1 && (AFirst == 0 || LByte == AFirst));
+    }
 };
+
+struct SQLiteBackup {
+    sqlite3_backup*  backup;
+    sqlite3*         destConn;
+    SQLiteDB*        srcDB;
+    NewDatabaseFile* destFile;
+    bool             done;
+};
+
+/* 남은 쪽을 모두 복사한다. 다른 연결이 잠그고 있으면 busy timeout 만큼 기다린다. */
+static int CopyAllPages(sqlite3_backup* ABackup)
+{
+    ULONGLONG LUntil = GetTickCount64() + BUSY_TIMEOUT_MS;
+    int LRC;
+    while ((LRC = sqlite3_backup_step(ABackup, -1)) == SQLITE_BUSY || LRC == SQLITE_LOCKED)
+    {
+        if (GetTickCount64() >= LUntil)
+            break;
+        Sleep(20);
+    }
+    return LRC;
+}
 
 HSQLiteBackup __stdcall LumiSqlite_BackupInit(HSQLiteDB ADB, const wchar_t* ADestPath)
 {
@@ -1327,16 +1597,25 @@ HSQLiteBackup __stdcall LumiSqlite_BackupInit(HSQLiteDB ADB, const wchar_t* ADes
         return nullptr;
 
     auto* LDB = static_cast<SQLiteDB*>(ADB);
-    std::string LPath = WideToUtf8(ADestPath);
+    auto LFile = std::make_unique<NewDatabaseFile>(ADestPath);
 
     sqlite3* LDest = nullptr;
-    int LRC = sqlite3_open_v2(LPath.c_str(), &LDest,
+    int LRC = sqlite3_open_v2(LFile->TempName().c_str(), &LDest,
                                SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX,
                                nullptr);
     if (LRC != SQLITE_OK)
     {
         SetError(LDB, LRC, LDest ? sqlite3_errmsg(LDest) : "Failed to open destination");
         if (LDest) sqlite3_close(LDest);
+        return nullptr;
+    }
+
+    /* 암호화 DB 의 백업은 같은 열쇠로 암호화된다. */
+    LRC = lumi_sqlite3_copy_key(LDB->primary, LDest);
+    if (LRC != SQLITE_OK)
+    {
+        SetError(LDB, LRC, sqlite3_errstr(LRC));
+        sqlite3_close(LDest);
         return nullptr;
     }
 
@@ -1352,6 +1631,8 @@ HSQLiteBackup __stdcall LumiSqlite_BackupInit(HSQLiteDB ADB, const wchar_t* ADes
     LHandle->backup = LBk;
     LHandle->destConn = LDest;
     LHandle->srcDB = LDB;
+    LHandle->destFile = LFile.release();
+    LHandle->done = false;
     return static_cast<HSQLiteBackup>(LHandle);
 }
 
@@ -1359,16 +1640,35 @@ int __stdcall LumiSqlite_BackupStep(HSQLiteBackup ABackup, int ANPages)
 {
     if (!ABackup) return LumiSqlite_MISUSE;
     auto* LBk = static_cast<SQLiteBackup*>(ABackup);
-    return sqlite3_backup_step(LBk->backup, ANPages);
+    int LRC = sqlite3_backup_step(LBk->backup, ANPages);
+    LBk->done = LRC == SQLITE_DONE;
+    return LRC;
 }
 
 int __stdcall LumiSqlite_BackupFinish(HSQLiteBackup ABackup)
 {
     if (!ABackup) return LumiSqlite_MISUSE;
     auto* LBk = static_cast<SQLiteBackup*>(ABackup);
+    std::unique_ptr<NewDatabaseFile> LFile(LBk->destFile);
 
     int LRC = sqlite3_backup_finish(LBk->backup);
+    if (LRC == SQLITE_OK && !LBk->done)
+        LRC = SQLITE_ABORT;
+    if (LRC == SQLITE_OK)
+        LRC = sqlite3_exec(LBk->destConn, "SELECT count(*) FROM sqlite_master", nullptr, nullptr, nullptr);
+    if (LRC != SQLITE_OK)
+        SetError(LBk->srcDB, LRC, LBk->done ? sqlite3_errmsg(LBk->destConn) : "the backup was not finished: no file was made");
     sqlite3_close(LBk->destConn);
+
+    if (LRC == SQLITE_OK)
+    {
+        std::string LReason = LFile->Replace();
+        if (!LReason.empty())
+        {
+            LRC = SQLITE_CANTOPEN;
+            SetError(LBk->srcDB, LRC, ("backup: " + LReason).c_str());
+        }
+    }
     delete LBk;
     return LRC;
 }
@@ -1387,13 +1687,19 @@ int __stdcall LumiSqlite_BackupPageCount(HSQLiteBackup ABackup)
 
 int __stdcall LumiSqlite_BackupToFile(HSQLiteDB ADB, const wchar_t* ADestPath)
 {
-    HSQLiteBackup LBk = LumiSqlite_BackupInit(ADB, ADestPath);
-    if (!LBk) return LumiSqlite_ERROR;
+    HSQLiteBackup LHandle = LumiSqlite_BackupInit(ADB, ADestPath);
+    if (!LHandle) return LumiSqlite_ERROR;
 
-    int LRC = LumiSqlite_BackupStep(LBk, -1);
-    int LFinal = LumiSqlite_BackupFinish(LBk);
+    auto* LBk = static_cast<SQLiteBackup*>(LHandle);
+    auto* LDB = LBk->srcDB;
+    int LRC = CopyAllPages(LBk->backup);
+    LBk->done = LRC == SQLITE_DONE;
+    int LFinal = LumiSqlite_BackupFinish(LHandle);
+    if (LRC == SQLITE_DONE)
+        return LFinal;
 
-    return (LRC == LumiSqlite_DONE) ? LFinal : LRC;
+    SetError(LDB, LRC, sqlite3_errstr(LRC));
+    return LRC;
 }
 
 int __stdcall LumiSqlite_RestoreFromFile(HSQLiteDB ADB, const wchar_t* ASrcPath)
@@ -1412,6 +1718,31 @@ int __stdcall LumiSqlite_RestoreFromFile(HSQLiteDB ADB, const wchar_t* ASrcPath)
         if (LSrc) sqlite3_close(LSrc);
         return LRC;
     }
+    sqlite3_busy_timeout(LSrc, BUSY_TIMEOUT_MS);
+
+    const char* LReason = nullptr;
+    if (lumi_sqlite3_is_encrypted(LDB->primary))
+    {
+        /* 이 DB 의 백업이면 열쇠와 salt 가 같다. 그 뒤 rekey 로 salt 가 바뀌었으면 비밀번호로 열쇠를 다시 만든다. */
+        LRC = lumi_sqlite3_copy_key(LDB->primary, LSrc);
+        if (LRC != SQLITE_OK)
+            LReason = sqlite3_errstr(LRC);
+        else if (IsPlainFile(LSrc))
+            LReason = "file is not a database: the backup is not encrypted, and the database is";
+        else if (IsUnreadable(LSrc) && !LDB->password.empty())
+        {
+            sqlite3_key(LSrc, LDB->password.c_str(), static_cast<int>(LDB->password.size()));
+        }
+    }
+    if (!LReason && IsUnreadable(LSrc))
+        LReason = "file is not a database: the backup is encrypted with another password, or damaged";
+    if (LReason)
+    {
+        LRC = LRC == SQLITE_OK ? SQLITE_NOTADB : LRC;
+        SetError(LDB, LRC, LReason);
+        sqlite3_close(LSrc);
+        return LRC;
+    }
 
     sqlite3_backup* LBk = sqlite3_backup_init(LDB->primary, "main", LSrc, "main");
     if (!LBk)
@@ -1421,11 +1752,14 @@ int __stdcall LumiSqlite_RestoreFromFile(HSQLiteDB ADB, const wchar_t* ASrcPath)
         return LumiSqlite_ERROR;
     }
 
-    LRC = sqlite3_backup_step(LBk, -1);
+    LRC = CopyAllPages(LBk);
     int LFinal = sqlite3_backup_finish(LBk);
+    if (LRC == SQLITE_DONE)
+        LRC = LFinal;
+    if (LRC != SQLITE_OK)
+        SetError(LDB, LRC, sqlite3_errstr(LRC));
     sqlite3_close(LSrc);
-
-    return (LRC == SQLITE_DONE) ? LFinal : LRC;
+    return LRC;
 }
 
 /* ══════════════════════════════════════════════════════════════════
@@ -1459,7 +1793,7 @@ int __stdcall LumiSqlite_TableColumnMetadata(HSQLiteDB ADB,
                                          const wchar_t* AColumn,
                                          wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB || !ATable || !AColumn) return LumiSqlite_MISUSE;
+    if (!ADB || !ATable || !AColumn) return -LumiSqlite_MISUSE;
 
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     std::string LTable = WideToUtf8(ATable);
@@ -1476,7 +1810,7 @@ int __stdcall LumiSqlite_TableColumnMetadata(HSQLiteDB ADB,
     if (LRC != SQLITE_OK)
     {
         SetErrorFromDB(LDB, LDB->primary);
-        return LRC;
+        return -LRC;
     }
 
     std::wstring LJson = L"{\"type\":\"";
@@ -1974,54 +2308,99 @@ int __stdcall LumiSqlite_Recover(const wchar_t* ASrcPath,
 {
     if (!ASrcPath || !ADestPath) return LumiSqlite_MISUSE;
 
+    /* 손상된 파일은 읽기만 하고, 결과는 다 되었을 때만 제 이름이 된다. */
+    NewDatabaseFile LFile(ADestPath);
     auto LSrc = WideToUtf8(ASrcPath);
-    auto LDest = WideToUtf8(ADestPath);
+    bool LKeyed = APassword && APassword[0];
+    auto LPassword = LKeyed ? WideToUtf8(APassword) : std::string();
 
-    /* 소스 DB 열기 */
+    auto LReport = [&](const std::string& AText) { CopyToBuffer(Utf8ToWide(AText.c_str()), ABuf, ABufLen); };
+
     sqlite3* LSrcDB = nullptr;
     int LRC = sqlite3_open_v2(LSrc.c_str(), &LSrcDB,
         SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nullptr);
     if (LRC != SQLITE_OK) {
-        auto LMsg = Utf8ToWide(sqlite3_errmsg(LSrcDB));
-        CopyToBuffer(LMsg, ABuf, ABufLen);
+        LReport(sqlite3_errmsg(LSrcDB));
         sqlite3_close(LSrcDB);
         return LRC;
     }
+    sqlite3_busy_timeout(LSrcDB, BUSY_TIMEOUT_MS);
 
-    /* 암호화된 DB라면 키 설정 */
-    if (APassword && APassword[0]) {
-        auto LPwd = WideToUtf8(APassword);
-        /* 하드코딩 1 은 cipher 목록의 첫 항목(aes128cbc)을 가리켜, 기본 cipher 로
-           만든 DB 를 열지 못한다. LumiSqlite_Key 와 같은 값을 써야 한다. */
-        sqlite3mc_config(LSrcDB, "default:cipher", GetDefaultCipherIndex());
-        sqlite3_key(LSrcDB, LPwd.c_str(), (int)LPwd.size());
+    if (LKeyed) {
+        /* 쪽마다 있는 검사 값이 맞지 않으면 그 쪽 전체를 못 읽는다. 손상된 쪽도 읽히는 데까지 읽는다. */
+        sqlite3mc_config(LSrcDB, "hmac_check", 0);
+        sqlite3_key(LSrcDB, LPassword.c_str(), static_cast<int>(LPassword.size()));
+        if (HasPlainStart(LSrcDB)) {
+            LReport("file is not a database: the file is not encrypted, but a password was given");
+            sqlite3_close(LSrcDB);
+            return SQLITE_NOTADB;
+        }
     }
 
-    /* Recover 실행 */
-    sqlite3_recover* LRecover = sqlite3_recover_init(LSrcDB, "main", LDest.c_str());
+    /* 암호화된 파일에서 건진 것도 같은 비밀번호로 암호화한다. sqlite3_recover 는 결과 파일을 스스로 열어 열쇠를 줄 수
+       없으므로, 문장으로 받아 우리 연결에서 실행한다. */
+    sqlite3* LDestDB = nullptr;
+    sqlite3_recover* LRecover = nullptr;
+    if (LKeyed) {
+        LRC = sqlite3_open_v2(LFile.TempName().c_str(), &LDestDB, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr);
+        if (LRC == SQLITE_OK)
+            LRC = sqlite3_key(LDestDB, LPassword.c_str(), static_cast<int>(LPassword.size()));
+        if (LRC == SQLITE_OK)
+            LRC = sqlite3_exec(LDestDB, "PRAGMA temp_store=MEMORY", nullptr, nullptr, nullptr);
+        if (LRC != SQLITE_OK) {
+            LReport(std::string("Recovery error: ") + sqlite3_errmsg(LDestDB));
+            sqlite3_close(LDestDB);
+            sqlite3_close(LSrcDB);
+            return LRC;
+        }
+        LRecover = sqlite3_recover_init_sql(LSrcDB, "main",
+            [](void* ADest, const char* ASql) {
+                return sqlite3_exec(static_cast<sqlite3*>(ADest), ASql, nullptr, nullptr, nullptr);
+            }, LDestDB);
+    } else {
+        LRecover = sqlite3_recover_init(LSrcDB, "main", LFile.TempName().c_str());
+    }
     if (!LRecover) {
-        auto LMsg = std::wstring(L"Failed to init recovery");
-        CopyToBuffer(LMsg, ABuf, ABufLen);
+        LReport("Failed to init recovery");
+        sqlite3_close(LDestDB);
         sqlite3_close(LSrcDB);
         return LumiSqlite_ERROR;
     }
 
-    sqlite3_recover_config(LRecover, SQLITE_RECOVER_LOST_AND_FOUND, "lost_and_found");
+    sqlite3_recover_config(LRecover, SQLITE_RECOVER_LOST_AND_FOUND, (void*)"lost_and_found");
+    /* 중간 상태를 담는 DB(스키마가 들어간다)를 임시 파일로 내리지 않는다. */
+    sqlite3_recover_config(LRecover, 789, (void*)":memory:");
 
     LRC = sqlite3_recover_run(LRecover);
-    auto LErrMsg = sqlite3_recover_errmsg(LRecover);
-
-    std::wstring LLog;
-    if (LRC == SQLITE_OK) {
-        LLog = L"Recovery completed successfully.";
-    } else {
-        LLog = L"Recovery error: ";
-        if (LErrMsg) LLog += Utf8ToWide(LErrMsg);
+    std::string LError;
+    if (LRC != SQLITE_OK) {
+        const char* LText = sqlite3_recover_errmsg(LRecover);
+        LError = LText ? LText : sqlite3_errstr(LRC);
+        if (LDestDB && sqlite3_errcode(LDestDB) != SQLITE_OK)
+            LError += std::string(" (") + sqlite3_errmsg(LDestDB) + ")";
     }
-
     sqlite3_recover_finish(LRecover);
+    sqlite3_close(LDestDB);
     sqlite3_close(LSrcDB);
 
-    CopyToBuffer(LLog, ABuf, ABufLen);
-    return LRC == SQLITE_OK ? LumiSqlite_OK : LumiSqlite_ERROR;
+    /* 아무것도 건지지 못한 빈 파일을 성공이라고 하지 않는다: 틀린 비밀번호가 그렇다. */
+    if (LError.empty()) {
+        sqlite3* LMade = nullptr;
+        bool LFound = false;
+        if (sqlite3_open_v2(LFile.TempName().c_str(), &LMade, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK) {
+            if (LKeyed)
+                sqlite3_key(LMade, LPassword.c_str(), static_cast<int>(LPassword.size()));
+            sqlite3_exec(LMade, "SELECT 1 FROM sqlite_master LIMIT 1",
+                [](void* AFound, int, char**, char**) { *static_cast<bool*>(AFound) = true; return 0; }, &LFound, nullptr);
+        }
+        sqlite3_close(LMade);
+        if (!LFound)
+            LError = LKeyed ? "nothing could be read: the password is wrong, or the file is too damaged"
+                : "nothing could be read: the file is encrypted (give its password), or too damaged";
+    }
+    if (LError.empty())
+        LError = LFile.Replace();
+
+    LReport(LError.empty() ? "Recovery completed successfully." : "Recovery error: " + LError);
+    return LError.empty() ? LumiSqlite_OK : LumiSqlite_ERROR;
 }

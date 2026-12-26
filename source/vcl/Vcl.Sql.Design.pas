@@ -68,6 +68,10 @@ function ViewMapperEditor(AQuery: TQuery; const AXml, AId: string; AValues: TStr
 { '' the statement may be previewed; else why not }
 function SqlPreviewRefusal(const ASql: string): string;
 
+{ The columns that name a row of ATable, as AQuery's database says; none: it says of none, or it cannot be asked (not
+  open to a reader, a table of another schema). The SQL editor makes UPDATE and DELETE with them }
+function RowKeyOfTable(AQuery: TQuery; const ABaseFolder, ATable: string): TArray<string>;
+
 { The first AMaxRows rows of AQuery (a TQuery). ABaseFolder: where a relative SQLite file is. AValues: name=text
   for parameters, over the design's values ('' null); nil the design's. Raises what stops it. }
 function PreviewQueryData(AQuery: TComponent; const ABaseFolder: string; AValues: TStrings;
@@ -80,7 +84,7 @@ uses
   System.SysUtils, System.IOUtils, System.Lang, System.Math, System.RegularExpressions, System.StrUtils,
   System.UITypes,
   Data.DB, Data.Sql.MyBatis, Data.Sql.MapperGen, Data.Sql.Provider, Data.Sql.Manager, Data.Sql.QueryResult, Data.Sql.ModifySql,
-  Data.Sql.SQLite.Api, Data.Sql.SQLite.Database, Data.Sql.SQLite.Connection, Data.Sql.SQLite.Provider,
+  Data.Sql.ActualNames, Data.Sql.SQLite.Api, Data.Sql.SQLite.Database, Data.Sql.SQLite.Connection, Data.Sql.SQLite.Provider,
   Vcl.Db.Design, Vcl.Controls, Vcl.Forms, Vcl.Bar, Vcl.Buttons, Vcl.Edit, Vcl.Grid, Vcl.Labels, Vcl.PageControl,
   Vcl.Panel, Vcl.Memo, Vcl.TextEditor.CodeEditor, Vcl.Splitter, Vcl.ComboBox, Vcl.CheckControls, Vcl.ValEdit, Vcl.Base.Dialogs,
   Vcl.TextEditor.SQL, Vcl.TextEditor.SQL.Editor, Vcl.TextEditor.SQL.SQLite, Vcl.TextEditor.SQL.PostgreSQL,
@@ -335,9 +339,7 @@ begin
   var Opened := TSQLiteDatabase.Create;
   try
     var OpenName := if ADatabase.URI = '' then SQLitePathWithOptions(Name, ADatabase.Params, True) else Name;
-    Opened.Open(OpenName, LumiSqlite_OPEN_READONLY);
-    if ADatabase.Password <> '' then
-      Opened.SetKey(ADatabase.Password);
+    Opened.Open(OpenName, LumiSqlite_OPEN_READONLY, ADatabase.Password);
   except
     Opened.Free;
     raise;
@@ -440,6 +442,37 @@ end;
 {$ENDREGION}
 
 {$REGION 'TQuerySqlDialog'}
+{ a connection of its own that lists the tables; nil: the query has no database }
+function SchemaProvider(AQuery: TQuery; const ABaseFolder: string): IDatabaseProvider;
+begin
+  Result := nil;
+  var Database := AQuery.Database;
+  if Database = nil then
+    Exit;
+  if Database.Dialect = TDialects.SQLite then
+    Exit(TSQLiteDatabaseProvider.Create(OpenReadOnlySQLite(Database, ABaseFolder), True));
+  var Factory := TDatabaseManager.Instance.GetFactory(Database.Dialect);
+  if Factory = nil then
+    raise EDatabaseError.Create(SRes(@SSqlSchemaNoProvider));
+  Result := Factory.CreateProvider(Database.ConnectionURI, Database.Password);
+end;
+
+function RowKeyOfTable(AQuery: TQuery; const ABaseFolder, ATable: string): TArray<string>;
+begin
+  Result := nil;
+  if (ATable = '') or ATable.Contains('.') then
+    Exit;
+  try
+    var Provider := SchemaProvider(AQuery, ABaseFolder);
+    if Assigned(Provider) then
+      Result := Provider.GetRowKeyNames(TActualNames.Table(Provider, ATable));
+  except
+    { not known then, and the generator tells it }
+    on Exception do
+      Result := nil;
+  end;
+end;
+
 type
   TQuerySqlDialog = class(TForm)
   private
@@ -454,6 +487,9 @@ type
     FResultsRatio: Double;
     FStatus: TToolItem;
     FColumns: TArray<string>;
+    { the columns that name a row of the SELECT's table: KeyFields, else what the database says; asked for once a table }
+    FKeys: TArray<string>;
+    FKeysOf: string;
     FSwitch: Boolean;
     procedure Build;
     procedure GenerateClick(ASender: TObject);
@@ -465,7 +501,7 @@ type
     function Run(AShowResults: Boolean): Boolean;
     { INSERT, UPDATE and DELETE from the SELECT; AOnlyEmpty: those with no text yet }
     procedure Generate(AOnlyEmpty: Boolean);
-    function KeysOfQuery: TArray<string>;
+    procedure FindKeys;
   public
     destructor Destroy; override;
     { True: the statements were taken over by the query; ASwitch: on to the mapper's editor }
@@ -531,31 +567,41 @@ begin
     AQuery.SQLUpdate.Text := Texts[2];
     AQuery.SQLDelete.Text := Texts[3];
     { what ApplyUpdates needs to find the row again }
-    var Generated := Default(TModifySql);
-    var Reason := '';
-    if (AQuery.TableName = '') and GenerateModifySql(Texts[0], ['x'], nil, Generated, Reason) then
-      AQuery.TableName := Generated.Table;
-    if (AQuery.KeyFields = '') and (Length(Dialog.FColumns) > 0) then
-      AQuery.KeyFields := string.Join(';', Dialog.KeysOfQuery);
+    var Table := SelectTable(Texts[0]);
+    if AQuery.TableName = '' then
+      AQuery.TableName := Table;
+    if (AQuery.KeyFields = '') and (Table = Dialog.FKeysOf) then
+      AQuery.KeyFields := string.Join(';', Dialog.FKeys);
   finally
     Dialog.Free;
   end;
 end;
 
-function TQuerySqlDialog.KeysOfQuery: TArray<string>;
+procedure TQuerySqlDialog.FindKeys;
 begin
-  Result := nil;
+  var Table := SelectTable(FEditors[0].Lines.Text);
+  if Table <> FKeysOf then
+  begin
+    FKeys := nil;
+    FKeysOf := '';
+  end;
+
+  var Given: TArray<string> := nil;
   for var Key in FQuery.KeyFields.Split([',', ';']) do
     if Trim(Key) <> '' then
-      Result := Result + [Trim(Key)];
-  if Length(Result) = 0 then
+      Given := Given + [Trim(Key)];
+  if Length(Given) > 0 then
   begin
-    { the column named id, else the first: the same the generator takes }
-    Result := [FColumns[0]];
-    for var Column in FColumns do
-      if SameText(Column, 'id') then
-        Exit([Column]);
+    FKeys := Given;
+    FKeysOf := Table;
+    Exit;
   end;
+
+  if (Table = '') or (Table = FKeysOf) then
+    Exit;
+  FKeys := RowKeyOfTable(FQuery, FBaseFolder, Table);
+  if Length(FKeys) > 0 then
+    FKeysOf := Table;
 end;
 
 procedure TQuerySqlDialog.Build;
@@ -744,7 +790,8 @@ begin
     Exit;
   var Generated := Default(TModifySql);
   var Reason := '';
-  if not GenerateModifySql(FEditors[0].Lines.Text, FColumns, KeysOfQuery, Generated, Reason) then
+  FindKeys;
+  if not GenerateModifySql(FEditors[0].Lines.Text, FColumns, FKeys, Generated, Reason) then
   begin
     FStatus.Caption := Reason;
     Exit;
@@ -755,12 +802,13 @@ begin
   Texts[3] := Generated.Delete;
   var Made := 0;
   for var I := 1 to 3 do
-    if (not AOnlyEmpty) or (Trim(FEditors[I].Lines.Text) = '') then
+    if (Texts[I] <> '') and ((not AOnlyEmpty) or (Trim(FEditors[I].Lines.Text) = '')) then
     begin
       FEditors[I].Lines.Text := Texts[I];
       Inc(Made);
     end;
-  FStatus.Caption := FStatus.Caption + '  ' + SRes(@SSqlGenerated, [Made]);
+  FStatus.Caption := if (Reason <> '') and ((not AOnlyEmpty) or (Trim(FEditors[3].Lines.Text) = '')) then Reason
+    else FStatus.Caption + '  ' + SRes(@SSqlGenerated, [Made]);
 end;
 
 procedure TQuerySqlDialog.GenerateClick(ASender: TObject);
@@ -779,30 +827,27 @@ end;
 
 procedure TQuerySqlDialog.RefreshSchemaClick(ASender: TObject);
 begin
-  var Database := FQuery.Database;
-  if Database = nil then
-    Exit;
   try
-    var Provider: IDatabaseProvider;
-    var Dialect := Database.Dialect;
-    if Dialect = TDialects.SQLite then
-      Provider := TSQLiteDatabaseProvider.Create(OpenReadOnlySQLite(Database, FBaseFolder), True)
-    else
-    begin
-      var Factory := TDatabaseManager.Instance.GetFactory(Dialect);
-      if Factory = nil then
-        raise EDatabaseError.Create(SRes(@SSqlSchemaNoProvider));
-      Provider := Factory.CreateProvider(Database.ConnectionURI, Database.Password);
-    end;
-
+    var Provider := SchemaProvider(FQuery, FBaseFolder);
+    if Provider = nil then
+      Exit;
     var Tables := Provider.GetTables;
+    var Unread := '';
     var Metadata: TArray<TSQLTableInfo>;
     SetLength(Metadata, Length(Tables));
     for var I := 0 to High(Tables) do
     begin
       Metadata[I].TableName := Tables[I].Name;
       Metadata[I].TableType := Tables[I].TableType;
-      var Columns := Provider.GetColumns(Tables[I].Name);
+      { a view that no longer works is completed without its columns, and the rest with theirs }
+      var Columns: TArray<TNavColumnInfo> := nil;
+      try
+        Columns := Provider.GetColumns(TDbProviderHelper.TableReference(Tables[I]));
+      except
+        on Failure: Exception do
+          if Unread = '' then
+            Unread := '. ' + Failure.Message;
+      end;
       SetLength(Metadata[I].Columns, Length(Columns));
       for var J := 0 to High(Columns) do
       begin
@@ -817,7 +862,7 @@ begin
     FSchema.Clear;
     for var Table in Metadata do
       FSchema.AddTable(Table);
-    FStatus.Caption := SRes(@SSqlSchemaLoaded, [Length(Metadata)]);
+    FStatus.Caption := SRes(@SSqlSchemaLoaded, [Length(Metadata)]) + Unread;
   except
     on Failure: Exception do
       FStatus.Caption := Failure.Message;

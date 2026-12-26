@@ -19,6 +19,16 @@ struct SimpleResult {
     int colCount;
 };
 
+/* What is given in place of a list that could not be read, or not to its end: the caller raises it.
+   An empty list says that there is nothing. */
+static std::wstring MetaFailed(OracleDB* ADB)
+{
+    AcquireSRWLockShared(&ADB->stateLock);
+    std::wstring LError = ADB->lastError;
+    ReleaseSRWLockShared(&ADB->stateLock);
+    return L"{\"error\":\"" + JsonEscape(LError) + L"\"}";
+}
+
 static bool QueryPrimary(OracleDB* ADB, const char* ASQLUtf8, SimpleResult& AOut)
 {
     AOut.rows.clear();
@@ -28,7 +38,11 @@ static bool QueryPrimary(OracleDB* ADB, const char* ASQLUtf8, SimpleResult& AOut
 
     OCIStmt* LStmt = nullptr;
     sword LRC = OCIHandleAlloc(ADB->env, (void**)&LStmt, OCI_HTYPE_STMT, 0, nullptr);
-    if (LRC != OCI_SUCCESS) return false;
+    if (LRC != OCI_SUCCESS)
+    {
+        SetError(ADB, (int)LRC, L"OCIHandleAlloc failed");
+        return false;
+    }
 
     ub4 LSQLLen = (ub4)LSQLW.size();
     LRC = OCIStmtPrepare(LStmt, ADB->errPrimary, (const OraText*)LSQLW.c_str(),
@@ -39,6 +53,8 @@ static bool QueryPrimary(OracleDB* ADB, const char* ASQLUtf8, SimpleResult& AOut
         OCIHandleFree(LStmt, OCI_HTYPE_STMT);
         return false;
     }
+
+    LimitRowsAhead(LStmt, ADB->errPrimary);
 
     /* Execute SELECT (iters=0) */
     LRC = OCIStmtExecute(ADB->svcPrimary, LStmt, ADB->errPrimary,
@@ -62,45 +78,82 @@ static bool QueryPrimary(OracleDB* ADB, const char* ASQLUtf8, SimpleResult& AOut
         return true;
     }
 
-    /* Define columns as string (UTF-16) */
-    static const int BUF_CHARS = 4096;
+    /* Columns as text (UTF-16). A LONG (DATA_DEFAULT) and a CLOB (GET_DDL) have no length that fits a buffer: in
+       pieces. No other text is longer than 32767 bytes. */
     struct ColBuf {
-        wchar_t     buf[BUF_CHARS];
-        sb2         ind;
-        ub2         retLen;
-        OCIDefine*  def;
+        std::vector<wchar_t> buf;
+        sb2         ind = 0;
+        ub2         retLen = 0;
+        OCIDefine*  def = nullptr;
+        bool        isLong = false;
+        LongValue   longValue;
     };
-    auto* LCols = new ColBuf[LColCount];
-    memset(LCols, 0, sizeof(ColBuf) * LColCount);
+    std::deque<ColBuf> LCols(LColCount);
 
     for (ub4 i = 0; i < LColCount; i++)
     {
-        OCIDefineByPos(LStmt, &LCols[i].def, ADB->errPrimary, i + 1,
-            LCols[i].buf, BUF_CHARS * (sb4)sizeof(wchar_t), SQLT_STR,
-            &LCols[i].ind, &LCols[i].retLen, nullptr, OCI_DEFAULT);
+        ub2 LType = 0;
+        OCIParam* LParam = nullptr;
+        LRC = OCIParamGet(LStmt, OCI_HTYPE_STMT, ADB->errPrimary, (void**)&LParam, i + 1);
+        if (LRC == OCI_SUCCESS || LRC == OCI_SUCCESS_WITH_INFO)
+        {
+            LRC = OCIAttrGet(LParam, OCI_DTYPE_PARAM, &LType, nullptr, OCI_ATTR_DATA_TYPE, ADB->errPrimary);
+            OCIDescriptorFree(LParam, OCI_DTYPE_PARAM);
+        }
+
+        if (LRC == OCI_SUCCESS || LRC == OCI_SUCCESS_WITH_INFO)
+        {
+            LCols[i].isLong = LType == SQLT_LNG || LType == SQLT_CLOB;
+            if (LCols[i].isLong)
+                LRC = DefineLong(LStmt, ADB->errPrimary, i + 1, false, LCols[i].longValue, &LCols[i].def);
+            else
+            {
+                LCols[i].buf.resize(ORA_COL_BUF_SIZE);
+                LRC = OCIDefineByPos(LStmt, &LCols[i].def, ADB->errPrimary, i + 1,
+                    LCols[i].buf.data(), ORA_COL_BUF_SIZE * (sb4)sizeof(wchar_t), SQLT_STR,
+                    &LCols[i].ind, &LCols[i].retLen, nullptr, OCI_DEFAULT);
+            }
+        }
+
+        if (LRC != OCI_SUCCESS && LRC != OCI_SUCCESS_WITH_INFO)
+        {
+            SetErrorFromOCI(ADB, ADB->errPrimary);
+            OCIHandleFree(LStmt, OCI_HTYPE_STMT);
+            return false;
+        }
     }
 
     /* Fetch rows */
+    bool LWhole = false;
+    RowsAhead LAhead;
     while (true)
     {
-        LRC = OCIStmtFetch2(LStmt, ADB->errPrimary, 1, OCI_FETCH_NEXT, 0, OCI_DEFAULT);
-        if (LRC == OCI_NO_DATA)
+        for (auto& LCol : LCols)
+            LCol.longValue.used = 0;
+
+        LRC = FetchRow(LStmt, ADB->errPrimary, LAhead);
+        LWhole = LRC == OCI_NO_DATA;
+        if (LWhole)
             break;
         if (LRC != OCI_SUCCESS && LRC != OCI_SUCCESS_WITH_INFO)
+        {
+            SetErrorFromOCI(ADB, ADB->errPrimary);
             break;
+        }
 
         std::vector<std::wstring> LRow(LColCount);
         for (ub4 i = 0; i < LColCount; i++)
         {
-            if (LCols[i].ind != -1)
-                LRow[i] = LCols[i].buf;
+            if (LCols[i].isLong)
+                LRow[i] = LCols[i].longValue.Text();
+            else if (LCols[i].ind != -1)
+                LRow[i] = LCols[i].buf.data();
         }
         AOut.rows.push_back(std::move(LRow));
     }
 
-    delete[] LCols;
     OCIHandleFree(LStmt, OCI_HTYPE_STMT);
-    return true;
+    return LWhole;
 }
 
 /* Helper: query with one string parameter (replace %s with escaped value) */
@@ -143,7 +196,7 @@ std::wstring MetaGetTables(OracleDB* ADB)
         "SELECT TABLE_NAME FROM ALL_TABLES "
         "WHERE OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
         "ORDER BY TABLE_NAME", LRes))
-        return L"[]";
+        return MetaFailed(ADB);
 
     std::wstring LJson = L"[";
     for (size_t i = 0; i < LRes.rows.size(); i++)
@@ -164,7 +217,7 @@ std::wstring MetaGetViews(OracleDB* ADB)
         "SELECT VIEW_NAME FROM ALL_VIEWS "
         "WHERE OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
         "ORDER BY VIEW_NAME", LRes))
-        return L"[]";
+        return MetaFailed(ADB);
 
     std::wstring LJson = L"[";
     for (size_t i = 0; i < LRes.rows.size(); i++)
@@ -202,21 +255,26 @@ std::wstring MetaGetColumns(OracleDB* ADB, const wchar_t* ATable)
 {
     SimpleResult LRes;
     if (!QueryPrimaryParam(ADB, ColumnsSql(ADB).c_str(), ATable, LRes))
-        return L"[]";
+        return MetaFailed(ADB);
 
     /* Find PK columns */
     SimpleResult LPKRes;
-    QueryPrimaryParam(ADB,
-        "SELECT cc.COLUMN_NAME FROM ALL_CONS_COLUMNS cc "
+    if (!QueryPrimaryParam(ADB,
+        "SELECT cc.COLUMN_NAME, c.DEFERRABLE FROM ALL_CONS_COLUMNS cc "
         "JOIN ALL_CONSTRAINTS c ON c.OWNER = cc.OWNER "
         "AND c.CONSTRAINT_NAME = cc.CONSTRAINT_NAME "
         "WHERE c.OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
         "AND c.TABLE_NAME = '%s' AND c.CONSTRAINT_TYPE = 'P' "
-        "ORDER BY cc.POSITION", ATable, LPKRes);
+        "ORDER BY cc.POSITION", ATable, LPKRes))
+        return MetaFailed(ADB);
 
     std::vector<std::wstring> LPKCols;
+    bool LPKDeferrable = false;
     for (auto& R : LPKRes.rows)
+    {
         LPKCols.push_back(R[0]);
+        LPKDeferrable = R[1] == L"DEFERRABLE";
+    }
 
     std::wstring LJson = L"[";
     for (size_t i = 0; i < LRes.rows.size(); i++)
@@ -271,6 +329,8 @@ std::wstring MetaGetColumns(OracleDB* ADB, const wchar_t* ATable)
             LJson += L",\"generated\":" + std::to_wstring(LGenerated);
         if (LAutoInc)
             LJson += L",\"auto_increment\":true";
+        if (LPK > 0 && LPKDeferrable)
+            LJson += L",\"pk_deferrable\":true";
         LJson += L"}";
     }
     LJson += L"]";
@@ -288,11 +348,12 @@ std::wstring MetaGetIndexes(OracleDB* ADB, const wchar_t* ATable)
         "FROM ALL_INDEXES i "
         "JOIN ALL_IND_COLUMNS ic ON ic.INDEX_OWNER = i.OWNER "
         "AND ic.INDEX_NAME = i.INDEX_NAME "
-        "WHERE i.OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
+        /* the owner of the table: an index of this schema may be of another one's table with the same name */
+        "WHERE i.TABLE_OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
         "AND i.TABLE_NAME = '%s' "
-        "GROUP BY i.INDEX_NAME, i.UNIQUENESS "
+        "GROUP BY i.OWNER, i.INDEX_NAME, i.UNIQUENESS "
         "ORDER BY i.INDEX_NAME", ATable, LRes))
-        return L"[]";
+        return MetaFailed(ADB);
 
     std::wstring LJson = L"[";
     for (size_t i = 0; i < LRes.rows.size(); i++)
@@ -351,7 +412,7 @@ std::wstring MetaGetForeignKeys(OracleDB* ADB, const wchar_t* ATable)
         "WHERE c.OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
         "AND c.TABLE_NAME = '%s' AND c.CONSTRAINT_TYPE = 'R' "
         "ORDER BY cc.POSITION", ATable, LRes))
-        return L"[]";
+        return MetaFailed(ADB);
 
     std::wstring LJson = L"[";
     for (size_t i = 0; i < LRes.rows.size(); i++)
@@ -391,7 +452,7 @@ std::wstring MetaGetTriggers(OracleDB* ADB, const wchar_t* ATable)
             "WHERE OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
             "ORDER BY TRIGGER_NAME", LRes);
     }
-    if (!LOk) return L"[]";
+    if (!LOk) return MetaFailed(ADB);
 
     std::wstring LJson = L"[";
     for (size_t i = 0; i < LRes.rows.size(); i++)
@@ -414,7 +475,7 @@ std::wstring MetaGetSequences(OracleDB* ADB)
         "FROM ALL_SEQUENCES "
         "WHERE SEQUENCE_OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
         "ORDER BY SEQUENCE_NAME", LRes))
-        return L"[]";
+        return MetaFailed(ADB);
 
     std::wstring LJson = L"[";
     for (size_t i = 0; i < LRes.rows.size(); i++)
@@ -444,7 +505,7 @@ std::wstring MetaGetProcedures(OracleDB* ADB)
         "WHERE OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
         "AND OBJECT_TYPE = 'PROCEDURE' AND PROCEDURE_NAME IS NULL "
         "ORDER BY OBJECT_NAME", LRes))
-        return L"[]";
+        return MetaFailed(ADB);
 
     std::wstring LJson = L"[";
     for (size_t i = 0; i < LRes.rows.size(); i++)
@@ -466,7 +527,7 @@ std::wstring MetaGetFunctions(OracleDB* ADB)
         "WHERE OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
         "AND OBJECT_TYPE = 'FUNCTION' AND PROCEDURE_NAME IS NULL "
         "ORDER BY OBJECT_NAME", LRes))
-        return L"[]";
+        return MetaFailed(ADB);
 
     std::wstring LJson = L"[";
     for (size_t i = 0; i < LRes.rows.size(); i++)
@@ -488,7 +549,7 @@ std::wstring MetaGetPackages(OracleDB* ADB)
         "WHERE OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
         "AND OBJECT_TYPE = 'PACKAGE' "
         "ORDER BY OBJECT_NAME", LRes))
-        return L"[]";
+        return MetaFailed(ADB);
 
     std::wstring LJson = L"[";
     for (size_t i = 0; i < LRes.rows.size(); i++)
@@ -510,7 +571,7 @@ std::wstring MetaGetMaterializedViews(OracleDB* ADB)
         "FROM ALL_MVIEWS "
         "WHERE OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
         "ORDER BY MVIEW_NAME", LRes))
-        return L"[]";
+        return MetaFailed(ADB);
 
     std::wstring LJson = L"[";
     for (size_t i = 0; i < LRes.rows.size(); i++)
@@ -537,7 +598,7 @@ std::wstring MetaGetDBLinks(OracleDB* ADB)
         "SELECT DB_LINK, USERNAME, HOST FROM ALL_DB_LINKS "
         "WHERE OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
         "ORDER BY DB_LINK", LRes))
-        return L"[]";
+        return MetaFailed(ADB);
 
     std::wstring LJson = L"[";
     for (size_t i = 0; i < LRes.rows.size(); i++)
@@ -627,24 +688,25 @@ std::wstring MetaGetTableInfo(OracleDB* ADB, const wchar_t* ATable)
     /* Columns */
     SimpleResult LColRes;
     if (!QueryPrimaryParam(ADB, ColumnsSql(ADB).c_str(), ATable, LColRes))
-        return L"{\"name\":\"\",\"columns\":[]}";
+        return MetaFailed(ADB);
 
     /* PK columns */
     SimpleResult LPKRes;
-    QueryPrimaryParam(ADB,
+    if (!QueryPrimaryParam(ADB,
         "SELECT cc.COLUMN_NAME FROM ALL_CONS_COLUMNS cc "
         "JOIN ALL_CONSTRAINTS c ON c.OWNER = cc.OWNER "
         "AND c.CONSTRAINT_NAME = cc.CONSTRAINT_NAME "
         "WHERE c.OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
         "AND c.TABLE_NAME = '%s' AND c.CONSTRAINT_TYPE = 'P' "
-        "ORDER BY cc.POSITION", ATable, LPKRes);
+        "ORDER BY cc.POSITION", ATable, LPKRes))
+        return MetaFailed(ADB);
 
     std::vector<std::wstring> LPKCols;
     for (auto& R : LPKRes.rows) LPKCols.push_back(R[0]);
 
     /* FK columns */
     SimpleResult LFKRes;
-    QueryPrimaryParam(ADB,
+    if (!QueryPrimaryParam(ADB,
         "SELECT cc.COLUMN_NAME, rc_tab.TABLE_NAME, rcc.COLUMN_NAME, c.DELETE_RULE "
         "FROM ALL_CONSTRAINTS c "
         "JOIN ALL_CONS_COLUMNS cc ON cc.OWNER = c.OWNER "
@@ -657,23 +719,18 @@ std::wstring MetaGetTableInfo(OracleDB* ADB, const wchar_t* ATable)
         "JOIN ALL_TABLES rc_tab ON rc_tab.OWNER = rc.OWNER "
         "AND rc_tab.TABLE_NAME = rc.TABLE_NAME "
         "WHERE c.OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
-        "AND c.TABLE_NAME = '%s' AND c.CONSTRAINT_TYPE = 'R'", ATable, LFKRes);
+        "AND c.TABLE_NAME = '%s' AND c.CONSTRAINT_TYPE = 'R'", ATable, LFKRes))
+        return MetaFailed(ADB);
 
     /* Unique columns */
     SimpleResult LUniRes;
-    QueryPrimaryParam(ADB,
+    if (!QueryPrimaryParam(ADB,
         "SELECT cc.COLUMN_NAME FROM ALL_CONS_COLUMNS cc "
         "JOIN ALL_CONSTRAINTS c ON c.OWNER = cc.OWNER "
         "AND c.CONSTRAINT_NAME = cc.CONSTRAINT_NAME "
         "WHERE c.OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
-        "AND c.TABLE_NAME = '%s' AND c.CONSTRAINT_TYPE = 'U'", ATable, LUniRes);
-
-    /* CHECK constraints */
-    SimpleResult LChkRes;
-    QueryPrimaryParam(ADB,
-        "SELECT CONSTRAINT_NAME, SEARCH_CONDITION FROM ALL_CONSTRAINTS "
-        "WHERE OWNER = SYS_CONTEXT('USERENV','CURRENT_SCHEMA') "
-        "AND TABLE_NAME = '%s' AND CONSTRAINT_TYPE = 'C'", ATable, LChkRes);
+        "AND c.TABLE_NAME = '%s' AND c.CONSTRAINT_TYPE = 'U'", ATable, LUniRes))
+        return MetaFailed(ADB);
 
     /* Build maps */
     struct FKInfo { std::wstring table, col, onDelete; };
