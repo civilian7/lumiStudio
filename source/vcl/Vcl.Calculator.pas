@@ -134,6 +134,8 @@ type
   /// <remarks>
   ///   주의: <b>드롭다운을 열지 않고 그냥 칠 수도 있다</b> — 계산기는 거들 뿐이고, 숫자 칸으로서
   ///   먼저 성립해야 한다. 계산기로만 넣게 하면 키보드로 빠르게 치는 사람이 느려진다.
+  ///   <para>주의: 새 화면에는 <c>TNumberEdit</c>(<c>Vcl.NumberEdit</c>)를 쓴다. 같은 계산기가 달려 있고, 값이 정확하며,
+  ///   빈 칸과 0 을 가르고, 치는 동안 천 단위 구분 기호가 붙는다.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TCalcEdit = class(TDropdownEdit)
@@ -194,7 +196,7 @@ type
     property DropdownHeight stored IsDropdownHeightStored nodefault;
     /// <summary>드롭다운 폭. 기본은 계산기 폭 — 그대로면 <c>.dfm</c> 에 쓰지 않는다.</summary>
     property DropdownWidth stored IsDropdownWidthStored nodefault;
-  end;
+  end deprecated 'TNumberEdit 를 쓰십시오';
 
 implementation
 

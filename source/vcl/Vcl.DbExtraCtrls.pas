@@ -172,9 +172,12 @@ type
     property ReadOnly: Boolean read GetReadOnly write SetDbReadOnly default False;
   end;
 
-  /// <summary>계산기 입력 칸. <c>Value</c> 를 숫자 필드와 양방향으로 잇는다. 빈 칸은 NULL.</summary>
+  /// <summary>계산기 입력 칸. <c>Value</c> 를 숫자 필드와 양방향으로 잇는다. 빈 칸은 NULL. 새 화면에는
+  ///   <c>TDbNumberEdit</c>(<c>Vcl.DbNumberEdit</c>)를 쓴다.</summary>
   [ComponentPlatforms(pfidWindows)]
+  {$WARN SYMBOL_DEPRECATED OFF}
   TDbCalcEdit = class(TCalcEdit)
+  {$WARN SYMBOL_DEPRECATED ON}
   strict private
     FLink: TDbFieldLink;
     procedure ActiveChange(ASender: TObject);
@@ -217,7 +220,7 @@ type
     /// <summary>사용자가 설정한 읽기전용 의도(FDataLink.ReadOnly 에 위임). 실제 편집 가능 여부는
     ///   여기에 데이터셋/필드의 CanModify 상태까지 결합해 상속 ReadOnly 에 반영된다.</summary>
     property ReadOnly: Boolean read GetReadOnly write SetDbReadOnly default False;
-  end;
+  end deprecated 'TDbNumberEdit 를 쓰십시오';
 
   /// <summary>배지. 필드 값을 <c>Caption</c> 으로 <b>보여 주기만</b> 한다.</summary>
   [ComponentPlatforms(pfidWindows)]

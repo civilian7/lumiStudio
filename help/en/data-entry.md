@@ -48,7 +48,7 @@ There are several boxes for numbers. Use `TNumberEdit` on a new screen.
 | `TNumberEdit` | Whole numbers, reals and currency. Tells empty from 0 and shows a value out of range as an error. |
 | `TAmountEdit` | A whole amount of up to 18 digits. Keeps only the digits of a pasted text. |
 | `TSpinEdit` | A small number with up and down buttons. Empty becomes 0, and a value out of range is moved to its end. The value is a `Double`. |
-| `TCalcEdit` | A box with a calculator. It is never empty and has no commas while you type. The value is a `Double`. |
+| `TCalcEdit` | The older box with a calculator; the compiler suggests `TNumberEdit`. It is never empty and has no commas while you type. The value is a `Double`. |
 
 ## The amount box
 

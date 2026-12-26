@@ -32,7 +32,7 @@ type
 
 /// <summary>필드에 맞는 SC 입력 컨트롤 정보를 고른다.</summary>
 /// <remarks>
-///   문자열 → <c>TDbEdit</c>, 정수 → <c>TDbSpinEdit</c>, 실수·금액 → <c>TDbCalcEdit</c>, 날짜·시각 → <c>TDbDateTimePicker</c>,
+///   문자열 → <c>TDbEdit</c>, 정수 → <c>TDbSpinEdit</c>, 실수·금액 → <c>TDbNumberEdit</c>, 날짜·시각 → <c>TDbDateTimePicker</c>,
 ///   논리 → <c>TDbCheckBox</c>, 메모 → <c>TDbMemo</c>, 그림 → <c>TDbImage</c>. 그 밖은 <c>TDbEdit</c>.
 ///   주의: 정수라도 자동 증가·키처럼 읽기 전용이면 편집상자로 둔다 — 회전 단추가 쓸모없다.
 /// </remarks>
@@ -72,7 +72,7 @@ uses
   System.SysUtils,
   System.TypInfo,
   Vcl.DataControls,
-  Vcl.DbExtraCtrls;
+  Vcl.DbNumberEdit;
 {$ENDREGION}
 
 function Info(AClass: TControlClass; AWidth, AHeight: Integer; ACaptionIsLabel: Boolean = False): TFieldControlInfo;
@@ -92,7 +92,7 @@ begin
       Result := Info(TDbSpinEdit, 120, 23);
     { 주의: ftSingle·ftExtended 는 System.TypInfo 의 TFloatType 에도 있어 단위 이름으로 한정한다. }
     ftFloat, ftCurrency, ftBCD, ftFMTBcd, Data.DB.ftExtended, Data.DB.ftSingle:
-      Result := Info(TDbCalcEdit, 140, 23);
+      Result := Info(TDbNumberEdit, 140, 23);
     { (the platform's Data.DB has no ftTimeStampOffset) }
     ftDate, ftTime, ftDateTime, ftTimeStamp:
       Result := Info(TDbDateTimePicker, 140, 23);
