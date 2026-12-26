@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # a run-time package (for its dcl) or a package of the IDE's: (Korean, English)
 DESCRIPTIONS = {
     'vcl': ('화면 라이브러리의 바탕: 폼, 레이블, 패널', 'The visual library\'s base: forms, labels, panels'),
+    'rtlwinx': ('시스템 감시: 폴더, 서비스', 'Monitors of the system: folders, services'),
     'dbrtl': ('데이터셋과 메모리 데이터셋', 'Datasets and the in-memory dataset'),
     'dbsql': ('데이터베이스 연결, 질의, 테이블', 'Database connections, queries and tables'),
     'dbrest': ('REST 백엔드 연결과 데이터셋', 'REST backend connections and datasets'),

@@ -11,6 +11,7 @@ uses
   LumiTests,
   MonitoringTests,
   FolderMonitorTests,
+  ServicesTests,
   NetConnectionsTests,
   EventLogTests;
 {$ENDREGION}

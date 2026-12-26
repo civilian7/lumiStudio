@@ -6,7 +6,7 @@ below this writes
   source\ide\IdePaletteOrder.inc        the palette's order within a page (Delphi's), whatever order the
                                         packages load in
 lumi lib builds every source\vcl\dcl*.fpk; the IDE and lumidesign load every dcl*.fpl beside the run-time ones.
-A run-time package with no component (rtl, rtlwin, rtlwinx, testing, vcleditorsql) has none. Each dcl*.fpk names its version
+A run-time package with no component (rtl, rtlwin, testing, vcleditorsql) has none. Each dcl*.fpk names its version
 resource, dcl<package>.rc (tools\pkginfo\gen_pkginfo.py).
 
   python tools\dcl\gen_dcl.py
@@ -26,6 +26,11 @@ PACKAGES = [
         ('Additional', [('Vcl.Base.StdCtrls', 'TImage', 'Image'), ('Vcl.Labels', 'TLinkLabel', 'LinkLabel')]),
         ('Win32', [('Vcl.Base.Forms', 'TTitleBar', 'TitleBar')]),
         ('System', [('Vcl.Timers', 'TTimer', 'Timer')]),
+    ]),
+    # the monitors of the system
+    ('rtlwinx', 'source/rtl/rtlwinx.fpk', 'System.MonitorsReg', [
+        ('System', [('System.FolderMonitor', 'TFolderMonitor', 'FolderMonitor'),
+                    ('System.Services', 'TServiceMonitor', 'ServiceMonitor')]),
     ]),
     ('dbrtl', 'source/rtl/dbrtl.fpk', 'Data.DBReg', [
         ('Data Access', [('Data.DB', 'TDataSource', 'DataSource')]),
@@ -197,6 +202,11 @@ TDataSource TMemTable'''.split()
 # what each component is for, one sentence (Delphi's registration has none): Korean (compiled in, ko.lang) and
 # English (en.lang). The palette's tooltip, lumidesign palette, the IDE's API.
 DESCRIPTIONS = {
+    # rtlwinx
+    'TFolderMonitor': ('폴더 아래에서 파일이 생기고, 바뀌고, 지워지고, 이름이 바뀐 것을 알립니다.',
+                       'Reports the files created, changed, deleted and renamed under a folder.'),
+    'TServiceMonitor': ('Windows 서비스의 상태가 바뀌면 알립니다.',
+                        'Reports when the state of a Windows service changes.'),
     # vcl
     'TLabel': ('글자를 보여 줍니다. 입력은 받지 않습니다.', 'Shows text; takes no input.'),
     'TPanel': ('다른 컨트롤을 담는 패널입니다.', 'A container for other controls.'),

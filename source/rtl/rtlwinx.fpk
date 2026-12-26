@@ -3,7 +3,8 @@ package rtlwinx;
 { The Windows-only part of the runtime above rtl (docs\design\rtl-layering.md): Delphi's units that are Windows API
   over the rtl's classes - the registry, COM, the shell's interfaces, WinRT - and the platform's units that are Windows
   by what they do: the system thread pool and timer queues, named pipes and the log relay over them, processes, the
-  shell's command line and its open verb (ShellExecute), the native libraries found by bits (DllLoader), crash and exception reports (stack walk, symbols, WER), System.Crypt (CNG, DPAPI; its
+  shell's command line and its open verb (ShellExecute), the native libraries found by bits (DllLoader), crash and exception reports (stack walk, symbols, WER), the system's
+  services, connections and event log and the monitors (System.Monitoring), System.Crypt (CNG, DPAPI; its
   algorithms in Pascal - Argon2, Ed25519, SecretBox - stay in rtl). rtlwin, below rtl, holds only what needs
   no rtl unit; rtl stays the same source on every system (lumi lib checks it: LUMI0022), so these cannot be in
   either. Another system has no package of this kind. Run-only. }
@@ -48,6 +49,7 @@ contains
   System.SysInfo,
   System.Monitoring,
   System.FolderMonitor,
+  System.Services,
   System.NetConnections,
   System.EventLog;
 
