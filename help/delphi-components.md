@@ -348,7 +348,7 @@ from a library's form gets an adapter on `TForm`, with the methods your forms ov
 | TPrinterSetupDialog | Vcl.PrinterSetupDialog.TPrinterSetupDialog | by hand | not a component of a form here: create it where it is used |
 | TFindDialog |  | none | there is none: the search is written on the form |
 | TReplaceDialog |  | none | there is none: the search is written on the form |
-| TPageSetupDialog |  | none | a TAction with an OnExecute |
+| TPageSetupDialog |  | none | not a component of a form here: create it where it is used |
 
 ## Data Access
 

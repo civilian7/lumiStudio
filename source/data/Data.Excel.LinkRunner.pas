@@ -27,14 +27,31 @@ type
     RowsUpdated: Integer;
     RowsRejected: Integer;
     ErrorMessage: string;
-    Quarantined: TArray<string>;  { 거부 행의 이유 (요약) }
+    Quarantined: TArray<string>;  { 거부 행의 이유, 처음 1000행까지. 한 행도 넣지 못했으면 ErrorMessage 에도 첫 이유 }
   end;
 
   /// <summary>엑셀 연결 실행기. 시트 데이터를 DB 테이블에 누적 반영하고, 거부된 행은 격리 테이블에 남긴다.</summary>
   TExcelLinkRunner = class
   private
-    class procedure EnsureCumulativeColumns(AProvider: IDatabaseProvider; const ATableName: string); static;
-    class procedure EnsureQuarantineTable(AProvider: IDatabaseProvider; const ATableName: string); static;
+    type
+      { 데이터베이스에 있는 실제 이름, 따옴표로 감싼 것 }
+      TTarget = record
+        Table: string;
+        { INSERT 의 열 목록 — 누적 모드의 열까지 }
+        Columns: string;
+        { 격리 테이블과 그 열 목록 }
+        Quarantine: string;
+      end;
+    const
+      CMaxReasons = 1000;
+      CCumulativeColumns: array[0..2] of string = ('_imported_at', '_source_file', '_source_tag');
+    { 표와 열의 실제 이름을 찾고, 누적 열과 격리 테이블을 마련한다. 이름이 모호하면 예외. }
+    class function PrepareTarget(AProvider: IDatabaseProvider; const ASheet: TExcelLinkSheet; ACumulative: Boolean): TTarget; static;
+    class procedure EnsureCumulativeColumns(AProvider: IDatabaseProvider; const ATable: string); static;
+    class function EnsureQuarantineTable(AProvider: IDatabaseProvider; const ATableName: string): string; static;
+    class procedure Reject(var AResult: TExcelLinkResult; const AReason: string); static;
+    { 넣은 행 없이 거부만 되었을 때의 글 }
+    class function RejectedText(const AResult: TExcelLinkResult): string; static;
     { 실패를 삼키는 문장은 모두 이것으로 — 그 문장만 빠지고 앞뒤의 행은 남는다. }
     class procedure ExecuteApart(AProvider: IDatabaseProvider; const ASQL: string; AInTransaction: Boolean); static;
     class function  QuoteIdent(AProvider: IDatabaseProvider; const AName: string): string; static;
@@ -79,6 +96,7 @@ uses
   System.DateUtils,
   System.Math,
   System.Log,
+  Data.Sql.ActualNames,
   Data.Sql.Connection.Common,
   Data.Excel.Xlsx.Api,
   Data.Excel.Analyzer,
@@ -328,75 +346,112 @@ begin
     Result := QuotedStr(AValue);
 end;
 
-class procedure TExcelLinkRunner.EnsureCumulativeColumns(AProvider: IDatabaseProvider; const ATableName: string);
-var
-  LCols: TArray<TNavColumnInfo>;
-  LHas: TDictionary<string, Boolean>;
-  C: TNavColumnInfo;
-  LSQL: string;
+class function TExcelLinkRunner.PrepareTarget(AProvider: IDatabaseProvider; const ASheet: TExcelLinkSheet;
+  ACumulative: Boolean): TTarget;
 begin
-  LCols := AProvider.GetColumns(ATableName);
-  LHas := TDictionary<string, Boolean>.Create;
+  var LTable := TActualNames.Table(AProvider, ASheet.TableName);
+  Result.Table := QuoteIdent(AProvider, LTable);
+  if ACumulative then
+    EnsureCumulativeColumns(AProvider, LTable);
+  Result.Quarantine := EnsureQuarantineTable(AProvider, ASheet.TableName);
+
+  var LNames: TArray<string> := nil;
+  for var LColumn in ASheet.Columns do
+    LNames := LNames + [LColumn.DbColumn];
+  if ACumulative then
+    for var LName in CCumulativeColumns do
+      LNames := LNames + [LName];
+  LNames := TActualNames.Columns(AProvider, LTable, LNames);
+  for var I := 0 to High(LNames) do
+    LNames[I] := QuoteIdent(AProvider, LNames[I]);
+  Result.Columns := string.Join(', ', LNames);
+end;
+
+class procedure TExcelLinkRunner.EnsureCumulativeColumns(AProvider: IDatabaseProvider; const ATable: string);
+begin
+  { 사전에 없는 이름은 적은 그대로 돌아온다(Oracle 은 대문자) — 있는 열만 추려 본다 }
+  var LKnown: TArray<string> := nil;
+  for var LColumn in AProvider.GetColumns(ATable) do
+    LKnown := LKnown + [LColumn.Name];
+
+  var LDialect := LowerCase(AProvider.Dialect.DialectName);
+  var LAdd := if LDialect = 'oracle' then 'ADD %s VARCHAR2(4000)' else if LDialect = 'mssql' then 'ADD %s NVARCHAR(MAX)'
+    else 'ADD COLUMN %s TEXT';
+  for var LName in CCumulativeColumns do
+    if TActualNames.Pick(LName, LKnown) = '' then
+      { fail-safe: 컬럼 추가 — race 로 이미 존재할 수 있음, swallow 정당 }
+      try
+        AProvider.Connection.Execute('ALTER TABLE ' + QuoteIdent(AProvider, ATable) + ' ' +
+          Format(LAdd, [QuoteIdent(AProvider, if LDialect = 'oracle' then UpperCase(LName) else LName)]));
+      except
+        on E: Exception do
+          ODS(llError, '[ExcelLinkRunner] %s: %s', [LName, E.Message]);
+      end;
+end;
+
+{ 격리 테이블의 이름과 열 목록(INSERT INTO 뒤에 올 글)을 돌려준다 }
+class function TExcelLinkRunner.EnsureQuarantineTable(AProvider: IDatabaseProvider; const ATableName: string): string;
+const
+  CColumns: array[0..3] of string = ('_at', '_source_file', '_reason', '_row_data');
+begin
+  var LName := '_quarantine_' + ATableName.DeQuotedString('"');
+  var LFound := TActualNames.FindTable(AProvider, LName);
+  if LFound <> '' then
+    LName := LFound;
+  Result := QuoteIdent(AProvider, LName) + ' (';
+  for var I := 0 to High(CColumns) do
+    Result := Result + (if I > 0 then ', ' else '') + QuoteIdent(AProvider, CColumns[I]);
+  Result := Result + ')';
+  if LFound <> '' then
+    Exit;
+
+  { 번호는 서버가 매긴다 — SQLite 는 INTEGER PRIMARY KEY 가 그렇다 }
+  var LDialect := LowerCase(AProvider.Dialect.DialectName);
+  var LCreate := 'CREATE TABLE IF NOT EXISTS ';
+  var LKey := 'INTEGER PRIMARY KEY';
+  var LText := 'TEXT';
+  if LDialect = 'oracle' then
+  begin
+    LCreate := 'CREATE TABLE ';
+    LKey := 'NUMBER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY';
+    LText := 'VARCHAR2(4000)';
+  end
+  else
+  if LDialect = 'mssql' then
+  begin
+    LCreate := 'CREATE TABLE ';
+    LKey := 'BIGINT IDENTITY PRIMARY KEY';
+    LText := 'NVARCHAR(MAX)';
+  end
+  else
+  if LDialect = 'postgresql' then
+    LKey := 'BIGSERIAL PRIMARY KEY'
+  else
+  if (LDialect = 'mysql') or (LDialect = 'mariadb') then
+    LKey := 'BIGINT AUTO_INCREMENT PRIMARY KEY';
+
+  var LSQL := LCreate + QuoteIdent(AProvider, LName) + ' (' + QuoteIdent(AProvider, '_q_id') + ' ' + LKey;
+  for var LColumn in CColumns do
+    LSQL := LSQL + ', ' + QuoteIdent(AProvider, LColumn) + ' ' + LText;
   try
-    for C in LCols do
-      LHas.AddOrSetValue(LowerCase(C.Name), True);
-
-    { fail-safe: 컬럼 추가 — race 로 이미 존재할 수 있음, swallow 정당 }
-    if not LHas.ContainsKey('_imported_at') then
-    begin
-      LSQL := Format('ALTER TABLE %s ADD COLUMN _imported_at TEXT',
-        [QuoteIdent(AProvider, ATableName)]);
-      try
-        AProvider.Connection.Execute(LSQL);
-      except
-      end;
-    end;
-
-    if not LHas.ContainsKey('_source_file') then
-    begin
-      LSQL := Format('ALTER TABLE %s ADD COLUMN _source_file TEXT',
-        [QuoteIdent(AProvider, ATableName)]);
-      try
-        AProvider.Connection.Execute(LSQL);
-      except
-      end;
-    end;
-
-    if not LHas.ContainsKey('_source_tag') then
-    begin
-      LSQL := Format('ALTER TABLE %s ADD COLUMN _source_tag TEXT',
-        [QuoteIdent(AProvider, ATableName)]);
-      try
-        AProvider.Connection.Execute(LSQL);
-      except
-      end;
-    end;
-  finally
-    LHas.Free;
+    AProvider.Connection.Execute(LSQL + ')');
+  except
+    { 의도적 무시 — 동시에 두 곳이 만들면 한쪽이 실패하는 것이 정상이고, 격리 없이도 적재는 된다. }
+    on E: Exception do
+      ODS(llError, '[ExcelLinkRunner] %s: %s', [LName, E.Message]);
   end;
 end;
 
-class procedure TExcelLinkRunner.EnsureQuarantineTable(AProvider: IDatabaseProvider; const ATableName: string);
-var
-  LName: string;
-  LSQL: string;
+class procedure TExcelLinkRunner.Reject(var AResult: TExcelLinkResult; const AReason: string);
 begin
-  LName := '_quarantine_' + ATableName;
-  LSQL := Format(
-    'CREATE TABLE IF NOT EXISTS %s (' +
-    '  _q_id INTEGER PRIMARY KEY, ' +
-    '  _at TEXT, ' +
-    '  _source_file TEXT, ' +
-    '  _reason TEXT, ' +
-    '  _row_data TEXT' +
-    ')',
-    [QuoteIdent(AProvider, LName)]);
-  try
-    AProvider.Connection.Execute(LSQL);
-  except
-    { 의도적 무시 — CREATE TABLE IF NOT EXISTS 라 멱등이고, 동시에 두 곳이 만들면
-      한쪽이 실패하는 것이 정상이다. }
-  end;
+  Inc(AResult.RowsRejected);
+  if Length(AResult.Quarantined) < CMaxReasons then
+    AResult.Quarantined := AResult.Quarantined + [AReason];
+end;
+
+class function TExcelLinkRunner.RejectedText(const AResult: TExcelLinkResult): string;
+begin
+  Result := Format('%d행이 모두 거부되었습니다. 첫 행의 까닭: %s', [AResult.RowsRejected, AResult.Quarantined[0]]);
 end;
 
 class procedure TExcelLinkRunner.ExecuteApart(AProvider: IDatabaseProvider; const ASQL: string; AInTransaction: Boolean);
@@ -419,7 +474,6 @@ var
   LSourceFile: string;
   LSourceTag: string;
   LHasCumulative: Boolean;
-  LRejected: TList<string>;
   LRowValid: Boolean;
   LReasons: TStringBuilder;
   LFileName: string;
@@ -427,7 +481,6 @@ var
 begin
   Result := Default(TExcelLinkResult);
   Result.RowsRead := Length(AData);
-  LRejected := TList<string>.Create;
   LInTransaction := False;
   try
     if AProvider = nil then
@@ -439,10 +492,16 @@ begin
     { 주의: 준비(ALTER·CREATE)는 트랜잭션 앞이다. 여기서는 실패가 정상일 수 있는데 PostgreSQL 은 그 실패로 트랜잭션이
       깨지고, MySQL·Oracle 은 CREATE 가 트랜잭션을 끝내 뒤의 DELETE 와 INSERT 가 되돌릴 수 없게 된다. }
     LHasCumulative := ALink.CumulativeMode;
-    if LHasCumulative then
-      EnsureCumulativeColumns(AProvider, ASheet.TableName);
-
-    EnsureQuarantineTable(AProvider, ASheet.TableName);
+    var LTarget: TTarget;
+    try
+      LTarget := PrepareTarget(AProvider, ASheet, LHasCumulative);
+    except
+      on E: Exception do
+      begin
+        Result.ErrorMessage := E.Message;
+        Exit;
+      end;
+    end;
 
     { 시트 단위로 트랜잭션 wrap — Replace 정책의 DELETE 와 후속 INSERT 가 한
       원자 단위. 중간 예외 시 ROLLBACK 으로 부분 적용 (DELETE 만 됐는데 INSERT
@@ -464,8 +523,7 @@ begin
     if ALink.Policy = elpReplace then
     begin
       try
-        AProvider.Connection.Execute(
-          'DELETE FROM ' + QuoteIdent(AProvider, ASheet.TableName));
+        AProvider.Connection.Execute('DELETE FROM ' + LTarget.Table);
       except
         on E: Exception do
         begin
@@ -525,8 +583,8 @@ begin
 
             LRowJson.Append('}');
             LSQL := Format(
-              'INSERT INTO %s (_at, _source_file, _reason, _row_data) VALUES (%s, %s, %s, %s)',
-              [QuoteIdent(AProvider, '_quarantine_' + ASheet.TableName),
+              'INSERT INTO %s VALUES (%s, %s, %s, %s)',
+              [LTarget.Quarantine,
                QuoteText(AProvider, LImportedAt), QuoteText(AProvider, LSourceFile),
                QuoteText(AProvider, LReasons.ToString), QuoteText(AProvider, LRowJson.ToString)]);
             try
@@ -538,8 +596,7 @@ begin
           finally
             LRowJson.Free;
           end;
-          Inc(Result.RowsRejected);
-          LRejected.Add(LReasons.ToString);
+          Reject(Result, LReasons.ToString);
           Continue;
         end;
       finally
@@ -550,20 +607,7 @@ begin
       LValues := TStringBuilder.Create;
       try
         LValues.Append('INSERT INTO ');
-        LValues.Append(QuoteIdent(AProvider, ASheet.TableName));
-        LValues.Append(' (');
-        for var J := 0 to High(ASheet.Columns) do
-        begin
-          if J > 0 then
-            LValues.Append(', ');
-
-          LValues.Append(QuoteIdent(AProvider, ASheet.Columns[J].DbColumn));
-        end;
-
-        if LHasCumulative then
-          LValues.Append(', _imported_at, _source_file, _source_tag');
-
-        LValues.Append(') VALUES (');
+        LValues.Append(LTarget.Table + ' (' + LTarget.Columns + ') VALUES (');
         for var J := 0 to High(ASheet.Columns) do
         begin
           if J > 0 then
@@ -590,10 +634,7 @@ begin
           Inc(Result.RowsInserted);
         except
           on E: Exception do
-          begin
-            Inc(Result.RowsRejected);
-            LRejected.Add('INSERT 실패: ' + E.Message);
-          end;
+            Reject(Result, 'INSERT 실패: ' + E.Message);
         end;
       finally
         LValues.Free;
@@ -601,12 +642,13 @@ begin
     end;
 
     Result.Success := Result.RowsInserted > 0;
-    Result.Quarantined := LRejected.ToArray;
+    if (Result.RowsInserted = 0) and (Result.RowsRejected > 0) then
+      Result.ErrorMessage := RejectedText(Result);
 
     { 주의: 교체인데 한 행도 못 넣었으면 되돌린다(아래 finally) — 그대로 커밋하면 비운 표만 남는다. }
     if LInTransaction and (ALink.Policy = elpReplace) and (Result.RowsInserted = 0) and (Result.RowsRejected > 0) then
     begin
-      Result.ErrorMessage := 'Replace: no row could be inserted, the table is left as it was';
+      Result.ErrorMessage := 'Replace: no row could be inserted, the table is left as it was. ' + Result.ErrorMessage;
       Exit;
     end;
 
@@ -633,12 +675,9 @@ begin
       try
         AProvider.Connection.Rollback;
       except
-        { 의도적 무시 — finally 안이라 여기서 예외가 새면 원본 예외가 가려지고
-          아래 LRejected.Free 도 건너뛰어진다(누수). }
+        { 의도적 무시 — finally 안이라 여기서 예외가 새면 원본 예외가 가려진다. }
       end;
     end;
-
-    LRejected.Free;
   end;
 end;
 
@@ -683,9 +722,16 @@ begin
   LSourceFile := ExtractFileName(ALink.ExcelPath);
   LSourceTag := ALink.SourceTag;
 
-  if LHasCumulative then
-    EnsureCumulativeColumns(AProvider, ASheet.TableName);
-  EnsureQuarantineTable(AProvider, ASheet.TableName);
+  var LTarget: TTarget;
+  try
+    LTarget := PrepareTarget(AProvider, ASheet, LHasCumulative);
+  except
+    on E: Exception do
+    begin
+      Result.ErrorMessage := E.Message;
+      Exit;
+    end;
+  end;
 
   if not FileExists(ALink.ExcelPath) then
   begin
@@ -739,7 +785,7 @@ begin
       { 주의: 교체는 파일·시트를 다 확인한 뒤, 트랜잭션 안에서 비운다 — 먼저 비우면 엑셀 파일이 옮겨졌거나 시트 이름이
         바뀐 것만으로 표가 빈 채 "파일 없음"으로 끝났다. }
       if ALink.Policy = elpReplace then
-        AProvider.Connection.Execute('DELETE FROM ' + QuoteIdent(AProvider, ASheet.TableName));
+        AProvider.Connection.Execute('DELETE FROM ' + LTarget.Table);
 
       for var R := LHr + 1 to LRowCount do
       begin
@@ -786,8 +832,8 @@ begin
             { 격리 }
             try
               ExecuteApart(AProvider, Format(
-                'INSERT INTO %s (_at, _source_file, _reason, _row_data) VALUES (%s, %s, %s, %s)',
-                [QuoteIdent(AProvider, '_quarantine_' + ASheet.TableName),
+                'INSERT INTO %s VALUES (%s, %s, %s, %s)',
+                [LTarget.Quarantine,
                  QuoteText(AProvider, LImportedAt), QuoteText(AProvider, LSourceFile),
                  QuoteText(AProvider, LReasons.ToString),
                  QuoteText(AProvider, string.Join(#9, LRow))]), True);
@@ -795,7 +841,7 @@ begin
               on E: Exception do
                 ODS(llError, '[ExcelLinkRunner] quarantine INSERT (raw row) failed: %s', [E.Message]);
             end;
-            Inc(Result.RowsRejected);
+            Reject(Result, LReasons.ToString);
             Continue;
           end;
         finally
@@ -806,20 +852,7 @@ begin
         LValues := TStringBuilder.Create;
         try
           LValues.Append('INSERT INTO ');
-          LValues.Append(QuoteIdent(AProvider, ASheet.TableName));
-          LValues.Append(' (');
-          for var J := 0 to High(ASheet.Columns) do
-          begin
-            if J > 0 then
-              LValues.Append(', ');
-
-            LValues.Append(QuoteIdent(AProvider, ASheet.Columns[J].DbColumn));
-          end;
-
-          if LHasCumulative then
-            LValues.Append(', _imported_at, _source_file, _source_tag');
-
-          LValues.Append(') VALUES (');
+          LValues.Append(LTarget.Table + ' (' + LTarget.Columns + ') VALUES (');
           for var J := 0 to High(ASheet.Columns) do
           begin
             if J > 0 then
@@ -841,7 +874,8 @@ begin
             Inc(Result.RowsInserted);
             Inc(LBatchCount);
           except
-            Inc(Result.RowsRejected);
+            on E: Exception do
+              Reject(Result, 'INSERT 실패: ' + E.Message);
           end;
         finally
           LValues.Free;
@@ -861,10 +895,12 @@ begin
 
       { 주의: 교체인데 한 행도 못 넣었으면 되돌린다(아래 except) — 그대로 커밋하면 비운 표만 남는다. }
       if (ALink.Policy = elpReplace) and (Result.RowsInserted = 0) and (Result.RowsRejected > 0) then
-        raise Exception.Create('Replace: no row could be inserted, the table is left as it was');
+        raise Exception.Create('Replace: no row could be inserted, the table is left as it was. ' + RejectedText(Result));
 
       AProvider.Connection.Commit;
       LCommitted := Result.RowsInserted;
+      if (Result.RowsInserted = 0) and (Result.RowsRejected > 0) then
+        Result.ErrorMessage := RejectedText(Result);
     except
       on E: Exception do
       begin
@@ -916,6 +952,7 @@ begin
     Inc(Result.RowsInserted, LSubResult.RowsInserted);
     Inc(Result.RowsUpdated, LSubResult.RowsUpdated);
     Inc(Result.RowsRejected, LSubResult.RowsRejected);
+    Result.Quarantined := Result.Quarantined + LSubResult.Quarantined;
     if not LSubResult.Success then
     begin
       Result.Success := False;

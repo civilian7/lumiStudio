@@ -41,6 +41,10 @@ resourcestring
   STransactionEndedBefore = '서버에서 트랜잭션이 이미 끝나 이 문장을 실행하지 않았습니다. 앞의 변경이 저장되었는지는 확인할 수 없습니다. Rollback 한 뒤 데이터를 확인하세요. 원인: %s';
 
 type
+  /// <summary>문장이 세션에 남기는 것: 설정·임시 표·잠금 등, 그리고 바뀐 현재 데이터베이스(MySQL 의 USE).</summary>
+  TSessionTouch = (stSetting, stDatabase);
+  TSessionTouches = set of TSessionTouch;
+
   /// <summary>
   ///   IDatabaseConnection 구현체 공통 베이스.
   ///   IDatabaseConnection 자체는 파생 클래스가 선언한다 — 베이스의 public
@@ -75,6 +79,11 @@ type
     FTxCleaned: Boolean;
     { the first error since the last statement that succeeded }
     FTxError: string;
+    { what the statements since SessionReady have left in the session }
+    FSessionTouches: TSessionTouches;
+    { Keeps what a statement leaves in the session. An engine whose session the pool can renew says so in TouchesOf. }
+    procedure NoteStatement(const ASQL: string);
+    function TouchesOf(const ASQL: string): TSessionTouches; virtual;
     procedure WatchTransaction;
     procedure ForgetTransaction;
     { A statement of the open transaction failed. An engine sets FTxLost or FTxDoubt here. }
@@ -235,6 +244,8 @@ type
     ///   베이스: CloseCursor + (InTransaction 이면 Rollback). 엔진별 보강 가능.
     /// </summary>
     procedure ResetForReuse; virtual;
+    /// <summary>풀이 연결을 내줄 준비를 마쳤다(InitSQL 까지). 여기까지 실행한 문장은 앞사람의 흔적으로 치지 않는다.</summary>
+    procedure SessionReady;
     /// <summary>
     ///   가벼운 헬스체크. 기본은 DoDatabaseExecute(PingSQL) — 실패 시 False.
     ///   SELECT 문 실행이 거부되는 엔진은 override.
@@ -264,6 +275,9 @@ type
 
 /// <summary>The first words of a statement (at most ACount), in capitals, past blanks and comments.</summary>
 function LeadingWords(const ASQL: string; ACount: Integer): TArray<string>;
+/// <summary>What a text of one or more statements may leave in the session. Too much is said rather than too little; what a
+///   function or a trigger does inside the server is not seen.</summary>
+function SessionTouchesOf(const ASQL: string; AMySql: Boolean): TSessionTouches;
 /// <summary>Whether a statement ends the transaction by a rollback; one that goes back to a savepoint does not.</summary>
 function IsFullRollback(const ASQL: string): Boolean;
 /// <summary>Whether a statement is a COMMIT (or PostgreSQL's END).</summary>
@@ -273,6 +287,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.StrUtils,
   Data.DB,
   Data.Sql.Connection.Common,
   Data.Sql.Trace,
@@ -287,6 +302,29 @@ begin
     if (Param.Kind = pkText) and not Param.IsNull and (Pos(#0, Param.Value) > 0) then
       Exit(SRes(@STextHoldsZero, [Param.Name]));
   Result := '';
+end;
+
+{ past the quoted text or name that begins at APosition }
+function AfterQuoted(const ASQL: string; APosition: Integer; ABackslash: Boolean): Integer;
+begin
+  var Quote := ASQL[APosition];
+  Result := APosition + 1;
+  while Result <= Length(ASQL) do
+  begin
+    if ABackslash and (ASQL[Result] = '\') then
+      Inc(Result)
+    else
+    { a doubled quote reads as two texts side by side, which comes to the same }
+    if ASQL[Result] = Quote then
+      Exit(Result + 1);
+    Inc(Result);
+  end;
+end;
+
+function AfterLine(const ASQL: string; APosition: Integer): Integer;
+begin
+  Result := Pos(#10, ASQL, APosition);
+  Result := if Result > 0 then Result + 1 else Length(ASQL) + 1;
 end;
 
 function LeadingWords(const ASQL: string; ACount: Integer): TArray<string>;
@@ -322,6 +360,137 @@ begin
     end
     else
       Exit;
+  end;
+end;
+
+function SessionTouchesOf(const ASQL: string; AMySql: Boolean): TSessionTouches;
+begin
+  Result := [];
+  var StatementStarts := True;
+  { SET stands first: what comes next tells whether it lasts }
+  var AfterSet := False;
+  var Previous := '';
+  var Position := 1;
+  while Position <= Length(ASQL) do
+  begin
+    var Letter := ASQL[Position];
+    case Letter of
+      'A'..'Z', 'a'..'z', '_', #128..#$FFFF:
+        begin
+          var Start := Position;
+          while (Position <= Length(ASQL)) and
+            (CharInSet(ASQL[Position], ['A'..'Z', 'a'..'z', '0'..'9', '_', '$']) or (ASQL[Position] > #127)) do
+            Inc(Position);
+          { no word looked for is longer; the text itself may be }
+          var Word := if Position - Start <= 32 then UpperCase(Copy(ASQL, Start, Position - Start)) else '-';
+
+          if StatementStarts then
+          begin
+            if Word = 'SET' then
+              AfterSet := True
+            else
+            if AMySql then
+            begin
+              if Word = 'USE' then
+                Include(Result, stDatabase);
+              if MatchStr(Word, ['PREPARE', 'LOCK', 'HANDLER', 'FLUSH', 'CALL', 'XA']) then
+                Include(Result, stSetting);
+            end
+            else
+            if MatchStr(Word, ['RESET', 'PREPARE', 'LISTEN', 'DECLARE', 'LOAD', 'DO', 'CALL', 'DISCARD']) then
+              Include(Result, stSetting);
+          end
+          else
+          if AfterSet then
+          begin
+            AfterSet := False;
+            { these end with the transaction; MySQL's SET TRANSACTION waits for the next one }
+            if AMySql or not MatchStr(Word, ['LOCAL', 'TRANSACTION', 'CONSTRAINTS']) then
+              Include(Result, stSetting);
+          end;
+
+          if AMySql then
+          begin
+            if (Word = 'GET_LOCK') or ((Word = 'TEMPORARY') and MatchStr(Previous, ['CREATE', 'REPLACE'])) then
+              Include(Result, stSetting);
+          end
+          else
+          if MatchStr(Word, ['SET_CONFIG', 'PG_TEMP', 'PG_ADVISORY_LOCK', 'PG_ADVISORY_LOCK_SHARED', 'PG_TRY_ADVISORY_LOCK',
+            'PG_TRY_ADVISORY_LOCK_SHARED']) or (MatchStr(Word, ['TEMP', 'TEMPORARY']) and
+            MatchStr(Previous, ['CREATE', 'REPLACE', 'LOCAL', 'GLOBAL', 'INTO'])) then
+            Include(Result, stSetting);
+
+          Previous := Word;
+          StatementStarts := False;
+          { E'it\'s' }
+          if not AMySql and (Word = 'E') and (Copy(ASQL, Position, 1) = '''') then
+            Position := AfterQuoted(ASQL, Position, True);
+        end;
+      '''', '"', '`':
+        begin
+          Position := AfterQuoted(ASQL, Position, AMySql and (Letter <> '`'));
+          { set "work_mem" = ... }
+          if AfterSet then
+            Include(Result, stSetting);
+          AfterSet := False;
+          StatementStarts := False;
+        end;
+      ';':
+        begin
+          StatementStarts := True;
+          AfterSet := False;
+          Inc(Position);
+        end;
+      '-':
+        if Copy(ASQL, Position, 2) = '--' then
+          Position := AfterLine(ASQL, Position)
+        else
+          Inc(Position);
+      '#':
+        Position := if AMySql then AfterLine(ASQL, Position) else Position + 1;
+      '/':
+        if Copy(ASQL, Position, 2) <> '/*' then
+          Inc(Position)
+        else
+        if AMySql and ((Copy(ASQL, Position + 2, 1) = '!') or (Copy(ASQL, Position + 2, 2) = 'M!')) then
+          { a comment the server runs, of the version its digits tell }
+          Inc(Position, 3)
+        else
+        begin
+          var Finish := Pos('*/', ASQL, Position + 2);
+          Position := if Finish > 0 then Finish + 2 else Length(ASQL) + 1;
+        end;
+      '$':
+        begin
+          { $tag$ ... $tag$; a $1 is no such thing }
+          var Finish := Position + 1;
+          while (Finish <= Length(ASQL)) and CharInSet(ASQL[Finish], ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
+            Inc(Finish);
+          if AMySql or (Copy(ASQL, Finish, 1) <> '$') then
+            Position := Finish
+          else
+          begin
+            var Tag := Copy(ASQL, Position, Finish - Position + 1);
+            Finish := Pos(Tag, ASQL, Finish + 1);
+            Position := if Finish > 0 then Finish + Length(Tag) else Length(ASQL) + 1;
+          end;
+        end;
+      '@':
+        begin
+          { a variable of the user's own; @@name only reads a setting }
+          Inc(Position);
+          if Copy(ASQL, Position, 1) = '@' then
+            Inc(Position)
+          else
+          if AMySql then
+            Include(Result, stSetting);
+          if AfterSet then
+            Include(Result, stSetting);
+          AfterSet := False;
+        end;
+    else
+      Inc(Position);
+    end;
   end;
 end;
 
@@ -378,8 +547,24 @@ begin
   Result := FTxLost;
 end;
 
+function TBaseConnection.TouchesOf(const ASQL: string): TSessionTouches;
+begin
+  Result := [];
+end;
+
+procedure TBaseConnection.NoteStatement(const ASQL: string);
+begin
+  FSessionTouches := FSessionTouches + TouchesOf(ASQL);
+end;
+
+procedure TBaseConnection.SessionReady;
+begin
+  FSessionTouches := [];
+end;
+
 function TBaseConnection.StatementRefusal(const ASQL: string): string;
 begin
+  NoteStatement(ASQL);
   Result := '';
   FTxCleaned := False;
   if not FTxWatched or not TransactionLost then

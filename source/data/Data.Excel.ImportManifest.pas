@@ -13,6 +13,7 @@ uses
   System.Classes,
   System.Generics.Collections,
   System.Json,
+  Data.Sql.Provider,
   Data.Excel.SchemaInferrer;
 {$ENDREGION}
 
@@ -36,6 +37,8 @@ type
     HeaderRow: Integer;
     PKColumn: string;            // 비어있으면 diff 불가 (전체 교체만 가능)
     Columns: TArray<TManifestColumn>;
+    /// <summary>표와 열의 이름을 데이터베이스에 있는 실제 이름으로 바꾼 사본(<c>TActualNames</c> 의 규칙).</summary>
+    function WithActualNames(const AProvider: IDatabaseProvider): TManifestTable;
   end;
 
   /// <summary>
@@ -101,7 +104,25 @@ uses
   System.Hash.IO,
   System.IOUtils,
   System.DateUtils,
-  System.AppInfo;
+  System.AppInfo,
+  Data.Sql.ActualNames;
+{$ENDREGION}
+
+{$REGION 'TManifestTable'}
+function TManifestTable.WithActualNames(const AProvider: IDatabaseProvider): TManifestTable;
+begin
+  Result := Self;
+  Result.TableName := TActualNames.Table(AProvider, TableName);
+  Result.Columns := Copy(Columns);
+
+  var Names: TArray<string> := [PKColumn];
+  for var Column in Columns do
+    Names := Names + [Column.Name];
+  Names := TActualNames.Columns(AProvider, Result.TableName, Names);
+  Result.PKColumn := Names[0];
+  for var I := 0 to High(Columns) do
+    Result.Columns[I].Name := Names[I + 1];
+end;
 {$ENDREGION}
 
 {$REGION 'TExcelImportManifest'}

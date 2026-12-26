@@ -216,7 +216,7 @@ begin
   FHandle := nil;
   FMetaHandle := nil;
   FHandleLock := TObject.Create;
-  FCache := TSchemaCache.Create;
+  FCache := TSchemaCache.Create(skcExact);
 end;
 
 // 배너의 주 버전 — 「Release 11.2.0.2.0」(11g·12c 는 Version 이 없다) · 「Version 19.3.0.0.0」.

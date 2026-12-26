@@ -185,6 +185,11 @@ type
     ///   SET 이 휘발될 수 있음. 영구 적용은 URI 의 schema= 파라미터 사용.
     /// </remarks>
     procedure SetCurrentSchema(const ASchema: string);
+    /// <summary>SetCurrentSchema 로 기본 스키마를 바꾼 연결인지.</summary>
+    function SchemaChanged: Boolean;
+    /// <summary>세션을 접속 직후로 되돌립니다(DISCARD ALL). 트랜잭션 안에서는 할 수 없습니다.</summary>
+    /// <exception cref="EPgError">서버가 거절했거나 답하지 않으면.</exception>
+    procedure DiscardSession;
 
     /// <summary>주 연결 핸들이 할당되어 있으면 True를 반환합니다.</summary>
     property Connected: Boolean read GetConnected;
@@ -747,6 +752,39 @@ begin
   end;
 
   { 스키마가 바뀌면 메타 캐시가 모두 무효. }
+  InvalidateSchemaCache;
+end;
+
+function TPgDatabase.SchemaChanged: Boolean;
+begin
+  FHandleLock.Enter;
+  try
+    Result := FSchemaSql <> '';
+  finally
+    FHandleLock.Leave;
+  end;
+end;
+
+procedure TPgDatabase.DiscardSession;
+var
+  LMeta: HPgDB;
+begin
+  Execute('DISCARD ALL');
+
+  LMeta := nil;
+  FHandleLock.Enter;
+  try
+    if FSchemaSql <> '' then
+      LMeta := FMetaHandle;
+    FSchemaSql := '';
+  finally
+    FHandleLock.Leave;
+  end;
+
+  if (LMeta <> nil) and (LumiPgsql_Execute(LMeta, 'RESET search_path') <> LumiPgsql_OK) then
+    raise EPgError.Create(LumiPgsql_ERROR, LumiPgsql_GetErrorMessage(LMeta));
+
+  { 앞사람의 임시 표나 스키마로 채운 것일 수 있다 }
   InvalidateSchemaCache;
 end;
 

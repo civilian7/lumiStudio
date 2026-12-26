@@ -20,6 +20,7 @@ uses
   Data.Sql.Numbers,
   Data.Sql.NumberParams,
   Data.Sql.Odbc.Drivers,
+  Data.Sql.PostgreSQL.Stores,
   StandInServers;
 {$ENDREGION}
 
@@ -348,6 +349,7 @@ const
   Text = 25;
   Money = 790;
   Real = 700;
+  Float8 = 701;
 begin
   var Server := TStandInServer.Create(TPostgresSession);
   try
@@ -424,6 +426,90 @@ begin
       Expect('select i from t where i = :a', Whole, 'integer 777');
       Expect('select i from t where i = :a', 777.25, 'numeric 777.25');
       Expect('select i from t where i = :a', 777.0, 'integer 777');
+
+      { behind a sign the server reads a double precision, or nothing at all, and what comes of it is rounded into a column of
+        whole numbers: asked is what the column is }
+      Server.Rule('update t set w = $1', [PostgresInteger]);
+      Server.Rule('insert into t (w) values ($1)', [PostgresInteger]);
+      Server.Rule('update t set q = $1', [PostgresNumeric]);
+      Refuse('update t set w = abs(:a)', 0.7);
+      Expect('update t set w = abs(:a)', Five, 'numeric 5');
+      Expect('update t set w = -:a', Whole, 'numeric 777');
+      Refuse('insert into t (w) values (+:a)', Amount);
+      Refuse('insert into t (w) select coalesce(- abs(:a), 0)', 1.5);
+      Refuse('update t set w = v + -:a', 0.7);
+      Refuse('with x as (update t set w = -:a where w = 1 returning id) select id from x', 0.7);
+      Expect('update t set q = abs(:a)', Amount, 'numeric 1234.5678');
+      Expect('update t set q = coalesce(abs(:a), 0)', 0.7, 'numeric 0.7');
+      Expect('update t set w = ceil(-:a)', 0.7, 'numeric 0.7');
+      Server.Rule('w > abs($1)', [Float8]);
+      Expect('delete from t where w > abs(:a)', 0.5, '701 0.5');
+      Expect('delete from t where w > -:a', Five, 'numeric 5');
+      Expect('delete from t where w > -:a', 0.5, 'numeric 0.5');
+      Expect('update t set w = case when w > -:a then 1 end', 0.5, 'numeric 0.5');
+      Expect('update t set w = case abs(:a) when 1 then 2 end', 0.5, 'numeric 0.5');
+
+      { ... through a query inside the statement }
+      Refuse('update t set w = (select -:a from u where id = 1) where id = 1', Amount);
+      Refuse('update t set w = (select -:a from u where id = 1) where id = 1', 0.7);
+      Expect('update t set w = (select -:a from u where id = 1) where id = 1', Whole, 'numeric 777');
+      Refuse('update t set w = coalesce((select x from (select abs(:a) as x from u) d), 0)', 0.7);
+      Refuse('update t set w = (select case when id = 1 then :a else v end from u)', 0.7);
+      Refuse('update t set w = (select :a union select v from u)', 0.7);
+      Refuse('update t set w = coalesce(:a, v)', 0.7);
+      Server.Rule('update t set q = $1, w = $2', [PostgresNumeric, PostgresInteger]);
+      Refuse('update t set (q, w) = (select 1, +:a from u)', 0.7);
+      Refuse('update t set (w, q) = row(abs(:a), 1)', 0.7);
+      Expect('update t set (q, w) = (select +:a, 1 from u)', 0.7, 'numeric 0.7');
+      Expect('update t set q = (select -:a from u where id = 1) where id = 1', Amount, 'numeric 1234.5678');
+      Expect('update t set w = (select v from u where v < -:a)', 0.7, 'numeric 0.7');
+      Expect('update t set w = (select max(v) from (select v from u where v < -:a) d)', 0.7, 'numeric 0.7');
+
+      { ... through a table made in the statement: which column it ends in, the server tells by money }
+      Server.Rule('insert into t (id, w) values ($1, $2)', [PostgresInteger, PostgresInteger]);
+      Server.Rule('insert into t (id, q) values ($1, $2)', [PostgresInteger, PostgresNumeric]);
+      Server.RefuseStatement('insert into t (id, w) select 9, x from (select null::money as x from u) d');
+      Refuse('insert into t (id, w) select 9, x from (select -:a as x from u) d', 0.7);
+      Expect('insert into t (id, w) select 9, x from (select -:a as x from u) d', Five, 'numeric 5');
+      Expect('insert into t (id, q) select 9, x from (select -:a as x from u) d', 0.7, 'numeric 0.7');
+      Check(Server.Events = 'pdpx', 'PostgreSQL: one question where no whole number is in reach', Server.Events);
+      Expect('insert into t (id, q) select d.id, x from (select id, abs(:a) x from u) d', 0.7, 'numeric 0.7');
+      Check(Server.WasSent(TEncoding.ASCII.GetBytes('insert into t (id, q) select d.id, null::numeric from (select id, null::money as x from u) d')),
+        'PostgreSQL: the server is asked whether it takes money there');
+      Check(Server.Events = 'pdpx', 'PostgreSQL: ... once, what the columns are is known', Server.Events);
+      Expect('insert into t (id, q) select d.id, x from (select id, abs(:a) x from u) d', 0.8, 'numeric 0.8');
+      Check(Server.Events = 'px', 'PostgreSQL: and the next time nothing', Server.Events);
+      Server.RefuseStatement('with n as (select null::money as x from u) insert into t (id, w)');
+      Refuse('with n as (select abs(:a) as x from u) insert into t (id, w) select 9, x from n', Amount);
+      Server.RefuseStatement('update t set w = d.x from (select null::money as x');
+      Refuse('update t set w = d.x from (select +:a as x from u) d where t.id = 1', 0.7);
+      Expect('update t set q = d.x from (select +:a as x from u) d where t.id = 1', 0.7, 'numeric 0.7');
+      Server.RefuseStatement('update t set w = d.x from (values (null::money)) d(x)');
+      Refuse('update t set w = d.x from (values (-:a)) d(x)', 0.7);
+
+      { a column of a type made in the database: a domain }
+      Server.Rule('update t set dq = $1', [20000]);
+      Server.Rule('update t set dw = $1', [20001], [True]);
+      Expect('update t set dq = abs(:a)', 0.7, 'numeric 0.7');
+      Refuse('update t set dw = abs(:a)', 0.7);
+
+      { what the column was is not relied on to refuse }
+      Server.Rule('update t set w = $1', [PostgresNumeric]);
+      Expect('update t set w = abs(:a)', 0.7, 'numeric 0.7');
+      { a statement the server finds a mistake in is left to it }
+      Server.RefuseStatement('update t set nowhere = ');
+      Check(Send('update t set nowhere = abs(:a)', 0.7).Contains('is of type integer but'), 'PostgreSQL: a mistake is the server''s to tell');
+
+      { a whole number that is an integer }
+      Server.Forget;
+      Ask(Database, 'update t set w = -:a, v = -(:b + v), s = s - :c',
+        procedure(AParams: TParams)
+        begin
+          AParams[0].AsInteger := 5;
+          AParams[1].AsInteger := 6;
+          AParams[2].AsInteger := 7;
+        end);
+      Check(Carried(Server) = 'numeric 5, text 6, text 7', 'PostgreSQL: an integer behind a minus tells its type', Carried(Server));
 
       { decimal columns }
       Server.Rule('set n = $1', [PostgresNumeric]);
@@ -796,12 +882,94 @@ begin
   Check(PlaceOf('select a[$1]', ndPostgres) = 'Rw', 'the place in a subscript', PlaceOf('select a[$1]', ndPostgres));
   Check(PlaceOf('select $1::int', ndPostgres) = 'Rx', 'the place before ::', PlaceOf('select $1::int', ndPostgres));
   Check(PlaceOf('select x from t limit 10, ?', ndMySql) = 'Rw', 'the second number of LIMIT in MySQL');
+  Check(not ScanNumberUses('update t set i = $1 * -5', ndPostgres, 1).Places[0].Signed, 'the sign of a number is no sign');
+  Check(ScanNumberUses('set i = -(($1))', ndPostgres, 1).Places[0].Negated, 'a minus before parentheses');
+  Check(not ScanNumberUses('set i = -($1 + i)', ndPostgres, 1).Places[0].Negated, 'a minus before a sum');
+  Check(not ScanNumberUses('update t set i = j - $1', ndPostgres, 1).Places[0].Signed, 'a difference is no sign');
   Check(ScanNumberUses('select nvl(:1, 0) from dual', ndOracle, 1).Places[0].InValue, 'the place in Oracle''s nvl');
+end;
+
+{ where the first parameter of a statement of PostgreSQL goes: "table column" or "table #n", "source", "" for nowhere,
+  "?" for a place nobody can tell; ">" first when it goes through a query }
+function WayOf(const ASql: string): string;
+begin
+  var Stores := TStatementStores.Create(ASql);
+  try
+    var Value: TStoredValue;
+    var Nested: Boolean;
+    case Stores.WayOf(Pos('$1', ASql), Value, Nested) of
+      vwNowhere: Result := '';
+      vwSource: Exit('source: ' + Stores.Renamed(Value.Start, 'N'));
+      vwStored:
+        if not Value.Known then
+          Result := '?'
+        else
+          Result := Value.Table + ' ' + (if Value.Column <> '' then Value.Column else '#' + IntToStr(Value.Ordinal));
+    end;
+    if Nested and (Result <> '') then
+      Result := '>' + Result;
+  finally
+    Stores.Free;
+  end;
+end;
+
+procedure CheckWays;
+const
+  Statements: array[0..68, 0..1] of string = (
+    ('update t set i = -$1 where id = 1', 't i'), ('update only public."T x" as u set a = 1, "I" = abs($1)', 'public."T x" "I"'),
+    ('update t set i = 1 where q = -$1', ''), ('update t set a[1] = $1', 't a[1]'), ('update t set a[$2] = $1', '?'),
+    ('update t set (a, b) = (1, $1)', 't b'), ('update t set (a, b) = row($1, 1), c = 2', 't a'),
+    ('update t set (a, b) = row(1, 1), c = $1', 't c'), ('update t set (a, b) = (select 1, $1 from s)', 't b'),
+    ('update t set (a, b) = f($1)', '?'), ('update t set i = (select $1 from s where id = 1)', '>t i'),
+    ('update t set i = (select x from s where id = $1)', ''), ('update t set i = (select x from s order by $1)', ''),
+    ('update t set i = (select x from (select $1 as x) d)', '>t i'), ('update t set i = ((select $1))', '>t i'),
+    ('update t set i = (with n as (select $1 as x) select x from n)', '>t i'),
+    ('update t set i = case when a is distinct from b then $1 else 0 end, j = 1', 't i'),
+    ('update t set i = (select $1 union all select 2)', '>t i'), ('update t set i = (select 2 union all select $1)', '>t i'),
+    ('update t set i = d.x from (select abs($1) as x from s) d', 'source: N as x'),
+    ('update t set i = d.x from s join (select 1 as y, abs($1) x from s) d on d.y = s.id', 'source: N as x'),
+    ('update t set i = d.x from a join b on a.id = b.id, (select abs($1)) d(x)', 'source: N as abs'),
+    ('update t set i = d.x from (values (1, $1)) d(y, x)', 'source: N'), ('update t set i = 1 from s where s.q = $1', ''),
+    ('update t set i = 1 returning -$1', ''), ('with a as (update t set i = $1 returning id) select id from a', 't i'),
+    ('with a as (update s set i = 1 returning -$1 as x) insert into t (i) select x from a', 'source: N as x'),
+    ('with a as (update s set i = 1 returning id) select $1 from a', ''),
+    ('with a (x) as materialized (select "y" + $1 from s), b as (select 1) update t set i = x from a', 'source: N'),
+    ('with a as (insert into s (id, i) select 1, $1 returning id) update t set i = 1', 's i'),
+    ('with recursive a as (select $1 as x union all select x from a) insert into t select x from a', 'source: N as x'),
+    ('insert into t values (1, $1)', 't #1'), ('insert into t (a, "B", c) values (1, 2, 3), (4, $1, 6)', 't "B"'),
+    ('insert into t (a, b) select 1, $1 from s', 't b'), ('insert into t (a, b) (select 1, $1 from s)', 't b'),
+    ('insert into t as x (a, b) with n as (select 1) select 1, $1 from n', 't b'), ('insert into t select *, $1 from s', '?'),
+    ('insert into t select a, $1, s.* from s', 't #1'), ('insert into t (a, b) select distinct on (a, c) a, $1 from s', 't b'),
+    ('insert into t (a, b) select distinct a, $1 from s', 't b'), ('insert into t (a, b) select 1, $1 union select 1, 2', 't b'),
+    ('insert into t (a, b) select 1, 2 except (select 1, $1)', 't b'), ('insert into t (a) select 1 from s limit $1', ''),
+    ('insert into t (a) select 1 from s group by abs($1) having $1 > 1', ''), ('insert into t (a) select max($1) over w from s window w as ()', 't a'),
+    ('insert into t (a, b) overriding system value values (1, $1)', 't b'),
+    ('insert into t (a) values (1) on conflict (a) do update set b = $1', 't b'),
+    ('insert into t (a) values (1) on conflict (a) where a > 0 do update set b = 1, c = -$1 where t.a = 1', 't c'),
+    ('insert into t (a) values (1) returning $1', ''), ('insert into t (a) values ((select $1))', '>t a'),
+    ('merge into t using s on t.id = s.id when matched and q > 1 then update set i = -$1', 't i'),
+    ('merge into t x using s on x.id = s.id when matched then delete when not matched then insert (id, i) values (1, $1)', 't i'),
+    ('merge into t using (select $1 as v) s on t.id = s.v when matched then update set i = s.v', 'source: N as v'),
+    ('merge into t using s on t.id = $1 when matched then update set i = 1', ''),
+    ('delete from t where i = $1', ''), ('delete from t using (select $1 as x) d where i = x', 'source: N as x'),
+    ('update t set i = 1 where exists (select $1 from s)', ''), ('update t set i = 1 where i in (select x from (select $1 as x) d)', ''),
+    ('update t set i = extract(year from d) + $1', 't i'), ('update t set i = (select sum(q order by $1) from s)', '>t i'),
+    ('update t set "from" = 1, i = $1 -- where'#10'where id = 1', 't i'), ('update t /* set (( */ set i = ''(,'' || E''\'','' || $1', 't i'),
+    ('update t set s = $q$ , i = $q$, i = $1', 't i'), ('update t set i =-$1', 't i'), ('update t set i = q >= -$1', 't i'),
+    ('insert into t (i) select update from s where $1', ''), ('insert into t (a, b) select values, $1 from s', 't b'),
+    ('select -$1', ''), ('update t set i = a[$1]', 't i'));
+begin
+  for var I := 0 to High(Statements) do
+  begin
+    var Got := WayOf(Statements[I, 0]);
+    Check(Got = Statements[I, 1], 'the way in: ' + Statements[I, 0].Replace(#10, ' '), Got);
+  end;
 end;
 {$ENDREGION}
 
 begin
   try
+    CheckWays;
     CheckNumbers;
     CheckPlaces;
     CheckExplanations;

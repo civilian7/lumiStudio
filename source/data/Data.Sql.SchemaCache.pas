@@ -35,8 +35,8 @@ type
 
   /// <summary>
   ///   테이블 이름을 캐시 키로 바꾸는 방식. 엔진이 테이블 이름의 대소문자를 가리는지에 맞춘다.
-  ///   <c>skcFold</c> 는 대소문자를 가리지 않는 엔진(MSSQL·MySQL·Oracle)용으로 대문자로 접어 한 테이블을
-  ///   한 키로 모으고, <c>skcExact</c> 는 가리는 엔진(PostgreSQL)용으로 받은 이름을 그대로 키로 쓴다.
+  ///   <c>skcFold</c> 는 대소문자를 가리지 않는 엔진(MSSQL)용으로 대문자로 접어 한 테이블을
+  ///   한 키로 모으고, <c>skcExact</c> 는 가리는 엔진(PostgreSQL·Oracle, 리눅스의 MySQL)용으로 받은 이름을 그대로 키로 쓴다.
   /// </summary>
   /// <remarks>
   ///   주의: PostgreSQL 에서 받는 이름은 카탈로그에 적힌 이름이다(메타 조회가 <c>table_name = $1</c> 로

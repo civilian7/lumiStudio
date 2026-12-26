@@ -138,15 +138,16 @@ begin
   LXlsxPks := TDictionary<string, Boolean>.Create;
   try
     LDialect := AProvider.Dialect;
+    var LTable := AManTable.WithActualNames(AProvider);
 
     { PK 컬럼 인덱스 }
     LPkColIdx := -1;
     LPKManIdx := -1;
-    for var I := 0 to High(AManTable.Columns) do
+    for var I := 0 to High(LTable.Columns) do
     begin
-      if SameText(AManTable.Columns[I].Name, AManTable.PKColumn) then
+      if SameText(LTable.Columns[I].Name, LTable.PKColumn) then
       begin
-        LPkColIdx := AManTable.Columns[I].SourceColumnIndex + 1;
+        LPkColIdx := LTable.Columns[I].SourceColumnIndex + 1;
         LPKManIdx := I;
         Break;
       end;
@@ -160,14 +161,18 @@ begin
 
     { 주의: 크기를 못 읽은 시트는 "행이 없는 시트"가 아니다 — 0 으로 두면 전체 동기화가 DB 의 행을 모두 지웠다. }
     if XLSX_GetSheetDimension(LSheet, LRowCount, LColCount) <> XLSX_OK then
-      raise Exception.CreateFmt('Cannot read the size of sheet "%s"', [AManTable.SheetName]);
+      raise Exception.CreateFmt('Cannot read the size of sheet "%s"', [LTable.SheetName]);
 
     { 1) DB 의 PK 모두 수집 }
-    var LSQL := 'SELECT ' + LDialect.QuoteIdentifier(AManTable.PKColumn) +
-      ' FROM ' + LDialect.QuoteIdentifier(AManTable.TableName);
+    var LSQL := 'SELECT ' + LDialect.QuoteIdentifier(LTable.PKColumn) +
+      ' FROM ' + LDialect.QuoteIdentifier(LTable.TableName);
     var LRes := AProvider.Connection.QueryResult(LSQL);
 
     try
+      { 주의: 읽지 못한 표는 빈 표가 아니다 }
+      if not LRes.Success then
+        raise Exception.Create(LRes.ErrorMessage);
+
       for var I := 0 to LRes.RowCount - 1 do
         LDbPks.AddOrSetValue(LRes.Rows[I][0].Trim, 1);
     finally
@@ -175,7 +180,7 @@ begin
     end;
 
     { 2) XLSX 행 순회 — INSERT 또는 UPDATE 결정 }
-    for var R := AManTable.HeaderRow + 1 to LRowCount do
+    for var R := LTable.HeaderRow + 1 to LRowCount do
     begin
       var LPk := ReadCellAsString(LSheet, R, LPkColIdx).Trim;
       if LPk = '' then
@@ -192,7 +197,7 @@ begin
         var LSetSB := TStringBuilder.Create;
         try
           var LFirst := True;
-          for var I := 0 to High(AManTable.Columns) do
+          for var I := 0 to High(LTable.Columns) do
           begin
             if I = LPKManIdx then
               Continue;
@@ -201,17 +206,17 @@ begin
               LSetSB.Append(', ');
 
             LFirst := False;
-            LSetSB.Append(LDialect.QuoteIdentifier(AManTable.Columns[I].Name));
+            LSetSB.Append(LDialect.QuoteIdentifier(LTable.Columns[I].Name));
             LSetSB.Append(' = ');
-            var LValue := ReadCellAsString(LSheet, R, AManTable.Columns[I].SourceColumnIndex + 1);
+            var LValue := ReadCellAsString(LSheet, R, LTable.Columns[I].SourceColumnIndex + 1);
 
-            LSetSB.Append(FormatLiteral(LValue, AManTable.Columns[I].DbType, LDialect));
+            LSetSB.Append(FormatLiteral(LValue, LTable.Columns[I].DbType, LDialect));
           end;
 
-          var LUpdSql := 'UPDATE ' + LDialect.QuoteIdentifier(AManTable.TableName) +
+          var LUpdSql := 'UPDATE ' + LDialect.QuoteIdentifier(LTable.TableName) +
             ' SET ' + LSetSB.ToString +
-            ' WHERE ' + LDialect.QuoteIdentifier(AManTable.PKColumn) + ' = ' +
-            FormatLiteral(LPk, AManTable.Columns[LPKManIdx].DbType, LDialect);
+            ' WHERE ' + LDialect.QuoteIdentifier(LTable.PKColumn) + ' = ' +
+            FormatLiteral(LPk, LTable.Columns[LPKManIdx].DbType, LDialect);
 
           AProvider.Connection.Execute(LUpdSql);
           Inc(AResult.Updated);
@@ -226,18 +231,18 @@ begin
         var LValSB := TStringBuilder.Create;
         try
           var LFirst := True;
-          for var I := 0 to High(AManTable.Columns) do
+          for var I := 0 to High(LTable.Columns) do
           begin
             if not LFirst then begin LColSB.Append(', '); LValSB.Append(', '); end;
             LFirst := False;
-            LColSB.Append(LDialect.QuoteIdentifier(AManTable.Columns[I].Name));
+            LColSB.Append(LDialect.QuoteIdentifier(LTable.Columns[I].Name));
             var LValue := ReadCellAsString(LSheet, R,
-              AManTable.Columns[I].SourceColumnIndex + 1);
+              LTable.Columns[I].SourceColumnIndex + 1);
 
-            LValSB.Append(FormatLiteral(LValue, AManTable.Columns[I].DbType, LDialect));
+            LValSB.Append(FormatLiteral(LValue, LTable.Columns[I].DbType, LDialect));
           end;
 
-          var LInsSql := 'INSERT INTO ' + LDialect.QuoteIdentifier(AManTable.TableName) +
+          var LInsSql := 'INSERT INTO ' + LDialect.QuoteIdentifier(LTable.TableName) +
             ' (' + LColSB.ToString + ') VALUES (' + LValSB.ToString + ')';
           AProvider.Connection.Execute(LInsSql);
           Inc(AResult.Inserted);
@@ -253,9 +258,9 @@ begin
       for var Pair in LDbPks do
         if not LXlsxPks.ContainsKey(Pair.Key) then
         begin
-          var LDelSql := 'DELETE FROM ' + LDialect.QuoteIdentifier(AManTable.TableName) +
-            ' WHERE ' + LDialect.QuoteIdentifier(AManTable.PKColumn) + ' = ' +
-            FormatLiteral(Pair.Key, AManTable.Columns[LPKManIdx].DbType, LDialect);
+          var LDelSql := 'DELETE FROM ' + LDialect.QuoteIdentifier(LTable.TableName) +
+            ' WHERE ' + LDialect.QuoteIdentifier(LTable.PKColumn) + ' = ' +
+            FormatLiteral(Pair.Key, LTable.Columns[LPKManIdx].DbType, LDialect);
           AProvider.Connection.Execute(LDelSql);
           Inc(AResult.Deleted);
         end;

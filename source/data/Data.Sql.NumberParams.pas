@@ -41,6 +41,11 @@ type
     InValue: Boolean;
     /// <summary><c>cast(:a as ...)</c>·<c>:a::int</c> — 타입을 SQL 이 직접 말했습니다.</summary>
     Explicit: Boolean;
+    /// <summary>부호만 바꾸는 것(<c>abs(:a)</c>, <c>+:a</c>, <c>-:a</c>)의 안. PostgreSQL 은 이런 값을 double precision 으로
+    ///   읽고 정수 열에 넣으며 반올림한다.</summary>
+    Signed: Boolean;
+    /// <summary>바로 앞에 빼기 부호가 있는지: <c>-:a</c>, <c>-(:a)</c>. PostgreSQL 은 타입을 모르는 값의 부호를 바꾸지 못한다.</summary>
+    Negated: Boolean;
     /// <summary>값을 그대로 내준다고 알려지지 않은 함수의 인자이면 그 이름.</summary>
     FunctionName: string;
     /// <summary>계산도 함수도 거치지 않고 그대로 넣는 값인지.</summary>
@@ -50,10 +55,26 @@ type
   /// <summary>숫자 파라미터를 보내는 모양: 십진수(또는 float), 글자, 정수.</summary>
   TNumberSending = (nsDecimal, nsText, nsWhole);
 
+  /// <summary>파라미터가 나온 자리 하나. 비교, 함수의 인자, <c>cast</c>, <c>ceil</c> 처럼 다른 값을 내는 것의 안은 아닙니다.</summary>
+  TPassedValue = record
+    /// <summary>몇째 파라미터인지(0부터).</summary>
+    Parameter: Integer;
+    /// <summary>SQL 에서 표기의 첫 글자.</summary>
+    Position: Integer;
+    /// <summary>부호나 <c>abs</c> 가 붙었는지.</summary>
+    Signed: Boolean;
+    /// <summary><c>coalesce</c>, <c>case</c> 등의 안인지.</summary>
+    InValue: Boolean;
+    /// <summary>다른 값과 계산하는지. 부호는 계산이 아닙니다.</summary>
+    Calculated: Boolean;
+  end;
+
   TNumberUses = record
     /// <summary>읽기만 하는 문장인지. 확실하지 않으면 False.</summary>
     Reads: Boolean;
     Places: TArray<TNumberUse>;
+    /// <summary>파라미터가 나온 자리 가운데 값이 숫자 그대로(부호, <c>coalesce</c>, 계산을 거쳐도) 밖으로 나가는 것.</summary>
+    Passed: TArray<TPassedValue>;
   end;
 
   /// <summary>서버가 추론한 파라미터 타입 한 벌.</summary>
@@ -249,7 +270,14 @@ type
     Parent: Integer;
     Kind: TPlaceKind;
     FunctionName: string;
-    Arithmetic, Division, Compare, Assigned, WholeOnly, Filter: Boolean;
+    Arithmetic, Division, Compare, Assigned, WholeOnly, Filter, Signed: Boolean;
+    { an operator between two values }
+    Calculated: Boolean;
+    { what CASE or WHEN tests: it chooses a value and is none }
+    Tested: Boolean;
+    { of a parameter: a minus stands before it, and where it begins }
+    Negated: Boolean;
+    Position: Integer;
     { an operator that gives a number of other digits than its operands, or that no text has }
     Scaling: Boolean;
     { the parameters read before the place began; whether one stands left of its first operator }
@@ -307,6 +335,10 @@ type
     { a number with a decimal point stands in the statement }
     FDecimalLiteral: Boolean;
     FUses: TArray<TNumberUse>;
+    { a minus stands before the current token, or before the parentheses it begins }
+    FMinusBefore: Boolean;
+    FMinusOutside: Boolean;
+    FTokenStart: Integer;
     function PlaceKindOf(const AName: string; AArgument: Integer): TPlaceKind;
     procedure NewPlace(ACompare: Boolean = False; AWholeOnly: Boolean = False);
     procedure Open(ACloser: Char; AKind: TPlaceKind; const AName: string);
@@ -332,6 +364,8 @@ begin
   if MatchStr(AName, ['COALESCE', 'NULLIF', 'GREATEST', 'LEAST', 'ABS', 'SUM', 'MIN', 'MAX', 'AVG', 'CEIL', 'CEILING',
     'FLOOR', 'SIGN', 'IIF', 'CASE']) or ((FDialect = ndOracle) and MatchStr(AName, ['NVL', 'NVL2'])) then
     Exit(pkValue);
+  if (AName = 'ROW') and (FDialect = ndPostgres) then
+    Exit(pkPlain);
   { the second argument is a number of digits, or takes the type of the first }
   if MatchStr(AName, ['ROUND', 'POWER', 'ISNULL']) and (AArgument = 0) then
     Exit(pkValue);
@@ -428,6 +462,9 @@ begin
     Place.Kind := if FollowedByCast then pkCast else pkPlain;
     Place.WholeOnly := FWord = 'TOP';
     Place.FunctionName := '$' + IntToStr(ANumber);
+    { -($1 + i) takes its type from i }
+    Place.Negated := FMinusBefore and (not FMinusOutside or Copy(FSql, FPosition, MaxInt).TrimLeft.StartsWith(')'));
+    Place.Position := FTokenStart;
     FPlaces := FPlaces + [Place];
   end;
   Inc(FRead);
@@ -501,6 +538,7 @@ begin
   if Word = 'CASE' then
   begin
     Open(CaseCloser, pkValue, 'CASE');
+    FPlaces[FPlace].Tested := True;
     FAfterValue := False;
   end
   else
@@ -559,6 +597,8 @@ begin
     { an alias or a type follows AS inside a cast: the same place }
     if Word <> 'OVER' then
       NewPlace;
+    if Word = 'WHEN' then
+      FPlaces[FPlace].Tested := True;
     FAfterValue := False;
   end;
 end;
@@ -571,6 +611,12 @@ begin
   FPlaces[FPlace].Arithmetic := True;
   if AOperation = '/' then
     FPlaces[FPlace].Division := True;
+  if FAfterValue or not MatchStr(AOperation, ['+', '-']) then
+    FPlaces[FPlace].Calculated := True
+  else
+  { -5 is a number }
+  if not CharInSet((Copy(FSql, FPosition, 1) + ' ')[1], ['0'..'9', '.']) then
+    FPlaces[FPlace].Signed := True;
   { "-" with nothing before it is a sign }
   if not MatchStr(AOperation, ['+', '-']) or ((AOperation = '-') and not FAfterValue) then
     FPlaces[FPlace].Scaling := True;
@@ -610,6 +656,8 @@ begin
   else
   if MatchStr(Operation, ['+', '-', '*', '/', '%', '^', '&', '|', '||']) then
     MarkOperator(Operation);
+  FMinusBefore := (Operation = '-') and not FAfterValue;
+  FMinusOutside := False;
   FWord := '';
   FAfterValue := False;
   FAfterDot := False;
@@ -623,6 +671,9 @@ const
     'LIKE', 'LIMIT', 'OFFSET', 'FETCH', 'NEXT', 'FIRST', 'TOP', 'RETURNING', 'USING', 'CASE');
 begin
   var Letter := FSql[FPosition];
+  FTokenStart := FPosition;
+  if not CharInSet(Letter, ['(', '$', ':', '?']) then
+    FMinusBefore := False;
   case Letter of
     '''':
       begin
@@ -662,6 +713,7 @@ begin
     '(':
       begin
         Inc(FPosition);
+        FMinusOutside := FMinusBefore;
         var Name := FWord;
         if MatchStr(Name, Keywords) then
           Name := '';
@@ -802,6 +854,7 @@ begin
       Token;
   end;
 
+  Result := Default(TNumberUses);
   { how many parameters reach each place with their value }
   var Reached: TArray<Integer>;
   SetLength(Reached, Length(FPlaces));
@@ -831,6 +884,9 @@ begin
     Use.WholeOnly := Mark.WholeOnly;
     Use.Filter := FPlaces[Mark.Parent].Filter;
     Use.LosesAsText := FDecimalLiteral;
+    Use.Negated := Mark.Negated;
+    var Passed := Default(TPassedValue);
+    var Kept := not Mark.WholeOnly;
     var Current := Mark.Parent;
     while (Current >= 0) and not Use.Explicit do
     begin
@@ -839,6 +895,10 @@ begin
       Use.Division := Use.Division or Place.Division;
       Use.WholeOnly := Use.WholeOnly or Place.WholeOnly or (Place.Kind = pkSubscript);
       Use.Assigned := Use.Assigned or Place.Assigned;
+      Use.Signed := Use.Signed or Place.Signed or (Place.FunctionName = 'ABS');
+      Passed.Calculated := Passed.Calculated or Place.Calculated;
+      { ceil gives a whole number, round what it is asked for }
+      Kept := Kept and not (Place.Tested or Place.WholeOnly or MatchStr(Place.FunctionName, ['CEIL', 'CEILING', 'FLOOR', 'ROUND', 'SIGN']));
       { q + :a - :b is a number from its first operator on; :a + :b joins two texts }
       Use.LosesAsText := Use.LosesAsText or Place.Scaling or (Place.StartsWithParameter and (Reached[Current] > 1)) or
         MatchStr(Place.FunctionName, ['GREATEST', 'LEAST', 'NULLIF', 'MIN', 'MAX']);
@@ -865,6 +925,14 @@ begin
     end;
 
     var Number := StrToInt(Copy(Mark.FunctionName, 2, MaxInt)) - 1;
+    if Kept and not (Use.Explicit or Use.Compare) and (Use.FunctionName = '') then
+    begin
+      Passed.Parameter := Number;
+      Passed.Position := Mark.Position;
+      Passed.Signed := Use.Signed;
+      Passed.InValue := Use.InValue;
+      Result.Passed := Result.Passed + [Passed];
+    end;
     Inc(Seen[Number]);
     if Seen[Number] = 1 then
       FUses[Number] := Use
@@ -875,6 +943,8 @@ begin
       FUses[Number].Compare := FUses[Number].Compare and Use.Compare;
       FUses[Number].Assigned := FUses[Number].Assigned or Use.Assigned;
       FUses[Number].Filter := FUses[Number].Filter and Use.Filter;
+      FUses[Number].Signed := FUses[Number].Signed or Use.Signed;
+      FUses[Number].Negated := FUses[Number].Negated or Use.Negated;
       FUses[Number].LosesAsText := FUses[Number].LosesAsText or Use.LosesAsText;
       FUses[Number].WholeOnly := FUses[Number].WholeOnly or Use.WholeOnly;
       FUses[Number].InValue := FUses[Number].InValue or Use.InValue;
@@ -892,6 +962,7 @@ begin
     Result.Reads := False;
     for var I := 0 to High(FUses) do
       FUses[I] := Default(TNumberUse);
+    Result.Passed := nil;
   end;
   Result.Places := FUses;
 end;

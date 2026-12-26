@@ -47,6 +47,7 @@ uses
   System.IOUtils,
   System.StrUtils,
   System.Lang,
+  Data.Sql.ActualNames,
   Data.Sql.Connection.Common;
 {$ENDREGION}
 
@@ -435,12 +436,24 @@ begin
           if not C.ForeignKey.Enabled then
             Continue;
 
-          var LFkSql :=
-            'ALTER TABLE ' + AProvider.Dialect.QuoteIdentifier(APlan.Tables[I].Name) +
-            ' ADD FOREIGN KEY (' + AProvider.Dialect.QuoteIdentifier(C.Name) + ')' +
-            ' REFERENCES ' + AProvider.Dialect.QuoteIdentifier(C.ForeignKey.Table) +
-            '(' + AProvider.Dialect.QuoteIdentifier(C.ForeignKey.Column) + ')';
           try
+            { 이번에 만든 표는 적은 이름 그대로 만들었다. 이미 있던 표는 실제 이름을 찾는다 }
+            var LTarget := C.ForeignKey.Table;
+            var LTargetColumn := C.ForeignKey.Column;
+            var LMade := False;
+            for var LPlanned in APlan.Tables do
+              LMade := LMade or (LPlanned.Name = LTarget);
+            if not LMade then
+            begin
+              LTarget := TActualNames.Table(AProvider, LTarget);
+              LTargetColumn := TActualNames.Columns(AProvider, LTarget, [LTargetColumn])[0];
+            end;
+
+            var LFkSql :=
+              'ALTER TABLE ' + AProvider.Dialect.QuoteIdentifier(APlan.Tables[I].Name) +
+              ' ADD FOREIGN KEY (' + AProvider.Dialect.QuoteIdentifier(C.Name) + ')' +
+              ' REFERENCES ' + AProvider.Dialect.QuoteIdentifier(LTarget) +
+              '(' + AProvider.Dialect.QuoteIdentifier(LTargetColumn) + ')';
             { 그 문장만 빠지게 — PostgreSQL 은 이 실패로 앞의 표와 행을 모두 잃는다 }
             TConnectionCommon.ExecuteApart(AProvider.Connection, AProvider.Dialect, LFkSql, LInTransaction);
           except

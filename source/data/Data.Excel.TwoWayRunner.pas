@@ -83,6 +83,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Data.Sql.ActualNames,
   Data.Excel.LinkRunner,
   Data.Excel.Snapshot,
   System.Log,
@@ -206,6 +207,8 @@ var
   LResult: TQueryResult;
   LDialect: ISQLDialect;
   LConn: IDatabaseConnection;
+  LTable: string;
+  LActual: TArray<string>;
   LPKIdx, I, LR, LCi, LColCount: Integer;
   LRow: TArray<string>;
   LCachedCols: TArray<TResultColumn>;
@@ -225,6 +228,9 @@ begin
     Exit;
   end;
 
+  LTable := TActualNames.Table(AProvider, ATable);
+  LActual := TActualNames.Columns(AProvider, LTable, AColumns);
+
   LSB := TStringBuilder.Create;
   try
     LSB.Append('SELECT ');
@@ -235,20 +241,27 @@ begin
         LSB.Append(', ');
       end;
 
-      LSB.Append(LDialect.QuoteIdentifier(AColumns[I]));
+      LSB.Append(LDialect.QuoteIdentifier(LActual[I]));
     end;
-    LSB.Append(' FROM ').Append(LDialect.QuoteIdentifier(ATable));
+    LSB.Append(' FROM ').Append(LDialect.QuoteIdentifier(LTable));
 
     LResult := LConn.QueryResult(LSB.ToString);
     try
+      { 주의: 읽지 못한 표는 빈 표가 아니다 — 빈 것으로 돌려주면 DB 에서 모두 지운 것으로 읽힌다. }
       if (LResult = nil) or not LResult.Success then
-      begin
-        Exit;
-      end;
+        raise Exception.Create(if LResult <> nil then LResult.ErrorMessage else 'No result');
 
       LPKIdx := -1;
       LCachedCols := LResult.Columns;
       LColCount := Length(LCachedCols);
+      { 행의 키는 엑셀 쪽과 같게 연결 정의에 적힌 이름으로 }
+      for I := 0 to LColCount - 1 do
+        for LCi := 0 to High(LActual) do
+          if LCachedCols[I].Name = LActual[LCi] then
+          begin
+            LCachedCols[I].Name := AColumns[LCi];
+            Break;
+          end;
       for I := 0 to LColCount - 1 do
         if SameText(LCachedCols[I].Name, APK) then
         begin

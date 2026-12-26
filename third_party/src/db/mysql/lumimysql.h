@@ -66,6 +66,9 @@ LUMI_API const wchar_t* __stdcall LumiMysql_GetErrorMessage(HMySQLDB ADB);
 LUMI_API int __stdcall LumiMysql_GetErrorCode(HMySQLDB ADB);
 LUMI_API int __stdcall LumiMysql_Ping(HMySQLDB ADB);
 
+/* 세션을 접속 직후로 되돌리고 문자 집합을 다시 정한다. ADatabaseChanged != 0 이면 접속한 데이터베이스로 돌아간다. */
+LUMI_API int __stdcall LumiMysql_ResetSession(HMySQLDB ADB, int ADatabaseChanged);
+
 /* 명령 하나의 답을 기다리는 최대 시간(ms, 0 = 제한 없음). 넘기면 그 호출은 오류로 끝나고 연결은 broken 이 된다. */
 LUMI_API int __stdcall LumiMysql_SetCommandTimeout(HMySQLDB ADB, int ATimeoutMs);
 LUMI_API int __stdcall LumiMysql_IsBroken(HMySQLDB ADB);
