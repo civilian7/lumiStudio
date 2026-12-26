@@ -203,11 +203,15 @@ gridded = source('gridded', {
     'Main.dfm': form('MainForm', '  object Grid: TStringGrid\n    Left = 1\n    Top = 1\n    Width = 390\n    Height = 140\n    ColCount = 3\n'
                                  '    DefaultRowHeight = 20\n    GridLineWidth = 0\n    RowCount = 4\n    Options = [goVertLine, goHorzLine, goEditing]\n    ScrollBars = ssBoth\n'
                                  '    OnSelectCell = GridSelectCell\n    OnDrawCell = GridDrawCell\n    ColWidths = (\n      40\n      -1\n      90)\n  end\n'),
-    'Main.pas': 'unit Main; interface uses Windows, SysUtils, Classes, Graphics, Forms, Grids; type TRowGrid = class(TStringGrid) end; '
+    'Main.pas': 'unit Main; interface uses Windows, SysUtils, Classes, Graphics, Forms, Grids; '
+                'type TCellEdit = class(TInplaceEdit) protected procedure KeyPress(var Key: Char); override; end; '
+                'TRowGrid = class(TStringGrid) protected function CreateEditor: TInplaceEdit; override; end; '
                 'TMainForm = class(TForm) Grid: TStringGrid; '
                 'procedure GridSelectCell(Sender: TObject; ACol, ARow: Integer; var CanSelect: Boolean); '
                 'procedure GridDrawCell(Sender: TObject; ACol, ARow: Integer; Rect: TRect; State: TGridDrawState); public procedure Tell; end; '
                 'var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                "procedure TCellEdit.KeyPress(var Key: Char); begin if Key = '.' then Key := ','; inherited KeyPress(Key); end;\n"
+                'function TRowGrid.CreateEditor: TInplaceEdit; begin Result := TCellEdit.Create(Self); end;\n'
                 'procedure TMainForm.GridSelectCell(Sender: TObject; ACol, ARow: Integer; var CanSelect: Boolean); begin CanSelect := ARow <> 2; end;\n'
                 'procedure TMainForm.GridDrawCell(Sender: TObject; ACol, ARow: Integer; Rect: TRect; State: TGridDrawState); begin\n'
                 'if gdFixed in State then Grid.Canvas.Brush.Color := clRed; Grid.Canvas.TextRect(Rect, Rect.Left, Rect.Top, Grid.Cells[ACol, ARow]); end;\n'

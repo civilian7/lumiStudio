@@ -2228,16 +2228,6 @@ type
     procedure EditorKeyPress(Sender: TObject; var Key: Char);
     procedure MemoEditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     function  GetEffectiveEditorKind(ACol: Integer): TEditorKind;
-    /// <summary>
-    ///   이 컬럼에 쓸 편집기를 정한다 — <see cref="TGridColumn.EditorName"/> 이 등록소
-    ///   (<see cref="TGridEditors"/>)에서 찾아지면 그것을, 아니면
-    ///   <see cref="GetEffectiveEditorKind"/> 의 기본 편집기를 돌려준다.
-    /// </summary>
-    /// <param name="ACol">컬럼 인덱스.</param>
-    /// <returns>편집기. 편집기가 없는 종류(체크박스·진행바 등)면 nil.</returns>
-    /// <remarks>주의: 등록되지 않은 이름은 <b>조용히 무시</b>하고 기본 경로로 되돌아간다 —
-    ///   이름 하나 틀렸다고 셀 편집이 통째로 막히면 원인을 찾기 어렵다.</remarks>
-    function  ResolveInplaceEditor(ACol: Integer): IGridInplaceEditor;
 
     { IGridEditorHost — 등록된 사용자 편집기가 편집 종료를 알리는 통로.
       기본 편집기 10종은 OnExit/OnKeyDown 배선을 쓰므로 이 경로를 타지 않는다. }
@@ -2282,7 +2272,6 @@ type
     function GetSelectionBounds: TGridRange;
     function GetSelectedRow(AIndex: Integer): Integer;
     function GetSelectedRowCount: Integer;
-    procedure HideEditor(AAccept: Boolean);
     procedure InitThemeColors(ATheme: TGridTheme);
     procedure InvalidateHeaderBand;
     procedure InvalidateHScrollBand;
@@ -2371,7 +2360,6 @@ type
     ///   <c>OnEdit</c> 에서 <c>Handled</c> 로 가로채면 된다.
     /// </remarks>
     procedure PickImageFile;
-    procedure ShowEditor;
     function TotalColumnsWidth: Integer;
     procedure UpdateIndicatorOffset;
     procedure UpdateScrollBars;
@@ -2441,6 +2429,27 @@ type
     function  ForwardImeToEditor(var AMessage: TMessage): Boolean;
     procedure SettleEditorComposition(const AEditor: IGridInplaceEditor; AAccept: Boolean);
   protected
+    /// <summary>
+    ///   이 컬럼에 쓸 편집기를 정한다 — <see cref="TGridColumn.EditorName"/> 이 등록소
+    ///   (<see cref="TGridEditors"/>)에서 찾아지면 그것을, 아니면
+    ///   <see cref="GetEffectiveEditorKind"/> 의 기본 편집기를 돌려준다.
+    /// </summary>
+    /// <param name="ACol">컬럼 인덱스.</param>
+    /// <returns>편집기. 편집기가 없는 종류(체크박스·진행바 등)면 nil.</returns>
+    /// <remarks>주의: 등록되지 않은 이름은 <b>조용히 무시</b>하고 기본 경로로 되돌아간다 —
+    ///   이름 하나 틀렸다고 셀 편집이 통째로 막히면 원인을 찾기 어렵다.
+    ///   <para>가상이다 — 편집기를 제 메서드로 만드는 파생 그리드(델파이의 <c>CreateEditor</c>)가 재정의한다.</para></remarks>
+    function  ResolveInplaceEditor(ACol: Integer): IGridInplaceEditor; virtual;
+    /// <summary>선택된 칸의 편집을 시작한다. 고칠 수 없는 칸이거나 이미 편집 중이면 아무 일도 하지 않는다.</summary>
+    procedure ShowEditor;
+    /// <summary>편집을 끝낸다. 검증이 거부하면 편집기가 남는다(<see cref="IsEditing"/>).</summary>
+    /// <param name="AAccept">True 면 값을 셀에 쓰고, False 면 버린다.</param>
+    procedure HideEditor(AAccept: Boolean);
+    /// <summary>편집 중인 칸의 값을 코드로 바꾸고 편집기의 글도 맞춘 뒤 부른다. 지금 글이 「손대지 않은 글」이 되어, 그 뒤
+    ///   사용자가 처음 값으로 되돌려 쳐도 고친 것으로 친다.</summary>
+    procedure EditorTextWasSet;
+    /// <summary>칸이 편집 중인가.</summary>
+    property IsEditing: Boolean read FEditing;
     function  DrawsLiteralText: Boolean; override;
     procedure CancelPointerTracking; override;
     /// <summary>디자인 중 열 머리글 → 그 열.</summary>
@@ -12432,6 +12441,16 @@ begin
   else
   begin
     FSelectedRows.Remove(ARow);
+  end;
+end;
+
+procedure TCustomGrid.EditorTextWasSet;
+begin
+  if FEditing and (FActiveEditor <> nil) then
+  begin
+    var LAccepted := False;
+    FEditInitialValue := FActiveEditor.GetValue(LAccepted);
+    FEditInitialKnown := True;
   end;
 end;
 

@@ -40,13 +40,16 @@ row 0 is the titles. Code that fills one compiles on the other, a row off.
 With `--adapters`, a project that uses `TStringGrid` or `TDrawGrid` gets the unit `DelphiGrid.pas`: both classes on
 `TGrid`, with Delphi's rows and columns. `Cells`, `ColCount`, `RowCount`, `ColWidths`, `RowHeights`, `Rows`, `Cols`,
 `Objects`, `Selection`, `MouseToCell`, `CellRect`, `OnSelectCell` and `OnDrawCell` work as before, and your forms and
-code keep them. What `TGrid` adds, such as sorting and `Columns`, is there as well. The unit is yours to change.
+code keep them. So does a grid that makes its own editor: `CreateEditor`, `TInplaceEdit` with its `KeyDown`,
+`KeyPress` and `UpdateContents`, `InplaceEditor`, `EditorMode`, `CanEditShow` and `OnGetEditMask`. What `TGrid` adds, such as sorting and `Columns`, is there as well. The unit is yours to change.
 
-Three things differ:
+These things differ:
 
 - `OnDrawCell` is not called for the title row. `TGrid` draws its header itself.
 - `OnDrawCell` draws on a picture of the cell: use the `Rect` it gets and the grid's `Canvas`.
 - When the user picks a cell that `OnSelectCell` refuses, the selection moves there and back.
+- `OnSetEditText` comes once, when the editor closes with another text, not at each key. Esc leaves the cell as it was.
+- There is no `TInplaceEditList`: give the column a list with `Columns[I].EditorKind` and `PickList`.
 
 Without `--adapters`, or when the table gives `TStringGrid` a class, the grid becomes that class (`TGrid` by itself),
 and the report lists the places to change.
