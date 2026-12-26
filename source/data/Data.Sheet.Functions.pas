@@ -288,8 +288,11 @@ begin
         Continue;
       for var K := 0 to C.Args[I].FilledCols - 1 do
       begin
+        { it does not read the others of its kind, nor itself }
+        if IsArea and C.Args[I].Cells.IsSubtotal(C.Args[I].Area.Top + J, C.Args[I].Area.Left + K) then
+          Continue;
         var Item := C.Args[I].At(J, K);
-        if Item^.IsEmpty or (IsArea and C.Args[I].Cells.IsSubtotal(C.Args[I].Area.Top + J, C.Args[I].Area.Left + K)) then
+        if Item^.IsEmpty then
           Continue;
         if Item^.IsError then
         begin
@@ -1997,7 +2000,6 @@ begin
     Exit;
   end;
   C.Output := TOperand.OfArea(Cells, Reference.Area);
-  C.Calculator.Host.Prepare(Cells, Reference.Area);
 end;
 
 procedure DoOffset(var C: TSheetCall);
@@ -2023,7 +2025,6 @@ begin
   if C.Error <> '' then
     Exit;
   C.Output := TOperand.OfArea(C.Args[0].Cells, TSheetArea.Make(Top, Left, Top + Rows - 1, Left + Cols - 1));
-  C.Calculator.Host.Prepare(C.Output.Cells, C.Output.Area);
 end;
 
 procedure DoAddress(var C: TSheetCall);

@@ -19,8 +19,13 @@ type
   private
     FBook: TSheetBook;
     FSheet: TSheet;
+    { the cells of a file made here have the font of the theme }
+    FThemed: Boolean;
     { reads a file made of a usual font, sheetFormatPr and cols }
     procedure ReadFile(const AFont, AFormat, ACols: string; const ATheme: string = '');
+    { cells typed one after the other: 'A1=5;B1==A1+1' }
+    procedure PutAll(const ACells: string);
+    procedure SaveAndLoad;
     { the pixels of the first columns and of one without a width }
     function Widths: string;
     procedure Put(const ACell, AText: string);
@@ -61,6 +66,12 @@ type
     procedure FilesThereAndBack;
     procedure WidthsAsExcelHasThem;
     procedure WidthsStayAsTheyAre;
+    procedure CirclesAsExcelFindsThem;
+    procedure CirclesIterated;
+    procedure LongChains;
+    procedure NamedColumns;
+    procedure FilesCalculated;
+    procedure ThemeFontsKept;
   end;
 
 implementation
@@ -786,14 +797,15 @@ begin
       (if ATheme <> '' then '<Relationship Id="rId3" Type="' + Office + '/theme" Target="theme/theme1.xml"/>' else '') +
       '</Relationships>'), 'xl/_rels/workbook.xml.rels');
     Zip.Add(TEncoding.UTF8.GetBytes('<styleSheet xmlns="' + Main + '"><fonts><font>' + AFont +
-      '</font><font><sz val="24"/><name val="Verdana"/></font></fonts><cellStyleXfs><xf fontId="1"/></cellStyleXfs>' +
-      '<cellXfs><xf fontId="1" xfId="0"/></cellXfs></styleSheet>'), 'xl/styles.xml');
+      '</font><font><sz val="24"/><name val="' + (if FThemed then 'Tahoma"/><scheme val="minor' else 'Verdana') + '"/></font></fonts><cellStyleXfs><xf fontId="1"/></cellStyleXfs>' +
+      '<cellXfs><xf fontId="0" xfId="0"/><xf fontId="1" xfId="0"/></cellXfs></styleSheet>'), 'xl/styles.xml');
     if ATheme <> '' then
       Zip.Add(TEncoding.UTF8.GetBytes('<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements>' +
         '<a:clrScheme name="x"/><a:fontScheme name="x"><a:majorFont><a:latin typeface="Impact"/><a:ea typeface="Impact"/></a:majorFont>' +
         '<a:minorFont>' + ATheme + '</a:minorFont></a:fontScheme></a:themeElements></a:theme>'), 'xl/theme/theme1.xml');
     Zip.Add(TEncoding.UTF8.GetBytes('<worksheet xmlns="' + Main + '">' + AFormat +
-      (if ACols <> '' then '<cols>' + ACols + '</cols>' else '') + '<sheetData/></worksheet>'), 'xl/worksheets/sheet1.xml');
+      (if ACols <> '' then '<cols>' + ACols + '</cols>' else '') +
+      '<sheetData><row r="1"><c r="A1" s="1"><v>1</v></c></row></sheetData></worksheet>'), 'xl/worksheets/sheet1.xml');
     Zip.Close;
     LoadXlsx(FBook, FileName);
     FSheet := FBook.Sheet(0);
@@ -888,6 +900,259 @@ begin
   finally
     TFile.Delete(FileName);
   end;
+end;
+
+procedure TSheetTests.PutAll(const ACells: string);
+begin
+  FBook.StartNew;
+  FSheet := FBook.Sheet(0);
+  for var Item in ACells.Split([';']) do
+  begin
+    var At := Pos('=', Item);
+    Put(Copy(Item, 1, At - 1), Copy(Item, At + 1, MaxInt));
+  end;
+end;
+
+procedure TSheetTests.SaveAndLoad;
+begin
+  var FileName := TPath.Combine(TPath.GetTempPath, 'SheetTest-' + TGUID.NewGuid.ToString + '.xlsx');
+  try
+    SaveXlsx(FBook, FileName);
+    LoadXlsx(FBook, FileName);
+    FSheet := FBook.Sheet(0);
+  finally
+    TFile.Delete(FileName);
+  end;
+end;
+
+{ which of these are circles is what Excel 16 says: a cell counts when it is read }
+procedure TSheetTests.CirclesAsExcelFindsThem;
+
+  procedure Check(const ACells: string; AIsCircle: Boolean; const ACell: string = ''; const AShown: string = '');
+  begin
+    PutAll(ACells);
+    Chk.AreEqual(AIsCircle, FBook.HasCircle, ACells);
+    if ACell <> '' then
+      Chk.AreEqual(AShown, Shown(ACell), ACells);
+    { and all at once }
+    FBook.Calculate;
+    Chk.AreEqual(AIsCircle, FBook.HasCircle, ACells + ' anew');
+    if ACell <> '' then
+      Chk.AreEqual(AShown, Shown(ACell), ACells + ' anew');
+  end;
+
+begin
+  Check('A1==IF(TRUE,1,A1)', False, 'A1', '1');
+  Check('B1=0;A1==IF(B1=1,A1,5)', False, 'A1', '5');
+  Check('B1=1;A1==IF(B1=1,A1,5)', True);
+  Check('A1==ROW(A1)', False, 'A1', '1');
+  Check('A1==COLUMNS(A1:C1)', False, 'A1', '3');
+  Check('A3=7;A1==INDEX(A1:A5,3)', False, 'A1', '7');
+  Check('A2=7;A1==OFFSET(A1,1,0)', False, 'A1', '7');
+  Check('A1==SUM(A1:A5)', True);
+  Check('A1==IFERROR(1,A1)', False, 'A1', '1');
+  Check('A1==CHOOSE(1,5,A1)', False, 'A1', '5');
+  Check('A1==ISERROR(A1)', True);
+  Check('A1==AND(FALSE,A1)', True);
+  Check('A2==SUBTOTAL(9,A1:A3)', False, 'A2', '0');
+  Check('A1==INDIRECT("A1")', True);
+  Check('A1==B1+10;B1==C1+1;C1==A1', True);
+  Check('A1=1;B1==VLOOKUP(1,A1:C3,1,FALSE);C3==B1', False, 'C3', '1');
+  Check('A1=1;B1==MATCH(1,A1:A5,0);A5==B1', False, 'A5', '1');
+  Check('A1=1;B1==COUNTIF(A1:A5,1);A5==B1', True);
+  Check('A1=1;B1==SUMIF(A1:A5,1,C1:C5);C5==B1', False, 'C5', '0');
+  Check('A1=1;B1==SUM(A1:INDEX(A1:A5,2));A5==B1', False, 'A5', '1');
+  Check('A1=1;B1==SUM(OFFSET(A1:A5,0,0,2,1));A5==B1', False, 'A5', '1');
+  Check('A1=1;B1==SUMPRODUCT((A1:A4=1)*1);A4==B1', True);
+  Check('A1=2;B1==IFS(A1=1,B1,A1=2,9)', False, 'B1', '9');
+  Check('A1=2;B1==SWITCH(A1,1,B1,2,9)', False, 'B1', '9');
+  Check('A1==C1;D1==A1+1;B1==C1;C1==B1', True, 'D1', '1');
+  { what stands beside a circle is no part of it }
+  Check('D1==SUM(A1:C1);C1=4;A1==B1;B1==A1', True, 'D1', '4');
+  { a range that holds what depends on the one that asks }
+  Check('A1==B2;A2==B1;A3=5;B1==MATCH(5,A3:A9,0);B2=3;A9==B1;C1==SUM(A1:A9)', False, 'C1', '10');
+end;
+
+{ the values of Excel 16 with five iterations }
+procedure TSheetTests.CirclesIterated;
+
+  procedure Compare(const ACells, AExpected: string);
+  begin
+    FBook.StartNew;
+    FSheet := FBook.Sheet(0);
+    FBook.IsIterating := True;
+    FBook.MaxIterations := 5;
+    FBook.BeginChange;
+    for var Item in ACells.Split([';']) do
+      Put(Copy(Item, 1, 2), Copy(Item, 4, MaxInt));
+    FBook.EndChange;
+    var Values := '';
+    for var Item in ACells.Split([';']) do
+      Values := Values + Copy(Item, 1, 2) + '=' + PlainNumber(FSheet.Value[Ord(Item[2]) - Ord('1'), Ord(Item[1]) - Ord('A')].Number) + ' ';
+    Chk.AreEqual(AExpected, Values.Trim, ACells);
+    Chk.IsFalse(FBook.HasCircle, ACells);
+  end;
+
+begin
+  Compare('A1==A1+1', 'A1=5');
+  Compare('A1==B1+1;B1==A1+1', 'A1=9 B1=10');
+  Compare('A1==100-B1;B1==A1*0.5', 'A1=68.75 B1=34.375');
+  Compare('A1==B5*10;B5==B5+1', 'A1=40 B5=5');
+  Compare('A1==A2*10;A2==B5+1;B5==B5+1', 'A1=40 A2=5 B5=5');
+  Compare('C3=1;A1==C3+A1', 'C3=1 A1=5');
+  Compare('A1==A1+1;B1==A1*2;C1==B1+C1', 'A1=5 B1=10 C1=30');
+  { it stops when nothing changes any more }
+  FBook.MaxIterations := 100;
+  PutAll('A1=1');
+  Chk.IsFalse(FBook.IsIterating, 'a new workbook');
+  FBook.IsIterating := True;
+  Put('A1', '=100-B1');
+  Put('B1', '=A1*0.5');
+  Chk.IsTrue(Abs(FSheet.Value[0, 0].Number - 66.6666) < 0.01);
+  { a file keeps it, and its values stay when it is opened }
+  Put('A3', '=A3+1');
+  Chk.AreEqual('100', Shown('A3'));
+  SaveAndLoad;
+  Chk.IsTrue(FBook.IsIterating);
+  Chk.AreEqual(100, FBook.MaxIterations);
+  Chk.AreEqual('100', Shown('A3'));
+end;
+
+procedure TSheetTests.LongChains;
+const
+  Count = 50000;
+begin
+  { each cell reads the one after it, so the first one asked for needs all of them }
+  FBook.BeginLoad;
+  for var I := 0 to Count - 1 do
+  begin
+    var State := Default(TCellState);
+    State.IsThere := True;
+    State.HasFormula := I < Count - 1;
+    State.Formula := if State.HasFormula then 'A' + IntToStr(I + 2) + '+1' else '';
+    if not State.HasFormula then
+      State.Value := TSheetValue.OfNumber(1);
+    FBook.LoadCell(FSheet, I, 0, State);
+  end;
+  FBook.EndLoad;
+  Chk.AreEqual(IntToStr(Count), Shown('A1'));
+  Put('A' + IntToStr(Count), '2');
+  Chk.AreEqual(IntToStr(Count + 1), Shown('A1'));
+  { and round }
+  Put('A' + IntToStr(Count), '=A1');
+  Chk.IsTrue(FBook.HasCircle);
+  Chk.AreEqual('0', Shown('A1'));
+end;
+
+{ a loan as a template of Office has it: whole columns by name, of which each row reads its own }
+procedure TSheetTests.NamedColumns;
+const
+  Last = 480;
+begin
+  var Sheet := QuotedSheet(FSheet.Name) + '!';
+  for var Name in ['No=A', 'Begins=B', 'Pays=C', 'Interest=D', 'Ends=E'] do
+    FBook.SetName(Copy(Name, 1, Length(Name) - 2), Sheet + '$' + Name[Length(Name)] + '$2:$' + Name[Length(Name)] + '$' + IntToStr(Last + 1));
+  FBook.BeginChange;
+  for var I := 2 to Last + 1 do
+  begin
+    Put('A' + IntToStr(I), IntToStr(I - 1));
+    Put('B' + IntToStr(I), if I = 2 then '=1000' else '=IF(No<>"",E' + IntToStr(I - 1) + ',"")');
+    Put('C' + IntToStr(I), '=IF(AND(No<>"",Begins>10),10,Begins)');
+    Put('D' + IntToStr(I), '=IF(No<>"",Begins*0.005,"")');
+    Put('E' + IntToStr(I), '=IF(No<>"",Begins+Interest-Pays,"")');
+  end;
+  Put('G1', '=SUMIF(Begins,">0",Pays)');
+  FBook.EndChange;
+  Chk.IsFalse(FBook.HasCircle);
+  var Rest: Double := 1000;
+  for var I := 2 to Last + 1 do
+  begin
+    Chk.IsTrue(Abs(FSheet.Value[I - 1, 1].Number - Rest) < 1E-6, 'row ' + IntToStr(I));
+    Rest := Rest + Rest * 0.005 - (if Rest > 10 then 10.0 else Rest);
+  end;
+  var Before := State;
+  FBook.InsertRows(FSheet, 5, 2);
+  FBook.DeleteRows(FSheet, 5, 2);
+  Chk.AreEqual(Before, State, 'rows');
+  { a name that means something else }
+  FBook.SetName('Interest', '0');
+  Chk.IsTrue(Abs(FSheet.Value[2, 1].Number - 990) < 1E-9, 'name');
+  { one that leads to itself }
+  FBook.SetName('Twice', 'Twice+Twice');
+  Put('H1', '=Twice');
+  Chk.AreEqual('#NAME?', Shown('H1'));
+end;
+
+{ a file that wants it is worked out whatever values it has }
+procedure TSheetTests.FilesCalculated;
+begin
+  Put('A1', '2');
+  Put('B1', '=A1*3');
+  var FileName := TPath.Combine(TPath.GetTempPath, 'SheetTest-' + TGUID.NewGuid.ToString + '.xlsx');
+  try
+    for var WantsAll := False to True do
+    begin
+      SaveXlsx(FBook, FileName);
+      var Source := autofree TZipFile.Create;
+      Source.Open(FileName, zmRead);
+      var Names := Source.FileNames;
+      var Datas: TArray<TBytes>;
+      SetLength(Datas, Length(Names));
+      for var I := 0 to High(Names) do
+        Source.Read(Names[I], Datas[I]);
+      Source.Close;
+      var Changed := autofree TZipFile.Create;
+      Changed.Open(FileName, zmWrite);
+      for var I := 0 to High(Names) do
+      begin
+        var Text := TEncoding.UTF8.GetString(Datas[I]);
+        Text := Text.Replace('<v>6</v>', '<v>7</v>');
+        if not WantsAll then
+          Text := Text.Replace(' fullCalcOnLoad="1"', '');
+        Changed.Add(TEncoding.UTF8.GetBytes(Text), Names[I]);
+      end;
+      Changed.Close;
+      var Back := autofree TSheetBook.Create;
+      LoadXlsx(Back, FileName);
+      Chk.AreEqual(if WantsAll then '6' else '7', Back.Sheet(0).ShownText(0, 1));
+    end;
+  finally
+    TFile.Delete(FileName);
+  end;
+end;
+
+procedure TSheetTests.ThemeFontsKept;
+begin
+  if GetUserDefaultUILanguage and $3FF <> LANG_KOREAN then
+    Exit;
+  ReadFile('<sz val="11"/><name val="Calibri"/>', '', '', '<a:latin typeface="Impact"/><a:ea typeface="Verdana"/>');
+  var Style := FBook.StyleAt(0);
+  Style.FontName := FBook.ThemeFont[False];
+  Chk.AreEqual('', Style.FontName, 'no font of the file is the theme''s');
+
+  { the second font of the file is what cells have }
+  FThemed := True;
+  ReadFile('<sz val="11"/><name val="Calibri"/>', '', '', '<a:latin typeface="Impact"/><a:ea typeface="Verdana"/>');
+  FThemed := False;
+  Chk.AreEqual('Verdana', FBook.ThemeFont[False]);
+  for var Turn := 1 to 2 do
+  begin
+    var Cell := FSheet.Style[0, 0];
+    Chk.AreEqual('Verdana', Cell.FontName);
+    Chk.AreEqual('minor', Cell.FontScheme);
+    Chk.IsTrue(FBook.HasThemeFont(Cell));
+    SaveAndLoad;
+  end;
+  { another font is no more the theme's, and stays so }
+  FBook.ChangeStyle(FSheet, Area('A1'),
+    procedure(var AStyle: TSheetStyle)
+    begin
+      AStyle.FontName := 'Arial';
+    end);
+  Chk.IsFalse(FBook.HasThemeFont(FSheet.Style[0, 0]));
+  SaveAndLoad;
+  Chk.AreEqual('Arial', FSheet.Style[0, 0].FontName);
+  Chk.AreEqual('', FSheet.Style[0, 0].FontScheme);
 end;
 
 initialization

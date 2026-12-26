@@ -17,7 +17,7 @@ type
   { a sheet as a formula sees it }
   TSheetCells = class abstract
   public
-    { never nil }
+    { never nil. A cell that is not worked out yet gives an empty one, and the workbook remembers that it was asked for }
     function ValueAt(ARow, ACol: Integer): PSheetValue; virtual; abstract;
     { nothing is beyond them }
     function UsedRows: Integer; virtual; abstract;
@@ -59,8 +59,6 @@ type
     function SheetNameOf(ACells: TSheetCells): string; virtual; abstract;
     { nil when there is no such name }
     function FindName(const AName: string; ACells: TSheetCells): TFormulaTree; virtual; abstract;
-    { the cells of a place that only the calculation finds (INDIRECT) are up to date }
-    procedure Prepare(ACells: TSheetCells; const AArea: TSheetArea); virtual; abstract;
     function CurrentTime: TDateTime; virtual;
   end;
 
@@ -123,7 +121,8 @@ type
     FCells: TSheetCells;
     FRow: Integer;
     FCol: Integer;
-    FDepth: Integer;
+    { the names being worked out: one that leads back to itself has no value }
+    FNames: TList<TFormulaTree>;
     function Work(ANode: TFormulaNode; AByItem: Boolean): TOperand;
     function WorkReference(const AReference: TSheetReference): TOperand;
     function WorkRange(ANode: TFormulaNode): TOperand;
@@ -133,6 +132,7 @@ type
     function Binary(const ASign: string; const ALeft, ARight: TSheetValue): TSheetValue;
   public
     constructor Create(AHost: TFormulaHost);
+    destructor Destroy; override;
     { of the cell at ARow, ACol; for an array formula AByItem, and the result may be many }
     function Calculate(ATree: TFormulaTree; ACells: TSheetCells; ARow, ACol: Integer; AByItem: Boolean): TOperand;
     { the one value of cells that stand where one is wanted: that in the row or the column of the formula }
@@ -469,26 +469,24 @@ constructor TFormulaCalculator.Create(AHost: TFormulaHost);
 begin
   inherited Create;
   FHost := AHost;
+  FNames := TList<TFormulaTree>.Create;
+end;
+
+destructor TFormulaCalculator.Destroy;
+begin
+  FNames.Free;
+  inherited Destroy;
 end;
 
 function TFormulaCalculator.Calculate(ATree: TFormulaTree; ACells: TSheetCells; ARow, ACol: Integer; AByItem: Boolean): TOperand;
 begin
-  { a function that asks for a cell not ready yet comes here again }
-  var OldCells := FCells;
-  var OldRow := FRow;
-  var OldCol := FCol;
   FCells := ACells;
   FRow := ARow;
   FCol := ACol;
-  try
-    Result := Work(ATree.Root, AByItem);
-    if not AByItem or (Result.Kind = okMissing) then
-      Result := TOperand.OfValue(One(Result));
-  finally
-    FCells := OldCells;
-    FRow := OldRow;
-    FCol := OldCol;
-  end;
+  FNames.Clear;
+  Result := Work(ATree.Root, AByItem);
+  if not AByItem or (Result.Kind = okMissing) then
+    Result := TOperand.OfValue(One(Result));
 end;
 
 function TFormulaCalculator.One(const AOperand: TOperand): TSheetValue;
@@ -531,7 +529,6 @@ begin
     Exit(TOperand.OfError(ErrorValue));
   Result := TOperand.OfArea(Left.Cells, TSheetArea.Make(Min(Left.Area.Top, Right.Area.Top), Min(Left.Area.Left, Right.Area.Left),
     Max(Left.Area.Bottom, Right.Area.Bottom), Max(Left.Area.Right, Right.Area.Right)));
-  FHost.Prepare(Result.Cells, Result.Area);
 end;
 
 function TFormulaCalculator.Binary(const ASign: string; const ALeft, ARight: TSheetValue): TSheetValue;
@@ -622,14 +619,11 @@ begin
     nkName:
       begin
         var Tree := FHost.FindName(ANode.Text, FCells);
-        if (Tree = nil) or (FDepth > 50) then
+        if (Tree = nil) or FNames.Contains(Tree) then
           Exit(TOperand.OfError(ErrorName));
-        Inc(FDepth);
-        try
-          Result := Work(Tree.Root, AByItem);
-        finally
-          Dec(FDepth);
-        end;
+        FNames.Add(Tree);
+        Result := Work(Tree.Root, AByItem);
+        FNames.Delete(FNames.Count - 1);
       end;
     nkCall:
       Result := WorkCall(ANode, AByItem);

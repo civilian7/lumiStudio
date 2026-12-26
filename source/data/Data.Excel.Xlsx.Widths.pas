@@ -31,6 +31,11 @@ type
 
 /// <summary>통합 문서의 기본 글꼴. 테마 글꼴이면 엑셀처럼 화면 언어에 맞는 것을 고른다.</summary>
 function XlsxDefaultFont(ABook: TXlsxBook): TXlsxFont;
+/// <summary>
+///   테마 글꼴(AScheme 은 minor, major)의 이름. 화면 언어의 문자에 정해 둔 것, 없으면 동아시아 글꼴 — 한국어 엑셀에서 확인한 차례다.
+///   둘 다 없으면 빈 글자이고, 그때 엑셀은 styles 에 적힌 이름을 쓴다.
+/// </summary>
+function XlsxThemeFontName(ABook: TXlsxBook; const AScheme: string): string;
 /// <summary>엑셀이 열 너비의 단위로 쓰는 숫자 너비(96DPI 픽셀).</summary>
 function XlsxDigitWidth(const AFont: TXlsxFont): Integer;
 /// <summary>파일의 너비를 픽셀로.</summary>
@@ -80,9 +85,7 @@ begin
   Result := False;
 end;
 
-{ 테마 글꼴에서 화면 언어의 문자에 정해 둔 글꼴, 없으면 동아시아 글꼴. 한국어 엑셀에서 확인한 차례다.
-  둘 다 없으면 빈 글자를 돌려주고, 그때 엑셀은 styles 에 적힌 이름을 쓴다. }
-function ThemeFontName(ABook: TXlsxBook; const AScheme: string): string;
+function XlsxThemeFontName(ABook: TXlsxBook; const AScheme: string): string;
 begin
   Result := '';
   var Language := GetUserDefaultUILanguage;
@@ -166,7 +169,7 @@ begin
 
   if (Scheme = 'minor') or (Scheme = 'major') then
   begin
-    var Themed := ThemeFontName(ABook, Scheme);
+    var Themed := XlsxThemeFontName(ABook, Scheme);
     if Themed <> '' then
       Result.Name := Themed;
   end;

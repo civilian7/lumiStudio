@@ -52,8 +52,13 @@ type
     IsVolatile: Boolean;
     IsSubtotal: Boolean;
     IsAlive: Boolean;
+    { it reads itself, through others or not }
     IsCircle: Boolean;
     State: TFormulaState;
+    { it stands among those to be worked out next }
+    IsPending: Boolean;
+    { what it asked for on the way led back to it: only what it cannot do without goes before it }
+    IsStrict: Boolean;
     Sources: TArray<TSheetPlace>;
     ListAt: Integer;
     destructor Destroy; override;
@@ -177,18 +182,43 @@ type
     property DefaultColWidth: Integer read FDefaultColWidth write FDefaultColWidth;
   end;
 
+  { a place of many cells and all the formulas that read it }
+  TWatchedArea = class
+  public
+    Area: TSheetArea;
+    Formulas: TList<TSheetFormula>;
+    { the round in which its formulas were found }
+    Round: Integer;
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
+  { the places in a column; those whose formulas were found in this round are left out }
+  TWatchedColumn = class
+  public
+    Areas: TList<TWatchedArea>;
+    Left: TArray<TWatchedArea>;
+    LeftCount: Integer;
+    Round: Integer;
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
   { which formulas read which cells of a sheet }
   TSheetWatch = class
   strict private
     FCells: TObjectDictionary<Int64, TList<TSheetFormula>>;
-    { places of more cells, by column }
-    FColumns: TObjectList<TList<TSheetFormula>>;
-    FWide: TList<TSheetFormula>;
+    { places of more cells: each once, and by column }
+    FAreas: TObjectDictionary<string, TWatchedArea>;
+    FColumns: TObjectList<TWatchedColumn>;
+    FWide: TWatchedColumn;
   public
     constructor Create;
     destructor Destroy; override;
     procedure Add(AFormula: TSheetFormula; const AArea: TSheetArea);
-    procedure Collect(ASheet: TSheet; ARow, ACol: Integer; AFound: TList<TSheetFormula>);
+    { the formulas that read the cell and do not wait. The formulas of a place come once in a round: they wait then until
+      it is over }
+    procedure Collect(ARow, ACol, ARound: Integer; AFound: TList<TSheetFormula>);
   end;
 
   TSheetName = record
@@ -236,6 +266,12 @@ type
     destructor Destroy; override;
   end;
 
+  { a part of a file that goes into the next one as it is }
+  TSheetFilePart = record
+    Name: string;
+    Data: TBytes;
+  end;
+
   TStyleChange = reference to procedure(var AStyle: TSheetStyle);
   TLineChange = reference to procedure(var ALine: TSheetLine);
   TBorderPlace = (bpAll, bpOutline, bpInside, bpTop, bpBottom, bpLeft, bpRight, bpNone);
@@ -255,6 +291,12 @@ type
     Text: string;
   end;
 
+  TPendingFormula = record
+    Formula: TSheetFormula;
+    { the one begun before it cannot do without it; else it stands near one that is wanted }
+    IsWanted: Boolean;
+  end;
+
   TSheetBook = class
   strict private type
     THost = class(TFormulaHost)
@@ -263,7 +305,6 @@ type
       function FindSheet(const AName: string): TSheetCells; override;
       function SheetNameOf(ACells: TSheetCells): string; override;
       function FindName(const AName: string; ACells: TSheetCells): TFormulaTree; override;
-      procedure Prepare(ACells: TSheetCells; const AArea: TSheetArea); override;
       function CurrentTime: TDateTime; override;
     end;
   strict private
@@ -272,11 +313,28 @@ type
     FStyleKeys: TDictionary<string, Integer>;
     FNames: TArray<TSheetName>;
     FNameTrees: TObjectDictionary<string, TFormulaTree>;
+    { by the sheet that asks and the name; nil for one that is not there }
+    FKnownNames: TDictionary<string, TFormulaTree>;
     FHost: THost;
     FCalculator: TFormulaCalculator;
     FFormulas: TList<TSheetFormula>;
     FDead: TObjectList<TSheetFormula>;
     FWaiting: TList<TSheetFormula>;
+    { goes up with each calculation }
+    FRound: Integer;
+    { those to be worked out next, the last first, and where among them those stand that have been begun }
+    FPending: TArray<TPendingFormula>;
+    FPendingCount: Integer;
+    FBegun: TArray<Integer>;
+    FBegunCount: Integer;
+    { the formula at work, the first cell it asked for that was not ready, and the others }
+    FReader: TSheetFormula;
+    FMissed: TSheetFormula;
+    FNearby: TList<TSheetFormula>;
+    FCircles: TList<TSheetFormula>;
+    FIsIterating: Boolean;
+    FMaxIterations: Integer;
+    FMaxChange: Double;
     FTime: TDateTime;
     FUndo: TObjectList<TChangeStep>;
     FRedo: TObjectList<TChangeStep>;
@@ -288,7 +346,11 @@ type
     FNeedsRelink: Boolean;
     FActiveAt: Integer;
     FLosses: TArray<string>;
+    FTheme: TArray<TSheetFilePart>;
+    FThemeFonts: array[Boolean] of string;
     FOnChange: TNotifyEvent;
+    function GetThemeFont(AIsMajor: Boolean): string;
+    procedure SetThemeFont(AIsMajor: Boolean; const AName: string);
     procedure Bury(AFormula: TSheetFormula);
     procedure FindSources(AFormula: TSheetFormula);
     procedure Watch(AFormula: TSheetFormula);
@@ -297,7 +359,11 @@ type
     procedure Spread;
     procedure Touch(ASheet: TSheet; ARow, ACol: Integer);
     procedure WorkOut(AFormula: TSheetFormula);
-    procedure WorkOne(AFormula: TSheetFormula);
+    function WorkOne(AFormula: TSheetFormula): Boolean;
+    procedure AddPending(AFormula: TSheetFormula; AIsWanted: Boolean);
+    procedure DropPending(ADownTo: Integer; AIsCircle: Boolean);
+    procedure LeadBack(ATo: TSheetFormula);
+    procedure Iterate;
     procedure Recalculate;
     procedure Put(ASheet: TSheet; ARow, ACol: Integer; const AState: TCellState);
     procedure Write(ASheet: TSheet; ARow, ACol: Integer; const AState: TCellState);
@@ -312,6 +378,9 @@ type
     procedure MapFormulas(const AMap: TFunc<TSheetFormula, string>);
     function UsualFormat(AFormula: TSheetFormula): string;
     procedure NamesChanged;
+  private
+    { a value was asked for that is not ready; False when no formula did }
+    function Miss(AFormula: TSheetFormula): Boolean;
   public
     constructor Create;
     destructor Destroy; override;
@@ -338,6 +407,12 @@ type
     function StyleCount: Integer;
     { of a style like this, a new one when there is none }
     function StyleIndex(const AStyle: TSheetStyle): Integer;
+
+    { the theme the file had and what belongs to it, for the one that is written }
+    property Theme: TArray<TSheetFilePart> read FTheme write FTheme;
+    property ThemeFont[AIsMajor: Boolean]: string read GetThemeFont write SetThemeFont;
+    { its font is still that of the theme }
+    function HasThemeFont(const AStyle: TSheetStyle): Boolean;
 
     { ---- names ---- }
     procedure SetName(const AName, AText: string; ASheet: TSheet = nil; AIsHidden: Boolean = False);
@@ -404,7 +479,8 @@ type
 
     { ---- for a reader: cells as they come, worked out at the end where the file had no value ---- }
     procedure BeginLoad;
-    procedure EndLoad;
+    { AIsAll: the file wants all of it worked out, whatever values it has }
+    procedure EndLoad(AIsAll: Boolean = False);
     procedure LoadCell(ASheet: TSheet; ARow, ACol: Integer; const AState: TCellState);
     procedure LoadLayout(ASheet: TSheet; const ALayout: TSheetLayout);
 
@@ -415,6 +491,11 @@ type
     property IsModified: Boolean read FIsModified write FIsModified;
     { the last change led a formula to itself: such cells show 0 }
     property HasCircle: Boolean read FHasCircle;
+    { formulas that lead to themselves are worked out again and again instead, up to MaxIterations times and until no
+      value changes by MaxChange }
+    property IsIterating: Boolean read FIsIterating write FIsIterating;
+    property MaxIterations: Integer read FMaxIterations write FMaxIterations;
+    property MaxChange: Double read FMaxChange write FMaxChange;
     { a step was made, taken back or made again }
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
@@ -466,12 +547,37 @@ end;
 
 { ---- watching ---- }
 
+constructor TWatchedArea.Create;
+begin
+  inherited Create;
+  Formulas := TList<TSheetFormula>.Create;
+end;
+
+destructor TWatchedArea.Destroy;
+begin
+  Formulas.Free;
+  inherited Destroy;
+end;
+
+constructor TWatchedColumn.Create;
+begin
+  inherited Create;
+  Areas := TList<TWatchedArea>.Create;
+end;
+
+destructor TWatchedColumn.Destroy;
+begin
+  Areas.Free;
+  inherited Destroy;
+end;
+
 constructor TSheetWatch.Create;
 begin
   inherited Create;
   FCells := TObjectDictionary<Int64, TList<TSheetFormula>>.Create([doOwnsValues]);
-  FColumns := TObjectList<TList<TSheetFormula>>.Create(True);
-  FWide := TList<TSheetFormula>.Create;
+  FAreas := TObjectDictionary<string, TWatchedArea>.Create([doOwnsValues]);
+  FColumns := TObjectList<TWatchedColumn>.Create(True);
+  FWide := TWatchedColumn.Create;
 end;
 
 destructor TSheetWatch.Destroy;
@@ -479,6 +585,7 @@ begin
   FCells.Free;
   FColumns.Free;
   FWide.Free;
+  FAreas.Free;
   inherited Destroy;
 end;
 
@@ -500,37 +607,72 @@ begin
       end;
     Exit;
   end;
+
+  var Key := IntToStr(Int64(AArea.Top) shl 34 or Int64(AArea.Bottom) shl 14 or AArea.Right) + ',' + IntToStr(AArea.Left);
+  var Watched: TWatchedArea;
+  if FAreas.TryGetValue(Key, Watched) then
+  begin
+    { a formula may speak of a place twice }
+    if Watched.Formulas[Watched.Formulas.Count - 1] <> AFormula then
+      Watched.Formulas.Add(AFormula);
+    Exit;
+  end;
+  Watched := TWatchedArea.Create;
+  Watched.Area := AArea;
+  Watched.Formulas.Add(AFormula);
+  FAreas.Add(Key, Watched);
   if AArea.ColCount > 16 then
   begin
-    FWide.Add(AFormula);
+    FWide.Areas.Add(Watched);
     Exit;
   end;
   while FColumns.Count <= AArea.Right do
-    FColumns.Add(TList<TSheetFormula>.Create);
+    FColumns.Add(TWatchedColumn.Create);
   for var I := AArea.Left to AArea.Right do
-    FColumns[I].Add(AFormula);
+    FColumns[I].Areas.Add(Watched);
 end;
 
-procedure TSheetWatch.Collect(ASheet: TSheet; ARow, ACol: Integer; AFound: TList<TSheetFormula>);
+procedure TSheetWatch.Collect(ARow, ACol, ARound: Integer; AFound: TList<TSheetFormula>);
 
-  procedure Look(AList: TList<TSheetFormula>);
+  procedure Take(AFormulas: TList<TSheetFormula>);
   begin
-    for var Formula in AList do
+    for var Formula in AFormulas do
       if Formula.IsAlive and (Formula.State = fsReady) then
-        for var Source in Formula.Sources do
-          if (Source.Sheet = ASheet) and Source.Area.Contains(ARow, ACol) then
-          begin
-            AFound.Add(Formula);
-            Break;
-          end;
+        AFound.Add(Formula);
+  end;
+
+  procedure Look(AColumn: TWatchedColumn);
+  begin
+    { a place that came later in the round is of a formula that waits already }
+    if AColumn.Round <> ARound then
+    begin
+      AColumn.Round := ARound;
+      AColumn.Left := AColumn.Areas.ToArray;
+      AColumn.LeftCount := Length(AColumn.Left);
+    end;
+    var I := 0;
+    while I < AColumn.LeftCount do
+    begin
+      var Watched := AColumn.Left[I];
+      if (Watched.Round <> ARound) and not Watched.Area.Contains(ARow, ACol) then
+      begin
+        Inc(I);
+        Continue;
+      end;
+      if Watched.Round <> ARound then
+      begin
+        Watched.Round := ARound;
+        Take(Watched.Formulas);
+      end;
+      Dec(AColumn.LeftCount);
+      AColumn.Left[I] := AColumn.Left[AColumn.LeftCount];
+    end;
   end;
 
 begin
   var List: TList<TSheetFormula>;
   if FCells.TryGetValue(Int64(ARow) shl 14 or ACol, List) then
-    for var Formula in List do
-      if Formula.IsAlive and (Formula.State = fsReady) then
-        AFound.Add(Formula);
+    Take(List);
   if ACol < FColumns.Count then
     Look(FColumns[ACol]);
   Look(FWide);
@@ -653,7 +795,7 @@ begin
   if (ARow < FRowCount) and (ACol < Length(FRows[ARow])) then
   begin
     var Cell := FRows[ARow][ACol];
-    if Cell <> nil then
+    if (Cell <> nil) and ((Cell.Formula = nil) or (Cell.Formula.State = fsReady) or not FBook.Miss(Cell.Formula)) then
       Exit(@Cell.Value);
   end;
   Result := @FNothing;
@@ -848,18 +990,6 @@ begin
   Result := Book.FindNameTree(AName, ACells as TSheet);
 end;
 
-procedure TSheetBook.THost.Prepare(ACells: TSheetCells; const AArea: TSheetArea);
-begin
-  var Sheet := ACells as TSheet;
-  for var I := AArea.Top to Min(AArea.Bottom, Sheet.UsedRows - 1) do
-    for var J := AArea.Left to Min(AArea.Right, Sheet.UsedCols - 1) do
-    begin
-      var Cell := Sheet.CellAt(I, J);
-      if (Cell <> nil) and (Cell.Formula <> nil) and (Cell.Formula.State = fsWaiting) then
-        Book.WorkOut(Cell.Formula);
-    end;
-end;
-
 function TSheetBook.THost.CurrentTime: TDateTime;
 begin
   Result := Book.FTime;
@@ -880,6 +1010,10 @@ begin
   FFormulas := TList<TSheetFormula>.Create;
   FDead := TObjectList<TSheetFormula>.Create(True);
   FWaiting := TList<TSheetFormula>.Create;
+  FNearby := TList<TSheetFormula>.Create;
+  FCircles := TList<TSheetFormula>.Create;
+  FKnownNames := TDictionary<string, TFormulaTree>.Create;
+  FRound := 1;
   FUndo := TObjectList<TChangeStep>.Create(True);
   FRedo := TObjectList<TChangeStep>.Create(True);
   StartNew;
@@ -890,6 +1024,9 @@ begin
   Clear;
   FRedo.Free;
   FUndo.Free;
+  FKnownNames.Free;
+  FCircles.Free;
+  FNearby.Free;
   FWaiting.Free;
   FDead.Free;
   FFormulas.Free;
@@ -912,9 +1049,16 @@ begin
   FDead.Clear;
   FSheets.Clear;
   FNames := nil;
+  FKnownNames.Clear;
   FNameTrees.Clear;
+  FIsIterating := False;
+  FMaxIterations := 100;
+  FMaxChange := 0.001;
   FActiveAt := 0;
   FLosses := nil;
+  FTheme := nil;
+  FThemeFonts[False] := '';
+  FThemeFonts[True] := '';
   FStyles.Clear;
   FStyleKeys.Clear;
   StyleIndex(TSheetStyle.Standard);
@@ -1121,10 +1265,26 @@ begin
   end;
 end;
 
+function TSheetBook.GetThemeFont(AIsMajor: Boolean): string;
+begin
+  Result := FThemeFonts[AIsMajor];
+end;
+
+procedure TSheetBook.SetThemeFont(AIsMajor: Boolean; const AName: string);
+begin
+  FThemeFonts[AIsMajor] := AName;
+end;
+
+function TSheetBook.HasThemeFont(const AStyle: TSheetStyle): Boolean;
+begin
+  Result := (AStyle.FontScheme <> '') and SameText(AStyle.FontName, FThemeFonts[AStyle.FontScheme = 'major']);
+end;
+
 { ---- names ---- }
 
 procedure TSheetBook.NamesChanged;
 begin
+  FKnownNames.Clear;
   FNameTrees.Clear;
   if FFormulas.Count > 0 then
     FNeedsRelink := True;
@@ -1169,18 +1329,24 @@ end;
 
 function TSheetBook.FindNameTree(const AName: string; ASheet: TSheet): TFormulaTree;
 begin
+  var Asked := IntToHex(NativeInt(ASheet), 1) + '!' + AName;
+  if FKnownNames.TryGetValue(Asked, Result) then
+    Exit;
+  Result := nil;
   var Best := -1;
   for var I := 0 to High(FNames) do
     if AnsiSameText(FNames[I].Name, AName) and ((FNames[I].Sheet = nil) and (Best < 0) or (FNames[I].Sheet = ASheet)) then
       Best := I;
-  if Best < 0 then
-    Exit(nil);
-  var Key := IntToStr(Best);
-  if not FNameTrees.TryGetValue(Key, Result) then
+  if Best >= 0 then
   begin
-    Result := TFormulaTree.Parse(FNames[Best].Text);
-    FNameTrees.Add(Key, Result);
+    var Key := IntToStr(Best);
+    if not FNameTrees.TryGetValue(Key, Result) then
+    begin
+      Result := TFormulaTree.Parse(FNames[Best].Text);
+      FNameTrees.Add(Key, Result);
+    end;
   end;
+  FKnownNames.Add(Asked, Result);
 end;
 
 { ---- what depends on what ---- }
@@ -1199,8 +1365,9 @@ end;
 procedure TSheetBook.FindSources(AFormula: TSheetFormula);
 var
   Found: TArray<TSheetPlace>;
+  Seen: TArray<TFormulaTree>;
 
-  procedure Look(ATree: TFormulaTree; ADepth: Integer);
+  procedure Look(ATree: TFormulaTree);
   begin
     for var Node in ATree.Nodes do
       case Node.Kind of
@@ -1216,8 +1383,14 @@ var
         nkName:
           begin
             var Tree := FindNameTree(Node.Text, AFormula.Sheet);
-            if (Tree <> nil) and (ADepth < 20) then
-              Look(Tree, ADepth + 1);
+            var IsNew := Tree <> nil;
+            for var Other in Seen do
+              IsNew := IsNew and (Other <> Tree);
+            if IsNew then
+            begin
+              Seen := Seen + [Tree];
+              Look(Tree);
+            end;
           end;
         nkCall:
           begin
@@ -1230,11 +1403,12 @@ var
 
 begin
   Found := nil;
+  Seen := nil;
   AFormula.IsVolatile := False;
   AFormula.IsSubtotal := False;
   if (AFormula.Tree <> nil) and not AFormula.IsForeign then
   begin
-    Look(AFormula.Tree, 0);
+    Look(AFormula.Tree);
     for var Node in AFormula.Tree.Nodes do
       AFormula.IsSubtotal := AFormula.IsSubtotal or ((Node.Kind = nkCall) and ((Node.Text = 'SUBTOTAL') or (Node.Text = 'AGGREGATE')));
   end;
@@ -1277,7 +1451,7 @@ begin
   if FLoading > 0 then
     Exit;
   var Found := autofree TList<TSheetFormula>.Create;
-  ASheet.FWatch.Collect(ASheet, ARow, ACol, Found);
+  ASheet.FWatch.Collect(ARow, ACol, FRound, Found);
   for var Formula in Found do
     Await(Formula);
 end;
@@ -1296,82 +1470,210 @@ begin
     Found.Clear;
     for var I := Formula.Area.Top to Formula.Area.Bottom do
       for var J := Formula.Area.Left to Formula.Area.Right do
-        Formula.Sheet.FWatch.Collect(Formula.Sheet, I, J, Found);
+        Formula.Sheet.FWatch.Collect(I, J, FRound, Found);
     for var Dependent in Found do
       Await(Dependent);
   end;
 end;
 
-procedure TSheetBook.WorkOne(AFormula: TSheetFormula);
+function TSheetBook.Miss(AFormula: TSheetFormula): Boolean;
 begin
-  var Area := AFormula.Area;
-  if AFormula.IsCircle then
-  begin
-    AFormula.IsCircle := False;
-    for var I := Area.Top to Area.Bottom do
-      for var J := Area.Left to Area.Right do
-        AFormula.Sheet.Need(I, J).Value := TSheetValue.OfNumber(0);
-    FHasCircle := True;
+  Result := FReader <> nil;
+  if not Result then
     Exit;
+  { what is asked for after the first one may be asked for only because that was empty }
+  if FMissed = nil then
+    FMissed := AFormula
+  else if (AFormula.State = fsWaiting) and not AFormula.IsPending and not FReader.IsStrict then
+  begin
+    AFormula.IsPending := True;
+    FNearby.Add(AFormula);
   end;
-  var Output := FCalculator.Calculate(AFormula.Tree, AFormula.Sheet, Area.Top, Area.Left, AFormula.IsArray or AFormula.IsByItem);
-  var Rows := Output.RowCount;
-  var Cols := Output.ColCount;
-  for var I := Area.Top to Area.Bottom do
-    for var J := Area.Left to Area.Right do
-    begin
-      var Row := if Rows = 1 then 0 else I - Area.Top;
-      var Col := if Cols = 1 then 0 else J - Area.Left;
-      var Value := if (Row >= Rows) or (Col >= Cols) then TSheetValue.OfError(ErrorMissing) else Output.At(Row, Col)^;
-      if Value.IsEmpty then
-        Value := TSheetValue.OfNumber(0);
-      AFormula.Sheet.Need(I, J).Value := Value;
-    end;
 end;
 
-{ first all it reads, without calling itself: a chain may be a hundred thousand long }
+{ False when it asked for a cell that is not ready: that is FMissed then, and nothing is written }
+function TSheetBook.WorkOne(AFormula: TSheetFormula): Boolean;
+begin
+  var Area := AFormula.Area;
+  FReader := AFormula;
+  FMissed := nil;
+  FNearby.Clear;
+  try
+    var Output := FCalculator.Calculate(AFormula.Tree, AFormula.Sheet, Area.Top, Area.Left, AFormula.IsArray or AFormula.IsByItem);
+    var Rows := Output.RowCount;
+    var Cols := Output.ColCount;
+    var Values: TArray<TSheetValue>;
+    SetLength(Values, Area.RowCount * Area.ColCount);
+    for var I := 0 to Area.RowCount - 1 do
+      for var J := 0 to Area.ColCount - 1 do
+      begin
+        var Row := if Rows = 1 then 0 else I;
+        var Col := if Cols = 1 then 0 else J;
+        var Value := if (Row >= Rows) or (Col >= Cols) then TSheetValue.OfError(ErrorMissing) else Output.At(Row, Col)^;
+        if Value.IsEmpty then
+          Value := TSheetValue.OfNumber(0);
+        Values[I * Area.ColCount + J] := Value;
+      end;
+    Result := FMissed = nil;
+    if Result then
+      for var I := 0 to Area.RowCount - 1 do
+        for var J := 0 to Area.ColCount - 1 do
+          AFormula.Sheet.Need(Area.Top + I, Area.Left + J).Value := Values[I * Area.ColCount + J];
+  finally
+    FReader := nil;
+  end;
+end;
+
+procedure TSheetBook.AddPending(AFormula: TSheetFormula; AIsWanted: Boolean);
+begin
+  if FPendingCount = Length(FPending) then
+    SetLength(FPending, FPendingCount * 2 + 64);
+  FPending[FPendingCount].Formula := AFormula;
+  FPending[FPendingCount].IsWanted := AIsWanted;
+  Inc(FPendingCount);
+  AFormula.IsPending := True;
+end;
+
+{ those from ADownTo on go. Of a circle they are done; else they wait for their next turn }
+procedure TSheetBook.DropPending(ADownTo: Integer; AIsCircle: Boolean);
+begin
+  while (FBegunCount > 0) and (FBegun[FBegunCount - 1] >= ADownTo) do
+  begin
+    Dec(FBegunCount);
+    var Formula := FPending[FBegun[FBegunCount]].Formula;
+    Formula.State := if AIsCircle then fsReady else fsWaiting;
+    if not AIsCircle then
+      Continue;
+    Formula.IsCircle := True;
+    if FIsIterating then
+      { goes on from the values it has }
+      FCircles.Add(Formula)
+    else
+    begin
+      FHasCircle := True;
+      for var I := Formula.Area.Top to Formula.Area.Bottom do
+        for var J := Formula.Area.Left to Formula.Area.Right do
+          Formula.Sheet.Need(I, J).Value := TSheetValue.OfNumber(0);
+    end;
+  end;
+  while FPendingCount > ADownTo do
+  begin
+    Dec(FPendingCount);
+    FPending[FPendingCount].Formula.IsPending := False;
+  end;
+end;
+
+{ the last one begun asks for one that was begun before it, or for itself }
+procedure TSheetBook.LeadBack(ATo: TSheetFormula);
+begin
+  for var I := FBegunCount - 1 downto 0 do
+  begin
+    var At := FBegun[I];
+    if FPending[At].Formula = ATo then
+    begin
+      DropPending(At, True);
+      Exit;
+    end;
+    if not FPending[At].IsWanted then
+    begin
+      { no circle: nobody has asked for this one yet. It comes after the one before it }
+      DropPending(At, False);
+      FPending[FBegun[I - 1]].Formula.IsStrict := True;
+      Exit;
+    end;
+  end;
+end;
+
+{ A formula is begun; when it asks for a cell that is not ready, that one goes first and the formula is begun again. So
+  only what is really read counts: not the other branch of an IF, not a range of which one row is meant. Nothing here
+  calls itself: a chain may be a hundred thousand long }
 procedure TSheetBook.WorkOut(AFormula: TSheetFormula);
 begin
-  var Path := autofree TList<TSheetFormula>.Create;
-  Path.Add(AFormula);
-  while Path.Count > 0 do
+  FPendingCount := 0;
+  FBegunCount := 0;
+  AddPending(AFormula, True);
+  while FPendingCount > 0 do
   begin
-    var Formula := Path[Path.Count - 1];
-    if Formula.State = fsReady then
+    var At := FPendingCount - 1;
+    var Formula := FPending[At].Formula;
+    if (Formula.State = fsReady) or
+      ((Formula.State = fsWaiting) and not FPending[At].IsWanted and FPending[FBegun[FBegunCount - 1]].Formula.IsStrict) then
     begin
-      Path.Delete(Path.Count - 1);
+      Formula.IsPending := False;
+      Dec(FPendingCount);
       Continue;
     end;
-    if Formula.State = fsWorking then
+    if Formula.State = fsWaiting then
     begin
-      WorkOne(Formula);
+      Formula.State := fsWorking;
+      Formula.IsStrict := False;
+      if FBegunCount = Length(FBegun) then
+        SetLength(FBegun, FBegunCount * 2 + 64);
+      FBegun[FBegunCount] := At;
+      Inc(FBegunCount);
+    end;
+
+    if WorkOne(Formula) then
+    begin
       Formula.State := fsReady;
-      Path.Delete(Path.Count - 1);
-      Continue;
+      Formula.IsCircle := False;
+      Formula.IsPending := False;
+      Dec(FBegunCount);
+      Dec(FPendingCount);
+    end
+    else if FMissed.State = fsWaiting then
+    begin
+      { the first of the others is worked out first }
+      for var I := FNearby.Count - 1 downto 0 do
+        AddPending(FNearby[I], False);
+      AddPending(FMissed, True);
+    end
+    else
+    begin
+      for var Other in FNearby do
+        Other.IsPending := False;
+      LeadBack(FMissed);
     end;
-    Formula.State := fsWorking;
-    for var Source in Formula.Sources do
-      for var I := Source.Area.Top to Min(Source.Area.Bottom, Source.Sheet.UsedRows - 1) do
-        for var J := Source.Area.Left to Min(Source.Area.Right, Source.Sheet.UsedCols - 1) do
-        begin
-          var Cell := Source.Sheet.CellAt(I, J);
-          if (Cell = nil) or (Cell.Formula = nil) then
-            Continue;
-          var Needed := Cell.Formula;
-          if Needed.State = fsWaiting then
-            Path.Add(Needed)
-          else if Needed.State = fsWorking then
-          begin
-            { all from there to here lead round }
-            for var K := Path.Count - 1 downto 0 do
-            begin
-              if Path[K].State = fsWorking then
-                Path[K].IsCircle := True;
-              if Path[K] = Needed then
-                Break;
-            end;
-          end;
-        end;
+  end;
+end;
+
+{ the circles, and all that reads them, from the top of each sheet down, again and again }
+procedure TSheetBook.Iterate;
+begin
+  FWaiting.Clear;
+  Inc(FRound);
+  for var Formula in FCircles do
+    Await(Formula);
+  FCircles.Clear;
+  Spread;
+  var Order := FWaiting.ToArray;
+  FWaiting.Clear;
+  for var Formula in Order do
+    Formula.State := fsReady;
+  TArray.Sort<TSheetFormula>(Order, TComparer<TSheetFormula>.Construct(
+    function(const ALeft, ARight: TSheetFormula): Integer
+    begin
+      Result := if ALeft.Sheet = ARight.Sheet then 0 else Sign(IndexOf(ALeft.Sheet) - IndexOf(ARight.Sheet));
+      if Result = 0 then
+        Result := Sign(ALeft.Area.Top - ARight.Area.Top);
+      if Result = 0 then
+        Result := Sign(ALeft.Area.Left - ARight.Area.Left);
+    end));
+  for var Turn := 1 to FMaxIterations do
+  begin
+    var HasChanged := False;
+    for var Formula in Order do
+    begin
+      if not Formula.IsAlive then
+        Continue;
+      var Before := Formula.Sheet.ValueAt(Formula.Area.Top, Formula.Area.Left)^;
+      WorkOne(Formula);
+      var After := Formula.Sheet.ValueAt(Formula.Area.Top, Formula.Area.Left);
+      HasChanged := HasChanged or (Before.Kind <> After^.Kind) or (Before.Text <> After^.Text) or
+        (Abs(Before.Number - After^.Number) >= FMaxChange);
+    end;
+    if not HasChanged then
+      Break;
   end;
 end;
 
@@ -1379,7 +1681,8 @@ procedure TSheetBook.Recalculate;
 begin
   FTime := Now;
   FHasCircle := False;
-  if FNeedsRelink or (FDead.Count > FFormulas.Count + 1000) then
+  var IsAll := FNeedsRelink or (FDead.Count > FFormulas.Count + 1000);
+  if IsAll then
   begin
     RelinkAll;
     FWaiting.Clear;
@@ -1391,14 +1694,18 @@ begin
   end;
   if FWaiting.Count = 0 then
     Exit;
-  Spread;
+  if not IsAll then
+    Spread;
   { WorkOut never adds to the list }
-  for var I := 0 to FWaiting.Count - 1 do
-    if FWaiting[I].IsAlive and (FWaiting[I].State = fsWaiting) then
-      WorkOut(FWaiting[I]);
+  for var Formula in FWaiting do
+    if Formula.IsAlive and (Formula.State = fsWaiting) then
+      WorkOut(Formula);
   for var Formula in FWaiting do
     Formula.State := fsReady;
   FWaiting.Clear;
+  if FCircles.Count > 0 then
+    Iterate;
+  Inc(FRound);
 end;
 
 procedure TSheetBook.Calculate;
@@ -2392,6 +2699,7 @@ begin
     Change.At := AAt;
     Change.Count := ACount;
     Change.NamesBefore := Copy(FNames);
+    var Records := autofree TList<TCellRecord>.Create;
     if ACount < 0 then
     begin
       { what goes, the last first: an array formula is put back after its cells }
@@ -2404,8 +2712,10 @@ begin
             Item.Row := I;
             Item.Col := J;
             Item.Before := CellState(ASheet, I, J);
-            Change.Lost := Change.Lost + [Item];
+            Records.Add(Item);
           end;
+      Change.Lost := Records.ToArray;
+      Records.Clear;
       for var Item in Change.Lost do
         Put(ASheet, Item.Row, Item.Col, Default(TCellState));
     end;
@@ -2420,8 +2730,9 @@ begin
       Item.Col := Formula.Area.Left;
       Item.Before.Formula := Formula.Text;
       Item.After.Formula := Text;
-      Change.Formulas := Change.Formulas + [Item];
+      Records.Add(Item);
     end;
+    Change.Formulas := Records.ToArray;
     for var Item in Change.Formulas do
       SetFormulaText(Item.Sheet, Item.Row, Item.Col, Item.After.Formula);
     for var I := 0 to High(FNames) do
@@ -3106,7 +3417,7 @@ begin
   ASheet.FLayout := ALayout.Copied;
 end;
 
-procedure TSheetBook.EndLoad;
+procedure TSheetBook.EndLoad(AIsAll: Boolean);
 begin
   Dec(FLoading);
   if FLoading > 0 then
@@ -3118,7 +3429,10 @@ begin
         if (Node.Kind = nkCall) and (FindSheetFunction(Node.Text) = nil) or
           ((Node.Kind = nkName) and (FindNameTree(Node.Text, Formula.Sheet) = nil)) then
           Formula.IsForeign := True;
-  RelinkAll;
+  if AIsAll then
+    FNeedsRelink := True
+  else
+    RelinkAll;
   for var Formula in FFormulas do
     if Formula.IsVolatile or Formula.Sheet.ValueAt(Formula.Area.Top, Formula.Area.Left)^.IsEmpty then
       Await(Formula);

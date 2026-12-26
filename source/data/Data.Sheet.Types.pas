@@ -63,6 +63,8 @@ type
 
   TSheetStyle = record
     FontName: string;
+    { 'minor' or 'major': FontName came from the theme of the file. Another name set since then parts them }
+    FontScheme: string;
     { in points }
     FontSize: Double;
     Bold: Boolean;
@@ -199,6 +201,7 @@ end;
 class function TSheetStyle.Standard: TSheetStyle;
 begin
   Result.FontName := '맑은 고딕';
+  Result.FontScheme := '';
   Result.FontSize := 11;
   Result.Bold := False;
   Result.Italic := False;
@@ -220,7 +223,7 @@ end;
 
 function TSheetStyle.Key: string;
 begin
-  Result := FontName + '|' + PlainNumber(FontSize) + '|' + IntToStr(Ord(Bold) + Ord(Italic) * 2 + Ord(Underline) * 4 +
+  Result := FontName + '|' + FontScheme + '|' + PlainNumber(FontSize) + '|' + IntToStr(Ord(Bold) + Ord(Italic) * 2 + Ord(Underline) * 4 +
     Ord(Strike) * 8 + Ord(Wrap) * 16) + '|' + IntToStr(FontColor) + '|' + IntToStr(Fill) + '|' +
     IntToStr(Ord(HAlign) * 10 + Ord(VAlign)) + '|' + IntToStr(Indent) + '|' + NumberFormat;
   for var Side := Low(TSheetSide) to High(TSheetSide) do

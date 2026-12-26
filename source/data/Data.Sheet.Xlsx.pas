@@ -62,6 +62,9 @@ type
     FLosses: TList<string>;
     { pixels a digit is wide in the usual font, the unit of the widths in the file }
     FDigitWidth: Integer;
+    FNeedsAll: Boolean;
+    procedure KeepTheme(const APart: string; const AData: TBytes);
+    procedure ReadThemeFont(var AStyle: TSheetStyle);
     function ReadColor(AXml: TXmlReader; AUsual: Integer): Integer;
     procedure ReadTheme;
     procedure ReadStyles;
@@ -74,6 +77,8 @@ type
     constructor Create(ABook: TSheetBook; const AFileName: string);
     destructor Destroy; override;
     procedure Read;
+    { the file wants its formulas worked out when it is opened }
+    property NeedsAll: Boolean read FNeedsAll;
   end;
 
   TXlsxWriter = class
@@ -178,6 +183,46 @@ begin
     Result := Tinted(Result, Tint);
 end;
 
+{ '' of a kind that is not known }
+function PictureType(const AName: string): string;
+begin
+  case LowerCase(ExtractFileExt(AName)) of
+    '.jpg', '.jpeg': Result := 'image/jpeg';
+    '.png': Result := 'image/png';
+    '.gif': Result := 'image/gif';
+    '.bmp': Result := 'image/bmp';
+    '.tif', '.tiff': Result := 'image/tiff';
+    '.emf': Result := 'image/x-emf';
+    '.wmf': Result := 'image/x-wmf';
+  else
+    Result := '';
+  end;
+end;
+
+{ with the pictures its fills are made of. A theme whose parts are not all there would be a broken file: none then }
+procedure TXlsxReader.KeepTheme(const APart: string; const AData: TBytes);
+begin
+  var Part: TSheetFilePart;
+  Part.Name := APart;
+  Part.Data := AData;
+  var Parts: TArray<TSheetFilePart> := [Part];
+  var Slash := APart.LastIndexOf('/');
+  Part.Name := APart.Substring(0, Slash + 1) + '_rels/' + APart.Substring(Slash + 1) + '.rels';
+  if FFile.TryReadPart(Part.Name, Part.Data) then
+  begin
+    Parts := Parts + [Part];
+    var Found := autofree FFile.ReadRels(APart);
+    for var Item in Found.Values do
+    begin
+      Part.Name := Item.Key;
+      if (PictureType(Part.Name) = '') or not FFile.TryReadPart(Part.Name, Part.Data) then
+        Exit;
+      Parts := Parts + [Part];
+    end;
+  end;
+  FBook.Theme := Parts;
+end;
+
 procedure TXlsxReader.ReadTheme;
 const
   { in the order a style counts them }
@@ -193,6 +238,7 @@ begin
   var Part := PartOf(FFile.WorkbookPart, 'theme');
   if (Part = '') or not FFile.TryReadPart(Part, Data) then
     Exit;
+  KeepTheme(Part, Data);
   var Xml := autofree TXmlReader.Create(Data);
   var At := -1;
   while Xml.Next <> xtEof do
@@ -215,6 +261,23 @@ begin
     else if Xml.NameIs('sysClr') then
       FTheme[At] := StrToIntDef('$' + Xml.Attr('lastClr'), FTheme[At]);
   end;
+end;
+
+{ a font of the theme has the name the theme gives it, not the one written beside it }
+procedure TXlsxReader.ReadThemeFont(var AStyle: TSheetStyle);
+begin
+  if AStyle.FontScheme = '' then
+    Exit;
+  var IsMajor := AStyle.FontScheme = 'major';
+  if FBook.ThemeFont[IsMajor] = '' then
+  begin
+    var Name := XlsxThemeFontName(FFile, AStyle.FontScheme);
+    FBook.ThemeFont[IsMajor] := if Name = '' then AStyle.FontName else Name;
+  end;
+  AStyle.FontName := FBook.ThemeFont[IsMajor];
+  { a theme that cannot be written: nothing may point to it }
+  if (FBook.Theme = nil) and (PartOf(FFile.WorkbookPart, 'theme') <> '') then
+    AStyle.FontScheme := '';
 end;
 
 procedure TXlsxReader.ReadStyles;
@@ -243,7 +306,10 @@ begin
       if Xml.NameIs('fonts') or Xml.NameIs('fills') or Xml.NameIs('borders') or Xml.NameIs('cellXfs') then
         Part := ptNone
       else if (Part = ptFonts) and Xml.NameIs('font') then
-        Fonts := Fonts + [Style]
+      begin
+        ReadThemeFont(Style);
+        Fonts := Fonts + [Style];
+      end
       else if (Part = ptFills) and Xml.NameIs('fill') then
         Fills := Fills + [Fill]
       else if (Part = ptBorders) and Xml.NameIs('border') then
@@ -272,6 +338,8 @@ begin
           Style := TSheetStyle.Standard
         else if Xml.NameIs('name') then
           Style.FontName := Xml.Attr('val')
+        else if Xml.NameIs('scheme') then
+          Style.FontScheme := if (Xml.Attr('val') = 'minor') or (Xml.Attr('val') = 'major') then Xml.Attr('val') else ''
         else if Xml.NameIs('sz') then
         begin
           if not TryPlainNumber(Xml.Attr('val'), Style.FontSize) then
@@ -634,7 +702,16 @@ begin
     var Xml := autofree TXmlReader.Create(Data);
     while Xml.Next <> xtEof do
       if Xml.Token = xtStart then
-        if Xml.NameIs('workbookView') then
+        if Xml.NameIs('calcPr') then
+        begin
+          FNeedsAll := IsOn(Xml, 'fullCalcOnLoad', False);
+          FBook.IsIterating := IsOn(Xml, 'iterate', False);
+          FBook.MaxIterations := EnsureRange(StrToIntDef(Xml.Attr('iterateCount'), 100), 1, 32767);
+          var Change: Double;
+          if TryPlainNumber(Xml.Attr('iterateDelta'), Change) then
+            FBook.MaxChange := Abs(Change);
+        end
+        else if Xml.NameIs('workbookView') then
         begin
           var At := StrToIntDef(Xml.Attr('activeTab'), 0);
           if (At < Length(Sheets)) and (Sheets[At] <> nil) then
@@ -680,7 +757,7 @@ begin
   finally
     if ABook.SheetCount = 0 then
       ABook.AddSheet;
-    ABook.EndLoad;
+    ABook.EndLoad(Reader.NeedsAll);
   end;
 end;
 
@@ -746,7 +823,8 @@ begin
     var Font := '<font>' + (if Style.Bold then '<b/>' else '') + (if Style.Italic then '<i/>' else '') +
       (if Style.Strike then '<strike/>' else '') + (if Style.Underline then '<u/>' else '') + '<sz val="' + PlainNumber(Style.FontSize) + '"/>' +
       (if Style.FontColor = NoColor then '' else ColorXml('color', Style.FontColor)) + '<name val="' +
-      XmlEscape(Style.FontName, True) + '"/></font>';
+      XmlEscape(Style.FontName, True) + '"/>' + (if FBook.HasThemeFont(Style) then '<scheme val="' + Style.FontScheme + '"/>' else '') +
+      '</font>';
     var Fill := if Style.Fill = NoColor then Fills[0] else
       '<fill><patternFill patternType="solid">' + ColorXml('fgColor', Style.Fill) + '<bgColor indexed="64"/></patternFill></fill>';
     var Border := '<border>';
@@ -961,7 +1039,22 @@ begin
         Add('xl/worksheets/sheet' + Number + '.xml', SheetXml(FBook.Sheet(I), I));
       end;
       Rels := Rels + '<Relationship Id="rIdStyles" Type="' + Relations + '/styles" Target="styles.xml"/><Relationship Id="rIdTexts" Type="' +
-        Relations + '/sharedStrings" Target="sharedStrings.xml"/></Relationships>';
+        Relations + '/sharedStrings" Target="sharedStrings.xml"/>';
+      if FBook.Theme <> nil then
+      begin
+        var Place := '/' + FBook.Theme[0].Name.TrimLeft(['/']);
+        Types := Types + '<Override PartName="' + XmlEscape(Place, True) +
+          '" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>';
+        Rels := Rels + '<Relationship Id="rIdTheme" Type="' + Relations + '/theme" Target="' + XmlEscape(Place, True) + '"/>';
+        for var I := 0 to High(FBook.Theme) do
+        begin
+          Place := FBook.Theme[I].Name.TrimLeft(['/']);
+          Zip.Add(FBook.Theme[I].Data, Place, zcDeflate);
+          if PictureType(Place) <> '' then
+            Types := Types + '<Override PartName="/' + XmlEscape(Place, True) + '" ContentType="' + PictureType(Place) + '"/>';
+        end;
+      end;
+      Rels := Rels + '</Relationships>';
       var Names := '';
       for var Item in FBook.Names do
         Names := Names + '<definedName name="' + XmlEscape(Item.Name, True) + '"' + (if Item.Sheet <> nil then ' localSheetId="' +
@@ -971,7 +1064,9 @@ begin
         Names := '<definedNames>' + Names + '</definedNames>';
       Add('xl/workbook.xml', '<workbook xmlns="' + Main + '" xmlns:r="' + Relations + '"><bookViews><workbookView activeTab="' +
         IntToStr(EnsureRange(FBook.ActiveAt, 0, FBook.SheetCount - 1)) + '"/></bookViews><sheets>' + Sheets + '</sheets>' + Names +
-        '<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>');
+        { what is iterated goes on from its values: to work it out again would change them }
+        '<calcPr calcId="191029"' + (if FBook.IsIterating then ' iterate="1" iterateCount="' + IntToStr(FBook.MaxIterations) +
+        '" iterateDelta="' + PlainNumber(FBook.MaxChange) + '"' else ' fullCalcOnLoad="1"') + '/></workbook>');
       Add('xl/_rels/workbook.xml.rels', Rels);
       Add('xl/styles.xml', StylesXml);
       var Texts := autofree TStringBuilder.Create;
