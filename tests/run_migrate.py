@@ -536,6 +536,41 @@ def asking_checks():
     server.shutdown()
 
 
+# GDI+ by Delphi's units, by their old names: an object that a unit frees which was there before GDI+ was started, and
+# a project that has units of those names itself
+
+@side_by_side
+def gdiplus_checks():
+    drawing = ('unit Draws; interface uses Windows, SysUtils, Classes, GDIPAPI, GDIPOBJ, GDIPUTIL, Kept; procedure Run; implementation\n'
+               'procedure Run; var Bitmap: TGPBitmap; Graphics: TGPGraphics; Pen: TGPPen; Brush: TGPSolidBrush; Font: TGPFont; Encoder: TGUID; Color: ARGB; Lines: TStringList; Status: TStatus; begin\n'
+               'Bitmap := TGPBitmap.Create(40, 30, PixelFormat32bppARGB); Graphics := TGPGraphics.Create(Bitmap); Graphics.SetSmoothingMode(SmoothingModeAntiAlias); Graphics.Clear(MakeColor(255, 255, 255));\n'
+               'Pen := TGPPen.Create(MakeColor(255, 0, 0), 5); Pen.SetDashStyle(DashStyleSolid); Graphics.DrawLine(Pen, 0, 10, 40, 10); Brush := TGPSolidBrush.Create(aclBlue); Graphics.FillRectangle(Brush, MakeRect(0, 20, 40, 10));\n'
+               "Font := TGPFont.Create('Arial', 8); Graphics.DrawString('x', -1, Font, MakePoint(1.0, 1.0), Brush); Font.Free; Brush.Free; Pen.Free; Graphics.Free;\n"
+               "GetEncoderClsid('image/png', Encoder); Status := Bitmap.Save(ParamStr(1), Encoder, nil); Bitmap.Free; Lines := TStringList.Create; Lines.Add(GetStatus(Status));\n"
+               'Bitmap := TGPBitmap.Create(ParamStr(1)); Bitmap.GetPixel(20, 10, Color); Lines.Add(IntToHex(Color, 8)); Bitmap.GetPixel(20, 25, Color); Lines.Add(IntToHex(Color, 8));\n'
+               'Late := Bitmap; Lines.SaveToFile(ParamStr(2)); Lines.Free; end; end.')
+    kept = 'unit Kept; interface var Late: TObject; implementation initialization finalization Late.Free; end.'
+    code, result = lumi('migrate', source('gdiplus', {
+        'Drawing.dpr': "program Drawing; {$APPTYPE CONSOLE} uses Kept in 'Kept.pas', Draws in 'Draws.pas'; begin Run; end.", 'Kept.pas': kept, 'Draws.pas': drawing}),
+        '--adapters', f'--out={WORK / "gdiplus-out"}')
+    check(code == 0 and result['ok'] and not result['migrate'].get('todo'), 'GDI+: nothing left to do', result)
+    code, result = lumi('build', WORK / 'gdiplus-out')
+    check(code == 0, 'GDI+: the project builds', result['diagnostics'])
+    if code == 0:
+        said = WORK / 'gdiplus.txt'
+        run = subprocess.run([next((WORK / 'gdiplus-out').rglob('Drawing.exe')), WORK / 'gdiplus.png', said], timeout=60)
+        check(run.returncode == 0 and said.is_file() and said.read_text('utf-8-sig').split() == ['Ok', 'FFFF0000', 'FF0000FF'],
+              'GDI+: draws, saves, reads, and an object freed last does no harm', (run.returncode, said.read_text('utf-8-sig') if said.is_file() else 'nothing said'))
+    own = 'unit GDIPAPI; interface const Answer = 42; implementation end.'
+    code, result = lumi('migrate', source('gdiplus-own', {
+        'Own.dpr': "program Own; {$APPTYPE CONSOLE} uses GDIPAPI in 'GDIPAPI.pas', Asks in 'Asks.pas'; begin Halt(Asked); end.", 'GDIPAPI.pas': own,
+        'Asks.pas': 'unit Asks; interface function Asked: Integer; implementation uses SysUtils, GDIPAPI; function Asked: Integer; begin Result := Answer; end; end.'}), '--adapters', f'--out={WORK / "gdiplus-own-out"}')
+    built, output = lumi('build', WORK / 'gdiplus-own-out')
+    made = next((WORK / 'gdiplus-own-out').rglob('Own.exe'), None)
+    check(code == 0 and built == 0 and made and subprocess.run([made], timeout=60).returncode == 42 and not list((WORK / 'gdiplus-own-out').rglob('Winapi.GDIP*.pas')),
+          "GDI+: a project's own unit of that name stays", (result, output))
+
+
 # members with another name here, and those that are a call
 
 @side_by_side

@@ -7648,6 +7648,21 @@ begin
   var OwnUnits: TArray<string> := nil;
   var Named: TArray<Boolean>;
   SetLength(Named, Own.Count);
+  { a word that begins with what stands before a name in uses means a unit: not Delphi's when the project has one of that name }
+  for var I := 0 to Own.Count - 1 do
+    for var J := Own.O[I].A['words'].Count - 1 downto 0 do
+    begin
+      var Word_ := Own.O[I].A['words'].S[J];
+      var UnitWord := Word_.TrimLeft([' ', ',', '.', #9, #10]);
+      if UnitWord = Word_ then
+        Continue;
+      for var FileName in Concat(Units.ToStringArray, LibraryUnits.ToStringArray) do
+        if SameText(ExtractFileName(FileName), UnitWord + '.pas') then
+        begin
+          Own.O[I].A['words'].Delete(J);
+          Break;
+        end;
+    end;
   { the units that declare a class, each between line ends }
   var DeclaringUnits := autofree TDictionary<string, string>.Create;
   for var FileName in Concat(Units.ToStringArray, LibraryUnits.ToStringArray, Programs.ToStringArray) do

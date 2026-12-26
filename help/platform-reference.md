@@ -702,7 +702,7 @@ that form alone.
   gets `DelphiRichEdit.pas`, one with a `TImage` gets `DelphiImage.pas`,
   one with a `TTreeView` gets `DelphiTree.pas`, one with a `TCheckBox` or a `TRadioButton` gets `DelphiCheckBox.pas`,
   one with a `TDBCheckBox` gets `DelphiDBCheckBox.pas`, one with a `TOpenDialog` or another of Delphi's dialogs gets `DelphiDialogs.pas`, one with a `TMetafile` gets `DelphiMetafile.pas`, one with `TIdHTTP` gets `DelphiIndy.pas`, one with Delphi's
-  JSON classes gets `DelphiJson.pas`.
+  JSON classes gets `DelphiJson.pas`, one with GDI+ by Delphi's names gets `Winapi.GDIPAPI.pas`, `Winapi.GDIPOBJ.pas` and `Winapi.GDIPUTIL.pas`.
   `help\delphi-components.md` explains them.
 - `--ask-delphi=<new folder>` converts nothing: it writes `AskDelphi.dpr`, a program for the Delphi that has the
   project's libraries. Run there, it writes what the units without a source declare to `interfaces`, a folder for

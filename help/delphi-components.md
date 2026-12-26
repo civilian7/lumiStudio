@@ -167,6 +167,21 @@ The rest of Indy (`TIdTCPClient`, `TIdFTP`, `TIdSMTP`, the servers) is not cover
 A project that uses `DBXJSON` or `System.JSON` gets `DelphiJson.pas`: `TJSONObject`, `TJSONArray`, `TJSONPair` and the values, with
 Delphi's rules about who frees what. `TJSONReader`, `TJSONWriter` and the reflection classes are not covered.
 
+## Delphi's GDI+ units
+
+With `--adapters`, a project that uses `GDIPAPI`, `GDIPOBJ` or `GDIPUTIL` (with or without `Winapi.`) gets units of those names:
+the flat functions, the classes (`TGPGraphics`, `TGPBitmap`, `TGPPen` and the others) and the helpers such as `GetEncoderClsid`.
+They draw with the GDI+ of Windows, so the result is the same as Delphi's. `Winapi.GDIPOBJ` starts and stops GDI+; an object
+that is freed after that does no harm.
+
+- `Clone` gives an object of the class it is called on.
+- `GetFamilies` and `MeasureCharacterRanges` look at the length of the array they are given: one that is too short is
+  `InvalidParameter`, and nothing is written behind it.
+- `TGPMetafile.Create` with a handle alone asks the handle whether it is a metafile or a device context.
+- The functions for DirectDraw surfaces are not there, and neither are those that came with GDI+ 1.1 (effects, histograms).
+
+A project that has a unit of one of these names itself keeps its own. New code draws with the platform's `TCanvas`.
+
 ## Libraries with a source
 
 With `--lib` and `--adapters` together, the units of those folders that your project uses come along, in the folder
