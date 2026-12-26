@@ -9,13 +9,22 @@ unit DelphiGrid;
 
   Not the same: OnDrawCell is not asked for the header. SetEditText is told once, when the editor closes, not at each key;
   Esc leaves the cell as it was. A column that is made a list, a number with buttons or a date (Columns[I].EditorKind,
-  ColumnType) keeps TGrid's editor: InplaceEditor is for the cells that are text. }
+  ColumnType) keeps TGrid's editor: InplaceEditor is for the cells that are text.
+
+  The mouse: the fixed cells are not selected. goColMoving and goRowMoving let the user drag columns by their title and rows
+  by their fixed cells, goColSizing and goRowSizing let them be sized there; they are sized while the mouse moves, so
+  ColWidthsChanged and RowHeightsChanged come more than once. With goRowMoving, Alt+Up and Alt+Down move the row as well.
+  Rows are not moved while the grid is sorted, filtered or grouped.
+
+  FGridState is what the pressed mouse does. A grid of the project's own may write gsNormal into it: the drag that goes on
+  is dropped at the next mouse message, before it does anything more. Anything else that is written starts nothing, and is
+  what the mouse does again at the next message. }
 
 interface
 
 uses
   Winapi.Windows, System.Classes, System.SysUtils, System.Types, System.Generics.Collections, Vcl.Graphics, Vcl.Direct2D,
-  Vcl.WinControls, Vcl.Controls, Vcl.Edit, Vcl.Mask, Vcl.Grid, Vcl.GridEditors;
+  Winapi.Messages, Vcl.WinControls, Vcl.Controls, Vcl.Edit, Vcl.Mask, Vcl.Grid, Vcl.GridEditors;
 
 type
   TGridOption = (goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goRangeSelect, goDrawFocusSelected, goRowSizing,
@@ -25,8 +34,29 @@ type
   TGridDrawingStyle = (gdsClassic, gdsThemed, gdsGradient);
   TGridDrawStateKind = (gdSelected, gdFocused, gdFixed, gdRowSelected, gdHotTrack, gdPressed);
   TGridDrawState = set of TGridDrawStateKind;
+  { what the pressed mouse does }
+  TGridState = (gsNormal, gsSelecting, gsRowSizing, gsColSizing, gsRowMoving, gsColMoving);
   TGridCoord = record
     X, Y: Integer;
+  end;
+  TGetExtentsFunc = function(Index: Longint): Integer of object;
+  { where the columns, or the rows, are on the window, in its pixels. The lines are within the cells here:
+    EffectiveLineWidth is 0 }
+  TGridAxisDrawInfo = record
+    EffectiveLineWidth: Integer;
+    { the end of the fixed cells, of those that are seen, and of the window for them }
+    FixedBoundary: Integer;
+    GridBoundary: Integer;
+    GridExtent: Integer;
+    LastFullVisibleCell: Longint;
+    FullVisBoundary: Integer;
+    FixedCellCount: Integer;
+    FirstGridCell: Integer;
+    GridCellCount: Integer;
+    GetExtent: TGetExtentsFunc;
+  end;
+  TGridDrawInfo = record
+    Horz, Vert: TGridAxisDrawInfo;
   end;
   TGridRect = record
     case Integer of
@@ -38,7 +68,7 @@ type
   TSelectCellEvent = procedure(Sender: TObject; ACol, ARow: Integer; var CanSelect: Boolean) of object;
   TGetEditEvent = procedure(Sender: TObject; ACol, ARow: Integer; var Value: string) of object;
   TSetEditEvent = procedure(Sender: TObject; ACol, ARow: Integer; const Value: string) of object;
-  { Delphi's name, for a handler's type: rows and columns are not moved through it here }
+  TFixedCellClickEvent = procedure(Sender: TObject; ACol, ARow: Integer) of object;
   TMovedEvent = procedure(Sender: TObject; FromIndex, ToIndex: Integer) of object;
 
   TDrawGrid = class;
@@ -98,6 +128,20 @@ type
     FOnGetEditText: TGetEditEvent;
     FOnSetEditText: TSetEditEvent;
     FOnTopLeftChanged: TNotifyEvent;
+    FOnColumnMoved, FOnRowMoved: TMovedEvent;
+    FOnFixedCellClick: TFixedCellClickEvent;
+    FAreSizesKnown: Boolean;
+    FKnownRowCount: Integer;
+    FKnownWidths: TArray<Integer>;
+    FIsMovingColumn, FAreHeightsHeld: Boolean;
+    FIsFixedPressed: Boolean;
+    FPressedCell: TGridCoord;
+    FShowsSizing: Boolean;
+    FCursorBefore: TCursor;
+    procedure SettleState;
+    function ColExtent(AIndex: Longint): Integer;
+    function RowExtent(AIndex: Longint): Integer;
+    procedure CheckMoved(AIndex, AFirst, ACount: Integer);
     procedure SetEditorMode(AValue: Boolean);
     function IsEditingNow: Boolean;
     procedure MoveFromEditor(AKey: Word; AShift: TShiftState);
@@ -144,7 +188,50 @@ type
     procedure SetColWidthsText(const AValue: string);
     procedure SetRowHeightsText(const AValue: string);
   protected
+    { see above }
+    FGridState: TGridState;
     function TextOf(ACol, ARow: Integer): string; virtual;
+    { what is kept beside the cells moves with them }
+    procedure CellsMoved(AIsRow: Boolean; AFrom, ATo: Integer); virtual;
+    procedure PointerActionStarted; override;
+    procedure CancelPointerTracking; override;
+    function DoExtraMouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer): Boolean; override;
+    function DoExtraMouseMove(AShift: TShiftState; AX, AY: Integer): Boolean; override;
+    procedure DoExtraMouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    function CanMoveColumn(ACol: Integer): Boolean; override;
+    function FindInsertCol(AX: Integer): Integer; override;
+    procedure MoveColumn(FromIndex, ToIndex: Integer); override;
+    procedure RowWasMoved(AFrom, ATo: Integer); override;
+    procedure RowHeightWasSet(ARow: Integer); override;
+    procedure LayoutMayHaveChanged; override;
+    { Delphi's. After a column or a row was moved, by the user or in code: the current cell and Objects went along }
+    procedure ColumnMoved(FromIndex, ToIndex: Longint); virtual;
+    procedure RowMoved(FromIndex, ToIndex: Longint); virtual;
+    { after widths, heights or counts are others than before; once for all of a BeginUpdate }
+    procedure ColWidthsChanged; virtual;
+    procedure RowHeightsChanged; virtual;
+    procedure SizeChanged(OldColCount, OldRowCount: Longint); virtual;
+    procedure FixedCellClick(ACol, ARow: Longint); virtual;
+    { what a press at X, Y would size: State is gsColSizing or gsRowSizing, and Index the column or the row. Asked when the
+      mouse is pressed, and for the cursor when it moves. SizingPos is the edge and SizingOfs its distance from the mouse;
+      changing these two does nothing }
+    procedure CalcSizingState(X, Y: Integer; var State: TGridState; var Index: Longint; var SizingPos, SizingOfs: Integer;
+      var FixedInfo: TGridDrawInfo); virtual;
+    procedure CalcDrawInfo(var DrawInfo: TGridDrawInfo);
+    { makes the cell the current one if SelectCell lets it. Without MoveAnchor the selection reaches from where it began to
+      the cell (goRangeSelect); without Show the grid does not scroll to it }
+    procedure MoveColRow(ACol, ARow: Longint; MoveAnchor, Show: Boolean);
+    { the same, seen, and a click }
+    procedure FocusCell(ACol, ARow: Longint; MoveAnchor: Boolean);
+    { opens the editor with a character in place of the text }
+    procedure ShowEditorChar(Ch: Char);
+    procedure InvalidateCol(ACol: Longint);
+    { of the columns and the rows that are seen, within the window }
+    function GetGridWidth: Integer;
+    function GetGridHeight: Integer;
+    property GridWidth: Integer read GetGridWidth;
+    property GridHeight: Integer read GetGridHeight;
     procedure DoSelectionChanged; override;
     procedure TopRowChanged; override;
     { Delphi's, for a grid of the project's own that overrides them. Each asks its event }
@@ -184,6 +271,11 @@ type
     function CellRect(ACol, ARow: Integer): TRect; reintroduce;
     procedure MouseToCell(X, Y: Integer; var ACol, ARow: Integer);
     function MouseCoord(X, Y: Integer): TGridCoord;
+    { False while the grid is sorted, filtered or grouped. The titles are no row that can be moved }
+    function MoveRow(FromIndex, ToIndex: Longint): Boolean; reintroduce;
+    procedure InvalidateCell(ACol, ARow: Integer); reintroduce;
+    procedure InvalidateRow(ARow: Integer); reintroduce;
+    property GridState: TGridState read FGridState;
     { of the cell that is drawn, in OnDrawCell }
     property Canvas: TCanvas read GetCanvas;
     property Col: Integer read GetCol write SetCol;
@@ -221,6 +313,10 @@ type
     property OnGetEditText: TGetEditEvent read FOnGetEditText write FOnGetEditText;
     property OnSetEditText: TSetEditEvent read FOnSetEditText write FOnSetEditText;
     property OnTopLeftChanged: TNotifyEvent read FOnTopLeftChanged write FOnTopLeftChanged;
+    property OnColumnMoved: TMovedEvent read FOnColumnMoved write FOnColumnMoved;
+    property OnRowMoved: TMovedEvent read FOnRowMoved write FOnRowMoved;
+    { with goFixedColClick for the fixed columns, goFixedRowClick for the titles; a press that drags is no click }
+    property OnFixedCellClick: TFixedCellClickEvent read FOnFixedCellClick write FOnFixedCellClick;
   end;
 
   TStringGrid = class(TDrawGrid)
@@ -238,6 +334,7 @@ type
     procedure SetRowLines(AIndex: Integer; AValue: TStrings);
   protected
     function TextOf(ACol, ARow: Integer): string; override;
+    procedure CellsMoved(AIsRow: Boolean; AFrom, ATo: Integer); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -480,7 +577,7 @@ begin
   inherited DefaultColWidth := 64;
   FixedCols := 1;
   FFixedRows := 1;
-  AllowRowMove := False;
+  Indicator.SelectColumnOnHeaderClick := False;
   HookDrawing;
   inherited OnEdit := AskText;
   inherited OnEditCommitted := TellText;
@@ -488,6 +585,8 @@ begin
   SetOptions([goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goRangeSelect]);
   ColCount := 5;
   RowCount := 5;
+  LayoutMayHaveChanged;
+  FAreSizesKnown := True;
 end;
 
 destructor TDrawGrid.Destroy;
@@ -566,9 +665,14 @@ procedure TDrawGrid.SetColWidth(ACol, AValue: Integer);
 begin
   if (ACol < 0) or (ACol >= Columns.Count) then
     Exit;
-  Columns[ACol].Visible := AValue > 0;
-  if AValue > 0 then
-    Columns[ACol].Width := AValue;
+  BeginUpdate;
+  try
+    Columns[ACol].Visible := AValue > 0;
+    if AValue > 0 then
+      Columns[ACol].Width := AValue;
+  finally
+    EndUpdate;
+  end;
 end;
 
 function TDrawGrid.GetDefaultColWidth: Integer;
@@ -579,8 +683,13 @@ end;
 procedure TDrawGrid.SetDefaultColWidth(AValue: Integer);
 begin
   inherited DefaultColWidth := AValue;
-  for var I := 0 to Columns.Count - 1 do
-    ColWidths[I] := AValue;
+  BeginUpdate;
+  try
+    for var I := 0 to Columns.Count - 1 do
+      ColWidths[I] := AValue;
+  finally
+    EndUpdate;
+  end;
 end;
 
 function TDrawGrid.GetDefaultRowHeight: Integer;
@@ -590,8 +699,12 @@ end;
 
 procedure TDrawGrid.SetDefaultRowHeight(AValue: Integer);
 begin
+  if (AValue = DefaultRowHeight) and (AValue = HeaderHeight) then
+    Exit;
   inherited DefaultRowHeight := AValue;
   HeaderHeight := AValue;
+  if FAreSizesKnown then
+    RowHeightsChanged;
 end;
 
 procedure TDrawGrid.SetFixedRows(AValue: Integer);
@@ -602,10 +715,15 @@ begin
     Exit;
   { the count stays: a row more or less of it is the header }
   var Count := RowCount;
-  FFixedRows := AValue;
-  ShowHeader := AValue > 0;
-  inherited FixedRows := if AValue > 0 then AValue - 1 else 0;
-  RowCount := Count;
+  BeginUpdate;
+  try
+    FFixedRows := AValue;
+    ShowHeader := AValue > 0;
+    inherited FixedRows := if AValue > 0 then AValue - 1 else 0;
+    RowCount := Count;
+  finally
+    EndUpdate;
+  end;
 end;
 
 function TDrawGrid.GetColor: TColor;
@@ -662,7 +780,8 @@ begin
     Include(Ours, goGridLinesHorzOnly);
   inherited Options := Ours;
   RowResizable := goRowSizing in AValue;
-  SelectionMode := if goRowSelect in AValue then smRow else smCell;
+  AllowRowMove := goRowMoving in AValue;
+  SelectionMode := if goRowSelect in AValue then smRow else if goRangeSelect in AValue then smRange else smCell;
 end;
 
 procedure TDrawGrid.SetGridLineWidth(AValue: Integer);
@@ -699,10 +818,14 @@ end;
 
 procedure TDrawGrid.SetRowHeight(ARow, AValue: Integer);
 begin
-  if ARow < HeaderRows then
-    HeaderHeight := AValue
+  if ARow >= HeaderRows then
+    ActualRowHeight[ARow - HeaderRows] := AValue
   else
-    ActualRowHeight[ARow - HeaderRows] := AValue;
+  if AValue <> HeaderHeight then
+  begin
+    HeaderHeight := AValue;
+    RowHeightWasSet(-1);
+  end;
 end;
 
 function TDrawGrid.GetSelection: TGridRect;
@@ -822,16 +945,29 @@ end;
 procedure TDrawGrid.SetColWidthsText(const AValue: string);
 begin
   var Numbers := NumbersIn(AValue);
-  for var I := 0 to High(Numbers) do
-    ColWidths[I] := Numbers[I];
+  BeginUpdate;
+  try
+    for var I := 0 to High(Numbers) do
+      ColWidths[I] := Numbers[I];
+  finally
+    EndUpdate;
+  end;
 end;
 
 procedure TDrawGrid.SetRowHeightsText(const AValue: string);
 begin
   var Numbers := NumbersIn(AValue);
-  for var I := 0 to High(Numbers) do
-    if I < RowCount then
-      RowHeights[I] := Numbers[I];
+  if Numbers = nil then
+    Exit;
+  FAreHeightsHeld := True;
+  try
+    for var I := 0 to High(Numbers) do
+      if I < RowCount then
+        RowHeights[I] := Numbers[I];
+  finally
+    FAreHeightsHeld := False;
+  end;
+  RowHeightsChanged;
 end;
 
 procedure TDrawGrid.SetOnDrawCell(AValue: TDrawCellEvent);
@@ -848,6 +984,486 @@ type
 begin
   var Drawing: TDrawCellMethod := DrawCell;
   Result := TMethod(Drawing).Code <> @TDrawGrid.DrawCell;
+end;
+
+{ ---- moving, sizing and the pressed mouse ---- }
+
+function MovedIndex(AIndex, AFrom, ATo: Integer): Integer;
+begin
+  Result := AIndex;
+  if AIndex = AFrom then
+    Result := ATo
+  else
+  if (AIndex > AFrom) and (AIndex <= ATo) then
+    Dec(Result)
+  else
+  if (AIndex < AFrom) and (AIndex >= ATo) then
+    Inc(Result);
+end;
+
+procedure TDrawGrid.CellsMoved(AIsRow: Boolean; AFrom, ATo: Integer);
+begin
+end;
+
+procedure TDrawGrid.CheckMoved(AIndex, AFirst, ACount: Integer);
+begin
+  if (AIndex < AFirst) or (AIndex >= ACount) then
+    raise EInvalidOperation.CreateFmt('%s: %d is no column or row that can be moved to or from', [Name, AIndex]);
+end;
+
+procedure TDrawGrid.ColumnMoved(FromIndex, ToIndex: Longint);
+begin
+  if Assigned(FOnColumnMoved) then
+    FOnColumnMoved(Self, FromIndex, ToIndex);
+end;
+
+procedure TDrawGrid.RowMoved(FromIndex, ToIndex: Longint);
+begin
+  if Assigned(FOnRowMoved) then
+    FOnRowMoved(Self, FromIndex, ToIndex);
+end;
+
+procedure TDrawGrid.ColWidthsChanged;
+begin
+end;
+
+procedure TDrawGrid.RowHeightsChanged;
+begin
+end;
+
+procedure TDrawGrid.SizeChanged(OldColCount, OldRowCount: Longint);
+begin
+end;
+
+procedure TDrawGrid.FixedCellClick(ACol, ARow: Longint);
+begin
+  if Assigned(FOnFixedCellClick) then
+    FOnFixedCellClick(Self, ACol, ARow);
+end;
+
+{ dragged, moved in code, or undone: all of it comes here }
+procedure TDrawGrid.MoveColumn(FromIndex, ToIndex: Integer);
+begin
+  if FromIndex = ToIndex then
+    Exit;
+  CheckMoved(FromIndex, 0, Columns.Count);
+  CheckMoved(ToIndex, 0, Columns.Count);
+  var Column := Columns[FromIndex];
+  FIsMovingColumn := True;
+  try
+    inherited;
+  finally
+    FIsMovingColumn := False;
+  end;
+  { the text that is being edited was refused: nothing was moved }
+  if Columns[ToIndex] <> Column then
+    Exit;
+  FLastCol := MovedIndex(FLastCol, FromIndex, ToIndex);
+  CellsMoved(False, FromIndex, ToIndex);
+  ColumnMoved(FromIndex, ToIndex);
+  LayoutMayHaveChanged;
+end;
+
+function TDrawGrid.MoveRow(FromIndex, ToIndex: Longint): Boolean;
+begin
+  Result := FromIndex = ToIndex;
+  if Result then
+    Exit;
+  CheckMoved(FromIndex, HeaderRows, RowCount);
+  CheckMoved(ToIndex, HeaderRows, RowCount);
+  HideEditor;
+  if IsEditing then
+    Exit;
+  AllowRowMove := True;
+  try
+    Result := inherited MoveRow(FromIndex - HeaderRows, ToIndex - HeaderRows);
+  finally
+    AllowRowMove := goRowMoving in FOptions;
+  end;
+end;
+
+{ TGrid makes the moved row the current one: here the current cell stays on its row }
+procedure TDrawGrid.RowWasMoved(AFrom, ATo: Integer);
+begin
+  inherited;
+  FLastRow := MovedIndex(FLastRow, AFrom, ATo);
+  if FLastRow < inherited RowCount then
+    MoveCurrentTo(inherited Col, FLastRow, False, False);
+  CellsMoved(True, AFrom + HeaderRows, ATo + HeaderRows);
+  RowMoved(AFrom + HeaderRows, ATo + HeaderRows);
+  { they went with the rows }
+  var First := if AFrom < ATo then AFrom else ATo;
+  var Last := if AFrom < ATo then ATo else AFrom;
+  for var I := First + 1 to Last do
+    if ActualRowHeight[I] <> ActualRowHeight[First] then
+    begin
+      RowHeightsChanged;
+      Break;
+    end;
+end;
+
+procedure TDrawGrid.RowHeightWasSet(ARow: Integer);
+begin
+  inherited;
+  if FAreSizesKnown and not FAreHeightsHeld then
+    RowHeightsChanged;
+end;
+
+procedure TDrawGrid.LayoutMayHaveChanged;
+begin
+  inherited;
+  if FIsMovingColumn or (csDestroying in ComponentState) then
+    Exit;
+  var OldColCount := Length(FKnownWidths);
+  var OldRowCount := FKnownRowCount;
+  var AreWidthsOther := False;
+  for var I := 0 to Columns.Count - 1 do
+    if (I < OldColCount) and (FKnownWidths[I] <> ColWidths[I]) then
+    begin
+      AreWidthsOther := True;
+      Break;
+    end;
+  var IsSizeOther := (OldColCount <> Columns.Count) or (OldRowCount <> RowCount);
+  if not AreWidthsOther and not IsSizeOther then
+    Exit;
+  { known before it is told: a method that changes them again is told of its own change only }
+  FKnownRowCount := RowCount;
+  SetLength(FKnownWidths, Columns.Count);
+  for var I := 0 to Columns.Count - 1 do
+    FKnownWidths[I] := ColWidths[I];
+  if not FAreSizesKnown then
+    Exit;
+  if IsSizeOther then
+    SizeChanged(OldColCount, OldRowCount);
+  if AreWidthsOther then
+    ColWidthsChanged;
+end;
+
+function StateOf(AAction: TGridPointerAction): TGridState;
+begin
+  case AAction of
+    gpaSelectCells:
+      Result := gsSelecting;
+    gpaSizeColumn:
+      Result := gsColSizing;
+    gpaSizeRow:
+      Result := gsRowSizing;
+    gpaMoveColumn:
+      Result := gsColMoving;
+    gpaMoveRow:
+      Result := gsRowMoving;
+  else
+    Result := gsNormal;
+  end;
+end;
+
+procedure TDrawGrid.PointerActionStarted;
+begin
+  inherited;
+  FGridState := StateOf(PointerAction);
+end;
+
+procedure TDrawGrid.CancelPointerTracking;
+begin
+  if PointerAction <> gpaNone then
+    Cursor := crDefault;
+  inherited;
+  FGridState := gsNormal;
+  FIsFixedPressed := False;
+end;
+
+{ gsNormal, written by a grid of the project's own while the mouse drags: the drag ends here }
+procedure TDrawGrid.SettleState;
+begin
+  if (FGridState = gsNormal) and (PointerAction <> gpaNone) then
+    CancelPointerTracking;
+  FGridState := StateOf(PointerAction);
+end;
+
+function TDrawGrid.ColExtent(AIndex: Longint): Integer;
+begin
+  Result := ScaleValue(ColWidths[AIndex]);
+end;
+
+function TDrawGrid.RowExtent(AIndex: Longint): Integer;
+begin
+  Result := if AIndex < HeaderRows then ScaleValue(HeaderHeight) else inherited CellRect(0, AIndex - HeaderRows).Height;
+  { a row that is not seen has no rectangle }
+  if Result = 0 then
+    Result := ScaleValue(RowHeights[AIndex]);
+end;
+
+procedure TDrawGrid.CalcDrawInfo(var DrawInfo: TGridDrawInfo);
+
+  procedure Fill(var AAxis: TGridAxisDrawInfo);
+  begin
+    AAxis.EffectiveLineWidth := 0;
+    AAxis.GridBoundary := AAxis.FixedBoundary;
+    AAxis.FullVisBoundary := AAxis.FixedBoundary;
+    AAxis.LastFullVisibleCell := AAxis.FirstGridCell;
+    for var I := AAxis.FirstGridCell to AAxis.GridCellCount - 1 do
+    begin
+      var CellEnd := AAxis.GridBoundary + AAxis.GetExtent(I);
+      if CellEnd > AAxis.GridExtent then
+      begin
+        AAxis.GridBoundary := AAxis.GridExtent;
+        Break;
+      end;
+      AAxis.GridBoundary := CellEnd;
+      AAxis.FullVisBoundary := CellEnd;
+      AAxis.LastFullVisibleCell := I;
+    end;
+  end;
+
+begin
+  DrawInfo.Horz.GetExtent := ColExtent;
+  DrawInfo.Horz.FixedCellCount := FixedCols;
+  DrawInfo.Horz.FirstGridCell := LeftCol;
+  DrawInfo.Horz.GridCellCount := ColCount;
+  DrawInfo.Horz.GridExtent := GetDataRight;
+  DrawInfo.Horz.FixedBoundary := IndicatorOffset;
+  for var I := 0 to FixedCols - 1 do
+    if I < ColCount then
+      Inc(DrawInfo.Horz.FixedBoundary, ColExtent(I));
+  Fill(DrawInfo.Horz);
+
+  DrawInfo.Vert.GetExtent := RowExtent;
+  DrawInfo.Vert.FixedCellCount := FFixedRows;
+  DrawInfo.Vert.FirstGridCell := TopRow;
+  DrawInfo.Vert.GridCellCount := RowCount;
+  DrawInfo.Vert.GridExtent := DataBottom;
+  DrawInfo.Vert.FixedBoundary := FixedRowsTop;
+  for var I := HeaderRows to FFixedRows - 1 do
+    if I < RowCount then
+      Inc(DrawInfo.Vert.FixedBoundary, RowExtent(I));
+  Fill(DrawInfo.Vert);
+end;
+
+function TDrawGrid.GetGridWidth: Integer;
+begin
+  var Info: TGridDrawInfo;
+  CalcDrawInfo(Info);
+  Result := Info.Horz.GridBoundary;
+end;
+
+function TDrawGrid.GetGridHeight: Integer;
+begin
+  var Info: TGridDrawInfo;
+  CalcDrawInfo(Info);
+  Result := Info.Vert.GridBoundary;
+end;
+
+procedure TDrawGrid.CalcSizingState(X, Y: Integer; var State: TGridState; var Index: Longint; var SizingPos, SizingOfs: Integer;
+  var FixedInfo: TGridDrawInfo);
+begin
+  State := gsNormal;
+  Index := -1;
+  SizingPos := 0;
+  SizingOfs := 0;
+  if (goColSizing in FOptions) and (HeaderRows > 0) and (X > FixedInfo.Horz.FixedBoundary) and (Y < FixedInfo.Vert.FixedBoundary) then
+  begin
+    { the fixed rows below the titles are no header of TGrid's, their edges are the same }
+    var Found := ColResizeEdgeAt(X, if Y < FixedRowsTop then Y else FixedRowsTop - 1);
+    if Found < FixedCols then
+      Exit;
+    State := gsColSizing;
+    Index := Found;
+    SizingPos := CellRect(Found, 0).Right;
+    SizingOfs := SizingPos - X;
+  end
+  else
+  if (goRowSizing in FOptions) and (X < FixedInfo.Horz.FixedBoundary) and (Y > FixedInfo.Vert.FixedBoundary) and (Y < FixedInfo.Vert.GridExtent) then
+  begin
+    var RowEnd := FixedInfo.Vert.FixedBoundary;
+    for var I := FixedInfo.Vert.FirstGridCell to FixedInfo.Vert.GridCellCount - 1 do
+    begin
+      Inc(RowEnd, FixedInfo.Vert.GetExtent(I));
+      if RowEnd > Y + ScaleValue(4) then
+        Exit;
+      if RowEnd < Y - ScaleValue(4) then
+        Continue;
+      State := gsRowSizing;
+      Index := I;
+      SizingPos := RowEnd;
+      SizingOfs := RowEnd - Y;
+      Exit;
+    end;
+  end;
+end;
+
+{ the fixed cells are what the user sizes and moves columns and rows by. The titles that nothing is done to here are TGrid's
+  header: it sorts and filters if the project turned that on }
+function TDrawGrid.DoExtraMouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer): Boolean;
+begin
+  FIsFixedPressed := False;
+  Result := inherited;
+  if Result or (AButton <> mbLeft) or (csDesigning in ComponentState) or (AX >= GetDataRight) or (AY >= DataBottom) then
+    Exit;
+
+  var Info: TGridDrawInfo;
+  CalcDrawInfo(Info);
+  var State := gsNormal;
+  var Index, EdgePos, EdgeDistance: Integer;
+  CalcSizingState(AX, AY, State, Index, EdgePos, EdgeDistance, Info);
+  if (State = gsColSizing) and (Index >= 0) and (Index < Columns.Count) then
+  begin
+    StartSizingColumn(Index, AX);
+    Exit(True);
+  end;
+  if (State = gsRowSizing) and (Index >= HeaderRows) and (Index < RowCount) then
+  begin
+    StartSizingRow(Index - HeaderRows, AY);
+    Exit(True);
+  end;
+
+  var Cell := MouseCoord(AX, AY);
+  if (Cell.X < 0) or ((Cell.X >= FixedCols) and (Cell.Y >= FFixedRows)) then
+    Exit;
+  { one that is checked or pushed is no title }
+  if (Cell.Y >= HeaderRows) and (Columns[Cell.X].EditorKind in [ekCheckBox, ekButton]) then
+    Exit;
+  FIsFixedPressed := True;
+  FPressedCell := Cell;
+  if Cell.Y >= FFixedRows then
+  begin
+    if (goRowMoving in FOptions) and CanMoveRows then
+      StartMovingRow(Cell.Y - HeaderRows);
+    Exit(True);
+  end;
+  { TGrid would size a column here that is not to be sized }
+  if (Cell.Y >= HeaderRows) or (ColResizeEdgeAt(AX, AY) >= 0) then
+  begin
+    if CanMoveColumn(Cell.X) then
+      StartMovingColumn(Cell.X, AX, AY);
+    Result := True;
+  end;
+end;
+
+function TDrawGrid.DoExtraMouseMove(AShift: TShiftState; AX, AY: Integer): Boolean;
+begin
+  SettleState;
+  Result := inherited;
+  if Result or (csDesigning in ComponentState) then
+    Exit;
+  case PointerAction of
+    gpaMoveRow:
+      begin
+        { not among the fixed rows }
+        var Cell := MouseCoord(AX, AY);
+        Result := (Cell.Y >= 0) and (Cell.Y < FFixedRows);
+      end;
+    gpaNone:
+      begin
+        var Info: TGridDrawInfo;
+        CalcDrawInfo(Info);
+        var State := gsNormal;
+        var Index, EdgePos, EdgeDistance: Integer;
+        CalcSizingState(AX, AY, State, Index, EdgePos, EdgeDistance, Info);
+        if State in [gsColSizing, gsRowSizing] then
+        begin
+          if not FShowsSizing then
+            FCursorBefore := Cursor;
+          FShowsSizing := True;
+          Cursor := if State = gsColSizing then crHSplit else crVSplit;
+          Exit(True);
+        end;
+        if FShowsSizing then
+        begin
+          FShowsSizing := False;
+          Cursor := FCursorBefore;
+        end;
+        { TGrid would show that a column can be sized here }
+        Result := ColResizeEdgeAt(AX, AY) >= 0;
+      end;
+  end;
+end;
+
+procedure TDrawGrid.DoExtraMouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
+begin
+  SettleState;
+  inherited;
+end;
+
+procedure TDrawGrid.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  var IsClick := FIsFixedPressed and (Button = mbLeft) and (PointerAction = gpaNone);
+  FIsFixedPressed := False;
+  try
+    if IsClick then
+    begin
+      var Cell := MouseCoord(X, Y);
+      if (Cell.X = FPressedCell.X) and (Cell.Y = FPressedCell.Y) and
+         (((goFixedColClick in FOptions) and (Cell.X < FixedCols)) or ((goFixedRowClick in FOptions) and (Cell.Y < FFixedRows))) then
+        FixedCellClick(Cell.X, Cell.Y);
+    end;
+    inherited;
+  finally
+    FGridState := gsNormal;
+  end;
+end;
+
+function TDrawGrid.CanMoveColumn(ACol: Integer): Boolean;
+begin
+  Result := inherited CanMoveColumn(ACol) and (goColMoving in FOptions) and (ACol >= FixedCols);
+end;
+
+{ not among the fixed columns }
+function TDrawGrid.FindInsertCol(AX: Integer): Integer;
+begin
+  Result := inherited FindInsertCol(AX);
+  if Result < FixedCols then
+    Result := FixedCols;
+end;
+
+procedure TDrawGrid.MoveColRow(ACol, ARow: Longint; MoveAnchor, Show: Boolean);
+begin
+  if (ACol < 0) or (ACol >= ColCount) or (ARow < 0) or (ARow >= RowCount) then
+    raise EInvalidOperation.CreateFmt('%s: there is no cell %d, %d', [Name, ACol, ARow]);
+  { the titles are no cells of TGrid's }
+  if (ARow < HeaderRows) or not MaySelect(ACol, ARow) then
+    Exit;
+  MoveCurrentTo(if goRowSelect in FOptions then FixedCols else ACol, ARow - HeaderRows, not MoveAnchor, Show);
+  FLastCol := inherited Col;
+  FLastRow := inherited Row;
+end;
+
+procedure TDrawGrid.FocusCell(ACol, ARow: Longint; MoveAnchor: Boolean);
+begin
+  MoveColRow(ACol, ARow, MoveAnchor, True);
+  Click;
+end;
+
+procedure TDrawGrid.ShowEditorChar(Ch: Char);
+begin
+  ShowEditor;
+  if IsEditing and Assigned(FInplaceEdit) and FInplaceEdit.Visible then
+  begin
+    FInplaceEdit.SelectAll;
+    PostMessage(FInplaceEdit.Handle, WM_CHAR, Ord(Ch), 0);
+  end;
+end;
+
+procedure TDrawGrid.InvalidateCell(ACol, ARow: Integer);
+begin
+  if ARow < HeaderRows then
+    Invalidate
+  else
+    inherited InvalidateCell(ACol, ARow - HeaderRows);
+end;
+
+procedure TDrawGrid.InvalidateRow(ARow: Integer);
+begin
+  if ARow < HeaderRows then
+    Invalidate
+  else
+    inherited InvalidateRow(ARow - HeaderRows);
+end;
+
+{ the window is drawn as a whole }
+procedure TDrawGrid.InvalidateCol(ACol: Longint);
+begin
+  if (ACol >= 0) and (ACol < Columns.Count) and Columns[ACol].Visible then
+    Invalidate;
 end;
 
 { asked for each cell only when someone draws }
@@ -1221,6 +1837,23 @@ end;
 function TStringGrid.TextOf(ACol, ARow: Integer): string;
 begin
   Result := GetCell(ACol, ARow);
+end;
+
+procedure TStringGrid.CellsMoved(AIsRow: Boolean; AFrom, ATo: Integer);
+begin
+  inherited;
+  var Pairs := FObjects.ToArray;
+  FObjects.Clear;
+  for var Pair in Pairs do
+  begin
+    var ObjectCol := Integer(Pair.Key shr 32);
+    var ObjectRow := Integer(Pair.Key and $FFFFFFFF);
+    if AIsRow then
+      ObjectRow := MovedIndex(ObjectRow, AFrom, ATo)
+    else
+      ObjectCol := MovedIndex(ObjectCol, AFrom, ATo);
+    FObjects.Add(KeyOf(ObjectCol, ObjectRow), Pair.Value);
+  end;
 end;
 
 procedure TStringGrid.DeleteRow(ARow: Integer);

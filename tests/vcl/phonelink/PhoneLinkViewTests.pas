@@ -1,8 +1,8 @@
 ﻿unit PhoneLinkViewTests;
 
 { TPhoneLinkView on a window that is shown: the QR code it draws is read back from the picture of the window and is
-  the link's address; the lines under it follow what the link does. The pictures stay beside the test program
-  (phonelink-*.bmp). }
+  the link's address; the lines under it follow what the link does. The pictures are in the folder of TestPictures;
+  LUMI_KEEP_SHOTS keeps them. }
 
 interface
 
@@ -15,6 +15,7 @@ uses
   fpcunit,
   testregistry,
   TestChk,
+  TestPictures,
   Vcl.WinControls,
   Vcl.WinForms,
   Vcl.Controls,
@@ -131,7 +132,7 @@ end;
 function TPhoneLinkViewTests.Shoot(const AName: string): string;
 begin
   Pump(300);
-  Result := ExtractFilePath(ParamStr(0)) + 'phonelink-' + AName + '.bmp';
+  Result := PictureFile('phonelink-' + AName + '.bmp');
   FForm.SaveScreenshot(Result);
 end;
 
