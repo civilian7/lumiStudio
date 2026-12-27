@@ -4236,6 +4236,7 @@ implementation
 
   uses
     sysconst,
+    System.Internal.FloatText,
     System.Internal.WinDirs,
     System.Internal.LeakTrack;
 
@@ -7218,11 +7219,14 @@ begin
     end;
 end;
 
-function DigitsText(const ADigits: ShortString; ADecimalPoint: Integer; ANegative: Boolean): ShortString;
+{ ADigits, at most 18 of them, as a whole number; the value is that * 10^(ADecimalPoint-Length(ADigits)) }
+function DigitsWhole(const ADigits: ShortString): UInt64;
+var
+  I: Integer;
 begin
-  Result:='0.'+ADigits+'E'+ShortString(IntToStr(ADecimalPoint));
-  if ANegative then
-    Result:='-'+Result;
+  Result:=0;
+  for I:=1 to Length(ADigits) do
+    Result:=Result*10+UInt64(Ord(ADigits[I])-Ord('0'));
 end;
 
 const
@@ -7235,14 +7239,16 @@ function RoundDecimalDigits(const AValue: Double; ADecimals: Integer; AMode: TDe
   ANegative: Boolean): Double; noinline;
 var
   LDigits: ShortString;
-  LPoint, LCode: Integer;
+  LPoint: Integer;
 begin
   AValue.ShortestDigits(AValue,LDigits,LPoint);
   if not RoundDigits(LDigits,LPoint,ANegative,ADecimals,AMode) then
     Exit(AValue);
   if LDigits='' then
     Exit(0);
-  Val(DigitsText(LDigits,LPoint,ANegative),Result,LCode);
+  Result:=ScaledToDouble(DigitsWhole(LDigits),LPoint-Length(LDigits));
+  if ANegative then
+    Result:=-Result;
 end;
 
 function RoundDecimal(const AValue: Double; ADecimals: Integer; AMode: TDecimalRounding): Double;
@@ -7303,7 +7309,7 @@ end;
 function RoundDecimal(const AValue: Single; ADecimals: Integer; AMode: TDecimalRounding): Single;
 var
   LDigits: ShortString;
-  LPoint, LCode: Integer;
+  LPoint: Integer;
 begin
   if not AValue.ShortestDigits(AValue,LDigits,LPoint) then
     Exit(AValue);
@@ -7311,7 +7317,9 @@ begin
     Exit(AValue);
   if LDigits='' then
     Exit(0);
-  Val(DigitsText(LDigits,LPoint,AValue<0),Result,LCode);
+  Result:=ScaledToSingle(DigitsWhole(LDigits),LPoint-Length(LDigits));
+  if AValue<0 then
+    Result:=-Result;
 end;
 
 { ---------------------------------------------------------------------
@@ -9990,32 +9998,27 @@ begin
 end;
 
 
-{ The text the conversion itself wants: the ends trimmed, the decimal separator
-  replaced by a point, and narrowed to the ShortString that Val takes anyway on
-  the way to val_real.  Nothing is allocated on the way - the trim is a pair of
-  bounds rather than a copy, the separator becomes a point in the buffer
-  instead of in a copy-on-write of the caller's string, and the narrowing is
-  the one pass over the text there is.
+{ The number in S: the ends trimmed, the decimal separator (the first one) as its point.  Nothing is allocated on the
+  way - the trim is a pair of bounds.  The separator is not whitespace, whatever it is otherwise, so the trim stops there.
 
-  False is the answer the separator rules gave before any conversion was
-  attempted: a thousand separator in the text, or a point where the locale
-  separator is not a point.  The caller then leaves the value alone, as it did
-  before.  Text that cannot go into the buffer at all - a character outside
-  ASCII, or more characters than a ShortString holds - comes back as an empty
-  buffer, and so does text that is nothing but whitespace: the conversion
-  refuses those and zeroes the value, which is what it did with them before. }
-Function FloatTextToBuffer(Const S: String; Const FormatSettings: TFormatSettings;
-  Out Buf: ShortString): Boolean;
+  False: a thousand separator in the text or a point where the locale separator is not a point, and Value is left alone;
+  or what is left is no number, and Value is 0.  A Double or a Single is the one nearest to the text
+  (System.Internal.FloatText, not Val). }
+Function InternalTextToFloat(Const S: String; Out Value; ValueType: TFloatValue;
+  Const FormatSettings: TFormatSettings): Boolean;
 
 Var
-  I,L,Lo,Hi,N,P : Integer;
-  C,DS,TS : Char;
-  Src : PChar;
+  L,Lo,Hi,P,E : Integer;
+  DS,TS,Point : Char;
+  Buf : ShortString;
+  I : Integer;
 
 Begin
+  L:=Length(S);
+  if L=0 then
+    exit(false);
   DS:=FormatSettings.DecimalSeparator;
   TS:=FormatSettings.ThousandSeparator;
-  L:=Length(S);
   //ThousandSeparator not allowed as by Delphi specs
   if TS<>DS then
     if Pos(TS,S)<>0 then
@@ -10025,91 +10028,54 @@ Begin
     begin
       if Pos('.',S)<>0 then
         exit(False);
-      P:=Pos(DS,S);   { the first one, as before, and only that one }
+      P:=Pos(DS,S);
     end;
-  { the same ends Trim() would have cut.  The character that becomes the point
-    is not whitespace any more, whatever it was before, so the trim stops
-    there - which is what trimming after the replacement did. }
   Lo:=1;
   while (Lo<=L) and (Lo<>P) and (S[Lo]<=' ') do
     Inc(Lo);
   Hi:=L;
   while (Hi>=Lo) and (Hi<>P) and (S[Hi]<=' ') do
     Dec(Hi);
-  N:=Hi-Lo+1;
-  if N>High(Buf) then
-    N:=0;
-  Buf[0]:=AnsiChar(0);
-  Result:=True;
-  if N<=0 then
-    exit;
-  Src:=PChar(Pointer(S))+(Lo-1);
-  for I:=0 to N-1 do
-    begin
-      C:=Src[I];
-      if Ord(C)>$7f then
-        exit;   { val_real knows ASCII only, and the empty buffer says so }
-      Buf[I+1]:=AnsiChar(Ord(C));
-    end;
+  L:=Hi-Lo+1;
   if P>0 then
-    Buf[P-Lo+1]:='.';
-  Buf[0]:=AnsiChar(N);
-End;
+    Point:=DS
+  else
+    Point:='.';
 
-Function InternalTextToFloat(Const S: String; Out Value; ValueType: TFloatValue;
-  Const FormatSettings: TFormatSettings): Boolean;
-
-Var
-  E : Integer;
-  Buf : ShortString;
-
-Begin
-  if S = '' then
-    exit(false);
-  if not FloatTextToBuffer(S,FormatSettings,Buf) then
-    exit(false);
-  try
-    case ValueType of
-      fvCurrency:
-        Val(Buf,Currency(Value),E);
-      fvExtended:
-        Val(Buf,Extended(Value),E);
-      fvDouble:
-        Val(Buf,Double(Value),E);
-      fvSingle:
-        Val(Buf,Single(Value),E);
-      fvComp:
-        Val(Buf,Comp(Value),E);
-      fvReal:
-        Val(Buf,Real(Value),E);
-    end;
-  { on x87, a floating point exception may be pending in case of an invalid
-    input value -> trigger it now }
-  except
-    E:=1;
+  case ValueType of
+    fvDouble,fvExtended,fvReal:
+      Result:=TextToDouble(PChar(Pointer(S))+(Lo-1),L,Point,0,Double(Value));
+    fvSingle:
+      Result:=TextToSingle(PChar(Pointer(S))+(Lo-1),L,Point,0,Single(Value));
+  else
+    { a whole number of ten thousandths (Currency) or of ones (Comp): Val }
+    if L>High(Buf) then
+      L:=0;
+    for I:=1 to L do
+      begin
+        if Ord(S[Lo+I-1])>$7f then
+          begin
+            L:=0;
+            break;
+          end;
+        Buf[I]:=AnsiChar(Ord(S[Lo+I-1]));
+      end;
+    if (P>0) and (L>0) then
+      Buf[P-Lo+1]:='.';
+    Buf[0]:=AnsiChar(L);
+    if ValueType=fvCurrency then
+      Val(Buf,Currency(Value),E)
+    else
+      Val(Buf,Comp(Value),E);
+    Result:=(E=0);
   end;
-  Result:=(E=0);
 End;
 
 Function InternalTextToFloat(Const S: String; Out Value: Extended;
   Const FormatSettings: TFormatSettings): Boolean;
 
-Var
-  E : Integer;
-  Buf : ShortString;
 Begin
-  if S = '' then
-    exit(false);
-  if not FloatTextToBuffer(S,FormatSettings,Buf) then
-    exit(false);
-  try
-    Val(Buf,Value,E);
-  { on x87, a floating point exception may be pending in case of an invalid
-    input value -> trigger it now }
-  except
-    E:=1;
-  end;
-  Result:=(E=0);
+  Result:=InternalTextToFloat(S,Value,fvExtended,FormatSettings);
 End;
 
 {$IF SIZEOF(CHAR)=2}
@@ -10122,51 +10088,8 @@ end;
 
 Function TextToFloat(Buffer: PAnsiChar; Out Value; ValueType: TFloatValue; Const FormatSettings: TFormatSettings): Boolean;
 
-Var
-  E,P : Integer;
-  S : AnsiString;
-
 Begin
-  S:=StrPas(Buffer);
-  //ThousandSeparator not allowed as by Delphi specs
-  if (FormatSettings.ThousandSeparator <> FormatSettings.DecimalSeparator) and
-     (Pos(FormatSettings.ThousandSeparator, S) <> 0) then
-    begin
-      Result := False;
-      Exit;
-    end;
-  if (FormatSettings.DecimalSeparator <> '.') and
-     (Pos('.', S) <>0) then
-    begin
-      Result := False;
-      Exit;
-    end;
-
-  P:=Pos(FormatSettings.DecimalSeparator,S);
-  If (P<>0) Then
-    S[P] := '.';
-  s:=Trim(s);
-  try
-    case ValueType of
-      fvCurrency:
-        Val(S,Currency(Value),E);
-      fvExtended:
-        Val(S,Extended(Value),E);
-      fvDouble:
-        Val(S,Double(Value),E);
-      fvSingle:
-        Val(S,Single(Value),E);
-      fvComp:
-        Val(S,Comp(Value),E);
-      fvReal:
-        Val(S,Real(Value),E);
-    end;
-  { on x87, a floating point exception may be pending in case of an invalid
-    input value -> trigger it now }
-  except
-    E:=1;
-  end;
-  Result:=(E=0);
+  Result:=InternalTextToFloat(String(StrPas(Buffer)),Value,ValueType,FormatSettings);
 End;
 {$ENDIF}
 

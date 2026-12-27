@@ -1905,6 +1905,16 @@ begin
     LTextColorDefault := Theme('text.secondary');
   end;
 
+  if Enabled and FTransparent then
+  begin
+    KeepTextReadable(LStyle, ParentBgColor);
+  end
+  else
+  if Enabled and (FColor <> clNone) and not LStyle.BgOverChosen then
+  begin
+    KeepTextReadable(LStyle, FColor);
+  end;
+
   { 지정한 글자색은 앱의 스타일시트보다 먼저, 라벨 자신의 Style 보다는 나중이다 }
   if FTextColor <> clNone then
   begin

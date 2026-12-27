@@ -224,7 +224,7 @@ function XlsxIsDateFormatCode(const ACode: string): Boolean;
 /// <summary>내장 서식 번호가 날짜·시각인가.</summary>
 function XlsxIsBuiltinDateFormat(AId: Integer): Boolean;
 /// <summary>십진 실수 글자(xsd:double — 부호·소수점·지수)를 바르게 반올림해 읽는다. 꼴이 틀리거나 범위를 넘으면 False.</summary>
-/// <remarks>주의: RTL 의 StrToFloat 는 17자리 글자를 1 ulp 틀리게 읽는다 — 엑셀이 쓴 숫자를 그대로 되읽으려면 이것을 쓴다.</remarks>
+/// <remarks>읽는 값은 TryStrToFloat 와 같다. 다른 것은 받는 글이다 — Inf·Nan·「.」·「1E+」 는 셀의 수가 아니다.</remarks>
 function XlsxParseDouble(const AText: string; out AValue: Double): Boolean;
 
 implementation
@@ -234,6 +234,7 @@ uses
   System.IOUtils,
   System.Math,
   Winapi.Windows,
+  System.Internal.FloatText,
   Data.Excel.Xlsx.Xml,
   System.Lang;
 {$ENDREGION}
@@ -246,10 +247,6 @@ const
   CT_SHEET = 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml';
 
 {$REGION 'helpers'}
-var
-  // 10^0..10^22 — 모두 double 로 정확하다.
-  GPow10: array[0..22] of Double;
-
 function NormPart(const APart: string): string;
 begin
   Result := StringReplace(APart, '\', '/', [rfReplaceAll]);
@@ -541,11 +538,6 @@ begin
   end;
 end;
 
-function BufText(const ABuf: TDigitBuf): string;
-begin
-  SetString(Result, PChar(@ABuf.D[0]), ABuf.Len);
-end;
-
 // 가수 자리(앞 0 없음)와 지수를 고정소수 또는 지수 꼴로. AExpChar 가 지수 글자, AMinExpDigits 가 지수 최소 자릿수.
 function LayoutDigits(const ADigits: string; APow: Integer; ASci: Boolean; const AExpChar: string;
   AMinExpDigits: Integer): string;
@@ -628,128 +620,32 @@ begin
   end;
 end;
 
-// 십진 수 둘(글자 × 10^지수)을 같은 지수·같은 길이의 정수 글자로 맞춘다.
-procedure AlignDec(var A: string; AExpA: Integer; var B: string; AExpB: Integer);
+// 숫자 글자(18자리 이하)를 정수로.
+function DigitsWhole(const ADigits: string): UInt64;
 begin
-  var LExp := Min(AExpA, AExpB);
-  A := A + StringOfChar('0', AExpA - LExp);
-  B := B + StringOfChar('0', AExpB - LExp);
-  var LLen := Max(Length(A), Length(B));
-  A := StringOfChar('0', LLen - Length(A)) + A;
-  B := StringOfChar('0', LLen - Length(B)) + B;
-end;
-
-// 같은 길이의 십진 정수 글자 A - B(A >= B).
-function SubDec(const A, B: string): string;
-begin
-  SetLength(Result, Length(A));
-  var LBorrow := 0;
-  for var I := Length(A) downto 1 do
+  Result := 0;
+  for var I := 1 to Length(ADigits) do
   begin
-    var D := Ord(A[I]) - Ord(B[I]) - LBorrow;
-    LBorrow := 0;
-    if D < 0 then
-    begin
-      Inc(D, 10);
-      LBorrow := 1;
-    end;
-
-    Result[I] := Char(Ord('0') + D);
-  end;
-end;
-
-// 짧은 글자 ADigits × 10^AExp 를 바르게 반올림해 읽으면(IEEE 최근접·짝수) AValue 로 돌아오는가 — 정확히 잰다.
-// 주의: RTL 의 StrToFloat 는 바르게 반올림하지 않아 이 판정에 쓸 수 없다(17자리 정확한 글자도 1 ulp 틀리게 읽는다).
-function ReadsBack(AValue: Double; const ADigits: string; AExp: Integer): Boolean;
-begin
-  var LMant: UInt64;
-  var LExp2: Integer;
-  SplitDouble(AValue, LMant, LExp2);
-  var LBuf: TDigitBuf;
-  ExactDecimal(LMant, LExp2, LBuf);
-  var LVExp := LBuf.Exp10;
-
-  var A := ADigits;
-  var B := BufText(LBuf);
-  AlignDec(A, AExp, B, LVExp);
-  var LBelow := A < B;
-  var LDiff: string;
-  if LBelow then
-  begin
-    LDiff := SubDec(B, A);
-  end
-  else
-  begin
-    LDiff := SubDec(A, B);
-  end;
-
-  // 이웃까지 거리의 절반 — 가수가 2^52(2 의 거듭제곱)이면 아래쪽 간격이 반이다.
-  if LBelow and (LMant = UInt64(1) shl 52) and (LExp2 > -1074) then
-  begin
-    ExactDecimal(1, LExp2 - 2, LBuf);
-  end
-  else
-  begin
-    ExactDecimal(1, LExp2 - 1, LBuf);
-  end;
-
-  var LHalf := BufText(LBuf);
-  var LHalfExp := LBuf.Exp10;
-
-  AlignDec(LDiff, Min(AExp, LVExp), LHalf, LHalfExp);
-  Result := (LDiff < LHalf) or ((LDiff = LHalf) and not Odd(LMant));
-end;
-
-// 십진 ADigits × 10^AExp 와 AMant × 2^AExp2 를 비교한다(-1 작다, 0 같다, 1 크다).
-function CompareDecBin(const ADigits: string; AExp: Integer; AMant: UInt64; AExp2: Integer): Integer;
-begin
-  var LBuf: TDigitBuf;
-  ExactDecimal(AMant, AExp2, LBuf);
-  var A := ADigits;
-  var B := BufText(LBuf);
-  AlignDec(A, AExp, B, LBuf.Exp10);
-  if A < B then
-  begin
-    Result := -1;
-  end
-  else
-  begin
-    if A > B then
-    begin
-      Result := 1;
-    end
-    else
-    begin
-      Result := 0;
-    end;
+    Result := Result * 10 + UInt64(Ord(ADigits[I]) - Ord('0'));
   end;
 end;
 
 function XlsxParseDouble(const AText: string; out AValue: Double): Boolean;
 begin
   AValue := 0;
+  // 셀의 수로 쓸 수 있는 글만 — 숫자가 하나는 있고, 지수를 적었으면 지수에도 있다
   var LText := Trim(AText);
   var I := 1;
   var LLen := Length(LText);
-  var LNeg := False;
   if (I <= LLen) and CharInSet(LText[I], ['+', '-']) then
   begin
-    LNeg := LText[I] = '-';
     Inc(I);
   end;
 
-  // 자리(앞 0 뺌)와 10 지수
-  var LDigits := '';
-  var LExp := 0;
   var LAny := False;
   while (I <= LLen) and CharInSet(LText[I], ['0'..'9']) do
   begin
     LAny := True;
-    if (LDigits <> '') or (LText[I] <> '0') then
-    begin
-      LDigits := LDigits + LText[I];
-    end;
-
     Inc(I);
   end;
 
@@ -759,12 +655,6 @@ begin
     while (I <= LLen) and CharInSet(LText[I], ['0'..'9']) do
     begin
       LAny := True;
-      if (LDigits <> '') or (LText[I] <> '0') then
-      begin
-        LDigits := LDigits + LText[I];
-      end;
-
-      Dec(LExp);
       Inc(I);
     end;
   end;
@@ -777,155 +667,27 @@ begin
   if (I <= LLen) and CharInSet(LText[I], ['e', 'E']) then
   begin
     Inc(I);
-    var LExpNeg := False;
     if (I <= LLen) and CharInSet(LText[I], ['+', '-']) then
     begin
-      LExpNeg := LText[I] = '-';
       Inc(I);
     end;
 
-    var LExpVal := 0;
-    var LExpAny := False;
-    while (I <= LLen) and CharInSet(LText[I], ['0'..'9']) do
-    begin
-      LExpAny := True;
-      if LExpVal < 100000 then
-      begin
-        LExpVal := LExpVal * 10 + (Ord(LText[I]) - Ord('0'));
-      end;
-
-      Inc(I);
-    end;
-
-    if not LExpAny then
+    if (I > LLen) or not CharInSet(LText[LLen], ['0'..'9']) then
     begin
       Exit(False);
     end;
-
-    if LExpNeg then
-    begin
-      LExpVal := -LExpVal;
-    end;
-
-    Inc(LExp, LExpVal);
-  end;
-
+  end
+  else
   if I <= LLen then
   begin
     Exit(False);
   end;
 
-  // 끝 0 은 지수로 옮긴다.
-  while (Length(LDigits) > 0) and (LDigits[Length(LDigits)] = '0') do
-  begin
-    SetLength(LDigits, Length(LDigits) - 1);
-    Inc(LExp);
-  end;
-
-  if LDigits = '' then
+  Result := TextToDouble(PChar(LText), LLen, '.', 0, AValue) and not IsInfinite(AValue);
+  if not Result then
   begin
     AValue := 0;
-    if LNeg then
-    begin
-      AValue := -AValue;
-    end;
-
-    Exit(True);
   end;
-
-  if Length(LDigits) + LExp > 310 then
-  begin
-    Exit(False);
-  end;
-
-  if Length(LDigits) + LExp < -330 then
-  begin
-    AValue := 0;
-    Exit(True);
-  end;
-
-  // 15자리 이하·|지수| <= 22 는 곱하기·나누기 한 번이 바른 반올림이다(Clinger).
-  if (Length(LDigits) <= 15) and (LExp >= -22) and (LExp <= 22) then
-  begin
-    var LInt: Int64 := 0;
-    for var J := 1 to Length(LDigits) do
-    begin
-      LInt := LInt * 10 + (Ord(LDigits[J]) - Ord('0'));
-    end;
-
-    var LN: Double := LInt;
-    if LExp >= 0 then
-    begin
-      AValue := LN * GPow10[LExp];
-    end
-    else
-    begin
-      AValue := LN / GPow10[-LExp];
-    end;
-  end
-  else
-  begin
-    // RTL 로 가까운 값을 얻고, 이웃과의 중간점에 대어 정확한 값으로 옮긴다.
-    var LGuess: Double;
-    if not TryStrToFloat(LDigits + 'E' + IntToStr(LExp), LGuess, TFormatSettings.Invariant) or IsInfinite(LGuess) then
-    begin
-      LGuess := MaxDouble;
-    end;
-
-    for var LStep := 1 to 64 do
-    begin
-      var LMant: UInt64;
-      var LExp2: Integer;
-      SplitDouble(LGuess, LMant, LExp2);
-      // 위 중간점
-      var LUp := CompareDecBin(LDigits, LExp, 2 * LMant + 1, LExp2 - 1);
-      if (LUp > 0) or ((LUp = 0) and Odd(LMant)) then
-      begin
-        if LGuess = MaxDouble then
-        begin
-          Exit(False);
-        end;
-
-        var LBits := PUInt64(@LGuess)^ + 1;
-        LGuess := PDouble(@LBits)^;
-        Continue;
-      end;
-
-      if LGuess = 0 then
-      begin
-        Break;
-      end;
-
-      // 아래 중간점 — 가수가 2^52 면 아래 간격이 반이다.
-      var LDown: Integer;
-      if (LMant = UInt64(1) shl 52) and (LExp2 > -1074) then
-      begin
-        LDown := CompareDecBin(LDigits, LExp, 4 * LMant - 1, LExp2 - 2);
-      end
-      else
-      begin
-        LDown := CompareDecBin(LDigits, LExp, 2 * LMant - 1, LExp2 - 1);
-      end;
-
-      if (LDown < 0) or ((LDown = 0) and Odd(LMant)) then
-      begin
-        var LBits := PUInt64(@LGuess)^ - 1;
-        LGuess := PDouble(@LBits)^;
-        Continue;
-      end;
-
-      Break;
-    end;
-
-    AValue := LGuess;
-  end;
-
-  if LNeg then
-  begin
-    AValue := -AValue;
-  end;
-
-  Result := True;
 end;
 
 function XlsxFormatRoundTrip(AValue: Double): string;
@@ -935,57 +697,21 @@ begin
     Exit('0');
   end;
 
-  // 15자리 N × 10^k 는 |k| <= 22 이면 곱하기·나누기 한 번이 바르게 반올림한 읽기와 같다(Clinger) — 큰 수 없이 판정한다.
+  // 17자리면 어떤 double 도 되돌아온다. 그보다 짧게 되면 짧은 쪽을 쓴다.
   var LAbs := Abs(AValue);
-  var L15: string;
-  var LPow15: Integer;
-  RoundDigits(LAbs, 15, L15, LPow15);
-  var K := LPow15 - 14;
-  if (K >= -22) and (K <= 22) then
+  for var LPrec := 15 to 17 do
   begin
-    var LInt: Int64 := 0;
-    for var I := 1 to 15 do
+    var LDigits: string;
+    var LPow: Integer;
+    RoundDigits(LAbs, LPrec, LDigits, LPow);
+    if (LPrec = 17) or (ScaledToDouble(DigitsWhole(LDigits), LPow - (LPrec - 1)) = LAbs) then
     begin
-      LInt := LInt * 10 + (Ord(L15[I]) - Ord('0'));
-    end;
-
-    var LN: Double := LInt;
-    var LBack: Double;
-    if K >= 0 then
-    begin
-      LBack := LN * GPow10[K];
-    end
-    else
-    begin
-      LBack := LN / GPow10[-K];
-    end;
-
-    if LBack = LAbs then
-    begin
-      Result := LayoutDigits(L15, LPow15, (LPow15 < -7) or (LPow15 >= 21), 'E', 0);
+      Result := LayoutDigits(LDigits, LPow, (LPow < -7) or (LPow >= 21), 'E', 0);
       if AValue < 0 then
       begin
         Result := '-' + Result;
       end;
 
-      Exit;
-    end;
-  end;
-
-  // 17자리면 어떤 double 도 되돌아온다. 그보다 짧게 되면 짧은 쪽을 쓴다.
-  for var LPrec := 15 to 17 do
-  begin
-    var LDigits: string;
-    var LPow: Integer;
-    RoundDigits(Abs(AValue), LPrec, LDigits, LPow);
-    Result := LayoutDigits(LDigits, LPow, (LPow < -7) or (LPow >= 21), 'E', 0);
-    if AValue < 0 then
-    begin
-      Result := '-' + Result;
-    end;
-
-    if (LPrec = 17) or ReadsBack(Abs(AValue), LDigits, LPow - (LPrec - 1)) then
-    begin
       Exit;
     end;
   end;
@@ -1153,14 +879,6 @@ begin
   end;
 
   Result := True;
-end;
-procedure InitPow10;
-begin
-  GPow10[0] := 1;
-  for var I := 1 to High(GPow10) do
-  begin
-    GPow10[I] := GPow10[I - 1] * 10;
-  end;
 end;
 {$ENDREGION}
 
@@ -2629,7 +2347,6 @@ initialization
   BookResStrings[6].Res := @SXlsxStructureReadOnly; BookResStrings[6].Name := 'SXlsxStructureReadOnly';
   BookResStrings[7].Res := @SXlsxBadCellRef; BookResStrings[7].Name := 'SXlsxBadCellRef';
   RegisterLangStrings('Data.Excel.Xlsx.Book', BookResStrings);
-  InitPow10;
 
 finalization
   UnregisterLangStrings(BookResStrings);

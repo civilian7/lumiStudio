@@ -107,9 +107,18 @@ type
     procedure CreateNew_ReadsNoFile;
     procedure CreateForm_SetsTheVariableFirst;
     procedure WrongFile_IsNotToldLoaded;
+    procedure Components_AreTheApplicationsOnly;
+    procedure Commands_KeepTheirShortcuts;
   end;
 
 implementation
+
+{$REGION 'uses'}
+uses
+  System.UITypes,
+  Vcl.ShortCuts,
+  Vcl.ActionList;
+{$ENDREGION}
 
 var
   Steps: string;
@@ -319,6 +328,31 @@ begin
       TWrongForm.Create(nil);
     end, EFormFileError);
   Chk.AreEqual('', Steps);
+end;
+
+{ code from Delphi goes through a form's Components }
+procedure TFormLoadedTests.Components_AreTheApplicationsOnly;
+begin
+  var Plain := autofree TForm.CreateNew(nil);
+  Chk.AreEqual(0, Plain.ComponentCount, 'a form');
+  Plain.Commands.Add('test.one', 'Ctrl+Alt+F9', '', procedure begin end);
+  Chk.AreEqual(0, Plain.ComponentCount, 'with a command');
+
+  { A to D and the frame }
+  var Read := autofree TBaseForm.Create(nil);
+  Chk.AreEqual(5, Read.ComponentCount, 'from a file');
+end;
+
+procedure TFormLoadedTests.Commands_KeepTheirShortcuts;
+begin
+  var Form := autofree TForm.CreateNew(nil);
+  var Other := autofree TForm.CreateNew(nil);
+  var Ran := 0;
+  Form.Commands.Add('test.one', 'Ctrl+Alt+F9', '', procedure begin Inc(Ran); end);
+  Chk.IsTrue(ActionShortCut(Form, TextToShortCut('Ctrl+Alt+F9')));
+  Chk.AreEqual(1, Ran);
+  Chk.IsFalse(ActionShortCut(Form, TextToShortCut('Ctrl+Alt+F8')), 'another key');
+  Chk.IsFalse(ActionShortCut(Other, TextToShortCut('Ctrl+Alt+F9')), 'another form');
 end;
 
 initialization

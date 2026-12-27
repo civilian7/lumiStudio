@@ -25,13 +25,14 @@ end;
 Class Function TFLOATHELPER.Parse(const AString: string): FLOATTYPE; overload; inline; static;
 
 begin
-  Result:=StrToFloat(AString,DefaultFormatSettings);
+  Result:=Parse(AString,DefaultFormatSettings);
 end;
 
 Class Function TFLOATHELPER.Parse(const AString: string; const AFormatSettings: TFormatSettings): FLOATTYPE; overload; inline; static;
 
 begin
-  Result:=StrToFloat(AString,AFormatSettings);
+  if not TryStrToFloat(AString,Result,AFormatSettings) then
+    raise EConvertError.CreateFmt(SInvalidFloat,[AString]);
 end;
 
 Class Function TFLOATHELPER.Size: Integer; inline; static;
@@ -251,25 +252,13 @@ begin
   Result:=RoundTripText(Self,DefaultFormatSettings);
 end;
 
-{ the fewest significant digits that read back as the same value, from the Grisu core (FloatToStrF stops at
-  15 digits on Win64); when a shorter form reads back, rounding to the type's guaranteed digits already gives
-  it, so at most four tries. ADigits has no trailing zeros, the value is 0.ADigits * 10^ADecimalPoint; False
-  for NaN and the infinities }
+{ the fewest significant digits that read back as the same value, the nearest to it of those (FloatToStrF stops at 15
+  digits on Win64). ADigits has no trailing zeros, the value is 0.ADigits * 10^ADecimalPoint; False for NaN and the
+  infinities }
 Class Function TFLOATHELPER.ShortestDigits(const AValue: FLOATTYPE; out ADigits: ShortString; out ADecimalPoint: Integer): Boolean;
 
 var
-  LDigits: TSysFloatDigits;
-  LCount, LExponent, LClass, LTry, LMaxTry, I, LCode: Integer;
-  LNegative: Boolean;
-  LText: ShortString;
-  LBack: FLOATTYPE;
-  LBackDouble: Double;
-  LMantissa: Int64;
-  LScale: Integer;
-
-const
-  PowersOfTen: array[0..22] of Double = (1E0, 1E1, 1E2, 1E3, 1E4, 1E5, 1E6, 1E7, 1E8, 1E9, 1E10, 1E11, 1E12,
-    1E13, 1E14, 1E15, 1E16, 1E17, 1E18, 1E19, 1E20, 1E21, 1E22);
+  LPower: Integer;
 
 begin
   ADigits:='';
@@ -283,49 +272,8 @@ begin
     ADecimalPoint:=1;
     Exit;
     end;
-  case SizeOf(FLOATTYPE) of
-    4: begin LTry:=6; LMaxTry:=9; end;
-  else
-    LTry:=15;
-    LMaxTry:=17;
-  end;
-  repeat
-    SysFloatDigits(AValue,LTry,LDigits,LCount,LExponent,LNegative,LClass);
-    while (LCount>1) and (LDigits[LCount-1]=0) do
-      Dec(LCount);
-    SetLength(ADigits,LCount);
-    LMantissa:=0;
-    for I:=0 to LCount-1 do
-      begin
-      ADigits[I+1]:=AnsiChar(Ord('0')+LDigits[I]);
-      LMantissa:=LMantissa*10+LDigits[I];
-      end;
-    ADecimalPoint:=LExponent;
-    { a mantissa up to 2^53 and a power of ten up to 22 are both exact doubles, so one multiply or divide is the
-      correctly rounded reading (Clinger's fast path); otherwise read the text }
-    LScale:=LExponent-LCount;
-    if (LCount<=16) and (LMantissa<=9007199254740992) and (LScale>=-22) and (LScale<=22) then
-      begin
-      if LScale>=0 then
-        LBackDouble:=LMantissa*PowersOfTen[LScale]
-      else
-        LBackDouble:=LMantissa/PowersOfTen[-LScale];
-      if LNegative then
-        LBackDouble:=-LBackDouble;
-      LBack:=LBackDouble;
-      LCode:=0;
-      end
-    else
-      begin
-      LText:='0.'+ADigits+'E'+ShortString(IntToStr(LExponent));
-      if LNegative then
-        LText:='-'+LText;
-      Val(LText,LBack,LCode);
-      end;
-    if (LCode=0) and (LBack=AValue) then
-      Exit;
-    Inc(LTry);
-  until LTry>LMaxTry;
+  Str(ShortestDecimal(AValue,LPower),ADigits);
+  ADecimalPoint:=LPower+Length(ADigits);
 end;
 
 { the shortest text that reads back as the same value: Single(0.1) is '0.1' (Delphi: 0.100000001490116),

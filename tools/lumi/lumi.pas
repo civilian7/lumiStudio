@@ -3612,6 +3612,17 @@ begin
   end;
 end;
 
+{ Does the program file itself register style sheets or form texts? Then the form check runs its lines up to the first
+  form; else it runs none of them (Vcl.FormFile.Check.FormCheckAfterRegistration). }
+function ProgramRegistersForms(const AMain: string): Boolean;
+begin
+  var Lines := autofree TStringList.Create;
+  Lines.LoadFromFile(AMain, TEncoding.UTF8);
+  var Text := Lines.Text;
+  Result := (Pos('RegisterFormText', Text) > 0) or (Pos('RegisterFormStyle', Text) > 0) or
+    (Pos('RegisterAppStyle', Text) > 0);
+end;
+
 { the build checks the forms (--formcheck): PrepareFormsUnit made the unit that links the check }
 function ProjectHasForms: Boolean;
 begin
@@ -3679,6 +3690,7 @@ begin
     'interface' + LineEnding + LineEnding + 'implementation' + LineEnding + LineEnding +
     'uses' + LineEnding + '  ' + string.Join(', ', ['Vcl.FormFile', 'Vcl.FormFile.Check'] + Units + APackageUnits) + ';' + LineEnding + LineEnding +
     'initialization' + LineEnding +
+    (if (Length(AContained) = 0) and ProgramRegistersForms(AMain) then '  FormCheckAfterRegistration := True;' + LineEnding else '') +
     (if Length(Classes) > 0 then '  RegisterForms([' + string.Join(', ', Classes) + ']);' + LineEnding else '') + LineEnding +
     'end.' + LineEnding;
   var Path := DcuDir + FormsUnitName + '.pas';
@@ -3808,6 +3820,11 @@ begin
   Result := False;
 end;
 
+const
+  { how long the form check may take. It answers before the program's own lines (Vcl.FormFile.Check), so what waits
+    longer is code of a unit's initialization }
+  FormCheckLimit = 120 * 1000;
+
 { AIsPackage: a package does not run - the design host loads it and checks its forms (lumidesign packagecheck) }
 function FormCheck(AIsPackage: Boolean): Boolean;
 var
@@ -3821,10 +3838,35 @@ begin
   ForceDirectories(BuildDir);
   Report := BuildDir + 'formcheck.json';
   DeleteFile(Report);
-  if AIsPackage then
-    RunTool(ExtractFilePath(ParamStr(0)) + 'lumidesign.exe', ['packagecheck', OutputExe, Report], OutDir, Output)
-  else
-    RunTool(OutputExe, ['--formcheck', Report], OutDir, Output);
+  { on a desktop nobody sees: whatever a unit's initialization shows is not on the user's screen, nor waits there for
+    ever }
+  var Desktop: TOwnDesktop := nil;
+  try
+    Desktop := TOwnDesktop.Create;
+  except
+    { a session without one (a service): the check shows nothing itself }
+    on EOSError do
+      Desktop := nil;
+  end;
+  var IsStopped := False;
+  var Raw: RawByteString;
+  try
+    var DesktopName := if Assigned(Desktop) then Desktop.Name else '';
+    if AIsPackage then
+      RunCapture(ExtractFilePath(ParamStr(0)) + 'lumidesign.exe', ['packagecheck', OutputExe, Report], OutDir, True, nil, Raw,
+        FormCheckLimit, @IsStopped, DesktopName)
+    else
+      RunCapture(OutputExe, ['--formcheck', Report], OutDir, True, nil, Raw, FormCheckLimit, @IsStopped, DesktopName);
+  finally
+    Desktop.Free;
+  end;
+  Output := UTF8Decode(Raw);
+  if IsStopped then
+  begin
+    AddDiag(OutputExe, 0, 0, 'error', 'LUMI0003', Format('the form check did not end in %d seconds and was stopped: ' +
+      'the initialization of a unit waits for something (a message box, a connection)', [FormCheckLimit div 1000]));
+    Exit(False);
+  end;
   if not FileExists(Report) then
   begin
     AddDiag(OutputExe, 0, 0, 'error', 'LUMI0003', 'form check did not run: ' + Trim(Output));

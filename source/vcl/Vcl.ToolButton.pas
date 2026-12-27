@@ -205,6 +205,7 @@ begin
   var LPicture := GlyphPicture;
   var LGap := if Caption <> '' then Sc(CaptionGap) else 0;
   var LCaptionWidth := if Caption <> '' then D2D.TextWidth(Caption) else 0;
+  LGap := Max(0, Min(LGap, AContent.Width - LPicture.Width - LCaptionWidth));
   var LLeft := Max(AContent.Left, AContent.Left + (AContent.Width - LPicture.Width - LGap - LCaptionWidth) div 2);
   if ContentAlignment = taLeftJustify then
     LLeft := AContent.Left;
@@ -369,7 +370,7 @@ begin
     DrawGlyph(LContent, LFg)
   else
     DrawSegmentContent(D2D, LContent, Caption, IconName, LDisplay, IconSize, LFg, CurrentPPI,
-      ContentAlignment, not (bisDisabled in LState), LListIcon, CaptionGap);
+      ContentAlignment, not (bisDisabled in LState), LListIcon, CaptionGap, True);
 
   if FKind = tbkDropDown then
     DrawDropChevron(D2D, Rect(Width - DropWidth, 0, Width, Height), LFg, CurrentPPI);

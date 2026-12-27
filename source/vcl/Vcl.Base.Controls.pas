@@ -3558,9 +3558,13 @@ begin
       FOccluded := FTarget.CheckWindowState <> D2D1_WINDOW_STATE_NONE;
       if not FOccluded then
         FHiddenFrame := nil;
-      { nobody has it: once more, the other way }
+      { Windows threw that frame away: the same one at once, the other way. On the timer of an unseen window it came
+        250 ms later, and a picture taken before (PrintWindow, a thumbnail) had the bare window. }
       if FOccluded then
-        DeferPaint;
+      begin
+        FRendering := True;
+        HR := RenderUnseen;
+      end;
     end;
     FFramePainted := Succeeded(HR);
   finally

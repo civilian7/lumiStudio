@@ -11,6 +11,7 @@ uses
   System.Types,
   System.Math,
   System.UITypes,
+  System.TypInfo,
   System.Generics.Collections,
   fpcunit,
   testregistry,
@@ -25,6 +26,10 @@ uses
   Vcl.Themes,
   Vcl.ButtonTypes,
   Vcl.Buttons,
+  Vcl.Edit,
+  Vcl.Panel,
+  Vcl.CheckControls,
+  Vcl.Labels,
   Vcl.Grid,
   Vcl.TabStyleRenderer,
   Vcl.TabControl,
@@ -38,13 +43,18 @@ type
     FForm: TForm;
     FWasDark: Boolean;
     { AControl painted: the contrast of its text with the ground of AGround, or with the most frequent color (clNone) }
-    function Contrast(AControl: TCustomWinControl; AGround: TColor = clNone): Double;
+    function Contrast(AControl: TControl; AGround: TColor = clNone): Double;
     procedure Readable(const AWhat: string; AContrast: Double);
     procedure InBothThemes(ATest: TThreadMethod);
     procedure Pills;
     procedure Buttons;
     procedure Segments;
     procedure EmptyGrids;
+    procedure ThemeLeft;
+    procedure ColorGiven;
+    procedure OnColoredForm;
+    { a new edit, check box, label or group box with a text, on the form }
+    function Written(AClass: TControlClass): TControl;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -54,6 +64,9 @@ type
     procedure StateButtons_AreReadable;
     procedure SelectedSegment_IsReadable;
     procedure GridOfTheOtherTheme_IsReadable;
+    procedure UseThemeOff_GroundAndTextAreOfOneSide;
+    procedure ColorAlone_KeepsTheTextReadable;
+    procedure OnAColoredForm_TextIsReadable;
   end;
 
 implementation
@@ -80,13 +93,13 @@ begin
   end;
 end;
 
-function TTextContrastTests.Contrast(AControl: TCustomWinControl; AGround: TColor): Double;
+function TTextContrastTests.Contrast(AControl: TControl; AGround: TColor): Double;
 begin
-  FForm.HandleNeeded;
+  var Whole := autofree FForm.GetFormImage;
   var Picture := autofree TBitmap.Create;
   Picture.PixelFormat := pf32bit;
   Picture.SetSize(AControl.Width, AControl.Height);
-  AControl.PaintTo(Picture.Canvas, 0, 0);
+  Picture.Canvas.Draw(-AControl.Left, -AControl.Top, Whole);
 
   var Box := Rect(0, 0, Picture.Width, Picture.Height);
   if AGround <> clNone then
@@ -236,6 +249,80 @@ end;
 procedure TTextContrastTests.GridOfTheOtherTheme_IsReadable;
 begin
   InBothThemes(EmptyGrids);
+end;
+
+function TTextContrastTests.Written(AClass: TControlClass): TControl;
+begin
+  Result := AClass.Create(FForm);
+  Result.Parent := FForm;
+  Result.SetBounds(0, 0, 160, 40);
+  if Result is TGroupBox then
+    TGroupBox(Result).Border.Visible := False;
+  if Result is TEdit then
+    TEdit(Result).Text := 'MMMMMM'
+  else
+    SetStrProp(Result, 'Caption', 'MMMMMM');
+end;
+
+procedure TTextContrastTests.ThemeLeft;
+begin
+  for var ControlClass in TArray<TControlClass>([TEdit, TPanel, TCheckBox, TGroupBox]) do
+  begin
+    var Control := autofree Written(ControlClass);
+    SetOrdProp(Control, 'UseTheme', 0);
+    Readable(ControlClass.ClassName + ' with no colors', Contrast(Control));
+    if not IsPublishedProp(Control, 'Color') then
+      Continue;
+    SetOrdProp(Control, 'Color', clYellow);
+    Readable(ControlClass.ClassName + ' with a yellow ground', Contrast(Control));
+    SetOrdProp(Control, 'Color', clNavy);
+    Readable(ControlClass.ClassName + ' with a navy ground', Contrast(Control));
+  end;
+end;
+
+procedure TTextContrastTests.UseThemeOff_GroundAndTextAreOfOneSide;
+begin
+  InBothThemes(ThemeLeft);
+end;
+
+procedure TTextContrastTests.ColorGiven;
+begin
+  for var ControlClass in TArray<TControlClass>([TEdit, TPanel]) do
+    for var Ground in [clYellow, clNavy] do
+    begin
+      var Control := autofree Written(ControlClass);
+      SetOrdProp(Control, 'Color', Ground);
+      Readable(ControlClass.ClassName + ' on ' + ColorToString(Ground), Contrast(Control));
+    end;
+
+  { a color of the text that was chosen is kept, readable or not }
+  var Edit := autofree Written(TEdit);
+  TEdit(Edit).Color := clYellow;
+  TEdit(Edit).Font.Color := clLime;
+  Chk.IsTrue(Contrast(Edit) < 2, 'the program chose both');
+end;
+
+procedure TTextContrastTests.ColorAlone_KeepsTheTextReadable;
+begin
+  InBothThemes(ColorGiven);
+end;
+
+procedure TTextContrastTests.OnColoredForm;
+begin
+  for var Ground in [clWhite, clYellow, clNavy] do
+  begin
+    FForm.Color := Ground;
+    for var ControlClass in TArray<TControlClass>([TLabel, TCheckBox, TGroupBox]) do
+    begin
+      var Control := autofree Written(ControlClass);
+      Readable(ControlClass.ClassName + ' on a form of ' + ColorToString(Ground), Contrast(Control));
+    end;
+  end;
+end;
+
+procedure TTextContrastTests.OnAColoredForm_TextIsReadable;
+begin
+  InBothThemes(OnColoredForm);
 end;
 
 initialization

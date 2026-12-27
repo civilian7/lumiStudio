@@ -6084,7 +6084,7 @@ begin
   FOuterCounting := GCounting;
   GCounting := Self;
   FCountTimer := TTimer.Create(nil);
-  FCountTimer.Interval := Min(CountdownInterval, FTimeout);
+  FCountTimer.Interval := CountdownFirstInterval;
   FCountTimer.OnTimer := CountdownTick;
   FCountdown.Start(FTimeout);
   FCountShown := FCountdown.Text;
@@ -6169,10 +6169,7 @@ begin
     Exit;
   end;
 
-  if LRemaining < CountdownInterval then
-  begin
-    FCountTimer.Interval := LRemaining;
-  end;
+  FCountTimer.Interval := Min(CountdownInterval, LRemaining);
 
   var LText := FCountdown.Text;
   if LText <> FCountShown then
@@ -6349,7 +6346,7 @@ begin
       SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
   end;
 
-  { OnShow 뒤부터 센다 — 거기서 자료를 읽는 시간에 창이 닫히지 않게 }
+  { OnShow 뒤, 창이 그려진 때부터 센다(TCountdown) — 거기서 자료를 읽거나 그리는 시간에 창이 닫히지 않게 }
   if Modal and not FShownModal then
   begin
     FShownModal := True;

@@ -25,10 +25,14 @@ function CheckFormStoredPlaces(AClass: TClass; const AText, AFileName: string): 
 { What --formcheck does: every registered form checked, the diagnostics written to AReportFile as a JSON array and
   the schema beside it (formschema.json); True when there are none. }
 function WriteFormCheck(const AReportFile: string): Boolean;
-{ --formcheck <out.json> on the command line: the check run, ExitCode set (0 = clean) and True - the program should
-  then stop. Application.CreateForm and Run ask it themselves (Vcl.FormFile.RunFormCheck); a program that makes no
-  form is checked as it ends. }
+{ --formcheck <out.json> on the command line: the check runs once every unit is initialized, before the first line of
+  the program itself, and the process ends there (exit code 0 = clean) - no form is made, nothing is finalized. False: not asked for. A
+  program may call it earlier (after styles it registers). }
 function HandleFormCheck: Boolean;
+var
+  { The program registers style sheets or form texts in its own lines (lumi build sees it there and sets this): those
+    lines run first, up to the first form, data module or message (Vcl.FormFile.AnswerFormCheck) }
+  FormCheckAfterRegistration: Boolean = False;
 { The schema of the form files as JSON: every registered form (class, file, base, fields) and every class a form
   file can name or reach, with its published properties (kind, enumeration and set members, the class of an
   object). }
@@ -38,7 +42,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Vcl.Base.Graphics, Vcl.Base.Controls, Vcl.Styles;
+  Winapi.Windows, Vcl.Base.Graphics, Vcl.Base.Controls, Vcl.Styles;
 {$ENDREGION}
 
 { A type selector names a control class: a registered class or form class,
@@ -591,21 +595,27 @@ begin
     Result := Result and Diagnostic.Warning;
 end;
 
-var
-  { HandleFormCheck ran the check (the finalization does not run it again) }
-  GAnswered: Boolean;
-
 function HandleFormCheck: Boolean;
 begin
   Result := False;
   for var Index := 1 to ParamCount do
     if ParamStr(Index) = '--formcheck' then
-    begin
-      Result := True;
-      GAnswered := True;
-      ExitCode := if WriteFormCheck(ParamStr(ParamCount)) then 0 else 1;
-      Exit;
-    end;
+      { ended here, not by Halt: a unit's finalization is the application's code too (settings it saves, a connection
+        it closes) }
+      TerminateProcess(GetCurrentProcess, if WriteFormCheck(ParamStr(ParamCount)) then 0 else 1);
+end;
+
+var
+  { what System called at this point before }
+  NextInitProc: TProcedure;
+
+{ System.InitProc: the units are initialized, the program has not begun }
+procedure CheckBeforeProgram;
+begin
+  if not FormCheckAfterRegistration then
+    AnswerFormCheck;
+  if Assigned(NextInitProc) then
+    NextInitProc();
 end;
 
 { the classes a form file can name or reach, by name }
@@ -754,10 +764,11 @@ end;
 
 initialization
   RunFormCheck := HandleFormCheck;
+  NextInitProc := TProcedure(InitProc);
+  InitProc := @CheckBeforeProgram;
 
 finalization
   { a program that made no form (a console program with form units): checked as it ends }
-  if not GAnswered then
-    HandleFormCheck;
+  AnswerFormCheck;
 
 end.

@@ -309,7 +309,7 @@ type
     procedure DrawInput;
     procedure DrawKey(AIndex: Integer);
     procedure DrawKeyGlow(AIndex: Integer; const ARect: TRect);
-    procedure DrawKeyLegend(const ARect: TRect; const ADef: TVKeyDef);
+    procedure DrawKeyLegend(const ARect: TRect; const ADef: TVKeyDef; AFace: TColor);
     procedure EnsureLayout;
     procedure FireKeys(const AText: string);
     function  GetLanguage: TKeyboardLanguage;
@@ -1388,7 +1388,7 @@ begin
   // 키 페이스보다 먼저 방사형 글로우를 깔아 키캡 아래에서 빛이 새어나오는 느낌을 낸다
   DrawKeyGlow(AIndex, LRect);
   RenderKeyShape(LRect, LFace);
-  DrawKeyLegend(LRect, LDef);
+  DrawKeyLegend(LRect, LDef, LFace);
 end;
 
 // 키캡 아래 LED 글로우(중심 진하게 → 가장자리 투명). 효과별로 강도·색을 산출한다.
@@ -1455,7 +1455,7 @@ end;
 
 // 실제식 각인: 문자키는 4분면(부-Shift 좌상, 주 좌하, 한글주 우하, 한글부 우상),
 // 특수/모디파이어는 중앙 라벨.
-procedure TVirtualKeyboard.DrawKeyLegend(const ARect: TRect; const ADef: TVKeyDef);
+procedure TVirtualKeyboard.DrawKeyLegend(const ARect: TRect; const ADef: TVKeyDef; AFace: TColor);
 begin
   var LPad := Max(2, Round(FUnitPx * 0.09));
   var LMainPx := FUnitPx * 0.28;   // 영문(주) — 좌상단, 한글보다 조금 큼
@@ -1527,11 +1527,11 @@ begin
     LLabelPx := FUnitPx * 0.20;
   end;
 
-  { 켜진 키는 강조색 위에 글자가 놓인다. 글자색을 정해 두었으면 그대로 둔다. }
+  { 켜진 키는 강조색 위에, 누르는 동안은 눌림 색 위에 글자가 놓인다. 글자색을 정해 두었으면 그대로 둔다. }
   var LLabelColor := FrKeyText;
   if IsToggledOn(ADef) and (FrKeyText = Theme('text')) then
   begin
-    LLabelColor := TextColorOn(FrToggled);
+    LLabelColor := TextColorOn(AFace);
   end;
 
   D2D.SetFont(PickFont(ADef.Cap), FontPt(LLabelPx));
