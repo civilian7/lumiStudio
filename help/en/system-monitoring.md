@@ -129,6 +129,19 @@ end;
 
 A counter that does not exist raises an exception. When the counter exists but its instance does not at the moment (a program that is not running) `Known` is `False` and `ErrorText` says why.
 
+## Diagnostics and WMI
+
+```pascal
+for var Row in TWmi.Query('SELECT Name, DriverVersion FROM Win32_VideoController') do
+  Memo1.Lines.Add(Row.Text('Name') + ' ' + Row.Text('DriverVersion'));
+
+Memo1.Text := TSysInfo.ToJson;
+```
+
+`TSysInfo.ToJson` (`System.SysInfo`) writes what this computer is and how it is doing as JSON, to attach to a support request. Serial numbers, the names of the user and the computer, IP and MAC addresses and the names given to printers, volumes, network connections and devices are left out by default; `omitted` lists what was. The installed programs are in it, so show it to the user before sending it. `TSysInfo.ToJson([sipOS, sipMemory])` writes only those parts.
+
+`TWmi.Query` (`System.Wmi`) reads through WMI the rare things `TSysInfo` does not have. WMI is slow and may not answer, so there is a time limit (15 seconds by default) and `EWmi` is raised beyond it. Call it on a worker thread in an app with windows. Use `TWmi.Quote` for text in a condition. Do not query `Win32_Product`: the query alone checks and even repairs the installed programs. Use `TSysInfo.InstalledPrograms`.
+
 ## The thread of the events
 
 The monitors' events come on the main thread. A console program or a service without a message loop sets `EventThread := etWorker`. After `Active := False` or `Free` returns no event comes; both may be called inside an event. Turning a monitor on raises an exception when it fails; what goes wrong later comes as `OnError`.

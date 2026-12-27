@@ -80,6 +80,7 @@
   Win32.System.Com.Urlmon,
   Win32.Media.Speech,
   Win32.System.TaskScheduler,
+  Win32.System.Wmi,
   Win32.UI.HiDpi,
   Win32.System.RemoteDesktop,
   Win32.System.Pipes,

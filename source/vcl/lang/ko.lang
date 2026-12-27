@@ -4715,6 +4715,13 @@ System.PerfCounters.SPerfDenied=성능 카운터를 읽을 권한이 없습니�
 System.PerfCounters.SPerfNoCounters=잴 성능 카운터를 정하지 않았습니다.
 System.PerfCounters.SPerfOpenFailed=성능 카운터를 열지 못했습니다: %s
 System.PerfCounters.SPerfUnknown=성능 카운터가 없습니다: %s. 이름은 한국어 Windows 에서도 영어로 적습니다(예: \Processor(_Total)\%% Processor Time).
+System.Wmi.SWmiBadQuery=WQL 이 올바르지 않습니다: %s
+System.Wmi.SWmiDenied=WMI 조회를 할 권한이 없습니다. 관리자로 실행해야 할 수 있습니다: %s
+System.Wmi.SWmiFailed=WMI 조회를 하지 못했습니다: %s
+System.Wmi.SWmiNoClass=이 PC 의 WMI 에 없는 클래스나 속성입니다: %s
+System.Wmi.SWmiNoNamespace=이 PC 의 WMI 에 없는 네임스페이스입니다: %s
+System.Wmi.SWmiNoValue=조회한 줄에 없는 속성입니다: %s
+System.Wmi.SWmiTimeout=WMI 가 제한 시간(%d ms) 안에 답하지 않았습니다. 이 PC 의 Windows Management Instrumentation 서비스를 확인하십시오.
 
 # ---- the design packages' component descriptions (tools\dcl\gen_dcl.py writes this block) ----
 Vcl.Reg.SLabelDescription=글자를 보여 줍니다. 입력은 받지 않습니다.

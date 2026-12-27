@@ -443,6 +443,7 @@ CIDA	api/shlobj_core/ns-shlobj_core-cida
 CIDLData_CreateFromIDArray	api/shlobj_core/nf-shlobj_core-cidldata_createfromidarray
 CIEXYZ	api/wingdi/ns-wingdi-ciexyz
 CIEXYZTRIPLE	api/wingdi/ns-wingdi-ciexyztriple
+CIMTYPE_ENUMERATION	api/wbemcli/ne-wbemcli-cimtype_enumeration
 CLAIM_SECURITY_ATTRIBUTES_INFORMATION	api/winnt/ns-winnt-claim_security_attributes_information
 CLAIM_SECURITY_ATTRIBUTE_FQBN_VALUE	api/winnt/ns-winnt-claim_security_attribute_fqbn_value
 CLAIM_SECURITY_ATTRIBUTE_OCTET_STRING_VALUE	api/winnt/ns-winnt-claim_security_attribute_octet_string_value
@@ -4669,6 +4670,7 @@ IEnumSyncMgrEvents	api/syncmgr/nn-syncmgr-ienumsyncmgrevents
 IEnumSyncMgrSyncItems	api/syncmgr/nn-syncmgr-ienumsyncmgrsyncitems
 IEnumUnknown	api/objidlbase/nn-objidlbase-ienumunknown
 IEnumVARIANT	api/oaidl/nn-oaidl-ienumvariant
+IEnumWbemClassObject	api/wbemcli/nn-wbemcli-ienumwbemclassobject
 IEnumerableView	api/shobjidl/nn-shobjidl-ienumerableview
 IErrorInfo	api/oaidl/nn-oaidl-ierrorinfo
 IErrorLog	api/oaidl/nn-oaidl-ierrorlog
@@ -5564,6 +5566,13 @@ IWICProgressCallback	api/wincodec/nn-wincodec-iwicprogresscallback
 IWICProgressiveLevelControl	api/wincodec/nn-wincodec-iwicprogressivelevelcontrol
 IWICStream	api/wincodec/nn-wincodec-iwicstream
 IWICStreamProvider	api/wincodecsdk/nn-wincodecsdk-iwicstreamprovider
+IWbemCallResult	api/wbemcli/nn-wbemcli-iwbemcallresult
+IWbemClassObject	api/wbemcli/nn-wbemcli-iwbemclassobject
+IWbemContext	api/wbemcli/nn-wbemcli-iwbemcontext
+IWbemLocator	api/wbemcli/nn-wbemcli-iwbemlocator
+IWbemObjectSink	api/wbemcli/nn-wbemcli-iwbemobjectsink
+IWbemQualifierSet	api/wbemcli/nn-wbemcli-iwbemqualifierset
+IWbemServices	api/wbemcli/nn-wbemcli-iwbemservices
 IWebBrowser2	api/exdisp/nn-exdisp-iwebbrowser2
 IWebWizardExtension	api/shobjidl/nn-shobjidl-iwebwizardextension
 IWeeklyTrigger	api/taskschd/nn-taskschd-iweeklytrigger
@@ -10557,6 +10566,10 @@ WAVEINCAPSW	api/mmeapi/ns-mmeapi-waveincapsw
 WAVEOUTCAPS	api/mmeapi/ns-mmeapi-waveoutcapsw
 WAVEOUTCAPSA	api/mmeapi/ns-mmeapi-waveoutcapsa
 WAVEOUTCAPSW	api/mmeapi/ns-mmeapi-waveoutcapsw
+WBEMSTATUS	api/wbemcli/ne-wbemcli-wbemstatus
+WBEM_COMPARISON_FLAG	api/wbemcli/ne-wbemcli-wbem_comparison_flag
+WBEM_CONDITION_FLAG_TYPE	api/wbemcli/ne-wbemcli-wbem_condition_flag_type
+WBEM_GENERIC_FLAG_TYPE	api/wbemcli/ne-wbemcli-wbem_generic_flag_type
 WCRANGE	api/wingdi/ns-wingdi-wcrange
 WELL_KNOWN_SID_TYPE	api/winnt/ne-winnt-well_known_sid_type
 WIC8BIMIptcDigestProperties	api/wincodec/ne-wincodec-wic8bimiptcdigestproperties

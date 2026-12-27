@@ -85,6 +85,9 @@
     "CM_Get_DevNode_PropertyW", "CM_Open_DevNode_Key", "CM_REGISTRY_HARDWARE", "RegDisposition_OpenExisting", "CM_Get_DevNode_Status", "CM_Get_Device_Interface_PropertyW", "CM_Get_Device_Interface_ListW",
     "CM_Get_Device_Interface_List_SizeW", "GUID_DEVINTERFACE_COMPORT",
     "GUID_DEVINTERFACE_USB_DEVICE", "GUID_DEVINTERFACE_VOLUME", "GUID_DEVINTERFACE_DISK", "GUID_DEVINTERFACE_HID",
+    // WMI queries (System.Wmi); the whole namespace is mostly the provider side (MI_*)
+    "IWbemLocator", "IWbemServices", "IEnumWbemClassObject", "IWbemClassObject", "WbemLocator",
+    "WBEM_GENERIC_FLAG_TYPE", "WBEM_CONDITION_FLAG_TYPE", "WBEM_CONNECT_OPTIONS", "WBEMSTATUS", "CIMTYPE_ENUMERATION",
     // what the RTL (source\rtl\fpc, through winrtl) calls; its ANSI routines call the A functions
     "THREAD_ERROR_MODE",
     "GetFileVersionInfoSizeA", "GetFileVersionInfoA", "GetFileVersionInfoSizeW", "GetFileVersionInfoW",

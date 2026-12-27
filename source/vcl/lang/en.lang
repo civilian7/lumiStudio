@@ -4895,6 +4895,13 @@ System.PerfCounters.SPerfDenied=No permission to read the performance counter: %
 System.PerfCounters.SPerfNoCounters=There is no performance counter to measure.
 System.PerfCounters.SPerfOpenFailed=Cannot open the performance counters: %s
 System.PerfCounters.SPerfUnknown=There is no such performance counter: %s. The names are the English ones in every language of Windows, such as \Processor(_Total)\%% Processor Time.
+System.Wmi.SWmiBadQuery=The WQL is not valid: %s
+System.Wmi.SWmiDenied=No permission for the WMI query. It may need an administrator: %s
+System.Wmi.SWmiFailed=The WMI query failed: %s
+System.Wmi.SWmiNoClass=WMI on this computer has no such class or property: %s
+System.Wmi.SWmiNoNamespace=WMI on this computer has no such namespace: %s
+System.Wmi.SWmiNoValue=The query returned no such property: %s
+System.Wmi.SWmiTimeout=WMI did not answer within the time limit (%d ms). Check the Windows Management Instrumentation service on this computer.
 
 # ---- the design packages' component descriptions (tools\dcl\gen_dcl.py writes this block) ----
 Vcl.Reg.SLabelDescription=Shows text; takes no input.

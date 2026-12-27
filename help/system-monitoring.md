@@ -129,6 +129,19 @@ end;
 
 없는 카운터는 예외입니다. 카운터는 있지만 그 인스턴스가 지금 없으면(꺼진 프로그램) `Known`이 `False`이고 까닭은 `ErrorText`에 있습니다.
 
+## 진단 자료와 WMI
+
+```pascal
+for var Row in TWmi.Query('SELECT Name, DriverVersion FROM Win32_VideoController') do
+  Memo1.Lines.Add(Row.Text('Name') + ' ' + Row.Text('DriverVersion'));
+
+Memo1.Text := TSysInfo.ToJson;
+```
+
+`TSysInfo.ToJson`(`System.SysInfo`)은 이 PC의 사양과 상태를 JSON 글로 만듭니다. 지원을 요청할 때 붙이는 자료로 씁니다. 일련번호, 사용자와 PC의 이름, IP와 MAC 주소, 프린터·볼륨·네트워크 연결·장치에 붙인 이름은 기본으로 빠지고, 뺀 항목은 `omitted`에 적힙니다. 설치된 프로그램의 목록은 들어가므로 보내기 전에 사용자에게 보여 주십시오. 필요한 것만 넣으려면 `TSysInfo.ToJson([sipOS, sipMemory])`처럼 부릅니다.
+
+`TWmi.Query`(`System.Wmi`)는 `TSysInfo`에 없는 드문 정보를 WMI로 읽습니다. 느리고 답이 없을 수도 있어 시간 한도(기본 15초)가 있으며, 넘으면 `EWmi` 예외가 납니다. 화면이 있는 앱에서는 작업 스레드에서 부르십시오. 조건에 글을 넣을 때는 `TWmi.Quote`를 씁니다. `Win32_Product`는 조회만으로 설치된 프로그램을 검사하고 고치기까지 하므로 쓰지 말고 `TSysInfo.InstalledPrograms`를 쓰십시오.
+
 ## 이벤트가 오는 스레드
 
 감시 컴포넌트의 이벤트는 메인 스레드에서 옵니다. 메시지 루프가 없는 콘솔 프로그램과 서비스에서는 `EventThread := etWorker`로 둡니다. `Active := False`나 해제가 끝난 뒤에는 이벤트가 오지 않고, 이벤트 안에서 끄거나 해제해도 됩니다. 켤 때 실패하면 예외가 나고, 켜진 뒤의 문제는 `OnError`로 옵니다.

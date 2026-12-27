@@ -19,7 +19,8 @@ uses
   NetworkMonitorTests,
   DeviceMonitorTests,
   ProcessMonitorTests,
-  PerfCountersTests;
+  PerfCountersTests,
+  WmiTests;
 {$ENDREGION}
 
 begin

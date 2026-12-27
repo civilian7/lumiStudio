@@ -58,6 +58,7 @@ contains
   System.NetworkMonitor,
   System.DeviceMonitor,
   System.ProcessMonitor,
-  System.PerfCounters;
+  System.PerfCounters,
+  System.Wmi;
 
 end.
