@@ -10,6 +10,7 @@ System.Internal.CTypes
 System.DateUtils
 System.Internal.ExeInfo
 System.Internal.Fgl
+System.Internal.FloatText
 System.Internal.FNVHash
 System.Internal.HashUtils
 System.Internal.Monitor

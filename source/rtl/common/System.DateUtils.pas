@@ -636,7 +636,8 @@ implementation
 
 uses
   {$IFDEF USE_WINDOWS_UNIT} Winapi.Windows, {$ENDIF} { the platform's (Win32.*), not FPC's windows }
-  sysconst;
+  sysconst,
+  System.Internal.FloatText;
 
 const
   HalfMilliSecond = OneMillisecond /2 ;
@@ -2996,7 +2997,7 @@ function TryISOClock(const S: string; First: SizeInt; out T: TDateTime; out Offs
 var
   Last, P, I: SizeInt;
   H, M, Sec: Word;
-  Fraction: Extended;
+  Fraction: Double;
   Err: Integer;
   Colons: Boolean;
 begin
@@ -3044,8 +3045,7 @@ begin
       if not (S[P] in ['.',',']) or (P=Last) then Exit;
       for I:=P+1 to Last do
         if not (S[I] in ['0'..'9']) then Exit;
-      Val('.'+Copy(S,P+1,Last-P),Fraction,Err);
-      if Err<>0 then Exit;
+      if not TextToDouble(PChar(S)+P,Last-P,'.',P-Last,Fraction) then Exit;
       end;
     end;
   { Delphi accepts hour 24 and second 60 as a carry into the next day

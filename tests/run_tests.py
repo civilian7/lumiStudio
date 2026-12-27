@@ -324,7 +324,8 @@ for native_dir, native_exe, native_name in [('rtl/hash', 'HashCheck.exe', 'hash'
 #       System.Xml against SC's cases, the string/number/char helpers against Delphi's output, the RTL
 #       semantic checks taken from MoonCompiler's RTL-test), the user's manual (lumi manual), lumi lint, an application in
 #       packages of its own and the LumiTests projects of the JSON and REST datasets
-for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), ('rtl/xml/run_xml.py', 'xml', 'XML OK'),
+for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), ('rtl/floattext/run_floattext.py', 'float text', 'FLOAT TEXT OK'),
+                             ('rtl/xml/run_xml.py', 'xml', 'XML OK'),
                              ('rtl/helpers/run_helpers.py', 'helpers', 'HELPER COMPARE OK'),
                              ('rtl/netencoding/run_netencoding.py', 'netencoding', 'NETENCODING COMPARE OK'),
                              ('rtl/semantic/run.py', 'rtl semantic', 'RTL SEMANTIC OK'),
