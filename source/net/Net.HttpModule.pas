@@ -32,10 +32,10 @@ uses
   System.Generics.Collections,
   System.Generics.Defaults,
 
-  Net.HttpServer.Base,
-  Net.HttpServer,
-  Net.HttpRouter,
-  Net.HttpMiddleware,
+  Net.Http.Exchange,
+  Net.Http.Server,
+  Net.Http.Files,
+  Net.HttpFilters,
   Net.HttpAuth;
 {$ENDREGION}
 
@@ -50,7 +50,7 @@ type
     /// <summary>설치 순서. 작을수록 먼저 설치된다(기본 100).</summary>
     function  GetPriority: Integer;
     /// <summary>서버에 이 모듈의 라우트·미들웨어를 설치한다.</summary>
-    procedure Install(const AServer: IHttpServer);
+    procedure Install(const AServer: THttpServer);
 
     /// <summary>모듈 이름(진단/열거용)</summary>
     property Name: string read GetName;
@@ -68,29 +68,29 @@ type
   protected
     function  GetName: string; virtual;
     function  GetPriority: Integer; virtual;
-    procedure Install(const AServer: IHttpServer); virtual; abstract;
+    procedure Install(const AServer: THttpServer); virtual; abstract;
   end;
 
   /// <summary>
-  ///   미들웨어 람다(THttpRouterProc)를 모듈로 감싸는 범용 어댑터.
+  ///   미들웨어 람다(THttpHandler)를 모듈로 감싸는 범용 어댑터.
   /// </summary>
   TMiddlewareModule = class(THttpModule)
   private
     FName: string;
     FPriority: Integer;
     FPath: string;
-    FProc: THttpRouterProc;
+    FProc: THttpHandler;
   protected
     function  GetName: string; override;
     function  GetPriority: Integer; override;
-    procedure Install(const AServer: IHttpServer); override;
+    procedure Install(const AServer: THttpServer); override;
   public
     /// <summary>미들웨어 모듈 생성</summary>
     /// <param name="AName">모듈 이름</param>
     /// <param name="APriority">설치 순서(작을수록 먼저)</param>
     /// <param name="APath">적용 경로. 빈 문자열이면 전체 경로(Use(proc))</param>
     /// <param name="AProc">미들웨어 처리 람다</param>
-    constructor Create(const AName: string; const APriority: Integer; const APath: string; const AProc: THttpRouterProc);
+    constructor Create(const AName: string; const APriority: Integer; const APath: string; const AProc: THttpHandler);
   end;
 
   /// <summary>
@@ -102,11 +102,11 @@ type
     FPriority: Integer;
     FMethod: string;
     FPath: string;
-    FProc: THttpRouterProc;
+    FProc: THttpHandler;
   protected
     function  GetName: string; override;
     function  GetPriority: Integer; override;
-    procedure Install(const AServer: IHttpServer); override;
+    procedure Install(const AServer: THttpServer); override;
   public
     /// <summary>라우터 모듈 생성</summary>
     /// <param name="AName">모듈 이름</param>
@@ -114,11 +114,11 @@ type
     /// <param name="AMethod">요청 방식(GET/POST/* 등)</param>
     /// <param name="APath">요청 경로</param>
     /// <param name="AProc">라우터 처리 람다</param>
-    constructor Create(const AName: string; const APriority: Integer; const AMethod, APath: string; const AProc: THttpRouterProc);
+    constructor Create(const AName: string; const APriority: Integer; const AMethod, APath: string; const AProc: THttpHandler);
   end;
 
   /// <summary>
-  ///   정적 파일 모듈(서버의 &Static 을 모듈로 표현).
+  ///   정적 파일 모듈(Net.Http.Files 의 ServeFolder 를 모듈로 표현).
   /// </summary>
   TStaticModule = class(THttpModule)
   private
@@ -129,7 +129,7 @@ type
   protected
     function  GetName: string; override;
     function  GetPriority: Integer; override;
-    procedure Install(const AServer: IHttpServer); override;
+    procedure Install(const AServer: THttpServer); override;
   public
     /// <summary>정적 파일 모듈 생성</summary>
     /// <param name="AUrlPath">요청 경로</param>
@@ -145,15 +145,17 @@ type
   strict private
     class var FFactories: TList<THttpModuleFactory>;
     class var FLock: TCriticalSection;
-    /// 이미 InstallAll 이 호출된 서버 인스턴스(Pointer 키) — 멱등성 보장.
-    class var FInstalledServers: TList<Pointer>;
+    /// 이미 InstallAll 이 호출된 라우터(Pointer 키) — 멱등성 보장.
+    class var FInstalledRouters: TList<Pointer>;
     class constructor Create;
     class destructor Destroy;
+  private
+    class procedure Forget(ARouter: Pointer); static;
   public
     /// <summary>모듈 팩토리를 레지스트리에 등록한다(보통 unit initialization 에서 호출).</summary>
     class procedure RegisterModule(const AFactory: THttpModuleFactory); static;
     /// <summary>등록된 모든 모듈을 Priority 순으로 서버에 설치한다.</summary>
-    class procedure InstallAll(const AServer: IHttpServer); static;
+    class procedure InstallAll(const AServer: THttpServer); static;
     /// <summary>등록된 모듈 팩토리 개수.</summary>
     class function Count: Integer; static;
     /// <summary>등록을 모두 비운다(주로 테스트용).</summary>
@@ -161,7 +163,7 @@ type
   end;
 
 /// <summary>단일 모듈을 서버에 설치하는 헬퍼(Server.Use(module) 대용).</summary>
-procedure InstallModule(const AServer: IHttpServer; const AModule: IHttpModule);
+procedure InstallModule(const AServer: THttpServer; const AModule: IHttpModule);
 
 {$REGION '빌트인 모듈 팩토리'}
 /// <summary>CORS 미들웨어 모듈</summary>
@@ -194,7 +196,7 @@ end;
 
 { TMiddlewareModule }
 
-constructor TMiddlewareModule.Create(const AName: string; const APriority: Integer; const APath: string; const AProc: THttpRouterProc);
+constructor TMiddlewareModule.Create(const AName: string; const APriority: Integer; const APath: string; const AProc: THttpHandler);
 begin
   inherited Create;
 
@@ -214,18 +216,18 @@ begin
   Result := FPriority;
 end;
 
-procedure TMiddlewareModule.Install(const AServer: IHttpServer);
+procedure TMiddlewareModule.Install(const AServer: THttpServer);
 begin
   if (FPath = '') then
-    AServer.Use(FProc)
+    AServer.Router.Use(FProc)
   else
-    AServer.Use(FPath, FProc);
+    AServer.Router.Use(FPath, FProc);
 end;
 
 { TRouteModule }
 
 constructor TRouteModule.Create(const AName: string; const APriority: Integer;
-  const AMethod, APath: string; const AProc: THttpRouterProc);
+  const AMethod, APath: string; const AProc: THttpHandler);
 begin
   inherited Create;
 
@@ -246,9 +248,9 @@ begin
   Result := FPriority;
 end;
 
-procedure TRouteModule.Install(const AServer: IHttpServer);
+procedure TRouteModule.Install(const AServer: THttpServer);
 begin
-  AServer.Route(FMethod, FPath, FProc);
+  AServer.Router.Add(FMethod, FPath, FProc);
 end;
 
 { TStaticModule }
@@ -273,9 +275,33 @@ begin
   Result := FPriority;
 end;
 
-procedure TStaticModule.Install(const AServer: IHttpServer);
+procedure TStaticModule.Install(const AServer: THttpServer);
 begin
-  AServer.Static(FUrlPath, FLocalDir);
+  ServeFolder(AServer.Router, FUrlPath, FLocalDir);
+end;
+
+type
+  /// <summary>라우터에 걸려 그 라우터와 함께 사라지는 표식.</summary>
+  /// <remarks>주의: 서버를 해제하면 같은 주소에 새 서버가 생길 수 있다. 표식이 목록에서 지우지 않으면 새 서버는 「이미 설치했다」로
+  ///   보여 모듈 없이 돈다.</remarks>
+  TInstalledMark = class(TInterfacedObject)
+  strict private
+    FRouter: Pointer;
+  public
+    constructor Create(ARouter: Pointer);
+    destructor Destroy; override;
+  end;
+
+constructor TInstalledMark.Create(ARouter: Pointer);
+begin
+  inherited Create;
+  FRouter := ARouter;
+end;
+
+destructor TInstalledMark.Destroy;
+begin
+  THttpModules.Forget(FRouter);
+  inherited;
 end;
 
 { THttpModules }
@@ -283,15 +309,29 @@ end;
 class constructor THttpModules.Create;
 begin
   FFactories := TList<THttpModuleFactory>.Create;
-  FInstalledServers := TList<Pointer>.Create;
+  FInstalledRouters := TList<Pointer>.Create;
   FLock := TCriticalSection.Create;
 end;
 
 class destructor THttpModules.Destroy;
 begin
   FreeAndNil(FFactories);
-  FreeAndNil(FInstalledServers);
+  FreeAndNil(FInstalledRouters);
   FreeAndNil(FLock);
+end;
+
+class procedure THttpModules.Forget(ARouter: Pointer);
+begin
+  { 프로그램이 끝날 때는 서버가 더 늦게 사라질 수 있다 }
+  if FLock = nil then
+    Exit;
+
+  FLock.Enter;
+  try
+    FInstalledRouters.Remove(ARouter);
+  finally
+    FLock.Leave;
+  end;
 end;
 
 class procedure THttpModules.RegisterModule(const AFactory: THttpModuleFactory);
@@ -306,31 +346,40 @@ begin
   end;
 end;
 
-class procedure THttpModules.InstallAll(const AServer: IHttpServer);
+class procedure THttpModules.InstallAll(const AServer: THttpServer);
 var
   LModules: TList<IHttpModule>;
   LFactory: THttpModuleFactory;
   LModule: IHttpModule;
-  LSrvKey: Pointer;
+  LRouterKey: Pointer;
 begin
   if (AServer = nil) then
     Exit;
 
-  LSrvKey := Pointer(AServer);
+  LRouterKey := Pointer(AServer.Router);
 
   // 스냅샷(팩토리 호출은 락 밖에서) + 멱등성 가드: 같은 서버에 두 번 InstallAll 호출 시
   // 미들웨어 중복 등록(응답 헤더 중복/2번 실행) 차단.
   var LFactories: TArray<THttpModuleFactory>;
   FLock.Enter;
   try
-    if FInstalledServers.IndexOf(LSrvKey) >= 0 then
+    if FInstalledRouters.IndexOf(LRouterKey) >= 0 then
       Exit;
 
-    FInstalledServers.Add(LSrvKey);
+    FInstalledRouters.Add(LRouterKey);
     LFactories := FFactories.ToArray;
   finally
     FLock.Leave;
   end;
+
+  var LMark: IInterface := TInstalledMark.Create(LRouterKey);
+  AServer.Router.Use(
+    procedure(AContext: THttpContext)
+    begin
+      { 하는 일은 없다. LMark 를 라우터가 있는 동안 쥐고 있을 뿐이다 }
+      if LMark = nil then
+        Exit;
+    end);
 
   LModules := TList<IHttpModule>.Create;
   try
@@ -378,7 +427,7 @@ end;
 
 { 헬퍼/팩토리 }
 
-procedure InstallModule(const AServer: IHttpServer; const AModule: IHttpModule);
+procedure InstallModule(const AServer: THttpServer; const AModule: IHttpModule);
 begin
   if Assigned(AModule) then
     AModule.Install(AServer);
@@ -386,17 +435,17 @@ end;
 
 function CorsModule(const APriority: Integer): IHttpModule;
 begin
-  Result := TMiddlewareModule.Create('CORS', APriority, '', THttpMiddleware.Cors());
+  Result := TMiddlewareModule.Create('CORS', APriority, '', THttpFilters.Cors());
 end;
 
 function HstsModule(const APriority: Integer): IHttpModule;
 begin
-  Result := TMiddlewareModule.Create('HSTS', APriority, '', THttpMiddleware.Hsts());
+  Result := TMiddlewareModule.Create('HSTS', APriority, '', THttpFilters.Hsts());
 end;
 
 function NoCacheModule(const APriority: Integer): IHttpModule;
 begin
-  Result := TMiddlewareModule.Create('NoCache', APriority, '', THttpMiddleware.NoCache());
+  Result := TMiddlewareModule.Create('NoCache', APriority, '', THttpFilters.NoCache());
 end;
 
 function BasicAuthModule(const APath: string; const AAuthGetPasswordProc: TAuthGetPasswordProc; const ARealm: string; const APriority: Integer): IHttpModule;
@@ -406,7 +455,7 @@ end;
 
 function SecurityHeadersModule(const APriority: Integer): IHttpModule;
 begin
-  Result := TMiddlewareModule.Create('SecurityHeaders', APriority, '', THttpMiddleware.SecurityHeaders());
+  Result := TMiddlewareModule.Create('SecurityHeaders', APriority, '', THttpFilters.SecurityHeaders());
 end;
 
 function StaticModule(const AUrlPath, ALocalDir: string; const APriority: Integer): IHttpModule;

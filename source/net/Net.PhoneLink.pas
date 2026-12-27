@@ -10,7 +10,7 @@
   Anybody in that network can reach the address, and it is plain HTTP. So:
   - nothing listens until Start, and only on one address of this PC (never on all of them);
   - the address has a random part (128 bits), new at each Start; without it there is no page and nothing is received -
-    a body sent without it is refused before it is received (THttpServerBase.DoOnBodyBegin);
+    a body sent without it is refused before it is received (THttpServer.OnJudge);
   - what is received is limited in size and count, a photo by what its bytes are (not by what it is called), and a file
     is saved under a name made here: the name on the phone is never part of a path;
   - the session ends by itself (SessionMinutes);
@@ -29,7 +29,8 @@ uses
   System.Classes,
   System.SyncObjs,
   System.Barcode.Reader,
-  Net.HttpServer.Base;
+  Net.Http.Exchange,
+  Net.Http.Server;
 {$ENDREGION}
 
 const
@@ -138,8 +139,7 @@ type
     FUrl: string;
     FHostHeader: string;
     FExpiresAt: UInt64;
-    FServer: TObject;
-    FServerRef: IInterface;
+    FServer: THttpServer;
     FWatch: TThread;
     { the offers, what waits for the main thread, the counts }
     FLock: TCriticalSection;
@@ -210,22 +210,22 @@ type
     function SaveName(const AExtension: string): string;
 
     { on the server's threads }
-    function RouteOf(const ARequest: IHttpRequest; out ARest: string): TPhoneRoute;
+    function RouteOf(const ARequest: THttpRequest; out ARest: string): TPhoneRoute;
     function PageBytes: TBytes;
     function OffersJson: string;
-    procedure SendOffer(const AResponse: IHttpResponse; const AId: string);
-    procedure ReceivePhoto(const ARequest: IHttpRequest; const AResponse: IHttpResponse; const AContent: TBytes);
-    procedure ReceiveText(const ARequest: IHttpRequest; const AResponse: IHttpResponse; const AContent: TBytes);
+    procedure SendOffer(const AReply: THttpReply; const AId: string);
+    procedure ReceivePhoto(AContext: THttpContext);
+    procedure ReceiveText(AContext: THttpContext);
     { the answer it has had, or that it is being worked on; False: it is new }
-    function AnsweredBefore(const AId: string; const AResponse: IHttpResponse): Boolean;
-    procedure ReceiveBarcode(const ARequest: IHttpRequest; const AResponse: IHttpResponse; const AContent: TBytes);
-    procedure ReceiveTyped(const ARequest: IHttpRequest; const AResponse: IHttpResponse; const AContent: TBytes);
-    procedure SubmitBarcode(const AResponse: IHttpResponse; const AId: string; const ABarcode: TPhoneBarcode);
+    function AnsweredBefore(const AId: string; const AReply: THttpReply): Boolean;
+    procedure ReceiveBarcode(AContext: THttpContext);
+    procedure ReceiveTyped(AContext: THttpContext);
+    procedure SubmitBarcode(AContext: THttpContext; const AId: string; const ABarcode: TPhoneBarcode);
     { AJob: IPhoneJob }
     procedure Submit(const AJob: IInterface);
     procedure RunJob(const AJob: IInterface);
-    procedure MayReceive(const ARequest: IHttpRequest; var ADecision: THttpBodyDecision);
-    procedure Handle(const ARequest: IHttpRequest; const AResponse: IHttpResponse);
+    procedure MayReceive(const ARequest: THttpRequest; var AJudgement: THttpJudgement);
+    procedure Handle(AContext: THttpContext);
   protected
     { the session that is open ends so long from now, whatever SessionMinutes says }
     procedure ShortenSession(AMilliseconds: Cardinal);
@@ -328,11 +328,10 @@ uses
   System.Lang,
   System.Crypt,
   System.ImageFiles,
-  Net.Socket.Base,
-  Net.Acl,
+  Net.Types,
+  Net.Http.Files,
   Net.IpUtils,
-  Net.NetworkInterfaces,
-  Net.Server;
+  Net.NetworkInterfaces;
 {$ENDREGION}
 
 resourcestring
@@ -357,6 +356,8 @@ const
   MostPending = 8;
   LongestWait = 20000;
   WatchInterval = 250;
+  { how long closing waits for answers on their way out }
+  LongestFarewell = 1000;
   LongestSentName = 100;
   { a phone on slow Wi-Fi sends a large photo for a while }
   ReceiveTimeout = 120000;
@@ -409,40 +410,24 @@ type
     function Run(out AAnswer: TPhoneAnswer): Boolean;
     procedure GiveUp;
     function Overdue(ANow: UInt64): Boolean;
-    function Response: IHttpResponse;
+    { while the job is there }
+    function Reply: THttpReply;
   end;
 
   TPhoneJob = class(TInterfacedObject, IPhoneJob)
   private
     FWork: TFunc<TPhoneAnswer>;
     FOnGiveUp: TProc;
-    FResponse: IHttpResponse;
+    FTicket: TDeferredReply;
     { 0 nobody, 1 the thread of the events, 2 given up }
     FTaken: Integer;
     FDeadline: UInt64;
   public
-    constructor Create(const AResponse: IHttpResponse; const AWork: TFunc<TPhoneAnswer>; const AOnGiveUp: TProc);
+    constructor Create(const ATicket: TDeferredReply; const AWork: TFunc<TPhoneAnswer>; const AOnGiveUp: TProc);
     function Run(out AAnswer: TPhoneAnswer): Boolean;
     procedure GiveUp;
     function Overdue(ANow: UInt64): Boolean;
-    function Response: IHttpResponse;
-  end;
-
-  TPhoneHttpServer = class(THttpServerBase)
-  private
-    FLink: TPhoneLink;
-    FClosed: Integer;
-    FInFlight: Integer;
-    function Enter: Boolean;
-    procedure Leave;
-  protected
-    procedure DoOnBodyBegin(const AConnection: IHttpConnection; var ADecision: THttpBodyDecision); override;
-    procedure DoOnRequest(const AConnection: IHttpConnection); override;
-  public
-    { peers that are not of a private network are refused when the connection is made, before anything is read }
-    procedure LocalPeersOnly;
-    { no more requests reach the link, and none is in it when this returns }
-    procedure Close;
+    function Reply: THttpReply;
   end;
 
   TPhoneWatch = class(TThread)
@@ -593,42 +578,25 @@ begin
     Result := Ranked[2];
 end;
 
-function BodyOf(const ARequest: IHttpRequest): TBytes;
+procedure SendAnswer(const AReply: THttpReply; const AAnswer: TPhoneAnswer);
 begin
-  Result := nil;
-  case ARequest.BodyType of
-    btBinary:
-      begin
-        { a request without a body has no stream }
-        if not (ARequest.Body is TStream) then
-          Exit;
-
-        var Body := TStream(ARequest.Body);
-        SetLength(Result, Body.Size);
-        Body.Position := 0;
-        if Length(Result) > 0 then
-          Body.ReadBuffer(Result[0], Length(Result));
-      end;
-    { sent without saying what it is }
-    btUrlEncoded:
-      Result := ARequest.RawBody;
-  end;
+  { a record, but it stands for the one reply of the request }
+  var Reply := AReply;
+  Reply.Status := AAnswer.Status;
+  Reply.Json('{"code":' + JsonText(AAnswer.Code) + ',"text":' + JsonText(AAnswer.Text) + AAnswer.More + '}');
 end;
 
-procedure SendAnswer(const AResponse: IHttpResponse; const AAnswer: TPhoneAnswer; const AOnSent: TProc = nil);
+{ a peer of a private network, by its address alone }
+function IsLocalPeer(const APeer: TNetAddress): Boolean;
+var
+  Address: TIpAddress;
 begin
-  AResponse.StatusCode := AAnswer.Status;
-  AResponse.ContentType := 'application/json; charset=utf-8';
-  var Body := TEncoding.UTF8.GetBytes('{"code":' + JsonText(AAnswer.Code) + ',"text":' + JsonText(AAnswer.Text) +
-    AAnswer.More + '}');
-  if Assigned(AOnSent) then
-    AResponse.Send(Body,
-      procedure(const AConnection: IConnection; const ASuccess: Boolean)
-      begin
-        AOnSent();
-      end)
-  else
-    AResponse.Send(Body);
+  Result := TIpAddress.TryParse(APeer.HostText, Address);
+  if Result then
+  begin
+    Address := Address.UnmapIPv4;
+    Result := Address.IsLoopback or Address.IsPrivate or Address.IsLinkLocal;
+  end;
 end;
 
 class function TPhoneAnswer.Make(AStatus: Integer; const ACode, AText: string): TPhoneAnswer;
@@ -676,10 +644,10 @@ end;
 
 {$REGION 'TPhoneJob'}
 
-constructor TPhoneJob.Create(const AResponse: IHttpResponse; const AWork: TFunc<TPhoneAnswer>; const AOnGiveUp: TProc);
+constructor TPhoneJob.Create(const ATicket: TDeferredReply; const AWork: TFunc<TPhoneAnswer>; const AOnGiveUp: TProc);
 begin
   inherited Create;
-  FResponse := AResponse;
+  FTicket := ATicket;
   FWork := AWork;
   FOnGiveUp := AOnGiveUp;
   FDeadline := GetTickCount64 + LongestWait;
@@ -711,7 +679,7 @@ begin
 
   if Assigned(FOnGiveUp) then
     FOnGiveUp();
-  SendAnswer(FResponse, TPhoneAnswer.Make(503, 'busy'));
+  SendAnswer(FTicket.Reply, TPhoneAnswer.Make(503, 'busy'));
 end;
 
 function TPhoneJob.Overdue(ANow: UInt64): Boolean;
@@ -719,80 +687,9 @@ begin
   Result := ANow >= FDeadline;
 end;
 
-function TPhoneJob.Response: IHttpResponse;
+function TPhoneJob.Reply: THttpReply;
 begin
-  Result := FResponse;
-end;
-
-{$ENDREGION}
-
-{$REGION 'TPhoneHttpServer'}
-
-function TPhoneHttpServer.Enter: Boolean;
-begin
-  AtomicIncrement(FInFlight);
-  Result := AtomicCmpExchange(FClosed, 0, 0) = 0;
-  if not Result then
-    AtomicDecrement(FInFlight);
-end;
-
-procedure TPhoneHttpServer.Leave;
-begin
-  AtomicDecrement(FInFlight);
-end;
-
-procedure TPhoneHttpServer.LocalPeersOnly;
-begin
-  var List := GetAcl;
-  List.Mode := amWhitelistOnly;
-  for var Range in ['127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16'] do
-    List.AddWhite(Range);
-  List.Enabled := True;
-end;
-
-procedure TPhoneHttpServer.Close;
-begin
-  AtomicExchange(FClosed, 1);
-  Stop;
-  while AtomicCmpExchange(FInFlight, 0, 0) <> 0 do
-    Sleep(1);
-end;
-
-procedure TPhoneHttpServer.DoOnBodyBegin(const AConnection: IHttpConnection; var ADecision: THttpBodyDecision);
-begin
-  if not Enter then
-  begin
-    ADecision.Reject(503, 'busy');
-    Exit;
-  end;
-
-  try
-    FLink.MayReceive(AConnection.Request, ADecision);
-  finally
-    Leave;
-  end;
-end;
-
-procedure TPhoneHttpServer.DoOnRequest(const AConnection: IHttpConnection);
-begin
-  var Response := AConnection.Response;
-  if not Enter then
-  begin
-    Response.SendStatus(503, 'busy');
-    Exit;
-  end;
-
-  try
-    try
-      FLink.Handle(AConnection.Request, Response);
-    except
-      on Exception do
-        if not Response.Sent then
-          Response.SendStatus(500, 'busy');
-    end;
-  finally
-    Leave;
-  end;
+  Result := FTicket.Reply;
 end;
 
 {$ENDREGION}
@@ -834,13 +731,13 @@ end;
 {$REGION 'TPhoneLink: on the server''s threads'}
 
 { /token, /token/offers, /token/file/3, /token/photo, /token/text, /token/barcode, /token/typed - and nothing else, for nobody else }
-function TPhoneLink.RouteOf(const ARequest: IHttpRequest; out ARest: string): TPhoneLink.TPhoneRoute;
+function TPhoneLink.RouteOf(const ARequest: THttpRequest; out ARest: string): TPhoneLink.TPhoneRoute;
 begin
   Result := prNone;
   ARest := '';
 
   { a page of somebody else that was told a name for this address does not get in with it }
-  if not SameText(ARequest.Header['Host'], FHostHeader) then
+  if not SameText(ARequest.Header('Host'), FHostHeader) then
     Exit;
 
   var Path := ARequest.Path;
@@ -874,46 +771,46 @@ begin
 end;
 
 { Before a body is received, by its headers alone: what is refused here is not received. }
-procedure TPhoneLink.MayReceive(const ARequest: IHttpRequest; var ADecision: THttpBodyDecision);
+procedure TPhoneLink.MayReceive(const ARequest: THttpRequest; var AJudgement: THttpJudgement);
 var
   Rest: string;
 begin
   var Route := RouteOf(ARequest, Rest);
   if not (Route in [prPhoto, prText, prBarcode, prTyped]) then
   begin
-    ADecision.Reject(404, 'not-found');
+    AJudgement.Refuse(404, 'not-found');
     Exit;
   end;
 
   if AtomicCmpExchange(FExpired, 0, 0) <> 0 then
   begin
-    ADecision.Reject(410, 'expired');
+    AJudgement.Refuse(410, 'expired');
     Exit;
   end;
 
   if ARequest.Method <> 'POST' then
   begin
-    ADecision.Reject(405, 'not-found');
+    AJudgement.Refuse(405, 'not-found');
     Exit;
   end;
 
   if ((Route = prPhoto) and not (plaPhotos in FAccepts)) or ((Route = prText) and not (plaText in FAccepts)) or
     ((Route in [prBarcode, prTyped]) and not (plaBarcodes in FAccepts)) then
   begin
-    ADecision.Reject(404, 'not-found');
+    AJudgement.Refuse(404, 'not-found');
     Exit;
   end;
 
-  if ARequest.BodyType = btMultiPart then
+  if ARequest.ContentType = 'multipart/form-data' then
   begin
-    ADecision.Reject(415, 'not-found');
+    AJudgement.Refuse(415, 'not-found');
     Exit;
   end;
 
   { a body that does not say how long it is could be any length }
   if ARequest.ContentLength < 0 then
   begin
-    ADecision.Reject(411, 'too-large');
+    AJudgement.Refuse(411, 'too-large');
     Exit;
   end;
 
@@ -924,87 +821,85 @@ begin
     Limit := LongestTyped;
   if ARequest.ContentLength > Limit then
   begin
-    ADecision.Reject(413, 'too-large');
+    AJudgement.Refuse(413, 'too-large');
     Exit;
   end;
+  AJudgement.MaxBodyBytes := Limit;
 
   FLock.Enter;
   try
     if ((Route = prPhoto) and (FPhotosTaken >= FMaxPhotos)) or ((Route = prText) and (FTextsTaken >= FMaxTexts)) then
-      ADecision.Reject(429, 'limit');
+      AJudgement.Refuse(429, 'limit');
   finally
     FLock.Leave;
   end;
 end;
 
-procedure TPhoneLink.Handle(const ARequest: IHttpRequest; const AResponse: IHttpResponse);
+procedure TPhoneLink.Handle(AContext: THttpContext);
 var
   Rest: string;
 begin
-  AResponse.Header['Cache-Control'] := 'no-store';
-  AResponse.Header['X-Content-Type-Options'] := 'nosniff';
-  AResponse.Header['Referrer-Policy'] := 'no-referrer';
+  var Reply := AContext.Reply;
+  Reply.Headers['Cache-Control'] := 'no-store';
+  Reply.Headers['X-Content-Type-Options'] := 'nosniff';
+  Reply.Headers['Referrer-Policy'] := 'no-referrer';
 
-  var Route := RouteOf(ARequest, Rest);
+  var Route := RouteOf(AContext.Request, Rest);
   if Route = prNone then
   begin
-    AResponse.SendStatus(404, 'not-found');
+    Reply.SendStatus(404, 'not-found');
     Exit;
   end;
 
   if AtomicCmpExchange(FExpired, 0, 0) <> 0 then
   begin
-    SendAnswer(AResponse, TPhoneAnswer.Make(410, 'expired'));
+    SendAnswer(Reply, TPhoneAnswer.Make(410, 'expired'));
     Exit;
   end;
 
-  var IsPost := ARequest.Method = 'POST';
+  var IsPost := AContext.Request.Method = 'POST';
   if (Route in [prPhoto, prText, prBarcode, prTyped]) <> IsPost then
   begin
-    AResponse.SendStatus(405, 'not-found');
+    Reply.SendStatus(405, 'not-found');
     Exit;
   end;
 
-  if not IsPost and (ARequest.Method <> 'GET') then
+  if not IsPost and (AContext.Request.Method <> 'GET') then
   begin
-    AResponse.SendStatus(405, 'not-found');
+    Reply.SendStatus(405, 'not-found');
     Exit;
   end;
 
   case Route of
     prPage:
       begin
-        AResponse.ContentType := 'text/html; charset=utf-8';
-        AResponse.Header['Content-Security-Policy'] := 'default-src ''none''; img-src blob:; connect-src ''self''; ' +
+        Reply.Headers['Content-Security-Policy'] := 'default-src ''none''; img-src blob:; connect-src ''self''; ' +
           'style-src ''unsafe-inline''; script-src ''unsafe-inline''; frame-ancestors ''none''; base-uri ''none''; ' +
           'form-action ''none''';
-        AResponse.Send(PageBytes);
-        NoteConnected(ARequest.Connection.PeerAddr);
+        Reply.Bytes(PageBytes, 'text/html; charset=utf-8');
+        NoteConnected(AContext.Request.Peer.HostText);
       end;
     prOffers:
-      begin
-        AResponse.ContentType := 'application/json; charset=utf-8';
-        AResponse.Send(TEncoding.UTF8.GetBytes(OffersJson));
-      end;
+      Reply.Json(OffersJson);
     prFile:
-      SendOffer(AResponse, Rest);
+      SendOffer(Reply, Rest);
     prPhoto:
       if plaPhotos in FAccepts then
-        ReceivePhoto(ARequest, AResponse, BodyOf(ARequest))
+        ReceivePhoto(AContext)
       else
-        AResponse.SendStatus(404, 'not-found');
+        Reply.SendStatus(404, 'not-found');
     prText:
       if plaText in FAccepts then
-        ReceiveText(ARequest, AResponse, BodyOf(ARequest))
+        ReceiveText(AContext)
       else
-        AResponse.SendStatus(404, 'not-found');
+        Reply.SendStatus(404, 'not-found');
     prBarcode, prTyped:
       if not (plaBarcodes in FAccepts) then
-        AResponse.SendStatus(404, 'not-found')
+        Reply.SendStatus(404, 'not-found')
       else if Route = prBarcode then
-        ReceiveBarcode(ARequest, AResponse, BodyOf(ARequest))
+        ReceiveBarcode(AContext)
       else
-        ReceiveTyped(ARequest, AResponse, BodyOf(ARequest));
+        ReceiveTyped(AContext);
   end;
 end;
 
@@ -1050,51 +945,51 @@ begin
   Result := Result + ']';
 end;
 
-procedure TPhoneLink.SendOffer(const AResponse: IHttpResponse; const AId: string);
+procedure TPhoneLink.SendOffer(const AReply: THttpReply; const AId: string);
 begin
+  var Reply := AReply;
   var Id := StrToIntDef(AId, 0);
   for var Offer in GetOffers do
     if (Offer.Id = Id) and Offer.IsFile then
     begin
-      AResponse.ContentType := 'application/octet-stream';
-      AResponse.Attachment(Offer.Name);
-      AResponse.SendFile(Offer.FileName);
+      Reply.ContentType := 'application/octet-stream';
+      ReplyDownload(Reply, Offer.FileName, Offer.Name);
       Exit;
     end;
 
-  AResponse.SendStatus(404, 'not-found');
+  Reply.SendStatus(404, 'not-found');
 end;
 
-procedure TPhoneLink.ReceivePhoto(const ARequest: IHttpRequest; const AResponse: IHttpResponse;
-  const AContent: TBytes);
+procedure TPhoneLink.ReceivePhoto(AContext: THttpContext);
 var
   Photo: TPhonePhoto;
 begin
+  var Content := AContext.Request.Body;
   { a body that came around the point before the body (an empty one does) }
-  if Length(AContent) > FMaxPhotoSize then
+  if Length(Content) > FMaxPhotoSize then
   begin
-    SendAnswer(AResponse, TPhoneAnswer.Make(413, 'too-large'));
+    SendAnswer(AContext.Reply, TPhoneAnswer.Make(413, 'too-large'));
     Exit;
   end;
 
-  if not PhonePhotoFormatOf(AContent, Photo.Format) or not (Photo.Format in FPhotoFormats) then
+  if not PhonePhotoFormatOf(Content, Photo.Format) or not (Photo.Format in FPhotoFormats) then
   begin
     { a picture is not said to be none }
-    var Reason := if ImageFileKindOf(AContent) = ikUnknown then 'not-a-photo' else 'photo-format';
-    SendAnswer(AResponse, TPhoneAnswer.Make(415, Reason));
+    var Reason := if ImageFileKindOf(Content) = ikUnknown then 'not-a-photo' else 'photo-format';
+    SendAnswer(AContext.Reply, TPhoneAnswer.Make(415, Reason));
     Exit;
   end;
 
   if not TakeOne(FPhotosTaken, FMaxPhotos) then
   begin
-    SendAnswer(AResponse, TPhoneAnswer.Make(429, 'limit'));
+    SendAnswer(AContext.Reply, TPhoneAnswer.Make(429, 'limit'));
     Exit;
   end;
 
-  Photo.Content := AContent;
+  Photo.Content := Content;
   Photo.Extension := PhotoExtension(Photo.Format);
-  Photo.SentName := PhoneSentName(ARequest.Query['name']);
-  Photo.PeerAddress := ARequest.Connection.PeerAddr;
+  Photo.SentName := PhoneSentName(AContext.Request.Query['name']);
+  Photo.PeerAddress := AContext.Request.Peer.HostText;
   Photo.FileName := '';
   if FSaveFolder <> '' then
     try
@@ -1102,7 +997,7 @@ begin
       Photo.FileName := SaveName(Photo.Extension);
       var Saved := TFileStream.Create(Photo.FileName, fmCreate or fmShareExclusive);
       try
-        Saved.WriteBuffer(AContent[0], Length(AContent));
+        Saved.WriteBuffer(Content[0], Length(Content));
       finally
         Saved.Free;
       end;
@@ -1110,13 +1005,13 @@ begin
       on Exception do
       begin
         GiveBack(FPhotosTaken);
-        SendAnswer(AResponse, TPhoneAnswer.Make(500, 'busy'));
+        SendAnswer(AContext.Reply, TPhoneAnswer.Make(500, 'busy'));
         Exit;
       end;
     end;
 
   var Kept := Photo;
-  Submit(TPhoneJob.Create(AResponse,
+  Submit(TPhoneJob.Create(AContext.Defer,
     function: TPhoneAnswer
     begin
       var Accept := Assigned(FOnPhotoReceived) or (Kept.FileName <> '');
@@ -1146,23 +1041,23 @@ begin
     end));
 end;
 
-procedure TPhoneLink.ReceiveText(const ARequest: IHttpRequest; const AResponse: IHttpResponse;
-  const AContent: TBytes);
+procedure TPhoneLink.ReceiveText(AContext: THttpContext);
 begin
-  if Length(AContent) > FMaxTextSize then
+  var Content := AContext.Request.Body;
+  if Length(Content) > FMaxTextSize then
   begin
-    SendAnswer(AResponse, TPhoneAnswer.Make(413, 'too-large'));
+    SendAnswer(AContext.Reply, TPhoneAnswer.Make(413, 'too-large'));
     Exit;
   end;
 
   var Text := '';
-  var IsText := Length(AContent) > 0;
-  for var I := 0 to High(AContent) do
-    if AContent[I] = 0 then
+  var IsText := Length(Content) > 0;
+  for var I := 0 to High(Content) do
+    if Content[I] = 0 then
       IsText := False;
   if IsText then
     try
-      Text := TEncoding.UTF8.GetString(AContent);
+      Text := TEncoding.UTF8.GetString(Content);
       IsText := Text <> '';
     except
       on Exception do
@@ -1171,18 +1066,18 @@ begin
 
   if not IsText then
   begin
-    SendAnswer(AResponse, TPhoneAnswer.Make(415, 'not-text'));
+    SendAnswer(AContext.Reply, TPhoneAnswer.Make(415, 'not-text'));
     Exit;
   end;
 
   if not TakeOne(FTextsTaken, FMaxTexts) then
   begin
-    SendAnswer(AResponse, TPhoneAnswer.Make(429, 'limit'));
+    SendAnswer(AContext.Reply, TPhoneAnswer.Make(429, 'limit'));
     Exit;
   end;
 
-  var Peer := ARequest.Connection.PeerAddr;
-  Submit(TPhoneJob.Create(AResponse,
+  var Peer := AContext.Request.Peer.HostText;
+  Submit(TPhoneJob.Create(AContext.Defer,
     function: TPhoneAnswer
     begin
       var Accept := Assigned(FOnTextReceived);
@@ -1208,7 +1103,7 @@ begin
     end));
 end;
 
-function TPhoneLink.AnsweredBefore(const AId: string; const AResponse: IHttpResponse): Boolean;
+function TPhoneLink.AnsweredBefore(const AId: string; const AReply: THttpReply): Boolean;
 begin
   Result := False;
   if AId = '' then
@@ -1230,18 +1125,18 @@ begin
     FLock.Leave;
   end;
   if Result then
-    SendAnswer(AResponse, Answer);
+    SendAnswer(AReply, Answer);
 end;
 
 { the phone's number for what it sends: the same one when it sends it again }
-function SentId(const ARequest: IHttpRequest): string;
+function SentId(const ARequest: THttpRequest): string;
 begin
   Result := ARequest.Query['id'];
   if not IsTokenText(Result) or (Length(Result) > 64) then
     Result := '';
 end;
 
-function SentPhoneName(const ARequest: IHttpRequest): string;
+function SentPhoneName(const ARequest: THttpRequest): string;
 begin
   Result := '';
   for var Letter in ARequest.Query['phone'] do
@@ -1250,28 +1145,28 @@ begin
   Result := Copy(Result.Trim, 1, LongestPhoneName).Trim;
 end;
 
-procedure TPhoneLink.ReceiveBarcode(const ARequest: IHttpRequest; const AResponse: IHttpResponse;
-  const AContent: TBytes);
+procedure TPhoneLink.ReceiveBarcode(AContext: THttpContext);
 begin
-  if Length(AContent) > FMaxPhotoSize then
+  var Content := AContext.Request.Body;
+  if Length(Content) > FMaxPhotoSize then
   begin
-    SendAnswer(AResponse, TPhoneAnswer.Make(413, 'too-large'));
+    SendAnswer(AContext.Reply, TPhoneAnswer.Make(413, 'too-large'));
     Exit;
   end;
-  var Id := SentId(ARequest);
-  if AnsweredBefore(Id, AResponse) then
+  var Id := SentId(AContext.Request);
+  if AnsweredBefore(Id, AContext.Reply) then
     Exit;
   var Format: TPhonePhotoFormat;
-  if not PhonePhotoFormatOf(AContent, Format) then
+  if not PhonePhotoFormatOf(Content, Format) then
   begin
-    SendAnswer(AResponse, TPhoneAnswer.Make(415, 'not-a-photo'));
+    SendAnswer(AContext.Reply, TPhoneAnswer.Make(415, 'not-a-photo'));
     Exit;
   end;
 
   if AtomicIncrement(FReading) > MostReading then
   begin
     AtomicDecrement(FReading);
-    SendAnswer(AResponse, TPhoneAnswer.Make(503, 'reading'));
+    SendAnswer(AContext.Reply, TPhoneAnswer.Make(503, 'reading'));
     Exit;
   end;
   var Different: TArray<TBarcodeFound> := nil;
@@ -1280,7 +1175,7 @@ begin
     try
       try
         Reader.Kinds := FBarcodeKinds;
-        for var Found in Reader.ReadImage(AContent) do
+        for var Found in Reader.ReadImage(Content) do
         begin
           { the same label twice on one shelf is one }
           var IsNew := Found.Text <> '';
@@ -1293,7 +1188,7 @@ begin
         { a picture there is no decoder for, or none at all }
         on EBarcodeReaderError do
         begin
-          SendAnswer(AResponse, TPhoneAnswer.Make(415, 'photo-format'));
+          SendAnswer(AContext.Reply, TPhoneAnswer.Make(415, 'photo-format'));
           Exit;
         end;
       end;
@@ -1306,7 +1201,7 @@ begin
 
   if Different = nil then
   begin
-    SendAnswer(AResponse, TPhoneAnswer.Make(422, 'not-read'));
+    SendAnswer(AContext.Reply, TPhoneAnswer.Make(422, 'not-read'));
     Exit;
   end;
   { which of them was meant is not guessed: the phone asks }
@@ -1317,35 +1212,35 @@ begin
       Several.More := Several.More + (if I = 0 then ',"items":[{' else ',{') +
         Copy(BarcodeJson(Different[I].Text, Different[I].Kind), 2, MaxInt) + '}';
     Several.More := Several.More + ']';
-    SendAnswer(AResponse, Several);
+    SendAnswer(AContext.Reply, Several);
     Exit;
   end;
 
   var Barcode := Default(TPhoneBarcode);
   Barcode.Text := Different[0].Text;
   Barcode.Kind := Different[0].Kind;
-  Barcode.PhoneName := SentPhoneName(ARequest);
-  Barcode.PeerAddress := ARequest.Connection.PeerAddr;
-  SubmitBarcode(AResponse, Id, Barcode);
+  Barcode.PhoneName := SentPhoneName(AContext.Request);
+  Barcode.PeerAddress := AContext.Request.Peer.HostText;
+  SubmitBarcode(AContext, Id, Barcode);
 end;
 
 { typed, or chosen from several: then with its kind }
-procedure TPhoneLink.ReceiveTyped(const ARequest: IHttpRequest; const AResponse: IHttpResponse;
-  const AContent: TBytes);
+procedure TPhoneLink.ReceiveTyped(AContext: THttpContext);
 begin
-  var Id := SentId(ARequest);
-  if AnsweredBefore(Id, AResponse) then
+  var Content := AContext.Request.Body;
+  var Id := SentId(AContext.Request);
+  if AnsweredBefore(Id, AContext.Reply) then
     Exit;
   var Barcode := Default(TPhoneBarcode);
-  if Length(AContent) <= LongestTyped then
+  if Length(Content) <= LongestTyped then
     try
-      Barcode.Text := TEncoding.UTF8.GetString(AContent);
+      Barcode.Text := TEncoding.UTF8.GetString(Content);
     except
       on Exception do
         Barcode.Text := '';
     end;
 
-  var KindName := ARequest.Query['kind'];
+  var KindName := AContext.Request.Query['kind'];
   if KindName <> '' then
     for var Kind := Succ(bkUnknown) to High(TBarcodeKind) do
       if BarcodeKindName(Kind) = KindName then
@@ -1363,16 +1258,16 @@ begin
   end;
   if Barcode.Text = '' then
   begin
-    SendAnswer(AResponse, TPhoneAnswer.Make(415, 'not-text'));
+    SendAnswer(AContext.Reply, TPhoneAnswer.Make(415, 'not-text'));
     Exit;
   end;
 
-  Barcode.PhoneName := SentPhoneName(ARequest);
-  Barcode.PeerAddress := ARequest.Connection.PeerAddr;
-  SubmitBarcode(AResponse, Id, Barcode);
+  Barcode.PhoneName := SentPhoneName(AContext.Request);
+  Barcode.PeerAddress := AContext.Request.Peer.HostText;
+  SubmitBarcode(AContext, Id, Barcode);
 end;
 
-procedure TPhoneLink.SubmitBarcode(const AResponse: IHttpResponse; const AId: string; const ABarcode: TPhoneBarcode);
+procedure TPhoneLink.SubmitBarcode(AContext: THttpContext; const AId: string; const ABarcode: TPhoneBarcode);
 begin
   var Barcode := ABarcode;
   var Mine: IAnsweredBarcode := TAnsweredBarcode.Create(AId);
@@ -1395,12 +1290,12 @@ begin
     end;
     if not IsNew then
     begin
-      AnsweredBefore(AId, AResponse);
+      AnsweredBefore(AId, AContext.Reply);
       Exit;
     end;
   end;
 
-  Submit(TPhoneJob.Create(AResponse,
+  Submit(TPhoneJob.Create(AContext.Defer,
     function: TPhoneAnswer
     begin
       var Reply := '';
@@ -1503,18 +1398,16 @@ begin
   if FStopDeferred and (FEventDepth = 0) then
   begin
     FStopDeferred := False;
-    SendAnswer(Job.Response, Answer,
+    { stopping lets what is answered go out }
+    SendAnswer(Job.Reply, Answer);
+    PostToMain(
       procedure
       begin
-        PostToMain(
-          procedure
-          begin
-            Stop;
-          end);
+        Stop;
       end);
   end
   else
-    SendAnswer(Job.Response, Answer);
+    SendAnswer(Job.Reply, Answer);
 end;
 
 {$ENDREGION}
@@ -1724,33 +1617,39 @@ end;
 
 function TPhoneLink.Listen(const AAddress: string; APort: Integer): Boolean;
 begin
-  var Server := TPhoneHttpServer.Create(2, False);
-  var ServerRef: IInterface := Server;
-  Server.FLink := Self;
-  Server.MaxPostDataSize := FMaxPhotoSize;
-  if FMaxTextSize > FMaxPhotoSize then
-    Server.MaxPostDataSize := FMaxTextSize;
-  Server.RequestReadTimeoutMs := ReceiveTimeout;
-
+  var Server := THttpServer.Create(2);
+  { by the headers alone, and by the way it came: how long a body may be is another question for each route (MayReceive) }
+  Server.Options.MaxBodyBytes := 0;
+  Server.Options.BodyMs := ReceiveTimeout;
+  Server.OnJudge :=
+    procedure(AContext: THttpContext; var AJudgement: THttpJudgement)
+    begin
+      MayReceive(AContext.Request, AJudgement);
+    end;
+  Server.OnRequest :=
+    procedure(AContext: THttpContext)
+    begin
+      try
+        Handle(AContext);
+      except
+        { what went wrong here is not the phone's to read }
+        on Exception do
+          AContext.Reply.SendStatus(500, 'busy');
+      end;
+    end;
   if FLocalNetworkOnly then
-    Server.LocalPeersOnly;
+    Server.OnAdmit := IsLocalPeer;
 
   { what the routes compare is there before the first request can come }
   FAddress := AAddress;
   FActivePort := APort;
   FHostHeader := AAddress + ':' + IntToStr(APort);
 
-  Server.Listen(AAddress, Word(APort));
-  Server.Start;
-  Result := Server.Active;
-  if not Result then
-  begin
-    Server.Close;
-    Exit;
-  end;
-
-  FServer := Server;
-  FServerRef := ServerRef;
+  Result := Server.Start(AAddress, Word(APort)).Ok;
+  if Result then
+    FServer := Server
+  else
+    Server.Free;
 end;
 
 procedure TPhoneLink.Start;
@@ -1918,9 +1817,9 @@ begin
 
   if FServer <> nil then
   begin
-    TPhoneHttpServer(FServer).Close;
-    FServer := nil;
-    FServerRef := nil;
+    { what is answered goes out first; Free waits for the handlers that still run }
+    FServer.Stop(LongestFarewell);
+    FreeAndNil(FServer);
   end;
 
   FUrl := '';

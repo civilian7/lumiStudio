@@ -9,19 +9,23 @@ unit Net.HttpExceptionLogger;
   라우터/미들웨어에서 발생한 예외를 로깅하고 표준화된 응답을 자동 전송.
 
     var ExcLog := THttpExceptionLogger.Create;
-    ExcLog.OnLog := procedure(const Req: IHttpRequest; const E: Exception)
+    ExcLog.OnLog := procedure(const Req: THttpRequest; const E: Exception)
       begin
         TLog.E('%s %s → %s: %s',
           [Req.Method, Req.Path, E.ClassName, E.Message]);
       end;
-    ExcLog.AttachTo(Server);
+    ExcLog.AttachTo(Server);   // 서버를 시작하기 전에. 서버보다 오래 산다
 
   기본 동작(AutoRespond=True):
-    - EHttpStatusException(StatusCode 보유) → JSON 본문 `{"error": "..."}` + StatusCode
+    - EHttpStatus(StatusCode 보유) → JSON 본문 `{"error": "..."}` + StatusCode
     - 그 외 → 500 + `{"error":"Internal Server Error"}` (메시지 노출 안 함)
     - 사용자 응답이 이미 전송됐으면 추가 응답 안 함
 
-  AutoRespond=False 면 로깅만 수행 — 호출자가 응답 직접 처리.
+  AutoRespond=False 면 로깅만 수행 — 서버가 제 방식대로 답한다(500, 또는 EHttpStatus 의 상태와 글).
+
+  서버의 OnFault 는 상태 없는 예외만 알려 주므로, 상태를 가진 예외까지 잡으려고 OnRequest 를 감싼다. OnRequest 가 있으면 서버가
+  라우트의 본문 한도(THttpRoute.MaxBodyBytes)를 보지 않으므로 OnJudge 에서 대신 견준다. 주의: 그때는 서버의
+  Options.MaxBodyBytes 가 먼저라, 라우트의 한도로 그보다 크게 허락할 수는 없다.
 *)
 
 interface
@@ -30,29 +34,31 @@ interface
 uses
   System.SysUtils,
   System.Json,
+  System.Rtti,
 
-  Net.HttpServer.Base,
-  Net.HttpServer;
+  Net.Http.Exchange,
+  Net.Http.Server;
 {$ENDREGION}
 
 type
-  TExceptionLogProc = reference to procedure(const ARequest: IHttpRequest;
+  TExceptionLogProc = reference to procedure(const ARequest: THttpRequest;
     const AException: Exception);
 
   /// <summary>HTTP 요청 처리 중 발생한 예외를 로그로 남긴다.</summary>
   THttpExceptionLogger = class
   strict private
-    FPrev: THttpRequestExceptionEvent;
+    FPrevFault: THttpFaultEvent;
+    FPrevJudge: THttpJudgeEvent;
+    FPrevRequest: THttpHandler;
     FAttached: Boolean;
     FOnLog: TExceptionLogProc;
     FAutoRespond: Boolean;
     FExposeInternalError: Boolean;
-    procedure HookOnException(const Sender: TObject; const ARequest: IHttpRequest;
-      const AResponse: IHttpResponse; const AException: Exception);
+    procedure Caught(AContext: THttpContext; AException: Exception);
   public
     constructor Create;
-    /// <summary>서버의 OnRequestException 핸들러로 등록(기존 핸들러는 chain).</summary>
-    procedure AttachTo(const AServer: IHttpServer);
+    /// <summary>서버의 OnRequest·OnFault·OnJudge 를 감싼다(기존 핸들러는 chain). 서버를 시작하기 전에 부른다.</summary>
+    procedure AttachTo(const AServer: THttpServer);
 
     /// <summary>예외 발생 시 호출되는 사용자 로그 콜백.</summary>
     property OnLog: TExceptionLogProc read FOnLog write FOnLog;
@@ -65,6 +71,10 @@ type
 
 implementation
 
+const
+  { 이 요청에서 마지막으로 적은 예외(THttpContext.Items). 견주기만 하고 가리키지 않는다 }
+  CaughtItem = 'exception-logger.caught';
+
 { THttpExceptionLogger }
 
 constructor THttpExceptionLogger.Create;
@@ -74,42 +84,81 @@ begin
   FExposeInternalError := False;
 end;
 
-procedure THttpExceptionLogger.AttachTo(const AServer: IHttpServer);
+procedure THttpExceptionLogger.AttachTo(const AServer: THttpServer);
 begin
   if (AServer = nil) then
     raise Exception.Create('AttachTo: server is nil');
+  if AServer.Listening then
+    raise Exception.Create('THttpExceptionLogger: attach before the server starts');
   if FAttached then
     raise Exception.Create('THttpExceptionLogger already attached');
-  FPrev := AServer.OnRequestException;
-  AServer.OnRequestException := HookOnException;
+
+  FPrevRequest := AServer.OnRequest;
+  FPrevFault := AServer.OnFault;
+  FPrevJudge := AServer.OnJudge;
+  var LRouter := AServer.Router;
+
+  AServer.OnRequest :=
+    procedure(AContext: THttpContext)
+    begin
+      try
+        if Assigned(FPrevRequest) then
+          FPrevRequest(AContext)
+        else
+          LRouter.Handle(AContext);
+      except
+        on E: Exception do
+        begin
+          Caught(AContext, E);
+          { 답하지 않기로 했으면 서버가 답한다 }
+          if not AContext.Reply.Sent then
+            raise;
+        end;
+      end;
+    end;
+
+  { OnRequest 밖의 것: 답이 나가기 직전과 끝난 뒤의 훅, 판정 }
+  AServer.OnFault :=
+    procedure(AContext: THttpContext; AFault: Exception)
+    begin
+      { OnRequest 에서 잡아 다시 던진 것은 이미 적었다 }
+      var LCaught := AContext.Items[CaughtItem];
+      if LCaught.IsEmpty or (LCaught.AsType<NativeUInt> <> NativeUInt(Pointer(AFault))) then
+        Caught(AContext, AFault);
+    end;
+
+  if not Assigned(FPrevRequest) then
+    AServer.OnJudge :=
+      procedure(AContext: THttpContext; var AJudgement: THttpJudgement)
+      begin
+        var LLimit := LRouter.BodyLimitOf(AContext.Request);
+        if LLimit >= 0 then
+          AJudgement.MaxBodyBytes := LLimit;
+        if Assigned(FPrevJudge) then
+          FPrevJudge(AContext, AJudgement);
+      end;
   FAttached := True;
 end;
 
-procedure THttpExceptionLogger.HookOnException(const Sender: TObject;
-  const ARequest: IHttpRequest; const AResponse: IHttpResponse;
-  const AException: Exception);
+procedure THttpExceptionLogger.Caught(AContext: THttpContext; AException: Exception);
 var
   LJson: TJsonObject;
   LStatus: Integer;
   LMsg: string;
 begin
-  // 사용자 로그 콜백 먼저(예외가 두 번 처리되지 않도록 안전).
+  AContext.Items[CaughtItem] := TValue.From<NativeUInt>(NativeUInt(Pointer(AException)));
   if Assigned(FOnLog) then
-    try FOnLog(ARequest, AException); except end;
+    try FOnLog(AContext.Request, AException); except end;
 
-  // 기존(체인) 핸들러 호출(있으면). 그 안에서 응답을 보낼 수도 있음.
-  if Assigned(FPrev) then
+  // 기존(체인) 핸들러. 서버의 약속대로 상태 없는 예외만 준다. 그 안에서 답할 수도 있다.
+  if Assigned(FPrevFault) and not (AException is EHttpStatus) then
+    try FPrevFault(AContext, AException); except end;
+
+  if not FAutoRespond or AContext.Reply.Sent then Exit;
+
+  if (AException is EHttpStatus) then
   begin
-    try FPrev(Sender, ARequest, AResponse, AException); except end;
-    if AResponse.Sent then Exit;   // 체인이 응답했으면 추가 안 함.
-  end;
-
-  if not FAutoRespond then Exit;
-  if AResponse.Sent then Exit;
-
-  if (AException is EHttpStatusException) then
-  begin
-    LStatus := EHttpStatusException(AException).StatusCode;
+    LStatus := EHttpStatus(AException).StatusCode;
     LMsg := AException.Message;
   end
   else
@@ -121,25 +170,26 @@ begin
       LMsg := 'Internal Server Error';
   end;
 
-  // JSON 응답 — 422 의 Validator 결과처럼 이미 JSON 인 경우엔 그대로 전달.
-  if (LStatus = 422) and (Length(LMsg) > 0) and (LMsg[1] = '{') then
+  // 422 의 Validator 결과처럼 이미 JSON 인 경우엔 그대로 전달.
+  if (LStatus <> 422) or not LMsg.StartsWith('{') then
   begin
-    AResponse.StatusCode := LStatus;
-    AResponse.Header['Content-Type'] := 'application/json; charset=utf-8';
-    AResponse.Send(TEncoding.UTF8.GetBytes(LMsg));
-    Exit;
+    LJson := TJsonObject.Create;
+    try
+      LJson.S['error'] := LMsg;
+      LJson.I['status'] := LStatus;
+      LMsg := LJson.ToJSON;
+    finally
+      LJson.Free;
+    end;
   end;
 
-  LJson := TJsonObject.Create;
-  try
-    LJson.S['error'] := LMsg;
-    LJson.I['status'] := LStatus;
-    AResponse.StatusCode := LStatus;
-    AResponse.Header['Content-Type'] := 'application/json; charset=utf-8';
-    AResponse.Send(TEncoding.UTF8.GetBytes(LJson.ToJSON));
-  finally
-    LJson.Free;
-  end;
+  // 처리기가 던지기 전에 적어 둔 것은 다른 본문의 것이다.
+  var LReply := AContext.Reply;
+  for var LName in ['Content-Encoding', 'Content-Disposition', 'Content-Range', 'ETag', 'Last-Modified', 'Cache-Control'] do
+    LReply.Headers[LName] := '';
+  LReply.Status := LStatus;
+  LReply.ContentType := 'application/json; charset=utf-8';
+  LReply.Json(LMsg);
 end;
 
 end.

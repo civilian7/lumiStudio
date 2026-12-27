@@ -17,13 +17,14 @@ unit Net.HttpAccessLog;
     - 일별 회전(yyyymmdd-access.log)
     - 스레드 안전(쓰기 락)
     - 비동기 flush(라인마다 flush — 운영 안전 우선)
-    - 응답 본문 크기 추적(BeforeSend 필터)
+    - 실제로 나간 본문 크기(THttpContext.OnDone)
 
   사용:
     var Log := THttpAccessLog.Create('C:\logs');
-    Server.Use(Log.Middleware);
+    Server.Router.Use(Log.Middleware);   // 맨 먼저: 뒤의 미들웨어가 답한 요청도 남는다
     ...
-    Log.Free;
+    Server.Free;
+    Log.Free;                            // 서버보다 오래 산다
 *)
 
 interface
@@ -39,8 +40,7 @@ uses
 
   System.TimerQueue,
 
-  Net.HttpServer.Base,
-  Net.HttpServer;
+  Net.Http.Exchange;
 {$ENDREGION}
 
 type
@@ -77,7 +77,7 @@ type
 
     /// <summary>미들웨어 형태로 서버에 부착.</summary>
     /// <remarks>응답을 다 보낸 뒤 실제로 나간 상태 코드로 한 줄을 남긴다.</remarks>
-    function  Middleware: THttpRouterProc;
+    function  Middleware: THttpHandler;
 
     /// <summary>모아 둔 줄을 파일에 쓴다. 1초마다·64KB 마다 저절로 불린다.</summary>
     procedure Flush;
@@ -88,9 +88,6 @@ type
   end;
 
 implementation
-
-uses
-  Net.HttpMiddleware;
 
 /// <summary>로그의 따옴표 필드 값을 이스케이프한다(Apache 와 같은 \" \\ \xHH).</summary>
 function EscapeLogField(const AValue: string): string;
@@ -290,42 +287,25 @@ begin
     [D, CMonths[M], Y, H, N, S, TzSign, AbsMin div 60, AbsMin mod 60]);
 end;
 
-function THttpAccessLog.Middleware: THttpRouterProc;
+function THttpAccessLog.Middleware: THttpHandler;
 begin
   Result :=
-    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
-    var
-      LSelf: THttpAccessLog;
+    procedure(AContext: THttpContext)
     begin
-      LSelf := Self;
-      AHandled := False;
-
-      if not ((AResponse as TObject) is THttpResponse) then Exit;
-
-      // 주의: 요청 값은 지금 떠 둔다 — 응답이 끝날 때쯤에는 연결이 다음 요청으로 넘어갔을 수 있다.
-      var LIp := THttpMiddleware.ClientAddr(ARequest);
-      if (LIp = '') then LIp := '-';
-      var LReq := Format('%s %s %s',
-        [ARequest.Method, ARequest.RawPathAndParams, ARequest.Version]);
-      var LRef := ARequest.Header['Referer'];
-      if (LRef = '') then LRef := '-';
-      var LUa := ARequest.Header['User-Agent'];
-      if (LUa = '') then LUa := '-';
-
-      // 주의: before-send 가 아니라 보낸 뒤에 적는다 — before-send 는 뒤 필터가 304 로 바꾸기 전에
-      //   불릴 수 있어 실제와 다른 상태를 남긴다.
-      THttpResponse(AResponse as TObject).AddAfterSend(
-        procedure(AResp: IHttpResponse; ASuccess: Boolean)
+      // 주의: 다 나간 뒤에 적는다 — 그때의 상태와 크기가 실제로 나간 것이다(뒤의 필터가 304 로 바꿀 수 있다).
+      AContext.OnDone(
+        procedure(AAnswered: THttpContext; const AEnd: THttpEnd)
         begin
-          var LSize := THttpResponse(AResp as TObject).SentBodySize;
-          var LBytes: string := '-';
-          if (LSize > 0) then
-            LBytes := IntToStr(LSize);
+          var LRequest := AAnswered.Request;
+          var LBytes := if AEnd.BodyBytes > 0 then IntToStr(AEnd.BodyBytes) else '-';
+          var LRef := LRequest.Header('Referer');
+          var LUa := LRequest.Header('User-Agent');
 
           // 주의: 따옴표 안 값의 '"'·'\'·제어 문자를 이스케이프한다 — 안 하면 User-Agent 하나로 가짜 필드·줄을 꾸민다.
-          LSelf.WriteLine(Format('%s - - %s "%s" %d %s "%s" "%s"',
-            [LIp, LSelf.FormatTimeApache(Now), EscapeLogField(LReq),
-             AResp.StatusCode, LBytes, EscapeLogField(LRef), EscapeLogField(LUa)]));
+          WriteLine(Format('%s - - %s "%s" %d %s "%s" "%s"',
+            [LRequest.Peer.HostText, FormatTimeApache(Now),
+             EscapeLogField(LRequest.Method + ' ' + LRequest.Target + ' ' + LRequest.Version), AEnd.Status, LBytes,
+             EscapeLogField(if LRef = '' then '-' else LRef), EscapeLogField(if LUa = '' then '-' else LUa)]));
         end);
     end;
 end;

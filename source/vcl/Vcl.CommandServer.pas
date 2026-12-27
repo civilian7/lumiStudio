@@ -70,7 +70,7 @@ function CommandInstanceFile(const AKind: string): string;
 implementation
 
 uses
-  Win32.Foundation, Win32.Storage.FileSystem, Win32.System.Threading, Win32.System.Console, Variants, System.Json, Net.McpServer, Net.HttpServer.Base, Net.HttpServer, Net.HttpMiddleware, Vcl.Commands,
+  Win32.Foundation, Win32.Storage.FileSystem, Win32.System.Threading, Win32.System.Console, Variants, System.Json, Net.McpServer, Net.Http.Exchange, Net.Http.Server, Vcl.Commands,
   Vcl.Events, Vcl.Jobs, System.Math;
 
 const
@@ -126,7 +126,7 @@ var
   { made anew by each run: only who can read this user's files knows it }
   GHttpToken: string;
   GStopping: Boolean;
-  GHttpServer: IHttpServer;
+  GHttpServer: THttpServer;
 
 function JsonText(const AValue: Variant): string;
 begin
@@ -618,22 +618,22 @@ begin
   var Last := if APort = 0 then 48799 else APort;
   for var Port := First to Last do
   begin
-    var Server: IHttpServer := THttpServer.Create(2, False);
-    Server.Post('/rpc', procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+    var Server := THttpServer.Create(2);
+    Server.Router.Post('/rpc', procedure(AContext: THttpContext)
       begin
-        AHandled := True;
         { a page in a browser can send here too (it cannot read the answer): it has an Origin and no token }
-        var Refused := if ARequest.Header['Origin'] <> '' then 403
-          else if ARequest.Header['Authorization'] <> 'Bearer ' + GHttpToken then 401 else 0;
+        var Refused := if AContext.Request.Header('Origin') <> '' then 403
+          else if AContext.Request.Header('Authorization') <> 'Bearer ' + GHttpToken then 401 else 0;
         if Refused <> 0 then
         begin
-          AResponse.StatusCode := Refused;
-          AResponse.Send('');
+          AContext.Reply.Status := Refused;
+          AContext.Reply.Text('');
           Exit;
         end;
-        { the body read on the IO thread; the request handled on a thread of its own - a command can wait on the
-          screen's thread, and the IO threads carry the other connections }
-        var Body := THttpMiddleware.GetBodyString(ARequest);
+        { the request handled on a thread of its own - a command can wait on the screen's thread, and the server's
+          threads carry the other connections }
+        var Body := AContext.Request.BodyText;
+        var Ticket := AContext.Defer;
         TThread.CreateAnonymousThread(procedure
           begin
             var Reply := '';
@@ -643,21 +643,18 @@ begin
               on E: Exception do
                 Reply := '';
             end;
-            AResponse.StatusCode := if Reply = '' then 202 else 200;
-            AResponse.ContentType := 'application/json; charset=utf-8';
-            AResponse.Send(Reply);
+            Ticket.Reply.Status := if Reply = '' then 202 else 200;
+            Ticket.Reply.Json(Reply);
           end).Start;
       end);
     { (an exclusive bind: a port another program holds is not shared) }
-    Server.Listen('127.0.0.1', Port);
-    Server.Start;
-    if Server.Active then
+    if Server.Start('127.0.0.1', Port).Ok then
     begin
       GHttpServer := Server;
       GHttpPort := Port;
       Exit(Port);
     end;
-    Server.Stop;
+    Server.Free;
   end;
   raise Exception.CreateFmt('no free port for the command server (%d..%d)', [First, Last]);
 end;
@@ -730,9 +727,7 @@ begin
     if Wake <> INVALID_HANDLE_VALUE then
       CloseHandle(Wake);
   end;
-  if Assigned(GHttpServer) then
-    GHttpServer.Stop;
-  GHttpServer := nil;
+  FreeAndNil(GHttpServer);
 end;
 
 finalization
