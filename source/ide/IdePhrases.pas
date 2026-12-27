@@ -1,13 +1,13 @@
 unit IdePhrases;
 
-{ Tools > Phrase Dictionary: the sentences a program's screens share (Insight.Terms), found by a word, shown in the tone of
+{ Tools > Glossary and Tools > Phrase Dictionary, two tabs of one window. The terms are IdeGlossary's. The phrases: the sentences a program's screens share (Insight.Terms), found by a word, shown in the tone of
   the program and put in the editor - in a Pascal source as an expression, with the uses it needs. }
 
 interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, Vcl.WinForms, Vcl.Edit, Vcl.ComboBox, Vcl.Buttons, Vcl.ListView, Insight.Terms;
+  System.SysUtils, Vcl.WinForms, Vcl.Edit, Vcl.ComboBox, Vcl.Buttons, Vcl.ListView, Vcl.Panel, Vcl.TabControl, Insight.Terms, IdeGlossary;
 {$ENDREGION}
 
 type
@@ -21,6 +21,10 @@ type
     FDomain, FTone: TComboBox;
     FList: TListView;
     FInsert, FCopy, FToProject: TButton;
+    FTabs: TTabControl;
+    FPage: TPanel;
+    FTerms: TGlossaryPage;
+    procedure ShowPage;
     function DomainName(const ADomain: string): string;
     function ChosenTone: string;
     function Chosen(out APhrase: TPhrase): Boolean;
@@ -30,38 +34,43 @@ type
     procedure ToneToProject;
   public
     Dialog: TWinForm;
-    constructor Create(AShell: TWinForm);
+    constructor Create(AShell: TWinForm; AOnTerms: Boolean = False);
     destructor Destroy; override;
     procedure Search(const AWords: string);
     { the chosen phrase at the caret of the editor in front }
     procedure Insert;
     property Shown: TArray<TPhrase> read FShown;
+    property Terms: TGlossaryPage read FTerms;
   end;
 
-{ Tools > Phrase Dictionary }
-procedure ShowPhrases(AShell: TWinForm);
+{ Tools > Phrase Dictionary; AOnTerms: Tools > Glossary }
+procedure ShowPhrases(AShell: TWinForm; AOnTerms: Boolean = False);
 
 implementation
 
 {$REGION 'uses'}
 uses
   System.Classes, System.Math, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.Dialogs, System.Lang,
-  Vcl.Panel, Vcl.Clipbrd, Vcl.TextEditor.Utils, IdeShell, IdeStrings, IdeMenus;
+  Vcl.Clipbrd, Vcl.TextEditor.Utils, IdeShell, IdeStrings, IdeMenus;
 {$ENDREGION}
 
 const
   Side = 16;
+  TabsHeight = 30;
   Tones: array[0..2] of string = ('formal', 'friendly', 'brief');
 
-constructor TPhraseWindow.Create(AShell: TWinForm);
+constructor TPhraseWindow.Create(AShell: TWinForm; AOnTerms: Boolean);
 begin
   inherited Create;
   FShell := AShell;
   Build;
+  FTabs.TabIndex := if AOnTerms then 0 else 1;
+  ShowPage;
 end;
 
 destructor TPhraseWindow.Destroy;
 begin
+  FTerms.Free;
   Dialog.Free;
   inherited Destroy;
 end;
@@ -82,19 +91,27 @@ begin
   var Shell := TIdeShell(FShell);
   var Glossary := if Shell.FFolder <> '' then GlossaryOf(Shell.FFolder) else nil;
   FAll := PhrasesFor(Glossary);
-  Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdToolsPhrases)), dsLarge);
+  Dialog := Shell.ModalDialog(SRes(@SDictionaryTitle), dsLarge);
   var Width := Dialog.ClientWidth - 2 * Side;
+  FTabs := TTabControl.Create(Dialog);
+  FTabs.Parent := Dialog;
+  FTabs.SetBounds(Side, 8, Width, TabsHeight);
+  FTabs.Tabs.Add(SRes(@SGlossaryWord));
+  FTabs.Tabs.Add(SRes(@SPhraseText));
+  FPage := TPanel.Create(Dialog);
+  FPage.Parent := Dialog;
+  FPage.SetBounds(0, 8 + TabsHeight, Dialog.ClientWidth, Dialog.ClientHeight - 44 - 8 - TabsHeight);
 
   FSearch := TEdit.Create(Dialog);
-  FSearch.Parent := Dialog;
+  FSearch.Parent := FPage;
   FSearch.TextHint := SRes(@SLanguageEditorSearch);
   FSearch.SetBounds(Side, Side, Width - 2 * 158, 26);
   FDomain := TComboBox.Create(Dialog);
-  FDomain.Parent := Dialog;
+  FDomain.Parent := FPage;
   FDomain.Style := csDropDownList;
   FDomain.SetBounds(Dialog.ClientWidth - Side - 150 - 158, Side, 150, 26);
   FTone := TComboBox.Create(Dialog);
-  FTone.Parent := Dialog;
+  FTone.Parent := FPage;
   FTone.Style := csDropDownList;
   FTone.SetBounds(Dialog.ClientWidth - Side - 150, Side, 150, 26);
 
@@ -134,11 +151,11 @@ begin
 
   { what is put in a source, below the list }
   FCode := TEdit.Create(Dialog);
-  FCode.Parent := Dialog;
+  FCode.Parent := FPage;
   FCode.ReadOnly := True;
-  FCode.SetBounds(Side, Dialog.ClientHeight - 44 - Side - 26, Width, 26);
+  FCode.SetBounds(Side, FPage.Height - Side - 26, Width, 26);
   FList := TListView.Create(Dialog);
-  FList.Parent := Dialog;
+  FList.Parent := FPage;
   FList.ViewStyle := lvsReport;
   FList.Columns.Add(SRes(@SPhraseText), 400);
   FList.Columns.Add(SRes(@SPhraseUsage), 180);
@@ -154,8 +171,22 @@ begin
       if FInsert.Enabled then
         Dialog.ModalResult := mrOk;
     end);
-  Dialog.ActiveControl := FSearch;
   Fill;
+  FTerms := TGlossaryPage.Create(Shell, Dialog, Bar, FPage.BoundsRect);
+  FTabs.OnChange := ToolButtonHandler(procedure begin ShowPage; end);
+end;
+
+procedure TPhraseWindow.ShowPage;
+begin
+  var OnTerms := FTabs.TabIndex = 0;
+  FPage.Visible := not OnTerms;
+  FInsert.Visible := not OnTerms;
+  FCopy.Visible := not OnTerms;
+  FToProject.Visible := not OnTerms;
+  { Enter puts a phrase in the source: not from the terms }
+  FInsert.Default := not OnTerms;
+  FTerms.Visible := OnTerms;
+  Dialog.ActiveControl := if OnTerms then FTerms.Search else FSearch;
 end;
 
 function TPhraseWindow.DomainName(const ADomain: string): string;
@@ -274,9 +305,9 @@ begin
     Shell.AddUsesUnit(Editor, 'System.Hangul');
 end;
 
-procedure ShowPhrases(AShell: TWinForm);
+procedure ShowPhrases(AShell: TWinForm; AOnTerms: Boolean);
 begin
-  var Window := TPhraseWindow.Create(AShell);
+  var Window := TPhraseWindow.Create(AShell, AOnTerms);
   try
     if Window.Dialog.ShowModal = mrOk then
       Window.Insert;

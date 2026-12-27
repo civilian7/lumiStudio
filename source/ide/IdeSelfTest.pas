@@ -31,7 +31,7 @@ uses
   Vcl.Panel, Vcl.ListView, Vcl.RadioGroup, Vcl.TabControl, Vcl.CheckControls, System.RipGrep,
   IdeToolPalette, IdeDesignArea, IdeStrings, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
   Vcl.Events, IdePackageEditor, IdeApiDefs, IdeFormSearch, IdeStructSearch, IdeSpell, IdeHeapSnapshots, IdeFormDesigner, System.Log, System.Log.Relay, System.ExceptionReport, System.Process,
-  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine, IdeRepository, IdePhrases, IdeTermFix, Insight.TermFix, IdeNewProject;
+  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine, IdeRepository, IdePhrases, Insight.Terms, IdeTermFix, Insight.TermFix, IdeNewProject;
 {$ENDREGION}
 
 type
@@ -1715,6 +1715,56 @@ begin
     Check('phrases: put in a source', Told.StartsWith('1 3 ') and Told.Contains('System.Hangul;') and
       Told.Contains('JosaBind(''{name}{을|를} 삭제하시겠습니까?'', [''name'', AName])') and
       Told.Contains('JosaBind(''{name}의 재고가 음수가 됩니다. 계속하시겠습니까?'', [''name'', AName])'), Told);
+
+    { the terms' tab: one added over lumi's, changed, taken out; a word not checked, listed and taken out }
+    ForceDirectories(TermsFolder);
+    var HadFolder := Shell.FFolder;
+    Shell.FFolder := TermsFolder;
+    Phrases := TPhraseWindow.Create(Shell, True);
+    try
+      Phrases.Dialog.Show;
+      Pump;
+      Phrases.Dialog.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'glossary.bmp');
+      Told := BoolToStr(Length(Phrases.Terms.Rows) > 50, True);
+      var OwnTerm := Default(TTermEntry);
+      OwnTerm.Use := '거래처';
+      OwnTerm.English := ['component'];
+      OwnTerm.Avoid := ['고객사'];
+      Phrases.Terms.ChangeEntry(Default(TTermEntry), OwnTerm);
+      Phrases.Terms.ShowKind(0, 'component');
+      Told := Told + ' ' + Phrases.Terms.Rows[0].Entry.Use + ':' + Phrases.Terms.Rows[0].Entry.Layer;
+      var OtherTerm := OwnTerm;
+      OtherTerm.Note := '바꿈';
+      Phrases.Terms.ChangeEntry(OwnTerm, OtherTerm);
+      Phrases.Terms.ShowKind(1, '');
+      Told := Told + ' ' + IntToStr(Length(Phrases.Terms.Rows)) + Phrases.Terms.Rows[0].Entry.Note;
+      Phrases.Terms.ChangeEntry(OtherTerm, Default(TTermEntry));
+      Told := Told + ' ' + IntToStr(Length(Phrases.Terms.Rows));
+      { their dialogs, closed without OK: nothing changes }
+      var Boxes := '';
+      var Look: TProc<Vcl.Base.Forms.TForm> := procedure(ADialog: Vcl.Base.Forms.TForm)
+        begin
+          for var I := 0 to ADialog.ControlCount - 1 do
+            if ADialog.Controls[I] is TEdit then
+              Boxes := Boxes + TEdit(ADialog.Controls[I]).Text + '/';
+        end;
+      Phrases.Terms.ShowKind(0, 'dataset');
+      ShootDialog('glossary-term', procedure begin Phrases.Terms.Edit; end, Look);
+      Phrases.Terms.ShowKind(2, '');
+      ShootDialog('glossary-ignored', procedure begin Phrases.Terms.Add; end, Look);
+      Phrases.Terms.ShowKind(1, '');
+      Told := Told + ' ' + Boxes + IntToStr(Length(Phrases.Terms.Rows));
+      Phrases.Terms.ChangeIgnoredWord('단어', '', True, False);
+      Phrases.Terms.ShowKind(2, '단어');
+      Told := Told + ' ' + IntToStr(Length(Phrases.Terms.Rows));
+      Phrases.Terms.ChangeIgnoredWord('단어', '', True, True);
+      Told := Told + ' ' + IntToStr(Length(Phrases.Terms.Rows));
+    finally
+      Phrases.Free;
+      Shell.FFolder := HadFolder;
+    end;
+    TDirectory.Delete(TermsFolder, True);
+    Check('glossary: the project''s words', Told = 'True 거래처: 1바꿈 0 데이터셋/dataset, data set//데이터 집합, 데이터 세트, 자료 집합////0 1 0', Told);
 
     { two items of one menu with one access key }
     Told := Answer('translation.setTexts', '{"language":"ja","texts":{"IdeMenus.SCmdEdit":"編集(&F)"}}');

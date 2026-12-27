@@ -41,6 +41,8 @@ type
   TTermEntry = record
     English, Also, Avoid: TArray<string>;
     Use, Note: string;
+    { the glossary below it is from: lumi, erp ..., '' the file's own }
+    Layer: string;
   end;
 
   TTermFinding = record
@@ -98,7 +100,7 @@ type
     FPhrases: TArray<TPhrase>;
     FTone, FTitle: string;
     FLayers: TArray<string>;
-    procedure Extend(ABase: TGlossary);
+    procedure Extend(ABase: TGlossary; const ALayer: string);
     function IndexOfPhrase(const AId: string): Integer;
     function Ignores(const AText: string; AColumn: Integer; const AFound, AUse: string): Boolean;
   public
@@ -196,6 +198,10 @@ function PersonalGlossaryFile: string;
 { AWord (only inside AWithin, unless '') put into a glossary file's "ignore", or taken out of it with all it has; the
   rest of the file stays as it is written. A file that is not there is made, over lumi's when AExtends. False: it was so }
 function ChangeIgnored(const AFileName, AWord, AWithin: string; ARemove, AExtends: Boolean): Boolean;
+{ an entry of a glossary file changed, the file's other entries as they are written: AOld (its Use and its English) becomes
+  ANew. AOld.Use = '': one more; ANew.Use = '': taken out. One for an English word of lumi's stands in place of lumi's. A file
+  that is not there is made, over lumi's. False: AOld is not among the file's own }
+function ChangeTerm(const AFileName: string; const AOld, ANew: TTermEntry): Boolean;
 { the lines of a Pascal source where "// lumi:ignore LUMI4100 why" keeps the words from being checked: |12|13| }
 function IgnoredTermLines(const ASource: string): string;
 { the same of a form file: the comment at a property's line, or alone on the line before it }
@@ -433,7 +439,7 @@ begin
     if Base = nil then
       raise ETerms.CreateFmt('%s: "extends": no glossary "%s" (%s)', [AFileName, Name, Layer]);
     FLayers := FLayers + [Layer] + Base.Layers;
-    Extend(Base);
+    Extend(Base, LowerCase(Name));
     if FTone = '' then
       FTone := Base.FTone;
     var Domain := if SameText(Name, 'lumi') then '' else LowerCase(Name);
@@ -615,7 +621,7 @@ begin
 end;
 
 { ABase's entries below its own: not those with an English word it has itself, and nothing it writes is avoided }
-procedure TGlossary.Extend(ABase: TGlossary);
+procedure TGlossary.Extend(ABase: TGlossary; const ALayer: string);
 begin
   var Own := FEntries;
   for var Entry in ABase.FEntries do
@@ -630,6 +636,8 @@ begin
     if Replaced then
       Continue;
     var Kept := Entry;
+    if Kept.Layer = '' then
+      Kept.Layer := ALayer;
     Kept.Avoid := nil;
     for var Avoided in Entry.Avoid do
     begin
@@ -899,13 +907,29 @@ begin
   Result := False;
 end;
 
+{ a glossary file's text to change; one that is not there: an empty one (AExtends: over lumi's) }
+function ReadToChange(const AFileName: string; AExtends: Boolean; out AHasMark: Boolean): string;
+begin
+  AHasMark := False;
+  if not FileExists(AFileName) then
+    Exit('{' + sLineBreak + (if AExtends then '  "extends": "lumi"' + sLineBreak else '') + '}' + sLineBreak);
+  var Bytes := TFile.ReadAllBytes(AFileName);
+  AHasMark := (Length(Bytes) >= 3) and (Bytes[0] = $EF) and (Bytes[1] = $BB) and (Bytes[2] = $BF);
+  Result := TEncoding.UTF8.GetString(Bytes, if AHasMark then 3 else 0, Length(Bytes) - (if AHasMark then 3 else 0));
+end;
+
+procedure WriteChanged(const AFileName, AText: string; AHasMark: Boolean);
+begin
+  ForceDirectories(ExtractFilePath(ExpandFileName(AFileName)));
+  TAtomicFile.WriteAllBytes(AFileName, (if AHasMark then TBytes.Create($EF, $BB, $BF) else nil) + TEncoding.UTF8.GetBytes(AText));
+  { (two changes in one tick of the file's time) }
+  Glossaries.Remove(LowerCase(AFileName));
+end;
+
 procedure SetTone(const AFileName, ATone: string);
 begin
-  var IsNew := not FileExists(AFileName);
-  var Bytes: TBytes := if IsNew then nil else TFile.ReadAllBytes(AFileName);
-  var HasMark := (Length(Bytes) >= 3) and (Bytes[0] = $EF) and (Bytes[1] = $BB) and (Bytes[2] = $BF);
-  var Text := if IsNew then '{' + sLineBreak + '  "extends": "lumi"' + sLineBreak + '}' + sLineBreak
-    else TEncoding.UTF8.GetString(Bytes, if HasMark then 3 else 0, Length(Bytes) - (if HasMark then 3 else 0));
+  var HasMark: Boolean;
+  var Text := ReadToChange(AFileName, True, HasMark);
   var Document := ParseJsonObject(Text);
   if Document = nil then
     raise ETerms.CreateFmt('not a glossary: %s', [AFileName]);
@@ -928,8 +952,7 @@ begin
     Text := Copy(Text, 1, Open) + LineEnd + '  "tone": ' + JsonText(ATone) + (if IsEmpty then LineEnd else ',') +
       Copy(Text, Open + 1, MaxInt);
   end;
-  TAtomicFile.WriteAllBytes(AFileName, (if HasMark then TBytes.Create($EF, $BB, $BF) else nil) + TEncoding.UTF8.GetBytes(Text));
-  Glossaries.Remove(LowerCase(AFileName));
+  WriteChanged(AFileName, Text, HasMark);
 end;
 
 function ChangeIgnored(const AFileName, AWord, AWithin: string; ARemove, AExtends: Boolean): Boolean;
@@ -940,13 +963,10 @@ begin
   if Word = '' then
     raise ETerms.Create('no word to ignore');
 
-  var IsNew := not FileExists(AFileName);
-  if IsNew and ARemove then
+  if ARemove and not FileExists(AFileName) then
     Exit;
-  var Bytes: TBytes := if IsNew then nil else TFile.ReadAllBytes(AFileName);
-  var HasMark := (Length(Bytes) >= 3) and (Bytes[0] = $EF) and (Bytes[1] = $BB) and (Bytes[2] = $BF);
-  var Text := if IsNew then '{' + sLineBreak + (if AExtends then '  "extends": "lumi"' + sLineBreak else '') + '}' + sLineBreak
-    else TEncoding.UTF8.GetString(Bytes, if HasMark then 3 else 0, Length(Bytes) - (if HasMark then 3 else 0));
+  var HasMark: Boolean;
+  var Text := ReadToChange(AFileName, AExtends, HasMark);
   var Document := ParseJsonObject(Text);
   if Document = nil then
     raise ETerms.CreateFmt('not a glossary: %s', [AFileName]);
@@ -1009,10 +1029,137 @@ begin
     Text := Copy(Text, 1, Open) + Break_ + '  "ignore": ' + List + (if IsEmpty then Break_ else ',') +
       Copy(Text, Open + 1, MaxInt);
   end;
-  ForceDirectories(ExtractFilePath(ExpandFileName(AFileName)));
-  TAtomicFile.WriteAllBytes(AFileName, (if HasMark then TBytes.Create($EF, $BB, $BF) else nil) + TEncoding.UTF8.GetBytes(Text));
-  { (two changes in one tick of the file's time) }
-  Glossaries.Remove(LowerCase(AFileName));
+  WriteChanged(AFileName, Text, HasMark);
+end;
+
+type
+  TTextSpan = record
+    First, Last: Integer;
+  end;
+
+{ the objects of the array from AFirst ([) to ALast (]) }
+function ObjectSpans(const AText: string; AFirst, ALast: Integer): TArray<TTextSpan>;
+begin
+  Result := nil;
+  var Depth := 0;
+  var Span := Default(TTextSpan);
+  var I := AFirst + 1;
+  while I < ALast do
+  begin
+    var Letter := AText[I];
+    if Letter = '"' then
+    begin
+      Inc(I);
+      while (I < ALast) and (AText[I] <> '"') do
+      begin
+        if AText[I] = '\' then
+          Inc(I);
+        Inc(I);
+      end;
+    end
+    else if CharInSet(Letter, ['[', '{']) then
+    begin
+      if Depth = 0 then
+        Span.First := I;
+      Inc(Depth);
+    end
+    else if CharInSet(Letter, [']', '}']) then
+    begin
+      Dec(Depth);
+      Span.Last := I;
+      if Depth = 0 then
+        Result := Result + [Span];
+    end;
+    Inc(I);
+  end;
+end;
+
+{ an entry as the glossaries have it, on one line }
+function EntryText(const AEntry: TTermEntry): string;
+
+  procedure AddWords(const AName: string; const AWords: TArray<string>);
+  begin
+    if AWords = nil then
+      Exit;
+    var Items: TArray<string> := nil;
+    for var Word in AWords do
+      Items := Items + [JsonText(Word)];
+    Result := Result + (if Result <> '' then ', ' else '') + '"' + AName + '": [' + string.Join(', ', Items) + ']';
+  end;
+
+begin
+  Result := '';
+  AddWords('en', AEntry.English);
+  Result := Result + (if Result <> '' then ', ' else '') + '"use": ' + JsonText(AEntry.Use);
+  AddWords('also', AEntry.Also);
+  AddWords('avoid', AEntry.Avoid);
+  if AEntry.Note <> '' then
+    Result := Result + ', "note": ' + JsonText(AEntry.Note);
+  Result := '{' + Result + '}';
+end;
+
+function ChangeTerm(const AFileName: string; const AOld, ANew: TTermEntry): Boolean;
+begin
+  if (AOld.Use = '') and (ANew.Use = '') then
+    raise ETerms.Create('no word to write');
+  for var Word in ANew.Avoid do
+    if Word = ANew.Use then
+      raise ETerms.CreateFmt('"%s" cannot be the word to write and one to avoid', [Word]);
+
+  var HasMark: Boolean;
+  var Text := ReadToChange(AFileName, True, HasMark);
+  var Document := ParseJsonObject(Text);
+  if Document = nil then
+    raise ETerms.CreateFmt('not a glossary: %s', [AFileName]);
+  var Index := -1;
+  var IsEmpty := False;
+  try
+    IsEmpty := Document.Count = 0;
+    if AOld.Use <> '' then
+    begin
+      var Items := Document.A['terms'];
+      for var I := 0 to Items.Count - 1 do
+        if (Index < 0) and (Items.O[I].S['use'] = AOld.Use) and
+          (string.Join(#10, TextsOf(Items.O[I], 'en')) = string.Join(#10, AOld.English)) then
+          Index := I;
+      if Index < 0 then
+        Exit(False);
+    end;
+  finally
+    Document.Free;
+  end;
+
+  var LineEnd := if Text.Contains(#13#10) then #13#10 else #10;
+  var First, Last: Integer;
+  if not FindArray(Text, 'terms', First, Last) then
+  begin
+    var Open := Pos('{', Text);
+    Text := Copy(Text, 1, Open) + LineEnd + '  "terms": [' + LineEnd + '    ' + EntryText(ANew) + LineEnd + '  ]' +
+      (if IsEmpty then LineEnd else ',') + Copy(Text, Open + 1, MaxInt);
+  end
+  else
+  begin
+    var Spans := ObjectSpans(Text, First, Last);
+    if Index >= 0 then
+    begin
+      var From := Spans[Index].First;
+      var Upto := Spans[Index].Last;
+      if ANew.Use = '' then
+        { with the comma to its neighbor }
+        if Index < High(Spans) then
+          Upto := Spans[Index + 1].First - 1
+        else if Index > 0 then
+          From := Spans[Index - 1].Last + 1;
+      Text := Copy(Text, 1, From - 1) + (if ANew.Use = '' then '' else EntryText(ANew)) + Copy(Text, Upto + 1, MaxInt);
+    end
+    else if Spans = nil then
+      Text := Copy(Text, 1, First) + LineEnd + '    ' + EntryText(ANew) + LineEnd + '  ' + Copy(Text, Last, MaxInt)
+    else
+      Text := Copy(Text, 1, Spans[High(Spans)].Last) + ',' + LineEnd + '    ' + EntryText(ANew) +
+        Copy(Text, Spans[High(Spans)].Last + 1, MaxInt);
+  end;
+  WriteChanged(AFileName, Text, HasMark);
+  Result := True;
 end;
 
 function IgnoredTermLines(const ASource: string): string;

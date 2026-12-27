@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..687] of TApiMethod = (
+  Methods: array[0..688] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -929,6 +929,7 @@ const
     (Id: 'tools.external.8'; Schema: ''),
     (Id: 'tools.external.9'; Schema: ''),
     (Id: 'tools.formatterOptions'; Schema: ''),
+    (Id: 'tools.glossary'; Schema: ''),
     (Id: 'tools.importDelphiSettings'; Schema: ''),
     (Id: 'tools.keymap.default'; Schema: ''),
     (Id: 'tools.keymap.visualStudio'; Schema: ''),

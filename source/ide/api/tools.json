@@ -95,6 +95,9 @@
     "tools.languageEditor": {
       "description": "Language Editor"
     },
+    "tools.glossary": {
+      "description": "Glossary: the words of the Korean screens, the project's own and the ones not checked"
+    },
     "tools.phrases": {
       "description": "Phrase Dictionary"
     },

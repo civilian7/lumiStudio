@@ -6596,6 +6596,45 @@ begin
     end;
 end;
 
+{ lumi terms set <word> [--en=a,b] [--also=a,b] [--avoid=a,b] [--note=text] [--remove]: the project's own entry; what is not
+  given stays as it is }
+procedure TermsSet(const AWord: string; ARemove: Boolean);
+
+  function Words(const AText: string): TArray<string>;
+  begin
+    Result := nil;
+    for var Word in AText.Split([',']) do
+      if Trim(Word) <> '' then
+        Result := Result + [Trim(Word)];
+  end;
+
+begin
+  if AWord = '' then
+    raise ETerms.Create('lumi terms set <word> [--en=a,b] [--also=a,b] [--avoid=a,b] [--note=text] [--remove]');
+  var Glossary := GlossaryOf(GetCurrentDir);
+  var Name := if Assigned(Glossary) then Glossary.FileName else IncludeTrailingPathDelimiter(GetCurrentDir) + 'terms.ko.json';
+  var Before := Default(TTermEntry);
+  if Assigned(Glossary) then
+    for var Entry in Glossary.Entries do
+      if (Entry.Layer = '') and (Entry.Use = AWord) and (Before.Use = '') then
+        Before := Entry;
+  var After := Before;
+  After.Use := if ARemove then '' else AWord;
+  for var I := 3 to ParamCount do
+    if ParamStr(I).StartsWith('--en=') then
+      After.English := Words(Copy(ParamStr(I), 6, MaxInt))
+    else if ParamStr(I).StartsWith('--also=') then
+      After.Also := Words(Copy(ParamStr(I), 8, MaxInt))
+    else if ParamStr(I).StartsWith('--avoid=') then
+      After.Avoid := Words(Copy(ParamStr(I), 9, MaxInt))
+    else if ParamStr(I).StartsWith('--note=') then
+      After.Note := Copy(ParamStr(I), 8, MaxInt);
+  var Changed := (not ARemove or (Before.Use <> '')) and ChangeTerm(Name, Before, After);
+  TermsOutput := JsonObjectOf(['file', Name, 'changed', Changed]);
+  if not JsonOut then
+    WriteLn(if Changed then Name else 'not an entry of this project: ' + AWord);
+end;
+
 { lumi phrases [find] [word] [--domain=erp] [--tone=friendly] [--code] | check [file] | tone [name]: the sentences a program's
   screens share (Insight.Terms) }
 function PhrasesCommand: Boolean;
@@ -6718,7 +6757,7 @@ begin
 end;
 
 { lumi terms find <word> | check [folder|file] [--changed] [--reference] [--unused] | fix [folder|file] [--changed]
-  [--dry-run] | ignore [word] [--in=phrase] [--remove] | import <file.tbx> }
+  [--dry-run] | ignore [word] [--in=phrase] [--remove] | set <word> [--en=] [--also=] [--avoid=] [--note=] [--remove] | import <file.tbx> }
 function TermsCommand: Boolean;
 begin
   Result := True;
@@ -6758,6 +6797,8 @@ begin
   end
   else if Action = 'ignore' then
     TermsIgnore(Target, Within, IsRemoved)
+  else if Action = 'set' then
+    TermsSet(Target, IsRemoved)
   else if (Action = 'check') or (Action = 'fix') then
   begin
     Target := ExcludeTrailingPathDelimiter(ExpandFileName(if Target <> '' then Target else GetCurrentDir));

@@ -36,6 +36,9 @@ procedure IgnoreTerm(AShell: TIdeShell; const AFileName, AWord: string; AInProje
 { the texts of a line (from 1) not checked: a comment in its file }
 procedure IgnoreTermHere(AShell: TIdeShell; const AFileName: string; ALine: Integer);
 
+{ the glossary is another now: what is marked is looked for again }
+procedure TermsChanged(AShell: TIdeShell);
+
 { a design's words to avoid found again when its text is another, and its components marked (Options.TermMarks) }
 procedure FindDesignTerms(AShell: TIdeShell; ADesign: TDesign);
 { the ones of a component (the form: nil), of its property APath and what is in it when one is given (Caption, Columns) }

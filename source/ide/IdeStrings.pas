@@ -846,6 +846,19 @@ resourcestring
   SPhraseBrief = '현장 단말용';
   SPhraseInsert = '넣기(&I)';
   SPhraseSetTone = '프로젝트 어투로 지정(&T)';
+  SDictionaryTitle = '용어와 문구 사전';
+  SGlossaryWord = '용어';
+  SGlossaryEnglish = '영어';
+  SGlossaryAlso = '뜻에 따라 쓰는 말';
+  SGlossaryAvoid = '쓰지 않는 말';
+  SGlossaryNote = '참고';
+  SGlossarySource = '출처';
+  SGlossaryIgnored = '검사하지 않는 말';
+  SGlossaryWithin = '이 구절 안에서만';
+  SGlossaryAllProjects = '모든 프로젝트';
+  SGlossaryWords = '%s(쉼표로 구분)';
+  SGlossaryRemoveAsk = '"{word}"{을|를} 용어 사전에서 삭제하시겠습니까?';
+  SGlossaryAvoidsItself = '"{word}"{은|는} 용어이므로 쓰지 않는 말에 넣을 수 없습니다.';
   SSpellFound = '맞춤법 검사: %d개';
   SSpellUnavailable = '맞춤법 검사기를 쓸 수 없습니다: %s';
   SOptionsSpelling = '맞춤법 검사(&S)';
@@ -1266,7 +1279,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1230] of TResStringItem = (
+  IdeStringItems: array[0..1243] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -2125,6 +2138,19 @@ const
     (Res: @SPhraseBrief; Name: 'SPhraseBrief'),
     (Res: @SPhraseInsert; Name: 'SPhraseInsert'),
     (Res: @SPhraseSetTone; Name: 'SPhraseSetTone'),
+    (Res: @SDictionaryTitle; Name: 'SDictionaryTitle'),
+    (Res: @SGlossaryWord; Name: 'SGlossaryWord'),
+    (Res: @SGlossaryEnglish; Name: 'SGlossaryEnglish'),
+    (Res: @SGlossaryAlso; Name: 'SGlossaryAlso'),
+    (Res: @SGlossaryAvoid; Name: 'SGlossaryAvoid'),
+    (Res: @SGlossaryNote; Name: 'SGlossaryNote'),
+    (Res: @SGlossarySource; Name: 'SGlossarySource'),
+    (Res: @SGlossaryIgnored; Name: 'SGlossaryIgnored'),
+    (Res: @SGlossaryWithin; Name: 'SGlossaryWithin'),
+    (Res: @SGlossaryAllProjects; Name: 'SGlossaryAllProjects'),
+    (Res: @SGlossaryWords; Name: 'SGlossaryWords'),
+    (Res: @SGlossaryRemoveAsk; Name: 'SGlossaryRemoveAsk'),
+    (Res: @SGlossaryAvoidsItself; Name: 'SGlossaryAvoidsItself'),
     (Res: @SSpellFound; Name: 'SSpellFound'),
     (Res: @SSpellUnavailable; Name: 'SSpellUnavailable'),
     (Res: @SOptionsSpelling; Name: 'SOptionsSpelling'),

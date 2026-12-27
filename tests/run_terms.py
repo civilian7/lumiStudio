@@ -184,6 +184,29 @@ check(json.loads((WORK / 'terms.ko.json').read_text('utf-8')) == {'ignore': [], 
 write('terms.ko.json', json.dumps({'ignore': [{'word': '판', 'use': '패널'}], 'terms': [{'use': '버전', 'avoid': ['판']}]}, ensure_ascii=False))
 check((7, '판') in lines(), 'ignore: only one of the words to write for it')
 
+# an entry of the project's own: the others stay as they are written
+kept = (WORK / 'terms.ko.json').read_bytes()
+odd = '{\n  "note": "a } in a \\" text",\n  "terms": [\n    {"use":"하나",  "avoid":["일 ] 개"]},\n    {"en": ["two"], "use": "둘"}\n  ]\n}\n'
+(WORK / 'terms.ko.json').write_bytes(odd.encode())
+check(lumi('set', '셋', '--en=three,third', '--avoid=삼')[1]['terms']['changed'] and (WORK / 'terms.ko.json').read_text('utf-8') ==
+      odd.replace('"둘"}', '"둘"},\n    {"en": ["three", "third"], "use": "셋", "avoid": ["삼"]}'), 'set: one more', (WORK / 'terms.ko.json').read_text('utf-8'))
+lumi('set', '하나', '--remove')
+lumi('set', '셋', '--remove')
+check((WORK / 'terms.ko.json').read_text('utf-8') == odd.replace('{"use":"하나",  "avoid":["일 ] 개"]},\n    ', ''), 'set: the first and the last taken out',
+      (WORK / 'terms.ko.json').read_text('utf-8'))
+lumi('set', '둘', '--note=수')
+check(lumi('find', '둘')[1]['terms']['glossary'] == [{'en': ['two'], 'use': '둘', 'also': [], 'avoid': [], 'note': '수'}], 'set: changed, the rest of it kept')
+check(not lumi('set', '없음', '--remove')[1]['terms']['changed'] and lumi('set', '둘', '--avoid=둘')[0] == 1, 'set: what cannot be')
+lumi('set', '둘', '--remove')
+check(json.loads((WORK / 'terms.ko.json').read_text('utf-8'))['terms'] == [], 'set: the only one taken out')
+lumi('set', '넷')
+check(json.loads((WORK / 'terms.ko.json').read_text('utf-8'))['terms'] == [{'use': '넷'}], 'set: into an empty list')
+(WORK / 'terms.ko.json').write_text('{"extends": "lumi"}\n', 'utf-8')
+lumi('set', '컴포넌트', '--en=component', '--avoid=부품')
+check(json.loads((WORK / 'terms.ko.json').read_text('utf-8')) == {'terms': [{'en': ['component'], 'use': '컴포넌트', 'avoid': ['부품']}], 'extends': 'lumi'} and
+      [t['avoid'] for t in lumi('find', 'component')[1]['terms']['glossary'] if t['en'] == ['component']] == [['부품']], "set: in place of lumi's")
+(WORK / 'terms.ko.json').write_bytes(kept)
+
 # over the platform's
 (WORK / 'terms.ko.json').unlink()
 (WORK_ALL / 'terms.ko.json').unlink()

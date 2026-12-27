@@ -1104,6 +1104,9 @@ entry without `en` holds whatever the English says.
   project's `terms.ko.json`, which is made over the platform's glossary (`"extends": "lumi"`) when there is none. Without a
   word it lists them. One text alone: `// lumi:ignore LUMI4100 why` on its line, or alone on the line before, in a source or a
   form file.
+- `lumi terms set <word> [--en=a,b] [--also=a,b] [--avoid=a,b] [--note=text] [--remove]`: an entry of the project's own. What is
+  not given stays; the file's other entries stay as they are written. One for an English word of the platform's glossary stands in
+  its place. In the IDE: Tools > Glossary, where the words not to check are listed too.
 - `lumi terms import <file.tbx>`: a terminology list (Microsoft's, for one) kept on this computer to compare with. `find` shows
   its words with their part of speech and how often the list has them, the most used first; `check --reference` tells where it takes the English word over and the text does not (`LUMI4101`, a hint).
 

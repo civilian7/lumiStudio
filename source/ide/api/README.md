@@ -814,6 +814,7 @@ Arguments: `name: type`, `?` when optional.
 | `tools.external.8` |  |  |  |
 | `tools.external.9` |  |  |  |
 | `tools.formatterOptions` | Formatter Options |  |  |
+| `tools.glossary` | Glossary: the words of the Korean screens, the project's own and the ones not checked |  |  |
 | `tools.importDelphiSettings` | Import Delphi Settings |  |  |
 | `tools.keymap.default` | Default (Delphi) |  |  |
 | `tools.keymap.visualStudio` | Visual Studio |  |  |
