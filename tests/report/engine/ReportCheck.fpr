@@ -2581,6 +2581,9 @@ begin
     CheckText('against a text', Printed('[MAX(t.amount) = `12345678901234567.89`] [MAX(t.amount) = `12345678901234567.88`]'
       .Replace('`', ''''), '', Rows), 'true false');
   end;
+  { a reader from before the decimals is sent numbers }
+  var Plain := autofree Straight.TablesToJson(False);
+  Check('numbers for an old reader', not Plain.ToJSON.Contains('Decimal') and Plain.ToJSON.Contains('0.11'), Plain.ToJSON);
   Straight.Values.AddOrSetValue('price', Currency(1.005));
   CheckText('a half goes up', Printed('[price]', '0.00', Straight), '1.01');
   CheckText('a text''s digits', Printed('[TONUMBER(''12,345,678,901,234,567.89'') + 1]', '', Straight),

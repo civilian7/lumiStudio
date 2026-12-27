@@ -83,7 +83,9 @@ type
     procedure AddJson(AObject: TJsonObject); overload;
     { every table with its columns, its rows and what they are under, each value as it is: a text that looks like a
       date stays a text }
-    function TablesToJson: TJsonArray;
+    // AWithDecimals: a decimal as its digits, {"Decimal": "0.10"}; without, for a reader from before them, as the
+    // number a Double makes of it
+    function TablesToJson(AWithDecimals: Boolean = True): TJsonArray;
     { what TablesToJson gave; a table of the same name is replaced }
     procedure AddTablesFromJson(ATables: TJsonArray);
     { with the tables inside it; those related to it stand on their own from then on }
@@ -535,7 +537,7 @@ begin
 end;
 
 { a date and bytes are objects, as JSON has neither }
-function TReportData.TablesToJson: TJsonArray;
+function TReportData.TablesToJson(AWithDecimals: Boolean): TJsonArray;
 begin
   Result := TJsonArray.Create;
   try
@@ -569,6 +571,8 @@ begin
             Cells.Add(Boolean(Value))
           else if VarType(Value) = varCurrency then
             Cells.AddObject.S['Amount'] := CurrToStr(Currency(Value), TFormatSettings.Invariant)
+          else if VarIsFMTBcd(Value) and not AWithDecimals then
+            Cells.Add(Double(Value))
           else if VarIsFMTBcd(Value) then
             Cells.AddObject.S['Decimal'] := ReportNumberText(Value)
           else if VarIsOrdinal(Value) then
