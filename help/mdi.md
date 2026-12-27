@@ -50,6 +50,15 @@ end;
 | `MDIBackgroundSaturation` | 그 그림의 채도. 0은 회색조, 100은 원래 색(기본값) |
 | `MDIBackgroundOpacity` | 그 그림의 불투명도. 작을수록 배경색과 섞여 연해집니다. 0은 보이지 않고 100은 그대로(기본값) |
 
+메인 폼이 아닌 곳에서는 `Application.MainForm`으로 같은 이름을 그대로 씁니다. 그 유닛의 `uses`에 `Vcl.Forms`가 있으면 됩니다. 메인 폼이 MDI 메인 폼이 아니면 자식이 없는 것으로 답합니다.
+
+```pascal
+for var I := Application.MainForm.MDIChildCount - 1 downto 0 do
+  Application.MainForm.MDIChildren[I].Close;
+```
+
+`ActiveMDIChild`와 `MDIChildren[I]`의 타입은 `TCustomForm`입니다. `TForm` 변수에 넣으려면 `as TForm`을 붙입니다.
+
 ### 배경 그림
 
 `MDIBackground`에 그림을 넣으면 자식 창 뒤의 영역에 보입니다. 인스펙터에서 `...` 단추로 파일을 고르면 디자인 화면에도 나타납니다. PNG, JPEG, BMP, GIF, ICO, TIFF와 SVG를 읽습니다. 델파이에는 없는 속성입니다.

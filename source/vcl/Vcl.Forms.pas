@@ -951,6 +951,37 @@ type
   end;
 
   /// <summary>
+  ///   <c>Application.MainForm</c> 의 MDI — 이 유닛을 쓰는 코드에서 <c>Application.MainForm.MDIChildCount</c> 처럼
+  ///   델파이 이름 그대로 부른다.
+  /// </summary>
+  /// <remarks>
+  ///   <c>Application.MainForm</c> 의 타입(<c>TWinForm</c>)은 바꾸지 않는다: 이 유닛을 쓰지 않는 앱도 같은 것을 쓰고,
+  ///   MDI 를 모르는 폼도 메인 폼일 수 있다. 메인 폼이 <see cref="TCustomForm"/> 이 아니거나 MDI 메인 폼이 아니면
+  ///   자식이 없는 폼으로 답하고(0, <c>nil</c>, 빈 사각형) 아무 일도 하지 않는다.
+  /// </remarks>
+  TMainFormHelper = class helper(Vcl.WinForms.TFormHelper) for TWinForm
+  private
+    function  MdiForm: TCustomForm;
+    function  GetMainActiveMDIChild: TCustomForm;
+    function  GetMainMDIChildCount: Integer;
+    function  GetMainMDIChildren(AIndex: Integer): TCustomForm;
+    function  GetMainMdiClient: TMdiClient;
+    function  GetMainTileMode: TTileMode;
+    procedure SetMainTileMode(AValue: TTileMode);
+  public
+    procedure Cascade;
+    procedure Tile;
+    procedure ArrangeIcons;
+    procedure Next;
+    procedure Previous;
+    property ActiveMDIChild: TCustomForm read GetMainActiveMDIChild;
+    property MDIChildCount: Integer read GetMainMDIChildCount;
+    property MDIChildren[AIndex: Integer]: TCustomForm read GetMainMDIChildren;
+    property MdiClient: TMdiClient read GetMainMdiClient;
+    property TileMode: TTileMode read GetMainTileMode write SetMainTileMode;
+  end;
+
+  /// <summary>
   ///   <c>Screen</c> 의 폼 목록을 델파이 타입으로 준다 — 이 유닛을 쓰는 코드에서
   ///   <c>Screen.Forms[I]</c>·<c>Screen.ActiveForm</c> 은 <c>TForm</c>, <c>Screen.CustomForms[I]</c>·
   ///   <c>Screen.ActiveCustomForm</c> 은 <c>TCustomForm</c> 이다.
@@ -1622,6 +1653,106 @@ begin
 
   Result := Application.MainForm;
 end;
+
+{$REGION 'TMainFormHelper'}
+
+{ Application.MainForm 은 TCustomWinForm 을 바로 물려받은 폼도 TWinForm 으로 준다 — 실제 클래스를 본다 }
+function TMainFormHelper.MdiForm: TCustomForm;
+begin
+  var LForm: TObject := Self;
+  Result := if LForm is TCustomForm then TCustomForm(LForm) else nil;
+end;
+
+procedure TMainFormHelper.Cascade;
+begin
+  var LForm := MdiForm;
+  if Assigned(LForm) then
+  begin
+    LForm.Cascade;
+  end;
+end;
+
+procedure TMainFormHelper.Tile;
+begin
+  var LForm := MdiForm;
+  if Assigned(LForm) then
+  begin
+    LForm.Tile;
+  end;
+end;
+
+procedure TMainFormHelper.ArrangeIcons;
+begin
+  var LForm := MdiForm;
+  if Assigned(LForm) then
+  begin
+    LForm.ArrangeIcons;
+  end;
+end;
+
+procedure TMainFormHelper.Next;
+begin
+  var LForm := MdiForm;
+  if Assigned(LForm) then
+  begin
+    LForm.Next;
+  end;
+end;
+
+procedure TMainFormHelper.Previous;
+begin
+  var LForm := MdiForm;
+  if Assigned(LForm) then
+  begin
+    LForm.Previous;
+  end;
+end;
+
+function TMainFormHelper.GetMainActiveMDIChild: TCustomForm;
+begin
+  var LForm := MdiForm;
+  Result := if Assigned(LForm) then LForm.ActiveMDIChild else nil;
+end;
+
+function TMainFormHelper.GetMainMDIChildCount: Integer;
+begin
+  var LForm := MdiForm;
+  Result := if Assigned(LForm) then LForm.MDIChildCount else 0;
+end;
+
+function TMainFormHelper.GetMainMDIChildren(AIndex: Integer): TCustomForm;
+begin
+  var LForm := MdiForm;
+  if LForm = nil then
+  begin
+    raise EListError.CreateFmt('List index out of bounds (%d)', [AIndex]);
+  end;
+
+  Result := LForm.MDIChildren[AIndex];
+end;
+
+function TMainFormHelper.GetMainMdiClient: TMdiClient;
+begin
+  var LForm := MdiForm;
+  Result := if Assigned(LForm) then LForm.MdiClient else nil;
+end;
+
+function TMainFormHelper.GetMainTileMode: TTileMode;
+begin
+  var LForm := MdiForm;
+  Result := if Assigned(LForm) then LForm.TileMode else tbHorizontal;
+end;
+
+procedure TMainFormHelper.SetMainTileMode(AValue: TTileMode);
+begin
+  var LForm := MdiForm;
+  if Assigned(LForm) then
+  begin
+    LForm.TileMode := AValue;
+  end;
+end;
+
+{$ENDREGION}
 
 {$REGION 'TScreenHelper'}
 { Application 이 소유한 폼 가운데 AClass 인 것의 AIndex 번째. AIndex 가 -1 이면 세기만 한다(ACount). }

@@ -50,6 +50,15 @@ When the main form is closed, it first asks each child's `OnCloseQuery`. If one 
 | `MDIBackgroundSaturation` | The saturation of that picture: 0 is grayscale, 100 its own colors (the default) |
 | `MDIBackgroundOpacity` | The opacity of that picture. A smaller number mixes it with the background color, so it looks fainter: 0 is invisible, 100 leaves it as it is (the default) |
 
+Outside the main form, use the same names on `Application.MainForm`, in a unit that uses `Vcl.Forms`. A main form that is no MDI main form answers that it has no children.
+
+```pascal
+for var I := Application.MainForm.MDIChildCount - 1 downto 0 do
+  Application.MainForm.MDIChildren[I].Close;
+```
+
+`ActiveMDIChild` and `MDIChildren[I]` are a `TCustomForm`. To put one in a `TForm` variable, add `as TForm`.
+
 ### A background picture
 
 A picture in `MDIBackground` is shown in the area behind the child windows. Choose a file with the `...` button in the inspector and it appears in the designer as well. PNG, JPEG, BMP, GIF, ICO, TIFF and SVG are read. Delphi has no such property.
