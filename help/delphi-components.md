@@ -322,7 +322,7 @@ from a library's form gets an adapter on `TForm`, with the methods your forms ov
 | TImageCollection | Vcl.ImgList.TImageList | by hand | TImageList: give the pictures again |
 | TVirtualImageList | Vcl.ImgList.TImageList | by hand | TImageList: give the pictures again |
 | TTitleBarPanel | Vcl.Base.Forms.TTitleBar | by hand | TTitleBar |
-| TNumberBox | TSpinEdit | automatic |  |
+| TNumberBox | TNumberEdit | automatic |  |
 | TActionManager | Vcl.ActionList.TActionList | by hand | TActionList with TToolBar and TMenuBar |
 | TActionMainMenuBar | Vcl.ActionList.TActionList | by hand | TActionList with TToolBar and TMenuBar |
 | TActionToolBar | Vcl.ActionList.TActionList | by hand | TActionList with TToolBar and TMenuBar |

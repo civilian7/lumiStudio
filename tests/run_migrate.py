@@ -1153,6 +1153,27 @@ def attribute_checks():
         check(subprocess.run([next((WORK / 'attribute-out').rglob('Attr.exe'))], timeout=30).returncode == 3, 'a stand-in: an attribute before a class, it runs')
 
 
+# boxes for numbers: the kind, the decimals and the value come along; another maker's takes decimals too
+@side_by_side
+def number_checks():
+    code, result = lumi('migrate', source('number', {
+        'Number.dpr': "program Number; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Tell); end.",
+        'Main.dfm': form('MainForm', '  object Amount: TNumberBox\n    Left = 8\n    Top = 8\n    Width = 121\n    Height = 23\n    Decimal = 3\n    Mode = nbmFloat\n'
+                                     '    MaxValue = 1000.500000000000000000\n    TabOrder = 0\n    Value = 12.250000000000000000\n  end\n'
+                                     '  object Price: TShopCurrencyEdit\n    Left = 8\n    Top = 40\n    Width = 121\n    Height = 23\n    TabOrder = 1\n  end\n'),
+        'Main.pas': 'unit Main; interface uses Forms, Classes, Controls, StdCtrls, NumberBox; type TMainForm = class(TForm) Amount: TNumberBox; Price: TShopCurrencyEdit; public function Tell: Integer; end; '
+                    'var MainForm: TMainForm; implementation {$R *.dfm}\nfunction TMainForm.Tell: Integer; var Was: Double; begin Was := Amount.Value; Amount.ValueInt := 7; '
+                    'Result := Round(Was * 4) + Amount.ValueInt; Amount.Value := Was + 1.5; if Amount.ValueFloat <> 13.75 then Result := 1; end; end.'}),
+        '--adapters', f'--out={WORK / "number-out"}')
+    made = (WORK / 'number-out' / 'Main.form').read_text('utf-8-sig')
+    check('Amount: TNumberEdit {' in made and 'NumberKind = nkFloat' in made and 'MaxValue = "1000.5"' in made and 'MinValue = "0"' in made and 'ValueText = "12.25"' in made, 'a number box: its kind and its values', made)
+    check('NumberKind = nkCurrency' in made and result['migrate']['todo'] == 0, "a number box: another maker's box for amounts", made)
+    code, result = lumi('build', WORK / 'number-out')
+    check(code == 0, 'a number box: the project builds', result['diagnostics'])
+    if code == 0:
+        check(subprocess.run([next((WORK / 'number-out').rglob('Number.exe'))], timeout=30).returncode == 56, 'a number box: the code reads and writes its value')
+
+
 # a stand-in has the collections its constructor made, with items that can be added, reached and taken out
 @side_by_side
 def collection_checks():
@@ -1540,6 +1561,10 @@ for name, items in rules['props'].items():
             continue
         if rule.get('code'):
             # a member only code has: not in the schema, the project above builds with it
+            continue
+        if 'form' in rule:
+            # the form writes another than the code, which has a member of its own
+            wrong += [] if rule['form'].lower() in has else [f'{name}.{key}: {rule["form"]}']
             continue
         # a property of a collection's items: the collection (the items' own are not in the schema)
         target = has.get((key if '[]' in key else rule.get('to', key)).split('.')[0].replace('[]', '').lower())

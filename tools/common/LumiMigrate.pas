@@ -186,6 +186,8 @@ type
     FResolver: TMigrateRules;
     FChain: TArray<string>;
     FIsOnlyLike: Boolean;
+    { TNumberEdit by the name of another maker's class }
+    FIsNumber: Boolean;
     FOwn: Boolean;
     { the adapter whose properties are being written; nil: none }
     FAdapter: TAdapterClass;
@@ -1150,7 +1152,7 @@ const
   { what other makers call the controls }
   Words: array[0..24] of array[0..1] of string = (('Grid', 'TGrid'), ('RichEdit', 'TMemo'), ('TextEdit', 'TEdit'), ('Memo', 'TMemo'), ('Navigator', 'TDbNavigator'),
     ('LookupCombo', 'TDbLookupCombo'), ('ComboBox', 'TComboBox'), ('Combo', 'TComboBox'), ('DateEdit', 'TDateTimePicker'), ('Date', 'TDateTimePicker'),
-    ('SpinEdit', 'TSpinEdit'), ('CurrencyEdit', 'TSpinEdit'), ('CalcEdit', 'TSpinEdit'), ('NumberEdit', 'TSpinEdit'), ('Edit', 'TEdit'),
+    ('SpinEdit', 'TSpinEdit'), ('CurrencyEdit', 'TNumberEdit'), ('CalcEdit', 'TNumberEdit'), ('NumberEdit', 'TNumberEdit'), ('Edit', 'TEdit'),
     ('PageControl', 'TPageControl'), ('TabSheet', 'TPageTabSheet'), ('GroupBox', 'TGroupBox'), ('Button', 'TButton'), ('Btn', 'TButton'), ('Label', 'TLabel'),
     ('Panel', 'TPanel'), ('TreeList', 'TTreeView'), ('Image', 'TImage'), ('Query', 'TQuery'));
 begin
@@ -1163,6 +1165,11 @@ begin
       LowerCase(AClass).EndsWith(LowerCase(Copy(Name, 2, MaxInt))) then
       Result := Name;
   end;
+  { TcxCurrencyEdit is more than an edit }
+  if Result = 'TEdit' then
+    for var I := 0 to High(Words) do
+      if (Length(Words[I][0]) > 4) and LowerCase(AClass).EndsWith(LowerCase(Words[I][0])) and Words[I][0].EndsWith('Edit') then
+        Result := Words[I][1];
   if Result = '' then
     for var I := 0 to High(Words) do
       if (Result = '') and (Pos(LowerCase(Words[I][0]), LowerCase(AClass)) > 0) then
@@ -1872,6 +1879,12 @@ end;
 { what Delphi left out: its default, which is not the platform's }
 procedure TFormMigration.AddDefaults(AObject: TDfmObject);
 begin
+  { another maker's box for amounts: a TNumberEdit takes whole numbers until it is told }
+  if FIsNumber and not Assigned(AObject.Find('NumberKind')) then
+  begin
+    var Kind := if Pos('currency', LowerCase(AObject.TypeName)) > 0 then 'nkCurrency' else 'nkFloat';
+    AObject.Properties.Add(TDfmProperty.Create('NumberKind', TDfmValue.Create(dvName, Kind), AObject.Line));
+  end;
   for var ClassName_ in FChain do
   begin
     if FRules.O['defaults'].Types[ClassName_] <> jdtObject then
@@ -2093,7 +2106,14 @@ begin
         Written := Rule.S['to'];
       { "text": a name written as a text (WindowMenu = Window1: the menu item's Name) }
       if Rule.B['text'] and (Item.Value.Kind = dvName) then
+        Item.Value.Kind := dvText
+      { and a number: MaxValue = 1000.500000000000000000 }
+      else if Rule.B['text'] and (Item.Value.Kind = dvNumber) then
+      begin
         Item.Value.Kind := dvText;
+        if (Pos('.', Item.Value.Text) > 0) and (Pos('E', UpperCase(Item.Value.Text)) = 0) then
+          Item.Value.Text := Item.Value.Text.TrimRight(['0']).TrimRight(['.']);
+      end;
     end
     { a control's own color; the usual ones are the platform's look }
     else if SameText(Name, 'Color') and not HasStyle and not PaintsItself and IsIn(Item.Value.Text, ['clBtnFace', 'clWindow']) then
@@ -2620,6 +2640,7 @@ begin
     FLines.Add(Pad(AIndent) + 'inherited ' + Name + ' {')
   else
     FLines.Add(Pad(AIndent) + Name + ': ' + Canonical + ' {');
+  FIsNumber := IsIn(FChain[High(FChain)], ['TNumberEdit', 'TDbNumberEdit']) and not IsIn(AObject.TypeName, ['TNumberEdit', 'TDbNumberEdit', 'TNumberBox']);
   if AObject.Kind <> doInherited then
     AddDefaults(AObject);
   Normalize(AObject, Schema);
