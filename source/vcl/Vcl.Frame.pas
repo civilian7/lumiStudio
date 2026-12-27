@@ -46,12 +46,12 @@ type
     procedure SetParentColor(AValue: Boolean); override;
     function  PaintsColor: Boolean; override;
     procedure CreateParams(var AParams: TCreateParams); override;
+    procedure InitializeNewFrame; override;
     /// <summary>언어 변경 시 호출. 서브클래스에서 텍스트 갱신.</summary>
     procedure ApplyLanguage; virtual;
     /// <summary>IThemeObserver — 테마 변경 시 호출.</summary>
     procedure ThemeChanged; virtual;
   public
-    constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     { UI work from any thread, tied to this frame's life (Vcl.UiThread): a value wanted back from the UI -
@@ -83,7 +83,7 @@ uses
 {$ENDREGION}
 
 {$REGION 'TFrame'}
-constructor TFrame.Create(AOwner: TComponent);
+procedure TFrame.InitializeNewFrame;
 begin
   inherited;
   FUiCalls := TUiCalls.Create(ClassName);

@@ -1173,7 +1173,6 @@ type
     /// </summary>
     FAutoPopupParent: TCustomWinForm;
     /// <summary>생성자가 끝났는지. 그 전에만 <c>CreateParams</c> 가 <c>PopupMode</c> 를 앞당겨 세운다.</summary>
-    FConstructed: Boolean;
     FContentPadding: Integer;
     FHostForm: TCustomWinForm;
 
@@ -2572,7 +2571,6 @@ end;
 constructor TCustomForm.Create(AOwner: TComponent);
 begin
   inherited;
-  FCommands := TCommandManager.Create(Self);
   // .dfm 을 읽은 뒤라 재정의가 컴포넌트를 만져도 된다. CreateNew 경로는 AfterConstruction 에서 부른다.
   FCommandsCreated := True;
   CreateCommands;
@@ -2680,12 +2678,7 @@ begin
   ScalingFlags := ScalingFlags - [sfWidth, sfHeight];
   ScaleForCurrentDPI;
 
-  { 주의: 명령 매니저는 여기서 만든다 — Create 경로만 만들어서, 코드로 지은 폼은 Commands 가 nil 이었다.
-    CreateCommands(가상)는 여기서 부르지 않는다 — 파생 생성자가 필드를 채우기 <앞>이다. AfterConstruction 이 부른다. }
-  if not Assigned(FCommands) then
-  begin
-    FCommands := TCommandManager.Create(Self);
-  end;
+  { CreateCommands(가상)는 여기서 부르지 않는다 — 파생 생성자가 필드를 채우기 <앞>이다. AfterConstruction 이 부른다. }
 end;
 
 function TCustomForm.UIAAutomationId: string;
@@ -3075,6 +3068,9 @@ begin
   { 테마 변경 옵저버 등록 — <b>양쪽 생성 경로가 모두 지나는 유일한 지점</b>이다.
     (Create → InitializeNewForm, CreateNew → inherited → InitializeNewForm) }
   RegisterThemeObserver(Self);
+
+  { 폼 파일을 읽기 전에 있어야 한다. 두 생성 경로가 모두 여기를 지난다 }
+  FCommands := TCommandManager.Create(Self);
 
   FPrintScale := poProportional;
   Font.Name := SLang('system.font');
@@ -4401,7 +4397,8 @@ begin
     end;
   end;
 
-  if (FormStyle = fsMDIChild) and (ComponentState * [csDestroying, csLoading, csDesigning] = []) then
+  { 폼 파일이 정한 것(csLoading)도 마찬가지다 }
+  if (FormStyle = fsMDIChild) and (ComponentState * [csDestroying, csDesigning] = []) then
   begin
     { TForm 은 화면 가운데에 뜨는 것이 기본이다. MDI 자식에게는 그것이 기본일 수 없다 — 여는 창마다 한자리에
       겹친다. 델파이의 기본(poDefaultPosOnly: 자리는 계단식, 크기는 디자인한 대로)으로 돌린다. 가운데에 띄우려면
@@ -5433,10 +5430,6 @@ constructor TDialog.Create(AOwner: TComponent);
 begin
   inherited;
 
-  { 표준 OS 캡션바 사용 — 가짜 캡션바(FCaptionBar) 미생성이므로 버튼 숨김 불필요 }
-  PopupMode := pmExplicit;
-  FConstructed := True;
-
   { 주의: <c>CreateNew</c> 는 여기서 <c>ApplyFormTheme</c> 을 부르지만 이쪽(<c>.dfm</c> 경로)에서는
     부르지 않는다 — 이 시점에는 <b>폼이 자기 자식을 아직 만들지 않았다</b>. 자식을 다 만든 뒤에
     파생 클래스가 직접 부른다(그렇게 하지 않으면 배경만 바뀌고 자식은 옛 색을 캐시한 채
@@ -5447,9 +5440,6 @@ constructor TDialog.CreateNew(AOwner: TComponent; Dummy: Integer);
 begin
   inherited;
 
-  { 표준 OS 캡션바 사용 — 가짜 캡션바(FCaptionBar) 미생성이므로 버튼 숨김 불필요 }
-  PopupMode := pmExplicit;
-  FConstructed := True;
   ApplyFormTheme;
 end;
 
@@ -5462,6 +5452,8 @@ end;
 procedure TDialog.InitializeNewForm;
 begin
   inherited;
+  { 창을 만들기 전에, 폼 파일을 읽기 전에 — 뒤에 정하면 창을 다시 만들고 폼 파일의 값을 덮는다 }
+  PopupMode := pmExplicit;
   Visible := False;
   Position := poDesigned;
   Left := -10000;
@@ -5525,13 +5517,6 @@ begin
   if (not HandleAllocated) and (not (csDesigning in ComponentState)) and (Parent = nil)
     and (ParentWindow = 0) then
   begin
-    // 생성자의 같은 대입을 앞당긴다 — 핸들이 상속 생성자 안에서 만들어지면 그 대입이 창을 다시 만들었다.
-    // 생성이 끝난 뒤에는 부른 쪽이 바꾼 PopupMode 를 존중한다.
-    if (not FConstructed) and (PopupMode <> pmExplicit) then
-    begin
-      PopupMode := pmExplicit;
-    end;
-
     var LAutoHost := ResolveHostForm;
     if Assigned(LAutoHost) and (LAutoHost <> Self) and LAutoHost.HandleAllocated
       and (PopupParent <> LAutoHost) then

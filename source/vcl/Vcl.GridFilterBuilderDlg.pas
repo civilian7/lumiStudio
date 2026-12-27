@@ -84,7 +84,7 @@ type
     /// <summary>연산자에 따라 edtValue1/edtValue2/lblTilde 의 표시·값을 맞춘다.</summary>
     procedure UpdateValueEditors(ANode: TFilterNode);
   protected
-    { the controls are there from here on: the form file is read after the constructors }
+    { the controls are there from here on: the form file is read in the constructor }
     procedure CreateControls; override;
   public
     destructor Destroy; override;

@@ -4621,6 +4621,124 @@ function MissingImport(const FileName: string; var Seen: string): string;
   end;
 
 
+{ does the mapped image export AName? The export table's names are sorted. }
+function ExportsName(Base: PByte; Name: PAnsiChar): Boolean;
+  var
+    directory,names : PByte;
+    rva : LongWord;
+    low,high,middle : SizeInt;
+    order : SizeInt;
+  begin
+    Result:=False;
+    { the data directory's first entry (PE32+) }
+    rva:=PLongWord(Base+PLongInt(Base+$3C)^+24+112)^;
+    if rva=0 then
+      Exit;
+    directory:=Base+rva;
+    names:=Base+PLongWord(directory+32)^;
+    low:=0;
+    high:=SizeInt(PLongWord(directory+24)^)-1;
+    while low<=high do
+      begin
+        middle:=(low+high) div 2;
+        order:=StrComp(PAnsiChar(Base+PLongWord(names+middle*4)^),Name);
+        if order=0 then
+          Exit(True);
+        if order<0 then
+          low:=middle+1
+        else
+          high:=middle-1;
+      end;
+  end;
+
+
+function SearchPathW(Path,FileName,Extension: PWideChar; Size: LongWord; Buffer: PWideChar;
+  out FilePart: PWideChar): LongWord; stdcall; external 'kernel32.dll' name 'SearchPathW';
+
+{ the file Windows takes for a module's name: the loaded one, else the first on its way }
+function ModuleFile(const Name: string): string;
+  var
+    path : array[0..MAX_PATH] of WideChar;
+    filePart : PWideChar;
+    module : HMODULE;
+    len : LongWord;
+  begin
+    module:=GetModuleHandleW(PWideChar(UnicodeString(Name)));
+    if module<>0 then
+      len:=GetModuleFileNameW(module,@path[0],MAX_PATH)
+    else
+      len:=SearchPathW(nil,PWideChar(UnicodeString(Name)),nil,MAX_PATH,@path[0],filePart);
+    if (len=0) or (len>=MAX_PATH) then
+      Exit(Name);
+    path[len]:=#0;
+    Result:=string(UnicodeString(PWideChar(@path[0])));
+  end;
+
+
+{ Why Windows did not find a procedure for FileName although every file is there: "C:\App\stock.fpl has no <name>, which
+  sales.fpl needs" - two packages not built together, or an old copy first on the way. '' when none is missing. The files
+  are only mapped, as in MissingImport; of what they need in turn, the packages are looked at. }
+function MissingProcedure(const FileName: string; var Seen: string): string;
+  const
+    MapAsImage = $20;
+  var
+    mapped,needed : HMODULE;
+    base,neededBase,optional,descriptor,thunk : PByte;
+    importRva,thunkRva : LongWord;
+    name : string;
+  begin
+    Result:='';
+    mapped:=LoadLibraryExW(PWideChar(UnicodeString(FileName)),0,MapAsImage);
+    if mapped=0 then
+      Exit;
+    try
+      { the handle's low bits are flags }
+      base:=PByte(PtrUInt(mapped) and not PtrUInt(3));
+      optional:=base+PLongInt(base+$3C)^+24;
+      importRva:=PLongWord(optional+120)^;
+      if (PWord(optional)^<>$20B) or (importRva=0) then
+        Exit;
+      descriptor:=base+importRva;
+      while (Result='') and (PLongWord(descriptor+12)^<>0) do
+        begin
+          name:=string(AnsiString(PAnsiChar(base+PLongWord(descriptor+12)^)));
+          thunkRva:=PLongWord(descriptor)^;
+          Inc(descriptor,20);
+          { an API set is a name of Windows' without a file }
+          if (thunkRva=0) or SameText(Copy(name,1,7),'api-ms-') or SameText(Copy(name,1,7),'ext-ms-') then
+            Continue;
+          needed:=LoadLibraryExW(PWideChar(UnicodeString(name)),0,MapAsImage);
+          if needed=0 then
+            Continue;
+          try
+            neededBase:=PByte(PtrUInt(needed) and not PtrUInt(3));
+            if PWord(neededBase+PLongInt(neededBase+$3C)^+24)^<>$20B then
+              Continue;
+            thunk:=base+thunkRva;
+            while PUInt64(thunk)^<>0 do
+              begin
+                { by its name (the high bit: by a number); two bytes of hint come before it }
+                if (PUInt64(thunk)^ shr 63=0) and not ExportsName(neededBase,PAnsiChar(base+PUInt64(thunk)^+2)) then
+                  Exit(Format('%s has no %s, which %s needs',[ModuleFile(name),string(AnsiString(PAnsiChar(base+PUInt64(thunk)^+2))),
+                    ExtractFileName(FileName)]));
+                Inc(thunk,8);
+              end;
+            if ExportsName(neededBase,'INITFINAL') and (GetModuleHandleW(PWideChar(UnicodeString(name)))=0) and
+              (Pos('|'+LowerCase(name)+'|',Seen)=0) then
+              begin
+                Seen:=Seen+LowerCase(name)+'|';
+                Result:=MissingProcedure(name,Seen);
+              end;
+          finally
+            FreeLibrary(needed);
+          end;
+        end;
+    finally
+      FreeLibrary(mapped);
+    end;
+  end;
+
+
 type
   { a package of the program, and the entries of its table initialized here }
   TProgramPackage = record
@@ -4780,15 +4898,30 @@ function LoadPackage(const Name: string): HMODULE;
       begin
         error:=GetLastError;
         reason:='';
-        { Windows says the same whether the package or one it needs is not there }
-        if error=ERROR_MOD_NOT_FOUND then
+        { Windows says the same whether the package or one it needs is not there. And with a file missing and a procedure
+          missing at once it says the one or the other, by which it came to first (it loads on several threads): so for
+          both the files are looked at, and what is said was found there }
+        if (error=ERROR_MOD_NOT_FOUND) or (error=ERROR_PROC_NOT_FOUND) then
           begin
             seen:='|';
             reason:=MissingImport(Name,seen);
           end;
+        if (reason='') and (error=ERROR_PROC_NOT_FOUND) then
+          begin
+            seen:='|';
+            reason:=MissingProcedure(Name,seen);
+          end;
         if reason='' then
           reason:=SysErrorMessage(error);
         raise EPackageError.CreateFmt('Could not load package %s: %s',[Name,reason]);
+      end;
+    { A program without the runtime packages has a run-time library of its own; the package's (rtl.fpl) would be a second
+      one, which nobody started: an access violation in its first unit }
+    if FindClassHInstance(Exception)=GetModuleHandleW(nil) then
+      begin
+        FreeLibrary(Result);
+        raise EPackageError.CreateFmt('Could not load package %s: the program has its own copy of the run-time library. '+
+          'Build it with "runtimePackages": true',[Name]);
       end;
     try
       visited:=nil;

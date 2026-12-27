@@ -307,7 +307,7 @@ begin
     Steps := '';
     LoadRegisteredForm(Derived);
     { Delphi 13, both files in one load: loading and reading while a file is read, Loaded once at the end }
-    Check('component states', Steps.Trim = '42:LR/R 99:LR/R loaded:/', Steps);
+    Check('component states', Steps.Trim = '42:LR/LR 99:LR/LR loaded:/', Steps);
     var Extra := TTestThing(Derived.FindComponent('Extra'));
     Check('inherited', (Derived.First.Count = 99) and (Derived.First.Mode = tmFast) and Assigned(Extra) and
       (Extra.Text = '추가') and Assigned(Derived.Third) and (Derived.Third.Link = Derived.First),
