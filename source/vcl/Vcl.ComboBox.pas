@@ -2283,6 +2283,9 @@ begin
       FListBox.SelectedIndex := LLine;
       Break;
     end;
+  { 쳐서 한 줄만 남았으면 그 줄이 고른 줄이다 — Enter 가 그것을 고른다(친 글자를 그대로 두려면 Esc). }
+  if FFilterOnShow and (LCurrent < 0) and (FListBox.Items.Count = 1) and FListBox.Items[0].Enabled then
+    FListBox.SelectedIndex := 0;
   Result := True;
 end;
 

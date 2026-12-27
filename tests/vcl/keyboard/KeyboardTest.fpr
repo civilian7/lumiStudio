@@ -11,7 +11,8 @@ uses
   DatePickerKeyTests,
   CellEditorKeyTests,
   SearchTagKeyTests,
-  FormKeyTests;
+  FormKeyTests,
+  ComboKeyTests;
 {$ENDREGION}
 
 begin
