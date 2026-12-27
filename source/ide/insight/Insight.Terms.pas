@@ -1291,7 +1291,7 @@ end;
 function LanguageLine(const ALine: string; out AKey, AText: string): Boolean;
 begin
   var Equal := Pos('=', ALine);
-  Result := (Equal > 1) and not (ALine[1] in ['#', ';', '@', #$FEFF]);
+  Result := (Equal > 1) and not CharInSet(ALine[1], ['#', ';', '@']) and (ALine[1] <> #$FEFF);
   if not Result then
     Exit;
   AKey := Copy(ALine, 1, Equal - 1);

@@ -2558,7 +2558,7 @@ end;
 { 글자의 종류: 0 공백, 1 낱말 글자(글자·숫자·밑줄, 한글 같은 비ASCII 글자), 2 그 밖의 기호 }
 function WordCharClass(AChar: Char): Integer;
 begin
-  if CharInSet(AChar, [' ', #9, #160, #$3000]) then
+  if CharInSet(AChar, [' ', #9, #160]) or (AChar = #$3000) then
   begin
     Result := 0;
   end

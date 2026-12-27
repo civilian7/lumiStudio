@@ -204,7 +204,7 @@ begin
   while Position <= Length(Source) do
   begin
     var Ch := Source[Position];
-    if CharInSet(Ch, [' ', #9, #10, #13, #$FEFF]) then
+    if CharInSet(Ch, [' ', #9, #10, #13]) or (Ch = #$FEFF) then
       Advance
     else if (Ch = '/') and (Position < Length(Source)) and (Source[Position + 1] = '/') then
     begin
