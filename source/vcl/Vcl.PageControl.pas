@@ -606,6 +606,9 @@ type
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TPageControl = class(TBorderedControl, IAccessibleControl, IRevealHost)
+  public
+    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    function TakesEntry: Boolean; override;
   private
     FActiveTabColor: TColor;
     FActiveTabIndex: Integer;
@@ -2717,6 +2720,11 @@ end;
 {$ENDREGION}
 
 {$REGION 'TPageControl'}
+function TPageControl.TakesEntry: Boolean;
+begin
+  Result := False;
+end;
+
 constructor TPageControl.Create(AOwner: TComponent);
 begin
   inherited;

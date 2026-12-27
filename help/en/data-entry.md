@@ -94,11 +94,30 @@ The field gets Enter and Esc first. When it has no use for them, they go to the 
 | a memo | a new line. With `WantReturns` off it goes to the default button, and Ctrl+Enter makes the line | the cancel button |
 | a combo box with its list open | takes the line chosen with the arrow keys. In a combo box you can type into, the text stays as typed when no arrow key was used; text that is exactly an item is that item | closes the list |
 
-When Enter or Alt+letter presses the default button, the field being typed into is finished before `OnClick`: blanks are trimmed, `raClamp` brings a number into its range, and a data control writes to its field. The focus stays, so there is no `OnExit`. A Save on a toolbar or a shortcut calls `FinishFocusedEdit` itself and does not save when it returns False.
+When Enter or Alt+letter presses the default button, the field being typed into is finished before `OnClick`: blanks are trimmed, `raClamp` brings a number into its range, and a data control writes to its field. The focus stays, so there is no `OnExit`. A Save on a toolbar or a shortcut finishes the field by itself only on a form with `KeyEntry`, below. On other forms it calls `FinishFocusedEdit` and does not save when it returns False.
 
 Tab, Shift+Tab or Alt+letter while a combo box's list, a calendar or a calculator is open takes what was chosen, as Enter does, closes it and goes on to that field. A calendar that was not moved and a calculator in which nothing was pressed do not change the value. When the result does not fit the box, the calculator stays open.
 
-On a form with `EnterMovesFocus`, Enter moves on from check boxes and radio buttons too, and a radio group counts as one field. Holding Enter down does not press a button again and again.
+Holding Enter down does not press a button again and again.
+
+## Forms filled in by the keyboard
+
+With `KeyEntry` a form is filled in without the mouse. Turn it on for the whole program with `Application.KeyEntry := True`, or for one form with its `KeyEntry` (`keOn`, `keOff`, or `keApplication` to follow the program). It is on in projects newly made by the IDE and off in programs that exist already.
+
+| Key | What it does |
+|---|---|
+| Enter | Finishes what is being typed and goes to the next field. Stays when it cannot be a value. Passes buttons, tabs and links; a radio group counts as one field. |
+| Enter in the last field | Only moves the focus to the default button. Press it once more to press the button. |
+| Shift+Enter | Goes to the field before. |
+| Ctrl+Enter | Presses the default button from any field. In a memo with `WantReturns` off it starts a new line. |
+| Up, Down | Goes to the field placed right above or below; stays when there is none. Combo boxes, dates, memos, lists, grids and numbers with spin buttons keep these keys. |
+| Esc | Puts back what was changed in this field. With nothing changed it goes to the cancel button. A search box with `EscClears` clears its text first. |
+
+- `EnterAction` makes one field different. `eaButton` presses the default button at once (a code typed to look something up); `eaNext` goes to the next field even on a form without `KeyEntry`.
+- Commands of shortcuts, toolbars, menus and the ribbon run after the field being typed into is finished, and do not run when it holds no value. Turn `FinishesEdit` off for an action that has nothing to do with the values, such as Close or Help. `Application.FinishBeforeCommands := False` turns this off for the whole program.
+- A barcode scanner that ends with Enter presses no button when it reads into the last field or onto the default button. An Enter within one second after a run of characters, and one within a tenth of a second after Enter arrived at the button, are dropped.
+- Dialogs made from `TReadyDialog` (asking for a text, fonts, printing) do not follow `KeyEntry`: Enter confirms them.
+- The earlier `EnterMovesFocus` is another name for turning `KeyEntry` on and off.
 
 ## A grid combo that commits when you pick
 

@@ -33,7 +33,7 @@ type
   /// <summary>
   ///   암호 입력 다이얼로그
   /// </summary>
-  TPasswordDialog = class(TDialog)
+  TPasswordDialog = class(TReadyDialog)
   private
     FBtnCancel: TButton;
     FBtnOK: TButton;

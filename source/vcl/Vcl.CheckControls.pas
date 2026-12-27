@@ -102,6 +102,8 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure ThemeChanged; override;
   public
+    /// <summary>위·아래 화살표를 쓰지 않는다. <see cref="TControl.ArrowsLeave"/> 참조.</summary>
+    function ArrowsLeave: Boolean; override;
     /// <summary>OnClick without changing the state, as Delphi's check box and radio button do (a press, which
     /// toggles, is the mouse's and the keyboard's).</summary>
     procedure Click; override;
@@ -1500,6 +1502,11 @@ begin
       Click;
     end;
   end;
+end;
+
+function TCustomCheckBox.ArrowsLeave: Boolean;
+begin
+  Result := True;
 end;
 
 function TRadioButton.PressesOnEnter: Boolean;

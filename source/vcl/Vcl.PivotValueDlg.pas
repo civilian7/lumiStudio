@@ -27,7 +27,7 @@ type
   ///   값 필드 설정 다이얼로그 폼. <see cref="EditPivotValueField"/> 파사드를 통해서만
   ///   쓴다 — 폼 클래스 자체는 공개돼 있지만 호출부는 파사드만 쓴다.
   /// </summary>
-  TPivotValueDlgForm = class(TDialog)
+  TPivotValueDlgForm = class(TReadyDialog)
     FCboAggregate: TComboBox;
     FCboShowAs: TComboBox;
     FEdtCaption: TEdit;

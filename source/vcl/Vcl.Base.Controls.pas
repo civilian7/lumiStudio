@@ -384,6 +384,19 @@ type
     { Tab would go round again inside this control, which keeps it (KeepsTab), or inside this window. True: it went on
       somewhere else, or stays. The base goes round. }
     function TabPastEnd(ABackwards: Boolean): Boolean; virtual;
+    { For a form whose Enter goes from field to field (TCustomForm.KeyEntry): Enter stops here. False for what is
+      pressed or only leads elsewhere - a button, the tabs of a page control, a link; Tab still stops there. }
+    function TakesEntry: Boolean; virtual;
+    { AOther is one stop with this one (the radio buttons of a group): Enter passes both }
+    function SharesStop(AOther: TControl): Boolean; virtual;
+    { On such a form Up and Down go to the field above and below when this control has no use for them. True for one
+      line of text and a check box; False where they are its own, a list or a number with its spin buttons }
+    function ArrowsLeave: Boolean; virtual;
+    { What the user changed since the focus came is put back, as one more change of theirs (OnChange; Ctrl+Z brings
+      the typed text again). False: there was nothing to put back. }
+    function UndoEdit: Boolean; virtual;
+    { What is in it now counts as the value UndoEdit puts back: it was just saved }
+    procedure KeepEdit; virtual;
     { A step of a drag at X, Y (this control's units). AOther: what is dragged, to the control under the pointer
       (dsStart may put another object there); where it was dropped, to the one it began on (nil: nowhere). True
       from dsEnter and dsMove: it can be dropped here. }
@@ -513,6 +526,13 @@ type
     function DesignSurfaceMessage(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; var AResult: LRESULT): Boolean;
     function ShiftState: TShiftState;
     procedure CollectTabStops(AControl: TControl; AList: TList);
+    { where Tab goes round now: a dialog shown in this window, what keeps the Tab, or the window }
+    function TabScope: TControl;
+    { AList: only what Enter stops at, and the focused control }
+    procedure KeepEntryStops(AList: TList);
+    function MoveFocus(ABackwards, AEntry: Boolean): Boolean;
+    { Up or Down the focused control left, to the form it is in }
+    function ArrowFrom(AFrom: TControl; AKey: Word): Boolean;
   protected
     FHandle: HWND;
     FDpi: Cardinal;
@@ -559,6 +579,11 @@ type
     function OwnsWindow: Boolean;
     { Move the focus to the next (previous) tab stop - inside ModalScope while that is set. }
     procedure FocusNext(ABackwards: Boolean);
+    { Enter's way: Tab's, but only to what TakesEntry, and not round again. False: there is none further on }
+    function FocusNextEntry(ABackwards: Boolean): Boolean;
+    { The nearest of the same stops that lies below (above) the focused control and shares some of its width. By place
+      and not by the tab order: with two columns the next in order is often the field beside. False: there is none }
+    function FocusEntryBeside(ADown: Boolean): Boolean;
     { LeaveByKey of the focused control and of what it is in, the innermost first. False: one refused }
     function LeaveFocusByKey: Boolean;
     { No control of this window has the focus any more (the window itself keeps the keyboard: shortcuts work,
@@ -569,6 +594,9 @@ type
     { Enter or Esc the focused control left (its KeyDown kept the key): offered to the windows it is in, the
       innermost first - a dialog's default or cancel button takes it (VCL's CM_DIALOGKEY). True: taken. }
     function DialogKey(AKey: Word): Boolean; virtual;
+    { Up or Down (AKey) the focused control left (ArrowsLeave), asked of what it is in from the inside out: a form with
+      KeyEntry goes to the field above or below. True: the focus moved }
+    function ArrowKey(AKey: Word): Boolean; virtual;
   end;
 
 const
@@ -657,10 +685,27 @@ type
     function MoveTab(AFrom: TControl; AStops: TList; ABackwards: Boolean): Boolean;
   end;
 
+var
+  { the key a control was given by KeyMessage and had no use for, set by a control that handles it there; 0: it was used }
+  KeyNotUsed: Word;
+  { Vcl.Forms': finishes the field being typed into, see FinishEditBefore }
+  EditFinisher: function(ACommand: TObject): Boolean;
+
+{ A command is about to run that did not take the focus: a shortcut, a tool button, a menu item. On a form with KeyEntry
+  what is being typed is made the value first. ACommand: the action or command it runs, or nil. False: what was typed
+  is no value; do not run it }
+function FinishEditBefore(ACommand: TObject = nil): Boolean;
+
 implementation
 
 uses
+  System.Math,
   Win32.Graphics.Dxgi.Common;
+
+function FinishEditBefore(ACommand: TObject): Boolean;
+begin
+  Result := not Assigned(EditFinisher) or EditFinisher(ACommand);
+end;
 
 const
   { the shadow under a menu or drop-down on the overlay layer, in the window's units }
@@ -1585,6 +1630,11 @@ function TControl.WantKeys: TWantKeys; begin Result := []; end;
 function TControl.TakesChildKey(AFrom: TControl; AKey: Word; AShift: TShiftState): Boolean; begin Result := False; end;
 function TControl.FinishEdit: Boolean; begin Result := True; end;
 function TControl.LeaveByKey: Boolean; begin Result := True; end;
+function TControl.TakesEntry: Boolean; begin Result := True; end;
+function TControl.SharesStop(AOther: TControl): Boolean; begin Result := False; end;
+function TControl.ArrowsLeave: Boolean; begin Result := False; end;
+function TControl.UndoEdit: Boolean; begin Result := False; end;
+procedure TControl.KeepEdit; begin end;
 function TControl.TabPastEnd(ABackwards: Boolean): Boolean; begin Result := False; end;
 procedure TControl.StyleTextChanged; begin end;
 function TControl.EditsWithKey(AKey: Word; AShift: TShiftState): Boolean; begin Result := False; end;
@@ -1892,6 +1942,23 @@ end;
 function TWinControl.DialogKey(AKey: Word): Boolean;
 begin
   Result := False;
+end;
+
+function TWinControl.ArrowKey(AKey: Word): Boolean;
+begin
+  Result := False;
+end;
+
+function TWinControl.ArrowFrom(AFrom: TControl; AKey: Word): Boolean;
+begin
+  Result := False;
+  var Around := AFrom;
+  while Assigned(Around) and not Result do
+  begin
+    var Next := Around.FParent;
+    Result := (Around is TWinControl) and TWinControl(Around).ArrowKey(AKey);
+    Around := Next;
+  end;
 end;
 
 function TWinControl.DialogKeyFrom(AFrom: TControl; AKey: Word): Boolean;
@@ -2711,26 +2778,112 @@ begin
   end;
 end;
 
+function TWinControl.TabScope: TControl;
+begin
+  { inside a dialog shown in this window; else inside what keeps the Tab around the focused control (an MDI
+    child); else the whole window }
+  Result := FModalScope;
+  var Holder := FFocused;
+  while Assigned(Holder) and (Holder <> Self) and not Holder.KeepsTab do
+    Holder := Holder.FParent;
+  { a popup opened from the dialog lies over it }
+  if Assigned(Holder) and (Holder <> Self) and (not Assigned(Result) or
+    (Assigned(FOverlays) and (FOverlays.IndexOf(Holder) > FOverlays.IndexOf(Result)))) then
+    Result := Holder;
+  if not Assigned(Result) then
+    Result := Self;
+end;
+
+procedure TWinControl.KeepEntryStops(AList: TList);
+
+  { a control made of others: the one inside takes the keys }
+  function HoldsAStop(AControl: TControl): Boolean;
+  begin
+    Result := False;
+    for var I := 0 to AList.Count - 1 do
+      if (AList[I] <> Pointer(AControl)) and AControl.HoldsControl(TControl(AList[I])) then
+        Exit(True);
+  end;
+
+begin
+  var Kept := TList.Create;
+  try
+    for var I := 0 to AList.Count - 1 do
+    begin
+      var Stop := TControl(AList[I]);
+      if (Stop = FFocused) or (Stop.TakesEntry and not HoldsAStop(Stop) and
+        not (Assigned(FFocused) and FFocused.SharesStop(Stop))) then
+        Kept.Add(Stop);
+    end;
+    AList.Assign(Kept);
+  finally
+    Kept.Free;
+  end;
+end;
+
 procedure TWinControl.FocusNext(ABackwards: Boolean);
+begin
+  MoveFocus(ABackwards, False);
+end;
+
+function TWinControl.FocusNextEntry(ABackwards: Boolean): Boolean;
+begin
+  Result := MoveFocus(ABackwards, True);
+end;
+
+function TWinControl.FocusEntryBeside(ADown: Boolean): Boolean;
+var
+  FromLeft, FromTop, StopLeft, StopTop: Single;
+begin
+  Result := False;
+  if not Assigned(FFocused) then
+    Exit;
+  var Stops := TList.Create;
+  try
+    CollectTabStops(TabScope, Stops);
+    KeepEntryStops(Stops);
+    FFocused.WindowOrigin(FromLeft, FromTop);
+    var FromMiddle := FromTop + FFocused.Height / 2;
+    var Best: TControl := nil;
+    var BestGap := 0.0;
+    var BestShared := 0.0;
+    for var I := 0 to Stops.Count - 1 do
+    begin
+      var Stop := TControl(Stops[I]);
+      if Stop = FFocused then
+        Continue;
+      Stop.WindowOrigin(StopLeft, StopTop);
+      var Shared := Min(FromLeft + FFocused.Width, StopLeft + Stop.Width) - Max(FromLeft, StopLeft);
+      var Gap := if ADown then StopTop - FromMiddle else FromMiddle - (StopTop + Stop.Height);
+      if (Shared <= 0) or (Gap <= 0) then
+        Continue;
+      if not Assigned(Best) or (Gap < BestGap - 1) or ((Gap < BestGap + 1) and (Shared > BestShared)) then
+      begin
+        Best := Stop;
+        BestGap := Gap;
+        BestShared := Shared;
+      end;
+    end;
+    Result := Assigned(Best);
+    if Result then
+      Best.SetFocus;
+  finally
+    Stops.Free;
+  end;
+end;
+
+function TWinControl.MoveFocus(ABackwards, AEntry: Boolean): Boolean;
 var
   L: TList;
   I: Integer;
 begin
+  Result := False;
   L := TList.Create;
   try
-    { inside a dialog shown in this window; else inside what keeps the Tab around the focused control (an MDI
-      child); else the whole window }
-    var Scope := FModalScope;
-    var Holder := FFocused;
-    while Assigned(Holder) and (Holder <> Self) and not Holder.KeepsTab do
-      Holder := Holder.FParent;
-    { a popup opened from the dialog lies over it }
-    if Assigned(Holder) and (Holder <> Self) and (not Assigned(Scope) or
-      (Assigned(FOverlays) and (FOverlays.IndexOf(Holder) > FOverlays.IndexOf(Scope)))) then
-      Scope := Holder;
-    if not Assigned(Scope) then
-      Scope := Self;
+    var Scope := TabScope;
     CollectTabStops(Scope, L);
+    if AEntry then
+      KeepEntryStops(L);
     if L.Count = 0 then
       Exit;
     var Cells: ITabCells;
@@ -2745,14 +2898,16 @@ begin
       begin
         Inside := Around;
         if Cells.MoveTab(From, L, ABackwards) then
-          Exit;
+          Exit(True);
       end;
       Around := Around.FParent;
     end;
     for var Tried := 1 to L.Count do
     begin
-      if (Tried = 1) and Assigned(From) and (if ABackwards then I <= 0 else I >= L.Count - 1) and
-        Scope.TabPastEnd(ABackwards) then
+      var AtEnd := if ABackwards then I <= 0 else I >= L.Count - 1;
+      if AEntry and AtEnd then
+        Exit;
+      if (Tried = 1) and Assigned(From) and AtEnd and Scope.TabPastEnd(ABackwards) then
         Exit;
       if ABackwards then
       begin
@@ -2771,10 +2926,11 @@ begin
     while Assigned(Around) do
     begin
       if Supports(Around, ITabCells, Cells) and Cells.HasTabCells and Cells.MoveTab(nil, L, ABackwards) then
-        Exit;
+        Exit(True);
       Around := Around.FParent;
     end;
     Target.SetFocus;
+    Result := True;
   finally
     L.Free;
   end;
@@ -3195,18 +3351,28 @@ begin
           ((AWParam = VK_ESCAPE) and not (Assigned(FFocused) and (wkEscape in FFocused.WantKeys)))) and
           (KeyTakenAround(Word(AWParam)) or
           DialogKeyFrom(if Assigned(FFocused) then FFocused else FModalScope, Word(AWParam))) then
-        else if Assigned(FFocused) and not FFocused.KeyMessage(AMsg, AWParam, ALParam) then
+        else if Assigned(FFocused) then
         begin
+          KeyNotUsed := 0;
           { a control that handles the key sets it to 0 }
           { the key belongs to the control that had the focus when it came: a handler that moves the focus on (Enter to
             the next field) or frees the control (an editor closing itself) ends it there - the next control got the same
             key, or nil was called }
           var Key := Word(AWParam);
           var KeyTarget := FFocused;
-          if Assigned(KeyTarget.FOnKeyDown) then
-            KeyTarget.FOnKeyDown(KeyTarget, Key, ShiftState);
-          if (Key <> 0) and (FFocused = KeyTarget) then
-            KeyTarget.KeyDown(Key, ShiftState);
+          if KeyTarget.KeyMessage(AMsg, AWParam, ALParam) then
+            Key := KeyNotUsed
+          else
+          begin
+            if Assigned(KeyTarget.FOnKeyDown) then
+              KeyTarget.FOnKeyDown(KeyTarget, Key, ShiftState);
+            if (Key <> 0) and (FFocused = KeyTarget) then
+              KeyTarget.KeyDown(Key, ShiftState);
+          end;
+          { neither the program nor the control used the arrow }
+          if ((Key = VK_UP) or (Key = VK_DOWN)) and (FFocused = KeyTarget) and (ShiftState = []) and
+            KeyTarget.ArrowsLeave then
+            ArrowFrom(KeyTarget, Key);
         end;
       finally
         GKeyRepeated := RepeatedBefore;

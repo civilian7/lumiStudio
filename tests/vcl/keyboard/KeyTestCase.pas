@@ -28,7 +28,6 @@ type
     FSteps: TArray<string>;
     FStep: Integer;
     procedure NextStep(Sender: TObject);
-    procedure HoldShift(ADown: Boolean);
   protected
     Form: TCustomForm;
     { made before the fields: they are asked for Enter and Esc first, as in many forms }
@@ -49,6 +48,8 @@ type
     { characters, each with its key where it is a digit }
     procedure Say(const AText: string);
     procedure Pump;
+    { Shift or Control for the keys that follow: this thread's own key state, nothing is typed anywhere }
+    procedure HoldKey(AKey: Word; ADown: Boolean);
     // keys one at a time from a timer, for what runs a loop of its own while it is open (a list, a calendar):
     // 'le{DOWN}{TAB}', '{SHIFT+TAB}', '{ALT+N}'. ABeforeLast is called before the last one
     procedure Drive(const AKeys: string; const ABeforeLast: TProc = nil);
@@ -159,17 +160,16 @@ begin
   finally
     FreeAndNil(FTimer);
     WhenLast := nil;
-    HoldShift(False);
+    HoldKey(VK_SHIFT, False);
   end;
   AssertFalse('what was open is closed by the keys', FStep >= 100);
 end;
 
-procedure TKeyTestCase.HoldShift(ADown: Boolean);
+procedure TKeyTestCase.HoldKey(AKey: Word; ADown: Boolean);
 begin
-  { this thread's own key state: nothing is typed anywhere }
   var State: TKeyboardState;
   GetKeyboardState(State);
-  State[VK_SHIFT] := if ADown then $80 else 0;
+  State[AKey] := if ADown then $80 else 0;
   SetKeyboardState(State);
 end;
 
@@ -206,7 +206,7 @@ begin
     PostMessage(Target, WM_SYSCHAR, Ord(Step[5]), FIRST_DOWN);
     Exit;
   end;
-  HoldShift(Pos('SHIFT+', Step) = 1);
+  HoldKey(VK_SHIFT, Pos('SHIFT+', Step) = 1);
   for var I := 0 to High(NAMES) do
     if NAMES[I] = Step then
     begin

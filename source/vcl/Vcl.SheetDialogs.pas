@@ -39,7 +39,7 @@ uses
 {$ENDREGION}
 
 type
-  TSheetFindDialog = class(TDialog)
+  TSheetFindDialog = class(TReadyDialog)
   strict private
     FGrid: TSheetGrid;
     FTabs: TTabSet;
@@ -137,7 +137,7 @@ type
     sfStrike, sfFontColor, sfFill);
   TSheetStyleFields = set of TSheetStyleField;
 
-  TSheetFormatDialog = class(TDialog)
+  TSheetFormatDialog = class(TReadyDialog)
   strict private
     FGrid: TSheetGrid;
     FStyle: TSheetStyle;
@@ -218,7 +218,7 @@ type
   end;
 
   { which cells become a table }
-  TSheetTableDialog = class(TDialog)
+  TSheetTableDialog = class(TReadyDialog)
   strict private
     FGrid: TSheetGrid;
     FPlace: TEdit;

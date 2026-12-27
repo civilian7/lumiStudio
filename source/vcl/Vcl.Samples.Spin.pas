@@ -77,6 +77,8 @@ type
     { 값이 바뀐 것은 SetValue 가 알린다 }
     procedure TextAssigned; override;
     procedure DoExit; override;
+    { 사람이 화살표·휠·단추로 값을 옮긴다 }
+    procedure StepBy(ADelta: Double);
     { 친 글자를 값으로 확정하고 미뤄 둔 OnChange 를 낸다. 여러 번 불러도 같다 }
     procedure FinishInput;
     /// <summary>우측 스핀 버튼 영역 예약 너비(device px). 베이스 GetEditContentRect 가
@@ -99,6 +101,9 @@ type
   public
     /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
     function FinishEdit: Boolean; override;
+    function ArrowsLeave: Boolean; override;
+    /// <summary>고치기 전의 값으로 되돌린다. <see cref="TControl.UndoEdit"/> 참조.</summary>
+    function UndoEdit: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -412,6 +417,31 @@ begin
   inherited;
 end;
 
+procedure TSpinEdit.StepBy(ADelta: Double);
+begin
+  BeginUserChange;
+  try
+    Value := FValue + ADelta;
+  finally
+    EndUserChange;
+  end;
+end;
+
+function TSpinEdit.ArrowsLeave: Boolean;
+begin
+  Result := False;
+end;
+
+function TSpinEdit.UndoEdit: Boolean;
+begin
+  Result := inherited UndoEdit;
+  if Result then
+  begin
+    { 되돌린 값의 OnChange 를 바로 낸다 }
+    FinishInput;
+  end;
+end;
+
 function TSpinEdit.FinishEdit: Boolean;
 begin
   FinishInput;
@@ -617,13 +647,13 @@ begin
 
     case Key of
       VK_UP:
-        Value := FValue + FIncrement;
+        StepBy(FIncrement);
       VK_DOWN:
-        Value := FValue - FIncrement;
+        StepBy(-FIncrement);
       VK_PRIOR:
-        Value := FValue + FPageIncrement;
+        StepBy(FPageIncrement);
       VK_NEXT:
-        Value := FValue - FPageIncrement;
+        StepBy(-FPageIncrement);
     end;
 
     Key := 0;
@@ -658,7 +688,7 @@ begin
     end;
 
     Invalidate;   // 눌린 칸 배경 표시
-    Value := FValue + FRepeatDelta;
+    StepBy(FRepeatDelta);
     FRepeater.Start;
   end
   else
@@ -729,7 +759,7 @@ procedure TSpinEdit.DoSpinRepeat(ASender: TObject);
 begin
   { 범위 끝에 닿으면 더 돌 이유가 없다 — SetValue 가 클램프하므로 값이 그대로면 멈춘다. }
   var LBefore := FValue;
-  Value := FValue + FRepeatDelta;
+  StepBy(FRepeatDelta);
 
   if SameValue(FValue, LBefore) then
   begin
@@ -750,11 +780,11 @@ begin
   Result := True;
   if AWheelDelta > 0 then
   begin
-    Value := FValue + FIncrement;
+    StepBy(FIncrement);
   end
   else
   begin
-    Value := FValue - FIncrement;
+    StepBy(-FIncrement);
   end;
 end;
 

@@ -153,6 +153,8 @@ type
     { 찾을 글자가 있고 듣는 쪽(OnSearch·OnSearchKeyDown)이 있으면 Enter 는 이 칸의 일이다 — 폼의 기본 단추보다 먼저.
       비었거나, 치는 대로 거르기만 하는 칸(OnTextChanged)의 Enter 는 기본 단추로 간다. }
     function  TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean; override;
+    { 안쪽 칸의 위·아래 화살표가 칸을 옮겨도 된다(제안 목록이 열려 있으면 그 목록이 먼저 쓴다) }
+    function  ArrowsLeave: Boolean; override;
     procedure ApplyDensity(ADensity: TDensity); override;
     procedure Click; override;
     procedure CMMouseEnter(var AMsg: TMessage); message CM_MOUSEENTER;
@@ -193,6 +195,8 @@ type
     ///   편집 모드를 활성화합니다 (F11 등에서 호출).
     /// </summary>
     procedure Activate;
+    /// <summary>이미 편집 중이면 안쪽 칸에 그대로 둔다 — 본체가 포커스를 가져오면 편집이 닫혀 친 글자가 들어가지 않는다.</summary>
+    procedure SetFocus; override;
     /// <summary>언어가 바뀔 때 <c>PlaceholderKey</c> 로 안내문을 다시 읽습니다.</summary>
     procedure ApplyLanguage; override;
     /// <summary>
@@ -733,6 +737,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Vcl.Forms,             { UsesKeyEntry }
   Vcl.ControlEvents,
   { MapEventCheckOwner }
   Vcl.UIAutomation,
@@ -937,6 +942,18 @@ begin
   FreeAndNil(FSuggestions);
 
   inherited;
+end;
+
+procedure TSearchBox.SetFocus;
+begin
+  if FEditing and FEdit.CanFocus then
+  begin
+    FEdit.SetFocus;
+  end
+  else
+  begin
+    inherited;
+  end;
 end;
 
 procedure TSearchBox.Activate;
@@ -1368,8 +1385,26 @@ begin
   end;
 end;
 
+function TSearchBox.ArrowsLeave: Boolean;
+begin
+  Result := True;
+end;
+
 function TSearchBox.TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean;
 begin
+  { 켜진 폼에서는 Esc 가 취소 단추보다 먼저 제안 목록을 닫거나 글자를 지운다 }
+  if (AKey = VK_ESCAPE) and (AFrom = FEdit) and Vcl.Forms.UsesKeyEntry(Self) then
+  begin
+    Result := (Assigned(FSuggestView) and FSuggestView.Visible) or (FEscClears and (FEdit.TextWithComposition <> ''));
+    if Result then
+    begin
+      var LKey := AKey;
+      DoEditKeyDown(FEdit, LKey, AShift);
+    end;
+
+    Exit;
+  end;
+
   if (AKey <> VK_RETURN) or (AFrom <> FEdit) then
   begin
     Exit(False);

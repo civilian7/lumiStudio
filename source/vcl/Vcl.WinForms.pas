@@ -174,6 +174,9 @@ type
       though the focus stays. A default button asks for it before its OnClick; a Save on a toolbar or a shortcut may ask
       too. False: something typed is not a value - do nothing with the form yet }
     function FinishFocusedEdit: Boolean;
+    { What is in the focused field was just saved: Esc goes back to this and not to what was there before
+      (TControl.KeepEdit) }
+    procedure KeepFocusedEdit;
     procedure Release;
     { what Release queued }
     procedure ReleaseNow;
@@ -1011,6 +1014,16 @@ begin
     Around := Next;
   end;
   Result := True;
+end;
+
+procedure TCustomWinForm.KeepFocusedEdit;
+begin
+  var Around := GetActiveControl;
+  while Assigned(Around) and (Around <> Self) do
+  begin
+    Around.KeepEdit;
+    Around := Around.Parent;
+  end;
 end;
 
 { free after the messages being handled now (Delphi's Release) }

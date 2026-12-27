@@ -42,7 +42,7 @@ type
   end;
 
   /// <summary>저장된 기본값으로 시작해 인쇄 옵션을 선택하는 모달 다이얼로그. 확인 시 기본값 갱신.</summary>
-  TPrinterSetupDialog = class(TDialog)
+  TPrinterSetupDialog = class(TReadyDialog)
   private
     FCmbPrinter: TComboBox;
     FCmbPaper: TComboBox;

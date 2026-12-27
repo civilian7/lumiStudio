@@ -60,7 +60,7 @@ type
   /// <summary>
   ///   TStrings 프로퍼티를 여러 줄 메모로 편집하는 다이얼로그.
   /// </summary>
-  TInspectorStringsDialog = class(TDialog)
+  TInspectorStringsDialog = class(TReadyDialog)
   private
     FBtnCancel: TButton;
     FBtnOK: TButton;
@@ -101,7 +101,7 @@ type
   ///   기반 라이브러리의 그림(<c>Vcl.Base.Graphics.TPicture</c> — TImage.Picture, 폼의 MDIBackground)도 같은 창에서
   ///   편집한다. 그것은 파일 바이트와 파일 이름을 갖는 값이라 작업 사본도 그 클래스다.
   /// </remarks>
-  TInspectorGraphicDialog = class(TDialog)
+  TInspectorGraphicDialog = class(TReadyDialog)
   private
     FBtnCancel: TButton;
     FBtnClear: TButton;
@@ -159,7 +159,7 @@ type
   ///   작업 사본을 안전하게 뜰 수 없기 때문이다(Delphi IDE 도 동일). 따라서 "취소" 가 없고
   ///   "닫기" 만 있으며, 승인(veto) 콜백은 다이얼로그를 열기 <b>전에</b> 한 번만 태운다.
   /// </summary>
-  TInspectorCollectionDialog = class(TDialog)
+  TInspectorCollectionDialog = class(TReadyDialog)
   private
     FBtnClose: TButton;
     FCollection: TCollection;

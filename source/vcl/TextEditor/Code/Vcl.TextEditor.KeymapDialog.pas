@@ -24,7 +24,7 @@ uses
 
 type
   /// <summary>편집기 단축키를 명령별로 고치는 대화상자.</summary>
-  TEditorKeymapDialog = class(TDialog)
+  TEditorKeymapDialog = class(TReadyDialog)
   private
     FEditor: TEditorKeymapEditor;
     FFooter: TDialogFooter;

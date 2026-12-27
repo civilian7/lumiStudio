@@ -24,7 +24,7 @@ uses
 
 type
   /// <summary>서명을 넓게 받는 대화상자.</summary>
-  TSignatureDialog = class(TDialog)
+  TSignatureDialog = class(TReadyDialog)
   private
     FPad: TSignaturePad;
     FFooter: TDialogFooter;

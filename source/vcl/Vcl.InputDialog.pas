@@ -27,7 +27,7 @@ type
   /// <summary>
   ///   테마 연동 입력 다이얼로그
   /// </summary>
-  TInputDialog = class(TDialog)
+  TInputDialog = class(TReadyDialog)
   private
     FEdit: TEdit;
     FMemo: TMemo;

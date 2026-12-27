@@ -887,6 +887,8 @@ begin
   var Key: Word := Message.CharCode;
   KeyDown(Key, KeyDataToShiftState(Message.KeyData));
   Message.CharCode := Key;
+  { for the window that sent it here; nothing of this control is touched any more, it may be gone }
+  KeyNotUsed := Key;
 end;
 
 procedure CONTROL_SURFACE_CLASS.WMSysKeyDown(var Message: TWMKeyDown);

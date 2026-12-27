@@ -31,7 +31,7 @@ uses
 
 type
   /// <summary>필터 트리 편집 다이얼로그. <see cref="EditFilterTree"/> 로만 쓴다.</summary>
-  TFilterBuilderForm = class(TDialog)
+  TFilterBuilderForm = class(TReadyDialog)
     tree: TTreeList;
     pnlEdit: TPanel;
     lblColumnCaption: TLabel;

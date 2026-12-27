@@ -40,7 +40,7 @@ uses
 
 type
   /// <summary>단축키 편집 대화상자.</summary>
-  TKeymapEditorDialog = class(TDialog)
+  TKeymapEditorDialog = class(TReadyDialog)
   private
     FList: TListView;
     FSearch: TEdit;

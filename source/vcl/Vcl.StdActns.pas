@@ -82,6 +82,9 @@ type
 
   /// <summary>스크롤 컨트롤을 대상으로 하는 액션의 베이스.</summary>
   TScrollAction = class(TControlAction)
+  public
+    /// <summary>False — 화면만 옮긴다.</summary>
+    function FinishesEditFirst: Boolean; override;
   protected
     function TargetClass: TControlClass; override;
     /// <summary>대상 스크롤 컨트롤. 없으면 nil.</summary>
@@ -146,6 +149,9 @@ type
     FCommand: TEditCommand;
     procedure SetCommand(AValue: TEditCommand);
     function  EditControl(ATarget: TObject): TControl;
+  public
+    /// <summary>False — 치고 있는 글을 다루는 명령이라 확정하지 않는다.</summary>
+    function FinishesEditFirst: Boolean; override;
   protected
     function TargetClass: TControlClass; override;
   public
@@ -764,6 +770,11 @@ begin
   else
     Result := '';
   end;
+end;
+
+function TEditAction.FinishesEditFirst: Boolean;
+begin
+  Result := False;
 end;
 
 function TEditAction.TargetClass: TControlClass;
@@ -1545,6 +1556,11 @@ end;
 {$ENDREGION}
 
 {$REGION 'TScrollAction'}
+
+function TScrollAction.FinishesEditFirst: Boolean;
+begin
+  Result := False;
+end;
 
 function TScrollAction.TargetClass: TControlClass;
 begin

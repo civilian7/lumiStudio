@@ -97,6 +97,10 @@ type
     FIsEmpty:     Boolean;   // 값이 없다 — Checked 는 이것의 반대로, 따로 두지 않는다
     { Checked 를 꺼서 비운 것이라 체크 상자가 있으면 마지막 날짜를 흐리게 보인다. 아니면 칸을 줄표로 보인다. }
     FShowsLastValue: Boolean;
+    { 이 칸에 왔을 때, 또는 프로그램이 마지막으로 넣은 값 — UndoEdit 가 되돌린다 }
+    FBeforeDateTime: TDateTime;
+    FBeforeEmpty: Boolean;
+    FBeforeShowsLastValue: Boolean;
     { 폼 파일이 Checked 를 껐다 — 뒤이어 읽는 날짜가 다시 켜지 않는다. }
     FIsUncheckedInFile: Boolean;
     FShowCheckbox: Boolean;
@@ -308,6 +312,9 @@ type
     function FinishEdit: Boolean; override;
     /// <summary>열린 달력에서 날을 옮겨 두었으면 그 날을 넣고 달력을 닫는다.</summary>
     function LeaveByKey: Boolean; override;
+    /// <summary>이 칸에 온 뒤 고친 것을 고치기 전의 값(빈 칸이었으면 빈 칸)으로 되돌린다.</summary>
+    function UndoEdit: Boolean; override;
+    procedure KeepEdit; override;
     /// <summary>값을 비운다(OnChange 없음). 날짜를 다시 넣으면 채워진다.</summary>
     procedure Clear;
     /// <summary>값이 비어 있는지. 비어 있는 동안 <c>DateTime</c> 은 마지막 값을 그대로 돌려준다.</summary>
@@ -401,6 +408,7 @@ type
     property Align;
     property Anchors;
     property Font;
+    property EnterAction;
     property TabOrder;
     property TabStop default True;
     /// <summary>값이 사용자 입력으로 변경될 때 발생합니다.</summary>
@@ -775,6 +783,7 @@ procedure TDateTimePicker.Clear;
 begin
   DropTyped;
   ClearValue(False);
+  KeepEdit;
 end;
 
 procedure TDateTimePicker.ClearTo(AStart: TDateTime);
@@ -782,6 +791,7 @@ begin
   DropTyped;
   FDateTime := ClampDateTime(AStart);
   ClearValue(False);
+  KeepEdit;
 end;
 
 procedure TDateTimePicker.ClearValue(AUser, AShowsLastValue: Boolean);
@@ -1440,6 +1450,35 @@ begin
   Result := inherited LeaveByKey;
 end;
 
+procedure TDateTimePicker.KeepEdit;
+begin
+  FBeforeDateTime := FDateTime;
+  FBeforeEmpty := FIsEmpty;
+  FBeforeShowsLastValue := FShowsLastValue;
+end;
+
+function TDateTimePicker.UndoEdit: Boolean;
+begin
+  Result := FTypeBuf <> '';
+  DropTyped;
+
+  if (FDateTime = FBeforeDateTime) and (FIsEmpty = FBeforeEmpty) and (FShowsLastValue = FBeforeShowsLastValue) then
+  begin
+    Exit;
+  end;
+
+  Result := True;
+  if FBeforeEmpty then
+  begin
+    FDateTime := FBeforeDateTime;
+    ClearValue(True, FBeforeShowsLastValue);
+  end
+  else
+  begin
+    ApplyDateTime(FBeforeDateTime, True);
+  end;
+end;
+
 function TDateTimePicker.FinishEdit: Boolean;
 begin
   Result := FinishTyping and inherited FinishEdit;
@@ -1530,6 +1569,7 @@ begin
   end;
 
   ApplyDateTime(AValue, False);
+  KeepEdit;
 end;
 
 function TDateTimePicker.IsDateTimeStored: Boolean;
@@ -1584,6 +1624,12 @@ end;
 
 procedure TDateTimePicker.DoEnter;
 begin
+  { 달력에서 돌아온 것은 새로 온 것이 아니다 }
+  if not IsDropdownOpen then
+  begin
+    KeepEdit;
+  end;
+
   inherited;
 
   { 어느 칸부터 시작할지 — <b>들어온 방향</b>을 따른다.

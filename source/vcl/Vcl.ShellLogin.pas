@@ -139,6 +139,8 @@ begin
 
   inherited CreateNew(nil);
 
+  { Enter 는 바로 로그인이다 — 앱이 KeyEntry 를 켰어도 }
+  KeyEntry := keOff;
   FAuthenticate := AAuthenticate;
   Width := ScaleValue(DLG_W);
   Height := ScaleValue(DLG_H);

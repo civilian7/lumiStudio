@@ -202,6 +202,11 @@ type
     FCharCase: TEditCharCase;
     FNumbersOnly: Boolean;
     FUndoStack: TList<TEditUndoRec>;
+    { UndoEdit 가 되돌릴 글. 사람이 고치기 시작할 때 적는다 }
+    FBeforeText: string;
+    FBeforeKept: Boolean;
+    FBeforeModified: Boolean;
+    FUserChanges: Integer;
     FRedoStack: TList<TEditUndoRec>;
     FLastUndoWasSingleChar: Boolean;
     FLastUndoCaretAfter: Integer;
@@ -298,6 +303,13 @@ type
     procedure Change; virtual;
     { 화면의 글을 바꾸기만 한다 — 알리는 일은 부른 쪽의 몫이다 }
     procedure AssignText(const AValue: string);
+    { 사람이 고치기 직전에 부른다: 이 칸에 온 뒤 처음이면 지금 글을 UndoEdit 가 되돌릴 글로 적어 둔다 }
+    procedure RememberBefore; virtual;
+    { 목록에서 고르기처럼 사람이 바꾸는데 Text 에 대입하는 곳을 감싼다 — 되돌릴 글을 잊지 않게 }
+    procedure BeginUserChange;
+    procedure EndUserChange;
+    property BeforeKept: Boolean read FBeforeKept;
+    property BeforeText: string read FBeforeText;
     { 프로그램이 Text 를 바꿨다. 사람의 편집(DoChange)과 달리 Modified 를 켜지 않는다 }
     procedure TextAssigned; virtual;
     procedure NotifyChange;
@@ -323,6 +335,10 @@ type
   public
     /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
     function FinishEdit: Boolean; override;
+    /// <summary>이 칸에 온 뒤 고친 것을 고치기 전으로 되돌린다. <see cref="TControl.UndoEdit"/> 참조.</summary>
+    function UndoEdit: Boolean; override;
+    procedure KeepEdit; override;
+    function ArrowsLeave: Boolean; override;
     function  EditsWithKey(AKey: Word; AShift: TShiftState): Boolean; override;
     /// <summary>
     ///   선언 규칙(<c>Required</c> → <c>MinLength</c> → <c>Pattern</c>)과 <c>OnValidate</c> 를 차례로
@@ -701,6 +717,7 @@ type
     /// </remarks>
     property TextHint: string read FPlaceholder write SetPlaceholder;
   published
+    property EnterAction;
     /// <summary>
     ///   편집 중인 텍스트. 대입하면 <see cref="Modified"/> 가 False 로 되돌아갑니다.
     /// </summary>
@@ -1072,6 +1089,8 @@ end;
 
 procedure TCustomEdit.DoEnter;
 begin
+  KeepEdit;
+
   inherited;
 
   FCaretOn := True;
@@ -1138,6 +1157,51 @@ function TCustomEdit.FinishEdit: Boolean;
 begin
   TrimText;
   Result := inherited FinishEdit;
+end;
+
+procedure TCustomEdit.RememberBefore;
+begin
+  if not FBeforeKept then
+  begin
+    FBeforeKept := True;
+    FBeforeText := FText;
+    FBeforeModified := FModified;
+  end;
+end;
+
+procedure TCustomEdit.KeepEdit;
+begin
+  FBeforeKept := False;
+end;
+
+procedure TCustomEdit.BeginUserChange;
+begin
+  RememberBefore;
+  Inc(FUserChanges);
+end;
+
+procedure TCustomEdit.EndUserChange;
+begin
+  Dec(FUserChanges);
+end;
+
+function TCustomEdit.UndoEdit: Boolean;
+begin
+  if not FBeforeKept or IsReadOnly or (FText = FBeforeText) then
+  begin
+    Exit(inherited UndoEdit);
+  end;
+
+  Result := True;
+  var LModified := FBeforeModified;
+  ReplaceTextByUser(FBeforeText);
+  FModified := LModified;
+  SelectAll;
+end;
+
+function TCustomEdit.ArrowsLeave: Boolean;
+begin
+  Result := not IsMultiLine;
 end;
 
 procedure TCustomEdit.TrimText;
@@ -3278,6 +3342,12 @@ end;
 
 procedure TCustomEdit.AssignText(const AValue: string);
 begin
+  { 프로그램이 넣은 글은 되돌릴 것이 아니라 새 출발점이다 }
+  if FUserChanges = 0 then
+  begin
+    KeepEdit;
+  end;
+
   FText := AValue;
 
   { 주의: <b>포커스가 없으면 캐럿을 <u>앞</u>에 둔다</b>.
@@ -3423,6 +3493,8 @@ procedure TCustomEdit.PushUndo(ALenInserted: Integer);
 var
   LRec: TEditUndoRec;
 begin
+  RememberBefore;
+
   // 연속 단일문자 병합: 직전이 단일문자 그룹이고 이번도 단일문자이고 캐럿이 연속이면 skip
   if (ALenInserted = 1) and FLastUndoWasSingleChar and (FCaret = FLastUndoCaretAfter) then
   begin
@@ -3484,6 +3556,8 @@ begin
     Exit;
   end;
 
+  RememberBefore;
+
   LCurrent.FBefore := FText;
   LCurrent.FCaretBefore := FCaret;
   LCurrent.FAnchorBefore := FSelAnchor;
@@ -3521,6 +3595,8 @@ begin
   begin
     Exit;
   end;
+
+  RememberBefore;
 
   LCurrent.FBefore := FText;
   LCurrent.FCaretBefore := FCaret;

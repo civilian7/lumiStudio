@@ -53,6 +53,9 @@ type
   ///   를 구현해 버튼(urButton + Invoke 패턴)으로 노출한다. TabStop 은 기본 False 를 유지하므로
   ///   클릭해도 포커스를 빼앗지 않는다(무포커스 동작 유지).</para></summary>
   TFlatButton = class(TCustomControl, IAccessibleControl)
+  public
+    /// <summary>False — 누르는 것이라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    function TakesEntry: Boolean; override;
   private
     FHot: Boolean;
     { 액션 목록의 Images. 제 Images 가 없는 단추가 그것으로 그린다 }
@@ -247,7 +250,14 @@ type
   ///   테마 적용 버튼. TCustomControl 기반 D2D 렌더링. VCL 스타일 간섭 없음.
   /// </summary>
   TCustomButton = class(TButtonControl, IAccessibleControl, IUIAAccessKey)
+  public const
+    /// <summary>Enter 로 온 단추가 바로 뒤따른 Enter 를 버리는 시간(ms). 손은 이보다 빨리 두 번 누르지 못한다.</summary>
+    FOLLOWING_ENTER_MS = 100;
+    /// <summary>단추에 대고 친 글자 뒤의 Enter 를 버리는 시간(ms).</summary>
+    TYPED_RUN_MS = 1000;
   private
+    FHoldsOff: Boolean;
+    FHeldOffUntil: Cardinal;
     FCancel: Boolean;
     { 주의: <c>Caption</c> 의 <b>캐시</b>다 — 여기에 직접 쓰지 마라. 값의 주인은
       <c>TControl.Caption</c>(창의 글자)이고 이 필드는 <see cref="CMTextChanged"/>
@@ -302,6 +312,10 @@ type
     procedure CMDialogChar(var AMsg: TCMDialogChar); message CM_DIALOGCHAR;
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
     function AcceptsDialogKey: Boolean;
+    { 이 단추가 KeyEntry 를 켠 폼에 있는가 }
+    function OnEntryForm: Boolean;
+    { 지금 온 Enter·Space 는 누르려는 것이 아니다. HoldOff 참조 }
+    function HeldOff: Boolean;
     /// <summary>폼에서 치던 것을 값으로 확정한다. 단추를 눌러도 되면 True.</summary>
     /// <remarks>
     ///   키로 누르는 기본 단추·Alt+글자는 포커스를 옮기지 않아, 칸이 떠날 때 하는 확정이 빠진 채 OnClick 이 돌았다.
@@ -338,12 +352,18 @@ type
     function  TakesEnter: Boolean;
     function  ValidateBeforeClick: Boolean;
     procedure Loaded; override;
+    procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
+    procedure KeyPress(var AKey: Char); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure PaintButtonD2D(ACanvas: TD2DCanvas);
     procedure ThemeChanged; override;
   public
+    /// <summary>앞으로 이 시간(ms) 안에 온 Enter·Space 로는 눌리지 않는다. 폼이 Enter 로 이 단추에 왔을 때 부른다.</summary>
+    procedure HoldOff(AMilliseconds: Cardinal);
+    /// <summary>마지막 칸의 Enter 가 올 기본 단추인가 — 지금 누를 수 있고 포커스를 받을 수 있는.</summary>
+    function IsEnterTarget: Boolean;
     /// <summary>글자 기준선(위에서 px) — 플랫폼 디자이너가 글자 줄을 맞출 때 쓴다. 캡션은 세로 가운데 한 줄이다.</summary>
     function TextBaseline: Single; override;
     constructor Create(AOwner: TComponent); override;
@@ -725,6 +745,9 @@ type
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TToggleButton = class(TButtonControl, IAccessibleControl)
+  public
+    /// <summary>True — 켜고 끄는 값이다(Space).</summary>
+    function TakesEntry: Boolean; override;
   private
     FChecked: Boolean;
     FLangKeyOff: string;
@@ -1880,6 +1903,11 @@ end;
 
 procedure TCustomSpeedButton.DoClick;
 begin
+  if not Focused and not Vcl.Base.Controls.FinishEditBefore(Action) then
+  begin
+    Exit;
+  end;
+
   { 토글 그룹이면 누를 때마다 상태를 뒤집는다 — 표준 TSpeedButton 과 같은 규칙:
     안 눌려 있으면 누르고, 눌려 있으면 AllowAllUp 일 때만 푼다. }
   if FGroupIndex <> 0 then
@@ -4481,6 +4509,16 @@ begin
     DoClick;
 end;
 
+function TFlatButton.TakesEntry: Boolean;
+begin
+  Result := False;
+end;
+
+function TToggleButton.TakesEntry: Boolean;
+begin
+  Result := True;
+end;
+
 procedure TFlatButton.DoClick;
 begin
   { 연결된 액션이 있으면 그것을 실행한다(DispatchControlClick 참조). }
@@ -4958,6 +4996,7 @@ end;
 procedure TCustomButton.DoExit;
 begin
   inherited;
+  FHoldsOff := False;
   { 다른 곳으로 갔으면 "한번 더"는 없던 일 — 돌아와 무심코 누른 것이 두 번째 누름이 되면 안 된다 }
   CancelConfirm;
   RepaintDefaultButtons(Self);
@@ -5322,6 +5361,13 @@ begin
   end;
 
   { 검증이 먼저 — 실패하면 명령도, 창 닫기도, OnClick 도 없다. }
+  { 포커스를 받지 않는 단추(TabStop 을 끈 것)를 마우스로 눌렀다: 치던 칸이 아직 떠나지 않았다 }
+  if not Focused and not FCancel and (FModalResult <> mrCancel) and not (csDesigning in ComponentState) and
+    not Vcl.Base.Controls.FinishEditBefore(Action) then
+  begin
+    Exit;
+  end;
+
   if FValidates and not (csDesigning in ComponentState) and not ValidateBeforeClick then
   begin
     Exit;
@@ -5638,6 +5684,11 @@ begin
 
   var LForm := Vcl.WinForms.GetParentForm(Self);
   Result := not Assigned(LForm) or LForm.FinishFocusedEdit;
+  { 저장한 뒤의 Esc 가 저장하기 전 값으로 되돌리지 않게 }
+  if Result and Assigned(LForm) then
+  begin
+    LForm.KeepFocusedEdit;
+  end;
 end;
 
 procedure TCustomButton.CMDialogChar(var AMsg: TCMDialogChar);
@@ -5696,8 +5747,67 @@ begin
   Result := ScopeObject(LForm.ActiveControl) = ScopeObject(Self);
 end;
 
+function TCustomButton.OnEntryForm: Boolean;
+begin
+  Result := Vcl.Forms.UsesKeyEntry(Self);
+end;
+
+procedure TCustomButton.HoldOff(AMilliseconds: Cardinal);
+begin
+  FHoldsOff := True;
+  FHeldOffUntil := Cardinal(GetMessageTime) + AMilliseconds;
+end;
+
+function TCustomButton.HeldOff: Boolean;
+begin
+  { 메시지가 온 때로 잰다 — 앞 일이 오래 걸려 줄에 밀려 있던 키도 그때의 키다 }
+  Result := FHoldsOff and (Int32(FHeldOffUntil - Cardinal(GetMessageTime)) > 0);
+end;
+
+function TCustomButton.IsEnterTarget: Boolean;
+begin
+  Result := FDefault and CanFocus and AcceptsDialogKey;
+end;
+
+procedure TCustomButton.KeyPress(var AKey: Char);
+begin
+  inherited;
+
+  if (AKey > ' ') and OnEntryForm then
+  begin
+    HoldOff(TYPED_RUN_MS);
+  end;
+end;
+
+procedure TCustomButton.KeyDown(var AKey: Word; AShift: TShiftState);
+begin
+  { 한글로 쳐도 글자다 }
+  if (AKey = VK_PROCESSKEY) and OnEntryForm then
+  begin
+    HoldOff(TYPED_RUN_MS);
+  end;
+
+  if (AKey = VK_SPACE) and HeldOff then
+  begin
+    HoldOff(TYPED_RUN_MS);
+    AKey := 0;
+    Exit;
+  end;
+
+  inherited;
+end;
+
 procedure TCustomButton.CMDialogKey(var AMsg: TCMDialogKey);
 begin
+  { 글자가 이어진 끝의 Enter(단추에 대고 찍은 스캐너, 칸인 줄 알고 친 손)와, 이 단추로 옮겨 온 Enter 에 바로 붙은 Enter
+    (Enter 를 두 번 보내는 스캐너)는 누르지 않는다. }
+  if (AMsg.CharCode = VK_RETURN) and Focused and HeldOff then
+  begin
+    HoldOff(FOLLOWING_ENTER_MS);
+    AMsg.Result := 1;
+    Exit;
+  end;
+
   { 주의: 폼은 CM_DIALOGKEY 를 자식 전부에 차례로 돌린다(꺼진 판 안까지). 그래서 누를 수 없는 단추와 다른 폼 안
     대화상자(IModalScope) 쪽 단추는 받지 않는다 — 그러지 않으면 대화상자 입력칸의 Enter 가 덮개 뒤 화면의 기본 단추를
     누르고 대화상자는 그대로 남는다. }

@@ -127,6 +127,9 @@ type
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TBreadcrumb = class(TCustomControl, IAccessibleControl)
+  public
+    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    function TakesEntry: Boolean; override;
   private
     FFocusIndex: Integer;
     FHoverIndex: Integer;
@@ -352,6 +355,11 @@ end;
 function TBreadcrumb.IsItemsStored: Boolean;
 begin
   Result := Items.Count > 0;
+end;
+
+function TBreadcrumb.TakesEntry: Boolean;
+begin
+  Result := False;
 end;
 
 constructor TBreadcrumb.Create(AOwner: TComponent);

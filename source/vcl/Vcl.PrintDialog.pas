@@ -77,7 +77,7 @@ type
   end;
 
   /// <summary>테마를 따르는 인쇄 대화상자.</summary>
-  TPrintDialog = class(TDialog)
+  TPrintDialog = class(TReadyDialog)
   private
     FBtnProps: TButton;
     FChkCollate: TCheckBox;

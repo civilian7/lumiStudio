@@ -22,7 +22,7 @@ uses
 
 type
   /// <summary>분·시·일·월·요일을 개별 선택하거나 프리셋을 적용해 5필드 cron 표현식을 만들고 미리 보는 다이얼로그.</summary>
-  TCronBuilderDialog = class(TDialog)
+  TCronBuilderDialog = class(TReadyDialog)
   private
     FCboMinute: TComboBox;
     FCboHour: TComboBox;

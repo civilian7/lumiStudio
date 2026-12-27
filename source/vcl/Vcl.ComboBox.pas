@@ -251,6 +251,8 @@ type
     FOwnerDraw: Boolean;
     { 열린 목록에서 화살표로 줄을 옮겼는가 — 그 줄은 사람이 고른 것이다 }
     FLineMoved: Boolean;
+    { 고치기 전에 고른 항목 }
+    FBeforeIndex: Integer;
 
     FOnOwnerDrawItem: TDrawItemEvent;
     FOnMeasureItem: TMeasureItemEvent;
@@ -450,6 +452,7 @@ type
     procedure DoChange; override;
     { 델파이의 콤보처럼 코드가 바꾼 Text·ItemIndex 는 OnChange 를 내지 않는다 }
     procedure TextAssigned; override;
+    procedure RememberBefore; override;
     /// <summary>목록에서 고른 값 확정을 앱에 알린다.</summary>
     /// <remarks>
     ///   주의: 필터를 <b>거치지 않는다</b>. 우리 DoChange 는 타이핑에 맞춰 목록을 다시 여는데,
@@ -588,6 +591,8 @@ type
     /// </summary>
     procedure CloseDropdown; override;
     function LeaveByKey: Boolean; override;
+    /// <summary>고치기 전의 글과 항목으로 되돌린다. <see cref="TControl.UndoEdit"/> 참조.</summary>
+    function UndoEdit: Boolean; override;
     /// <summary>목록이 열려 있으면 Enter 처럼 마친다(Alt+글자로 누른 단추). <see cref="TControl.FinishEdit"/> 참조.</summary>
     function FinishEdit: Boolean; override;
 
@@ -1405,8 +1410,13 @@ begin
   end;
 
   var LOld := Text;
-  FPickedIndex := LNew;
-  Text := FItems[LNew];
+  BeginUserChange;
+  try
+    FPickedIndex := LNew;
+    Text := FItems[LNew];
+  finally
+    EndUserChange;
+  end;
   SelectAll;
 
   { 주의: 키보드(위/아래)·휠로 옮긴 것도 <b>값이 바뀐 것</b>이다 — 목록에서 고른 경로
@@ -1672,7 +1682,12 @@ begin
   { 글자 키로 옮긴 것도 값이 바뀐 것이다 — StepItem 과 같은 규칙으로 알린다(그 주의 참조).
     알리지 않으면 칸에 보이는 값만 바뀌고 앱은 옛 값을 쓴다. }
   var LOldText := Text;
-  ItemIndex := LFound;
+  BeginUserChange;
+  try
+    ItemIndex := LFound;
+  finally
+    EndUserChange;
+  end;
   if LOldText <> Text then
   begin
     NotifyPicked;
@@ -2304,17 +2319,22 @@ begin
   var LOld := Text;
   var LOldIndex := CurrentItemIndex;
 
-  // 걸러진 목록의 줄 번호를 원본 항목 번호로 바꿔 적어 둔다(이름이 같은 항목을 가르는 열쇠).
-  if AIndex < Length(FDropSource) then
-  begin
-    FPickedIndex := FDropSource[AIndex];
-  end
-  else
-  begin
-    FPickedIndex := -1;
-  end;
+  BeginUserChange;
+  try
+    // 걸러진 목록의 줄 번호를 원본 항목 번호로 바꿔 적어 둔다(이름이 같은 항목을 가르는 열쇠).
+    if AIndex < Length(FDropSource) then
+    begin
+      FPickedIndex := FDropSource[AIndex];
+    end
+    else
+    begin
+      FPickedIndex := -1;
+    end;
 
-  Text := FListBox.Items[AIndex].Caption;
+    Text := FListBox.Items[AIndex].Caption;
+  finally
+    EndUserChange;
+  end;
   CloseDropdown;
   if CanFocus then
   begin
@@ -2358,6 +2378,36 @@ begin
   end;
 
   Result := inherited LeaveByKey;
+end;
+
+procedure TCustomComboBox.RememberBefore;
+begin
+  if not BeforeKept then
+  begin
+    FBeforeIndex := CurrentItemIndex;
+  end;
+
+  inherited;
+end;
+
+function TCustomComboBox.UndoEdit: Boolean;
+begin
+  if not BeforeKept or ReadOnly or ((Text = BeforeText) and (CurrentItemIndex = FBeforeIndex)) then
+  begin
+    Exit(False);
+  end;
+
+  Result := True;
+  BeginUserChange;
+  try
+    FPickedIndex := FBeforeIndex;
+    Text := BeforeText;
+  finally
+    EndUserChange;
+  end;
+  SelectAll;
+  NotifyPicked;
+  DoConfirm;
 end;
 
 function TCustomComboBox.FinishEdit: Boolean;

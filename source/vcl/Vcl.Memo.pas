@@ -166,6 +166,10 @@ type
 
     // Task 3 — Undo/Redo 스택
     FUndo: TList<TMemoUndoRec>;
+    { UndoEdit 가 되돌릴 글. 사람이 고치기 시작할 때 적는다 }
+    FBeforeText: string;
+    FBeforeKept: Boolean;
+    FBeforeModified: Boolean;
     FRedo: TList<TMemoUndoRec>;
 
     // Task 2 — 캐럿/선택 필드
@@ -284,6 +288,7 @@ type
     /// <summary>현재 DPI 기준 폰트 행 높이(device px).</summary>
     function  LineHeight: Integer;
     { IEditMessageTarget: the messages of Win32's edit control (Vcl.EditMessages) }
+    procedure RememberBefore;
     function  MessageText: string;
     procedure SetMessageText(const AValue: string);
     function  GetModified: Boolean;
@@ -421,6 +426,9 @@ type
     /// <summary>선택이 없으면 캐럿에서 앞(뒤) 낱말 시작까지를 지웁니다. 선택이 있으면 선택을 지웁니다.</summary>
     procedure DeleteWord(AForward: Boolean);
   public
+    /// <summary>이 칸에 온 뒤 고친 것을 고치기 전으로 되돌린다. <see cref="TControl.UndoEdit"/> 참조.</summary>
+    function  UndoEdit: Boolean; override;
+    procedure KeepEdit; override;
     function  EditsWithKey(AKey: Word; AShift: TShiftState): Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -804,6 +812,7 @@ implementation
 uses
   System.Math,
   Vcl.Clipbrd,
+  Vcl.Forms,
   System.Lang,           { SLangDef — 검증 기본 문구 }
   Vcl.InputStyle,     { InputMarkedBorderColor — 오류·필수 테두리색 }
   Vcl.Labels;         { TLabel.CaptionFor — 검증 문구의 항목 이름 }
@@ -1029,8 +1038,10 @@ procedure TCustomMemo.CMWantSpecialKey(var AMsg: TWMKey);
 begin
   inherited;
 
-  { Ctrl+Enter 는 WantReturns 를 꺼도 줄을 바꾼다 }
-  if (AMsg.CharCode = VK_RETURN) and (FWantReturns or (GetKeyState(VK_CONTROL) < 0)) then
+  { Enter 로 줄을 바꾸는 메모의 Ctrl+Enter 는 KeyEntry 를 켠 폼에서 기본 단추의 것이다. Enter 가 칸을 떠나는 메모
+    (WantReturns 를 끈)에서는 줄을 바꾸는 단 하나의 키라 어디서나 메모의 것이다. }
+  var LControl := GetKeyState(VK_CONTROL) < 0;
+  if (AMsg.CharCode = VK_RETURN) and (if FWantReturns then not LControl or not Vcl.Forms.UsesKeyEntry(Self) else LControl) then
   begin
     AMsg.Result := 1;
   end;
@@ -1406,6 +1417,7 @@ begin
     FOwnEdit := False;
     if not LOwnEdit then
     begin
+      KeepEdit;
       FUndo.Clear;
       FRedo.Clear;
     end;
@@ -2545,8 +2557,47 @@ begin
   end;
 end;
 
+procedure TCustomMemo.RememberBefore;
+begin
+  if not FBeforeKept then
+  begin
+    FBeforeKept := True;
+    FBeforeText := MessageText;
+    FBeforeModified := FModified;
+  end;
+end;
+
+procedure TCustomMemo.KeepEdit;
+begin
+  FBeforeKept := False;
+  FBeforeText := '';
+end;
+
+function TCustomMemo.UndoEdit: Boolean;
+begin
+  if not FBeforeKept or IsLocked or (MessageText = FBeforeText) then
+  begin
+    Exit(inherited UndoEdit);
+  end;
+
+  Result := True;
+  var LModified := FBeforeModified;
+  SelectAll;
+  if FBeforeText = '' then
+  begin
+    DeleteSelection;
+  end
+  else
+  begin
+    InsertText(FBeforeText);
+  end;
+  FModified := LModified;
+end;
+
 procedure TCustomMemo.DoEnter;
 begin
+  KeepEdit;
+
   inherited;
 
   FCaretOn := True;
@@ -3140,6 +3191,7 @@ begin
   FUndo.Add(LRec);
   FRedo.Clear;
 
+  RememberBefore;
   FOwnEdit := True;
   FLines.BeginUpdate;
   try
@@ -3207,6 +3259,7 @@ begin
 
   var LEnd: TMemoPos;
   var LHadSel := HasSel;
+  RememberBefore;
   FOwnEdit := True;
   FLines.BeginUpdate;
   try
@@ -3332,6 +3385,7 @@ begin
   FUndo.Add(LRec);
   FRedo.Clear;
 
+  RememberBefore;
   FOwnEdit := True;
   FLines.BeginUpdate;
   try
@@ -3397,6 +3451,7 @@ begin
   FUndo.Add(LRec);
   FRedo.Clear;
 
+  RememberBefore;
   FOwnEdit := True;
   FLines.BeginUpdate;
   try
@@ -3669,6 +3724,7 @@ begin
   var LRec := FUndo.Last;
   FUndo.Delete(FUndo.Count - 1);
 
+  RememberBefore;
   FOwnEdit := True;
   FLines.BeginUpdate;
   try
@@ -3707,6 +3763,7 @@ begin
   var LRec := FRedo.Last;
   FRedo.Delete(FRedo.Count - 1);
 
+  RememberBefore;
   FOwnEdit := True;
   FLines.BeginUpdate;
   try

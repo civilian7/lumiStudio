@@ -1319,7 +1319,10 @@ begin
     Exit;
   end;
 
-  LCmd.Execute;
+  if Vcl.Base.Controls.FinishEditBefore(LCmd) then
+  begin
+    LCmd.Execute;
+  end;
   AHandled := True;
 end;
 

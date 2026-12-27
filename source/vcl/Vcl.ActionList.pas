@@ -51,6 +51,7 @@ type
     FOnHint: THintEvent;
     FChecking: Boolean;
     FDisableIfNoHandler: Boolean;
+    FFinishesEdit: Boolean;
     FLangKey: string;
     procedure SetLangKey(const AValue: string);
     function GetIndex: Integer;
@@ -97,12 +98,18 @@ type
     property ImageIndex: TImageIndex read FImageIndex write SetImageIndex default -1;
     property ImageName: TImageName read FImageName write SetImageName;
     property ShortCut: TShortCut read FShortCut write SetShortCut default 0;
+    { On a form with KeyEntry, a shortcut, a button or a menu item of this action makes what is being typed the value
+      before it runs, and does not run it when that is no value. False for one that has nothing to do with the values
+      (Close, Help) }
+    property FinishesEdit: Boolean read FFinishesEdit write FFinishesEdit default True;
     property SecondaryShortCuts: TShortCutList read GetSecondaryShortCuts write SetSecondaryShortCuts;
     property Visible: Boolean read FVisible write SetVisible default True;
     property OnHint: THintEvent read FOnHint write FOnHint;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    { FinishesEdit; False too for an action on the text being typed (cut, paste, scroll) }
+    function FinishesEditFirst: Boolean; virtual;
     function Execute: Boolean; override;
     function Update: Boolean; override;
     function GetParentComponent: TComponent; override;
@@ -148,6 +155,7 @@ type
     property Caption;
     property Checked;
     property Enabled;
+    property FinishesEdit;
     property GroupIndex;
     property HelpContext;
     property HelpKeyword;
@@ -252,7 +260,8 @@ implementation
 {$REGION 'uses'}
 uses
   Math,
-  System.Lang;
+  System.Lang,
+  Vcl.Base.Controls;
 {$ENDREGION}
 
 { ---- TContainedAction ---- }
@@ -292,6 +301,7 @@ constructor TContainedAction.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FEnabled := True;
+  FFinishesEdit := True;
   FVisible := True;
   FImageIndex := -1;
 end;
@@ -528,6 +538,11 @@ begin
   Result := Assigned(FActionList) and (FActionList.State <> asNormal);
 end;
 
+function TContainedAction.FinishesEditFirst: Boolean;
+begin
+  Result := FFinishesEdit;
+end;
+
 function TContainedAction.Execute: Boolean;
 begin
   if Suspended then
@@ -739,7 +754,10 @@ begin
     if Matches then
     begin
       Action.Update;
-      Exit(Action.Enabled and Action.Execute);
+      if not Action.Enabled then
+        Exit(False);
+      { the key is used up either way: what was typed has to be put right first }
+      Exit(not FinishEditBefore(Action) or Action.Execute);
     end;
   end;
   Result := False;

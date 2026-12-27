@@ -34,7 +34,7 @@ uses
 type
   /// <summary>도구 모음 사용자 지정 대화상자.</summary>
   /// <remarks>주의: <see cref="Execute"/> 로 띄웁니다 — 생성자를 직접 부르지 마십시오.</remarks>
-  TBarCustomizeDialog = class(TDialog)
+  TBarCustomizeDialog = class(TReadyDialog)
   private
     FContainer: TBarContainer;
     FBandList: TListBox;

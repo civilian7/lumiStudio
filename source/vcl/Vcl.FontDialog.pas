@@ -35,7 +35,7 @@ uses
 
 type
   /// <summary>글꼴 선택 대화상자.</summary>
-  TFontDialog = class(TDialog)
+  TFontDialog = class(TReadyDialog)
   private
     FEditName: TEdit;
     FEditStyle: TEdit;

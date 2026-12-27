@@ -82,6 +82,9 @@ type
   ///   D2D 탭 컨트롤. 탭 헤더 + 단일 클라이언트 영역 (TTabControl 대체).
   /// </summary>
   TCustomTabControl = class(TCustomControl, IAccessibleControl)
+  public
+    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    function TakesEntry: Boolean; override;
   private
     FCloseHoverIndex: Integer;
     FHoverIndex: Integer;
@@ -590,6 +593,11 @@ begin
     FTabHeight := AValue;
     Invalidate;   { 값만 바꾸고 끝내지 않는다 — 코드로 바꿔도 화면이 그대로이던 자리 }
   end;
+end;
+
+function TCustomTabControl.TakesEntry: Boolean;
+begin
+  Result := False;
 end;
 
 constructor TCustomTabControl.Create(AOwner: TComponent);

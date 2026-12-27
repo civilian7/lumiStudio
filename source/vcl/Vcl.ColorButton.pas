@@ -213,6 +213,9 @@ type
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TColorButton = class(TButtonControl, IAccessibleControl)
+  public
+    /// <summary>True — 고른 색이 값이다. 색상표는 Space 로 연다.</summary>
+    function TakesEntry: Boolean; override;
   private
     FAliveFlag: PBoolean;   // ShowPalette 모달 루프 중 본체 파괴 감지용 스택 생존 플래그(nil=루프 밖)
     FColor: TColor;
@@ -1118,6 +1121,11 @@ function ColorWebHex(AColor: TColor): string;
 begin
   var LRGB := ColorToRGB(AColor);
   Result := Format('#%.2X%.2X%.2X', [GetRValue(LRGB), GetGValue(LRGB), GetBValue(LRGB)]);
+end;
+
+function TColorButton.TakesEntry: Boolean;
+begin
+  Result := True;
 end;
 
 function TColorButton.GetColorText: string;

@@ -40,7 +40,7 @@ type
   TSheetFilterEvent = reference to procedure(const AColumn: TFilterColumn);
 
   { two conditions of a column }
-  TSheetFilterDialog = class(TDialog)
+  TSheetFilterDialog = class(TReadyDialog)
   strict private
     FSubject: TSheetFilterSubject;
     FConditions: TArray<TFilterCondition>;
@@ -62,7 +62,7 @@ type
   end;
 
   { the largest or the smallest }
-  TSheetTopDialog = class(TDialog)
+  TSheetTopDialog = class(TReadyDialog)
   strict private
     FCurrent: TFilterColumn;
     FEnd: TComboBox;

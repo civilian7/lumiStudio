@@ -391,6 +391,8 @@ type
     destructor Destroy; override;
     /// <summary>열린 드롭다운은 Tab 이나 Alt+글자로 떠날 때 닫힌다.</summary>
     function LeaveByKey: Boolean; override;
+    /// <summary>위·아래 화살표는 고를 것이 있는 칸의 것이다 — 칸을 옮기지 않는다.</summary>
+    function ArrowsLeave: Boolean; override;
 
     /// <summary>열려 있는 드롭다운을 닫습니다. 닫혀 있으면 아무 일도 하지 않습니다.</summary>
     procedure CloseDropdown; virtual;
@@ -1717,6 +1719,11 @@ begin
   begin
     TPopupControl(FDropdownControl.Parent).CloseAtOnce;
   end;
+end;
+
+function TDropdownEdit.ArrowsLeave: Boolean;
+begin
+  Result := False;
 end;
 
 function TDropdownEdit.LeaveByKey: Boolean;

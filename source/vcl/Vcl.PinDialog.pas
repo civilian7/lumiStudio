@@ -67,7 +67,7 @@ type
   ///   if Dialog.ShowModal = mrOk then ...
   ///   </code>
   /// </example>
-  TPinDialog = class(TDialog)
+  TPinDialog = class(TReadyDialog)
   private
     FLblHeading: TLabel;
     FLblPin: TLabel;

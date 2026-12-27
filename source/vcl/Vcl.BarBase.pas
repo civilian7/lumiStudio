@@ -454,6 +454,9 @@ type
 
   /// <summary>툴바와 상태바의 아이템 배치, D2D 그리기, 마우스 좌표에 따른 아이템 판정을 처리하는 공통 추상 컨트롤이다.</summary>
   TCustomBar = class(TBorderedControl)
+  public
+    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    function TakesEntry: Boolean; override;
   private
     FItems: TBarItems;
     FItemSpacing: Integer;
@@ -1227,6 +1230,11 @@ end;
 {$ENDREGION}
 
 {$REGION 'TCustomBar'}
+
+function TCustomBar.TakesEntry: Boolean;
+begin
+  Result := False;
+end;
 
 constructor TCustomBar.Create(AOwner: TComponent);
 begin

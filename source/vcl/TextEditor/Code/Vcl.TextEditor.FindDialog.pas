@@ -51,7 +51,7 @@ type
   TEditorFindDialogClass = class of TEditorFindDialog;
 
   /// <summary>찾기·바꾸기 대화상자.</summary>
-  TEditorFindDialog = class(TDialog)
+  TEditorFindDialog = class(TReadyDialog)
   private
     FBtnCount: TButton;
     FBtnNext: TButton;

@@ -327,12 +327,16 @@ type
     procedure PopupContext(AControl: TControl; const AScreenPt: TPoint);
   end;
 
+  /// <summary>칸 하나의 Enter. <see cref="TCustomControl.EnterAction"/> 참조.</summary>
+  TEnterAction = (eaForm, eaNext, eaButton);
+
   /// <summary>
   ///   모든 SC 커스텀 컨트롤의 베이스 클래스
   /// </summary>
   TCustomControl = class(TCustomWinControl, ILanguage, IThemeable, IThemeObserver,
     IUIAAutomationId, IDensityScope)
   strict private
+    FEnterAction: TEnterAction;
     FZoomFactor: Single;   { 앱 줌 누적 배율(1.0=없음) — Sc 가 함께 반영한다 }
     { 디자인 중 왼쪽 단추로 누른 내부 요소 — 놓을 때까지 마우스를 받는다. <see cref="DesignItemAt"/> 참조. }
     FDesignDownItem: TPersistent;
@@ -681,8 +685,13 @@ type
     /// </summary>
     function WantKeyDlgCode: Word; virtual;
   public
-    /// <summary>AOther 와 한 묶음(라디오 단추의 그룹)이라 Enter 로 칸을 옮길 때 함께 지나치는가. 기본은 False.</summary>
-    function SharesStop(AOther: TControl): Boolean; virtual;
+    /// <summary>누르는 단추(<c>DLGC_BUTTON</c>)에는 Enter 로 가지 않는다. Tab 으로는 간다.</summary>
+    function TakesEntry: Boolean; override;
+    /// <summary>
+    ///   이 칸에서만 Enter 를 달리 쓴다. <c>eaForm</c>(기본)은 폼의 <c>KeyEntry</c> 를 따르고, <c>eaNext</c> 는 꺼진
+    ///   폼에서도 다음 칸으로 가며, <c>eaButton</c> 은 켜진 폼에서도 기본 단추를 누른다(코드 하나를 치고 바로 조회하는 칸).
+    /// </summary>
+    property EnterAction: TEnterAction read FEnterAction write FEnterAction default eaForm;
   protected
     /// <summary>
     ///   언어 변경 시 호출됩니다. 서브클래스에서 텍스트를 갱신하세요.
@@ -3542,9 +3551,10 @@ begin
   Invalidate;
 end;
 
-function TCustomControl.SharesStop(AOther: TControl): Boolean;
+function TCustomControl.TakesEntry: Boolean;
 begin
-  Result := False;
+  Result := Perform(WM_GETDLGCODE, 0, 0) and
+    (DLGC_BUTTON or DLGC_DEFPUSHBUTTON or DLGC_UNDEFPUSHBUTTON) = 0;
 end;
 
 procedure TCustomControl.DoExit;

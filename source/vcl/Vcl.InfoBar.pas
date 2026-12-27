@@ -48,6 +48,9 @@ type
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TInfoBar = class(TCustomControl, IAccessibleControl)
+  public
+    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    function TakesEntry: Boolean; override;
   private
     FActionCaption: string;
     FClosable: Boolean;
@@ -200,6 +203,11 @@ const
   CPartClose = 1;
 
 {$REGION 'TInfoBar'}
+
+function TInfoBar.TakesEntry: Boolean;
+begin
+  Result := False;
+end;
 
 constructor TInfoBar.Create(AOwner: TComponent);
 begin

@@ -463,6 +463,8 @@ type
     FOnException: TExceptionEvent;
     FLastError: string;
     FUnattended: Boolean;
+    FKeyEntry: Boolean;
+    FCommandsDoNotFinish: Boolean;
     FIgnoredInput: Integer;
     FInitialized: Boolean;
     FAppId: string;
@@ -477,6 +479,8 @@ type
     function GetColorScheme: TColorScheme;
     procedure SetColorScheme(AValue: TColorScheme);
     procedure WakeMain(Sender: TObject);
+    function GetFinishBeforeCommands: Boolean;
+    procedure SetFinishBeforeCommands(AValue: Boolean);
     procedure SetUnattended(AValue: Boolean);
     function GetTitle: string;
     procedure SetTitle(const AValue: string);
@@ -541,6 +545,14 @@ type
       program posts to the window (PostMessage) is processed as usual. Set it
       before the first form is shown. }
     property Unattended: Boolean read FUnattended write SetUnattended;
+    { Data entry by the keyboard, for every form of the program that does not say otherwise itself
+      (Vcl.Forms.TCustomForm.KeyEntry): Enter goes to the next field, Up and Down to the one above and below, Esc puts
+      back what was typed. Off; a new project's program turns it on. }
+    property KeyEntry: Boolean read FKeyEntry write FKeyEntry;
+    { On those forms a shortcut, a tool button and a menu item make what is being typed the value before they run, and
+      do not run when it is none. True as made; one action is left out with its FinishesEdit }
+    property FinishBeforeCommands: Boolean read GetFinishBeforeCommands
+      write SetFinishBeforeCommands;
     property IgnoredInput: Integer read FIgnoredInput;
 
     { --- identity and files --- }
@@ -3888,6 +3900,16 @@ begin
     if Assigned(Event) then
       Event(Self);
   end;
+end;
+
+function TApplication.GetFinishBeforeCommands: Boolean;
+begin
+  Result := not FCommandsDoNotFinish;
+end;
+
+procedure TApplication.SetFinishBeforeCommands(AValue: Boolean);
+begin
+  FCommandsDoNotFinish := not AValue;
 end;
 
 function TApplication.IsShortCut(const M: MSG): Boolean;

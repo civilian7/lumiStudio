@@ -136,6 +136,8 @@ type
     { 이번에 연 계산기에서 무엇이든 눌렀는가 — 아니면 떠날 때 넣을 것이 없다(빈 칸이 0 이 되지 않는다) }
     FCalculatorUsed: Boolean;
     FShowSpinButtons: Boolean;
+    { 고치기 전의 수 }
+    FBeforeNumber: TDecimal;
     FStandingText: string;      { 마지막으로 받아들인 글 }
     FSuffix: string;
     FThousandSeparator: Boolean;
@@ -261,6 +263,7 @@ type
     procedure Change; override;
     procedure DoChange; override;
     procedure DoEnter; override;
+    procedure RememberBefore; override;
     procedure DoExit; override;
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     function  GetEditContentRect: TRect; override;
@@ -357,6 +360,10 @@ type
     function FinishEdit: Boolean; override;
     /// <summary>열린 계산기에서 친 것은 Enter 처럼 셈해 넣고 닫는다. 이 칸에 담기지 않는 값이면 머문다.</summary>
     function LeaveByKey: Boolean; override;
+    /// <summary>증감 단추(<see cref="ShowSpinButtons"/>)가 없는 칸의 위·아래 화살표만 칸을 옮긴다.</summary>
+    function ArrowsLeave: Boolean; override;
+    /// <summary>고치기 전의 수로 되돌린다 — 보이지 않는 소수까지. <see cref="TControl.UndoEdit"/> 참조.</summary>
+    function UndoEdit: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -1802,6 +1809,33 @@ begin
   begin
     FinishInput;
     Result := inherited FinishEdit;
+  end;
+end;
+
+function TCustomNumberEdit.ArrowsLeave: Boolean;
+begin
+  Result := not FShowSpinButtons and not CalculatorOpen;
+end;
+
+procedure TCustomNumberEdit.RememberBefore;
+begin
+  if not BeforeKept then
+  begin
+    FBeforeNumber := GetNumber;
+  end;
+
+  inherited;
+end;
+
+function TCustomNumberEdit.UndoEdit: Boolean;
+begin
+  var LNumber := FBeforeNumber;
+  Result := inherited UndoEdit;
+
+  if Result and not GetIsEmpty and (GetNumber <> LNumber) and (FormatValue(LNumber) = FText) then
+  begin
+    FExact := LNumber;
+    FExactText := FText;
   end;
 end;
 

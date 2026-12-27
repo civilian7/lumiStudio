@@ -72,6 +72,9 @@ type
   /// <summary>설정 팝업 섹션 집합.</summary>
   TCaptionSettingsSections = set of TCaptionSettingsSection;
 
+  /// <summary>키보드로 자료를 넣는 화면인가. <see cref="TCustomForm.KeyEntry"/> 참조.</summary>
+  TKeyEntry = (keApplication, keOff, keOn);
+
   /// <summary>
   ///   폼이 <b>받아들여지며 닫히기 직전</b>(확인·예)에 묻는 검증 — <see cref="TCustomForm.OnValidate"/>.
   /// </summary>
@@ -128,7 +131,7 @@ type
     FZoomPercent: Integer;   { 앱 레벨 확대/축소(100=기본) }
     FDensity: TDensity;
     FDispatcher: TLinkDispatcher;
-    FEnterMovesFocus: Boolean;
+    FKeyEntry: TKeyEntry;
     FErrorCode: Integer;
     FErrorMessage: string;
     FGroupName: string;
@@ -204,7 +207,19 @@ type
     procedure SetGroupName(const AValue: string);
     procedure SetLinkName(const AValue: string);
     procedure SetZoomPercent(AValue: Integer);
-    /// <summary><see cref="EnterMovesFocus"/> — Enter 를 다음 칸 이동으로 돌린다. 나머지 키는 그대로 흘린다.</summary>
+    procedure SetEnterMovesFocus(AValue: Boolean);
+    /// <summary>포커스가 있는 칸의 키를 이 폼이 써도 되는가 — 그 위에 열린 팝업의 것이 아니고, 디자인 중이 아니다.</summary>
+    function  OwnsFocusedKeys: Boolean;
+    /// <summary>칸 하나의 <c>EnterAction</c>. 안쪽 칸이 정하지 않았으면 그것을 담은 컨트롤의 것.</summary>
+    function  FocusedEnterAction: TEnterAction;
+    /// <summary>
+    ///   <see cref="KeyEntry"/> 의 Enter 와 Esc. True 면 이 폼이 썼다 — 옮기지 못하고 머문 것도 쓴 것이라, Enter 가 저장으로
+    ///   흘러가지 않는다.
+    /// </summary>
+    function  EntryKey(AKey: Word): Boolean;
+    function  EnterFromField(AControl: Vcl.Base.Controls.TControl): Boolean;
+    /// <summary>지금 누를 수 있고 포커스를 받을 수 있는 기본 단추. 이 폼에 없으면 이 폼을 담은 폼의 것, 없으면 nil.</summary>
+    function  FindDefaultButton: TWinControl;
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
     procedure WMEraseBkgnd(var AMessage: TWMEraseBkgnd); message WM_ERASEBKGND;
     /// <summary>
@@ -252,7 +267,8 @@ type
     ///   자식(라디오·체크박스)을 건너뛴다.
     /// </summary>
     /// <param name="AForward">True 면 다음, False 면 이전.</param>
-    procedure NavigateFocus(AForward: Boolean; APastGroup: Boolean = False);
+    procedure NavigateFocus(AForward: Boolean);
+    function  ArrowKey(AKey: Word): Boolean; override;
     procedure ApplyDwmTheme; virtual;
     /// <summary>
     ///   DWM 창 테두리(DWMWA_BORDER_COLOR)에 쓸 기본 색. StyleClass 의 border-color 가
@@ -326,6 +342,8 @@ type
     procedure CreateControls; virtual;
     procedure FormBuilt; override;
   public
+    /// <summary>지금 <see cref="KeyEntry"/> 가 켜져 있는가 — 앱이나 바깥 폼을 따르는 것까지.</summary>
+    function UsesKeyEntry: Boolean;
     /// <summary>델파이의 <c>TCustomForm.Designer</c> — 이 폼을 디자인하는 디자이너. 디자인 중이 아니면 <c>nil</c>.</summary>
     /// <remarks>
     ///   컴포넌트 코드의 <c>TCustomForm(Owner).Designer.UniqueName('Band')</c>·<c>.Modified</c> 가 그대로 된다.
@@ -807,18 +825,24 @@ type
     property Density: TDensity read FDensity write SetDensity default cdDefault;
 
     /// <summary>
-    ///   True 면 Enter 가 Tab 처럼 다음 칸으로 포커스를 옮기고, Shift+Enter 는 이전 칸으로 간다.
-    ///   기본 False — Enter 는 기본 단추(Default)를 누른다.
+    ///   마우스 없이 자료를 넣는 화면인가. 기본 <c>keApplication</c> 은 <c>Application.KeyEntry</c> 를 따른다(다른 폼
+    ///   안에 들어 있으면 그 폼을).
     /// </summary>
     /// <remarks>
-    ///   자료 입력 화면에서 키패드 Enter 로 칸을 옮기는 습관을 위한 것이다. 켜져 있어도 <b>Enter 를
-    ///   스스로 쓰는 칸은 건드리지 않는다</b> — 메모처럼 <c>DLGC_WANTALLKEYS</c> 를 돌려주는 컨트롤과
-    ///   단추(<c>DLGC_BUTTON</c>)에서는 그대로 흘려 줄바꿈·누름이 된다. 체크 상자와 라디오 단추에서는 다음 칸으로
-    ///   가고, 라디오 그룹은 한 칸으로 친다.
-    ///   주의: 단추가 아닌 마지막 칸에서 Enter 를 눌러도 저장되지 않는다 — 다음 칸으로 갈 뿐이다. 그것이
-    ///   이 옵션의 뜻이므로 저장은 단추로 하게 안내한다.
+    ///   켜져 있으면
+    ///   <para>Enter 는 치던 것을 확정하고 다음 칸으로 간다(Shift+Enter 는 이전 칸). 확정되지 않으면 머문다. 단추·탭·링크는
+    ///   지나치고 라디오 그룹은 한 칸으로 친다. 마지막 칸에서는 기본 단추로 포커스만 가고, 한 번 더 눌러야 눌린다.
+    ///   Ctrl+Enter 는 어느 칸에서나 기본 단추를 누른다.</para>
+    ///   <para>위·아래 화살표는 그 키를 쓰지 않는 한 줄 칸과 체크 상자에서 바로 위·아래에 놓인 칸으로 간다.</para>
+    ///   <para>Esc 는 이 칸에서 고친 것을 되돌리고, 고친 것이 없을 때 취소 단추를 누른다.</para>
+    ///   <para>단축키·툴바·메뉴는 치던 칸을 확정한 뒤에 돈다(<c>Application.FinishBeforeCommands</c>).</para>
+    ///   Enter·화살표·Esc 를 스스로 쓰는 칸(메모, 목록, 격자)과 열린 팝업의 것은 건드리지 않는다. 칸 하나만 달리 하려면
+    ///   <see cref="TCustomControl.EnterAction"/> 을 쓴다.
     /// </remarks>
-    property EnterMovesFocus: Boolean read FEnterMovesFocus write FEnterMovesFocus default False;
+    property KeyEntry: TKeyEntry read FKeyEntry write FKeyEntry default keApplication;
+
+    /// <summary>지금 <see cref="KeyEntry"/> 가 켜져 있는가. 대입하면 이 폼을 켜거나 끈다.</summary>
+    property EnterMovesFocus: Boolean read UsesKeyEntry write SetEnterMovesFocus stored False;
 
     /// <summary>브로드캐스트 그룹 이름.</summary>
     property GroupName: string read GetGroupName write SetGroupName;
@@ -1215,6 +1239,15 @@ type
     property TimeoutResult: TModalResult read FTimeoutResult write FTimeoutResult default TD_TIMEOUT;
   end;
 
+  /// <summary>
+  ///   라이브러리가 만들어 둔 대화상자(글 묻기, 글꼴, 인쇄 …)의 바탕. 앱이 <c>Application.KeyEntry</c> 를 켜도 Enter 는 늘 확인
+  ///   단추를 누른다 — 칸 하나를 묻는 창에서 Enter 를 두 번 누르게 하지 않는다.
+  /// </summary>
+  TReadyDialog = class(TDialog)
+  protected
+    procedure InitializeNewForm; override;
+  end;
+
 /// <summary>탭 이동 순서를 <b>화면에 보이는 순서</b>(위→아래, 같은 줄이면 왼→오른쪽)로
 ///   다시 매깁니다. 폼을 띄우기 직전에 한 번 부르면 됩니다.</summary>
 /// <param name="AParent">기준이 되는 컨테이너. 보통 폼 자신.</param>
@@ -1291,6 +1324,9 @@ function DialogOwner(AExclude: TCustomWinForm = nil): TCustomWinForm;
 ///   받으려면 <c>Vcl.WinForms.GetParentForm</c> 을 이름을 다 적어 부른다.
 /// </remarks>
 function GetParentForm(AControl: TWinControl; ATopForm: Boolean = True): TCustomForm;
+
+/// <summary>AControl 이 <see cref="TCustomForm.KeyEntry"/> 를 켠 폼에 있는가.</summary>
+function UsesKeyEntry(AControl: Vcl.Base.Controls.TControl): Boolean;
 /// <summary><see cref="GetParentForm"/> 과 같되 폼이 없으면 예외를 낸다.</summary>
 function ValidParentForm(AControl: TWinControl; ATopForm: Boolean = True): TCustomForm;
 
@@ -1317,6 +1353,9 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Vcl.ActionList,
+  Vcl.Buttons,
+  Vcl.Commands,
   Vcl.DialogFooter,
   Vcl.MdiWindows,
   Vcl.TopMostGuard,    { 「항상 위」 창 밑에 모달이 깔려 앱이 멈추는 것을 막는다 — SC 폼을 쓰는 앱이면 따로 켜지 않아도 돈다 }
@@ -1853,6 +1892,57 @@ begin
   Result := if LActive is TCustomForm then TCustomForm(LActive) else nil;
 end;
 {$ENDREGION}
+
+function InnermostForm(AControl: Vcl.Base.Controls.TControl): TCustomForm;
+begin
+  while Assigned(AControl) and not (AControl is TCustomForm) do
+  begin
+    AControl := AControl.Parent;
+  end;
+
+  Result := TCustomForm(AControl);
+end;
+
+function UsesKeyEntry(AControl: Vcl.Base.Controls.TControl): Boolean;
+begin
+  var LForm := InnermostForm(AControl);
+  Result := Assigned(LForm) and LForm.UsesKeyEntry;
+end;
+
+{ Vcl.Base.Controls.FinishEditBefore 가 부른다 }
+function FinishEditBeforeCommand(ACommand: TObject): Boolean;
+begin
+  Result := True;
+  if not Application.FinishBeforeCommands or
+    ((ACommand is TContainedAction) and not TContainedAction(ACommand).FinishesEditFirst) or
+    ((ACommand is TCommand) and not TCommand(ACommand).FinishesEdit) then
+  begin
+    Exit;
+  end;
+
+  { 제 창으로 뜬 팝업(접은 리본의 목록)에서 눌렀으면 치던 칸은 그것을 연 창에 있다 }
+  var LActive := FormOfWindow(GetActiveWindow);
+  while Assigned(LActive) and LActive.KeepsTab do
+  begin
+    LActive := FormOfWindow(GetWindow(LActive.Handle, GW_OWNER));
+  end;
+
+  if not Assigned(LActive) then
+  begin
+    Exit;
+  end;
+
+  { MDI: 툴바는 메인 폼에, 치던 칸은 자식 폼에 있다 }
+  var LForm := InnermostForm(LActive.FocusedControl);
+  if Assigned(LForm) and LForm.UsesKeyEntry then
+  begin
+    Result := LForm.FinishFocusedEdit;
+    if Result then
+    begin
+      LForm.KeepFocusedEdit;
+    end;
+  end;
+end;
 
 function GetParentForm(AControl: TWinControl; ATopForm: Boolean): TCustomForm;
 begin
@@ -4861,6 +4951,12 @@ begin
   ApplyFormTheme;
 end;
 
+procedure TReadyDialog.InitializeNewForm;
+begin
+  inherited;
+  KeyEntry := keOff;
+end;
+
 procedure TDialog.InitializeNewForm;
 begin
   inherited;
@@ -5002,7 +5098,7 @@ begin
   end;
 end;
 
-procedure TCustomForm.NavigateFocus(AForward: Boolean; APastGroup: Boolean);
+procedure TCustomForm.NavigateFocus(AForward: Boolean);
 begin
   { Tab/Shift+Tab 이동을 GetTabOrderList(재귀 평탄 리스트) 기반으로 직접 처리.
     표준 SelectNext 는 내부적으로 GetTabControlList 의 컨테이너 필터를 거치는데,
@@ -5049,18 +5145,6 @@ begin
       LIdx := 0;
     end;
 
-    { Enter 는 라디오 그룹을 한 칸으로 지나간다 — 고르기는 화살표의 일이다. }
-    if APastGroup and (ActiveControl is TCustomControl) then
-    begin
-      var LFrom := TCustomControl(ActiveControl);
-      var LLeft := LTabs.Count;
-      while (LLeft > 0) and (LTabs[LIdx] <> LFrom) and LFrom.SharesStop(LTabs[LIdx]) do
-      begin
-        LIdx := (LIdx + (if AForward then 1 else LTabs.Count - 1)) mod LTabs.Count;
-        Dec(LLeft);
-      end;
-    end;
-
     LTabs[LIdx].SetFocus;
   finally
     LTabs.Free;
@@ -5068,18 +5152,210 @@ begin
   end;
 end;
 
-procedure TCustomForm.CMDialogKey(var AMsg: TCMDialogKey);
+function TCustomForm.UsesKeyEntry: Boolean;
 begin
-  if FEnterMovesFocus and (AMsg.CharCode = VK_RETURN) and Assigned(ActiveControl) then
+  if FKeyEntry <> keApplication then
   begin
-    { Enter 를 스스로 쓰는 칸은 건드리지 않는다 — 메모(WANTALLKEYS)는 줄바꿈, 단추(BUTTON)는 누름. }
-    var LCode := ActiveControl.Perform(WM_GETDLGCODE, 0, 0);
-    if LCode and (DLGC_WANTALLKEYS or DLGC_BUTTON or DLGC_DEFPUSHBUTTON or DLGC_UNDEFPUSHBUTTON) = 0 then
+    Exit(FKeyEntry = keOn);
+  end;
+
+  var LOuter := InnermostForm(Parent);
+  Result := if Assigned(LOuter) then LOuter.UsesKeyEntry else Application.KeyEntry;
+end;
+
+procedure TCustomForm.SetEnterMovesFocus(AValue: Boolean);
+begin
+  FKeyEntry := if AValue then keOn else keOff;
+end;
+
+function TCustomForm.OwnsFocusedKeys: Boolean;
+begin
+  var LAround := ActiveControl;
+  Result := Assigned(LAround) and not (csDesigning in ComponentState);
+  while Result and (LAround <> Self) do
+  begin
+    Result := not LAround.KeepsTab;
+    LAround := LAround.Parent;
+    if not Assigned(LAround) then
     begin
-      NavigateFocus(GetKeyState(VK_SHIFT) >= 0, True);
-      AMsg.Result := 1;
+      Exit(False);
+    end;
+  end;
+end;
+
+function TCustomForm.FocusedEnterAction: TEnterAction;
+begin
+  Result := eaForm;
+  var LAround := ActiveControl;
+  while Assigned(LAround) and (LAround <> Self) and (Result = eaForm) do
+  begin
+    if LAround is TCustomControl then
+    begin
+      Result := TCustomControl(LAround).EnterAction;
+    end;
+
+    LAround := LAround.Parent;
+  end;
+end;
+
+function TCustomForm.FindDefaultButton: TWinControl;
+
+  function Find(AControl: Vcl.Base.Controls.TControl): TCustomButton;
+  begin
+    Result := nil;
+    for var I := 0 to AControl.ChildCount - 1 do
+    begin
+      var LChild := AControl.Children[I];
+      if (LChild is TCustomButton) and TCustomButton(LChild).IsEnterTarget then
+      begin
+        Exit(TCustomButton(LChild));
+      end;
+
+      Result := Find(LChild);
+      if Assigned(Result) then
+      begin
+        Exit;
+      end;
+    end;
+  end;
+
+begin
+  Result := Find(Self);
+  if not Assigned(Result) then
+  begin
+    var LOuter := InnermostForm(Parent);
+    if Assigned(LOuter) then
+    begin
+      Result := LOuter.FindDefaultButton;
+    end;
+  end;
+end;
+
+function TCustomForm.EnterFromField(AControl: Vcl.Base.Controls.TControl): Boolean;
+begin
+  var LCode := AControl.Perform(WM_GETDLGCODE, 0, 0);
+  if LCode and DLGC_WANTALLKEYS <> 0 then
+  begin
+    Exit(False);
+  end;
+
+  var LBack := GetKeyState(VK_SHIFT) < 0;
+  if not LBack and not AControl.TakesEntry and
+    (LCode and (DLGC_BUTTON or DLGC_DEFPUSHBUTTON or DLGC_UNDEFPUSHBUTTON) <> 0) then
+  begin
+    Exit(False);
+  end;
+
+  { 누르고 있는 Enter 로 칸들을 휩쓸고 지나가지 않는다 }
+  Result := True;
+  if Vcl.Base.Controls.KeyIsRepeated or not FinishFocusedEdit then
+  begin
+    Exit;
+  end;
+
+  { 확정하며 부른 OnChange 가 포커스를 옮겼으면 그 자리다 }
+  if ActiveControl <> AControl then
+  begin
+    Exit;
+  end;
+
+  if not WindowControl.FocusNextEntry(LBack) and not LBack then
+  begin
+    { 포커스만 옮긴다 — 저장은 한 번 더 눌러야 한다. 누를 단추가 없으면 그대로 있는다 }
+    var LButton := FindDefaultButton;
+    if Assigned(LButton) then
+    begin
+      LButton.SetFocus;
+      TCustomButton(LButton).HoldOff(TCustomButton.FOLLOWING_ENTER_MS);
+    end;
+  end;
+end;
+
+function TCustomForm.EntryKey(AKey: Word): Boolean;
+begin
+  Result := False;
+  if ((AKey <> VK_RETURN) and (AKey <> VK_ESCAPE)) or not OwnsFocusedKeys then
+  begin
+    Exit;
+  end;
+
+  if AKey = VK_ESCAPE then
+  begin
+    if not UsesKeyEntry then
+    begin
       Exit;
     end;
+
+    var LAround := ActiveControl;
+    while Assigned(LAround) and (LAround <> Self) do
+    begin
+      var LOuter := LAround.Parent;
+      if LAround.UndoEdit then
+      begin
+        Exit(True);
+      end;
+
+      LAround := LOuter;
+    end;
+
+    Exit;
+  end;
+
+  var LAction := FocusedEnterAction;
+  if (LAction = eaButton) or ((LAction = eaForm) and not UsesKeyEntry) then
+  begin
+    Exit;
+  end;
+
+  { Ctrl+Enter 는 기본 단추의 것이다 — 다른 단추에 포커스가 있어도 }
+  if GetKeyState(VK_CONTROL) < 0 then
+  begin
+    var LButton := FindDefaultButton;
+    Result := Assigned(LButton);
+    if Result then
+    begin
+      LButton.Perform(CM_DIALOGKEY, VK_RETURN, 0);
+    end;
+
+    Exit;
+  end;
+
+  Result := EnterFromField(ActiveControl);
+end;
+
+function TCustomForm.ArrowKey(AKey: Word): Boolean;
+begin
+  Result := False;
+  if not UsesKeyEntry or not OwnsFocusedKeys or (InnermostForm(ActiveControl) <> Self) then
+  begin
+    Exit;
+  end;
+
+  { 격자의 칸을 고치는 편집기처럼 다른 컨트롤 안에서 일하는 칸은 그 컨트롤의 것이다 }
+  var LFrom := ActiveControl;
+  var LAround := LFrom.Parent;
+  while Assigned(LAround) and (LAround <> Self) do
+  begin
+    if LAround.TabStop and LAround.CanFocus and not LAround.ArrowsLeave then
+    begin
+      Exit;
+    end;
+
+    LAround := LAround.Parent;
+  end;
+
+  if FinishFocusedEdit and (ActiveControl = LFrom) then
+  begin
+    Result := WindowControl.FocusEntryBeside(AKey = VK_DOWN);
+  end;
+end;
+
+procedure TCustomForm.CMDialogKey(var AMsg: TCMDialogKey);
+begin
+  if EntryKey(AMsg.CharCode) then
+  begin
+    AMsg.Result := 1;
+    Exit;
   end;
 
   inherited;
@@ -5087,6 +5363,11 @@ end;
 
 procedure TDialog.CMDialogKey(var AMsg: TCMDialogKey);
 begin
+  if EntryKey(AMsg.CharCode) then
+  begin
+    AMsg.Result := 1;
+  end
+  else
   if AMsg.CharCode = VK_ESCAPE then
   begin
     ModalResult := mrCancel;
@@ -5723,8 +6004,10 @@ initialization
     등록해 준다 — UIASetPlainTextFunc 와 같은 방식이다. }
   SetFramelessBandFunc(FramelessResizeBand);
   UserInputHook := StopCountdownsAt;
+  EditFinisher := FinishEditBeforeCommand;
 
 finalization
+  EditFinisher := nil;
   UserInputHook := nil;
   SetFramelessBandFunc(nil);
   UnregisterLangStrings(FormsResStrings);

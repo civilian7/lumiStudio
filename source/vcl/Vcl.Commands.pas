@@ -103,6 +103,7 @@ type
     FDescription: string;
     FDisabledHint: string;
     FEnabled: Boolean;
+    FFinishesEdit: Boolean;
     FFreeObservers: TList<TCommandFreedEvent>;   { 해제 통지 — 쓸 때 만든다 }
     FGroupIndex: Integer;
     FHint: string;
@@ -266,6 +267,11 @@ type
     property Description: string read FDescription write FDescription;
     /// <summary>명령을 실행할 수 있는지 나타낸다. <see cref="EnabledPredicate"/> 가 있으면 갱신할 때 그 결과로 바뀐다.</summary>
     property Enabled: Boolean read FEnabled write FEnabled;
+    /// <summary>
+    ///   <c>KeyEntry</c> 를 켠 폼에서 단축키·툴바·메뉴·리본으로 실행하기 전에 치던 칸을 확정하는가. 기본 True.
+    ///   값과 상관없는 명령(닫기, 도움말)은 끈다.
+    /// </summary>
+    property FinishesEdit: Boolean read FFinishesEdit write FFinishesEdit;
     /// <summary>
     ///   툴팁 텍스트. 비어있으면 Caption + Shortcut 조합.
     /// </summary>
@@ -527,6 +533,7 @@ begin
 
   FName := AName;
   FEnabled := True;
+  FFinishesEdit := True;
   FChecked := False;
   FVisible := True;
 end;

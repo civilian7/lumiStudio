@@ -493,6 +493,9 @@ type
   ///   하이퍼링크 역할이 없어 urButton 을 사용한다.</para>
   /// </summary>
   TCustomLinkLabel = class(TCustomWindowedLabel, IAccessibleControl)
+  public
+    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    function TakesEntry: Boolean; override;
   private
     FHot: Boolean;
     FOnClick: TNotifyEvent;
@@ -2020,6 +2023,11 @@ end;
 {$ENDREGION}
 
 {$REGION 'TLinkLabel'}
+
+function TCustomLinkLabel.TakesEntry: Boolean;
+begin
+  Result := False;
+end;
 
 constructor TCustomLinkLabel.Create(AOwner: TComponent);
 begin

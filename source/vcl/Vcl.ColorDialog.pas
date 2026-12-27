@@ -32,7 +32,7 @@ uses
 
 type
   /// <summary>색 선택 대화상자.</summary>
-  TColorDialog = class(TDialog)
+  TColorDialog = class(TReadyDialog)
   private
     FBasicGrid: TSwatchGrid;
     FCustomGrid: TSwatchGrid;

@@ -110,7 +110,7 @@ type
   end;
 
   /// <summary>이모지·기호를 골라 넣는 대화상자.</summary>
-  TSymbolDialog = class(TDialog)
+  TSymbolDialog = class(TReadyDialog)
   private
     FGroups: TListBox;
     FGrid: TSymbolGrid;

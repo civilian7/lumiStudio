@@ -192,7 +192,7 @@ type
   end;
 
   /// <summary>스키마에 따라 설정 항목을 섹션별로 표시하고, 확인하면 입력값을 저장소에 쓴다.</summary>
-  TSettingsForm = class(TDialog)
+  TSettingsForm = class(TReadyDialog)
   private
     type
       TBound = record

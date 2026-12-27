@@ -501,6 +501,9 @@ type
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TRibbon = class(TCustomControl, IAccessibleControl)
+  public
+    /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
+    function TakesEntry: Boolean; override;
   private
     FActiveTabIndex: Integer;
     FApplicationCaption: string;
@@ -2159,6 +2162,11 @@ end;
 function TRibbon.IsQuickAccessStored: Boolean;
 begin
   Result := QuickAccess.Count > 0;
+end;
+
+function TRibbon.TakesEntry: Boolean;
+begin
+  Result := False;
 end;
 
 constructor TRibbon.Create(AOwner: TComponent);
@@ -4894,6 +4902,11 @@ begin
 
   { 한 번만 찾아 두고 아래에서 함께 쓴다. }
   var LCmd := FindCommand(AItem.CommandName);
+
+  if not Vcl.Base.Controls.FinishEditBefore(LCmd) then
+  begin
+    Exit;
+  end;
 
   { 토글은 눌린 상태를 뒤집는다 — 명령이 붙어 있으면 명령 쪽이 상태를 갖는다. }
   if (AItem.Kind = rikToggle) and not Assigned(LCmd) then

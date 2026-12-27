@@ -4098,6 +4098,7 @@ end;
 function TMenuItem.ClickHandler: TMenuClickEvent;
 var
   LAction: TBasicAction;   { 클로저가 캡처하므로 var 블록 }
+  LCommand: TObject;
   LEvent: TNotifyEvent;
   LProc: TMenuClickEvent;
 begin
@@ -4120,9 +4121,17 @@ begin
     Exit(nil);
   end;
 
+  { 클로저가 도는 때에는 항목이 없을 수 있다 — 명령도 떠 둔다 }
+  LCommand := if Assigned(FCommand) then TObject(FCommand) else LAction;
+
   Result :=
     procedure(ASender: TObject)
     begin
+      if not Vcl.Base.Controls.FinishEditBefore(LCommand) then
+      begin
+        Exit;
+      end;
+
       if LAction <> nil then
       begin
         LAction.Execute;
@@ -4164,6 +4173,11 @@ end;
 
 procedure TMenuItem.DoClick(ASender: TObject);
 begin
+  if not Vcl.Base.Controls.FinishEditBefore(if Assigned(FCommand) then TObject(FCommand) else FAction) then
+  begin
+    Exit;
+  end;
+
   { 액션이 걸려 있으면 먼저 실행한다 — VCL 이 이 항목을 액션 클라이언트로 보지 않으므로
     여기서 직접 부르지 않으면 아무 일도 일어나지 않는다. }
   if (FAction <> nil) and (FCommand = nil) then
@@ -6307,6 +6321,13 @@ begin
   { 주의: 비활성(명령·자동 비활성 포함)이면 아무것도 하지 않는다 — 마우스는 누를 때 걸러지지만 키보드(Enter·Space)와
     보조기술(Invoke)은 이 길로 바로 온다. 그대로 두면 회색 토글이 바뀌고 같은 명령의 메뉴까지 따라 바뀐다. }
   if not LItem.GetDisplayEnabled then
+  begin
+    Exit;
+  end;
+
+  { 목록을 펴기만 하는 항목은 아직 아무것도 실행하지 않는다 }
+  if ((LItem.ItemType <> tisDropdown) or LItem.HasClickHandler) and
+    not Vcl.Base.Controls.FinishEditBefore(if LItem.CommandName <> '' then TObject(LItem.ResolveCommand) else LItem.Action) then
   begin
     Exit;
   end;
