@@ -785,6 +785,12 @@ type
     ///   <c>OnSelect</c> 는 나지 않는다.
     /// </summary>
     property HoverSelects: Boolean read FHoverSelects write FHoverSelects;
+    /// <summary><see cref="SelectedIndex"/> 의 다른 이름 — 델파이와 콤보 상자가 부르는 이름이다.</summary>
+    /// <remarks>
+    ///   폼에는 <c>SelectedIndex</c> 하나만 저장한다(그래서 published 가 아니다). 다중 선택에서는 글쇠가 놓인 줄이다 —
+    ///   고른 줄이 아닐 수 있다(LB_GETCURSEL 도 같다). 고른 줄은 <see cref="Selected"/> 로 본다.
+    /// </remarks>
+    property ItemIndex: Integer read FSelectedIndex write SetSelectedIndex;
     /// <summary>
     ///   모든 항목을 선택합니다. <see cref="MultiSelect"/> 가 꺼져 있으면 아무 일도 하지 않습니다.
     /// </summary>

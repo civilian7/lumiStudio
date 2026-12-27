@@ -9,6 +9,7 @@ program ItemMessagesTest;
 uses
   LumiTests,
   ItemMessagesTests,
+  ListItemIndexTests,
   TreeAndTabMessagesTests,
   UnansweredMessagesTests;
 {$ENDREGION}
