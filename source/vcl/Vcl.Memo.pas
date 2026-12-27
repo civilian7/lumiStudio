@@ -355,7 +355,6 @@ type
 
     procedure UpdateImePosition;
     function  GetImeStr(AType: DWORD): string;
-    procedure WndProc(var AMessage: TMessage); override;
 
     /// <summary>현재 ImeMode 를 창에 적용한다(포커스 진입·레이아웃 변경 시).</summary>
     procedure ApplyImeMode;
@@ -426,6 +425,7 @@ type
     /// <summary>선택이 없으면 캐럿에서 앞(뒤) 낱말 시작까지를 지웁니다. 선택이 있으면 선택을 지웁니다.</summary>
     procedure DeleteWord(AForward: Boolean);
   public
+    procedure DefaultHandler(var AMessage); override;
     /// <summary>이 칸에 온 뒤 고친 것을 고치기 전으로 되돌린다. <see cref="TControl.UndoEdit"/> 참조.</summary>
     function  UndoEdit: Boolean; override;
     procedure KeepEdit; override;
@@ -3969,10 +3969,11 @@ end;
 ///   소비처의 raw EM_* 메시지를 자체 스크롤/레이아웃 API 로 변환합니다.
 ///   EM_LINESCROLL, EM_SCROLLCARET, EM_GETLINECOUNT 를 흡수하고 나머지는 inherited 에 위임합니다.
 /// </summary>
-procedure TCustomMemo.WndProc(var AMessage: TMessage);
+{ 마지막 자리다 — 자손이 선언한 message 메서드가 먼저이고, 거기서 inherited 로 넘긴 것이 여기로 온다 }
+procedure TCustomMemo.DefaultHandler(var AMessage);
 begin
-  if not HandleEditMessage(Self, AMessage) then
-    inherited;
+  if not HandleEditMessage(Self, TMessage(AMessage)) then
+    inherited DefaultHandler(AMessage);
 end;
 
 { 끝에 줄바꿈을 붙이지 않는다 — Lines.Text 와 다른 점이고, Win32 에디트·VCL 의 Text 와 같다. }

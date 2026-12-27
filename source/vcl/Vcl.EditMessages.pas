@@ -2,7 +2,8 @@
 
 { The messages of Win32's edit control for the edits that draw themselves: code written for the VCL sends EM_SETSEL,
   EM_REPLACESEL, WM_SETTEXT ... to an edit's Handle (or by Perform), and they do here what they do there. TCustomEdit and
-  TCustomMemo hand their messages to HandleEditMessage and answer IEditMessageTarget.
+  TCustomMemo hand the messages nobody took to HandleEditMessage (from DefaultHandler, so that a derived class's own
+  message method comes first, as in the VCL, and inherited in it gets the answer) and answer IEditMessageTarget.
 
   Places are counted as Win32 counts them: characters from 0, a line break being two (CR, LF). A row is a line as it is
   shown - a wrapped line is several.

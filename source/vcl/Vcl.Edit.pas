@@ -282,7 +282,6 @@ type
     procedure ReplaceTextByUser(const AValue: string);
     function  ProcessChar(var AChar: Char; APos: Integer): Boolean; virtual;
     procedure Deselect;
-    procedure WndProc(var AMessage: TMessage); override;
     { IEditMessageTarget: the messages of Win32's edit control (Vcl.EditMessages) }
     function  MessageText: string; virtual;
     procedure SetMessageText(const AValue: string); virtual;
@@ -350,6 +349,7 @@ type
     { IErrorState — 세터는 이미 있으므로 게터만 더한다. }
     function  GetErrorText: string;
   public
+    procedure DefaultHandler(var AMessage); override;
     /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
     function FinishEdit: Boolean; override;
     /// <summary>이 칸에 온 뒤 고친 것을 고치기 전으로 되돌린다. <see cref="TControl.UndoEdit"/> 참조.</summary>
@@ -1639,10 +1639,11 @@ end;
 
 { ---- Win32 에디트의 메시지 ---- }
 
-procedure TCustomEdit.WndProc(var AMessage: TMessage);
+{ 마지막 자리다 — 자손이 선언한 message 메서드가 먼저이고, 거기서 inherited 로 넘긴 것이 여기로 온다 }
+procedure TCustomEdit.DefaultHandler(var AMessage);
 begin
-  if not HandleEditMessage(Self, AMessage) then
-    inherited;
+  if not HandleEditMessage(Self, TMessage(AMessage)) then
+    inherited DefaultHandler(AMessage);
 end;
 
 { 가린 값은 다른 스레드·프로세스가 보낸 메시지에는 내주지 않는다. }
