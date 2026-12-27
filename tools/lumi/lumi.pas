@@ -1,4 +1,4 @@
-program lumi;
+﻿program lumi;
 
 (* Platform build tool. Everything a person or an AI does with a project goes
   through here, from the command line:
@@ -92,11 +92,11 @@ const
     components (TRestConnection, TRestDataSet over net); dataexport exporting rows and the xlsx engine;
     dataexcel Excel and a database (import, link, sync, XLReport); sheet a spreadsheet's workbook without the screen (formulas, .xlsx),
     vclsheet its control; compress the codecs
-    and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); audio recording and playing speech (lumiaudio.dll); script JavaScript without the screen (lumiquickjs.dll), reportscript a report's script (over report and script); barcode a symbol's bars without the screen (lumibarcode.dll), reportbarcode a report's barcodes (over report and barcode), reportdata a report's data module (its own connections and queries, over report, dbsql and nethttp); net the sockets, nettls TLS (OpenSSL), nethttp the
+    and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); audio recording and playing speech (lumiaudio.dll); script JavaScript without the screen (lumiquickjs.dll), reportscript a report's script (over report and script); barcode a symbol's bars without the screen (lumibarcode.dll), reportbarcode a report's barcodes (over report and barcode), reportdata a report's data module (its own connections and queries, over report, dbsql and nethttp); netbase the network's ground (connections, listening), tlsbase TLS (OpenSSL), httpbase the HTTP client and the messages, httptls https for it, httpserver the HTTP server; over them net the sockets, nettls TLS (OpenSSL), nethttp the
     clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, phonelink a phone in the same network without the screen (over netserver), netapiclient the API client tool's, scriptnet a script's WebSocket
     (over script and nethttp); ai asking an AI service (over nethttp), aitesting the pretended one for tests; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..59] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'sheet', 'report', 'compress', 'ripgrep', 'audio', 'script', 'reportscript', 'barcode', 'reportbarcode', 'net', 'nettls', 'nethttp', 'netserver', 'phonelink', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'reportdata', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..64] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'sheet', 'report', 'compress', 'ripgrep', 'audio', 'script', 'reportscript', 'barcode', 'reportbarcode', 'netbase', 'tlsbase', 'httpbase', 'httptls', 'httpserver', 'net', 'nettls', 'nethttp', 'netserver', 'phonelink', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'reportdata', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchartbase', 'vclchart', 'vclx', 'vclsheet',
     'vclinspector', 'vclreport', 'vclapp', 'appshell', 'vclshell', 'vclxweb', 'vclai', 'vclphonelink', 'designide', 'testing');
@@ -107,9 +107,11 @@ type
   end;
 
 const
-  { the network by what it does, in build order: the sockets; TLS over OpenSSL; the clients (TCP, HTTP, REST,
+  { the network by what it does, in build order: the ground, TLS, HTTP, https for its client, the HTTP server
+    (netbase .. httpserver); over them the sockets; TLS over OpenSSL; the clients (TCP, HTTP, REST,
     WebSocket); the servers; a phone in the same network; the API client tool's engine }
-  NetPackages: array[0..6] of TControlPackage = ((Name: 'net'; Base: '11C000000'), (Name: 'nettls'; Base: '11B000000'),
+  NetPackages: array[0..11] of TControlPackage = ((Name: 'netbase'; Base: '129000000'), (Name: 'tlsbase'; Base: '12A000000'),
+    (Name: 'httpbase'; Base: '12B000000'), (Name: 'httptls'; Base: '12C000000'), (Name: 'httpserver'; Base: '12D000000'), (Name: 'net'; Base: '11C000000'), (Name: 'nettls'; Base: '11B000000'),
     (Name: 'nethttp'; Base: '141000000'), (Name: 'netserver'; Base: '142000000'), (Name: 'phonelink'; Base: '128000000'), (Name: 'netapiclient'; Base: '143000000'),
     (Name: 'scriptnet'; Base: '145000000'));
 
@@ -2156,7 +2158,7 @@ begin
     ClearDir(LibDir + 'rtl\');
     ClearDir(RedistDir);
   end;
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, sheet, report, compress, ripgrep, audio, script, reportscript, barcode, reportbarcode, net, nettls, nethttp, netserver, phonelink, netapiclient, scriptnet, ai, aitesting, dbrest, reportdata, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclx, vclsheet, vclreport, appshell, vclshell, vclai, vclphonelink, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, sheet, report, compress, ripgrep, audio, script, reportscript, barcode, reportbarcode, netbase, tlsbase, httpbase, httptls, httpserver, net, nettls, nethttp, netserver, phonelink, netapiclient, scriptnet, ai, aitesting, dbrest, reportdata, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclx, vclsheet, vclreport, appshell, vclshell, vclai, vclphonelink, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := True;
   if not LibIncremental then

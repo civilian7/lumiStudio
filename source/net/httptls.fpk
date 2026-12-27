@@ -1,0 +1,19 @@
+package httptls;
+
+{ https for the client of httpbase, one unit over it and tlsbase. Apart from both: a program with an HTTP server
+  or client and no https requires httpbase alone and ships no OpenSSL. Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  netbase,
+  tlsbase,
+  httpbase;
+
+contains
+  Net.Http.Client.Tls;
+
+end.

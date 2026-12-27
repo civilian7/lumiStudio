@@ -1,0 +1,21 @@
+package tlsbase;
+
+{ TLS over OpenSSL as a layer on a connection of netbase (libssl-3-x64.dll, libcrypto-3-x64.dll from
+  third_party\win64, loaded when it is used first), and what the system trusts. A package of its own as it names native
+  libraries: a program ships them with it. Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  netbase;
+
+contains
+  Net.Tls.OpenSsl,
+  Net.Tls.Trust,
+  Net.Tls,
+  Net.Tls.Link;
+
+end.
