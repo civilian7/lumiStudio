@@ -239,3 +239,81 @@ Total.SplitVat(Supply, Tax);                                          // Supply 
 something else than the stored ones. If the work has to go by the shown amount, `Round` first and store that. A database
 also rounds to the decimals of its column without a word: ask `Value.Fits(15, 2)` whether `NUMERIC(15,2)` holds the value
 as it is, or stop with `CheckFits`.
+
+## Amounts that change on the way to the database
+
+A database rounds a value with more decimals than its column, and reports no error. What was stored is no longer what the
+program worked out, and the next total made from it is one off.
+
+| Database | Too many decimals | Too many whole digits |
+|---|---|---|
+| SQL Server, PostgreSQL, Oracle | rounded without a word: 0.125 in a `numeric(12,2)` becomes 0.13 | an error |
+| MySQL, MariaDB | rounded without a word | an error; with an empty `sql_mode` the column's largest value is stored |
+| SQLite | stored as it is, whatever the column declares | stored as it is |
+
+They do not round alike either. A database takes a 5 away from 0, Pascal's `Round` function takes it to the even number. The
+`Round` of a `TDecimal` does as the databases do unless told otherwise.
+
+| Value | Database, `Value.Round` | Function `Round(Value)` |
+|---|---|---|
+| 0.5 | 1 | 0 |
+| 1.5 | 2 | 2 |
+| 2.5 | 3 | 2 |
+| -2.5 | -3 | -2 |
+
+### An exception instead of a loss
+
+With `TDatabase.RaiseOnDecimalLoss` on, a value with more decimals than its column raises an `EDecimalLoss` as it is written to
+the field, with the name of the field, the value and the decimals. It is off at first, so that programs that exist do not
+change. Turn it on in a new one; set in the designer, it is written to the form file as `RaiseOnDecimalLoss = True`.
+
+```pascal
+Database.RaiseOnDecimalLoss := True;
+...
+Query.Edit;
+Query.FieldByName('tax').AsDecimal := Amount * Rate;              // 12.345: raises for a numeric(12,2) column
+Query.FieldByName('tax').AsDecimal := (Amount * Rate).Round(2);   // the code says where it was rounded
+```
+
+- Checked are writes to a field and what `ApplyUpdates` stores. A fraction in a whole number column raises too.
+- Zeros at the end do not count: 12.500 has one decimal. A `Double` counts with 15 digits: `0.1 + 0.2` is 0.3.
+- A column whose decimals are not known is not checked: a real number, a `NUMERIC` without a size, an expression such as
+  `amount * 1.1`. `Field.ColumnDecimals` tells what the column keeps (-1: not known).
+- For a memory data set without a `TDatabase`, turn on `DataSet.RaiseOnDecimalLoss`. It goes by the `Size` of a `TBCDField` and a
+  `TFMTBCDField`.
+- When a value typed in a box raises, the text stays, and the box gets the focus back with all of it selected.
+  In a cell of a `TDbGrid` the edit is cancelled and the cell shows the value it had.
+
+The column a parameter of `ExecSQL` ends in is not known. Only one with a scale is checked.
+
+```pascal
+Query.SQL.Text := 'update pay set tax = :tax where id = :id';
+Query.ParamByName('tax').NumericScale := 2;
+Query.ParamByName('tax').AsDecimal := Tax;      // with a third decimal ExecSQL raises
+```
+
+**What the server works out is not checked.** In `update pay set tax = amount * 0.033` the server both calculates and rounds. Say
+in the SQL where to round. To cut, use `trunc` (`round(x, 0, 1)` in SQL Server, `truncate(x, 0)` in MySQL).
+
+```sql
+update pay set tax = round(amount * 0.033, 0) where id = :id
+```
+
+### Reading and writing every digit
+
+`AsDecimal` reads and writes a `TDecimal` in fields and parameters. A parameter set with `AsCurrency` or `AsBCD` is rounded to four
+decimals first and may be rounded again by the server. `AsFloat` is off in the last digits from about the 16th on.
+
+```pascal
+Query.ParamByName('rate').AsDecimal := TDecimal.Parse('0.12345');
+Rate := Query.FieldByName('rate').AsDecimal;
+```
+
+A field that cannot hold the value as it is raises, whatever the setting: a whole number field a fraction, a `TBCDField` a fifth
+decimal.
+
+`TQuery` makes a `TFloatField` of a `NUMERIC` column. Values within a `Currency` (15 whole digits, four decimals) are read as they
+are. For a column with longer ones, add a `TFMTBCDField` in the fields editor.
+
+SQLite has no decimal type. A whole number that fits 64 bits is stored as it is; a fraction with more than 15 digits becomes a
+real number and loses its last ones. `RaiseOnDecimalLoss` tells that too. Store such values with `AsString` in a `TEXT` column.

@@ -236,3 +236,79 @@ Total.SplitVat(Supply, Tax);                                          // 공급�
 **화면에 보이는 값과 든 값이 달랐다.** 서식이 1,234.4 를 1,234 로 보이면, 화면의 수를 더한 값과 저장된 수를 더한 값이 다르다.
 화면에 보일 값으로 셈해야 한다면 먼저 `Round` 하고 그 값을 저장한다. DB 도 열의 자릿수에 맞춰 말없이 반올림하므로,
 `NUMERIC(15,2)` 에 그대로 들어가는지 `Value.Fits(15, 2)` 로 묻거나 `CheckFits` 로 막는다.
+
+## DB 에 저장하면서 달라지는 금액
+
+DB 는 열의 소수 자리를 넘는 값을 오류 없이 반올림해 저장한다. 프로그램이 셈한 값과 저장된 값이 달라지고, 다음에 그 값을 읽어
+셈한 합계가 1원씩 어긋난다.
+
+| DB | 소수 자리를 넘으면 | 정수 자리를 넘으면 |
+|---|---|---|
+| SQL Server, PostgreSQL, Oracle | 알리지 않고 반올림: `numeric(12,2)` 에 0.125 → 0.13 | 오류 |
+| MySQL, MariaDB | 알리지 않고 반올림 | 오류. `sql_mode` 가 비어 있으면 열의 최댓값을 저장 |
+| SQLite | 선언한 자리를 지키지 않고 그대로 저장 | 그대로 저장 |
+
+반올림하는 방식도 다르다. DB 는 5 를 0 에서 먼 쪽으로 올리고, 파스칼의 `Round` 함수는 짝수 쪽으로 보낸다. `TDecimal` 의 `Round` 는
+따로 적지 않으면 DB 와 같다.
+
+| 값 | DB, `Value.Round` | 함수 `Round(Value)` |
+|---|---|---|
+| 0.5 | 1 | 0 |
+| 1.5 | 2 | 2 |
+| 2.5 | 3 | 2 |
+| -2.5 | -3 | -2 |
+
+### 값을 잃는 저장을 예외로
+
+`TDatabase.RaiseOnDecimalLoss` 를 켜면 열의 소수 자리를 넘는 값을 넣는 순간 `EDecimalLoss` 예외가 난다. 예외는 필드 이름과 값,
+자릿수를 알린다. 있던 프로그램이 달라지지 않게 처음에는 꺼져 있다. 새 프로그램에서는 켜고 시작한다. 디자이너에서 켜면 폼 파일에
+`RaiseOnDecimalLoss = True` 로 적힌다.
+
+```pascal
+Database.RaiseOnDecimalLoss := True;
+...
+Query.Edit;
+Query.FieldByName('tax').AsDecimal := Amount * Rate;              // 12.345: numeric(12,2) 열이면 예외
+Query.FieldByName('tax').AsDecimal := (Amount * Rate).Round(2);   // 반올림을 어디서 했는지 코드에 남는다
+```
+
+- 필드에 넣을 때와 `ApplyUpdates` 가 저장할 때 본다. 정수 열에 소수를 넣어도 예외다.
+- 12.500 처럼 끝이 0 인 자리는 세지 않는다. `Double` 은 유효 숫자 15자리로 본다. `0.1 + 0.2` 는 0.3 이다.
+- 소수 자리를 알 수 없는 열은 보지 않는다. 실수 열, 자릿수 없는 `NUMERIC`, `amount * 1.1` 같은 식의 결과가 그렇다. 열이 지키는
+  자리는 `Field.ColumnDecimals` 로 본다(-1 은 모름).
+- `TDatabase` 없이 쓰는 메모리 데이터셋은 `DataSet.RaiseOnDecimalLoss` 를 켠다. `TBCDField` 와 `TFMTBCDField` 의 `Size` 와 견준다.
+- 입력 칸에서 친 값이 예외를 내면 친 글은 그대로 남고, 포커스가 그 칸으로 돌아가 글 전체가 선택된다.
+  격자(`TDbGrid`)의 셀에서 친 값은 취소되고 셀이 앞의 값으로 돌아간다.
+
+`ExecSQL` 의 파라미터는 어느 열에 들어가는지 알 수 없다. 자릿수를 적은 것만 본다.
+
+```pascal
+Query.SQL.Text := 'update pay set tax = :tax where id = :id';
+Query.ParamByName('tax').NumericScale := 2;
+Query.ParamByName('tax').AsDecimal := Tax;      // 소수 셋째 자리가 있으면 ExecSQL 에서 예외
+```
+
+**서버가 셈한 값은 잡지 못한다.** `update pay set tax = amount * 0.033` 은 셈도 반올림도 서버가 한다. 반올림할 자리를 SQL 에
+적는다. 버림이면 `trunc`(SQL Server 는 `round(x, 0, 1)`, MySQL 은 `truncate(x, 0)`)를 쓴다.
+
+```sql
+update pay set tax = round(amount * 0.033, 0) where id = :id
+```
+
+### 자릿수를 잃지 않고 주고받기
+
+`AsDecimal` 은 필드와 파라미터에서 `TDecimal` 을 바로 읽고 쓴다. `AsCurrency` 와 `AsBCD` 파라미터는 소수 넷째 자리에서 한 번
+반올림되고 서버에서 또 반올림될 수 있다. `AsFloat` 는 16자리쯤부터 끝자리가 어긋난다.
+
+```pascal
+Query.ParamByName('rate').AsDecimal := TDecimal.Parse('0.12345');
+Rate := Query.FieldByName('rate').AsDecimal;
+```
+
+필드가 그 값을 그대로 담지 못하면 설정과 상관없이 예외가 난다. 정수 필드의 소수, `TBCDField` 의 소수 다섯째 자리가 그렇다.
+
+`TQuery` 는 `NUMERIC` 열을 `TFloatField` 로 만든다. `Currency` 의 범위(정수 15자리, 소수 넷째 자리) 안이면 그대로 읽힌다. 그보다 긴
+값을 읽을 열에는 필드 편집기에서 `TFMTBCDField` 를 만들어 둔다.
+
+SQLite 에는 십진수가 없다. 64비트 정수에 드는 수는 그대로 저장되지만, 유효 숫자가 15자리를 넘는 소수는 실수로 바뀌며 끝자리를 잃는다.
+`RaiseOnDecimalLoss` 를 켜면 이것도 예외로 알린다. 그런 값은 `TEXT` 열에 `AsString` 으로 저장한다.
