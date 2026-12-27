@@ -269,6 +269,13 @@ type
     FWordWrap: Boolean;
 
     procedure SetTextColor(AValue: TColor);
+    { the text's color; False: a style sheet made it transparent }
+    function  ShownTextColor(out AColor: TColor): Boolean;
+    { DoDrawText is a descendant's: it draws and measures the text }
+    function  DrawsItsText: Boolean;
+    function  DrawTextFlags: Longint;
+    procedure PrepareTextCanvas;
+    procedure DrawOwnText;
 
     /// <summary>
     ///   Alt+문자로 라벨의 액셀러레이터가 눌렸을 때 <see cref="FocusControl"/> 로 포커스를 넘긴다.
@@ -319,6 +326,18 @@ type
     /// <summary>값만 보관한다 — 유리(Aero Glass) 위 글자의 번짐 크기이고, 플랫폼에는 유리 창틀이 없다.</summary>
     property GlowSize: Integer read FGlowSize write FGlowSize default 0;
     procedure DoPaint; override;
+    /// <summary>라벨에 보이는 글 — 기본은 <c>Caption</c>. 델파이처럼 다른 글을 보이려면 재정의한다.</summary>
+    function  GetLabelText: string; virtual;
+    /// <summary>
+    ///   델파이의 글 그리기 — 재정의하면 이것이 <c>Canvas</c>(GDI)에 글을 그린다. 재정의하지 않은 라벨은 Direct2D 로 그린다.
+    /// </summary>
+    /// <param name="Rect">글 상자. <c>DT_CALCRECT</c> 면 글이 차지할 크기로 바꾼다.</param>
+    /// <param name="Flags"><c>DrawText</c> 의 플래그.</param>
+    /// <remarks>
+    ///   주의: 한 번 그릴 때 <b>두 번 불린다</b>(검은 바탕과 흰 바탕) — 두 그림의 차이로 글의 투명도를 얻어 라벨 뒤의 것이
+    ///   그대로 비친다. 그래서 바탕의 색을 읽거나 뒤집는 그리기(<c>InvertRect</c>)는 맞지 않는다.
+    /// </remarks>
+    procedure DoDrawText(var Rect: TRect; Flags: Longint); virtual;
     procedure Loaded; override;
     /// <summary>FocusControl 이 먼저 파괴되면 참조를 끊는다(허상 포인터 방지).</summary>
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
@@ -982,12 +1001,12 @@ end;
 
 procedure TCustomGraphicLabel.AdjustBounds;
 begin
-  if not FAutoSize or (FCaption = '') then
+  var LText := if FAutoSize then MeasureCaption else '';
+  if LText = '' then
   begin
     Exit;
   end;
 
-  var LText := MeasureCaption;
   var LFont := DrawnFont(ResolvedStyle(ssNormal), Font);
   try
     { 주의: 측정은 <b>창 없이도 되는</b> 공용 D2D 측정 캔버스로 한다(D2DMeasureTextWidth).
@@ -1201,12 +1220,12 @@ function TCustomLabel.DisplayCaption: string;
 begin
   if FShowAccelChar then
   begin
-    Result := FCaption;
+    Result := GetLabelText;
     Exit;
   end;
 
   { 액셀러레이터로 해석하지 않는다 — '&' 를 두 배로 늘려 캔버스가 문자 그대로 그리게 한다. }
-  Result := StringReplace(FCaption, '&', '&&', [rfReplaceAll]);
+  Result := StringReplace(GetLabelText, '&', '&&', [rfReplaceAll]);
 end;
 
 function TCustomLabel.PathEllipsisText(const AText: string; AMaxWidth: Integer): string;
@@ -1217,9 +1236,10 @@ begin
 end;
 function TCustomLabel.RenderedCaption: string;
 begin
+  var LText := GetLabelText;
   if not FShowAccelChar then
   begin
-    Result := FCaption;
+    Result := LText;
     Exit;
   end;
 
@@ -1227,16 +1247,16 @@ begin
     AutoSize 폭을 이 기준으로 재야 '&' 만큼 넓어지지 않는다. }
   Result := '';
   var I := 1;
-  while I <= Length(FCaption) do
+  while I <= Length(LText) do
   begin
-    if FCaption[I] <> '&' then
+    if LText[I] <> '&' then
     begin
-      Result := Result + FCaption[I];
+      Result := Result + LText[I];
       Inc(I);
       Continue;
     end;
 
-    if (I < Length(FCaption)) and (FCaption[I + 1] = '&') then
+    if (I < Length(LText)) and (LText[I + 1] = '&') then
     begin
       Result := Result + '&';
       Inc(I, 2);
@@ -1360,7 +1380,7 @@ end;
 function TCustomLabel.TextBaseline: Single;
 begin
   { HTML 은 렌더러가 줄을 놓는다 — 거기서는 기준선을 모른다. }
-  if (FCaption = '') or FUseHtml then
+  if (GetLabelText = '') or FUseHtml then
   begin
     Exit(inherited TextBaseline);
   end;
@@ -1402,7 +1422,27 @@ end;
 
 procedure TCustomLabel.AdjustBounds;
 begin
-  if not FAutoSize or (FCaption = '') then
+  { the text is a descendant's to draw: so is its size (Delphi) }
+  if FAutoSize and DrawsItsText then
+  begin
+    if [csReading, csLoading, csDestroying] * ComponentState <> [] then
+      Exit;
+    var Box := ClientRect;
+    PrepareTextCanvas;
+    Canvas.Selecting := True;
+    try
+      DoDrawText(Box, DrawTextFlags or DT_CALCRECT);
+    finally
+      Canvas.Selecting := False;
+    end;
+    if not FWordWrap then
+      SetBounds(Left, Top, Box.Right, Box.Bottom)
+    else if not (Align in [alClient, alLeft, alRight]) then
+      SetBounds(Left, Top, Width, Box.Bottom);
+    Exit;
+  end;
+
+  if not FAutoSize or (GetLabelText = '') then
   begin
     Exit;
   end;
@@ -1445,7 +1485,7 @@ begin
 
     if FUseHtml then
     begin
-      LNeedH := RichTextSize(FCaption, LTextW,
+      LNeedH := RichTextSize(GetLabelText, LTextW,
         RichTextStyle(Theme('text'), Font.Name, Font.Size, SLang('system.font.mono')),
         CurrentPPI).cy;
     end
@@ -1482,7 +1522,7 @@ begin
 
   { 주의: 재는 것과 그리는 것이 <같은 엔진>이어야 한다 — 갈리면 AutoSize 상자가 실제 렌더보다
     작게 잡혀 우측이 잘리고 세로 가운데가 음수가 되어 위가 잘린다(GDI 측정이 그렇다). 계약을 거치므로 앱이 FBHtml 을 쓰면 그리기도 재기도 litehtml 이 한다. }
-  var LSize := RichTextSize(FCaption, 0,
+  var LSize := RichTextSize(GetLabelText, 0,
     RichTextStyle(Theme('text'), Font.Name, Font.Size, SLang('system.font.mono')),
     CurrentPPI);
   SetBounds(Left, Top, LSize.cx + 2, LSize.cy);
@@ -1680,7 +1720,7 @@ end;
   문자 그대로 보이는 글자이므로 건드리지 않는다. }
 function TCustomLabel.UIALabelText: string;
 begin
-  Result := FCaption;
+  Result := GetLabelText;
   if FShowAccelChar then
   begin
     Result := StripHotkey(Result);
@@ -1690,10 +1730,10 @@ end;
 function TCustomLabel.UIAName: string;
 begin
   // ShowAccelChar 가 꺼져 있으면 & 는 화면에 보이는 글자다(UIALabelText 와 같은 판단).
-  Result := FCaption;
+  Result := GetLabelText;
   if FShowAccelChar then
   begin
-    Result := UIACaptionName(FCaption);
+    Result := UIACaptionName(GetLabelText);
   end;
 
   if Result = '' then
@@ -1709,7 +1749,7 @@ end;
 
 function TCustomLabel.UIAValue: string;
 begin
-  Result := FCaption;
+  Result := GetLabelText;
 end;
 
 function TCustomLabel.UIAPatterns: TUIAPatterns;
@@ -1803,6 +1843,108 @@ begin
   // 라벨은 ExpandCollapse 패턴 미지원 — 무동작.
 end;
 
+function TCustomLabel.GetLabelText: string;
+begin
+  Result := FCaption;
+end;
+
+function TCustomLabel.ShownTextColor(out AColor: TColor): Boolean;
+begin
+  var LTextColorDefault: TColor;
+  if Enabled then
+  begin
+    LTextColorDefault := Theme('text');
+  end
+  else
+  begin
+    LTextColorDefault := Theme('text.secondary');
+  end;
+
+  { 주의: 지정한 글자색이 테마 기본을 이긴다 — 스타일시트가 <c>Fg</c> 를 정해 두었으면
+    그쪽이 다시 이긴다(아래 <c>ResolveStyleColor</c>). 손으로 준 값은 <b>기본값을 갈아
+    끼우는</b> 것이지 스타일을 덮는 것이 아니다. }
+  if FTextColor <> clNone then
+  begin
+    LTextColorDefault := FTextColor;
+  end;
+
+  Result := ResolveStyleColor(ResolvedStyle(if Enabled then ssNormal else ssDisabled).Fg, LTextColorDefault, AColor);
+end;
+
+type
+  TDrawTextHook = procedure(var ARect: TRect; AFlags: Longint) of object;
+
+function TCustomLabel.DrawsItsText: Boolean;
+begin
+  var Hook: TDrawTextHook := DoDrawText;
+  Result := RealCodeAddress(TMethod(Hook).Code) <> RealCodeAddress(@TCustomLabel.DoDrawText);
+end;
+
+function TCustomLabel.DrawTextFlags: Longint;
+begin
+  Result := DT_EXPANDTABS;
+  case FAlignment of
+    taCenter: Result := Result or DT_CENTER;
+    taRightJustify: Result := Result or DT_RIGHT;
+  end;
+  if FWordWrap then
+    Result := Result or DT_WORDBREAK
+  else if FEllipsis = lePath then
+    Result := Result or DT_PATH_ELLIPSIS
+  else if FEllipsis <> leNone then
+    Result := Result or DT_END_ELLIPSIS;
+end;
+
+{ the canvas for DoDrawText: the font and color the label draws in, no background behind the letters }
+procedure TCustomLabel.PrepareTextCanvas;
+begin
+  var Style := ResolvedStyle(if Enabled then ssNormal else ssDisabled);
+  var Drawn := DrawnFont(Style, Font);
+  try
+    var Shown: TColor;
+    if ShownTextColor(Shown) then
+      Drawn.Color := Shown;
+    Canvas.Font := Drawn;
+  finally
+    Drawn.Free;
+  end;
+  Canvas.Brush.Style := bsClear;
+end;
+
+procedure TCustomLabel.DoDrawText(var Rect: TRect; Flags: Longint);
+begin
+  var Text := GetLabelText;
+  { an empty label has the height of a line }
+  if (Flags and DT_CALCRECT <> 0) and ((Text = '') or (FShowAccelChar and (Text = '&'))) then
+    Text := Text + ' ';
+  if not FShowAccelChar then
+    Flags := Flags or DT_NOPREFIX;
+  Flags := DrawTextBiDiModeFlags(Flags);
+
+  var Selecting := Canvas.Selecting;
+  PrepareTextCanvas;
+  Canvas.Selecting := True;
+  Winapi.Windows.DrawText(Canvas.Handle, PChar(Text), Length(Text), Rect, Flags);
+  Canvas.Selecting := Selecting;
+end;
+
+procedure TCustomLabel.DrawOwnText;
+begin
+  DrawGdiOnFrame(PaintTarget, Canvas, ClientRect, True, procedure
+    begin
+      PrepareTextCanvas;
+      var Box := ClientRect;
+      if FLayout <> svaTop then
+      begin
+        var Measured := Box;
+        DoDrawText(Measured, DrawTextFlags or DT_CALCRECT);
+        var Room := Box.Height - Measured.Height;
+        Box.Offset(0, if FLayout = svaBottom then Room else Room div 2);
+      end;
+      DoDrawText(Box, DrawTextFlags);
+    end);
+end;
+
 procedure TCustomLabel.DoPaint;
 const
   LBL_LEFT_PAD = CLabelMarkPad;   { 좌상단 별표(*) 공간 확보용 기본 왼쪽 여백 }
@@ -1875,28 +2017,9 @@ begin
 
   { 블링크로 숨김 상태여도 배경·테두리·필수(*) 표시는 그대로 두고 텍스트만 안 그린다 —
     컨트롤 전체가 사라졌다 나타나면 주변 레이아웃이 흔들리는 것처럼 보인다. }
-  if (FCaption <> '') and not FBlinkHidden then
+  if ((GetLabelText <> '') or DrawsItsText) and not FBlinkHidden then
   begin
     LRect := ClientRect;
-
-    { 글자색 기존값 계산 }
-    var LTextColorDefault: TColor;
-    if Enabled then
-    begin
-      LTextColorDefault := Theme('text');
-    end
-    else
-    begin
-      LTextColorDefault := Theme('text.secondary');
-    end;
-
-    { 주의: 지정한 글자색이 테마 기본을 이긴다 — 스타일시트가 <c>Fg</c> 를 정해 두었으면
-      그쪽이 다시 이긴다(아래 <c>ResolveStyleColor</c>). 손으로 준 값은 <b>기본값을 갈아
-      끼우는</b> 것이지 스타일을 덮는 것이 아니다. }
-    if FTextColor <> clNone then
-    begin
-      LTextColorDefault := FTextColor;
-    end;
 
     { 글꼴 — <b>언제나</b> 캔버스에 얹는다. 스타일이 지정한 값이 있으면 그것이 이기고,
       없으면 컨트롤의 Font 가 그대로 간다.
@@ -1917,8 +2040,13 @@ begin
       fsItalic in LFontStyle);
 
     { 투명(transparent) 글자색이면 텍스트를 그리지 않는다 }
-    if ResolveStyleColor(LStyle.Fg, LTextColorDefault, LColor) then
+    if ShownTextColor(LColor) then
     begin
+      if DrawsItsText then
+      begin
+        DrawOwnText;
+      end
+      else
       if FUseHtml then
       begin
         var LRich := RichTextRenderer;
@@ -1937,10 +2065,10 @@ begin
           var LRichStyle := RichTextStyle(LColor, Font.Name, Font.Size, SLang('system.font.mono'));
           if FLayout <> svaCenter then
           begin
-            LRichRect := PlaceText(LRichRect, RichTextSize(FCaption, LRichRect.Width, LRichStyle, CurrentPPI).cy);
+            LRichRect := PlaceText(LRichRect, RichTextSize(GetLabelText, LRichRect.Width, LRichStyle, CurrentPPI).cy);
           end;
 
-          LRich.Draw(D2D, FCaption, LRichRect, LRichStyle);
+          LRich.Draw(D2D, GetLabelText, LRichRect, LRichStyle);
         end;
       end
       else

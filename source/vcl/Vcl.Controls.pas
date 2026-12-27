@@ -12,6 +12,9 @@ uses
   System.Generics.Collections,
   Winapi.Windows,
   Winapi.Messages,
+  Win32.Graphics.Direct2D.Common,
+  Win32.Graphics.Direct2D,
+  Win32.Graphics.Dxgi.Common,
   export Vcl.WinControls,
   Vcl.Graphics,
   Vcl.WinForms,
@@ -2119,6 +2122,14 @@ procedure ApplyDisplayText(AControl: TControl; const AText: string);
 /// <remarks>오른쪽에서 왼쪽으로 읽는 컨트롤(<c>UseRightToLeftAlignment</c>)이 글자를 그리기 전에 부른다.</remarks>
 /// <param name="Alignment">바꿀 정렬.</param>
 procedure ChangeBiDiModeAlignment(var Alignment: TAlignment);
+{ What ADraw paints with GDI on ACanvas, put onto a Direct2D frame: ARect of the control, in the control's coordinates
+  and at the frame's own resolution. ATransparent False: ADraw covers all of ARect. True: GDI knows no transparency, so
+  ADraw runs twice, on black and on white - where the two are the same it covered, where they are black and white it drew
+  nothing, and between them are the smoothed edges of the letters. }
+procedure DrawGdiOnFrame(const ATarget: ID2D1RenderTarget; ACanvas: Vcl.Graphics.TCanvas; const ARect: TRect;
+  ATransparent: Boolean; const ADraw: TProc);
+{ the function ACode leads to, past the jump stubs of another package: to see whether a class overrides a method }
+function RealCodeAddress(ACode: Pointer): Pointer;
 
 /// <summary>96DPI 기준 논리값을 주어진 배율(PPI)로 올린다.</summary>
 /// <remarks>
@@ -3904,6 +3915,108 @@ begin
       Result := LBytes + 5 + PInteger(LBytes + 1)^
     else
       Exit;
+  end;
+end;
+
+procedure DrawGdiOnFrame(const ATarget: ID2D1RenderTarget; ACanvas: Vcl.Graphics.TCanvas; const ARect: TRect;
+  ATransparent: Boolean; const ADraw: TProc);
+begin
+  if ARect.IsEmpty or (ATarget = nil) then
+    Exit;
+
+  { pixels of the frame for one of the control's units }
+  var DpiX, DpiY: Single;
+  ATarget.GetDpi(DpiX, DpiY);
+  var Scale := EnsureRange(DpiX / 96, 0.25, 8);
+  var PaintWidth := Ceil(ARect.Width * Scale);
+  var PaintHeight := Ceil(ARect.Height * Scale);
+
+  var Info := Default(TBitmapInfo);
+  Info.bmiHeader.biSize := SizeOf(Info.bmiHeader);
+  Info.bmiHeader.biWidth := PaintWidth;
+  Info.bmiHeader.biHeight := -PaintHeight;
+  Info.bmiHeader.biPlanes := 1;
+  Info.bmiHeader.biBitCount := 32;
+  Info.bmiHeader.biCompression := BI_RGB;
+
+  var Bits: array[Boolean] of PCardinal := [nil, nil];
+  var Pictures: array[Boolean] of HBITMAP := [0, 0];
+  var FrameDC := ACanvas.Handle;
+  try
+    for var OnWhite := False to ATransparent do
+    begin
+      var Pixels: Pointer := nil;
+      Pictures[OnWhite] := CreateDIBSection(0, Info, DIB_RGB_COLORS, Pixels, 0, 0);
+      if Pictures[OnWhite] = 0 then
+        Exit;
+      Bits[OnWhite] := Pixels;
+      var MemoryDC := CreateCompatibleDC(0);
+      var Before := SelectObject(MemoryDC, Pictures[OnWhite]);
+      if OnWhite then
+        PatBlt(MemoryDC, 0, 0, PaintWidth, PaintHeight, WHITENESS);
+      SetGraphicsMode(MemoryDC, GM_ADVANCED);
+      var Transform := Default(XFORM);
+      Transform.eM11 := Scale;
+      Transform.eM22 := Scale;
+      Transform.eDx := -ARect.Left * Scale;
+      Transform.eDy := -ARect.Top * Scale;
+      SetWorldTransform(MemoryDC, Transform);
+
+      ACanvas.Handle := MemoryDC;
+      ACanvas.Selecting := True;
+      try
+        ADraw();
+      finally
+        ACanvas.Selecting := False;
+        ACanvas.Handle := FrameDC;
+        GdiFlush;
+        SelectObject(MemoryDC, Before);
+        DeleteDC(MemoryDC);
+      end;
+    end;
+
+    if ATransparent then
+    begin
+      { premultiplied: the picture on black, with the alpha the two tell }
+      var OnBlack := Bits[False];
+      var White := Bits[True];
+      for var I := 1 to PaintWidth * PaintHeight do
+      begin
+        var Dark := OnBlack^;
+        var Light := White^;
+        var Clear := (Integer(Light and $FF) - Integer(Dark and $FF) +
+          Integer((Light shr 8) and $FF) - Integer((Dark shr 8) and $FF) +
+          Integer((Light shr 16) and $FF) - Integer((Dark shr 16) and $FF)) div 3;
+        var Alpha := Cardinal(255 - EnsureRange(Clear, 0, 255));
+        OnBlack^ := (Alpha shl 24) or (Min((Dark shr 16) and $FF, Alpha) shl 16) or
+          (Min((Dark shr 8) and $FF, Alpha) shl 8) or Min(Dark and $FF, Alpha);
+        Inc(OnBlack);
+        Inc(White);
+      end;
+    end;
+
+    var Properties := Default(D2D1_BITMAP_PROPERTIES);
+    Properties.pixelFormat.format := DXGI_FORMAT_B8G8R8A8_UNORM;
+    Properties.pixelFormat.alphaMode := if ATransparent then D2D1_ALPHA_MODE_PREMULTIPLIED else D2D1_ALPHA_MODE_IGNORE;
+    Properties.dpiX := 96;
+    Properties.dpiY := 96;
+    var Size := Default(D2D_SIZE_U);
+    Size.width := PaintWidth;
+    Size.height := PaintHeight;
+    var Picture: ID2D1Bitmap := nil;
+    if Succeeded(ATarget.CreateBitmap(Size, Bits[False], PaintWidth * 4, Properties, Picture)) then
+    begin
+      var Destination := Default(D2D_RECT_F);
+      Destination.left := ARect.Left;
+      Destination.top := ARect.Top;
+      Destination.right := ARect.Left + PaintWidth / Scale;
+      Destination.bottom := ARect.Top + PaintHeight / Scale;
+      ATarget.DrawBitmap(Picture, @Destination);
+    end;
+  finally
+    for var OnWhite := False to True do
+      if Pictures[OnWhite] <> 0 then
+        DeleteObject(Pictures[OnWhite]);
   end;
 end;
 

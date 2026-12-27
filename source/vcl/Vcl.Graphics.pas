@@ -259,6 +259,8 @@ type
     FBrush: TBrush;
     FPen: TPen;
     FFontHandle: HFONT;
+    FSelecting: Boolean;
+    FSelected: Boolean;
     FPenPos: TPoint;
     FCopyMode: TCopyMode;
     FOnChange: TNotifyEvent;
@@ -277,6 +279,7 @@ type
     procedure CreateHandle; virtual;
     procedure RequiredState;
     procedure ReleaseFont;
+    procedure SetSelecting(AValue: Boolean);
     { something was drawn (Delphi): a bitmap tells who holds it, through its own OnChange }
     procedure Changed; virtual;
   public
@@ -319,6 +322,10 @@ type
     procedure StretchDraw(const ARect: TRect; AGraphic: TGraphic);
     procedure CopyRect(const ADest: TRect; ASource: TCanvas; const ASourceRect: TRect);
     property Handle: HDC read GetHandle write SetHandle;
+    { reading Handle puts the font, brush and pen on the device context after they changed, as Delphi does: for code
+      that calls DrawText(Canvas.Handle, ...). False (the default) for the canvas of a control painted by Direct2D,
+      where they would be made for nothing }
+    property Selecting: Boolean read FSelecting write SetSelecting;
     function HandleAllocated: Boolean;
     { the raster operation CopyRect uses, and a bitmap drawn here that is neither transparent nor has alpha }
     property CopyMode: TCopyMode read FCopyMode write FCopyMode default cmSrcCopy;
@@ -1296,7 +1303,14 @@ begin
   begin
     ReleaseFont;
     FHandle := AValue;
+    FSelected := False;
   end;
+end;
+
+procedure TCanvas.SetSelecting(AValue: Boolean);
+begin
+  FSelecting := AValue;
+  FSelected := False;
 end;
 
 procedure TCanvas.CreateHandle;
@@ -1307,6 +1321,12 @@ function TCanvas.GetHandle: HDC;
 begin
   if FHandle = 0 then
     CreateHandle;
+  { once until one of them changes: an object the caller selects itself stays }
+  if FSelecting and not FSelected then
+  begin
+    RequiredState;
+    FSelected := True;
+  end;
   Result := FHandle;
 end;
 
@@ -1317,6 +1337,7 @@ end;
 
 procedure TCanvas.ObjectChanged(Sender: TObject);
 begin
+  FSelected := False;
   if Sender = FFont then
     ReleaseFont;
   if Assigned(FOnChange) then
@@ -1389,6 +1410,7 @@ begin
   if FHandle = 0 then
     Exit;
   ReleaseFont;
+  FSelected := False;
   SelectObject(FHandle, GetStockObject(SYSTEM_FONT));
   SelectObject(FHandle, GetStockObject(HOLLOW_BRUSH));
   SelectObject(FHandle, GetStockObject(BLACK_PEN));
