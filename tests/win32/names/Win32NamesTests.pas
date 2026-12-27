@@ -7,6 +7,7 @@ uses
   System.SysUtils,
   Winapi.Windows,
   Winapi.TlHelp32,
+  Winapi.CommCtrl,
   Winapi.CommDlg,
   Winapi.ShellAPI,
   Winapi.RichEdit,
@@ -55,6 +56,8 @@ type
     procedure AnsiWithAWindow_Compiles;
     { TShellExecuteInfo.Wnd was not there: Delphi's names of fields the SDK calls something else (2026-12-27) }
     procedure FieldsByDelphisNames;
+    { TToolInfo was only TTTTOOLINFO, LPSTR_TEXTCALLBACK was not there (2026-12-27) }
+    procedure ToolInfo_InAToolTip;
     { the name without a letter is the W function's still }
     procedure PlainNamesAreWide;
   end;
@@ -481,6 +484,39 @@ procedure TWin32NamesTests.EnvironmentOfTheRtl;
 begin
   Chk.IsTrue(GetEnvironmentVariableCount > 5, 'the count');
   Chk.IsTrue(GetEnvironmentString(1) <> '', 'the first');
+end;
+
+procedure TWin32NamesTests.ToolInfo_InAToolTip;
+begin
+  Chk.AreEqual(72, SizeOf(TToolInfo), 'commctrl.h''s size with lpReserved');
+  Chk.AreEqual(NativeInt(-1), NativeInt(LPSTR_TEXTCALLBACK), 'the callback');
+  Chk.AreEqual(NativeInt(-1), NativeInt(LPSTR_TEXTCALLBACKA), 'the ANSI one');
+
+  InitCommonControls;
+  var Tip := CreateWindowEx(0, TOOLTIPS_CLASS, nil, WS_POPUP, 0, 0, 0, 0, 0, 0, HInstance, nil);
+  Chk.IsTrue(Tip <> 0, 'a tooltip');
+  try
+    var Info := Default(TToolInfo);
+    Info.cbSize := SizeOf(TToolInfo);
+    Info.hwnd := Tip;
+    Info.uId := 7;
+    Info.Rect := Rect(1, 2, 30, 40);
+    Info.hInst := HInstance;
+    Info.lpszText := 'the tip';
+    Chk.IsTrue(SendMessage(Tip, TTM_ADDTOOL, 0, LPARAM(PToolInfo(@Info))) <> 0, 'added');
+    Chk.AreEqual(1, Integer(SendMessage(Tip, TTM_GETTOOLCOUNT, 0, 0)), 'one tool');
+
+    var Buffer: array[0..79] of Char;
+    var Found := Default(TToolInfoW);
+    Found.cbSize := SizeOf(Found);
+    Found.lpszText := @Buffer[0];
+    Chk.IsTrue(SendMessage(Tip, TTM_ENUMTOOLS, 0, LPARAM(@Found)) <> 0, 'read back');
+    Chk.AreEqual('the tip', string(PChar(@Buffer[0])), 'the text');
+    Chk.AreEqual(7, Integer(Found.uId), 'uId');
+    Chk.AreEqual(40, Found.Rect.Bottom, 'Rect');
+  finally
+    DestroyWindow(Tip);
+  end;
 end;
 
 procedure TWin32NamesTests.Types;

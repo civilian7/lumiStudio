@@ -174,7 +174,8 @@
     "LPFNCCINFO", "LPFNCCSIZETOTEXT", "LPFNCCSTYLE", "LPFNPSPCALLBACK", "LPOCNCONNPROC", "LPSERVICE_MAIN_FUNCTION", "SERVICE_MAIN_FUNCTION"
   ],
   // (and the metafile records whose Delphi name is not the SDK's)
-  "delphiNames": { "DeviceModeW": "DEVMODEW", "DeviceMode": "DEVMODEW",
+  "delphiNames": { "ToolInfoA": "TTTOOLINFOA", "ToolInfoW": "TTTOOLINFOW", "ToolInfo": "TTTOOLINFOW",
+    "DeviceModeW": "DEVMODEW", "DeviceMode": "DEVMODEW",
     "EMRExtTextOut": "EMREXTTEXTOUTA", "EMRPolyTextOut": "EMRPOLYTEXTOUTA", "EMRExtCreateFontIndirect": "EMREXTCREATEFONTINDIRECTW",
     "EMRSelectColorSpace": "EMRSETCOLORSPACE", "EMGradientFill": "EMRGRADIENTFILL" },
   // C's structure tags that Delphi's Winapi.Windows declares (tagENHMETARECORD(P^).iType)

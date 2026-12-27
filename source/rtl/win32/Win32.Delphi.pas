@@ -7587,6 +7587,9 @@ type
   TuserSTGMEDIUM = userSTGMEDIUM;
   Tval_context = val_context;
   Tvalcontext = val_context;
+  TToolInfoA = TTTOOLINFOA;
+  TToolInfoW = TTTOOLINFOW;
+  TToolInfo = TTTOOLINFOW;
   TDeviceModeW = DEVMODEW;
   TDeviceMode = DEVMODEW;
   TEMRExtTextOut = EMREXTTEXTOUTA;
@@ -14446,6 +14449,9 @@ type
   PuserSTGMEDIUMSTGMEDIUMUNION = ^userSTGMEDIUM_STGMEDIUM_UNION;
   PuserSTGMEDIUM = ^userSTGMEDIUM;
   Pvalcontext = ^val_context;
+  PToolInfoA = ^TTTOOLINFOA;
+  PToolInfoW = ^TTTOOLINFOW;
+  PToolInfo = ^TTTOOLINFOW;
   PDeviceModeW = ^DEVMODEW;
   PDeviceMode = ^DEVMODEW;
   PEMRExtTextOut = ^EMREXTTEXTOUTA;

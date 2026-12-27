@@ -15,6 +15,13 @@ uses
   export Win32.UI.Shell,
   export Win32.Delphi;
 
+const
+  { commctrl.h's, not in the metadata: given as an item's text, the control asks for the text when it shows it
+    (TTN_GETDISPINFO, LVN_GETDISPINFO, TVN_GETDISPINFO) }
+  LPSTR_TEXTCALLBACKA = PAnsiChar(-1);
+  LPSTR_TEXTCALLBACKW = PWideChar(-1);
+  LPSTR_TEXTCALLBACK = LPSTR_TEXTCALLBACKW;
+
 implementation
 
 end.
