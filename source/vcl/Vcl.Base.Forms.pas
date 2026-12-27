@@ -2941,6 +2941,7 @@ begin
   if Assigned(TitleBar) or not WantsDialogTitleBar then
     Exit;
   var Bar := TTitleBar.Create(Self);
+  Bar.KeepsPlace := True;
   Bar.Parent := Self;
   { first among the aligned children: above anything else at the top }
   Bar.SendToBack;

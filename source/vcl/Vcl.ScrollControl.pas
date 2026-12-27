@@ -50,7 +50,9 @@ type
   /// <summary>스크롤 힌트 요청 이벤트 (Vcl.ScrollController 재노출)</summary>
   TScrollHintEvent = Vcl.ScrollController.TScrollHintEvent;
 
-  TScrollControl = class;
+  TScrollBars = class;
+  TSyncBarsEvent = procedure of object;
+  TStripColorEvent = function: TColor of object;
 
   /// <summary>
   ///   행 목록 컨트롤의 <b>홀수/짝수 행 배경색</b> 설정. <see cref="TScrollControl"/> 수준에서
@@ -103,7 +105,7 @@ type
   /// </summary>
   TScrollStrip = class(TCustomControl)
   private
-    FHost: TScrollControl;
+    FBars: TScrollBars;
     procedure CMMouseEnter(var AMsg: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
   protected
@@ -114,8 +116,59 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   public
     /// <summary>호스트에 종속된 스트립을 만듭니다. Owner/Parent 는 모두 호스트입니다.</summary>
-    /// <param name="AHost">스크롤 상태를 소유한 호스트 컨트롤.</param>
-    constructor CreateFor(AHost: TScrollControl); reintroduce;
+    /// <param name="ABars">스크롤 상태를 든 막대 한 벌.</param>
+    constructor CreateFor(ABars: TScrollBars); reintroduce;
+  end;
+
+  /// <summary>
+  ///   컨트롤 하나의 스크롤바 둘을 전용 자식(<see cref="TScrollStrip"/>)으로 그리고, 안쪽 것을 보이는 자리로 굴린다.
+  ///   <see cref="TScrollControl"/> 과 스스로 스크롤하는 폼이 함께 쓴다.
+  /// </summary>
+  TScrollBars = class
+  private
+    FOwner: Vcl.Base.Controls.TControl;
+    FController: TScrollController;
+    FHStrip: TScrollStrip;
+    FVStrip: TScrollStrip;
+    FInner: Vcl.Base.Controls.TControl;
+    FHasKept: Boolean;
+    FPlacing: Boolean;
+    FTakesRoom: Boolean;
+    FOnSync: TSyncBarsEvent;
+    FOnStripColor: TStripColorEvent;
+    procedure PlaceOne(var AStrip: TScrollStrip; AVertical, AShown: Boolean);
+  public
+    constructor Create(AOwner: Vcl.Base.Controls.TControl; AController: TScrollController);
+    /// <summary>뷰포트를 지금 크기에 맞춘다(<see cref="OnSync"/>).</summary>
+    procedure Sync;
+    /// <summary>띠를 만들고, 스크롤 상태에 맞춰 놓고 감춘다.</summary>
+    procedure Place;
+    procedure Hide;
+    /// <summary>띠를 없앤다. 다시 필요하면 <see cref="Place"/> 가 만든다.</summary>
+    procedure Discard;
+    procedure Invalidate;
+    function  StripColor: TColor;
+    /// <summary>포커스가 <paramref name="ATarget"/> 에 온 것이 그 칸을 마우스로 누른 때문인지 — 그때는 굴리지 않는다.</summary>
+    function  PressedByMouse(ATarget: Vcl.Base.Controls.TControl): Boolean;
+    /// <summary>안쪽 어디에 있든 <paramref name="ATarget"/> 이 보이게 꼭 필요한 만큼만 굴린다.</summary>
+    /// <param name="ATarget">보일 컨트롤.</param>
+    /// <param name="AWithGroups">
+    ///   True(포커스를 따라갈 때)면 그것을 담은 묶음 가운데 화면에 다 들어가는 가장 바깥 것을 통째로 보이고, 이미 다 보이면
+    ///   그대로 두며, 막대를 쓰는 방향으로만 굴린다. False 면 그것만 보인다.
+    /// </param>
+    /// <param name="AMarginX">왼쪽·오른쪽에 남길 자리.</param>
+    /// <param name="AMarginY">위·아래에 남길 자리.</param>
+    procedure Reveal(ATarget: Vcl.Base.Controls.TControl; AWithGroups: Boolean; AMarginX: Integer = 0;
+      AMarginY: Integer = 0);
+    property Controller: TScrollController read FController;
+    /// <summary>내용을 담고 주인을 채우는 판(대화상자의 <c>ContentPanel</c>). 폼에서만 쓴다.</summary>
+    property Inner: Vcl.Base.Controls.TControl read FInner write FInner;
+    /// <summary><c>KeepsPlace</c> 인 자식은 굴러가지 않는다 — 폼에서만.</summary>
+    property HasKept: Boolean read FHasKept write FHasKept;
+    /// <summary>컨트롤러의 뷰포트에 막대의 자리가 들어 있는지 — 보이는 곳은 그만큼 좁다.</summary>
+    property TakesRoom: Boolean read FTakesRoom write FTakesRoom;
+    property OnSync: TSyncBarsEvent read FOnSync write FOnSync;
+    property OnStripColor: TStripColorEvent read FOnStripColor write FOnStripColor;
   end;
 
   /// <summary>
@@ -143,10 +196,8 @@ type
     procedure SetAlternateRows(const AValue: TAlternateRows);
   private
     FScroll: TScrollController;
-    FHStrip: TScrollStrip;
-    FVStrip: TScrollStrip;
+    FBars: TScrollBars;
     FScrollBarWindowed: Boolean;
-    FUpdatingStrips: Boolean;
     FHintWnd: THintWindow;
 
     { 터치 팬(끌어서 스크롤) — 직전 접점 좌표. GID_PAN 은 <b>절대 좌표</b>를 주므로
@@ -186,6 +237,8 @@ type
     procedure SetScrollTop(AValue: Integer);
     procedure ScrollNotify(Sender: TObject);
     procedure SyncViewport;
+    { ScrollStripBgColor 는 virtual 이라 만들 때 걸어 두지 못한다 }
+    function  StripColor: TColor;
   protected
     FEmptyText: string;
     procedure SetEmptyText(const AValue: string);
@@ -272,6 +325,8 @@ type
     ///   기본은 <c>Theme('bg')</c> — 배경을 달리 칠하는 파생이 오버라이드합니다.
     /// </summary>
     function  ScrollStripBgColor: TColor; virtual;
+    /// <summary>스크롤 상태와 그 막대 한 벌 — 내용을 굴리는 것(<c>Vcl.ScrollContent</c>)이 쓴다.</summary>
+    property ScrollBars: TScrollBars read FBars;
     /// <summary>포커스가 <paramref name="ATarget"/> 에 온 것이 그 칸을 마우스로 누른 때문인지 — 그때는 굴리지 않는다.</summary>
     function PressedByMouse(ATarget: Vcl.Base.Controls.TControl): Boolean;
 
@@ -479,19 +534,19 @@ const
 
 {$REGION 'TScrollStrip'}
 
-constructor TScrollStrip.CreateFor(AHost: TScrollControl);
+constructor TScrollStrip.CreateFor(ABars: TScrollBars);
 begin
   { Owner 를 호스트로 두어 수명은 호스트가 책임진다. Name 을 비워 두면 .dfm 스트리밍
     대상이 되지 않으므로(스트리밍은 이름 있는 컴포넌트만) 디자인타임에 새어 나가지 않는다. }
-  inherited Create(AHost);
+  inherited Create(ABars.FOwner);
 
-  FHost := AHost;
+  FBars := ABars;
 
   SetSubComponent(True);
   TabStop := False;
 
   { Parent 를 가장 먼저 지정한다 — 이후 SetBounds/Visible 이 핸들을 요구한다. }
-  Parent := AHost;
+  Parent := ABars.FOwner;
   Visible := False;
 end;
 
@@ -499,7 +554,10 @@ procedure TScrollStrip.CMMouseEnter(var AMsg: TMessage);
 begin
   inherited;
 
-  FHost.FScroll.MouseEnter;
+  if Assigned(FBars.FController) then
+  begin
+    FBars.FController.MouseEnter;
+  end;
   Invalidate;
 end;
 
@@ -507,15 +565,18 @@ procedure TScrollStrip.CMMouseLeave(var AMsg: TMessage);
 begin
   inherited;
 
-  FHost.FScroll.MouseLeave;
+  if Assigned(FBars.FController) then
+  begin
+    FBars.FController.MouseLeave;
+  end;
   Invalidate;
 end;
 
 function TScrollStrip.DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer;
   AMousePos: TPoint): Boolean;
 begin
-  FHost.SyncViewport;
-  Result := FHost.FScroll.MouseWheel(AShift, AWheelDelta);
+  FBars.Sync;
+  Result := FBars.FController.MouseWheel(AShift, AWheelDelta);
 end;
 
 procedure TScrollStrip.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
@@ -523,21 +584,21 @@ begin
   { 컨트롤러는 호스트 클라이언트 좌표로 계산하므로 스트립 원점만큼 되돌려 넘긴다.
     호스트의 MouseDown 이 아니라 컨트롤러로 곧장 보내는 이유는, 이 클릭이 호스트의
     항목 선택 같은 자체 로직까지 건드리면 안 되기 때문이다. }
-  FHost.SyncViewport;
-  FHost.FScroll.MouseDown(AButton, AShift, AX + Left, AY + Top);
+  FBars.Sync;
+  FBars.FController.MouseDown(AButton, AShift, AX + Left, AY + Top);
   Invalidate;
 end;
 
 procedure TScrollStrip.MouseMove(AShift: TShiftState; AX, AY: Integer);
 begin
-  FHost.SyncViewport;
-  FHost.FScroll.MouseMove(AShift, AX + Left, AY + Top);
+  FBars.Sync;
+  FBars.FController.MouseMove(AShift, AX + Left, AY + Top);
   Invalidate;
 end;
 
 procedure TScrollStrip.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
-  FHost.FScroll.MouseUp(AButton, AShift, AX + Left, AY + Top);
+  FBars.FController.MouseUp(AButton, AShift, AX + Left, AY + Top);
   Invalidate;
 end;
 
@@ -545,16 +606,277 @@ procedure TScrollStrip.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { 스트립은 불투명하다 — 띠에 걸친 자식은 여기서 잘려 보인다. 네이티브 스크롤바가
     논클라이언트 영역이라 자식이 잘려 보이던 것과 같은 결과다(의도한 동작). }
-  D2D.FillRect(ClientRect, FHost.ScrollStripBgColor);
+  D2D.FillRect(ClientRect, FBars.StripColor);
 
   { 호스트 클라이언트 좌표계로 옮겨 컨트롤러가 계산한 위치 그대로 그린다.
     반대쪽 바는 스트립 밖이라 윈도우 클리핑으로 잘린다. }
   D2D.TranslateBy(-Left, -Top);
   try
-    FHost.SyncViewport;
-    FHost.FScroll.Paint(D2D);
+    FBars.Sync;
+    FBars.FController.Paint(D2D);
   finally
     D2D.PopTransform;
+  end;
+end;
+
+{$ENDREGION}
+
+{$REGION 'TScrollBars'}
+
+constructor TScrollBars.Create(AOwner: Vcl.Base.Controls.TControl; AController: TScrollController);
+begin
+  inherited Create;
+
+  FOwner := AOwner;
+  FController := AController;
+end;
+
+procedure TScrollBars.Sync;
+begin
+  if Assigned(FOnSync) then
+  begin
+    FOnSync();
+  end;
+end;
+
+function TScrollBars.StripColor: TColor;
+begin
+  Result := if Assigned(FOnStripColor) then FOnStripColor() else Theme('bg');
+end;
+
+{ 바뀐 것이 있을 때만 옮기고 올린다. 주의: 그릴 때마다 불리는데 SetBounds·BringToFront 는 값이 같아도
+  다시 그리기를 부른다 — 그냥 부르면 그리기가 끝없이 되풀이되고, 게시된 그리기에 밀려 마우스 입력이 오지 않는다. }
+procedure PlaceStrip(AStrip: TControl; const ARect: TRect);
+begin
+  if AStrip.BoundsRect <> ARect then
+  begin
+    AStrip.SetBounds(ARect.Left, ARect.Top, ARect.Width, ARect.Height);
+  end;
+
+  AStrip.Visible := True;
+
+  var LParent := AStrip.Parent;
+  if Assigned(LParent) and (LParent.Controls[LParent.ControlCount - 1] <> AStrip) then
+  begin
+    { 띠가 둘이면 둘 다 맨 위일 수는 없다 — 위에 다른 띠만 있으면 그대로 둔다(번갈아 올리면 또 되풀이된다). }
+    for var I := LParent.ControlCount - 1 downto 0 do
+    begin
+      if LParent.Controls[I] = AStrip then
+      begin
+        Exit;
+      end;
+
+      if not (LParent.Controls[I] is TScrollStrip) then
+      begin
+        Break;
+      end;
+    end;
+
+    AStrip.BringToFront;
+  end;
+end;
+
+procedure TScrollBars.PlaceOne(var AStrip: TScrollStrip; AVertical, AShown: Boolean);
+begin
+  if AShown then
+  begin
+    if not Assigned(AStrip) then
+    begin
+      AStrip := TScrollStrip.CreateFor(Self);
+    end;
+
+    { 띠 영역은 컨트롤러·렌더러에게 묻는다 — 모서리 겹침을 덜어 낸 자리이고, 확장(호버·끌기)
+      중에는 안쪽으로 넓어진 자리다. 스트립은 제 창 밖에 그릴 수 없으므로 창 자체를 넓혀야
+      넓어진 띠가 자식 위에 겹쳐 보인다. }
+    PlaceStrip(AStrip, TScrollBarRenderer.ActiveBounds(FController.BarState(AVertical)));
+  end
+  else
+  if Assigned(AStrip) then
+  begin
+    AStrip.Visible := False;
+  end;
+end;
+
+procedure TScrollBars.Place;
+begin
+  { 스트립을 만들거나 옮기면 Parent 의 배치가 다시 돌고, 거기서 콘텐츠 크기를 재계산하며 여기로 되돌아온다 —
+    재진입을 막는다. }
+  if FPlacing or (csDestroying in FOwner.ComponentState) then
+  begin
+    Exit;
+  end;
+
+  FPlacing := True;
+  try
+    Sync;
+    PlaceOne(FVStrip, True, FController.HasV);
+    PlaceOne(FHStrip, False, FController.HasH);
+  finally
+    FPlacing := False;
+  end;
+end;
+
+procedure TScrollBars.Hide;
+begin
+  if Assigned(FVStrip) then
+  begin
+    FVStrip.Visible := False;
+  end;
+
+  if Assigned(FHStrip) then
+  begin
+    FHStrip.Visible := False;
+  end;
+end;
+
+procedure TScrollBars.Discard;
+begin
+  FreeAndNil(FVStrip);
+  FreeAndNil(FHStrip);
+end;
+
+procedure TScrollBars.Invalidate;
+begin
+  if Assigned(FVStrip) and FVStrip.Visible then
+  begin
+    FVStrip.Invalidate;
+  end;
+
+  if Assigned(FHStrip) and FHStrip.Visible then
+  begin
+    FHStrip.Invalidate;
+  end;
+end;
+
+function TScrollBars.PressedByMouse(ATarget: Vcl.Base.Controls.TControl): Boolean;
+
+  function Holds(AOuter, AInner: Vcl.Base.Controls.TControl): Boolean;
+  begin
+    while Assigned(AInner) and (AInner <> AOuter) do
+    begin
+      AInner := AInner.Parent;
+    end;
+    Result := Assigned(AInner);
+  end;
+
+begin
+  var LPressed := FOwner.MouseTarget;
+  { 바깥 상자를 누른 처리기가 칸으로 포커스를 옮긴 것은 누른 것이 아니다 }
+  Result := Assigned(LPressed) and (LPressed <> FOwner) and Holds(FOwner, LPressed) and
+    (Holds(ATarget, LPressed) or Holds(LPressed, ATarget));
+end;
+
+procedure TScrollBars.Reveal(ATarget: Vcl.Base.Controls.TControl; AWithGroups: Boolean; AMarginX, AMarginY: Integer);
+
+  { 한 방향으로 얼마나 굴릴지. AStarts·AEnds 는 보일 것부터 바깥 묶음까지의 자리다 }
+  function Delta(const AStarts, AEnds: TArray<Single>; AView, AMargin: Integer): Integer;
+  begin
+    { 포커스를 따라갈 때는 이미 다 보이면 그대로 둔다 }
+    if AWithGroups and (AStarts[0] >= 0) and (AEnds[0] <= AView) then
+    begin
+      Exit(0);
+    end;
+
+    var LShown := 0;
+    for var I := 1 to High(AStarts) do
+    begin
+      if AEnds[I] - AStarts[I] <= AView then
+      begin
+        LShown := I;
+      end;
+    end;
+
+    { 끝이 보이는 만큼만 가되, 시작은 언제나 보인다 }
+    var LStart := Floor(AStarts[LShown]) - AMargin;
+    var LEnd := Ceil(AEnds[LShown]) + AMargin;
+    Result := if LStart < 0 then LStart else Min(LStart, Max(0, LEnd - AView));
+  end;
+
+begin
+  if not Assigned(ATarget) or (ATarget = FOwner) then
+  begin
+    Exit;
+  end;
+
+  Sync;
+
+  { 막대의 자리는 보이는 곳이 아니다 }
+  var LView := FController.ViewportRect;
+  if FTakesRoom and FController.HasV then
+  begin
+    LView.Width := LView.Width - FController.EffectiveScrollBarWidth;
+  end;
+  if FTakesRoom and FController.HasH then
+  begin
+    LView.Height := LView.Height - FController.EffectiveScrollBarWidth;
+  end;
+
+  if LView.IsEmpty then
+  begin
+    { 아직 보이는 곳이 없다 — 크기를 모르고 굴리면 엉뚱한 데로 간다 }
+    Exit;
+  end;
+
+  var LLefts, LTops, LRights, LBottoms: TArray<Single>;
+  var LItem := ATarget;
+  while Assigned(LItem) and (LItem <> FOwner) do
+  begin
+    var LHolder := LItem.Parent;
+
+    if FHasKept and (LItem <> FInner) and ((LHolder = FInner) or (LHolder = FOwner)) and LItem.KeepsPlace then
+    begin
+      { 굴러가지 않는 것(메뉴 막대·상태 표시줄) 안의 것이다 }
+      Exit;
+    end;
+
+    if (Length(LLefts) = 0) or (AWithGroups and (LItem <> FInner)) then
+    begin
+      LLefts := LLefts + [Single(0)];
+      LTops := LTops + [Single(0)];
+      LRights := LRights + [Single(LItem.Width)];
+      LBottoms := LBottoms + [Single(LItem.Height)];
+    end;
+
+    { 안쪽 상자가 가린 데는 보일 수 없으니 자리로 치지 않는다 }
+    for var I := 0 to High(LTops) do
+    begin
+      LLefts[I] := LLefts[I] + LItem.Left;
+      LTops[I] := LTops[I] + LItem.Top;
+      LRights[I] := LRights[I] + LItem.Left;
+      LBottoms[I] := LBottoms[I] + LItem.Top;
+      if (LHolder is TScrollControl) and (LHolder <> FOwner) then
+      begin
+        LLefts[I] := EnsureRange(LLefts[I], 0, LHolder.Width);
+        LTops[I] := EnsureRange(LTops[I], 0, LHolder.Height);
+        LRights[I] := EnsureRange(LRights[I], 0, LHolder.Width);
+        LBottoms[I] := EnsureRange(LBottoms[I], 0, LHolder.Height);
+      end;
+    end;
+
+    LItem := LHolder;
+  end;
+
+  if not Assigned(LItem) then
+  begin
+    Exit;
+  end;
+
+  for var I := 0 to High(LTops) do
+  begin
+    LLefts[I] := LLefts[I] - LView.Left;
+    LTops[I] := LTops[I] - LView.Top;
+    LRights[I] := LRights[I] - LView.Left;
+    LBottoms[I] := LBottoms[I] - LView.Top;
+  end;
+
+  { 포커스를 따라갈 때는 막대를 쓰는 방향으로만 굴린다 }
+  if not AWithGroups or (FController.ScrollBarVisible in [sbvVertical, sbvBoth]) then
+  begin
+    FController.OffsetY := FController.OffsetY + Delta(LTops, LBottoms, LView.Height, AMarginY);
+  end;
+  if not AWithGroups or (FController.ScrollBarVisible in [sbvHorizontal, sbvBoth]) then
+  begin
+    FController.OffsetX := FController.OffsetX + Delta(LLefts, LRights, LView.Width, AMarginX);
   end;
 end;
 
@@ -692,6 +1014,9 @@ begin
   FScroll := TScrollController.Create(Self);
   FScroll.OnScroll := ScrollNotify;
   FScroll.OnScrollInfo := ScrollInfoNotify;
+  FBars := TScrollBars.Create(Self, FScroll);
+  FBars.OnSync := SyncViewport;
+  FBars.OnStripColor := StripColor;
   FScroll.MarkSender := Self;   // 이벤트 Sender 는 내부 컨트롤러가 아니라 이 컨트롤이어야 한다
 
   FAlternateRows := TAlternateRows.Create(Self);
@@ -791,8 +1116,12 @@ end;
 destructor TScrollControl.Destroy;
 begin
   FreeAndNil(FHintWnd);
+  FBars.FController := nil;
   FreeAndNil(FScroll);
   inherited;
+
+  { 띠는 inherited 에서 풀린다 }
+  FreeAndNil(FBars);
 
   { inherited 소멸 중 Paint 경로가 FAlternateRows 를 만질 수 있으므로 이후에 해제한다
     (TBorderedControl 의 FBorder 와 같은 순서). }
@@ -1104,6 +1433,11 @@ begin
   ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), Result);
 end;
 
+function TScrollControl.StripColor: TColor;
+begin
+  Result := ScrollStripBgColor;
+end;
+
 procedure TScrollControl.SetScrollBarWindowed(AValue: Boolean);
 begin
   if FScrollBarWindowed = AValue then
@@ -1112,113 +1446,22 @@ begin
   end;
 
   FScrollBarWindowed := AValue;
+  FBars.TakesRoom := AValue;
 
   if not FScrollBarWindowed then
   begin
-    FreeAndNil(FVStrip);
-    FreeAndNil(FHStrip);
+    FBars.Discard;
   end;
 
   UpdateScrollStrips;
   Invalidate;
 end;
 
-{ 바뀐 것이 있을 때만 옮기고 올린다. 주의: 그릴 때마다 불리는데 SetBounds·BringToFront 는 값이 같아도
-  다시 그리기를 부른다 — 그냥 부르면 그리기가 끝없이 되풀이되고, 게시된 그리기에 밀려 마우스 입력이 오지 않는다. }
-procedure PlaceStrip(AStrip: TControl; const ARect: TRect);
-begin
-  if AStrip.BoundsRect <> ARect then
-  begin
-    AStrip.SetBounds(ARect.Left, ARect.Top, ARect.Width, ARect.Height);
-  end;
-
-  AStrip.Visible := True;
-
-  var LParent := AStrip.Parent;
-  if Assigned(LParent) and (LParent.Controls[LParent.ControlCount - 1] <> AStrip) then
-  begin
-    { 띠가 둘이면 둘 다 맨 위일 수는 없다 — 위에 다른 띠만 있으면 그대로 둔다(번갈아 올리면 또 되풀이된다). }
-    for var I := LParent.ControlCount - 1 downto 0 do
-    begin
-      if LParent.Controls[I] = AStrip then
-      begin
-        Exit;
-      end;
-
-      if not (LParent.Controls[I] is TScrollStrip) then
-      begin
-        Break;
-      end;
-    end;
-
-    AStrip.BringToFront;
-  end;
-end;
-
 procedure TScrollControl.UpdateScrollStrips;
 begin
-  if not FScrollBarWindowed then
+  if FScrollBarWindowed and HandleAllocated then
   begin
-    Exit;
-  end;
-
-  { 스트립을 만들거나 옮기면 Parent 의 AlignControls 가 다시 돌고, 파생(TScrollBox)은
-    거기서 콘텐츠 크기를 재계산하며 여기로 되돌아온다 — 재진입을 막는다. }
-  if FUpdatingStrips then
-  begin
-    Exit;
-  end;
-
-  if not HandleAllocated then
-  begin
-    Exit;
-  end;
-
-  if csDestroying in ComponentState then
-  begin
-    Exit;
-  end;
-
-  FUpdatingStrips := True;
-  try
-    SyncViewport;
-
-    { 띠 영역은 컨트롤러·렌더러에게 묻는다 — 모서리 겹침을 덜어 낸 자리이고, 확장(호버·끌기)
-      중에는 안쪽으로 넓어진 자리다. 스트립은 제 창 밖에 그릴 수 없으므로 창 자체를 넓혀야
-      넓어진 띠가 자식 위에 겹쳐 보인다. }
-    if HasVScroll then
-    begin
-      if not Assigned(FVStrip) then
-      begin
-        FVStrip := TScrollStrip.CreateFor(Self);
-      end;
-
-      var LVRect := TScrollBarRenderer.ActiveBounds(FScroll.BarState(True));
-      PlaceStrip(FVStrip, LVRect);
-    end
-    else
-    if Assigned(FVStrip) then
-    begin
-      FVStrip.Visible := False;
-    end;
-
-    if HasHScroll then
-    begin
-      if not Assigned(FHStrip) then
-      begin
-        FHStrip := TScrollStrip.CreateFor(Self);
-      end;
-
-      var LHRect := TScrollBarRenderer.ActiveBounds(FScroll.BarState(False));
-      PlaceStrip(FHStrip, LHRect);
-    end
-    else
-    if Assigned(FHStrip) then
-    begin
-      FHStrip.Visible := False;
-    end;
-  finally
-    FUpdatingStrips := False;
+    FBars.Place;
   end;
 end;
 
@@ -1456,15 +1699,7 @@ end;
 procedure TScrollControl.InvalidateScrollStrips;
 begin
   { 스트립 모드에서는 스크롤바가 호스트가 아니라 스트립 표면에 있으므로 별도로 무효화한다. }
-  if Assigned(FVStrip) and FVStrip.Visible then
-  begin
-    FVStrip.Invalidate;
-  end;
-
-  if Assigned(FHStrip) and FHStrip.Visible then
-  begin
-    FHStrip.Invalidate;
-  end;
+  FBars.Invalidate;
 end;
 
 procedure TScrollControl.ScrollNotify(Sender: TObject);
@@ -1566,128 +1801,19 @@ end;
 
 procedure TScrollControl.RevealChild(AChild: TControl);
 begin
-  if not Assigned(AChild) or (AChild.Parent <> Self) then
-  begin
-    Exit;
-  end;
-
-  { 자식 좌표는 이미 스크롤이 반영된 클라이언트 좌표다 — 위로 벗어났으면 그만큼 올리고,
-    아래로 벗어났으면 아래 변이 보이는 만큼 내린다. }
-  var LView := ClientHeight;
-  if AChild.Top < 0 then
-  begin
-    ScrollTop := ScrollTop + AChild.Top;
-  end
-  else
-  if AChild.Top + AChild.Height > LView then
-  begin
-    ScrollTop := ScrollTop + (AChild.Top + AChild.Height - LView);
-  end;
+  RevealInside(AChild);
 end;
 
 function TScrollControl.PressedByMouse(ATarget: Vcl.Base.Controls.TControl): Boolean;
-
-  function Holds(AOuter, AInner: Vcl.Base.Controls.TControl): Boolean;
-  begin
-    while Assigned(AInner) and (AInner <> AOuter) do
-    begin
-      AInner := AInner.Parent;
-    end;
-    Result := Assigned(AInner);
-  end;
-
 begin
-  var LPressed := MouseTarget;
-  { 바깥 상자를 누른 처리기가 칸으로 포커스를 옮긴 것은 누른 것이 아니다 }
-  Result := Assigned(LPressed) and (LPressed <> Self) and Holds(Self, LPressed) and
-    (Holds(ATarget, LPressed) or Holds(LPressed, ATarget));
+  Result := FBars.PressedByMouse(ATarget);
 end;
 
 procedure TScrollControl.RevealInside(ATarget: Vcl.Base.Controls.TControl);
-
-  { 한 방향으로 얼마나 굴릴지. AStarts·AEnds 는 칸부터 바깥 묶음까지의 자리다 }
-  function Delta(const AStarts, AEnds: TArray<Single>; AView: Integer): Integer;
-  begin
-    if (AStarts[0] >= 0) and (AEnds[0] <= AView) then
-    begin
-      Exit(0);
-    end;
-
-    var LShown := 0;
-    for var I := 1 to High(AStarts) do
-    begin
-      if AEnds[I] - AStarts[I] <= AView then
-      begin
-        LShown := I;
-      end;
-    end;
-
-    { 끝이 보이는 만큼만 가되, 시작은 언제나 보인다 }
-    Result := if AStarts[LShown] < 0 then Floor(AStarts[LShown])
-      else Min(Floor(AStarts[LShown]), Max(0, Ceil(AEnds[LShown]) - AView));
-  end;
-
 begin
-  if not Assigned(ATarget) or (ATarget = Self) then
-  begin
-    Exit;
-  end;
-
-  SyncViewport;
-
-  var LLefts, LTops, LRights, LBottoms: TArray<Single>;
-  var LItem := ATarget;
-  while Assigned(LItem) and (LItem <> Self) do
-  begin
-    LLefts := LLefts + [Single(0)];
-    LTops := LTops + [Single(0)];
-    LRights := LRights + [Single(LItem.Width)];
-    LBottoms := LBottoms + [Single(LItem.Height)];
-
-    { 안쪽 상자가 가린 데는 보일 수 없으니 자리로 치지 않는다 }
-    var LHolder := LItem.Parent;
-    for var I := 0 to High(LTops) do
-    begin
-      LLefts[I] := LLefts[I] + LItem.Left;
-      LTops[I] := LTops[I] + LItem.Top;
-      LRights[I] := LRights[I] + LItem.Left;
-      LBottoms[I] := LBottoms[I] + LItem.Top;
-      if (LHolder is TScrollControl) and (LHolder <> Self) then
-      begin
-        LLefts[I] := EnsureRange(LLefts[I], 0, LHolder.Width);
-        LTops[I] := EnsureRange(LTops[I], 0, LHolder.Height);
-        LRights[I] := EnsureRange(LRights[I], 0, LHolder.Width);
-        LBottoms[I] := EnsureRange(LBottoms[I], 0, LHolder.Height);
-      end;
-    end;
-
-    LItem := LHolder;
-  end;
-
-  if not Assigned(LItem) then
-  begin
-    Exit;
-  end;
-
-  { 창을 가진 막대는 자리를 차지한다 }
-  var LView := ScrollViewportRect;
-  if FScrollBarWindowed and HasVScroll then
-  begin
-    LView.Width := LView.Width - EffectiveScrollBarWidth;
-  end;
-  if FScrollBarWindowed and HasHScroll then
-  begin
-    LView.Height := LView.Height - EffectiveScrollBarWidth;
-  end;
-
-  if ScrollBarVisible in [sbvVertical, sbvBoth] then
-  begin
-    ScrollTop := ScrollTop + Delta(LTops, LBottoms, LView.Height);
-  end;
-  if ScrollBarVisible in [sbvHorizontal, sbvBoth] then
-  begin
-    ScrollLeft := ScrollLeft + Delta(LLefts, LRights, LView.Width);
-  end;
+  { 창이 있어야 보이는 곳의 크기를 안다(SyncViewport) }
+  HandleNeeded;
+  FBars.Reveal(ATarget, True);
 end;
 
 procedure TScrollControl.SetScrollTop(AValue: Integer);

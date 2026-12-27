@@ -2166,6 +2166,7 @@ constructor TRibbon.Create(AOwner: TComponent);
 begin
   FAlive := TAsync.NewAliveToken;
   inherited Create(AOwner);
+  KeepsPlace := True;
 
   FActiveTabIndex := 0;
   { 세 줄(26 x 3) + 캡션 줄 + 여백 — 판이 Word 의 101px 와 같아진다 }

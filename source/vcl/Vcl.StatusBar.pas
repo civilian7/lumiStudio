@@ -1771,6 +1771,7 @@ begin
   FLogPendingLock := TObject.Create;
   FLogPending := TStringList.Create;
   inherited Create(AOwner);
+  KeepsPlace := True;
 
   Height := 32;
   Align := alBottom;

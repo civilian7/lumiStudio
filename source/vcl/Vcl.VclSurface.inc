@@ -1201,8 +1201,9 @@ begin
     LPARAM(MakeLong(Word(Pos.X), Word(Pos.Y)))) <> 0;
   { a handler that asked DoMouseWheel and was told no (TCustomControl's) is not followed by a second asking: the
     events ran twice for one notch }
-  if not Handled and not FWheelAsked then
-    DoMouseWheel(KeysToShiftState(Keys), ADelta, Pos);
+  if not Handled then
+    if FWheelAsked or not DoMouseWheel(KeysToShiftState(Keys), ADelta, Pos) then
+      WheelNotUsed;
 end;
 
 procedure CONTROL_SURFACE_CLASS.DoubleClick(X, Y: Single);

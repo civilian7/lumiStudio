@@ -159,6 +159,7 @@ type
 
     { ---- VCL's virtual methods SC's forms override ---- }
     procedure InitializeNewForm; virtual;
+    procedure SetAutoScroll(AValue: Boolean); virtual;
     { what both constructors do after the platform's own }
     procedure PrepareNewForm;
     { virtual: a form in a frame inside another window (an MDI child) has that frame's state }
@@ -268,7 +269,8 @@ type
     function FormState: TFormState;
     property ScalingFlags: TScalingFlags read FScalingFlags write FScalingFlags;
     property Scaled: Boolean read FScaled write FScaled default True;
-    property AutoScroll: Boolean read FAutoScroll write FAutoScroll default False;
+    { the form scrolls what does not fit in it: Vcl.Forms' forms do, the others keep the value }
+    property AutoScroll: Boolean read FAutoScroll write SetAutoScroll default False;
     property OnHide: TNotifyEvent read FOnHide write FOnHide;
     property OnActivate: TNotifyEvent read FOnActivate write FOnActivate;
     property OnDeactivate: TNotifyEvent read FOnDeactivate write FOnDeactivate;
@@ -878,6 +880,11 @@ end;
 
 procedure TCustomWinForm.InitializeNewForm;
 begin
+end;
+
+procedure TCustomWinForm.SetAutoScroll(AValue: Boolean);
+begin
+  FAutoScroll := AValue;
 end;
 
 procedure TCustomWinForm.SetPopupParent(AValue: TCustomWinForm);
