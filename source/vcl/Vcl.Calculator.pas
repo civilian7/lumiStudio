@@ -107,6 +107,9 @@ type
     /// <summary>화면에 보이는 문자열.</summary>
     property DisplayText: string read GetDisplayText;
 
+    /// <summary><see cref="Number"/> 가 셈한 결과인지. 치기만 한 수에 <c>=</c> 를 누르면 False 입니다.</summary>
+    function  Calculated: Boolean;
+
     /// <summary>지금 값, 정확히.</summary>
     property Number: TDecimal read GetNumber write SetNumber;
 
@@ -165,6 +168,10 @@ type
     /// <summary>지금 글자를 수로 읽고 범위·자릿수로 다듬어 다시 적는다.</summary>
     procedure NormalizeText;
   protected
+    { 친 글이 이 칸에 담기는 수인지. 아니면 글을 그대로 두고 까닭을 ErrorText 에 적는다 }
+    function  CheckTyped(ATell: Boolean): Boolean;
+    procedure DoChange; override;
+    procedure TextAssigned; override;
     /// <summary>True — 연 계산기로 셈하려고 연 것이다. 숫자를 그냥 치려면 열지 않는다.</summary>
     function  KeysGoToDropdown: Boolean; override;
     procedure DoExit; override;
@@ -172,8 +179,12 @@ type
   public
     /// <summary><see cref="Vcl.Base.Controls.TControl.KeyHints"/> 참조.</summary>
     procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
+    /// <summary>계산기의 값을 받습니다. 셈한 값은 <see cref="DecimalPlaces"/> 로 반올림합니다.</summary>
+    procedure AcceptDropdownValue(const AValue: string); override;
     /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
     function FinishEdit: Boolean; override;
+    function LeaveByKey: Boolean; override;
+    function ValidateInput(out AError: string): Boolean; override;
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>드롭다운에 얹힌 계산기 판.</summary>
@@ -214,6 +225,7 @@ implementation
 uses
   System.Types,
   System.Lang,
+  Vcl.Edit,
   Vcl.Themes;
 {$ENDREGION}
 
@@ -408,6 +420,11 @@ end;
 function TCalculator.GetDisplayText: string;
 begin
   Result := FEngine.Display;
+end;
+
+function TCalculator.Calculated: Boolean;
+begin
+  Result := FEngine.Calculated;
 end;
 
 function TCalculator.GetNumber: TDecimal;
@@ -617,10 +634,80 @@ begin
   Result := (csAncestor in ComponentState) or (DropdownWidth <> FDefaultDropdownWidth);
 end;
 
+function TCalcEdit.CheckTyped(ATell: Boolean): Boolean;
+begin
+  Result := True;
+  if (Text = '') or (Text = '-') then
+  begin
+    Exit;
+  end;
+
+  var LValue: TDecimal;
+  var LError: string;
+  Result := ReadTypedNumber(Text, FDecimalPlaces, LValue, LError);
+  if not Result then
+  begin
+    SetRuleError(LError);
+    if ATell then
+    begin
+      TellReason(LError);
+    end;
+  end;
+end;
+
+procedure TCalcEdit.DoChange;
+begin
+  ClearRuleError;
+
+  inherited;
+end;
+
+procedure TCalcEdit.TextAssigned;
+begin
+  ClearRuleError;
+
+  inherited;
+end;
+
+procedure TCalcEdit.AcceptDropdownValue(const AValue: string);
+begin
+  inherited;
+
+  { 치기만 한 수는 칸에 친 수와 같다 — 반올림하지 않고 떠날 때 본다 }
+  if FCalculator.Calculated then
+  begin
+    NormalizeText;
+    SelectAll;
+  end;
+end;
+
+function TCalcEdit.LeaveByKey: Boolean;
+begin
+  Result := inherited LeaveByKey and CheckTyped(True);
+end;
+
 function TCalcEdit.FinishEdit: Boolean;
 begin
+  if not CheckTyped(True) then
+  begin
+    Exit(False);
+  end;
+
   NormalizeText;
   Result := inherited FinishEdit;
+end;
+
+function TCalcEdit.ValidateInput(out AError: string): Boolean;
+begin
+  if not CheckTyped(False) then
+  begin
+    var LName := ValidationDisplayName;
+    AError := if LName = '' then RuleError else LName + ': ' + RuleError;
+
+    Exit(False);
+  end;
+
+  Result := inherited ValidateInput(AError);
 end;
 
 procedure TCalcEdit.KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc);
@@ -638,21 +725,30 @@ end;
 
 procedure TCalcEdit.DoExit;
 begin
-  NormalizeText;
+  if CheckTyped(False) then
+  begin
+    NormalizeText;
+  end;
+
   inherited;
 end;
 
 function TCalcEdit.GetValue: Double;
 begin
-  Result := StrToFloatDef(Text, 0, System.SysUtils.FormatSettings);
+  var LValue: TDecimal;
+  var LError: string;
+  if not ReadTypedNumber(Text, MaxInt, LValue, LError) or not LValue.TryToDouble(Result) then
+  begin
+    Result := 0;
+  end;
 end;
 
 procedure TCalcEdit.KeyPress(var Key: Char);
 begin
-  { 주의: 숫자 칸이라 <b>숫자·소수점·부호만</b> 받는다. 그 밖의 글자는 여기서 막는다 —
-    막지 않으면 DoExit 에서 0 으로 바뀌어 <b>친 것이 사라진 것처럼</b> 보인다. }
-  if (Key >= #32) and (not CharInSet(Key, ['0'..'9', '-', '+'])) and
-     (Key <> System.SysUtils.FormatSettings.DecimalSeparator) then
+  { 숫자 사이에 뜻이 있는 기호는 받는다 — 버리면 1234,5 가 12345 가 된다. 수가 아니면 떠날 때 알린다. }
+  if (Key >= #32) and not CharInSet(Key, ['0'..'9', '-', '+', '*', '/', ',', '.']) and
+     (Key <> System.SysUtils.FormatSettings.DecimalSeparator) and
+     (Key <> System.SysUtils.FormatSettings.ThousandSeparator) then
   begin
     Key := #0;
 

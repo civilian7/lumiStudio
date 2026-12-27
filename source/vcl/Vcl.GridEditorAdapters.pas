@@ -600,7 +600,7 @@ end;
 
 function TGridNumberInplaceEdit.GetValue(out AAccepted: Boolean): string;
 begin
-  AAccepted := FinishExpression(False);
+  AAccepted := FinishTyped(False);
   Result := ValueText;
 end;
 

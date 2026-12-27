@@ -97,6 +97,8 @@ type
   private
     type
       TPart = (ptNone, ptUp, ptDown, ptCalculator);
+      { nfDecimals: 소수가 많다, nfSize: 숫자가 많다, nfGroup: 천 단위 자리가 맞지 않다, nfForm: 수의 꼴이 아니다 }
+      TFault = (nfNone, nfDecimals, nfSize, nfGroup, nfForm);
   private
     FAllowCalculator: Boolean;
     FAllowEmpty: Boolean;
@@ -134,7 +136,6 @@ type
     FRepeater: TScrollRepeater;
     FRepeatStep: Double;
     FRounding: TDecimalRounding;
-    FRuleError: string;         { 우리가 ErrorText 에 적은 것 }
     FShowCalculator: Boolean;
     { 이번에 연 계산기에서 무엇이든 눌렀는가 — 아니면 떠날 때 넣을 것이 없다(빈 칸이 0 이 되지 않는다) }
     FCalculatorUsed: Boolean;
@@ -142,6 +143,18 @@ type
     { 고치기 전의 수 }
     FBeforeNumber: TDecimal;
     FStandingText: string;      { 마지막으로 받아들인 글 }
+    { 칸의 글이 받을 수 없는 수일 때 그 까닭. 친 글은 그대로 두고, 값은 고칠 때까지 앞의 것이다 }
+    FFault: TFault;
+    { 천 단위 구분 기호를 사람이 쳤다 — 자리가 맞는지 본다. 1,5 는 15 가 아니다 }
+    FOwnGroups: Boolean;
+    FOwnCaret: Integer;
+    FTyping: Boolean;           { ApplyTyped 가 DoChange 를 부른다 }
+    { 숫자 뒤에 쳤지만 넣지 않은 기호와 그때의 글. 바로 숫자가 이어지면 함께 넣는다 — 12*3 이 123 이 되지 않게 }
+    FHeld: Char;
+    FHeldCaret: Integer;
+    FHeldText: string;
+    FHeldShown: string;
+    FHeldShownCaret: Integer;
     FSuffix: string;
     FThousandSeparator: Boolean;
     FUnitKeys: TNumberUnitKeys;
@@ -172,7 +185,15 @@ type
 
     { 사람의 입력 }
     procedure ApplyTyped(AChar: Char);
-    procedure ClearRuleError;
+    { 이 글을 수로 받지 못할 까닭 }
+    function  FaultOf(const AText: string; AOwnGroups: Boolean; out AError: string): TFault;
+    { 칸의 글이 아직 값이 아니다: 식이거나 받을 수 없는 수 }
+    function  Unfinished: Boolean;
+    procedure DropTyped;
+    { 받지 않은 기호를 적어 둔다 }
+    procedure Hold(AChar: Char; const AText: string; ACaret: Integer);
+    { 사람이 준 수를 그대로 넣는다: 칸에 담기지 않으면 반올림하지 않고 틀린 채로 보인다. False: 넣지 않았다 }
+    function  TakeNumber(const AValue: TDecimal): Boolean;
     procedure CloseCalculator;
     procedure CalculatorChanged(ASender: TObject);
     procedure Reformat;
@@ -182,6 +203,7 @@ type
     function  Clamped(const AValue: TDecimal): TDecimal;
     procedure ToggleSign;
     procedure TypeChar(AChar: Char);
+    procedure TypeSeparator(AChar: Char);
     function  TypeUnit(AChar: Char): Boolean;
 
     { 단추 }
@@ -263,11 +285,9 @@ type
     function  ChangeByUser(const AValue: TDecimal): Boolean;
     { 입력을 마무리한다: 꼴을 다듬고 범위를 본다. 칸을 떠날 때 부르고, 여러 번 불러도 같다 }
     procedure FinishInput;
-    { 치던 식을 셈해 값으로 한다. 식이 없으면 True. 틀렸으면 값과 식을 그대로 두고 까닭을 ErrorText 에 적는다.
-      ATell: 틀린 자리에 캐럿을 두고 말풍선으로도 알린다 }
-    function  FinishExpression(ATell: Boolean): Boolean;
-    { 칸이 스스로 찾은 잘못(범위, 식) }
-    property  RuleError: string read FRuleError;
+    { 친 것을 값으로 한다: 식은 셈하고, 받을 수 없는 수는 False. 그때는 값과 글을 그대로 두고 까닭을 ErrorText 에
+      적는다. ATell: 틀린 자리에 캐럿을 두고 말풍선으로도 알린다 }
+    function  FinishTyped(ATell: Boolean): Boolean;
     { 사람이 넣는 값을 칸의 자릿수로 반올림한다. 담을 수 없으면 False }
     function  Accept(var AValue: TDecimal): Boolean;
     { 사람이 보는 글(붙여넣기, 보조기술, WM_SETTEXT)을 읽는다 }
@@ -324,8 +344,8 @@ type
     /// <summary>
     ///   소수 자릿수. -1(기본)이면 정하지 않습니다: 정수는 0, 통화는 4, 나머지는 종류가 담는 만큼 칠 수 있습니다.
     /// </summary>
-    /// <remarks>이보다 긴 소수는 칠 수 없고, 사람이 붙여 넣거나 계산한 값은 <see cref="Rounding"/> 대로 반올림합니다. 코드나
-    ///   데이터가 넣은 값은 줄여 보이기만 하고 그대로 담습니다(<see cref="HasHiddenDecimals"/>).</remarks>
+    /// <remarks>사람이 이보다 긴 소수를 치거나 붙여 넣으면 그대로 두고 오류로 보이며, 고칠 때까지 값은 앞의 것입니다. 셈한 값은
+    ///   <see cref="Rounding"/> 대로 반올림합니다. 코드나 데이터가 넣은 값은 줄여 보이기만 하고 그대로 담습니다(<see cref="HasHiddenDecimals"/>).</remarks>
     property DecimalPlaces: Integer read FDecimalPlaces write SetDecimalPlaces default -1;
     /// <summary>증감 단추와 Ctrl+위·아래가 바꾸는 크기. 0 이면 바꾸지 않습니다. 빈 칸은 0 에서 시작합니다.</summary>
     /// <remarks>Ctrl 없는 위·아래 화살표는 증감 단추(<see cref="ShowSpinButtons"/>)가 보이는 칸에서만 값을 바꿉니다. 다음 칸으로
@@ -351,7 +371,7 @@ type
     property ReadingHint: Boolean read FReadingHint write SetReadingHint default False;
     /// <summary>금액을 한글로 읽은 글을 적어 둘 라벨.</summary>
     property ReadingLabel: TCustomLabel read FReadingLabel write SetReadingLabel;
-    /// <summary>자릿수를 넘는 값의 반올림 방식. 기본은 사사오입.</summary>
+    /// <summary>식과 계산기가 셈한 값이 자릿수를 넘을 때의 반올림 방식. 기본은 사사오입. 친 수는 반올림하지 않습니다.</summary>
     property Rounding: TDecimalRounding read FRounding write FRounding default drHalfUp;
     /// <summary>계산기를 여는 단추를 보일지. 꺼도 F4 와 Alt+아래로는 열립니다. 계산기를 아예 없애려면
     ///   <see cref="AllowCalculator"/> 를 끕니다.</summary>
@@ -547,13 +567,13 @@ const
   { 통화 기호로 보고 떼는 글자들. 전각 달러·파운드·엔은 먼저 반각이 된다. }
   CCurrencySigns = '₩$€£¥￦￡￥원';
 
+  { 숫자 사이에 오면 수가 아니게 되는 기호 }
+  CHeldSigns = '+-*/×÷,.';
+
   { 나눗셈의 몫은 이 자릿수에서 끊긴다 }
   CQuotientDigits = 40;
   { 끊긴 몫이 든 셈을 맞추는 유효 숫자. 1/3*3 이 1 이 된다. }
   CShownDigits = 28;
-
-  { 틀린 식의 까닭을 보이는 시간(ms) }
-  CReasonTime = 4000;
 
   { 앞뒤 글과 수 사이의 틈(96DPI) }
   CAffixGap = 3;
@@ -865,8 +885,8 @@ begin
     Exit;
   end;
 
-  { 옛 기호로 치던 식은 새 기호로 읽으면 다른 수가 된다 }
-  DropExpression;
+  { 옛 기호로 치던 것은 새 기호로 읽으면 다른 수가 된다 }
+  DropTyped;
 
   { 이미 든 글은 옛 기호로 읽고 새 기호로 쓴다 }
   var LText := '';
@@ -1032,6 +1052,8 @@ end;
 
 procedure TCustomNumberEdit.Relabel(const AText: string);
 begin
+  FFault := nfNone;
+  FOwnGroups := False;
   FStandingText := AText;
   if FText = AText then
   begin
@@ -1052,6 +1074,8 @@ begin
   var LOuter := FPlacing;
   FPlacing := True;
   try
+    FFault := nfNone;
+    FOwnGroups := False;
     FStandingText := AText;
     Text := AText;
   finally
@@ -1066,6 +1090,12 @@ begin
   begin
     ClearRuleError;
     FExpressionShown := False;
+  end
+  else
+  if FFault <> nfNone then
+  begin
+    ClearRuleError;
+    Relabel(FStandingText);
   end;
 
   { 값은 그대로이고 꼴만 바뀌면(0 채우기, 구분 기호) 알리지 않는다 }
@@ -1436,7 +1466,95 @@ end;
 
 function TCustomNumberEdit.ValueShown: string;
 begin
-  Result := if InExpression then FStandingText else FText;
+  Result := if Unfinished then FStandingText else FText;
+end;
+
+function TCustomNumberEdit.Unfinished: Boolean;
+begin
+  Result := InExpression or (FFault <> nfNone);
+end;
+
+function TCustomNumberEdit.FaultOf(const AText: string; AOwnGroups: Boolean; out AError: string): TFault;
+begin
+  AError := '';
+  Result := nfNone;
+
+  var LPoint := False;
+  var LDigits := False;
+  var LGrouped := False;
+  var LMisplaced := False;
+  var LRun := 0;    { 정수 부분에서 마지막 구분 기호 뒤의 숫자 }
+
+  for var I := (if AText.StartsWith('-') then 2 else 1) to Length(AText) do
+  begin
+    var LChar := AText[I];
+    if IsDigitChar(LChar) then
+    begin
+      LDigits := True;
+      LRun := LRun + Ord(not LPoint);
+    end
+    else
+    if (LChar = FPointChar) and not LPoint then
+    begin
+      LPoint := True;
+    end
+    else
+    if (LChar = FGroupChar) and not LPoint then
+    begin
+      LMisplaced := LMisplaced or (LGrouped and (LRun <> 3)) or (LRun < 1) or (LRun > 3);
+      LGrouped := True;
+      LRun := 0;
+    end
+    else
+    { 우리가 넣은 쉼표 앞에 소수점을 쳤으면 다듬을 때 없어진다 }
+    if (LChar <> FGroupChar) or AOwnGroups then
+    begin
+      Result := nfForm;
+    end;
+  end;
+
+  if (Result = nfNone) and AOwnGroups and (LMisplaced or (LGrouped and (LRun <> 3))) then
+  begin
+    Result := nfGroup;
+  end;
+
+  if Result <> nfNone then
+  begin
+    AError := SLangDef('input.pattern', '형식이 맞지 않습니다.');
+
+    Exit;
+  end;
+
+  { 부호나 소수점만 있는 글은 아직 빈 칸이다 }
+  if not LDigits then
+  begin
+    Exit;
+  end;
+
+  var LValue: TDecimal;
+  var LRead := ReadShown(AText, LValue);
+  if LRead and (LValue.Decimals > EffectivePlaces) then
+  begin
+    AError := TooManyDecimals(EffectivePlaces);
+
+    Exit(nfDecimals);
+  end;
+
+  if LRead and CanType(LValue) then
+  begin
+    Exit;
+  end;
+
+  Result := nfSize;
+  if EffectiveKind in [nkFloat, nkDecimal] then
+  begin
+    AError := Format(SLangDef('input.digits', '숫자는 %d자리까지 입력하십시오.'),
+      [if EffectiveKind = nkFloat then CFloatDigits else CDecimalDigits]);
+  end
+  else
+  begin
+    AError := SLangDef('input.toolarge', '값이 너무 큽니다.');
+  end;
 end;
 
 function TCustomNumberEdit.ReadExpression(out AValue: TDecimal; out AError: string; out APosition: Integer): Boolean;
@@ -1464,6 +1582,15 @@ begin
     AValue := AValue.RoundSignificant(CShownDigits);
   end;
 
+  { 셈하지 않고 적기만 한 수는 친 수다 — 반올림하지 않는다 }
+  var LPlain: TDecimal;
+  if ReadText(FText.Substring(1), LPlain) and (LPlain.Decimals > EffectivePlaces) then
+  begin
+    AError := TooManyDecimals(EffectivePlaces);
+
+    Exit(False);
+  end;
+
   { 친 수와 같은 차례: 칸의 자릿수로 반올림하고, 담기는지와 부호를 본다. 범위는 칸을 떠날 때 본다. }
   if not Accept(AValue) then
   begin
@@ -1480,12 +1607,20 @@ end;
 
 procedure TCustomNumberEdit.DropExpression;
 begin
-  if not InExpression then
+  if InExpression then
+  begin
+    DropTyped;
+  end;
+end;
+
+procedure TCustomNumberEdit.DropTyped;
+begin
+  if not Unfinished then
   begin
     Exit;
   end;
 
-  { 값은 그대로였다 — 알리지 않는다. Ctrl+Z 로는 식이 돌아온다. }
+  { 값은 그대로였다 — 알리지 않는다. Ctrl+Z 로는 치던 것이 돌아온다. }
   ClearRuleError;
   HideRequiredWarning;
   PushUndo(0);
@@ -1493,9 +1628,37 @@ begin
   Relabel(FStandingText);
 end;
 
-function TCustomNumberEdit.FinishExpression(ATell: Boolean): Boolean;
+function TCustomNumberEdit.FinishTyped(ATell: Boolean): Boolean;
 begin
   Result := True;
+  if FFault <> nfNone then
+  begin
+    { 끝에 친 쉼표 뒤에 아무것도 없으면 그 앞이 수다 }
+    var LError: string;
+    var LText := FText;
+    if (FFault = nfGroup) and LText.EndsWith(FGroupChar) then
+    begin
+      SetLength(LText, Length(LText) - 1);
+    end;
+
+    var LFault := FaultOf(LText, FOwnGroups, LError);
+    if LFault = nfNone then
+    begin
+      ReplaceTextByUser(LText);
+
+      Exit;
+    end;
+
+    SetRuleError(LError);
+    if ATell then
+    begin
+      MoveCaret(Length(FText), False);
+      TellReason(LError);
+    end;
+
+    Exit(False);
+  end;
+
   if not InExpression then
   begin
     Exit;
@@ -1514,13 +1677,7 @@ begin
   var LPosition: Integer;
   if not ReadExpression(LValue, LError, LPosition) then
   begin
-    { 앱이 적어 둔 오류는 덮지 않는다 }
-    var LOurs := (ErrorText = '') or (ErrorText = FRuleError);
-    FRuleError := LError;
-    if LOurs then
-    begin
-      ErrorText := LError;
-    end;
+    SetRuleError(LError);
 
     if ATell then
     begin
@@ -1529,11 +1686,7 @@ begin
         MoveCaret(LPosition - 1, False);
       end;
 
-      MessageBeep(MB_ICONWARNING);
-      if HandleAllocated then
-      begin
-        ShowWarning(LError, CReasonTime);
-      end;
+      TellReason(LError);
     end;
 
     Exit(False);
@@ -1602,7 +1755,7 @@ end;
 
 procedure TCustomNumberEdit.KeepEdit;
 begin
-  if not InExpression then
+  if not Unfinished then
   begin
     inherited;
   end;
@@ -1610,7 +1763,7 @@ end;
 
 function TCustomNumberEdit.IsFilled: Boolean;
 begin
-  Result := not InExpression and inherited IsFilled;
+  Result := not Unfinished and inherited IsFilled;
 end;
 
 {$ENDREGION}
@@ -1668,9 +1821,20 @@ begin
     Exit;
   end;
 
-  if AChar = '-' then
+  if (AChar = '-') and (FFault <> nfForm) then
   begin
     ToggleSign;
+
+    Exit;
+  end;
+
+  if FFault = nfForm then
+  begin
+    { 이미 수의 꼴이 아니다 — 고칠 때까지 친 대로 적는다 }
+    if (AChar = FPointChar) or (AChar = FGroupChar) or (Pos(AChar, CHeldSigns) > 0) then
+    begin
+      ApplyTyped(AChar);
+    end;
 
     Exit;
   end;
@@ -1681,37 +1845,80 @@ begin
   if (AChar = FPointChar) or (LKeypad and ((AChar = '.') or (AChar = ','))) or
     ((AChar = '.') and (FGroupChar <> '.')) then
   begin
-    if EffectivePlaces = 0 then
-    begin
-      Exit;
-    end;
-
-    { 이미 있는 소수점 앞에서 치면 그 뒤로 넘어간다 }
-    if not HasSel and (Pos(FPointChar, FText) > 0) then
-    begin
-      if (FCaret < Length(FText)) and (FText[FCaret + 1] = FPointChar) then
-      begin
-        MoveCaret(FCaret + 1, False);
-      end;
-
-      Exit;
-    end;
-
-    ApplyTyped(FPointChar);
+    TypeSeparator(FPointChar);
 
     Exit;
   end;
 
-  TypeUnit(AChar);
+  if AChar = FGroupChar then
+  begin
+    TypeSeparator(FGroupChar);
+
+    Exit;
+  end;
+
+  if TypeUnit(AChar) then
+  begin
+    Exit;
+  end;
+
+  if not HasSel and (Pos(AChar, CHeldSigns) > 0) then
+  begin
+    Hold(AChar, FText, FCaret);
+  end;
+end;
+
+procedure TCustomNumberEdit.TypeSeparator(AChar: Char);
+begin
+  { 이미 있는 기호 앞에서 치면 그 뒤로 넘어가고, 바로 뒤에서 또 치면 한 번 친 것이다 }
+  if not HasSel and (FCaret < Length(FText)) and (FText[FCaret + 1] = AChar) then
+  begin
+    MoveCaret(FCaret + 1, False);
+  end
+  else
+  if HasSel or (FCaret = 0) or (FText[FCaret] <> AChar) then
+  begin
+    { 숫자 앞의 천 단위 구분 기호는 뜻이 없다 }
+    if (AChar = FPointChar) or not HasSel and (FCaret > 0) and IsDigitChar(FText[FCaret]) then
+    begin
+      ApplyTyped(AChar);
+    end;
+  end;
+end;
+
+procedure TCustomNumberEdit.Hold(AChar: Char; const AText: string; ACaret: Integer);
+begin
+  if (ACaret = 0) or not IsDigitChar(AText[ACaret]) then
+  begin
+    Exit;
+  end;
+
+  FHeld := AChar;
+  FHeldText := AText;
+  FHeldCaret := ACaret;
+  FHeldShown := FText;
+  FHeldShownCaret := FCaret;
 end;
 
 procedure TCustomNumberEdit.ApplyTyped(AChar: Char);
 begin
-  { 고른 글자를 빼고 넣어 본 글이 이 칸에 담기는지 먼저 본다. 담기지 않으면 글자를 받지 않는다. }
-  var LCaret := if HasSel then SelLo else FCaret;
   var LText := FText;
+  var LCaret := FCaret;
+  if (FHeld <> #0) and not HasSel and (FText = FHeldShown) and (FCaret = FHeldShownCaret) then
+  begin
+    LText := FHeldText;
+    LCaret := FHeldCaret + 1;
+    Insert(FHeld, LText, LCaret);
+  end;
+
+  FHeld := #0;
+
+  { 구분 기호를 친 뒤 다른 곳으로 옮겨 고치면 자리를 다시 우리가 맞춘다 }
+  var LOwnGroups := FOwnGroups and ((FFault <> nfNone) or not HasSel and (FCaret = FOwnCaret));
   if HasSel then
   begin
+    LOwnGroups := LOwnGroups and (SelHi - SelLo < Length(FText));
+    LCaret := SelLo;
     Delete(LText, SelLo + 1, SelHi - SelLo);
   end;
 
@@ -1723,20 +1930,18 @@ begin
 
   Insert(AChar, LText, LCaret + 1);
   Inc(LCaret);
-
-  var LPoint := Pos(FPointChar, LText);
-  if (LPoint > 0) and (Length(LText) - LPoint > EffectivePlaces) then
+  if Length(LText) > MathMaxLength then
   begin
     Exit;
   end;
 
-  var LValue: TDecimal;
-  if ReadShown(LText, LValue) and not CanType(LValue) then
+  LOwnGroups := LOwnGroups or (AChar = FGroupChar);
+  var LError: string;
+  if not LOwnGroups and (FaultOf(LText, False, LError) <> nfForm) then
   begin
-    Exit;
+    LText := Arrange(LText, LCaret);
   end;
 
-  LText := Arrange(LText, LCaret);
   if LText = FText then
   begin
     { '0' 앞에 친 0 같은 것 — 바뀌지 않았다 }
@@ -1751,13 +1956,46 @@ begin
   Deselect;
   EnsureCaretVisible;
   Invalidate;
+  FOwnGroups := LOwnGroups;
+  FOwnCaret := LCaret;
+  FTyping := True;
   DoChange;
+end;
+
+function TCustomNumberEdit.TakeNumber(const AValue: TDecimal): Boolean;
+begin
+  if AValue.IsNegative and not FAllowNegative then
+  begin
+    Exit(False);
+  end;
+
+  if (AValue.Decimals <= EffectivePlaces) and CanType(AValue) then
+  begin
+    Exit(ChangeByUser(AValue));
+  end;
+
+  Result := True;
+  var LCaret := 0;
+  FOwnGroups := False;
+  ReplaceTextByUser(Arrange(AValue.ToText(0, FPointChar), LCaret));
+  MoveCaret(Length(FText), False);
 end;
 
 procedure TCustomNumberEdit.ToggleSign;
 begin
+  { 숫자 끝에 친 - 는 부호를 바꾸지만, 숫자가 이어지면 부호가 아니었다: 12-5 는 -125 가 아니다 }
+  var LTyped := FText;
+  var LTypedCaret := FCaret;
+  var LAtEnd := not HasSel and (FCaret = Length(FText));
+
   if not FAllowNegative then
   begin
+    TellReason(Format(SLangDef('input.range.min', '%s 이상으로 입력하십시오.'), [FormatValue(0)]));
+    if LAtEnd then
+    begin
+      Hold('-', LTyped, LTypedCaret);
+    end;
+
     Exit;
   end;
 
@@ -1785,7 +2023,15 @@ begin
   Deselect;
   EnsureCaretVisible;
   Invalidate;
+
+  { OnChange 의 처리기가 이 칸을 없앨 수 있다 }
+  var LAlive := FAlive;
   DoChange;
+
+  if LAlive.Alive and LAtEnd then
+  begin
+    Hold('-', LTyped, LTypedCaret);
+  end;
 end;
 
 function TCustomNumberEdit.TypeUnit(AChar: Char): Boolean;
@@ -1825,13 +2071,22 @@ begin
       end;
   end;
 
-  Result := (LFactor > 0) and not GetIsEmpty and not InExpression;
-  if not Result then
+  { 정수 칸에서도 1.5만 은 15000 이다 }
+  var LNumber: TDecimal := 0;
+  if FFault = nfDecimals then
   begin
-    Exit;
+    Result := (LFactor > 0) and ReadShown(FText, LNumber);
+  end
+  else
+  begin
+    Result := (LFactor > 0) and not GetIsEmpty and not Unfinished;
+    LNumber := Shortened(GetNumber);
   end;
 
-  ChangeByUser(Shortened(GetNumber) * LFactor);
+  if Result then
+  begin
+    TakeNumber(LNumber * LFactor);
+  end;
 end;
 
 function TCustomNumberEdit.ChangeByUser(const AValue: TDecimal): Boolean;
@@ -1843,7 +2098,7 @@ begin
   end;
 
   Result := True;
-  if FText = FormatValue(LValue) then
+  if (FText = FormatValue(LValue)) and (FFault = nfNone) then
   begin
     { 보이는 그 수를 넣었다 — 숨은 소수가 있었으면 이제 없다 }
     if GetNumber <> LValue then
@@ -1885,9 +2140,24 @@ begin
     Exit;
   end;
 
-  var LValue: TDecimal;
-  if not ReadText(AText, LValue) or (LValue.IsNegative and not FAllowNegative) then
+  if AText.Trim = '' then
   begin
+    Exit;
+  end;
+
+  { 받지 않은 까닭을 알린다 — 앞의 값이 남은 줄 모르고 지나가지 않게 }
+  var LValue: TDecimal;
+  if not ReadText(AText, LValue) then
+  begin
+    TellReason(SLangDef('input.pattern', '형식이 맞지 않습니다.'));
+
+    Exit;
+  end;
+
+  if LValue.IsNegative and not FAllowNegative then
+  begin
+    TellReason(Format(SLangDef('input.range.min', '%s 이상으로 입력하십시오.'), [FormatValue(0)]));
+
     Exit;
   end;
 
@@ -1907,7 +2177,8 @@ begin
 
   if not LKept then
   begin
-    ChangeByUser(LValue);
+    { 반올림하지 않는다: 자릿수를 넘으면 붙인 그대로 보이고 떠날 때 막는다 }
+    TakeNumber(LValue);
 
     Exit;
   end;
@@ -1917,21 +2188,22 @@ begin
   var LText := LRest.Substring(0, LCaret) + LPiece + LRest.Substring(LCaret);
   if (LPiece.StartsWith('-') and ((LCaret > 0) or LRest.StartsWith('-'))) or
     (not LPiece.StartsWith('-') and (LCaret = 0) and LRest.StartsWith('-')) or
-    ((Pos(FPointChar, LPiece) > 0) and (Pos(FPointChar, LRest) > 0)) or not ReadShown(LText, LValue) then
+    ((Pos(FPointChar, LPiece) > 0) and (Pos(FPointChar, LRest) > 0)) then
   begin
-    Exit;
-  end;
-
-  if (LValue.Decimals > EffectivePlaces) or not CanType(LValue) then
-  begin
-    ChangeByUser(LValue);
+    TellReason(SLangDef('input.pattern', '형식이 맞지 않습니다.'));
 
     Exit;
   end;
 
   Inc(LCaret, Length(LPiece));
-  LText := Arrange(LText, LCaret);
-  if LText = FText then
+  var LOwnGroups := FOwnGroups and (FFault <> nfNone);
+  var LError: string;
+  if not LOwnGroups and (FaultOf(LText, False, LError) <> nfForm) then
+  begin
+    LText := Arrange(LText, LCaret);
+  end;
+
+  if (LText = FText) or (Length(LText) > MathMaxLength) then
   begin
     Exit;
   end;
@@ -1948,12 +2220,21 @@ end;
 procedure TCustomNumberEdit.DoChange;
 begin
   HideRequiredWarning;
+  FHeld := #0;
+
+  { 되돌린 글이 우리가 적는 꼴이 아니면 사람이 구분 기호를 친 글이었다 }
+  var LCaret := 0;
+  var LOwnGroups := FOwnGroups and (FTyping or (FFault <> nfNone)) or
+    Restoring and (Arrange(FText, LCaret) <> FText);
+  var LFaultBefore := FFault;
+  FTyping := False;
+  FFault := nfNone;
 
   if FExpressionShown and not InExpression and (FText <> '') and (FText <> FStandingText) then
   begin
-    { = 를 지웠다. 남은 글이 수가 아니면 = 를 되돌린다 — 숫자만 추리면 12*3 이 123 이 된다. }
-    var LLeft: TDecimal;
-    if not ReadShown(FText, LLeft) or not CanType(LLeft) or (LLeft.Decimals > EffectivePlaces) then
+    { = 를 지웠다. 남은 글이 수가 아니면 = 를 되돌린다 }
+    var LReason: string;
+    if FaultOf(FText, True, LReason) <> nfNone then
     begin
       FText := '=' + FText;
       Inc(FCaret);
@@ -1963,6 +2244,7 @@ begin
   if InExpression then
   begin
     { 값은 아직 그대로다 — OnChange 의 처리기가 식을 수로 읽지 않게 알리지 않는다 }
+    FOwnGroups := False;
     FExpressionShown := True;
     ClearRuleError;
     Invalidate;
@@ -1985,15 +2267,37 @@ begin
     end;
   end;
 
-  { 알리기 전에 다듬는다 — OnChange 의 처리기가 읽을 때 이미 온전한 글이어야 한다. 지우기·잘라내기·실행 취소가 모두
-    이 한 곳을 지난다. }
-  Reformat;
+  { 지우기·잘라내기·실행 취소가 모두 이 한 곳을 지난다. 받을 수 없는 수는 친 그대로 두고 값은 바꾸지 않는다 — 숫자를
+    버리면 남은 숫자의 자리가 바뀐다. 까닭은 바로 보이고, 칸을 떠나려 할 때 막는다. }
+  var LError: string;
+  FFault := FaultOf(FText, LOwnGroups, LError);
+  FOwnGroups := LOwnGroups and (FOwnGroups or (FFault <> nfNone));
 
-  { 소수점이 든 곳을 지우면 자릿수가 넘을 수 있다 — 담기지 않으면 지우기 전으로 }
-  var LValue: TDecimal;
-  if ReadShown(FText, LValue) and not FitsKind(LValue) then
+  { 알리기 전에 다듬는다 — OnChange 의 처리기가 읽을 때 이미 온전한 글이어야 한다 }
+  if not LOwnGroups and (FFault <> nfForm) then
   begin
-    Relabel(FStandingText);
+    Reformat;
+  end;
+
+  if FFault <> nfNone then
+  begin
+    FModified := True;
+
+    { 쉼표 뒤의 세 자리를 치는 중일 수 있다 — 떠날 때 본다 }
+    if FFault = nfGroup then
+    begin
+      ClearRuleError;
+    end
+    else
+    begin
+      SetRuleError(LError);
+      if LFaultBefore in [nfNone, nfGroup] then
+      begin
+        MessageBeep(MB_ICONWARNING);
+      end;
+    end;
+
+    Invalidate;
 
     Exit;
   end;
@@ -2037,7 +2341,7 @@ begin
 
   SyncSeparators;
 
-  if not FinishExpression(False) then
+  if not FinishTyped(False) then
   begin
     Exit;
   end;
@@ -2072,34 +2376,18 @@ begin
   { 0 채우기, -0 다듬기는 값이 그대로다 — 알리지 않는다 }
   PlaceValue(LValue);
 
-  if (FRangeAction = raShowError) and ((ErrorText = '') or (ErrorText = FRuleError)) then
+  if (FRangeAction = raShowError) and ((ErrorText = '') or (ErrorText = RuleError)) then
   begin
-    FRuleError := RangeError;
-    ErrorText := FRuleError;
+    SetRuleError(RangeError);
   end;
-end;
-
-procedure TCustomNumberEdit.ClearRuleError;
-begin
-  if FRuleError = '' then
-  begin
-    Exit;
-  end;
-
-  if ErrorText = FRuleError then
-  begin
-    ErrorText := '';
-  end;
-
-  FRuleError := '';
 end;
 
 function TCustomNumberEdit.ValidateInput(out AError: string): Boolean;
 begin
-  if not FinishExpression(False) then
+  if not FinishTyped(False) then
   begin
     var LExpressionName := ValidationDisplayName;
-    AError := if LExpressionName = '' then FRuleError else LExpressionName + ': ' + FRuleError;
+    AError := if LExpressionName = '' then RuleError else LExpressionName + ': ' + RuleError;
 
     Exit(False);
   end;
@@ -2194,7 +2482,7 @@ begin
     LPopup.CloseAtOnce;
   end;
 
-  Result := FinishExpression(True) and inherited LeaveByKey;
+  Result := FinishTyped(True) and inherited LeaveByKey;
 end;
 
 procedure TCustomNumberEdit.CalculatorChanged(ASender: TObject);
@@ -2217,9 +2505,12 @@ begin
     inherited SetMessageText('');
   end
   else
-  if ReadText(AValue, LValue) and Accept(LValue) then
+  if ReadText(AValue, LValue) then
   begin
-    inherited SetMessageText(FormatValue(LValue));
+    { 칸에 담기지 않는 수는 친 것처럼 그대로 보인다 }
+    var LCaret := 0;
+    inherited SetMessageText(if (LValue.Decimals <= EffectivePlaces) and CanType(LValue) then FormatValue(LValue)
+      else Arrange(LValue.ToText(0, FPointChar), LCaret));
   end;
 end;
 
@@ -2245,6 +2536,10 @@ end;
 procedure TCustomNumberEdit.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   FKeypadPoint := Key = VK_DECIMAL;
+  if (Key >= VK_PRIOR) and (Key <= VK_DOWN) then
+  begin
+    FHeld := #0;
+  end;
 
   if CalculatorOpen then
   begin
@@ -2280,7 +2575,7 @@ begin
       UndoEdit;
     end
     else
-    if FinishExpression(True) then
+    if FinishTyped(True) then
     begin
       SelectAll;
     end;
@@ -2330,7 +2625,7 @@ begin
   { Delete 가 구분 기호를 만나면 그 뒤의 숫자를 지운다 — 기호만 지우면 다시 생겨 아무 일도 없는 것처럼 보인다.
     소수점은 뒤에 숫자가 있으면 지우지 않고 넘어간다: 12.34 가 말없이 1,234 가 되지 않게. }
   if (Key = VK_DELETE) and (Shift = []) and not IsReadOnly and not HasSel and (FCaret < Length(FText)) and
-    not InExpression then
+    not InExpression and not (FFault in [nfGroup, nfForm]) then
   begin
     if FText[FCaret + 1] = FGroupChar then
     begin
@@ -2359,7 +2654,8 @@ begin
     Exit;
   end;
 
-  if (Key = #8) and not IsReadOnly and not HasSel and (FCaret > 0) and (FCaret <= Length(FText)) and not InExpression then
+  if (Key = #8) and not IsReadOnly and not HasSel and (FCaret > 0) and (FCaret <= Length(FText)) and not InExpression and
+    not (FFault in [nfGroup, nfForm]) then
   begin
     if FText[FCaret] = FGroupChar then
     begin
@@ -2384,7 +2680,7 @@ end;
 
 procedure TCustomNumberEdit.Step(const ADelta: TDecimal);
 begin
-  if IsReadOnly or not FinishExpression(True) then
+  if IsReadOnly or not FinishTyped(True) then
   begin
     Exit;
   end;
@@ -2581,7 +2877,7 @@ end;
 function TCustomNumberEdit.ShownText: string;
 begin
   Result := inherited ShownText;
-  if Focused or GetIsEmpty or InExpression then
+  if Focused or GetIsEmpty or Unfinished then
   begin
     Exit;
   end;
@@ -2770,7 +3066,7 @@ end;
 function TCustomNumberEdit.ClipboardText: string;
 begin
   Result := inherited ClipboardText;
-  if (FCopyFormat = ncPlain) and not InExpression then
+  if (FCopyFormat = ncPlain) and not Unfinished then
   begin
     Result := Result.Replace(FGroupChar, '');
   end;
@@ -2804,6 +3100,18 @@ procedure TCustomNumberEdit.AcceptDropdownValue(const AValue: string);
 begin
   { 화면 글이 아니라 정확한 값을 받는다. 끝나지 않는 몫(1 ÷ 3 × 3)은 먼저 28자리로 맞춘다. }
   var LValue := FCalculator.Number.RoundSignificant(28);
+  if not FCalculator.Calculated and (FAllowNegative or not LValue.IsNegative) and (LValue.Decimals > EffectivePlaces) then
+  begin
+    { 셈하지 않고 치기만 한 수는 칸에 친 수와 같다 — 반올림하지 않는다 }
+    CloseCalculator;
+    if TakeNumber(LValue) then
+    begin
+      FinishTyped(True);
+    end;
+
+    Exit;
+  end;
+
   if not ChangeByUser(LValue) then
   begin
     { 이 칸에 담기지 않는 값 — 계산기를 열어 둔 채 고치게 한다 }
@@ -2822,8 +3130,8 @@ begin
     Exit;
   end;
 
-  { 치던 식은 셈해서 그 값에서 시작한다 }
-  if not FinishExpression(True) then
+  { 치던 식은 셈해서 그 값에서 시작한다. 받을 수 없는 수는 먼저 고쳐야 한다 }
+  if not FinishTyped(True) then
   begin
     Exit;
   end;
@@ -3003,7 +3311,7 @@ begin
   else
   if ReadText(AValue, LValue) then
   begin
-    ChangeByUser(LValue);
+    TakeNumber(LValue);
   end;
 end;
 

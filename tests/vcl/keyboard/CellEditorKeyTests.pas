@@ -62,6 +62,9 @@ type
     procedure Number_WrongExpressionAndTheMouse;
     procedure Number_LeftAloneStays;
     procedure Number_PlacesOfTheFormat;
+    procedure Number_DigitsKeepTheirPlace;
+    procedure Spin_DigitsKeepTheirPlace;
+    procedure Text_KeepsWhatWasTyped;
     procedure Number_CellInAnotherLocale;
     procedure Number_Calculator;
     procedure Number_HintOfTheCell;
@@ -430,9 +433,74 @@ begin
   begin
     var Number := OpenNumber('1', FORMATS[I]);
     Chk.AreEqual(PLACES[I], Number.DecimalPlaces, FORMATS[I]);
-    Say('=1234.5');
+    Say('=2469/2');
     Chk.IsTrue(Number.FinishEdit);
     Chk.AreEqual(SHOWN[I], Number.Text, FORMATS[I]);
+  end;
+end;
+
+procedure TCellEditorKeyTests.Number_DigitsKeepTheirPlace;
+begin
+  for var Text in ['1234.5', '1234,5', '12-5'] do
+  begin
+    var Number := OpenNumber('70', '#,##0');
+    Say(Text);
+    for var Key in [VK_RETURN, VK_TAB, VK_DOWN] do
+    begin
+      Press(Key);
+      Chk.IsTrue(FGrid.EditorMode, Text);
+      Chk.AreEqual('70', FGrid.Cells[0, 0], Text);
+      Chk.AreNotEqual('', Number.ErrorText, Text);
+    end;
+    Press(VK_ESCAPE);
+    Chk.IsFalse(FGrid.EditorMode, Text);
+    Chk.AreEqual('70', FGrid.Cells[0, 0], Text);
+  end;
+  OpenNumber('70', '#,##0');
+  Say('1234.0');
+  Press(VK_RETURN);
+  Chk.AreEqual('1234', FGrid.Cells[0, 0]);
+end;
+
+procedure TCellEditorKeyTests.Spin_DigitsKeepTheirPlace;
+begin
+  OpenGrid(ekSpin, '7');
+  FGrid.Columns[0].MaxValue := 1000;
+  FGrid.EditorMode := False;
+  FGrid.Col := 0;
+  FGrid.Row := 0;
+  FGrid.SetFocus;
+  FGrid.EditorMode := True;
+  Pump;
+  Press(VK_END);
+  Say(#8'12.5');
+  Press(VK_RETURN);
+  Chk.IsTrue(FGrid.EditorMode, 'neither 125 nor 12');
+  Chk.AreEqual('7', FGrid.Cells[0, 0]);
+  Press(VK_ESCAPE);
+  Chk.IsFalse(FGrid.EditorMode);
+  FGrid.EditorMode := True;
+  Pump;
+  Chk.AreEqual('7', TCustomEdit(Form.ActiveControl).Text, 'nothing is left of it');
+  Press(VK_END);
+  Say(#8'12');
+  Press(VK_RETURN);
+  Chk.AreEqual('12', FGrid.Cells[0, 0]);
+end;
+
+procedure TCellEditorKeyTests.Text_KeepsWhatWasTyped;
+begin
+  OpenGrid(ekText, '');
+  FGrid.Columns[0].ColumnType := ctNumber;
+  FGrid.Columns[0].DisplayFormat := '#,##0';
+  for var Text in ['1234.5', '1,5', '12-5'] do
+  begin
+    FGrid.Row := 0;
+    FGrid.Col := 0;
+    FGrid.SetFocus;
+    Say(Text);
+    Press(VK_RETURN);
+    Chk.AreEqual(Text, FGrid.Cells[0, 0]);
   end;
 end;
 

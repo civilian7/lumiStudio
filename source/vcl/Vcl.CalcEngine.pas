@@ -79,6 +79,7 @@ type
   /// </summary>
   TCalcEngine = class
   private
+    FCalculated: Boolean;
     FEntry: string;
     { 치는 중이 아닐 때 FEntry 가 보이는 수. 글은 자릿수를 줄여 보일 수 있어, 셈은 이것으로 잇는다. }
     FEntryNumber: TDecimal;
@@ -136,6 +137,9 @@ type
 
     /// <summary>전부 지웁니다(C 와 같습니다).</summary>
     procedure Reset;
+
+    /// <summary><see cref="Number"/> 가 셈한 결과인지. 치기만 한 수에 <c>=</c> 를 누르면 False 입니다.</summary>
+    property Calculated: Boolean read FCalculated;
 
     /// <summary>화면에 보일 문자열.</summary>
     property Display: string read FEntry;
@@ -238,6 +242,7 @@ begin
   end;
 
   FValue := LResult;
+  FCalculated := True;
   FPendingOp := ckNone;
 end;
 
@@ -370,6 +375,7 @@ begin
           ShowNumber(Snap(EntryValue / 100));
         end;
 
+        FCalculated := True;
         FTyping := False;
       end;
 
@@ -512,6 +518,7 @@ begin
   end
   else
   begin
+    FCalculated := FCalculated and not FTyping;
     FValue := EntryValue;
   end;
 
@@ -570,6 +577,7 @@ begin
   FPendingOp := ckNone;
   FRepeatOperand := 0;
   FTyping := False;
+  FCalculated := False;
   FValue := 0;
 end;
 
@@ -581,6 +589,7 @@ end;
 procedure TCalcEngine.SetNumber(const AValue: TDecimal);
 begin
   FValue := Snap(AValue);
+  FCalculated := False;
   ShowNumber(FValue);
   FTyping := False;
   FHasError := False;

@@ -23,7 +23,9 @@ if not edtPrice.IsEmpty then             // an empty box is not a box with 0
 
 **Reading the value.** `Value` is a `TDecimal`. For another type there are `AsInteger`, `AsFloat`, `AsCurrency` and `AsVariant` (`Null` when empty). A value that the type cannot hold raises an exception; it is never cut. `ValueOr(…)` gives what an empty box should count as.
 
-**Decimals.** With `DecimalPlaces` set, no more decimals can be typed; what is pasted or comes from the calculator is rounded as `Rounding` says. Missing decimals are filled with zeros when you leave, unless `PadDecimals` is off. A value from code or data is not rounded: if it has more decimals than are shown, the box shows it shortened and `HasHiddenDecimals` is True. A box that the user only passes through keeps its value.
+**Decimals.** `1234.5` in a box for whole numbers, or more decimals than `DecimalPlaces`, is neither rounded nor cut: it stays as typed. The box says why at once, and Tab and Enter do not leave it until it is corrected. Meanwhile `Value` is the last number that fitted and `ValidateInput` returns False. Zeros at the end do not count, so `1234.00` is 1,234. A pasted number is treated alike. Only what an expression or the calculator has worked out is rounded, as `Rounding` says. Missing decimals are filled with zeros when you leave, unless `PadDecimals` is off. A value from code or data is not rounded: if it has more decimals than are shown, the box shows it shortened and `HasHiddenDecimals` is True. A box that the user only passes through keeps its value.
+
+**Signs in the wrong place.** What is no number, such as `1,5`, `12-5` or `1.2.5`, also stays as typed, and you are told when you leave. You may type the commas yourself, but they have to be three digits apart. A number too long for the box is shown as an error; its last digits are not dropped.
 
 **Negative numbers.** Each `-` turns the sign around; with the whole text selected it starts anew. With `AllowNegative` off, a negative number can neither be typed nor pasted. `NegativeStyle` shows `(1,234)` once you leave, and `UseNegativeColor` shows it in the error colour; `TNumberEdit::negative` in a style sheet sets another.
 
@@ -31,7 +33,7 @@ if not edtPrice.IsEmpty then             // an empty box is not a box with 0
 
 **Text before and after.** `Prefix` and `Suffix` (`₩`, `$`, `%`, `kg`) are only shown: the caret does not enter them, and neither the value nor a copy contains them. `UseCurrencySymbol` takes the symbol of the locale. The same goes for `%`: a box where you type 10 shows `10%` and its value is 10, not 0.1.
 
-**Pasting and copying.** `₩1,234,500원`, `(1,234.50)`, full-width digits and white space around the number are understood. What is not a number leaves the box as it was. A copy has no commas, so it is a number when pasted into Excel; `CopyFormat := ncAsShown` copies what is shown.
+**Pasting and copying.** `₩1,234,500원`, `(1,234.50)`, full-width digits and white space around the number are understood. What is not a number leaves the box as it was and says why. A copy has no commas, so it is a number when pasted into Excel; `CopyFormat := ncAsShown` copies what is shown.
 
 **Expressions.** Start with `=` in an empty box, or with the whole text selected, to type an expression: `=1200*3+500` becomes 4,100 on Enter, Tab or leaving the box. `TMathExpression` calculates in decimals; the result is rounded to `DecimalPlaces` and then meets the range as a typed number does. Until then `Value` is the one before and `OnChange` stays silent. A wrong expression leaves the value alone, keeps you in the box and shows the reason. The mouse can still leave, but the expression and its error remain and `ValidateInput` returns False. Esc drops the expression. On a form without `KeyEntry` the first Enter shows the value and the next one presses the default button. Turn `AllowExpression` off to refuse expressions.
 
@@ -48,7 +50,7 @@ There are several boxes for numbers. Use `TNumberEdit` on a new screen.
 | Control | What is different |
 |---|---|
 | `TNumberEdit` | Whole numbers, reals and currency. Tells empty from 0 and shows a value out of range as an error. |
-| `TSpinEdit` | A small number with up and down buttons. Empty becomes 0, and a value out of range is moved to its end. The value is a `Double`. |
+| `TSpinEdit` | A small number with up and down buttons. Empty becomes 0, and a value out of range is moved to its end. More decimals than `DecimalPlaces` are held back on leaving, as in `TNumberEdit`. The value is a `Double`. |
 | `TCalcEdit` | The older box with a calculator; the compiler suggests `TNumberEdit`. It is never empty and has no commas while you type. The value is a `Double`. |
 
 ## Filling a combo box and a list box from JSON
@@ -220,7 +222,7 @@ Grid1.Columns[3].DisplayFormat := '#,##0.00';   // up to two decimals
 
 - The decimals follow `DisplayFormat`; when it is empty they are not limited.
 - The cell is written without separators, as `1234.5`. A cell that is no number opens empty and stays as it is unless you change it.
-- A wrong expression stays open and says why, even when another cell is clicked. Esc drops it.
+- A wrong expression or a number with too many decimals stays open and says why, even when another cell is clicked. Esc drops it.
 - `MinValue` and `MaxValue` are not used; check a range in `OnValidateEdit`.
 
 ## Grid checks remembered by key

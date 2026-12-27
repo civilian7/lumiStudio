@@ -45,6 +45,8 @@ type
     /// <summary>버튼을 누르고 있는 동안 반복 발화되는 핸들러.</summary>
     procedure DoSpinRepeat(ASender: TObject);
     function  FormatValue: string;
+    { 칸의 글을 읽는다. 다 치지 않은 글('', '-')은 지금 값이다. False: 담기지 않는 수, AError 가 까닭 }
+    function  ReadTyped(out AValue: Double; out AError: string): Boolean;
     procedure SetDecimalPlaces(AValue: Integer);
     procedure SetMax(AValue: Double);
     procedure SetMin(AValue: Double);
@@ -54,6 +56,8 @@ type
     function  IsMaxStored: Boolean;
     function  IsPageIncrementStored: Boolean;
   protected
+    { 친 글이 이 칸에 담기는 수인지. 아니면 글과 값을 그대로 두고 까닭을 ErrorText 에 적는다 }
+    function  CheckTyped(ATell: Boolean): Boolean;
     /// <summary>언제나 False — 글자는 <c>Value</c> 를 <c>DecimalPlaces</c> 로 적은 것이다.</summary>
     /// <returns>False.</returns>
     function  IsTextStored: Boolean; override;
@@ -101,6 +105,8 @@ type
   public
     /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
     function FinishEdit: Boolean; override;
+    function LeaveByKey: Boolean; override;
+    function ValidateInput(out AError: string): Boolean; override;
     function ArrowsLeave: Boolean; override;
     /// <summary>고치기 전의 값으로 되돌린다. <see cref="TControl.UndoEdit"/> 참조.</summary>
     function UndoEdit: Boolean; override;
@@ -173,6 +179,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  System.Decimals,
   System.Math,
   Winapi.Windows,
   Vcl.Controls,
@@ -380,11 +387,72 @@ begin
     begin
       FOnChange(Self);
     end;
+  end
+  else
+  begin
+    { 값은 같아도 칸에는 받을 수 없는 수가 남아 있을 수 있다 }
+    var LTyped: Double;
+    var LError: string;
+    if not ReadTyped(LTyped, LError) then
+    begin
+      SyncTextFromValue;
+    end;
   end;
 end;
 
 procedure TSpinEdit.TextAssigned;
 begin
+  ClearRuleError;
+end;
+
+function TSpinEdit.ReadTyped(out AValue: Double; out AError: string): Boolean;
+begin
+  AError := '';
+  AValue := FValue;
+
+  var LText := Text.Trim;
+  if (LText = '') or (LText = '-') then
+  begin
+    Exit(True);
+  end;
+
+  { 이 칸은 천 단위를 가르지 않는다 — '.' 은 어느 로캘에서나 소수점이다 }
+  var LNumber: TDecimal;
+  Result := ReadTypedNumber(LText.Replace('.', FormatSettings.DecimalSeparator), FDecimalPlaces, LNumber, AError) and
+    LNumber.TryToDouble(AValue);
+end;
+
+function TSpinEdit.CheckTyped(ATell: Boolean): Boolean;
+begin
+  var LValue: Double;
+  var LError: string;
+  Result := ReadTyped(LValue, LError);
+  if not Result then
+  begin
+    SetRuleError(LError);
+    if ATell then
+    begin
+      TellReason(LError);
+    end;
+  end;
+end;
+
+function TSpinEdit.LeaveByKey: Boolean;
+begin
+  Result := CheckTyped(True) and inherited LeaveByKey;
+end;
+
+function TSpinEdit.ValidateInput(out AError: string): Boolean;
+begin
+  if not CheckTyped(False) then
+  begin
+    var LName := ValidationDisplayName;
+    AError := if LName = '' then RuleError else LName + ': ' + RuleError;
+
+    Exit(False);
+  end;
+
+  Result := inherited ValidateInput(AError);
 end;
 
 procedure TSpinEdit.DoChange;
@@ -394,11 +462,26 @@ begin
   FModified := True;
 
   { 주의: 친 숫자를 값에도 바로 맞춘다. 포커스를 떠날 때만 맞추면, 숫자를 치고 Enter(기본 단추)나 단축키로
-    저장할 때 포커스가 아직 여기 있어 Value 가 옛 값이다. 숫자로 읽히지 않는 중간 상태(「-」, 「1.」)는 그대로 둔다. }
-  var LFS := FormatSettings;
-  LFS.DecimalSeparator := '.';
+    저장할 때 포커스가 아직 여기 있어 Value 가 옛 값이다. 담기지 않는 수는 값에 넣지 않고 떠날 때 알린다. }
   var LTyped: Double;
-  if TryStrToFloat(Text, LTyped, LFS) then
+  var LError: string;
+  var LFits := ReadTyped(LTyped, LError);
+  if not LFits and (LError = TooManyDecimals(FDecimalPlaces)) then
+  begin
+    { 더 쳐도 맞는 수가 되지 않는다 — 바로 보인다 }
+    if RuleError = '' then
+    begin
+      MessageBeep(MB_ICONWARNING);
+    end;
+
+    SetRuleError(LError);
+  end
+  else
+  begin
+    ClearRuleError;
+  end;
+
+  if LFits then
   begin
     var LNew := EnsureRange(LTyped, FMin, FMax);
     if not SameValue(FValue, LNew) then
@@ -419,6 +502,11 @@ end;
 
 procedure TSpinEdit.StepBy(ADelta: Double);
 begin
+  if not CheckTyped(True) then
+  begin
+    Exit;
+  end;
+
   BeginUserChange;
   try
     Value := FValue + ADelta;
@@ -444,19 +532,27 @@ end;
 
 function TSpinEdit.FinishEdit: Boolean;
 begin
+  if not CheckTyped(True) then
+  begin
+    Exit(False);
+  end;
+
   FinishInput;
   Result := inherited FinishEdit;
 end;
 
 procedure TSpinEdit.FinishInput;
-var
-  LVal: Double;
-  LFS: TFormatSettings;
 begin
+  { 반올림하거나 옛 값으로 되돌리지 않는다 — 친 글을 두고 까닭을 보인다 }
+  if not CheckTyped(False) then
+  begin
+    Exit;
+  end;
+
   { 편집 완료 시 텍스트 → Value 파싱 }
-  LFS := FormatSettings;
-  LFS.DecimalSeparator := '.';
-  if TryStrToFloat(Text, LVal, LFS) then
+  var LVal: Double;
+  var LError: string;
+  if (Text.Trim <> '') and (Text.Trim <> '-') and ReadTyped(LVal, LError) then
   begin
     var LPending := FTypedPending;
     FTypedPending := False;
@@ -538,11 +634,17 @@ begin
     Exit;
   end;
 
-  { 소수점 — DecimalPlaces > 0 이고 텍스트에 아직 소수점 없을 때 }
-  if (AChar = '.') and (FDecimalPlaces > 0) and (Pos('.', LText) = 0) then
+  { 소수점, 구분 기호와 연산 기호는 숫자 뒤에서 받는다. 버리고 다음 숫자를 받으면 12.5 가 125 가 된다. 이 칸에 담기는
+    수인지는 떠날 때 본다. }
+  if (AChar = '.') or (AChar = FormatSettings.DecimalSeparator) then
   begin
-    Result := True;
-    Exit;
+    { 소수점을 두 번 눌렀으면 한 번 친 것이다 }
+    Exit((LPos = 0) or (LPos > Length(LText)) or (LText[LPos] <> AChar));
+  end;
+
+  if (LPos > 0) and (CharInSet(AChar, ['-', '+', '*', '/', ',']) or (AChar = FormatSettings.ThousandSeparator)) then
+  begin
+    Exit(True);
   end;
 
   { 부호 — Min < 0 이고 캐럿이 맨 앞(APos = 0)이며 부호가 아직 없을 때 }
@@ -622,9 +724,6 @@ begin
 end;
 
 procedure TSpinEdit.KeyDown(var Key: Word; Shift: TShiftState);
-var
-  LVal: Double;
-  LFS: TFormatSettings;
 begin
   { 스핀 전용 키(위/아래·PageUp/PageDown)는 inherited 전에 처리한다. Home/End 는 윈도우 스핀처럼
     캐럿 이동이라 베이스에 맡긴다. }
@@ -638,9 +737,9 @@ begin
   if Key in [VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT] then
   begin
     { 편집 중 텍스트를 현재 값으로 반영 }
-    LFS := FormatSettings;
-    LFS.DecimalSeparator := '.';
-    if TryStrToFloat(Text, LVal, LFS) then
+    var LVal: Double;
+    var LError: string;
+    if ReadTyped(LVal, LError) then
     begin
       FValue := EnsureRange(LVal, FMin, FMax);
     end;

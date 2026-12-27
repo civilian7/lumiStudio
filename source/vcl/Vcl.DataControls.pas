@@ -1486,7 +1486,10 @@ end;
 function TDbSpinEdit.FinishEdit: Boolean;
 begin
   Result := inherited FinishEdit;
-  FLink.FinishEdit;
+  if Result then
+  begin
+    FLink.FinishEdit;
+  end;
 end;
 
 procedure TDbSpinEdit.DoExit;
@@ -1579,6 +1582,11 @@ end;
 
 procedure TDbSpinEdit.UpdateData(ASender: TObject);
 begin
+  if not CheckTyped(False) then
+  begin
+    DatabaseError(RuleError);
+  end;
+
   FLink.Binding.SetText(Text);
 end;
 

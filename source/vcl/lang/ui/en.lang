@@ -730,6 +730,8 @@ grid.filterop.startswith=Starts With
 
 # Input validation(Vcl.Edit·Vcl.Memo·Vcl.CheckControls)
 input.check=Confirmation is required.
+input.decimals=Enter no more than %d decimals.
+input.digits=Enter no more than %d digits.
 input.minlength=Enter at least %d characters.
 input.pattern=The format is not valid.
 input.pattern.invalid=The validation pattern is invalid (%s)
@@ -738,6 +740,7 @@ input.range=Enter a value from %s to %s.
 input.range.max=Enter a value of %s or less.
 input.range.min=Enter a value of %s or more.
 input.toolarge=The value is too large.
+input.whole=Enter a whole number.
 
 # List box(Vcl.ListBox)
 listbox.confirm.delete=Delete "%s"?

@@ -47,7 +47,7 @@ type
       const AText: string);
     /// <summary>숫자 설정과 포커스는 활성화 단계에서 끝나며 별도 후처리 없이 반환한다.</summary>
     procedure PostActivate;
-    /// <summary>현재 숫자 값을 문자열로 변환해 반환하고 <c>AAccepted</c>를 항상 <c>True</c>로 설정한다.</summary>
+    /// <summary>현재 숫자 값을 문자열로 변환해 반환한다. 친 글이 열에 담기지 않는 수면 <c>AAccepted</c>가 <c>False</c>다.</summary>
     function  GetValue(out AAccepted: Boolean): string;
     /// <summary>셀 위의 숫자 입력란을 숨긴다.</summary>
     procedure Deactivate;
@@ -321,7 +321,7 @@ end;
 
 function TGridSpinInplaceEdit.GetValue(out AAccepted: Boolean): string;
 begin
-  AAccepted := True;
+  AAccepted := CheckTyped(False);
   Result := FloatToStr(Value);
 end;
 

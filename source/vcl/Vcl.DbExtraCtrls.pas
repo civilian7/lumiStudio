@@ -1006,7 +1006,10 @@ end;
 function TDbCalcEdit.FinishEdit: Boolean;
 begin
   Result := inherited FinishEdit;
-  FLink.FinishEdit;
+  if Result then
+  begin
+    FLink.FinishEdit;
+  end;
 end;
 
 procedure TDbCalcEdit.DoExit;
@@ -1070,6 +1073,11 @@ end;
 
 procedure TDbCalcEdit.UpdateData(ASender: TObject);
 begin
+  if not CheckTyped(False) then
+  begin
+    DatabaseError(RuleError);
+  end;
+
   if Trim(Text) = '' then
   begin
     FLink.Binding.Clear;

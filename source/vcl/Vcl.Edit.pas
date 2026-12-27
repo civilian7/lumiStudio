@@ -28,6 +28,7 @@ uses
   Vcl.ControlEvents,
   Vcl.InputStyle,
   Vcl.Style,
+  System.Decimals,
   System.Async,          { IAliveToken — 예약한 콜백의 UAF 가드 }
   Vcl.BalloonTip,
   Vcl.Themes,
@@ -169,6 +170,8 @@ type
     FPlaceholder: string;
     { 생성자 사슬이 끝난 뒤의 안내문(AfterConstruction) — 이 값이면 .dfm 에 쓰지 않는다. }
     FDefaultPlaceholder: string;
+    FRestoring: Boolean;
+    FRuleError: string;       // SetRuleError 가 ErrorText 에 적은 것
     FErrorText: string;       // 비어 있지 않으면 오류 상태 — 테두리를 error 색으로 + 힌트로 사유 표시
     { 오류가 힌트를 덮어쓰는 동안 보관하는 앱의 원래 힌트 — 오류를 지우면 되돌린다. }
     FSavedHint: string;
@@ -304,6 +307,14 @@ type
     procedure MoveCaret(ANew: Integer; AExtend: Boolean);
     procedure EnsureCaretVisible;
     procedure DoChange; virtual;
+    { 칸이 스스로 찾은 잘못(범위, 식, 자릿수)을 ErrorText 에 적는다. 앱이 적어 둔 오류는 덮지 않는다 }
+    procedure SetRuleError(const AError: string);
+    procedure ClearRuleError;
+    { 소리와 말풍선으로 까닭을 알린다. 손을 멈추게 하지 않는다 }
+    procedure TellReason(const AText: string);
+    property  RuleError: string read FRuleError;
+    { Undo 나 Redo 가 글을 되돌리는 중 }
+    property  Restoring: Boolean read FRestoring;
     { Delphi's: the text changed - fires OnChange. A ported edit overrides it. }
     procedure Change; virtual;
     { 화면의 글을 바꾸기만 한다 — 알리는 일은 부른 쪽의 몫이다 }
@@ -335,6 +346,7 @@ type
     procedure SetSelLength(AValue: Integer);
     procedure SetLangKey(const AValue: string);
     procedure SetErrorText(const AValue: string);
+    procedure ChangeRestored;
     { IErrorState — 세터는 이미 있으므로 게터만 더한다. }
     function  GetErrorText: string;
   public
@@ -914,6 +926,14 @@ type
   TEdit = class(TCustomEdit)
   end;
 
+/// <summary>사람이 친 수를 로캘의 표기로 읽습니다. 천 단위 구분 기호는 세 자리마다 있어야 합니다.</summary>
+/// <param name="APlaces">받는 소수 자릿수. 끝의 0 은 세지 않습니다.</param>
+/// <param name="AError">받을 수 없는 까닭.</param>
+/// <returns>이 자릿수에 그대로 담기는 수이면 True. 반올림하지 않습니다.</returns>
+function ReadTypedNumber(const AText: string; APlaces: Integer; out AValue: TDecimal; out AError: string): Boolean;
+/// <summary>소수가 자릿수보다 많을 때 보이는 까닭.</summary>
+function TooManyDecimals(APlaces: Integer): string;
+
 implementation
 
 {$REGION 'uses'}
@@ -947,6 +967,8 @@ const
   CSearchIconSize = 14;
   { 에디트가 태어나는 글자 크기(pt) — .dfm 으로 읽은 에디트가 쓰는 크기이기도 하다(ApplyDensity 참조). }
   CEditFontSize = 10;
+  { 까닭을 말풍선으로 보이는 시간(ms) }
+  CReasonTime = 4000;
 
 {$REGION 'TCustomEdit'}
 function TCustomEdit.SetDisplayText(const AValue: string): Boolean;
@@ -3612,7 +3634,7 @@ begin
   FSelAnchor := Min(LPrev.FAnchorBefore, Length(FText));
   EnsureCaretVisible;
   Invalidate;
-  DoChange;
+  ChangeRestored;
 end;
 
 procedure TCustomEdit.EditUndo;
@@ -3652,7 +3674,7 @@ begin
   FSelAnchor := Min(LNext.FAnchorBefore, Length(FText));
   EnsureCaretVisible;
   Invalidate;
-  DoChange;
+  ChangeRestored;
 end;
 
 procedure TCustomEdit.SetLangKey(const AValue: string);
@@ -3662,6 +3684,85 @@ begin
   begin
     SetPlaceholder(SLang(FLangKey));
   end;
+end;
+
+procedure TCustomEdit.ChangeRestored;
+begin
+  { OnChange 의 처리기가 이 칸을 없앨 수 있다 }
+  var LAlive := FAlive;
+  FRestoring := True;
+  try
+    DoChange;
+  finally
+    if LAlive.Alive then
+    begin
+      FRestoring := False;
+    end;
+  end;
+end;
+
+procedure TCustomEdit.SetRuleError(const AError: string);
+begin
+  var LOurs := (ErrorText = '') or (ErrorText = FRuleError);
+  FRuleError := AError;
+  if LOurs then
+  begin
+    ErrorText := AError;
+  end;
+end;
+
+procedure TCustomEdit.ClearRuleError;
+begin
+  if FRuleError = '' then
+  begin
+    Exit;
+  end;
+
+  if ErrorText = FRuleError then
+  begin
+    ErrorText := '';
+  end;
+
+  FRuleError := '';
+end;
+
+procedure TCustomEdit.TellReason(const AText: string);
+begin
+  MessageBeep(MB_ICONWARNING);
+  if HandleAllocated then
+  begin
+    ShowWarning(AText, CReasonTime);
+  end;
+end;
+
+function TooManyDecimals(APlaces: Integer): string;
+begin
+  Result := if APlaces <= 0 then SLangDef('input.whole', '정수로 입력하십시오.')
+    else Format(SLangDef('input.decimals', '소수는 %d자리까지 입력하십시오.'), [APlaces]);
+end;
+
+function ReadTypedNumber(const AText: string; APlaces: Integer; out AValue: TDecimal; out AError: string): Boolean;
+begin
+  AError := '';
+
+  { 다 치지 않은 '12.' 은 12 다 }
+  var LText := AText.Trim;
+  if LText.EndsWith(FormatSettings.DecimalSeparator) then
+  begin
+    LText := LText.Substring(0, Length(LText) - 1);
+  end;
+
+  if not TDecimal.TryParse(LText, AValue, FormatSettings) then
+  begin
+    AError := SLangDef('input.pattern', '형식이 맞지 않습니다.');
+  end
+  else
+  if AValue.Decimals > APlaces then
+  begin
+    AError := TooManyDecimals(APlaces);
+  end;
+
+  Result := AError = '';
 end;
 
 function TCustomEdit.GetErrorText: string;
