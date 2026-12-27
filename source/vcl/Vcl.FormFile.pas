@@ -63,9 +63,12 @@ procedure RegisterFileValueClass(AClass: TClass; ALoader: TFileValueLoader);
 { A form's text given here, not by a resource (tests, a form made in code); AFileName is what diagnostics name }
 procedure RegisterFormText(AClass: TClass; const AText, AFileName: string);
 var
-  { --formcheck, answered before the program makes its first form (Application.CreateForm, Run): Vcl.FormFile.Check
-    sets it - lumi build links that unit into a program with forms. True: the check ran, the program ends }
+  { --formcheck, answered before the program makes its first form or asks something: Vcl.FormFile.Check sets it - lumi
+    build links that unit into a program with forms. The program ends in it when the check runs; False: not
+    asked for }
   RunFormCheck: function: Boolean;
+{ RunFormCheck, once; where a program would make a form, a data module or a frame, show one or a message box }
+procedure AnswerFormCheck;
 { Apply the registered definition of AForm's class, if there is one. AForm and what the file makes are csLoading
   meanwhile; then each one's Loaded runs, AForm's first, a child's before its parent's (Delphi's order). A frame a form
   file places is told with that form. }
@@ -1663,11 +1666,24 @@ begin
     RegisterClass(TPersistentClass(AClass));
 end;
 
+var
+  GFormCheckAsked: Boolean;
+
+procedure AnswerFormCheck;
+begin
+  if GFormCheckAsked then
+    Exit;
+  GFormCheckAsked := True;
+  if Assigned(RunFormCheck) then
+    RunFormCheck;
+end;
+
 { a form and its bases: the base form files first, the class's own last }
 procedure LoadRegisteredForm(AForm: TComponent);
 begin
   if FormMakingPrototype then
     Exit;
+  AnswerFormCheck;
   var Chain: TArray<TFormFileDef> := nil;
   var FormClass := AForm.ClassType;
   while Assigned(FormClass) do
