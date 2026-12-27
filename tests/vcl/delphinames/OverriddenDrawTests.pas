@@ -40,6 +40,9 @@ type
     procedure DoDrawText_InheritedDrawsTheText;
     procedure DoDrawText_Measures;
     procedure CanvasHandle_HasTheFont;
+    { WM_PAINT did not come to a control that paints with GDI, and PaintHandler was not there (2026-12-27) }
+    procedure PaintHandler_Paints;
+    procedure PaintHandler_WithTheControlsOwnBuffer;
     procedure Tabs_AreDrawnByTheApplication;
     procedure Tabs_ByTheMessage;
     procedure MoveWindowOrg_Moves;
@@ -79,6 +82,19 @@ type
   private
     FTold: string;
     procedure CMControlListChange(var Message: TCMControlListChange); message CM_CONTROLLISTCHANGE;
+  end;
+
+  { old code that handles WM_PAINT: the control paints, then something is drawn over it }
+  TPaintingKind = (pkPasses, pkOwnBuffer, pkOwnWindow);
+
+  TPaintingControl = class(TCustomControl)
+  private
+    FKind: TPaintingKind;
+    FPainted: Integer;
+    procedure WMPaint(var Message: TWMPaint); message WM_PAINT;
+  protected
+    procedure Paint; override;
+    function PaintsWithGdi: Boolean; override;
   end;
 
 function TNamedLabel.GetLabelText: string;
@@ -122,6 +138,52 @@ begin
     FTold := FTold + '+' + Message.Control.Name
   else
     FTold := FTold + '-';
+end;
+
+function TPaintingControl.PaintsWithGdi: Boolean;
+begin
+  Result := True;
+end;
+
+procedure TPaintingControl.Paint;
+begin
+  Inc(FPainted);
+  Canvas.Brush.Color := clBlue;
+  Canvas.FillRect(ClientRect);
+end;
+
+procedure TPaintingControl.WMPaint(var Message: TWMPaint);
+var
+  Info: TPaintStruct;
+begin
+  if FKind = pkOwnWindow then
+  begin
+    BeginPaint(Handle, Info);
+    EndPaint(Handle, Info);
+    Exit;
+  end;
+
+  if FDoubleBuffered and (FKind = pkOwnBuffer) then
+  begin
+    { a picture of its own, put onto the DC it was given }
+    var Buffer := TBitmap.Create;
+    try
+      Buffer.SetSize(Width, Height);
+      var Target := Message.DC;
+      Message.DC := Buffer.Canvas.Handle;
+      PaintHandler(Message);
+      Message.DC := Target;
+      BitBlt(Target, 0, 0, Width, Height, Buffer.Canvas.Handle, 0, 0, SRCCOPY);
+    finally
+      Buffer.Free;
+    end;
+  end
+  else
+    PaintHandler(Message);
+
+  var Brush := CreateSolidBrush(ColorToRGB(clRed));
+  Winapi.Windows.FillRect(Message.DC, Rect(0, 0, 10, 10), Brush);
+  DeleteObject(Brush);
 end;
 
 procedure TOverriddenDrawTests.SetUp;
@@ -228,6 +290,31 @@ begin
   finally
     Drawn.Free;
   end;
+end;
+
+procedure TOverriddenDrawTests.PaintHandler_Paints;
+begin
+  var Painting := TPaintingControl.Create(FForm);
+  Painting.Parent := FForm;
+  Painting.SetBounds(0, 0, 40, 30);
+  Chk.AreEqual(100, Points(Painting, clRed), 'what the handler adds');
+  Chk.AreEqual(1, Painting.FPainted, 'painted once');
+  Chk.AreEqual(40 * 30 - 100, Points(Painting, clBlue), 'over what Paint draws');
+  { it only paints on its own window: Paint is shown as before }
+  Painting.FKind := pkOwnWindow;
+  Chk.AreEqual(40 * 30, Points(Painting, clBlue), 'BeginPaint has nothing');
+end;
+
+procedure TOverriddenDrawTests.PaintHandler_WithTheControlsOwnBuffer;
+begin
+  var Painting := TPaintingControl.Create(FForm);
+  Painting.Parent := FForm;
+  Painting.SetBounds(0, 0, 40, 30);
+  Painting.FKind := pkOwnBuffer;
+  Painting.DoubleBuffered := True;
+  Chk.AreEqual(40 * 30 - 100, Points(Painting, clBlue), 'the picture');
+  Chk.AreEqual(1, Painting.FPainted, 'painted once');
+  Chk.AreEqual(100, Points(Painting, clRed), 'and what the handler adds after it');
 end;
 
 procedure TOverriddenDrawTests.DrawTab(Control: TCustomTabControl; TabIndex: Integer; const Rect: TRect; Active: Boolean);

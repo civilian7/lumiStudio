@@ -64,10 +64,14 @@
     FControlState: TControlState;
     FShowHint: Boolean;
     FParentShowHint: Boolean;
+{$IFDEF CONTROL_SURFACE_FORM}
     FDoubleBuffered: Boolean;
+{$ENDIF}
     FParentDoubleBuffered: Boolean;
     FParentBackground: Boolean;
 {$IFNDEF CONTROL_SURFACE_FORM}
+    { the memory DC a GDI painter is asked to paint on (WM_PAINT), until it did }
+    FPaintDC: HDC;
     FConstraints: TSizeConstraints;
 {$ENDIF}
     FMargins: TMargins;
@@ -268,8 +272,19 @@
     procedure ChildInserted(AChild: Vcl.Base.Controls.TControl); override;
     procedure ChildRemoved(AChild: Vcl.Base.Controls.TControl); override;
     procedure Paint; overload; virtual;
-    { VCL's frame entry: the base calls Paint; DC is 0 (no device context) }
+    { VCL's frame entry: the base calls Paint. DC is 0 on the platform's frame; otherwise Canvas is on DC meanwhile }
     procedure PaintWindow(DC: HDC); virtual;
+{$IFNDEF CONTROL_SURFACE_FORM}
+    { Delphi's: a control that handles WM_PAINT itself calls it (or inherited) for the painting: Paint, on
+      Message.DC. A control has no window that Windows sends WM_PAINT to; one that paints with GDI (PaintsWithGdi) gets
+      it from the frame, with the DC of the picture that is shown - what the handler adds to that DC or to Canvas shows
+      too. BeginPaint on Handle has nothing to paint on. }
+    procedure PaintHandler(var Message: TWMPaint);
+    procedure WMPaint(var Message: TWMPaint); message WM_PAINT;
+  protected
+    { DoubleBuffered's. A value: the frame shows a control's painting at once, whatever it says }
+    FDoubleBuffered: Boolean;
+{$ENDIF}
     { a control that paints with GDI (VCL's Paint on Canvas): into a memory
       bitmap, put onto the platform's D2D frame }
     procedure PaintGdiOnTarget;
@@ -1431,10 +1446,52 @@ begin
   { SC controls paint D2D on the frame in Paint itself; only a GDI painter
     goes through a bitmap }
   if (DC = 0) and Assigned(FPaintTarget) and PaintsWithGdi then
-    PaintGdiOnTarget
-  else
+  begin
+    PaintGdiOnTarget;
+    Exit;
+  end;
+
+  if DC = 0 then
+  begin
     Paint;
+    Exit;
+  end;
+
+  var PaintCanvas := GetCanvas;
+  var OldDC := PaintCanvas.Handle;
+  PaintCanvas.Handle := DC;
+  try
+    Paint;
+  finally
+    PaintCanvas.Handle := OldDC;
+  end;
 end;
+
+{$IFNDEF CONTROL_SURFACE_FORM}
+procedure CONTROL_SURFACE_CLASS.PaintHandler(var Message: TWMPaint);
+begin
+  if Message.DC <> 0 then
+  begin
+    { asked for the painting: PaintGdiOnTarget need not do it. Its DC is Canvas's already; another one is the
+      handler's own buffer }
+    var IsCanvas := Message.DC = FPaintDC;
+    FPaintDC := 0;
+    if IsCanvas then
+      Paint
+    else
+      PaintWindow(Message.DC);
+  end
+  else
+    { sent by code: the frame paints it }
+    Invalidate;
+  Message.Result := 0;
+end;
+
+procedure CONTROL_SURFACE_CLASS.WMPaint(var Message: TWMPaint);
+begin
+  PaintHandler(Message);
+end;
+{$ENDIF}
 
 function CONTROL_SURFACE_CLASS.PaintsWithGdi: Boolean;
 begin
@@ -1465,8 +1522,19 @@ begin
     var OldDC := PaintCanvas.Handle;
     PaintCanvas.Handle := MemoryDC;
     try
+{$IFNDEF CONTROL_SURFACE_FORM}
+      FPaintDC := MemoryDC;
+      Perform(WM_PAINT, WPARAM(MemoryDC), 0);
+      { a handler that paints on a window of its own (BeginPaint) reached nothing: the picture is Paint's }
+      if FPaintDC <> 0 then
+        Paint;
+{$ELSE}
       Paint;
+{$ENDIF}
     finally
+{$IFNDEF CONTROL_SURFACE_FORM}
+      FPaintDC := 0;
+{$ENDIF}
       PaintCanvas.Handle := OldDC;
     end;
     GdiFlush;

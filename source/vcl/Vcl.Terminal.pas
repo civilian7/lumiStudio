@@ -223,12 +223,11 @@ type
     ///   주의: <b>VCL 의 <c>TWinControl</c> 에는 <c>WM_MOUSEWHEEL</c> 핸들러가 없다</b> — 휠은
     ///   폼이 받아 <c>ActiveControl</c> 에게만 넘기므로, <b>포커스가 없으면 커서를 올려도</b>
     ///   한 줄도 안 굴러간다(<c>TCustomControl</c> 과 같은 함정).
-    ///   주의: <b>여기는 <c>TCustomControl</c> 을 상속하지 않는다</b> — 자체 <c>WM_PAINT</c> 로
+    ///   주의: <b>여기는 <c>TCustomControl</c> 을 상속하지 않는다</b> — 자체 GDI 로
     ///     그리는 구조라 조상을 바꾸면 페인트 경로가 겹쳐 <b>기동 즉시 AV</b> 가 난다
     ///     그래서 이 두 줄만 따로 둔다.
     /// </remarks>
     procedure WMMouseWheel(var AMessage: TWMMouseWheel); message WM_MOUSEWHEEL;
-    procedure WMPaint(var AMessage: TWMPaint); message WM_PAINT;
     procedure WMSize(var AMessage: TWMSize); message WM_SIZE;
     procedure WMEraseBkgnd(var AMessage: TWMEraseBkgnd); message WM_ERASEBKGND;
     procedure WMKeyDown(var AMessage: TWMKeyDown); message WM_KEYDOWN;
@@ -1280,11 +1279,6 @@ begin
   end;
 
   inherited;
-end;
-
-procedure TTerminal.WMPaint(var AMessage: TWMPaint);
-begin
-  Paint;
 end;
 
 procedure TTerminal.Paint;
