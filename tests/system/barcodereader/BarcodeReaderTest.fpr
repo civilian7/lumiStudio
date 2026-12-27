@@ -1,0 +1,16 @@
+program BarcodeReaderTest;
+
+{ TBarcodeReader: every kind made by zint and read back, turned by 0 to 180 degrees, blurred, several in one picture,
+  Korean in QR codes (UTF-8 and EUC-KR), picture files, threads, and what is no barcode. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  BarcodeReaderTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

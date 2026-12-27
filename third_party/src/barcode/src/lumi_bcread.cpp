@@ -30,6 +30,8 @@
 #include <string>
 #include <vector>
 
+#include <windows.h>
+
 using namespace ZXing;
 
 namespace {
@@ -58,6 +60,11 @@ BarcodeFormats to_formats(unsigned int mask) {
     if (mask & LUMI_BC_SYM_CODE39)     { f |= BarcodeFormat::Code39; }
     if (mask & LUMI_BC_SYM_EAN13)      { f |= BarcodeFormat::EAN13; }
     if (mask & LUMI_BC_SYM_EAN8)       { f |= BarcodeFormat::EAN8; }
+    if (mask & LUMI_BC_SYM_ITF)        { f |= BarcodeFormat::ITF; }
+    if (mask & LUMI_BC_SYM_UPCA)       { f |= BarcodeFormat::UPCA; }
+    if (mask & LUMI_BC_SYM_UPCE)       { f |= BarcodeFormat::UPCE; }
+    if (mask & LUMI_BC_SYM_CODE93)     { f |= BarcodeFormat::Code93; }
+    if (mask & LUMI_BC_SYM_CODABAR)    { f |= BarcodeFormat::Codabar; }
 
     /* 주의: 비어 있으면 DataMatrix 로 떨어뜨린다. 빈 집합을 그대로 넘기면 zxing 은
        "제한 없음"으로 읽어 <b>전 심볼로지를 뒤진다</b> — 알 수 없는 비트만 켜서
@@ -79,6 +86,11 @@ unsigned int from_format(BarcodeFormat f) {
         case BarcodeFormat::Code39:     return LUMI_BC_SYM_CODE39;
         case BarcodeFormat::EAN13:      return LUMI_BC_SYM_EAN13;
         case BarcodeFormat::EAN8:       return LUMI_BC_SYM_EAN8;
+        case BarcodeFormat::ITF:        return LUMI_BC_SYM_ITF;
+        case BarcodeFormat::UPCA:       return LUMI_BC_SYM_UPCA;
+        case BarcodeFormat::UPCE:       return LUMI_BC_SYM_UPCE;
+        case BarcodeFormat::Code93:     return LUMI_BC_SYM_CODE93;
+        case BarcodeFormat::Codabar:    return LUMI_BC_SYM_CODABAR;
         default:                        return 0u;
     }
 }
@@ -186,7 +198,215 @@ void set_err(char* errmsg, int len, const char* src) {
     strncpy_s(errmsg, size_t(len), src, _TRUNCATE);
 }
 
+bool is_ascii(const ByteArray& bytes) {
+    return std::all_of(bytes.begin(), bytes.end(), [](uint8_t c) { return c < 0x80; });
+}
+
+/* code page 의 글로 어김없이 읽히면 UTF-8 로. */
+bool strict_text(const ByteArray& bytes, UINT page, std::string& text) {
+    const char* from = reinterpret_cast<const char*>(bytes.data());
+    const int wide = MultiByteToWideChar(page, MB_ERR_INVALID_CHARS, from, int(bytes.size()), nullptr, 0);
+    if (wide <= 0) {
+        return false;
+    }
+
+    std::wstring letters(size_t(wide), L'\0');
+    MultiByteToWideChar(page, MB_ERR_INVALID_CHARS, from, int(bytes.size()), letters.data(), wide);
+    const int narrow = WideCharToMultiByte(CP_UTF8, 0, letters.data(), wide, nullptr, 0, nullptr, nullptr);
+    text.assign(size_t(narrow), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, letters.data(), wide, text.data(), narrow, nullptr, nullptr);
+    return true;
+}
+
+/* 완성형 한글(B0A1..C8FE) 이나, 1252 에서는 글자가 아닌 자리에서 시작하는 확장 완성형 */
+bool has_hangul(const ByteArray& bytes) {
+    for (size_t i = 0; i + 1 < bytes.size(); i++) {
+        const int lead = bytes[i];
+        const int trail = bytes[i + 1];
+        if (lead < 0x80) {
+            continue;
+        }
+
+        if ((lead >= 0xB0 && lead <= 0xC8 && trail >= 0xA1) || (lead <= 0xA0 && trail >= 0x41)) {
+            return true;
+        }
+
+        i++;
+    }
+
+    return false;
+}
+
+/* LUMI_BC_READ_KOREAN 의 글. 옵션의 문자 집합을 EUC-KR 로 두고 읽었으므로 b.text() 는 밝히지 않은
+   조각만 EUC-KR 로 푼 것이다(한자 모드의 조각은 일본어 그대로). 엔진의 EUC-KR 표에는 확장 완성형
+   ("뷁", "햏")이 없어 U+FFFD 가 나오면 윈도우의 CP949 로 다시 푼다. */
+std::string korean_text(const Barcode& b) {
+    std::string text = b.text();
+    const ByteArray& bytes = b.bytes();
+    if (b.hasECI() || is_ascii(bytes)) {
+        return text;
+    }
+
+    std::string other;
+    if (strict_text(bytes, CP_UTF8, other)) {
+        return other;
+    }
+
+    if (text.empty() || text.find("\xEF\xBF\xBD") != std::string::npos) {
+        if (strict_text(bytes, 949, other) || strict_text(bytes, 1252, other)) {
+            return other;
+        }
+    }
+
+    /* 한글이 한 자도 없는 EUC-KR 은 대개 서유럽 글이다("Grüße" 의 üß 는 한자 廻 와 바이트가 같다).
+       엔진의 글이 바이트 전체의 CP949 와 같을 때만: 다르면 한자 모드의 조각이 있다. */
+    if (!has_hangul(bytes) && strict_text(bytes, 949, other) && other == text && strict_text(bytes, 1252, other)) {
+        return other;
+    }
+
+    return text;
+}
+
+struct Found {
+    Barcode code;
+    double x[4];
+    double y[4];
+    double angle;
+};
+
+void add_found(std::vector<Found>& all, const Barcode& b) {
+    const Position& p = b.position();
+    Found f{ b, { double(p.topLeft().x), double(p.topRight().x), double(p.bottomRight().x), double(p.bottomLeft().x) },
+             { double(p.topLeft().y), double(p.topRight().y), double(p.bottomRight().y), double(p.bottomLeft().y) },
+             double(b.orientation()) };
+    all.push_back(std::move(f));
+}
+
+/* 시계 방향으로 degrees 만큼 기운 것이 바로 서도록 돌린 그림. 빈 자리는 희다. */
+struct Turned {
+    std::vector<unsigned char> pixels;
+    int width = 0;
+    int height = 0;
+    double cos_a = 1.0;
+    double sin_a = 0.0;
+    double from_cx = 0.0, from_cy = 0.0, to_cx = 0.0, to_cy = 0.0;
+
+    void back(double& x, double& y) const {
+        const double dx = x - to_cx;
+        const double dy = y - to_cy;
+        x = from_cx + dx * cos_a - dy * sin_a;
+        y = from_cy + dx * sin_a + dy * cos_a;
+    }
+};
+
+Turned turn(const unsigned char* gray, int width, int height, int stride, double degrees) {
+    Turned t;
+    const double angle = degrees * 3.14159265358979323846 / 180.0;
+    t.cos_a = std::cos(angle);
+    t.sin_a = std::sin(angle);
+    t.width = int(std::ceil(width * std::fabs(t.cos_a) + height * std::fabs(t.sin_a)));
+    t.height = int(std::ceil(width * std::fabs(t.sin_a) + height * std::fabs(t.cos_a)));
+    t.from_cx = (width - 1) / 2.0;
+    t.from_cy = (height - 1) / 2.0;
+    t.to_cx = (t.width - 1) / 2.0;
+    t.to_cy = (t.height - 1) / 2.0;
+    t.pixels.assign(size_t(t.width) * size_t(t.height), 255);
+
+    /* 16.16 고정 소수: 점마다 네 이웃을 섞는다 */
+    const long long step_x = std::llround(t.cos_a * 65536.0);
+    const long long step_y = std::llround(t.sin_a * 65536.0);
+    for (int row = 0; row < t.height; row++) {
+        double start_x = 0.0;
+        double start_y = double(row);
+        t.back(start_x, start_y);
+        long long at_x = std::llround(start_x * 65536.0);
+        long long at_y = std::llround(start_y * 65536.0);
+        unsigned char* to = t.pixels.data() + size_t(row) * size_t(t.width);
+        for (int col = 0; col < t.width; col++, at_x += step_x, at_y += step_y) {
+            const long long x = at_x >> 16;
+            const long long y = at_y >> 16;
+            if (x < 0 || y < 0 || x >= width - 1 || y >= height - 1) {
+                continue;
+            }
+
+            const int fx = int((at_x >> 8) & 255);
+            const int fy = int((at_y >> 8) & 255);
+            const unsigned char* from = gray + size_t(y) * size_t(stride) + size_t(x);
+            const int top = from[0] * (256 - fx) + from[1] * fx;
+            const int bottom = from[stride] * (256 - fx) + from[stride + 1] * fx;
+            to[col] = (unsigned char)((top * (256 - fy) + bottom * fy + 32768) >> 16);
+        }
+    }
+
+    return t;
+}
+
+/* 두 각도에서 같은 것을 읽었는가: 같은 글이 거의 같은 자리에 있다. */
+bool already_there(const std::vector<Found>& all, const Found& f) {
+    for (const Found& other : all) {
+        if (other.code.format() != f.code.format() || other.code.bytes() != f.code.bytes()) {
+            continue;
+        }
+
+        double dx = 0.0, dy = 0.0;
+        for (int i = 0; i < 4; i++) {
+            dx += (other.x[i] - f.x[i]) / 4.0;
+            dy += (other.y[i] - f.y[i]) / 4.0;
+        }
+
+        if (std::hypot(dx, dy) < std::hypot(f.x[2] - f.x[0], f.y[2] - f.y[0]) / 2.0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/* 기운 막대 코드. PDF417 도 층층이 쌓인 막대라 함께 본다. DataMatrix 는 대개 어느 각도에서나 읽히지만
+   75~85도 근처에서 놓치는 것이 있어 함께 본다. */
+void find_tilted(std::vector<Found>& all, const unsigned char* gray, int width, int height, int stride,
+                 ReaderOptions opts, bool several) {
+    const BarcodeFormats bars = opts.formats() & (BarcodeFormat::LinearCodes | BarcodeFormat::PDF417 | BarcodeFormat::DataMatrix);
+    if (bars.empty() || width < 2 || height < 2) {
+        return;
+    }
+
+    opts.setFormats(bars);
+    opts.setReturnErrors(false);
+    for (const double degrees : { 30.0, 60.0 }) {
+        const Turned t = turn(gray, width, height, stride, degrees);
+        const ImageView view(t.pixels.data(), t.width, t.height, ImageFormat::Lum, t.width);
+        for (const Barcode& b : ReadBarcodes(view, opts)) {
+            std::vector<Found> one;
+            add_found(one, b);
+            Found& f = one.front();
+            for (int i = 0; i < 4; i++) {
+                t.back(f.x[i], f.y[i]);
+            }
+
+            f.angle += degrees;
+            if (f.angle > 180.0) {
+                f.angle -= 360.0;
+            }
+
+            if (!already_there(all, f)) {
+                all.push_back(std::move(f));
+            }
+        }
+
+        if (!several && !all.empty()) {
+            return;
+        }
+    }
+}
+
 } // namespace
+
+extern "C" LUMI_BC_API unsigned int __cdecl lumi_bc_read_formats(void) {
+    return LUMI_BC_SYM_DATAMATRIX | LUMI_BC_SYM_QRCODE | LUMI_BC_SYM_AZTEC | LUMI_BC_SYM_PDF417
+        | LUMI_BC_SYM_CODE128 | LUMI_BC_SYM_CODE39 | LUMI_BC_SYM_EAN13 | LUMI_BC_SYM_EAN8
+        | LUMI_BC_SYM_ITF | LUMI_BC_SYM_UPCA | LUMI_BC_SYM_UPCE | LUMI_BC_SYM_CODE93 | LUMI_BC_SYM_CODABAR;
+}
 
 extern "C" LUMI_BC_API const char* __cdecl lumi_bc_reader_version(void) {
     return ZXING_VERSION_STR;
@@ -236,10 +456,28 @@ extern "C" LUMI_BC_API int __cdecl lumi_bc_read(const unsigned char* gray,
         opts.setTryRotate(hard);
         opts.setTryInvert(hard);
         opts.setReturnErrors((flags & LUMI_BC_READ_RETURN_ERRORS) != 0);
-        opts.setMaxNumberOfSymbols(uint8_t((flags & LUMI_BC_READ_MULTI) ? 8 : 1));
+        const bool several = (flags & LUMI_BC_READ_MULTI) != 0;
+        const unsigned int most = (flags >> LUMI_BC_READ_MAX_SHIFT) & 0xFFu;
+        opts.setMaxNumberOfSymbols(uint8_t(!several ? 1u : most != 0 ? most : 8u));
+        const bool korean = (flags & LUMI_BC_READ_KOREAN) != 0;
+        if (korean) {
+            opts.setCharacterSet(CharacterSet::EUC_KR);
+        }
 
         const ImageView view(gray, width, height, ImageFormat::Lum, stride);
-        const Barcodes found = ReadBarcodes(view, opts);
+        std::vector<Found> found;
+        bool any = false;
+        for (const Barcode& b : ReadBarcodes(view, opts)) {
+            add_found(found, b);
+            any = any || b.isValid();
+        }
+
+        if (!any && (flags & LUMI_BC_READ_TRY_TILT) != 0) {
+            std::vector<Found> tilted;
+            find_tilted(tilted, gray, width, height, stride, opts, several);
+            /* 읽힌 것이 앞에 온다 */
+            found.insert(found.begin(), tilted.begin(), tilted.end());
+        }
 
         /* 주의: unique_ptr 로 잡는다. 아래 emplace_back·b.text() 가 bad_alloc 을 던지면
            raw new 로 잡은 블록과 그 안의 벡터 버퍼가 통째로 샌다 — 큰 스캔본을
@@ -255,7 +493,8 @@ extern "C" LUMI_BC_API int __cdecl lumi_bc_read(const unsigned char* gray,
         blk->texts.reserve(found.size());
         blk->blobs.reserve(found.size());
 
-        for (const Barcode& b : found) {
+        for (const Found& f : found) {
+            const Barcode& b = f.code;
             const bool valid = b.isValid();
 
             /* ok=0 인 심볼의 바이트는 내보내지 않는다 — 오류 정정에 실패한
@@ -264,15 +503,19 @@ extern "C" LUMI_BC_API int __cdecl lumi_bc_read(const unsigned char* gray,
             if (valid) {
                 const ByteArray& bs = b.bytes();
                 blk->blobs.emplace_back(bs.begin(), bs.end());
-                blk->texts.emplace_back(b.text());
+                blk->texts.emplace_back(korean ? korean_text(b) : b.text());
             } else {
                 blk->blobs.emplace_back();
                 blk->texts.emplace_back();
             }
 
-            const Position& p = b.position();
-            const int xs[4] = { p.topLeft().x, p.topRight().x, p.bottomRight().x, p.bottomLeft().x };
-            const int ys[4] = { p.topLeft().y, p.topRight().y, p.bottomRight().y, p.bottomLeft().y };
+            int xs[4];
+            int ys[4];
+            for (int i = 0; i < 4; i++) {
+                xs[i] = int(std::lround(f.x[i]));
+                ys[i] = int(std::lround(f.y[i]));
+            }
+
             int x0 = xs[0], x1 = xs[0], y0 = ys[0], y1 = ys[0];
             for (int i = 1; i < 4; i++) {
                 x0 = xs[i] < x0 ? xs[i] : x0;
@@ -302,7 +545,7 @@ extern "C" LUMI_BC_API int __cdecl lumi_bc_read(const unsigned char* gray,
                라디안이라 그대로 쓰면 각도가 57배 작게 나온다. 부호는
                <b>양수가 시계 방향</b>이다 — 이미지 y 축이 아래로 증가하는데
                atan2(dy, dx) 를 그대로 쓰기 때문이다. */
-            s.angle      = float(b.orientation());
+            s.angle      = float(f.angle);
             s.module_px  = estimate_module_px(b);
             blk->syms.push_back(s);
         }

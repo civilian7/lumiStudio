@@ -18,6 +18,8 @@ requires
 
 contains
   Vcl.Barcode,
-  Vcl.DbBarcode;
+  Vcl.DbBarcode,
+  { TBarcodeReader (barcode's) on bitmaps and the clipboard }
+  Vcl.BarcodeReader;
 
 end.

@@ -67,6 +67,9 @@
 소비자용 `dllimport` / 생산자용 `dllexport` 인데, zint 소스를 이 DLL 안에 함께 컴파일하므로
 아무것도 정의하지 않아야 `ZINT_EXTERN` 이 `extern`(내부 링크)이 된다.
 
+**2026-12-27: `lumi_bc_read_formats` 를 더해 10개다**(읽을 수 있는 종류의 비트. 이 이름이 없는 DLL 은 옛 여덟 종류만 읽는다).
+아래의 `sc_bc_*` 는 여기서 `lumi_bc_*` 다.
+
 실측 export 는 **9개뿐**이다(2026-09-02) — `sc_bc_encode`·`sc_bc_free`·`sc_bc_version`·
 `sc_bc_symbology_supported`·`sc_bc_symbology_caps`·`sc_bc_reader_version`·`sc_bc_read`·
 `sc_bc_read_free`·`sc_bc_symbol_size`. x86 에서도 **데코레이션 없이** 나온다(`__cdecl` 채택 —
@@ -210,6 +213,15 @@ API 는 그것을 내주지 않는다(`Barcode::symbol()` 은 `ZXING_EXPERIMENTA
 
 지우지 않고 남겨 둔 이유는 **업스트림 트리와의 대조를 깨지 않기 위해서**다 —
 다음 동기화 때 "파일이 사라졌다"가 아니라 "링크가 풀렸다"로 보여야 한다.
+
+## 셰임의 변경 (업스트림 소스는 고치지 않았다)
+
+### 2026-12-27 — 종류, 기운 막대, 한글
+
+- 읽는 종류에 ITF, UPC-A, UPC-E, Code 93, Codabar 를 더했다(`LUMI_BC_SYM_*`).
+- `LUMI_BC_READ_TRY_TILT`: 못 찾으면 그림을 30도와 60도로 돌려 다시 찾고 꼭짓점을 원래 그림의 자리로 되돌린다.
+- `LUMI_BC_READ_KOREAN`: 문자 집합을 적지 않은 심볼의 바이트를 UTF-8, EUC-KR, CP949 순서로 읽는다.
+- 결과 구조체의 배치는 그대로다.
 
 ---
 

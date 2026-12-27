@@ -42,6 +42,13 @@ const
   BC_SYM_CODE39     = $0020;
   BC_SYM_EAN13      = $0040;
   BC_SYM_EAN8       = $0080;
+  { 2026-12-27 부터(<see cref="BarcodeReaderFormats"/> 로 확인). UPCA 를 켜면 0 으로 시작하는 EAN-13 이
+    12자리 UPC-A 로 온다 — 같은 막대다. }
+  BC_SYM_ITF        = $0100;
+  BC_SYM_UPCA       = $0200;
+  BC_SYM_UPCE       = $0400;
+  BC_SYM_CODE93     = $0800;
+  BC_SYM_CODABAR    = $1000;
 
   /// <summary>회전·반전까지 뒤진다. 느리지만 사진 판독에는 켠다.</summary>
   BC_READ_TRY_HARDER    = $0001;
@@ -49,6 +56,12 @@ const
   BC_READ_MULTI         = $0002;
   /// <summary>찾았으나 못 푼 심볼도 돌려준다(<c>Ok</c>=0, 위치는 채워짐).</summary>
   BC_READ_RETURN_ERRORS = $0004;
+  /// <summary>못 찾았을 때만 그림을 30도와 60도 돌려 막대 코드를 다시 찾는다. 자리는 원래 그림의 것이다.</summary>
+  BC_READ_TRY_TILT      = $0008;
+  /// <summary>문자 집합을 밝히지 않은 글이 UTF-8 이 아니면 한국어 완성형(CP949)으로 본다.</summary>
+  BC_READ_KOREAN        = $0010;
+  /// <summary><c>BC_READ_MULTI</c> 로 찾을 개수(1~255)의 자리. 0 이면 8.</summary>
+  BC_READ_MAX_SHIFT     = 8;
 
 type
   /// <summary>사각형(바·모듈). 단위는 모듈.</summary>
@@ -195,6 +208,7 @@ type
     AErrMsg: PAnsiChar; AErrMsgLen: Integer): Integer; cdecl;
   TBcReadFreeProc = procedure(AResult: PBcReadResult); cdecl;
   TBcReaderVersionFunc = function: PAnsiChar; cdecl;
+  TBcReadFormatsFunc = function: Cardinal; cdecl;
 
 var
   /// <summary>인코딩. 성공 0, 1~4 경고, 5 이상 실패. 실패해도 AErrMsg 는 채운다.</summary>
@@ -222,6 +236,8 @@ var
   lumi_bc_read_free: TBcReadFreeProc = nil;
   /// <summary>감싼 zxing-cpp 버전 문자열.</summary>
   lumi_bc_reader_version: TBcReaderVersionFunc = nil;
+  /// <summary>이 DLL 이 아는 <c>BC_SYM_*</c>. 옛 DLL 에는 없다(nil) — <see cref="BarcodeReaderFormats"/> 를 쓴다.</summary>
+  lumi_bc_read_formats: TBcReadFormatsFunc = nil;
 
 /// <summary>DLL 을 (필요하면) 로드하고 진입점이 모두 확보됐는지 반환합니다.</summary>
 /// <returns>바코드 API 를 쓸 수 있으면 True.</returns>
@@ -240,6 +256,10 @@ function BarcodeApiLoadError: string;
 /// </remarks>
 function BarcodeReaderAvailable: Boolean;
 
+/// <summary>읽을 수 있는 <c>BC_SYM_*</c> 의 합. 판독이 없으면 0, 종류를 더하기 전의 DLL 이면 처음 여덟 가지.</summary>
+/// <remarks>주의: DLL 은 <b>모르는 비트를 조용히 무시한다</b>. 부르기 전에 이것으로 확인한다.</remarks>
+function BarcodeReaderFormats: Cardinal;
+
 implementation
 
 {$REGION 'uses'}
@@ -251,6 +271,8 @@ uses
 
 var
   GHandle: HMODULE = 0;
+  { 로드가 끝났다(성공이든 실패든). 락 밖에서 보므로 <b>끝난 뒤에</b> 켠다 — 시작할 때 켜면 그 사이 다른 스레드가
+    "없다"고 읽는다. }
   GTried: Boolean = False;
   GLoadError: string = '';
   /// <summary>판독 진입점 로드 성공 여부. 인코딩 가용성과 <b>독립</b>이다 — 아래
@@ -283,7 +305,6 @@ begin
       Exit(Assigned(lumi_bc_encode));
     end;
 
-    GTried := True;
     GHandle := TDllLoader.Load(BARCODE_DLL);
     if GHandle = 0 then
     begin
@@ -327,6 +348,8 @@ begin
       LoadEntry('lumi_bc_read', Pointer(@lumi_bc_read)) and
       LoadEntry('lumi_bc_read_free', Pointer(@lumi_bc_read_free)) and
       LoadEntry('lumi_bc_reader_version', Pointer(@lumi_bc_reader_version));
+    { 없어도 되는 이름이다 }
+    lumi_bc_read_formats := GetProcAddress(GHandle, 'lumi_bc_read_formats');
 
     if not GReaderAvailable then
     begin
@@ -336,6 +359,7 @@ begin
       GLoadError := LEncodeLoadError;
     end;
   finally
+    GTried := True;
     GLock.Leave;
   end;
 end;
@@ -356,6 +380,16 @@ begin
   Result := GReaderAvailable;
 end;
 
+function BarcodeReaderFormats: Cardinal;
+begin
+  if not BarcodeReaderAvailable then
+    Result := 0
+  else if Assigned(lumi_bc_read_formats) then
+    Result := lumi_bc_read_formats()
+  else
+    Result := $00FF;
+end;
+
 initialization
   GLock := TCriticalSection.Create;
 
@@ -370,6 +404,7 @@ finalization
   lumi_bc_read := nil;
   lumi_bc_read_free := nil;
   lumi_bc_reader_version := nil;
+  lumi_bc_read_formats := nil;
   FreeAndNil(GLock);
 
 end.

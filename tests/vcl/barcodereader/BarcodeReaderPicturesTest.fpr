@@ -1,0 +1,16 @@
+program BarcodeReaderPicturesTest;
+
+{ Vcl.BarcodeReader: TBarcodeReader on bitmaps, whatever their format, and on an empty graphic. The clipboard is not
+  touched: it is the user's. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  BarcodeReaderPicturesTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

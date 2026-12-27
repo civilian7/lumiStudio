@@ -145,6 +145,14 @@ LUMI_BC_API const char* __cdecl lumi_bc_reader_version(void);
 #define LUMI_BC_SYM_CODE39     0x0020u
 #define LUMI_BC_SYM_EAN13      0x0040u
 #define LUMI_BC_SYM_EAN8       0x0080u
+/* 2026-12-27 부터. 옛 DLL 은 이 비트를 모르고 조용히 무시하므로(위 주의), 부르기 전에
+   lumi_bc_read_formats 로 확인한다. */
+#define LUMI_BC_SYM_ITF        0x0100u
+/* 주의: UPCA 를 켜면 0 으로 시작하는 EAN-13 이 12자리 UPC-A 로 온다(같은 막대다). */
+#define LUMI_BC_SYM_UPCA       0x0200u
+#define LUMI_BC_SYM_UPCE       0x0400u
+#define LUMI_BC_SYM_CODE93     0x0800u
+#define LUMI_BC_SYM_CODABAR    0x1000u
 
 /* 판독 옵션 플래그. */
 /* 회전·반전까지 뒤진다. 느리지만 사진 판정에는 켠다. */
@@ -154,6 +162,15 @@ LUMI_BC_API const char* __cdecl lumi_bc_reader_version(void);
 /* 주의: <b>찾았으나 못 푼</b> 심볼도 돌려준다(ok=0, 위치는 채워짐).
    이것이 있어야 "모듈이 1.4픽셀이라 못 읽었다"를 말할 수 있다. */
 #define LUMI_BC_READ_RETURN_ERRORS 0x0004u
+/* 못 찾았을 때만, 그림을 30도와 60도 돌려 막대 코드를 다시 찾는다. 엔진은 가로와 세로로만
+   훑어서 20도쯤까지만 읽는다(정사각 코드는 어느 각도든 읽는다). 꼭짓점과 각도는 원래 그림의
+   것으로 되돌려 준다. */
+#define LUMI_BC_READ_TRY_TILT     0x0008u
+/* 문자 집합을 밝히지 않은(ECI 가 없는) 정사각 코드의 글이 UTF-8 이 아니면 한국어 완성형
+   (CP949, EUC-KR 을 포함한다)으로 본다. 끄면 엔진이 어림한다: 한국어를 일본어로 읽는다. */
+#define LUMI_BC_READ_KOREAN       0x0010u
+/* LUMI_BC_READ_MULTI 일 때 한 장에서 찾을 개수(1..255). 0 이면 8. */
+#define LUMI_BC_READ_MAX_SHIFT    8
 
 /* 읽힌 심볼 하나.
  *
@@ -245,6 +262,10 @@ LUMI_BC_API int __cdecl lumi_bc_read(const unsigned char* gray,
                                  unsigned int flags,
                                  lumi_bc_read_result** out,
                                  char* errmsg, int errmsg_len);
+
+/* 이 DLL 이 아는 LUMI_BC_SYM_* 전부. 옛 DLL 에는 없는 export 다: 이름이 없으면 0x00FF 이고
+   LUMI_BC_READ_TRY_TILT 와 LUMI_BC_READ_KOREAN 도 없다. */
+LUMI_BC_API unsigned int __cdecl lumi_bc_read_formats(void);
 
 /* lumi_bc_read 가 돌려준 결과를 해제한다. NULL 허용. */
 LUMI_BC_API void __cdecl lumi_bc_read_free(lumi_bc_read_result* r);
