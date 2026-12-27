@@ -94,7 +94,8 @@ end;
 - `OnCalcFields` comes separately with `State` at `dsInternalCalc` and at `dsCalcFields`. The first can change `fkInternalCalc` fields only, the second `fkCalculated` fields only.
 - It is worked out again when a field of the row changes, and when rows are loaded or refreshed.
 - It is not a change, and it is not sent to the server.
-- `TMemTable`, `TQuery` and `TTable` have it. `TJsonDataSet` and `TRestDataSet` have no calculated fields.
+- It is the same in `TMemTable`, `TQuery`, `TTable`, `TJsonDataSet` and `TRestDataSet`. The last two have no `Aggregates`.
+- `TJsonDataSet` and `TRestDataSet` do not put the value into the JSON array. When the server sends a value of the same name, the one from `OnCalcFields` is shown, and the server's is not sent back.
 
 - It checks what the user edits, what the program assigns, and `Clear`. It is called under `DisableControls` too, and for memo and BLOB fields.
 - It is not called when rows are loaded, when `Data` or a delta is put in, for a search key, or for the first value from `DefaultExpression`. Nor is it called for calculated (`fkCalculated`) and lookup fields.

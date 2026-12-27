@@ -133,6 +133,21 @@ end;
 - The same goes for a value that `OnValidate` or `CustomConstraint` of the field did not take: `FinishInputs` shows the field and the reason and is False. When it can be taken by now, because another field was corrected, it passes.
 - A form that deals with such text in its own `OnClick` turns `AllowsUnreadInput` on. Neither the buttons nor `ModalResult` hold it back then.
 
+### Cancelling and closing
+
+A button that cancels (`Cancel` is on, or its `ModalResult` is `mrCancel`, `mrClose` or `mrAbort`) and the X of the window neither check the data control being typed into nor write it to its field. They work also when the field does not take the value.
+
+| When | The field being typed into |
+|---|---|
+| The form closes | Dropped. A `Post` after that does not find it. |
+| It does not close (`OnCloseQuery` says False, or the handler does not close the form) | The text and the focus stay. The field still has the value before, and a save button is held back as always. |
+| The handler calls `DataSet.Cancel` | Shows the field's value again. A grid cell being edited is closed. |
+| The handler or `OnCloseQuery` calls `Post` (Yes to "Save changes?") | What was typed is written. When the field does not take it, `Post` raises. |
+
+- Pressed with the mouse, such a button leaves the focus in the data control. Do not count on its `OnExit` having run before `OnClick`.
+- The record stays in edit. Call `DataSet.Cancel` in the button's handler.
+- A button that takes no focus (`TabStop` off) does not make you leave the field, so `OnClick` runs before the value is written. On a form with `KeyEntry` the value is written first, and `OnClick` does not run when the field refuses it. `TSpeedButton` and `TToolButton` take the focus by default, and are not pressed while the field refuses its value.
+
 ## Forms filled in by the keyboard
 
 With `KeyEntry` a form is filled in without the mouse. Turn it on for the whole program with `Application.KeyEntry := True`, or for one form with its `KeyEntry` (`keOn`, `keOff`, or `keApplication` to follow the program). It is on in projects newly made by the IDE and off in programs that exist already.

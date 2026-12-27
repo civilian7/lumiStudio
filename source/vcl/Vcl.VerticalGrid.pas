@@ -184,6 +184,7 @@ type
     FDefaultRowHeight: Integer;
     /// <summary>편집 중인 레코드 열. 편집 중이 아니면 -1.</summary>
     FEditRecord: Integer;
+    FTypedKeptBack: Boolean;   // 취소로 포커스가 떠나는 중 — 고치던 칸을 그대로 둔다
     FEditInitial: string;      // 열 때 편집기가 보인 값
     /// <summary>편집 중인 행 인덱스. 편집 중이 아니면 -1.</summary>
     FEditRow: Integer;
@@ -364,6 +365,13 @@ type
     procedure Scrolled; override;
     function  TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean; override;
   public
+    function  HoldsTyped: Boolean; override;
+    procedure KeepBackTyped(AOn: Boolean); override;
+    procedure DropTyped; override;
+    { 편집기의 글이 열 때와 다른가 }
+    function  EditorChanged: Boolean;
+    { 레코드를 취소했다 — 고치던 칸도 버린다 }
+    procedure RecordCancelled;
     /// <summary>고치던 칸을 확정한다. False 면 치던 것이 값이 되지 않아 편집기가 남았다.</summary>
     function  FinishEdit: Boolean; override;
     /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
@@ -1136,6 +1144,43 @@ begin
   AReason := if Result then SLangDef('grid.edit.invalid', '값이 올바르지 않습니다') else '';
 end;
 
+function TCustomVerticalGrid.HoldsTyped: Boolean;
+begin
+  Result := IsEditing and not (csDestroying in ComponentState);
+end;
+
+function TCustomVerticalGrid.EditorChanged: Boolean;
+begin
+  Result := IsEditing;
+  if Result then
+  begin
+    var LAccepted := True;
+    var LText := FActiveEditor.GetValue(LAccepted);
+    Result := not LAccepted or (LText <> FEditInitial);
+  end;
+end;
+
+procedure TCustomVerticalGrid.RecordCancelled;
+begin
+  if HoldsTyped and not FActiveEditor.IsModalActive then
+  begin
+    EndEdit(False);
+  end;
+end;
+
+procedure TCustomVerticalGrid.KeepBackTyped(AOn: Boolean);
+begin
+  FTypedKeptBack := AOn;
+end;
+
+procedure TCustomVerticalGrid.DropTyped;
+begin
+  if HoldsTyped then
+  begin
+    EndEdit(False);
+  end;
+end;
+
 function TCustomVerticalGrid.FinishEdit: Boolean;
 begin
   if IsEditing and not FActiveEditor.IsModalActive then
@@ -1557,7 +1602,7 @@ end;
 
 procedure TCustomVerticalGrid.EndEdit(AAccept: Boolean);
 begin
-  if FActiveEditor = nil then
+  if (FActiveEditor = nil) or (AAccept and FTypedKeptBack) then
   begin
     Exit;
   end;

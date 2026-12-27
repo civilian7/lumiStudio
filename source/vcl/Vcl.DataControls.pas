@@ -1470,7 +1470,10 @@ begin
       SyncValue(FLink.Binding.GetAsFloat);
     end;
 
+    { 취소한 뒤 칸을 떠나며 다시 고치기 시작하지 않게 }
+    ForgetTyped;
     SetText(FLink.Binding.GetText);
+    ForgetTyped;
   end
   else
   begin

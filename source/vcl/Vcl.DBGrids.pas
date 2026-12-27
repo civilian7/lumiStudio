@@ -58,6 +58,7 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     procedure Paint; override;
     procedure SetRow(AValue: Integer); override;
+    procedure BeforeGiveUp; override;
     function  UIACellEditable(const ARow, ACol: Integer): Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -144,6 +145,7 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     procedure Paint; override;
     procedure SetRow(AValue: Integer); override;
+    procedure BeforeGiveUp; override;
     function  UIACellEditable(const ARow, ACol: Integer): Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -319,6 +321,7 @@ type
     procedure ActiveChanged; override;
     procedure DataSetChanged; override;
     procedure DataSetScrolled(ADistance: Integer); override;
+    procedure EditingChanged; override;
     procedure LayoutChanged; override;
     procedure RecordChanged(AField: TField); override;
     procedure UpdateData; override;
@@ -364,6 +367,9 @@ type
     procedure DataLinkRecordChanged(AField: TField); virtual;
     procedure DataLinkUpdateData; virtual;
     procedure DataLinkScrolled; virtual;
+    { 편집이 끝났다. Post 는 그 앞에서 칸을 확정하므로 열린 칸이 있으면 취소한 것이다 }
+    procedure DataLinkCancelled;
+    procedure BeforeGiveUp; override;
 
     function  GetCellText(ARow, ARecord: Integer): string; override;
     procedure SetCellText(ARow, ARecord: Integer; const AText: string); override;
@@ -498,6 +504,11 @@ end;
 procedure TDBBandGrid.SetDbOptions(AValue: TDBGridOptions);
 begin
   FBinder.Options := AValue;
+end;
+
+procedure TDBBandGrid.BeforeGiveUp;
+begin
+  FBinder.EditBeforeGiveUp;
 end;
 
 procedure TDBBandGrid.SetRow(AValue: Integer);
@@ -664,6 +675,11 @@ end;
 procedure TCustomDBGrid.SetDbOptions(AValue: TDBGridOptions);
 begin
   FBinder.Options := AValue;
+end;
+
+procedure TCustomDBGrid.BeforeGiveUp;
+begin
+  FBinder.EditBeforeGiveUp;
 end;
 
 procedure TCustomDBGrid.SetRow(AValue: Integer);
@@ -1780,6 +1796,14 @@ begin
   FGrid.DataLinkScrolled;
 end;
 
+procedure TDBVertGridDataLink.EditingChanged;
+begin
+  if not Editing then
+  begin
+    FGrid.DataLinkCancelled;
+  end;
+end;
+
 procedure TDBVertGridDataLink.LayoutChanged;
 begin
   FGrid.DataLinkLayoutChanged;
@@ -2121,6 +2145,23 @@ begin
   if InputUnread(LReason) then
   begin
     DatabaseError(LReason);
+  end;
+end;
+
+procedure TDBVerticalGrid.DataLinkCancelled;
+begin
+  if not FReadingCells then
+  begin
+    RecordCancelled;
+  end;
+end;
+
+procedure TDBVerticalGrid.BeforeGiveUp;
+begin
+  { TGridDataBinder.EditBeforeGiveUp 와 같다. 여러 레코드를 펼친 그리드는 고치는 열이 현재 레코드가 아닐 수 있어 그대로 둔다 }
+  if (LayoutStyle = vlsSingleRecord) and FDataLink.Active and not FDataLink.Editing and EditorChanged then
+  begin
+    FDataLink.Edit;
   end;
 end;
 

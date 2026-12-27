@@ -314,6 +314,9 @@ type
     procedure CMDialogChar(var AMsg: TCMDialogChar); message CM_DIALOGCHAR;
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
     function AcceptsDialogKey: Boolean;
+    { 취소하는 단추인가 — 치던 데이터 칸에서 포커스를 가져가지 않고, 그 칸을 확인하지도 쓰지도 않는다 }
+    function GivesUpInput: Boolean;
+    procedure RunClick;
     { 이 단추가 KeyEntry 를 켠 폼에 있는가 }
     function OnEntryForm: Boolean;
     { 지금 온 Enter·Space 는 누르려는 것이 아니다. HoldOff 참조 }
@@ -348,6 +351,7 @@ type
     /// </remarks>
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
     function  GetActionLinkClass: TControlActionLinkClass; override;
+    function  FocusOnClick: Boolean; override;
     procedure DoClick; override;
     procedure DoEnter; override;
     procedure DoExit; override;
@@ -5479,6 +5483,17 @@ begin
 end;
 
 procedure TCustomButton.DoClick;
+begin
+  var LGivingUp := GivesUpInput and not (csDesigning in ComponentState) and
+    Vcl.Base.Controls.BeginGiveUp(WindowControl);
+  try
+    RunClick;
+  finally
+    Vcl.Base.Controls.EndGiveUp(LGivingUp);
+  end;
+end;
+
+procedure TCustomButton.RunClick;
 var
   LForm: TCustomWinForm;
 begin
@@ -5502,7 +5517,7 @@ begin
 
   { 검증이 먼저 — 실패하면 명령도, 창 닫기도, OnClick 도 없다. }
   { 포커스를 받지 않는 단추(TabStop 을 끈 것)를 마우스로 눌렀다: 치던 칸이 아직 떠나지 않았다 }
-  if not Focused and not FCancel and (FModalResult <> mrCancel) and not (csDesigning in ComponentState) and
+  if not Focused and not GivesUpInput and not (csDesigning in ComponentState) and
     not Vcl.Base.Controls.FinishEditBefore(Action) then
   begin
     Exit;
@@ -5547,7 +5562,7 @@ begin
     end;
   end;
 
-  inherited;
+  inherited DoClick;
 end;
 
 procedure TCustomButton.SetIconName(const AValue: string);
@@ -5813,9 +5828,25 @@ begin
     AMsg.Result := AMsg.Result or DLGC_DEFPUSHBUTTON;
 end;
 
+function TCustomButton.GivesUpInput: Boolean;
+begin
+  Result := FCancel or (FModalResult in [mrCancel, mrClose, mrAbort]);
+end;
+
+function TCustomButton.FocusOnClick: Boolean;
+begin
+  Result := inherited FocusOnClick;
+  if Result and GivesUpInput and not (csDesigning in ComponentState) then
+  begin
+    { 필드가 받지 않는 값이면 칸을 떠날 수 없어 취소가 눌리지 않는다. 창이 닫히지 않으면 고치던 칸에 그대로 있다 }
+    var LWindow := WindowControl;
+    Result := not Assigned(LWindow) or not Assigned(LWindow.TypedHolder);
+  end;
+end;
+
 function TCustomButton.FinishFormEdit: Boolean;
 begin
-  if FCancel or (FModalResult = mrCancel) then
+  if GivesUpInput then
   begin
     Exit(True);
   end;

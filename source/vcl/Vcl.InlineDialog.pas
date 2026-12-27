@@ -435,6 +435,12 @@ begin
     Exit;
   end;
 
+  { 취소로 닫힌다: 치다 만 데이터 칸을 떠나며 확인하거나 쓰지 않는다 }
+  if FModalResult in [mrCancel, mrClose, mrAbort] then
+  begin
+    DropAllTyped;
+  end;
+
   FOpen := False;
   Visible := False;
   for var C in FDisabled do

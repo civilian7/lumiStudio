@@ -183,6 +183,8 @@ type
     procedure DataLinkScrolled;
     /// <summary>데이터셋이 편집·삽입 상태에 들어가거나 나왔다 — 그때의 그리드 행을 적어 둔다.</summary>
     procedure DataLinkEditingChanged;
+    { 취소 단추가 눌렸다: 치던 칸의 레코드를 편집 상태로 둔다 — 단추의 DataSet.Cancel 이 이 칸도 취소하게 }
+    procedure EditBeforeGiveUp;
 
     /// <summary>바인딩할 TDataSource.</summary>
     property DataSource: TDataSource read GetDataSource write SetDataSource;
@@ -497,6 +499,41 @@ begin
   else
   begin
     FEditGridRow := -1;
+    { 취소했다(Post 는 그 앞에서 칸을 확정해 편집기가 없다). 남겨 두면 칸을 떠날 때 취소한 값이 들어간다 }
+    if not FUpdatingField and not FReadingCells then
+    begin
+      FGrid.RecordCancelled;
+    end;
+  end;
+end;
+
+procedure TGridDataBinder.EditBeforeGiveUp;
+begin
+  var LDs := FDataLink.DataSet;
+  if (LDs = nil) or (LDs.State <> dsBrowse) or not FGrid.EditorChanged then
+  begin
+    Exit;
+  end;
+
+  var LRow := FGrid.MapRow(FGrid.Row);
+  var LAppends := LRow = LDs.RecordCount;
+  if not LAppends and (LRow <> DataSetCurrentRow(LDs)) then
+  begin
+    Exit;
+  end;
+
+  FUpdatingField := True;
+  try
+    if LAppends then
+    begin
+      LDs.Append;
+    end
+    else
+    begin
+      LDs.Edit;
+    end;
+  finally
+    FUpdatingField := False;
   end;
 end;
 

@@ -133,6 +133,21 @@ end;
 - 필드의 `OnValidate`나 `CustomConstraint`가 받지 않은 값도 같습니다. `FinishInputs`가 그 칸과 까닭을 보이고 False를 돌려줍니다. 다른 칸을 고쳐 받을 수 있게 되었으면 통과합니다.
 - 남은 글을 `OnClick`에서 직접 다루던 폼은 `AllowsUnreadInput`을 켭니다. 켜면 단추와 `ModalResult`가 막지 않습니다.
 
+### 취소와 닫기
+
+취소하는 단추(`Cancel`을 켰거나 `ModalResult`가 `mrCancel`, `mrClose`, `mrAbort`)와 창의 X는 치던 데이터 칸을 확인하지도 필드에 쓰지도 않습니다. 필드가 받지 않는 값이 들어 있어도 눌립니다.
+
+| 경우 | 치던 칸 |
+|---|---|
+| 폼이 닫힘 | 버립니다. 닫힌 뒤에 `Post`해도 들어가지 않습니다. |
+| 닫히지 않음(`OnCloseQuery`가 False, 폼을 닫지 않는 처리기) | 친 글과 포커스가 그대로입니다. 필드에는 아직 앞의 값이 있고, 저장 단추는 예전처럼 막힙니다. |
+| 처리기가 `DataSet.Cancel`을 부름 | 필드의 값을 다시 보입니다. 치던 그리드 칸은 닫힙니다. |
+| 처리기나 `OnCloseQuery`가 `Post`를 부름("저장할까요?"에 예) | 친 값이 들어갑니다. 필드가 받지 않으면 예외가 납니다. |
+
+- 이 단추를 마우스로 눌러도 포커스는 치던 데이터 칸에 있습니다. 단추의 `OnClick`에서 `OnExit`가 이미 났다고 보지 마세요.
+- 레코드의 편집 상태는 바꾸지 않습니다. 취소 처리기에서 `DataSet.Cancel`을 부르세요.
+- 포커스를 받지 않는 단추(`TabStop`을 끈 단추)는 칸을 떠나지 않으므로 필드에 아직 쓰이지 않은 채 `OnClick`이 불립니다. `KeyEntry`를 켠 폼에서는 먼저 확정하고, 받지 않는 값이면 부르지 않습니다. `TSpeedButton`과 `TToolButton`은 기본으로 포커스를 받으며, 받지 않는 값이면 눌리지 않습니다.
+
 ## 키보드로 채우는 화면
 
 `KeyEntry`를 켜면 마우스 없이 칸을 채웁니다. 앱 전체는 `Application.KeyEntry := True`, 폼 하나는 폼의 `KeyEntry`(`keOn`, `keOff`, 앱을 따르는 `keApplication`)로 정합니다. IDE로 새로 만든 프로젝트는 켜져 있고, 있던 앱은 꺼져 있습니다.

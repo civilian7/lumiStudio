@@ -33,6 +33,7 @@ uses
   System.Classes,
   System.Generics.Collections,
   Data.DB,
+  Data.CalcRows,
   System.Json;
 {$ENDREGION}
 
@@ -84,7 +85,7 @@ type
   ///   편집(Edit/Insert/Append/Delete)은 ReadOnly=False(기본값)일 때 DOM write-through 로 동작한다.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
-  TJsonDataSet = class(TDataSet)
+  TJsonDataSet = class(TCalcRowsDataSet)
   private type
     /// <summary>정렬 키 1개 — IndexFieldNames 파싱 결과.</summary>
     TSortKey = record
@@ -165,9 +166,13 @@ type
     FCurrentRecord: Integer;         // FView 기준 0-based. -1=BOF, FView.Count=EOF
     FCursorOpen: Boolean;
     FDeleted: TList<TJsonObject>;    // 삭제되어 배열에서 Extract 된 오브젝트(어댑터 소유 — ChangesToJson/해제 대상)
+    FCalcRows: TObjectDictionary<TJsonObject, TJsonObject>;   // 행 → 그 행의 fkInternalCalc 값(값 소유)
+    FInternalCalc: TArray<TField>;   // fkInternalCalc 필드(열려 있는 동안)
+    FInternalCalcDefs: TArray<string>;   // 그 필드를 위해 FieldDefs 에 더한 것 — 닫을 때 뺀다
     FDecimalAsString: Boolean;      // decimal 을 JSON 문자열로 정확히 쓴다(15자리 한도 없음)
     FDetectIso8601Dates: Boolean;
     FEditActive: Boolean;            // FEditRow 가 활성인가(dsEdit/dsInsert)
+    FEditNew: Boolean;               // 넣는 행 — 원본 항목이 없다
     FEditRow: TDictionary<string, Variant>;  // dsEdit/dsInsert 중 편집 버퍼(필드명 → 값, 손댄 필드만 보유)
     FFieldDefsInferred: Boolean;     // FieldDefs 가 자동 추론 산물인지(Close 시 재추론 위해 Clear)
     FFilterItemIdx: Integer;         // OnFilterRecord 콜백 중 활성 항목 인덱스(-1=비활성)
@@ -191,6 +196,23 @@ type
     FDeleteCallMode: TSaveCallMode;
     FSendOriginalValues: Boolean;
     function  KeyObjectOf(AObj: TJsonObject; const AKeys: TArray<string>): TJsonObject;
+    { fkInternalCalc 필드 — 값은 행마다 따로 둔 오브젝트에 있다. 행의 JSON 에 넣으면 서버로 간다 }
+    procedure ReadyInternalCalcFields;
+    procedure DropInternalCalcDefs;
+    function  IsInternalCalc(const AName: string): Boolean;
+    function  CalcRowOf(AObj: TJsonObject): TJsonObject;
+    { 받은 값으로 바뀐 행 — 다시 셈하게 한다 }
+    procedure ForgetCalc(AObj: TJsonObject);
+    procedure StoreInternalCalc(AField: TField; const AValue: Variant);
+    { 칸 — 없으면 nil. null 로 적힌 칸은 그대로 준다 }
+    function  FindCell(AObj: TJsonObject; const AName: string): PJsonDataValue;
+    { 읽는 행의 자리. 넣는 행의 옛 값처럼 볼 행이 없으면 -1 }
+    function  ReadItemIdx: Int64;
+    { 편집 중인 행을 읽는가. 그러면 AFound 는 편집 버퍼에 값이 있는지, 없으면 원본 항목에서 읽는다 }
+    function  ReadsEdit(AField: TField; out AValue: Variant; out AFound: Boolean): Boolean;
+    { 서버가 준 행의 값을 옮긴다 }
+    procedure TakeValues(AObj, ASrc: TJsonObject);
+    procedure WritePending(AObj: TJsonObject; const AWrite: TPendingWrite);
     procedure MergeReturned(AObj, ASrc: TJsonObject);
     procedure CommitChange(AKind: TSaveKind; AObj: TJsonObject);
     procedure RefreshAfterChanges;
@@ -211,12 +233,12 @@ type
     procedure RebuildView;
     procedure RebuildViewAfterAppend(AItemIdx: Integer);
     function  ResolveRootArray(ARoot: TJsonBaseObject; const APath: string): TJsonArray;
-    function  ToPendingWrite(AField: TField; const AValue: Variant): TPendingWrite;
+    { AForServer: 수를 JSON 수로 정확히 담을 수 없으면 예외 }
+    function  ToPendingWrite(AField: TField; const AValue: Variant; AForServer: Boolean = True): TPendingWrite;
     procedure ViewChanged;
     function  WriteVariantToBuffer(const AValue: Variant; AField: TField; var ABuffer: TValueBuffer): Boolean;
     procedure CheckCellEditable(AField: TField);
     procedure CheckRequiredFields;
-    function  EditedCurrency(AField: TField; var AValue: Currency; var AIsAmount: Boolean): Boolean;
     function  CurrentItem(AField: TField): PJsonDataValue;   // 현재 행의 칸 — 없거나 null 이면 nil
     procedure StoreEditValue(AField: TField; const AValue: Variant);
     procedure SetIndexFieldNames(const AValue: string);
@@ -226,9 +248,16 @@ type
     function  PayloadOf(AKind: TSaveKind; AObj: TJsonObject; const AKeys: TArray<string>): TJsonObject; virtual;
     /// <summary>Where a kind of change goes (its service id) and how it is called; empty: no place is set.</summary>
     function  SaveTargetOf(AKind: TSaveKind; out AMode: TSaveCallMode): string; virtual;
-    function  AllocRecordBuffer: TRecordBuffer; override;
-    procedure ClearCalcFields(Buffer: TRecBuf); override;
-    procedure FreeRecordBuffer(var Buffer: TRecordBuffer); override;
+    { 계산 필드 — TCalcRowsDataSet 이 묻는다 }
+    function  FilteredRow: Int64; override;
+    function  ShowsNoRow: Boolean; override;
+    function  EditsRow: Boolean; override;
+    function  InternalCalcCount: Integer; override;
+    function  InternalCalcField(AIndex: Integer): TField; override;
+    function  EditedInternalCalc: TArray<Variant>; override;
+    function  WantsInternalCalc(ARow: Int64; AOnlyBlank: Boolean): Boolean; override;
+    { 보낼 행의 사본 — 계산 필드와 룩업 필드의 이름은 뺀다 }
+    function  SentCopy(AObj: TJsonObject): TJsonObject;
     function  GetBookmarkFlag(Buffer: TRecBuf): TBookmarkFlag; override;
     procedure GetBookmarkData(Buffer: TRecBuf; Data: TBookmark); override;
     function  GetCanModify: Boolean; override;
@@ -244,7 +273,6 @@ type
     procedure InternalGotoBookmark(Bookmark: TBookmark); override;
     procedure InternalHandleException; override;
     procedure InternalInitFieldDefs; override;
-    procedure InternalInitRecord(Buffer: TRecBuf); override;
     procedure InternalInsert; override;
     procedure DoOnNewRecord; override;
     procedure InternalLast; override;
@@ -489,22 +517,7 @@ uses
   System.Lang;
 {$ENDREGION}
 
-type
-  PRecInfo = ^TRecInfo;
-  TRecInfo = packed record
-    BookmarkFlag: TBookmarkFlag;
-    Bookmark: Int64;
-  end;
-
-  /// <summary>레코드 버퍼 페이로드 = FArray 항목 인덱스(Int64)뿐 — 값은 버퍼에 담지 않는다.</summary>
-  PRecBufLayout = ^TRecBufLayout;
-  TRecBufLayout = packed record
-    ItemIdx: Int64;
-    Info: TRecInfo;
-  end;
-
 const
-  CRecBufSize = SizeOf(TRecBufLayout);
   CInferMinStrSize = 20;    // 추론 문자열 필드 최소 Size
   CInferMaxStrSize = 1000;  // 추론 문자열 필드 상한 Size
   // 주의: System.Json 은 실수를 유효 숫자 15자리로 쓴다(DoubleToText) — 그 안이면 Double 을 거쳐도 글자가 그대로 돌아온다.
@@ -865,6 +878,7 @@ begin
   BookmarkSize := SizeOf(Int64);
   FView := TList<Integer>.Create;
   FEditRow := TDictionary<string, Variant>.Create;
+  FCalcRows := TObjectDictionary<TJsonObject, TJsonObject>.Create([doOwnsValues]);
   FInserted := TOrderedObjectSet.Create;
   FUpdated := TOrderedObjectSet.Create;
   FDeleted := TList<TJsonObject>.Create;
@@ -892,6 +906,7 @@ begin
   FArray := nil;
   FreeAndNil(FView);
   FreeAndNil(FEditRow);
+  FreeAndNil(FCalcRows);
   FreeAndNil(FInserted);
   FreeAndNil(FUpdated);
   FreeAndNil(FDeleted);
@@ -1247,35 +1262,6 @@ end;
 
 { ---- 커서 골격 (TMemDataset 이식) ---- }
 
-function TJsonDataSet.AllocRecordBuffer: TRecordBuffer;
-begin
-  // 버퍼 레이아웃: [TRecBufLayout(CRecBufSize)][calc 영역(CalcFieldsSize)]
-  Result := AllocMem(CRecBufSize + CalcFieldsSize);
-end;
-
-procedure TJsonDataSet.FreeRecordBuffer(var Buffer: TRecordBuffer);
-begin
-  if Buffer <> nil then
-  begin
-    FreeMem(Buffer);
-  end;
-
-  Buffer := nil;
-end;
-
-procedure TJsonDataSet.InternalInitRecord(Buffer: TRecBuf);
-begin
-  FillChar(Pointer(Buffer)^, CRecBufSize + CalcFieldsSize, 0);
-end;
-
-procedure TJsonDataSet.ClearCalcFields(Buffer: TRecBuf);
-begin
-  if CalcFieldsSize > 0 then
-  begin
-    FillChar(PByte(Pointer(Buffer))[CRecBufSize], CalcFieldsSize, 0);
-  end;
-end;
-
 function TJsonDataSet.GetRecordSize: Word;
 begin
   Result := SizeOf(Int64);   // payload — RecInfo 는 TDataSet 표준 외에 별도
@@ -1320,13 +1306,13 @@ begin
   end;
 
   var LItemIdx := FView[FCurrentRecord];
-  var LP := PRecBufLayout(Pointer(Buffer));
-  LP.ItemIdx := LItemIdx;
-  LP.Info.BookmarkFlag := bfCurrent;
-  LP.Info.Bookmark := LItemIdx;
+  var LP := PRowBuffer(Pointer(Buffer));
+  LP.Row := LItemIdx;
+  LP.BookmarkFlag := bfCurrent;
+  LP.Bookmark := LItemIdx;
   Result := grOK;
 
-  GetCalcFields(Buffer);   // CalcFieldsSize=0 이면 no-op
+  GetCalcFields(Buffer);   // 계산 필드가 없으면 바로 돌아온다
 end;
 
 procedure TJsonDataSet.InternalFirst;
@@ -1361,7 +1347,7 @@ end;
 
 procedure TJsonDataSet.InternalSetToRecord(Buffer: TRecBuf);
 begin
-  var LItemIdx := PRecBufLayout(Pointer(Buffer)).Info.Bookmark;
+  var LItemIdx := PRowBuffer(Pointer(Buffer)).Bookmark;
   for var I := 0 to FView.Count - 1 do
   begin
     if FView[I] = LItemIdx then
@@ -1376,19 +1362,19 @@ end;
 
 function TJsonDataSet.GetBookmarkFlag(Buffer: TRecBuf): TBookmarkFlag;
 begin
-  Result := PRecBufLayout(Pointer(Buffer)).Info.BookmarkFlag;
+  Result := PRowBuffer(Pointer(Buffer)).BookmarkFlag;
 end;
 
 procedure TJsonDataSet.SetBookmarkFlag(Buffer: TRecBuf; Value: TBookmarkFlag);
 begin
-  PRecBufLayout(Pointer(Buffer)).Info.BookmarkFlag := Value;
+  PRowBuffer(Pointer(Buffer)).BookmarkFlag := Value;
 end;
 
 procedure TJsonDataSet.GetBookmarkData(Buffer: TRecBuf; Data: TBookmark);
 begin
   if Length(Data) >= SizeOf(Int64) then
   begin
-    PInt64(@Data[0])^ := PRecBufLayout(Pointer(Buffer)).Info.Bookmark;
+    PInt64(@Data[0])^ := PRowBuffer(Pointer(Buffer)).Bookmark;
   end;
 end;
 
@@ -1396,7 +1382,7 @@ procedure TJsonDataSet.SetBookmarkData(Buffer: TRecBuf; Data: TBookmark);
 begin
   if Length(Data) >= SizeOf(Int64) then
   begin
-    PRecBufLayout(Pointer(Buffer)).Info.Bookmark := PInt64(@Data[0])^;
+    PRowBuffer(Pointer(Buffer)).Bookmark := PInt64(@Data[0])^;
   end;
 end;
 
@@ -1478,9 +1464,12 @@ begin
     CreateFields;
   end;
 
+  ReadyInternalCalcFields;
   BindFields(True);
   FCurrentRecord := -1;
   FCursorOpen := True;
+  FCalcRows.Clear;
+  CalcInternalRows(0, FArray.Count - 1, True);   // 정렬·필터가 읽기 전에
 
   // Open 전에 설정된 IndexFieldNames 를 이 시점(FieldDefs 확정 후)에 해석
   FSortKeys := ParseIndexFieldNames(FIndexFieldNames);
@@ -1498,6 +1487,9 @@ begin
   FCursorOpen := False;
   FView.Clear;
   FSortKeys := nil;
+  FCalcRows.Clear;
+  FInternalCalc := nil;
+  DropInternalCalcDefs;
 
   // 추론 산물 FieldDefs 는 비움 — 다음 Open 에서 (새 DOM 기준) 재추론
   if FFieldDefsInferred then
@@ -1509,7 +1501,7 @@ end;
 
 function TJsonDataSet.CreateBlobStream(Field: TField; Mode: TBlobStreamMode): TStream;
 begin
-  if (Mode <> bmRead) and not (State in dsEditModes) then
+  if (Mode <> bmRead) and not (State in dsEditModes + [dsInternalCalc]) then
   begin
     DatabaseError(SNotEditing, Self);
   end;
@@ -1526,56 +1518,24 @@ begin
     Exit;
   end;
 
-  if FEditActive and (State in [dsEdit, dsInsert]) then
+  var LEditValue: Variant;
+  var LEdited: Boolean;
+  if ReadsEdit(AField, LEditValue, LEdited) then
   begin
-    var LEditValue: Variant;
-    if FEditRow.TryGetValue(AField.FieldName, LEditValue) then
+    if LEdited and not (VarIsNull(LEditValue) or VarIsEmpty(LEditValue)) then
     begin
-      if VarIsNull(LEditValue) or VarIsEmpty(LEditValue) then
-      begin
-        Exit;
-      end;
-
       AText := VarToStr(LEditValue);
       Exit(True);
     end;
 
-    if State = dsInsert then
+    if LEdited or FEditNew then
     begin
       Exit;
     end;
   end;
 
-  var LItemIdx: Int64;
-  if FFilterItemIdx >= 0 then
-  begin
-    LItemIdx := FFilterItemIdx;
-  end
-  else
-  begin
-    var LBuf := ActiveBuffer;
-    if LBuf = nil then
-    begin
-      Exit;
-    end;
-
-    LItemIdx := PRecBufLayout(Pointer(LBuf)).ItemIdx;
-  end;
-
-  var LObj := GetItemObject(LItemIdx);
-  if not Assigned(LObj) then
-  begin
-    Exit;
-  end;
-
-  var LKeyIdx := LObj.IndexOf(AField.FieldName);
-  if LKeyIdx < 0 then
-  begin
-    Exit;
-  end;
-
-  var LItem := LObj.Items[LKeyIdx];
-  if LItem.IsNull then
+  var LItem := CurrentItem(AField);
+  if not Assigned(LItem) then
   begin
     Exit;
   end;
@@ -1598,6 +1558,12 @@ end;
 
 procedure TJsonDataSet.StoreEditValue(AField: TField; const AValue: Variant);
 begin
+  if State = dsInternalCalc then
+  begin
+    StoreInternalCalc(AField, AValue);
+    Exit;
+  end;
+
   var LBefore: Variant;
   var LHadValue := FEditRow.TryGetValue(AField.FieldName, LBefore);
   FEditRow.AddOrSetValue(AField.FieldName, AValue);
@@ -1645,24 +1611,15 @@ begin
   end;
 
   // 주의: FCurrentRecord 가 아니라 활성 버퍼에서 읽는다 — Resync 뒤 내부 커서는 활성 행이 아닐 수 있다.
-  var LItemIdx := Integer(PRecBufLayout(Pointer(ActiveBuffer)).ItemIdx);
+  var LItemIdx := Integer(PRowBuffer(Pointer(ActiveBuffer)).Row);
   var LObj := GetItemObject(LItemIdx);
   if not Assigned(LObj) then
   begin
     raise EDatabaseError.Create(SRes(@SPostTargetNotObject));
   end;
 
-  for var I := 0 to ASrc.Count - 1 do
-  begin
-    var LName := ASrc.Names[I];
-    if not Assigned(FindField(LName)) then
-    begin
-      Continue;
-    end;
-
-    // Values[] 대입은 타입을 그대로 옮기고 배열·오브젝트는 복제한다(System.Json Assign).
-    LObj.Values[LName] := ASrc.Values[LName];
-  end;
+  TakeValues(LObj, ASrc);
+  CalcInternalRows(LItemIdx, LItemIdx, False);
 
   if (Length(FSortKeys) > 0) or Filtered or Assigned(OnFilterRecord) then
   begin
@@ -1694,17 +1651,20 @@ begin
 
   FEditRow.Clear;
   FEditActive := True;
+  FEditNew := False;
 end;
 
 procedure TJsonDataSet.InternalInsert;
 begin
   FEditRow.Clear;
   FEditActive := True;
+  FEditNew := True;
 end;
 
 procedure TJsonDataSet.DoOnNewRecord;
 begin
   AssignDefaultExpressions(Self);
+  CalcInternalOfEdit;
   inherited;
 end;
 
@@ -1740,6 +1700,7 @@ end;
 
 procedure TJsonDataSet.InternalPost;
 begin
+  CalcInternalOfEdit;
   CheckRequiredFields;
   CheckRowConstraints(Self);
   case State of
@@ -1787,15 +1748,22 @@ begin
           raise EDatabaseError.Create(SRes(@SPostTargetNotObject));
         end;
 
+        { 서버로 가지 않는 필드만 고쳤으면 변경이 아니다 }
+        var LChanges := FEditRow.Count = 0;
+        for var LName in FEditRow.Keys do
+        begin
+          LChanges := LChanges or not IsInternalCalc(LName);
+        end;
+
         { 처음 고치기 전 값을 남긴다 — 수정을 보낼 때 「바뀐 필드」와 키(키가 바뀐 경우)를 알려고. 갓 추가한 행은 원래가 없다. }
-        if not FInserted.Contains(LObj) and not FOriginals.ContainsKey(LObj) then
+        if LChanges and not FInserted.Contains(LObj) and not FOriginals.ContainsKey(LObj) then
         begin
           FOriginals.Add(LObj, LObj.Clone);
         end;
 
         ApplyEditRowToObject(LObj);
 
-        if not FInserted.Contains(LObj) and not FUpdated.Contains(LObj) then
+        if LChanges and not FInserted.Contains(LObj) and not FUpdated.Contains(LObj) then
         begin
           FUpdated.Add(LObj);   // 삽입 직후 수정(inserted 유지)은 제외 — 이미 FInserted 에 있음
         end;
@@ -1858,6 +1826,7 @@ begin
         // 갓 삽입한 행을 다시 삭제 = insert→delete phantom. 서버에 전송된 적 없으므로 deleted 로
         //   추적하지 않고 조용히 해제한다(FInserted 에서도 제외).
         FInserted.Remove(LObj);
+        FCalcRows.Remove(LObj);
         LObj.Free;
       end
       else
@@ -1969,41 +1938,46 @@ begin
       Continue;   // 필드 목록에 없는 키(방어적) — 무시
     end;
 
-    LWrites := LWrites + [ToPendingWrite(LField, LPair.Value)];
+    LWrites := LWrites + [ToPendingWrite(LField, LPair.Value, LField.FieldKind = fkData)];
   end;
 
   for var LWrite in LWrites do
   begin
-    case LWrite.Kind of
-      pwkNull:
-        begin
-          AObj.Values[LWrite.Name] := Null;   // 명시적 null 기록(JDO 표현 = jdtObject + FObj=nil)
-        end;
-      pwkString:
-        begin
-          AObj.S[LWrite.Name] := LWrite.S;
-        end;
-      pwkInt:
-        begin
-          AObj.L[LWrite.Name] := LWrite.I;
-        end;
-      pwkCurrency:
-        begin
-          AObj.C[LWrite.Name] := LWrite.C;
-        end;
-      pwkFloat:
-        begin
-          AObj.F[LWrite.Name] := LWrite.F;
-        end;
-      pwkBool:
-        begin
-          AObj.B[LWrite.Name] := LWrite.B;
-        end;
-    end;
+    WritePending(if IsInternalCalc(LWrite.Name) then CalcRowOf(AObj) else AObj, LWrite);
   end;
 end;
 
-function TJsonDataSet.ToPendingWrite(AField: TField; const AValue: Variant): TPendingWrite;
+procedure TJsonDataSet.WritePending(AObj: TJsonObject; const AWrite: TPendingWrite);
+begin
+  case AWrite.Kind of
+    pwkNull:
+      begin
+        AObj.Values[AWrite.Name] := Null;   // 명시적 null 기록(JDO 표현 = jdtObject + FObj=nil)
+      end;
+    pwkString:
+      begin
+        AObj.S[AWrite.Name] := AWrite.S;
+      end;
+    pwkInt:
+      begin
+        AObj.L[AWrite.Name] := AWrite.I;
+      end;
+    pwkCurrency:
+      begin
+        AObj.C[AWrite.Name] := AWrite.C;
+      end;
+    pwkFloat:
+      begin
+        AObj.F[AWrite.Name] := AWrite.F;
+      end;
+    pwkBool:
+      begin
+        AObj.B[AWrite.Name] := AWrite.B;
+      end;
+  end;
+end;
+
+function TJsonDataSet.ToPendingWrite(AField: TField; const AValue: Variant; AForServer: Boolean): TPendingWrite;
 begin
   Result := Default(TPendingWrite);
   Result.Name := AField.FieldName;
@@ -2069,7 +2043,7 @@ begin
       end;
     end;
 
-    if FDecimalAsString then
+    if FDecimalAsString or not AForServer then
     begin
       Result.Kind := pwkString;   // 정확한 10진 문자열 — 자릿수 한도 없음
       Result.S := LText;
@@ -2360,19 +2334,19 @@ begin
     var LIns := Result.A['inserted'];
     for var LObj in FInserted.ToArray do
     begin
-      LIns.Add(LObj.Clone);
+      LIns.Add(SentCopy(LObj));
     end;
 
     var LUpd := Result.A['updated'];
     for var LObj in FUpdated.ToArray do
     begin
-      LUpd.Add(LObj.Clone);
+      LUpd.Add(SentCopy(LObj));
     end;
 
     var LDel := Result.A['deleted'];
     for var LObj in FDeleted do
     begin
-      LDel.Add(LObj.Clone);
+      LDel.Add(SentCopy(LObj));
     end;
   except
     Result.Free;
@@ -2384,6 +2358,7 @@ procedure TJsonDataSet.ClearChanges;
 begin
   for var LObj in FDeleted do
   begin
+    FCalcRows.Remove(LObj);
     LObj.Free;
   end;
 
@@ -2463,7 +2438,7 @@ begin
   case AKind of
     skInsert:
       begin
-        Result := AObj.Clone;
+        Result := SentCopy(AObj);
       end;
     skDelete:
       begin
@@ -2570,14 +2545,8 @@ begin
     Exit;
   end;
 
-  for var I := 0 to ASrc.Count - 1 do
-  begin
-    var LName := ASrc.Names[I];
-    if Assigned(FindField(LName)) then
-    begin
-      AObj.Values[LName] := ASrc.Values[LName];
-    end;
-  end;
+  TakeValues(AObj, ASrc);
+  ForgetCalc(AObj);
 end;
 
 procedure TJsonDataSet.CommitChange(AKind: TSaveKind; AObj: TJsonObject);
@@ -2596,6 +2565,7 @@ begin
       begin
         FDeleted.Remove(AObj);
         FOriginals.Remove(AObj);
+        FCalcRows.Remove(AObj);
         AObj.Free;
       end;
   end;
@@ -2608,6 +2578,7 @@ begin
     Exit;
   end;
 
+  CalcInternalRows(0, FArray.Count - 1, True);
   RebuildView;
   if FCurrentRecord >= FView.Count then
   begin
@@ -2774,6 +2745,7 @@ begin
     if FOriginals.TryGetValue(O, LOrig) then
     begin
       O.Assign(LOrig);
+      ForgetCalc(O);
     end;
   end;
 
@@ -2784,6 +2756,7 @@ begin
     begin
       if GetItemObject(I) = O then
       begin
+        FCalcRows.Remove(O);
         FArray.Delete(I);
         Break;
       end;
@@ -2797,6 +2770,7 @@ begin
     if FOriginals.TryGetValue(O, LOrig) then
     begin
       O.Assign(LOrig);
+      ForgetCalc(O);
     end;
 
     FArray.Add(O);   { 소유권이 배열로 돌아간다 }
@@ -2826,41 +2800,244 @@ begin
   Result := FArray.O[AItemIdx];
 end;
 
+{$REGION '계산 필드'}
+function TJsonDataSet.FilteredRow: Int64;
+begin
+  Result := FFilterItemIdx;
+end;
+
+function TJsonDataSet.ShowsNoRow: Boolean;
+begin
+  Result := FView.Count = 0;
+end;
+
+function TJsonDataSet.EditsRow: Boolean;
+begin
+  Result := FEditActive;
+end;
+
+function TJsonDataSet.InternalCalcCount: Integer;
+begin
+  Result := Length(FInternalCalc);
+end;
+
+function TJsonDataSet.InternalCalcField(AIndex: Integer): TField;
+begin
+  Result := FInternalCalc[AIndex];
+end;
+
+function TJsonDataSet.EditedInternalCalc: TArray<Variant>;
+begin
+  Result := nil;
+  if not FEditActive then
+  begin
+    Exit;
+  end;
+
+  for var LField in FInternalCalc do
+  begin
+    var LValue: Variant := Null;
+    if not FEditRow.TryGetValue(LField.FieldName, LValue) and not FEditNew then
+    begin
+      LValue := GetCellVariant(PRowBuffer(Pointer(ActiveBuffer)).Row, LField.FieldName, LField.DataType);
+    end;
+
+    Result := Result + [LValue];
+  end;
+end;
+
+function TJsonDataSet.WantsInternalCalc(ARow: Int64; AOnlyBlank: Boolean): Boolean;
+begin
+  var LObj := GetItemObject(ARow);
+  Result := Assigned(LObj) and not (AOnlyBlank and FCalcRows.ContainsKey(LObj));
+  if Result then
+  begin
+    { 처리기가 아무것도 넣지 않은 행도 셈한 행이다. 서버가 같은 이름의 열을 보냈어도 처리기의 값이 먼저다 }
+    var LCalc := CalcRowOf(LObj);
+    for var LField in FInternalCalc do
+    begin
+      if not LCalc.Contains(LField.FieldName) then
+      begin
+        LCalc.Values[LField.FieldName] := Null;
+      end;
+    end;
+  end;
+end;
+
+procedure TJsonDataSet.ReadyInternalCalcFields;
+begin
+  FInternalCalc := nil;
+  for var I := 0 to FieldCount - 1 do
+  begin
+    var LField := Fields[I];
+    if (LField.FieldKind <> fkInternalCalc) or (LField.FieldName = '') then
+    begin
+      Continue;
+    end;
+
+    FInternalCalc := FInternalCalc + [LField];
+    if FieldDefs.IndexOf(LField.FieldName) < 0 then
+    begin
+      FieldDefs.Add(LField.FieldName, LField.DataType, LField.Size);
+      FInternalCalcDefs := FInternalCalcDefs + [LField.FieldName];
+    end;
+
+    FieldDefs[FieldDefs.IndexOf(LField.FieldName)].InternalCalcField := True;
+  end;
+end;
+
+procedure TJsonDataSet.DropInternalCalcDefs;
+begin
+  for var LName in FInternalCalcDefs do
+  begin
+    var LPlace := FieldDefs.IndexOf(LName);
+    if LPlace >= 0 then
+    begin
+      FieldDefs[LPlace].Free;
+    end;
+  end;
+
+  FInternalCalcDefs := nil;
+end;
+
+function TJsonDataSet.IsInternalCalc(const AName: string): Boolean;
+begin
+  Result := False;
+  for var LField in FInternalCalc do
+  begin
+    Result := Result or SameText(LField.FieldName, AName);
+  end;
+end;
+
+function TJsonDataSet.CalcRowOf(AObj: TJsonObject): TJsonObject;
+begin
+  if not FCalcRows.TryGetValue(AObj, Result) then
+  begin
+    Result := TJsonObject.Create;
+    FCalcRows.Add(AObj, Result);
+  end;
+end;
+
+procedure TJsonDataSet.ForgetCalc(AObj: TJsonObject);
+begin
+  { 셈하는 처리기가 없으면 프로그램이 넣은 값이다 }
+  if CalculatesInternal then
+  begin
+    FCalcRows.Remove(AObj);
+  end;
+end;
+
+procedure TJsonDataSet.StoreInternalCalc(AField: TField; const AValue: Variant);
+begin
+  { 보통 필드에 쓰는 것은 버린다 — OnCalcFields 는 계산 필드만 채운다 }
+  if AField.FieldKind <> fkInternalCalc then
+  begin
+    Exit;
+  end;
+
+  if CalculatesEdit then
+  begin
+    FEditRow.AddOrSetValue(AField.FieldName, AValue);
+    Exit;
+  end;
+
+  var LObj := GetItemObject(PRowBuffer(Pointer(CalcBuffer)).Row);
+  if Assigned(LObj) then
+  begin
+    WritePending(CalcRowOf(LObj), ToPendingWrite(AField, AValue, False));
+  end;
+end;
+
+function TJsonDataSet.SentCopy(AObj: TJsonObject): TJsonObject;
+begin
+  Result := AObj.Clone;
+  for var I := 0 to FieldCount - 1 do
+  begin
+    if (Fields[I].FieldKind <> fkData) and Result.Contains(Fields[I].FieldName) then
+    begin
+      Result.Remove(Fields[I].FieldName);
+    end;
+  end;
+end;
+
+procedure TJsonDataSet.TakeValues(AObj, ASrc: TJsonObject);
+begin
+  for var I := 0 to ASrc.Count - 1 do
+  begin
+    var LName := ASrc.Names[I];
+    if not Assigned(FindField(LName)) then
+    begin
+      Continue;
+    end;
+
+    // Values[] 대입은 타입을 그대로 옮기고 배열·오브젝트는 복제한다(System.Json Assign).
+    var LTarget := if IsInternalCalc(LName) then CalcRowOf(AObj) else AObj;
+    LTarget.Values[LName] := ASrc.Values[LName];
+  end;
+end;
+
+function TJsonDataSet.FindCell(AObj: TJsonObject; const AName: string): PJsonDataValue;
+begin
+  Result := nil;
+  if not Assigned(AObj) then
+  begin
+    Exit;
+  end;
+
+  if (Length(FInternalCalc) > 0) and IsInternalCalc(AName) then
+  begin
+    var LCalc: TJsonObject;
+    if FCalcRows.TryGetValue(AObj, LCalc) then
+    begin
+      var LPlace := LCalc.IndexOf(AName);
+      if LPlace >= 0 then
+      begin
+        Exit(LCalc.Items[LPlace]);
+      end;
+    end;
+  end;
+
+  var LKeyIdx := AObj.IndexOf(AName);
+  if LKeyIdx >= 0 then
+  begin
+    Result := AObj.Items[LKeyIdx];
+  end;
+end;
+
+function TJsonDataSet.ReadItemIdx: Int64;
+begin
+  if FFilterItemIdx >= 0 then
+  begin
+    Exit(FFilterItemIdx);
+  end;
+
+  if FEditActive and FEditNew and (State in [dsOldValue, dsCurValue]) then
+  begin
+    Exit(-1);
+  end;
+
+  { 계산 중이면 현재 행이 아니라 계산하는 행이다 — 뒤에 올 행을 미리 읽으며 셈한다 }
+  var LBuffer := Pointer(if State in [dsCalcFields, dsInternalCalc] then CalcBuffer else ActiveBuffer);
+  Result := if LBuffer = nil then -1 else PRowBuffer(LBuffer).Row;
+end;
+
+function TJsonDataSet.ReadsEdit(AField: TField; out AValue: Variant; out AFound: Boolean): Boolean;
+begin
+  AFound := False;
+  AValue := Null;
+  Result := FEditActive and ((State in [dsEdit, dsInsert, dsNewValue]) or CalculatesEdit);
+  if Result then
+  begin
+    AFound := FEditRow.TryGetValue(AField.FieldName, AValue);
+  end;
+end;
+{$ENDREGION}
+
 function TJsonDataSet.CurrentItem(AField: TField): PJsonDataValue;
 begin
   Result := nil;
-  // 항목 인덱스: OnFilterRecord 콜백 중이면 평가 대상 항목, 아니면 활성 레코드 버퍼
-  var LItemIdx: Int64;
-  if FFilterItemIdx >= 0 then
-  begin
-    LItemIdx := FFilterItemIdx;
-  end
-  else
-  begin
-    var LBuf := ActiveBuffer;
-    if LBuf = nil then
-    begin
-      Exit;
-    end;
-
-    LItemIdx := PRecBufLayout(Pointer(LBuf)).ItemIdx;
-  end;
-
-  var LObj := GetItemObject(LItemIdx);
-  if not Assigned(LObj) then
-  begin
-    Exit;
-  end;
-
-  // 단일 해시 조회 — 부재키/명시 null 은 곧바로 Null
-  var LKeyIdx := LObj.IndexOf(AField.FieldName);
-  if LKeyIdx < 0 then
-  begin
-    Exit;
-  end;
-
-  Result := LObj.Items[LKeyIdx];
-  if Result.IsNull then
+  Result := FindCell(GetItemObject(ReadItemIdx), AField.FieldName);
+  if Assigned(Result) and Result.IsNull then
   begin
     Result := nil;
   end;
@@ -2874,17 +3051,23 @@ begin
     Exit;
   end;
 
+  if Field.FieldKind in [fkCalculated, fkLookup] then
+  begin
+    Exit(ReadCalcField(Field, Buffer));
+  end;
+
   // 편집 중이면 편집 버퍼가 우선 — dsEdit 이고 아직 손대지 않은 필드는 원본 DOM 값으로 폴백(아래 계속).
   //   dsInsert 는 원본 항목이 없으므로 편집 버퍼에 없는 필드는 곧바로 Null.
-  if FEditActive and (State in [dsEdit, dsInsert]) then
+  var LEditValue: Variant;
+  var LEdited: Boolean;
+  if ReadsEdit(Field, LEditValue, LEdited) then
   begin
-    var LEditValue: Variant;
-    if FEditRow.TryGetValue(Field.FieldName, LEditValue) then
+    if LEdited then
     begin
       Exit(WriteVariantToBuffer(LEditValue, Field, Buffer));
     end;
 
-    if State = dsInsert then
+    if FEditNew then
     begin
       Exit(False);
     end;
@@ -3083,7 +3266,7 @@ begin
   //   dsInsert 는 아직 원본 항목이 없으므로 이 검사 대상이 아니다(신규 필드는 항상 스칼라 편집 가능).
   if State = dsEdit then
   begin
-    var LItemIdx := PRecBufLayout(Pointer(ActiveBuffer)).ItemIdx;
+    var LItemIdx := PRowBuffer(Pointer(ActiveBuffer)).Row;
     var LObj := GetItemObject(LItemIdx);
     if Assigned(LObj) then
     begin
@@ -3103,7 +3286,13 @@ end;
 
 procedure TJsonDataSet.SetFieldData(Field: TField; Buffer: TValueBuffer);
 begin
-  if not (State in [dsEdit, dsInsert]) then
+  if Field.FieldKind in [fkCalculated, fkLookup] then
+  begin
+    WriteCalcField(Field, Buffer);
+    Exit;
+  end;
+
+  if not (State in [dsEdit, dsInsert, dsInternalCalc]) then
   begin
     Exit;
   end;
@@ -3123,30 +3312,24 @@ begin
   StoreEditValue(Field, LValue);
 end;
 
-// 편집 버퍼에 값이 있으면 True — 그것이 금액일 때만 AIsAmount 가 True 다.
-function TJsonDataSet.EditedCurrency(AField: TField; var AValue: Currency; var AIsAmount: Boolean): Boolean;
-begin
-  var LEditValue: Variant;
-  Result := FEditRow.TryGetValue(AField.FieldName, LEditValue);
-  AIsAmount := Result and (VarType(LEditValue) = varCurrency);
-  if AIsAmount then
-    AValue := TVarData(LEditValue).VCurrency;
-end;
-
 // ftCurrency·ftFloat 필드의 버퍼는 Double 이라 큰 금액의 소수가 틀어진다 — JSON 에 적힌 금액을 그대로 건넨다.
 function TJsonDataSet.GetFieldCurrency(Field: TField; out Value: Currency): Boolean;
 begin
   Value := 0;
   Result := False;
-  if not FCursorOpen or not (Field.DataType in [ftCurrency, ftFloat]) then
+  if not FCursorOpen or not (Field.DataType in [ftCurrency, ftFloat]) or (Field.FieldKind in [fkCalculated, fkLookup]) then
   begin
     Exit;
   end;
 
-  if FEditActive and (State in [dsEdit, dsInsert]) then
+  var LEditValue: Variant;
+  var LEdited: Boolean;
+  if ReadsEdit(Field, LEditValue, LEdited) and (LEdited or FEditNew) then
   begin
-    if EditedCurrency(Field, Value, Result) or (State = dsInsert) then
-      Exit;
+    Result := LEdited and (VarType(LEditValue) = varCurrency);
+    if Result then
+      Value := TVarData(LEditValue).VCurrency;
+    Exit;
   end;
 
   var LItem := CurrentItem(Field);
@@ -3171,7 +3354,7 @@ end;
 
 function TJsonDataSet.SetFieldCurrency(Field: TField; const Value: Currency): Boolean;
 begin
-  Result := (State in [dsEdit, dsInsert]) and
+  Result := (State in [dsEdit, dsInsert, dsInternalCalc]) and not (Field.FieldKind in [fkCalculated, fkLookup]) and
     ((Field.DataType = ftCurrency) or ((Field.DataType = ftFloat) and not CurrFitsFloat(Value)));
   if not Result then
   begin
@@ -3191,14 +3374,8 @@ begin
     Exit;
   end;
 
-  var LKeyIdx := LObj.IndexOf(AFieldName);
-  if LKeyIdx < 0 then
-  begin
-    Exit;
-  end;
-
-  var LItem := LObj.Items[LKeyIdx];
-  if LItem.IsNull then
+  var LItem := FindCell(LObj, AFieldName);
+  if not Assigned(LItem) or LItem.IsNull then
   begin
     Exit;
   end;
@@ -3325,6 +3502,7 @@ begin
       end;
     finally
       RestoreState(LSaved);
+      ForgetFilterBuffer;
     end;
 
     FView.Clear;
@@ -3464,14 +3642,8 @@ begin
     Exit;
   end;
 
-  var LKeyIdx := LObj.IndexOf(AFieldName);
-  if LKeyIdx < 0 then
-  begin
-    Exit;
-  end;
-
-  var LItem := LObj.Items[LKeyIdx];
-  if LItem.IsNull then
+  var LItem := FindCell(LObj, AFieldName);
+  if not Assigned(LItem) or LItem.IsNull then
   begin
     Exit;
   end;

@@ -237,6 +237,9 @@ type
     procedure UnusedEscape; override;
     { Esc is for the program's handlers first, and ends a modal form when they leave it (UnusedEscape); False: at once }
     function LooksAtEscape: Boolean; virtual;
+    procedure DropTypedWhenCancelled;
+    { it closes, or its modal loop ends, with nothing accepted }
+    function Cancelled: Boolean;
     { asked once before a modal form ends, whatever ends it (a button, Esc, its x): OnCloseQuery's answer. ModalResult
       is what it would end with }
     function ModalCloseQuery: Boolean; virtual;
@@ -1727,6 +1730,21 @@ begin
   Result := CloseAllowed;
 end;
 
+{ closed without being accepted: what was typed and not written is not found by a Post that comes later, through the
+  data links of a form no one sees }
+procedure TForm.DropTypedWhenCancelled;
+begin
+  if Cancelled then
+    DropAllTyped;
+end;
+
+function TForm.Cancelled: Boolean;
+begin
+  { what it ended with the last time it was modal says nothing about a form that is not }
+  Result := not FModal or (FModalResult = 0) or (FModalResult = Integer(IDCANCEL)) or
+    (FModalResult = Integer(IDABORT)) or (FModalResult = Integer(IDCLOSE));
+end;
+
 function TForm.ModalEnded: Boolean;
 begin
   if FClosed then
@@ -1735,7 +1753,13 @@ begin
     Exit(False);
   Result := False;
   try
-    Result := ModalCloseQuery;
+    { the button's handler is over; one of OnCloseQuery may move the focus too }
+    var GivingUp := Cancelled and BeginGiveUp(WindowControl);
+    try
+      Result := ModalCloseQuery;
+    finally
+      EndGiveUp(GivingUp);
+    end;
   except
     on E: Exception do
       if Assigned(Application) then
@@ -2263,6 +2287,7 @@ begin
     AHost.FocusNext(False);
     while Assigned(Application) and not Application.Terminated and not ModalEnded do
       Application.HandleMessage;
+    DropTypedWhenCancelled;
   finally
     FModal := False;
     SetLength(GModalLoops, Length(GModalLoops) - 1);
@@ -2373,6 +2398,7 @@ begin
       Show;
       while Assigned(Application) and not Application.Terminated and not ModalEnded do
         Application.HandleMessage;
+      DropTypedWhenCancelled;
     finally
       inherited SetVisible(WasVisible);
       FModal := False;
@@ -2415,6 +2441,7 @@ begin
   if Assigned(FInsideHost) then
   begin
     FClosed := True;
+    DropTypedWhenCancelled;
     Hide;
     Exit;
   end;
@@ -2657,6 +2684,7 @@ begin
           SaveState;
         FClosed := True;
         if Assigned(FOnClose) then FOnClose(Self);
+        DropTypedWhenCancelled;
         ShowWindow(FHandle, SW_HIDE);
         if Assigned(Application) and (Application.MainForm = Self) then
           PostQuitMessage(0);
