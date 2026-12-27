@@ -180,8 +180,6 @@ type
     Added: TStringList;
     { a menu's items by their names, and the menu each is in }
     Items: TDictionary<string, string>;
-    { those with a Style }
-    Styled: TDictionary<string, Boolean>;
     { data sets in memory that were filled by a provider, and the query behind it }
     Queries: TDictionary<string, string>;
     constructor Create(const AClassName, ABase: string);
@@ -299,57 +297,16 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Math, Insight.Lexer;
+  System.UITypes, System.UIConsts, System.Math, Insight.Lexer;
 {$ENDREGION}
 
-type
-  TNamedNumber = record
-    Name: string;
-    Value: Integer;
-    Css: string;
-  end;
-
 const
-  { Windows' colors: the system's by their index, with the CSS system color nearest to it }
-  Colors: array[0..52] of TNamedNumber = (
-    (Name: 'clScrollBar'; Value: Integer($FF000000); Css: 'ButtonFace'), (Name: 'clBackground'; Value: Integer($FF000001); Css: 'Canvas'),
-    (Name: 'clActiveCaption'; Value: Integer($FF000002); Css: 'Highlight'), (Name: 'clInactiveCaption'; Value: Integer($FF000003); Css: 'ButtonFace'),
-    (Name: 'clMenu'; Value: Integer($FF000004); Css: 'Canvas'), (Name: 'clWindow'; Value: Integer($FF000005); Css: 'Field'),
-    (Name: 'clWindowFrame'; Value: Integer($FF000006); Css: 'ButtonBorder'), (Name: 'clMenuText'; Value: Integer($FF000007); Css: 'CanvasText'),
-    (Name: 'clWindowText'; Value: Integer($FF000008); Css: 'CanvasText'), (Name: 'clCaptionText'; Value: Integer($FF000009); Css: 'CanvasText'),
-    (Name: 'clActiveBorder'; Value: Integer($FF00000A); Css: 'ButtonBorder'), (Name: 'clInactiveBorder'; Value: Integer($FF00000B); Css: 'ButtonBorder'),
-    (Name: 'clAppWorkSpace'; Value: Integer($FF00000C); Css: 'ButtonFace'), (Name: 'clHighlight'; Value: Integer($FF00000D); Css: 'Highlight'),
-    (Name: 'clHighlightText'; Value: Integer($FF00000E); Css: 'HighlightText'), (Name: 'clBtnFace'; Value: Integer($FF00000F); Css: 'ButtonFace'),
-    (Name: 'clBtnShadow'; Value: Integer($FF000010); Css: 'ButtonBorder'), (Name: 'clGrayText'; Value: Integer($FF000011); Css: 'GrayText'),
-    (Name: 'clBtnText'; Value: Integer($FF000012); Css: 'ButtonText'), (Name: 'clInactiveCaptionText'; Value: Integer($FF000013); Css: 'GrayText'),
-    (Name: 'clBtnHighlight'; Value: Integer($FF000014); Css: 'Canvas'), (Name: 'cl3DDkShadow'; Value: Integer($FF000015); Css: 'ButtonBorder'),
-    (Name: 'cl3DLight'; Value: Integer($FF000016); Css: 'ButtonFace'), (Name: 'clInfoText'; Value: Integer($FF000017); Css: 'CanvasText'),
-    (Name: 'clInfoBk'; Value: Integer($FF000018); Css: 'Canvas'), (Name: 'clHotLight'; Value: Integer($FF00001A); Css: 'LinkText'),
-    (Name: 'clGradientActiveCaption'; Value: Integer($FF00001B); Css: 'Highlight'), (Name: 'clGradientInactiveCaption'; Value: Integer($FF00001C); Css: 'ButtonFace'),
-    (Name: 'clMenuHighlight'; Value: Integer($FF00001D); Css: 'Highlight'), (Name: 'clMenuBar'; Value: Integer($FF00001E); Css: 'ButtonFace'),
-    (Name: 'clBlack'; Value: $000000; Css: ''), (Name: 'clMaroon'; Value: $000080; Css: ''), (Name: 'clGreen'; Value: $008000; Css: ''),
-    (Name: 'clOlive'; Value: $008080; Css: ''), (Name: 'clNavy'; Value: $800000; Css: ''), (Name: 'clPurple'; Value: $800080; Css: ''),
-    (Name: 'clTeal'; Value: $808000; Css: ''), (Name: 'clGray'; Value: $808080; Css: ''), (Name: 'clSilver'; Value: $C0C0C0; Css: ''),
-    (Name: 'clRed'; Value: $0000FF; Css: ''), (Name: 'clLime'; Value: $00FF00; Css: ''), (Name: 'clYellow'; Value: $00FFFF; Css: ''),
-    (Name: 'clBlue'; Value: $FF0000; Css: ''), (Name: 'clFuchsia'; Value: $FF00FF; Css: ''), (Name: 'clAqua'; Value: $FFFF00; Css: ''),
-    (Name: 'clWhite'; Value: $FFFFFF; Css: ''), (Name: 'clMoneyGreen'; Value: $C0DCC0; Css: ''), (Name: 'clSkyBlue'; Value: $F0CAA6; Css: ''),
-    (Name: 'clCream'; Value: $F0FBFF; Css: ''), (Name: 'clMedGray'; Value: $A4A0A0; Css: ''), (Name: 'clNone'; Value: $1FFFFFFF; Css: ''),
-    (Name: 'clDefault'; Value: $20000000; Css: ''), (Name: 'clBtnFaceText'; Value: Integer($FF000012); Css: 'ButtonText'));
-
-  Cursors: array[0..21] of TNamedNumber = (
-    (Name: 'crDefault'; Value: 0), (Name: 'crNone'; Value: -1), (Name: 'crArrow'; Value: -2), (Name: 'crCross'; Value: -3),
-    (Name: 'crIBeam'; Value: -4), (Name: 'crSize'; Value: -22), (Name: 'crSizeNESW'; Value: -6), (Name: 'crSizeNS'; Value: -7),
-    (Name: 'crSizeNWSE'; Value: -8), (Name: 'crSizeWE'; Value: -9), (Name: 'crUpArrow'; Value: -10), (Name: 'crHourGlass'; Value: -11),
-    (Name: 'crDrag'; Value: -12), (Name: 'crNoDrop'; Value: -13), (Name: 'crHSplit'; Value: -14), (Name: 'crVSplit'; Value: -15),
-    (Name: 'crMultiDrag'; Value: -16), (Name: 'crSQLWait'; Value: -17), (Name: 'crNo'; Value: -18), (Name: 'crAppStart'; Value: -19),
-    (Name: 'crHelp'; Value: -20), (Name: 'crHandPoint'; Value: -21));
-
-
-  Charsets: array[0..9] of TNamedNumber = (
-    (Name: 'ANSI_CHARSET'; Value: 0), (Name: 'DEFAULT_CHARSET'; Value: 1), (Name: 'SYMBOL_CHARSET'; Value: 2),
-    (Name: 'SHIFTJIS_CHARSET'; Value: 128), (Name: 'HANGEUL_CHARSET'; Value: 129), (Name: 'JOHAB_CHARSET'; Value: 130),
-    (Name: 'GB2312_CHARSET'; Value: 134), (Name: 'CHINESEBIG5_CHARSET'; Value: 136), (Name: 'EASTEUROPE_CHARSET'; Value: 238),
-    (Name: 'OEM_CHARSET'; Value: 255));
+  { the CSS system color nearest to each of Windows', by its index }
+  SystemCss: array[0..30] of string = (
+    'ButtonFace', 'Canvas', 'Highlight', 'ButtonFace', 'Canvas', 'Field', 'ButtonBorder', 'CanvasText', 'CanvasText',
+    'CanvasText', 'ButtonBorder', 'ButtonBorder', 'ButtonFace', 'Highlight', 'HighlightText', 'ButtonFace',
+    'ButtonBorder', 'GrayText', 'ButtonText', 'GrayText', 'Canvas', 'ButtonBorder', 'ButtonFace', 'CanvasText',
+    'Canvas', '', 'LinkText', 'Highlight', 'ButtonFace', 'Highlight', 'ButtonFace');
 
   { what a designer wrote for itself }
   DesignerProperties: array[0..5] of string = ('PixelsPerInch', 'TextHeight', 'DesignInfo', 'DesignSize', 'OldCreateOrder', 'IsControl');
@@ -361,23 +318,21 @@ const
     '맑은 고딕', '굴림', 'Gulim');
   { a menu item's properties the platform's has by the same name }
 
-function NumberNamed(const AName: string; const AList: array of TNamedNumber; out AValue: Integer): Boolean;
+{ a color, a cursor or a character set by its name }
+function NumberNamed(const AName: string; out AValue: Integer): Boolean;
 begin
   AValue := 0;
-  for var Item in AList do
-    if SameText(Item.Name, AName) then
-    begin
-      AValue := Item.Value;
-      Exit(True);
-    end;
-  Result := False;
+  { a color Delphi's own tables have by another name }
+  if SameText(AName, 'clBtnFaceText') then
+    AValue := Integer($FF000012);
+  Result := (AValue <> 0) or IdentToColor(AName, AValue) or IdentToCursor(AName, AValue) or IdentToCharset(AName, AValue);
 end;
 
 function CssColorOf(const AColor: string): string;
 begin
   Result := '';
   var Value: Integer;
-  if not NumberNamed(AColor, Colors, Value) then
+  if not IdentToColor(AColor, Value) then
   begin
     var Wide: Int64;
     if not TryStrToInt64(AColor, Wide) then
@@ -386,9 +341,8 @@ begin
   end;
   if (Value = $1FFFFFFF) or (Value = $20000000) then
     Exit;
-  for var Item in Colors do
-    if (Item.Value = Value) and (Item.Css <> '') then
-      Exit(Item.Css);
+  if (Cardinal(Value) shr 24 = $FF) and (Value and $FFFFFF <= High(SystemCss)) and (SystemCss[Value and $FFFFFF] <> '') then
+    Exit(SystemCss[Value and $FFFFFF]);
   { blue, green, red }
   Result := LowerCase(Format('#%.2x%.2x%.2x', [Value and $FF, (Value shr 8) and $FF, (Value shr 16) and $FF]));
 end;
@@ -1538,8 +1492,7 @@ begin
             if Name.EndsWith('.Strings') then
               Name := Copy(Name, 1, Length(Name) - Length('.Strings'));
             var Number: Integer;
-            Result := Result + Pad(AIndent + 2) + Name + ' = ' + (if (Inner.Value.Kind = dvName) and (NumberNamed(Inner.Value.Text, Colors, Number) or
-              NumberNamed(Inner.Value.Text, Cursors, Number) or NumberNamed(Inner.Value.Text, Charsets, Number)) then IntToStr(Number) else PlainValue(AComponent, Inner.Name, Inner.Value, AIndent + 2)) + #10;
+            Result := Result + Pad(AIndent + 2) + Name + ' = ' + (if (Inner.Value.Kind = dvName) and NumberNamed(Inner.Value.Text, Number) then IntToStr(Number) else PlainValue(AComponent, Inner.Name, Inner.Value, AIndent + 2)) + #10;
           end;
           Result := Result + Pad(AIndent + 1) + '}' + #10;
         end;
@@ -1631,7 +1584,7 @@ begin
   if (Kind = 'integer') and (Value.Kind = dvName) then
   begin
     var Number: Integer;
-    if NumberNamed(Value.Text, Colors, Number) or NumberNamed(Value.Text, Cursors, Number) then
+    if NumberNamed(Value.Text, Number) then
       AText := IntToStr(Number)
     else
       Refuse(Value.Text + ' is not a number here');
@@ -2116,8 +2069,7 @@ begin
         end;
         Text := PlainValue(AObject.Name, Written, Item.Value, AIndent);
         var Number: Integer;
-        if (Item.Value.Kind = dvName) and (NumberNamed(Item.Value.Text, Colors, Number) or NumberNamed(Item.Value.Text, Cursors, Number) or
-          NumberNamed(Item.Value.Text, Charsets, Number)) then
+        if (Item.Value.Kind = dvName) and NumberNamed(Item.Value.Text, Number) then
           Text := IntToStr(Number)
         { a Char is its number }
         else if (Item.Value.Kind = dvText) and Name.EndsWith('PasswordChar') and (Length(Item.Value.Text) = 1) then
@@ -2175,7 +2127,7 @@ begin
         Note(mgTodo, Item.Line, Subject, 'binary data');
         Continue;
       end;
-      Text := if (Item.Value.Kind = dvName) and NumberNamed(Item.Value.Text, Cursors, Number) then IntToStr(Number)
+      Text := if (Item.Value.Kind = dvName) and NumberNamed(Item.Value.Text, Number) then IntToStr(Number)
         else PlainValue(AObject.Name, Written, Item.Value, AIndent);
     end;
     { a block has more than one line: each is a line of the file }
@@ -2208,7 +2160,7 @@ begin
   if not HasStyle then
   begin
     var Number: Integer;
-    if NumberNamed(FontColor, Colors, Number) then
+    if NumberNamed(FontColor, Number) then
       FontColor := IntToStr(Number);
     if FontColor <> '' then
       FLines.Add(Pad(AIndent) + 'Font.Color = ' + FontColor);
@@ -2243,11 +2195,7 @@ begin
   if FontLine > 0 then
     if FontStyle <> '' then Inc(Carried) else Inc(Dropped);
   if Style <> '' then
-  begin
     FLines.Add(Pad(AIndent) + 'Style = ' + Quote(Style));
-    if Assigned(Facts) then
-      Facts.Styled.AddOrSetValue(LowerCase(AObject.Name), True);
-  end;
 end;
 
 procedure TFormMigration.WriteChildren(AObject: TDfmObject; AIndent: Integer);
@@ -2551,7 +2499,6 @@ begin
   Classes := TDictionary<string, string>.Create;
   Items := TDictionary<string, string>.Create;
   Added := TStringList.Create;
-  Styled := TDictionary<string, Boolean>.Create;
   Queries := TDictionary<string, string>.Create;
 end;
 
@@ -2561,7 +2508,6 @@ begin
   Classes.Free;
   Items.Free;
   Added.Free;
-  Styled.Free;
   Queries.Free;
   inherited;
 end;

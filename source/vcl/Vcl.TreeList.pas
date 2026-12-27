@@ -14,6 +14,7 @@ uses
   System.Types,
   System.UITypes,
   System.Math,
+  System.Decimals,
   System.Generics.Collections,
   Winapi.Windows,
   Vcl.WinControls,
@@ -74,6 +75,7 @@ type
     FSelected: Boolean;
     FTag: NativeInt;
     FTree: TTreeList;
+    FValues: TArray<TGridCellValue>;
 
     function  GetCell(AIndex: Integer): string;
     function  GetChecked: Boolean;
@@ -120,6 +122,11 @@ type
 
     /// <summary>컬럼별 셀 값. 범위를 벗어난 읽기는 빈 문자열, 쓰기는 배열을 확장한다.</summary>
     property Cells[AIndex: Integer]: string read GetCell write SetCell;
+    /// <summary>
+    ///   컬럼별 필드의 값 — <c>TDBTreeList</c> 가 레코드를 읽을 때 채운다. 정렬과 합계가 <see cref="Cells"/> 의 글 대신 쓴다.
+    /// </summary>
+    /// <remarks><see cref="Cells"/> 에 쓰면 그 칸의 값은 버린다.</remarks>
+    property Values: TArray<TGridCellValue> read FValues write FValues;
     /// <summary>자식 노드 목록(소유).</summary>
     property Children: TObjectList<TTreeListNode> read FChildren;
     /// <summary>사용자 연결 객체.</summary>
@@ -376,6 +383,9 @@ type
     procedure WriteCell(ANode: TTreeListNode; ACol: Integer; const AText: string); virtual;
     /// <summary>셀 텍스트 조회(DB 파생 클래스가 오버라이드).</summary>
     function  ReadCell(ANode: TTreeListNode; ACol: Integer): string; virtual;
+    /// <summary>노드의 칸이 보이는 필드의 값. 수나 날짜의 필드가 아니면 False 이고 칸의 글이 값이다.</summary>
+    function  ReadNodeValue(ANode: TTreeListNode; ACol: Integer; out AValue: TGridCellValue): Boolean; virtual;
+    function  ReadCellValue(ACol, ADataRow: Integer; out AValue: TGridCellValue): Boolean; override;
     /// <summary>화살표 히트박스 사각형(트리 컬럼, 해당 행의 레벨 기준 — Task 3 히트테스트용).</summary>
     function  ArrowRect(ARow: Integer): TRect;
     /// <summary>
@@ -933,6 +943,10 @@ begin
   end;
 
   FCells[AIndex] := AValue;
+  if AIndex < Length(FValues) then
+  begin
+    FValues[AIndex] := Default(TGridCellValue);
+  end;
 end;
 
 procedure TTreeListNode.SetExpanded(const AValue: Boolean);
@@ -1839,19 +1853,84 @@ begin
   RebuildVisible;
 end;
 
+type
+  { 정렬할 노드 하나의 칸. 순서는 그리드와 같다: 빈칸, 수(값 순), 글(글자 순) }
+  TNodeSortKey = record
+    Rank: Integer;
+    Number: Double;
+    Exact: TDecimal;
+    Text: string;
+    { 같은 값이면 있던 순서대로 }
+    Place: Integer;
+  end;
+
+function CompareNodeKeys(const ALeft, ARight: TNodeSortKey): Integer;
+begin
+  Result := ALeft.Rank - ARight.Rank;
+  if (Result = 0) and (ALeft.Rank = 1) then
+  begin
+    Result := if ALeft.Number < ARight.Number then -1 else if ALeft.Number > ARight.Number then 1
+      else TDecimal.Compare(ALeft.Exact, ARight.Exact);
+  end;
+
+  if (Result = 0) and (ALeft.Rank = 2) then
+  begin
+    Result := AnsiCompareText(ALeft.Text, ARight.Text);
+  end;
+end;
+
 procedure TTreeList.SortChildren(AList: TObjectList<TTreeListNode>; ACol: Integer;
   AOrder: TSortOrder);
 begin
   if AList.Count > 1 then
   begin
+    var LKeys := autofree TDictionary<TTreeListNode, TNodeSortKey>.Create;
+    for var I := 0 to AList.Count - 1 do
+    begin
+      var LKey := Default(TNodeSortKey);
+      LKey.Rank := 2;
+      LKey.Place := I;
+      var LValue: TGridCellValue;
+      if ReadNodeValue(AList[I], ACol, LValue) then
+      begin
+        LKey.Rank := if LValue.TryToDouble(LKey.Number) then 1 else 0;
+        LKey.Exact := LValue.Exact;
+      end
+      else
+      begin
+        LKey.Text := ReadCell(AList[I], ACol);
+        if Columns[ACol].ColumnType = ctNumber then
+        begin
+          if LKey.Text.Trim = '' then
+          begin
+            LKey.Rank := 0;
+          end
+          else
+          if TryReadNumber(LKey.Text, LKey.Exact) and LKey.Exact.TryToDouble(LKey.Number) then
+          begin
+            LKey.Rank := 1;
+          end;
+        end;
+      end;
+
+      LKeys.Add(AList[I], LKey);
+    end;
+
     { OwnsObjects 인 목록을 Sort 로 재배열하는 것은 안전하다 — 참조만 바뀐다. }
     AList.Sort(TComparer<TTreeListNode>.Construct(
       function(const A, B: TTreeListNode): Integer
       begin
-        Result := AnsiCompareText(ReadCell(A, ACol), ReadCell(B, ACol));
+        var LLeft := LKeys[A];
+        var LRight := LKeys[B];
+        Result := CompareNodeKeys(LLeft, LRight);
         if AOrder = soDescending then
         begin
           Result := -Result;
+        end;
+
+        if Result = 0 then
+        begin
+          Result := LLeft.Place - LRight.Place;
         end;
       end));
   end;
@@ -2254,6 +2333,24 @@ end;
 function TTreeList.ReadCell(ANode: TTreeListNode; ACol: Integer): string;
 begin
   Result := ANode.Cells[ACol];
+end;
+
+function TTreeList.ReadNodeValue(ANode: TTreeListNode; ACol: Integer; out AValue: TGridCellValue): Boolean;
+begin
+  Result := (ANode <> nil) and (ACol >= 0) and (ACol < Length(ANode.Values)) and (ANode.Values[ACol].Kind <> gvkText);
+  AValue := if Result then ANode.Values[ACol] else Default(TGridCellValue);
+end;
+
+function TTreeList.ReadCellValue(ACol, ADataRow: Integer; out AValue: TGridCellValue): Boolean;
+begin
+  { 앱이 글을 정하면 보이는 그 글이 값이다 }
+  if Assigned(FOnGetCellText) then
+  begin
+    AValue := Default(TGridCellValue);
+    Exit(False);
+  end;
+
+  Result := ReadNodeValue(VisibleNode(ADataRow), ACol, AValue);
 end;
 
 procedure TTreeList.RebuildVisible;

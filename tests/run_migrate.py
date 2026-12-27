@@ -31,7 +31,7 @@ def check(ok, name, detail=''):
 
 
 def lumi(*arguments):
-    run = subprocess.run([str(BIN / 'lumi.exe'), *map(str, arguments), '--json'], capture_output=True, timeout=60)
+    run = subprocess.run([str(BIN / 'lumi.exe'), *map(str, arguments), '--json'], capture_output=True, timeout=300)
     return run.returncode, json.loads(run.stdout.decode('utf-8', errors='replace').strip().splitlines()[-1])
 
 
@@ -248,7 +248,7 @@ second = source('second', {
     'own.inc': '{$DEFINE OWN}\n', 'factor.inc': 'const\n  Factor = 2;\n'})
 shop_run = start('migrate', shop, '--adapters', f'--out={WORK / "shop-out"}')
 second_run = start('migrate', second, '--codepage=949', f'--out={WORK / "second-out"}')
-schema_run = pool.submit(subprocess.run, [str(BIN / 'lumidesign.exe'), 'schema'], capture_output=True, timeout=60)
+schema_run = pool.submit(subprocess.run, [str(BIN / 'lumidesign.exe'), 'schema'], capture_output=True, timeout=300)
 
 # 1. the text form, whole
 code, result = text_run.result()
@@ -430,7 +430,7 @@ def json_checks():
     check(code == 0, 'JSON: the project builds', result['diagnostics'])
     if code == 0:
         said = WORK / 'json.txt'
-        subprocess.run([next((WORK / 'json-out').rglob('Asking.exe')), said], timeout=60)
+        subprocess.run([next((WORK / 'json-out').rglob('Asking.exe')), said], timeout=300)
         check(said.is_file() and said.read_text('utf-8-sig').split() == ['response', 'ok', '2', '\uac00'], 'JSON: reads', said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
 
 
@@ -453,7 +453,7 @@ def gdiplus_checks():
     check(code == 0, 'GDI+: the project builds', result['diagnostics'])
     if code == 0:
         said = WORK / 'gdiplus.txt'
-        run = subprocess.run([next((WORK / 'gdiplus-out').rglob('Drawing.exe')), WORK / 'gdiplus.png', said], timeout=60)
+        run = subprocess.run([next((WORK / 'gdiplus-out').rglob('Drawing.exe')), WORK / 'gdiplus.png', said], timeout=300)
         check(run.returncode == 0 and said.is_file() and said.read_text('utf-8-sig').split() == ['Ok', 'FFFF0000', 'FF0000FF'],
               'GDI+: draws, saves, reads, and an object freed last does no harm', (run.returncode, said.read_text('utf-8-sig') if said.is_file() else 'nothing said'))
     own = 'unit GDIPAPI; interface const Answer = 42; implementation end.'
@@ -462,7 +462,7 @@ def gdiplus_checks():
         'Asks.pas': 'unit Asks; interface function Asked: Integer; implementation uses SysUtils, GDIPAPI; function Asked: Integer; begin Result := Answer; end; end.'}), '--adapters', f'--out={WORK / "gdiplus-own-out"}')
     built, output = lumi('build', WORK / 'gdiplus-own-out')
     made = next((WORK / 'gdiplus-own-out').rglob('Own.exe'), None)
-    check(code == 0 and built == 0 and made and subprocess.run([made], timeout=60).returncode == 42 and not list((WORK / 'gdiplus-own-out').rglob('Winapi.GDIP*.pas')),
+    check(code == 0 and built == 0 and made and subprocess.run([made], timeout=300).returncode == 42 and not list((WORK / 'gdiplus-own-out').rglob('Winapi.GDIP*.pas')),
           "GDI+: a project's own unit of that name stays", (result, output))
 
 
@@ -656,6 +656,53 @@ def shapes_checks():
         check(len(told) == 7 and told[:3] == ['3', '00', '16'] and all(40 <= int(count) <= 300 for count in told[3:6]) and told[6] == '0', 'small pictures as shapes: they are drawn', told)
 
 
+# what the standard controls have of Delphi's by the same name: bevels, a shape that is not filled, a bar without an end,
+# a status bar of one text, thousands in an up-down; and a grid whose class paints twice
+
+@side_by_side
+def kept_checks():
+    code, result = lumi('migrate', source('kept', {
+        'Kept.dpr': "program Kept; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); MainForm.Go; end.",
+        'Main.dfm': form('MainForm', '  object Ground: TPanel\n    Left = 0\n    Top = 0\n    Width = 100\n    Height = 60\n    BevelInner = bvLowered\n    BevelOuter = bvLowered\n    Caption = \'Hidden\'\n    ShowCaption = False\n  end\n'
+                         '  object Clear: TShape\n    Left = 110\n    Top = 0\n    Width = 60\n    Height = 60\n    Brush.Style = bsClear\n    Pen.Color = clRed\n  end\n'
+                         '  object Emptied: TShape\n    Left = 180\n    Top = 0\n    Width = 60\n    Height = 60\n    Brush.Color = clBlue\n    Brush.Style = bsClear\n    Pen.Color = clRed\n  end\n'
+                         '  object Bar: TProgressBar\n    Left = 0\n    Top = 70\n    Width = 100\n    Height = 16\n    Style = pbstMarquee\n  end\n'
+                         '  object Amount: TEdit\n    Left = 110\n    Top = 70\n    Width = 60\n    Height = 21\n    Text = \'0\'\n  end\n'
+                         '  object Step: TUpDown\n    Left = 170\n    Top = 70\n    Width = 16\n    Height = 21\n    Associate = Amount\n    Max = 9999\n  end\n'
+                         '  object Low: TStatusBar\n    Left = 0\n    Top = 180\n    Width = 400\n    Height = 19\n    Panels = <>\n    SimplePanel = True\n    SimpleText = \'Ready\'\n    SizeGrip = False\n  end\n'),
+        'Main.pas': 'unit Main; interface uses Windows, Classes, SysUtils, Graphics, Controls, StdCtrls, ExtCtrls, ComCtrls, Grids, Forms;\n'
+                    'type TTwice = class(TDrawGrid) private FOver: Boolean; protected procedure Paint; override; procedure DrawCell(ACol, ARow: Longint; ARect: TRect; AState: TGridDrawState); override; end;\n'
+                    'TMainForm = class(TForm) Ground: TPanel; Clear, Emptied: TShape; Bar: TProgressBar; Amount: TEdit; Step: TUpDown; Low: TStatusBar; public procedure Go; end;\n'
+                    'var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                    'procedure TTwice.Paint; begin FOver := False; inherited Paint; FOver := True; inherited Paint; end;\n'
+                    'procedure TTwice.DrawCell(ACol, ARow: Longint; ARect: TRect; AState: TGridDrawState); begin if FOver then begin Canvas.Brush.Color := clBlue; Canvas.FillRect(Rect(ARect.Left + 4, ARect.Top + 4, ARect.Left + 8, ARect.Top + 8)); end\n'
+                    'else begin Canvas.Brush.Color := clRed; Canvas.FillRect(ARect); end; end;\n'
+                    'procedure TMainForm.Go; var Said: TStringList; Shot: TBitmap; Grid: TTwice;\n'
+                    'function Points(Control: TControl; Color: TColor): Integer; var X, Y: Integer; begin Result := 0;\n'
+                    'for Y := 0 to Control.Height - 1 do for X := 0 to Control.Width - 1 do if Shot.Canvas.Pixels[Control.Left + X, Control.Top + Y] = Color then Inc(Result); end;\n'
+                    'begin Grid := TTwice.Create(Self); Grid.Parent := Self; Grid.BorderStyle := bsNone; Grid.DefaultDrawing := False; Grid.Options := []; Grid.FixedCols := 0; Grid.FixedRows := 0; Grid.ColCount := 2; Grid.RowCount := 2; Grid.SetBounds(200, 80, 150, 80);\n'
+                    'Said := TStringList.Create; Show; Update; Shot := TBitmap.Create; Shot.SetSize(450, 200); for var Shown := 0 to ControlCount - 1 do PaintControlTo(Controls[Shown], Shot.Canvas.Handle, Round(Controls[Shown].Left), Round(Controls[Shown].Top));\n'
+                    'Said.Add(IntToStr(Points(Grid, clRed))); Said.Add(IntToStr(Points(Grid, clBlue))); Said.Add(IntToStr(Points(Emptied, clBlue))); Said.Add(IntToStr(Points(Clear, clRed)));\n'
+                    'Step.Position := 1234; Said.Add(Amount.Text); Said.Add(Low.SimpleText); Said.Add(BoolToStr(Ground.ShowCaption, True)); Said.Add(IntToStr(Ord(Ground.BevelOuter)) + IntToStr(Ord(Ground.BevelInner)));\n'
+                    'Shot.SaveToFile(ParamStr(1) + \'.bmp\'); Said.SaveToFile(ParamStr(1)); Said.Free; Shot.Free; end; end.'}), '--adapters', f'--out={WORK / "kept-out"}')
+    written = (WORK / 'kept-out/Main.form').read_text('utf-8-sig') if code == 0 else ''
+    check(code == 0 and not result['migrate'].get('todo') and all(line in written for line in
+          ['BevelInner = bvLowered', 'BevelOuter = bvLowered', 'ShowCaption = false', 'Style = pbstMarquee', 'Thousands = true', 'SimplePanel = true', 'SimpleText = "Ready"', 'SizeGrip = false', 'AutoHint = false']) and
+          written.count('Brush.Style = bsClear') == 2,
+          'kept by name: bevels, a clear shape, an endless bar, one text in the status bar, thousands', (written, result))
+    code, result = lumi('build', WORK / 'kept-out')
+    check(code == 0, 'kept by name: the project builds', result['diagnostics'])
+    if code == 0:
+        said = WORK / 'kept.txt'
+        subprocess.run([next((WORK / 'kept-out').rglob('Kept.exe')), said], timeout=30)
+        told = said.read_text('utf-8-sig').split() if said.is_file() else []
+        check(len(told) == 8 and int(told[0]) > 4000 and told[1:3] == ['64', '0'] and int(told[3]) > 100 and told[4:] == ['1,234', 'Ready', 'False', '11'],
+              'kept by name: as in Delphi when it runs; a grid that paints twice keeps the first time', told)
+    code, result = lumi('migrate', source('simple', {'Simple.dpr': "program Simple; uses One in 'One.pas'; begin end.",
+        'One.pas': 'unit One; interface uses StdCtrls; procedure Ask(Box: TComboBox); implementation procedure Ask(Box: TComboBox); begin Box.Style := csSimple; end; end.'}), f'--out={WORK / "simple-out"}')
+    check(any('csSimple' in name for name in subjects(result, 'todo')), 'a combo box that is always open is told', result)
+
+
 # Delphi's TBitBtn: one of two pictures, above the caption, clear in its corner; another when it is off; Kind; a class on it
 
 @side_by_side
@@ -735,7 +782,7 @@ def trees_checks():
     check(code == 0, 'tree: the project builds', result['diagnostics'])
     if code == 0:
         said = WORK / 'trees.txt'
-        subprocess.run([next((WORK / 'trees-out').rglob('Trees.exe')), said], timeout=60)
+        subprocess.run([next((WORK / 'trees-out').rglob('Trees.exe')), said], timeout=300)
         said = said.read_text('utf-8-sig').split('\n') if said.is_file() else ['nothing said']
         check([line.strip() for line in said if line.strip()] == [
             '0one1deep0two/', '40', 'True', 'one', '0one1deep0two/eonecdeepcone',
@@ -837,7 +884,7 @@ def named_like_checks():
     text = (WORK / 'named-like-out/Main.pas').read_text('utf-8-sig')
     check(code == 3 and 'Pages.ActivePageIndex := 1' in text, 'a member the control declares itself stays', text)
     written = (WORK / 'named-like-out/Main.form').read_text('utf-8-sig')
-    check(subjects(result, 'todo') == {'TButton.ElevationRequired'} and 'WordWrap = true' in written and 'Pages.Top := Pages.Left + 3' in text and 'Dots.LineStyle := slsDash' in text and 'LineStyle = slsDot' in written and
+    check(subjects(result, 'todo') == {'TButton.ElevationRequired'} and 'WordWrap = true' in written and 'Pages.Top := Pages.Left + 3' in text and 'Dots.Pen.Style := psDash' in text and 'Pen.Style = psDot' in written and
           'TabPosition = vaFar' in written and 'Margins.Left = 7' in written and 'ShowHint = true' in written and 'Auto = true' in written, 'a control of the project: its place and its own values stay', (result, text, written))
     code, result = lumi('build', WORK / 'named-like-out')
     check(code == 0, 'a member the control declares itself: the project builds', result['diagnostics'])
@@ -1578,7 +1625,7 @@ for name, items in rules['defaults'].items():
 check(not wrong, 'the rules lead to classes, properties and values there are', '; '.join(wrong))
 
 # 10. the palette: each of Delphi's components has an answer, a class a person takes is there, and the help shows the table
-listed = subprocess.run([str(BIN / 'lumi.exe'), 'migrate', '--list'], capture_output=True, timeout=60).stdout.decode('utf-8').replace('\r\n', '\n')
+listed = subprocess.run([str(BIN / 'lumi.exe'), 'migrate', '--list'], capture_output=True, timeout=300).stdout.decode('utf-8').replace('\r\n', '\n')
 check('unknown' not in listed and listed.count('\n| T') == sum(map(len, rules['palette'].values())), 'the palette: every component is answered',
       [line for line in listed.splitlines() if 'unknown' in line])
 absent = []

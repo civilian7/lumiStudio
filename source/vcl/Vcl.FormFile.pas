@@ -66,8 +66,14 @@ var
   { --formcheck, answered before the program makes its first form (Application.CreateForm, Run): Vcl.FormFile.Check
     sets it - lumi build links that unit into a program with forms. True: the check ran, the program ends }
   RunFormCheck: function: Boolean;
-{ Apply the registered definition of AForm's class, if there is one. }
+{ Apply the registered definition of AForm's class, if there is one. AForm and what the file makes are csLoading
+  meanwhile; then each one's Loaded runs, AForm's first, a child's before its parent's (Delphi's order). A frame a form
+  file places is told with that form. }
 procedure LoadRegisteredForm(AForm: TComponent);
+{ AClass's descendants are placed on forms and read a form file of their own in their constructor (frames) }
+procedure RegisterFrameBase(AClass: TClass);
+{ AClass or a class it comes from has a form file }
+function HasFormFile(AClass: TClass): Boolean;
 { A form file is setting AComponent's properties just now. csLoading says so of a component the file makes; one of a
   base form has been loaded by the time the form that extends it changes it, and has csLoading no more. }
 function IsSetByFormFile(AComponent: TComponent): Boolean;
@@ -395,7 +401,14 @@ type
   end;
 
 var
+  GFrameBases: TArray<TClass>;
   GLinks: TFormLinks;
+
+threadvar
+  { what a frame just made has, the frame first: the form that places it tells them Loaded (TWalker.MakeFrame) }
+  GFrameParts: TArray<TComponent>;
+
+var
   GExternalRefs: TFormExternalRefs;
 
 procedure AddFormComponents(AClass: TClass; AList: TStringList); forward;
@@ -622,6 +635,7 @@ type
     procedure WalkProps(AClass: TClass; AInstance: TObject; AProps: TList);
     { AParentClass: what the children of ANode are put into }
     procedure WalkComponent(AInstance: TComponent; ANode: TFormObjNode; AClass: TClass);
+    function MakeFrame(AClass: TComponentClass): TComponent;
     procedure WalkChildren(AParentInstance: TComponent; ANode: TFormObjNode; AParentClass: TClass);
     procedure CheckPlaces(AChild: TFormObjNode; AParentClass: TClass);
     procedure ResolveFixups;
@@ -1172,6 +1186,14 @@ begin
   end;
 end;
 
+function IsFrameClass(AClass: TClass): Boolean;
+begin
+  for var Base in GFrameBases do
+    if AClass.InheritsFrom(Base) then
+      Exit(True);
+  Result := False;
+end;
+
 { csReading while its properties and its children are read, as Delphi's TReader has it }
 procedure TWalker.WalkComponent(AInstance: TComponent; ANode: TFormObjNode; AClass: TClass);
 begin
@@ -1212,12 +1234,15 @@ begin
         BaseComponent := Root.FindComponent(Child.Name);
       CheckPlaces(Child, AParentClass);
       { its base form was finished before (a designer applies each file by itself): it loads again, as Delphi's does }
-      if Assigned(BaseComponent) and not (csLoading in BaseComponent.ComponentState) then
-      begin
+      var LoadsAgain := Assigned(BaseComponent) and not (csLoading in BaseComponent.ComponentState);
+      if LoadsAgain then
         TComponentAccess(BaseComponent).Loading;
-        Created := Created + [BaseComponent];
+      try
+        WalkComponent(BaseComponent, Child, BaseClass);
+      finally
+        if LoadsAgain then
+          Created := Created + [BaseComponent];
       end;
-      WalkComponent(BaseComponent, Child, BaseClass);
       Continue;
     end;
     var ChildClass := ClassNamed(Child.TypeName);
@@ -1233,9 +1258,10 @@ begin
       Continue;
     end;
     var Component: TComponent := nil;
+    var IsFrame := Apply and IsFrameClass(ChildClass);
     if Apply then
     begin
-      Component := TComponentClass(ChildClass).Create(Root);
+      Component := if IsFrame then MakeFrame(TComponentClass(ChildClass)) else TComponentClass(ChildClass).Create(Root);
       Component.Name := Child.Name;
       var Field: ^TComponent := Root.FieldAddress(ShortString(Child.Name));
       if Assigned(Field) then
@@ -1245,10 +1271,32 @@ begin
       if Assigned(AParentInstance) then
         TComponentAccess(Component).SetParentComponent(AParentInstance);
       TComponentAccess(Component).Loading;
-      Created := Created + [Component];
     end;
     CheckPlaces(Child, AParentClass);
-    WalkComponent(Component, Child, ChildClass);
+    { its children come before it in Created, as Delphi tells them Loaded; a frame is there already }
+    try
+      WalkComponent(Component, Child, ChildClass);
+    finally
+      if Apply and not IsFrame then
+        Created := Created + [Component];
+    end;
+  end;
+end;
+
+{ a frame: made as Delphi's reader makes an inline object - csInline and csLoading before its
+  constructor, which reads that file. What the frame has comes to Created now, the frame first }
+function TWalker.MakeFrame(AClass: TComponentClass): TComponent;
+begin
+  var Outside := GFrameParts;
+  GFrameParts := nil;
+  try
+    Result := TComponent(AClass.NewInstance);
+    TComponentAccess(Result).SetInline(True);
+    TComponentAccess(Result).Loading;
+    Result.Create(Root);
+    Created := Created + (if Length(GFrameParts) > 0 then GFrameParts else [Result]);
+  finally
+    GFrameParts := Outside;
   end;
 end;
 
@@ -1424,17 +1472,17 @@ begin
   end;
 end;
 
-{ ARootClass: the class whose form file AText is (checked against its form
-  line); ARoot: the instance it is applied to (a descendant when a derived
-  form loads its bases), nil to check only }
-{ each component finishes, in the file's order }
+{ each component finishes, in the list's order }
 procedure FinishLoading(const AComponents: TArray<TComponent>);
 begin
   for var Made in AComponents do
     TComponentAccess(Made).Loaded;
 end;
 
-{ ALoading: the components not finished yet - of the base forms' files before this one, then this one's too }
+{ ARootClass: the class whose form file AText is (checked against its form
+  line); ARoot: the instance it is applied to (a descendant when a derived
+  form loads its bases), nil to check only;
+  ALoading: the components not finished yet - of the base forms' files before this one, then this one's too }
 function Walk(ARootClass: TClass; ARoot: TComponent; const AText, AFileName: string;
   out AWarnings: TFormDiagnostics; var ALoading: TArray<TComponent>): TFormDiagnostics;
 begin
@@ -1629,31 +1677,61 @@ begin
       Chain := [Def] + Chain;
     FormClass := FormClass.ClassParent;
   end;
-  { the components finish when the whole form is read, with what the forms derived from it change (Delphi's Loaded) }
-  var Reading: TArray<TComponent> := nil;
-  try
-    for var Def in Chain do
+  if Length(Chain) = 0 then
+    Exit;
+  { a frame another form's file is just making: that form tells it Loaded, with the rest }
+  var IsPart := csInline in AForm.ComponentState;
+  TComponentAccess(AForm).Loading;
+  { the components finish when the whole form is read, with what the forms derived from it change (Delphi's Loaded);
+    a form whose file is wrong is not made, and nothing on it is told }
+  var Reading: TArray<TComponent> := [AForm];
+  for var Def in Chain do
+  begin
+    var Warnings: TFormDiagnostics;
+    var Diags := Walk(Def.FormClass, AForm, Def.Text, Def.FileName, Warnings, Reading);
+    if Length(Diags) > 0 then
     begin
-      var Warnings: TFormDiagnostics;
-      var Diags := Walk(Def.FormClass, AForm, Def.Text, Def.FileName, Warnings, Reading);
-      if Length(Diags) > 0 then
-      begin
-        var Message := '';
-        for var Diag in Diags do
-          Message := Message + Diag.ToText + LineEnding;
-        raise EFormFileError.Create(Message);
-      end;
+      var Message := '';
+      for var Diag in Diags do
+        Message := Message + Diag.ToText + LineEnding;
+      raise EFormFileError.Create(Message);
     end;
-  finally
-    FinishLoading(Reading);
   end;
+  if IsPart then
+    GFrameParts := GFrameParts + Reading
+  else
+    FinishLoading(Reading);
   { a designer links nothing }
-  if not FormDesignActive and (Length(Chain) > 0) then
+  if not FormDesignActive then
   begin
     if GLinks = nil then
       GLinks := TFormLinks.Create(nil);
     GLinks.Loaded(AForm);
   end;
+end;
+
+procedure RegisterFrameBase(AClass: TClass);
+begin
+  GFrameBases := GFrameBases + [AClass];
+end;
+
+function HasFormFile(AClass: TClass): Boolean;
+begin
+  while Assigned(AClass) do
+  begin
+    if Assigned(FindFormDef(AClass)) then
+      Exit(True);
+    AClass := AClass.ClassParent;
+  end;
+  Result := False;
+end;
+
+{ System.Classes.ReadDataModuleFile }
+function ReadModuleFile(AModule: TDataModule): Boolean;
+begin
+  Result := FormMakingPrototype or HasFormFile(AModule.ClassType);
+  if Result then
+    LoadRegisteredForm(AModule);
 end;
 
 function FormFilePlaces(const AFormFileName, APath: string; AModule: HMODULE): TArray<string>;
@@ -1777,6 +1855,11 @@ function WalkFormText(ARootClass: TClass; ARoot: TComponent; const AText, AFileN
   out AWarnings: TFormDiagnostics): TFormDiagnostics;
 begin
   var Reading: TArray<TComponent> := nil;
+  if Assigned(ARoot) and not (csLoading in ARoot.ComponentState) then
+  begin
+    TComponentAccess(ARoot).Loading;
+    Reading := [ARoot];
+  end;
   try
     Result := Walk(ARootClass, ARoot, AText, AFileName, AWarnings, Reading);
   finally
@@ -1881,8 +1964,11 @@ end;
 initialization
   GDefs := TList.Create;
   AddModuleUnloadProc(FormFileModuleUnload);
+  ReadDataModuleFile := ReadModuleFile;
 
 finalization
+  if @ReadDataModuleFile = @ReadModuleFile then
+    ReadDataModuleFile := nil;
   FreeAndNil(GLinks);
   FreeAndNil(GExternalRefs);
   RemoveModuleUnloadProc(FormFileModuleUnload);

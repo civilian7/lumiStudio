@@ -64,6 +64,11 @@ type
   /// <summary>한 행의 지정 컬럼 값을 돌려준다(평가에 쓰는 콜백).</summary>
   /// <param name="ACol">컬럼 인덱스.</param>
   TFilterValueProc = reference to function(ACol: Integer): string;
+  /// <summary>한 행의 지정 컬럼이 수나 날짜의 필드면 그 값. 글로 적고 되읽는 일을 던다.</summary>
+  /// <param name="ACol">컬럼 인덱스.</param>
+  /// <param name="AValue">읽은 값.</param>
+  /// <returns>False 면 <c>TFilterValueProc</c> 의 글을 읽는다.</returns>
+  TFilterNumberProc = reference to function(ACol: Integer; out AValue: Double): Boolean;
   /// <summary>그 컬럼의 종류(비교 방식과 값 파싱 규칙을 가른다).</summary>
   /// <param name="ACol">컬럼 인덱스.</param>
   TFilterColumnKindProc = reference to function(ACol: Integer): TFilterColumnKind;
@@ -73,6 +78,15 @@ type
   /// <summary>컬럼에 대한 예/아니오 판정(고를 수 있는 컬럼인지 등).</summary>
   /// <param name="ACol">컬럼 인덱스.</param>
   TFilterColumnFlagProc = reference to function(ACol: Integer): Boolean;
+
+  /// <summary>조건의 비교 값을 수로 읽어 둔 것.</summary>
+  TFilterReadNumber = record
+    IsRead: Boolean;
+    IsNumber: Boolean;
+    Text: string;
+    DecimalPoint: Char;
+    Number: Double;
+  end;
 
   /// <summary>필터 조건 트리의 노드. 그룹이면 자식을 소유한다.</summary>
   TFilterNode = class
@@ -84,6 +98,10 @@ type
     FOp: TFilterOp;
     FValue1: string;
     FValue2: string;
+    { 행마다 다시 읽지 않도록 읽어 둔 비교 값 }
+    FReads: array[0..1] of TFilterReadNumber;
+    { 숫자 컬럼에서 견줄 수(0: Value1, 1: Value2) }
+    function  TryGetNumber(AIndex: Integer; out AValue: Double): Boolean;
   public
     constructor Create(AKind: TFilterNodeKind);
     destructor Destroy; override;
@@ -169,9 +187,10 @@ type
 /// <param name="ANode">평가할 노드. nil 이면 True.</param>
 /// <param name="AGetValue">컬럼 값을 돌려주는 콜백.</param>
 /// <param name="AGetColumnKind">그 컬럼의 종류를 알려주는 콜백. nil 이면 모두 <c>fckText</c> 로 본다.</param>
+/// <param name="AGetNumber">숫자·날짜 컬럼의 값을 바로 주는 콜백. nil 이면 AGetValue 의 글을 읽는다.</param>
 /// <returns>통과하면 True.</returns>
 function EvaluateFilterNode(ANode: TFilterNode; const AGetValue: TFilterValueProc;
-  const AGetColumnKind: TFilterColumnKindProc): Boolean;
+  const AGetColumnKind: TFilterColumnKindProc; const AGetNumber: TFilterNumberProc = nil): Boolean;
 
 /// <summary>트리를 JSON 문자열로 만든다.</summary>
 /// <param name="ANode">루트 노드.</param>
@@ -230,6 +249,14 @@ function TryParseFilterDate(const AText: string; out AValue: TDateTime): Boolean
 /// <returns>읽었으면 True.</returns>
 function TryParseFilterNumber(const AText: string; out AValue: Double): Boolean;
 
+/// <summary>두 수를 견줍니다. <c>Double</c> 로 같아 보이면 적힌 글을 십진수로 읽어 끝자리까지 봅니다.</summary>
+/// <param name="ALeftText">왼쪽 수가 적힌 글.</param>
+/// <param name="ARightText">오른쪽 수가 적힌 글.</param>
+/// <param name="ALeft"><see cref="TryParseFilterNumber"/> 로 읽은 왼쪽 수.</param>
+/// <param name="ARight"><see cref="TryParseFilterNumber"/> 로 읽은 오른쪽 수.</param>
+/// <returns>왼쪽이 작으면 음수, 같으면 0, 크면 양수.</returns>
+function CompareFilterNumbers(const ALeftText, ARightText: string; const ALeft, ARight: Double): Integer;
+
 /// <summary>
 ///   JSON 에서 트리를 만든다. 형식이 어긋나면 nil 을 돌려주고 로그를 남긴다.
 /// </summary>
@@ -256,6 +283,22 @@ uses
 {$ENDREGION}
 
 {$REGION 'TFilterNode'}
+
+function TFilterNode.TryGetNumber(AIndex: Integer; out AValue: Double): Boolean;
+begin
+  var LText := if AIndex = 0 then FValue1 else FValue2;
+  if not FReads[AIndex].IsRead or (FReads[AIndex].Text <> LText) or
+    (FReads[AIndex].DecimalPoint <> FormatSettings.DecimalSeparator) then
+  begin
+    FReads[AIndex].IsRead := True;
+    FReads[AIndex].Text := LText;
+    FReads[AIndex].DecimalPoint := FormatSettings.DecimalSeparator;
+    FReads[AIndex].IsNumber := TryParseFilterNumber(LText, FReads[AIndex].Number);
+  end;
+
+  AValue := FReads[AIndex].Number;
+  Result := FReads[AIndex].IsNumber;
+end;
 
 constructor TFilterNode.Create(AKind: TFilterNodeKind);
 begin
@@ -466,7 +509,7 @@ end;
 {$ENDREGION}
 
 function EvaluateFilterNode(ANode: TFilterNode; const AGetValue: TFilterValueProc;
-  const AGetColumnKind: TFilterColumnKindProc): Boolean;
+  const AGetColumnKind: TFilterColumnKindProc; const AGetNumber: TFilterNumberProc): Boolean;
 
   { 주의: 중첩 파라미터 이름을 ACond 로 둔다 — ANode 로 두면 바깥 파라미터를 가려(shadow) 어느
     노드를 보고 있는지 읽는 사람이 헷갈린다. }
@@ -507,14 +550,25 @@ function EvaluateFilterNode(ANode: TFilterNode; const AGetValue: TFilterValuePro
       end;
     end;
 
+    function TryReadCondition(AIndex: Integer; AKind: TFilterColumnKind; out AValue: Double): Boolean;
+    begin
+      Result := if AKind = fckNumber then ACond.TryGetNumber(AIndex, AValue)
+        else TryReadNumeric(if AIndex = 0 then ACond.Value1 else ACond.Value2, AKind, AValue);
+    end;
+
   begin
-    var LText := AGetValue(ACond.ColIndex);
     var LKind := fckText;
 
     if Assigned(AGetColumnKind) then
     begin
       LKind := AGetColumnKind(ACond.ColIndex);
     end;
+
+    { 값을 바로 읽었으면 글은 Double 로 가려지지 않을 때만 짓는다 }
+    var LCell: Double := 0;
+    var LHasValue := (LKind <> fckText) and not (ACond.Op in [foIsEmpty, foIsNotEmpty]) and Assigned(AGetNumber) and
+      AGetNumber(ACond.ColIndex, LCell);
+    var LText := if LHasValue then '' else AGetValue(ACond.ColIndex);
 
     { 빈값 판정은 타입과 무관하다. }
     case ACond.Op of
@@ -527,13 +581,12 @@ function EvaluateFilterNode(ANode: TFilterNode; const AGetValue: TFilterValuePro
 
     if LKind in [fckNumber, fckDate] then
     begin
-      var LCell: Double := 0;
       var LV1: Double := 0;
 
       { 주의: 셀을 숫자로 못 읽어도 '같지 않다'는 참이다 — 빈 셀이 섞인 숫자 컬럼에 ≠ 를 걸면
         그 행들이야말로 조건을 만족한다. 무조건 False 로 떨구면 답이 틀린다.
         (그리드 필터 행의 MatchesFilterExpr 과 같은 규칙 — 두 필터가 같은 답을 내야 한다.) }
-      var LCellOk := TryReadNumeric(LText, LKind, LCell);
+      var LCellOk := LHasValue or TryReadNumeric(LText, LKind, LCell);
 
       if not LCellOk and (ACond.Op <> foNotEqual) then
       begin
@@ -544,8 +597,8 @@ function EvaluateFilterNode(ANode: TFilterNode; const AGetValue: TFilterValuePro
       begin
         var LV2: Double := 0;
 
-        if not TryReadNumeric(ACond.Value1, LKind, LV1) or
-          not TryReadNumeric(ACond.Value2, LKind, LV2) then
+        if not TryReadCondition(0, LKind, LV1) or
+          not TryReadCondition(1, LKind, LV2) then
         begin
           Exit(False);
         end;
@@ -553,6 +606,19 @@ function EvaluateFilterNode(ANode: TFilterNode; const AGetValue: TFilterValuePro
         { 주의: 두 값의 순서를 정규화한다 — 거꾸로 넣었다고 아무것도 안 나오면 원인을 알 수 없다. }
         var LLo := System.Math.Min(LV1, LV2);
         var LHi := System.Math.Max(LV1, LV2);
+
+        if LKind = fckNumber then
+        begin
+          if LHasValue and (SameValue(LCell, LLo) or SameValue(LCell, LHi)) then
+          begin
+            LText := AGetValue(ACond.ColIndex);
+          end;
+
+          var LLoText := if LV1 <= LV2 then ACond.Value1 else ACond.Value2;
+          var LHiText := if LV1 <= LV2 then ACond.Value2 else ACond.Value1;
+          Exit((CompareFilterNumbers(LText, LLoText, LCell, LLo) >= 0) and
+            (CompareFilterNumbers(LText, LHiText, LCell, LHi) <= 0));
+        end;
 
         { 상한이 시각 없는 날짜면 그날 끝까지 포함한다(아래 foEqual 과 같은 규칙). }
         if (LKind = fckDate) and SameValue(Frac(LHi), 0) then
@@ -563,7 +629,7 @@ function EvaluateFilterNode(ANode: TFilterNode; const AGetValue: TFilterValuePro
         Exit((LCell >= LLo) and (LCell <= LHi));
       end;
 
-      if not TryReadNumeric(ACond.Value1, LKind, LV1) then
+      if not TryReadCondition(0, LKind, LV1) then
       begin
         Exit(False);
       end;
@@ -572,6 +638,29 @@ function EvaluateFilterNode(ANode: TFilterNode; const AGetValue: TFilterValuePro
       if not LCellOk then
       begin
         Exit(True);
+      end;
+
+      if LKind = fckNumber then
+      begin
+        if LHasValue and SameValue(LCell, LV1) then
+        begin
+          LText := AGetValue(ACond.ColIndex);
+        end;
+
+        var LOrder := CompareFilterNumbers(LText, ACond.Value1, LCell, LV1);
+        case ACond.Op of
+          foEqual: Result := LOrder = 0;
+          foNotEqual: Result := LOrder <> 0;
+          foGreater: Result := LOrder > 0;
+          foGreaterEqual: Result := LOrder >= 0;
+          foLess: Result := LOrder < 0;
+          foLessEqual: Result := LOrder <= 0;
+        else
+          { 숫자 컬럼에 문자열 연산자가 들어온 경우 — UI 가 막지만 JSON 으로는 들어올 수 있다. }
+          Result := True;
+        end;
+
+        Exit;
       end;
 
       { 주의: 날짜 셀에 시각이 붙어 있으면 '=' 를 값 일치로 보면 안 된다. 그리드는 ctDate 를
@@ -717,7 +806,7 @@ begin
     { 주의: 인덱스 순회다 — 이 함수는 행마다 도는 핫패스라 for-in 의 열거자 힙 할당이 그룹 수만큼 쌓인다. }
     for var I := 0 to ANode.Children.Count - 1 do
     begin
-      if not EvaluateFilterNode(ANode.Children[I], AGetValue, AGetColumnKind) then
+      if not EvaluateFilterNode(ANode.Children[I], AGetValue, AGetColumnKind, AGetNumber) then
       begin
         Exit(False);
       end;
@@ -738,7 +827,7 @@ begin
 
     LConsidered := True;
 
-    if EvaluateFilterNode(ANode.Children[I], AGetValue, AGetColumnKind) then
+    if EvaluateFilterNode(ANode.Children[I], AGetValue, AGetColumnKind, AGetNumber) then
     begin
       Exit(True);
     end;
@@ -878,6 +967,22 @@ end;
 function TryParseFilterNumber(const AText: string; out AValue: Double): Boolean;
 begin
   Result := TryReadNumber(AText, AValue);
+end;
+
+function CompareNumberTexts(const ALeftText, ARightText: string): Integer;
+begin
+  Result := 0;
+  var LLeft, LRight: TDecimal;
+  if (ALeftText <> ARightText) and TryReadNumber(ALeftText, LLeft) and TryReadNumber(ARightText, LRight) then
+  begin
+    Result := TDecimal.Compare(LLeft, LRight);
+  end;
+end;
+
+{ 행마다 도는 핫패스다 — 십진수 지역 변수(처음과 끝의 정리가 따른다)는 필요할 때만 부르는 위 함수에 둔다 }
+function CompareFilterNumbers(const ALeftText, ARightText: string; const ALeft, ARight: Double): Integer;
+begin
+  Result := if SameValue(ALeft, ARight) then CompareNumberTexts(ALeftText, ARightText) else if ALeft < ARight then -1 else 1;
 end;
 
 function TryParseFilterDate(const AText: string; out AValue: TDateTime): Boolean;

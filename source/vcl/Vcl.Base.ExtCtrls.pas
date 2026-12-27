@@ -26,7 +26,6 @@ type
     function RunOnUiAndWait<T>(const AFunc: TFunc<T>; const ADefault: T): T;
     procedure RunInBackground(const AWork: TProc<ICancellationToken>; const ADone: TProc = nil;
       const AError: TProc<Exception> = nil);
-    procedure AfterConstruction; override;
     function AcceptsControls: Boolean; override;
     function AutomationKind: TAutomationKind; override;
   end;
@@ -34,15 +33,14 @@ type
   { Data Module: non-visual components (connections, timers, actions) made once, apart from the forms (Delphi's
     TDataModule) - a class of its own with its .form file, applied as it is created; Width and Height are the
     designer's (its surface's size), nothing shows. No controls on it. }
-  TDataModule = class(TComponent)
-  private
-    FWidth, FHeight: Integer;
+  TDataModule = class(Classes.TDataModule)
   public
+    { with or without a form file (Delphi's own, System.Classes', wants one) }
     constructor Create(AOwner: TComponent); override;
-    procedure AfterConstruction; override;
+    constructor CreateNew(AOwner: TComponent; CreateMode: Integer = 0); override;
   published
-    property Width: Integer read FWidth write FWidth default 320;
-    property Height: Integer read FHeight write FHeight default 240;
+    property Width default 320;
+    property Height default 240;
   end;
 
 implementation
@@ -65,6 +63,9 @@ begin
   inherited Create(AOwner);
   FUiCalls := TUiCalls.Create(ClassName);
   SetBounds(0, 0, 320, 240);
+  { its .form file, if one is registered for its class: here, so an application's constructor finds the controls after
+    inherited, as in Delphi }
+  LoadRegisteredForm(Self);
 end;
 
 destructor TFrame.Destroy;
@@ -93,28 +94,23 @@ end;
 
 constructor TDataModule.Create(AOwner: TComponent);
 begin
-  inherited Create(AOwner);
-  FWidth := 320;
-  FHeight := 240;
+  if FormMakingPrototype or HasFormFile(ClassType) then
+    inherited Create(AOwner)
+  else
+    CreateNew(AOwner);
 end;
 
-procedure TDataModule.AfterConstruction;
+constructor TDataModule.CreateNew(AOwner: TComponent; CreateMode: Integer);
 begin
-  inherited AfterConstruction;
-  { its .form file, if one is registered for its class }
-  LoadRegisteredForm(Self);
-end;
-
-procedure TFrame.AfterConstruction;
-begin
-  inherited AfterConstruction;
-  { its .form file, if one is registered for its class (the constructor's values first, the file over them) }
-  LoadRegisteredForm(Self);
+  inherited CreateNew(AOwner, CreateMode);
+  Width := 320;
+  Height := 240;
 end;
 
 function TFrame.AutomationKind: TAutomationKind; begin Result := akPane; end;
 
 initialization
   RegisterFormClasses([TFrame, TDataModule]);
+  RegisterFrameBase(TFrame);
 
 end.
