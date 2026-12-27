@@ -8,6 +8,7 @@ program lumi;
                                 into lib\win64, packages (.fpl) into redist\win64
     lumi lib add <folder>        the packages of another repository into the library (its packages.json); lumi lib
                                 builds them again from then on, until lumi lib remove <folder>
+    lumi lib list [--json]       the added folders and their packages (nothing is built)
     lumi lib places              where each package is loaded (its image base), and a free place for a new one
     lumi build [dir] [--json]    mode check, compile, form check
     lumi check [dir] [--json]    mode check and form check only
@@ -18,7 +19,7 @@ program lumi;
                                 screens: what to write for one, and texts with a word to avoid (terms.ko.json)
     lumi phrases find [word] [--domain=erp] [--tone=friendly] [--code] | check [file] | tone [formal|friendly|brief] the
                                 sentences screens share, in the tone of the program
-    lumi run   [dir]             build, then start the application (a service project: lumiserver with its package)
+    lumi run   [dir] [-- args]   build, then start the application (a service project: lumiserver with its package)
     lumi client [dir|openapi.json] [--out=file] the unit that calls a service, from what its routes say
     lumi test  [dir] [--json]    build app and test server, run the self-test
     lumi import X.dproj [--force] a Delphi project's settings into X.lumiproj beside it
@@ -50,13 +51,15 @@ program lumi;
   again only when they, their form files, the platform library or the
   compiler changed.
 
+  A word a command does not know is an error, and nothing is done: LumiArguments has what each one takes.
+
   Exit code: 0 success, 1 diagnostics/failed checks, 2 usage or tool error. *)
 
 {$APPTYPE CONSOLE}
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiArguments, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
 
 type
   TDiag = record
@@ -162,6 +165,8 @@ var
   CoverageMode, TestsFailed: Boolean;
   { lumi client: the unit to write (--out) }
   ClientFile: string;
+  { lumi lib list: what the report says under "lib" }
+  LibOutput: TJsonObject;
   JUnitFile, CoberturaFile: string;
   { the messages' form without --json: lumi's, msbuild, github (Actions' workflow commands) or delphi }
   MessageFormat: string;
@@ -2750,7 +2755,47 @@ begin
   end;
 end;
 
-{ lumi lib: the library, then what was added to it before }
+{ lumi lib list: what was added to the library, from the packages.json of each folder }
+function ListAdded: Boolean;
+begin
+  Result := True;
+  LibOutput := JsonObjectOf([]);
+  var Folders := LibOutput.A['folders'];
+  for var Folder in KnownLines(AddedListFile) do
+  begin
+    var Item := JsonObjectOf(['folder', Folder]);
+    Folders.Add(Item);
+    Say('  ' + Folder);
+    var Packages := Item.A['packages'];
+    var Programs := Item.A['programs'];
+    try
+      var Added := ReadAddedFolder(Folder, PlatformDir);
+      for var Package in Added.Packages do
+      begin
+        var IsBuilt := FileExists(LibDir + Package.Name + '.fcp') and FileExists(RedistDir + FplName(Package.Name));
+        Packages.Add(JsonObjectOf(['name', Package.Name, 'source', Package.Source, 'imageBase', Package.ImageBase,
+          'built', IsBuilt]));
+        Say(Format('    %-10s %s%s', [Package.ImageBase, Package.Name, if IsBuilt then '' else '  (not built)']));
+      end;
+      for var AddedProgram in Added.Programs do
+      begin
+        Programs.Add(AddedProgram);
+        Say('    program    ' + AddedProgram);
+      end;
+    except
+      on E: Exception do
+      begin
+        { the folder was moved or deleted: lumi lib would fail on it }
+        AddDiag(Folder, 0, 0, 'error', 'LUMI0086', E.Message);
+        Result := False;
+      end;
+    end;
+  end;
+  if Folders.Count = 0 then
+    Say('  nothing is added');
+end;
+
+{ lumi lib: the library, then what was added to it before (its words are looked at in LumiArguments) }
 function LibCommand: Boolean;
 begin
   if SameText(ParamStr(2), 'add') or SameText(ParamStr(2), 'remove') then
@@ -2764,22 +2809,14 @@ begin
   end;
   if SameText(ParamStr(2), 'places') then
     Exit(ListPlaces);
+  if SameText(ParamStr(2), 'list') then
+    Exit(ListAdded);
   { before minutes of building }
   if not CheckPlaces then
     Exit(False);
   var Everything := False;
   for var I := 2 to ParamCount do
-  begin
-    { asking for help is no reason to build for minutes ("lumi lib --help" did) }
-    if (ParamStr(I) = '--help') or (ParamStr(I) = '-h') or (ParamStr(I) = '-?') or (ParamStr(I) = '/?') or
-      SameText(ParamStr(I), 'help') then
-    begin
-      WriteLn('usage: lumi lib [--all] [--json] | lumi lib add|remove <folder with packages.json> | lumi lib places');
-      WriteLn('  builds the platform packages: only what changed, --all everything from nothing');
-      Halt(0);
-    end;
     Everything := Everything or (ParamStr(I) = '--all');
-  end;
   LibIncremental := not Everything and LibKeyKept;
   LoadAddedPackages;
   if LibIncremental then
@@ -6325,6 +6362,8 @@ begin
       if ACommand = 'package' then
         O.O['package'] := JsonObjectOf(['dist', PackageDist, 'script', PackageScript, 'installer', PackageInstaller,
           'signed', PackageSigned]);
+      if Assigned(LibOutput) then
+        O.O['lib'] := LibOutput.Clone;
       if Assigned(MigrateReport) then
         O.O['migrate'] := MigrateReport.Clone;
       if Assigned(ManualOutput) then
@@ -9322,10 +9361,57 @@ begin
   end;
 end;
 
+{ before anything is done: the words of the command line, or why not and how it is used }
+procedure CheckCommandLine;
+begin
+  { ParamStr's, as the commands read them; lumi ide reads Windows' words, for the quotes of its JSON }
+  var Words: TArray<string> := nil;
+  if SameText(ParamStr(1), 'ide') then
+    Words := CommandLineWords
+  else
+    for var I := 1 to ParamCount do
+      Words := Words + [ParamStr(I)];
+
+  var Answer := default(TArgumentsAnswer);
+  if Assigned(MigrateExtension) then
+    Answer := CheckArguments(Words, MigrateExtension.TakeOption, MigrateExtension.Usage)
+  else
+    Answer := CheckArguments(Words);
+  if Answer.Outcome = aoRight then
+    Exit;
+  { who reads the answer as JSON gets one }
+  for var Word in Words do
+    JsonOut := JsonOut or (Word = '--json');
+  if JsonOut and (Answer.Outcome = aoWrong) then
+  begin
+    AddDiag('', 0, 0, 'error', 'LUMI0014', Answer.Problem + sLineBreak + Trim(Answer.Usage));
+    Report(LowerCase(ParamStr(1)), False);
+    Halt(2);
+  end;
+  if Answer.Problem <> '' then
+    WriteLn(Answer.Problem);
+  Write(Answer.Usage);
+  Halt(if Answer.Outcome = aoHelp then 0 else 2);
+end;
+
+{ what is behind "--": the program's that lumi run starts }
+function ProgramArguments: TArray<string>;
+begin
+  Result := nil;
+  var Words := CommandLineWords;
+  var IsBehind := False;
+  for var Word in Words do
+    if IsBehind then
+      Result := Result + [Word]
+    else
+      IsBehind := Word = '--';
+end;
+
 begin
   SetConsoleOutputCP(CP_UTF8);
   SetTextCodePage(Output, CP_UTF8);
   Applied := TStringList.Create;
+  CheckCommandLine;
   Command := LowerCase(ParamStr(1));
   { rebuild: a build of everything again, the units thrown away (Delphi's Build; build is its Compile) }
   Rebuild := Command = 'rebuild';
@@ -9343,17 +9429,12 @@ begin
   ProjectDir := '';
   CiOptions.Keep := 20;
   CiOptions.TimeoutMinutes := 30;
-  if (Command = 'ci') and not SameText(ParamStr(2), 'init') and not SameText(ParamStr(2), 'run') then
-  begin
-    WriteLn('usage: lumi ci init [folder] [--force] [--json]');
-    WriteLn('       lumi ci run [folder] [--commit=name] [--fetch] [--only-new] [--sign] [--out=folder] [--keep=runs] [--timeout=minutes] [--json]');
-    Halt(2);
-  end;
   if Command = 'manual' then
     ReadManualArguments
   else for I := (if Command = 'ci' then 3 else 2) to ParamCount do
   begin
     Arg := ParamStr(I);
+    if Arg = '--' then Break;
     if Arg = '--json' then JsonOut := True
     else if Arg = '--fix' then FixMode := True
     else if Arg = '--coverage' then
@@ -9427,12 +9508,6 @@ begin
       end;
     end
     else if (Command = 'migrate') and Assigned(MigrateExtension) and MigrateExtension.TakeOption(Arg) then
-    else if (Command = 'migrate') and Arg.StartsWith('--') and not Arg.StartsWith('--out=') and not Arg.StartsWith('--codepage=') and (Arg <> '--list') and
-      (Arg <> '--check') and (Arg <> '--json') and (Arg <> '--adapters') then
-    begin
-      WriteLn('lumi migrate: no option ' + Arg);
-      Halt(2);
-    end
     else if (Command = 'migrate') and (Arg = '--adapters') then MigrateAdapters := True
     else if (Command = 'migrate') and (Arg = '--list') then MigrateList := True
     else if (Command = 'migrate') and Arg.StartsWith('--codepage=') then
@@ -9442,12 +9517,6 @@ begin
     else if (Command = 'uses') and Arg.StartsWith('--why=') then UsesWhy := Copy(Arg, Length('--why=') + 1, MaxInt)
     else if (Command = 'uses') and (Arg = '--dot') then UsesDot := True
     else if (Command = 'package') and (Arg = '--dist') then PackageDistOnly := True
-    { a misspelt option is no folder }
-    else if ((Command = 'ci') or (Command = 'tests')) and Arg.StartsWith('--') then
-    begin
-      WriteLn('lumi ' + Command + ': no option ' + Arg);
-      Halt(2);
-    end
     { a project file: its folder (Explorer and the IDE hand one over) }
     else if IsProjectFileName(Arg) and FileExists(Arg) then
       ProjectDir := ExtractFilePath(ExpandFileName(Arg))
@@ -9655,21 +9724,6 @@ begin
     Report(Command, Ok and (ErrorCount = 0));
     if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
   end;
-  if (Command = '') or not ((Command = 'build') or (Command = 'client') or (Command = 'check') or (Command = 'run') or (Command = 'test') or
-    (Command = 'tests') or (Command = 'package')) then
-  begin
-    WriteLn('usage: lumi lib | lumi build|rebuild|check|run|test [project dir] [--json] [--fix] [--format=msbuild|github|delphi] | ' +
-      'lumi lint [project dir|dir|file] [--json] | lumi format [project dir|dir|file] [--check] [--json] | ' +
-      'lumi terms find <word>|check [dir|file] [--changed] [--reference]|fix [dir|file] [--dry-run]|import <file.tbx> [--json] | ' +
-      'lumi uses [project dir|dir] [--why=Unit] [--check] [--dot [--out=file]] [--json] | ' +
-      'lumi tests [test project dir|dir] [--changed[=commit]] [--failed] [--watch] [--jobs=n] [--only=names] [--shuffle[=seed]] [--hidden] [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file] | lumi ide commands|call ... | ' +
-      'lumi form schema|check|fmt ... | lumi manual [facts|check|set|accept|rename|page] ... | lumi sqlmapper <folder> [out.xml] | ' +
-      'lumi client [service project dir|openapi.json] [--out=file] | ' +
-      'lumi package [project dir] [--config=name] [--check] [--eject] [--dist] | ' +
-      'lumi ci init [folder] [--force] | ' +
-      'lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check] [--adapters] [--codepage=n]' + (if Assigned(MigrateExtension) then MigrateExtension.Usage else '') + ' | lumi migrate --list');
-    Halt(2);
-  end;
   if (TestsOnly <> '') and TestsFailedOnly then
   begin
     WriteLn('lumi tests: --only or --failed, not both');
@@ -9693,6 +9747,8 @@ begin
     LoadProject;
     if (Command = 'client') and not IsServiceProject then
       raise Exception.Create('not a service project: its project file names no server ("server": "config/server.json")');
+    if (Command = 'run') and IsServiceProject and (Length(ProgramArguments) > 0) then
+      raise Exception.Create('a service project has no arguments of its own: lumiserver is started with its configuration');
     { lumi package --eject: the script only, nothing built }
     if (Command = 'package') and PackageEject then
     begin
@@ -9780,7 +9836,7 @@ begin
       if IsServiceProject then
         Ok := RunService
       else
-        RunTool(OutputExe, [], OutDir, ToolOutput);
+        RunTool(OutputExe, ProgramArguments, OutDir, ToolOutput);
     if Ok and (ErrorCount = 0) and (Command = 'package') then
     begin
       MakePackageManual;

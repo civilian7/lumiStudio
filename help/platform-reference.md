@@ -20,6 +20,7 @@ dotnet run -c Release --project tools\win32gen   regenerate src\win32 (see tools
 ```text
 bin\lumi lib                        platform sources -> lib\win64 (.ppu/.o/.fcp) and redist\win64 (.fpl)
 bin\lumi lib add <folder>           the packages of another repository into the library (its packages.json); lib remove takes them out
+bin\lumi lib list [--json]          the added folders, their packages and image bases (nothing is built)
 bin\lumi lib places                 where each package is loaded (its image base), and a free place for a new one
 bin\lumi build <project> [--json] [--fix]   mode check, compile, form check (--fix: apply uses fixes)
 bin\lumi check <project> [--json]   the same as build (diagnostics only)
@@ -28,7 +29,8 @@ bin\lumi uses <project|folder> [--why=Unit] [--check] [--dot [--out=file]] [--js
                                    what the units use of each other, and which do so in a circle (Unit dependencies below)
 bin\lumi format <project|folder|file> [--check] [--json]   the sources' white space put in order
                                    (--check: nothing written, exit 1 when a source is not formatted)
-bin\lumi run   <project>            build and start the application (a service project: lumiserver with it)
+bin\lumi run   <project> [-- args]  build and start the application (a service project: lumiserver with it);
+                                   what is behind -- goes to the application as it is
 bin\lumi client <service project | openapi.json> [--out=file] [--json]
                                    the unit that calls a service (Service projects below)
 bin\lumi package <project> [--config=name] [--check] [--eject] [--dist]
@@ -59,10 +61,15 @@ bin\lumi tests <folder> [--changed[=commit]] [--failed] [--watch] [--jobs=n]
                                    beside others): the ones a change reaches, the tests that failed last time, again
                                    at each save. lumi ci run and the workflow always run them all
                                    (--format=msbuild|github|delphi for the messages, on every command)
+bin\lumi help [command]             how a command is used (also lumi <command> --help)
 bin\lumilsp                         language server (LSP over stdio): the same diagnostics in an editor
 bin\lumidesign palette [--json]     design host: load the design-time packages, list the registered components
 bin\lumidesign check   [--json]     the design-host contract: Register, design mode, unload and reload
 ```
+
+A command does nothing with a word it does not know - an action, an option, a name too many. It says which one, the
+nearest it knows and how the command is used, and ends with exit code 2 (with `--json` a diagnostic, `LUMI0014`). Exit
+code 1: the command did its work and found errors.
 
 `--json` prints one object: `{"ok", "command", "output", "diagnostics":[{file,line,column,severity,code,message}], "checks":[...]}`.
 
