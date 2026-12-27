@@ -11,6 +11,7 @@ uses
   System.Classes,
   System.Types,
   System.UITypes,
+  System.TypInfo,
   fpcunit,
   testregistry,
   TestChk,
@@ -34,7 +35,9 @@ uses
   Vcl.Bar,
   Vcl.TabControl,
   Vcl.PageControl,
-  Vcl.Themes;
+  Vcl.Themes,
+  Vcl.FormFile,
+  Vcl.FormFile.Design;
 {$ENDREGION}
 
 type
@@ -109,6 +112,8 @@ type
     procedure PageChange_IsTheUsers;
     procedure PageChanging_Refuses;
     procedure PageTabs_HaveDelphisSizes;
+    procedure TabSizes_AreReadFromAFormFile;
+    procedure TabSizes_LumisNamesWinInAnyOrder;
     procedure GetSelText_IsWhatIsRead;
     procedure DoKeyDown_IsAsked;
     { and the form's OnKeyDown set from outside was the platform's, which KeyPreview does not call }
@@ -343,6 +348,57 @@ begin
   Chk.AreEqual(150, Pages.TabRect(1).Width, 'of each');
   Pages.TabWidth := 0;
   Chk.AreEqual(Fitting, Pages.TabRect(0).Width, '0 fits the text');
+end;
+
+type
+  { a form of its own: nothing is registered for it }
+  TTabSizesForm = class(TForm)
+  published
+    Pages: TPageControl;
+  end;
+
+{ the sizes of the page control after a form file gave it ALines: its TabHeight, TabMinWidth and TabMaxWidth }
+function SizesFrom(const ALines: string; out ASaved: string): string;
+begin
+  var Host := TTabSizesForm.CreateNew(nil);
+  try
+    LoadFormText(Host, 'format 1' + #10 + 'form Host: TTabSizesForm {' + #10 + '  Pages: TPageControl {' + #10 + ALines + #10 +
+      '  }' + #10 + '}', 'sizes.form');
+    var Pages := Host.FindComponent('Pages') as TPageControl;
+    Result := Format('%d %d %d', [Pages.TabHeight, Pages.TabMinWidth, Pages.TabMaxWidth]);
+    ASaved := SaveFormFile(Host);
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlNamesTests.TabSizes_AreReadFromAFormFile;
+begin
+  var Saved: string;
+  Chk.AreEqual('50 120 120', SizesFrom('TabHeight = 50' + #10 + 'TabWidth = 120', Saved));
+  Chk.IsTrue(Saved.Contains('TabMinWidth = 120') and not Saved.Contains('TabWidth = ') and not Saved.Contains('TabHeight = '), Saved);
+  Chk.AreEqual('30 0 0', SizesFrom('TabHeight = 0' + #10 + 'TabWidth = 0', Saved));
+  Chk.IsFalse(Saved.Contains('Width = 0') or Saved.Contains('BarHeight'), 'nothing of the usual: ' + Saved);
+
+  var Tabs := TTabControl.Create(FForm);
+  Chk.IsTrue(IsPublishedProp(Tabs, 'TabWidth') and not IsStoredProp(Tabs, 'TabWidth') or (Tabs.TabWidth = 0));
+  Tabs.TabHeight := 40;
+  Tabs.TabHeight := 0;
+  Chk.AreEqual(28, Tabs.TabHeight, '0 is the usual');
+end;
+
+procedure TControlNamesTests.TabSizes_LumisNamesWinInAnyOrder;
+begin
+  var Saved: string;
+  for var Pair in ['TabHeight = 50|TabBarHeight = 36', 'TabHeight = 50|TabOptions.BarHeight = 36', 'TabHeight = 50|TabOptions = {;BarHeight = 36;}'] do
+  begin
+    var Lines := Pair.Replace(';', #10).Split(['|']);
+    Chk.AreEqual('36 0 0', SizesFrom(Lines[0] + #10 + Lines[1], Saved), Pair);
+    Chk.AreEqual('36 0 0', SizesFrom(Lines[1] + #10 + Lines[0], Saved), 'the other way round: ' + Pair);
+  end;
+
+  Chk.AreEqual('30 60 120', SizesFrom('TabWidth = 120' + #10 + 'TabMinWidth = 60', Saved));
+  Chk.AreEqual('30 60 120', SizesFrom('TabMinWidth = 60' + #10 + 'TabWidth = 120', Saved));
 end;
 
 procedure TControlNamesTests.GetSelText_IsWhatIsRead;

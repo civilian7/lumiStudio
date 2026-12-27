@@ -562,8 +562,8 @@
     "TPageControl": {
       "Style": {"dropIf": ["tsTabs"], "to": "TabStyle", "values": {"tsButtons": "tsButton", "tsFlatButtons": "tsFlat"}},
       "HotTrack": "drop",
-      "TabHeight": {"dropIf": ["0"], "to": "TabBarHeight"},
-      "TabWidth": {"dropIf": ["0"], "to": "TabMinWidth"},
+      "TabHeight": {"dropIf": ["0"]},
+      "TabWidth": {"dropIf": ["0"]},
       "OnChange": {"to": "OnTabChange", "params": 2, "check": "its handler has one more parameter, the tab's index"},
       "ActivePageIndex": {"to": "ActiveTabIndex"}
     },

@@ -96,6 +96,9 @@ type
     /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
     function TakesEntry: Boolean; override;
   private
+    { 보통 높이(96DPI) }
+    const TAB_HEIGHT = 28;
+  private
     FCloseHoverIndex: Integer;
     FHoverIndex: Integer;
     FShowCloseButton: Boolean;
@@ -248,7 +251,7 @@ type
     ///   같이 어긋난다.
     ///   높이를 쓰는 곳은 모두 이 함수를 거친다 — 한 곳만 보면 렌더·배치·클릭이 같이 맞는다.
     /// </remarks>
-    function  EffectiveTabHeight: Integer;
+    function  EffectiveTabHeight: Integer; virtual;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     /// <summary>툴팁 — 마우스 아래 탭의 <see cref="TTabItem.Hint"/> 를 그 탭 사각형에 건다. 없으면 컨트롤 자신의 것.</summary>
@@ -280,8 +283,8 @@ type
     ///   <c>TPageControl</c> 을 쓰십시오.
     /// </remarks>
     property Tabs: TTabItems read FTabs write SetTabs stored IsTabsStored;
-    /// <summary>탭 바 높이(96DPI 논리 px, 기본 28). 실제 렌더는 현재 DPI 로 환산됩니다.</summary>
-    property TabHeight: Integer read FTabHeight write SetTabHeight default 28;
+    /// <summary>탭 바 높이(96DPI 논리 px, 기본 28). 0 을 넣으면 기본 높이다(델파이와 같다). 실제 렌더는 현재 DPI 로 환산됩니다.</summary>
+    property TabHeight: Integer read FTabHeight write SetTabHeight default TAB_HEIGHT;
     /// <summary>선택된 탭 인덱스(0부터). 탭이 없으면 -1.</summary>
     property TabIndex: Integer read FTabIndex write SetTabIndex default -1;
     /// <summary>탭 줄을 어느 변에 둘지(기본 위). <c>TPageControl.TabPosition</c> 과 같은 값이다.</summary>
@@ -334,6 +337,7 @@ type
     { 순서가 뜻을 가진다: Tabs 가 TabIndex 보다 먼저다(TCustomTabControl 의 주석 참조). }
     property Tabs;
     property TabHeight;
+    property TabWidth;
     property TabIndex;
     property TabPosition;
     property TabStyle;
@@ -632,6 +636,11 @@ end;
 
 procedure TCustomTabControl.SetTabHeight(AValue: Integer);
 begin
+  if AValue <= 0 then
+  begin
+    AValue := TAB_HEIGHT;
+  end;
+
   if FTabHeight <> AValue then
   begin
     FTabHeight := AValue;
@@ -658,7 +667,7 @@ begin
   FTabs.OnChange := TabsChanged;
   FTabIndex := -1;
   FTabPosition := tpTop;
-  FTabHeight := 28;
+  FTabHeight := TAB_HEIGHT;
   FTabStyle := tsLine;   { Vcl.PageControl 기본과 동일 — 리뷰 236 }
   FHoverIndex := -1;
   FCloseHoverIndex := -1;

@@ -71,6 +71,9 @@ procedure LoadRegisteredForm(AForm: TComponent);
 { A form file is setting AComponent's properties just now. csLoading says so of a component the file makes; one of a
   base form has been loaded by the time the form that extends it changes it, and has csLoading no more. }
 function IsSetByFormFile(AComponent: TComponent): Boolean;
+{ ... and the same file gives APath too ('TabBarHeight', 'TabOptions.BarHeight'), before or after the property just being
+  set: for a property under two names, so that the order in the file does not decide }
+function IsAlsoSetByFormFile(AComponent: TComponent; const APath: string): Boolean;
 { Check one definition text against RTTI (used by tests and tools). }
 function CheckFormText(ARootClass: TClass; const AText, AFileName: string): TFormDiagnostics;
 { Where a form file's file("...") values are read, in the order looked: beside AModule - the module of the class whose
@@ -732,18 +735,44 @@ end;
 var
   { IsSetByFormFile; an object of a component's (its Font) leaves the component there }
   GComponentBeingSet: TComponent;
+  { what the file gives it: TFormPropNode }
+  GPropsBeingSet: TList;
 
 function IsSetByFormFile(AComponent: TComponent): Boolean;
 begin
   Result := Assigned(AComponent) and (AComponent = GComponentBeingSet);
 end;
 
+{ AProps has APath, written as a path (TabOptions.BarHeight = 40) or as a property inside its object's braces }
+function HasPath(AProps: TList; const APath: string): Boolean;
+begin
+  Result := False;
+  for var I := 0 to AProps.Count - 1 do
+  begin
+    var Node := TFormPropNode(AProps[I]);
+    if SameText(Node.Name, APath) then
+      Exit(True);
+    if (Node.Kind = vkObject) and APath.StartsWith(Node.Name + '.', True) and
+      HasPath(Node.Props, APath.Substring(Length(Node.Name) + 1)) then
+      Exit(True);
+  end;
+end;
+
+function IsAlsoSetByFormFile(AComponent: TComponent; const APath: string): Boolean;
+begin
+  Result := IsSetByFormFile(AComponent) and HasPath(GPropsBeingSet, APath);
+end;
+
 procedure TWalker.WalkProps(AClass: TClass; AInstance: TObject; AProps: TList);
 begin
   { a setter may make another form }
   var Before := GComponentBeingSet;
+  var PropsBefore := GPropsBeingSet;
   if AInstance is TComponent then
+  begin
     GComponentBeingSet := TComponent(AInstance);
+    GPropsBeingSet := AProps;
+  end;
   try
     for var Index := 0 to AProps.Count - 1 do
     begin
@@ -752,6 +781,7 @@ begin
     end;
   finally
     GComponentBeingSet := Before;
+    GPropsBeingSet := PropsBefore;
   end;
 end;
 

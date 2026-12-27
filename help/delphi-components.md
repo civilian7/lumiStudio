@@ -186,6 +186,9 @@ and a `TPageControl` with `OwnerDraw` call `OnDrawTab` (or a handler of `CN_DRAW
 `(Control as TPageControl).Pages[TabIndex].Caption` is its text. The event that draws a page's tab with Direct2D is
 `OnPaintTab`.
 
+`TabHeight` and `TabWidth` are Delphi's on both, and 0 is the usual size. The designer writes those of a `TPageControl` as
+`TabBarHeight`, `TabMinWidth` and `TabMaxWidth`. Where a form file has one of these as well, it wins, in any order.
+
 Reading `Handle` of any `Canvas` puts its changed font, brush and pen on the device context, so
 `DrawText(Canvas.Handle, ...)` draws with them.
 
