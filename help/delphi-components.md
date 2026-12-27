@@ -185,6 +185,9 @@ A key goes through these in order, and ends at the first that uses it:
 - **Enter to the next field:** `if Key = #13 then begin Key := #0; SelectNext(ActiveControl, True, True); end` in `FormKeyPress` moves
   one field, and so does `Perform(WM_NEXTDLGCTL, 0, 0)`. With a default button on the form Enter presses the button only, as in
   Delphi. With `KeyEntry` on, that moves the focus and `FormKeyPress` does not see the Enter.
+- **Text that is no value for its field** (`12-5` in a number box, day 0 in a date): `Perform(WM_NEXTDLGCTL, 0, 0)` stays there, as Tab
+  does. `SelectNext` moves on, and the field keeps the text and shows the error. Either way the field has its earlier value, and the OK
+  button does not run until the text is corrected or the person has been told.
 - **Order of the fields:** `SelectNext`, `SelectFirst` and `FindNextControl` go by `TabOrder`.
 - **Esc in a modal form:** the form closes when no handler of a form with `KeyPreview` makes Esc 0 (`#0`). Esc that closes an open
   list is not told to the form.

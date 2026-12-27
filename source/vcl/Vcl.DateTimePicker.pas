@@ -111,7 +111,8 @@ type
     FFormat:      string;
     { 검증 — 사유가 있으면 테두리를 status.danger 로 그리고 힌트로 보인다. }
     FErrorText:   string;
-    FLeftUnread:  Boolean;   { 값이 되지 않은 숫자를 버리고 칸을 떠났다 }
+    FLeftUnread:  Boolean;   { 버린 숫자가 있다고 아직 말하지 않았다 — 칸을 떠나며, 또는 Enter 를 받아 버렸다 }
+    FRefusedNow:  Boolean;   { 지금 눌린 키가 값이 되지 않은 숫자에 막혔다 }
     FSavedHint:   TSavedHint;
     FOnValidate:  TValidateInputEvent;
     FRequired:    Boolean;   // 필수 입력 — 테두리를 required.border 색으로, 비었으면 검증 실패
@@ -290,6 +291,7 @@ type
     procedure DoEnter; override;
     procedure DoExit; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure KeyUp(var Key: Word; Shift: TShiftState); override;
     { 휠: 포커스를 가진 채로 굴리면 고른 칸의 값을 바꾼다(커서만 얹은 것으로는 바뀌지 않는다) }
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     procedure KeyPress(var Key: Char); override;
@@ -1585,7 +1587,13 @@ begin
     FCalPopup.LeaveByKey;
   end;
 
-  Result := inherited LeaveByKey;
+  Result := inherited LeaveByKey and not FRefusedNow;
+end;
+
+procedure TDateTimePicker.KeyUp(var Key: Word; Shift: TShiftState);
+begin
+  FRefusedNow := False;
+  inherited;
 end;
 
 procedure TDateTimePicker.KeepEdit;
@@ -1628,6 +1636,12 @@ end;
 function TDateTimePicker.InputUnread(out AReason: string): Boolean;
 begin
   Result := CanEditFields and (not FinishTyping or FLeftUnread);
+  { 이제 말한다. 다른 칸에 있으면 돌아올 때 지운다(DoEnter) }
+  if Focused then
+  begin
+    FLeftUnread := False;
+  end;
+
   AReason := if not Result then ''
     else if FKind = dtkTime then SLangDef('input.time', '시각이 맞지 않습니다. 다시 입력하십시오.')
     else SLangDef('input.date', '날짜가 맞지 않습니다. 다시 입력하십시오.');
@@ -1656,6 +1670,7 @@ begin
   end;
 
   TypingDigit;
+  FLeftUnread := False;
   FTypeBuf := FTypeBuf + ACh;
   var LN   := System.SysUtils.StrToInt(FTypeBuf);
 
@@ -1829,7 +1844,8 @@ end;
 procedure TDateTimePicker.DoExit;
 begin
   { OnExit 가 읽는 날짜에 친 숫자가 들어 있도록 먼저. 값이 되지 않은 숫자는 화면에서 사라지므로 적어 둔다 }
-  FLeftUnread := not FinishTyping and CanEditFields;
+  FLeftUnread := (not FinishTyping or FLeftUnread) and CanEditFields;
+  FRefusedNow := False;
 
   inherited;
 
@@ -1841,6 +1857,7 @@ end;
 
 procedure TDateTimePicker.KeyDown(var Key: Word; Shift: TShiftState);
 begin
+  FRefusedNow := False;
   inherited;
 
   var LLeaving := FLeavingCalendar;
@@ -1860,6 +1877,9 @@ begin
   begin
     if not FinishTyping then
     begin
+      { 폼의 OnKeyPress 가 같은 Enter 로 다음 칸으로 보내려 한다 — 이 키로는 떠나지 않는다(LeaveByKey) }
+      FRefusedNow := True;
+      FLeftUnread := FLeftUnread or (Key = VK_RETURN);
       Key := 0;
 
       Exit;

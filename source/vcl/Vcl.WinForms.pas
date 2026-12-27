@@ -1054,7 +1054,12 @@ begin
       Named.SetFocus;
   end
   else
-    SelectNext(GetActiveControl, Message.WParam = 0, True);
+  begin
+    { as with Tab: a field whose text is no value for it (12-5 as a number) is not left }
+    var Leaving := GetActiveControl;
+    if not Assigned(Leaving) or Leaving.LeaveByKey then
+      SelectNext(GetActiveControl, Message.WParam = 0, True);
+  end;
 end;
 
 function TCustomWinForm.IsKeyForm: Boolean;

@@ -52,6 +52,10 @@ type
     FSource: TDataSource;
     FClosing: TModalResult;
     FTicks: Integer;
+    { the form's OnKeyPress of many older programs: Enter to the next field, by a message or by SelectNext }
+    FBySelectNext: Boolean;
+    { Enters it was asked for }
+    FEnters: Integer;
     { a whole number box with 1234.5 typed into it, and a text box after it }
     procedure Mistype(AParent: TWinControl = nil);
     procedure Show;
@@ -60,6 +64,12 @@ type
     procedure Refused(const AWhy: string);
     procedure UseData(AType: TFieldType; ASize: Integer = 0);
     procedure CloseTick(Sender: TObject);
+    procedure EnterGoesOn(Sender: TObject; var Key: Char);
+    procedure EnterPressesOk(Sender: TObject; var Key: Char);
+    { no default button, and EnterGoesOn for the form }
+    procedure OldForm;
+    function  DateBox: TDateTimePicker;
+    function  OpenCell: TGrid;
     function  ClosedWith(AResult: TModalResult): TModalResult;
   protected
     procedure TearDown; override;
@@ -102,6 +112,21 @@ type
     procedure Data_DateThatIsNot;
     procedure Data_Mask;
     procedure Data_GridCell;
+    { a form that moves on by its OnKeyPress }
+    procedure OldForm_NumberStays;
+    procedure OldForm_NumberLeftBySelectNext;
+    procedure OldForm_NumberIsRight;
+    procedure OldForm_DateThatIsNot;
+    procedure OldForm_DateSaidOnce;
+    procedure OldForm_DateCorrected;
+    procedure OldForm_DateWaiting;
+    procedure OldForm_GridCell;
+    procedure OldForm_GridCellIsRight;
+    procedure OldForm_GridCellLeftByCode;
+    procedure OldForm_DefaultButtonFirst;
+    procedure OldForm_KeyEntryFirst;
+    procedure OldForm_EnterPressesTheButton;
+    procedure OldForm_EscIsNeverHeld;
   end;
 
 implementation
@@ -703,6 +728,274 @@ begin
   Chk.WillRaise(procedure begin FData.Post; end, EDatabaseError);
   Chk.AreEqual(8, FData.Fields[0].AsInteger);
   Chk.IsTrue(FData.State = dsEdit);
+end;
+
+procedure TUnreadInputTests.EnterGoesOn(Sender: TObject; var Key: Char);
+begin
+  if Key <> #13 then
+    Exit;
+  Inc(FEnters);
+  Key := #0;
+  if FBySelectNext then
+    Form.SelectNext(Form.ActiveControl, True, True)
+  else
+    Form.Perform(WM_NEXTDLGCTL, 0, 0);
+end;
+
+procedure TUnreadInputTests.EnterPressesOk(Sender: TObject; var Key: Char);
+begin
+  if Key <> #13 then
+    Exit;
+  Inc(FEnters);
+  Key := #0;
+  Ok.Click;
+end;
+
+procedure TUnreadInputTests.OldForm;
+begin
+  Ok.Default := False;
+  Ok.ModalResult := mrOk;
+  Form.KeyPreview := True;
+  Form.OnKeyPress := EnterGoesOn;
+end;
+
+function TUnreadInputTests.DateBox: TDateTimePicker;
+begin
+  Result := TDateTimePicker.Create(Form);
+  Result.DateTime := EncodeDate(2026, 2, 10);
+  Place(Result, 0);
+  FOther := TEdit.Create(Form);
+  Place(FOther, 1);
+  Show;
+  Result.SetFocus;
+  { to the day }
+  Press(VK_RIGHT);
+  Press(VK_RIGHT);
+end;
+
+function TUnreadInputTests.OpenCell: TGrid;
+begin
+  Result := TGrid.Create(Form);
+  Result.Parent := Form;
+  Result.SetBounds(10, 10, 400, 200);
+  Result.Columns.Add.EditorKind := ekSpin;
+  Result.Options := Result.Options - [goReadOnly];
+  Result.RowCount := 2;
+  Result.Cells[0, 0] := '3';
+  FOther := TEdit.Create(Form);
+  Place(FOther, 7);
+  Show;
+  Result.SetFocus;
+  Result.Col := 0;
+  Result.Row := 0;
+  Result.EditorMode := True;
+  Pump;
+end;
+
+procedure TUnreadInputTests.OldForm_NumberStays;
+begin
+  OldForm;
+  Mistype;
+  Press(VK_RETURN);
+  Chk.AreEqual(1, FEnters);
+  Refused('Enter stays, as Tab does');
+  Click(Ok);
+  Refused('and it is not saved');
+end;
+
+procedure TUnreadInputTests.OldForm_NumberLeftBySelectNext;
+begin
+  OldForm;
+  FBySelectNext := True;
+  Mistype;
+  Press(VK_RETURN);
+  Chk.IsTrue(FOther.Focused, 'code moves where it says');
+  Chk.AreEqual('1,234.5', FNumber.Text, 'what was typed is still there');
+  Chk.IsTrue(FNumber.ErrorText <> '', 'and marked');
+  Click(Ok);
+  Refused('not saved');
+end;
+
+procedure TUnreadInputTests.OldForm_NumberIsRight;
+begin
+  OldForm;
+  Mistype;
+  FNumber.SelectAll;
+  Say('12');
+  Press(VK_RETURN);
+  Chk.IsTrue(FOther.Focused);
+  Chk.AreEqual('12', FNumber.ValueText);
+  Ok.Click;
+  Chk.AreEqual(1, Oks);
+end;
+
+procedure TUnreadInputTests.OldForm_DateThatIsNot;
+begin
+  for var BySelectNext in [False, True] do
+  begin
+    FBySelectNext := BySelectNext;
+    OldForm;
+    var Date := DateBox;
+    Say('0');
+    Press(VK_RETURN);
+    Click(Ok);
+    Chk.AreEqual(0, Oks, 'no day 0');
+    Chk.IsTrue(Date.Focused, 'back in the field');
+    Chk.AreEqual('2026-02-10', FormatDateTime('yyyy-mm-dd', Date.DateTime));
+    Date.Free;
+    FreeAndNil(FOther);
+  end;
+end;
+
+procedure TUnreadInputTests.OldForm_DateSaidOnce;
+begin
+  OldForm;
+  var Date := DateBox;
+  Say('0');
+  Press(VK_RETURN);
+  Chk.IsTrue(Date.Focused, 'Enter stays');
+  { pressed without the focus leaving the date }
+  Ok.Click;
+  Chk.AreEqual(0, Oks);
+  Ok.Click;
+  Chk.AreEqual(1, Oks, 'it was said, and the date on the screen is the value');
+end;
+
+procedure TUnreadInputTests.OldForm_DateCorrected;
+begin
+  OldForm;
+  var Date := DateBox;
+  Say('0');
+  Press(VK_RETURN);
+  { the day it is }
+  Say('10');
+  Press(VK_RETURN);
+  Chk.IsTrue(FOther.Focused);
+  Ok.Click;
+  Chk.AreEqual(1, Oks);
+  Chk.AreEqual('2026-02-10', FormatDateTime('yyyy-mm-dd', Date.DateTime));
+end;
+
+procedure TUnreadInputTests.OldForm_DateWaiting;
+begin
+  OldForm;
+  var Date := DateBox;
+  Say('3');
+  Press(VK_RETURN);
+  Chk.IsTrue(FOther.Focused);
+  Chk.AreEqual('2026-02-03', FormatDateTime('yyyy-mm-dd', Date.DateTime));
+  Ok.Click;
+  Chk.AreEqual(1, Oks);
+end;
+
+procedure TUnreadInputTests.OldForm_GridCell;
+begin
+  OldForm;
+  var Grid := OpenCell;
+  Say('1.5');
+  Press(VK_RETURN);
+  Chk.IsTrue(Grid.EditorMode, 'the cell is still open');
+  Chk.IsFalse(FOther.Focused);
+  Chk.AreEqual('3', Grid.Cells[0, 0]);
+  Click(Ok);
+  Chk.AreEqual(0, Oks);
+  Chk.IsTrue(Grid.EditorMode);
+end;
+
+procedure TUnreadInputTests.OldForm_GridCellIsRight;
+begin
+  OldForm;
+  var Grid := OpenCell;
+  Say('8');
+  Press(VK_RETURN);
+  Chk.AreEqual('8', Grid.Cells[0, 0]);
+  Chk.IsFalse(FOther.Focused, 'Enter in a cell is the grid''s');
+  Chk.AreEqual(0, FEnters);
+end;
+
+procedure TUnreadInputTests.OldForm_GridCellLeftByCode;
+begin
+  OldForm;
+  for var BySelectNext in [False, True] do
+  begin
+    var Grid := OpenCell;
+    Say('1.5');
+    if BySelectNext then
+      Form.SelectNext(Form.ActiveControl, True, True)
+    else
+      Form.Perform(WM_NEXTDLGCTL, 0, 0);
+    Pump;
+    Chk.AreEqual('3', Grid.Cells[0, 0]);
+    Click(Ok);
+    Chk.AreEqual(0, Oks, 'not saved without it');
+    Chk.IsTrue(Grid.EditorMode, 'what was typed is still there');
+    Grid.Free;
+    FreeAndNil(FOther);
+  end;
+end;
+
+procedure TUnreadInputTests.OldForm_DefaultButtonFirst;
+begin
+  OldForm;
+  Ok.Default := True;
+  Mistype;
+  Press(VK_RETURN);
+  Refused('Enter is the default button''s');
+  Chk.AreEqual(0, FEnters, 'and not the form''s too');
+  FNumber.SelectAll;
+  Say('12');
+  Press(VK_RETURN);
+  Chk.AreEqual(1, Oks);
+  Chk.AreEqual('12', FNumber.ValueText);
+end;
+
+procedure TUnreadInputTests.OldForm_KeyEntryFirst;
+begin
+  OldForm;
+  Form.KeyEntry := keOn;
+  Mistype;
+  Press(VK_RETURN);
+  Refused('Enter is KeyEntry''s');
+  FNumber.SelectAll;
+  Say('12');
+  Press(VK_RETURN);
+  Chk.IsTrue(FOther.Focused, 'one field on, not two');
+  Chk.AreEqual(0, FEnters);
+end;
+
+procedure TUnreadInputTests.OldForm_EnterPressesTheButton;
+begin
+  OldForm;
+  Form.OnKeyPress := EnterPressesOk;
+  Mistype;
+  Press(VK_RETURN);
+  Chk.AreEqual(1, FEnters);
+  Refused('a handler that saves');
+end;
+
+procedure TUnreadInputTests.OldForm_EscIsNeverHeld;
+begin
+  OldForm;
+  Mistype;
+  Press(VK_RETURN);
+  Press(VK_ESCAPE);
+  Chk.AreEqual(1, Cancels, 'a number');
+  FreeAndNil(FNumber);
+  FreeAndNil(FOther);
+  var Date := DateBox;
+  Say('0');
+  Press(VK_RETURN);
+  Press(VK_ESCAPE);
+  Chk.AreEqual(2, Cancels, 'a date');
+  Date.Free;
+  FreeAndNil(FOther);
+  OpenCell;
+  Say('1.5');
+  Press(VK_RETURN);
+  { the first ends the cell }
+  Press(VK_ESCAPE);
+  Press(VK_ESCAPE);
+  Chk.AreEqual(3, Cancels, 'a cell');
 end;
 
 initialization

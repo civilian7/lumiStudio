@@ -159,6 +159,9 @@ With `KeyEntry` a form is filled in without the mouse. Turn it on for the whole 
 - `TDateRangePicker`: F4 opens the calendar; go to the first day and press Enter, go to the last day and press Enter. Extending with Shift+arrows and pressing Enter once works too. Esc drops the change.
 - Tab in the last cell of a grid goes to the next field, Shift+Tab in the first cell to the field before.
 - The earlier `EnterMovesFocus` is another name for turning `KeyEntry` on and off.
+- A form with `KeyPreview` sees a key after `KeyEntry` and before the field, so code in its `FormKeyPress` that goes to the next field
+  moves one field, not two. In a field with text that is no value, `Perform(WM_NEXTDLGCTL, 0, 0)` stays, as Tab does. `SelectNext` moves,
+  and the text and its error stay. Either way the [save button](#save-buttons) does not run.
 
 ### Dates in a few keys
 
