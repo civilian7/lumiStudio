@@ -20614,9 +20614,9 @@ begin
       end;
     tkSString, tkLString, tkAString:
       begin
-        StrValue := GetStrProp(Instance, PropInfo);
+        StrValue := GetAnsiStrProp(Instance, PropInfo);
         if HasAncestor then
-          DefStrValue := GetStrProp(Ancestor, PropInfo)
+          DefStrValue := GetAnsiStrProp(Ancestor, PropInfo)
         else
         begin
           DefValue :=PPropInfo(PropInfo)^.Default;

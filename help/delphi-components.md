@@ -204,6 +204,14 @@ A key goes through these in order, and ends at the first that uses it:
   underline, is `BorderLine`.
 - **What the parent paints:** `StyleServices.DrawParentBackground` with the control's `Handle` draws what the controls behind it
   paint, with their pictures. Other controls lying on them are left out.
+- **A panel's parts:** `tpPanelBackground` and `tpPanelBevel` have the system colors, as the cells of a grid (`tgCell...`) have. They
+  are there with the visual styles off too.
+- **Buffered painting:** `BeginBufferedPaint` works on the `Canvas.Handle` of a bitmap and in the `Paint` of a control that draws with
+  GDI (`PaintsWithGdi`). In a `pf32bit` bitmap that keeps
+  its alpha, call `BufferedPaintMakeOpaque` before `EndBufferedPaint`, as in Delphi.
+- **`NotifyControls`:** every child gets the message, also after one has answered it. `Broadcast` ends at the first answer.
+- **`GetStrProp` and `SetStrProp`:** they keep every letter of a `string` property. The bytes of an `AnsiString` property come with
+  `GetAnsiStrProp` and `SetAnsiStrProp`.
 - **Speed buttons:** `Margin` is counted from the edge the picture is at and `Spacing` lies between picture and caption. With
   `Margin` at -1 the content begins at the left, where Delphi puts it in the middle. The caption keeps 4 units of its own.
 - **`Screen`'s fonts:** `MenuFont`, `HintFont`, `IconFont`, `MessageFont` and `CaptionFont` are Windows' own, at 96 DPI. Writing to

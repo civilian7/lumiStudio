@@ -7380,12 +7380,12 @@ begin
   case FPropinfo^.PropType^.Kind of
     tkSString:
       begin
-        ss := ShortString(GetStrProp(TObject(Instance), FPropInfo));
+        ss := ShortString(GetAnsiStrProp(TObject(Instance), FPropInfo));
         TValue.Make(@ss, FPropInfo^.PropType, result);
       end;
     tkAString:
       begin
-        s := GetStrProp(TObject(Instance), FPropInfo);
+        s := GetAnsiStrProp(TObject(Instance), FPropInfo);
         TValue.Make(@s, FPropInfo^.PropType, result);
       end;
     tkUString:
