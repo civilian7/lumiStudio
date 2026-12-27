@@ -483,6 +483,10 @@ Speech1.Append('다음 전표로 넘어갑니다.');  // after what is being rea
 Speech1.SaveToFile('안내 말씀 드립니다.', 'C:\Temp\notice.wav');
 ```
 
+- `TSpeech.Instance.Speak('안녕하십니까', 'ko')` reads from anywhere without a component on a form: one object for the
+  program, on the main thread only. Set its `Volume`, `Rate` ... once.
+- `Speak`, `Append` and `SaveToFile` take the language as the last argument (`'ko'`, `'en-US'`), for that text only. A language the PC
+  has no voice for raises `ESpeech`.
 - `Voice` and `Output` take a name or a part of it (`Heami`); `TSpeech.Voices` and `TSpeech.Outputs`
   list them. A name the PC does not have falls back to the default of Windows. With `Voice` empty, text with
   Hangul goes to a Korean voice even when the default voice is another language.

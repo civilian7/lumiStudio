@@ -7,6 +7,10 @@
 ///   Speech1.Append('다음 전표로 넘어갑니다.');  // 읽던 것이 끝나면 이어 읽는다
 ///   Speech1.SaveToFile('안내 말씀 드립니다.', 'C:\안내.wav');
 ///   </code>
+///   <para>컴포넌트를 놓지 않고 어디서나 부를 때:</para>
+///   <code>
+///   TSpeech.Instance.Speak('안녕하십니까', 'ko');
+///   </code>
 ///   <para>따로 설치할 것도 함께 배포할 것도 없다. 인터넷도 쓰지 않는다. 대신 목소리는 그 PC 의 Windows 에 설치된
 ///   것뿐이고, PC 마다 다르다. 한국어 음성이 없는 PC 는 한글을 읽지 못한다: <see cref="TSpeech.CanSpeak"/> 로 확인한다.</para>
 ///   <para>폼에서는 메인 스레드에서 쓴다. 다른 스레드에서 쓸 때는 만들기, 부르기, 해제를 모두 그 스레드에서 한다.
@@ -63,6 +67,8 @@ type
   /// <summary>글을 읽는 컴포넌트.</summary>
   TSpeech = class(TComponent)
   strict private
+    class var FInstance: TSpeech;
+  strict private
     FAppliedOutput: string;
     FAppliedVoice: string;
     FOutput: string;
@@ -87,6 +93,9 @@ type
     procedure SetRate(AValue: Integer);
     procedure SetVolume(AValue: Integer);
     procedure WndProc(var AMessage: TMessage);
+    class function GetInstance: TSpeech; static;
+  private
+    class procedure FreeInstanceObject; static;
   protected
     procedure DoFinish(const AText: string); virtual;
     procedure DoStart(const AText: string); virtual;
@@ -94,6 +103,11 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+
+    /// <summary>프로그램이 함께 쓰는 하나. 처음 부를 때 만들고 프로그램이 끝날 때 해제한다: 직접 해제하지 말 것.
+    /// 메인 스레드에서만 쓴다. 다른 스레드에서는 따로 만들어 쓴다.</summary>
+    /// <exception cref="ESpeech">메인 스레드가 아니다.</exception>
+    class property Instance: TSpeech read GetInstance;
 
     /// <summary>설치된 음성들. 음성이 없는 PC 에서는 빈 배열.</summary>
     class function Voices: TArray<TSpeechVoiceInfo>; static;
@@ -103,19 +117,23 @@ type
     class function CanSpeak(const ALanguage: string = 'ko'): Boolean; static;
 
     /// <summary>읽던 것을 멈추고 읽는다. 끝나기를 기다리지 않는다. 빈 글이면 멈추기만 한다.</summary>
-    /// <exception cref="ESpeech">음성이 없거나 소리를 낼 장치가 없다.</exception>
-    procedure Speak(const AText: string);
+    /// <param name="ALanguage">읽을 언어: <c>ko</c>, <c>en</c>, <c>en-US</c> ... 비면 <c>Voice</c> 와 글로 정한다.
+    /// <c>Voice</c> 가 그 언어가 아니면 이번 글만 그 언어의 음성으로 읽는다.</param>
+    /// <exception cref="ESpeech">음성이 없거나, 그 언어의 음성이 없거나, 소리를 낼 장치가 없다.</exception>
+    procedure Speak(const AText: string; const ALanguage: string = '');
     /// <summary>읽던 것이 끝나면 이어 읽게 한다. 기다리지 않는다.</summary>
-    /// <exception cref="ESpeech">음성이 없거나 소리를 낼 장치가 없다.</exception>
-    procedure Append(const AText: string);
+    /// <param name="ALanguage"><see cref="Speak"/> 와 같다. 앞에 맡긴 글의 음성은 바뀌지 않는다.</param>
+    /// <exception cref="ESpeech">음성이 없거나, 그 언어의 음성이 없거나, 소리를 낼 장치가 없다.</exception>
+    procedure Append(const AText: string; const ALanguage: string = '');
     /// <summary>읽던 것과 기다리는 것을 모두 버린다. 버린 글의 <c>OnFinish</c> 는 오지 않는다.</summary>
     procedure Stop;
     /// <summary>다 읽을 때까지 기다린다. 기다리는 동안 화면이 멈추므로 콘솔 프로그램이나 다른 스레드에서 쓴다.</summary>
     /// <returns>다 읽었으면 True, 시간이 다 됐으면 False.</returns>
     function  WaitFor(ATimeoutMs: Cardinal = INFINITE): Boolean;
     /// <summary>소리 대신 WAV 파일(22,050Hz, 16비트, 모노)로 만든다. 다 만들고 돌아온다. 있던 파일은 덮어쓴다.</summary>
-    /// <exception cref="ESpeech">음성이 없거나 파일을 만들 수 없다.</exception>
-    procedure SaveToFile(const AText, AFileName: string);
+    /// <param name="ALanguage"><see cref="Speak"/> 와 같다.</param>
+    /// <exception cref="ESpeech">음성이 없거나, 그 언어의 음성이 없거나, 파일을 만들 수 없다.</exception>
+    procedure SaveToFile(const AText, AFileName: string; const ALanguage: string = '');
 
     /// <summary>읽는 중이거나 읽을 것이 남았다. 일시 중지한 동안에도 True.</summary>
     property Speaking: Boolean read GetSpeaking;
@@ -141,6 +159,8 @@ type
   end;
 
 resourcestring
+  SSpeechMainThread = 'TSpeech.Instance 는 메인 스레드에서만 쓸 수 있습니다. 다른 스레드에서는 TSpeech 를 따로 만드십시오.';
+  SSpeechNoLanguage = '이 언어의 음성이 이 PC 에 없습니다: %s';
   SSpeechFailed = '글을 읽을 수 없습니다. (%s)';
   SSpeechNoVoice = '이 PC 에 설치된 음성이 없습니다.';
   SSpeechSaveFailed = '음성 파일을 만들 수 없습니다: %s (%s)';
@@ -183,12 +203,17 @@ type
 
 {$REGION '토큰'}
 
-{ COM 을 켜지 않은 스레드에서도 쓰게 한다. 폼이 있는 프로그램의 메인 스레드는 이미 켜져 있고, 그것은 그대로다. }
-procedure NeedCom;
+function ComIsOn: Boolean;
 begin
   var Kind: Integer;
   var Qualifier: Integer;
-  if CoGetApartmentType(Kind, Qualifier) = CO_E_NOTINITIALIZED then
+  Result := CoGetApartmentType(Kind, Qualifier) <> CO_E_NOTINITIALIZED;
+end;
+
+{ COM 을 켜지 않은 스레드에서도 쓰게 한다. 폼이 있는 프로그램의 메인 스레드는 이미 켜져 있고, 그것은 그대로다. }
+procedure NeedCom;
+begin
+  if not ComIsOn then
     CoInitializeEx(nil, COINIT_MULTITHREADED);
 end;
 
@@ -339,11 +364,14 @@ begin
 end;
 
 { 읽을 글에 맞는 목소리를 고른다. AApplied 는 지금 골라진 목소리의 Id(기본이면 빈 문자열). }
-procedure ApplyVoice(const AVoice: ISpVoice; const AWanted, AText: string; var AApplied: string);
+procedure ApplyVoice(const AVoice: ISpVoice; const AWanted, ALanguage, AText: string; var AApplied: string);
 begin
   var Token: ISpObjectToken := nil;
   if AWanted <> '' then
     Token := FindToken(AWanted, True);
+
+  if (ALanguage <> '') and not IsLanguage(TokenLanguage(Token), ALanguage) then
+    Token := nil;
 
   if Token = nil then
   begin
@@ -358,8 +386,16 @@ begin
     if Failed(AVoice.GetVoice(Current)) then
       raise ESpeech.Create(E_FAIL, SRes(@SSpeechNoVoice));
 
-    if HasHangul(AText) and not IsLanguage(TokenLanguage(Current), 'ko') then
-      Token := FindLanguage('ko');
+    var Needed := ALanguage;
+    if (Needed = '') and HasHangul(AText) then
+      Needed := 'ko';
+
+    if (Needed <> '') and not IsLanguage(TokenLanguage(Current), Needed) then
+    begin
+      Token := FindLanguage(Needed);
+      if (Token = nil) and (ALanguage <> '') then
+        raise ESpeech.Create(E_FAIL, Format(SRes(@SSpeechNoLanguage), [ALanguage]));
+    end;
   end;
 
   if Token = nil then
@@ -396,6 +432,10 @@ end;
 
 destructor TSpeech.Destroy;
 begin
+  { 프로그램이 끝나며 COM 이 먼저 꺼졌으면 음성은 이미 내려갔다: 부르지 않고 손만 뗀다 }
+  if (FVoiceObject <> nil) and not ComIsOn then
+    Pointer(FVoiceObject) := nil;
+
   if FVoiceObject <> nil then
   begin
     Stop;
@@ -409,6 +449,21 @@ begin
   FTexts.Free;
 
   inherited Destroy;
+end;
+
+class function TSpeech.GetInstance: TSpeech;
+begin
+  if GetCurrentThreadId <> MainThreadID then
+    raise ESpeech.Create(E_FAIL, SRes(@SSpeechMainThread));
+
+  if FInstance = nil then
+    FInstance := TSpeech.Create(nil);
+  Result := FInstance;
+end;
+
+class procedure TSpeech.FreeInstanceObject;
+begin
+  FreeAndNil(FInstance);
 end;
 
 class function TSpeech.Voices: TArray<TSpeechVoiceInfo>;
@@ -495,13 +550,13 @@ begin
   FAppliedOutput := Id;
 end;
 
-procedure TSpeech.Speak(const AText: string);
+procedure TSpeech.Speak(const AText, ALanguage: string);
 begin
   Stop;
-  Append(AText);
+  Append(AText, ALanguage);
 end;
 
-procedure TSpeech.Append(const AText: string);
+procedure TSpeech.Append(const AText, ALanguage: string);
 begin
   if AText.Trim = '' then
     Exit;
@@ -511,7 +566,7 @@ begin
   if not Speaking then
     ApplyOutput;
 
-  ApplyVoice(FVoiceObject, FVoice, AText, FAppliedVoice);
+  ApplyVoice(FVoiceObject, FVoice, ALanguage, AText, FAppliedVoice);
 
   var Number: Cardinal := 0;
   Check(FVoiceObject.Speak(PWideChar(AText), SPF_ASYNC or SPF_IS_NOT_XML, @Number));
@@ -537,17 +592,18 @@ end;
 
 function TSpeech.GetSpeaking: Boolean;
 begin
-  Result := not WaitFor(0);
+  { OnFinish 는 음성이 손을 놓기 조금 전에 온다: 마지막 글의 OnFinish 안에서도 다 읽은 것이다 }
+  Result := (FTexts.Count > 0) and not WaitFor(0);
 end;
 
-procedure TSpeech.SaveToFile(const AText, AFileName: string);
+procedure TSpeech.SaveToFile(const AText, AFileName, ALanguage: string);
 begin
   var Speaker := NewVoice;
   Check(Speaker.SetRate(FRate));
   Check(Speaker.SetVolume(FVolume));
 
   var Applied := '';
-  ApplyVoice(Speaker, FVoice, AText, Applied);
+  ApplyVoice(Speaker, FVoice, ALanguage, AText, Applied);
 
   var Wave := Default(WAVEFORMATEX);
   Wave.wFormatTag := WAVE_FORMAT_PCM;
@@ -666,15 +722,18 @@ end;
 
 { the messages in the current language (an rtl unit: registered here, not by a package's Consts unit) }
 var
-  SpeechResStrings: array[0..2] of TResStringItem;
+  SpeechResStrings: array[0..4] of TResStringItem;
 
 initialization
   SpeechResStrings[0].Res := @SSpeechFailed; SpeechResStrings[0].Name := 'SSpeechFailed';
   SpeechResStrings[1].Res := @SSpeechNoVoice; SpeechResStrings[1].Name := 'SSpeechNoVoice';
   SpeechResStrings[2].Res := @SSpeechSaveFailed; SpeechResStrings[2].Name := 'SSpeechSaveFailed';
+  SpeechResStrings[3].Res := @SSpeechMainThread; SpeechResStrings[3].Name := 'SSpeechMainThread';
+  SpeechResStrings[4].Res := @SSpeechNoLanguage; SpeechResStrings[4].Name := 'SSpeechNoLanguage';
   RegisterLangStrings('System.Speech', SpeechResStrings);
 
 finalization
+  TSpeech.FreeInstanceObject;
   UnregisterLangStrings(SpeechResStrings);
 
 end.
