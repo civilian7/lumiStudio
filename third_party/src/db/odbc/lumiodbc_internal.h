@@ -34,6 +34,7 @@ struct OdbcDB {
     SQLLEN       lastToldRows = -1;       /* LumiOdbc_ToldRows */
 
     std::wstring serverVersion;
+    std::wstring dbmsName;             /* SQL_DBMS_NAME */
     bool         isSqlServer = false;   /* SQL_DBMS_NAME: 숫자 파라미터를 숫자 타입으로 묶는 것은 SQL Server 만 */
 
     /* Worker statement handle for Cancel support */

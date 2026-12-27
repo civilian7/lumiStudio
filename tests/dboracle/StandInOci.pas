@@ -269,9 +269,15 @@ begin
     AStatement.Types := [NumberType];
     AStatement.RowCount := 1;
     AStatement.Counted := 0;
+    { HR.PAY: in the schema HR }
     for var Known in Objects do
-      if AStatement.Text.Contains('OBJECT_NAME = ''' + Known + '''') then
+    begin
+      var Point := Known.IndexOf('.');
+      if AStatement.Text.Contains('OBJECT_NAME = ''' + Known.Substring(Point + 1) + '''') and
+        (if Point < 0 then not AStatement.Text.Contains('OWNER = ')
+         else AStatement.Text.Contains('OWNER = ''' + Known.Substring(0, Point) + '''')) then
         AStatement.Counted := 1;
+    end;
     Exit;
   end;
   { a name cannot begin with _ and a star stands alone }

@@ -259,8 +259,10 @@ end;
 { PostgreSQL reads a name without quotes in small letters; TableName and the field names are read so when there is no such name }
 procedure CheckStoredNames(AServer: TTransactionServer; ADatabase: TDatabase);
 begin
-  AServer.Tables := ['Kept', 'goods'];
-  for var Name in ['GOODS', 'Kept', 'goods'] do
+  AServer.Tables := ['Kept', 'goods', 'shop.goods', 'shop.Kept', 'Big.goods', 'x.y'];
+  for var Pair in ['GOODS|"goods"', 'Kept|"Kept"', 'goods|"goods"', 'Shop.GOODS|"shop"."goods"', 'shop.goods|"shop"."goods"',
+    'shop.Kept|"shop"."Kept"', 'SHOP.Kept|"shop"."Kept"', 'Big.Goods|"Big"."goods"', 'base.Shop.Goods|"base"."shop"."goods"',
+    '"Shop".[a" b]|"Shop"."a"" b"', 'Other.Table|"other"."table"'] do
   begin
     var Rows := autofree TMemoryDataSet.Create(nil);
     Rows.AddField('NAME', ftString, 20);
@@ -268,6 +270,8 @@ begin
     Rows.AppendRecord(['pen']);
     var Query := autofree TQuery.Create(nil);
     Query.Database := ADatabase;
+    var Name := Pair.Split(['|'])[0];
+    var Stored := Pair.Split(['|'])[1];
     Query.TableName := Name;
     Query.KeyFields := 'NAME';
     AServer.Forget;
@@ -280,11 +284,36 @@ begin
         Told := E.Message;
     end;
     Told := Told + CommitAsProgramsDo(ADatabase);
-    var Stored := if Name = 'Kept' then 'Kept' else 'goods';
-    Check((Told = '') and AServer.Seen.Contains('INSERT INTO "' + Stored + '" ("name")'), 'PostgreSQL: the table and column of ' + Name,
+    Check((Told = '') and AServer.Seen.Contains('INSERT INTO ' + Stored + ' ("name")'), 'PostgreSQL: the table and column of ' + Name,
       Told + ' / ' + AServer.Seen);
   end;
   AServer.Tables := nil;
+end;
+
+{ TableName with a schema or a database: the statement the server gets }
+procedure CheckQualifiedNames(AServer: TTransactionServer; ADatabase: TDatabase; const AName: string; const APairs: TArray<string>);
+begin
+  for var Pair in APairs do
+  begin
+    var Rows := autofree TMemoryDataSet.Create(nil);
+    Rows.AddField('name', ftString, 20);
+    Rows.Open;
+    Rows.AppendRecord(['pen']);
+    var Query := autofree TQuery.Create(nil);
+    Query.Database := ADatabase;
+    Query.TableName := Pair.Split(['|'])[0];
+    Query.KeyFields := 'name';
+    AServer.Forget;
+    var Told := '';
+    try
+      Query.ApplyDelta(Rows);
+    except
+      on E: Exception do
+        Told := E.Message;
+    end;
+    Check((Told = '') and AServer.Seen.Contains('INSERT INTO ' + Pair.Split(['|'])[1] + ' ('), AName + ': TableName ' + Query.TableName,
+      Told + ' / ' + AServer.Seen);
+  end;
 end;
 
 { a failure that ends the statement only }
@@ -1563,6 +1592,8 @@ begin
       CheckKept(Server, Database, 'MySQL', 'update broken');
       CheckLost(Server, Database, 'MySQL', 'update deadlock', 'Deadlock found');
       CheckApplyInTransaction(Server, Database, 'MySQL', 'delete deadlock', 'Deadlock found', True);
+      CheckQualifiedNames(Server, Database, 'MySQL', ['goods|`goods`', 'shop.goods|`shop`.`goods`', '`my.shop`.`a``b`|`my.shop`.`a``b`',
+        'shop.a`; b|`shop`.`a``; b`']);
       CheckKept(Server, Database, 'MySQL: a lock waited for too long', 'update lockwait');
       Server.RollbackOnTimeout := True;
       CheckLost(Server, Database, 'MySQL, innodb_rollback_on_timeout', 'update lockwait', 'Lock wait timeout');
@@ -2480,6 +2511,12 @@ begin
       CheckRemarks(Server, Database, AName);
       CheckDeletedRows(Server, Database, AName);
       CheckApplyInTransaction(Server, Database, AName, 'delete broken', 'PRIMARY KEY', False);
+      { behind the ODBC driver names are quoted as the standard has it }
+      var Names: TArray<string> := ['goods|[goods]', 'dbo.goods|[dbo].[goods]', 'shop..goods|[shop]..[goods]', 'shop.dbo.goods|[shop].[dbo].[goods]',
+        '[my.shop].dbo.[a]]b]|[my.shop].[dbo].[a]]b]', 'dbo.a]; b|[dbo].[a]]; b]'];
+      if ADriver = dbODBC then
+        Names := ['goods|"goods"', 'dbo.goods|"dbo"."goods"', 'shop..goods|"shop".."goods"', 'dbo.[a"b]|"dbo"."a""b"'];
+      CheckQualifiedNames(Server, Database, AName, Names);
       CheckApplyInTransaction(Server, Database, AName, 'delete deadlock', 'deadlock victim', True);
       CheckApplyInTransaction(Server, Database, AName, 'delete conversion', 'Conversion failed', True);
       Run(Database, 'set xact_abort on');

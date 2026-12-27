@@ -34,7 +34,7 @@ type
   /// <summary>
   ///   ODBC IDatabaseConnection 구현
   /// </summary>
-  TOdbcConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbSessionRenewal)
+  TOdbcConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbSessionRenewal, IDbmsName)
   private
     FDatabase: TOdbcDatabase;
     FOwnsDatabase: Boolean;
@@ -89,6 +89,8 @@ type
     function  TransactionLost: Boolean; override;
     function  StatementRefusal(const ASQL: string): string; override;
     function  IsSqlServer: Boolean;
+    { IDbmsName }
+    function  DbmsName: string;
     { a new transaction in place of one that is gone with nothing in it, or was ended by a statement of the program's:
       from BeginTransaction to Commit the connection stays inside one }
     procedure Reopen;
@@ -149,6 +151,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Winapi.Windows,
   Data.Sql.Numbers,
   Data.Sql.Trace,
   System.Lang,
@@ -254,6 +257,21 @@ procedure TOdbcConnection.DoDatabaseInterrupt;
 begin
   if (FDatabase <> nil) and FDatabase.Connected then
     FDatabase.Interrupt;
+end;
+
+function TOdbcConnection.DbmsName: string;
+type
+  TDbmsName = function(ADatabase: HOdbcDB): PWideChar; stdcall;
+begin
+  Result := '';
+  if (FDatabase = nil) or (FDatabase.Handle = nil) then
+    Exit;
+
+  { a DLL from before this function does not have it }
+  var Ask: TDbmsName;
+  @Ask := GetProcAddress(GetModuleHandle(PChar(OdbcDll)), 'LumiOdbc_DbmsName');
+  if Assigned(Ask) then
+    Result := Ask(FDatabase.Handle);
 end;
 
 function TOdbcConnection.IsSqlServer: Boolean;

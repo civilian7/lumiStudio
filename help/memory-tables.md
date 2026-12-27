@@ -47,6 +47,16 @@ end;
 
 Oracle과 PostgreSQL에서도 `TableName`과 필드 이름은 SQL에 쓰는 이름 그대로 적으면 됩니다. `goods`는 Oracle에서 `GOODS`로 읽습니다. `"Goods"`처럼 큰따옴표로 묶어 만든 테이블은 대소문자까지 똑같이 적습니다. 그 이름의 테이블이 있으면 그것을 먼저 씁니다.
 
+다른 스키마나 데이터베이스의 테이블은 점으로 이어 적습니다.
+
+| `TableName` | 읽는 테이블 |
+|---|---|
+| `sales.goods` | 스키마(MySQL은 데이터베이스, SQLite는 `ATTACH`한 이름) `sales`의 `goods` |
+| `shop.dbo.goods`, `shop..goods` | SQL Server의 데이터베이스 `shop`에 있는 `goods` |
+| `sales.[order details]`, `"my.shop"."Goods"` | 빈칸이나 점이 든 부분은 `"…"`, `[…]`, `` `…` ``로 묶습니다. 어느 데이터베이스에서나 셋 다 됩니다. |
+
+이름에 점이 든 테이블(`sales.goods`라는 이름 하나)이 있으면 그것을 먼저 씁니다. 그래서 점을 쓰면 열 때 한 번 더 묻습니다. 부분을 모두 묶어 적으면 묻지 않고 나눈 대로 읽습니다.
+
 ## 다른 사람이 먼저 고친 행
 
 읽은 뒤에 다른 사람이 고친 행을 덮어쓰지 않도록, 저장하기 전에 데이터베이스의 지금 값을 읽어 원래 값과 견줍니다. 다르면 어느 필드가 어떤 값으로 바뀌었는지 `EUpdateConflict`로 알리고 저장하지 않습니다. `TMemTable`의 `UpdateMode`가 무엇을 견줄지 정합니다.

@@ -567,6 +567,13 @@ type
     procedure DetachDatabase;
   end;
 
+  /// <summary>어느 DBMS 인지 접속해야 아는 연결(ODBC)의 옵션 인터페이스.</summary>
+  IDbmsName = interface
+    ['{0F6B1A52-7C1E-4E0B-9B57-2D5C8E4A9F13}']
+    /// <summary>드라이버가 알려 준 DBMS 의 이름: Oracle, PostgreSQL, Microsoft SQL Server, TEXT 등. 모르면 빈 글자.</summary>
+    function DbmsName: string;
+  end;
+
   /// <summary>바꾼 행 수로 판단할 문장(0 이면 「그 행이 이미 없다」)을 실행하는 연결의 옵션 인터페이스.</summary>
   IDbChangeCount = interface
     ['{B5C1E1F2-3C0B-4B57-9A43-6D0B7C2E51A8}']

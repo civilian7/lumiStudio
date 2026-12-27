@@ -106,6 +106,8 @@ LUMI_API int __stdcall LumiOdbc_ColumnIsNull(HOdbcStmt AStmt, int ACol);
 
 /* ---- Parameter Binding ---- */
 
+/* The DBMS behind the driver, as the driver names it: Oracle, PostgreSQL, Microsoft SQL Server, TEXT.. */
+LUMI_API const wchar_t* __stdcall LumiOdbc_DbmsName(HOdbcDB ADB);
 LUMI_API int __stdcall LumiOdbc_IsSqlServer(HOdbcDB ADB);
 /* SQL Server: what the statements sent so far may have left in the session (LumiOdbc_SESSION_* added up). */
 LUMI_API int __stdcall LumiOdbc_SessionState(HOdbcDB ADB);

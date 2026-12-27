@@ -689,12 +689,18 @@ begin
     Exit(PostgresNames(Alike));
   end
   else
-  if Text.StartsWith('SELECT COUNT(*)') and Text.Contains('PG_TABLE_IS_VISIBLE') then
+  if Text.StartsWith('SELECT COUNT(*)') and (Text.Contains('PG_TABLE_IS_VISIBLE') or Text.Contains('N.NSPNAME = ')) and
+    (FServer.Tables <> nil) then
   begin
     var Count := 0;
     for var Known in FServer.Tables do
-      if ASql.Contains('''' + Known + '''') then
+    begin
+      { shop.goods: in the schema shop }
+      var Point := Known.IndexOf('.');
+      if ASql.Contains('c.relname = ''' + Known.Substring(Point + 1) + '''') and
+        (if Point < 0 then not Text.Contains('N.NSPNAME = ') else ASql.Contains('n.nspname = ''' + Known.Substring(0, Point) + '''')) then
         Inc(Count);
+    end;
     Exit(PostgresNames([IntToStr(Count)]));
   end
   else

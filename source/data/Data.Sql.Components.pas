@@ -899,8 +899,8 @@ type
     function  GuardsDeltaRows: Boolean; virtual;
 
     /// <summary>
-    ///   인용한 <c>TableName</c>. Oracle 과 PostgreSQL 에서는 적은 그대로의 이름이 있으면 그것, 없으면 SQL 에 따옴표 없이
-    ///   쓴 것처럼 읽은 이름(Oracle 은 대문자, PostgreSQL 은 소문자)입니다. 한 번 알아본 것을 기억합니다.
+    ///   SQL 에 그대로 넣는 <c>TableName</c>. 적은 그대로의 이름이 있으면 그것, 없으면 점으로 나눈 부분마다 SQL 에 쓴 것처럼
+    ///   읽고 부분마다 인용합니다(<c>TActualNames.Stored</c>). 한 번 알아본 것을 기억합니다.
     /// </summary>
     function  SavedTable(AConn: IDatabaseConnection; ADialect: ISQLDialect): string;
     /// <summary><c>SavedTable</c> 이 기억한 이름을 버립니다.</summary>
@@ -1297,7 +1297,8 @@ type
     /// </summary>
     property SQLDelete: TStrings read FSQLDelete write SetSQLDelete;
     /// <summary>
-    ///   ApplyUpdates 가 사용할 테이블 이름. 미지정 시 ApplyUpdates 호출 시 예외.
+    ///   ApplyUpdates 가 사용할 테이블 이름. 미지정 시 ApplyUpdates 호출 시 예외. SQL 에 쓰는 대로 적습니다:
+    ///   <c>goods</c>, <c>dbo.goods</c>, <c>sales..goods</c>, <c>[order details]</c>, <c>"Goods"</c>.
     /// </summary>
     property TableName: string read FTableName write FTableName;
 
@@ -1436,6 +1437,7 @@ uses
   Data.FmtBcd,
   Data.Sql.Connection.Base,
   Data.Sql.Numbers,
+  Data.Sql.ActualNames,
   Data.Sql.BlobLazy,
   { the drivers: each one registers its factory, so TDatabase.Driver opens any of them }
   Data.Sql.SQLite.Provider,
@@ -4980,29 +4982,6 @@ begin
   Result := -1;
 end;
 
-{ 따옴표 없이 쓴 이름을 그 데이터베이스가 바꿔 읽는 이름. 따옴표 없이는 쓸 수 없는 이름과 대소문자를 바꾸지 않는
-  데이터베이스에서는 그대로. }
-function FoldedName(ADialect: ISQLDialect; const AName: string): string;
-begin
-  var LIsOracle := ADialect.DialectName = 'oracle';
-  if (AName = '') or not (LIsOracle or (ADialect.DialectName = 'postgresql')) then
-  begin
-    Exit(AName);
-  end;
-
-  for var I := 1 to Length(AName) do
-  begin
-    var LFits := CharInSet(AName[I], ['A'..'Z', 'a'..'z', '_']) or (AName[I] > #127) or
-      ((I > 1) and CharInSet(AName[I], ['0'..'9', '$', '#']));
-    if not LFits then
-    begin
-      Exit(AName);
-    end;
-  end;
-
-  Result := if LIsOracle then UpperCase(AName) else LowerCase(AName);
-end;
-
 procedure TCustomQuery.ForgetStoredNames;
 begin
   FNamesKey := '';
@@ -5025,34 +5004,10 @@ begin
   CheckNamesKey(ADialect);
   if FStoredTable = '' then
   begin
-    var LName := FTableName;
-    var LFolded := FoldedName(ADialect, FTableName);
-    if LFolded <> LName then
-    begin
-      // 적은 그대로 만든 테이블이 있으면 그것이다. 없을 때만 SQL 에 따옴표 없이 쓴 것처럼 읽는다.
-      //   없는 테이블을 바로 읽어 보면 PostgreSQL 의 트랜잭션이 깨지므로 카탈로그에 묻는다.
-      var LAsk := if ADialect.DialectName = 'oracle' then
-        'SELECT COUNT(*) FROM ALL_OBJECTS WHERE OBJECT_NAME = ' + ADialect.QuoteLiteral(LName) +
-        ' AND OBJECT_TYPE IN (''TABLE'', ''VIEW'', ''MATERIALIZED VIEW'', ''SYNONYM'')' +
-        ' AND OWNER IN (SYS_CONTEXT(''USERENV'', ''CURRENT_SCHEMA''), ''PUBLIC'')'
-      else
-        'SELECT COUNT(*) FROM pg_catalog.pg_class c WHERE c.relname = ' + ADialect.QuoteLiteral(LName) +
-        ' AND c.relkind IN (''r'', ''p'', ''v'', ''m'', ''f'') AND pg_catalog.pg_table_is_visible(c.oid)';
-      var LFound := autofree AConn.QueryResult(LAsk);
-      if (LFound = nil) or not LFound.Success then
-      begin
-        raise EDatabaseError.Create(SRes(@SApplyUpdatesDeltaExecFailed, [if LFound <> nil then LFound.ErrorMessage else '']));
-      end;
-
-      if (LFound.RowCount = 0) or (LFound.Rows[0][0] = '0') then
-      begin
-        LName := LFolded;
-      end;
-    end;
-    FStoredTable := LName;
+    FStoredTable := TActualNames.Reference(ADialect, TActualNames.Stored(AConn, ADialect, FTableName));
   end;
 
-  Result := ADialect.QuoteIdentifier(FStoredTable);
+  Result := FStoredTable;
 end;
 
 function TCustomQuery.SavedColumnName(AConn: IDatabaseConnection; ADialect: ISQLDialect; const AName: string): string;
@@ -5072,7 +5027,7 @@ function TCustomQuery.SavedColumnName(AConn: IDatabaseConnection; ADialect: ISQL
   end;
 
 begin
-  var LFolded := FoldedName(ADialect, AName);
+  var LFolded := TActualNames.Fold(AName, TActualNames.DbmsOf(AConn, ADialect));
   if LFolded = AName then
   begin
     Exit(AName);

@@ -47,6 +47,16 @@ end;
 
 On Oracle and PostgreSQL too, write `TableName` and the field names as you would in SQL: `goods` is read as `GOODS` on Oracle. A table made in double quotes, such as `"Goods"`, is written in exactly those letters; when there is a table of that very name, it comes first.
 
+For a table of another schema or database, write the names with points between them.
+
+| `TableName` | The table |
+|---|---|
+| `sales.goods` | `goods` of the schema `sales` (a database on MySQL, a name given with `ATTACH` on SQLite) |
+| `shop.dbo.goods`, `shop..goods` | `goods` in the database `shop` of SQL Server |
+| `sales.[order details]`, `"my.shop"."Goods"` | Put a part with a space or a point in `"…"`, `[…]` or `` `…` ``. All three work on every database. |
+
+A table whose own name has the point in it (one named `sales.goods`) comes first, so a name with points costs one more question when it is opened. When every part is quoted, they are taken as written, without that question.
+
 ## Rows that somebody else changed first
 
 So that a row changed by somebody else since you read it is not overwritten, its values in the database are read before the save and compared with the old ones. If they differ, an `EUpdateConflict` names the field and both values, and nothing is saved. `UpdateMode` of the `TMemTable` says what is compared.

@@ -508,6 +508,152 @@ begin
   end;
 end;
 
+procedure Execute(ADatabase: TDatabase; const ASql: string);
+begin
+  var Query := autofree TQuery.Create(nil);
+  Query.Database := ADatabase;
+  Query.ParamCheck := False;
+  Query.SQL.Text := ASql;
+  Query.ExecSQL;
+end;
+
+{ how a name with points in it is cut: the parts, one after another, with ' marks around a quoted one }
+procedure CheckNameParts;
+const
+  Names: array[0..21, 0..2] of string = (
+    ('sqlite', 'goods', 'goods'),
+    ('sqlite', 'main.goods', 'main|goods'),
+    ('sqlite', ' main . goods ', 'main|goods'),
+    ('sqlite', '[my.db].[a]]b]', '''my.db''|''a]b'''),
+    ('sqlite', '"a""b".c', '''a"b''|c'),
+    ('mysql', '`shop`.`a``.b`', '''shop''|''a`.b'''),
+    ('mssql', 'shop.dbo.goods', 'shop|dbo|goods'),
+    ('mssql', 'shop..goods', 'shop||goods'),
+    ('mssql', '[shop]..[order details]', '''shop''||''order details'''),
+    ('mssql', 'far.shop.dbo.goods', 'far|shop|dbo|goods'),
+    ('postgresql', 'shop.public.goods', 'shop|public|goods'),
+    ('oracle', 'hr."Goods"', 'hr|''Goods'''),
+    { what is no name is taken whole }
+    ('sqlite', 'main..goods', '-'),
+    ('mssql', '.goods', '-'),
+    ('mssql', 'dbo.', '-'),
+    ('mssql', '', '-'),
+    ('mssql', 'a.b.c.d.e', '-'),
+    ('oracle', 'a.b.c', '-'),
+    ('mssql', '[dbo.goods', '-'),
+    ('mssql', '[dbo]x.goods', '-'),
+    ('mssql', '[dbo].[goods]; drop table t', '-'),
+    ('mssql', '[].goods', '-'));
+begin
+  for var I := 0 to High(Names) do
+  begin
+    var Parts: TArray<TNamePart>;
+    var Told := '-';
+    if TActualNames.Split(Names[I, 1], Names[I, 0], Parts) then
+    begin
+      Told := '';
+      for var J := 0 to High(Parts) do
+        Told := Told + (if J > 0 then '|' else '') + (if Parts[J].IsQuoted then '''' + Parts[J].Text + '''' else Parts[J].Text);
+    end;
+    Check(Told = Names[I, 2], Format('name: the parts of %s on %s: %s', [Names[I, 1], Names[I, 0], Told]));
+  end;
+end;
+
+{ TableName with a schema, on databases attached under a name }
+procedure CheckTableNames;
+
+  procedure CheckOne(ADatabase: TDatabase; const AWritten, ACount: string);
+  begin
+    var Table := autofree TTable.Create(nil);
+    Table.Database := ADatabase;
+    Table.TableName := AWritten;
+    Table.KeyFields := 'id';
+    var Told := '';
+    try
+      Table.Open;
+      if Table.RecordCount <> 0 then
+        Told := 'another table was opened';
+      Table.Append;
+      Table.FieldByName('name').AsString := 'pen';
+      Table.Post;
+      if Table.FieldByName('id').AsInteger <> 1 then
+        Told := Told + ' no key';
+      Table.Edit;
+      Table.FieldByName('name').AsString := 'cup';
+      Table.Post;
+      if CountRows(ADatabase, 'SELECT count(*) FROM ' + ACount + ' WHERE id = 1 AND name = ''cup''') <> 1 then
+        Told := Told + ' not saved';
+      Execute(ADatabase, 'UPDATE ' + ACount + ' SET name = ''hat''');
+      Table.RefreshRecord;
+      if Table.FieldByName('name').AsString <> 'hat' then
+        Told := Told + ' not read again';
+      Table.Delete;
+      if CountRows(ADatabase, 'SELECT count(*) FROM ' + ACount) <> 0 then
+        Told := Told + ' not deleted';
+      { and through ApplyUpdates, in one transaction }
+      Table.Close;
+      Table.CachedUpdates := True;
+      Table.Open;
+      Table.AppendRecord([1, 'pen']);
+      Table.ApplyUpdates;
+      if CountRows(ADatabase, 'SELECT count(*) FROM ' + ACount) <> 1 then
+        Told := Told + ' not applied';
+      Execute(ADatabase, 'DELETE FROM ' + ACount);
+    except
+      on E: Exception do
+        Told := Told + ' ' + E.Message;
+    end;
+    Check(Told = '', 'TableName ' + AWritten + ':' + Told);
+  end;
+
+begin
+  var Database := autofree TDatabase.Create(nil);
+  Database.Driver := dbSQLite;
+  Database.DatabaseName := ':memory:';
+  Database.Pooling.Enabled := False;
+  Database.Connected := True;
+  Execute(Database, 'ATTACH '':memory:'' AS shop');
+  Execute(Database, 'ATTACH '':memory:'' AS "my.shop"');
+  for var Made in ['main.goods', 'shop.goods', 'shop."a""]b"', '"my.shop"."order details"', 'main."shop.dotted"', 'shop.dotted', 'main."q""; DROP TABLE safe; --"'] do
+    Execute(Database, 'CREATE TABLE ' + Made + ' (id INTEGER PRIMARY KEY, name TEXT)');
+  Execute(Database, 'CREATE TABLE safe (id INTEGER PRIMARY KEY, name TEXT)');
+
+  CheckOne(Database, 'goods', 'main.goods');
+  CheckOne(Database, 'main.goods', 'main.goods');
+  CheckOne(Database, 'shop.goods', 'shop.goods');
+  CheckOne(Database, 'SHOP.Goods', 'shop.goods');
+  CheckOne(Database, '[shop].[goods]', 'shop.goods');
+  CheckOne(Database, 'shop."goods"', 'shop.goods');
+  CheckOne(Database, 'shop."a""]b"', 'shop."a""]b"');
+  CheckOne(Database, 'shop.[a"]]b]', 'shop."a""]b"');
+  CheckOne(Database, '"my.shop".[order details]', '"my.shop"."order details"');
+  { the table whose name has the point comes first; quoted parts are never read as one name }
+  CheckOne(Database, 'shop.dotted', 'main."shop.dotted"');
+  CheckOne(Database, 'shop."dotted"', 'shop.dotted');
+  CheckOne(Database, '"shop.dotted"', 'main."shop.dotted"');
+  { a quote in the name stays in the name }
+  CheckOne(Database, 'q"; DROP TABLE safe; --', 'main."q""; DROP TABLE safe; --"');
+
+  Execute(Database, 'INSERT INTO safe VALUES (1, ''kept'')');
+  for var Attack in ['goods"; DROP TABLE safe; --', 'main.goods"; DROP TABLE safe; --', 'main"; DROP TABLE safe; --.goods',
+    '"main"."goods"; DROP TABLE safe; --', 'x'' OR 1=1; DROP TABLE safe; --.goods', '[main].[goods]]; DROP TABLE safe; --]',
+    'main.safe WHERE 1=1 --', 'main.goods''; DROP TABLE safe; --'] do
+  begin
+    var Table := autofree TTable.Create(nil);
+    Table.Database := Database;
+    Table.TableName := Attack;
+    var Told := '';
+    try
+      Table.Open;
+    except
+      on E: Exception do
+        Told := E.Message;
+    end;
+    Check(Told.Contains('no such table') or Told.Contains('unknown database'), 'TableName is a name, not SQL: ' + Attack + ' - ' + Told);
+  end;
+  Check(CountRows(Database, 'SELECT count(*) FROM safe') = 1, 'TableName is a name, not SQL: nothing was dropped');
+end;
+
 { Delphi's TQuery.ParamCount (TFDQuery's too): the number of parameters the SQL text names }
 procedure CheckParamCount;
 begin
@@ -1145,7 +1291,7 @@ begin
       'designer: with the key: ' + Flat(Modify.Update) + ' / ' + Flat(Modify.Delete));
 
     Query.Database := Database;
-    for var Asked in ['keyed=A;B', '"Keyed"=A;B', 'unique2=C', 'loose=', 'NotThere=', 'main.Keyed='] do
+    for var Asked in ['keyed=A;B', '"Keyed"=A;B', 'unique2=C', 'loose=', 'NotThere=', 'main.Keyed=A;B', '"main".[Keyed]=A;B', 'main.NotThere='] do
     begin
       var Table := Asked.Split(['='])[0];
       Told := string.Join(';', RowKeyOfTable(Query, TPath.GetDirectoryName(AFile), Table));
@@ -2618,6 +2764,8 @@ begin
       TFile.Delete(LResultFile);
     CheckNoResultSet(LResultFile);
 
+    CheckNameParts;
+    CheckTableNames;
     CheckPoolRollback;
     var LGuardFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlguard.db');
     if TFile.Exists(LGuardFile) then

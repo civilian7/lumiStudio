@@ -403,6 +403,16 @@ begin
   CheckTable('a table made as "pay"', 'pay', 'pay', True);
   CheckTable('a table made as "My Pay"', 'My Pay', 'My Pay', False);
 
+  { AStored without its first and last quote }
+  Objects := ['HR.PAY', 'HR.Old', 'low.pay'];
+  CheckTable('hr.pay', 'hr.pay', 'HR"."PAY', True);
+  CheckTable('HR.PAY', 'HR.PAY', 'HR"."PAY', True);
+  CheckTable('hr.Old, made as "Old"', 'hr.Old', 'HR"."Old', True);
+  CheckTable('low.pay, made as "low"."pay"', 'low.pay', 'low"."pay', True);
+  CheckTable('hr."Mixed"', 'hr."Mixed"', 'HR"."Mixed', True);
+  CheckTable('"HR"."PAY"', '"HR"."PAY"', 'HR"."PAY', False);
+  CheckTable('a quote inside', '"HR"."P""A;Y"', 'HR"."P""A;Y', False);
+
   { the changes of a memory data set, whose fields are named as in the program }
   Objects := nil;
   Statements := '';

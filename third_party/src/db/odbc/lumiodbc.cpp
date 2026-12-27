@@ -113,7 +113,8 @@ int __stdcall LumiOdbc_Open(const wchar_t* AURI, HOdbcDB* AOutDB)
     SQLWCHAR LDbmsBuf[256];
     SQLSMALLINT LDbmsLen = 0;
     if (SqlOk(SQLGetInfoW(LDB->hDbc, SQL_DBMS_NAME, LDbmsBuf, sizeof(LDbmsBuf), &LDbmsLen)))
-        LDB->isSqlServer = std::wstring(LDbmsBuf, LDbmsLen / sizeof(SQLWCHAR)) == L"Microsoft SQL Server";
+        LDB->dbmsName = std::wstring(LDbmsBuf, LDbmsLen / sizeof(SQLWCHAR));
+    LDB->isSqlServer = LDB->dbmsName == L"Microsoft SQL Server";
 
     /* Cache driver name */
     SQLWCHAR LDrvBuf[256];
@@ -1742,6 +1743,11 @@ static int GuardedStmt(HOdbcStmt AStmt, int (*AImpl)(HOdbcStmt), int AFailed)
     OdbcDB* LDB = LSt->db;
     if (!LDB || Unguarded(LDB)) return AImpl(AStmt);
     return GuardedInt(LDB, [AStmt, AImpl]() -> int64_t { return AImpl(AStmt); }, AFailed);
+}
+
+const wchar_t* __stdcall LumiOdbc_DbmsName(HOdbcDB ADB)
+{
+    return ADB ? static_cast<OdbcDB*>(ADB)->dbmsName.c_str() : L"";
 }
 
 int __stdcall LumiOdbc_IsSqlServer(HOdbcDB ADB)
