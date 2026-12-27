@@ -14,6 +14,7 @@ uses
   UITypesLastTests,
   SystemNamesTests,
   SmallNamesTests,
+  ControlNamesTests,
   CheckBoxTests,
   BrushBitmapTests,
   ModalEventTests,

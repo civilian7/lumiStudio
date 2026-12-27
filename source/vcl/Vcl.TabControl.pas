@@ -201,6 +201,10 @@ type
     /// <remarks>주의: 탭의 글·닫기 단추까지 모두 앱의 몫이다. 탭 줄이 세로여도 글자를 돌려 주지 않는다(델파이와 같다).</remarks>
     property OwnerDraw: Boolean read FOwnerDraw write SetOwnerDraw default False;
     property OnDrawTab: TDrawTabEvent read FOnDrawTab write FOnDrawTab;
+    /// <summary>사용자가 다른 탭을 고르려 한다 — 기본은 <see cref="OnChanging"/> 에 묻는다. False 면 옮기지 않는다.</summary>
+    function  CanChange: Boolean; virtual;
+    /// <summary>탭이 바뀌었다 — 기본은 <see cref="OnChange"/> 를 부른다.</summary>
+    procedure Change; virtual;
     /// <summary>탭 하나를 그린다. 기본은 <see cref="OnDrawTab"/> 을 부르고, 없으면 바탕만 칠한다.</summary>
     procedure DrawTab(TabIndex: Integer; const Rect: TRect; Active: Boolean); virtual;
     /// <summary>앱이 그리는 탭 하나를 화면 프레임에 얹는다 — <c>CN_DRAWITEM</c> 을 거쳐 <see cref="DrawTab"/> 으로.</summary>
@@ -265,19 +269,6 @@ type
 
   protected
 
-    /// <summary>지금 보이는(<c>Visible</c>) 탭의 수.</summary>
-    /// <remarks>주의: <c>Tabs.Count</c> 는 숨은 것까지 센다. 화면에 몇 개가 있는지는 이쪽이다.</remarks>
-    property VisibleCount: Integer read GetVisibleCount;
-    /// <summary>보이는 탭만 훑는다. <c>AIndex</c> 는 <b>보이는 것들 중</b> 몇 번째인가다.</summary>
-    /// <param name="AIndex">0 부터 <see cref="VisibleCount"/>-1.</param>
-    /// <returns>해당 탭. 범위를 벗어나면 <c>nil</c>.</returns>
-    /// <remarks>
-    ///   주의: <c>Tabs[i]</c> 와 <b>번호가 다르다</b>. 앞의 탭을 숨기면 같은 탭이
-    ///   <c>Tabs[2]</c> 이면서 <c>VisibleTabs[1]</c> 이 된다. <see cref="TabIndex"/> 는
-    ///   언제나 <c>Tabs</c> 기준이므로 둘을 섞어 쓰지 말 것.
-    /// </remarks>
-    property VisibleTabs[AIndex: Integer]: TTabItem read GetVisibleTab;
-
     { 주의: Tabs 를 TabIndex 보다 <b>먼저</b> 선언한다. TabIndex 는 탭 개수로 클램프되므로,
       탭이 채워지기 전에 흐르면 항상 잘린다.
       알파벳 순(TabHeight → TabIndex → TabStyle → Tabs)으로 두면 <b>틀린다</b>. }
@@ -306,18 +297,6 @@ type
     /// </summary>
     property TabStyle: TTabStyle read FTabStyle write SetTabStyle default tsLine;
 
-    /// <summary>탭마다 오른쪽에 닫기(×) 글리프를 그립니다(기본 꺼짐).</summary>
-    /// <remarks>
-    ///   주의: 켜면 탭 폭이 글리프만큼 넓어집니다 — 폭·그리기·클릭 판정이 모두
-    ///   같은 계산을 보므로 배율이 달라져도 어긋나지 않습니다.
-    ///
-    ///   주의: <b>컨트롤은 탭을 지우지 않습니다.</b> 누르면 <see cref="OnCloseTab"/> 만 발생하고,
-    ///   무엇을 어떻게 닫을지는 쓰는 쪽이 정합니다. 이 컨트롤은 탭 <b>머리</b>만 알고
-    ///   그 탭이 무엇을 뜻하는지는 모르기 때문입니다.
-    /// </remarks>
-    property ShowCloseButton: Boolean read FShowCloseButton
-      write SetShowCloseButton default False;
-
     /// <summary>포커스가 이 컨트롤에 있을 때 선택 탭에 점선 테두리를 그릴지. 기본 <c>False</c>.</summary>
     /// <remarks>
     ///   주의: <b>끄더라도 키보드로 탭을 옮길 수 있다</b> — 이 프로퍼티는 <b>그리기만</b> 정한다.
@@ -334,15 +313,23 @@ type
     /// <remarks>아직 옛 탭이 골라져 있다 — 입력을 검사하기 좋은 자리다. 코드로 옮길 때는 발생하지 않는다(델파이와 같다).</remarks>
     property OnChanging: TTabChangingEvent read FOnChanging write FOnChanging;
 
-    /// <summary>닫기 글리프를 눌렀을 때 발생합니다(<see cref="ShowCloseButton"/> 이 켜져 있을 때만).</summary>
-    property OnCloseTab: TTabCloseEvent read FOnCloseTab write FOnCloseTab;
   end;
 
   [ComponentPlatforms(pfidWindows)]
   TTabControl = class(TCustomTabControl)
   public
-    property VisibleCount;
-    property VisibleTabs;
+    /// <summary>지금 보이는(<c>Visible</c>) 탭의 수.</summary>
+    /// <remarks>주의: <c>Tabs.Count</c> 는 숨은 것까지 센다. 화면에 몇 개가 있는지는 이쪽이다.</remarks>
+    property VisibleCount: Integer read GetVisibleCount;
+    /// <summary>보이는 탭만 훑는다. <c>AIndex</c> 는 <b>보이는 것들 중</b> 몇 번째인가다.</summary>
+    /// <param name="AIndex">0 부터 <see cref="VisibleCount"/>-1.</param>
+    /// <returns>해당 탭. 범위를 벗어나면 <c>nil</c>.</returns>
+    /// <remarks>
+    ///   주의: <c>Tabs[i]</c> 와 <b>번호가 다르다</b>. 앞의 탭을 숨기면 같은 탭이
+    ///   <c>Tabs[2]</c> 이면서 <c>VisibleTabs[1]</c> 이 된다. <see cref="TabIndex"/> 는
+    ///   언제나 <c>Tabs</c> 기준이므로 둘을 섞어 쓰지 말 것.
+    /// </remarks>
+    property VisibleTabs[AIndex: Integer]: TTabItem read GetVisibleTab;
   published
     { 순서가 뜻을 가진다: Tabs 가 TabIndex 보다 먼저다(TCustomTabControl 의 주석 참조). }
     property Tabs;
@@ -350,11 +337,22 @@ type
     property TabIndex;
     property TabPosition;
     property TabStyle;
-    property ShowCloseButton;
+    /// <summary>탭마다 오른쪽에 닫기(×) 글리프를 그립니다(기본 꺼짐).</summary>
+    /// <remarks>
+    ///   주의: 켜면 탭 폭이 글리프만큼 넓어집니다 — 폭·그리기·클릭 판정이 모두
+    ///   같은 계산을 보므로 배율이 달라져도 어긋나지 않습니다.
+    ///
+    ///   주의: <b>컨트롤은 탭을 지우지 않습니다.</b> 누르면 <see cref="OnCloseTab"/> 만 발생하고,
+    ///   무엇을 어떻게 닫을지는 쓰는 쪽이 정합니다. 이 컨트롤은 탭 <b>머리</b>만 알고
+    ///   그 탭이 무엇을 뜻하는지는 모르기 때문입니다.
+    /// </remarks>
+    property ShowCloseButton: Boolean read FShowCloseButton
+      write SetShowCloseButton default False;
     property ShowFocusRect;
     property OnChange;
     property OnChanging;
-    property OnCloseTab;
+    /// <summary>닫기 글리프를 눌렀을 때 발생합니다(<see cref="ShowCloseButton"/> 이 켜져 있을 때만).</summary>
+    property OnCloseTab: TTabCloseEvent read FOnCloseTab write FOnCloseTab;
     property OwnerDraw;
     property OnDrawTab;
   end;
@@ -723,11 +721,21 @@ begin
   if AIndex = FTabIndex then
     Exit;
 
-  var LAllowed := True;
-  if Assigned(FOnChanging) then
-    FOnChanging(Self, LAllowed);
-  if LAllowed then
+  if CanChange then
     TabIndex := AIndex;
+end;
+
+function TCustomTabControl.CanChange: Boolean;
+begin
+  Result := True;
+  if Assigned(FOnChanging) then
+    FOnChanging(Self, Result);
+end;
+
+procedure TCustomTabControl.Change;
+begin
+  if Assigned(FOnChange) then
+    FOnChange(Self);
 end;
 
 procedure TCustomTabControl.SetTabIndex(AValue: Integer);
@@ -761,8 +769,7 @@ begin
   begin
     FTabIndex := AValue;
     Invalidate;
-    if Assigned(FOnChange) then
-      FOnChange(Self);
+    Change;
   end;
 end;
 

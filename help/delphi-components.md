@@ -167,6 +167,9 @@ and a `TPageControl` with `OwnerDraw` call `OnDrawTab` (or a handler of `CN_DRAW
 Reading `Handle` of any `Canvas` puts its changed font, brush and pen on the device context, so
 `DrawText(Canvas.Handle, ...)` draws with them.
 
+`TPageControl.OnChange` comes when the user goes to another tab, not when code sets `ActivePageIndex`, as in Delphi.
+`OnTabChange` comes both times.
+
 ## Names that are words of the language
 
 `Match`, `Operator`, `Defer`, `Otherwise`, `BitPacked`, `ConstRef` and `AutoFree` are words of the language here. Where your code

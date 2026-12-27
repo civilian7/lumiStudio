@@ -701,7 +701,6 @@ type
     FOnBeforeTabClose: TBeforeTabCloseEvent;
     FOnPaintTab: TTabDrawEvent;
     FOnTabChange: TPageTabChangeEvent;
-    FOnChanging: TTabChangingEvent;
     FOnTabClose: TPageTabChangeEvent;
     FOnTabModifiedChanged: TNotifyEvent;  { Sender = TPageTabSheet }
     FPendingActivePage: TPageTabSheet;  { 스트리밍 중 받은 ActivePage — Loaded 에서 적용 }
@@ -844,6 +843,9 @@ type
     procedure SetTabCloseStyle(AValue: TTabCloseStyle);
     procedure SetTabMarginStart(AValue: Integer);
     procedure SetTabMaxWidth(AValue: Integer);
+    procedure SetTabHeight(AValue: Integer);
+    function GetFixedTabWidth: Integer;
+    procedure SetFixedTabWidth(AValue: Integer);
     procedure SetTabMinWidth(AValue: Integer);
     procedure SetTabPadding(AValue: Integer);
     procedure SetTabPosition(AValue: TTabPosition);
@@ -1064,6 +1066,14 @@ type
     function TabAtPos(AX, AY: Integer): Integer; override;
     /// <summary><see cref="TabScreenRect"/> 와 같다 — 델파이의 이름.</summary>
     function TabRect(AIndex: Integer): TRect; override;
+
+    /// <summary>탭 한 줄의 높이 — 델파이의 이름이다. <see cref="TabBarHeight"/> 와 같은 값이고, 0 을 넣으면 기본 높이가 된다.</summary>
+    property TabHeight: Integer read GetTabBarHeightSetting write SetTabHeight;
+    /// <summary>
+    ///   탭 하나의 고정 폭(96DPI 논리 px) — 델파이의 이름이다. <see cref="TabMinWidth"/> 와 <see cref="TabMaxWidth"/> 를 같은 값으로
+    ///   둔다. 0 이면 글자에 맞춘다.
+    /// </summary>
+    property TabWidth: Integer read GetFixedTabWidth write SetFixedTabWidth;
 
     /// <summary>탭 영역의 오른쪽 끝(클라이언트 x).</summary>
     property TabsAreaRight: Integer read GetTabsAreaRight;
@@ -1607,7 +1617,12 @@ type
     property OnTabChange: TPageTabChangeEvent read FOnTabChange write FOnTabChange;
     /// <summary>사용자가 다른 탭으로 옮기기 <b>직전</b>(마우스·글쇠·접근성). <c>AAllowChange := False</c> 로 막는다.</summary>
     /// <remarks>아직 옛 탭이 골라져 있다 — 입력을 검사하기 좋은 자리다. 코드로 옮길 때는 발생하지 않는다(델파이와 같다).</remarks>
-    property OnChanging: TTabChangingEvent read FOnChanging write FOnChanging;
+    property OnChanging;
+    /// <summary>
+    ///   <b>사용자가</b> 다른 탭으로 옮긴 뒤(마우스·글쇠·접근성) — 델파이 <c>TPageControl.OnChange</c>. 코드로 옮길 때는 발생하지 않는다.
+    /// </summary>
+    /// <remarks>누가 옮기든 받으려면 <see cref="OnTabChange"/> 다 — 둘 다 달면 그쪽이 먼저 온다(시트가 보이기 전). 이 이벤트가 올 때는 새 시트가 보인다.</remarks>
+    property OnChange;
 
     /// <summary>
     ///   임의 탭의 Modified 가 변경되면 발생. Sender = TPageTabSheet 인스턴스.
@@ -2746,7 +2761,7 @@ begin
   ControlStyle := ControlStyle + [csAcceptsControls, csOpaque];
 
   { 조상의 탭 줄은 쓰지 않는다 — 자식 자리에서도, 마우스 판정에서도 높이가 없다 }
-  TabHeight := 0;
+  inherited TabHeight := 0;
 
   { 표준 TPageControl 과 같이 탭바 자체가 포커스를 받는다 — 켜지 않으면 페이지 안 자식은
     Tab 으로 닿는데 정작 <b>탭을 전환할 키가 없다</b>(Vcl.Controls 는 TabStop 일 때만 클릭으로
@@ -5062,10 +5077,13 @@ begin
     Exit(True);
 
   Result := (AIndex >= 0) and (AIndex < FTabs.Count);
-  if Result and Assigned(FOnChanging) then
-    FOnChanging(Self, Result);
   if Result then
+    Result := CanChange;
+  if Result then
+  begin
     ActiveTabIndex := AIndex;
+    Change;
+  end;
 end;
 
 procedure TPageControl.SetActiveTabIndex(AValue: Integer);
@@ -5640,6 +5658,22 @@ end;
 procedure TPageControl.SetTabBarHeight(AValue: Integer);
 begin
   FTabOptions.SetBarHeight(AValue);
+end;
+
+procedure TPageControl.SetTabHeight(AValue: Integer);
+begin
+  TabBarHeight := if AValue > 0 then AValue else TAB_BAR_H;
+end;
+
+function TPageControl.GetFixedTabWidth: Integer;
+begin
+  Result := if TabMinWidth = TabMaxWidth then TabMinWidth else 0;
+end;
+
+procedure TPageControl.SetFixedTabWidth(AValue: Integer);
+begin
+  TabMinWidth := Max(0, AValue);
+  TabMaxWidth := Max(0, AValue);
 end;
 
 procedure TPageControl.SetTabBarText(const AValue: string);
