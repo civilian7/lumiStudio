@@ -88,6 +88,7 @@ type
     function Format(const S: TStyle): IDWriteTextFormat;
     function MeasureFormat(const S: TStyle): IDWriteTextFormat;
     procedure UseColor(const C: TStyleColor);
+    function GetTarget: ID2D1RenderTarget;
   public
     { Bind to a render target (creates the brush), or release it. }
     procedure Attach(const ATarget: ID2D1RenderTarget);
@@ -116,7 +117,9 @@ type
     property OriginY: Single read FOriginY;
     { The render target being painted (nil outside a paint): for controls
       that draw with Direct2D themselves. Set its transform back when done. }
-    property Target: ID2D1RenderTarget read FTarget;
+    property Target: ID2D1RenderTarget read GetTarget;
+    { the same for who only moves or clips and draws nothing on it }
+    property PlacingTarget: ID2D1RenderTarget read FTarget;
     { another number for each target (TPicture.BitmapFor's AGeneration) }
     property TargetGeneration: Cardinal read FGeneration;
   end;
@@ -148,6 +151,7 @@ implementation
 uses
   System.Math,
   System.Log,
+  Vcl.CanvasWalk,
   Vcl.Direct2D,
   Vcl.Wic;
 {$ENDREGION}
@@ -500,6 +504,7 @@ begin
   if Bitmap = nil then
     Exit;
   var Destination := RectF(FOriginX + X, FOriginY + Y, FOriginX + X + W, FOriginY + Y + H);
+  FrameTouched := True;
   FTarget.DrawBitmap(Bitmap, @Destination, AOpacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, nil);
 end;
 
@@ -530,8 +535,16 @@ begin
   FOriginY := Y;
 end;
 
+function TCanvas.GetTarget: ID2D1RenderTarget;
+begin
+  FrameTouched := True;
+  Result := FTarget;
+end;
+
+{ before anything is drawn in it }
 procedure TCanvas.UseColor(const C: TStyleColor);
 begin
+  FrameTouched := True;
   FBrush.SetColor(ColorF(C.Rgb, C.A));
 end;
 
@@ -666,6 +679,7 @@ begin
   Shift.dy := FOriginY + Y;
   FDotBrush.SetTransform(Shift);
   var Half := AStep / 2;
+  FrameTouched := True;
   FTarget.FillRectangle(RectF(FOriginX + X + Half, FOriginY + Y + Half, FOriginX + X + W, FOriginY + Y + H), FDotBrush);
 end;
 

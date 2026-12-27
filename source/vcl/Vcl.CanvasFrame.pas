@@ -14,6 +14,12 @@ unit Vcl.CanvasFrame;
 
   A canvas that is not used costs a paint a few assignments: nothing is made, nothing read from the frame.
 
+  Reading waits for the graphics card, however little is read. Of the time a control with a Canvas took, that was the most
+  part. So the first control read for reads for its siblings too: those whose Canvas began with the frame as it was the
+  last time (and those of its class that were not painted yet). The next one takes its ground from that, if nothing has
+  drawn there since: Vcl.CanvasWalk tells of every control that drew, and whether the control itself has. A control that
+  draws with Direct2D first, or inside a layer, reads for itself.
+
   The frame is read with ID2D1Bitmap.CopyFromBitmap from the device context's target into a bitmap the processor can map,
   after a Flush. ID2D1GdiInteropRenderTarget.GetDC would give a device context straight away, but Direct2D may not draw on
   the target until ReleaseDC (every Direct2D call would have to know), it takes a target made GDI compatible, copies the
@@ -25,7 +31,7 @@ interface
 uses
   Winapi.Windows, SysUtils, Classes, Types, Math,
   Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct2D, Win32.Graphics.Dxgi.Common,
-  Vcl.Graphics, Vcl.Base.Controls;
+  Vcl.Graphics, Vcl.CanvasWalk, Vcl.Base.Controls;
 
 type
   { where a control's own coordinates are on a target, in the target's pixels }
@@ -51,14 +57,26 @@ type
     { the bitmap's part that is on the target }
     FVisible: TRect;
     FPlace: TFramePlace;
+    { the frame it was made in, if the bitmap is for another control after this one; 0: it is not }
+    FPooledIn: Integer;
     { an overlay: the bitmap as it began }
     FBefore: TArray<Cardinal>;
+    { a bitmap of FWidth x FHeight }
+    function TakeBitmap: Boolean;
+    { a part of what AMapped is the first pixel of, APitch bytes a line }
+    procedure TakePixels(AMapped: PByte; APitch: Integer; AHasAlpha: Boolean);
   public
-    { nil: nothing of the control is on the target }
-    class function Make(ADC: HDC; const APlace: TFramePlace): TFramePicture;
+    { nil: nothing of the control is on the target. APooled: it goes before the frame is done }
+    class function Make(ADC: HDC; const APlace: TFramePlace; APooled: Boolean): TFramePicture;
     destructor Destroy; override;
     { what ATarget shows there into the bitmap }
     procedure TakeFrame(const ATarget: ID2D1RenderTarget);
+    { the same from what is kept of the frame; False: that part is not, or was drawn on since }
+    function TakeKept: Boolean;
+    { AArea of ATarget is read and kept }
+    class procedure Keep(const ATarget: ID2D1RenderTarget; const AArea: TRect);
+    { where the bitmap's visible part is on the target }
+    function VisibleArea: TRect;
     { what was drawn since onto ATarget }
     procedure PutDrawn(const ATarget: ID2D1RenderTarget; AOpacity: Single);
     { the bitmap is an overlay from now on }
@@ -92,6 +110,10 @@ type
     FOverlayAsked: Boolean;
     { the control was invalidated: its next painting takes the overlay off }
     FStale: Boolean;
+    { its last painting began on the frame as it was: the next one probably does too }
+    FReadsFrame: Boolean;
+    { the frame of that painting; 0: never painted }
+    FPaintedIn: Integer;
     { the state of the device context that a program has not touched, as SaveDC numbers it }
     FUntouched: Integer;
     { the next of the grounds whose picture is ahead of the frame }
@@ -99,7 +121,11 @@ type
     { ACanvas is on this device context }
     function Holds(ACanvas: Vcl.Graphics.TCanvas): Boolean;
     procedure ReleaseUser;
-    function MakePicture(ACanvas: Vcl.Graphics.TCanvas; const APlace: TFramePlace): TFramePicture;
+    function MakePicture(ACanvas: Vcl.Graphics.TCanvas; const APlace: TFramePlace; APooled: Boolean): TFramePicture;
+    { FFrame.Picture begins as what the frame shows }
+    procedure ReadFrame;
+    { what is worth reading with AOwn: the places of the siblings that will read next }
+    function AreaToKeep(const AOwn: TRect): TRect;
     procedure FreePicture(var APicture: TFramePicture);
     function OnWindow: Boolean;
     procedure PrepareOverlay(ACanvas: Vcl.Graphics.TCanvas);
@@ -129,6 +155,10 @@ type
 var
   { how many controls show something drawn on their Canvas outside Paint }
   CanvasOverlays: Integer = 0;
+  { how often a frame was read (a test counts them) }
+  FrameReadings: Integer = 0;
+  { the ground of a control's Canvas, nil if it was not asked for yet (Vcl.WinControls) }
+  ControlCanvasGround: function(AControl: Vcl.Base.Controls.TControl): TControlGround = nil;
 
 implementation
 
@@ -143,9 +173,42 @@ const
   LargestWhole = 16 * 1024 * 1024;
   { a place that is a whole pixel but for rounding }
   Slack = 0.002;
+  { reading as many more pixels takes about as long as reading once more (0.15 ms; about 1 ns a pixel) }
+  PixelsForAReading = 100000;
+  { drawn on more places than these, what is kept is read anew }
+  MostDrawnPlaces = 256;
 
 type
   TGroundCanvas = class(Vcl.Graphics.TCanvas);
+
+  { a bitmap the processor can read, for one area after another }
+  TReadable = record
+    Bitmap: ID2D1Bitmap1;
+    Width, Height: Integer;
+    { what was read last }
+    Pixels: PByte;
+    Pitch: Integer;
+    HasAlpha: Boolean;
+    function Read(const ATarget: ID2D1RenderTarget; const AArea: TRect): Boolean;
+    procedure Release;
+  end;
+
+  TPooledBitmap = record
+    Bitmap: HBITMAP;
+    Bits: PCardinal;
+    Width, Height: Integer;
+  end;
+
+var
+  { all for the frame being painted (FrameWalked) alone, by the thread that paints it }
+  KeptFrame: TReadable;
+  KeptArea: TRect;
+  DrawnPlaces: array[0..MostDrawnPlaces - 1] of TRect;
+  DrawnCount: Integer;
+  { for what is read of one control }
+  OwnFrame: TReadable;
+  FreeBitmaps: array[0..7] of TPooledBitmap;
+  FreeCount: Integer;
 
 threadvar
   FirstReady: TControlGround;
@@ -178,9 +241,163 @@ begin
   Result.TargetHeight := Size.height;
 end;
 
+{ the pixels a control at APlace can be on }
+function AreaOf(const APlace: TFramePlace): TRect;
+begin
+  Result.Left := Max(Floor(APlace.Left + Slack), 0);
+  Result.Top := Max(Floor(APlace.Top + Slack), 0);
+  Result.Right := Min(Ceil(APlace.Left + APlace.Width - Slack), APlace.TargetWidth);
+  Result.Bottom := Min(Ceil(APlace.Top + APlace.Height - Slack), APlace.TargetHeight);
+end;
+
+{ ---- what is kept of the frame ---- }
+
+procedure Forget;
+begin
+  FrameKept := False;
+  DrawnCount := 0;
+end;
+
+procedure EndWalk;
+begin
+  Forget;
+  KeptFrame.Release;
+  OwnFrame.Release;
+  while FreeCount > 0 do
+  begin
+    Dec(FreeCount);
+    DeleteObject(FreeBitmaps[FreeCount].Bitmap);
+  end;
+end;
+
+procedure TellDrawn(const ATarget: IUnknown; AOriginX, AOriginY, AWidth, AHeight: Single);
+begin
+  if Pointer(ATarget) <> FrameWalked then
+    Exit;
+  var Target := ID2D1RenderTarget(Pointer(ATarget));
+  var Transform: D2D_MATRIX_3X2_F;
+  Target.GetTransform(Transform);
+  Transform.dx := Transform.dx + AOriginX * Transform.m11;
+  Transform.dy := Transform.dy + AOriginY * Transform.m22;
+  var Area := AreaOf(PlaceOn(Target, Transform, AWidth, AHeight));
+  if not Area.IntersectsWith(KeptArea) then
+    Exit;
+  if DrawnCount = MostDrawnPlaces then
+  begin
+    Forget;
+    Exit;
+  end;
+  DrawnPlaces[DrawnCount] := Area;
+  Inc(DrawnCount);
+end;
+
+{ ---- TReadable ---- }
+
+procedure TReadable.Release;
+begin
+  if Assigned(Pixels) then
+    Bitmap.Unmap;
+  Pixels := nil;
+  Bitmap := nil;
+  Width := 0;
+  Height := 0;
+end;
+
+function TReadable.Read(const ATarget: ID2D1RenderTarget; const AArea: TRect): Boolean;
+begin
+  Result := False;
+  if Assigned(Pixels) then
+  begin
+    Bitmap.Unmap;
+    Pixels := nil;
+  end;
+  var Context: ID2D1DeviceContext;
+  if not Supports(ATarget, ID2D1DeviceContext, Context) then
+    Exit;
+  var Image: ID2D1Image := nil;
+  Context.GetTarget(Image);
+  var Source: ID2D1Bitmap;
+  { a command list (printing) has no pixels }
+  if (Image = nil) or not Supports(Image, ID2D1Bitmap, Source) then
+    Exit;
+
+  var Properties := Default(D2D1_BITMAP_PROPERTIES1);
+  { the target's: a copy converts nothing }
+  Source.GetPixelFormat(Properties.pixelFormat);
+  if Properties.pixelFormat.format <> DXGI_FORMAT_B8G8R8A8_UNORM then
+    Exit;
+  { a target that ignores alpha leaves anything there, but in a layer it is what is covered }
+  HasAlpha := (Properties.pixelFormat.alphaMode <> D2D1_ALPHA_MODE_IGNORE) or (LayersOpen > 0);
+  if (Bitmap = nil) or (Width < AArea.Width) or (Height < AArea.Height) then
+  begin
+    Bitmap := nil;
+    Width := Max(Width, AArea.Width);
+    Height := Max(Height, AArea.Height);
+    Properties.dpiX := 96;
+    Properties.dpiY := 96;
+    Properties.bitmapOptions := D2D1_BITMAP_OPTIONS(Cardinal(D2D1_BITMAP_OPTIONS_CPU_READ) or
+      Cardinal(D2D1_BITMAP_OPTIONS_CANNOT_DRAW));
+    var Size: D2D_SIZE_U;
+    Size.width := Width;
+    Size.height := Height;
+    if Failed(Context.CreateBitmap(Size, nil, 0, Properties, Bitmap)) then
+    begin
+      Bitmap := nil;
+      Width := 0;
+      Height := 0;
+      Exit;
+    end;
+  end;
+
+  { in a layer the copy is of what the layer has - once that is drawn }
+  Context.Flush;
+  var Destination := Default(D2D_POINT_2U);
+  var Part: D2D_RECT_U;
+  Part.left := AArea.Left;
+  Part.top := AArea.Top;
+  Part.right := AArea.Right;
+  Part.bottom := AArea.Bottom;
+  if Failed(Bitmap.CopyFromBitmap(@Destination, Source, @Part)) then
+    Exit;
+  var Mapped: D2D1_MAPPED_RECT;
+  if Failed(Bitmap.Map(D2D1_MAP_OPTIONS_READ, Mapped)) then
+    Exit;
+  Pixels := PByte(Mapped.bits);
+  Pitch := Mapped.pitch;
+  Inc(FrameReadings);
+  Result := True;
+end;
+
 { ---- TFramePicture ---- }
 
-class function TFramePicture.Make(ADC: HDC; const APlace: TFramePlace): TFramePicture;
+function TFramePicture.TakeBitmap: Boolean;
+begin
+  { one whose edges are outside the target begins black there }
+  if (FPooledIn <> 0) and (FVisible.Width = FWidth) and (FVisible.Height = FHeight) then
+    for var I := FreeCount - 1 downto 0 do
+      if (FreeBitmaps[I].Width = FWidth) and (FreeBitmaps[I].Height = FHeight) then
+      begin
+        FBitmap := FreeBitmaps[I].Bitmap;
+        FBits := FreeBitmaps[I].Bits;
+        Dec(FreeCount);
+        FreeBitmaps[I] := FreeBitmaps[FreeCount];
+        Exit(True);
+      end;
+
+  var Info := Default(TBitmapInfo);
+  Info.bmiHeader.biSize := SizeOf(Info.bmiHeader);
+  Info.bmiHeader.biWidth := FWidth;
+  Info.bmiHeader.biHeight := -FHeight;
+  Info.bmiHeader.biPlanes := 1;
+  Info.bmiHeader.biBitCount := 32;
+  Info.bmiHeader.biCompression := BI_RGB;
+  var Pixels: Pointer := nil;
+  FBitmap := CreateDIBSection(0, Info, DIB_RGB_COLORS, Pixels, 0, 0);
+  FBits := Pixels;
+  Result := FBitmap <> 0;
+end;
+
+class function TFramePicture.Make(ADC: HDC; const APlace: TFramePlace; APooled: Boolean): TFramePicture;
 begin
   Result := nil;
   if (APlace.ScaleX <= 0) or (APlace.ScaleY <= 0) or (APlace.Width <= 0) or (APlace.Height <= 0) then
@@ -198,31 +415,23 @@ begin
     Top := Max(Top, 0);
   end;
 
-  var Info := Default(TBitmapInfo);
-  Info.bmiHeader.biSize := SizeOf(Info.bmiHeader);
-  Info.bmiHeader.biWidth := Right - Left;
-  Info.bmiHeader.biHeight := Top - Bottom;
-  Info.bmiHeader.biPlanes := 1;
-  Info.bmiHeader.biBitCount := 32;
-  Info.bmiHeader.biCompression := BI_RGB;
-  var Pixels: Pointer := nil;
-  var Bitmap := CreateDIBSection(0, Info, DIB_RGB_COLORS, Pixels, 0, 0);
-  if Bitmap = 0 then
-    Exit;
-
   Result := TFramePicture.Create;
-  Result.FDC := ADC;
-  Result.FBitmap := Bitmap;
-  Result.FBits := Pixels;
+  Result.FPooledIn := if APooled then FrameWalk else 0;
   Result.FWidth := Right - Left;
   Result.FHeight := Bottom - Top;
   Result.FLeft := Left;
   Result.FTop := Top;
   Result.FVisible := Rect(Max(0, -Left), Max(0, -Top), Right - Left, Bottom - Top);
   Result.FPlace := APlace;
+  if not Result.TakeBitmap then
+  begin
+    FreeAndNil(Result);
+    Exit;
+  end;
 
+  Result.FDC := ADC;
   Result.FSavedState := SaveDC(ADC);
-  SelectObject(ADC, Bitmap);
+  SelectObject(ADC, Result.FBitmap);
   var MoveX := APlace.Left - Left;
   var MoveY := APlace.Top - Top;
   if (Abs(APlace.ScaleX - 1) > 0.0001) or (Abs(APlace.ScaleY - 1) > 0.0001) or (Abs(MoveX) >= 1) or (Abs(MoveY) >= 1) then
@@ -240,66 +449,41 @@ end;
 
 destructor TFramePicture.Destroy;
 begin
-  RestoreDC(FDC, FSavedState);
-  DeleteObject(FBitmap);
+  if FBitmap <> 0 then
+  begin
+    RestoreDC(FDC, FSavedState);
+    if (FPooledIn <> 0) and (FPooledIn = FrameWalk) and (FreeCount < Length(FreeBitmaps)) then
+    begin
+      FreeBitmaps[FreeCount].Bitmap := FBitmap;
+      FreeBitmaps[FreeCount].Bits := FBits;
+      FreeBitmaps[FreeCount].Width := FWidth;
+      FreeBitmaps[FreeCount].Height := FHeight;
+      Inc(FreeCount);
+    end
+    else
+      DeleteObject(FBitmap);
+  end;
   inherited Destroy;
 end;
 
-procedure TFramePicture.TakeFrame(const ATarget: ID2D1RenderTarget);
+function TFramePicture.VisibleArea: TRect;
+begin
+  Result := FVisible;
+  OffsetRect(Result, FLeft, FTop);
+end;
 
-  function FromTarget: Boolean;
+procedure TFramePicture.TakePixels(AMapped: PByte; APitch: Integer; AHasAlpha: Boolean);
+begin
+  GdiFlush;
+  for var I := 0 to FVisible.Height - 1 do
   begin
-    Result := False;
-    var Context: ID2D1DeviceContext;
-    if not Supports(ATarget, ID2D1DeviceContext, Context) then
-      Exit;
-    var Image: ID2D1Image := nil;
-    Context.GetTarget(Image);
-    var Source: ID2D1Bitmap;
-    { a command list (printing) has no pixels }
-    if (Image = nil) or not Supports(Image, ID2D1Bitmap, Source) then
-      Exit;
-
-    var Properties := Default(D2D1_BITMAP_PROPERTIES1);
-    { the target's: a copy converts nothing }
-    Source.GetPixelFormat(Properties.pixelFormat);
-    if Properties.pixelFormat.format <> DXGI_FORMAT_B8G8R8A8_UNORM then
-      Exit;
-    { a target that ignores alpha leaves anything there, but in a layer it is what is covered }
-    var HasAlpha := (Properties.pixelFormat.alphaMode <> D2D1_ALPHA_MODE_IGNORE) or (LayersOpen > 0);
-    Properties.dpiX := 96;
-    Properties.dpiY := 96;
-    Properties.bitmapOptions := D2D1_BITMAP_OPTIONS(Cardinal(D2D1_BITMAP_OPTIONS_CPU_READ) or
-      Cardinal(D2D1_BITMAP_OPTIONS_CANNOT_DRAW));
-    var Size: D2D_SIZE_U;
-    Size.width := FVisible.Width;
-    Size.height := FVisible.Height;
-    var Readable: ID2D1Bitmap1 := nil;
-    if Failed(Context.CreateBitmap(Size, nil, 0, Properties, Readable)) then
-      Exit;
-
-    { in a layer the copy is of what the layer has - once that is drawn }
-    Context.Flush;
-    var Destination := Default(D2D_POINT_2U);
-    var Part: D2D_RECT_U;
-    Part.left := FLeft + FVisible.Left;
-    Part.top := FTop + FVisible.Top;
-    Part.right := FLeft + FVisible.Right;
-    Part.bottom := FTop + FVisible.Bottom;
-    if Failed(Readable.CopyFromBitmap(@Destination, Source, @Part)) then
-      Exit;
-    var Mapped: D2D1_MAPPED_RECT;
-    if Failed(Readable.Map(D2D1_MAP_OPTIONS_READ, Mapped)) then
-      Exit;
-
-    for var I := 0 to FVisible.Height - 1 do
-    begin
-      var From := PCardinal(PByte(Mapped.bits) + NativeUInt(I) * Mapped.pitch);
-      var Into := FBits + (FVisible.Top + I) * FWidth + FVisible.Left;
+    var From := PCardinal(AMapped + NativeInt(I) * APitch);
+    var Into := FBits + (FVisible.Top + I) * FWidth + FVisible.Left;
+    if AHasAlpha then
       for var J := 1 to FVisible.Width do
       begin
         var Pixel := From^;
-        if HasAlpha and (Pixel < OpaqueAlpha) then
+        if Pixel < OpaqueAlpha then
         begin
           { nothing or half of something there: on white }
           var Missing := 255 - Pixel shr 24;
@@ -310,18 +494,55 @@ procedure TFramePicture.TakeFrame(const ATarget: ID2D1RenderTarget);
         Into^ := Pixel and ColorBits or UntouchedAlpha;
         Inc(From);
         Inc(Into);
+      end
+    else
+      for var J := 1 to FVisible.Width do
+      begin
+        Into^ := From^ and ColorBits or UntouchedAlpha;
+        Inc(From);
+        Inc(Into);
       end;
-    end;
-    Readable.Unmap;
-    Result := True;
   end;
+end;
 
+class procedure TFramePicture.Keep(const ATarget: ID2D1RenderTarget; const AArea: TRect);
 begin
-  GdiFlush;
-  if FromTarget then
+  Forget;
+  if not KeptFrame.Read(ATarget, AArea) then
     Exit;
-  for var I := FVisible.Top to FVisible.Bottom - 1 do
-    FillDWord((FBits + I * FWidth + FVisible.Left)^, FVisible.Width, ColorBits or UntouchedAlpha);
+  KeptArea := AArea;
+  FrameKept := True;
+end;
+
+function TFramePicture.TakeKept: Boolean;
+begin
+  Result := False;
+  var Area := VisibleArea;
+  if not FrameKept or (Area.Left < KeptArea.Left) or (Area.Top < KeptArea.Top) or (Area.Right > KeptArea.Right) or
+    (Area.Bottom > KeptArea.Bottom) then
+    Exit;
+  for var I := 0 to DrawnCount - 1 do
+    if DrawnPlaces[I].IntersectsWith(Area) then
+      Exit;
+  TakePixels(KeptFrame.Pixels + NativeInt(Area.Top - KeptArea.Top) * KeptFrame.Pitch + (Area.Left - KeptArea.Left) * 4,
+    KeptFrame.Pitch, KeptFrame.HasAlpha);
+  Result := True;
+end;
+
+procedure TFramePicture.TakeFrame(const ATarget: ID2D1RenderTarget);
+begin
+  { outside a frame nothing would let go of OwnFrame }
+  var Alone := Default(TReadable);
+  var Reader: ^TReadable := if Pointer(ATarget) = FrameWalked then @OwnFrame else @Alone;
+  if Reader^.Read(ATarget, VisibleArea) then
+    TakePixels(Reader^.Pixels, Reader^.Pitch, Reader^.HasAlpha)
+  else
+  begin
+    GdiFlush;
+    for var I := FVisible.Top to FVisible.Bottom - 1 do
+      FillDWord((FBits + I * FWidth + FVisible.Left)^, FVisible.Width, ColorBits or UntouchedAlpha);
+  end;
+  Alone.Release;
 end;
 
 { AWidth x AHeight pixels at the target's pixel ALeft, ATop, whatever the transform }
@@ -353,6 +574,7 @@ begin
   Place.top := ATop * 96 / DpiY;
   Place.right := (ALeft + AWidth) * 96 / DpiX;
   Place.bottom := (ATop + AHeight) * 96 / DpiY;
+  FrameTouched := True;
   ATarget.DrawBitmap(Picture, @Place, AOpacity, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, nil);
   ATarget.SetTransform(Before);
 end;
@@ -511,10 +733,10 @@ begin
   MoveToEx(FDC, ACanvas.PenPos.X, ACanvas.PenPos.Y, nil);
 end;
 
-function TControlGround.MakePicture(ACanvas: Vcl.Graphics.TCanvas; const APlace: TFramePlace): TFramePicture;
+function TControlGround.MakePicture(ACanvas: Vcl.Graphics.TCanvas; const APlace: TFramePlace; APooled: Boolean): TFramePicture;
 begin
   ReleaseUser;
-  Result := TFramePicture.Make(FDC, APlace);
+  Result := TFramePicture.Make(FDC, APlace, APooled);
   if Result = nil then
     Exit;
   Result.FBelow := FUntouched;
@@ -527,6 +749,54 @@ begin
   ReleaseUser;
   FUntouched := APicture.FBelow;
   FreeAndNil(APicture);
+end;
+
+procedure TControlGround.ReadFrame;
+begin
+  if (Pointer(FFrame.Target) <> FrameWalked) or FrameTouched or (LayersOpen > 0) then
+  begin
+    FFrame.Picture.TakeFrame(FFrame.Target);
+    Exit;
+  end;
+  FReadsFrame := True;
+  if FFrame.Picture.TakeKept then
+    Exit;
+  TFramePicture.Keep(FFrame.Target, AreaToKeep(FFrame.Picture.VisibleArea));
+  if not FFrame.Picture.TakeKept then
+    FFrame.Picture.TakeFrame(FFrame.Target);
+end;
+
+function TControlGround.AreaToKeep(const AOwn: TRect): TRect;
+begin
+  Result := AOwn;
+  var Parent := FControl.Parent;
+  if (Parent = nil) or not Assigned(ControlCanvasGround) then
+    Exit;
+  var Place := PlaceOn(FFrame.Target, FFrame.Transform, FFrame.Width, FFrame.Height);
+  for var I := 0 to Parent.ChildCount - 1 do
+  begin
+    var Sibling := Parent.Children[I];
+    if (Sibling = FControl) or not Sibling.Visible then
+      Continue;
+    var Ground := ControlCanvasGround(Sibling);
+    var ReadsNext := if Assigned(Ground) and (Ground.FPaintedIn <> 0)
+      then Ground.FReadsFrame and (Ground.FPaintedIn <> FrameWalk)
+      else Sibling.ClassType = FControl.ClassType;
+    if not ReadsNext then
+      Continue;
+
+    var Its := Place;
+    Its.Left := Place.Left + (Sibling.Left - FControl.Left) * Place.ScaleX;
+    Its.Top := Place.Top + (Sibling.Top - FControl.Top) * Place.ScaleY;
+    Its.Width := Sibling.Width * Place.ScaleX;
+    Its.Height := Sibling.Height * Place.ScaleY;
+    var Area := AreaOf(Its);
+    if Area.IsEmpty then
+      Continue;
+    var Both := TRect.Union(Result, Area);
+    if Int64(Both.Width) * Both.Height - Int64(Result.Width) * Result.Height <= PixelsForAReading then
+      Result := Both;
+  end;
 end;
 
 procedure TControlGround.Prepare(ACanvas: Vcl.Graphics.TCanvas);
@@ -544,14 +814,14 @@ begin
   if FFrame.Picture = nil then
   begin
     FFrame.Picture := MakePicture(ACanvas,
-      PlaceOn(FFrame.Target, FFrame.Transform, FFrame.Width, FFrame.Height));
+      PlaceOn(FFrame.Target, FFrame.Transform, FFrame.Width, FFrame.Height), Pointer(FFrame.Target) = FrameWalked);
     if FFrame.Picture = nil then
       Exit;
   end
   else
     { what was drawn on a Handle read before Direct2D went on }
     FFrame.Picture.PutDrawn(FFrame.Target, FFrame.Opacity);
-  FFrame.Picture.TakeFrame(FFrame.Target);
+  ReadFrame;
   FFrame.Ready := True;
   FNextReady := FirstReady;
   FirstReady := Self;
@@ -600,6 +870,11 @@ begin
     FreePicture(FFrame.Picture);
   end;
   AOuter := FFrame;
+  if Pointer(ATarget) = FrameWalked then
+  begin
+    FPaintedIn := FrameWalk;
+    FReadsFrame := False;
+  end;
   FFrame.Target := ATarget;
   FFrame.Transform := ATransform;
   FFrame.Width := AWidth;
@@ -661,7 +936,7 @@ begin
     Transform.m22 := 1;
     Transform.dx := Left;
     Transform.dy := Top;
-    FOverlay := MakePicture(ACanvas, PlaceOn(Target, Transform, FControl.Width, FControl.Height));
+    FOverlay := MakePicture(ACanvas, PlaceOn(Target, Transform, FControl.Width, FControl.Height), False);
     if FOverlay = nil then
       Exit;
     FOverlay.TakeFrame(Target);
@@ -691,4 +966,7 @@ end;
 
 initialization
   SettleCanvasFrames := SettleFrames;
+  FrameDrawn := TellDrawn;
+  ForgetFrame := Forget;
+  FrameWalkEnds := EndWalk;
 end.
