@@ -1,13 +1,4 @@
-﻿{******************************************************************************}
-{                                                                              }
-{       Delphi network library                                                          }
-{                                                                              }
-{       Copyright (c) 2017 WiNDDRiVER(soulawing@gmail.com)                     }
-{                                                                              }
-{       Homepage: https://github.com/winddriver/Delphi-Cross-Socket            }
-{                                                                              }
-{******************************************************************************}
-unit Net.WebSocketController;
+﻿unit Net.WebSocketController;
 
 {
   어트리뷰트 기반 WebSocket 컨트롤러(HTTP 컨트롤러 Net.HttpController 와 대칭).

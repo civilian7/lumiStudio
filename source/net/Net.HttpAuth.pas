@@ -1,13 +1,4 @@
-﻿{******************************************************************************}
-{                                                                              }
-{       Delphi network library                                                          }
-{                                                                              }
-{       Copyright (c) 2017 WiNDDRiVER(soulawing@gmail.com)                     }
-{                                                                              }
-{       Homepage: https://github.com/winddriver/Delphi-Cross-Socket            }
-{                                                                              }
-{******************************************************************************}
-unit Net.HttpAuth;
+﻿unit Net.HttpAuth;
 
 {
   HTTP 인증 계층.

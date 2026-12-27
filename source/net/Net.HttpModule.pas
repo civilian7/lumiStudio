@@ -1,13 +1,4 @@
-﻿{******************************************************************************}
-{                                                                              }
-{       Delphi network library                                                          }
-{                                                                              }
-{       Copyright (c) 2017 WiNDDRiVER(soulawing@gmail.com)                     }
-{                                                                              }
-{       Homepage: https://github.com/winddriver/Delphi-Cross-Socket            }
-{                                                                              }
-{******************************************************************************}
-unit Net.HttpModule;
+﻿unit Net.HttpModule;
 
 {
   HTTP 모듈 시스템: 라우터/미들웨어를 "자기완결 설치 단위(IHttpModule)"로 패키징하고,

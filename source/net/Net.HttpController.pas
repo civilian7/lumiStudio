@@ -1,13 +1,4 @@
-﻿{******************************************************************************}
-{                                                                              }
-{       Delphi network library                                                          }
-{                                                                              }
-{       Copyright (c) 2017 WiNDDRiVER(soulawing@gmail.com)                     }
-{                                                                              }
-{       Homepage: https://github.com/winddriver/Delphi-Cross-Socket            }
-{                                                                              }
-{******************************************************************************}
-unit Net.HttpController;
+﻿unit Net.HttpController;
 
 {
   어트리뷰트 기반 컨트롤러: 메서드에 [HttpGet('/path')] 등을 달면 RTTI 스캔으로
