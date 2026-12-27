@@ -511,6 +511,9 @@ Speech1.SaveToFile('안내 말씀 드립니다.', 'C:\Temp\notice.wav');
   thread that made the component. A text dropped by `Stop` or by the next `Speak` has no `OnFinish`.
 - A console program uses `WaitFor`; on a form it would freeze the window.
 - `Speak` raises `ESpeech` when the PC has no voice or no sound device.
+- **Other voices**: an `ISpeechEngine` registered with `TSpeech.RegisterEngine` is chosen by `Engine`; empty means the voices of
+  Windows. `TSpeech.Voices(Engine)` lists its voices, `Problem` tells why it cannot be used yet, and `Remote` that the text
+  leaves the PC. None is part of the platform.
 
 ## SQL trace
 

@@ -25,6 +25,7 @@ type
   strict private
     FLog: TStringList;
     FSpeech: TSpeech;
+    procedure Failed(Sender: TObject; const AText, AMessage: string);
     procedure Finished(Sender: TObject; const AText: string);
     procedure Pump(AMilliseconds: Integer; AUntilCount: Integer);
     procedure SpeakInFinish(Sender: TObject; const AText: string);
@@ -54,9 +55,88 @@ type
     procedure Language_ChoosesTheVoice;
     procedure Append_LanguagesKeepTheirVoices;
     procedure Language_NoVoice_Raises;
+    procedure Engine_IsAskedForTheSound;
+    procedure Engine_KeepsTheOrderWithWindows;
+    procedure Engine_StopLetsItGo;
+    procedure Engine_FreedWhileMaking;
+    procedure Engine_Failure_TellsAndGoesOn;
+    procedure Engine_Failure_WithoutAnEvent_Raises;
+    procedure Engine_FallBack_ReadsWithWindows;
+    procedure Engine_Unknown_Raises;
+    procedure Engine_NotReady;
+    procedure Engine_VolumeIsKept;
   end;
 
 implementation
+
+uses
+  System.SyncObjs;
+
+type
+  { half a second of a square wave for each text; 'bad' fails, 'slow' never ends by itself }
+  TFakeEngine = class(TInterfacedObject, ISpeechEngine)
+  public
+    Asked: TSpeechRequest;
+    Reason: string;
+    WasCancelled: Boolean;
+    Threads: TArray<Cardinal>;
+    function Name: string;
+    function Remote: Boolean;
+    function SampleRate: Integer;
+    function Voices: TArray<TSpeechVoiceInfo>;
+    function Problem: string;
+    procedure Synthesize(const ARequest: TSpeechRequest; const ASink: ISpeechSink);
+  end;
+
+function TFakeEngine.Name: string;
+begin
+  Result := 'fake';
+end;
+
+function TFakeEngine.Remote: Boolean;
+begin
+  Result := False;
+end;
+
+function TFakeEngine.SampleRate: Integer;
+begin
+  Result := 24000;
+end;
+
+function TFakeEngine.Voices: TArray<TSpeechVoiceInfo>;
+begin
+  SetLength(Result, 1);
+  Result[0] := Default(TSpeechVoiceInfo);
+  Result[0].Name := 'Square';
+end;
+
+function TFakeEngine.Problem: string;
+begin
+  Result := Reason;
+end;
+
+procedure TFakeEngine.Synthesize(const ARequest: TSpeechRequest; const ASink: ISpeechSink);
+begin
+  Asked := ARequest;
+  Threads := Threads + [GetCurrentThreadId];
+  if ARequest.Text = 'bad' then
+    raise Exception.Create('no such luck');
+
+  var Piece: TBytes;
+  SetLength(Piece, 4800);
+  for var I := 0 to 2399 do
+    PSmallInt(@Piece[I * 2])^ := if (I div 30) mod 2 = 0 then 10000 else -10000;
+  for var I := 1 to 5 do
+  begin
+    Sleep(10);
+    ASink.Write(Piece);
+  end;
+
+  if ARequest.Text = 'slow' then
+    while not ASink.Cancelled do
+      Sleep(5);
+  WasCancelled := ASink.Cancelled;
+end;
 
 const
   Long = '하나 둘 셋 넷 다섯 여섯 일곱 여덟 아홉 열. 하나 둘 셋 넷 다섯 여섯 일곱 여덟 아홉 열.';
@@ -100,6 +180,11 @@ end;
 procedure TSpeechTests.Started(Sender: TObject; const AText: string);
 begin
   FLog.Add('+' + AText);
+end;
+
+procedure TSpeechTests.Failed(Sender: TObject; const AText, AMessage: string);
+begin
+  FLog.Add('error ' + AText + ': ' + AMessage);
 end;
 
 procedure TSpeechTests.Finished(Sender: TObject; const AText: string);
@@ -347,6 +432,8 @@ begin
   Worker.Start;
   Worker.WaitFor;
   Worker.Free;
+  { Windows lets one voice speak at a time: the next test would wait for this one }
+  TSpeech.Instance.Stop;
   Chk.IsTrue(Refused);
 end;
 
@@ -450,6 +537,156 @@ begin
     begin
       FSpeech.Speak('12345', 'xx');
     end, ESpeech);
+end;
+
+{ the engine registered for one test }
+function UseFake(ASpeech: TSpeech): TFakeEngine;
+begin
+  Result := TFakeEngine.Create;
+  TSpeech.RegisterEngine(Result);
+  ASpeech.Engine := 'fake';
+end;
+
+procedure TSpeechTests.Engine_IsAskedForTheSound;
+begin
+  var Fake := UseFake(FSpeech);
+  FSpeech.Voice := 'Square';
+  FSpeech.Rate := 10;
+  FSpeech.Speak('가나다');
+  Pump(5000, 2);
+  AssertEquals('+가나다,-가나다', FLog.CommaText);
+  AssertEquals('ko', Fake.Asked.Language);
+  AssertEquals('Square', Fake.Asked.Voice);
+  AssertEquals(3.0, Fake.Asked.Speed, 0.001);
+  AssertTrue('made on another thread', Fake.Threads[0] <> GetCurrentThreadId);
+  AssertEquals('Square', TSpeech.Voices('fake')[0].Name);
+end;
+
+procedure TSpeechTests.Engine_KeepsTheOrderWithWindows;
+begin
+  UseFake(FSpeech);
+  FSpeech.Append('one');
+  FSpeech.Append('two');
+  FSpeech.Engine := '';
+  FSpeech.Append('three');
+  Pump(15000, MaxInt);
+  var Order := '';
+  for var Line in FLog do
+    if Line.StartsWith('-') then
+      Order := Order + Line.Substring(1) + ' ';
+  AssertEquals('one two three ', Order);
+end;
+
+procedure TSpeechTests.Engine_StopLetsItGo;
+begin
+  var Fake := UseFake(FSpeech);
+  FSpeech.Speak('slow');
+  FSpeech.Append('never');
+  Pump(300, MaxInt);
+  var Watch := TStopwatch.StartNew;
+  FSpeech.Stop;
+  AssertTrue('stopped in ' + IntToStr(Watch.ElapsedMilliseconds), Watch.ElapsedMilliseconds < 1000);
+  AssertFalse(FSpeech.Speaking);
+  FLog.Clear;
+  FSpeech.Speak('after');
+  Pump(5000, 2);
+  AssertEquals('-after', FLog[FLog.Count - 1]);
+  AssertEquals('the cancelled text was not begun', 2, Length(Fake.Threads));
+end;
+
+procedure TSpeechTests.Engine_FreedWhileMaking;
+begin
+  var Fake := UseFake(FSpeech);
+  FSpeech.Speak('slow');
+  Pump(200, MaxInt);
+  var Watch := TStopwatch.StartNew;
+  FreeAndNil(FSpeech);
+  AssertTrue('freed in ' + IntToStr(Watch.ElapsedMilliseconds), Watch.ElapsedMilliseconds < 1500);
+  AssertTrue(Fake.WasCancelled);
+end;
+
+procedure TSpeechTests.Engine_Failure_TellsAndGoesOn;
+begin
+  UseFake(FSpeech);
+  FSpeech.OnError := Failed;
+  FSpeech.Speak('bad');
+  FSpeech.Append('good');
+  Pump(5000, 4);
+  AssertTrue(FLog.Text, FLog.IndexOf('error bad: no such luck') >= 0);
+  AssertTrue(FLog.Text, FLog.IndexOf('-bad') < 0);
+  AssertTrue(FLog.Text, FLog.IndexOf('-good') >= 0);
+end;
+
+procedure TSpeechTests.Engine_Failure_WithoutAnEvent_Raises;
+begin
+  UseFake(FSpeech);
+  try
+    FSpeech.SaveToFile('bad', TPath.Combine(TPath.GetTempPath, 'lumi-bad.wav'));
+    Fail('no exception');
+  except
+    on Error: ESpeech do
+      AssertEquals('no such luck', Error.Message);
+  end;
+end;
+
+procedure TSpeechTests.Engine_FallBack_ReadsWithWindows;
+begin
+  UseFake(FSpeech);
+  FSpeech.FallBack := True;
+  FSpeech.Volume := 100;
+  var FileName := TPath.Combine(TPath.GetTempPath, 'lumi-fallback.wav');
+  FSpeech.SaveToFile('bad', FileName);
+  var Samples := TFile.ReadAllBytes(FileName);
+  TFile.Delete(FileName);
+  AssertEquals(24000, PInteger(@Samples[24])^);
+  var Loud := 0;
+  for var I := 22 to Length(Samples) div 2 - 1 do
+    if Abs(Integer(PSmallInt(@Samples[I * 2])^)) > 1000 then
+      Inc(Loud);
+  AssertTrue('a voice is heard', Loud > 500);
+end;
+
+procedure TSpeechTests.Engine_Unknown_Raises;
+begin
+  FSpeech.Engine := 'nobody';
+  try
+    FSpeech.Speak('text');
+    Fail('no exception');
+  except
+    on Error: ESpeech do
+      AssertTrue(Error.Message, Error.Message.Contains('nobody'));
+  end;
+end;
+
+procedure TSpeechTests.Engine_NotReady;
+begin
+  var Fake := UseFake(FSpeech);
+  Fake.Reason := 'no key';
+  try
+    FSpeech.Speak('text');
+    Fail('no exception');
+  except
+    on Error: ESpeech do
+      AssertEquals('no key', Error.Message);
+  end;
+
+  FSpeech.FallBack := True;
+  FSpeech.Speak('text');
+  Pump(8000, MaxInt);
+  AssertEquals('-text', FLog[FLog.Count - 1]);
+  AssertEquals(0, Length(Fake.Threads));
+end;
+
+procedure TSpeechTests.Engine_VolumeIsKept;
+begin
+  UseFake(FSpeech);
+  FSpeech.Volume := 10;
+  var FileName := TPath.Combine(TPath.GetTempPath, 'lumi-volume.wav');
+  FSpeech.SaveToFile('text', FileName);
+  var Samples := TFile.ReadAllBytes(FileName);
+  TFile.Delete(FileName);
+  AssertEquals(44 + 5 * 4800, Length(Samples));
+  AssertEquals(1000, Integer(PSmallInt(@Samples[44])^));
 end;
 
 initialization

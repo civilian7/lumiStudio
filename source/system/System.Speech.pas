@@ -60,35 +60,94 @@ type
     Name: string;
   end;
 
+  /// <summary>엔진이 읽을 글 하나.</summary>
+  TSpeechRequest = record
+    Text: string;
+    /// <summary><c>ko</c>, <c>en-US</c> ... 비어 있으면 엔진이 글을 보고 정한다.</summary>
+    Language: string;
+    /// <summary>엔진의 목소리 이름. 비면 엔진의 기본 목소리.</summary>
+    Voice: string;
+    /// <summary>-10부터 10. <c>TSpeech.Rate</c> 와 같다.</summary>
+    Rate: Integer;
+    /// <summary><c>Rate</c> 를 배수로: 0 은 1.0, 10 은 3.0, -10 은 약 0.33.</summary>
+    function Speed: Double;
+  end;
+
+  /// <summary>엔진이 만든 소리를 받는 쪽.</summary>
+  ISpeechSink = interface
+    ['{5E0B6E5B-0C0F-4C3B-9D0B-6B8E6B2C7A11}']
+    /// <summary>소리의 다음 조각: 16비트, 모노, 엔진의 <c>SampleRate</c>. 받는 대로 재생한다.</summary>
+    procedure Write(const ASamples: TBytes);
+    /// <summary>더 만들 필요가 없다. 엔진은 만드는 동안 자주 물어보고, True 이면 하던 것을 버리고 돌아온다.</summary>
+    function Cancelled: Boolean;
+  end;
+
+  /// <summary>
+  ///   글을 소리로 바꾸는 것. 이 PC 에서 만들든 서비스를 부르든 모양이 같다. <c>TSpeech.RegisterEngine</c> 으로 등록하고
+  ///   <c>TSpeech.Engine</c> 에 이름을 적어 쓴다.
+  /// </summary>
+  /// <remarks>줄 세우기, 재생, 일시 중지, 음량, 장치, 이벤트는 <c>TSpeech</c> 가 맡는다.</remarks>
+  ISpeechEngine = interface
+    ['{B1C7C1B0-2E53-4B0E-8E0B-3F1D9A6C5D22}']
+    /// <summary><c>TSpeech.Engine</c> 에 적을 이름.</summary>
+    function Name: string;
+    /// <summary>읽을 글을 이 PC 밖으로 보낸다.</summary>
+    function Remote: Boolean;
+    /// <summary>만드는 소리의 초당 표본 수. 바뀌지 않는다.</summary>
+    function SampleRate: Integer;
+    function Voices: TArray<TSpeechVoiceInfo>;
+    /// <summary>지금 쓸 수 없는 까닭(열쇠나 모델이 없음). 쓸 수 있으면 빈 문자열. 바로 답해야 한다.</summary>
+    function Problem: string;
+    /// <summary>소리를 만들어 넘기고, 다 만들면 돌아온다. 뒤 스레드에서, 여러 스레드에서 한꺼번에 불릴 수 있다.</summary>
+    /// <exception cref="Exception">만들지 못했다. 그 메시지가 <c>OnError</c> 로 간다.</exception>
+    procedure Synthesize(const ARequest: TSpeechRequest; const ASink: ISpeechSink);
+  end;
+
   TSpeechEvent = procedure(Sender: TObject; const AText: string) of object;
+  TSpeechErrorEvent = procedure(Sender: TObject; const AText, AMessage: string) of object;
   /// <param name="AStart">지금 읽는 낱말의 자리. 첫 글자가 1.</param>
   TSpeechWordEvent = procedure(Sender: TObject; const AText: string; AStart, ALength: Integer) of object;
 
-  /// <summary>글을 읽는 컴포넌트.</summary>
+  /// <summary>글을 읽는 컴포넌트. Windows 에 들어 있는 음성으로, 또는 <c>Engine</c> 에 적은 엔진으로 읽는다.</summary>
   TSpeech = class(TComponent)
   strict private
+    type
+      TSpokenText = record
+        Text: string;
+        { 엔진이 만드는 소리. Windows 음성이 읽는 글이면 nil }
+        Sound: ISpeechSink;
+      end;
     class var FInstance: TSpeech;
   strict private
     FAppliedOutput: string;
     FAppliedVoice: string;
+    FEngine: string;
+    FFallBack: Boolean;
     FOutput: string;
     FPaused: Boolean;
+    { 엔진들이 만들 차례를 기다리는 줄. 처음 쓸 때 만든다 }
+    FQueue: IInterface;
     FRate: Integer;
     { 읽기를 맡긴 글. 열쇠는 음성이 붙인 번호 }
-    FTexts: TDictionary<Cardinal, string>;
+    FTexts: TDictionary<Cardinal, TSpokenText>;
     FVoice: string;
     FVoiceObject: ISpVoice;
     FVolume: Integer;
     FWindow: HWND;
 
+    FOnError: TSpeechErrorEvent;
     FOnFinish: TSpeechEvent;
     FOnStart: TSpeechEvent;
     FOnWord: TSpeechWordEvent;
+    procedure AppendMade(const AEngine: ISpeechEngine; const AText, ALanguage: string);
+    procedure AppendRead(const AText, AVoiceName, ALanguage: string);
     procedure ApplyOutput;
     procedure DropEvents;
     function  GetSpeaking: Boolean;
     procedure HandleEvents;
     procedure Prepare;
+    function  RequestOf(const AText, ALanguage: string): TSpeechRequest;
+    function  UsableEngine: ISpeechEngine;
     procedure SetPaused(AValue: Boolean);
     procedure SetRate(AValue: Integer);
     procedure SetVolume(AValue: Integer);
@@ -97,6 +156,7 @@ type
   private
     class procedure FreeInstanceObject; static;
   protected
+    procedure DoError(const AText, AMessage: string); virtual;
     procedure DoFinish(const AText: string); virtual;
     procedure DoStart(const AText: string); virtual;
     procedure DoWord(const AText: string; AStart, ALength: Integer); virtual;
@@ -109,8 +169,18 @@ type
     /// <exception cref="ESpeech">메인 스레드가 아니다.</exception>
     class property Instance: TSpeech read GetInstance;
 
-    /// <summary>설치된 음성들. 음성이 없는 PC 에서는 빈 배열.</summary>
-    class function Voices: TArray<TSpeechVoiceInfo>; static;
+    /// <summary>
+    ///   엔진을 더한다. 프로그램이 시작할 때 한 번 하면 모든 <c>TSpeech</c> 가 쓴다. 같은 이름이 있으면 바꾼다.
+    /// </summary>
+    class procedure RegisterEngine(const AEngine: ISpeechEngine); static;
+    class procedure UnregisterEngine(const AName: string); static;
+    /// <summary>등록된 엔진들.</summary>
+    class function Engines: TArray<ISpeechEngine>; static;
+    /// <summary>이름으로 찾는다. 없으면 nil.</summary>
+    class function FindEngine(const AName: string): ISpeechEngine; static;
+
+    /// <summary>설치된 음성들. 음성이 없는 PC 에서는 빈 배열. 엔진의 이름을 적으면 그 엔진의 목소리들.</summary>
+    class function Voices(const AEngine: string = ''): TArray<TSpeechVoiceInfo>; static;
     /// <summary>소리를 낼 장치들.</summary>
     class function Outputs: TArray<TSpeechOutputInfo>; static;
     /// <summary>그 언어의 음성이 있는지. <c>'ko'</c> 처럼 언어만 적어도 된다.</summary>
@@ -133,6 +203,7 @@ type
     /// <summary>소리 대신 WAV 파일(22,050Hz, 16비트, 모노)로 만든다. 다 만들고 돌아온다. 있던 파일은 덮어쓴다.</summary>
     /// <param name="ALanguage"><see cref="Speak"/> 와 같다.</param>
     /// <exception cref="ESpeech">음성이 없거나, 그 언어의 음성이 없거나, 파일을 만들 수 없다.</exception>
+    /// <remarks>엔진으로 만들면 표본 수는 그 엔진의 <c>SampleRate</c> 다.</remarks>
     procedure SaveToFile(const AText, AFileName: string; const ALanguage: string = '');
 
     /// <summary>읽는 중이거나 읽을 것이 남았다. 일시 중지한 동안에도 True.</summary>
@@ -140,6 +211,10 @@ type
     /// <summary>일시 중지. False 로 바꾸면 이어 읽는다.</summary>
     property Paused: Boolean read FPaused write SetPaused;
   published
+    /// <summary>읽을 엔진의 이름. 비면 Windows 에 들어 있는 음성. 다음에 읽을 때부터 쓴다.</summary>
+    property Engine: string read FEngine write FEngine;
+    /// <summary>엔진이 읽지 못하면 그 글을 Windows 음성으로 읽는다. 소리가 나오기 시작한 뒤에 끊긴 글은 다시 읽지 않는다.</summary>
+    property FallBack: Boolean read FFallBack write FFallBack default False;
     /// <summary>소리를 낼 장치의 이름이나 그 일부. 비면, 또는 그 장치가 없으면 Windows 의 기본 장치. 다음에 읽을 때부터 쓴다.</summary>
     property Output: string read FOutput write FOutput;
     /// <summary>빠르기. -10(가장 느림)부터 10(가장 빠름).</summary>
@@ -150,11 +225,14 @@ type
     /// <summary>소리 크기. 0부터 100.</summary>
     property Volume: Integer read FVolume write SetVolume default 100;
 
+    /// <summary>엔진이 글을 읽지 못했을 때. 그 글의 <c>OnFinish</c> 는 오지 않고, 기다리던 다음 글을 이어 읽는다.
+    /// 이 이벤트가 비어 있으면 <c>ESpeech</c> 예외를 낸다.</summary>
+    property OnError: TSpeechErrorEvent read FOnError write FOnError;
     /// <summary>글 하나를 다 읽었을 때. 멈춘 글에는 오지 않는다.</summary>
     property OnFinish: TSpeechEvent read FOnFinish write FOnFinish;
     /// <summary>글 하나를 읽기 시작할 때.</summary>
     property OnStart: TSpeechEvent read FOnStart write FOnStart;
-    /// <summary>낱말을 읽기 시작할 때마다. 읽는 자리를 화면에 표시할 때 쓴다.</summary>
+    /// <summary>낱말을 읽기 시작할 때마다. 읽는 자리를 화면에 표시할 때 쓴다. Windows 음성으로 읽을 때만 온다.</summary>
     property OnWord: TSpeechWordEvent read FOnWord write FOnWord;
   end;
 
@@ -163,6 +241,7 @@ resourcestring
   SSpeechNoLanguage = '이 언어의 음성이 이 PC 에 없습니다: %s';
   SSpeechFailed = '글을 읽을 수 없습니다. (%s)';
   SSpeechNoVoice = '이 PC 에 설치된 음성이 없습니다.';
+  SSpeechNoEngine = '등록되지 않은 음성 엔진입니다: %s';
   SSpeechSaveFailed = '음성 파일을 만들 수 없습니다: %s (%s)';
 
 implementation
@@ -171,6 +250,7 @@ implementation
 uses
   System.Math,
   System.StrUtils,
+  System.SyncObjs,
   System.Lang,
   Winapi.ActiveX,
   Win32.Media.Audio;
@@ -410,6 +490,493 @@ begin
 end;
 {$ENDREGION}
 
+{$REGION '엔진의 소리'}
+
+type
+  { 엔진이 채우고 Windows 의 음성이 제 스레드에서 읽어 가는 소리. 아직 만들지 않은 곳을 읽으면 기다리게 한다. }
+  TSpeechSound = class(TInterfacedObject, ISpeechSink, IStream)
+  strict private
+    FCancelled: Boolean;
+    FData: TBytes;
+    FEnded: Boolean;
+    FLock: TCriticalSection;
+    FMoved: TEvent;
+    FPosition: Int64;
+    FProblem: string;
+    FSize: Int64;
+    FVolume: Integer;
+    function GetProblem: string;
+    function GetSize: Int64;
+  public
+    constructor Create(AVolume: Integer);
+    destructor Destroy; override;
+    { ISpeechSink }
+    procedure Write(const ASamples: TBytes); overload;
+    function  Cancelled: Boolean;
+    { IStream: 음성이 부르는 것은 Read 와 Seek 뿐이다 }
+    function  Read(ABuffer: Pointer; ACount: DWORD; ARead: PDWORD): HRESULT; stdcall;
+    function  Write(ABuffer: Pointer; ACount: DWORD; AWritten: PDWORD): HRESULT; overload; stdcall;
+    function  Seek(AMove: LargeInt; AOrigin: DWORD; out ANewPosition: LargeUInt): HRESULT; stdcall;
+    function  SetSize(ASize: LargeUInt): HRESULT; stdcall;
+    function  CopyTo(ATarget: IStream; ACount: LargeUInt; out ARead: LargeUInt; out AWritten: LargeUInt): HRESULT; stdcall;
+    function  Commit(AFlags: DWORD): HRESULT; stdcall;
+    function  Revert: HRESULT; stdcall;
+    function  LockRegion(AOffset, ACount: LargeUInt; AKind: DWORD): HRESULT; stdcall;
+    function  UnlockRegion(AOffset, ACount: LargeUInt; AKind: DWORD): HRESULT; stdcall;
+    function  Stat(out AStat: TStatStg; AFlags: DWORD): HRESULT; stdcall;
+    function  Clone(out AStream: IStream): HRESULT; stdcall;
+
+    procedure Cancel;
+    { 더 올 것이 없다. AProblem 은 만들지 못한 까닭 }
+    procedure Finish(const AProblem: string);
+    procedure ChangeVolume(AValue: Integer);
+    { 음량을 맞춘 소리 전체 }
+    function  AllSamples: TBytes;
+    property Problem: string read GetProblem;
+    property Size: Int64 read GetSize;
+  end;
+
+  TSpeechWork = record
+    Engine: ISpeechEngine;
+    FallBack: Boolean;
+    Request: TSpeechRequest;
+    Sound: ISpeechSink;
+  end;
+
+  ISpeechQueue = interface
+    ['{7A1E2C7D-54A7-4C0E-9B0E-0E4F7D3B9C33}']
+    procedure Add(const AWork: TSpeechWork);
+    function  WaitIdle(ATimeoutMs: Cardinal): Boolean;
+  end;
+
+  { 소리를 적은 차례대로 하나씩 만든다. 앞의 것을 재생하는 동안 뒤의 것을 만들어 둔다. 스레드는 일이 있을 때만 있다. }
+  TSpeechQueue = class(TInterfacedObject, ISpeechQueue)
+  strict private
+    FIdle: TEvent;
+    FLock: TCriticalSection;
+    FRunning: Boolean;
+    FWorks: TArray<TSpeechWork>;
+    function Take(out AWork: TSpeechWork): Boolean;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    procedure Add(const AWork: TSpeechWork);
+    procedure Run;
+    function  WaitIdle(ATimeoutMs: Cardinal): Boolean;
+  end;
+
+function MonoWave(ARate: Integer): WAVEFORMATEX;
+begin
+  Result := Default(WAVEFORMATEX);
+  Result.wFormatTag := WAVE_FORMAT_PCM;
+  Result.nChannels := 1;
+  Result.nSamplesPerSec := ARate;
+  Result.wBitsPerSample := 16;
+  Result.nBlockAlign := 2;
+  Result.nAvgBytesPerSec := ARate * 2;
+end;
+
+procedure ScaleSamples(ASamples: PSmallInt; ACount: NativeInt; AVolume: Integer);
+begin
+  if AVolume = 100 then
+    Exit;
+
+  for var I := 0 to ACount - 1 do
+  begin
+    ASamples^ := Integer(ASamples^) * AVolume div 100;
+    Inc(ASamples);
+  end;
+end;
+
+{ Windows 음성이 읽은 소리를 ARate 로 }
+function ReadToMemory(const ARequest: TSpeechRequest; ARate: Integer): TBytes;
+begin
+  var Speaker := NewVoice;
+  Check(Speaker.SetRate(ARequest.Rate));
+
+  var Applied := '';
+  ApplyVoice(Speaker, '', ARequest.Language, ARequest.Text, Applied);
+
+  var Memory := TMemoryStream.Create;
+  { 이것이 Memory 를 놓아준다 }
+  var Base: IStream := TStreamAdapter.Create(Memory, soOwned);
+  var Stream: ISpStream;
+  Check(CoCreateInstance(CLSID_SpStream, nil, CLSCTX_ALL, ISpStream, Stream));
+  Check(Stream.SetBaseStream(Base, SPDFID_WaveFormatEx, MonoWave(ARate)));
+  Check(Speaker.SetOutput(Stream, True));
+  Check(Speaker.Speak(PWideChar(ARequest.Text), SPF_IS_NOT_XML, nil));
+
+  SetLength(Result, Memory.Size);
+  if Memory.Size > 0 then
+    Move(Memory.Memory^, Result[0], Memory.Size);
+end;
+
+procedure Produce(const AWork: TSpeechWork);
+begin
+  var Sound := AWork.Sound as TSpeechSound;
+  var Problem := '';
+  try
+    AWork.Engine.Synthesize(AWork.Request, AWork.Sound);
+  except
+    on Error: Exception do
+      Problem := if Error.Message <> '' then Error.Message else Error.ClassName;
+  end;
+
+  if (Problem <> '') and AWork.FallBack and (Sound.Size = 0) and not Sound.Cancelled then
+    try
+      AWork.Sound.Write(ReadToMemory(AWork.Request, AWork.Engine.SampleRate));
+      Problem := '';
+    except
+      on Error: Exception do
+        Problem := Problem + ' / ' + Error.Message;
+    end;
+  Sound.Finish(Problem);
+end;
+
+function TSpeechRequest.Speed: Double;
+begin
+  Result := Power(3, Rate / 10);
+end;
+
+constructor TSpeechSound.Create(AVolume: Integer);
+begin
+  inherited Create;
+
+  FLock := TCriticalSection.Create;
+  FMoved := TEvent.Create(nil, True, False, '');
+  FVolume := AVolume;
+end;
+
+destructor TSpeechSound.Destroy;
+begin
+  FMoved.Free;
+  FLock.Free;
+
+  inherited Destroy;
+end;
+
+procedure TSpeechSound.Write(const ASamples: TBytes);
+begin
+  if ASamples = nil then
+    Exit;
+
+  FLock.Enter;
+  try
+    var Needed := FSize + Length(ASamples);
+    if Needed > Length(FData) then
+      SetLength(FData, Max(Needed, Length(FData) * 2));
+    Move(ASamples[0], FData[FSize], Length(ASamples));
+    FSize := Needed;
+    FMoved.SetEvent;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TSpeechSound.Cancelled: Boolean;
+begin
+  FLock.Enter;
+  Result := FCancelled;
+  FLock.Leave;
+end;
+
+procedure TSpeechSound.Cancel;
+begin
+  FLock.Enter;
+  FCancelled := True;
+  FMoved.SetEvent;
+  FLock.Leave;
+end;
+
+procedure TSpeechSound.Finish(const AProblem: string);
+begin
+  FLock.Enter;
+  try
+    FEnded := True;
+    FProblem := AProblem;
+    FMoved.SetEvent;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TSpeechSound.ChangeVolume(AValue: Integer);
+begin
+  FLock.Enter;
+  FVolume := AValue;
+  FLock.Leave;
+end;
+
+function TSpeechSound.GetProblem: string;
+begin
+  FLock.Enter;
+  Result := FProblem;
+  FLock.Leave;
+end;
+
+function TSpeechSound.GetSize: Int64;
+begin
+  FLock.Enter;
+  Result := FSize;
+  FLock.Leave;
+end;
+
+function TSpeechSound.AllSamples: TBytes;
+begin
+  FLock.Enter;
+  try
+    Result := Copy(FData, 0, FSize and not Int64(1));
+    ScaleSamples(PSmallInt(Pointer(Result)), Length(Result) div 2, FVolume);
+  finally
+    FLock.Leave;
+  end;
+end;
+
+{ 달라는 만큼 차거나 끝날 때까지 기다린다: 덜 주면 음성이 끝난 것으로 안다 }
+function TSpeechSound.Read(ABuffer: Pointer; ACount: DWORD; ARead: PDWORD): HRESULT;
+begin
+  while True do
+  begin
+    FLock.Enter;
+    try
+      var Left := Max(0, FSize - FPosition);
+      if FCancelled or FEnded or (Left >= ACount) then
+      begin
+        var Given: DWORD := if FCancelled then 0 else Min(Left, ACount) and not Int64(1);
+        if Given > 0 then
+        begin
+          Move(FData[FPosition], ABuffer^, Given);
+          { Windows 는 제 음성에만 음량을 맞춘다 }
+          ScaleSamples(ABuffer, Given div 2, FVolume);
+          Inc(FPosition, Given);
+        end;
+        if ARead <> nil then
+          ARead^ := Given;
+        Exit(S_OK);
+      end;
+      FMoved.ResetEvent;
+    finally
+      FLock.Leave;
+    end;
+    FMoved.WaitFor(INFINITE);
+  end;
+end;
+
+function TSpeechSound.Seek(AMove: LargeInt; AOrigin: DWORD; out ANewPosition: LargeUInt): HRESULT;
+begin
+  FLock.Enter;
+  try
+    var Target := AMove;
+    if AOrigin = STREAM_SEEK_CUR then
+      Inc(Target, FPosition)
+    else if AOrigin <> STREAM_SEEK_SET then
+      { 길이는 다 만들기 전에는 모른다 }
+      Exit(E_NOTIMPL);
+    if Target < 0 then
+      Exit(E_INVALIDARG);
+
+    FPosition := Target;
+    if @ANewPosition <> nil then
+      ANewPosition := FPosition;
+    Result := S_OK;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TSpeechSound.Write(ABuffer: Pointer; ACount: DWORD; AWritten: PDWORD): HRESULT;
+begin
+  Result := E_NOTIMPL;
+end;
+
+function TSpeechSound.SetSize(ASize: LargeUInt): HRESULT;
+begin
+  Result := E_NOTIMPL;
+end;
+
+function TSpeechSound.CopyTo(ATarget: IStream; ACount: LargeUInt; out ARead: LargeUInt; out AWritten: LargeUInt): HRESULT;
+begin
+  Result := E_NOTIMPL;
+end;
+
+function TSpeechSound.Commit(AFlags: DWORD): HRESULT;
+begin
+  Result := S_OK;
+end;
+
+function TSpeechSound.Revert: HRESULT;
+begin
+  Result := E_NOTIMPL;
+end;
+
+function TSpeechSound.LockRegion(AOffset, ACount: LargeUInt; AKind: DWORD): HRESULT;
+begin
+  Result := E_NOTIMPL;
+end;
+
+function TSpeechSound.UnlockRegion(AOffset, ACount: LargeUInt; AKind: DWORD): HRESULT;
+begin
+  Result := E_NOTIMPL;
+end;
+
+function TSpeechSound.Stat(out AStat: TStatStg; AFlags: DWORD): HRESULT;
+begin
+  Result := E_NOTIMPL;
+end;
+
+function TSpeechSound.Clone(out AStream: IStream): HRESULT;
+begin
+  Result := E_NOTIMPL;
+end;
+
+constructor TSpeechQueue.Create;
+begin
+  inherited Create;
+
+  FLock := TCriticalSection.Create;
+  FIdle := TEvent.Create(nil, True, True, '');
+end;
+
+destructor TSpeechQueue.Destroy;
+begin
+  FIdle.Free;
+  FLock.Free;
+
+  inherited Destroy;
+end;
+
+procedure TSpeechQueue.Add(const AWork: TSpeechWork);
+begin
+  FLock.Enter;
+  try
+    FWorks := FWorks + [AWork];
+    if FRunning then
+      Exit;
+
+    FRunning := True;
+    FIdle.ResetEvent;
+  finally
+    FLock.Leave;
+  end;
+
+  { 스레드가 이 줄을 붙들고 있다: TSpeech 가 먼저 사라져도 된다 }
+  var Kept: ISpeechQueue := Self;
+  TThread.CreateAnonymousThread(
+    procedure
+    begin
+      (Kept as TSpeechQueue).Run;
+    end).Start;
+end;
+
+function TSpeechQueue.Take(out AWork: TSpeechWork): Boolean;
+begin
+  FLock.Enter;
+  try
+    Result := FWorks <> nil;
+    if Result then
+    begin
+      AWork := FWorks[0];
+      Delete(FWorks, 0, 1);
+    end
+    else
+      FRunning := False;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TSpeechQueue.Run;
+begin
+  var ComStarted := Succeeded(CoInitializeEx(nil, COINIT_MULTITHREADED));
+  try
+    var Work: TSpeechWork;
+    while Take(Work) do
+    begin
+      if not Work.Sound.Cancelled then
+        Produce(Work);
+      Work := Default(TSpeechWork);
+    end;
+  finally
+    if ComStarted then
+      CoUninitialize;
+  end;
+
+  FLock.Enter;
+  try
+    if not FRunning then
+      FIdle.SetEvent;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TSpeechQueue.WaitIdle(ATimeoutMs: Cardinal): Boolean;
+begin
+  Result := FIdle.WaitFor(ATimeoutMs) = wrSignaled;
+end;
+{$ENDREGION}
+
+{$REGION '등록된 엔진'}
+
+var
+  EngineLock: TCriticalSection;
+  EngineList: TArray<ISpeechEngine>;
+
+class procedure TSpeech.RegisterEngine(const AEngine: ISpeechEngine);
+begin
+  EngineLock.Enter;
+  try
+    for var I := 0 to High(EngineList) do
+      if SameText(EngineList[I].Name, AEngine.Name) then
+      begin
+        EngineList[I] := AEngine;
+        Exit;
+      end;
+    EngineList := EngineList + [AEngine];
+  finally
+    EngineLock.Leave;
+  end;
+end;
+
+class procedure TSpeech.UnregisterEngine(const AName: string);
+begin
+  EngineLock.Enter;
+  try
+    for var I := High(EngineList) downto 0 do
+      if SameText(EngineList[I].Name, AName) then
+        Delete(EngineList, I, 1);
+  finally
+    EngineLock.Leave;
+  end;
+end;
+
+class function TSpeech.Engines: TArray<ISpeechEngine>;
+begin
+  EngineLock.Enter;
+  try
+    Result := Copy(EngineList);
+  finally
+    EngineLock.Leave;
+  end;
+end;
+
+class function TSpeech.FindEngine(const AName: string): ISpeechEngine;
+begin
+  for var Engine in Engines do
+    if SameText(Engine.Name, AName) then
+      Exit(Engine);
+
+  Result := nil;
+end;
+
+function NeedEngine(const AName: string): ISpeechEngine;
+begin
+  Result := TSpeech.FindEngine(AName);
+  if Result = nil then
+    raise ESpeech.Create(E_FAIL, Format(SRes(@SSpeechNoEngine), [AName]));
+end;
+{$ENDREGION}
+
 {$REGION 'ESpeech'}
 
 constructor ESpeech.Create(AErrorCode: HRESULT; const AMessage: string);
@@ -426,12 +993,20 @@ constructor TSpeech.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
 
-  FTexts := TDictionary<Cardinal, string>.Create;
+  FTexts := TDictionary<Cardinal, TSpokenText>.Create;
   FVolume := 100;
 end;
 
 destructor TSpeech.Destroy;
 begin
+  { 만들던 것을 먼저 놓게 한다: 음성이 그 소리를 기다리고 있을 수 있다 }
+  if FTexts <> nil then
+    for var Item in FTexts.Values do
+      if Item.Sound <> nil then
+        (Item.Sound as TSpeechSound).Cancel;
+  if FQueue <> nil then
+    (FQueue as ISpeechQueue).WaitIdle(3000);
+
   { 프로그램이 끝나며 COM 이 먼저 꺼졌으면 음성은 이미 내려갔다: 부르지 않고 손만 뗀다 }
   if (FVoiceObject <> nil) and not ComIsOn then
     Pointer(FVoiceObject) := nil;
@@ -466,8 +1041,11 @@ begin
   FreeAndNil(FInstance);
 end;
 
-class function TSpeech.Voices: TArray<TSpeechVoiceInfo>;
+class function TSpeech.Voices(const AEngine: string): TArray<TSpeechVoiceInfo>;
 begin
+  if AEngine <> '' then
+    Exit(NeedEngine(AEngine).Voices);
+
   NeedCom;
   var List: TArray<TSpeechVoiceInfo> := nil;
   EachVoice(
@@ -556,21 +1134,86 @@ begin
   Append(AText, ALanguage);
 end;
 
+{ 읽을 엔진. nil 이면 Windows 음성 }
+function TSpeech.UsableEngine: ISpeechEngine;
+begin
+  if FEngine = '' then
+    Exit(nil);
+
+  Result := NeedEngine(FEngine);
+  var Reason := Result.Problem;
+  if Reason = '' then
+    Exit;
+  if not FFallBack then
+    raise ESpeech.Create(E_FAIL, Reason);
+
+  Result := nil;
+end;
+
+function TSpeech.RequestOf(const AText, ALanguage: string): TSpeechRequest;
+begin
+  Result.Text := AText;
+  Result.Language := if (ALanguage = '') and HasHangul(AText) then 'ko' else ALanguage;
+  Result.Voice := FVoice;
+  Result.Rate := FRate;
+end;
+
 procedure TSpeech.Append(const AText, ALanguage: string);
 begin
   if AText.Trim = '' then
     Exit;
 
+  var Maker := UsableEngine;
   Prepare;
   { 장치를 바꾸면 읽던 것이 끊긴다: 읽을 것이 없을 때만 }
   if WaitFor(0) then
     ApplyOutput;
 
-  ApplyVoice(FVoiceObject, FVoice, ALanguage, AText, FAppliedVoice);
+  if Maker <> nil then
+    AppendMade(Maker, AText, ALanguage)
+  else
+    { Voice 는 엔진의 목소리 이름이다 }
+    AppendRead(AText, if FEngine = '' then FVoice else '', ALanguage);
+end;
+
+procedure TSpeech.AppendRead(const AText, AVoiceName, ALanguage: string);
+begin
+  ApplyVoice(FVoiceObject, AVoiceName, ALanguage, AText, FAppliedVoice);
 
   var Number: Cardinal := 0;
   Check(FVoiceObject.Speak(PWideChar(AText), SPF_ASYNC or SPF_IS_NOT_XML, @Number));
-  FTexts.AddOrSetValue(Number, AText);
+
+  var Item := Default(TSpokenText);
+  Item.Text := AText;
+  FTexts.AddOrSetValue(Number, Item);
+end;
+
+{ 소리는 아직 없지만 재생할 줄에는 바로 선다. 그래서 순서, 일시 중지, 이벤트가 Windows 음성으로 읽을 때와 같다. }
+procedure TSpeech.AppendMade(const AEngine: ISpeechEngine; const AText, ALanguage: string);
+begin
+  var Sound := TSpeechSound.Create(FVolume);
+  var Item: TSpokenText;
+  Item.Text := AText;
+  Item.Sound := Sound;
+
+  var Base: IStream := Sound;
+  var Stream: ISpStream;
+  Check(CoCreateInstance(CLSID_SpStream, nil, CLSCTX_ALL, ISpStream, Stream));
+  Check(Stream.SetBaseStream(Base, SPDFID_WaveFormatEx, MonoWave(AEngine.SampleRate)));
+
+  var Number: Cardinal := 0;
+  Check(FVoiceObject.SpeakStream(Stream, SPF_ASYNC, @Number));
+  FTexts.AddOrSetValue(Number, Item);
+
+  if FQueue = nil then
+    FQueue := TSpeechQueue.Create as ISpeechQueue;
+
+  var Work: TSpeechWork;
+  Work.Engine := AEngine;
+  Work.FallBack := FFallBack;
+  Work.Request := RequestOf(AText, ALanguage);
+  Work.Sound := Item.Sound;
+  (FQueue as ISpeechQueue).Add(Work);
 end;
 
 procedure TSpeech.Stop;
@@ -578,6 +1221,9 @@ begin
   if FVoiceObject = nil then
     Exit;
 
+  for var Item in FTexts.Values do
+    if Item.Sound <> nil then
+      (Item.Sound as TSpeechSound).Cancel;
   FTexts.Clear;
   FVoiceObject.Speak(nil, SPF_ASYNC or SPF_PURGEBEFORESPEAK, nil);
   { 일시 중지한 채로 버리면 다음 글도 나오지 않는다 }
@@ -596,22 +1242,75 @@ begin
   Result := (FTexts.Count > 0) and not WaitFor(0);
 end;
 
+{ 엔진이 만든 소리를 WAV 로 }
+procedure SaveWave(const ASamples: TBytes; ARate: Integer; const AFileName: string);
+type
+  TWaveHead = packed record
+    Riff: array[0..3] of AnsiChar;
+    RiffSize: Cardinal;
+    WaveMark, FormatMark: array[0..3] of AnsiChar;
+    FormatSize: Cardinal;
+    Kind, Channels: Word;
+    Rate, BytesPerSecond: Cardinal;
+    BlockAlign, Bits: Word;
+    DataMark: array[0..3] of AnsiChar;
+    DataSize: Cardinal;
+  end;
+begin
+  var Head: TWaveHead;
+  Head.Riff := 'RIFF';
+  Head.RiffSize := SizeOf(Head) - 8 + Length(ASamples);
+  Head.WaveMark := 'WAVE';
+  Head.FormatMark := 'fmt ';
+  Head.FormatSize := 16;
+  Head.Kind := WAVE_FORMAT_PCM;
+  Head.Channels := 1;
+  Head.Rate := ARate;
+  Head.BytesPerSecond := ARate * 2;
+  Head.BlockAlign := 2;
+  Head.Bits := 16;
+  Head.DataMark := 'data';
+  Head.DataSize := Length(ASamples);
+
+  try
+    var Target := autofree TFileStream.Create(AFileName, fmCreate);
+    Target.WriteBuffer(Head, SizeOf(Head));
+    if ASamples <> nil then
+      Target.WriteBuffer(ASamples[0], Length(ASamples));
+  except
+    on Error: EStreamError do
+      raise ESpeech.Create(E_FAIL, Format(SRes(@SSpeechSaveFailed), [AFileName, Error.Message]));
+  end;
+end;
+
 procedure TSpeech.SaveToFile(const AText, AFileName, ALanguage: string);
 begin
+  var Maker := UsableEngine;
+  if Maker <> nil then
+  begin
+    NeedCom;
+    var Work: TSpeechWork;
+    var Sound := TSpeechSound.Create(FVolume);
+    Work.Sound := Sound;
+    Work.Engine := Maker;
+    Work.FallBack := FFallBack;
+    Work.Request := RequestOf(AText, ALanguage);
+    Produce(Work);
+    if Sound.Problem <> '' then
+      raise ESpeech.Create(E_FAIL, Sound.Problem);
+
+    SaveWave(Sound.AllSamples, Maker.SampleRate, AFileName);
+    Exit;
+  end;
+
   var Speaker := NewVoice;
   Check(Speaker.SetRate(FRate));
   Check(Speaker.SetVolume(FVolume));
 
   var Applied := '';
-  ApplyVoice(Speaker, FVoice, ALanguage, AText, Applied);
+  ApplyVoice(Speaker, if FEngine = '' then FVoice else '', ALanguage, AText, Applied);
 
-  var Wave := Default(WAVEFORMATEX);
-  Wave.wFormatTag := WAVE_FORMAT_PCM;
-  Wave.nChannels := 1;
-  Wave.nSamplesPerSec := WaveRate;
-  Wave.wBitsPerSample := 16;
-  Wave.nBlockAlign := 2;
-  Wave.nAvgBytesPerSec := WaveRate * 2;
+  var Wave := MonoWave(WaveRate);
 
   var Stream: ISpStream;
   Check(CoCreateInstance(CLSID_SpStream, nil, CLSCTX_ALL, ISpStream, Stream));
@@ -656,6 +1355,9 @@ begin
   FVolume := EnsureRange(AValue, 0, 100);
   if FVoiceObject <> nil then
     FVoiceObject.SetVolume(FVolume);
+  for var Item in FTexts.Values do
+    if Item.Sound <> nil then
+      (Item.Sound as TSpeechSound).ChangeVolume(FVolume);
 end;
 
 procedure TSpeech.WndProc(var AMessage: TMessage);
@@ -683,20 +1385,24 @@ begin
   begin
     Fetched := 0;
 
-    var Text: string;
-    if not FTexts.TryGetValue(Event.ulStreamNum, Text) then
+    var Item: TSpokenText;
+    if not FTexts.TryGetValue(Event.ulStreamNum, Item) then
       Continue;
 
     case Event._bitfield and $FFFF of
       SPEI_START_INPUT_STREAM:
-        DoStart(Text);
+        DoStart(Item.Text);
       SPEI_END_INPUT_STREAM:
         begin
           FTexts.Remove(Event.ulStreamNum);
-          DoFinish(Text);
+          var Problem := if Item.Sound = nil then '' else (Item.Sound as TSpeechSound).Problem;
+          if Problem = '' then
+            DoFinish(Item.Text)
+          else
+            DoError(Item.Text, Problem);
         end;
       SPEI_WORD_BOUNDARY:
-        DoWord(Text, Integer(Event.lParam) + 1, Integer(Event.wParam));
+        DoWord(Item.Text, Integer(Event.lParam) + 1, Integer(Event.wParam));
     end;
   end;
 end;
@@ -705,6 +1411,19 @@ procedure TSpeech.DoStart(const AText: string);
 begin
   if Assigned(FOnStart) then
     FOnStart(Self, AText);
+end;
+
+procedure TSpeech.DoError(const AText, AMessage: string);
+begin
+  if Assigned(FOnError) then
+  begin
+    FOnError(Self, AText, AMessage);
+    Exit;
+  end;
+
+  { 예외가 지나가도 남은 이벤트를 마저 꺼내게 }
+  PostMessage(FWindow, WM_SPEECH, 0, 0);
+  raise ESpeech.Create(E_FAIL, AMessage);
 end;
 
 procedure TSpeech.DoFinish(const AText: string);
@@ -722,18 +1441,22 @@ end;
 
 { the messages in the current language (an rtl unit: registered here, not by a package's Consts unit) }
 var
-  SpeechResStrings: array[0..4] of TResStringItem;
+  SpeechResStrings: array[0..5] of TResStringItem;
 
 initialization
+  EngineLock := TCriticalSection.Create;
   SpeechResStrings[0].Res := @SSpeechFailed; SpeechResStrings[0].Name := 'SSpeechFailed';
   SpeechResStrings[1].Res := @SSpeechNoVoice; SpeechResStrings[1].Name := 'SSpeechNoVoice';
   SpeechResStrings[2].Res := @SSpeechSaveFailed; SpeechResStrings[2].Name := 'SSpeechSaveFailed';
   SpeechResStrings[3].Res := @SSpeechMainThread; SpeechResStrings[3].Name := 'SSpeechMainThread';
   SpeechResStrings[4].Res := @SSpeechNoLanguage; SpeechResStrings[4].Name := 'SSpeechNoLanguage';
+  SpeechResStrings[5].Res := @SSpeechNoEngine; SpeechResStrings[5].Name := 'SSpeechNoEngine';
   RegisterLangStrings('System.Speech', SpeechResStrings);
 
 finalization
   TSpeech.FreeInstanceObject;
+  EngineList := nil;
+  FreeAndNil(EngineLock);
   UnregisterLangStrings(SpeechResStrings);
 
 end.
