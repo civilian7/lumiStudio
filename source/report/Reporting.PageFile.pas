@@ -43,6 +43,8 @@ uses
   System.Variants,
   System.ZLib,
   System.Generics.Collections,
+  Data.FmtBcd,
+  Reporting.Numbers,
   Reporting.Model,
   Reporting.Fonts,
   Reporting.Engine;
@@ -216,7 +218,8 @@ begin
       varBoolean: Kind := vkBoolean;
       varSingle, varDouble: Kind := vkFloat;
     else
-      Kind := vkText;
+      { more digits than a number of the file keeps: their text, as an Excel cell has them too }
+      Kind := if VarIsFMTBcd(AValue) and not ReportValueIsLong(AValue) then vkFloat else vkText;
     end;
   var Place: Byte := Ord(Kind);
   Small(Place, Ord(High(TValueKind)));
@@ -263,7 +266,8 @@ begin
       end;
     vkText:
       begin
-        var Written := if FIsReading then '' else VarToStr(AValue);
+        var Written := if FIsReading then '' else if VarIsFMTBcd(AValue) then ReportNumberText(AValue) else
+          VarToStr(AValue);
         Text(Written);
         if FIsReading then
           AValue := Written;

@@ -24,6 +24,7 @@ uses
   System.Variants,
   System.Math,
   System.DateUtils,
+  Reporting.Numbers,
   Reporting.Expressions;
 {$ENDREGION}
 
@@ -144,7 +145,7 @@ begin
 end;
 
 { 1234.5 -> one thousand two hundred thirty-four dollars and fifty cents; the units as given, in the singular }
-function MoneyInEnglish(AValue: Double; const AMajor, AMinor: string): string;
+function MoneyInEnglish(const AValue: Variant; const AMajor, AMinor: string): string;
 
   function Counted(ACount: Int64; const AUnit: string): string;
   begin
@@ -152,7 +153,8 @@ function MoneyInEnglish(AValue: Double; const AMajor, AMinor: string): string;
   end;
 
 begin
-  var Cents: Int64 := Round(Abs(AValue) * 100);
+  var Cents: Int64 := if ReportValueIsExact(AValue) then
+    Abs(ReportWholeOf(ReportRounded(ReportExactOf(AValue) * 100, 0, rrHalfUp))) else Round(Abs(Double(AValue)) * 100);
   Result := Counted(Cents div 100, AMajor);
   if (Cents mod 100 > 0) and (AMinor <> '') then
     Result := Result + ' and ' + Counted(Cents mod 100, AMinor);
@@ -185,6 +187,19 @@ begin
     Double(ReportNumberOf(AArguments[APlace])) else ADefault;
 end;
 
+{ with all its digits; null is 0 }
+function ValueAt(const AArguments: TArray<Variant>; APlace: Integer): Variant;
+begin
+  Result := ReportNumberOf(AArguments[APlace]);
+  if ReportValueIsNull(Result) then
+    Result := 0;
+end;
+
+function IsExactAt(const AArguments: TArray<Variant>; APlace: Integer): Boolean;
+begin
+  Result := ReportValueIsExact(ValueAt(AArguments, APlace));
+end;
+
 function WholeAt(const AArguments: TArray<Variant>; APlace: Integer; ADefault: Integer = 0): Integer;
 begin
   Result := Trunc(NumberAt(AArguments, APlace, ADefault));
@@ -207,8 +222,8 @@ begin
     Exit(False);
   if VarIsStr(AValue) then
   begin
-    var Number: Double;
-    Exit(TryStrToFloat(Trim(VarToStr(AValue)), Number, TFormatSettings.Invariant));
+    var Number: Variant;
+    Exit(TryReportNumber(VarToStr(AValue), Number));
   end;
   Result := VarIsNumeric(AValue);
 end;
@@ -283,9 +298,9 @@ begin
   end;
 end;
 
-function Grouped(AValue: Double; ADigits: Integer): string;
+function Grouped(const AValue: Variant; ADigits: Integer): string;
 begin
-  Result := FormatFloat('#,##0' + (if ADigits > 0 then '.' + StringOfChar('0', ADigits) else ''), AValue);
+  Result := FormatReportNumber(AValue, '#,##0' + (if ADigits > 0 then '.' + StringOfChar('0', ADigits) else ''));
 end;
 
 type
@@ -431,13 +446,15 @@ end;
 
 procedure RegisterNumbers;
 
-  procedure Scaled(const AName: string; const ABody: TNumberFunction);
+  procedure Scaled(const AName: string; ARounding: TReportRounding; const ABody: TNumberFunction);
   begin
     RegisterReportFunction(AName, 1, 2,
       function(const A: TArray<Variant>): Variant
       begin
         if ReportValueIsNull(A[0]) then
           Exit(Null);
+        if IsExactAt(A, 0) then
+          Exit(ReportRounded(ValueAt(A, 0), WholeAt(A, 1), ARounding));
         var Factor: Double := Power(10, WholeAt(A, 1));
         { through 12 digits: 1.1 * 100 is not 110.00000000000001 }
         Result := NumberValue(ABody(RoundTo(NumberAt(A, 0) * Factor, -9)) / Factor);
@@ -445,17 +462,22 @@ procedure RegisterNumbers;
   end;
 
 begin
-  Scaled('CEILING', function(AValue: Double): Double begin Result := Ceil(AValue); end);
-  Scaled('FLOOR', function(AValue: Double): Double begin Result := Floor(AValue); end);
+  Scaled('CEILING', rrCeiling, function(AValue: Double): Double begin Result := Ceil(AValue); end);
+  Scaled('FLOOR', rrFloor, function(AValue: Double): Double begin Result := Floor(AValue); end);
   { away from zero and towards it, as a spreadsheet's }
-  Scaled('ROUNDUP',
+  Scaled('ROUNDUP', rrUp,
     function(AValue: Double): Double
     begin
       Result := if AValue >= 0 then Ceil(AValue) else Floor(AValue);
     end);
-  Scaled('ROUNDDOWN', function(AValue: Double): Double begin Result := Int(AValue); end);
+  Scaled('ROUNDDOWN', rrDown, function(AValue: Double): Double begin Result := Int(AValue); end);
 
-  Number('INT', function(AValue: Double): Double begin Result := Floor(AValue); end);
+  RegisterReportFunction('INT', 1, 1,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := if ReportValueIsNull(A[0]) then Null else
+        (if IsExactAt(A, 0) then ReportRounded(ValueAt(A, 0), 0, rrFloor) else NumberValue(Floor(NumberAt(A, 0))));
+    end, fkNumber, 'INT(number)');
   Number('SIGN', function(AValue: Double): Double begin Result := Sign(AValue); end);
   Number('SQRT', function(AValue: Double): Double begin Result := Sqrt(AValue); end);
   Number('EXP', function(AValue: Double): Double begin Result := Exp(AValue); end);
@@ -491,13 +513,17 @@ begin
     begin
       if AnyNull(A) or (NumberAt(A, 1) = 0) then
         Exit(Null);
+      if IsExactAt(A, 0) or IsExactAt(A, 1) then
+        Exit(ValueAt(A, 0) - ValueAt(A, 1) * ReportQuotient(ValueAt(A, 0), ValueAt(A, 1), rrFloor));
       var Divisor := NumberAt(A, 1);
       Result := NumberValue(NumberAt(A, 0) - Divisor * Floor(NumberAt(A, 0) / Divisor));
     end, fkNumber, 'MOD(number, divisor)');
   RegisterReportFunction('DIV', 2, 2,
     function(const A: TArray<Variant>): Variant
     begin
-      Result := if AnyNull(A) or (NumberAt(A, 1) = 0) then Null else
+      if AnyNull(A) or (NumberAt(A, 1) = 0) then
+        Exit(Null);
+      Result := if IsExactAt(A, 0) or IsExactAt(A, 1) then ReportQuotient(ValueAt(A, 0), ValueAt(A, 1), rrDown) else
         NumberValue(Int(NumberAt(A, 0) / NumberAt(A, 1)));
     end, fkNumber, 'DIV(number, divisor)');
   { a division that does not stop the report: by zero or by null the default (null without one) }
@@ -506,7 +532,7 @@ begin
     begin
       if ReportValueIsNull(A[0]) or ReportValueIsNull(A[1]) or (NumberAt(A, 1) = 0) then
         Exit(if Length(A) > 2 then A[2] else Null);
-      Result := NumberAt(A, 0) / NumberAt(A, 1);
+      Result := ReportDivided(ValueAt(A, 0), ValueAt(A, 1));
     end, fkNumber, 'SAFEDIV(number, divisor, default)');
   { PERCENT(30, 120) -> 25 }
   RegisterReportFunction('PERCENT', 2, 3,
@@ -792,20 +818,20 @@ begin
   RegisterReportFunction('FORMATNUMBER', 1, 2,
     function(const A: TArray<Variant>): Variant
     begin
-      Result := if ReportValueIsNull(A[0]) then '' else Grouped(NumberAt(A, 0), WholeAt(A, 1));
+      Result := if ReportValueIsNull(A[0]) then '' else Grouped(ValueAt(A, 0), WholeAt(A, 1));
     end, fkFormat, 'FORMATNUMBER(number, digits)');
   { with the machine's sign of money }
   RegisterReportFunction('FORMATCURRENCY', 1, 2,
     function(const A: TArray<Variant>): Variant
     begin
       Result := if ReportValueIsNull(A[0]) then '' else
-        FormatSettings.CurrencyString + Grouped(NumberAt(A, 0), WholeAt(A, 1, FormatSettings.CurrencyDecimals));
+        FormatSettings.CurrencyString + Grouped(ValueAt(A, 0), WholeAt(A, 1, FormatSettings.CurrencyDecimals));
     end, fkFormat, 'FORMATCURRENCY(number, digits)');
   { 0.256 -> 25.6% }
   RegisterReportFunction('FORMATPERCENT', 1, 2,
     function(const A: TArray<Variant>): Variant
     begin
-      Result := if ReportValueIsNull(A[0]) then '' else Grouped(NumberAt(A, 0) * 100, WholeAt(A, 1)) + '%';
+      Result := if ReportValueIsNull(A[0]) then '' else Grouped(ValueAt(A, 0) * 100, WholeAt(A, 1)) + '%';
     end, fkFormat, 'FORMATPERCENT(number, digits)');
   RegisterReportFunction('FORMATDATE', 1, 2,
     function(const A: TArray<Variant>): Variant
@@ -825,14 +851,14 @@ begin
         Exit(ReportNumberOf(A[0]));
       { "1,234.50" as people write it }
       var Text := StringReplace(Trim(VarToStr(A[0])), ',', '', [rfReplaceAll]);
-      var Number: Double;
-      Result := if TryStrToFloat(Text, Number, TFormatSettings.Invariant) then NumberValue(Number) else
-        (if Length(A) > 1 then A[1] else Null);
+      var Number: Variant;
+      Result := if TryReportNumber(Text, Number) then (if ReportValueIsExact(Number) then Number else NumberValue(Number))
+        else (if Length(A) > 1 then A[1] else Null);
     end, fkConvert, 'TONUMBER(value, default)');
   RegisterReportFunction('TOINT', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
-      Result := if IsNumberText(A[0]) then Variant(Int64(Trunc(Double(ReportNumberOf(A[0]))))) else Null;
+      Result := if IsNumberText(A[0]) then Variant(ReportWholeOf(ReportNumberOf(A[0]))) else Null;
     end, fkConvert, 'TOINT(value)');
   RegisterReportFunction('TOTEXT', 1, 2,
     function(const A: TArray<Variant>): Variant
@@ -863,18 +889,18 @@ begin
   RegisterReportFunction('TOWORDS', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
-      Result := if ReportValueIsNull(A[0]) then '' else NumberInEnglish(Trunc(NumberAt(A, 0)));
+      Result := if ReportValueIsNull(A[0]) then '' else NumberInEnglish(ReportWholeOf(ValueAt(A, 0)));
     end, fkConvert, 'TOWORDS(number)');
   RegisterReportFunction('HEX', 1, 2,
     function(const A: TArray<Variant>): Variant
     begin
-      Result := if ReportValueIsNull(A[0]) then '' else IntToHex(Int64(Trunc(NumberAt(A, 0))), Max(WholeAt(A, 1, 1), 1));
+      Result := if ReportValueIsNull(A[0]) then '' else IntToHex(ReportWholeOf(ValueAt(A, 0)), Max(WholeAt(A, 1, 1), 1));
     end, fkConvert, 'HEX(number, digits)');
   { 금일만이천원: without a gap, so that nothing can be written in }
   RegisterReportFunction('KOREANWON', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
-      Result := if ReportValueIsNull(A[0]) then '' else '금' + NumberInKorean(Trunc(NumberAt(A, 0))) + '원';
+      Result := if ReportValueIsNull(A[0]) then '' else '금' + NumberInKorean(ReportWholeOf(ValueAt(A, 0))) + '원';
     end, fkConvert, 'KOREANWON(number)');
   { 일금일만이천원정: as a receipt or a contract writes it, without a gap a figure could be written into. The words
     before and after may be given }
@@ -882,44 +908,44 @@ begin
     function(const A: TArray<Variant>): Variant
     begin
       Result := if ReportValueIsNull(A[0]) then '' else
-        TextAt(A, 1, '일금') + NumberInKorean(Trunc(NumberAt(A, 0))) + TextAt(A, 2, '원정');
+        TextAt(A, 1, '일금') + NumberInKorean(ReportWholeOf(ValueAt(A, 0))) + TextAt(A, 2, '원정');
     end, fkConvert, 'KOREANMONEY(number, before, after)');
   { 金壹萬貳阡원整 }
   RegisterReportFunction('HANJAMONEY', 1, 3,
     function(const A: TArray<Variant>): Variant
     begin
       Result := if ReportValueIsNull(A[0]) then '' else
-        TextAt(A, 1, '金') + NumberInHanja(Trunc(NumberAt(A, 0))) + TextAt(A, 2, '원整');
+        TextAt(A, 1, '金') + NumberInHanja(ReportWholeOf(ValueAt(A, 0))) + TextAt(A, 2, '원整');
     end, fkConvert, 'HANJAMONEY(number, before, after)');
   { 1억2345만6789 }
   RegisterReportFunction('KOREANUNIT', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
-      Result := if ReportValueIsNull(A[0]) then '' else NumberInKoreanUnits(Trunc(NumberAt(A, 0)));
+      Result := if ReportValueIsNull(A[0]) then '' else NumberInKoreanUnits(ReportWholeOf(ValueAt(A, 0)));
     end, fkConvert, 'KOREANUNIT(number)');
   { 12,000원 }
   RegisterReportFunction('WON', 1, 2,
     function(const A: TArray<Variant>): Variant
     begin
-      Result := if ReportValueIsNull(A[0]) then '' else Grouped(NumberAt(A, 0), 0) + TextAt(A, 1, '원');
+      Result := if ReportValueIsNull(A[0]) then '' else Grouped(ValueAt(A, 0), 0) + TextAt(A, 1, '원');
     end, fkConvert, 'WON(number, unit)');
   { ₩1,230,000.-: the sign before and the stroke after close the figure on both sides }
   RegisterReportFunction('WONSIGN', 1, 2,
     function(const A: TArray<Variant>): Variant
     begin
-      Result := if ReportValueIsNull(A[0]) then '' else TextAt(A, 1, #$20A9) + Grouped(NumberAt(A, 0), 0) + '.-';
+      Result := if ReportValueIsNull(A[0]) then '' else TextAt(A, 1, #$20A9) + Grouped(ValueAt(A, 0), 0) + '.-';
     end, fkConvert, 'WONSIGN(number, sign)');
   { twelve dollars and fifty cents; the units in the singular, dollar and cent without them }
   RegisterReportFunction('MONEYWORDS', 1, 3,
     function(const A: TArray<Variant>): Variant
     begin
       Result := if ReportValueIsNull(A[0]) then '' else
-        MoneyInEnglish(NumberAt(A, 0), TextAt(A, 1, 'dollar'), TextAt(A, 2, 'cent'));
+        MoneyInEnglish(ValueAt(A, 0), TextAt(A, 1, 'dollar'), TextAt(A, 2, 'cent'));
     end, fkConvert, 'MONEYWORDS(number, major, minor)');
   RegisterReportFunction('HANJA', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
-      Result := if ReportValueIsNull(A[0]) then '' else NumberInHanja(Trunc(NumberAt(A, 0)));
+      Result := if ReportValueIsNull(A[0]) then '' else NumberInHanja(ReportWholeOf(ValueAt(A, 0)));
     end, fkConvert, 'HANJA(number)');
 end;
 
