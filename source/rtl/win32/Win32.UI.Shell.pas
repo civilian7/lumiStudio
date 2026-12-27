@@ -10,7 +10,7 @@ unit Win32.UI.Shell;
 interface
 
 uses
-  System.Internal.SharedTypes, Win32.Core.Shell, Win32.Foundation, Win32.Graphics.Gdi, Win32.Graphics.GdiPlus, Win32.NetworkManagement.WNet, Win32.Security, Win32.System.Com.Urlmon, Win32.System.IO, Win32.System.Registry, Win32.Types;
+  System.Internal.SharedTypes, Win32.Core.Shell, Win32.Foundation, Win32.Graphics.Gdi, Win32.Graphics.GdiPlus, Win32.NetworkManagement.WNet, Win32.Security, Win32.System.IO, Win32.System.Registry, Win32.Types;
 
 {$PACKRECORDS C}
 

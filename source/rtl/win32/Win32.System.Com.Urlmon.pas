@@ -10,27 +10,14 @@ unit Win32.System.Com.Urlmon;
 interface
 
 uses
-  System.Internal.SharedTypes, Win32.Foundation, Win32.Types;
+  System.Internal.SharedTypes, Win32.Core.Shell, Win32.Foundation, Win32.Types;
 
 {$PACKRECORDS C}
 
 type
-  PSOFTDISTINFO = ^SOFTDISTINFO;
-  SOFTDISTINFO = record
-    cbSize: Cardinal;
-    dwFlags: Cardinal;
-    dwAdState: Cardinal;
-    szTitle: PWSTR;
-    szAbstract: PWSTR;
-    szHREF: PWSTR;
-    dwInstalledVersionMS: Cardinal;
-    dwInstalledVersionLS: Cardinal;
-    dwUpdateVersionMS: Cardinal;
-    dwUpdateVersionLS: Cardinal;
-    dwAdvertisedVersionMS: Cardinal;
-    dwAdvertisedVersionLS: Cardinal;
-    dwReserved: Cardinal;
-  end;
+  PSOFTDISTINFO = Win32.Core.Shell.PSOFTDISTINFO;
+  SOFTDISTINFO = Win32.Core.Shell.SOFTDISTINFO;
+  IInternetSecurityManager = Win32.Core.Shell.IInternetSecurityManager;
 
 
 implementation

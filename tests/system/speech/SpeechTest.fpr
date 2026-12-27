@@ -1,0 +1,15 @@
+program SpeechTest;
+
+{ TSpeech (rtlwinx): the voices of Windows. Speaking is tried at volume 0; the rest goes to WAV files under out. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  SpeechTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

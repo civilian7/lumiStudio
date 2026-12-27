@@ -30,7 +30,8 @@ PACKAGES = [
     # the monitors of the system
     ('rtlwinx', 'source/rtl/rtlwinx.fpk', 'System.MonitorsReg', [
         ('System', [('System.FolderMonitor', 'TFolderMonitor', 'FolderMonitor'),
-                    ('System.Services', 'TServiceMonitor', 'ServiceMonitor')]),
+                    ('System.Services', 'TServiceMonitor', 'ServiceMonitor'),
+                    ('System.Speech', 'TSpeech', 'Speech')]),
     ]),
     ('dbrtl', 'source/rtl/dbrtl.fpk', 'Data.DBReg', [
         ('Data Access', [('Data.DB', 'TDataSource', 'DataSource')]),
@@ -210,6 +211,7 @@ DESCRIPTIONS = {
                        'Reports the files created, changed, deleted and renamed under a folder.'),
     'TServiceMonitor': ('Windows 서비스의 상태가 바뀌면 알립니다.',
                         'Reports when the state of a Windows service changes.'),
+    'TSpeech': ('Windows 에 들어 있는 음성으로 글을 읽습니다.', 'Reads text aloud with the voices built into Windows.'),
     # vcl
     'TLabel': ('글자를 보여 줍니다. 입력은 받지 않습니다.', 'Shows text; takes no input.'),
     'TPanel': ('다른 컨트롤을 담는 패널입니다.', 'A container for other controls.'),

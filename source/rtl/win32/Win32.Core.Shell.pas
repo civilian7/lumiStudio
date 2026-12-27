@@ -1584,6 +1584,7 @@ type
   PCREATEFILE3_EXTENDED_PARAMETERS = ^CREATEFILE3_EXTENDED_PARAMETERS;
   PENCRYPTION_CERTIFICATE_HASH_LIST = ^ENCRYPTION_CERTIFICATE_HASH_LIST;
   PPENCRYPTION_CERTIFICATE_HASH_LIST = ^PENCRYPTION_CERTIFICATE_HASH_LIST;
+  PSOFTDISTINFO = ^SOFTDISTINFO;
   PPOINTER_INFO = ^POINTER_INFO;
   PINPUT_TRANSFORM = ^INPUT_TRANSFORM;
   PPOINTER_PEN_INFO = ^POINTER_PEN_INFO;
@@ -1973,6 +1974,7 @@ type
   IDiskQuotaUser = interface;
   IDiskQuotaUserBatch = interface;
   IEnumDiskQuotaUsers = interface;
+  IInternetSecurityManager = interface;
   IImageList = interface;
   IImageList2 = interface;
   IObjectArray = interface;
@@ -12623,6 +12625,21 @@ type
   end;
   WofEnumEntryProc = function(EntryInfo: Pointer; aUserData: Pointer): BOOL; stdcall;
   WofEnumFilesProc = function(FilePath: PWSTR; ExternalFileInfo: Pointer; aUserData: Pointer): BOOL; stdcall;
+  SOFTDISTINFO = record
+    cbSize: Cardinal;
+    dwFlags: Cardinal;
+    dwAdState: Cardinal;
+    szTitle: PWSTR;
+    szAbstract: PWSTR;
+    szHREF: PWSTR;
+    dwInstalledVersionMS: Cardinal;
+    dwInstalledVersionLS: Cardinal;
+    dwUpdateVersionMS: Cardinal;
+    dwUpdateVersionLS: Cardinal;
+    dwAdvertisedVersionMS: Cardinal;
+    dwAdvertisedVersionLS: Cardinal;
+    dwReserved: Cardinal;
+  end;
   INPUT_INJECTION_VALUE = record
     page: Word;
     usage: Word;
@@ -21277,6 +21294,10 @@ type
     function Skip(cUsers: Cardinal): HRESULT; stdcall; overload;
     function Reset: HRESULT; stdcall; overload;
     function Clone(out ppEnum: IEnumDiskQuotaUsers): HRESULT; stdcall; overload;
+  end;
+  IInternetSecurityManager = interface(IUnknown)
+    ['{79EAC9EE-BAF9-11CE-8C82-00AA004BA90B}']
+    { methods not generated: add Windows.Win32.System.Com.Urlmon or IInternetSecurityManager to win32gen.json }
   end;
   IImageList = interface(IUnknown)
     ['{46EB5926-582E-4017-9FDF-E8998DAA0950}']

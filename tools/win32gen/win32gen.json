@@ -49,7 +49,7 @@
     "Windows.Win32.System.Diagnostics.Debug", "OutputDebugStringA",
     // Delphi's Winapi.IpHlpApi, Winsock2, PsAPI, MMSystem
     "Windows.Win32.NetworkManagement.IpHelper", "Windows.Win32.Networking.WinSock",
-    "Windows.Win32.System.ProcessStatus", "Windows.Win32.Media.Audio", "Windows.Win32.Media",
+    "Windows.Win32.System.ProcessStatus", "Windows.Win32.Media.Audio", "Windows.Win32.Media.Speech", "Windows.Win32.Media",
     // Delphi's Winapi.Windows: gestures, touch and pointer input
     "Windows.Win32.UI.Input.Touch", "Windows.Win32.UI.Input.Pointer",
     "Windows.Win32.System.Time", "Windows.Win32.System.IO", "ProcessIdToSessionId", "WTSGetActiveConsoleSessionId",
@@ -106,7 +106,7 @@
     "source/vcl", "source/system", "source/net", "source/data", "source/dbrtl",
     "source/ide/controls" ],
   "delphiSkipScanExclude": [ "source/net/Net.Winsock2.pas" ],
-  "delphiKeep": [ "PSecurityAttributes", "TSecurityAttributes" ],
+  "delphiKeep": [ "PSecurityAttributes", "TSecurityAttributes", "TServiceInfo", "TServiceStatus", "TSystemMonitor" ],
   // Delphi's names from C structure tags, which no rule gives: stem -> structure (T and P names)
   // names that mean the W form though no A form says so (the SDK's "#ifdef UNICODE #define X XW"). Not here: dbghelp.h's
   // (SymFromName, SYMBOL_INFO are ANSI unless DBGHELP_TRANSLATE_TCHAR), getaddrinfo (Pascal ignores case: the ANSI

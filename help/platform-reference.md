@@ -451,6 +451,27 @@ service without a message loop sets `etWorker`: events then come one at a time o
 thread. After `Active := False` or `Free` returns no event comes; both may be called inside an
 event. A new monitor derives from `TSystemMonitor` and `TMonitorSession` (`System.Monitoring`).
 
+## Reading text aloud
+
+`TSpeech` (`System.Speech`, the palette's System page) reads text with the voices built into Windows.
+Nothing is installed or shipped with it and it needs no network.
+
+```pascal
+Speech1.Speak('저장했습니다.');            // stops what was being read; does not wait
+Speech1.Append('다음 전표로 넘어갑니다.');  // after what is being read
+Speech1.SaveToFile('안내 말씀 드립니다.', 'C:\Temp\notice.wav');
+```
+
+- `Voice` and `Output` take a name or a part of it (`Heami`); `TSpeech.Voices` and `TSpeech.Outputs`
+  list them. A name the PC does not have falls back to the default of Windows. With `Voice` empty, text with
+  Hangul goes to a Korean voice even when the default voice is another language.
+- **The voices differ from PC to PC**: `TSpeech.CanSpeak('ko')` tells whether there is a Korean one. Voices are added in
+  Settings > Time & language > Speech.
+- `OnStart`, `OnFinish` and `OnWord` (the place being read, for marking it) come through the message loop of the
+  thread that made the component. A text dropped by `Stop` or by the next `Speak` has no `OnFinish`.
+- A console program uses `WaitFor`; on a form it would freeze the window.
+- `Speak` raises `ESpeech` when the PC has no voice or no sound device.
+
 ## SQL trace
 
 `TSqlTrace.Enabled := True` (`Data.Sql.Trace`), or the environment variable
