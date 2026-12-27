@@ -193,7 +193,7 @@ Application.FieldKeys.Add(ShortCut(VK_F8, []), '윗줄 복사',
 
 상태 표시줄의 `ShowFieldKeys`를 켜면 메시지가 없는 동안 지금 칸에서 쓸 키가 보입니다(`F2 거래처 찾기   F4 목록`). 글은 `FieldKeys`에 적은 이름, 칸 안 단추의 `Hint`, F4로 펴는 것에서 옵니다. 다른 곳에 보이려면 `FieldKeyHints(AControl)`이나 `FieldKeyHintText(AControl)`을 부릅니다.
 
-라벨의 `&` 글자는 빌드가 검사합니다. 함께 보이는 두 캡션의 글자가 같으면 `LUMI1023`, 라벨에 `FocusControl`이 없으면 `LUMI1024`로 경고합니다.
+라벨의 `&` 글자는 빌드가 검사합니다. 함께 보이는 두 캡션의 글자가 같으면 `LUMI1023`, 라벨에 `FocusControl`이 없으면 `LUMI1024`로 경고합니다. 함께 보이는 것이 확실할 때만입니다. 메뉴는 같은 목록 안에서 견주고, 액션은 놓인 단추나 메뉴 항목의 글자로 견줍니다. 다른 탭에 있거나, 같은 자리에 겹쳐 두고 번갈아 보이는 컨트롤이거나, `Visible = False`인 것은 견주지 않습니다.
 
 ## 그리드 콤보: 고르면 확정
 

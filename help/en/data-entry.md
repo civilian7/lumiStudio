@@ -193,7 +193,7 @@ Application.FieldKeys.Add(ShortCut(VK_F8, []), 'Copy from above',
 
 With `ShowFieldKeys` on, a status bar shows the keys of the current field while it has no message (`F2 Find customer   F4 List`). The words come from the names in `FieldKeys`, the `Hint` of the buttons in a field, and what F4 opens. To show them elsewhere, call `FieldKeyHints(AControl)` or `FieldKeyHintText(AControl)`.
 
-The build checks the letters after `&`. Two captions seen together with the same letter give `LUMI1023`, a label without a `FocusControl` gives `LUMI1024`; both are warnings.
+The build checks the letters after `&`. Two captions seen together with the same letter give `LUMI1023`, a label without a `FocusControl` gives `LUMI1024`; both are warnings. Only what is surely seen together counts: the entries of a menu are compared within one list, and an action counts where a button or a menu entry shows it. Controls on different tabs, controls that overlap to be shown in turns, and those with `Visible = False` are left out.
 
 ## A grid combo that commits when you pick
 
