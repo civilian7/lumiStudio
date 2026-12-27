@@ -59,6 +59,7 @@ type
     UpShared: Boolean;
     UpEnded: Boolean;
     Ending: TOutputEnd;
+    EndMs: Integer;
     Error: TNetError;
     { negative: leave it as it is }
     DeadlineMs: Integer;
@@ -66,6 +67,7 @@ type
     Lower: TNetProtocol;
     Rest: TBytes;
     FlushAsked: Boolean;
+    FlushOnPool: Boolean;
     procedure Reset;
     /// <summary>통지 줄로 보낼 사건. 준비되기(IsReady) 전에는 낼 수 없다.</summary>
     procedure Emit(ANotice: TNetNotice);
@@ -78,14 +80,16 @@ type
     /// <summary>받는 쪽이 끝났다고 위에 알린다. 맨 위가 부르면, 그때까지의 통지가 처리된 뒤 닫기가 시작된다.
     /// 답이 남은 프로토콜은 PeerFinished 에서 부르지 않고 두었다가 나중에 부른다.</summary>
     procedure PassEnd;
-    /// <summary>맡은 것을 다 내보낸 뒤 닫는다.</summary>
-    procedure Close;
+    /// <summary>맡은 것을 다 내보낸 뒤 닫는다. AEndMs 는 FIN 이 나간 뒤 상대의 끝을 기다리는 시간으로, 연결의 CloseMs 안에서
+    /// 줄일 뿐이다. 0 이면 CloseMs 그대로다.</summary>
+    procedure Close(AEndMs: Integer = 0);
     procedure Fail(AKind: TNetFailure; const AText: string);
     /// <summary>0 이면 기한을 없앤다.</summary>
     procedure SetDeadline(AMs: Integer);
     /// <summary>지금까지 낸 바이트가 모두 시스템에 넘어가면 Flushed 를 한 번 부르게 한다. 보낼 것이 없으면 곧바로다. 닫기가
-    /// 시작되면 붙잡은 것(Held)이 있는 프로토콜만 불리고, 나머지에게는 Closing 이 그 일을 대신한다.</summary>
-    procedure AskFlushed;
+    /// 시작되면 붙잡은 것(Held)이 있는 프로토콜만 불리고, 나머지에게는 Closing 이 그 일을 대신한다. AOnPool 이면 Send 를 부른
+    /// 스레드에서는 부르지 않고 묶음의 스레드에 넘긴다. 순서는 그대로다(압축처럼 오래 걸리는 몫).</summary>
+    procedure AskFlushed(AOnPool: Boolean = False);
     /// <summary>이 프로토콜의 자리를 넘긴다. ARest 는 받았지만 아직 풀지 않은 바이트.</summary>
     procedure Become(ASuccessor: TNetProtocol; ARest: PByte; ACount: Integer);
     /// <summary>지금부터 이 프로토콜 바로 아래에 끼운다. 이 출력에 적은 바이트는 아직 거치지 않고, ARest 는
@@ -230,6 +234,7 @@ begin
   Lower := nil;
   Rest := nil;
   FlushAsked := False;
+  FlushOnPool := False;
 end;
 
 procedure TNetOutput.Discard;
@@ -315,10 +320,12 @@ begin
   UpEnded := True;
 end;
 
-procedure TNetOutput.Close;
+procedure TNetOutput.Close(AEndMs: Integer);
 begin
-  if Ending = oeNone then
-    Ending := oeClose;
+  if Ending <> oeNone then
+    Exit;
+  Ending := oeClose;
+  EndMs := AEndMs;
 end;
 
 procedure TNetOutput.Fail(AKind: TNetFailure; const AText: string);
@@ -334,9 +341,10 @@ begin
   DeadlineMs := AMs;
 end;
 
-procedure TNetOutput.AskFlushed;
+procedure TNetOutput.AskFlushed(AOnPool: Boolean);
 begin
   FlushAsked := True;
+  FlushOnPool := FlushOnPool or AOnPool;
 end;
 
 procedure TNetOutput.Become(ASuccessor: TNetProtocol; ARest: PByte; ACount: Integer);

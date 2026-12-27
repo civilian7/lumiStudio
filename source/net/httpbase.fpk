@@ -25,6 +25,8 @@ contains
   Net.Http.Client,
   Net.WebSocket.Wire,
   Net.WebSocket.Handshake,
-  Net.WebSocket.Session;
+  Net.WebSocket.Session,
+  Net.WebSocket.Links,
+  Net.WebSocket.Client;
 
 end.

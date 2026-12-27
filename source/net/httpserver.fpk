@@ -16,6 +16,7 @@ contains
   Net.Http.Exchange,
   Net.Http.Router,
   Net.Http.Files,
-  Net.Http.Server;
+  Net.Http.Server,
+  Net.WebSocket.Server;
 
 end.

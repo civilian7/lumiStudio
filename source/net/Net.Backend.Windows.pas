@@ -767,6 +767,7 @@ end;
 function LinkWrite(var ALink: TBackendLink; AData: Pointer; ASize: Integer; out ACount: Integer): TBackendAnswer;
 begin
   {$IFDEF NETFAULTS}
+  TInterlocked.Increment(SocketWrites);
   if (FailSendOf <> 0) and (ASize > 0) and (PByte(AData)^ = FailSendOf) then
   begin
     ACount := 0;

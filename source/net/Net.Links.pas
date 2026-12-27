@@ -39,6 +39,7 @@ type
   strict private
     FSlot: Pointer;
     FGeneration: Int64;
+    procedure BringSend(const AData: TBytes; ACode: Integer);
   private
     class function Make(ASlot: Pointer; AGeneration: Int64): TNetLink; static;
     procedure AbortUnready;
@@ -46,6 +47,9 @@ type
     /// <summary>차례대로 내보낸다. 배열을 붙잡을 뿐 복사하지 않으므로 넘긴 뒤 내용을 고치지 않는다. ACode 는 맨 위
     /// 프로토콜이 Sending 에서 받는 번호이고, 0 이 아니면 빈 배열도 전한다.</summary>
     function Send(const AData: TBytes; ACode: Integer = 0): TSendResult;
+    /// <summary>한도를 넘어도 맡는다. 프로토콜의 사용자 쪽이 꼭 나가야 하는 것(닫기, 앞이 막힌 메시지의 나머지)에만 쓰고, 양은
+    /// 부르는 쪽이 묶는다. 거짓이면 닫혔다.</summary>
+    function SendOverLimit(const AData: TBytes; ACode: Integer): Boolean;
     /// <summary>맡긴 것을 다 내보낸 뒤 보내는 쪽만 끝낸다. 받기는 이어진다. 거짓이면 이미 닫혔다.</summary>
     function FinishSending: Boolean;
     /// <summary>맡긴 것을 다 내보낸 뒤 끊는다. 거짓이면 없는 연결이다.</summary>
@@ -194,6 +198,8 @@ const
   LaneRounds = 64;
   {$ENDIF}
   SlotsPerBlock = 32;
+  { sends up to this size are copied together into one of at most WriteSize; copying more costs more than it saves }
+  JoinSize = 16 * 1024;
   { a turn of Flushed counts as so many items of the lane: it encodes and writes a slice, not one small message }
   FlushWeight = 4;
   { reading waits while the peer leaves more than this of the protocols' own bytes untaken }
@@ -321,6 +327,8 @@ type
     ReadAgain: Boolean;
     { one of the protocols has asked to be told when its bytes have gone }
     FlushAsked: Boolean;
+    { and not on the thread of whoever sends }
+    FlushOnPool: Boolean;
     Farewell: TFarewell;
     { PeerAddress is written }
     PeerKnown: Boolean;
@@ -336,8 +344,12 @@ type
     LastEarly: TSendOp;
     FirstOut: TOutItem;
     LastOut: TOutItem;
+    { another send is already in the owner's hands: bytes for the socket wait for its bytes }
+    Holding: Boolean;
     LastActive: Int64;
     LimitAt: Int64;
+    { after our FIN: how long the peer's may take, 0 as long as LimitAt says }
+    EndMs: Integer;
     { connecting: when the next address gets its turn }
     AttemptAt: Int64;
     HostName: string;
@@ -367,6 +379,8 @@ type
 
 threadvar
   NoticeGroup: TLinkGroup;
+  { the connection whose notices this thread is working through, while there are more of them in its hands }
+  NoticesFollowOf: PLinkSlot;
 
 var
   Registry: TCriticalSection;
@@ -378,6 +392,7 @@ procedure SlotEvent(AOwner: Pointer; const AEvent: TBackendEvent); forward;
 procedure DrainWork(ASlot: PLinkSlot; AOnPoolFloor: Boolean); forward;
 procedure Finish(ASlot: PLinkSlot; const AError: TNetError); forward;
 procedure PumpRead(ASlot: PLinkSlot; AReadable: Boolean); forward;
+procedure SendHeld(ASlot: PLinkSlot); forward;
 procedure FailLink(ASlot: PLinkSlot; AFault: Exception); forward;
 procedure Apply(ASlot: PLinkSlot; AFrom: TNetProtocol; var AOutput: TNetOutput); forward;
 procedure BeginChanged(ASlot: PLinkSlot; ALowest, AHighest: TNetProtocol; const ARest: TBytes); forward;
@@ -456,7 +471,7 @@ begin
   Result := (AState shr GenerationShift) = (AGeneration and PendingMask);
 end;
 
-function ReserveSend(ASlot: PLinkSlot; AGeneration: Int64; ACount: Integer): TSendResult;
+function ReserveSend(ASlot: PLinkSlot; AGeneration: Int64; ACount: Integer; AOverLimit: Boolean): TSendResult;
 begin
   while True do
   begin
@@ -469,7 +484,8 @@ begin
 
     { one message larger than the limit goes when nothing is waiting; otherwise it could never be sent }
     var Pending := Seen and PendingMask;
-    if ((Pending > 0) and (Pending + ACount > ASlot.SendLimit)) or (Pending + ACount > PendingMask) then
+    if (not AOverLimit and (Pending > 0) and (Pending + ACount > ASlot.SendLimit))
+      or (Pending + ACount > PendingMask) then
     begin
       if (Seen and WantedBit <> 0)
         or (TInterlocked.CompareExchange(ASlot.SendState, Seen or WantedBit, Seen) = Seen) then
@@ -585,11 +601,13 @@ begin
   ASlot.SendError := TNetError.None;
   ASlot.ReadAgain := False;
   ASlot.FlushAsked := False;
+  ASlot.FlushOnPool := False;
   ASlot.Farewell := fsNone;
   ASlot.PeerKnown := False;
   ASlot.Discarded := 0;
   ASlot.OwnPending := 0;
   ASlot.LimitAt := 0;
+  ASlot.EndMs := 0;
   ASlot.AttemptAt := 0;
   ASlot.WheelDueAt := 0;
   ASlot.ReadPaused := 0;
@@ -619,6 +637,8 @@ begin
 
   { AError may live in what is cleared below }
   var Error := AError;
+  if ASlot.Holding then
+    SendHeld(ASlot);
   ASlot.State := lsEnded;
   ShutSends(ASlot, ASlot.Generation);
   LinkClose(ASlot.Link);
@@ -810,7 +830,14 @@ begin
     if ASlot.PeerEnded then
       Finish(ASlot, EndOfClose(ASlot))
     else
+    begin
       ASlot.State := lsFinishing;
+      if ASlot.EndMs > 0 then
+      begin
+        Sooner(ASlot.LimitAt, TDeadlineWheel.Now + ASlot.EndMs);
+        UpdateDeadline(ASlot);
+      end;
+    end;
 end;
 
 procedure BeginClose(ASlot: PLinkSlot);
@@ -895,6 +922,49 @@ begin
   FinishWhenDrained(ASlot);
 end;
 
+{ the connection ends while bytes are held back (a close frame, an alert): what the system takes at once still goes }
+procedure SendHeld(ASlot: PLinkSlot);
+var
+  Count: Integer;
+begin
+  ASlot.Holding := False;
+  while (ASlot.FirstOut <> nil) and not LinkWriting(ASlot.Link) do
+  begin
+    var Item := ASlot.FirstOut;
+    while Item.Offset < Item.Size do
+    begin
+      var Piece := Item.Size - Item.Offset;
+      if Piece > WriteSize then
+        Piece := WriteSize;
+      if LinkWrite(ASlot.Link, @Item.Data[Item.Offset], Piece, Count) <> boDone then
+        Exit;
+      Inc(Item.Offset, Count);
+    end;
+    ASlot.FirstOut := TOutItem(Item.NextItem);
+    if ASlot.FirstOut = nil then
+      ASlot.LastOut := nil;
+    Item.Free;
+  end;
+end;
+
+{ puts the bytes behind those of the last item, if that one is small and the system has not seen it }
+function JoinToLast(ASlot: PLinkSlot; const AData: TBytes; ASize: Integer; const ACredit: TSendCredit): Boolean;
+begin
+  var Last := ASlot.LastOut;
+  Result := (Last <> nil) and (ASize <= JoinSize) and (Last.Size + ASize <= WriteSize)
+    and ((Last <> ASlot.FirstOut) or ((Last.Offset = 0) and not LinkWriting(ASlot.Link)));
+  if not Result then
+    Exit;
+
+  var Needed := Last.Size + ASize;
+  if Needed > Length(Last.Data) then
+    SetLength(Last.Data, Max(Needed, Min(2 * Needed, WriteSize)));
+  Move(AData[0], Last.Data[Last.Size], ASize);
+  Last.Size := Needed;
+  Inc(Last.Credit.Plain, ACredit.Plain);
+  Inc(Last.Credit.Own, ACredit.Own);
+end;
+
 { below all protocols }
 procedure WriteOut(ASlot: PLinkSlot; const AData: TBytes; ASize: Integer; const ACredit: TSendCredit);
 begin
@@ -908,7 +978,7 @@ begin
   end;
 
   var Offset := 0;
-  if ASlot.FirstOut = nil then
+  if (ASlot.FirstOut = nil) and not ASlot.Holding then
   begin
     if not WriteSome(ASlot, AData, ASize, Offset) then
       Exit;
@@ -918,6 +988,13 @@ begin
       FinishWhenDrained(ASlot);
       Exit;
     end;
+  end;
+
+  if (Offset = 0) and JoinToLast(ASlot, AData, ASize, ACredit) then
+  begin
+    if not ASlot.Holding then
+      FlushOut(ASlot);
+    Exit;
   end;
 
   var Item := TOutItem.Create;
@@ -930,7 +1007,8 @@ begin
   else
     ASlot.LastOut.NextItem := Item;
   ASlot.LastOut := Item;
-  FlushOut(ASlot);
+  if not ASlot.Holding then
+    FlushOut(ASlot);
 end;
 
 { bytes on their way to the socket, from above AInto (nil: below all protocols) }
@@ -1140,6 +1218,7 @@ begin
   begin
     AFrom.AwaitsFlush := True;
     ASlot.FlushAsked := True;
+    ASlot.FlushOnPool := ASlot.FlushOnPool or AOutput.FlushOnPool;
   end;
 
   if AOutput.DeadlineMs >= 0 then
@@ -1236,6 +1315,7 @@ begin
     oeClose:
       begin
         ShutSends(ASlot, ASlot.Generation);
+        ASlot.EndMs := AOutput.EndMs;
         BeginClose(ASlot);
       end;
   end;
@@ -1374,6 +1454,8 @@ var
 begin
   Result := False;
   ASlot.FlushAsked := False;
+  var OnPool := ASlot.FlushOnPool;
+  ASlot.FlushOnPool := False;
   { the last words have been said, or nothing can go out any more }
   if Over(ASlot) or (ASlot.Farewell <> fsNone) or ASlot.SendBroken then
     Exit;
@@ -1420,7 +1502,10 @@ begin
     Exit;
 
   if Waiting then
+  begin
     ASlot.FlushAsked := True;
+    ASlot.FlushOnPool := ASlot.FlushOnPool or OnPool;
+  end;
   if Result then
   begin
     { what was let go without a byte written }
@@ -1883,7 +1968,10 @@ begin
     while Item <> nil do
     begin
       var Following := TNetNotice(Item.NextItem);
+      if Following <> nil then
+        NoticesFollowOf := ASlot;
       Handle(ASlot, Item);
+      NoticesFollowOf := nil;
       Over := Over or (Item.Kind in [nkDisconnected, nkConnectFailed]);
       var Left := TInterlocked.Add(ASlot.NoticeBytes, -Item.Cost);
       Item.Free;
@@ -1906,11 +1994,25 @@ begin
     BringWork(ASlot, TLinkOp.Create(okNoticesOver, Generation), True);
 end;
 
+{ the last of the sends brought no bytes of its own }
+procedure FlushHeld(ASlot: PLinkSlot);
+begin
+  if Over(ASlot) or (ASlot.FirstOut = nil) then
+    Exit;
+  try
+    FlushOut(ASlot);
+  except
+    on E: Exception do
+      FailLink(ASlot, E);
+  end;
+end;
+
 { the owner of the protocol lane empties it. AOnPoolFloor: the caller is a pool's thread with nothing of the user's
   below it, so notices may be handled right here }
 procedure DrainWork(ASlot: PLinkSlot; AOnPoolFloor: Boolean);
 begin
   var OwedTo: TNetPool := nil;
+  var HasHeld := False;
   var Rounds := 0;
   while True do
   begin
@@ -1924,8 +2026,9 @@ begin
     end;
 
     { others keep bringing work: hand the lane over instead of working for them without end }
-    if (Rounds >= LaneRounds) and not (ASlot.State in [lsFree, lsEnded])
-      and ASlot.Group.Pool.Post(ASlot, PostedWork) then
+    if ((Rounds >= LaneRounds)
+      or (ASlot.FlushOnPool and ASlot.FlushAsked and (ASlot.FirstOut = nil) and not AOnPoolFloor))
+      and not (ASlot.State in [lsFree, lsEnded]) and ASlot.Group.Pool.Post(ASlot, PostedWork) then
       Break;
 
     if ASlot.ReadAgain then
@@ -1955,7 +2058,20 @@ begin
     while Item <> nil do
     begin
       var Following := TLinkOp(Item.NextItem);
+      { the bytes of sends that lie here together leave together. Nothing but protocol code runs between them, so none
+        waits for anything that takes time }
+      ASlot.Holding := (Following <> nil) and (Following.Kind = okSend) and (Item.Kind = okSend);
       Perform(ASlot, Item);
+      if ASlot.Holding then
+      begin
+        ASlot.Holding := False;
+        HasHeld := True;
+      end
+      else if HasHeld then
+      begin
+        HasHeld := False;
+        FlushHeld(ASlot);
+      end;
       Item := Following;
     end;
     Inc(Rounds);
@@ -2021,11 +2137,34 @@ begin
   if Slot = nil then
     Exit(srClosed);
 
-  Result := ReserveSend(Slot, FGeneration, Length(AData));
-  if (Result <> srQueued) or ((Length(AData) = 0) and (ACode = 0)) then
-    Exit;
+  Result := ReserveSend(Slot, FGeneration, Length(AData), False);
+  if (Result = srQueued) and ((Length(AData) > 0) or (ACode <> 0)) then
+    BringSend(AData, ACode);
+end;
 
-  if Slot.Work.TryEnter then
+function TNetLink.SendOverLimit(const AData: TBytes; ACode: Integer): Boolean;
+begin
+  Result := (FSlot <> nil) and (ReserveSend(PLinkSlot(FSlot), FGeneration, Length(AData), True) = srQueued);
+  if Result then
+    BringSend(AData, ACode);
+end;
+
+{ after the reservation }
+procedure TNetLink.BringSend(const AData: TBytes; ACode: Integer);
+begin
+  var Slot := PLinkSlot(FSlot);
+  { more notices of this connection follow, and each may be answered as this one: another thread sends what is there
+    when it comes to it, while this one goes on. Only with a thread that waits for work, for what the next handler does
+    may take long, and this message must not wait for it }
+  if (NoticesFollowOf = Slot) and Slot.Group.Pool.HasIdleThread then
+  begin
+    var Item := TSendOp.Create(okSend, FGeneration);
+    Item.Data := AData;
+    Item.Code := ACode;
+    if Slot.Work.Push(Item) and not Slot.Group.Pool.Post(Slot, PostedWork) then
+      DrainWork(Slot, False);
+  end
+  else if Slot.Work.TryEnter then
   begin
     { the usual case: nobody else is at it, and the bytes go to the system without an item being made }
     if Slot.Generation = FGeneration then

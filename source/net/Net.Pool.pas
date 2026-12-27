@@ -51,7 +51,9 @@ type
     FThreads: TObjectList<TThread>;
     FWanted: Integer;
     FBlocked: Integer;
+    FIdleThreads: Integer;
     class function GetCurrent: TNetPool; static;
+    function GetHasIdleThread: Boolean;
   private
     procedure RunLoop;
   public
@@ -73,6 +75,8 @@ type
     class property Current: TNetPool read GetCurrent;
     property Queue: TBackendQueue read FQueue;
     property Wheel: TDeadlineWheel read FWheel;
+    /// <summary>지금 일을 기다리는 스레드가 있는가. 물은 순간의 답이다.</summary>
+    property HasIdleThread: Boolean read GetHasIdleThread;
   end;
 
 implementation
@@ -231,6 +235,11 @@ begin
   Result := CurrentPool;
 end;
 
+function TNetPool.GetHasIdleThread: Boolean;
+begin
+  Result := FIdleThreads > 0;
+end;
+
 function TNetPool.Post(AOwner: Pointer; ACode: Integer): Boolean;
 begin
   Result := QueuePost(FQueue, ACode, AOwner);
@@ -290,7 +299,9 @@ var
 begin
   while True do
   begin
+    TInterlocked.Increment(FIdleThreads);
     QueueWait(FQueue, Event);
+    TInterlocked.Decrement(FIdleThreads);
     if (Event.Kind = bkPosted) and (Event.Code = QuitCode) then
       Exit;
 

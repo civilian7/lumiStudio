@@ -58,6 +58,8 @@ type
     procedure PeerFinished(var AOutput: TNetOutput); override;
   end;
 
+/// <summary>[::1] 에서 ::1. 대괄호가 없으면 그대로.</summary>
+function WithoutBrackets(const AHost: string): string;
 /// <summary>Basic 인증의 값(RFC 7617, UTF-8).</summary>
 function BasicAuthorization(const AUser, APassword: string): string;
 

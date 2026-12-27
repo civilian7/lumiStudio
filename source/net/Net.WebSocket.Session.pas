@@ -55,6 +55,8 @@ type
     AssemblyLimitMs: Int64;
     /// <summary>닫기를 시작한 때부터 전송이 끝날 때까지의 시한.</summary>
     CloseLimitMs: Int64;
+    /// <summary>닫기를 주고받은 뒤 상대가 TCP 연결을 끝내기를 전송이 기다리는 시간. 세션 자신은 쓰지 않는다.</summary>
+    EndLimitMs: Int64;
     /// <summary>이만큼 아무것도 오지 않으면 핑을 보낸다.</summary>
     PingAfterMs: Int64;
     /// <summary>핑 뒤에 이만큼 더 조용하면 끊는다.</summary>
@@ -88,7 +90,10 @@ type
       HasPart: Boolean;
       Part: TPart;
       Offset: NativeInt;
+      { the parts behind it: those from RestFirst up to RestEnd }
       Rest: TArray<TPart>;
+      RestFirst: Integer;
+      RestEnd: Integer;
     end;
     POutgoing = ^TOutgoing;
 
@@ -183,8 +188,12 @@ type
 
     /// <summary>다음 기한. 없으면 WsNoDeadline.</summary>
     function NextDeadline: Int64;
-    /// <summary>기한이 지났는지 보고 할 일을 한다. 일찍 불러도 된다.</summary>
-    procedure Expired(ANow: Int64; var AEvents: TWebSocketEvents);
+    /// <summary>기한이 지났는지 보고 할 일을 한다. 일찍 불러도 된다. AExcused: 우리가 읽지 않고 있었을 수 있다. 상대의 침묵을
+    ///   묻지 않고 그 시한들을 다시 잰다. 닫기의 시한은 그대로다.</summary>
+    procedure Expired(ANow: Int64; var AEvents: TWebSocketEvents; AExcused: Boolean = False);
+
+    /// <summary>줄의 맨 앞에서 다음 조각을 기다리는 메시지. 뒤의 것이 모두 이것을 기다린다. 없으면 0.</summary>
+    function WaitingStream: TWebSocketStreamId;
 
     /// <summary>전송을 끝내야 하는가.</summary>
     function HangUp: TWebSocketHangUp;
@@ -230,6 +239,7 @@ begin
   if ARole = wrServer then
     Result.AssemblyLimitMs := 60000;
   Result.CloseLimitMs := 3000;
+  Result.EndLimitMs := 1000;
   Result.PingAfterMs := 0;
   Result.AnswerLimitMs := 10000;
   Result.MaxWaitingPongs := 32;
@@ -457,12 +467,22 @@ begin
     Result := FQuietDeadline;
 end;
 
-procedure TWebSocketSession.Expired(ANow: Int64; var AEvents: TWebSocketEvents);
+procedure TWebSocketSession.Expired(ANow: Int64; var AEvents: TWebSocketEvents; AExcused: Boolean);
 begin
   if FEndTold then
     Exit;
   if FCloseDeadline <= ANow then
     Cut(nfTimeout, SWsCloseLate, AEvents);
+  if AExcused then
+  begin
+    if FAssemblyDeadline <= ANow then
+      FAssemblyDeadline := Later(ANow, FSettings.AssemblyLimitMs);
+    if FAwaitingAnswer and (FQuietDeadline <= ANow) then
+    begin
+      FAwaitingAnswer := False;
+      FQuietDeadline := Later(ANow, FSettings.PingAfterMs);
+    end;
+  end;
   if FAssemblyDeadline <= ANow then
     Fail(ANow, nfTimeout, WsClosePolicy, SWsAssemblyLate, AEvents);
   if FQuietDeadline > ANow then
@@ -572,12 +592,26 @@ begin
     else
     begin
       var Newest := Outgoing^.Part.IsLast;
-      if Outgoing^.Rest <> nil then
-        Newest := Outgoing^.Rest[High(Outgoing^.Rest)].IsLast;
+      if Outgoing^.RestEnd > Outgoing^.RestFirst then
+        Newest := Outgoing^.Rest[Outgoing^.RestEnd - 1].IsLast;
       { the message has its end already }
       if Newest then
         Exit;
-      Outgoing^.Rest := Outgoing^.Rest + [Part];
+      if Outgoing^.RestEnd = Length(Outgoing^.Rest) then
+        if Outgoing^.RestFirst > Outgoing^.RestEnd div 2 then
+        begin
+          for var J := Outgoing^.RestFirst to Outgoing^.RestEnd - 1 do
+          begin
+            Outgoing^.Rest[J - Outgoing^.RestFirst] := Outgoing^.Rest[J];
+            Outgoing^.Rest[J].Data := nil;
+          end;
+          Dec(Outgoing^.RestEnd, Outgoing^.RestFirst);
+          Outgoing^.RestFirst := 0;
+        end
+        else
+          SetLength(Outgoing^.Rest, Outgoing^.RestEnd * 2 + 4);
+      Outgoing^.Rest[Outgoing^.RestEnd] := Part;
+      Inc(Outgoing^.RestEnd);
     end;
     Inc(FPendingBytes, Length(AData));
     Exit(True);
@@ -603,7 +637,7 @@ begin
     var Outgoing := QueueAt(I);
     if Outgoing^.HasPart then
       Tell(Outgoing^.Part.Tag);
-    for var J := 0 to High(Outgoing^.Rest) do
+    for var J := Outgoing^.RestFirst to Outgoing^.RestEnd - 1 do
       Tell(Outgoing^.Rest[J].Tag);
   end;
   FQueue := nil;
@@ -696,14 +730,22 @@ begin
   end;
 
   Outgoing^.Offset := 0;
-  Outgoing^.HasPart := Outgoing^.Rest <> nil;
+  Outgoing^.HasPart := Outgoing^.RestEnd > Outgoing^.RestFirst;
   if Outgoing^.HasPart then
   begin
-    Outgoing^.Part := Outgoing^.Rest[0];
-    Delete(Outgoing^.Rest, 0, 1);
+    Outgoing^.Part := Outgoing^.Rest[Outgoing^.RestFirst];
+    Outgoing^.Rest[Outgoing^.RestFirst].Data := nil;
+    Inc(Outgoing^.RestFirst);
   end
   else
     Outgoing^.Part.Data := nil;
+end;
+
+function TWebSocketSession.WaitingStream: TWebSocketStreamId;
+begin
+  Result := 0;
+  if (FQueueCount > 0) and not QueueAt(0)^.HasPart then
+    Result := QueueAt(0)^.Stream;
 end;
 
 function TWebSocketSession.HasOutput: Boolean;

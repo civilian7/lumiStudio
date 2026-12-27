@@ -1118,6 +1118,7 @@ begin
   FListener.Links.Options.ConnectMs := Options.HandshakeMs;
   FListener.Links.Options.CloseMs := Options.LingerMs;
   FListener.Links.Options.MaxLinks := Options.MaxConnections;
+  FListener.Links.Options.MaxPendingSend := Options.MaxPendingSend;
   FListener.Links.OnAdmit := OnAdmit;
   FListener.Links.OnAcceptFailed := OnHandshakeFailed;
   FJudges := Assigned(FOnJudge);
@@ -1258,10 +1259,17 @@ begin
       Context.FinishEvents;
     hnSwitched:
       begin
-        Context.Connection.Taker := Context.Taker;
+        var Taker := Context.Taker;
         Context.Taker := nil;
-        if Context.Connection.Taker <> nil then
-          Context.Connection.Taker.Taken(ALink);
+        if Taker <> nil then
+          try
+            Taker.Taken(ALink);
+          finally
+            { only now can Stop see it }
+            TInterlocked.Exchange<TLinkTaker>(Context.Connection.Taker, Taker);
+          end;
+        if (Taker <> nil) and Context.Connection.Draining then
+          Taker.Stopping(ALink);
       end;
   end;
 end;
@@ -1441,9 +1449,10 @@ begin
   begin
     for var Connection in CurrentConnections do
     begin
+      { before the look at the taker; the switch does it the other way round, so one of the two tells it }
       Connection.Draining := True;
-      if Connection.Taker <> nil then
-        Connection.Link.Close
+      if TInterlocked.CompareExchange<TLinkTaker>(Connection.Taker, nil, nil) <> nil then
+        Connection.Taker.Stopping(Connection.Link)
       else
         Connection.Link.Send(nil, WakeCode(0, wkDrain));
       Connection.Drop;

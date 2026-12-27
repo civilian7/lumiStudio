@@ -61,6 +61,8 @@ type
     SendMs: Integer;
     /// <summary>답하고 닫은 뒤 상대가 닫기를 기다리는 시간.</summary>
     LingerMs: Integer;
+    /// <summary>업그레이드한 연결에서 맡긴 채 나가지 않은 바이트. 넘으면 srFull. HTTP 응답은 스스로 조각을 나눈다.</summary>
+    MaxPendingSend: Integer;
     /// <summary>아래 프로토콜(TLS)이 준비될 때까지.</summary>
     HandshakeMs: Integer;
     Compress: Boolean;
@@ -196,6 +198,9 @@ type
     procedure Received(ALink: TNetLink; const AData: TBytes); virtual;
     procedure Writable(ALink: TNetLink); virtual;
     procedure Disconnected(ALink: TNetLink; const AError: TNetError); virtual;
+    /// <summary>서버가 멈추려 한다. 맡은 것이 다 나간 뒤 끝나게 한다. 기본은 닫기다. 다른 것과 달리 Stop 을 부른 스레드에서, Taken
+    ///   뒤에 온다. 두 번 불릴 수 있다. 시한이 지나면 서버가 끊는다.</summary>
+    procedure Stopping(ALink: TNetLink); virtual;
   end;
 
   { what a connection's protocol, its contexts and the server share }
@@ -591,6 +596,7 @@ begin
   Result.IdleMs := 60000;
   Result.SendMs := 60000;
   Result.LingerMs := 5000;
+  Result.MaxPendingSend := TLinkOptions.Default.MaxPendingSend;
   Result.HandshakeMs := 15000;
   Result.Compress := True;
   Result.CompressMinBytes := 512;
@@ -798,6 +804,11 @@ end;
 
 procedure TLinkTaker.Disconnected(ALink: TNetLink; const AError: TNetError);
 begin
+end;
+
+procedure TLinkTaker.Stopping(ALink: TNetLink);
+begin
+  ALink.Close;
 end;
 
 { THttpConnection }
@@ -1432,10 +1443,16 @@ begin
   end;
 
   if not IsSwitch then
+  begin
+    Head.Put('Connection: ');
+    { RFC 9110, 7.8: an offer to change the protocol is for the next hop only, and has to say so }
+    if FHeaders['Upgrade'] <> '' then
+      Head.Put('Upgrade, ');
     if SaysClose then
-      Head.Put('Connection: close'#13#10)
+      Head.Put('close'#13#10)
     else
-      Head.Put('Connection: keep-alive'#13#10);
+      Head.Put('keep-alive'#13#10);
+  end;
   if not NoBody then
     if IsChunked then
       Head.Put('Transfer-Encoding: chunked'#13#10)
@@ -1633,7 +1650,7 @@ begin
   end;
   FStatus := 101;
   FBody := nil;
-  if not FHeaders.Has('Connection') then
+  if not HasListToken(FHeaders['Connection'], 'upgrade') then
     FHeaders['Connection'] := 'Upgrade';
   Successor := AProtocol;
   Taker := ATaker;

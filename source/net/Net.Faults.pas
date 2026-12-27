@@ -25,6 +25,8 @@ var
   FailConnectTo: Word;
   /// <summary>실제로 일어난 실패의 수.</summary>
   AcceptFaults: Integer;
+  /// <summary>소켓에 쓴 횟수.</summary>
+  SocketWrites: Integer;
 
 function AcceptFails: Boolean;
 procedure DelayResolve;
