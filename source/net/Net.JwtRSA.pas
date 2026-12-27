@@ -287,6 +287,11 @@ end;
 
 { TJwks }
 
+var
+  { 갱신 스레드가 도는 것들 — 프로그램이 끝날 때 해제되지 않은 채 남아 있으면 그 스레드를 멈춘다 }
+  GRefreshLock: TCriticalSection;
+  GRefreshing: TList<TJwks>;
+
 constructor TJwks.Create;
 begin
   inherited Create;
@@ -299,6 +304,9 @@ begin
   AtomicExchange(FShutdown, 1);
   if (FRefreshThread <> nil) then
   begin
+    GRefreshLock.Enter;
+    GRefreshing.Remove(Self);
+    GRefreshLock.Leave;
     FRefreshThread.WaitFor;
     FRefreshThread.Free;
   end;
@@ -399,6 +407,29 @@ begin
     end);
   FRefreshThread.FreeOnTerminate := False;
   FRefreshThread.Start;
+
+  GRefreshLock.Enter;
+  GRefreshing.Add(Self);
+  GRefreshLock.Leave;
+end;
+
+{ 받는 중인 것은 연결 제한까지 걸릴 수 있으므로 오래 기다리지 않는다 }
+procedure StopRefreshing;
+begin
+  GRefreshLock.Enter;
+  try
+    for var Keys in GRefreshing do
+      AtomicExchange(Keys.FShutdown, 1);
+
+    var GiveUpAt := TThread.GetTickCount64 + 1000;
+    for var Keys in GRefreshing do
+    begin
+      while not Keys.FRefreshThread.Finished and (TThread.GetTickCount64 < GiveUpAt) do
+        Sleep(1);
+    end;
+  finally
+    GRefreshLock.Leave;
+  end;
 end;
 
 function TJwks.TryGetKey(const AKid: string; out AModulus, AExponent: TBytes): Boolean;
@@ -611,10 +642,14 @@ begin
 end;
 
 initialization
+  GRefreshLock := TCriticalSection.Create;
+  GRefreshing := TList<TJwks>.Create;
   GRsaKeyLock := TCriticalSection.Create;
   GRsaKeys := TDictionary<string, PEVP_PKEY>.Create;
 
 finalization
+  // 잠금과 목록은 남겨 둔다: 다른 유닛이 자기 TJwks 를 이보다 늦게 해제할 수 있다
+  StopRefreshing;
   // 주의: 든 키는 풀지 않는다 — 종료 순서상 OpenSSL 정리가 먼저 끝났을 수 있다. 메모리는 프로세스와 함께 돌아간다.
   FreeAndNil(GRsaKeys);
   FreeAndNil(GRsaKeyLock);
