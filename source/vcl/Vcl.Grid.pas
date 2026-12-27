@@ -10679,7 +10679,14 @@ begin
     ctNumber:
     begin
       if TryReadNumber(AValue, LFloat) then
-        Result := FormatFloat(LFormat, LFloat);
+      begin
+        { Double 은 15자리까지만 담는다 — 긴 수는 적힌 자릿수대로 서식한다 }
+        var LExact: TDecimal;
+        if (Length(AValue) > 15) and TDecimal.TryParse(AValue, LExact, FormatSettings) then
+          Result := LExact.Format(LFormat)
+        else
+          Result := FormatFloat(LFormat, LFloat);
+      end;
     end;
 
     ctDate:

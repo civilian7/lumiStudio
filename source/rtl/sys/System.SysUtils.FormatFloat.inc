@@ -162,6 +162,9 @@ var
           if Result>3 then
             Raise Exception.Create('Invalid float format');
           SP[Result]:=I+1;
+          { what follows a third semicolon is not read }
+          if Result=3 then
+            Exit;
           Inc(Result);
           end;
         end;
@@ -353,7 +356,8 @@ begin
     S:=3;
   PA[0]:=0;
   I:=GetSections(PA);
-  if (I<S) or (PA[S]-PA[S-1]=0) then
+  { an empty section is as none: the first one is used. PA has the places after the semicolons }
+  if (I<S) or (PA[S]-PA[S-1]<=1) then
     S:=1;
   // Point at the correct section inside Format, no copy is needed
   SectionLength:=PA[S]-PA[S-1]-1;
@@ -370,7 +374,8 @@ begin
   Current:=0;
   Q:=' ';
   InLiteral:=False;
-  if (FV.Negative) and (S=1) then
+  { a number the format rounds to nothing has no sign: 0, not -0, as in Delphi }
+  if (FV.Negative) and (S=1) and (FV.Digits[0]<>#0) then
     ToResult('-');
   while (I<=SectionLength) do
     begin

@@ -603,6 +603,21 @@ variable, for a parameter of these types and for `Byte(Value)`. Delphi does the 
 - Changing the type of a parameter, as in `Param.DataType := ftSmallint`, raises too when the value is too long. A text that is no
   number still becomes `Null`.
 
+### Display formats of long numbers
+
+`DisplayFormat` of a field, `FormatBCD`, `FormatCurr` and `TDecimal.Format` write the formats of `FormatFloat` to the last
+digit.
+
+```pascal
+Text := Total.Format('"USD" #,##0.00');          // USD 12,345,678,901,234,567,890.12
+Text := Total.Format('#,##0.00;(#,##0.00);-');   // above zero;below;zero
+```
+
+- Halves go away from zero: 1.005 with `0.00` is 1.01. `FormatFloat` takes a `Double` and writes 1.00.
+- The section is that of the number before it is rounded: -0.004 with `0.00;(0.00)` is (0.00).
+- Without a section for it a negative number that rounds to nothing has no sign: -0.004 is 0.00, with `FormatFloat` too.
+- An empty section is as none, and the first is used. An empty format writes every digit and never an exponent.
+
 ### Digits in Excel and in a pivot
 
 A number cell of Excel is a `Double` and shows 15 digits. Of a number of 20 digits typed into it the last five become 0. So
