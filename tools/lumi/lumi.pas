@@ -687,7 +687,7 @@ begin
     U := Copy(Symbols[I], Length(Key) + 1, MaxInt);
     if U.StartsWith('*') then R := 0           { the project's own units }
     else if U.StartsWith('UI.') or U.StartsWith('Data.') then R := 1
-    else if U.StartsWith('Win32.') then R := 3
+    else if U.StartsWith('Win32.') or (U = 'System.Settings') then R := 3  { TWindowState: the form's before a saved one }
     else R := 2;
     if U.StartsWith('*') then Delete(U, 1, 1);
     { the shared Windows type unit is internal: its namespace units re-export }
@@ -6648,7 +6648,8 @@ function UnitRank(const AUnit: string): Integer;
 begin
   if AUnit.StartsWith('Win32.') then
     Exit(4);
-  if AUnit.StartsWith('Vcl.Base.') then
+  { its TWindowState is a saved window's; the one meant is the form's }
+  if AUnit.StartsWith('Vcl.Base.') or (AUnit = 'System.Settings') then
     Exit(2);
   Result := if AUnit.StartsWith('Vcl.') or AUnit.StartsWith('System.') or AUnit.StartsWith('Data.') then 1 else 3;
 end;
