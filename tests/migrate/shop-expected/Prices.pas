@@ -12,7 +12,8 @@ uses
   Winapi.Windows,
   {$ENDIF}
   System.SysUtils,
-  System.StrUtils; // text
+  System.StrUtils, // text
+  DelphiGrid;
 
 function PriceOf(const AName: string): Currency;
 begin

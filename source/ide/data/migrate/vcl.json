@@ -271,11 +271,6 @@
     "TTcpClient": {"use": "Net.TcpClient.TTcpClient", "report": "TTcpClient, made in code"},
     "TIdTCPClient": {"use": "Net.TcpClient.TTcpClient", "report": "TTcpClient, made in code"},
     "TId*": {"report": "no Indy: Net.* has HTTP, WebSocket and TCP"},
-    "TQuickRep": {"report": "no report components"},
-    "TQR*": {"report": "no report components"},
-    "Tfrx*": {"report": "no report components"},
-    "Tppr*": {"report": "no report components"},
-    "TRv*": {"report": "no report components"},
     "TStandardColorMap": "drop",
     "TXPColorMap": "drop",
     "TTwilightColorMap": "drop",
@@ -339,16 +334,7 @@
     "TStackPanel": {"Orientation": "spoVertical"},
     "TStatusBar": {"Panels[].Width": "50"}
   },
-  "repeated": {"TQR*": ["Size.Values", "FontSize"], "TQuickRep": ["Size.Values", "Functions.DATA"]},
-  "lists": {
-    "TQR*": {
-      "Size.Values": {"times": 0.1, "2": ["Size.Height", "Size.Width"], "4": ["Size.Height", "Size.Left", "Size.Top", "Size.Width"]}
-    },
-    "TQuickRep": {
-      "Page.Values": {"times": 0.1, "7": ["Page.BottomMargin", "Page.Length", "Page.TopMargin", "Page.Width", "Page.LeftMargin", "Page.RightMargin", "Page.ColumnSpace"]}
-    }
-  },
-  "ownPaint": ["TQR*", "TQuickRep", "TFontDialog", "TColorDialog", "TPageSetupDialog"],
+  "ownPaint": ["TFontDialog", "TColorDialog", "TPageSetupDialog"],
   "form": ["Name", "Tag", "Left", "Top", "Width", "Height", "Visible", "Enabled", "Hint", "Cursor", "StyleClass", "Style", "Caption", "Constraints", "BorderStyle", "BorderIcons", "KeyPreview", "AlphaBlend", "AlphaBlendValue", "WindowState", "FormStyle", "WindowMenuName", "StartPosition", "OnClick", "OnDblClick", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseEnter", "OnMouseLeave", "OnMouseWheel", "OnKeyDown", "OnKeyUp", "OnKeyPress", "OnResize", "OnContextPopup", "OnCreate", "OnShow", "OnClose", "OnCloseQuery", "OnDestroy", "OnHide", "OnActivate", "OnDeactivate"],
   "props": {
     "*": {
@@ -951,32 +937,6 @@
       "classes": [],
       "aliases": {},
       "types": ["EJSONException", "EJSONParseException", "TJSONAncestor", "TJSONValue", "TJSONString", "TJSONNumber", "TJSONBool", "TJSONTrue", "TJSONFalse", "TJSONNull", "TJSONPair", "TJSONObject", "TJSONArray"]
-    },
-    {
-      "unit": "DelphiIndy",
-      "for": ["IdHTTP", "IdHTTPHeaderInfo", "IdSSL", "IdSSLOpenSSL", "IdMultipartFormData", "IdURI", "IdHeaderList"],
-      "drop": ["IdBaseComponent", "IdComponent", "IdTCPConnection", "IdExplicitTLSClientServerBase", "IdIOHandler", "IdIOHandlerSocket", "IdIOHandlerStack", "IdSSLOpenSSLHeaders", "IdException", "IdExceptionCore", "IdAuthentication", "IdCustomHTTPServer", "IdTCPClient", "IdGlobal"],
-      "base": "TTimer",
-      "keep": ["Name", "Tag"],
-      "words": ["idhttp"],
-      "classes": ["TIdHTTP", "TIdSSLIOHandlerSocketOpenSSL"],
-      "aliases": {"TIdCustomHTTP": "TIdHTTP", "TIdSSLIOHandlerSocket": "TIdSSLIOHandlerSocketOpenSSL"},
-      "types": ["EIdException", "EIdSocketError", "EIdConnectTimeout", "EIdReadTimeout", "EIdConnClosedGracefully", "EIdOpenSSLError", "EIdOSSLConnectError", "EIdHTTPProtocolException", "TIdSSLVersion", "sslvSSLv2", "sslvSSLv23", "sslvSSLv3", "sslvTLSv1", "sslvTLSv1_1", "sslvTLSv1_2", "sslvTLSv1_3", "TIdSSLVersions", "TIdSSLMode", "sslmUnassigned", "sslmClient", "sslmServer", "sslmBoth", "TIdSSLVerifyMode", "sslvrfPeer", "sslvrfFailIfNoPeerCert", "sslvrfClientOnce", "TIdSSLVerifyModeSet", "TIdHTTPOption", "hoInProcessAuth", "hoKeepOrigProtocol", "hoForceEncodeParams", "hoNonSSLProxyUseConnectVerb", "hoNoParseMetaHTTPEquiv", "hoWaitForUnexpectedData", "hoTreat302Like303", "hoNoProtocolErrorException", "hoNoReadMultipartMIME", "hoNoParseXmlCharset", "hoWantProtocolErrorContent", "hoNoReadChunked", "TIdHTTPOptions", "TIdHTTPProtocolVersion", "pv1_0", "pv1_1", "TWorkMode", "wmRead", "wmWrite", "TWorkBeginEvent", "TWorkEvent", "TWorkEndEvent", "TIdSSLOptions", "TIdIOHandler", "TIdHeaderList", "TIdHTTPRequest", "TIdHTTPResponse", "TIdProxyConnectionInfo", "TIdFormDataField", "TIdMultiPartFormDataStream", "TIdURI"],
-      "schema": [{"name": "AllowCookies", "kind": "boolean"}, {"name": "HandleRedirects", "kind": "boolean"}, {"name": "VerifyCertificate", "kind": "boolean"}, {"name": "ConnectTimeout", "kind": "integer"}, {"name": "ReadTimeout", "kind": "integer"}, {"name": "RedirectMaximum", "kind": "integer"}, {"name": "OnWork", "kind": "event"}, {"name": "OnWorkBegin", "kind": "event"}, {"name": "OnWorkEnd", "kind": "event"}],
-      "props": {"IOHandler": "drop", "MaxLineAction": "drop", "MaxAuthRetries": "drop", "AuthRetries": "drop", "AuthProxyRetries": "drop", "ProtocolVersion": "drop", "HTTPOptions": {"dropIf": ["[hoForceEncodeParams]"], "report": "set it in code"}, "Request.UserAgent": {"dropIf": ["Mozilla/3.0 (compatible; Indy Library)"], "report": "set it in code"}, "Request.Accept": {"dropIf": ["text/html, */*"], "report": "set it in code"}, "Request.BasicAuthentication": {"dropIf": ["False"], "report": "set it in code"}, "Request.ContentLength": "drop", "Request.ContentRangeStart": "drop", "Request.ContentRangeEnd": "drop", "Request.ContentRangeInstanceLength": "drop", "Request.Ranges": "drop", "Request": {"report": "set it in code"}, "ProxyParams.ProxyPort": {"dropIf": ["0"], "report": "set it in code"}, "ProxyParams.BasicAuthentication": {"dropIf": ["False"], "report": "set it in code"}, "ProxyParams": {"report": "set it in code"}, "SSLOptions": "drop"}
-    },
-    {
-      "unit": "DelphiWSocket",
-      "for": ["OverbyteIcsWSocket", "OverbyteIcsWndControl", "WSocket"],
-      "drop": ["OverbyteIcsTypes", "OverbyteIcsDefs", "OverbyteIcsLibrary", "OverbyteIcsWinsock", "OverbyteIcsWinsock2", "OverbyteIcsWSockBuf", "OverbyteIcsUtils", "OverbyteIcsAvlTrees", "WSockBuf"],
-      "base": "TTimer",
-      "keep": ["Name", "Tag"],
-      "words": ["twsocket", "tcustomwsocket"],
-      "classes": ["TWSocket"],
-      "aliases": {},
-      "types": ["TCustomWSocket", "TIcsWndControl", "TIcsWndHandler", "ESocketException", "TSocketState", "TSocketLingerOnOff", "TSocketKeepAliveOnOff", "TWSocketOption", "TWSocketOptions", "TIcsBgExceptionEvent", "TBgExceptionEvent", "TDataAvailable", "TDataSent", "TSessionClosed", "TSessionAvailable", "TSessionConnected", "TChangeState", "wsInvalidState", "wsOpened", "wsBound", "wsConnecting", "wsSocksConnected", "wsConnected", "wsAccepting", "wsListening", "wsClosed"],
-      "schema": [{"name": "Addr", "kind": "text"}, {"name": "Port", "kind": "text"}, {"name": "Proto", "kind": "text"}, {"name": "ComponentOptions", "kind": "set", "values": ["wsoNoReceiveLoop", "wsoTcpNoDelay", "wsoSIO_RCVALL", "wsoNoHttp10Tunnel"]}, {"name": "KeepAliveOnOff", "kind": "enum", "values": ["wsKeepAliveOff", "wsKeepAliveOnCustom", "wsKeepAliveOnSystem"]}, {"name": "KeepAliveTime", "kind": "integer"}, {"name": "KeepAliveInterval", "kind": "integer"}, {"name": "LingerOnOff", "kind": "enum", "values": ["wsLingerOff", "wsLingerOn", "wsLingerNoSet"]}, {"name": "LingerTimeout", "kind": "integer"}, {"name": "ListenBacklog", "kind": "integer"}, {"name": "OnBgException", "kind": "event"}, {"name": "OnChangeState", "kind": "event"}, {"name": "OnDataAvailable", "kind": "event"}, {"name": "OnDataSent", "kind": "event"}, {"name": "OnError", "kind": "event"}, {"name": "OnSessionAvailable", "kind": "event"}, {"name": "OnSessionClosed", "kind": "event"}, {"name": "OnSessionConnected", "kind": "event"}],
-      "props": {"FlushTimeout": "drop", "SendFlags": "drop", "MultiThreaded": "drop", "MultiCast": "drop", "MultiCastIpTTL": "drop", "MultiCastAddrStr": "drop", "LocalAddr": {"dropIf": ["0.0.0.0", ""], "report": "a local address of its own is not in DelphiWSocket"}, "LocalPort": {"dropIf": ["0", ""], "report": "a local port of its own is not in DelphiWSocket"}, "LineMode": {"dropIf": ["False"], "report": "whole lines are not in DelphiWSocket: gather them in OnDataAvailable"}, "LineLimit": "drop", "LineEnd": "drop", "LineEcho": "drop", "LineEdit": "drop", "ReqVerLow": "drop", "ReqVerHigh": "drop"}
     },
     {
       "unit": "DelphiImage",

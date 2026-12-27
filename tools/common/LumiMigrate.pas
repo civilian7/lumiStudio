@@ -101,6 +101,8 @@ type
     FRules, FClasses: TJsonObject;
     FDeclared: TDictionary<string, string>;
     FKnown: TDictionary<string, TCounterpart>;
+    { what the units of Delphi's names that go along declare (DelphiGrid) }
+    FOfOwnUnits: TDictionary<string, string>;
     { what Hide took out of FDeclared }
     FHidden: TDictionary<string, string>;
     { what is said once in a run: a class of the project's, a property of it }
@@ -109,11 +111,11 @@ type
     FTaken: TStringList;
     function Find(const AClass: string): TCounterpart;
     function IsOfPalette(const AClass: string): Boolean;
-    { a class of the platform has the property, its own or its ancestors' }
-    function PropertyIn(const AClass, AName: string): Boolean;
     function ClassRule(const AClass: string): string;
   public
     Adapters: TAdapters;
+    { what is said of a component that nobody has an answer for }
+    Unknown: string;
     { ADeclared: the classes the project's units declare (nil: none) }
     constructor Create(ARules, ASchema: TJsonObject; ADeclared: TDictionary<string, string>);
     destructor Destroy; override;
@@ -149,11 +151,19 @@ type
     function IsAdapter(const AClass: string): Boolean;
     { AClass is ABase or comes from it }
     function Descends(const AClass, ABase: string): Boolean;
-    { a class of ours for one nobody knows, by its name: TcxDBTextEdit; '' none }
-    function Suggest(const AClass: string): string;
-    { an adapter for each component nobody knows }
-    procedure AdaptUnknown(AComponents: TObjectDictionary<string, TComponentCount>; AProjectClasses: TStrings; AHasSource: Boolean;
-      const AIsFree: TFunc<string, Boolean>);
+    { a class of the platform has the property, its own or its ancestors' }
+    function PropertyIn(const AClass, AName: string): Boolean;
+    { the rules changed: every class is looked at anew }
+    procedure Forget;
+    { the platform's classes: the schema's }
+    property Classes: TJsonObject read FClasses;
+    property Rules: TJsonObject read FRules;
+    { a member of AClass, or of one it comes from, in the project or in a unit that goes along }
+    function HasMember(const AClass, AMember: string): Boolean;
+    { controls of the project's own on Delphi's bare ones: their units declare them, and they have a place and a size }
+    procedure TakeOwn(AComponents: TObjectDictionary<string, TComponentCount>; AProjectClasses: TStrings);
+    property Declared: TDictionary<string, string> read FDeclared;
+    property OfOwnUnits: TDictionary<string, string> read FOfOwnUnits;
   end;
 
   { what a unit has to know about its form: names in small letters }
@@ -265,9 +275,6 @@ type
     function Convert(ARoot: TDfmObject; const ASource, ATarget, AAncestor: string): string;
   end;
 
-{ AInto with AFrom's rules over it: an entry of AFrom replaces the one of the same name }
-procedure MergeRules(AInto, AFrom: TJsonObject);
-
 { the class AClass comes from in the unit's text ('': not declared there) }
 function AncestorIn(const AUnitText, AClass: string): string;
 
@@ -276,10 +283,6 @@ procedure ReadDeclarations(const AUnitText: string; ADeclared: TDictionary<strin
 
 { the components of a form, counted by class into AComponents (TComponentCount by name) }
 procedure CountComponents(ARoot: TDfmObject; const AForm: string; AComponents: TObjectDictionary<string, TComponentCount>);
-
-{ a project's table: "classes" those nobody decided about yet, for a person to fill in "to"; "components" all of them.
-  AOwn: the table as it is (nil: none); what is decided there stays }
-function ProjectTable(AComponents: TObjectDictionary<string, TComponentCount>; AResolver: TMigrateRules; AProjectClasses: TStrings; AOwn: TJsonObject): TJsonObject;
 
 { a color of a .dfm (a name or a number) as CSS; '' none (clNone, clDefault) }
 function CssColorOf(const AColor: string): string;
@@ -466,58 +469,6 @@ begin
     if Tokens[I].IsWord(AClass) and Tokens[I + 1].IsWord('=') and Tokens[I + 2].IsWord('class') and Tokens[I + 3].IsWord('(') then
       Exit(Tokens[I + 4].Text);
   Result := '';
-end;
-
-{ an entry of a project's table that is not decided yet says nothing }
-function Undecided(AEntry: TJsonObject): Boolean;
-begin
-  Result := (AEntry.S['to'] = '') and (AEntry.S['report'] = '') and (AEntry.S['like'] = '') and (AEntry.S['adapter'] = '');
-end;
-
-procedure MergeRules(AInto, AFrom: TJsonObject);
-begin
-  for var I := 0 to AFrom.Count - 1 do
-  begin
-    var Name := AFrom.Names[I];
-    { "units": the unit that stands for one of the project's or a library's }
-    if Name = 'units' then
-    begin
-      var Pairs := AFrom.O[Name];
-      for var J := 0 to Pairs.Count - 1 do
-        AInto.O[Name].O['instead'].S[Pairs.Names[J]] := Pairs.S[Pairs.Names[J]];
-      Continue;
-    end;
-    { "classes", "props" and a class of "props" are joined; an action is whole }
-    if (AFrom.Types[Name] = jdtObject) and (AInto.Types[Name] = jdtObject) and IsIn(Name, ['classes', 'props']) then
-    begin
-      var Into := AInto.O[Name];
-      var From := AFrom.O[Name];
-      for var J := 0 to From.Count - 1 do
-      begin
-        var Key := From.Names[J];
-        if SameText(Name, 'props') and (Into.Types[Key] = jdtObject) and (From.Types[Key] = jdtObject) then
-        begin
-          var Properties := From.O[Key];
-          for var K := 0 to Properties.Count - 1 do
-            if Properties.Types[Properties.Names[K]] = jdtObject then
-              Into.O[Key].O[Properties.Names[K]] := Properties.O[Properties.Names[K]].Clone
-            else
-              Into.O[Key].S[Properties.Names[K]] := Properties.S[Properties.Names[K]];
-        end
-        else if SameText(Name, 'classes') and (From.Types[Key] = jdtObject) and Undecided(From.O[Key]) then
-          Continue
-        else if From.Types[Key] = jdtObject then
-          Into.O[Key] := From.O[Key].Clone
-        else
-          Into.S[Key] := From.S[Key];
-      end;
-    end
-    else if (AFrom.Types[Name] = jdtArray) and (AInto.Types[Name] = jdtArray) then
-      for var J := 0 to AFrom.A[Name].Count - 1 do
-        AInto.A[Name].Add(AFrom.A[Name].S[J])
-    else if AFrom.Types[Name] = jdtObject then
-      AInto.O[Name] := AFrom.O[Name].Clone;
-  end;
 end;
 
 { ---- values ---- }
@@ -753,6 +704,7 @@ begin
   FRules := ARules;
   FClasses := ASchema.O['classes'];
   FDeclared := ADeclared;
+  FOfOwnUnits := TDictionary<string, string>.Create;
   FKnown := TDictionary<string, TCounterpart>.Create;
   FHidden := TDictionary<string, string>.Create;
   FSaid := TStringList.Create;
@@ -767,6 +719,7 @@ begin
         for var K := 0 to Properties.O[J].A['values'].Count - 1 do
           FTaken.Add(LowerCase(Properties.O[J].A['values'].S[K]));
   end;
+  Unknown := 'not a component of Delphi''s own: there is no counterpart for it';
   Adapters := TAdapters.Create(FTaken);
 end;
 
@@ -776,6 +729,7 @@ begin
   FTaken.Free;
   FKnown.Free;
   FHidden.Free;
+  FOfOwnUnits.Free;
   FSaid.Free;
   inherited;
 end;
@@ -872,6 +826,44 @@ begin
       Break;
     Name := Above;
   end;
+end;
+
+function TMigrateRules.HasMember(const AClass, AMember: string): Boolean;
+begin
+  Result := False;
+  var Name := AClass;
+  for var Depth := 0 to 30 do
+  begin
+    var Above: string;
+    for var Key in [LowerCase(Name + '.' + AMember), LowerCase(Name + '.' + AMember + '#')] do
+      if (Assigned(FDeclared) and FDeclared.ContainsKey(Key)) or FOfOwnUnits.ContainsKey(Key) then
+        Exit(True);
+    if not (Assigned(FDeclared) and FDeclared.TryGetValue(LowerCase(Name), Above)) and not FOfOwnUnits.TryGetValue(LowerCase(Name), Above) then
+      Break;
+    Name := Above;
+  end;
+end;
+
+procedure TMigrateRules.TakeOwn(AComponents: TObjectDictionary<string, TComponentCount>; AProjectClasses: TStrings);
+begin
+  if not Assigned(FDeclared) then
+    Exit;
+  for var Item in AComponents.Values do
+  begin
+    var Found := Resolve(Item.Name);
+    if (Found.State <> 'unknown') or (AProjectClasses.IndexOf(Item.Name) >= 0) or not FDeclared.ContainsKey(LowerCase(Item.Name)) then
+      Continue;
+    var Base := Found.Chain[High(Found.Chain)];
+    if not IsIn(Base, ['TCustomControl', 'TGraphicControl', 'TWinControl', 'TControl', 'TComponent']) then
+      Continue;
+    var Rule := JsonObjectOf(['adapter', if SameText(Base, 'TComponent') then 'TComponent' else 'TPanel']);
+    Rule.B['source'] := True;
+    FRules.O['classes'].O[Item.Name] := Rule;
+    { it draws itself, with its Font and its Color }
+    if IsIn(Base, ['TCustomControl', 'TGraphicControl']) then
+      FRules.A['ownPaint'].Add(Item.Name);
+  end;
+  FKnown.Clear;
 end;
 
 function TMigrateRules.TypeOfProperty(const AClass, AProperty: string): string;
@@ -1147,40 +1139,9 @@ begin
   end;
 end;
 
-function TMigrateRules.Suggest(const AClass: string): string;
-const
-  { what other makers call the controls }
-  Words: array[0..24] of array[0..1] of string = (('Grid', 'TGrid'), ('RichEdit', 'TMemo'), ('TextEdit', 'TEdit'), ('Memo', 'TMemo'), ('Navigator', 'TDbNavigator'),
-    ('LookupCombo', 'TDbLookupCombo'), ('ComboBox', 'TComboBox'), ('Combo', 'TComboBox'), ('DateEdit', 'TDateTimePicker'), ('Date', 'TDateTimePicker'),
-    ('SpinEdit', 'TSpinEdit'), ('CurrencyEdit', 'TNumberEdit'), ('CalcEdit', 'TNumberEdit'), ('NumberEdit', 'TNumberEdit'), ('Edit', 'TEdit'),
-    ('PageControl', 'TPageControl'), ('TabSheet', 'TPageTabSheet'), ('GroupBox', 'TGroupBox'), ('Button', 'TButton'), ('Btn', 'TButton'), ('Label', 'TLabel'),
-    ('Panel', 'TPanel'), ('TreeList', 'TTreeView'), ('Image', 'TImage'), ('Query', 'TQuery'));
+procedure TMigrateRules.Forget;
 begin
-  Result := '';
-  { the longest name of ours at the end of theirs: TcxCheckBox }
-  for var I := 0 to FClasses.Count - 1 do
-  begin
-    var Name := FClasses.Names[I];
-    if FClasses.O[Name].B['component'] and (Length(Name) > 4) and (Length(Name) > Length(Result)) and
-      LowerCase(AClass).EndsWith(LowerCase(Copy(Name, 2, MaxInt))) then
-      Result := Name;
-  end;
-  { TcxCurrencyEdit is more than an edit }
-  if Result = 'TEdit' then
-    for var I := 0 to High(Words) do
-      if (Length(Words[I][0]) > 4) and LowerCase(AClass).EndsWith(LowerCase(Words[I][0])) and Words[I][0].EndsWith('Edit') then
-        Result := Words[I][1];
-  if Result = '' then
-    for var I := 0 to High(Words) do
-      if (Result = '') and (Pos(LowerCase(Words[I][0]), LowerCase(AClass)) > 0) then
-        Result := Words[I][1];
-  { a data control: TcxDBTextEdit is a TDbEdit }
-  if (Result <> '') and (Pos('DB', AClass) > 0) and not Result.StartsWith('TDb') then
-  begin
-    var Name: string;
-    if Assigned(SchemaOf('TDb' + Copy(Result, 2, MaxInt), Name)) then
-      Result := Name;
-  end;
+  FKnown.Clear;
 end;
 
 function TMigrateRules.PropertyIn(const AClass, AName: string): Boolean;
@@ -1197,58 +1158,7 @@ begin
   Result := False;
 end;
 
-procedure TMigrateRules.AdaptUnknown(AComponents: TObjectDictionary<string, TComponentCount>; AProjectClasses: TStrings; AHasSource: Boolean;
-      const AIsFree: TFunc<string, Boolean>);
-begin
-  for var Item in AComponents.Values do
-  begin
-    var Found := Resolve(Item.Name);
-    { those a person would do by hand: they can wait in a stand-in, unless the platform has a class of that name }
-    { an item of a menu is the platform's own }
-    if SameText(Item.Name, 'TMenuItem') then
-      Continue;
-    var IsByHand := ((Found.State = 'by hand') or (Found.State = 'none')) and AIsFree(Item.Name);
-    if (not IsByHand and (Found.State <> 'unknown')) or (AProjectClasses.IndexOf(Item.Name) >= 0) then
-      Continue;
-    { a class of the project on one without a source: that one. On Delphi's bare controls it draws itself: the class }
-    var Target := Found.Chain[High(Found.Chain)];
-    if IsIn(Target, ['TForm', 'TCustomForm', 'TFrame', 'TCustomFrame', 'TDataModule']) then
-      Continue;
-    if IsIn(Target, ['TCustomControl', 'TGraphicControl', 'TWinControl', 'TControl', 'TPersistent', 'TObject']) then
-      Target := Item.Name;
-    if FRules.O['classes'].Contains(Target) and (FRules.O['classes'].O[Target].S['adapter'] <> '') then
-      Continue;
-    var Base := '';
-    { the class a person would take }
-    if IsByHand and Assigned(Found.Rule) and (Found.Rule.S['use'] <> '') then
-    begin
-      var Use := Found.Rule.S['use'];
-      Base := Copy(Use, Use.LastIndexOf('.') + 2, MaxInt);
-      var Spelled: string;
-      if SchemaOf(Base, Spelled) = nil then
-        Base := '';
-    end;
-    if Base = '' then
-      Base := Suggest(Target);
-    if Base = '' then
-      Base := Suggest(Item.Name);
-    var IsVisual := (Item.Properties.IndexOfName('Width') >= 0) and (Item.Properties.IndexOfName('Height') >= 0);
-    { what the name says, unless the forms show another thing }
-    if not IsVisual then
-      Base := if (Base <> '') and not PropertyIn(Base, 'Width') then Base else 'TComponent'
-    else if (Base = '') or not PropertyIn(Base, 'Width') or (Item.Holds and not PropertyIn(Base, 'BevelOuter') and not
-      IsIn(Base, ['TPanel', 'TGroupBox', 'TPageTabSheet', 'TPageControl', 'TScrollBox'])) then
-      Base := 'TPanel';
-    var Rule := JsonObjectOf(['adapter', Base]);
-    { its library comes along and declares it }
-    if AHasSource and Assigned(FDeclared) and FDeclared.ContainsKey(LowerCase(Target)) then
-      Rule.B['source'] := True;
-    FRules.O['classes'].O[Target] := Rule;
-  end;
-  FKnown.Clear;
-end;
-
-{ ---- a project's table ---- }
+{ ---- the components of a form ---- }
 
 constructor TComponentCount.Create;
 begin
@@ -1282,45 +1192,6 @@ begin
       if not Item.Name.StartsWith('Explicit') then
         Count.Properties.Values[Item.Name] := IntToStr(StrToIntDef(Count.Properties.Values[Item.Name], 0) + 1);
     CountComponents(Child, AForm, AComponents);
-  end;
-end;
-
-function ProjectTable(AComponents: TObjectDictionary<string, TComponentCount>; AResolver: TMigrateRules; AProjectClasses: TStrings; AOwn: TJsonObject): TJsonObject;
-begin
-  Result := TJsonObject.Create;
-  Result.S['about'] := 'lumi migrate --table: fill in "to" (a class of lumi form schema), or "adapter" (the class a stand-in of the same name is made on), "drop" in place of an entry for one ' +
-    'that is not needed, or leave it to be reported; then run the same command again';
-  { what a person wrote stays, whole }
-  if Assigned(AOwn) then
-    for var Name in ['classes', 'props', 'defaults', 'units'] do
-      if AOwn.Types[Name] = jdtObject then
-        Result.O[Name] := AOwn.O[Name].Clone;
-  var Order := autofree TStringList.Create;
-  for var Item in AComponents.Values do
-    Order.AddObject(Format('%.6d %s', [999999 - Item.Count, Item.Name]), Item);
-  Order.Sort;
-  for var I := 0 to Order.Count - 1 do
-  begin
-    var Item := TComponentCount(Order.Objects[I]);
-    { an item of a menu, a form or a frame of the project }
-    if IsIn(Item.Name, ['TMenuItem', 'TAction']) or (AProjectClasses.IndexOf(Item.Name) >= 0) then
-      Continue;
-    var Found := AResolver.Resolve(Item.Name);
-    var State := Found.State;
-    Result.A['components'].Add(JsonObjectOf(['class', Item.Name, 'count', Item.Count, 'forms', Item.Forms, 'state', State,
-      'from', if Length(Found.Chain) > 1 then string.Join(' < ', Copy(Found.Chain, 1, MaxInt)) else '',
-      'to', if Found.Known or Found.Listed then Found.Chain[High(Found.Chain)] else if Assigned(Found.Rule) then Found.Rule.S['use'] else '']));
-    if (State = 'adapter') and not Result.O['classes'].Contains(Found.Adapter) then
-      Result.O['classes'].O[Found.Adapter] := JsonObjectOf(['adapter', Found.Rule.S['adapter'], 'count', Item.Count, 'forms', Item.Forms]);
-    if IsIn(State, ['same', 'renamed', 'own', 'adapter', 'dropped']) or Result.O['classes'].Contains(Item.Name) then
-      Continue;
-    var Names: TArray<string> := nil;
-    for var J := 0 to Item.Properties.Count - 1 do
-      if not IsIn(Item.Properties.Names[J], ['Left', 'Top', 'Width', 'Height', 'TabOrder']) and (Length(Names) < 30) then
-        Names := Names + [Item.Properties.Names[J]];
-    var Entry := JsonObjectOf(['to', '', 'suggest', if Assigned(Found.Rule) and (Found.Rule.S['use'] <> '') then Found.Rule.S['use'] else AResolver.Suggest(Item.Name),
-      'note', if Assigned(Found.Rule) then Found.Rule.S['report'] else '', 'count', Item.Count, 'forms', Item.Forms, 'properties', string.Join(', ', Names)]);
-    Result.O['classes'].O[Item.Name] := Entry;
   end;
 end;
 
@@ -2621,7 +2492,7 @@ begin
   if (ByHand or not Known) and (AObject.Kind <> doInherited) then
   begin
     if Why = '' then
-      Note(mgTodo, AObject.Line, AObject.TypeName, 'an unknown component: name its counterpart in the project''s table (--table)');
+      Note(mgTodo, AObject.Line, AObject.TypeName, FResolver.Unknown);
     WriteUnknown(AObject, AIndent);
     Exit;
   end;
@@ -2640,7 +2511,7 @@ begin
     FLines.Add(Pad(AIndent) + 'inherited ' + Name + ' {')
   else
     FLines.Add(Pad(AIndent) + Name + ': ' + Canonical + ' {');
-  FIsNumber := IsIn(FChain[High(FChain)], ['TNumberEdit', 'TDbNumberEdit']) and not IsIn(AObject.TypeName, ['TNumberEdit', 'TDbNumberEdit', 'TNumberBox']);
+  FIsNumber := (Assigned(FAdapter) or not FOwn) and IsIn(FChain[High(FChain)], ['TNumberEdit', 'TDbNumberEdit']) and not IsIn(AObject.TypeName, ['TNumberEdit', 'TDbNumberEdit', 'TNumberBox']);
   if AObject.Kind <> doInherited then
     AddDefaults(AObject);
   Normalize(AObject, Schema);

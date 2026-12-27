@@ -4,8 +4,8 @@ interface
 
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes, Vcl.Graphics, Vcl.Controls,
-  Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.Buttons, Vcl.Menus,
-  DelphiButton, Vcl.Edit, Vcl.Labels, Vcl.ListBox, Vcl.Bar, Vcl.PageControl, Adapters;
+  Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.Buttons, Vcl.Menus, ShopGrids,
+  DelphiButton, Vcl.Edit, Vcl.Labels, Vcl.ListBox, Vcl.PageControl;
 
 type
   TMainForm = class(TForm)
@@ -19,7 +19,7 @@ type
     List: TListBox;
     Total: TLabel;
     Clock: TTimer;
-    Grid: TVendorGrid;
+    Grid: TShopGrid;
     procedure AddButtonClick(Sender: TObject);
     procedure CloseItemClick(Sender: TObject);
     procedure ClockTimer(Sender: TObject);

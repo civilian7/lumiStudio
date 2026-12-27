@@ -50,7 +50,7 @@ object MainForm: TMainForm
         ItemHeight = 13
         TabOrder = 2
       end
-      object Grid: TVendorGrid
+      object Grid: TShopGrid
         Left = 200
         Top = 40
         Width = 180

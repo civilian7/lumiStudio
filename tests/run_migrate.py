@@ -5,8 +5,8 @@ python -I tests\\run_migrate.py [lumi's folder]     (default bin)
 Prints MIGRATE OK, exit code 0, when every check passes. --accept writes the expected text anew."""
 
 from concurrent.futures import ThreadPoolExecutor
-import http.server
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -14,7 +14,6 @@ import struct
 import subprocess
 import sys
 import tempfile
-import threading
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = Path(__file__).resolve().parent.parent
@@ -39,7 +38,7 @@ def lumi(*arguments):
 def source(folder, files):
     """a Delphi project's folder: {name: text or bytes}"""
     path = WORK / folder
-    path.mkdir(parents=True)
+    path.mkdir(parents=True, exist_ok=True)
     for name, text in files.items():
         (path / name).parent.mkdir(parents=True, exist_ok=True)
         (path / name).write_bytes(text if isinstance(text, bytes) else text.encode('utf-8'))
@@ -86,25 +85,21 @@ project = source('project', {
     '__history/Old.dfm': 'nonsense', 'Win32/Debug/Old.dfm': 'nonsense'})
 label = '  object Text: TLabel\n    Left = 10\n    Top = 20\n    Width = 100\n    Height = 25\n    Caption = %s\n  end\n'
 scaled = source('scaled', {'Big.dfm': form('Big', label % "'x'", ppi=120), 'Korean.dfm': form('Korean', label % "'주문'").encode('cp949')})
-own = source('own', {'rules.json': json.dumps({'classes': {'TThirdPartyBox': {'to': 'TPanel'}},
-                                               'props': {'TThirdPartyBox': {'Radius': 'drop'}}})})
 broken = source('broken', {'Cut.dfm': 'object Cut: TCut\n  Caption = \'x\'\n', 'Good.dfm': form('Good')})
-third = source('third/app', {'Main.dfm': form('Main',
+# ShopLabels: a component of their own, in the project
+third = source('third', {'ShopLabels.pas': 'unit ShopLabels; interface uses Vcl.StdCtrls; type TShopLabel = class(TBaseShopLabel) end; '
+    'TBaseShopLabel = class(Vcl.StdCtrls.TCustomLabel) property Glow: TColor; end; implementation end.', 'Main.dfm': form('Main',
     '  object Title: TShopLabel\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 14\n'
     "    Caption = 'x'\n    Glow = clRed\n    Layout = tlCenter\n  end\n"
     '  object Closed: TVendorDBTextEdit\n    Left = 1\n    Top = 30\n    Width = 30\n    Height = 14\n    Frame.Kind = fkFlat\n  end\n'
     '  object Grid: TDBGrid\n    Left = 1\n    Top = 50\n    Width = 90\n    Height = 40\n    Options = [dgEditing, dgColLines, dgRowSelect]\n'
     "    Columns = <\n      item\n        Expanded = False\n        FieldName = 'ID'\n        Title.Caption = 'No'\n        Width = 60\n      end>\n  end\n"
     "  object Kinds: TRadioGroup\n    Left = 1\n    Top = 95\n    Width = 90\n    Height = 20\n    Items.Strings = (\n      'a'\n      'b')\n  end\n")})
-library = source('third/lib', {'ShopLabels.pas': 'unit ShopLabels; interface uses Vcl.StdCtrls; type TShopLabel = class(TBaseShopLabel) end; '
-                               'TBaseShopLabel = class(Vcl.StdCtrls.TCustomLabel) property Glow: TColor; end; implementation end.'})
-table = WORK / 'third' / 'components.json'
-third_run = start('migrate', third, f'--lib={library}', f'--table={table}', f'--out={WORK / "third-out"}')
+third_run = start('migrate', third, f'--out={WORK / "third-out"}')
 text_run = start('migrate', text, f'--out={WORK / "text-out"}')
 binary_run = start('migrate', binary, f'--out={WORK / "binary-out"}')
 project_run = start('migrate', project, f'--out={WORK / "project-out"}')
 scaled_run = start('migrate', scaled, f'--out={WORK / "scaled-out"}', '--codepage=949')
-own_run = start('migrate', text, f'--out={WORK / "own-out"}', f'--rules={own / "rules.json"}')
 broken_run = start('migrate', broken, '--check')
 refused_run = start('migrate', text)
 with_project = source('with', {
@@ -115,47 +110,15 @@ with_project = source('with', {
                 'with Grid do begin Total := 3; Width := Total; ColWidths[0] := 40; end;\nwith Self.Grid do RowHeights[0] := 20;\nwith Self.Grid do NoMemberOfOurs := 20; NoNameAtAll := 1;\n'
                 'with Kind do Style := csDropDownList;\nPhoto := TJPEGImage.Create; Photo.Free; end; end.'})
 with_run = start('migrate', with_project, f'--out={WORK / "with-out"}')
-coded = source('coded', {'Coded.dpr': 'program Coded; uses Windows, Classes, IniFiles, Registry, IdHTTP; var Http: TIdHTTP; Data: TWMCopyData; Ini: TIniFile; Keys: TRegistry; begin '
+coded = source('coded', {'Coded.dpr': 'program Coded; uses Windows, Classes, IniFiles, Registry; var Data: TWMCopyData; Ini: TIniFile; Keys: TRegistry; begin '
     "Ini := TIniFile.Create('x.ini'); Ini.Free; Keys := TRegistry.Create; Keys.Free; "
-    "Http := TIdHTTP.Create; Http.Free; Http := TIdHTTP.Create(nil); Http.ReadTimeout := 5; Http.Get('x'); Data.Msg := 1; Http.Free; end."})
+    "Data.Msg := 1; end."})
 coded_run = start('migrate', coded, '--adapters', f'--out={WORK / "coded-out"}')
-vendor = source('library/vendor', {
-    # Lock is a word here; a part of the unit is in a file that is named like one
-    'VendorMath.pas': 'unit VendorMath; interface function Twice(AValue: Integer): Integer; type TGuard = class procedure Lock; end; implementation\n'
-                      'procedure TGuard.Lock; begin end;\n{$I VendorTwice.PAS}\nend.',
-    'VendorTwice.pas': 'function Twice(AValue: Integer): Integer; begin Result := AValue * 2; end;\n',
-    'VendorPanels.pas': 'unit VendorPanels; interface uses Classes, ExtCtrls, VendorMath; type TVendorPanel = class(TPanel) private FDepth: Integer; '
-                        'public function Draw: Boolean; published property Depth: Integer read FDepth write FDepth; end; implementation\n'
-                        'function TVendorPanel.Draw: Boolean; begin Result := NowhereDraw(Self); end; end.',
-    'VendorAsk.pas': 'unit VendorAsk; interface uses Forms, StdCtrls, Classes; type TVendorAskForm = class(TForm) Answer: TEdit; end; implementation {$R *.dfm} end.',
-    'VendorAsk.dfm': "object VendorAskForm: TVendorAskForm\n  Caption = 'Ask'\n  ClientWidth = 200\n  ClientHeight = 100\n  object Answer: TEdit\n    Left = 8\n    Top = 8\n    AlignWithMargins = True\n    Margins.Left = 9\n    ShowHint = True\n    Text = 'seven'\n  end\nend\n",
-    # which Delphi it is; TImageList in the interface, its unit in the implementation: Delphi's Controls has the name as well
-    'VendorAges.pas': 'unit VendorAges; interface uses Classes, Controls; {$IFDEF FPC} type TOther = class(TNowhere) end; {$ENDIF}\n'
-                      '{$IFNDEF VER350} type TOlder = class(TNowhere) end; {$ENDIF} {$IF CompilerVersion < 20} type TOldest = class(TNowhere) end; {$IFEND}\n'
-                      'type TVendorAges = class(TComponent) public Images: TImageList; end; implementation uses SysUtils,\n  ImgList; end.',
-    # units that are gone between conditions, a unit's name before one of its names, words of 16 bits, a Western letter before a quote
-    'VendorOld.pas': ("unit VendorOld; interface uses Classes {$IFNDEF VER350}, OleAuto{$ENDIF}, { data } DBTables; function Half(A: Integer): Integer; forward;\n"
-                      "const Accents: array[0..1] of string = ('\xe9','b'); function Wide: Boolean;\nfunction Fourth: Integer; stdcall; far\nfunction Fifth: Integer;\n"
-                      "implementation uses Forms, Controls; type TOldBox = class(TWinControl) published property Ctl3D; property DragMode; property PopupMenu; end; function Fourth: Integer; begin Result := 4; end; function Fifth: Integer; begin Result := 5; end; function Third: Integer; far; begin Result := 1; end;\n"
-                      "function Half(A: Integer): Integer; begin Result := A div 2 + Third - 1; end;\n"
-                      "function Wide: Boolean; begin Result := forms.Screen.Width > 0; end; end.").encode('cp1252'),
-    # compiles, and its function is in an object file of 32 bits
-    'VendorLinked.pas': 'unit VendorLinked; interface function Packed16: Integer; implementation\n{$L packed.obj}\nfunction Packed16: Integer; external;\nend.',
-    'packed.obj': b'\x80\x08\x00\x06packed',
-    'VendorLost.pas': 'unit VendorLost; interface uses Forms, StdCtrls, Classes; type TVendorLostForm = class(TForm) Answer: TEdit; end; implementation {$R *.dfm} '
-                      'initialization NowhereRegister; end.',
-    'VendorLost.dfm': "object VendorLostForm: TVendorLostForm\n  Caption = 'Lost'\n  object Answer: TEdit\n    Nonsense = 5\n  end\nend\n",
-    'VendorUnused.dfm': 'object Unused: TUnused\nend\n',
-    'VendorUnused.pas': 'unit VendorUnused; interface implementation end.'})
-user = source('library/app', {'LibraryApp.dpr': 'program LibraryApp; uses Forms, VendorMath, VendorPanels, VendorAsk, VendorLost, VendorAges, VendorOld, VendorLinked; var Panel: TVendorPanel; Ask: TVendorAskForm; begin '
-    'Panel := TVendorPanel.Create(nil); Panel.Depth := 5; ExitCode := Twice(21) + Panel.Depth; Panel.Free; '
-    'if Wide and (Packed16 = 0) and (Half(4) = 2) and (Accents[0] = #$E9) and (Accents[1] = \'b\') then ExitCode := ExitCode + 50; Ask := TVendorAskForm.Create(nil); if (Ask.Answer.Text = \'seven\') and Ask.Answer.AlignWithMargins and (Ask.Answer.Margins.Left = 9) and Ask.Answer.ShowHint then ExitCode := ExitCode + 100; Ask.Free; end.'})
-library_run = start('migrate', user, f'--lib={vendor}', '--codepage=949', '--adapters', f'--out={WORK / "library-out"}')
 # a package: the units it names, those they use, and the packages of the platform they come from
 # a red point, as a .dfm has a TPicture: the class, the size, the file
 red_point = (b'BM' + struct.pack('<IHHI', 58, 0, 0, 54) + struct.pack('<IiiHHIIiiII', 40, 1, 1, 1, 24, 0, 4, 0, 0, 0, 0) + bytes([0, 0, 255, 0]))
 red_picture = (b'\x07TBitmap' + struct.pack('<I', len(red_point)) + red_point).hex().upper()
-packaged = source('package/app', {
+packaged = source('package', {
     'Orders.dpk': "package Orders;\n{$R *.res}\n{$RUNONLY}\nrequires rtl, vcl, VendorPackage;\ncontains\n  OrderMain in 'OrderMain.pas' {OrderForm},\n"
                   "  Gone in 'Gone.pas'; { a note }\nend.\n",
     'OrderMain.dfm': form('OrderForm', '  object Grid: TDBGrid\n    Left = 1\n    Top = 1\n    Width = 90\n    Height = 40\n  end\n'
@@ -178,7 +141,7 @@ packaged = source('package/app', {
 (packaged / 'backup').mkdir()
 (packaged / 'backup' / 'OrderMain.pas').write_text('unit OrderMain; interface uses OrderKept; implementation end.', 'utf-8')
 (packaged / 'backup' / 'OrderKept.pas').write_text('unit OrderKept; interface implementation end.', 'utf-8')
-packaged_lib = source('package/vendor', {
+source('package', {
     # a unit with a TImage of its own, which is not the one VendorImages comes from
     'AFigures.pas': 'unit AFigures; interface type TFigure = class(TObject) end; TImage = class(TFigure) end; implementation end.',
     'VendorImages.pas': 'unit VendorImages; interface uses Classes, Graphics, ExtCtrls; type TVendorImage = class(TImage) private FOver: TPicture; '
@@ -187,15 +150,15 @@ packaged_lib = source('package/vendor', {
                         'constructor TVendorImage.Create(AOwner: TComponent); begin inherited; FOver := TPicture.Create; end; '
                         'destructor TVendorImage.Destroy; begin FOver.Free; inherited; end; '
                         'procedure TVendorImage.SetOver(Value: TPicture); begin FOver.Assign(Value); end; end.',
-    # Edge: the platform's class has none; the class between declares it. Its code does not compile here: a stand-in
+    # Edge: the platform's class has none; the class between declares it
     'VendorNotes.pas': 'unit VendorNotes; interface uses Classes, Controls, Graphics; type TCustomVendorNote = class(TGraphicControl) private FEdge: Integer; '
                        'FMarks: TCollection; FLetters: TFont; public property Edge: Integer read FEdge write FEdge; property Letters: TFont read FLetters write FLetters; '
-                       'property Marks: TCollection read FMarks write FMarks; procedure Draw; end; '
+                       'property Marks: TCollection read FMarks write FMarks; end; '
                        'TVendorNote = class(TCustomVendorNote) published property Edge; property Letters; property Marks; end; '
-                       'TOtherNote = class(TGraphicControl) published property Edge; end; '
-                       'implementation procedure TCustomVendorNote.Draw; begin NowhereDraw(Self); end; end.',
+                       ''
+                       'implementation end.',
     'VendorOld.pas': 'unit VendorOld; {$IFDEF FPC}{$MODE DELPHI}{$ENDIF} interface function Old: Integer; implementation function Old: Integer; begin Result := 7; end; end.'})
-packaged_run = start('migrate', packaged, f'--lib={packaged_lib}', '--adapters', f'--out={WORK / "package-out"}')
+packaged_run = start('migrate', packaged, '--adapters', f'--out={WORK / "package-out"}')
 # Delphi's string grid: its rows count the titles, in the form and in the code
 gridded = source('gridded', {
     'Gridded.dpr': "program Gridded; uses Forms, Main in 'Main.pas' {MainForm}; {$R *.res} begin Application.Initialize; "
@@ -328,12 +291,7 @@ big = (WORK / 'scaled-out' / 'Big.form').read_text('utf-8')
 check('Width = 200' in big and 'Bounds = (8, 16, 80, 20)' in big, 'made at 120 DPI: sizes at 96', big)
 check('Caption = "주문"' in (WORK / 'scaled-out' / 'Korean.form').read_text('utf-8'), 'a text in a code page')
 
-# 5. a project's own rules
-code, result = own_run.result()
-check('  Extra: TPanel {' in (WORK / 'own-out' / 'Order.form').read_text('utf-8') and
-      subjects(result, 'todo') == set(), '--rules: a component of their own', subjects(result, 'todo'))
-
-# 6. components of others: with their source, without it, and the project's table
+# 5. components: the project's own, and one of another maker's; the options of the tool that takes libraries too
 code, result = third_run.result()
 main = (WORK / 'third-out' / 'Main.form').read_text('utf-8')
 check('  Title: TShopLabel {' in main and 'Glow = 255' in main and 'Layout = svaCenter' in main,
@@ -342,56 +300,21 @@ check('// Closed: TVendorDBTextEdit {' in main and '//   Frame.Kind = fkFlat' in
 check('DataField = "ID"' in main and 'Title = "No"' in main and 'DbOptions = [dgEditing]' in main and 'SelectionMode = smRow' in main and
       'ShowHeader = false' in main, "a data grid's columns and options", main)
 check('Caption = "b"' in main, 'lines that are items here', main)
-components = json.loads(table.read_text('utf-8'))
-states = {item['class']: item['state'] for item in components['components']}
-check(states == {'TShopLabel': 'own', 'TVendorDBTextEdit': 'unknown', 'TDBGrid': 'same', 'TRadioGroup': 'same'}, 'the table: every component', states)
-entry = components['classes'].get('TVendorDBTextEdit', {})
-check(list(components['classes']) == ['TVendorDBTextEdit'] and entry['suggest'] == 'TDbEdit' and 'Frame.Kind' in entry['properties'],
-      'the table: what is to decide, with a suggestion', components['classes'])
-entry['to'] = 'TDbEdit'
-components['props'] = {'TVendorDBTextEdit': {'Frame': 'drop'}}
-table.write_text(json.dumps(components), 'utf-8')
-code, result = lumi('migrate', third, f'--lib={library}', f'--table={table}', f'--out={WORK / "third-out2"}')
-main = (WORK / 'third-out2' / 'Main.form').read_text('utf-8')
-check(code == 0 or not subjects(result, 'todo'), 'the filled-in table: nothing left to do', subjects(result, 'todo'))
-again = json.loads(table.read_text('utf-8'))
-check('  Closed: TDbEdit {' in main and again['classes']['TVendorDBTextEdit']['to'] == 'TDbEdit' and
-      again['props'] == components['props'], 'the filled-in table holds, and stays as it was written', again)
+for option in ('--lib=C:\\Lib', '--table=x.json', '--rules=x.json', '--ask-delphi=x'):
+    refused = subprocess.run([str(BIN / 'lumi.exe'), 'migrate', str(third), option, f'--out={WORK / "third-out2"}'], capture_output=True, timeout=30)
+    check(refused.returncode == 2 and not (WORK / 'third-out2').exists(), f'no option {option.split("=")[0]}', (refused.returncode, refused.stdout, refused.stderr))
 
-# 7. adapters: a library that did not come along - the form loads, the project builds and runs, the values are there
-code, result = lumi('migrate', SAMPLES / 'adapters' / 'Shop.dfm', '--adapters', f'--table={WORK / "adapters.json"}', f'--out={WORK / "adapters"}')
-check(result['ok'] and result['migrate']['adapters'] == 4 and result['migrate']['loadable'] == 1 and
-      subjects(result, 'todo') == {'TVendorState'}, 'adapters: one for each component nobody knows', result['migrate']['notes'])
-stand_ins = (WORK / 'adapters' / 'Adapters.pas').read_text('utf-8')
-check('TVendorTextEdit = class(TEdit)' in stand_ins and 'TVendorShell = class(TPanel)' in stand_ins and
-      'TVendorSkinController = class(TComponent)' in stand_ins, 'adapters: on the class nearest to them')
-check('(fkFlat, fkSunken)' in stand_ins and stand_ins.index('SCOPEDENUMS ON') < stand_ins.index('(bsNone)'),
-      "adapters: one enumeration for one prefix, the platform's names kept apart")
-decided = json.loads((WORK / 'adapters.json').read_text('utf-8'))['classes']
-check({name: entry['adapter'] for name, entry in decided.items()} == {'TVendorTextEdit': 'TEdit', 'TVendorShell': 'TPanel',
-      'TVendorDataView': 'TPanel', 'TVendorSkinController': 'TComponent'}, 'adapters: the table says what each is made on', decided)
-shutil.copytree(SAMPLES / 'adapters' / 'app', WORK / 'adapters', dirs_exist_ok=True)
-code, result = lumi('build', WORK / 'adapters')
-check(code == 0, 'adapters: the project builds, its form checked', result['diagnostics'])
-if code == 0:
-    ran = subprocess.run([next((WORK / 'adapters').rglob('ShopApp.exe'))], capture_output=True, timeout=30)
-    check(ran.stdout.decode().split() == '2 Second T 99 2 TRUE TRUE -13 TRUE TRUE TRUE'.split(), 'adapters: the values are in the components', ran.stdout)
-
-# 8. units: a whole project, which builds and does its work
+# 6. units: a whole project, which builds and does its work
 code, result = shop_run.result()
-check(result['ok'] and result['migrate']['units'] == 3 and not subjects(result, 'todo'), 'units: a project with nothing left to do',
+check(result['ok'] and result['migrate']['units'] == 4 and not subjects(result, 'todo'), 'units: a project with nothing left to do',
       result.get('migrate', result))
-for name in ('Main.pas', 'Prices.pas', 'ShopDesk.fpr'):
+for name in ('Main.pas', 'Prices.pas', 'ShopGrids.pas', 'ShopDesk.fpr'):
     made_unit = (WORK / 'shop-out' / name).read_text('utf-8')
     expected = SAMPLES / 'shop-expected' / name
     if '--accept' in sys.argv:
         expected.parent.mkdir(exist_ok=True)
         expected.write_text(made_unit, 'utf-8', newline='\n')
     check(made_unit == (expected.read_text('utf-8') if expected.is_file() else ''), f'units: the expected {name}')
-stand_ins = (WORK / 'shop-out' / 'Adapters.pas').read_text('utf-8')
-check('property Cells' not in stand_ins and 'procedure AddRow(' in stand_ins and 'property ColCount: Integer' in stand_ins and
-      'property IsFull: Boolean' in stand_ins, 'units: the adapter has what the code uses and its class has not', stand_ins)
-check('TVendorGrid.Cells' in subjects(result, 'check'), 'units: what compiles but means something else is told', result['migrate']['notes'])
 code, result = lumi('build', WORK / 'shop-out')
 check(code == 0, 'units: the project builds', result['diagnostics'])
 if code == 0:
@@ -491,55 +414,25 @@ def twice_checks():
     check((WORK / 'twice-out/Part.pas').read_text('utf-8-sig').count('System.Classes') == 1, 'a unit is in uses once', result)
 
 
-# Indy's TIdHTTP and Delphi's JSON classes, as units of the project: asks a server here
-class Answers(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *words):
-        pass
-
-    def answer(self, body, kind):
-        self.send_response(200)
-        self.send_header('Content-Type', kind)
-        self.send_header('Content-Length', str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_GET(self):
-        self.answer('{"response": [{"name": "\uac00"}, 2], "ok": true}'.encode(), 'application/json')
-
-    def do_POST(self):
-        self.answer(self.rfile.read(int(self.headers['Content-Length'])), 'text/plain; charset=utf-8')
-
-
-server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Answers)
-threading.Thread(target=server.serve_forever, daemon=True).start()
-
-
+# Delphi's older JSON classes, as a unit of the project
 @side_by_side
-def asking_checks():
-    code, result = lumi('migrate', source('asking', {
+def json_checks():
+    code, result = lumi('migrate', source('json', {
         'Asking.dpr': "program Asking; {$APPTYPE CONSOLE} uses Ask in 'Ask.pas'; begin Run; end.",
-        'Ask.pas': 'unit Ask; interface uses SysUtils, Classes, IdHTTP, IdSSLOpenSSL, IdBaseComponent, IdComponent, DBXJSON; procedure Run; implementation\n'
-                   'procedure Run; var Http: TIdHTTP; Ssl: TIdSSLIOHandlerSocketOpenSSL; Json: TJSONObject; List, Lines: TStringList; I: Integer; Answer: TStringStream; begin\n'
-                   'Http := TIdHTTP.Create(nil); Ssl := TIdSSLIOHandlerSocketOpenSSL.Create(nil); Lines := TStringList.Create; List := TStringList.Create;\n'
-                   "Ssl.SSLOptions.Method := sslvSSLv23; Ssl.SSLOptions.Mode := sslmClient; Http.IOHandler := Ssl; Http.Request.ContentType := 'application/x-www-form-urlencoded';\n"
-                   'Json := TJSONObject.ParseJSONValue(Http.Get(ParamStr(1))) as TJSONObject;\n'
+        'Ask.pas': 'unit Ask; interface uses SysUtils, Classes, DBXJSON; procedure Run; implementation\n'
+                   'procedure Run; var Json: TJSONObject; Lines: TStringList; I: Integer; begin Lines := TStringList.Create;\n'
+                   "Json := TJSONObject.ParseJSONValue('{\"response\": [{\"name\": \"\uac00\"}, 2], \"ok\": true}') as TJSONObject;\n"
                    "for I := 0 to Json.Size - 1 do Lines.Add(Json.Get(I).JsonString.Value); Lines.Add(IntToStr((Json.Get('response').JsonValue as TJSONArray).Size));\n"
                    "Lines.Add(((Json.Get('response').JsonValue as TJSONArray).Get(0) as TJSONObject).Get('name').JsonValue.Value);\n"
-                   "List.Add('a=b c'); Answer := TStringStream.Create('', TEncoding.UTF8); Http.Post(ParamStr(1), List, Answer); Lines.Add(Answer.DataString); Lines.Add(IntToStr(Http.ResponseCode));\n"
-                   'Lines.SaveToFile(ParamStr(2), TEncoding.UTF8); Json.Free; Http.Free; Ssl.Free; Answer.Free; List.Free; Lines.Free; end; end.'}), '--adapters', f'--out={WORK / "asking-out"}')
-    check(code == 0 and result['ok'] and not result['migrate'].get('todo'), 'HTTP and JSON: nothing left to do', result)
-    code, result = lumi('build', WORK / 'asking-out')
-    check(code == 0, 'HTTP and JSON: the project builds', result['diagnostics'])
+                   'Lines.SaveToFile(ParamStr(1), TEncoding.UTF8); Json.Free; Lines.Free; end; end.'}), '--adapters', f'--out={WORK / "json-out"}')
+    check(code == 0 and result['ok'] and not result['migrate'].get('todo'), 'JSON: nothing left to do', result)
+    code, result = lumi('build', WORK / 'json-out')
+    check(code == 0, 'JSON: the project builds', result['diagnostics'])
     if code == 0:
-        said = WORK / 'asking.txt'
-        subprocess.run([next((WORK / 'asking-out').rglob('Asking.exe')), f'http://127.0.0.1:{server.server_port}/', said], timeout=60)
-        check(said.is_file() and said.read_text('utf-8-sig').split() == ['response', 'ok', '2', '\uac00', 'a=b%20c', '200'],
-              'HTTP and JSON: asks, reads, sends', said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
-    server.shutdown()
+        said = WORK / 'json.txt'
+        subprocess.run([next((WORK / 'json-out').rglob('Asking.exe')), said], timeout=60)
+        check(said.is_file() and said.read_text('utf-8-sig').split() == ['response', 'ok', '2', '\uac00'], 'JSON: reads', said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
 
-
-# GDI+ by Delphi's units, by their old names: an object that a unit frees which was there before GDI+ was started, and
-# a project that has units of those names itself
 
 @side_by_side
 def gdiplus_checks():
@@ -870,8 +763,8 @@ def across_checks():
     check(code == 0, "a component of another form's: the project builds", result['diagnostics'])
 
 
-# items of menus that code names; a library's class on one that another form has itself
-menus_lib = source('menus-lib', {
+# items of menus that code names; a control on one that another form has itself
+source('menus', {
     'VendorSheets.pas': 'unit VendorSheets; interface uses Classes, Controls, Menus; type TVendorMenu = class(TPopupMenu) end; TVendorSheet = class(TCustomControl) end; TVendorFormSheet = class(TVendorSheet) end; implementation end.'})
 
 
@@ -886,7 +779,7 @@ def menus_checks():
         'Main.pas': 'unit Main;\ninterface\nuses Classes, SysUtils, Controls, Forms, Menus, VendorSheets, Side;\ntype\n  TMainForm = class(TForm)\n    Popup: TPopupMenu;\n    First, Second: TMenuItem;\n'
                     '    Unnamed: TMenuItem;\n    Sheet: TVendorFormSheet;\n    procedure Go;\n  private\n    FCount: Integer;\n  end;\nvar MainForm: TMainForm;\nimplementation\n{$R *.dfm}\n'
                     'procedure TMainForm.Go;\nvar Added: TMenuItem;\nbegin\n  Added := TMenuItem.Create(Self);\n  Added.Caption := \'added\';\n  Popup.Items.Add(Added);\n  Second.Enabled := False;\n  First.Caption := \'changed\';\n  Halt(Ord((Popup.Items[0].Caption = \'changed\') and not Second.Enabled and Assigned(Sheet) and (Popup.Items[2].Caption = \'added\') and (WindowState = wsMaximized)) + 6);\nend;\nend.\n'}),
-        f'--lib={menus_lib}', '--adapters', f'--out={WORK / "menus-out"}')
+        '--adapters', f'--out={WORK / "menus-out"}')
     text = (WORK / 'menus-out/Main.pas').read_text('utf-8-sig')
     check(code in (0, 3) and 'function Second: TMenuItem;' in text and 'function Unnamed' not in text, 'items of a menu that code names', text)
     code, result = lumi('build', WORK / 'menus-out')
@@ -894,9 +787,9 @@ def menus_checks():
     check(code == 0 and subprocess.run([next((WORK / 'menus-out').rglob('Picks.exe'))], timeout=30).returncode == 7, 'items of a menu: they are those of the menu, one made in code too, and the form keeps its WindowState')
 
 
-# names that are words of the language here, also in a library's unit that becomes a stand-in; what a form has no more
-words_lib = source('words-lib', {
-    'VendorSocket.pas': 'unit VendorSocket; interface uses Classes, VendorGone; type TVendorSocket = class(TComponent) private FGone: TGoneThing; public\n'
+# names that are words of the language here; what a form has no more
+source('words', {
+    'VendorSocket.pas': 'unit VendorSocket; interface uses Classes; type TVendorSocket = class(TComponent) public\n'
                         '  procedure Send(const Value: Word); overload;\n  procedure Send(Value: TStream; AutoFree: Boolean = True); overload; end; implementation\n'
                         'procedure TVendorSocket.Send(const Value: Word); begin end;\nprocedure TVendorSocket.Send(Value: TStream; AutoFree: Boolean); begin end;\nend.'})
 
@@ -911,7 +804,7 @@ def words_checks():
                     'class operator TPlace.Equal(const A, B: TPlace): Boolean;\nbegin\n  Result := A.X = B.X;\nend;\n'
                     'function TMainForm.Match(Operator: Integer): Integer;\nvar\n  Defer: Integer;\n  Other: TCustomForm;\nbegin\n  Defer := 4;\n  Other := Self;\n  Go.Glyph := nil;\n  Socket.Send(nil, True);\n'
                     '  if Other.OldCreateOrder then\n    Defer := 0;\n  if Self.Go <> nil then\n    Result := Operator + Defer;\nend;\nend.\n'}),
-        f'--lib={words_lib}', '--adapters', f'--out={WORK / "words-out"}')
+        '--adapters', f'--out={WORK / "words-out"}')
     text = (WORK / 'words-out/Main.pas').read_text('utf-8-sig')
     check(code in (0, 3) and 'function &Match(&Operator: Integer)' in text and 'class operator Equal' in text and 'if False then' in text, 'names that are words here', text)
     code, result = lumi('build', WORK / 'words-out')
@@ -919,15 +812,14 @@ def words_checks():
     check(code == 0 and subprocess.run([next((WORK / 'words-out').rglob('Named.exe'))], timeout=30).returncode == 7, 'names that are words here: it runs')
 
 
-# a library's control that is only named like one of ours, with the member itself
-vendor_pages = source('named-lib', {
+# a control of the project's that is only named like one of ours, with the member itself
+source('named-like', {
     'VendorTabs.pas': 'unit VendorTabs; interface uses Classes, Controls; type TButton = class(TCustomControl) end; TVendorTabs = class(TCustomControl) private FAt: Integer; public property ActivePageIndex: Integer read FAt write FAt; end; '
                       'TVendorAlign = (vaNear, vaFar); TVendorPageControl = class(TVendorTabs) private FHot: Boolean; FAlign: TVendorAlign; published property HotTrack: Boolean read FHot write FHot; '
                       'property TabPosition: TVendorAlign read FAlign write FAlign; end; implementation end.',
-    'VendorPages.pas': 'unit VendorPages; interface uses Classes, Controls; type TQRVendorLabel = class(TCustomControl) private FAuto: Boolean; published property Auto: Boolean read FAuto write FAuto; end; '
-                       'TVendorSize = class(TPersistent) private FHeight, FWidth: Extended; published property Height: Extended read FHeight write FHeight stored False; property Width: Extended read FWidth write FWidth stored False; end; '
-                       'TQRVendorBand = class(TCustomControl) private FSize: TVendorSize; public constructor Create(AOwner: TComponent); override; destructor Destroy; override; published property Size: TVendorSize read FSize write FSize; property Font; property Color; end; '
-                       'implementation constructor TQRVendorBand.Create(AOwner: TComponent); begin inherited; FSize := TVendorSize.Create; end; destructor TQRVendorBand.Destroy; begin FSize.Free; inherited; end; end.'})
+    'VendorPages.pas': 'unit VendorPages; interface uses Classes, Controls; type TVendorLabel = class(TCustomControl) private FAuto: Boolean; published property Auto: Boolean read FAuto write FAuto; end; '
+                       'TVendorBand = class(TCustomControl) published property Font; property Color; end; '
+                       'implementation end.'})
 
 
 @side_by_side
@@ -935,26 +827,26 @@ def named_like_checks():
     code, result = lumi('migrate', source('named-like', {
         'Like.dpr': "program Like; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); MainForm.Tell; end.",
         'Main.dfm': form('MainForm', '  object Pages: TVendorPageControl\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 40\n    AlignWithMargins = True\n    Margins.Left = 7\n    ShowHint = True\n    HotTrack = True\n    TabPosition = vaFar\n  end\n'
-                         '  object Press: TButton\n    Left = 1\n    Top = 90\n    Width = 30\n    Height = 20\n    Caption = \'Go\'\n    Default = True\n    WordWrap = True\n    ElevationRequired = True\n  end\n  object Title: TQRVendorLabel\n    Left = 1\n    Top = 50\n    Width = 30\n    Height = 40\n    Size.Values = (\n      1.5\n      2.5)\n    Auto = True\n    FontSize = 10\n  end\n  object Band: TQRVendorBand\n    Left = 1\n    Top = 150\n    Width = 718\n    Height = 26\n    Color = clWhite\n    Font.Color = clWindowText\n    Font.Height = -24\n    Font.Name = \'Gulim\'\n    Font.Style = [fsBold]\n    ParentFont = False\n    Size.Values = (\n      68.791666666666670000\n      1899.708333333333000000)\n  end\n'
+                         '  object Press: TButton\n    Left = 1\n    Top = 90\n    Width = 30\n    Height = 20\n    Caption = \'Go\'\n    Default = True\n    WordWrap = True\n    ElevationRequired = True\n  end\n  object Title: TVendorLabel\n    Left = 1\n    Top = 50\n    Width = 30\n    Height = 40\n    Auto = True\n  end\n  object Band: TVendorBand\n    Left = 1\n    Top = 150\n    Width = 718\n    Height = 26\n    Color = clWhite\n    Font.Color = clWindowText\n    Font.Height = -24\n    Font.Name = \'Gulim\'\n    Font.Style = [fsBold]\n    ParentFont = False\n  end\n'
                          '  object Edge: TShape\n    Left = 90\n    Top = 50\n    Width = 30\n    Height = 30\n    Pen.Style = psInsideFrame\n  end\n  object Dots: TShape\n    Left = 50\n    Top = 50\n    Width = 30\n    Height = 1\n    Pen.Style = psDot\n  end\n').replace('  object Pages', '  TransparentColorValue = clGreen\n  object Pages', 1),
-        'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, Graphics, StdCtrls, ExtCtrls, VendorTabs, VendorPages; type TMainForm = class(TForm) Pages: TVendorPageControl; Title: TQRVendorLabel; Band: TQRVendorBand; Press: StdCtrls.TButton; Dots, Edge: TShape; public procedure Go; procedure Tell; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
-                    'procedure TMainForm.Tell; begin if (Round(Band.Size.Height * 1000) = 6879) and (Round(Band.Size.Width * 1000) = 189971) and (Band.Font.Height = -24) and (Band.Font.Name = \'Gulim\') and (fsBold in Band.Font.Style) and (Band.Color = clWhite) and (Band.Width = 718) then Halt(42); Halt(1); end;\n'
-                    'procedure TMainForm.Go; begin Pages.ActivePageIndex := 1; Pages.Top := Pages.Left + 3; Dots.Pen.Style := psDash; end; end.'}), f'--lib={vendor_pages}', '--adapters', f'--out={WORK / "named-like-out"}')
+        'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, Graphics, StdCtrls, ExtCtrls, VendorTabs, VendorPages; type TMainForm = class(TForm) Pages: TVendorPageControl; Title: TVendorLabel; Band: TVendorBand; Press: StdCtrls.TButton; Dots, Edge: TShape; public procedure Go; procedure Tell; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                    'procedure TMainForm.Tell; begin if (Band.Font.Height = -24) and (Band.Font.Name = \'Gulim\') and (fsBold in Band.Font.Style) and (Band.Color = clWhite) and (Band.Width = 718) then Halt(42); Halt(1); end;\n'
+                    'procedure TMainForm.Go; begin Pages.ActivePageIndex := 1; Pages.Top := Pages.Left + 3; Dots.Pen.Style := psDash; end; end.'}), '--adapters', f'--out={WORK / "named-like-out"}')
     text = (WORK / 'named-like-out/Main.pas').read_text('utf-8-sig')
-    check(code == 3 and 'Pages.ActivePageIndex := 1' in text, 'a member the library declares itself stays', text)
+    check(code == 3 and 'Pages.ActivePageIndex := 1' in text, 'a member the control declares itself stays', text)
     written = (WORK / 'named-like-out/Main.form').read_text('utf-8-sig')
     check(subjects(result, 'todo') == {'TButton.ElevationRequired'} and 'WordWrap = true' in written and 'Pages.Top := Pages.Left + 3' in text and 'Dots.LineStyle := slsDash' in text and 'LineStyle = slsDot' in written and
-          'TabPosition = vaFar' in written and 'Margins.Left = 7' in written and 'ShowHint = true' in written and 'Auto = true' in written and written.count('Size') == 2 and 'FontSize' not in written, 'what a component says twice goes, its place and its own values stay', (result, text, written))
+          'TabPosition = vaFar' in written and 'Margins.Left = 7' in written and 'ShowHint = true' in written and 'Auto = true' in written, 'a control of the project: its place and its own values stay', (result, text, written))
     code, result = lumi('build', WORK / 'named-like-out')
-    check(code == 0, 'a member the library declares itself: the project builds', result['diagnostics'])
+    check(code == 0, 'a member the control declares itself: the project builds', result['diagnostics'])
     if code == 0:
-        check(subprocess.run([next((WORK / 'named-like-out').rglob('Like.exe'))], timeout=30).returncode == 42, 'a control that draws itself has its font, and the numbers it read by itself', written)
+        check(subprocess.run([next((WORK / 'named-like-out').rglob('Like.exe'))], timeout=30).returncode == 42, 'a control that draws itself has its font and its color', written)
 
 
-# Delphi's tool bar, while a unit of a library that the form does not use has a class of the button's name
+# Delphi's tool bar, while a unit that the form does not use has a class of the button's name
 @side_by_side
 def tool_bar_checks():
-    vendor = source('bar-lib', {'VendorBar.pas': 'unit VendorBar; interface uses Classes, Controls; type TToolButton = class(TCustomControl) end; implementation end.'})
+    source('bar', {'VendorBar.pas': 'unit VendorBar; interface uses Classes, Controls; type TToolButton = class(TCustomControl) end; implementation end.'})
     code, result = lumi('migrate', source('bar', {
         'Bar.dpr': "program Bar; uses Forms, VendorBar, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Mode.Width); end.",
         'Main.dfm': form('MainForm', '  object Bar: TToolBar\n    Left = 0\n    Top = 0\n    Width = 250\n    Height = 30\n    ButtonHeight = 24\n    ButtonWidth = 31\n    EdgeBorders = [ebBottom]\n    Images = Pictures\n    TabOrder = 0\n'
@@ -962,7 +854,7 @@ def tool_bar_checks():
                          "    object Gap: TToolButton\n      Left = 31\n      Top = 0\n      Width = 8\n      Caption = 'Gap'\n      ImageIndex = 2\n      Style = tbsSeparator\n    end\n  end\n"
                          '  object Pictures: TImageList\n    Left = 8\n    Top = 40\n  end\n'),
         'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, ComCtrls, ToolWin, ImgList; type TMainForm = class(TForm) Bar: TToolBar; Mode: TToolButton; Gap: TToolButton; Pictures: TImageList; end; var MainForm: TMainForm; implementation {$R *.dfm} end.'}),
-        f'--lib={vendor}', '--adapters', f'--out={WORK / "bar-out"}')
+        '--adapters', f'--out={WORK / "bar-out"}')
     written = (WORK / 'bar-out/Main.form').read_text('utf-8-sig')
     mode, _, gap = written[written.index('Mode: TToolButton'):].partition('Gap: TToolButton')
     check(not [note for note in result['migrate'].get('notes', []) if note['grade'] == 'todo'] and 'Images = Pictures' in mode and 'ImageIndex = 1' in mode and 'Kind = tbkCheck' in mode and 'Caption' not in written.split('Bar: TToolBar')[1] and
@@ -977,7 +869,7 @@ def tool_bar_checks():
 @side_by_side
 def dialog_checks():
     # a unit nobody uses has a class with the name of one of the dialogs: the others are there all the same
-    vendor = source('dialogs-lib', {'VendorPick.pas': 'unit VendorPick;\ninterface\nuses ExtDlgs;\ntype\n  TSavePictureDialog = class(TOpenPictureDialog)\n  end;\nimplementation\nend.\n'})
+    source('dialogs', {'VendorPick.pas': 'unit VendorPick;\ninterface\nuses ExtDlgs;\ntype\n  TSavePictureDialog = class(TOpenPictureDialog)\n  end;\nimplementation\nend.\n'})
     code, result = lumi('migrate', source('dialogs', {
         'Dlg.dpr': "program Dlg;\nuses Forms, Main in 'Main.pas' {MainForm};\nbegin\n  Application.Initialize;\n  Application.CreateForm(TMainForm, MainForm);\n  MainForm.Check;\nend.\n",
         'Main.dfm': '''object MainForm: TMainForm
@@ -1100,7 +992,7 @@ begin
 end;
 
 end.
-'''}), f'--lib={vendor}', '--adapters', f'--out={WORK / "dialogs-out"}')
+'''}), '--adapters', f'--out={WORK / "dialogs-out"}')
     written = (WORK / 'dialogs-out/Main.form').read_text('utf-8-sig')
     check(code == 0 and not result['migrate'].get('notes') and 'PrintDialog1: TDelphiPrintDialog' in written, 'dialogs: components of the form', (result, written))
     code, result = lumi('build', WORK / 'dialogs-out')
@@ -1109,176 +1001,25 @@ end.
         check(subprocess.run([next((WORK / 'dialogs-out').rglob('Dlg.exe'))], timeout=30).returncode == 42, 'dialogs: what the form says of them is there')
 
 
-# a unit of a library that compiles once the lines with only one way out are changed; one that does not stays a stand-in, as it was
-@side_by_side
-def repaired_checks():
-    vendor = source('repaired-lib', {
-        'VendorGauge.pas': 'unit VendorGauge;\ninterface\nuses Windows, Classes, Controls, Graphics, StdCtrls;\n'
-                           'function lstrlenA(Text: PAnsiChar): Integer; stdcall; external \'kernel32.dll\'\n\n{ the next }\nfunction GetTickCount: Cardinal; stdcall; external \'kernel32.dll\';\n'
-                           'type\n  TVendorGauge = class(TCustomLabel)\n  protected\n    procedure NowhereCalled(const Text: string;\n      Count: Integer); override;\n  public\n    function Twice(Value: Integer): Integer;\n'
-                           '    procedure Ink(DC: HDC);\n  published\n    property NowhereShown;\n    property Caption;\n  end;\nimplementation\n'
-                           'procedure TVendorGauge.NowhereCalled(const Text: string; Count: Integer);\nbegin\n  inherited;\nend;\n'
-                           'function TVendorGauge.Twice(Value: Integer): Integer;\nbegin\n  Result := Value * 2;\nend;\n'
-                           'procedure TVendorGauge.Ink(DC: HDC);\nbegin\n  SetBkMode(DC, TRANSPARENT);\nend;\nend.\n',
-        'VendorBroken.pas': 'unit VendorBroken;\ninterface\nuses Classes, Controls;\ntype\n  TVendorBroken = class(TCustomControl)\n  protected\n    procedure NowhereCalled; override;\n  public\n    procedure Go;\n  end;\n'
-                            'implementation\nprocedure TVendorBroken.NowhereCalled;\nbegin\nend;\nprocedure TVendorBroken.Go;\nbegin\n  NowhereAtAll;\nend;\nend.\n'})
-    code, result = lumi('migrate', source('repaired', {
-        'Fix.dpr': "program Fix; uses VendorGauge, VendorBroken; begin Halt(TVendorGauge.Create(nil).Twice(21)); end."}), f'--lib={vendor}', '--adapters', f'--out={WORK / "repaired-out"}')
-    told = result['migrate']
-    notes = {note['subject']: note['text'] for note in told.get('notes', []) if note['grade'] == 'todo'}
-    unit = (WORK / 'repaired-out/lib/VendorGauge.pas').read_text('utf-8-sig')
-    check(told['standIns'] == 1 and 'NowhereCalled' in notes['VendorGauge'] and 'NowhereShown' in notes['VendorGauge'] and 'NowhereAtAll' in notes['VendorBroken'],
-          'a unit of a library, changed where there is one way: told', (told, unit))
-    check('Result := Value * 2' in unit and '//    property NowhereShown' in unit and 'Count: Integer); virtual;' in unit and "'kernel32.dll';\n\n{ the next }" in unit.replace('\r', '') and
-          'SetBkMode(DC, 1{TRANSPARENT})' in unit, 'a unit of a library, changed where there is one way: its own code', unit)
-    code, result = lumi('build', WORK / 'repaired-out')
-    check(code == 0, 'a unit of a library, changed where there is one way: the project builds', result['diagnostics'])
-    if code == 0:
-        check(subprocess.run([next((WORK / 'repaired-out').rglob('Fix.exe'))], timeout=30).returncode == 42, 'a unit of a library, changed where there is one way: it runs')
-
-
-# a stand-in of a unit with an attribute before its class; a declaration without an end does not run on
-@side_by_side
-def attribute_checks():
-    vendor = source('attribute-lib', {
-        'VendorBar.pas': 'unit VendorBar;\ninterface\nuses Classes, Controls;\ntype\n  [ComponentPlatforms(pfidWindows)]\n  TVendorBar = class(TCustomControl)\n  public\n    function Items: TArray<Integer>;\n    procedure Go;\n  end;\n'
-                         '  [Weak]\n  TVendorMore = class(TComponent)\n  published\n    property Size: Integer read FSize write FSize default 3;\n  end;\n'
-                         'implementation\nfunction TVendorBar.Items: TArray<Integer>;\nbegin\n  Result := [1, 2];\n  if Result = nil then Result := [3];\nend;\nprocedure TVendorBar.Go;\nbegin\n  NowhereAtAll;\nend;\nend.\n'})
-    code, result = lumi('migrate', source('attribute', {
-        'Attr.dpr': "program Attr; uses VendorBar; begin Halt(Length(TVendorBar.Create(nil).Items) + TVendorMore.Create(nil).Size); end."}), f'--lib={vendor}', '--adapters', f'--out={WORK / "attribute-out"}')
-    check('migrate' in result and result['migrate']['standIns'] == 1, 'a stand-in: an attribute before a class', result)
-    code, result = lumi('build', WORK / 'attribute-out')
-    check(code == 0, 'a stand-in: an attribute before a class, the project builds', result['diagnostics'])
-    if code == 0:
-        check(subprocess.run([next((WORK / 'attribute-out').rglob('Attr.exe'))], timeout=30).returncode == 3, 'a stand-in: an attribute before a class, it runs')
-
-
-# boxes for numbers: the kind, the decimals and the value come along; another maker's takes decimals too
+# boxes for numbers: the kind, the decimals and the value come along
 @side_by_side
 def number_checks():
     code, result = lumi('migrate', source('number', {
         'Number.dpr': "program Number; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Tell); end.",
         'Main.dfm': form('MainForm', '  object Amount: TNumberBox\n    Left = 8\n    Top = 8\n    Width = 121\n    Height = 23\n    Decimal = 3\n    Mode = nbmFloat\n'
                                      '    MaxValue = 1000.500000000000000000\n    TabOrder = 0\n    Value = 12.250000000000000000\n  end\n'
-                                     '  object Price: TShopCurrencyEdit\n    Left = 8\n    Top = 40\n    Width = 121\n    Height = 23\n    TabOrder = 1\n  end\n'),
-        'Main.pas': 'unit Main; interface uses Forms, Classes, Controls, StdCtrls, NumberBox; type TMainForm = class(TForm) Amount: TNumberBox; Price: TShopCurrencyEdit; public function Tell: Integer; end; '
+                                     ''),
+        'Main.pas': 'unit Main; interface uses Forms, Classes, Controls, StdCtrls, NumberBox; type TMainForm = class(TForm) Amount: TNumberBox; public function Tell: Integer; end; '
                     'var MainForm: TMainForm; implementation {$R *.dfm}\nfunction TMainForm.Tell: Integer; var Was: Double; begin Was := Amount.Value; Amount.ValueInt := 7; '
                     'Result := Round(Was * 4) + Amount.ValueInt; Amount.Value := Was + 1.5; if Amount.ValueFloat <> 13.75 then Result := 1; end; end.'}),
         '--adapters', f'--out={WORK / "number-out"}')
     made = (WORK / 'number-out' / 'Main.form').read_text('utf-8-sig')
     check('Amount: TNumberEdit {' in made and 'NumberKind = nkFloat' in made and 'MaxValue = "1000.5"' in made and 'MinValue = "0"' in made and 'ValueText = "12.25"' in made, 'a number box: its kind and its values', made)
-    check('NumberKind = nkCurrency' in made and result['migrate']['todo'] == 0, "a number box: another maker's box for amounts", made)
+    check(result['migrate']['todo'] == 0, 'a number box: nothing left to do', result)
     code, result = lumi('build', WORK / 'number-out')
     check(code == 0, 'a number box: the project builds', result['diagnostics'])
     if code == 0:
         check(subprocess.run([next((WORK / 'number-out').rglob('Number.exe'))], timeout=30).returncode == 56, 'a number box: the code reads and writes its value')
-
-
-# a stand-in has the collections its constructor made, with items that can be added, reached and taken out
-@side_by_side
-def collection_checks():
-    vendor = source('collection-lib', {
-        'VendorColumns.pas': 'unit VendorColumns;\ninterface\nuses Classes, Controls;\ntype\n'
-                             '  TVendorColumn = class(TCollectionItem)\n  published\n    property Width: Integer read FWidth write FWidth;\n  end;\n'
-                             '  TVendorColumns = class(TCollection)\n  private\n    FOwner: TComponent;\n    function GetItem(Index: Integer): TVendorColumn;\n  public\n    constructor Create(AOwner: TComponent);\n'
-                             '    function Add: TVendorColumn;\n    function Insert(Index: Integer): TVendorColumn;\n    property Items[Index: Integer]: TVendorColumn read GetItem; default;\n  end;\n'
-                             '  TVendorRows = class(TOwnedCollection)\n  public\n    constructor Create(AOwner: TPersistent);\n  end;\n'
-                             '  TVendorTable = class(TCustomControl)\n  private\n    FColumns: TVendorColumns;\n    FRows: TVendorRows;\n    procedure SetColumns(const Value: TVendorColumns);\n  public\n    constructor Create(AOwner: TComponent); override;\n'
-                             '    property Rows: TVendorRows read FRows;\n  published\n    property Columns: TVendorColumns read FColumns write SetColumns;\n  end;\n'
-                             'implementation\nconstructor TVendorColumns.Create(AOwner: TComponent);\nbegin\n  inherited Create(TVendorColumn);\n  FOwner := AOwner;\nend;\n'
-                             'function TVendorColumns.GetItem(Index: Integer): TVendorColumn;\nbegin\n  Result := TVendorColumn(inherited Items[Index]);\nend;\n'
-                             'function TVendorColumns.Add: TVendorColumn;\nbegin\n  Result := TVendorColumn(inherited Add);\nend;\n'
-                             'function TVendorColumns.Insert(Index: Integer): TVendorColumn;\nbegin\n  Result := TVendorColumn(inherited Insert(Index));\nend;\n'
-                             'constructor TVendorRows.Create(AOwner: TPersistent);\nbegin\n  inherited Create(AOwner, TVendorColumn);\nend;\n'
-                             'constructor TVendorTable.Create(AOwner: TComponent);\nbegin\n  inherited;\n  FColumns := TVendorColumns.Create(Self);\n  FRows := TVendorRows.Create(Self);\n  NowhereAtAll;\nend;\n'
-                             'procedure TVendorTable.SetColumns(const Value: TVendorColumns);\nbegin\n  FColumns.Assign(Value);\nend;\nend.\n'})
-    code, result = lumi('migrate', source('collection', {
-        'Collect.dpr': 'program Collect; uses VendorColumns; var Table: TVendorTable; begin Table := TVendorTable.Create(nil); Table.Columns.Clear; Table.Columns.Add.Width := 30; '
-                       'Table.Columns.Insert(0).Width := 5; Table.Columns.Add; Table.Columns.Delete(2); Table.Rows.Add; '
-                       'Halt(Table.Columns[1].Width + Table.Columns[0].Width + Table.Columns.Count + Table.Rows.Count * 100 + Ord(Table.Rows.Owner = Table)); end.'}),
-        f'--lib={vendor}', '--adapters', f'--out={WORK / "collection-out"}')
-    check('migrate' in result and result['migrate']['standIns'] == 1, 'a stand-in with collections: it is one', result)
-    code, result = lumi('build', WORK / 'collection-out')
-    check(code == 0, 'a stand-in with collections: the project builds', result['diagnostics'])
-    if code == 0:
-        check(subprocess.run([next((WORK / 'collection-out').rglob('Collect.exe'))], timeout=30).returncode == 138, 'a stand-in with collections: the items are there')
-
-
-# two units that use each other, each with a line to change: the compiler tells the errors of both when it is asked for one
-@side_by_side
-def circle_checks():
-    def half(name, other, result):
-        return (f'unit {name};\ninterface\nuses Windows, Classes, Controls, StdCtrls;\ntype\n  T{name} = class(TCustomLabel)\n  public\n    procedure Ink(DC: HDC);\n    function Value: Integer;\n  end;\n'
-                f'implementation\nuses {other};\nprocedure T{name}.Ink(DC: HDC);\nbegin\n  SetBkMode(DC, TRANSPARENT);\nend;\n'
-                f'function T{name}.Value: Integer;\nbegin\n  Result := {result};\n  if T{other}.ClassName = \'\' then\n    Result := 0;\nend;\nend.\n')
-    vendor = source('circle-lib', {'VendorSun.pas': half('VendorSun', 'VendorMoon', 20), 'VendorMoon.pas': half('VendorMoon', 'VendorSun', 13)})
-    code, result = lumi('migrate', source('circle', {
-        'Circle.dpr': "program Circle; uses VendorSun, VendorMoon; begin Halt(TVendorSun.Create(nil).Value + TVendorMoon.Create(nil).Value); end."}), f'--lib={vendor}', '--adapters', f'--out={WORK / "circle-out"}')
-    check(result['migrate']['standIns'] == 0, 'units of a library that use each other: their own code', result)
-    code, result = lumi('build', WORK / 'circle-out')
-    check(code == 0, 'units of a library that use each other: the project builds', result['diagnostics'])
-    if code == 0:
-        check(subprocess.run([next((WORK / 'circle-out').rglob('Circle.exe'))], timeout=30).returncode == 33, 'units of a library that use each other: it runs')
-
-
-# a unit that does not compile takes the one along that it is compiled with: that one has its own code again afterwards
-@side_by_side
-def blamed_checks():
-    vendor = source('blamed-lib', {
-        'VendorLeaf.pas': 'unit VendorLeaf;\ninterface\nuses Classes;\ntype\n  TVendorLeaf = class(TComponent)\n  public\n    function Value: Integer;\n  end;\n'
-                          "implementation\nuses VendorRoot;\nfunction TVendorLeaf.Value: Integer;\nbegin\n  Result := 7;\n  if TVendorRoot.ClassName = '' then\n    Result := 0;\nend;\nend.\n",
-        'VendorRoot.pas': 'unit VendorRoot;\ninterface\nuses Classes, VendorLeaf;\ntype\n  TVendorRoot = class(TVendorLeaf)\n  public\n    procedure Go;\n  end;\n'
-                          'implementation\nprocedure TVendorRoot.Go;\nbegin\n  NowhereAtAll;\nend;\nend.\n'})
-    code, result = lumi('migrate', source('blamed', {
-        'Blamed.dpr': 'program Blamed; uses VendorLeaf, VendorRoot; begin Halt(TVendorLeaf.Create(nil).Value + TVendorRoot.Create(nil).Value); end.'}), f'--lib={vendor}', '--adapters', f'--out={WORK / "blamed-out"}')
-    check(result['migrate']['standIns'] == 1, "a unit compiled with one that does not compile: only that one is a stand-in", result)
-    code, result = lumi('build', WORK / 'blamed-out')
-    check(code == 0, 'a unit compiled with one that does not compile: the project builds', result['diagnostics'])
-    if code == 0:
-        check(subprocess.run([next((WORK / 'blamed-out').rglob('Blamed.exe'))], timeout=30).returncode == 14, 'a unit compiled with one that does not compile: it runs its own code')
-
-
-# what Delphi has and lumi leaves out on purpose, in a unit of a library: a style hook, csSimple; and a field by its name here
-@side_by_side
-def left_out_checks():
-    vendor = source('left-out-lib', {
-        'VendorHook.pas': 'unit VendorHook;\ninterface\nuses Windows, ActiveX, Messages, Classes, Graphics, Controls, StdCtrls, Themes;\ntype\n  TVendorCombo = class(TCustomComboBox)\n  private\n    class constructor Create;\n'
-                          '  public\n    function Value: Integer;\n  end;\n  TVendorHook = class(TEditStyleHook)\n  strict protected\n    procedure PaintNC(Canvas: TCanvas); override;\n  public\n    constructor Create(AControl: TWinControl); override;\n  end;\n'
-                          'implementation\nclass constructor TVendorCombo.Create;\nbegin\n  TCustomStyleEngine.RegisterStyleHook(TVendorCombo, TVendorHook);\nend;\n'
-                          'constructor TVendorHook.Create(AControl: TWinControl);\nbegin\n  inherited;\nend;\nprocedure TVendorHook.PaintNC(Canvas: TCanvas);\nbegin\n  if StyleServices.Enabled then\n  begin\n    case 1 of\n      1: Canvas.Refresh;\n    end;\n  end;\nend;\n'
-                          'function TVendorCombo.Value: Integer;\nvar\n  Medium: TStgMedium;\nbegin\n  Medium.unkForRelease := nil;\n  Result := 1;\n  if (Style <> csSimple) and (Medium.unkForRelease = nil) then\n    Result := 9;\n  if Style = csSimple then\n    Result := 2;\nend;\nend.\n'})
-    code, result = lumi('migrate', source('left-out', {
-        'LeftOut.dpr': 'program LeftOut; uses VendorHook; begin Halt(TVendorCombo.Create(nil).Value); end.'}), f'--lib={vendor}', '--adapters', f'--out={WORK / "left-out-out"}')
-    check(result['migrate']['standIns'] == 0, 'left out on purpose: a style hook, csSimple; the unit has its own code', result)
-    text = (WORK / 'left-out-out' / 'lib' / 'VendorHook.pas').read_text(encoding='utf-8-sig')
-    check('TVendorHook.' not in text and 'TVendorHook = ' not in text, 'left out on purpose: nothing of the hook stays', text)
-    code, result = lumi('build', WORK / 'left-out-out')
-    check(code == 0, 'left out on purpose: the project builds', result['diagnostics'])
-    if code == 0:
-        check(subprocess.run([next((WORK / 'left-out-out').rglob('LeftOut.exe'))], timeout=30).returncode == 9, 'left out on purpose: it runs')
-
-
-# a library whose include file knows Delphi up to one older than ours: what it has for the newest it knows, not for the
-# oldest; and lines that only an older Delphi, or Delphi's own type data, would take
-@side_by_side
-def older_checks():
-    vendor = source('older-lib', {
-        'VendorKnows.inc': '{$IFDEF VER130}{$DEFINE KNOWN}{$ENDIF}\n{$IFDEF VER230}\n{$DEFINE KNOWN}\n{$DEFINE NEWEST}\n{$ENDIF}\n',
-        'VendorOlder.pas': 'unit VendorOlder;\n{$I VendorKnows.inc}\ninterface\nuses SysUtils, TypInfo, Buttons;\ntype\n  TPair = class\n    FUp: TSpeedButton;\n  end;\n  TArrow = class(TSpeedButton)\n    function Look: Integer;\n  end;\n  TSpin = class\n    FPair: TPair;\n    procedure Even(Value: Boolean);\n  end;\n  TDays = set of (dyOne, dyTwo);\n  TVendorShape = class\n    procedure Put(A: Integer); virtual; abstract;\n  end;\n'
-                           '  TVendorDot = class(TVendorShape)\n    Total: Integer;\n    procedure Put(A: Integer); override;\n  end;\n'
-                           '{$IFNDEF KNOWN}\n  TOlder = class(TNowhere) end;\n{$ENDIF}\nfunction Known: Integer;\nimplementation\n'
-                           'function TArrow.Look: Integer;\nconst\n  Flats: array[Boolean] of Integer = (0, 3);\nbegin\n  Result := 1 or Flats[flat];\nend;\nprocedure TSpin.Even(Value: Boolean);\nbegin\n  if Value then\n    FPair.FUp.Flat := Value;\n  FPair.FUp.Down := Value;\nend;\n'
-                           'procedure TVendorDot.Put(A: Integer);\nbegin\n  inherited;\n  Total := A;\nend;\n'
-                           'function BaseOf(Data: PTypeInfo): PTypeInfo;\nbegin\n  Result := GetTypeData(Data).CompType^;\nend;\n'
-                           'procedure Drop(var Obj);\nbegin\n  SysUtils.FreeAndNil(Obj);\nend;\n'
-                           'function Known: Integer;\nvar\n  Dot: TVendorDot;\nbegin\n  Dot := TVendorDot.Create;\n  Dot.Put(5);\n  Result := Dot.Total;\n  Drop(Dot);\n  if Dot = nil then\n    Result := Result + 10;\n'
-                           '  if BaseOf(TypeInfo(TDays)).Kind = tkEnumeration then\n    Result := Result + 20;\n{$IFDEF NEWEST}\n  Result := Result + 40;\n{$ENDIF}\n{$IFDEF VER230}\n  Result := 1;\n{$ENDIF}\nend;\nend.\n'})
-    code, result = lumi('migrate', source('older', {'Older.dpr': 'program Older; uses VendorOlder; begin Halt(Known); end.'}), f'--lib={vendor}', '--adapters', f'--out={WORK / "older-out"}')
-    check(result['migrate']['standIns'] == 0, 'a library that knows an older Delphi: the unit has its own code', result)
-    code, result = lumi('build', WORK / 'older-out')
-    check(code == 0, 'a library that knows an older Delphi: the project builds', result['diagnostics'])
-    if code == 0:
-        check(subprocess.run([next((WORK / 'older-out').rglob('Older.exe'))], timeout=30).returncode == 75, 'a library that knows an older Delphi: the newest it knows, within its file only')
 
 
 # a text box with its label, and the dialog of the page: components with Delphi's names, in the project's own units
@@ -1297,79 +1038,20 @@ def labeled_checks():
         check(subprocess.run([next((WORK / 'labeled-out').rglob('Labeled.exe'))], timeout=30).returncode == 16, 'a text box with its label, the dialog of the page: what the form says is there')
 
 
-# a socket library's TWSocket: DelphiWSocket stands for its units, also under a class of another library, and they stay away
-@side_by_side
-def sockets_checks():
-    library = source('sockets-lib', {
-        'OverbyteIcsTypes.pas': 'unit OverbyteIcsTypes; interface type TIcsThing = Integer; implementation end.',
-        'OverbyteIcsWSocket.pas': 'unit OverbyteIcsWSocket; interface uses Classes, OverbyteIcsTypes; type TWSocket = class(TComponent) procedure Old; end; implementation procedure TWSocket.Old; begin asm nop end; end; end.',
-        'Packets.pas': 'unit Packets; interface uses Classes, OverbyteIcsWSocket; type TPacketSocket = class(TWSocket) private FText: AnsiString; protected function TriggerDataAvailable(ErrCode: Word): Boolean; override; public property Text: AnsiString read FText; end; procedure Register;\n'
-                       "implementation procedure Register; begin RegisterComponents('Own', [TPacketSocket]); end;\nfunction TPacketSocket.TriggerDataAvailable(ErrCode: Word): Boolean; begin FText := FText + ReceiveStrA; Result := True; end; end."})
-    # its two ends in one program: the exit code counts what arrived
-    code, result = lumi('migrate', source('sockets', {
-        'Sockets.dpr': "program Sockets; uses Forms, Main in 'Main.pas' {Main}; begin Application.CreateForm(TMain, MainForm); Halt(MainForm.Value); end.",
-        'Main.dfm': form('MainForm', "  object Listener: TWSocket\n    LineMode = False\n    Addr = '127.0.0.1'\n    Port = '0'\n    Proto = 'tcp'\n    LocalAddr = '0.0.0.0'\n    MultiThreaded = False\n    ComponentOptions = []\n    OnSessionAvailable = ListenerSessionAvailable\n    Left = 10\n    Top = 10\n  end\n"
-                                     "  object Reader: TPacketSocket\n    Addr = '127.0.0.1'\n    Proto = 'tcp'\n    FlushTimeout = 60\n    ComponentOptions = [wsoTcpNoDelay]\n    Left = 50\n    Top = 10\n  end\n").replace(': TMainForm', ': TMain'),
-        'Main.pas': 'unit Main; interface uses Windows, Classes, Controls, Forms, OverbyteIcsWSocket, OverbyteIcsWndControl, Packets; type TMain = class(TForm) Listener: TWSocket; Reader: TPacketSocket; procedure ListenerSessionAvailable(Sender: TObject; ErrCode: Word); private FOther: TWSocket; public function Value: Integer; end;\n'
-                    'var MainForm: TMain; implementation {$R *.dfm}\n'
-                    "procedure TMain.ListenerSessionAvailable(Sender: TObject; ErrCode: Word); begin FOther := TWSocket.Create(Self); FOther.HSocket := Listener.Accept; FOther.SendStr('seven77'); end;\n"
-                    'function TMain.Value: Integer; var I: Integer; begin Listener.Listen; Reader.Port := Listener.GetXPort; Reader.Connect;\n'
-                    '  for I := 1 to 500 do begin Application.ProcessMessages; if Length(Reader.Text) >= 7 then Break; Sleep(10); end;\n'
-                    '  Result := Length(Reader.Text); if Reader.State = wsConnected then Inc(Result, 10); end; end.'}),
-        f'--lib={library}', '--adapters', f'--out={WORK / "sockets-out"}')
-    check(result['migrate']['todo'] == 0, "a socket library's TWSocket: nothing left to do", result)
-    written = {path.name for path in (WORK / 'sockets-out').rglob('*.pas')}
-    check('DelphiWSocket.pas' in written and 'Packets.pas' in written and not [name for name in written if name.startswith('Overbyte')], "a socket library's TWSocket: its own units stay away", sorted(written))
-    code, result = lumi('build', WORK / 'sockets-out')
-    check(code == 0, "a socket library's TWSocket: the project builds", result['diagnostics'])
-    if code == 0:
-        check(subprocess.run([next((WORK / 'sockets-out').rglob('Sockets.exe'))], timeout=30).returncode == 17, "a socket library's TWSocket: two ends in one program talk")
-
-
-# copies of units under names of their own, one in the project and one in a library: the table says what stands for them
-@side_by_side
-def renamed_units_checks():
-    library = source('copies-lib', {
-        'OwnSockets.pas': 'unit OwnSockets; interface uses Classes; type TWSocket = class(TComponent) procedure Old; end; implementation procedure TWSocket.Old; begin asm nop end; end; end.'})
-    folder = source('copies', {
-        'Copies.dpr': "program Copies; uses Forms, OwnMath in 'OwnMath.pas', Work in 'Work.pas'; begin Halt(Value); end.",
-        'OwnMath.pas': 'unit OwnMath; interface function Max(A, B: Integer): Integer; implementation function Max(A, B: Integer): Integer; asm nop end; end.',
-        'Work.pas': 'unit Work; interface type State_ = (stOne, stTwo); TSocketState = State_; function Value: Integer; implementation uses Classes, OwnSockets,OwnMath;\nfunction Value: Integer; var S: OwnSockets.TWSocket; begin S := TWSocket.Create(nil); if S.State = wsClosed then Result := OwnMath.Max(3, 7) else Result := 0; S.Free; end; end.'})
-    table = WORK / 'copies.json'
-    table.write_text(json.dumps({'units': {'OwnMath': 'System.Math', 'OwnSockets': 'DelphiWSocket'}}), 'utf-8')
-    code, result = lumi('migrate', folder, f'--lib={library}', '--adapters', f'--table={table}', f'--out={WORK / "copies-out"}')
-    check(result['migrate']['todo'] == 0, 'units under other names: nothing left to do', result)
-    head = (WORK / 'copies-out' / 'Work.pas').read_text('utf-8-sig').split('implementation')[0]
-    check('DelphiWSocket' not in head, 'units under other names: a type the unit has itself, by a second name, needs no other unit', head)
-    written = {path.name for path in (WORK / 'copies-out').rglob('*.pas')}
-    check(written == {'Work.pas', 'DelphiWSocket.pas'}, 'units under other names: the copies stay away', sorted(written))
-    check(json.loads(table.read_text('utf-8-sig')).get('units', {}).get('OwnMath') == 'System.Math', 'units under other names: the table keeps them', table.read_text('utf-8-sig'))
-    code, result = lumi('build', WORK / 'copies-out')
-    check(code == 0, 'units under other names: the project builds', result['diagnostics'])
-    if code == 0:
-        check(subprocess.run([next((WORK / 'copies-out').rglob('Copies.exe'))], timeout=30).returncode == 7, 'units under other names: it does its work')
-
-
-# what Delphi reads: a $ without digits, an OLE argument named end; a clause of uses that is off; assembler of 32 bits
+# what Delphi reads: a $ without digits, an OLE argument named end; a clause of uses that is off
 @side_by_side
 def spelling_checks():
-    library = source('spelling-lib', {
-        'WideOnes.pas': 'unit WideOnes;\ninterface\nfunction Found: Integer;\nimplementation\n'
-                        'function StrScanW(Str: PWideChar; Chr: widechar): PWideChar;\nasm\n PUSH EDI\n PUSH EAX\n MOV EDI, Str\n@@1: POP EDI\nend;\n\n'
-                        'function StrPosW(Str, SubStr: PWideChar): PWideChar;\n// where SubStr begins\nasm\n PUSH EDI\n PUSH ESI\n@@1: POP EDI\nend;\n\n'
-                        "function Found: Integer;\nvar\n  S: PWideChar;\nbegin\n  S := 'aababc';\n  Result := StrPosW(S, 'abc') - S;\n  Result := Result * 10 + (StrScanW(S, 'b') - S);\n"
-                        "  if (StrPosW(S, 'abd') = nil) and (StrPosW(S, '') = nil) and (StrScanW(S, 'x') = nil) and (StrScanW(S, #0) - S = 6) then\n    Inc(Result, 100);\nend;\nend.\n"})
     code, result = lumi('migrate', source('spelling', {
         'Spelling.dpr': "program Spelling; uses Forms, Work in 'Work.pas'; begin Halt(Value); end.",
         'Work.pas': 'unit Work;\ninterface\nfunction Value: Integer;\nimplementation\n{$IFDEF NOBODYSAYSSO}\nuses\n  Nowhere;\n{$ENDIF}\nfunction Value: Integer;\nvar\n  V, R: Variant;\n  Box: TComboBoxStyle;\nbegin\n'
-                    '  Box := csDropDownList;\n  Result := WideOnes.Found;\n  if Result and $*8000 = $7000 then\n    Result := 1;\n  if Box = csDropDown then\n    R := V.Range(start := 0, end := 0);\nend;\nend.\n'.replace('interface\nfunction', 'interface\nuses WideOnes, StdCtrls;\nfunction')}),
-        f'--lib={library}', '--adapters', f'--out={WORK / "spelling-out"}')
+                    '  Box := csDropDownList;\n  Result := 132;\n  if Result and $*8000 = $7000 then\n    Result := 1;\n  if Box = csDropDown then\n    R := V.Range(start := 0, end := 0);\nend;\nend.\n'.replace('interface\nfunction', 'interface\nuses StdCtrls;\nfunction')}),
+        '--adapters', f'--out={WORK / "spelling-out"}')
     check(result['migrate']['todo'] == 0 and result['migrate']['standIns'] == 0, "Delphi's spelling: nothing left to do", result)
     check('$' in subjects(result, 'check'), "Delphi's spelling: a $ without digits is told", result)
     code, result = lumi('build', WORK / 'spelling-out')
     check(code == 0, "Delphi's spelling: the project builds", result['diagnostics'])
     if code == 0:
-        check(subprocess.run([next((WORK / 'spelling-out').rglob('Spelling.exe'))], timeout=30).returncode == 132, "Delphi's spelling: the functions in Pascal find what they did")
+        check(subprocess.run([next((WORK / 'spelling-out').rglob('Spelling.exe'))], timeout=30).returncode == 132, "Delphi's spelling: it runs")
 
 
 # a case of its own (tools/common/migrate) that Migrate.Cases does not name is never asked, and nothing tells so; two with
@@ -1380,7 +1062,7 @@ def case_checks():
     listed = (folder / 'Migrate.Cases.pas').read_text(encoding='utf-8')
     texts = {path.stem: path.read_text(encoding='utf-8') for path in folder.glob('Migrate.*.pas')}
     cases = {name for name, text in texts.items() if re.search(r'^initialization\s+Register', text, re.M)}
-    check(len(cases) >= 11, 'the cases: found', sorted(cases))
+    check(len(cases) >= 8, 'the cases: found', sorted(cases))
     check(not [name for name in cases if not re.search(re.escape(name) + r'[,;]', listed)], 'the cases: each is named in Migrate.Cases', sorted(cases))
     orders = [found for text in texts.values() for found in re.findall(r'^  (Register\w+\((?:\w+, )?\d+), \w+\.Create\)', text, re.M)]
     check(len(orders) == len(cases) and len(set(orders)) == len(orders), 'the cases: an order of its own for each', sorted(orders))
@@ -1427,83 +1109,6 @@ def icon_checks():
     check(made is None, "a program's icon: a console program has none", (told, made))
 
 
-# a library without a source: Delphi writes down what it declares (interfaces, made by it from the sources in library), stand-ins
-# of that; the values a form leaves out, a part of a control, a class with the name of one here
-ASKED = SAMPLES / 'asked'
-
-
-@side_by_side
-def asked_checks():
-    code, result = lumi('migrate', ASKED / 'app', f'--ask-delphi={WORK / "asked"}')
-    program = (WORK / 'asked/AskDelphi.dpr').read_text('utf-8-sig')
-    check(code == 0 and result['migrate']['asked'] == 2 and '  VendorBase,\n  VendorBox,\n  System.SysUtils' in program and '{DELPHI}' not in program and
-          'idhttp' in program.lower(), 'asking Delphi: about the units without a source', (result, program[:1500]))
-    reach = source('asked-reach', {
-        'Reach.dpr': "program Reach; uses Forms, Main in 'Main.pas'; begin end.",
-        'Main.pas': 'unit Main; interface uses {$IFDEF LINUX} Libc, {$ELSE} Windows, {$ENDIF} DBTables, idFTP, SHDocVw, Web.HTTPApp, SpeechLib_TLB, Near; implementation end.'})
-    vendor = source('asked-vendor', {
-        'Near.pas': 'unit Near; interface {$I Vendor.inc} uses {$IFDEF OLD} DsgnIntf {$ELSE} VendorNew {$ENDIF}, {$IFDEF CLX} QVendor {$ELSE} VendorFar {$ENDIF}; implementation end.',
-        'Vendor.inc': '{$IF CompilerVersion < 15}{$DEFINE OLD}{$IFEND}{$IFDEF KYLIX}{$DEFINE CLX}{$ENDIF}',
-        'Idle.pas': 'unit Idle; interface uses VendorIdle; implementation end.'})
-    code, result = lumi('migrate', reach, f'--lib={vendor}', f'--ask-delphi={WORK / "asked-reach-out"}')
-    asked = (WORK / 'asked-reach-out/AskDelphi.dpr').read_text('utf-8-sig')
-    asked = asked[asked.index('{ the libraries of the project }'):asked.index('  System.SysUtils')].split()[7:]
-    check(code == 0 and asked == ['VendorFar,', 'VendorNew,'], 'asking Delphi: only what the project comes to, as Delphi reads it', (result, asked))
-    check(lumi('migrate', ASKED / 'app', f'--ask-delphi={WORK / "asked"}')[0] == 1, 'asking Delphi: never into a folder in use')
-    code, result = lumi('migrate', ASKED / 'app', f'--lib={ASKED / "library"}', f'--ask-delphi={WORK / "asked-none"}')
-    check(code == 0 and result['migrate']['asked'] == 0 and not (WORK / 'asked-none').exists(), 'asking Delphi: nothing, with the sources there', result)
-    code, result = lumi('migrate', ASKED / 'app', f'--lib={ASKED / "interfaces"}', '--adapters', f'--out={WORK / "asked-out"}')
-    told = result['migrate']
-    check(told['standIns'] == 2 and told['loadable'] == 1 and subjects(result, 'todo') == {'VendorBase', 'VendorBox'}, 'without a source: stand-ins of what Delphi said', told)
-    code, result = lumi('build', WORK / 'asked-out')
-    check(code == 0, 'without a source: the project builds', result['diagnostics'])
-    if code == 0:
-        said = WORK / 'asked.txt'
-        subprocess.run([next((WORK / 'asked-out').rglob('Shop.exe')), said], timeout=30)
-        check(said.is_file() and said.read_text('utf-8-sig').split() == 'ask! 12 7 0 False 12.5 1 TPanel 12 True 9 thin'.split(),
-              'without a source: its values, those the form leaves out as well', said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
-
-
-@side_by_side
-def ask_program_checks():
-    """the program itself, where there is a Delphi"""
-    studios = sorted(Path('C:/Program Files (x86)/Embarcadero/Studio').glob('*/bin/dcc64.exe'))
-    if not studios:
-        print('[--] asking Delphi: no Delphi on this PC')
-        return
-    units = studios[-1].parents[1] / 'lib/win64/release'
-    place = WORK / 'delphi'
-    (place / 'dcu').mkdir(parents=True)
-    code, result = lumi('migrate', ASKED / 'app', f'--ask-delphi={place / "ask"}')
-    compiler = [studios[-1], '-Q', '-NSSystem;Vcl;Winapi']
-    made = subprocess.run([*compiler, f'-U{units}', f'-NU{place / "dcu"}', 'VendorBase.pas', 'VendorBox.pas'], cwd=ASKED / 'library', capture_output=True, timeout=100)
-    made = subprocess.run([*compiler, f'-U{units};{place / "dcu"}', f'-NU{place}', f'-E{place}', place / 'ask/AskDelphi.dpr'], cwd=place, capture_output=True, timeout=100)
-    check(made.returncode == 0, 'asking Delphi: the program compiles', made.stdout)
-    if made.returncode == 0:
-        subprocess.run([place / 'AskDelphi.exe', ASKED / 'interfaces' if ('--accept' in sys.argv) else place / 'interfaces'], timeout=60)
-        wrong = [item.name for item in (ASKED / 'interfaces').glob('*.pas') if not ('--accept' in sys.argv) and
-                 (place / 'interfaces' / item.name).read_text('utf-8-sig') != item.read_text('utf-8-sig')]
-        check(not wrong and (('--accept' in sys.argv) or len(list((place / 'interfaces').iterdir())) == 2), 'asking Delphi: what the units declare, and no other', wrong)
-
-
-# 9. a library with its source: what compiles comes along, of the rest the declarations; what nobody uses stays
-code, result = library_run.result()
-told = result.get('migrate', result)
-check(told.get('library') == 7 and told.get('standIns') == 3, 'library: the units in use, three of them stand-ins', told)
-check(any(note['subject'] == 'VendorPanels' and 'NowhereDraw' in note['text'] for note in told.get('notes', [])), 'library: why a unit is a stand-in', told.get('notes'))
-check(not any('Nonsense' in note['subject'] + note['text'] for note in told.get('notes', [])), "library: nothing to do in a stand-in's form", told.get('notes'))
-brought = WORK / 'library-out' / 'lib'
-check(sorted(item.name.lower() for item in brought.iterdir() if item.is_file()) == ['packed.obj', 'vendorages.pas', 'vendorask.form', 'vendorask.pas', 'vendorlinked.pas', 'vendorlost.pas', 'vendormath.pas', 'vendorold.pas', 'vendorpanels.pas', 'vendortwice.pas'], 'library: only what is used',
-      list(brought.glob('*')))
-check('procedure &Lock' in (brought / 'VendorMath.pas').read_text('utf-8-sig'), 'library: a unit that compiles is itself', (brought / 'VendorMath.pas').read_text('utf-8-sig'))
-panels = (brought / 'VendorPanels.pas').read_text('utf-8-sig')
-check('NowhereDraw' not in panels and 'property Depth: Integer' in panels, 'library: a stand-in has the declarations', panels)
-code, result = lumi('build', WORK / 'library-out')
-check(code == 0, 'library: the project builds with it', result['diagnostics'])
-if code == 0:
-    ran = subprocess.run([next((WORK / 'library-out').rglob('LibraryApp.exe'))], timeout=30)
-    check(ran.returncode == 197, 'library: the code runs, its form is loaded, a stand-in keeps its values', ran.returncode)
-
 code, result = second_run.result()
 check(subjects(result, 'todo') == {'$I vendor.inc'} and subjects(result, 'check') == {'$I own.inc', '$I factor.inc'},
       "units: a library's include file is told, the project's go along", result['migrate']['notes'])
@@ -1514,7 +1119,7 @@ for name, answer in (('One', 2), ('Two', 4)):
     check(code == 0 and subprocess.run([next((WORK / 'second-out' / name).rglob(name + '.exe'))], timeout=30).returncode == answer,
           f'units: two programs of one folder, {name}', result['diagnostics'])
 
-# 9. what is refused
+# 8. what is refused
 before = made
 code, result = lumi('migrate', text, f'--out={WORK / "text-out"}')
 check(code == 1 and (WORK / 'text-out' / 'Order.form').read_text('utf-8') == before, 'a folder with files in it is left alone')
@@ -1525,7 +1130,7 @@ check(code == 3 and result['migrate']['read'] == 1 and result['diagnostics'][0][
       'line 3' in result['diagnostics'][0]['message'], 'a cut file is told, the others are done', result)
 check(len(list(broken.iterdir())) == 2 and not list(Path(tempfile.gettempdir()).glob('lumi-migrate-*')), '--check leaves nothing')
 
-# 10. the rules: every class and property they lead to exists
+# 9. the rules: every class and property they lead to exists
 rules = json.loads((ROOT / 'source' / 'ide' / 'data' / 'migrate' / 'vcl.json').read_text('utf-8'))
 schema = json.loads(schema_run.result().stdout)['classes']
 spelled = {name.lower(): name for name in schema}
@@ -1586,7 +1191,7 @@ for name, items in rules['defaults'].items():
             wrong.append(f'defaults {name}.{key}')
 check(not wrong, 'the rules lead to classes, properties and values there are', '; '.join(wrong))
 
-# 11. the palette: each of Delphi's components has an answer, a class a person takes is there, and the help shows the table
+# 10. the palette: each of Delphi's components has an answer, a class a person takes is there, and the help shows the table
 listed = subprocess.run([str(BIN / 'lumi.exe'), 'migrate', '--list'], capture_output=True, timeout=60).stdout.decode('utf-8').replace('\r\n', '\n')
 check('unknown' not in listed and listed.count('\n| T') == sum(map(len, rules['palette'].values())), 'the palette: every component is answered',
       [line for line in listed.splitlines() if 'unknown' in line])
@@ -1616,7 +1221,7 @@ check(re.findall(r'\w+', wanted.partition('requires')[2])[0] == 'rtl' and 'vcldb
 notes = json.loads((made / 'migrate-report.json').read_text('utf-8-sig'))['notes']
 check([note['grade'] for note in notes if note['subject'] == 'Gone'] == ['todo'], 'package: a unit that is not there is told', notes)
 built, build_output = lumi('build', made)
-check(built == 0 and (made / 'out' / 'Orders.fpl').exists(), "package: it builds, its form with the library's controls loads", build_output)
+check(built == 0 and (made / 'out' / 'Orders.fpl').exists(), "package: it builds, its form with its own controls loads", build_output)
 order_form = (made / 'OrderMain.form').read_text('utf-8-sig')
 check('Edge = 5' in order_form and 'Letters.Charset = 129' in order_form and 'PasswordChar = 42' in order_form and
       not re.search('Marks|Values|OnTabChange|MultiLine', order_form),

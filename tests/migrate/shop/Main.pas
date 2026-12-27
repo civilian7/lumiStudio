@@ -4,7 +4,7 @@ interface
 
 uses
   Windows, Messages, SysUtils, Variants, Classes, Graphics, Controls, Forms, Dialogs, StdCtrls, ExtCtrls,
-  ComCtrls, Buttons, Menus, VendorGrids;
+  ComCtrls, Buttons, Menus, ShopGrids;
 
 type
   TMainForm = class(TForm)
@@ -18,7 +18,7 @@ type
     List: TListBox;
     Total: TLabel;
     Clock: TTimer;
-    Grid: TVendorGrid;
+    Grid: TShopGrid;
     procedure AddButtonClick(Sender: TObject);
     procedure CloseItemClick(Sender: TObject);
     procedure ClockTimer(Sender: TObject);

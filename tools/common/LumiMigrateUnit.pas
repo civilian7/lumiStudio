@@ -1927,7 +1927,7 @@ begin
       { or a class of this unit has it from one in another unit of the project's }
       for var I := 0 to High(FTokens) - 2 do
         if not IsMember and FTokens[I + 1].IsWord('=') and FTokens[I + 2].IsWord('class') then
-          IsMember := FContext.Resolver.DeclaresItself(FTokens[I].Text, Name) or FContext.Resolver.DeclaresItself(FTokens[I].Text, Name + '#');
+          IsMember := FContext.Resolver.HasMember(FTokens[I].Text, Name);
       if (First >= 0) and not IsMember and (FContext.Resolver.Resolve(FTokens[First].Text).State = 'unknown') and not FContext.Resolver.IsAdapter(FTokens[First].Text) and
         FContext.Resolver.First('name ' + Name) then
         Tell(mgTodo, First, FTokens[First].Text, 'declared nowhere here');

@@ -8,9 +8,6 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Migrate.Repair.ShownProperty, Migrate.Repair.BorderStyle, Migrate.Repair.Transparent, Migrate.Repair.MissingSemicolon, Migrate.Repair.NothingToOverride,
-  Migrate.Repair.MediumOwner, Migrate.Repair.SimpleCombo, Migrate.Repair.TypePointer, Migrate.Repair.FreeUntyped, Migrate.Repair.InheritedAbstract, Migrate.Repair.FlatButton,
-  Migrate.Repair.WideAssembler,
   Migrate.Objects.Menu, Migrate.Objects.ToolBar,
   Migrate.Source.MenuItem, Migrate.Source.ProgramBody, Migrate.Source.WinControl, Migrate.Source.OldDirectives,
   Migrate.Source.StyleHook, Migrate.Source.DelphiSpelling;

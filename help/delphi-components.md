@@ -7,37 +7,14 @@ What `lumi migrate` makes of the components on a Delphi form.
 - **none**: left as a comment and reported. There is no counterpart.
 - **not needed**: left out.
 
-## Components of others
+## Your own components, and those of other makers
 
-Most applications have more of these than of Delphi's own. `lumi migrate` finds what it can and asks you for the rest:
+A component whose unit is in your project keeps its name. It is treated as what it descends from: a `TShopLabel` on a
+`TCustomLabel` by the rules of `TLabel`, one on `TCustomControl` as a control that draws itself. Its unit is converted
+with the others. The properties it adds stay in the form, and the report lists them once.
 
-1. Name the folders with the sources of your components, bought or your own. They are never changed:
-
-   ```console
-   lumi migrate C:\Orders --check --lib=C:\Lib\Shop;C:\Lib\Vendor --table=C:\Orders-map.json
-   ```
-
-   A component whose source is there keeps its name and is treated as what it descends from: a `TShopLabel` on a
-   `TCustomLabel` by the rules of `TLabel`. The properties it adds stay in the form, and the report lists them once: the
-   converted unit has to have them.
-
-2. Open the table. `components` lists every component with its count and state. `classes` has the ones to decide, the most
-   frequent first, each with a suggestion and the properties your forms set. Fill in `to`:
-
-   ```json
-   "classes": { "TVendorTextEdit": { "to": "TEdit" }, "TVendorSkin": "drop" },
-   "props":   { "TVendorTextEdit": { "Frame": "drop", "MaxLen": { "to": "MaxLength" } } }
-   ```
-
-3. Run the same command again, with `--out=<new folder>` in place of `--check`. What you wrote in the table stays; new
-   components are added to it.
-
-A whole unit may be a copy under another name, of a unit of Delphi's or of one that `--adapters` brings. Say so under
-`units`, and the copy is neither converted nor brought along; who used it uses the other:
-
-```json
-"units": { "MyGdiPlus": "Winapi.GDIPOBJ", "MySockets": "DelphiWSocket" }
-```
+A component of another maker's has no counterpart. It stays in the form as a comment, the controls on it move to its
+parent, and the report has it as a `todo`. Its unit goes out of `uses`.
 
 ## Delphi's string grid
 
@@ -66,8 +43,7 @@ These things differ:
 - `DrawingStyle` and `GetEditStyle` are not there.
 - There is no `TInplaceEditList`: give the column a list with `Columns[I].EditorKind` and `PickList`.
 
-Without `--adapters`, or when the table gives `TStringGrid` a class, the grid becomes that class (`TGrid` by itself),
-and the report lists the places to change.
+Without `--adapters` the grid becomes a `TGrid`, and the report lists the places to change.
 
 ## Delphi's rich edit
 
@@ -182,35 +158,9 @@ as before. `NewMenu` returns a `TMenuBar`, already on the form it is given. `New
 `Match`, `Operator`, `Defer`, `Otherwise`, `BitPacked`, `ConstRef` and `AutoFree` are words of the language here. Where your code
 has one as a name, it is written with `&`: `&Match`. It is the same name, and behind a dot it needs none.
 
-## ICS's TWSocket
+## Delphi's JSON classes
 
-With `--adapters`, a project that uses `TWSocket` of the ICS library gets the unit `DelphiWSocket.pas`: a TCP socket with
-the same names, whose events come as window messages on the thread that made it. The library's own units
-(`OverbyteIcsWSocket`, `OverbyteIcsWndControl`) stay away, also when `--lib` has them, and a class of the project's or of
-another library that stands on `TWSocket` stands on this one.
-
-It has `Connect`, `Listen`, `Accept`, `Dup`, `HSocket`, `Send`, `SendStr`, `Receive`, `ReceiveStr`, `Close`,
-`CloseDelayed`, `Abort`, the options for keep-alive and lingering, and the events for the session, the data, the state and
-errors. A connection that fails says so in `OnSessionConnected`, and `OnSessionClosed` follows.
-
-It does not have UDP, proxies, TLS, `LineMode`, multicast, sockets on threads of their own or `TWSocketServer`. Host names
-are looked up while the program waits. New code has `Net.TcpClient`.
-
-## Indy's TIdHTTP and Delphi's JSON classes
-
-With `--adapters`, a project that uses `TIdHTTP` gets the unit `DelphiIndy.pas`: the same names on lumi's own HTTP client.
-`Get`, `Post`, `Put`, `Delete`, `Request`, `Response`, forms with files and `EIdHTTPProtocolException` work as before. It needs
-no OpenSSL files.
-
-- **The certificate of a server is checked.** Indy did not check it unless told to. For a server with a certificate of its
-  own, set `VerifyCertificate := False` before the first request.
-- The version of TLS is the client's choice. `SSLOptions` has no effect.
-- `ReadTimeout` is the time without an answer; without one it is two minutes. `ConnectTimeout` has no effect.
-- `OnWork` comes at the beginning and at the end of a body, not in between.
-
-The rest of Indy (`TIdTCPClient`, `TIdFTP`, `TIdSMTP`, the servers) is not covered.
-
-A project that uses `DBXJSON` or `System.JSON` gets `DelphiJson.pas`: `TJSONObject`, `TJSONArray`, `TJSONPair` and the values, with
+With `--adapters`, a project that uses `DBXJSON` or `System.JSON` gets `DelphiJson.pas`: `TJSONObject`, `TJSONArray`, `TJSONPair` and the values, with
 Delphi's rules about who frees what. `TJSONReader`, `TJSONWriter` and the reflection classes are not covered.
 
 ## Delphi's GDI+ units
@@ -227,63 +177,6 @@ that is freed after that does no harm.
 - The functions for DirectDraw surfaces are not there, and neither are those that came with GDI+ 1.1 (effects, histograms).
 
 A project that has a unit of one of these names itself keeps its own. New code draws with the platform's `TCanvas`.
-
-## Libraries with a source
-
-With `--lib` and `--adapters` together, the units of those folders that your project uses come along, in the folder
-`lib` of the new project. The ones nobody uses stay behind. Each is compiled:
-
-- One that compiles here is converted like a unit of your own, and does its work.
-- Where the compiler stops at something with only one way out, that is changed and the unit keeps its own code: a
-  property shown again that the platform's class does not have is left out, and a method that overrides nothing here
-  stays without `override`. The report names both. Nothing calls such a method by itself: if it draws or sizes the
-  control, call it from the event or method lumi has for that.
-- Of any other you get a **stand-in**: a unit of the same name with the same classes, types and functions, so that the
-  units using it compile. Its properties hold their values, its routines do nothing yet. Components that draw
-  themselves with Delphi's own means mostly end here.
-
-The report has a line for each stand-in, with the number of declarations that had to be left out. Which of them to
-write anew, or to replace by a class of lumi in the table, is yours to decide.
-
-## Libraries without a source
-
-The `.dcu` and `.bpl` files of a library are Delphi's own and cannot be linked here. They still know what the library
-declares, and the Delphi that has the library installed can write it down:
-
-1. `lumi migrate C:\Orders --ask-delphi=C:\Orders-ask` looks for the units your project uses without a source, and
-   writes a small Delphi program, `AskDelphi.dpr`.
-2. Open it in that Delphi (XE2 or later) and run it. If Delphi does not find a unit, take its line out of the program.
-   The folder `interfaces` then has a unit for each unit of the library, with its classes, properties, events, methods
-   and types.
-3. Give that folder to `--lib`: `lumi migrate C:\Orders --adapters --lib=C:\Orders-ask\interfaces --out=C:\Orders-lumi`.
-
-You get stand-ins, as for a library whose code does not compile here: the real names, types and ancestors, with nothing
-behind them. Properties begin with the library's default values. Three things cannot be asked for: functions outside of
-classes, constants, and the default values of parameters. Add those your application uses to the units in `interfaces`,
-before you convert. The methods of an interface are only there if the library was compiled to keep them.
-
-`--ask-delphi` needs no other option. With `--lib` it leaves out the units whose sources are in those folders.
-
-Calculations, encryption or communication can stay in the library's own code: put them into a DLL written with Delphi,
-with plain numbers and texts as parameters, and call that. It takes a 64-bit version of the library, and a licence that
-lets you do so.
-
-Without that Delphi there are two ways for the library's components:
-
-- Replace one with a class of lumi: `"to"` in the table, as above.
-- Keep its name with an **adapter**: `"TVendorTextEdit": { "adapter": "TEdit" }`. `lumi migrate` writes the unit
-  `Adapters.pas` with a class `TVendorTextEdit` on `TEdit`. It has the properties and events your forms set and the
-  members your code uses. Properties hold their values, methods do nothing yet: you fill in what you need.
-
-`--adapters` makes an adapter for every component that is neither decided nor known. With `--table` the table shows the
-class each one is made on, and you can change it there.
-
-The types are read from your forms and the units beside them. An enumeration has the names that were used, not all there
-were. An event has the parameters of its handler. A type that nothing shows is declared as a number and reported.
-
-What only the code shows is a guess by its use: `Grid.AddRow('tea', 1)` makes `procedure AddRow(const A1: string;
-A2: Integer)`, `if Grid.IsFull then` a Boolean. Where the use says nothing, it is a `Variant`. A form that descends
-from a library's form gets an adapter on `TForm`, with the methods your forms override.
 
 <!-- lumi migrate --list -->
 

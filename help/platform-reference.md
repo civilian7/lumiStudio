@@ -44,8 +44,8 @@ bin\lumi test  <project> [--json]   build the app and its test server, run the s
 bin\lumi ci init [folder] [--force]            a GitHub Actions workflow for the projects there
 bin\lumi ci run [folder] [--fetch] [--only-new]  a commit built, tested and packaged with nobody there
                                    (Unattended builds below)
-bin\lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check] [--lib=folder;..]
-                                              [--table=file.json] [--adapters] [--rules=file.json] [--codepage=n]; lumi migrate <project> --ask-delphi=<new folder>; lumi migrate --list
+bin\lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check]
+                                              [--adapters] [--codepage=n]; lumi migrate --list
                                               Delphi's forms (.dfm) as form files, with a report
 bin\lumi tests <test project> [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file]
                                    build and run the unit tests (LumiTests); exit 3 when a test fails. A test that
@@ -1223,7 +1223,7 @@ that form alone.
   project.
 - A `.dpk` becomes a `.fpk` with a project file. It requires the packages of the
   platform its units come from, and contains the units it names and those they
-  use: the library's and the stand-ins as well. A program has a unit once, so
+  use. A program has a unit once, so
   units that several packages use belong in a package of their own, which each of
   them requires. A unit the package names and the folder does not have is a
   `todo`.
@@ -1232,25 +1232,16 @@ that form alone.
 - A component without a counterpart stays in the form as a comment, and the
   controls on it move to its parent. `lumi migrate --list` shows what becomes of
   each of Delphi's components.
-- Components of others: `--lib` names the folders with their sources, which tell
-  what they descend from. `--table=file.json` writes the project's components
-  with the ones you have to decide; fill it in and run the command again.
-  `--adapters` writes `Adapters.pas`, with a stand-in for each component nobody
-  knows, so that the forms load. It has the properties the forms set and the
-  members the code uses. With `--lib` as well, the library units the project
-  uses are written to `lib`: as they are where they compile, else as stand-ins
-  that declare the same and do nothing yet. A project with a `TStringGrid` gets
+- A component of another maker's has no counterpart, and is a `todo`. One whose
+  unit is in the project is converted as what it descends from.
+- `--adapters` adds units with Delphi's names where the forms or the code need
+  them. A project with a `TStringGrid` gets
   `DelphiGrid.pas`, a grid with Delphi's rows and columns; one with a `TRichEdit`
   gets `DelphiRichEdit.pas`, one with a `TImage` gets `DelphiImage.pas`,
   one with a `TTreeView` gets `DelphiTree.pas`, one with a `TCheckBox` or a `TRadioButton` gets `DelphiCheckBox.pas`,
-  one with a `TDBCheckBox` gets `DelphiDBCheckBox.pas`, one with a `TOpenDialog` or another of Delphi's dialogs gets `DelphiDialogs.pas`, one with a `TMetafile` gets `DelphiMetafile.pas`, one with `TIdHTTP` gets `DelphiIndy.pas`, one with ICS's `TWSocket` gets `DelphiWSocket.pas`, one with Delphi's
+  one with a `TDBCheckBox` gets `DelphiDBCheckBox.pas`, one with a `TOpenDialog` or another of Delphi's dialogs gets `DelphiDialogs.pas`, one with a `TMetafile` gets `DelphiMetafile.pas`, one with Delphi's
   JSON classes gets `DelphiJson.pas`, one with GDI+ by Delphi's names gets `Winapi.GDIPAPI.pas`, `Winapi.GDIPOBJ.pas` and `Winapi.GDIPUTIL.pas`.
   `help\delphi-components.md` explains them.
-- `--ask-delphi=<new folder>` converts nothing: it writes `AskDelphi.dpr`, a program for the Delphi that has the
-  project's libraries. Run there, it writes what the units without a source declare to `interfaces`, a folder for
-  `--lib`.
-- `--rules=file.json` lays rules over those of `bin\data\migrate\vcl.json`, in
-  the same format, for all your projects.
 - `--codepage=949` reads texts that are not Unicode; the default is this PC's.
 - Exit codes: 0 nothing left, 1 an error (LUMI0095), 2 usage, 3 converted with
   something left to do or to read.
