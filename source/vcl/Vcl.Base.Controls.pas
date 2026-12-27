@@ -3028,16 +3028,14 @@ begin
   if GetKeyState(VK_MENU) < 0 then Include(Result, ssAlt);
 end;
 
-{ the keyboard's state, for a key message (a mouse message says its own: MouseKeysToShiftState) }
+{ the keyboard's state, for a key message (a mouse message says its own: MouseKeysToShiftState). Not the mouse's buttons,
+  as in VCL: with one held down "Shift = []" is false in a handler, and an arrow did not go to the next field }
 function TWinControl.ShiftState: TShiftState;
 begin
   Result := [];
   if GetKeyState(VK_SHIFT) < 0 then Include(Result, ssShift);
   if GetKeyState(VK_CONTROL) < 0 then Include(Result, ssCtrl);
   if GetKeyState(VK_MENU) < 0 then Include(Result, ssAlt);
-  if GetKeyState(VK_LBUTTON) < 0 then Include(Result, ssLeft);
-  if GetKeyState(VK_RBUTTON) < 0 then Include(Result, ssRight);
-  if GetKeyState(VK_MBUTTON) < 0 then Include(Result, ssMiddle);
 end;
 
 procedure TWinControl.CollectTabStops(AControl: TControl; AList: TList);

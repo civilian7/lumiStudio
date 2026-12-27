@@ -102,6 +102,7 @@ type
     procedure Grid_EnterComesIn;
     { an MDI child }
     procedure Mdi_ChildFollowsTheMainForm;
+    procedure Arrows_WhileTheMouseIsPressed;
     procedure Mdi_CommandOfTheMainFormFinishesTheChild;
     { commands on the screen }
     procedure Ribbon_FindsTheValue;
@@ -530,6 +531,32 @@ begin
   OpenGrid(ekText);
   Press(VK_RETURN);
   Chk.IsTrue(FGrid.Focused, 'a grid is filled in');
+end;
+
+{ the key goes to the fields whatever the mouse does meanwhile: Shift says Shift, Ctrl and Alt }
+procedure TKeyEntryPlaceTests.Arrows_WhileTheMouseIsPressed;
+begin
+  FBefore := TEdit.Create(Form);
+  Place(FBefore, 0);
+  FAfter := TEdit.Create(Form);
+  Place(FAfter, 1);
+  Start(FBefore);
+  for var Button in [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON] do
+  begin
+    HoldKey(Button, True);
+    try
+      Press(VK_DOWN);
+      Chk.IsTrue(FAfter.Focused, 'down ' + IntToStr(Button));
+      Press(VK_UP);
+      Chk.IsTrue(FBefore.Focused, 'up ' + IntToStr(Button));
+    finally
+      HoldKey(Button, False);
+    end;
+  end;
+  HoldKey(VK_SHIFT, True);
+  Press(VK_DOWN);
+  HoldKey(VK_SHIFT, False);
+  Chk.IsTrue(FBefore.Focused, 'Shift+Down selects');
 end;
 
 procedure TKeyEntryPlaceTests.Mdi_ChildFollowsTheMainForm;
