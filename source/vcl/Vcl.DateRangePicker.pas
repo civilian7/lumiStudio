@@ -52,6 +52,7 @@ type
     procedure SetWeekOptions(AValue: TCalendarWeekOptions);
     /// <summary>현재 기간을 칸의 글자로 옮긴다.</summary>
     procedure UpdateText;
+    function  RangeText: string;
     function  IsSeparatorStored: Boolean;
   protected
     /// <summary>기간이 바뀐 뒤 <see cref="OnRangeChange"/> 를 낸다.</summary>
@@ -75,6 +76,8 @@ type
     procedure SetRange(AStart, AEnd: TDate);
     /// <summary>기간이 하루라도 잡혀 있으면 True(둘 다 0 이면 False).</summary>
     function  HasRange: Boolean;
+    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    function InputUnread(out AReason: string): Boolean; override;
   published
     /// <summary>기간의 끝날. 시작보다 앞으로 대입하면 시작에 맞춰집니다.</summary>
     property EndDate: TDate read FEndDate write SetEndDate;
@@ -385,11 +388,21 @@ end;
 
 procedure TDateRangePicker.UpdateText;
 begin
+  Text := RangeText;
+end;
+
+function TDateRangePicker.InputUnread(out AReason: string): Boolean;
+begin
+  { 친 글은 기간이 되지 않는다 }
+  Result := not IsReadOnly and (Text.Trim <> RangeText.Trim);
+  AReason := if Result then SLangDef('input.pattern', '형식이 맞지 않습니다.') else '';
+end;
+
+function TDateRangePicker.RangeText: string;
+begin
   if not HasRange then
   begin
-    Text := '';
-
-    Exit;
+    Exit('');
   end;
 
   { 한쪽만 잡힌 상태도 그대로 보인다 — 비워 두면 사용자가 무엇을 골랐는지 알 수 없다. }
@@ -405,7 +418,7 @@ begin
     LEnd := DateToStr(FEndDate);
   end;
 
-  Text := LStart + FSeparator + LEnd;
+  Result := LStart + FSeparator + LEnd;
 end;
 
 end.

@@ -52,6 +52,8 @@ resourcestring
   SValueBeyondField = '%s: 값 %s 의 크기가 %s 의 범위를 넘습니다. %s 를 쓰십시오';
   SFractionInIntegerField = '%s: 값 %s 에 소수가 있어 정수 필드(%s)에 담을 수 없습니다. TFMTBCDField 를 쓰십시오';
   SDigitsLostInSqlite = '%s: 숫자 %s 의 자리가 너무 많아 SQLite 의 숫자로는 그대로 저장되지 않습니다. 먼저 반올림하거나 TEXT 열에 문자열로 저장하십시오';
+  SDigitsLostInField = '%s: 값 %s 가 %s 에서는 %s 가 됩니다. TDatabase.EnableBCD 를 켜거나 TFMTBCDField 를 쓰십시오';
+  SNumberTooLongForField = '%s: 값 %s 의 숫자가 64자리를 넘어 TFMTBCDField 에 담을 수 없습니다. SQL 에서 round 로 줄이거나 문자열로 바꾸십시오';
   SSetParamListMapperModeOnly = 'SetParamList 는 매퍼 모드 전용입니다(Mapper.Active=True 필요)';
   SQueryBlobNotRead = 'TQuery: %s 컬럼의 BLOB 바이트를 읽지 못했습니다 %s';
   SQueryFetchAllFalseParamBindingNotSupported =
@@ -285,6 +287,7 @@ type
     FPool: TDBPool;
     FPooling: TPoolingOptions;
     FRaiseOnDecimalLoss: Boolean;
+    FEnableBCD: Boolean;
     // DFM 스트리밍 중 지연된 Active 값 — 모든 프로퍼티 로드 후 Loaded 에서 실제 활성화.
     FStreamedActive: Boolean;
     FURI: string;
@@ -428,6 +431,18 @@ type
     /// <summary>서버의 포트. 0 이면 드라이버의 기본 포트.</summary>
     property Port: Integer read FPort write FPort default 0;
     /// <summary>
+    ///   DECIMAL·NUMERIC 열을 십진수 필드(<c>TFMTBCDField</c>)로 만들지. 끄면 <c>TFloatField</c> 이고 유효 숫자 15자리 뒤가 달라집니다.
+    /// </summary>
+    /// <remarks>
+    ///   켜면 15자리를 넘을 수 있는 열과, 자릿수를 알 수 없는 열이나 식(<c>sum(amount)</c>)이 <c>TFMTBCDField</c> 가 됩니다.
+    ///   <c>numeric(12,2)</c> 처럼 15자리 안에 드는 열은 Double 로도 정확하므로 그대로 <c>TFloatField</c> 입니다. 값은
+    ///   <c>AsDecimal</c> 로 읽습니다.
+    ///   <para>코드나 디자이너에서 만들어 둔 필드는 이 설정과 상관없이 그 필드의 타입을 따릅니다. 다음에 열 때부터 적용됩니다.
+    ///   이름은 델파이 ADO 데이터셋의 <c>EnableBCD</c> 와 같습니다. 기본값과 필드 클래스는 다릅니다: 그쪽은 켜져 있고
+    ///   소수 넷째 자리까지인 <c>TBCDField</c> 를 만듭니다.</para>
+    /// </remarks>
+    property EnableBCD: Boolean read FEnableBCD write FEnableBCD default False;
+    /// <summary>
     ///   열의 소수 자리를 넘는 값을 저장하려 할 때 예외(<c>EDecimalLoss</c>)를 낼지. 끄면 서버가 알리지 않고 반올림합니다.
     /// </summary>
     /// <remarks>
@@ -435,7 +450,10 @@ type
     ///   어긋납니다. 켜면 이 연결을 쓰는 데이터셋의 필드에 값을 넣는 순간, 그리고 <c>ApplyUpdates</c> 가 저장하기 전에
     ///   필드 이름과 값, 자릿수를 알리는 예외가 납니다. 반올림은 프로그램이 정한 방식으로 먼저 합니다: <c>Value.Round(2)</c>.
     ///   <para>12.500 처럼 끝이 0 인 자리는 세지 않습니다. <c>Double</c> 은 유효 숫자 15자리로 봅니다: 0.1 + 0.2 는 0.3 입니다.
-    ///   소수 자리를 모르는 열(실수, 자릿수 없는 NUMERIC, 식의 결과)과 계산 필드, 읽어 온 값은 보지 않습니다.</para>
+    ///   소수 자리를 모르는 열(실수, 자릿수 없는 NUMERIC, 식의 결과)과 계산 필드는 보지 않습니다.</para>
+    ///   <para>읽을 때도 봅니다: DECIMAL·NUMERIC 값의 숫자가 필드에 다 들어가지 않으면 필드 이름과 값을 알리는 예외가 납니다.
+    ///   자릿수를 모르는 열과 식은 나눗셈의 끝없는 소수가 많아, 소수 넷째 자리까지가 달라질 때만 알립니다.
+    ///   <see cref="EnableBCD"/> 를 켜면 숫자를 잃지 않습니다.</para>
     ///   <para><c>ExecSQL</c> 의 파라미터는 어느 열에 들어가는지 알 수 없어, <c>TParam.Precision</c> 이나
     ///   <c>NumericScale</c> 을 정한 것만 <c>NumericScale</c> 과 견줍니다. SQLite 에서는 Double 로 담지 못하는 십진수도 알립니다.
     ///   주의: <c>update t set tax = amount * 0.033</c> 처럼 서버가 셈한 값은 잡지 못한다. SQL 에 <c>round(..., 0)</c> 을 적는다.</para>
@@ -1391,6 +1409,8 @@ type
   published
     property Active;
     property CachedUpdates;
+    /// <summary>레코드가 지켜야 할 조건. Post 할 때, 서버에 보내기 전에 본다.</summary>
+    property Constraints;
     property Database;
     property MasterSource;
     property Description;
@@ -1452,6 +1472,8 @@ type
   published
     property Active;
     property CachedUpdates;
+    /// <summary>레코드가 지켜야 할 조건. Post 할 때, 서버에 보내기 전에 본다.</summary>
+    property Constraints;
     property Database;
     property MasterSource;
     property Description;
@@ -1707,6 +1729,35 @@ begin
       Result := -1;
   end;
 end;
+
+{ DECIMAL·NUMERIC 로 선언한 열이나 식인지. FLOAT·REAL 은 서버에서도 근삿값이다. }
+function IsDecimalColumn(const AColumn: TResultColumn): Boolean;
+begin
+  var LType := UpperCase(Trim(AColumn.DeclType));
+  Result := LType.StartsWith('NUMERIC') or LType.StartsWith('DECIMAL') or (LType = 'NUMBER') or LType.StartsWith('NUMBER(');
+end;
+
+{ 열이나 식이 가질 수 있는 유효 숫자의 수. 드라이버가 알리지 않으면(옛 DLL 도) 선언한 타입의 글에서 읽고, 거기에도 없으면
+  모른다는 0 이다. 주의: 0 을 짧은 것으로 다루면 안 된다. }
+function PrecisionOfColumn(const AColumn: TResultColumn): Integer;
+begin
+  if AColumn.Precision > 0 then
+    Exit(AColumn.Precision);
+
+  var LOpen := Pos('(', AColumn.DeclType);
+  if (LOpen = 0) or not IsDecimalColumn(AColumn) then
+    Exit(0);
+
+  var LSizes := Copy(AColumn.DeclType, LOpen + 1, Pos(')', AColumn.DeclType) - LOpen - 1).Split([',']);
+  Result := StrToIntDef(Trim(LSizes[0]), 0);
+end;
+
+const
+  // Double 이 그대로 지키는 유효 숫자
+  EXACT_DIGITS = 15;
+  // 버퍼(TBcd)가 담는 숫자와, 그 가운데 소수
+  BCD_DIGITS = MaxFmtBCDFractionSize;
+  BCD_DECIMALS = MaxFmtBCDFractionSize - 1;
 
 { BLOB 이 든 컬럼인지 — 식(SELECT substr(content, 1, 10))에는 선언 타입이 없어 받은 값으로 안다. }
 function HasBlobColumn(AQR: TQueryResult; ACol: Integer): Boolean;
@@ -2844,6 +2895,97 @@ begin
     Result := DefaultFieldClasses[AType].ClassName;
 end;
 
+type
+  // 읽은 숫자가 필드에 다 들어갔는지 볼지. 자릿수를 모르는 열과 식(ccExpression)은 느슨하게 본다
+  TCellCheck = (ccNone, ccExpression, ccColumn);
+
+function CellCheckOf(const AColumn: TResultColumn): TCellCheck;
+begin
+  Result := if not IsDecimalColumn(AColumn) then ccNone
+    else if (PrecisionOfColumn(AColumn) > 0) or (DecimalsOfColumn(AColumn) >= 0) then ccColumn
+    else ccExpression;
+end;
+
+{ RaiseOnDecimalLoss: 서버가 준 DECIMAL 의 숫자가 필드에 다 들어갔는지. 15자를 넘지 않는 글은 재지 않는다 — 대부분의 셀이
+  여기서 끝난다.
+  주의: 식의 1/3 은 0.33333333333333333333 으로 온다. 끝자리까지 견주면 나눗셈이 든 조회마다 열리지 않는다. }
+procedure CheckCellDigits(const ACell: string; const ADef: TMemoryFieldDef; AField: TField; const AValue: Variant; ACheck: TCellCheck);
+const
+  COMPARED_DECIMALS = 4;
+begin
+  if ACheck = ccNone then
+    Exit;
+
+  var LIsFloat := ADef.DataType = ftFloat;
+  if LIsFloat and (Length(ACell) <= EXACT_DIGITS) then
+    Exit;
+
+  { 정확한 것이 분명한 나머지: Currency 로 읽은 소수 넷째 자리까지의 금액, Double 이 모두 담는 2^53 까지의 정수 }
+  var LPoint := Pos('.', ACell);
+  if (VarType(AValue) = varCurrency) and ((LPoint = 0) or (Length(ACell) - LPoint <= 4)) then
+    Exit;
+
+  var LWhole: Int64;
+  if LIsFloat and (LPoint = 0) and TryStrToInt64(ACell, LWhole) and (Abs(LWhole) <= Int64(1) shl 53) then
+    Exit;
+
+  var LExact: TDecimal;
+  if VarIsNull(AValue) or not TDecimal.TryParse(ACell, LExact) then
+    Exit;
+
+  var LKept := VarToDecimal(AValue);
+  if LKept = LExact then
+    Exit;
+
+  if (ACheck = ccExpression) and (LKept.Round(COMPARED_DECIMALS) = LExact.Round(COMPARED_DECIMALS)) then
+    Exit;
+
+  raise EDecimalLoss.Create(SRes(@SDigitsLostInField, [ADef.Name, ACell, CellFieldClassName(AField, ADef.DataType), LKept.ToString]));
+end;
+
+// 서버가 준 숫자 글자 → 십진수 필드의 값(점으로 적은 글). 숫자가 아니면 Null. TBcd 에 담지 못할 만큼 길면 알린다.
+procedure ReadBcdCell(const ACell: string; const ADef: TMemoryFieldDef; var AValue: Variant);
+begin
+  // 대부분은 이미 담을 모양이다: -12.34
+  var LPlain := (ACell <> '') and (Length(ACell) < BCD_DIGITS);
+  var LPoints := 0;
+  for var I := 1 to Length(ACell) do
+  begin
+    if not LPlain then
+      Break;
+
+    case ACell[I] of
+      '0'..'9': ;
+      '-': LPlain := (I = 1) and (Length(ACell) > 1) and (ACell[2] <> '.');
+      '.':
+        begin
+          Inc(LPoints);
+          LPlain := (I > 1) and (I < Length(ACell)) and (LPoints = 1);
+        end;
+    else
+      LPlain := False;
+    end;
+  end;
+
+  if LPlain then
+  begin
+    AValue := ACell;
+    Exit;
+  end;
+
+  var LNumber: TDecimal;
+  if not TDecimal.TryParse(Trim(ACell), LNumber) then
+  begin
+    AValue := Null;
+    Exit;
+  end;
+
+  if (LNumber.IntegerDigits + LNumber.Decimals > BCD_DIGITS) or (LNumber.Decimals > BCD_DECIMALS) then
+    raise EDecimalLoss.Create(SRes(@SNumberTooLongForField, [ADef.Name, ACell]));
+
+  AValue := LNumber.ToString;
+end;
+
 // 서버가 준 숫자 글자 → 셀 값. 금액이면 Double 을 거치지 않는다. 숫자가 아니면 Null. Currency 를 넘는 금액은 알린다.
 procedure ReadNumberCell(const ACell: string; const ADef: TMemoryFieldDef; AField: TField; const ASettings: TFormatSettings;
   var AValue: Variant);
@@ -3814,12 +3956,26 @@ begin
   for var I := 0 to High(LFields) do
     LFields[I] := FindField(SchemaDefs[I].Name);
 
+  // 저장하는 계산 필드는 서버가 같은 이름의 열을 보내도 처리기의 값이다 — 열 때와 새로 고칠 때가 같게
+  var IsCalculatedHere: TFunc<TField, Boolean> :=
+    function(AField: TField): Boolean
+    begin
+      Result := (AField <> nil) and (AField.FieldKind = fkInternalCalc) and Assigned(OnCalcFields);
+    end;
+  var LChecks: TArray<TCellCheck> := nil;
+  SetLength(LChecks, Length(AQR.Columns));
+  if ChecksDecimalLoss then
+  begin
+    for var I := 0 to High(LChecks) do
+      LChecks[I] := CellCheckOf(AQR.Columns[I]);
+  end;
+
   // 주의: 묶는다 — 정렬·필터가 켜진 채 새로 고침하면 행마다 뷰 전체를 다시 정렬했다(n² log n).
   BeginAppendBatch;
   try
     for var I := 0 to AQR.RowCount - 1 do
     begin
-      var LSchemaIdx := 0;
+      var LPlace := 0;
       for var J := 0 to High(AQR.Columns) do
       begin
         if SameText(AQR.Columns[J].Name, ROWID_HIDDEN_COL) then
@@ -3827,13 +3983,15 @@ begin
           Continue;
         end;
 
-        if LSchemaIdx > High(SchemaDefs) then
+        if LPlace > High(SchemaDefs) then
         begin
           Break;
         end;
 
+        var LSchemaIdx := LoadedFieldIndex(LPlace);
+
         LCell := AQR.Rows[I][J];
-        if LCell = NULL_MARKER then
+        if (LCell = NULL_MARKER) or IsCalculatedHere(LFields[LSchemaIdx]) then
           LValues[LSchemaIdx] := Null
         else
           case SchemaDefs[LSchemaIdx].DataType of
@@ -3844,7 +4002,11 @@ begin
             ftFloat, ftCurrency, ftBCD, ftSingle:
               begin
                 ReadNumberCell(LCell, SchemaDefs[LSchemaIdx], LFields[LSchemaIdx], LFS, LValues[LSchemaIdx]);
+                if LChecks[J] <> ccNone then
+                  CheckCellDigits(LCell, SchemaDefs[LSchemaIdx], LFields[LSchemaIdx], LValues[LSchemaIdx], LChecks[J]);
               end;
+            ftFMTBcd:
+              ReadBcdCell(LCell, SchemaDefs[LSchemaIdx], LValues[LSchemaIdx]);
             ftBoolean:
               begin
                 // 드라이버별 boolean 직렬화 표현이 't'/'f'(PG), -1/0, 'Y'/'N' 등으로 다양해
@@ -3876,7 +4038,7 @@ begin
           else
             LValues[LSchemaIdx] := LCell;
           end;
-        Inc(LSchemaIdx);
+        Inc(LPlace);
       end;
 
       AppendRow(LValues);
@@ -3925,6 +4087,15 @@ begin
     if (LFt = ftInteger) and (FConnection <> nil) and (FConnection.Driver = dbSQLite) then
       LFt := ftLargeint;
 
+    var LPrecision := 0;
+    if IsDecimalColumn(AQR.Columns[I]) then
+      LPrecision := PrecisionOfColumn(AQR.Columns[I]);
+
+    // 짧은 것이 확실한 열만 Double 로 둔다. 정수로 읽는 NUMBER(19) 이하는 그대로다.
+    if (LFt = ftFloat) and (FConnection <> nil) and FConnection.EnableBCD and IsDecimalColumn(AQR.Columns[I]) and
+      ((LPrecision = 0) or (LPrecision > EXACT_DIGITS)) then
+      LFt := ftFMTBcd;
+
     // resultMap 에 이 컬럼의 매핑이 있으면 property 명으로 치환 + FieldType 힌트 적용.
     //   매핑에 없는 컬럼은 원래 컬럼명·추론 타입을 그대로 유지한다.
     LFieldName := AQR.Columns[I].Name;
@@ -3943,6 +4114,11 @@ begin
     end;
 
     LFt := StoredTypeFor(FindField(LFieldName), LFt);
+    if LFt = ftFMTBcd then
+    begin
+      LSize := DecimalsOfColumn(AQR.Columns[I]);
+      LSize := if LSize < 0 then 0 else if LSize > BCD_DECIMALS then BCD_DECIMALS else LSize;
+    end;
 
     if (LFt = ftString) and HasBlobColumn(AQR, I) then
     begin
@@ -3957,6 +4133,8 @@ begin
 
     SetLength(LSchema, Length(LSchema) + 1);
     LSchema[High(LSchema)] := TMemoryFieldDef.Make(LFieldName, LFt, LSize);
+    if LFt in [ftBCD, ftFMTBcd] then
+      LSchema[High(LSchema)].Precision := LPrecision;
 
     var LColumn: TColumnDecimals;
     LColumn.FieldName := LFieldName;
@@ -4162,6 +4340,9 @@ begin
   // 부분 fetch 중이던 페이징 커서가 남아있으면 이 연결의 다음 실행을 방해하지 않도록 정리한다
   //   (연결당 커서 1개 규약).
   CloseServerCursor;
+
+  // 실패하면 아래에서 예외로 나간다 — 앞 실행의 행 수가 이 문의 것처럼 남지 않게 한다.
+  FRowsAffected := 0;
 
   { 델파이처럼 ParamByName('id').ParamType := ptOutput 뒤 ExecSQL 하면 값이 그 파라미터로 돌아온다
     (Oracle 의 returning ... into, PL/SQL 의 out). 받는 길은 연결의 ExecuteBound 다 — 지원하지 않는
@@ -4498,6 +4679,8 @@ begin
       ReadIntegerCell(LCell, ADef, AField, Result);
     ftFloat, ftCurrency, ftBCD, ftSingle:
       ReadNumberCell(LCell, ADef, AField, TFormatSettings.Invariant, Result);
+    ftFMTBcd:
+      ReadBcdCell(LCell, ADef, Result);
     ftBoolean:
       begin
         var LTrimmed := Trim(LCell);
@@ -4701,12 +4884,13 @@ begin
       LDelta.Status := susDeleted;
   end;
 
-  LDelta.FieldNames := SchemaFieldNames;
-  LDelta.OriginalValues := CopyRowValues(AOldRow);
-  LDelta.CurrentValues := CopyRowValues(ANewRow);
+  // 저장하는 계산 필드(fkInternalCalc)는 끝에 있고, 서버에는 없다
+  LDelta.FieldNames := Copy(SchemaFieldNames, 0, SentFieldCount);
+  LDelta.OriginalValues := Copy(CopyRowValues(AOldRow), 0, SentFieldCount);
+  LDelta.CurrentValues := Copy(CopyRowValues(ANewRow), 0, SentFieldCount);
   if AKind = ckInsert then
   begin
-    LDelta.UnsetFields := UnsetInEdit;
+    LDelta.UnsetFields := Copy(UnsetInEdit, 0, SentFieldCount);
   end;
 
   var LConn := FConnection.Connection;
@@ -6740,6 +6924,7 @@ begin
     raise EDatabaseError.Create(SRes(@SRefreshRecordTableNameNotSpecified));
   end;
 
+  UpdateCursorPos;   // 막 연 데이터셋의 내부 커서는 화면이 서 있는 행이 아니라 읽어 둔 끝에 있다
   LRawIdx := CurrentRawRowIdx;
   if LRawIdx < 0 then
   begin
@@ -7227,7 +7412,7 @@ end;
 {$ENDREGION}
 
 var
-  ComponentsTexts: array[0..50] of TResStringItem;
+  ComponentsTexts: array[0..52] of TResStringItem;
 
 initialization
   ComponentsTexts[0].Res := @SDbConnectionProviderFactoryNotRegistered; ComponentsTexts[0].Name := 'SDbConnectionProviderFactoryNotRegistered';
@@ -7281,6 +7466,8 @@ initialization
   ComponentsTexts[48].Res := @SDigitsLostInSqlite; ComponentsTexts[48].Name := 'SDigitsLostInSqlite';
   ComponentsTexts[49].Res := @SValueBeyondField; ComponentsTexts[49].Name := 'SValueBeyondField';
   ComponentsTexts[50].Res := @SFractionInIntegerField; ComponentsTexts[50].Name := 'SFractionInIntegerField';
+  ComponentsTexts[51].Res := @SDigitsLostInField; ComponentsTexts[51].Name := 'SDigitsLostInField';
+  ComponentsTexts[52].Res := @SNumberTooLongForField; ComponentsTexts[52].Name := 'SNumberTooLongForField';
   RegisterLangStrings('Data.Sql.Components', ComponentsTexts);
   RegisterObjectPropertyCheck(TMapper, CheckMapperValues);
 

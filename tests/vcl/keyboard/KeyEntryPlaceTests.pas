@@ -25,6 +25,10 @@ uses
   Vcl.NumberEdit,
   Vcl.DataControls,
   Vcl.DbNumberEdit,
+  Vcl.DbExtraCtrls,
+  Vcl.DbMoreCtrls,
+  Vcl.DbValueCtrls,
+  Vcl.DBGrids,
   Vcl.Grid,
   Vcl.GridEditorAdapters,
   Vcl.NavView,
@@ -43,6 +47,11 @@ uses
 {$ENDREGION}
 
 type
+  TOpenText = class(TCustomEdit)
+  public
+    property Text;
+  end;
+
   TKeyEntryPlaceTests = class(TKeyTestCase)
   private
     FData: TMemoryDataSet;
@@ -70,9 +79,11 @@ type
     procedure Ran(Sender: TObject);
     procedure LookAtKey(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure Failed(Sender: TObject; E: Exception);
+    procedure Refuse(Sender: TField);
     procedure MenuStep(Sender: TObject);
     procedure PopupAndPick;
     procedure PressSave;
+    procedure PostIt(Sender: TObject);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -90,6 +101,13 @@ type
     procedure Data_Memo;
     procedure Data_EscIsOnlyThisField;
     procedure Data_RefusedStays;
+    procedure Data_ValidateRefuses;
+    procedure Grid_ValidateRefuses;
+    procedure Data_PostWhereItWasTyped;
+    procedure Data_TagRefusedStops;
+    procedure Data_RangeTypedStops;
+    procedure Data_SpinBlank;
+    procedure Data_SpinRange;
     procedure Data_SavePosts;
     procedure Data_NextRecordHasItsOwn;
     procedure Data_NewRecordHasItsOwn;
@@ -102,6 +120,7 @@ type
     procedure Grid_EnterComesIn;
     { an MDI child }
     procedure Mdi_ChildFollowsTheMainForm;
+    procedure Arrows_WhileTheMouseIsPressed;
     procedure Mdi_CommandOfTheMainFormFinishesTheChild;
     { commands on the screen }
     procedure Ribbon_FindsTheValue;
@@ -168,6 +187,7 @@ begin
   FData.AddField('Name', ftString, 20);
   FData.AddField('Amount', ftInteger);
   FData.AddField('Day', ftDate);
+  FData.AddField('Other', ftString, 20);
   FData.Open;
   FData.AppendRecord(['a', 1, EncodeDate(2026, 3, 10)]);
   FData.AppendRecord(['b', 2, EncodeDate(2026, 4, 11)]);
@@ -333,6 +353,383 @@ end;
 procedure TKeyEntryPlaceTests.Failed(Sender: TObject; E: Exception);
 begin
   FSeen := FSeen + E.ClassName + ';';
+end;
+
+procedure TKeyEntryPlaceTests.Refuse(Sender: TField);
+begin
+  raise EDatabaseError.Create('refused');
+end;
+
+{ OnValidate of the field refuses: whichever way the control is left, the focus is back in it with what was typed, the field
+  has what it had, and Esc shows that again, so that one gets out }
+procedure TKeyEntryPlaceTests.Data_ValidateRefuses;
+const
+  Classes: array[0..8] of TComponentClass = (TDBEdit, TDBNumberEdit, TDBSpinEdit, TDBDateTimePicker, TDBMemo, TDBMaskEdit, TDBComboEdit, TDBComboBox, TDBCheckBox);
+
+  function Shown(AControl: TCustomControl): string;
+  begin
+    if AControl is TDBDateTimePicker then
+      Result := FormatDateTime('yyyy-mm-dd', TDBDateTimePicker(AControl).DateTime)
+    else
+    if AControl is TDBCheckBox then
+      Result := if TDBCheckBox(AControl).Checked then 'y' else 'a'
+    else
+    if AControl is TDBMemo then
+      Result := TDBMemo(AControl).Text
+    else
+      Result := GetStrProp(AControl, 'Text');
+  end;
+
+begin
+  UseData;
+  Application.OnException := Failed;
+  FAfter := TEdit.Create(Form);
+  Place(FAfter, 3);
+  Start(FAfter);
+  for var I := 0 to High(Classes) do
+    { 0: another control is clicked; 1: the record is posted }
+    for var Key in [VK_TAB, VK_RETURN, 0, 1] do
+    begin
+      { a memo takes Enter }
+      if (Classes[I] = TDBMemo) and (Key = VK_RETURN) then
+        Continue;
+      var What := Format('%s, %d: ', [Classes[I].ClassName, Key]);
+      FData.First;
+      var Name := if I in [1, 2] then 'Amount' else if I = 3 then 'Day' else 'Name';
+      var Tested := Bound(Classes[I], 0, Name);
+      if Tested is TDBComboBox then
+        TDBComboBox(Tested).Items.CommaText := 'a,b';
+      if Tested is TDBCheckBox then
+      begin
+        TDBCheckBox(Tested).ValueChecked := 'y';
+        TDBCheckBox(Tested).ValueUnchecked := 'a';
+      end;
+      Tested.SetFocus;
+      if Tested is TDBMemo then
+        TDBMemo(Tested).SelectAll;
+      Pump;
+      FSeen := '';
+      var Was := Value(Name);
+      FData.FieldByName(Name).OnValidate := Refuse;
+      if Tested is TDBCheckBox then
+        Press(VK_SPACE)
+      else
+        Say(if I in [1, 2] then '25' else if I = 3 then '20270811' else 'b');
+      var Typed := Shown(Tested);
+      Chk.IsTrue(Typed <> Was, What + Typed);
+      if Key > 1 then
+        Press(Key)
+      else
+        try
+          if Key = 1 then
+            FData.Post
+          else
+            FAfter.SetFocus;
+        except
+          on E: EDatabaseError do
+            FSeen := FSeen + E.ClassName + ';';
+        end;
+      Pump;
+      Chk.AreEqual('EDatabaseError;', FSeen, What + 'told once');
+      Chk.IsTrue(Tested.Focused, What + 'the focus');
+      Chk.AreEqual(Typed, Shown(Tested), What + 'what was typed');
+      Chk.AreEqual(Was, Value(Name), What + 'the field');
+      Chk.IsTrue(FData.State = dsEdit, What + 'not posted');
+
+      FSeen := '';
+      Press(VK_ESCAPE);
+      Chk.AreEqual(Was, Shown(Tested), What + 'Esc');
+      Chk.AreEqual(0, Cancels, What + 'Esc is the field''s');
+      FAfter.SetFocus;
+      Pump;
+      Chk.IsTrue(FAfter.Focused, What + 'and out');
+      Chk.AreEqual('', FSeen, What + 'nothing is refused any more');
+      FData.FieldByName(Name).OnValidate := nil;
+      FData.Cancel;
+      Tested.Free;
+    end;
+end;
+
+{ Saved without leaving the field, as by a shortcut: what was typed is in the record, also when the record was being
+  edited already. Told together, so that one run names every control }
+procedure TKeyEntryPlaceTests.Data_PostWhereItWasTyped;
+const
+  Classes: array[0..19] of TComponentClass = (TDBEdit, TDBNumberEdit, TDBSpinEdit, TDBDateTimePicker, TDBMemo, TDBMaskEdit,
+    TDBComboEdit, TDBComboBox, TDBCheckBox, TDBButtonEdit, TDBPasswordEdit, TDBFileEdit, TDBDirectoryEdit, TDBCalcEdit,
+    TDBSearchBox, TDBTagEdit, TDBFontComboBox, TDBFontSizeComboBox, TDBOtpInput, TDBSlider);
+begin
+  UseData;
+  Application.OnException := Failed;
+  var Other := Bound(TDBEdit, 6, 'Other');
+  var Lost := '';
+  Start(Other);
+  for var I := 0 to High(Classes) do
+    for var Way in ['Post', 'Post in edit', 'Ctrl+S', 'Alt+S'] do
+    begin
+      FData.First;
+      FData.Edit;
+      FData.FieldByName('Name').AsString := 'a';
+      FData.FieldByName('Amount').AsInteger := 1;
+      FData.FieldByName('Day').AsDateTime := EncodeDate(2026, 3, 10);
+      FData.Post;
+      var Name := if Classes[I] = TDBDateTimePicker then 'Day'
+        else if (Classes[I] = TDBNumberEdit) or (Classes[I] = TDBSpinEdit) or (Classes[I] = TDBCalcEdit) or
+          (Classes[I] = TDBFontSizeComboBox) or (Classes[I] = TDBSlider) then 'Amount'
+        else 'Name';
+      var Tested := Bound(Classes[I], 0, Name);
+      if Tested is TDBComboBox then
+        TDBComboBox(Tested).Items.CommaText := 'a,b';
+      if Tested is TDBCheckBox then
+      begin
+        TDBCheckBox(Tested).ValueChecked := 'y';
+        TDBCheckBox(Tested).ValueUnchecked := 'a';
+      end;
+      var Save := TButton.Create(Form);
+      Place(Save, 7);
+      Save.Caption := '&Save';
+      Save.OnClick := PostIt;
+      var Actions := TActionList.Create(Form);
+      var Action := TAction.Create(Form);
+      Action.ActionList := Actions;
+      Action.ShortCut := ShortCut(Ord('S'), [ssCtrl]);
+      Action.OnExecute := PostIt;
+      if Tested is TDBSearchBox then
+        TDBSearchBox(Tested).Activate
+      else
+      if Tested is TDBTagEdit then
+        (Tested.Controls[0] as TEdit).SetFocus
+      else
+        Tested.SetFocus;
+      Pump;
+      FSeen := '';
+      if Way = 'Post in edit' then
+      begin
+        FData.Edit;
+        FData.FieldByName('Other').AsString := 'o';
+      end;
+      if Tested is TDBCheckBox then
+        Press(VK_SPACE)
+      else
+      if Tested is TDBSlider then
+        Press(VK_RIGHT)
+      else
+        Say(if Tested is TDBOtpInput then '2' else if Name = 'Amount' then '25' else if Name = 'Day' then '20270811' else 'b');
+      try
+        if Way = 'Ctrl+S' then
+        begin
+          HoldKey(VK_CONTROL, True);
+          Press(Ord('S'));
+          HoldKey(VK_CONTROL, False);
+        end
+        else
+        if Way = 'Alt+S' then
+          Drive('{ALT+S}')
+        else
+          FData.Post;
+      except
+        on E: Exception do
+          FSeen := E.Message;
+      end;
+      Pump;
+      var Kept := Value(Name);
+      var Good := if Name = 'Day' then Kept = '2027-08-11'
+        else if Tested is TDBCheckBox then Kept = 'y'
+        else if Tested is TDBSlider then (Kept <> '1') and (Kept <> '')
+        else if Name = 'Amount' then Pos('25', Kept) > 0
+        else if Tested is TDBOtpInput then Kept = '2'
+        else if Tested is TDBFontComboBox then Kept <> 'a'
+        else Pos('b', Kept) > 0;
+      { what is told later (OnTextChanged of a search box) does not begin another edit }
+      if Tested is TDBSearchBox then
+      begin
+        Sleep(260);
+        Pump;
+      end;
+      if not Good or (FData.State <> dsBrowse) or (FSeen <> '') then
+        Lost := Lost + Format('%s by %s: "%s" %s; ', [Classes[I].ClassName, Way, Kept, FSeen]);
+      if FData.State <> dsBrowse then
+        FData.Cancel;
+      Other.SetFocus;
+      Pump;
+      if FData.State <> dsBrowse then
+        FData.Cancel;
+      Tested.Free;
+      Save.Free;
+      Action.Free;
+      Actions.Free;
+    end;
+  if Lost <> '' then
+    Fail(Lost);
+end;
+
+procedure TKeyEntryPlaceTests.PostIt(Sender: TObject);
+begin
+  FData.Post;
+end;
+
+{ the second "b" is no tag: it is not left out of what is saved without a word }
+procedure TKeyEntryPlaceTests.Data_TagRefusedStops;
+begin
+  UseData;
+  FData.Edit;
+  FData.FieldByName('Name').AsString := 'a,b';
+  FData.Post;
+  var Tags := Bound(TDBTagEdit, 0, 'Name') as TDBTagEdit;
+  Start(Tags);
+  (Tags.Controls[0] as TEdit).SetFocus;
+  Say('b');
+  try
+    FData.Post;
+    Fail('posted');
+  except
+    on EDatabaseError do;
+  end;
+  Chk.IsTrue(FData.State = dsEdit);
+  Say('c');
+  FData.Post;
+  Chk.AreEqual('a,b,bc', Value('Name'));
+  Say('d');
+  FData.Cancel;
+  Chk.AreEqual('', TEdit(Tags.Controls[0]).Text, 'cancelled');
+  Chk.AreEqual(3, Tags.TagCount);
+end;
+
+{ what is typed there becomes no period }
+procedure TKeyEntryPlaceTests.Data_RangeTypedStops;
+begin
+  UseData;
+  var Range := TDBDateRangePicker.Create(Form);
+  Place(Range, 0);
+  Range.DataSource := FSource;
+  Range.StartDataField := 'Day';
+  Range.ReadOnly := False;
+  Start(Range);
+  Say('5');
+  Chk.IsTrue(FData.State = dsEdit);
+  try
+    FData.Post;
+    Fail('posted');
+  except
+    on EDatabaseError do;
+  end;
+  FData.Cancel;
+  Chk.AreEqual('2026-03-10', Value('Day'));
+  Chk.IsTrue(Pos('5', Range.Text) <> Length(Range.Text), 'the record''s again');
+end;
+
+{ digits that were erased again are no value, nor is the one of the record before }
+procedure TKeyEntryPlaceTests.Data_SpinBlank;
+begin
+  UseData;
+  var Spin := Bound(TDBSpinEdit, 0, 'Amount') as TDBSpinEdit;
+  FAfter := TEdit.Create(Form);
+  Place(FAfter, 3);
+  Start(Spin);
+  Say('25');
+  Spin.SelectAll;
+  Press(VK_DELETE);
+  Press(VK_TAB);
+  Chk.AreEqual('1', Spin.Text, 'left');
+  FData.Cancel;
+
+  FData.Edit;
+  FData.FieldByName('Amount').Clear;
+  FData.Post;
+  Spin.SetFocus;
+  Say('25');
+  Spin.SelectAll;
+  Press(VK_DELETE);
+  FData.Post;
+  Chk.IsTrue(FData.FieldByName('Amount').IsNull, 'posted');
+  Chk.AreEqual('', Spin.Text);
+  Press(VK_TAB);
+  Chk.IsTrue(FAfter.Focused);
+  Chk.AreEqual('', Spin.Text, 'and left');
+  Chk.IsTrue(FData.State = dsBrowse, 'a field only passed is not edited');
+end;
+
+procedure TKeyEntryPlaceTests.Data_SpinRange;
+begin
+  UseData;
+  var Spin := Bound(TDBSpinEdit, 0, 'Amount') as TDBSpinEdit;
+  Spin.Max := 100;
+  Spin.OnChange := Ran;
+  Start(Spin);
+  Say('250');
+  Chk.AreEqual(0, FRuns, 'while it is typed');
+  FData.Post;
+  Chk.AreEqual('100', Value('Amount'), 'as when it is left');
+  Chk.AreEqual(1, FRuns);
+
+  FSource.AutoEdit := False;
+  Say('7');
+  Chk.AreEqual('100', Spin.Text, 'the record is not being edited');
+  FSource.AutoEdit := True;
+  Spin.ReadOnly := True;
+  Say('7');
+  Chk.AreEqual('100', Spin.Text);
+  Chk.IsTrue(FData.State = dsBrowse);
+end;
+
+{ the cell stays open with what was typed, in its row }
+procedure TKeyEntryPlaceTests.Grid_ValidateRefuses;
+begin
+  UseData;
+  Application.OnException := Failed;
+  var Grid := TDBGrid.Create(Form);
+  Grid.Parent := Form;
+  Grid.SetBounds(10, 50, 400, 150);
+  Grid.DataSource := FSource;
+  FAfter := TEdit.Create(Form);
+  Place(FAfter, 7);
+  Start(Grid);
+  for var Key in [VK_RETURN, VK_TAB, VK_DOWN, 0] do
+  begin
+    var What := Format('key %d: ', [Key]);
+    FData.First;
+    Grid.SetFocus;
+    Grid.Col := 0;
+    Grid.Row := 0;
+    Grid.EditorMode := True;
+    Pump;
+    FSeen := '';
+    FData.FieldByName('Name').OnValidate := Refuse;
+    Say('xy');
+    if Key <> 0 then
+      Press(Key)
+    else
+      try
+        FAfter.SetFocus;
+      except
+        on E: EDatabaseError do
+          FSeen := FSeen + E.ClassName + ';';
+      end;
+    Pump;
+    Chk.AreEqual('EDatabaseError;', FSeen, What + 'told once');
+    Chk.IsTrue(Grid.EditorMode, What + 'the cell is still open');
+    Chk.IsTrue(Form.ActiveControl is TCustomEdit, What + 'the focus');
+    Chk.IsTrue(Form.ActiveControl <> FAfter, What + 'the focus is in the cell');
+    Chk.AreEqual('xy', TOpenText(Form.ActiveControl).Text, What + 'what was typed');
+    Chk.AreEqual(0, Grid.Row, What + 'the row');
+    Chk.AreEqual('a', Value('Name'), What + 'the field');
+
+    if Key = 0 then
+    begin
+      { accepted now }
+      FData.FieldByName('Name').OnValidate := nil;
+      Press(VK_RETURN);
+      Chk.IsFalse(Grid.EditorMode);
+      Chk.AreEqual('xy', Grid.Cells[0, 0]);
+    end
+    else
+    begin
+      Press(VK_ESCAPE);
+      Chk.IsFalse(Grid.EditorMode, What + 'Esc');
+      Chk.AreEqual('a', Grid.Cells[0, 0], What + 'Esc');
+      FData.FieldByName('Name').OnValidate := nil;
+      FData.Cancel;
+    end;
+  end;
 end;
 
 procedure TKeyEntryPlaceTests.Data_RefusedStays;
@@ -530,6 +927,32 @@ begin
   OpenGrid(ekText);
   Press(VK_RETURN);
   Chk.IsTrue(FGrid.Focused, 'a grid is filled in');
+end;
+
+{ the key goes to the fields whatever the mouse does meanwhile: Shift says Shift, Ctrl and Alt }
+procedure TKeyEntryPlaceTests.Arrows_WhileTheMouseIsPressed;
+begin
+  FBefore := TEdit.Create(Form);
+  Place(FBefore, 0);
+  FAfter := TEdit.Create(Form);
+  Place(FAfter, 1);
+  Start(FBefore);
+  for var Button in [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON] do
+  begin
+    HoldKey(Button, True);
+    try
+      Press(VK_DOWN);
+      Chk.IsTrue(FAfter.Focused, 'down ' + IntToStr(Button));
+      Press(VK_UP);
+      Chk.IsTrue(FBefore.Focused, 'up ' + IntToStr(Button));
+    finally
+      HoldKey(Button, False);
+    end;
+  end;
+  HoldKey(VK_SHIFT, True);
+  Press(VK_DOWN);
+  HoldKey(VK_SHIFT, False);
+  Chk.IsTrue(FBefore.Focused, 'Shift+Down selects');
 end;
 
 procedure TKeyEntryPlaceTests.Mdi_ChildFollowsTheMainForm;

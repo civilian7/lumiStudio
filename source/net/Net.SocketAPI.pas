@@ -84,6 +84,12 @@ type
     class function Bind(const ASocket: TSocket; const Addr: PSockAddr; const AddrLen: Integer): Integer; static;
 
     /// <summary>
+    ///   접속을 받을 소켓을 주소에 묶는다. 환경 변수 LUMI_LOCAL_ONLY 가 1 이면 「모든 주소」(0.0.0.0, ::)를
+    ///   이 PC 안의 주소(127.0.0.1, ::1)로 바꾼다 — 시험 중의 서버가 Windows 방화벽의 허용 창을 띄우지 않는다.
+    /// </summary>
+    class function BindListener(const ASocket: TSocket; const Addr: PSockAddr; const AddrLen: Integer): Integer; static;
+
+    /// <summary>
     ///   호스트에 연결, IPv6 지원
     /// </summary>
     class function Connect(const ASocket: TSocket; const Addr: PSockAddr; const AddrLen: Integer): Integer; static;
@@ -349,6 +355,36 @@ end;
 class function TSocketAPI.Bind(const ASocket: TSocket; const Addr: PSockAddr; const AddrLen: Integer): Integer;
 begin
   Result := Net.Winsock2.bind(ASocket, Addr, AddrLen);
+end;
+
+class function TSocketAPI.BindListener(const ASocket: TSocket; const Addr: PSockAddr; const AddrLen: Integer): Integer;
+var
+  LAddr4: TSockAddrIn;
+  LAddr6: TSockAddrIn6;
+begin
+  if System.SysUtils.GetEnvironmentVariable('LUMI_LOCAL_ONLY') = '1' then
+  begin
+    if (Addr.sa_family = AF_INET) and (PSockAddrIn(Addr).sin_addr.S_addr = INADDR_ANY) then
+    begin
+      LAddr4 := PSockAddrIn(Addr)^;
+      LAddr4.sin_addr.S_addr := htonl(INADDR_LOOPBACK);
+      Exit(TSocketAPI.Bind(ASocket, @LAddr4, SizeOf(LAddr4)));
+    end;
+    if (Addr.sa_family = AF_INET6) and (AddrLen >= SizeOf(LAddr6)) then
+    begin
+      LAddr6 := PSockAddrIn6(Addr)^;
+      var LBytes := PByte(@LAddr6.sin6_addr);
+      var LIsAny := True;
+      for var I := 0 to 15 do
+        LIsAny := LIsAny and (LBytes[I] = 0);
+      if LIsAny then
+      begin
+        LBytes[15] := 1;
+        Exit(TSocketAPI.Bind(ASocket, @LAddr6, SizeOf(LAddr6)));
+      end;
+    end;
+  end;
+  Result := TSocketAPI.Bind(ASocket, Addr, AddrLen);
 end;
 
 class function TSocketAPI.CloseSocket(const ASocket: TSocket): Integer;

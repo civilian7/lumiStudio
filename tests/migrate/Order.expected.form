@@ -71,7 +71,7 @@ form OrderForm: TOrderForm {
   Pages: TPageControl {
     Bounds = (16, 176, 200, 100)
     ActivePage = First
-    OnTabChange = PagesChange
+    OnChange = PagesChange
     First: TPageTabSheet {
       Caption = "First"
     }

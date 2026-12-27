@@ -310,9 +310,7 @@ begin
   FFooter := TDialogFooter.Create(Self, [dbOK, dbCancel]);
   FFooter.Parent := Self;
   FFooter.OnClick := DoFooterClick;
-  { 크기를 치고 Enter 를 누르면 확인이다 — 바닥 단추줄은 취소를 기본 단추로 둔다. 틀린 크기로는 닫히지 않는다 }
-  FFooter.BtnCancel.Default := False;
-  FFooter.BtnOK.Default := True;
+  { 틀린 크기로는 닫히지 않는다 }
   FFooter.BtnOK.Validates := True;
 
   ClientWidth := LSizeX + Sc(CSizeW + CPad);

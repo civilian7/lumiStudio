@@ -57,6 +57,9 @@ type
     procedure Changes_EditThenDelete_MovesToDeleted;
     procedure Sort_Decimal_IsNumeric;
     procedure ReplaceCurrentRowValues_CopiesVerbatim_NoChangeTracked;
+    procedure Post_RequiredEmpty_IsRefused;
+    procedure Post_RequiredGiven_Goes;
+    procedure Post_RequiredUntouchedInAnOldRow_IsRefused;
   end;
 
 implementation
@@ -85,6 +88,60 @@ end;
 type
   // 보호 메서드(ReplaceCurrentRowValues)를 시험에서 부르기 위한 크래커.
   TJsonDataSetAccess = class(TJsonDataSet);
+
+procedure TJsonDataSetTests.Post_RequiredEmpty_IsRefused;
+begin
+  var LDS := autofree TJsonDataSet.Create(nil);
+  LDS.AttachJson('[{"id":1,"name":"Kim"}]');
+  LDS.Open;
+  LDS.FieldByName('name').Required := True;
+  LDS.Append;
+  LDS.FieldByName('id').AsInteger := 2;
+  try
+    LDS.Post;
+    Fail('posted without the name');
+  except
+    on E: EDatabaseError do
+      Chk.IsTrue(Pos('name', E.Message) > 0, 'names the field: ' + E.Message);
+  end;
+
+  Chk.IsTrue(LDS.State = dsInsert, 'the row is still being edited');
+  LDS.FieldByName('name').AsString := 'Lee';
+  LDS.Post;
+  Chk.AreEqual(2, LDS.RecordCount, 'one new row, not two');
+end;
+
+procedure TJsonDataSetTests.Post_RequiredGiven_Goes;
+begin
+  var LDS := autofree TJsonDataSet.Create(nil);
+  LDS.AttachJson('[{"id":1,"name":"Kim"}]');
+  LDS.Open;
+  LDS.FieldByName('id').Required := True;
+  LDS.FieldByName('name').Required := True;
+  LDS.AppendRecord([2, 'Lee']);
+  LDS.Edit;
+  LDS.FieldByName('name').AsString := 'Park';
+  LDS.Post;
+  Chk.AreEqual('Park', LDS.FieldByName('name').AsString, 'saved');
+  Chk.AreEqual(2, LDS.RecordCount, 'rows');
+end;
+
+procedure TJsonDataSetTests.Post_RequiredUntouchedInAnOldRow_IsRefused;
+begin
+  // TQuery 와 같다 — 앱이 필수로 정한 필드는 손대지 않았어도 비어 있으면 막는다
+  var LDS := autofree TJsonDataSet.Create(nil);
+  LDS.AttachJson('[{"id":1,"name":"Kim"},{"id":2,"name":null}]');
+  LDS.Open;
+  LDS.FieldByName('name').Required := True;
+  LDS.Next;
+  LDS.Edit;
+  LDS.FieldByName('id').AsInteger := 3;
+  Chk.WillRaise(
+    procedure
+    begin
+      LDS.Post;
+    end, EDatabaseError, 'the name is empty');
+end;
 
 function TJsonDataSetTests.MakePeopleJson: string;
 begin

@@ -1935,7 +1935,7 @@ begin
       Inc(PackageCount)
     else if Module.Kind = rmNative then
       Inc(NativeCount);
-    if not Module.Found or (Module.MissingNames > 0) then
+    if not Module.Found or (Module.MissingNames > 0) or (WindowsProblem(Module) <> '') then
       Inc(ProblemCount);
     if Module.Found and (Module.Kind <> rmWindows) then
       Total := Total + TFile.GetSize(Module.FileName);
@@ -1969,7 +1969,9 @@ begin
         for var Pass := 0 to 3 do
           for var Module in Modules do
           begin
-            var Problem := not Module.Found or (Module.MissingNames > 0);
+            { Windows' own that not every Windows has: here the program runs }
+            var IsOfSomeWindows := WindowsProblem(Module) <> '';
+            var Problem := not Module.Found or (Module.MissingNames > 0) or IsOfSomeWindows;
             if Pass <> (if Problem then 0 else Ord(Module.Kind) + 1) then
               Continue;
             if (Pass = 3) and not AWindows then
@@ -1979,6 +1981,7 @@ begin
               else if Module.Kind = rmNative then SRes(@SRuntimeKindNative) else 'Windows');
             Row.SubItems.Add(if not Module.Found then SRes(@SRuntimeNotFound)
               else if Module.MissingNames > 0 then SRes(@SRuntimeMismatch, [Module.MissingNames])
+              else if IsOfSomeWindows then SRes(@SRuntimeSomeWindows)
               else if Module.OnDemand then SRes(@SRuntimeOnDemand) else SRes(@SRuntimeFound));
             Row.SubItems.Add(if Module.FileName = '' then '' else SizeText(TFile.GetSize(Module.FileName)));
             Row.SubItems.Add(string.Join(', ', Module.NeededBy));
@@ -2293,8 +2296,13 @@ begin
     Shell.Log(SRes(@SLogBuildFailed, [Length(Shell.FDiagnostics)]), okError);
   Shell.Notify(if Shell.LastBuildOk then SRes(@SLogBuildOk) else SRes(@SLogBuildFailed, [Length(Shell.FDiagnostics)]));
   MarkDiagnostics;
-  { a failed build brings the error list forward (Delphi's Messages slide out) }
-  if not Shell.LastBuildOk then
+  { a failed build brings the error list forward (Delphi's Messages slide out), and a package made that some Windows
+    does not start (LUMI0044): it is given to others, and nothing else says so }
+  var IsForSomeWindows := False;
+  for var Diagnostic in Shell.FDiagnostics do
+    if Diagnostic.Code = 'LUMI0044' then
+      IsForSomeWindows := True;
+  if not Shell.LastBuildOk or IsForSomeWindows then
     Shell.ShowBottomPanel('errors');
   EmitEvent('build.finished', ['project', Shell.FFolder, 'ok', Shell.LastBuildOk, 'diagnostics', Length(Shell.FDiagnostics),
     'output', Shell.LastOutput]);

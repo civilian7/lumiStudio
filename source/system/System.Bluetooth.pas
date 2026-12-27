@@ -10,7 +10,8 @@
 ///
 ///   <para><b>나오지 않는 것.</b> Windows 의 이 API 는 기본 블루투스(BR/EDR) 장치를 준다. 저전력(LE)만 쓰는 장치(많은 마우스와
 ///   센서)는 나오지 않는다.</para>
-///   <para>관리자가 아니어도 된다. 라디오가 없거나 꺼져 있으면 <c>Radios</c> 가 비어 있다. 어느 스레드에서 불러도 된다.</para>
+///   <para>관리자가 아니어도 된다. 라디오가 없거나 꺼져 있으면, 또는 블루투스를 지원하지 않는 Windows(Server)면 <c>Radios</c> 가
+///   비어 있다. 어느 스레드에서 불러도 된다.</para>
 /// </remarks>
 unit System.Bluetooth;
 
@@ -61,6 +62,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.DllLoader,
   System.Lang,
   Winapi.Windows,
   Win32.Devices.Bluetooth,
@@ -113,6 +115,10 @@ end;
 class function TBluetooth.Radios: TArray<TBluetoothRadio>;
 begin
   Result := nil;
+  { Windows Server 에는 없을 수 있다: 쓸 라디오가 없는 것과 같다 }
+  if not TDllLoader.HasSystemLibrary('bluetoothapis.dll') then
+    Exit;
+
   var Params: BLUETOOTH_FIND_RADIO_PARAMS;
   Params.dwSize := SizeOf(Params);
   var Radio: THandle := 0;

@@ -99,11 +99,39 @@ The field gets Enter and Esc first. When it has no use for them, they go to the 
 | a memo | a new line. With `WantReturns` off it goes to the default button, and Ctrl+Enter makes the line | the cancel button |
 | a combo box with its list open | takes the line chosen with the arrow keys. In a combo box you can type into, the text stays as typed when no arrow key was used; text that is exactly an item is that item | closes the list |
 
-When Enter or Alt+letter presses the default button, the field being typed into is finished before `OnClick`: blanks are trimmed, `raClamp` brings a number into its range, and a data control writes to its field. The focus stays, so there is no `OnExit`. A Save on a toolbar or a shortcut finishes the field by itself only on a form with `KeyEntry`, below. On other forms it calls `FinishFocusedEdit` and does not save when it returns False.
+When Enter or Alt+letter presses the default button, the field being typed into is finished before `OnClick`: blanks are trimmed, `raClamp` brings a number into its range, and a data control writes to its field. The focus stays, so there is no `OnExit`. A Save on a toolbar or a shortcut finishes the field by itself only on a form with `KeyEntry`, below. On other forms it calls `FinishInputs` and does not save when it returns False ([Save buttons](#save-buttons)). `FinishFocusedEdit` only finishes the field.
 
 Tab, Shift+Tab or Alt+letter while a combo box's list, a calendar or a calculator is open takes what was chosen, as Enter does, closes it and goes on to that field. A calendar that was not moved and a calculator in which nothing was pressed do not change the value. When the result does not fit the box, the calculator stays open.
 
 Holding Enter down does not press a button again and again.
+
+## Save buttons
+
+Text that cannot be read as a value may be left in a field: `1234.5` where whole numbers go, `12-5` in a number box, a date that does not exist, a mask filled halfway. The field's `Value` is then the last one that was right. What keeps it from being saved depends on the button.
+
+| Button | What happens |
+|---|---|
+| The default button, and those with `ModalResult` `mrOk`, `mrYes`, `mrAll`, `mrYesToAll` or `mrContinue` | Held back by itself, whether pressed by Enter, Alt+letter, the mouse or `Click` in code. `OnClick` does not run; the focus goes to the field and the reason is shown. A field on another tab has its tab opened. |
+| One that is to check `Required` and the rules (`Rule`, `OnValidate`) too | Turn the button's `Validates` on. |
+| Any other way to save (an ordinary button, a toolbar, a menu, an action) | Call `FinishInputs` before saving. |
+| Cancel, Close, No, Abort, Ignore | Never held back. |
+
+```pascal
+procedure TOrderForm.SaveClick(Sender: TObject);
+begin
+  if not FinishInputs then
+    Exit;
+
+  Orders.Post;
+end;
+```
+
+- `FinishInputs` finishes the field being typed into and looks at every field of the form. For one panel or frame use `FinishInputsIn(Panel)` of `Vcl.Validator`. With MDI, call the child form's.
+- Fields that are hidden, disabled or read only are passed over.
+- A modal form makes the same check when code closes it with `ModalResult := mrOk`.
+- Data controls and grid cells are looked at once more by `Post`. With unread text left it raises `EDatabaseError` and the record stays in edit. `Post` and `ApplyUpdates` do not know of text typed into a cell while the record is not in edit yet, so call `FinishInputs` first.
+- The same goes for a value that `OnValidate` or `CustomConstraint` of the field did not take: `FinishInputs` shows the field and the reason and is False. When it can be taken by now, because another field was corrected, it passes.
+- A form that deals with such text in its own `OnClick` turns `AllowsUnreadInput` on. Neither the buttons nor `ModalResult` hold it back then.
 
 ## Forms filled in by the keyboard
 
@@ -132,6 +160,9 @@ With `KeyEntry` a form is filled in without the mouse. Turn it on for the whole 
 - `TDateRangePicker`: F4 opens the calendar; go to the first day and press Enter, go to the last day and press Enter. Extending with Shift+arrows and pressing Enter once works too. Esc drops the change.
 - Tab in the last cell of a grid goes to the next field, Shift+Tab in the first cell to the field before.
 - The earlier `EnterMovesFocus` is another name for turning `KeyEntry` on and off.
+- A form with `KeyPreview` sees a key after `KeyEntry` and before the field, so code in its `FormKeyPress` that goes to the next field
+  moves one field, not two. In a field with text that is no value, `Perform(WM_NEXTDLGCTL, 0, 0)` stays, as Tab does. `SelectNext` moves,
+  and the text and its error stay. Either way the [save button](#save-buttons) does not run.
 
 ### Dates in a few keys
 
@@ -250,6 +281,13 @@ Grid1.Columns[3].DisplayFormat := '#,##0.00';   // up to two decimals
 - The cell is written without separators, as `1234.5`. A cell that is no number opens empty and stays as it is unless you change it.
 - A wrong expression or a number with too many decimals stays open and says why, even when another cell is clicked. Esc drops it.
 - `MinValue` and `MaxValue` are not used; check a range in `OnValidateEdit`.
+
+The sum, average, maximum and minimum of the footer and of groups count a text such as `1,234` as 1,234; so do sorting, conditional formats and progress cells. The footer is that of all rows, with groups collapsed too. Text in a number column that is no number is left out of these, and sorts after the numbers. `FooterUnreadCount` is the number of cells left out; empty cells are not counted.
+
+```pascal
+if Grid1.FooterUnreadCount(3) > 0 then
+  ShowMessage('The amount column has values that are no numbers.');
+```
 
 ## Grid checks remembered by key
 
@@ -413,6 +451,9 @@ Query.FieldByName('tax').AsDecimal := (Amount * Rate).Round(2);   // the code sa
   of Oracle: an expression, but the server tells its decimals.
 - `numeric(5,-2)` of PostgreSQL and `number(5,-2)` of Oracle store 1234 as 1200. That raises too. `Field.ColumnRoundedDigits` is 2
   there, and `ColumnDecimals` 0.
+- Reading is checked too. When the digits of a `DECIMAL` or `NUMERIC` value do not fit its field, `Open` raises, with the name of
+  the field and the value. With `EnableBCD`, below, it does not. For a column or an expression whose digits are not known, only a
+  difference within four decimals raises: `1/3` never ends, and going by its last digit would raise for every query that divides.
 - For a memory data set without a `TDatabase`, turn on `DataSet.RaiseOnDecimalLoss`. It goes by the `Size` of a `TBCDField` and a
   `TFMTBCDField`.
 - When a value typed in a box raises, the text stays, and the box gets the focus back with all of it selected.
@@ -447,8 +488,69 @@ A field that cannot hold the value as it is raises, whatever the setting: a whol
 decimal.
 
 `TQuery` makes a `TFloatField` of a `NUMERIC` column. Values within a `Currency` (15 whole digits, four decimals) are read as they
-are. For a column with longer ones, add a `TFMTBCDField` in the fields editor. A `BIGINT UNSIGNED` of MySQL with a value above
+are. Longer ones are read to the last digit with `TDatabase.EnableBCD` on.
+
+```pascal
+Database.EnableBCD := True;
+Query.Open;
+Total := Query.FieldByName('total').AsDecimal;   // sum(amount): 123456789012345678.91
+```
+
+| Column | Off | On |
+|---|---|---|
+| up to 15 digits, such as `numeric(12,2)` | `TFloatField` | `TFloatField` |
+| 16 digits and more, such as `numeric(20,2)` | `TFloatField` | `TFMTBCDField` |
+| `numeric` without a size, an expression whose digits are not known (`sum`, `avg`) | `TFloatField` | `TFMTBCDField` |
+| `real`, `double` | `TFloatField` | `TFloatField` |
+| a field made in the fields editor or in code | that field | that field |
+
+- It is off at first, so that programs that exist do not change. A `TDatabase` newly put on a form in the designer starts with it
+  on, written to the form file as `EnableBCD = true`.
+- With it on, code that casts to `TFloatField(Field)` has to be changed. Read values with `AsDecimal`, `AsFloat` or `AsString`.
+- The designer's field list and its form maker go by it too.
+- Oracle does not tell the digits of `count(*)` and of a `number` column: they become a `TFMTBCDField`. Read them with `AsInteger`.
+- The name is that of `EnableBCD` in Delphi's ADO data sets. There it is on from the start and makes a `TBCDField`, which has four
+  decimals.
+- With an older driver DLL the digits are not known, and short columns become a `TFMTBCDField` too. The values are exact.
+
+To change one column only, add a `TFMTBCDField` in the fields editor. A `BIGINT UNSIGNED` of MySQL with a value above
 9223372036854775807, the largest `Int64`, raises an error that says so too; with a `TFMTBCDField` for the column it is read.
 
 SQLite has no decimal type. A whole number that fits 64 bits is stored as it is; a fraction with more than 15 digits becomes a
 real number and loses its last ones. `RaiseOnDecimalLoss` tells that too. Store such values with `AsString` in a `TEXT` column.
+
+### Calculating with the value of a decimal field
+
+The `Value` of a `TFMTBCDField` is a `Variant` with a decimal in it. Calculating with it loses no digits. `AsDecimal` is the better
+way when the type should be plain in the code.
+
+```pascal
+Query['total'] := 2 * Query['total'] + 1;
+Total := Query.FieldByName('total').AsDecimal * 2 + 1;   // TDecimal
+```
+
+| Expression | Result |
+|---|---|
+| `+` `-` `*` `/` with a whole number, a `Currency`, a `Double` or a text that is a number, on either side | decimal |
+| with `Null` | `Null` |
+| with a date | date |
+| `div` `mod` `and` `or` `xor` `not` `shl` `shr` | `Int64` |
+| `-Value` | decimal |
+| with a `TDecimal` | does not compile: read the field with `AsDecimal` |
+
+- A `Double` counts as it is shown, with 15 digits: 1.1 is 1.1.
+- A division goes to 64 digits and is rounded there. Dividing by 0 raises an `EBCDException`; it is not infinity, as with a
+  `Double`.
+- Assigned to a whole number variable it is rounded as a `Double` is, a half to the even number: 1.5 is 2, 2.5 is 2 as well, -1.5
+  is -2. Use `AsDecimal.Round` to round a half up. A number that does not fit the `Integer` or `Int64` raises.
+- `VarIsNumeric` is True, `VarIsFloat` False.
+
+### Digits in Excel and in a pivot
+
+A number cell of Excel is a `Double` and shows 15 digits. Of a number of 20 digits typed into it the last five become 0. So
+`TXLReport` writes a decimal or whole number with more than 15 digits as a **text cell**. Every digit shows, but `SUM` leaves text
+cells out: when a total is needed, put it in from the data. Up to 15 digits it is a number cell. The Excel export of `TDataExport`
+does the same.
+
+The pivot grid works out sums, least and most values and running totals of a `TFMTBCDField` to the last digit. An average has 15
+digits, or as many decimals as the values have when that is more.

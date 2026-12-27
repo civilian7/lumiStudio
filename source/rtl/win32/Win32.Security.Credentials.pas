@@ -639,10 +639,10 @@ const
   CREDSSP_CRED_EX_VERSION = 0;
   CREDSSP_FLAG_REDIRECT = 1;
 
-function KeyCredentialManagerGetOperationErrorStates(aKeyCredentialManagerOperationType: KeyCredentialManagerOperationType; out isReady: BOOL; out aKeyCredentialManagerOperationErrorStates: KeyCredentialManagerOperationErrorStates): HRESULT; overload; stdcall; external 'keycredmgr.dll' name 'KeyCredentialManagerGetOperationErrorStates';
-function KeyCredentialManagerShowUIOperation(hWndOwner: HWND; aKeyCredentialManagerOperationType: KeyCredentialManagerOperationType): HRESULT; overload; stdcall; external 'keycredmgr.dll' name 'KeyCredentialManagerShowUIOperation';
-function KeyCredentialManagerGetInformation(aKeyCredentialManagerInfo: PPKeyCredentialManagerInfo): HRESULT; overload; stdcall; external 'keycredmgr.dll' name 'KeyCredentialManagerGetInformation';
-procedure KeyCredentialManagerFreeInformation(constref aKeyCredentialManagerInfo: KeyCredentialManagerInfo); overload; stdcall; external 'keycredmgr.dll' name 'KeyCredentialManagerFreeInformation';
+function KeyCredentialManagerGetOperationErrorStates(aKeyCredentialManagerOperationType: KeyCredentialManagerOperationType; out isReady: BOOL; out aKeyCredentialManagerOperationErrorStates: KeyCredentialManagerOperationErrorStates): HRESULT; overload; stdcall; external 'keycredmgr.dll' name 'KeyCredentialManagerGetOperationErrorStates' delayed;
+function KeyCredentialManagerShowUIOperation(hWndOwner: HWND; aKeyCredentialManagerOperationType: KeyCredentialManagerOperationType): HRESULT; overload; stdcall; external 'keycredmgr.dll' name 'KeyCredentialManagerShowUIOperation' delayed;
+function KeyCredentialManagerGetInformation(aKeyCredentialManagerInfo: PPKeyCredentialManagerInfo): HRESULT; overload; stdcall; external 'keycredmgr.dll' name 'KeyCredentialManagerGetInformation' delayed;
+procedure KeyCredentialManagerFreeInformation(constref aKeyCredentialManagerInfo: KeyCredentialManagerInfo); overload; stdcall; external 'keycredmgr.dll' name 'KeyCredentialManagerFreeInformation' delayed;
 function CredWriteW(constref Credential: CREDENTIALW; Flags: Cardinal): BOOL; overload; stdcall; external 'advapi32.dll' name 'CredWriteW';
 function CredReadW(TargetName: PWSTR; aType: CRED_TYPE; Flags: Cardinal; Credential: PPCREDENTIALW): BOOL; overload; stdcall; external 'advapi32.dll' name 'CredReadW';
 function CredEnumerateW(Filter: PWSTR; Flags: CRED_ENUMERATE_FLAGS; out Count: Cardinal; Credential: PPPCREDENTIALW): BOOL; overload; stdcall; external 'advapi32.dll' name 'CredEnumerateW';

@@ -18,6 +18,7 @@ uses
   TestChk,
   Winapi.Windows,
   System.Base64,
+  System.CommandLine,
   System.CrashReport,
   System.Csv,
   System.EmailAddress,
@@ -39,6 +40,17 @@ type
     destructor Destroy; override;
   end;
 
+  TNumberOptions = class(TPersistent)
+  private
+    FRatio: Double;
+    FAmount: Currency;
+  published
+    [Option('r', 'ratio', 'A ratio')]
+    property Ratio: Double read FRatio write FRatio;
+    [Option('a', 'amount', 'An amount')]
+    property Amount: Currency read FAmount write FAmount;
+  end;
+
   TOutsideInputTests = class(TTestCase)
   private
     FFolder: string;
@@ -49,6 +61,7 @@ type
     procedure FindInPath_NotInTheCurrentFolder;
     procedure FindInPath_WindowsAndPath;
     procedure CrashReport_CommandLineWithoutValues;
+    procedure CommandLine_NumbersAreTheSameOnEveryPc;
     procedure Csv_OpenQuoteBeforeManyLines;
     procedure Csv_QuotedLinesReadAsBefore;
     procedure Xml_DeepNodeRemoved;
@@ -129,6 +142,33 @@ begin
   Chk.AreEqual('"C:\My App\app.exe" --password=*** --verbose <arg>',
     CrashRedactCommandLine('"C:\My App\app.exe" --password="a b" --verbose  "C:\secret file.txt"'));
   Chk.AreEqual('', CrashRedactCommandLine(''));
+end;
+
+{ "1,234" was read as 1.234 }
+procedure TOutsideInputTests.CommandLine_NumbersAreTheSameOnEveryPc;
+begin
+  var Saved := FormatSettings;
+  try
+    for var IsPoint in [True, False] do
+    begin
+      FormatSettings.DecimalSeparator := if IsPoint then '.' else ',';
+      FormatSettings.ThousandSeparator := if IsPoint then ',' else '.';
+      var Options := autofree TNumberOptions.Create;
+      var Errors := autofree TStringList.Create;
+      Chk.IsTrue(ParseOptions(Options, ['--ratio=1.5', '--amount', '-1234.25'], Errors) = poOk, Errors.Text);
+      Chk.IsTrue((Options.Ratio = 1.5) and (Options.Amount = -1234.25), 'the two values');
+      for var Text in ['1,234', '1,5', '1.234,5', '1,234.5', '12-5', ''] do
+      begin
+        Errors.Clear;
+        Options.Ratio := 0;
+        Chk.IsTrue(ParseOptions(Options, ['--ratio=' + Text], Errors) = poErrors, Text);
+        Chk.IsTrue(Options.Ratio = 0, Text + ' leaves the value');
+        Chk.IsTrue(Errors.Text.Contains('a number'), Errors.Text);
+      end;
+    end;
+  finally
+    FormatSettings := Saved;
+  end;
 end;
 
 { the whole record was parsed again for every line after an open quote }

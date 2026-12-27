@@ -2260,8 +2260,8 @@ function EncodePointer(Ptr: Pointer = nil): Pointer; overload; stdcall; external
 function DecodePointer(Ptr: Pointer = nil): Pointer; overload; stdcall; external 'kernel32.dll' name 'DecodePointer';
 function EncodeSystemPointer(Ptr: Pointer = nil): Pointer; overload; stdcall; external 'kernel32.dll' name 'EncodeSystemPointer';
 function DecodeSystemPointer(Ptr: Pointer = nil): Pointer; overload; stdcall; external 'kernel32.dll' name 'DecodeSystemPointer';
-function EncodeRemotePointer(ProcessHandle: HANDLE; Ptr: Pointer; out EncodedPtr): HRESULT; overload; stdcall; external 'api-ms-win-core-util-l1-1-1.dll' name 'EncodeRemotePointer';
-function DecodeRemotePointer(ProcessHandle: HANDLE; Ptr: Pointer; out DecodedPtr): HRESULT; overload; stdcall; external 'api-ms-win-core-util-l1-1-1.dll' name 'DecodeRemotePointer';
+function EncodeRemotePointer(ProcessHandle: HANDLE; Ptr: Pointer; out EncodedPtr): HRESULT; overload; stdcall; external 'api-ms-win-core-util-l1-1-1.dll' name 'EncodeRemotePointer' delayed;
+function DecodeRemotePointer(ProcessHandle: HANDLE; Ptr: Pointer; out DecodedPtr): HRESULT; overload; stdcall; external 'api-ms-win-core-util-l1-1-1.dll' name 'DecodeRemotePointer' delayed;
 function Beep(dwFreq: Cardinal; dwDuration: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'Beep';
 procedure RaiseException(dwExceptionCode: Cardinal; dwExceptionFlags: Cardinal; nNumberOfArguments: Cardinal; lpArguments: PNativeUInt = nil); overload; stdcall; external 'kernel32.dll' name 'RaiseException';
 function UnhandledExceptionFilter(constref ExceptionInfo: EXCEPTION_POINTERS): Integer; overload; stdcall; external 'kernel32.dll' name 'UnhandledExceptionFilter';
@@ -2277,7 +2277,7 @@ procedure FatalAppExitA(uAction: Cardinal; lpMessageText: PSTR); overload; stdca
 procedure FatalAppExitW(uAction: Cardinal; lpMessageText: PWSTR); overload; stdcall; external 'kernel32.dll' name 'FatalAppExitW';
 function GetThreadErrorMode: Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetThreadErrorMode';
 function SetThreadErrorMode(dwNewMode: THREAD_ERROR_MODE; lpOldMode: PTHREAD_ERROR_MODE = nil): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetThreadErrorMode';
-procedure TerminateProcessOnMemoryExhaustion(FailedAllocationSize: NativeUInt); overload; stdcall; external 'api-ms-win-core-errorhandling-l1-1-3.dll' name 'TerminateProcessOnMemoryExhaustion';
+procedure TerminateProcessOnMemoryExhaustion(FailedAllocationSize: NativeUInt); overload; stdcall; external 'api-ms-win-core-errorhandling-l1-1-3.dll' name 'TerminateProcessOnMemoryExhaustion' delayed;
 function OpenThreadWaitChainSession(Flags: OPEN_THREAD_WAIT_CHAIN_SESSION_FLAGS; callback: PWAITCHAINCALLBACK): Pointer; overload; stdcall; external 'advapi32.dll' name 'OpenThreadWaitChainSession';
 procedure CloseThreadWaitChainSession(WctHandle: Pointer); overload; stdcall; external 'advapi32.dll' name 'CloseThreadWaitChainSession';
 function GetThreadWaitChain(WctHandle: Pointer; aContext: NativeUInt; Flags: WAIT_CHAIN_THREAD_OPTIONS; ThreadId: Cardinal; NodeCount: PCardinal; NodeInfoArray: PWAITCHAIN_NODE_INFO; out IsCycle: BOOL): BOOL; overload; stdcall; external 'advapi32.dll' name 'GetThreadWaitChain';

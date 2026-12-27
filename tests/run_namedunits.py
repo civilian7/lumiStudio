@@ -89,11 +89,69 @@ unit(app / 'src' / 'sales' / 'orders' / 'OrderU.pas', 'later')
 code, answer = build(app)
 check(code == 0 and says(app, 'App')[:2] == ['sales', 'later'], 'a change of a named unit is built', codes(answer))
 
-# another file of the name, found first on "paths"
+# another file of the name, on "paths": not taken for it, whichever was built before
 unit(app / 'other' / 'SalesU.pas', 'other')
 write(app / 'App.lumiproj', json.dumps({'main': 'src/App.fpr', 'paths': ['other']}))
+main = (app / 'src' / 'App.fpr').read_text(encoding='utf-8')
+write(app / 'src' / 'App.fpr', main.replace(" in 'sales\\SalesU.pas'", ''))
 code, answer = build(app)
-check([c for c, _ in codes(answer)].count('LUMI0089') == 1, 'the unit another file stands before is told of', codes(answer))
+check(code == 0 and says(app, 'App')[:1] == ['other'], 'a unit named without a file is the one of "paths"', codes(answer))
+write(app / 'src' / 'App.fpr', main)
+code, answer = build(app)
+check(code == 0 and says(app, 'App')[:1] == ['sales'], 'a unit named with its file is built from it', codes(answer))
+check(not codes(answer), 'nothing is said of the other file', codes(answer))
+unit(app / 'other' / 'SalesU.pas', 'other again')
+code, answer = build(app)
+check(code == 0 and says(app, 'App')[:1] == ['sales'], 'a change of the other file changes nothing', codes(answer))
+
+# a message about the unit is at its own file
+broken = app / 'src' / 'sales' / 'SalesU.pas'
+sound = broken.read_text(encoding='utf-8')
+write(broken, sound.replace('Result :=', 'Rezult :='))
+code, answer = build(app)
+places = {os.path.normcase(d['file']) for d in answer.get('diagnostics', []) if d.get('severity') == 'error' and d.get('file')}
+check(code != 0 and places == {os.path.normcase(str(broken))}, 'its errors are at its file', (code, places))
+write(broken, sound)
+
+# a unit names its own with a file: from its folder. A change there is built, the first unit found by its file or on
+# "paths"; another file of that name in "paths" is not taken
+deep = WORK / 'deep'
+
+
+def outer(path, inner):
+    write(path, f"unit {path.stem};\n\ninterface\n\nfunction {path.stem}Says: string;\n\nimplementation\n\nuses\n"
+          f"  {inner} in 'in\\{inner}.pas';\n\nfunction {path.stem}Says: string;\nbegin\n  Result := {inner}Says;\nend;\n\nend.\n")
+
+
+write(deep / 'Deep.lumiproj', json.dumps({'main': 'src/Deep.fpr', 'paths': ['lib']}))
+write(deep / 'src' / 'Deep.fpr', """program Deep;
+
+{$APPTYPE CONSOLE}
+
+uses
+  NamedU in 'named\\NamedU.pas', PathU;
+
+begin
+  Writeln(NamedUSays, ' ', PathUSays);
+end.
+""")
+outer(deep / 'src' / 'named' / 'NamedU.pas', 'BelowNamedU')
+outer(deep / 'lib' / 'PathU.pas', 'BelowPathU')
+below = (deep / 'src' / 'named' / 'in' / 'BelowNamedU.pas', deep / 'lib' / 'in' / 'BelowPathU.pas')
+unit(below[0], 'one')
+unit(below[1], 'two')
+unit(deep / 'lib' / 'BelowNamedU.pas', 'other')
+code, answer = build(deep)
+check(code == 0 and says(deep, 'Deep') == ['one', 'two'], 'units named in units are built from their files', (codes(answer), says(deep, 'Deep')))
+unit(below[0], 'three')
+code, answer = build(deep)
+check(code == 0 and says(deep, 'Deep') == ['three', 'two'], 'a change of one named in a named unit is built', (codes(answer), says(deep, 'Deep')))
+unit(below[1], 'four')
+code, answer = build(deep)
+check(code == 0 and says(deep, 'Deep') == ['three', 'four'], 'a change of one named in a unit of "paths" is built', (codes(answer), says(deep, 'Deep')))
+made = list((deep / 'out').rglob('Deep.exe'))[0].stat().st_mtime_ns
+code, answer = build(deep)
+check(code == 0 and list((deep / 'out').rglob('Deep.exe'))[0].stat().st_mtime_ns == made, 'nothing changed: not built again', codes(answer))
 
 # a named file that is not there
 write(app / 'App.lumiproj', json.dumps({'main': 'src/App.fpr'}))

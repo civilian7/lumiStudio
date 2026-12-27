@@ -535,6 +535,8 @@ type
 
     /// <summary>고치던 칸을 확정한다. False 면 값이 거부되어 편집기가 남았다.</summary>
     function  FinishEdit: Boolean; override;
+    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    function InputUnread(out AReason: string): Boolean; override;
 
     /// <summary>
     ///   컬렉션 변경 시 호출되어 자식을 재배치하고 다시 그립니다.
@@ -1818,6 +1820,13 @@ begin
     EditorKeyDown(FEditor, LKey, AShift);
     Result := LKey = 0;
   end;
+end;
+
+function TCustomGridPanel.InputUnread(out AReason: string): Boolean;
+begin
+  { 편집기가 읽지 못한 것은 편집기가 먼저 답한다 }
+  Result := Assigned(FEditor) and not EditorHasPopup and not FinishEdit;
+  AReason := if Result then SLangDef('grid.edit.invalid', '값이 올바르지 않습니다') else '';
 end;
 
 function TCustomGridPanel.FinishEdit: Boolean;

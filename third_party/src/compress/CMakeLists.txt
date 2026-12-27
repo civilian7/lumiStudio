@@ -10,6 +10,10 @@ set(CMAKE_POLICY_VERSION_MINIMUM 3.5 CACHE STRING "" FORCE)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# the static CRT, so that a computer without the Visual C++ runtime loads it (what the API allocates it frees itself); the
+# default of policy CMP0091 because the libraries below ask for a CMake too old to know CMAKE_MSVC_RUNTIME_LIBRARY
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 # zlib-ng builds with /WX: without /utf-8 a Korean code page's C4819 stops it
 add_compile_options(/utf-8)

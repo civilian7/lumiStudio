@@ -4275,9 +4275,9 @@ const
   GUID_DEVINTERFACE_IPPUSB_PRINT: TGUID = '{F2F40381-F46D-4E51-BCE7-62DE6CF2D098}';
   CLSID_XPSRASTERIZER_FACTORY: TGUID = '{503E79BF-1D09-4764-9D72-1EB0C65967C6}';
 
-function CommonPropertySheetUIW(hWndOwner: HWND; aPfnPropSheetUI: PFNPROPSHEETUI; aLParam: LPARAM; pResult: PCardinal = nil): Integer; overload; stdcall; external 'compstui.dll' name 'CommonPropertySheetUIW';
-function GetCPSUIUserData(hDlg: HWND): NativeUInt; overload; stdcall; external 'compstui.dll' name 'GetCPSUIUserData';
-function SetCPSUIUserData(hDlg: HWND; CPSUIUserData: NativeUInt): BOOL; overload; stdcall; external 'compstui.dll' name 'SetCPSUIUserData';
+function CommonPropertySheetUIW(hWndOwner: HWND; aPfnPropSheetUI: PFNPROPSHEETUI; aLParam: LPARAM; pResult: PCardinal = nil): Integer; overload; stdcall; external 'compstui.dll' name 'CommonPropertySheetUIW' delayed;
+function GetCPSUIUserData(hDlg: HWND): NativeUInt; overload; stdcall; external 'compstui.dll' name 'GetCPSUIUserData' delayed;
+function SetCPSUIUserData(hDlg: HWND; CPSUIUserData: NativeUInt): BOOL; overload; stdcall; external 'compstui.dll' name 'SetCPSUIUserData' delayed;
 function EnumPrintersW(Flags: Cardinal; Name: PWSTR; Level: Cardinal; pPrinterEnum: PByte; cbBuf: Cardinal; out pcbNeeded: Cardinal; out pcReturned: Cardinal): BOOL; overload; stdcall; external 'winspool.drv' name 'EnumPrintersW';
 function GetSpoolFileHandle(hPrinter: PRINTER_HANDLE): HANDLE; overload; stdcall; external 'winspool.drv' name 'GetSpoolFileHandle';
 function CommitSpoolData(hPrinter: PRINTER_HANDLE; hSpoolFile: HANDLE; cbCommit: Cardinal): HANDLE; overload; stdcall; external 'winspool.drv' name 'CommitSpoolData';

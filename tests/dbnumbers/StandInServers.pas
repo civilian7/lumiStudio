@@ -79,6 +79,8 @@ type
     ColumnDecimals: Integer;
     { of PostgreSQL: n of a numeric(12, -n), with ColumnDecimals 0 }
     ColumnRounded: Integer;
+    { the digits of the column, 12 }
+    ColumnPrecision: Integer;
     { the value of the one row, in the bytes of the protocol; none = no row }
     Row: TBytes;
     constructor Create(ASessionClass: TStandInSessionClass);
@@ -99,6 +101,8 @@ type
     procedure Note(AEvent: Char);
     function Events: string;
     function Sent: TSentParameters;
+    { what MySQL calls the length of a DECIMAL: its digits, the point and the sign }
+    function MySqlLength: Integer;
     property Port: Integer read FPort;
   end;
 
@@ -228,6 +232,7 @@ begin
   FLock := TCriticalSection.Create;
   ColumnCount := 1;
   ColumnDecimals := -1;
+  ColumnPrecision := 12;
   FListener := socket(2, 1, 6);
   if FListener = InvalidSocket then
     raise Exception.Create('socket failed');
@@ -290,6 +295,11 @@ begin
   finally
     FLock.Leave;
   end;
+end;
+
+function TStandInServer.MySqlLength: Integer;
+begin
+  Result := ColumnPrecision + 1 + (if ColumnDecimals <> 0 then 1 else 0);
 end;
 
 function TStandInServer.Sent: TSentParameters;
@@ -403,10 +413,11 @@ begin
 end;
 
 { the definition of a column (or of a parameter): its name and type }
-function MySqlColumn(const AName: string; AType: Byte; const ATable: string = ''; ADecimals: Byte = 4): TBytes;
+function MySqlColumn(const AName: string; AType: Byte; const ATable: string = ''; ADecimals: Byte = 4;
+  ALength: Byte = 32): TBytes;
 begin
   Result := MySqlText('def') + MySqlText('') + MySqlText(ATable) + MySqlText(ATable) + MySqlText(AName) +
-    MySqlText(if ATable <> '' then AName else '') + [$0C, 63, 0, 32, 0, 0, 0, AType, 0, 0, ADecimals, 0, 0];
+    MySqlText(if ATable <> '' then AName else '') + [$0C, 63, 0, ALength, 0, 0, 0, AType, 0, 0, ADecimals, 0, 0];
 end;
 
 { what an execution carried: the command, the statement, the null map, the types and the values }
@@ -525,7 +536,7 @@ begin
           if FServer.ColumnCount > 0 then
           begin
             Inc(Sequence);
-            Answer := Answer + MySqlPacket(Sequence, MySqlColumn('answer', FServer.PreparedType, FServer.ColumnTable, if FServer.ColumnDecimals < 0 then 4 else FServer.ColumnDecimals));
+            Answer := Answer + MySqlPacket(Sequence, MySqlColumn('answer', FServer.PreparedType, FServer.ColumnTable, if FServer.ColumnDecimals < 0 then 4 else FServer.ColumnDecimals, FServer.MySqlLength));
             Inc(Sequence);
             Answer := Answer + MySqlPacket(Sequence, EndBody);
           end;
@@ -551,7 +562,7 @@ begin
             Continue;
           end;
 
-          Answer := MySqlPacket(1, [1]) + MySqlPacket(2, MySqlColumn('answer', FServer.ExecutedType, FServer.ColumnTable, if FServer.ColumnDecimals < 0 then 4 else FServer.ColumnDecimals)) +
+          Answer := MySqlPacket(1, [1]) + MySqlPacket(2, MySqlColumn('answer', FServer.ExecutedType, FServer.ColumnTable, if FServer.ColumnDecimals < 0 then 4 else FServer.ColumnDecimals, FServer.MySqlLength)) +
             MySqlPacket(3, EndBody);
           Sequence := 4;
           if Length(FServer.Row) > 0 then
@@ -746,7 +757,7 @@ begin
             Answer := Answer + PostgresMessage('t', Parameters);
           end;
           { numeric(12, 2) has the modifier (12 shl 16 or 2) + 4 }
-          var Modifier := if FServer.ColumnDecimals < 0 then Integer(-1) else (12 shl 16) + ((FServer.ColumnDecimals - FServer.ColumnRounded) and $7FF) + 4;
+          var Modifier := if FServer.ColumnDecimals < 0 then Integer(-1) else (FServer.ColumnPrecision shl 16) + ((FServer.ColumnDecimals - FServer.ColumnRounded) and $7FF) + 4;
           Answer := Answer + PostgresMessage('T', [0, 1] + TEncoding.ASCII.GetBytes('answer'#0) +
             BigEndian32(if FServer.ColumnTable <> '' then 16384 else 0) + [0, 1] + BigEndian32(FServer.ExecutedType) +
             [$FF, $FF] + BigEndian32(Cardinal(Modifier)) + [0, 0]);
@@ -942,7 +953,7 @@ begin
       begin
         { one column, numeric(12, n), and one row: 9 bytes, the sign and the digits. An expression is read-only (flags 0x20). }
         var Name := 'answer';
-        SendBytes(TdsAnswer([$81, 1, 0, 0, 0, 0, 0, if FServer.ColumnTable <> '' then $09 else $21, 0, $6A, 9, 12,
+        SendBytes(TdsAnswer([$81, 1, 0, 0, 0, 0, 0, if FServer.ColumnTable <> '' then $09 else $21, 0, $6A, 9, FServer.ColumnPrecision,
           FServer.ColumnDecimals, Length(Name)] + TEncoding.Unicode.GetBytes(Name) + [$D1, 9, 1, 100, 0, 0, 0, 0, 0, 0, 0] +
           [$FD, $10, 0, $C1, 0, 1, 0, 0, 0, 0, 0, 0, 0]));
         Continue;

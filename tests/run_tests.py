@@ -21,6 +21,8 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = Path(__file__).resolve().parent.parent
 # programs run on bin's packages and native libraries, as lumi runs them: nothing is copied beside them
 os.environ['PATH'] = str(ROOT / 'bin') + os.pathsep + os.environ.get('PATH', '')
+# a server started by a test listens on this PC only: no question of the firewall stops the run
+os.environ.setdefault('LUMI_LOCAL_ONLY', '1')
 # what the tests make (projects, reports) goes in the project's out/tests, not the system's temporary folder
 TEST_OUT = ROOT / 'out' / 'tests'
 TEST_OUT.mkdir(parents=True, exist_ok=True)
@@ -334,9 +336,11 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                              ('run_testset.py', 'test set', 'TEST SET OK'),
                              ('run_apppackages.py', 'app packages', 'APP PACKAGES OK'),
                              ('run_packagefiles.py', 'package files', 'PACKAGE FILES OK'),
+                             ('run_deployment.py', 'deployment', 'DEPLOYMENT OK'),
                              ('run_formbases.py', 'form bases', 'FORM BASES OK'),
                              ('run_formpaths.py', 'form paths', 'FORM PATHS OK'),
                              ('run_namedunits.py', 'named units', 'NAMED UNITS OK'),
+                             ('run_goneunits.py', 'units whose source is gone', 'GONE UNITS OK'),
                              ('net/client/run_client.py', 'lumi client', 'CLIENT OK')]:
     run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / script)], capture_output=True, timeout=900,
                          creationflags=FLAGS)
@@ -514,7 +518,7 @@ check(code == 0 and result.get('ok') and not result.get('diagnostics'), 'designe
 designer_report = Path(tempfile.mkdtemp(prefix='designer-', dir=TEST_OUT)) / 'report.txt'
 run = subprocess.run([str(TEST_OUT / 'designer' / 'DesignerApp.exe'), str(designer_report)], timeout=120, creationflags=FLAGS)
 designer_lines = designer_report.read_text(encoding='utf-8-sig').splitlines() if designer_report.exists() else []
-check(run.returncode == 0 and len(designer_lines) == 35 and all(line.startswith('ok') for line in designer_lines),
+check(run.returncode == 0 and len(designer_lines) == 36 and all(line.startswith('ok') for line in designer_lines),
       'designer: editing a form, saving it', '; '.join(l for l in designer_lines if not l.startswith('ok')) or 'exit %d, %d lines' % (run.returncode, len(designer_lines)))
 # 2e''''''''. a component the designer added: the build reports the missing field with its fix, --fix adds
 #   the field to the form class and the type's unit to uses

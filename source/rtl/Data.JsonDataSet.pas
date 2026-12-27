@@ -215,6 +215,7 @@ type
     procedure ViewChanged;
     function  WriteVariantToBuffer(const AValue: Variant; AField: TField; var ABuffer: TValueBuffer): Boolean;
     procedure CheckCellEditable(AField: TField);
+    procedure CheckRequiredFields;
     function  EditedCurrency(AField: TField; var AValue: Currency; var AIsAmount: Boolean): Boolean;
     function  CurrentItem(AField: TField): PJsonDataValue;   // 현재 행의 칸 — 없거나 null 이면 nil
     procedure StoreEditValue(AField: TField; const AValue: Variant);
@@ -259,6 +260,12 @@ type
     procedure SetFiltered(Value: Boolean); override;
     procedure SetOnFilterRecord(const Value: TFilterRecordEvent); override;
     procedure SetRecNo(Value: Integer); override;
+
+    /// <summary>
+    ///   빈 Required 필드를 서버가 채우는가 — True 면 Post 가 빈 채로 넘긴다. 이번 편집에서 값을 건드리지 않은
+    ///   필드만 묻는다(값을 지운 필드는 늘 막힌다). 기본은 False.
+    /// </summary>
+    function  LeavesToServer(AField: TField): Boolean; virtual;
 
     /// <summary>
     ///   현재 행의 DOM 값을 <paramref name="ASrc"/> 의 값으로 <b>글자 그대로</b> 바꿉니다.
@@ -419,6 +426,8 @@ type
     property SendOriginalValues: Boolean read FSendOriginalValues write FSendOriginalValues default False;
   published
     property Active;
+    /// <summary>레코드가 지켜야 할 조건. Post 할 때 본다.</summary>
+    property Constraints;
     property FieldDefs stored IsJsonFieldDefsStored;
     property Filtered;
 
@@ -696,9 +705,11 @@ type
     FField: TField;
     FMode: TBlobStreamMode;
     FWritten: Boolean;
+    FRefusal: TObject;   // OnValidate 의 예외 — 스트림을 다 치운 뒤에 낸다
   public
     constructor Create(ADataSet: TJsonDataSet; AField: TField; AMode: TBlobStreamMode);
     destructor Destroy; override;
+    procedure FreeInstance; override;
     function  Write(const Buffer; Count: Longint): Longint; override;
   end;
 
@@ -746,10 +757,24 @@ begin
       LValue := BlobBytesToText(FField.DataType, LBytes);
     end;
 
-    FDataSet.StoreEditValue(FField, LValue);
+    try
+      FDataSet.StoreEditValue(FField, LValue);
+    except
+      FRefusal := TObject(AcquireExceptionObject);
+    end;
   end;
 
   inherited;
+end;
+
+procedure TJsonBlobStream.FreeInstance;
+begin
+  var LRefusal := FRefusal;
+  inherited;
+  if Assigned(LRefusal) then
+  begin
+    raise LRefusal;
+  end;
 end;
 
 function TJsonBlobStream.Write(const Buffer; Count: Longint): Longint;
@@ -1573,7 +1598,33 @@ end;
 
 procedure TJsonDataSet.StoreEditValue(AField: TField; const AValue: Variant);
 begin
+  var LBefore: Variant;
+  var LHadValue := FEditRow.TryGetValue(AField.FieldName, LBefore);
   FEditRow.AddOrSetValue(AField.FieldName, AValue);
+  try
+    ValidateNewValue(AField);
+    if FEditActive then
+    begin
+      CheckFieldConstraint(AField);
+    end;
+  except
+    if FEditActive then
+    begin
+      if LHadValue then
+        FEditRow.AddOrSetValue(AField.FieldName, LBefore)
+      else
+        FEditRow.Remove(AField.FieldName);
+    end;
+
+    raise;
+  end;
+
+  // OnValidate 가 편집을 끝냈으면(Cancel) 알릴 변경이 없다
+  if not FEditActive then
+  begin
+    Exit;
+  end;
+
   SetModified(True);
   DataEvent(deFieldChange, NativeInt(AField));
 end;
@@ -1664,8 +1715,33 @@ begin
   FEditActive := False;
 end;
 
+function TJsonDataSet.LeavesToServer(AField: TField): Boolean;
+begin
+  Result := False;
+end;
+
+procedure TJsonDataSet.CheckRequiredFields;
+begin
+  for var I := 0 to FieldCount - 1 do
+  begin
+    var LField := Fields[I];
+    if not LField.Required or LField.ReadOnly or (LField.FieldKind <> fkData) or (LField.DataType = ftAutoInc) or
+       not LField.IsNull then
+    begin
+      Continue;
+    end;
+
+    if FEditRow.ContainsKey(LField.FieldName) or not LeavesToServer(LField) then
+    begin
+      DatabaseErrorFmt(SNeedField, [LField.DisplayName], Self);
+    end;
+  end;
+end;
+
 procedure TJsonDataSet.InternalPost;
 begin
+  CheckRequiredFields;
+  CheckRowConstraints(Self);
   case State of
     dsInsert:
       begin

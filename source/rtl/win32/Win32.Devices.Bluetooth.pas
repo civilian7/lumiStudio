@@ -64,13 +64,13 @@ type
     manufacturer: Word;
   end;
 
-function BluetoothFindFirstRadio(constref pbtfrp: BLUETOOTH_FIND_RADIO_PARAMS; out phRadio: HANDLE): HBLUETOOTH_RADIO_FIND; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindFirstRadio';
-function BluetoothFindNextRadio(hFind: HBLUETOOTH_RADIO_FIND; out phRadio: HANDLE): BOOL; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindNextRadio';
-function BluetoothFindRadioClose(hFind: HBLUETOOTH_RADIO_FIND): BOOL; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindRadioClose';
-function BluetoothGetRadioInfo(hRadio: HANDLE; var pRadioInfo: BLUETOOTH_RADIO_INFO): Cardinal; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothGetRadioInfo';
-function BluetoothFindFirstDevice(constref pbtsp: BLUETOOTH_DEVICE_SEARCH_PARAMS; var pbtdi: BLUETOOTH_DEVICE_INFO): HBLUETOOTH_DEVICE_FIND; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindFirstDevice';
-function BluetoothFindNextDevice(hFind: HBLUETOOTH_DEVICE_FIND; var pbtdi: BLUETOOTH_DEVICE_INFO): BOOL; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindNextDevice';
-function BluetoothFindDeviceClose(hFind: HBLUETOOTH_DEVICE_FIND): BOOL; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindDeviceClose';
+function BluetoothFindFirstRadio(constref pbtfrp: BLUETOOTH_FIND_RADIO_PARAMS; out phRadio: HANDLE): HBLUETOOTH_RADIO_FIND; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindFirstRadio' delayed;
+function BluetoothFindNextRadio(hFind: HBLUETOOTH_RADIO_FIND; out phRadio: HANDLE): BOOL; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindNextRadio' delayed;
+function BluetoothFindRadioClose(hFind: HBLUETOOTH_RADIO_FIND): BOOL; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindRadioClose' delayed;
+function BluetoothGetRadioInfo(hRadio: HANDLE; var pRadioInfo: BLUETOOTH_RADIO_INFO): Cardinal; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothGetRadioInfo' delayed;
+function BluetoothFindFirstDevice(constref pbtsp: BLUETOOTH_DEVICE_SEARCH_PARAMS; var pbtdi: BLUETOOTH_DEVICE_INFO): HBLUETOOTH_DEVICE_FIND; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindFirstDevice' delayed;
+function BluetoothFindNextDevice(hFind: HBLUETOOTH_DEVICE_FIND; var pbtdi: BLUETOOTH_DEVICE_INFO): BOOL; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindNextDevice' delayed;
+function BluetoothFindDeviceClose(hFind: HBLUETOOTH_DEVICE_FIND): BOOL; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindDeviceClose' delayed;
 
 implementation
 

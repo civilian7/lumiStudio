@@ -1,0 +1,21 @@
+program Deployment;
+
+{ Imports what a clean Windows does not have: tests\run_deployment.py packages it as each of its configurations. }
+
+{$APPTYPE CONSOLE}
+
+{ of the Visual C++ Redistributable, not of Windows (one that the platform's bin does not have) }
+function omp_get_max_threads: Integer; cdecl; external 'vcomp140.dll'
+  {$IFDEF DELAYED}delayed{$ENDIF};
+{ of Windows, but not of every one }
+function WlanCloseHandle(AHandle: THandle; AReserved: Pointer): Cardinal; stdcall; external 'wlanapi.dll'
+  {$IFDEF DELAYED}delayed{$ENDIF};
+
+begin
+  if ParamCount > 0 then
+  begin
+    WlanCloseHandle(0, nil);
+    omp_get_max_threads;
+  end;
+  WriteLn('started');
+end.

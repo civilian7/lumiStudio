@@ -54,6 +54,7 @@ type
     procedure Rows_DeletedStayDeleted;
     procedure Rows_StoreHiddenOnesToo;
     procedure Rows_SkipCalculatedFields;
+    procedure Rows_WithAnInternallyCalculatedField;
     procedure Empty_ThenRowsAgain;
     procedure Delete_KeepsTheIndex;
     procedure Delete_ThenOtherFields;
@@ -401,6 +402,37 @@ begin
   Chk.IsTrue(Amount.AsCurrency = 30);
   FTable.StoreRows;
   Chk.IsTrue(FTable.Rows[0].StartsWith('3,cherry,30'), FTable.Rows[0]);
+end;
+
+procedure TMemTableTests.Rows_WithAnInternallyCalculatedField;
+begin
+  var Id := TIntegerField.Create(FTable);
+  Id.FieldName := 'Id';
+  var Total := TIntegerField.Create(FTable);
+  Total.FieldName := 'Total';
+  Total.FieldKind := fkInternalCalc;
+  var Amount := TCurrencyField.Create(FTable);
+  Amount.FieldName := 'Amount';
+  for var Field in TArray<TField>.Create(Id, Total, Amount) do
+    Field.DataSet := FTable;
+
+  FTable.OnCalcFields := AddTotal;
+  FTable.Open;
+  Chk.AreEqual(300, Total.AsInteger, 'of a row of the form');
+  Chk.IsTrue(Amount.AsCurrency = 30, 'the other columns are where they were');
+  FTable.IndexFieldNames := 'Total';
+  Chk.AreEqual('1,2,3', Ids, 'sorted by it');
+  Chk.AreEqual(0, FTable.ChangeCount);
+
+  FTable.Last;
+  FTable.Edit;
+  Id.AsInteger := 7;
+  FTable.Post;
+  FTable.Close;
+  FTable.Open;
+  FTable.Last;
+  Chk.AreEqual(700, Total.AsInteger, 'opened again');
+  Chk.AreEqual(3, FTable.RecordCount);
 end;
 
 procedure TMemTableTests.Empty_ThenRowsAgain;

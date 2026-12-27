@@ -122,6 +122,9 @@ type
     procedure SetIcon(AValue: TIcon);
     procedure IconChanged(Sender: TObject);
     procedure PlaceOnShow;
+    { Perform(WM_NEXTDLGCTL, 0, 0): the focus to the next field, as Tab moves it; a first 1: to the one before; a last 1:
+      the first is the handle of the control to go to }
+    procedure WMNextDlgCtl(var Message: TMessage); message WM_NEXTDLGCTL;
     { where DefaultMonitor says to open; 0: as it comes }
     function MonitorToOpenOn: HMONITOR;
     procedure MoveToMonitor(AMonitor: HMONITOR);
@@ -175,6 +178,9 @@ type
     destructor Destroy; override;
     function ShowModal: Integer; override;
     function DialogKey(AKey: Word): Boolean; override;
+    function IsKeyForm: Boolean; override;
+    procedure FormKey(AStage: TKeyStage; var AKey: Word; AShift: TShiftState; APreview: Boolean); override;
+    function LooksAtEscape: Boolean; override;
     { FinishEdit of the focused control and of those around it, up to this form: what is being typed is the value then,
       though the focus stays. A default button asks for it before its OnClick; a Save on a toolbar or a shortcut may ask
       too. False: something typed is not a value - do nothing with the form yet }
@@ -186,6 +192,10 @@ type
     { what Release queued }
     procedure ReleaseNow;
     property Position: TPosition read FPosition write FPosition default poDefaultPosOnly;
+    { Delphi's: OnKeyDown, OnKeyPress and OnKeyUp of the form before those of the control focused in it, a key they
+      make 0 (#0) not coming to it. Tab, and Enter and Esc a default or cancel button or KeyEntry takes, are no keys of
+      either. A form inside another sees them after the outer one; an MDI child and a dialog are forms of their own.
+      With no control focused the form gets the keys whatever this says }
     property KeyPreview: Boolean read FKeyPreview write FKeyPreview default False;
     { a shown window's own state, changed by its user too; before it is shown, how it will be }
     property WindowState: TWindowState read GetWindowState write SetWindowState default wsNormal;
@@ -1138,6 +1148,52 @@ begin
     Broadcast(Self) or inherited DialogKey(AKey);
 end;
 
+procedure TCustomWinForm.WMNextDlgCtl(var Message: TMessage);
+begin
+  Message.Result := 0;
+  if LOWORD(Message.LParam) <> 0 then
+  begin
+    var Named := FindControl(HWND(Message.WParam));
+    if Assigned(Named) and Named.CanFocus then
+      Named.SetFocus;
+  end
+  else
+  begin
+    { as with Tab: a field whose text is no value for it (12-5 as a number) is not left }
+    var Leaving := GetActiveControl;
+    if not Assigned(Leaving) or Leaving.LeaveByKey then
+      SelectNext(GetActiveControl, Message.WParam = 0, True);
+  end;
+end;
+
+function TCustomWinForm.IsKeyForm: Boolean;
+begin
+  Result := True;
+end;
+
+procedure TCustomWinForm.FormKey(AStage: TKeyStage; var AKey: Word; AShift: TShiftState; APreview: Boolean);
+begin
+  if (APreview and not FKeyPreview) or (csDesigning in ComponentState) then
+    Exit;
+  case AStage of
+    ksDown:
+      KeyDown(AKey, AShift);
+    ksUp:
+      KeyUp(AKey, AShift);
+    ksPress:
+      begin
+        var Character := Char(AKey);
+        KeyPress(Character);
+        AKey := Ord(Character);
+      end;
+  end;
+end;
+
+function TCustomWinForm.LooksAtEscape: Boolean;
+begin
+  Result := FKeyPreview;
+end;
+
 function TCustomWinForm.FinishFocusedEdit: Boolean;
 begin
   var Around := GetActiveControl;
@@ -1191,6 +1247,13 @@ begin
   if Handle = 0 then
     Exit(inherited WndProc(AMsg, AWParam, ALParam, AHandled));
   case AMsg of
+    WM_SYSCHAR:
+      { OnKeyDown took Alt and its key: no accelerator then, and no beep }
+      if SystemCharacterTaken(ALParam) then
+      begin
+        AHandled := True;
+        Exit(0);
+      end;
     WM_CLOSE:
       begin
         { a modal one: what it ends with is there to see for OnCloseQuery, and gone again when it stays }
@@ -1238,27 +1301,6 @@ begin
         var Handled := False;
         FOnShortCut(Key, Handled);
         if Handled then
-        begin
-          AHandled := True;
-          Exit(0);
-        end;
-      end;
-      { KeyPreview (Delphi's): the window's OnKeyDown sees a key before the control focused in it; a key it sets
-        to 0 goes no further. Never in place: the window shared the focused control's OnKeyDown, so the IDE's
-        shortcuts a control does not know (Shift+Ctrl+Up/Down, Ctrl+Enter in the code editor) never ran (2026-12-07) }
-      if (AMsg = WM_KEYDOWN) and FKeyPreview and Assigned(OnKeyDown) and not Assigned(ModalScope) and
-        Assigned(FocusedControl) and (FocusedControl <> Self) then
-      begin
-        var Shift: TShiftState := [];
-        if GetKeyState(VK_SHIFT) < 0 then
-          Include(Shift, ssShift);
-        if GetKeyState(VK_CONTROL) < 0 then
-          Include(Shift, ssCtrl);
-        if GetKeyState(VK_MENU) < 0 then
-          Include(Shift, ssAlt);
-        var PreviewKey := Word(AWParam);
-        OnKeyDown(Self, PreviewKey, Shift);
-        if PreviewKey = 0 then
         begin
           AHandled := True;
           Exit(0);

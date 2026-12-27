@@ -20219,12 +20219,12 @@ begin
   Info := PDelayedInfo(rec.ExceptionInformation[0]);
   if not Assigned(Info) or not Assigned(Info^.Dll) then
     Exit;
-  if Cardinal(rec.ExceptionCode) = DelayedLibrary then
-    Exit(EExternalException.CreateResFmt(@SDelayLoadLibrary, [string(Info^.Dll), SysErrorMessage(Info^.LastError)]));
   if Info^.ByName then
     Name := string(Info^.Name)
   else
     Name := '#' + IntToStr(PtrUInt(Info^.Name) and $FFFF);
+  if Cardinal(rec.ExceptionCode) = DelayedLibrary then
+    Exit(EExternalException.CreateResFmt(@SDelayLoadLibrary, [string(Info^.Dll), Name, SysErrorMessage(Info^.LastError)]));
   Result := EExternalException.CreateResFmt(@SDelayLoadFunction, [Name, string(Info^.Dll)]);
 end;
 

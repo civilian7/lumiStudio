@@ -51,6 +51,12 @@ type
     /// <param name="AError">실패 사유(out). 성공이면 빈 문자열.</param>
     /// <returns>확보했으면 True.</returns>
     class function  Ensure(const ADllName: string; out AError: string): Boolean; static;
+    /// <summary>Windows 의 DLL 이 이 Windows 에 있는지. 있으면 읽어 둔다.</summary>
+    /// <remarks>
+    ///   모든 Windows 에 있지는 않은 DLL(<c>wscapi.dll</c>, <c>wlanapi.dll</c>)의 함수는 <c>delayed</c> 로 선언되어 있어, 없으면
+    ///   부를 때 예외가 난다. 그 앞에서 이것으로 물어 "이 Windows 에는 없음"으로 답한다. 시스템 폴더에서만 찾는다.
+    /// </remarks>
+    class function  HasSystemLibrary(const ADllName: string): Boolean; static;
     /// <summary>지연 로드 실패 폴백 훅을 설치한다. 이미 설치돼 있으면 아무 것도 하지 않는다.</summary>
     /// <remarks>
     ///   훅은 프로세스 전역이므로 <b>기존 훅을 보관했다가 그대로 위임</b>하고,
@@ -306,6 +312,12 @@ begin
   end;
 
   Result := True;
+end;
+
+class function TDllLoader.HasSystemLibrary(const ADllName: string): Boolean;
+begin
+  { 읽은 채로 둔다: 뒤에 지연 임포트가 이름으로 찾을 때 이 모듈을 만난다(프로그램 폴더나 PATH 의 같은 이름이 아니라) }
+  Result := LoadLibraryEx(PChar(ADllName), 0, LOAD_LIBRARY_SEARCH_SYSTEM32) <> 0;
 end;
 
 class procedure TDllLoader.InstallFallback;

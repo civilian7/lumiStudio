@@ -39,6 +39,7 @@ type
     function  GetField: TField;
     procedure SetDataField(const AValue: string);
     procedure SetDataSource(AValue: TDataSource);
+    procedure Collect(ASender: TObject);
     procedure UpdateData(ASender: TObject);
   protected
     procedure DoChange; override;
@@ -79,6 +80,7 @@ begin
   inherited;
 
   FLink.Setup(Self, DataChange, UpdateData);
+  FLink.DataLink.OnCollect := Collect;
 end;
 
 procedure TDBMarkdownEditor.BindTo(const ABinding: IFieldBinding);
@@ -146,7 +148,12 @@ begin
 
     if FLink.Binding.IsEditing then
     begin
-      FLink.Binding.CommitRecord;
+      try
+        FLink.Binding.CommitRecord;
+      except
+        SetFocus;
+        raise;
+      end;
     end;
   end;
 
@@ -183,6 +190,15 @@ end;
 procedure TDBMarkdownEditor.SetDataSource(AValue: TDataSource);
 begin
   FLink.DataSource := AValue;
+end;
+
+procedure TDBMarkdownEditor.Collect(ASender: TObject);
+begin
+  { 페이지는 친 글을 모아서 보낸다. 편집 중인 레코드를 떠나지 않고 저장하면 아직 바뀐 것을 모른다 }
+  if Focused then
+  begin
+    FlushPendingChanges;
+  end;
 end;
 
 procedure TDBMarkdownEditor.UpdateData(ASender: TObject);

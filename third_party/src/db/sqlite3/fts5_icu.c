@@ -9,11 +9,13 @@
 ** 사용:  CREATE VIRTUAL TABLE t USING fts5(x, tokenize = 'icu');
 **        CREATE VIRTUAL TABLE t USING fts5(x, tokenize = 'icu ko');   -- 로케일 지정
 **
-** Windows SDK ICU(icu.dll, U_DISABLE_RENAMING)에 링크한다(icu.lib).
+** Windows SDK ICU(icu.dll, U_DISABLE_RENAMING)에 링크한다(icu.lib, 지연 로드).
 ** DllMain 에서 sqlite3_auto_extension 으로 모든 연결에 자동 등록(lumisqlite.cpp).
 */
 
 #include "sqlite3.h"   /* fts5_api / fts5_tokenizer / Fts5Tokenizer 정의 포함(sqlite3mc) */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #include <icu.h>
 #include <string.h>
 #include <stdlib.h>
@@ -150,6 +152,9 @@ static fts5_api *fts5_api_from_db(sqlite3 *db){
 /* ── 등록 진입점(sqlite3_auto_extension 으로 모든 연결에 등록) ── */
 int sqlite3_fts5icu_init(sqlite3 *db, char **pzErrMsg, const sqlite3_api_routines *pApi){
   (void)pApi;
+  /* icu.dll 은 지연 로드다: Windows 10 1809 와 Windows Server 2019 에는 없다(1903 부터). 없으면 등록하지 않아
+  ** tokenize='icu' 가 "no such tokenizer: icu" 로 끝난다. 시스템 폴더의 것만 읽고, 그 뒤의 지연 로드는 이 모듈을 만난다. */
+  if( LoadLibraryExW(L"icu.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32)==NULL ) return SQLITE_OK;
   static fts5_tokenizer tokenizer = { icuCreate, icuDelete, icuTokenize };
   fts5_api *p = fts5_api_from_db(db);
   if( p==0 ){

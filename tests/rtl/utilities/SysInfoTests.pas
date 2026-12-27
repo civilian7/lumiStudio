@@ -30,6 +30,11 @@ type
 
 implementation
 
+{$REGION 'uses'}
+uses
+  Win32.System.Threading;
+{$ENDREGION}
+
 procedure TSysInfoTests.Os_Windows10OrLater;
 begin
   var Os := TSysInfo.OS;
@@ -107,7 +112,16 @@ begin
     on E: EExternalException do
       Said := E.Message;
   end;
-  Chk.IsTrue(Said.Contains('lumi-no-such-library.dll'), 'the library: ' + Said);
+  Chk.IsTrue(Said.Contains('lumi-no-such-library.dll') and Said.Contains('MissingLibrary'), 'the library: ' + Said);
+  { rtlwinx.fpl's own declaration, of a DLL no Windows has: called in the package, it does not keep that from loading }
+  Said := '';
+  try
+    GetCurrentThreadEffectiveToken;
+  except
+    on E: EExternalException do
+      Said := E.Message;
+  end;
+  Chk.IsTrue(Said.Contains('forceinline.dll') and Said.Contains('GetCurrentThreadEffectiveToken'), 'a package''s: ' + Said);
   Said := '';
   try
     MissingFunction;

@@ -229,14 +229,7 @@ begin
     소유자가 TWinControl 이면 생성자가 Parent 까지 잡는다(Vcl.DialogFooter 규약). }
   FFooter := TDialogFooter.Create(ContentPanel, [dbOK, dbCancel]);
   FFooter.OnClick := DoFooterClick;
-  { 주의: 한 줄 물음은 Enter 가 확인이다 — 바닥 단추줄은 부정 쪽(취소)을 기본 단추로 두어, 그대로면 이름을 치고
-    Enter 를 누르면 취소된다(대화상자의 기본 단추가 Enter 를 입력칸보다 먼저 받는다). 여러 줄은 Enter 가 줄바꿈이라
-    그대로 둔다(확인은 Ctrl+Enter). }
-  if not FMultiline then
-  begin
-    FFooter.BtnCancel.Default := False;
-    FFooter.BtnOK.Default := True;
-  end;
+  { 한 줄 물음은 Enter 가 확인이고, 여러 줄은 칸이 Enter 를 줄바꿈으로 쓴다(확인은 Ctrl+Enter) }
 
   { 바디 }
   FPanelBody := TPanel.Create(Self);

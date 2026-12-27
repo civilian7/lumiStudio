@@ -92,6 +92,8 @@ const
         '[--hidden] [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file] [--json]'),
     (Command: 'package'; Action: ''; Options: BuildOptions + 'check eject dist'; Least: 0; Most: 1;
       Usage: '[project dir] [--config=name] [--check] [--eject] [--dist] [--json]'),
+    (Command: 'imports'; Action: ''; Options: ''; Least: 1; Most: 1;
+      Usage: '<folder>'),
     (Command: 'client'; Action: ''; Options: BuildOptions + 'out='; Least: 0; Most: 1;
       Usage: '[service project dir|openapi.json] [--out=file] [--json]'),
     (Command: 'lint'; Action: ''; Options: ReportOptions; Least: 0; Most: 1;

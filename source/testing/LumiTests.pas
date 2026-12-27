@@ -48,7 +48,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.Generics.Collections, fpcunit, testregistry;
+  Winapi.Windows, System.SysUtils, System.Classes, System.Generics.Collections, fpcunit, testregistry;
 {$ENDREGION}
 
 function JsonText(const AText: string): string;
@@ -378,6 +378,11 @@ end;
 
 procedure RunTests;
 begin
+  { a server started here, or by a program started here, listens on this PC only: listening on all addresses brings up
+    the firewall's question, and the run waits for someone to answer. LUMI_LOCAL_ONLY=0 leaves it alone }
+  if System.SysUtils.GetEnvironmentVariable('LUMI_LOCAL_ONLY') = '' then
+    SetEnvironmentVariable('LUMI_LOCAL_ONLY', '1');
+
   var Only := autofree TStringList.Create;
   var Tests := autofree TList<TTest>.Create;
   var Listener := TJsonListener.Create;

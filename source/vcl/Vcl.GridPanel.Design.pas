@@ -455,7 +455,7 @@ begin
   Height := ScaleValue(720);
   Position := poScreenCenter;
   BorderStyle := bsSizeable;
-  TDialogFooter.Create(Self, [dbOK, dbCancel]);
+  TDialogFooter.Create(Self, [dbOK, dbCancel]).BtnOK.Default := True;
 
   var Bar := TPanel.Create(Self);
   Bar.Parent := Self;

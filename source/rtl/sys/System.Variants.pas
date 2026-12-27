@@ -201,6 +201,8 @@ type
     procedure Copy(var Dest: TVarData; const Source: TVarData; const Indirect: Boolean); virtual; abstract;
     procedure BinaryOp(var Left: TVarData; const Right: TVarData; const Operation: TVarOp); virtual;
     procedure UnaryOp(var Right: TVarData; const Operation: TVarOp); virtual;
+    { whether the value is a number to VarIsNumeric }
+    function IsNumeric(const V: TVarData): Boolean; virtual;
     function CompareOp(const Left, Right: TVarData; const Operation: TVarOp): Boolean; virtual;
     procedure Compare(const Left, Right: TVarData; var Relationship: TVarCompareResult); virtual;
     property VarType: TVarType read FVarType;
@@ -2160,9 +2162,13 @@ begin
 end;
 
 procedure DoVarNegComplex(var v: TVarData);
+var
+  Handler: TCustomVariantType;
 begin
-  { custom variants? }
-  VarInvalidOp(v.vType, opNegate);
+  if FindCustomVariantType(v.vType, Handler) then
+    Handler.UnaryOp(v, opNegate)
+  else
+    VarInvalidOp(v.vType, opNegate);
 end;
 
 procedure sysvarneg(var v: Variant);
@@ -2362,9 +2368,13 @@ begin
 end;
 
 procedure DoVarNotComplex(var v: TVarData);
+var
+  Handler: TCustomVariantType;
 begin
-  { custom variant support ?}
-  VarInvalidOp(v.vType, opNot);
+  if FindCustomVariantType(v.vType, Handler) then
+    Handler.UnaryOp(v, opNot)
+  else
+    VarInvalidOp(v.vType, opNot);
 end;
 
 procedure sysvarnot(var v: Variant);
@@ -3406,8 +3416,11 @@ end;
 
 
 function VarIsNumeric(const V: Variant): Boolean;
+var
+  Handler: TCustomVariantType;
 begin
-  Result:=(TVarData(V).vType and varTypeMask) in (OrdinalVarTypes + FloatVarTypes);
+  Result:=((TVarData(V).vType and varTypeMask) in (OrdinalVarTypes + FloatVarTypes)) or
+    (FindCustomVariantType(TVarData(V).vType,Handler) and Handler.IsNumeric(TVarData(V)));
 end;
 
 
@@ -4528,6 +4541,13 @@ begin
 end;
 
 
+function TCustomVariantType.IsNumeric(const V: TVarData): Boolean;
+
+begin
+  Result:=False;
+end;
+
+
 function TCustomVariantType.CompareOp(const Left, Right: TVarData; const Operation: TVarOp): Boolean;
 
 begin
@@ -5175,7 +5195,7 @@ begin
     tkMethod:
       Result := PropInfo^.PropType^.Name;
     tkString, tkLString, tkAString:
-      Result := GetStrProp(Instance, PropInfo);
+      Result := GetAnsiStrProp(Instance, PropInfo);
     tkWString:
       Result := GetWideStrProp(Instance, PropInfo);
     tkUString:
@@ -5271,9 +5291,9 @@ begin
        SetFloatProp(Instance, PropInfo, Value);
      tkString, tkLString, tkAString:
        if VarIsNull(Value) then
-         SetStrProp(Instance, PropInfo, AnsiString(NullAsStringValue))
+         SetAnsiStrProp(Instance, PropInfo, AnsiString(NullAsStringValue))
        else
-         SetStrProp(Instance, PropInfo, AnsiString(Value));
+         SetAnsiStrProp(Instance, PropInfo, AnsiString(Value));
      tkWString:
        SetWideStrProp(Instance, PropInfo, VarToWideStr(Value));
      tkUString:

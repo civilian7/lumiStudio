@@ -36,6 +36,15 @@ $Added = Join-Path $Root 'lib\added.txt'
 if ((Test-Path $Added) -and (Get-Content $Added | Where-Object { $_.Trim() })) {
   throw "the platform has added packages: lumi lib remove $((Get-Content $Added) -join ', ') first"
 }
+# and what another repository puts into bin by itself: only the programs, the folders and the data this one makes (a new one is added here)
+$Programs = 'lumi.exe', 'lumiStudio.exe', 'lumidbg.exe', 'lumidesign.exe', 'lumilsp.exe', 'lumires.exe'
+$Folders = 'Highlighters', 'axpkg', 'data', 'licenses'
+$Data = 'acknowledgements.md', 'compiler-messages.json', 'contributors.json', 'ide.css', 'lang', 'migrate', 'projects', 'repository',
+  'templates.json', 'terms', 'terms.ko.json', 'welcome.json', 'win32-docs.txt'
+$Foreign = @(Get-ChildItem (Join-Path $Root 'bin\*.exe') | Where-Object { $Programs -notcontains $_.Name }) +
+  @(Get-ChildItem (Join-Path $Root 'bin') -Directory | Where-Object { $Folders -notcontains $_.Name }) +
+  @(Get-ChildItem (Join-Path $Root 'bin\data') | Where-Object { $Data -notcontains $_.Name })
+if ($Foreign) { throw "bin has what this repository does not make:`n$($Foreign.FullName -join "`n")" }
 if (-not (Test-Path (Join-Path $Toolchain 'bin\x86_64-win64\fpc.exe'))) { throw "no toolchain at $Toolchain" }
 
 # which compiler: the one toolchain.lock names
@@ -71,7 +80,7 @@ function Copy-Tree([string]$From, [string]$To, [string[]]$ExcludeFiles = @(), [s
 }
 
 # debug symbols stay out: they are as big as the programs
-Copy-Tree (Join-Path $Root 'bin') (Join-Path $Out 'bin') @('*.dbg', '*.pdb')
+Copy-Tree (Join-Path $Root 'bin') (Join-Path $Out 'bin') @('*.dbg', '*.pdb', '*.lnk')
 Copy-Tree (Join-Path $Root 'lib\win64') (Join-Path $Out 'lib\win64') @('*.dbg') @('studio')
 Copy-Tree (Join-Path $Root 'redist\win64') (Join-Path $Out 'redist\win64') @('*.dbg')
 
@@ -138,7 +147,7 @@ foreach ($Line in $InnoLines) {
 $Samples = Join-Path (Split-Path $Root -Parent) 'samples'
 foreach ($Sample in @('notepad', 'customers', 'customers-server', 'datamodule', 'mcp', 'plugins')) {
   if (-not (Test-Path (Join-Path $Samples $Sample))) { throw "sample not found: $Sample in $Samples" }
-  & robocopy (Join-Path $Samples $Sample) (Join-Path $Out "samples\$Sample") /E /XD out /NFL /NDL /NJH /NJS | Out-Null
+  & robocopy (Join-Path $Samples $Sample) (Join-Path $Out "samples\$Sample") /E /XD out bin output /NFL /NDL /NJH /NJS | Out-Null
   if ($LASTEXITCODE -ge 8) { throw "copying the sample $Sample failed" }
 }
 
@@ -146,6 +155,10 @@ foreach ($Sample in @('notepad', 'customers', 'customers-server', 'datamodule', 
 $ConfigFiles = Get-ChildItem (Join-Path $Out 'lib'), (Join-Path $Out 'toolchain') -Recurse -File -Include '*.cfg', '*.pin', '*.reslst'
 $LocalPaths = $ConfigFiles | Select-String -Pattern '^(?:[^#].*|#INCLUDE\s+)[A-Za-z]:(?:\\|/(?!/))'
 if ($LocalPaths) { throw "configuration files with paths of this PC:`n$(($LocalPaths | ForEach-Object { "$($_.Path)($($_.LineNumber)): $($_.Line)" }) -join "`n")" }
+
+# nothing may need a DLL that is neither here nor on every Windows (vcruntime140.dll: this PC has it, a clean one does not)
+$Missing = & (Join-Path $Root 'bin\lumi.exe') imports $Out
+if ($LASTEXITCODE -ne 0) { throw "files that a clean Windows does not load:`n$($Missing -join "`n")" }
 
 $Size = (Get-ChildItem $Out -Recurse -File | Measure-Object Length -Sum).Sum
 'staged {0:N0} MB in {1}' -f ($Size / 1MB), $Out

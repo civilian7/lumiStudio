@@ -125,11 +125,29 @@ type
     FLink: PDBFieldLink;
   public
     procedure Write(ASender: TObject);
+    { 되돌린 값은 고친 것이 아니다 — 필드의 값을 다시 보이고, 떠날 때 쓰지 않는다. 쓰면 손대지 않은 값을 OnValidate 가
+      거부해 칸을 떠나지 못할 수 있다. }
+    function Restore(AIsUndone: Boolean): Boolean;
+    function Refused(out AReason: string): Boolean;
   end;
 
 procedure TValueWriter.Write(ASender: TObject);
 begin
   FLink^.FinishEdit;
+end;
+
+function TValueWriter.Restore(AIsUndone: Boolean): Boolean;
+begin
+  Result := Assigned(FLink^.DataLink.Field) and (AIsUndone or FLink^.DataLink.IsModified);
+  if Result then
+  begin
+    FLink^.DataLink.Reset;
+  end;
+end;
+
+function TValueWriter.Refused(out AReason: string): Boolean;
+begin
+  Result := FLink^.DataLink.Refused(AReason);
 end;
 
 {$ENDREGION}
@@ -290,6 +308,8 @@ begin
     LWriter.FLink := @Self;
     FWriter := LWriter;
     Vcl.Base.Controls.TControl(AControl).ValueWriter := LWriter.Write;
+    Vcl.Base.Controls.TControl(AControl).ValueRestorer := LWriter.Restore;
+    Vcl.Base.Controls.TControl(AControl).RefusalAsker := LWriter.Refused;
   end;
 end;
 

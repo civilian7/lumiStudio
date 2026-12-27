@@ -431,6 +431,14 @@ type
     function DrawTextBiDiModeFlagsReadingOnly: Longint;
     { Delphi's: the message to each child control in turn, until one answers (Result <> 0) }
     procedure Broadcast(var Message);
+    { Delphi's: the message, without parameters, to every child control }
+    procedure NotifyControls(Msg: Word);
+    { Delphi's: a control put in this one or taken out of it, as its Parent does; RemoveControl leaves one that is
+      elsewhere alone }
+    procedure InsertControl(AControl: Vcl.Base.Controls.TControl);
+    procedure RemoveControl(AControl: Vcl.Base.Controls.TControl);
+    { Delphi's: the focus to the first tab stop in this control }
+    procedure SelectFirst;
     { Delphi's: the window of the outermost parent (the form's) }
     function GetTopParentHandle: HWND;
     { VCL: the character message to the control's OnKeyPress (a form's too) }
@@ -1368,16 +1376,31 @@ begin
     TCustomWinControl(Self).StyleElements := AValue;
 end;
 
-procedure CollectFocusable(AControl: Vcl.Base.Controls.TControl; ACheckTabStop: Boolean; AList: TList);
+{ in tab order, as Tab goes }
+procedure CollectFocusable(AControl: Vcl.Base.Controls.TControl; AList: TList);
 begin
-  for var Index := 0 to AControl.ControlCount - 1 do
-  begin
-    var Child := AControl.Controls[Index];
-    if not (Child.Visible and Child.Enabled) then
-      Continue;
-    if Child.CanFocus and (not ACheckTabStop or Child.TabStop) then
-      AList.Add(Child);
-    CollectFocusable(Child, ACheckTabStop, AList);
+  var Sorted := TList.Create;
+  try
+    for var I := 0 to AControl.ControlCount - 1 do
+    begin
+      var Child := AControl.Controls[I];
+      { an MDI child's controls are not those of the form around it }
+      if not (Child.Visible and Child.Enabled) or Child.KeepsTab then
+        Continue;
+      var Place := Sorted.Count;
+      while (Place > 0) and (Vcl.Base.Controls.TControl(Sorted[Place - 1]).TabOrder > Child.TabOrder) do
+        Dec(Place);
+      Sorted.Insert(Place, Child);
+    end;
+    for var I := 0 to Sorted.Count - 1 do
+    begin
+      var Child := Vcl.Base.Controls.TControl(Sorted[I]);
+      if Child.CanFocus then
+        AList.Add(Child);
+      CollectFocusable(Child, AList);
+    end;
+  finally
+    Sorted.Free;
   end;
 end;
 
@@ -1387,17 +1410,22 @@ begin
   Result := nil;
   var List := TList.Create;
   try
-    CollectFocusable(Self, ACheckTabStop, List);
-    if List.Count = 0 then
-      Exit;
+    CollectFocusable(Self, List);
+    { from ACurrent, though it is no tab stop itself; one that is not in the list is before the first and after the last }
     var Index := List.IndexOf(ACurrent);
-    if Index < 0 then
-      Index := if AGoForward then 0 else List.Count - 1
-    else if AGoForward then
-      Index := (Index + 1) mod List.Count
-    else
-      Index := (Index + List.Count - 1) mod List.Count;
-    Result := Vcl.Base.Controls.TControl(List[Index]);
+    if (Index < 0) and not AGoForward then
+      Index := List.Count;
+    for var I := 1 to List.Count do
+    begin
+      Index := if AGoForward then Index + 1 else Index - 1;
+      if Index >= List.Count then
+        Index := 0
+      else if Index < 0 then
+        Index := List.Count - 1;
+      var Candidate := Vcl.Base.Controls.TControl(List[Index]);
+      if (not ACheckTabStop or Candidate.TabStop) and (not ACheckParent or (Candidate.Parent = Self)) then
+        Exit(Candidate);
+    end;
   finally
     List.Free;
   end;
@@ -1560,6 +1588,39 @@ begin
   end;
 end;
 
+procedure TControlHelper.NotifyControls(Msg: Word);
+begin
+  for var I := ControlCount - 1 downto 0 do
+  begin
+    { an answer to it may have removed others }
+    if I >= ControlCount then
+      Continue;
+    var Told := Default(TMessage);
+    Told.Msg := Msg;
+    if Controls[I] is TCustomWinControl then
+      TCustomWinControl(Controls[I]).WindowProc(Told)
+    else
+      Controls[I].Dispatch(Told);
+  end;
+end;
+
+procedure TControlHelper.InsertControl(AControl: Vcl.Base.Controls.TControl);
+begin
+  if Assigned(AControl) then
+    AControl.Parent := Self;
+end;
+
+procedure TControlHelper.RemoveControl(AControl: Vcl.Base.Controls.TControl);
+begin
+  if Assigned(AControl) and (AControl.Parent = Self) then
+    AControl.Parent := nil;
+end;
+
+procedure TControlHelper.SelectFirst;
+begin
+  SelectNext(nil, True, True);
+end;
+
 function TControlHelper.GetTopParentHandle: HWND;
 begin
   var Top: Vcl.Base.Controls.TControl := Self;
@@ -1605,7 +1666,7 @@ end;
 
 procedure TControlHelper.GetTabOrderList(AList: TList);
 begin
-  CollectFocusable(Self, False, AList);
+  CollectFocusable(Self, AList);
 end;
 
 function TControlHelper.GetWindowProc: TWndMethod;

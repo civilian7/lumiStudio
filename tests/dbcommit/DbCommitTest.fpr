@@ -237,9 +237,7 @@ begin
     Check((Error = '') and (AServer.Saved = 'insert before, insert after'),
       AName + ', ApplyUpdates in a transaction: nothing of it stays', Error + ' / ' + AServer.Saved + ' / ' + AServer.Seen);
 
-  { and one without a failure; the stand-in for MySQL tells no count, which reads as a row that is gone }
-  if ADatabase.Driver = dbMySQL then
-    Exit;
+  { and one without a failure }
   Query.SQLDelete.Text := 'delete second';
   AServer.Forget;
   ADatabase.StartTransaction;
@@ -1605,6 +1603,103 @@ begin
   AServer.HasCatalog := False;
 end;
 
+{ RowsAffected is what the statement itself has changed, with a parameter and without, whatever ran before it }
+procedure CheckCounts(AServer: TTransactionServer; ADatabase: TDatabase; const AName: string);
+var
+  Query: TQuery;
+
+  procedure Expect(const ASql: string; AWanted: Integer; const AError: string = '');
+  begin
+    var Told := '';
+    Query.SQL.Text := ASql;
+    if Query.Params.Count > 0 then
+      Query.Params[0].AsInteger := 1;
+    try
+      Query.ExecSQL;
+    except
+      on E: Exception do
+        Told := E.Message;
+    end;
+    Check((Query.RowsAffected = AWanted) and (if AError = '' then Told = '' else Told.Contains(AError)),
+      Format('%s: %s has changed %d', [AName, ASql, AWanted]), Format('%d %s', [Query.RowsAffected, Told]));
+  end;
+
+  { a delta with the program's own statement, which has no parameter: a row that is gone is a conflict, and only that }
+  procedure ExpectDelete(const ASql: string; AIsGone: Boolean);
+  begin
+    var Rows := autofree TMemoryDataSet.Create(nil);
+    Rows.AddField('k', ftInteger);
+    Rows.Open;
+    Rows.AppendRecord([1]);
+    Rows.MergeChangeLog;
+    Rows.First;
+    Rows.Delete;
+    var Saver := autofree TQuery.Create(nil);
+    Saver.Database := ADatabase;
+    Saver.TableName := 'goods';
+    Saver.KeyFields := 'k';
+    Saver.SQLDelete.Text := ASql;
+    var Told := '';
+    try
+      Saver.ApplyDelta(Rows);
+    except
+      on E: Exception do
+        Told := E.ClassName;
+    end;
+    Check((Told <> '') = AIsGone, Format('%s: %s, as SQLDelete', [AName, ASql]), Told);
+  end;
+
+begin
+  Query := autofree TQuery.Create(nil);
+  Query.Database := ADatabase;
+  Expect('update touching 3 where k = :p', 3);
+  Expect('update touching 2', 2);
+  Expect('update touching 0', 0);
+  Expect('insert a', 1);
+  Expect('set nothing', 0);
+  Expect('update touching 3', 3);
+  Expect('update touching 0 where k = :p', 0);
+  { one that fails, with a parameter and without }
+  for var Failing in ['update broken', 'update broken where k = :p'] do
+  begin
+    Expect('update touching 3', 3);
+    Expect(Failing, 0, if ADatabase.Driver = dbMySQL then 'Incorrect integer' else 'invalid input');
+    Expect('set nothing', 0);
+  end;
+  ExpectDelete('delete touching 1', False);
+  Expect('update touching 3', 3);
+  ExpectDelete('delete touching 0', True);
+  Expect('update touching 0', 0);
+  ExpectDelete('delete touching 1', False);
+
+  if ADatabase.Driver <> dbMySQL then
+  begin
+    { the rows it answers with do not hide its count }
+    Expect('update touching 3', 3);
+    Expect('delete touching 2 returning k', 2);
+    Expect('update touching 0', 0);
+    ExpectDelete('delete touching 1 returning k', False);
+    Exit;
+  end;
+
+  { a query has no count of changes }
+  Expect('update touching 3', 3);
+  Expect('select @@answer', -1);
+  { a procedure: without a result set; with one, and then its count; with one, and then the failure of its next statement }
+  Expect('call touching 5', 5);
+  Expect('call shows, touching 4', 4);
+  Expect('call shows, touching 2, :p', 2);
+  Expect('call spoils', 0, 'table is full');
+  Expect('call spoils :p', 0, 'table is full');
+  Expect('update touching 2', 2);
+  { the rows of the procedure are there }
+  Query.SQL.Text := 'call shows, touching 4';
+  Query.Open;
+  Check((Query.RecordCount = 1) and (Query.Fields[0].AsInteger = 1), AName + ': the rows a procedure selects',
+    IntToStr(Query.RecordCount));
+  Query.Close;
+end;
+
 procedure CheckPostgres;
 begin
   var Server := TTransactionServer.Create(TPostgresSession);
@@ -1612,6 +1707,7 @@ begin
     var Database := Connect(dbPostgreSQL, Format('postgresql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]));
     try
       CheckPlain(Server, Database, 'PostgreSQL');
+      CheckCounts(Server, Database, 'PostgreSQL');
       CheckPostgresTables(Server, Database);
       CheckUnknownKeys(Database, 'PostgreSQL', ['5', '(1,2', '(1,2)(', '(1,'')', '0x01']);
       CheckLost(Server, Database, 'PostgreSQL', 'update broken', 'invalid input syntax');
@@ -1831,6 +1927,7 @@ begin
     var Database := Connect(dbMySQL, Format('mysql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]));
     try
       CheckPlain(Server, Database, 'MySQL');
+      CheckCounts(Server, Database, 'MySQL');
       CheckKept(Server, Database, 'MySQL', 'update broken');
       CheckLost(Server, Database, 'MySQL', 'update deadlock', 'Deadlock found');
       CheckApplyInTransaction(Server, Database, 'MySQL', 'delete deadlock', 'Deadlock found', True);

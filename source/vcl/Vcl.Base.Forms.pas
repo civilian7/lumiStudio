@@ -234,6 +234,9 @@ type
     function ModalHost: TWinControl;
     { Esc on a modal form: mrCancel (after its controls: a cancel button takes it first) }
     function DialogKey(AKey: Word): Boolean; override;
+    procedure UnusedEscape; override;
+    { Esc is for the program's handlers first, and ends a modal form when they leave it (UnusedEscape); False: at once }
+    function LooksAtEscape: Boolean; virtual;
     { asked once before a modal form ends, whatever ends it (a button, Esc, its x): OnCloseQuery's answer. ModalResult
       is what it would end with }
     function ModalCloseQuery: Boolean; virtual;
@@ -1358,6 +1361,9 @@ begin
     DestroyWindow(FHandle);
     FHandle := 0;
   end;
+  { Delphi's: what asks for the main form afterwards does not get one that is gone }
+  if Assigned(Application) and (Application.FMainForm = Self) then
+    Application.FMainForm := nil;
   FreeAndNil(FUiCalls);
   FreeAndNil(FConstraints);
   inherited Destroy;
@@ -2190,11 +2196,22 @@ end;
 function TForm.DialogKey(AKey: Word): Boolean;
 begin
   Result := False;
-  if FModal and (AKey = VK_ESCAPE) then
+  if FModal and (AKey = VK_ESCAPE) and not LooksAtEscape then
   begin
     FModalResult := IDCANCEL;
     Result := True;
   end;
+end;
+
+procedure TForm.UnusedEscape;
+begin
+  if FModal then
+    FModalResult := IDCANCEL;
+end;
+
+function TForm.LooksAtEscape: Boolean;
+begin
+  Result := False;
 end;
 
 var

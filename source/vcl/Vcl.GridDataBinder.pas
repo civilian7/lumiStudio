@@ -42,6 +42,7 @@ type
     procedure EditingChanged; override;
     procedure LayoutChanged; override;
     procedure RecordChanged(AField: TField); override;
+    procedure UpdateData; override;
   public
     constructor Create(ABinder: TGridDataBinder);
   end;
@@ -177,6 +178,7 @@ type
     /// <summary>셀을 읽거나 필드에 쓰는 중이 아니면 그리드를 다시 그리도록 요청한다.</summary>
     /// <param name="AField">변경 알림에 포함된 필드. 필드에 관계없이 그리드 전체를 다시 그린다.</param>
     procedure DataLinkRecordChanged(AField: TField);
+    procedure DataLinkUpdateData;
     /// <summary>셀을 읽거나 필드에 쓰는 중이 아니면 편집기 입력을 버리고 그리드를 다시 그리도록 요청한다.</summary>
     procedure DataLinkScrolled;
     /// <summary>데이터셋이 편집·삽입 상태에 들어가거나 나왔다 — 그때의 그리드 행을 적어 둔다.</summary>
@@ -242,6 +244,11 @@ end;
 procedure TGridBinderDataLink.LayoutChanged;
 begin
   FBinder.DataLinkLayoutChanged;
+end;
+
+procedure TGridBinderDataLink.UpdateData;
+begin
+  FBinder.DataLinkUpdateData;
 end;
 
 procedure TGridBinderDataLink.RecordChanged(AField: TField);
@@ -510,6 +517,21 @@ begin
 
   RefreshRowCount;
   RefreshGrid;
+end;
+
+procedure TGridDataBinder.DataLinkUpdateData;
+begin
+  { Post 직전이다: 툴바의 저장은 셀을 떠나지 않은 채 온다. 치던 셀을 넣고, 넣을 수 없으면 옛 값을 저장하지 않게 멈춘다. }
+  if FUpdatingField or FReadingCells then
+  begin
+    Exit;
+  end;
+
+  var LReason: string;
+  if FGrid.InputUnread(LReason) then
+  begin
+    DatabaseError(LReason);
+  end;
 end;
 
 procedure TGridDataBinder.DataLinkRecordChanged(AField: TField);

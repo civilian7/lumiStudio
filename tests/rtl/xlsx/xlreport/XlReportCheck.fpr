@@ -582,6 +582,54 @@ begin
   end;
 end;
 
+// A number cell of Excel shows 15 digits. A longer number is a text cell, so that no digit changes.
+procedure LongNumbersKeepTheirDigits;
+begin
+  var LTable := TMemoryDataSet.Create(nil);
+  var LData := TXLReportData.Create;
+  try
+    LTable.AddField('amt', ftFMTBcd, 4);
+    LTable.AddField('no', ftLargeint);
+    LTable.Open;
+    LTable.Append;
+    LTable.FieldByName('amt').AsString := '12345678901234567.89';
+    LTable.FieldByName('no').AsLargeInt := 1234567890123456789;
+    LTable.Post;
+    LTable.Append;
+    LTable.FieldByName('amt').AsString := '1234567890123.45';
+    LTable.FieldByName('no').AsLargeInt := 123456789012345;
+    LTable.Post;
+
+    var LTpl := OneSheet(Sheet(
+      Row(1, T('A1', '{{#rows}}')) +
+      Row(2, T('A2', '{{amt}}') + T('B2', '{{no}}') + T('C2', '= {{amt}}')) +
+      Row(3, T('A3', '{{/rows}}'))), []);
+
+    var LCheck := procedure(const AName: string; const AOut: string)
+      begin
+        Same(AName + ': a long decimal is text', '12345678901234567.89', CellOf(AOut, 0, 1, 1).Str);
+        Same(AName + ': a long whole number is text', '1234567890123456789', CellOf(AOut, 0, 1, 2).Str);
+        Same(AName + ': in a text', '= 12345678901234567.89', CellOf(AOut, 0, 1, 3).Str);
+        Check(CellOf(AOut, 0, 2, 1).Kind = xckFloat, AName + ': 15 digits are a number');
+        SameNum(AName + ': the number', 1234567890123.45, NumOf(CellOf(AOut, 0, 2, 1)));
+        SameInt(AName + ': the whole number', 123456789012345, CellOf(AOut, 0, 2, 2).Int);
+      end;
+
+    LData.AddDataSet('rows', LTable);
+    var LOut := TempXlsx('out');
+    TXLReport.Generate(LTpl, LData, LOut);
+    LCheck('long numbers', LOut);
+
+    var LJson := LData.ToJsonString;
+    LOut := TempXlsx('out');
+    Generate(LTpl, LJson, LOut);
+    LCheck('long numbers as JSON', LOut);
+  finally
+    LData.Free;
+    LTable.Free;
+  end;
+end;
+
 procedure WorkbookNamesTablesChartsDrawings;
 begin
   var LXml := BandSheetXml.Replace('</worksheet>', '<drawing r:id="rId1"/><tableParts count="1">' +
@@ -919,6 +967,7 @@ begin
     Run('rich text', RichTextKeepsRuns);
     Run('shared formula', SharedFormulaBecomesPlain);
     Run('dataset', DataSetMasterDetailIsReadLive);
+    Run('long numbers', LongNumbersKeepTheirDigits);
     Run('workbook', WorkbookNamesTablesChartsDrawings);
     Run('comments', CommentsFollowCells);
     Run('section', SectionConditionalAndInverted);

@@ -719,6 +719,7 @@ end;
 function ProjectPaths: TStringArray; forward;
 function SourcePaths: TStringArray; forward;
 function IsPassedOver(const AFolder, AFileName: string): Boolean; forward;
+function SourceFileOf(const AFileName: string): string; forward;
 function ProjectSources: TArray<string>; forward;
 function JsonList(const AWords: TArray<string>): TJsonArray; forward;
 function ReadJsonFile(const AFileName: string): TJsonObject; forward;
@@ -784,12 +785,9 @@ begin
           F := ExpandFileName(ADir + F)
         else
         begin
-          for U in SourcePaths do
-            if FileExists(IncludeTrailingPathDelimiter(U) + F) then
-            begin
-              F := ExpandFileName(IncludeTrailingPathDelimiter(U) + F);
-              Break;
-            end;
+          U := SourceFileOf(F);
+          if U <> '' then
+            F := U;
           if (ExtractFileDrive(F) = '') and FileExists(F) then
             F := ExpandFileName(F);
         end;
@@ -2484,11 +2482,13 @@ end;
 
 procedure DeleteAddedPackage(const APackage: TAddedPackage);
 begin
+  { the resources and strings too: lib\win64 goes into the installer whole }
   for var UnitName in PackageUnits(APackage.Source) do
-    for var Extension in ['.ppu', '.o'] do
+    for var Extension in ['.ppu', '.o', '.rsj', '.res', '.obj'] do
       DeleteFile(LibDir + UnitName + Extension);
-  for var Extension in ['.fcp', '.a', '.o', '.ppu', '_all.o', '_all.ppu'] do
+  for var Extension in ['.fcp', '.a', '.o', '.ppu', '.rsj', '.res', '.obj', '_all.o', '_all.ppu'] do
     DeleteFile(LibDir + APackage.Name + Extension);
+  DeleteFile(LibDir + 'libimp' + APackage.Name + '.a');
   for var Folder in [RedistDir, RuntimeDir] do
     for var Extension in ['.fpl', '.dbg'] do
       DeleteFile(Folder + ChangeFileExt(FplName(APackage.Name), Extension));
@@ -2957,6 +2957,48 @@ begin
   end;
 end;
 
+{ Drops the compiled units of out\dcu whose source is in none of ASourceDirs any more (deleted, renamed): the compiler
+  would take them for units delivered without source, and link code that is gone. What lumi makes itself has its source
+  in out\dcu; the units a library delivers without source are in the library's folder, not here. }
+procedure DropGoneUnits(const ASourceDirs: array of string);
+begin
+  var Sources := autofree TStringList.Create;
+  Sources.CaseSensitive := False;
+  Sources.Sorted := True;
+  Sources.Duplicates := dupIgnore;
+  var Found: TSearchRec;
+  for var I := -1 to High(ASourceDirs) do
+  begin
+    var Folder := if I < 0 then DcuDir else IncludeTrailingPathDelimiter(ASourceDirs[I]);
+    if FindFirst(Folder + '*', faAnyFile, Found) <> 0 then
+      Continue;
+    try
+      repeat
+        { a main source too: a package's is compiled to a unit }
+        match LowerCase(ExtractFileExt(Found.Name)) of
+          '.pas', '.pp', '.p', '.fpr', '.fpk', '.lpr', '.dpr', '.dpk': Sources.Add(ChangeFileExt(Found.Name, ''));
+          _: ;
+        end;
+      until FindNext(Found) <> 0;
+    finally
+      FindClose(Found);
+    end;
+  end;
+  if FindFirst(DcuDir + '*.ppu', faAnyFile, Found) <> 0 then
+    Exit;
+  try
+    repeat
+      if Sources.IndexOf(ChangeFileExt(Found.Name, '')) < 0 then
+      begin
+        DeleteFile(DcuDir + Found.Name);
+        DeleteFile(DcuDir + ChangeFileExt(Found.Name, '.o'));
+      end;
+    until FindNext(Found) <> 0;
+  finally
+    FindClose(Found);
+  end;
+end;
+
 procedure PrepareDcu(const ASourceDirs: array of string);
 var
   StampFile, Old, D, F, Embedded, Ppu: string;
@@ -3077,7 +3119,7 @@ var
   NamedStamp: string;
   NamedFiles: TArray<string>;
 
-{ the files of the units the main source names with one ("X in 'below\X.pas'") }
+{ the files of the units the main source, or a unit it uses, names with one ("X in 'below\X.pas'") }
 function NamedFilesOfMain: TArray<string>;
 begin
   if not Assigned(Project) or (JStr(Project, 'main') = '') then
@@ -3086,7 +3128,7 @@ begin
   var Stamp := Main + '|' + IntToStr(FileTime(Main));
   if Stamp <> NamedStamp then
   begin
-    NamedFiles := NamedUnitFiles(Main);
+    NamedFiles := NamedUnitFiles(Main, TArray<string>(ProjectPaths));
     NamedStamp := Stamp;
   end;
   Result := NamedFiles;
@@ -3097,9 +3139,8 @@ begin
   Result := SameText(IncludeTrailingPathDelimiter(ExpandFileName(AOne)), IncludeTrailingPathDelimiter(ExpandFileName(AOther)));
 end;
 
-{ Where the project's sources are: its folder, its "paths", and after them the folders of the units its main source names
-  with a file. The compiler looks for such a file from the folder it runs in (lumi: the output folder), not from the
-  source's; it finds the unit here. }
+{ Where the project's sources are: its folder, its "paths", and after them the folders of the units named with a file.
+  The compiler takes such a unit from its file, whatever comes first here (SourceFileOf, IsPassedOver). }
 function SourcePaths: TStringArray;
 begin
   Result := ProjectPaths;
@@ -3113,40 +3154,41 @@ begin
   end;
 end;
 
-{ AFileName is in a folder of SourcePaths for the units named there, and is not of one: not the project's }
+{ AFileName, in a folder of SourcePaths, is not the project's: of a unit that is named with another file, or in a folder
+  that is there for the units named in it and not of one }
 function IsPassedOver(const AFolder, AFileName: string): Boolean;
 begin
-  for var Folder in ProjectPaths do
-    if SameFolder(Folder, AFolder) then
-      Exit(False);
+  var UnitName := ChangeFileExt(AFileName, '');
   Result := False;
   for var Named in NamedFilesOfMain do
-    if SameFolder(ExtractFilePath(Named), AFolder) then
+    if SameText(ChangeFileExt(ExtractFileName(Named), ''), UnitName) then
     begin
-      if SameText(ChangeFileExt(ExtractFileName(Named), ''), ChangeFileExt(AFileName, '')) then
+      if SameFolder(ExtractFilePath(Named), AFolder) then
         Exit(False);
       Result := True;
     end;
+  if Result then
+    Exit;
+  for var Folder in ProjectPaths do
+    if SameFolder(Folder, AFolder) then
+      Exit(False);
+  Result := True;
 end;
 
-{ A unit the main source names with one file while another of that name comes first: the build would take the other in
-  silence }
-procedure CheckNamedUnits(const AMain: string);
+{ the project's file of that name (SalesU.pas), as the compiler finds it: the one a unit is named with, then the first in
+  SourcePaths; '' none }
+function SourceFileOf(const AFileName: string): string;
 begin
   for var Named in NamedFilesOfMain do
+    if SameText(ExtractFileName(Named), AFileName) then
+      Exit(Named);
+  for var Folder in SourcePaths do
   begin
-    var UnitName := ChangeFileExt(ExtractFileName(Named), '');
-    for var Folder in SourcePaths do
-    begin
-      var First := ExpandFileName(IncludeTrailingPathDelimiter(Folder) + ExtractFileName(Named));
-      if not FileExists(First) then
-        Continue;
-      if not SameText(First, Named) then
-        AddDiag(AMain, 0, 0, 'warning', 'LUMI0089', Format('the unit %s is built from %s, which "paths" finds first, not from %s',
-          [UnitName, First, Named]));
-      Break;
-    end;
+    Result := ExpandFileName(IncludeTrailingPathDelimiter(Folder) + AFileName);
+    if FileExists(Result) then
+      Exit;
   end;
+  Result := '';
 end;
 
 procedure LoadProject;
@@ -3314,6 +3356,8 @@ begin
         Continue;
       try
         repeat
+          if IsPassedOver(Dir, Search.Name) then
+            Continue;
           var UnitPath := IncludeTrailingPathDelimiter(Dir) + Search.Name;
           Lines.LoadFromFile(UnitPath, TEncoding.UTF8);
           for var Linked in UnitFiles(UnitPath, Lines) do
@@ -3342,6 +3386,8 @@ begin
         Continue;
       try
         repeat
+          if IsPassedOver(Dir, Search.Name) then
+            Continue;
           var UnitPath := IncludeTrailingPathDelimiter(Dir) + Search.Name;
           Lines.LoadFromFile(UnitPath, TEncoding.UTF8);
           for var Line in Lines do
@@ -4214,7 +4260,7 @@ end;
 { A build whose inputs have not changed since the last one that succeeded is not run again (Delphi's Compile: the
   compiler would still compile the program and link it - 2 s on a 200-unit project, docs\bench-delphi-2026-12-07.md).
   The inputs: lumi, the compiler and the platform library (LibStamp), the configuration files, the project's options
-  and configuration, every file in the project's folders and the files its main source names with "in". The output
+  and configuration, every file in the project's folders, the folders of the units named with a file among them. The output
   too: another configuration's build (debug, release) writes the same file. "lumi rebuild" builds everything again.
   Recorded in the units' folder (uptodate.json) with the build's diagnostics, which a skipped build reports again. }
 
@@ -4276,8 +4322,6 @@ begin
         end;
       end;
 
-      for var Named in NamedUnitFiles(AMain) do
-        Files.Add(FileStamp(Named));
       { "resources" may be from any folder }
       if Project.Types['resources'] = jdtArray then
         for var I := 0 to Project.A['resources'].Count - 1 do
@@ -4515,7 +4559,7 @@ begin
       { the compiler takes the package's unit: another file of that name in the project's folders would be passed over }
       if IsPackageFileName(Main) then
         Continue;
-      var OwnFile := UnitFileIn(UnitName, SourcePaths);
+      var OwnFile := SourceFileOf(UnitName + '.pas');
       if (OwnFile <> '') and not SameText(OwnFile, UnitFileIn(UnitName, Package.Folders)) then
       begin
         AddDiag(OwnFile, 0, 0, 'error', 'LUMI0021', Format('the unit %s is in the program and, from another file, in the package %s',
@@ -4569,7 +4613,7 @@ begin
         Continue;
       Owners := Owners + [Owner];
       var UsedBy := if User <> '' then User + ' uses ' else 'it uses ';
-      AddDiag(if User <> '' then UnitFileIn(User, SourcePaths) else AMain, 0, 0, 'error', 'LUMI0087',
+      AddDiag(if User <> '' then SourceFileOf(User + '.pas') else AMain, 0, 0, 'error', 'LUMI0087',
         if Owner <> '' then
           Format('%s%s, which is in the package %s: add %s to the requires of %s', [UsedBy, UnitName, Owner, Owner, PackageFile])
         else
@@ -4781,7 +4825,6 @@ begin
   end;
   Phase('read main source');
   CheckModes(SourcePaths);
-  CheckNamedUnits(Main);
   Phase('check modes');
   if ErrorCount > 0 then
     Exit(False);
@@ -4795,6 +4838,8 @@ begin
   if not SyntaxOnly and not RunBuildEvents('preBuild', Main) then
     Exit(False);
   PrepareDcu(SourcePaths);
+  { the folder of the main source: the compiler looks there too }
+  DropGoneUnits(SourcePaths + [ExtractFilePath(ExpandFileName(Main))]);
   { units of the packages of its own from an earlier build, when they were the project's: the packages' are used }
   for var Package in OwnPackages do
     if not SameText(Package.Source, ExpandFileName(Main)) then
@@ -5150,9 +5195,7 @@ begin
   Result := '';
   if AUnitName = '' then
     Exit;
-  for var Folder in [ExcludeTrailingPathDelimiter(ProjectDir)] + SourcePaths do
-    if FileExists(IncludeTrailingPathDelimiter(Folder) + AUnitName + '.pas') then
-      Exit(ExpandFileName(IncludeTrailingPathDelimiter(Folder) + AUnitName + '.pas'));
+  Result := SourceFileOf(AUnitName + '.pas');
 end;
 
 { a line of a source, as a message shows it; '' none }
@@ -6096,6 +6139,17 @@ begin
       Exit(True);
 end;
 
+{ what the program imports of Windows that not every Windows has: it runs here, and may not start elsewhere }
+procedure WarnOfWindows(const AProgram: string; const AModules: TArray<TRuntimeModule>);
+begin
+  for var Module in AModules do
+  begin
+    var Problem := WindowsProblem(Module);
+    if Problem <> '' then
+      AddDiag(AProgram, 0, 0, 'warning', 'LUMI0044', Problem);
+  end;
+end;
+
 { the dist folder: the program with what it runs on, the project's more files, its exclusions gone. False: something
   it runs on is not to be found, or was built from other sources }
 function GatherDist: Boolean;
@@ -6116,10 +6170,15 @@ begin
   { a module that is not found may be one the project adds itself ("files") }
   Result := True;
   var Laid := FilesUnder(PackageDist);
-  for var Module in DeploymentModules(OutputExe, RuntimeDir, Loads) do
+  var Modules := DeploymentModules(OutputExe, RuntimeDir, Loads);
+  WarnOfWindows(OutputExe, Modules);
+  for var Module in Modules do
   begin
     var Problem := ModuleProblem(Module);
     if (Problem = '') or (not Module.Found and HoldsFile(Laid, Module.Name)) then
+      Continue;
+    { the installer of the runtime goes with it: the project's script runs that }
+    if not Module.Found and IsVisualCppRuntime(Module.Name) and HoldsFile(Laid, 'vc_redist.x64.exe') then
       Continue;
     AddDiag(OutputExe, 0, 0, 'error', 'LUMI0040', Problem);
     Result := False;
@@ -6165,12 +6224,14 @@ const
 function GatherModules(const AProgram: string; const ALoads: TArray<string>; const AFolder: string): Boolean;
 begin
   Result := True;
-  for var Module in RuntimeModules(AProgram, RuntimeDir, ALoads) do
+  var Modules := RuntimeModules(AProgram, RuntimeDir, ALoads);
+  WarnOfWindows(AProgram, Modules);
+  for var Module in Modules do
   begin
-    { a database's own client (OCI.dll) is the machine's: wanted when such a database is used }
-    if (Module.Kind = rmWindows) or (not Module.Found and Module.OnDemand and (Module.Kind = rmNative)) then
-      Continue;
     var Problem := ModuleProblem(Module);
+    { a database's own client (OCI.dll) is the machine's: wanted when such a database is used }
+    if (Module.Kind = rmWindows) or (not Module.Found and (Problem = '')) then
+      Continue;
     if Problem <> '' then
     begin
       AddDiag(AProgram, 0, 0, 'error', 'LUMI0040', Problem);
@@ -6649,7 +6710,7 @@ begin
         FindSources(ExpandFileName(Folder), False, Files);
     var Main := ProjectDir + JStr(Project, 'main');
     if FileExists(Main) then
-      for var Name in NamedUnitFiles(Main) do
+      for var Name in NamedFilesOfMain do
         if FileExists(Name) then
           Files.Add(Name);
     Result := Files.ToStringArray;
@@ -9141,6 +9202,22 @@ begin
   end;
 end;
 
+{ lumi imports <folder>: the files there that a clean Windows does not load (LumiDeploy.FolderProblems); exit code 1 when
+  there are any. tools\installer\stage.ps1 checks what goes into the installer with it }
+procedure ImportsCommand;
+begin
+  { how many words is looked at in LumiArguments }
+  if not DirectoryExists(ParamStr(2)) then
+  begin
+    WriteLn('lumi imports: no folder ' + ParamStr(2));
+    Halt(2);
+  end;
+  var Problems := FolderProblems(ExpandFileName(ParamStr(2)));
+  for var Problem in Problems do
+    WriteLn(Problem);
+  Halt(if Length(Problems) > 0 then 1 else 0);
+end;
+
 { lumi form schema [Class ...] | check File.form ... [--json] | fmt File.form ... [--write | --check]:
   the form files without a program built or run - the design host (bin\lumidesign) loads the design packages
   and answers (help/form-syntax.md) }
@@ -9426,6 +9503,8 @@ begin
     DbgCommand;
   if Command = 'form' then
     FormCommand;
+  if Command = 'imports' then
+    ImportsCommand;
   ProjectDir := '';
   CiOptions.Keep := 20;
   CiOptions.TimeoutMinutes := 30;

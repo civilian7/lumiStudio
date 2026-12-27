@@ -504,6 +504,7 @@ static void DescribeOdbcColumns(OdbcStmt* LSt)
         LSt->colSqlTypes = new SQLSMALLINT[LNumCols];
         LSt->colDecimals.assign(LNumCols, -1);
         LSt->colRounded.assign(LNumCols, 0);
+        LSt->colPrecision.assign(LNumCols, 0);
         LSt->rowTexts = new std::wstring[LNumCols];
         LSt->rowBins = new std::string[LNumCols];
         LSt->indicators = new SQLLEN[LNumCols];
@@ -528,6 +529,9 @@ static void DescribeOdbcColumns(OdbcStmt* LSt)
             LSt->colSqlTypes[i] = LDataType;
             if (LDataType == SQL_DECIMAL || LDataType == SQL_NUMERIC)
             {
+                /* the column size of a decimal is its number of digits */
+                LSt->colPrecision[i] = LColSize <= 1000 ? (int)LColSize : 0;
+
                 /* an expression is read-only: what it is written to is not known */
                 SQLLEN LUpdatable = SQL_ATTR_READWRITE_UNKNOWN;
                 SQLColAttributeW(LSt->hStmt, (SQLUSMALLINT)(i + 1), SQL_DESC_UPDATABLE, nullptr, 0, nullptr, &LUpdatable);
@@ -1285,6 +1289,14 @@ int __stdcall LumiOdbc_ColumnRoundedDigits(HOdbcStmt AStmt, int ACol)
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
     if (ACol < 0 || ACol >= LSt->colCount || ACol >= (int)LSt->colRounded.size()) return 0;
     return LSt->colRounded[ACol];
+}
+
+int __stdcall LumiOdbc_ColumnPrecision(HOdbcStmt AStmt, int ACol)
+{
+    if (!AStmt) return 0;
+    auto* LSt = static_cast<OdbcStmt*>(AStmt);
+    if (ACol < 0 || ACol >= LSt->colCount || ACol >= (int)LSt->colPrecision.size()) return 0;
+    return LSt->colPrecision[ACol];
 }
 
 int64_t __stdcall LumiOdbc_ColumnInt64(HOdbcStmt AStmt, int ACol)

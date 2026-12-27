@@ -136,6 +136,15 @@ begin
     end;
 end;
 
+{ A thread's first keyboard state is what the person holds down at that moment, a mouse button too, and no key comes to
+  this desktop that would let it go: each test began with it }
+procedure LetGoOfTheKeys;
+begin
+  var State: TKeyboardState;
+  FillChar(State, SizeOf(State), 0);
+  SetKeyboardState(State);
+end;
+
 function RanOnOwnDesktop(ATest: TTestCase; const ATests: string): Boolean;
 begin
   var Names := ATests.Split([',']);
@@ -143,8 +152,13 @@ begin
   for var Name in Names do
     if SameText(Name.Trim, ATest.TestName) then
       Result := True;
-  if not Result or (GetEnvironmentVariable(MARK) <> '') or IsDebuggerPresent then
+  if not Result or IsDebuggerPresent then
     Exit(False);
+  if GetEnvironmentVariable(MARK) <> '' then
+  begin
+    LetGoOfTheKeys;
+    Exit(False);
+  end;
 
   if not Assigned(Reports) then
     Reports := TStringList.Create;

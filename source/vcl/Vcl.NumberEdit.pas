@@ -264,6 +264,7 @@ type
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     procedure CMSCUIAExpand(var AMsg: TMessage); message CM_SCUIA_EXPAND;
     procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
+    function EnterIsForOpenList: Boolean; override;
   protected
     { 실제로 쓰는 종류·자릿수·범위. DB 판은 직접 준 것이 없으면 필드의 것을 준다. }
     function  EffectiveKind: TNumberKind; virtual;
@@ -404,6 +405,8 @@ type
     procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
     /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
     function FinishEdit: Boolean; override;
+    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    function InputUnread(out AReason: string): Boolean; override;
     /// <summary>열린 계산기에서 친 것은 Enter 처럼 셈해 넣고 닫는다. 이 칸에 담기지 않는 값이면 머문다.</summary>
     function LeaveByKey: Boolean; override;
     /// <summary>증감 단추(<see cref="ShowSpinButtons"/>)가 없는 칸의 위·아래 화살표만 칸을 옮긴다.</summary>
@@ -2430,6 +2433,12 @@ begin
   end;
 end;
 
+function TCustomNumberEdit.InputUnread(out AReason: string): Boolean;
+begin
+  Result := not IsReadOnly and not FinishTyped(False);
+  AReason := if Result then RuleError else '';
+end;
+
 function TCustomNumberEdit.ArrowsLeave: Boolean;
 begin
   Result := not FShowSpinButtons and not CalculatorOpen;
@@ -2522,6 +2531,11 @@ begin
   end;
 end;
 
+function TCustomNumberEdit.EnterIsForOpenList: Boolean;
+begin
+  Result := CalculatorOpen;
+end;
+
 procedure TCustomNumberEdit.CMWantSpecialKey(var AMsg: TWMKey);
 begin
   inherited;
@@ -2572,7 +2586,7 @@ begin
     { 값만 보인다. 저장이나 닫기는 한 번 더 눌러야 한다. }
     if Key = VK_ESCAPE then
     begin
-      UndoEdit;
+      TakeBackEdit;
     end
     else
     if FinishTyped(True) then

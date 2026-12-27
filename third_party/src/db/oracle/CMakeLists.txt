@@ -9,6 +9,8 @@ if(MSVC)
 endif()
 
 set(CMAKE_CXX_STANDARD 17)
+# the static CRT, so that a computer without the Visual C++ runtime loads it: OCI frees what it allocates through its own handles
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "lumioracle: x64 only (configure with -A x64)")

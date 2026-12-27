@@ -110,7 +110,7 @@ type
   /// </summary>
   TPivotEngine = class(TPersistent)
   private type
-    /// <summary>측정 하나의 누적기. 값 종류에 따라 Currency 또는 Double 계열만 쓴다.</summary>
+    /// <summary>측정 하나의 누적기. 값 종류에 따라 Currency, Variant(십진수), Double 가운데 한 계열만 쓴다.</summary>
     TMeasureStore = class
     private
       FKind: TPivotFieldKind;
@@ -129,10 +129,17 @@ type
       MinC: TArray<Currency>;
       /// <summary>슬롯별 최댓값 — Currency 계열.</summary>
       MaxC: TArray<Currency>;
+      /// <summary>슬롯별 합계 — 십진 계열. 십진 Variant 끼리의 계산은 정확하다.</summary>
+      SumD: TArray<Variant>;
+      /// <summary>슬롯별 최솟값 — 십진 계열.</summary>
+      MinD: TArray<Variant>;
+      /// <summary>슬롯별 최댓값 — 십진 계열.</summary>
+      MaxD: TArray<Variant>;
       /// <summary>슬롯별 <b>숫자로 읽힌</b> 값의 개수 — 합계·평균·최솟값·최댓값은 이것을 기준으로 한다.</summary>
       NumCounts: TArray<Integer>;
       /// <summary>측정 값 종류를 받아 빈 누적기를 만든다.</summary>
-      /// <param name="AKind">측정 필드의 값 종류. pfkCurrency 면 Currency 계열, 그 외는 Double 계열로 누적한다</param>
+      /// <param name="AKind">측정 필드의 값 종류. pfkCurrency 면 Currency 계열, pfkDecimal 이면 Variant 계열, 그 외는
+      ///   Double 계열로 누적한다</param>
       constructor Create(AKind: TPivotFieldKind);
       /// <summary>슬롯에 값 하나를 누적한다. NULL 은 호출 전에 걸러야 한다.</summary>
       /// <param name="ASlot">누적 대상 슬롯 인덱스</param>
@@ -144,6 +151,8 @@ type
       /// <summary>이 측정이 Currency 로 누적되는지.</summary>
       /// <returns>Currency 계열이면 True, Double 계열이면 False</returns>
       function  IsCurrency: Boolean;
+      /// <summary>이 측정이 십진 Variant 로 누적되는지.</summary>
+      function  IsDecimal: Boolean;
     end;
 
     /// <summary>행 leaf 하나에 속한 (열 leaf, 슬롯) 쌍.</summary>
@@ -176,6 +185,8 @@ type
       Index: Integer;
       /// <summary>집계값. HasValue 가 False 면 0.</summary>
       Value: Double;
+      /// <summary>집계값 그대로. 정렬은 이것으로 한다.</summary>
+      Raw: Variant;
       /// <summary>집계값이 Null 이 아니었는지.</summary>
       HasValue: Boolean;
     end;
@@ -705,6 +716,7 @@ uses
   System.StrUtils,
   System.SysUtils,
   System.Variants,
+  System.Decimals,
   System.Log,
   System.Lang;
 {$ENDREGION}
@@ -749,7 +761,7 @@ begin
     LNumber := AValue;
   end
   else
-  if not TryStrToFloat(Trim(VarToStr(AValue)), LNumber) then
+  if not TryReadNumber(VarToStr(AValue), LNumber) then
   begin
     Exit;
   end;
@@ -757,6 +769,36 @@ begin
   var LFirst := NumCounts[ASlot] = 0;
   Inc(NumCounts[ASlot]);
 
+  if FKind = pfkDecimal then
+  begin
+    // 십진 Variant 가 아닌 값(다른 원본이 준 글자·날짜)은 수로 바꾼 것을 보탠다. 글자끼리 더하면 이어 붙는다.
+    var LDecimal: Variant := LNumber;
+    if VarIsNumeric(AValue) then
+    begin
+      LDecimal := AValue;
+    end;
+
+    if LFirst then
+    begin
+      SumD[ASlot] := LDecimal;
+      MinD[ASlot] := LDecimal;
+      MaxD[ASlot] := LDecimal;
+    end
+    else
+    begin
+      SumD[ASlot] := SumD[ASlot] + LDecimal;
+      if LDecimal < MinD[ASlot] then
+      begin
+        MinD[ASlot] := LDecimal;
+      end;
+
+      if LDecimal > MaxD[ASlot] then
+      begin
+        MaxD[ASlot] := LDecimal;
+      end;
+    end;
+  end
+  else
   if FKind = pfkCurrency then
   begin
     var LValue: Currency;
@@ -768,7 +810,8 @@ begin
     else
     begin
       { 글자는 적힌 금액 그대로 — Double 을 거치면 큰 금액의 소수가 틀어진다 }
-      if not TryStrToCurr(Trim(VarToStr(AValue)), LValue) then
+      var LExact: TDecimal;
+      if not (TryReadNumber(VarToStr(AValue), LExact) and LExact.TryToCurrency(LValue)) then
         LValue := FloatToCurr(LNumber);
     end;
 
@@ -826,6 +869,15 @@ begin
   { 동적 배열은 SetLength 로 늘어난 새 슬롯을 0 으로 채워준다 }
   SetLength(Counts, ACount);
   SetLength(NumCounts, ACount);
+
+  if IsDecimal then
+  begin
+    SetLength(SumD, ACount);
+    SetLength(MinD, ACount);
+    SetLength(MaxD, ACount);
+    Exit;
+  end;
+
   SetLength(SumF, ACount);
   SetLength(MinF, ACount);
   SetLength(MaxF, ACount);
@@ -838,7 +890,39 @@ function TPivotEngine.TMeasureStore.IsCurrency: Boolean;
 begin
   Result := FKind = pfkCurrency;
 end;
+
+function TPivotEngine.TMeasureStore.IsDecimal: Boolean;
+begin
+  Result := FKind = pfkDecimal;
+end;
 {$ENDREGION}
+
+{ 집계값 둘을 견준다. 십진 Variant 끼리는 끝자리까지, 그 밖은 Double 로. }
+function ComparePivotNumbers(const ALeft, ARight: Variant): Integer;
+begin
+  if VarIsCustom(ALeft) and VarIsCustom(ARight) then
+  begin
+    Exit(if ALeft < ARight then -1 else if ALeft > ARight then 1 else 0);
+  end;
+
+  Result := System.Math.CompareValue(Double(ALeft), Double(ARight));
+end;
+
+{ 십진 합계의 평균. 나눗셈은 끝없이 이어질 수 있으므로 15자리까지, 합계의 소수가 더 길면 그 자리까지 남긴다. }
+function AverageOf(const ASum: Variant; ACount: Integer): Variant;
+begin
+  Result := ASum / ACount;
+
+  var LSum, LAverage: TDecimal;
+  if not (VarIsCustom(ASum) and TryReadNumber(VarToStr(ASum), LSum) and TryReadNumber(VarToStr(Result), LAverage)) then
+  begin
+    Exit;
+  end;
+
+  LAverage := LAverage.Round(Max(LSum.Decimals, 15 - LAverage.IntegerDigits));
+  // 십진 Variant 를 만드는 유닛은 dbrtl 에 있다 — 여기서는 같은 형의 0 에 글을 더해 만든다.
+  Result := (ASum - ASum) + LAverage.ToText(0, FormatSettings.DecimalSeparator);
+end;
 
 {$REGION 'TPivotEngine'}
 constructor TPivotEngine.Create(AOwner: TPersistent);
@@ -927,6 +1011,9 @@ begin
   var LSumC: Currency := 0;
   var LMinC: Currency := 0;
   var LMaxC: Currency := 0;
+  var LSumD: Variant := Null;
+  var LMinD: Variant := Null;
+  var LMaxD: Variant := Null;
   var LHasValue := False;
 
   for var LRowLeaf in ARowLeaves do
@@ -963,6 +1050,29 @@ begin
 
       Inc(LNumCount, LStore.NumCounts[LRef.Slot]);
 
+      if LStore.IsDecimal then
+      begin
+        if not LHasValue then
+        begin
+          LSumD := LStore.SumD[LRef.Slot];
+          LMinD := LStore.MinD[LRef.Slot];
+          LMaxD := LStore.MaxD[LRef.Slot];
+        end
+        else
+        begin
+          LSumD := LSumD + LStore.SumD[LRef.Slot];
+          if LStore.MinD[LRef.Slot] < LMinD then
+          begin
+            LMinD := LStore.MinD[LRef.Slot];
+          end;
+
+          if LStore.MaxD[LRef.Slot] > LMaxD then
+          begin
+            LMaxD := LStore.MaxD[LRef.Slot];
+          end;
+        end;
+      end
+      else
       if LStore.IsCurrency then
       begin
         LSumC := LSumC + LStore.SumC[LRef.Slot];
@@ -1032,6 +1142,11 @@ begin
       end;
     pvgSum:
       begin
+        if LStore.IsDecimal then
+        begin
+          Result := LSumD;
+        end
+        else
         if LStore.IsCurrency then
         begin
           Result := LSumC;
@@ -1043,6 +1158,11 @@ begin
       end;
     pvgAverage:
       begin
+        if LStore.IsDecimal then
+        begin
+          Result := AverageOf(LSumD, LNumCount);
+        end
+        else
         if LStore.IsCurrency then
         begin
           Result := Double(LSumC) / LNumCount;
@@ -1054,6 +1174,11 @@ begin
       end;
     pvgMin:
       begin
+        if LStore.IsDecimal then
+        begin
+          Result := LMinD;
+        end
+        else
         if LStore.IsCurrency then
         begin
           Result := LMinC;
@@ -1065,6 +1190,11 @@ begin
       end;
     pvgMax:
       begin
+        if LStore.IsDecimal then
+        begin
+          Result := LMaxD;
+        end
+        else
         if LStore.IsCurrency then
         begin
           Result := LMaxC;
@@ -1149,6 +1279,7 @@ begin
       var LEntry: TTopEntry;
       LEntry.Index := I;
       LEntry.HasValue := not (VarIsNull(LRaw) or VarIsEmpty(LRaw));
+      LEntry.Raw := LRaw;
 
       if LEntry.HasValue then
       begin
@@ -1189,11 +1320,11 @@ begin
 
         if LDescending then
         begin
-          Result := System.Math.CompareValue(ARight.Value, ALeft.Value);
+          Result := ComparePivotNumbers(ARight.Raw, ALeft.Raw);
         end
         else
         begin
-          Result := System.Math.CompareValue(ALeft.Value, ARight.Value);
+          Result := ComparePivotNumbers(ALeft.Raw, ARight.Raw);
         end;
       end));
 
@@ -2369,7 +2500,7 @@ begin
 
   { (라인 인덱스, 원값) 쌍을 모은다 — 소계·총합계·Null 라인은 곧바로 Null 로 캐시해 두고
     순위 대상에서 뺀다 }
-  var LEntries := TList<TPair<Integer, Double>>.Create;
+  var LEntries := TList<TPair<Integer, Variant>>.Create;
   try
     for var I := 0 to High(FRowLines) do
     begin
@@ -2389,26 +2520,32 @@ begin
         Continue;
       end;
 
-      var LValue: Double := LRaw;
-      LEntries.Add(TPair<Integer, Double>.Create(I, LValue));
+      LEntries.Add(TPair<Integer, Variant>.Create(I, LRaw));
     end;
 
     { 값 내림차순 정렬 — 동점은 같은 순위, 다음 순위는 건너뛴다(1, 1, 3) }
-    LEntries.Sort(TComparer<TPair<Integer, Double>>.Construct(
-      function(const ALeft, ARight: TPair<Integer, Double>): Integer
+    LEntries.Sort(TComparer<TPair<Integer, Variant>>.Construct(
+      function(const ALeft, ARight: TPair<Integer, Variant>): Integer
       begin
-        Result := System.Math.CompareValue(ARight.Value, ALeft.Value);
+        Result := ComparePivotNumbers(ARight.Value, ALeft.Value);
       end));
 
     var LRank := 0;
-    var LPrevValue: Double := 0;
+    var LPrevValue: Variant := 0;
     var LHasPrev := False;
 
     for var I := 0 to LEntries.Count - 1 do
     begin
       var LEntry := LEntries[I];
 
-      if (not LHasPrev) or (not System.Math.SameValue(LEntry.Value, LPrevValue)) then
+      var LTie := LHasPrev;
+      if LTie then
+      begin
+        LTie := if VarIsCustom(LEntry.Value) then LEntry.Value = LPrevValue
+          else System.Math.SameValue(Double(LEntry.Value), Double(LPrevValue));
+      end;
+
+      if not LTie then
       begin
         LRank := I + 1;
       end;
@@ -2476,7 +2613,7 @@ begin
     if (not LProfile.Truncated) and (LRows > 4) and (LCand.Distinct > (LRows * 4) div 5) then
     begin
       { 숫자면 값으로는 여전히 쓸 만하다(금액·수량이 대개 여기 든다). }
-      if LCand.Kind in [pfkNumber, pfkCurrency] then
+      if LCand.Kind in [pfkNumber, pfkCurrency, pfkDecimal] then
       begin
         LMeasures := LMeasures + [LCand];
       end;
@@ -2973,7 +3110,9 @@ begin
   end;
 
   var LIsCurrency := FStores[LMeasure].IsCurrency;
+  var LIsDecimal := FStores[LMeasure].IsDecimal;
   var LSumC: Currency := 0;
+  var LSumD: Variant := 0;
   var LSumF: Double := 0;
 
   { 같은 열의 leaf 행 라인만 축 순서대로 훑어 누적한다. 소계·총합계 라인은 누계 대상에서
@@ -2993,6 +3132,11 @@ begin
 
     if not (VarIsNull(LRaw) or VarIsEmpty(LRaw)) then
     begin
+      if LIsDecimal then
+      begin
+        LSumD := LSumD + LRaw;
+      end
+      else
       if LIsCurrency then
       begin
         var LValue: Currency := LRaw;
@@ -3007,6 +3151,11 @@ begin
 
     var LRunning: Variant;
 
+    if LIsDecimal then
+    begin
+      LRunning := LSumD;
+    end
+    else
     if LIsCurrency then
     begin
       LRunning := LSumC;
@@ -3155,9 +3304,17 @@ end;
 function ComparePivotLabels(const ALeft, ARight: string): Integer;
 begin
   var LLeftNumber, LRightNumber: Double;
-  if TryStrToFloat(ALeft, LLeftNumber) and TryStrToFloat(ARight, LRightNumber) then
+  if TryReadNumber(ALeft, LLeftNumber) and TryReadNumber(ARight, LRightNumber) then
   begin
-    Exit(System.Math.CompareValue(LLeftNumber, LRightNumber));
+    // 15자리를 넘는 수 둘은 Double 로 같아 보일 수 있다 — 그때만 끝자리까지 견준다.
+    Result := System.Math.CompareValue(LLeftNumber, LRightNumber);
+    var LLeftExact, LRightExact: TDecimal;
+    if (Result = 0) and TryReadNumber(ALeft, LLeftExact) and TryReadNumber(ARight, LRightExact) then
+    begin
+      Result := TDecimal.Compare(LLeftExact, LRightExact);
+    end;
+
+    Exit;
   end;
 
   var LLeftDate, LRightDate: TDateTime;
@@ -3176,7 +3333,7 @@ var
   LDescending: Boolean;
   LUseValue: Boolean;
   LKeys: TArray<string>;
-  LValues: TArray<Double>;
+  LValues: TArray<Variant>;
   LHasValues: TArray<Boolean>;
 begin
   if AField.SortKind = pskNone then
@@ -3259,11 +3416,11 @@ begin
         begin
           if LDescending then
           begin
-            Result := System.Math.CompareValue(LValues[ARight], LValues[ALeft]);
+            Result := ComparePivotNumbers(LValues[ARight], LValues[ALeft]);
           end
           else
           begin
-            Result := System.Math.CompareValue(LValues[ALeft], LValues[ARight]);
+            Result := ComparePivotNumbers(LValues[ALeft], LValues[ARight]);
           end;
         end
         else

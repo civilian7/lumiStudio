@@ -153,7 +153,7 @@ type
     procedure CreateControls; override;
     procedure DoShow; override;
     procedure DoStartUp; override;
-    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
     procedure Resize; override;
   public
     /// <summary>창을 띄워 문자를 고르게 합니다 — <b>여러 개를 담을 수 있습니다</b>.</summary>
@@ -598,7 +598,6 @@ begin
   inherited;
 
   Caption := SRes(@STextEditorSymbolDialogCaption);
-  KeyPreview := True;
 end;
 
 procedure TSymbolDialog.CreateControls;
@@ -888,13 +887,14 @@ begin
   LayoutFooter;
 end;
 
-procedure TSymbolDialog.KeyDown(var Key: Word; Shift: TShiftState);
+procedure TSymbolDialog.CMDialogKey(var AMsg: TCMDialogKey);
 begin
-  { Enter 는 「지금 가리키는 글자 담기」다 — 기본 단추로 새어 나가지 않게 폼이 먼저 받는다.
+  { Enter 는 「지금 가리키는 글자 담기」다 — 기본 단추로 새어 나가지 않게 단추들보다 먼저 받는다.
     주의: 담은 것 칸에서 누른 Enter 만은 확인이다 — 거기서 고치던 사람은 끝내려는 것이다. }
-  if (Key = VK_RETURN) and (Shift = []) and not FBasket.Focused then
+  if (AMsg.CharCode = VK_RETURN) and (GetKeyState(VK_SHIFT) >= 0) and (GetKeyState(VK_CONTROL) >= 0) and
+    not FBasket.Focused then
   begin
-    Key := 0;
+    AMsg.Result := 1;
     DoGridChoose(Self);
 
     Exit;

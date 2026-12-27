@@ -154,6 +154,7 @@ struct OracleStmt {
     std::wstring* colNames = nullptr;
     std::wstring* colDeclTypes = nullptr;
     std::vector<int> colRounded;  /* digits before the point the column rounds away: 2 of number(5,-2) */
+    std::vector<int> colPrecision;           /* digits of a decimal; 0 = not known */
 
     /* Column defines */
     OraColDef*   defines = nullptr;

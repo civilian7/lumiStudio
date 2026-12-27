@@ -323,6 +323,7 @@
     "TCustomMaskEdit": {"to": "TMaskEdit"},
     "TCustomTreeView": {"to": "TTreeView"},
     "TCustomListView": {"to": "TListView"},
+    "TCustomTabControl": {"to": "TTabControl", "stays": true},
     "TCustomStatusBar": {"to": "TStatusBar"},
     "TCustomScrollBar": {"to": "TScrollBar"},
     "TCustomImage": {"to": "TImage"},
@@ -563,7 +564,6 @@
       "HotTrack": "drop",
       "TabHeight": {"dropIf": ["0"]},
       "TabWidth": {"dropIf": ["0"]},
-      "OnChange": {"to": "OnTabChange", "params": 2, "check": "its handler has one more parameter, the tab's index"},
       "ActivePageIndex": {"to": "ActiveTabIndex"}
     },
     "TStatusBar": {

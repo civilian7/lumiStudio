@@ -2389,7 +2389,7 @@ function WSASetSocketPeerTargetName(aSocket: SOCKET_; PeerTargetName: PSOCKET_PE
 function WSADeleteSocketPeerTargetName(aSocket: SOCKET_; PeerAddr: PSOCKADDR; PeerAddrLen: Cardinal; aOverlapped: POVERLAPPED; CompletionRoutine: LPWSAOVERLAPPED_COMPLETION_ROUTINE): Integer; overload; stdcall; external 'fwpuclnt.dll' name 'WSADeleteSocketPeerTargetName';
 function WSAImpersonateSocketPeer(aSocket: SOCKET_; PeerAddr: PSOCKADDR; PeerAddrLen: Cardinal): Integer; overload; stdcall; external 'fwpuclnt.dll' name 'WSAImpersonateSocketPeer';
 function WSARevertImpersonation: Integer; overload; stdcall; external 'fwpuclnt.dll' name 'WSARevertImpersonation';
-function SetSocketMediaStreamingMode(value: BOOL): HRESULT; overload; stdcall; external 'windows.networking.dll' name 'SetSocketMediaStreamingMode';
+function SetSocketMediaStreamingMode(value: BOOL): HRESULT; overload; stdcall; external 'windows.networking.dll' name 'SetSocketMediaStreamingMode' delayed;
 function WSCWriteProviderOrder(lpwdCatalogEntryId: PCardinal; dwNumberOfEntries: Cardinal): Integer; overload; stdcall; external 'ws2_32.dll' name 'WSCWriteProviderOrder';
 function WSCWriteNameSpaceOrder(var lpProviderId: TGUID; dwNumberOfEntries: Cardinal): Integer; overload; stdcall; external 'ws2_32.dll' name 'WSCWriteNameSpaceOrder';
 

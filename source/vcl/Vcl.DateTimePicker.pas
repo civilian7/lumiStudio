@@ -111,6 +111,8 @@ type
     FFormat:      string;
     { 검증 — 사유가 있으면 테두리를 status.danger 로 그리고 힌트로 보인다. }
     FErrorText:   string;
+    FLeftUnread:  Boolean;   { 버린 숫자가 있다고 아직 말하지 않았다 — 칸을 떠나며, 또는 Enter 를 받아 버렸다 }
+    FRefusedNow:  Boolean;   { 지금 눌린 키가 값이 되지 않은 숫자에 막혔다 }
     FSavedHint:   TSavedHint;
     FOnValidate:  TValidateInputEvent;
     FRequired:    Boolean;   // 필수 입력 — 테두리를 required.border 색으로, 비었으면 검증 실패
@@ -217,6 +219,8 @@ type
     function  FinishTyping: Boolean;
     /// <summary>다음 숫자를 기다리던 숫자를 버린다.</summary>
     procedure DropTyped;
+    /// <summary>숫자 하나를 받기 직전. 데이터에 이은 칸이 레코드의 편집을 시작한다.</summary>
+    procedure TypingDigit; virtual;
     /// <summary><see cref="DateTime"/> 을 <c>.dfm</c> 에 쓸지 — 누가 대입한 값일 때만.</summary>
     /// <returns>쓸 것이면 True.</returns>
     function  IsDateTimeStored: Boolean; virtual;
@@ -289,6 +293,7 @@ type
     procedure DoEnter; override;
     procedure DoExit; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure KeyUp(var Key: Word; Shift: TShiftState); override;
     { 휠: 포커스를 가진 채로 굴리면 고른 칸의 값을 바꾼다(커서만 얹은 것으로는 바뀌지 않는다) }
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     procedure KeyPress(var Key: Char); override;
@@ -325,6 +330,8 @@ type
     property DroppedDown: Boolean read IsDropdownOpen write SetDroppedDown;
     /// <summary>치던 숫자를 값으로 확정한다. False 면 값이 되지 않아 앞의 값으로 되돌렸다.</summary>
     function FinishEdit: Boolean; override;
+    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    function InputUnread(out AReason: string): Boolean; override;
     /// <summary>열린 달력에서 날을 옮겨 두었으면 그 날을 넣고 달력을 닫는다.</summary>
     function LeaveByKey: Boolean; override;
     /// <summary>이 칸에 온 뒤 고친 것을 고치기 전의 값(빈 칸이었으면 빈 칸)으로 되돌린다.</summary>
@@ -843,6 +850,7 @@ end;
 { 값이나 체크가 바뀐 뒤 — 칸을 다시 만들고 화면과 화면 읽기 프로그램, 필요하면 OnChange 에 알린다. }
 procedure TDateTimePicker.ShowState(AWasChecked, AUser: Boolean);
 begin
+  FLeftUnread := False;
   RebuildSegments;
 
   { 주의: 키·휠·스핀이 전부 여기로 모인다 — 세터에 걸면 사용자 입력을 놓친다. }
@@ -1591,7 +1599,13 @@ begin
     FCalPopup.LeaveByKey;
   end;
 
-  Result := inherited LeaveByKey;
+  Result := inherited LeaveByKey and not FRefusedNow;
+end;
+
+procedure TDateTimePicker.KeyUp(var Key: Word; Shift: TShiftState);
+begin
+  FRefusedNow := False;
+  inherited;
 end;
 
 procedure TDateTimePicker.KeepEdit;
@@ -1631,9 +1645,27 @@ begin
   end;
 end;
 
+function TDateTimePicker.InputUnread(out AReason: string): Boolean;
+begin
+  Result := CanEditFields and (not FinishTyping or FLeftUnread);
+  { 이제 말한다. 다른 칸에 있으면 돌아올 때 지운다(DoEnter) }
+  if Focused then
+  begin
+    FLeftUnread := False;
+  end;
+
+  AReason := if not Result then ''
+    else if FKind = dtkTime then SLangDef('input.time', '시각이 맞지 않습니다. 다시 입력하십시오.')
+    else SLangDef('input.date', '날짜가 맞지 않습니다. 다시 입력하십시오.');
+end;
+
 function TDateTimePicker.FinishEdit: Boolean;
 begin
   Result := FinishTyping and inherited FinishEdit;
+end;
+
+procedure TDateTimePicker.TypingDigit;
+begin
 end;
 
 procedure TDateTimePicker.TypeDigit(ACh: Char);
@@ -1649,6 +1681,8 @@ begin
     Exit;
   end;
 
+  TypingDigit;
+  FLeftUnread := False;
   FTypeBuf := FTypeBuf + ACh;
   var LN   := System.SysUtils.StrToInt(FTypeBuf);
 
@@ -1786,6 +1820,9 @@ end;
 
 procedure TDateTimePicker.DoEnter;
 begin
+  { 보이는 날짜를 보고 있다 }
+  FLeftUnread := False;
+
   { 달력에서 돌아온 것은 새로 온 것이 아니다 }
   if not IsDropdownOpen then
   begin
@@ -1818,8 +1855,9 @@ end;
 
 procedure TDateTimePicker.DoExit;
 begin
-  { OnExit 가 읽는 날짜에 친 숫자가 들어 있도록 먼저 }
-  FinishTyping;
+  { OnExit 가 읽는 날짜에 친 숫자가 들어 있도록 먼저. 값이 되지 않은 숫자는 화면에서 사라지므로 적어 둔다 }
+  FLeftUnread := (not FinishTyping or FLeftUnread) and CanEditFields;
+  FRefusedNow := False;
 
   inherited;
 
@@ -1831,6 +1869,7 @@ end;
 
 procedure TDateTimePicker.KeyDown(var Key: Word; Shift: TShiftState);
 begin
+  FRefusedNow := False;
   inherited;
 
   var LLeaving := FLeavingCalendar;
@@ -1850,6 +1889,9 @@ begin
   begin
     if not FinishTyping then
     begin
+      { 폼의 OnKeyPress 가 같은 Enter 로 다음 칸으로 보내려 한다 — 이 키로는 떠나지 않는다(LeaveByKey) }
+      FRefusedNow := True;
+      FLeftUnread := FLeftUnread or (Key = VK_RETURN);
       Key := 0;
 
       Exit;

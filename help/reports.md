@@ -18,6 +18,25 @@ Report1.ExportExcel('C:\work\ledger.xlsx');
 
 데이터셋이 아닌 자료는 `JsonData`에 JSON으로 넣거나 `OnGetData`에서 더합니다. 템플릿을 파일로 두려면 `Template`을 비우고 `FileName`에 `.lumireport` 파일을 적습니다. 상대 경로는 실행 파일의 폴더에서 찾습니다.
 
+### 앱이 값을 정하기
+
+식에 나온 이름의 값을 코드로 주려면 `OnGetValue`를 씁니다. FastReport의 `OnGetValue`와 같은 일을 합니다.
+
+```pascal
+procedure TForm1.Report1GetValue(ASender: TObject; const AName: string; var AValue: Variant; var AHandled: Boolean);
+begin
+  if SameText(AName, 'company') then
+  begin
+    AValue := Settings.CompanyName;
+    AHandled := True;
+  end;
+end;
+```
+
+- 이름을 찾을 때마다 데이터보다 먼저 부릅니다. `AHandled`를 켜면 데이터에 같은 이름이 있어도 그 값을 쓰고, 켜지 않으면 데이터에서 찾습니다.
+- 행마다 여러 번 불리므로 오래 걸리는 일은 미리 해 둡니다. 인쇄하는 동안 바뀌지 않는 값은 `Parameters`에 넣는 편이 간단합니다.
+- 앱의 코드이므로 lumiReport의 미리보기와 리포트 서버에서는 불리지 않습니다. 그곳에서도 써야 하는 값은 매개변수나 쿼리로 줍니다.
+
 화면이 없는 프로그램에서는 `Vcl.Report` 대신 `Reporting.Engine`과 `Reporting.Pdf`, `Reporting.Excel`을 씁니다. 바코드를 그리려면 `Reporting.Barcode` 유닛을 uses에 넣습니다. 이 유닛은 `reportbarcode` 패키지에 있고 `lumibarcode.dll`이 필요합니다.
 
 ## 폼에 뷰어 놓기
@@ -115,7 +134,7 @@ end;
 |---|---|
 | `table` | 행을 되풀이할 데이터. 비우면 적은 행만 나옵니다 |
 | `kind` | `header`는 다음 쪽에서도 되풀이하고, `data`는 데이터의 행마다, `footer`는 끝에 한 번 나옵니다 |
-| `columnSpan`, `rowSpan` | 셀 병합. 덮인 자리의 셀은 적지 않습니다 |
+| `columnSpan`, `rowSpan` | 셀 병합. 덮인 자리의 셀은 적지 않습니다. 디자이너에서 병합하면 셀마다 있던 글이 줄을 바꿔 이어집니다 |
 | `mergeSame` | 위아래로 값이 같은 셀을 하나로 합칩니다. 왼쪽 열이 바뀌면 끊깁니다 |
 | `mergeBy` | 합칠 때 함께 비교할 식입니다. 이름이 같은 두 거래처를 나누려면 `"mergeBy": "buyer_code"`로 적습니다 |
 | `overflow` | 높이가 늘지 않는 행(`"canGrow": false`)에서 글이 넘칠 때: `cut`은 남는 줄을 버리고, `shrink`는 글자를 60%까지 줄이고, `narrow`는 글자 높이를 두고 너비만 60%까지 좁힙니다(장평). Excel에는 장평이 없어 글자가 작아집니다 |
@@ -158,6 +177,25 @@ end;
 | `stamp` | 셀의 글 끝에 겹칩니다. 누구의 도장인지 적은 `text`가 비면 찍지 않습니다 |
 
 - 항목의 `left`와 `top`은 그 자리에서 옮길 거리입니다.
+
+한 셀에 여러 항목을 두려면 `items`에 적습니다. `left`와 `top`은 셀의 왼쪽 위 모서리에서 잰 거리입니다. `image`, `barcode`, `check`, `stamp`, `text`, `html`, `line`, `shape`, `chart`를 넣을 수 있고, 셀의 글이나 `item`과 함께 써도 됩니다.
+
+```json
+{"type": "table", "table": "items", "width": 60, "height": 32, "columns": [30, 30], "rows": [
+  {"height": 32, "cells": [
+    {"items": [
+      {"type": "image", "left": 1, "top": 1, "width": 28, "height": 18, "value": "photo"},
+      {"type": "text", "left": 1, "top": 20, "width": 28, "height": 5, "text": "{{name}}", "canGrow": true},
+      {"type": "barcode", "left": 1, "top": 26, "width": 28, "height": 5, "text": "{{code}}"}
+    ]},
+    "{{price}}"
+  ]}
+]}
+```
+
+- 항목이 행보다 아래로 내려가면 행이 그만큼 높아집니다. 글이 늘어나면 그 아래 항목도 내려갑니다.
+- Excel과 한글 파일에서 글과 체크 표시는 셀의 글로 들어가고, 그림·바코드·도장·차트는 셀 위에 놓입니다. 셀 안의 선과 도형은 들어가지 않습니다.
+- 표는 셀에 넣을 수 없습니다. 셀을 병합하거나 나누어 만듭니다.
 - 열에는 `width`, `visibleIf`, `format`, `style`과 글꼴·색·선을 적습니다. 행과 셀에 적은 것이 열보다 앞섭니다.
 - `visibleIf`가 거짓인 열은 빠지고, 남은 열이 표의 너비를 비율대로 나눠 갖습니다. 식은 표를 시작할 때 한 번 계산합니다.
 - Excel과 한글에서 체크 상자는 ☑와 ☐ 글자로 들어갑니다.

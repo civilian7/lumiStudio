@@ -223,6 +223,7 @@ resourcestring
   SRuntimeNotFound = '찾지 못함';
   SRuntimeOnDemand = '있음(사용할 때 로드)';
   SRuntimeMismatch = '버전 불일치(%d)';
+  SRuntimeSomeWindows = '일부 Windows에 없음';
   SRuntimeShowWindows = 'Windows 시스템 DLL 표시';
   SRuntimeWithPackages = '런타임 패키지로 빌드';
   SRuntimeStatic = '패키지 없이 빌드';
@@ -1292,7 +1293,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1256] of TResStringItem = (
+  IdeStringItems: array[0..1257] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -1406,6 +1407,7 @@ const
     (Res: @SRuntimeNotFound; Name: 'SRuntimeNotFound'),
     (Res: @SRuntimeOnDemand; Name: 'SRuntimeOnDemand'),
     (Res: @SRuntimeMismatch; Name: 'SRuntimeMismatch'),
+    (Res: @SRuntimeSomeWindows; Name: 'SRuntimeSomeWindows'),
     (Res: @SRuntimeShowWindows; Name: 'SRuntimeShowWindows'),
     (Res: @SRuntimeWithPackages; Name: 'SRuntimeWithPackages'),
     (Res: @SRuntimeStatic; Name: 'SRuntimeStatic'),

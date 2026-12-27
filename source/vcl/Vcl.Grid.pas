@@ -1730,8 +1730,8 @@ type
     FRuleStatsRows: Integer;
     FRuleStatsRulesVer: Cardinal;
     FRuleStatsStamp: Cardinal;
-    { 바닥글 집계 캐시(내부 모드 전용) — 키=컬럼 인덱스. FDataStamp·행 수가 같을 때만 유효하다. }
-    FFooterCache: TDictionary<Integer, string>;
+    { 바닥글 집계 캐시(내부 모드 전용) — 키=컬럼 인덱스, 값=집계 글과 세지 못한 셀 수. FDataStamp·행 수가 같을 때만 유효하다. }
+    FFooterCache: TDictionary<Integer, TPair<string, Integer>>;
     FFooterCacheRows: Integer;
     FFooterCacheStamp: Cardinal;
     { 가상 모드에서도 바닥글 값을 캐시하는가. 값을 쥔 쪽이 바뀔 때마다 NotifyDataChanged 로 알려 줄 때만 켠다. }
@@ -1916,7 +1916,8 @@ type
     ///   캐시하지 않는다.
     /// </remarks>
     function CalcFooterValue(ACol: Integer): string;
-    function ComputeFooterValue(ACol: Integer): string;
+    function ComputeFooterValue(ACol: Integer; out AUnread: Integer): string;
+    function ReadFooter(ACol: Integer; out AUnread: Integer): string;
     /// <summary>내부 데이터나 보기(필터·그룹·열)가 바뀌었음을 표시합니다 — 파생 캐시를 낡게 합니다.</summary>
     /// <remarks>
     ///   주의: <b>행·셀을 바꾸는 경로는 반드시 이것을 부른다.</b> 빠지면 바닥글이 옛 합계를 보인다.
@@ -1981,7 +1982,6 @@ type
     procedure PaintGroupByBox;
     procedure SetShowGroupByBox(AValue: Boolean);
     procedure SetShowGroupSummaries(AValue: Boolean);
-    function CanEdit: Boolean;
     /// <summary>그 셀의 체크를 눌러 바꿀 수 있는지.</summary>
     /// <remarks>
     ///   주의: <b>편집 가능 여부와 별개</b>다. 고르기용 체크는 편집이 아니라서, 조회 전용
@@ -2851,13 +2851,19 @@ type
     procedure DoExit; override;
     function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    /// <summary>
+    ///   그리드가 키로 하는 일(칸 옮기기·편집 열기·지우기 …). <c>KeyDown</c> 이 <c>OnKeyDown</c> 을 부른 <b>뒤</b>에 온다 — 핸들러가
+    ///   <c>Key</c> 를 0 으로 만들었거나 포커스를 옮겼으면 오지 않는다. 파생 그리드의 제 키도 여기에 둔다.
+    /// </summary>
+    procedure TakeGridKey(var Key: Word; Shift: TShiftState); virtual;
+    /// <summary>지금 칸의 글자를 고칠 수 있는가. False 면 편집기를 열지 않는다.</summary>
+    function CanEdit: Boolean; virtual;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     function  KeepsFontOffsets: Boolean; override;
     procedure Paint; override;
     procedure Resize; override;
-    procedure WndProc(var Message: TMessage); override;
 
     /// <summary>
     ///   현재 행(Row)을 변경합니다. 서브클래스(예: data-aware 그리드)에서
@@ -3084,6 +3090,8 @@ type
     function TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean; override;
     { 고치던 칸을 확정한다. False 면 값이 거부되어 편집기가 남았다. }
     function FinishEdit: Boolean; override;
+    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    function InputUnread(out AReason: string): Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -3626,7 +3634,14 @@ type
     property Cells[ACol, ARow: Integer]: string read GetCell write SetCell;
     /// <summary>컬럼의 바닥글 집계 값(합계·평균 등). 집계가 없는 컬럼은 빈 문자열.</summary>
     /// <param name="ACol">컬럼 인덱스.</param>
+    /// <remarks>
+    ///   숫자는 <c>TryReadNumber</c> 로 읽는다("1,234" 도 1234). 필터를 지난 모든 행이 대상이고, 그룹을 접어도 바뀌지
+    ///   않는다. 숫자로 읽지 못한 셀은 빠진다 — 몇 개인지는 <see cref="FooterUnreadCount"/>.
+    /// </remarks>
     function  FooterValue(ACol: Integer): string;
+    /// <summary>글이 있는데 숫자로 읽지 못해 바닥글 집계(합계·평균·최대·최소)에서 빠진 셀의 수. 빈 셀은 세지 않는다.</summary>
+    /// <param name="ACol">컬럼 인덱스.</param>
+    function  FooterUnreadCount(ACol: Integer): Integer;
     /// <summary>그리드 밖에 있는 데이터(가상 모드)가 바뀌었음을 알린다 — 캐시해 둔 집계를 버리게 한다.</summary>
     /// <remarks>다시 그리지는 않는다. 화면도 바꾸려면 <c>Invalidate</c> 를 함께 부른다.</remarks>
     procedure NotifyDataChanged;
@@ -6011,7 +6026,7 @@ begin
   FShowDetailHeader := True;
   FStyleRules := TGridStyleRules.Create(Self);
   FRuleStatsCache := TDictionary<Integer, TRuleStats>.Create;
-  FFooterCache := TDictionary<Integer, string>.Create;
+  FFooterCache := TDictionary<Integer, TPair<string, Integer>>.Create;
   FFooterCacheRows := -1;
   FHeaderCheckCache := TDictionary<Integer, Integer>.Create;
   FHeaderCheckRows := -1;
@@ -7091,6 +7106,12 @@ begin
   end;
 end;
 
+{ 값이 없는 셀 — 비었거나 공백뿐이거나 NULL 표시 }
+function IsBlankCellText(const AText: string): Boolean;
+begin
+  Result := (AText = NullMarker) or (AText.Trim = '');
+end;
+
 function TCustomGrid.FooterValue(ACol: Integer): string;
 begin
   Result := CalcFooterValue(ACol);
@@ -7109,12 +7130,23 @@ begin
     Exit(FColumns[ACol].FooterText);
   end;
 
+  var LUnread: Integer;
+  Result := ReadFooter(ACol, LUnread);
+end;
+
+function TCustomGrid.FooterUnreadCount(ACol: Integer): Integer;
+begin
+  ReadFooter(ACol, Result);
+end;
+
+function TCustomGrid.ReadFooter(ACol: Integer; out AUnread: Integer): string;
+begin
   if (FDataMode <> gdmInternal) and not FFooterCacheInVirtualMode then
   begin
-    Exit(ComputeFooterValue(ACol));
+    Exit(ComputeFooterValue(ACol, AUnread));
   end;
 
-  var LRows := GetRowCount;
+  var LRows := FSortMap.Count;
   if (FFooterCacheStamp <> FDataStamp) or (FFooterCacheRows <> LRows) then
   begin
     FFooterCache.Clear;
@@ -7122,13 +7154,15 @@ begin
     FFooterCacheRows := LRows;
   end;
 
-  if FFooterCache.TryGetValue(ACol, Result) then
+  var LCached: TPair<string, Integer>;
+  if not FFooterCache.TryGetValue(ACol, LCached) then
   begin
-    Exit;
+    LCached.Key := ComputeFooterValue(ACol, LCached.Value);
+    FFooterCache.Add(ACol, LCached);
   end;
 
-  Result := ComputeFooterValue(ACol);
-  FFooterCache.Add(ACol, Result);
+  AUnread := LCached.Value;
+  Result := LCached.Key;
 end;
 
 procedure TCustomGrid.DataChanged;
@@ -7136,58 +7170,46 @@ begin
   Inc(FDataStamp);
 end;
 
-function TCustomGrid.ComputeFooterValue(ACol: Integer): string;
-var
-  LCount, I, LRowCount: Integer;
-  LSum, LVal: Double;
-  LMin, LMax: Double;
-  LText: string;
-  LFirst: Boolean;
+function TCustomGrid.ComputeFooterValue(ACol: Integer; out AUnread: Integer): string;
 begin
   Result := '';
+  AUnread := 0;
   if (ACol < 0) or (ACol >= FColumns.Count) then
     Exit;
 
   var LFunc := FColumns[ACol].FooterFunction;
-  if LFunc = ffNone then
+  if (LFunc = ffNone) or (FSortMap.Count = 0) then
     Exit;
 
-  LRowCount := GetRowCount;
-  if LRowCount = 0 then
-    Exit;
-
+  { 주의: 화면 행이 아니라 데이터 행(FSortMap — 필터를 지난 모든 행)을 돈다. 화면 행을 돌면 그룹을 접을 때마다
+    전체 합계가 접은 만큼 작아진다. }
   if LFunc = ffCount then
   begin
-    LCount := 0;
-    for I := 0 to LRowCount - 1 do
-    begin
-      if IsGrouped and IsGroupRow(I) then
-        Continue;
-      Inc(LCount);
-    end;
-    Result := IntToStr(LCount);
-    Exit;
+    Exit(IntToStr(FSortMap.Count));
   end;
 
   { Sum/Average/Max/Min: 숫자 값 필요 }
-  LCount := 0;
-  LSum := 0;
-  LMin := MaxDouble;
-  LMax := -MaxDouble;
-  LFirst := True;
-
-  for I := 0 to LRowCount - 1 do
+  var LCount := 0;
+  var LSum: Double := 0;
+  var LMin: Double := 0;
+  var LMax: Double := 0;
+  for var I := 0 to FSortMap.Count - 1 do
   begin
-    LText := GetCell(ACol, MapRow(I));
-    if TryStrToFloat(LText, LVal) then
+    var LText := GetCell(ACol, FSortMap[I]);
+    var LVal: Double;
+    if TryReadNumber(LText, LVal) then
     begin
-      Inc(LCount);
-      LSum := LSum + LVal;
-      if LFirst or (LVal < LMin) then
+      if (LCount = 0) or (LVal < LMin) then
         LMin := LVal;
-      if LFirst or (LVal > LMax) then
+      if (LCount = 0) or (LVal > LMax) then
         LMax := LVal;
-      LFirst := False;
+      LSum := LSum + LVal;
+      Inc(LCount);
+    end
+    else
+    if not IsBlankCellText(LText) then
+    begin
+      Inc(AUnread);
     end;
   end;
 
@@ -9775,13 +9797,16 @@ begin
 end;
 
 type
+  TNumberCellKind = (nckBlank, nckNumber, nckText);
+
   /// <summary>정렬 키 한 개의 행별 사전 추출값 — 인덱스 = 데이터 행.</summary>
+  /// <remarks>숫자 열의 순서: 빈 셀, 숫자(값 순), 숫자로 읽지 못한 글(글자 순).</remarks>
   TSortKeyColumn = record
     IsNumber: Boolean;
     Ascending: Boolean;
     Col: Integer;
     Texts: TArray<string>;
-    HasNum: TArray<Boolean>;
+    Kinds: TArray<TNumberCellKind>;
     Nums: TArray<Double>;
   end;
 
@@ -9789,9 +9814,9 @@ type
 ///   정렬 비교자가 쓸 셀 글자·숫자를 행마다 <b>한 번만</b> 뽑아 둡니다(Schwartzian).
 /// </summary>
 /// <remarks>
-///   주의: 비교할 때마다 GetCell 두 번 + TryStrToFloat 두 번을 부르면 — 10만 행 숫자 정렬
+///   주의: 비교할 때마다 GetCell 두 번 + TryReadNumber 두 번을 부르면 — 10만 행 숫자 정렬
 ///   한 번에 비교가 약 200만 번이다. 비교 결과는 셀을 직접 비교한 것과 <b>똑같이</b> 나오게
-///   뽑으므로(같은 TryStrToFloat·같은 CompareText) 같은 정렬 알고리즘이면 순서도 같다.
+///   뽑으므로(같은 TryReadNumber·같은 CompareText) 같은 정렬 알고리즘이면 순서도 같다.
 /// </remarks>
 function BuildSortKeyColumns(AGrid: TCustomGrid; const AKeys: TArray<TSortKey>;
   AMap: TList<Integer>): TArray<TSortKeyColumn>;
@@ -9815,7 +9840,7 @@ begin
     SetLength(Result[K].Texts, LSize);
     if Result[K].IsNumber then
     begin
-      SetLength(Result[K].HasNum, LSize);
+      SetLength(Result[K].Kinds, LSize);
       SetLength(Result[K].Nums, LSize);
     end;
 
@@ -9831,7 +9856,8 @@ begin
       Result[K].Texts[LRow] := LText;
       if Result[K].IsNumber then
       begin
-        Result[K].HasNum[LRow] := TryStrToFloat(LText, Result[K].Nums[LRow]);
+        Result[K].Kinds[LRow] := if TryReadNumber(LText, Result[K].Nums[LRow]) then nckNumber else
+          if IsBlankCellText(LText) then nckBlank else nckText;
       end;
     end;
   end;
@@ -9840,7 +9866,13 @@ end;
 /// <summary>사전 추출값으로 한 키를 비교합니다 — 방향(오름·내림)은 적용하지 않습니다.</summary>
 function CompareRowSortKey(const AKey: TSortKeyColumn; ALeft, ARight: Integer): Integer;
 begin
-  if AKey.IsNumber and AKey.HasNum[ALeft] and AKey.HasNum[ARight] then
+  { 주의: 숫자끼리는 값으로, 글과는 글자로 견주면 순서가 돌아(9 < 10 < "1개" < 9) 숫자들까지 섞인다. }
+  if AKey.IsNumber and (AKey.Kinds[ALeft] <> AKey.Kinds[ARight]) then
+  begin
+    Result := Ord(AKey.Kinds[ALeft]) - Ord(AKey.Kinds[ARight]);
+  end
+  else
+  if AKey.IsNumber and (AKey.Kinds[ALeft] = nckNumber) then
   begin
     var LValA := AKey.Nums[ALeft];
     var LValB := AKey.Nums[ARight];
@@ -10638,7 +10670,7 @@ begin
   case AColumn.ColumnType of
     ctNumber:
     begin
-      if TryStrToFloat(AValue, LFloat) then
+      if TryReadNumber(AValue, LFloat) then
         Result := FormatFloat(LFormat, LFloat);
     end;
 
@@ -12798,14 +12830,33 @@ begin
       begin
         { 변경 추적 }
         LOldValue := GetCell(LCol, LDataRow);
-        if FChangeTracker <> nil then
-        begin
-          FChangeTracker.TrackCellChange(LCol, LDataRow, LOldValue, LNewValue);
-        end;
 
         BeginUndoBatch;
         try
-          SetCell(LCol, LDataRow, LNewValue);
+          { 값이 들어가지 않으면(필드의 OnValidate, 앱의 OnSetCellText) 검증이 거부했을 때처럼 편집기를 친 글과 함께
+            열어 둔다. 닫으면 친 것이 말없이 사라진다. }
+          try
+            SetCell(LCol, LDataRow, LNewValue);
+          except
+            on E: Exception do
+            begin
+              if (FEditSession = LSession) and (FActiveEditor = LEditor) and not (csDestroying in ComponentState) then
+              begin
+                FEditing := True;
+                FEditErrorText := E.Message;
+                RefocusEditor;
+                Invalidate;
+              end;
+
+              raise;
+            end;
+          end;
+
+          if FChangeTracker <> nil then
+          begin
+            FChangeTracker.TrackCellChange(LCol, LDataRow, LOldValue, LNewValue);
+          end;
+
           DoEditCommitted(LCol, LDataRow, LOldValue, LNewValue);
 
           { 주의: 자동 병합된 칸은 <b>범위의 모든 행</b>에 같은 값을 쓴다 — 앵커만 바꾸면 그 순간
@@ -14460,27 +14511,6 @@ begin
   begin
     AMsg.Result := 1;
     Exit;
-  end;
-
-  inherited;
-end;
-
-procedure TCustomGrid.WndProc(var Message: TMessage);
-var
-  LKey: Word;
-  LShift: TShiftState;
-begin
-  { VK_RETURN을 KeyPreview보다 먼저 처리 — OnKeyDown에 전달 }
-  if (Message.Msg = WM_KEYDOWN) and (TWMKeyDown(Message).CharCode = VK_RETURN) then
-  begin
-    if Assigned(OnKeyDown) then
-    begin
-      LKey := TWMKeyDown(Message).CharCode;
-      LShift := KeyDataToShiftState(TWMKeyDown(Message).KeyData);
-      OnKeyDown(Self, LKey, LShift);
-      if LKey = 0 then
-        Exit;
-    end;
   end;
 
   inherited;
@@ -17357,23 +17387,38 @@ begin
 end;
 
 procedure TCustomGrid.KeyDown(var Key: Word; Shift: TShiftState);
-var
-  LNewRow, LNewCol, LRowCount: Integer;
-  LShift, LCtrl: Boolean;
 begin
   { 글쇠로 고치거나 옮기면 풍선은 걷는다(마우스가 다시 움직이면 다시 뜬다) }
   ShowCellHintAt(-1, -1, '');
 
-  if FEditing then
-  begin
-    inherited;
-    Exit;
-  end;
-
-  if FLoading then
+  if FLoading and not FEditing then
   begin
     Key := 0;
 
+    Exit;
+  end;
+
+  { 주의: 앱의 OnKeyDown 이 먼저, 키 하나에 한 번이다(델파이와 같다). 그리드가 먼저 하면 핸들러는 이미 옮겨 간 줄을 보고,
+    그리드가 쓴 키는 0 으로 온다. }
+  var LHadFocus := Focused;
+  inherited;
+
+  { 핸들러가 다음 칸으로 보냈으면 이 그리드의 키가 아니다 — 편집기를 열면 포커스를 도로 가져온다 }
+  if (Key = 0) or (LHadFocus and not Focused) then
+  begin
+    Exit;
+  end;
+
+  TakeGridKey(Key, Shift);
+end;
+
+procedure TCustomGrid.TakeGridKey(var Key: Word; Shift: TShiftState);
+var
+  LNewRow, LNewCol, LRowCount: Integer;
+  LShift, LCtrl: Boolean;
+begin
+  if FEditing then
+  begin
     Exit;
   end;
 
@@ -17881,11 +17926,8 @@ begin
     DoSelectionChanged;
   end;
 
-  var LPressed := Key;
-  inherited;
-
-  { 앱의 OnKeyDown 이 쓰지 않은 F4·Alt+↓ }
-  if (LPressed <> 0) and (Key = LPressed) and (((Key = VK_F4) and (Shift * [ssShift, ssCtrl, ssAlt] = [])) or
+  { F4·Alt+↓: 칸의 목록을 펼친다 }
+  if (((Key = VK_F4) and (Shift * [ssShift, ssCtrl, ssAlt] = [])) or
     ((Key = VK_DOWN) and (Shift * [ssShift, ssCtrl, ssAlt] = [ssAlt]))) and OpenCellByKey then
   begin
     Key := 0;
@@ -20208,7 +20250,7 @@ begin
       if LVal = NullMarker then
         LVal := '';
 
-      if TryStrToFloat(LVal, LNum) then
+      if TryReadNumber(LVal, LNum) then
       begin
         LValues.Add(LNum);
 
@@ -20315,7 +20357,7 @@ begin
     if LVal = NullMarker then
       LVal := '';
 
-    if not TryStrToFloat(LVal, LNum) then
+    if not TryReadNumber(LVal, LNum) then
       Continue;
 
     { 비율 계산 — min=max 이면 1.0 }
@@ -20466,7 +20508,7 @@ begin
       if not LStats.HasNumeric then
         Continue;
 
-      if not TryStrToFloat(LTestVal, LNum) then
+      if not TryReadNumber(LTestVal, LNum) then
         Continue;
 
       var LT: Double;
@@ -20496,7 +20538,7 @@ begin
       if not LStats.HasNumeric then
         Continue;
 
-      if not TryStrToFloat(LTestVal, LNum) then
+      if not TryReadNumber(LTestVal, LNum) then
         Continue;
 
       var LTopMatch: Boolean;
@@ -20553,7 +20595,7 @@ begin
     else
     begin
       { 수치 비교 가능하면 수치로, 아니면 문자열 대소문자 무시 비교 }
-      LIsNum := TryStrToFloat(LTestVal, LNum) and TryStrToFloat(LRule.Value1, LNum1);
+      LIsNum := TryReadNumber(LTestVal, LNum) and TryReadNumber(LRule.Value1, LNum1);
 
       case LRule.Operator of
         gcoEqual:
@@ -20630,7 +20672,7 @@ begin
 
         gcoBetween:
           begin
-            LIsNum2 := LIsNum and TryStrToFloat(LRule.Value2, LNum2);
+            LIsNum2 := LIsNum and TryReadNumber(LRule.Value2, LNum2);
             if LIsNum2 then
             begin
               { 역순 입력(Value1>Value2)도 허용 — 경계 정규화 }
@@ -20763,7 +20805,7 @@ begin
     var LMinV := FColumns[ACol].MinValue;
     var LMaxV := FColumns[ACol].MaxValue;
     var LCurV: Double;
-    if not TryStrToFloat(LText, LCurV) then
+    if not TryReadNumber(LText, LCurV) then
       LCurV := LMinV;
     LCurV := Max(LMinV, Min(LMaxV, LCurV));
     var LRange := LMaxV - LMinV;
@@ -24038,6 +24080,30 @@ begin
   Result := LKey = 0;
 end;
 
+function TCustomGrid.InputUnread(out AReason: string): Boolean;
+begin
+  { 치던 셀을 먼저 확정해 본다. 거부된 셀도 다시 본다 — 그 사이에 고쳤을 수 있다 }
+  if FEditing and not EditorHasPopup then
+  begin
+    try
+      FinishEdit;
+    except
+      { 셀에 들어가지 않으면(필드의 OnValidate) 편집기가 까닭과 함께 남는다 }
+      if not FEditing or (FEditErrorText = '') then
+      begin
+        raise;
+      end;
+    end;
+  end;
+
+  Result := FEditing and not EditorHasPopup;
+  AReason := '';
+  if Result then
+  begin
+    AReason := if FEditErrorText <> '' then FEditErrorText else SLangDef('grid.edit.invalid', '값이 올바르지 않습니다');
+  end;
+end;
+
 function TCustomGrid.FinishEdit: Boolean;
 begin
   if FEditing and not EditorHasPopup then
@@ -25011,7 +25077,7 @@ begin
 
             Inc(LAcc.Count);
             var LCellVal: Double;
-            if TryStrToFloat(GetCell(LAggCol, LDataRow), LCellVal) then
+            if TryReadNumber(GetCell(LAggCol, LDataRow), LCellVal) then
             begin
               if LAcc.NumCount = 0 then
               begin

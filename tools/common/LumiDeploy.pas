@@ -34,6 +34,8 @@ type
     { names its importers want that this package does not export: built from other sources (0xC0000139 at the start) }
     MissingNames: Integer;
     NeededBy: TArray<string>;
+    { those of NeededBy whose import tables name it: Windows does not load them without it }
+    ImportedBy: TArray<string>;
   end;
 
 { the packages and libraries a program runs on, theirs after them, looked for beside the program, in ABin, then in
@@ -49,8 +51,22 @@ function DeploymentModules(const AProgram, ABin: string; const ALoaded: TArray<s
 
 { why a program cannot be given to others with AModule as it is, '' when it can: it is not found, or it was built from
   other sources. A native library that is loaded only when it is used may be the computer's own (a database's client,
-  OCI.dll) }
+  OCI.dll). The Visual C++ runtime is not Windows' own, though a computer that builds programs has it in System32: it
+  is not found when it is neither beside the program nor in ABin }
 function ModuleProblem(const AModule: TRuntimeModule): string;
+
+{ a library of the Visual C++ Redistributable (vcruntime140.dll, msvcp140.dll ...), which a clean Windows does not have }
+function IsVisualCppRuntime(const AName: string): Boolean;
+
+{ why the modules that import AModule, a library of Windows, are not loaded by every Windows a program may run on
+  (Windows 10 1809 and Windows Server 2019 on, Server Core too: WindowsLibraries.inc), '' when they are. Declared
+  "delayed", or loaded by name, it is asked for only when it is used }
+function WindowsProblem(const AModule: TRuntimeModule): string;
+
+{ the programs, packages and libraries in AFolder and its subfolders that a clean Windows does not load, one line for each
+  library that is neither beside its importer (or in a folder over it) nor on every Windows: what an installation's folder
+  is checked with }
+function FolderProblems(const AFolder: string): TArray<string>;
 
 { where a deployed file goes under a folder: the program's folder keeps its layout, bin's modules go beside the
   program }
@@ -67,6 +83,13 @@ implementation
 
 uses
   LumiAbi, LumiPe;
+
+const
+{$I WindowsLibraries.inc}
+
+  { the names of the Visual C++ Redistributable's libraries begin so (mfc42.dll and msvcrt.dll are Windows' own) }
+  VisualCppRuntime: array[0..13] of string = ('vcruntime', 'msvcp1', 'msvcp7', 'msvcp8', 'msvcp9', 'msvcr1', 'msvcr7',
+    'msvcr8', 'msvcr9', 'concrt', 'vccorlib', 'vcomp', 'vcamp', 'mfc1');
 
 function FilesUnder(const AFolder: string): TArray<string>;
 var
@@ -154,12 +177,87 @@ begin
   Result := RuntimeModules(AProgram, ABin, Loaded + ALoaded);
 end;
 
+function IsVisualCppRuntime(const AName: string): Boolean;
+begin
+  Result := False;
+  { msvcp110_win.dll is Windows' }
+  if AName.EndsWith('_win.dll', True) then
+    Exit;
+  for var Prefix in VisualCppRuntime do
+    if AName.StartsWith(Prefix, True) then
+      Exit(True);
+end;
+
+{ whether every Windows has the library, and why not }
+function OnEveryWindows(const AName: string; out AReason: string): Boolean;
+begin
+  AReason := '';
+  for var Known in AlwaysThere do
+    if (if Known.EndsWith('*') then AName.StartsWith(Copy(Known, 1, Length(Known) - 1), True) else SameText(AName, Known)) then
+      Exit(True);
+  for var Index := 0 to High(NotAlwaysThere) do
+    if SameText(AName, NotAlwaysThere[Index, 0]) then
+      AReason := NotAlwaysThere[Index, 1];
+  if AReason = '' then
+    AReason := 'not known to be on every Windows';
+  Result := False;
+end;
+
+function WindowsProblem(const AModule: TRuntimeModule): string;
+begin
+  var Reason: string;
+  Result := '';
+  if (AModule.Kind = rmWindows) and (Length(AModule.ImportedBy) > 0) and not OnEveryWindows(AModule.Name, Reason) then
+    Result := Format('%s: %s. Without it Windows does not load %s', [AModule.Name, Reason, string.Join(', ', AModule.ImportedBy)]);
+end;
+
+{ AName beside AFileName, or in a folder over that one, AFolder at the top: a package in a subfolder (a service, a component's
+  design package) runs on the modules of the program that loads it }
+function IsWithin(const AName, AFileName, AFolder: string): Boolean;
+begin
+  var Folder := ExtractFilePath(AFileName);
+  while Length(Folder) >= Length(AFolder) do
+  begin
+    if FileExists(Folder + AName) then
+      Exit(True);
+    Folder := ExtractFilePath(ExcludeTrailingPathDelimiter(Folder));
+  end;
+  Result := False;
+end;
+
+function FolderProblems(const AFolder: string): TArray<string>;
+begin
+  Result := nil;
+  var Folder := IncludeTrailingPathDelimiter(ExpandFileName(AFolder));
+  for var FileName in FilesUnder(Folder) do
+  begin
+    var Extension := LowerCase(ExtractFileExt(FileName));
+    var Sizes: TPeSizes;
+    if ((Extension <> '.exe') and (Extension <> '.dll') and (Extension <> '.fpl')) or not ReadPeSizes(FileName, Sizes) then
+      Continue;
+    var Delayed: TStringArray;
+    for var Name in ReadImportModules(FileName, Delayed) do
+    begin
+      var Reason: string;
+      if IsWithin(Name, FileName, Folder) or OnEveryWindows(Name, Reason) then
+        Continue;
+      if IsVisualCppRuntime(Name) then
+        Reason := 'of the Visual C++ Redistributable, not of Windows'
+      else if SameText(ExtractFileExt(Name), '.fpl') then
+        Reason := 'a package that is not there';
+      Result := Result + [Format('%s imports %s: %s', [FileName, Name, Reason])];
+    end;
+  end;
+end;
+
 function ModuleProblem(const AModule: TRuntimeModule): string;
 begin
   Result := '';
   if not AModule.Found then
   begin
-    if (AModule.Kind <> rmNative) or not AModule.OnDemand then
+    if IsVisualCppRuntime(AModule.Name) then
+      Result := AModule.Name + ' is not beside the program: it is of the Visual C++ Redistributable, not of Windows'
+    else if (AModule.Kind <> rmNative) or not AModule.OnDemand then
       Result := AModule.Name + ' is not found';
   end
   else if AModule.MissingNames > 0 then
@@ -194,11 +292,16 @@ begin
   { the module's place in Modules: added, and followed, the first time }
   var Need := function(const AName, ABy: string; AOnDemand: Boolean): Integer
     begin
+      var Importers: TArray<string> := nil;
       if not AOnDemand then
+      begin
         AtStart := AtStart + [LowerCase(ABy + '|' + AName)];
+        Importers := [ABy];
+      end;
       for var Index := 0 to High(Modules) do
         if SameText(Modules[Index].Name, AName) then
         begin
+          Modules[Index].ImportedBy := Modules[Index].ImportedBy + Importers;
           for var By in Modules[Index].NeededBy do
             if SameText(By, ABy) then
               Exit(Index);
@@ -210,6 +313,7 @@ begin
       Module.Name := AName;
       Module.OnDemand := True;
       Module.NeededBy := [ABy];
+      Module.ImportedBy := Importers;
       Module.Kind := if SameText(ExtractFileExt(AName), '.fpl') then rmPackage else rmNative;
       if SameText(Copy(AName, 1, 7), 'api-ms-') or SameText(Copy(AName, 1, 7), 'ext-ms-') then
       begin
@@ -220,7 +324,7 @@ begin
         Module.FileName := OwnFolder + AName
       else if FileExists(Bin + AName) then
         Module.FileName := Bin + AName
-      else if FileExists(Windows + AName) then
+      else if not IsVisualCppRuntime(AName) and FileExists(Windows + AName) then
       begin
         Module.Kind := rmWindows;
         Module.FileName := Windows + AName;

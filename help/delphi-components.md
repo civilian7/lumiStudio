@@ -219,6 +219,39 @@ Reading `Handle` of any `Canvas` puts its changed font, brush and pen on the dev
 `TPageControl.OnChange` comes when the user goes to another tab, not when code sets `ActivePageIndex`, as in Delphi.
 `OnTabChange` comes both times.
 
+## KeyPreview and Enter to the next field
+
+`KeyPreview` works as in Delphi: the form's `OnKeyDown`, `OnKeyPress` and `OnKeyUp` come before the control's, and a key they make 0
+(`#0`) does not reach it. It is off unless the form file turns it on. A form without a focused control gets the keys either way.
+
+A key goes through these in order, and ends at the first that uses it:
+
+1. shortcuts of actions and menus
+2. Tab; Enter for the default button, Esc for the cancel button, and both for the cell being edited in a grid and for `KeyEntry`
+3. forms with `KeyPreview`, the outer one before a form inside it
+4. the control
+
+- **Enter to the next field:** `if Key = #13 then begin Key := #0; SelectNext(ActiveControl, True, True); end` in `FormKeyPress` moves
+  one field, and so does `Perform(WM_NEXTDLGCTL, 0, 0)`. With a default button on the form Enter presses the button only, as in
+  Delphi. With `KeyEntry` on, that moves the focus and `FormKeyPress` does not see the Enter.
+- **Text that is no value for its field** (`12-5` in a number box, day 0 in a date): `Perform(WM_NEXTDLGCTL, 0, 0)` stays there, as Tab
+  does. `SelectNext` moves on, and the field keeps the text and shows the error. Either way the field has its earlier value, and the OK
+  button does not run until the text is corrected or the person has been told.
+- **Order of the fields:** `SelectNext`, `SelectFirst` and `FindNextControl` go by `TabOrder`.
+- **Esc in a modal form:** the form closes when no handler of a form with `KeyPreview` makes Esc 0 (`#0`). Esc that closes an open
+  list is not told to the form.
+- **Memo, code editor, grid:** Enter that `FormKeyPress` makes `#0` adds no line and moves no row.
+- **`OnKeyDown` of a grid** is called once for a key, before the grid uses it: `Row` is still the row the arrow leaves. A key made 0
+  ends there: the cell is not opened, the row not changed, the record not inserted or deleted. While a cell of a `TGrid` or a
+  `TDBGrid` is edited, the keys are its editor's and the grid's `OnKeyDown` is not called. With Delphi's grids it is, before the
+  text is in the cell, so an Enter that saves would save the old one. `TStringGrid` of `--adapters` calls it, as in Delphi.
+- **Forms of their own:** a main form does not see the keys of its MDI children, and no form those of a dialog shown in it.
+- **Alt:** `FormKeyDown` gets Alt+letter and F10. Made 0, the letter is no access key and the menu does not open. There is no
+  `OnKeyPress` with Alt.
+- **Korean and emoji:** letters composed in an edit or a memo go straight into it, without `OnKeyPress`. An emoji comes to
+  `OnKeyPress` in two halves.
+- **Barcode scanner:** what `TBarcodeScanner` takes is not told to the form.
+
 ## Classes of your own on a standard control
 
 - **Text and keys:** `GetSelText` of an edit and a memo is what `SelText` reads, and `DoKeyDown` gets each key after the form's
@@ -242,6 +275,14 @@ Reading `Handle` of any `Canvas` puts its changed font, brush and pen on the dev
   text set `font-family` and `font-size` in its `Style`.
 - **What the parent paints:** `StyleServices.DrawParentBackground` with the control's `Handle` draws what the controls behind it
   paint, with their pictures. Other controls lying on them are left out.
+- **A panel's parts:** `tpPanelBackground` and `tpPanelBevel` have the system colors, as the cells of a grid (`tgCell...`) have. They
+  are there with the visual styles off too.
+- **Buffered painting:** `BeginBufferedPaint` works on the `Canvas.Handle` of a bitmap and in the `Paint` of a control that draws with
+  GDI (`PaintsWithGdi`). In a `pf32bit` bitmap that keeps
+  its alpha, call `BufferedPaintMakeOpaque` before `EndBufferedPaint`, as in Delphi.
+- **`NotifyControls`:** every child gets the message, also after one has answered it. `Broadcast` ends at the first answer.
+- **`GetStrProp` and `SetStrProp`:** they keep every letter of a `string` property. The bytes of an `AnsiString` property come with
+  `GetAnsiStrProp` and `SetAnsiStrProp`.
 - **Speed buttons:** `Margin` is counted from the edge the picture is at and `Spacing` lies between picture and caption. With
   `Margin` at -1 the content begins at the left, where Delphi puts it in the middle. The caption keeps 4 units of its own.
 - **`Screen`'s fonts:** `MenuFont`, `HintFont`, `IconFont`, `MessageFont` and `CaptionFont` are Windows' own, at 96 DPI. Writing to

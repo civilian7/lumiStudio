@@ -18314,6 +18314,9 @@ end;
 
 procedure TIdeShell.ShellKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
+  { Alt and a key: ShellShortCut has seen it, and leaves it to the form designer when that has the focus }
+  if (ssAlt in Shift) and not (ssCtrl in Shift) then
+    Exit;
   { the command whose shortcut the key is }
   var Text := ShortcutText(Key, Shift * [ssShift, ssCtrl, ssAlt]);
   if (Vcl.Base.Controls.TWinControl(Self).FocusedControl = Output) and (Shift = [ssCtrl]) then

@@ -14,8 +14,8 @@ type
 { the first attribute of AClass in ATable, or nil; the caller frees it }
 function FindAttribute(ATable: PAttributeTable; AClass: TAttributeClass): TCustomAttribute;
 function HasAttribute(ATable: PAttributeTable; AClass: TAttributeClass): Boolean;
-{ a string property as Unicode, whatever its string type (TypInfo's
-  GetStrProp/SetStrProp go through AnsiString) }
+{ a string property as Unicode, whatever its string type; an AnsiString's bytes
+  are taken and written as UTF-8 (TypInfo's GetStrProp/SetStrProp go by its code page) }
 function GetTextProp(AObject: TObject; AProp: PPropInfo): string;
 procedure SetTextProp(AObject: TObject; AProp: PPropInfo; const AValue: string);
 { the names of an enumeration's values }
@@ -49,7 +49,7 @@ begin
     tkUString: Result := string(GetUnicodeStrProp(AObject, AProp));
     tkWString: Result := string(GetWideStrProp(AObject, AProp));
   else
-    Result := string(UTF8Decode(GetStrProp(AObject, AProp)));
+    Result := string(UTF8Decode(GetAnsiStrProp(AObject, AProp)));
   end;
 end;
 
@@ -59,7 +59,7 @@ begin
     tkUString: SetUnicodeStrProp(AObject, AProp, UnicodeString(AValue));
     tkWString: SetWideStrProp(AObject, AProp, WideString(AValue));
   else
-    SetStrProp(AObject, AProp, UTF8Encode(AValue));
+    SetAnsiStrProp(AObject, AProp, UTF8Encode(AValue));
   end;
 end;
 

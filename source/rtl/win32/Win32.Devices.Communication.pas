@@ -316,8 +316,8 @@ function SetCommState(hFile: HANDLE; constref lpDCB: DCB): BOOL; overload; stdca
 function SetCommTimeouts(hFile: HANDLE; constref lpCommTimeouts: COMMTIMEOUTS): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetCommTimeouts';
 function TransmitCommChar(hFile: HANDLE; cChar: AnsiChar): BOOL; overload; stdcall; external 'kernel32.dll' name 'TransmitCommChar';
 function WaitCommEvent(hFile: HANDLE; var lpEvtMask: COMM_EVENT_MASK; lpOverlapped: POVERLAPPED = nil): BOOL; overload; stdcall; external 'kernel32.dll' name 'WaitCommEvent';
-function OpenCommPort(uPortNumber: Cardinal; dwDesiredAccess: Cardinal; dwFlagsAndAttributes: Cardinal): HANDLE; overload; stdcall; external 'api-ms-win-core-comm-l1-1-1.dll' name 'OpenCommPort';
-function GetCommPorts(lpPortNumbers: PCardinal; uPortNumbersCount: Cardinal; out puPortNumbersFound: Cardinal): Cardinal; overload; stdcall; external 'api-ms-win-core-comm-l1-1-2.dll' name 'GetCommPorts';
+function OpenCommPort(uPortNumber: Cardinal; dwDesiredAccess: Cardinal; dwFlagsAndAttributes: Cardinal): HANDLE; overload; stdcall; external 'api-ms-win-core-comm-l1-1-1.dll' name 'OpenCommPort' delayed;
+function GetCommPorts(lpPortNumbers: PCardinal; uPortNumbersCount: Cardinal; out puPortNumbersFound: Cardinal): Cardinal; overload; stdcall; external 'api-ms-win-core-comm-l1-1-2.dll' name 'GetCommPorts' delayed;
 function BuildCommDCBW(lpDef: PWSTR; out lpDCB: DCB): BOOL; overload; stdcall; external 'kernel32.dll' name 'BuildCommDCBW';
 function BuildCommDCBAndTimeoutsW(lpDef: PWSTR; out lpDCB: DCB; out lpCommTimeouts: COMMTIMEOUTS): BOOL; overload; stdcall; external 'kernel32.dll' name 'BuildCommDCBAndTimeoutsW';
 function CommConfigDialogW(lpszName: PWSTR; aHWnd: HWND; var lpCC: COMMCONFIG): BOOL; overload; stdcall; external 'kernel32.dll' name 'CommConfigDialogW';

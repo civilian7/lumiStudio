@@ -138,6 +138,7 @@ type
   TMouseEvent = procedure(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single) of object;
   TMouseMoveEvent = procedure(Sender: TObject; Shift: TShiftState; X, Y: Single) of object;
   TMouseWheelEvent = procedure(Sender: TObject; WheelDelta: Integer; var Handled: Boolean) of object;
+  TKeyStage = (ksDown, ksPress, ksUp);
   TKeyEvent = procedure(Sender: TObject; var Key: Word; Shift: TShiftState) of object;
   TKeyPressEvent = procedure(Sender: TObject; var Key: Char) of object;
   TContextPopupEvent = procedure(Sender: TObject; MousePos: TPoint; var Handled: Boolean) of object;
@@ -149,6 +150,9 @@ type
   { AShortCut: a TShortCut; ACaption: what the key does, in a word or two }
   TKeyHintProc = reference to procedure(AShortCut: Word; const ACaption: string);
 
+  TValueRestoreEvent = function(AIsUndone: Boolean): Boolean of object;
+  TRefusalEvent = function(out AReason: string): Boolean of object;
+
   TControl = class(TComponent)
   private
     FParent: TControl;
@@ -156,6 +160,8 @@ type
       set to 0, a wheel or menu marked handled, goes no further), Click and Resize after it }
     FOnClick, FOnDblClick, FOnMouseEnter, FOnMouseLeave, FOnEnter, FOnExit, FOnResize: TNotifyEvent;
     FValueWriter: TNotifyEvent;
+    FValueRestorer: TValueRestoreEvent;
+    FRefusalAsker: TRefusalEvent;
     FOnMouseDown, FOnMouseUp: TMouseEvent;
     FOnMouseMove: TMouseMoveEvent;
     FOnMouseWheel: TMouseWheelEvent;
@@ -253,6 +259,13 @@ type
       KeyUp: True when the control took it (a control that routes messages its
       own way). The base takes nothing. }
     function KeyMessage(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM): Boolean; virtual;
+    { a form (True): the keys come to it while no control in it has the focus, and before that control with KeyPreview }
+    function IsKeyForm: Boolean; virtual;
+    { a form's own handler of the key: its KeyDown, KeyUp or KeyPress; AKey 0 when it took it. APreview: for the control
+      focused in it, so only with KeyPreview }
+    procedure FormKey(AStage: TKeyStage; var AKey: Word; AShift: TShiftState; APreview: Boolean); virtual;
+    { Esc that neither the program nor any control used: a modal form ends }
+    procedure UnusedEscape; virtual;
     { an input method message (WM_IME_STARTCOMPOSITION, _COMPOSITION, _ENDCOMPOSITION) for a control
       that composes in place itself: True when it took it (AResult its answer); the base takes none - the
       window's default composition window shows it }
@@ -405,6 +418,10 @@ type
       field that refuses the text raises.
       A control that holds typed text back overrides it (and calls the inherited one); so does one that edits inside. }
     function FinishEdit: Boolean; virtual;
+    { Text is left in the field that is no value, so its value is another than the one on the screen; AReason tells the
+      person why. Asked before a form is accepted, of every field, also of one without the focus: what only waits to be
+      finished is finished first. False for a field that is read only. }
+    function InputUnread(out AReason: string): Boolean; virtual;
     { The field is full (its AutoTab): finished, and the focus on to the next one. Stays when there is none, or when what
       was typed is no value }
     procedure LeaveFull;
@@ -428,6 +445,8 @@ type
     { It took Enter or Esc (AKey) before the form's buttons only so that the program could look at it (an edit's
       SpecialKeys). When nobody used it, such a form has it back }
     function GivesKeyBack(AKey: Word): Boolean; virtual;
+    { It wants Enter only for what it has open now (a combo's list): that is closed first, then the form hears of it }
+    function EnterIsForOpenList: Boolean; virtual;
     { What the user changed since the focus came is put back, as one more change of theirs (OnChange; Ctrl+Z brings
       the typed text again). False: there was nothing to put back. }
     function UndoEdit: Boolean; virtual;
@@ -436,6 +455,16 @@ type
     { Puts the control's value where it is kept - a data control's into its field. Set by what binds the control;
       called by FinishEdit and when the focus leaves, before OnExit }
     property ValueWriter: TNotifyEvent read FValueWriter write FValueWriter;
+    { The other way round: shows what is kept again. Called by TakeBackEdit, AIsUndone when UndoEdit had something to put back.
+      False: there was nothing that waited to be written either }
+    property ValueRestorer: TValueRestoreEvent read FValueRestorer write FValueRestorer;
+    property RefusalAsker: TRefusalEvent read FRefusalAsker write FRefusalAsker;
+    { ValueWriter was refused (a field's OnValidate or CustomConstraint) and would be again: what is shown is not what is
+      kept. A button that accepts the form is held back as by InputUnread }
+    function ValueRefused(out AReason: string): Boolean;
+    { Esc in the control: UndoEdit, and a data control has nothing to write any more. Where the field refused the value the
+      focus went and came back, so UndoEdit has nothing to go back to; the field has }
+    function TakeBackEdit: Boolean;
     procedure WriteValue;
     { A step of a drag at X, Y (this control's units). AOther: what is dragged, to the control under the pointer
       (dsStart may put another object there); where it was dropped, to the one it began on (nil: nowhere). True
@@ -444,6 +473,9 @@ type
     function Focused: Boolean;
     procedure SetFocus; virtual;
     function CanFocus: Boolean;
+    { CanFocus, whether its window is on the screen or not yet (again): a focus given before the window is shown is the
+      control it opens on }
+    function CanFocusOnceShown: Boolean;
     { a mouse press gives it the keyboard focus (when it can take it); a menu bar and a tool bar keep the focus where
       it was, as Windows' do - their keys (F10, Alt, Tab) still reach them (user 2026-12-09: Edit > XML Documentation
       Comment from the menu, the editor did not get what was typed next) }
@@ -550,6 +582,16 @@ type
     { the overlay layer: controls drawn over the tree, outside it (see AddOverlay) }
     FOverlays: TList;
     FModalScope: TControl;
+    { the key pressed last, when it was used up (a default button, Tab, KeyEntry), and its message's data: the character
+      Windows makes of it, which is in the queue already, is not a second key }
+    FTakenKey: Word;
+    FTakenData: LPARAM;
+    { Enter, Esc and Tab whose press went to the forms and the controls: only their release does too }
+    FKeysSeen: set of Byte;
+    { the forms' OnKeyPress has had the Enter being pressed (a memo's: see KeyDownCame) }
+    FEnterAsked: Boolean;
+    { nobody used the Esc being pressed: its character may still be }
+    FEscapeWaits: Boolean;
     { a control goes away, or to another window (AOutside: what it was in) }
     procedure ForgetEntered(AControl, AOutside: TControl);
     procedure TellFocusMoved;
@@ -573,6 +615,16 @@ type
     function MoveFocus(ABackwards, AEntry: Boolean): Boolean;
     { a key the focused control left, to the form it is in }
     function UnusedKeyFrom(AFrom: TControl; AKey: Word): Boolean;
+    { who a key is for: the focused control, else the form the user is in (IsKeyForm); nil: neither }
+    function KeyReceiver: TControl;
+    { the forms with KeyPreview AReceiver is in get the key first, the outermost before those inside it. True: it goes
+      on to AReceiver. False: one took it (AKey 0), or moved the focus and so was done with it }
+    function KeyPreviewed(AReceiver: TControl; AStage: TKeyStage; var AKey: Word; AShift: TShiftState): Boolean;
+    procedure KeyDownCame(AKey: Word; AData: LPARAM);
+    procedure KeyUpCame(AKey: Word; AData: LPARAM);
+    procedure CharacterCame(ACharacter: Word; AData: LPARAM);
+    { Alt and a key, and F10. True: taken, nothing of Windows' (the menu) follows }
+    function SystemKeyCame(AMsg: Cardinal; AKey: Word; AData: LPARAM): Boolean;
   protected
     FHandle: HWND;
     FDpi: Cardinal;
@@ -630,6 +682,8 @@ type
     function FocusEntryBeside(ADown: Boolean): Boolean;
     { LeaveByKey of the focused control and of what it is in, the innermost first. False: one refused }
     function LeaveFocusByKey: Boolean;
+    { AData a WM_SYSCHAR's: its key was taken by a form's or a control's OnKeyDown, the letter is not an accelerator too }
+    function SystemCharacterTaken(AData: LPARAM): Boolean;
     { No control of this window has the focus any more (the window itself keeps the keyboard: shortcuts work,
       Tab goes to the first tab stop). }
     procedure ClearFocus;
@@ -642,6 +696,8 @@ type
       Down (ArrowsLeave), Enter or Esc (GivesKeyBack). A form with KeyEntry goes on with it as from any other field.
       True: it did }
     function UnusedKey(AKey: Word): Boolean; virtual;
+    { the form the keys are for while nothing in the window has the focus: its own; an MDI form's active child }
+    function KeyForm: TControl; virtual;
   end;
 
 const
@@ -1201,6 +1257,19 @@ begin
   end;
 end;
 
+function TControl.CanFocusOnceShown: Boolean;
+begin
+  Result := FTabStop or FocusWithoutTabStop;
+  var Around := Self;
+  while Result and Assigned(Around) do
+  begin
+    { the window itself: only whether it is enabled }
+    var IsWindow := (Around is TWinControl) and not Assigned(Around.FParent);
+    Result := Around.FEnabled and (Around.FVisible or IsWindow);
+    Around := Around.FParent;
+  end;
+end;
+
 procedure TControl.SetFocus;
 var
   W: TWinControl;
@@ -1696,6 +1765,9 @@ function TControl.DragStep(AStep: TDragStep; var AOther: TObject; X, Y: Integer)
 procedure TControl.DoubleClick(X, Y: Single); begin end;
 procedure TControl.KeyDown(var AKey: Word; AShift: TShiftState); begin end;
 procedure TControl.KeyChar(AChar: WideChar); begin end;
+function TControl.IsKeyForm: Boolean; begin Result := False; end;
+procedure TControl.FormKey(AStage: TKeyStage; var AKey: Word; AShift: TShiftState; APreview: Boolean); begin end;
+procedure TControl.UnusedEscape; begin end;
 function TControl.KeyMessage(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM): Boolean; begin Result := False; end;
 function TControl.ImeMessage(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AResult: LRESULT): Boolean;
 begin
@@ -1707,6 +1779,7 @@ procedure TControl.MouseEnter; begin end;
 function TControl.WantKeys: TWantKeys; begin Result := []; end;
 function TControl.TakesChildKey(AFrom: TControl; AKey: Word; AShift: TShiftState): Boolean; begin Result := False; end;
 function TControl.FinishEdit: Boolean; begin WriteValue; Result := True; end;
+function TControl.InputUnread(out AReason: string): Boolean; begin AReason := ''; Result := False; end;
 function TControl.LeaveByKey: Boolean; begin Result := True; end;
 
 procedure TControl.LeaveFull;
@@ -1721,8 +1794,21 @@ procedure TControl.KeyHints(const AAdd: TKeyHintProc); begin end;
 function TControl.SharesStop(AOther: TControl): Boolean; begin Result := False; end;
 function TControl.ArrowsLeave: Boolean; begin Result := False; end;
 function TControl.GivesKeyBack(AKey: Word): Boolean; begin Result := False; end;
+function TControl.EnterIsForOpenList: Boolean; begin Result := False; end;
 function TControl.UndoEdit: Boolean; begin Result := False; end;
+function TControl.TakeBackEdit: Boolean;
+begin
+  Result := UndoEdit;
+  if Assigned(FValueRestorer) and not (csDestroying in ComponentState) then
+    Result := FValueRestorer(Result) or Result;
+end;
 procedure TControl.KeepEdit; begin end;
+
+function TControl.ValueRefused(out AReason: string): Boolean;
+begin
+  AReason := '';
+  Result := Assigned(FRefusalAsker) and not (csDestroying in ComponentState) and FRefusalAsker(AReason);
+end;
 
 procedure TControl.WriteValue;
 begin
@@ -2134,6 +2220,268 @@ begin
     Result := Around.TakesChildKey(From, AKey, ShiftState);
     Around := Next;
   end;
+end;
+
+{ ---- the keys ----
+
+  In this order: the shortcuts (Application, before the message is dispatched); Tab, and Enter and Esc the focused control
+  does not want itself - what it is in (a grid whose cell it edits), KeyEntry, the default and the cancel button; the
+  forms with KeyPreview; the control; and what the control left (KeyEntry's arrows, an Enter it gives back, Esc for a
+  modal form). A key is used once: what took it takes the character Windows makes of it too }
+
+function TWinControl.KeyReceiver: TControl;
+
+  function FormIn(AControl: TControl): TControl;
+  begin
+    if AControl.IsKeyForm then
+      Exit(AControl);
+    Result := nil;
+    for var I := 0 to AControl.ChildCount - 1 do
+      if AControl.Children[I].OwnVisible then
+      begin
+        Result := FormIn(AControl.Children[I]);
+        if Assigned(Result) then
+          Exit;
+      end;
+  end;
+
+begin
+  Result := FFocused;
+  var Scope := TabScope;
+  if Assigned(Result) and (Result <> Self) and ((Scope = Self) or Scope.HoldsControl(Result)) then
+    Exit;
+  if Scope <> Self then
+    Exit(FormIn(Scope));
+  Result := KeyForm;
+  if Assigned(Result) and not Result.IsKeyForm then
+    Result := FFocused;
+end;
+
+function TWinControl.KeyForm: TControl;
+begin
+  Result := Self;
+end;
+
+function TWinControl.KeyPreviewed(AReceiver: TControl; AStage: TKeyStage; var AKey: Word; AShift: TShiftState): Boolean;
+begin
+  { the form itself, without a focused control: it gets the key once, as the receiver }
+  if AReceiver <> FFocused then
+    Exit(True);
+  var Forms: TArray<TControl> := [];
+  var Around := AReceiver;
+  repeat
+    if (Around <> AReceiver) and Around.IsKeyForm then
+      Forms := [Around] + Forms;
+    { a dialog shown in this window and an MDI child are windows of their own in this, as for Tab }
+    if (Around = FModalScope) or Around.KeepsTab then
+      Break;
+    Around := Around.FParent;
+  until not Assigned(Around);
+  for var Form in Forms do
+  begin
+    Form.FormKey(AStage, AKey, AShift, True);
+    if (AKey = 0) or (FFocused <> AReceiver) then
+      Exit(False);
+  end;
+  Result := True;
+end;
+
+procedure TWinControl.KeyDownCame(AKey: Word; AData: LPARAM);
+begin
+  if InputTracing then
+    InputTrace('key ' + IntToStr(AKey) + ' at ' + ClassName + '(' + Name + ') focused ' +
+      (if Assigned(FFocused) then FFocused.ClassName + '(' + FFocused.Name + ')' else 'none'));
+  { set before anything is done with the key: a button's OnClick may show a dialog, whose loop takes the character out of
+    the queue; and what takes the key may free this window, so nothing here is touched after it }
+  FTakenKey := 0;
+  FTakenData := AData;
+  FEscapeWaits := False;
+  FEnterAsked := False;
+  Exclude(FKeysSeen, Byte(AKey));
+  var Pressed := AKey;
+  var Receiver := KeyReceiver;
+  var FocusBefore := FFocused;
+  var Wants := if Assigned(FFocused) then FFocused.WantKeys else [];
+  var WantedEscape := (AKey = VK_ESCAPE) and (wkEscape in Wants);
+
+  if (AKey = VK_TAB) and not (wkTab in Wants) then
+  begin
+    { Ctrl+Tab is nobody's Tab: a program may have a use for it }
+    if (GetKeyState(VK_CONTROL) < 0) and Assigned(Receiver) and not KeyPreviewed(Receiver, ksDown, AKey, ShiftState) then
+      Exit;
+    FTakenKey := VK_TAB;
+    var Backwards := GetKeyState(VK_SHIFT) < 0;
+    if not Assigned(FFocused) or FFocused.LeaveByKey then
+      FocusNext(Backwards);
+    Exit;
+  end;
+
+  if ((AKey = VK_RETURN) and not (wkEnter in Wants)) or ((AKey = VK_ESCAPE) and not (wkEscape in Wants)) then
+  begin
+    FTakenKey := AKey;
+    if KeyTakenAround(AKey) or DialogKeyFrom(if Assigned(Receiver) then Receiver else if Assigned(FModalScope) then FModalScope
+      else Self, AKey) then
+      Exit;
+    FTakenKey := 0;
+  end;
+  if not Assigned(Receiver) then
+    Exit;
+
+  Include(FKeysSeen, Byte(AKey));
+  var GoesOn := KeyPreviewed(Receiver, ksDown, AKey, ShiftState);
+  if GoesOn and (AKey = VK_RETURN) and (wkEnter in Wants) and (GetKeyState(VK_MENU) >= 0) and
+    not Receiver.EnterIsForOpenList and not Receiver.GivesKeyBack(AKey) then
+  begin
+    { a memo, a code editor and a grid use Enter as it goes down, where Delphi's wait for its character: a form that goes
+      to the next field by OnKeyPress is asked now, or the memo had a line more and the grid was a row further }
+    var Character: Word := if GetKeyState(VK_CONTROL) < 0 then 10 else 13;
+    FEnterAsked := True;
+    GoesOn := KeyPreviewed(Receiver, ksPress, Character, []);
+    if not GoesOn then
+      FTakenKey := VK_RETURN;
+  end;
+  if GoesOn then
+  begin
+    { a control that handles the key sets it to 0 }
+    { the key belongs to the control that had the focus when it came: a handler that moves the focus on (Enter to
+      the next field) or frees the control (an editor closing itself) ends it there - the next control got the same
+      key, or nil was called }
+    KeyNotUsed := 0;
+    if Receiver.IsKeyForm then
+      Receiver.FormKey(ksDown, AKey, ShiftState, False)
+    else if Receiver.KeyMessage(WM_KEYDOWN, AKey, AData) then
+      AKey := KeyNotUsed
+    else
+    begin
+      if Assigned(Receiver.FOnKeyDown) then
+        Receiver.FOnKeyDown(Receiver, AKey, ShiftState);
+      if (AKey <> 0) and (FFocused = FocusBefore) then
+        Receiver.KeyDown(AKey, ShiftState);
+    end;
+    if (AKey <> 0) and (FFocused = FocusBefore) then
+    begin
+      var GivenBack := (AKey = VK_RETURN) or (AKey = VK_ESCAPE);
+      GivenBack := GivenBack and Assigned(FFocused) and Receiver.GivesKeyBack(AKey);
+      { neither the program nor the control used it }
+      if GivenBack or (((AKey = VK_UP) or (AKey = VK_DOWN)) and (ShiftState = []) and Assigned(FFocused) and
+        Receiver.ArrowsLeave) then
+      begin
+        if GivenBack then
+          FTakenKey := AKey;
+        if UnusedKeyFrom(Receiver, AKey) then
+          Exit;
+        FTakenKey := 0;
+      end;
+      FEscapeWaits := (AKey = VK_ESCAPE) and (GivenBack or not WantedEscape);
+    end;
+    { it closed something of the control's (a list): not the form with it }
+    if WantedEscape and (FFocused = FocusBefore) and not (wkEscape in Receiver.WantKeys) then
+    begin
+      FTakenKey := VK_ESCAPE;
+      FEscapeWaits := False;
+    end;
+  end;
+  { a key that moved the focus is not the next field's too }
+  if FFocused <> FocusBefore then
+    FTakenKey := Pressed;
+end;
+
+procedure TWinControl.CharacterCame(ACharacter: Word; AData: LPARAM);
+begin
+  if (FTakenKey <> 0) and (AData = FTakenData) and (((FTakenKey = VK_RETURN) and ((ACharacter = 13) or (ACharacter = 10))) or
+    ((FTakenKey = VK_ESCAPE) and (ACharacter = 27)) or ((FTakenKey = VK_TAB) and (ACharacter = 9))) then
+    Exit;
+  var Receiver := KeyReceiver;
+  if not Assigned(Receiver) then
+    Exit;
+  var FocusBefore := FFocused;
+  var Escape := FEscapeWaits and (ACharacter = 27);
+  var Asked := FEnterAsked and (AData = FTakenData) and ((ACharacter = 13) or (ACharacter = 10));
+  if Asked or KeyPreviewed(Receiver, ksPress, ACharacter, []) then
+  begin
+    if Receiver.IsKeyForm then
+      Receiver.FormKey(ksPress, ACharacter, [], False)
+    { a control that takes raw key messages (an SC one) gets every character, the control ones too: its
+      KeyPress takes Backspace as #8 (the inspector's value, a search box, a memo) }
+    else if not Receiver.KeyMessage(WM_CHAR, ACharacter, AData) and (ACharacter >= 32) then
+    begin
+      var Pressed := Char(ACharacter);
+      if Assigned(Receiver.FOnKeyPress) then
+        Receiver.FOnKeyPress(Receiver, Pressed);
+      if (Pressed <> #0) and (FFocused = Receiver) then
+        Receiver.KeyChar(WideChar(Pressed));
+    end;
+  end;
+  if not Escape then
+    Exit;
+  FEscapeWaits := False;
+  if (ACharacter <> 27) or (FFocused <> FocusBefore) then
+    Exit;
+  var Form := Receiver;
+  while Assigned(Form) and not Form.IsKeyForm do
+    Form := Form.FParent;
+  if Assigned(Form) then
+    Form.UnusedEscape;
+end;
+
+procedure TWinControl.KeyUpCame(AKey: Word; AData: LPARAM);
+begin
+  var Receiver := KeyReceiver;
+  if not Assigned(Receiver) then
+    Exit;
+  { an Enter that pressed a button or went to the next field is over: let go, it is not a second one for a form that
+    moves on by it }
+  var Seen := not (AKey in [VK_RETURN, VK_ESCAPE, VK_TAB]) or (Byte(AKey) in FKeysSeen);
+  Exclude(FKeysSeen, Byte(AKey));
+  if Seen and not KeyPreviewed(Receiver, ksUp, AKey, ShiftState) then
+    Exit;
+  if Receiver.IsKeyForm then
+  begin
+    if Seen then
+      Receiver.FormKey(ksUp, AKey, ShiftState, False);
+    Exit;
+  end;
+  if Receiver.KeyMessage(WM_KEYUP, AKey, AData) then
+    Exit;
+  if Assigned(Receiver.FOnKeyUp) then
+    Receiver.FOnKeyUp(Receiver, AKey, ShiftState);
+  if (AKey <> 0) and (FFocused = Receiver) then
+    Receiver.KeyUp(AKey, ShiftState);
+end;
+
+function TWinControl.SystemKeyCame(AMsg: Cardinal; AKey: Word; AData: LPARAM): Boolean;
+begin
+  Result := False;
+  if AMsg = WM_SYSKEYDOWN then
+    FTakenKey := 0;
+  var Receiver := KeyReceiver;
+  if not Assigned(Receiver) then
+    Exit;
+  var Shift := ShiftState;
+  if AData and (1 shl 29) <> 0 then
+    Include(Shift, ssAlt);
+  var Stage := if AMsg = WM_SYSKEYDOWN then ksDown else ksUp;
+  var Pressed := AKey;
+  if not KeyPreviewed(Receiver, Stage, AKey, Shift) then
+    Result := True
+  else if Receiver.IsKeyForm then
+  begin
+    Receiver.FormKey(Stage, AKey, Shift, False);
+    Result := AKey = 0;
+  end
+  else
+    { only a control that takes raw key messages sees it; else the window's default (menus, Alt+F4) }
+    Result := Receiver.KeyMessage(AMsg, AKey, AData);
+  if Result and (Stage = ksDown) then
+  begin
+    FTakenKey := Pressed;
+    FTakenData := AData;
+  end;
+end;
+
+function TWinControl.SystemCharacterTaken(AData: LPARAM): Boolean;
+begin
+  Result := (FTakenKey <> 0) and (AData = FTakenData) and (AData and (1 shl 29) <> 0);
 end;
 
 function TWinControl.OwnsWindow: Boolean;
@@ -2810,16 +3158,14 @@ begin
   if GetKeyState(VK_MENU) < 0 then Include(Result, ssAlt);
 end;
 
-{ the keyboard's state, for a key message (a mouse message says its own: MouseKeysToShiftState) }
+{ the keyboard's state, for a key message (a mouse message says its own: MouseKeysToShiftState). Not the mouse's buttons,
+  as in VCL: with one held down "Shift = []" is false in a handler, and an arrow did not go to the next field }
 function TWinControl.ShiftState: TShiftState;
 begin
   Result := [];
   if GetKeyState(VK_SHIFT) < 0 then Include(Result, ssShift);
   if GetKeyState(VK_CONTROL) < 0 then Include(Result, ssCtrl);
   if GetKeyState(VK_MENU) < 0 then Include(Result, ssAlt);
-  if GetKeyState(VK_LBUTTON) < 0 then Include(Result, ssLeft);
-  if GetKeyState(VK_RBUTTON) < 0 then Include(Result, ssRight);
-  if GetKeyState(VK_MBUTTON) < 0 then Include(Result, ssMiddle);
 end;
 
 procedure TWinControl.CollectTabStops(AControl: TControl; AList: TList);
@@ -3549,75 +3895,17 @@ begin
       var RepeatedBefore := GKeyRepeated;
       GKeyRepeated := ALParam and (1 shl 30) <> 0;
       try
-        if InputTracing then
-          InputTrace('key ' + IntToStr(AWParam) + ' at ' + ClassName + '(' + Name + ') focused ' +
-            (if Assigned(FFocused) then FFocused.ClassName + '(' + FFocused.Name + ')' else 'none'));
-        if (AWParam = VK_TAB) and not (Assigned(FFocused) and (wkTab in FFocused.WantKeys)) then
-        begin
-          var Backwards := GetKeyState(VK_SHIFT) < 0;
-          if not Assigned(FFocused) or FFocused.LeaveByKey then
-            FocusNext(Backwards);
-        end
-        { Enter or Esc the focused control does not want itself: a dialog's default or cancel button first (VCL's
-          CM_DIALOGKEY), from the innermost window out }
-        else if (((AWParam = VK_RETURN) and not (Assigned(FFocused) and (wkEnter in FFocused.WantKeys))) or
-          ((AWParam = VK_ESCAPE) and not (Assigned(FFocused) and (wkEscape in FFocused.WantKeys)))) and
-          (KeyTakenAround(Word(AWParam)) or
-          DialogKeyFrom(if Assigned(FFocused) then FFocused else FModalScope, Word(AWParam))) then
-        else if Assigned(FFocused) then
-        begin
-          KeyNotUsed := 0;
-          { a control that handles the key sets it to 0 }
-          { the key belongs to the control that had the focus when it came: a handler that moves the focus on (Enter to
-            the next field) or frees the control (an editor closing itself) ends it there - the next control got the same
-            key, or nil was called }
-          var Key := Word(AWParam);
-          var KeyTarget := FFocused;
-          if KeyTarget.KeyMessage(AMsg, AWParam, ALParam) then
-            Key := KeyNotUsed
-          else
-          begin
-            if Assigned(KeyTarget.FOnKeyDown) then
-              KeyTarget.FOnKeyDown(KeyTarget, Key, ShiftState);
-            if (Key <> 0) and (FFocused = KeyTarget) then
-              KeyTarget.KeyDown(Key, ShiftState);
-          end;
-          { neither the program nor the control used it }
-          if (Key <> 0) and (FFocused = KeyTarget) and
-            ((((Key = VK_UP) or (Key = VK_DOWN)) and (ShiftState = []) and KeyTarget.ArrowsLeave) or
-            (((Key = VK_RETURN) or (Key = VK_ESCAPE)) and KeyTarget.GivesKeyBack(Key))) then
-            UnusedKeyFrom(KeyTarget, Key);
-        end;
+        KeyDownCame(Word(AWParam), ALParam);
       finally
         GKeyRepeated := RepeatedBefore;
       end;
     end;
-    WM_SYSKEYDOWN:
-      { Alt+key: only a control that takes raw key messages sees it; else
-        the window's default (menus, Alt+F4) }
-      AHandled := Assigned(FFocused) and FFocused.KeyMessage(AMsg, AWParam, ALParam);
+    WM_SYSKEYDOWN, WM_SYSKEYUP:
+      AHandled := SystemKeyCame(AMsg, Word(AWParam), ALParam);
     WM_KEYUP:
-      if Assigned(FFocused) and not FFocused.KeyMessage(AMsg, AWParam, ALParam) then
-      begin
-        var Key := Word(AWParam);
-        var KeyTarget := FFocused;
-        if Assigned(KeyTarget.FOnKeyUp) then
-          KeyTarget.FOnKeyUp(KeyTarget, Key, ShiftState);
-        if (Key <> 0) and (FFocused = KeyTarget) then
-          KeyTarget.KeyUp(Key, ShiftState);
-      end;
+      KeyUpCame(Word(AWParam), ALParam);
     WM_CHAR:
-      { a control that takes raw key messages (an SC one) gets every character, the control ones too: its
-        KeyPress takes Backspace as #8 (the inspector's value, a search box, a memo) }
-      if Assigned(FFocused) and not FFocused.KeyMessage(AMsg, AWParam, ALParam) and (AWParam >= 32) then
-      begin
-        var Pressed := Char(WideChar(AWParam));
-        var KeyTarget := FFocused;
-        if Assigned(KeyTarget.FOnKeyPress) then
-          KeyTarget.FOnKeyPress(KeyTarget, Pressed);
-        if (Pressed <> #0) and (FFocused = KeyTarget) then
-          KeyTarget.KeyChar(WideChar(Pressed));
-      end;
+      CharacterCame(Word(AWParam), ALParam);
     WM_IME_STARTCOMPOSITION, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION:
       { the focused control without a window of its own composes in place (SC's edits, the code editor):
         else Windows' composition window at the window's corner. Not WM_IME_CHAR: a control that composes

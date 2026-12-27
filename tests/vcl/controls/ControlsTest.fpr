@@ -15,6 +15,7 @@ uses
   FormNameTests,
   FormVisibleTests,
   GridFilterTests,
+  GridNumberTests,
   ItemActionTests,
   ListHeadingTests,
   MouseShiftTests,

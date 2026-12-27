@@ -114,6 +114,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.ComCalls,
+  System.DllLoader,
   System.Lang,
   System.SysInfo,
   Winapi.Windows,
@@ -171,7 +172,7 @@ end;
 {$REGION 'TSecurityStatus'}
 class function TSecurityStatus.Supported: Boolean;
 begin
-  Result := not TSysInfo.OS.IsServer;
+  Result := not TSysInfo.OS.IsServer and TDllLoader.HasSystemLibrary('wscapi.dll');
 end;
 
 class function TSecurityStatus.Health(AArea: TSecurityArea): TSecurityHealth;
