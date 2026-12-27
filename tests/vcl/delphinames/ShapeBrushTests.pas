@@ -31,6 +31,18 @@ type
     Said: TLabel;
   end;
 
+  TGlow = class(TComponent)
+  private
+    FColor: TAlphaColor;
+  published
+    property Color: TAlphaColor read FColor write FColor default 0;
+  end;
+
+  TGlowForm = class(TForm)
+  published
+    Glow: TGlow;
+  end;
+
   TShapeBrushTests = class(TTestCase)
   private
     FForm: TShapeForm;
@@ -61,6 +73,7 @@ type
     procedure Form_WrongName_IsTold;
     procedure Stream_ColorNames;
     procedure ColorNames_WebAndSystem;
+    procedure AlphaColorNames;
   end;
 
 implementation
@@ -324,6 +337,45 @@ begin
   AssertEquals($F0CAA6, Value);
   AssertEquals('a value keeps its first name', 'clRed', ColorToString(clRed));
   AssertEquals('and a web color has none', '$0000A5FF', ColorToString(TColor($00A5FF)));
+end;
+
+procedure TShapeBrushTests.AlphaColorNames;
+
+  function GlowText(const AColor: string): string;
+  begin
+    Result := 'format 1' + #10 + 'form Host: TGlowForm {' + #10 + '  Glow: TGlow {' + #10 + '    Color = ' + AColor + #10 + '  }' + #10 + '}';
+  end;
+
+begin
+  var Host := autofree TGlowForm.CreateNew(nil);
+  LoadFormText(Host, GlowText('claRed'), 'glow.form');
+  var Glow := Host.FindComponent('Glow') as TGlow;
+  AssertTrue('read', Glow.Color = TAlphaColor($FFFF0000));
+  Chk.IsFalse(SaveFormFile(Host).Contains('claRed'), 'saved as a number');
+  { with its sign as this library writes it, without as Delphi does }
+  for var Number in ['-65536', '4294901760'] do
+  begin
+    var Again := autofree TGlowForm.CreateNew(nil);
+    LoadFormText(Again, GlowText(Number), 'glow.form');
+    AssertTrue(Number, (Again.FindComponent('Glow') as TGlow).Color = TAlphaColor($FFFF0000));
+  end;
+
+  var Told := '';
+  for var WrongName in ['claRde', 'xRde', 'crHourGlass'] do
+  begin
+    Told := '';
+    for var Diagnostic in CheckFormText(TGlowForm, GlowText(WrongName), 'glow.form') do
+      Told := Told + Diagnostic.ToText;
+    Chk.IsTrue(Told.Contains('glow.form(4,') and Told.Contains('LUMI1004'), WrongName + ': ' + Told);
+  end;
+
+  var Text := autofree TStringStream.Create('object TGlow' + sLineBreak + '  Color = claAliceblue' + sLineBreak + 'end' + sLineBreak);
+  var Data := autofree TMemoryStream.Create;
+  ObjectTextToBinary(Text, Data);
+  Data.Position := 0;
+  var Streamed := autofree TGlow.Create(nil);
+  Data.ReadComponent(Streamed);
+  AssertTrue('from a stream', Streamed.Color = TAlphaColor($FFF0F8FF));
 end;
 
 initialization

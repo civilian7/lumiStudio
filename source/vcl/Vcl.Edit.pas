@@ -1452,6 +1452,11 @@ begin
   if ChosenTextColor(AState, LOwnColor) then
   begin
     AStyle.Fg := LOwnColor;
+  end
+  else
+  if LOwnBg then
+  begin
+    KeepTextReadable(AStyle, AStyle.Bg);
   end;
 end;
 

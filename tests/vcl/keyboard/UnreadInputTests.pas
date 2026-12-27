@@ -163,6 +163,7 @@ type
     procedure GiveUp_VerticalGridCell;
     procedure GiveUp_VerticalGridData;
     procedure GiveUp_ButtonsWithoutFocus;
+    procedure SpeedButton_LeavesFocusAndSelection;
     { a form that moves on by its OnKeyPress }
     procedure OldForm_NumberStays;
     procedure OldForm_NumberLeftBySelectNext;
@@ -1757,9 +1758,9 @@ const
     ('TButton', '1 25 gone', '0 1 kept'),
     ('TButton, TabStop off', '1 1 kept', '1 1 kept'),
     ('TButton, TabStop off, mrCancel', '1 1 kept', '1 1 kept'),
-    ('TSpeedButton', '1 25 gone', '0 1 kept'),
-    ('TSpeedButton, TabStop off', '1 1 kept', '1 1 kept'),
-    ('TToolButton', '1 25 gone', '0 1 kept'),
+    ('TSpeedButton, TabStop on', '1 25 gone', '0 1 kept'),
+    ('TSpeedButton', '1 1 kept', '1 1 kept'),
+    ('TToolButton', '1 1 kept', '1 1 kept'),
     ('shortcut', '1 1 kept', '1 1 kept'));
   { on a form with KeyEntry a button without the focus and a shortcut finish the field first }
   FinishedFirst: array[1..2] of string = ('1 25 kept', '0 1 kept');
@@ -1790,7 +1791,8 @@ begin
         begin
           var Flat := TSpeedButton.Create(Form);
           Flat.OnClick := CountOk;
-          Flat.TabStop := not Told.Contains('off');
+          if Told.EndsWith('TabStop on') then
+            Flat.TabStop := True;
           Place(Flat, 3);
           Pressed := Flat;
         end
@@ -1827,7 +1829,7 @@ begin
         end;
         var Seen := Format('%d %d %s', [Oks, FData.FieldByName('Item').AsInteger, if Box.Focused then 'kept' else 'gone']);
         var Wanted := Expected[I, if Good then 1 else 2];
-        if Entry and (Told.EndsWith('TabStop off') or not Assigned(Pressed)) then
+        if Entry and (Told.EndsWith('TabStop off') or (Told = 'TSpeedButton') or (Told = 'TToolButton') or not Assigned(Pressed)) then
           Wanted := FinishedFirst[if Good then 1 else 2];
         if Seen <> Wanted then
           Found := Found + Format('%s, key entry %s, %s: %s; ', [Told, BoolToStr(Entry, True), if Good then 'taken' else 'refused', Seen]);
@@ -1840,6 +1842,36 @@ begin
       end;
   if Found <> '' then
     Fail(Found);
+end;
+
+procedure TUnreadInputTests.SpeedButton_LeavesFocusAndSelection;
+begin
+  FOther := TEdit.Create(Form);
+  Place(FOther, 0);
+  for var ButtonClass in TArray<TControlClass>([TSpeedButton, TToolButton]) do
+  begin
+    var Speed := autofree TCustomSpeedButton(ButtonClass.Create(Form));
+    Speed.OnClick := CountOk;
+    Place(Speed, 1);
+    Show;
+    FOther.Text := 'bold';
+    FOther.SetFocus;
+    FOther.SelStart := 1;
+    FOther.SelLength := 2;
+    Oks := 0;
+    Click(Speed);
+    Chk.AreEqual(1, Oks, 'clicked');
+    Chk.IsTrue(FOther.Focused, 'the edit keeps the focus');
+    Chk.AreEqual(2, FOther.SelLength, 'and its selection');
+    Chk.IsFalse(Speed.TabStop);
+    Chk.IsFalse(Speed.CanFocus);
+    Speed.SetFocus;
+    Chk.IsTrue(FOther.Focused, 'SetFocus gives it nothing');
+    { for a program that wants it by the keyboard }
+    Speed.TabStop := True;
+    Click(Speed);
+    Chk.IsTrue(Speed.Focused, 'TabStop on');
+  end;
 end;
 
 procedure TUnreadInputTests.Refused_Condition;

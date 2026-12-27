@@ -417,6 +417,9 @@ begin
       D2D.SetFont(Font.Name, Font.Size, fsBold in Font.Style);
     end;
 
+    { 패널의 Color 는 정했는데 글자색은 정하지 않은 자리 }
+    KeepTextReadable(LStyle, PaintedBgColor);
+
     { 캡션 색 — transparent 면 미출력 }
     var LCaptionColor: TColor;
     if ResolveStyleColor(LStyle.Fg, Theme('text'), LCaptionColor) then

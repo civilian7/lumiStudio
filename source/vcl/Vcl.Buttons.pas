@@ -531,6 +531,15 @@ type
   /// <summary>
   ///   포커스를 받지 않는 플랫 버튼. 테마/다국어/SVG 아이콘 지원.
   /// </summary>
+  /// <remarks>
+  ///   <para>델파이와 같다: 눌러도, <c>SetFocus</c> 를 불러도 포커스는 치던 칸에 그대로 있고 선택도 남는다. 굵게·기울임 같은
+  ///   서식 단추가 이것에 기댄다.</para>
+  ///   <para>주의: 그래서 치던 칸의 <c>OnExit</c> 가 나지 않고, 데이터 칸이면 <b>친 값이 필드에 쓰이기 전에</b> <c>OnClick</c> 이
+  ///   불린다. <c>KeyEntry</c> 를 켠 폼에서는 먼저 확정하고, 받지 않는 값이면 부르지 않는다. 켜지 않은 폼에서 값을 읽는 단추는
+  ///   <c>TButton</c> 으로 두거나 <c>TabStop</c> 을 켠다.</para>
+  ///   <para>주의: 키보드로는 닿지 않는다. 이 단추로만 할 수 있는 일이면 액션의 단축키나 메뉴를 함께 두거나
+  ///   <c>TabStop := True</c> 로 둔다 — 그러면 포커스를 받는다.</para>
+  /// </remarks>
   TCustomSpeedButton = class(TFlatButton)
   private
     FAllowAllUp: Boolean;
@@ -590,7 +599,12 @@ type
     function  CaptionAlignment(APicture: Boolean): TAlignment;
     { what PreferredWidth adds on each side of a caption beside its picture: DrawTextRect keeps it free }
     function  CaptionPadding: Integer; virtual;
+    { a picture of APicture pixels at the left (0: none) and the caption beside it, before AEnd with ARight free: where
+      they go. A caption with too little room takes the margins and the spacing first, only then it ends in an ellipsis }
+    procedure PlaceCaption(APicture, AEnd, ARight: Integer; out APictureLeft: Integer; out AText: TRect; out APadding: Integer);
     function  AcceptsActionPicture: Boolean; override;
+    { SetFocus gives it nothing either, unless TabStop is on }
+    function  FocusWithoutTabStop: Boolean; override;
     /// <summary>그림 하나를 (AX, AY)에 그린다 — AKind: 1 Images, 2 IconName(AIcon), 3 Glyph.</summary>
     procedure DrawSpeedImage(AKind: Integer; AIcon: TSvgIcon; AX, AY, AIconPx: Integer; AFg: TColor);
     /// <summary>그릴 그림: Glyph 전체, 또는 NumGlyphs 로 나눈 것 가운데 지금 상태의 조각.</summary>
@@ -712,7 +726,7 @@ type
   end;
 
   /// <summary>
-  ///   SVG 아이콘 전용 버튼. 포커스 없음. 아이콘 중앙 배치, 선택적 캡션.
+  ///   SVG 아이콘 전용 버튼. Tab 으로 닿는다(<c>TabStop</c> 기본 True). 아이콘 중앙 배치, 선택적 캡션.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TImageButton = class(TSpeedButton)
@@ -726,7 +740,7 @@ type
   end;
 
   /// <summary>
-  ///   메뉴 버튼. 포커스 없음. 클릭 시 팝업 메뉴 표시.
+  ///   메뉴 버튼. Tab 으로 닿는다(<c>TabStop</c> 기본 True). 클릭 시 팝업 메뉴 표시.
   /// </summary>
   /// <remarks>
   ///   구 이름은 TDropDownButton 이었으나, Vcl.DropDownButton 유닛의
@@ -1418,6 +1432,8 @@ end;
 const
   CPadH = 6;
   CDropdownArrowW = 12;
+  { what DrawDropChevron takes at the right: the chevron and its margin }
+  CDropdownChevronW = 20;
 
 { ---- Helpers ---- }
 
@@ -1512,6 +1528,8 @@ begin
   FSpacing := SPEED_SPACING_DEFAULT;
 
   ControlStyle := ControlStyle + [csOpaque];
+  { 델파이처럼: 눌러도 치던 칸의 포커스와 선택이 그대로다 }
+  TabStop := False;
   FIconSize := 16;
   Width := 28;
   Height := 24;
@@ -1559,6 +1577,11 @@ begin
     FGlyphPartIndex := -1;
     PictureChanged;
   end;
+end;
+
+function TCustomSpeedButton.FocusWithoutTabStop: Boolean;
+begin
+  Result := False;
 end;
 
 function TCustomSpeedButton.AcceptsActionPicture: Boolean;
@@ -1650,6 +1673,32 @@ end;
 function TCustomSpeedButton.PictureSpacing: Integer;
 begin
   Result := Sc(if FSpacing < 0 then SPEED_SPACING_DEFAULT else FSpacing);
+end;
+
+procedure TCustomSpeedButton.PlaceCaption(APicture, AEnd, ARight: Integer; out APictureLeft: Integer; out AText: TRect;
+  out APadding: Integer);
+begin
+  var LLeft := EdgeMargin(CPadH);
+  var LGap := if APicture > 0 then PictureSpacing else 0;
+  var LRight := ARight;
+  APadding := SPEED_TEXT_PADDING;
+
+  var LExcess := LLeft + APicture + LGap + D2D.TextWidth(Caption) + 2 * SPEED_TEXT_PADDING + LRight - AEnd;
+  if LExcess > 0 then
+  begin
+    APadding := 0;
+    Inc(LGap, SPEED_TEXT_PADDING);
+    Inc(LRight, SPEED_TEXT_PADDING);
+    { a Margin that was set stays }
+    var LSet := 0;
+    if FMargin >= 0 then
+      GiveUpPadding(LExcess, LSet, LGap, LRight)
+    else
+      GiveUpPadding(LExcess, LLeft, LGap, LRight);
+  end;
+
+  APictureLeft := LLeft;
+  AText := Rect(LLeft + APicture + LGap, 0, AEnd - LRight, Height);
 end;
 
 function TCustomSpeedButton.CaptionAlignment(APicture: Boolean): TAlignment;
@@ -1874,17 +1923,34 @@ begin
     var LTextCol := StyleTextColor(LStyle, LFg, LTextDraw);
     var LTextRect: TRect;
     var LTextAlign := CaptionAlignment(LImageKind <> 0);
+    { 옆으로 놓인 캡션은 기본 안쪽 여백(4px) 그대로다. 위아래로 놓일 때와 자리가 모자랄 때만 여백 없이 }
+    var LTextPadding := SPEED_TEXT_PADDING;
 
     case FIconPosition of
       ipRight:
         begin
           { 캡션 바로 뒤에 그림 — 캡션이 넘치면 그림은 오른쪽 끝에 두고 캡션을 줄인다 }
           var LPad := Sc(CPadH);
+          { 모자라면 여백과 사이부터 줄인다(정한 Margin 은 그대로) }
+          var LExcess := LPad + D2D.TextWidth(Caption) + 2 * SPEED_TEXT_PADDING + LGap + LImageWidth + LX - Width;
+          if LExcess > 0 then
+          begin
+            LTextPadding := 0;
+            Inc(LPad, SPEED_TEXT_PADDING);
+            var LSet := 0;
+            { without a picture what is right of the caption is the margin }
+            Inc(LGap, SPEED_TEXT_PADDING);
+            if FMargin >= 0 then
+              GiveUpPadding(LExcess, LPad, LGap, LSet)
+            else
+              GiveUpPadding(LExcess, LPad, LGap, LX);
+          end;
           var LImageX := Width - LX - LImageWidth;
-          if (FMargin < 0) and (FSpacing >= 0) then
+          if (FMargin < 0) and (FSpacing >= 0) and (LExcess <= 0) then
             LImageX := Min(LPad + D2D.TextWidth(Caption) + 2 * SPEED_TEXT_PADDING + LGap, LImageX);
           LImageX := Max(LImageX, LPad);
-          LTextRect := Rect(LPad, 0, if LImageKind <> 0 then LImageX - LGap else Width - LX, Height);
+          LTextRect := Rect(LPad, 0, if LImageKind <> 0 then LImageX - LGap else Width - LX - (if LExcess > 0 then LGap else 0),
+            Height);
           { Margin holds the picture (without one the caption) at the right edge: the caption goes with it }
           if (FMargin >= 0) and (LTextAlign = taLeftJustify) then
             LTextAlign := taRightJustify;
@@ -1914,23 +1980,21 @@ begin
 
           LTextRect := Rect(0, LGroupTop + LImageHeight + LGap, Width, LGroupTop + LImageHeight + LGap + LTextHeight);
           LTextAlign := taCenter;
+          LTextPadding := 0;
         end;
     else
       begin
+        PlaceCaption(LImageWidth, Width, Sc(CPadH), LX, LTextRect, LTextPadding);
         if LImageKind <> 0 then
         begin
           DrawSpeedImage(LImageKind, LIcon, LX, (Height - LImageHeight) div 2, LIconPx, LFg);
-          LX := LX + LImageWidth + LGap;
         end;
-
-        LTextRect := Rect(LX, 0, Width - Sc(CPadH), Height);
       end;
     end;
 
     if LTextDraw then
     begin
-      { 옆으로 놓인 캡션은 기본 안쪽 여백(4px) 그대로다. 위아래로 놓일 때만 여백 없이 가운데에 맞춘다 }
-      D2D.DrawTextRect(LTextRect, Caption, LTextAlign, LTextCol, 1.0, if FIconPosition = ipTop then 0 else SPEED_TEXT_PADDING);
+      D2D.DrawTextRect(LTextRect, Caption, LTextAlign, LTextCol, 1.0, LTextPadding);
     end;
   end;
 
@@ -2135,6 +2199,8 @@ constructor TImageButton.Create(AOwner: TComponent);
 begin
   inherited;
 
+  { 델파이의 TSpeedButton 에는 없는 단추 — 키보드로 닿게 둔다 }
+  TabStop := True;
   FIconSize := 20;
   Width := 32;
   Height := 32;
@@ -2161,9 +2227,18 @@ begin
 
   { SVG 아이콘 (캡션 없으면 중앙, 있으면 왼쪽) — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
   var LIcon := ItemIcon(ImageSource, PictureIndex, FIconName);
+  var LHasPicture := (LIcon <> nil) or (FIconName <> '');
+  var LTextRect: TRect;
+  var LTextPadding := 0;
+  LIconX := if FMargin < 0 then (Width - Sc(FIconSize)) div 2 else EdgeMargin(CPadH);
+  if Caption <> '' then
+  begin
+    D2D.SetFont(Font.Name, Font.Size);
+    PlaceCaption(if LHasPicture then Sc(FIconSize) else 0, Width, Sc(CPadH), LIconX, LTextRect, LTextPadding);
+  end;
+
   if LIcon <> nil then
   begin
-    LIconX := if (Caption = '') and (FMargin < 0) then (Width - Sc(FIconSize)) div 2 else EdgeMargin(CPadH);
     LIconY := (Height - Sc(FIconSize)) div 2;
     LIcon.DrawState(D2D, LIconX, LIconY, Sc(FIconSize), LFg, Enabled);
   end;
@@ -2171,13 +2246,7 @@ begin
   { 캡션 (아이콘 오른쪽에 표시) }
   if Caption <> '' then
   begin
-    var LLeft := EdgeMargin(CPadH);
-    var LHasPicture := (LIcon <> nil) or (FIconName <> '');
-    if LHasPicture then
-      LLeft := LLeft + Sc(FIconSize) + PictureSpacing;
-
-    D2D.SetFont(Font.Name, Font.Size);
-    D2D.DrawTextRect(Rect(LLeft, 0, Width - Sc(CPadH), Height), Caption, CaptionAlignment(LHasPicture), LFg);
+    D2D.DrawTextRect(LTextRect, Caption, CaptionAlignment(LHasPicture), LFg, 1.0, LTextPadding);
   end;
 
   DrawFocusIndicator(ClientRect, LFg);
@@ -2191,6 +2260,8 @@ constructor TMenuButton.Create(AOwner: TComponent);
 begin
   inherited;
 
+  { 델파이의 TSpeedButton 에는 없는 단추 — 키보드로 닿게 둔다 }
+  TabStop := True;
   Width := 40;
   Height := 24;
 end;
@@ -2301,33 +2372,34 @@ begin
 
   LX := EdgeMargin(CPadH);
   var LIconPx := Sc(FIconSize);
-  var LTextLeft := LX;
 
   { SVG 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
-  if Assigned(ImageSource) and ImageSource.IsValidIndex(PictureIndex) then
+  var LListPicture := Assigned(ImageSource) and ImageSource.IsValidIndex(PictureIndex);
+  var LIcon: TSvgIcon := nil;
+  if not LListPicture and (FIconName <> '') then
+    LIcon := SvgIcons.Get(FIconName);
+  var LHasPicture := LListPicture or (LIcon <> nil);
+
+  var LTextRect: TRect;
+  var LTextPadding := 0;
+  if Caption <> '' then
   begin
-    var LImgY := (Height - LIconPx) div 2;
-    ImageSource.DrawState(D2D, PictureIndex, LX, LImgY, LIconPx, LFg, Enabled);
-    LX := LX + LIconPx + PictureSpacing;
-  end
-  else
-  if FIconName <> '' then
-  begin
-    var LIcon := SvgIcons.Get(FIconName);
-    if LIcon <> nil then
-    begin
-      var LIconY := (Height - LIconPx) div 2;
-      LIcon.DrawState(D2D, LX, LIconY, LIconPx, LFg, Enabled);
-      LX := LX + LIconPx + PictureSpacing;
-    end;
+    D2D.SetFont(Font.Name, Font.Size);
+    { with too little room the caption goes as far as the chevron }
+    PlaceCaption(if LHasPicture then LIconPx else 0, Width - Sc(CDropdownChevronW),
+      Sc(CDropdownArrowW) + Sc(CPadH) - Sc(CDropdownChevronW), LX, LTextRect, LTextPadding);
   end;
+
+  if LListPicture then
+    ImageSource.DrawState(D2D, PictureIndex, LX, (Height - LIconPx) div 2, LIconPx, LFg, Enabled)
+  else
+  if LIcon <> nil then
+    LIcon.DrawState(D2D, LX, (Height - LIconPx) div 2, LIconPx, LFg, Enabled);
 
   { 캡션 }
   if Caption <> '' then
   begin
-    D2D.SetFont(Font.Name, Font.Size);
-    D2D.DrawTextRect(Rect(LX, 0, Width - Sc(CPadH) - Sc(CDropdownArrowW), Height),
-      Caption, CaptionAlignment(LX > LTextLeft), LFg);
+    D2D.DrawTextRect(LTextRect, Caption, CaptionAlignment(LHasPicture), LFg, 1.0, LTextPadding);
   end;
 
   { 드롭다운 화살표 — 캐스케이드 밖(범위 밖, unify 후보) }
@@ -2647,6 +2719,8 @@ constructor TSplitButton.Create(AOwner: TComponent);
 begin
   inherited;
 
+  { 델파이의 TSpeedButton 에는 없는 단추 — 키보드로 닿게 둔다 }
+  TabStop := True;
   Width := 80;
   Height := 28;
   FHotZone := 0;
@@ -2823,17 +2897,23 @@ begin
 
   { SVG 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
   var LIcon := ItemIcon(ImageSource, PictureIndex, FIconName);
+  var LTextRect: TRect;
+  var LTextPadding := 0;
+  if Caption <> '' then
+  begin
+    D2D.SetFont(Font.Name, Font.Size);
+    PlaceCaption(if LIcon <> nil then Sc(FIconSize) else 0, LDropLeft, Sc(2), LX, LTextRect, LTextPadding);
+  end;
+
   if LIcon <> nil then
   begin
     LIcon.DrawState(D2D, LX, (Height - Sc(FIconSize)) div 2, Sc(FIconSize), LFg, Enabled);
-    Inc(LX, Sc(FIconSize) + PictureSpacing);
   end;
 
   { 캡션 }
   if Caption <> '' then
   begin
-    D2D.SetFont(Font.Name, Font.Size);
-    D2D.DrawTextRect(Rect(LX, 0, LDropLeft - Sc(2), Height), Caption, CaptionAlignment(LIcon <> nil), LFg);
+    D2D.DrawTextRect(LTextRect, Caption, CaptionAlignment(LIcon <> nil), LFg, 1.0, LTextPadding);
   end;
 
   { 드롭다운 화살표 }
@@ -4298,12 +4378,13 @@ begin
   { csClickEvents out: MouseUp and KeyUp click it their own way (DoClick); the surface's click after a mouse up would
     send OnClick a second time - as Delphi's buttons, which click by BN_CLICKED }
   ControlStyle := ControlStyle - [csAcceptsControls, csClickEvents];
-  { 주의: <b>TabStop 기본은 True 다</b> — 이 클래스의 파생은 전부 <b>팔레트에 오른 일반 버튼</b>
-    (SpeedButton·IconButton·ImageButton·MenuButton·SplitButton)이라 False 로 두면 다섯 종이
+  { 주의: <b>TabStop 기본은 True 다</b> — 이 클래스의 파생은 <b>팔레트에 오른 일반 버튼</b>
+    (IconButton·ImageButton·MenuButton·SplitButton)이라 False 로 두면 이들이
     통째로 <b>탭 순회에서 빠진다</b>. 게다가 이들은 UIA 로 upInvoke 를 광고하므로, 보조기술은
     <b>조작할 수 있다고 믿는데 키보드로는 닿지 못하게</b> 된다.
     주의: 툴바 장식처럼 <b>정말로</b> 포커스를 받으면 안 되는 자리는 그 자리에서 TabStop := False
-    를 세운다 — 기본이 "받는다" 여야 빠뜨렸을 때 접근성이 무너지지 않는다. }
+    를 세운다 — 기본이 "받는다" 여야 빠뜨렸을 때 접근성이 무너지지 않는다. 델파이에서 포커스를 받지 않는
+    TSpeedButton(과 TToolButton)은 제 생성자에서 끈다. }
   TabStop := True;
   FImageIndex := -1;
 

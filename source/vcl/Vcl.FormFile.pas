@@ -949,7 +949,8 @@ begin
                 [Owner, AName, AProp.Value, string(TypeData^.Name)]));
               Exit;
             end;
-            IntValue := Named;
+            { claRed is $FFFF0000: the value of an unsigned type and not a negative number }
+            IntValue := if GetTypeData(TypeData)^.OrdType = otULong then Int64(Cardinal(Named)) else Named;
             Known := True;
           end;
         end;
