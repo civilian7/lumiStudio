@@ -1025,6 +1025,7 @@ begin
       LExpression.Value;
     end;
     LReport.Add(Format('price * qty * (1 + vat), qty set each time: %d ms for %d', [LWatch.ElapsedMilliseconds, CCount]));
+    Chk.AreEqual('13750000000', LExpression.Value.ToString, 'the last of them');
 
     LWatch := TStopwatch.StartNew;
     for var I := 1 to CCount do
