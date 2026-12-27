@@ -17,7 +17,8 @@ uses
   PivotDecimalTests,
   EnableBcdTests,
   TreeCellTests,
-  NumberFormatTests;
+  NumberFormatTests,
+  UnknownDecimalsTests;
 {$ENDREGION}
 
 begin
