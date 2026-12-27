@@ -1993,9 +1993,10 @@ begin
   else
   begin
     Result := Run(ASql);
-    if Text.Contains('conversion') or Text.Contains('doomed') then
+    if Text.Contains('conversion') or Text.Contains('doomed') or Text.Contains('deadlock') then
       Exit;
-    if Text.Contains('broken') then
+    { the end of the answer tells whether the statement has failed }
+    if (Length(Result) >= 13) and (Result[Length(Result) - 12] and 2 <> 0) then
     begin
       { the server goes on with the question }
       if Aborts then

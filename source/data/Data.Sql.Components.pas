@@ -87,6 +87,8 @@ resourcestring
   SApplyDeltaKeyFieldsNotSpecified = '델타 적용: KeyFields 미지정';
   SApplyDeltaConnectionNil = '델타 적용: Connection.Connection is nil';
   SApplyDeltaSourceNil = 'ApplyDelta: 소스가 nil';
+  SDeltaRowGone = '저장할 행이 데이터베이스에 없습니다. 다른 사람이 지웠거나 키를 바꾸었습니다(%s)';
+  SDeltaRowChanged = '다른 사람이 먼저 고친 행입니다(%s). %s: 읽을 때 "%s", 지금 "%s"';
   SRefreshRecordConnectionNotSpecified = 'RefreshRecord: Connection 미지정';
   SRefreshRecordTableNameNotSpecified = 'RefreshRecord: TableName 미지정';
   SRefreshRecordKeyFieldsNotSpecified = 'RefreshRecord: KeyFields 미지정';
@@ -469,6 +471,9 @@ type
     raRefresh
   );
 
+  /// <summary>저장하려는 행을 다른 사람이 먼저 고쳤거나 지웠다. 메시지가 키와 필드, 두 값을 말한다.</summary>
+  EUpdateConflict = class(EDatabaseError);
+
   /// <summary>
   ///   ApplyUpdates/ApplyDelta 중 델타 적용이 실패했을 때 호출되어, 사용자가 처리 방향
   ///     (<see cref="TReconcileAction"/>)을 결정하게 하는 이벤트.
@@ -659,6 +664,15 @@ type
   /// </summary>
   TCustomQuery = class(TCustomMemoryDataSet)
   strict private
+  type
+    TDeltaOutcome = (doFailed, doSaved, doCancelled);
+    TDeltaDone = record
+      Outcome: TDeltaOutcome;
+      KeyIndex: Integer;         // 서버가 채번한 키의 자리(-1 = 없음)
+      KeyValue: Variant;
+    end;
+  strict private
+    FDeltaSource: TCustomMemoryDataSet;   // ApplyDelta 가 저장하는 동안의 소스
     type
       TColumnDecimals = record
         FieldName: string;
@@ -808,7 +822,24 @@ type
     //   반영하고 reconcile 액션(raSkip/Abort/Retry/Cancel/Refresh)을 처리한다. 반환값 = 오류
     //   건수. raAbort/치명 예외 시 다시 던진다. Merge/Refresh 후처리는 호출자가 담당한다.
     //   AAllowLocalRevert=True 면 raCancel 시 자기 로컬 편집을 원복(ApplyUpdates 경로).
-    function  ApplyDeltaRecords(const ADelta: TDeltaRecords; AMaxErrors: Integer; AAllowLocalRevert: Boolean): Integer;
+    //   ADone 은 델타마다 어떻게 됐는지 — 롤백했으면 모두 doFailed. ADelta 는 ASource 의 것이다.
+    function  ApplyDeltaRecords(ASource: TCustomMemoryDataSet; const ADelta: TDeltaRecords; AMaxErrors: Integer;
+      out ADone: TArray<TDeltaDone>): Integer;
+    // 델타의 필드 타입 — 이 쿼리의 필드, 없으면 델타를 준 데이터셋의 것(쿼리는 닫혀 있어도 된다)
+    function  DeltaFieldType(const AName: string): TFieldType;
+    // 값 하나를 그 타입의 파라미터로
+    function  DeltaParam(const AName: string; const AValue: Variant; AType: TFieldType): TParamValue;
+    // 키로 행을 찾는 WHERE 절. 키 필드가 델타에 없으면 예외.
+    function  DeltaKeyWhere(ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AValues: TArray<Variant>;
+      const AKeyFields: TArray<string>; out AParams: TArray<TParamValue>): string;
+    // 오류 글에 쓸 키 — 'id=7'
+    function  DeltaKeyText(const ADelta: TDeltaRecord; const AKeyFields: TArray<string>): string;
+    // 저장할 행의 지금 값이 읽을 때와 같은지 본다(UpdateMode). 다르거나 없으면 EUpdateConflict.
+    procedure CheckRowUnchanged(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord;
+      const AKeyFields: TArray<string>);
+    // UPDATE 가 0행이라고 했을 때 — 행이 정말 없으면 EUpdateConflict.
+    procedure CheckRowExists(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord;
+      const AKeyFields: TArray<string>);
     // ADelta 의 키 값으로 자기 로컬 행 위치를 찾아 커서를 옮긴다(raCancel/raRefresh 공용).
     //   키 값을 델타에서 특정할 수 없거나 Active 가 아니면 False.
     function  LocateDeltaRow(const ADelta: TDeltaRecord; const AKeyFields: TArray<string>): Boolean;
@@ -819,7 +850,7 @@ type
     procedure RefreshDeltaLocal(const ADelta: TDeltaRecord; const AKeyFields: TArray<string>);
     // INSERT 직후 서버 생성키 회수 대상 셀의 스키마 인덱스를 찾는다. 우선순위: ①KeyFields 가
     //   단일 필드이고 그 값이 Null ②스키마상 ftAutoInc 필드가 Null. 대상 없으면 -1.
-    function  FindGeneratedKeyIndex(const ARow: TMemoryRow): Integer;
+    function  FindGeneratedKeyIndex(const ADelta: TDeltaRecord): Integer;
     // dialect.LastInsertIdSQL 을 조회해 Int64 로 반환한다. 방언 미지원('')/조회 실패/NULL 이면 False.
     //   PostgreSQL 은 조회 실패가 트랜잭션을 깨므로, AInTransaction 이면 savepoint 로 감싼다.
     function  TryFetchLastInsertId(AConn: IDatabaseConnection; ADialect: ISQLDialect; AInTransaction: Boolean;
@@ -921,13 +952,16 @@ type
     ///   외부 데이터셋(<paramref name="ASource"/>)에 누적된 변경 델타(<c>BuildDelta</c>)를 이
     ///     쿼리의 테이블(<c>TableName</c>)에 일괄 반영한다 — 브리프케이스(오프라인 편집분) 소비
     ///     시나리오. <c>ApplyUpdates</c> 와 동일한 트랜잭션 래핑·중첩 규칙·reconcile 규칙을 따르되,
-    ///     델타의 출처가 자기 자신이 아니라 소스라는 점만 다르다. 전건 성공(반환 0) 시 소스의
-    ///     <c>MergeChangeLog</c> 를 호출해 소스 델타를 체크포인트한다(부분 실패 시 소스는 건드리지 않는다).
+    ///     델타의 출처가 자기 자신이 아니라 소스라는 점만 다르다. 저장된 행만 소스의 변경 기록에서 빠지고, 서버가
+    ///     채번한 키는 소스의 행에 들어간다. 저장하지 못한 행은 소스에 변경으로 남아 다시 보낼 수 있다.
     ///   <para>
     ///     소스 델타의 <c>FieldNames</c> 는 이 쿼리 테이블의 컬럼명과 일치해야 하며, 키 컬럼은 이
     ///     쿼리의 <c>KeyFields</c> 로 식별한다. 값의 필드 타입은 이 쿼리가 열려 있으면 그 필드 정의로,
-    ///     아니면 텍스트로 바인딩한다. 외부 소스 델타이므로 <c>raCancel</c> 시 로컬 원복은 하지 않고
-    ///     오류로만 집계한다(원복 주체는 소스).
+    ///     아니면 소스의 필드 정의로 바인딩한다. <c>raCancel</c> 은 소스의 그 행을 원래 값으로 되돌린다.
+    ///     <c>raRefresh</c> 는 <c>raSkip</c> 과 같다.
+    ///   </para>
+    ///   <para>
+    ///     다른 사람이 먼저 고친 행은 소스의 <c>UpdateMode</c> 대로 알아채고 <see cref="EUpdateConflict"/> 로 알린다.
     ///   </para>
     ///   <para>
     ///     주의: 중첩 트랜잭션 규칙: <c>ApplyUpdates</c> 와 동일 — 사용자 트랜잭션이 활성이면 자체 래핑을
@@ -938,7 +972,7 @@ type
     /// <param name="AMaxErrors">허용 오류 상한. -1(기본)=첫 오류 즉시 중단, 0 이상=그 수까지 OnReconcileError 로 처리.</param>
     /// <returns>발생한 오류 건수(0 이면 전건 성공).</returns>
     /// <exception cref="EDatabaseError">ASource 가 nil 이거나 Connection/TableName/KeyFields 미지정인 경우 발생</exception>
-    function ApplyDelta(ASource: TCustomMemoryDataSet; AMaxErrors: Integer = -1): Integer;
+    function ApplyDelta(ASource: TCustomMemoryDataSet; AMaxErrors: Integer = -1): Integer; override;
     /// <summary>
     ///   현재 커서 위치의 행 하나만 <c>KeyFields</c> 조건으로 DB 에서 다시 SELECT 하여 즉시
     ///   최신화한다(<c>SELECT * FROM TableName WHERE …</c>). <c>InternalRefresh</c>(전체 재조회)와
@@ -1071,6 +1105,11 @@ type
     ///   가장 최근 <c>ExecSQL</c> 실행이 영향을 준 행 수(INSERT/UPDATE/DELETE). <c>Open</c> 으로 연
     ///     SELECT 결과셋에는 의미 없음(갱신되지 않음).
     /// </summary>
+    /// <remarks>
+    ///   INSERT·UPDATE·DELETE·MERGE 하나를 실행했으면 그 문장이 바꾼 행 수다. 트리거가 바꾼 행은 들지 않는다. 문장이
+    ///   여럿이거나 프로시저를 부르면 서버가 알려 준 수여서 트리거나 <c>SET NOCOUNT ON</c> 에 따라 달라진다.
+    ///   주의: MySQL 은 같은 값으로 고친 행을 세지 않는다.
+    /// </remarks>
     property RowsAffected: Integer read FRowsAffected;
   public
     /// <summary>필드 표시 이름(한글) — <c>필드이름=한글 이름</c>. 열 때 DisplayLabel 로 옮긴다.</summary>
@@ -1282,6 +1321,7 @@ type
     property SQLUpdate;
     property SQLDelete;
     property TableName;
+    property UpdateMode default upWhereKeyOnly;
     property AfterCancel;
     property AfterClose;
     property AfterDelete;
@@ -1332,6 +1372,7 @@ type
     property Filtered;
     property KeyFields;
     property TableName;
+    property UpdateMode default upWhereKeyOnly;
     property AfterCancel;
     property AfterClose;
     property AfterDelete;
@@ -1370,6 +1411,7 @@ uses
   System.Log,
   System.Lang,
   Data.FmtBcd,
+  Data.Sql.Connection.Base,
   Data.Sql.Numbers,
   Data.Sql.BlobLazy,
   { the drivers: each one registers its factory, so TDatabase.Driver opens any of them }
@@ -1620,6 +1662,10 @@ begin
     end;
   end;
 end;
+
+type
+  // 델타를 준 데이터셋의 스키마를 읽고 채번된 키를 넣는다
+  TMemoryDataSetAccess = class(TCustomMemoryDataSet);
 
 function SameBlob(const ABefore, AAfter: Variant): Boolean; forward;
 
@@ -3038,6 +3084,7 @@ begin
   //   추적 오버헤드 없이 Post/Delete 마다 DB 로 직접 반영한다. (단독 TMemoryDataSet 은 무영향)
   FCachedUpdates := False;
   LogChanges := False;
+  UpdateMode := upWhereKeyOnly;
 
   // 전량 적재가 기본 — 아직 Open 되지 않은 상태에서도 "로드분=전체" 로 취급한다.
   FFetchAll := True;
@@ -3141,8 +3188,7 @@ function TCustomQuery.CustomModifySQL(ASQL: TStrings; const ADelta: TDeltaRecord
 
   function FieldTypeOf(const AName: string): TFieldType;
   begin
-    var LField := FindField(AName);
-    Result := if LField <> nil then LField.DataType else ftString;
+    Result := DeltaFieldType(AName);
   end;
 
   function ValueOf(const AName: string; const AValues: TArray<Variant>; out AValue: Variant): Boolean;
@@ -3158,27 +3204,7 @@ function TCustomQuery.CustomModifySQL(ASQL: TStrings; const ADelta: TDeltaRecord
 
   procedure Bind(const AParamName: string; const AValue: Variant; AType: TFieldType);
   begin
-    var LIndex := Length(AParams);
-    SetLength(AParams, LIndex + 1);
-    if VarIsNull(AValue) or VarIsEmpty(AValue) then
-      AParams[LIndex] := TParamValue.FromNull(AParamName)
-    else
-      case AType of
-        ftInteger, ftSmallint, ftLargeint, ftAutoInc:
-          AParams[LIndex] := TParamValue.FromInt(AParamName, Int64(VarAsType(AValue, varInt64)));
-        ftFloat, ftCurrency, ftBCD:
-          AParams[LIndex] := NumberParam(AParamName, AValue);
-        ftFMTBcd:
-          AParams[LIndex] := BigNumberParam(AParamName, AValue, FConnection.Driver);
-        ftBoolean:
-          AParams[LIndex] := TParamValue.FromBool(AParamName, Boolean(AValue));
-        ftDate, ftTime, ftDateTime, ftTimeStamp:
-          AParams[LIndex] := TParamValue.FromDateTime(AParamName, TDateTime(AValue));
-        ftBlob, ftBytes, ftVarBytes, ftGraphic:
-          AParams[LIndex] := BlobParam(AParamName, AValue);
-      else
-        AParams[LIndex] := TParamValue.FromText(AParamName, VarToStr(AValue));
-      end;
+    AParams := AParams + [DeltaParam(AParamName, AValue, AType)];
   end;
 
 begin
@@ -3913,7 +3939,12 @@ begin
     CheckSentNumbers(LParams);
   BeginFullBlobs;
   try
+    // RowsAffected 가 트리거의 행 수가 아니라 문장이 바꾼 행 수이게 한다. 여러 문장이면 어느 것의 수인지 알 수 없다.
     var Rowless: IDbRowlessRun;
+    var Counting: IDbChangeCount;
+    if not AWantsRows and IsSingleChange(LSQL) and Supports(LConn, IDbChangeCount, Counting) then
+      Result := Counting.QueryCounted(LSQL, LParams)
+    else
     if not AWantsRows and Supports(LConn, IDbRowlessRun, Rowless) then
       Result := Rowless.RunRowless(LSQL, LParams)
     else
@@ -4443,7 +4474,7 @@ begin
     // INSERT 로 생성된 서버 키(AUTO_INCREMENT/IDENTITY/Oracle RETURNING 등)를 회수해
     //   ANewRow(var) 를 채운다. 엔진(InternalPost)이 이 반환값을 그대로 FRows.Add 에
     //   사용하므로 메모리 행에 즉시 반영된다.
-    var LKeyIdx := FindGeneratedKeyIndex(ANewRow);
+    var LKeyIdx := FindGeneratedKeyIndex(LDelta);
     if LKeyIdx >= 0 then
     begin
       if LGenKeyFound then
@@ -4513,20 +4544,14 @@ procedure TCustomQuery.ExecuteOneDelta(AConn: IDatabaseConnection; ADialect: ISQ
 
   function FieldTypeOf(const AName: string): TFieldType;
   begin
-    var LF := FindField(AName);
-    if LF <> nil then
-    begin
-      Exit(LF.DataType);
-    end;
-
-    Result := ftString;
+    Result := DeltaFieldType(AName);
   end;
 
   // 생성키 컬럼의 Data.DB.TFieldType 을 OUT 파라미터 회수용 TParamKind 로 매핑한다.
   function ParamKindOfFieldType(AFieldType: TFieldType): TParamKind;
   begin
     case AFieldType of
-      ftInteger, ftAutoInc, ftLargeint:
+      ftInteger, ftAutoInc, ftLargeint, ftSmallint, ftWord, ftByte, ftShortint, ftLongWord:
         Result := pkInteger;
       ftFloat:
         Result := pkFloat;
@@ -4557,31 +4582,7 @@ var
   begin
     var LPName := 'p' + IntToStr(LParamSeq);
     Inc(LParamSeq);
-    SetLength(LParams, Length(LParams) + 1);
-    if VarIsNull(AValue) or VarIsEmpty(AValue) then
-    begin
-      LParams[High(LParams)] := TParamValue.FromNull(LPName);
-    end
-    else
-    begin
-      case AType of
-        ftInteger, ftSmallint, ftLargeint:
-          LParams[High(LParams)] := TParamValue.FromInt(LPName, Int64(VarAsType(AValue, varInt64)));
-        ftFloat, ftCurrency, ftBCD:
-          LParams[High(LParams)] := NumberParam(LPName, AValue);
-        ftFMTBcd:
-          LParams[High(LParams)] := BigNumberParam(LPName, AValue, FConnection.Driver);
-        ftBoolean:
-          LParams[High(LParams)] := TParamValue.FromBool(LPName, Boolean(AValue));
-        ftDate, ftTime, ftDateTime, ftTimeStamp:
-          LParams[High(LParams)] := TParamValue.FromDateTime(LPName, TDateTime(AValue));
-        ftBlob, ftBytes, ftVarBytes, ftGraphic:
-          LParams[High(LParams)] := BlobParam(LPName, AValue);
-      else
-        LParams[High(LParams)] := TParamValue.FromText(LPName, VarToStr(AValue));
-      end;
-    end;
-
+    LParams := LParams + [DeltaParam(LPName, AValue, AType)];
     Result := ':' + LPName;
   end;
 
@@ -4623,6 +4624,13 @@ begin
     LHandled := LSQL <> '';
   end;
 
+  // 문장을 여기서 만들 때만 행이 있었는지, 그대로인지 알 수 있다.
+  var LChecks := not LHandled and (ADelta.Status <> susInserted);
+  if LChecks then
+  begin
+    CheckRowUnchanged(AConn, ADialect, ADelta, AKeyFields);
+  end;
+
   if not LHandled then
   begin
     case ADelta.Status of
@@ -4632,7 +4640,7 @@ begin
           LVals := '';
           // 서버가 채번할 빈 키는 열 목록에서 뺀다 — NULL 을 명시하면 PostgreSQL·SQL Server 는 기본값을 쓰지 않고
           //   오류를 낸다. 열이 그것뿐이면 뺄 수 없다(빈 열 목록은 방언마다 문법이 다르다).
-          var LRetKeyIdx := FindGeneratedKeyIndex(ADelta.CurrentValues);
+          var LRetKeyIdx := FindGeneratedKeyIndex(ADelta);
           for var I := 0 to High(ADelta.FieldNames) do
           begin
             if (I = LRetKeyIdx) and (Length(ADelta.FieldNames) > 1) then
@@ -4658,7 +4666,7 @@ begin
           //   이 분기가 성립하지 않고 아래 공통 QueryResult 경로로 그대로 진행한다(무회귀).
           if LRetKeyIdx >= 0 then
           begin
-            GeneratedKind := ParamKindOfFieldType(SchemaDefs[LRetKeyIdx].DataType);
+            GeneratedKind := ParamKindOfFieldType(FieldTypeOf(ADelta.FieldNames[LRetKeyIdx]));
             var LReturningClause := ADialect.BuildInsertReturning(FTableName, ADelta.FieldNames[LRetKeyIdx]);
             if LReturningClause <> '' then
             begin
@@ -4797,10 +4805,10 @@ begin
 
   // 값 있는/없는 경로 모두 QueryResult 로 실행해 Success/Changes 를 회수한다.
   //   (Execute 는 결과를 안 돌려줘 실패/영향행수를 검사할 수 없다.)
-  //   삭제는 행 수로 충돌을 가리므로 그 수를 틀림없이 세는 길로 보낸다(SQL Server 의 SET NOCOUNT ON·트리거).
+  //   수정과 삭제는 행 수로 충돌을 가리므로 그 수를 틀림없이 세는 길로 보낸다(SQL Server 의 SET NOCOUNT ON·트리거).
   var LQR: TQueryResult;
   var Counting: IDbChangeCount;
-  if (ADelta.Status = susDeleted) and Supports(AConn, IDbChangeCount, Counting) then
+  if (ADelta.Status in [susModified, susDeleted]) and Supports(AConn, IDbChangeCount, Counting) then
     LQR := Counting.QueryCounted(LSQL, LParams)
   else
   if Length(LParams) > 0 then
@@ -4851,7 +4859,302 @@ begin
     //   실패로 알리고 되돌리게 된다.
     if (ADelta.Status = susDeleted) and (LQR.Changes = 0) and not LQR.ChangesUnknown then
     begin
-      raise EDatabaseError.Create(SRes(@SApplyUpdatesOptimisticConcurrencyConflict));
+      raise EUpdateConflict.Create(SRes(@SApplyUpdatesOptimisticConcurrencyConflict));
+    end;
+
+    // UPDATE 의 0행은 그것만으로는 충돌이 아니다(위의 MySQL, 행 수를 감추는 트리거). 행이 있는지 물어본다.
+    if (ADelta.Status = susModified) and (LQR.Changes = 0) and not LQR.ChangesUnknown then
+    begin
+      if LChecks then
+      begin
+        CheckRowExists(AConn, ADialect, ADelta, AKeyFields);
+      end
+      else
+      // 지정한 문장은 조건을 모르므로 물어볼 수 없다. MySQL 의 0 은 「같은 값」일 수 있어 넘긴다.
+      if IsSingleChange(LSQL) and not MatchText(ADialect.DialectName, ['mysql', 'mariadb']) then
+      begin
+        raise EUpdateConflict.Create(SRes(@SDeltaRowGone, [DeltaKeyText(ADelta, AKeyFields)]));
+      end;
+    end;
+  finally
+    LQR.Free;
+  end;
+end;
+
+function TCustomQuery.DeltaFieldType(const AName: string): TFieldType;
+begin
+  var LField := FindField(AName);
+  if (LField = nil) and (FDeltaSource <> nil) then
+  begin
+    LField := FDeltaSource.FindField(AName);
+  end;
+
+  if LField <> nil then
+  begin
+    Exit(LField.DataType);
+  end;
+
+  // 닫혀 있어도 델타는 뽑을 수 있다
+  if FDeltaSource <> nil then
+  begin
+    for var LDef in TMemoryDataSetAccess(FDeltaSource).SchemaDefs do
+    begin
+      if SameText(LDef.Name, AName) then
+      begin
+        Exit(LDef.DataType);
+      end;
+    end;
+  end;
+
+  Result := ftString;
+end;
+
+function TCustomQuery.DeltaParam(const AName: string; const AValue: Variant; AType: TFieldType): TParamValue;
+begin
+  if VarIsNull(AValue) or VarIsEmpty(AValue) then
+  begin
+    Exit(TParamValue.FromNull(AName));
+  end;
+
+  case AType of
+    ftInteger, ftSmallint, ftLargeint, ftAutoInc, ftWord, ftByte, ftShortint, ftLongWord:
+      Result := TParamValue.FromInt(AName, Int64(VarAsType(AValue, varInt64)));
+    ftFloat, ftCurrency, ftBCD, ftSingle, ftExtended:
+      Result := NumberParam(AName, AValue);
+    ftFMTBcd:
+      Result := BigNumberParam(AName, AValue, FConnection.Driver);
+    ftBoolean:
+      Result := TParamValue.FromBool(AName, Boolean(AValue));
+    ftDate, ftTime, ftDateTime, ftTimeStamp:
+      Result := TParamValue.FromDateTime(AName, TDateTime(AValue));
+    ftBlob, ftBytes, ftVarBytes, ftGraphic:
+      Result := BlobParam(AName, AValue);
+  else
+    Result := TParamValue.FromText(AName, VarToStr(AValue));
+  end;
+end;
+
+function DeltaFieldIndex(const ADelta: TDeltaRecord; const AName: string): Integer;
+begin
+  for var I := 0 to High(ADelta.FieldNames) do
+  begin
+    if SameText(ADelta.FieldNames[I], AName) then
+    begin
+      Exit(I);
+    end;
+  end;
+
+  Result := -1;
+end;
+
+function TCustomQuery.DeltaKeyWhere(ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AValues: TArray<Variant>;
+  const AKeyFields: TArray<string>; out AParams: TArray<TParamValue>): string;
+begin
+  Result := '';
+  AParams := nil;
+  for var LKey in AKeyFields do
+  begin
+    if LKey = '' then
+    begin
+      Continue;
+    end;
+
+    var LIndex := DeltaFieldIndex(ADelta, LKey);
+    if (LIndex < 0) or (LIndex > High(AValues)) then
+    begin
+      raise EDatabaseError.Create(SRes(@SApplyUpdatesKeyFieldsNotMatched) + ' (' + LKey + ')');
+    end;
+
+    var LName := 'k' + IntToStr(Length(AParams));
+    AParams := AParams + [DeltaParam(LName, AValues[LIndex], DeltaFieldType(LKey))];
+    Result := Result + (if Result <> '' then ' AND ' else '') + ADialect.QuoteIdentifier(ADelta.FieldNames[LIndex]) + ' = :' + LName;
+  end;
+
+  if Result = '' then
+  begin
+    raise EDatabaseError.Create(SRes(@SApplyUpdatesKeyFieldsNotMatched));
+  end;
+end;
+
+function TCustomQuery.DeltaKeyText(const ADelta: TDeltaRecord; const AKeyFields: TArray<string>): string;
+begin
+  Result := '';
+  var LValues := if Length(ADelta.OriginalValues) > 0 then ADelta.OriginalValues else ADelta.CurrentValues;
+  for var LKey in AKeyFields do
+  begin
+    var LIndex := DeltaFieldIndex(ADelta, LKey);
+    if (LIndex >= 0) and (LIndex <= High(LValues)) then
+    begin
+      Result := Result + (if Result <> '' then ', ' else '') + ADelta.FieldNames[LIndex] + '=' + VarToStr(LValues[LIndex]);
+    end;
+  end;
+end;
+
+{ 데이터베이스가 지금 준 셀이 전에 읽은 값과 같은가. 서버의 글자를 그 필드의 타입으로 읽어 견준다 — 읽을 때 필드가
+  버린 자리(실수의 끝자리, 밀리초보다 작은 시각)는 다른 사람이 고친 것이 아니다. }
+function SameStoredValue(AType: TFieldType; const ABefore: Variant; AQR: TQueryResult; ACol: Integer): Boolean;
+const
+  // 시각은 밀리초까지 담는다
+  TimeSlack = 1.5 / MSecsPerDay;
+begin
+  var LCell := AQR.Rows[0][ACol];
+  var LNoNow := LCell = NULL_MARKER;
+  var LNoBefore := VarIsNull(ABefore) or VarIsEmpty(ABefore);
+
+  if AType in [ftBlob, ftBytes, ftVarBytes, ftGraphic] then
+  begin
+    // 길이 0 과 Null 을 가리지 않는다
+    var LNow := BlobCellValue(AQR, 0, ACol);
+    var LNowEmpty := not VarIsArray(LNow) or (VarArrayHighBound(LNow, 1) < 0);
+    var LWasEmpty := not VarIsArray(ABefore) or (VarArrayHighBound(ABefore, 1) < VarArrayLowBound(ABefore, 1));
+    Exit((LNowEmpty and LWasEmpty) or SameBlob(ABefore, LNow));
+  end;
+
+  if LNoNow or LNoBefore then
+  begin
+    // Oracle 은 빈 글을 Null 로 둔다
+    Exit((LNoNow or (LCell = '')) and (LNoBefore or (VarToStr(ABefore) = '')));
+  end;
+
+  case AType of
+    ftSmallint, ftInteger, ftLargeint, ftAutoInc, ftWord, ftByte, ftShortint, ftLongWord,
+    ftFloat, ftSingle, ftExtended, ftCurrency, ftBCD, ftFMTBcd:
+      begin
+        var LExact: TDecimal;
+        if TDecimal.TryParse(LCell, LExact) and (LExact = VarToDecimal(ABefore)) then
+        begin
+          Exit(True);
+        end;
+
+        var LFloat: Double;
+        var LAmount: Currency;
+        case AType of
+          ftFloat, ftExtended:
+            Result := TryStrToFloat(LCell, LFloat, TFormatSettings.Invariant) and (LFloat = Double(ABefore));
+          ftSingle:
+            begin
+              var LWas: Single := Double(ABefore);
+              var LIs: Single := 0;
+              Result := TryStrToFloat(LCell, LIs, TFormatSettings.Invariant) and (LIs = LWas);
+            end;
+          ftCurrency, ftBCD:
+            Result := TryStrToCurr(LCell, LAmount, TFormatSettings.Invariant) and (LAmount = Currency(VarAsType(ABefore, varCurrency)));
+        else
+          Result := False;
+        end;
+      end;
+    ftBoolean:
+      Result := MatchText(Trim(LCell), ['1', 'true', 't', 'y', 'yes', '-1']) = Boolean(ABefore);
+    ftDate, ftTime, ftDateTime, ftTimeStamp:
+      begin
+        var LNow: TDateTime;
+        if not TryParseDbDateTime(LCell, LNow) then
+        begin
+          Exit(False);
+        end;
+
+        var LWas := TDateTime(VarToDateTime(ABefore));
+        case AType of
+          ftDate:
+            Result := Trunc(LNow) = Trunc(LWas);
+          ftTime:
+            Result := Abs(Frac(LNow) - Frac(LWas)) < TimeSlack;
+        else
+          Result := Abs(LNow - LWas) < TimeSlack;
+        end;
+      end;
+  else
+    // CHAR 열은 빈칸을 채워 준다
+    Result := TrimRight(LCell) = TrimRight(VarToStr(ABefore));
+  end;
+end;
+
+procedure TCustomQuery.CheckRowUnchanged(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord;
+  const AKeyFields: TArray<string>);
+begin
+  var LMode := if FDeltaSource <> nil then FDeltaSource.UpdateMode else UpdateMode;
+  if LMode = upWhereKeyOnly then
+  begin
+    Exit;
+  end;
+
+  // 견줄 필드. 지운 행은 고친 필드가 없으므로 upWhereAll 에서만 본다.
+  var LLook: TArray<Integer> := nil;
+  for var I := 0 to High(ADelta.FieldNames) do
+  begin
+    var LChanged := (ADelta.Status = susModified) and not SameFieldValue(ADelta.OriginalValues[I], ADelta.CurrentValues[I]);
+    var LIsBlob := DeltaFieldType(ADelta.FieldNames[I]) in [ftBlob, ftBytes, ftVarBytes, ftGraphic];
+    if LChanged or (LMode = upWhereAll) and not LIsBlob then
+    begin
+      LLook := LLook + [I];
+    end;
+  end;
+
+  if Length(LLook) = 0 then
+  begin
+    Exit;
+  end;
+
+  var LColumns := '';
+  for var LIndex in LLook do
+  begin
+    LColumns := LColumns + (if LColumns <> '' then ', ' else '') + ADialect.QuoteIdentifier(ADelta.FieldNames[LIndex]);
+  end;
+
+  // 견준 뒤 고칠 때까지 다른 사람이 손대지 못하게 그 행을 잡는다. SQLite 는 읽은 뒤에 남이 고치면 쓰기가 실패한다.
+  var LParams: TArray<TParamValue>;
+  var LWhere := DeltaKeyWhere(ADialect, ADelta, ADelta.OriginalValues, AKeyFields, LParams);
+  var LHint := if MatchText(ADialect.DialectName, ['mssql', 'sqlserver']) then ' WITH (UPDLOCK, ROWLOCK)' else '';
+  var LLock := if MatchText(ADialect.DialectName, ['postgresql', 'mysql', 'mariadb', 'oracle']) then ' FOR UPDATE' else '';
+  var LSQL := 'SELECT ' + LColumns + ' FROM ' + ADialect.QuoteIdentifier(FTableName) + LHint + ' WHERE ' + LWhere + LLock;
+
+  var LQR: TQueryResult := nil;
+  BeginFullBlobs;
+  try
+    LQR := AConn.QueryResult(LSQL, LParams);
+  finally
+    EndFullBlobs;
+  end;
+
+  try
+    if (LQR = nil) or not LQR.Success then
+    begin
+      raise EDatabaseError.Create(SRes(@SApplyUpdatesDeltaExecFailed, [if LQR <> nil then LQR.ErrorMessage else '']));
+    end;
+
+    if LQR.RowCount = 0 then
+    begin
+      raise EUpdateConflict.Create(SRes(@SDeltaRowGone, [DeltaKeyText(ADelta, AKeyFields)]));
+    end;
+
+    for var I := 0 to High(LLook) do
+    begin
+      var LName := ADelta.FieldNames[LLook[I]];
+      var LBefore := ADelta.OriginalValues[LLook[I]];
+      if not SameStoredValue(DeltaFieldType(LName), LBefore, LQR, I) then
+      begin
+        var LNow := LQR.Rows[0][I];
+        raise EUpdateConflict.Create(SRes(@SDeltaRowChanged, [DeltaKeyText(ADelta, AKeyFields), LName,
+          if VarIsArray(LBefore) then '(BLOB)' else VarToStr(LBefore), if LNow = NULL_MARKER then '' else LNow]));
+      end;
+    end;
+  finally
+    LQR.Free;
+  end;
+end;
+
+procedure TCustomQuery.CheckRowExists(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord;
+  const AKeyFields: TArray<string>);
+begin
+  // 고쳐졌으면 새 키의 행이 있다
+  var LParams: TArray<TParamValue>;
+  var LWhere := DeltaKeyWhere(ADialect, ADelta, ADelta.CurrentValues, AKeyFields, LParams);
+  var LQR := AConn.QueryResult('SELECT COUNT(*) FROM ' + ADialect.QuoteIdentifier(FTableName) + ' WHERE ' + LWhere, LParams);
+  try
+    // 물어볼 수 없으면 충돌로 보지 않는다
+    if (LQR <> nil) and LQR.Success and (LQR.RowCount = 1) and (LQR.Rows[0][0] = '0') then
+    begin
+      raise EUpdateConflict.Create(SRes(@SDeltaRowGone, [DeltaKeyText(ADelta, AKeyFields)]));
     end;
   finally
     LQR.Free;
@@ -4863,7 +5166,8 @@ begin
   Result := FConnection.Driver = dbPostgreSQL;
 end;
 
-function TCustomQuery.ApplyDeltaRecords(const ADelta: TDeltaRecords; AMaxErrors: Integer; AAllowLocalRevert: Boolean): Integer;
+function TCustomQuery.ApplyDeltaRecords(ASource: TCustomMemoryDataSet; const ADelta: TDeltaRecords; AMaxErrors: Integer;
+  out ADone: TArray<TDeltaDone>): Integer;
 var
   LConn: IDatabaseConnection;
   LDialect: ISQLDialect;
@@ -4872,6 +5176,16 @@ var
   LRolledBack: Boolean;
   LOwnTx: Boolean;
 begin
+  var LOwnRows := ASource = Self;
+  ADone := nil;
+  SetLength(ADone, Length(ADelta));
+  for var I := 0 to High(ADone) do
+  begin
+    ADone[I].Outcome := doFailed;
+    ADone[I].KeyIndex := -1;
+    ADone[I].KeyValue := Null;
+  end;
+
   if FConnection = nil then
   begin
     // ApplyUpdates/ApplyDelta 양쪽 진입점이 공유하는 본체이므로 접두를 특정 진입점 이름으로
@@ -4920,6 +5234,7 @@ begin
   //   재진입하지 않게 한다. try/finally 로 예외/Exit 경로에서도 반드시 해제.
   var LDeltaSavepoints := GuardsDeltaRows and (Assigned(FOnReconcileError) or (AMaxErrors >= 0));
   FApplying := True;
+  FDeltaSource := if LOwnRows then nil else ASource;
   try
     if LOwnTx then
     begin
@@ -4963,31 +5278,26 @@ begin
 
             LResolved := True;   // 성공
 
-            // 캐시 모드(자기 델타, AAllowLocalRevert=True)의 INSERT 성공 직후 서버 생성키를
-            //   회수해 자기 엔진 행(RawRowIdx)의 키 셀만 교체한다. 외부 소스 델타(ApplyDelta,
-            //   AAllowLocalRevert=False)는 RawRowIdx 가 자기 행을 가리키지 않으므로 스킵한다.
-            if AAllowLocalRevert and (ADelta[I].Status = susInserted) then
+            ADone[I].Outcome := doSaved;
+
+            // INSERT 직후 서버가 채번한 키를 받아 둔다. 행에는 트랜잭션이 끝난 뒤에 넣는다 — 롤백한 번호가 남으면
+            //   다음에 그 번호로 저장된다.
+            if ADelta[I].Status = susInserted then
             begin
-              var LKeyIdx := FindGeneratedKeyIndex(ADelta[I].CurrentValues);
+              var LKeyIdx := FindGeneratedKeyIndex(ADelta[I]);
               if LKeyIdx >= 0 then
               begin
+                var LId: Int64;
                 if LGenKeyFound then
                 begin
-                  // Oracle RETURNING 경로 — ExecuteOneDelta 가 INSERT 와 동시에 이미 회수했다.
-                  var LNewRow := CopyRowValues(ADelta[I].CurrentValues);
-                  LNewRow[LKeyIdx] := LGenKeyValue;
-                  SetRowValues(ADelta[I].RawRowIdx, LNewRow);
+                  ADone[I].KeyIndex := LKeyIdx;
+                  ADone[I].KeyValue := LGenKeyValue;
                 end
                 else
+                if TryFetchLastInsertId(LConn, LDialect, True, LId) then
                 begin
-                  // 비-Oracle 방언 — 기존 별도 SELECT 폴백(무회귀).
-                  var LId: Int64;
-                  if TryFetchLastInsertId(LConn, LDialect, True, LId) then
-                  begin
-                    var LNewRow := CopyRowValues(ADelta[I].CurrentValues);
-                    LNewRow[LKeyIdx] := LId;
-                    SetRowValues(ADelta[I].RawRowIdx, LNewRow);
-                  end;
+                  ADone[I].KeyIndex := LKeyIdx;
+                  ADone[I].KeyValue := LId;
                 end;
               end;
             end;
@@ -5043,7 +5353,8 @@ begin
                       // v1 단순화(브리프 말미 허용): raCancel = raSkip 집계 + 로컬 편집 원복.
                       //   오류로 집계되므로 부분 성공 경로(Refresh)를 타 결국 DB 기준으로 재조회된다.
                       Inc(LErrors);
-                      if AAllowLocalRevert then
+                      ADone[I].Outcome := doCancelled;
+                      if LOwnRows then
                       begin
                         RevertDeltaLocal(ADelta[I], LKeyArr);
                       end;
@@ -5053,7 +5364,7 @@ begin
                       // RefreshRecord 로 이 행만 DB 기준 재조회한 뒤 raSkip 과 동일하게 집계한다.
                       //   재조회 자체가 실패해도(예: 이미 삭제됨) 무해하게 넘어간다.
                       Inc(LErrors);
-                      if AAllowLocalRevert then
+                      if LOwnRows then
                       begin
                         RefreshDeltaLocal(ADelta[I], LKeyArr);
                       end;
@@ -5070,6 +5381,13 @@ begin
                   begin
                     LConn.Rollback;
                     LRolledBack := True;
+                  end;
+
+                  // 사용자의 트랜잭션이면 되돌리는 것은 사용자다. 어느 쪽이든 저장된 것으로 치지 않는다.
+                  for var LEach := 0 to High(ADone) do
+                  begin
+                    ADone[LEach].Outcome := doFailed;
+                    ADone[LEach].KeyIndex := -1;
                   end;
 
                   Result := LErrors;
@@ -5108,9 +5426,21 @@ begin
       raise;
     end;
 
+    // 끝났다 — 채번된 키를 행에 넣는다
+    for var I := 0 to High(ADone) do
+    begin
+      if ADone[I].KeyIndex >= 0 then
+      begin
+        var LNewRow := CopyRowValues(ADelta[I].CurrentValues);
+        LNewRow[ADone[I].KeyIndex] := ADone[I].KeyValue;
+        TMemoryDataSetAccess(ASource).SetRowValues(ADelta[I].RawRowIdx, LNewRow);
+      end;
+    end;
+
     Result := LErrors;
   finally
     FApplying := False;
+    FDeltaSource := nil;
   end;
 end;
 
@@ -5216,33 +5546,31 @@ begin
   end;
 end;
 
-function TCustomQuery.FindGeneratedKeyIndex(const ARow: TMemoryRow): Integer;
+function TCustomQuery.FindGeneratedKeyIndex(const ADelta: TDeltaRecord): Integer;
+
+  function IsBlank(AIndex: Integer): Boolean;
+  begin
+    Result := (AIndex <= High(ADelta.CurrentValues)) and
+      (VarIsNull(ADelta.CurrentValues[AIndex]) or VarIsEmpty(ADelta.CurrentValues[AIndex]));
+  end;
+
 begin
   // 우선순위 ①: KeyFields 가 단일 필드이고 그 값이 Null 이면 그 필드가 회수 대상이다
   //   (가장 흔한 경우 — 단일 PK 컬럼을 서버가 채번).
   var LKeys := ParseKeyFields;
   if Length(LKeys) = 1 then
   begin
-    var LNames := SchemaFieldNames;
-    for var I := 0 to High(LNames) do
+    var LIndex := DeltaFieldIndex(ADelta, LKeys[0]);
+    if (LIndex >= 0) and IsBlank(LIndex) then
     begin
-      if SameText(LNames[I], LKeys[0]) then
-      begin
-        if (I <= High(ARow)) and (VarIsNull(ARow[I]) or VarIsEmpty(ARow[I])) then
-        begin
-          Exit(I);
-        end;
-
-        Break;
-      end;
+      Exit(LIndex);
     end;
   end;
 
-  // 우선순위 ②: 스키마상 ftAutoInc 필드가 Null 이면 그 필드가 회수 대상이다.
-  for var I := 0 to High(SchemaDefs) do
+  // 우선순위 ②: ftAutoInc 필드가 Null 이면 그 필드가 회수 대상이다.
+  for var I := 0 to High(ADelta.FieldNames) do
   begin
-    if (SchemaDefs[I].DataType = ftAutoInc) and (I <= High(ARow)) and
-       (VarIsNull(ARow[I]) or VarIsEmpty(ARow[I])) then
+    if IsBlank(I) and (DeltaFieldType(ADelta.FieldNames[I]) = ftAutoInc) then
     begin
       Exit(I);
     end;
@@ -5298,6 +5626,7 @@ end;
 function TCustomQuery.ApplyUpdates(AMaxErrors: Integer): Integer;
 var
   LDelta: TDeltaRecords;
+  LDone: TArray<TDeltaDone>;
 begin
   // 즉시(write-through) 모드에서는 Post/Delete 시점에 이미 DB 로 반영됐고 추적 델타가 없다.
   //   ApplyUpdates 는 no-op(0 반환) — 캐시 모드에서만 실제 일괄 반영을 수행한다.
@@ -5310,7 +5639,7 @@ begin
 
   // 자기 델타를 공용 본체로 반영(트랜잭션 래핑·중첩 규칙·reconcile 포함). raCancel 로컬 원복 허용.
   //   델타가 비어도 검증(Connection/TableName/KeyFields)은 수행하고 0 을 돌려준다.
-  Result := ApplyDeltaRecords(LDelta, AMaxErrors, True);
+  Result := ApplyDeltaRecords(Self, LDelta, AMaxErrors, LDone);
 
   if Length(LDelta) = 0 then
   begin
@@ -5343,14 +5672,29 @@ begin
     raise EDatabaseError.Create(SRes(@SApplyDeltaSourceNil));
   end;
 
-  // 외부 소스 델타는 소스가 원복 주체이므로 로컬 revert 를 허용하지 않는다(False).
-  //   ApplyDeltaRecords 가 FApplying 래핑·트랜잭션 래핑·중첩 규칙·reconcile 을 모두 담당한다.
-  Result := ApplyDeltaRecords(ASource.BuildDelta, AMaxErrors, False);
+  var LDelta := ASource.BuildDelta;
+  var LDone: TArray<TDeltaDone>;
+  Result := ApplyDeltaRecords(ASource, LDelta, AMaxErrors, LDone);
+
+  // 저장된 행만 합친다. 저장된 행이 변경으로 남으면 다시 부를 때 두 번 저장되고, 저장하지 못한 행이 빠지면 잃는다.
+  var LSaved: TArray<Integer> := nil;
+  for var I := 0 to High(LDone) do
+  begin
+    case LDone[I].Outcome of
+      doSaved:
+        LSaved := LSaved + [LDelta[I].RawRowIdx];
+      doCancelled:
+        ASource.RevertRow(LDelta[I].RawRowIdx);
+    end;
+  end;
 
   if Result = 0 then
   begin
-    // 전건 성공 시 소스 델타를 체크포인트(커밋)한다. 부분 실패 시 소스는 그대로 둔다.
     ASource.MergeChangeLog;
+  end
+  else
+  begin
+    ASource.MergeRows(LSaved);
   end;
 end;
 

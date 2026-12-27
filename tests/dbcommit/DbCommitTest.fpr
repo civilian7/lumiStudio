@@ -1813,9 +1813,11 @@ begin
   CheckChanged('update a', 1);
   CheckChanged('exec counted', 0);
   CheckChanged('-- select nothing', 0);
+  { the server tells no count, and is asked for that of the one statement }
   CheckChanged('set nocount on', 0);
-  CheckChanged('update a', 0);
-  CheckChanged('update a where k = :p', 0);
+  CheckChanged('update a', 1);
+  CheckChanged('update a where k = :p', 1);
+  CheckChanged('update nothing', 0);
   CheckChanged('truncate table t', 0);
   CheckChanged('set nocount off', 0);
   CheckChanged('update a', 1);

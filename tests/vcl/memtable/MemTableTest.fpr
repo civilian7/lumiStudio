@@ -8,6 +8,7 @@ program MemTableTest;
 uses
   LumiTests,
   MemTableTests,
+  MemTableSaveTests,
   GridMasterTests;
 {$ENDREGION}
 

@@ -77,6 +77,21 @@ type
     procedure DeleteTable;
     /// <summary>지금 데이터를 Rows 로 되쓴다(필드 정의 순서의 CSV 줄).</summary>
     procedure StoreRows;
+    /// <summary>
+    ///   바뀐 행을 한 트랜잭션으로 <see cref="TCustomMemoryDataSet.UpdateDataSet"/> 의 테이블에 저장한다.
+    /// </summary>
+    /// <param name="AMaxErrors">
+    ///   -1(기본)이면 첫 오류에서 모두 되돌리고 예외를 낸다. 0 이상이면 오류가 그 수를 넘을 때 모두 되돌리고 오류 수를
+    ///   돌려준다. 넘지 않으면 나머지를 저장한다.
+    /// </param>
+    /// <returns>저장하지 못한 행의 수. 0 이면 모두 저장했다.</returns>
+    /// <remarks>
+    ///   저장한 행만 변경 기록에서 빠진다. 저장하지 못한 행은 변경으로 남아 고쳐서 다시 부를 수 있다. 다른 사람이 먼저
+    ///   고친 행은 <see cref="TCustomMemoryDataSet.UpdateMode"/> 대로 알아채며, 까닭은 UpdateDataSet 의
+    ///   <c>OnReconcileError</c> 로 온다.
+    ///   주의: 델파이의 ApplyUpdates(-1) 은 오류를 세지 않고 되는 행만 저장한다. 여기서는 아무것도 저장하지 않고 예외를 낸다.
+    /// </remarks>
+    function ApplyUpdates(AMaxErrors: Integer = -1): Integer;
   published
     /// <summary>행 — 한 줄에 한 레코드, 필드 정의 순서의 CSV. 열려 있을 때 바꾸면 데이터를 다시 채운다.</summary>
     property Rows: TStrings read FRows write SetRows;
@@ -99,6 +114,8 @@ type
     property AutoCalcFields default True;
     /// <summary>True 면 화면과 Edit·Insert·Delete 로 고칠 수 없다. AppendRow 와 LoadFrom 계열은 된다.</summary>
     property ReadOnly: Boolean read GetReadOnly write SetReadOnly default False;
+    property UpdateDataSet;
+    property UpdateMode default upWhereChanged;
     property BeforeOpen;
     property AfterOpen;
     property BeforeClose;
@@ -358,6 +375,11 @@ begin
     FFilling := False;
     CanModify := not Kept;
   end;
+end;
+
+function TMemTable.ApplyUpdates(AMaxErrors: Integer): Integer;
+begin
+  Result := SaveDelta(AMaxErrors);
 end;
 
 procedure TMemTable.StoreRows;

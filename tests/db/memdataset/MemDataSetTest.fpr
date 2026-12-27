@@ -10,6 +10,7 @@ uses
   MemDataSetTests,
   MemKeyTests,
   ClientDataSetTests,
+  DeltaSaveTests,
   QueryRowTests,
   MemDataSetSpeedTests;
 {$ENDREGION}

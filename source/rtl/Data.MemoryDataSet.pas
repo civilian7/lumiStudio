@@ -148,6 +148,9 @@ resourcestring
   SLoadFromDataSetAppendSchemaMustMatch = 'LoadFromDataSet: loAppend 시 스키마가 이미 일치해야 합니다';
   SLoadFromDataSetInsertedNeedsLog = 'LoadFromDataSet: loAsInserted 는 loAppend 와 함께, LogChanges 가 켜져 있을 때만 쓸 수 있습니다';
   SLoadOverUnsentChanges = '서버에 보내지 않은 변경이 %d건 있습니다. 먼저 ApplyUpdates 로 보내거나 CancelUpdates 로 버리십시오';
+  SUpdateDataSetMissing = '%s 의 변경을 저장할 곳이 없습니다. UpdateDataSet 에 TQuery 나 TTable 을 지정하십시오';
+  SUpdateDataSetSelf = '%s 의 UpdateDataSet 에 자기 자신을 지정할 수 없습니다';
+  SApplyDeltaNoDatabase = '%s 은(는) 데이터베이스에 저장하지 못합니다. TQuery 나 TTable 을 쓰십시오';
   SDetailFieldsCount = 'DetailFields "%s"의 필드 수가 MasterFields "%s"와 다릅니다';
   SKeyNeedsAnIndex = '키로 찾으려면 IndexFieldNames 나 IndexName 을 먼저 정하십시오';
   SKeyFieldNotInIndex = '필드 "%s"은(는) 지금 인덱스에 없어 찾을 값을 넣을 수 없습니다';
@@ -704,6 +707,8 @@ type
     FFilterRowIdx: Integer;                    // 필터 평가 중인 raw 행 인덱스 (-1 = 평가 아님)
     FFilterBuffer: TRecordBuffer;              // 필터 평가 중인 행의 계산 필드 — OnFilterRecord 가 처음 읽을 때 만든다
     FFilterBufferRow: Integer;                 // FFilterBuffer 에 든 행(-1 = 없음)
+    FUpdateDataSet: TCustomMemoryDataSet;
+    FUpdateMode: TUpdateMode;
     FLogChanges: Boolean;                      // False 면 상태/스냅샷/저널 추적 완전 중단
     FJournal: TList<TChangeEntry>;           // 순서 있는 변경 저널 — Undo/SavePoint 전용(Task 5)
     FNextSeq: Int64;                           // FJournal 엔트리 Seq 발급 카운터(단조 증가)
@@ -890,6 +895,7 @@ type
     procedure SetStatusFilter(AValue: TRowUpdateStatusSet);
     function  GetSavePoint: Int64;
     procedure SetSavePoint(AValue: Int64);
+    procedure SetUpdateDataSet(AValue: TCustomMemoryDataSet);
     // 저널 엔트리 1개를 역방향으로 되돌린다(Undo/SavePoint 공용 — Task 5).
     procedure RollbackEntry(const AEntry: TChangeEntry);
     // Insert Post/AppendRow 로 추가되는 행의 ftAutoInc Null 셀에 순번을 채운다(명시값은 존중).
@@ -1084,6 +1090,10 @@ type
     procedure StoreEditValue(AField: TField; AFieldIdx: Integer; const AValue: Variant);
     function GetFieldCurrency(Field: TField; out Value: Currency): Boolean; override;
     function SetFieldCurrency(Field: TField; const Value: Currency): Boolean; override;
+
+    // 바뀐 행을 UpdateDataSet 으로 저장한다 — 자손의 ApplyUpdates 가 부른다.
+    function SaveDelta(AMaxErrors: Integer): Integer;
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
 
     // raw 행으로 커서를 옮긴다. 보기에 없으면 옮기지 않고 False.
     function GotoRawRow(ARawRowIdx: Integer): Boolean;
@@ -1775,6 +1785,33 @@ type
     /// <remarks>주의: 서버 반영이 <b>성공한 뒤에</b> 부르십시오. 먼저 부르면 되돌릴 방법이 없습니다.</remarks>
     procedure MergeChangeLog;
     /// <summary>
+    ///   이 행들만 저장된 것으로 합친다. 다른 행의 변경은 그대로 남는다 — 델타의 일부만 저장됐을 때 쓴다.
+    /// </summary>
+    /// <param name="ARawRows">합칠 행 — <see cref="BuildDelta"/> 가 준 <c>RawRowIdx</c>.</param>
+    /// <remarks>
+    ///   주의: 지워진 행을 없애므로 그 뒤에는 행 번호가 달라진다. 되돌리기 이력은 비워지고, 그 전에 받은
+    ///   <see cref="SavePoint"/> 는 쓸 수 없다.
+    /// </remarks>
+    procedure MergeRows(const ARawRows: TArray<Integer>);
+    /// <summary>행 하나를 편집 전 값으로 되돌린다. 화면에 보이지 않는 행(지운 행)도 된다.</summary>
+    /// <param name="ARawRowIdx">되돌릴 행 — <see cref="BuildDelta"/> 가 준 <c>RawRowIdx</c>.</param>
+    procedure RevertRow(ARawRowIdx: Integer);
+    /// <summary>
+    ///   ASource 의 바뀐 행을 이 데이터셋에 저장한다. 데이터베이스에 저장하는 것은 <c>TQuery</c> 와 <c>TTable</c> 이다.
+    /// </summary>
+    /// <param name="AMaxErrors">허용할 오류 수. -1 이면 첫 오류에서 멈추고 예외를 낸다.</param>
+    /// <returns>저장하지 못한 행의 수.</returns>
+    function ApplyDelta(ASource: TCustomMemoryDataSet; AMaxErrors: Integer = -1): Integer; virtual;
+    /// <summary><c>ApplyUpdates</c> 가 바뀐 행을 저장할 곳 — <c>TableName</c> 과 <c>KeyFields</c> 를 정한 TQuery 나 TTable. 열지 않아도 된다.</summary>
+    property UpdateDataSet: TCustomMemoryDataSet read FUpdateDataSet write SetUpdateDataSet;
+    /// <summary>
+    ///   저장할 때 다른 사람이 먼저 고친 행을 어떻게 알아채는가. <c>upWhereChanged</c>(TMemTable 의 기본)는 고친 필드가
+    ///   읽을 때와 같은지 본다. <c>upWhereAll</c> 은 BLOB 이 아닌 모든 필드를, 지운 행까지 본다.
+    ///   <c>upWhereKeyOnly</c>(TQuery 의 기본)는 값을 보지 않아 나중에 저장한 값이 남는다.
+    /// </summary>
+    /// <remarks>어느 것이든 저장할 행이 이미 없으면 오류다. 값을 보는 두 방식은 행마다 한 번 더 조회한다.</remarks>
+    property UpdateMode: TUpdateMode read FUpdateMode write FUpdateMode;
+    /// <summary>
     ///   미적용 변경을 <b>이전 값과 지금 값이 함께 담긴</b> 델타 배열로 뽑습니다.
     /// </summary>
     /// <returns>변경이 없으면 빈 배열.</returns>
@@ -2199,6 +2236,11 @@ type
     /// <exception cref="EDatabaseError">편집 중이거나, 미적용 변경이 있거나, 필드가 없으면 발생.</exception>
     procedure DeleteField(const AName: string);
 
+    /// <summary>
+    ///   바뀐 행을 <see cref="TCustomMemoryDataSet.UpdateDataSet"/> 의 테이블에 저장한다. 규칙은 <c>TMemTable.ApplyUpdates</c> 와 같다.
+    /// </summary>
+    function ApplyUpdates(AMaxErrors: Integer = -1): Integer;
+
     property AutoIncStart;
     property AutoIncStep;
   published
@@ -2220,6 +2262,8 @@ type
     property Schema: TSchemaCollection read FSchemaCollection write SetSchemaCollection stored False;
     property StringStorage default ssUnicode;
     property ThreadSafe default False;
+    property UpdateDataSet;
+    property UpdateMode default upWhereChanged;
   end;
 
 /// <summary>표시 이름 목록(<c>필드이름=한글 이름</c>)을 데이터셋의 필드 DisplayLabel 로 옮긴다. 어떤 TDataSet 에도 쓸 수 있다.</summary>
@@ -6751,6 +6795,7 @@ begin
   FFilterRowIdx := -1;
   FFilterBufferRow := -1;
   FLogChanges := True;
+  FUpdateMode := upWhereChanged;
   FJournal := TList<TChangeEntry>.Create;
   FNextSeq := 1;
   FAutoIncStart := 1;
@@ -8127,6 +8172,7 @@ begin
           // 진짜 BLOB — CreateBlobStream 경로로만 갱신, 이 고정 IO 버퍼 경로 대상이 아님
           V := Null;
       tcBcd:
+        // 주의: 이 클래스의 메서드에서 Data.DB.… 라고 쓰면 Data 속성으로 읽혀 실행할 때 예외가 난다.
         // ftFmtBcd — IO 버퍼는 TBcd 그대로. 셀은 정규화 문자열(BcdToStr Invariant)로 보존한다.
         V := BcdToStr(PBcd(@Buffer[0])^, TFormatSettings.Invariant);
       tcInteger:
@@ -9526,9 +9572,6 @@ begin
 end;
 
 procedure TCustomMemoryDataSet.RevertCurrentRecord;
-var
-  LRawIdx: Integer;
-  LOrig: TMemoryRow;
 begin
   if Active and (State in [dsEdit, dsInsert]) then
   begin
@@ -9536,14 +9579,30 @@ begin
     Exit;
   end;
 
-  if (FCurrentRecord < 0) or (FCurrentRecord >= FVisible.Count) then
+  if (FCurrentRecord >= 0) and (FCurrentRecord < FVisible.Count) then
   begin
-    Exit;
+    RevertRow(FVisible[FCurrentRecord]);
+  end;
+end;
+
+procedure TCustomMemoryDataSet.RevertRow(ARawRowIdx: Integer);
+var
+  LRawIdx: Integer;
+  LOrig: TMemoryRow;
+begin
+  if (ARawRowIdx < 0) or (ARawRowIdx >= FRowStatus.Count) then
+  begin
+    raise EDatabaseError.Create(SRes(@SSetRowValuesRawIndexOutOfRange, [ARawRowIdx]));
+  end;
+
+  if Active and (State in dsEditModes) then
+  begin
+    Cancel;
   end;
 
   LockData;
   try
-    LRawIdx := FVisible[FCurrentRecord];
+    LRawIdx := ARawRowIdx;
     case FRowStatus[LRawIdx] of
       susUnmodified: Exit;
       susModified, susDeleted:
@@ -9695,6 +9754,135 @@ begin
     Resync([]);
     First;
   end;
+end;
+
+procedure TCustomMemoryDataSet.MergeRows(const ARawRows: TArray<Integer>);
+begin
+  if Length(ARawRows) = 0 then
+  begin
+    Exit;
+  end;
+
+  LockData;
+  try
+    var LMerged: TArray<Boolean> := nil;
+    SetLength(LMerged, FRowStatus.Count);
+    for var LRaw in ARawRows do
+    begin
+      if (LRaw < 0) or (LRaw > High(LMerged)) then
+      begin
+        raise EDatabaseError.Create(SRes(@SSetRowValuesRawIndexOutOfRange, [LRaw]));
+      end;
+
+      LMerged[LRaw] := True;
+    end;
+
+    // 남는 원본은 앞에서 없어지는 행만큼 당겨진 번호로 다시 넣는다. FOriginal 은 커서들이 함께 본다.
+    var LKept: TArray<TPair<Integer, TMemoryRow>> := nil;
+    var LGone: TArray<Integer> := nil;
+    for var I := 0 to High(LMerged) do
+    begin
+      var LOrig: TMemoryRow;
+      if not LMerged[I] then
+      begin
+        if FOriginal.TryGetValue(I, LOrig) then
+        begin
+          LKept := LKept + [TPair<Integer, TMemoryRow>.Create(I - Length(LGone), LOrig)];
+        end;
+      end
+      else
+      if FRowStatus[I] = susDeleted then
+      begin
+        LGone := LGone + [I];
+      end
+      else
+      begin
+        FRowStatus[I] := susUnmodified;
+      end;
+    end;
+
+    for var I := High(LGone) downto 0 do
+    begin
+      FStore.DeleteRow(LGone[I]);
+      FRowStatus.Delete(LGone[I]);
+    end;
+
+    FOriginal.Clear;
+    for var LPair in LKept do
+    begin
+      FOriginal.Add(LPair.Key, LPair.Value);
+    end;
+
+    FJournal.Clear;   // 저장된 것은 되돌리지 않는다. 남은 엔트리의 행 번호도 맞지 않는다.
+    RebuildView;
+    if FCurrentRecord >= FVisible.Count then
+    begin
+      FCurrentRecord := FVisible.Count - 1;
+    end;
+
+    if Active then
+    begin
+      DataEvent(deDataSetChange, 0);
+      Resync([]);
+    end;
+
+    NotifyClones;
+  finally
+    UnlockData;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.SetUpdateDataSet(AValue: TCustomMemoryDataSet);
+begin
+  if AValue = FUpdateDataSet then
+  begin
+    Exit;
+  end;
+
+  if AValue = Self then
+  begin
+    raise EDatabaseError.Create(SRes(@SUpdateDataSetSelf, [if Name <> '' then Name else ClassName]));
+  end;
+
+  if FUpdateDataSet <> nil then
+  begin
+    FUpdateDataSet.RemoveFreeNotification(Self);
+  end;
+
+  FUpdateDataSet := AValue;
+  if FUpdateDataSet <> nil then
+  begin
+    FUpdateDataSet.FreeNotification(Self);
+  end;
+end;
+
+procedure TCustomMemoryDataSet.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited;
+  if (Operation = opRemove) and (AComponent = FUpdateDataSet) then
+  begin
+    FUpdateDataSet := nil;
+  end;
+end;
+
+function TCustomMemoryDataSet.SaveDelta(AMaxErrors: Integer): Integer;
+begin
+  if Active then
+  begin
+    CheckBrowseMode;   // 고치던 행도 저장할 것이다
+  end;
+
+  if FUpdateDataSet = nil then
+  begin
+    raise EDatabaseError.Create(SRes(@SUpdateDataSetMissing, [if Name <> '' then Name else ClassName]));
+  end;
+
+  Result := FUpdateDataSet.ApplyDelta(Self, AMaxErrors);
+end;
+
+function TCustomMemoryDataSet.ApplyDelta(ASource: TCustomMemoryDataSet; AMaxErrors: Integer): Integer;
+begin
+  raise EDatabaseError.Create(SRes(@SApplyDeltaNoDatabase, [if Name <> '' then Name else ClassName]));
 end;
 
 function TCustomMemoryDataSet.BuildDelta: TDeltaRecords;
@@ -15660,6 +15848,11 @@ end;
 procedure TMemoryDataSet.DeleteTable;
 begin
   InternalDeleteTable;
+end;
+
+function TMemoryDataSet.ApplyUpdates(AMaxErrors: Integer): Integer;
+begin
+  Result := SaveDelta(AMaxErrors);
 end;
 
 procedure TMemoryDataSet.DeleteField(const AName: string);
