@@ -321,6 +321,40 @@ begin
   end;
 end;
 
+{ a number(5,-2) keeps 1234 as 1200 }
+procedure CheckRounded;
+begin
+  Database.RaiseOnDecimalLoss := True;
+  var Query := autofree TQuery.Create(nil);
+  Query.Database := Database;
+  Query.CachedUpdates := True;
+  Query.TableName := 'PAY';
+  Query.KeyFields := 'C1';
+  Query.SQL.Text := 'select rounded 1';
+  Query.Open;
+  var Amount := Query.Fields[0];
+  Check((Amount.ColumnDecimals = 0) and (Amount.ColumnRoundedDigits = 2), 'a number(5,-2): no decimals, two digits rounded away',
+    Format('%d %d', [Amount.ColumnDecimals, Amount.ColumnRoundedDigits]));
+  Query.Append;
+  Amount.AsInteger := 1200;
+  Query.Post;
+
+  { a whole number field takes 1234; saving it tells }
+  var Told := '';
+  try
+    Query.Append;
+    Amount.AsInteger := 1234;
+    Query.Post;
+    Query.ApplyUpdates;
+  except
+    on E: Exception do
+      Told := E.ClassName + ': ' + E.Message;
+  end;
+  Check(Told.Contains('1234') and Told.Contains('1200') and Told.Contains('Round(-2)'), 'a number(5,-2): 1234 is told before it is saved as 1200', Told);
+  Query.Close;
+  Database.RaiseOnDecimalLoss := False;
+end;
+
 begin
   var Without := InstallStandIn;
   Check(not Without.Contains('lumioracle'), 'the stand-in is in place', Without);
@@ -333,6 +367,7 @@ begin
     CheckObjects;
     CheckEnds;
     CheckKeys;
+    CheckRounded;
   finally
     Database.Free;
   end;

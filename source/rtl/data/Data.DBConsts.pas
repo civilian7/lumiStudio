@@ -135,6 +135,7 @@ Resourcestring
   SNumberTooLong              = '%s has too many digits for a BCD value';
   SNotANumber                 = '"%s" is not a number';
   SDecimalLoss                = '%0:s: the value %1:s has %2:d decimals and the column keeps %3:d. Round it first, e.g. Value.Round(%3:d)';
+  SRoundedLoss                = '%0:s: the column stores %1:s as %2:s. Round it first, e.g. Value.Round(%3:d)';
   SDecimalNotHeld             = '%s has more digits than the field holds';
 
 Implementation

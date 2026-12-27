@@ -361,7 +361,10 @@ Query.FieldByName('tax').AsDecimal := (Amount * Rate).Round(2);   // the code sa
 - Checked are writes to a field and what `ApplyUpdates` stores. A fraction in a whole number column raises too.
 - Zeros at the end do not count: 12.500 has one decimal. A `Double` counts with 15 digits: `0.1 + 0.2` is 0.3.
 - A column whose decimals are not known is not checked: a real number, a `NUMERIC` without a size, an expression such as
-  `amount * 1.1`. `Field.ColumnDecimals` tells what the column keeps (-1: not known).
+  `amount * 1.1`. `Field.ColumnDecimals` tells what the column keeps (-1: not known). It is 3 for `cast(amount as number(12,3))`
+  of Oracle: an expression, but the server tells its decimals.
+- `numeric(5,-2)` of PostgreSQL and `number(5,-2)` of Oracle store 1234 as 1200. That raises too. `Field.ColumnRoundedDigits` is 2
+  there, and `ColumnDecimals` 0.
 - For a memory data set without a `TDatabase`, turn on `DataSet.RaiseOnDecimalLoss`. It goes by the `Size` of a `TBCDField` and a
   `TFMTBCDField`.
 - When a value typed in a box raises, the text stays, and the box gets the focus back with all of it selected.
@@ -396,7 +399,8 @@ A field that cannot hold the value as it is raises, whatever the setting: a whol
 decimal.
 
 `TQuery` makes a `TFloatField` of a `NUMERIC` column. Values within a `Currency` (15 whole digits, four decimals) are read as they
-are. For a column with longer ones, add a `TFMTBCDField` in the fields editor.
+are. For a column with longer ones, add a `TFMTBCDField` in the fields editor. A `BIGINT UNSIGNED` of MySQL with a value above
+9223372036854775807, the largest `Int64`, raises an error that says so too; with a `TFMTBCDField` for the column it is read.
 
 SQLite has no decimal type. A whole number that fits 64 bits is stored as it is; a fraction with more than 15 digits becomes a
 real number and loses its last ones. `RaiseOnDecimalLoss` tells that too. Store such values with `AsString` in a `TEXT` column.

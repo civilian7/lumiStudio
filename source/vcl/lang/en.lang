@@ -4889,6 +4889,7 @@ Vcl.SheetFilters.SFilterSmallest=Bottom
 Vcl.SheetFilters.SFilterItems=Items
 Vcl.SheetFilters.SFilterPercent=Percent
 Data.DB.SDecimalLoss=%0:s: the value %1:s has %2:d decimals and the column keeps %3:d. Round it first, e.g. Value.Round(%3:d)
+Data.DB.SRoundedLoss=%0:s: the column stores %1:s as %2:s. Round it first, e.g. Value.Round(%3:d)
 System.NetworkMonitor.SNetworkReadFailed=Cannot read the state of the network.
 System.NetworkMonitor.SNetworkWatchFailed=Cannot watch the network: %s
 System.ScheduledTasks.STaskResultExitCode=The program's exit code %d

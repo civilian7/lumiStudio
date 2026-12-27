@@ -28,6 +28,7 @@ EXPORTS
     LumiPgsql_ColumnType
     LumiPgsql_ColumnDeclType
     LumiPgsql_ColumnDecimals
+    LumiPgsql_ColumnRoundedDigits
     LumiPgsql_ColumnInt64
     LumiPgsql_ColumnDouble
     LumiPgsql_ColumnText

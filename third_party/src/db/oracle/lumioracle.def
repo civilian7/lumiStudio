@@ -25,6 +25,7 @@ EXPORTS
     LumiOracle_ColumnName
     LumiOracle_ColumnType
     LumiOracle_ColumnDeclType
+    LumiOracle_ColumnRoundedDigits
     LumiOracle_ColumnInt64
     LumiOracle_ColumnDouble
     LumiOracle_ColumnText

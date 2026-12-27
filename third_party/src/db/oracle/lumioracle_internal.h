@@ -153,6 +153,7 @@ struct OracleStmt {
     ub2          stmtType = 0;    /* OCI_STMT_SELECT, OCI_STMT_INSERT, etc. */
     std::wstring* colNames = nullptr;
     std::wstring* colDeclTypes = nullptr;
+    std::vector<int> colRounded;  /* digits before the point the column rounds away: 2 of number(5,-2) */
 
     /* Column defines */
     OraColDef*   defines = nullptr;

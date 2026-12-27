@@ -13,6 +13,7 @@ unit StandInOci;
     select slow N        the server takes 20 ms for a row
     select stuck N       the server takes 5 seconds for a row
     select endless       rows without an end, 1 ms each
+    select rounded N     a number(5,-2)
     select dbms_lob.getlength or .substr, and      by the first letters of the rowid: GOOD has 40,000 bytes, HALF gives half
     select "column" (a text when it is "WORDS")    of them only, NONE is null, HUGE has 300 MB, BADR is no rowid for the
                                                    server, others are gone. Byte N, from 0, is N mod 251. DBMS_LOB.SUBSTR
@@ -95,6 +96,8 @@ type
   TOciColumn = class
     Name: string;
     OciType: Integer;
+    Precision: SmallInt;
+    Scale: ShortInt;
   end;
 
   TOciLocator = class
@@ -231,6 +234,8 @@ begin
         PPointer(AValue)^ := PWideChar(Column.Name);
         ASize^ := Length(Column.Name) * SizeOf(WideChar);
       end;
+    5: PSmallInt(AValue)^ := Column.Precision;
+    6: PShortInt(AValue)^ := Column.Scale;
   end;
 end;
 
@@ -294,6 +299,7 @@ begin
     'blob': AStatement.Types := [NumberType, BlobType];
     'objects': AStatement.Types := [NumberType, NamedType];
     'cursors': AStatement.Types := [CursorType];
+    'rounded': AStatement.Types := [NumberType];
     'endless':
       begin
         AStatement.RowCount := MaxInt;
@@ -326,6 +332,11 @@ begin
   var Column := TOciColumn.Create;
   Column.Name := 'C' + IntToStr(APosition);
   Column.OciType := AStatement.Types[APosition - 1];
+  if AStatement.Text.StartsWith('select rounded') then
+  begin
+    Column.Precision := 5;
+    Column.Scale := -2;
+  end;
   AColumn := Column;
   Result := Done;
 end;

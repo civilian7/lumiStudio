@@ -4709,6 +4709,7 @@ Vcl.SheetFilters.SFilterSmallest=하위
 Vcl.SheetFilters.SFilterItems=항목
 Vcl.SheetFilters.SFilterPercent=%
 Data.DB.SDecimalLoss=%0:s: 값 %1:s 의 소수는 %2:d자리인데 열에는 %3:d자리까지만 저장됩니다. 먼저 반올림하십시오. 예: Value.Round(%3:d)
+Data.DB.SRoundedLoss=%0:s: 열에 저장되는 값이 달라집니다(%1:s → %2:s). 먼저 반올림하십시오. 예: Value.Round(%3:d)
 System.NetworkMonitor.SNetworkReadFailed=네트워크의 상태를 읽지 못했습니다.
 System.NetworkMonitor.SNetworkWatchFailed=네트워크를 감시하지 못했습니다: %s
 System.ScheduledTasks.STaskResultExitCode=프로그램의 종료 코드 %d

@@ -736,6 +736,7 @@ static int SetupSelectDefines(OracleStmt* ASt)
 
     ASt->colNames = new std::wstring[ASt->colCount];
     ASt->colDeclTypes = new std::wstring[ASt->colCount];
+    ASt->colRounded.assign(ASt->colCount, 0);
     ASt->rowTexts = new std::wstring[ASt->colCount];
     /* NOTE: new OraColDef[n] value-initializes each element via NSDMI — never
        memset (the struct contains std::vector). */
@@ -779,6 +780,8 @@ static int SetupSelectDefines(OracleStmt* ASt)
         ASt->defines[i].ociType = LOCIType;
         ASt->defines[i].csForm = LCsForm;
         ASt->colDeclTypes[i] = MapDeclType(LOCIType, (int)LScale, (int)LPrecision);
+        if (LOCIType == SQLT_NUM && LPrecision > 0 && LScale < 0 && LScale != -127)
+            ASt->colRounded[i] = -(int)LScale;
         if (LOCIType == SQLT_CLOB && LCsForm == SQLCS_NCHAR)
             ASt->colDeclTypes[i] = L"NCLOB";
 
@@ -1183,6 +1186,15 @@ const wchar_t* __stdcall LumiOracle_ColumnDeclType(HOracleStmt AStmt, int ACol)
     EnsureExecuted(LSt);
     if (ACol < 0 || ACol >= LSt->colCount) return L"";
     return LSt->colDeclTypes[ACol].c_str();
+}
+
+int __stdcall LumiOracle_ColumnRoundedDigits(HOracleStmt AStmt, int ACol)
+{
+    if (!AStmt) return 0;
+    auto* LSt = static_cast<OracleStmt*>(AStmt);
+    EnsureExecuted(LSt);
+    if (ACol < 0 || ACol >= LSt->colCount || ACol >= (int)LSt->colRounded.size()) return 0;
+    return LSt->colRounded[ACol];
 }
 
 int64_t __stdcall LumiOracle_ColumnInt64(HOracleStmt AStmt, int ACol)

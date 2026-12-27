@@ -307,6 +307,7 @@ type
     FFieldDef: TFieldDef;
     FFieldKind : TFieldKind;
     FColumnDecimals : Integer;
+    FColumnRoundedDigits: Integer;
     FFieldName : String;
     FFieldNo : Longint;
     FFields : TFields;
@@ -455,6 +456,9 @@ type
     { The decimals of the column in the database, as TQuery and TTable read them when they open; -1: not known (a real
       number, a NUMERIC without a size, an expression). A program that knows better sets it after opening. }
     property ColumnDecimals: Integer read FColumnDecimals write FColumnDecimals;
+    { The digits before the decimal point the column rounds away: 2 of numeric(5,-2), which keeps 1234 as 1200 and has
+      ColumnDecimals 0. 0 of every other column. PostgreSQL and Oracle have such columns. }
+    property ColumnRoundedDigits: Integer read FColumnRoundedDigits write FColumnRoundedDigits;
     property AsDateTime: TDateTime read GetAsDateTime write SetAsDateTime;
     { The number itself, with no Double or Currency on the way; null is 0. Writing raises an EDatabaseError when the
       field cannot hold the number as it is: a whole number field a fraction, a TBCDField a fifth decimal, a TFloatField
@@ -2633,8 +2637,9 @@ function DecimalToBcd(const AValue: TDecimal): TBCD;
 function FloatToDecimal(const AValue: Double): TDecimal;
 { A number of any type, or a text that is one }
 function VarToDecimal(const AValue: Variant): TDecimal;
-{ An EDecimalLoss with AName, when AValue has more decimals than ALimit; a limit below 0 is none }
-procedure CheckDecimalLoss(const AName: string; const AValue: TDecimal; ALimit: Integer);
+{ An EDecimalLoss with AName, when AValue has more decimals than ALimit; a limit below 0 is none. ARoundedDigits is the
+  ColumnRoundedDigits of a field: 2 raises for 1234 }
+procedure CheckDecimalLoss(const AName: string; const AValue: TDecimal; ALimit: Integer; ARoundedDigits: Integer = 0);
 
 implementation
 
@@ -2644,8 +2649,15 @@ uses DBConsts,SysConst,typinfo,System.Lang;
     Auxiliary functions
   ---------------------------------------------------------------------}
 
-procedure CheckDecimalLoss(const AName: string; const AValue: TDecimal; ALimit: Integer);
+procedure CheckDecimalLoss(const AName: string; const AValue: TDecimal; ALimit, ARoundedDigits: Integer);
 begin
+  if ARoundedDigits > 0 then
+  begin
+    var Kept := AValue.Round(-ARoundedDigits);
+    if Kept <> AValue then
+      raise EDecimalLoss.Create(SRes(@SRoundedLoss, [AName, AValue.ToString, Kept.ToString, -ARoundedDigits]));
+  end;
+
   if (ALimit >= 0) and (AValue.Decimals > ALimit) then
     raise EDecimalLoss.Create(SRes(@SDecimalLoss, [AName, AValue.ToString, AValue.Decimals, ALimit]));
 end;
@@ -6527,7 +6539,7 @@ end;
 procedure TField.CheckDecimals(const AValue: TDecimal);
 begin
   if ChecksDecimals then
-    CheckDecimalLoss(DisplayName, AValue, DecimalLimit);
+    CheckDecimalLoss(DisplayName, AValue, DecimalLimit, FColumnRoundedDigits);
 end;
 
 function TField.SetCheckedValue(const AValue: Variant): Boolean;

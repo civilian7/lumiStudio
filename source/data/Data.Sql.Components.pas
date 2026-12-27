@@ -677,6 +677,7 @@ type
       TColumnDecimals = record
         FieldName: string;
         Decimals: Integer;
+        RoundedDigits: Integer;
       end;
   strict private
     FDescription: string;
@@ -1610,7 +1611,12 @@ begin
   if Length(LSizes) < 2 then
     Result := 0
   else
+    // 음수 자릿수는 SQLite 의 선언에서만 온다. SQLite 는 반올림하지 않는다.
+  begin
     Result := StrToIntDef(LSizes[1], -1);
+    if Result < 0 then
+      Result := -1;
+  end;
 end;
 
 { BLOB 이 든 컬럼인지 — 식(SELECT substr(content, 1, 10))에는 선언 타입이 없어 받은 값으로 안다. }
@@ -3864,6 +3870,7 @@ begin
     var LColumn: TColumnDecimals;
     LColumn.FieldName := LFieldName;
     LColumn.Decimals := DecimalsOfColumn(AQR.Columns[I]);
+    LColumn.RoundedDigits := AQR.Columns[I].RoundedDigits;
     FDecimalColumns := FDecimalColumns + [LColumn];
   end;
   SetSchema(LSchema);
@@ -3877,7 +3884,10 @@ begin
   begin
     var LField := FindField(LColumn.FieldName);
     if LField <> nil then
+    begin
       LField.ColumnDecimals := LColumn.Decimals;
+      LField.ColumnRoundedDigits := LColumn.RoundedDigits;
+    end;
   end;
 end;
 
@@ -3896,7 +3906,7 @@ begin
     Exit;
 
   var LNumber := VarToDecimal(AValue);
-  CheckDecimalLoss(LField.DisplayName, LNumber, LField.DecimalLimit);
+  CheckDecimalLoss(LField.DisplayName, LNumber, LField.DecimalLimit, LField.ColumnRoundedDigits);
   if (FConnection <> nil) and (FConnection.Driver = dbSQLite) then
     CheckSqliteDigits(LField.DisplayName, LNumber);
 end;

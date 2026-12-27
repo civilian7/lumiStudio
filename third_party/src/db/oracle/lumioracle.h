@@ -90,6 +90,8 @@ LUMI_API int __stdcall LumiOracle_ColumnCount(HOracleStmt AStmt);
 LUMI_API const wchar_t* __stdcall LumiOracle_ColumnName(HOracleStmt AStmt, int ACol);
 LUMI_API int __stdcall LumiOracle_ColumnType(HOracleStmt AStmt, int ACol);
 LUMI_API const wchar_t* __stdcall LumiOracle_ColumnDeclType(HOracleStmt AStmt, int ACol);
+/* The digits before the decimal point that the column rounds away: 2 of number(5,-2), declared as NUMBER(7). 0: none. */
+LUMI_API int __stdcall LumiOracle_ColumnRoundedDigits(HOracleStmt AStmt, int ACol);
 LUMI_API int64_t __stdcall LumiOracle_ColumnInt64(HOracleStmt AStmt, int ACol);
 LUMI_API double __stdcall LumiOracle_ColumnDouble(HOracleStmt AStmt, int ACol);
 LUMI_API const wchar_t* __stdcall LumiOracle_ColumnText(HOracleStmt AStmt, int ACol);

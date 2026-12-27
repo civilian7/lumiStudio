@@ -761,6 +761,8 @@ begin
           LCols[I].DeclType := LText
         else
           LCols[I].DeclType := '';
+
+        TConnectionCommon.ReadRoundedDigits(OracleDll, 'LumiOracle_ColumnRoundedDigits', LStmt, I, LCols[I]);
       end;
 
       Result.Columns := LCols;
@@ -900,6 +902,8 @@ begin
           LCols[I].DeclType := LText
         else
           LCols[I].DeclType := '';
+
+        TConnectionCommon.ReadRoundedDigits(OracleDll, 'LumiOracle_ColumnRoundedDigits', LStmt, I, LCols[I]);
       end;
       Result.Columns := LCols;
       Result.IsSelect := LColCount > 0;
@@ -1234,6 +1238,8 @@ begin
           FCursorCols[I].DeclType := LText
         else
           FCursorCols[I].DeclType := '';
+
+        TConnectionCommon.ReadRoundedDigits(OracleDll, 'LumiOracle_ColumnRoundedDigits', FCursorStmt, I, FCursorCols[I]);
       end;
       Result.Columns := FCursorCols;
       Result.IsSelect := FCursorColCount > 0;

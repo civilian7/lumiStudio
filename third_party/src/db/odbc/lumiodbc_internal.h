@@ -88,6 +88,7 @@ struct OdbcStmt {
     std::wstring* colNames = nullptr;
     std::wstring* colDeclTypes = nullptr;
     std::vector<int> colDecimals;            /* DECIMAL columns of a table; -1 = not known */
+    std::vector<int> colRounded;             /* digits before the point the column rounds away: 2 of numeric(5,-2) */
     SQLSMALLINT*  colSqlTypes = nullptr;
 
     /* Current row text cache */

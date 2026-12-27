@@ -357,7 +357,10 @@ Query.FieldByName('tax').AsDecimal := (Amount * Rate).Round(2);   // 반올림�
 - 필드에 넣을 때와 `ApplyUpdates` 가 저장할 때 본다. 정수 열에 소수를 넣어도 예외다.
 - 12.500 처럼 끝이 0 인 자리는 세지 않는다. `Double` 은 유효 숫자 15자리로 본다. `0.1 + 0.2` 는 0.3 이다.
 - 소수 자리를 알 수 없는 열은 보지 않는다. 실수 열, 자릿수 없는 `NUMERIC`, `amount * 1.1` 같은 식의 결과가 그렇다. 열이 지키는
-  자리는 `Field.ColumnDecimals` 로 본다(-1 은 모름).
+  자리는 `Field.ColumnDecimals` 로 본다(-1 은 모름). Oracle 의 `cast(amount as number(12,3))` 는 식이어도 서버가 자릿수를 알려 주어
+  3 이다.
+- PostgreSQL 의 `numeric(5,-2)` 와 Oracle 의 `number(5,-2)` 는 1234 를 1200 으로 저장한다. 이것도 예외로 알린다.
+  `Field.ColumnRoundedDigits` 가 2 이고 `ColumnDecimals` 는 0 이다.
 - `TDatabase` 없이 쓰는 메모리 데이터셋은 `DataSet.RaiseOnDecimalLoss` 를 켠다. `TBCDField` 와 `TFMTBCDField` 의 `Size` 와 견준다.
 - 입력 칸에서 친 값이 예외를 내면 친 글은 그대로 남고, 포커스가 그 칸으로 돌아가 글 전체가 선택된다.
   격자(`TDbGrid`)의 셀에서 친 값은 취소되고 셀이 앞의 값으로 돌아간다.
@@ -390,7 +393,8 @@ Rate := Query.FieldByName('rate').AsDecimal;
 필드가 그 값을 그대로 담지 못하면 설정과 상관없이 예외가 난다. 정수 필드의 소수, `TBCDField` 의 소수 다섯째 자리가 그렇다.
 
 `TQuery` 는 `NUMERIC` 열을 `TFloatField` 로 만든다. `Currency` 의 범위(정수 15자리, 소수 넷째 자리) 안이면 그대로 읽힌다. 그보다 긴
-값을 읽을 열에는 필드 편집기에서 `TFMTBCDField` 를 만들어 둔다.
+값을 읽을 열에는 필드 편집기에서 `TFMTBCDField` 를 만들어 둔다. MySQL 의 `BIGINT UNSIGNED` 도 `Int64` 를 넘는 값(9223372036854775807
+초과)이 있으면 오류가 나고 `TFMTBCDField` 를 쓰라고 알린다. 그 열에 만들어 두면 읽힌다.
 
 SQLite 에는 십진수가 없다. 64비트 정수에 드는 수는 그대로 저장되지만, 유효 숫자가 15자리를 넘는 소수는 실수로 바뀌며 끝자리를 잃는다.
 `RaiseOnDecimalLoss` 를 켜면 이것도 예외로 알린다. 그런 값은 `TEXT` 열에 `AsString` 으로 저장한다.

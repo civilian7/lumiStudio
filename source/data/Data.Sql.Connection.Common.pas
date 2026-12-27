@@ -114,6 +114,9 @@ type
     /// <summary>결과 열의 <c>HasDecimals</c> 와 <c>Decimals</c> 를 드라이버 DLL 에 물어 채웁니다.</summary>
     /// <param name="AEntry">DLL 의 함수 이름. 이 함수가 없는 예전 DLL 이면 자리를 모르는 열로 둡니다.</param>
     class procedure ReadDecimals(const ADll, AEntry: string; AStatement: Pointer; AIndex: Integer; var AColumn: TResultColumn); static;
+    /// <summary>결과 열의 <c>RoundedDigits</c> 만 채웁니다. <c>ReadDecimals</c> 는 이것도 부릅니다.</summary>
+    /// <param name="AEntry">DLL 의 함수 이름. 이 함수가 없는 DLL 이면 0 입니다.</param>
+    class procedure ReadRoundedDigits(const ADll, AEntry: string; AStatement: Pointer; AIndex: Integer; var AColumn: TResultColumn); static;
 
     /// <summary>
     ///   서버 엔진(PG/MySQL/ODBC/Oracle)의 행 페치에서 단일 셀을 디코딩합니다.
@@ -506,6 +509,18 @@ begin
   Count := if Assigned(Ask) then Ask(AStatement, AIndex) else -1;
   AColumn.HasDecimals := Count >= 0;
   AColumn.Decimals := Count;
+  ReadRoundedDigits(ADll, AEntry.Replace('ColumnDecimals', 'ColumnRoundedDigits'), AStatement, AIndex, AColumn);
+end;
+
+class procedure TConnectionCommon.ReadRoundedDigits(const ADll, AEntry: string; AStatement: Pointer; AIndex: Integer;
+  var AColumn: TResultColumn);
+type
+  TRoundedDigits = function(AStatement: Pointer; AIndex: Integer): Integer; stdcall;
+var
+  Ask: TRoundedDigits;
+begin
+  @Ask := GetProcAddress(GetModuleHandle(PChar(ADll)), PAnsiChar(AnsiString(AEntry)));
+  AColumn.RoundedDigits := if Assigned(Ask) then Ask(AStatement, AIndex) else 0;
 end;
 
 class function TConnectionCommon.IsDDLStatement(const ASQL: string): Boolean;

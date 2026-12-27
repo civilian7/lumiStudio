@@ -77,6 +77,8 @@ type
       without a size }
     ColumnTable: string;
     ColumnDecimals: Integer;
+    { of PostgreSQL: n of a numeric(12, -n), with ColumnDecimals 0 }
+    ColumnRounded: Integer;
     { the value of the one row, in the bytes of the protocol; none = no row }
     Row: TBytes;
     constructor Create(ASessionClass: TStandInSessionClass);
@@ -744,7 +746,7 @@ begin
             Answer := Answer + PostgresMessage('t', Parameters);
           end;
           { numeric(12, 2) has the modifier (12 shl 16 or 2) + 4 }
-          var Modifier := if FServer.ColumnDecimals < 0 then Integer(-1) else (12 shl 16) + FServer.ColumnDecimals + 4;
+          var Modifier := if FServer.ColumnDecimals < 0 then Integer(-1) else (12 shl 16) + ((FServer.ColumnDecimals - FServer.ColumnRounded) and $7FF) + 4;
           Answer := Answer + PostgresMessage('T', [0, 1] + TEncoding.ASCII.GetBytes('answer'#0) +
             BigEndian32(if FServer.ColumnTable <> '' then 16384 else 0) + [0, 1] + BigEndian32(FServer.ExecutedType) +
             [$FF, $FF] + BigEndian32(Cardinal(Modifier)) + [0, 0]);

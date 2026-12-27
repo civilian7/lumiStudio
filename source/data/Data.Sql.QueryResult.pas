@@ -30,6 +30,8 @@ type
     HasDecimals: Boolean;
     /// <summary>열이 지키는 소수 자리. HasDecimals 일 때만 뜻이 있습니다.</summary>
     Decimals: Integer;
+    /// <summary>열이 반올림해 버리는 정수 자리의 수. numeric(5,-2) 는 2 이고 Decimals 는 0 입니다. 보통은 0.</summary>
+    RoundedDigits: Integer;
   end;
 
 const

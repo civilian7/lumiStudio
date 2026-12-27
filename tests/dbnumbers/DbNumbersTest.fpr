@@ -1036,6 +1036,28 @@ begin
   end;
 end;
 
+{ what a numeric(12,-2) says of itself, and what RaiseOnDecimalLoss makes of 1234 and 1200 }
+function RoundedOf(ADatabase: TDatabase; const ASql: string): string;
+begin
+  var Query := autofree TQuery.Create(nil);
+  Query.Database := ADatabase;
+  Query.CachedUpdates := True;
+  Query.SQL.Text := ASql;
+  Query.Params[0].AsInteger := 1;
+  Query.Open;
+  Result := Format('%d %d', [Query.Fields[0].ColumnDecimals, Query.Fields[0].ColumnRoundedDigits]);
+  Query.Append;
+  try
+    Query.Fields[0].AsString := '1234';
+    Result := Result + ' / taken';
+  except
+    on E: EDecimalLoss do
+      Result := Result + ' /' + (if E.Message.Contains('1234') then ' 1234' else '') + (if E.Message.Contains('1200') then ' 1200' else '');
+  end;
+  Query.Fields[0].AsInteger := 1200;
+  Result := Result + ' / ' + Query.Fields[0].AsString;
+end;
+
 { a TFMTBCDField that ApplyUpdates saves goes as a decimal, not as a text }
 procedure CheckSavedBigNumber;
 begin
@@ -1104,6 +1126,10 @@ procedure CheckColumnDecimals;
           Server.ColumnDecimals := -1;
           Got := DecimalsOf(Database, ASql);
           Check(Got = '-1 taken', AName + ': nor does a numeric without a size', Got);
+          Server.ColumnDecimals := 0;
+          Server.ColumnRounded := 2;
+          Got := RoundedOf(Database, ASql);
+          Check(Got = '0 2 / 1234 1200 / 1200', AName + ': what a numeric(12,-2) rounds away', Got);
         end;
       finally
         Database.Free;
