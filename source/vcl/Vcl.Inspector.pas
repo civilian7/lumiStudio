@@ -180,6 +180,7 @@ type
     FOnGetEditorClass: TInspectorEditorClassEvent;
     FOnGetItemCaption: TInspectorCaptionEvent;
     FOnGetItemReadOnly: TInspectorItemEvent;
+    FOnGetItemMarked: TInspectorItemEvent;
     FOnHeaderMouseDown: TInspectorHeaderMouseEvent;
     FOnItemSetValue: TInspectorSetValueEvent;
     FOnValueChanged: TNotifyEvent;
@@ -589,6 +590,8 @@ type
     property OnGetEditorClass: TInspectorEditorClassEvent read FOnGetEditorClass write FOnGetEditorClass;
     /// <summary>표시 이름을 치환합니다(빈 문자열이면 기본 Caption 사용).</summary>
     property OnGetItemCaption: TInspectorCaptionEvent read FOnGetItemCaption write FOnGetItemCaption;
+    /// <summary>True 를 반환하면 이름 칸의 모서리에 작은 표시를 그립니다. 그리는 중에 불리므로 가벼워야 합니다.</summary>
+    property OnGetItemMarked: TInspectorItemEvent read FOnGetItemMarked write FOnGetItemMarked;
     /// <summary>True 를 반환하면 해당 항목을 읽기전용으로 취급합니다.</summary>
     property OnGetItemReadOnly: TInspectorItemEvent read FOnGetItemReadOnly write FOnGetItemReadOnly;
     /// <summary>헤더 밴드에서 마우스 버튼이 눌렸을 때.</summary>
@@ -2849,6 +2852,14 @@ begin
   end;
 
   AD2D.DrawTextRect(NameRect(AIndex), ItemCaption(LItem), taLeftJustify, LNameColor, 1.0, 0);
+
+  if Assigned(FOnGetItemMarked) and FOnGetItemMarked(Self, LItem) then
+  begin
+    var LSize := Scaled96(7);
+    var LRight := NameRect(AIndex).Right - 1;
+    for var I := 0 to LSize - 1 do
+      AD2D.DrawHLine(LRight - LSize + I, LRight, ARect.Top + I, Theme('status.warning'));
+  end;
 
   { 6) 값 셀 — 카테고리는 값이 없다 }
   if LItem.Kind <> iikCategory then

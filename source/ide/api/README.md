@@ -922,6 +922,7 @@ Arguments: `name: type`, `?` when optional.
 | `view.projects` | Projects |  |  |
 | `view.stickyScroll` | Sticky Scroll |  |  |
 | `view.structure` | Structure |  |  |
+| `view.termMarks` | Term Marks |  |  |
 | `view.terminal` | Terminal |  |  |
 | `view.testExplorer` | Test Explorer |  |  |
 | `view.toDoList` | To-Do List |  |  |

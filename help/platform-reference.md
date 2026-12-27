@@ -1075,7 +1075,8 @@ entry without `en` holds whatever the English says.
 ```
 
 An entry of the file replaces the platform's with the same English word. Tools > Correct Terms lists what can be changed in a file,
-a project or a project group (Help > Contents, Correct Terms). The quick fix of a marked word ignores it in the
+a project or a project group (Help > Contents, Correct Terms). The form designer marks the components with such a
+word, and the Object Inspector their properties (View > Term Marks). The quick fix of a marked word ignores it in the
 project, on that line, or for this user in every project (`%LOCALAPPDATA%\Lumi\terms\ignore.ko.json`; the IDE only, so that
 `lumi terms check` finds the same on every computer).
 

@@ -177,6 +177,7 @@ view|보기(&V)|&View|
   view.toggleFormUnit|폼/유닛 전환(&G)|To&ggle Form/Unit|F12|codeOrDesign
   view.units|유닛(&U)...|&Units...|Ctrl+F12|project
   view.forms|폼(&F)...|&Forms...|Shift+F12|project
+  view.termMarks|용어 교정 표시(&A)|Term M&arks||design
   -
   view.editor|편집기(&E)|&Editor|
     view.zoomIn|확대(&I)|Zoom &In||code

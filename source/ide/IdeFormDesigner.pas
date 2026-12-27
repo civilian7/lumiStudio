@@ -8,7 +8,7 @@ interface
 uses
   System.SysUtils, System.Classes, Winapi.Windows, Vcl.Panel, Vcl.Edit, Vcl.Labels, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.FormFile, Vcl.FormFile.Design, Vcl.FormFile.Surface, Vcl.Designer,
   Vcl.PageControl, Vcl.ListBox, Vcl.Bar, Vcl.Style, Vcl.Themes, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
-  IdeDesignArea, IdeToolPalette, IdeQuickEdit;
+  IdeDesignArea, IdeToolPalette, IdeQuickEdit, Insight.TermFix;
 {$ENDREGION}
 
 type
@@ -101,6 +101,9 @@ type
     FileTime: LongInt;
     { it changed outside while the design had changes: asked about when saving }
     Conflict: Boolean;
+    { the words of its texts the glossary says not to write, and the text they were found in ('': to be looked at again) }
+    TermFixes: TArray<TTermFix>;
+    TermText: string;
     destructor Destroy; override;
   end;
 
@@ -117,6 +120,7 @@ type
     { the IDE's main window (a TIdeShell: Shell, in this unit's implementation) }
     ShellForm: Vcl.WinForms.TWinForm;
     RemakingDesign: Boolean;
+    TermsScheduled: Boolean;
     { the designs open now }
     Designs: TArray<TDesign>;
     { the last design used by the structure and inspector }
@@ -194,6 +198,8 @@ type
     { the bar over a design: its actions follow the selection, a data module's has a find box }
     procedure CreateActionBar(ADesign: TDesign);
     procedure ScheduleActions;
+    { the open designs' words to avoid looked at again and marked, when what runs now is over }
+    procedure ScheduleTerms;
     procedure BuildActions(ADesign: TDesign);
     procedure AddCommandButton(ADesign: TDesign; const ACommandId, AIcon: string);
     { the data link mode chosen from the bar: the option, kept, applied to the open designs }
@@ -292,7 +298,7 @@ implementation
 uses
   System.IOUtils, System.StrUtils, System.UITypes, System.TypInfo, System.Async, Vcl.Styles, Vcl.Base.ExtCtrls, Vcl.IdeServices, Vcl.Buttons, System.Lang,
   Vcl.Commands, Vcl.ComboBox, System.RegularExpressions, System.Json, IdeShell, IdeStrings,
-  IdeMenus, IdeDesignApi, IdeFormSearch, Vcl.Controls, Vcl.BarBase, System.Math, Insight.Lexer, LumiFormBases;
+  IdeMenus, IdeDesignApi, IdeFormSearch, Vcl.Controls, Vcl.BarBase, System.Math, Insight.Lexer, LumiFormBases, IdeTermFix;
 {$ENDREGION}
 
 procedure SortByPosition(var AControls: TArray<Vcl.Base.Controls.TControl>);
@@ -1441,6 +1447,8 @@ begin
     if Length(Verbs) + Length(Plugins) > 0 then
       Popup.AddSeparator;
   end;
+  if Assigned(ActiveDesign) and (ActiveDesign.Designer.SelectionCount <= 1) then
+    AddTermItems(Shell, Popup, DesignTermFixes(Shell, ActiveDesign, ActiveDesign.Designer.ComponentOf(ActiveDesign.Designer.Selected)));
   Shell.AddCommandItems(Popup, DesignMenuLayout);
   Shell.UiApi.AddContextItems(Popup, 'designer', if Assigned(ActiveDesign) and Assigned(ActiveDesign.Designer.Selected)
     then ActiveDesign.Designer.ComponentOf(ActiveDesign.Designer.Selected).Name else '');
@@ -1560,6 +1568,7 @@ begin
   Shell.Tabs.ActivePage := Page;
   Designs := Designs + [Result];
   LastDesign := Result;
+  ScheduleTerms;
   Shell.RefreshStructure;
   PlaceDesigns;
   { Delphi's: the form opened is in the inspector at once (its selection - the form itself when none) }
@@ -1690,6 +1699,12 @@ begin
   if SameText(ExtractFileExt(AFileName), '.css') then
     for var Open in Designs do
       ApplyDesignStyles(Open);
+  if SameText(ExtractFileName(AFileName), 'terms.ko.json') then
+  begin
+    for var Open in Designs do
+      Open.TermText := '';
+    ScheduleTerms;
+  end;
 end;
 
 procedure TIdeFormDesigner.CreateActionBar(ADesign: TDesign);
@@ -1722,6 +1737,19 @@ begin
 end;
 
 { after the click or the selection that asked for it has ended: a button is not freed under its own click }
+procedure TIdeFormDesigner.ScheduleTerms;
+begin
+  if TermsScheduled then
+    Exit;
+  TermsScheduled := True;
+  TAsync.Post(procedure
+    begin
+      TermsScheduled := False;
+      for var Open in Designs do
+        FindDesignTerms(Shell, Open);
+    end);
+end;
+
 procedure TIdeFormDesigner.ScheduleActions;
 begin
   TAsync.Post(procedure
@@ -2911,6 +2939,7 @@ begin
     if Open.Designer = Sender then
     begin
       ScheduleActions;
+      ScheduleTerms;
       Open.Modified := True;
       LastDesign := Open;
       { the text before this change, to undo (a hundred steps) }

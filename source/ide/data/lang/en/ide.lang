@@ -1366,6 +1366,7 @@ IdeMenus.SCmdViewDebugHeapSnapshots=&Heap Snapshots
 IdeMenus.SCmdViewToggleFormUnit=To&ggle Form/Unit
 IdeMenus.SCmdViewUnits=&Units...
 IdeMenus.SCmdViewForms=&Forms...
+IdeMenus.SCmdViewTermMarks=Term M&arks
 IdeMenus.SCmdViewEditor=&Editor
 IdeMenus.SCmdViewZoomIn=Zoom &In
 IdeMenus.SCmdViewZoomOut=Zoom &Out

@@ -184,6 +184,7 @@ type
     FOnEditProperty: TEditDesignPropertyEvent;
     FOnItemAt: TDesignItemAtEvent;
     FOnItemRect: TDesignItemRectEvent;
+    FMarkedNames: TArray<string>;
     { an inner element selected (a toolbar button): the inspector shows it, Delete takes it out }
     FSelectedItem: TObject;
     FItemOwner: TControl;
@@ -200,6 +201,7 @@ type
     procedure EnumLinks(const AVisit: TLinkVisit);
     procedure PaintLink(ACanvas: TCanvas; AFrom, ATo: TComponentTile; ADashed: Boolean);
     procedure SetShowNonVisual(AValue: Boolean);
+    procedure SetMarkedNames(const AValue: TArray<string>);
     function GetSelectionCount: Integer;
     function GetSelection(AIndex: Integer): TControl;
     { a drag given up (Esc): everything where it started }
@@ -353,6 +355,8 @@ type
       units; False when there is none (nothing or the form selected, several, no host for it) }
     function QuickEditRect(out ALeft, ATop, ASize: Single): Boolean;
     property OnQuickEdit: TNotifyEvent read FOnQuickEdit write FOnQuickEdit;
+    { the components (the form too) with a small mark at their corner: something is to be said of them }
+    property MarkedNames: TArray<string> read FMarkedNames write SetMarkedNames;
     { an editor's verb for a property: the host's collection or string list editor }
     procedure EditProperty(AComponent: TComponent; const APropertyName: string);
     property OnEditProperty: TEditDesignPropertyEvent read FOnEditProperty write FOnEditProperty;
@@ -407,6 +411,7 @@ const
   TipBack: TStyleColor = (Rgb: $202020; A: 0.9);
   GuideColor: TStyleColor = (Rgb: $0067C0; A: 1);
   BaselineColor: TStyleColor = (Rgb: $C000C0; A: 1);
+  MarkColor: TStyleColor = (Rgb: $D97706; A: 1);
   TipText: TStyleColor = (Rgb: $FFFFFF; A: 1);
   HandleSize = 6;
   { MK_SHIFT in a mouse message's wParam }
@@ -803,6 +808,14 @@ begin
     if TComponentTile(FTiles[Index]).Component = AComponent then
       Exit(TComponentTile(FTiles[Index]));
   Result := nil;
+end;
+
+procedure TFormDesigner.SetMarkedNames(const AValue: TArray<string>);
+begin
+  if string.Join('|', AValue) = string.Join('|', FMarkedNames) then
+    Exit;
+  FMarkedNames := AValue;
+  FForm.Invalidate;
 end;
 
 procedure TFormDesigner.RefreshTiles;
@@ -2543,7 +2556,32 @@ begin
 end;
 
 procedure TFormDesigner.PaintOverlay(AForm: TWinControl; ACanvas: TCanvas);
+
+  { a corner folded at the top right }
+  procedure PaintMark(AControl: TControl);
+  begin
+    var Shown: TControl := AControl;
+    while Assigned(Shown) and (Shown <> FForm) do
+    begin
+      if not Shown.Visible then
+        Exit;
+      Shown := Shown.Parent;
+    end;
+    var Left, Top: Single;
+    AControl.FormOrigin(Left, Top);
+    for var I := 0 to 7 do
+      ACanvas.FillRect(Left + AControl.Width - 8 + I, Top + I, 8 - I, 1, MarkColor);
+  end;
+
 begin
+  for var Name in FMarkedNames do
+  begin
+    var Component := if SameText(Name, FForm.Name) then TComponent(FForm) else FForm.FindComponent(Name);
+    if Component is TControl then
+      PaintMark(TControl(Component))
+    else if Assigned(Component) and Assigned(TileOf(Component)) then
+      PaintMark(TileOf(Component));
+  end;
   { several selected: grey marks at each one's corners (Delphi) }
   if FExtra.Count > 0 then
     for var Index := 0 to SelectionCount - 1 do

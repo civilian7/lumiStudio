@@ -10,6 +10,12 @@ A word the glossary says not to write has a wavy underline. Press Alt+Enter on i
 - **Replace All in This File**: the same word to the same word. Strings used as values, as in a comparison or SQL, are left out.
 - **Do Not Check**: in this project, in any project, or on this line.
 
+## In the form designer
+
+A control with a word to replace has a small orange mark at its top right corner, and so has the property in the Object Inspector. Right-click and choose a replacement, or what not to check, in **Correct Terms**. The mark is never shown in a running form.
+
+View > Term Marks turns the marks off.
+
 ## Many at once
 
 Tools > Correct Terms has **This File**, **Project** and **Project Group**. The list appears in Refactorings, grouped by the word and its replacement; a group's box turns all of it on or off. Nothing changes until you click **Apply**.

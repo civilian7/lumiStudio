@@ -870,6 +870,8 @@ type
     { the changes in Refactorings: shown (each checked), made (the checked ones: an open file's in its editor, one undo
       step), dropped }
     procedure ShowPendingEdits(const AEdits: TArray<TPendingEdit>; const AFolder: string);
+    { a property with a word to avoid (Correct Terms) }
+    function InspectorItemMarked(ASender: TObject; AItem: TInspectorItem): Boolean;
     { whose box is checked now }
     function CheckedEdits: TArray<Boolean>;
     function ApplyPendingEdits: Integer;
@@ -5261,6 +5263,14 @@ begin
       KeepEditorView;
     end);
 
+  Router.Route('view.termMarks', procedure
+    begin
+      Options.TermMarks := not Options.TermMarks;
+      Settings.SaveOptions;
+      for var Design in FormDesigner.Designs do
+        Design.TermText := '';
+      FormDesigner.ScheduleTerms;
+    end);
   Router.Route('view.minimap', procedure
     begin
       EditorsMinimap := not EditorsMinimap;
@@ -8742,6 +8752,8 @@ begin
   var States: TArray<Boolean> := [EditorsWordWrap, EditorsMinimap, EditorsMinimapLarge, EditorsStickyScroll,
     Assigned(CodeInsight) and CodeInsight.EditorsParameterNames, Assigned(CodeInsight) and CodeInsight.EditorsCodeLens,
     Assigned(Desktops) and Desktops.ZenOn, Options.ToolCaptions];
+  Ids := Ids + ['view.termMarks'];
+  States := States + [Options.TermMarks];
   { the form in front: its controls locked }
   Ids := Ids + ['edit.lockControls'];
   States := States + [Assigned(FormDesigner) and Assigned(FormDesigner.ActiveDesign) and FormDesigner.ActiveDesign.Designer.Locked];
@@ -9368,6 +9380,11 @@ begin
   PendingTree.Invalidate;
   if Length(AEdits) > 0 then
     ShowBottomPanel('refactorings');
+end;
+
+function TIdeShell.InspectorItemMarked(ASender: TObject; AItem: TInspectorItem): Boolean;
+begin
+  Result := Options.TermMarks and (InspectedTermFixes(Self, AItem) <> nil);
 end;
 
 function TIdeShell.CheckedEdits: TArray<Boolean>;
@@ -11405,8 +11422,10 @@ begin
     'edit.sendToBack'], False);
   { the Object Inspector (d7studio's InspPopup): Arrange > by Category / by Name, Revert to Inherited, Expand,
     Collapse (the selected row), Options }
+  Inspector.OnGetItemMarked := InspectorItemMarked;
   SetPanelMenu('inspector', procedure(APopup: TPopupMenu)
     begin
+      AddTermItems(Self, APopup, InspectedTermFixes(Self, Inspector.SelectedItem));
       { View > (d7studio's): a check per category (the inspector arranged by category has them), All, None }
       var Viewing := APopup.AddSubmenu(SRes(@SMenuViewCategories));
       var Categories := Inspector.CategoryNames;

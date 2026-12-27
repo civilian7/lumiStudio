@@ -149,6 +149,7 @@ resourcestring
   SCmdViewToggleFormUnit = '폼/유닛 전환(&G)';
   SCmdViewUnits = '유닛(&U)...';
   SCmdViewForms = '폼(&F)...';
+  SCmdViewTermMarks = '용어 교정 표시(&A)';
   SCmdViewEditor = '편집기(&E)';
   SCmdViewZoomIn = '확대(&I)';
   SCmdViewZoomOut = '축소(&O)';
@@ -358,7 +359,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..379] of TMenuEntry = (
+  MenuEntries: array[0..380] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -519,6 +520,7 @@ const
     (Level: 1; Id: 'view.toggleFormUnit'; Title: @SCmdViewToggleFormUnit; Shortcut: 'F12'; IsMenu: False; When: 'codeOrDesign'; Hidden: False),
     (Level: 1; Id: 'view.units'; Title: @SCmdViewUnits; Shortcut: 'Ctrl+F12'; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: 'view.forms'; Title: @SCmdViewForms; Shortcut: 'Shift+F12'; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 1; Id: 'view.termMarks'; Title: @SCmdViewTermMarks; Shortcut: ''; IsMenu: False; When: 'design'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'view.editor'; Title: @SCmdViewEditor; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'view.zoomIn'; Title: @SCmdViewZoomIn; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
@@ -1223,7 +1225,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..317] of TResStringItem = (
+  IdeMenuItems: array[0..318] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1359,6 +1361,7 @@ const
     (Res: @SCmdViewToggleFormUnit; Name: 'SCmdViewToggleFormUnit'),
     (Res: @SCmdViewUnits; Name: 'SCmdViewUnits'),
     (Res: @SCmdViewForms; Name: 'SCmdViewForms'),
+    (Res: @SCmdViewTermMarks; Name: 'SCmdViewTermMarks'),
     (Res: @SCmdViewEditor; Name: 'SCmdViewEditor'),
     (Res: @SCmdViewZoomIn; Name: 'SCmdViewZoomIn'),
     (Res: @SCmdViewZoomOut; Name: 'SCmdViewZoomOut'),

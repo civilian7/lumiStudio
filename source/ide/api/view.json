@@ -171,6 +171,9 @@
     "view.messages": {
       "description": "Messages"
     },
+    "view.termMarks": {
+      "description": "Term Marks"
+    },
     "view.minimap": {
       "description": "Minimap"
     },

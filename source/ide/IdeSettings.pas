@@ -1345,8 +1345,10 @@ begin
     Open.Designer.ShowNonVisual := Shell.Options.ShowNonVisual;
     Open.Designer.LinkMode := TLinkMode(Shell.Options.LinkMode);
     Shell.FormDesigner.ApplyDesignStyles(Open);
+    Open.TermText := '';
     Open.Surface.Invalidate;
   end;
+  Shell.FormDesigner.ScheduleTerms;
   Shell.Palette.Sort := TIdePaletteSort(Shell.Options.PaletteSort);
 end;
 

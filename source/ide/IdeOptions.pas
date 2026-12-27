@@ -20,6 +20,8 @@ type
     CloseOnSuccess: Boolean;
     { the designer shows the non-visual components (Delphi's option) }
     ShowNonVisual: Boolean;
+    { the designer and the inspector mark what has a word the glossary says not to write }
+    TermMarks: Boolean;
     { the data links drawn between non-visual components (database, query, data source): 0 none, 1 always, 2 of the
       query or table selected }
     LinkMode: Integer;
@@ -208,6 +210,7 @@ begin
   Result.ShowDesignNavigator := True;
   Result.SnapLines := True;
   Result.ShowNonVisual := True;
+  Result.TermMarks := True;
   Result.LinkMode := 1;
   Result.CloseOnSuccess := True;
   Result.EditorFont := 'Courier New';
@@ -284,7 +287,7 @@ function TIdeOptions.ToJson: string;
 begin
   var Doc := JsonObjectOf(['gridSize', GridSize, 'showGrid', ShowGrid, 'showDesignNavigator', ShowDesignNavigator,
     'snapLines', SnapLines, 'closeOnSuccess', CloseOnSuccess,
-    'showNonVisual', ShowNonVisual, 'linkMode', LinkMode, 'designTabFirst', DesignTabFirst, 'designStyleSheet', DesignStyleSheet, 'paletteSort', PaletteSort, 'paletteUsage', PaletteUsage, 'paletteRecent', PaletteRecent, 'paletteFavorites', PaletteFavorites, 'paletteHidden', PaletteHidden, 'keymap', Keymap, 'packages', Packages,
+    'showNonVisual', ShowNonVisual, 'termMarks', TermMarks, 'linkMode', LinkMode, 'designTabFirst', DesignTabFirst, 'designStyleSheet', DesignStyleSheet, 'paletteSort', PaletteSort, 'paletteUsage', PaletteUsage, 'paletteRecent', PaletteRecent, 'paletteFavorites', PaletteFavorites, 'paletteHidden', PaletteHidden, 'keymap', Keymap, 'packages', Packages,
     'hiddenTools', HiddenTools, 'toolCaptions', ToolCaptions, 'editorFont', EditorFont, 'editorFontSize', EditorFontSize, 'uiFont', UIFont, 'uiFontSize', UIFontSize, 'bottomFullWidth', BottomFullWidth, 'leftTabs', LeftTabs, 'rightTabs', RightTabs, 'bottomTabs', BottomTabs, 'filesPinned', FilesPinned, 'disabledPackages', DisabledPackages, 'filesSourceOnly', FilesSourceOnly, 'filesBuildOutput', FilesBuildOutput, 'filesHidden', FilesHidden, 'filesFollow', FilesFollow, 'tabWidth', TabWidth,
     'autoCompletion', AutoCompletion, 'fadeUnused', FadeUnused, 'spelling', Spelling, 'spellLanguages', SpellLanguages, 'inspections', Inspections, 'disabledInspections', DisabledInspections, 'structPatterns', StructPatterns, 'formatIndent', FormatIndent, 'formatBlankLines', FormatBlankLines, 'formatCommaSpace', FormatCommaSpace, 'formatAssignSpace', FormatAssignSpace, 'formatKeywords', FormatKeywords, 'formatOnSave', FormatOnSave, 'notifyExceptions', NotifyExceptions, 'debugChildren', DebugChildren, 'ignoredExceptions', IgnoredExceptions, 'theme', Theme, 'lightTheme', LightTheme, 'darkTheme', DarkTheme, 'language', Language, 'windowPlace', WindowPlace, 'startupDesktop', StartupDesktop, 'debugDesktop', DebugDesktop,
     'favoriteProjects', FavoriteProjects, 'showBuildProgress', ShowBuildProgress, 'showCommandLine', ShowCommandLine,
@@ -358,6 +361,8 @@ begin
       Result.CloseOnSuccess := Doc.B['closeOnSuccess'];
     if Doc.Contains('showNonVisual') then
       Result.ShowNonVisual := Doc.B['showNonVisual'];
+    if Doc.Contains('termMarks') then
+      Result.TermMarks := Doc.B['termMarks'];
     if Doc.Contains('linkMode') then
       Result.LinkMode := EnsureRange(Doc.I['linkMode'], 0, 2);
     if Doc.Contains('designTabFirst') then

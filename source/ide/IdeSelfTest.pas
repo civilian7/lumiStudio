@@ -21,7 +21,7 @@ uses
   Vcl.Style,
   System.SysUtils, System.Classes, System.IOUtils, System.Math, System.TypInfo, System.StrUtils, System.UITypes, System.Async,
   Winapi.Windows, Winapi.Imm, Winapi.ActiveX, Winapi.ShellAPI, Win32.System.Threading, Win32.UI.WindowsAndMessaging, Winapi.Messages, Vcl.WinForms, Vcl.WinControls,
-  Vcl.Commands, Vcl.Jobs, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.Timers, Vcl.CommandServer,
+  Vcl.Direct2D, Vcl.Commands, Vcl.Jobs, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.Timers, Vcl.CommandServer,
   System.Json, Net.HttpClient, Net.ApiClient.Model, Vcl.Shell.DragFiles, Vcl.MarkdownViewer, Vcl.TreeView, Vcl.ListBox, Vcl.PageControl, Vcl.Dock.TabControl, Vcl.Dock.Panel, Vcl.Dock.Splitter, Vcl.Dock.Host, Vcl.Dock.Types, Vcl.Dock.AutoHide, Vcl.GridPanel, Vcl.Edit, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow,
   IdeLanguageTexts, IdeModelViewer, Insight.Format, LumiFormat, Insight.Metrics, Insight.Outline, Insight.Flow, Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Editors, Vcl.Inspector.Dialogs, System.Lang, Vcl.Themes, Vcl.Bar, Vcl.ToolButton, Vcl.ActionList, Vcl.DataControls, Vcl.MemTable, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.DiffViewer,
   Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.TextEditor.KeyCommands,
@@ -7304,6 +7304,10 @@ begin
   MarkEditor.DeleteBookmark(1, 3);
 end;
 
+type
+  { the inspector's drawing }
+  TInspectorProbe = class(TObjectInspector);
+
 { Correct Terms: the list, what is checked in it, made in an open unit, an open form and closed files; the editor's quick
   fixes (LUMI_SELFTEST_ONLY=terms) }
 procedure TestTerms;
@@ -7355,6 +7359,86 @@ begin
   var First := Checked;
   Check('terms: only the sure ones are checked', (First = 'T4+ T4+ T5- T5- T8- M6+ M9+ C3+ L3+ ') and
     (Shell.PendingTree.RootNodes.Count = 3) and (Shell.PendingEdits[4].Note <> ''), First);
+
+  { the design's marks, the component's menu and the inspector's row }
+  Pump;
+  Design.Designer.SelectComponent(Design.Surface.FindComponent('First'));
+  Pump;
+  { drawn on a picture: nothing of a window that does not show can be read }
+  var Drawn := '';
+  var Picture := TD2DBitmapCanvas.Create(300, 200);
+  var Canvas := Vcl.Base.Graphics.TCanvas.Create;
+  try
+    if Picture.BeginDraw then
+    begin
+      Canvas.Attach(Picture.RenderTarget);
+      Canvas.FillRect(0, 0, 300, 200, StyleColorOf($FFFFFF));
+      Design.Designer.PaintOverlay(Design.Surface, Canvas);
+      Canvas.Detach;
+      Picture.EndDraw;
+      { First at 8, 8: its corner, and the form's }
+      var MarkRight := 8 + Round(TControl(Design.Surface.FindComponent('First')).Width);
+      Drawn := IntToHex(Picture.SnapshotPixel(MarkRight - 5, 9) and $FFFFFF, 6) + ' ' + IntToHex(Picture.SnapshotPixel(298, 1) and $FFFFFF, 6) + ' ' +
+        IntToHex(Picture.SnapshotPixel(MarkRight - 12, 14) and $FFFFFF, 6);
+      Picture.SaveToPng(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'terms-design.png');
+    end;
+  finally
+    Canvas.Free;
+    Picture.Free;
+  end;
+  Picture := TD2DBitmapCanvas.Create(Max(Shell.Inspector.Width, 50), Max(Shell.Inspector.Height, 50));
+  try
+    var Row := TInspectorProbe(Shell.Inspector).VisibleItems.IndexOf(Shell.Inspector.VisibleItem('Caption'));
+    if Picture.BeginDraw then
+    begin
+      TInspectorProbe(Shell.Inspector).PaintRow(Picture, Row, Rect(0, 0, Shell.Inspector.Width, 24));
+      Picture.EndDraw;
+      Picture.SaveToPng(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'terms-inspector.png');
+    end;
+  finally
+    Picture.Free;
+  end;
+  var Marked := string.Join(',', Design.Designer.MarkedNames);
+  var Rows := '';
+  for var Name in ['Caption', 'Name', 'Hint'] do
+    if Shell.InspectorItemMarked(nil, Shell.Inspector.VisibleItem(Name)) then
+      Rows := Rows + Name + ',';
+  ExecuteCommand('view.termMarks');
+  Pump;
+  var Off := Length(Design.Designer.MarkedNames);
+  ExecuteCommand('view.termMarks');
+  Pump;
+  Check('terms: marks in the designer', (Marked = 'Main,First') and (Rows = 'Caption,') and (Off = 0) and (Drawn = 'D97706 D97706 FFFFFF') and
+    (Length(Design.Designer.MarkedNames) = 2), Marked + ' ' + Rows + ' ' + IntToStr(Off) + ' ' + Drawn);
+
+  var Popup := TPopupMenu.Create(nil);
+  try
+    AddTermItems(Shell, Popup, DesignTermFixes(Shell, Design, Design.Surface.FindComponent('First')));
+    var Menu := Popup.Items[0];
+    Marked := '';
+    for var I := 0 to Menu.Items.Count - 1 do
+      Marked := Marked + Menu.Items[I].Caption + '|';
+    Menu.Items[0].DoClick(nil);
+  finally
+    Popup.Free;
+  end;
+  Design := Shell.FormDesigner.Designs[High(Shell.FormDesigner.Designs)];
+  Pump;
+  Check('terms: the designer''s menu', Marked.StartsWith('Caption: ' + Word + ' ' + #$2192 + ' 단어|-|') and
+    Shell.FormDesigner.FormText(Design).Contains('Caption = "단어"') and (string.Join(',', Design.Designer.MarkedNames) = 'Main'),
+    Marked + ' ' + string.Join(',', Design.Designer.MarkedNames));
+  Shell.FormDesigner.UndoDesign(Design);
+  Design := Shell.FormDesigner.Designs[High(Shell.FormDesigner.Designs)];
+
+  { a comment put in the design stays when it is saved }
+  IgnoreTermHere(Shell, FormFile, 9);
+  Design := Shell.FormDesigner.Designs[High(Shell.FormDesigner.Designs)];
+  Pump;
+  Check('terms: ignored in a design', (string.Join(',', Design.Designer.MarkedNames) = 'Main') and
+    Design.Designer.Save.Contains('"' + Word + '" // lumi:ignore LUMI4100'), Design.Designer.Save);
+  Shell.FormDesigner.UndoDesign(Design);
+  Design := Shell.FormDesigner.Designs[High(Shell.FormDesigner.Designs)];
+  ListTermFixes(Shell, [UnitFile, FormFile, ClosedFile, LateFile]);
 
   { a box cleared stays so when the list is made again }
   Node(5).Checked := False;

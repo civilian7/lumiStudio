@@ -8,7 +8,8 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, Vcl.TextEditor.CodeEditor, Insight.TermFix, IdeTypes, IdeShell;
+  System.SysUtils, System.Classes, Vcl.TextEditor.CodeEditor, Vcl.Bar, Vcl.Inspector.Types, Insight.TermFix, IdeTypes,
+  IdeFormDesigner, IdeShell;
 {$ENDREGION}
 
 { a file's text as it is open now, else on disk (AHasMark: its byte order mark); False: not there, not UTF-8.
@@ -35,12 +36,21 @@ procedure IgnoreTerm(AShell: TIdeShell; const AFileName, AWord: string; AInProje
 { the texts of a line (from 1) not checked: a comment in its file }
 procedure IgnoreTermHere(AShell: TIdeShell; const AFileName: string; ALine: Integer);
 
+{ a design's words to avoid found again when its text is another, and its components marked (Options.TermMarks) }
+procedure FindDesignTerms(AShell: TIdeShell; ADesign: TDesign);
+{ the ones of a component (the form: nil), of its property APath and what is in it when one is given (Caption, Columns) }
+function DesignTermFixes(AShell: TIdeShell; ADesign: TDesign; AComponent: TComponent; const APath: string = ''): TArray<TTermFix>;
+{ the ones of the inspector's row; none when it does not show the design's component }
+function InspectedTermFixes(AShell: TIdeShell; AItem: TInspectorItem): TArray<TTermFix>;
+{ Correct Terms > what each becomes, and what is not to be checked; nothing without fixes }
+procedure AddTermItems(AShell: TIdeShell; APopup: TPopupMenu; const AFixes: TArray<TTermFix>);
+
 implementation
 
 {$REGION 'uses'}
 uses
-  System.Classes, System.IOUtils, System.Hangul, System.Generics.Collections, Vcl.Commands, System.Lang, Insight.Terms,
-  IdeStrings, IdeFormDesigner;
+  System.IOUtils, System.Hangul, System.Generics.Collections, Vcl.Commands, System.Lang, Insight.Terms,
+  IdeStrings, IdeMenus;
 {$ENDREGION}
 
 function DesignOfFile(AShell: TIdeShell; const AFileName: string): TDesign;
@@ -294,6 +304,9 @@ begin
     if Assigned(Editor) and HasTermTexts(AShell.Tabs.Pages[I].Hint) then
       AShell.Diagnostics.QuickCheck(Editor, AShell.Tabs.Pages[I].Hint);
   end;
+  for var Design in AShell.FormDesigner.Designs do
+    Design.TermText := '';
+  AShell.FormDesigner.ScheduleTerms;
   if AShell.TermFiles <> nil then
     ListTermFixes(AShell, AShell.TermFiles);
 end;
@@ -329,6 +342,114 @@ begin
   end
   else
     AShell.Log(SRes(@STermHereFailed, [AFileName, ALine]), okWarning);
+end;
+
+{ ---- the form designer and the inspector ---- }
+
+procedure FindDesignTerms(AShell: TIdeShell; ADesign: TDesign);
+begin
+  if Assigned(ADesign.TextEditor) or ((ADesign.TermText <> '') and (ADesign.TermText = ADesign.SavedText)) then
+    Exit;
+  try
+    ADesign.TermFixes := TermFixesOf(AShell, [ADesign.FileName]);
+    ADesign.TermText := ADesign.SavedText;
+  except
+    { the glossary is being written: at the next change }
+    on Exception do
+      Exit;
+  end;
+  var Names: TArray<string> := nil;
+  if AShell.Options.TermMarks then
+    for var Fix in ADesign.TermFixes do
+      if (Names = nil) or (Names[High(Names)] <> Fix.Component) then
+        Names := Names + [Fix.Component];
+  ADesign.Designer.MarkedNames := Names;
+  AShell.Inspector.Invalidate;
+end;
+
+function DesignTermFixes(AShell: TIdeShell; ADesign: TDesign; AComponent: TComponent; const APath: string): TArray<TTermFix>;
+begin
+  Result := nil;
+  if (ADesign = nil) or Assigned(ADesign.TextEditor) then
+    Exit;
+  var Name := if Assigned(AComponent) then AComponent.Name else ADesign.Surface.Name;
+  for var Fix in ADesign.TermFixes do
+    if SameText(Fix.Component, Name) and ((APath = '') or SameText(Fix.Prop, APath) or
+      SameText(Copy(Fix.Prop, 1, Length(APath) + 1), APath + '.') or SameText(Copy(Fix.Prop, 1, Length(APath) + 1), APath + '[')) then
+      Result := Result + [Fix];
+end;
+
+function InspectedTermFixes(AShell: TIdeShell; AItem: TInspectorItem): TArray<TTermFix>;
+begin
+  Result := nil;
+  var Design := AShell.FormDesigner.ActiveDesign;
+  if (AItem = nil) or (AItem.Kind in [iikCategory, iikEvent]) or (Design = nil) or (Design.TermFixes = nil) or
+    (Design.Designer.SelectionCount > 1) then
+    Exit;
+  { Header.Caption }
+  var Path := AItem.Name;
+  var Root := AItem;
+  while Assigned(Root.Parent) and (Root.Parent.Kind <> iikCategory) do
+  begin
+    Root := Root.Parent;
+    Path := Root.Name + '.' + Path;
+  end;
+  var Selected := Design.Designer.ComponentOf(Design.Designer.Selected);
+  if Selected = nil then
+    Selected := Design.Surface;
+  if Root.Instance = Selected then
+    Result := DesignTermFixes(AShell, Design, Selected, Path);
+end;
+
+procedure AddTermItems(AShell: TIdeShell; APopup: TPopupMenu; const AFixes: TArray<TTermFix>);
+begin
+  if AFixes = nil then
+    Exit;
+  var Menu := APopup.AddSubmenu(PlainCaption(SRes(@SCmdToolsTerms)));
+
+  { a value of its own for each item's work }
+  var AddReplace := procedure(AFix: TTermFix)
+    begin
+      var Reasons := DoubtText(AFix);
+      Menu.AddItem(Format('%s: %s ' + #$2192 + ' %s', [AFix.Prop, AFix.OldText, AFix.NewText]).Replace('&', '&&') +
+        (if Reasons <> '' then ' (' + Reasons + ')' else ''), procedure(ASender: TObject)
+        begin
+          MakeTermFixes(AShell, AFix.FileName, [AFix]);
+        end);
+    end;
+  var AddIgnore := procedure(AFix: TTermFix)
+    begin
+      Menu.AddItem(SRes(@STermIgnoreProject, [AFix.Found]), procedure(ASender: TObject)
+        begin
+          IgnoreTerm(AShell, AFix.FileName, AFix.Found, True);
+        end);
+      Menu.AddItem(SRes(@STermIgnoreUser, [AFix.Found]), procedure(ASender: TObject)
+        begin
+          IgnoreTerm(AShell, AFix.FileName, AFix.Found, False);
+        end);
+    end;
+  var AddHere := procedure(AFix: TTermFix; AIsAlone: Boolean)
+    begin
+      Menu.AddItem(SRes(@STermIgnoreHere) + (if AIsAlone then '' else ': ' + AFix.Prop), procedure(ASender: TObject)
+        begin
+          IgnoreTermHere(AShell, AFix.FileName, AFix.Line);
+        end);
+    end;
+
+  for var Fix in AFixes do
+    AddReplace(Fix);
+  Menu.AddSeparator;
+  var Words := '|';
+  for var Fix in AFixes do
+    if not Words.Contains('|' + Fix.Found + '|') then
+    begin
+      AddIgnore(Fix);
+      Words := Words + Fix.Found + '|';
+    end;
+  for var I := 0 to High(AFixes) do
+    if (I = 0) or (AFixes[I].Line <> AFixes[I - 1].Line) then
+      AddHere(AFixes[I], AFixes[0].Line = AFixes[High(AFixes)].Line);
+  APopup.AddSeparator;
 end;
 
 end.
