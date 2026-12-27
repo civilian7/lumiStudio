@@ -1507,6 +1507,22 @@ begin
   end;
 end;
 
+{ what IndexInterface found in a source of the FPC RTL's }
+procedure AddRtlNames(AFound, AOut: TStrings);
+begin
+  { the FPC sources' directives and modifiers met where a name was looked for are not names }
+  var Words := ',ABSTRACT,SEALED,STATIC,OVERLOAD,OVERRIDE,VIRTUAL,DYNAMIC,PRIVATE,PUBLIC,PROTECTED,PUBLISHED,STRICT,' +
+    'INLINE,REINTRODUCE,DEPRECATED,PLATFORM,EXPERIMENTAL,BEGIN,END,CONST,VAR,OUT,READ,WRITE,DEFAULT,PROPERTY,' +
+    'CONSTRUCTOR,DESTRUCTOR,OPERATOR,GENERIC,SPECIALIZE,CDECL,STDCALL,REGISTER,EXTERNAL,FORWARD,ASSEMBLER,' +
+    'NAME,INDEX,MESSAGE,FINAL,HELPER,FOR,OF,IN,IS,AS,NIL,TRUE,FALSE,AND,OR,NOT,XOR,DIV,MOD,SHL,SHR,THEN,DO,';
+  for var S in AFound do
+  begin
+    var Name := UpperCase(Copy(S, 1, Pos(#9, S) - 1));
+    if Pos(',' + Name + ',', Words) = 0 then
+      AOut.Add(Name + Copy(S, Pos(#9, S), MaxInt));
+  end;
+end;
+
 { the RTL units in rtl.fpk that programs use by name (not windows, messages: the Win32.* bindings are those),
   from the platform's RTL sources (source\rtl: sys\System.SysUtils.pas, ...), under the names the
   platform's code writes }
@@ -1543,17 +1559,7 @@ begin
     var Found := TStringList.Create;
     try
       IndexInterface(ExpandIncludes(Source, Dirs, 0), UnitName, Found);
-      { the FPC sources' directives and modifiers met where a name was looked for are not names }
-      var Words := ',ABSTRACT,SEALED,STATIC,OVERLOAD,OVERRIDE,VIRTUAL,DYNAMIC,PRIVATE,PUBLIC,PROTECTED,PUBLISHED,STRICT,' +
-        'INLINE,REINTRODUCE,DEPRECATED,PLATFORM,EXPERIMENTAL,BEGIN,END,CONST,VAR,OUT,READ,WRITE,DEFAULT,PROPERTY,' +
-        'CONSTRUCTOR,DESTRUCTOR,OPERATOR,GENERIC,SPECIALIZE,CDECL,STDCALL,REGISTER,EXTERNAL,FORWARD,ASSEMBLER,' +
-        'NAME,INDEX,MESSAGE,FINAL,HELPER,FOR,OF,IN,IS,AS,NIL,TRUE,FALSE,AND,OR,NOT,XOR,DIV,MOD,SHL,SHR,THEN,DO,';
-      for var S in Found do
-      begin
-        var Name := UpperCase(Copy(S, 1, Pos(#9, S) - 1));
-        if Pos(',' + Name + ',', Words) = 0 then
-          AOut.Add(Name + Copy(S, Pos(#9, S), MaxInt));
-      end;
+      AddRtlNames(Found, AOut);
     finally
       Found.Free;
     end;
@@ -2322,7 +2328,7 @@ begin
     { the units of the packages an application links: the visual library's (but the designer's), data, the rtl's Net.*
       (source\vcl, data, net and system hold the IDE's units too: by package, not by folder) }
     var IndexedDirs := SourceTree(PlatformDir + 'source\vcl') + [PlatformDir + 'source\data', PlatformDir + 'source\net',
-      PlatformDir + 'source\system', PlatformDir + 'source\ai', PlatformDir + 'source\report'];
+      PlatformDir + 'source\system', PlatformDir + 'source\ai', PlatformDir + 'source\report', PlatformDir + 'source\rtl'];
     var NetUnits: TStringArray := nil;
     for var RtlUnit in PackageUnits(PlatformDir + 'source\rtl\rtl.fpk') do
       if FileExists(PlatformDir + 'source\net\' + RtlUnit + '.pas') or
@@ -2332,26 +2338,31 @@ begin
     for var Package in ControlPackages do
       if Package.Name <> 'designide' then
         ControlUnits := ControlUnits + PackageUnits(PlatformDir + 'source\vcl\' + Package.Name + '.fpk');
-    for var IndexedUnit in ControlUnits +
-      PackageUnits(PlatformDir + 'source\data\dbsql.fpk') + PackageUnits(PlatformDir + 'source\data\dbrest.fpk') +
-      PackageUnits(PlatformDir + 'source\data\dataexport.fpk') + PackageUnits(PlatformDir + 'source\data\dataexcel.fpk') +
-      PackageUnits(PlatformDir + 'source\data\sheet.fpk') +
-      PackageUnits(PlatformDir + 'source\net\net.fpk') + PackageUnits(PlatformDir + 'source\net\nettls.fpk') +
-      PackageUnits(PlatformDir + 'source\net\nethttp.fpk') + PackageUnits(PlatformDir + 'source\net\netserver.fpk') +
-      PackageUnits(PlatformDir + 'source\net\phonelink.fpk') +
-      PackageUnits(PlatformDir + 'source\rtl\compress.fpk') + PackageUnits(PlatformDir + 'source\rtl\ripgrep.fpk') +
-      PackageUnits(PlatformDir + 'source\rtl\audio.fpk') +
-      PackageUnits(PlatformDir + 'source\rtl\script.fpk') + PackageUnits(PlatformDir + 'source\rtl\barcode.fpk') +
-      PackageUnits(PlatformDir + 'source\report\reportbarcode.fpk') +
-      PackageUnits(PlatformDir + 'source\report\reportdata.fpk') +
-      PackageUnits(PlatformDir + 'source\ai\ai.fpk') + PackageUnits(PlatformDir + 'source\report\report.fpk') +
-      PackageUnits(PlatformDir + 'source\report\reportscript.fpk') + PackageUnits(PlatformDir + 'source\ai\aitesting.fpk') + NetUnits do
+    { every package but the ones above, the Windows API's (source\rtl\win32 is indexed) and the designer's }
+    var LibraryUnits: TStringArray := nil;
+    for var LibraryPackage in PlatformPackages do
+      if (LibraryPackage <> 'rtl') and (LibraryPackage <> 'rtlwin') and (LibraryPackage <> 'designide') and
+        (LibraryPackage <> 'testing') then
+        for var PackageDir in ['rtl', 'data', 'net', 'report', 'ai'] do
+          if FileExists(PlatformDir + 'source\' + PackageDir + '\' + LibraryPackage + '.fpk') then
+            LibraryUnits := LibraryUnits + PackageUnits(PlatformDir + 'source\' + PackageDir + '\' + LibraryPackage + '.fpk');
+    for var IndexedUnit in ControlUnits + LibraryUnits + NetUnits do
       for var IndexedDir in IndexedDirs do
         if FileExists(IndexedDir + '\' + IndexedUnit + '.pas') then
         begin
           IndexFile(IndexedDir + '\' + IndexedUnit + '.pas', IndexedUnit, Index);
           Break;
         end;
+    { the dataset (Data.DB): the FPC RTL's sources }
+    for var DataUnit in PackageUnits(PlatformDir + 'source\rtl\dbrtl.fpk') do
+      if FileExists(PlatformDir + 'source\rtl\data\' + DataUnit + '.pas') then
+      begin
+        var DataSource := autofree TStringList.Create;
+        DataSource.LoadFromFile(PlatformDir + 'source\rtl\data\' + DataUnit + '.pas', TEncoding.UTF8);
+        var DataNames := autofree TStringList.Create;
+        IndexInterface(DataSource.Text, DataUnit, DataNames);
+        AddRtlNames(DataNames, Index);
+      end;
     IndexRtl(Index);
     Index.Sorted := True;
     Index.Duplicates := dupIgnore;
