@@ -644,6 +644,7 @@ type
     // 캐시 모드(True)면 델타 누적 후 ApplyUpdates 로 일괄 반영, 즉시 모드(False, 기본)면
     //   Post/Delete 마다 write-through. LogChanges 를 동반 토글한다.
     FCachedUpdates: Boolean;
+    FRereading: Boolean;   // RereadRows 가 도는 동안 — 보내지 않은 변경이 있어도 다시 읽는다
     FConnection: TDatabase;
     FMasterSource: TDataSource;
     // DetailDelay 디바운스 세대 카운터 — 마스터 변경마다 증가. 지연 큐잉된 클로저는
@@ -803,6 +804,9 @@ type
     ///   </para>
     /// </summary>
     procedure RequeryDetail;
+    procedure WarnDroppedChanges;
+    { Refresh 와 같되 보내지 않은 변경이 있어도 읽는다 — ApplyUpdates 의 뒷정리와 마스터 이동 전용 }
+    procedure RereadRows;
   protected
     /// <summary>실패한 문장이 트랜잭션 전체를 깨는 엔진인지(PostgreSQL): 건너뛸 수 있는 반영은 행마다 savepoint 로 감싼다.</summary>
     function  GuardsDeltaRows: Boolean; virtual;
@@ -1054,7 +1058,22 @@ type
     ///   </para>
     ///   미적용 델타(<c>UpdatesPending</c>)가 있는 채로 모드를 전환하면 <see cref="EDatabaseError"/>
     ///   가 발생한다 — 먼저 <c>ApplyUpdates</c>/<c>CancelUpdates</c> 로 정리해야 한다.
+    ///   <c>Refresh</c> 도 같다: 행은 그대로 두고 예외를 낸다.
     /// </summary>
+    /// <remarks>
+    ///   주의: <c>Close</c>, SQL 을 바꿔 다시 여는 것, 마스터의 이동은 보내지 않은 변경을 묻지 않고 버린다. 닫기
+    ///   전에 살핀다:
+    ///   <code>
+    ///   procedure TOrderForm.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
+    ///   begin
+    ///     if OrderQuery.State in dsEditModes then
+    ///       OrderQuery.Post;
+    ///
+    ///     if OrderQuery.UpdatesPending then
+    ///       OrderQuery.ApplyUpdates;
+    ///   end;
+    ///   </code>
+    /// </remarks>
     property CachedUpdates: Boolean read FCachedUpdates write SetCachedUpdates default False;
     /// <summary>이 질의가 쓸 데이터베이스. 지정하지 않으면 열 수 없습니다.</summary>
     property Database: TDatabase read FConnection write SetConnection;
@@ -3947,6 +3966,11 @@ begin
     Exit;
   end;
 
+  if not FRereading then
+  begin
+    CheckNoUnsentChanges;
+  end;
+
   // Refresh 는 항상 전량 재조회(ExecuteSQLToResult, 비-paged) — 이전 부분 fetch 로 남아있을
   //   수 있는 커서를 먼저 정리한다(연결당 커서 1개 규약).
   CloseServerCursor;
@@ -5068,7 +5092,7 @@ begin
     //   Refresh 는 현재 트랜잭션 스냅샷 기준으로 조회하므로 정합은 유지된다.)
     TLog.Instance.Warn(Format('ApplyUpdates 부분 성공(실패 %d 건) — 커밋분 재조회로 change log 정리',
       [Result]), 'DB');
-    Refresh;
+    RereadRows;
   end;
 end;
 
@@ -5307,6 +5331,26 @@ begin
   end;
 end;
 
+procedure TCustomQuery.WarnDroppedChanges;
+begin
+  if HasUnsentChanges then
+  begin
+    TLog.Instance.Warn(Format('%s: 마스터가 옮겨 가 보내지 않은 변경 %d건을 버립니다', [Name, ChangeCount]), 'DB');
+  end;
+end;
+
+procedure TCustomQuery.RereadRows;
+begin
+  var LWasRereading := FRereading;
+  FRereading := True;
+  try
+    Refresh;
+  finally
+    FRereading := LWasRereading;
+  end;
+end;
+
+{ 마스터는 이미 옮겨 갔다. 여기서 예외를 내면 디테일에 앞 마스터의 행이 남으므로 읽고, 버린 것은 기록에 남긴다. }
 procedure TCustomQuery.RequeryDetail;
 var
   LToken: IDetailDebounceToken;   // 클로저 캡처 — var 블록 필수(CLAUDE.md)
@@ -5315,7 +5359,8 @@ begin
   // DetailDelay=0(기본) — 즉시 재조회, 기존(수정 전) 동작과 동일.
   if FDetailDelay <= 0 then
   begin
-    Refresh;
+    WarnDroppedChanges;
+    RereadRows;
     Exit;
   end;
 
@@ -5350,7 +5395,8 @@ begin
         Exit;
       end;
 
-      LToken.Owner.Refresh;
+      LToken.Owner.WarnDroppedChanges;
+      LToken.Owner.RereadRows;
     end, FDetailDelay);
 end;
 

@@ -128,7 +128,7 @@ resourcestring
   SLoadFromDataSetFieldTypeUnsupported = 'LoadFromDataSet: 필드 "%s" 타입 미지원';
   SLoadFromDataSetAppendSchemaMustMatch = 'LoadFromDataSet: loAppend 시 스키마가 이미 일치해야 합니다';
   SLoadFromDataSetInsertedNeedsLog = 'LoadFromDataSet: loAsInserted 는 loAppend 와 함께, LogChanges 가 켜져 있을 때만 쓸 수 있습니다';
-  SLoadOverUnsentChanges = '서버에 보내지 않은 변경이 %d건 있습니다. ApplyUpdates 로 보내거나 CancelUpdates 로 버린 뒤에 읽으십시오';
+  SLoadOverUnsentChanges = '서버에 보내지 않은 변경이 %d건 있습니다. 먼저 ApplyUpdates 로 보내거나 CancelUpdates 로 버리십시오';
   SDetailFieldsCount = 'DetailFields "%s"의 필드 수가 MasterFields "%s"와 다릅니다';
   SKeyNeedsAnIndex = '키로 찾으려면 IndexFieldNames 나 IndexName 을 먼저 정하십시오';
   SKeyFieldNotInIndex = '필드 "%s"은(는) 지금 인덱스에 없어 찾을 값을 넣을 수 없습니다';
@@ -719,7 +719,6 @@ type
     // 저장할 raw 행 — 정렬이 걸려 있으면 그 차례로
     function  RowsToSave(ARows: TSaveRows): TArray<Integer>;
     // 서버에 보낼 변경이 남아 있으면 예외 — 통째로 바꾸는 읽기가 그것을 말없이 버리지 않게
-    procedure CheckNoUnsentChanges;
     procedure ResetVisible;
     // MasterFields(세미콜론 구분) 각 이름을 디테일 스키마(FSchema)에서 찾아 인덱스 배열로 변환한다.
     //   이름이 디테일 스키마에 없으면 즉시 예외(미존재 필드는 조용히 무시하지 않는다).
@@ -832,6 +831,8 @@ type
     function  HasUnsentChanges: Boolean; virtual;
     // 인덱스 이름을 지금 필드 구성으로 풀 수 있는지. 아니면 열 때 푼다
     function  CanResolveIndex: Boolean; virtual;
+    // 서버로 보내지 않은 변경이 있으면 예외 — 행을 통째로 바꾸기 전에
+    procedure CheckNoUnsentChanges;
     // 보이지 않는 행과 지운 것으로 표시된 행까지 센 행 수
     function  StoredRowCount: Integer;
     // 메모리 테이블의 EmptyTable·DeleteTable. 주의: 여기서 공개하지 않는다 — TQuery·TTable 에서 부르면 서버의
@@ -1560,7 +1561,7 @@ type
     /// <summary>
     ///   미적용 변경(추가/수정/삭제)이 하나라도 있는지 여부 — <c>ChangeCount &gt; 0</c> 의 단축
     ///   표현(UniDAC <c>TCustomDADataSet.UpdatesPending</c> 과 동명). Close/재조회 전에 미적용
-    ///   델타를 보호해야 하는지 판단하는 용도로 쓴다.
+    ///   델타를 보호해야 하는지 판단하는 용도로 쓴다. 쓰는 예는 <c>TQuery.CachedUpdates</c> 에 있다.
     /// </summary>
     /// <returns>변경 건수가 1건 이상이면 True.</returns>
     function UpdatesPending: Boolean;

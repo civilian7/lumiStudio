@@ -22,6 +22,7 @@ type
     FDatabase: TDatabase;
     FQuery: TQuery;
     procedure CancelRow(ASender: TObject; const ADelta: TDeltaRecord; const AError: string; var AAction: TReconcileAction);
+    procedure RereadRow(ASender: TObject; const ADelta: TDeltaRecord; const AError: string; var AAction: TReconcileAction);
     procedure OpenCached;
     procedure AddRow(const AName: string);
     /// <summary>The names in the table, in the order of the keys.</summary>
@@ -39,6 +40,12 @@ type
     procedure Insert_StaysOnTheNewRow;
     procedure LoadOverUnsentChanges_Refuses;
     procedure LoadedRows_AreSentAsInserted;
+    procedure Refresh_StopsAtUnsentChanges;
+    procedure Refresh_AfterSending;
+    procedure Refresh_WithoutCachedUpdates;
+    procedure Refresh_FromTheErrorEvent;
+    procedure MasterMoves_DetailIsReadAgain;
+    procedure Close_AsksNothing;
   end;
 
 implementation
@@ -206,6 +213,112 @@ begin
     Stream.Free;
     Other.Free;
   end;
+end;
+
+procedure TQueryRowTests.Refresh_StopsAtUnsentChanges;
+begin
+  OpenCached;
+  AddRow('second');
+  Chk.WillRaise(procedure begin FQuery.Refresh; end, EDatabaseError);
+  Chk.IsTrue(FQuery.State = dsBrowse);
+  Chk.AreEqual(2, FQuery.RecordCount);
+  Chk.AreEqual(1, FQuery.ChangeCount);
+
+  { the row being edited is posted first, and is unsent then }
+  FQuery.CancelUpdates;
+  FQuery.First;
+  FQuery.Edit;
+  FQuery.FieldByName('kind').AsString := 'edited';
+  Chk.WillRaise(procedure begin FQuery.Refresh; end, EDatabaseError);
+  Chk.AreEqual('edited', FQuery.FieldByName('kind').AsString);
+  FQuery.CancelUpdates;
+  FQuery.Refresh;
+  Chk.AreEqual('plain', FQuery.FieldByName('kind').AsString);
+end;
+
+procedure TQueryRowTests.Refresh_AfterSending;
+begin
+  OpenCached;
+  AddRow('second');
+  Chk.AreEqual(0, FQuery.ApplyUpdates);
+  FQuery.Refresh;
+  Chk.AreEqual(2, FQuery.RecordCount);
+  Chk.AreEqual(0, FQuery.ChangeCount);
+end;
+
+procedure TQueryRowTests.Refresh_WithoutCachedUpdates;
+begin
+  FQuery.Open;
+  AddRow('second');
+  FQuery.Refresh;
+  Chk.AreEqual(2, FQuery.RecordCount);
+end;
+
+procedure TQueryRowTests.RereadRow(ASender: TObject; const ADelta: TDeltaRecord; const AError: string;
+  var AAction: TReconcileAction);
+begin
+  AAction := raRefresh;
+end;
+
+{ part of the changes fail: the rows are read again, whatever is left unsent }
+procedure TQueryRowTests.Refresh_FromTheErrorEvent;
+begin
+  FDatabase.Connection.Execute('INSERT INTO goods (name) VALUES (''other'')');
+  OpenCached;
+  FQuery.OnReconcileError := RereadRow;
+  FQuery.First;
+  FQuery.Edit;
+  FQuery.FieldByName('name').AsString := 'other';
+  FQuery.Post;
+  AddRow('third');
+  Chk.AreEqual(1, FQuery.ApplyUpdates(10));
+  Chk.AreEqual(0, FQuery.ChangeCount);
+  Chk.AreEqual('first other third ', Saved);
+  FQuery.First;
+  Chk.AreEqual('first', FQuery.FieldByName('name').AsString);
+end;
+
+procedure TQueryRowTests.MasterMoves_DetailIsReadAgain;
+begin
+  FDatabase.Connection.Execute('CREATE TABLE parts (id INTEGER PRIMARY KEY, goods_id INTEGER, name TEXT)');
+  FDatabase.Connection.Execute('INSERT INTO goods (name) VALUES (''second'')');
+  FDatabase.Connection.Execute('INSERT INTO parts VALUES (1, 1, ''a''), (2, 2, ''b'')');
+  var Source := TDataSource.Create(nil);
+  var Detail := TQuery.Create(nil);
+  try
+    Source.DataSet := FQuery;
+    Detail.Database := FDatabase;
+    Detail.SQL.Text := 'SELECT id, goods_id, name FROM parts WHERE goods_id = :id';
+    Detail.CachedUpdates := True;
+    Detail.MasterSource := Source;
+    FQuery.Open;
+    Detail.Open;
+    Chk.AreEqual('a', Detail.FieldByName('name').AsString);
+    Detail.Edit;
+    Detail.FieldByName('name').AsString := 'changed';
+    Detail.Post;
+    FQuery.Next;
+    Chk.AreEqual(2, FQuery.FieldByName('id').AsInteger);
+    Chk.AreEqual('b', Detail.FieldByName('name').AsString);
+    Chk.AreEqual(0, Detail.ChangeCount);
+  finally
+    Detail.Free;
+    Source.Free;
+  end;
+end;
+
+procedure TQueryRowTests.Close_AsksNothing;
+begin
+  OpenCached;
+  AddRow('second');
+  FQuery.Close;
+  Chk.IsFalse(FQuery.Active);
+  FQuery.Open;
+  Chk.AreEqual(1, FQuery.RecordCount);
+  AddRow('second');
+  FQuery.SQL.Text := 'SELECT id, name, kind FROM goods';
+  FQuery.Open;
+  AddRow('second');
 end;
 
 procedure TQueryRowTests.LoadedRows_AreSentAsInserted;
