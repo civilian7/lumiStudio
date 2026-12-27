@@ -1,0 +1,145 @@
+{ A program that ends while its thread pool is at work (run_poolexit.py): PoolExit <case> [<ExitTimeout> [<log folder>]] }
+program PoolExit;
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  ExitTrace,
+  System.SysUtils,
+  System.Classes,
+  System.SyncObjs,
+  System.Threading,
+  System.Log;
+{$ENDREGION}
+
+var
+  Never: TEvent;
+  OwnPool: TThreadPool;
+  Sink: Int64;
+
+{ a task that never comes back; the note names this unit and line }
+procedure StartNever;
+begin
+  TTask.Run(procedure
+    begin
+      Mark('task in');
+      Never.WaitFor(INFINITE);
+    end);
+end;
+
+procedure StartWork(AMilliseconds: Integer);
+begin
+  TTask.Run(procedure
+    begin
+      Mark('task in');
+      Sleep(AMilliseconds);
+      Mark('task out');
+    end);
+end;
+
+begin
+  var What := ParamStr(1);
+  if ParamCount > 1 then
+    TThreadPool.ExitTimeout := Cardinal(StrToInt64(ParamStr(2)));
+  if ParamCount > 2 then
+    TLog.Instance.LogDir := ParamStr(3);
+  Never := TEvent.Create(nil, True, False, '');
+
+  if What = 'never' then
+    StartNever
+  else if What = 'short' then
+    StartWork(300)
+  else if What = 'five' then
+    StartWork(5000)
+  else if What = 'halt' then
+  begin
+    StartNever;
+    Sleep(150);
+    Halt(7);
+  end
+  else if What = 'queued' then
+    for var I := 1 to 400 do
+      TTask.Run(procedure
+        begin
+          AtomicIncrement(Began);
+          Sleep(200);
+          AtomicIncrement(Done);
+        end)
+  else if What = 'queuednever' then
+    for var I := 1 to 400 do
+      TTask.Run(procedure
+        begin
+          AtomicIncrement(Began);
+          Never.WaitFor(INFINITE);
+        end)
+  else if What = 'for' then
+    TThread.CreateAnonymousThread(procedure
+      begin
+        TParallel.&For(1, 1000, procedure(AIndex: Integer)
+          begin
+            AtomicIncrement(Began);
+            Sleep(100);
+            AtomicIncrement(Done);
+          end);
+      end).Start
+  else if What = 'thread' then
+    TThread.CreateAnonymousThread(procedure
+      begin
+        Mark('thread in');
+        Never.WaitFor(INFINITE);
+      end).Start
+  else if What = 'sync' then
+    TTask.Run(procedure
+      begin
+        Mark('task in');
+        Sleep(200);
+        TThread.Synchronize(nil, procedure
+          begin
+            Mark('synchronized');
+          end);
+        Mark('task out');
+      end)
+  else if What = 'busy' then
+    TTask.Run(procedure
+      begin
+        Mark('task in');
+        { memory, strings and exceptions: what a thread that was left meets when the units are gone }
+        while True do
+          try
+            var Text := IntToStr(AtomicIncrement(Sink)) + StringOfChar('x', 100);
+            if Length(Text) mod 7 = 0 then
+              raise Exception.Create(Text);
+          except
+            Sink := Sink + 1;
+          end;
+      end)
+  else if What = 'late' then
+    { it goes on after it was left, and uses what is gone }
+    TTask.Run(procedure
+      begin
+        Mark('task in');
+        while not Leaving do
+          Sleep(1);
+        PInteger(nil)^ := 1;
+      end)
+  else if What = 'raise' then
+    TTask.Run(procedure
+      begin
+        Sleep(200);
+        raise Exception.Create('late');
+      end)
+  else if What = 'own' then
+  begin
+    OwnPool := TThreadPool.Create;
+    TTask.Run(procedure
+      begin
+        Mark('task in');
+        Never.WaitFor(INFINITE);
+      end, OwnPool);
+  end;
+  Sleep(150);
+  Mark('leaving');
+  Write('buffered');
+  ExitCode := 3;
+end.
