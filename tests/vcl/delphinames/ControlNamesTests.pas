@@ -89,6 +89,7 @@ type
     function Shot(AControl: TCustomWinControl): TBitmap;
     { the first and last column that is not the button's ground }
     procedure InkOf(AControl: TCustomWinControl; out AFirst, ALast: Integer);
+    procedure PlaceField(AControl: TCustomWinControl);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -107,6 +108,8 @@ type
     procedure ButtonMargin_MovesThePicture;
     procedure ButtonSpacing_IsBetween;
     procedure ButtonDefaults_LookTheSame;
+    procedure BorderStyle_IsOneType;
+    procedure BorderStyle_InTheForm;
     procedure ControlState_FollowsTheButton;
     procedure ControlState_WhileItIsCopied;
   end;
@@ -526,6 +529,62 @@ begin
   finally
     After.Free;
     Before.Free;
+  end;
+end;
+
+procedure TControlNamesTests.PlaceField(AControl: TCustomWinControl);
+begin
+  AControl.Parent := FForm;
+  AControl.SetBounds(10, 10, 120, 30);
+  FForm.HandleNeeded;
+end;
+
+procedure TControlNamesTests.BorderStyle_IsOneType;
+begin
+  var Edit := TEdit.Create(FForm);
+  PlaceField(Edit);
+  Edit.BorderLine := blsDotted;
+  var Before: TBorderStyle := Edit.BorderStyle;
+  Chk.IsTrue(Before = bsSingle, 'a line');
+  Edit.BorderStyle := bsNone;
+  Chk.IsTrue(Edit.BorderLine = blsNone, 'none');
+  var Drawn := Shot(Edit);
+  try
+    Chk.IsTrue(Drawn.Canvas.Pixels[60, 0] = Drawn.Canvas.Pixels[60, 3], 'nothing at the edge');
+  finally
+    Drawn.Free;
+  end;
+  Edit.BorderStyle := Before;
+  Chk.IsTrue(Edit.BorderLine = blsDotted, 'the line it had');
+
+  var Search := TSearchBox.Create(FForm);
+  PlaceField(Search);
+  Search.BorderStyle := bsNone;
+  Chk.IsTrue(Search.BorderLine = blsNone, 'a search box');
+  Search.BorderStyle := bsSingle;
+  Chk.IsTrue(Search.BorderLine = blsSolid, 'and back');
+  var Keys := TKeyCaptureEdit.Create(FForm);
+  PlaceField(Keys);
+  Keys.BorderStyle := bsNone;
+  Chk.IsTrue(Keys.BorderLine = blsNone, 'a key capture edit');
+end;
+
+procedure TControlNamesTests.BorderStyle_InTheForm;
+begin
+  var Stream := TMemoryStream.Create;
+  var Edit := TEdit.Create(nil);
+  var Again := TEdit.Create(nil);
+  try
+    Edit.BorderStyle := bsNone;
+    Stream.WriteComponent(Edit);
+    Stream.Position := 0;
+    Stream.ReadComponent(Again);
+    Chk.IsTrue(Again.BorderStyle = bsNone, 'read back');
+    Chk.IsTrue(Again.BorderLine = blsNone, 'by the line');
+  finally
+    Again.Free;
+    Edit.Free;
+    Stream.Free;
   end;
 end;
 

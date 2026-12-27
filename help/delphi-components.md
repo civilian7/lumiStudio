@@ -174,6 +174,8 @@ Reading `Handle` of any `Canvas` puts its changed font, brush and pen on the dev
 
 - **Text and keys:** `GetSelText` of an edit and a memo is what `SelText` reads, and `DoKeyDown` gets each key after the form's
   `KeyPreview`.
+- **Border:** `BorderStyle` of an edit is a `TBorderStyle` (`bsNone` or `bsSingle`), as in Delphi. The kind of line, dashed or an
+  underline, is `BorderLine`.
 - **Speed buttons:** `Margin` is counted from the edge the picture is at and `Spacing` lies between picture and caption. With
   `Margin` at -1 the content begins at the left, where Delphi puts it in the middle. The caption keeps 4 units of its own.
 

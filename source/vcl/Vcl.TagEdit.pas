@@ -277,7 +277,7 @@ begin
   { 주의: Create 직후 Parent 를 먼저 지정한다 — 핸들이 필요한 호출이 그 뒤에 온다. }
   FEdit := TEdit.Create(Self);
   FEdit.Parent := Self;
-  FEdit.BorderStyle := blsNone;
+  FEdit.BorderLine := blsNone;
   FEdit.OnKeyDown := EditKeyDown;
   FEdit.OnKeyPress := EditKeyPress;
   FEdit.OnExit := EditExit;

@@ -64,7 +64,8 @@ type
   [ComponentPlatforms(pfidWindows)]
   TSearchBox = class(TCustomControl, IAccessibleControl)
   private
-    FBorderStyle: TBorderLineStyle;  // 외곽선 스타일(기본 blsSolid)
+    FBorderLine: TBorderLineStyle;   // 외곽선 스타일(기본 blsSolid)
+    FLineBefore: TBorderLineStyle;   // BorderStyle := bsNone 이 치운 것
     { UIA 값 변경 통지의 직전 값 — 같은 값을 되풀이해 보내지 않기 위한 기준선. }
     FUIAValueLast: string;
     FFillOnFocusOnly: Boolean;     // True=포커스일 때만 배경 채움(기본 True)
@@ -129,7 +130,9 @@ type
     function  HistoryFooterText: string;
     procedure LayoutEdit;
     function  SuggestView: TSuggestView;
-    procedure SetBorderStyle(const AValue: TBorderLineStyle);
+    procedure SetBorderLine(const AValue: TBorderLineStyle);
+    function  GetBorderStyle: TBorderStyle;
+    procedure SetBorderStyle(const AValue: TBorderStyle);
     procedure SetFillOnFocusOnly(const AValue: Boolean);
     procedure SetBackColor(const AValue: TColor);
     procedure SetIconAtRight(const AValue: Boolean);
@@ -324,7 +327,12 @@ type
     ///   외곽선 스타일(기본 blsSolid). 비편집·검색어 없음 상태에서만 그려집니다.
     ///   blsSolid 에서는 기존 실선 외곽선(alpha 0.25)과 픽셀 동일하게 렌더링됩니다.
     /// </summary>
-    property BorderStyle: TBorderLineStyle read FBorderStyle write SetBorderStyle default blsSolid;
+    property BorderLine: TBorderLineStyle read FBorderLine write SetBorderLine default blsSolid;
+    /// <summary>
+    ///   델파이의 <c>BorderStyle</c> — 외곽선이 있는가(<c>bsSingle</c>, <c>bsNone</c>). <see cref="BorderLine"/> 의 다른
+    ///   얼굴이라 폼 파일에는 그쪽만 쓴다. <c>bsNone</c> 이면 <c>blsNone</c>, <c>bsSingle</c> 이면 있던 선으로 돌아간다.
+    /// </summary>
+    property BorderStyle: TBorderStyle read GetBorderStyle write SetBorderStyle stored False;
     /// <summary>
     ///   True(기본)면 <b>포커스를 가졌을 때만</b> 박스 배경을 채우고, 그 외에는 호스트
     ///   배경이 그대로 비쳐 보입니다(외곽선만 표시). 툴바·내비게이션 헤더처럼 배경색이
@@ -334,7 +342,7 @@ type
     property FillOnFocusOnly: Boolean read FFillOnFocusOnly write SetFillOnFocusOnly default True;
     /// <summary>
     ///   상자 색. <c>clNone</c>(기본)이면 테마(<c>bg.secondary</c>). 정하면 채움·입력칸·바깥 배경을 모두 이 색으로 칠한다 —
-    ///   배경색이 있는 헤더에 얹어 편집 중에도 다른 색 상자로 튀지 않게 할 때(<c>BorderStyle = blsNone</c> 과 함께).
+    ///   배경색이 있는 헤더에 얹어 편집 중에도 다른 색 상자로 튀지 않게 할 때(<c>BorderLine = blsNone</c> 과 함께).
     /// </summary>
     property BackColor: TColor read FBackColor write SetBackColor default clNone;
     /// <summary>
@@ -881,7 +889,8 @@ begin
     않는다</b>. 본체가 탭을 받아 DoEnter 에서 편집을 여는 것이 키보드의 유일한 진입로다. }
   TabStop := True;
   FEditing := False;
-  FBorderStyle := blsSolid;
+  FBorderLine := blsSolid;
+  FLineBefore := blsSolid;
   FFillOnFocusOnly := True;
   FBackColor := clNone;
   FEscClears := True;
@@ -1660,7 +1669,7 @@ begin
     var LBorderCol: TColor;
     if ResolveStyleColor(LStyle.BorderColor, Theme('border'), LBorderCol) then
     begin
-      RenderBorderStyle(D2D, LR, FBorderStyle, LBorderCol, 1.0, LRadius,
+      RenderBorderStyle(D2D, LR, FBorderLine, LBorderCol, 1.0, LRadius,
         CurrentPPI, FEditing, 0.25);
     end;
   end;
@@ -1796,13 +1805,26 @@ begin
     LayoutEdit;
 end;
 
-procedure TSearchBox.SetBorderStyle(const AValue: TBorderLineStyle);
+procedure TSearchBox.SetBorderLine(const AValue: TBorderLineStyle);
 begin
-  if FBorderStyle <> AValue then
+  if FBorderLine <> AValue then
   begin
-    FBorderStyle := AValue;
+    if FBorderLine <> blsNone then
+      FLineBefore := FBorderLine;
+    FBorderLine := AValue;
     Invalidate;
   end;
+end;
+
+function TSearchBox.GetBorderStyle: TBorderStyle;
+begin
+  Result := if FBorderLine = blsNone then bsNone else bsSingle;
+end;
+
+procedure TSearchBox.SetBorderStyle(const AValue: TBorderStyle);
+begin
+  if AValue <> GetBorderStyle then
+    BorderLine := if AValue = bsNone then blsNone else FLineBefore;
 end;
 
 procedure TSearchBox.SetIconAtRight(const AValue: Boolean);

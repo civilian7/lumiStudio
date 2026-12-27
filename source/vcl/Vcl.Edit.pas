@@ -19,6 +19,7 @@ uses
   Winapi.Messages,
   Winapi.Imm,
   Vcl.WinControls,
+  Vcl.WinForms,
   Vcl.Color,
   Vcl.StdCtrls,
   Vcl.Controls,
@@ -184,7 +185,8 @@ type
     FRule: string;            // 이름 붙은 규칙(System.ValidationRules). 비어 있지 않을 때만 본다
     FOnValidate: TValidateInputEvent;
     FStandalone: Boolean;     // 독립 사용 시 외곽선 그림
-    FBorderStyle: TBorderLineStyle;  // 외곽선 스타일(기본 blsSolid)
+    FBorderLine: TBorderLineStyle;   // 외곽선 스타일(기본 blsSolid)
+    FLineBefore: TBorderLineStyle;   // BorderStyle := bsNone 이 치운 것
     FOEMConvert: Boolean;     // 델파이 호환 — 값만 보관
     FMouseSel: Boolean;       // 마우스 드래그 선택 중
     FImeComp: string;         // 조합 중 문자열(GCS_COMPSTR)
@@ -371,14 +373,16 @@ type
     ///   유니코드 입력 칸에는 대응이 없다.
     /// </summary>
     property OEMConvert: Boolean read FOEMConvert write FOEMConvert default False;
-    procedure SetRequired(AValue: Boolean);
-    /// <summary>검증 문구 앞에 붙일 항목 이름을 정한다. 라벨 → Placeholder → Name 순.</summary>
     /// <summary>고른 글 — <see cref="SelText"/> 와 <see cref="GetSelTextBuf"/> 가 읽는다. 파생이 재정의해 바꿔 줄 수 있다(델파이와 같다).</summary>
     /// <remarks>복사·잘라내기는 이것이 아니라 칸의 글을 그대로 쓴다.</remarks>
     function  GetSelText: string; virtual;
+    procedure SetRequired(AValue: Boolean);
+    /// <summary>검증 문구 앞에 붙일 항목 이름을 정한다. 라벨 → Placeholder → Name 순.</summary>
     function  ValidationDisplayName: string;
     procedure SetStandalone(AValue: Boolean);
-    procedure SetBorderStyle(const AValue: TBorderLineStyle);
+    procedure SetBorderLine(const AValue: TBorderLineStyle);
+    function  GetBorderStyle: TBorderStyle;
+    procedure SetBorderStyle(const AValue: TBorderStyle);
     procedure SetLeftMargin(AValue: Integer);
     procedure SetRightMargin(AValue: Integer);
     procedure SetAlignment(AValue: TAlignment);
@@ -850,7 +854,12 @@ type
     ///   blsSolid 에서는 기존 실선 외곽선과 픽셀 동일하게 렌더링되며,
     ///   blsUnderline/blsFocusAccent 등으로 지정하면 공유 렌더러가 해당 스타일로 처리합니다.
     /// </summary>
-    property BorderStyle: TBorderLineStyle read FBorderStyle write SetBorderStyle default blsSolid;
+    property BorderLine: TBorderLineStyle read FBorderLine write SetBorderLine default blsSolid;
+    /// <summary>
+    ///   델파이의 <c>BorderStyle</c> — 외곽선이 있는가(<c>bsSingle</c>, <c>bsNone</c>). <see cref="BorderLine"/> 의 다른
+    ///   얼굴이라 폼 파일에는 그쪽만 쓴다. <c>bsNone</c> 이면 <c>blsNone</c>, <c>bsSingle</c> 이면 있던 선으로 돌아간다.
+    /// </summary>
+    property BorderStyle: TBorderStyle read GetBorderStyle write SetBorderStyle stored False;
     /// <summary>지우기(X) 버튼 표시 여부. True(기본)이고 텍스트가 있으며 ReadOnly/Disabled 가 아닐 때
     /// 우측(파생 컨트롤의 자체 버튼 왼쪽)에 X 를 렌더링하고 클릭 시 텍스트를 지웁니다.</summary>
     property ShowClearButton: Boolean read FShowClearButton write SetShowClearButton default True;
@@ -944,7 +953,6 @@ uses
   System.SysUtils,
   System.Math,
   System.RegularExpressions,
-  Vcl.WinForms,
   Vcl.Clipbrd,
   Vcl.StyleBridge,
   System.Lang,
@@ -995,7 +1003,8 @@ begin
   Font.Size := CEditFontSize;
   BaseFontSize := Font.Size;   // 조상이 씨앗한 9 를 10 으로 갱신
   FStandalone := True;
-  FBorderStyle := blsSolid;
+  FBorderLine := blsSolid;
+  FLineBefore := blsSolid;
   FMaxLength := 0;
   FPasswordChar := #0;
   FUndoStack := TList<TEditUndoRec>.Create;
@@ -2861,7 +2870,7 @@ begin
         필수도 다시 넘긴다: 시트가 테두리색을 정해 둔 칸에서도 필수 표시가 남는다. }
       LBorderColor := InputMarkedBorderColor(LBorderColor, Enabled, FRequired, FErrorText <> '');
 
-      RenderBorderStyle(D2D, ClientRect, FBorderStyle, LBorderColor, LBorderWidth, LRadius,
+      RenderBorderStyle(D2D, ClientRect, FBorderLine, LBorderColor, LBorderWidth, LRadius,
         CurrentPPI, Focused, 1.0);
     end;
   end;
@@ -3910,13 +3919,26 @@ begin
   end;
 end;
 
-procedure TCustomEdit.SetBorderStyle(const AValue: TBorderLineStyle);
+procedure TCustomEdit.SetBorderLine(const AValue: TBorderLineStyle);
 begin
-  if FBorderStyle <> AValue then
+  if FBorderLine <> AValue then
   begin
-    FBorderStyle := AValue;
+    if FBorderLine <> blsNone then
+      FLineBefore := FBorderLine;
+    FBorderLine := AValue;
     Invalidate;
   end;
+end;
+
+function TCustomEdit.GetBorderStyle: TBorderStyle;
+begin
+  Result := if FBorderLine = blsNone then bsNone else bsSingle;
+end;
+
+procedure TCustomEdit.SetBorderStyle(const AValue: TBorderStyle);
+begin
+  if AValue <> GetBorderStyle then
+    BorderLine := if AValue = bsNone then blsNone else FLineBefore;
 end;
 
 procedure TCustomEdit.SetLeftMargin(AValue: Integer);

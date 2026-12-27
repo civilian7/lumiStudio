@@ -13,6 +13,7 @@ uses
   Winapi.Messages,
   Winapi.Windows,
   Vcl.WinControls,
+  Vcl.WinForms,
   Vcl.Controls,
   Vcl.Direct2D,
   Vcl.Themes,
@@ -73,7 +74,8 @@ type
   [ComponentPlatforms(pfidWindows)]
   TKeyCaptureEdit = class(TCustomControl, IAccessibleControl)
   private
-    FBorderStyle: TBorderLineStyle;  // 외곽선 스타일(기본 blsSolid)
+    FBorderLine: TBorderLineStyle;   // 외곽선 스타일(기본 blsSolid)
+    FLineBefore: TBorderLineStyle;   // BorderStyle := bsNone 이 치운 것
     { 지우기 단추의 자리. 주의: <b>그릴 때 정해 놓고 누를 때 쓴다</b> — 폭이 밀도·DPI·배지
       유무에 따라 달라져, 누르는 쪽에서 다시 계산하면 두 곳이 어긋난다. }
     FClearRect: TRect;
@@ -106,7 +108,9 @@ type
     function  CaptureFirst(var AMsg: TWMKeyDown): Boolean;
     function  BuildShortcut(AKey: Word; AShift: TShiftState): string;
     procedure DoChange;
-    procedure SetBorderStyle(const AValue: TBorderLineStyle);
+    procedure SetBorderLine(const AValue: TBorderLineStyle);
+    function  GetBorderStyle: TBorderStyle;
+    procedure SetBorderStyle(const AValue: TBorderStyle);
     procedure SetEmptyText(const AValue: string);
     procedure SetRejectedKeys(AValue: TRejectedKeys);
     { 생성자 값이면 .dfm 에 쓰지 않는다 — 글은 화면 문구, 목록은 Tab·Shift+Tab 기본값이다. }
@@ -176,7 +180,12 @@ type
     ///   width 1.0)과 픽셀 동일하게 렌더링되며, blsUnderline/blsFocusAccent 등으로 지정하면
     ///   공유 렌더러가 해당 스타일로 처리합니다.
     /// </summary>
-    property BorderStyle: TBorderLineStyle read FBorderStyle write SetBorderStyle default blsSolid;
+    property BorderLine: TBorderLineStyle read FBorderLine write SetBorderLine default blsSolid;
+    /// <summary>
+    ///   델파이의 <c>BorderStyle</c> — 외곽선이 있는가(<c>bsSingle</c>, <c>bsNone</c>). <see cref="BorderLine"/> 의 다른
+    ///   얼굴이라 폼 파일에는 그쪽만 쓴다. <c>bsNone</c> 이면 <c>blsNone</c>, <c>bsSingle</c> 이면 있던 선으로 돌아간다.
+    /// </summary>
+    property BorderStyle: TBorderStyle read GetBorderStyle write SetBorderStyle stored False;
 
     /// <summary>
     ///   단축키의 등록 상태를 <b>오른쪽 빈자리</b>에 배지로 표시합니다.
@@ -252,7 +261,6 @@ implementation
 uses
   System.SysUtils,
   Vcl.ShortCuts,      { scCtrl, TextToShortCut }
-  Vcl.WinForms,   { KeyDataToShiftState }
   Vcl.Style,
   Vcl.UIAutomation,
   Vcl.Color;   { UIA_ValueValuePropertyId }
@@ -430,7 +438,8 @@ constructor TKeyCaptureEdit.Create(AOwner: TComponent);
 begin
   inherited;
 
-  FBorderStyle := blsSolid;
+  FBorderLine := blsSolid;
+  FLineBefore := blsSolid;
   FPromptText := 'Press a key combination...';
   { 주의: 기본 글은 영어다 — 이 컨트롤은 라이브러리라 한국어를 전제할 수 없다.
     쓰는 앱이 <c>RegisteredText</c>/<c>UnregisteredText</c> 로 갈아 끼운다. }
@@ -594,13 +603,26 @@ begin
     FOnChange(Self);
 end;
 
-procedure TKeyCaptureEdit.SetBorderStyle(const AValue: TBorderLineStyle);
+procedure TKeyCaptureEdit.SetBorderLine(const AValue: TBorderLineStyle);
 begin
-  if FBorderStyle <> AValue then
+  if FBorderLine <> AValue then
   begin
-    FBorderStyle := AValue;
+    if FBorderLine <> blsNone then
+      FLineBefore := FBorderLine;
+    FBorderLine := AValue;
     Invalidate;
   end;
+end;
+
+function TKeyCaptureEdit.GetBorderStyle: TBorderStyle;
+begin
+  Result := if FBorderLine = blsNone then bsNone else bsSingle;
+end;
+
+procedure TKeyCaptureEdit.SetBorderStyle(const AValue: TBorderStyle);
+begin
+  if AValue <> GetBorderStyle then
+    BorderLine := if AValue = bsNone then blsNone else FLineBefore;
 end;
 
 function TKeyCaptureEdit.IsEmptyTextStored: Boolean;
@@ -1011,7 +1033,7 @@ begin
   var LBorderStyled: TColor;
   if ResolveStyleColor(LStyle.BorderColor, LBorder, LBorderStyled) then
   begin
-    RenderBorderStyle(D2D, ClientRect, FBorderStyle, LBorderStyled, 1.0, LRadius,
+    RenderBorderStyle(D2D, ClientRect, FBorderLine, LBorderStyled, 1.0, LRadius,
       CurrentPPI, FCapturing, LAlpha);
   end;
 
