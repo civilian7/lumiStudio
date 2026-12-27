@@ -691,7 +691,11 @@ it:
 - `ApplyUpdates(-1)` of a `TQuery` or a `TTable` is `ApplyUpdates`: the first error rolls
   everything back and raises. `TMemTable.ApplyUpdates(-1)` saves every row it can, as in
   Delphi (Memory tables).
-- `ApplyUpdates` needs every column of `KeyFields` in the row. With a part of the key only,
+- A `TTable`, or a `TQuery` with a `TableName`, whose `KeyFields` is empty finds its rows by
+  the primary key of the table. The database is asked for it at the first save and not at
+  `Open`. Without a primary key an update or a delete, and `ApplyUpdates`, raises before
+  anything is written, and says to set `KeyFields`; a unique index is not taken instead.
+- `ApplyUpdates` needs every column of the key in the row. With a part of the key only,
   the row fails and nothing is changed; before, the rest of the key found other rows too.
 - A mapper statement whose conditions are all left out (`<where>`, `<if>`, `<choose>`,
   `<foreach>`) raises `EMyBatisError` when it is an `update` or a `delete`. One that is

@@ -78,6 +78,8 @@ type
     KeyColumns: string;
     { PostgreSQL: the names in the dictionary }
     Tables, Columns: TArray<string>;
+    { rows of one text for a question with a part in it: "part|first,second"; nothing after the | is no row }
+    Answers: TArray<string>;
     { SQL Server: how the requests with a statement came since Forget: b = a text, p = by a procedure (sp_prepexec) }
     Ways: string;
     { PostgreSQL: a table that is not there }
@@ -95,6 +97,8 @@ type
     { the statements that came since Forget }
     function Seen: string;
     procedure Forget;
+    { the rows of Answers for this question }
+    function Answer(const ASql: string; out ARows: TArray<string>): Boolean;
     property Port: Integer read FPort;
   end;
 
@@ -369,6 +373,21 @@ begin
   end;
 end;
 
+function TTransactionServer.Answer(const ASql: string; out ARows: TArray<string>): Boolean;
+begin
+  ARows := nil;
+  Result := False;
+  for var Known in Answers do
+  begin
+    var Bar := Known.IndexOf('|');
+    if not ASql.Contains(Known.Substring(0, Bar)) then
+      Continue;
+    if Bar < Known.Length - 1 then
+      ARows := Known.Substring(Bar + 1).Split([',']);
+    Exit(True);
+  end;
+end;
+
 procedure TTransactionServer.Forget;
 begin
   FLock.Enter;
@@ -608,6 +627,9 @@ begin
     end;
     Exit;
   end;
+  var Answered: TArray<string>;
+  if FServer.Answer(ASql, Answered) then
+    Exit(PostgresNames(Answered));
   if FServer.HasCatalog then
   begin
     if Text.Contains('PG_CLASS') or Text.Contains('INFORMATION_SCHEMA') then
@@ -955,6 +977,17 @@ begin
   Result := Result + MySqlPacket(Sequence, [$FE, 0, 0, 2, 0]);
 end;
 
+{ the rows of Answers }
+function MySqlListed(AServer: TTransactionServer; const ASql: string; out AAnswer: TMySqlAnswer): Boolean;
+begin
+  AAnswer := Default(TMySqlAnswer);
+  var Names: TArray<string>;
+  Result := AServer.Answer(ASql, Names);
+  AAnswer.Columns := [MySqlColumn('name', 253, 45)];
+  for var Name in Names do
+    AAnswer.Rows := AAnswer.Rows + [MySqlText(Name)];
+end;
+
 { The tables pictures_<type of the key k> with the BLOB photo. The keys of the text and of the bytes are A, A#0B and one with
   a backslash and quotes; binary(4) has 5C 22 5C 00; of the numbers it is 5 and 6. A part of a BLOB comes as a varbinary when
   no more than 65,535 bytes are asked for, as the real servers do; that of a table with a mediumint is empty.
@@ -1244,7 +1277,7 @@ begin
           end;
 
           var Pictures: TMySqlAnswer;
-          if MySqlPictures(Statement, FServer.KeyColumns, Pictures) then
+          if MySqlListed(FServer, Statement, Pictures) or MySqlPictures(Statement, FServer.KeyColumns, Pictures) then
           begin
             SendBytes(MySqlPacket(1, [0, 1, 0, 0, 0, Length(Pictures.Columns), 0, 0, 0, 0, 0, 0]) + Pictures.Head(2));
             Continue;
@@ -1271,7 +1304,7 @@ begin
       $17:
         begin
         var Pictures: TMySqlAnswer;
-        if MySqlPictures(Statement, FServer.KeyColumns, Pictures) then
+        if MySqlListed(FServer, Statement, Pictures) or MySqlPictures(Statement, FServer.KeyColumns, Pictures) then
         begin
           FServer.See(Statement);
           SendBytes(Pictures.Whole);
@@ -1581,6 +1614,13 @@ end;
 procedure TSqlServerSession.Reply(const ATokens: TBytes);
 begin
   SendBytes(TdsAnswer(if FOlder then InOlderForm(ATokens) else ATokens, not FLost));
+end;
+
+{ one row of one bigint column }
+function TdsNamedNumber(const AName: string; ANumber: Byte): TBytes;
+begin
+  Result := [$81, 1, 0, 0, 0, 0, 0, 1, 0, $26, 8, Byte(Length(AName))] + TEncoding.Unicode.GetBytes(AName) +
+    [$D1, 8, ANumber, 0, 0, 0, 0, 0, 0, 0];
 end;
 
 { one column of small integers and as many rows }
@@ -2141,6 +2181,30 @@ begin
         Reply(Renewed + Refusal);
         if FLost then
           Exit;
+        Continue;
+      end;
+      var Answered: TArray<string>;
+      if FServer.Answer(Whole, Answered) then
+      begin
+        FServer.See(Whole);
+        var Rows: TArray<TArray<string>> := nil;
+        for var Name in Answered do
+          Rows := Rows + [TArray<string>.Create(Name)];
+        Reply(Renewed + TdsRows(Rows));
+        Continue;
+      end;
+      if Whole.Contains('lumi_new_identity') then
+      begin
+        FServer.See(Whole);
+        { the INSERT alone fails, and the question after it is answered all the same }
+        if Whole.Contains('broken') then
+          Reply(Renewed + TdsError(2627, 14, 'Violation of PRIMARY KEY constraint') + TdsNamedNumber('lumi_new_identity', 41) + TdsDone(1))
+        else
+        { a trigger SELECTs something of its own }
+        if Whole.Contains('watched') then
+          Reply(Renewed + TdsNamedNumber('audited', 99) + [$FD, 17, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0] + TdsNamedNumber('lumi_new_identity', 42) + TdsDone(1))
+        else
+          Reply(Renewed + TdsNamedNumber('lumi_new_identity', 42) + TdsDone(1));
         Continue;
       end;
       if FServer.HasCatalog then

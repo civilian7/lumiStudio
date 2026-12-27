@@ -454,6 +454,92 @@ begin
     Got('INSERT INTO "PAY" ("ID", "NAME", "Mixed") VALUES'), 'the fields of a memory data set find their columns', Told + ' / ' + Statements);
 end;
 
+{ TTable without KeyFields }
+procedure CheckTableKeys;
+
+  function Got(const APart: string): Boolean;
+  begin
+    Result := Statements.Contains(APart);
+  end;
+
+  { the statement of an INSERT, however it ends }
+  procedure Add(ATable: TTable);
+  begin
+    ATable.Append;
+    ATable.FieldByName('name').AsString := 'pen';
+    try
+      ATable.Post;
+    except
+      on E: Exception do
+        ATable.Cancel;
+    end;
+  end;
+
+begin
+  Renew;
+  TableColumns := ['ID', 'PART', 'NAME'];
+  KeyColumns := ['ID', 'PART'];
+  Objects := ['PAY', 'HR.PAY'];
+  var Table := autofree TTable.Create(nil);
+  Table.Database := Database;
+  Table.TableName := 'pay';
+  Statements := '';
+  Table.Open;
+  Check(not Got('ALL_CONSTRAINTS') and not Got('IDENTITY'), 'opening asks for no key', Statements);
+  for var I := 1 to 2 do
+  begin
+    Statements := '';
+    Table.Edit;
+    Table.FieldByName('name').AsString := 'pen' + IntToStr(I);
+    Table.Post;
+    Check((Got('CURRENT_SCHEMA'') AND c.TABLE_NAME = ''PAY''') = (I = 1)) and Got(' WHERE "ID" = ') and Got(' AND "PART" = '),
+      'the key is asked for with the first change only: ' + IntToStr(I), Statements);
+  end;
+  Check(Table.KeyFields = '', 'KeyFields stays empty');
+  Statements := '';
+  Table.RefreshRecord;
+  Check(Got(' WHERE "ID" = ') and Got(' AND "PART" = ') and not Got('ALL_CONSTRAINTS'), 'a row is read again by it', Statements);
+
+  Table.Close;
+  KeyColumns := ['ID'];
+  Table.TableName := 'hr.pay';
+  Table.Open;
+  Statements := '';
+  Add(Table);
+  Check(Got('c.OWNER = ''HR'' AND c.TABLE_NAME = ''PAY''') and Got('INSERT INTO "HR"."PAY" ("PART", "NAME") VALUES') and Got(' RETURNING "ID" INTO :'),
+    'the blank key is left out and comes back', Statements);
+  Check(not Got('IDENTITY'), 'and needs no other question', Statements);
+
+  { a blank number that is no key: Oracle 12c tells its identity columns, 11g has no such dictionary and saves as before }
+  for var Known in [True, False] do
+  begin
+    if Known then
+      IdentityColumns := ['SERIAL']
+    else
+      IdentityColumns := nil;
+    var Rows := autofree TMemoryDataSet.Create(nil);
+    Rows.AddField('id', ftInteger);
+    Rows.AddField('serial', ftInteger);
+    Rows.Open;
+    Rows.AppendRecord([1, Null]);
+    var Query := autofree TQuery.Create(nil);
+    Query.Database := Database;
+    Query.TableName := 'pay';
+    TableColumns := ['ID', 'SERIAL'];
+    Statements := '';
+    var Told := '';
+    try
+      Query.ApplyDelta(Rows);
+    except
+      on E: Exception do
+        Told := E.Message;
+    end;
+    Check(Got('FROM ALL_TAB_IDENTITY_COLS') and Got(if Known then 'INSERT INTO "PAY" ("ID") VALUES' else 'INSERT INTO "PAY" ("ID", "SERIAL") VALUES') and
+      (Known or (Told = '')), 'a blank number, identity columns known: ' + BoolToStr(Known, True), Told + ' / ' + Statements);
+  end;
+  KeyColumns := nil;
+end;
+
 begin
   var Without := InstallStandIn;
   Check(not Without.Contains('lumioracle'), 'the stand-in is in place', Without);
@@ -468,6 +554,7 @@ begin
     CheckKeys;
     CheckRounded;
     CheckNames;
+    CheckTableKeys;
   finally
     Database.Free;
   end;

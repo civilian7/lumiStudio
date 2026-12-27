@@ -10,7 +10,6 @@
 GoodsQuery.Database := MainDatabase;
 GoodsQuery.SQL.Text := 'select id, name, price from goods where kind = :kind';
 GoodsQuery.TableName := 'goods';
-GoodsQuery.KeyFields := 'id';
 
 GoodsTable.UpdateDataSet := GoodsQuery;       // 인스펙터에서도 정합니다
 
@@ -23,7 +22,11 @@ if GoodsTable.ChangeCount > 0 then
   GoodsTable.ApplyUpdates;
 ```
 
-`ApplyUpdates`는 바뀐 행을 한 트랜잭션으로 저장합니다. 고치던 행은 먼저 `Post`합니다. INSERT, UPDATE, DELETE 문은 `TableName`과 `KeyFields`로 만들고, 바뀐 열만 씁니다. 다른 문장을 쓰려면 `TQuery`의 `SQLInsert`, `SQLUpdate`, `SQLDelete`에 적습니다. 서버가 매긴 키는 저장한 뒤 행에 들어옵니다.
+`ApplyUpdates`는 바뀐 행을 한 트랜잭션으로 저장합니다. 고치던 행은 먼저 `Post`합니다. INSERT, UPDATE, DELETE 문은 `TableName`과 그 테이블의 기본 키로 만들고, 바뀐 열만 씁니다. 다른 문장을 쓰려면 `TQuery`의 `SQLInsert`, `SQLUpdate`, `SQLDelete`에 적습니다. 서버가 매긴 키는 저장한 뒤 행에 들어옵니다.
+
+기본 키는 처음 저장할 때 한 번 데이터베이스에 묻습니다. 기본 키가 없는 테이블이나 뷰, 동의어(synonym)는 행 하나를 가리키는 열을 `KeyFields`에 적습니다(`'code'`, 여러 열이면 `'doc;line'`). 적지 않으면 저장하기 전에 예외가 납니다. 고유 색인이 있어도 대신 쓰지 않습니다. 키 열은 데이터셋에 있어야 하므로 `SELECT`에 넣습니다.
+
+identity, serial, `AUTO_INCREMENT` 열은 값을 넣지 않으면 서버가 번호를 매깁니다. 값을 넣으면 그 값을 저장합니다.
 
 | 부르는 법 | 저장하지 못한 행이 있으면 |
 |---|---|

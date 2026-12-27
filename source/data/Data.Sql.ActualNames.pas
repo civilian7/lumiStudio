@@ -45,6 +45,9 @@ type
       const AParts: TArray<string>): Boolean; static;
     { how many parts a name of a table may have }
     class function MostParts(const ADbms: string): Integer; static;
+    { the columns of the primary key, or those the server numbers. False: not known how to ask }
+    class function ColumnsOf(const AProvider: IDatabaseProvider; const AParts: TArray<string>; AIsKey: Boolean;
+      out ANames: TArray<string>): Boolean; static;
   public
     /// <summary>어느 DBMS 의 규칙으로 이름을 읽을지. ODBC 는 드라이버가 알려 준 DBMS 로 정하고, 모르면 방언의 이름 그대로입니다.</summary>
     class function DbmsOf(const AConnection: IDatabaseConnection; const ADialect: ISQLDialect): string; static;
@@ -61,10 +64,16 @@ type
     class function Stored(const AConnection: IDatabaseConnection; const ADialect: ISQLDialect; const AName: string): TArray<string>; static;
     /// <summary>부분마다 따옴표로 묶어 점으로 이은 글. SQL 에 그대로 넣습니다.</summary>
     class function Reference(const ADialect: ISQLDialect; const AParts: TArray<string>): string; static;
-    /// <summary>스키마를 적은 표의 기본 키. 사전에 없거나 모르는 DBMS 면 비어 있습니다.</summary>
-    /// <param name="AParts"><see cref="Stored"/> 가 돌려준 것. 두 부분이어야 합니다.</param>
-    class function PrimaryKey(const AConnection: IDatabaseConnection; const ADialect: ISQLDialect;
-      const AParts: TArray<string>): TArray<string>; static;
+    /// <summary>표의 기본 키를 이루는 열. 기본 키가 없거나 알아낼 수 없으면 비어 있습니다. 고유 색인은 보지 않습니다.</summary>
+    /// <param name="AParts"><see cref="Stored"/> 가 돌려준 것.</param>
+    /// <exception cref="EDatabaseError">사전을 읽지 못하면.</exception>
+    class function PrimaryKey(const AProvider: IDatabaseProvider; const AParts: TArray<string>): TArray<string>; static;
+    /// <summary>값을 주지 않으면 서버가 번호를 매기는 열(identity, serial, AUTO_INCREMENT, SQLite 의 INTEGER PRIMARY KEY).</summary>
+    /// <param name="AParts"><see cref="Stored"/> 가 돌려준 것.</param>
+    /// <returns>어떻게 묻는지 모르는 표면 False.</returns>
+    /// <exception cref="EDatabaseError">사전을 읽지 못하면. Oracle 12c 이전에는 그런 열도, 그 사전도 없습니다.</exception>
+    class function NumberedColumns(const AProvider: IDatabaseProvider; const AParts: TArray<string>;
+      out ANames: TArray<string>): Boolean; static;
     /// <summary>적은 이름에 맞는 것을 고릅니다.</summary>
     /// <param name="AKnown">사전에 있는 이름. 같은 이름이 되풀이되어도 됩니다.</param>
     /// <returns>찾은 이름, 없으면 빈 글자.</returns>
@@ -158,28 +167,69 @@ const
       Tables: 'SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type IN (''table'', ''view'') AND name = <table> COLLATE NOCASE) + ' +
         '(SELECT COUNT(*) FROM sqlite_temp_master WHERE type IN (''table'', ''view'') AND name = <table> COLLATE NOCASE)'));
 
-  { the same in a schema (<schema>), and the primary key of the table there. Only Oracle and PostgreSQL have to ask the first }
-  TablesOfSchema: array[0..3] of TNameQueries = (
+  { the same in a schema (<schema>). Only Oracle and PostgreSQL have to be asked }
+  TablesOfSchema: array[0..1] of TNameQueries = (
     (Dialect: 'oracle';
       Tables: 'SELECT COUNT(*) FROM ALL_OBJECTS WHERE OWNER = <schema> AND OBJECT_NAME = <table> ' +
-        'AND OBJECT_TYPE IN (''TABLE'', ''VIEW'', ''MATERIALIZED VIEW'', ''SYNONYM'')';
-      Columns: 'SELECT cc.COLUMN_NAME FROM ALL_CONSTRAINTS c JOIN ALL_CONS_COLUMNS cc ' +
-        'ON cc.OWNER = c.OWNER AND cc.CONSTRAINT_NAME = c.CONSTRAINT_NAME ' +
-        'WHERE c.CONSTRAINT_TYPE = ''P'' AND c.OWNER = <schema> AND c.TABLE_NAME = <table> ORDER BY cc.POSITION'),
+        'AND OBJECT_TYPE IN (''TABLE'', ''VIEW'', ''MATERIALIZED VIEW'', ''SYNONYM'')'),
     (Dialect: 'postgresql';
       Tables: 'SELECT COUNT(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace ' +
-        'WHERE n.nspname = <schema> AND c.relname = <table> AND c.relkind IN (''r'', ''p'', ''v'', ''m'', ''f'')';
-      Columns: 'SELECT a.attname FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indrelid ' +
+        'WHERE n.nspname = <schema> AND c.relname = <table> AND c.relkind IN (''r'', ''p'', ''v'', ''m'', ''f'')'));
+
+type
+  { how a server lists the columns of the primary key of a table, and those it numbers itself. <place> is Named when the
+    name has a schema and Here when it has none }
+  TKeyQueries = record
+    Dialect, Key, Numbered, Named, Here: string;
+  end;
+
+const
+  KeyQuestions: array[0..4] of TKeyQueries = (
+    { <base>: the database the table is in; <object>: the table itself. A partitioned index lists a column that is not in
+      the key with the ordinal 0 }
+    (Dialect: 'mssql';
+      Key: 'SELECT c.name FROM <base>sys.indexes i JOIN <base>sys.index_columns k ON k.object_id = i.object_id AND k.index_id = i.index_id ' +
+        'JOIN <base>sys.columns c ON c.object_id = k.object_id AND c.column_id = k.column_id ' +
+        'WHERE i.is_primary_key = 1 AND k.key_ordinal > 0 AND i.object_id = <object> ORDER BY k.key_ordinal';
+      Numbered: 'SELECT c.name FROM <base>sys.columns c WHERE c.is_identity = 1 AND c.object_id = <object>'),
+    (Dialect: 'oracle';
+      Key: 'SELECT cc.COLUMN_NAME FROM ALL_CONSTRAINTS c JOIN ALL_CONS_COLUMNS cc ' +
+        'ON cc.OWNER = c.OWNER AND cc.CONSTRAINT_NAME = c.CONSTRAINT_NAME ' +
+        'WHERE c.CONSTRAINT_TYPE = ''P'' AND <place> AND c.TABLE_NAME = <table> ORDER BY cc.POSITION';
+      { from 12c on }
+      Numbered: 'SELECT c.COLUMN_NAME FROM ALL_TAB_IDENTITY_COLS c WHERE <place> AND c.TABLE_NAME = <table>';
+      Named: 'c.OWNER = <schema>';
+      Here: 'c.OWNER = SYS_CONTEXT(''USERENV'', ''CURRENT_SCHEMA'')'),
+    { conkey and not indkey: an index lists the columns of INCLUDE too }
+    (Dialect: 'postgresql';
+      Key: 'SELECT a.attname FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid = k.conrelid ' +
         'JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace ' +
-        'JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(i.indkey) ' +
-        'WHERE i.indisprimary AND n.nspname = <schema> AND c.relname = <table> ORDER BY a.attnum'),
+        'JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(k.conkey) ' +
+        'WHERE k.contype = ''p'' AND <place> AND c.relname = <table> ORDER BY a.attnum';
+      Numbered: 'SELECT a.attname FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid = a.attrelid ' +
+        'JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace ' +
+        'LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum ' +
+        'WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN (''r'', ''p'', ''f'') AND <place> AND c.relname = <table> ' +
+        'AND (pg_catalog.pg_get_expr(d.adbin, d.adrelid) LIKE ''nextval(%'' OR ' +
+        'pg_catalog.pg_get_serial_sequence(CAST(CAST(c.oid AS pg_catalog.regclass) AS text), CAST(a.attname AS text)) IS NOT NULL) ' +
+        'ORDER BY a.attnum';
+      Named: 'n.nspname = <schema>';
+      Here: 'pg_catalog.pg_table_is_visible(c.oid)'),
+    { COLUMN_KEY tells PRI of a unique index too, when there is no primary key }
     (Dialect: 'mysql';
-      Tables: '';
-      Columns: 'SELECT k.COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE k WHERE k.CONSTRAINT_NAME = ''PRIMARY'' ' +
-        'AND k.TABLE_SCHEMA = <schema> AND k.TABLE_NAME = <table> ORDER BY k.ORDINAL_POSITION'),
+      Key: 'SELECT k.COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE k WHERE k.CONSTRAINT_NAME = ''PRIMARY'' ' +
+        'AND <place> AND k.TABLE_NAME = <table> ORDER BY k.ORDINAL_POSITION';
+      Numbered: 'SELECT k.COLUMN_NAME FROM information_schema.COLUMNS k WHERE <place> AND k.TABLE_NAME = <table> ' +
+        'AND k.EXTRA LIKE ''%auto_increment%''';
+      Named: 'k.TABLE_SCHEMA = <schema>';
+      Here: 'k.TABLE_SCHEMA = DATABASE()'),
+    { only INTEGER, to the letter, is the number of the row }
     (Dialect: 'sqlite';
-      Tables: '';
-      Columns: 'SELECT name FROM pragma_table_info(<table>, <schema>) WHERE pk > 0 ORDER BY pk'));
+      Key: 'SELECT name FROM pragma_table_info(<place>) WHERE pk > 0 ORDER BY pk';
+      Numbered: 'SELECT name FROM pragma_table_info(<place>) WHERE pk = 1 AND UPPER(type) = ''INTEGER'' ' +
+        'AND (SELECT COUNT(*) FROM pragma_table_info(<place>) WHERE pk > 0) = 1';
+      Named: '<table>, <schema>';
+      Here: '<table>'));
 
 { a name as a literal. A quote is always doubled: MySQL takes \' for one only as long as NO_BACKSLASH_ESCAPES is off }
 function NameLiteral(const ADialect: ISQLDialect; const AName: string): string;
@@ -188,25 +238,51 @@ begin
     else ADialect.QuoteLiteral(AName);
 end;
 
+{ the names in the place of <table>, <schema>, <base> and <object>. A name may hold one of these itself: the question is
+  cut first, then the names are put in }
+function WithNames(const AQuestion: string; const ADialect: ISQLDialect; const AParts: TArray<string>): string;
+
+  function Bracketed(const AName: string): string;
+  begin
+    Result := if AName = '' then '' else '[' + AName.Replace(']', ']]') + ']';
+  end;
+
+  function ObjectId(const AParts: TArray<string>): string;
+  begin
+    var Name := '';
+    for var I := 0 to High(AParts) do
+      Name := Name + (if I > 0 then '.' else '') + Bracketed(AParts[I]);
+    Result := 'OBJECT_ID(N' + NameLiteral(ADialect, Name) + ')';
+  end;
+
+begin
+  var Pieces := AQuestion.Split(['<']);
+  Result := Pieces[0];
+  for var I := 1 to High(Pieces) do
+  begin
+    var Close := Pieces[I].IndexOf('>');
+    case Pieces[I].Substring(0, Close) of
+      'table': Result := Result + NameLiteral(ADialect, AParts[High(AParts)]);
+      'schema': Result := Result + NameLiteral(ADialect, AParts[High(AParts) - 1]);
+      'base':
+        if Length(AParts) = 3 then
+          Result := Result + Bracketed(AParts[0]) + '.';
+      { a name without a schema is looked for in the default schema, then in dbo }
+      'object': Result := Result + (if Length(AParts) = 1 then 'COALESCE(' + ObjectId(AParts) + ', ' + ObjectId(['dbo', AParts[0]]) + ')'
+          else ObjectId(AParts));
+    end;
+    Result := Result + Pieces[I].Substring(Close + 1);
+  end;
+end;
+
 { the text of a question about one table; '' when it is not known how to ask }
-function QuestionOf(const AKnown: array of TNameQueries; const ADbms: string; AColumns: Boolean; const ADialect: ISQLDialect;
+function QuestionOf(const AKnown: array of TNameQueries; const ADbms: string; const ADialect: ISQLDialect;
   const AParts: TArray<string>): string;
 begin
   Result := '';
   for var Known in AKnown do
     if Known.Dialect = ADbms then
-      Result := if AColumns then Known.Columns else Known.Tables;
-  if Result = '' then
-    Exit;
-
-  { a name may hold <schema> or <table> itself: cut the question first, then put the names in }
-  var Pieces := Result.Split(['<']);
-  Result := Pieces[0];
-  for var I := 1 to High(Pieces) do
-    if Pieces[I].StartsWith('table>') then
-      Result := Result + NameLiteral(ADialect, AParts[High(AParts)]) + Pieces[I].Substring(6)
-    else
-      Result := Result + NameLiteral(ADialect, AParts[High(AParts) - 1]) + Pieces[I].Substring(7);
+      Result := WithNames(Known.Tables, ADialect, AParts);
 end;
 
 class function TActualNames.DbmsOf(const AConnection: IDatabaseConnection; const ADialect: ISQLDialect): string;
@@ -315,8 +391,8 @@ end;
 class function TActualNames.Exists(const AConnection: IDatabaseConnection; const ADialect: ISQLDialect; const ADbms: string;
   const AParts: TArray<string>): Boolean;
 begin
-  var Question := if Length(AParts) = 1 then QuestionOf(NamedTables, ADbms, False, ADialect, AParts)
-    else QuestionOf(TablesOfSchema, ADbms, False, ADialect, AParts);
+  var Question := if Length(AParts) = 1 then QuestionOf(NamedTables, ADbms, ADialect, AParts)
+    else QuestionOf(TablesOfSchema, ADbms, ADialect, AParts);
   if Question = '' then
   begin
     { a DBMS behind ODBC whose dictionary is not known (the text driver has tables such as goods.csv) }
@@ -377,19 +453,51 @@ begin
     Result := Result + (if I > 0 then '.' else '') + (if AParts[I] = '' then '' else ADialect.QuoteIdentifier(AParts[I]));
 end;
 
-class function TActualNames.PrimaryKey(const AConnection: IDatabaseConnection; const ADialect: ISQLDialect;
-  const AParts: TArray<string>): TArray<string>;
+class function TActualNames.ColumnsOf(const AProvider: IDatabaseProvider; const AParts: TArray<string>; AIsKey: Boolean;
+  out ANames: TArray<string>): Boolean;
 begin
-  Result := nil;
-  if Length(AParts) <> 2 then
-    Exit;
-  var Question := QuestionOf(TablesOfSchema, DbmsOf(AConnection, ADialect), True, ADialect, AParts);
-  if Question = '' then
-    Exit;
-  var Answer := autofree AConnection.QueryResult(Question);
-  if (Answer <> nil) and Answer.Success then
+  ANames := nil;
+  var Dbms := DbmsOf(AProvider.Connection, AProvider.Dialect);
+  var Parts := Copy(AParts);
+  if (Dbms = 'mssql') and (Length(Parts) = 1) and Parts[0].StartsWith('#') then
+    Parts := ['tempdb', '', Parts[0]];
+
+  for var Known in KeyQuestions do
+  begin
+    if Known.Dialect <> Dbms then
+      Continue;
+    { a table of a linked server }
+    if Length(Parts) > 3 then
+      Exit(False);
+
+    var Question := (if AIsKey then Known.Key else Known.Numbered).Replace('<place>', if Length(Parts) > 1 then Known.Named else Known.Here);
+    var Answer := autofree AProvider.Connection.QueryResult(WithNames(Question, AProvider.Dialect, Parts));
+    if (Answer = nil) or not Answer.Success then
+      raise EDatabaseError.Create(if Answer <> nil then Answer.ErrorMessage else string.Join('.', AParts));
     for var Row in Answer.Rows do
-      Result := Result + [Row[0]];
+      ANames := ANames + [Row[0]];
+    Exit(True);
+  end;
+
+  { a DBMS behind ODBC: what its driver tells }
+  Result := Length(Parts) = 1;
+  if not Result then
+    Exit;
+  AProvider.SendCommand('invalidate_schema_cache');
+  for var Info in AProvider.GetColumns(Parts[0]) do
+    if if AIsKey then Info.PK > 0 else Info.AutoIncrement then
+      ANames := ANames + [Info.Name];
+end;
+
+class function TActualNames.PrimaryKey(const AProvider: IDatabaseProvider; const AParts: TArray<string>): TArray<string>;
+begin
+  ColumnsOf(AProvider, AParts, True, Result);
+end;
+
+class function TActualNames.NumberedColumns(const AProvider: IDatabaseProvider; const AParts: TArray<string>;
+  out ANames: TArray<string>): Boolean;
+begin
+  Result := ColumnsOf(AProvider, AParts, False, ANames);
 end;
 
 class function TActualNames.Quoted(const AName: string; out AInner: string): Boolean;

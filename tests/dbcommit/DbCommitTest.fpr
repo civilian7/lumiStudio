@@ -316,6 +316,121 @@ begin
   end;
 end;
 
+{ without KeyFields: the dictionary is asked for the primary key, once and not for opening; the columns the server numbers
+  are left out of an INSERT. AKeyPart, ANumberPart: a part of the two questions; AWanted: what the first one names the table with }
+procedure CheckServerKeys(AServer: TTransactionServer; ADatabase: TDatabase; const AName, ATable, AKeyPart, ANumberPart, AWanted: string);
+begin
+  { no "1 = 0" here: the table is taken as written }
+  AServer.Answers := [AKeyPart + '|shelf,box', ANumberPart + '|number'];
+  try
+    var Rows := autofree TMemoryDataSet.Create(nil);
+    Rows.AddField('box', ftInteger);
+    Rows.AddField('shelf', ftString, 20);
+    Rows.AddField('number', ftInteger);
+    Rows.AddField('name', ftString, 20);
+    Rows.AddField('price', ftFloat);
+    Rows.Open;
+    Rows.UpdateMode := upWhereKeyOnly;
+    Rows.AppendRecord([1, 'a', 7, 'pen', 1.5]);
+    Rows.MergeChangeLog;
+    Rows.Edit;
+    Rows.FieldByName('name').AsString := 'cup';
+    Rows.Post;
+
+    var Query := autofree TQuery.Create(nil);
+    Query.Database := ADatabase;
+    Query.TableName := ATable;
+    AServer.Forget;
+    for var I := 1 to 2 do
+      try
+        Query.ApplyDelta(Rows);
+      except
+        { the stand-ins do not count the rows of an UPDATE }
+        on E: EDatabaseError do;
+      end;
+    var Seen := AServer.Seen.Replace('"', '').Replace('`', '').Replace('[', '').Replace(']', '');
+    Check((AServer.Count(AKeyPart) = 1) and Seen.Contains(AWanted), AName + ': the key is asked for once', AServer.Seen);
+    Check(Seen.Contains(' WHERE box = ') and Seen.Contains(' AND shelf = ') and not Seen.Contains(' AND number'), AName + ': both columns of the key find the row',
+      AServer.Seen);
+    Check(AServer.Count(ANumberPart) = 0, AName + ': the numbered columns are not asked for with an UPDATE', AServer.Seen);
+    Check(Query.KeyFields = '', AName + ': KeyFields stays empty');
+
+    Rows.CancelUpdates;
+    Rows.AppendRecord([2, 'b', Null, 'hat', Null]);
+    AServer.Forget;
+    var Told := '';
+    try
+      Query.ApplyDelta(Rows);
+    except
+      on E: Exception do
+        Told := E.Message;
+    end;
+    Seen := AServer.Seen.Replace('"', '').Replace('`', '').Replace('[', '').Replace(']', '');
+    Check((Told = '') and Seen.Contains(' (box, shelf, name, price) VALUES') and (AServer.Count(ANumberPart) = 1) and (AServer.Count(AKeyPart) = 0),
+      AName + ': the server numbers the column that is no key', Told + ' / ' + AServer.Seen);
+
+    { SQL Server: SCOPE_IDENTITY() has to be asked for in the same batch }
+    if AName.StartsWith('SQL Server') then
+    begin
+      Check((AServer.Count('SET NOCOUNT ON; INSERT INTO') = 1) and (Rows.FieldByName('number').AsString = '42') and (AServer.Count('SCOPE_IDENTITY') = 1),
+        AName + ': the new number is in the row', Rows.FieldByName('number').AsString + ' / ' + AServer.Seen);
+      for var Name in ['watched', 'broken'] do
+      begin
+        var Kept := Query.TableName;
+        Query.TableName := Kept.Replace('goods', Name);
+        Rows.AppendRecord([5, 'e', Null, 'mug', Null]);
+        Told := '';
+        try
+          Query.ApplyDelta(Rows);
+        except
+          on E: Exception do
+            Told := E.Message;
+        end;
+        if Name = 'broken' then
+          Check(Told.Contains('PRIMARY KEY') and (Rows.ChangeCount = 1) and Rows.FieldByName('number').IsNull, AName + ': an INSERT that fails in the batch is an error',
+            Told + ' / ' + Rows.FieldByName('number').AsString)
+        else
+          Check((Told = '') and Rows.FieldByName('number').IsNull, AName + ': what a trigger selects is not taken for the number',
+            Told + ' / ' + Rows.FieldByName('number').AsString);
+        Rows.CancelUpdates;
+        Query.TableName := Kept;
+      end;
+      Told := '';
+    end;
+
+    { a value of the program's is sent }
+    Rows.AppendRecord([3, 'c', 9, 'bag', Null]);
+    AServer.Forget;
+    try
+      Query.ApplyDelta(Rows);
+    except
+      on E: Exception do
+        Told := E.Message;
+    end;
+    Seen := AServer.Seen.Replace('"', '').Replace('`', '').Replace('[', '').Replace(']', '');
+    Check((Told = '') and Seen.Contains(' (box, shelf, number, name, price) VALUES') and (AServer.Count('lumi_new_identity') = 0),
+      AName + ': a number the program gave is saved', Told + ' / ' + AServer.Seen);
+
+    { no key: nothing is sent, not even BEGIN }
+    AServer.Answers := [AKeyPart + '|', ANumberPart + '|'];
+    var Other := autofree TQuery.Create(nil);
+    Other.Database := ADatabase;
+    Other.TableName := ATable;
+    Rows.AppendRecord([4, 'd', 1, 'cap', Null]);
+    AServer.Forget;
+    try
+      Other.ApplyDelta(Rows);
+    except
+      on E: EDatabaseError do
+        Told := E.Message;
+    end;
+    Check(Told.Contains(ATable) and Told.Contains('KeyFields') and (AServer.Saved = '') and (AServer.Count('INSERT') = 0) and
+      (AServer.Count('BEGIN') = 0) and (Rows.ChangeCount = 1), AName + ': no primary key is an error before the save', Told + ' / ' + AServer.Seen);
+  finally
+    AServer.Answers := nil;
+  end;
+end;
+
 { a failure that ends the statement only }
 procedure CheckKept(AServer: TTransactionServer; ADatabase: TDatabase; const AName, AFailing: string);
 begin
@@ -1400,6 +1515,8 @@ begin
       CheckUnread(Server, Database, 'PostgreSQL', 'update broken', 'invalid input syntax');
       CheckApplyInTransaction(Server, Database, 'PostgreSQL', 'delete broken', 'invalid input syntax', False);
       CheckStoredNames(Server, Database);
+      CheckServerKeys(Server, Database, 'PostgreSQL', 'goods', 'k.contype', 'pg_get_serial_sequence', 'pg_table_is_visible(c.oid) AND c.relname = ''goods''');
+      CheckServerKeys(Server, Database, 'PostgreSQL, a schema', 'shop.goods', 'k.contype', 'pg_get_serial_sequence', 'n.nspname = ''shop'' AND c.relname = ''goods''');
 
       Server.Forget;
       Database.StartTransaction;
@@ -1594,6 +1711,8 @@ begin
       CheckApplyInTransaction(Server, Database, 'MySQL', 'delete deadlock', 'Deadlock found', True);
       CheckQualifiedNames(Server, Database, 'MySQL', ['goods|`goods`', 'shop.goods|`shop`.`goods`', '`my.shop`.`a``b`|`my.shop`.`a``b`',
         'shop.a`; b|`shop`.`a``; b`']);
+      CheckServerKeys(Server, Database, 'MySQL', 'goods', 'KEY_COLUMN_USAGE', 'auto_increment', 'k.TABLE_SCHEMA = DATABASE() AND k.TABLE_NAME = ''goods''');
+      CheckServerKeys(Server, Database, 'MySQL, a schema', 'shop.goods', 'KEY_COLUMN_USAGE', 'auto_increment', 'k.TABLE_SCHEMA = ''shop'' AND k.TABLE_NAME = ''goods''');
       CheckKept(Server, Database, 'MySQL: a lock waited for too long', 'update lockwait');
       Server.RollbackOnTimeout := True;
       CheckLost(Server, Database, 'MySQL, innodb_rollback_on_timeout', 'update lockwait', 'Lock wait timeout');
@@ -2517,6 +2636,9 @@ begin
       if ADriver = dbODBC then
         Names := ['goods|"goods"', 'dbo.goods|"dbo"."goods"', 'shop..goods|"shop".."goods"', 'dbo.[a"b]|"dbo"."a""b"'];
       CheckQualifiedNames(Server, Database, AName, Names);
+      CheckServerKeys(Server, Database, AName, 'goods', 'is_primary_key', 'c.is_identity', 'COALESCE(OBJECT_ID(N''goods''), OBJECT_ID(N''dbo.goods''))');
+      CheckServerKeys(Server, Database, AName + ', a schema', 'dbo.goods', 'is_primary_key', 'c.is_identity', 'FROM sys.indexes i JOIN sys.index_columns');
+      CheckServerKeys(Server, Database, AName + ', another database', 'shop..goods', 'is_primary_key', 'c.is_identity', 'FROM shop.sys.indexes i JOIN shop.sys.index_columns');
       CheckApplyInTransaction(Server, Database, AName, 'delete deadlock', 'deadlock victim', True);
       CheckApplyInTransaction(Server, Database, AName, 'delete conversion', 'Conversion failed', True);
       Run(Database, 'set xact_abort on');

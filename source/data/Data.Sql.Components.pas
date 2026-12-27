@@ -78,23 +78,23 @@ resourcestring
     '%s 에 서버로 보내지 않은 변경이 %d건 있어 마스터의 레코드를 떠날 수 없습니다. ' +
     '먼저 ApplyUpdates 로 보내거나 CancelUpdates 로 버리십시오';
   SImmediateFlushConnectionNil = 'DoImmediateFlush: Connection.Connection 이 nil 입니다';
-  SApplyUpdatesKeyFieldsNotMatched = 'ApplyUpdates: KeyFields 가 row 에 매칭 안됨';
+  SApplyUpdatesKeyFieldsNotMatched = '키 열 %s 의 값이 데이터셋에 없어 저장할 행을 찾을 수 없습니다. SELECT 에 그 열을 넣거나 KeyFields 를 고쳐 적으십시오';
   SApplyUpdatesDeltaExecFailed = 'ApplyUpdates: 델타 실행 실패: %s';
   SApplyUpdatesDeltaResultNil = 'ApplyUpdates: 델타 실행 결과가 nil';
   SApplyUpdatesOptimisticConcurrencyConflict = 'ApplyUpdates: 낙관적 동시성 충돌 — WHERE 조건에 매칭된 행이 없습니다(0행 영향)';
   SApplyDeltaConnectionNotSpecified = '델타 적용: Connection 미지정';
-  SApplyDeltaTableNameNotSpecified = '델타 적용: TableName 미지정';
-  SApplyDeltaKeyFieldsNotSpecified = '델타 적용: KeyFields 미지정';
+  SApplyDeltaTableNameNotSpecified = '저장할 테이블을 알 수 없습니다. TableName 에 테이블 이름을 적으십시오';
+  SApplyDeltaKeyFieldsNotSpecified = '%s 에서 기본 키를 찾지 못해 저장할 행을 가릴 수 없습니다. 행 하나를 가리키는 열을 KeyFields 에 적으십시오';
   SApplyDeltaConnectionNil = '델타 적용: Connection.Connection is nil';
   SApplyDeltaSourceNil = 'ApplyDelta: 소스가 nil';
   SDeltaRowGone = '저장할 행이 데이터베이스에 없습니다. 다른 사람이 지웠거나 키를 바꾸었습니다(%s)';
   SDeltaRowChanged = '다른 사람이 먼저 고친 행입니다(%s). %s: 읽을 때 "%s", 지금 "%s"';
   SRefreshRecordConnectionNotSpecified = 'RefreshRecord: Connection 미지정';
-  SRefreshRecordTableNameNotSpecified = 'RefreshRecord: TableName 미지정';
-  SRefreshRecordKeyFieldsNotSpecified = 'RefreshRecord: KeyFields 미지정';
+  SRefreshRecordTableNameNotSpecified = '다시 읽을 테이블을 알 수 없습니다. TableName 에 테이블 이름을 적으십시오';
+  SRefreshRecordKeyFieldsNotSpecified = '%s 에서 기본 키를 찾지 못해 다시 읽을 행을 가릴 수 없습니다. 행 하나를 가리키는 열을 KeyFields 에 적으십시오';
   SRefreshRecordCursorNotOnValidRow = 'RefreshRecord: 커서가 유효한 행을 가리키고 있지 않습니다';
   SRefreshRecordConnectionNil = 'RefreshRecord: Connection.Connection 이 nil 입니다';
-  SRefreshRecordKeyFieldNotInSchema = 'RefreshRecord: KeyFields 필드 ''%s'' 를 스키마에서 찾을 수 없습니다';
+  SRefreshRecordKeyFieldNotInSchema = '키 열 %s 의 값이 데이터셋에 없어 다시 읽을 행을 찾을 수 없습니다. SELECT 에 그 열을 넣거나 KeyFields 를 고쳐 적으십시오';
   SRefreshRecordRequeryFailed = 'RefreshRecord: 재조회 실패: %s';
   SRefreshRecordRequeryResultNil = 'RefreshRecord: 재조회 결과가 nil';
   SRefreshRecordRowNoLongerExists = 'RefreshRecord: 행이 더 이상 존재하지 않습니다';
@@ -696,6 +696,14 @@ type
     FStoredTable: string;
     FStoredColumns: TArray<string>;
     FColumnsRead: Boolean;
+    FStoredParts: TArray<string>;
+    // KeyFields 가 비어 있을 때 쓰는 그 테이블의 기본 키
+    FStoredKey: TArray<string>;
+    FKeyRead: Boolean;
+    // 서버가 번호를 매기는 열. FNumberedKnown: 물어서 알아냈다
+    FNumberedColumns: TArray<string>;
+    FNumberedRead: Boolean;
+    FNumberedKnown: Boolean;
     FMasterSource: TDataSource;
     FMasterKey: string;          // 지금 행들을 읽을 때 마스터에서 가져온 값. 비면 마스터에 매이지 않았다
     FMasterKeyChanged: Boolean;  // 보내지 않은 변경 때문에 마스터를 따라가지 못했다 — 보내거나 버리면 읽는다
@@ -824,6 +832,14 @@ type
     function  CopyRowValues(const ARow: TMemoryRow): TArray<Variant>;
     // KeyFields(쉼표/세미콜론 구분)를 Trim 한 이름 배열로 파싱한다. ExecuteOneDelta WHERE 절용.
     function  ParseKeyFields: TArray<string>;
+    function  HasOwnKeyFields: Boolean;
+    // 저장할 행을 찾을 열: KeyFields, 비어 있으면 TableName 의 기본 키. 기본 키는 처음 저장할 때 한 번만 묻는다.
+    //   없으면 빈 배열이다 — 고유 색인으로 짐작하지 않는다.
+    function  SaveKeys(AConn: IDatabaseConnection; ADialect: ISQLDialect): TArray<string>;
+    procedure RaiseNoKey(ATableText, AKeyText: PResStringRec);
+    // 추가할 행에 빈 열이 있으면 서버가 번호를 매기는 열을 한 번 묻는다. 저장하는 문장보다 먼저 부른다.
+    procedure ReadNumberedColumns(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AKeyFields: TArray<string>);
+    function  IsNumbered(const AName: string): Boolean;
     // TableName 과 필드 이름을 데이터베이스에 있는 이름으로 바꿔 인용한다. Oracle 과 PostgreSQL 은 따옴표로 묶은 이름의
     //   대소문자를 가리므로 적은 그대로를 묶으면 SQL 에서는 되던 'goods' 가 Oracle 에서 없는 테이블이 된다.
     procedure CheckNamesKey(ADialect: ISQLDialect);
@@ -863,9 +879,13 @@ type
     // raRefresh: 실패 델타에 대응하는 자기 로컬 행을 키 값으로 찾아 RefreshRecord 로 DB 기준
     //   재조회한다. 재조회 자체가 실패하면(예: 이미 삭제됨) 로깅만 하고 무해하게 넘어간다.
     procedure RefreshDeltaLocal(const ADelta: TDeltaRecord; const AKeyFields: TArray<string>);
-    // INSERT 직후 서버 생성키 회수 대상 셀의 스키마 인덱스를 찾는다. 우선순위: ①KeyFields 가
-    //   단일 필드이고 그 값이 Null ②스키마상 ftAutoInc 필드가 Null. 대상 없으면 -1.
-    function  FindGeneratedKeyIndex(const ADelta: TDeltaRecord): Integer;
+    // INSERT 에서 빼고 서버가 채우게 할 빈 열들: 하나뿐인 키, 서버가 번호를 매기는 열, ftAutoInc 필드.
+    //   맨 앞이 새 값을 받아 올 열이다.
+    function  GeneratedIndexes(ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AKeyFields: TArray<string>): TArray<Integer>;
+    // GeneratedIndexes 의 맨 앞. 없으면 -1.
+    function  FindGeneratedKeyIndex(ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AKeyFields: TArray<string>): Integer;
+    // LastInsertIdSQL 이 돌려줄 번호가 이 열의 값인지. 글자 키의 기본값(uuid)은 그 번호가 아니다.
+    function  TakesLastInsertId(const AName: string): Boolean;
     // dialect.LastInsertIdSQL 을 조회해 Int64 로 반환한다. 방언 미지원('')/조회 실패/NULL 이면 False.
     //   PostgreSQL 은 조회 실패가 트랜잭션을 깨므로, AInTransaction 이면 savepoint 로 감싼다.
     function  TryFetchLastInsertId(AConn: IDatabaseConnection; ADialect: ISQLDialect; AInTransaction: Boolean;
@@ -905,6 +925,8 @@ type
     function  SavedTable(AConn: IDatabaseConnection; ADialect: ISQLDialect): string;
     /// <summary><c>SavedTable</c> 이 기억한 이름을 버립니다.</summary>
     procedure ForgetStoredNames;
+    /// <summary>다시 열면 기본 키도 다시 묻게 합니다. 여는 데는 묻지 않습니다.</summary>
+    procedure DoBeforeOpen; override;
 
     /// <summary>
     ///   즉시 모드 write-through 훅. 엔진이 행을 변형하기 직전에 호출되며, 대응 델타를
@@ -1240,7 +1262,12 @@ type
     /// </summary>
     property FetchRows: Integer read FFetchRows write FFetchRows default 0;
     /// <summary>
-    ///   PK 컬럼명들(쉼표 구분). UPDATE/DELETE WHERE 절에 사용.
+    ///   저장할 행을 찾는 열 이름들(쉼표나 세미콜론으로 구분). 비워 두면 <c>TableName</c> 의 기본 키를 처음 저장할 때
+    ///     데이터베이스에 물어 쓰고, 이 속성은 빈 채로 둔다.
+    ///   <para>
+    ///     기본 키가 없는 테이블이면 수정과 삭제, <c>ApplyUpdates</c> 는 저장하기 전에 예외가 된다. 고유 색인으로 대신하지
+    ///     않으므로, 행 하나를 가리키는 열을 여기에 적는다. 뷰와 동의어(synonym)도 적어야 한다.
+    ///   </para>
     /// </summary>
     property KeyFields: string read FKeyFields write FKeyFields;
     /// <summary>
@@ -1376,7 +1403,8 @@ type
 
   /// <summary>
   ///   테이블 하나를 통째로 여는 데이터셋. <c>Database</c> 와 <c>TableName</c> 만 넣으면 된다 —
-  ///     SQL 은 열 때 그 DBMS 의 인용 규칙으로 만든다. 편집은 <c>KeyFields</c> 로 행을 찾아 반영한다.
+  ///     SQL 은 열 때 그 DBMS 의 인용 규칙으로 만든다. 편집은 테이블의 기본 키로 행을 찾아 반영한다. 기본 키가 없거나
+  ///     다른 열로 찾으려면 <c>KeyFields</c> 에 적는다.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TTable = class(TCustomQuery)
@@ -4432,6 +4460,16 @@ begin
   end;
 end;
 
+const
+  NEW_IDENTITY_COL = 'lumi_new_identity';
+  NumberTypes = [ftSmallint, ftInteger, ftWord, ftLargeint, ftAutoInc, ftByte, ftShortint, ftLongWord, ftFloat, ftCurrency, ftBCD, ftFMTBcd];
+
+function IsBlankValue(const ADelta: TDeltaRecord; AIndex: Integer): Boolean;
+begin
+  Result := (AIndex <= High(ADelta.CurrentValues)) and
+    (VarIsNull(ADelta.CurrentValues[AIndex]) or VarIsEmpty(ADelta.CurrentValues[AIndex]));
+end;
+
 function TCustomQuery.ParseKeyFields: TArray<string>;
 begin
   var LRaw := FKeyFields.Split([',', ';']);
@@ -4439,6 +4477,111 @@ begin
   for var I := 0 to High(LRaw) do
   begin
     Result[I] := Trim(LRaw[I]);
+  end;
+end;
+
+function TCustomQuery.HasOwnKeyFields: Boolean;
+begin
+  Result := FKeyFields.Trim([' ', ',', ';']) <> '';
+end;
+
+function TCustomQuery.SaveKeys(AConn: IDatabaseConnection; ADialect: ISQLDialect): TArray<string>;
+begin
+  if HasOwnKeyFields then
+  begin
+    Exit(ParseKeyFields);
+  end;
+
+  if Trim(FTableName) = '' then
+  begin
+    Exit(nil);
+  end;
+
+  SavedTable(AConn, ADialect);
+  if not FKeyRead then
+  begin
+    FStoredKey := TActualNames.PrimaryKey(FConnection.Lease.Provider, FStoredParts);
+    FKeyRead := True;
+  end;
+
+  Result := FStoredKey;
+end;
+
+procedure TCustomQuery.RaiseNoKey(ATableText, AKeyText: PResStringRec);
+begin
+  if Trim(FTableName) = '' then
+  begin
+    raise EDatabaseError.Create(SRes(ATableText));
+  end;
+
+  // 그 사이 테이블에 기본 키를 만들 수 있다: 다음에는 다시 묻는다
+  FKeyRead := False;
+  raise EDatabaseError.Create(SRes(AKeyText, [FTableName]));
+end;
+
+procedure TCustomQuery.ReadNumberedColumns(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord;
+  const AKeyFields: TArray<string>);
+
+  // 이 열의 답이 저장하는 문장이나 받아 올 값을 바꾸는가
+  function Matters(AIndex: Integer): Boolean;
+  begin
+    if not IsBlankValue(ADelta, AIndex) or not (DeltaFieldType(ADelta.FieldNames[AIndex]) in NumberTypes) then
+    begin
+      Exit(False);
+    end;
+
+    if (Length(AKeyFields) <> 1) or not SameText(ADelta.FieldNames[AIndex], AKeyFields[0]) then
+    begin
+      Exit(True);
+    end;
+
+    // 하나뿐인 키는 묻지 않아도 뺀다. 번호를 따로 물어 받는 방언에서만, 그 번호가 이 열의 것인지 알아야 한다.
+    Result := not HasOwnKeyFields and (ADialect.BuildInsertReturning('t', 'c') = '');
+  end;
+
+begin
+  if (ADelta.Status <> susInserted) or (Trim(FTableName) = '') or (Trim(FSQLInsert.Text) <> '') then
+  begin
+    Exit;
+  end;
+
+  CheckNamesKey(ADialect);
+  if FNumberedRead then
+  begin
+    Exit;
+  end;
+
+  var LMatters := False;
+  for var I := 0 to High(ADelta.FieldNames) do
+  begin
+    LMatters := LMatters or Matters(I);
+  end;
+
+  if not LMatters then
+  begin
+    Exit;
+  end;
+
+  SavedTable(AConn, ADialect);
+  FNumberedRead := True;
+  try
+    FNumberedKnown := TActualNames.NumberedColumns(FConnection.Lease.Provider, FStoredParts, FNumberedColumns);
+  except
+    on E: EDatabaseError do
+    begin
+      // 주의: 이 답이 없어도 저장은 전처럼 된다. Oracle 11g 에는 이 사전이 없다.
+      FNumberedColumns := nil;
+      TLog.Instance.Warn(Format('%s: 번호를 매기는 열을 알아내지 못함: %s', [FTableName, E.Message]), 'DB');
+    end;
+  end;
+end;
+
+function TCustomQuery.IsNumbered(const AName: string): Boolean;
+begin
+  Result := False;
+  for var LName in FNumberedColumns do
+  begin
+    Result := Result or SameText(LName, AName);
   end;
 end;
 
@@ -4499,7 +4642,9 @@ begin
   //   엔진(InternalPost/InternalDelete)이 행을 변형하기 전에 편집이 중단된다.
   var LGenKeyFound: Boolean;
   var LGenKeyValue: Variant;
-  ExecuteOneDelta(LConn, LDialect, LDelta, ParseKeyFields, LGenKeyFound, LGenKeyValue);
+  var LKeys := SaveKeys(LConn, LDialect);
+  ReadNumberedColumns(LConn, LDialect, LDelta, LKeys);
+  ExecuteOneDelta(LConn, LDialect, LDelta, LKeys, LGenKeyFound, LGenKeyValue);
 
   // 즉시 반영 성공 — 마지막 write-through 가 영향 준 행 1건을 기록한다.
   FRowsAffected := 1;
@@ -4509,7 +4654,7 @@ begin
     // INSERT 로 생성된 서버 키(AUTO_INCREMENT/IDENTITY/Oracle RETURNING 등)를 회수해
     //   ANewRow(var) 를 채운다. 엔진(InternalPost)이 이 반환값을 그대로 FRows.Add 에
     //   사용하므로 메모리 행에 즉시 반영된다.
-    var LKeyIdx := FindGeneratedKeyIndex(LDelta);
+    var LKeyIdx := FindGeneratedKeyIndex(LDialect, LDelta, LKeys);
     if LKeyIdx >= 0 then
     begin
       if LGenKeyFound then
@@ -4521,7 +4666,7 @@ begin
       begin
         // 비-Oracle 방언 — 기존 별도 SELECT 폴백(무회귀).
         var LId: Int64;
-        if TryFetchLastInsertId(LConn, LDialect, FConnection.InTransaction, LId) then
+        if TakesLastInsertId(LDelta.FieldNames[LKeyIdx]) and TryFetchLastInsertId(LConn, LDialect, FConnection.InTransaction, LId) then
         begin
           ANewRow[LKeyIdx] := LId;
         end;
@@ -4565,7 +4710,7 @@ procedure TCustomQuery.ExecuteOneDelta(AConn: IDatabaseConnection; ADialect: ISQ
 
       if not LKnown then
       begin
-        raise Exception.Create(SRes(@SApplyUpdatesKeyFieldsNotMatched) + ' (' + LKey + ')');
+        raise EDatabaseError.Create(SRes(@SApplyUpdatesKeyFieldsNotMatched, [LKey]));
       end;
 
       Inc(LFound);
@@ -4573,7 +4718,7 @@ procedure TCustomQuery.ExecuteOneDelta(AConn: IDatabaseConnection; ADialect: ISQ
 
     if LFound = 0 then
     begin
-      raise Exception.Create(SRes(@SApplyUpdatesKeyFieldsNotMatched));
+      RaiseNoKey(@SApplyDeltaTableNameNotSpecified, @SApplyDeltaKeyFieldsNotSpecified);
     end;
   end;
 
@@ -4608,6 +4753,8 @@ var
   LUseReturning: Boolean;
   // RETURNING 의 값이 결과 행으로 온다(PostgreSQL)
   ReturnsRow: Boolean;
+  // 그 행의 열 이름이 NEW_IDENTITY_COL 이어야 한다(SQL Server). 아니면 트리거가 SELECT 한 행이다.
+  LNamesRow: Boolean;
   GeneratedKind: TParamKind;
 
   // 값은 인라인 리터럴로 조립하지 않고 :pN 파라미터로 바인딩한다.
@@ -4628,6 +4775,7 @@ begin
   LParamSeq := 0;
   LUseReturning := False;
   ReturnsRow := False;
+  LNamesRow := False;
   GeneratedKind := pkText;
   AGenKeyFound := False;
   AGenKeyValue := Null;
@@ -4671,14 +4819,20 @@ begin
     case ADelta.Status of
       susInserted:
         begin
+          if Trim(FTableName) = '' then
+          begin
+            raise EDatabaseError.Create(SRes(@SApplyDeltaTableNameNotSpecified));
+          end;
+
           LCols := '';
           LVals := '';
-          // 서버가 채번할 빈 키는 열 목록에서 뺀다 — NULL 을 명시하면 PostgreSQL·SQL Server 는 기본값을 쓰지 않고
-          //   오류를 낸다. 열이 그것뿐이면 뺄 수 없다(빈 열 목록은 방언마다 문법이 다르다).
-          var LRetKeyIdx := FindGeneratedKeyIndex(ADelta);
+          // 서버가 채번할 빈 열은 열 목록에서 뺀다 — NULL 을 명시하면 PostgreSQL·SQL Server 는 기본값을 쓰지 않고
+          //   오류를 낸다. 열이 그것들뿐이면 뺄 수 없다(빈 열 목록은 방언마다 문법이 다르다).
+          var LGenerated := GeneratedIndexes(ADialect, ADelta, AKeyFields);
+          var LRetKeyIdx := if LGenerated <> nil then LGenerated[0] else -1;
           for var I := 0 to High(ADelta.FieldNames) do
           begin
-            if (I = LRetKeyIdx) and (Length(ADelta.FieldNames) > 1) then
+            if (TArray.IndexOf<Integer>(LGenerated, I) >= 0) and (Length(ADelta.FieldNames) > Length(LGenerated)) then
               Continue;
 
             LName := ADelta.FieldNames[I];
@@ -4713,6 +4867,15 @@ begin
                 LParams[High(LParams)] := TParamValue.FromOut('ret_key', GeneratedKind);
                 LUseReturning := True;
               end;
+            end
+            else
+            // SQL Server 의 SCOPE_IDENTITY() 는 다음 문장으로 물으면 언제나 NULL 이고, @@IDENTITY 는 트리거가 다른 테이블에
+            //   매긴 번호일 수 있다. OUTPUT 절은 트리거가 있는 테이블에서 오류다. 그래서 INSERT 와 한 묶음으로 묻는다.
+            if TakesLastInsertId(ADelta.FieldNames[LRetKeyIdx]) and (TActualNames.DbmsOf(AConn, ADialect) = 'mssql') then
+            begin
+              LSQL := 'SET NOCOUNT ON; ' + LSQL + '; SELECT SCOPE_IDENTITY() AS ' + NEW_IDENTITY_COL;
+              ReturnsRow := True;
+              LNamesRow := True;
             end;
           end;
         end;
@@ -4870,7 +5033,7 @@ begin
     begin
       // 값이 NULL 이어도 회수는 끝난 것이다(호출측이 세션 조회로 넘어가지 않게).
       AGenKeyFound := True;
-      if (LQR.RowCount = 1) and (LQR.Rows[0][0] <> NULL_MARKER) then
+      if (LQR.RowCount = 1) and (LQR.Rows[0][0] <> NULL_MARKER) and (not LNamesRow or (LQR.Columns[0].Name = NEW_IDENTITY_COL)) then
       begin
         var Text := LQR.Rows[0][0];
         var Number: Int64;
@@ -4987,6 +5150,15 @@ begin
   FNamesKey := '';
 end;
 
+procedure TCustomQuery.DoBeforeOpen;
+begin
+  FKeyRead := False;
+  FNumberedRead := False;
+  FNumberedKnown := False;
+  FNumberedColumns := nil;
+  inherited;
+end;
+
 procedure TCustomQuery.CheckNamesKey(ADialect: ISQLDialect);
 begin
   var LKey := ADialect.DialectName + #1 + (if FConnection <> nil then FConnection.ConnectionURI else '') + #1 + FTableName;
@@ -4994,8 +5166,13 @@ begin
   begin
     FNamesKey := LKey;
     FStoredTable := '';
+    FStoredParts := nil;
     FStoredColumns := nil;
     FColumnsRead := False;
+    FKeyRead := False;
+    FNumberedRead := False;
+    FNumberedKnown := False;
+    FNumberedColumns := nil;
   end;
 end;
 
@@ -5004,7 +5181,8 @@ begin
   CheckNamesKey(ADialect);
   if FStoredTable = '' then
   begin
-    FStoredTable := TActualNames.Reference(ADialect, TActualNames.Stored(AConn, ADialect, FTableName));
+    FStoredParts := TActualNames.Stored(AConn, ADialect, FTableName);
+    FStoredTable := TActualNames.Reference(ADialect, FStoredParts);
   end;
 
   Result := FStoredTable;
@@ -5077,7 +5255,7 @@ begin
     var LIndex := DeltaFieldIndex(ADelta, LKey);
     if (LIndex < 0) or (LIndex > High(AValues)) then
     begin
-      raise EDatabaseError.Create(SRes(@SApplyUpdatesKeyFieldsNotMatched) + ' (' + LKey + ')');
+      raise EDatabaseError.Create(SRes(@SApplyUpdatesKeyFieldsNotMatched, [LKey]));
     end;
 
     var LName := 'k' + IntToStr(Length(AParams));
@@ -5087,7 +5265,7 @@ begin
 
   if Result = '' then
   begin
-    raise EDatabaseError.Create(SRes(@SApplyUpdatesKeyFieldsNotMatched));
+    RaiseNoKey(@SApplyDeltaTableNameNotSpecified, @SApplyDeltaKeyFieldsNotSpecified);
   end;
 end;
 
@@ -5361,17 +5539,10 @@ begin
     raise EDatabaseError.Create(SRes(@SApplyDeltaTableNameNotSpecified));
   end;
 
-  if FKeyFields = '' then
-  begin
-    raise EDatabaseError.Create(SRes(@SApplyDeltaKeyFieldsNotSpecified));
-  end;
-
   if Length(ADelta) = 0 then
   begin
     Exit(0);
   end;
-
-  LKeyArr := ParseKeyFields;
 
   LConn := FConnection.Connection;
   if LConn = nil then
@@ -5399,6 +5570,18 @@ begin
   FApplying := True;
   FDeltaSource := if LOwnRows then nil else ASource;
   try
+    // 트랜잭션을 시작하기 전에: 묻다가 난 오류가 PostgreSQL 의 트랜잭션을 깨지 않고, 키가 없으면 아무것도 쓰지 않는다.
+    LKeyArr := SaveKeys(LConn, LDialect);
+    if LKeyArr = nil then
+    begin
+      RaiseNoKey(@SApplyDeltaTableNameNotSpecified, @SApplyDeltaKeyFieldsNotSpecified);
+    end;
+
+    for var I := 0 to High(ADelta) do
+    begin
+      ReadNumberedColumns(LConn, LDialect, ADelta[I], LKeyArr);
+    end;
+
     if LOwnTx then
     begin
       LConn.BeginTransaction;
@@ -5451,7 +5634,7 @@ begin
             //   다음에 그 번호로 저장된다.
             if ADelta[I].Status = susInserted then
             begin
-              var LKeyIdx := FindGeneratedKeyIndex(ADelta[I]);
+              var LKeyIdx := FindGeneratedKeyIndex(LDialect, ADelta[I], LKeyArr);
               if LKeyIdx >= 0 then
               begin
                 var LId: Int64;
@@ -5461,7 +5644,7 @@ begin
                   ADone[I].KeyValue := LGenKeyValue;
                 end
                 else
-                if TryFetchLastInsertId(LConn, LDialect, True, LId) then
+                if TakesLastInsertId(ADelta[I].FieldNames[LKeyIdx]) and TryFetchLastInsertId(LConn, LDialect, True, LId) then
                 begin
                   ADone[I].KeyIndex := LKeyIdx;
                   ADone[I].KeyValue := LId;
@@ -5729,37 +5912,63 @@ begin
   end;
 end;
 
-function TCustomQuery.FindGeneratedKeyIndex(const ADelta: TDeltaRecord): Integer;
-
-  function IsBlank(AIndex: Integer): Boolean;
-  begin
-    Result := (AIndex <= High(ADelta.CurrentValues)) and
-      (VarIsNull(ADelta.CurrentValues[AIndex]) or VarIsEmpty(ADelta.CurrentValues[AIndex]));
-  end;
-
+function TCustomQuery.GeneratedIndexes(ADialect: ISQLDialect; const ADelta: TDeltaRecord;
+  const AKeyFields: TArray<string>): TArray<Integer>;
 begin
-  // 우선순위 ①: KeyFields 가 단일 필드이고 그 값이 Null 이면 그 필드가 회수 대상이다
-  //   (가장 흔한 경우 — 단일 PK 컬럼을 서버가 채번).
-  var LKeys := ParseKeyFields;
-  if Length(LKeys) = 1 then
+  Result := nil;
+  // 하나뿐인 빈 키는 서버가 채번한다(가장 흔한 경우).
+  if Length(AKeyFields) = 1 then
   begin
-    var LIndex := DeltaFieldIndex(ADelta, LKeys[0]);
-    if (LIndex >= 0) and IsBlank(LIndex) then
+    var LIndex := DeltaFieldIndex(ADelta, AKeyFields[0]);
+    if (LIndex >= 0) and IsBlankValue(ADelta, LIndex) then
     begin
-      Exit(LIndex);
+      Result := [LIndex];
     end;
   end;
 
-  // 우선순위 ②: ftAutoInc 필드가 Null 이면 그 필드가 회수 대상이다.
+  var LKeyComesBack := (Result <> nil) and
+    (TakesLastInsertId(ADelta.FieldNames[Result[0]]) or (ADialect.BuildInsertReturning('t', 'c') <> ''));
   for var I := 0 to High(ADelta.FieldNames) do
   begin
-    if IsBlank(I) and (DeltaFieldType(ADelta.FieldNames[I]) = ftAutoInc) then
+    if not IsBlankValue(ADelta, I) or (TArray.IndexOf<Integer>(Result, I) >= 0) or
+      not (IsNumbered(ADelta.FieldNames[I]) or (DeltaFieldType(ADelta.FieldNames[I]) = ftAutoInc)) then
     begin
-      Exit(I);
+      Continue;
+    end;
+
+    // 키가 uuid 같은 기본값이고 번호는 다른 열의 것이면, 받아 올 수 있는 것은 번호다.
+    if (Length(Result) = 1) and not LKeyComesBack then
+    begin
+      Result := [I] + Result;
+      LKeyComesBack := True;
+    end
+    else
+    begin
+      Result := Result + [I];
     end;
   end;
+end;
 
-  Result := -1;
+function TCustomQuery.FindGeneratedKeyIndex(ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AKeyFields: TArray<string>): Integer;
+begin
+  var LGenerated := GeneratedIndexes(ADialect, ADelta, AKeyFields);
+  Result := if LGenerated <> nil then LGenerated[0] else -1;
+end;
+
+function TCustomQuery.TakesLastInsertId(const AName: string): Boolean;
+begin
+  if IsNumbered(AName) or (DeltaFieldType(AName) = ftAutoInc) then
+  begin
+    Exit(True);
+  end;
+
+  // 적어 준 KeyFields 는 뷰의 열일 수도 있어, 사전이 모른다고 해서 아닌 것은 아니다.
+  if HasOwnKeyFields then
+  begin
+    Exit(not FNumberedKnown or (FNumberedColumns = nil));
+  end;
+
+  Result := not FNumberedKnown and (DeltaFieldType(AName) in NumberTypes);
 end;
 
 function TCustomQuery.TryFetchLastInsertId(AConn: IDatabaseConnection; ADialect: ISQLDialect; AInTransaction: Boolean;
@@ -5821,7 +6030,7 @@ begin
   LDelta := BuildDelta;
 
   // 자기 델타를 공용 본체로 반영(트랜잭션 래핑·중첩 규칙·reconcile 포함). raCancel 로컬 원복 허용.
-  //   델타가 비어도 검증(Connection/TableName/KeyFields)은 수행하고 0 을 돌려준다.
+  //   델타가 비어도 검증(Connection/TableName)은 수행하고 0 을 돌려준다. 키는 저장할 것이 있을 때만 묻는다.
   Result := ApplyDeltaRecords(Self, LDelta, AMaxErrors, LDone);
 
   if Length(LDelta) = 0 then
@@ -5921,11 +6130,6 @@ begin
     raise EDatabaseError.Create(SRes(@SRefreshRecordTableNameNotSpecified));
   end;
 
-  if FKeyFields = '' then
-  begin
-    raise EDatabaseError.Create(SRes(@SRefreshRecordKeyFieldsNotSpecified));
-  end;
-
   LRawIdx := CurrentRawRowIdx;
   if LRawIdx < 0 then
   begin
@@ -5939,7 +6143,15 @@ begin
   end;
 
   LDialect := FConnection.Lease.Provider.Dialect;
-  LKeyArr := ParseKeyFields;
+  // 아래의 조회들이 같은 연결의 페이징 커서를 파괴하므로 부분 페치 중이면 무효화 표시.
+  InvalidatePartialCursor;
+
+  LKeyArr := SaveKeys(LConn, LDialect);
+  if LKeyArr = nil then
+  begin
+    RaiseNoKey(@SRefreshRecordTableNameNotSpecified, @SRefreshRecordKeyFieldsNotSpecified);
+  end;
+
   LNames := SchemaFieldNames;
 
   // WHERE 절 조립 — ExecuteOneDelta 의 키 경로와 동일 패턴(:pN 바인딩, 값은 현재 행 기준).
@@ -5989,10 +6201,6 @@ begin
       LParams[High(LParams)] := TParamValue.FromText(LPName, VarToStr(LKeyVal));
     end;
   end;
-
-  // 이 한 행 재조회 SELECT 가 같은 연결의 페이징 커서를 파괴하므로 부분 페치 중이면 무효화 표시.
-  //   실제 무효화 SQL(QueryResult 호출)이 확실히 나가기 직전으로 위치.
-  InvalidatePartialCursor;
 
   var LSQL := Format('SELECT * FROM %s WHERE %s', [SavedTable(LConn, LDialect), LWherePart]);
   var LQR: TQueryResult := nil;

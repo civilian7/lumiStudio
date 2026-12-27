@@ -39,6 +39,8 @@ var
   { the tables there are, and the columns of each }
   Objects: TArray<string>;
   TableColumns: TArray<string>;
+  { the primary key of every table, and the identity columns; none: a server before 12c, without that dictionary }
+  KeyColumns, IdentityColumns: TArray<string>;
   { the statements the server got, a line each }
   Statements: string;
 
@@ -93,6 +95,8 @@ type
     PartGiven: Integer;
     { of the dictionary: what is asked for }
     Names: TArray<string>;
+    { the rows of one text it gives }
+    Listed: TArray<string>;
     { the names of the columns; none: C1, C2.. }
     ColumnNames: TArray<string>;
     { the answer of a count; -1: no count }
@@ -290,6 +294,16 @@ begin
     for var I := 0 to High(TableColumns) do
       AStatement.Types[I] := TextType;
     AStatement.RowCount := if AStatement.Text.Contains('WHERE 1 = 0') then 0 else 1;
+    Exit;
+  end;
+  if AStatement.Text.Contains('FROM ALL_TAB_IDENTITY_COLS') or
+    ((KeyColumns <> nil) and AStatement.Text.Contains('FROM ALL_CONSTRAINTS c JOIN ALL_CONS_COLUMNS')) then
+  begin
+    AStatement.Listed := if AStatement.Text.Contains('IDENTITY') then IdentityColumns else KeyColumns;
+    AStatement.Types := [TextType];
+    AStatement.RowCount := Length(AStatement.Listed);
+    if AStatement.Listed = nil then
+      AStatement.ErrorNumber := 942;
     Exit;
   end;
   if AStatement.Text.Contains('FROM ALL_TAB_COLS') or AStatement.Text.Contains('FROM ALL_CONS_COLUMNS') then
@@ -524,7 +538,7 @@ begin
             FillPart(AStatement.Buffers[I], AStatement.PartStart, AStatement.PartSize);
         end;
     else
-      var Value := UnicodeString(if AStatement.Names <> nil then DictionaryValue(AStatement, AStatement.Names[I]) else
+      var Value := UnicodeString(if AStatement.Listed <> nil then AStatement.Listed[AStatement.Given] else if AStatement.Names <> nil then DictionaryValue(AStatement, AStatement.Names[I]) else
         IntToStr(if AStatement.Counted >= 0 then AStatement.Counted else if AStatement.PartSize > 0 then AStatement.PartSize else AStatement.Given + 1));
       Move(PWideChar(Value)^, AStatement.Buffers[I]^, (Length(Value) + 1) * SizeOf(WideChar));
       AStatement.Indicators[I]^ := if (AStatement.PartSize < 0) or (Value = '') then -1 else 0;

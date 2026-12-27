@@ -16,6 +16,7 @@ uses
   TypedMapper,
   MoneySamples,
   Data.DB,
+  Data.MemoryDataSet,
   Data.Sql.ActualNames,
   Data.Sql.BlobLazy,
   Data.Sql.Components,
@@ -562,12 +563,12 @@ end;
 { TableName with a schema, on databases attached under a name }
 procedure CheckTableNames;
 
-  procedure CheckOne(ADatabase: TDatabase; const AWritten, ACount: string);
+  procedure CheckKey(ADatabase: TDatabase; const AWritten, ACount, AKey: string);
   begin
     var Table := autofree TTable.Create(nil);
     Table.Database := ADatabase;
     Table.TableName := AWritten;
-    Table.KeyFields := 'id';
+    Table.KeyFields := AKey;
     var Told := '';
     try
       Table.Open;
@@ -603,7 +604,15 @@ procedure CheckTableNames;
       on E: Exception do
         Told := Told + ' ' + E.Message;
     end;
-    Check(Told = '', 'TableName ' + AWritten + ':' + Told);
+    if Table.KeyFields <> AKey then
+      Told := Told + ' KeyFields is ' + Table.KeyFields;
+    Check(Told = '', 'TableName ' + AWritten + (if AKey = '' then ' without KeyFields' else '') + ':' + Told);
+  end;
+
+  procedure CheckOne(ADatabase: TDatabase; const AWritten, ACount: string);
+  begin
+    CheckKey(ADatabase, AWritten, ACount, 'id');
+    CheckKey(ADatabase, AWritten, ACount, '');
   end;
 
 begin
@@ -652,6 +661,185 @@ begin
     Check(Told.Contains('no such table') or Told.Contains('unknown database'), 'TableName is a name, not SQL: ' + Attack + ' - ' + Told);
   end;
   Check(CountRows(Database, 'SELECT count(*) FROM safe') = 1, 'TableName is a name, not SQL: nothing was dropped');
+end;
+
+{ KeyFields left empty: the primary key of the table, and nothing in its place }
+procedure CheckTableKeys;
+var
+  Database: TDatabase;
+
+  { what the change says; empty when it was saved }
+  function Told(const AChange: TProc): string;
+  begin
+    Result := '';
+    try
+      AChange();
+    except
+      on E: EDatabaseError do
+        Result := E.Message;
+    end;
+  end;
+
+begin
+  Database := autofree TDatabase.Create(nil);
+  Database.Driver := dbSQLite;
+  Database.DatabaseName := ':memory:';
+  Database.Pooling.Enabled := False;
+  Database.Connected := True;
+
+  { several columns, not in the order of the table }
+  Execute(Database, 'CREATE TABLE lines (line INTEGER, name TEXT, doc TEXT, PRIMARY KEY (doc, line))');
+  Execute(Database, 'INSERT INTO lines VALUES (1, ''pen'', ''a''), (2, ''pen'', ''a''), (1, ''pen'', ''b'')');
+  var Lines := autofree TTable.Create(nil);
+  Lines.Database := Database;
+  Lines.TableName := 'Lines';
+  Lines.CachedUpdates := True;
+  Lines.Open;
+  Lines.Locate('doc;line', VarArrayOf(['a', 2]), []);
+  Lines.Edit;
+  Lines.FieldByName('name').AsString := 'cup';
+  Lines.Post;
+  Lines.Locate('doc;line', VarArrayOf(['b', 1]), []);
+  Lines.Delete;
+  Lines.AppendRecord([3, 'hat', 'a']);
+  Lines.ApplyUpdates(-1);
+  Check((CountRows(Database, 'SELECT count(*) FROM lines') = 3) and (CountRows(Database, 'SELECT count(*) FROM lines WHERE name = ''pen''') = 1) and
+    (CountRows(Database, 'SELECT count(*) FROM lines WHERE name = ''cup'' AND doc = ''a'' AND line = 2') = 1), 'no KeyFields: a key of two columns');
+
+  { a unique index is no primary key, and is not taken for one }
+  Execute(Database, 'CREATE TABLE notes (code TEXT NOT NULL UNIQUE, name TEXT)');
+  Execute(Database, 'INSERT INTO notes VALUES (''a'', ''pen''), (''b'', ''pen'')');
+  for var Cached in [False, True] do
+  begin
+    var Notes := autofree TTable.Create(nil);
+    Notes.Database := Database;
+    Notes.TableName := 'notes';
+    Notes.CachedUpdates := Cached;
+    Notes.Open;
+    var Error := Told(
+      procedure
+      begin
+        Notes.Edit;
+        Notes.FieldByName('name').AsString := 'cup';
+        Notes.Post;
+        Notes.ApplyUpdates(-1);
+      end);
+    var Name := 'no KeyFields and no primary key' + (if Cached then ', ApplyUpdates' else '') + ': ';
+    Check(Error.Contains('notes') and Error.Contains('KeyFields') and (CountRows(Database, 'SELECT count(*) FROM notes WHERE name = ''pen''') = 2),
+      Name + Error);
+    Check(not Database.InTransaction, Name + 'no transaction is left');
+    if Cached then
+      Check(Notes.ChangeCount = 1, Name + 'the change stays')
+    else
+      Notes.Cancel;
+    Error := Told(
+      procedure
+      begin
+        Notes.RefreshRecord;
+      end);
+    Check(Error.Contains('notes') and Error.Contains('KeyFields'), Name + 'RefreshRecord: ' + Error);
+    { as the error says }
+    Notes.KeyFields := 'code';
+    if Cached then
+    begin
+      Notes.ApplyUpdates(-1);
+      Check(CountRows(Database, 'SELECT count(*) FROM notes WHERE name = ''cup'' AND code = ''a''') = 1, Name + 'saved with KeyFields');
+    end
+    else
+    begin
+      { an INSERT needs no key }
+      Notes.KeyFields := '';
+      Error := Told(
+        procedure
+        begin
+          Notes.AppendRecord(['c', 'hat']);
+        end);
+      Check((Error = '') and (CountRows(Database, 'SELECT count(*) FROM notes') = 3), Name + 'a row is added ' + Error);
+      Execute(Database, 'DELETE FROM notes WHERE code = ''c''');
+    end;
+  end;
+
+  { the numbers of the server, and those of the program }
+  Execute(Database, 'CREATE TABLE goods (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, price REAL)');
+  var Rows := autofree TMemoryDataSet.Create(nil);
+  Rows.AddField('id', ftInteger);
+  Rows.AddField('name', ftString, 20);
+  Rows.AddField('price', ftFloat);
+  Rows.Open;
+  Rows.AppendRecord([Null, 'pen', Null]);
+  Rows.AppendRecord([50, 'cup', 1]);
+  Rows.AppendRecord([Null, 'hat', 2]);
+  var Query := autofree TQuery.Create(nil);
+  Query.Database := Database;
+  Query.TableName := 'goods';
+  Rows.UpdateDataSet := Query;
+  Rows.ApplyUpdates(-1);
+  var Ids := '';
+  Rows.First;
+  while not Rows.Eof do
+  begin
+    Ids := Ids + Rows.FieldByName('id').AsString + ' ';
+    Rows.Next;
+  end;
+  Check((Ids = '1 50 51 ') and (Rows.ChangeCount = 0) and (CountRows(Database, 'SELECT count(*) FROM goods WHERE id IN (1, 50, 51)') = 3),
+    'no KeyFields: UpdateDataSet, the new numbers are in the rows: ' + Ids);
+  Rows.First;
+  Rows.Edit;
+  Rows.FieldByName('name').AsString := 'bag';
+  Rows.Post;
+  Rows.Last;
+  Rows.Delete;
+  Rows.ApplyUpdates(-1);
+  Check((CountRows(Database, 'SELECT count(*) FROM goods') = 2) and (CountRows(Database, 'SELECT count(*) FROM goods WHERE id = 1 AND name = ''bag''') = 1),
+    'no KeyFields: UpdateDataSet changes and deletes');
+
+  { INT is not INTEGER: such a key gets no number, and none is told }
+  Execute(Database, 'CREATE TABLE plain (id INT PRIMARY KEY, name TEXT)');
+  Execute(Database, 'INSERT INTO plain VALUES (7, ''pen'')');
+  var Plain := autofree TTable.Create(nil);
+  Plain.Database := Database;
+  Plain.TableName := 'plain';
+  Plain.Open;
+  Plain.AppendRecord([Null, 'cup']);
+  Check(Plain.FieldByName('id').IsNull and (CountRows(Database, 'SELECT count(*) FROM plain WHERE id IS NULL') = 1),
+    'no KeyFields: a number the server did not give is not shown: ' + Plain.FieldByName('id').AsString);
+
+  { a query: the key has to be among its columns, and TableName has to be there }
+  Query := autofree TQuery.Create(nil);
+  Query.Database := Database;
+  Query.SQL.Text := 'SELECT name, price FROM goods';
+  Query.Open;
+  for var Table in ['', 'goods'] do
+  begin
+    Query.TableName := Table;
+    var Error := Told(
+      procedure
+      begin
+        Query.Edit;
+        Query.FieldByName('name').AsString := 'lost';
+        Query.Post;
+      end);
+    Query.Cancel;
+    Check(Error.Contains(if Table = '' then 'TableName' else 'id') and (CountRows(Database, 'SELECT count(*) FROM goods WHERE name = ''lost''') = 0),
+      'no KeyFields: a query with the TableName "' + Table + '": ' + Error);
+  end;
+  Query.Close;
+  Query.SQL.Text := 'SELECT id, name FROM goods WHERE id = 50';
+  Query.Open;
+  Query.Edit;
+  Query.FieldByName('name').AsString := 'cap';
+  Query.Post;
+  Check((CountRows(Database, 'SELECT count(*) FROM goods WHERE name = ''cap''') = 1) and (Query.KeyFields = ''), 'no KeyFields: a query with a TableName');
+
+  { the table is made anew with another key: a query that is opened again asks again }
+  Query.Close;
+  Execute(Database, 'DROP TABLE goods');
+  Execute(Database, 'CREATE TABLE goods (id INTEGER, part INTEGER, name TEXT, PRIMARY KEY (id, part))');
+  Execute(Database, 'INSERT INTO goods VALUES (50, 1, ''one''), (50, 2, ''two'')');
+  Query.SQL.Text := 'SELECT * FROM goods ORDER BY part';
+  Query.Open;
+  Query.Delete;
+  Check(CountRows(Database, 'SELECT count(*) FROM goods WHERE name = ''two''') = 1, 'no KeyFields: the key is asked for again after Open');
 end;
 
 { Delphi's TQuery.ParamCount (TFDQuery's too): the number of parameters the SQL text names }
@@ -2766,6 +2954,7 @@ begin
 
     CheckNameParts;
     CheckTableNames;
+    CheckTableKeys;
     CheckPoolRollback;
     var LGuardFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlguard.db');
     if TFile.Exists(LGuardFile) then

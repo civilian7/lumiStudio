@@ -10,7 +10,6 @@ Put a `TMemTable` on the form, and a `TQuery` that knows the table to save to. T
 GoodsQuery.Database := MainDatabase;
 GoodsQuery.SQL.Text := 'select id, name, price from goods where kind = :kind';
 GoodsQuery.TableName := 'goods';
-GoodsQuery.KeyFields := 'id';
 
 GoodsTable.UpdateDataSet := GoodsQuery;       // or in the inspector
 
@@ -23,7 +22,11 @@ if GoodsTable.ChangeCount > 0 then
   GoodsTable.ApplyUpdates;
 ```
 
-`ApplyUpdates` saves the changed rows in one transaction. A row being edited is posted first. The INSERT, UPDATE and DELETE statements are made from `TableName` and `KeyFields`, and write only the columns that changed. To use statements of your own, set `SQLInsert`, `SQLUpdate` and `SQLDelete` of the `TQuery`. A key that the server generates is put into the row after the save.
+`ApplyUpdates` saves the changed rows in one transaction. A row being edited is posted first. The INSERT, UPDATE and DELETE statements are made from `TableName` and the primary key of that table, and write only the columns that changed. To use statements of your own, set `SQLInsert`, `SQLUpdate` and `SQLDelete` of the `TQuery`. A key that the server generates is put into the row after the save.
+
+The database is asked for the primary key once, at the first save. For a table without one, a view or a synonym, set `KeyFields` to the columns that name one row (`'code'`, or `'doc;line'` for several). Without them the save raises before anything is written; a unique index is not used in place of a primary key. The key columns must be in the data set, so put them in the `SELECT`.
+
+An identity, serial or `AUTO_INCREMENT` column that is left empty is numbered by the server. A value you put there is saved as it is.
 
 | Call | When a row cannot be saved |
 |---|---|

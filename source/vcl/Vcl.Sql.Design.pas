@@ -473,17 +473,22 @@ begin
     var Provider := SchemaProvider(AQuery, ABaseFolder);
     if not Assigned(Provider) then
       Exit;
-    var Parts: TArray<string> := [ATable];
+    var Parts: TArray<string>;
     if ATable.Contains('.') then
-      Parts := TActualNames.Stored(Provider.Connection, Provider.Dialect, ATable);
+      Parts := TActualNames.Stored(Provider.Connection, Provider.Dialect, ATable)
+    else
+      Parts := [TActualNames.Table(Provider, ATable)];
+    Result := TActualNames.PrimaryKey(Provider, Parts);
+    if Result <> nil then
+      Exit;
+
+    { no primary key: a unique index will do here, where the programmer sees what is written. SQL Server answers for a
+      table of another schema; the others know the tables of their own }
     if Length(Parts) = 1 then
-      Result := Provider.GetRowKeyNames(TActualNames.Table(Provider, ATable))
+      Result := Provider.GetRowKeyNames(Parts[0])
     else
-    { SQL Server answers for a table of another schema; the others know the tables of their own }
     if Provider.Dialect.DialectName = 'mssql' then
-      Result := Provider.GetRowKeyNames(TActualNames.Reference(Provider.Dialect, Parts))
-    else
-      Result := TActualNames.PrimaryKey(Provider.Connection, Provider.Dialect, Parts);
+      Result := Provider.GetRowKeyNames(TActualNames.Reference(Provider.Dialect, Parts));
   except
     { not known then, and the generator tells it }
     on Exception do
