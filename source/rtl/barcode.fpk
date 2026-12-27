@@ -19,6 +19,9 @@ contains
   System.Barcode.Api,
   System.Barcode.Engine,
   System.Barcode.Reader,
-  System.Barcode.Scan;
+  System.Barcode.Scan,
+  { scanners that are no keyboards }
+  System.Barcode.Channel,
+  System.Barcode.PosScanner;
 
 end.

@@ -26,7 +26,7 @@ uses
 resourcestring
   SBarcodeDescription = '1차원, 2차원 바코드(QR 코드 포함)를 그립니다.';
   SBarcodeReaderDescription = '그림 파일, 비트맵, 클립보드에서 바코드와 QR 코드를 읽습니다.';
-  SBarcodeScannerDescription = '바코드 스캐너로 찍은 값을 포커스와 관계없이 받습니다.';
+  SBarcodeScannerDescription = '바코드 스캐너(키보드, 직렬 포트, 네트워크, POS)로 찍은 값을 포커스와 관계없이 받습니다.';
   SDbBarcodeDescription = '필드 값을 바코드로 보여 줍니다.';
 
 var

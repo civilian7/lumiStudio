@@ -15,10 +15,14 @@ uses
   testregistry,
   TestChk,
   OwnDesktop,
+  PipePort,
+  TcpPeer,
   Winapi.Windows,
   Winapi.Messages,
   System.Barcode.Reader,
   System.Barcode.Scan,
+  System.Barcode.Channel,
+  System.Barcode.PosScanner,
   Vcl.Forms,
   Vcl.Buttons,
   Vcl.Edit,
@@ -37,6 +41,7 @@ type
     FAccept: Boolean;
     FPressed: Integer;
     FFound: TScannerKeys;
+    FStates: Integer;
     FTold: Integer;
     { the keys come from the registered scanner }
     FAsDevice: Boolean;
@@ -44,6 +49,8 @@ type
     FComposing: Boolean;
     function  NewForm(out AEdit: TEdit; out AScanner: TBarcodeScanner): TForm;
     procedure DoScan(ASender: TObject; const AScan: TBarcodeScan; var AAccept: Boolean; var AReply: string);
+    procedure DoState(ASender: TObject; AConnection: TBarcodeScanSource);
+    procedure WaitScans(const AExpected: string);
     procedure DoPress(ASender: TObject);
     procedure DoLearned(AFound: TScannerKeys);
     procedure Register(const AId: string);
@@ -75,6 +82,15 @@ type
     procedure Learn_FindsAndUses;
     procedure Learn_EscapeEndsIt;
     procedure Designing_HearsNothing;
+    procedure Serial_ScansCome;
+    procedure Serial_SharedByForms;
+    procedure Serial_ScannerMayGoWhileTelling;
+    procedure Network_BothWays;
+    procedure Network_AddressIsChecked;
+    procedure Pos_KindAndDevice;
+    procedure Pos_IsNotTakenUnasked;
+    procedure Devices_AreListed;
+    procedure Keyboard_NotPlugged;
   end;
 
 implementation
@@ -84,7 +100,8 @@ const
     'Registered_MessageBoxIsNotAnswered,Registered_IntoAPasswordIsStillAScan,Prefix_ScanIsNotTyped,' +
     'Prefix_EnterPressesNoButton,Prefix_OfAPersonComesBack,Prefix_PasswordIsLeftAlone,Speed_PasswordIsLeftAlone,' +
     'Kept_NothingOfTyping,Two_FrontFormHears,Two_ModalFormHears,DataModule_HearsWhenTheFormHasNone,' +
-    'Inactive_IsPlainTyping,Learn_FindsAndUses,Learn_EscapeEndsIt';
+    'Inactive_IsPlainTyping,Learn_FindsAndUses,Learn_EscapeEndsIt,Serial_ScansCome,Serial_SharedByForms,' +
+    'Serial_ScannerMayGoWhileTelling,Network_BothWays,Pos_KindAndDevice,Pos_IsNotTakenUnasked,Keyboard_NotPlugged';
   DeviceName = '\\?\HID#VID_0C2E&PID_0B61&MI_00#7&1a2b&0&0000#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}';
   DeviceModel = 'VID_0C2E&PID_0B61&MI_00';
 
@@ -143,6 +160,8 @@ begin
   TBarcodeScanner.CancelLearn;
   TBarcodeScanner.KeyboardDevices := nil;
   FreeAndNil(FForm);
+  ScannerPortClass := nil;
+  PosScannerClass := nil;
   Pump(1);
 end;
 
@@ -540,6 +559,246 @@ begin
   finally
     Designed.Free;
   end;
+end;
+
+procedure TBarcodeScannerTests.DoState(ASender: TObject; AConnection: TBarcodeScanSource);
+begin
+  Inc(FStates);
+end;
+
+procedure TBarcodeScannerTests.WaitScans(const AExpected: string);
+begin
+  var EndTime := GetTickCount64 + 10000;
+  while (FScans <> AExpected) and (GetTickCount64 < EndTime) do
+    Pump(5);
+  Chk.AreEqual(AExpected, FScans, 'scans');
+end;
+
+procedure TBarcodeScannerTests.Serial_ScansCome;
+begin
+  ScannerPortClass := TPipePort;
+  var Device := TPipeDevice.Create('lumi-scan-' + IntToStr(GetCurrentProcessId));
+  try
+    FScanner.OnConnectionChange := DoState;
+    FScanner.Port := 'lumi-scan-' + IntToStr(GetCurrentProcessId);
+    Pump(100);
+    Chk.IsTrue(FScanner.ConnectionState(bssSerial) = ccsWaiting, 'not plugged in');
+    Chk.IsTrue(FScanner.ConnectionStateText(bssSerial) <> '', 'and why');
+    Device.Plug;
+    while not Device.Met do
+      Pump(5);
+    Device.Send('8801234567893'#13#10'abc');
+    { the second has no end }
+    WaitScans('[8801234567893][abc]');
+    Chk.IsTrue(FLast.Source = bssSerial, 'from where');
+    Chk.AreEqual(FScanner.Port, FLast.Device, 'which');
+    { Korean of a QR code, in both codings }
+    FScans := '';
+    Device.Send(#$ED#$95#$9C#13);
+    Device.Send(#$B0#$A1#13);
+    WaitScans('[한][가]');
+    Chk.AreEqual('', FEdit.Text, 'nothing is typed');
+
+    Device.Unplug;
+    Pump(200);
+    Device.Plug;
+    while not Device.Met do
+      Pump(5);
+    FScans := '';
+    Device.Send('again'#13);
+    WaitScans('[again]');
+    Chk.IsTrue(FStates >= 3, 'told of the changes');
+  finally
+    FScanner.Port := '';
+    Device.Free;
+  end;
+end;
+
+procedure TBarcodeScannerTests.Serial_SharedByForms;
+begin
+  ScannerPortClass := TPipePort;
+  var Name := 'lumi-share-' + IntToStr(GetCurrentProcessId);
+  var Device := TPipeDevice.Create(Name);
+  FScanner.Name := 'First';
+  var Edit: TEdit;
+  var Scanner: TBarcodeScanner;
+  var Other := NewForm(Edit, Scanner);
+  try
+    Scanner.Name := 'Second';
+    FScanner.Port := Name;
+    Scanner.Port := Name;
+    Device.Plug;
+    while not Device.Met do
+      Pump(5);
+    Pump(30);
+    Device.Send('1'#13);
+    WaitScans('Second[1]');
+    FreeAndNil(Other);
+    Pump(50);
+    Device.Send('2'#13);
+    WaitScans('Second[1]First[2]');
+
+    var Refused := False;
+    var Third := TBarcodeScanner.Create(nil);
+    try
+      Third.Port := Name;
+      try
+        Third.BaudRate := 115200;
+      except
+        on EBarcodeScannerError do
+          Refused := True;
+      end;
+    finally
+      Third.Free;
+    end;
+    Chk.IsTrue(Refused, 'one port, one speed');
+  finally
+    Other.Free;
+    FScanner.Port := '';
+    Device.Free;
+  end;
+end;
+
+type
+  { OnScan closes the form, as a login by a card does }
+  TClosing = class
+    Form: TForm;
+    procedure Scanned(ASender: TObject; const AScan: TBarcodeScan; var AAccept: Boolean; var AReply: string);
+  end;
+
+procedure TClosing.Scanned(ASender: TObject; const AScan: TBarcodeScan; var AAccept: Boolean; var AReply: string);
+begin
+  TBarcodeScanner(ASender).Port := '';
+  Form.Hide;
+end;
+
+procedure TBarcodeScannerTests.Serial_ScannerMayGoWhileTelling;
+begin
+  ScannerPortClass := TPipePort;
+  var Name := 'lumi-gone-' + IntToStr(GetCurrentProcessId);
+  var Device := TPipeDevice.Create(Name);
+  var Closing := TClosing.Create;
+  try
+    Closing.Form := FForm;
+    FScanner.OnScan := Closing.Scanned;
+    FScanner.Port := Name;
+    Device.Plug;
+    while not Device.Met do
+      Pump(5);
+    Device.Send('1'#13'2'#13'3'#13);
+    Pump(200);
+    Chk.IsTrue(FScanner.ConnectionState(bssSerial) = ccsClosed, 'closed by its own event');
+    Chk.IsFalse(FForm.Visible, 'and the form with it');
+  finally
+    Closing.Free;
+    Device.Free;
+  end;
+end;
+
+procedure TBarcodeScannerTests.Network_BothWays;
+begin
+  var Peer := TTcpPeer.CreateListening;
+  try
+    FScanner.NetworkAddress := '127.0.0.1:' + IntToStr(Peer.Port);
+    Chk.IsTrue(Peer.Met, 'connected');
+    Peer.Send(#2'880'#3);
+    WaitScans('[880]');
+    Chk.IsTrue(FLast.Source = bssNetwork, 'from where');
+    Chk.AreEqual('127.0.0.1', FLast.Device, 'which');
+    FScanner.NetworkAddress := '';
+    Chk.IsTrue(FScanner.ConnectionState(bssNetwork) = ccsClosed, 'closed');
+  finally
+    Peer.Free;
+  end;
+
+  { a port that is free now }
+  Peer := TTcpPeer.CreateListening;
+  var Port := Peer.Port;
+  FreeAndNil(Peer);
+  FScanner.NetworkListens := True;
+  FScanner.NetworkAddress := '127.0.0.1:' + IntToStr(Port);
+  Pump(100);
+  Peer := TTcpPeer.CreateConnected(Port);
+  try
+    Peer.Send('881'#13);
+    WaitScans('[880][881]');
+  finally
+    Peer.Free;
+  end;
+end;
+
+procedure TBarcodeScannerTests.Network_AddressIsChecked;
+begin
+  var Refused := False;
+  try
+    FScanner.NetworkAddress := '192.168.0.50';
+  except
+    on EBarcodeScannerError do
+      Refused := True;
+  end;
+  Chk.IsTrue(Refused, 'no port');
+  Chk.AreEqual('', FScanner.NetworkAddress, 'as it was');
+end;
+
+var
+  FakePos: TPosScannerChannel;
+
+type
+  { Windows' scanner without one }
+  TFakePosChannel = class(TPosScannerChannel)
+  protected
+    procedure Listen; override;
+  end;
+
+procedure TFakePosChannel.Listen;
+begin
+  FakePos := Self;
+  SetState(ccsReady);
+  Stopped(INFINITE);
+  FakePos := nil;
+end;
+
+procedure TBarcodeScannerTests.Pos_KindAndDevice;
+begin
+  PosScannerClass := TFakePosChannel;
+  FScanner.Connections := FScanner.Connections + [bssPointOfService];
+  Pump(100);
+  Chk.IsTrue(Assigned(FakePos), 'opened');
+  FakePos.Deliver('left', TEncoding.UTF8.GetBytes('8801234567893'), 107);
+  { a line feed is of the text: the scanner says where it ends }
+  FakePos.Deliver('right', TEncoding.UTF8.GetBytes('a'#10'b'), 168);
+  WaitScans('[8801234567893][a'#10'b]');
+  Chk.IsTrue(FLast.Kind = bkQRCode, 'its kind');
+  Chk.AreEqual('right', FLast.Device, 'which of the two');
+  FScanner.Connections := [bssKeyboard];
+  Chk.IsNull(FakePos, 'closed');
+end;
+
+procedure TBarcodeScannerTests.Pos_IsNotTakenUnasked;
+begin
+  PosScannerClass := TFakePosChannel;
+  Pump(50);
+  Chk.IsNull(FakePos, 'another program may want it');
+  Chk.IsTrue(FScanner.ConnectionState(bssPointOfService) = ccsClosed, 'not open');
+end;
+
+procedure TBarcodeScannerTests.Devices_AreListed;
+begin
+  { what there is depends on the PC: each has an id and a name }
+  for var Device in TBarcodeScanner.Devices do
+  begin
+    Chk.IsTrue(Device.Id <> '', 'an id');
+    Chk.IsTrue(Device.Name <> '', 'a name');
+    Chk.IsTrue(Device.Connection in [bssKeyboard, bssSerial, bssPointOfService], 'a connection');
+  end;
+end;
+
+procedure TBarcodeScannerTests.Keyboard_NotPlugged;
+begin
+  Chk.IsTrue(FScanner.ConnectionState(bssKeyboard) = ccsReady, 'any keyboard');
+  Register('VID_FFFF&PID_FFFF');
+  Chk.IsTrue(FScanner.ConnectionState(bssKeyboard) = ccsWaiting, 'the registered one is not there');
+  Chk.IsTrue(FScanner.ConnectionStateText(bssKeyboard) <> '', 'and says so');
 end;
 
 initialization

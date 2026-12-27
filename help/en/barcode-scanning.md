@@ -12,6 +12,62 @@ end;
 
 `AScan` holds the text (`Text`), the kind of barcode (`Kind`, when the scanner says it) and which scanner it was (`Device`).
 
+## Choosing a connection
+
+The same scanner can be connected in several ways, by its settings. All of them come to `OnScan`, and `AScan.Source` says which it was.
+
+| Name in the scanner's manual | Supported | What to do |
+|---|---|---|
+| USB HID Keyboard, Keyboard Wedge, USB-KBD, HID-KBW, Bluetooth HID | Yes | Works as it is. [Registering](#registering) the scanner is recommended. |
+| USB COM, USB CDC, USB Serial, Virtual COM, RS-232, Bluetooth SPP | Yes | Set `Port` to a name such as `COM3`. |
+| USB HID POS | Yes | Add `bssPointOfService` to `Connections`. |
+| A scanner with a Windows (Point of Service) driver | Yes | Add `bssPointOfService`. |
+| TCP/IP, Ethernet (fixed scanners) | Yes | Set `NetworkAddress` to an address such as `192.168.0.50:2005`. |
+| OPOS, JavaPOS, IBM Hand-held, IBM Table-top, USB-OEM, SurePOS | No | These need the maker's driver. Change to one of the above. |
+| SNAPI, SSI and other protocols of one maker | No | These need the maker's SDK. Change to one of the above. |
+
+You change the connection by scanning a setting barcode from the chapter "USB Device Type" or "Interface" of the scanner's manual. Unplug the cable and plug it in again afterwards.
+
+- To begin with, keep the keyboard connection and register the scanner. No setting barcode is needed.
+- If Korean in QR codes or the separators of GS1 codes must be right, or many codes are scanned in quick succession, a serial port or HID POS is better. No keys are involved, so the keyboard layout, the input method and the focus do not matter.
+- If you need the kind of barcode (`Kind`), use HID POS, or let the scanner send AIM identifiers and turn `ReadAim` on.
+- On a remote desktop, use `Prefix` with a keyboard scanner, or pass the COM port on in the settings of the remote connection and use the serial port.
+
+`TBarcodeScanner.Devices` gives the keyboards, serial ports and HID POS scanners that are connected now, for a settings screen to choose from. `AScan.Device` tells several scanners apart.
+
+### Serial ports
+
+```pascal
+BarcodeScanner1.BaudRate := 9600;    // a virtual port of USB does not look at it
+BarcodeScanner1.Port := 'COM3';
+```
+
+The name of the port is in Device Manager under "Ports (COM & LPT)". A barcode ends with Enter (CR), a line feed (LF) or ETX; when the scanner sends none of them, it ends after a quarter of a second of silence. Korean is read both as UTF-8 and as EUC-KR (CP949). Several forms may name the same port.
+
+### HID POS
+
+Windows knows these as scanners. They are found by themselves, several at once, and are in Device Manager as "POS HID Barcode scanner". Only one program at a time can use one, so this is off by default. This program takes a scanner while it is in front, and gives it to another program that asks once it is not.
+
+### Network
+
+When the scanner is the server, `NetworkAddress` is its address and port. When the scanner is set to connect to the PC, turn `NetworkListens` on and give only the port, such as `:5000`. Windows may then ask about the firewall, and anyone who reaches the port can send scans, so do this only on a network you trust. Many fixed scanners come with TCP/IP output turned off; turn it on in the maker's setup program.
+
+### When it is disconnected
+
+If the cable is pulled out or the scanner is switched off, the component waits and connects again by itself. Use `OnConnectionChange` to show it.
+
+```pascal
+procedure TForm1.BarcodeScanner1ConnectionChange(ASender: TObject; AConnection: TBarcodeScanSource);
+begin
+  if BarcodeScanner1.ConnectionState(AConnection) = ccsReady then
+    StatusLabel.Caption := ''
+  else
+    StatusLabel.Caption := BarcodeScanner1.ConnectionStateText(AConnection);
+end;
+```
+
+Keyboard scanners are not told of by this event. Ask `ConnectionState(bssKeyboard)` whether a registered one is plugged in.
+
 ## Scanners that are keyboards
 
 A scanner that types as soon as it is plugged in or paired is a keyboard to Windows. There are three ways to tell it from a person, the surest first.

@@ -369,6 +369,10 @@ BufferedPaintRenderAnimation	api/uxtheme/nf-uxtheme-bufferedpaintrenderanimation
 BufferedPaintSetAlpha	api/uxtheme/nf-uxtheme-bufferedpaintsetalpha
 BufferedPaintStopAllAnimations	api/uxtheme/nf-uxtheme-bufferedpaintstopallanimations
 BufferedPaintUnInit	api/uxtheme/nf-uxtheme-bufferedpaintuninit
+BuildCommDCB	api/winbase/nf-winbase-buildcommdcbw
+BuildCommDCBAndTimeouts	api/winbase/nf-winbase-buildcommdcbandtimeoutsw
+BuildCommDCBAndTimeoutsW	api/winbase/nf-winbase-buildcommdcbandtimeoutsw
+BuildCommDCBW	api/winbase/nf-winbase-buildcommdcbw
 BuildExplicitAccessWithName	api/aclapi/nf-aclapi-buildexplicitaccesswithnamew
 BuildExplicitAccessWithNameW	api/aclapi/nf-aclapi-buildexplicitaccesswithnamew
 BuildIoRingCancelRequest	api/ioringapi/nf-ioringapi-buildioringcancelrequest
@@ -484,6 +488,8 @@ COMBOBOXEXITEMA	api/commctrl/ns-commctrl-comboboxexitema
 COMBOBOXEXITEMW	api/commctrl/ns-commctrl-comboboxexitemw
 COMBOBOXINFO	api/winuser/ns-winuser-comboboxinfo
 COMDLG_FILTERSPEC	api/shtypes/ns-shtypes-comdlg_filterspec
+COMMCONFIG	api/winbase/ns-winbase-commconfig
+COMMPROP	api/winbase/ns-winbase-commprop
 COMMTIMEOUTS	api/winbase/ns-winbase-commtimeouts
 COMPAREITEMSTRUCT	api/winuser/ns-winuser-compareitemstruct
 COMPARTMENT_ID	api/winnt/ne-winnt-compartment_id
@@ -491,6 +497,7 @@ COMPCOLOR	api/richedit/ns-richedit-compcolor
 COMPOSITIONFORM	api/immdev/ns-immdev-compositionform
 COMPUTER_NAME_FORMAT	api/sysinfoapi/ne-sysinfoapi-computer_name_format
 COMSD	api/objbase/ne-objbase-comsd
+COMSTAT	api/winbase/ns-winbase-comstat
 CONDITION_OPERATION	api/structuredquerycondition/ne-structuredquerycondition-condition_operation
 CONFIRM_CONFLICT_ITEM	api/syncmgr/ns-syncmgr-confirm_conflict_item
 CONFIRM_CONFLICT_RESULT_INFO	api/syncmgr/ns-syncmgr-confirm_conflict_result_info
@@ -665,6 +672,8 @@ ChooseFontW	api/commdlg/nc-commdlg-choosefontw
 Chord	api/wingdi/nf-wingdi-chord
 ChrCmpI	api/shlwapi/nf-shlwapi-chrcmpiw
 ChrCmpIW	api/shlwapi/nf-shlwapi-chrcmpiw
+ClearCommBreak	api/winbase/nf-winbase-clearcommbreak
+ClearCommError	api/winbase/nf-winbase-clearcommerror
 ClearCustData	api/oleauto/nf-oleauto-clearcustdata
 ClearEventLog	api/winbase/nf-winbase-cleareventlogw
 ClearEventLogW	api/winbase/nf-winbase-cleareventlogw
@@ -785,6 +794,8 @@ ColorHLSToRGB	api/shlwapi/nf-shlwapi-colorhlstorgb
 ColorRGBToHLS	api/shlwapi/nf-shlwapi-colorrgbtohls
 CombineRgn	api/wingdi/nf-wingdi-combinergn
 CombineTransform	api/wingdi/nf-wingdi-combinetransform
+CommConfigDialog	api/winbase/nf-winbase-commconfigdialogw
+CommConfigDialogW	api/winbase/nf-winbase-commconfigdialogw
 CommDlgExtendedError	api/commdlg/nf-commdlg-commdlgextendederror
 CommandLineToArgv	api/shellapi/nf-shellapi-commandlinetoargvw
 CommandLineToArgvW	api/shellapi/nf-shellapi-commandlinetoargvw
@@ -1724,6 +1735,7 @@ DATATYPES_INFO_1	printdocs/datatypes-info-1
 DATATYPES_INFO_1A	printdocs/datatypes-info-1
 DATATYPES_INFO_1W	printdocs/datatypes-info-1
 DATETIMEPICKERINFO	api/commctrl/ns-commctrl-datetimepickerinfo
+DCB	api/winbase/ns-winbase-dcb
 DDEACK	api/dde/ns-dde-ddeack
 DDEADVISE	api/dde/ns-dde-ddeadvise
 DDEDATA	api/dde/ns-dde-ddedata
@@ -2631,6 +2643,7 @@ EqualRgn	api/wingdi/nf-wingdi-equalrgn
 EqualSid	api/securitybaseapi/nf-securitybaseapi-equalsid
 EraseTape	api/winbase/nf-winbase-erasetape
 Escape	api/wingdi/nf-wingdi-escape
+EscapeCommFunction	api/winbase/nf-winbase-escapecommfunction
 EvaluateProximityToPolygon	api/winuser/nf-winuser-evaluateproximitytopolygon
 EvaluateProximityToRect	api/winuser/nf-winuser-evaluateproximitytorect
 EventArgsType	api/uiautomationcoreapi/ne-uiautomationcoreapi-eventargstype
@@ -3110,6 +3123,13 @@ GetClipboardSequenceNumber	api/winuser/nf-winuser-getclipboardsequencenumber
 GetClipboardViewer	api/winuser/nf-winuser-getclipboardviewer
 GetColorAdjustment	api/wingdi/nf-wingdi-getcoloradjustment
 GetComboBoxInfo	api/winuser/nf-winuser-getcomboboxinfo
+GetCommConfig	api/winbase/nf-winbase-getcommconfig
+GetCommMask	api/winbase/nf-winbase-getcommmask
+GetCommModemStatus	api/winbase/nf-winbase-getcommmodemstatus
+GetCommPorts	api/winbase/nf-winbase-getcommports
+GetCommProperties	api/winbase/nf-winbase-getcommproperties
+GetCommState	api/winbase/nf-winbase-getcommstate
+GetCommTimeouts	api/winbase/nf-winbase-getcommtimeouts
 GetCommandLine	api/processenv/nf-processenv-getcommandlinew
 GetCommandLineW	api/processenv/nf-processenv-getcommandlinew
 GetCompressedFileSize	api/fileapi/nf-fileapi-getcompressedfilesizew
@@ -3188,6 +3208,8 @@ GetDateFormat	api/datetimeapi/nf-datetimeapi-getdateformatw
 GetDateFormatA	api/datetimeapi/nf-datetimeapi-getdateformata
 GetDateFormatEx	api/datetimeapi/nf-datetimeapi-getdateformatex
 GetDateFormatW	api/datetimeapi/nf-datetimeapi-getdateformatw
+GetDefaultCommConfig	api/winbase/nf-winbase-getdefaultcommconfigw
+GetDefaultCommConfigW	api/winbase/nf-winbase-getdefaultcommconfigw
 GetDefaultCompartmentId	api/netioapi/nf-netioapi-getdefaultcompartmentid
 GetDefaultPrinter	printdocs/getdefaultprinter
 GetDefaultPrinterW	printdocs/getdefaultprinter
@@ -6390,6 +6412,8 @@ MIXERLINECONTROLSW	api/mmeapi/ns-mmeapi-mixerlinecontrolsw
 MIXERLINEW	api/mmeapi/ns-mmeapi-mixerlinew
 MKRREDUCE	api/objidl/ne-objidl-mkrreduce
 MKSYS	api/objidl/ne-objidl-mksys
+MODEMDEVCAPS	api/mcx/ns-mcx-modemdevcaps
+MODEMSETTINGS	api/mcx/ns-mcx-modemsettings
 MODLOAD_CVMISC	api/dbghelp/ns-dbghelp-modload_cvmisc
 MODLOAD_DATA	api/dbghelp/ns-dbghelp-modload_data
 MODULEENTRY32	api/tlhelp32/ns-tlhelp32-moduleentry32w
@@ -7021,6 +7045,7 @@ OleUninitialize	api/ole2/nf-ole2-oleuninitialize
 OpenBackupEventLog	api/winbase/nf-winbase-openbackupeventlogw
 OpenBackupEventLogW	api/winbase/nf-winbase-openbackupeventlogw
 OpenClipboard	api/winuser/nf-winuser-openclipboard
+OpenCommPort	api/winbase/nf-winbase-opencommport
 OpenEncryptedFileRaw	api/winbase/nf-winbase-openencryptedfileraww
 OpenEncryptedFileRawW	api/winbase/nf-winbase-openencryptedfileraww
 OpenEnlistment	api/ktmw32/nf-ktmw32-openenlistment
@@ -7791,6 +7816,7 @@ PtInRect	api/winuser/nf-winuser-ptinrect
 PtInRegion	api/wingdi/nf-wingdi-ptinregion
 PtVisible	api/wingdi/nf-wingdi-ptvisible
 PulseEvent	api/winbase/nf-winbase-pulseevent
+PurgeComm	api/winbase/nf-winbase-purgecomm
 QACONTAINER	api/ocidl/ns-ocidl-qacontainer
 QACONTAINERFLAGS	api/ocidl/ne-ocidl-qacontainerflags
 QACONTROL	api/ocidl/ns-ocidl-qacontrol
@@ -8994,6 +9020,11 @@ SetClipboardData	api/winuser/nf-winuser-setclipboarddata
 SetClipboardViewer	api/winuser/nf-winuser-setclipboardviewer
 SetCoalescableTimer	api/winuser/nf-winuser-setcoalescabletimer
 SetColorAdjustment	api/wingdi/nf-wingdi-setcoloradjustment
+SetCommBreak	api/winbase/nf-winbase-setcommbreak
+SetCommConfig	api/winbase/nf-winbase-setcommconfig
+SetCommMask	api/winbase/nf-winbase-setcommmask
+SetCommState	api/winbase/nf-winbase-setcommstate
+SetCommTimeouts	api/winbase/nf-winbase-setcommtimeouts
 SetComputerName	api/sysinfoapi/nf-sysinfoapi-setcomputernamew
 SetComputerNameEx	api/sysinfoapi/nf-sysinfoapi-setcomputernameexw
 SetComputerNameExW	api/sysinfoapi/nf-sysinfoapi-setcomputernameexw
@@ -9027,6 +9058,8 @@ SetDCPenColor	api/wingdi/nf-wingdi-setdcpencolor
 SetDIBColorTable	api/wingdi/nf-wingdi-setdibcolortable
 SetDIBits	api/wingdi/nf-wingdi-setdibits
 SetDIBitsToDevice	api/wingdi/nf-wingdi-setdibitstodevice
+SetDefaultCommConfig	api/winbase/nf-winbase-setdefaultcommconfigw
+SetDefaultCommConfigW	api/winbase/nf-winbase-setdefaultcommconfigw
 SetDefaultDllDirectories	api/libloaderapi/nf-libloaderapi-setdefaultdlldirectories
 SetDefaultPrinter	printdocs/setdefaultprinter
 SetDefaultPrinterW	printdocs/setdefaultprinter
@@ -9282,6 +9315,7 @@ SetWindowsHookEx	api/winuser/nf-winuser-setwindowshookexw
 SetWindowsHookExW	api/winuser/nf-winuser-setwindowshookexw
 SetWorldTransform	api/wingdi/nf-wingdi-setworldtransform
 SetXStateFeaturesMask	api/winbase/nf-winbase-setxstatefeaturesmask
+SetupComm	api/winbase/nf-winbase-setupcomm
 Shell	shell/shell
 ShellAbout	api/shellapi/nf-shellapi-shellaboutw
 ShellAboutW	api/shellapi/nf-shellapi-shellaboutw
@@ -9906,6 +9940,7 @@ TranslateAcceleratorW	api/winuser/nf-winuser-translateacceleratorw
 TranslateCharsetInfo	api/wingdi/nf-wingdi-translatecharsetinfo
 TranslateMDISysAccel	api/winuser/nf-winuser-translatemdisysaccel
 TranslateMessage	api/winuser/nf-winuser-translatemessage
+TransmitCommChar	api/winbase/nf-winbase-transmitcommchar
 TransmitFile	api/mswsock/nf-mswsock-transmitfile
 TransparentBlt	api/wingdi/nf-wingdi-transparentblt
 TreeResetNamedSecurityInfo	api/aclapi/nf-aclapi-treeresetnamedsecurityinfow
@@ -10719,6 +10754,7 @@ WTSGetActiveConsoleSessionId	api/winbase/nf-winbase-wtsgetactiveconsolesessionid
 WTS_CONTEXTFLAGS	api/thumbcache/ne-thumbcache-wts_contextflags
 WTS_FLAGS	api/thumbcache/ne-thumbcache-wts_flags
 WTS_THUMBNAILID	api/thumbcache/ns-thumbcache-wts_thumbnailid
+WaitCommEvent	api/winbase/nf-winbase-waitcommevent
 WaitForDebugEvent	api/debugapi/nf-debugapi-waitfordebugevent
 WaitForDebugEventEx	api/debugapi/nf-debugapi-waitfordebugeventex
 WaitForInputIdle	api/winuser/nf-winuser-waitforinputidle

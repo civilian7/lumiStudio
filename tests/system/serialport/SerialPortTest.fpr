@@ -1,0 +1,15 @@
+program SerialPortTest;
+
+{ System.SerialPort without a serial port: a named pipe in its place. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  SerialPortTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

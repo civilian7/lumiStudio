@@ -10,6 +10,7 @@ package dclvclbarcode;
 requires
   rtlwin,
   rtl,
+  rtlwinx,
   dbrtl,
   vcl,
   vclctrls,

@@ -1,0 +1,16 @@
+program BarcodeChannelTest;
+
+{ The ways a scanner that is no keyboard reaches the PC: the network on 127.0.0.1, and Windows' point of service scanners
+  as far as a PC without one shows them. Serial ports: tests\system\serialport. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  BarcodeChannelTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

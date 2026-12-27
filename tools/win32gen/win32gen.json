@@ -54,6 +54,8 @@
     "Windows.Win32.UI.Input.Touch", "Windows.Win32.UI.Input.Pointer",
     "Windows.Win32.System.Time", "Windows.Win32.System.IO", "ProcessIdToSessionId", "WTSGetActiveConsoleSessionId",
     "MulDiv",
+    // Delphi's Winapi.Windows: serial ports (System.SerialPort)
+    "Windows.Win32.Devices.Communication",
     // Delphi's Winapi.Windows (FPC's ComObj asks for the local computer's name)
     "GetComputerNameW", "MAX_COMPUTERNAME_LENGTH",
     // Delphi's Winapi.Windows: the signed-in user's name (the idle lock shows it)

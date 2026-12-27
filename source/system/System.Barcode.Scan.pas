@@ -13,14 +13,24 @@ uses
 {$ENDREGION}
 
 type
-  TBarcodeScanSource = (bssKeyboard, bssSerial, bssPhone);
+  TBarcodeScanSource = (
+    { a scanner that types }
+    bssKeyboard,
+    { a serial port: RS-232, and the virtual ports of USB (CDC) and Bluetooth (SPP) }
+    bssSerial,
+    { TCP, as fixed scanners have it }
+    bssNetwork,
+    { Windows' own point of service scanners: USB HID POS }
+    bssPointOfService,
+    bssPhone);
 
   TBarcodeScan = record
     Text: string;
     { bkUnknown when the device does not say it: most hand scanners do not }
     Kind: TBarcodeKind;
     Source: TBarcodeScanSource;
-    { the keyboard's id as in TBarcodeScanner.KeyboardDevices, the port, the phone's name. '' of a scan that was told
+    { the keyboard's id as in TBarcodeScanner.KeyboardDevices, the port, the scanner's IP address, Windows' id of a
+      point of service scanner, the phone's name. '' of a scan that was told
       from typing by its first character or its speed: any keyboard can have sent it }
     Device: string;
     { the characters are in the control that had the focus: a scan told by its speed alone, while the input method was

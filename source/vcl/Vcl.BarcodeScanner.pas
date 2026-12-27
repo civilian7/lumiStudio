@@ -15,6 +15,8 @@ unit Vcl.BarcodeScanner;
       Learn found in its settings, not in the form;
     - Prefix: a character the scanner is set to send first;
     - GuessBySpeed: keys faster than a person's. Off, as it is a guess.
+  One on a serial port (Port), on the network (NetworkAddress) or known to Windows as a scanner (bssPointOfService in
+  Connections) needs none of them, and what comes from it is no key at all (System.Barcode.Channel).
 
   Only this program's own keys are seen, on its main thread: no hook looks at another program's, and nothing is heard
   while another program is in front. Keys that turn out to be a person's are given back in order and forgotten; none
@@ -31,8 +33,11 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.SerialPort,
   System.Barcode.Reader,
   System.Barcode.Scan,
+  System.Barcode.Channel,
+  System.Barcode.PosScanner,
   Winapi.Windows,
   Vcl.Base.Controls,
   Vcl.BarcodeKeys;
@@ -62,7 +67,7 @@ type
     function  Sources: TBarcodeScanSources; virtual; abstract;
     { takes off what is not of the text }
     procedure StripText(var AScan: TBarcodeScan); virtual;
-    { the scan of ADevice is for this one, if its form is in front }
+    { The scan of ADevice is for this one, if its form is in front. ADevice of a channel: what it was opened with }
     function  Hears(ASource: TBarcodeScanSource; const ADevice: string): Boolean; virtual;
   public
     constructor Create(AOwner: TComponent); override;
@@ -81,6 +86,16 @@ type
     property OnScan: TBarcodeScanEvent read FOnScan write FOnScan;
   end;
 
+  { one that is plugged in, or a port one may be on }
+  TScannerDevice = record
+    Connection: TBarcodeScanSource;
+    { for KeyboardDevices or Port, or the Device of a scan }
+    Id: string;
+    Name: string;
+  end;
+
+  TScannerConnectionEvent = procedure(ASender: TObject; AConnection: TBarcodeScanSource) of object;
+
   TBarcodeScanner = class(TCustomBarcodeScanner)
   private
     FConnections: TBarcodeScanSources;
@@ -92,6 +107,26 @@ type
     FIgnoreCapsLock: Boolean;
     FSuffix: string;
     FLayout: TScannerLayout;
+    FPort: string;
+    FBaudRate: Integer;
+    FDataBits: Integer;
+    FParity: TSerialParity;
+    FStopBits: TSerialStopBits;
+    FNetworkAddress: string;
+    FNetworkListens: Boolean;
+    { TSharedChannel }
+    FChannels: array[TBarcodeScanSource] of TObject;
+    FOnConnectionChange: TScannerConnectionEvent;
+    procedure SetPort(const AValue: string);
+    procedure SetBaudRate(AValue: Integer);
+    procedure SetDataBits(AValue: Integer);
+    procedure SetParity(AValue: TSerialParity);
+    procedure SetStopBits(AValue: TSerialStopBits);
+    procedure SetNetworkAddress(const AValue: string);
+    procedure SetNetworkListens(AValue: Boolean);
+    { what the channel of a connection is opened with; '' when it is not to be }
+    function  ChannelKey(AConnection: TBarcodeScanSource): string;
+    procedure UpdateChannels;
     procedure SetConnections(AValue: TBarcodeScanSources);
     procedure SetPrefix(const AValue: string);
     procedure SetKeyInterval(AValue: Integer);
@@ -103,6 +138,7 @@ type
     procedure ListeningChanged; override;
     function  Sources: TBarcodeScanSources; override;
     procedure StripText(var AScan: TBarcodeScan); override;
+    function  Hears(ASource: TBarcodeScanSource; const ADevice: string): Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -123,15 +159,24 @@ type
       and the model's ('VID_0C2E&PID_0B61&MI_00'), so that another USB socket or another scanner of the model will do; the
       whole name of the device when it has another keyboard of the same. Its keys go into no control of the program any more }
     class property  KeyboardDevices: TArray<string> read GetKeyboardDevices write SetKeyboardDevices;
-    { those that are plugged in now, with the scanners among them, as KeyboardDevices has them }
-    class function  ConnectedKeyboards: TArray<string>; static;
+    { the keyboards (a scanner is one of them), the serial ports and Windows' point of service scanners there are now.
+      Waits for Windows, some tenths of a second }
+    class function  Devices: TArray<TScannerDevice>; static;
+
+    { ccsWaiting: the port or the scanner is not there, or not one of the registered keyboards; it is met again by
+      itself. Of the keyboards no OnConnectionChange tells }
+    function  ConnectionState(AConnection: TBarcodeScanSource): TScanChannelState;
+    { why it is waiting }
+    function  ConnectionStateText(AConnection: TBarcodeScanSource): string;
 
     { what Learn found, of this run or, from the settings (TScannerKeys.FromText), of an earlier one: sets Prefix,
       Suffix, KeyInterval, EndKeys and ReadAim, and registers the device }
     procedure UseKeys(const AKeys: TScannerKeys);
   published
-    { where scans may come from }
-    property Connections: TBarcodeScanSources read FConnections write SetConnections default [bssKeyboard];
+    { Where scans may come from. bssSerial needs a Port and bssNetwork a NetworkAddress; bssPointOfService takes every
+      scanner there is of that kind for this program, and so is off }
+    property Connections: TBarcodeScanSources read FConnections write SetConnections
+      default [bssKeyboard, bssSerial, bssNetwork];
     { What the scanner is set to send first; #2 (Ctrl+B) is the best one, as nobody types it. One that is typed - '~' -
       is held back for KeyInterval when a person types it. Is not part of the text of a scan }
     property Prefix: string read FPrefix write SetPrefix;
@@ -149,6 +194,24 @@ type
     property IgnoreCapsLock: Boolean read FIgnoreCapsLock write FIgnoreCapsLock default True;
     { slAmerican when Windows has another keyboard (French, German) than the one the scanner is set to }
     property Layout: TScannerLayout read FLayout write FLayout default slWindows;
+
+    { 'COM3'. A barcode ends with a carriage return, a line feed, ETX or a pause. Scanners that name the same port share
+      it }
+    property Port: string read FPort write SetPort;
+    property BaudRate: Integer read FBaudRate write SetBaudRate default 9600;
+    property DataBits: Integer read FDataBits write SetDataBits default 8;
+    property Parity: TSerialParity read FParity write SetParity default spNone;
+    property StopBits: TSerialStopBits read FStopBits write SetStopBits default ssbOne;
+
+    { '192.168.0.50:2005': the scanner's, which is connected to. An address by numbers: a name that is not known can
+      hold up closing for some seconds }
+    property NetworkAddress: string read FNetworkAddress write SetNetworkAddress;
+    { scanners connect to this PC instead: NetworkAddress is ':5000', or '192.168.0.2:5000' for one network card alone.
+      Whoever reaches the port can send scans }
+    property NetworkListens: Boolean read FNetworkListens write SetNetworkListens default False;
+
+    { ConnectionState has changed }
+    property OnConnectionChange: TScannerConnectionEvent read FOnConnectionChange write FOnConnectionChange;
   end;
 
 { --- for tests: a registered scanner's key without one, and what is kept of keys --- }
@@ -158,11 +221,17 @@ procedure FeedRawKey(const ADevice: string; const AKey: TRawKey; ATime: Cardinal
 { no character and no key of anyone is in memory }
 function ScannerKeepsNothing: Boolean;
 
+var
+  { what opens the ports, and what stands for Windows' scanners. nil: the real ones }
+  ScannerPortClass: TSerialPortClass = nil;
+  PosScannerClass: TPosScannerChannelClass = nil;
+
 implementation
 
 {$REGION 'uses'}
 uses
   System.Math,
+  System.SyncObjs,
   System.Generics.Collections,
   System.Lang,
   System.TypInfo,
@@ -175,9 +244,12 @@ uses
 
 resourcestring
   SBarcodeScannerNoInput = '키보드 장치를 구별하는 입력을 켜지 못했습니다: %s';
+  SBarcodeScannerPortDiffers = '%s 포트를 다른 바코드 스캐너 컴포넌트가 다른 통신 설정으로 쓰고 있습니다.';
+  SBarcodeScannerAddress = '스캐너의 네트워크 주소가 아닙니다: %s (예: 192.168.0.50:2005)';
+  SBarcodeScannerNotPlugged = '등록한 스캐너가 연결되어 있지 않습니다.';
 
 var
-  ScannerResStrings: array[0..0] of TResStringItem;
+  ScannerResStrings: array[0..3] of TResStringItem;
 
 const
   { a key message comes right behind its Raw Input }
@@ -188,6 +260,8 @@ const
   BackControl = 1 shl 27;
 
   WM_SCANNED = WM_USER + 1;
+  WM_CHANNEL_DATA = WM_USER + 2;
+  WM_CHANNEL_STATE = WM_USER + 3;
   TimerId = 1;
 
 type
@@ -251,8 +325,43 @@ type
     function  KeepsNothing: Boolean;
   end;
 
+  TArrivedData = record
+    Device: string;
+    Data: TBytes;
+    IsComplete: Boolean;
+    Kind: TBarcodeKind;
+    Time: Cardinal;
+  end;
+
+  { a channel and the components that use it }
+  TSharedChannel = class
+  private
+    FSource: TBarcodeScanSource;
+    { the port or address, and all it was opened with }
+    FName, FKey: string;
+    FChannel: TScanChannel;
+    FUsers: TList<TBarcodeScanner>;
+    FWindow: HWND;
+    { from the channel's thread }
+    FLock: TCriticalSection;
+    FArrived: TArray<TArrivedData>;
+    FLines: TScanLines;
+    FWhole: TQueue<TArrivedData>;
+    procedure WndProc(var AMessage: TMessage);
+    procedure Received(const ADevice: string; const AData: TBytes; AComplete: Boolean; AKind: TBarcodeKind);
+    procedure TakeArrived;
+    procedure TakeSilent;
+    procedure IsWhole(const ADevice: string; const AData: TBytes; AKind: TBarcodeKind);
+    procedure DeliverOne;
+    procedure TellState;
+  public
+    constructor Create(AFirst: TBarcodeScanner; ASource: TBarcodeScanSource; const AKey: string);
+    destructor Destroy; override;
+  end;
+
 var
   Scanners: TList<TCustomBarcodeScanner>;
+  SharedChannels: TList<TSharedChannel>;
   KeyWatch: TKeyWatch;
   DeviceIds: TArray<string>;
 
@@ -1071,12 +1180,177 @@ end;
 
 {$ENDREGION}
 
+{$REGION 'TSharedChannel'}
+
+constructor TSharedChannel.Create(AFirst: TBarcodeScanner; ASource: TBarcodeScanSource; const AKey: string);
+begin
+  inherited Create;
+  FSource := ASource;
+  FKey := AKey;
+  FLock := TCriticalSection.Create;
+  FUsers := TList<TBarcodeScanner>.Create;
+  FLines := TScanLines.Create;
+  FWhole := TQueue<TArrivedData>.Create;
+  FWindow := AllocateHWnd(WndProc);
+  case ASource of
+    bssSerial:
+      begin
+        FName := AFirst.Port;
+        var Port := if Assigned(ScannerPortClass) then ScannerPortClass.Create else TSerialPort.Create;
+        Port.PortName := FName;
+        Port.BaudRate := AFirst.BaudRate;
+        Port.DataBits := AFirst.DataBits;
+        Port.Parity := AFirst.Parity;
+        Port.StopBits := AFirst.StopBits;
+        FChannel := TSerialChannel.Create(Port);
+      end;
+    bssNetwork:
+      begin
+        FName := AFirst.NetworkAddress;
+        FChannel := TNetworkChannel.Create(FName, AFirst.NetworkListens);
+      end;
+  else
+    FChannel := if Assigned(PosScannerClass) then PosScannerClass.Create else TPosScannerChannel.Create;
+  end;
+  FChannel.OnData := Received;
+  FChannel.OnStateChange :=
+    procedure
+    begin
+      PostMessageW(FWindow, WM_CHANNEL_STATE, 0, 0);
+    end;
+  FChannel.Open;
+end;
+
+destructor TSharedChannel.Destroy;
+begin
+  { its thread is gone after this: nothing is posted any more }
+  FChannel.Free;
+  if FWindow <> 0 then
+    DeallocateHWnd(FWindow);
+  FWhole.Free;
+  FLines.Free;
+  FUsers.Free;
+  FLock.Free;
+  inherited;
+end;
+
+{ on the channel's thread }
+procedure TSharedChannel.Received(const ADevice: string; const AData: TBytes; AComplete: Boolean; AKind: TBarcodeKind);
+begin
+  var Came: TArrivedData;
+  Came.Device := ADevice;
+  Came.Data := AData;
+  Came.IsComplete := AComplete;
+  Came.Kind := AKind;
+  Came.Time := GetTickCount;
+  FLock.Enter;
+  try
+    FArrived := FArrived + [Came];
+  finally
+    FLock.Leave;
+  end;
+  PostMessageW(FWindow, WM_CHANNEL_DATA, 0, 0);
+end;
+
+procedure TSharedChannel.IsWhole(const ADevice: string; const AData: TBytes; AKind: TBarcodeKind);
+begin
+  var Whole := Default(TArrivedData);
+  Whole.Device := ADevice;
+  Whole.Data := AData;
+  Whole.Kind := AKind;
+  FWhole.Enqueue(Whole);
+  { one a message: OnScan may take the channel away }
+  PostMessageW(FWindow, WM_SCANNED, 0, 0);
+end;
+
+procedure TSharedChannel.TakeArrived;
+begin
+  var Pieces: TArray<TArrivedData>;
+  FLock.Enter;
+  try
+    Pieces := FArrived;
+    FArrived := nil;
+  finally
+    FLock.Leave;
+  end;
+  for var Piece in Pieces do
+    if Piece.IsComplete then
+      IsWhole(Piece.Device, Piece.Data, Piece.Kind)
+    else
+      for var Line in FLines.Add(Piece.Device, Piece.Data, Piece.Time) do
+        IsWhole(Piece.Device, Line, bkUnknown);
+  if FLines.Pending then
+    SetTimer(FWindow, TimerId, 50, nil);
+end;
+
+procedure TSharedChannel.TakeSilent;
+begin
+  var Device: string;
+  var Line: TBytes;
+  while FLines.Silent(GetTickCount, Device, Line) do
+    IsWhole(Device, Line, bkUnknown);
+  if not FLines.Pending then
+    KillTimer(FWindow, TimerId);
+end;
+
+procedure TSharedChannel.DeliverOne;
+begin
+  if FWhole.Count = 0 then
+    Exit;
+  var Whole := FWhole.Dequeue;
+  var Told := Default(TBarcodeScan);
+  Told.Text := BarcodeTextOf(Whole.Data);
+  Told.Kind := Whole.Kind;
+  Told.Source := FSource;
+  Told.Device := Whole.Device;
+  var Receiver := TCustomBarcodeScanner.ReceiverOf(FSource, FKey);
+  if Receiver = nil then
+  begin
+    MessageBeep(MB_ICONERROR);
+    Exit;
+  end;
+  var Reply: string;
+  { nothing of this object after it }
+  Receiver.Scan(Told, Reply);
+end;
+
+procedure TSharedChannel.TellState;
+begin
+  var Source := FSource;
+  for var User in FUsers.ToArray do
+    { one that another's event has freed }
+    if Assigned(Scanners) and Scanners.Contains(User) and Assigned(User.FOnConnectionChange) then
+      User.FOnConnectionChange(User, Source);
+end;
+
+procedure TSharedChannel.WndProc(var AMessage: TMessage);
+begin
+  try
+    case AMessage.Msg of
+      WM_CHANNEL_DATA: TakeArrived;
+      WM_TIMER: TakeSilent;
+      WM_SCANNED: DeliverOne;
+      WM_CHANNEL_STATE: TellState;
+    else
+      AMessage.Result := DefWindowProcW(FWindow, AMessage.Msg, AMessage.WParam, AMessage.LParam);
+    end;
+  except
+    on E: Exception do
+      if Assigned(Vcl.Base.Forms.Application) then
+        Vcl.Base.Forms.Application.HandleException(E);
+  end;
+end;
+
+{$ENDREGION}
+
 {$REGION 'TBarcodeScanner'}
 
 constructor TBarcodeScanner.Create(AOwner: TComponent);
 begin
   inherited;
-  FConnections := [bssKeyboard];
+  FConnections := [bssKeyboard, bssSerial, bssNetwork];
+  FBaudRate := 9600;
+  FDataBits := 8;
   FKeyInterval := 50;
   FMinLength := 4;
   FEndKeys := [bekEnter, bekTab];
@@ -1096,6 +1370,7 @@ procedure TBarcodeScanner.ListeningChanged;
 begin
   inherited;
   UpdateKeyWatch;
+  UpdateChannels;
 end;
 
 function TBarcodeScanner.Sources: TBarcodeScanSources;
@@ -1135,6 +1410,147 @@ begin
   FMinLength := EnsureRange(AValue, 1, 50);
 end;
 
+function TBarcodeScanner.Hears(ASource: TBarcodeScanSource; const ADevice: string): Boolean;
+begin
+  Result := inherited;
+  { of a channel: only from the one it has }
+  if Result and (ASource in [bssSerial, bssNetwork, bssPointOfService]) then
+    Result := Assigned(FChannels[ASource]) and (TSharedChannel(FChannels[ASource]).FKey = ADevice);
+end;
+
+function TBarcodeScanner.ChannelKey(AConnection: TBarcodeScanSource): string;
+begin
+  Result := '';
+  if not Listening or not (AConnection in FConnections) then
+    Exit;
+  case AConnection of
+    bssSerial:
+      if FPort <> '' then
+        Result := Format('serial %s %d %d %d %d', [UpperCase(FPort), FBaudRate, FDataBits, Ord(FParity), Ord(FStopBits)]);
+    bssNetwork:
+      if FNetworkAddress <> '' then
+        Result := Format('network %s %d', [LowerCase(FNetworkAddress), Ord(FNetworkListens)]);
+    bssPointOfService:
+      Result := 'pos';
+  end;
+end;
+
+procedure TBarcodeScanner.UpdateChannels;
+begin
+  for var Source := bssSerial to bssPointOfService do
+  begin
+    var Key := ChannelKey(Source);
+    var Current := TSharedChannel(FChannels[Source]);
+    if Assigned(Current) and (Current.FKey = Key) then
+      Continue;
+
+    if Assigned(Current) then
+    begin
+      FChannels[Source] := nil;
+      Current.FUsers.Remove(Self);
+      if Current.FUsers.Count = 0 then
+      begin
+        SharedChannels.Remove(Current);
+        Current.Free;
+        if SharedChannels.Count = 0 then
+          FreeAndNil(SharedChannels);
+      end;
+    end;
+    if Key = '' then
+      Continue;
+
+    if SharedChannels = nil then
+      SharedChannels := TList<TSharedChannel>.Create;
+    for var Shared in SharedChannels do
+      if Shared.FKey = Key then
+        FChannels[Source] := Shared
+      { Windows opens a port once }
+      else if (Source = bssSerial) and (Shared.FSource = bssSerial) and SameText(Shared.FName, FPort) then
+        raise EBarcodeScannerError.Create(SRes(@SBarcodeScannerPortDiffers, [FPort]));
+    if FChannels[Source] = nil then
+    begin
+      FChannels[Source] := TSharedChannel.Create(Self, Source, Key);
+      SharedChannels.Add(TSharedChannel(FChannels[Source]));
+    end;
+    TSharedChannel(FChannels[Source]).FUsers.Add(Self);
+  end;
+end;
+
+procedure TBarcodeScanner.SetPort(const AValue: string);
+begin
+  FPort := AValue.Trim;
+  UpdateChannels;
+end;
+
+procedure TBarcodeScanner.SetBaudRate(AValue: Integer);
+begin
+  FBaudRate := AValue;
+  UpdateChannels;
+end;
+
+procedure TBarcodeScanner.SetDataBits(AValue: Integer);
+begin
+  FDataBits := EnsureRange(AValue, 5, 8);
+  UpdateChannels;
+end;
+
+procedure TBarcodeScanner.SetParity(AValue: TSerialParity);
+begin
+  FParity := AValue;
+  UpdateChannels;
+end;
+
+procedure TBarcodeScanner.SetStopBits(AValue: TSerialStopBits);
+begin
+  FStopBits := AValue;
+  UpdateChannels;
+end;
+
+procedure TBarcodeScanner.SetNetworkAddress(const AValue: string);
+begin
+  var Host, Port: string;
+  { ':5000' is right only with NetworkListens, which may be set after it }
+  if (AValue.Trim <> '') and not ReadScannerAddress(AValue, False, Host, Port) then
+    raise EBarcodeScannerError.Create(SRes(@SBarcodeScannerAddress, [AValue]));
+  FNetworkAddress := AValue.Trim;
+  UpdateChannels;
+end;
+
+procedure TBarcodeScanner.SetNetworkListens(AValue: Boolean);
+begin
+  FNetworkListens := AValue;
+  UpdateChannels;
+end;
+
+function TBarcodeScanner.ConnectionState(AConnection: TBarcodeScanSource): TScanChannelState;
+begin
+  Result := ccsClosed;
+  if AConnection <> bssKeyboard then
+  begin
+    if Assigned(FChannels[AConnection]) then
+      Result := TSharedChannel(FChannels[AConnection]).FChannel.State;
+    Exit;
+  end;
+  if not Hears(bssKeyboard, '') then
+    Exit;
+  Result := ccsReady;
+  if DeviceIds = nil then
+    Exit;
+  for var Name in KeyboardNames do
+    if RegisteredId(Name) <> '' then
+      Exit;
+  Result := ccsWaiting;
+end;
+
+function TBarcodeScanner.ConnectionStateText(AConnection: TBarcodeScanSource): string;
+begin
+  Result := '';
+  if Assigned(FChannels[AConnection]) then
+    Result := TSharedChannel(FChannels[AConnection]).FChannel.StateText
+  else if (AConnection = bssKeyboard) and (ConnectionState(bssKeyboard) = ccsWaiting) then
+    Result := SRes(@SBarcodeScannerNotPlugged);
+end;
+
 class function TBarcodeScanner.GetKeyboardDevices: TArray<string>;
 begin
   Result := Copy(DeviceIds);
@@ -1158,12 +1574,52 @@ begin
   Result := Assigned(KeyWatch) and Assigned(KeyWatch.FLearner);
 end;
 
-class function TBarcodeScanner.ConnectedKeyboards: TArray<string>;
+function HidD_GetProductString(ADevice: THandle; ABuffer: Pointer; ASize: Cardinal): Boolean; stdcall;
+  external 'hid.dll' name 'HidD_GetProductString';
+
+{ what the device calls itself; '' when it does not say (one of PS/2) }
+function ProductName(const ADevice: string): string;
+begin
+  Result := '';
+  { without asking for reading: Windows keeps the keyboards to itself }
+  var Device := CreateFileW(PWideChar(ADevice), 0, FILE_SHARE_READ or FILE_SHARE_WRITE, nil, OPEN_EXISTING, 0, 0);
+  if Device = INVALID_HANDLE_VALUE then
+    Exit;
+  var Text: array[0..127] of WideChar;
+  FillChar(Text, SizeOf(Text), 0);
+  if HidD_GetProductString(Device, @Text[0], SizeOf(Text) - SizeOf(WideChar)) then
+    Result := string(PWideChar(@Text[0])).Trim;
+  CloseHandle(Device);
+end;
+
+class function TBarcodeScanner.Devices: TArray<TScannerDevice>;
 begin
   Result := nil;
+  var Device: TScannerDevice;
+  Device.Connection := bssKeyboard;
   for var Name in KeyboardNames do
     if Name <> '' then
-      Result := Result + [IdOf(Name)];
+    begin
+      Device.Id := IdOf(Name);
+      Device.Name := ProductName(Name);
+      if Device.Name = '' then
+        Device.Name := Device.Id;
+      Result := Result + [Device];
+    end;
+  Device.Connection := bssSerial;
+  for var Name in TSerialPort.PortNames do
+  begin
+    Device.Id := Name;
+    Device.Name := Name;
+    Result := Result + [Device];
+  end;
+  Device.Connection := bssPointOfService;
+  for var Scanner in TPosScannerChannel.Scanners do
+  begin
+    Device.Id := Scanner.Id;
+    Device.Name := Scanner.Name;
+    Result := Result + [Device];
+  end;
 end;
 
 procedure TBarcodeScanner.UseKeys(const AKeys: TScannerKeys);
@@ -1209,6 +1665,9 @@ end;
 
 initialization
   ScannerResStrings[0].Res := @SBarcodeScannerNoInput; ScannerResStrings[0].Name := 'SBarcodeScannerNoInput';
+  ScannerResStrings[1].Res := @SBarcodeScannerPortDiffers; ScannerResStrings[1].Name := 'SBarcodeScannerPortDiffers';
+  ScannerResStrings[2].Res := @SBarcodeScannerAddress; ScannerResStrings[2].Name := 'SBarcodeScannerAddress';
+  ScannerResStrings[3].Res := @SBarcodeScannerNotPlugged; ScannerResStrings[3].Name := 'SBarcodeScannerNotPlugged';
   RegisterLangStrings('Vcl.BarcodeScanner', ScannerResStrings);
 
 finalization

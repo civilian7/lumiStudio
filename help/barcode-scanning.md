@@ -12,6 +12,62 @@ end;
 
 `AScan`에는 글(`Text`), 바코드 종류(`Kind`, 스캐너가 알려 줄 때만), 어느 스캐너인지(`Device`)가 들어 있습니다.
 
+## 연결 방식 고르기
+
+스캐너는 같은 물건이라도 설정에 따라 여러 방식으로 연결됩니다. 어느 방식이든 `OnScan`으로 오고, `AScan.Source`가 방식을 알려 줍니다.
+
+| 스캐너 설명서의 이름 | 지원 | 쓰는 법 |
+|---|---|---|
+| USB HID Keyboard, Keyboard Wedge, USB-KBD, HID-KBW, 블루투스 HID | 됨 | 그대로 됩니다. [스캐너 등록](#스캐너-등록)을 권합니다. |
+| USB COM, USB CDC, USB Serial, Virtual COM, RS-232, 블루투스 SPP | 됨 | `Port`에 `COM3` 같은 이름을 적습니다. |
+| USB HID POS | 됨 | `Connections`에 `bssPointOfService`를 더합니다. |
+| 윈도우용 드라이버(Point of Service)가 있는 스캐너 | 됨 | `bssPointOfService`를 더합니다. |
+| TCP/IP, Ethernet(고정식 스캐너) | 됨 | `NetworkAddress`에 `192.168.0.50:2005`처럼 적습니다. |
+| OPOS, JavaPOS, IBM Hand-held, IBM Table-top, USB-OEM, SurePOS | 안 됨 | 제조사 드라이버가 있어야 하는 방식입니다. 위의 방식으로 바꿉니다. |
+| SNAPI, SSI, 그 밖의 제조사 전용 방식 | 안 됨 | 제조사 SDK가 있어야 합니다. 위의 방식으로 바꿉니다. |
+
+방식은 스캐너 설명서의 "USB Device Type"이나 "Interface" 장에 있는 설정 바코드를 찍어 바꿉니다. 바꾼 뒤에는 케이블을 뺐다 꽂습니다.
+
+- 처음이라면 키보드 방식으로 시작해 스캐너를 등록하세요. 설정 바코드를 찍을 일이 없습니다.
+- QR 코드의 한글이나 GS1 구분 문자를 정확히 받아야 하거나, 빨리 이어 찍는 일이 많다면 직렬 포트나 HID POS가 낫습니다. 키 입력을 거치지 않아 자판, 한글 입력, 포커스의 영향을 받지 않습니다.
+- 바코드 종류(`Kind`)까지 필요하면 HID POS로 바꾸거나 스캐너가 AIM 식별자를 붙이게 하고 `ReadAim`을 켭니다.
+- 원격 데스크톱에서는 키보드 방식에 `Prefix`를 쓰거나, 원격 연결 설정에서 COM 포트를 넘기고 직렬 포트로 받습니다.
+
+`TBarcodeScanner.Devices`는 지금 연결된 키보드, 직렬 포트, HID POS 스캐너를 돌려줍니다. 설정 화면에서 고르게 할 때 씁니다. `AScan.Device`로 여러 대를 구별합니다.
+
+### 직렬 포트
+
+```pascal
+BarcodeScanner1.BaudRate := 9600;    // USB의 가상 포트는 이 값을 보지 않습니다
+BarcodeScanner1.Port := 'COM3';
+```
+
+포트 이름은 장치 관리자의 "포트(COM & LPT)"에 있습니다. 바코드 하나의 끝은 Enter(CR), 줄 바꿈(LF), ETX로 알고, 아무것도 붙이지 않는 스캐너라면 0.25초 동안 조용할 때 끝난 것으로 봅니다. 한글은 UTF-8과 EUC-KR(CP949)을 모두 읽습니다. 여러 폼에서 같은 포트를 적어도 됩니다.
+
+### HID POS
+
+윈도우가 스캐너로 알아보는 방식입니다. 꽂힌 스캐너를 스스로 찾고 여러 대도 함께 받습니다. 장치 관리자에 "POS HID Barcode scanner"로 나옵니다. 한 번에 한 프로그램만 쓸 수 있어서 기본으로 꺼 두었습니다. 이 프로그램이 앞에 있을 때 가져오고, 뒤에 있을 때 다른 프로그램이 달라고 하면 내어 줍니다.
+
+### 네트워크
+
+스캐너가 서버면 `NetworkAddress`에 스캐너의 주소와 포트를 적습니다. 스캐너가 PC로 접속하는 설정이면 `NetworkListens`를 켜고 `NetworkAddress`에 `:5000`처럼 받을 포트만 적습니다. 이때 윈도우가 방화벽을 물을 수 있고, 그 포트에 닿는 누구나 값을 보낼 수 있으므로 믿을 수 있는 네트워크에서만 쓰세요. 고정식 스캐너는 TCP/IP 출력이 꺼져 나오는 것이 많으니 제조사 설정 프로그램에서 켭니다.
+
+### 끊겼을 때
+
+케이블이 빠지거나 스캐너가 꺼지면 다시 나타날 때까지 기다렸다가 스스로 잇습니다. 화면에 보여 주려면 `OnConnectionChange`를 씁니다.
+
+```pascal
+procedure TForm1.BarcodeScanner1ConnectionChange(ASender: TObject; AConnection: TBarcodeScanSource);
+begin
+  if BarcodeScanner1.ConnectionState(AConnection) = ccsReady then
+    StatusLabel.Caption := ''
+  else
+    StatusLabel.Caption := BarcodeScanner1.ConnectionStateText(AConnection);
+end;
+```
+
+키보드 방식은 이 이벤트로 알리지 않습니다. 등록한 스캐너가 꽂혀 있는지는 `ConnectionState(bssKeyboard)`로 묻습니다.
+
 ## 키보드 방식
 
 USB로 꽂거나 블루투스로 연결하면 바로 글자가 쳐지는 스캐너는 윈도우에 키보드로 보입니다. 사람이 친 것과 가르는 방법은 세 가지이고 위에 적은 것일수록 확실합니다.

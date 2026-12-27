@@ -9,6 +9,8 @@ package vclbarcode;
 requires
   rtlwin,
   rtl,
+  { serial ports }
+  rtlwinx,
   dbrtl,
   vcl,
   vclctrls,
