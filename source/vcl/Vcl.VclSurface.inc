@@ -356,6 +356,10 @@
     { the scale the control is measured at: DIPs (96); the target scales }
     property CurrentPPI: Integer read GetCurrentPPI;
     property ControlStyle: TControlStyle read FControlStyle write SetControlStyle;
+    { Delphi's. What changes here: csLButtonDown and csClicked (the left button went down on it; csClicked with
+      csClickEvents - taken out before the button comes up there is no Click), csAligning (its children are being laid
+      out) and csPaintCopy (PaintTo draws it, with csReplicatable). The others are never set }
+    property ControlState: TControlState read FControlState write FControlState;
     property Font: TFont read FFont write SetFont;
     property ShowHint: Boolean read FShowHint write FShowHint;
     property DoubleBuffered: Boolean read FDoubleBuffered write FDoubleBuffered;
@@ -364,10 +368,6 @@
     { VCL's GDI canvas, on a screen-compatible memory DC: SC measures text with it }
     property Canvas: Vcl.Graphics.TCanvas read GetCanvas;
     { integer geometry as the class's own properties, so a descendant that
-    { Delphi's. What changes here: csLButtonDown and csClicked (the left button went down on it; csClicked with
-      csClickEvents - taken out before the button comes up there is no Click), csAligning (its children are being laid
-      out) and csPaintCopy (PaintTo draws it, with csReplicatable). The others are never set }
-    property ControlState: TControlState read FControlState write FControlState;
       republishes them (property Width;) keeps VCL's Integer (the helper's
       cannot be republished); published, as VCL's TControl has them: the
       inspector and the form file see them }
@@ -798,6 +798,8 @@ begin
   if AButton = mbLeft then
   begin
     Include(FControlState, csLButtonDown);
+    if csClickEvents in FControlStyle then
+      Include(FControlState, csClicked);
   end;
   MouseDown(AButton, AShift, Round(X), Round(Y));
   if (AButton = mbLeft) and (FDragMode = dmAutomatic) and not (ssDouble in AShift) and CanDragFrom(Round(X), Round(Y)) then
@@ -806,8 +808,6 @@ end;
 
 procedure CONTROL_SURFACE_CLASS.MouseButtonUp(AButton: TMouseButton; X, Y: Single; AShift: TShiftState);
 begin
-    if csClickEvents in FControlStyle then
-      Include(FControlState, csClicked);
   var WasDown := (AButton = mbLeft) and (csClicked in FControlState);
   if AButton = mbLeft then
     FControlState := FControlState - [csLButtonDown, csClicked];
@@ -939,7 +939,7 @@ procedure CONTROL_SURFACE_CLASS.WMKeyDown(var Message: TWMKeyDown);
 begin
   DoKeyDown(Message);
   { for the window that sent it here; nothing of this control is touched any more, it may be gone }
-  KeyNotUsed := Key;
+  KeyNotUsed := Message.CharCode;
 end;
 
 procedure CONTROL_SURFACE_CLASS.WMSysKeyDown(var Message: TWMKeyDown);
@@ -954,10 +954,9 @@ end;
 function CONTROL_SURFACE_CLASS.DoKeyDown(var Message: TWMKey): Boolean;
 begin
   var Key: Word := Message.CharCode;
-  KeyDown(Key, KeyDataToShiftState(Message.KeyData) + [ssAlt]);
+  KeyDown(Key, KeyDataToShiftState(Message.KeyData));
   Message.CharCode := Key;
-  { taken when KeyDown cleared it }
-  Message.Result := if Key = 0 then 1 else 0;
+  Result := Key = 0;
 end;
 
 procedure CONTROL_SURFACE_CLASS.WMKeyUp(var Message: TWMKeyUp);
@@ -1190,6 +1189,10 @@ begin
   Clip.right := inherited Width;
   Clip.bottom := inherited Height;
   Target.PushAxisAlignedClip(Clip, D2D1_ANTIALIAS_MODE_ALIASED);
+  { a control painted while another paints (the ground DrawParentBackground asks for) gives the frame back }
+  var OuterPaint := FPaintTarget;
+  var OuterDC: HDC;
+  var OuterFrame := Vcl.Graphics.PaintFrameNow(OuterDC);
   FPaintTarget := Target;
   { the control's Canvas.Handle stands for this frame while it paints }
   var FrameDC := TDrawnCanvas(GetCanvas).DeviceContext;
@@ -1197,8 +1200,8 @@ begin
   try
     PaintWindow(0);
   finally
-    Vcl.Graphics.SetPaintFrame(0, nil);
-    FPaintTarget := nil;
+    Vcl.Graphics.SetPaintFrame(OuterDC, OuterFrame);
+    FPaintTarget := OuterPaint;
     Target.PopAxisAlignedClip;
     Target.SetTransform(Old);
   end;
@@ -1235,11 +1238,13 @@ begin
     Exit;
   end;
   FInAlign := True;
+  Include(FControlState, csAligning);
   try
     var R := Rect(0, 0, Round(inherited Width), Round(inherited Height));
     AdjustClientRect(R);
     AlignControls(nil, R);
   finally
+    Exclude(FControlState, csAligning);
     FInAlign := False;
   end;
 end;
@@ -1253,13 +1258,11 @@ end;
 
 {$IFNDEF CONTROL_SURFACE_FORM}
 procedure CONTROL_SURFACE_CLASS.SetConstraints(AValue: TSizeConstraints);
-  Include(FControlState, csAligning);
 begin
   FConstraints.Assign(AValue);
 end;
 
 {$ENDIF}
-    Exclude(FControlState, csAligning);
 procedure CONTROL_SURFACE_CLASS.SetAlignWithMargins(AValue: Boolean);
 begin
   if FAlignWithMargins <> AValue then

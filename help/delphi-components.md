@@ -176,6 +176,8 @@ Reading `Handle` of any `Canvas` puts its changed font, brush and pen on the dev
   `KeyPreview`.
 - **Border:** `BorderStyle` of an edit is a `TBorderStyle` (`bsNone` or `bsSingle`), as in Delphi. The kind of line, dashed or an
   underline, is `BorderLine`.
+- **What the parent paints:** `StyleServices.DrawParentBackground` with the control's `Handle` draws what the controls behind it
+  paint, with their pictures. Other controls lying on them are left out.
 - **Speed buttons:** `Margin` is counted from the edge the picture is at and `Spacing` lies between picture and caption. With
   `Margin` at -1 the content begins at the left, where Delphi puts it in the middle. The caption keeps 4 units of its own.
 - **`Screen`'s fonts:** `MenuFont`, `HintFont`, `IconFont`, `MessageFont` and `CaptionFont` are Windows' own, at 96 DPI. Writing to

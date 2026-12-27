@@ -72,6 +72,15 @@ type
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
   end;
 
+  { lets its parent show through, as an old button does }
+  TSeeThrough = class(TCustomControl)
+  private
+    FDrawn: Boolean;
+  protected
+    procedure Paint; override;
+    function PaintsWithGdi: Boolean; override;
+  end;
+
   TPagesAccess = class(TPageControl);
 
   TControlNamesTests = class(TTestCase)
@@ -86,6 +95,8 @@ type
     procedure KeyWasPressed(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure PopsUp(Sender: TObject);
     function NewPages: TPageControl;
+    { the form has a target once it was painted }
+    procedure PaintForm;
     function Shot(AControl: TCustomWinControl): TBitmap;
     { the first and last column that is not the button's ground }
     procedure InkOf(AControl: TCustomWinControl; out AFirst, ALast: Integer);
@@ -115,6 +126,8 @@ type
     procedure ControlState_FollowsTheButton;
     procedure ControlState_WhileItIsCopied;
     procedure StyleColors_AreTheSystems;
+    procedure ParentBackground_IsWhatTheParentPaints;
+    procedure ParentBackground_OnlyIfTransparent;
   end;
 
 implementation
@@ -164,6 +177,16 @@ procedure TChildPainter.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y
 begin
   inherited;
   FState := ControlState;
+end;
+
+function TSeeThrough.PaintsWithGdi: Boolean;
+begin
+  Result := True;
+end;
+
+procedure TSeeThrough.Paint;
+begin
+  FDrawn := StyleServices.DrawParentBackground(Handle, Canvas.Handle, nil, False);
 end;
 
 { TControlNamesTests }
@@ -224,6 +247,17 @@ begin
   Result.AddTab('two');
   Result.ActiveTabIndex := 0;
   FForm.HandleNeeded;
+end;
+
+procedure TControlNamesTests.PaintForm;
+begin
+  var Drawn := TBitmap.Create;
+  try
+    Drawn.SetSize(FForm.Width, FForm.Height);
+    FForm.PaintTo(Drawn.Canvas, 0, 0);
+  finally
+    Drawn.Free;
+  end;
 end;
 
 function TControlNamesTests.Shot(AControl: TCustomWinControl): TBitmap;
@@ -676,6 +710,72 @@ begin
   Chk.IsTrue(StyleServices.GetStyleColor(scPanel) = clBtnFace, 'a panel');
   Chk.IsTrue(StyleServices.GetStyleColor(scWindow) = clBtnFace, 'a form');
   Chk.IsTrue(StyleServices.GetStyleColor(scBorder) = clBtnShadow, 'a border');
+end;
+
+procedure TControlNamesTests.ParentBackground_IsWhatTheParentPaints;
+begin
+  var Host := TRedPanel.Create(FForm);
+  Host.Parent := FForm;
+  Host.SetBounds(20, 20, 200, 100);
+  var Child := TSeeThrough.Create(FForm);
+  Child.Parent := Host;
+  Child.SetBounds(40, 10, 60, 40);
+  FForm.HandleNeeded;
+  PaintForm;
+
+  var Drawn := Shot(Child);
+  try
+    Chk.IsTrue(Child.FDrawn, 'drawn while the frame is painted');
+    Chk.IsTrue(Drawn.Canvas.Pixels[5, 5] = clRed, 'the parent''s color');
+    Chk.IsTrue(Drawn.Canvas.Pixels[15, 5] = clBlue, 'and its picture at that place');
+    Chk.IsTrue(Drawn.Canvas.Pixels[25, 5] = clRed, 'after it');
+  finally
+    Drawn.Free;
+  end;
+
+  { outside of painting, a part of it }
+  Drawn := TBitmap.Create;
+  try
+    Drawn.PixelFormat := pf32bit;
+    Drawn.SetSize(60, 40);
+    Drawn.Canvas.Brush.Color := clWhite;
+    Drawn.Canvas.FillRect(Rect(0, 0, 60, 40));
+    var Part := Rect(10, 10, 30, 20);
+    Chk.IsTrue(StyleServices.DrawParentBackground(Child.Handle, Drawn.Canvas.Handle, nil, False, @Part), 'a part');
+    Chk.IsTrue(Drawn.Canvas.Pixels[12, 12] = clBlue, 'at its place');
+    Chk.IsTrue(Drawn.Canvas.Pixels[25, 12] = clRed, 'and beside');
+    Chk.IsTrue(Drawn.Canvas.Pixels[5, 5] = clWhite, 'only there');
+  finally
+    Drawn.Free;
+  end;
+end;
+
+procedure TControlNamesTests.ParentBackground_OnlyIfTransparent;
+begin
+  var Host := TRedPanel.Create(FForm);
+  Host.Parent := FForm;
+  Host.SetBounds(20, 20, 200, 100);
+  var Child := TSeeThrough.Create(FForm);
+  Child.Parent := Host;
+  Child.SetBounds(0, 0, 40, 40);
+  FForm.HandleNeeded;
+  PaintForm;
+  var Drawn := TBitmap.Create;
+  try
+    Drawn.PixelFormat := pf32bit;
+    Drawn.SetSize(40, 40);
+    var Button := StyleServices.GetElementDetails(tbPushButtonNormal);
+    Chk.IsTrue(StyleServices.HasTransparentParts(Button), 'a button has round corners');
+    Chk.IsTrue(StyleServices.DrawParentBackground(Child.Handle, Drawn.Canvas.Handle, Button, True), 'so it is drawn');
+    Chk.IsTrue(Drawn.Canvas.Pixels[5, 5] = clRed, 'the parent');
+    var Solid := StyleServices.GetElementDetails(thHeaderItemNormal);
+    if not StyleServices.HasTransparentParts(Solid) then
+      Chk.IsFalse(StyleServices.DrawParentBackground(Child.Handle, Drawn.Canvas.Handle, Solid, True, Rect(0, 0, 9, 9)),
+        'a solid one is not');
+    Chk.IsFalse(StyleServices.DrawParentBackground(0, Drawn.Canvas.Handle, nil, False), 'no window');
+  finally
+    Drawn.Free;
+  end;
 end;
 
 initialization

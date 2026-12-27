@@ -1081,6 +1081,18 @@ type
     function GetTextExtent(DC: HDC; const Details: TThemedElementDetails; const AText: string; Flags: TTextFormat;
       out ExtentRect: TRect; DPI: Integer = 0): Boolean;
     function HasTransparentParts(const Details: TThemedElementDetails): Boolean;
+    { what is under a control, drawn on Target: for a control that lets its parent show through. Window is the control's
+      Handle, Bounds the place in the control (nil: all of it), at the same place on Target. A control has no window to
+      ask here: what the controls it is in paint is painted, without the other controls on them. Any other window is
+      asked as Windows does. OnlyIfTransparent: only when the part of Details lets something through. False: nothing was
+      drawn, also before the form has been painted once }
+    function DrawParentBackground(Window: HWND; Target: HDC; const Details: TThemedElementDetails;
+      OnlyIfTransparent: Boolean; const Bounds: TRect): Boolean; overload;
+    function DrawParentBackground(Window: HWND; Target: HDC; const Details: TThemedElementDetails;
+      OnlyIfTransparent: Boolean; Bounds: PRect = nil): Boolean; overload;
+    { without a part (nil) it is always drawn }
+    function DrawParentBackground(Window: HWND; Target: HDC; Details: PThemedElementDetails;
+      OnlyIfTransparent: Boolean; Bounds: PRect = nil): Boolean; overload;
     { the system color such a ground has }
     function GetStyleColor(Color: TStyleColor): TColor;
     { the system color such a text has }
@@ -3960,6 +3972,32 @@ function TCustomStyleServices.HasTransparentParts(const Details: TThemedElementD
 begin
   var Handle := Theme[Details.Element];
   Result := (Handle <> 0) and IsThemeBackgroundPartiallyTransparent(Handle, Details.Part, Details.State);
+end;
+
+function TCustomStyleServices.DrawParentBackground(Window: HWND; Target: HDC; const Details: TThemedElementDetails;
+  OnlyIfTransparent: Boolean; const Bounds: TRect): Boolean;
+begin
+  Result := DrawParentBackground(Window, Target, @Details, OnlyIfTransparent, @Bounds);
+end;
+
+function TCustomStyleServices.DrawParentBackground(Window: HWND; Target: HDC; const Details: TThemedElementDetails;
+  OnlyIfTransparent: Boolean; Bounds: PRect): Boolean;
+begin
+  Result := DrawParentBackground(Window, Target, @Details, OnlyIfTransparent, Bounds);
+end;
+
+function TCustomStyleServices.DrawParentBackground(Window: HWND; Target: HDC; Details: PThemedElementDetails;
+  OnlyIfTransparent: Boolean; Bounds: PRect): Boolean;
+begin
+  if OnlyIfTransparent and Assigned(Details) and not HasTransparentParts(Details^) then
+    Exit(False);
+  var Control := FindControl(Window);
+  if Assigned(Control) and Assigned(Control.WindowControl) and (Control.WindowControl <> Control) then
+  begin
+    var Place := if Assigned(Bounds) then Bounds^ else Control.ClientRect;
+    Exit(Control.WindowControl.PaintGroundTo(Control, Target, Place));
+  end;
+  Result := (Window <> 0) and Succeeded(DrawThemeParentBackground(Window, Target, Bounds));
 end;
 
 function TCustomStyleServices.GetStyleColor(Color: TStyleColor): TColor;

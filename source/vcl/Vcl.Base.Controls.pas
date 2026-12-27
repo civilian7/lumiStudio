@@ -571,6 +571,10 @@ type
     procedure RequestPaint;
     { AControl, one of this window's or the window itself, onto a device context now: see the VCL surface's PaintTo }
     procedure PaintControlTo(AControl: TControl; ADC: HDC; X, Y: Integer);
+    { the picture under AControl - what the controls it is in paint, from the outermost in, without their children -
+      onto a device context, ABounds being AControl's coordinates and the device context's too. Also while the window is
+      painted. False: nothing was drawn, the window has not been painted yet }
+    function PaintGroundTo(AControl: TControl; ADC: HDC; const ABounds: TRect): Boolean;
     { device pixels per control unit (DPI / 96) }
     function Scale: Single;
     { The design host's hook; nil in an application. }
@@ -2392,6 +2396,71 @@ begin
   if FRendering then
     raise EInvalidOperation.Create('PaintControlTo while the window is painted');
   RenderInto(AControl, ADC, X, Y);
+end;
+
+function TWinControl.PaintGroundTo(AControl: TControl; ADC: HDC; const ABounds: TRect): Boolean;
+
+  { outermost first }
+  procedure PaintIn(ACanvas: TCanvas; AAncestor: TControl; ALeft, ATop: Single);
+  begin
+    if AAncestor <> Self then
+      PaintIn(ACanvas, AAncestor.Parent, ALeft, ATop);
+    var Left, Top: Single;
+    AAncestor.WindowOrigin(Left, Top);
+    ACanvas.SetOrigin(Left - ALeft, Top - ATop);
+    ACanvas.PushClip(0, 0, AAncestor.FWidth, AAncestor.FHeight);
+    try
+      AAncestor.Paint(ACanvas);
+    finally
+      ACanvas.SetOrigin(Left - ALeft, Top - ATop);
+      ACanvas.PopClip;
+    end;
+  end;
+
+begin
+  Result := False;
+  if (FTarget = nil) or (AControl = nil) or (AControl = Self) or ABounds.IsEmpty then
+    Exit;
+  var Extent := Default(D2D_SIZE_F);
+  Extent.width := ABounds.Width;
+  Extent.height := ABounds.Height;
+  var Pixels := Default(D2D_SIZE_U);
+  Pixels.width := ABounds.Width;
+  Pixels.height := ABounds.Height;
+  var PixelFormat := Default(D2D1_PIXEL_FORMAT);
+  PixelFormat.format := DXGI_FORMAT_B8G8R8A8_UNORM;
+  PixelFormat.alphaMode := D2D1_ALPHA_MODE_IGNORE;
+  var Target: ID2D1BitmapRenderTarget := nil;
+  if Failed(FTarget.CreateCompatibleRenderTarget(@Extent, @Pixels, @PixelFormat,
+    D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_GDI_COMPATIBLE, Target)) then
+    Exit;
+  var Interop := Target as ID2D1GdiInteropRenderTarget;
+  var Left, Top: Single;
+  AControl.WindowOrigin(Left, Top);
+  { a canvas of its own: the window's may be in the middle of its frame }
+  var GroundCanvas := TCanvas.Create;
+  var WasRendering := FRendering;
+  UILock;
+  try
+    FRendering := True;
+    GroundCanvas.Attach(Target);
+    Target.BeginDraw;
+    try
+      PaintIn(GroundCanvas, AControl.Parent, Left + ABounds.Left, Top + ABounds.Top);
+      var TargetDC: HDC := 0;
+      if Succeeded(Interop.GetDC(D2D1_DC_INITIALIZE_MODE_COPY, TargetDC)) then
+      begin
+        Result := BitBlt(ADC, ABounds.Left, ABounds.Top, ABounds.Width, ABounds.Height, TargetDC, 0, 0, SRCCOPY);
+        Interop.ReleaseDC(nil);
+      end;
+    finally
+      Target.EndDraw(nil, nil);
+    end;
+  finally
+    FRendering := WasRendering;
+    UIUnlock;
+    GroundCanvas.Free;
+  end;
 end;
 
 { the window onto its screen; with AOnly, that control onto ADC instead }
