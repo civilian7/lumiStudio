@@ -161,6 +161,8 @@ begin
     FreeAndNil(FTimer);
     WhenLast := nil;
     HoldKey(VK_SHIFT, False);
+    HoldKey(VK_CONTROL, False);
+    HoldKey(VK_MENU, False);
   end;
   AssertFalse('what was open is closed by the keys', FStep >= 100);
 end;
@@ -175,8 +177,10 @@ end;
 
 procedure TKeyTestCase.NextStep(Sender: TObject);
 const
-  NAMES: array[0..9] of string = ('TAB', 'SHIFT+TAB', 'ENTER', 'ESC', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'F4', 'CTRL+ENTER');
-  CODES: array[0..9] of Word = (VK_TAB, VK_TAB, VK_RETURN, VK_ESCAPE, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_F4, VK_RETURN);
+  NAMES: array[0..13] of string = ('TAB', 'SHIFT+TAB', 'ENTER', 'ESC', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'F4', 'CTRL+ENTER',
+    'SHIFT+RIGHT', 'T', 'F2', 'CTRL+TAB');
+  CODES: array[0..13] of Word = (VK_TAB, VK_TAB, VK_RETURN, VK_ESCAPE, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_F4, VK_RETURN,
+    VK_RIGHT, Ord('T'), VK_F2, VK_TAB);
 begin
   Inc(FStep);
   if FStep > Length(FSteps) then
@@ -201,12 +205,20 @@ begin
     Exit;
   end;
   Step := Copy(Step, 2, Length(Step) - 2);
+  if Step = 'ALT+DOWN' then
+  begin
+    PostMessage(Target, WM_SYSKEYDOWN, VK_DOWN, FIRST_DOWN or (1 shl 29));
+    HoldKey(VK_MENU, True);
+    Exit;
+  end;
+  HoldKey(VK_MENU, False);
   if Pos('ALT+', Step) = 1 then
   begin
     PostMessage(Target, WM_SYSCHAR, Ord(Step[5]), FIRST_DOWN);
     Exit;
   end;
   HoldKey(VK_SHIFT, Pos('SHIFT+', Step) = 1);
+  HoldKey(VK_CONTROL, Pos('CTRL+', Step) = 1);
   for var I := 0 to High(NAMES) do
     if NAMES[I] = Step then
     begin

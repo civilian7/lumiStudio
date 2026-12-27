@@ -235,6 +235,8 @@ type
     procedure ShowPalette;
   protected
     procedure DoClick; override;
+    /// <summary>F4 와 Alt+↓ 도 누른 것과 같다 — 콤보처럼 연다.</summary>
+    procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -1236,6 +1238,18 @@ begin
   begin
     FShowText := AValue;
     Invalidate;
+  end;
+end;
+
+procedure TColorButton.KeyDown(var AKey: Word; AShift: TShiftState);
+begin
+  inherited;
+
+  if ((AKey = VK_F4) and (AShift * [ssShift, ssCtrl, ssAlt] = [])) or
+    ((AKey = VK_DOWN) and (AShift * [ssShift, ssCtrl, ssAlt] = [ssAlt])) then
+  begin
+    AKey := 0;
+    DoClick;
   end;
 end;
 

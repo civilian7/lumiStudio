@@ -43,6 +43,7 @@ uses
   Vcl.Timers,
   System.Value,
   System.Voice,
+  Vcl.FieldKeys,
   Vcl.Color;
 {$ENDREGION}
 
@@ -132,6 +133,7 @@ type
     FDensity: TDensity;
     FDispatcher: TLinkDispatcher;
     FKeyEntry: TKeyEntry;
+    FFieldKeys: TFieldKeys;
     FErrorCode: Integer;
     FErrorMessage: string;
     FGroupName: string;
@@ -164,6 +166,7 @@ type
     FOnCaptionSettings: TNotifyEvent;
     FOnValidate: TFormValidateEvent;
 
+    function  GetFieldKeys: TFieldKeys;
     function  GetActiveMDIChild: TCustomForm;
     function  GetMdiClient: TMdiClient;
     function  GetMDIAreaRect: TRect;
@@ -342,6 +345,11 @@ type
     procedure CreateControls; virtual;
     procedure FormBuilt; override;
   public
+    /// <summary>
+    ///   이 폼(과 이 폼 안에 앉힌 폼)의 칸을 채우는 동안 앱이 뜻을 정한 키 — 코드 도움, 앞줄 복사 같은 것.
+    ///   모든 폼에 두루 쓰는 것은 <c>Application.FieldKeys</c> 에 둔다.
+    /// </summary>
+    property FieldKeys: TFieldKeys read GetFieldKeys;
     /// <summary>지금 <see cref="KeyEntry"/> 가 켜져 있는가 — 앱이나 바깥 폼을 따르는 것까지.</summary>
     function UsesKeyEntry: Boolean;
     /// <summary>델파이의 <c>TCustomForm.Designer</c> — 이 폼을 디자인하는 디자이너. 디자인 중이 아니면 <c>nil</c>.</summary>
@@ -1327,6 +1335,11 @@ function GetParentForm(AControl: TWinControl; ATopForm: Boolean = True): TCustom
 
 /// <summary>AControl 이 <see cref="TCustomForm.KeyEntry"/> 를 켠 폼에 있는가.</summary>
 function UsesKeyEntry(AControl: Vcl.Base.Controls.TControl): Boolean;
+/// <summary>
+///   <paramref name="AControl"/> 에 포커스가 있을 때 사람이 채우고 있는 칸 — 격자의 칸을 고치는 편집기면 그 격자,
+///   여러 컨트롤로 된 칸이면 그 바깥 것. 단추처럼 값을 넣지 않는 것이면 <c>nil</c>.
+/// </summary>
+function EntryFieldOf(AControl: Vcl.Base.Controls.TControl): Vcl.Base.Controls.TControl;
 /// <summary><see cref="GetParentForm"/> 과 같되 폼이 없으면 예외를 낸다.</summary>
 function ValidParentForm(AControl: TWinControl; ATopForm: Boolean = True): TCustomForm;
 
@@ -1909,6 +1922,52 @@ begin
   Result := Assigned(LForm) and LForm.UsesKeyEntry;
 end;
 
+function EntryFieldOf(AControl: Vcl.Base.Controls.TControl): Vcl.Base.Controls.TControl;
+begin
+  Result := if Assigned(AControl) and AControl.TakesEntry then AControl else nil;
+  while Assigned(AControl) and not (AControl is Vcl.Base.Controls.TWinControl) do
+  begin
+    if AControl.TabStop and AControl.CanFocus and AControl.TakesEntry then
+    begin
+      Result := AControl;
+    end;
+
+    AControl := AControl.Parent;
+  end;
+end;
+
+{ Vcl.Base.Forms.FieldKeyPresser }
+function PressFieldKey(AForm: Vcl.Base.Forms.TForm; AShortCut: TShortCut; ARepeated: Boolean): Boolean;
+begin
+  Result := False;
+  { 열린 목록이나 메뉴의 키는 그것의 것이다 }
+  if HasActivePopupControl or HasActivePopup or (csDesigning in AForm.ComponentState) then
+  begin
+    Exit;
+  end;
+
+  var LField := EntryFieldOf(AForm.FocusedControl);
+  if not Assigned(LField) then
+  begin
+    Exit;
+  end;
+
+  { 안쪽 폼의 것부터 }
+  var LForm := InnermostForm(LField);
+  while Assigned(LForm) do
+  begin
+    var LOuter := InnermostForm(LForm.Parent);
+    if Assigned(LForm.FFieldKeys) and LForm.FFieldKeys.Press(LField, AShortCut, ARepeated) then
+    begin
+      Exit(True);
+    end;
+
+    LForm := LOuter;
+  end;
+
+  Result := Application.FieldKeys.Press(LField, AShortCut, ARepeated);
+end;
+
 { Vcl.Base.Controls.FinishEditBefore 가 부른다 }
 function FinishEditBeforeCommand(ACommand: TObject): Boolean;
 begin
@@ -2294,6 +2353,8 @@ end;
 
 destructor TCustomForm.Destroy;
 begin
+  FreeAndNil(FFieldKeys);
+
   { MDI 자식: 틀이 먼저 간다 — 작업 영역이 다음 창을 활성으로 만든다 }
   if Assigned(FMdiFrame) then
   begin
@@ -5152,6 +5213,16 @@ begin
   end;
 end;
 
+function TCustomForm.GetFieldKeys: TFieldKeys;
+begin
+  if not Assigned(FFieldKeys) then
+  begin
+    FFieldKeys := TFieldKeys.Create;
+  end;
+
+  Result := FFieldKeys;
+end;
+
 function TCustomForm.UsesKeyEntry: Boolean;
 begin
   if FKeyEntry <> keApplication then
@@ -6019,9 +6090,11 @@ initialization
   SetFramelessBandFunc(FramelessResizeBand);
   UserInputHook := StopCountdownsAt;
   EditFinisher := FinishEditBeforeCommand;
+  FieldKeyPresser := PressFieldKey;
 
 finalization
   EditFinisher := nil;
+  FieldKeyPresser := nil;
   UserInputHook := nil;
   SetFramelessBandFunc(nil);
   UnregisterLangStrings(FormsResStrings);

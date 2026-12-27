@@ -11,7 +11,7 @@ interface
 
 uses
   SysUtils, Classes, Types, System.Internal.SharedTypes, Generics.Collections, Win32.Foundation, Win32.UI.WindowsAndMessaging, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Controls,
-  System.Settings, System.AppInfo, System.Async, Vcl.UiThread;
+  System.Settings, System.AppInfo, System.Async, Vcl.FieldKeys, Vcl.UiThread;
 
 type
   { where ShowModal shows a form: a window of its own (the default, Delphi's), or inside the active window }
@@ -464,6 +464,7 @@ type
     FLastError: string;
     FUnattended: Boolean;
     FKeyEntry: Boolean;
+    FFieldKeys: TFieldKeys;
     FCommandsDoNotFinish: Boolean;
     FIgnoredInput: Integer;
     FInitialized: Boolean;
@@ -480,6 +481,7 @@ type
     procedure SetColorScheme(AValue: TColorScheme);
     procedure WakeMain(Sender: TObject);
     function GetFinishBeforeCommands: Boolean;
+    function GetFieldKeys: TFieldKeys;
     procedure SetFinishBeforeCommands(AValue: Boolean);
     procedure SetUnattended(AValue: Boolean);
     function GetTitle: string;
@@ -549,6 +551,9 @@ type
       (Vcl.Forms.TCustomForm.KeyEntry): Enter goes to the next field, Up and Down to the one above and below, Esc puts
       back what was typed. Off; a new project's program turns it on. }
     property KeyEntry: Boolean read FKeyEntry write FKeyEntry;
+    { The program's own keys while a field is being filled in, on every form (Vcl.FieldKeys). A form's own come first
+      (Vcl.Forms.TCustomForm.FieldKeys), then these, then the shortcuts of actions and the keys of the field }
+    property FieldKeys: TFieldKeys read GetFieldKeys;
     { On those forms a shortcut, a tool button and a menu item make what is being typed the value before they run, and
       do not run when it is none. True as made; one action is left out with its FinishesEdit }
     property FinishBeforeCommands: Boolean read GetFinishBeforeCommands
@@ -662,6 +667,10 @@ procedure EnableTaskWindows(AWindowList: TTaskWindowList);
 
 { The platform form whose window AWnd is (this program's, this thread's), or nil. }
 function FormOfWindow(AWnd: HWND): TForm;
+
+var
+  { Vcl.Forms': runs the entry of the field keys (TApplication.FieldKeys and the forms' own) for the focused field }
+  FieldKeyPresser: function(AForm: TForm; AShortCut: TShortCut; ARepeated: Boolean): Boolean;
 
 { The innermost form ShowModal shows on this thread in a window of its own, or nil. Known without an active window
   too (another program is in front, or the run is unattended). }
@@ -3902,6 +3911,13 @@ begin
   end;
 end;
 
+function TApplication.GetFieldKeys: TFieldKeys;
+begin
+  if not Assigned(FFieldKeys) then
+    FFieldKeys := TFieldKeys.Create;
+  Result := FFieldKeys;
+end;
+
 function TApplication.GetFinishBeforeCommands: Boolean;
 begin
   Result := not FCommandsDoNotFinish;
@@ -3943,6 +3959,10 @@ begin
       Code := Code or scCtrl;
     if ssAlt in Shift then
       Code := Code or scAlt;
+    { what the key means in the field being filled in, before what it means anywhere }
+    if Assigned(ActiveForm) and Assigned(FieldKeyPresser) and
+      FieldKeyPresser(ActiveForm, TShortCut(Code), M.lParam and (1 shl 30) <> 0) then
+      Exit(True);
     Result := ActionShortCut(ActiveForm, TShortCut(Code));
     if not Result and Assigned(ActiveForm) then
     begin
@@ -4061,6 +4081,7 @@ end;
 destructor TApplication.Destroy;
 begin
   FSettingsStores.Free;
+  FreeAndNil(FFieldKeys);
   FreeAndNil(FSecrets);
   FreeAndNil(FTasks);
   if FInstanceWindow <> 0 then

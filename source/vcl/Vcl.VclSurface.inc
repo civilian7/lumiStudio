@@ -1068,6 +1068,8 @@ begin
     edit's SpecialKeys, a combo with its list open) - not the default or cancel button }
   if Perform(CM_WANTSPECIALKEY, VK_RETURN, 0) <> 0 then Include(Result, wkEnter);
   if Perform(CM_WANTSPECIALKEY, VK_ESCAPE, 0) <> 0 then Include(Result, wkEscape);
+  { Tab for the control that has the focus alone (an edit's eskTab): a grid's cell editor goes to the next cell }
+  if Perform(CM_WANTSPECIALKEY, VK_TAB, 0) <> 0 then Include(Result, wkTab);
 end;
 
 procedure CONTROL_SURFACE_CLASS.EnabledChanged;

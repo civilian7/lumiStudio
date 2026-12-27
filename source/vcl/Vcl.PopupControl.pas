@@ -40,6 +40,7 @@ type
     FOpener: TControl;
     FFocusStays: Boolean;
     FOnTake: TProc;
+    FClosedByEsc: Boolean;
     { 오버레이로 뜬 창과, 뜨기 전에 그 창에서 포커스를 갖고 있던 컨트롤 }
     FHost: Vcl.Base.Controls.TWinControl;
     FFocusBefore: Vcl.Base.Controls.TControl;
@@ -128,8 +129,12 @@ type
     ///   가져가면 이어 친 글자가 칸이 아니라 팝업으로 간다.
     /// </summary>
     property FocusStays: Boolean read FFocusStays write FFocusStays;
+    /// <summary>뜰 때 포커스를 받을 안의 컨트롤. <see cref="CreatePopup"/> 에 준 것이고, 나중에 얹은 것이면 여기에 정한다.</summary>
+    property Content: TWinControl read FContent write FContent;
     /// <summary>Tab 이나 Alt+글자로 떠날 때 부른다 — 안에서 키로 골라 둔 것이 있으면 Enter 처럼 넣는다.</summary>
     property OnTake: TProc read FOnTake write FOnTake;
+    /// <summary>Esc 로 닫혔다.</summary>
+    property ClosedByEsc: Boolean read FClosedByEsc;
     /// <summary>닫기로 했지만 <c>ShowAt</c> 이 아직 돌아오지 않은 동안 참.</summary>
     property Closing: Boolean read FClosing;
     /// <summary>오버레이로 떠 있을 때 바깥을 누르면 닫는다(그 누름은 아래 컨트롤로 가지 않는다).</summary>
@@ -333,6 +338,7 @@ begin
 
   FContent := AContent;
   FClosing := False;
+  FClosedByEsc := False;
 
   BorderStyle := bsNone;
   FormStyle := fsStayOnTop;
@@ -808,6 +814,7 @@ begin
   // ESC 키 → 팝업 닫기. 모든 팝업 종류(달력·콤보 등)에 공통 적용
   if AMsg.CharCode = VK_ESCAPE then
   begin
+    FClosedByEsc := not FClosing;
     ClosePopup;
     AMsg.Result := 1;
     Exit;

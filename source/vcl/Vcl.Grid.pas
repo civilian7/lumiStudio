@@ -3214,6 +3214,15 @@ type
     /// <summary>붙여넣은 글을 셀에 둘 값으로 — 룩업 컬럼은 명칭을 코드로 되돌린다.</summary>
     function  PastedToStored(ACol: Integer; const AText: string): string;
     function  EditCellValue(ACol, ADataRow: Integer; const AValue: string): Boolean;
+    /// <summary>Tab 이나 Shift+Tab 으로 그리드를 떠난다 — 칸 이동이 끝난 자리, 또는 Ctrl 을 함께 눌렀을 때.</summary>
+    /// <returns>떠났으면 True. Ctrl 없이 끝에 닿은 것은 폼의 <c>KeyEntry</c> 가 켜져 있을 때만 떠난다.</returns>
+    function  LeaveByTab(AShift: TShiftState): Boolean;
+    /// <summary>Tab 으로 더 갈 칸이 없는가.</summary>
+    function  AtTabEnd(ABackwards: Boolean): Boolean;
+    /// <summary>F4·Alt+↓: 칸을 고치기 시작하고 그 편집기의 목록·달력·팔레트를 펼친다.</summary>
+    function  OpenCellByKey: Boolean;
+    /// <summary>지금 칸의 편집기가 펼칠 것을 가졌고 칸을 고칠 수 있는가.</summary>
+    function  OpensByKey: Boolean;
     // IEditTarget — 툴바·메뉴가 포커스된 컨트롤에 표준 편집을 시킬 때 쓴다.
     /// <summary>복사할 수 있고 편집이 허용될 때 참. 잘라내기는 행 삭제까지 하므로 편집이 막힌 그리드에서는 거짓이다.</summary>
     function  CanCut: Boolean;
@@ -3273,6 +3282,12 @@ type
     ///   이 결과를 쓴다 — 정렬·필터 상태에서 뷰 행을 그대로 넘기면 다른 레코드를 건드린다.
     /// </remarks>
     function  SelectedDataRows: TArray<Integer>;
+    /// <summary>
+    ///   지금 칸에 바로 윗줄의 값을 넣는다 — 사람이 친 것처럼 검증을 거치고 실행취소에 남는다. 치던 글은 그 값으로 바뀐다.
+    ///   키에 걸려면 <c>Application.FieldKeys</c> 에 둔다.
+    /// </summary>
+    /// <returns>들어갔으면 True. 첫 줄이거나 고칠 수 없는 칸이거나 검증이 거부하면 False.</returns>
+    function  CopyFromAbove: Boolean;
     /// <summary><see cref="BeginUpdate"/> 로 미뤄 둔 갱신을 수행합니다.</summary>
     procedure EndUpdate;
     /// <summary>지정한 자리에 빈 행을 끼워 넣습니다(내부 모드 전용).</summary>
@@ -4590,7 +4605,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-
+  Vcl.Forms,          { UsesKeyEntry }
   System.StrUtils,
   System.Json,
   System.JsonHelpers,
@@ -10923,12 +10938,23 @@ begin
         Exit;
       end;
 
+      if (FTabNavigatesOut or (ssCtrl in Shift)) and LeaveByTab(Shift + [ssCtrl]) then
+      begin
+        Key := 0;
+
+        Exit;
+      end;
+
       if ssShift in Shift then
       begin
         var LPrevCol := DisplayedColFrom(FCol, -1);
         if LPrevCol >= 0 then
         begin
           SetCol(LPrevCol);
+        end
+        else
+        begin
+          LeaveByTab(Shift);
         end;
       end
       else
@@ -10943,6 +10969,10 @@ begin
         begin
           SetCol(Max(0, DisplayedColFrom(-1, 1)));
           SetRow(FRow + 1);
+        end
+        else
+        begin
+          LeaveByTab(Shift);
         end;
       end;
       Key := 0;
@@ -17417,6 +17447,12 @@ begin
   { Ctrl+화살표 — Excel 규칙으로 데이터 블록의 끝까지 건너뛴다. 아래 case 는 건너뛰되
     행/열 적용·Shift 범위 확장은 그대로 타야 하므로 case 의 키만 비운다. }
   var LCaseKey := Key;
+  { 줄을 옮길 수 없는 그리드의 Alt+↓ 는 F4 처럼 칸의 목록을 펼친다(맨 아래) — 줄은 그대로다 }
+  if (Key = VK_DOWN) and (ssAlt in Shift) and OpensByKey then
+  begin
+    LCaseKey := 0;
+  end;
+
   if LCtrl and (Key in [VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT]) then
   begin
     LCaseKey := 0;
@@ -17672,6 +17708,13 @@ begin
         { Tab을 다이얼로그 시스템에 전달하여 다음 컨트롤로 이동 }
       end
       else
+      if (LCtrl or AtTabEnd(LShift)) and LeaveByTab(Shift) then
+      begin
+        Key := 0;
+
+        Exit;
+      end
+      else
       begin
         if FSelectionMode <> smRow then
         begin
@@ -17863,7 +17906,99 @@ begin
     DoSelectionChanged;
   end;
 
+  var LPressed := Key;
   inherited;
+
+  { 앱의 OnKeyDown 이 쓰지 않은 F4·Alt+↓ }
+  if (LPressed <> 0) and (Key = LPressed) and (((Key = VK_F4) and (Shift * [ssShift, ssCtrl, ssAlt] = [])) or
+    ((Key = VK_DOWN) and (Shift * [ssShift, ssCtrl, ssAlt] = [ssAlt]))) and OpenCellByKey then
+  begin
+    Key := 0;
+  end;
+end;
+
+function TCustomGrid.AtTabEnd(ABackwards: Boolean): Boolean;
+begin
+  if FSelectionMode = smRow then
+  begin
+    Exit(True);
+  end;
+
+  { Shift+Tab 은 줄의 첫 칸에서 앞 줄로 넘어가지 않는다 }
+  Result := if ABackwards then DisplayedColFrom(FCol, -1) < 0
+    else (DisplayedColFrom(FCol, 1) < 0) and (FRow >= GetRowCount - 1);
+end;
+
+function TCustomGrid.LeaveByTab(AShift: TShiftState): Boolean;
+begin
+  var LWindow := WindowControl;
+  Result := Assigned(LWindow) and ((ssCtrl in AShift) or UsesKeyEntry(Self));
+  if Result then
+  begin
+    { 닫힌 편집기에 포커스가 남아 있으면 Shift+Tab 이 앞 칸이 아니라 이 그리드로 온다 }
+    if not Focused and CanFocus then
+    begin
+      SetFocus;
+    end;
+
+    LWindow.FocusNext(ssShift in AShift);
+  end;
+end;
+
+function TCustomGrid.OpensByKey: Boolean;
+begin
+  Result := not FEditing and (FCol >= 0) and (FCol < FColumns.Count) and
+    ((FColumns[FCol].EditorName <> '') or (GetEffectiveEditorKind(FCol) in [ekCombo, ekDropDown, ekDate, ekMemo])) and
+    CanEdit;
+end;
+
+function TCustomGrid.OpenCellByKey: Boolean;
+begin
+  Result := OpensByKey;
+  if not Result then
+  begin
+    Exit;
+  end;
+
+  { 주의: 콤보는 여기서 스스로 목록을 펼치고, 닫힐 때까지 돌아오지 않는다 — 돌아왔을 때 이 그리드가 없을 수도 있다 }
+  var LOpensItself := (FColumns[FCol].EditorName = '') and
+    (GetEffectiveEditorKind(FCol) in [ekCombo, ekDropDown, ekMemo]);
+  ShowEditor;
+  if not LOpensItself and FEditing and ((FActiveEditor as TObject) is TWinControl) and not EditorHasPopup then
+  begin
+    TWinControl(FActiveEditor as TObject).Perform(WM_KEYDOWN, VK_F4, 1);
+  end;
+end;
+
+function TCustomGrid.CopyFromAbove: Boolean;
+begin
+  Result := False;
+  if (FRow < 1) or (FCol < 0) or (FCol >= FColumns.Count) or (IsGrouped and (IsGroupRow(FRow) or IsGroupRow(FRow - 1))) or
+    IsDetailRow(FRow) or IsDetailRow(FRow - 1) then
+  begin
+    Exit;
+  end;
+
+  { 치던 것은 버린다 — 그 자리에 윗줄의 값이 들어간다 }
+  if FEditing then
+  begin
+    if EditorHasPopup then
+    begin
+      Exit;
+    end;
+
+    HideEditor(False);
+  end;
+
+  var LAbove := GetCell(FCol, MapRow(FRow - 1));
+  var LRow := MapRow(FRow);
+  if GetCell(FCol, LRow) = LAbove then
+  begin
+    Exit(True);
+  end;
+
+  Result := EditCellValue(FCol, LRow, LAbove);
+  Invalidate;
 end;
 
 procedure TCustomGrid.LoadFromFile(const AFileName: string);
@@ -23485,19 +23620,12 @@ begin
   FEditInitialValue := FActiveEditor.GetValue(LInitialAccepted);
   FEditInitialKnown := True;
 
-  { Tab 이 「다음 칸」인 그리드에서는 편집기가 Tab 을 받는다. 그리드 밖으로 내보내는 설정(TabNavigatesOut)이면
-    폼의 처리에 맡긴다 — 편집기가 포커스를 잃으며 편집이 확정되고 다음 컨트롤로 간다. }
+  { 편집기의 Tab 은 언제나 그리드가 다룬다(EditorKeyDown). 폼에 맡기면 Shift+Tab 이 앞 칸이 아니라 편집기를 담은 이
+    그리드로 가서, 나가려면 두 번 눌러야 한다. }
   var LEditorObject := FActiveEditor as TObject;
   if LEditorObject is TCustomEdit then
   begin
-    if FTabNavigatesOut then
-    begin
-      TCustomEdit(LEditorObject).SpecialKeys := TCustomEdit(LEditorObject).SpecialKeys - [eskTab];
-    end
-    else
-    begin
-      TCustomEdit(LEditorObject).SpecialKeys := TCustomEdit(LEditorObject).SpecialKeys + [eskTab];
-    end;
+    TCustomEdit(LEditorObject).SpecialKeys := TCustomEdit(LEditorObject).SpecialKeys + [eskTab];
   end;
 
   { 주의: 콤보는 여기서 목록을 펼치고, 그것은 <b>고르거나 닫을 때까지 돌아오지 않는</b> 모달 루프다. 처음 값은 그

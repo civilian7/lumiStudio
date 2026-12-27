@@ -2129,6 +2129,19 @@ begin
           Exit;
         end;
 
+        { 탭 문자를 치는 메모에서도 Ctrl+Tab 은 다음 칸(Shift 와 함께면 앞 칸)이다 — 키보드로 나갈 길이 없으면 안 된다 }
+        if ssCtrl in Shift then
+        begin
+          Key := 0;
+          var LWindow := WindowControl;
+          if Assigned(LWindow) and LeaveByKey then
+          begin
+            LWindow.FocusNext(ssShift in Shift);
+          end;
+
+          Exit;
+        end;
+
         if not FReadOnly then
         begin
           InsertText(#9);

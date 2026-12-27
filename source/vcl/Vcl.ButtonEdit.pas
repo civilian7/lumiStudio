@@ -83,6 +83,7 @@ type
     FHint: string;
     FIconName: string;
     FPosition: TButtonPosition;
+    FShortCut: TShortCut;
     FVisible: Boolean;
     FWidth: Integer;
 
@@ -155,6 +156,10 @@ type
     property Position: TButtonPosition read FPosition write SetPosition default bpRight;
     /// <summary>False 면 버튼이 그려지지 않고 그만큼 텍스트 영역이 넓어집니다.</summary>
     property Visible: Boolean read FVisible write SetVisible default True;
+    /// <summary>
+    ///   이 칸에 포커스가 있을 때 버튼을 누르는 키. 0(기본)이면 없다 — 첫 버튼은 정하지 않아도 F4 와 Alt+↓ 로 눌린다.
+    /// </summary>
+    property ShortCut: TShortCut read FShortCut write FShortCut default 0;
     /// <summary>버튼 너비(96DPI 논리 px). 0(기본)이면 컨트롤 높이에 비례한 정사각으로
     ///   자동 산정되어 높이와 균형을 맞춥니다. 0 보다 크면 그 값을 현재 DPI 로 스케일해
     ///   고정 너비로 사용합니다.</summary>
@@ -266,6 +271,12 @@ type
     ///   텍스트 영역에서 제외하고, Clear(X) 버튼을 그 왼쪽에 배치합니다.
     ///   우측 버튼이 있으면 버튼 너비 합계 + 96DPI 논리 4px 텍스트-버튼 간격을 반환합니다.</summary>
     function  RightReservedWidth: Integer; override;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    /// <summary>
+    ///   F4 와 Alt+↓ 가 누르는 버튼. 기본은 보이고 눌리는 버튼 가운데 칸 바로 오른쪽 것, 없으면 왼쪽 것.
+    /// </summary>
+    /// <returns>버튼 인덱스. 없으면 -1.</returns>
+    function  KeyButton: Integer; virtual;
     function  SelectionRightEdge: Integer; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
@@ -393,6 +404,12 @@ type
     function LeaveByKey: Boolean; override;
     /// <summary>위·아래 화살표는 고를 것이 있는 칸의 것이다 — 칸을 옮기지 않는다.</summary>
     function ArrowsLeave: Boolean; override;
+    /// <summary>
+    ///   열린 동안의 키를 펼친 컨트롤이 받는가(폴더 나무, 계산기). 기본은 False — 콤보처럼 칸에 남는다.
+    /// </summary>
+    function KeysGoToDropdown: Boolean; virtual;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
 
     /// <summary>열려 있는 드롭다운을 닫습니다. 닫혀 있으면 아무 일도 하지 않습니다.</summary>
     procedure CloseDropdown; virtual;
@@ -551,6 +568,8 @@ type
   protected
     procedure DoChange; override;
     procedure TextAssigned; override;
+    /// <summary>-1 — 비밀번호를 드러내는 버튼은 잘못 누른 키로 눌리지 않는다.</summary>
+    function  KeyButton: Integer; override;
     /// <summary>언제나 False — 화면 버퍼는 가림 글자(●)라 <c>.dfm</c> 에 쓸 값이 아니다.</summary>
     /// <returns>False.</returns>
     function  IsTextStored: Boolean; override;
@@ -601,6 +620,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Vcl.ShortCuts,
   Vcl.WinForms,
   Vcl.ButtonRender,   { DrawDropChevronAt — 드롭다운 꺾쇠 공용 글리프 }
   Vcl.HtmlText,       { HtmlTextToPlain — 힌트 태그를 걷어 접근성 이름으로 }
@@ -632,6 +652,7 @@ begin
     FHint := LSrc.FHint;
     FIconName := LSrc.FIconName;
     FPosition := LSrc.FPosition;
+    FShortCut := LSrc.FShortCut;
     FVisible := LSrc.FVisible;
     FWidth := LSrc.FWidth;
     FOnClick := LSrc.FOnClick;
@@ -884,8 +905,8 @@ begin
       Continue;
     end;
 
-    Result := Result + Format('%s|%s|%s|%s|%d|%d|%d|%d|%p'#10, [LItem.FIconName, LItem.FHint, LItem.FAccessibleName,
-      LItem.FAutomationId, Ord(LItem.FEnabled), Ord(LItem.FPosition), Ord(LItem.FVisible), LItem.FWidth,
+    Result := Result + Format('%s|%s|%s|%s|%d|%d|%d|%d|%d|%p'#10, [LItem.FIconName, LItem.FHint, LItem.FAccessibleName,
+      LItem.FAutomationId, Ord(LItem.FEnabled), Ord(LItem.FPosition), Ord(LItem.FVisible), LItem.FWidth, LItem.FShortCut,
       TMethod(LItem.FOnClick).Code]);
   end;
 end;
@@ -1112,6 +1133,58 @@ begin
   end;
 
   LItem.InvokeClick;
+end;
+
+function TButtonEdit.KeyButton: Integer;
+begin
+  for var LSide in [bpRight, bpLeft] do
+    for var I := 0 to FButtons.Count - 1 do
+    begin
+      if (FButtons[I].FPosition = LSide) and FButtons[I].FVisible and FButtons[I].FEnabled then
+      begin
+        Exit(I);
+      end;
+    end;
+
+  Result := -1;
+end;
+
+procedure TButtonEdit.KeyDown(var Key: Word; Shift: TShiftState);
+begin
+  var LKey := Key;
+  inherited;
+  if (Key = 0) or (Key <> LKey) then
+  begin
+    Exit;
+  end;
+
+  var LButton := -1;
+  var LPressed := Vcl.ShortCuts.ShortCut(Key, Shift * [ssShift, ssCtrl, ssAlt]);
+  for var I := 0 to FButtons.Count - 1 do
+  begin
+    if (FButtons[I].FShortCut <> 0) and (FButtons[I].FShortCut = LPressed) and FButtons[I].FVisible and
+      FButtons[I].FEnabled then
+    begin
+      LButton := I;
+      Break;
+    end;
+  end;
+
+  if (LButton < 0) and (((Key = VK_F4) and (Shift * [ssShift, ssCtrl, ssAlt] = [])) or
+    ((Key = VK_DOWN) and (Shift * [ssShift, ssCtrl, ssAlt] = [ssAlt]))) then
+  begin
+    LButton := KeyButton;
+  end;
+
+  if LButton >= 0 then
+  begin
+    { 버튼의 처리기가 이 칸을 없앨 수 있다 }
+    Key := 0;
+    if not Vcl.Base.Controls.KeyIsRepeated then
+    begin
+      ClickButton(LButton);
+    end;
+  end;
 end;
 
 function TButtonEdit.HitButton(AX, AY: Integer): Integer;
@@ -1638,11 +1711,17 @@ begin
 
     FDropdownControl.Parent := LPopup;
     FDropdownControl.Align := alClient;
+    { 펼치기 전까지 숨겨 둔 내용(계산기)도 보인다. 숨은 채면 빈 드롭다운이 뜨고 키도 받지 못한다 }
+    FDropdownControl.Visible := True;
 
     LPopup.AnchorHeight := Height;
 
     LPopup.Opener := Self;   { 이 컨트롤의 창 안에 띄운다 }
-    LPopup.FocusStays := True;
+    LPopup.FocusStays := not KeysGoToDropdown;
+    if KeysGoToDropdown then
+    begin
+      LPopup.Content := FDropdownControl;
+    end;
     LPopup.ShowAt(LPt.X, LPt.Y);
   finally
     LAlive := EndAliveGuard(LNode);
@@ -1719,6 +1798,35 @@ begin
   begin
     TPopupControl(FDropdownControl.Parent).CloseAtOnce;
   end;
+end;
+
+function TDropdownEdit.KeysGoToDropdown: Boolean;
+begin
+  Result := False;
+end;
+
+procedure TDropdownEdit.CMWantSpecialKey(var AMsg: TWMKey);
+begin
+  inherited;
+
+  { 키가 칸에 남은 채 펼친 것도 Esc 로 닫힌다 — 취소 단추로 가지 않는다 }
+  if (AMsg.CharCode = VK_ESCAPE) and IsDropdownOpen then
+  begin
+    AMsg.Result := 1;
+  end;
+end;
+
+procedure TDropdownEdit.KeyDown(var Key: Word; Shift: TShiftState);
+begin
+  if (Key = VK_ESCAPE) and IsDropdownOpen then
+  begin
+    Key := 0;
+    CloseDropdown;
+
+    Exit;
+  end;
+
+  inherited;
 end;
 
 function TDropdownEdit.ArrowsLeave: Boolean;
@@ -1886,6 +1994,11 @@ end;
 function TPasswordEdit.IsTextStored: Boolean;
 begin
   Result := False;
+end;
+
+function TPasswordEdit.KeyButton: Integer;
+begin
+  Result := -1;
 end;
 
 procedure TPasswordEdit.TextAssigned;

@@ -668,6 +668,8 @@ type
     /// <remarks>주의: <c>OnDropdown</c> 이벤트를 쓰지 않는다 — 그것은 <b>소비자의 자리</b>이고,
     ///   여기서 가로채면 이 칸을 쓰는 쪽이 그 이벤트를 아예 못 쓴다.</remarks>
     procedure ShowDropdown; override;
+    /// <summary>True — 폴더는 나무에서 화살표로 찾아 Enter 로 고른다.</summary>
+    function  KeysGoToDropdown: Boolean; override;
     /// <summary>드롭다운에 얹힌 트리. 보이기 옵션을 만질 때 쓴다.</summary>
     property Tree: TShellTreeView read FTree;
   published
@@ -2767,6 +2769,11 @@ begin
 
   { 칸에는 <b>전체 경로</b>를 적는다 — 폴더 이름만 적으면 같은 이름이 여럿일 때 어디인지 모른다. }
   Text := FPath;
+end;
+
+function TShellTreeComboBox.KeysGoToDropdown: Boolean;
+begin
+  Result := True;
 end;
 
 procedure TShellTreeComboBox.ShowDropdown;

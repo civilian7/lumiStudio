@@ -39,6 +39,12 @@ type
     FWeekOptions: TCalendarWeekOptions;
 
     FOnRangeChange: TDateRangeEvent;
+    FCalendarPopup: TObject;   { TPopupControl — 달력이 떠 있는 동안만 }
+    FCalendarMoved: Boolean;   { 키로 옮기기만 했다 — 그대로 닫으면 버린다 }
+    FCalendarChosen: Boolean;  { 마우스나 Enter 로 골랐다 }
+    FCalendarToday: Boolean;   { 지금 오는 고름은 T 키의 것이다 }
+    procedure CalendarKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
+    procedure CalendarSelect(ASender: TObject);
     procedure DoButtonClick(ASender: TObject);
     procedure SetEndDate(AValue: TDate);
     procedure SetSeparator(const AValue: string);
@@ -86,6 +92,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Vcl.Forms,
   System.DateUtils,
   System.Types,
   Winapi.Windows,
@@ -139,8 +146,58 @@ begin
   FWeekOptions.Assign(AValue);
 end;
 
+{ 마우스로 골랐다 }
+procedure TDateRangePicker.CalendarSelect(ASender: TObject);
+begin
+  if FCalendarToday then
+  begin
+    FCalendarToday := False;
+
+    Exit;
+  end;
+
+  FCalendarChosen := True;
+  (ASender as TMonthCalendar).ExtendsByKeys := False;
+end;
+
+{ 화살표로 첫날에 가서 Enter, 끝날에 가서 Enter. Shift+화살표로 이미 늘려 놓았으면 Enter 한 번이다. }
+procedure TDateRangePicker.CalendarKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
+begin
+  var LCal := ASender as TMonthCalendar;
+  if (AKey <> VK_RETURN) or (LCal.View <> cvMonth) then
+  begin
+    FCalendarMoved := True;
+    FCalendarChosen := False;
+    FCalendarToday := (AKey = Ord('T')) and (LCal.View = cvMonth);
+
+    Exit;
+  end;
+
+  AKey := 0;
+  if Vcl.Base.Controls.KeyIsRepeated then
+  begin
+    Exit;
+  end;
+
+  if not LCal.ExtendsByKeys and (Length(LCal.SelectedDates) <= 1) then
+  begin
+    LCal.StartRange;
+    FCalendarMoved := True;
+
+    Exit;
+  end;
+
+  FCalendarChosen := True;
+  TPopupControl(FCalendarPopup).ClosePopup;
+end;
+
 procedure TDateRangePicker.DoButtonClick(ASender: TObject);
 begin
+  if Assigned(FCalendarPopup) then
+  begin
+    Exit;
+  end;
+
   { 주의: <c>ShowAt</c> 은 제 메시지 루프를 돈다. 그 사이 호스트 폼이 닫히면 이 컨트롤이 파괴된다 —
     루프가 끝난 뒤에는 표식부터 보고, 죽었으면 자신의 어떤 것도 만지지 않는다.
     달력과 팝업은 소유자가 없는 지역 객체라 그대로 해제한다. }
@@ -157,20 +214,40 @@ begin
     if HasRange then
     begin
       LCal.Date := FStartDate;
+      { 있던 기간을 그대로 보인다 — 첫날만 고른 채로 열리면 그냥 닫아도 하루로 줄었다 }
+      if (FStartDate > 0) and (FEndDate > 0) then
+      begin
+        LCal.SelectRange(FStartDate, FEndDate);
+      end;
     end;
+
+    FCalendarToday := False;
+    FCalendarMoved := False;
+    FCalendarChosen := False;
+    LCal.OnKeyDown := CalendarKeyDown;
+    LCal.OnDateSelect := CalendarSelect;
 
     { 고르는 동안에는 닫지 않는다 — 시작을 누르고 Shift+끝을 눌러야 범위가 완성되므로,
       첫 클릭에 닫히면 기간을 고를 방법이 없다. 팝업은 바깥 클릭·ESC 로 닫는다. }
     var LPopup := TPopupControl.CreatePopup(LCal);
+    FCalendarPopup := LPopup;
     try
       var LPt := ClientToScreen(Point(0, Height));
       LPopup.AnchorHeight := Height;
       LPopup.Opener := Self;   { 이 컨트롤의 창 안에 띄운다 }
+      { 옮겨 두고 Tab 으로 떠나면 Enter 처럼 넣는다 }
+      LPopup.OnTake :=
+        procedure
+        begin
+          FCalendarChosen := True;
+        end;
       LPopup.ShowAt(LPt.X, LPt.Y);   // 바깥 클릭/ESC 까지 블록
 
-      { 팝업이 닫힌 뒤에 고른 것을 회수한다. }
+      { 팝업이 닫힌 뒤에 고른 것을 회수한다. KeyEntry 를 켠 폼에서 Esc 는 되돌리는 키다 — 키로 옮기다 Esc 로 닫은
+        것은 고른 것이 아니다. 끈 폼에서는 전처럼 Esc 로 닫아도 들어간다. }
       var LDates := LCal.SelectedDates;
-      if LAlive.Alive and (Length(LDates) > 0) then
+      if LAlive.Alive and not (LPopup.ClosedByEsc and FCalendarMoved and not FCalendarChosen and UsesKeyEntry(Self)) and
+        (Length(LDates) > 0) then
       begin
         var LLo := LDates[0];
         var LHi := LDates[0];
@@ -193,6 +270,11 @@ begin
       { 팝업 해제 전에 콘텐츠를 분리한다 — 붙인 채로 해제하면 D2D 핸들을 가진 자식의
         해제 순서가 꼬여 AV 가 난다(Vcl.ColorButton·Vcl.DateTimePicker 와 같은 관용구). }
       LCal.Parent := nil;
+      if LAlive.Alive then
+      begin
+        FCalendarPopup := nil;
+      end;
+
       LPopup.Free;
     end;
   finally

@@ -162,6 +162,11 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
+    /// <summary>F4 와 Alt+↓ 도 드롭다운을 연다 — 콤보처럼.</summary>
+    procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
+    procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
+    /// <summary>키로 엽니다. 기본은 <see cref="DropDown"/>.</summary>
+    procedure DropDownByKey; virtual;
     /// <summary>드롭다운을 엽니다(팝업 호스팅·모달 루프).</summary>
     procedure DropDown; virtual;
     /// <summary>열린 드롭다운을 닫습니다.</summary>
@@ -335,6 +340,8 @@ type
 
     /// <summary>항목을 연다 — 하위 메뉴·구분선이 있으면 메뉴로, 아니면 목록으로.</summary>
     procedure DropDown; override;
+    /// <summary>키로 열면 화살표와 Enter 로 고를 수 있게 언제나 메뉴로 편다.</summary>
+    procedure DropDownByKey; override;
 
     /// <summary>선택된 최상위 항목 인덱스. 선택 없음은 -1. 하위 메뉴의 줄을 고르면 그 줄을 품은 최상위 항목의 인덱스다.</summary>
     property SelectedIndex: Integer read FSelectedIndex write FSelectedIndex;
@@ -922,6 +929,42 @@ end;
 procedure TCustomDropDownButton.DoContentPreview(AContent: TDropDownContent);
 begin
   // 서브클래스가 라이브 미리보기 반영
+end;
+
+procedure TCustomDropDownButton.CMWantSpecialKey(var AMsg: TWMKey);
+begin
+  inherited;
+
+  { 열려 있는 동안 포커스는 이 버튼에 있다 — Esc 는 취소 단추가 아니라 열린 것의 것이다 }
+  if FDroppedDown and (AMsg.CharCode = VK_ESCAPE) then
+  begin
+    AMsg.Result := 1;
+  end;
+end;
+
+procedure TCustomDropDownButton.DropDownByKey;
+begin
+  DropDown;
+end;
+
+procedure TCustomDropDownButton.KeyDown(var AKey: Word; AShift: TShiftState);
+begin
+  if FDroppedDown and ((AKey = VK_ESCAPE) or (AKey = VK_F4)) then
+  begin
+    AKey := 0;
+    CloseUp;
+
+    Exit;
+  end;
+
+  inherited;
+
+  if ((AKey = VK_F4) and (AShift * [ssShift, ssCtrl, ssAlt] = [])) or
+    ((AKey = VK_DOWN) and (AShift * [ssShift, ssCtrl, ssAlt] = [ssAlt])) then
+  begin
+    AKey := 0;
+    DropDownByKey;
+  end;
 end;
 
 procedure TCustomDropDownButton.DropDown;
@@ -1797,6 +1840,18 @@ begin
   else
   begin
     inherited;
+  end;
+end;
+
+procedure TDropDownButton.DropDownByKey;
+begin
+  if FItems.Count > 0 then
+  begin
+    ShowAsMenu;
+  end
+  else
+  begin
+    DropDown;
   end;
 end;
 

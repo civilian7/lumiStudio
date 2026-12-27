@@ -3261,7 +3261,10 @@ begin
       end;
     VK_TAB:
       if not IsCtrl then
-        Walk(not IsShift, False);
+        Walk(not IsShift, False)
+      else
+        { Tab is the next cell; with Ctrl it leaves the sheet, as every grid }
+        WindowControl.FocusNext(IsShift);
     VK_RETURN:
       if (FClip <> nil) and not IsCtrl then
       begin
@@ -3883,7 +3886,10 @@ begin
       begin
         Result := True;
         if EndEdit(True) then
-          Walk(not IsShift, False);
+          if IsCtrl then
+            WindowControl.FocusNext(IsShift)
+          else
+            Walk(not IsShift, False);
       end;
     VK_ESCAPE:
       begin

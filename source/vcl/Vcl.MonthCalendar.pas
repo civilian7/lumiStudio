@@ -194,6 +194,7 @@ type
     FSelected: TList<TDate>;
     /// <summary>구간 선택의 기준일 — Shift+클릭·Shift+방향키가 여기서부터 잰다.</summary>
     FSelAnchor: TDate;
+    FExtendsByKeys: Boolean;
     FSelectMode: TCalendarSelectMode;
     /// <summary>마우스를 누른 채 구간을 끄는 중인지.</summary>
     FRangeDragging: Boolean;
@@ -392,6 +393,14 @@ type
     /// <summary>두 날짜 사이(양끝 포함)를 고릅니다. 기존 선택은 지워집니다.</summary>
     /// <remarks>순서는 상관없습니다 — 큰 날짜를 먼저 줘도 같은 구간이 됩니다.</remarks>
     procedure SelectRange(AFrom, ATo: TDate);
+    /// <summary>지금 보이는 단계(한 달, 한 해의 달들, 십 년의 해들).</summary>
+    property View: TCalendarView read FView;
+    /// <summary>
+    ///   지금 날(<c>Date</c>)을 구간의 첫날로 잡는다. 여기서부터 <c>ExtendsByKeys</c> 가 켜져 Shift 없이 옮겨도 구간이 늘어난다.
+    /// </summary>
+    procedure StartRange;
+    /// <summary>방향키로 옮기면 Shift 를 누른 것처럼 구간이 늘어난다. 누르거나 <see cref="StartRange"/> 하기 전에는 False.</summary>
+    property ExtendsByKeys: Boolean read FExtendsByKeys write FExtendsByKeys;
     /// <summary>선택을 모두 지웁니다.</summary>
     procedure ClearSelection;
     /// <summary>고른 날이 없는 상태로 둔다(이벤트 없음). 보고 있는 달은 그대로다. 날을 고르면 풀린다.</summary>
@@ -1190,6 +1199,18 @@ begin
   end;
 end;
 
+procedure TMonthCalendar.StartRange;
+begin
+  if FSelectMode = csmSingle then
+  begin
+    Exit;
+  end;
+
+  FSelAnchor := FDate;
+  FExtendsByKeys := True;
+  SelectRange(FDate, FDate);
+end;
+
 procedure TMonthCalendar.SelectRange(AFrom, ATo: TDate);
 begin
   if FSelectMode = csmSingle then
@@ -1272,7 +1293,7 @@ begin
 
   { 주의: Shift 를 누른 채 옮기면 기준일부터 구간이 늘어난다. 안 누르면 옮긴 날 하나만 —
     마우스의 '그냥 클릭'과 같은 규칙이라 키보드만 다르게 기억할 것이 없다. }
-  if ssShift in AShift then
+  if FExtendsByKeys or (ssShift in AShift) then
   begin
     SelectRange(FSelAnchor, FDate);
 
@@ -1335,6 +1356,8 @@ begin
   FView     := cvMonth;
   Invalidate;
   SetDate(FToday);
+  { 기간이나 여러 날을 고르는 달력에서도 오늘이 골라진다 }
+  NavSelect([]);
   DoDateSelect;
 end;
 

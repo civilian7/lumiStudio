@@ -111,6 +111,8 @@ With `KeyEntry` a form is filled in without the mouse. Turn it on for the whole 
 | Shift+Enter | Goes to the field before. |
 | Ctrl+Enter | Presses the default button from any field. In a memo with `WantReturns` off it starts a new line. |
 | Up, Down | Goes to the field placed right above or below; stays when there is none. Combo boxes, dates, memos, lists, grids and numbers with spin buttons keep these keys. |
+| F4, Alt+Down | Presses the first button in the field, or opens its list, calendar, calculator or palette. In a grid it opens the list or calendar of the current cell. Works without `KeyEntry` too. |
+| Ctrl+Tab | Leaves a grid, or a memo that takes tab characters, for the next field; with Shift for the one before. Works without `KeyEntry` too. |
 | Esc | Puts back what was changed in this field. With nothing changed it goes to the cancel button. A search box with `EscClears` clears its text first. |
 
 - `EnterAction` makes one field different. `eaButton` presses the default button at once (a code typed to look something up); `eaNext` goes to the next field even on a form without `KeyEntry`.
@@ -121,7 +123,36 @@ With `KeyEntry` a form is filled in without the mouse. Turn it on for the whole 
 - Commands of shortcuts, toolbars, menus and the ribbon run after the field being typed into is finished, and do not run when it holds no value. Turn `FinishesEdit` off for an action that has nothing to do with the values, such as Close or Help. `Application.FinishBeforeCommands := False` turns this off for the whole program.
 - A barcode scanner that ends with Enter presses no button when it reads into the last field or onto the default button. An Enter within one second after a run of characters, and one within a tenth of a second after Enter arrived at the button, are dropped.
 - Dialogs made from `TReadyDialog` (asking for a text, fonts, printing) do not follow `KeyEntry`: Enter confirms them.
+- Give the other buttons of a `TButtonEdit` a key with `Buttons[I].ShortCut`. F4 does not press the button that shows a password.
+- `TDateRangePicker`: F4 opens the calendar; go to the first day and press Enter, go to the last day and press Enter. Extending with Shift+arrows and pressing Enter once works too. Esc drops the change.
+- Tab in the last cell of a grid goes to the next field, Shift+Tab in the first cell to the field before.
 - The earlier `EnterMovesFocus` is another name for turning `KeyEntry` on and off.
+
+## Keys of your own
+
+Keys that mean something in your program, such as looking up a code or copying the line above, are written once in `Application.FieldKeys` instead of in the `OnKeyDown` of every screen. Those of one form go into its `FieldKeys`, which come first. They work on forms without `KeyEntry` too.
+
+```pascal
+Application.FieldKeys.Add(ShortCut(VK_F2, []), 'Find customer',
+  procedure(AField: TControl; var AHandled: Boolean)
+  begin
+    PickCustomer(AField as TEdit);
+  end,
+  function(AField: TControl): Boolean          // the fields with this key; leave it out for all
+  begin
+    Result := AField.Name.StartsWith('CustomerCode');
+  end);
+
+Application.FieldKeys.Add(ShortCut(VK_F8, []), 'Copy from above',
+  procedure(AField: TControl; var AHandled: Boolean)
+  begin
+    AHandled := (AField is TCustomGrid) and TCustomGrid(AField).CopyFromAbove;
+  end);
+```
+
+- They come before the field and before an action with the same key. `AHandled := False` passes the key on.
+- `AField` is the field being filled in; while a cell of a grid is edited, it is the grid.
+- They do not run on a button or while a list or menu is open. Keys that edit text (Delete, Ctrl+C) belong to the field.
 
 ## A grid combo that commits when you pick
 

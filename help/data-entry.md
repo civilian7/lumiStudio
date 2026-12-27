@@ -111,6 +111,8 @@ Enter를 누르고 있어도 단추는 거듭 눌리지 않습니다.
 | Shift+Enter | 앞 칸으로 갑니다. |
 | Ctrl+Enter | 어느 칸에서나 기본 단추를 누릅니다. `WantReturns`를 끈 메모에서는 줄을 바꿉니다. |
 | 위, 아래 | 바로 위나 아래에 놓인 칸으로 갑니다. 없으면 머뭅니다. 콤보, 날짜, 메모, 목록, 격자, 증감 단추가 있는 숫자 칸에서는 그 칸이 씁니다. |
+| F4, Alt+아래 | 칸 안의 첫 단추를 누르거나 목록, 달력, 계산기, 색상표를 폅니다. 격자에서는 지금 칸의 목록이나 달력을 폅니다. `KeyEntry`와 상관없습니다. |
+| Ctrl+Tab | 격자와 탭 문자를 치는 메모에서 다음 칸으로 나갑니다. Shift와 함께면 앞 칸입니다. `KeyEntry`와 상관없습니다. |
 | Esc | 이 칸에서 고친 것을 되돌립니다. 고친 것이 없으면 취소 단추로 갑니다. 검색 칸은 `EscClears`이면 글자를 먼저 지웁니다. |
 
 - 칸 하나만 달리 하려면 `EnterAction`을 씁니다. `eaButton`은 Enter로 바로 기본 단추를 누르고(코드를 치고 조회하는 칸), `eaNext`는 `KeyEntry`를 끈 폼에서도 다음 칸으로 갑니다.
@@ -121,7 +123,36 @@ Enter를 누르고 있어도 단추는 거듭 눌리지 않습니다.
 - 단축키, 툴바, 메뉴, 리본의 명령은 치던 칸을 확정한 뒤에 돕니다. 값이 될 수 없으면 돌지 않습니다. 닫기나 도움말처럼 값과 상관없는 액션은 `FinishesEdit`를 끄고, 앱 전체에서 끄려면 `Application.FinishBeforeCommands := False`로 둡니다.
 - 끝에 Enter를 보내는 바코드 스캐너가 마지막 칸이나 기본 단추에 대고 읽어도 단추는 눌리지 않습니다. 글자가 이어진 뒤 1초 안의 Enter와, Enter로 단추에 온 뒤 0.1초 안의 Enter는 버립니다.
 - `TReadyDialog`에서 나온 대화상자(글 묻기, 글꼴, 인쇄)는 `KeyEntry`를 따르지 않고 Enter로 확인합니다.
+- `TButtonEdit`의 다른 단추는 `Buttons[I].ShortCut`에 키를 줍니다. 비밀번호 칸의 보기 단추는 F4로 눌리지 않습니다.
+- `TDateRangePicker`는 F4로 달력을 열고, 화살표로 첫날에 가서 Enter, 끝날에 가서 Enter를 누릅니다. Shift+화살표로 늘린 뒤 Enter를 한 번 눌러도 됩니다. Esc는 고치던 것을 버립니다.
+- 격자의 마지막 칸에서 Tab은 다음 입력 칸으로, 첫 칸에서 Shift+Tab은 앞 입력 칸으로 나갑니다.
 - 전의 `EnterMovesFocus`는 `KeyEntry`를 켜고 끄는 다른 이름입니다.
+
+## 업무 키
+
+코드 도움이나 윗줄 복사처럼 앱이 뜻을 정하는 키는 화면마다 `OnKeyDown`에 적지 않고 `Application.FieldKeys`에 한 번 적습니다. 한 폼에서만 쓰는 것은 폼의 `FieldKeys`에 적고, 폼의 것이 먼저입니다. `KeyEntry`를 끈 폼에서도 됩니다.
+
+```pascal
+Application.FieldKeys.Add(ShortCut(VK_F2, []), '거래처 찾기',
+  procedure(AField: TControl; var AHandled: Boolean)
+  begin
+    PickCustomer(AField as TEdit);
+  end,
+  function(AField: TControl): Boolean          // 이 키를 쓰는 칸. 빼면 모든 칸입니다.
+  begin
+    Result := AField.Name.StartsWith('CustomerCode');
+  end);
+
+Application.FieldKeys.Add(ShortCut(VK_F8, []), '윗줄 복사',
+  procedure(AField: TControl; var AHandled: Boolean)
+  begin
+    AHandled := (AField is TCustomGrid) and TCustomGrid(AField).CopyFromAbove;
+  end);
+```
+
+- 칸보다도, 같은 키를 쓰는 액션보다도 먼저입니다. `AHandled := False`로 두면 키는 다음 것으로 넘어갑니다.
+- `AField`는 채우고 있는 칸입니다. 격자의 칸을 고치는 중이면 그 격자입니다.
+- 단추에 포커스가 있거나 목록, 메뉴가 열려 있으면 돌지 않습니다. 글자를 고치는 키(Delete, Ctrl+C)는 칸의 것입니다.
 
 ## 그리드 콤보: 고르면 확정
 

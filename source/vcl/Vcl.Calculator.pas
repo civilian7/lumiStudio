@@ -162,6 +162,8 @@ type
     /// <summary>지금 글자를 수로 읽고 범위·자릿수로 다듬어 다시 적는다.</summary>
     procedure NormalizeText;
   protected
+    /// <summary>True — 연 계산기로 셈하려고 연 것이다. 숫자를 그냥 치려면 열지 않는다.</summary>
+    function  KeysGoToDropdown: Boolean; override;
     procedure DoExit; override;
     procedure KeyPress(var Key: Char); override;
   public
@@ -594,6 +596,11 @@ function TCalcEdit.FinishEdit: Boolean;
 begin
   NormalizeText;
   Result := inherited FinishEdit;
+end;
+
+function TCalcEdit.KeysGoToDropdown: Boolean;
+begin
+  Result := True;
 end;
 
 procedure TCalcEdit.DoExit;

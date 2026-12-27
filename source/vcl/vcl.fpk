@@ -40,6 +40,7 @@ contains
   Vcl.Direct2D,
   Vcl.SvgText,
   Vcl.Events,
+  Vcl.FieldKeys,
   Vcl.FormFile,
   Vcl.FormFile.Check,
   Vcl.WinForms,
