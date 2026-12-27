@@ -113,4 +113,4 @@ Run `lumi` without arguments for the list of commands. The reference for the com
 
 ## License
 
-The platform is released under the [MIT license](LICENSE). The compiler in the installer is MoonCompiler (GPL-2.0 or later; its runtime library LGPL-2.1 with the static linking exception). Third-party components and their licenses are listed in [docs/open-source-licenses.en.md](docs/open-source-licenses.en.md).
+The platform is released under the [MIT license](LICENSE), except `System.Utils`, which began as a unit of Delphi-Cross-Socket (LGPL-3.0). The compiler in the installer is MoonCompiler (GPL-2.0 or later; its runtime library LGPL-2.1 with the static linking exception). Third-party components and their licenses are listed in [docs/open-source-licenses.en.md](docs/open-source-licenses.en.md).
