@@ -57,6 +57,7 @@ contains
   System.ScheduledTasks,
   System.NetworkMonitor,
   System.DeviceMonitor,
-  System.ProcessMonitor;
+  System.ProcessMonitor,
+  System.PerfCounters;
 
 end.

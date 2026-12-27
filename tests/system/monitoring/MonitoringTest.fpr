@@ -18,7 +18,8 @@ uses
   ScheduledTasksTests,
   NetworkMonitorTests,
   DeviceMonitorTests,
-  ProcessMonitorTests;
+  ProcessMonitorTests,
+  PerfCountersTests;
 {$ENDREGION}
 
 begin

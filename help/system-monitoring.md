@@ -109,6 +109,26 @@ end;
 
 간격 사이에 시작했다가 끝난 프로세스는 알리지 않습니다. 화면 없이 한 번씩 재려면 `TProcessSampler`를 직접 씁니다.
 
+## 성능 카운터
+
+`TPerfCounters`는 Windows의 성능 카운터를 `IntervalMs`마다 잽니다. 카운터 이름은 한국어 Windows에서도 영어로 적습니다.
+
+```pascal
+PerfCounters1.Counters.Add('\Processor(_Total)\% Processor Time');
+PerfCounters1.Counters.Add('\LogicalDisk(*)\% Free Space');
+
+procedure TMainForm.PerfCounters1Sample(Sender: TObject; const ASamples: TArray<TPerfSample>);
+begin
+  for var Sample in ASamples do
+    if Sample.Known then
+      Memo1.Lines.Add(Format('%s %s: %.1f', [Sample.Counter, Sample.Instance, Sample.Value]));
+end;
+```
+
+`(*)`는 있는 것 모두입니다. 한 번만 재려면 `TPerfCounters.Measure([...])`를 씁니다. 백분율과 초마다의 양은 두 번 재야 나오므로 기본으로 1초를 기다립니다.
+
+없는 카운터는 예외입니다. 카운터는 있지만 그 인스턴스가 지금 없으면(꺼진 프로그램) `Known`이 `False`이고 까닭은 `ErrorText`에 있습니다.
+
 ## 이벤트가 오는 스레드
 
 감시 컴포넌트의 이벤트는 메인 스레드에서 옵니다. 메시지 루프가 없는 콘솔 프로그램과 서비스에서는 `EventThread := etWorker`로 둡니다. `Active := False`나 해제가 끝난 뒤에는 이벤트가 오지 않고, 이벤트 안에서 끄거나 해제해도 됩니다. 켤 때 실패하면 예외가 나고, 켜진 뒤의 문제는 `OnError`로 옵니다.

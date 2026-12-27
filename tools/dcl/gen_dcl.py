@@ -34,7 +34,8 @@ PACKAGES = [
                     ('System.Speech', 'TSpeech', 'Speech'),
                     ('System.NetworkMonitor', 'TNetworkMonitor', 'NetworkMonitor'),
                     ('System.DeviceMonitor', 'TDeviceMonitor', 'DeviceMonitor'),
-                    ('System.ProcessMonitor', 'TProcessMonitor', 'ProcessMonitor')]),
+                    ('System.ProcessMonitor', 'TProcessMonitor', 'ProcessMonitor'),
+                    ('System.PerfCounters', 'TPerfCounters', 'PerfCounters')]),
     ]),
     ('dbrtl', 'source/rtl/dbrtl.fpk', 'Data.DBReg', [
         ('Data Access', [('Data.DB', 'TDataSource', 'DataSource')]),
@@ -221,6 +222,8 @@ DESCRIPTIONS = {
                        'Reports USB devices, serial ports and drives plugged in and out.'),
     'TProcessMonitor': ('프로세스의 CPU, 메모리, 입출력을 재고 시작과 끝을 알립니다.',
                         'Measures the CPU, memory and I/O of processes and reports their start and end.'),
+    'TPerfCounters': ('Windows 의 성능 카운터를 영어 이름으로 되풀이해 잽니다.',
+                      'Measures the performance counters of Windows by their English names at an interval.'),
     # vcl
     'TLabel': ('글자를 보여 줍니다. 입력은 받지 않습니다.', 'Shows text; takes no input.'),
     'TPanel': ('다른 컨트롤을 담는 패널입니다.', 'A container for other controls.'),

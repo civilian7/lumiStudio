@@ -109,6 +109,26 @@ end;
 
 A process that starts and ends between two measurements is not reported. To measure without the component use `TProcessSampler`.
 
+## Performance counters
+
+`TPerfCounters` measures performance counters of Windows every `IntervalMs`. Their names are the English ones in every language of Windows.
+
+```pascal
+PerfCounters1.Counters.Add('\Processor(_Total)\% Processor Time');
+PerfCounters1.Counters.Add('\LogicalDisk(*)\% Free Space');
+
+procedure TMainForm.PerfCounters1Sample(Sender: TObject; const ASamples: TArray<TPerfSample>);
+begin
+  for var Sample in ASamples do
+    if Sample.Known then
+      Memo1.Lines.Add(Format('%s %s: %.1f', [Sample.Counter, Sample.Instance, Sample.Value]));
+end;
+```
+
+`(*)` is every instance. `TPerfCounters.Measure([...])` measures once; percentages and amounts per second need two measurements, so it waits a second by default.
+
+A counter that does not exist raises an exception. When the counter exists but its instance does not at the moment (a program that is not running) `Known` is `False` and `ErrorText` says why.
+
 ## The thread of the events
 
 The monitors' events come on the main thread. A console program or a service without a message loop sets `EventThread := etWorker`. After `Active := False` or `Free` returns no event comes; both may be called inside an event. Turning a monitor on raises an exception when it fails; what goes wrong later comes as `OnError`.
