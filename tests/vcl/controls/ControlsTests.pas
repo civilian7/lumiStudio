@@ -12,6 +12,7 @@ uses
   System.TypInfo,
   System.Math,
   System.Log,
+  System.DialogOwner,
   System.IOUtils,
   System.Lang,
   Winapi.Windows,
@@ -4139,6 +4140,30 @@ begin
     Application.MessageBox('text', 'title', MB_OK);
     Chk.IsTrue(BoxOwner = Side.Handle, 'the message box too');
     Chk.IsFalse(StillUsable, 'which is not to be used meanwhile');
+
+    { the units under the VCL (Windows Hello, credentials, a script's alert) ask System.DialogOwner }
+    LeaveProgram(Side);
+    Chk.IsTrue(GetActiveWindow = 0, 'none is active again');
+    Chk.IsTrue(OwnerForDialog = Side.Handle, 'what the units under the VCL show too');
+    Chk.IsTrue(OwnerForDialog(Back.Handle) = Back.Handle, 'the window the caller gave');
+    var OfThread: HWND := 1;
+    var Worker := TThread.CreateAnonymousThread(
+      procedure
+      begin
+        OfThread := OwnerForDialog;
+      end);
+    Worker.FreeOnTerminate := False;
+    Worker.Start;
+    Worker.WaitFor;
+    Worker.Free;
+    Chk.IsTrue(OfThread = 0, 'not the main thread''s window for another thread''s dialog');
+    var Hook := DialogOwnerHook;
+    DialogOwnerHook := nil;
+    try
+      Chk.IsTrue(OwnerForDialog = 0, 'the active window without the VCL');
+    finally
+      DialogOwnerHook := Hook;
+    end;
 
     { minimized, it would take the dialog off the screen with it }
     LeaveProgram(Side);

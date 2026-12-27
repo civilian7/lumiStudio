@@ -777,7 +777,7 @@ uses
   Win32.UI.Shell, Win32.Security, Win32.System.DataExchange, Win32.Graphics.Dwm, Win32.System.Console, Win32.Storage.FileSystem, System.CommandLine,
   Win32.UI.HiDpi, Win32.UI.Input, Win32.UI.Input.KeyboardAndMouse, Win32.UI.Accessibility, Win32.System.Com, Win32.System.Threading, Win32.Graphics.Gdi, Win32.Storage.Xps, Win32.System.LibraryLoader, Win32.System.Registry, Win32.Macros, Vcl.FormFile, Vcl.ActionList,
   Vcl.Automation,  { linked with every form: answers UI Automation clients }
-  Win32.UI.Controls, Win32.System.Diagnostics.Debug, Vcl.Clipbrd, System.ExceptionReport, System.StackWalk;
+  Win32.UI.Controls, Win32.System.Diagnostics.Debug, Vcl.Clipbrd, System.DialogOwner, System.ExceptionReport, System.StackWalk;
 
 resourcestring
   SErrorTitle = '오류';
@@ -4012,7 +4012,7 @@ begin
     if not Assigned(Indirect) then
     begin
       { no task dialog (comctl32 v5): a plain box with the same text }
-      MessageBoxW(0, PWideChar(UnicodeString(GErrorReportText)), PWideChar(UnicodeString(Title)), MB_ICONERROR or MB_OK);
+      MessageBoxW(OwnerForDialog, PWideChar(UnicodeString(GErrorReportText)), PWideChar(UnicodeString(Title)), MB_ICONERROR or MB_OK);
       Exit;
     end;
     var Buttons: array[0..2] of TASKDIALOG_BUTTON;
@@ -4758,7 +4758,8 @@ begin
   FillChar(Info, SizeOf(Info), 0);
   Info.cbSize := SizeOf(Info);
   Info.fMask := SEE_MASK_NOCLOSEPROCESS or SEE_MASK_NOASYNC;
-  if Assigned(FMainForm) then
+  Info.hwnd := DialogOwnerWindow;
+  if (Info.hwnd = 0) and Assigned(FMainForm) then
     Info.hwnd := FMainForm.Handle;
   Info.lpVerb := 'runas';
   Info.lpFile := PWideChar(ExeName);
@@ -4998,6 +4999,8 @@ initialization
   Application := TApplication.Create(nil);
   CreateSyncWindow;
   WakeMainThread := Application.WakeMain;
+  { what the units under the VCL show (a message box, Windows' credentials) belongs to the same window }
+  DialogOwnerHook := DialogOwnerWindow;
   { an exception nothing caught: the error window (SetUnattended puts its own back) }
   ExceptProc := FriendlyUnhandled;
   { the frames an exception keeps: the RTL's 16 end inside the VCL, before the application's own code }
@@ -5007,6 +5010,9 @@ initialization
 
 finalization
   WakeMainThread := nil;
+  { this package may go while the program stays }
+  if @DialogOwnerHook = @DialogOwnerWindow then
+    DialogOwnerHook := nil;
   if GSyncWindow <> 0 then
     DestroyWindow(GSyncWindow);
 

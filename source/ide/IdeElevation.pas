@@ -232,7 +232,8 @@ begin
   FillChar(Info, SizeOf(Info), 0);
   Info.cbSize := SizeOf(Info);
   Info.fMask := SEE_MASK_NOCLOSEPROCESS or SEE_MASK_NOASYNC;
-  if Assigned(Application.MainForm) then
+  Info.hwnd := DialogOwnerWindow;
+  if (Info.hwnd = 0) and Assigned(Application.MainForm) then
     Info.hwnd := Application.MainForm.Handle;
   Info.lpVerb := PWideChar(Verb);
   Info.lpFile := PWideChar(Exe);

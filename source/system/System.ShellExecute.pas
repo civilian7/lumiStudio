@@ -63,7 +63,7 @@ type
 /// <param name="ADirectory">작업 디렉터리. 빈 문자열이면 셸이 정합니다.</param>
 /// <param name="AVerb">동사. 기본은 <c>'open'</c>. 빈 문자열이면 <b>대상의 기본 동사</b>를 씁니다.</param>
 /// <param name="AShowCmd">창 표시 방식(<c>SW_*</c>).</param>
-/// <param name="AOwner">오류 상자의 소유 창. 0 이면 바탕 화면.</param>
+/// <param name="AOwner">오류 상자의 소유 창. 0 이면 대화상자의 주인 창(System.DialogOwner).</param>
 /// <returns>열기에 성공했으면 True.</returns>
 /// <remarks>
 ///   <para>주의: <b>가상 폴더(<c>::{GUID}</c>)는 경로가 아니므로 조용히 실패시킵니다.</b>
@@ -97,6 +97,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  System.DialogOwner,
   Winapi.ShellAPI,
   System.Lang;
 {$ENDREGION}
@@ -182,7 +183,7 @@ begin
     Exit;
   end;
 
-  AResult.Code := Winapi.ShellAPI.ShellExecute(AOwner, PCharOrNil(AVerb), PChar(ATarget),
+  AResult.Code := Winapi.ShellAPI.ShellExecute(OwnerForDialog(AOwner), PCharOrNil(AVerb), PChar(ATarget),
     PCharOrNil(AParams), PCharOrNil(ADirectory), AShowCmd);
 
   { 주의: 32 이하는 오류 코드다(ShellExecute 의 레거시 규약). 이 판정은 여기에만 둔다. }

@@ -347,7 +347,11 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
   form, else the window the user was last in, else the main form. A minimized
   window is passed by. `DialogOwnerWindow` gives it for a dialog of Windows' or
   another library's (`GetActiveWindow` is 0 then, and a dialog of no window goes
-  behind the program's).
+  behind the program's). The units under the VCL - Windows Hello
+  (`TUserConsent`), Windows' credentials (`TWinCred`), `ShellOpen`, a script's
+  `host.alert` - take the same one through `OwnerForDialog` (System.DialogOwner):
+  the window the caller gives, else the VCL's choice, else, without the VCL or
+  on another thread, the active window.
 - **Administrator rights**: `IsElevated`, `RegisterElevatedTask`,
   `RunElevated` (the same executable, elevated, runs only that task; the UI
   keeps painting; `EElevationCancelled` when the user says no).
