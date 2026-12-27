@@ -864,6 +864,24 @@ def data_set_checks():
         check(subprocess.run([next((WORK / 'data-set-out').rglob('Rows.exe'))], timeout=30).returncode == 23, 'a data set in memory: its indexes put the rows in order')
 
 
+# names two units of the platform's have: the one Delphi means
+@side_by_side
+def shared_name_checks():
+    code, result = lumi('migrate', source('shared-names', {
+        'Names.dpr': "program Names; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Value); end.",
+        'Main.dfm': form('MainForm'),
+        'Main.pas': 'unit Main;\ninterface\nuses Windows, SysUtils, Classes, Graphics, Controls, Forms, ComCtrls, StdCtrls, ExtCtrls;\ntype\n  TBox = class(TCustomControl)\n  published\n    property BevelKind;\n  end;\n  TMainForm = class(TForm)\n  public\n    Item: TListItem;\n    Column: TListColumn;\n    Bevel: TBevelKind;\n    Shown: TWindowState;\n'
+                    '    Kind: TFrameClass;\n    function Value: Integer;\n  end;\nvar MainForm: TMainForm;\nimplementation\n{$R *.dfm}\n'
+                    "function TMainForm.Value: Integer;\nvar\n  Box: TBox;\nbegin\n  Box := TBox.Create(Self);\n  Box.BevelKind := bkNone;\n  Bevel := bkFlat;\n  Shown := wsMaximized;\n  if Item <> nil then\n    Item.SubItems.Add('x');\n  if Column <> nil then\n    Column.Caption := 'x';\n"
+                    '  if (Box.BevelKind <> bkNone) or (Bevel = bkTile) or (Kind <> nil) or (Shown = wsNormal) then\n    Exit(1);\n  Result := 42;\nend;\nend.\n'}),
+        '--adapters', f'--out={WORK / "shared-names-out"}')
+    text = (WORK / 'shared-names-out/Main.pas').read_text('utf-8-sig')
+    code, built = lumi('build', WORK / 'shared-names-out')
+    check(code == 0 and result['migrate']['todo'] == 0, 'names two units have: the project builds', (built['diagnostics'], result, text))
+    if code == 0:
+        check(subprocess.run([next((WORK / 'shared-names-out').rglob('Names.exe'))], timeout=30).returncode == 42, 'names two units have: the values are the ones Delphi means')
+
+
 # an MDI main form: what the code asked Windows about the window of the children, the children, a combo box drawn by hand
 @side_by_side
 def mdi_checks():
@@ -876,9 +894,9 @@ def mdi_checks():
                      'implementation {$R *.dfm}\nprocedure TSheetForm.KindDrawItem(Control: TWinControl; Index: Integer; Rect: TRect; State: TOwnerDrawState); begin Kind.Canvas.TextOut(Rect.Left, Rect.Top, Kind.Items[Index]); end; end.',
         'Main.dfm': form('MainForm').replace('  ClientHeight', '  FormStyle = fsMDIForm\n  ClientHeight', 1),
         'Main.pas': 'unit Main;\ninterface\nuses Windows, Messages, Classes, Controls, Forms, Sheet, List;\ntype\n  TMainForm = class(TForm)\n  public\n    function Value: Integer;\n  end;\nvar MainForm: TMainForm;\nimplementation\n{$R *.dfm}\n'
-                    'function TMainForm.Value: Integer;\nvar\n  R, Inside: TRect;\n  Child: TForm;\nbegin\n  Result := 1;\n  LockWindowUpdate(ClientHandle);\n  try\n    TSheetForm.Create(Self);\n    TListForm.Create(Self);\n  finally\n    LockWindowUpdate(0);\n  end;\n'
+                    'function TMainForm.Value: Integer;\nvar\n  R, Inside: TRect;\n  Child: TForm;\nbegin\n  Result := 1;\n  LockWindowUpdate(ClientHandle);\n  try\n    TSheetForm.Create(Self);\n    TSheetForm.Create(Self);\n    TListForm.Create(Self);\n  finally\n    LockWindowUpdate(0);\n  end;\n'
                     '  GetWindowRect(ClientHandle, R);\n  Windows.GetClientRect(Handle, Inside);\n  GetClientRect(MainForm.ClientHandle, Inside);\n  InvalidateRect(ClientHandle, @R, True);\n'
-                    '  SendMessage(ClientHandle, WM_MDICASCADE, 0, 0);\n  if MDIChildCount = 2 then\n    SendMessage(Self.ClientHandle, WM_MDITILE, MDITILE_VERTICAL, 0)\n  else\n    Exit;\n  SendMessage(ClientHandle, WM_MDINEXT, 0, 0);\n'
+                    '  SendMessage(ClientHandle, WM_MDICASCADE, 0, 0);\n  if MDIChildCount = 3 then\n    SendMessage(Self.ClientHandle, WM_MDITILE, MDITILE_VERTICAL, 0)\n  else\n    Exit;\n  SendMessage(ClientHandle, WM_MDINEXT, 0, 0);\n'
                     '  Child := MDIChildren[1];\n  if Child = ActiveMDIChild then\n    Exit;\n  Child := MainForm.ActiveMDIChild;\n  if (Child <> nil) and (R.Right - R.Left > 0) and (Inside.Right > 0) and (TileMode = tbVertical) then\n    Result := 42;\nend;\nend.\n'}),
         '--adapters', f'--out={WORK / "mdi-out"}')
     text = (WORK / 'mdi-out/Main.pas').read_text('utf-8-sig')

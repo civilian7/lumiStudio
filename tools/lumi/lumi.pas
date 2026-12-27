@@ -7157,11 +7157,16 @@ const
 function UnitRank(const AUnit: string): Integer;
 begin
   if AUnit.StartsWith('Win32.') then
-    Exit(4);
-  { its TWindowState is a saved window's; the one meant is the form's }
-  if AUnit.StartsWith('Vcl.Base.') or (AUnit = 'System.Settings') then
-    Exit(2);
-  Result := if AUnit.StartsWith('Vcl.') or AUnit.StartsWith('System.') or AUnit.StartsWith('Data.') then 1 else 3;
+    Exit(5);
+  if AUnit.StartsWith('Vcl.Base.') then
+    Exit(3);
+  { a name Delphi has too means Delphi's: TListItem is a list view's, TWindowState a form's, TMatch the one of
+    RegularExpressions, TBevelKind a control's }
+  for var Second in ['System.Settings', 'System.AnsiStrings', 'System.RegExExt', 'System.IOUtilsExt', 'System.DateUtilsExt', 'Vcl.ListBox', 'Vcl.DropDownButton',
+    'Vcl.FormContainer', 'Vcl.Bevel', 'Vcl.TabStyleRenderer', 'Vcl.GridDataBinder'] do
+    if SameText(AUnit, Second) then
+      Exit(2);
+  Result := if AUnit.StartsWith('Vcl.') or AUnit.StartsWith('System.') or AUnit.StartsWith('Data.') then 1 else 4;
 end;
 
 { a unit of the platform's, compiled: the RTL's have a folder of their own }
