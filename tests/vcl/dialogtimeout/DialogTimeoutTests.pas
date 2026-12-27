@@ -326,8 +326,10 @@ procedure TDialogTimeoutTests.Dialog_TimeUp;
 begin
   var Dialog := autofree NewDialog(400);
   var Script := autofree TScript.Create;
+  var Began := GetTickCount64;
   Chk.AreEqual(TD_TIMEOUT, Dialog.ShowModal);
-  Chk.IsTrue((Script.Elapsed >= 330) and (Script.Elapsed < 2000), Format('after %d ms', [Script.Elapsed]));
+  var Shown := Integer(GetTickCount64 - Began);
+  Chk.IsTrue((Shown >= 330) and (Script.Elapsed < 2000), Format('after %d ms', [Shown]));
 end;
 
 procedure TDialogTimeoutTests.Dialog_NoneResultCloses;
@@ -555,8 +557,11 @@ begin
   for var I := 1 to 2 do
   begin
     var Script := autofree TScript.Create;
+    { not the script's clock: that begins with its first tick, late on a busy PC }
+    var Began := GetTickCount64;
     Chk.AreEqual(TD_TIMEOUT, Dialog.ShowModal, 'time ' + I.ToString);
-    Chk.IsTrue(Script.Elapsed >= 180, 'from the start');
+    var Shown := Integer(GetTickCount64 - Began);
+    Chk.IsTrue(Shown >= 230, Format('time %d: from the start, not after %d ms', [I, Shown]));
   end;
 end;
 
