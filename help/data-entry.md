@@ -46,34 +46,8 @@ if not edtPrice.IsEmpty then             // 빈 칸은 0을 넣은 칸과 다릅
 | 컨트롤 | 다른 점 |
 |---|---|
 | `TNumberEdit` | 정수, 실수, 통화. 빈 칸과 0을 가르고, 범위 밖 값을 오류로 보입니다. |
-| `TAmountEdit` | 정수 금액, 18자리. 붙여 넣은 글에서 숫자만 남깁니다. |
 | `TSpinEdit` | 증감 단추가 있는 작은 수. 비우면 0이고, 범위 밖 값은 끝값으로 바꿉니다. 값은 `Double`입니다. |
 | `TCalcEdit` | 계산기가 있는 옛 칸. 쓰면 컴파일러가 `TNumberEdit`를 권합니다. 빈 칸이 없고 치는 동안 쉼표가 붙지 않습니다. 값은 `Double`입니다. |
-
-## 금액 입력 칸
-
-`TAmountEdit`는 정수 금액을 받습니다. 팔레트의 **Additional**에 있습니다. 숫자만 받고 천 단위마다 쉼표를 넣어 오른쪽에 붙여 보입니다. 쉼표는 치는 동안에도 붙어 있고 캐럿은 같은 숫자 뒤에 머뭅니다.
-
-```pascal
-edtAmount.Value := 1234567;              // 1,234,567
-if edtAmount.IsEmpty then                // 빈 칸. 0을 넣은 칸과 다릅니다.
-  ShowMessage('금액을 넣으십시오');
-Total := Total + edtAmount.ValueOr(0);   // 빈 칸이면 0
-```
-
-| 속성과 메서드 | 뜻 |
-|---|---|
-| `Value` | 금액(`Int64`). 빈 칸은 0으로 읽힙니다. |
-| `IsEmpty` | 숫자가 하나도 없으면 True. `0`을 넣은 칸은 False입니다. |
-| `ValueOr(AEmpty)` | 빈 칸이면 `AEmpty`, 아니면 `Value` |
-| `AllowNegative` | 사용자가 음수를 넣을 수 있는지 정합니다. 기본은 False입니다. 켜면 `-`를 칠 때마다 부호가 바뀝니다. 꺼져 있어도 코드로 넣은 음수는 그대로 보이고 읽힙니다. |
-| `Clear` | 칸을 비웁니다. `Value := 0`은 `0`을 넣습니다. |
-
-붙여 넣은 글에서는 숫자만 남깁니다. 쉼표, 공백, 통화 글자는 버리고 소수점 아래는 자릅니다. `Text`에는 쉼표가 들어 있으므로 값은 `Value`로 읽습니다. 18자리까지 받습니다.
-
-`TDbAmountEdit`는 같은 칸을 필드에 연결한 것입니다. 팔레트의 **Data Controls**에 있고 `DataSource`와 `DataField`를 정합니다. 빈 칸은 NULL로 저장합니다.
-
-소수나 범위, 증감 단추가 필요하면 `TNumberEdit`를 씁니다.
 
 ## 콤보 상자와 목록 상자를 JSON으로 채우기
 

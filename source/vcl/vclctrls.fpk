@@ -13,7 +13,6 @@ requires
 
 contains
   Vcl.ActionTargets,
-  Vcl.AmountEdit,
   Vcl.NumberEdit,
   Vcl.Animate,
   Vcl.BalloonTip,

@@ -46,34 +46,8 @@ There are several boxes for numbers. Use `TNumberEdit` on a new screen.
 | Control | What is different |
 |---|---|
 | `TNumberEdit` | Whole numbers, reals and currency. Tells empty from 0 and shows a value out of range as an error. |
-| `TAmountEdit` | A whole amount of up to 18 digits. Keeps only the digits of a pasted text. |
 | `TSpinEdit` | A small number with up and down buttons. Empty becomes 0, and a value out of range is moved to its end. The value is a `Double`. |
 | `TCalcEdit` | The older box with a calculator; the compiler suggests `TNumberEdit`. It is never empty and has no commas while you type. The value is a `Double`. |
-
-## The amount box
-
-`TAmountEdit` takes a whole amount. It is on the **Additional** page of the palette. It takes digits only and shows them at the right with a comma every three digits. The commas are there while you type, and the caret stays after the same digit.
-
-```pascal
-edtAmount.Value := 1234567;              // 1,234,567
-if edtAmount.IsEmpty then                // empty: not the same as a 0 typed in
-  ShowMessage('Enter the amount');
-Total := Total + edtAmount.ValueOr(0);   // 0 when empty
-```
-
-| Property or method | Meaning |
-|---|---|
-| `Value` | The amount (`Int64`). An empty box reads 0. |
-| `IsEmpty` | True when there is no digit. A box with `0` in it is not empty. |
-| `ValueOr(AEmpty)` | `AEmpty` when empty, else `Value` |
-| `AllowNegative` | Whether the user can enter a negative amount. False by default. When on, each `-` typed turns the sign. A negative value set in code is kept and shown either way. |
-| `Clear` | Empties the box. `Value := 0` puts `0` in it. |
-
-Of a pasted text only the digits stay: commas, spaces and currency letters are dropped, and what follows the decimal point is cut. `Text` has the commas in it, so read the amount with `Value`. Up to 18 digits are taken.
-
-`TDbAmountEdit` is the same box bound to a field. It is on the **Data Controls** page; set `DataSource` and `DataField`. An empty box is stored as NULL.
-
-For decimals, a range or up and down buttons use `TNumberEdit`.
 
 ## Filling a combo box and a list box from JSON
 

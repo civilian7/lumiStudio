@@ -99,7 +99,6 @@ uses
   Vcl.PrintExport,
   Vcl.PrintPdf,
   Vcl.Report,
-  Vcl.AmountEdit,
   Vcl.GridFilterBuilderDlg,
   Vcl.PivotValueDlg,
   Vcl.Shell.ShellCtrls,
@@ -334,8 +333,6 @@ type
     procedure Json_ApplyUpdatesAControlOnce;
     { what an application had written for itself (2026-12-25) }
     procedure Grid_ComboPickCommitsAtOnce;
-    procedure AmountEdit_KeepsItsCommas;
-    procedure AmountEdit_Drawn;
     procedure Grid_ChecksRememberedByKey;
     procedure Print_SavesAPdfWithoutADialog;
     procedure Dialog_ValidatesBeforeItAccepts;
@@ -438,7 +435,6 @@ end;
 procedure TControlsTests.RunBare;
 const
   INPUT_TESTS =
-    'AmountEdit_KeepsItsCommas,' +
     'Tab_LeavesListsAndMemos,' +
     'Shortcut_WaitsForTheFocusedEdit,' +
     'NavView_CompactIgnoresFoldedGroups,' +
@@ -5110,145 +5106,6 @@ begin
     Chk.IsTrue(Finished, 'the keys were taken');
     Chk.IsFalse(Editing, 'one Enter ended the edit');
     Chk.AreEqual('Sho', Copy(Grid.Cells[0, 0], 1, 3), 'typed: ' + Grid.Cells[0, 0]);
-  finally
-    Host.Free;
-  end;
-end;
-
-{ an amount: its commas as it is typed, the caret after the same digit, an empty one apart from 0 }
-procedure TControlsTests.AmountEdit_KeepsItsCommas;
-begin
-  var Before := FormatSettings;
-  var Host := TForm.CreateNew(nil);
-  var Events := autofree TPartsEvents.Create;
-  try
-    FormatSettings.ThousandSeparator := ',';
-    FormatSettings.DecimalSeparator := '.';
-    Host.SetBounds(0, 0, 360, 200);
-    var Amount := TAmountEdit.Create(Host);
-    Amount.Parent := Host;
-    Amount.SetBounds(20, 20, 200, 28);
-    var Minus := TAmountEdit.Create(Host);
-    Minus.Parent := Host;
-    Minus.SetBounds(20, 60, 200, 28);
-    Minus.AllowNegative := True;
-    Amount.OnChange := Events.Changed;
-    Host.Show;
-    Amount.SetFocus;
-    Application.ProcessMessages;
-
-    var Typed := procedure(const AKeys: string)
-      begin
-        for var Key in AKeys do
-          SendMessage(Host.Handle, WM_CHAR, Ord(Key), 0);
-      end;
-
-    Chk.IsTrue(Amount.IsEmpty, 'empty at first');
-    Chk.AreEqual(Int64(0), Amount.Value, 'an empty one reads 0');
-    Chk.AreEqual(Int64(-1), Amount.ValueOr(-1), 'or what the caller says');
-    Chk.IsTrue(Amount.Alignment = taRightJustify, 'at the right');
-
-    Typed('1234');
-    Chk.AreEqual('1,234', Amount.Text, 'a comma as it is typed');
-    Chk.AreEqual(5, Amount.SelStart, 'the caret at the end');
-    Chk.AreEqual(4, Events.Changes, 'OnChange for each key');
-    Typed('567');
-    Chk.AreEqual('1,234,567', Amount.Text);
-    Chk.AreEqual(Int64(1234567), Amount.Value);
-
-    { in the middle: the caret stays after the digit typed }
-    Amount.SelStart := 1;
-    Typed('9');
-    Chk.AreEqual('19,234,567', Amount.Text, 'typed after the first digit');
-    Chk.AreEqual(2, Amount.SelStart, 'the caret after the 9');
-
-    { Backspace at a comma takes the digit before it }
-    Amount.SelStart := 3;
-    SendMessage(Host.Handle, WM_CHAR, 8, 0);
-    Chk.AreEqual('1,234,567', Amount.Text, 'the 9 is gone');
-    Chk.AreEqual(1, Amount.SelStart, 'the caret where the 9 was');
-    { Delete before a comma takes the digit after it }
-    SendMessage(Host.Handle, WM_KEYDOWN, VK_DELETE, 0);
-    Chk.AreEqual('134,567', Amount.Text, 'the 2 is gone');
-    Chk.AreEqual(1, Amount.SelStart, 'the caret has not moved past a digit');
-
-    { letters and a sign that is not allowed are not taken; leading zeros go }
-    Typed('a-');
-    Chk.AreEqual('134,567', Amount.Text, 'only digits');
-    Amount.Clear;
-    Chk.IsTrue(Amount.IsEmpty, 'cleared: empty');
-    Typed('007');
-    Chk.AreEqual('7', Amount.Text, 'no zeros in front');
-
-    { pasted: commas, spaces and what follows the point are dropped }
-    Amount.SelectAll;
-    Amount.InsertText(' 1,234,567.89 KRW');
-    Chk.AreEqual('1,234,567', Amount.Text, 'pasted');
-    Chk.AreEqual(Int64(1234567), Amount.Value);
-
-    { 0 is a value }
-    Amount.Value := 0;
-    Chk.AreEqual('0', Amount.Text);
-    Chk.IsFalse(Amount.IsEmpty, '0 is not empty');
-    Chk.AreEqual(Int64(0), Amount.ValueOr(-1));
-    Amount.Text := '2500000';
-    Chk.AreEqual('2,500,000', Amount.Text, 'a text given is arranged too');
-    Amount.Value := -300;
-    Chk.AreEqual(Int64(-300), Amount.Value, 'a value the program gives keeps its sign');
-    Chk.AreEqual('-300', Amount.Text);
-    Amount.SelStart := Length(Amount.Text);
-    Typed('5');
-    Chk.AreEqual(Int64(-3005), Amount.Value, 'and as a digit is typed');
-    Typed('-');
-    Chk.AreEqual(Int64(-3005), Amount.Value, 'the key is not taken there');
-    Amount.Value := 700;
-    Amount.SelectAll;
-    Amount.InsertText('-5,000');
-    Chk.AreEqual(Int64(700), Amount.Value, 'a negative pasted is not taken as 5,000');
-
-    { negative where it is allowed: the key turns the sign }
-    Minus.Value := -1500;
-    Chk.AreEqual('-1,500', Minus.Text);
-    Chk.AreEqual(Int64(-1500), Minus.Value);
-    Minus.SetFocus;
-    Minus.SelStart := Length(Minus.Text);
-    Typed('-');
-    Chk.AreEqual(Int64(1500), Minus.Value, 'turned back');
-    Typed('-0');
-    Chk.AreEqual('-15,000', Minus.Text);
-    Minus.AllowNegative := False;
-    Chk.AreEqual(Int64(-15000), Minus.Value, 'the value stays without the permission');
-    Minus.AllowNegative := True;
-  finally
-    FormatSettings := Before;
-    Host.Free;
-  end;
-end;
-
-{ as it looks: a value, a negative one, an empty one with its placeholder }
-procedure TControlsTests.AmountEdit_Drawn;
-begin
-  var Host := TForm.CreateNew(nil);
-  try
-    Host.SetBounds(0, 0, 360, 200);
-    for var I := 0 to 2 do
-    begin
-      var Amount := TAmountEdit.Create(Host);
-      Amount.Parent := Host;
-      Amount.SetBounds(20, 20 + I * 40, 200, 28);
-      Amount.AllowNegative := I = 1;
-      Amount.Placeholder := '0';
-      if I < 2 then
-        Amount.Value := if I = 0 then 700 else -98765
-      else
-        Amount.SetFocus;
-    end;
-    Host.Show;
-    Host.Repaint;
-    Application.ProcessMessages;
-    var Picture := PictureFile('amountedit.bmp');
-    Host.SaveScreenshot(Picture);
-    Chk.IsTrue(TFile.Exists(Picture), 'the picture');
   finally
     Host.Free;
   end;

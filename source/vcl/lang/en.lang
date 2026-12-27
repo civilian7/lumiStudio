@@ -4815,6 +4815,7 @@ Vcl.SheetFilters.SFilterLargest=Top
 Vcl.SheetFilters.SFilterSmallest=Bottom
 Vcl.SheetFilters.SFilterItems=Items
 Vcl.SheetFilters.SFilterPercent=Percent
+Data.DB.SDecimalLoss=%0:s: the value %1:s has %2:d decimals and the column keeps %3:d. Round it first, e.g. Value.Round(%3:d)
 
 # ---- the design packages' component descriptions (tools\dcl\gen_dcl.py writes this block) ----
 Vcl.Reg.SLabelDescription=Shows text; takes no input.
@@ -4826,7 +4827,6 @@ Vcl.Reg.STitleBarDescription=The form's own title bar, drawn by the form; contro
 Vcl.Reg.STimerDescription=Runs OnTimer at an interval.
 System.MonitorsReg.SFolderMonitorDescription=Reports the files created, changed, deleted and renamed under a folder.
 System.MonitorsReg.SServiceMonitorDescription=Reports when the state of a Windows service changes.
-Data.DB.SDecimalLoss=%0:s: the value %1:s has %2:d decimals and the column keeps %3:d. Round it first, e.g. Value.Round(%3:d)
 Data.DBReg.SDataSourceDescription=Connects a dataset to data-aware controls.
 Data.SqlReg.STableDescription=Opens a whole table; edits are written back to it.
 Data.SqlReg.SQueryDescription=Runs SQL: a query to open or a statement to execute.
@@ -4859,7 +4859,6 @@ Vcl.ControlsReg.SFieldBoxDescription=A field of an input form: a label and its i
 Vcl.ControlsReg.SFieldHeadingDescription=The heading of a group of fields on an input form.
 Vcl.ControlsReg.SValueListEditorDescription=Edits name=value pairs in a grid.
 Vcl.ControlsReg.SSpinEditDescription=A number box with up and down buttons.
-Vcl.ControlsReg.SAmountEditDescription=An amount box that shows thousands separators.
 Vcl.ControlsReg.SNumberEditDescription=A number box for whole numbers, reals and currency, with thousands separators, a calculator and range checks.
 Vcl.ControlsReg.SPaintBoxDescription=An area its OnPaint draws.
 Vcl.ControlsReg.SOtpInputDescription=A box for each digit of a code or a PIN; OnComplete runs when all are filled.
@@ -4902,7 +4901,6 @@ Vcl.DBReg.SDbMaskEditDescription=A masked text box bound to a field.
 Vcl.DBReg.SDbButtonEditDescription=A text box with a button, bound to a field.
 Vcl.DBReg.SDbComboEditDescription=A text box with a drop-down list, bound to a field.
 Vcl.DBReg.SDbSpinEditDescription=A number box bound to a field.
-Vcl.DBReg.SDbAmountEditDescription=An amount box bound to a field.
 Vcl.DBReg.SDbNumberEditDescription=A number box bound to a field.
 Vcl.DBReg.SDbDateTimePickerDescription=Picks a field's date or time.
 Vcl.DBReg.SDbMonthCalendarDescription=Picks a field's date from a month calendar.
