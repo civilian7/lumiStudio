@@ -2015,7 +2015,7 @@ begin
   if Assigned(FWindowMenu) then
   begin
     var Item := FWindowMenu;
-    while Assigned(Item.Parent) do
+    while Assigned(Item.Parent) and not Item.Parent.IsRoot do
       Item := Item.Parent;
 
     if Item.Collection is TMenuItems then

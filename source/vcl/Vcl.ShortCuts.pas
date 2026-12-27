@@ -23,6 +23,8 @@ function ShortCut(Key: Word; Shift: TShiftState): TShortCut;
 procedure ShortCutToKey(ShortCut: TShortCut; var Key: Word; var Shift: TShiftState);
 function ShortCutToText(ShortCut: TShortCut): string;
 function TextToShortCut(Text: string): TShortCut;
+{ Text without the marks of its hotkeys, as Delphi on a Korean Windows: "&File" is File, "A && B" is A & B, and a mark in
+  brackets goes with them ("파일(&F)..." is 파일...). What a menu or a button shows is not this: the letter stays there. }
 function StripHotkey(const Text: string): string;
 function GetHotkey(const Text: string): string;
 
@@ -126,9 +128,19 @@ begin
   var Index := 1;
   while Index <= Length(Text) do
   begin
-    if (Text[Index] = cHotkeyPrefix) and (Index < Length(Text)) then
+    if Text[Index] <> cHotkeyPrefix then
+      Result := Result + Text[Index]
+    else
+    begin
       Inc(Index);
-    Result := Result + Text[Index];
+      if (Length(Text) > Index) and (Text[Index + 1] = ')') and Result.EndsWith('(') then
+      begin
+        SetLength(Result, Length(Result) - 1);
+        Inc(Index);
+      end
+      else if Index <= Length(Text) then
+        Result := Result + Text[Index];
+    end;
     Inc(Index);
   end;
 end;
