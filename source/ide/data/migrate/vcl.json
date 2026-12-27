@@ -481,7 +481,8 @@
       "like": "TComboBox"
     },
     "TListBox": {
-      "Style": {"dropIf": ["lbStandard"], "report": "owner drawing: OnDrawItem or OnDrawItemText"},
+      "Style": {"dropIf": ["lbStandard"]},
+      "OnDrawItem": {"to": "OnDrawItem"},
       "ItemHeight": {"dropIf": ["13", "15", "16", "17"]},
       "BorderStyle": {"dropIf": ["bsSingle", "bsNone"]},
       "IntegralHeight": "drop",
@@ -489,6 +490,9 @@
       "OnClick": {"check": "a choice by the keyboard too: OnSelect"},
       "ItemIndex": {"to": "SelectedIndex"},
       "Items": {"code": true, "to": "Strings", "set": "Strings.Assign"}
+    },
+    "TDBListBox": {
+      "like": "TListBox"
     },
     "TCheckBox": {
       "Color": {"dropIf": ["clBtnFace"], "style": "background-color"}

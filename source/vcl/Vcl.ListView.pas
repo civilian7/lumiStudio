@@ -71,7 +71,7 @@ type
   /// <remarks>
   ///   주의: 배경·교차행·선택/호버 강조·아이콘·격자선은 컨트롤이 <b>이미 그린 뒤</b>에 불립니다 —
   ///   앱은 글자만 얹으면 되고, <c>AHandled := True</c> 로 기본 글자 출력만 건너뜁니다.
-  ///   (항목 전체를 가져가는 <c>TListBox.OnDrawItem</c> 과 다른 지점입니다. 그쪽은
+  ///   (항목 전체를 가져가는 <c>TListBox.OnPaintItem</c> 과 다른 지점입니다. 그쪽은
   ///   <c>AHandled := True</c> 면 삭제 버튼까지 사라집니다.)
   /// </remarks>
   TListViewDrawCellEvent = procedure(ASender: TObject; AD2D: TD2DCanvas;

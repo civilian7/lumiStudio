@@ -1970,7 +1970,7 @@ begin
   NewPanel('terminal', Terminal, BottomDock);
   SearchResults := TListBox.Create(Self);
   SearchResults.OnDblClickItem := SearchResultDblClick;
-  SearchResults.OnDrawItem := SearchResultDraw;
+  SearchResults.OnPaintItem := SearchResultDraw;
   { the tool bar over the list: both in a panel of their own }
   var SearchBox := TPanel.Create(Self);
   SearchBox.Name := 'SearchBox';

@@ -777,6 +777,7 @@ uses
   System.Hangul,
   System.Math,
   Vcl.InputStyle,
+  Vcl.OwnerDraw,
   Vcl.Style,
   Vcl.ControlEvents;   { MapEventCheckOwner }
 {$ENDREGION}
@@ -788,9 +789,6 @@ const
   FIELD_FRAME  = 6;
 
 type
-  { the device context as it is, Font, Brush and Pen not put on it }
-  TDrawnCanvas = class(Vcl.Graphics.TCanvas);
-
   { 람다 하나를 쥐고 TComboDropDownEvent 로 내놓는 어댑터 — Vcl.ControlEvents.MapEvent 와 같은 짜임(주인과 함께 해제). }
   TComboDropDownAdapter = class(TComponent)
   public
@@ -1133,7 +1131,7 @@ begin
 
   { 목록 항목 그리기를 <b>언제나</b> 우리 쪽으로 돌린다 — OwnerDraw 와 무관하다.
     핸들러가 없으면 ListDrawItem 이 AHandled 를 False 로 두고 돌아가 기본 렌더가 그대로 돈다. }
-  FListBox.OnDrawItem := ListDrawItem;
+  FListBox.OnPaintItem := ListDrawItem;
 end;
 
 destructor TCustomComboBox.Destroy;
@@ -1143,7 +1141,7 @@ begin
   begin
     FListBox.OnSelect := nil;
     FListBox.OnCancel := nil;
-    FListBox.OnDrawItem := nil;
+    FListBox.OnPaintItem := nil;
   end;
 
   { 베이스가 FDropdownControl(= FListBox) 을 참조하기 전에 먼저 nil 로 제거.
@@ -2385,131 +2383,31 @@ end;
 
 procedure TCustomComboBox.PaintOwnerItem(AD2D: TD2DCanvas; AIndex: Integer; const ARect: TRect; AState: TOwnerDrawState);
 begin
-  var LTarget := AD2D.CurrentTarget;
-  if (LTarget = nil) or ARect.IsEmpty then
+  var LStyle := ResolvedStyle(ssNormal);
+  ApplyOwnColors(ssNormal, LStyle);
+  var LVisual := ResolveInputVisual(InputStateOf(Enabled, False, False), False);
+  var LLook: TOwnerItemLook;
+  LLook.Font := Font;
+  if not ResolveStyleColor(LStyle.Bg, LVisual.BgColor, LLook.BackColor) then
   begin
-    Exit;
+    LLook.BackColor := clWindow;
   end;
 
-  { 그릴 자리를 모니터의 화소로: 비트맵은 그 화소 하나에 점 하나라 배율이 있어도 늘어나지 않는다 }
-  var LMatrix: TD2D1Matrix3x2F;
-  LTarget.GetTransform(LMatrix);
-  var LDpiX, LDpiY: Single;
-  LTarget.GetDpi(LDpiX, LDpiY);
-  var LScaleX := LMatrix.m11 * LDpiX / 96;
-  var LScaleY := LMatrix.m22 * LDpiY / 96;
-  if (LScaleX <= 0) or (LScaleY <= 0) then
+  if not ResolveStyleColor(LStyle.Fg, LVisual.TextColor, LLook.TextColor) then
   begin
-    Exit;
+    LLook.TextColor := clWindowText;
   end;
 
-  var LMoveX := LMatrix.dx * LDpiX / 96;
-  var LMoveY := LMatrix.dy * LDpiY / 96;
-  var LPixels := Rect(Round(ARect.Left * LScaleX + LMoveX), Round(ARect.Top * LScaleY + LMoveY),
-    Round(ARect.Right * LScaleX + LMoveX), Round(ARect.Bottom * LScaleY + LMoveY));
-  if LPixels.IsEmpty then
+  var LDraw: TProc := nil;
+  if (AIndex >= 0) and (AIndex < Count) then
   begin
-    Exit;
-  end;
-
-  var LInfo := Default(TBitmapInfo);
-  LInfo.bmiHeader.biSize := SizeOf(LInfo.bmiHeader);
-  LInfo.bmiHeader.biWidth := LPixels.Width;
-  LInfo.bmiHeader.biHeight := -LPixels.Height;
-  LInfo.bmiHeader.biPlanes := 1;
-  LInfo.bmiHeader.biBitCount := 32;
-  LInfo.bmiHeader.biCompression := BI_RGB;
-  var LBits: Pointer := nil;
-  var LDib := CreateDIBSection(0, LInfo, DIB_RGB_COLORS, LBits, 0, 0);
-  if LDib = 0 then
-  begin
-    Exit;
-  end;
-
-  var LMemory := CreateCompatibleDC(0);
-  var LOldBitmap := SelectObject(LMemory, LDib);
-  try
-    { 핸들러는 ARect 의 좌표로 그린다 — 배율과 자리는 DC 의 변환이 맡는다 }
-    SetGraphicsMode(LMemory, GM_ADVANCED);
-    var LWorld := Default(TXForm);
-    LWorld.eM11 := LScaleX;
-    LWorld.eM22 := LScaleY;
-    LWorld.eDx := LMoveX - LPixels.Left;
-    LWorld.eDy := LMoveY - LPixels.Top;
-    SetWorldTransform(LMemory, LWorld);
-
-    var LStyle := ResolvedStyle(ssNormal);
-    ApplyOwnColors(ssNormal, LStyle);
-    var LVisual := ResolveInputVisual(InputStateOf(Enabled, False, False), False);
-    var LBack: TColor;
-    if not ResolveStyleColor(LStyle.Bg, LVisual.BgColor, LBack) then
-    begin
-      LBack := clWindow;
-    end;
-
-    var LFore: TColor;
-    if not ResolveStyleColor(LStyle.Fg, LVisual.TextColor, LFore) then
-    begin
-      LFore := clWindowText;
-    end;
-
-    var LCanvas := Canvas;
-    var LOldHandle := TDrawnCanvas(LCanvas).DeviceContext;
-    LCanvas.Handle := LMemory;
-    try
-      LCanvas.Font := Font;
-      LCanvas.Font.Color := LFore;
-      LCanvas.Brush.Style := bsSolid;
-      LCanvas.Brush.Color := LBack;
-      { 핸들러가 다 칠하지 않아도 남는 자리가 검지 않게 }
-      LCanvas.FillRect(ARect);
-
-      if (AIndex >= 0) and (AIndex < Count) then
+    LDraw := procedure
       begin
-        if odSelected in AState then
-        begin
-          LCanvas.Brush.Color := clHighlight;
-          LCanvas.Font.Color := clHighlightText;
-        end;
-
         DrawItem(AIndex, ARect, AState);
       end;
-
-      if odFocused in AState then
-      begin
-        { 핸들러가 바꾼 색으로 점선이 달라지지 않게(XOR) }
-        SetTextColor(LMemory, 0);
-        SetBkColor(LMemory, $FFFFFF);
-        Winapi.Windows.DrawFocusRect(LMemory, ARect);
-      end;
-    finally
-      LCanvas.Handle := LOldHandle;
-    end;
-
-    GdiFlush;
-    var LProps := Default(TD2D1BitmapProperties);
-    { GDI 는 알파를 0 으로 남긴다 }
-    LProps.pixelFormat := D2D1PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE);
-    LProps.dpiX := 96;
-    LProps.dpiY := 96;
-    var LSize := Default(TD2D1SizeU);
-    LSize.width := LPixels.Width;
-    LSize.height := LPixels.Height;
-    var LBitmap: ID2D1Bitmap := nil;
-    if Succeeded(LTarget.CreateBitmap(LSize, LBits, LPixels.Width * 4, LProps, LBitmap)) then
-    begin
-      var LPlace := Default(TD2D1RectF);
-      LPlace.left := (LPixels.Left - LMoveX) / LScaleX;
-      LPlace.top := (LPixels.Top - LMoveY) / LScaleY;
-      LPlace.right := (LPixels.Right - LMoveX) / LScaleX;
-      LPlace.bottom := (LPixels.Bottom - LMoveY) / LScaleY;
-      LTarget.DrawBitmap(LBitmap, @LPlace, 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, nil);
-    end;
-  finally
-    SelectObject(LMemory, LOldBitmap);
-    DeleteDC(LMemory);
-    DeleteObject(LDib);
   end;
+
+  PaintOwnerDrawn(AD2D, Canvas, ARect, ARect, AState, LLook, LDraw);
 end;
 
 procedure TCustomComboBox.DrawItem(AIndex: Integer; ARect: TRect; AState: TOwnerDrawState);

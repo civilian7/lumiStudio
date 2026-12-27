@@ -156,6 +156,25 @@ the items of a menu bar it has no effect. There is no `Handle`: a menu here is n
   device context for pixels has to take the scale into account.
 - `csSimple`, the list that is always open, is not there: use a `TListBox`.
 
+## List boxes that the application draws, and virtual ones
+
+`Style` of `TListBox` and `TDBListBox` is Delphi's: `lbStandard`, `lbOwnerDrawFixed`, `lbOwnerDrawVariable`, `lbVirtual`
+and `lbVirtualOwnerDraw`. It is not the CSS text that `Style` is on other controls. A list takes its CSS from `StyleClass`.
+
+- **Drawing:** `OnDrawItem` has Delphi's parameters and draws on `Canvas` in `Rect`. The colors, the focus rectangle and
+  the display scale are as for a combo box, above. `OnPaintItem` draws with Direct2D, is called with any `Style`, and
+  comes first when both are set.
+- **`State`:** a selected item has `odSelected`. The current item has `odFocused` while the list has the focus. A disabled
+  item, and every item of a disabled list, has `odDisabled`.
+- **Check boxes:** with `ShowCheckBoxes` the list draws the box, and `Rect` starts to the right of it.
+- **Heights:** `OnMeasureItem` is asked for each item of an `lbOwnerDrawVariable` list, and again when the items change. Call
+  `VirtualItemsChanged` when the heights change for another reason.
+- **Group headers and separators** are drawn by the list and not by the handler.
+- **Virtual styles:** set `Count`, and `OnData` gives the text of a row. `OnDataFind` finds a row for typed letters; without
+  it the list asks for the texts one after another. `Strings.Objects[Index]` asks `OnDataObject`. The items of the list are
+  not shown, and adding one raises an `EInvalidOperation`. So does setting `Count` of a list that is not virtual.
+- **More than a text:** `VirtualCount` and `OnGetItem` do the same with icons, descriptions and group headers.
+
 ## Labels and tabs that the application draws
 
 A label that overrides `DoDrawText` is drawn and measured by it, with GDI on `Canvas`; it is called twice for a paint (on
