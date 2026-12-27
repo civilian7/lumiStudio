@@ -191,6 +191,18 @@ and `lbVirtualOwnerDraw`. It is not the CSS text that `Style` is on other contro
   not shown, and adding one raises an `EInvalidOperation`. So does setting `Count` of a list that is not virtual.
 - **More than a text:** `VirtualCount` and `OnGetItem` do the same with icons, descriptions and group headers.
 
+`Columns` of a list box is Delphi's too: the number of columns seen at once. The items go down to the bottom and on in the next
+column, and the list scrolls sideways, by the wheel as well. The left and right arrow keys go to the same line of the column
+beside. Every item is `ItemHeight` high then, so a `lbOwnerDrawVariable` list stays in one column.
+
+## Colors of a calendar
+
+`CalColors` of `TMonthCalendar`, and of `TDateTimePicker` for the calendar it opens, has Delphi's six colors: `BackColor`,
+`TextColor`, `TitleBackColor`, `TitleTextColor`, `MonthBackColor` and `TrailingTextColor`. Each is `clNone` at first, which is
+the theme's color. A color you give stays the same in a dark theme, so give the text one together with its background.
+Windows' own calendar shows only `BackColor` when visual styles are on: a form with colors that never showed there shows them
+here.
+
 ## Labels and tabs that the application draws
 
 A label that overrides `DoDrawText` is drawn and measured by it, with GDI on `Canvas`; it is called twice for a paint (on

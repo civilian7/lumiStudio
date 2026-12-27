@@ -10,6 +10,8 @@ uses
   LumiTests,
   OwnerDrawComboTests,
   OwnerDrawListTests,
+  ListColumnsTests,
+  CalendarColorsTests,
   MenuFunctionTests;
 {$ENDREGION}
 
