@@ -391,6 +391,10 @@ type
       field that refuses the text raises.
       A control that holds typed text back overrides it (and calls the inherited one); so does one that edits inside. }
     function FinishEdit: Boolean; virtual;
+    { Text is left in the field that is no value, so its value is another than the one on the screen; AReason tells the
+      person why. Asked before a form is accepted, of every field, also of one without the focus: what only waits to be
+      finished is finished first. False for a field that is read only. }
+    function InputUnread(out AReason: string): Boolean; virtual;
     { The field is full (its AutoTab): finished, and the focus on to the next one. Stays when there is none, or when what
       was typed is no value }
     procedure LeaveFull;
@@ -1695,6 +1699,7 @@ procedure TControl.MouseEnter; begin end;
 function TControl.WantKeys: TWantKeys; begin Result := []; end;
 function TControl.TakesChildKey(AFrom: TControl; AKey: Word; AShift: TShiftState): Boolean; begin Result := False; end;
 function TControl.FinishEdit: Boolean; begin WriteValue; Result := True; end;
+function TControl.InputUnread(out AReason: string): Boolean; begin AReason := ''; Result := False; end;
 function TControl.LeaveByKey: Boolean; begin Result := True; end;
 
 procedure TControl.LeaveFull;

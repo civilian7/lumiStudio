@@ -405,6 +405,8 @@ type
     procedure KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc); override;
     /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
     function FinishEdit: Boolean; override;
+    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    function InputUnread(out AReason: string): Boolean; override;
     /// <summary>열린 계산기에서 친 것은 Enter 처럼 셈해 넣고 닫는다. 이 칸에 담기지 않는 값이면 머문다.</summary>
     function LeaveByKey: Boolean; override;
     /// <summary>증감 단추(<see cref="ShowSpinButtons"/>)가 없는 칸의 위·아래 화살표만 칸을 옮긴다.</summary>
@@ -2429,6 +2431,12 @@ begin
     FinishInput;
     Result := inherited FinishEdit;
   end;
+end;
+
+function TCustomNumberEdit.InputUnread(out AReason: string): Boolean;
+begin
+  Result := not IsReadOnly and not FinishTyped(False);
+  AReason := if Result then RuleError else '';
 end;
 
 function TCustomNumberEdit.ArrowsLeave: Boolean;

@@ -575,9 +575,15 @@ end;
 
 function TGridDateInplaceEdit.GetValue(out AAccepted: Boolean): string;
 begin
-  AAccepted := True;
-  { 치던 숫자까지가 이 칸의 값이다 }
-  FinishTyping;
+  { 치던 숫자까지가 이 칸의 값이다. 없는 날짜면 까닭을 적고 열어 둔다 }
+  var LReason: string;
+  AAccepted := not InputUnread(LReason);
+  ErrorText := LReason;
+  if not AAccepted then
+  begin
+    Exit('');
+  end;
+
   if FIsoStored then
   begin
     Result := FormatDateTime('yyyy"-"mm"-"dd', Date) + FTimeSuffix;

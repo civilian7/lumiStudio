@@ -99,11 +99,38 @@ Enter와 Esc는 입력 칸이 먼저 받고, 그 칸에서 할 일이 없으면 
 | 메모 | 줄바꿈. `WantReturns`를 끄면 기본 단추로 가고 줄은 Ctrl+Enter로 바꿉니다. | 취소 단추 |
 | 목록이 열린 콤보 | 화살표로 고른 줄을 넣습니다. 직접 입력하는 콤보에서 화살표를 쓰지 않았으면 친 글자를 그대로 둡니다. 친 글자가 항목과 똑같으면 그 항목을 고른 것입니다. | 목록 닫기 |
 
-기본 단추를 Enter나 Alt+글자로 누르면 `OnClick`보다 먼저 치던 칸을 확정합니다. 공백 다듬기, `raClamp`의 범위 맞춤, 데이터 칸의 필드 쓰기가 여기에 듭니다. 포커스는 옮기지 않으므로 `OnExit`는 나지 않습니다. 툴바나 단축키의 저장은 아래의 `KeyEntry`를 켠 폼에서만 저절로 확정합니다. 켜지 않은 폼에서는 `FinishFocusedEdit`를 직접 부르고, False이면 저장하지 않습니다.
+기본 단추를 Enter나 Alt+글자로 누르면 `OnClick`보다 먼저 치던 칸을 확정합니다. 공백 다듬기, `raClamp`의 범위 맞춤, 데이터 칸의 필드 쓰기가 여기에 듭니다. 포커스는 옮기지 않으므로 `OnExit`는 나지 않습니다. 툴바나 단축키의 저장은 아래의 `KeyEntry`를 켠 폼에서만 저절로 확정합니다. 켜지 않은 폼에서는 `FinishInputs`를 직접 부르고, False이면 저장하지 않습니다([저장 단추](#저장-단추)). 확정만 하려면 `FinishFocusedEdit`를 씁니다.
 
 콤보의 목록, 달력, 계산기가 열린 채 Tab, Shift+Tab, Alt+글자를 누르면 Enter처럼 고른 것을 넣고 닫은 뒤 그 칸으로 갑니다. 움직이지 않은 달력과 아무것도 누르지 않은 계산기는 값을 바꾸지 않습니다. 계산 결과를 그 칸에 넣을 수 없으면 계산기가 열린 채 남습니다.
 
 Enter를 누르고 있어도 단추는 거듭 눌리지 않습니다.
+
+## 저장 단추
+
+정수 칸의 `1234.5`, 숫자 칸의 `12-5`, 없는 날짜, 치다 만 마스크처럼 값으로 읽지 못한 글이 칸에 남아 있으면 그 칸의 `Value`는 앞서 맞았던 값입니다. 그대로 저장되지 않게 하는 방법은 단추에 따라 다릅니다.
+
+| 단추 | 하는 일 |
+|---|---|
+| 기본 단추(`Default`)와 `ModalResult`가 `mrOk`, `mrYes`, `mrAll`, `mrYesToAll`, `mrContinue`인 단추 | 저절로 막습니다. Enter, Alt+글자, 마우스, 코드의 `Click`이 모두 같습니다. `OnClick`은 불리지 않고, 그 칸으로 포커스가 가며 까닭이 보입니다. 다른 탭에 있으면 그 탭을 엽니다. |
+| 필수(`Required`)와 규칙(`Rule`, `OnValidate`)까지 볼 단추 | 단추의 `Validates`를 켭니다. |
+| 그 밖의 저장(보통 단추, 도구 막대, 메뉴, 액션) | 저장하기 전에 `FinishInputs`를 부릅니다. |
+| 취소, 닫기, 아니요, 중단, 무시 | 막지 않습니다. |
+
+```pascal
+procedure TOrderForm.SaveClick(Sender: TObject);
+begin
+  if not FinishInputs then
+    Exit;
+
+  Orders.Post;
+end;
+```
+
+- `FinishInputs`는 치던 칸을 확정하고 폼의 모든 칸을 봅니다. 패널이나 프레임만 보려면 `Vcl.Validator`의 `FinishInputsIn(패널)`을 씁니다. MDI에서는 자식 폼의 것을 부릅니다.
+- 숨긴 칸, 끈 칸, 읽기 전용 칸은 보지 않습니다.
+- 모달 폼은 코드에서 `ModalResult := mrOk`로 닫을 때도 같은 검사를 합니다.
+- 데이터에 이은 칸과 격자의 셀은 `Post` 때 한 번 더 봅니다. 읽지 못한 글이 남아 있으면 `EDatabaseError`가 나고 레코드는 편집 상태로 남습니다. 편집 중이 아닌 레코드의 셀에 치던 글은 `Post`나 `ApplyUpdates`가 알지 못하므로 `FinishInputs`를 먼저 부릅니다.
+- 남은 글을 `OnClick`에서 직접 다루던 폼은 `AllowsUnreadInput`을 켭니다. 켜면 단추와 `ModalResult`가 막지 않습니다.
 
 ## 키보드로 채우는 화면
 

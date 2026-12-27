@@ -99,11 +99,38 @@ The field gets Enter and Esc first. When it has no use for them, they go to the 
 | a memo | a new line. With `WantReturns` off it goes to the default button, and Ctrl+Enter makes the line | the cancel button |
 | a combo box with its list open | takes the line chosen with the arrow keys. In a combo box you can type into, the text stays as typed when no arrow key was used; text that is exactly an item is that item | closes the list |
 
-When Enter or Alt+letter presses the default button, the field being typed into is finished before `OnClick`: blanks are trimmed, `raClamp` brings a number into its range, and a data control writes to its field. The focus stays, so there is no `OnExit`. A Save on a toolbar or a shortcut finishes the field by itself only on a form with `KeyEntry`, below. On other forms it calls `FinishFocusedEdit` and does not save when it returns False.
+When Enter or Alt+letter presses the default button, the field being typed into is finished before `OnClick`: blanks are trimmed, `raClamp` brings a number into its range, and a data control writes to its field. The focus stays, so there is no `OnExit`. A Save on a toolbar or a shortcut finishes the field by itself only on a form with `KeyEntry`, below. On other forms it calls `FinishInputs` and does not save when it returns False ([Save buttons](#save-buttons)). `FinishFocusedEdit` only finishes the field.
 
 Tab, Shift+Tab or Alt+letter while a combo box's list, a calendar or a calculator is open takes what was chosen, as Enter does, closes it and goes on to that field. A calendar that was not moved and a calculator in which nothing was pressed do not change the value. When the result does not fit the box, the calculator stays open.
 
 Holding Enter down does not press a button again and again.
+
+## Save buttons
+
+Text that cannot be read as a value may be left in a field: `1234.5` where whole numbers go, `12-5` in a number box, a date that does not exist, a mask filled halfway. The field's `Value` is then the last one that was right. What keeps it from being saved depends on the button.
+
+| Button | What happens |
+|---|---|
+| The default button, and those with `ModalResult` `mrOk`, `mrYes`, `mrAll`, `mrYesToAll` or `mrContinue` | Held back by itself, whether pressed by Enter, Alt+letter, the mouse or `Click` in code. `OnClick` does not run; the focus goes to the field and the reason is shown. A field on another tab has its tab opened. |
+| One that is to check `Required` and the rules (`Rule`, `OnValidate`) too | Turn the button's `Validates` on. |
+| Any other way to save (an ordinary button, a toolbar, a menu, an action) | Call `FinishInputs` before saving. |
+| Cancel, Close, No, Abort, Ignore | Never held back. |
+
+```pascal
+procedure TOrderForm.SaveClick(Sender: TObject);
+begin
+  if not FinishInputs then
+    Exit;
+
+  Orders.Post;
+end;
+```
+
+- `FinishInputs` finishes the field being typed into and looks at every field of the form. For one panel or frame use `FinishInputsIn(Panel)` of `Vcl.Validator`. With MDI, call the child form's.
+- Fields that are hidden, disabled or read only are passed over.
+- A modal form makes the same check when code closes it with `ModalResult := mrOk`.
+- Data controls and grid cells are looked at once more by `Post`. With unread text left it raises `EDatabaseError` and the record stays in edit. `Post` and `ApplyUpdates` do not know of text typed into a cell while the record is not in edit yet, so call `FinishInputs` first.
+- A form that deals with such text in its own `OnClick` turns `AllowsUnreadInput` on. Neither the buttons nor `ModalResult` hold it back then.
 
 ## Forms filled in by the keyboard
 

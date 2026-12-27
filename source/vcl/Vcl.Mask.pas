@@ -185,6 +185,8 @@ type
     /// <summary>각 입력 슬롯의 필수(0/L/A/C/#) 충족 여부를 검사하고, 미충족 시
     ///   베이스 ShowRequiredWarning 으로 경고 말풍선을 표시합니다.</summary>
     procedure ValidateEdit;
+    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    function InputUnread(out AReason: string): Boolean; override;
     /// <summary>마스크가 설정되어 있으면(EditMask &lt;&gt; '') True.</summary>
     function  IsMasked: Boolean;
     /// <summary>마스크 문법 문자열. 설정 시 FText 를 템플릿으로 초기화하고
@@ -1677,6 +1679,14 @@ begin
   begin
     ValidateError;
   end;
+end;
+
+function TCustomMaskEdit.InputUnread(out AReason: string): Boolean;
+begin
+  { 치다 만 것만이다 — 아무것도 치지 않은 칸은 빈 칸이다 }
+  Result := not IsReadOnly and
+    (not IsRegexComplete or (IsMasked and (EditText <> '') and (FMask.MissingRequired(Text) >= 0)));
+  AReason := if Result then SRes(@SMaskRegexIncomplete) else '';
 end;
 
 procedure TCustomMaskEdit.ValidateError;

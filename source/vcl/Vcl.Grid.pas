@@ -3084,6 +3084,8 @@ type
     function TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean; override;
     { 고치던 칸을 확정한다. False 면 값이 거부되어 편집기가 남았다. }
     function FinishEdit: Boolean; override;
+    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    function InputUnread(out AReason: string): Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -24036,6 +24038,22 @@ begin
   var LKey := AKey;
   EditorKeyDown(AFrom, LKey, AShift);
   Result := LKey = 0;
+end;
+
+function TCustomGrid.InputUnread(out AReason: string): Boolean;
+begin
+  { 거부된 편집기는 까닭과 함께 열려 있다. 아니면 치던 셀을 먼저 확정해 본다 }
+  if FEditing and not EditorHasPopup and (FEditErrorText = '') then
+  begin
+    FinishEdit;
+  end;
+
+  Result := FEditing and not EditorHasPopup;
+  AReason := '';
+  if Result then
+  begin
+    AReason := if FEditErrorText <> '' then FEditErrorText else SLangDef('grid.edit.invalid', '값이 올바르지 않습니다');
+  end;
 end;
 
 function TCustomGrid.FinishEdit: Boolean;

@@ -1,0 +1,711 @@
+{ Text that is no value for its field ("1234.5" where whole numbers go): the field's value is still the one before, so a
+  button that accepts the form does not run until the person has seen it, however it is pressed. }
+unit UnreadInputTests;
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Types,
+  Winapi.Windows,
+  Winapi.Messages,
+  Data.DB,
+  Data.MemoryDataSet,
+  fpcunit,
+  testregistry,
+  TestChk,
+  KeyTestCase,
+  Vcl.WinControls,
+  Vcl.WinForms,
+  Vcl.Controls,
+  Vcl.ActionList,
+  Vcl.Edit,
+  Vcl.NumberEdit,
+  Vcl.Samples.Spin,
+  Vcl.Calculator,
+  Vcl.DateTimePicker,
+  Vcl.DateRangePicker,
+  Vcl.Mask,
+  Vcl.Panel,
+  Vcl.PageControl,
+  Vcl.GridEditors,
+  Vcl.Grid,
+  Vcl.VerticalGrid,
+  Vcl.DBGrids,
+  Vcl.DataControls,
+  Vcl.DbNumberEdit,
+  Vcl.Buttons,
+  Vcl.Validator,
+  Vcl.Timers,
+  Vcl.Frame,
+  Vcl.Forms;
+{$ENDREGION}
+
+type
+  TUnreadInputTests = class(TKeyTestCase)
+  private
+    FNumber: TNumberEdit;
+    FOther: TEdit;
+    FData: TMemoryDataSet;
+    FSource: TDataSource;
+    FClosing: TModalResult;
+    FTicks: Integer;
+    { a whole number box with 1234.5 typed into it, and a text box after it }
+    procedure Mistype(AParent: TWinControl = nil);
+    procedure Show;
+    { as with the mouse: the messages, not the mouse }
+    procedure Click(AControl: TWinControl);
+    procedure Refused(const AWhy: string);
+    procedure UseData(AType: TFieldType; ASize: Integer = 0);
+    procedure CloseTick(Sender: TObject);
+    function  ClosedWith(AResult: TModalResult): TModalResult;
+  protected
+    procedure TearDown; override;
+  published
+    { each way to press }
+    procedure Press_Enter;
+    procedure Press_EnterFromAnotherField;
+    procedure Press_Letter;
+    procedure Press_Mouse;
+    procedure Press_MouseOnAButtonWithoutFocus;
+    procedure Press_Code;
+    procedure Press_Action;
+    procedure Press_AfterCorrecting;
+    { which buttons }
+    procedure Button_Results;
+    procedure Button_CancelIsNeverHeld;
+    procedure Button_PlainAsksItself;
+    procedure Form_ClosedByCode;
+    procedure Form_Allows;
+    { which fields }
+    procedure Field_Expression;
+    procedure Field_Spin;
+    procedure Field_Calc;
+    procedure Field_DateLeft;
+    procedure Field_DateWaitingIsFinished;
+    procedure Field_MaskHalfTyped;
+    procedure Field_DateRange;
+    procedure Field_GridCell;
+    procedure Field_VerticalGridCell;
+    { where they are }
+    procedure Place_OtherTab;
+    procedure Place_TabThatIsNotThere;
+    procedure Place_HiddenDisabledReadOnly;
+    procedure Place_Frame;
+    procedure Place_OnePanel;
+    procedure Place_MdiChild;
+    { data }
+    procedure Data_PostStops;
+    procedure Data_DateWaiting;
+    procedure Data_DateThatIsNot;
+    procedure Data_Mask;
+    procedure Data_GridCell;
+  end;
+
+implementation
+
+procedure TUnreadInputTests.TearDown;
+begin
+  HoldKey(VK_MENU, False);
+  inherited;
+  FreeAndNil(FSource);
+  FreeAndNil(FData);
+end;
+
+procedure TUnreadInputTests.Show;
+begin
+  Form.Show;
+  Pump;
+end;
+
+procedure TUnreadInputTests.Mistype(AParent: TWinControl);
+begin
+  FNumber := TNumberEdit.Create(Form);
+  FNumber.DecimalPlaces := 0;
+  Place(FNumber, 0, AParent);
+  FOther := TEdit.Create(Form);
+  Place(FOther, 1);
+  Show;
+  FNumber.SetFocus;
+  Say('1234.5');
+  Chk.AreEqual('1,234.5', FNumber.Text);
+end;
+
+procedure TUnreadInputTests.Click(AControl: TWinControl);
+begin
+  var At := AControl.ClientToScreen(Point(AControl.Width div 2, AControl.Height div 2));
+  Winapi.Windows.ScreenToClient(Form.Handle, At);
+  PostMessage(Form.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(At.X, At.Y));
+  PostMessage(Form.Handle, WM_LBUTTONUP, 0, MakeLParam(At.X, At.Y));
+  Pump;
+end;
+
+procedure TUnreadInputTests.Refused(const AWhy: string);
+begin
+  Chk.AreEqual(0, Oks, AWhy);
+  Chk.IsTrue(FNumber.Focused, AWhy + ': back in the field');
+  Chk.AreEqual('1,234.5', FNumber.Text, AWhy);
+  Chk.IsTrue(FNumber.ErrorText <> '', AWhy);
+end;
+
+procedure TUnreadInputTests.Press_Enter;
+begin
+  Mistype;
+  Press(VK_RETURN);
+  Refused('Enter');
+end;
+
+procedure TUnreadInputTests.Press_EnterFromAnotherField;
+begin
+  Mistype;
+  FOther.SetFocus;
+  Pump;
+  Press(VK_RETURN);
+  Refused('Enter in the next field');
+end;
+
+procedure TUnreadInputTests.Press_Letter;
+begin
+  Mistype;
+  Ok.Default := False;
+  Ok.ModalResult := mrOk;
+  Ok.Caption := '&Save';
+  FOther.SetFocus;
+  Pump;
+  Drive('{ALT+S}');
+  Refused('Alt+S');
+end;
+
+procedure TUnreadInputTests.Press_Mouse;
+begin
+  Mistype;
+  Click(Ok);
+  Refused('mouse');
+  FOther.SetFocus;
+  Click(Ok);
+  Refused('mouse, from another field');
+end;
+
+procedure TUnreadInputTests.Press_MouseOnAButtonWithoutFocus;
+begin
+  Mistype;
+  Ok.TabStop := False;
+  Click(Ok);
+  Refused('a button that takes no focus');
+end;
+
+procedure TUnreadInputTests.Press_Code;
+begin
+  Mistype;
+  Ok.Click;
+  Refused('Click');
+  FOther.SetFocus;
+  Ok.Click;
+  Refused('Click, from another field');
+end;
+
+procedure TUnreadInputTests.Press_Action;
+begin
+  var Actions := TActionList.Create(Form);
+  var Save := TAction.Create(Form);
+  Save.ActionList := Actions;
+  Save.Caption := '&Save';
+  Save.OnExecute := CountOk;
+  Ok.OnClick := nil;
+  Ok.Action := Save;
+  Mistype;
+  Click(Ok);
+  Refused('a button of an action');
+  Press(VK_RETURN);
+  Refused('Enter for it');
+  { a toolbar or a menu runs the action itself: nothing says that it saves }
+  Chk.IsFalse(Form.FinishInputs);
+  Save.Execute;
+  Chk.AreEqual(1, Oks);
+end;
+
+procedure TUnreadInputTests.Press_AfterCorrecting;
+begin
+  Mistype;
+  Click(Ok);
+  FNumber.SelectAll;
+  Say('12');
+  Click(Ok);
+  Chk.AreEqual(1, Oks);
+  Chk.AreEqual('12', FNumber.ValueText);
+  Chk.AreEqual('', FNumber.ErrorText);
+end;
+
+procedure TUnreadInputTests.Button_Results;
+begin
+  Mistype;
+  Ok.Default := False;
+  for var Accepting in [mrOk, mrYes, mrAll, mrYesToAll, mrContinue] do
+  begin
+    Ok.ModalResult := Accepting;
+    Ok.Click;
+    Chk.AreEqual(0, Oks, IntToStr(Accepting));
+  end;
+  { asked each time, also when it was told before }
+  Ok.ModalResult := mrNone;
+  Ok.Default := True;
+  Ok.Click;
+  Ok.Click;
+  Chk.AreEqual(0, Oks);
+end;
+
+procedure TUnreadInputTests.Button_CancelIsNeverHeld;
+begin
+  Mistype;
+  Click(Cancel);
+  Chk.AreEqual(1, Cancels, 'mouse');
+  FNumber.SetFocus;
+  Press(VK_ESCAPE);
+  Chk.AreEqual(2, Cancels, 'Esc');
+  FNumber.SetFocus;
+  Cancel.Cancel := False;
+  { the default button of a question is often the one that refuses }
+  Cancel.Default := True;
+  for var Refusing in [mrCancel, mrClose, mrNo, mrNoToAll, mrAbort, mrIgnore] do
+  begin
+    Cancels := 0;
+    Cancel.ModalResult := Refusing;
+    Cancel.Click;
+    Chk.AreEqual(1, Cancels, IntToStr(Refusing));
+  end;
+end;
+
+procedure TUnreadInputTests.Button_PlainAsksItself;
+begin
+  Mistype;
+  Ok.Default := False;
+  Click(Ok);
+  Chk.AreEqual(1, Oks, 'nothing says that this one saves');
+  Chk.IsFalse(Form.FinishInputs);
+  Chk.IsTrue(FNumber.Focused);
+  FNumber.SelectAll;
+  Say('7');
+  Chk.IsTrue(Form.FinishInputs);
+  Chk.IsTrue(FNumber.Focused, 'the focus stays');
+end;
+
+procedure TUnreadInputTests.CloseTick(Sender: TObject);
+begin
+  Inc(FTicks);
+  if FTicks = 2 then
+    Form.ModalResult := FClosing;
+  if FTicks = 8 then
+  begin
+    TTimer(Sender).Enabled := False;
+    Form.ModalResult := mrAbort;
+  end;
+end;
+
+function TUnreadInputTests.ClosedWith(AResult: TModalResult): TModalResult;
+begin
+  FClosing := AResult;
+  FTicks := 0;
+  var Timer := TTimer.Create(nil);
+  try
+    Timer.Interval := 30;
+    Timer.OnTimer := CloseTick;
+    Result := Form.ShowModal;
+  finally
+    Timer.Free;
+  end;
+end;
+
+procedure TUnreadInputTests.Form_ClosedByCode;
+begin
+  Mistype;
+  Form.Hide;
+  Chk.AreEqual(mrAbort, ClosedWith(mrOk), 'stays open');
+  Chk.AreEqual(mrCancel, ClosedWith(mrCancel));
+  Form.AllowsUnreadInput := True;
+  Chk.AreEqual(mrOk, ClosedWith(mrOk));
+end;
+
+procedure TUnreadInputTests.Form_Allows;
+begin
+  Mistype;
+  Form.AllowsUnreadInput := True;
+  Click(Ok);
+  Chk.AreEqual(1, Oks);
+  Chk.IsFalse(Form.FinishInputs, 'asked for, it still answers');
+end;
+
+procedure TUnreadInputTests.Field_Expression;
+begin
+  Mistype;
+  FNumber.SelectAll;
+  Say('=12*');
+  Click(Ok);
+  Chk.AreEqual(0, Oks);
+  Chk.IsTrue(FNumber.Focused);
+  FNumber.SelectAll;
+  Say('=12*2');
+  Ok.Click;
+  Chk.AreEqual(1, Oks);
+  Chk.AreEqual('24', FNumber.ValueText);
+end;
+
+procedure TUnreadInputTests.Field_Spin;
+begin
+  var Spin := TSpinEdit.Create(Form);
+  Place(Spin, 0);
+  Show;
+  Spin.SetFocus;
+  Spin.SelectAll;
+  Say('12.5');
+  Click(Ok);
+  Chk.AreEqual(0, Oks);
+  Chk.IsTrue(Spin.Focused);
+  Chk.AreEqual('12.5', Spin.Text);
+end;
+
+procedure TUnreadInputTests.Field_Calc;
+begin
+  var Calc := TCalcEdit.Create(Form);
+  Place(Calc, 0);
+  Show;
+  Calc.SetFocus;
+  Calc.SelectAll;
+  Say('12-5');
+  Click(Ok);
+  Chk.AreEqual(0, Oks);
+  Chk.IsTrue(Calc.Focused);
+end;
+
+{ 31 in a month of 28 days: the digits are gone from the screen when the mouse leaves }
+procedure TUnreadInputTests.Field_DateLeft;
+begin
+  var Date := TDateTimePicker.Create(Form);
+  Date.DateTime := EncodeDate(2026, 2, 10);
+  Place(Date, 0);
+  Show;
+  Date.SetFocus;
+  Press(VK_RIGHT);
+  Press(VK_RIGHT);
+  Say('0');
+  Click(Ok);
+  Chk.AreEqual(0, Oks, 'no day 0');
+  Chk.IsTrue(Date.Focused);
+  { it was said, and the date on the screen is the value }
+  Click(Ok);
+  Chk.AreEqual(1, Oks);
+  Chk.AreEqual('2026-02-10', FormatDateTime('yyyy-mm-dd', Date.DateTime));
+end;
+
+procedure TUnreadInputTests.Field_DateWaitingIsFinished;
+begin
+  var Date := TDateTimePicker.Create(Form);
+  Date.DateTime := EncodeDate(2026, 2, 10);
+  Place(Date, 0);
+  Show;
+  Date.SetFocus;
+  Press(VK_RIGHT);
+  Press(VK_RIGHT);
+  Say('3');
+  Ok.Click;
+  Chk.AreEqual(1, Oks);
+  Chk.AreEqual('2026-02-03', FormatDateTime('yyyy-mm-dd', Date.DateTime));
+end;
+
+procedure TUnreadInputTests.Field_MaskHalfTyped;
+begin
+  var Mask := TMaskEdit.Create(Form);
+  Mask.EditMask := '000-0000;1;_';
+  Place(Mask, 0);
+  Show;
+  Click(Ok);
+  Chk.AreEqual(1, Oks, 'nothing typed');
+  Mask.SetFocus;
+  Say('12');
+  Click(Ok);
+  Chk.AreEqual(1, Oks);
+  Chk.IsTrue(Mask.Focused);
+  Mask.Text := '123-4567';
+  Click(Ok);
+  Chk.AreEqual(2, Oks);
+end;
+
+procedure TUnreadInputTests.Field_DateRange;
+begin
+  var Range := TDateRangePicker.Create(Form);
+  Place(Range, 0);
+  Show;
+  Range.SetRange(EncodeDate(2026, 1, 1), EncodeDate(2026, 1, 31));
+  Ok.Click;
+  Chk.AreEqual(1, Oks);
+  Range.ReadOnly := False;
+  Range.SetFocus;
+  Range.SelectAll;
+  Say('2');
+  Ok.Click;
+  Chk.AreEqual(1, Oks, 'typed text becomes no range');
+end;
+
+procedure TUnreadInputTests.Field_GridCell;
+begin
+  var Grid := TGrid.Create(Form);
+  Place(Grid, 0);
+  Grid.SetBounds(10, 10, 400, 200);
+  Grid.Columns.Add.EditorKind := ekSpin;
+  Grid.RowCount := 2;
+  Grid.Cells[0, 0] := '3';
+  Show;
+  Grid.SetFocus;
+  Grid.EditorMode := True;
+  Pump;
+  Say('1.5');
+  Click(Ok);
+  Chk.AreEqual(0, Oks, 'mouse');
+  Chk.IsTrue(Grid.EditorMode);
+  Ok.Click;
+  Chk.AreEqual(0, Oks, 'code');
+  Chk.AreEqual('3', Grid.Cells[0, 0]);
+  Press(VK_ESCAPE);
+  Grid.EditorMode := True;
+  Pump;
+  Say('8');
+  Ok.Click;
+  Chk.AreEqual(1, Oks);
+  Chk.AreEqual('8', Grid.Cells[0, 0], 'the cell being typed into is taken');
+end;
+
+procedure TUnreadInputTests.Field_VerticalGridCell;
+begin
+  var Grid := TVerticalGrid.Create(Form);
+  Place(Grid, 0);
+  Grid.SetBounds(10, 10, 400, 200);
+  Grid.Rows.AddRow('Item').EditorKind := ekSpin;
+  Grid.RecordCount := 1;
+  Grid.Cells[0, 0] := '3';
+  Show;
+  Grid.SetFocus;
+  Chk.IsTrue(Grid.BeginEdit(0, 0));
+  Pump;
+  Say('1.5');
+  Chk.IsTrue(Grid.IsEditing, 'typing');
+  Click(Ok);
+  Chk.AreEqual(0, Oks);
+  Chk.AreEqual('3', Grid.Cells[0, 0]);
+  Chk.IsTrue(Grid.IsEditing, 'what was typed is still there');
+end;
+
+procedure TUnreadInputTests.Place_OtherTab;
+begin
+  var Pages := TPageControl.Create(Form);
+  Place(Pages, 0);
+  Pages.SetBounds(10, 40, 400, 200);
+  var First := Pages.AddTab('One');
+  var Second := Pages.AddTab('Two');
+  Pages.ActivePage := First;
+  Mistype(First);
+  Pages.ActivePage := Second;
+  Pump;
+  Ok.Click;
+  Chk.IsTrue(Pages.ActivePage = First, 'the tab is opened');
+  Refused('on another tab');
+end;
+
+procedure TUnreadInputTests.Place_TabThatIsNotThere;
+begin
+  var Pages := TPageControl.Create(Form);
+  Place(Pages, 0);
+  Pages.SetBounds(10, 40, 400, 200);
+  var First := Pages.AddTab('One');
+  var Second := Pages.AddTab('Two');
+  Pages.ActivePage := First;
+  Mistype(First);
+  Pages.ActivePage := Second;
+  First.TabVisible := False;
+  Pump;
+  Ok.Click;
+  Chk.AreEqual(1, Oks, 'the person could not get there');
+end;
+
+procedure TUnreadInputTests.Place_HiddenDisabledReadOnly;
+begin
+  Mistype;
+  FOther.SetFocus;
+  FNumber.Visible := False;
+  Ok.Click;
+  Chk.AreEqual(1, Oks, 'hidden');
+  FNumber.Visible := True;
+  FNumber.Enabled := False;
+  Ok.Click;
+  Chk.AreEqual(2, Oks, 'disabled');
+  FNumber.Enabled := True;
+  FNumber.ReadOnly := True;
+  Ok.Click;
+  Chk.AreEqual(3, Oks, 'read only');
+  FNumber.ReadOnly := False;
+  Ok.Click;
+  Chk.AreEqual(3, Oks, 'none of them');
+end;
+
+procedure TUnreadInputTests.Place_Frame;
+begin
+  var Frame := TFrame.Create(Form);
+  Frame.Parent := Form;
+  Frame.SetBounds(10, 40, 400, 200);
+  Mistype(Frame);
+  Click(Ok);
+  Refused('in a frame');
+end;
+
+procedure TUnreadInputTests.Place_OnePanel;
+begin
+  var Panel := TPanel.Create(Form);
+  Place(Panel, 4);
+  Mistype;
+  Chk.IsTrue(FinishInputsIn(Panel), 'another part of the form');
+  Chk.IsFalse(FinishInputsIn(Form));
+end;
+
+procedure TUnreadInputTests.Place_MdiChild;
+begin
+  Form.FormStyle := fsMDIForm;
+  Application.SetMainForm(Form);
+  Show;
+  var Child := TForm.CreateNew(Form);
+  Child.SetBounds(0, 0, 300, 200);
+  FNumber := TNumberEdit.Create(Child);
+  FNumber.DecimalPlaces := 0;
+  Place(FNumber, 0, Child);
+  var Save := TButton.Create(Child);
+  Save.ModalResult := mrOk;
+  Save.OnClick := CountOk;
+  Place(Save, 1, Child);
+  Child.FormStyle := fsMDIChild;
+  Pump;
+  FNumber.SetFocus;
+  Say('1234.5');
+  Save.Click;
+  Refused('in the child form');
+  Chk.IsFalse(Child.FinishInputs);
+  { the main form's own button is about the main form }
+  Ok.Click;
+  Chk.AreEqual(1, Oks);
+end;
+
+procedure TUnreadInputTests.UseData(AType: TFieldType; ASize: Integer);
+begin
+  FData := TMemoryDataSet.Create(nil);
+  FData.AddField('Item', AType, ASize);
+  FData.Open;
+  FSource := TDataSource.Create(nil);
+  FSource.DataSet := FData;
+end;
+
+procedure TUnreadInputTests.Data_PostStops;
+begin
+  UseData(ftInteger);
+  FData.AppendRecord([70]);
+  var Edit := TDBNumberEdit.Create(Form);
+  Place(Edit, 0);
+  Edit.DataSource := FSource;
+  Edit.DataField := 'Item';
+  Show;
+  Edit.SetFocus;
+  Edit.SelectAll;
+  Say('1234.5');
+  Press(VK_RETURN);
+  Chk.AreEqual(0, Oks);
+  Chk.WillRaise(procedure begin FData.Post; end, EDatabaseError);
+  Chk.WillRaise(procedure begin FData.CheckBrowseMode; end, EDatabaseError, 'as before ApplyUpdates');
+  Chk.AreEqual(70, FData.Fields[0].AsInteger);
+  Edit.SelectAll;
+  Say('80');
+  FData.Post;
+  Chk.AreEqual(80, FData.Fields[0].AsInteger);
+end;
+
+procedure TUnreadInputTests.Data_DateWaiting;
+begin
+  UseData(ftDate);
+  FData.AppendRecord([EncodeDate(2026, 2, 10)]);
+  var Edit := TDBDateTimePicker.Create(Form);
+  Place(Edit, 0);
+  Edit.DataSource := FSource;
+  Edit.DataField := 'Item';
+  Show;
+  Edit.SetFocus;
+  Press(VK_RIGHT);
+  Press(VK_RIGHT);
+  Say('3');
+  Chk.IsTrue(FData.State = dsEdit, 'a digit is a change');
+  FData.Post;
+  Chk.AreEqual('2026-02-03', FormatDateTime('yyyy-mm-dd', FData.Fields[0].AsDateTime));
+end;
+
+procedure TUnreadInputTests.Data_DateThatIsNot;
+begin
+  UseData(ftDate);
+  FData.AppendRecord([EncodeDate(2026, 2, 10)]);
+  var Edit := TDBDateTimePicker.Create(Form);
+  Place(Edit, 0);
+  Edit.DataSource := FSource;
+  Edit.DataField := 'Item';
+  Show;
+  Edit.SetFocus;
+  Press(VK_RIGHT);
+  Press(VK_RIGHT);
+  Say('0');
+  Chk.WillRaise(procedure begin FData.Post; end, EDatabaseError);
+  Chk.AreEqual('2026-02-10', FormatDateTime('yyyy-mm-dd', FData.Fields[0].AsDateTime));
+end;
+
+procedure TUnreadInputTests.Data_Mask;
+begin
+  UseData(ftString, 20);
+  FData.AppendRecord(['123-4567']);
+  var Edit := TDBMaskEdit.Create(Form);
+  Edit.EditMask := '000-0000;1;_';
+  Place(Edit, 0);
+  Edit.DataSource := FSource;
+  Edit.DataField := 'Item';
+  Show;
+  Edit.SetFocus;
+  Edit.SelectAll;
+  Say('98');
+  Chk.WillRaise(procedure begin FData.Post; end, EDatabaseError);
+  Chk.AreEqual('123-4567', FData.Fields[0].AsString);
+end;
+
+procedure TUnreadInputTests.Data_GridCell;
+begin
+  UseData(ftInteger);
+  FData.AppendRecord([70]);
+  FData.AppendRecord([71]);
+  FData.First;
+  var Grid := TDBGrid.Create(Form);
+  Place(Grid, 0);
+  Grid.SetBounds(10, 10, 400, 200);
+  Grid.DataSource := FSource;
+  Show;
+  Grid.Columns[0].EditorKind := ekSpin;
+  Grid.SetFocus;
+  FData.Edit;
+  Grid.EditorMode := True;
+  Pump;
+  Say('8');
+  { a toolbar's Save: the cell was not left }
+  FData.Post;
+  Chk.AreEqual(8, FData.Fields[0].AsInteger, 'typed and not left');
+  FData.Edit;
+  Grid.EditorMode := True;
+  Pump;
+  Say('1.5');
+  Chk.WillRaise(procedure begin FData.Post; end, EDatabaseError);
+  Chk.AreEqual(8, FData.Fields[0].AsInteger);
+  Chk.IsTrue(FData.State = dsEdit);
+end;
+
+initialization
+  RegisterTest(TUnreadInputTests);
+
+end.

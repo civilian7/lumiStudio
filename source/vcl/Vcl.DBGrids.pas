@@ -317,6 +317,7 @@ type
     procedure DataSetScrolled(ADistance: Integer); override;
     procedure LayoutChanged; override;
     procedure RecordChanged(AField: TField); override;
+    procedure UpdateData; override;
   public
     /// <summary>링크를 만든다.</summary>
     /// <param name="AGrid">통지를 받을 그리드.</param>
@@ -357,6 +358,7 @@ type
     procedure DataLinkChanged; virtual;
     procedure DataLinkLayoutChanged; virtual;
     procedure DataLinkRecordChanged(AField: TField); virtual;
+    procedure DataLinkUpdateData; virtual;
     procedure DataLinkScrolled; virtual;
 
     function  GetCellText(ARow, ARecord: Integer): string; override;
@@ -1759,6 +1761,11 @@ begin
   FGrid.DataLinkLayoutChanged;
 end;
 
+procedure TDBVertGridDataLink.UpdateData;
+begin
+  FGrid.DataLinkUpdateData;
+end;
+
 procedure TDBVertGridDataLink.RecordChanged(AField: TField);
 begin
   FGrid.DataLinkRecordChanged(AField);
@@ -2076,6 +2083,21 @@ begin
 
   RefreshRecordCount;
   Invalidate;
+end;
+
+procedure TDBVerticalGrid.DataLinkUpdateData;
+begin
+  if FReadingCells then
+  begin
+    Exit;
+  end;
+
+  { Post 직전이다 — TGridDataBinder.DataLinkUpdateData 와 같다 }
+  var LReason: string;
+  if InputUnread(LReason) then
+  begin
+    DatabaseError(LReason);
+  end;
 end;
 
 procedure TDBVerticalGrid.DataLinkRecordChanged(AField: TField);
