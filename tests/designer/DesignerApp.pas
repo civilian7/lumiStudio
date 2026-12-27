@@ -9,7 +9,7 @@ program DesignerApp;
 
 uses
   SysUtils, Classes, TypInfo, Win32.Foundation, Win32.UI.WindowsAndMessaging, Win32.UI.Input.KeyboardAndMouse, Win32.System.SystemServices, Win32.Macros,
-  Vcl.Styles, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Labels, Vcl.Buttons, Vcl.Edit, Vcl.CheckControls, Vcl.Panel, Vcl.Base.ExtCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.Timers, Data.DB, Vcl.MemTable, Vcl.DBGrids, Vcl.DbNavigator, Vcl.ScrollBox, Vcl.Db.Design, Vcl.MemTable.Design, Vcl.DbGrid.Design, DesignForms;
+  Vcl.Styles, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Labels, Vcl.Buttons, Vcl.Edit, Vcl.CheckControls, Vcl.Panel, Vcl.Base.ExtCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.Timers, Data.DB, Vcl.MemTable, Vcl.DBGrids, Vcl.DbNavigator, Vcl.ScrollBox, Vcl.Db.Design, Vcl.MemTable.Design, Vcl.DbGrid.Design, Data.Sql.Components, Data.SqlReg, DesignForms;
 
 var
   Report: TStringList;
@@ -80,6 +80,55 @@ begin
   finally
     Stream.Free;
   end;
+end;
+
+{ the values a new component starts with (its editor's InitNewComponent), however it is put on - and none for one read
+  from a form file, pasted, or made in code }
+procedure CheckNewDatabase;
+const
+  LossLine = 'RaiseOnDecimalLoss = true';
+begin
+  Data.SqlReg.Register;
+  RegisterClass(TDatabase);
+  { a command, a design tool, a double click in the palette }
+  var Added := Designer.AddComponent(TDatabase, 300, 200) as TDatabase;
+  var AddedText := Designer.SelectionText;
+  { a class picked in the palette, a click on the form }
+  Designer.PlaceClass := TDatabase;
+  Mouse(WM_LBUTTONDOWN, 340, 200);
+  Mouse(WM_LBUTTONUP, 340, 200);
+  var Clicked := Form.FindComponent('Database2') as TDatabase;
+  Check(Added.RaiseOnDecimalLoss and (Pos(LossLine, AddedText) > 0) and Assigned(Clicked) and Clicked.RaiseOnDecimalLoss,
+    'new component: a database put on starts with RaiseOnDecimalLoss, in the form file', AddedText.Replace(#10, ' / '));
+
+  { an older form's database pasted, and its form opened: as they were }
+  Added.RaiseOnDecimalLoss := False;
+  if Assigned(Clicked) then
+    Clicked.RaiseOnDecimalLoss := False;
+  Designer.Select(Designer.TileOf(Added));
+  var OldText := Designer.SelectionText;
+  var OldForm := Designer.Save;
+  var Pasted := Designer.PasteText(OldText);
+  var Copy := Form.FindComponent('Database3') as TDatabase;
+  var Opened := TForm.Create(nil);
+  var OpenedForm := TDesignedForm.Create(Opened, OldForm, 'DesignForm.form', [BaseDesignDefTextForTest]);
+  var OpenedDesigner := TFormDesigner.CreateDesigned(OpenedForm);
+  var Read := Opened.FindComponent('Database1') as TDatabase;
+  var InCode := TDatabase.Create(nil);
+  Check(Pasted and Assigned(Copy) and not Copy.RaiseOnDecimalLoss and Assigned(Read) and not Read.RaiseOnDecimalLoss and
+    (OpenedDesigner.Save = OldForm) and (Pos(LossLine, OldForm) = 0) and not InCode.RaiseOnDecimalLoss,
+    'new component: one pasted, opened or made in code is left alone', Format('pasted=%s opened=%s', [BoolToStr(Assigned(Copy), True),
+    BoolToStr(Assigned(Read), True)]));
+  InCode.Free;
+  OpenedDesigner.Free;
+  OpenedForm.Free;
+  Opened.Free;
+
+  Designer.Select(Designer.TileOf(Added));
+  for var Other in TArray<TDatabase>.Create(Clicked, Copy) do
+    if Assigned(Other) then
+      Designer.ToggleSelection(Designer.TileOf(Other));
+  Designer.DeleteSelected;
 end;
 
 begin
@@ -256,6 +305,7 @@ begin
   Designer.Select(Designer.TileOf(Timer));
   Designer.ToggleSelection(Tile2);
   Designer.DeleteSelected;
+  CheckNewDatabase;
   { the clipboard as form text: the panel with its check box copied, pasted - new names, inside each other,
     a grid step lower right }
   Designer.Select(Panel);

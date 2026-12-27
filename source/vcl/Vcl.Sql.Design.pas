@@ -27,6 +27,13 @@ type
     procedure ExecuteVerb(AIndex: Integer); override;
   end;
 
+type
+  { a TDatabase: its connection's window; a new one tells of decimals its columns do not keep }
+  TDatabaseSetupEditor = class(TDatabaseEditor)
+  public
+    procedure InitNewComponent; override;
+  end;
+
 { The editor of a TQuery's SQL property: the SELECT, INSERT, UPDATE and DELETE in tabs, the last three made from the
   first, and the first run to see what it returns }
 type
@@ -1889,6 +1896,14 @@ begin
   finally
     Values.Free;
   end;
+end;
+{$ENDREGION}
+
+{$REGION 'TDatabaseSetupEditor'}
+{ off in the class, for the programs there are; a program begun now starts with it, in sight in the form file }
+procedure TDatabaseSetupEditor.InitNewComponent;
+begin
+  (Component as TDatabase).RaiseOnDecimalLoss := True;
 end;
 {$ENDREGION}
 

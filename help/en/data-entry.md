@@ -239,7 +239,8 @@ They do not round alike either. A database takes a 5 away from 0, Pascal's `Roun
 
 With `TDatabase.RaiseOnDecimalLoss` on, a value with more decimals than its column raises an `EDecimalLoss` as it is written to
 the field, with the name of the field, the value and the decimals. It is off at first, so that programs that exist do not
-change. Turn it on in a new one; set in the designer, it is written to the form file as `RaiseOnDecimalLoss = True`.
+change. A `TDatabase` newly put on a form in the designer starts with it on, written to the form file as
+`RaiseOnDecimalLoss = true`. Turn it on yourself for one made in code.
 
 ```pascal
 Database.RaiseOnDecimalLoss := True;

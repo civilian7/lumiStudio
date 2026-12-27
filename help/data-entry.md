@@ -235,8 +235,8 @@ DB 는 열의 소수 자리를 넘는 값을 오류 없이 반올림해 저장�
 ### 값을 잃는 저장을 예외로
 
 `TDatabase.RaiseOnDecimalLoss` 를 켜면 열의 소수 자리를 넘는 값을 넣는 순간 `EDecimalLoss` 예외가 난다. 예외는 필드 이름과 값,
-자릿수를 알린다. 있던 프로그램이 달라지지 않게 처음에는 꺼져 있다. 새 프로그램에서는 켜고 시작한다. 디자이너에서 켜면 폼 파일에
-`RaiseOnDecimalLoss = True` 로 적힌다.
+자릿수를 알린다. 있던 프로그램이 달라지지 않게 처음에는 꺼져 있다. 디자이너에서 폼에 새로 놓은 `TDatabase` 는
+켜진 채로 시작하고, 폼 파일에 `RaiseOnDecimalLoss = true` 로 적힌다. 코드에서 만드는 `TDatabase` 는 직접 켠다.
 
 ```pascal
 Database.RaiseOnDecimalLoss := True;

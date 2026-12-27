@@ -466,7 +466,7 @@ EDITORS = {
              ('Vcl.MemTable.Design', 'TMemTableEditor', 'Vcl.MemTable', 'TMemTable'),
              ('Vcl.DbGrid.Design', 'TDbGridEditor', 'Vcl.DBGrids', 'TCustomDBGrid')],
     'dbsql': [('Vcl.Sql.Design', 'TQueryPreviewEditor', 'Data.Sql.Components', 'TQuery'),
-              ('Vcl.Designer.Editors', 'TDatabaseEditor', 'Data.Sql.Components', 'TDatabase')],
+              ('Vcl.Sql.Design', 'TDatabaseSetupEditor', 'Data.Sql.Components', 'TDatabase')],
     'dbrest': [('Vcl.Rest.Design', 'TRestDataSetEditor', 'Data.Rest.DataSet', 'TRestDataSet')],
     'vclchart': [('Vcl.Chart.Design', 'TChartComponentEditor', 'Vcl.Chart', 'TChart')],
     'vclreport': [('Vcl.Report.Design', 'TReportComponentEditor', 'Vcl.Report', 'TReport')],

@@ -99,6 +99,9 @@ type
     { the verb's menu item before the menu shows (Delphi's): AItem.Caption is GetVerb's }
     procedure PrepareItem(AIndex: Integer; AItem: TVerbItem); virtual;
     procedure Edit; virtual;
+    { the component was just put on the form (from the palette, by a command, by a design tool): the values a new one
+      starts with. It has its name and its place. Not called for one read from a form file, pasted, or made in code }
+    procedure InitNewComponent; virtual;
     property Component: TComponent read FComponent;
     property Designer: TFormDesigner read FDesigner;
   end;
@@ -229,6 +232,8 @@ type
     function HandleAt(X, Y: Single): Integer;
     procedure HandlePoint(AIndex: Integer; out X, Y: Single);
     procedure NotifyChange;
+    { the first values of a component just put on, from its editor }
+    procedure InitPlaced(AComponent: TComponent);
     function ItemSelectedStillThere: Boolean;
   public
     { AOriginal: the form file text the form was loaded from (its comments are kept) }
@@ -1070,6 +1075,18 @@ begin
   Result := if AControl is TComponentTile then TComponentTile(AControl).Component else AControl;
 end;
 
+procedure TFormDesigner.InitPlaced(AComponent: TComponent);
+begin
+  var Editor := GetComponentEditor(AComponent, Self);
+  if Editor = nil then
+    Exit;
+  try
+    Editor.InitNewComponent;
+  finally
+    Editor.Free;
+  end;
+end;
+
 function TFormDesigner.AddComponent(AClass: TComponentClass; X, Y: Single): TComponent;
 begin
   var Base := AClass.ClassName;
@@ -1084,6 +1101,7 @@ begin
   var Tile := TComponentTile.CreateFor(Result);
   Tile.Parent := FForm;
   FTiles.Add(Tile);
+  InitPlaced(Result);
   Select(Tile);
   NotifyChange;
 end;
@@ -2221,6 +2239,7 @@ begin
     AParent.FormOrigin(ParentLeft, ParentTop);
     PlaceInCell(Result, ParentLeft + X, ParentTop + Y);
   end;
+  InitPlaced(Result);
   Select(Result);
   NotifyChange;
 end;
@@ -2697,6 +2716,10 @@ procedure TComponentEditor.Edit;
 begin
   if GetVerbCount > 0 then
     ExecuteVerb(0);
+end;
+
+procedure TComponentEditor.InitNewComponent;
+begin
 end;
 
 constructor TVerbItem.Create(const ACaption: string; AOnClick: TProc);
