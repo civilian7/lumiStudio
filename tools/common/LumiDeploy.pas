@@ -15,8 +15,7 @@ const
   BuildFolders: array[0..6] of string = ('dcu', 'dcu-debug', 'dist', 'installer', 'installtest', 'manual', 'shot');
 
 { the program's own folder (itself, its forms and data: not BuildFolders, not .dbg) and what it runs on from the platform's
-  bin (ABin): the packages and libraries it imports, theirs after them, a native library a module names in its code
-  (loaded when needed, libssl-3-x64.dll), and ALoaded's (the modules it loads while it runs, by name) }
+  bin (ABin): what RuntimeModules finds, for the program and for the modules beside it }
 function DeploymentFiles(const AProgram, ABin: string; const ALoaded: TArray<string> = nil): TArray<string>;
 
 type
@@ -29,7 +28,8 @@ type
     FileName: string;
     Kind: TRuntimeModuleKind;
     Found: Boolean;
-    { loaded when it is used, not as the program starts: named in the code, delay-loaded, or in ALoaded }
+    { loaded when it is used, not as the program starts: named in the code, delay-loaded, in ALoaded, or a package
+      only the requires of another names }
     OnDemand: Boolean;
     { names its importers want that this package does not export: built from other sources (0xC0000139 at the start) }
     MissingNames: Integer;
@@ -37,8 +37,20 @@ type
   end;
 
 { the packages and libraries a program runs on, theirs after them, looked for beside the program, in ABin, then in
-  Windows - the ones not found too (DeploymentFiles has only files). Windows' own are listed, not followed }
+  Windows - the ones not found too (DeploymentFiles has only files). Windows' own are listed, not followed. A module
+  needs what it imports, a native library it names in its code (loaded when needed, libssl-3-x64.dll) and, a package,
+  every package it requires, by the stamp in it (LumiAbi): one of which it uses only the initialization is not in its
+  imports, and a server that loads the package looks for all it requires. ALoaded: the modules it loads while it
+  runs, by name }
 function RuntimeModules(const AProgram, ABin: string; const ALoaded: TArray<string> = nil): TArray<TRuntimeModule>;
+
+{ RuntimeModules for the program and the packages and libraries beside it: what goes with it to another computer }
+function DeploymentModules(const AProgram, ABin: string; const ALoaded: TArray<string> = nil): TArray<TRuntimeModule>;
+
+{ why a program cannot be given to others with AModule as it is, '' when it can: it is not found, or it was built from
+  other sources. A native library that is loaded only when it is used may be the computer's own (a database's client,
+  OCI.dll) }
+function ModuleProblem(const AModule: TRuntimeModule): string;
 
 { where a deployed file goes under a folder: the program's folder keeps its layout, bin's modules go beside the
   program }
@@ -54,7 +66,7 @@ function FilesUnder(const AFolder: string): TArray<string>;
 implementation
 
 uses
-  LumiPe;
+  LumiAbi, LumiPe;
 
 function FilesUnder(const AFolder: string): TArray<string>;
 var
@@ -121,64 +133,50 @@ begin
       Exit(True);
 end;
 
-function DeploymentFiles(const AProgram, ABin: string; const ALoaded: TArray<string>): TArray<string>;
+{ the files of the program's own folder: itself, its forms and data (out\dcu is the compiler's) }
+function OwnFiles(const AProgram: string): TArray<string>;
 begin
   Result := nil;
+  var OwnFolder := ExtractFilePath(ExpandFileName(AProgram));
+  for var FileName in FilesUnder(OwnFolder) do
+    if not InBuildFolder(Copy(FileName, Length(OwnFolder) + 1, MaxInt)) and
+      not SameText(ExtractFileExt(FileName), '.dbg') then
+      Result := Result + [FileName];
+end;
+
+function DeploymentModules(const AProgram, ABin: string; const ALoaded: TArray<string>): TArray<TRuntimeModule>;
+begin
+  { a package of its own folder runs on bin's too, whether the program is linked with it or loads it }
+  var OwnFolder := ExtractFilePath(ExpandFileName(AProgram));
+  var Loaded: TArray<string> := nil;
+  for var FileName in FilesIn(OwnFolder, '*.fpl') + FilesIn(OwnFolder, '*.dll') do
+    Loaded := Loaded + [ExtractFileName(FileName)];
+  Result := RuntimeModules(AProgram, ABin, Loaded + ALoaded);
+end;
+
+function ModuleProblem(const AModule: TRuntimeModule): string;
+begin
+  Result := '';
+  if not AModule.Found then
+  begin
+    if (AModule.Kind <> rmNative) or not AModule.OnDemand then
+      Result := AModule.Name + ' is not found';
+  end
+  else if AModule.MissingNames > 0 then
+    Result := AModule.Name + ' was built from other sources';
+  if Result <> '' then
+    Result := Result + ' (needed by ' + string.Join(', ', AModule.NeededBy) + ')';
+end;
+
+function DeploymentFiles(const AProgram, ABin: string; const ALoaded: TArray<string>): TArray<string>;
+begin
   if not FileExists(AProgram) then
-    Exit;
-  var Bin := IncludeTrailingPathDelimiter(ABin);
-  var Seen := TStringList.Create;
-  try
-    Seen.CaseSensitive := False;
-    { the program's own folder: itself, its forms and data (out\dcu is the compiler's) }
-    var OwnFolder := ExtractFilePath(ExpandFileName(AProgram));
-    for var FileName in FilesUnder(OwnFolder) do
-      if not InBuildFolder(Copy(FileName, Length(OwnFolder) + 1, MaxInt)) and
-        not SameText(ExtractFileExt(FileName), '.dbg') then
-      begin
-        Seen.Add(ExtractFileName(FileName));
-        Result := Result + [FileName];
-      end;
-    var Natives := FilesIn(Bin, '*.dll');
-    { the program and the modules beside it (a package of its own folder imports from bin too), and the ones it
-      loads while it runs }
-    var Queue: TArray<string> := [AProgram];
-    for var FileName in Result do
-      if (SameText(ExtractFileExt(FileName), '.fpl') or SameText(ExtractFileExt(FileName), '.dll')) and
-        SameText(ExtractFilePath(FileName), OwnFolder) then
-        Queue := Queue + [FileName];
-    for var Loaded in ALoaded do
-    begin
-      var Name := ExtractFileName(Loaded);
-      if (Seen.IndexOf(Name) < 0) and FileExists(Bin + Name) then
-      begin
-        Seen.Add(Name);
-        Result := Result + [Bin + Name];
-        Queue := Queue + [Bin + Name];
-      end;
-    end;
-    while Length(Queue) > 0 do
-    begin
-      var Module := Queue[0];
-      Delete(Queue, 0, 1);
-      var Wanted: TArray<string> := nil;
-      for var Import in ReadImports(Module) do
-        Wanted := Wanted + [Import.Module];
-      var Content := FileBytesText(Module);
-      for var Native in Natives do
-        if Pos(LowerCase(ExtractFileName(Native)), Content) > 0 then
-          Wanted := Wanted + [ExtractFileName(Native)];
-      for var Name in Wanted do
-        if (Seen.IndexOf(Name) < 0) and FileExists(Bin + Name) then
-        begin
-          Seen.Add(Name);
-          Result := Result + [Bin + Name];
-          Queue := Queue + [Bin + Name];
-        end;
-    end;
-  finally
-    Seen.Free;
-  end;
+    Exit(nil);
+  Result := OwnFiles(AProgram);
+  var OwnFolder := ExtractFilePath(ExpandFileName(AProgram));
+  for var Module in DeploymentModules(AProgram, ABin, ALoaded) do
+    if Module.Found and (Module.Kind <> rmWindows) and not SameText(ExtractFilePath(Module.FileName), OwnFolder) then
+      Result := Result + [Module.FileName];
 end;
 
 function RuntimeModules(const AProgram, ABin: string; const ALoaded: TArray<string>): TArray<TRuntimeModule>;
@@ -252,6 +250,10 @@ begin
         Need(Name, By, False);
       for var Name in Delayed do
         Need(Name, By, True);
+      var Abi: TPackageAbi;
+      if SameText(ExtractFileExt(FileName), '.fpl') and ReadPackageAbi(FileName, Abi) then
+        for var Required in Abi.Names do
+          Need(Required + '.fpl', By, True);
 
       { what it wants of each package, against what the package has }
       for var Import in ReadImports(FileName) do

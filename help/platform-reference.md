@@ -1216,8 +1216,11 @@ what it runs on into `out\dist`, signs it when the project says how, and
 makes its installer with Inno Setup: `out\installer\<name>-setup-<version>.exe`.
 
 - **dist**: the program's folder (its forms and data, not `dcu\` or `.dbg`),
-  the packages and libraries it imports from `bin`, theirs after them, and a
-  native library its code names. `package.files` adds more (`"data\*.json"`),
+  the packages and libraries it imports from `bin`, theirs after them, every
+  package those name in `requires` (imported or not: a server that loads a
+  package looks for all of them), and the native libraries their code names. One
+  that is not found, or was built from other sources, stops `lumi package`
+  (`LUMI0040`). `package.files` adds more (`"data\*.json"`),
   `package.exclude` leaves some out, `package.loads` names modules it loads by
   name.
 - **The script**: made from the project file - `title`, `icon` (an `.ico`),

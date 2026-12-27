@@ -5985,14 +5985,24 @@ begin
     end;
 end;
 
-{ the dist folder: the program with what it runs on, the project's more files, its exclusions gone }
+{ a file of that name is among AFiles, in whichever folder }
+function HoldsFile(const AFiles: TArray<string>; const AName: string): Boolean;
+begin
+  Result := False;
+  for var FileName in AFiles do
+    if SameText(ExtractFileName(FileName), AName) then
+      Exit(True);
+end;
+
+{ the dist folder: the program with what it runs on, the project's more files, its exclusions gone. False: something
+  it runs on is not to be found, or was built from other sources }
 function GatherDist: Boolean;
 begin
   Result := False;
   var Section := PackageSection;
   PackageDist := BuildDir + 'dist\';
   var Loads := if Assigned(Section) then TArray<string>(JStrings(Section, 'loads')) else nil;
-  var Files := DeploymentFiles(OutputExe, ExtractFilePath(ParamStr(0)), Loads);
+  var Files := DeploymentFiles(OutputExe, RuntimeDir, Loads);
   if Length(Files) = 0 then
   begin
     AddDiag(OutputExe, 0, 0, 'error', 'LUMI0040', 'no program to package: ' + OutputExe);
@@ -6000,12 +6010,21 @@ begin
   end;
   DeployFiles(OutputExe, Files, PackageDist, True);
   if Assigned(Section) then
-  begin
     AddPackageFiles(PackageDist);
-    DropExcludedFiles(PackageDist);
-  end;
-  Say('  dist ' + PackageDist + ' (' + IntToStr(Length(FilesUnder(PackageDist))) + ' files)');
+  { a module that is not found may be one the project adds itself ("files") }
   Result := True;
+  var Laid := FilesUnder(PackageDist);
+  for var Module in DeploymentModules(OutputExe, RuntimeDir, Loads) do
+  begin
+    var Problem := ModuleProblem(Module);
+    if (Problem = '') or (not Module.Found and HoldsFile(Laid, Module.Name)) then
+      Continue;
+    AddDiag(OutputExe, 0, 0, 'error', 'LUMI0040', Problem);
+    Result := False;
+  end;
+  if Assigned(Section) then
+    DropExcludedFiles(PackageDist);
+  Say('  dist ' + PackageDist + ' (' + IntToStr(Length(FilesUnder(PackageDist))) + ' files)');
 end;
 
 { the dist's own files signed when the project signs; ASignTool and AArguments for the installer. False: told why }
@@ -6049,10 +6068,10 @@ begin
     { a database's own client (OCI.dll) is the machine's: wanted when such a database is used }
     if (Module.Kind = rmWindows) or (not Module.Found and Module.OnDemand and (Module.Kind = rmNative)) then
       Continue;
-    if not Module.Found or (Module.MissingNames > 0) then
+    var Problem := ModuleProblem(Module);
+    if Problem <> '' then
     begin
-      AddDiag(AProgram, 0, 0, 'error', 'LUMI0040', Module.Name + (if Module.Found then ' was built from other sources'
-        else ' is not found') + ' (needed by ' + string.Join(', ', Module.NeededBy) + ')');
+      AddDiag(AProgram, 0, 0, 'error', 'LUMI0040', Problem);
       Result := False;
       Continue;
     end;

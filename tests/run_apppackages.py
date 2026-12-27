@@ -154,6 +154,69 @@ pictures = list(out.rglob('*dist*/**/logo.png'))
 check(len(pictures) == 1 and (pictures[0].parent / 'ReportsPkg.fpl').exists(),
       'a picture of a package\'s form is beside the package', pictures)
 
+# ---- a distribution holds what its packages require, whether they import from it or not: a package of which only the
+# initialization is used is not in the imports, and what loads a package by its stamp (lumiserver) looks for all of them
+def stamp(package):
+    """what the package requires and the interface of each (LumiAbi), and its own as 'abi'"""
+    content = package.read_bytes()
+    end = content.rfind(b'LUMIABI1') - 4
+    text = content[end - int.from_bytes(content[end:end + 4], 'little'):end].decode('utf-8')
+    return dict(line.split('=', 1) for line in text.splitlines() if '=' in line)
+
+
+def incomplete(folder):
+    """what the packages of a folder require and is not in it, or is another build"""
+    stamps = {path.stem.lower(): stamp(path) for path in folder.rglob('*.fpl')}
+    return [f'{name} requires {required}' for name, lines in stamps.items() for required, interface in lines.items()
+            if required != 'abi' and stamps.get(required.lower(), {}).get('abi') != interface]
+
+
+def dist_of(folder):
+    return folder / 'app' / 'out' / 'dist'
+
+
+check(incomplete(dist_of(app)) == [], 'nothing its packages require is left out', incomplete(dist_of(app)))
+required = fresh('required')
+edit(required / 'reports' / 'ReportsPkg.fpk', '  CorePkg;', '  CorePkg,\n  reportbarcode;')
+code, answer = lumi('package', required / 'app', '--dist')
+before = {path.name for path in dist_of(app).rglob('*') if path.is_file()}
+added = {path.name for path in dist_of(required).rglob('*') if path.is_file()} - before
+print('         ' + ', '.join(sorted(added)))
+check(code == 0 and {'reportbarcode.fpl', 'barcode.fpl', 'report.fpl'} <= added,
+      'a package that is required and not imported, and what it requires', (code, sorted(added), said(answer)))
+check('lumibarcode.dll' in added, 'the native library of a package that is only required', sorted(added))
+check(incomplete(dist_of(required)) == [], 'all that is required is there', incomplete(dist_of(required)))
+check(not [name for name in added | before if name.lower().startswith(('dcl', 'designide'))], 'no design package', sorted(added | before))
+
+# copied away, with nothing of the platform on the path
+away = WORK / 'away'
+shutil.copytree(dist_of(required), away)
+report.unlink(missing_ok=True)
+windows = os.environ['SystemRoot']
+run = subprocess.run([str(away / 'ShopApp.exe'), str(report)], timeout=60, cwd=away, creationflags=FLAGS,
+                     env={**os.environ, 'PATH': f'{windows}\\System32;{windows}'})
+lines = report.read_text('utf-8-sig').splitlines() if report.exists() else ['no report']
+check(run.returncode == 0 and all(line.startswith('ok ') for line in lines), 'the distribution runs by itself', (run.returncode, lines))
+
+# what is not found stops it: a package named in "loads", and one that a package given beside the program requires
+edit(required / 'app' / 'ShopApp.lumiproj', '"runtimePackages": true,', '"runtimePackages": true,\n\t"package": { "loads": ["NoSuchPkg.fpl"] },')
+code, answer = lumi('package', required / 'app', '--dist')
+check(code != 0 and any(number == 'LUMI0040' and 'NoSuchPkg.fpl is not found' in message for number, message, file in said(answer)),
+      'a package named in "loads" that is not there', said(answer))
+edit(required / 'app' / 'ShopApp.lumiproj', '\n\t"package": { "loads": ["NoSuchPkg.fpl"] },', '')
+vendor = required / 'app' / 'out' / 'Vendor.fpl'
+content = (required / 'app' / 'out' / 'CorePkg.fpl').read_bytes()
+text = b'abi=0\r\nrtl=0\r\nMissingPkg=0\r\n'
+vendor.write_bytes(content[:content.rfind(b'abi=')] + text + len(text).to_bytes(4, 'little') + b'LUMIABI1')
+code, answer = lumi('package', required / 'app', '--dist')
+check(code != 0 and any(number == 'LUMI0040' and 'MissingPkg.fpl is not found (needed by Vendor.fpl)' in message
+                        for number, message, file in said(answer)), 'a required package that is not there', said(answer))
+# ... unless the project adds it itself ("files")
+(required / 'app' / 'MissingPkg.fpl').write_bytes(content)
+edit(required / 'app' / 'ShopApp.lumiproj', '"runtimePackages": true,', '"runtimePackages": true,\n\t"package": { "files": ["MissingPkg.fpl"] },')
+code, answer = lumi('package', required / 'app', '--dist')
+check(code == 0 and (dist_of(required) / 'MissingPkg.fpl').exists(), 'the project adds it ("files")', said(answer))
+
 # ---- a package no longer named
 edit(app / 'app' / 'ShopApp.lumiproj', '"loadedPackages": ["../reports"]', '"loadedPackages": []')
 code, answer = lumi('build', app / 'app')

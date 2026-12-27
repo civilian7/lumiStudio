@@ -70,7 +70,7 @@ end.
 - Compiler options, `paths`, `resources` and build events are those of the package's own project file. Only its output folder (`outputDir`) is the application's.
 - A package is built in the application's configuration when it has one of that name, else in its own default.
 - The `.fpl` of a package taken off the list is deleted by the next build.
-- `lumi package` puts the `.fpl` beside the program, and the platform packages they use, into the distribution.
+- `lumi package` puts the `.fpl` beside the program, and the platform packages they use, into the distribution. Every package in `requires` goes in, with what it requires in turn. If one is not found, `lumi package` stops with the error `LUMI0040`.
 
 ## Loading while the program runs
 
