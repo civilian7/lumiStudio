@@ -220,6 +220,9 @@ type
 { the pages in the platform's preview window: print, PDF. They stay the caller's }
 procedure PreviewReportPages(APages: TReportPages; AInkLevel: Integer = 100;
   ABarcodeTrim: Integer = REPORT_BARCODE_TRIM);
+{ a page as a PNG picture, for a program without a window as well (a server); from any thread. APage: from 0. ADpi: 24 to
+  600, less where the picture would be larger than 36 million dots }
+function ReportPagePng(APages: TReportPages; APage: Integer; ADpi: Integer = 150; AOutput: TReportOutput = roExport): TBytes;
 { APages are not freed before the interface goes. ABarcodeTrim: TReport.BarcodeTrim }
 function ReportPrintable(APages: TReportPages; ABarcodeTrim: Integer = REPORT_BARCODE_TRIM): IPrintable;
 { the options that place a report on the paper: a report has its margins in itself }
@@ -799,6 +802,29 @@ begin
   var Options := ReportPrintOptions(APages);
   Options.InkLevel := AInkLevel;
   TPrintPreviewForm.Execute(ReportPrintable(APages, ABarcodeTrim), Options);
+end;
+
+function ReportPagePng(APages: TReportPages; APage: Integer; ADpi: Integer; AOutput: TReportOutput): TBytes;
+const
+  MaxDots = 36000000;
+begin
+  var Page := APages[APage];
+  var Dpi: Double := EnsureRange(ADpi, 24, 600);
+  var Dots := Page.Width * Page.Height * Sqr(Dpi / 25.4);
+  if Dots > MaxDots then
+    Dpi := Dpi * Sqrt(MaxDots / Dots);
+
+  var Canvas := autofree TD2DBitmapCanvas.Create(Max(Round(Page.Width * Dpi / 25.4), 1),
+    Max(Round(Page.Height * Dpi / 25.4), 1), Dpi);
+  Canvas.BeginDraw;
+  try
+    Canvas.FillRect(RectF(0, 0, Page.Width * UnitsPerMm + 1, Page.Height * UnitsPerMm + 1), TColorArgb.FromValue($FFFFFFFF));
+    var Painter := autofree TReportPainter.Create(APages);
+    Painter.Paint(Canvas, Page, TPointF.Create(0, 0), UnitsPerMm, AOutput);
+  finally
+    Canvas.EndDraw;
+  end;
+  Result := Canvas.ToPngBytes;
 end;
 
 constructor TPdfExportFilter.Create(const AOptions: TReportPdfOptions);

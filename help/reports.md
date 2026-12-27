@@ -894,6 +894,52 @@ TFile.WriteAllText('lumireport.xsd', ReportXmlSchema, TEncoding.UTF8);
 
 모르는 속성이나 틀린 값이 있으면 읽을 때 자리(`bands[1].items[0].text`)를 붙여 알려 줍니다. 디자이너에서는 **템플릿 검사**로 필드 이름까지 확인합니다.
 
+## 만든 페이지를 파일로 저장
+
+`TReportPageFile`은 다 만든 리포트를 파일 하나(`.lumipages`)로 저장한다. 데이터와 템플릿 없이도 그대로 다시 보고, 인쇄하고, PDF로 저장할 수 있다.
+
+```pascal
+uses
+  Reporting.PageFile;
+
+TReportPageFile.SaveToFile(Report.Pages, 'invoice.lumipages');
+
+var Pages := autofree TReportPageFile.LoadFromFile('invoice.lumipages');
+```
+
+스트림(`SaveToStream`, `LoadFromStream`)과 바이트(`ToBytes`, `FromBytes`)도 된다. 읽을 수 없는 파일은 `EReportPageFile`이다. 한 쪽을 PNG로 만들 때는 `Vcl.Report`의 `ReportPagePng(Pages, 0, 150)`을 쓴다.
+
+남이 보낸 템플릿을 읽을 때는 불러오기 전에 `Document.ReadsFiles := False`로 둔다. 그러면 템플릿에 적힌 경로의 그림과 서식 파일을 읽지 않는다.
+
+## 여러 스레드에서 만들기
+
+리포트는 여러 스레드에서 동시에 만들 수 있다. 스레드마다 `TReportDocument`, `TReportData`, `TReportEngine`을 따로 만들고, 다른 스레드의 것을 함께 쓰지 않는다. 만드는 동안 창에 기대지 않으므로 메인 스레드를 기다리지 않는다. `TReport` 컴포넌트와 미리보기, 인쇄 대화상자는 메인 스레드에서 쓴다.
+
+## 리포트 서버에서 받기
+
+리포트 서버는 템플릿과 DB 연결을 서버에 두고, 다 만든 페이지를 REST로 보낸다. 앱에는 DB 드라이버도 템플릿도 필요하지 않다. `Reporting.Server`의 `TReportServer`가 그 클라이언트다.
+
+```pascal
+uses
+  Reporting.Server;
+
+var Server := autofree TReportServer.Create('https://reports.example.com', ApiKey);
+Server.Parameters['orderNo'] := 1024;
+
+var Pages := autofree Server.LoadPages('invoice');
+TFile.WriteAllBytes('invoice.pdf', Server.LoadFile('invoice', 'pdf'));
+```
+
+`LoadFile`의 형식은 `pages`, `pdf`, `png`(한 쪽), `xlsx`, `hwpx`다. 템플릿이 읽는 사람에게 묻는 값이 있으면 `LoadQuestions`로 받아 같은 대화상자를 띄운다.
+
+```pascal
+var Questions := autofree Server.LoadQuestions('invoice');
+if AskReportParameters(Questions, nil, Server.Values) then
+  Pages := Server.LoadPages('invoice');
+```
+
+서버가 거절하면 `EReportServer`가 나고 `Status`가 HTTP 상태 코드다. 0이면 서버에 닿지 못한 것이다. 호출은 답을 기다리므로 창이 멈추면 안 되는 곳에서는 스레드에서 부른다. API 키는 소스에 적지 않는다.
+
 ## 쪽을 나누는 규칙
 
 따로 정하지 않아도 다음은 쪽 사이에서 갈라지지 않습니다.

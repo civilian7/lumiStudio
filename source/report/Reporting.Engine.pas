@@ -680,6 +680,9 @@ var
 { width and height in pixels from the picture's own header: PNG, JPEG, GIF, BMP }
 function ReportImageSize(const ABytes: TBytes; out AWidth, AHeight: Integer): Boolean;
 
+{ the warning of a report whose font is not on this machine }
+function ReportFontReplaced(const AFamily: string): string;
+
 implementation
 
 {$REGION 'uses'}
@@ -738,6 +741,11 @@ const
   TotalKinds: array[TReportTotalKind] of TReportAggregate = (raSum, raAvg, raMin, raMax, raCount);
 
 {$REGION 'helpers'}
+function ReportFontReplaced(const AFamily: string): string;
+begin
+  Result := SRes(@SReportFontReplaced, [AFamily, ReportFallbackFamily]);
+end;
+
 function ReportImageSize(const ABytes: TBytes; out AWidth, AHeight: Integer): Boolean;
 
   function Big(AOffset: Integer): Integer;
@@ -2529,8 +2537,7 @@ begin
     else if AItem.Data <> '' then
       Bytes := ReportValueToBytes(AItem.Data)
     else if AItem.FileName <> '' then
-      Bytes := TFile.ReadAllBytes(TPath.Combine((if FForms <> nil then FForms[High(FForms)].Document else
-        FDocument).BaseFolder, AItem.FileName));
+      Bytes := (if FForms <> nil then FForms[High(FForms)].Document else FDocument).ReadFile(AItem.FileName);
   except
     on Error: Exception do
       FPages.Warnings.Add(SRes(@SReportImageBad, [Error.Message]));
@@ -7616,7 +7623,7 @@ begin
     end;
 
     for var Family in FPages.Fonts.Substituted do
-      FPages.Warnings.Add(SRes(@SReportFontReplaced, [Family, ReportFallbackFamily]));
+      FPages.Warnings.Add(ReportFontReplaced(Family));
     Result := FPages;
     ForgetLinks;
     SendLog;

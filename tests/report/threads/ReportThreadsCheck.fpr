@@ -1,0 +1,227 @@
+program ReportThreadsCheck;
+
+{ Reports made in many threads at once, as a server makes them: scripts, tables, barcodes, charts, seals, SVG pictures and
+  every kind of file. Each thread has a template and data of its own and must make what one thread alone makes. Meanwhile
+  another thread registers and takes away functions. One that does not come back within a minute is told as stuck and
+  ends the program. Prints "ok ..." or "FAIL ..." lines; the exit code is the number of failures. An argument: how many
+  threads. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Math,
+  System.SyncObjs,
+  System.Hash,
+  System.Generics.Collections,
+  Reporting.Expressions,
+  Reporting.Data,
+  Reporting.Model,
+  Reporting.Engine,
+  Reporting.Pages,
+  Reporting.PageFile,
+  Reporting.Pdf,
+  Reporting.Excel,
+  Reporting.Hwpx,
+  Reporting.Script,
+  Reporting.Signature,
+  Vcl.Report;
+{$ENDREGION}
+
+const
+  Rounds = 6;
+  Patience = 60000;
+  Template = '{"report":1,"title":"threads","signatureCode":"none","serialCode":"code128","serialNumber":"A-1",' +
+    '"script":["function grade(n) { var all = rows(\"t\"); return all.length + (n / 0 > 1 ? \"+\" : \"-\"); }",' +
+    '"function onStart(report) { log(\"started\"); }"],' +
+    '"bands":[{"type":"title","height":70,"items":[' +
+    '{"type":"chart","left":0,"top":0,"width":80,"height":60,"table":"t","category":"n","kind":"column","values":["amount|금액"]},' +
+    '{"type":"stamp","text":"홍길동","left":90,"top":0,"width":20,"height":20},' +
+    '{"type":"image","data":"%s","left":120,"top":0,"width":20,"height":20},' +
+    '{"type":"html","text":"<b>굵게</b> <i>기울임</i> [SUM(t.amount)]","left":90,"top":30,"width":80,"height":10}]},' +
+    '{"type":"data","height":9,"table":"t","items":[' +
+    '{"type":"text","text":"{{n}} [grade(n)] [KOREANMONEY(amount)]","left":0,"top":0,"width":90,"height":8},' +
+    '{"type":"barcode","symbology":"qrcode","text":"[n]","left":110,"top":0,"width":8,"height":8}]},' +
+    '{"type":"pageFooter","height":8,"items":[{"type":"text","text":"[Page] / [TotalPages]","left":0,"top":0,"width":50,"height":8}]}]}';
+  Svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="#c03020"/></svg>';
+
+type
+  TMaker = class(TThread)
+  private
+    FFormat: Integer;
+    FExpected: string;
+  protected
+    procedure Execute; override;
+  public
+    Said: string;
+    IsDone: Boolean;
+    constructor Create(AFormat: Integer; const AExpected: string);
+  end;
+
+var
+  Failures: Integer = 0;
+  Key: TReportSigningKey;
+  Finished: Boolean = False;
+
+procedure Check(const ACaption: string; APassed: Boolean; const ADetail: string = '');
+begin
+  if APassed then
+    WriteLn('ok   ', ACaption)
+  else
+  begin
+    Inc(Failures);
+    WriteLn('FAIL ', ACaption, if ADetail = '' then '' else ': ' + ADetail);
+  end;
+end;
+
+procedure WriteAll(AStream: TStream; const ABytes: TBytes);
+begin
+  AStream.WriteBuffer(ABytes[0], Length(ABytes));
+end;
+
+{ one report from its text to the file, by nothing but this thread's own objects. The result tells the file apart from
+  another one }
+function Made(AFormat: Integer): string;
+begin
+  var Document := autofree TReportDocument.Create;
+  Document.LoadFromText(Format(Template, [ReportBytesToText(TEncoding.UTF8.GetBytes(Svg))]));
+  var Rows := '';
+  for var I := 1 to 60 do
+    Rows := Rows + (if I = 1 then '' else ',') + Format('{"n":%d,"amount":%d}', [I, I * 1234]);
+  var Data := autofree TReportData.Create;
+  Data.AddJson('{"t":[' + Rows + ']}');
+
+  var Engine := autofree TReportEngine.Create(Document, Data);
+  Engine.SigningKey := Key;
+  var Pages := autofree Engine.Run;
+  Result := Format('%d pages, %d pictures, %s; ', [Pages.Count, Pages.Images.Count, Trim(Pages.Warnings.Text)]);
+  var Content := autofree TBytesStream.Create;
+  case AFormat of
+    0: Exit(Result + THashSHA2.GetHashString(Pages.ToText));
+    1: WriteAll(Content, TReportPageFile.ToBytes(Pages));
+    { the files of the others have the time in them }
+    2:
+      begin
+        TReportPdf.SaveToStream(Pages, Content);
+        Exit(Result + IntToStr(Content.Size));
+      end;
+    3:
+      begin
+        TReportExcel.SaveToStream(Pages, Content);
+        Exit(Result + IntToStr(Content.Size));
+      end;
+    4:
+      begin
+        TReportHwpx.SaveToStream(Pages, Content);
+        Exit(Result + IntToStr(Content.Size));
+      end;
+    5: WriteAll(Content, ReportPagePng(Pages, 0, 100));
+  end;
+  Content.Position := 0;
+  Result := Result + THashSHA2.GetHashString(Content);
+end;
+
+constructor TMaker.Create(AFormat: Integer; const AExpected: string);
+begin
+  inherited Create(True);
+  FFormat := AFormat;
+  FExpected := AExpected;
+end;
+
+procedure TMaker.Execute;
+begin
+  try
+    for var I := 1 to Rounds do
+    begin
+      var Got := Made(FFormat);
+      if Got <> FExpected then
+        Said := 'got <' + Got + '> expected <' + FExpected + '>';
+    end;
+  except
+    on Error: Exception do
+      Said := Error.ClassName + ': ' + Error.Message;
+  end;
+  IsDone := True;
+end;
+
+procedure Together(ACount: Integer);
+const
+  Names: array[0..5] of string = ('text', 'pages', 'pdf', 'xlsx', 'hwpx', 'png');
+begin
+  { the first use of everything is in the threads: they are made before anything else }
+  var Makers := autofree TObjectList<TMaker>.Create(True);
+  var Expected: array[0..5] of string;
+  for var Pass := 1 to 2 do
+  begin
+    Makers.Clear;
+    for var I := 0 to ACount - 1 do
+      Makers.Add(TMaker.Create(I mod 6, Expected[I mod 6]));
+    var Begun := TThread.GetTickCount64;
+    for var Maker in Makers do
+      Maker.Start;
+    for var Maker in Makers do
+      while not Maker.IsDone do
+      begin
+        if TThread.GetTickCount64 - Begun > Patience then
+        begin
+          Check(Format('%d threads come back', [ACount]), False, 'stuck: ' + Names[Maker.FFormat]);
+          Halt(100);
+        end;
+        Sleep(5);
+      end;
+    if Pass = 1 then
+    begin
+      { cold: nothing was compared, but nothing may be raised }
+      for var I := 0 to 5 do
+        Expected[I] := Made(I);
+      for var Maker in Makers do
+        if not Maker.Said.StartsWith('got <') then
+          Check('the first ' + Names[Maker.FFormat], Maker.Said = '', Maker.Said);
+    end
+    else
+    begin
+      for var Maker in Makers do
+        if Maker.Said <> '' then
+          Check(Names[Maker.FFormat], False, Maker.Said);
+      Check(Format('%d threads, %d reports: %d ms', [ACount, ACount * Rounds, TThread.GetTickCount64 - Begun]), Failures = 0);
+    end;
+  end;
+end;
+
+begin
+  var Threads: Integer := if ParamCount > 0 then StrToInt(ParamStr(1)) else 16;
+  Key := TReportSigningKey.Create;
+  { a library read while reports are made }
+  var Registrar := TThread.CreateAnonymousThread(
+    procedure
+    begin
+      while not Finished do
+      begin
+        RegisterReportFunction('MEANWHILE', 0, 0,
+          function(const AArguments: TArray<Variant>): Variant
+          begin
+            Result := 1;
+          end);
+        DescribeReportFunction('MEANWHILE', 'said', 'MEANWHILE()');
+        ReportFunctions;
+        UnregisterReportFunction('MEANWHILE');
+        Sleep(1);
+      end;
+    end);
+  Registrar.FreeOnTerminate := False;
+  Registrar.Start;
+  try
+    Together(Threads);
+  except
+    on Error: Exception do
+      Check('threads', False, Error.ClassName + ': ' + Error.Message);
+  end;
+  Finished := True;
+  Registrar.WaitFor;
+  Registrar.Free;
+  Key.Free;
+  WriteLn(if Failures = 0 then 'PASS' else 'FAILED');
+  ExitCode := Failures;
+end.

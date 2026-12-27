@@ -110,6 +110,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Variants,
+  System.SyncObjs,
   System.IOUtils,
   System.Character,
   System.Lang,
@@ -142,6 +143,7 @@ type
 var
   { the expressions of the functions read: theirs to the end }
   Bodies: TObjectList<TReportExpression>;
+  BodiesLock: TLightweightMREW;
 
 constructor TParameterScope.Create(const ANames: TArray<string>; const AValues: TArray<Variant>);
 begin
@@ -501,7 +503,12 @@ begin
     begin
       var Names := One.ParameterNames;
       var Body := TReportExpression.Create(One.Expression);
-      Bodies.Add(Body);
+      BodiesLock.BeginWrite;
+      try
+        Bodies.Add(Body);
+      finally
+        BodiesLock.EndWrite;
+      end;
       RegisterReportFunction(Name, 0, Length(Names), BodyOf(Names, Body), One.Kind, One.Heading, Line);
     end;
   end;

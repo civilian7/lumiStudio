@@ -22,6 +22,10 @@ uses
 type
   EReportSource = class(Exception);
 
+  { a connected database for a connection of the template, which stays the giver's and outlives the queries; nil: the
+    connection's own settings are used }
+  TReportConnect = reference to function(AConnection: TReportConnection): TDatabase;
+
   TReportSources = class
   private
     FDocument: TReportDocument;
@@ -31,6 +35,7 @@ type
     FScript: TObject;
     { of the data being filled }
     FNotes: TStringList;
+    FOnConnect: TReportConnect;
     { the query's function of the script: False leaves the query out }
     function IsWanted(AQuery: TReportQuery): Boolean;
     procedure LoadRows(AQuery: TReportQuery; AConnection: TReportConnection; AData: TReportData; AMaxRows: Integer);
@@ -53,6 +58,9 @@ type
     procedure LoadQuery(AQuery: TReportQuery; AData: TReportData; AMaxRows: Integer = 0);
     { AOnly nil: all }
     procedure Load(AData: TReportData; const AOnly: TArray<string> = nil);
+    { for a program with databases of its own (a server's pool): what the template says of server and password is not
+      looked at then. It raises for a connection it does not know }
+    property OnConnect: TReportConnect read FOnConnect write FOnConnect;
   end;
 
 { The array of rows in a REST answer: at APath ("data.items"), or without one the answer itself or the first array in
@@ -209,6 +217,13 @@ begin
   var Key := LowerCase(AConnection.Name);
   if FDatabases.TryGetValue(Key, Result) then
     Exit;
+
+  if Assigned(FOnConnect) then
+  begin
+    Result := FOnConnect(AConnection);
+    if Result <> nil then
+      Exit;
+  end;
 
   Result := TDatabase.Create(nil);
   try

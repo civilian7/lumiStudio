@@ -1115,6 +1115,7 @@ type
     FOnStartPage: string;
     FForms: TObjectDictionary<string, TReportDocument>;
     FOnLoadForm: TReportFormLoad;
+    FReadsFiles: Boolean;
     procedure SetScript(AValue: TStrings);
     function GetDialog: TReportDialog;
     procedure CheckScript(AData: TReportData; AIssues: TReportIssues);
@@ -1156,6 +1157,11 @@ type
     { the band a form item draws, and the template it is in }
     function FormBand(AItem: TReportFormItem; out AForm: TReportDocument; out AError: string): TReportBand;
     property OnLoadForm: TReportFormLoad read FOnLoadForm write FOnLoadForm;
+    { False: the pictures and forms the template names are not read from the disk (a form still comes from OnLoadForm);
+      for a program that makes the templates of others, a server. Its forms are the same }
+    property ReadsFiles: Boolean read FReadsFiles write FReadsFiles;
+    { a file the template names, from BaseFolder }
+    function ReadFile(const AFileName: string): TBytes;
     property Styles: TObjectList<TReportStyle> read FStyles;
     property Parameters: TObjectList<TReportParam> read FParameters;
     function FindParameter(const AParameter: string): TReportParam;
@@ -1359,6 +1365,7 @@ resourcestring
   SReportBadBorder = '"변:모양 굵기 색"이 아닙니다: %s';
   SReportFormNoSource = 'form 에 source 가 없습니다';
   SReportFormNotRead = '템플릿을 읽지 못했습니다: %s (%s)';
+  SReportNoFiles = '이 프로그램은 템플릿이 가리키는 파일을 읽지 않습니다';
   SReportFormNoBand = '템플릿 %s 에 없는 밴드입니다: %s';
   SReportNothingSigned = '서명 코드에 넣을 항목이 없습니다. 항목의 Signed를 켜십시오';
   SReportNoSerialNumber = 'SerialCode를 켰지만 SerialNumber가 비어 있습니다';
@@ -3240,6 +3247,7 @@ begin
   FMarginTop := 10;
   FMarginRight := 10;
   FMarginBottom := 10;
+  FReadsFiles := True;
   FSignatureOn := [roPrint];
   FSerialPlace := epRight;
   FSerialText := True;
@@ -3504,6 +3512,13 @@ begin
   end;
 end;
 
+function TReportDocument.ReadFile(const AFileName: string): TBytes;
+begin
+  if not FReadsFiles then
+    raise EReportTemplate.Create(AFileName + ': ' + SRes(@SReportNoFiles));
+  Result := TFile.ReadAllBytes(TPath.Combine(FBaseFolder, AFileName));
+end;
+
 procedure TReportDocument.LoadFromFile(const AFileName: string; AIssues: TReportIssues);
 begin
   LoadFromText(TFile.ReadAllText(AFileName, TEncoding.UTF8), AIssues);
@@ -3700,10 +3715,13 @@ begin
   Result := TReportDocument.Create;
   try
     Result.OnLoadForm := FOnLoadForm;
+    Result.ReadsFiles := FReadsFiles;
     Result.BaseFolder := FBaseFolder;
     var Text: string;
     if Assigned(FOnLoadForm) and FOnLoadForm(ASource, Text) then
       Result.LoadFromText(Text)
+    else if not FReadsFiles then
+      raise EReportTemplate.Create(SRes(@SReportNoFiles))
     else
       Result.LoadFromFile(TPath.Combine(FBaseFolder, ASource));
   except
@@ -4814,7 +4832,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingModelResStrings: array[0..51] of TResStringItem;
+  ReportingModelResStrings: array[0..52] of TResStringItem;
 
 initialization
   ReportingModelResStrings[0].Res := @SReportUnknownProperty; ReportingModelResStrings[0].Name := 'SReportUnknownProperty';
@@ -4869,6 +4887,7 @@ initialization
   ReportingModelResStrings[49].Res := @SReportRowByWanted; ReportingModelResStrings[49].Name := 'SReportRowByWanted';
   ReportingModelResStrings[50].Res := @SReportRepeatApart; ReportingModelResStrings[50].Name := 'SReportRepeatApart';
   ReportingModelResStrings[51].Res := @SReportNoSerialNumber; ReportingModelResStrings[51].Name := 'SReportNoSerialNumber';
+  ReportingModelResStrings[52].Res := @SReportNoFiles; ReportingModelResStrings[52].Name := 'SReportNoFiles';
   RegisterLangStrings('Reporting.Model', ReportingModelResStrings);
 
 finalization

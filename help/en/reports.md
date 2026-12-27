@@ -877,6 +877,52 @@ The examples elsewhere on this page are the same content written as JSON: the ke
 
 An unknown property or a wrong value is reported with its place (`bands[1].items[0].text`). **Check template** in the designer checks the field names as well.
 
+## Saving finished pages
+
+`TReportPageFile` writes a finished report as one file (`.lumipages`). It is shown, printed and saved as PDF again without its data and its template.
+
+```pascal
+uses
+  Reporting.PageFile;
+
+TReportPageFile.SaveToFile(Report.Pages, 'invoice.lumipages');
+
+var Pages := autofree TReportPageFile.LoadFromFile('invoice.lumipages');
+```
+
+Streams (`SaveToStream`, `LoadFromStream`) and bytes (`ToBytes`, `FromBytes`) work as well. A file that cannot be read raises `EReportPageFile`. `ReportPagePng(Pages, 0, 150)` of `Vcl.Report` makes one page a PNG.
+
+Before loading a template somebody else sent, set `Document.ReadsFiles := False`: pictures and forms at paths written in the template are then not read.
+
+## Reports in several threads
+
+Reports may be made in several threads at once. Give each thread a `TReportDocument`, a `TReportData` and a `TReportEngine` of its own. Making one needs no window and never waits for the main thread. The `TReport` component, the preview and the print dialogs belong to the main thread.
+
+## Reports from a report server
+
+A report server keeps the templates and the database connections, and sends the finished pages over REST. The application needs neither a database driver nor the template. `TReportServer` of `Reporting.Server` is its client.
+
+```pascal
+uses
+  Reporting.Server;
+
+var Server := autofree TReportServer.Create('https://reports.example.com', ApiKey);
+Server.Parameters['orderNo'] := 1024;
+
+var Pages := autofree Server.LoadPages('invoice');
+TFile.WriteAllBytes('invoice.pdf', Server.LoadFile('invoice', 'pdf'));
+```
+
+`LoadFile` takes the formats `pages`, `pdf`, `png` (one page), `xlsx` and `hwpx`. When the template asks its reader for values, `LoadQuestions` brings them for the same dialog.
+
+```pascal
+var Questions := autofree Server.LoadQuestions('invoice');
+if AskReportParameters(Questions, nil, Server.Values) then
+  Pages := Server.LoadPages('invoice');
+```
+
+A refusal raises `EReportServer`, whose `Status` is the HTTP status; 0 means that the server was not reached. The calls wait for the answer: use a thread where a window must not stop. Do not write the API key into the source.
+
 ## Where pages end
 
 These are not parted at the end of a page, without anything to set:

@@ -165,6 +165,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Lang,
+  System.SyncObjs,
   System.Variants,
   System.Generics.Defaults,
   System.Math,
@@ -229,9 +230,26 @@ type
   end;
 
 var
+  { Reports are made in many threads at once, and a library may be read meanwhile: both dictionaries are touched under
+    FunctionsLock alone. Nothing is called while it is held, so it cannot wait for another lock }
+  FunctionsLock: TLightweightMREW;
   Functions: TDictionary<string, TFunctionEntry>;
   { what was said of a function from outside, by its name }
   Described: TDictionary<string, string>;
+  { the standard functions are registered once, by one thread; the others wait for all of them }
+  StandardLock: TLightweightMREW;
+  StandardThread: TThreadID;
+  HasStandard: Boolean;
+
+function FindFunction(const AName: string; out AEntry: TFunctionEntry): Boolean;
+begin
+  FunctionsLock.BeginRead;
+  try
+    Result := (Functions <> nil) and Functions.TryGetValue(AName, AEntry);
+  finally
+    FunctionsLock.EndRead;
+  end;
+end;
 
 {$REGION 'values'}
 function ReportValueIsNull(const AValue: Variant): Boolean;
@@ -398,13 +416,25 @@ end;
 {$REGION 'functions'}
 procedure NeedFunctions; forward;
 
+procedure PutFunction(const AKey: string; const AEntry: TFunctionEntry);
+begin
+  FunctionsLock.BeginWrite;
+  try
+    if Functions = nil then
+      Functions := TDictionary<string, TFunctionEntry>.Create;
+    { one that replaces another is not what was said of the other }
+    if Described <> nil then
+      Described.Remove(AKey);
+    Functions.AddOrSetValue(AKey, AEntry);
+  finally
+    FunctionsLock.EndWrite;
+  end;
+end;
+
 procedure RegisterReportFunction(const AName: string; AMinArguments, AMaxArguments: Integer;
   const AFunction: TReportFunction; AKind: TReportFunctionKind; const ASignature: string;
   const ADescription: string);
 begin
-  if Functions = nil then
-    Functions := TDictionary<string, TFunctionEntry>.Create;
-
   var Entry := Default(TFunctionEntry);
   Entry.MinArguments := AMinArguments;
   Entry.MaxArguments := AMaxArguments;
@@ -417,10 +447,7 @@ begin
   UniqueString(Entry.Signature);
   Entry.Description := ADescription;
   UniqueString(Entry.Description);
-  { one that replaces another is not what was said of the other }
-  if Described <> nil then
-    Described.Remove(Key);
-  Functions.AddOrSetValue(Key, Entry);
+  PutFunction(Key, Entry);
 end;
 
 procedure RegisterReportScriptFunction(const AFunction: TReportScriptFunction; AKind: TReportFunctionKind;
@@ -437,26 +464,37 @@ begin
   for var I := 0 to High(Kept.Parameters) do
     UniqueString(Kept.Parameters[I]);
 
-  RegisterReportFunction(Kept.Name, 0, Length(Kept.Parameters),
+  { put in whole: a thread that found it without its script would call it past the report's own }
+  var Entry := Default(TFunctionEntry);
+  Entry.MaxArguments := Length(Kept.Parameters);
+  Entry.Kind := AKind;
+  Entry.Script := Kept;
+  Entry.Signature := if ASignature <> '' then ASignature else Kept.Name + '(' + string.Join(', ', Kept.Parameters) + ')';
+  UniqueString(Entry.Signature);
+  Entry.Description := ADescription;
+  UniqueString(Entry.Description);
+  Entry.Body :=
     function(const AArguments: TArray<Variant>): Variant
     begin
       if not Assigned(ReportScriptFunctionCall) then
         raise EReportExpression.CreateFmt(SRes(@SReportExprNoScript), [Kept.Name]);
       Result := ReportScriptFunctionCall(Kept, AArguments);
-    end, AKind, if ASignature <> '' then ASignature else Kept.Name + '(' + string.Join(', ', Kept.Parameters) + ')',
-    ADescription);
-  var Entry := Functions[Kept.Name];
-  Entry.Script := Kept;
-  Functions.AddOrSetValue(Kept.Name, Entry);
+    end;
+  PutFunction(Kept.Name, Entry);
 end;
 
 function ReportScriptFunctions: TArray<TReportScriptFunction>;
 begin
   NeedFunctions;
   Result := nil;
-  for var Entry in Functions.Values do
-    if Entry.Script.Body <> '' then
-      Result := Result + [Entry.Script];
+  FunctionsLock.BeginRead;
+  try
+    for var Entry in Functions.Values do
+      if Entry.Script.Body <> '' then
+        Result := Result + [Entry.Script];
+  finally
+    FunctionsLock.EndRead;
+  end;
 end;
 
 procedure RegisterStandardFunctions; forward;
@@ -465,20 +503,39 @@ function DateArgument(const AValue: Variant): TDateTime; forward;
 procedure NeedFunctions;
 begin
   { not from the initialization alone: a package loaded at run time may not have run it }
-  if (Functions = nil) or not Functions.ContainsKey('IF') then
-    RegisterStandardFunctions;
+  if HasStandard or (StandardThread = GetCurrentThreadId) then
+    Exit;
+  StandardLock.BeginWrite;
+  try
+    if HasStandard then
+      Exit;
+    StandardThread := GetCurrentThreadId;
+    try
+      RegisterStandardFunctions;
+    finally
+      StandardThread := 0;
+    end;
+    HasStandard := True;
+  finally
+    StandardLock.EndWrite;
+  end;
 end;
 
 function UnregisterReportFunction(const AName: string): Boolean;
 begin
   NeedFunctions;
   var Key := UpperCase(Trim(AName));
-  Result := Functions.ContainsKey(Key);
-  if Result then
-  begin
-    Functions.Remove(Key);
-    if Described <> nil then
-      Described.Remove(Key);
+  FunctionsLock.BeginWrite;
+  try
+    Result := Functions.ContainsKey(Key);
+    if Result then
+    begin
+      Functions.Remove(Key);
+      if Described <> nil then
+        Described.Remove(Key);
+    end;
+  finally
+    FunctionsLock.EndWrite;
   end;
 end;
 
@@ -487,21 +544,27 @@ begin
   NeedFunctions;
   var Key := UpperCase(AName);
   UniqueString(Key);
-  if ADescription <> '' then
-  begin
-    if Described = nil then
-      Described := TDictionary<string, string>.Create;
-    var Text := ADescription;
-    UniqueString(Text);
-    Described.AddOrSetValue(Key, Text);
-  end;
+  var Text := ADescription;
+  UniqueString(Text);
+  var Signature := ASignature;
+  UniqueString(Signature);
 
-  var Entry: TFunctionEntry;
-  if (ASignature <> '') and Functions.TryGetValue(Key, Entry) then
-  begin
-    Entry.Signature := ASignature;
-    UniqueString(Entry.Signature);
-    Functions.AddOrSetValue(Key, Entry);
+  FunctionsLock.BeginWrite;
+  try
+    if Text <> '' then
+    begin
+      if Described = nil then
+        Described := TDictionary<string, string>.Create;
+      Described.AddOrSetValue(Key, Text);
+    end;
+    var Entry: TFunctionEntry;
+    if (Signature <> '') and Functions.TryGetValue(Key, Entry) then
+    begin
+      Entry.Signature := Signature;
+      Functions.AddOrSetValue(Key, Entry);
+    end;
+  finally
+    FunctionsLock.EndWrite;
   end;
 end;
 
@@ -509,7 +572,7 @@ function CallReportFunction(const AName: string; const AArguments: TArray<Varian
 begin
   NeedFunctions;
   var Entry: TFunctionEntry;
-  if not Functions.TryGetValue(UpperCase(AName), Entry) then
+  if not FindFunction(UpperCase(AName), Entry) then
     raise EReportExpression.CreateFmt(SRes(@SReportExprUnknownFunction), [AName]);
   if (Length(AArguments) < Entry.MinArguments) or (Length(AArguments) > Entry.MaxArguments) then
     raise EReportExpression.CreateFmt(SRes(@SReportExprArguments), [UpperCase(AName)]);
@@ -519,17 +582,22 @@ end;
 function ReportFunctionNames: TArray<string>;
 begin
   NeedFunctions;
-  Result := Functions.Keys.ToArray;
+  FunctionsLock.BeginRead;
+  try
+    Result := Functions.Keys.ToArray;
+  finally
+    FunctionsLock.EndRead;
+  end;
   TArray.Sort<string>(Result);
   Result := Result + ['SUM', 'AVG', 'MIN', 'MAX', 'COUNT'];
 end;
 
-function ReportFunctions: TArray<TReportFunctionInfo>;
+{ under FunctionsLock }
+function ListedFunctions: TArray<TReportFunctionInfo>;
 const
   Totals: array[0..4] of string = ('SUM(expression)', 'AVG(expression)', 'MIN(expression)', 'MAX(expression)',
     'COUNT()');
 begin
-  NeedFunctions;
   Result := nil;
   var Said: string;
   for var Pair in Functions do
@@ -554,6 +622,17 @@ begin
     if (Described = nil) or not Described.TryGetValue(Info.Name, Info.Description) then
       Info.Description := '';
     Result := Result + [Info];
+  end;
+end;
+
+function ReportFunctions: TArray<TReportFunctionInfo>;
+begin
+  NeedFunctions;
+  FunctionsLock.BeginRead;
+  try
+    Result := ListedFunctions;
+  finally
+    FunctionsLock.EndRead;
   end;
   TArray.Sort<TReportFunctionInfo>(Result, TComparer<TReportFunctionInfo>.Construct(
     function(const ALeft, ARight: TReportFunctionInfo): Integer
@@ -766,7 +845,8 @@ end;
 procedure TReportNode.CheckCalls(const AIsKnown: TReportKnownName);
 begin
   NeedFunctions;
-  if (Kind = rnCall) and not Functions.ContainsKey(Word) and not (Assigned(AIsKnown) and (AIsKnown(Written) or AIsKnown(Word))) then
+  var Entry: TFunctionEntry;
+  if (Kind = rnCall) and not FindFunction(Word, Entry) and not (Assigned(AIsKnown) and (AIsKnown(Written) or AIsKnown(Word))) then
     raise EReportExpression.CreateFmt(SRes(@SReportExprUnknownFunction), [Written]);
   for var Child in Children do
     Child.CheckCalls(AIsKnown);
@@ -851,7 +931,7 @@ begin
         for var I := 0 to Children.Count - 1 do
           Arguments[I] := Children[I].Evaluate(AScope);
         var Entry: TFunctionEntry;
-        if Functions.TryGetValue(Word, Entry) then
+        if FindFunction(Word, Entry) then
         begin
           { a script's function in the script of the report, which may have its own of that name }
           if (Entry.Script.Body = '') or not AScope.CallFunction(Word, Arguments, Result) then
@@ -1238,7 +1318,7 @@ begin
     NeedFunctions;
     { one the expressions do not have may be the script's: asked when it is evaluated }
     var Entry: TFunctionEntry;
-    var IsOwn := (Result.Kind = rnCall) and Functions.TryGetValue(Result.Word, Entry);
+    var IsOwn := (Result.Kind = rnCall) and FindFunction(Result.Word, Entry);
 
     Expect('(');
     if not IsSymbol(')') then

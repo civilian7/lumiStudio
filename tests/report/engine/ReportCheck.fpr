@@ -28,6 +28,7 @@ uses
   Reporting.Model,
   Reporting.Fonts,
   Reporting.Pages,
+  Reporting.PageFile,
   Reporting.Pictures,
   Reporting.Engine,
   Reporting.Bundle,
@@ -3959,6 +3960,96 @@ begin
   end;
 end;
 
+{ the pages as a server sends them: read again they are the same in every file made of them }
+procedure CheckPageFile;
+const
+  Template = '{"report":1,"title":"목록 표","watermark":"사본","styles":[{"name":"s","bold":true}],"signatureCode":"none",' +
+    '"serialCode":"code128","serialNumber":"A-1","bands":[' +
+    '{"type":"pageHeader","height":8,"items":[{"type":"text","text":"머리","left":0,"top":0,"width":50,"height":8,"frame":["bottom"]}]},' +
+    '{"type":"data","height":9,"table":"t","outline":"[n]","items":[' +
+    '{"type":"text","text":"{{n}} \ud83d\ude00 가나다","style":"s","left":0,"top":0,"width":60,"height":8,"target":"https://example.com/[n]"},' +
+    '{"type":"text","text":"[amount]","format":"#,##0","left":60,"top":0,"width":30,"height":8,"horzAlign":"right"},' +
+    '{"type":"shape","shape":"roundRect","left":95,"top":1,"width":8,"height":6,"fill":"#FFEE88"},' +
+    '{"type":"barcode","symbology":"qrcode","text":"[n]","left":110,"top":0,"width":8,"height":8},' +
+    '{"type":"text","text":"인쇄만","showOn":["print"],"left":130,"top":0,"width":30,"height":8}]}]}';
+  Rows = '{"t":[{"n":1,"amount":1234.5},{"n":2,"amount":-7},{"n":3,"amount":null}]}';
+
+  function PdfOf(APages: TReportPages): TBytes;
+  begin
+    var Stream := TBytesStream.Create;
+    try
+      TReportPdf.SaveToStream(APages, Stream);
+      Result := Copy(Stream.Bytes, 0, Stream.Size);
+    finally
+      Stream.Free;
+    end;
+  end;
+
+begin
+  var Pages := Run(Template, Rows);
+  var Kept := TReportPageFile.ToBytes(Pages);
+  var Back := TReportPageFile.FromBytes(Kept);
+  CheckText('the texts', Back.ToText, Pages.ToText);
+  CheckText('the outline', IntToStr(Back.Outline.Count) + Back.Outline[1].Caption, IntToStr(Pages.Outline.Count) + Pages.Outline[1].Caption);
+  CheckText('the title', Back.Title, '목록 표');
+  CheckText('the links', Back[0].Links[1].Target, 'https://example.com/2');
+  var Again := TReportPageFile.ToBytes(Back);
+  Check('read and written again it is the same', (Length(Again) = Length(Kept)) and CompareMem(@Again[0], @Kept[0], Length(Kept)));
+  var First := PdfOf(Pages);
+  var Second := PdfOf(Back);
+  Check('the same PDF', (Length(First) = Length(Second)) and (Length(First) > 1000), Format('%d, %d', [Length(First), Length(Second)]));
+
+  { whatever is cut off or changed is an error of its own kind or pages, never anything else }
+  RandSeed := 7;
+  var Kinds := '';
+  for var I := 1 to 400 do
+  begin
+    var Broken := Copy(Kept);
+    if I mod 2 = 0 then
+      SetLength(Broken, Random(Length(Broken)))
+    else
+      Broken[Random(Length(Broken))] := Random(256);
+    try
+      var Read := TReportPageFile.FromBytes(Broken);
+      Read.Free;
+    except
+      on Error: Exception do
+        if not (Error is EReportPageFile) then
+          Kinds := Kinds + Error.ClassName + ' ';
+    end;
+  end;
+  CheckText('a damaged file', Kinds, '');
+end;
+
+{ what a server does not let a template do }
+procedure CheckNoFiles;
+begin
+  var Folder := IncludeTrailingPathDelimiter(TPath.GetTempPath);
+  var Picture := Format('lumi-%d.png', [TThread.GetTickCount64]);
+  TFile.WriteAllBytes(Folder + Picture, TNetEncoding.Base64.DecodeStringToBytes(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='));
+  try
+    for var Reads in [False, True] do
+    begin
+      var Document := autofree TReportDocument.Create;
+      Document.LoadFromText('{"report":1,"bands":[{"type":"title","height":20,"items":[{"type":"image","name":"p","fileName":"' + Picture +
+        '","left":0,"top":0,"width":10,"height":10}]}]}');
+      Document.BaseFolder := Folder;
+      Document.ReadsFiles := Reads;
+      var Data := autofree TReportData.Create;
+      var Engine := autofree TReportEngine.Create(Document, Data);
+      var Pages := Engine.Run;
+      try
+        CheckText('a picture on the disk', Format('%d %d', [Pages.Images.Count, Pages.Warnings.Count]), if Reads then '1 0' else '0 1');
+      finally
+        Pages.Free;
+      end;
+    end;
+  finally
+    TFile.Delete(Folder + Picture);
+  end;
+end;
+
 procedure Section(const ACaption: string; AProcedure: TProcedure);
 begin
   try
@@ -3997,6 +4088,8 @@ begin
   Section('links', CheckLinks);
   Section('cover', CheckCover);
   Section('bundle', CheckBundle);
+  Section('page file', CheckPageFile);
+  Section('no files', CheckNoFiles);
   Section('page ends', CheckPageEnds);
   Section('line ends', CheckLineEnds);
   Section('any page ends', CheckAnyPageEnds);
