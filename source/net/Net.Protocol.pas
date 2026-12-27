@@ -60,6 +60,8 @@ type
     UpEnded: Boolean;
     Ending: TOutputEnd;
     EndMs: Integer;
+    QuietMs: Integer;
+    TotalMs: Integer;
     Error: TNetError;
     { negative: leave it as it is }
     DeadlineMs: Integer;
@@ -83,6 +85,9 @@ type
     /// <summary>맡은 것을 다 내보낸 뒤 닫는다. AEndMs 는 FIN 이 나간 뒤 상대의 끝을 기다리는 시간으로, 연결의 CloseMs 안에서
     /// 줄일 뿐이다. 0 이면 CloseMs 그대로다.</summary>
     procedure Close(AEndMs: Integer = 0);
+    /// <summary>답을 하고 닫지만 상대는 아직 보내고 있다. 상대가 다 보내기 전에는 답을 읽지 않을 수 있으므로, FIN 을 보낸 뒤에
+    ///   오는 것을 양에 상관없이 읽어 버린다: AQuietMs 동안 조용하거나(0 이면 보지 않음) 모두 ATotalMs 가 지나면 끊는다.</summary>
+    procedure CloseDiscarding(AQuietMs, ATotalMs: Integer);
     procedure Fail(AKind: TNetFailure; const AText: string);
     /// <summary>0 이면 기한을 없앤다.</summary>
     procedure SetDeadline(AMs: Integer);
@@ -320,10 +325,21 @@ begin
   UpEnded := True;
 end;
 
+procedure TNetOutput.CloseDiscarding(AQuietMs, ATotalMs: Integer);
+begin
+  if Ending <> oeNone then
+    Exit;
+  Close;
+  QuietMs := AQuietMs;
+  TotalMs := ATotalMs;
+end;
+
 procedure TNetOutput.Close(AEndMs: Integer);
 begin
   if Ending <> oeNone then
     Exit;
+  QuietMs := 0;
+  TotalMs := 0;
   Ending := oeClose;
   EndMs := AEndMs;
 end;

@@ -144,6 +144,10 @@ type
     FTrailerBytes: Integer;
     FTrailerLines: Integer;
     FTunnelAtEnd: Boolean;
+    { the body is only counted off: no events of its bytes, no limit }
+    FSkipping: Boolean;
+    { failed only because of the limit: where SkipBody goes on. wtIdle: nowhere }
+    FSkipStage: TStage;
 
     FEvents: TArray<TWireEvent>;
     FEventCount: Integer;
@@ -186,6 +190,11 @@ type
     function TakeRest: TBytes;
     /// <summary>이 메시지를 거절한다: 실패와 같이 남은 입력을 모두 버린다. 사건은 나지 않는다.</summary>
     procedure Abandon;
+    /// <summary>지금 읽는 본문의 남은 것을 한도 없이 읽어 버린다. 멈춰 있거나 한도를 넘어 실패한 본문(CanSkip)도 여기서
+    ///   이어진다. 끝은 weEnd 로 오고, 그 뒤는 다음 메시지다. 실패한 뒤라면 다음 Feed 보다 먼저 불러야 한다.</summary>
+    procedure SkipBody;
+    /// <summary>실패하지 않았거나, 본문이 한도를 넘었을 뿐이라 다음 메시지가 어디서 시작하는지 아직 안다.</summary>
+    function CanSkip: Boolean;
     /// <summary>상대가 닫았다고 알린다.</summary>
     function Closed: TWireClose;
     /// <summary>응답을 읽을 때, 다음 응답이 답하는 요청의 메서드(HEAD 와 CONNECT 는 본문이 없다).</summary>
@@ -194,6 +203,8 @@ type
     function Idle: Boolean;
     function Failed: Boolean;
     property Paused: Boolean read FPaused;
+    /// <summary>SkipBody 로 본문을 버리는 중이다.</summary>
+    property Skipping: Boolean read FSkipping;
     property Failure: TWireFailure read FFailure;
     property EventCount: Integer read FEventCount;
     property Events[APosition: Integer]: TWireEvent read GetEvent;
@@ -369,6 +380,8 @@ begin
   else if (FStage = wtSized) and not BodyFits(FLeft) then
   begin
     Fail(wfLimit, 413, 'the body is over its limit');
+    FSkipStage := wtSized;
+    FRest := FReplayed;
     Exit;
   end;
   if FReplayed <> nil then
@@ -388,6 +401,35 @@ begin
   FHeld := 0;
   FPaused := False;
   FStage := wtFailed;
+  FSkipStage := wtIdle;
+end;
+
+function TWireReader.CanSkip: Boolean;
+begin
+  Result := (FStage <> wtFailed) or (FSkipStage <> wtIdle);
+end;
+
+procedure TWireReader.SkipBody;
+begin
+  StartEvents;
+  if not CanSkip then
+    Exit;
+
+  if FStage = wtFailed then
+  begin
+    FStage := FSkipStage;
+    FSkipStage := wtIdle;
+    FFailure := Default(TWireFailure);
+  end
+  else if not (FStage in [wtSized, wtUntilClose, wtChunkLine, wtChunkLineEnd, wtChunkData, wtChunkReturn, wtChunkFeed,
+    wtTrailer]) then
+    Exit;
+  FSkipping := True;
+  FPaused := False;
+  FReplayed := FRest;
+  FRest := nil;
+  if FReplayed <> nil then
+    Run(@FReplayed[0], Length(FReplayed));
 end;
 
 function TWireReader.Closed: TWireClose;
@@ -493,7 +535,12 @@ begin
           TakeTrailerByte(Data^);
         end;
     else
-      { failed or abandoned: the rest of the input means nothing }
+      { failed or abandoned: the rest of the input means nothing, unless its body can be skipped }
+      if FSkipStage <> wtIdle then
+      begin
+        SetLength(FRest, Count);
+        Move(Data^, FRest[0], Count);
+      end;
       Exit;
     end;
   end;
@@ -1018,6 +1065,7 @@ procedure TWireReader.EndMessage;
 begin
   AddEvent(weEnd, nil, 0, -1);
   FStage := wtIdle;
+  FSkipping := False;
   { whose bytes come next is for the user to say }
   if FTunnelAtEnd then
   begin
@@ -1030,7 +1078,7 @@ end;
 function TWireReader.BodyFits(AMore: Int64): Boolean;
 begin
   { subtracted, not added: the sum could overflow }
-  Result := (FLimits.MaxBodyBytes <= 0) or (AMore <= FLimits.MaxBodyBytes - FBodyBytes);
+  Result := FSkipping or (FLimits.MaxBodyBytes <= 0) or (AMore <= FLimits.MaxBodyBytes - FBodyBytes);
 end;
 
 function TWireReader.TakeBody(AData: PByte; ACount: Integer): Integer;
@@ -1054,7 +1102,8 @@ begin
 
   if Result > FLeft then
     Result := Integer(FLeft);
-  AddEvent(weBody, AData, Result, -1);
+  if not FSkipping then
+    AddEvent(weBody, AData, Result, -1);
   Dec(FLeft, Result);
   if FLeft > 0 then
     Exit;
@@ -1114,6 +1163,11 @@ begin
   if not BodyFits(Size) then
   begin
     Fail(wfLimit, 413, 'the chunks are over the limit of a body');
+    if FSide = wsRequests then
+    begin
+      FSkipStage := wtChunkData;
+      FLeft := Size;
+    end;
     Exit;
   end;
   Inc(FBodyBytes, Size);

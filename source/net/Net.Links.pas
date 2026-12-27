@@ -204,7 +204,7 @@ const
   FlushWeight = 4;
   { reading waits while the peer leaves more than this of the protocols' own bytes untaken }
   OwnLimit = 256 * 1024;
-  { bytes thrown away after Close before the connection is cut }
+  { bytes thrown away after Close before the connection is cut; not for one closed with CloseDiscarding }
   DiscardLimit = 1024 * 1024;
 
   { codes of posted events }
@@ -350,6 +350,10 @@ type
     LimitAt: Int64;
     { after our FIN: how long the peer's may take, 0 as long as LimitAt says }
     EndMs: Integer;
+    { closed with CloseDiscarding: how long it may be silent (0 any), and all in all; the time that ends at }
+    QuietMs: Integer;
+    TotalMs: Integer;
+    TotalAt: Int64;
     { connecting: when the next address gets its turn }
     AttemptAt: Int64;
     HostName: string;
@@ -608,6 +612,9 @@ begin
   ASlot.OwnPending := 0;
   ASlot.LimitAt := 0;
   ASlot.EndMs := 0;
+  ASlot.QuietMs := 0;
+  ASlot.TotalMs := 0;
+  ASlot.TotalAt := 0;
   ASlot.AttemptAt := 0;
   ASlot.WheelDueAt := 0;
   ASlot.ReadPaused := 0;
@@ -729,6 +736,14 @@ begin
   ASlot.Group.Pool.Wheel.Schedule(@ASlot.Deadline, Due, ASlot.Generation);
 end;
 
+{ closed with CloseDiscarding: every byte starts the silence anew, the whole is fixed }
+procedure MoveQuietLimit(ASlot: PLinkSlot);
+begin
+  ASlot.LimitAt := ASlot.TotalAt;
+  if ASlot.QuietMs > 0 then
+    Sooner(ASlot.LimitAt, TDeadlineWheel.Now + ASlot.QuietMs);
+end;
+
 function EndOfClose(ASlot: PLinkSlot): TNetError;
 begin
   if ASlot.SendBroken then
@@ -832,7 +847,13 @@ begin
     else
     begin
       ASlot.State := lsFinishing;
-      if ASlot.EndMs > 0 then
+      if ASlot.TotalMs > 0 then
+      begin
+        ASlot.TotalAt := TDeadlineWheel.Now + ASlot.TotalMs;
+        MoveQuietLimit(ASlot);
+        UpdateDeadline(ASlot);
+      end
+      else if ASlot.EndMs > 0 then
       begin
         Sooner(ASlot.LimitAt, TDeadlineWheel.Now + ASlot.EndMs);
         UpdateDeadline(ASlot);
@@ -1316,6 +1337,8 @@ begin
       begin
         ShutSends(ASlot, ASlot.Generation);
         ASlot.EndMs := AOutput.EndMs;
+        ASlot.QuietMs := AOutput.QuietMs;
+        ASlot.TotalMs := AOutput.TotalMs;
         BeginClose(ASlot);
       end;
   end;
@@ -1430,7 +1453,9 @@ begin
             if PauseRead(ASlot) then
               Exit;
           end
-          else
+          else if ASlot.TotalAt > 0 then
+            MoveQuietLimit(ASlot)
+          else if ASlot.TotalMs = 0 then
           begin
             Inc(ASlot.Discarded, Count);
             if ASlot.Discarded > DiscardLimit then

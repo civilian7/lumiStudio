@@ -56,7 +56,7 @@ type
   THttpServerProtocol = class(TNetProtocol)
   strict private
     type
-      TPhase = (tpNone, tpIdle, tpHead, tpBody, tpSend);
+      TPhase = (tpNone, tpIdle, tpHead, tpBody, tpDiscard, tpSend);
     const
       { a waiting reader's input, and what a peer may send after the last request that is read }
       MaxStash = 4 * 1024 * 1024;
@@ -94,6 +94,16 @@ type
       { nothing after the last of the queue is read }
       FNoMore: Boolean;
       FDiscarded: Integer;
+      { a body was refused, and its rest is thrown away whatever its size: by the reader (FDiscarding, the connection
+        goes on after it), or after our end by the links (FRefused) }
+      FDiscarding: Boolean;
+      FRefused: Boolean;
+      { when discarding ends at the latest; 0 until the refusal has left }
+      FDiscardUntil: Int64;
+      { a stop has come while a refused body was thrown away, and nobody else will close }
+      FCloseWaits: Boolean;
+      { the input can no longer be told apart }
+      FBroken: Boolean;
       FPeerEnded: Boolean;
       FEndPassed: Boolean;
       { waiting events that are not written yet }
@@ -107,7 +117,10 @@ type
     function FindOwed(ANumber: Integer): THttpContext;
     procedure TakeEvents(var AOutput: TNetOutput);
     procedure NewRequest(const AHead: TWireHead);
-    procedure RefuseLast(AContext: THttpContext; AStatus: Integer; const AText: string; var AOutput: TNetOutput);
+    procedure RefuseLast(AContext: THttpContext; AStatus: Integer; const AText: string; var AOutput: TNetOutput;
+      AMayGoOn: Boolean = True);
+    procedure SkipRest(var AOutput: TNetOutput);
+    procedure StopReading;
     function AdmitNext(var AOutput: TNetOutput): Boolean;
     procedure StartBody(AContext: THttpContext; var AOutput: TNetOutput);
     procedure BodyEnded(var AOutput: TNetOutput);
@@ -359,25 +372,60 @@ begin
     Result := Result.NextOwed;
 end;
 
-{ from the queue's last on nothing is read: this one could not be read to its end }
-procedure THttpServerProtocol.RefuseLast(AContext: THttpContext; AStatus: Integer; const AText: string;
-  var AOutput: TNetOutput);
-var
-  Refusal: THttpRefusal;
+{ nothing of what has come or will come is read as a request any more }
+procedure THttpServerProtocol.StopReading;
 begin
   FReader.Abandon;
   FNoMore := True;
   FReading := nil;
-  FreeAndNil(FCollector);
+  FDiscarding := False;
   FStash := nil;
   FStashUsed := 0;
   FStashEnd := 0;
+end;
+
+{ may the connection go on after the body of this request has been thrown away. One who waits to be asked for its body
+  may leave it out after a refusal, and only it knows (RFC 9110, 10.1.1); behind an offer to change the protocol the
+  reader stops }
+function SkipsBody(AContext: THttpContext): Boolean;
+begin
+  Result := not AContext.ContinueOwed and not AContext.Request.WantsUpgrade;
+end;
+
+{ this one is not handed to a handler. What is still to come of it is thrown away; where that cannot be told from the
+  next request, nothing after it is read. Whoever calls this outside of TakeEvents calls SkipRest next }
+procedure THttpServerProtocol.RefuseLast(AContext: THttpContext; AStatus: Integer; const AText: string;
+  var AOutput: TNetOutput; AMayGoOn: Boolean);
+var
+  Refusal: THttpRefusal;
+begin
+  FBroken := not FReader.CanSkip;
+  FreeAndNil(FCollector);
+  AContext.BodySkips := AMayGoOn and not FBroken and SkipsBody(AContext);
+  if AContext.BodySkips then
+  begin
+    FReading := nil;
+    FDiscarding := AContext.Stage <> hsComplete;
+  end
+  else
+  begin
+    FRefused := not FBroken;
+    StopReading;
+  end;
   Refusal.Status := AStatus;
   Refusal.Text := AText;
   Refusal.ByApp := False;
   AContext.Refuse(Refusal);
   if AContext.Admitted then
     AOutput.Emit(THttpNotice.Create(hnRefused, AContext));
+end;
+
+procedure THttpServerProtocol.SkipRest(var AOutput: TNetOutput);
+begin
+  if not FDiscarding then
+    Exit;
+  FReader.SkipBody;
+  TakeEvents(AOutput);
 end;
 
 function BodyKindOf(const AHead: TWireHead): THttpBodyKind;
@@ -486,7 +534,7 @@ begin
           NewRequest(FReader.Heads[Event.HeadNo]);
           if not ReadTarget(FLast.Request) then
           begin
-            RefuseLast(FLast, 400, 'the path leaves the root or has a character it must not have', AOutput);
+            RefuseLast(FLast, 400, 'the path leaves the root or has a character it must not have', AOutput, False);
             Exit;
           end;
         end;
@@ -500,7 +548,8 @@ begin
           if (FCollector <> nil) and not FCollector.Take(Event.Data, Event.Count) then
           begin
             RefuseLast(FReading, FCollector.FailStatus, 'the body cannot be read', AOutput);
-            Exit;
+            if FNoMore then
+              Exit;
           end;
         end;
       weEnd:
@@ -511,10 +560,33 @@ begin
             Exit;
         end
         else
-          FLast.Stage := hsComplete;
+        begin
+          { of a refused one the reply may be gone already }
+          if FLast <> nil then
+            FLast.Stage := hsComplete;
+          if FDiscarding then
+          begin
+            FDiscarding := False;
+            FDiscardUntil := 0;
+            FCloseWaits := FConnection.Draining;
+          end;
+        end;
       weFailed:
         begin
           var Failure := FReader.Failure;
+          if FDiscarding then
+          begin
+            if not FReader.CanSkip then
+            begin
+              { the refusal is the last word; it closes when that has left }
+              FBroken := True;
+              StopReading;
+              if FFirst = nil then
+                AOutput.Close;
+              Exit;
+            end;
+            Break;
+          end;
           if FReading = nil then
           begin
             { the head itself: there is no request to speak of }
@@ -522,9 +594,15 @@ begin
             Append(THttpContext.Create(FConnection, FNumber));
           end;
           RefuseLast(FLast, Failure.StatusCode, Failure.Text, AOutput);
-          Exit;
+          if FNoMore then
+            Exit;
         end;
     end;
+  end;
+  if FDiscarding and not FReader.Skipping then
+  begin
+    SkipRest(AOutput);
+    Exit;
   end;
   if FReader.Paused and (FLast <> nil) and (FLast.Stage = hsComplete) then
     FLast.Tunnel := True;
@@ -535,6 +613,7 @@ begin
   var Context := FReading;
   if (FCollector <> nil) and not FCollector.Finish(Context) then
   begin
+    Context.Stage := hsComplete;
     RefuseLast(Context, FCollector.FailStatus, 'the body cannot be read', AOutput);
     Exit;
   end;
@@ -572,6 +651,8 @@ begin
   else if (FJudges^ or FRouter.HasLimits) and (Context.Request.BodyKind <> hbNone) then
   begin
     Context.Stage := hsJudging;
+    { if it is refused }
+    Context.BodySkips := SkipsBody(Context);
     var Notice := THttpNotice.Create(hnJudge, Context);
     Notice.Cost := JudgeCost;
     AOutput.Emit(Notice);
@@ -585,6 +666,7 @@ begin
   if (AContext.BodyLimit > 0) and (AContext.Request.ContentLength > AContext.BodyLimit) then
   begin
     RefuseLast(AContext, 413, 'the body is over its limit', AOutput);
+    SkipRest(AOutput);
     Exit;
   end;
 
@@ -596,6 +678,7 @@ begin
     if FCollector = nil then
     begin
       RefuseLast(AContext, 400, 'multipart/form-data without a usable boundary', AOutput);
+      SkipRest(AOutput);
       Exit;
     end;
   end;
@@ -657,14 +740,19 @@ begin
   if FNoMore then
   begin
     { a reply is still owed to one before; a connection that will close after that takes nothing more in }
-    Inc(FDiscarded, ACount);
-    if FDiscarded > MaxStash then
-      AOutput.Fail(nfTooLarge, 'the peer keeps sending after its last request');
+    if not FRefused then
+    begin
+      Inc(FDiscarded, ACount);
+      if FDiscarded > MaxStash then
+        AOutput.Fail(nfTooLarge, 'the peer keeps sending after its last request');
+    end;
     Exit;
   end;
 
   if (FStashUsed = FStashEnd) and CanRead then
   begin
+    { the silence starts anew }
+    FMoved := FMoved or FDiscarding;
     FReader.Feed(AData, ACount);
     TakeEvents(AOutput);
   end
@@ -702,6 +790,10 @@ begin
     Cut.Drop;
   end;
 
+  if FPeerEnded and FDiscarding and (FStashUsed = FStashEnd) then
+    { nothing more will come of it, nor after it }
+    StopReading;
+
   if FPeerEnded and (FFirst <> nil) and FFirst.Ready and (FFirst.IsEventStream or (FFirst.Successor <> nil)) then
   begin
     { nobody listens to the events any more, and nothing else would ever end them; and a protocol that begins after
@@ -710,6 +802,12 @@ begin
     Exit;
   end;
   WriteFront(AOutput);
+  if FCloseWaits then
+  begin
+    FCloseWaits := False;
+    if IsWaiting and not FPeerEnded then
+      AOutput.Close;
+  end;
   if FPeerEnded and (FFirst = nil) and (FStashUsed = FStashEnd) and not FEndPassed and (AOutput.Successor = nil) then
   begin
     FEndPassed := True;
@@ -865,10 +963,15 @@ begin
   TellEnd(Context, hnDone, AOutput);
   if Context.IsEventStream then
     AOutput.Emit(THttpNotice.Create(hnEventsOver, Context));
-  if Context.CloseAfter or (FConnection.Draining and (FFirst = nil) and FReader.Idle
+  if Context.CloseAfter or (FBroken and (FFirst = nil)) or (FConnection.Draining and (FFirst = nil) and FReader.Idle
     and (FStashUsed = FStashEnd)) then
+  begin
     { those behind it are not answered any more; the end of the connection tells of them }
-    AOutput.Close
+    if FRefused then
+      AOutput.CloseDiscarding(FOptions.LingerMs, FOptions.DiscardMs)
+    else
+      AOutput.Close;
+  end
   else if Context.Tunnel then
   begin
     { it was answered like any other request, so what follows is the next one }
@@ -948,22 +1051,18 @@ begin
     wkReply:
       begin
         Context.Ready := True;
-        if Context.Stage <> hsComplete then
-        begin
-          { refused by its judge, or it could not be read: what still comes of it is thrown away }
-          FReader.Abandon;
-          FReading := nil;
-        end;
         if Context.CloseAfter then
         begin
           { what came behind it is not answered any more, so it is not begun either }
-          FNoMore := True;
+          FRefused := FRefused or (Context.Unread and (Context.Stage <> hsComplete) and not FBroken);
           FNext := nil;
-          FReading := nil;
-          FReader.Abandon;
-          FStash := nil;
-          FStashUsed := 0;
-          FStashEnd := 0;
+          StopReading;
+        end
+        else if (Context.Stage = hsJudging) and not FDiscarding then
+        begin
+          { refused by its judge }
+          FDiscarding := True;
+          SkipRest(AOutput);
         end;
       end;
     wkPiece:
@@ -1022,6 +1121,21 @@ begin
     Wanted := tpSend;
     LimitMs := FOptions.SendMs;
   end
+  else if FDiscarding then
+  begin
+    { until the refusal has left it is our turn, not the peer's }
+    if FFirst = nil then
+    begin
+      Wanted := tpDiscard;
+      if FDiscardUntil = 0 then
+        FDiscardUntil := TDeadlineWheel.Now + FOptions.DiscardMs;
+      LimitMs := Integer(FDiscardUntil - TDeadlineWheel.Now);
+      if LimitMs < 1 then
+        LimitMs := 1;
+      if (FOptions.LingerMs > 0) and (LimitMs > FOptions.LingerMs) then
+        LimitMs := FOptions.LingerMs;
+    end;
+  end
   else if (FReading <> nil) and not FReader.Paused then
   begin
     Wanted := tpBody;
@@ -1048,7 +1162,7 @@ end;
 procedure THttpServerProtocol.Expired(var AOutput: TNetOutput);
 const
   What: array[TPhase] of string = ('', 'no request came in time', 'the head of a request took too long',
-    'the body of a request stopped coming', 'the peer does not take the reply');
+    'the body of a request stopped coming', 'the rest of a refused body did not come or did not end', 'the peer does not take the reply');
 begin
   { nothing is said to the peer: whoever is late here is often not listening either }
   AOutput.Fail(nfTimeout, What[FPhase]);
@@ -1112,6 +1226,8 @@ end;
 
 procedure THttpServer.MakeRules;
 begin
+  if Options.DiscardMs <= 0 then
+    raise ENetError.Create('HTTP: DiscardMs has to be a limit');
   var Fresh := THttpRules.Create;
   Fresh.Options := Options;
   Fresh.TellsEnds := Assigned(FOnRequestEnd);

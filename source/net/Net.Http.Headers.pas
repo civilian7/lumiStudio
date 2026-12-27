@@ -40,7 +40,8 @@ function TryGetParameter(const AValue, AName: string; out AParameter: string;
   ABackslash: TBackslashRule = bsEscapes): Boolean;
 /// <summary>쉼표로 나눈 토큰 목록에 토큰이 있는가(Connection, Upgrade).</summary>
 function HasListToken(const AValue, AToken: string): Boolean;
-/// <summary>RFC 8187 의 확장 값(charset'lang'%XX)을 푼다. UTF-8 과 ISO-8859-1 만 안다.</summary>
+/// <summary>RFC 8187 의 확장 값(charset'lang'%XX)을 푼다. UTF-8 과 ISO-8859-1 만 안다. 깨진 이스케이프, 이스케이프해야 하는데
+///   하지 않은 글자, UTF-8 이 아닌 바이트가 있으면 거짓이다: 그 값은 없는 것으로 친다.</summary>
 function TryDecodeExtendedValue(const AText: string; out AValue: string): Boolean;
 
 implementation
@@ -297,6 +298,17 @@ begin
   Result := False;
 end;
 
+function HexDigit(ALetter: Char): Integer;
+begin
+  case ALetter of
+    '0'..'9': Result := Ord(ALetter) - Ord('0');
+    'a'..'f': Result := Ord(ALetter) - Ord('a') + 10;
+    'A'..'F': Result := Ord(ALetter) - Ord('A') + 10;
+  else
+    Result := -1;
+  end;
+end;
+
 function TryDecodeExtendedValue(const AText: string; out AValue: string): Boolean;
 begin
   AValue := '';
@@ -310,32 +322,52 @@ begin
     Exit;
 
   var Charset := Copy(AText, 1, First - 1);
-  var Coded := Copy(Rest, Second + 1, MaxInt);
-  if SameAsciiText(Charset, 'UTF-8') then
-  begin
-    AValue := DecodeUrlText(Coded, False);
-    Exit(True);
-  end;
-  if not SameAsciiText(Charset, 'ISO-8859-1') then
+  var IsUtf8 := SameAsciiText(Charset, 'UTF-8');
+  if not IsUtf8 and not SameAsciiText(Charset, 'ISO-8859-1') then
     Exit;
 
-  { one escape is one character here, so the UTF-8 decoder cannot be used }
+  var Coded := Copy(Rest, Second + 1, MaxInt);
+  var Bytes: TBytes;
+  SetLength(Bytes, Length(Coded));
+  var Used := 0;
   var Position := 1;
   while Position <= Length(Coded) do
   begin
-    var Code := 0;
-    if (Coded[Position] = '%') and (Position + 2 <= Length(Coded))
-      and TryStrToInt('$' + Copy(Coded, Position + 1, 2), Code) then
+    var Letter := Coded[Position];
+    if Letter = '%' then
     begin
-      AValue := AValue + Char(Code);
+      if Position + 2 > Length(Coded) then
+        Exit;
+      var High := HexDigit(Coded[Position + 1]);
+      var Low := HexDigit(Coded[Position + 2]);
+      if (High < 0) or (Low < 0) then
+        Exit;
+      Bytes[Used] := High * 16 + Low;
       Inc(Position, 3);
     end
     else
     begin
-      AValue := AValue + Coded[Position];
+      { attr-char: a token without the three that have a meaning here }
+      if (Letter > '~') or not IsTokenByte(Ord(Letter)) or (Letter = '*') or (Letter = '''') then
+        Exit;
+      Bytes[Used] := Ord(Letter);
       Inc(Position);
     end;
+    Inc(Used);
   end;
+  SetLength(Bytes, Used);
+
+  if IsUtf8 then
+  begin
+    var Decoded := Utf8ToText(PByte(Pointer(Bytes)), Used);
+    { what was not UTF-8 has become U+FFFD and does not come back as it was }
+    var Again := TextToUtf8(Decoded);
+    if (Length(Again) <> Used) or ((Used > 0) and not CompareMem(@Again[0], @Bytes[0], Used)) then
+      Exit;
+    AValue := Decoded;
+  end
+  else
+    AValue := Latin1ToText(PByte(Pointer(Bytes)), Used);
   Result := True;
 end;
 

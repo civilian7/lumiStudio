@@ -59,8 +59,11 @@ type
     IdleMs: Integer;
     /// <summary>답 한 조각(64 KiB)이 나가는 데 드는 시간.</summary>
     SendMs: Integer;
-    /// <summary>답하고 닫은 뒤 상대가 닫기를 기다리는 시간.</summary>
+    /// <summary>답하고 닫은 뒤 상대가 닫기를 기다리는 시간. 거절한 요청의 나머지 본문을 버리는 동안에는, 아무것도 오지 않아도
+    ///   참는 시간이다.</summary>
     LingerMs: Integer;
+    /// <summary>거절한 요청의 나머지 본문을 버리는 시간의 합. 양은 묶지 않는다. 0 은 안 된다.</summary>
+    DiscardMs: Integer;
     /// <summary>업그레이드한 연결에서 맡긴 채 나가지 않은 바이트. 넘으면 srFull. HTTP 응답은 스스로 조각을 나눈다.</summary>
     MaxPendingSend: Integer;
     /// <summary>아래 프로토콜(TLS)이 준비될 때까지.</summary>
@@ -416,6 +419,8 @@ type
     CloseAfter: Boolean;
     { must close, whatever the reply says: the request was not read to its end }
     Unread: Boolean;
+    { and the rest of its body can be thrown away, after which the connection goes on }
+    BodySkips: Boolean;
     { what goes out, in order }
     Portions: array[0..2] of TBytes;
     PortionNo: Integer;
@@ -596,6 +601,7 @@ begin
   Result.IdleMs := 60000;
   Result.SendMs := 60000;
   Result.LingerMs := 5000;
+  Result.DiscardMs := 30000;
   Result.MaxPendingSend := TLinkOptions.Default.MaxPendingSend;
   Result.HandshakeMs := 15000;
   Result.Compress := True;
@@ -1399,7 +1405,7 @@ begin
 
   { what follows }
   var Unbounded := not NoBody and (IsEventStream or (Size < 0)) and not Modern;
-  CloseAfter := not IsSwitch and (Unread or (FStatus >= 500) or not Request.KeepAlive or Unbounded or IsEventStream
+  CloseAfter := not IsSwitch and ((Unread and not BodySkips) or (FStatus >= 500) or not Request.KeepAlive or Unbounded or IsEventStream
     or (Connection.Draining and (Connection.Owed <= 1)) or HasListToken(FHeaders['Connection'], 'close'));
   var SaysClose := CloseAfter and (not IsEventStream or not Modern);
 

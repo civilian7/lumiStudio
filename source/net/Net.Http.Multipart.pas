@@ -375,10 +375,12 @@ begin
   TryGetParameter(Disposition, 'name', Part.Name, bsQuoteOnly);
   Part.IsFile := TryGetParameter(Disposition, 'filename', Part.FileName, bsQuoteOnly)
     or Part.Headers.Has('Content-Type');
-  if TryGetParameter(Disposition, 'filename*', Extended) and TryDecodeExtendedValue(Extended, Decoded) then
+  if TryGetParameter(Disposition, 'filename*', Extended) then
   begin
-    Part.FileName := Decoded;
+    { one that cannot be read gives no name, but it still says that this is a file }
     Part.IsFile := True;
+    if TryDecodeExtendedValue(Extended, Decoded) then
+      Part.FileName := Decoded;
   end;
   Part.FileName := CleanFileName(Part.FileName);
   Part.ContentType := Part.Headers['Content-Type'];
