@@ -1,5 +1,5 @@
 """Makes source/rtl/sys/System.Internal.FloatText.Powers.inc: the powers of five the texts of numbers are read and written
-with, in 128 bits (Lemire, Number Parsing at a Gigabyte per Second, appendix B; to 324 instead of 308 for the writing).
+with, in 128 bits (Lemire, Number Parsing at a Gigabyte per Second, appendix B; to 342 instead of 308 for the writing).
 
     python tools/rtl/gen_float_powers.py [--check]"""
 
@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 
 TARGET = Path(__file__).resolve().parents[2] / 'source' / 'rtl' / 'sys' / 'System.Internal.FloatText.Powers.inc'
-LOWEST, HIGHEST = -342, 324
+LOWEST, HIGHEST = -342, 342
 
 
 def power(exponent):

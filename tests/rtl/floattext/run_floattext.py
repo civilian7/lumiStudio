@@ -11,7 +11,7 @@ and the same for Single, where reading a Double first and rounding again goes wr
 
 import argparse
 from collections import defaultdict
-from decimal import Decimal, localcontext, ROUND_HALF_EVEN
+from decimal import Decimal, localcontext, ROUND_HALF_EVEN, ROUND_HALF_UP
 from fractions import Fraction
 import math
 from pathlib import Path
@@ -162,11 +162,35 @@ def answers(path):
         yield dict(part.split('=', 1) for part in line.split())
 
 
-def round_digits(value, count):
-    """value (a Double) rounded to count digits, a half of its exact value to the even digit: digits, power of ten"""
+def form_text(value):
+    """a number of a form's binary as text: 17 digits, three of the exponent"""
+    sign, digits, exponent = round_digits(value, 17, ROUND_HALF_UP).as_tuple()
+    exponent += len(digits) - 1
+    digits = ''.join(map(str, digits)).ljust(17, '0')
+    return f"{'-' * sign}{digits[0]}.{digits[1:]}E{'-' if exponent < 0 else '+'}{abs(exponent):03}"
+
+
+def json_text(value):
+    """the shortest digits; without an exponent from 1E-4 to 1E15 (more than 15 digits: 1E-5 to 1E17); .0 after a whole number"""
+    sign, digits, exponent = Decimal(repr(value)).normalize().as_tuple()
+    digits = ''.join(map(str, digits))
+    first = exponent + len(digits) - 1
+    lowest, highest = (-4, 14) if len(digits) <= 15 else (-5, 16)
+    if lowest <= first < 0:
+        text = '0.' + digits.rjust(-exponent, '0')
+    elif 0 <= first <= highest:
+        digits = digits.ljust(first + 1, '0')
+        text = digits[:first + 1] + '.' + (digits[first + 1:] or '0')
+    else:
+        text = digits[0] + ('.' + digits[1:] if len(digits) > 1 else '') + f'E{first}'
+    return '-' * sign + text
+
+
+def round_digits(value, count, rounding=ROUND_HALF_EVEN):
+    """value (a Double) rounded to count digits, a half of its exact value to the even digit or as asked"""
     with localcontext() as context:
         context.prec = count
-        context.rounding = ROUND_HALF_EVEN
+        context.rounding = rounding
         context.Emin, context.Emax = -999999, 999999
         return context.create_decimal(Decimal(value))
 
@@ -283,6 +307,12 @@ def main():
               f"{found['Shortest']} for {value!r}")
         for way, count in (('Exponent17', 17), ('Exponent16', 16), ('Exponent15', 15), ('FloatToStr', 15), ('General17', 17)):
             judge(f'{way}: the digits', Decimal(found[way]) == round_digits(value, count), f'{found[way]} for {round_digits(value, count)}')
+        for count in (1, 2, 7, 9, 14, 15, 16, 17) if value else ():
+            got, right = Decimal(found[f'Rounded{count}']), round_digits(abs(value), count, ROUND_HALF_UP)
+            judge(f'Rounded{count}', got == right and len(got.as_tuple().digits) == count, f"{found[f'Rounded{count}']} for {right}")
+        # a number without a point goes into the form's binary as a whole number
+        judge('Form text', found['Form'] == form_text(value) or found['Form'] == found['Shortest'].lstrip('+') and value == int(value), f"{found['Form']} for {form_text(value)}")
+        judge('Json: the text', found['Json'] == json_text(value), f"{found['Json']} for {json_text(value)}")
         for way in ('Back17', 'BackShortest', 'BackJson'):
             judge(f'{way} (written and read here)', found.get(way) == f'{raw:016X}', f'{found.get(way)} for {raw:016X}')
         if 'SingleShortest' in found:

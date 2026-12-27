@@ -28,6 +28,10 @@ function TextToSingle(AText: PWideChar; ACount: NativeInt; APoint: WideChar; APo
 function ShortestDecimal(const AValue: Double; out APower: Integer): UInt64; overload;
 function ShortestDecimal(const AValue: Single; out APower: Integer): UInt64; overload;
 
+{ ADigits significant digits (1 to 17) of what AValue is exactly, a half away from zero: |AValue| is about Result * 10^APower.
+  AValue is neither 0 nor Nan nor an infinity }
+function RoundedDecimal(const AValue: Double; ADigits: Integer; out APower: Integer): UInt64;
+
 implementation
 
 type
@@ -594,6 +598,91 @@ begin
     Inc(Result);
   if Middle > 1 then
     Result := Result or 1;
+end;
+
+{ AMantissa * 2^AExponent against the half between AWhole and AWhole + 1, times 10^-APower }
+function CompareWithDecimalHalf(AMantissa: UInt64; AExponent: Integer; AWhole: UInt64; APower: Integer): Integer; noinline;
+var
+  Left, Right: TBigNumber;
+
+  procedure Assign(var ANumber: TBigNumber; AValue: UInt64);
+  begin
+    ANumber.Limbs[0] := Cardinal(AValue);
+    ANumber.Limbs[1] := Cardinal(AValue shr 32);
+    ANumber.Count := 1 + Ord(AValue shr 32 <> 0);
+  end;
+
+begin
+  Assign(Left, AMantissa);
+  Assign(Right, 2 * AWhole + 1);
+  if APower >= 0 then
+    MultiplyByFives(Left, APower)
+  else
+    MultiplyByFives(Right, -APower);
+  Inc(AExponent, APower + 1);
+  if AExponent >= 0 then
+    ShiftLeft(Left, AExponent)
+  else
+    ShiftLeft(Right, -AExponent);
+  Result := Compare(Left, Right);
+end;
+
+function RoundedDecimal(const AValue: Double; ADigits: Integer; out APower: Integer): UInt64;
+const
+  Tens: array[1..17] of UInt64 = (10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000, 10000000000,
+    100000000000, 1000000000000, 10000000000000, 100000000000000, 1000000000000000, 10000000000000000, 100000000000000000);
+var
+  Bits, Mantissa, Aligned, Upper, Middle, Carried, Half, Rest: UInt64;
+  Exponent, Highest, Zeros, Shift, Power: Integer;
+  IsUp: Boolean;
+begin
+  Bits := PUInt64(@AValue)^ and $7FFFFFFFFFFFFFFF;
+  Exponent := Integer(Bits shr 52);
+  Mantissa := Bits and ((UInt64(1) shl 52) - 1);
+  if Exponent > 0 then
+  begin
+    Mantissa := Mantissa or (UInt64(1) shl 52);
+    Dec(Exponent);
+  end;
+  { the number is Mantissa * 2^Exponent, its highest bit 2^Highest }
+  Dec(Exponent, 1074);
+  Zeros := 63 - BsrQWord(Mantissa);
+  Aligned := Mantissa shl Zeros;
+  Highest := Exponent - Zeros + 63;
+
+  { floor(Highest * log10(2)): the decimal place of the first digit or the one below it }
+  Power := ADigits - 1 - SarLongint(Highest * 1262611, 22);
+  repeat
+    { the number times 10^Power, 192 bits of it }
+    Middle := UMul64x64_128(Aligned, Powers[Power].High, Upper);
+    UMul64x64_128(Aligned, Powers[Power].Low, Carried);
+    Inc(Middle, Carried);
+    if Middle < Carried then
+      Inc(Upper);
+    Shift := 62 - Highest - BinaryPower(Power);
+    Result := Upper shr Shift;
+    if Result < Tens[ADigits] then
+      Break;
+    Dec(Power);
+  until False;
+
+  Rest := Upper and ((UInt64(1) shl Shift) - 1);
+  Half := UInt64(1) shl (Shift - 1);
+  { the power is off by less than one in its last bit, the product by less than one in Middle }
+  if ((Rest = Half) and (Middle <= 1)) or ((Rest = Half - 1) and (Middle >= not UInt64(1))) then
+    IsUp := CompareWithDecimalHalf(Mantissa, Exponent, Result, Power) >= 0
+  else
+    IsUp := Rest >= Half;
+  if IsUp then
+  begin
+    Inc(Result);
+    if Result = Tens[ADigits] then
+    begin
+      Result := Result div 10;
+      Dec(Power);
+    end;
+  end;
+  APower := -Power;
 end;
 
 { ABits: of a number above 0 }

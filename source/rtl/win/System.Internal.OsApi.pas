@@ -78,13 +78,6 @@ function OsMessageFontName: UnicodeString;
 /// False when it has none.
 function OsFileVersion(const APath: UnicodeString; out AMajor, AMinor, ARelease, ABuild: Word): Boolean;
 
-{ ---- the C library's digits of a number (all of them right, unlike Str's: the 17th is off now and then) ---- }
-
-/// AValue's ADigits significant digits, correctly rounded, into ADigits (ASize bytes, nul-terminated); ADecimal the
-/// position of the point, ANegative its sign. False when the system's C library has no such conversion.
-function OsDoubleDigits(AValue: Double; ADigitCount: Integer; ADigits: PAnsiChar; ASize: Integer;
-  out ADecimal: Integer; out ANegative: Boolean): Boolean;
-
 { ---- time zones ---- }
 
 /// The local zone's time of the UTC time AUtc, by the rules of that year. False when the system has no local zone
@@ -355,43 +348,6 @@ begin
     ARelease := Info^.dwFileVersionLS shr 16;
     ABuild := Info^.dwFileVersionLS and $FFFF;
   end;
-end;
-
-{ ---- the C library's digits of a number ---- }
-
-type
-  TEcvtS = function(ABuffer: PAnsiChar; ASize: NativeUInt; AValue: Double; ACount: Integer;
-    var ADecimal: Integer; var ASign: Integer): Integer; cdecl;
-
-var
-  { 0 not looked for yet, 1 there, 2 not there. Threads arriving together look up the same values (one locale may
-    be left over); the state is written last }
-  GEcvtSState: Integer = 0;
-  GEcvtS: TEcvtS = nil;
-
-function OsDoubleDigits(AValue: Double; ADigitCount: Integer; ADigits: PAnsiChar; ASize: Integer;
-  out ADecimal: Integer; out ANegative: Boolean): Boolean;
-var
-  Module: HMODULE;
-  Sign: Integer;
-begin
-  ADecimal := 0;
-  ANegative := False;
-  if GEcvtSState = 0 then
-  begin
-    Module := LoadLibraryW('ucrtbase.dll');
-    if Module <> 0 then
-      GEcvtS := TEcvtS(GetProcAddress(Module, '_ecvt_s'));
-    if Assigned(GEcvtS) then
-      GEcvtSState := 1
-    else
-      GEcvtSState := 2;
-  end;
-  if GEcvtSState <> 1 then
-    Exit(False);
-  Sign := 0;
-  Result := GEcvtS(ADigits, NativeUInt(ASize), AValue, ADigitCount, ADecimal, Sign) = 0;
-  ANegative := Sign <> 0;
 end;
 
 { ---- time zones ---- }

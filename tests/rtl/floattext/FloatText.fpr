@@ -16,6 +16,7 @@ uses
   System.Json,
   Data.DB,
   Data.FmtBcd,
+  System.Internal.FloatText,
   Data.MemoryDataSet,
   Data.Excel.Xlsx.Book;
 
@@ -59,6 +60,27 @@ begin
   except
     Result := False;
   end;
+end;
+
+{ a form's binary number as the text of a form }
+function FormText(const AValue: Double): string;
+begin
+  var Source := autofree TStringStream.Create('object V: TFormValue'#13#10'  Value = ' + AValue.ToString(Plain) + #13#10'end'#13#10);
+  var Binary := autofree TMemoryStream.Create;
+  ObjectTextToBinary(Source, Binary);
+  Binary.Position := 0;
+  var Text := autofree TStringStream.Create;
+  ObjectBinaryToText(Binary, Text);
+  Result := Text.DataString.Substring(Text.DataString.IndexOf('=') + 1).Trim;
+  Result := Result.Substring(0, Result.IndexOf(#13));
+end;
+
+{ ADigits digits as <digits>E<power> }
+function Rounded(const AValue: Double; ADigits: Integer): string;
+begin
+  var Power: Integer;
+  var Whole := RoundedDecimal(AValue, ADigits, Power);
+  Result := UIntToStr(Whole) + 'E' + Power.ToString;
 end;
 
 function FromJson(const AText: string; out AValue: Double): Boolean;
@@ -207,7 +229,9 @@ begin
       ' Xlsx=' + XlsxFormatRoundTrip(Value);
     Json.Clear;
     Json.Add(Value);
-    Line := Line + ' Json=' + Json.ToJson(True).Trim(['[', ']']);
+    for var Digits in [1, 2, 7, 9, 14, 15, 16, 17] do
+      Line := Line + ' Rounded' + Digits.ToString + '=' + Rounded(Value, Digits);
+    Line := Line + ' Form=' + FormText(Value) + ' Json=' + Json.ToJson(True).Trim(['[', ']']);
     var Short: Single := PSingle(@Raw)^;
     if (Raw shr 23 and $FF) <> $FF then
       Line := Line + ' SingleShortest=' + Short.ToString(Plain) + ' SingleExponent9=' + FloatToStrF(Short, ffExponent, 9, 2, Plain);
