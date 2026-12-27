@@ -456,6 +456,10 @@ function IsBadStringPtrW(lpsz: PWSTR; ucchMax: NativeUInt): BOOL; overload; stdc
 function MapUserPhysicalPagesScatter(VirtualAddresses: PPointer; NumberOfPages: NativeUInt; PageArray: PNativeUInt = nil): BOOL; overload; stdcall; external 'kernel32.dll' name 'MapUserPhysicalPagesScatter';
 function AddSecureMemoryCacheCallback(aPfnCallBack: PSECURE_MEMORY_CACHE_CALLBACK): BOOL; overload; stdcall; external 'kernel32.dll' name 'AddSecureMemoryCacheCallback';
 function RemoveSecureMemoryCacheCallback(aPfnCallBack: PSECURE_MEMORY_CACHE_CALLBACK): BOOL; overload; stdcall; external 'kernel32.dll' name 'RemoveSecureMemoryCacheCallback';
+function CreateFileMappingA(hFile: HANDLE; lpFileMappingAttributes: PSECURITY_ATTRIBUTES; flProtect: PAGE_PROTECTION_FLAGS; dwMaximumSizeHigh: Cardinal; dwMaximumSizeLow: Cardinal; lpName: PSTR): HANDLE; overload; stdcall; external 'kernel32.dll' name 'CreateFileMappingA';
+function OpenFileMappingA(dwDesiredAccess: Cardinal; bInheritHandle: BOOL; lpName: PSTR): HANDLE; overload; stdcall; external 'kernel32.dll' name 'OpenFileMappingA';
+function CreateFileMappingNumaA(hFile: HANDLE; lpFileMappingAttributes: PSECURITY_ATTRIBUTES; flProtect: PAGE_PROTECTION_FLAGS; dwMaximumSizeHigh: Cardinal; dwMaximumSizeLow: Cardinal; lpName: PSTR; nndPreferred: Cardinal): HANDLE; overload; stdcall; external 'kernel32.dll' name 'CreateFileMappingNumaA';
+function IsBadStringPtrA(lpsz: PSTR; ucchMax: NativeUInt): BOOL; overload; stdcall; external 'kernel32.dll' name 'IsBadStringPtrA';
 
 implementation
 

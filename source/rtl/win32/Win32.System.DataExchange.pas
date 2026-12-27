@@ -390,6 +390,18 @@ function GlobalGetAtomNameW(nAtom: Word; lpBuffer: PWSTR; nSize: Integer): Cardi
 function AddAtomW(lpString: PWSTR): Word; overload; stdcall; external 'kernel32.dll' name 'AddAtomW';
 function FindAtomW(lpString: PWSTR): Word; overload; stdcall; external 'kernel32.dll' name 'FindAtomW';
 function GetAtomNameW(nAtom: Word; lpBuffer: PWSTR; nSize: Integer): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetAtomNameW';
+function DdeInitializeA(pidInst: PCardinal; aPfnCallback: PFNCALLBACK; afCmd: DDE_INITIALIZE_COMMAND; ulRes: Cardinal): Cardinal; overload; stdcall; external 'user32.dll' name 'DdeInitializeA';
+function DdeCreateStringHandleA(idInst: Cardinal; psz: PSTR; iCodePage: Integer): HSZ; overload; stdcall; external 'user32.dll' name 'DdeCreateStringHandleA';
+function DdeQueryStringA(idInst: Cardinal; aHsz: HSZ; psz: PSTR; cchMax: Cardinal; iCodePage: Integer): Cardinal; overload; stdcall; external 'user32.dll' name 'DdeQueryStringA';
+function RegisterClipboardFormatA(lpszFormat: PSTR): Cardinal; overload; stdcall; external 'user32.dll' name 'RegisterClipboardFormatA';
+function GetClipboardFormatNameA(format: Cardinal; lpszFormatName: PSTR; cchMaxCount: Integer): Integer; overload; stdcall; external 'user32.dll' name 'GetClipboardFormatNameA';
+function GlobalAddAtomA(lpString: PSTR): Word; overload; stdcall; external 'kernel32.dll' name 'GlobalAddAtomA';
+function GlobalAddAtomExA(lpString: PSTR; Flags: Cardinal): Word; overload; stdcall; external 'kernel32.dll' name 'GlobalAddAtomExA';
+function GlobalFindAtomA(lpString: PSTR): Word; overload; stdcall; external 'kernel32.dll' name 'GlobalFindAtomA';
+function GlobalGetAtomNameA(nAtom: Word; lpBuffer: PSTR; nSize: Integer): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GlobalGetAtomNameA';
+function AddAtomA(lpString: PSTR): Word; overload; stdcall; external 'kernel32.dll' name 'AddAtomA';
+function FindAtomA(lpString: PSTR): Word; overload; stdcall; external 'kernel32.dll' name 'FindAtomA';
+function GetAtomNameA(nAtom: Word; lpBuffer: PSTR; nSize: Integer): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetAtomNameA';
 
 implementation
 

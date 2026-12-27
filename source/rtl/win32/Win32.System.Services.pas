@@ -40,10 +40,15 @@ type
   PSC_ACTION = ^SC_ACTION;
   PSERVICE_STATUS = ^SERVICE_STATUS;
   PSERVICE_TRIGGER = ^SERVICE_TRIGGER;
+  PSERVICE_NOTIFY_2A = ^SERVICE_NOTIFY_2A;
   PSERVICE_NOTIFY_2W = ^SERVICE_NOTIFY_2W;
+  PENUM_SERVICE_STATUSA = ^ENUM_SERVICE_STATUSA;
   PENUM_SERVICE_STATUSW = ^ENUM_SERVICE_STATUSW;
+  PSERVICE_TABLE_ENTRYA = ^SERVICE_TABLE_ENTRYA;
   PSERVICE_TABLE_ENTRYW = ^SERVICE_TABLE_ENTRYW;
+  PQUERY_SERVICE_CONFIGA = ^QUERY_SERVICE_CONFIGA;
   PQUERY_SERVICE_CONFIGW = ^QUERY_SERVICE_CONFIGW;
+  PQUERY_SERVICE_LOCK_STATUSA = ^QUERY_SERVICE_LOCK_STATUSA;
   PQUERY_SERVICE_LOCK_STATUSW = ^QUERY_SERVICE_LOCK_STATUSW;
   PPSC_NOTIFICATION_REGISTRATION = ^PSC_NOTIFICATION_REGISTRATION;
   PSERVICE_TRIGGER_SPECIFIC_DATA_ITEM = ^SERVICE_TRIGGER_SPECIFIC_DATA_ITEM;
@@ -517,6 +522,25 @@ function GetServiceRegistryStateKey(ServiceStatusHandle: SERVICE_STATUS_HANDLE; 
 function GetServiceDirectory(hServiceStatus: SERVICE_STATUS_HANDLE; eDirectoryType: SERVICE_DIRECTORY_TYPE; lpPathBuffer: PWSTR; cchPathBufferLength: Cardinal; out lpcchRequiredBufferLength: Cardinal): Cardinal; overload; stdcall; external 'api-ms-win-service-core-l1-1-4.dll' name 'GetServiceDirectory';
 function GetSharedServiceRegistryStateKey(ServiceHandle: SC_HANDLE; StateType: SERVICE_SHARED_REGISTRY_STATE_TYPE; AccessMask: Cardinal; out ServiceStateKey: HKEY): Cardinal; overload; stdcall; external 'api-ms-win-service-core-l1-1-5.dll' name 'GetSharedServiceRegistryStateKey';
 function GetSharedServiceDirectory(ServiceHandle: SC_HANDLE; DirectoryType: SERVICE_SHARED_DIRECTORY_TYPE; PathBuffer: PWSTR; PathBufferLength: Cardinal; out RequiredBufferLength: Cardinal): Cardinal; overload; stdcall; external 'api-ms-win-service-core-l1-1-5.dll' name 'GetSharedServiceDirectory';
+function ChangeServiceConfigA(hService: SC_HANDLE; dwServiceType: ENUM_SERVICE_TYPE; dwStartType: SERVICE_START_TYPE; dwErrorControl: SERVICE_ERROR; lpBinaryPathName: PSTR; lpLoadOrderGroup: PSTR; lpdwTagId: PCardinal; lpDependencies: PSTR; lpServiceStartName: PSTR; lpPassword: PSTR; lpDisplayName: PSTR): BOOL; overload; stdcall; external 'advapi32.dll' name 'ChangeServiceConfigA';
+function ChangeServiceConfig2A(hService: SC_HANDLE; dwInfoLevel: SERVICE_CONFIG; lpInfo: Pointer = nil): BOOL; overload; stdcall; external 'advapi32.dll' name 'ChangeServiceConfig2A';
+function CreateServiceA(hSCManager: SC_HANDLE; lpServiceName: PSTR; lpDisplayName: PSTR; dwDesiredAccess: Cardinal; dwServiceType: ENUM_SERVICE_TYPE; dwStartType: SERVICE_START_TYPE; dwErrorControl: SERVICE_ERROR; lpBinaryPathName: PSTR; lpLoadOrderGroup: PSTR; lpdwTagId: PCardinal; lpDependencies: PSTR; lpServiceStartName: PSTR; lpPassword: PSTR): SC_HANDLE; overload; stdcall; external 'advapi32.dll' name 'CreateServiceA';
+function EnumDependentServicesA(hService: SC_HANDLE; dwServiceState: ENUM_SERVICE_STATE; lpServices: PENUM_SERVICE_STATUSA; cbBufSize: Cardinal; out pcbBytesNeeded: Cardinal; out lpServicesReturned: Cardinal): BOOL; overload; stdcall; external 'advapi32.dll' name 'EnumDependentServicesA';
+function EnumServicesStatusA(hSCManager: SC_HANDLE; dwServiceType: ENUM_SERVICE_TYPE; dwServiceState: ENUM_SERVICE_STATE; lpServices: PENUM_SERVICE_STATUSA; cbBufSize: Cardinal; out pcbBytesNeeded: Cardinal; out lpServicesReturned: Cardinal; lpResumeHandle: PCardinal = nil): BOOL; overload; stdcall; external 'advapi32.dll' name 'EnumServicesStatusA';
+function EnumServicesStatusExA(hSCManager: SC_HANDLE; InfoLevel: SC_ENUM_TYPE; dwServiceType: ENUM_SERVICE_TYPE; dwServiceState: ENUM_SERVICE_STATE; lpServices: PByte; cbBufSize: Cardinal; out pcbBytesNeeded: Cardinal; out lpServicesReturned: Cardinal; lpResumeHandle: PCardinal; pszGroupName: PSTR): BOOL; overload; stdcall; external 'advapi32.dll' name 'EnumServicesStatusExA';
+function GetServiceKeyNameA(hSCManager: SC_HANDLE; lpDisplayName: PSTR; lpServiceName: PSTR; lpcchBuffer: PCardinal): BOOL; overload; stdcall; external 'advapi32.dll' name 'GetServiceKeyNameA';
+function GetServiceDisplayNameA(hSCManager: SC_HANDLE; lpServiceName: PSTR; lpDisplayName: PSTR; lpcchBuffer: PCardinal): BOOL; overload; stdcall; external 'advapi32.dll' name 'GetServiceDisplayNameA';
+function OpenSCManagerA(lpMachineName: PSTR; lpDatabaseName: PSTR; dwDesiredAccess: Cardinal): SC_HANDLE; overload; stdcall; external 'advapi32.dll' name 'OpenSCManagerA';
+function OpenServiceA(hSCManager: SC_HANDLE; lpServiceName: PSTR; dwDesiredAccess: Cardinal): SC_HANDLE; overload; stdcall; external 'advapi32.dll' name 'OpenServiceA';
+function QueryServiceConfigA(hService: SC_HANDLE; lpServiceConfig: PQUERY_SERVICE_CONFIGA; cbBufSize: Cardinal; out pcbBytesNeeded: Cardinal): BOOL; overload; stdcall; external 'advapi32.dll' name 'QueryServiceConfigA';
+function QueryServiceConfig2A(hService: SC_HANDLE; dwInfoLevel: SERVICE_CONFIG; lpBuffer: PByte; cbBufSize: Cardinal; out pcbBytesNeeded: Cardinal): BOOL; overload; stdcall; external 'advapi32.dll' name 'QueryServiceConfig2A';
+function QueryServiceLockStatusA(hSCManager: SC_HANDLE; lpLockStatus: PQUERY_SERVICE_LOCK_STATUSA; cbBufSize: Cardinal; out pcbBytesNeeded: Cardinal): BOOL; overload; stdcall; external 'advapi32.dll' name 'QueryServiceLockStatusA';
+function RegisterServiceCtrlHandlerA(lpServiceName: PSTR; lpHandlerProc: LPHANDLER_FUNCTION): SERVICE_STATUS_HANDLE; overload; stdcall; external 'advapi32.dll' name 'RegisterServiceCtrlHandlerA';
+function RegisterServiceCtrlHandlerExA(lpServiceName: PSTR; lpHandlerProc: LPHANDLER_FUNCTION_EX; lpContext: Pointer = nil): SERVICE_STATUS_HANDLE; overload; stdcall; external 'advapi32.dll' name 'RegisterServiceCtrlHandlerExA';
+function StartServiceCtrlDispatcherA(lpServiceStartTable: PSERVICE_TABLE_ENTRYA): BOOL; overload; stdcall; external 'advapi32.dll' name 'StartServiceCtrlDispatcherA';
+function StartServiceA(hService: SC_HANDLE; dwNumServiceArgs: Cardinal; lpServiceArgVectors: PPSTR = nil): BOOL; overload; stdcall; external 'advapi32.dll' name 'StartServiceA';
+function NotifyServiceStatusChangeA(hService: SC_HANDLE; dwNotifyMask: SERVICE_NOTIFY; constref pNotifyBuffer: SERVICE_NOTIFY_2A): Cardinal; overload; stdcall; external 'advapi32.dll' name 'NotifyServiceStatusChangeA';
+function ControlServiceExA(hService: SC_HANDLE; dwControl: Cardinal; dwInfoLevel: Cardinal; pControlParams: Pointer): BOOL; overload; stdcall; external 'advapi32.dll' name 'ControlServiceExA';
 
 implementation
 

@@ -409,6 +409,13 @@ function OpenBackupEventLogW(lpUNCServerName: PWSTR; lpFileName: PWSTR): HANDLE;
 function ReadEventLogW(hEventLog: HANDLE; dwReadFlags: READ_EVENT_LOG_READ_FLAGS; dwRecordOffset: Cardinal; lpBuffer: Pointer; nNumberOfBytesToRead: Cardinal; out pnBytesRead: Cardinal; out pnMinNumberOfBytesNeeded: Cardinal): BOOL; overload; stdcall; external 'advapi32.dll' name 'ReadEventLogW';
 function ReportEventW(hEventLog: HANDLE; wType: REPORT_EVENT_TYPE; wCategory: Word; dwEventID: Cardinal; lpUserSid: PSID; wNumStrings: Word; dwDataSize: Cardinal; lpStrings: PPWSTR = nil; lpRawData: Pointer = nil): BOOL; overload; stdcall; external 'advapi32.dll' name 'ReportEventW';
 function GetEventLogInformation(hEventLog: HANDLE; dwInfoLevel: Cardinal; lpBuffer: Pointer; cbBufSize: Cardinal; out pcbBytesNeeded: Cardinal): BOOL; overload; stdcall; external 'advapi32.dll' name 'GetEventLogInformation';
+function ClearEventLogA(hEventLog: HANDLE; lpBackupFileName: PSTR): BOOL; overload; stdcall; external 'advapi32.dll' name 'ClearEventLogA';
+function BackupEventLogA(hEventLog: HANDLE; lpBackupFileName: PSTR): BOOL; overload; stdcall; external 'advapi32.dll' name 'BackupEventLogA';
+function OpenEventLogA(lpUNCServerName: PSTR; lpSourceName: PSTR): HANDLE; overload; stdcall; external 'advapi32.dll' name 'OpenEventLogA';
+function RegisterEventSourceA(lpUNCServerName: PSTR; lpSourceName: PSTR): HANDLE; overload; stdcall; external 'advapi32.dll' name 'RegisterEventSourceA';
+function OpenBackupEventLogA(lpUNCServerName: PSTR; lpFileName: PSTR): HANDLE; overload; stdcall; external 'advapi32.dll' name 'OpenBackupEventLogA';
+function ReadEventLogA(hEventLog: HANDLE; dwReadFlags: READ_EVENT_LOG_READ_FLAGS; dwRecordOffset: Cardinal; lpBuffer: Pointer; nNumberOfBytesToRead: Cardinal; out pnBytesRead: Cardinal; out pnMinNumberOfBytesNeeded: Cardinal): BOOL; overload; stdcall; external 'advapi32.dll' name 'ReadEventLogA';
+function ReportEventA(hEventLog: HANDLE; wType: REPORT_EVENT_TYPE; wCategory: Word; dwEventID: Cardinal; lpUserSid: PSID; wNumStrings: Word; dwDataSize: Cardinal; lpStrings: PPSTR = nil; lpRawData: Pointer = nil): BOOL; overload; stdcall; external 'advapi32.dll' name 'ReportEventA';
 
 implementation
 

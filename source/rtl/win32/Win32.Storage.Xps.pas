@@ -38,6 +38,7 @@ type
   XPS_STYLE_SIMULATION = Integer;
   XPS_THUMBNAIL_SIZE = Integer;
   XPS_TILE_MODE = Integer;
+  PDOCINFOA = ^DOCINFOA;
   PDOCINFOW = ^DOCINFOW;
   IXpsDocumentPackageTarget = interface;
   IXpsDocumentPackageTarget3D = interface;
@@ -1213,6 +1214,8 @@ function EndPage(aHdc: HDC): Integer; overload; stdcall; external 'gdi32.dll' na
 function AbortDoc(aHdc: HDC): Integer; overload; stdcall; external 'gdi32.dll' name 'AbortDoc';
 function SetAbortProc(aHdc: HDC; aProc: ABORTPROC): Integer; overload; stdcall; external 'gdi32.dll' name 'SetAbortProc';
 function PrintWindow(aHwnd: HWND; hdcBlt: HDC; nFlags: PRINT_WINDOW_FLAGS): BOOL; overload; stdcall; external 'user32.dll' name 'PrintWindow';
+function DeviceCapabilitiesA(pDevice: PSTR; pPort: PSTR; fwCapability: PRINTER_DEVICE_CAPABILITIES; pOutput: PSTR; pDevMode: PDEVMODEA = nil): Integer; overload; stdcall; external 'winspool.drv' name 'DeviceCapabilitiesA';
+function StartDocA(aHdc: HDC; constref lpdi: DOCINFOA): Integer; overload; stdcall; external 'gdi32.dll' name 'StartDocA';
 
 implementation
 

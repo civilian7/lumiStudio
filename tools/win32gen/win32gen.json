@@ -46,7 +46,7 @@
     "Windows.Win32.System.Diagnostics.ToolHelp",
     "Windows.Win32.System.Performance",
     "Windows.Win32.System.EventLog",
-    "Windows.Win32.System.Diagnostics.Debug", "OutputDebugStringA",
+    "Windows.Win32.System.Diagnostics.Debug", "OutputDebugStringA", "FormatMessageA", "FatalAppExitA",
     // Delphi's Winapi.IpHlpApi, Winsock2, PsAPI, MMSystem
     "Windows.Win32.NetworkManagement.IpHelper", "Windows.Win32.Networking.WinSock",
     "Windows.Win32.System.ProcessStatus", "Windows.Win32.Media.Audio", "Windows.Win32.Media.Speech", "Windows.Win32.Media",
@@ -121,6 +121,18 @@
     "UNIVERSAL_NAME_INFOW", "GetTimeZoneInformation", "GetDynamicTimeZoneInformation", "GetVersionExW",
     "OSVERSIONINFOW", "GetModuleFileNameW", "GetModuleHandleW", "DeviceIoControl", "GetDiskFreeSpaceW", "GetLocaleInfoA", "GetLocaleInfoW", "CPINFO", "GetCPInfo", "STARTUPINFOW", "PROCESS_INFORMATION", "OutputDebugStringW"
   ],
+  // the W functions of these namespaces have their A function beside them (DeleteFileA), as Delphi's Winapi.Windows
+  // declares them, which passes these namespaces on (not Diagnostics.Debug:
+  // that is dbghelp.h's). The name without a letter stays the W function's
+  "ansiNamespaces": [
+    "Windows.Win32.Graphics.Gdi", "Windows.Win32.Storage.Xps", "Windows.Win32.Security", "Windows.Win32.System.Registry",
+    "Windows.Win32.UI.WindowsAndMessaging", "Windows.Win32.System.Threading", "Windows.Win32.System.Memory",
+    "Windows.Win32.System.Console", "Windows.Win32.System.SystemServices", "Windows.Win32.UI.Input.KeyboardAndMouse",
+    "Windows.Win32.Storage.FileSystem", "Windows.Win32.System.SystemInformation", "Windows.Win32.Globalization",
+    "Windows.Win32.System.DataExchange", "Windows.Win32.System.Time",
+    "Windows.Win32.System.Environment", "Windows.Win32.System.LibraryLoader", "Windows.Win32.System.Services",
+    "Windows.Win32.System.EventLog", "Windows.Win32.System.Pipes", "Windows.Win32.System.WindowsProgramming",
+    "Windows.Win32.System.StationsAndDesktops" ],
   // the ANSI ones without an A: the names are the W ones' ("unsuffixed"; the RTL declares the function it calls itself)
   "exclude": [ "PROCESSENTRY32", "MODULEENTRY32", "GetEnvironmentStrings",
     // Task Scheduler 1.0, which lumi does not use (its DAILY and WEEKLY would be in Winapi.Windows)

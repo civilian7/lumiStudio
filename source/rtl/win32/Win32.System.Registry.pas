@@ -25,6 +25,7 @@ type
   REG_SAVE_FORMAT = Cardinal;
   REG_VALUE_TYPE = Cardinal;
   PHKEY = ^HKEY;
+  PVALENTA = ^VALENTA;
   PVALENTW = ^VALENTW;
   Pval_context = ^val_context;
   PREG_VALUE_TYPE = ^REG_VALUE_TYPE;
@@ -1081,6 +1082,40 @@ function RegLoadMUIStringW(aHKey: HKEY; pszValue: PWSTR; pszOutBuf: PWSTR; cbOut
 function RegLoadAppKeyW(lpFile: PWSTR; out phkResult: HKEY; samDesired: Cardinal; dwOptions: Cardinal; Reserved: Cardinal): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegLoadAppKeyW';
 function RegSaveKeyExW(aHKey: HKEY; lpFile: PWSTR; lpSecurityAttributes: PSECURITY_ATTRIBUTES; Flags: REG_SAVE_FORMAT): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegSaveKeyExW';
 function GetRegistryValueWithFallbackW(hkeyPrimary: HKEY; pwszPrimarySubKey: PWSTR; hkeyFallback: HKEY; pwszFallbackSubKey: PWSTR; pwszValue: PWSTR; dwFlags: Cardinal; pdwType: PCardinal; pvData: Pointer; cbDataIn: Cardinal; pcbDataOut: PCardinal = nil): WIN32_ERROR; overload; stdcall; external 'api-ms-win-core-state-helpers-l1-1-0.dll' name 'GetRegistryValueWithFallbackW';
+function RegConnectRegistryA(lpMachineName: PSTR; aHKey: HKEY; out phkResult: HKEY): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegConnectRegistryA';
+function RegConnectRegistryExA(lpMachineName: PSTR; aHKey: HKEY; Flags: Cardinal; out phkResult: HKEY): Integer; overload; stdcall; external 'advapi32.dll' name 'RegConnectRegistryExA';
+function RegCreateKeyA(aHKey: HKEY; lpSubKey: PSTR; out phkResult: HKEY): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegCreateKeyA';
+function RegCreateKeyExA(aHKey: HKEY; lpSubKey: PSTR; Reserved: Cardinal; lpClass: PSTR; dwOptions: REG_OPEN_CREATE_OPTIONS; samDesired: REG_SAM_FLAGS; lpSecurityAttributes: PSECURITY_ATTRIBUTES; out phkResult: HKEY; lpdwDisposition: PREG_CREATE_KEY_DISPOSITION = nil): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegCreateKeyExA';
+function RegCreateKeyTransactedA(aHKey: HKEY; lpSubKey: PSTR; Reserved: Cardinal; lpClass: PSTR; dwOptions: REG_OPEN_CREATE_OPTIONS; samDesired: REG_SAM_FLAGS; lpSecurityAttributes: PSECURITY_ATTRIBUTES; out phkResult: HKEY; lpdwDisposition: PREG_CREATE_KEY_DISPOSITION; hTransaction: HANDLE; pExtendedParemeter: Pointer = nil): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegCreateKeyTransactedA';
+function RegDeleteKeyA(aHKey: HKEY; lpSubKey: PSTR): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegDeleteKeyA';
+function RegDeleteKeyExA(aHKey: HKEY; lpSubKey: PSTR; samDesired: Cardinal; Reserved: Cardinal): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegDeleteKeyExA';
+function RegDeleteKeyTransactedA(aHKey: HKEY; lpSubKey: PSTR; samDesired: Cardinal; Reserved: Cardinal; hTransaction: HANDLE; pExtendedParameter: Pointer = nil): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegDeleteKeyTransactedA';
+function RegDeleteValueA(aHKey: HKEY; lpValueName: PSTR): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegDeleteValueA';
+function RegEnumKeyA(aHKey: HKEY; dwIndex: Cardinal; lpName: PSTR; cchName: Cardinal): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegEnumKeyA';
+function RegEnumKeyExA(aHKey: HKEY; dwIndex: Cardinal; lpName: PSTR; lpcchName: PCardinal; lpReserved: PCardinal; lpClass: PSTR; lpcchClass: PCardinal = nil; lpftLastWriteTime: PFileTime = nil): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegEnumKeyExA';
+function RegEnumValueA(aHKey: HKEY; dwIndex: Cardinal; lpValueName: PSTR; lpcchValueName: PCardinal; lpReserved: PCardinal = nil; lpType: PCardinal = nil; lpData: PByte = nil; lpcbData: PCardinal = nil): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegEnumValueA';
+function RegLoadKeyA(aHKey: HKEY; lpSubKey: PSTR; lpFile: PSTR): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegLoadKeyA';
+function RegOpenKeyA(aHKey: HKEY; lpSubKey: PSTR; out phkResult: HKEY): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegOpenKeyA';
+function RegOpenKeyExA(aHKey: HKEY; lpSubKey: PSTR; ulOptions: Cardinal; samDesired: REG_SAM_FLAGS; out phkResult: HKEY): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegOpenKeyExA';
+function RegOpenKeyTransactedA(aHKey: HKEY; lpSubKey: PSTR; ulOptions: Cardinal; samDesired: REG_SAM_FLAGS; out phkResult: HKEY; hTransaction: HANDLE; pExtendedParemeter: Pointer = nil): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegOpenKeyTransactedA';
+function RegQueryInfoKeyA(aHKey: HKEY; lpClass: PSTR; lpcchClass: PCardinal = nil; lpReserved: PCardinal = nil; lpcSubKeys: PCardinal = nil; lpcbMaxSubKeyLen: PCardinal = nil; lpcbMaxClassLen: PCardinal = nil; lpcValues: PCardinal = nil; lpcbMaxValueNameLen: PCardinal = nil; lpcbMaxValueLen: PCardinal = nil; lpcbSecurityDescriptor: PCardinal = nil; lpftLastWriteTime: PFileTime = nil): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegQueryInfoKeyA';
+function RegQueryValueA(aHKey: HKEY; lpSubKey: PSTR; lpData: PSTR; lpcbData: PInteger = nil): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegQueryValueA';
+function RegQueryMultipleValuesA(aHKey: HKEY; val_list: PVALENTA; num_vals: Cardinal; lpValueBuf: PSTR; ldwTotsize: PCardinal = nil): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegQueryMultipleValuesA';
+function RegQueryValueExA(aHKey: HKEY; lpValueName: PSTR; lpReserved: PCardinal = nil; lpType: PREG_VALUE_TYPE = nil; lpData: PByte = nil; lpcbData: PCardinal = nil): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegQueryValueExA';
+function RegReplaceKeyA(aHKey: HKEY; lpSubKey: PSTR; lpNewFile: PSTR; lpOldFile: PSTR): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegReplaceKeyA';
+function RegRestoreKeyA(aHKey: HKEY; lpFile: PSTR; dwFlags: Cardinal): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegRestoreKeyA';
+function RegSaveKeyA(aHKey: HKEY; lpFile: PSTR; lpSecurityAttributes: PSECURITY_ATTRIBUTES = nil): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegSaveKeyA';
+function RegSetValueA(aHKey: HKEY; lpSubKey: PSTR; dwType: REG_VALUE_TYPE; lpData: PSTR; cbData: Cardinal): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegSetValueA';
+function RegSetValueExA(aHKey: HKEY; lpValueName: PSTR; Reserved: Cardinal; dwType: REG_VALUE_TYPE; lpData: PByte; cbData: Cardinal): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegSetValueExA';
+function RegUnLoadKeyA(aHKey: HKEY; lpSubKey: PSTR): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegUnLoadKeyA';
+function RegDeleteKeyValueA(aHKey: HKEY; lpSubKey: PSTR; lpValueName: PSTR): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegDeleteKeyValueA';
+function RegSetKeyValueA(aHKey: HKEY; lpSubKey: PSTR; lpValueName: PSTR; dwType: Cardinal; lpData: Pointer; cbData: Cardinal): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegSetKeyValueA';
+function RegDeleteTreeA(aHKey: HKEY; lpSubKey: PSTR): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegDeleteTreeA';
+function RegGetValueA(aHkey: HKEY; lpSubKey: PSTR; lpValue: PSTR; dwFlags: REG_ROUTINE_FLAGS; pdwType: PREG_VALUE_TYPE = nil; pvData: Pointer = nil; pcbData: PCardinal = nil): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegGetValueA';
+function RegCopyTreeA(hKeySrc: HKEY; lpSubKey: PSTR; hKeyDest: HKEY): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegCopyTreeA';
+function RegLoadMUIStringA(aHKey: HKEY; pszValue: PSTR; pszOutBuf: PSTR; cbOutBuf: Cardinal; pcbData: PCardinal; Flags: Cardinal; pszDirectory: PSTR): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegLoadMUIStringA';
+function RegLoadAppKeyA(lpFile: PSTR; out phkResult: HKEY; samDesired: Cardinal; dwOptions: Cardinal; Reserved: Cardinal): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegLoadAppKeyA';
+function RegSaveKeyExA(aHKey: HKEY; lpFile: PSTR; lpSecurityAttributes: PSECURITY_ATTRIBUTES; Flags: REG_SAVE_FORMAT): WIN32_ERROR; overload; stdcall; external 'advapi32.dll' name 'RegSaveKeyExA';
 
 implementation
 

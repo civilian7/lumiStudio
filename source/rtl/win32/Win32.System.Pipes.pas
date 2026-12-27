@@ -51,6 +51,11 @@ function GetNamedPipeClientProcessId(Pipe: HANDLE; out ClientProcessId: Cardinal
 function GetNamedPipeClientSessionId(Pipe: HANDLE; out ClientSessionId: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetNamedPipeClientSessionId';
 function GetNamedPipeServerProcessId(Pipe: HANDLE; out ServerProcessId: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetNamedPipeServerProcessId';
 function GetNamedPipeServerSessionId(Pipe: HANDLE; out ServerSessionId: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetNamedPipeServerSessionId';
+function CreateNamedPipeA(lpName: PSTR; dwOpenMode: FILE_FLAGS_AND_ATTRIBUTES; dwPipeMode: NAMED_PIPE_MODE; nMaxInstances: Cardinal; nOutBufferSize: Cardinal; nInBufferSize: Cardinal; nDefaultTimeOut: Cardinal; lpSecurityAttributes: PSECURITY_ATTRIBUTES = nil): HANDLE; overload; stdcall; external 'kernel32.dll' name 'CreateNamedPipeA';
+function WaitNamedPipeA(lpNamedPipeName: PSTR; nTimeOut: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'WaitNamedPipeA';
+function GetNamedPipeClientComputerNameA(Pipe: HANDLE; ClientComputerName: PSTR; ClientComputerNameLength: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetNamedPipeClientComputerNameA';
+function GetNamedPipeHandleStateA(hNamedPipe: HANDLE; lpState: PNAMED_PIPE_MODE; lpCurInstances: PCardinal; lpMaxCollectionCount: PCardinal; lpCollectDataTimeout: PCardinal; lpUserName: PSTR; nMaxUserNameSize: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetNamedPipeHandleStateA';
+function CallNamedPipeA(lpNamedPipeName: PSTR; lpInBuffer: Pointer; nInBufferSize: Cardinal; lpOutBuffer: Pointer; nOutBufferSize: Cardinal; out lpBytesRead: Cardinal; nTimeOut: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'CallNamedPipeA';
 
 implementation
 

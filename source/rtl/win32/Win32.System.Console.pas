@@ -324,6 +324,35 @@ function ConsoleControl(Command: CONSOLECONTROL_; ConsoleInformation: Pointer; C
 function GetStdHandle(nStdHandle: STD_HANDLE): HANDLE; overload; stdcall; external 'kernel32.dll' name 'GetStdHandle';
 function SetStdHandle(nStdHandle: STD_HANDLE; hHandle: HANDLE): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetStdHandle';
 function SetStdHandleEx(nStdHandle: STD_HANDLE; hHandle: HANDLE; phPrevValue: PHANDLE = nil): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetStdHandleEx';
+function ReadConsoleInputA(hConsoleInput: HANDLE; lpBuffer: PINPUT_RECORD; nLength: Cardinal; out lpNumberOfEventsRead: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'ReadConsoleInputA';
+function PeekConsoleInputA(hConsoleInput: HANDLE; lpBuffer: PINPUT_RECORD; nLength: Cardinal; out lpNumberOfEventsRead: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'PeekConsoleInputA';
+function ReadConsoleA(hConsoleInput: HANDLE; lpBuffer: Pointer; nNumberOfCharsToRead: Cardinal; out lpNumberOfCharsRead: Cardinal; pInputControl: PCONSOLE_READCONSOLE_CONTROL = nil): BOOL; overload; stdcall; external 'kernel32.dll' name 'ReadConsoleA';
+function WriteConsoleA(hConsoleOutput: HANDLE; lpBuffer: PSTR; nNumberOfCharsToWrite: Cardinal; lpNumberOfCharsWritten: PCardinal = nil; lpReserved: Pointer = nil): BOOL; overload; stdcall; external 'kernel32.dll' name 'WriteConsoleA';
+function FillConsoleOutputCharacterA(hConsoleOutput: HANDLE; cCharacter: AnsiChar; nLength: Cardinal; dwWriteCoord: COORD; out lpNumberOfCharsWritten: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'FillConsoleOutputCharacterA';
+function WriteConsoleOutputCharacterA(hConsoleOutput: HANDLE; lpCharacter: PSTR; nLength: Cardinal; dwWriteCoord: COORD; out lpNumberOfCharsWritten: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'WriteConsoleOutputCharacterA';
+function ReadConsoleOutputCharacterA(hConsoleOutput: HANDLE; lpCharacter: PSTR; nLength: Cardinal; dwReadCoord: COORD; out lpNumberOfCharsRead: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'ReadConsoleOutputCharacterA';
+function WriteConsoleInputA(hConsoleInput: HANDLE; lpBuffer: PINPUT_RECORD; nLength: Cardinal; out lpNumberOfEventsWritten: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'WriteConsoleInputA';
+function ScrollConsoleScreenBufferA(hConsoleOutput: HANDLE; constref lpScrollRectangle: SMALL_RECT; lpClipRectangle: PSMALL_RECT; dwDestinationOrigin: COORD; constref lpFill: CHAR_INFO): BOOL; overload; stdcall; external 'kernel32.dll' name 'ScrollConsoleScreenBufferA';
+function WriteConsoleOutputA(hConsoleOutput: HANDLE; constref lpBuffer: CHAR_INFO; dwBufferSize: COORD; dwBufferCoord: COORD; var lpWriteRegion: SMALL_RECT): BOOL; overload; stdcall; external 'kernel32.dll' name 'WriteConsoleOutputA';
+function ReadConsoleOutputA(hConsoleOutput: HANDLE; out lpBuffer: CHAR_INFO; dwBufferSize: COORD; dwBufferCoord: COORD; var lpReadRegion: SMALL_RECT): BOOL; overload; stdcall; external 'kernel32.dll' name 'ReadConsoleOutputA';
+function GetConsoleTitleA(lpConsoleTitle: PSTR; nSize: Cardinal): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetConsoleTitleA';
+function GetConsoleOriginalTitleA(lpConsoleTitle: PSTR; nSize: Cardinal): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetConsoleOriginalTitleA';
+function SetConsoleTitleA(lpConsoleTitle: PSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetConsoleTitleA';
+function AddConsoleAliasA(Source: PSTR; Target: PSTR; ExeName: PSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'AddConsoleAliasA';
+function GetConsoleAliasA(Source: PSTR; TargetBuffer: PSTR; TargetBufferLength: Cardinal; ExeName: PSTR): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetConsoleAliasA';
+function GetConsoleAliasesLengthA(ExeName: PSTR): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetConsoleAliasesLengthA';
+function GetConsoleAliasExesLengthA: Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetConsoleAliasExesLengthA';
+function GetConsoleAliasesA(AliasBuffer: PSTR; AliasBufferLength: Cardinal; ExeName: PSTR): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetConsoleAliasesA';
+function GetConsoleAliasExesA(ExeNameBuffer: PSTR; ExeNameBufferLength: Cardinal): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetConsoleAliasExesA';
+procedure ExpungeConsoleCommandHistoryA(ExeName: PSTR); overload; stdcall; external 'kernel32.dll' name 'ExpungeConsoleCommandHistoryA';
+function SetConsoleNumberOfCommandsA(Number: Cardinal; ExeName: PSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetConsoleNumberOfCommandsA';
+function GetConsoleCommandHistoryLengthA(ExeName: PSTR): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetConsoleCommandHistoryLengthA';
+function GetConsoleCommandHistoryA(Commands: PSTR; CommandBufferLength: Cardinal; ExeName: PSTR): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetConsoleCommandHistoryA';
+function GetConsoleKeyboardLayoutNameA(pszLayout: PSTR): BOOL; overload; stdcall; external 'user32.dll' name 'GetConsoleKeyboardLayoutNameA';
+function GetConsoleInputExeNameA(nBufferLength: Cardinal; lpBuffer: PSTR): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetConsoleInputExeNameA';
+function SetConsoleInputExeNameA(lpExeName: PSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetConsoleInputExeNameA';
+function ReadConsoleInputExA(hConsoleInput: HANDLE; lpBuffer: PINPUT_RECORD; nLength: Cardinal; out lpNumberOfEventsRead: Cardinal; wFlags: Word): BOOL; overload; stdcall; external 'kernel32.dll' name 'ReadConsoleInputExA';
+function WriteConsoleInputVDMA(hConsoleInput: HANDLE; lpBuffer: PINPUT_RECORD; nLength: Cardinal; out lpNumberOfEventsWritten: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'WriteConsoleInputVDMA';
 
 implementation
 

@@ -102,6 +102,24 @@ function UpdateResourceW(hUpdate: HANDLE; lpType: PWSTR; lpName: PWSTR; wLanguag
 function EndUpdateResourceW(hUpdate: HANDLE; fDiscard: BOOL): BOOL; overload; stdcall; external 'kernel32.dll' name 'EndUpdateResourceW';
 function SetDllDirectoryW(lpPathName: PWSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetDllDirectoryW';
 function GetDllDirectoryW(nBufferLength: Cardinal; lpBuffer: PWSTR): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetDllDirectoryW';
+function FindResourceExA(aHModule: HMODULE; lpType: PSTR; lpName: PSTR; wLanguage: Word): HRSRC; overload; stdcall; external 'kernel32.dll' name 'FindResourceExA';
+function GetModuleFileNameA(aHModule: HMODULE; lpFilename: PSTR; nSize: Cardinal): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetModuleFileNameA';
+function GetModuleHandleA(lpModuleName: PSTR): HMODULE; overload; stdcall; external 'kernel32.dll' name 'GetModuleHandleA';
+function GetModuleHandleExA(dwFlags: Cardinal; lpModuleName: PSTR; out phModule: HMODULE): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetModuleHandleExA';
+function LoadLibraryExA(lpLibFileName: PSTR; hFile: HANDLE; dwFlags: LOAD_LIBRARY_FLAGS): HMODULE; overload; stdcall; external 'kernel32.dll' name 'LoadLibraryExA';
+function EnumResourceLanguagesExA(aHModule: HMODULE; lpType: PSTR; lpName: PSTR; lpEnumFunc: ENUMRESLANGPROCA; aLParam: NativeInt; dwFlags: Cardinal; LangId: Word): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumResourceLanguagesExA';
+function EnumResourceNamesExA(aHModule: HMODULE; lpType: PSTR; lpEnumFunc: ENUMRESNAMEPROCA; aLParam: NativeInt; dwFlags: Cardinal; LangId: Word): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumResourceNamesExA';
+function EnumResourceTypesExA(aHModule: HMODULE; lpEnumFunc: ENUMRESTYPEPROCA; aLParam: NativeInt; dwFlags: Cardinal; LangId: Word): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumResourceTypesExA';
+function FindResourceA(aHModule: HMODULE; lpName: PSTR; lpType: PSTR): HRSRC; overload; stdcall; external 'kernel32.dll' name 'FindResourceA';
+function LoadLibraryA(lpLibFileName: PSTR): HMODULE; overload; stdcall; external 'kernel32.dll' name 'LoadLibraryA';
+function EnumResourceNamesA(aHModule: HMODULE; lpType: PSTR; lpEnumFunc: ENUMRESNAMEPROCA; aLParam: NativeInt): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumResourceNamesA';
+function EnumResourceTypesA(aHModule: HMODULE; lpEnumFunc: ENUMRESTYPEPROCA; aLParam: NativeInt): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumResourceTypesA';
+function EnumResourceLanguagesA(aHModule: HMODULE; lpType: PSTR; lpName: PSTR; lpEnumFunc: ENUMRESLANGPROCA; aLParam: NativeInt): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumResourceLanguagesA';
+function BeginUpdateResourceA(pFileName: PSTR; bDeleteExistingResources: BOOL): HANDLE; overload; stdcall; external 'kernel32.dll' name 'BeginUpdateResourceA';
+function UpdateResourceA(hUpdate: HANDLE; lpType: PSTR; lpName: PSTR; wLanguage: Word; lpData: Pointer; cb: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'UpdateResourceA';
+function EndUpdateResourceA(hUpdate: HANDLE; fDiscard: BOOL): BOOL; overload; stdcall; external 'kernel32.dll' name 'EndUpdateResourceA';
+function SetDllDirectoryA(lpPathName: PSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetDllDirectoryA';
+function GetDllDirectoryA(nBufferLength: Cardinal; lpBuffer: PSTR): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetDllDirectoryA';
 
 implementation
 

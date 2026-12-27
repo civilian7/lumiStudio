@@ -241,9 +241,11 @@ type
   PUGender = ^UGender;
   PURegion = ^URegion;
   PUCaseMap = ^UCaseMap;
+  PCPINFOEXA = ^CPINFOEXA;
   PCPINFOEXW = ^CPINFOEXW;
   PUCollator = ^UCollator;
   PUIDNAInfo = ^UIDNAInfo;
+  PNUMBERFMTA = ^NUMBERFMTA;
   PNUMBERFMTW = ^NUMBERFMTW;
   PUConverter = ^UConverter;
   PUErrorCode = ^UErrorCode;
@@ -262,6 +264,7 @@ type
   PUParseError = ^UParseError;
   PUScriptCode = ^UScriptCode;
   PUTraceEntry = ^UTraceEntry;
+  PCURRENCYFMTA = ^CURRENCYFMTA;
   PCURRENCYFMTW = ^CURRENCYFMTW;
   PIEnumRfc1766 = ^IEnumRfc1766;
   PSCRIPT_STATE = ^SCRIPT_STATE;
@@ -5432,6 +5435,33 @@ function lstrcpyW(lpString1: PWSTR; lpString2: PWSTR): PWSTR; overload; stdcall;
 function lstrcatW(lpString1: PWSTR; lpString2: PWSTR): PWSTR; overload; stdcall; external 'kernel32.dll' name 'lstrcatW';
 function lstrlenW(lpString: PWSTR): Integer; overload; stdcall; external 'kernel32.dll' name 'lstrlenW';
 function IsTextUnicode(lpv: Pointer; iSize: Integer; lpiResult: PIS_TEXT_UNICODE_RESULT = nil): BOOL; overload; stdcall; external 'advapi32.dll' name 'IsTextUnicode';
+function GetTimeFormatA(Locale: Cardinal; dwFlags: Cardinal; lpTime: PSystemTime; lpFormat: PSTR; lpTimeStr: PSTR; cchTime: Integer): Integer; overload; stdcall; external 'kernel32.dll' name 'GetTimeFormatA';
+function FoldStringA(dwMapFlags: FOLD_STRING_MAP_FLAGS; lpSrcStr: PSTR; cchSrc: Integer; lpDestStr: PSTR; cchDest: Integer): Integer; overload; stdcall; external 'kernel32.dll' name 'FoldStringA';
+function GetStringTypeExA(Locale: Cardinal; dwInfoType: Cardinal; lpSrcStr: PSTR; cchSrc: Integer; lpCharType: PWord): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetStringTypeExA';
+function GetStringTypeA(Locale: Cardinal; dwInfoType: Cardinal; lpSrcStr: PSTR; cchSrc: Integer; out lpCharType: Word): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetStringTypeA';
+function GetCPInfoExA(CodePage: Cardinal; dwFlags: Cardinal; out lpCPInfoEx: CPINFOEXA): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetCPInfoExA';
+function LCMapStringA(Locale: Cardinal; dwMapFlags: Cardinal; lpSrcStr: PSTR; cchSrc: Integer; lpDestStr: PSTR; cchDest: Integer): Integer; overload; stdcall; external 'kernel32.dll' name 'LCMapStringA';
+function SetLocaleInfoA(Locale: Cardinal; LCType: Cardinal; lpLCData: PSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetLocaleInfoA';
+function GetCalendarInfoA(Locale: Cardinal; Calendar: Cardinal; CalType: Cardinal; lpCalData: PSTR; cchData: Integer; lpValue: PCardinal = nil): Integer; overload; stdcall; external 'kernel32.dll' name 'GetCalendarInfoA';
+function SetCalendarInfoA(Locale: Cardinal; Calendar: Cardinal; CalType: Cardinal; lpCalData: PSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetCalendarInfoA';
+function GetNumberFormatA(Locale: Cardinal; dwFlags: Cardinal; lpValue: PSTR; lpFormat: PNUMBERFMTA; lpNumberStr: PSTR; cchNumber: Integer): Integer; overload; stdcall; external 'kernel32.dll' name 'GetNumberFormatA';
+function GetCurrencyFormatA(Locale: Cardinal; dwFlags: Cardinal; lpValue: PSTR; lpFormat: PCURRENCYFMTA; lpCurrencyStr: PSTR; cchCurrency: Integer): Integer; overload; stdcall; external 'kernel32.dll' name 'GetCurrencyFormatA';
+function EnumCalendarInfoExA(lpCalInfoEnumProcEx: CALINFO_ENUMPROCEXA; Locale: Cardinal; Calendar: Cardinal; CalType: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumCalendarInfoExA';
+function EnumTimeFormatsA(lpTimeFmtEnumProc: TIMEFMT_ENUMPROCA; Locale: Cardinal; dwFlags: TIME_FORMAT_FLAGS): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumTimeFormatsA';
+function EnumDateFormatsA(lpDateFmtEnumProc: DATEFMT_ENUMPROCA; Locale: Cardinal; dwFlags: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumDateFormatsA';
+function EnumDateFormatsExA(lpDateFmtEnumProcEx: DATEFMT_ENUMPROCEXA; Locale: Cardinal; dwFlags: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumDateFormatsExA';
+function GetGeoInfoA(aLocation: Integer; GeoType: SYSGEOTYPE; lpGeoData: PSTR; cchData: Integer; LangId: Word): Integer; overload; stdcall; external 'kernel32.dll' name 'GetGeoInfoA';
+function EnumSystemLocalesA(lpLocaleEnumProc: LOCALE_ENUMPROCA; dwFlags: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumSystemLocalesA';
+function EnumSystemLanguageGroupsA(lpLanguageGroupEnumProc: LANGUAGEGROUP_ENUMPROCA; dwFlags: ENUM_SYSTEM_LANGUAGE_GROUPS_FLAGS; aLParam: NativeInt): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumSystemLanguageGroupsA';
+function EnumLanguageGroupLocalesA(lpLangGroupLocaleEnumProc: LANGGROUPLOCALE_ENUMPROCA; LanguageGroup: Cardinal; dwFlags: Cardinal; aLParam: NativeInt): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumLanguageGroupLocalesA';
+function EnumUILanguagesA(lpUILanguageEnumProc: UILANGUAGE_ENUMPROCA; dwFlags: Cardinal; aLParam: NativeInt): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumUILanguagesA';
+function EnumSystemCodePagesA(lpCodePageEnumProc: CODEPAGE_ENUMPROCA; dwFlags: ENUM_SYSTEM_CODE_PAGES_FLAGS): BOOL; overload; stdcall; external 'kernel32.dll' name 'EnumSystemCodePagesA';
+function lstrcmpA(lpString1: PSTR; lpString2: PSTR): Integer; overload; stdcall; external 'kernel32.dll' name 'lstrcmpA';
+function lstrcmpiA(lpString1: PSTR; lpString2: PSTR): Integer; overload; stdcall; external 'kernel32.dll' name 'lstrcmpiA';
+function lstrcpynA(lpString1: PSTR; lpString2: PSTR; iMaxLength: Integer): PSTR; overload; stdcall; external 'kernel32.dll' name 'lstrcpynA';
+function lstrcpyA(lpString1: PSTR; lpString2: PSTR): PSTR; overload; stdcall; external 'kernel32.dll' name 'lstrcpyA';
+function lstrcatA(lpString1: PSTR; lpString2: PSTR): PSTR; overload; stdcall; external 'kernel32.dll' name 'lstrcatA';
+function lstrlenA(lpString: PSTR): Integer; overload; stdcall; external 'kernel32.dll' name 'lstrlenA';
 
 implementation
 

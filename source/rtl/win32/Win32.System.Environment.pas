@@ -222,6 +222,15 @@ function EnclaveUsesAttestedKeys: ByteBool; overload; stdcall; external 'vertdll
 function EnclaveRestrictContainingProcessAccess(RestrictAccess: BOOL; PreviouslyRestricted: PBOOL = nil): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveRestrictContainingProcessAccess';
 function EnclaveCopyIntoEnclave(EnclaveAddress: Pointer; UnsecureAddress: Pointer; NumberOfBytes: NativeUInt): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveCopyIntoEnclave';
 function EnclaveCopyOutOfEnclave(UnsecureAddress: Pointer; EnclaveAddress: Pointer; NumberOfBytes: NativeUInt): HRESULT; overload; stdcall; external 'vertdll.dll' name 'EnclaveCopyOutOfEnclave';
+function GetCommandLineA: PSTR; overload; stdcall; external 'kernel32.dll' name 'GetCommandLineA';
+function GetEnvironmentVariableA(lpName: PSTR; lpBuffer: PSTR; nSize: Cardinal): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetEnvironmentVariableA';
+function SetEnvironmentVariableA(lpName: PSTR; lpValue: PSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetEnvironmentVariableA';
+function ExpandEnvironmentStringsA(lpSrc: PSTR; lpDst: PSTR; nSize: Cardinal): Cardinal; overload; stdcall; external 'kernel32.dll' name 'ExpandEnvironmentStringsA';
+function SetCurrentDirectoryA(lpPathName: PSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetCurrentDirectoryA';
+function GetCurrentDirectoryA(nBufferLength: Cardinal; lpBuffer: PSTR): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetCurrentDirectoryA';
+function NeedCurrentDirectoryForExePathA(ExeName: PSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'NeedCurrentDirectoryForExePathA';
+function ExpandEnvironmentStringsForUserA(hToken: HANDLE; lpSrc: PSTR; lpDest: PSTR; dwSize: Cardinal): BOOL; overload; stdcall; external 'userenv.dll' name 'ExpandEnvironmentStringsForUserA';
+function LoadEnclaveImageA(lpEnclaveAddress: Pointer; lpImageName: PSTR): BOOL; overload; stdcall; external 'api-ms-win-core-enclave-l1-1-1.dll' name 'LoadEnclaveImageA';
 
 implementation
 

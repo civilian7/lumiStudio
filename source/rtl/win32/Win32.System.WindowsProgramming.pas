@@ -31,6 +31,9 @@ function OpenMutexA(dwDesiredAccess: Cardinal; bInheritHandle: BOOL; lpName: PST
 function OpenSemaphoreA(dwDesiredAccess: Cardinal; bInheritHandle: BOOL; lpName: PSTR): HANDLE; overload; stdcall; external 'kernel32.dll' name 'OpenSemaphoreA';
 function GetComputerNameW(lpBuffer: PWSTR; nSize: PCardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetComputerNameW';
 function GetUserNameW(lpBuffer: PWSTR; pcbBuffer: PCardinal): BOOL; overload; stdcall; external 'advapi32.dll' name 'GetUserNameW';
+function SetEnvironmentStringsA(NewEnvironment: PSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetEnvironmentStringsA';
+function GetComputerNameA(lpBuffer: PSTR; nSize: PCardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetComputerNameA';
+function GetUserNameA(lpBuffer: PSTR; pcbBuffer: PCardinal): BOOL; overload; stdcall; external 'advapi32.dll' name 'GetUserNameA';
 
 implementation
 

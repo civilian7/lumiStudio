@@ -60,6 +60,7 @@ type
   PINIT_ONCE = Win32.Core.Shell.PINIT_ONCE;
   PIO_COUNTERS = Win32.Core.Shell.PIO_COUNTERS;
   PPEB_LDR_DATA = Win32.Core.Shell.PPEB_LDR_DATA;
+  PSTARTUPINFOA = Win32.Core.Shell.PSTARTUPINFOA;
   PSTARTUPINFOW = Win32.Core.Shell.PSTARTUPINFOW;
   PREASON_CONTEXT = Win32.Core.Shell.PREASON_CONTEXT;
   PCONDITION_VARIABLE = Win32.Core.Shell.PCONDITION_VARIABLE;
@@ -1024,6 +1025,24 @@ function GetNumaNodeProcessorMask(aNode: Byte; out ProcessorMask: UInt64): BOOL;
 function GetNumaAvailableMemoryNode(aNode: Byte; out AvailableBytes: UInt64): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetNumaAvailableMemoryNode';
 function GetNumaAvailableMemoryNodeEx(aNode: Word; out AvailableBytes: UInt64): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetNumaAvailableMemoryNodeEx';
 function GetNumaProximityNode(ProximityId: Cardinal; out NodeNumber: Byte): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetNumaProximityNode';
+function CreateEventA(lpEventAttributes: PSECURITY_ATTRIBUTES; bManualReset: BOOL; bInitialState: BOOL; lpName: PSTR): HANDLE; overload; stdcall; external 'kernel32.dll' name 'CreateEventA';
+function OpenEventA(dwDesiredAccess: SYNCHRONIZATION_ACCESS_RIGHTS; bInheritHandle: BOOL; lpName: PSTR): HANDLE; overload; stdcall; external 'kernel32.dll' name 'OpenEventA';
+function OpenWaitableTimerA(dwDesiredAccess: Cardinal; bInheritHandle: BOOL; lpTimerName: PSTR): HANDLE; overload; stdcall; external 'kernel32.dll' name 'OpenWaitableTimerA';
+function CreateMutexExA(lpMutexAttributes: PSECURITY_ATTRIBUTES; lpName: PSTR; dwFlags: Cardinal; dwDesiredAccess: Cardinal): HANDLE; overload; stdcall; external 'kernel32.dll' name 'CreateMutexExA';
+function CreateEventExA(lpEventAttributes: PSECURITY_ATTRIBUTES; lpName: PSTR; dwFlags: CREATE_EVENT; dwDesiredAccess: Cardinal): HANDLE; overload; stdcall; external 'kernel32.dll' name 'CreateEventExA';
+function CreateSemaphoreExA(lpSemaphoreAttributes: PSECURITY_ATTRIBUTES; lInitialCount: Integer; lMaximumCount: Integer; lpName: PSTR; dwFlags: Cardinal; dwDesiredAccess: Cardinal): HANDLE; overload; stdcall; external 'kernel32.dll' name 'CreateSemaphoreExA';
+function CreateWaitableTimerExA(lpTimerAttributes: PSECURITY_ATTRIBUTES; lpTimerName: PSTR; dwFlags: Cardinal; dwDesiredAccess: Cardinal): HANDLE; overload; stdcall; external 'kernel32.dll' name 'CreateWaitableTimerExA';
+function CreateWaitableTimerA(lpTimerAttributes: PSECURITY_ATTRIBUTES; bManualReset: BOOL; lpTimerName: PSTR): HANDLE; overload; stdcall; external 'kernel32.dll' name 'CreateWaitableTimerA';
+function CreateProcessA(lpApplicationName: PSTR; lpCommandLine: PSTR; lpProcessAttributes: PSECURITY_ATTRIBUTES; lpThreadAttributes: PSECURITY_ATTRIBUTES; bInheritHandles: BOOL; dwCreationFlags: PROCESS_CREATION_FLAGS; lpEnvironment: Pointer; lpCurrentDirectory: PSTR; constref lpStartupInfo: STARTUPINFOA; out lpProcessInformation: PROCESS_INFORMATION): BOOL; overload; stdcall; external 'kernel32.dll' name 'CreateProcessA';
+procedure GetStartupInfoA(out lpStartupInfo: STARTUPINFOA); overload; stdcall; external 'kernel32.dll' name 'GetStartupInfoA';
+function CreateProcessAsUserA(hToken: HANDLE; lpApplicationName: PSTR; lpCommandLine: PSTR; lpProcessAttributes: PSECURITY_ATTRIBUTES; lpThreadAttributes: PSECURITY_ATTRIBUTES; bInheritHandles: BOOL; dwCreationFlags: PROCESS_CREATION_FLAGS; lpEnvironment: Pointer; lpCurrentDirectory: PSTR; constref lpStartupInfo: STARTUPINFOA; out lpProcessInformation: PROCESS_INFORMATION): BOOL; overload; stdcall; external 'advapi32.dll' name 'CreateProcessAsUserA';
+function CreatePrivateNamespaceA(lpPrivateNamespaceAttributes: PSECURITY_ATTRIBUTES; lpBoundaryDescriptor: Pointer; lpAliasPrefix: PSTR): HANDLE; overload; stdcall; external 'kernel32.dll' name 'CreatePrivateNamespaceA';
+function OpenPrivateNamespaceA(lpBoundaryDescriptor: Pointer; lpAliasPrefix: PSTR): HANDLE; overload; stdcall; external 'kernel32.dll' name 'OpenPrivateNamespaceA';
+function CreateBoundaryDescriptorA(Name: PSTR; Flags: Cardinal): HANDLE; overload; stdcall; external 'kernel32.dll' name 'CreateBoundaryDescriptorA';
+function AvSetMmThreadCharacteristicsA(TaskName: PSTR; TaskIndex: PCardinal): AVRT_TASK_HANDLE; overload; stdcall; external 'avrt.dll' name 'AvSetMmThreadCharacteristicsA';
+function AvSetMmMaxThreadCharacteristicsA(FirstTask: PSTR; SecondTask: PSTR; TaskIndex: PCardinal): AVRT_TASK_HANDLE; overload; stdcall; external 'avrt.dll' name 'AvSetMmMaxThreadCharacteristicsA';
+function AvRtCreateThreadOrderingGroupExA(out aContext: AVRT_THREAD_ORDERING_GROUP_HANDLE; Period: PInt64; var ThreadOrderingGuid: TGUID; Timeout: PInt64; TaskName: PSTR): BOOL; overload; stdcall; external 'avrt.dll' name 'AvRtCreateThreadOrderingGroupExA';
+function QueryFullProcessImageNameA(hProcess: HANDLE; dwFlags: PROCESS_NAME_FORMAT; lpExeName: PSTR; lpdwSize: PCardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'QueryFullProcessImageNameA';
 
 implementation
 

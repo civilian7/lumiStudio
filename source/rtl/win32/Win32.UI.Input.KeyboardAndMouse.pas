@@ -720,6 +720,13 @@ function IsWindowEnabled(aHWnd: HWND): BOOL; overload; stdcall; external 'user32
 function DragDetect(aHwnd: HWND; pt: TPoint): BOOL; overload; stdcall; external 'user32.dll' name 'DragDetect';
 function SetActiveWindow(aHWnd: HWND): HWND; overload; stdcall; external 'user32.dll' name 'SetActiveWindow';
 function BlockInput(fBlockIt: BOOL): BOOL; overload; stdcall; external 'user32.dll' name 'BlockInput';
+function LoadKeyboardLayoutA(pwszKLID: PSTR; Flags: ACTIVATE_KEYBOARD_LAYOUT_FLAGS): HKL; overload; stdcall; external 'user32.dll' name 'LoadKeyboardLayoutA';
+function GetKeyboardLayoutNameA(pwszKLID: PSTR): BOOL; overload; stdcall; external 'user32.dll' name 'GetKeyboardLayoutNameA';
+function GetKeyNameTextA(aLParam: Integer; lpString: PSTR; cchSize: Integer): Integer; overload; stdcall; external 'user32.dll' name 'GetKeyNameTextA';
+function VkKeyScanA(ch: AnsiChar): SmallInt; overload; stdcall; external 'user32.dll' name 'VkKeyScanA';
+function VkKeyScanExA(ch: AnsiChar; dwhkl: HKL): SmallInt; overload; stdcall; external 'user32.dll' name 'VkKeyScanExA';
+function MapVirtualKeyA(uCode: Cardinal; uMapType: MAP_VIRTUAL_KEY_TYPE): Cardinal; overload; stdcall; external 'user32.dll' name 'MapVirtualKeyA';
+function MapVirtualKeyExA(uCode: Cardinal; uMapType: MAP_VIRTUAL_KEY_TYPE; dwhkl: HKL): Cardinal; overload; stdcall; external 'user32.dll' name 'MapVirtualKeyExA';
 
 implementation
 

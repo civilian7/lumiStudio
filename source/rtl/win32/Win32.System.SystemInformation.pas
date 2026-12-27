@@ -37,8 +37,10 @@ type
   PFIRMWARE_TYPE = Win32.Core.Shell.PFIRMWARE_TYPE;
   PGROUP_AFFINITY = Win32.Core.Shell.PGROUP_AFFINITY;
   PMEMORYSTATUSEX = Win32.Core.Shell.PMEMORYSTATUSEX;
+  POSVERSIONINFOA = Win32.Core.Shell.POSVERSIONINFOA;
   POSVERSIONINFOW = Win32.Core.Shell.POSVERSIONINFOW;
   POS_PRODUCT_TYPE = Win32.Core.Shell.POS_PRODUCT_TYPE;
+  POSVERSIONINFOEXA = Win32.Core.Shell.POSVERSIONINFOEXA;
   POSVERSIONINFOEXW = Win32.Core.Shell.POSVERSIONINFOEXW;
   PIMAGE_FILE_MACHINE = Win32.Core.Shell.PIMAGE_FILE_MACHINE;
   PDEVICEFAMILYINFOENUM = Win32.Core.Shell.PDEVICEFAMILYINFOENUM;
@@ -630,6 +632,15 @@ procedure GlobalMemoryStatus(out lpBuffer: MEMORYSTATUS); overload; stdcall; ext
 function GetSystemDEPPolicy: DEP_SYSTEM_POLICY_TYPE; overload; stdcall; external 'kernel32.dll' name 'GetSystemDEPPolicy';
 function GetFirmwareType(var FirmwareType: FIRMWARE_TYPE): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetFirmwareType';
 function VerifyVersionInfoW(var lpVersionInformation: OSVERSIONINFOEXW; dwTypeMask: VER_FLAGS; dwlConditionMask: UInt64): BOOL; overload; stdcall; external 'kernel32.dll' name 'VerifyVersionInfoW';
+function GetSystemDirectoryA(lpBuffer: PSTR; uSize: Cardinal): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetSystemDirectoryA';
+function GetSystemWindowsDirectoryA(lpBuffer: PSTR; uSize: Cardinal): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetSystemWindowsDirectoryA';
+function GetComputerNameExA(NameType: COMPUTER_NAME_FORMAT; lpBuffer: PSTR; nSize: PCardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetComputerNameExA';
+function SetComputerNameExA(NameType: COMPUTER_NAME_FORMAT; lpBuffer: PSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetComputerNameExA';
+function GetVersionExA(var lpVersionInformation: OSVERSIONINFOA): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetVersionExA';
+function SetComputerNameA(lpComputerName: PSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetComputerNameA';
+function GetSystemWow64DirectoryA(lpBuffer: PSTR; uSize: Cardinal): Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetSystemWow64DirectoryA';
+function GetSystemWow64Directory2A(lpBuffer: PSTR; uSize: Cardinal; ImageFileMachineType: IMAGE_FILE_MACHINE): Cardinal; overload; stdcall; external 'api-ms-win-core-wow64-l1-1-1.dll' name 'GetSystemWow64Directory2A';
+function VerifyVersionInfoA(var lpVersionInformation: OSVERSIONINFOEXA; dwTypeMask: VER_FLAGS; dwlConditionMask: UInt64): BOOL; overload; stdcall; external 'kernel32.dll' name 'VerifyVersionInfoA';
 
 implementation
 

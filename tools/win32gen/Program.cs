@@ -239,6 +239,8 @@ sealed class Config
     /// the base's fields are written in their place, as Delphi's records have them. The value is the padding MSVC
     /// has behind the base ("" for none).
     public Dictionary<string, string> InlineBase { get; set; } = new();
+    /// Namespaces whose W functions bring their A function with them (DeleteFileA beside DeleteFileW).
+    public List<string> AnsiNamespaces { get; set; } = new();
 }
 
 sealed class AlignFix
@@ -487,6 +489,7 @@ sealed class Gen
         foreach (var inc in C.Include)
             if (inc.StartsWith("Windows.Win32.")) includedNamespaces.Add(inc); else symbols.Add(inc);
         var found = new HashSet<string>(StringComparer.Ordinal);
+        var ansiPartners = new Dictionary<string, MethodDefinitionHandle>(StringComparer.Ordinal);   // by the W name
 
         foreach (var h in R.TypeDefinitions)
         {
@@ -510,6 +513,7 @@ sealed class Gen
                         WantSignature(md);
                         found.Add(mn);
                     }
+                    else if (IsAnsi(md) && mn.EndsWith('A') && C.AnsiNamespaces.Contains(ns)) ansiPartners[mn[..^1] + "W"] = mh;
                 }
                 foreach (var fh in t.GetFields())
                 {
@@ -531,6 +535,16 @@ sealed class Gen
                 found.Add(name);
             }
         }
+        // the A functions of the W ones that are taken (one without its W stays out: name it in "include")
+        int partners = 0;
+        foreach (var mh in functions.ToList())
+            if (ansiPartners.TryGetValue(R.GetString(R.GetMethodDefinition(mh).Name), out var ansi))
+            {
+                functions.Add(ansi);
+                WantSignature(R.GetMethodDefinition(ansi));
+                partners++;
+            }
+        report.AppendLine($"ANSI functions beside their W ones: {partners}");
         foreach (var s in symbols)
             if (!found.Contains(s)) report.AppendLine("not found: " + s);
         while (work.Count > 0) Visit(work.Dequeue());
@@ -1683,7 +1697,12 @@ sealed class Gen
             // Forms that differ only in their defaults are one
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var forms = new List<string> { plainSig, delphiSig, delphiNilSig, pointerSig, mixedSig, mixedNilSig };
-            if (C.DelphiParamTypes.TryGetValue(R.GetString(md.Name), out var given))
+            // (listed for the W function: the A one beside it has the form too, with its characters)
+            var listed = R.GetString(md.Name);
+            if (!C.DelphiParamTypes.TryGetValue(listed, out var given) && IsAnsi(md) && listed.EndsWith('A')
+                && C.DelphiParamTypes.TryGetValue(listed[..^1] + "W", out var wide))
+                given = wide.ToDictionary(p => p.Key, p => p.Value.Replace("PWideChar", "PAnsiChar"));
+            if (given != null)
             {
                 pointerForm = true; paramTypes = given;
                 forms.Add(Signature(md, sig, d.Name, false, out _, d.Uses));

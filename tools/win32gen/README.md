@@ -68,11 +68,17 @@ that uses both - `Winapi.Windows` passes them all on - calls the function.
 `Win32.Delphi` has Delphi's spelling of those constants (`_EXTTEXTOUT`,
 `_ENDDOC`, `_MOUSE_EVENT`).
 
+`ansiNamespaces` lists the namespaces whose W functions bring their A function
+with them (`DeleteFileA` beside `DeleteFileW`), as Delphi's `Winapi.Windows`
+declares them; elsewhere name the A function in `include`. An A function gets the
+same Delphi forms as its W one (`GetTextExtentPoint32A` with `out TSize` and with
+`PSize`). The name without a letter is the W function always.
+
 `delphiParamTypes` in `win32gen.json` adds a form of a function with a parameter
 of another type, where Delphi's `Winapi.Windows` declares one beside the SDK's
 (`EnumFonts` with a pointer for its data: `EnumFonts(DC, nil, @Proc, Pointer(Self))`);
 a type with `const` before it is taken by reference (`EnumEnhMetaFile` with the
-rectangle itself).
+rectangle itself). What is listed for a W function holds for its A one.
 
 `delphiTags` lists the C structure tags Delphi's units declare beside the
 structure's name (`tagENHMETARECORD`).

@@ -2273,6 +2273,7 @@ function RemoveVectoredExceptionHandler(aHandle: Pointer): Cardinal; overload; s
 function AddVectoredContinueHandler(First: Cardinal; Handler: PVECTORED_EXCEPTION_HANDLER): Pointer; overload; stdcall; external 'kernel32.dll' name 'AddVectoredContinueHandler';
 function RemoveVectoredContinueHandler(aHandle: Pointer): Cardinal; overload; stdcall; external 'kernel32.dll' name 'RemoveVectoredContinueHandler';
 procedure RaiseFailFastException(pExceptionRecord: PEXCEPTION_RECORD; pContextRecord: PCONTEXT; dwFlags: Cardinal); overload; stdcall; external 'kernel32.dll' name 'RaiseFailFastException';
+procedure FatalAppExitA(uAction: Cardinal; lpMessageText: PSTR); overload; stdcall; external 'kernel32.dll' name 'FatalAppExitA';
 procedure FatalAppExitW(uAction: Cardinal; lpMessageText: PWSTR); overload; stdcall; external 'kernel32.dll' name 'FatalAppExitW';
 function GetThreadErrorMode: Cardinal; overload; stdcall; external 'kernel32.dll' name 'GetThreadErrorMode';
 function SetThreadErrorMode(dwNewMode: THREAD_ERROR_MODE; lpOldMode: PTHREAD_ERROR_MODE = nil): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetThreadErrorMode';
@@ -2440,6 +2441,7 @@ function GetThreadSelectorEntry(hThread: HANDLE; dwSelector: Cardinal; out lpSel
 function Wow64GetThreadSelectorEntry(hThread: HANDLE; dwSelector: Cardinal; out lpSelectorEntry: WOW64_LDT_ENTRY): BOOL; overload; stdcall; external 'kernel32.dll' name 'Wow64GetThreadSelectorEntry';
 function DebugSetProcessKillOnExit(KillOnExit: BOOL): BOOL; overload; stdcall; external 'kernel32.dll' name 'DebugSetProcessKillOnExit';
 function DebugBreakProcess(Process: HANDLE): BOOL; overload; stdcall; external 'kernel32.dll' name 'DebugBreakProcess';
+function FormatMessageA(dwFlags: FORMAT_MESSAGE_OPTIONS; lpSource: Pointer; dwMessageId: Cardinal; dwLanguageId: Cardinal; lpBuffer: PSTR; nSize: Cardinal; Arguments: PPAnsiChar = nil): Cardinal; overload; stdcall; external 'kernel32.dll' name 'FormatMessageA';
 function FormatMessageW(dwFlags: FORMAT_MESSAGE_OPTIONS; lpSource: Pointer; dwMessageId: Cardinal; dwLanguageId: Cardinal; lpBuffer: PWSTR; nSize: Cardinal; Arguments: PPAnsiChar = nil): Cardinal; overload; stdcall; external 'kernel32.dll' name 'FormatMessageW';
 function CopyContext(var Destination: CONTEXT; ContextFlags: CONTEXT_FLAGS; constref Source: CONTEXT): BOOL; overload; stdcall; external 'kernel32.dll' name 'CopyContext';
 function InitializeContext(Buffer: Pointer; ContextFlags: CONTEXT_FLAGS; aContext: PPCONTEXT; ContextLength: PCardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'InitializeContext';

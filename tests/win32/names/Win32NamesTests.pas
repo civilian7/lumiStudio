@@ -41,6 +41,14 @@ type
     { Winapi.RichEdit was not there (2026-12-26) }
     procedure RichEditRecords;
     procedure RichEditConstants;
+    { DeleteFileA, GetTextExtentPoint32A and most of the ANSI functions were not there (2026-12-27) }
+    procedure AnsiFiles;
+    procedure AnsiText;
+    procedure AnsiWindows;
+    procedure AnsiRegistry;
+    procedure AnsiProcess;
+    { the name without a letter is the W function's still }
+    procedure PlainNamesAreWide;
   end;
 
   { a parameter named as its type, as the SDK's headers have it }
@@ -99,6 +107,126 @@ begin
   Chk.AreEqual(160, Integer(PByte(@Phrase.pSML) - PByte(@Phrase)), 'SPPHRASE');
   var Heard: SPRECORESULTINFOEX;
   Chk.AreEqual(80, Integer(PByte(@Heard.ullStreamTimeStart) - PByte(@Heard)), 'SPRECORESULTINFOEX');
+end;
+
+procedure TWin32NamesTests.AnsiFiles;
+begin
+  var Folder: array[0..MAX_PATH] of AnsiChar;
+  Chk.IsTrue(GetTempPathA(MAX_PATH, Folder) > 0, 'GetTempPathA');
+  var FileName: array[0..MAX_PATH] of AnsiChar;
+  Chk.IsTrue(GetTempFileNameA(Folder, 'lmi', 0, FileName) <> 0, 'GetTempFileNameA');
+
+  var Found: TWin32FindDataA;
+  var Search := FindFirstFileA(FileName, Found);
+  Chk.IsTrue(Search <> INVALID_HANDLE_VALUE, 'FindFirstFileA');
+  Chk.IsFalse(FindNextFileA(Search, Found), 'FindNextFileA');
+  FindClose(Search);
+  Search := FindFirstFileA(FileName, @Found);
+  Chk.IsTrue(Search <> INVALID_HANDLE_VALUE, 'FindFirstFileA, by its address');
+  FindClose(Search);
+
+  var Name: AnsiString := AnsiString(FileName);
+  var Copied: AnsiString := Name + '.copy';
+  Chk.IsTrue(CopyFileA(PAnsiChar(Name), PAnsiChar(Copied), True), 'CopyFileA');
+  Chk.IsTrue(MoveFileExA(PAnsiChar(Copied), PAnsiChar(Name), MOVEFILE_REPLACE_EXISTING), 'MoveFileExA');
+  Chk.IsTrue(DeleteFileA(PAnsiChar(Name)), 'DeleteFileA');
+  Chk.IsFalse(DeleteFileA(FileName), 'it is gone');
+
+  var FilePart: PAnsiChar;
+  Chk.IsTrue(GetFullPathNameA('here.txt', MAX_PATH, Folder, FilePart) > 0, 'GetFullPathNameA');
+  Chk.AreEqual('here.txt', string(AnsiString(FilePart)), 'its name');
+end;
+
+procedure TWin32NamesTests.AnsiText;
+begin
+  var Context := CreateCompatibleDC(0);
+  try
+    var Text: AnsiString := 'Lumi';
+    var ByReference, ByAddress, Wide: TSize;
+    Chk.IsTrue(GetTextExtentPoint32A(Context, PAnsiChar(Text), Length(Text), ByReference), 'out TSize');
+    Chk.IsTrue(GetTextExtentPoint32A(Context, PAnsiChar(Text), Length(Text), @ByAddress), 'PSize');
+    Chk.IsTrue(GetTextExtentPoint32(Context, 'Lumi', 4, Wide), 'the W one');
+    Chk.AreEqual(Wide.cx, ByReference.cx, 'the same width');
+    Chk.AreEqual(Wide.cx, ByAddress.cx, 'and by its address');
+
+    var Metrics: TTextMetricA;
+    Chk.IsTrue(GetTextMetricsA(Context, Metrics), 'GetTextMetricsA');
+    var LogFont: TLogFontA;
+    FillChar(LogFont, SizeOf(LogFont), 0);
+    var Font := CreateFontIndirectA(LogFont);
+    Chk.IsTrue(Font <> 0, 'CreateFontIndirectA');
+    Chk.AreEqual(SizeOf(LogFont), GetObjectA(Font, SizeOf(LogFont), @LogFont), 'GetObjectA');
+    DeleteObject(Font);
+    var Area := TRect.Create(0, 0, 100, 100);
+    Chk.IsTrue(DrawTextA(Context, PAnsiChar(Text), -1, Area, DT_CALCRECT) > 0, 'DrawTextA');
+    Chk.IsTrue(ExtTextOutA(Context, 0, 0, 0, nil, PAnsiChar(Text), Length(Text), nil), 'ExtTextOutA');
+  finally
+    DeleteDC(Context);
+  end;
+end;
+
+procedure TWin32NamesTests.AnsiWindows;
+begin
+  var Window := CreateWindowExA(0, 'STATIC', 'before', WS_POPUP, 0, 0, 10, 10, 0, 0, HInstance, nil);
+  Chk.IsTrue(Window <> 0, 'CreateWindowExA');
+  try
+    Chk.IsTrue(SetWindowTextA(Window, 'after'), 'SetWindowTextA');
+    var Text: array[0..63] of AnsiChar;
+    Chk.AreEqual(5, GetWindowTextA(Window, Text, Length(Text)), 'GetWindowTextA');
+    Chk.AreEqual('after', string(AnsiString(Text)));
+    Chk.IsTrue(GetClassNameA(Window, Text, Length(Text)) > 0, 'GetClassNameA');
+    var ClassInfo: TWndClassA;
+    Chk.IsTrue(GetClassInfoA(0, 'STATIC', ClassInfo), 'GetClassInfoA');
+    Chk.IsTrue(PostMessageA(Window, WM_NULL, 0, 0), 'PostMessageA');
+    var Message: TMsg;
+    Chk.IsTrue(PeekMessageA(Message, Window, WM_NULL, WM_NULL, PM_REMOVE), 'PeekMessageA');
+    Chk.IsTrue(FindWindowA('no such class', nil) = 0, 'FindWindowA with nil');
+  finally
+    DestroyWindow(Window);
+  end;
+end;
+
+procedure TWin32NamesTests.AnsiRegistry;
+begin
+  { read only }
+  var Key: HKEY;
+  Chk.AreEqual(ERROR_SUCCESS, RegOpenKeyExA(HKEY_LOCAL_MACHINE, 'SOFTWARE\Microsoft\Windows NT\CurrentVersion', 0, KEY_READ, Key),
+    'RegOpenKeyExA');
+  try
+    var Kind, Size: DWORD;
+    Chk.AreEqual(ERROR_SUCCESS, RegQueryValueExA(Key, 'SystemRoot', nil, @Kind, nil, @Size), 'the size alone: nil');
+    var Value: AnsiString;
+    SetLength(Value, Size);
+    Chk.AreEqual(ERROR_SUCCESS, RegQueryValueExA(Key, 'SystemRoot', nil, @Kind, PByte(PAnsiChar(Value)), @Size), 'RegQueryValueExA');
+    Chk.AreEqual(Integer(REG_SZ), Integer(Kind), 'a text');
+  finally
+    RegCloseKey(Key);
+  end;
+end;
+
+procedure TWin32NamesTests.AnsiProcess;
+begin
+  Chk.IsTrue(GetModuleHandleA(nil) = GetModuleHandle(nil), 'GetModuleHandleA with nil');
+  Chk.IsTrue(LoadLibraryA('kernel32.dll') <> 0, 'LoadLibraryA');
+  var Name: array[0..255] of AnsiChar;
+  var Size: DWORD := Length(Name);
+  Chk.IsTrue(GetUserNameA(Name, Size), 'GetUserNameA');
+  var Event := CreateEventA(nil, True, False, nil);
+  Chk.IsTrue(Event <> 0, 'CreateEventA with nil');
+  CloseHandle(Event);
+
+  var Startup := Default(TStartupInfoA);
+  Startup.cb := SizeOf(Startup);
+  var Process: TProcessInformation;
+  Chk.IsFalse(CreateProcessA('no such program', nil, nil, nil, False, 0, nil, nil, Startup, Process), 'CreateProcessA');
+end;
+
+procedure TWin32NamesTests.PlainNamesAreWide;
+begin
+  var Text: string := '한글';
+  Chk.AreEqual(2, lstrlen(PChar(Text)), 'lstrlen');
+  Chk.IsFalse(DeleteFile(PChar(Text + '?')), 'DeleteFile');
+  Chk.IsTrue(GetModuleHandle('kernel32.dll') = GetModuleHandleW('kernel32.dll'), 'GetModuleHandle');
 end;
 
 procedure TWin32NamesTests.TempFileName;
