@@ -436,6 +436,7 @@ type
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
     procedure SetIconOptions(AValue: TIconOptions);
   protected
+    function StandsFor: TCommonControlKind; override;
     { ---- 델파이 TListView 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다.
       BorderStyle 은 TBorderedControl 의 것(Border.Visible) ---- }
     /// <summary>항목 앞의 체크 상자 — <see cref="ShowCheckBoxes"/> 의 델파이 이름.</summary>
@@ -1196,6 +1197,11 @@ end;
 procedure TCustomListView.SetIconOptions(AValue: TIconOptions);
 begin
   FIconOptions.Assign(AValue);
+end;
+
+function TCustomListView.StandsFor: TCommonControlKind;
+begin
+  Result := cckListView;
 end;
 
 constructor TCustomListView.Create(AOwner: TComponent);

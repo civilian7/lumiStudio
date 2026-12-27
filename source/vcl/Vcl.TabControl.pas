@@ -246,6 +246,7 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure ThemeChanged; override;
     { TCM_HITTEST, when no message method of a derived class took it }
+    function StandsFor: TCommonControlKind; override;
     procedure DefaultHandler(var AMessage); override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -1309,6 +1310,11 @@ begin
   end;
 
   AnswerPartHint(AMsg, LHint, TabRect(LIndex));
+end;
+
+function TCustomTabControl.StandsFor: TCommonControlKind;
+begin
+  Result := cckTab;
 end;
 
 procedure TCustomTabControl.DefaultHandler(var AMessage);

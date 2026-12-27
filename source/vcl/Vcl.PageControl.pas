@@ -909,6 +909,7 @@ type
     procedure StopScrollRepeat;
   protected
     { TCM_HITTEST, when no message method of a derived class took it }
+    function StandsFor: TCommonControlKind; override;
     procedure DefaultHandler(var AMessage); override;
     /// <summary>디자인 중 그 점의 탭(시트).</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
@@ -5538,6 +5539,11 @@ begin
   var LLeft := GetTabScreenLeft(AIndex);
   var LTop := GetTabScreenTop(AIndex);
   Result := TabBarRectToClient(Rect(LLeft, LTop, LLeft + GetTabWidth(AIndex), LTop + GetTabRowHeight));
+end;
+
+function TPageControl.StandsFor: TCommonControlKind;
+begin
+  Result := cckTab;
 end;
 
 procedure TPageControl.DefaultHandler(var AMessage);

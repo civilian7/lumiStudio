@@ -630,6 +630,9 @@ type
   end;
   TGestureEvent = procedure(Sender: TObject; const EventInfo: TGestureEventInfo; var Handled: Boolean) of object;
 
+  { the common controls of Win32's whose messages ported code sends to the controls here (TCustomWinControl.StandsFor) }
+  TCommonControlKind = (cckNone, cckListView, cckTreeView, cckTab);
+
   TCustomWinControl = class(Vcl.Base.Controls.TControl)
     {$DEFINE CONTROL_SURFACE_DECL}
     {$I Vcl.VclSurface.inc}
@@ -674,6 +677,10 @@ type
     procedure CreateWnd; virtual;
     procedure DestroyWnd; virtual;
     procedure DefaultHandler(var Message); override;
+    { the common control of Win32's this one stands for. The messages of such a control are numbers from WM_USER on, an
+      application's own in any other control - so only its own control tells that one of them came and was not answered
+      (DefaultHandler) }
+    function StandsFor: TCommonControlKind; virtual;
     { ---- Delphi's virtual methods a ported control overrides ---- }
     { VCL: the window is made from Params (CreateWnd calls it). Here the control has no window of its own:
       the base does nothing, an override runs when the message window is first asked for. }
@@ -937,7 +944,7 @@ const
 implementation
 
 uses
-  Winapi.Imm,
+  Winapi.Imm, System.Log,
   Vcl.Base.Forms, Vcl.Ime;
 
 const
@@ -945,6 +952,8 @@ const
 
 var
   UtilityClassRegistered: Boolean;
+  { the class and message pairs TellUnanswered has told }
+  UnansweredTold: TStringList;
 
 { the control a message-only window stands for; nil for a real window }
 function WindowlessControlOf(AHandle: HWND): Vcl.Base.Controls.TControl;
@@ -2752,10 +2761,65 @@ begin
   Dispatch(Message);
 end;
 
+function TCustomWinControl.StandsFor: TCommonControlKind;
+begin
+  Result := cckNone;
+end;
+
+{ AMsg as one of a Win32 control's own messages: the beginning of its name; '' for any other }
+function ControlMessagePrefix(AControl: TCustomWinControl; AMsg: Cardinal): string;
+const
+  { the last are CB_GETCOMBOBOXINFO and LB_GETLISTBOXINFO }
+  CB_LAST = $0164;
+  LB_LAST = $01B2;
+  { LVM_FIRST, TVM_FIRST and TCM_FIRST (CommCtrl.h), 256 numbers for each }
+  FIRST_MESSAGES: array[TCommonControlKind] of Cardinal = (0, $1000, $1100, $1300);
+  PREFIXES: array[TCommonControlKind] of string = ('', 'LVM_', 'TVM_', 'TCM_');
+begin
+  Result := '';
+  if (AMsg >= CB_GETEDITSEL) and (AMsg <= CB_LAST) then
+    Exit('CB_');
+  if (AMsg >= LB_ADDSTRING) and (AMsg <= LB_LAST) then
+    Exit('LB_');
+
+  var Kind := AControl.StandsFor;
+  if (Kind <> cckNone) and (AMsg >= FIRST_MESSAGES[Kind]) and (AMsg <= FIRST_MESSAGES[Kind] + $FF) then
+    Result := PREFIXES[Kind];
+end;
+
+{ A message of a Win32 control's nobody answered: ported code goes on with a 0 it takes for an answer. For the developer,
+  not the person at the screen: a line in the log and one a debugger sees, once for a class and a message. }
+procedure TellUnanswered(AControl: TCustomWinControl; AMsg: Cardinal);
+begin
+  { UnansweredTold is gone: the program is ending }
+  if UnansweredTold = nil then
+    Exit;
+  var Prefix := ControlMessagePrefix(AControl, AMsg);
+  if Prefix = '' then
+    Exit;
+
+  { Perform may come from any thread }
+  TMonitor.Enter(UnansweredTold);
+  try
+    var Key := AControl.ClassName + ' ' + IntToStr(AMsg);
+    if UnansweredTold.IndexOf(Key) >= 0 then
+      Exit;
+    UnansweredTold.Add(Key);
+  finally
+    TMonitor.Exit(UnansweredTold);
+  end;
+
+  var Line := Format('%s "%s" does not answer the Win32 message %s... $%.4x: use the control''s properties and methods',
+    [AControl.ClassName, AControl.Name, Prefix, AMsg]);
+  TLog.Instance.Warn(Line, 'Controls');
+  OutputDebugStringW(PWideChar(UnicodeString(Line)));
+end;
+
 procedure TCustomWinControl.DefaultHandler(var Message);
 begin
   { no handler of the control's took it (ImeMessage asks) }
   FDefaultReached := True;
+  TellUnanswered(Self, TMessage(Message).Msg);
   with TMessage(Message) do
     if (FUtilityWindow <> 0) and (Msg < CM_BASE) then
       Result := DefWindowProcW(FUtilityWindow, Msg, WParam, LParam);
@@ -2877,9 +2941,12 @@ end;
 
 initialization
   Mouse := TMouse.Create;
+  UnansweredTold := TStringList.Create;
+  UnansweredTold.Sorted := True;
 
 finalization
   FreeAndNil(Mouse);
+  FreeAndNil(UnansweredTold);
   FreeAndNil(ActionClients);
   FreeAndNil(ScratchMargins);
   FreeAndNil(ScratchBrush);

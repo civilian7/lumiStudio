@@ -1,7 +1,7 @@
 program ItemMessagesTest;
 
 { TComboBox and TListBox beside Win32's combo and list boxes: the same messages, the same items and answers. And the
-  few messages of the tree and the tabs that are answered. }
+  few messages of the tree and the tabs that are answered, and what becomes of the rest. }
 
 {$APPTYPE CONSOLE}
 
@@ -9,7 +9,8 @@ program ItemMessagesTest;
 uses
   LumiTests,
   ItemMessagesTests,
-  TreeAndTabMessagesTests;
+  TreeAndTabMessagesTests,
+  UnansweredMessagesTests;
 {$ENDREGION}
 
 begin

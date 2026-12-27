@@ -991,6 +991,7 @@ type
     { TVM_EDITLABEL, when no message method of a derived class took it. There is no HTREEITEM here: LParam is the node
       itself, LPARAM(Node), and one that is not shown in the tree is refused. Result: the editor's Handle, 0 when the
       name is not edited (AllowNodeEdit). Win32's other TVM_ messages are not answered }
+    function StandsFor: TCommonControlKind; override;
     procedure DefaultHandler(var AMessage); override;
     /// <summary>
     ///   진행 중인 이름 편집을 끝냅니다. 편집 중이 아니면 아무 동작도 하지 않습니다.
@@ -3251,6 +3252,11 @@ begin
   FNodeEditor.Visible := True;
   FNodeEditor.SetFocus;
   FNodeEditor.SelectAll;
+end;
+
+function TCustomTreeView.StandsFor: TCommonControlKind;
+begin
+  Result := cckTreeView;
 end;
 
 procedure TCustomTreeView.DefaultHandler(var AMessage);
