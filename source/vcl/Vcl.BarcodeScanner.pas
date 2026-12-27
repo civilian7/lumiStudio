@@ -260,6 +260,7 @@ const
   BackControl = 1 shl 27;
 
   WM_SCANNED = WM_USER + 1;
+  WM_NEXT_BACK = WM_USER + 2;
   WM_CHANNEL_DATA = WM_USER + 2;
   WM_CHANNEL_STATE = WM_USER + 3;
   TimerId = 1;
@@ -289,6 +290,10 @@ type
     FDevices: TObjectList<TDeviceScan>;
     FExpected: TList<TExpectedKey>;
     FScans: TQueue<TWaitingScan>;
+    { keys on their way back, from FNextBack on }
+    FBack: TArray<TKeyStroke>;
+    FNextBack: Integer;
+    FGivingBack: Boolean;
     FRawOn: Boolean;
     FLearner: TKeyLearner;
     FOnLearned: TProc<TScannerKeys>;
@@ -303,6 +308,8 @@ type
     procedure WndProc(var AMessage: TMessage);
     procedure AppMessage(var AMsg: MSG; var AHandled: Boolean);
     procedure GiveBack(const AKeys: TArray<TKeyStroke>);
+    procedure PostBack;
+    procedure GiveNextBack;
     procedure Scanned(const AText, ADevice: string; ALeftInField: Boolean);
     procedure DeliverOne;
     procedure ReadRaw(AInput: HRAWINPUT; ATime: Cardinal);
@@ -670,6 +677,8 @@ begin
   if FHook <> 0 then
     UnhookWindowsHookEx(FHook);
   FJudge.Reset;
+  while FNextBack < Length(FBack) do
+    PostBack;
   FreeAndNil(FLearner);
   StopRaw;
   if FWindow <> 0 then
@@ -697,7 +706,8 @@ end;
 
 function TKeyWatch.KeepsNothing: Boolean;
 begin
-  Result := FJudge.IsWiped and (not Assigned(FLearner) or FLearner.IsWiped) and (FScans.Count = 0);
+  Result := FJudge.IsWiped and (not Assigned(FLearner) or FLearner.IsWiped) and (FScans.Count = 0) and
+    (Length(FBack) = 0);
   for var Expected in FExpected do
     Result := Result and not Expected.IsScanner;
   for var Device in FDevices do
@@ -719,18 +729,45 @@ begin
   SetKeyboardState(@State[0]);
 end;
 
-{ posted messages are taken before what the keyboard has sent since: the order stays }
+{ posted messages are taken before what the keyboard has sent since: the order stays. One key at a time: the character of
+  a key is posted when the key is taken, and posted all at once an Enter among them was there before the letters typed
+  ahead of it - they came into the next field }
 procedure TKeyWatch.GiveBack(const AKeys: TArray<TKeyStroke>);
 begin
-  for var Key in AKeys do
+  if Length(AKeys) = 0 then
+    Exit;
+  { a copy: the judge wipes its own, and nil + AKeys would be that very array }
+  FBack := FBack + Copy(AKeys);
+  if not FGivingBack then
+    GiveNextBack;
+end;
+
+procedure TKeyWatch.PostBack;
+begin
+  var Key := FBack[FNextBack];
+  { nothing typed is kept longer than needed }
+  FBack[FNextBack] := Default(TKeyStroke);
+  Inc(FNextBack);
+  var Data := Key.Data or GivenBack;
+  if Key.Shift then
+    Data := Data or BackShift;
+  if Key.Control then
+    Data := Data or BackControl;
+  PostMessageW(Key.Window, Key.Message, Key.VirtualKey, Data);
+end;
+
+procedure TKeyWatch.GiveNextBack;
+begin
+  FGivingBack := FNextBack < Length(FBack);
+  if not FGivingBack then
   begin
-    var Data := Key.Data or GivenBack;
-    if Key.Shift then
-      Data := Data or BackShift;
-    if Key.Control then
-      Data := Data or BackControl;
-    PostMessageW(Key.Window, Key.Message, Key.VirtualKey, Data);
+    FBack := nil;
+    FNextBack := 0;
+    Exit;
   end;
+  PostBack;
+  { behind the key, before its character: the next key is behind both }
+  PostMessageW(FWindow, WM_NEXT_BACK, 0, 0);
 end;
 
 procedure TKeyWatch.Scanned(const AText, ADevice: string; ALeftInField: Boolean);
@@ -746,6 +783,12 @@ end;
 
 procedure TKeyWatch.DeliverOne;
 begin
+  { after what was typed before it }
+  if FGivingBack then
+  begin
+    PostMessageW(FWindow, WM_SCANNED, 0, 0);
+    Exit;
+  end;
   if FScans.Count = 0 then
     Exit;
   var Waiting := FScans.Dequeue;
@@ -769,6 +812,7 @@ begin
   try
     case AMessage.Msg of
       WM_SCANNED: DeliverOne;
+      WM_NEXT_BACK: GiveNextBack;
       WM_TIMER: Tick;
     else
       AMessage.Result := DefWindowProcW(FWindow, AMessage.Msg, AMessage.WParam, AMessage.LParam);

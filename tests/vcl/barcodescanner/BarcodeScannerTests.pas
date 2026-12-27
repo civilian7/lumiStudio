@@ -56,6 +56,8 @@ type
     procedure Register(const AId: string);
     procedure Stroke(AVirtualKey: Word; AUp: Boolean);
     procedure TypeText(const AText: string);
+    { each key with its character before the next one, as the keyboard's messages come }
+    procedure TypeSlowly(const AText: string);
     procedure Pump(AMilliseconds: Cardinal);
   protected
     procedure RunBare; override;
@@ -69,6 +71,8 @@ type
     procedure Registered_IntoAPasswordIsStillAScan;
     procedure Prefix_ScanIsNotTyped;
     procedure Prefix_EnterPressesNoButton;
+    procedure KeyEntry_ScanEnterDoesNotSave;
+    procedure KeyEntry_KeysGivenBackStayInOrder;
     procedure Prefix_OfAPersonComesBack;
     procedure Prefix_PasswordIsLeftAlone;
     procedure Speed_PasswordIsLeftAlone;
@@ -98,7 +102,8 @@ implementation
 const
   OnDesktop = 'Registered_ScanIsNotTyped,Registered_WhileComposingKorean,Registered_AmongTyping,' +
     'Registered_MessageBoxIsNotAnswered,Registered_IntoAPasswordIsStillAScan,Prefix_ScanIsNotTyped,' +
-    'Prefix_EnterPressesNoButton,Prefix_OfAPersonComesBack,Prefix_PasswordIsLeftAlone,Speed_PasswordIsLeftAlone,' +
+    'Prefix_EnterPressesNoButton,KeyEntry_ScanEnterDoesNotSave,' +
+    'KeyEntry_KeysGivenBackStayInOrder,Prefix_OfAPersonComesBack,Prefix_PasswordIsLeftAlone,Speed_PasswordIsLeftAlone,' +
     'Kept_NothingOfTyping,Two_FrontFormHears,Two_ModalFormHears,DataModule_HearsWhenTheFormHasNone,' +
     'Inactive_IsPlainTyping,Learn_FindsAndUses,Learn_EscapeEndsIt,Serial_ScansCome,Serial_SharedByForms,' +
     'Serial_ScannerMayGoWhileTelling,Network_BothWays,Pos_KindAndDevice,Pos_IsNotTakenUnasked,Keyboard_NotPlugged';
@@ -225,6 +230,15 @@ begin
   end;
 end;
 
+procedure TBarcodeScannerTests.TypeSlowly(const AText: string);
+begin
+  for var Letter in AText do
+  begin
+    TypeText(Letter);
+    Application.ProcessMessages;
+  end;
+end;
+
 procedure TBarcodeScannerTests.Registered_ScanIsNotTyped;
 begin
   Register(DeviceModel);
@@ -328,6 +342,46 @@ begin
   TypeText('<');
   Pump(50);
   Chk.AreEqual(1, FPressed, 'a person''s');
+end;
+
+procedure TBarcodeScannerTests.KeyEntry_ScanEnterDoesNotSave;
+begin
+  FForm.KeyEntry := keOn;
+  FScanner.Prefix := '`';
+  TypeText('`880123<<');
+  Pump(200);
+  Chk.AreEqual('[880123]', FScans);
+  Chk.IsTrue(FEdit.Focused, 'a scan taken by the component moves nothing');
+  Chk.AreEqual(0, FPressed);
+
+  { a scanner that is not set up types into the only field }
+  TypeSlowly('8801234567893<<');
+  Chk.AreEqual('[880123]', FScans, 'no scan of the component''s');
+  Chk.AreEqual('8801234567893', FEdit.Text);
+  Chk.IsFalse(FEdit.Focused, 'on to the button');
+  Chk.AreEqual(0, FPressed);
+
+  { and the next scan, onto that button }
+  Pump(200);
+  TypeSlowly('8801234567893<');
+  Chk.AreEqual(0, FPressed);
+  Pump(200);
+  TypeText('<');
+  Pump(50);
+  Chk.AreEqual(1, FPressed, 'a person''s');
+end;
+
+procedure TBarcodeScannerTests.KeyEntry_KeysGivenBackStayInOrder;
+begin
+  FForm.KeyEntry := keOn;
+  FScanner.Prefix := '`';
+  { too short for a scan: kept, then given back, with the Enter }
+  TypeText('`ab<');
+  Pump(300);
+  Chk.AreEqual('', FScans);
+  Chk.AreEqual('`ab', FEdit.Text, 'the letters before the Enter');
+  Chk.IsFalse(FEdit.Focused, 'then the Enter');
+  Chk.AreEqual(0, FPressed);
 end;
 
 procedure TBarcodeScannerTests.Prefix_OfAPersonComesBack;
