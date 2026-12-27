@@ -466,6 +466,9 @@ type
   TTestServices = class(TInterfacedObject, ITestServices)
     function List(ARefresh: WordBool): WideString; safecall;
     function Run(const AOnly: WideString): WideString; safecall;
+    function RunFailed: WideString; safecall;
+    procedure Stop; safecall;
+    function CreateTest(const APath: WideString; ALine: Integer; AData: WordBool): WideString; safecall;
   end;
 
   TThemeServices = class(TInterfacedObject, IThemeServices)
@@ -5569,6 +5572,46 @@ begin
     if AOnly <> '' then
       Args.S['only'] := string(AOnly);
     Answer := ExecuteCommand('test.run', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TTestServices.RunFailed: WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Answer := ExecuteCommand('test.runFailed', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+procedure TTestServices.Stop;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Answer := ExecuteCommand('test.stop', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+end;
+
+function TTestServices.CreateTest(const APath: WideString; ALine: Integer; AData: WordBool): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if APath <> '' then
+      Args.S['path'] := string(APath);
+    if ALine <> 0 then
+      Args.I['line'] := ALine;
+    Args.B['data'] := AData;
+    Answer := ExecuteCommand('test.create', Args.ToJSON(True));
   finally
     Args.Free;
   end;

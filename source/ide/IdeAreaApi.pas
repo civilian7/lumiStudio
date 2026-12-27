@@ -26,7 +26,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Json, Winapi.Windows, Vcl.Base.Forms, Vcl.Base.Dialogs, Vcl.Commands, System.Lang, IdeTypes, IdeStrings, IdeShell;
+  System.Json, Winapi.Windows, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.Base.Forms, Vcl.Base.Dialogs, Vcl.Commands, System.Lang, IdeTypes, IdeStrings, IdeShell;
 {$ENDREGION}
 
 type
@@ -51,27 +51,15 @@ begin
   var Shell := Self.Shell;
 
   { tests: what the Test Explorer knows }
-  var TestsDoc := function: TJsonObject
-    begin
-      var Tests := TJsonArray.Create;
-      for var Found in Shell.Testing.TestsFound do
-      begin
-        var Parts := Found.Split(['|']);
-        if Length(Parts) < 3 then
-          Continue;
-        var Outcome := Shell.Testing.TestResults.Values[Parts[1] + '.' + Parts[2]].Split(['|']);
-        Tests.Add(JsonObjectOf(['unit', Parts[0], 'class', Parts[1], 'method', Parts[2], 'status',
-          if Length(Outcome) > 0 then Outcome[0] else '', 'ms', if Length(Outcome) > 1 then StrToIntDef(Outcome[1], 0)
-          else 0, 'message', if Length(Outcome) > 2 then Outcome[2] else '']));
-      end;
-      Result := JsonObjectOf(['project', Shell.Testing.TestProjectFolder, 'tests', Tests]);
-    end;
   RegisterCommand('test.list', function: string begin Result := 'Tests and their last results'; end,
     procedure(ACall: TCommandCall)
     begin
       if ACall.ArgText('refresh', 'false') = 'true' then
+      begin
         Shell.Testing.RefreshTests;
-      ACall.ResultDoc := TestsDoc();
+        Shell.Testing.Wait;
+      end;
+      ACall.ResultDoc := Shell.Testing.ResultsDoc;
     end, 'run', '', '', '', Shell);
   RegisterCommand('test.run', function: string begin Result := 'Run tests'; end,
     procedure(ACall: TCommandCall)
@@ -79,7 +67,35 @@ begin
       if Shell.Testing.TestProjectFolder = '' then
         raise Exception.Create('no test project (a program of the group that uses LumiTests)');
       Shell.Testing.RunTests(ACall.ArgText('only'));
-      ACall.ResultDoc := TestsDoc();
+      Shell.Testing.Wait;
+      ACall.ResultDoc := Shell.Testing.ResultsDoc;
+    end, 'run', '', '', '', Shell);
+  RegisterCommand('test.runFailed', function: string begin Result := 'Run the tests that failed'; end,
+    procedure(ACall: TCommandCall)
+    begin
+      Shell.Testing.RunFailed;
+      Shell.Testing.Wait;
+      ACall.ResultDoc := Shell.Testing.ResultsDoc;
+    end, 'run', '', '', '', Shell);
+  RegisterCommand('test.stop', function: string begin Result := 'Stop the tests'; end,
+    procedure(ACall: TCommandCall) begin Shell.Testing.Stop; end, 'run', '', '', '', Shell);
+  { from a routine to its test, made when there is none; from a test to what it tests: the place it went to }
+  RegisterCommand('test.create', function: string begin Result := 'Go to a routine''s test, make it'; end,
+    procedure(ACall: TCommandCall)
+    begin
+      var Path := ACall.ArgText('path');
+      var Editor := if Path <> '' then Shell.OpenFile(Path) else Shell.ActiveEditor;
+      if Editor = nil then
+        raise Exception.Create('no source to test');
+      var Line := StrToIntDef(ACall.ArgText('line'), 0);
+      if Line > 0 then
+        Editor.TextPosition := GetPosition(1, Line - 1);
+      var Why := Shell.Testing.GoToTest(Editor, if ACall.ArgText('data', 'false') = 'true' then 2 else 1);
+      if Why <> '' then
+        raise Exception.Create(Why);
+      Editor := Shell.ActiveEditor;
+      ACall.ResultDoc := JsonObjectOf(['path', Shell.ModuleApi.PathOf(Editor), 'line', Editor.TextPosition.Line + 1, 'column',
+        Editor.TextPosition.Char]);
     end, 'run', '', '', '', Shell);
 
   { version control (git) }

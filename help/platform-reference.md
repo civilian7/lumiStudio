@@ -1072,6 +1072,7 @@ ones marked *style*.
 | A statement after `Exit`, `Break`, `Continue` or `raise` | `unreachable` | `LUMI4019` |
 | A Korean particle that depends on the value before it, written one way (`Name + '을 '`, `Format('%s이 ...')`): `JosaFormat` chooses | `josa` | `LUMI4020` |
 | Tests that never run: a class with `[Tests]` or `[Test]` methods, or a `TTestCase`, that the unit does not register; a `[Test]` that is not public; a public `TestXxx` without `[Test]` | `testNotRun` | `LUMI4021` |
+| A row `[TestData(...)]` that does not fit its method: another number of values, a text for a number or a number for a text | `testData` | `LUMI4022` |
 
 `// lumi:ignore LUMI4012 why` on the line, or alone on the line above, leaves a finding out. For a project, by code or
 kind: `.lumiproj` `"lint": {"disable": ["empty"], "enable": ["with"], "errors": ["LUMI4015"]}` - never reported,

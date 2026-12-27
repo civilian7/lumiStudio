@@ -670,12 +670,15 @@ Arguments: `name: type`, `?` when optional.
 | `run.debugTests` | Debug Tests |  |  |
 | `run.detach` | Detach From Program |  |  |
 | `run.evaluate` | Evaluate/Modify |  |  |
+| `run.failedTests` | Run Failed Tests |  |  |
 | `run.getParameters` | The run parameters |  |  |
+| `run.goToTest` | Go to or Make Test |  |  |
 | `run.inspect` | Inspect |  |  |
 | `run.parameters` | Parameters |  |  |
 | `run.pause` | Program Pause |  |  |
 | `run.profile` | Run with Profiler |  |  |
 | `run.programs` | Programs running (the ones this user may look into) |  | programs: array? |
+| `run.repeatTests` | Repeat Last Tests |  |  |
 | `run.reset` | Program Reset |  |  |
 | `run.run` | Run |  |  |
 | `run.runTests` | Run Tests |  |  |
@@ -684,6 +687,7 @@ Arguments: `name: type`, `?` when optional.
 | `run.start` | Run the program last built, without the debugger |  | program: string?, running: boolean?, pid: integer?, exitCode: integer?, parameters: string? |
 | `run.state` | The running program |  | program: string?, running: boolean?, pid: integer?, exitCode: integer?, parameters: string? |
 | `run.stepOver` | Step Over |  |  |
+| `run.stopTests` | Stop Tests |  |  |
 | `run.terminate` | End the running program |  |  |
 | `run.testAtCursor` | Run Test at Cursor |  |  |
 | `run.toCursor` | Run to Cursor |  |  |
@@ -746,8 +750,11 @@ Arguments: `name: type`, `?` when optional.
 
 | Method | Description | Arguments | Result |
 |---|---|---|---|
-| `test.list` | Tests and their last results | refresh: boolean? | project: string?, tests: array? |
-| `test.run` | Run tests (the test program built first) | only: string? | project: string?, tests: array? |
+| `test.create` | Go to the test of the routine at a line, made when there is none; from a test to what it tests | path: string?, line: integer?, data: boolean? | path: string?, line: integer?, column: integer? |
+| `test.list` | Tests and their last results | refresh: boolean? | project: string?, tests: array?, running: boolean?, buildFailed: array? |
+| `test.run` | Run tests (the test program built first) | only: string? | project: string?, tests: array?, running: boolean?, buildFailed: array? |
+| `test.runFailed` | Run the tests that failed last |  | project: string?, tests: array?, running: boolean?, buildFailed: array? |
+| `test.stop` | Stop the tests that run |  |  |
 
 | Event | Data |
 |---|---|

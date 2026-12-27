@@ -128,6 +128,32 @@ check(says(found, 'hollow checked nothing', severity='warning', code='LUMI0097')
 check(says(found, 'TSomeTests.Leaks leaves 1 block', severity='warning', code='LUMI0098'), 'a test that leaves memory', found)
 check(code == 3 and says(found, 'TSomeTests.Swallows', 'something caught the exception'), 'a failed check whose exception was swallowed', found)
 
+# --- not written yet ---
+project(one_class(GOOD_MEMBER + '    [Test] procedure Number;\n    [Test] procedure Text;\n    [Test] procedure Kind;\n    [Test] procedure Close;\n'
+                  '    [Test] procedure Nothing;\n    [Test] procedure Part;\n'
+                  "    [TestData(1, 2, 3)]\n    [TestData(2, 3, 'ToDo')]\n    [TestData('3, 4, ToDo')]\n"
+                  '    procedure Sum(AOne, ATwo, AExpected: Integer);',
+                  {**GOOD, 'procedure Number': 'Check.Equal(ToDo, 42); // number', 'procedure Text': "Check.Equal(ToDo, 'a' + #10);",
+                   'procedure Kind': 'Check.Equal<TStringSplitOptions>(ToDo, TStringSplitOptions.ExcludeEmpty);',
+                   'procedure Close': 'Check.Near(ToDo, 1.5, 0.1);', 'procedure Nothing': 'Test.NotWritten;',
+                   'procedure Part': "Test.Run('part', procedure begin Check.Equal(ToDo, True); end);",
+                   'procedure Sum(AOne, ATwo, AExpected: Integer)': 'Check.Equal(AExpected, AOne + ATwo);'}))
+code, found, result = lumi()
+events = {}
+program = next(WORK.rglob('Some.exe'), None)
+if program:
+    for line in subprocess.run([str(program)], capture_output=True, timeout=60).stdout.decode('utf-8', errors='replace').splitlines():
+        if line.startswith('{"event":"test"'):
+            event = json.loads(line)
+            events[event['method']] = event
+open_ones = {name: event.get('notWritten', {}) for name, event in events.items() if event['status'] == 'ignored'}
+check(code == 0 and sorted(open_ones) == ['Close', 'Kind', 'Nothing', 'Number', 'Part', 'Sum[2]', 'Sum[3]', 'Text'] and
+      events['Sum[1]']['status'] == 'pass', 'ToDo: neither passed nor failed', (result, events))
+check(open_ones.get('Number') == {'actual': '42', 'line': line_with('// number'), 'unit': 'SomeTests'} and
+      open_ones['Text'].get('actual') == 'a\n' and open_ones['Text'].get('text') and open_ones['Kind'].get('actual') == 'ExcludeEmpty' and
+      open_ones['Close'].get('actual') == '1.5' and open_ones['Part'].get('actual') == 'True' and 'actual' not in open_ones['Nothing'] and
+      open_ones['Sum[2]'].get('actual') == '5' and open_ones['Sum[3]'].get('actual') == '7', 'and the value it got is told', open_ones)
+
 # --- rows of data ---
 rows = ['TestData(1, 2)', 'TestData(1)', "TestData(1, 'a')", "TestDataFrom('Nowhere')", "TestDataFile('nowhere.txt')", 'TestData(1, 300)',
         "TestData('1, \"2')"]

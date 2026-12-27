@@ -122,6 +122,26 @@ type
     Hint: string;
   end;
 
+  TEditorRunMarkKind = (rmNotRun, rmRunning, rmPassed, rmFailed, rmSkipped);
+
+  /// <summary>거터 표시 칸 오른쪽 반의 실행 표시 — 돌릴 수 있는 줄(시험)과 그 마지막 결과.</summary>
+  TEditorRunMark = record
+    /// <summary>줄(0부터).</summary>
+    Line: Integer;
+    Kind: TEditorRunMarkKind;
+    /// <summary>글을 고치기 전의 결과다 — 흐리게 그린다.</summary>
+    IsOld: Boolean;
+    Hint: string;
+  end;
+
+  /// <summary>줄 끝에 붙는 결과 글(실패한 확인의 두 값). 문제 표시의 글이 있는 줄에서는 그쪽이 이긴다.</summary>
+  TEditorLineNote = record
+    /// <summary>줄(0부터).</summary>
+    Line: Integer;
+    Text: string;
+    IsOld: Boolean;
+  end;
+
   /// <summary>스크롤 막대의 호스트 표식 — 줄(0부터)과 색(중단점, 실행 자리, 이름의 자리).</summary>
   TEditorOverviewMark = record
     Line: Integer;
@@ -393,6 +413,16 @@ type
     FGlyphHintLine: Integer;
     FOnLineGlyphClick: TLineGlyphClickEvent;
 
+    { 실행 표시와 줄 끝의 결과 글 — 줄 차례. 그린 칸과 글의 자리, 툴팁이 가리키는 줄(-1 = 없음) }
+    FRunMarks: TArray<TEditorRunMark>;
+    FLineNotes: TArray<TEditorLineNote>;
+    FLineNoteRects: TArray<TRect>;
+    FRunMarkLeft, FRunMarkRight: Integer;
+    FRunHintLine: Integer;
+    FPaintedNote: Integer;
+    FOnRunMarkClick: TLineGlyphClickEvent;
+    FOnLineNoteClick: TLineEndClickEvent;
+
     // --- 자동 완성 ---
     FOnComplete: TCompleteProc;
 
@@ -575,6 +605,7 @@ type
     procedure DoPaintGutterRow(const ALine: Integer; const ARowRect: TRect; const AIsFirstRow, AIsLastRow: Boolean); override;
     /// <summary>호스트 글을 그린 자리를 적어 둔다 — 누름을 받으려고.</summary>
     procedure DoLineEndTextPainted(const ALine: Integer; const ARect: TRect); override;
+    procedure DoLinesShifted(const AIndex, ACount: Integer); override;
     /// <summary>변경 줄 띠와 호스트의 줄 끝 글을 누른 것이면 그 사건만 내고 편집기의 누름 처리를 건너뛴다.</summary>
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; X, Y: Integer); override;
     /// <summary>세로 스크롤바의 오버뷰 띠에 <b>문서 전체의</b> 문제 자리를 찍는다.</summary>
@@ -825,6 +856,13 @@ type
     function LineGlyphAt(const X, Y: Integer): Integer;
     function UpdateGlyphHint(const X, Y: Integer): Boolean;
     procedure SetLineGlyphs(const AGlyphs: TArray<TEditorLineGlyph>);
+    function RunMarkIndex(const ALine: Integer): Integer;
+    function LineNoteIndex(const ALine: Integer): Integer;
+    function LineNoteAt(const X, Y: Integer): Integer;
+    function UpdateRunMarkHint(const X, Y: Integer): Boolean;
+    procedure PaintRunMark(const AMark: TEditorRunMark; const ARect: TRect);
+    procedure SetRunMarks(const AMarks: TArray<TEditorRunMark>);
+    procedure SetLineNotes(const ANotes: TArray<TEditorLineNote>);
     procedure SetOverviewMarks(const AMarks: TArray<TEditorOverviewMark>);
 
     // ---- Markers ----
@@ -998,6 +1036,18 @@ type
     property OverviewMarks: TArray<TEditorOverviewMark> read FOverviewMarks write SetOverviewMarks;
     /// <summary>줄 표식을 눌렀다. 주의: 편집기의 누름 처리는 건너뛴다.</summary>
     property OnLineGlyphClick: TLineGlyphClickEvent read FOnLineGlyphClick write FOnLineGlyphClick;
+    /// <summary>실행 표시(시험) — <b>줄 차례</b>로, 한 줄에 하나. 표시 칸의 오른쪽 반이라 문제 점·전구·재정의 표시와
+    ///   함께 보인다. 줄이 늘거나 줄면 따라 옮긴다. 빈 배열이면 지운다.</summary>
+    property RunMarks: TArray<TEditorRunMark> read FRunMarks write SetRunMarks;
+    /// <summary>실행 표시를 눌렀다. 주의: 편집기의 누름 처리는 건너뛴다.</summary>
+    property OnRunMarkClick: TLineGlyphClickEvent read FOnRunMarkClick write FOnRunMarkClick;
+    /// <summary>그 자리의 실행 표시가 있는 줄(0부터), 없으면 -1. 책갈피에 덮인 것은 없는 것이다.</summary>
+    function RunMarkAt(const X, Y: Integer): Integer;
+    /// <summary>줄 끝의 결과 글 — <b>줄 차례</b>로, 한 줄에 하나.</summary>
+    property LineNotes: TArray<TEditorLineNote> read FLineNotes write SetLineNotes;
+    property OnLineNoteClick: TLineEndClickEvent read FOnLineNoteClick write FOnLineNoteClick;
+    /// <summary>글을 고쳤다: 실행 표시와 결과 글을 모두 옛 것으로(흐리게).</summary>
+    procedure AgeRunMarks;
     /// <summary>줄 끝에 흐린 글로 붙일 말을 묻는다(blame 따위).</summary>
     /// <remarks>
     ///   주의: <b>문제 표시가 이긴다</b> — 그 줄에 줄 끝 문제 글이 있으면 묻지 않는다. 고칠 것이 먼저다.
@@ -1218,6 +1268,8 @@ begin
   FGutterIssueIcons := True;
   FBulbLine := -1;
   FGlyphHintLine := -1;
+  FRunHintLine := -1;
+  FPaintedNote := -1;
   FIssueInlineMessage := True;
 
   { 주의: 기본은 <b>내장 창</b>이다 — 앱이 아무것도 하지 않아도 찾기가 선다. }
@@ -2925,7 +2977,7 @@ procedure TCodeEditor.MouseMove(AShift: TShiftState; X, Y: Integer);
 begin
   inherited;
 
-  if not UpdateGlyphHint(X, Y) and not UpdateLineChangeHint(X, Y) then
+  if not UpdateRunMarkHint(X, Y) and not UpdateGlyphHint(X, Y) and not UpdateLineChangeHint(X, Y) then
   begin
     UpdateOverviewHint(X, Y);
   end;
@@ -2993,6 +3045,214 @@ begin
   Application.CancelHint;
 end;
 
+{ 줄 차례로 늘어선 것에서 찾는다 — 그리는 줄마다 묻는다 }
+function TCodeEditor.RunMarkIndex(const ALine: Integer): Integer;
+begin
+  var LLow := 0;
+  var LHigh := High(FRunMarks);
+
+  while LLow <= LHigh do
+  begin
+    Result := (LLow + LHigh) div 2;
+
+    if FRunMarks[Result].Line = ALine then
+      Exit;
+
+    if FRunMarks[Result].Line < ALine then
+      LLow := Result + 1
+    else
+      LHigh := Result - 1;
+  end;
+
+  Result := -1;
+end;
+
+function TCodeEditor.LineNoteIndex(const ALine: Integer): Integer;
+begin
+  for var LIndex := 0 to High(FLineNotes) do
+    if FLineNotes[LIndex].Line = ALine then
+      Exit(LIndex);
+
+  Result := -1;
+end;
+
+function TCodeEditor.RunMarkAt(const X, Y: Integer): Integer;
+begin
+  Result := -1;
+
+  if (Length(FRunMarks) = 0) or (X < FRunMarkLeft) or (X >= FRunMarkRight) then
+    Exit;
+
+  var LLine := PixelsToTextPosition(LeftMargin.MarksPanel.Width + 1, Y).Line;
+
+  if RunMarkIndex(LLine) < 0 then
+    Exit;
+
+  for var I := 0 to Bookmarks.Count - 1 do
+    if Bookmarks[I].Visible and (Bookmarks[I].Line = LLine) then
+      Exit;
+
+  Result := LLine;
+end;
+
+function TCodeEditor.LineNoteAt(const X, Y: Integer): Integer;
+begin
+  Result := -1;
+
+  for var I := 0 to High(FLineNotes) do
+    if PtInRect(FLineNoteRects[I], Point(X, Y)) and (PixelsToTextPosition(X, Y).Line = FLineNotes[I].Line) then
+      Exit(FLineNotes[I].Line);
+end;
+
+function TCodeEditor.UpdateRunMarkHint(const X, Y: Integer): Boolean;
+begin
+  var LLine := RunMarkAt(X, Y);
+  Result := LLine >= 0;
+
+  if LLine = FRunHintLine then
+    Exit;
+
+  FRunHintLine := LLine;
+  { 옆의 표식들이 제 툴팁을 다시 걸게 한다 }
+  FGlyphHintLine := -1;
+  Hint := if Result then FRunMarks[RunMarkIndex(LLine)].Hint else '';
+  ShowHint := Hint <> '';
+  Application.CancelHint;
+end;
+
+procedure TCodeEditor.SetRunMarks(const AMarks: TArray<TEditorRunMark>);
+begin
+  if (Length(AMarks) = 0) and (Length(FRunMarks) = 0) then
+    Exit;
+
+  FRunMarks := Copy(AMarks);
+  FRunHintLine := -1;
+  Invalidate;
+end;
+
+procedure TCodeEditor.SetLineNotes(const ANotes: TArray<TEditorLineNote>);
+begin
+  if (Length(ANotes) = 0) and (Length(FLineNotes) = 0) then
+    Exit;
+
+  FLineNotes := Copy(ANotes);
+  FLineNoteRects := nil;
+  SetLength(FLineNoteRects, Length(FLineNotes));
+  FPaintedNote := -1;
+  Invalidate;
+end;
+
+procedure TCodeEditor.AgeRunMarks;
+begin
+  var LChanged := False;
+
+  for var I := 0 to High(FRunMarks) do
+    if not FRunMarks[I].IsOld and (FRunMarks[I].Kind in [rmPassed, rmFailed, rmSkipped]) then
+    begin
+      FRunMarks[I].IsOld := True;
+      LChanged := True;
+    end;
+
+  for var I := 0 to High(FLineNotes) do
+    if not FLineNotes[I].IsOld then
+    begin
+      FLineNotes[I].IsOld := True;
+      LChanged := True;
+    end;
+
+  if LChanged then
+    Invalidate;
+end;
+
+{ 다시 훑을 때까지의 자리 — 지운 줄의 것은 없앤다 }
+procedure TCodeEditor.DoLinesShifted(const AIndex, ACount: Integer);
+
+  function Moved(const ALine: Integer): Integer;
+  begin
+    if ALine < AIndex then
+      Result := ALine
+    else if (ACount < 0) and (ALine < AIndex - ACount) then
+      Result := -1
+    else
+      Result := ALine + ACount;
+  end;
+
+begin
+  inherited;
+
+  if Length(FRunMarks) > 0 then
+  begin
+    var LKept := 0;
+    for var I := 0 to High(FRunMarks) do
+    begin
+      var LLine := Moved(FRunMarks[I].Line);
+      if LLine < 0 then
+        Continue;
+      FRunMarks[LKept] := FRunMarks[I];
+      FRunMarks[LKept].Line := LLine;
+      Inc(LKept);
+    end;
+    SetLength(FRunMarks, LKept);
+  end;
+
+  if Length(FLineNotes) > 0 then
+  begin
+    var LKept := 0;
+    for var I := 0 to High(FLineNotes) do
+    begin
+      var LLine := Moved(FLineNotes[I].Line);
+      if LLine < 0 then
+        Continue;
+      FLineNotes[LKept] := FLineNotes[I];
+      FLineNotes[LKept].Line := LLine;
+      Inc(LKept);
+    end;
+    SetLength(FLineNotes, LKept);
+    FLineNoteRects := nil;
+    SetLength(FLineNoteRects, LKept);
+    FPaintedNote := -1;
+  end;
+end;
+
+{ 돌린 적 없음: 빈 세모, 도는 중: 점, 통과: 체크, 실패: 가위표, 건너뜀: 줄 — 색이 안 보여도 모양으로 갈린다 }
+procedure TCodeEditor.PaintRunMark(const AMark: TEditorRunMark; const ARect: TRect);
+const
+  SIZE_96 = 8;
+  OLD_ALPHA = 0.4;
+begin
+  var LRight := ARect.Right - MulDiv(1, CurrentPPI, 96);
+  var LSize := Min(Min(Max(MulDiv(SIZE_96, CurrentPPI, 96), ARect.Height * 2 div 5), ARect.Height), ARect.Width div 2);
+  if LSize < 4 then
+    Exit;
+
+  FRunMarkLeft := ARect.Left + ARect.Width div 2;
+  FRunMarkRight := ARect.Right;
+  var LCenterX := LRight - LSize div 2 - 1;
+  var LCenterY := ARect.Top + ARect.Height div 2;
+  var LHalf := LSize div 2;
+  var LAlpha: Single := if AMark.IsOld then OLD_ALPHA else 1.0;
+  var LWidth: Single := Max(1.0, LSize / 6);
+  var LPlain := Colors.LeftMarginLineNumbers;
+
+  case AMark.Kind of
+    rmNotRun:
+      begin
+        var LLeft := LCenterX - LHalf * 3 div 4;
+        D2D.DrawLine(LLeft, LCenterY - LHalf, LLeft, LCenterY + LHalf, LPlain, 1.0, LWidth * 0.75);
+        D2D.DrawLine(LLeft, LCenterY - LHalf, LCenterX + LHalf, LCenterY, LPlain, 1.0, LWidth * 0.75);
+        D2D.DrawLine(LLeft, LCenterY + LHalf, LCenterX + LHalf, LCenterY, LPlain, 1.0, LWidth * 0.75);
+      end;
+    rmRunning:
+      D2D.FillCircle(LCenterX, LCenterY, Max(2, LHalf * 2 div 3), Vcl.Themes.Theme('accent'));
+    rmPassed:
+      D2D.DrawCheckmark(LCenterX, LCenterY, LSize + 1, Vcl.Themes.Theme('status.success'), LAlpha, LWidth * 1.3);
+    rmFailed:
+      D2D.DrawClose(LCenterX, LCenterY, LSize, Vcl.Themes.Theme('status.danger'), LAlpha, LWidth * 1.3);
+    rmSkipped:
+      D2D.DrawLine(LCenterX - LHalf, LCenterY, LCenterX + LHalf, LCenterY, LPlain, LAlpha, LWidth * 1.3);
+  end;
+end;
+
 procedure TCodeEditor.SetOverviewMarks(const AMarks: TArray<TEditorOverviewMark>);
 begin
   if (Length(AMarks) = 0) and (Length(FOverviewMarks) = 0) then
@@ -3027,6 +3287,29 @@ begin
       FOnLineChangeClick(Self, LIndex, ClientToScreen(Point(X, Y)));
 
       Exit;
+    end;
+
+    { 실행 표시, 줄 끝의 결과 글 }
+    if Assigned(FOnRunMarkClick) then
+    begin
+      var LRunLine := RunMarkAt(X, Y);
+      if LRunLine >= 0 then
+      begin
+        FOnRunMarkClick(Self, LRunLine, ClientToScreen(Point(X, Y)));
+
+        Exit;
+      end;
+    end;
+
+    if Assigned(FOnLineNoteClick) then
+    begin
+      var LNoteLine := LineNoteAt(X, Y);
+      if LNoteLine >= 0 then
+      begin
+        FOnLineNoteClick(Self, LNoteLine);
+
+        Exit;
+      end;
     end;
 
     { 줄 표식(재정의) }
@@ -3249,6 +3532,14 @@ procedure TCodeEditor.DoLineEndTextPainted(const ALine: Integer; const ARect: TR
 begin
   inherited;
 
+  if (FPaintedNote >= 0) and (FPaintedNote <= High(FLineNotes)) and (FLineNotes[FPaintedNote].Line = ALine - 1) then
+  begin
+    FLineNoteRects[FPaintedNote] := ARect;
+    FPaintedNote := -1;
+
+    Exit;
+  end;
+
   if ALine - 1 = FLineEndHostLine then
   begin
     FLineEndHitLine := ALine - 1;
@@ -3344,6 +3635,13 @@ const
   DOT_MIN = 3;
 begin
   inherited;
+
+  if Length(FRunMarks) > 0 then
+  begin
+    var LRun := RunMarkIndex(ALine - 1);
+    if LRun >= 0 then
+      PaintRunMark(FRunMarks[LRun], ARect);
+  end;
 
   { 전구: 캐럿 줄에 고칠 수 있는 문제가 있으면 점 대신 — 노란 알과 회색 받침, 누를 자리를 적어 둔다 }
   if (ALine - 1 = TextPosition.Line) then
@@ -3833,6 +4131,27 @@ begin
   if ALine - 1 = FLineEndHostLine then
   begin
     FLineEndHostLine := -1;
+  end;
+
+  FPaintedNote := -1;
+
+  if (Result = '') and (Length(FLineNotes) > 0) then
+  begin
+    var LNote := LineNoteIndex(ALine - 1);
+    if LNote >= 0 then
+    begin
+      Result := FLineNotes[LNote].Text;
+      FPaintedNote := LNote;
+
+      { 옛 결과는 줄 번호의 색으로, 판 없이 — 지금 것으로 읽히지 않게 }
+      if not FLineNotes[LNote].IsOld then
+      begin
+        ABackColor := Vcl.Themes.Theme('status.danger');
+        AColor := BlendColor(ABackColor, Colors.EditorForeground, 0.35);
+      end;
+
+      Exit;
+    end;
   end;
 
   if (Result <> '') or not Assigned(FOnLineEndText) then

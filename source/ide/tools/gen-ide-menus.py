@@ -297,8 +297,17 @@ run|실행(&R)|&Run|
   run.run|실행(&R)|&Run|F9|runnable
   run.withoutDebugging|디버깅 없이 실행(&D)|Run Without &Debugging|Shift+Ctrl+F9|idle
   -
-  run.runTests|테스트 실행(&E)|Run T&ests|Ctrl+Alt+F9|idle
-  run.debugTests|테스트 디버그(&G)|Debu&g Tests||idle
+  run.tests|테스트(&E)|T&ests|
+    run.runTests|테스트 실행(&E)|Run T&ests|Ctrl+Alt+F9|idle
+    run.testAtCursor|커서의 테스트 실행(&C)|Run Test at &Cursor|Ctrl+Alt+F10|idle
+    run.failedTests|실패한 테스트 실행(&F)|Run &Failed Tests|Ctrl+Alt+F7|idle
+    run.repeatTests|마지막 테스트 다시 실행(&R)|&Repeat Last Tests|Ctrl+Alt+F8|idle
+    run.stopTests|테스트 중지(&S)|&Stop Tests||project
+    -
+    run.debugTests|테스트 디버그(&G)|Debu&g Tests||idle
+    run.debugTestAtCursor|커서의 테스트 디버그(&D)|&Debug Test at Cursor||idle
+    -
+    run.goToTest|테스트로 이동/만들기(&T)|Go to or Make &Test|Ctrl+Alt+F6|code
   run.profile|프로파일러로 실행(&F)|Run with Pro&filer||idle
   -
   run.attach|프로세스에 연결(&A)...|&Attach to Process...||notDebugging
@@ -517,7 +526,7 @@ MENU_ICONS = {
     'project.languages.update': 'update', 'project.deployment': 'export',
     'project.manual.generate': 'book', 'project.manual.check': 'check', 'project.manual.edit': 'pen', 'project.addToRepository': 'add', 'project.saveAsTemplate': 'file-save',
     'project.options': 'settings',
-    'run.runTests': 'check', 'run.debugTests': 'bug', 'run.profile': 'chart', 'run.attach': 'link', 'run.detach': 'close',
+    'run.runTests': 'check', 'run.testAtCursor': 'play', 'run.failedTests': 'play', 'run.repeatTests': 'refresh', 'run.stopTests': 'stop', 'run.debugTestAtCursor': 'bug', 'run.goToTest': 'link', 'run.debugTests': 'bug', 'run.profile': 'chart', 'run.attach': 'link', 'run.detach': 'close',
     'run.traceToNextLine': 'arrow-down', 'run.toCursor': 'cursor', 'run.untilReturn': 'arrow-up',
     'run.showExecutionPoint': 'crosshair', 'run.inspect': 'search', 'run.evaluate': 'function', 'run.addWatch': 'eye',
     'run.addBreakpoint.source': 'record', 'run.addBreakpoint.address': 'record', 'run.addBreakpoint.data': 'record',

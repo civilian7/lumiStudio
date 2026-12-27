@@ -1,0 +1,10 @@
+program InsightTests;
+
+{$APPTYPE CONSOLE}
+
+uses
+  LumiTests, TestTextTests;
+
+begin
+  RunTests;
+end.

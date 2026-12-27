@@ -106,6 +106,8 @@ type
     class procedure Run(const AName: string; const AAction: TProc); static;
     { the test ends here, ignored }
     class procedure Skip(const AReason: string); static;
+    { the test ends here: what it is to check is not written yet. (Of a value that is expected: ToDo) }
+    class procedure NotWritten; static;
     { this test shows the application's error window (and closes it): an exception nobody handled is not taken for the
       test's failure. For the test that runs }
     class procedure ExpectErrorWindow; static;
@@ -135,6 +137,8 @@ type
     FRow: Integer;
     FTitle, FData, FProblem, FIgnored: string;
     FMayLeak, FLeftMemory: Boolean;
+    { its row says ToDo for the last value }
+    FIsOpen: Boolean;
     procedure RunOnce;
   protected
     procedure RunBare; override;
@@ -599,6 +603,14 @@ begin
       Exit;
     end;
     var Fitted: TValue;
+    { the value that is expected is not written yet }
+    if (I = High(Values)) and (Values[I].Kind = tkUString) and (Values[I].AsString = 'ToDo') then
+    begin
+      TValue.Make(nil, Parameter.ParamType.Handle, Fitted);
+      Item.FArguments := Item.FArguments + [Fitted];
+      Item.FIsOpen := True;
+      Break;
+    end;
     var Why := Fit(Values[I], Parameter.ParamType, Fitted);
     if Why <> '' then
     begin
@@ -892,6 +904,7 @@ begin
     if FIgnored <> '' then
       raise EIgnoredTest.Create(FIgnored);
     FFixture.Prepare;
+    TTestNotes.IsOpenRow := FIsOpen;
     CountMemory;
     BeginBlocks;
     var Stayed := 0;
@@ -901,6 +914,9 @@ begin
       Stayed := EndBlocks;
     end;
     FLeftMemory := (Stayed > 0) and not FMayLeak and (TTestNotes.Mark = 0);
+    { no check said what it got }
+    if FIsOpen and (TTestNotes.Mark = 0) then
+      EndNotWritten;
   finally
     { the last test of the class cleans up after all }
     if (FFixture.Remaining = 0) and FFixture.FIsPrepared then
@@ -1001,6 +1017,11 @@ end;
 class procedure Test.Skip(const AReason: string);
 begin
   raise EIgnoredTest.Create(AReason);
+end;
+
+class procedure Test.NotWritten;
+begin
+  EndNotWritten;
 end;
 
 class procedure Test.ExpectErrorWindow;

@@ -22,6 +22,10 @@
     { "name": "log", "description": "로그 한 줄 (루틴 이름)", "text": "TLog.Instance.Log('$PROC$: |');" },
     { "name": "msgdlg", "description": "확인 메시지 (예/아니요)", "text": "if MessageDlg('|', mtConfirmation, [mbYes, mbNo], 0) = mrYes then\nbegin\n\nend;" },
     { "name": "ifdefs", "description": "선택을 {$IFDEF} 로 감싸기", "text": "{$IFDEF |}\n$SELECTION$\n{$ENDIF}" },
-    { "name": "tryf", "description": "선택을 try ... finally 로 감싸기", "text": "try\n  $SELECTION$|\nfinally\n\nend;" }
+    { "name": "tryf", "description": "선택을 try ... finally 로 감싸기", "text": "try\n  $SELECTION$|\nfinally\n\nend;" },
+    { "name": "test", "description": "테스트", "text": "[Test]\nprocedure |;" },
+    { "name": "tdata", "description": "테스트 (데이터 줄)", "text": "[TestData(|)]\nprocedure ;" },
+    { "name": "traises", "description": "예외 테스트", "text": "Check.Raises<|>(\n  procedure\n  begin\n    \n  end);" },
+    { "name": "tsetup", "description": "테스트 앞뒤", "text": "[Setup]\nprocedure Setup;|\n[TearDown]\nprocedure TearDown;" }
   ]
 }

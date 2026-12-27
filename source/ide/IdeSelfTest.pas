@@ -21,7 +21,7 @@ uses
   Vcl.Style,
   System.SysUtils, System.Classes, System.IOUtils, System.Math, System.TypInfo, System.StrUtils, System.UITypes, System.Async,
   Winapi.Windows, Winapi.Imm, Winapi.ActiveX, Winapi.ShellAPI, Win32.System.Threading, Win32.UI.WindowsAndMessaging, Winapi.Messages, Vcl.WinForms, Vcl.WinControls,
-  Vcl.Direct2D, Vcl.Commands, Vcl.Jobs, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.Timers, Vcl.CommandServer,
+  Vcl.Graphics, Vcl.Direct2D, Vcl.Commands, Vcl.Jobs, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.Timers, Vcl.CommandServer,
   System.Json, Net.HttpClient, Net.ApiClient.Model, Vcl.Shell.DragFiles, Vcl.MarkdownViewer, Vcl.TreeView, Vcl.ListBox, Vcl.PageControl, Vcl.Dock.TabControl, Vcl.Dock.Panel, Vcl.Dock.Splitter, Vcl.Dock.Host, Vcl.Dock.Types, Vcl.Dock.AutoHide, Vcl.GridPanel, Vcl.Edit, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow,
   IdeLanguageTexts, IdeModelViewer, Insight.Format, LumiFormat, Insight.Metrics, Insight.Outline, Insight.Flow, Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Editors, Vcl.Inspector.Dialogs, System.Lang, Vcl.Themes, Vcl.Bar, Vcl.ToolButton, Vcl.ActionList, Vcl.DataControls, Vcl.MemTable, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.DiffViewer,
   Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.TextEditor.KeyCommands,
@@ -31,7 +31,7 @@ uses
   Vcl.Panel, Vcl.ListView, Vcl.RadioGroup, Vcl.TabControl, Vcl.CheckControls, System.RipGrep,
   IdeToolPalette, IdeDesignArea, IdeStrings, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
   Vcl.Events, IdePackageEditor, IdeApiDefs, IdeFormSearch, IdeStructSearch, IdeSpell, IdeHeapSnapshots, IdeFormDesigner, System.Log, System.Log.Relay, System.ExceptionReport, System.Process,
-  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine, IdeRepository, IdePhrases, Insight.Terms, IdeTermFix, Insight.TermFix, IdeNewProject;
+  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine, IdeRepository, IdePhrases, Insight.Terms, IdeTermFix, Insight.TermFix, IdeNewProject, System.Diagnostics, Insight.Tests, IdeTests;
 {$ENDREGION}
 
 type
@@ -5231,6 +5231,21 @@ begin
   TFile.WriteAllText(ProjectFileFor(ProjectFolder), OldProject, TEncoding.UTF8);
 end;
 
+{ the results told of the tests, and forgotten }
+function ResultCount: Integer;
+begin
+  Result := 0;
+  for var Entry in Shell.Testing.Entries do
+    if Entry.Status <> '' then
+      Inc(Result);
+end;
+
+procedure ForgetResults;
+begin
+  for var Entry in Shell.Testing.Entries do
+    Entry.Status := '';
+end;
+
 procedure TestExplorer;
 begin
   var RunDir := ExtractFilePath(ExpandFileName(ParamStr(1)));
@@ -5253,8 +5268,10 @@ begin
     'end;' + sLineBreak + 'initialization' + sLineBreak + '  RegisterTest(TCalcTests);' + sLineBreak + 'end.' + sLineBreak);
   Shell.Testing.TestFolder := TestProject;
   Shell.Testing.RefreshTests;
-  var TestsListed := Length(Shell.Testing.TestsFound);
+  Shell.Testing.Wait;
+  var TestsListed := Shell.Testing.Entries.Count;
   ExecuteCommand('run.runTests');
+  Shell.Testing.Wait;
   var TestsShown := '';
   if Shell.Testing.TestTree.RootNodes.Count > 0 then
   begin
@@ -5263,9 +5280,10 @@ begin
       TestsShown := TestsShown + TestClassNode.Children[TestIndex].Text + ':' + TestClassNode.Children[TestIndex].SubText.Split([' '])[0] + ' ';
   end;
   var FailedNames := Shell.Testing.FailedTestNames;
-  Shell.Testing.TestResults.Clear;
+  ForgetResults;
   Shell.Testing.RunTests(FailedNames);
-  var RerunCount := Shell.Testing.TestResults.Count;
+  Shell.Testing.Wait;
+  var RerunCount := ResultCount;
   var PageBeforeTests := Shell.Tabs.ActivePage;
   Shell.Testing.OpenTest(Shell.Testing.TestTree.RootNodes[0].Children[0].Children[1]);
   var OpenedLine := if Assigned(Shell.ActiveEditor) then Shell.ActiveEditor.Lines[Shell.ActiveEditor.TextPosition.Line] else '';
@@ -5282,12 +5300,12 @@ begin
   TFile.WriteAllText(TPath.Combine(TestProject, 'CalcTestProject.fpr'), 'program CalcTestProject;' + sLineBreak +
     '{$APPTYPE CONSOLE}' + sLineBreak + 'uses' + sLineBreak + '  LumiTests, CalcTests, CalcCore;' + sLineBreak + 'begin' + sLineBreak +
     '  if Twice(1) = 2 then' + sLineBreak + '    RunTests;' + sLineBreak + 'end.' + sLineBreak);
-  Shell.Testing.TestResults.Clear;
+  ForgetResults;
   Shell.Testing.RunTestsCovered;
   var CoreFile := LowerCase(TPath.Combine(TestProject, 'CalcCore.pas'));
   Check('tests: coverage', (Shell.Testing.CoverageLines.IndexOf(CoreFile + '|8:h') >= 0) and
-    (Shell.Testing.CoverageLines.IndexOf(CoreFile + '|12:m') >= 0) and (Shell.Testing.TestResults.Count = 3),
-    IntToStr(Shell.Testing.TestResults.Count) + ' ' + Shell.Testing.CoverageLines.CommaText + ' / ' +
+    (Shell.Testing.CoverageLines.IndexOf(CoreFile + '|12:m') >= 0) and (ResultCount = 3),
+    IntToStr(ResultCount) + ' ' + Shell.Testing.CoverageLines.CommaText + ' / ' +
     Copy(Shell.Testing.LastCoverageAnswer, 1, 600));
   Shell.Testing.CoverageLines.Clear;
   { a test under the debugger: a breakpoint in TestWrong stops it, then it runs to its end - in its own folder, the
@@ -5424,16 +5442,20 @@ begin
   var CaseMain := TFile.ReadAllText(TPath.Combine(CaseFolder, ExtractFileName(CaseFolder) + ProgramFileExtension));
   Shell.Testing.TestFolder := CaseFolder;
   Shell.Testing.RefreshTests;
-  var CaseListed := string.Join(',', Shell.Testing.TestsFound);
+  Shell.Testing.Wait;
+  var CaseListed := '';
+  for var CaseEntry in Shell.Testing.Entries do
+    if CaseEntry.Project = CaseFolder then
+      CaseListed := CaseListed + CaseEntry.UnitName + '|' + CaseEntry.TestClass + '|' + CaseEntry.Method + ',';
   for var CaseIndex := Shell.Tabs.PageCount - 1 downto 0 do
     if SameText(ExtractFilePath(Shell.Tabs.Pages[CaseIndex].Hint), IncludeTrailingPathDelimiter(CaseFolder)) then
     begin
       Shell.Tabs.ActivePage := Shell.Tabs.Pages[CaseIndex];
       ExecuteCommand('file.close');
     end;
-  Check('new test case', CaseText.Contains('TShapeTests = class(TTestCase)') and CaseText.Contains('procedure TestDraw;') and
-    CaseText.Contains('FTested := TShape.Create;') and CaseMain.Contains('ShapesTests') and
-    (CaseListed = 'ShapesTests|TShapeTests|TestDraw'), CaseListed + ' / ' + CaseMain.Replace(sLineBreak, ' ') + ' / ' +
+  Check('new test case', CaseText.Contains('[Tests]') and CaseText.Contains('TShapeTests = class') and CaseText.Contains('procedure Draw;') and
+    CaseText.Contains('TShape.Create') and CaseMain.Contains('ShapesTests') and
+    (CaseListed = 'ShapesTests|TShapeTests|Draw,'), CaseListed + ' / ' + CaseText + ' / ' + CaseMain.Replace(sLineBreak, ' ') + ' / ' +
     TFile.ReadAllText(ProjectFileFor(CaseFolder)) + ' / ' + (if Shell.MessageArea.Errors.Items.Count > 0 then Shell.MessageArea.Errors.Items[0].Caption else '') + ' / ' +
     Copy(Shell.Output.MessageText, Max(1, Length(Shell.Output.MessageText) - 400), 400).Replace(sLineBreak, ' | '));
   Shell.Testing.TestFolder := '';
@@ -5450,6 +5472,377 @@ begin
     [SRes(@STestPassed), SRes(@STestFailed), SRes(@STestError)])) and (FailedNames = 'TCalcTests.TestWrong,TCalcTests.TestRaises') and
     (RerunCount = 2) and (OpenedLine = 'procedure TCalcTests.TestWrong;'),
     Format('listed %d, %s, failed %s, rerun %d, opened "%s"', [TestsListed, TestsShown, FailedNames, RerunCount, OpenedLine]));
+end;
+
+{ tests in the editor (LUMI_SELFTEST_ONLY=unitTests): the marks and what they run, the failures at the lines' ends, old
+  results, the value taken over, rows of data, to a test and back, stopping, and what typing costs }
+procedure TestUnitTests;
+
+  function MarkOf(AEditor: TCodeEditor; const ALineText: string): string;
+  const
+    Kinds: array[TEditorRunMarkKind] of string = ('none', 'running', 'passed', 'failed', 'skipped');
+  begin
+    Result := '-';
+    for var Mark in AEditor.RunMarks do
+      if Trim(AEditor.Lines[Mark.Line]) = ALineText then
+        Result := Kinds[Mark.Kind] + (if Mark.IsOld then ' old' else '');
+  end;
+
+  function NoteOf(AEditor: TCodeEditor; const ALineText: string): string;
+  begin
+    Result := '';
+    for var Note in AEditor.LineNotes do
+      if Trim(AEditor.Lines[Note.Line]) = ALineText then
+        Result := Note.Text + (if Note.IsOld then ' old' else '');
+  end;
+
+  function LineOf(AEditor: TCodeEditor; const ALineText: string): Integer;
+  begin
+    Result := -1;
+    for var I := 0 to AEditor.Lines.Count - 1 do
+      if (Result < 0) and (Trim(AEditor.Lines[I]) = ALineText) then
+        Result := I;
+  end;
+
+  { typing that has rested }
+  procedure Rest;
+  begin
+    var Until_ := GetTickCount64 + 700;
+    while GetTickCount64 < Until_ do
+    begin
+      Application.ProcessMessages;
+      Sleep(10);
+    end;
+  end;
+
+  { the window drawn into a bitmap: there also on a desktop that is not shown }
+  procedure Picture(const AName: string);
+  begin
+    var Drawn := autofree Vcl.Graphics.TBitmap.Create;
+    Drawn.PixelFormat := pf32bit;
+    Drawn.SetSize(Shell.ClientWidth, Shell.ClientHeight);
+    Shell.PaintTo(Drawn.Canvas.Handle, 0, 0);
+    Drawn.SaveToFile(ExtractFilePath(ExpandFileName(ParamStr(1))) + AName + '.bmp');
+  end;
+
+  procedure CloseUnder(const AFolder: string);
+  begin
+    for var I := Shell.Tabs.PageCount - 1 downto 0 do
+      if Shell.Tabs.Pages[I].Hint.ToLower.StartsWith(AFolder.ToLower) then
+      begin
+        Shell.Tabs.ActivePage := Shell.Tabs.Pages[I];
+        if Assigned(Shell.ActiveEditor) then
+          Shell.ActiveEditor.Modified := False;
+        ExecuteCommand('file.close');
+      end;
+  end;
+
+const
+  Wrong = 'Check.Equal(3, 2 + 2);';
+begin
+  var Folder := TPath.Combine(ExtractFilePath(ExpandFileName(ParamStr(1))), 'lumi-unit-tests-' + IntToStr(GetTickCount64));
+  ForceDirectories(Folder);
+  var PageBefore := Shell.Tabs.ActivePage;
+  TFile.WriteAllText(ProjectFileFor(Folder), '{ "main": "SumProject.fpr", "paths": ["."] }');
+  TFile.WriteAllText(TPath.Combine(Folder, 'SumProject.fpr'), string.Join(sLineBreak, ['program SumProject;', '{$APPTYPE CONSOLE}', 'uses',
+    '  LumiTests, Sums, SumTests;', 'begin', '  RunTests;', 'end.', '']));
+  TFile.WriteAllText(TPath.Combine(Folder, 'Sums.pas'), string.Join(sLineBreak, ['unit Sums;', 'interface',
+    'function Total(A, B: Integer): Integer;', 'function Doubled(const AText: string): string;', 'implementation',
+    'function Total(A, B: Integer): Integer;', 'begin', '  Result := A + B;', 'end;',
+    'function Doubled(const AText: string): string;', 'begin', '  Result := AText + AText;', 'end;', 'end.', '']));
+  TFile.WriteAllText(TPath.Combine(Folder, 'SumTests.pas'), string.Join(sLineBreak, ['unit SumTests;', 'interface', 'uses',
+    '  LumiTests, System.SysUtils, Sums;', 'type', '  [Tests]', '  TSumTests = class', '    [Test]', '    procedure Right;', '    [Test]',
+    '    procedure Wrong;', '    [TestData(1, 2, 3)]', '    [TestData(2, 2, 5)]', '    procedure Rows(A, B, AExpected: Integer);', '    [Test]',
+    '    procedure Open;', '    [Test]', '    procedure Slow;', '  end;', 'implementation', 'procedure TSumTests.Right;', 'begin',
+    '  Check.Equal(4, Total(2, 2));', 'end;', 'procedure TSumTests.Wrong;', 'begin', '  ' + Wrong, 'end;',
+    'procedure TSumTests.Rows(A, B, AExpected: Integer);', 'begin', '  Check.Equal(AExpected, Total(A, B));', 'end;',
+    'procedure TSumTests.Open;', 'begin', '  Check.Equal(ToDo, Doubled(''ab''));', 'end;', 'procedure TSumTests.Slow;', 'begin',
+    '  Sleep(GetEnvironmentVariable(''SUM_SLOW'').ToInteger);', '  Check.IsTrue(True);', 'end;', 'initialization',
+    '  RegisterTests([TSumTests]);', 'end.', '']));
+  SetEnvironmentVariableW('SUM_SLOW', '0');
+  Shell.Testing.TestFolder := Folder;
+  Shell.Testing.Clear;
+
+  { the test at the caret: its method's, else its class's }
+  var CaretTestEditor := TCodeEditor.Create(nil);
+  try
+    CaretTestEditor.Visible := False;
+    CaretTestEditor.Parent := Shell;
+    CaretTestEditor.Text := 'type' + sLineBreak + '  TShapeTests = class(TTestCase)' + sLineBreak + '  published' + sLineBreak +
+      '    procedure TestArea;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak +
+      'procedure TShapeTests.TestArea;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
+      'procedure TShapeTests.Helper;' + sLineBreak + 'begin' + sLineBreak + 'end;';
+    CaretTestEditor.TextPosition := GetPosition(1, 7);
+    var InMethod := Shell.Testing.TestAtCaret(CaretTestEditor);
+    CaretTestEditor.TextPosition := GetPosition(1, 11);
+    var InHelper := Shell.Testing.TestAtCaret(CaretTestEditor);
+    Check('test at caret', (InMethod = 'TShapeTests.TestArea') and (InHelper = 'TShapeTests'), InMethod + ' / ' + InHelper);
+  finally
+    CaretTestEditor.Free;
+  end;
+  { the marks before anything ran, a click on one runs that test alone }
+  var Editor := Shell.OpenFile(TPath.Combine(Folder, 'SumTests.pas'));
+  Pump;
+  Check('tests: marks where a test is', (MarkOf(Editor, 'TSumTests = class') = 'none') and (MarkOf(Editor, 'procedure Wrong;') = 'none') and
+    (MarkOf(Editor, '[TestData(2, 2, 5)]') = 'none') and (MarkOf(Editor, 'procedure TSumTests.Right;') = 'none') and
+    (MarkOf(Editor, 'implementation') = '-'), IntToStr(Length(Editor.RunMarks)));
+  Editor.OnRunMarkClick(Editor, LineOf(Editor, 'procedure Wrong;'), Point(0, 0));
+  Pump;
+  Shell.Testing.Wait;
+  Check('tests: a mark runs its test alone', (Shell.Testing.Entries.Count = 1) and (MarkOf(Editor, 'procedure Wrong;') = 'failed') and
+    (MarkOf(Editor, 'procedure TSumTests.Wrong;') = 'failed') and (MarkOf(Editor, 'TSumTests = class') = 'failed') and
+    (MarkOf(Editor, 'procedure Right;') = 'none'), MarkOf(Editor, 'procedure Wrong;') + ' ' + IntToStr(Shell.Testing.Entries.Count) + ' ' +
+    MarkOf(Editor, 'procedure Right;'));
+  Check('tests: the failure at the end of its line', NoteOf(Editor, Wrong) = SRes(@STestExpectedActual, ['3', '4']), NoteOf(Editor, Wrong));
+
+  { all: rows on their own, one that is not written is neither passed nor failed }
+  ExecuteCommand('run.runTests');
+  Shell.Testing.Wait;
+  Check('tests: rows and what is not written', (MarkOf(Editor, '[TestData(1, 2, 3)]') = 'passed') and (MarkOf(Editor, '[TestData(2, 2, 5)]') = 'failed') and
+    (NoteOf(Editor, '[TestData(2, 2, 5)]') = SRes(@STestExpectedActual, ['5', '4'])) and (MarkOf(Editor, 'procedure Open;') = 'skipped') and
+    (NoteOf(Editor, 'Check.Equal(ToDo, Doubled(''ab''));') = SRes(@STestNotWritten) + ': "abab"') and (MarkOf(Editor, 'procedure Right;') = 'passed'),
+    MarkOf(Editor, '[TestData(1, 2, 3)]') + ' ' + MarkOf(Editor, '[TestData(2, 2, 5)]') + ' ' + NoteOf(Editor, '[TestData(2, 2, 5)]') + ' ' +
+    MarkOf(Editor, 'procedure Open;') + ' ' + NoteOf(Editor, 'Check.Equal(ToDo, Doubled(''ab''));'));
+  { their pictures (out: unit-tests.bmp, unit-tests-old.bmp) }
+  Shell.ShowDockPanel('tests');
+  Editor.TopLine := 1;
+  Pump;
+  Picture('unit-tests');
+  { Alt+Enter's: the value it got }
+  var Fix: TEditorMarkerFix;
+  var HasFix := Shell.Testing.ValueFix(Editor, LineOf(Editor, Wrong), Fix);
+  var HasOpenFix := Shell.Testing.ValueFix(Editor, LineOf(Editor, 'Check.Equal(ToDo, Doubled(''ab''));'), Fix);
+  var OfRow := Shell.Testing.ValueFix(Editor, LineOf(Editor, 'Check.Equal(AExpected, Total(A, B));'), Fix);
+  Shell.Testing.ValueFix(Editor, LineOf(Editor, Wrong), Fix);
+  if HasFix then
+    Editor.ApplyMarkerFix(Fix);
+  Shell.Testing.Tick;
+  Check('tests: the value it got put in', HasFix and HasOpenFix and not OfRow and (LineOf(Editor, 'Check.Equal(4, 2 + 2);') > 0),
+    BoolToStr(HasFix, True) + BoolToStr(HasOpenFix, True) + BoolToStr(OfRow, True));
+  { edited: every result is of an earlier text, and offers no value }
+  Check('tests: old after an edit', (MarkOf(Editor, 'procedure Right;') = 'passed old') and (NoteOf(Editor, '[TestData(2, 2, 5)]').EndsWith(' old')) and
+    not Shell.Testing.ValueFix(Editor, LineOf(Editor, '[TestData(2, 2, 5)]'), Fix), MarkOf(Editor, 'procedure Right;'));
+  Pump;
+  Picture('unit-tests-old');
+  ExecuteCommand('run.failedTests');
+  Shell.Testing.Wait;
+  Check('tests: the failed ones again', (MarkOf(Editor, 'procedure Wrong;') = 'passed') and (MarkOf(Editor, '[TestData(2, 2, 5)]') = 'failed') and
+    (MarkOf(Editor, 'procedure Right;') = 'passed old'), MarkOf(Editor, 'procedure Wrong;') + ' ' + MarkOf(Editor, 'procedure Right;'));
+
+  { changed outside: old too }
+  ExecuteCommand('run.runTests');
+  Shell.Testing.Wait;
+  var BeforeOutside := MarkOf(Editor, 'procedure Right;');
+  TFile.WriteAllText(TPath.Combine(Folder, 'Sums.pas'), TFile.ReadAllText(TPath.Combine(Folder, 'Sums.pas')).Replace('A + B', 'B + A'));
+  var OutsideUntil := GetTickCount64 + 10000;
+  while (MarkOf(Editor, 'procedure Right;') = BeforeOutside) and (GetTickCount64 < OutsideUntil) do
+  begin
+    Shell.Testing.Tick;
+    Application.ProcessMessages;
+    Sleep(50);
+  end;
+  Check('tests: old after a change outside', (BeforeOutside = 'passed') and (MarkOf(Editor, 'procedure Right;') = 'passed old'),
+    BeforeOutside + ' ' + MarkOf(Editor, 'procedure Right;'));
+
+  { the explorer: the failed ones alone, a name looked for }
+  Shell.Testing.FailedOnly := True;
+  Shell.Testing.ApplyEvents(Folder, ['{"event":"test","unit":"SumTests","class":"TSumTests","method":"Right","status":"pass","ms":1}']);
+  var OnlyFailed := 0;
+  for var Entry in Shell.Testing.Entries do
+    if Assigned(Entry.Node) then
+      Inc(OnlyFailed);
+  Shell.Testing.FailedOnly := False;
+  Check('test explorer: the failed ones alone', (OnlyFailed = 1) or (Shell.Testing.Entries.Count = 1), IntToStr(OnlyFailed));
+
+  { stopped while one sleeps: the IDE was not held, and the results before stay }
+  SetEnvironmentVariableW('SUM_SLOW', '60000');
+  var StartedAt := GetTickCount64;
+  Shell.Testing.RunTests;
+  var CameBack := GetTickCount64 - StartedAt;
+  var SlowUntil := GetTickCount64 + 60000;
+  while (GetTickCount64 < SlowUntil) and (MarkOf(Editor, 'procedure Slow;') <> 'running') do
+  begin
+    Application.ProcessMessages;
+    Sleep(20);
+  end;
+  var WhileRunning := MarkOf(Editor, 'procedure Slow;') + ' ' + MarkOf(Editor, 'procedure Right;');
+  ExecuteCommand('run.stopTests');
+  Shell.Testing.Wait;
+  Check('tests: results as they come, and stopped', (WhileRunning = 'running passed') and (CameBack < 2000) and (GetTickCount64 - StartedAt < 55000) and
+    (MarkOf(Editor, 'procedure Slow;') <> 'running') and not Shell.Testing.IsBusy, WhileRunning + ' ' + IntToStr(CameBack) + ' ms, ' +
+    MarkOf(Editor, 'procedure Slow;'));
+  SetEnvironmentVariableW('SUM_SLOW', '0');
+
+  { rows: Tab from value to value, Enter a new row, in columns }
+  Editor.TextPosition := GetPosition(Pos('1', Editor.Lines[LineOf(Editor, '[TestData(1, 2, 3)]')]), LineOf(Editor, '[TestData(1, 2, 3)]'));
+  var Tabbed := Shell.Testing.DataKey(Editor, VK_TAB, []);
+  var First := Editor.SelectedText;
+  Shell.Testing.DataKey(Editor, VK_TAB, []);
+  var Second := Editor.SelectedText;
+  Editor.SelectedText := '1234';
+  var RowLine := Editor.TextPosition.Line;
+  Editor.TextPosition := GetPosition(Length(Editor.Lines[RowLine]) + 1, RowLine);
+  var Entered := Shell.Testing.DataKey(Editor, VK_RETURN, []);
+  Check('tests: rows of data', Tabbed and Entered and (First = '2') and (Second = '3') and (Editor.SelectedText = '1') and
+    (Editor.Lines[RowLine] = '    [TestData(1, 2,   1234)]') and (Editor.Lines[RowLine + 1] = '    [TestData(1, 2, ''ToDo'')]') and
+    not Shell.Testing.DataKey(Editor, VK_TAB, [ssCtrl]), First + '|' + Second + '|' + Editor.Lines[RowLine] + '|' + Editor.Lines[RowLine + 1]);
+  Editor.DoUndo;
+
+  { the same Tab from the keyboard; what is offered after "[" and after "Check." }
+  Editor.TextPosition := GetPosition(Pos('2', Editor.Lines[LineOf(Editor, '[TestData(2, 2, 5)]')]), LineOf(Editor, '[TestData(2, 2, 5)]'));
+  Editor.SetFocus;
+  Pump;
+  SendMessage(Shell.Handle, WM_KEYDOWN, VK_TAB, 1);
+  Pump;
+  var ByKey := Editor.SelectedText;
+  var MarkLine := LineOf(Editor, '[Tests]');
+  var Offered := '';
+  var CompleteAt := procedure(ALine, AColumn: Integer)
+    begin
+      var Answer := autofree ParseJsonObject(ExecuteCommand('insight.complete', Format('{"path":%s,"line":%d,"column":%d}',
+        [JsonQuote(TPath.Combine(Folder, 'SumTests.pas')), ALine, AColumn])));
+      Offered := if Assigned(Answer) then Answer.ToJson else '';
+    end;
+  CompleteAt(MarkLine + 1, Pos('[', Editor.Lines[MarkLine]) + 1);
+  var AfterBracket := Offered;
+  CompleteAt(LineOf(Editor, 'Check.Equal(4, Total(2, 2));') + 1, Pos('.', Editor.Lines[LineOf(Editor, 'Check.Equal(4, Total(2, 2));')]) + 1);
+  Check('tests: Tab from the keyboard, completion', (ByKey = '2') and AfterBracket.Contains('TestDataFile') and not AfterBracket.Contains('begin') and
+    Offered.Contains('Raises'), ByKey + ' / ' + AfterBracket + ' / ' + Offered);
+  CompleteAt := nil;
+
+  { a class that is not registered, a method without [Test]: put right }
+  var Unregistered := TPath.Combine(Folder, 'LostTests.pas');
+  TFile.WriteAllText(Unregistered, string.Join(sLineBreak, ['unit LostTests;', 'interface', 'uses LumiTests;', 'type', '  [Tests]',
+    '  TLostTests = class', '    [Test]', '    procedure One;', '    procedure TestTwo;', '  end;', 'implementation', 'procedure TLostTests.One;',
+    'begin', 'end;', 'procedure TLostTests.TestTwo;', 'begin', 'end;', 'end.', '']));
+  var Lost := Shell.OpenFile(Unregistered);
+  for var Found in CodeInspections(Lost.Text) do
+    if Found.Kind = 'testNotRun' then
+    begin
+      var Diagnostic := Default(TDiagnostic);
+      Diagnostic.FileName := Unregistered;
+      Diagnostic.Line := Found.Line;
+      Diagnostic.Column := Found.Column;
+      Diagnostic.Severity := 'warning';
+      Diagnostic.Code := Found.Kind;
+      Diagnostic.Message := Found.Message;
+      { the one further down first moves nothing above it }
+      for var LostFix in Shell.Diagnostics.DiagnosticFixes(Lost, Diagnostic, Diagnostic.Line - 1, Diagnostic.Column - 1, False) do
+        if Diagnostic.Message.Contains('RegisterTests') then
+          Shell.Diagnostics.ApplyEditorFix(Lost, LostFix);
+    end;
+  Check('tests: a class registered by its fix', Lost.Text.Contains('initialization' + sLineBreak + '  RegisterTests([TLostTests]);' + sLineBreak + 'end.') and
+    (Length(CodeInspections(Lost.Text)) = 1), Lost.Text);
+  for var Found in CodeInspections(Lost.Text) do
+  begin
+    var Diagnostic := Default(TDiagnostic);
+    Diagnostic.FileName := Unregistered;
+    Diagnostic.Line := Found.Line;
+    Diagnostic.Column := Found.Column;
+    Diagnostic.Severity := 'warning';
+    Diagnostic.Code := Found.Kind;
+    Diagnostic.Message := Found.Message;
+    for var LostFix in Shell.Diagnostics.DiagnosticFixes(Lost, Diagnostic, Diagnostic.Line - 1, Diagnostic.Column - 1, False) do
+      Shell.Diagnostics.ApplyEditorFix(Lost, LostFix);
+  end;
+  Check('tests: [Test] put in by its fix', CodeInspections(Lost.Text) = nil, Lost.Text);
+
+  { to a routine's test: made, what it expects chosen; the same key goes back, and to the test that is there }
+  var Tested := Shell.OpenFile(TPath.Combine(Folder, 'Sums.pas'));
+  Tested.TextPosition := GetPosition(1, 5);
+  var TestsBefore := Editor.Text;
+  var Why := Shell.Testing.GoToTest(Tested, 1);
+  var Made := Shell.ActiveEditor;
+  var MadeText := Made.Text;
+  var Chosen := Made.SelectedText;
+  Check('go to test: made', (Why = '') and SameText(ExtractFileName(Shell.Tabs.ActivePage.Hint), 'SumsTests.pas') and (Chosen = 'ToDo') and
+    MadeText.Contains('TSumsTests = class') and MadeText.Contains('Sums.Total(0, 0)') and MadeText.Contains('RegisterTests([TSumsTests]);') and
+    (Editor.Text = TestsBefore) and TFile.ReadAllText(TPath.Combine(Folder, 'SumProject.fpr')).Contains('SumsTests'), Why + ' ' + Chosen + ' ' + MadeText);
+  ExecuteCommand('run.goToTest');
+  var BackAt := Shell.ActiveEditor.Lines[Shell.ActiveEditor.TextPosition.Line];
+  ExecuteCommand('run.goToTest');
+  var ThereAt := Shell.ActiveEditor.Lines[Shell.ActiveEditor.TextPosition.Line];
+  Check('go to test: back and there', BackAt.StartsWith('function Total') and (ThereAt = 'procedure TSumsTests.Total;') and (Made.Text = MadeText),
+    BackAt + ' / ' + ThereAt);
+  Shell.OpenFile(TPath.Combine(Folder, 'Sums.pas'));
+  Tested.TextPosition := GetPosition(1, 9);
+  Shell.Testing.GoToTest(Tested, 2);
+  Check('go to test: rows of data', Made.Text.Contains('[TestData('#39#39', '#39'ToDo'#39')]') and (Made.SelectedText = #39#39), Made.Text);
+  Shell.Testing.RunTests;
+  Shell.Testing.Wait;
+  var NewOne := Shell.Testing.EntryNamed('TSumsTests.Total');
+  Check('go to test: what it made builds and is not passed', Assigned(NewOne) and NewOne.IsNotWritten and (NoteOf(Made, Trim(Made.Lines[LineOf(Made, 'procedure TSumsTests.Total;') + 2])) =
+    SRes(@STestNotWritten) + ': 0'), (if Assigned(NewOne) then NewOne.Status + ' ' + NewOne.Message else 'none') + ' ' + IntToStr(Length(Made.LineNotes)) + ' notes, first: ' + (if Length(Made.LineNotes) > 0 then IntToStr(Made.LineNotes[0].Line) + ' ' + Made.LineNotes[0].Text else '') + ' ' +
+    (if Assigned(NewOne) and (NewOne.Failures <> nil) then NewOne.Failures[0].UnitName + ' ' + IntToStr(NewOne.Failures[0].Line) + ' ' + NewOne.Failures[0].LineText else '') + ' ' + Copy(Shell.Output.MessageText, 1, 400));
+
+  { the open API: what an agent reads }
+  var Listed := Shell.Testing.ResultsDoc;
+  Check('test.list', (Listed.A['tests'].Count = Shell.Testing.Entries.Count) and Listed.ToJson.Contains('"expected"') and not Listed.B['running'], Listed.ToJson);
+  Listed.Free;
+
+  { a unit of 20,000 lines with its tests: what a key costs with the marks and without }
+  var Big := autofree TStringBuilder.Create;
+  Big.Append('unit BigTests;'#10'interface'#10'uses LumiTests;'#10'type'#10'  [Tests]'#10'  TBigTests = class'#10);
+  for var I := 1 to 2000 do
+    Big.Append('    [Test] procedure Case' + IntToStr(I) + ';'#10);
+  Big.Append('  end;'#10'implementation'#10);
+  for var I := 1 to 2000 do
+    Big.Append('procedure TBigTests.Case' + IntToStr(I) + ';'#10'begin'#10'  var A := 1;'#10'  var B := 2;'#10'  var C := A + B;'#10'  Check.Equal(3, C);'#10 +
+      '  Check.Equal(1, A);'#10'end;'#10#10);
+  Big.Append('end.'#10);
+  TFile.WriteAllText(TPath.Combine(Folder, 'BigTests.pas'), Big.ToString);
+  var BigEditor := Shell.OpenFile(TPath.Combine(Folder, 'BigTests.pas'));
+  Pump;
+  Rest;
+  var Events: TArray<string> := nil;
+  for var I := 1 to 2000 do
+    Events := Events + [Format('{"event":"test","unit":"BigTests","class":"TBigTests","method":"Case%d","base":"Case%0:d","status":"pass","ms":1}', [I])];
+  Shell.Testing.ApplyEvents(Folder, Events);
+  var MarkCount := Length(BigEditor.RunMarks);
+  var KeyCost := function(AWithTests: Boolean): Double
+    begin
+      var KeptChange := BigEditor.OnChange;
+      if not AWithTests then
+      begin
+        BigEditor.RunMarks := nil;
+        BigEditor.OnChange := procedure(Sender: TObject) begin end;
+      end;
+      BigEditor.TextPosition := GetPosition(3, 10000);
+      Pump;
+      var Clock := TStopwatch.StartNew;
+      for var I := 1 to 200 do
+      begin
+        BigEditor.SelectedText := 'x';
+        BigEditor.Update;
+      end;
+      Result := Clock.Elapsed.TotalMilliseconds / 200;
+      BigEditor.OnChange := KeptChange;
+    end;
+  var CostWith := KeyCost(True);
+  var ScanClock := TStopwatch.StartNew;
+  var BigPlaces := Length(TestPlacesOf(BigEditor.Text));
+  var ScanCost := ScanClock.Elapsed.TotalMilliseconds;
+  ScanClock := TStopwatch.StartNew;
+  Shell.Testing.EditorOpened(BigEditor);
+  var MarkCost := ScanClock.Elapsed.TotalMilliseconds;
+  Rest;
+  var CostWithout := KeyCost(False);
+  KeyCost := nil;
+  Check('tests: typing in 20,000 lines', (MarkCount = 4001) and (BigPlaces >= 4000) and (MarkCost < 600) and (CostWith < CostWithout + 5) and (ScanCost < 400),
+    Format('%d lines, %d marks, a key %.2f ms (%.2f without), looked through %.0f ms, with the marks made %.0f ms, %d places', [BigEditor.Lines.Count, MarkCount, CostWith, CostWithout, ScanCost, MarkCost, BigPlaces]));
+
+  Shell.Testing.TestFolder := '';
+  Shell.Testing.Clear;
+  CloseUnder(Folder);
+  if Assigned(PageBefore) then
+    Shell.Tabs.ActivePage := PageBefore;
+  var InsightUntil := GetTickCount64 + 20000;
+  while Shell.Diagnostics.InsightRunning and (GetTickCount64 < InsightUntil) do
+  begin
+    Application.ProcessMessages;
+    Sleep(20);
+  end;
+  RemoveTree(Folder);
 end;
 
 { projects and their build alone (LUMI_SELFTEST_ONLY=build) }
@@ -9379,6 +9772,8 @@ begin
     TestPackages
   else if SameText(AName, 'testExplorer') then
     TestExplorer
+  else if SameText(AName, 'unitTests') then
+    TestUnitTests
   else if SameText(AName, 'userFlow') then
     TestUserFlow
   else if SameText(AName, 'fileMenu') then
@@ -12153,24 +12548,6 @@ begin
     finally
       ReopenEditor.Free;
     end;
-    { the test at the caret: its method's, else its class's }
-    var KeptTests := Shell.Testing.TestsFound;
-    var CaretTestEditor := TCodeEditor.Create(nil);
-    try
-      CaretTestEditor.Visible := False;
-      CaretTestEditor.Parent := Shell;
-      CaretTestEditor.Text := 'procedure TShapeTests.TestArea;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
-        'procedure TShapeTests.Helper;' + sLineBreak + 'begin' + sLineBreak + 'end;';
-      Shell.Testing.TestsFound := ['ShapeTests|TShapeTests|TestArea'];
-      CaretTestEditor.TextPosition := GetPosition(1, 1);
-      var InMethod := Shell.Testing.TestAtCaret(CaretTestEditor);
-      CaretTestEditor.TextPosition := GetPosition(1, 5);
-      var InHelper := Shell.Testing.TestAtCaret(CaretTestEditor);
-      Check('test at caret', (InMethod = 'TShapeTests.TestArea') and (InHelper = 'TShapeTests'), InMethod + ' / ' + InHelper);
-    finally
-      Shell.Testing.TestsFound := KeptTests;
-      CaretTestEditor.Free;
-    end;
     { Create Bug Report: the About text and Windows' version }
     var Report := Shell.HelpArea.BugReportText;
     Check('bug report: about and windows', Report.Contains(IdeVersion) and Report.Contains('Windows 10.0.'),
@@ -12412,6 +12789,7 @@ begin
     for var Made in ['Unit1.pas', 'Unit1.form', 'Unit5.pas'] do
       SysUtils.DeleteFile(ExtractFilePath(MainFile) + Made);
     TestExplorer;
+    TestUnitTests;
     TestUserFlow;
     TestFileMenu;
     TestRepository;

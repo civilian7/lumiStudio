@@ -855,6 +855,12 @@ type
     function List(ARefresh: WordBool): WideString; safecall;
     { test.run: Run tests (the test program built first) }
     function Run(const AOnly: WideString): WideString; safecall;
+    { test.runFailed: Run the tests that failed last }
+    function RunFailed: WideString; safecall;
+    { test.stop: Stop the tests that run }
+    procedure Stop; safecall;
+    { test.create: Go to the test of the routine at a line, made when there is none; from a test to what it tests }
+    function CreateTest(const APath: WideString; ALine: Integer; AData: WordBool): WideString; safecall;
   end;
 
   IThemeServices = interface

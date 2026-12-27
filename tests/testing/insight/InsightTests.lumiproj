@@ -1,0 +1,4 @@
+{
+  "main": "InsightTests.fpr",
+  "paths": [".", "../../../source/ide/insight"]
+}

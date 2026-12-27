@@ -249,8 +249,15 @@ resourcestring
   SCmdRun = '실행(&R)';
   SCmdRunRun = '실행(&R)';
   SCmdRunWithoutDebugging = '디버깅 없이 실행(&D)';
+  SCmdRunTests = '테스트(&E)';
   SCmdRunRunTests = '테스트 실행(&E)';
+  SCmdRunTestAtCursor = '커서의 테스트 실행(&C)';
+  SCmdRunFailedTests = '실패한 테스트 실행(&F)';
+  SCmdRunRepeatTests = '마지막 테스트 다시 실행(&R)';
+  SCmdRunStopTests = '테스트 중지(&S)';
   SCmdRunDebugTests = '테스트 디버그(&G)';
+  SCmdRunDebugTestAtCursor = '커서의 테스트 디버그(&D)';
+  SCmdRunGoToTest = '테스트로 이동/만들기(&T)';
   SCmdRunProfile = '프로파일러로 실행(&F)';
   SCmdRunAttach = '프로세스에 연결(&A)...';
   SCmdRunDetach = '프로그램에서 분리(&H)';
@@ -360,7 +367,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..381] of TMenuEntry = (
+  MenuEntries: array[0..390] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -641,8 +648,17 @@ const
     (Level: 1; Id: 'run.run'; Title: @SCmdRunRun; Shortcut: 'F9'; IsMenu: False; When: 'runnable'; Hidden: False),
     (Level: 1; Id: 'run.withoutDebugging'; Title: @SCmdRunWithoutDebugging; Shortcut: 'Shift+Ctrl+F9'; IsMenu: False; When: 'idle'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'run.runTests'; Title: @SCmdRunRunTests; Shortcut: 'Ctrl+Alt+F9'; IsMenu: False; When: 'idle'; Hidden: False),
-    (Level: 1; Id: 'run.debugTests'; Title: @SCmdRunDebugTests; Shortcut: ''; IsMenu: False; When: 'idle'; Hidden: False),
+    (Level: 1; Id: 'run.tests'; Title: @SCmdRunTests; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
+    (Level: 2; Id: 'run.runTests'; Title: @SCmdRunRunTests; Shortcut: 'Ctrl+Alt+F9'; IsMenu: False; When: 'idle'; Hidden: False),
+    (Level: 2; Id: 'run.testAtCursor'; Title: @SCmdRunTestAtCursor; Shortcut: 'Ctrl+Alt+F10'; IsMenu: False; When: 'idle'; Hidden: False),
+    (Level: 2; Id: 'run.failedTests'; Title: @SCmdRunFailedTests; Shortcut: 'Ctrl+Alt+F7'; IsMenu: False; When: 'idle'; Hidden: False),
+    (Level: 2; Id: 'run.repeatTests'; Title: @SCmdRunRepeatTests; Shortcut: 'Ctrl+Alt+F8'; IsMenu: False; When: 'idle'; Hidden: False),
+    (Level: 2; Id: 'run.stopTests'; Title: @SCmdRunStopTests; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'run.debugTests'; Title: @SCmdRunDebugTests; Shortcut: ''; IsMenu: False; When: 'idle'; Hidden: False),
+    (Level: 2; Id: 'run.debugTestAtCursor'; Title: @SCmdRunDebugTestAtCursor; Shortcut: ''; IsMenu: False; When: 'idle'; Hidden: False),
+    (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'run.goToTest'; Title: @SCmdRunGoToTest; Shortcut: 'Ctrl+Alt+F6'; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 1; Id: 'run.profile'; Title: @SCmdRunProfile; Shortcut: ''; IsMenu: False; When: 'idle'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'run.attach'; Title: @SCmdRunAttach; Shortcut: ''; IsMenu: False; When: 'notDebugging'; Hidden: False),
@@ -786,7 +802,7 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..228] of TMenuIcon = (
+  MenuIcons: array[0..234] of TMenuIcon = (
     (Id: 'file.new.project'; Icon: 'folder-new'),
     (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
@@ -962,6 +978,12 @@ const
     (Id: 'project.saveAsTemplate'; Icon: 'file-save'),
     (Id: 'project.options'; Icon: 'settings'),
     (Id: 'run.runTests'; Icon: 'check'),
+    (Id: 'run.testAtCursor'; Icon: 'play'),
+    (Id: 'run.failedTests'; Icon: 'play'),
+    (Id: 'run.repeatTests'; Icon: 'refresh'),
+    (Id: 'run.stopTests'; Icon: 'stop'),
+    (Id: 'run.debugTestAtCursor'; Icon: 'bug'),
+    (Id: 'run.goToTest'; Icon: 'link'),
     (Id: 'run.debugTests'; Icon: 'bug'),
     (Id: 'run.profile'; Icon: 'chart'),
     (Id: 'run.attach'; Icon: 'link'),
@@ -1228,7 +1250,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..319] of TResStringItem = (
+  IdeMenuItems: array[0..326] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1464,8 +1486,15 @@ const
     (Res: @SCmdRun; Name: 'SCmdRun'),
     (Res: @SCmdRunRun; Name: 'SCmdRunRun'),
     (Res: @SCmdRunWithoutDebugging; Name: 'SCmdRunWithoutDebugging'),
+    (Res: @SCmdRunTests; Name: 'SCmdRunTests'),
     (Res: @SCmdRunRunTests; Name: 'SCmdRunRunTests'),
+    (Res: @SCmdRunTestAtCursor; Name: 'SCmdRunTestAtCursor'),
+    (Res: @SCmdRunFailedTests; Name: 'SCmdRunFailedTests'),
+    (Res: @SCmdRunRepeatTests; Name: 'SCmdRunRepeatTests'),
+    (Res: @SCmdRunStopTests; Name: 'SCmdRunStopTests'),
     (Res: @SCmdRunDebugTests; Name: 'SCmdRunDebugTests'),
+    (Res: @SCmdRunDebugTestAtCursor; Name: 'SCmdRunDebugTestAtCursor'),
+    (Res: @SCmdRunGoToTest; Name: 'SCmdRunGoToTest'),
     (Res: @SCmdRunProfile; Name: 'SCmdRunProfile'),
     (Res: @SCmdRunAttach; Name: 'SCmdRunAttach'),
     (Res: @SCmdRunDetach; Name: 'SCmdRunDetach'),

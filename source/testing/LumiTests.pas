@@ -23,7 +23,9 @@ unit LumiTests;
   asserts: how many checks it made. 0: it passed, but looked at nothing.
   of a test with attributes, those that apply: "title"; "base", "row" and "data" of a row of data (its method is
     "Discounts[2]", its base "Discounts").
-  of one that failed: "failures":[{"message","line","unit","expected","actual","error","step","raisedIn"}], all of them.
+  of one that failed: "failures":[{"message","line","unit","expected","actual","error","step","raisedIn"}], all of them
+    ("text":true: the values are texts as they are).
+  of an ignored one whose expected value is ToDo: "notWritten":{"actual","text","line","unit"}.
   "steps":[{"name","status","ms","asserts"}]: its parts (Test.Run); each is told as it begins, {"event":"step","name"}.
   {"event":"leak","class","method","unit","blocks"}: after all of them, a test that leaves memory each time it runs. The
   ones that left some have run once more to tell (one with [MayLeak] does not).
@@ -193,6 +195,8 @@ begin
       Result := Result + ',"line":' + IntToStr(Failure.Line) + ',"unit":' + JsonText(Failure.UnitName);
     if Failure.HasValues then
       Result := Result + ',"expected":' + JsonText(Failure.Expected) + ',"actual":' + JsonText(Failure.Actual);
+    if Failure.IsText then
+      Result := Result + ',"text":true';
     if Failure.IsError then
       Result := Result + ',"error":true';
     if Failure.Step <> '' then
@@ -211,6 +215,12 @@ begin
   var Failures := TTestNotes.Failures;
   { a check failed, or a form's handler raised, and the test went on: failed all the same }
   var WasCaught := FStatus = 'pass';
+  { in a part of the test (Test.Run), or caught: not passed all the same }
+  if WasCaught and TTestNotes.NotWritten.IsSet then
+  begin
+    FStatus := 'ignored';
+    FIgnored := 'not written yet';
+  end;
   var Message := FIgnored;
   if Length(Failures) > 0 then
   begin
@@ -243,6 +253,12 @@ begin
   Line := Line + ',"asserts":' + IntToStr(TAssertions.AssertCount + TTestNotes.Checks) + DetailsOf(ATest);
   if Length(Failures) > 0 then
     Line := Line + FailuresJson(Failures);
+  if (FStatus = 'ignored') and TTestNotes.NotWritten.IsSet then
+  begin
+    var Item := TTestNotes.NotWritten;
+    Line := Line + ',"notWritten":{' + (if Item.HasActual then '"actual":' + JsonText(Item.Actual) + (if Item.IsText then
+      ',"text":true' else '') + ',' else '') + '"line":' + IntToStr(Item.Line) + ',"unit":' + JsonText(Item.UnitName) + '}';
+  end;
   if Length(Steps) > 0 then
   begin
     var Parts := '';

@@ -80,7 +80,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math, System.IOUtils, System.TypInfo, Win32.UI.WindowsAndMessaging, Win32.System.Threading,
-  Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, System.Lang, System.Hangul, Insight.Syntax, Insight.Inspections, Insight.Terms, LumiLint, Insight.Outline,
+  Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, System.Lang, System.Hangul, Insight.Syntax, Insight.Inspections, Insight.Tests, Insight.Terms, LumiLint, Insight.Outline,
   Vcl.Bar, Vcl.Controls, Vcl.Dock.Types, Vcl.Buttons, Vcl.Labels, Vcl.Inspector.Rtti, Vcl.Themes, Vcl.TextEditor.KeyCommands, Vcl.Direct2D,
   IdeShell, IdeStrings, IdeMenus, IdeInsightApi, LumiProjectFile, IdeToolPaths, IdeTermFix;
 {$ENDREGION}
@@ -295,8 +295,11 @@ begin
   var Editor := Shell.ActiveEditor;
   if Editor = nil then
     Exit;
-  { the caret line's diagnostics' fixes (each title once), then the name's }
+  { a check that failed: the value it got; the caret line's diagnostics' fixes (each title once), then the name's }
   var MarkerFixes: TArray<TEditorMarkerFix> := nil;
+  var ValueFix: TEditorMarkerFix;
+  if Shell.Testing.ValueFix(Editor, Editor.TextPosition.Line, ValueFix) then
+    MarkerFixes := [ValueFix];
   for var Fix in Editor.LineMarkerFixes(Editor.TextPosition.Line) do
   begin
     var Seen := False;
@@ -745,7 +748,21 @@ begin
     Result := [Fix];
   end
   else if Kind = 'with' then
-    Result := [IdeFix(PlainCaption(SRes(@SCmdRefactorRemoveWith)), 'with:' + IntToStr(ALine0))];
+    Result := [IdeFix(PlainCaption(SRes(@SCmdRefactorRemoveWith)), 'with:' + IntToStr(ALine0))]
+  { a test that does not run: its class registered, its [Test] }
+  else if Kind = 'testNotRun' then
+  begin
+    var NameEnd := AColumn0;
+    while (NameEnd < Length(LineText)) and CharInSet(LineText[NameEnd + 1], ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
+      Inc(NameEnd);
+    if Message_.Contains('RegisterTests(') then
+      Result := [IdeFix(SRes(@SFixRegisterTests), 'registerTests:' + Copy(LineText, AColumn0 + 1, NameEnd - AColumn0))]
+    else if Message_.Contains('has no [Test]') then
+    begin
+      var Indent := Length(LineText) - Length(TrimLeft(LineText));
+      Result := [TextFix(SRes(@SFixInsert, ['[Test]']), ALine0, Indent + 1, Indent + 1, '[Test]' + sLineBreak + Copy(LineText, 1, Indent))];
+    end;
+  end;
 end;
 
 procedure TIdeDiagnostics.ApplyEditorFix(AEditor: TCodeEditor; const AFix: TEditorMarkerFix);
@@ -809,6 +826,11 @@ begin
         SameText(ExtractFileName(Diagnostic.FileName), ExtractFileName(FileName)) then
         Names := Names + [Copy(Diagnostic.Message, 6, Pos(' is not used here', Diagnostic.Message) - 6)];
     Shell.RemoveUsesUnits(AEditor, Names);
+  end
+  else if Id.StartsWith('registerTests:') then
+  begin
+    var Registration := RegistrationFor(AEditor.Text, Copy(Id, Pos(':', Id) + 1, MaxInt));
+    InsertLines(AEditor, Registration.Line - 1, Registration.Text.Split([#10]));
   end
   else if Id.StartsWith('with:') then
   begin

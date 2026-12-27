@@ -60,9 +60,9 @@ function InspectionCode(const AKind: string): string;
 implementation
 
 const
-  KindNames: array[0..21] of string = ('ignore', 'with', 'except', 'finallyExit', 'destroy', 'boolean', 'self', 'empty',
+  KindNames: array[0..22] of string = ('ignore', 'with', 'except', 'finallyExit', 'destroy', 'boolean', 'self', 'empty',
     'raiseCast', 'format', 'result', 'inherited', 'loopCapture', 'sameCondition', 'sameBranches', 'notRaised', 'raiseAgain',
-    'unguarded', 'freedUse', 'unreachable', 'josa', 'testNotRun');
+    'unguarded', 'freedUse', 'unreachable', 'josa', 'testNotRun', 'testData');
   FirstCode = 4000;
   StyleKinds = '|with|destroy|boolean|';
   IgnoreMark = 'lumi:ignore';
@@ -87,6 +87,7 @@ type
     procedure CheckFormat(AIndex: Integer);
     procedure CheckJosa;
     procedure CheckTests;
+    procedure CheckTestRow(AMark, AMethod: Integer);
     procedure CheckTestClass(AName, AClassWord: Integer; AHasTests: Boolean; const ARegistered: string);
     { the statements as a tree. An index of -1: not understood, what is around it is not looked at }
     function SameTokens(AFirst, ALast, BFirst, BLast: Integer): Boolean;
@@ -1323,6 +1324,88 @@ begin
     end;
 end;
 
+{ a row [TestData(...)] that does not fit its method: how many values, and a value that is plainly of another type }
+procedure TInspector.CheckTestRow(AMark, AMethod: Integer);
+const
+  Numbers = '|integer|cardinal|int64|uint64|nativeint|nativeuint|byte|shortint|word|smallint|double|single|extended|currency|';
+begin
+  if not Word(AMark + 1, '(') then
+    Exit;
+  { the values: the token of one that is a token alone, -1 of another }
+  var Values: TArray<Integer> := nil;
+  var Depth := 0;
+  var First := AMark + 2;
+  var Index := AMark + 1;
+  while Index < Length(FTokens) do
+  begin
+    if Word(Index, '(') or Word(Index, '[') then
+      Inc(Depth)
+    else if Word(Index, ')') or Word(Index, ']') then
+      Dec(Depth);
+    if (Depth = 0) or ((Depth = 1) and Word(Index, ',')) then
+    begin
+      if Index > First then
+        Values := Values + [if Index = First + 1 then First else -1];
+      First := Index + 1;
+    end;
+    if Depth = 0 then
+      Break;
+    Inc(Index);
+  end;
+
+  { the parameters' types }
+  var Types: TArray<string> := nil;
+  Index := AMethod + 1;
+  if Word(Index, '(') then
+  begin
+    var Names := 0;
+    Depth := 0;
+    while Index < Length(FTokens) do
+    begin
+      if Word(Index, '(') or Word(Index, '[') then
+        Inc(Depth)
+      else if Word(Index, ')') or Word(Index, ']') then
+        Dec(Depth);
+      if Depth = 0 then
+        Break;
+      if Depth = 1 then
+        if Word(Index, ',') then
+          Inc(Names)
+        else if Word(Index, ':') then
+        begin
+          for var I := 0 to Names do
+            Types := Types + [At(Index + 1).Lower];
+          Names := 0;
+        end;
+      Inc(Index);
+    end;
+  end;
+
+  { one text for several parameters is the whole row }
+  if (Length(Values) = 1) and (Length(Types) > 1) and (Values[0] >= 0) and (At(Values[0]).Kind = tkString) then
+    Exit;
+  if Length(Values) <> Length(Types) then
+  begin
+    Add(AMark, 'testData', Format('the row has %d values, %s takes %d', [Length(Values), At(AMethod).Text, Length(Types)]));
+    Exit;
+  end;
+  for var I := 0 to High(Values) do
+  begin
+    if Values[I] < 0 then
+      Continue;
+    var Value := At(Values[I]);
+    if (Value.Kind = tkNumber) and ((Types[I] = 'string') or (Types[I] = 'boolean')) then
+      Add(Values[I], 'testData', Format('%s is not a %s', [Value.Text, Types[I]]))
+    { a text a number can be read from is one; ToDo is what is not written yet }
+    else if (Value.Kind = tkString) and Numbers.Contains('|' + Types[I] + '|') and not SameText(Value.Text, #39'ToDo'#39) then
+    begin
+      var Number: Double;
+      if not TryStrToFloat(Value.Text.Trim([#39]), Number, TFormatSettings.Invariant) then
+        Add(Values[I], 'testData', Format('%s is not a number', [Value.Text]));
+    end;
+  end;
+end;
+
 procedure TInspector.CheckTestClass(AName, AClassWord: Integer; AHasTests: Boolean; const ARegistered: string);
 const
   { what makes a method a test, and what gives it another part }
@@ -1350,6 +1433,7 @@ begin
   var TestCount := 0;
   var Hidden: TArray<Integer> := nil;
   var Unmarked: TArray<Integer> := nil;
+  var Rows: TArray<Integer> := nil;
   while Index < Last do
   begin
     var Token := At(Index);
@@ -1374,6 +1458,8 @@ begin
         if (Depth = 1) and (Word(Index - 1, '[') or Word(Index - 1, ',')) and (At(Index).Kind = tkIdentifier) then
         begin
           IsTest := IsTest or TestMarks.Contains('|' + At(Index).Lower + '|');
+          if Word(Index, 'testdata') or Word(Index, 'testdataattribute') then
+            Rows := Rows + [Index];
           HasPart := HasPart or OtherMarks.Contains('|' + At(Index).Lower + '|');
         end;
         if Depth = 0 then
@@ -1387,6 +1473,8 @@ begin
       if not Word(Index - 1, ':') and not Word(Index - 1, '=') and not Word(Index - 1, 'to') then
       begin
         var Name := Index + 1;
+        for var Row in Rows do
+          CheckTestRow(Row, Name);
         if IsTest then
         begin
           Inc(TestCount);
@@ -1403,6 +1491,7 @@ begin
             Unmarked := Unmarked + [Name];
         IsTest := False;
         HasPart := False;
+        Rows := nil;
       end;
       Index := HeaderEnd(Index);
       Continue;

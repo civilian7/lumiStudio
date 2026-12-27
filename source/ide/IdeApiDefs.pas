@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..688] of TApiMethod = (
+  Methods: array[0..695] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -809,12 +809,15 @@ const
     (Id: 'run.debugTests'; Schema: ''),
     (Id: 'run.detach'; Schema: ''),
     (Id: 'run.evaluate'; Schema: ''),
+    (Id: 'run.failedTests'; Schema: ''),
     (Id: 'run.getParameters'; Schema: ''),
+    (Id: 'run.goToTest'; Schema: ''),
     (Id: 'run.inspect'; Schema: ''),
     (Id: 'run.parameters'; Schema: ''),
     (Id: 'run.pause'; Schema: ''),
     (Id: 'run.profile'; Schema: ''),
     (Id: 'run.programs'; Schema: ''),
+    (Id: 'run.repeatTests'; Schema: ''),
     (Id: 'run.reset'; Schema: ''),
     (Id: 'run.run'; Schema: ''),
     (Id: 'run.runTests'; Schema: ''),
@@ -823,6 +826,7 @@ const
     (Id: 'run.start'; Schema: ''),
     (Id: 'run.state'; Schema: ''),
     (Id: 'run.stepOver'; Schema: ''),
+    (Id: 'run.stopTests'; Schema: ''),
     (Id: 'run.terminate'; Schema: ''),
     (Id: 'run.testAtCursor'; Schema: ''),
     (Id: 'run.toCursor'; Schema: ''),
@@ -869,10 +873,15 @@ const
       'ng","description":"a file, in place of a text; none of both: the editor in front"}}}'),
     (Id: 'terms.find'; Schema: '{"type":"object","properties":{"word":{"type":"string","description":"type, 타입"}},"required":["word"' +
       ']}'),
+    (Id: 'test.create'; Schema: '{"type":"object","properties":{"path":{"type":"string","description":"the source ('''' the one in fron' +
+      't)"},"line":{"type":"integer","description":"the routine''s line (none: the caret''s)"},"data":{"type"' +
+      ':"boolean","description":"true: a new one takes its values from rows, [TestData]"}}}'),
     (Id: 'test.list'; Schema: '{"type":"object","properties":{"refresh":{"type":"boolean","description":"true: the test program bui' +
       'lt and asked again"}}}'),
-    (Id: 'test.run'; Schema: '{"type":"object","properties":{"only":{"type":"string","description":"Class.Method names, comma sepa' +
-      'rated; none: all"}}}'),
+    (Id: 'test.run'; Schema: '{"type":"object","properties":{"only":{"type":"string","description":"Class.Method, Class or Class.M' +
+      'ethod[2] names, comma separated; none: all"}}}'),
+    (Id: 'test.runFailed'; Schema: ''),
+    (Id: 'test.stop'; Schema: ''),
     (Id: 'theme.apply'; Schema: '{"type":"object","properties":{"name":{"type":"string","description":"''light'', ''dark'' or a user''s th' +
       'eme"}},"required":["name"]}'),
     (Id: 'theme.check'; Schema: '{"type":"object","properties":{"name":{"type":"string","description":"''light'', ''dark'' or a user''s th' +

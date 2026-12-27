@@ -47,6 +47,11 @@ type
     [Test]
     procedure Seen;
     procedure TestForgotten; // expect LUMI4021
+    [TestData(1)] // expect LUMI4022
+    [TestData(1, 2)] // expect LUMI4022
+    [TestData('two', 'b')] // expect LUMI4022
+    [TestData(3, 'ToDo')]
+    procedure Rows(ANumber: Integer; const AText: string);
   end;
 
 procedure TKept.Add(const AAction: TProc);
@@ -170,6 +175,10 @@ begin
 end;
 
 procedure THiddenTests.TestForgotten;
+begin
+end;
+
+procedure THiddenTests.Rows(ANumber: Integer; const AText: string);
 begin
 end;
 

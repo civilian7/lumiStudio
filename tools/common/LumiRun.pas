@@ -20,11 +20,11 @@ type
   AWithStderr) given to AOnChunk as it comes (nil: none) and returned whole; the exit code. EOSError when it
   cannot start.
   AIdleMs: how long it may say nothing (0: as long as it likes) before it is stopped with everything it started;
-  AStopped^ then True.
+  AStopped^ then True. ACancel^ True, set by another thread: stopped as well, AStopped^ stays False.
   ADesktop: the desktop its windows are on ('' this program's), see TOwnDesktop. }
 function RunCapture(const AExe: string; const AArgs: array of string; const ADir: string; AWithStderr: Boolean;
   AOnChunk: TRunChunk; out AOutput: RawByteString; AIdleMs: Cardinal = 0; AStopped: PBoolean = nil;
-  const ADesktop: string = ''): Cardinal;
+  const ADesktop: string = ''; ACancel: PBoolean = nil): Cardinal;
 
 type
   { a desktop nobody sees: the windows of a program started on it neither show on the user's screen nor take the keys
@@ -146,7 +146,8 @@ begin
 end;
 
 function RunCapture(const AExe: string; const AArgs: array of string; const ADir: string; AWithStderr: Boolean;
-  AOnChunk: TRunChunk; out AOutput: RawByteString; AIdleMs: Cardinal; AStopped: PBoolean; const ADesktop: string): Cardinal;
+  AOnChunk: TRunChunk; out AOutput: RawByteString; AIdleMs: Cardinal; AStopped: PBoolean; const ADesktop: string;
+  ACancel: PBoolean): Cardinal;
 begin
   AOutput := '';
   if Assigned(AStopped) then
@@ -170,9 +171,10 @@ begin
     finally
       ReleaseSRWLockExclusive(StartLock);
     end;
-    { with a limit, in a job: what the program starts is stopped with it }
+    { one that may be stopped, in a job: what the program starts is stopped with it }
+    var MayStop := (AIdleMs > 0) or Assigned(ACancel);
     var Job: THandle := 0;
-    if AIdleMs > 0 then
+    if MayStop then
     begin
       Job := CreateJobObject(nil, nil);
       AssignProcessToJobObject(Job, Info.hProcess);
@@ -183,14 +185,15 @@ begin
       var LastHeard := GetTickCount64;
       while True do
       begin
-        { a read waits for ever: with a limit only what is there is read }
+        { a read waits for ever: only what is there is read when it may be stopped }
         var Waiting: DWORD := 0;
-        while (AIdleMs > 0) and PeekNamedPipe(ReadEnd, nil, 0, nil, @Waiting, nil) and (Waiting = 0) and
-          (GetTickCount64 - LastHeard < AIdleMs) do
+        while MayStop and PeekNamedPipe(ReadEnd, nil, 0, nil, @Waiting, nil) and (Waiting = 0) and
+          ((AIdleMs = 0) or (GetTickCount64 - LastHeard < AIdleMs)) and not (Assigned(ACancel) and ACancel^) do
           Sleep(10);
-        if (AIdleMs > 0) and (Waiting = 0) and (GetTickCount64 - LastHeard >= AIdleMs) then
+        var IsCancelled := Assigned(ACancel) and ACancel^;
+        if IsCancelled or ((AIdleMs > 0) and (Waiting = 0) and (GetTickCount64 - LastHeard >= AIdleMs)) then
         begin
-          if Assigned(AStopped) then
+          if Assigned(AStopped) and not IsCancelled then
             AStopped^ := True;
           TerminateJobObject(Job, 1);
           TerminateProcess(Info.hProcess, 1);

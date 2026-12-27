@@ -688,6 +688,21 @@ resourcestring
   STestIgnored = '건너뜀';
   STestsSummary = '테스트: %d개 실행, 실패 %d, 오류 %d';
   STestsNoProject = '테스트 프로젝트가 없습니다(LumiTests 를 쓰는 프로그램)';
+  STestNotWritten = '작성 안 됨';
+  STestExpectedActual = '%s 이어야 하는데 %s';
+  STestExpected = '기대값';
+  STestActual = '실제값';
+  STestCompare = '비교(&C)';
+  STestRun = '테스트 실행(&R)';
+  STestDebug = '테스트 디버그(&D)';
+  STestSetExpected = '기대값 바꾸기: %s';
+  STestsStop = '중지';
+  STestsFailedOnly = '실패한 것만';
+  STestsSlowest = '느린 순서로';
+  STestsRunOnSave = '저장할 때 실행';
+  STestsBuildFailed = '빌드 실패';
+  STestNothingToTest = '커서 위치에 테스트할 루틴이 없습니다';
+  SFixRegisterTests = 'RegisterTests 에 추가';
   SMenuAddToDo = '할 일 추가(&T)...';
   SMenuEditItem = '편집(&E)...';
   SPromptToDo = '할 일:';
@@ -1101,8 +1116,6 @@ resourcestring
   SClearAllMessages = '모든 메시지 지우기(&L)';
   SMenuReopenEncoding = '인코딩으로 다시 열기(&W)';
   SReopenModified = '%s: 저장하지 않은 변경이 있어 다시 열지 않았습니다';
-  SRunTestAtCursor = '커서의 테스트 실행';
-  SDebugTestAtCursor = '커서의 테스트 디버그';
   SOptionsCompiling = '컴파일과 실행';
   SOptionsShowBuildProgress = '컴파일 진행 창 보이기';
   SOptionsEnvironment = '환경 변수';
@@ -1279,7 +1292,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1243] of TResStringItem = (
+  IdeStringItems: array[0..1256] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -1980,6 +1993,21 @@ const
     (Res: @STestIgnored; Name: 'STestIgnored'),
     (Res: @STestsSummary; Name: 'STestsSummary'),
     (Res: @STestsNoProject; Name: 'STestsNoProject'),
+    (Res: @STestNotWritten; Name: 'STestNotWritten'),
+    (Res: @STestExpectedActual; Name: 'STestExpectedActual'),
+    (Res: @STestExpected; Name: 'STestExpected'),
+    (Res: @STestActual; Name: 'STestActual'),
+    (Res: @STestCompare; Name: 'STestCompare'),
+    (Res: @STestRun; Name: 'STestRun'),
+    (Res: @STestDebug; Name: 'STestDebug'),
+    (Res: @STestSetExpected; Name: 'STestSetExpected'),
+    (Res: @STestsStop; Name: 'STestsStop'),
+    (Res: @STestsFailedOnly; Name: 'STestsFailedOnly'),
+    (Res: @STestsSlowest; Name: 'STestsSlowest'),
+    (Res: @STestsRunOnSave; Name: 'STestsRunOnSave'),
+    (Res: @STestsBuildFailed; Name: 'STestsBuildFailed'),
+    (Res: @STestNothingToTest; Name: 'STestNothingToTest'),
+    (Res: @SFixRegisterTests; Name: 'SFixRegisterTests'),
     (Res: @SMenuAddToDo; Name: 'SMenuAddToDo'),
     (Res: @SMenuEditItem; Name: 'SMenuEditItem'),
     (Res: @SPromptToDo; Name: 'SPromptToDo'),
@@ -2392,8 +2420,6 @@ const
     (Res: @SClearAllMessages; Name: 'SClearAllMessages'),
     (Res: @SMenuReopenEncoding; Name: 'SMenuReopenEncoding'),
     (Res: @SReopenModified; Name: 'SReopenModified'),
-    (Res: @SRunTestAtCursor; Name: 'SRunTestAtCursor'),
-    (Res: @SDebugTestAtCursor; Name: 'SDebugTestAtCursor'),
     (Res: @SOptionsCompiling; Name: 'SOptionsCompiling'),
     (Res: @SOptionsShowBuildProgress; Name: 'SOptionsShowBuildProgress'),
     (Res: @SOptionsEnvironment; Name: 'SOptionsEnvironment'),

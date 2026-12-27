@@ -61,6 +61,8 @@ type
     function Types: TArray<TOutlineNode>;
     { the used units, interface then implementation }
     function UsedUnits: TArray<string>;
+    { those whose names this one hands on (uses export) }
+    function ExportedUnits: TArray<string>;
   end;
 
 { AText's outline (the caller frees it) }
@@ -216,6 +218,15 @@ begin
   Result := nil;
   for var Index := 0 to Root.Count - 1 do
     if Root[Index].Kind = okUses then
+      for var Used := 0 to Root[Index].Count - 1 do
+        Result := Result + [Root[Index][Used].Name];
+end;
+
+function TOutline.ExportedUnits: TArray<string>;
+begin
+  Result := nil;
+  for var Index := 0 to Root.Count - 1 do
+    if (Root[Index].Kind = okUses) and (Root[Index].Detail = 'export') then
       for var Used := 0 to Root[Index].Count - 1 do
         Result := Result + [Root[Index][Used].Name];
 end;
@@ -394,6 +405,12 @@ begin
   var UsesNode := AParent.Add(okUses, 'uses', Current.Line, Current.Column);
   UsesNode.InImplementation := InImplementation;
   Advance;
+  { uses export A, B; }
+  if IsWord('export') then
+  begin
+    UsesNode.Detail := 'export';
+    Advance;
+  end;
   while not AtEnd and not IsWord(';') do
   begin
     if Current.Kind = tkDirective then

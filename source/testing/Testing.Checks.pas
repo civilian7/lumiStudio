@@ -4,6 +4,9 @@ unit Testing.Checks;
 
     Check.Equal(9000, Price.Apply(10000, 10));
     Check.Raises<EPriceError>(procedure begin Price.Discount(101); end);
+    Check.Equal(ToDo, Price.Apply(10000, 10));
+
+  ToDo: what is expected is not written yet. The test ends there, neither passed nor failed, and tells the value it got.
 
   The expected value first, the one the code made second, a word on it last. A check that fails ends the test; in
   Check.All the others are looked at too, and all that failed are told together. In a TTestCase, which has a method
@@ -20,6 +23,9 @@ type
   { a check that failed. (fpcunit's own: a failure, not an error) }
   ECheckFailed = class(EAssertionFailedError);
 
+  { in the place of a value that is not known yet }
+  TToDo = (ToDo);
+
   TCheck = class sealed
   public
     class procedure Equal(AExpected, AActual: Int64; const AMessage: string = ''); overload; static;
@@ -35,6 +41,14 @@ type
       items, records by their fields, objects by being the same one }
     class procedure Equal<T>(const AExpected, AActual: T; const AMessage: string = ''); overload; static;
 
+    class procedure Equal(AExpected: TToDo; AActual: Int64; const AMessage: string = ''); overload; static;
+    class procedure Equal(AExpected: TToDo; AActual: UInt64; const AMessage: string = ''); overload; static;
+    class procedure Equal(AExpected: TToDo; const AActual: string; const AMessage: string = ''); overload; static;
+    class procedure Equal(AExpected: TToDo; AActual: Boolean; const AMessage: string = ''); overload; static;
+    class procedure Equal(AExpected: TToDo; AActual: Double; const AMessage: string = ''); overload; static;
+    class procedure Equal(AExpected: TToDo; AActual: Currency; const AMessage: string = ''); overload; static;
+    class procedure Equal<T>(AExpected: TToDo; const AActual: T; const AMessage: string = ''); overload; static;
+
     { what Equal<T> and NotEqual<T> do }
     class procedure EqualValues(const AExpected, AActual: TValue; const AMessage: string); static;
     class procedure NotEqualValues(const AUnexpected, AActual: TValue; const AMessage: string); static;
@@ -44,7 +58,8 @@ type
     class procedure NotEqual<T>(const AUnexpected, AActual: T; const AMessage: string = ''); overload; static;
 
     { no further apart than ADelta }
-    class procedure Near(AExpected, AActual, ADelta: Double; const AMessage: string = ''); static;
+    class procedure Near(AExpected, AActual, ADelta: Double; const AMessage: string = ''); overload; static;
+    class procedure Near(AExpected: TToDo; AActual, ADelta: Double; const AMessage: string = ''); overload; static;
 
     class procedure IsTrue(ACondition: Boolean; const AMessage: string = ''); static;
     class procedure IsFalse(ACondition: Boolean; const AMessage: string = ''); static;
@@ -77,6 +92,8 @@ type
     { the two values of an Equal; HasValues: there are two }
     Expected, Actual: string;
     HasValues: Boolean;
+    { they are texts, as they are; else as a message shows them }
+    IsText: Boolean;
     { an exception, not a check }
     IsError: Boolean;
     { the part of the test (Test.Run) it was in; '' the test itself }
@@ -86,6 +103,16 @@ type
     Line: Integer;
     { an exception raised in what the test calls: there, "Prices, line 42" }
     RaisedIn: string;
+  end;
+
+  { the first check of the test whose expected value is ToDo }
+  TNotWritten = record
+    IsSet: Boolean;
+    { '' there is none to tell }
+    Actual: string;
+    HasActual, IsText: Boolean;
+    UnitName: string;
+    Line: Integer;
   end;
 
   { what the test that runs now has said. Checks may be made in several threads }
@@ -98,6 +125,9 @@ type
     class var TestUnit, Step: string;
     { a test runs }
     class var IsRunning: Boolean;
+    class var NotWritten: TNotWritten;
+    { the row of data the test runs with has ToDo for the value that is expected: the first check tells what it got }
+    class var IsOpenRow: Boolean;
     class procedure Start(const ATestUnit: string); static;
     class procedure Add(const AFailure: TFailure); static;
     { an exception, where it was raised }
@@ -109,6 +139,9 @@ type
     class procedure Return(AMark: Integer); static;
     class property Checks: Integer read FChecks write FChecks;
   end;
+
+{ the test ends here: it is not written to its end }
+procedure EndNotWritten;
 
 { the frames of the exception that is being handled }
 function RaisedFrames: TArray<CodePointer>;
@@ -222,6 +255,8 @@ begin
   EnterCriticalSection(NotesLock);
   FFailures := nil;
   FChecks := 0;
+  NotWritten := Default(TNotWritten);
+  IsOpenRow := False;
   LeaveCriticalSection(NotesLock);
   TestUnit := ATestUnit;
   Step := '';
@@ -289,6 +324,8 @@ end;
 
 { ---- a failure ---- }
 
+function Around(const AText: string; AAt: Integer): string; forward;
+
 procedure Failed(AFailure: TFailure; const AMessage: string);
 begin
   if AMessage <> '' then
@@ -324,8 +361,36 @@ begin
   Failure.Expected := AExpected;
   Failure.Actual := AActual;
   Failure.HasValues := True;
+  Failure.IsText := True;
   Failure.Text := TextDifference(AExpected, AActual);
   Failed(Failure, AMessage);
+end;
+
+{ ---- not written yet ---- }
+
+procedure NoteNotWritten(const AActual: string; AHasActual, AIsText: Boolean);
+begin
+  var Said := '';
+  if not TTestNotes.NotWritten.IsSet then
+  begin
+    var Item := Default(TNotWritten);
+    Item.IsSet := True;
+    Item.Actual := AActual;
+    Item.HasActual := AHasActual;
+    Item.IsText := AIsText;
+    var Frames: array[0..31] of CodePointer;
+    var Count := CaptureBacktrace(1, Length(Frames), @Frames[0]);
+    FindPlace(CallsOf(Frames, Count), TTestNotes.TestUnit, Item.UnitName, Item.Line);
+    TTestNotes.NotWritten := Item;
+  end;
+  if AHasActual then
+    Said := ': it is ' + (if AIsText then Around(AActual, 1) else AActual);
+  raise EIgnoredTest.Create('not written yet' + Said);
+end;
+
+procedure EndNotWritten;
+begin
+  NoteNotWritten('', False, False);
 end;
 
 { ---- values in words ---- }
@@ -523,6 +588,8 @@ end;
 class procedure TCheck.Equal(AExpected, AActual: Int64; const AMessage: string);
 begin
   TTestNotes.CountCheck;
+  if TTestNotes.IsOpenRow then
+    NoteNotWritten(IntToStr(AActual), True, False);
   if AExpected <> AActual then
     FailedValues(IntToStr(AExpected), IntToStr(AActual), AMessage);
 end;
@@ -530,6 +597,8 @@ end;
 class procedure TCheck.Equal(AExpected, AActual: UInt64; const AMessage: string);
 begin
   TTestNotes.CountCheck;
+  if TTestNotes.IsOpenRow then
+    NoteNotWritten(UIntToStr(AActual), True, False);
   if AExpected <> AActual then
     FailedValues(UIntToStr(AExpected), UIntToStr(AActual), AMessage);
 end;
@@ -537,6 +606,8 @@ end;
 class procedure TCheck.Equal(const AExpected, AActual: string; const AMessage: string);
 begin
   TTestNotes.CountCheck;
+  if TTestNotes.IsOpenRow then
+    NoteNotWritten(AActual, True, True);
   if AExpected <> AActual then
     FailedText(AExpected, AActual, AMessage);
 end;
@@ -544,6 +615,8 @@ end;
 class procedure TCheck.Equal(AExpected, AActual: Boolean; const AMessage: string);
 begin
   TTestNotes.CountCheck;
+  if TTestNotes.IsOpenRow then
+    NoteNotWritten(BoolToStr(AActual, True), True, False);
   if AExpected <> AActual then
     FailedValues(BoolToStr(AExpected, True), BoolToStr(AActual, True), AMessage);
 end;
@@ -551,6 +624,8 @@ end;
 class procedure TCheck.Equal(AExpected, AActual: Double; const AMessage: string);
 begin
   TTestNotes.CountCheck;
+  if TTestNotes.IsOpenRow then
+    NoteNotWritten(FloatText(AActual), True, False);
   if not SameFloat(AExpected, AActual) then
     FailedValues(FloatText(AExpected), FloatText(AActual), AMessage);
 end;
@@ -567,6 +642,8 @@ end;
 class procedure TCheck.Equal(AExpected, AActual: Currency; const AMessage: string);
 begin
   TTestNotes.CountCheck;
+  if TTestNotes.IsOpenRow then
+    NoteNotWritten(CurrToStr(AActual, TFormatSettings.Invariant), True, False);
   if AExpected <> AActual then
     FailedValues(CurrToStr(AExpected, TFormatSettings.Invariant), CurrToStr(AActual, TFormatSettings.Invariant), AMessage);
 end;
@@ -576,9 +653,52 @@ begin
   EqualValues(TValue.From<T>(AExpected), TValue.From<T>(AActual), AMessage);
 end;
 
+class procedure TCheck.Equal(AExpected: TToDo; AActual: Int64; const AMessage: string);
+begin
+  NoteNotWritten(IntToStr(AActual), True, False);
+end;
+
+class procedure TCheck.Equal(AExpected: TToDo; AActual: UInt64; const AMessage: string);
+begin
+  NoteNotWritten(UIntToStr(AActual), True, False);
+end;
+
+class procedure TCheck.Equal(AExpected: TToDo; const AActual: string; const AMessage: string);
+begin
+  NoteNotWritten(AActual, True, True);
+end;
+
+class procedure TCheck.Equal(AExpected: TToDo; AActual: Boolean; const AMessage: string);
+begin
+  NoteNotWritten(BoolToStr(AActual, True), True, False);
+end;
+
+class procedure TCheck.Equal(AExpected: TToDo; AActual: Double; const AMessage: string);
+begin
+  NoteNotWritten(FloatText(AActual), True, False);
+end;
+
+class procedure TCheck.Equal(AExpected: TToDo; AActual: Currency; const AMessage: string);
+begin
+  NoteNotWritten(CurrToStr(AActual, TFormatSettings.Invariant), True, False);
+end;
+
+class procedure TCheck.Equal<T>(AExpected: TToDo; const AActual: T; const AMessage: string);
+begin
+  TTestNotes.IsOpenRow := True;
+  EqualValues(TValue.Empty, TValue.From<T>(AActual), AMessage);
+end;
+
+class procedure TCheck.Near(AExpected: TToDo; AActual, ADelta: Double; const AMessage: string);
+begin
+  NoteNotWritten(FloatText(AActual), True, False);
+end;
+
 class procedure TCheck.EqualValues(const AExpected, AActual: TValue; const AMessage: string);
 begin
   TTestNotes.CountCheck;
+  if TTestNotes.IsOpenRow then
+    NoteNotWritten(ValueText(AActual), True, False);
   if not SameValue(AExpected, AActual) then
     FailedValues(ValueText(AExpected), ValueText(AActual), AMessage);
 end;
@@ -612,6 +732,8 @@ end;
 class procedure TCheck.Near(AExpected, AActual, ADelta: Double; const AMessage: string);
 begin
   TTestNotes.CountCheck;
+  if TTestNotes.IsOpenRow then
+    NoteNotWritten(FloatText(AActual), True, False);
   { written so that NaN fails }
   if (AExpected = AActual) or (Abs(AExpected - AActual) <= ADelta) then
     Exit;

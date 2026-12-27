@@ -1137,6 +1137,9 @@ type
     /// <param name="ALine">그린 줄 — <b>1부터</b> 센다.</param>
     /// <param name="ARect">글이 차지한 사각형(클라이언트 좌표).</param>
     procedure DoLineEndTextPainted(const ALine: Integer; const ARect: TRect); virtual;
+    { 줄이 들어가거나(ACount > 0) 빠졌다(< 0): AIndex 는 첫 줄(0부터). 줄에 매인 것을 든 파생이 자리를 옮긴다.
+      주의: 묶음 갱신 안에서도 불린다 - 그리지 말 것. }
+    procedure DoLinesShifted(const AIndex, ACount: Integer); virtual;
     { [SC] 본문 한 행에 덧그린다. 기본은 <c>OnPaintLineOverlay</c> 를 부른다.
       주의: <c>DoPaintLineGutter</c> 와 같은 까닭으로 행 루프 <b>안</b>에서 같은 프레임에 그린다 —
         오버레이로 따로 그리면 「이 y 가 몇 번째 줄인가」를 다시 풀어야 하고 언젠가 어긋난다. }
@@ -16690,6 +16693,10 @@ begin
   // 기본: 아무것도 그리지 않는다(선언부 주석).
 end;
 
+procedure TCustomTextEditor.DoLinesShifted(const AIndex, ACount: Integer); //FI:O804
+begin
+end;
+
 procedure TCustomTextEditor.DoLineEndTextPainted(const ALine: Integer; const ARect: TRect); //FI:O804
 begin
   // 기본: 아무것도 하지 않는다(선언부 주석).
@@ -17453,6 +17460,7 @@ begin
   UpdateMarks(FBookmarkList);
   UpdateMarks(FMarkList);
   ShiftHiddenRanges(AIndex, -ACount); // [SC]
+  DoLinesShifted(AIndex, -ACount);
 
   if FLines.Updating then
   begin
@@ -17514,6 +17522,7 @@ begin
     UpdateMarks(FBookmarkList);
     UpdateMarks(FMarkList);
     ShiftHiddenRanges(AIndex, ACount); // [SC]
+    DoLinesShifted(AIndex, ACount);
   end;
 
   if FLines.Updating then

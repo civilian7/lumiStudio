@@ -23,6 +23,9 @@
             "items": {
               "type": "object",
               "properties": {
+                "project": {
+                  "type": "string"
+                },
                 "unit": {
                   "type": "string"
                 },
@@ -34,16 +37,50 @@
                 },
                 "status": {
                   "type": "string",
-                  "description": "pass, fail, error; empty: not run"
+                  "description": "pass, fail, error, ignored; empty: not run"
                 },
                 "ms": {
                   "type": "integer"
                 },
                 "message": {
                   "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "boolean",
+                  "description": "the sources have changed since"
+                },
+                "notWritten": {
+                  "type": "boolean",
+                  "description": "its expected value is not there yet (ToDo)"
+                },
+                "file": {
+                  "type": "string",
+                  "description": "of the first failure"
+                },
+                "line": {
+                  "type": "integer"
+                },
+                "expected": {
+                  "type": "string"
+                },
+                "actual": {
+                  "type": "string"
                 }
               }
             }
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "buildFailed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the test projects whose last build failed"
           }
         }
       }
@@ -55,7 +92,7 @@
         "properties": {
           "only": {
             "type": "string",
-            "description": "Class.Method names, comma separated; none: all"
+            "description": "Class.Method, Class or Class.Method[2] names, comma separated; none: all"
           }
         }
       },
@@ -70,6 +107,9 @@
             "items": {
               "type": "object",
               "properties": {
+                "project": {
+                  "type": "string"
+                },
                 "unit": {
                   "type": "string"
                 },
@@ -81,16 +121,162 @@
                 },
                 "status": {
                   "type": "string",
-                  "description": "pass, fail, error; empty: not run"
+                  "description": "pass, fail, error, ignored; empty: not run"
                 },
                 "ms": {
                   "type": "integer"
                 },
                 "message": {
                   "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "boolean",
+                  "description": "the sources have changed since"
+                },
+                "notWritten": {
+                  "type": "boolean",
+                  "description": "its expected value is not there yet (ToDo)"
+                },
+                "file": {
+                  "type": "string",
+                  "description": "of the first failure"
+                },
+                "line": {
+                  "type": "integer"
+                },
+                "expected": {
+                  "type": "string"
+                },
+                "actual": {
+                  "type": "string"
                 }
               }
             }
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "buildFailed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the test projects whose last build failed"
+          }
+        }
+      }
+    },
+    "test.runFailed": {
+      "description": "Run the tests that failed last",
+      "result": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "tests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "project": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "class": {
+                  "type": "string"
+                },
+                "method": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "pass, fail, error, ignored; empty: not run"
+                },
+                "ms": {
+                  "type": "integer"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "boolean",
+                  "description": "the sources have changed since"
+                },
+                "notWritten": {
+                  "type": "boolean",
+                  "description": "its expected value is not there yet (ToDo)"
+                },
+                "file": {
+                  "type": "string",
+                  "description": "of the first failure"
+                },
+                "line": {
+                  "type": "integer"
+                },
+                "expected": {
+                  "type": "string"
+                },
+                "actual": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "buildFailed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the test projects whose last build failed"
+          }
+        }
+      }
+    },
+    "test.stop": {
+      "description": "Stop the tests that run"
+    },
+    "test.create": {
+      "description": "Go to the test of the routine at a line, made when there is none; from a test to what it tests",
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "the source ('' the one in front)"
+          },
+          "line": {
+            "type": "integer",
+            "description": "the routine's line (none: the caret's)"
+          },
+          "data": {
+            "type": "boolean",
+            "description": "true: a new one takes its values from rows, [TestData]"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "column": {
+            "type": "integer"
           }
         }
       }
@@ -132,6 +318,18 @@
       [
         "Run",
         "test.run"
+      ],
+      [
+        "RunFailed",
+        "test.runFailed"
+      ],
+      [
+        "Stop",
+        "test.stop"
+      ],
+      [
+        "CreateTest",
+        "test.create"
       ]
     ]
   }

@@ -2128,20 +2128,14 @@ begin
   DataTree.Align := alClient;
   DataTree.OnNodeDblClick := procedure(ANode: TTreeNode) begin if Assigned(ANode) then ShowDataRows(ANode.Hint); end;
   NewPanel('dataExplorer', DataPanel, RightDock);
-  Testing.TestTree := TTreeView.Create(Self);
-  Testing.TestTree.OnNodeDblClick := Testing.OpenTest;
-  NewPanel('tests', Testing.TestTree, RightDock);
-  Testing.TestResults := TStringList.Create;
-  Testing.CoverageLines := TStringList.Create;
-  Testing.CoverageLines.Sorted := True;
+  NewPanel('tests', Testing.BuildPanel(Self), RightDock);
   { Test Explorer: Run All, Run Failed, Run Selected, Refresh }
   SetPanelMenu('tests', procedure(APopup: TPopupMenu)
     begin
       APopup.AddItem(SRes(@STestsRunAll), procedure(ASender: TObject) begin Testing.RunTests(''); end);
       APopup.AddItem(SRes(@STestsRunFailed), procedure(ASender: TObject)
         begin
-          if Testing.FailedTestNames <> '' then
-            Testing.RunTests(Testing.FailedTestNames);
+          Testing.RunFailed;
         end).Enabled := Testing.FailedTestNames <> '';
       APopup.AddItem(SRes(@STestsRunSelected), procedure(ASender: TObject)
         begin
@@ -2999,25 +2993,6 @@ begin
     procedure(ACall: TCommandCall) begin FoldCommand('nested'); end, 'editor', '', '', '', Self);
   RegisterCommand('editor.openFileAtCursor', function: string begin Result := SRes(@SOpenFileAtCursor); end,
     procedure(ACall: TCommandCall) begin ACall.Result := OpenFileAtCursor; end, 'editor', 'Ctrl+Enter', '', '', Self);
-  RegisterCommand('run.testAtCursor', function: string begin Result := SRes(@SRunTestAtCursor); end,
-    procedure(ACall: TCommandCall)
-    begin
-      var Test := Testing.TestAtCaret(ActiveEditor);
-      ACall.Result := Test;
-      if Test <> '' then
-      begin
-        ShowDockPanel('tests');
-        Testing.RunTests(Test);
-      end;
-    end, 'run', '', '', '', Self);
-  RegisterCommand('run.debugTestAtCursor', function: string begin Result := SRes(@SDebugTestAtCursor); end,
-    procedure(ACall: TCommandCall)
-    begin
-      var Test := Testing.TestAtCaret(ActiveEditor);
-      ACall.Result := Test;
-      if Test <> '' then
-        Testing.DebugTest(Test);
-    end, 'run', '', '', '', Self);
   RegisterCommand('editor.toggleCase', function: string begin Result := SRes(@SToggleCase); end,
     procedure(ACall: TCommandCall) begin ToggleCaseCommand; end, 'editor', '', '', '', Self);
   RegisterCommand('file.new.testProject', function: string begin Result := SRes(@SNewTestProject); end,
@@ -3904,6 +3879,7 @@ begin
   ApplyTabLook(Self);
   HighlightFocusedPanel;
   WatchProjectFiles;
+  Testing.Tick;
   { a file changed outside: its editor's text read again, then the form made again from its file }
   FileSync.CheckFiles;
   FormDesigner.CheckFormFiles;
@@ -4824,10 +4800,26 @@ begin
   Router.Route('tools.apiClient.importCurl', procedure begin ApiClient.ImportCurl; end);
   Router.Route('tools.serviceRoutes', procedure begin ServiceRoutes.Show; end);
   Router.Route('view.dataExplorer', procedure begin RefreshDataExplorer; ViewPanel('dataExplorer'); end);
-  Router.Route('view.testExplorer', procedure begin ViewPanel('tests'); if Length(Testing.TestsFound) = 0 then Testing.RefreshTests; end);
+  Router.Route('view.testExplorer', procedure begin ViewPanel('tests'); if (Testing.Entries.Count = 0) and not Testing.IsBusy then Testing.RefreshTests; end);
   Router.Route('run.profile', procedure begin Runner.ProfileRun; end);
-  Router.Route('run.runTests', procedure begin if HasTests then begin ShowDockPanel('tests'); SaveAll; Testing.RunTests(''); end; end);
+  Router.Route('run.runTests', procedure begin if HasTests then begin ShowDockPanel('tests'); Testing.RunTests; end; end);
   Router.Route('run.debugTests', procedure begin if HasTests then begin ShowDockPanel('tests'); Testing.DebugTest(''); end; end);
+  Router.Route('run.testAtCursor', procedure begin if HasTests then Testing.RunAtCaret(ActiveEditor); end);
+  Router.Route('run.debugTestAtCursor', procedure
+    begin
+      var Test := Testing.TestAtCaret(ActiveEditor);
+      if (Test <> '') and HasTests then
+        Testing.DebugTest(Test);
+    end);
+  Router.Route('run.failedTests', procedure begin Testing.RunFailed; end);
+  Router.Route('run.repeatTests', procedure begin if Testing.HasRun then Testing.RunAgain else if HasTests then Testing.RunTests; end);
+  Router.Route('run.stopTests', procedure begin Testing.Stop; end);
+  Router.Route('run.goToTest', procedure
+    begin
+      var Why := Testing.GoToTest(ActiveEditor);
+      if Why <> '' then
+        Notify(Why);
+    end);
   Router.Route('view.modelView', procedure begin ModelViewer.Show; end);
   Router.Route('view.flowchart', procedure begin ModelViewer.ToggleFlow; end);
 
@@ -9132,6 +9124,9 @@ end;
 procedure TIdeShell.EditorContextPopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
 begin
   Handled := True;
+  { on a test's mark in the margin: run it, debug it }
+  if (Sender is TCodeEditor) and Testing.MarkMenu(TCodeEditor(Sender), MousePos) then
+    Exit;
   var At := Mouse.CursorPos;
   if (MousePos.X = -1) and (MousePos.Y = -1) and (Sender is TControl) then
     At := TControl(Sender).ClientToScreen(Point(8, 8));
@@ -13418,7 +13413,7 @@ begin
     { the open API's (ToolsAPI v2): a place by path, line and column, the debugger without the keyboard }
     'project.info', 'module.save', 'editor.replaceRange', 'insight.check', 'insight.complete', 'insight.definition',
     'insight.references', 'refactor.renameAt', 'debug.setBreakpoint', 'debug.start', 'debug.continue', 'debug.step',
-    'debug.stop', 'debug.locals', 'debug.callStack', 'test.run', 'form.components', 'form.add', 'form.setBounds',
+    'debug.stop', 'debug.locals', 'debug.callStack', 'test.list', 'test.run', 'test.runFailed', 'test.stop', 'test.create', 'form.components', 'form.add', 'form.setBounds',
     'form.createHandler'] do
     RegisterMcpTool(Id, ReadOnlyCommand(Id), (Id = 'editor.setText') or (Id = 'git.commit'));
 end;
@@ -13687,6 +13682,7 @@ begin
     UpdateNavBar(Bar);
   end;
   Tabs.ActivePage := Page;
+  Testing.EditorOpened(Result);
   { its marks at once (its misspelled words; the others' stay as they were) }
   Diagnostics.ShowDiagnostics;
   FormDesigner.PlaceDesigns;
@@ -13738,6 +13734,7 @@ begin
   SaveEditorFile(Editor, APage.Hint);
   EmitEvent('module.saved', ['path', APage.Hint]);
   FormDesigner.FileSaved(APage.Hint);
+  Testing.FileSaved(APage.Hint);
   { the counts again (the saved code is what they count) }
   CodeInsight.RefreshCodeLens(Editor, APage.Hint);
   CodeInsight.RefreshParameterHints(Editor, APage.Hint);
@@ -17635,10 +17632,12 @@ begin
     InsertTemplate(Editor, Templates[Index], False);
 end;
 
-{ a key in an XML doc comment: Tab from field to field, Enter goes on with "///" }
+{ a key in an XML doc comment: Tab from field to field, Enter goes on with "///"; in a row of [TestData]: Tab from
+  value to value, Enter a new row }
 procedure TIdeShell.EditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
-  if (Sender is TCodeEditor) and XmlDoc.DocKey(TCodeEditor(Sender), Key, Shift) then
+  if (Sender is TCodeEditor) and (XmlDoc.DocKey(TCodeEditor(Sender), Key, Shift) or
+    Testing.DataKey(TCodeEditor(Sender), Key, Shift)) then
   begin
     Key := 0;
   end;
@@ -17966,7 +17965,10 @@ end;
 procedure TIdeShell.EditorChanged(Sender: TObject);
 begin
   if Sender is TCodeEditor then
+  begin
     ModuleApi.EditorChanged(TCodeEditor(Sender));
+    Testing.EditorChanged(TCodeEditor(Sender));
+  end;
   ModelViewer.TextChanged(Sender);
   { a Markdown file's preview follows its text }
   if (Sender is TCodeEditor) and Assigned(TCodeEditor(Sender).Parent) then

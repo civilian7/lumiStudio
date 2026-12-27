@@ -58,7 +58,35 @@ begin
 end.
 ```
 
-`lumi tests <project folder>` builds and runs it. In the IDE, use the Test Explorer.
+`lumi tests <project folder>` builds and runs it. In the IDE, run them from the editor or the Test Explorer.
+
+## In the IDE
+
+Each test has a mark in the margin at the left of the editor. An empty triangle has not run; a run turns it into passed or failed. Click the mark to run that test, the one on the class line to run the whole class, the one on a `[TestData]` line to run that row. Right-click it to debug.
+
+The line that failed ends with the expected and the actual value. Click them to compare the two side by side, or to put the actual value in place of the expected one. When you edit the code, earlier results fade. Run again for the results of the code you have now.
+
+| Command (`Run > Tests`) | Key |
+|---|---|
+| Run Tests | `Ctrl+Alt+F9` |
+| Run Test at Cursor | `Ctrl+Alt+F10` |
+| Repeat Last Tests | `Ctrl+Alt+F8` |
+| Run Failed Tests | `Ctrl+Alt+F7` |
+| Go to or Make Test | `Ctrl+Alt+F6` |
+
+Test projects are looked for in the project group and in the project's folder, two levels down. Several run side by side. You can go on editing while they run, and `Stop` in the Test Explorer ends them. With `Run on Save` on, the projects that use a unit run again when you save it.
+
+### Making a test
+
+`Ctrl+Alt+F6` inside a routine goes to its test. When there is none it makes one and selects the expected value for you to fill in. Inside a test it goes back to the routine.
+
+The expected value of a new test is `ToDo`. Such a test neither passes nor fails: it is `not written`, and tells the value it got. Put that value in only when it is right.
+
+```pascal
+Check.Equal(ToDo, Discounted(10000, 10));
+```
+
+In a `[TestData]` row `Tab` goes to the next value, and `Enter` at the end of the line makes a new row, its expected value `'ToDo'`. There are code templates as well: `test`, `tdata`, `traises` and `tsetup`.
 
 ## Attributes
 
@@ -126,6 +154,7 @@ Tests that descend from `TTestCase` run in the same program as they are. Inside 
 | What | Result |
 |---|---|
 | A test class that is not registered, a `[Test]` that is not `public`, a `TestXxx` without `[Test]` | Warning `LUMI4021` |
+| A `[TestData]` row whose values do not fit the parameters in number or type | Warning `LUMI4022` |
 | A test that made no check | Warning `LUMI0097` |
 | A test that leaves memory each time it runs | Warning `LUMI0098` |
 | A test unit in the folder that the program does not use | Warning `LUMI0099` |

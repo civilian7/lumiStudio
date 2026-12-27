@@ -31,6 +31,12 @@
     "run.evaluate": {
       "description": "Evaluate/Modify"
     },
+    "run.failedTests": {
+      "description": "Run Failed Tests"
+    },
+    "run.goToTest": {
+      "description": "Go to or Make Test"
+    },
     "run.inspect": {
       "description": "Inspect"
     },
@@ -42,6 +48,9 @@
     },
     "run.profile": {
       "description": "Run with Profiler"
+    },
+    "run.repeatTests": {
+      "description": "Repeat Last Tests"
     },
     "run.reset": {
       "description": "Program Reset"
@@ -57,6 +66,9 @@
     },
     "run.stepOver": {
       "description": "Step Over"
+    },
+    "run.stopTests": {
+      "description": "Stop Tests"
     },
     "run.testAtCursor": {
       "description": "Run Test at Cursor"

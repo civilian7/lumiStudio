@@ -1094,6 +1094,14 @@ begin
         Listed := Listed or (Outline = UsedOutline);
       if not Listed then
         Result := Result + [UsedOutline];
+      { and those it hands on (uses export) }
+      if Assigned(UsedOutline) then
+        for var Handed in UsedOutline.ExportedUnits do
+        begin
+          var HandedOutline := UnitOutline(Handed);
+          if Assigned(HandedOutline) and (TArray.IndexOf<TOutline>(Result, HandedOutline) < 0) then
+            Result := Result + [HandedOutline];
+        end;
     end;
   finally
     Seen.Free;
@@ -1301,7 +1309,10 @@ begin
       TypeName := '';
       var Open := Pos('(', Found.Detail);
       if Open > 0 then
-        TypeName := Trim(Copy(Found.Detail, Open + 1, MaxInt).Split([',', ')'])[0]);
+        TypeName := Trim(Copy(Found.Detail, Open + 1, MaxInt).Split([',', ')'])[0])
+      { another name of a type: Check = TCheck }
+      else if (Found.Count = 0) and TRegEx.IsMatch(Found.Detail, '^\w+$') and not SameText(Found.Detail, Found.Name) then
+        TypeName := Found.Detail;
     end;
   finally
     Seen.Free;
@@ -2795,6 +2806,20 @@ begin
         AddItem(DocItem, '');
       Exit;
     end;
+  end;
+  { after "[" in a unit of tests: what makes a method a test }
+  if Assigned(Editor) and (Editor.TextPosition.Line < Editor.Lines.Count) and
+    TRegEx.IsMatch(Copy(Editor.Lines[Editor.TextPosition.Line], 1, Max(0, Editor.TextPosition.Char - 1)), '^\s*\[(\s*\w+(\([^)]*\))?\s*,\s*)*\w*$') and
+    Editor.Text.ToLower.Contains('lumitests') then
+  begin
+    AParams.Options.ParseItemsFromText := False;
+    AParams.Options.AddHighlighterKeywords := False;
+    AParams.Options.AddSnippets := False;
+    AParams.Items.Clear;
+    for var Name in ['Tests', 'Test', 'TestData', 'TestDataFrom', 'TestDataFile', 'Setup', 'TearDown', 'SetupAll', 'TearDownAll',
+      'Ignore', 'MayLeak'] do
+      AddItem(Name, '');
+    Exit;
   end;
   { after "X." (and the start of a name): X's members only }
   if Assigned(Editor) then
