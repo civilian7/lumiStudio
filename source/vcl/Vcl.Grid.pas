@@ -4626,6 +4626,7 @@ implementation
 uses
   Vcl.Forms,          { UsesKeyEntry }
   System.StrUtils,
+  System.Decimals,
   System.Json,
   System.JsonHelpers,
   Vcl.Bar,
@@ -6398,7 +6399,7 @@ begin
     Inc(LChecked);
 
     { 숫자 (',' 천단위 구분자 허용) }
-    if TryStrToFloat(LText.Replace(',', '', [rfReplaceAll]), LDummyD, LFmt) then
+    if TryReadNumber(LText, LDummyD) then
       Inc(LNumeric);
     { 날짜/시간 — 다양한 구분자 허용 }
     if TryStrToDateTime(LText, LDummyDT) or
@@ -6494,7 +6495,7 @@ begin
 
       Inc(LChecked);
 
-      if TryStrToFloat(LText.Replace(',', '', [rfReplaceAll]), LDummyD, LFmt) then
+      if TryReadNumber(LText, LDummyD) then
         Inc(LNumeric);
       if TryStrToDateTime(LText, LDummyDT) or
          TryStrToDateTime(LText, LDummyDT, LFmt) or

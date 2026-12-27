@@ -19,6 +19,7 @@ uses
   Vcl.Edit,
   Vcl.Grid,
   Vcl.GridEditorAdapters,
+  Vcl.GridFilterBuilder,
   Vcl.GridPanel,
   Vcl.VerticalGrid,
   Vcl.Buttons,
@@ -64,6 +65,8 @@ type
     procedure Number_PlacesOfTheFormat;
     procedure Number_DigitsKeepTheirPlace;
     procedure Spin_DigitsKeepTheirPlace;
+    procedure Spin_LeftAloneStays;
+    procedure Filter_ReadsAsANumberField;
     procedure Text_KeepsWhatWasTyped;
     procedure Number_CellInAnotherLocale;
     procedure Number_Calculator;
@@ -486,6 +489,35 @@ begin
   Say(#8'12');
   Press(VK_RETURN);
   Chk.AreEqual('12', FGrid.Cells[0, 0]);
+end;
+
+procedure TCellEditorKeyTests.Spin_LeftAloneStays;
+begin
+  OpenGrid(ekSpin, '7');
+  for var Text in ['1,5', '12.5', '1,234', 'n/a', '', '250'] do
+  begin
+    FGrid.EditorMode := False;
+    FGrid.Cells[0, 0] := Text;
+    FGrid.Col := 0;
+    FGrid.Row := 0;
+    FGrid.SetFocus;
+    FGrid.EditorMode := True;
+    Pump;
+    if Text = '1,234' then
+      Chk.AreEqual('1234', TCustomEdit(Form.ActiveControl).Text);
+    Chk.AreNotEqual('15', TCustomEdit(Form.ActiveControl).Text, Text);
+    Press(VK_RETURN);
+    Chk.AreEqual(Text, FGrid.Cells[0, 0]);
+  end;
+end;
+
+procedure TCellEditorKeyTests.Filter_ReadsAsANumberField;
+var
+  Number: Double;
+begin
+  Chk.IsTrue(TryParseFilterNumber('1,234.5', Number));
+  Chk.AreEqual(1234.5, Number, 0.0);
+  Chk.IsFalse(TryParseFilterNumber('1,5', Number), 'not 15');
 end;
 
 procedure TCellEditorKeyTests.Text_KeepsWhatWasTyped;

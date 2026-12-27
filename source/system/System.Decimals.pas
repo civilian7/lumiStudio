@@ -400,6 +400,17 @@ type
     function ToDecimal: TDecimal;
   end;
 
+{ ---- 숫자가 적힌 글 읽기 ---- }
+
+/// <summary>숫자가 적힌 글을 읽습니다. 앱이 적은 글(<c>1234.5</c>)과 사람이 적은 글(<c>1,234.5</c>)을 모두 압니다.</summary>
+/// <remarks>
+///   <para>순서대로 봅니다: 구분 기호가 없는 글(소수점은 점), 이 PC 의 로캘, 쉼표로 나누고 점이 소수점인 글. 구분 기호는
+///   세 자리마다 있어야 합니다. <c>1,5</c> 는 15 가 아니라 읽을 수 없는 글입니다(소수점이 쉼표인 로캘에서는 1.5).</para>
+///   <para>쉼표를 지우고 <c>TryStrToFloat</c> 로 읽지 말고 이 함수를 쓰십시오.</para>
+/// </remarks>
+function TryReadNumber(const AText: string; out AValue: TDecimal): Boolean; overload;
+function TryReadNumber(const AText: string; out AValue: Double): Boolean; overload;
+
 implementation
 
 resourcestring
@@ -1122,6 +1133,27 @@ begin
   begin
     raise EConvertError.CreateFmt(SDecimalInvalid, [AText]);
   end;
+end;
+
+function TryReadNumber(const AText: string; out AValue: TDecimal): Boolean;
+begin
+  var LText := AText.Trim;
+  Result := TDecimal.TryParse(LText, AValue) or TDecimal.TryParse(LText, AValue, FormatSettings) or
+    TDecimal.TryParse(LText, AValue, TFormatSettings.Invariant);
+end;
+
+function TryReadNumber(const AText: string; out AValue: Double): Boolean;
+begin
+  { 대부분의 글은 여기서 끝난다 — 그리드가 줄마다 부른다 }
+  var LText := AText.Trim;
+  if TryStrToFloat(LText, AValue, TFormatSettings.Invariant) then
+  begin
+    Exit(True);
+  end;
+
+  var LNumber: TDecimal;
+  Result := TryReadNumber(LText, LNumber);
+  AValue := if Result then LNumber.ToDouble else 0;
 end;
 
 class function TDecimal.Min(const ALeft, ARight: TDecimal): TDecimal;

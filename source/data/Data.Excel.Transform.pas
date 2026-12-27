@@ -27,7 +27,8 @@ type
     { ---- 개별 변환기 ---- }
     /// <summary>앞뒤 공백을 지운다.</summary>
     class function Trim_(const AValue: string): string; static;
-    /// <summary>숫자·소수점·마이너스 부호만 남기고 나머지(통화 기호·콤마 등)를 지운다.</summary>
+    /// <summary>금액의 통화 기호와 천 단위 쉼표를 뗀다. 「(1,234)」 는 -1234 다. 숫자가 없으면 빈 글, 떼면 다른 수가 되는
+    ///   글(1,5)이면 원본을 돌려준다.</summary>
     class function CurrencyStrip(const AValue: string): string; static;
     /// <summary>「Y년 M월 D일」 꼴의 한국어 날짜를 「YYYY-MM-DD」로 바꾼다. 연·월·일이 맞지 않으면 원본을 돌려준다.</summary>
     class function DateKo(const AValue: string): string; static;
@@ -35,9 +36,9 @@ type
     class function PhoneKr(const AValue: string): string; static;
     /// <summary>숫자 10자리를 「123-45-67890」 모양으로 바꾼다. 10자리가 아니면 원본을 돌려준다.</summary>
     class function BizNumFormat(const AValue: string): string; static;
-    /// <summary>숫자·부호만 남겨 정수 문자열로 바꾼다. 정수로 읽히지 않으면 원본을 돌려준다.</summary>
+    /// <summary>금액을 정수 문자열로 바꾼다. 소수가 있거나(12.50) 수로 읽히지 않으면 원본을 돌려준다.</summary>
     class function CastInt(const AValue: string): string; static;
-    /// <summary>숫자·부호·소수점만 남겨 실수(불변 형식)로 바꾼다. 읽히지 않으면 원본을 돌려준다.</summary>
+    /// <summary>금액을 실수(불변 형식)로 바꾼다. 읽히지 않으면 원본을 돌려준다.</summary>
     class function CastFloat(const AValue: string): string; static;
   end;
 
@@ -45,7 +46,8 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.DateUtils;
+  System.DateUtils,
+  System.Decimals;
 {$ENDREGION}
 
 {$REGION 'TExcelTransform'}
@@ -54,23 +56,68 @@ begin
   Result := Trim(AValue);
 end;
 
-class function TExcelTransform.CurrencyStrip(const AValue: string): string;
-var
-  LLen: Integer;
-  C: Char;
+{ 금액이 적힌 글에서 수가 적힌 부분만 뺀다: 「₩1,234.50원」 → 1234.50, 「(1,234)」 → -1234.
+  읽을 수 없으면(1,5 · 12-5 · 3층 12호) False — 글자를 지워 다른 수를 만들지 않는다. }
+function AmountOf(const AText: string; out APlain: string; out AValue: TDecimal): Boolean;
 begin
-  SetLength(Result, Length(AValue));
-  LLen := 0;
-  for C in AValue do
+  APlain := '';
+  var LText := AText.Trim;
+  var LFirst := 0;
+  var LLast := 0;
+  for var I := 1 to Length(LText) do
   begin
-    if CharInSet(C, ['0'..'9', '.', '-']) then
+    if CharInSet(LText[I], ['0'..'9']) then
     begin
-      Inc(LLen);
-      Result[LLen] := C;
+      if LFirst = 0 then
+      begin
+        LFirst := if (I > 1) and (LText[I - 1] = '.') then I - 1 else I;
+      end;
+
+      LLast := I;
     end;
   end;
 
-  SetLength(Result, LLen);
+  if LFirst = 0 then
+  begin
+    Exit(False);
+  end;
+
+  var LBefore := Copy(LText, 1, LFirst - 1);
+  var LAfter := Copy(LText, LLast + 1, MaxInt);
+  { 끝의 부호와 세모(△)는 음수인지 증감인지 쓰는 곳마다 다르다 }
+  if (Pos('-', LAfter) > 0) or (Pos('△', LText) > 0) or (Pos('▲', LText) > 0) then
+  begin
+    Exit(False);
+  end;
+
+  var LNegative := (Pos('-', LBefore) > 0) or ((Pos('(', LBefore) > 0) and (Pos(')', LAfter) > 0));
+  var LNumber := Copy(LText, LFirst, LLast - LFirst + 1).Replace(' ', '');
+  Result := TDecimal.TryParse(LNumber, AValue, TFormatSettings.Invariant);
+  if Result then
+  begin
+    APlain := (if LNegative then '-' else '') + LNumber.Replace(',', '');
+    Result := TDecimal.TryParse(APlain, AValue);
+  end;
+end;
+
+class function TExcelTransform.CurrencyStrip(const AValue: string): string;
+var
+  LNumber: TDecimal;
+begin
+  if AmountOf(AValue, Result, LNumber) then
+  begin
+    Exit;
+  end;
+
+  { 숫자가 하나도 없는 글(-, N/A)은 빈 값이다 }
+  Result := '';
+  for var LChar in AValue do
+  begin
+    if CharInSet(LChar, ['0'..'9']) then
+    begin
+      Exit(AValue);
+    end;
+  end;
 end;
 
 class function TExcelTransform.DateKo(const AValue: string): string;
@@ -136,55 +183,19 @@ end;
 
 class function TExcelTransform.CastInt(const AValue: string): string;
 var
-  V: Int64;
-  LStripped: string;
-  LLen: Integer;
-  C: Char;
+  LPlain: string;
+  LNumber: TDecimal;
+  LWhole: Int64;
 begin
-  { 콤마/공백 제거 후 파싱 }
-  SetLength(LStripped, Length(AValue));
-  LLen := 0;
-  for C in AValue do
-  begin
-    if CharInSet(C, ['0'..'9', '-', '+']) then
-    begin
-      Inc(LLen);
-      LStripped[LLen] := C;
-    end;
-  end;
-
-  SetLength(LStripped, LLen);
-  if TryStrToInt64(LStripped, V) then
-    Result := IntToStr(V)
-  else
-    Result := AValue;
+  Result := if AmountOf(AValue, LPlain, LNumber) and LNumber.TryToInt64(LWhole) then IntToStr(LWhole) else AValue;
 end;
 
 class function TExcelTransform.CastFloat(const AValue: string): string;
 var
-  V: Double;
-  LStripped: string;
-  LLen: Integer;
-  C: Char;
-  LFmt: TFormatSettings;
+  LPlain: string;
+  LNumber: TDecimal;
 begin
-  SetLength(LStripped, Length(AValue));
-  LLen := 0;
-  for C in AValue do
-  begin
-    if CharInSet(C, ['0'..'9', '.', '-', '+']) then
-    begin
-      Inc(LLen);
-      LStripped[LLen] := C;
-    end;
-  end;
-
-  SetLength(LStripped, LLen);
-  LFmt := TFormatSettings.Invariant;
-  if TryStrToFloat(LStripped, V, LFmt) then
-    Result := FloatToStr(V, LFmt)
-  else
-    Result := AValue;
+  Result := if AmountOf(AValue, LPlain, LNumber) then FloatToStr(LNumber.ToDouble, TFormatSettings.Invariant) else AValue;
 end;
 
 class function TExcelTransform.Apply(const AValue, ARule: string): string;

@@ -46,6 +46,7 @@ uses
   System.Generics.Collections,
   System.Generics.Defaults,
   System.RegularExpressions,
+  System.Decimals,
   System.Lang,
   System.EmailAddress;
 {$ENDREGION}
@@ -102,10 +103,10 @@ begin
 end;
 
 {$REGION '기본 규칙'}
-{ 숫자 칸은 천 단위 구분자를 허용한다 — 금액 칸이 「1,000」을 보여 준다. }
-function CleanNumber(const AText: string): string;
+{ 숫자 칸은 천 단위 구분자를 허용한다 — 금액 칸이 「1,000」을 보여 준다. 세 자리마다 있지 않은 것(1,5)은 수가 아니다. }
+function ReadNumber(const AText: string; out AValue: TDecimal): Boolean;
 begin
-  Result := AText.Replace(FormatSettings.ThousandSeparator, '').Replace(' ', '');
+  Result := TDecimal.TryParse(AText.Replace(' ', ''), AValue, FormatSettings);
 end;
 
 { 「최소..최대」 범위 판정. 인자가 비면 통과. }
@@ -179,27 +180,28 @@ begin
   TValidationRules.Register('integer',
     function(const AText, AArg: string; out AError: string): Boolean
     begin
-      var LValue: Int64;
-      if not TryStrToInt64(CleanNumber(AText), LValue) then
+      var LValue: TDecimal;
+      var LWhole: Int64;
+      if not ReadNumber(AText, LValue) or (Pos(FormatSettings.DecimalSeparator, AText) > 0) or not LValue.TryToInt64(LWhole) then
       begin
         AError := SLangDef('input.rule.integer', '정수를 입력하십시오.');
         Exit(False);
       end;
 
-      Result := InRange(LValue, AArg, AError);
+      Result := InRange(LValue.ToDouble, AArg, AError);
     end);
 
   TValidationRules.Register('number',
     function(const AText, AArg: string; out AError: string): Boolean
     begin
-      var LValue: Double;
-      if not TryStrToFloat(CleanNumber(AText), LValue) then
+      var LValue: TDecimal;
+      if not ReadNumber(AText, LValue) then
       begin
         AError := SLangDef('input.rule.number', '숫자를 입력하십시오.');
         Exit(False);
       end;
 
-      Result := InRange(LValue, AArg, AError);
+      Result := InRange(LValue.ToDouble, AArg, AError);
     end);
 end;
 {$ENDREGION}

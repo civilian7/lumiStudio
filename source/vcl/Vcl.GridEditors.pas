@@ -41,6 +41,10 @@ type
 
   /// <summary>셀에서 증감 버튼으로 숫자를 조절하는 인플레이스 편집기.</summary>
   TGridSpinInplaceEdit = class(TSpinEdit, IGridInplaceEditor)
+  private
+    { 연 셀의 글과, 열렸을 때 입력란에 보인 글 }
+    FCellText: string;
+    FShownText: string;
   public
     /// <summary>열의 범위와 증감 간격을 적용해 숫자 입력란을 표시하고 포커스를 준다. 초기값을 숫자로 읽지 못하면 최솟값을 쓴다.</summary>
     procedure Activate(const ACellRect: TRect; const AContext: TInplaceEditContext;
@@ -151,6 +155,7 @@ implementation
 uses
   System.SysUtils,
   System.Math,
+  System.Decimals,
   System.Async,
   Winapi.Windows;
 {$ENDREGION}
@@ -291,9 +296,7 @@ begin
     주의: 범위 밖 값은 범위를 넓혀 그대로 연다 — 열의 기본 범위(0..100)로 잘라 열면 250 에서 ▲ 한 번에 100 이 됐다.
     사용자가 범위 안으로 옮기는 것은 막지 않는다. }
   var LInit: Double;
-  var LText := Trim(AText);
-  if not TryStrToFloat(LText, LInit) and
-     not TryStrToFloat(LText.Replace(',', '', [rfReplaceAll]), LInit, TFormatSettings.Invariant) then
+  if not TryReadNumber(AText, LInit) then
   begin
     LInit := AContext.MinValue;
   end;
@@ -309,6 +312,8 @@ begin
   end;
 
   Value := LInit;
+  FCellText := AText;
+  FShownText := Text;
 
   SetBounds(ACellRect.Left, ACellRect.Top, ACellRect.Width + 1, ACellRect.Height + 1);
   Visible := True;
@@ -321,6 +326,14 @@ end;
 
 function TGridSpinInplaceEdit.GetValue(out AAccepted: Boolean): string;
 begin
+  { 고치지 않은 셀은 그대로 둔다 — 읽지 못한 글(1,5)이 최솟값으로, 12.5 가 자릿수에 맞춰 바뀌지 않게 }
+  if Text = FShownText then
+  begin
+    AAccepted := True;
+
+    Exit(FCellText);
+  end;
+
   AAccepted := CheckTyped(False);
   Result := FloatToStr(Value);
 end;

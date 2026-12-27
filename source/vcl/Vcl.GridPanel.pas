@@ -763,6 +763,7 @@ implementation
 uses
   System.TypInfo,
   System.DateUtils,
+  System.Decimals,
   Vcl.Edit,
   Vcl.ButtonEdit,
   Vcl.ComboBox,
@@ -1437,19 +1438,20 @@ begin
   else
   if AEditor is TSpinEdit then
   begin
-    var LNumber := AText.Replace(',', '').Trim;
-    var LPoint := LNumber.IndexOf('.');
-    { 기본 범위(0..100)로 값이 잘리지 않게 넓혀 둔다. 좁히는 것은 OnCreateEditor 의 몫이다. }
-    TSpinEdit(AEditor).DecimalPlaces := if LPoint < 0 then 0 else LNumber.Length - LPoint - 1;
-    TSpinEdit(AEditor).Min := -MaxInt;
-    TSpinEdit(AEditor).Max := MaxInt;
-    var LValue: Double;
-    if not TryStrToFloat(LNumber, LValue, TFormatSettings.Invariant) then
+    var LValue: TDecimal;
+    if not TryReadNumber(AText, LValue) then
     begin
       LValue := 0;
     end;
 
-    TSpinEdit(AEditor).Value := LValue;
+    { 적힌 자릿수만큼 — 1.50 은 두 자리다 }
+    var LNumber := AText.Trim;
+    var LPoint := LNumber.LastIndexOfAny(['.', FormatSettings.DecimalSeparator]);
+    { 기본 범위(0..100)로 값이 잘리지 않게 넓혀 둔다. 좁히는 것은 OnCreateEditor 의 몫이다. }
+    TSpinEdit(AEditor).DecimalPlaces := LNumber.Length - LPoint - 1;
+    TSpinEdit(AEditor).Min := -MaxInt;
+    TSpinEdit(AEditor).Max := MaxInt;
+    TSpinEdit(AEditor).Value := LValue.ToDouble;
   end
   else
   if AEditor is TCustomEdit then

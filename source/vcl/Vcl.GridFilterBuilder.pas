@@ -248,6 +248,7 @@ implementation
 uses
   System.Math,
   System.StrUtils,
+  System.Decimals,
   Vcl.GridChangeTracker,
   System.Json,
   System.Lang,
@@ -876,9 +877,7 @@ end;
 
 function TryParseFilterNumber(const AText: string; out AValue: Double): Boolean;
 begin
-  var LText := Trim(AText);
-  Result := TryStrToFloat(LText, AValue) or
-    TryStrToFloat(LText.Replace(',', '', [rfReplaceAll]), AValue, TFormatSettings.Invariant);
+  Result := TryReadNumber(AText, AValue);
 end;
 
 function TryParseFilterDate(const AText: string; out AValue: TDateTime): Boolean;

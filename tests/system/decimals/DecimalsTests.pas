@@ -10,6 +10,8 @@ uses
   System.Classes,
   System.Generics.Collections,
   System.Decimals,
+  System.ValidationRules,
+  Data.Excel.Transform,
   fpcunit,
   testregistry;
 {$ENDREGION}
@@ -40,6 +42,9 @@ type
   published
     procedure TextsOfALocale;
     procedure GroupsMustBeOfThree;
+    procedure ANumberInAText;
+    procedure ARuleOfANumber;
+    procedure AnAmountOfASheet;
     procedure TextsToShow;
     procedure ComparedByName;
     procedure Percentages;
@@ -504,6 +509,89 @@ begin
   var Other: TDecimal;
   Chk('1.5 in German', not TDecimal.TryParse('1.5', Other, German));
   Chk('1234.5 in French', not TDecimal.TryParse('1234.5', Other, French));
+end;
+
+{ TryReadNumber: what a program or a person wrote }
+procedure TDecimalUseTests.ANumberInAText;
+
+  procedure Reads(const AText, AExpected: string);
+  begin
+    var Exact: TDecimal;
+    var Real: Double;
+    var Read := TryReadNumber(AText, Exact);
+    Chk(AText + ': the two agree', TryReadNumber(AText, Real) = Read);
+    if AExpected = '' then
+      Chk(AText + ' is no number', not Read)
+    else
+    begin
+      Chk(AText + ' is a number', Read);
+      Same(AText, Exact, AExpected);
+      Chk(AText + ' as a Double', Real = Exact.ToDouble);
+    end;
+  end;
+
+begin
+  var Saved := FormatSettings;
+  try
+    FormatSettings := TFormatSettings.Invariant;
+    Reads('1234.5', '1234.5');
+    Reads(' -1,234.50 ', '-1234.5');
+    Reads('1,234', '1234');
+    for var Text in ['1,5', '12,34', '1,234,5', '1.234,5', '12-5', '1.2.3', '', 'n/a'] do
+      Reads(Text, '');
+    FormatSettings := German;
+    Reads('1234.5', '1234.5');
+    Reads('1,5', '1.5');
+    Reads('1.234,5', '1234.5');
+    Reads('1,234.5', '1234.5');
+    Reads('1.2.3', '');
+  finally
+    FormatSettings := Saved;
+  end;
+end;
+
+procedure TDecimalUseTests.ARuleOfANumber;
+begin
+  var Saved := FormatSettings;
+  try
+    FormatSettings := TFormatSettings.Invariant;
+    var Error: string;
+    for var Text in ['1,234', '1234', '-1,234,567'] do
+      for var Rule in ['number', 'integer'] do
+        Chk(Rule + ' ' + Text, TValidationRules.Check(Rule, Text, Error));
+    Chk('number 1,234.5', TValidationRules.Check('number', '1,234.5', Error));
+    for var Rule in ['number', 'integer'] do
+      Chk(Rule + ' 1,5', not TValidationRules.Check(Rule, '1,5', Error));
+    Chk('integer 1.5', not TValidationRules.Check('integer', '1.5', Error));
+    Chk('a range', TValidationRules.Check('number:1..2000', '1,234', Error) and
+      not TValidationRules.Check('number:1..1000', '1,234', Error));
+  finally
+    FormatSettings := Saved;
+  end;
+end;
+
+procedure TDecimalUseTests.AnAmountOfASheet;
+
+  procedure Gives(const ARule, AText, AExpected: string);
+  begin
+    var Found := TExcelTransform.Apply(AText, ARule);
+    Chk(Format('%s of %s = %s, expected %s', [ARule, AText, Found, AExpected]), Found = AExpected);
+  end;
+
+begin
+  Gives('currency_strip', '₩1,234.50원', '1234.50');
+  Gives('currency_strip', '-₩1,234', '-1234');
+  Gives('currency_strip', '(1,234)', '-1234');
+  Gives('currency_strip', '-', '');
+  Gives('cast_int', '1,234개', '1234');
+  Gives('cast_int', '12.00', '12');
+  Gives('cast_float', '$ 1 234.5', '1234.5');
+  Gives('cast_float', '.5', '0.5');
+  { not another number }
+  Gives('cast_int', '12.50', '12.50');
+  for var Rule in ['currency_strip', 'cast_int', 'cast_float'] do
+    for var Text in ['1,5', '12-5', '1234-', '3층 12호', '△1,234'] do
+      Gives(Rule, Text, Text);
 end;
 
 procedure TDecimalUseTests.TextsToShow;

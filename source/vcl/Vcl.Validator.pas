@@ -194,6 +194,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.TypInfo,
+  System.Decimals,
   Vcl.WinForms,
     { nothing of it is used }
   System.Hangul,
@@ -445,8 +446,9 @@ begin
     Exit(AValue <> 0);
   end;
 
-  var LText := InputText(AControl).Replace(FormatSettings.ThousandSeparator, '').Trim;
-  Result := TryStrToFloat(LText, AValue);
+  var LNumber: TDecimal;
+  Result := TDecimal.TryParse(InputText(AControl), LNumber, FormatSettings);
+  AValue := if Result then LNumber.ToDouble else 0;
 end;
 {$ENDREGION}
 
