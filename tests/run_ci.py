@@ -123,7 +123,7 @@ check(len(list((WORK / 'installers').glob('*.exe'))) == 1, 'one installer gather
 
 CASES.write_text(CASES.read_text('utf-8').replace('CheckEquals(2', 'CheckEquals(3'), 'utf-8')
 code, output = step('Test ShopTests')
-check(code == 3 and re.search(r'^::error file=.*Cases\.pas,line=11,', output, re.M), 'a failed test fails the step, at its line', (code, output[-1500:]))
+check(code == 3 and re.search(r'^::error file=.*Cases\.pas,line=13,', output, re.M), 'a failed test fails the step, at its line', (code, output[-1500:]))
 CASES.write_text(CASES.read_text('utf-8').replace('1 + 1', '1 + Missing'), 'utf-8')
 # written twice within the two seconds a unit's time tells apart: a later time
 os.utime(CASES, (CASES.stat().st_atime, CASES.stat().st_mtime + 10))
