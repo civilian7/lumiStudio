@@ -86,6 +86,9 @@ begin
   if Project.Types['paths'] = jdtArray then
     for var I := 0 to Project.A['paths'].Count - 1 do
       AddFolder(AFolders, PathOfProject(Project.A['paths'].S[I], ProjectFolder, PlatformFolder));
+  if Project.Types['main'] = jdtString then
+    for var UnitFile in NamedUnitFiles(ProjectFolder + Project.S['main']) do
+      AddFolder(AFolders, ExtractFilePath(UnitFile));
   if not HasProjectPackages(Project) then
     Exit;
   { what is wrong with the list of packages is the build's to say }

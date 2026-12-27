@@ -980,8 +980,12 @@ controls (derived from `TOleControl`) are another matter: import the control aga
 | No unit is in two packages of an application, or in the program and in a package | `LUMI0021` |
 | A package requires the packages whose units it uses, and contains every unit of its own | `LUMI0087` |
 | The packages a project names (`"packages"`, `"loadedPackages"`) can be built | `LUMI0088` |
+| A unit the main source names with its file is built from that file, not from another one `"paths"` finds first (a warning) | `LUMI0089` |
 
 Form files are checked when the application is built, not when a form opens.
+
+A unit the main source names with its file, `SalesU in 'sales\SalesU.pas'`, is found from the folder of that source: its
+folder does not have to be in `"paths"`.
 
 ## Service projects
 

@@ -712,6 +712,8 @@ end;
 
 { the project's unit folders (.lumiproj "paths") }
 function ProjectPaths: TStringArray; forward;
+function SourcePaths: TStringArray; forward;
+function IsPassedOver(const AFolder, AFileName: string): Boolean; forward;
 function ProjectSources: TArray<string>; forward;
 function JsonList(const AWords: TArray<string>): TJsonArray; forward;
 function ReadJsonFile(const AFileName: string): TJsonObject; forward;
@@ -777,7 +779,7 @@ begin
           F := ExpandFileName(ADir + F)
         else
         begin
-          for U in ProjectPaths do
+          for U in SourcePaths do
             if FileExists(IncludeTrailingPathDelimiter(U) + F) then
             begin
               F := ExpandFileName(IncludeTrailingPathDelimiter(U) + F);
@@ -1369,6 +1371,8 @@ begin
       if FindFirst(IncludeTrailingPathDelimiter(D) + '*.pas', faAnyFile, SR) = 0 then
       try
         repeat
+          if IsPassedOver(D, SR.Name) then
+            Continue;
           F := IncludeTrailingPathDelimiter(D) + SR.Name;
           L.LoadFromFile(F, TEncoding.UTF8);
           for I := 0 to L.Count - 1 do
@@ -3031,6 +3035,83 @@ begin
     Result := Result + [ProjectPath(Path)];
 end;
 
+var
+  { the main source the two below are of, with its time }
+  NamedStamp: string;
+  NamedFiles: TArray<string>;
+
+{ the files of the units the main source names with one ("X in 'below\X.pas'") }
+function NamedFilesOfMain: TArray<string>;
+begin
+  if not Assigned(Project) or (JStr(Project, 'main') = '') then
+    Exit(nil);
+  var Main := ProjectDir + JStr(Project, 'main');
+  var Stamp := Main + '|' + IntToStr(FileTime(Main));
+  if Stamp <> NamedStamp then
+  begin
+    NamedFiles := NamedUnitFiles(Main);
+    NamedStamp := Stamp;
+  end;
+  Result := NamedFiles;
+end;
+
+function SameFolder(const AOne, AOther: string): Boolean;
+begin
+  Result := SameText(IncludeTrailingPathDelimiter(ExpandFileName(AOne)), IncludeTrailingPathDelimiter(ExpandFileName(AOther)));
+end;
+
+{ Where the project's sources are: its folder, its "paths", and after them the folders of the units its main source names
+  with a file. The compiler looks for such a file from the folder it runs in (lumi: the output folder), not from the
+  source's; it finds the unit here. }
+function SourcePaths: TStringArray;
+begin
+  Result := ProjectPaths;
+  for var Named in NamedFilesOfMain do
+  begin
+    var Known := False;
+    for var Folder in Result do
+      Known := Known or SameFolder(Folder, ExtractFilePath(Named));
+    if not Known then
+      Result := Result + [ExtractFilePath(Named)];
+  end;
+end;
+
+{ AFileName is in a folder of SourcePaths for the units named there, and is not of one: not the project's }
+function IsPassedOver(const AFolder, AFileName: string): Boolean;
+begin
+  for var Folder in ProjectPaths do
+    if SameFolder(Folder, AFolder) then
+      Exit(False);
+  Result := False;
+  for var Named in NamedFilesOfMain do
+    if SameFolder(ExtractFilePath(Named), AFolder) then
+    begin
+      if SameText(ChangeFileExt(ExtractFileName(Named), ''), ChangeFileExt(AFileName, '')) then
+        Exit(False);
+      Result := True;
+    end;
+end;
+
+{ A unit the main source names with one file while another of that name comes first: the build would take the other in
+  silence }
+procedure CheckNamedUnits(const AMain: string);
+begin
+  for var Named in NamedFilesOfMain do
+  begin
+    var UnitName := ChangeFileExt(ExtractFileName(Named), '');
+    for var Folder in SourcePaths do
+    begin
+      var First := ExpandFileName(IncludeTrailingPathDelimiter(Folder) + ExtractFileName(Named));
+      if not FileExists(First) then
+        Continue;
+      if not SameText(First, Named) then
+        AddDiag(AMain, 0, 0, 'warning', 'LUMI0089', Format('the unit %s is built from %s, which "paths" finds first, not from %s',
+          [UnitName, First, Named]));
+      Break;
+    end;
+  end;
+end;
+
 procedure LoadProject;
 begin
   { one project a folder: none or more than one is an error }
@@ -3158,7 +3239,7 @@ begin
   Symbols := TStringList.Create;
   if FileExists(LibDir + 'symbols.txt') then
     Symbols.LoadFromFile(LibDir + 'symbols.txt', TEncoding.UTF8);
-  for D in ProjectPaths do
+  for D in SourcePaths do
     IndexDir(D, '*', Symbols);
   for var Package in UsedPackages do
     for D in Package.Folders do
@@ -3189,7 +3270,7 @@ begin
   Result := '';
   var Lines := TStringList.Create;
   try
-    for var Dir in ProjectPaths do
+    for var Dir in SourcePaths do
     begin
       var Search: TSearchRec;
       if FindFirst(IncludeTrailingPathDelimiter(Dir) + '*.pas', faAnyFile, Search) <> 0 then
@@ -3217,7 +3298,7 @@ begin
   Result := '';
   var Lines := TStringList.Create;
   try
-    for var Dir in ProjectPaths do
+    for var Dir in SourcePaths do
     begin
       var Search: TSearchRec;
       if FindFirst(IncludeTrailingPathDelimiter(Dir) + '*.pas', faAnyFile, Search) <> 0 then
@@ -3427,10 +3508,12 @@ begin
   Result := False;
   L := TStringList.Create;
   try
-    for D in ProjectPaths do
+    for D in SourcePaths do
       if FindFirst(IncludeTrailingPathDelimiter(D) + '*.pas', faAnyFile, SR) = 0 then
       try
         repeat
+          if IsPassedOver(D, SR.Name) then
+            Continue;
           L.LoadFromFile(IncludeTrailingPathDelimiter(D) + SR.Name, TEncoding.UTF8);
           if (Pos('RegisterFormText', L.Text) > 0) or (Pos('RegisterFormStyle', L.Text) > 0) or
             (Pos('RegisterAppStyle', L.Text) > 0) then
@@ -3463,13 +3546,15 @@ begin
   var UnitsOfPackages: TStringArray := nil;
   for var Package in OwnPackages do
     UnitsOfPackages := UnitsOfPackages + PackageUnits(Package.Source);
-  for var Dir in ProjectPaths do
+  for var Dir in SourcePaths do
   begin
     var Search: TSearchRec;
     if FindFirst(IncludeTrailingPathDelimiter(Dir) + '*.form', faAnyFile, Search) <> 0 then
       Continue;
     try
       repeat
+        if IsPassedOver(Dir, Search.Name) then
+          Continue;
         var FormClass := FormFileClass(IncludeTrailingPathDelimiter(Dir) + Search.Name);
         if FormClass = '' then
           Continue;
@@ -3543,10 +3628,12 @@ var
 begin
   L := TStringList.Create;
   try
-    for D in ProjectPaths do
+    for D in SourcePaths do
       if FindFirst(IncludeTrailingPathDelimiter(D) + '*.form', faAnyFile, SR) = 0 then
       try
         repeat
+          if IsPassedOver(D, SR.Name) then
+            Continue;
           L.LoadFromFile(IncludeTrailingPathDelimiter(D) + SR.Name, TEncoding.UTF8);
           Text := L.Text;
           P := Pos('file("', Text);
@@ -3605,7 +3692,7 @@ end;
   resource), the file is beside its unit - in one of the project's folders or in a package's of its own. }
 function FormCheckFile(const AName: string): string;
 begin
-  for var Folder in ProjectPaths do
+  for var Folder in SourcePaths do
   begin
     Result := IncludeTrailingPathDelimiter(Folder) + AName;
     if FileExists(Result) then
@@ -3771,7 +3858,7 @@ begin
     Exit;
   if (Project.Types['buildInfo'] = jdtBool) and not Project.B['buildInfo'] then
     Exit;
-  Origin := OriginOf(ProjectDir + JStr(Project, 'main'), ProjectPaths);
+  Origin := OriginOf(ProjectDir + JStr(Project, 'main'), SourcePaths);
 end;
 
 // the project file's "resources" (a list of file, name, type: Delphi's Resources and Images) into the program: a .rc
@@ -4108,29 +4195,6 @@ begin
   Result := AFile + '|' + IntToStr(Size) + '|' + IntToStr(Written);
 end;
 
-{ the files a main source names with "in '<file>'" (outside the project's folders, perhaps) }
-function NamedInFiles(const AMain: string): TStringArray;
-begin
-  Result := nil;
-  var Text := TStringList.Create;
-  try
-    Text.LoadFromFile(AMain, TEncoding.UTF8);
-    var Source := Text.Text;
-    var At := Pos(' in ''', Source);
-    while At > 0 do
-    begin
-      var Start := At + Length(' in ''');
-      var Finish := Pos('''', Source, Start);
-      if Finish = 0 then
-        Break;
-      Result := Result + [ExpandFileName(ProjectDir + Copy(Source, Start, Finish - Start))];
-      At := Pos(' in ''', Source, Finish);
-    end;
-  finally
-    Text.Free;
-  end;
-end;
-
 { what a build reads, taken before it starts: a file saved while it runs makes the next one build }
 function InputsFingerprint(const AMain: string): string;
 begin
@@ -4157,7 +4221,7 @@ begin
     try
       { "paths": ["."] names the project's folder again }
       Folders.CaseSensitive := False;
-      for var Folder in ProjectPaths do
+      for var Folder in SourcePaths do
         if Folders.IndexOf(ExcludeTrailingPathDelimiter(Folder)) < 0 then
           Folders.Add(ExcludeTrailingPathDelimiter(Folder));
 
@@ -4175,7 +4239,7 @@ begin
         end;
       end;
 
-      for var Named in NamedInFiles(AMain) do
+      for var Named in NamedUnitFiles(AMain) do
         Files.Add(FileStamp(Named));
       { "resources" may be from any folder }
       if Project.Types['resources'] = jdtArray then
@@ -4414,7 +4478,7 @@ begin
       { the compiler takes the package's unit: another file of that name in the project's folders would be passed over }
       if IsPackageFileName(Main) then
         Continue;
-      var OwnFile := UnitFileIn(UnitName, ProjectPaths);
+      var OwnFile := UnitFileIn(UnitName, SourcePaths);
       if (OwnFile <> '') and not SameText(OwnFile, UnitFileIn(UnitName, Package.Folders)) then
       begin
         AddDiag(OwnFile, 0, 0, 'error', 'LUMI0021', Format('the unit %s is in the program and, from another file, in the package %s',
@@ -4468,7 +4532,7 @@ begin
         Continue;
       Owners := Owners + [Owner];
       var UsedBy := if User <> '' then User + ' uses ' else 'it uses ';
-      AddDiag(if User <> '' then UnitFileIn(User, [ProjectDir] + ProjectPaths) else AMain, 0, 0, 'error', 'LUMI0087',
+      AddDiag(if User <> '' then UnitFileIn(User, SourcePaths) else AMain, 0, 0, 'error', 'LUMI0087',
         if Owner <> '' then
           Format('%s%s, which is in the package %s: add %s to the requires of %s', [UsedBy, UnitName, Owner, Owner, PackageFile])
         else
@@ -4679,7 +4743,8 @@ begin
     MainText.Free;
   end;
   Phase('read main source');
-  CheckModes(ProjectPaths);
+  CheckModes(SourcePaths);
+  CheckNamedUnits(Main);
   Phase('check modes');
   if ErrorCount > 0 then
     Exit(False);
@@ -4692,7 +4757,7 @@ begin
   { the pre-build events (not for a syntax check) }
   if not SyntaxOnly and not RunBuildEvents('preBuild', Main) then
     Exit(False);
-  PrepareDcu(ProjectPaths);
+  PrepareDcu(SourcePaths);
   { units of the packages of its own from an earlier build, when they were the project's: the packages' are used }
   for var Package in OwnPackages do
     if not SameText(Package.Source, ExpandFileName(Main)) then
@@ -4708,7 +4773,7 @@ begin
     if not IsPackage and FileExists(PackageUnitsDir(Package.Name) + FormsOfPackage + '.ppu') then
       PackageForms := PackageForms + [FormsOfPackage];
   end;
-  UnitPaths := UnitPaths + ProjectPaths;
+  UnitPaths := UnitPaths + SourcePaths;
   Phase('prepare units');
   { a syntax check links nothing: no resources }
   if not SyntaxOnly and not PrepareResources(ProjectPaths, not IsPackage and SameText(ExtractFileExt(OutputExe), '.exe')) then
@@ -4816,7 +4881,7 @@ begin
     else
       { the resources' unit, when there is one, is in out\dcu }
       Compiled := Compile(Main, (if FileExists(DcuDir + 'LumiResources.pas') then ['-Fu' + DcuDir] else []) + FormsArgs,
-        OutDir, DcuDir, ProjectPaths, True) and CheckLoadedUnits(Main);
+        OutDir, DcuDir, SourcePaths, True) and CheckLoadedUnits(Main);
   finally
     StreamCompiler := False;
   end;
@@ -5048,7 +5113,7 @@ begin
   Result := '';
   if AUnitName = '' then
     Exit;
-  for var Folder in [ExcludeTrailingPathDelimiter(ProjectDir)] + ProjectPaths do
+  for var Folder in [ExcludeTrailingPathDelimiter(ProjectDir)] + SourcePaths do
     if FileExists(IncludeTrailingPathDelimiter(Folder) + AUnitName + '.pas') then
       Exit(ExpandFileName(IncludeTrailingPathDelimiter(Folder) + AUnitName + '.pas'));
 end;
@@ -6545,7 +6610,7 @@ begin
         FindSources(ExpandFileName(Folder), False, Files);
     var Main := ProjectDir + JStr(Project, 'main');
     if FileExists(Main) then
-      for var Name in NamedInFiles(Main) do
+      for var Name in NamedUnitFiles(Main) do
         if FileExists(Name) then
           Files.Add(Name);
     Result := Files.ToStringArray;

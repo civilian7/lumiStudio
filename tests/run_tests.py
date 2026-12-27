@@ -336,6 +336,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                              ('run_packagefiles.py', 'package files', 'PACKAGE FILES OK'),
                              ('run_formbases.py', 'form bases', 'FORM BASES OK'),
                              ('run_formpaths.py', 'form paths', 'FORM PATHS OK'),
+                             ('run_namedunits.py', 'named units', 'NAMED UNITS OK'),
                              ('net/client/run_client.py', 'lumi client', 'CLIENT OK')]:
     run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / script)], capture_output=True, timeout=900,
                          creationflags=FLAGS)

@@ -57,6 +57,10 @@ function PackageUnits(const ADpk: string): TStringArray;
 { a package source's required packages }
 function PackageRequires(const ADpk: string): TStringArray;
 
+{ The units AMain (a program, a package) names with their files ("X in 'below\X.pas'"): the files that are there. A path
+  is relative to the folder of AMain. }
+function NamedUnitFiles(const AMain: string): TArray<string>;
+
 { a path of a project file: relative to it, or to the platform's folder: $(LUMI)/tools/common }
 function PathOfProject(const APath, AProjectDir, APlatformDir: string): string;
 
@@ -169,6 +173,71 @@ end;
 function PackageRequires(const ADpk: string): TStringArray;
 begin
   Result := PackageClause(ADpk, 'requires');
+end;
+
+function NamedUnitFiles(const AMain: string): TArray<string>;
+begin
+  Result := nil;
+  if not FileExists(AMain) then
+    Exit;
+  var Source := autofree TStringList.Create;
+  Source.LoadFromFile(AMain);
+  var Text := Source.Text;
+  var Folder := ExtractFilePath(ExpandFileName(AMain));
+  { inside "uses" or "contains", up to its ';' }
+  var InClause := False;
+  var Word := '';
+  var I := 1;
+  while I <= Length(Text) do
+  begin
+    var Letter := Text[I];
+    if CharInSet(Letter, ['A'..'Z', 'a'..'z', '0'..'9', '_', '.']) or (Letter > #127) then
+    begin
+      var Start := I;
+      while (I <= Length(Text)) and (CharInSet(Text[I], ['A'..'Z', 'a'..'z', '0'..'9', '_', '.']) or (Text[I] > #127)) do
+        Inc(I);
+      Word := Copy(Text, Start, I - Start);
+      InClause := InClause or SameText(Word, 'uses') or SameText(Word, 'contains');
+      Continue;
+    end;
+    if Letter = '{' then
+      while (I <= Length(Text)) and (Text[I] <> '}') do
+        Inc(I)
+    else if Copy(Text, I, 2) = '(*' then
+    begin
+      Inc(I, 2);
+      while (I < Length(Text)) and (Copy(Text, I, 2) <> '*)') do
+        Inc(I);
+      Inc(I);
+    end
+    else if Copy(Text, I, 2) = '//' then
+      while (I <= Length(Text)) and not CharInSet(Text[I], [#10, #13]) do
+        Inc(I)
+    else if Letter = #39 then
+    begin
+      var Start := I + 1;
+      Inc(I);
+      while (I <= Length(Text)) and (Text[I] <> #39) do
+        Inc(I);
+      if InClause and SameText(Word, 'in') then
+      begin
+        var Named := Copy(Text, Start, I - Start).Replace('/', '\');
+        if ExtractFileDrive(Named) = '' then
+          Named := Folder + Named;
+        Named := ExpandFileName(Named);
+        if FileExists(Named) then
+          Result := Result + [Named];
+      end;
+      Word := '';
+    end
+    else if Letter > ' ' then
+    begin
+      if Letter = ';' then
+        InClause := False;
+      Word := '';
+    end;
+    Inc(I);
+  end;
 end;
 
 function PathOfProject(const APath, AProjectDir, APlatformDir: string): string;
