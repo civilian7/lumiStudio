@@ -45,6 +45,8 @@ type
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
+    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function FinishEdit: Boolean; override;
     /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
     /// <param name="AOwner">소유자.</param>
     constructor Create(AOwner: TComponent); override;
@@ -122,6 +124,17 @@ begin
       DataChange(Self);
     end;
   end;
+end;
+
+function TDbMarkdownEditor.FinishEdit: Boolean;
+begin
+  if FLink.Binding.IsBound then
+  begin
+    FlushPendingChanges;
+  end;
+
+  Result := inherited FinishEdit;
+  FLink.FinishEdit;
 end;
 
 procedure TDbMarkdownEditor.DoExit;

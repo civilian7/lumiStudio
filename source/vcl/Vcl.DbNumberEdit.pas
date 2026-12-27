@@ -98,6 +98,8 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     function  UpperBound(out AValue: TDecimal): Boolean; override;
   public
+    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function FinishEdit: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -487,6 +489,12 @@ begin
   inherited;
 
   FLink.Changed;
+end;
+
+function TDbNumberEdit.FinishEdit: Boolean;
+begin
+  Result := inherited FinishEdit;
+  FLink.Commit;
 end;
 
 procedure TDbNumberEdit.DoExit;

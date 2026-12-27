@@ -61,6 +61,8 @@ type
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
+    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function FinishEdit: Boolean; override;
     /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
     constructor Create(AOwner: TComponent); override;
 
@@ -170,6 +172,8 @@ type
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
+    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function FinishEdit: Boolean; override;
     /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
     constructor Create(AOwner: TComponent); override;
 
@@ -222,6 +226,8 @@ type
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
+    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function FinishEdit: Boolean; override;
     /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결하며,
     ///   실제 값이 바뀌는 시점(SetValue 호출 시)에 DB 반영이 이루어지도록 상속받은 OnChange 알림
     ///   지점을 내부 핸들러로 가로챕니다. 사용자가 지정한 OnChange 는 별도로 보관되어 계속 호출됩니다.</summary>
@@ -391,6 +397,8 @@ type
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
+    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function FinishEdit: Boolean; override;
     /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
     constructor Create(AOwner: TComponent); override;
 
@@ -782,6 +790,8 @@ type
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
+    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function FinishEdit: Boolean; override;
     /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
     constructor Create(AOwner: TComponent); override;
 
@@ -832,6 +842,8 @@ type
     function  KeepsTextOnReload(AItemIndex: Integer): Boolean; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
+    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function FinishEdit: Boolean; override;
     /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
     constructor Create(AOwner: TComponent); override;
 
@@ -1021,6 +1033,12 @@ begin
       FReverting := False;
     end;
   end;
+end;
+
+function TDbEdit.FinishEdit: Boolean;
+begin
+  Result := inherited FinishEdit;
+  FLink.FinishEdit;
 end;
 
 procedure TDbEdit.DoExit;
@@ -1326,6 +1344,12 @@ begin
   end;
 end;
 
+function TDbButtonEdit.FinishEdit: Boolean;
+begin
+  Result := inherited FinishEdit;
+  FLink.FinishEdit;
+end;
+
 procedure TDbButtonEdit.DoExit;
 begin
   if FLink.Binding.IsEditing then
@@ -1457,6 +1481,12 @@ begin
   end;
 
   UpdateEffectiveReadOnly;
+end;
+
+function TDbSpinEdit.FinishEdit: Boolean;
+begin
+  Result := inherited FinishEdit;
+  FLink.FinishEdit;
 end;
 
 procedure TDbSpinEdit.DoExit;
@@ -1882,6 +1912,12 @@ begin
       end;
     end;
   end;
+end;
+
+function TDbMemo.FinishEdit: Boolean;
+begin
+  Result := inherited FinishEdit;
+  FLink.FinishEdit;
 end;
 
 procedure TDbMemo.DoExit;
@@ -2888,6 +2924,12 @@ begin
   end;
 end;
 
+function TDbMaskEdit.FinishEdit: Boolean;
+begin
+  Result := inherited FinishEdit;
+  FLink.FinishEdit;
+end;
+
 procedure TDbMaskEdit.DoExit;
 begin
   if FLink.Binding.IsEditing then
@@ -3040,6 +3082,12 @@ end;
 function TDbComboEdit.KeepsTextOnReload(AItemIndex: Integer): Boolean;
 begin
   Result := FLink.Binding.IsBound or inherited KeepsTextOnReload(AItemIndex);
+end;
+
+function TDbComboEdit.FinishEdit: Boolean;
+begin
+  Result := inherited FinishEdit;
+  FLink.FinishEdit;
 end;
 
 procedure TDbComboEdit.DoExit;

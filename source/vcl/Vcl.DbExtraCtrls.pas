@@ -52,6 +52,8 @@ type
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
+    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function FinishEdit: Boolean; override;
     /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
     constructor Create(AOwner: TComponent); override;
 
@@ -99,6 +101,8 @@ type
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
+    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function FinishEdit: Boolean; override;
     /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
     constructor Create(AOwner: TComponent); override;
 
@@ -146,6 +150,8 @@ type
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
+    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function FinishEdit: Boolean; override;
     /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
     constructor Create(AOwner: TComponent); override;
 
@@ -196,6 +202,8 @@ type
     procedure DoExit; override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
+    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function FinishEdit: Boolean; override;
     /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData/ActiveChange 이벤트를 연결합니다.</summary>
     constructor Create(AOwner: TComponent); override;
 
@@ -558,6 +566,12 @@ begin
   end;
 end;
 
+function TDbPasswordEdit.FinishEdit: Boolean;
+begin
+  Result := inherited FinishEdit;
+  FLink.FinishEdit;
+end;
+
 procedure TDbPasswordEdit.DoExit;
 begin
   if FLink.Binding.IsEditing then
@@ -695,6 +709,12 @@ begin
   end;
 end;
 
+function TDbFileEdit.FinishEdit: Boolean;
+begin
+  Result := inherited FinishEdit;
+  FLink.FinishEdit;
+end;
+
 procedure TDbFileEdit.DoExit;
 begin
   if FLink.Binding.IsEditing then
@@ -830,6 +850,12 @@ begin
       FLink.Binding.MarkModified;
     end;
   end;
+end;
+
+function TDbDirectoryEdit.FinishEdit: Boolean;
+begin
+  Result := inherited FinishEdit;
+  FLink.FinishEdit;
 end;
 
 procedure TDbDirectoryEdit.DoExit;
@@ -975,6 +1001,12 @@ begin
       FLink.Binding.MarkModified;
     end;
   end;
+end;
+
+function TDbCalcEdit.FinishEdit: Boolean;
+begin
+  Result := inherited FinishEdit;
+  FLink.FinishEdit;
 end;
 
 procedure TDbCalcEdit.DoExit;

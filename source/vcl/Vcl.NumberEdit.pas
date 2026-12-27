@@ -350,6 +350,8 @@ type
     /// <summary>폼 파일에 담기는 값. 로캘과 상관없는 글(<c>-1234.5</c>)이고, 비우면 빈 칸입니다.</summary>
     property ValueText: string read GetValueText write SetValueText stored IsValueTextStored;
   public
+    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function FinishEdit: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -1786,6 +1788,12 @@ begin
   SyncSeparators;
 
   inherited;
+end;
+
+function TCustomNumberEdit.FinishEdit: Boolean;
+begin
+  FinishInput;
+  Result := inherited FinishEdit;
 end;
 
 procedure TCustomNumberEdit.DoExit;

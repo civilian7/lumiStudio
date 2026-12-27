@@ -165,6 +165,8 @@ type
     procedure DoExit; override;
     procedure KeyPress(var Key: Char); override;
   public
+    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function FinishEdit: Boolean; override;
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>드롭다운에 얹힌 계산기 판.</summary>
@@ -586,6 +588,12 @@ end;
 function TCalcEdit.IsDropdownWidthStored: Boolean;
 begin
   Result := (csAncestor in ComponentState) or (DropdownWidth <> FDefaultDropdownWidth);
+end;
+
+function TCalcEdit.FinishEdit: Boolean;
+begin
+  NormalizeText;
+  Result := inherited FinishEdit;
 end;
 
 procedure TCalcEdit.DoExit;

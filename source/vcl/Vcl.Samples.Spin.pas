@@ -77,6 +77,8 @@ type
     { 값이 바뀐 것은 SetValue 가 알린다 }
     procedure TextAssigned; override;
     procedure DoExit; override;
+    { 친 글자를 값으로 확정하고 미뤄 둔 OnChange 를 낸다. 여러 번 불러도 같다 }
+    procedure FinishInput;
     /// <summary>우측 스핀 버튼 영역 예약 너비(device px). 베이스 GetEditContentRect 가
     ///   이 값을 텍스트 영역에서 제외합니다(Clear(X) 는 좌측 배치).</summary>
     function  RightReservedWidth: Integer; override;
@@ -95,6 +97,8 @@ type
     function  ProcessChar(var AChar: Char; APos: Integer): Boolean; override;
     procedure ThemeChanged; override;
   public
+    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function FinishEdit: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -402,6 +406,19 @@ begin
 end;
 
 procedure TSpinEdit.DoExit;
+begin
+  FinishInput;
+
+  inherited;
+end;
+
+function TSpinEdit.FinishEdit: Boolean;
+begin
+  FinishInput;
+  Result := inherited FinishEdit;
+end;
+
+procedure TSpinEdit.FinishInput;
 var
   LVal: Double;
   LFS: TFormatSettings;
@@ -432,8 +449,6 @@ begin
     FTypedPending := False;
     SyncTextFromValue;
   end;
-
-  inherited;
 end;
 
 function TSpinEdit.SpinButtonWidth: Integer;

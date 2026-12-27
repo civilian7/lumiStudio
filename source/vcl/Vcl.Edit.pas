@@ -321,6 +321,8 @@ type
     { IErrorState — 세터는 이미 있으므로 게터만 더한다. }
     function  GetErrorText: string;
   public
+    /// <summary>치던 것을 값으로 확정한다(OnExit 없이). <see cref="TControl.FinishEdit"/> 참조.</summary>
+    function FinishEdit: Boolean; override;
     function  EditsWithKey(AKey: Word; AShift: TShiftState): Boolean; override;
     /// <summary>
     ///   선언 규칙(<c>Required</c> → <c>MinLength</c> → <c>Pattern</c>)과 <c>OnValidate</c> 를 차례로
@@ -494,6 +496,8 @@ type
     procedure PaintEditD2D(ACanvas: TD2DCanvas);
     /// <summary>현재 <see cref="ImeMode"/> 를 창에 적용한다(포커스 진입·레이아웃 변경 시).</summary>
     procedure CommitVisibleComposition;
+    { TrimMode 대로 앞뒤 공백을 다듬는다 }
+    procedure TrimText;
     procedure ApplyImeMode;
     procedure SetImeMode(AValue: TImeMode);
     procedure SetIme(AWindow: HWND); overload; override;
@@ -1123,6 +1127,21 @@ begin
     주의: <b>바뀐 때만 쓴다</b>: 무조건 <c>Text :=</c> 하면 포커스를 옮길 때마다 <c>OnChange</c> 가
       헛되이 울고, 그 핸들러가 「고쳐졌다」 표시를 켜는 앱에서는 <b>건드리지도 않은 문서가
       수정됨이 된다</b>. }
+  TrimText;
+
+  Invalidate;
+  { 필수 입력 검증은 포커스 이탈에서 하지 않는다 — 취소/X/ESC 로 닫을 때도 오발동하기 때문.
+    검증은 제출(확인) 시점에 ShowRequiredWarning 을 명시 호출해 수행한다. 빈 필수 표시는 테두리색으로. }
+end;
+
+function TCustomEdit.FinishEdit: Boolean;
+begin
+  TrimText;
+  Result := inherited FinishEdit;
+end;
+
+procedure TCustomEdit.TrimText;
+begin
   if FTrim <> etrNone then
   begin
     var LText := Text;
@@ -1153,10 +1172,6 @@ begin
       ReplaceTextByUser(LNew);
     end;
   end;
-
-  Invalidate;
-  { 필수 입력 검증은 포커스 이탈에서 하지 않는다 — 취소/X/ESC 로 닫을 때도 오발동하기 때문.
-    검증은 제출(확인) 시점에 ShowRequiredWarning 을 명시 호출해 수행한다. 빈 필수 표시는 테두리색으로. }
 end;
 
 procedure TCustomEdit.ShowRequiredWarning;
