@@ -883,6 +883,7 @@ Data.Sql.Components.SApplyUpdatesDeltaExecFailed=ApplyUpdates: 델타 실행 실
 Data.Sql.Components.SApplyUpdatesDeltaResultNil=ApplyUpdates: 델타 실행 결과가 nil
 Data.Sql.Components.SApplyUpdatesKeyFieldsNotMatched=ApplyUpdates: KeyFields 가 row 에 매칭 안됨
 Data.Sql.Components.SApplyUpdatesOptimisticConcurrencyConflict=ApplyUpdates: 낙관적 동시성 충돌 — WHERE 조건에 매칭된 행이 없습니다(0행 영향)
+Data.Sql.Components.SMasterMoveOverUnsentChanges=%s 에 서버로 보내지 않은 변경이 %d건 있어 마스터의 레코드를 떠날 수 없습니다. 먼저 ApplyUpdates 로 보내거나 CancelUpdates 로 버리십시오
 Data.Sql.Components.SCachedUpdatesToggleBlockedByPendingChanges=미적용 변경이 있어 CachedUpdates 를 전환할 수 없습니다 — ApplyUpdates/CancelUpdates 를 먼저 수행하십시오
 Data.Sql.Components.SDbConnectionProviderFactoryNotRegistered=TDatabase: dialect 에 등록된 provider factory 없음: %s
 Data.Sql.Components.SExecSqlConnectionNotSpecified=TQuery.ExecSQL: Connection 이 지정되지 않았습니다

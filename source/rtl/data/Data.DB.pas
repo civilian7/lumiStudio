@@ -1799,6 +1799,10 @@ type
     procedure DoBeforeOpen; virtual;
     procedure DoBeforePost; virtual;
     procedure DoBeforeScroll; virtual;
+    { Before the current record changes, and before anything of it has: asks the data links (TDataLink.DataSetLeaving),
+      which may raise to keep it where it is. Not while controls are disabled: a scan comes back. }
+    procedure CheckLeaveRecord;
+    function OnLastRecord: Boolean;
     procedure DoBeforeRefresh; virtual;
     procedure DoOnCalcFields; virtual;
     procedure DoOnNewRecord; virtual;
@@ -2078,6 +2082,9 @@ type
     procedure CheckBrowseMode; virtual;
     procedure DataEvent(Event: TDataEvent; Info: Ptrint); virtual;
     procedure DataSetChanged; virtual;
+    { The data set is about to leave its record (move, insert, delete); raise to keep it there. Not for Post, Cancel,
+      Refresh or Close. }
+    procedure DataSetLeaving; virtual;
     procedure DataSetScrolled(Distance: Integer); virtual;
     procedure EditingChanged; virtual;
     procedure FocusControl(Field: TFieldRef); virtual;
@@ -2184,6 +2191,8 @@ type
     function GetLink(AIndex : Integer): TDataLink;
     function GetLinkCount: Integer;
     procedure RegisterDataLink(DataLink: TDataLink);
+    { TDataSet.CheckLeaveRecord, to every link }
+    procedure AskLeaving;
     Procedure ProcessEvent(Event : TDataEvent; Info : Ptrint);
     procedure SetDataSet(ADataSet: TDataSet);
     procedure SetEnabled(Value: Boolean);
@@ -3305,6 +3314,21 @@ procedure TDataSet.DoBeforePost;
 begin
  If assigned(FBeforePost) then
    FBeforePost(Self);
+end;
+
+function TDataSet.OnLastRecord: Boolean;
+begin
+  var Place := RecNo;
+  Result := (Place > 0) and (Place = RecordCount);
+end;
+
+procedure TDataSet.CheckLeaveRecord;
+begin
+  if ControlsDisabled or (State = dsInactive) or (State = dsBlockRead) then
+    Exit;
+
+  for var I := MyDataSourceCount - 1 downto 0 do
+    MyDataSources[I].AskLeaving;
 end;
 
 procedure TDataSet.DoBeforeScroll;
@@ -4605,6 +4629,7 @@ begin
   begin
     Cancel;
   end else begin
+    CheckLeaveRecord;
     DataEvent(deCheckBrowseMode,0);
 {$ifdef dsdebug}
     writeln ('Delete: checking required fields');
@@ -4703,6 +4728,7 @@ procedure TDataSet.DoInsertAppend(DoAppend: Boolean);
   end;
 
 begin
+  CheckLeaveRecord;
   CheckBrowseMode;
   If Not CanModify then
     DatabaseError(SDatasetReadOnly,Self);
@@ -4833,6 +4859,8 @@ procedure TDataSet.First;
 
 
 begin
+  if not FBOF and (RecNo <> 1) then
+    CheckLeaveRecord;
   CheckBrowseMode;
   DoBeforeScroll;
   if not FIsUniDirectional then
@@ -4937,6 +4965,8 @@ procedure TDataSet.GotoBookmark(const ABookmark: TBookmark);
 begin
   If Assigned(ABookMark) then
     begin
+    if CompareBookmarks(Bookmark, ABookmark) <> 0 then
+      CheckLeaveRecord;
     CheckBrowseMode;
     DoBeforeScroll;
     InternalGotoBookMark(pointer(ABookMark));
@@ -4988,6 +5018,8 @@ procedure TDataSet.Last;
 
 begin
   CheckBiDirectional;
+  if not FEOF and not OnLastRecord then
+    CheckLeaveRecord;
   CheckBrowseMode;
   DoBeforeScroll;
   ClearBuffers;
@@ -5082,6 +5114,8 @@ Var
   Scrolled : Integer;
 
 begin
+  if ((Distance > 0) and not FEOF and not OnLastRecord) or ((Distance < 0) and not FBOF and (RecNo <> 1)) then
+    CheckLeaveRecord;
   CheckBrowseMode;
   Result:=0; TheResult:=0;
   DoBeforeScroll;
@@ -10190,6 +10224,11 @@ begin
 end;
 
 
+procedure TDataLink.DataSetLeaving;
+begin
+end;
+
+
 Function TDataLink.CalcFirstRecord(Index : Integer) : Integer;
 begin
   if DataSource.DataSet.FActiveRecord > FFirstRecord + Index + FBufferCount - 1 then
@@ -10808,6 +10847,15 @@ begin
   //Dataset.SetBufListSize(DataLink.BufferCount);
 end;
 
+
+procedure TDataSource.AskLeaving;
+begin
+  if FState = dsInactive then
+    Exit;
+
+  for var I := FDataLinks.Count - 1 downto 0 do
+    TDataLink(FDataLinks[I]).DataSetLeaving;
+end;
 
 procedure TDataSource.ProcessEvent(Event : TDataEvent; Info : Ptrint);
 

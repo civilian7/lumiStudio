@@ -1120,11 +1120,31 @@ begin
     Exit;
   end;
 
-  FSyncingRow := True;
   try
-    LDs.RecNo := LTarget;
-  finally
-    FSyncingRow := False;
+    FSyncingRow := True;
+    try
+      LDs.RecNo := LTarget;
+    finally
+      FSyncingRow := False;
+    end;
+  except
+    // 데이터셋이 옮기기를 막았다 — 선택도 있던 줄로 되돌린다(그리드가 정렬 중이면 줄과 레코드의 차례가 다르다)
+    var LRecordRow := DataSetCurrentRow(LDs);
+    FSyncingRow := True;
+    try
+      for var I := 0 to FGrid.RowCount - 1 do
+      begin
+        if FGrid.MapRow(I) = LRecordRow then
+        begin
+          FGrid.Row := I;
+          Break;
+        end;
+      end;
+    finally
+      FSyncingRow := False;
+    end;
+
+    raise;
   end;
 end;
 

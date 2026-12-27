@@ -1527,7 +1527,7 @@ type
     /// <summary>
     ///   모든 미적용 변경을 <b>버리고</b> 마지막 <see cref="MergeChangeLog"/> 시점으로 되돌립니다.
     /// </summary>
-    procedure CancelUpdates;
+    procedure CancelUpdates; virtual;
     /// <summary>현재 레코드 하나만 편집 전 값으로 되돌립니다.</summary>
     procedure RevertCurrentRecord;
     /// <summary>
@@ -5334,6 +5334,11 @@ begin
     Exit;
   end;
 
+  if Value <> RecNo then
+  begin
+    CheckLeaveRecord;
+  end;
+
   CheckBrowseMode;
   DoBeforeScroll;
   FCurrentRecord := Value - 1;
@@ -5343,6 +5348,21 @@ end;
 
 function TCustomMemoryDataSet.GetRecNo: Integer;
 begin
+  // 주의: 버퍼를 채우는 동안 FCurrentRecord 는 앞서 읽은 행에 가 있다. 여러 행을 미리 읽는 연결(그리드)이 있으면
+  //   현재 레코드와 다르므로 현재 버퍼의 행으로 답한다.
+  if Active and (State in [dsBrowse, dsEdit]) and not IsEmpty then
+  begin
+    var LRawIdx := PRecBufLayout(Pointer(ActiveBuffer)).RawRowIdx;
+    if (FCurrentRecord < 0) or (FCurrentRecord >= FVisible.Count) or (FVisible[FCurrentRecord] <> LRawIdx) then
+    begin
+      var LPlace := FindVisible(LRawIdx);
+      if LPlace >= 0 then
+      begin
+        Exit(LPlace + 1);
+      end;
+    end;
+  end;
+
   if (FCurrentRecord < 0) or (FCurrentRecord >= FVisible.Count) then
     Result := 0
   else
@@ -8909,6 +8929,11 @@ begin
   end;
 
   var LSortKeys := ParseIndexFieldNames(AValue);   // 파스 실패 시 기존 상태 유지(예외 전파)
+  if Active then
+  begin
+    CheckLeaveRecord;
+  end;
+
   FIndexName := '';   // 상호 배타 — 문법 기반 정렬로 전환하므로 명명 인덱스는 항상 해제
   FIndexFieldNames := AValue;
   FIndexPending := False;
@@ -8926,6 +8951,11 @@ begin
   begin
     PostponeIndex(AValue, '');
     Exit;
+  end;
+
+  if Active then
+  begin
+    CheckLeaveRecord;
   end;
 
   FIndexPending := False;
@@ -9058,6 +9088,11 @@ begin
     raise EDatabaseError.Create(SRes(@SRangeRequiresIndexFieldNames));
   end;
 
+  if Active then
+  begin
+    CheckLeaveRecord;
+  end;
+
   FRangeActive := True;
   RebuildView;
   if Active then
@@ -9099,6 +9134,11 @@ end;
 
 procedure TCustomMemoryDataSet.CancelRange;
 begin
+  if Active then
+  begin
+    CheckLeaveRecord;
+  end;
+
   FRangeActive := False;
   FRangeStart := [];
   FRangeEnd := [];
@@ -9307,6 +9347,11 @@ begin
     Exit;
   end;
 
+  if Active then
+  begin
+    CheckLeaveRecord;
+  end;
+
   inherited SetFiltered(Value);
   RebuildView;
   if Active then
@@ -9319,6 +9364,11 @@ end;
 
 procedure TCustomMemoryDataSet.SetFilterText(const Value: string);
 begin
+  if Active and Filtered then
+  begin
+    CheckLeaveRecord;
+  end;
+
   inherited SetFilterText(Value);
   if Filtered then
   begin
@@ -9339,6 +9389,11 @@ begin
     Exit;
   end;
 
+  if Active and Filtered then
+  begin
+    CheckLeaveRecord;
+  end;
+
   inherited SetFilterOptions(Value);
   if Filtered then
   begin
@@ -9354,6 +9409,11 @@ end;
 
 procedure TCustomMemoryDataSet.SetOnFilterRecord(const Value: TFilterRecordEvent);
 begin
+  if Active and Filtered then
+  begin
+    CheckLeaveRecord;
+  end;
+
   inherited SetOnFilterRecord(Value);
   if Filtered then
   begin
@@ -9524,6 +9584,11 @@ end;
 
 procedure TCustomMemoryDataSet.ScrollToVisible(AVisibleIdx: Integer);
 begin
+  if AVisibleIdx + 1 <> RecNo then
+  begin
+    CheckLeaveRecord;
+  end;
+
   CheckBrowseMode;
   DoBeforeScroll;
   FCurrentRecord := AVisibleIdx;

@@ -883,6 +883,7 @@ Data.Sql.Components.SApplyUpdatesDeltaExecFailed=ApplyUpdates: delta execution f
 Data.Sql.Components.SApplyUpdatesDeltaResultNil=ApplyUpdates: delta execution result is nil
 Data.Sql.Components.SApplyUpdatesKeyFieldsNotMatched=ApplyUpdates: KeyFields did not match the row
 Data.Sql.Components.SApplyUpdatesOptimisticConcurrencyConflict=ApplyUpdates: optimistic concurrency conflict — no row matched the WHERE clause (0 rows affected)
+Data.Sql.Components.SMasterMoveOverUnsentChanges=%s has %d changes that have not been sent to the server, so the master cannot leave its record. Send them with ApplyUpdates or drop them with CancelUpdates first
 Data.Sql.Components.SCachedUpdatesToggleBlockedByPendingChanges=Cannot toggle CachedUpdates while there are pending changes — perform ApplyUpdates/CancelUpdates first
 Data.Sql.Components.SDbConnectionProviderFactoryNotRegistered=TDatabase: no provider factory registered for dialect: %s
 Data.Sql.Components.SExecSqlConnectionNotSpecified=TQuery.ExecSQL: Connection is not specified

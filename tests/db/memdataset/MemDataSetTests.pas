@@ -52,6 +52,7 @@ type
     procedure AutoInc_FollowsAGivenValue;
     procedure AutoInc_AfterAFile;
     procedure RecNo_Moves;
+    procedure RecNo_IsTheCurrentRecord;
     procedure Locate_FindsAndStaysWhenMissing;
     procedure Locate_NullIsNotEmptyText;
     procedure Lookup_ReturnsValues;
@@ -404,6 +405,23 @@ begin
       Stream.Free;
     end;
   end;
+end;
+
+{ the buffers are read ahead of the current record }
+procedure TMemEditTests.RecNo_IsTheCurrentRecord;
+begin
+  Fill;
+  FTable.Close;
+  FTable.Open;
+  Chk.AreEqual(1, FTable.RecNo, 'opened');
+  FTable.Last;
+  Chk.AreEqual(FTable.RecordCount, FTable.RecNo, 'last');
+  FTable.First;
+  Chk.AreEqual(1, FTable.RecNo, 'first');
+  FTable.Next;
+  Chk.AreEqual(2, FTable.RecNo, 'next');
+  FTable.Prior;
+  Chk.AreEqual(1, FTable.RecNo, 'prior');
 end;
 
 procedure TMemEditTests.RecNo_Moves;

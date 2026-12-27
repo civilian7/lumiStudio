@@ -70,6 +70,9 @@ resourcestring
   SCachedUpdatesToggleBlockedByPendingChanges =
     '미적용 변경이 있어 CachedUpdates 를 전환할 수 없습니다 — ' +
     'ApplyUpdates/CancelUpdates 를 먼저 수행하십시오';
+  SMasterMoveOverUnsentChanges =
+    '%s 에 서버로 보내지 않은 변경이 %d건 있어 마스터의 레코드를 떠날 수 없습니다. ' +
+    '먼저 ApplyUpdates 로 보내거나 CancelUpdates 로 버리십시오';
   SImmediateFlushConnectionNil = 'DoImmediateFlush: Connection.Connection 이 nil 입니다';
   SApplyUpdatesKeyFieldsNotMatched = 'ApplyUpdates: KeyFields 가 row 에 매칭 안됨';
   SApplyUpdatesDeltaExecFailed = 'ApplyUpdates: 델타 실행 실패: %s';
@@ -647,6 +650,8 @@ type
     FRereading: Boolean;   // RereadRows 가 도는 동안 — 보내지 않은 변경이 있어도 다시 읽는다
     FConnection: TDatabase;
     FMasterSource: TDataSource;
+    FMasterKey: string;          // 지금 행들을 읽을 때 마스터에서 가져온 값. 비면 마스터에 매이지 않았다
+    FMasterKeyChanged: Boolean;  // 보내지 않은 변경 때문에 마스터를 따라가지 못했다 — 보내거나 버리면 읽는다
     // DetailDelay 디바운스 세대 카운터 — 마스터 변경마다 증가. 지연 큐잉된 클로저는
     //   실행 시점의 FDetailGen 과 자기 캡처 세대를 비교해 최신 요청만 재조회한다.
     FDetailDelay: Integer;
@@ -804,8 +809,13 @@ type
     ///   </para>
     /// </summary>
     procedure RequeryDetail;
-    procedure WarnDroppedChanges;
-    { Refresh 와 같되 보내지 않은 변경이 있어도 읽는다 — ApplyUpdates 의 뒷정리와 마스터 이동 전용 }
+    { 마스터의 지금 레코드에서 가져올 값들을 글자로 — 마스터를 다시 읽어야 하는지 견준다 }
+    function  CurrentMasterKey: string;
+    procedure FollowMaster;
+    procedure CatchUpWithMaster;
+    { 마스터가 레코드를 떠나기 전에 온다. 보내지 않은 변경이 있으면 예외 }
+    procedure MasterLeaving;
+    { Refresh 와 같되 보내지 않은 변경이 있어도 읽는다 — ApplyUpdates 의 뒷정리 전용 }
     procedure RereadRows;
   protected
     /// <summary>실패한 문장이 트랜잭션 전체를 깨는 엔진인지(PostgreSQL): 건너뛸 수 있는 반영은 행마다 savepoint 로 감싼다.</summary>
@@ -908,6 +918,7 @@ type
     ///   않거나, 조회에 실패하거나, DB 에 해당 행이 더 이상 존재하지 않는 경우(삭제됨) 발생.
     /// </exception>
     procedure RefreshRecord;
+    procedure CancelUpdates; override;
     /// <summary>
     ///   비-SELECT SQL(INSERT/UPDATE/DELETE 등)을 즉시 실행하는 고전 실행 표면.
     ///     결과셋을 여는 SELECT 는 <c>Open</c>/<c>Active</c> 를 사용할 것 — <c>ExecSQL</c> 은 결과셋을
@@ -1061,8 +1072,10 @@ type
     ///   <c>Refresh</c> 도 같다: 행은 그대로 두고 예외를 낸다.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>Close</c>, SQL 을 바꿔 다시 여는 것, 마스터의 이동은 보내지 않은 변경을 묻지 않고 버린다. 닫기
-    ///   전에 살핀다:
+    ///   마스터에 이어진 디테일이면, 보내지 않은 변경이 있는 동안 마스터는 다른 레코드로 옮기지 못한다(예외). 막지
+    ///   못하는 길(마스터의 Refresh, 연결 필드의 값을 바꿔 저장, DisableControls 안에서의 이동)로 마스터가 달라지면
+    ///   행을 버리지 않고 두었다가 ApplyUpdates·CancelUpdates 뒤에 다시 읽는다.
+    ///   주의: <c>Close</c> 와 SQL 을 바꿔 다시 여는 것은 보내지 않은 변경을 묻지 않고 버린다. 닫기 전에 살핀다:
     ///   <code>
     ///   procedure TOrderForm.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
     ///   begin
@@ -1400,6 +1413,7 @@ type
   protected
     procedure ActiveChanged; override;
     procedure RecordChanged(Field: TField); override;
+    procedure DataSetLeaving; override;
   public
     constructor Create(AQuery: TCustomQuery);
   end;
@@ -1424,6 +1438,14 @@ end;
 procedure TQueryMasterLink.ActiveChanged;
 begin
   DoMasterChange;
+end;
+
+procedure TQueryMasterLink.DataSetLeaving;
+begin
+  if (FQuery <> nil) and Self.Active then
+  begin
+    FQuery.MasterLeaving;
+  end;
 end;
 
 procedure TQueryMasterLink.RecordChanged(Field: TField);
@@ -3952,6 +3974,8 @@ begin
     end;
   end;
 
+  FMasterKey := CurrentMasterKey;
+  FMasterKeyChanged := False;
   inherited InternalOpen;
 end;
 
@@ -3995,6 +4019,8 @@ begin
     FAllFetched := True;
     // 전량 재조회로 부분 페치 상태가 사라지므로 무효화 플래그도 리셋한다.
     FPartialCursorInvalidated := False;
+    FMasterKey := CurrentMasterKey;
+    FMasterKeyChanged := False;
   finally
     LQR.Free;
   end;
@@ -4002,6 +4028,8 @@ end;
 
 procedure TCustomQuery.InternalClose;
 begin
+  FMasterKey := '';
+  FMasterKeyChanged := False;
   inherited InternalClose;
 
   { 주의: 비워도 될 때만 비운다. 클론은 원본의 저장소를 빌려 볼 뿐이라 비울 것이 없고, 원본도 클론이 살아 있는
@@ -5082,6 +5110,7 @@ begin
   if Result = 0 then
   begin
     MergeChangeLog;
+    CatchUpWithMaster;
   end
   else
   begin
@@ -5331,12 +5360,87 @@ begin
   end;
 end;
 
-procedure TCustomQuery.WarnDroppedChanges;
+function TCustomQuery.CurrentMasterKey: string;
 begin
+  Result := '';
+  if (FMasterSource = nil) or (FMasterSource.DataSet = nil) or not FMasterSource.DataSet.Active then
+  begin
+    Exit;
+  end;
+
+  var LMaster := FMasterSource.DataSet;
+  if FMapper.Active then
+  begin
+    // 매퍼 문은 마스터의 어느 필드든 쓸 수 있다.
+    for var I := 0 to LMaster.FieldCount - 1 do
+    begin
+      if not LMaster.Fields[I].IsBlob then
+      begin
+        Result := Result + LMaster.Fields[I].FieldName + '=' +
+          (if LMaster.Fields[I].IsNull then #0 else LMaster.Fields[I].AsString) + #1;
+      end;
+    end;
+
+    Exit;
+  end;
+
+  for var I := 0 to FParams.Count - 1 do
+  begin
+    var LParam := FParams[I];
+    var LField := if LParam.IsNull and not LParam.Bound then LMaster.FindField(LParam.Name) else nil;
+    if LField <> nil then
+    begin
+      Result := Result + LParam.Name + '=' + (if LField.IsNull then #0 else LField.AsString) + #1;
+    end;
+  end;
+end;
+
+procedure TCustomQuery.MasterLeaving;
+begin
+  if not Active or (FMasterKey = '') then
+  begin
+    Exit;
+  end;
+
+  CheckBrowseMode;   // 고치던 행은 마스터가 떠나기 전에 저장한다
   if HasUnsentChanges then
   begin
-    TLog.Instance.Warn(Format('%s: 마스터가 옮겨 가 보내지 않은 변경 %d건을 버립니다', [Name, ChangeCount]), 'DB');
+    raise EDatabaseError.Create(SRes(@SMasterMoveOverUnsentChanges, [if Name <> '' then Name else ClassName, ChangeCount]));
   end;
+
+  CheckLeaveRecord;   // 이 데이터셋을 마스터로 둔 것도
+end;
+
+{ 마스터의 레코드나 값이 바뀌었다. 보내지 않은 변경이 있으면 행을 그대로 두고, 가져온 값이 달라졌으면 나중에 읽는다. }
+procedure TCustomQuery.FollowMaster;
+begin
+  if FCachedUpdates then
+  begin
+    CheckBrowseMode;
+  end;
+
+  if HasUnsentChanges then
+  begin
+    FMasterKeyChanged := CurrentMasterKey <> FMasterKey;
+    Exit;
+  end;
+
+  Refresh;
+end;
+
+procedure TCustomQuery.CatchUpWithMaster;
+begin
+  if FMasterKeyChanged and Active and not HasUnsentChanges then
+  begin
+    Refresh;
+  end;
+end;
+
+procedure TCustomQuery.CancelUpdates;
+begin
+  inherited;
+
+  CatchUpWithMaster;
 end;
 
 procedure TCustomQuery.RereadRows;
@@ -5350,7 +5454,6 @@ begin
   end;
 end;
 
-{ 마스터는 이미 옮겨 갔다. 여기서 예외를 내면 디테일에 앞 마스터의 행이 남으므로 읽고, 버린 것은 기록에 남긴다. }
 procedure TCustomQuery.RequeryDetail;
 var
   LToken: IDetailDebounceToken;   // 클로저 캡처 — var 블록 필수(CLAUDE.md)
@@ -5359,8 +5462,7 @@ begin
   // DetailDelay=0(기본) — 즉시 재조회, 기존(수정 전) 동작과 동일.
   if FDetailDelay <= 0 then
   begin
-    WarnDroppedChanges;
-    RereadRows;
+    FollowMaster;
     Exit;
   end;
 
@@ -5395,8 +5497,7 @@ begin
         Exit;
       end;
 
-      LToken.Owner.WarnDroppedChanges;
-      LToken.Owner.RereadRows;
+      LToken.Owner.FollowMaster;
     end, FDetailDelay);
 end;
 
@@ -5603,7 +5704,7 @@ end;
 {$ENDREGION}
 
 var
-  ComponentsTexts: array[0..46] of TResStringItem;
+  ComponentsTexts: array[0..47] of TResStringItem;
 
 initialization
   ComponentsTexts[0].Res := @SDbConnectionProviderFactoryNotRegistered; ComponentsTexts[0].Name := 'SDbConnectionProviderFactoryNotRegistered';
@@ -5653,6 +5754,7 @@ initialization
   ComponentsTexts[44].Res := @SRefreshRecordRowNoLongerExists; ComponentsTexts[44].Name := 'SRefreshRecordRowNoLongerExists';
   ComponentsTexts[45].Res := @SDatabaseNothingToOpen; ComponentsTexts[45].Name := 'SDatabaseNothingToOpen';
   ComponentsTexts[46].Res := @STableNameEmpty; ComponentsTexts[46].Name := 'STableNameEmpty';
+  ComponentsTexts[47].Res := @SMasterMoveOverUnsentChanges; ComponentsTexts[47].Name := 'SMasterMoveOverUnsentChanges';
   RegisterLangStrings('Data.Sql.Components', ComponentsTexts);
   RegisterObjectPropertyCheck(TMapper, CheckMapperValues);
 
