@@ -757,7 +757,7 @@ implementation
 uses
   System.Math,
   System.Lang,  { the window buttons' names, in the language shown }
-  Win32.UI.Shell, Win32.Security, Win32.System.DataExchange, Win32.Graphics.Dwm, Win32.System.Console, Win32.Storage.FileSystem, System.CommandLine,
+  Win32.System.SystemServices, Win32.System.Power, Win32.UI.Shell, Win32.Security, Win32.System.DataExchange, Win32.Graphics.Dwm, Win32.System.Console, Win32.Storage.FileSystem, System.CommandLine,
   Win32.UI.HiDpi, Win32.UI.Input, Win32.UI.Input.KeyboardAndMouse, Win32.UI.Accessibility, Win32.System.Com, Win32.System.Threading, Win32.Graphics.Gdi, Win32.Storage.Xps, Win32.System.LibraryLoader, Win32.System.Registry, Win32.Macros, Vcl.FormFile, Vcl.ActionList,
   Vcl.Automation,  { linked with every form: answers UI Automation clients }
   Win32.UI.Controls, Win32.System.Diagnostics.Debug, Vcl.Clipbrd, System.ExceptionReport, System.StackWalk;
@@ -3324,12 +3324,19 @@ procedure TApplication.ProcessMessages;
 var
   M: MSG;
 begin
+  var Started := GetTickCount64;
   while PeekMessageW(M, 0, 0, 0, PM_REMOVE) do
+  begin
     if not HandleOne(M) then
     begin
       FTerminated := True;
       Exit;
     end;
+    { a timer comes when nothing else waits. One whose work takes longer than its interval (an animation painted
+      slowly) is always due again: this would never come back }
+    if (M.message = WM_TIMER) and (GetTickCount64 - Started > 100) then
+      Break;
+  end;
   try
     CheckSynchronize;
   except
@@ -3359,8 +3366,21 @@ var
   { where WakeMain posts: a message-only window of the UI thread }
   GSyncWindow: HWND;
 
+function RegisterPowerSettingNotification(ARecipient: HANDLE; const ASetting: TGUID; AFlags: DWORD): Pointer; stdcall;
+  external 'user32.dll';
+
 function SyncWndProc(AWnd: HWND; AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM): LRESULT; stdcall;
+const
+  PBT_POWERSETTINGCHANGE = $8013;
 begin
+  { the display of this session: 0 off, 1 on, 2 dimmed. Also told once at the start }
+  if (AMsg = WM_POWERBROADCAST) and (AWParam = PBT_POWERSETTINGCHANGE) then
+  begin
+    var Setting := PPOWERBROADCAST_SETTING(ALParam);
+    if IsEqualGUID(Setting^.PowerSetting, GUID_SESSION_DISPLAY_STATUS) and (Setting^.DataLength >= 1) then
+      DisplayChanged(Setting^.Data[0] <> 0);
+    Exit(1);
+  end;
   if AMsg <> WM_UI_SYNC then
     Exit(DefWindowProcW(AWnd, AMsg, AWParam, ALParam));
   CheckSynchronize;
@@ -3378,6 +3398,8 @@ begin
   WindowClass.lpszClassName := SyncWindowClass;
   RegisterClassExW(WindowClass);
   GSyncWindow := CreateWindowExW(0, SyncWindowClass, nil, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, HInstance, nil);
+  { ends with the window }
+  RegisterPowerSettingNotification(GSyncWindow, GUID_SESSION_DISPLAY_STATUS, 0);
 end;
 
 procedure TApplication.WakeMain(Sender: TObject);
