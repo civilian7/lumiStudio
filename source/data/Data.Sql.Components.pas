@@ -4871,7 +4871,11 @@ begin
             else
             // SQL Server 의 SCOPE_IDENTITY() 는 다음 문장으로 물으면 언제나 NULL 이고, @@IDENTITY 는 트리거가 다른 테이블에
             //   매긴 번호일 수 있다. OUTPUT 절은 트리거가 있는 테이블에서 오류다. 그래서 INSERT 와 한 묶음으로 묻는다.
-            if TakesLastInsertId(ADelta.FieldNames[LRetKeyIdx]) and (TActualNames.DbmsOf(AConn, ADialect) = 'mssql') then
+            // NOCOUNT 가 없으면 INSERT 의 행 수가 첫 결과로 와서 드라이버가 뒤의 SELECT 를 결과로 주지 않는다. 파라미터가 있는
+            //   문장은 sp_prepexec 로 실행되어 SET 이 그 문장과 함께 끝난다(INSERT 가 실패해도). 주의: 파라미터가 없으면 글
+            //   그대로 나가 SET 이 연결에, 풀을 거쳐 다음 화면에까지 남는다. 여기서는 열마다 파라미터(NULL 도)라 그럴 일이
+            //   없지만, 그런 문장이 생기면 붙이지 않는다.
+            if (LParams <> nil) and TakesLastInsertId(ADelta.FieldNames[LRetKeyIdx]) and (TActualNames.DbmsOf(AConn, ADialect) = 'mssql') then
             begin
               LSQL := 'SET NOCOUNT ON; ' + LSQL + '; SELECT SCOPE_IDENTITY() AS ' + NEW_IDENTITY_COL;
               ReturnsRow := True;

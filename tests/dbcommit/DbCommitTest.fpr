@@ -374,6 +374,21 @@ begin
     begin
       Check((AServer.Count('SET NOCOUNT ON; INSERT INTO') = 1) and (Rows.FieldByName('number').AsString = '42') and (AServer.Count('SCOPE_IDENTITY') = 1),
         AName + ': the new number is in the row', Rows.FieldByName('number').AsString + ' / ' + AServer.Seen);
+      { as a text of its own the batch would leave NOCOUNT ON in the connection, which others get from the pool.
+        BEGIN, the INSERT, COMMIT }
+      Check(AServer.Ways = 'bpb', AName + ': SET NOCOUNT ends with the statement', AServer.Ways);
+      Rows.AppendRecord([Null, Null, Null, Null, Null]);
+      AServer.Forget;
+      Told := '';
+      try
+        Query.ApplyDelta(Rows);
+      except
+        on E: Exception do
+          Told := E.Message;
+      end;
+      Check((Told = '') and (AServer.Count('SET NOCOUNT ON') = 1) and (AServer.Ways = 'bpb') and (Rows.FieldByName('number').AsString = '42'),
+        AName + ': and so it does for a row of nothing but NULL', Told + ' / ' + AServer.Ways + ' / ' + AServer.Seen);
+      Rows.CancelUpdates;
       for var Name in ['watched', 'broken'] do
       begin
         var Kept := Query.TableName;
@@ -2668,6 +2683,7 @@ begin
     var Database := Connect(dbODBC, Format('odbc://tester:x@127.0.0.1:%d/standin?driver=SQL+Server', [Server.Port]));
     try
       CheckScope(Server, Database, 'SQL Server with the old driver');
+      CheckServerKeys(Server, Database, 'SQL Server with the old driver', 'goods', 'is_primary_key', 'c.is_identity', 'COALESCE(OBJECT_ID(N''goods''), OBJECT_ID(N''dbo.goods''))');
       CheckRemarks(Server, Database, 'SQL Server with the old driver');
       CheckDeletedRows(Server, Database, 'SQL Server with the old driver');
       CheckUnread(Server, Database, 'SQL Server with the old driver', 'update broken', 'PRIMARY KEY');

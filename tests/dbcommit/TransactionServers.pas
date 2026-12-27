@@ -2196,6 +2196,7 @@ begin
       if Whole.Contains('lumi_new_identity') then
       begin
         FServer.See(Whole);
+        FServer.Ways := FServer.Ways + (if Header[0] = 1 then 'b' else 'p');
         { the INSERT alone fails, and the question after it is answered all the same }
         if Whole.Contains('broken') then
           Reply(Renewed + TdsError(2627, 14, 'Violation of PRIMARY KEY constraint') + TdsNamedNumber('lumi_new_identity', 41) + TdsDone(1))
