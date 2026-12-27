@@ -16,7 +16,8 @@ uses
   NetConnectionsTests,
   EventLogTests,
   ScheduledTasksTests,
-  NetworkMonitorTests;
+  NetworkMonitorTests,
+  DeviceMonitorTests;
 {$ENDREGION}
 
 begin

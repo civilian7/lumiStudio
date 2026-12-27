@@ -73,6 +73,24 @@ end;
 
 네트워크가 있다고 서버에 닿는 것은 아닙니다. 요청이 실패했을 때의 처리는 그대로 두고, 이 이벤트는 다시 시도할 때를 고르는 데 씁니다. 인터넷이 막힌 사내망에서는 서버에 닿아도 `Connectivity`가 `ncLocal`입니다.
 
+## 장치
+
+`TDeviceMonitor`는 USB 장치, 직렬 포트, 드라이브를 꽂고 뽑을 때 `OnConnect`와 `OnDisconnect`를 부릅니다.
+
+```pascal
+DeviceMonitor1.Kinds := [dkSerialPort];
+
+procedure TMainForm.DeviceMonitor1Connect(Sender: TObject; const ADevice: TMonitoredDevice);
+begin
+  if (ADevice.VendorId = $0403) and (ADevice.ProductId = $6001) then
+    OpenScale(ADevice.PortName);     // 'COM3'
+end;
+```
+
+지금 꽂혀 있는 것은 `TDeviceMonitor.Devices`로 봅니다. 물건 하나가 여러 장치로 올 수 있습니다. USB 직렬 변환기는 USB 장치로 한 번, 직렬 포트로 한 번 옵니다. `Kinds`에 쓸 것만 남기고, 같은 물건인지는 `ContainerId`로 봅니다. 입력 장치(`dkHid`)는 기본으로 빠져 있습니다.
+
+드라이브는 글자가 붙은 뒤에 알리고 `Paths`에 `E:\`처럼 들어 있습니다. 네트워크 드라이브는 오지 않습니다.
+
 ## 이벤트가 오는 스레드
 
 감시 컴포넌트의 이벤트는 메인 스레드에서 옵니다. 메시지 루프가 없는 콘솔 프로그램과 서비스에서는 `EventThread := etWorker`로 둡니다. `Active := False`나 해제가 끝난 뒤에는 이벤트가 오지 않고, 이벤트 안에서 끄거나 해제해도 됩니다. 켤 때 실패하면 예외가 나고, 켜진 뒤의 문제는 `OnError`로 옵니다.

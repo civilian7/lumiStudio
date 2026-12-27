@@ -32,7 +32,8 @@ PACKAGES = [
         ('System', [('System.FolderMonitor', 'TFolderMonitor', 'FolderMonitor'),
                     ('System.Services', 'TServiceMonitor', 'ServiceMonitor'),
                     ('System.Speech', 'TSpeech', 'Speech'),
-                    ('System.NetworkMonitor', 'TNetworkMonitor', 'NetworkMonitor')]),
+                    ('System.NetworkMonitor', 'TNetworkMonitor', 'NetworkMonitor'),
+                    ('System.DeviceMonitor', 'TDeviceMonitor', 'DeviceMonitor')]),
     ]),
     ('dbrtl', 'source/rtl/dbrtl.fpk', 'Data.DBReg', [
         ('Data Access', [('Data.DB', 'TDataSource', 'DataSource')]),
@@ -215,6 +216,8 @@ DESCRIPTIONS = {
     'TSpeech': ('Windows 에 들어 있는 음성으로 글을 읽습니다.', 'Reads text aloud with the voices built into Windows.'),
     'TNetworkMonitor': ('네트워크가 끊기거나 이어지고, 이 PC 의 주소가 바뀐 것을 알립니다.',
                         'Reports when the network is lost or back and when the addresses of this PC change.'),
+    'TDeviceMonitor': ('USB 장치, 직렬 포트, 드라이브를 꽂고 뽑은 것을 알립니다.',
+                       'Reports USB devices, serial ports and drives plugged in and out.'),
     # vcl
     'TLabel': ('글자를 보여 줍니다. 입력은 받지 않습니다.', 'Shows text; takes no input.'),
     'TPanel': ('다른 컨트롤을 담는 패널입니다.', 'A container for other controls.'),

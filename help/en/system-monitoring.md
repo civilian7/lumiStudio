@@ -73,6 +73,24 @@ The state at the start is no event: read `TNetworkMonitor.Current`. `State.Meter
 
 A network does not mean that the server can be reached. Keep handling requests that fail, and use this event to choose when to try again. On a company network without internet access `Connectivity` is `ncLocal` although the server answers.
 
+## Devices
+
+`TDeviceMonitor` calls `OnConnect` and `OnDisconnect` when a USB device, a serial port or a drive is plugged in or out.
+
+```pascal
+DeviceMonitor1.Kinds := [dkSerialPort];
+
+procedure TMainForm.DeviceMonitor1Connect(Sender: TObject; const ADevice: TMonitoredDevice);
+begin
+  if (ADevice.VendorId = $0403) and (ADevice.ProductId = $6001) then
+    OpenScale(ADevice.PortName);     // 'COM3'
+end;
+```
+
+`TDeviceMonitor.Devices` lists what is plugged in now. One thing can come as several devices: a USB serial adapter comes once as a USB device and once as a serial port. Leave in `Kinds` only what you use; `ContainerId` is the same for the devices of one thing. Input devices (`dkHid`) are off by default.
+
+A drive is reported once it has its letter; `Paths` holds it, such as `E:\`. Network drives are not reported.
+
 ## The thread of the events
 
 The monitors' events come on the main thread. A console program or a service without a message loop sets `EventThread := etWorker`. After `Active := False` or `Free` returns no event comes; both may be called inside an event. Turning a monitor on raises an exception when it fails; what goes wrong later comes as `OnError`.
