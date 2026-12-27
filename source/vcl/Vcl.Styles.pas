@@ -74,6 +74,8 @@ type
     Classes: TStringArray;
     States: TStyleStates;
     InlineStyle: string;
+    { of InlineStyle: these say nothing, a value set after it holds instead }
+    InlineLeftOut: TStyleProps;
   end;
 
   TStyleDiagnostic = record
@@ -97,7 +99,12 @@ function ComputeStyle(const AChain: array of TStyleNode; const APart: string; AF
   declare for the element (or its part) itself - not the default sheet, not what is inherited. For a control that
   draws with another library's style system: it takes these over its own. }
 function ComputeAuthoredStyle(const AChain: array of TStyleNode; const APart: string; AFormClass: TClass;
-  out AAuthored: TStyleProps): TStyle;
+  out AAuthored: TStyleProps): TStyle; overload;
+{ The same, and AOverChosen: those of them that go over a color the program set (Color, Font.Color). The element's own
+  Style does, as an inline style does over a style sheet, and a rule for a state (:disabled, :focus, :checked, ...),
+  which tells the user something the color would hide. The sheets' other rules do not. }
+function ComputeAuthoredStyle(const AChain: array of TStyleNode; const APart: string; AFormClass: TClass;
+  out AAuthored, AOverChosen: TStyleProps): TStyle; overload;
 
 { Bumped whenever a sheet changes: cached styles older than this are stale. }
 function StyleGeneration: Integer;
@@ -1663,6 +1670,8 @@ type
   TMatched = record
     Decl: TDecl;
     Level, Spec, Order: Integer;
+    { of a rule for a state of the element }
+    OfState: Boolean;
   end;
 
 { The cascade for one element (or part): declarations of matching rules,
@@ -1698,7 +1707,7 @@ begin
 end;
 
 procedure Cascade(var S: TStyle; const AChain: array of TStyleNode; ALast: Integer; const APart: string;
-  AFormClass: TClass; AAuthored: PStyleProps = nil);
+  AFormClass: TClass; AAuthored: PStyleProps = nil; AOverChosen: PStyleProps = nil);
 var
   M: array of TMatched;
   Order: Integer;
@@ -1720,6 +1729,7 @@ var
           M[High(M)].Decl := D;
           M[High(M)].Level := ALevel;
           M[High(M)].Spec := R.Specificity;
+          M[High(M)].OfState := R.Compounds[High(R.Compounds)].States <> [];
           M[High(M)].Order := Order;
         end;
     end;
@@ -1759,10 +1769,14 @@ begin
         for D in TRule(Own.Rules[I]).Decls do
         begin
           Inc(Order);
+          if (AChain[ALast].InlineLeftOut <> []) and ResolveVars(D.Value, S.Vars, V, Missing) and
+            (DeclaredProps(D.Name, V) * AChain[ALast].InlineLeftOut <> []) then
+            Continue;
           SetLength(M, Length(M) + 1);
           M[High(M)].Decl := D;
           M[High(M)].Level := 3;
           M[High(M)].Spec := 0;
+          M[High(M)].OfState := False;
           M[High(M)].Order := Order;
         end;
     finally
@@ -1788,7 +1802,13 @@ begin
   for X in M do
     if (Copy(X.Decl.Name, 1, 2) <> '--') and ResolveVars(X.Decl.Value, S.Vars, V, Missing) then
       if Apply(S, X.Decl.Name, V) and Assigned(AAuthored) and (X.Level >= 1) then
-        AAuthored^ := AAuthored^ + DeclaredProps(X.Decl.Name, V);
+      begin
+        var Declared := DeclaredProps(X.Decl.Name, V);
+        AAuthored^ := AAuthored^ + Declared;
+        if Assigned(AOverChosen) then
+          { the declaration that holds decides: the later ones are above }
+          AOverChosen^ := if (X.Level = 3) or X.OfState then AOverChosen^ + Declared else AOverChosen^ - Declared;
+      end;
 end;
 
 function ComputeStyle(const AChain: array of TStyleNode; const APart: string; AFormClass: TClass): TStyle;
@@ -1816,10 +1836,18 @@ end;
 
 function ComputeAuthoredStyle(const AChain: array of TStyleNode; const APart: string; AFormClass: TClass;
   out AAuthored: TStyleProps): TStyle;
+begin
+  var OverChosen: TStyleProps;
+  Result := ComputeAuthoredStyle(AChain, APart, AFormClass, AAuthored, OverChosen);
+end;
+
+function ComputeAuthoredStyle(const AChain: array of TStyleNode; const APart: string; AFormClass: TClass;
+  out AAuthored, AOverChosen: TStyleProps): TStyle;
 var
   I: Integer;
 begin
   AAuthored := [];
+  AOverChosen := [];
   EnterCriticalSection(GLock);
   try
     Result := InitialStyle;
@@ -1829,14 +1857,14 @@ begin
         Result := Inherit(Result);
       { what is said of the element itself: its own step (the part's, when it is a part) }
       if (I = High(AChain)) and (APart = '') then
-        Cascade(Result, AChain, I, '', AFormClass, @AAuthored)
+        Cascade(Result, AChain, I, '', AFormClass, @AAuthored, @AOverChosen)
       else
         Cascade(Result, AChain, I, '', AFormClass);
     end;
     if APart <> '' then
     begin
       Result := Inherit(Result);
-      Cascade(Result, AChain, High(AChain), APart, AFormClass, @AAuthored);
+      Cascade(Result, AChain, High(AChain), APart, AFormClass, @AAuthored, @AOverChosen);
     end;
   finally
     LeaveCriticalSection(GLock);

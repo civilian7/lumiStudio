@@ -123,6 +123,11 @@ type
       MinF: TArray<Double>;
       /// <summary>슬롯별 최댓값 — Double 계열.</summary>
       MaxF: TArray<Double>;
+      /// <summary>슬롯별 정수인 값의 개수와 그 합·최솟값·최댓값 — Double 계열. 값이 모두 정수면 이것이 끝자리까지 맞다.</summary>
+      WholeCounts: TArray<Integer>;
+      SumI: TArray<Int64>;
+      MinI: TArray<Int64>;
+      MaxI: TArray<Int64>;
       /// <summary>슬롯별 합계 — Currency 계열.</summary>
       SumC: TArray<Currency>;
       /// <summary>슬롯별 최솟값 — Currency 계열.</summary>
@@ -600,6 +605,9 @@ type
     /// <param name="AColLine">열 라인 인덱스</param>
     /// <returns>측정 인덱스. 측정 레벨이 없으면 0</returns>
     function  MeasureOfColLine(AColLine: Integer): Integer;
+    /// <summary>금액이나 십진 필드를 세는 측정인지. 그 평균은 <c>Double</c> 이어도 십진수로 서식한다.</summary>
+    /// <param name="AMeasure">측정 번호.</param>
+    function IsExactMeasure(AMeasure: Integer): Boolean;
     /// <summary>
     ///   지정한 원본 필드의 내용을 요약한다(고유값 수·NULL 수·표본 값). 필드 목록 UI 가
     ///   행/열 배치를 판단하는 데 쓴다. 온디맨드로 계산하며 결과를 캐시한다 — 같은
@@ -739,6 +747,36 @@ begin
 end;
 {$ENDREGION}
 
+{ 정수의 합. 넘치면 한 바퀴 돈 값이 된다 — 넘쳤는지는 실수의 합으로 가린다(WholeOr). }
+{$PUSH}{$Q-}{$R-}
+function AddWhole(ALeft, ARight: Int64): Int64;
+begin
+  Result := ALeft + ARight;
+end;
+{$POP}
+
+const
+  { 15자리까지는 Double 도, Double 을 적은 글도 정수를 끝자리까지 담는다 }
+  CLongWhole = 1E15;
+  { 여기부터 Double 에는 소수가 없다 }
+  CNoFraction = 9007199254740992.0;
+  { Int64 에 담기는 크기(9.22E18)에서 실수의 합이 틀어질 수 있는 만큼을 뺀 것 }
+  CLargestWhole = 9.2E18;
+
+{ 정수만 센 결과. 15자리를 넘으면 정수로, 그 안이면 하던 대로 Double 로 준다. Int64 를 넘치면 15자리까지
+  맞는 실수다. }
+function WholeOr(const ARough: Double; AWhole: Int64; AIsWhole: Boolean): Variant;
+begin
+  if AIsWhole and (System.Abs(ARough) >= CLongWhole) and (System.Abs(ARough) < CLargestWhole) then
+  begin
+    Result := AWhole;
+  end
+  else
+  begin
+    Result := ARough;
+  end;
+end;
+
 {$REGION 'TPivotEngine.TMeasureStore'}
 constructor TPivotEngine.TMeasureStore.Create(AKind: TPivotFieldKind);
 begin
@@ -816,6 +854,8 @@ begin
     end;
 
     SumC[ASlot] := SumC[ASlot] + LValue;
+    // 금액의 합이 Currency 에 담기는지 가늠한다(CurrencySum).
+    SumF[ASlot] := SumF[ASlot] + LNumber;
 
     if LFirst then
     begin
@@ -838,6 +878,25 @@ begin
   else
   begin
     SumF[ASlot] := SumF[ASlot] + LNumber;
+
+    if VarIsType(AValue, varInt64) or VarIsType(AValue, varInteger) or VarIsType(AValue, varSmallint) or
+      VarIsType(AValue, varShortInt) or VarIsType(AValue, varByte) or VarIsType(AValue, varWord) or
+      VarIsType(AValue, varLongWord) then
+    begin
+      var LWhole: Int64 := AValue;
+      if (WholeCounts[ASlot] = 0) or (LWhole < MinI[ASlot]) then
+      begin
+        MinI[ASlot] := LWhole;
+      end;
+
+      if (WholeCounts[ASlot] = 0) or (LWhole > MaxI[ASlot]) then
+      begin
+        MaxI[ASlot] := LWhole;
+      end;
+
+      SumI[ASlot] := AddWhole(SumI[ASlot], LWhole);
+      Inc(WholeCounts[ASlot]);
+    end;
 
     if LFirst then
     begin
@@ -884,6 +943,14 @@ begin
   SetLength(SumC, ACount);
   SetLength(MinC, ACount);
   SetLength(MaxC, ACount);
+
+  if not IsCurrency then
+  begin
+    SetLength(WholeCounts, ACount);
+    SetLength(SumI, ACount);
+    SetLength(MinI, ACount);
+    SetLength(MaxI, ACount);
+  end;
 end;
 
 function TPivotEngine.TMeasureStore.IsCurrency: Boolean;
@@ -900,12 +967,43 @@ end;
 { 집계값 둘을 견준다. 십진 Variant 끼리는 끝자리까지, 그 밖은 Double 로. }
 function ComparePivotNumbers(const ALeft, ARight: Variant): Integer;
 begin
-  if VarIsCustom(ALeft) and VarIsCustom(ARight) then
+  if (VarIsCustom(ALeft) and VarIsCustom(ARight)) or (VarIsType(ALeft, varInt64) and VarIsType(ARight, varInt64)) then
   begin
     Exit(if ALeft < ARight then -1 else if ALeft > ARight then 1 else 0);
   end;
 
   Result := System.Math.CompareValue(Double(ALeft), Double(ARight));
+end;
+
+{ 금액의 합. Currency 는 922조까지라 그보다 크면 넘쳐 음수가 되기도 한다 — 그때는 15자리까지 맞는 실수의 합 ARough 를 준다. }
+function CurrencySum(const ASum: Currency; const ARough: Double): Variant;
+const
+  CLargest = 922337203000000.0;
+begin
+  if System.Abs(ARough) > CLargest then
+  begin
+    Result := ARough;
+  end
+  else
+  begin
+    Result := ASum;
+  end;
+end;
+
+{ 금액의 평균. 합이 15자리를 넘으면 실수로 나눈 몫의 끝이 틀어지므로 소수 넷째 자리까지의 금액으로 준다. }
+function CurrencyAverage(const ASum: Currency; const ARough: Double; ACount: Integer): Variant;
+const
+  CExact = 99999999999.0;
+begin
+  var LSum := CurrencySum(ASum, ARough);
+  if VarIsType(LSum, varCurrency) and (System.Abs(ARough) > CExact) then
+  begin
+    Result := (TDecimal(ASum) / TDecimal(ACount)).Round(4).ToCurrency;
+  end
+  else
+  begin
+    Result := Double(LSum) / ACount;
+  end;
 end;
 
 { 십진 합계의 평균. 나눗셈은 끝없이 이어질 수 있으므로 15자리까지, 합계의 소수가 더 길면 그 자리까지 남긴다. }
@@ -1008,6 +1106,10 @@ begin
   var LSumF: Double := 0;
   var LMinF: Double := 0;
   var LMaxF: Double := 0;
+  var LWholeCount := 0;
+  var LSumI: Int64 := 0;
+  var LMinI: Int64 := 0;
+  var LMaxI: Int64 := 0;
   var LSumC: Currency := 0;
   var LMinC: Currency := 0;
   var LMaxC: Currency := 0;
@@ -1076,6 +1178,7 @@ begin
       if LStore.IsCurrency then
       begin
         LSumC := LSumC + LStore.SumC[LRef.Slot];
+        LSumF := LSumF + LStore.SumF[LRef.Slot];
 
         if not LHasValue then
         begin
@@ -1098,6 +1201,14 @@ begin
       else
       begin
         LSumF := LSumF + LStore.SumF[LRef.Slot];
+
+        if LStore.WholeCounts[LRef.Slot] > 0 then
+        begin
+          LSumI := AddWhole(LSumI, LStore.SumI[LRef.Slot]);
+          LMinI := if LWholeCount = 0 then LStore.MinI[LRef.Slot] else Min(LMinI, LStore.MinI[LRef.Slot]);
+          LMaxI := if LWholeCount = 0 then LStore.MaxI[LRef.Slot] else Max(LMaxI, LStore.MaxI[LRef.Slot]);
+          Inc(LWholeCount, LStore.WholeCounts[LRef.Slot]);
+        end;
 
         if not LHasValue then
         begin
@@ -1149,11 +1260,11 @@ begin
         else
         if LStore.IsCurrency then
         begin
-          Result := LSumC;
+          Result := CurrencySum(LSumC, LSumF);
         end
         else
         begin
-          Result := LSumF;
+          Result := WholeOr(LSumF, LSumI, LWholeCount = LNumCount);
         end;
       end;
     pvgAverage:
@@ -1165,11 +1276,19 @@ begin
         else
         if LStore.IsCurrency then
         begin
-          Result := Double(LSumC) / LNumCount;
+          Result := CurrencyAverage(LSumC, LSumF, LNumCount);
         end
         else
         begin
           Result := LSumF / LNumCount;
+          var LSum := WholeOr(LSumF, LSumI, LWholeCount = LNumCount);
+          if VarIsType(LSum, varInt64) then
+          begin
+            { 합이 길면 십진수로 나눈다. 평균도 길어 소수를 담지 못하면 정수로 준다 }
+            var LAverage := TDecimal(LSumI) / TDecimal(Int64(LNumCount));
+            var LRough := LAverage.ToDouble;
+            Result := WholeOr(LRough, LAverage.Round(0).ToInt64, (Frac(LRough) = 0) or (System.Abs(LRough) >= CNoFraction));
+          end;
         end;
       end;
     pvgMin:
@@ -1185,7 +1304,7 @@ begin
         end
         else
         begin
-          Result := LMinF;
+          Result := WholeOr(LMinF, LMinI, LWholeCount = LNumCount);
         end;
       end;
     pvgMax:
@@ -1201,7 +1320,7 @@ begin
         end
         else
         begin
-          Result := LMaxF;
+          Result := WholeOr(LMaxF, LMaxI, LWholeCount = LNumCount);
         end;
       end;
   end;
@@ -2316,6 +2435,11 @@ begin
   end;
 end;
 
+function TPivotEngine.IsExactMeasure(AMeasure: Integer): Boolean;
+begin
+  Result := (AMeasure >= 0) and (AMeasure < FStores.Count) and (FStores[AMeasure].IsCurrency or FStores[AMeasure].IsDecimal);
+end;
+
 function TPivotEngine.MeasureOfColLine(AColLine: Integer): Integer;
 begin
   Result := 0;
@@ -3114,6 +3238,8 @@ begin
   var LSumC: Currency := 0;
   var LSumD: Variant := 0;
   var LSumF: Double := 0;
+  var LSumI: Int64 := 0;
+  var LIsWhole := True;
 
   { 같은 열의 leaf 행 라인만 축 순서대로 훑어 누적한다. 소계·총합계 라인은 누계 대상에서
     빼고 원값을 그대로 캐시해 둔다. 한 번의 호출로 그 열 전체를 채우므로, 행마다 따로
@@ -3139,13 +3265,24 @@ begin
       else
       if LIsCurrency then
       begin
-        var LValue: Currency := LRaw;
-        LSumC := LSumC + LValue;
+        LSumF := LSumF + Double(LRaw);
+        // 넘친 합은 실수로 온다(CurrencySum) — 그러면 누계도 실수다.
+        if VarIsType(LRaw, varCurrency) or (System.Abs(LSumF) < 900000000000000.0) then
+        begin
+          var LValue: Currency := LRaw;
+          LSumC := LSumC + LValue;
+        end;
       end
       else
       begin
         var LValue: Double := LRaw;
         LSumF := LSumF + LValue;
+        // 15자리까지의 정수는 Double 로, 그보다 긴 정수는 Int64 로 온다(WholeOr).
+        LIsWhole := LIsWhole and (VarIsType(LRaw, varInt64) or ((System.Abs(LValue) < CLongWhole) and (Frac(LValue) = 0)));
+        if LIsWhole then
+        begin
+          LSumI := AddWhole(LSumI, if VarIsType(LRaw, varInt64) then Int64(LRaw) else Trunc(LValue));
+        end;
       end;
     end;
 
@@ -3158,11 +3295,11 @@ begin
     else
     if LIsCurrency then
     begin
-      LRunning := LSumC;
+      LRunning := CurrencySum(LSumC, LSumF);
     end
     else
     begin
-      LRunning := LSumF;
+      LRunning := WholeOr(LSumF, LSumI, LIsWhole);
     end;
 
     FShowAsCache.AddOrSetValue(LKey, LRunning);

@@ -7783,7 +7783,7 @@ begin
   FShortCutKeys := True;
   { 주의: 바탕색은 테마가 <b>바뀔 때</b>(ThemeChanged)만 세워졌다 — 어두운 테마로 시작하면 그 알림이 없어
     기본 흰색이 남았다(글자는 밝은 색이라 안 보임). 만들 때도 지금 테마의 색으로 세운다. }
-  Color := Theme('caption.bg');
+  GiveColor(Theme('caption.bg'));
   MenuKeyAddBar(Self);
 end;
 
@@ -8341,7 +8341,7 @@ end;
 procedure TMenuBar.ThemeChanged;
 begin
   inherited;
-  Color := Theme('caption.bg');
+  GiveColor(Theme('caption.bg'));
 end;
 
 procedure TMenuBar.DoPaintD2D(ACanvas: TD2DCanvas);
@@ -8352,7 +8352,7 @@ begin
     내부 메뉴 아이템 글리프는 기존 유지. }
   var LStyle := ResolvedStyle(ssNormal);
   var LBgCol: TColor;
-  if ResolveStyleColor(LStyle.Bg, Color, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, PlainColor, LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;

@@ -1321,7 +1321,13 @@ begin
   begin
     var Other: TFormFacts;
     if not FContext.Forms.TryGetValue('t' + FTokens[AToken - 2].Lower, Other) then
+    begin
+      { Owner.FMenu: the field of a class this unit declares }
+      if FTokens[AToken].Text.StartsWith('F') and (FLocal.IndexOf(LowerCase(ClassOf(FTokens[AToken - 2].Text))) >= 0) and
+        FVariables.TryGetValue(FTokens[AToken].Lower, Result) then
+        AFirst := AToken - 2;
       Exit;
+    end;
     AFirst := AToken - 2;
     if not Other.Classes.TryGetValue(FTokens[AToken].Lower, Result) then
       Result := '';
@@ -1504,13 +1510,6 @@ begin
   var Member := FTokens[AUse.Member].Text;
   var Subject := AUse.ClassName + '.' + Member;
   var IsSet := After(AUse.Member).IsWord(':=');
-  { the form gives the control a Style, and that wins }
-  if Among(Member, ['color', 'font']) and Assigned(FFacts) and (AUse.Owner >= 0) and FFacts.Styled.ContainsKey(FTokens[AUse.Owner].Lower) then
-  begin
-    if IsSet or After(AUse.Member).IsWord('.') then
-      Tell(mgCheck, AUse.Member, Subject, 'the control has a Style in the form, which wins over this');
-    Exit;
-  end;
   var Rule: TJsonObject := nil;
   var IsDropped := False;
   { a class that comes with the converter: its rules are for what a form says, or for what it has not }
@@ -1532,6 +1531,14 @@ begin
           Tell(mgTodo, Final + 2, Subject + '.' + FTokens[Final].Text, Rule.S['report']);
       Exit;
     end;
+  end;
+  { "valueAs": the property itself, not a member of it: a menu's Items is an item in Delphi and a list here }
+  if (AUse.Member < High(FTokens)) and FContext.Resolver.RuleOf(Found.Chain, Member, Rule, IsDropped) and Assigned(Rule) and
+    (Rule.S['valueAs'] <> '') then
+  begin
+    if not Among(FTokens[AUse.Member + 1].Text, ['.', '[', ':=']) and not Among(FTokens[AUse.First - 1].Text, ['with', 'in']) then
+      Edit(AUse.Member, AUse.Member, Rule.S['valueAs']);
+    Exit;
   end;
   if not IsThere and FContext.Resolver.RuleOf(Found.Chain, Member, Rule, IsDropped) and
     ((AUse.Question = nil) or not AUse.Question.Exists or Assigned(Rule)) then

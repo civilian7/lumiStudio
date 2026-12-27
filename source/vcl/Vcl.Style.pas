@@ -79,6 +79,10 @@ type
     CaretColor: TColor;
     /// <summary>cursor: CSS 이름(pointer, text, ...). '' = 미설정.</summary>
     CursorName: string;
+    /// <summary>Bg 가 컨트롤 자신의 Style 이나 상태 규칙(<c>:disabled</c> 등)에서 왔다 — 코드가 정한 <c>Color</c> 보다 위다.</summary>
+    BgOverChosen: Boolean;
+    /// <summary>Fg 가 그렇다 — 코드가 정한 <c>Font.Color</c> 보다 위다.</summary>
+    FgOverChosen: Boolean;
   end;
 
   /// <summary>단순 셀렉터 — 타입명·클래스·부분·상태의 조합.</summary>
@@ -825,6 +829,8 @@ begin
   Result.Opacity := -1;
   Result.CaretColor := clNone;
   Result.CursorName := '';
+  Result.BgOverChosen := False;
+  Result.FgOverChosen := False;
 end;
 
 // ---------------------------------------------------------------------------

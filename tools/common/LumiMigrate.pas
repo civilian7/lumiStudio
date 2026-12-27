@@ -12,10 +12,12 @@ unit LumiMigrate;
     { "style": "css-name" }   a color, in the control's Style
     { "css": { a: "x: y" } }  the declaration for a value, in Style
     { "dropIf": [a, b] }      dropped with these values, else on with the rest of the rule
+    { "unless": { "P": a } }  dropped when the component's property P has that value
     { "items": "P", "as": "V" }  the lines are a value of each item of the collection P
     { "flags": { a: "P.b" } } a set's names: into another set, "P=x" a property's value, "" nothing; "without": the
                               same for a name that is not in it
     { "text": true }          a name written as a text
+    { "valueAs": "Items.Root"  in code: the property as a value (not X.P.Y, X.P[I]) is that here }
     { "setAs": "F", "readAs": "G" }  in code: the property has a value of another type here, X.P := F(value), G(X.P)
     { "check": "text" }       kept and told: it may work differently
     { "report": "text" }      left out and told, unless a value above took it
@@ -179,8 +181,6 @@ type
     Added: TStringList;
     { a menu's items by their names, and the menu each is in }
     Items: TDictionary<string, string>;
-    { those with a Style }
-    Styled: TDictionary<string, Boolean>;
     { data sets in memory that were filled by a provider, and the query behind it }
     Queries: TDictionary<string, string>;
     constructor Create(const AClassName, ABase: string);
@@ -1938,6 +1938,13 @@ begin
       if (Item.Value.Kind in [dvText, dvNumber, dvName]) and (Rule.Types['dropIf'] = jdtArray) then
         for var I := 0 to Rule.A['dropIf'].Count - 1 do
           Taken := Taken or SameText(Rule.A['dropIf'].S[I], Plain);
+      { "unless": another property with that value makes this one say nothing }
+      if Rule.Types['unless'] = jdtObject then
+        for var I := 0 to Rule.O['unless'].Count - 1 do
+        begin
+          var Other := AObject.Find(Rule.O['unless'].Names[I]);
+          Taken := Taken or (Assigned(Other) and Other.IsWord(Rule.O['unless'].S[Rule.O['unless'].Names[I]]));
+        end;
       if Taken then
       begin
         Inc(Dropped);
@@ -2242,11 +2249,7 @@ begin
   if FontLine > 0 then
     if FontStyle <> '' then Inc(Carried) else Inc(Dropped);
   if Style <> '' then
-  begin
     FLines.Add(Pad(AIndent) + 'Style = ' + Quote(Style));
-    if Assigned(Facts) then
-      Facts.Styled.AddOrSetValue(LowerCase(AObject.Name), True);
-  end;
 end;
 
 procedure TFormMigration.WriteChildren(AObject: TDfmObject; AIndent: Integer);
@@ -2550,7 +2553,6 @@ begin
   Classes := TDictionary<string, string>.Create;
   Items := TDictionary<string, string>.Create;
   Added := TStringList.Create;
-  Styled := TDictionary<string, Boolean>.Create;
   Queries := TDictionary<string, string>.Create;
 end;
 
@@ -2560,7 +2562,6 @@ begin
   Classes.Free;
   Items.Free;
   Added.Free;
-  Styled.Free;
   Queries.Free;
   inherited;
 end;

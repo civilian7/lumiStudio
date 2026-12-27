@@ -4378,7 +4378,10 @@ begin
   LLook.Font := Font;
   LLook.BackColor := ABack;
   { 목록에 글자색을 따로 주었으면 그 색이다(입력 칸과 같다) }
-  LLook.TextColor := if not ParentFont and (Font.Color <> clNone) and (Font.Color <> clWindowText) then Font.Color else AFore;
+  if not ChosenTextColor(ssNormal, LLook.TextColor, 'item') then
+  begin
+    LLook.TextColor := AFore;
+  end;
   PaintOwnerDrawn(D2D, Canvas, ARect, TRect.Create(0, EffectiveHeaderHeight, ClientWidth, ContentBottom), AState, LLook,
     procedure
     begin
@@ -4438,7 +4441,10 @@ begin
 
   var LItemStyle := ResolvedPartStyle('item', ssNormal);
   var LItemFg: TColor;
-  ResolveStyleColor(LItemStyle.Fg, Theme('text'), LItemFg);
+  if not ChosenTextColor(ssNormal, LItemFg, 'item') then
+  begin
+    ResolveStyleColor(LItemStyle.Fg, Theme('text'), LItemFg);
+  end;
 
   { 설명 글자색 — 제목보다 한 단계 흐리게(부연이라는 것이 색으로 읽히게). }
   var LDescFg := Theme('text.secondary');

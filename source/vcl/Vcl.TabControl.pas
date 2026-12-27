@@ -1089,10 +1089,19 @@ begin
     TTabStyleRenderer.PaintBackground(ACanvas, LTabRect, FTabStyle,
       LActive, I = FHoverIndex, LShape, HotPartStyle('tab', I, LActive));
 
+    { 알약은 강조색 위에 글자가 놓인다. 기본 시트의 글자색(본문색)은 정한 색으로 보지 않는다. }
+    var LOnPill := LActive and (FTabStyle = tsPill) and
+      ((LStyleSelected.Fg = clNone) or (LStyleSelected.Fg = Theme('text')));
+    if LOnPill then
+    begin
+      ResolveStyleColor(HotPartStyle('tab', I, True).Bg, Theme('accent'), LFg);
+      LFg := TextColorOn(LFg);
+    end;
+
     var LTabFg: TColor;
     if LActive then
     begin
-      if not ResolveStyleColor(LStyleSelected.Fg, LFg, LTabFg) then
+      if LOnPill or not ResolveStyleColor(LStyleSelected.Fg, LFg, LTabFg) then
       begin
         LTabFg := LFg;
       end;

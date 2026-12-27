@@ -18,6 +18,8 @@ uses
   EnableBcdTests,
   TreeCellTests,
   NumberFormatTests,
+  DecimalTotalTests,
+  CellValueTests,
   UnknownDecimalsTests;
 {$ENDREGION}
 

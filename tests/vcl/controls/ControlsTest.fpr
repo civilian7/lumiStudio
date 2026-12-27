@@ -25,6 +25,7 @@ uses
   DownscaleTests,
   FontNameTests,
   TextOutTests,
+  TextContrastTests,
   ScrollBoxTests;
 {$ENDREGION}
 

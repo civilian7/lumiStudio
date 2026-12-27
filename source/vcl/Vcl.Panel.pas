@@ -106,6 +106,8 @@ type
     procedure ThemeChanged; override;
     { 부모 색을 따르라고 정하면 테마 색은 놓는다 — 켜진 채면 다음 테마 변경이 부모 색을 덮는다 }
     procedure SetParentColor(AValue: Boolean); override;
+    function ColorGoesOverStyle: Boolean; override;
+    function  ColorIsOwn: Boolean; override;
 
     // IAccessibleControl — Caption 을 UIA Name 으로 노출(base TCustomContainer override).
     function UIAName: string; override;
@@ -269,6 +271,11 @@ uses
 
 {$REGION 'TPanel'}
 
+function TCustomPanel.ColorGoesOverStyle: Boolean;
+begin
+  Result := True;
+end;
+
 constructor TCustomPanel.Create(AOwner: TComponent);
 begin
   inherited;
@@ -283,7 +290,7 @@ begin
   FBevelOuter := bvRaised;
   FBevelInner := bvNone;
   FUseThemeColor := True;
-  inherited Color := Theme('bg');
+  GiveColor(Theme('bg'));
   Width := 185;
   Height := 41;
 end;
@@ -516,8 +523,22 @@ end;
 
 procedure TCustomPanel.SetPanelColor(AValue: TColor);
 begin
+  if AValue = clDefault then
+  begin
+    { 되돌린다 }
+    FUseThemeColor := True;
+    GiveColor(Theme('bg'));
+    Exit;
+  end;
+
   FUseThemeColor := False;
   inherited Color := AValue;
+end;
+
+function TCustomPanel.ColorIsOwn: Boolean;
+begin
+  { 테마가 채워 둔 바탕은 정한 것이 아니다 }
+  Result := not ParentColor and (PlainColor <> Theme('bg')) and (PlainColor <> clNone) and (PlainColor <> clDefault);
 end;
 
 function TCustomPanel.IsColorStored: Boolean;
@@ -563,7 +584,7 @@ begin
   begin
     { Border.Color 는 스탬핑하지 않는다 — clNone 유지 시 base DrawBorder 의
       Theme('border') 폴백이 테마 추종을 보장하고, 사용자 지정 색도 보존된다 }
-    inherited Color := Theme('bg');
+    GiveColor(Theme('bg'));
   end;
 
   inherited;

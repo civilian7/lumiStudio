@@ -230,6 +230,14 @@ function TryParseFilterDate(const AText: string; out AValue: TDateTime): Boolean
 /// <returns>읽었으면 True.</returns>
 function TryParseFilterNumber(const AText: string; out AValue: Double): Boolean;
 
+/// <summary>두 수를 견줍니다. <c>Double</c> 로 같아 보이면 적힌 글을 십진수로 읽어 끝자리까지 봅니다.</summary>
+/// <param name="ALeftText">왼쪽 수가 적힌 글.</param>
+/// <param name="ARightText">오른쪽 수가 적힌 글.</param>
+/// <param name="ALeft"><see cref="TryParseFilterNumber"/> 로 읽은 왼쪽 수.</param>
+/// <param name="ARight"><see cref="TryParseFilterNumber"/> 로 읽은 오른쪽 수.</param>
+/// <returns>왼쪽이 작으면 음수, 같으면 0, 크면 양수.</returns>
+function CompareFilterNumbers(const ALeftText, ARightText: string; const ALeft, ARight: Double): Integer;
+
 /// <summary>
 ///   JSON 에서 트리를 만든다. 형식이 어긋나면 nil 을 돌려주고 로그를 남긴다.
 /// </summary>
@@ -554,6 +562,14 @@ function EvaluateFilterNode(ANode: TFilterNode; const AGetValue: TFilterValuePro
         var LLo := System.Math.Min(LV1, LV2);
         var LHi := System.Math.Max(LV1, LV2);
 
+        if LKind = fckNumber then
+        begin
+          var LLoText := if LV1 <= LV2 then ACond.Value1 else ACond.Value2;
+          var LHiText := if LV1 <= LV2 then ACond.Value2 else ACond.Value1;
+          Exit((CompareFilterNumbers(LText, LLoText, LCell, LLo) >= 0) and
+            (CompareFilterNumbers(LText, LHiText, LCell, LHi) <= 0));
+        end;
+
         { 상한이 시각 없는 날짜면 그날 끝까지 포함한다(아래 foEqual 과 같은 규칙). }
         if (LKind = fckDate) and SameValue(Frac(LHi), 0) then
         begin
@@ -572,6 +588,24 @@ function EvaluateFilterNode(ANode: TFilterNode; const AGetValue: TFilterValuePro
       if not LCellOk then
       begin
         Exit(True);
+      end;
+
+      if LKind = fckNumber then
+      begin
+        var LOrder := CompareFilterNumbers(LText, ACond.Value1, LCell, LV1);
+        case ACond.Op of
+          foEqual: Result := LOrder = 0;
+          foNotEqual: Result := LOrder <> 0;
+          foGreater: Result := LOrder > 0;
+          foGreaterEqual: Result := LOrder >= 0;
+          foLess: Result := LOrder < 0;
+          foLessEqual: Result := LOrder <= 0;
+        else
+          { 숫자 컬럼에 문자열 연산자가 들어온 경우 — UI 가 막지만 JSON 으로는 들어올 수 있다. }
+          Result := True;
+        end;
+
+        Exit;
       end;
 
       { 주의: 날짜 셀에 시각이 붙어 있으면 '=' 를 값 일치로 보면 안 된다. 그리드는 ctDate 를
@@ -878,6 +912,21 @@ end;
 function TryParseFilterNumber(const AText: string; out AValue: Double): Boolean;
 begin
   Result := TryReadNumber(AText, AValue);
+end;
+
+function CompareFilterNumbers(const ALeftText, ARightText: string; const ALeft, ARight: Double): Integer;
+begin
+  if not SameValue(ALeft, ARight) then
+  begin
+    Exit(if ALeft < ARight then -1 else 1);
+  end;
+
+  Result := 0;
+  var LLeft, LRight: TDecimal;
+  if (ALeftText <> ARightText) and TryReadNumber(ALeftText, LLeft) and TryReadNumber(ARightText, LRight) then
+  begin
+    Result := TDecimal.Compare(LLeft, LRight);
+  end;
 end;
 
 function TryParseFilterDate(const AText: string; out AValue: TDateTime): Boolean;

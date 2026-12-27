@@ -25,11 +25,27 @@ uses
   Data.DB,
   System.Async,
   System.DataBinding,
+  System.Decimals,
   Vcl.Grid;
 {$ENDREGION}
 
 type
   TGridDataBinder = class;
+
+/// <summary>필드의 값이 수나 날짜면 그 종류, 아니면 <c>gvkText</c>.</summary>
+/// <param name="ACursor">필드를 읽는 커서. nil 이면 <c>gvkText</c>.</param>
+/// <param name="AField">커서의 필드 인덱스.</param>
+function CursorValueKind(const ACursor: IDataCursor; AField: Integer): TGridValueKind;
+/// <summary>수나 날짜 필드의 값을 읽는다. 서식을 거치지 않는다.</summary>
+/// <param name="ACursor">필드를 읽는 커서.</param>
+/// <param name="AField">커서의 필드 인덱스.</param>
+/// <param name="ARecNo">0-based 레코드 번호. -1 이면 현재 레코드를 옮기지 않고 읽는다(편집 중인 값도).</param>
+/// <returns>비어 있으면 <c>gvkEmpty</c>, 수도 날짜도 아닌 필드면 <c>gvkText</c>.</returns>
+function CursorCellValue(const ACursor: IDataCursor; AField: Integer; ARecNo: Integer = -1): TGridCellValue;
+/// <summary>필드의 표시 글에 입혀지는 서식(<c>DisplayFormat</c>). 없으면 빈 글.</summary>
+function FieldDisplayFormat(AField: TField): string;
+
+type
 
   /// <summary>데이터셋 이벤트를 바인더로 위임하는 내부 TDataLink.</summary>
   TGridBinderDataLink = class(TDataLink)
@@ -72,6 +88,8 @@ type
     FUpdatingField: Boolean;
     { 읽어 둔 칸 글자(행·필드 → 글자)와, 그리는 동안의 스캔 상태. HandleGetCellText 참조. }
     FCellCache: TDictionary<Int64, string>;
+    { 읽어 둔 칸의 값 — FCellCache 와 함께 비운다 }
+    FValueCache: TDictionary<Int64, TGridCellValue>;
     FPaintDepth: Integer;
     FPaintScanOpen: Boolean;
     FPaintPrevReading: Boolean;
@@ -96,6 +114,10 @@ type
     /// 커서가 만들어질 때의 데이터셋(바뀌면 커서를 다시 만든다)
     FCursorDataSet: TDataSet;
     procedure AutoCreateColumns;
+    procedure ForgetCells;
+    procedure OpenPaintScan(const ACursor: IDataCursor);
+    { 칸의 글을 이 바인더가 주는지. 앱이 OnGetCellText 를 바꿔 끼웠으면 False: 그때는 보이는 그 글이 값이다 }
+    function  GivesCellText: Boolean;
     function  GetDataSource: TDataSource;
     procedure SetDataSource(AValue: TDataSource);
   public
@@ -121,6 +143,15 @@ type
     /// <param name="AText">읽은 문자열. 필드가 없거나 행을 읽을 수 없으면 빈 문자열.</param>
     /// <remarks>주의: 편집·삽입 중에는 다른 행으로 이동할 수 없어 그 행의 셀이 빈 문자열로 표시될 수 있다.</remarks>
     procedure HandleGetCellText(ASender: TObject; ACol, ARow: Integer; var AText: string);
+    /// <summary>이 열이 실수 필드를 보이는지. 그러면 합계와 서식도 실수로 한다.</summary>
+    function  IsRealColumn(ACol: Integer): Boolean;
+    /// <summary>이 열이 보이는 필드의 값이 무엇인지. 앱이 글을 정하면(<c>OnGetCellText</c>, 필드의 <c>OnGetText</c>) <c>gvkText</c>.</summary>
+    function  ColumnValueKind(ACol: Integer): TGridValueKind;
+    /// <summary>수나 날짜 필드의 값을 읽는다. 보이는 글은 서식에 맞춰 반올림되어 있어 셈에 쓸 수 없다.</summary>
+    /// <returns>이 열이 그런 필드를 보이면 True. False 면 그리드가 글을 읽는다.</returns>
+    function  ReadValue(ACol, ARow: Integer; out AValue: TGridCellValue): Boolean;
+    /// <summary>칸의 글에 입혀진 필드의 서식. 앱이 <c>OnGetCellText</c> 를 바꿔 끼웠으면 빈 글.</summary>
+    function  ShownFormat(ACol: Integer): string;
     /// <summary>편집 가능한 셀의 입력을 필드에 반영하고, 하단 추가 행에 처음 값을 입력하면 새 레코드를 삽입한다.</summary>
     /// <remarks>셀 값을 반영한 뒤에도 데이터셋의 <c>Post</c> 는 행을 벗어날 때까지 미룬다.</remarks>
     procedure HandleSetCellText(ASender: TObject; ACol, ARow: Integer; const AText: string);
@@ -208,6 +239,43 @@ uses
   System.Log;
 {$ENDREGION}
 
+function CursorValueKind(const ACursor: IDataCursor; AField: Integer): TGridValueKind;
+begin
+  var LNumbers: IDecimalCursor;
+  if (AField < 0) or not Supports(ACursor, IDecimalCursor, LNumbers) then
+  begin
+    Exit(gvkText);
+  end;
+
+  Result := if LNumbers.IsDecimalField(AField) then gvkDecimal else if LNumbers.IsRealField(AField) then gvkReal
+    else if LNumbers.IsDateField(AField) then gvkDate else gvkText;
+end;
+
+function CursorCellValue(const ACursor: IDataCursor; AField: Integer; ARecNo: Integer): TGridCellValue;
+begin
+  Result := Default(TGridCellValue);
+  Result.Kind := CursorValueKind(ACursor, AField);
+  if Result.Kind = gvkText then
+  begin
+    Exit;
+  end;
+
+  var LNumbers := ACursor as IDecimalCursor;
+  var LFound := if Result.Kind = gvkDecimal then
+    (if ARecNo < 0 then LNumbers.TryGetDecimal(AField, Result.Exact) else LNumbers.TryGetDecimalAt(ARecNo, AField, Result.Exact))
+    else (if ARecNo < 0 then LNumbers.TryGetReal(AField, Result.Real) else LNumbers.TryGetRealAt(ARecNo, AField, Result.Real));
+  if not LFound then
+  begin
+    Result.Kind := gvkEmpty;
+  end;
+end;
+
+function FieldDisplayFormat(AField: TField): string;
+begin
+  Result := if AField is TNumericField then TNumericField(AField).DisplayFormat
+    else if AField is TDateTimeField then TDateTimeField(AField).DisplayFormat else '';
+end;
+
 {$REGION 'TGridBinderDataLink'}
 
 constructor TGridBinderDataLink.Create(ABinder: TGridDataBinder);
@@ -287,6 +355,7 @@ begin
   FOptions := [dgEditing, dgConfirmDelete];
   FDataLink := TGridBinderDataLink.Create(Self);
   FCellCache := TDictionary<Int64, string>.Create;
+  FValueCache := TDictionary<Int64, TGridCellValue>.Create;
   FAlive := TAsync.NewAliveToken;
   FEditGridRow := -1;
 
@@ -301,7 +370,7 @@ end;
 
 procedure TGridDataBinder.RefreshGrid;
 begin
-  FCellCache.Clear;
+  ForgetCells;
   FGrid.NotifyDataChanged;
   FGrid.Invalidate;
 end;
@@ -319,6 +388,7 @@ begin
 
   FreeAndNil(FDataLink);
   FreeAndNil(FCellCache);
+  FreeAndNil(FValueCache);
 
   inherited Destroy;
 end;
@@ -468,7 +538,7 @@ procedure TGridDataBinder.DataLinkChanged;
 begin
   if not FReadingCells then
   begin
-    FCellCache.Clear;
+    ForgetCells;
   end;
 
   if FUpdatingField or FReadingCells then
@@ -489,7 +559,7 @@ begin
   if not FDataLink.Editing or
      ((FDataLink.DataSet <> nil) and (FDataLink.DataSet.State = dsInsert)) then
   begin
-    FCellCache.Clear;
+    ForgetCells;
   end;
 
   if FDataLink.Editing then
@@ -575,7 +645,7 @@ procedure TGridDataBinder.DataLinkRecordChanged(AField: TField);
 begin
   if not FReadingCells then
   begin
-    FCellCache.Clear;
+    ForgetCells;
   end;
 
   if FUpdatingField or FReadingCells then
@@ -809,13 +879,7 @@ begin
   end;
 
   // 그리는 중의 첫 읽기 — 여기서 스캔을 연다(BeginPaintScan 의 주의 참조).
-  if (FPaintDepth > 0) and not FPaintScanOpen then
-  begin
-    FPaintPrevReading := FReadingCells;
-    FReadingCells := True;
-    FPaintScanOpen := True;
-    LCursor.BeginScan;
-  end;
+  OpenPaintScan(LCursor);
 
   { 페인트 중이면 바깥 스캔이 이미 열려 있어 여기 호출은 카운트만 올린다. 페인트 밖
     (에디터 시작·UIA 조회 등)에서 들어온 경우에만 실제로 열고 닫힌다.
@@ -837,6 +901,117 @@ begin
 
     FCellCache.AddOrSetValue(LKey, AText);
   end;
+end;
+
+procedure TGridDataBinder.OpenPaintScan(const ACursor: IDataCursor);
+begin
+  if (FPaintDepth > 0) and not FPaintScanOpen then
+  begin
+    FPaintPrevReading := FReadingCells;
+    FReadingCells := True;
+    FPaintScanOpen := True;
+    ACursor.BeginScan;
+  end;
+end;
+
+function TGridDataBinder.IsRealColumn(ACol: Integer): Boolean;
+begin
+  var LNumbers: IDecimalCursor;
+  Result := Supports(Cursor, IDecimalCursor, LNumbers) and LNumbers.IsRealField(FieldIndexOfColumn(ACol));
+end;
+
+function TGridDataBinder.GivesCellText: Boolean;
+begin
+  var LGetText: TGetCellTextEvent := HandleGetCellText;
+  Result := (TMethod(FGrid.OnGetCellText).Code = TMethod(LGetText).Code) and
+    (TMethod(FGrid.OnGetCellText).Data = Pointer(Self));
+end;
+
+function TGridDataBinder.ColumnValueKind(ACol: Integer): TGridValueKind;
+begin
+  Result := gvkText;
+  if not GivesCellText then
+  begin
+    Exit;
+  end;
+
+  var LField := FieldIndexOfColumn(ACol);
+  { 상태 번호를 이름으로 보이는 필드처럼 앱이 글을 정하면 정렬, 필터, 복사도 그 글로 한다 }
+  if (LField >= 0) and (Cursor <> nil) and not Assigned(FDataLink.DataSet.Fields[LField].OnGetText) then
+  begin
+    Result := CursorValueKind(Cursor, LField);
+  end;
+end;
+
+function TGridDataBinder.ShownFormat(ACol: Integer): string;
+begin
+  Result := '';
+  if not GivesCellText or (Cursor = nil) then
+  begin
+    Exit;
+  end;
+
+  var LField := FieldIndexOfColumn(ACol);
+  if LField >= 0 then
+  begin
+    Result := FieldDisplayFormat(FDataLink.DataSet.Fields[LField]);
+  end;
+end;
+
+function TGridDataBinder.ReadValue(ACol, ARow: Integer; out AValue: TGridCellValue): Boolean;
+begin
+  AValue := Default(TGridCellValue);
+  var LCursor := Cursor;
+  var LField := FieldIndexOfColumn(ACol);
+  Result := GivesCellText and (CursorValueKind(LCursor, LField) <> gvkText);
+  if not Result then
+  begin
+    Exit;
+  end;
+
+  { 편집 중인 행은 이동 없이 읽고, 그동안 다른 행은 읽을 수 없다 — HandleGetCellText 와 같다 }
+  var LEditing := LCursor.State in [dstEdit, dstInsert];
+  if LEditing and (ARow >= 0) and (LCursor.RecNo = ARow) then
+  begin
+    AValue := CursorCellValue(LCursor, LField);
+    Exit;
+  end;
+
+  AValue.Kind := gvkEmpty;
+  if (ARow < 0) or (ARow >= LCursor.RecordCount) then
+  begin
+    Exit;
+  end;
+
+  var LKey := (Int64(ARow) shl 16) or Int64(LField and $FFFF);
+  if FValueCache.TryGetValue(LKey, AValue) then
+  begin
+    Exit;
+  end;
+
+  OpenPaintScan(LCursor);
+  LCursor.BeginScan;
+  try
+    AValue := CursorCellValue(LCursor, LField, ARow);
+  finally
+    LCursor.EndScan;
+  end;
+
+  if not LEditing then
+  begin
+    if FValueCache.Count >= 50000 then
+    begin
+      FValueCache.Clear;
+    end;
+
+    FValueCache.AddOrSetValue(LKey, AValue);
+  end;
+end;
+
+procedure TGridDataBinder.ForgetCells;
+begin
+  FCellCache.Clear;
+  FValueCache.Clear;
 end;
 
 function TGridDataBinder.HandleKeyDown(var AKey: Word; AShift: TShiftState): Boolean;
@@ -969,7 +1144,7 @@ begin
   // 커밋 중 DataLink 재진입(DataSetChanged/RecordChanged 등)으로 인한 재도색을
   // 억제하기 위한 가드. 에디터 창이 아직 보이는 상태에서 그리드가 다시 그려지면
   // 화면이 뭉개지므로, 값 반영이 끝날 때까지 하나로 묶어 처리한다.
-  FCellCache.Clear;
+  ForgetCells;
   FUpdatingField := True;
   try
     try

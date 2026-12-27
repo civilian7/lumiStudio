@@ -26,6 +26,7 @@
     "gone": {"Data.Win.ADODB": "drop", "Data.Win.ADO*": "drop", "Data.SqlExpr": "drop", "Data.DBX*": "drop", "FireDAC.*": "drop", "Datasnap.DBClient": "drop", "Datasnap.Provider": "drop", "MidasLib": "drop", "Datasnap.*": "DataSnap: REST in its place (Net.Http.Server, TRestDataSet)", "Data.DBXJSON": "System.Json", "IBX.*": "drop", "Bde.*": "the BDE: TDatabase and TQuery", "System.Net.HttpClient*": "Net.HttpClient", "System.Net.*": "Net.Http.Client", "REST.*": "Net.RestClient", "Id*": "Indy: Net.Http.Client, Net.Links, Net.Http.Server", "System.Win.ScktComp": "Net.Links and Net.Listener", "Xml.*": "System.Xml", "Soap.*": "SOAP: Net.Http.Client and System.Xml", "System.Win.*": "not here", "Vcl.Imaging.*": "drop", "Vcl.SvcMgr": "a service: not on this way", "Vcl.CategoryButtons": "drop", "Vcl.*": "drop", "System.ImageList": "drop", "System.*": "drop", "Winapi.*": "not here: the generated Win32.* units have the Windows API", "FMX.*": "FireMonkey: not on this way", "DesignIntf": "drop", "DesignEditors": "drop"}
   },
   "names": {
+      "csSimple": {"todo": "no combo box that is always open: a TListBox under a TEdit"},
       "CB_DIR": {"todo": "a combo box here does not answer this message: the call does nothing, and the log says so when it is sent"},
       "CB_SETLOCALE": {"todo": "a combo box here does not answer this message: the call does nothing, and the log says so when it is sent"},
       "CB_GETLOCALE": {"todo": "a combo box here does not answer this message: the call does nothing, and the log says so when it is sent"},
@@ -368,7 +369,8 @@
     "TCardPanel": {"TabStyle": "tsNone"},
     "TTimePicker": {"Kind": "dtkTime"},
     "TStackPanel": {"Orientation": "spoVertical"},
-    "TStatusBar": {"Panels[].Width": "50"}
+    "TStatusBar": {"Panels[].Width": "50", "AutoHint": "False"},
+    "TUpDown": {"Thousands": "True"}
   },
   "ownPaint": ["TFontDialog", "TColorDialog", "TPageSetupDialog"],
   "form": ["Name", "Tag", "Left", "Top", "Width", "Height", "Visible", "Enabled", "Hint", "Cursor", "StyleClass", "Style", "Caption", "Constraints", "BorderStyle", "BorderIcons", "KeyPreview", "PrintScale", "AlphaBlend", "AlphaBlendValue", "BorderWidth", "DefaultMonitor", "ShowHint", "WindowState", "FormStyle", "WindowMenuName", "StartPosition", "OnClick", "OnDblClick", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseEnter", "OnMouseLeave", "OnMouseWheel", "OnKeyDown", "OnKeyUp", "OnKeyPress", "OnResize", "OnContextPopup", "OnCreate", "OnShow", "OnClose", "OnCloseQuery", "OnDestroy", "OnHide", "OnActivate", "OnDeactivate"],
@@ -429,16 +431,23 @@
       "OnMouseWheelUp": {"report": "OnMouseWheel, by the sign of its delta"},
       "OldCreateOrder": {"code": true, "reads": "False"}
     },
+    "TMainMenu": {
+      "Items": {"code": true, "valueAs": "Items.Root"}
+    },
+    "TPopupMenu": {
+      "Items": {"code": true, "valueAs": "Items.Root"}
+    },
     "TMenuItem": {
       "ShortCut": {"code": true, "setAs": "ShortCutToText", "readAs": "TextToShortCut"}
     },
     "TPanel": {
-      "BevelOuter": {"css": {"bvNone": "border: none"}, "dropIf": ["bvRaised", "bvLowered", "bvSpace"]},
+      "BevelOuter": {"css": {"bvNone": "border: none"}},
+      "BevelInner": {"dropIf": ["bvNone"]},
       "Color": {"dropIf": ["clBtnFace"], "style": "background-color"},
       "BorderStyle": {"dropIf": ["bsNone", "bsSingle"]},
       "FullRepaint": "drop",
       "Locked": "drop",
-      "ShowCaption": {"dropIf": ["True"], "report": "clear Caption instead"},
+      "ShowCaption": {"dropIf": ["True"]},
       "Alignment": {"to": "CaptionAlignment"},
       "VerticalAlignment": {"to": "CaptionLayout", "values": {"taAlignTop": "pclTop", "taVerticalCenter": "pclCenter"}}
     },
@@ -545,8 +554,8 @@
       "Flat": "drop",
       "Layout": {"to": "IconPosition", "values": {"blGlyphLeft": "ipLeft", "blGlyphRight": "ipRight", "blGlyphTop": "ipTop"}},
       "NumGlyphs": "drop",
-      "Margin": "drop",
-      "Spacing": "drop",
+      "Margin": {"dropIf": ["-1"]},
+      "Spacing": {"dropIf": ["4"]},
       "Transparent": "drop"
     },
     "TImage": {
@@ -567,18 +576,14 @@
       "ActivePageIndex": {"to": "ActiveTabIndex"}
     },
     "TStatusBar": {
-      "SimplePanel": {"dropIf": ["False"], "report": "IdleText shows one text"},
-      "SimpleText": {"to": "IdleText"},
       "UseSystemFont": "drop",
       "Panels[].Text": {"to": "Caption"},
       "Panels[].Bevel": "drop",
-      "Panels[].Style": {"dropIf": ["psText"], "report": "the panel is drawn by the unit"},
-      "SizeGrip": "drop",
-      "AutoHint": "drop"
+      "Panels[].Style": {"dropIf": ["psText"], "report": "the panel is drawn by the unit"}
     },
     "TProgressBar": {
       "Smooth": "drop",
-      "Style": {"dropIf": ["pbstNormal"], "report": "Indeterminate"}
+      "Style": {"dropIf": ["pbstNormal"]}
     },
     "TTrackBar": {
       "TickMarks": "drop",
@@ -595,7 +600,8 @@
     },
     "TShape": {
       "Shape": {"values": {"stRectangle": "sckRectangle", "stSquare": "sckSquare", "stRoundRect": "sckRoundRect", "stRoundSquare": "sckRoundSquare", "stEllipse": "sckEllipse", "stCircle": "sckCircle"}},
-      "Brush.Color": {"to": "FillColor"},
+      "Brush.Color": {"to": "FillColor", "unless": {"Brush.Style": "bsClear"}},
+      "Brush.Style": {"to": "FillColor", "dropIf": ["bsSolid"], "values": {"bsClear": "clNone"}, "report": "a shape is filled with one color, FillColor, or not at all"},
       "Pen.Color": {"to": "LineColor"},
       "Pen.Width": {"to": "LineWidth"},
       "Pen.Style": {"to": "LineStyle", "values": {"psSolid": "slsSolid", "psDash": "slsDash", "psDot": "slsDot", "psDashDot": "slsDash", "psDashDotDot": "slsDot", "psInsideFrame": "slsSolid"}, "report": "a line of a shape is slsSolid, slsDash or slsDot"}

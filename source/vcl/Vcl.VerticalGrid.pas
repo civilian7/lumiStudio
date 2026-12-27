@@ -90,6 +90,7 @@ type
     FTitle: string;
     FVisible: Boolean;
     procedure SetCategory(const AValue: string);
+    procedure SetDisplayFormat(const AValue: string);
     procedure SetHeight(AValue: Integer);
     procedure SetLookupList(AValue: TStrings);
     procedure SetPickList(AValue: TStrings);
@@ -116,7 +117,8 @@ type
     /// <summary>바인딩할 데이터셋 필드명(<c>TDBVerticalGrid</c> 전용).</summary>
     property DataField: string read FDataField write FDataField;
     /// <summary>표시 형식(FormatFloat/FormatDateTime 패턴). 비어 있으면 원본 텍스트.</summary>
-    property DisplayFormat: string read FDisplayFormat write FDisplayFormat;
+    /// <remarks><see cref="ColumnType"/> 이 <c>ctNumber</c> 나 <c>ctDate</c> 일 때 쓴다. 복사와 파일에는 서식 없는 값이 간다.</remarks>
+    property DisplayFormat: string read FDisplayFormat write SetDisplayFormat;
     /// <summary>편집 마스크(TMaskEdit 형식). 비어 있으면 자유 입력.</summary>
     property EditMask: string read FEditMask write FEditMask;
     /// <summary>셀 편집기 종류.</summary>
@@ -302,6 +304,24 @@ type
     /// <param name="ARow">0-based 행 인덱스.</param>
     /// <param name="ARecord">0-based 레코드 열.</param>
     function  GetCellText(ARow, ARecord: Integer): string; virtual;
+    /// <summary>칸이 보이는 필드의 값을 읽는다.</summary>
+    /// <param name="ARow">0-based 행 인덱스.</param>
+    /// <param name="ARecord">0-based 레코드 열.</param>
+    /// <param name="AValue">읽은 값.</param>
+    /// <returns>False 면(기본) 칸의 글이 곧 값이다.</returns>
+    function  ReadCellValue(ARow, ARecord: Integer; out AValue: TGridCellValue): Boolean; virtual;
+    /// <summary>칸의 글에 이미 입혀진 서식. 데이터 그리드는 필드의 <c>DisplayFormat</c>.</summary>
+    /// <param name="ARow">0-based 행 인덱스.</param>
+    function  ShownFormat(ARow: Integer): string; virtual;
+    /// <summary>화면에 그리는 글: 룩업은 명칭으로, 수와 날짜는 행의 <c>DisplayFormat</c> 으로.</summary>
+    /// <param name="ARow">0-based 행 인덱스.</param>
+    /// <param name="ARecord">0-based 레코드 열.</param>
+    function  GetDisplayText(ARow, ARecord: Integer): string;
+    /// <summary>복사하거나 파일에 쓸 글: 수와 날짜의 필드는 서식 없는 값, 그 밖은 칸의 글.</summary>
+    /// <param name="ARow">0-based 행 인덱스.</param>
+    /// <param name="ARecord">0-based 레코드 열.</param>
+    /// <param name="ADecimalPoint">소수점.</param>
+    function  GetValueText(ARow, ARecord: Integer; ADecimalPoint: Char = '.'): string;
     /// <summary>셀 텍스트를 쓴다. 파생 클래스가 소스에 반영하도록 재정의한다.</summary>
     /// <param name="ARow">0-based 행 인덱스.</param>
     /// <param name="ARecord">0-based 레코드 열.</param>
@@ -549,6 +569,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.Lang,
+  System.Decimals,
+  Vcl.GridFilterBuilder,   { TryParseFilterDate }
   Vcl.Clipbrd,          { CopyToClipboard }
   Data.Export.Types,       { IExportSource }
   Data.Export.Manager,     { TDataExport — 형식 이름으로 내보내기 }
@@ -682,6 +704,17 @@ end;
 procedure TVertGridRow.SetPickList(AValue: TStrings);
 begin
   FPickList.Assign(AValue);
+  Changed(False);
+end;
+
+procedure TVertGridRow.SetDisplayFormat(const AValue: string);
+begin
+  if FDisplayFormat = AValue then
+  begin
+    Exit;
+  end;
+
+  FDisplayFormat := AValue;
   Changed(False);
 end;
 
@@ -958,7 +991,7 @@ begin
         LElement.Name := LRow.Title;
       end;
 
-      LElement.Value := GetCellText(FVisibleRows[I], J);
+      LElement.Value := GetDisplayText(FVisibleRows[I], J);
       LElement.Bounds := Rect(LLeft, LTop, LLeft + ScaledRecordWidth, LTop + LHeight);
       LElement.Row := I;
       LElement.Col := J;
@@ -1286,7 +1319,8 @@ type
     FRows: TArray<TArray<string>>;
     FCursor: Integer;
   public
-    constructor Create(AGrid: TCustomVerticalGrid);
+    { AShown: 화면에 보이는 글로(읽을 문서). False 면 값으로 }
+    constructor Create(AGrid: TCustomVerticalGrid; AShown: Boolean);
     function  ColumnCount: Integer;
     function  ColumnName(AIndex: Integer): string;
     function  ColumnType(AIndex: Integer): TExportColType;
@@ -1296,7 +1330,7 @@ type
     procedure Reset;
   end;
 
-constructor TVertGridExportSource.Create(AGrid: TCustomVerticalGrid);
+constructor TVertGridExportSource.Create(AGrid: TCustomVerticalGrid; AShown: Boolean);
 begin
   inherited Create;
 
@@ -1327,7 +1361,7 @@ begin
     var LLine: TArray<string> := [LRow.Title];
     for var R := 0 to LRecCount - 1 do
     begin
-      LLine := LLine + [AGrid.GetCellText(LRowIndex, R)];
+      LLine := LLine + [if AShown then AGrid.GetDisplayText(LRowIndex, R) else AGrid.GetValueText(LRowIndex, R)];
     end;
 
     FRows := FRows + [LLine];
@@ -1389,7 +1423,7 @@ end;
 
 procedure TCustomVerticalGrid.ExportTo(const AFormat, AFileName: string);
 begin
-  TDataExport.ExportFile(TVertGridExportSource.Create(Self), AFormat, AFileName,
+  TDataExport.ExportFile(TVertGridExportSource.Create(Self, SameText(AFormat, 'html')), AFormat, AFileName,
     TExportOptions.Default);
 end;
 
@@ -1415,7 +1449,7 @@ begin
     Exit;
   end;
 
-  Clipboard.AsText := GetCellText(FRow, FRecordIndex);
+  Clipboard.AsText := GetValueText(FRow, FRecordIndex, FormatSettings.DecimalSeparator);
 end;
 
 procedure TCustomVerticalGrid.CopyAllToClipboard;
@@ -1455,7 +1489,7 @@ begin
       for var R := 0 to LRecCount - 1 do
       begin
         LSB.Append(#9);
-        LSB.Append(GetCellText(LRowIndex, R));
+        LSB.Append(GetValueText(LRowIndex, R, FormatSettings.DecimalSeparator));
       end;
 
       LSB.AppendLine;
@@ -2001,6 +2035,68 @@ begin
   Result := FValues[ARow][ARecord];
 end;
 
+function TCustomVerticalGrid.ReadCellValue(ARow, ARecord: Integer; out AValue: TGridCellValue): Boolean;
+begin
+  AValue := Default(TGridCellValue);
+  Result := False;
+end;
+
+function TCustomVerticalGrid.ShownFormat(ARow: Integer): string;
+begin
+  Result := '';
+end;
+
+function TCustomVerticalGrid.GetValueText(ARow, ARecord: Integer; ADecimalPoint: Char): string;
+begin
+  var LValue: TGridCellValue;
+  Result := if ReadCellValue(ARow, ARecord, LValue) then LValue.PlainText(ADecimalPoint) else GetCellText(ARow, ARecord);
+end;
+
+function TCustomVerticalGrid.GetDisplayText(ARow, ARecord: Integer): string;
+begin
+  Result := GetCellText(ARow, ARecord);
+  var LRow := RowAt(ARow);
+  if (LRow = nil) or (Result = '') then
+  begin
+    Exit;
+  end;
+
+  { 룩업이 서식보다 먼저다 — 명칭에는 서식을 입힐 것이 없다 }
+  if LRow.LookupList.Count > 0 then
+  begin
+    Exit(LookupDisplayOf(LRow, Result));
+  end;
+
+  var LFormat := LRow.DisplayFormat;
+  if (LFormat = '') or not (LRow.ColumnType in [ctNumber, ctDate]) or (ShownFormat(ARow) = LFormat) then
+  begin
+    Exit;
+  end;
+
+  var LValue: TGridCellValue;
+  if ReadCellValue(ARow, ARecord, LValue) then
+  begin
+    if (LValue.Kind = gvkDate) = (LRow.ColumnType = ctDate) then
+    begin
+      Result := LValue.Format(LFormat);
+    end;
+
+    Exit;
+  end;
+
+  var LNumber: TDecimal;
+  var LDate: TDateTime;
+  if (LRow.ColumnType = ctNumber) and TryReadNumber(Result, LNumber) then
+  begin
+    Result := LNumber.Format(LFormat);
+  end
+  else
+  if (LRow.ColumnType = ctDate) and TryParseFilterDate(Result, LDate) then
+  begin
+    Result := FormatDateTime(LFormat, LDate);
+  end;
+end;
+
 procedure TCustomVerticalGrid.SetCellText(ARow, ARecord: Integer; const AText: string);
 begin
   if FDataMode = vdmVirtual then
@@ -2088,7 +2184,7 @@ end;
 procedure TCustomVerticalGrid.PaintValueCell(ARow: TVertGridRow; ARowIndex, ARecord: Integer;
   const ARect: TRect);
 begin
-  var LBg := ThemeColorOr('grid.bg', Color);
+  var LBg := ThemeColorOr('grid.bg', PlainColor);
   LBg := AlternateRows.ColorFor(ARowIndex, LBg, ThemeColorOr('grid.row.alt.bg', LBg));
 
   var LIsCurrent := (FRow = FVisibleRows[ARowIndex]) and (ARecord = FRecordIndex);
@@ -2121,7 +2217,7 @@ begin
 
   var LPad := Scaled96(TEXT_PAD_96);
   D2D.DrawTextRect(Rect(ARect.Left + LPad, ARect.Top, ARect.Right - LPad, ARect.Bottom),
-    LookupDisplayOf(ARow, GetCellText(FVisibleRows[ARowIndex], ARecord)), ARow.Alignment,
+    GetDisplayText(FVisibleRows[ARowIndex], ARecord), ARow.Alignment,
     ThemeColorOr('grid.cell.fg', Theme('text')), 1.0, 0);
 
   { 키보드 커서 — 화살표가 옮기는 칸을 점선으로 두른다. Focused 일 때만. }
@@ -2245,7 +2341,7 @@ procedure TCustomVerticalGrid.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   EnsureVisible;
 
-  D2D.FillRect(ClientRect, ThemeColorOr('grid.bg', Color));
+  D2D.FillRect(ClientRect, ThemeColorOr('grid.bg', PlainColor));
 
   var LContentTop := ContentTop;
   D2D.PushClip(Rect(0, LContentTop, ClientWidth, ClientHeight));
