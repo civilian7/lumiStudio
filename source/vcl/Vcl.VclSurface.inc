@@ -339,6 +339,8 @@
     function HasColor: Boolean; virtual;
     { a control that has clWindow while Color is not set (an edit, a list); the others have their parent's color }
     function BornWindowColored: Boolean; virtual;
+    { ParentColor was set to True, not only born so, and there is a parent }
+    function FollowsParentColor: Boolean;
     { the value in Color as it is, for painting: before Color is set it is the one the control was made with }
     property PlainColor: TColor read FColor;
 {$ENDIF}
@@ -966,6 +968,11 @@ begin
   Result := False;
 end;
 
+function CONTROL_SURFACE_CLASS.FollowsParentColor: Boolean;
+begin
+  Result := FFollowsColor and Assigned(Parent);
+end;
+
 function CONTROL_SURFACE_CLASS.IsColorSet: Boolean;
 begin
   Result := FColorSet or FColorIsNone;
@@ -1201,8 +1208,9 @@ begin
     LPARAM(MakeLong(Word(Pos.X), Word(Pos.Y)))) <> 0;
   { a handler that asked DoMouseWheel and was told no (TCustomControl's) is not followed by a second asking: the
     events ran twice for one notch }
-  if not Handled and not FWheelAsked then
-    DoMouseWheel(KeysToShiftState(Keys), ADelta, Pos);
+  if not Handled then
+    if FWheelAsked or not DoMouseWheel(KeysToShiftState(Keys), ADelta, Pos) then
+      WheelNotUsed;
 end;
 
 procedure CONTROL_SURFACE_CLASS.DoubleClick(X, Y: Single);

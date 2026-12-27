@@ -88,6 +88,8 @@ type
   private
     { a message-only window for a form shown inside another (no Handle): SetTimer, PostMessage }
     FMessageWindow: HWND;
+    { destroyed, and that window with it: no other is made }
+    FMessageWindowGone: Boolean;
     FPosition: TPosition;
     FKeyPreview: Boolean;
     FWindowState: TWindowState;
@@ -159,6 +161,7 @@ type
 
     { ---- VCL's virtual methods SC's forms override ---- }
     procedure InitializeNewForm; virtual;
+    procedure SetAutoScroll(AValue: Boolean); virtual;
     { what both constructors do after the platform's own }
     procedure PrepareNewForm;
     { virtual: a form in a frame inside another window (an MDI child) has that frame's state }
@@ -268,7 +271,8 @@ type
     function FormState: TFormState;
     property ScalingFlags: TScalingFlags read FScalingFlags write FScalingFlags;
     property Scaled: Boolean read FScaled write FScaled default True;
-    property AutoScroll: Boolean read FAutoScroll write FAutoScroll default False;
+    { the form scrolls what does not fit in it: Vcl.Forms' forms do, the others keep the value }
+    property AutoScroll: Boolean read FAutoScroll write SetAutoScroll default False;
     property OnHide: TNotifyEvent read FOnHide write FOnHide;
     property OnActivate: TNotifyEvent read FOnActivate write FOnActivate;
     property OnDeactivate: TNotifyEvent read FOnDeactivate write FOnDeactivate;
@@ -720,7 +724,7 @@ begin
     창 안에 뜬 폼(제 창 없음)에는 주인 창의 핸들을 돌려준다. 그러면 그 폼에 보낸 메시지가 주인 창으로 간다. }
   if FHandle <> 0 then
     Exit(FHandle);
-  if FMessageWindow = 0 then
+  if (FMessageWindow = 0) and not FMessageWindowGone then
   begin
     if not FormMessageClassRegistered then
     begin
@@ -754,16 +758,18 @@ begin
     FReleasePending := False;
     TThread.RemoveQueuedEvents(ReleaseNow);
   end;
+  if Assigned(FOnDestroy) then
+    FOnDestroy(Self);
+  if Handle <> 0 then
+    DestroyWnd;
+  { after the handlers: they may still ask for it }
   if FMessageWindow <> 0 then
   begin
     SetWindowLongPtrW(FMessageWindow, GWLP_USERDATA, 0);
     DestroyWindow(FMessageWindow);
     FMessageWindow := 0;
   end;
-  if Assigned(FOnDestroy) then
-    FOnDestroy(Self);
-  if Handle <> 0 then
-    DestroyWnd;
+  FMessageWindowGone := True;
   SurfaceDestroy;
   inherited Destroy;
   FIcon.Free;
@@ -888,6 +894,11 @@ end;
 
 procedure TCustomWinForm.InitializeNewForm;
 begin
+end;
+
+procedure TCustomWinForm.SetAutoScroll(AValue: Boolean);
+begin
+  FAutoScroll := AValue;
 end;
 
 procedure TCustomWinForm.SetPopupParent(AValue: TCustomWinForm);

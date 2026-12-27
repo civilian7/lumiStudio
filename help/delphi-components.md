@@ -179,8 +179,11 @@ Most members of the standard controls do what Delphi's do. These differ:
 - **`AutoComplete` of a combo box** is `AutoFilter`: the open list shows the items that fit what is typed. The rest of a text is not
   filled in.
 - **`ItemFocused` of a list view:** without `MultiSelect` the focused item is the selected one, so setting it selects.
-- **A scroll box:** `Range` does not turn `AutoScroll` off, so controls beyond it stay in reach. The scroll bars of a form
-  only keep their values, `Margin` too.
+- **A scroll box:** `Range` does not turn `AutoScroll` off, so controls beyond it stay in reach.
+- **`AutoScroll` of a form** is `False` at first, and `True` in Delphi. Turned on, the form scrolls by its bars, the wheel and
+  the focus. Menu bar, caption bar, ribbon, status bar and a dialog's buttons stay where they are; `KeepsPlace` does the same
+  for another aligned control. While it is off, `HorzScrollBar` and `VertScrollBar` only keep their values. `Increment` of a
+  form's bars is kept, not used. The designer and an MDI main form do not scroll.
 - **`TabWidth` of a list box** at 0, its first value, does not split the text at tabs.
 - **Panels of a status bar:** `pbLowered` is the usual look, a line between the panels.
 

@@ -7762,6 +7762,7 @@ end;
 constructor TMenuBar.Create(AOwner: TComponent);
 begin
   inherited;
+  KeepsPlace := True;
 
   FAutoHotkeys := maManual;
   FItems := TMenuItems.Create(Self);

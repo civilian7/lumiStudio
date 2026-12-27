@@ -1345,18 +1345,15 @@ type
     /// </remarks>
     property ScrollBarAutoHide;
 
+  published
     /// <summary>
-    ///   배경색. <see cref="TCustomControl.UseTheme"/> 를 <c>False</c> 로 둘 때에만 뜻이
-    ///   있습니다 — 그때 스타일이 비워 둔 배경 자리가 이 값으로 채워집니다.
+    ///   배경색. 정하지 않으면 테마의 것이고 폼 파일에 적히지 않는다.
     /// </summary>
     /// <remarks>
-    ///   주의: <c>published</c> 가 아니라 <c>public</c> 이다 — 스트리밍 대상이 늘면 기존 폼의 저장
-    ///   결과가 달라진다. <c>UseTheme := False</c> 와 짝으로 <b>코드에서</b> 지정하는 용도만 연다
-    ///   (카드 안에 끼워 넣어 배경을 카드색에 맞춰야 하는 목록).
+    ///   <c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다. <c>clWindow</c> 는 정하지 않은
+    ///   것과 같다.
     /// </remarks>
     property Color;
-
-  published
     /// <summary>항목 컬렉션. 폼 디자이너에서 편집할 수 있습니다.</summary>
     property Items: TListItems read FItems write SetItems stored IsItemsStored;
     /// <summary>목록에서 ESC 를 눌렀을 때 발생합니다(드롭다운 호스트가 닫을 자리).</summary>

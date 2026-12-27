@@ -299,6 +299,7 @@ type
     function InputKey(AInput: TSheetInput; var AKey: Word; AShift: TShiftState): Boolean;
     procedure InputChanged(AInput: TSheetInput);
     procedure InputLeft(AInput: TSheetInput);
+    procedure EndEditIfLeft;
     procedure InputEntered(AInput: TSheetInput);
     property EditMode: TSheetEditMode read FMode;
     { the formula bar }
@@ -534,6 +535,7 @@ end;
 
 destructor TSheetGrid.Destroy;
 begin
+  TThread.RemoveQueuedEvents(EndEditIfLeft);
   FBook := nil;
   FSheet := nil;
   FClip.Free;
@@ -3816,13 +3818,14 @@ begin
   if not IsEditing or FIsClosing or (csDestroying in ComponentState) then
     Exit;
   { where the focus goes is known a moment later }
-  TThread.ForceQueue(nil,
-    procedure
-    begin
-      if IsEditing and not FIsClosing and not Focused and not FEditor.Focused and ((FBar = nil) or not FBar.Focused) and
-        (GetForegroundWindow = GetAncestor(Handle, GA_ROOT)) and (FEditSheet = FSheet) then
-        EndEdit(True);
-    end);
+  TThread.ForceQueue(nil, EndEditIfLeft);
+end;
+
+procedure TSheetGrid.EndEditIfLeft;
+begin
+  if IsEditing and not FIsClosing and not Focused and not FEditor.Focused and ((FBar = nil) or not FBar.Focused) and
+    (GetForegroundWindow = GetAncestor(Handle, GA_ROOT)) and (FEditSheet = FSheet) then
+    EndEdit(True);
 end;
 
 function TSheetGrid.InputKey(AInput: TSheetInput; var AKey: Word; AShift: TShiftState): Boolean;

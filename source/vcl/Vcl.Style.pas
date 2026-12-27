@@ -83,6 +83,10 @@ type
     BgOverChosen: Boolean;
     /// <summary>Fg 가 그렇다 — 코드가 정한 <c>Font.Color</c> 보다 위다.</summary>
     FgOverChosen: Boolean;
+    /// <summary>Bg 를 앱의 CSS 나 컨트롤의 Style 이 정했다 — 라이브러리의 시트에서 온 것이 아니다.</summary>
+    BgAuthored: Boolean;
+    /// <summary>Fg 가 그렇다.</summary>
+    FgAuthored: Boolean;
   end;
 
   /// <summary>단순 셀렉터 — 타입명·클래스·부분·상태의 조합.</summary>
@@ -831,6 +835,8 @@ begin
   Result.CursorName := '';
   Result.BgOverChosen := False;
   Result.FgOverChosen := False;
+  Result.BgAuthored := False;
+  Result.FgAuthored := False;
 end;
 
 // ---------------------------------------------------------------------------

@@ -925,9 +925,9 @@ type
     /// <summary>가상 키보드 창의 높이(논리값). 0 이면 키보드 기본값.</summary>
     property KeyboardHeight: Integer read FKeyboardHeight write FKeyboardHeight default 0;
     /// <summary>
-    ///   Win32 <c>TEdit</c> 호환으로 노출한 배경색.
+    ///   배경색. 정하지 않으면 테마의 것이고 폼 파일에 적히지 않는다.
     /// </summary>
-    /// <remarks>주의: 실제 배경은 D2D 렌더가 <b>테마</b>에서 가져옵니다 — 이 값은 호환용입니다.</remarks>
+    /// <remarks><c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다.</remarks>
     property Color;
     /// <summary>텍스트 글꼴. <c>BeginD2DPaint</c> 의 <c>SetFont</c> 로 반영됩니다.</summary>
     property Font;

@@ -94,6 +94,8 @@ type
       while designed or saved, Visible is only a value (FShowWanted) }
     FBuilt: Boolean;
     FIsFormFileRead: Boolean;
+    { destroyed, and its window with it: no other is made }
+    FWindowGone: Boolean;
     { what Visible was set to (Show and Hide leave it: a form file is written with it) }
     FShowWanted: Boolean;
     { in Show, its window not on the screen yet }
@@ -1479,6 +1481,7 @@ begin
     DestroyWindow(FHandle);
     FHandle := 0;
   end;
+  FWindowGone := True;
   { Delphi's: what asks for the main form afterwards does not get one that is gone }
   if Assigned(Application) and (Application.FMainForm = Self) then
     Application.FMainForm := nil;
@@ -1548,6 +1551,8 @@ var
   S: Single;
   ExStyle: WINDOW_EX_STYLE;
 begin
+  if FWindowGone then
+    Exit;
   D2DFactory;
   if not GClassRegistered then
   begin
@@ -2945,6 +2950,7 @@ begin
   if Assigned(TitleBar) or not WantsDialogTitleBar then
     Exit;
   var Bar := TTitleBar.Create(Self);
+  Bar.KeepsPlace := True;
   Bar.Parent := Self;
   { first among the aligned children: above anything else at the top }
   Bar.SendToBack;

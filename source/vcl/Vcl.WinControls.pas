@@ -671,6 +671,8 @@ type
     FBevelWidth: TBevelWidth;
     FCaption: TCaption;
     FUtilityWindow: HWND;
+    { destroyed, and its window with it: no other is made }
+    FWindowGone: Boolean;
     FFollowingAction: Boolean;
     FWindowCreated: Boolean;
     FWindowProc: TWndMethod;
@@ -2823,13 +2825,16 @@ begin
     DestroyWindow(FUtilityWindow);
     FUtilityWindow := 0;
   end;
+  { what is owned is freed after this and may ask for Handle: a window made then stayed behind with the address of a
+    control that is gone, and the next message to it was an access violation }
+  FWindowGone := True;
   SurfaceDestroy;
   inherited Destroy;
 end;
 
 function TCustomWinControl.GetHandle: HWND;
 begin
-  if FUtilityWindow = 0 then
+  if (FUtilityWindow = 0) and not FWindowGone then
   begin
     if not UtilityClassRegistered then
     begin
