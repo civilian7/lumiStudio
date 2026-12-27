@@ -44,3 +44,15 @@ For something that has to stay, keep the value in a field, call `Invalidate` and
 ## PaintsWithGdi
 
 Drawing on `Canvas` is no reason to override `PaintsWithGdi`. It is for a class that handles `WM_PAINT` itself. When it is `True`, the whole control is painted on a black bitmap: nothing shows through, and on a scaled display it is blurred.
+
+## A form as a picture and on paper
+
+`GetFormImage` returns the form's client area as a new `TBitmap`, which the caller frees. The form does not have to be on the screen.
+
+`Print` prints that picture on one page, without asking. It goes to the printer chosen in `Printer` if the project uses `Vcl.Printers`, otherwise to the default printer.
+
+| `PrintScale` | Size |
+| --- | --- |
+| `poProportional` | as large as on the screen (the default) |
+| `poPrintToFit` | fits the page |
+| `poNone` | pixel for pixel, which is small on a printer |

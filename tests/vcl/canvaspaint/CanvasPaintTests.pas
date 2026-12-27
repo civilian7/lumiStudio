@@ -97,6 +97,10 @@ type
     procedure ControlCanvas_DrawsInPaint;
     procedure ControlCanvas_DrawsOutside;
     procedure ControlCanvas_OutlivesTheControl;
+    { TForm's }
+    procedure FormImage_IsTheClientArea;
+    procedure FormPrintArea_FollowsPrintScale;
+    procedure FormPrint_DrawsThePage;
   end;
 
 implementation
@@ -1087,6 +1091,74 @@ begin
     CheckTrue(Own.TextWidth('text') > 0, 'measures alone');
   finally
     Own.Free;
+  end;
+end;
+
+procedure TCanvasPaintTests.FormImage_IsTheClientArea;
+begin
+  var Control := TPlainControl.Create(FForm);
+  Place(Control);
+  var Image := FForm.GetFormImage;
+  try
+    CheckEquals(FForm.ClientWidth, Image.Width);
+    CheckEquals(FForm.ClientHeight, Image.Height);
+    Check(Near(Image.Canvas.Pixels[30, 25], clRed, 2), 'the control: ' + ColorText(Image.Canvas.Pixels[30, 25]));
+    Check(Near(Image.Canvas.Pixels[100, 100], Ground, 2), 'the form: ' + ColorText(Image.Canvas.Pixels[100, 100]));
+  finally
+    Image.Free;
+  end;
+end;
+
+procedure TCanvasPaintTests.FormPrintArea_FollowsPrintScale;
+begin
+  Check(FForm.PrintScale = poProportional, 'the default');
+  { a page of 4000 x 6000 at 600 dots an inch }
+  var Area := FormPrintArea(poNone, 300, 200, 96, 4000, 6000, 600, 600);
+  CheckEquals(300, Area.Width);
+  CheckEquals(200, Area.Height);
+  Area := FormPrintArea(poProportional, 300, 200, 96, 4000, 6000, 600, 600);
+  CheckEquals(1875, Area.Width);
+  CheckEquals(1250, Area.Height);
+  Area := FormPrintArea(poPrintToFit, 300, 200, 96, 4000, 6000, 600, 600);
+  CheckEquals(4000, Area.Width);
+  CheckEquals(2667, Area.Height);
+  Area := FormPrintArea(poPrintToFit, 200, 600, 96, 4000, 6000, 600, 600);
+  CheckEquals(2000, Area.Width);
+  CheckEquals(6000, Area.Height);
+end;
+
+var
+  Page: TBitmap;
+  PageTitle: string;
+
+procedure PrintToPage(const ATitle: string; const APage: TProc<HDC>);
+begin
+  PageTitle := ATitle;
+  APage(Page.Canvas.Handle);
+end;
+
+{ on a bitmap instead of a printer }
+procedure TCanvasPaintTests.FormPrint_DrawsThePage;
+begin
+  var Control := TPlainControl.Create(FForm);
+  Place(Control);
+  FForm.Caption := 'The form';
+  FForm.PrintScale := poNone;
+  Page := TBitmap.Create;
+  var Before := FormPrintHook;
+  FormPrintHook := PrintToPage;
+  try
+    Page.PixelFormat := pf32bit;
+    Page.SetSize(400, 300);
+    Page.Canvas.FillRect(Rect(0, 0, 400, 300));
+    FForm.Print;
+    CheckEquals('The form', PageTitle);
+    Check(Near(Page.Canvas.Pixels[30, 25], clRed, 2), 'the control: ' + ColorText(Page.Canvas.Pixels[30, 25]));
+    Check(Near(Page.Canvas.Pixels[100, 190], Ground, 2), 'the form: ' + ColorText(Page.Canvas.Pixels[100, 190]));
+    Check(Near(Page.Canvas.Pixels[350, 100], clWhite, 2), 'beside it: ' + ColorText(Page.Canvas.Pixels[350, 100]));
+  finally
+    FormPrintHook := Before;
+    FreeAndNil(Page);
   end;
 end;
 
