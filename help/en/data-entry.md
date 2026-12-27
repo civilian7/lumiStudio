@@ -81,6 +81,23 @@ Setting `SelectedValue` to a value that is not in the list clears the selection 
 
 A form file holds only the names of a combo box's items. Put the values in from code.
 
+## Enter and Esc
+
+The field gets Enter and Esc first. When it has no use for them, they go to the form's default and cancel buttons.
+
+| In | Enter | Esc |
+|---|---|---|
+| a date box | puts the typed digits into the value and goes on to the default button. A date that does not exist or a year of fewer than four digits beeps and brings the old value back, and the button is not pressed | the cancel button |
+| a grid cell being edited (dates and check boxes too) | commits | drops that cell's edit only |
+| a search box | searches, when there is text and `OnSearch` or `OnSearchKeyDown` is set | the cancel button; without one, clears the text (`EscClears`) |
+| a tag box | makes the text a tag. So does leaving the box | the cancel button |
+| a memo | a new line. With `WantReturns` off it goes to the default button, and Ctrl+Enter makes the line | the cancel button |
+| a combo box you can type into | picks the line when typing has left only one. To keep the text as typed, press Esc first | closes the list |
+
+When Enter or Alt+letter presses the default button, the field being typed into is finished before `OnClick`: blanks are trimmed, `raClamp` brings a number into its range, and a data control writes to its field. The focus stays, so there is no `OnExit`. A Save on a toolbar or a shortcut calls `FinishFocusedEdit` itself and does not save when it returns False.
+
+On a form with `EnterMovesFocus`, Enter moves on from check boxes and radio buttons too, and a radio group counts as one field. Holding Enter down does not press a button again and again.
+
 ## A grid combo that commits when you pick
 
 In a combo cell (`ekCombo`, `ekDropDown`) the line picked from the list waits for one more Enter. With the column's `CommitOnPick` on, picking ends the edit.
