@@ -351,7 +351,11 @@ type
   TGraphic = class(TPersistent)
   private
     FOnChange: TNotifyEvent;
+    FTransparent: Boolean;
   protected
+    { Transparent's: a class that is always seen through, or never, answers for itself }
+    function GetTransparent: Boolean; virtual;
+    procedure SetTransparent(AValue: Boolean); virtual;
     procedure Changed(Sender: TObject); virtual;
     function GetWidth: Integer; virtual; abstract;
     function GetHeight: Integer; virtual; abstract;
@@ -383,6 +387,10 @@ type
     property Height: Integer read GetHeight write SetHeight;
     property Empty: Boolean read GetEmpty;
     property Palette: HPALETTE read GetPalette write SetPalette;
+    { what is under the graphic shows through it. A bitmap has the choice (its TransparentColor is not drawn); an icon, a
+      PNG with alpha and an SVG always do, a JPEG never, whatever is written (as Delphi's icons). A class of one's
+      own reads it in its Draw }
+    property Transparent: Boolean read GetTransparent write SetTransparent;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
   TGraphicClass = class of TGraphic;
@@ -399,7 +407,6 @@ type
     FDC: HDC;
     FOldBitmap: HGDIOBJ;
     FCanvas: TCanvas;
-    FTransparent: Boolean;
     FTransparentColor: TColor;
     FTransparentMode: TTransparentMode;
     FPalette: HPALETTE;
@@ -419,7 +426,6 @@ type
     procedure SetHandle(AValue: HBITMAP);
     function GetMonochrome: Boolean;
     procedure SetMonochrome(AValue: Boolean);
-    procedure SetTransparent(AValue: Boolean);
     function GetTransparentColor: TColor;
     procedure SetTransparentColor(AValue: TColor);
     procedure SetTransparentMode(AValue: TTransparentMode);
@@ -465,7 +471,7 @@ type
       black. Drawn on a canvas, its white is the canvas' brush color and its black the font's }
     property Monochrome: Boolean read GetMonochrome write SetMonochrome;
     { drawn on a canvas without the points of TransparentColor (a bitmap that has alpha is drawn by its alpha) }
-    property Transparent: Boolean read FTransparent write SetTransparent;
+    property Transparent;
     { Delphi's: the color seen through. Read while TransparentMode is tmAuto it is the lowest left point's; set, the
       mode becomes tmFixed (clDefault: tmAuto again). As in Delphi the value read has the palette bit ($02000000) }
     property TransparentColor: TColor read GetTransparentColor write SetTransparentColor;
@@ -485,6 +491,8 @@ type
     procedure SetWidth(AValue: Integer); override;
     procedure SetHeight(AValue: Integer); override;
     function GetEmpty: Boolean; override;
+    function GetTransparent: Boolean; override;
+    procedure SetTransparent(AValue: Boolean); override;
     procedure Draw(ACanvas: TCanvas; const ARect: TRect); override;
   public
     destructor Destroy; override;
@@ -1770,6 +1778,20 @@ end;
 procedure TGraphic.ReadData(Stream: TStream);
 begin
   LoadFromStream(Stream);
+function TGraphic.GetTransparent: Boolean;
+begin
+  Result := FTransparent;
+end;
+
+procedure TGraphic.SetTransparent(AValue: Boolean);
+begin
+  if FTransparent <> AValue then
+  begin
+    FTransparent := AValue;
+    Changed(Self);
+  end;
+end;
+
 end;
 
 procedure TGraphic.WriteData(Stream: TStream);
@@ -2162,15 +2184,6 @@ begin
     SetPixelFormat(if AValue then pf1bit else pfDevice);
 end;
 
-procedure TBitmap.SetTransparent(AValue: Boolean);
-begin
-  if FTransparent <> AValue then
-  begin
-    FTransparent := AValue;
-    Changed(Self);
-  end;
-end;
-
 function TBitmap.GetTransparentColor: TColor;
 begin
   if FTransparentColor <> clDefault then
@@ -2462,6 +2475,15 @@ end;
 
 function TIcon.GetHeight: Integer;
 begin
+function TIcon.GetTransparent: Boolean;
+begin
+  Result := True;
+end;
+
+procedure TIcon.SetTransparent(AValue: Boolean);
+begin
+end;
+
   Result := FHeight;
 end;
 

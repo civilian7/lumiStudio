@@ -327,7 +327,8 @@ type
   IControlContextMenu = interface
     ['{7B2E4C1A-93D5-4F0E-A8C6-2D1B5E9F4A73}']
     /// <summary>컨트롤 <paramref name="AControl"/> 의 메뉴로 화면 좌표 <paramref name="AScreenPt"/> 에 띄운다.</summary>
-    procedure PopupContext(AControl: TControl; const AScreenPt: TPoint);
+    /// <returns>False — 메뉴가 스스로 열리지 않는다(<c>AutoPopup</c> 이 꺼져 있다). 아무것도 띄우지 않았다.</returns>
+    function  PopupContext(AControl: TControl; const AScreenPt: TPoint): Boolean;
   end;
 
   /// <summary>칸 하나의 Enter. <see cref="TCustomControl.EnterAction"/> 참조.</summary>
@@ -4795,8 +4796,7 @@ begin
     LPt := AControl.ClientToScreen(AMousePos);
   end;
 
-  LMenu.PopupContext(AControl, LPt);
-  Result := True;
+  Result := LMenu.PopupContext(AControl, LPt);
 end;
 
 function FontNeedsStoring(AFont: TFont; AParentFont: Boolean; ABaseSize: Integer): Boolean;

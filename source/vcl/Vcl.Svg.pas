@@ -708,6 +708,8 @@ type
   protected
     procedure Draw(ACanvas: TCanvas; const ARect: TRect); override;
     function  GetEmpty: Boolean; override;
+    function  GetTransparent: Boolean; override;
+    procedure SetTransparent(AValue: Boolean); override;
     function  GetWidth: Integer; override;
     function  GetHeight: Integer; override;
     procedure SetWidth(AValue: Integer); override;
@@ -4356,6 +4358,15 @@ destructor TSvgGraphic.Destroy;
 begin
   FreeAndNil(FCacheBmp);
   inherited;
+end;
+
+function TSvgGraphic.GetTransparent: Boolean;
+begin
+  Result := True;
+end;
+
+procedure TSvgGraphic.SetTransparent(AValue: Boolean);
+begin
 end;
 
 procedure TSvgGraphic.InvalidateCache;

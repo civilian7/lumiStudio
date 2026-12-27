@@ -252,6 +252,10 @@
     procedure WMKeyDown(var Message: TWMKeyDown); message WM_KEYDOWN;
     procedure WMSysKeyDown(var Message: TWMKeyDown); message WM_SYSKEYDOWN;
     procedure WMKeyUp(var Message: TWMKeyUp); message WM_KEYUP;
+    { Delphi's: what the two messages above do with the key - KeyDown, and so OnKeyDown. True: it took the key (made it
+      0). A form's KeyPreview, Tab and a dialog's Enter and Esc were asked before the message came here; KeyEntry
+      takes what the control left }
+    function DoKeyDown(var Message: TWMKey): Boolean; virtual;
 {$ENDIF}
     procedure Click; virtual;
     procedure DblClick; virtual;
@@ -271,6 +275,10 @@
     procedure ChildInserted(AChild: Vcl.Base.Controls.TControl); override;
     procedure ChildRemoved(AChild: Vcl.Base.Controls.TControl); override;
     procedure Paint; overload; virtual;
+    { Delphi's: the children drawn on DC at their places, from First on (nil, or not a child: all of them). None has a
+      window here, so it is every visible child. While the frame paints this control (Paint, a WM_PAINT handler) it does
+      nothing: the frame draws the children next, over whatever the control painted }
+    procedure PaintControls(DC: HDC; First: Vcl.Base.Controls.TControl);
     { VCL's frame entry: the base calls Paint. DC is 0 on the platform's frame; otherwise Canvas is on DC meanwhile }
     procedure PaintWindow(DC: HDC); virtual;
 {$IFNDEF CONTROL_SURFACE_FORM}
@@ -929,14 +937,21 @@ end;
 
 procedure CONTROL_SURFACE_CLASS.WMKeyDown(var Message: TWMKeyDown);
 begin
-  var Key: Word := Message.CharCode;
-  KeyDown(Key, KeyDataToShiftState(Message.KeyData));
-  Message.CharCode := Key;
+  DoKeyDown(Message);
   { for the window that sent it here; nothing of this control is touched any more, it may be gone }
   KeyNotUsed := Key;
 end;
 
 procedure CONTROL_SURFACE_CLASS.WMSysKeyDown(var Message: TWMKeyDown);
+begin
+  { sent by code its data may not say so: Alt is down }
+  var Pressed := TWMKey(Message);
+  Pressed.KeyData := Pressed.KeyData or Longint(KF_ALTDOWN shl 16);
+  Message.Result := Ord(DoKeyDown(Pressed));
+  Message.CharCode := Pressed.CharCode;
+end;
+
+function CONTROL_SURFACE_CLASS.DoKeyDown(var Message: TWMKey): Boolean;
 begin
   var Key: Word := Message.CharCode;
   KeyDown(Key, KeyDataToShiftState(Message.KeyData) + [ssAlt]);

@@ -38,9 +38,8 @@ function NewSubMenu(const ACaption: string; AHelpCtx: THelpContext; const AName:
 { a menu bar with AItems. It is a control here: on AOwner when that is a form (or another control that holds controls), else
   its Parent is still to be set }
 function NewMenu(AOwner: TComponent; const AName: string; const AItems: array of TMenuItem): TMenuBar;
-{ a popup menu with AItems. Only paLeft and AAutoPopup True: a menu here opens to the right of the point it is given and
-  always answers the right button of the control it is set on; EArgumentException for anything else, not another menu than
-  the one asked for }
+{ a popup menu with AItems. Only paLeft: a menu here opens to the right of the point it is given; EArgumentException for
+  anything else, not another menu than the one asked for }
 function NewPopupMenu(AOwner: TComponent; const AName: string; AAlignment: TPopupAlignment; AAutoPopup: Boolean;
   const AItems: array of TMenuItem): TPopupMenu;
 
@@ -95,11 +94,12 @@ end;
 function NewPopupMenu(AOwner: TComponent; const AName: string; AAlignment: TPopupAlignment; AAutoPopup: Boolean;
   const AItems: array of TMenuItem): TPopupMenu;
 begin
-  if (AAlignment <> paLeft) or not AAutoPopup then
-    raise EArgumentException.CreateFmt('NewPopupMenu(%s): only paLeft with AutoPopup True is supported', [AName]);
+  if AAlignment <> paLeft then
+    raise EArgumentException.CreateFmt('NewPopupMenu(%s): only paLeft is supported', [AName]);
 
   Result := TPopupMenu.Create(AOwner);
   Result.Name := AName;
+  Result.AutoPopup := AAutoPopup;
   AddItems(Result.Items, AItems);
 end;
 

@@ -38,12 +38,37 @@ uses
 {$ENDREGION}
 
 type
+  TShoutingEdit = class(TEdit)
+  protected
+    function GetSelText: string; override;
+  end;
+
+  TShoutingMemo = class(TMemo)
+  protected
+    function GetSelText: string; override;
+  end;
+
+  { takes F2 before OnKeyDown hears of it }
+  TKeyEdit = class(TEdit)
+  private
+    FAsked: Integer;
+  protected
+    function DoKeyDown(var Message: TWMKey): Boolean; override;
+  end;
+
+  TRedPanel = class(TCustomControl)
+  protected
+    procedure Paint; override;
+    function PaintsWithGdi: Boolean; override;
+  end;
+
   TChildPainter = class(TCustomControl)
   private
     FState: TControlState;
   protected
     procedure Paint; override;
   public
+    procedure DrawChildren(ADC: HDC; AFirst: TControl);
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
   end;
 
@@ -58,6 +83,8 @@ type
     procedure Changed(Sender: TObject);
     procedure TabChanged(Sender: TObject; NewIndex: Integer);
     procedure Clicked(Sender: TObject);
+    procedure KeyWasPressed(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure PopsUp(Sender: TObject);
     function NewPages: TPageControl;
     function Shot(AControl: TCustomWinControl): TBitmap;
   protected
@@ -68,15 +95,56 @@ type
     procedure PageChange_IsTheUsers;
     procedure PageChanging_Refuses;
     procedure PageTabs_HaveDelphisSizes;
+    procedure GetSelText_IsWhatIsRead;
+    procedure DoKeyDown_IsAsked;
+    procedure PaintControls_DrawsTheChildren;
+    procedure Transparent_IsTheGraphics;
+    procedure AutoPopup_Off;
     procedure ControlState_FollowsTheButton;
     procedure ControlState_WhileItIsCopied;
   end;
 
 implementation
 
+function TShoutingEdit.GetSelText: string;
+begin
+  Result := inherited GetSelText.ToUpper + '!';
+end;
+
+function TShoutingMemo.GetSelText: string;
+begin
+  Result := inherited GetSelText.ToUpper + '!';
+end;
+
+function TKeyEdit.DoKeyDown(var Message: TWMKey): Boolean;
+begin
+  Inc(FAsked);
+  if Message.CharCode = VK_F2 then
+    Exit(True);
+  Result := inherited DoKeyDown(Message);
+end;
+
+function TRedPanel.PaintsWithGdi: Boolean;
+begin
+  Result := True;
+end;
+
+procedure TRedPanel.Paint;
+begin
+  Canvas.Brush.Color := clRed;
+  Canvas.FillRect(ClientRect);
+  Canvas.Brush.Color := clBlue;
+  Canvas.FillRect(Rect(50, 0, 60, Height));
+end;
+
 procedure TChildPainter.Paint;
 begin
   FState := ControlState;
+end;
+
+procedure TChildPainter.DrawChildren(ADC: HDC; AFirst: TControl);
+begin
+  PaintControls(ADC, AFirst);
 end;
 
 procedure TChildPainter.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -119,6 +187,19 @@ end;
 procedure TControlNamesTests.Clicked(Sender: TObject);
 begin
   FTold := FTold + 'click ';
+end;
+
+procedure TControlNamesTests.KeyWasPressed(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if Sender = FForm then
+    FTold := FTold + 'form '
+  else
+    FTold := FTold + 'control ';
+end;
+
+procedure TControlNamesTests.PopsUp(Sender: TObject);
+begin
+  FTold := FTold + 'popup ';
 end;
 
 function TControlNamesTests.NewPages: TPageControl;
@@ -193,6 +274,137 @@ begin
   Chk.AreEqual(150, Pages.TabRect(1).Width, 'of each');
   Pages.TabWidth := 0;
   Chk.AreEqual(Fitting, Pages.TabRect(0).Width, '0 fits the text');
+end;
+
+procedure TControlNamesTests.GetSelText_IsWhatIsRead;
+begin
+  var Edit := TShoutingEdit.Create(FForm);
+  Edit.Parent := FForm;
+  Edit.Text := 'one two';
+  Edit.SelStart := 4;
+  Edit.SelLength := 3;
+  Chk.AreEqual('TWO!', Edit.SelText, 'an edit');
+
+  var Memo := TShoutingMemo.Create(FForm);
+  Memo.Parent := FForm;
+  Memo.SetBounds(0, 60, 200, 100);
+  Memo.Text := 'one two';
+  Memo.SelStart := 4;
+  Memo.SelLength := 3;
+  Chk.AreEqual('TWO!', Memo.SelText, 'a memo');
+  Memo.SelText := 'x';
+  Chk.AreEqual('one x', Memo.Text, 'writing is not changed');
+end;
+
+procedure TControlNamesTests.DoKeyDown_IsAsked;
+begin
+  var Edit := TKeyEdit.Create(FForm);
+  Edit.Parent := FForm;
+  Edit.OnKeyDown := KeyWasPressed;
+  FForm.Show;
+  Edit.SetFocus;
+  SendMessage(FForm.Handle, WM_KEYDOWN, VK_F2, 0);
+  Chk.AreEqual(1, Edit.FAsked, 'a key of the window');
+  Chk.AreEqual('', FTold, 'taken: no OnKeyDown');
+  SendMessage(FForm.Handle, WM_KEYDOWN, VK_F3, 0);
+  Chk.AreEqual(2, Edit.FAsked, 'another');
+  Chk.AreEqual('control ', FTold, 'inherited calls OnKeyDown');
+end;
+
+procedure TControlNamesTests.PaintControls_DrawsTheChildren;
+begin
+  var Host := TChildPainter.Create(FForm);
+  Host.Parent := FForm;
+  Host.SetBounds(20, 20, 200, 100);
+  var First := TRedPanel.Create(FForm);
+  First.Parent := Host;
+  First.SetBounds(10, 10, 40, 20);
+  var Second := TRedPanel.Create(FForm);
+  Second.Parent := Host;
+  Second.SetBounds(100, 10, 40, 20);
+  FForm.HandleNeeded;
+
+  var Drawn := TBitmap.Create;
+  try
+    Drawn.PixelFormat := pf32bit;
+    Drawn.SetSize(200, 100);
+    Drawn.Canvas.Brush.Color := clWhite;
+    Drawn.Canvas.FillRect(Rect(0, 0, 200, 100));
+    Host.DrawChildren(Drawn.Canvas.Handle, nil);
+    Chk.IsTrue(Drawn.Canvas.Pixels[12, 12] = clRed, 'the first');
+    Chk.IsTrue(Drawn.Canvas.Pixels[110, 12] = clRed, 'the second');
+    Chk.IsTrue(Drawn.Canvas.Pixels[80, 12] = clWhite, 'nothing between');
+
+    Drawn.Canvas.FillRect(Rect(0, 0, 200, 100));
+    Host.DrawChildren(Drawn.Canvas.Handle, Second);
+    Chk.IsTrue(Drawn.Canvas.Pixels[12, 12] = clWhite, 'from the second on');
+    Chk.IsTrue(Drawn.Canvas.Pixels[110, 12] = clRed, 'the second again');
+
+    Second.Visible := False;
+    Drawn.Canvas.FillRect(Rect(0, 0, 200, 100));
+    Host.DrawChildren(Drawn.Canvas.Handle, nil);
+    Chk.IsTrue(Drawn.Canvas.Pixels[110, 12] = clWhite, 'not a hidden one');
+  finally
+    Drawn.Free;
+  end;
+end;
+
+procedure TControlNamesTests.Transparent_IsTheGraphics;
+begin
+  var Picture := TBitmap.Create;
+  var Ground := TBitmap.Create;
+  var Photo := TJPEGImage.Create;
+  var Icon := TIcon.Create;
+  var Drawing := TSvgGraphic.Create;
+  try
+    Picture.PixelFormat := pf24bit;
+    Picture.SetSize(10, 10);
+    Picture.Canvas.Brush.Color := clLime;
+    Picture.Canvas.FillRect(Rect(0, 0, 10, 10));
+    Picture.Canvas.Brush.Color := clRed;
+    Picture.Canvas.FillRect(Rect(0, 0, 5, 5));
+    Picture.TransparentColor := clLime;
+    var Graphic: TGraphic := Picture;
+    Chk.IsFalse(Graphic.Transparent, 'a bitmap is not');
+    Graphic.Transparent := True;
+    Chk.IsTrue(Picture.Transparent, 'the same property');
+
+    Ground.PixelFormat := pf32bit;
+    Ground.SetSize(10, 10);
+    Ground.Canvas.Brush.Color := clBlue;
+    Ground.Canvas.FillRect(Rect(0, 0, 10, 10));
+    Ground.Canvas.Draw(0, 0, Graphic);
+    Chk.IsTrue(Ground.Canvas.Pixels[2, 2] = clRed, 'drawn');
+    Chk.IsTrue(Ground.Canvas.Pixels[8, 8] = clBlue, 'seen through');
+
+    Photo.Assign(Picture);
+    Chk.IsFalse(TGraphic(Photo).Transparent, 'a photo never');
+    TGraphic(Photo).Transparent := True;
+    Chk.IsFalse(TGraphic(Photo).Transparent, 'whatever is written');
+    TGraphic(Icon).Transparent := False;
+    Chk.IsTrue(TGraphic(Icon).Transparent, 'an icon always');
+    Chk.IsTrue(TGraphic(Drawing).Transparent, 'an SVG always');
+  finally
+    Drawing.Free;
+    Icon.Free;
+    Photo.Free;
+    Ground.Free;
+    Picture.Free;
+  end;
+end;
+
+procedure TControlNamesTests.AutoPopup_Off;
+begin
+  var Menu := TPopupMenu.Create(FForm);
+  Menu.OnPopup := PopsUp;
+  Chk.IsTrue(Menu.AutoPopup, 'Delphi''s default');
+  Menu.AutoPopup := False;
+  var Panel := TPanel.Create(FForm);
+  Panel.Parent := FForm;
+  Panel.PopupMenu := Menu;
+  FForm.Show;
+  Chk.IsFalse(PopupContextMenu(Panel, Menu, Point(5, 5)), 'not by the right button');
+  Chk.AreEqual('', FTold, 'nothing opened');
 end;
 
 procedure TControlNamesTests.ControlState_FollowsTheButton;

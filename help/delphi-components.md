@@ -131,8 +131,8 @@ belongs to nobody until it is added, so `TMenuItem.Create(Self)` becomes `TMenuI
 
 `Vcl.Menus` has the functions that make items in code: `NewItem`, `NewLine`, `NewSubMenu`, `NewMenu` and `NewPopupMenu`, with
 Delphi's parameters. `Menu.Items.Add(NewItem('Open', TextToShortCut('Ctrl+O'), False, True, OpenClick, 0, 'OpenItem'))` works
-as before. `NewMenu` returns a `TMenuBar`, already on the form it is given. `NewPopupMenu` takes only `paLeft` with
-`AutoPopup` on, and raises an `EArgumentException` for anything else.
+as before. `NewMenu` returns a `TMenuBar`, already on the form it is given. `NewPopupMenu` takes only `paLeft`, and raises an
+`EArgumentException` for anything else. A `TPopupMenu` with `AutoPopup` off opens by `Popup` only, not by the right button.
 
 `Item[0]` is the first item below `Item`. `Break` (`mbBreak`, `mbBarBreak`) starts a new column of an open menu; on
 the items of a menu bar it has no effect. There is no `Handle`: a menu here is no `HMENU`.
@@ -169,6 +169,11 @@ Reading `Handle` of any `Canvas` puts its changed font, brush and pen on the dev
 
 `TPageControl.OnChange` comes when the user goes to another tab, not when code sets `ActivePageIndex`, as in Delphi.
 `OnTabChange` comes both times.
+
+## Classes of your own on a standard control
+
+- **Text and keys:** `GetSelText` of an edit and a memo is what `SelText` reads, and `DoKeyDown` gets each key after the form's
+  `KeyPreview`.
 
 ## Names that are words of the language
 

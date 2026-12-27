@@ -25,6 +25,8 @@ type
   strict private
     FBitmap: TBitmap;     // 캔버스 출력용 캐시
     FBitmapValid: Boolean;
+    FTransparencyKnown: Boolean;
+    FSeenThrough: Boolean;   // FTransparencyKnown 일 때만 뜻이 있다
     FImage: IImage;
 
     procedure EnsureBitmap;
@@ -33,6 +35,9 @@ type
   protected
     procedure Draw(ACanvas: TCanvas; const ARect: TRect); override;
     function  GetEmpty: Boolean; override;
+    /// <summary>다 가리지 않는 점이 하나라도 있는가. 그림이 정하는 것이라 바꿀 수 없다.</summary>
+    function  GetTransparent: Boolean; override;
+    procedure SetTransparent(AValue: Boolean); override;
     function  GetHeight: Integer; override;
     function  GetWidth: Integer; override;
     procedure SetHeight(Value: Integer); override;
@@ -89,6 +94,7 @@ end;
 
 procedure TImageGraphic.InvalidateBitmap;
 begin
+  FTransparencyKnown := False;
   FBitmapValid := False;
 end;
 
@@ -118,6 +124,36 @@ begin
   EnsureBitmap;
   if (FBitmap.Width > 0) and (FBitmap.Height > 0) then
     ACanvas.StretchDraw(ARect, FBitmap);
+end;
+
+function TImageGraphic.GetTransparent: Boolean;
+begin
+  { 형식으로는 모른다: 그리려고 BGRA 로 바꾼 그림은 JPEG 도 알파 자리가 있다 }
+  if not FTransparencyKnown then
+  begin
+    EnsureBitmap;
+    FSeenThrough := False;
+    for var LRow := 0 to FBitmap.Height - 1 do
+    begin
+      var LPoint := PByte(FBitmap.ScanLine[LRow]) + 3;
+      for var LColumn := 0 to FBitmap.Width - 1 do
+      begin
+        if LPoint[LColumn * 4] < 255 then
+        begin
+          FSeenThrough := True;
+          Break;
+        end;
+      end;
+      if FSeenThrough then
+        Break;
+    end;
+    FTransparencyKnown := True;
+  end;
+  Result := FSeenThrough;
+end;
+
+procedure TImageGraphic.SetTransparent(AValue: Boolean);
+begin
 end;
 
 function TImageGraphic.GetEmpty: Boolean;

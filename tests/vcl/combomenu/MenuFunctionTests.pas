@@ -247,12 +247,15 @@ begin
   var Refused := 0;
   for var I := 0 to 1 do
     try
-      NewPopupMenu(nil, 'M', if I = 0 then paRight else paLeft, I = 0, []).Free;
+      NewPopupMenu(nil, 'M', if I = 0 then paRight else paCenter, True, []).Free;
     except
       on EArgumentException do
         Inc(Refused);
     end;
   AssertEquals(2, Refused);
+  var Menu := NewPopupMenu(nil, 'M', paLeft, False, []);
+  AssertFalse('by Popup only', Menu.AutoPopup);
+  Menu.Free;
 end;
 
 procedure TMenuFunctionTests.NewMenu_IsOnItsForm;

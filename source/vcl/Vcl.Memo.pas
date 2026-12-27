@@ -253,13 +253,17 @@ type
     procedure SetSelStart(AValue: Integer);
     function  GetSelLength: Integer;
     procedure SetSelLength(AValue: Integer);
-    function  GetSelText: string;
+    { what is chosen, as the memo has it: what is copied and undone }
+    function  ChosenText: string;
     procedure SetSelText(const AStr: string);
 
     // Task 4 — WordWrap 헬퍼
     /// <summary>ALineIdx 번 논리줄을 뷰포트 폭에 맞춰 시각행 배열로 분할합니다.</summary>
     function  WrapLine(ALineIdx: Integer): TArray<TMemoRow>;
   protected
+    /// <summary>고른 글 — <see cref="SelText"/> 와 <see cref="GetSelTextBuf"/> 가 읽는다. 파생이 재정의해 바꿔 줄 수 있다(델파이와 같다).</summary>
+    /// <remarks>복사·잘라내기·실행 취소는 이것이 아니라 칸의 글을 그대로 쓴다.</remarks>
+    function  GetSelText: string; virtual;
     /// <summary>줄 사이 여백을 지금 DPI 로 올린 값(device px).</summary>
     function  LineSpacingPx: Integer;
 
@@ -3144,6 +3148,11 @@ end;
 
 function TCustomMemo.GetSelText: string;
 begin
+  Result := ChosenText;
+end;
+
+function TCustomMemo.ChosenText: string;
+begin
   if not HasSel then
   begin
     Result := '';
@@ -3199,7 +3208,7 @@ begin
   LRec.Caret := FCaret;
   LRec.Anchor := FSelAnchor;
   LRec.InsertedText := '';
-  LRec.DeletedText := GetSelText;
+  LRec.DeletedText := ChosenText;
   LRec.DeletedAt := LLo;
   FUndo.Add(LRec);
   FRedo.Clear;
@@ -3572,7 +3581,7 @@ procedure TCustomMemo.CopyToClipboard;
 begin
   if HasSel then
   begin
-    Clipboard.AsText := GetSelText;
+    Clipboard.AsText := ChosenText;
   end;
 end;
 

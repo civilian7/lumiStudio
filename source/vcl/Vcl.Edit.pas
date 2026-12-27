@@ -336,7 +336,6 @@ type
     function  GetImeStr(AType: DWORD): string; virtual;
     function  GetSelStart: Integer;
     function  GetSelLength: Integer;
-    function  GetSelectedText: string;
     procedure SetText(const AValue: string);
     procedure SetReadOnly(AValue: Boolean);
     procedure SetSelText(const AValue: string);
@@ -374,6 +373,9 @@ type
     property OEMConvert: Boolean read FOEMConvert write FOEMConvert default False;
     procedure SetRequired(AValue: Boolean);
     /// <summary>검증 문구 앞에 붙일 항목 이름을 정한다. 라벨 → Placeholder → Name 순.</summary>
+    /// <summary>고른 글 — <see cref="SelText"/> 와 <see cref="GetSelTextBuf"/> 가 읽는다. 파생이 재정의해 바꿔 줄 수 있다(델파이와 같다).</summary>
+    /// <remarks>복사·잘라내기는 이것이 아니라 칸의 글을 그대로 쓴다.</remarks>
+    function  GetSelText: string; virtual;
     function  ValidationDisplayName: string;
     procedure SetStandalone(AValue: Boolean);
     procedure SetBorderStyle(const AValue: TBorderLineStyle);
@@ -721,9 +723,9 @@ type
     property SelLength: Integer read GetSelLength write SetSelLength;
     /// <summary>현재 선택된 텍스트(선택 없으면 빈 문자열).</summary>
     /// <summary>고른 글. 값을 넣으면 고른 자리를 바꿔 쓴다(고른 것이 없으면 캐럿 자리에 넣는다).</summary>
-    property SelText: string read GetSelectedText write SetSelText;
+    property SelText: string read GetSelText write SetSelText;
     /// <summary>현재 선택된 텍스트(SelText 별칭, Win32 TEdit 호환).</summary>
-    property SelectedText: string read GetSelectedText;
+    property SelectedText: string read GetSelText;
     /// <summary>사용자 편집 발생 여부. 편집 시 True, SetText 로 텍스트 교체 시 False 로 초기화됩니다.
     ///   순수 런타임 상태라 public 으로 유지합니다.</summary>
     property Modified: Boolean read FModified write FModified;
@@ -3508,7 +3510,7 @@ begin
   end;
 end;
 
-function TCustomEdit.GetSelectedText: string;
+function TCustomEdit.GetSelText: string;
 begin
   if HasSel then
   begin

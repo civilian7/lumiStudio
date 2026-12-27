@@ -1598,6 +1598,7 @@ type
     FToolbarItems: TMenuItems;
     FImages: TImageList;
     FAutoHotkeys: TMenuAutoFlag;
+    FAutoPopup: Boolean;
     FHelpContext: THelpContext;
     FOnPopup: TNotifyEvent;
     FPopupComponent: TComponent;
@@ -1679,7 +1680,8 @@ type
     /// <summary>
     ///   컨트롤의 컨텍스트 메뉴로 띄운다(<see cref="IControlContextMenu"/> — SC 컨트롤의 <c>PopupMenu</c> 가 부른다).
     /// </summary>
-    procedure PopupContext(AControl: TControl; const AScreenPt: TPoint);
+    /// <returns><see cref="AutoPopup"/> 이 꺼져 있으면 False — 띄우지 않는다.</returns>
+    function PopupContext(AControl: TControl; const AScreenPt: TPoint): Boolean;
     /// <summary>메뉴를 띄운 컴포넌트(델파이) — 컨트롤의 <c>PopupMenu</c> 로 뜨면 그 컨트롤. OnPopup 과 항목의 처리기에서 읽습니다.</summary>
     property PopupComponent: TComponent read FPopupComponent write SetPopupComponent;
 
@@ -1712,6 +1714,12 @@ type
     ///   이것을 쓴다.
     /// </summary>
     property Images: TImageList read FImages write SetImages;
+
+    /// <summary>
+    ///   컨트롤의 <c>PopupMenu</c> 로 걸었을 때 오른쪽 단추(와 Shift+F10·메뉴 글쇠)로 열리는가. 끄면 <see cref="Popup"/> 을
+    ///   불러야만 뜬다.
+    /// </summary>
+    property AutoPopup: Boolean read FAutoPopup write FAutoPopup default True;
 
     /// <summary>팝업이 표시되기 직전 발생합니다. 디자이너에서 붙일 수 있습니다.</summary>
     property OnPopup: TNotifyEvent read FOnPopup write FOnPopup;
@@ -5112,6 +5120,7 @@ begin
   FItems := TMenuItems.Create(Self);
   FToolbarItems := TMenuItems.Create(Self);
   FAutoHotkeys := maManual;
+  FAutoPopup := True;
   MenuKeyAddPopup(Self);
 end;
 
@@ -5244,10 +5253,13 @@ begin
   Result := FToolbarItems.Count > 0;
 end;
 
-procedure TPopupMenu.PopupContext(AControl: TControl; const AScreenPt: TPoint);
+function TPopupMenu.PopupContext(AControl: TControl; const AScreenPt: TPoint): Boolean;
 begin
+  if not FAutoPopup then
+    Exit(False);
   SetPopupComponent(AControl);
   Popup(AScreenPt.X, AScreenPt.Y);
+  Result := True;
 end;
 
 procedure TPopupMenu.SetPopupComponent(AValue: TComponent);
