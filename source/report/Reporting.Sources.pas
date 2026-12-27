@@ -100,6 +100,8 @@ uses
   System.Variants,
   System.IOUtils,
   System.NetEncoding,
+  Data.FmtBcd,
+  Reporting.Numbers,
   Reporting.Engine,
   Net.HttpClient,
   Net.HttpRequest;
@@ -138,7 +140,7 @@ begin
     varCurrency:
       Result := CurrToStr(Currency(AValue), TFormatSettings.Invariant);
   else
-    Result := VarToStr(AValue);
+    Result := if VarIsFMTBcd(AValue) then ReportNumberText(AValue) else VarToStr(AValue);
   end;
 end;
 
