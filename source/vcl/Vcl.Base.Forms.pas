@@ -567,6 +567,9 @@ type
     function PumpUntil(const AUntil: TFunc<Boolean>; ATimeoutMs: Cardinal): Boolean;
     procedure ProcessMessages;
     procedure HandleException(E: Exception);
+    { Delphi's: the error window for E, whoever listens to OnException - a handler of that calls it after its own work.
+      Unattended nobody would see it: E goes to the exception report then }
+    procedure ShowException(E: Exception);
     { the form whose closing ends Run: CreateForm's first, or one set with SetMainForm (a form made with CreateNew) }
     property MainForm: TForm read FMainForm;
     procedure SetMainForm(AForm: TForm);
@@ -4265,6 +4268,19 @@ begin
   if not Handled and not FUnattended then
     if not ShowErrorReport(E, ExceptAddr, ExceptFrameCount, ExceptFrames, False) then
       Halt(1);
+end;
+
+procedure TApplication.ShowException(E: Exception);
+begin
+  if E = nil then
+    Exit;
+  if FUnattended then
+    WriteExceptionReport(E, ExceptAddr, ExceptFrameCount, ExceptFrames)
+  { a running unit test: an error of it, and no window that waits for somebody }
+  else if Assigned(ApplicationExceptionTaker) and ApplicationExceptionTaker(E, ExceptAddr) then
+    EndModalLoops
+  else if not ShowErrorReport(E, ExceptAddr, ExceptFrameCount, ExceptFrames, False) then
+    Halt(1);
 end;
 
 procedure TApplication.ActiveChanged(AActive: Boolean);

@@ -463,6 +463,9 @@ type
     FTransparentMode: TTransparentMode;
     FPalette: HPALETTE;
     FHandleType: TBitmapHandleType;
+    { the white of a new image has the fourth byte 255; what GDI draws on it has 0 }
+    FHasOpaqueGround: Boolean;
+    FIsDrawnOn: Boolean;
     { the brushes that fill with this bitmap (TBrush.Bitmap); under BrushesLock }
     FBrushes: array of TBrush;
     { the picture is another one: the brushes make their GDI brush again }
@@ -471,7 +474,9 @@ type
     procedure LoadFromResource(Resource: TResourceStream);
     { the bitmap goes: no brush points at it any more }
     procedure LeaveBrushes;
-    procedure Rebuild;
+    { AFills False: the caller writes every point itself }
+    procedure Rebuild(AFills: Boolean = True);
+    procedure FillNew(AOldWidth, AOldHeight: Integer);
     procedure FreeImage;
     function GetCanvas: TCanvas;
     function GetScanLine(ARow: Integer): Pointer;
@@ -498,6 +503,8 @@ type
     procedure SetPalette(AValue: HPALETTE); override;
     procedure ReadData(Stream: TStream); override;
     procedure WriteData(Stream: TStream); override;
+    { fourth bytes of 0 and 255 tell what GDI drew on the ground of a new image, not what is clear }
+    function HasDrawnGround: Boolean;
   public
     constructor Create; overload; override;
     constructor Create(AWidth, AHeight: Integer); overload;
@@ -2106,11 +2113,47 @@ begin
     FDIB := 0;
   end;
   FBits := nil;
+  FHasOpaqueGround := False;
+end;
+
+function TBitmap.HasDrawnGround: Boolean;
+begin
+  Result := FHasOpaqueGround and FIsDrawnOn;
+end;
+
+{ what a new or a larger image shows (measured with Delphi 13): the brush of Canvas, and white when the bitmap has no
+  canvas yet. White has all bits set then, of a brush's color the fourth byte is 0; bsClear leaves 0 }
+procedure TBitmap.FillNew(AOldWidth, AOldHeight: Integer);
+begin
+  var Kept := Rect(0, 0, Min(AOldWidth, FWidth), Min(AOldHeight, FHeight));
+  if (Kept.Right = FWidth) and (Kept.Bottom = FHeight) then
+    Exit;
+  if Kept.IsEmpty then
+    Kept := Rect(0, 0, 0, 0);
+  if FCanvas = nil then
+    FHasOpaqueGround := True;
+
+  if (FCanvas = nil) and Kept.IsEmpty and (FBits <> nil) then
+  begin
+    FillChar(FBits^, NativeInt(Stride) * FHeight, $FF);
+    Exit;
+  end;
+
+  for var Below := False to True do
+  begin
+    var Area := if Below then Rect(0, Kept.Bottom, FWidth, FHeight) else Rect(Kept.Right, 0, FWidth, Kept.Bottom);
+    if Area.IsEmpty then
+      Continue;
+    if FCanvas = nil then
+      PatBlt(FDC, Area.Left, Area.Top, Area.Width, Area.Height, WHITENESS)
+    else
+      Winapi.Windows.FillRect(FDC, Area, FCanvas.Brush.Handle);
+  end;
 end;
 
 { a new DIB section for the current size and format, the old pixels kept
   where they overlap }
-procedure TBitmap.Rebuild;
+procedure TBitmap.Rebuild(AFills: Boolean);
 var
   Info: TBitmapInfo;
   Bits: Pointer;
@@ -2118,6 +2161,7 @@ begin
   var OldDIB := FDIB;
   var OldDC := FDC;
   var OldBitmap := FOldBitmap;
+  var OldBits := PCardinal(FBits);
   FDIB := 0;
   FDC := 0;
   FBits := nil;
@@ -2141,9 +2185,30 @@ begin
     end;
     FDC := CreateCompatibleDC(0);
     FOldBitmap := SelectObject(FDC, FDIB);
+    var Old := Default(BITMAP);
     if OldDC <> 0 then
+    begin
+      GetObject(OldDIB, SizeOf(Old), @Old);
+      { GDI looks for the source's background color with whole points, and a fourth byte is not a color: white would
+        come out black. The old image goes after this }
+      if (FPixelFormat = pf1bit) and (Old.bmBitsPixel = 32) and (OldBits <> nil) then
+      begin
+        GdiFlush;
+        for var I := 1 to NativeInt(Old.bmWidth) * Old.bmHeight do
+        begin
+          OldBits^ := OldBits^ and $FFFFFF;
+          Inc(OldBits);
+        end;
+      end;
       BitBlt(FDC, 0, 0, FWidth, FHeight, OldDC, 0, 0, SRCCOPY);
-  end;
+    end;
+    if AFills then
+      FillNew(Old.bmWidth, Old.bmHeight);
+    { the points may be written through ScanLine next }
+    GdiFlush;
+  end
+  else
+    FHasOpaqueGround := False;
   if OldDC <> 0 then
   begin
     SelectObject(OldDC, OldBitmap);
@@ -2163,6 +2228,7 @@ begin
   begin
     FCanvas := TCanvas.Create;
     FCanvas.OwnContext := FDC;
+    FIsDrawnOn := True;
     { drawing on it changes the bitmap: a TPicture that holds it, and the control that shows that, hear of it }
     FCanvas.OnChange := Changed;
   end;
@@ -2379,7 +2445,7 @@ begin
     end
     else
     begin
-      Rebuild;
+      Rebuild(False);
       var Source := CreateCompatibleDC(0);
       var Before := SelectObject(Source, AValue);
       if FDC <> 0 then
@@ -2473,7 +2539,9 @@ begin
     FreeImage;
     FWidth := Other.FWidth;
     FHeight := Other.FHeight;
-    Rebuild;
+    Rebuild(False);
+    FHasOpaqueGround := Other.FHasOpaqueGround;
+    FIsDrawnOn := Other.FIsDrawnOn or Assigned(FCanvas);
     if (FBits <> nil) and (Other.FBits <> nil) then
       Move(Other.FBits^, FBits^, Stride * FHeight)
     else if (FDC <> 0) and (Other.FDC <> 0) then
@@ -2524,7 +2592,7 @@ begin
   FreeImage;
   FWidth := Info.biWidth;
   FHeight := Abs(Info.biHeight);
-  Rebuild;
+  Rebuild(False);
   if OneBit then
   begin
     if FDIB = 0 then

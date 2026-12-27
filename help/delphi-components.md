@@ -304,6 +304,11 @@ A key goes through these in order, and ends at the first that uses it:
   `Canvas` outside `Paint` stays until the control is invalidated. `help\en\canvas-painting.md` has the rules.
 - **Buffered painting:** `BeginBufferedPaint` works on the `Canvas.Handle` of a bitmap and in the `Paint` of a control. In a `pf32bit` bitmap that keeps
   its alpha, call `BufferedPaintMakeOpaque` before `EndBufferedPaint`, as in Delphi.
+- **The ground of a `TBitmap`:** as in Delphi a new bitmap is white, or has the color of `Canvas.Brush` when `Canvas` was used before `SetSize`,
+  and so has the part that comes with a larger size. For a picture that begins clear, set `Canvas.Brush.Style := bsClear` before `SetSize`: all
+  bytes are 0 then. In a `pf32bit` bitmap the white of a new one has the fourth byte 255, and what GDI draws has 0.
+- **`Application.ShowException`** opens the error window for an exception, also from a handler of `OnException`. With `Unattended` set
+  it goes to the exception report.
 - **`NotifyControls`:** every child gets the message, also after one has answered it. `Broadcast` ends at the first answer.
 - **`GetStrProp` and `SetStrProp`:** they keep every letter of a `string` property. The bytes of an `AnsiString` property come with
   `GetAnsiStrProp` and `SetAnsiStrProp`.
