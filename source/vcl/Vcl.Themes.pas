@@ -971,6 +971,15 @@ type
     sfToolItemTextNormal, sfToolItemTextSelected, sfTreeItemTextDisabled, sfTreeItemTextFocused, sfTreeItemTextHot,
     sfTreeItemTextNormal, sfTreeItemTextSelected, sfWindowTextDisabled, sfWindowTextNormal);
 
+  { the grounds GetStyleColor knows. Vcl.Styles, this platform's CSS, has another TStyleColor: a unit that uses both and
+    declares a variable of the type says which (Vcl.Themes.TStyleColor); the names below are only here }
+  TStyleColor = (
+    scBorder, scButtonDisabled, scButtonFocused, scButtonHot, scButtonNormal, scButtonPressed, scCategoryButtons,
+    scCategoryButtonsGradientBase, scCategoryButtonsGradientEnd, scCategoryPanelGroup, scComboBox,
+    scComboBoxDisabled, scEdit, scEditDisabled, scGrid, scGenericBackground, scGenericGradientBase,
+    scGenericGradientEnd, scHintGradientBase, scHintGradientEnd, scListBox, scListBoxDisabled, scListView, scPanel,
+    scPanelDisabled, scSplitter, scToolBarGradientBase, scToolBarGradientEnd, scTreeView, scWindow);
+
   { one part of a class in one state: what GetElementDetails gives and the drawing takes }
   TThemedElementDetails = record
     Element: TThemedElement;
@@ -1072,6 +1081,8 @@ type
     function GetTextExtent(DC: HDC; const Details: TThemedElementDetails; const AText: string; Flags: TTextFormat;
       out ExtentRect: TRect; DPI: Integer = 0): Boolean;
     function HasTransparentParts(const Details: TThemedElementDetails): Boolean;
+    { the system color such a ground has }
+    function GetStyleColor(Color: TStyleColor): TColor;
     { the system color such a text has }
     function GetStyleFontColor(Font: TStyleFont): TColor;
     { the color itself: no style replaces the system's }
@@ -2978,7 +2989,7 @@ var
   GLastRules: string;
 
 { $RRGGBB (CSS) to a VCL TColor ($00BBGGRR) }
-function ToTColor(const AColor: TStyleColor): TColor;
+function ToTColor(const AColor: Vcl.Styles.TStyleColor): TColor;
 begin
   var Rgb := AColor.Rgb;
   Result := TColor(((Rgb and $FF) shl 16) or (Rgb and $FF00) or ((Rgb shr 16) and $FF));
@@ -3062,7 +3073,7 @@ begin
   end;
   var Values := TStringList.Create;
   try
-    var Color: TStyleColor;
+    var Color: Vcl.Styles.TStyleColor;
     for var Source in SharedTokens do
       if TryStyleVariableColor(Source.Variable, Color) then
         Values.Values[Source.Token] := IntToStr(ToTColor(Color));
@@ -3473,6 +3484,11 @@ const
     (First: Ord(tgGradientFixedCellNormal); Part: GridFixedCellPart; State: 1),
     (First: Ord(tgClassicCellNormal); Part: GridCellPart; State: 1),
     (First: Ord(tgClassicFixedCellNormal); Part: GridFixedCellPart; State: 1));
+  { Windows has no color for each of these: chosen here, as the system draws such a thing without visual styles }
+  StyleGroundColors: array[TStyleColor] of TColor = (
+    clBtnShadow, clBtnFace, clBtnFace, clBtnFace, clBtnFace, clBtnFace, clWindow, clBtnFace, clBtnFace, clBtnFace,
+    clWindow, clBtnFace, clWindow, clBtnFace, clWindow, clBtnFace, clBtnFace, clBtnFace, clInfoBk, clInfoBk,
+    clWindow, clBtnFace, clWindow, clBtnFace, clBtnFace, clBtnFace, clBtnFace, clBtnFace, clWindow, clBtnFace);
   StyleFontColors: array[TStyleFont] of TColor = (
     clGrayText, clBtnText, clBtnText, clBtnText, clBtnText, clInactiveCaptionText, clCaptionText, clBtnText,
     clBtnText, clWindowText, clWindowText, clBtnText, clBtnText, clBtnText, clGrayText, clWindowText, clWindowText,
@@ -3944,6 +3960,11 @@ function TCustomStyleServices.HasTransparentParts(const Details: TThemedElementD
 begin
   var Handle := Theme[Details.Element];
   Result := (Handle <> 0) and IsThemeBackgroundPartiallyTransparent(Handle, Details.Part, Details.State);
+end;
+
+function TCustomStyleServices.GetStyleColor(Color: TStyleColor): TColor;
+begin
+  Result := StyleGroundColors[Color];
 end;
 
 function TCustomStyleServices.GetStyleFontColor(Font: TStyleFont): TColor;

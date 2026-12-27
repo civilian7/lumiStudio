@@ -114,6 +114,7 @@ type
     procedure DefocusControl_TakesTheFocus;
     procedure ControlState_FollowsTheButton;
     procedure ControlState_WhileItIsCopied;
+    procedure StyleColors_AreTheSystems;
   end;
 
 implementation
@@ -666,6 +667,15 @@ begin
   Host.ControlStyle := Host.ControlStyle - [csReplicatable];
   Shot(Host).Free;
   Chk.IsFalse(csPaintCopy in Host.FState, 'only one that says so');
+end;
+
+procedure TControlNamesTests.StyleColors_AreTheSystems;
+begin
+  var Which: TStyleColor := scEdit;
+  Chk.IsTrue(StyleServices.GetStyleColor(Which) = clWindow, 'an edit');
+  Chk.IsTrue(StyleServices.GetStyleColor(scPanel) = clBtnFace, 'a panel');
+  Chk.IsTrue(StyleServices.GetStyleColor(scWindow) = clBtnFace, 'a form');
+  Chk.IsTrue(StyleServices.GetStyleColor(scBorder) = clBtnShadow, 'a border');
 end;
 
 initialization

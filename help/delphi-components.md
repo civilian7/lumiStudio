@@ -180,6 +180,8 @@ Reading `Handle` of any `Canvas` puts its changed font, brush and pen on the dev
   `Margin` at -1 the content begins at the left, where Delphi puts it in the middle. The caption keeps 4 units of its own.
 - **`Screen`'s fonts:** `MenuFont`, `HintFont`, `IconFont`, `MessageFont` and `CaptionFont` are Windows' own, at 96 DPI. Writing to
   them changes nothing on the screen.
+- **`TStyleColor`:** `Vcl.Styles` has another type of that name. In a unit with both, write `Vcl.Themes.TStyleColor`. The names
+  `scEdit`, `scWindow` and so on need nothing.
 
 ## Names that are words of the language
 
