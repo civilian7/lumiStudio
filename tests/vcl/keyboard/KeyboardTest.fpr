@@ -10,7 +10,8 @@ uses
   LumiTests,
   DatePickerKeyTests,
   CellEditorKeyTests,
-  SearchTagKeyTests;
+  SearchTagKeyTests,
+  FormKeyTests;
 {$ENDREGION}
 
 begin

@@ -332,6 +332,7 @@ type
     // Task 2 — 포커스/타이머/키보드/마우스 핸들러
     procedure WMTimer(var AMsg: TWMTimer); message WM_TIMER;
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
+    procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
 
     // Task 5 — IME 메시지 핸들러 + 호환 shim
     /// <summary>키보드 레이아웃이 바뀌면 모드를 다시 건다(Vcl.Edit 와 같은 사정).</summary>
@@ -720,7 +721,7 @@ type
     ///   주의: 기본이 False 인 이유: 메모가 폼의 여러 칸 중 하나일 때 Tab 이 갇히면 키보드로 다음 칸에
     ///   갈 길이 없다. 코드·표를 편집하는 메모만 켠다.
     ///   구현은 <c>WM_GETDLGCODE</c> 의 <c>DLGC_WANTTAB</c> 이다 — VCL 이 Tab 을 폼 이동으로 돌릴지 이 비트로
-    ///   묻는다. Enter 는 여전히 메모가 받는다(<c>DLGC_WANTALLKEYS</c> 는 그대로).
+    ///   묻는다. Enter 는 여전히 메모가 받는다(<see cref="WantReturns"/>). Esc 는 대화상자의 취소 단추로 간다.
     /// </remarks>
     /// <summary>끄면 Enter 는 대화상자의 기본 단추로 가고, 줄은 Ctrl+Enter 로 바꾼다.</summary>
     property WantReturns: Boolean read FWantReturns write FWantReturns default True;
@@ -1013,14 +1014,25 @@ end;
 
 procedure TCustomMemo.WMGetDlgCode(var AMsg: TWMGetDlgCode);
 begin
-  // 방향키·문자·Enter 등을 직접 받는다. DLGC_WANTALLKEYS 가 없으면 다이얼로그 매니저가
-  // Enter 를 가로채(기본 버튼) KeyDown 까지 오지 않는다.
+  // 방향키·문자를 직접 받는다. Enter 는 CMWantSpecialKey 가 답한다 — DLGC_WANTALLKEYS 는 Enter 와 함께 Esc 까지
+  // 가져와, 메모에 있으면 대화상자를 Esc 로 닫지 못하고 WantReturns 를 꺼도 Enter 가 기본 단추로 가지 못한다.
   // 주의: Tab 은 WantTabs 일 때만 — VCL(TWinControl.CNKeyDown)은 Tab 에 대해 DLGC_WANTTAB 비트만 보고
-  //   포커스 이동(CM_DIALOGKEY)으로 돌릴지 정한다. DLGC_WANTALLKEYS 는 그 판정에 끼지 않는다.
-  AMsg.Result := DLGC_WANTARROWS or DLGC_WANTCHARS or DLGC_WANTALLKEYS;
+  //   포커스 이동(CM_DIALOGKEY)으로 돌릴지 정한다.
+  AMsg.Result := DLGC_WANTARROWS or DLGC_WANTCHARS;
   if FWantTabs then
   begin
     AMsg.Result := AMsg.Result or DLGC_WANTTAB;
+  end;
+end;
+
+procedure TCustomMemo.CMWantSpecialKey(var AMsg: TWMKey);
+begin
+  inherited;
+
+  { Ctrl+Enter 는 WantReturns 를 꺼도 줄을 바꾼다 }
+  if (AMsg.CharCode = VK_RETURN) and (FWantReturns or (GetKeyState(VK_CONTROL) < 0)) then
+  begin
+    AMsg.Result := 1;
   end;
 end;
 

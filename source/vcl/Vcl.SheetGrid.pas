@@ -42,6 +42,8 @@ type
   TSheetInput = class(TMemo)
   strict private
     FGrid: TSheetGrid;
+    { Esc gives up the cell's edit, before a dialog's cancel button }
+    procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
   protected
     procedure WndProc(var AMessage: TMessage); override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
@@ -434,6 +436,13 @@ procedure TSheetInput.SetWhole(const AText: string);
 begin
   Text := AText;
   SelStart := Length(Text);
+end;
+
+procedure TSheetInput.CMWantSpecialKey(var AMsg: TWMKey);
+begin
+  inherited;
+  if AMsg.CharCode = VK_ESCAPE then
+    AMsg.Result := 1;
 end;
 
 procedure TSheetInput.WndProc(var AMessage: TMessage);
