@@ -39,6 +39,11 @@ type
     function Add(const ATitle: string): HWND; overload;
     function Add(const ATitle: string; ALeft, ATop, AWidth, AHeight: Integer): HWND; overload;
     procedure Remove(AChild: HWND);
+    /// <summary>
+    ///   Makes the frame the active window of this thread again if something took that away. Windows activates the
+    ///   next child after minimizing the active one only when the frame is the active window.
+    /// </summary>
+    procedure TakeActive;
     procedure Resize(AWidth, AHeight: Integer);
     /// <summary>Lets Windows do what it posts to itself (the scroll bars are worked out that way).</summary>
     procedure Pump;
@@ -93,6 +98,10 @@ type
     property Frame: HWND read FFrame;
   end;
 
+var
+  { what reached the children of the reference and can change which one is active, since it was last emptied }
+  ChildMessages: string;
+
 implementation
 
 const
@@ -116,8 +125,27 @@ begin
     Result := DefFrameProcW(AWindow, Client, AMessage, AWParam, ALParam);
 end;
 
+function WindowText(AWindow: HWND): string;
+var
+  Buffer: array[0..255] of WideChar;
+begin
+  var Length := GetWindowTextW(AWindow, @Buffer[0], 256);
+  SetString(Result, PWideChar(@Buffer[0]), Length);
+end;
+
 function ChildProc(AWindow: HWND; AMessage: Cardinal; AWParam: WPARAM; ALParam: LPARAM): LRESULT; stdcall;
 begin
+  case AMessage of
+    WM_SETFOCUS, WM_KILLFOCUS, WM_CHILDACTIVATE, WM_MDIACTIVATE, WM_SIZE, WM_SYSCOMMAND, WM_NCACTIVATE, WM_MOUSEACTIVATE,
+    WM_SHOWWINDOW, WM_WINDOWPOSCHANGING:
+      begin
+        var Flags := '';
+        if AMessage = WM_WINDOWPOSCHANGING then
+          Flags := ' flags ' + IntToHex(PWindowPos(ALParam).flags, 4);
+        var Sender := if InSendMessageEx(nil) <> 0 then ' from another thread' else '';
+        ChildMessages := ChildMessages + Format('%s: %.4x %x%s%s; ', [WindowText(AWindow), AMessage, AWParam, Flags, Sender]);
+      end;
+  end;
   Result := DefMDIChildProcW(AWindow, AMessage, AWParam, ALParam);
 end;
 
@@ -215,6 +243,12 @@ begin
     SetActiveWindow(FActiveBefore);
   FChildren.Free;
   inherited Destroy;
+end;
+
+procedure TWinMdi.TakeActive;
+begin
+  if GetActiveWindow <> FFrame then
+    SetActiveWindow(FFrame);
 end;
 
 procedure TWinMdi.Resize(AWidth, AHeight: Integer);
@@ -406,11 +440,8 @@ begin
 end;
 
 function TWinMdi.FrameTitle: string;
-var
-  Buffer: array[0..255] of WideChar;
 begin
-  var Length := GetWindowTextW(FFrame, @Buffer[0], 256);
-  SetString(Result, PWideChar(@Buffer[0]), Length);
+  Result := WindowText(FFrame);
 end;
 
 function TWinMdi.WindowMenuItems: string;

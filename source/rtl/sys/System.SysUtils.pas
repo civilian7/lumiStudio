@@ -837,6 +837,18 @@ Function FormatFloat(Const Format : String; Value : Extended; Const FormatSettin
 function FormatCurr(const Format: string; Value: Currency): string;
 Function FormatCurr(const Format: string; Value: Currency; Const FormatSettings: TFormatSettings): string;
 
+{ A decimal number by a format of FormatFloat, to its last digit: ADigits (no point, no sign) times ten to AExponent.
+  FormatCurr, FormatBCD and TDecimal.Format write with it.
+  Halves are rounded away from zero, by the digits given: 1.005 with 0.00 is 1.01 (FormatFloat has a Double, a little
+  less than 1.005, and writes 1.00). The section is that of the number before it is rounded: -0.004 with 0.00;(0.00)
+  is (0.00). Without a section of its own a number rounded to nothing has no sign: 0.00. An empty format writes all the
+  digits, never an exponent. }
+function FormatDecimalDigits(const AFormat, ADigits: string; AExponent: Integer; ANegative: Boolean;
+  const ASettings: TFormatSettings): string; overload;
+{ the same, with ACount digits at ADigits }
+function FormatDecimalDigits(const AFormat: string; ADigits: PChar; ACount, AExponent: Integer; ANegative: Boolean;
+  const ASettings: TFormatSettings): string; overload;
+
 function StrToBool(const S: string): Boolean;
 function StrToBool(const S: string; Const FormatSettings: TFormatSettings): Boolean;
 function BoolToStr(B: Boolean;UseBoolStrs:Boolean=False): string;
@@ -11314,9 +11326,382 @@ begin
   Result:=FormatFloat(Format,Value,DefaultFormatSettings);
 end;
 
-Function FormatCurr(const Format: string; Value: Currency; Const FormatSettings: TFormatSettings): string;
+type
+  TNumberFormat = record
+    { the section: 0-based places in the format, the end not included }
+    First, Last: Integer;
+    { placeholders before and after the point }
+    Whole, Fraction: Integer;
+    { from this many places before the point on a missing digit is a 0; the same after the point }
+    WholeZeros, FractionZeros: Integer;
+    Grouped, Scientific: Boolean;
+    ExponentDigits: Integer;
+  end;
+
+{ the section of AFormat with this number, from 0 (above, below, nothing); False: there is none, or it is empty }
+function FindFormatSection(const AFormat: string; ANumber: Integer; out ASection: TNumberFormat): Boolean;
+var
+  Quote, Current: Char;
+  I, Number, Start: Integer;
 begin
-  Result := FormatFloat(Format, Value,FormatSettings);
+  ASection := Default(TNumberFormat);
+  Quote := #0;
+  Number := 0;
+  Start := 0;
+  for I := 0 to Length(AFormat) do
+  begin
+    Current := #0;
+    if I < Length(AFormat) then
+      Current := AFormat[I + 1];
+    if (I < Length(AFormat)) and (Quote <> #0) then
+    begin
+      if Current = Quote then
+        Quote := #0;
+    end
+    else if (Current = '"') or (Current = '''') then
+      Quote := Current
+    else if (I = Length(AFormat)) or (Current = ';') then
+    begin
+      if Number = ANumber then
+      begin
+        ASection.First := Start;
+        ASection.Last := I;
+        Exit(I > Start);
+      end;
+      Inc(Number);
+      Start := I + 1;
+    end;
+  end;
+  Result := False;
+end;
+
+procedure ReadFormatSection(const AFormat: string; var ASection: TNumberFormat);
+var
+  Quote, Current: Char;
+  PastPoint: Boolean;
+  I: Integer;
+begin
+  Quote := #0;
+  PastPoint := False;
+  I := ASection.First;
+  while I < ASection.Last do
+  begin
+    Current := AFormat[I + 1];
+    if Quote <> #0 then
+    begin
+      if Current = Quote then
+        Quote := #0;
+    end
+    else
+      case Current of
+        '"', '''':
+          Quote := Current;
+        '.':
+          PastPoint := True;
+        ',':
+          ASection.Grouped := True;
+        '0', '#':
+          if PastPoint then
+          begin
+            Inc(ASection.Fraction);
+            if Current = '0' then
+              ASection.FractionZeros := ASection.Fraction;
+          end
+          else
+          begin
+            Inc(ASection.Whole);
+            if ASection.WholeZeros > 0 then
+              Inc(ASection.WholeZeros)
+            else if Current = '0' then
+              ASection.WholeZeros := 1;
+          end;
+        'e', 'E':
+          begin
+            { E+0 and E-0; anything else after an E is written as it is }
+            Inc(I);
+            if I + 1 < ASection.Last then
+            begin
+              ASection.Scientific := (AFormat[I + 1] = '+') or (AFormat[I + 1] = '-');
+              if ASection.Scientific then
+                while (I + 1 < ASection.Last) and (AFormat[I + 2] = '0') do
+                begin
+                  Inc(ASection.ExponentDigits);
+                  Inc(I);
+                end;
+            end;
+          end;
+      end;
+    Inc(I);
+  end;
+  if ASection.ExponentDigits > 4 then
+    ASection.ExponentDigits := 4;
+end;
+
+{ ADigits stand after the point, moved by APoint: 0.ADigits * 10^APoint. ACount of them are kept, from AFirst on. They are
+  rounded in ABuffer when it is enough, in AText when not }
+procedure RoundDigits(var ADigits: PChar; var ACount, APoint: Integer; AKept: Integer; ABuffer: PChar; ARoom: Integer;
+  var AText: string);
+var
+  Up: Boolean;
+begin
+  if AKept < ACount then
+  begin
+    Up := (AKept >= 0) and (ADigits[AKept] >= '5');
+    if AKept < 0 then
+      AKept := 0;
+    ACount := AKept;
+    if Up then
+    begin
+      while (ACount > 0) and (ADigits[ACount - 1] = '9') do
+        Dec(ACount);
+      if ACount >= ARoom then
+      begin
+        SetLength(AText, ACount);
+        ABuffer := PChar(AText);
+      end;
+      if ACount > 0 then
+      begin
+        Move(ADigits^, ABuffer^, ACount * SizeOf(Char));
+        ABuffer[ACount - 1] := Char(Ord(ABuffer[ACount - 1]) + 1);
+      end
+      else
+      begin
+        ABuffer[0] := '1';
+        ACount := 1;
+        Inc(APoint);
+      end;
+      ADigits := ABuffer;
+    end;
+  end;
+  while (ACount > 0) and (ADigits[ACount - 1] = '0') do
+    Dec(ACount);
+end;
+
+function FormatDecimalDigits(const AFormat: string; ADigits: PChar; ACount, AExponent: Integer; ANegative: Boolean;
+  const ASettings: TFormatSettings): string;
+const
+  Room = 256;
+var
+  Section: TNumberFormat;
+  { what is written, and what it is written with: no memory is asked for but that of the result }
+  Buffer, Rounding: array[0..Room - 1] of Char;
+  Long, LongRounding: string;
+  Text, Mask: PChar;
+  Written, Needed: Integer;
+  { the place before the point the next digit has, 0 and below: after it }
+  Place: Integer;
+  Separator, Quote, Current, Sign: Char;
+  Point, Number, Before, Shift, Extra, I, Index, Power, Kept: Integer;
+  PowerDigits: string;
+
+  procedure Put(AChar: Char); inline;
+  begin
+    Text[Written] := AChar;
+    Inc(Written);
+  end;
+
+  { a placeholder at Place has something to write }
+  function PutsZero(AIndex: Integer): Boolean; inline;
+  begin
+    if Place > 0 then
+      Result := (Place <= Before) or (Place <= Section.WholeZeros)
+    else
+      Result := (AIndex <= ACount) or (1 - Place <= Section.FractionZeros);
+  end;
+
+  procedure PutDigit(ADigit: Char);
+  begin
+    if Place = 0 then
+      Put(ASettings.DecimalSeparator);
+    Put(ADigit);
+    Dec(Place);
+    if (Separator <> #0) and (Place > 0) and (Place mod 3 = 0) then
+      Put(Separator);
+  end;
+
+  procedure Reserve(ACount: Integer);
+  begin
+    Text := @Buffer[0];
+    if ACount > Room then
+    begin
+      SetLength(Long, ACount);
+      Text := PChar(Long);
+    end;
+  end;
+
+begin
+  { 0.Digits * 10^Point, without zeros at either end }
+  while (ACount > 0) and (ADigits^ = '0') do
+  begin
+    Inc(ADigits);
+    Dec(ACount);
+  end;
+  Point := ACount + AExponent;
+  RoundDigits(ADigits, ACount, Point, ACount, @Rounding[0], Room, LongRounding);
+  Written := 0;
+
+  Number := 0;
+  if ACount = 0 then
+    Number := 2
+  else if ANegative then
+    Number := 1;
+  if not FindFormatSection(AFormat, Number, Section) then
+  begin
+    Number := 0;
+    if not FindFormatSection(AFormat, 0, Section) then
+    begin
+      { no format: the number }
+      if ACount = 0 then
+        Exit('0');
+      Reserve(ACount + Abs(Point) + 3);
+      if ANegative then
+        Put('-');
+      if Point <= 0 then
+      begin
+        Put('0');
+        Put(ASettings.DecimalSeparator);
+        for I := Point to -1 do
+          Put('0');
+      end;
+      for I := 0 to ACount - 1 do
+      begin
+        if (I = Point) and (I > 0) then
+          Put(ASettings.DecimalSeparator);
+        Put(ADigits[I]);
+      end;
+      for I := ACount to Point - 1 do
+        Put('0');
+      SetString(Result, Text, Written);
+      Exit;
+    end;
+  end;
+
+  ReadFormatSection(AFormat, Section);
+  if ACount = 0 then
+    Point := 0;
+  Kept := Section.Fraction + Point;
+  if Section.Scientific then
+    Kept := Section.Fraction + Section.Whole;
+  RoundDigits(ADigits, ACount, Point, Kept, @Rounding[0], Room, LongRounding);
+  if ACount = 0 then
+    Point := 0;
+
+  { how far the digits go before the point; those the format has no place for come with its first }
+  Before := 0;
+  if Section.Scientific then
+    Before := Section.Whole
+  else if Point > 0 then
+    Before := Point;
+  Shift := 0;
+  if not Section.Scientific then
+    Shift := Before - Point;
+  Place := Section.Whole;
+  if Before > Place then
+    Place := Before;
+  Extra := Place - Section.Whole;
+  Separator := #0;
+  if Section.Grouped then
+    Separator := ASettings.ThousandSeparator;
+
+  { every letter of the section, a separator with each digit, and the sign, the point and an exponent }
+  Needed := (Section.Last - Section.First) + 2 * (Place + Section.Fraction) + 24;
+  Reserve(Needed);
+  if ANegative and (Number = 0) and (ACount > 0) then
+    Put('-');
+
+  Mask := PChar(AFormat);
+  Quote := #0;
+  I := Section.First;
+  while I < Section.Last do
+  begin
+    Current := Mask[I];
+    if Quote <> #0 then
+    begin
+      if Current = Quote then
+        Quote := #0
+      else
+        Put(Current);
+    end
+    else
+      case Current of
+        '"', '''':
+          Quote := Current;
+        '.', ',':
+          ;
+        '0', '#':
+          repeat
+            { the digit of this place, from 1 }
+            Index := Before - Place + 1 - Shift;
+            if (Place <= Before) and (Index >= 1) and (Index <= ACount) then
+              PutDigit(ADigits[Index - 1])
+            else if PutsZero(Index) then
+              PutDigit('0')
+            else
+              Dec(Place);
+            Dec(Extra);
+          until Extra < 0;
+        'e', 'E':
+          begin
+            Put(Current);
+            Inc(I);
+            if I < Section.Last then
+            begin
+              Sign := Mask[I];
+              if not Section.Scientific then
+                Put(Sign)
+              else if (Sign = '+') or (Sign = '-') then
+              begin
+                Power := 0;
+                if ACount > 0 then
+                  Power := Point - Section.Whole;
+                if Power < 0 then
+                  Put('-')
+                else if Sign = '+' then
+                  Put('+');
+                PowerDigits := IntToStr(Abs(Power));
+                for Index := Length(PowerDigits) + 1 to Section.ExponentDigits do
+                  Put('0');
+                for Index := 1 to Length(PowerDigits) do
+                  Put(PowerDigits[Index]);
+                while (I + 1 < Section.Last) and (Mask[I + 1] = '0') do
+                  Inc(I);
+              end;
+            end;
+          end;
+      else
+        Put(Current);
+      end;
+    Inc(I);
+  end;
+  SetString(Result, Text, Written);
+end;
+
+function FormatDecimalDigits(const AFormat, ADigits: string; AExponent: Integer; ANegative: Boolean;
+  const ASettings: TFormatSettings): string;
+begin
+  Result := FormatDecimalDigits(AFormat, PChar(ADigits), Length(ADigits), AExponent, ANegative, ASettings);
+end;
+
+Function FormatCurr(const Format: string; Value: Currency; Const FormatSettings: TFormatSettings): string;
+var
+  Scaled: Int64;
+  Rest: UInt64;
+  Digits: array[0..23] of Char;
+  First: Integer;
+begin
+  { by its digits: as a Double an amount of more than 15 is another one }
+  Scaled := PInt64(@Value)^;
+  Rest := UInt64(Scaled);
+  if Scaled < 0 then
+    Rest := UInt64(not Scaled) + 1;
+  First := Length(Digits);
+  while Rest > 0 do
+  begin
+    Dec(First);
+    Digits[First] := Char(Ord('0') + Rest mod 10);
+    Rest := Rest div 10;
+  end;
+  Result := FormatDecimalDigits(Format, @Digits[First], Length(Digits) - First, -4, Scaled < 0, FormatSettings);
 end;
 
 function FormatCurr(const Format: string; Value: Currency): string;

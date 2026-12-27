@@ -15,6 +15,8 @@ uses
 type
   TBevelShape = (bsBox, bsFrame, bsTopLine, bsBottomLine, bsLeftLine, bsRightLine, bsSpacer);
   TBevelStyle = (bsLowered, bsRaised);
+  { Delphi's: what a TSplitter's MinSize takes }
+  NaturalNumber = 1..High(Integer);
 
 { Delphi's: a frame of Width lines along the inside of Rect on a GDI canvas - the left and top ones in TopColor,
   the right and bottom ones in BottomColor - and Rect made smaller by what was drawn. }

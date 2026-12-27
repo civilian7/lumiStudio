@@ -65,7 +65,7 @@ type
     /// <summary>Windows Hello 다이얼로그를 띄워 사용자 동의(지문·얼굴·PIN)를 받는다. 다이얼로그가
     ///   끝날 때까지 대기한다(메시지 펌프 유지). 성공 시 ucrVerified.</summary>
     /// <param name="AMessage">다이얼로그에 표시할 안내 문구(예: '로그인하려면 인증하세요').</param>
-    /// <param name="AWindow">동의 다이얼로그를 연결할 창 핸들. 0 이면 현재 활성 창(GetActiveWindow).</param>
+    /// <param name="AWindow">동의 다이얼로그를 연결할 창 핸들. 0 이면 대화상자의 주인 창(System.DialogOwner), 그것도 없으면 활성 창.</param>
     /// <returns>검증 결과. 미지원/오류는 ucrNotSupported/ucrError.</returns>
     class function Verify(const AMessage: string; AWindow: HWND = 0): TUserConsentResult;
   end;
@@ -75,6 +75,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  System.DialogOwner,
   Winapi.Messages,
   Winapi.WinRT,
   System.Win.WinRT,
@@ -330,7 +331,7 @@ begin
       Exit(ucrNotSupported);
     end;
 
-    var LWin := AWindow;
+    var LWin := OwnerForDialog(AWindow);
     if LWin = 0 then
     begin
       LWin := GetActiveWindow;

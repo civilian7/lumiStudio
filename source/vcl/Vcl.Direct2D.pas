@@ -2318,6 +2318,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.UITypes,
+  Vcl.CanvasWalk,
   // Screen.PixelsPerInch — 측정용 캔버스의 기본 배율 (FPC: SC 는 DIP 라 96)
   System.Generics.Defaults,
   // TEqualityComparer — 레이아웃 캐시 키 비교자
@@ -3051,6 +3052,7 @@ function TD2DCanvas.Drawn: PDrawnTarget;
 begin
   if CanvasFramesPending <> 0 then
     SettleCanvasFrames(Pointer(FTarget));
+  FrameTouched := True;
   Result := @FTarget;
 end;
 
@@ -3065,6 +3067,7 @@ function TD2DCanvas.GetRenderTarget: ID2D1RenderTarget;
 begin
   if CanvasFramesPending <> 0 then
     SettleCanvasFrames(Pointer(FPrimaryTarget));
+  FrameTouched := True;
   Result := FPrimaryTarget;
 end;
 
@@ -8749,6 +8752,7 @@ begin
     if LOwned then
     begin
       LSrc.PixelFormat := pf32bit;
+      LSrc.Canvas.Brush.Style := bsClear;   { 새 비트맵의 흰 바탕이 아니라 0(투명)에서 시작한다 }
       LSrc.SetSize(ABitmap.Width, ABitmap.Height);
       LSrc.Canvas.Draw(0, 0, ABitmap);
     end;
@@ -8801,6 +8805,7 @@ begin
     if LOwned then
     begin
       LSrc.PixelFormat := pf32bit;
+      LSrc.Canvas.Brush.Style := bsClear;   { 새 비트맵의 흰 바탕이 아니라 0(투명)에서 시작한다 }
       LSrc.SetSize(ABitmap.Width, ABitmap.Height);
       LSrc.Canvas.Draw(0, 0, ABitmap);
     end;

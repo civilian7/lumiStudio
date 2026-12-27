@@ -13,22 +13,34 @@ interface
 
 {$REGION 'uses'}
 uses
-  Classes,
-  SysUtils;
+  System.SysUtils,
+  System.Classes,
+  System.UITypes,
+  System.Actions;
 {$ENDREGION}
 
 type
-  TShortCut = Classes.TShortCut;
+  TShortCut = System.Classes.TShortCut;
   TShortCutList = TStringList;
-  TImageIndex = type Integer;
-  TImageName = type string;
-  THelpType = (htKeyword, htContext);
-  THelpContext = -MaxLongint..MaxLongint;
-  TActionListState = (asNormal, asSuspended, asSuspendedEnabled);
+  { the types of the units Delphi has them in, not others of the same name }
+  TImageIndex = System.UITypes.TImageIndex;
+  TImageName = System.UITypes.TImageName;
+  THelpType = System.Classes.THelpType;
+  THelpContext = System.Classes.THelpContext;
+  TActionListState = System.Actions.TActionListState;
 
+const
+  { an alias of an enumeration does not bring its values along }
+  htKeyword = System.Classes.htKeyword;
+  htContext = System.Classes.htContext;
+  asNormal = System.Actions.asNormal;
+  asSuspended = System.Actions.asSuspended;
+  asSuspendedEnabled = System.Actions.asSuspendedEnabled;
+
+type
   TCustomActionList = class;
 
-  THintEvent = procedure(var HintStr: string; var CanShow: Boolean) of object;
+  THintEvent = System.Classes.THintEvent;
 
   TContainedAction = class(TBasicAction)
   private

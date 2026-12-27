@@ -35,6 +35,7 @@ implementation
 uses
   System.SysUtils,
   System.Generics.Collections,
+  System.DialogOwner,
   Winapi.Windows,
   Win32.System.Ole,   // CF_UNICODETEXT
   System.Log;
@@ -302,7 +303,7 @@ begin
   if (argc >= 1) and not TryArgStr(ctx, ArgAt(argv, 0), LMsg) then
     Exit(JS_EXCEPTION);
 
-  MessageBoxW(0, PWideChar(LMsg), 'Script', MB_OK or MB_ICONINFORMATION);
+  MessageBoxW(OwnerForDialog, PWideChar(LMsg), 'Script', MB_OK or MB_ICONINFORMATION);
   Result := JS_UNDEFINED;
 end;
 
@@ -314,7 +315,7 @@ begin
   if (argc >= 1) and not TryArgStr(ctx, ArgAt(argv, 0), LMsg) then
     Exit(JS_EXCEPTION);
 
-  Result := JS_NewBool(ctx, MessageBoxW(0, PWideChar(LMsg), 'Script', MB_YESNO or MB_ICONQUESTION) = IDYES);
+  Result := JS_NewBool(ctx, MessageBoxW(OwnerForDialog, PWideChar(LMsg), 'Script', MB_YESNO or MB_ICONQUESTION) = IDYES);
 end;
 
 // ---------------------------------------------------------------------------

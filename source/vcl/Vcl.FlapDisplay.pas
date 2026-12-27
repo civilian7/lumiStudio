@@ -129,8 +129,6 @@ type
     FRolling: Boolean;
     FSeamColor: TColor;
     FTarget: TArray<Char>;
-    { 주의: <c>Text</c> 의 캐시 — 주인은 <c>TControl.Text</c>, 갱신은 <c>CMTextChanged</c> 뿐. }
-    FText: string;
     FTileGap: Integer;
     FTileHeight: Integer;
     FTileWidth: Integer;
@@ -149,7 +147,6 @@ type
     function  StepChar(const ACur, ATarget: Char): Char;
     procedure AdvancePhases(out AChanged: Boolean);
     procedure ApplyTargets(const ATarget: string; AAnimate: Boolean);
-    procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
     procedure DoTimer(Sender: TObject);
     procedure DrawFace(const AMetrics: TFlapMetrics; AX, AY: Integer; AChar: Char);
     procedure DrawTile(const AMetrics: TFlapMetrics; AX, AY: Integer; const ACur, ANext: Char; APhase: Single);
@@ -173,6 +170,7 @@ type
     function  IsFlapSetStored: Boolean;
     function  IsTimeFormatStored: Boolean;
   protected
+    procedure CaptionChanged; override;
     procedure Loaded; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   public
@@ -638,7 +636,7 @@ begin
     Exit;
   end;
 
-  Result := FText;
+  Result := Text;
   if FDigits > 0 then
   begin
     if Length(Result) > FDigits then
@@ -844,11 +842,10 @@ begin
   Invalidate;
 end;
 
-procedure TFlapDisplay.CMTextChanged(var AMsg: TMessage);
+procedure TFlapDisplay.CaptionChanged;
 begin
   inherited;
 
-  FText := Text;
   var LUIANew := UIAValue;
   NotifyUIAProperty(UIA_ValueValuePropertyId, FUIAValueLast, LUIANew);
   FUIAValueLast := LUIANew;

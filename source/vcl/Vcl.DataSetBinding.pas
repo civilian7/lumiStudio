@@ -21,7 +21,8 @@ uses
   System.Hash,
   Data.DB,
   Vcl.DBCtrls,
-  System.DataBinding;
+  System.DataBinding,
+  System.Decimals;
 {$ENDREGION}
 
 type
@@ -33,7 +34,7 @@ type
   ///   들고 있고 해제하지 않는다. 인터페이스라 참조 카운팅이 도는데, 링크까지 소유하면
   ///   해제 순서가 두 곳에서 정해져 이중 해제가 난다.
   /// </remarks>
-  TDataSetFieldBinding = class(TInterfacedObject, IFieldBinding)
+  TDataSetFieldBinding = class(TInterfacedObject, IFieldBinding, IDecimalFieldBinding)
   private
     FDataLink: TFieldDataLink;
     /// <summary>바인딩된 필드. 미바인딩이면 nil.</summary>
@@ -66,6 +67,8 @@ type
     function  GetAsFloat: Double;
     /// <summary>수정할 수 있는 연결 필드에 배정밀도 실수 값을 쓴다.</summary>
     procedure SetAsFloat(const AValue: Double);
+    /// <summary>수정할 수 있는 필드에 십진수를 자릿수 그대로 쓴다. 필드가 담지 못하는 수는 예외다.</summary>
+    procedure SetAsDecimal(const AValue: TDecimal);
     /// <summary>연결된 필드의 값을 불리언으로 읽는다. 필드가 없거나 Null 이면 False.</summary>
     function  GetAsBoolean: Boolean;
     /// <summary>수정할 수 있는 연결 필드에 불리언 값을 쓴다.</summary>
@@ -121,7 +124,7 @@ type
   ///   이, "편집 중에는 다른 행으로 옮기지 않는다"는 <c>EnsureRow</c> 가 맡는다. 셋 다 실제
   ///   버그를 고친 흔적이라 어느 하나라도 빠지면 회귀한다.</para>
   /// </remarks>
-  TDataSetCursor = class(TInterfacedObject, IDataCursor)
+  TDataSetCursor = class(TInterfacedObject, IDataCursor, IDecimalCursor)
   private
     FDataSet: TDataSet;
     /// <summary>스캔 중첩 깊이. 안쪽 <c>EndScan</c> 이 바깥 스캔을 끝내지 않게 한다.</summary>
@@ -173,6 +176,14 @@ type
     function  GetValue(AField: Integer): Variant;
     /// <summary>지정한 0-based 행으로 이동해 필드의 표시 문자열을 읽는다. 이동할 수 없거나 필드가 없으면 빈 문자열.</summary>
     function  GetAsStringAt(ARecNo, AField: Integer): string;
+    /// <summary>정수, 금액, 십진 필드면 True.</summary>
+    function  IsDecimalField(AField: Integer): Boolean;
+    /// <summary>실수 필드면 True.</summary>
+    function  IsRealField(AField: Integer): Boolean;
+    /// <summary>지정한 0-based 행의 값을 십진수로 읽는다. Null 이거나 이동할 수 없으면 False.</summary>
+    function  TryGetDecimalAt(ARecNo, AField: Integer; out AValue: TDecimal): Boolean;
+    /// <summary>현재 행의 값을 십진수로 읽는다. Null 이면 False.</summary>
+    function  TryGetDecimal(AField: Integer; out AValue: TDecimal): Boolean;
     /// <summary>지정한 0-based 행으로 이동해 필드가 Null 인지 확인한다. 이동할 수 없거나 필드가 없으면 True.</summary>
     function  IsNullAt(ARecNo, AField: Integer): Boolean;
     /// <summary>데이터셋 상태를 비활성·탐색·편집·삽입으로 구분해 돌려준다.</summary>
@@ -201,7 +212,7 @@ type
   ///   <see cref="CommitRecord"/> 는 <b><c>Post</c> 하지 않는다</b> — 셀 하나를 확정하는 것이
   ///   레코드를 확정하는 것은 아니고, 행 이탈 시점을 정하는 것은 그리드의 몫이다.</para>
   /// </remarks>
-  TDataSetRowBinding = class(TInterfacedObject, IFieldBinding)
+  TDataSetRowBinding = class(TInterfacedObject, IFieldBinding, IDecimalFieldBinding)
   private
     FDataSet: TDataSet;
     /// <summary>고정된 0-based 행 번호.</summary>
@@ -249,6 +260,8 @@ type
     function  GetAsFloat: Double;
     /// <summary>대상 행을 편집할 수 있으면 필드에 배정밀도 실수 값을 바로 쓴다.</summary>
     procedure SetAsFloat(const AValue: Double);
+    /// <summary>수정할 수 있는 필드에 십진수를 자릿수 그대로 쓴다. 필드가 담지 못하는 수는 예외다.</summary>
+    procedure SetAsDecimal(const AValue: TDecimal);
     /// <summary>대상 행으로 이동해 필드 값을 불리언으로 읽는다. 필드를 읽을 수 없거나 Null 이면 False.</summary>
     function  GetAsBoolean: Boolean;
     /// <summary>대상 행을 편집할 수 있으면 필드에 불리언 값을 바로 쓴다.</summary>
@@ -528,6 +541,18 @@ begin
   if not TryISO8601ToDate(LText, Result, False) then
   begin
     Result := StrToDateTimeDef(LText, 0);
+  end;
+end;
+
+procedure FieldSetDecimal(AField: TField; const AValue: TDecimal);
+begin
+  if AField is TNumericField then
+  begin
+    AField.AsDecimal := AValue;
+  end
+  else
+  begin
+    AField.AsFloat := AValue.ToDouble;
   end;
 end;
 
@@ -821,6 +846,36 @@ begin
   Result := GetAsString(AField);
 end;
 
+function TDataSetCursor.IsDecimalField(AField: Integer): Boolean;
+begin
+  var LField := FieldAt(AField);
+  Result := (LField <> nil) and (LField.DataType in [ftShortint, ftByte, ftSmallint, ftWord, ftInteger, ftLongWord,
+    ftLargeint, ftAutoInc, ftCurrency, ftBCD, ftFMTBcd]);
+end;
+
+function TDataSetCursor.IsRealField(AField: Integer): Boolean;
+begin
+  var LField := FieldAt(AField);
+  Result := (LField <> nil) and (LField.DataType in [ftFloat, ftSingle, ftExtended]);
+end;
+
+function TDataSetCursor.TryGetDecimalAt(ARecNo, AField: Integer; out AValue: TDecimal): Boolean;
+begin
+  AValue := TDecimal.Zero;
+  Result := EnsureRow(ARecNo) and TryGetDecimal(AField, AValue);
+end;
+
+function TDataSetCursor.TryGetDecimal(AField: Integer; out AValue: TDecimal): Boolean;
+begin
+  AValue := TDecimal.Zero;
+  var LField := FieldAt(AField);
+  Result := (LField <> nil) and not LField.IsNull;
+  if Result then
+  begin
+    AValue := LField.AsDecimal;
+  end;
+end;
+
 function TDataSetCursor.IsNullAt(ARecNo, AField: Integer): Boolean;
 begin
   if not EnsureRow(ARecNo) then
@@ -1092,6 +1147,15 @@ begin
   if (LField <> nil) and CanModify then
   begin
     LField.AsFloat := AValue;
+  end;
+end;
+
+procedure TDataSetFieldBinding.SetAsDecimal(const AValue: TDecimal);
+begin
+  var LField := Field;
+  if (LField <> nil) and CanModify then
+  begin
+    FieldSetDecimal(LField, AValue);
   end;
 end;
 
@@ -1420,6 +1484,16 @@ begin
   end;
 
   FieldObject.AsFloat := AValue;
+end;
+
+procedure TDataSetRowBinding.SetAsDecimal(const AValue: TDecimal);
+begin
+  if not EnsureEditing then
+  begin
+    Exit;
+  end;
+
+  FieldSetDecimal(FieldObject, AValue);
 end;
 
 function TDataSetRowBinding.GetAsBoolean: Boolean;

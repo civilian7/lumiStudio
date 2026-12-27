@@ -37,8 +37,6 @@ type
   /// </summary>
   TCustomItemGroup = class(TCustomContainer, IAccessibleControl, IErrorState, IValidatable)
   private
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <c>CMTextChanged</c> 뿐. }
-    FCaption: string;
     FCaptionAlignment: TAlignment;
     FItems: TItems;
     FColumns: Integer;
@@ -375,7 +373,7 @@ end;
 function TCustomItemGroup.TitleParams: TGroupTitleParams;
 begin
   Result := Default(TGroupTitleParams);
-  Result.Text := FCaption;
+  Result.Text := Caption;
   Result.Style := FTitleStyle;
   Result.Alignment := FCaptionAlignment;
   { 제목 글꼴 — HeaderFont 를 건드리지 않았고 Font 를 정했으면 그것. }
@@ -499,7 +497,7 @@ end;
 
 function TCustomItemGroup.UIAName: string;
 begin
-  Result := UIACaptionName(FCaption);
+  Result := UIACaptionName(Caption);
 end;
 
 function TCustomItemGroup.UIAValue: string;
@@ -812,7 +810,7 @@ begin
 
   if FRequired and (GetItemIndex < 0) then
   begin
-    var LName := StringReplace(FCaption, '&', '', [rfReplaceAll]);
+    var LName := StringReplace(Caption, '&', '', [rfReplaceAll]);
     if LName = '' then
     begin
       LName := TLabel.CaptionFor(Self);
@@ -1017,7 +1015,6 @@ procedure TCustomItemGroup.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   Invalidate;
 end;
 

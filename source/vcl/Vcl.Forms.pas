@@ -858,6 +858,8 @@ type
     property KeyPreview;
     property AlphaBlend;
     property AlphaBlendValue;
+    property TransparentColor;
+    property TransparentColorValue;
     /// <summary>정렬된 자식의 둘레에 비워 두는 폭(DIP). 캡션을 안쪽에 그리는 폼의 캡션 막대는 가장자리에 그대로 붙는다.</summary>
     /// <remarks>
     ///   주의: 델파이는 클라이언트 영역의 바깥에 이 폭을 더한다. 여기서는 폼의 <c>Width</c>·<c>Height</c> 안에서 뺀다.
@@ -970,11 +972,11 @@ type
     /// <summary>크기를 바꿀 수 있는 창인가 — 그런 창만 좌·우·아래에 보이지 않는 크기 조절 테두리를 둔다(WMNCCalcSize).</summary>
     function  IsSizableFrame: Boolean;
     procedure SetupFrameless; virtual;
-    procedure CMTextChanged(var AMessage: TMessage); message CM_TEXTCHANGED;
     procedure WMActivate(var AMessage: TWMActivate); message WM_ACTIVATE;
     procedure WMNCActivate(var AMessage: TWMNCActivate); message WM_NCACTIVATE;
     procedure WMNCCalcSize(var AMessage: TWMNCCalcSize); message WM_NCCALCSIZE;
   protected
+    procedure CaptionChanged; override;
     /// <summary>
     ///   창 테두리 색 — Windows 처럼 입력을 받는 창과 아닌 창이 다르다. 활성: 테마 토큰
     ///   <c>window.border.active</c>(없으면 <c>border.strong</c>), 비활성: <c>window.border.inactive</c>(없으면
@@ -1824,6 +1826,13 @@ end;
 function DefaultActiveHostWindow: TCustomWinForm;
 begin
   var LForm := Screen.ActiveWinForm;
+  // 다른 프로그램이 앞에 있으면 활성 창이 없다 — 사용자가 마지막에 있던 창을 고른다.
+  if not Assigned(LForm) then
+  begin
+    var LLast := FormOfWindow(DialogOwnerWindow);
+    LForm := if LLast is TCustomWinForm then TCustomWinForm(LLast) else nil;
+  end;
+
   if Assigned(LForm) then
   begin
     LForm := Vcl.WinForms.GetParentForm(LForm, True);
@@ -5096,7 +5105,7 @@ begin
   Result := BorderStyle in [bsSizeable, bsSizeToolWin];
 end;
 
-procedure TFramelessForm.CMTextChanged(var AMessage: TMessage);
+procedure TFramelessForm.CaptionChanged;
 begin
   inherited;
   if FCaptionBar <> nil then

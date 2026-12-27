@@ -98,8 +98,6 @@ type
     FArcOrigin: TKnobArcOrigin;
     FArcThickness: Integer;
     FBorderColor: TColor;
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <c>CMTextChanged</c> 뿐. }
-    FCaption: string;
     FCaptionPos: TKnobTextPos;
     FDefaultPosition: Integer;
     FDragging: Boolean;
@@ -983,7 +981,7 @@ begin
   var LLineH := D2D.TextHeight('0');
 
   var LCaptionRect := TRect.Empty;
-  if (FCaption <> '') and (FCaptionPos in [ktpTop, ktpBottom]) then
+  if (Caption <> '') and (FCaptionPos in [ktpTop, ktpBottom]) then
   begin
     if FCaptionPos = ktpTop then
     begin
@@ -1037,7 +1035,7 @@ begin
 
   if not LCaptionRect.IsEmpty then
   begin
-    D2D.DrawTextRect(LCaptionRect, FCaption, taCenter, LText);
+    D2D.DrawTextRect(LCaptionRect, Caption, taCenter, LText);
   end;
 
   if FShowValue then
@@ -1163,7 +1161,6 @@ procedure TKnob.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   Invalidate;
 end;
 
@@ -1507,7 +1504,7 @@ end;
 
 function TKnob.UIAName: string;
 begin
-  Result := FCaption;
+  Result := Caption;
   if Result = '' then
   begin
     Result := Hint;

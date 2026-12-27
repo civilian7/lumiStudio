@@ -20,6 +20,7 @@ uses
   System.IOUtils,
   System.NetEncoding,
   Data.DB,
+  Data.FmtBcd,
   Data.MemoryDataSet,
   Reporting.Expressions,
   Reporting.FunctionLibrary,
@@ -2525,6 +2526,111 @@ begin
   end;
 end;
 
+{ more digits than a Double keeps: a NUMERIC column's decimals }
+procedure CheckLongNumbers;
+
+  function Printed(const AText, AFormat: string; ARows: TReportData): string;
+  begin
+    var Document := autofree TReportDocument.Create;
+    Document.LoadFromText(Paper(10, '{''type'':''summary'',''height'':5,''items'':[{''type'':''text'',''width'':190,''height'':5,' +
+      '''text'':''@'',''format'':''~''}]}').Replace('''', '"').Replace('@', AText).Replace('~', AFormat));
+    var Engine := autofree TReportEngine.Create(Document, ARows);
+    var Pages := autofree Engine.Run;
+    Result := Trim(Pages.ToText);
+  end;
+
+begin
+  var Table := autofree TMemoryDataSet.Create(nil);
+  Table.AddField('id', ftInteger);
+  Table.AddField('amount', ftFMTBcd, 4);
+  Table.Open;
+  for var Amount in TArray<string>.Create('12345678901234567.89', '0.11', '-1000.005') do
+  begin
+    Table.Append;
+    Table.FieldByName('id').AsInteger := 1;
+    TFMTBCDField(Table.FieldByName('amount')).AsBCD := StrToBcd(Amount, TFormatSettings.Invariant);
+    Table.Post;
+  end;
+
+  var Straight := autofree TReportData.Create;
+  Straight.AddDataSet('t', Table);
+  { and once through the text of its rows, as a server is sent them }
+  var Sent := autofree TReportData.Create;
+  var Written := autofree Straight.TablesToJson;
+  Sent.AddTablesFromJson(Written);
+
+  for var Rows in TArray<TReportData>.Create(Straight, Sent) do
+  begin
+    CheckText('a sum', Printed('[SUM(t.amount)]', '', Rows), '12345678901233567.995');
+    CheckText('with a format', Printed('[SUM(t.amount)]', '#,##0.00', Rows), '12,345,678,901,233,568.00');
+    CheckText('with words in the format', Printed('[MAX(t.amount)]', '\"일금\" #,##0 \"원\"', Rows),
+      '일금 12,345,678,901,234,568 원');
+    CheckText('a sign before the currency', Printed('[-MAX(t.amount)]', '₩#,##0', Rows), '-₩12,345,678,901,234,568');
+    CheckText('the largest', Printed('[MAX(t.amount)]', '#,##0.00', Rows), '12,345,678,901,234,567.89');
+    CheckText('the smallest', Printed('[MIN(t.amount)]', '#,##0.00', Rows), '-1,000.01');
+    CheckText('in words', Printed('[KOREAN(MAX(t.amount))]', '', Rows),
+      '일경이천삼백사십오조육천칠백팔십구억일백이십삼만사천오백육십칠');
+    CheckText('rounded', Printed('[ROUND(MAX(t.amount), 1)] [ROUND(MAX(t.amount), -3)] [ROUND(MIN(t.amount), 2)]', '', Rows),
+      '12345678901234567.9 12345678901235000 -1000.01');
+    CheckText('cut', Printed('[ROUNDDOWN(MAX(t.amount), -2)] [ROUNDUP(MAX(t.amount), 0)] [FLOOR(MIN(t.amount))] ' +
+      '[CEILING(MIN(t.amount))] [TRUNC(MAX(t.amount))]', '', Rows),
+      '12345678901234500 12345678901234568 -1001 -1000 12345678901234567');
+    CheckText('divided', Printed('[ROUND(MAX(t.amount) / 1.1, 0)] [MOD(MAX(t.amount), 1000)] [DIV(MAX(t.amount), 1000)]', '',
+      Rows), '11223344455667789 567.89 12345678901234');
+    CheckText('multiplied', Printed('[MAX(t.amount) * 3]', '#,##0.00', Rows), '37,037,036,703,703,703.67');
+    CheckText('against a text', Printed('[MAX(t.amount) = `12345678901234567.89`] [MAX(t.amount) = `12345678901234567.88`]'
+      .Replace('`', ''''), '', Rows), 'true false');
+  end;
+  { a reader from before the decimals is sent numbers }
+  var Plain := autofree Straight.TablesToJson(False);
+  Check('numbers for an old reader', not Plain.ToJSON.Contains('Decimal') and Plain.ToJSON.Contains('0.11'), Plain.ToJSON);
+  Straight.Values.AddOrSetValue('price', Currency(1.005));
+  CheckText('a half goes up', Printed('[price]', '0.00', Straight), '1.01');
+  CheckText('a text''s digits', Printed('[TONUMBER(''12,345,678,901,234,567.89'') + 1]', '', Straight),
+    '12345678901234568.89');
+end;
+
+{ in a workbook a number of up to fifteen digits is one, and a longer one a text }
+procedure CheckLongNumbersInFiles;
+
+  function SheetOf(APages: TReportPages): string;
+  begin
+    var Book := autofree TBytesStream.Create;
+    TReportExcel.SaveToStream(APages, Book);
+    var Zip := autofree TZipFile.Create;
+    Book.Position := 0;
+    Zip.Open(Book, zmRead);
+    var Bytes: TBytes;
+    Zip.Read('xl/worksheets/sheet1.xml', Bytes);
+    Result := TEncoding.UTF8.GetString(Bytes);
+  end;
+
+begin
+  var Rows := autofree TReportData.Create;
+  var Table := Rows.AddTable('t');
+  Table.AddColumn('a');
+  Table.AddColumn('b');
+  Table.SetValue(Table.AddRow, 0, VarFMTBcdCreate(StrToBcd('12345678901234567.89', TFormatSettings.Invariant)));
+  Table.SetValue(0, 1, VarFMTBcdCreate(StrToBcd('1234.5', TFormatSettings.Invariant)));
+  var Document := autofree TReportDocument.Create;
+  Document.LoadFromText(Paper(10, '{''type'':''data'',''table'':''t'',''height'':5,''items'':[{''type'':''text'',''width'':60,' +
+    '''height'':5,''text'':''[a]'',''format'':''#,##0.00''},{''type'':''text'',''left'':60,''width'':60,''height'':5,' +
+    '''text'':''[b]'',''format'':''#,##0.00''}]}').Replace('''', '"'));
+  var Engine := autofree TReportEngine.Create(Document, Rows);
+  var Pages := autofree Engine.Run;
+
+  var Stream := autofree TMemoryStream.Create;
+  TReportPageFile.SaveToStream(Pages, Stream);
+  Stream.Position := 0;
+  var Read := autofree TReportPageFile.LoadFromStream(Stream);
+
+  for var Sheet in TArray<string>.Create(SheetOf(Pages), SheetOf(Read)) do
+  begin
+    Check('a long number as its text', Sheet.Contains('>12,345,678,901,234,567.89</t>'), Sheet);
+    Check('a short one as a number', Sheet.Contains('<v>1234.5</v>'), Sheet);
+  end;
+end;
+
 { several items in a cell, wherever they were put }
 procedure CheckCellContent;
 const
@@ -4308,6 +4414,8 @@ begin
   Section('cell items', CheckCellItems);
   Section('cell content', CheckCellContent);
   Section('given values', CheckGivenValues);
+  Section('long numbers', CheckLongNumbers);
+  Section('long numbers in files', CheckLongNumbersInFiles);
   Section('long merged', CheckLongMerged);
   Section('repeated columns', CheckRepeatedColumns);
   Section('show on', CheckShowOn);

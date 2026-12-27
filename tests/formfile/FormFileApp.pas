@@ -43,15 +43,18 @@ type
     FPicture: TPicture;
     FLines: TStrings;
     FRemark: string;
+    procedure SetCount(AValue: Integer);
     procedure SetPicture(AValue: TPicture);
     procedure SetLines(AValue: TStrings);
+  protected
+    procedure Loaded; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
   published
     property Text: string read FText write FText;
     property Notes: string read FNotes write FNotes;
-    property Count: Integer read FCount write FCount;
+    property Count: Integer read FCount write SetCount;
     property Ratio: Double read FRatio write FRatio;
     property Flag: Boolean read FFlag write FFlag;
     property Mode: TTestMode read FMode write FMode;
@@ -102,6 +105,30 @@ begin
   FItems := TCollection.Create(TTestItem);
   FPicture := TPicture.Create;
   FLines := TStringList.Create;
+end;
+
+var
+  { what First was told, and in which state it and its form were: L loading, R reading }
+  Steps: string = '';
+
+function StateText(AComponent: TComponent): string;
+begin
+  Result := (if csLoading in AComponent.ComponentState then 'L' else '') +
+    (if csReading in AComponent.ComponentState then 'R' else '');
+end;
+
+procedure TTestThing.SetCount(AValue: Integer);
+begin
+  FCount := AValue;
+  if Name = 'First' then
+    Steps += Format('%d:%s/%s ', [AValue, StateText(Self), StateText(Owner)]);
+end;
+
+procedure TTestThing.Loaded;
+begin
+  inherited Loaded;
+  if Name = 'First' then
+    Steps += Format('loaded:%s/%s ', [StateText(Self), StateText(Owner)]);
 end;
 
 procedure TTestThing.SetPicture(AValue: TPicture);
@@ -277,7 +304,10 @@ begin
   { the derived form: the base's form first, then its changes and additions }
   var Derived := TTestDerived.Create(nil);
   try
+    Steps := '';
     LoadRegisteredForm(Derived);
+    { Delphi 13, both files in one load: loading and reading while a file is read, Loaded once at the end }
+    Check('component states', Steps.Trim = '42:LR/R 99:LR/R loaded:/', Steps);
     var Extra := TTestThing(Derived.FindComponent('Extra'));
     Check('inherited', (Derived.First.Count = 99) and (Derived.First.Mode = tmFast) and Assigned(Extra) and
       (Extra.Text = '추가') and Assigned(Derived.Third) and (Derived.Third.Link = Derived.First),

@@ -24,7 +24,8 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  System.Classes;
+  System.Classes,
+  System.Decimals;
 {$ENDREGION}
 
 type
@@ -188,6 +189,41 @@ type
     /// <summary>관측자를 뗀다. 없는 것을 떼도 무해하다.</summary>
     /// <param name="AObserver">뗄 관측자.</param>
     procedure RemoveObserver(const AObserver: IDataObserver);
+  end;
+
+  /// <summary>
+  ///   십진수를 자릿수 그대로 받는 <see cref="IFieldBinding"/> 이 함께 구현하는 것. 없으면 <c>SetAsFloat</c> 로 쓰며,
+  ///   그때는 유효 숫자 15자리까지만 남는다.
+  /// </summary>
+  IDecimalFieldBinding = interface
+    ['{7D0A6B52-3E0F-4B1B-8C55-0E3B7A4C91D6}']
+    /// <summary>십진수 값을 쓴다. 필드가 담지 못하는 수는 예외다.</summary>
+    /// <param name="AValue">쓸 값.</param>
+    procedure SetAsDecimal(const AValue: TDecimal);
+  end;
+
+  /// <summary>
+  ///   필드의 값을 보이는 글이 아니라 수로 주는 <see cref="IDataCursor"/> 가 함께 구현하는 것. 없으면 그리드가 보이는 글을
+  ///   수로 읽는다.
+  /// </summary>
+  IDecimalCursor = interface
+    ['{5C1E8D94-7B23-4F6A-9A0D-61D2C7E3B805}']
+    /// <summary>필드의 값이 십진수인지: 정수, 금액, 십진 필드. 실수 필드는 False.</summary>
+    /// <param name="AField">0-based 필드 인덱스.</param>
+    function IsDecimalField(AField: Integer): Boolean;
+    /// <summary>필드의 값이 실수(<c>Double</c>, <c>Single</c>)인지.</summary>
+    /// <param name="AField">0-based 필드 인덱스.</param>
+    function IsRealField(AField: Integer): Boolean;
+    /// <summary>지정 행의 값. Null 이거나 읽을 수 없으면 False.</summary>
+    /// <remarks>주의: <c>GetAsStringAt</c> 처럼 현재 레코드 위치를 바꿀 수 있다.</remarks>
+    /// <param name="ARecNo">0-based 레코드 번호.</param>
+    /// <param name="AField">0-based 필드 인덱스.</param>
+    /// <param name="AValue">읽은 값.</param>
+    function TryGetDecimalAt(ARecNo, AField: Integer; out AValue: TDecimal): Boolean;
+    /// <summary>현재 레코드의 값. 편집 중인 값도 읽는다.</summary>
+    /// <param name="AField">0-based 필드 인덱스.</param>
+    /// <param name="AValue">읽은 값.</param>
+    function TryGetDecimal(AField: Integer; out AValue: TDecimal): Boolean;
   end;
 
   /// <summary>

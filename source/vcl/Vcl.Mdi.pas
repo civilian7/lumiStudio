@@ -1381,6 +1381,8 @@ begin
   Changed;
   if Assigned(AFrame.Form) then
     TFormAccess(AFrame.Form).DoHide;
+  if WasActive and not Assigned(FActive) then
+    Screen.ActiveFormChanged(GetParentForm(Self));
 end;
 
 procedure TMdiClient.FrameGone(AFrame: TMdiChildFrame);
@@ -1426,6 +1428,8 @@ begin
   UpdateBarChrome;
   Changed;
   Invalidate;
+  if WasActive and not Assigned(FActive) then
+    Screen.ActiveFormChanged(GetParentForm(Self));
 end;
 
 procedure TMdiClient.Activate(AFrame: TMdiChildFrame; AFocus: Boolean);
@@ -1491,6 +1495,8 @@ begin
     RefreshWindowMenu;
     UpdateBarChrome;
     Changed;
+    if Assigned(AFrame.Form) then
+      Screen.ActiveFormChanged(AFrame.Form);
   end;
 end;
 
@@ -2043,7 +2049,7 @@ begin
   if Assigned(FWindowMenu) then
   begin
     var Item := FWindowMenu;
-    while Assigned(Item.Parent) do
+    while Assigned(Item.Parent) and not Item.Parent.IsRoot do
       Item := Item.Parent;
 
     if Item.Collection is TMenuItems then

@@ -429,6 +429,12 @@
       "OnMouseWheelUp": {"report": "OnMouseWheel, by the sign of its delta"},
       "OldCreateOrder": {"code": true, "reads": "False"}
     },
+    "TMainMenu": {
+      "Items": {"code": true, "valueAs": "Items.Root"}
+    },
+    "TPopupMenu": {
+      "Items": {"code": true, "valueAs": "Items.Root"}
+    },
     "TMenuItem": {
       "ShortCut": {"code": true, "setAs": "ShortCutToText", "readAs": "TextToShortCut"}
     },
@@ -443,13 +449,11 @@
       "VerticalAlignment": {"to": "CaptionLayout", "values": {"taAlignTop": "pclTop", "taVerticalCenter": "pclCenter"}}
     },
     "TLabel": {
-      "Transparent": "drop",
       "Layout": {"values": {"tlTop": "svaTop", "tlCenter": "svaCenter", "tlBottom": "svaBottom"}},
       "EllipsisPosition": {"to": "Ellipsis", "values": {"epNone": "leNone", "epEndEllipsis": "leEnd", "epWordEllipsis": "leEnd", "epPathEllipsis": "lePath"}}
     },
     "TStaticText": {
-      "BorderStyle": {"dropIf": ["sbsNone"], "report": "a border in Style"},
-      "Transparent": "drop"
+      "BorderStyle": {"dropIf": ["sbsNone"], "report": "a border in Style"}
     },
     "TEdit": {
       "BorderStyle": {"dropIf": ["bsSingle"]},

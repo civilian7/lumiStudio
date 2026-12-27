@@ -39,6 +39,11 @@ uses
 type
   TCustomStatusBar = class;
 
+  /// <summary>델파이의 <c>TStatusPanelStyle</c> — <see cref="TStatusPanel.Style"/>.</summary>
+  TStatusPanelStyle = (psText, psOwnerDraw);
+  /// <summary>델파이의 <c>TStatusPanelBevel</c> — <see cref="TStatusPanel.Bevel"/>.</summary>
+  TStatusPanelBevel = (pbNone, pbLowered, pbRaised);
+
   /// <summary>
   ///   상태표시줄 표준(범용) 서비스 인터페이스. TStatusBar 가 구현하며 전역 접근자(예: SC.Status)로 노출한다.
   ///   메시지 영역과 이름 기반 패널·블링크 표시기의 표준 조작만 정의한다.
@@ -168,6 +173,8 @@ type
     FZoomDefault: Integer;
     FPanelAlign: TStatusPanelAlign;
     FShowSeparator: Boolean;
+    FStyle: TStatusPanelStyle;
+    FBevel: TStatusPanelBevel;
     FTab: Boolean;
 
     /// <summary>키보드 상태 패널이 누를 때 보낼 가상 키(0 이면 없음). <c>SetKeyboardDefaults</c> 가 정한다.</summary>
@@ -182,6 +189,10 @@ type
     procedure SetIconColor(AValue: TColor);
     procedure SetMinWidth(AValue: Integer);
     procedure SetShowSeparator(AValue: Boolean);
+    procedure SetStyle(AValue: TStatusPanelStyle);
+    procedure SetBevel(AValue: TStatusPanelBevel);
+    /// <summary>경계선을 그릴지 — <see cref="Bevel"/> 이 <c>pbLowered</c> 이고 <see cref="ShowSeparator"/> 가 켜졌을 때.</summary>
+    function  DrawsSeparator: Boolean;
     procedure SetContentOffsetY(AValue: Integer);
 
     function  GetBar: TCustomStatusBar;
@@ -359,6 +370,15 @@ type
     ///   탭 그룹(칩)처럼 구분선이 불필요한 경우 끕니다.
     /// </summary>
     property ShowSeparator: Boolean read FShowSeparator write SetShowSeparator default True;
+    /// <summary>
+    ///   칸의 테두리(델파이). <c>pbLowered</c>(기본)는 지금까지의 모양 — 칸 사이의 경계선, <c>pbNone</c> 은 경계선 없음,
+    ///   <c>pbRaised</c> 는 칸을 두르는 얇은 테두리.
+    /// </summary>
+    property Bevel: TStatusPanelBevel read FBevel write SetBevel default pbLowered;
+    /// <summary>
+    ///   <c>psOwnerDraw</c> 면 글·아이콘 대신 상태바의 <c>OnDrawPanel</c> 이 <c>Canvas</c> 에 그린다. 기본 <c>psText</c>.
+    /// </summary>
+    property Style: TStatusPanelStyle read FStyle write SetStyle default psText;
 
     /// <summary>클릭 가능한 탭(칩)이면 True. 비활성일 때도 옅은 탭 배경(tab.inactive)을 그려 탭임을 표시한다.</summary>
     property Tab: Boolean read FTab write FTab default False;
@@ -401,6 +421,10 @@ type
     /// <summary>탭 칩에 커서가 올라갔을 때의 배경.</summary>
     TabChipHot: TColor;
   end;
+
+  TStatusBar = class;
+  /// <summary>델파이의 <c>TDrawPanelEvent</c> — <c>psOwnerDraw</c> 인 칸 하나를 그린다.</summary>
+  TDrawPanelEvent = procedure(StatusBar: TStatusBar; Panel: TStatusPanel; const Rect: TRect) of object;
 
   TStatusBarClickEvent = procedure(Sender: TObject; APanelIndex: Integer) of object;
 
@@ -532,11 +556,16 @@ type
     function  CreateItems: TBarItems; override;
     function  ItemAutoWidth(const AItem: TBarItem): Boolean; override;
     procedure DispatchClick(const AItem: TBarItem); override;
+    /// <summary>
+    ///   <c>Style = psOwnerDraw</c> 인 칸 하나를 <c>Canvas</c> 에 그린다. 캔버스에는 상태바의 글꼴·글자색·바탕색이 들어 있고
+    ///   칸은 바탕색으로 칠해져 있다. <c>TStatusBar</c> 는 <c>OnDrawPanel</c> 을 부른다.
+    /// </summary>
+    procedure DrawPanel(Panel: TStatusPanel; const Rect: TRect); dynamic;
     procedure CreateWnd; override;
     procedure DblClick; override;
     procedure DestroyWnd; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
-    procedure CMColorChanged(var AMessage: TMessage); message CM_COLORCHANGED;
+    procedure ColorApplied; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Loaded; override;
     function ColorGoesOverStyle: Boolean; override;
@@ -686,6 +715,13 @@ type
 
   [ComponentPlatforms(pfidWindows)]
   TStatusBar = class(TCustomStatusBar)
+  private
+    FOnDrawPanel: TDrawPanelEvent;
+  protected
+    procedure DrawPanel(Panel: TStatusPanel; const Rect: TRect); override;
+  published
+    /// <summary><c>Style = psOwnerDraw</c> 인 칸을 그린다 — <c>StatusBar.Canvas</c> 의 <c>Rect</c> 안에.</summary>
+    property OnDrawPanel: TDrawPanelEvent read FOnDrawPanel write FOnDrawPanel;
   end;
 
 resourcestring
@@ -699,6 +735,7 @@ uses
   Vcl.Forms,
   System.Math,
   Vcl.WinForms,
+  Vcl.OwnerDraw,
   Vcl.ButtonTypes,
   Vcl.ButtonRender,
   Vcl.Style;
@@ -791,6 +828,41 @@ begin
   end;
 end;
 
+procedure TStatusPanel.SetStyle(AValue: TStatusPanelStyle);
+begin
+  if FStyle <> AValue then
+  begin
+    FStyle := AValue;
+    Changed(False);
+  end;
+end;
+
+procedure TStatusPanel.SetBevel(AValue: TStatusPanelBevel);
+begin
+  if FBevel <> AValue then
+  begin
+    FBevel := AValue;
+    Changed(False);
+  end;
+end;
+
+function TStatusPanel.DrawsSeparator: Boolean;
+begin
+  Result := FShowSeparator and (FBevel = pbLowered);
+end;
+
+procedure TCustomStatusBar.DrawPanel(Panel: TStatusPanel; const Rect: TRect);
+begin
+end;
+
+procedure TStatusBar.DrawPanel(Panel: TStatusPanel; const Rect: TRect);
+begin
+  if Assigned(FOnDrawPanel) then
+  begin
+    FOnDrawPanel(Self, Panel, Rect);
+  end;
+end;
+
 procedure TStatusPanel.SetShowSeparator(AValue: Boolean);
 begin
   if FShowSeparator <> AValue then
@@ -824,6 +896,8 @@ begin
   FPanelAlign := spaLeft;
   FZoomDefault := 100;
   FShowSeparator := True;
+  FBevel := pbLowered;
+  FStyle := psText;
 
   // 상속 Width 기본값은 0 이므로 상태바 패널 기본 폭(100)으로 초기화
   Width := 100;
@@ -1349,6 +1423,29 @@ begin
 
   LRect := Bounds;
   LPPI := ItemPPI;
+
+  if FBevel = pbRaised then
+  begin
+    AD2D.DrawRect(Rect(LRect.Left + 1, LRect.Top + 2, LRect.Right - 1, LRect.Bottom - 1), LBar.Colors.Separator);
+  end;
+
+  { 디자이너에서는 글로 보인다: 그려 줄 코드가 없다 }
+  if (FStyle = psOwnerDraw) and not (csDesigning in LBar.ComponentState) then
+  begin
+    var LInside := Rect(LRect.Left + 2, LRect.Top + 3, LRect.Right - 2, LRect.Bottom - 2);
+    var LLook := Default(TOwnerItemLook);
+    LLook.Font := LBar.Font;
+    LLook.TextColor := if FFontColor <> clNone then FFontColor else LBar.Colors.Text;
+    LLook.BackColor := LBar.Colors.Background;
+    var LSelf := Self;
+    PaintOwnerDrawn(AD2D, LBar.Canvas, LInside, LBar.ClientRect, [], LLook,
+      procedure
+      begin
+        LBar.DrawPanel(LSelf, LInside);
+      end);
+    Exit;
+  end;
+
   LIconSize := MulDiv(ICON_SIZE, LPPI, 96);
   LTextPad := MulDiv(TEXT_PAD, LPPI, 96);
   LIconGap := MulDiv(ICON_TEXT_GAP, LPPI, 96);
@@ -2381,7 +2478,7 @@ begin
   Invalidate;
 end;
 
-procedure TCustomStatusBar.CMColorChanged(var AMessage: TMessage);
+procedure TCustomStatusBar.ColorApplied;
 begin
   inherited;
   ThemeChanged;
@@ -2587,7 +2684,7 @@ begin
     LPanel.PaintTo(D2D);
 
     { 구분선 — 패널 우측 경계. 마지막 패널의 오른쪽에는 그리지 않는다(뒤에 이어지는 것이 없다). }
-    if LPanel.ShowSeparator and (LPanel.Bounds.Right < ClientWidth) and (I < LastVisiblePanel) then
+    if LPanel.DrawsSeparator and (LPanel.Bounds.Right < ClientWidth) and (I < LastVisiblePanel) then
     begin
       D2D.DrawVLine(LPanel.Bounds.Right, MulDiv(4, CurrentPPI, 96), ClientHeight - MulDiv(4, CurrentPPI, 96), FColors.Separator, 0.5);
     end;
@@ -2606,7 +2703,7 @@ begin
     LPanel.PaintTo(D2D);
 
     { 구분선 — 패널 좌측 경계 }
-    if LPanel.ShowSeparator and (LPanel.Bounds.Left > 0) then
+    if LPanel.DrawsSeparator and (LPanel.Bounds.Left > 0) then
     begin
       D2D.DrawVLine(LPanel.Bounds.Left, MulDiv(4, CurrentPPI, 96), ClientHeight - MulDiv(4, CurrentPPI, 96), FColors.Separator, 0.5);
     end;

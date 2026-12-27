@@ -35,9 +35,17 @@ type
     procedure Items_GoIntoAMenuAndBelongToIt;
     procedure NewSubMenu_HoldsItsItems;
     procedure NewPopupMenu_HoldsItsItems;
-    procedure NewPopupMenu_RefusesWhatItCannotDo;
+    procedure NewPopupMenu_KeepsItsAlignment;
     procedure NewMenu_IsOnItsForm;
     procedure ShortCutFunctions_AreStillHere;
+    procedure StripHotkey_AsDelphi;
+    procedure Root_HoldsTheMenusItems;
+    procedure Root_OfABarAndOfASubMenu;
+    procedure Root_InsertDeleteClear;
+    procedure Root_FreedWithItsMenu;
+    procedure Parent_AsDelphi;
+    procedure Find_ByCaption;
+    procedure Radio_AtTheTopOfAMenu;
     procedure Item_ByNumber;
     procedure Break_StartsAColumn;
     procedure Break_ArrowsGoBetweenColumns;
@@ -242,18 +250,10 @@ begin
   end;
 end;
 
-procedure TMenuFunctionTests.NewPopupMenu_RefusesWhatItCannotDo;
+procedure TMenuFunctionTests.NewPopupMenu_KeepsItsAlignment;
 begin
-  var Refused := 0;
-  for var I := 0 to 1 do
-    try
-      NewPopupMenu(nil, 'M', if I = 0 then paRight else paCenter, True, []).Free;
-    except
-      on EArgumentException do
-        Inc(Refused);
-    end;
-  AssertEquals(2, Refused);
-  var Menu := NewPopupMenu(nil, 'M', paLeft, False, []);
+  var Menu := NewPopupMenu(nil, 'M', paRight, False, []);
+  AssertTrue(Menu.Alignment = paRight);
   AssertFalse('by Popup only', Menu.AutoPopup);
   Menu.Free;
 end;
@@ -277,6 +277,175 @@ begin
   AssertEquals('Save', StripHotkey('&Save'));
   AssertEquals('S', GetHotkey('&Save'));
   AssertEquals('-', cLineCaption);
+end;
+
+{ measured with Delphi 13 on a Korean Windows }
+procedure TMenuFunctionTests.StripHotkey_AsDelphi;
+begin
+  AssertEquals('File', StripHotkey('&File'));
+  AssertEquals('A & B', StripHotkey('A && B'));
+  AssertEquals('Trail', StripHotkey('Trail&'));
+  AssertEquals('파일', StripHotkey('파일(&F)'));
+  AssertEquals('파일...', StripHotkey('파일(&F)...'));
+  AssertEquals('X ', StripHotkey('X (&F)'));
+  AssertEquals('(', StripHotkey('(&'));
+  AssertEquals('&X', StripHotkey('&&&X'));
+  AssertEquals('(F)', StripHotkey('(F)'));
+  AssertEquals('a()b', StripHotkey('a(&)b'));
+  AssertEquals('파일(F', StripHotkey('파일(&F'));
+  AssertEquals('ab', StripHotkey('a(&F)b(&G)'));
+  AssertEquals('', StripHotkey(''));
+end;
+
+procedure TMenuFunctionTests.Root_HoldsTheMenusItems;
+begin
+  var Menu := TPopupMenu.Create(nil);
+  try
+    Menu.Items.Add(NewItem('Open', 0, False, True, nil, 0, 'OpenItem'));
+    Menu.Items.Add(NewSubMenu('Recent', 0, 'RecentItem', [NewItem('a.txt', 0, False, True, nil, 0, '')]));
+
+    var Root: TMenuItem := Menu.Items.Root;
+    AssertTrue('one root', Root = Menu.Items.Root);
+    AssertTrue('a root', Root.IsRoot);
+    AssertEquals(2, Root.Count);
+    AssertTrue('the same items', Root[0] = Menu.Items[0]);
+    AssertTrue('the same list', Root.Items = Menu.Items);
+    AssertEquals(1, Root.IndexOf(Menu.Items[1]));
+    AssertEquals('not one of its own', -1, Root.IndexOf(Menu.Items[1][0]));
+    AssertTrue('no parent', Root.Parent = nil);
+    AssertTrue('the list still belongs to the menu', Menu.Items.OwnerComponent = Menu);
+  finally
+    Menu.Free;
+  end;
+end;
+
+procedure TMenuFunctionTests.Root_OfABarAndOfASubMenu;
+begin
+  var Form := TForm.CreateNew(nil);
+  try
+    var Bar := NewMenu(Form, 'MainBar', [NewSubMenu('&File', 0, 'FileItem', [NewItem('E&xit', 0, False, True, nil, 0, '')])]);
+    AssertEquals('File', StripHotkey(Bar.Items.Root[0].Caption));
+    AssertTrue('of a sub menu: its item', Bar.Items[0].Items.Root = Bar.Items[0]);
+    AssertFalse('which is no root', Bar.Items[0].IsRoot);
+  finally
+    Form.Free;
+  end;
+end;
+
+procedure TMenuFunctionTests.Root_InsertDeleteClear;
+begin
+  var Menu := TPopupMenu.Create(nil);
+  try
+    var Root := Menu.Items.Root;
+    Root.Add(NewItem('B', 0, False, True, nil, 0, ''));
+    Root.Insert(0, NewItem('A', 0, False, True, nil, 0, ''));
+    Root.Add(NewItem('C', 0, False, True, nil, 0, ''));
+    AssertEquals('A', Menu.Items[0].Caption);
+    AssertEquals('B', Menu.Items[1].Caption);
+
+    Root.Delete(0);
+    AssertEquals(2, Menu.Items.Count);
+    AssertEquals('B', Menu.Items[0].Caption);
+
+    var Taken := Root[1];
+    Root.Remove(Taken);
+    AssertEquals(1, Menu.Items.Count);
+    AssertTrue('taken out, not freed', Taken.Parent = nil);
+    Taken.Free;
+
+    Root.Clear;
+    AssertEquals(0, Menu.Items.Count);
+    AssertTrue('the root stays', Menu.Items.Root = Root);
+  finally
+    Menu.Free;
+  end;
+end;
+
+procedure TMenuFunctionTests.Root_FreedWithItsMenu;
+begin
+  { asked for only while the menu goes, and never asked for }
+  var Menu := TPopupMenu.Create(nil);
+  Menu.Items.Add(NewItem('A', 0, False, True, nil, 0, ''));
+  Menu.Free;
+
+  { a root that was freed by hand, which Delphi's code does not do: the menu makes another one }
+  Menu := TPopupMenu.Create(nil);
+  try
+    Menu.Items.Add(NewItem('A', 0, False, True, nil, 0, ''));
+    var First := Menu.Items.Root;
+    First.Free;
+    AssertEquals(1, Menu.Items.Count);
+    AssertEquals(1, Menu.Items.Root.Count);
+  finally
+    Menu.Free;
+  end;
+end;
+
+procedure TMenuFunctionTests.Parent_AsDelphi;
+begin
+  var Alone := NewItem('Alone', 0, False, True, nil, 0, '');
+  AssertTrue('of no menu', Alone.Parent = nil);
+  Alone.Free;
+
+  var Menu := TPopupMenu.Create(nil);
+  try
+    Menu.Items.Add(NewSubMenu('Recent', 0, '', [NewItem('a.txt', 0, False, True, nil, 0, '')]));
+    var Top := Menu.Items[0];
+    AssertTrue('at the top: the root', Top.Parent = Menu.Items.Root);
+    AssertTrue('below: the item', Top[0].Parent = Top);
+    AssertEquals(0, Top.Parent.IndexOf(Top));
+    Top.Parent.Delete(0);
+    AssertEquals(0, Menu.Items.Count);
+  finally
+    Menu.Free;
+  end;
+end;
+
+{ measured with Delphi 13: hotkeys and case do not count, spaces do, and only the items of the list itself are looked at }
+procedure TMenuFunctionTests.Find_ByCaption;
+begin
+  var Menu := TPopupMenu.Create(nil);
+  try
+    Menu.Items.Add(NewItem('A && B', 0, False, True, nil, 0, ''));
+    Menu.Items.Add(NewSubMenu('&File', 0, '', [NewItem('&Sub', 0, False, True, nil, 0, '')]));
+    Menu.Items.Add(NewItem('편집(&E)', 0, False, True, nil, 0, ''));
+    Menu.Items.Add(NewItem('file', 0, False, True, nil, 0, ''));
+
+    AssertTrue('file', Menu.Items.Find('file') = Menu.Items[1]);
+    AssertTrue('&FILE', Menu.Items.Find('&FILE') = Menu.Items[1]);
+    AssertTrue('Fi&le', Menu.Items.Root.Find('Fi&le') = Menu.Items[1]);
+    AssertTrue('편집', Menu.Items.Find('편집') = Menu.Items[2]);
+    AssertTrue('편집(&E)', Menu.Items.Find('편집(&E)') = Menu.Items[2]);
+    AssertTrue('편집(E)', Menu.Items.Find('편집(E)') = nil);
+    AssertTrue('A && B', Menu.Items.Find('A && B') = Menu.Items[0]);
+    AssertTrue('A & B', Menu.Items.Find('A & B') = nil);
+    AssertTrue('of a sub menu', Menu.Items.Find('Sub') = nil);
+    AssertTrue('there', Menu.Items[1].Find('sub') = Menu.Items[1][0]);
+    AssertTrue('nothing', Menu.Items.Find('') = nil);
+  finally
+    Menu.Free;
+  end;
+end;
+
+procedure TMenuFunctionTests.Radio_AtTheTopOfAMenu;
+begin
+  var Menu := TPopupMenu.Create(nil);
+  try
+    for var I := 1 to 3 do
+    begin
+      var Item := NewItem(I.ToString, 0, False, True, nil, 0, '');
+      Menu.Items.Add(Item);
+      Item.GroupIndex := if I = 3 then 0 else 1;
+    end;
+    Menu.Items[2].Checked := True;
+    Menu.Items[0].Checked := True;
+    Menu.Items[1].Checked := True;
+    AssertFalse('the other of the group', Menu.Items[0].Checked);
+    AssertTrue(Menu.Items[1].Checked);
+    AssertTrue('of no group', Menu.Items[2].Checked);
+  finally
+    Menu.Free;
+  end;
 end;
 
 initialization

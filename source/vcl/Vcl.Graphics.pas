@@ -191,6 +191,8 @@ type
     FColor: TColor;
     FStyle: TBrushStyle;
     FHandle: HBRUSH;
+    { the handle was given and is a pattern: it is the brush until something else is set }
+    FIsPatternHandle: Boolean;
     FOnChange: TNotifyEvent;
     procedure SetColor(AValue: TColor);
     procedure SetStyle(AValue: TBrushStyle);
@@ -202,6 +204,8 @@ type
     procedure UseBitmap(AValue: TBitmap);
     { the GDI brush goes; the next use makes it again }
     procedure DropHandle;
+    { what a new brush is, but for ABitmap: solid and white }
+    procedure Reset(ABitmap: TBitmap);
   public
     constructor Create;
     destructor Destroy; override;
@@ -209,16 +213,19 @@ type
     { Delphi's: the brush fills with this picture, repeated in both directions from the canvas' upper left corner
       (whatever its size). It is the caller's: the brush only points at it. A bitmap freed while a brush uses it is
       nil here from then on. The picture is taken when the brush is next used after the bitmap changed; what is
-      written through ScanLine is seen when Bitmap is set again. An empty bitmap: Color and Style are used.
-      Color and Style set behind it do not end the pattern (a monochrome one is drawn in the font's color and
-      Color), but bsClear fills nothing. nil: Color and Style again }
+      written through ScanLine is seen when Bitmap is set again. An empty bitmap fills white.
+      One brush is one thing (Delphi): setting Bitmap makes Color clWhite and Style bsSolid, nil too, and another
+      Color or Style ends the pattern. A monochrome one is drawn in the font's color and white }
     property Bitmap: TBitmap read FBitmap write SetBitmap;
     { written (Delphi's): the brush is the handle's from then on (Color and Style are read from it; a pattern
       brush stays what it is), deleted when the brush changes or goes }
     property Handle: HBRUSH read GetHandle write SetHandle;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   published
+    { Delphi's: a clear brush has no color, it reads clWhite; a color set on it, also that one, makes it solid. So in
+      a form Color stands before Style, as the designer writes them }
     property Color: TColor read FColor write SetColor;
+    { bsClear forgets Color: bsSolid after it is white }
     property Style: TBrushStyle read FStyle write SetStyle default bsSolid;
   end;
 
@@ -465,6 +472,9 @@ type
     FTransparentMode: TTransparentMode;
     FPalette: HPALETTE;
     FHandleType: TBitmapHandleType;
+    { the white of a new image has the fourth byte 255; what GDI draws on it has 0 }
+    FHasOpaqueGround: Boolean;
+    FIsDrawnOn: Boolean;
     { the brushes that fill with this bitmap (TBrush.Bitmap); under BrushesLock }
     FBrushes: array of TBrush;
     { the picture is another one: the brushes make their GDI brush again }
@@ -473,7 +483,9 @@ type
     procedure LoadFromResource(Resource: TResourceStream);
     { the bitmap goes: no brush points at it any more }
     procedure LeaveBrushes;
-    procedure Rebuild;
+    { AFills False: the caller writes every point itself }
+    procedure Rebuild(AFills: Boolean = True);
+    procedure FillNew(AOldWidth, AOldHeight: Integer);
     procedure FreeImage;
     function GetCanvas: TCanvas;
     function GetScanLine(ARow: Integer): Pointer;
@@ -500,6 +512,8 @@ type
     procedure SetPalette(AValue: HPALETTE); override;
     procedure ReadData(Stream: TStream); override;
     procedure WriteData(Stream: TStream); override;
+    { fourth bytes of 0 and 255 tell what GDI drew on the ground of a new image, not what is clear }
+    function HasDrawnGround: Boolean;
   public
     constructor Create; overload; override;
     constructor Create(AWidth, AHeight: Integer); overload;
@@ -655,6 +669,7 @@ var
 implementation
 
 uses
+  Vcl.CanvasWalk,
   Vcl.FormFile,
   { a TColor property as JSON ("#RRGGBB"): registered with whatever has one }
   Vcl.ObjectJsonTypes;
@@ -687,6 +702,7 @@ function PaintFrameFor(ADC: HDC; out ATarget: IUnknown): Boolean;
 begin
   Result := (ADC <> 0) and (ADC = PaintFrameDC) and (PaintFrameTarget <> nil);
   ATarget := if Result then IUnknown(PaintFrameTarget) else nil;
+  FrameTouched := True;
 end;
 
 function GdiAlphaBlend(hdcDest: HDC; xoriginDest, yoriginDest, wDest, hDest: Integer; hdcSrc: HDC;
@@ -1190,19 +1206,36 @@ begin
     DeleteObject(Before);
 end;
 
+procedure TBrush.Reset(ABitmap: TBitmap);
+begin
+  UseBitmap(ABitmap);
+  FIsPatternHandle := False;
+  FColor := clWhite;
+  FStyle := bsSolid;
+end;
+
 procedure TBrush.SetColor(AValue: TColor);
 begin
-  if FColor <> AValue then
+  if (FColor <> AValue) or (FStyle = bsClear) then
   begin
+    UseBitmap(nil);
+    FIsPatternHandle := False;
     FColor := AValue;
+    if FStyle = bsClear then
+      FStyle := bsSolid;
     Changed;
   end;
 end;
 
 procedure TBrush.SetStyle(AValue: TBrushStyle);
 begin
-  if FStyle <> AValue then
+  if (FStyle <> AValue) or FIsPatternHandle then
   begin
+    { a clear brush has no color, and neither has a pattern }
+    if (AValue = bsClear) or FIsPatternHandle then
+      Reset(nil)
+    else
+      UseBitmap(nil);
     FStyle := AValue;
     Changed;
   end;
@@ -1229,12 +1262,9 @@ end;
 { also with the bitmap it has: its picture is read again }
 procedure TBrush.SetBitmap(AValue: TBitmap);
 begin
-  if (AValue = nil) and (FBitmap = nil) then
+  if (AValue = nil) and (FBitmap = nil) and (FStyle = bsSolid) and (FColor = clWhite) and not FIsPatternHandle then
     Exit;
-  UseBitmap(AValue);
-  { a brush that was clear fills with the picture it is given }
-  if Assigned(AValue) and (FStyle = bsClear) then
-    FStyle := bsSolid;
+  Reset(AValue);
   Changed;
 end;
 
@@ -1258,12 +1288,20 @@ procedure TBrush.SetHandle(AValue: HBRUSH);
 var
   Info: TLogBrush;
 begin
+  { none: the brush a new one is }
+  if AValue = 0 then
+  begin
+    SetBitmap(nil);
+    Exit;
+  end;
+
   if AValue = FHandle then
     Exit;
   UseBitmap(nil);
+  FIsPatternHandle := False;
   var Before := FHandle;
   FHandle := AValue;
-  if (AValue <> 0) and (GetObject(AValue, SizeOf(Info), @Info) = SizeOf(Info)) then
+  if GetObject(AValue, SizeOf(Info), @Info) = SizeOf(Info) then
     case Info.lbStyle of
       BS_SOLID:
         begin
@@ -1271,7 +1309,10 @@ begin
           FColor := TColor(Info.lbColor);
         end;
       BS_NULL:
-        FStyle := bsClear;
+        begin
+          FStyle := bsClear;
+          FColor := clBlack;
+        end;
       BS_HATCHED:
         begin
           FColor := TColor(Info.lbColor);
@@ -1287,6 +1328,8 @@ begin
     else
       { a pattern: the handle is the brush, Color and Style say nothing of it }
       FStyle := bsSolid;
+      FColor := clBlack;
+      FIsPatternHandle := True;
     end;
   if Assigned(FOnChange) then
     FOnChange(Self);
@@ -1298,9 +1341,19 @@ procedure TBrush.Assign(Source: TPersistent);
 begin
   if Source is TBrush then
   begin
-    FColor := TBrush(Source).FColor;
-    FStyle := TBrush(Source).FStyle;
-    UseBitmap(TBrush(Source).FBitmap);
+    var Other := TBrush(Source);
+    if (Other = Self) or ((FColor = Other.FColor) and (FStyle = Other.FStyle) and (FBitmap = Other.FBitmap) and
+      not FIsPatternHandle and not Other.FIsPatternHandle) then
+      Exit;
+    if Other.FIsPatternHandle then
+      { the handle stays the other's: there is no copy of it }
+      Reset(nil)
+    else
+    begin
+      Reset(Other.FBitmap);
+      FColor := Other.FColor;
+      FStyle := Other.FStyle;
+    end;
     Changed;
   end
   else
@@ -1354,7 +1407,8 @@ end;
 
 procedure TPen.SetWidth(AValue: Integer);
 begin
-  if FWidth <> AValue then
+  { less than 0 is no width (Delphi) }
+  if (AValue >= 0) and (FWidth <> AValue) then
   begin
     FWidth := AValue;
     Changed;
@@ -1412,10 +1466,13 @@ procedure TPen.Assign(Source: TPersistent);
 begin
   if Source is TPen then
   begin
-    FColor := TPen(Source).FColor;
-    FWidth := TPen(Source).FWidth;
-    FStyle := TPen(Source).FStyle;
-    FMode := TPen(Source).FMode;
+    var Other := TPen(Source);
+    if (FColor = Other.FColor) and (FWidth = Other.FWidth) and (FStyle = Other.FStyle) and (FMode = Other.FMode) then
+      Exit;
+    FColor := Other.FColor;
+    FWidth := Other.FWidth;
+    FStyle := Other.FStyle;
+    FMode := Other.FMode;
     Changed;
   end
   else
@@ -2110,11 +2167,47 @@ begin
     FDIB := 0;
   end;
   FBits := nil;
+  FHasOpaqueGround := False;
+end;
+
+function TBitmap.HasDrawnGround: Boolean;
+begin
+  Result := FHasOpaqueGround and FIsDrawnOn;
+end;
+
+{ what a new or a larger image shows (measured with Delphi 13): the brush of Canvas, and white when the bitmap has no
+  canvas yet. White has all bits set then, of a brush's color the fourth byte is 0; bsClear leaves 0 }
+procedure TBitmap.FillNew(AOldWidth, AOldHeight: Integer);
+begin
+  var Kept := Rect(0, 0, Min(AOldWidth, FWidth), Min(AOldHeight, FHeight));
+  if (Kept.Right = FWidth) and (Kept.Bottom = FHeight) then
+    Exit;
+  if Kept.IsEmpty then
+    Kept := Rect(0, 0, 0, 0);
+  if FCanvas = nil then
+    FHasOpaqueGround := True;
+
+  if (FCanvas = nil) and Kept.IsEmpty and (FBits <> nil) then
+  begin
+    FillChar(FBits^, NativeInt(Stride) * FHeight, $FF);
+    Exit;
+  end;
+
+  for var Below := False to True do
+  begin
+    var Area := if Below then Rect(0, Kept.Bottom, FWidth, FHeight) else Rect(Kept.Right, 0, FWidth, Kept.Bottom);
+    if Area.IsEmpty then
+      Continue;
+    if FCanvas = nil then
+      PatBlt(FDC, Area.Left, Area.Top, Area.Width, Area.Height, WHITENESS)
+    else
+      Winapi.Windows.FillRect(FDC, Area, FCanvas.Brush.Handle);
+  end;
 end;
 
 { a new DIB section for the current size and format, the old pixels kept
   where they overlap }
-procedure TBitmap.Rebuild;
+procedure TBitmap.Rebuild(AFills: Boolean);
 var
   Info: TBitmapInfo;
   Bits: Pointer;
@@ -2122,6 +2215,7 @@ begin
   var OldDIB := FDIB;
   var OldDC := FDC;
   var OldBitmap := FOldBitmap;
+  var OldBits := PCardinal(FBits);
   FDIB := 0;
   FDC := 0;
   FBits := nil;
@@ -2145,9 +2239,30 @@ begin
     end;
     FDC := CreateCompatibleDC(0);
     FOldBitmap := SelectObject(FDC, FDIB);
+    var Old := Default(BITMAP);
     if OldDC <> 0 then
+    begin
+      GetObject(OldDIB, SizeOf(Old), @Old);
+      { GDI looks for the source's background color with whole points, and a fourth byte is not a color: white would
+        come out black. The old image goes after this }
+      if (FPixelFormat = pf1bit) and (Old.bmBitsPixel = 32) and (OldBits <> nil) then
+      begin
+        GdiFlush;
+        for var I := 1 to NativeInt(Old.bmWidth) * Old.bmHeight do
+        begin
+          OldBits^ := OldBits^ and $FFFFFF;
+          Inc(OldBits);
+        end;
+      end;
       BitBlt(FDC, 0, 0, FWidth, FHeight, OldDC, 0, 0, SRCCOPY);
-  end;
+    end;
+    if AFills then
+      FillNew(Old.bmWidth, Old.bmHeight);
+    { the points may be written through ScanLine next }
+    GdiFlush;
+  end
+  else
+    FHasOpaqueGround := False;
   if OldDC <> 0 then
   begin
     SelectObject(OldDC, OldBitmap);
@@ -2167,6 +2282,7 @@ begin
   begin
     FCanvas := TCanvas.Create;
     FCanvas.OwnContext := FDC;
+    FIsDrawnOn := True;
     { drawing on it changes the bitmap: a TPicture that holds it, and the control that shows that, hear of it }
     FCanvas.OnChange := Changed;
   end;
@@ -2383,7 +2499,7 @@ begin
     end
     else
     begin
-      Rebuild;
+      Rebuild(False);
       var Source := CreateCompatibleDC(0);
       var Before := SelectObject(Source, AValue);
       if FDC <> 0 then
@@ -2477,7 +2593,9 @@ begin
     FreeImage;
     FWidth := Other.FWidth;
     FHeight := Other.FHeight;
-    Rebuild;
+    Rebuild(False);
+    FHasOpaqueGround := Other.FHasOpaqueGround;
+    FIsDrawnOn := Other.FIsDrawnOn or Assigned(FCanvas);
     if (FBits <> nil) and (Other.FBits <> nil) then
       Move(Other.FBits^, FBits^, Stride * FHeight)
     else if (FDC <> 0) and (Other.FDC <> 0) then
@@ -2528,7 +2646,7 @@ begin
   FreeImage;
   FWidth := Info.biWidth;
   FHeight := Abs(Info.biHeight);
-  Rebuild;
+  Rebuild(False);
   if OneBit then
   begin
     if FDIB = 0 then

@@ -9730,7 +9730,7 @@ begin
     else
       fmt := FEditFormat;
     if fmt<>'' then
-      AText := FormatFloat(fmt,C)
+      AText := FormatCurr(fmt,C)
     else if fCurrency then begin
       if ADisplayText then
         AText := FloatToStrF(C, ffCurrency, FPrecision, 2{digits?})

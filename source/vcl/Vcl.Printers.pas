@@ -750,6 +750,7 @@ implementation
 uses
   System.Math,
   System.Log,
+  System.DialogOwner,
   Vcl.PrintDialog,
   { PrintConfirmPrinter — 인쇄 직전에 어느 프린터로 보낼지 묻는다 }
   System.Lang,
@@ -1183,7 +1184,7 @@ begin
     try
       var Mode := LockDevMode;
       try
-        Result := DocumentPropertiesW(AOwner, PrinterHandle, PWideChar(Device), Mode, Mode,
+        Result := DocumentPropertiesW(OwnerForDialog(AOwner), PrinterHandle, PWideChar(Device), Mode, Mode,
           DM_IN_BUFFER or DM_OUT_BUFFER or DM_IN_PROMPT) = IDOK;
       finally
         UnlockDevMode;

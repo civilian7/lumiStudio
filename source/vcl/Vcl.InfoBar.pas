@@ -58,8 +58,6 @@ type
     FHotAction: Boolean;
     FHotClose: Boolean;
     FSeverity: TInfoBarSeverity;
-    { 주의: <c>Text</c> 의 캐시 — 주인은 <c>TControl.Text</c>(=<c>Caption</c>), 갱신은 <c>CMTextChanged</c> 뿐. }
-    FText: string;
     FTitle: string;
     FTitlePlacement: TInfoBarTitlePlacement;
 
@@ -338,7 +336,6 @@ procedure TInfoBar.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FText := Text;
   Invalidate;
 end;
 
@@ -543,7 +540,7 @@ begin
   { 본문에 실제 마크업이 있으면 HTML 로 렌더한다.
     주의: 판정 규칙은 힌트 윈도우와 같다 — HtmlTextHasMarkup 이 False 면 평문 경로를 쓴다.
       "<" 가 들어간 평범한 문장(예: "a < b")까지 파서로 보내면 텍스트가 사라진다. }
-  if HtmlTextHasMarkup(FText) then
+  if HtmlTextHasMarkup(Text) then
   begin
     { 주의: 계약 하나만 부른다. 앱이 FBHtml 을 쓰면 litehtml 이, 아니면 Vcl.RichText 가 자기
       초기화에서 등록한 경량 span 엔진이 그린다 — <b>부르는 쪽은 어느 쪽인지 모른다</b>.
@@ -553,7 +550,7 @@ begin
     var LRich := RichTextRenderer;
     if LRich <> nil then
     begin
-      LRich.Draw(D2D, FText, ARect, RichTextStyle(AColor, Font.Name, Font.Size));
+      LRich.Draw(D2D, Text, ARect, RichTextStyle(AColor, Font.Name, Font.Size));
       Exit;
     end;
   end;
@@ -566,7 +563,7 @@ begin
     넉넉해도 그렇다.
     주의: <b>배율 탓이 아니다.</b> 96DPI 에서도 문장이 길면 똑같이 잘린다 — 배율이 높을수록
     한 줄에 들어가는 글자가 줄어 먼저 드러날 뿐이다. }
-  D2D.DrawTextRect(ARect, FText, taLeftJustify, AColor, 1.0, 0, False);
+  D2D.DrawTextRect(ARect, Text, taLeftJustify, AColor, 1.0, 0, False);
 end;
 
 procedure TInfoBar.DoPaintD2D(ACanvas: TD2DCanvas);
@@ -629,7 +626,7 @@ begin
         FTitle, taLeftJustify, LTitleFg, 1.0, 0);
       D2D.SetFont(Font.Name, Font.Size);
 
-      if FText <> '' then
+      if Text <> '' then
       begin
         var LDescStyle := ResolvedPartStyle('description', LState);
         var LDescFg: TColor;
@@ -648,7 +645,7 @@ begin
       D2D.DrawTextRect(Rect(LTextX, 0, LTitleRight, Height), FTitle, taLeftJustify, LTitleFg, 1.0, 0);
       D2D.SetFont(Font.Name, Font.Size);
 
-      if FText <> '' then
+      if Text <> '' then
       begin
         var LDescStyle := ResolvedPartStyle('description', LState);
         var LDescFg: TColor;

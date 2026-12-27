@@ -1545,15 +1545,21 @@ IMPLEMENTATION
   procedure DoubleToBCD ( const aValue : myRealtype;
                             var BCD : tBCD );
 
+    { the number the Double stands for, as in Delphi: 1.1, not 1.1000000000000001. That is its 15 digits, but a whole number
+      and an amount a Double has exactly keep all of theirs (Delphi cuts those at 15 as well) }
+    const
+      LastWhole = 9007199254740992.0;
+
     var
-      s : string [ 30 ];
-      f : TFormatSettings;
+      Amount : currency;
 
     begin
-      Str ( aValue : 25, s );
-      f.DecimalSeparator := '.';
-      f.ThousandSeparator := #0;
-      BCD := StrToBCD ( s, f );
+      if ( Abs ( aValue ) <= LastWhole ) and ( Frac ( aValue ) = 0 ) then
+        BCD := StrToBCD ( IntToStr ( Trunc ( aValue ) ), TFormatSettings.Invariant )
+      else if ( Abs ( aValue ) < 922337203685477.0 ) and TryFloatToCurr ( aValue, Amount ) and ( CurrToFloat ( Amount ) = aValue ) then
+        BCD := StrToBCD ( CurrToStr ( Amount, TFormatSettings.Invariant ), TFormatSettings.Invariant )
+      else
+        BCD := StrToBCD ( FloatToStrF ( aValue, ffGeneral, 15, 0, TFormatSettings.Invariant ), TFormatSettings.Invariant );
      end;
 
   function DoubleToBCD ( const aValue : myRealtype ) : tBCD; Inline;
@@ -2744,253 +2750,15 @@ writeln;
 
   function FormatBCD ( const Format : string;
                              BCD : tBCD ) : string;
-    // Tests: tests/test/units/fmtbcd/
-    type
-      TSection=record
-        FmtStart, FmtEnd,      // positions in Format string,
-        Fmt1Dig,               // position of 1st digit placeholder,
-        FmtDS: PChar;          // position of decimal point
-        Digits: integer;       // number of all digit placeholders
-        DigDS: integer;        // number of digit placeholders after decimal separator
-        HasTS, HasDS: boolean; // has thousand or decimal separator?
-      end;
-
-    var
-      PFmt: PChar;
-      i, j, j1, je, ReqSec, Sec, Scale: integer;
-      Section: TSection;
-      FF: TFloatFormat;
-      BCDStr: string;                   // BCDToStrF of given BCD parameter
-      Buf: array [0..85] of Char;       // output buffer
-
-    // Parses Format parameter, their sections (positive;negative;zero) and
-    //  builds Section information for requested section
-    procedure ParseFormat;
-    var C,Q: Char;
-        PFmtEnd: PChar;
-        Section1: TSection;
-    begin
-      PFmt:=@Format[1];
-      PFmtEnd:=PFmt+length(Format);
-      Section.FmtStart:=PFmt;
-      Section.Fmt1Dig:=nil;
-      Section.Digits:=0;
-      Section.HasTS:=false; // has thousand separator?
-      Section.HasDS:=false; // has decimal separator?
-      Sec:=1;
-      while true do begin
-        if PFmt>=PFmtEnd then
-          C:=#0 // hack if short strings used
-        else
-          C:=PFmt^;
-        case C of
-          '''', '"':
-            begin
-            Q:=PFmt^;
-            inc(PFmt);
-            while (PFmt<PFmtEnd-1) and (PFmt^<>Q) do
-              inc(PFmt);
-            end;
-          #0, ';': // end of Format string or end of section
-            begin
-            if Sec > 1 then
-              Section.FmtStart:=Section.FmtEnd+1;
-            Section.FmtEnd:=PFmt;
-            if not assigned(Section.Fmt1Dig) then
-              Section.Fmt1Dig:=Section.FmtEnd;
-            if not Section.HasDS then
-              begin
-              Section.FmtDS := Section.FmtEnd;
-              Section.DigDS := 0;
-              end;
-            if Sec = 1 then
-              Section1 := Section;
-            if (C = #0) or (Sec=ReqSec) then
-              break;
-            Section.Fmt1Dig:=nil;
-            Section.Digits:=0;
-            Section.HasTS:=false;
-            Section.HasDS:=false;
-        		inc(Sec);
-            end;
-          '.':     // decimal point
-            begin
-            Section.HasDS:=true;
-            Section.FmtDS:=PFmt;
-            Section.DigDS:=0;
-            end;
-          ',':     // thousand separator
-            Section.HasTS:=true;
-          '0','#': // digits placeholders
-            begin
-            if not assigned(Section.Fmt1Dig) then Section.Fmt1Dig:=PFmt;
-            inc(Section.Digits);
-            inc(Section.DigDS);
-            end;
-        end;
-        inc(PFmt);
-      end;
-
-      // if requested section does not exists or is empty use first section
-      if (ReqSec > Sec) or (Section.FmtStart=Section.FmtEnd) then
-      begin
-        Section := Section1;
-        Sec := 1;
-      end;
-    end;
-
-    procedure PutFmtDigit(var AFmt: PChar; var iBCDStr, iBuf: integer; MoveBy: integer);
-    var ADig, Q: Char;
-    begin
-      if (iBuf < low(Buf)) or (iBuf > high(Buf)) then
-        raise eBCDOverflowException.Create ( 'in FormatBCD' );
-
-      if (iBCDStr < 1) or (iBCDStr > length(BCDStr)) then
-        ADig:=#0
-      else
-        ADig:=BCDStr[iBCDStr];
-
-      // write remaining leading part of BCDStr if there are no more digit placeholders in Format string
-      if ((AFmt < Section.Fmt1Dig) and (AFmt < Section.FmtDS) and (ADig <> #0)) or
-         (ADig = DefaultFormatSettings.ThousandSeparator) then
-      begin
-        Buf[iBuf] := BCDStr[iBCDStr];
-        inc(iBCDStr, MoveBy);
-        inc(iBuf, MoveBy);
-        Exit;
-      end;
-
-      case AFmt^ of
-        '''','"':
-          begin
-          Q:=AFmt^;
-          inc(AFmt, MoveBy);
-          // write all characters between quotes
-          while (AFmt>Section.FmtStart) and (AFmt<Section.FmtEnd) and (AFmt^ <> Q) do
-            begin
-            Buf[iBuf] := AFmt^;
-            inc(AFmt, MoveBy);
-            inc(iBuf, MoveBy);
-            end;
-          end;
-        '0','.':
-          begin
-          if AFmt^ = '.' then
-            Buf[iBuf] := DefaultFormatSettings.DecimalSeparator
-          else if ADig = #0 then
-            Buf[iBuf] := '0'
-          else
-            Buf[iBuf] := ADig;
-          inc(AFmt, MoveBy);
-          inc(iBCDStr, MoveBy);
-          inc(iBuf, MoveBy);
-          end;
-        '#':
-          begin
-          if ADig = #0 then
-            inc(AFmt, MoveBy)
-          else if (ADig = '0') and (iBCDStr = 1) then // skip leading zero
-            begin
-            inc(AFmt, MoveBy);
-            inc(iBCDStr, MoveBy);
-            end
-          else
-            begin
-            Buf[iBuf] := ADig;
-            inc(AFmt, MoveBy);
-            inc(iBCDStr, MoveBy);
-            inc(iBuf, MoveBy);
-            end;
-          end;
-        ',':
-          begin
-          inc(AFmt, MoveBy); // thousand separators are already in BCDStr
-          end;
-        else                 // write character what is in Format as is
-          begin
-          Buf[iBuf] := AFmt^;
-          inc(AFmt, MoveBy);
-          inc(iBuf, MoveBy);
-          end;
-      end;
-    end;
-
+  var
+    Digits: array[0..MaxFmtBCDFractionSize] of Char;
   begin
-    case BCDCompare(BCD, NullBCD) of
-       1: ReqSec := 1;
-       0: ReqSec := 3;
-      -1: ReqSec := 2;
-    end;
-
-    // remove sign for negative value
-    if ReqSec = 2 then
-      BCDNegate(BCD);
-
-    // parse Format into Section
-    ParseFormat;
-
-    if Section.FmtStart=Section.FmtEnd then // empty section
-      FF := ffGeneral
-    else if Section.HasTS then
-      FF := ffNumber
-    else
-      FF := ffFixed;
-
-    Scale := BCDScale(BCD);
-    if (FF <> ffGeneral) and (Scale > Section.DigDS) then // we need rounding
-      Scale := Section.DigDS;
-
-    BCDStr := BCDToStrF(BCD, FF, 64, Scale);
-    if (FF = ffGeneral) then
-    begin
-      Result:=BCDStr;
-      Exit;
-    end;
-
-    // write to output buffer
-    j1 := high(Buf);   // position of 1st number before decimal point in output buffer
-    je := length(Buf); // position after last digit in output buffer
-    // output decimal part of BCDStr
-    if Section.HasDS and (Section.FmtEnd-Section.FmtDS>1) then // is there something after decimal point?
-    begin
-      PFmt := Section.FmtDS; // start from decimal point until end
-      i := length(BCDStr) - Scale + ord(Scale=0);
-      dec(j1, Section.FmtEnd-Section.FmtDS);
-      j := j1 + 1; // points to decimal separator in output buffer
-      while PFmt < Section.FmtEnd do
-        PutFmtDigit(PFmt, i, j, 1);
-      if j-j1=2 then // alone decimal separator at end of output buffer
-        dec(j);
-      je := j; // store position after last decimal digit (or any constant character) in output buffer
-    end;
-
-    // output whole number part of BCDStr
-    PFmt := Section.FmtDS - 1;
-    i := length(BCDStr) - Scale - ord(Scale<>0);
-    j := j1;
-    while (i>0) and (j>0) do
-      PutFmtDigit(PFmt, i, j, -1);
-
-    // output leading '0' (f.e. '001.23')
-    while (PFmt >= Section.FmtStart) and (PFmt^ = '0') do
-      PutFmtDigit(PFmt, i, j, -1);
-
-    // output sign (-), if value is negative, and does not exists 2nd section
-    if (ReqSec = 2) and (Sec = 1) then
+    for var Index := 0 to BCD.Precision - 1 do
       begin
-      Buf[j]:='-';
-      dec(j);
+      var Pair := BCD.Fraction[Index div 2 + __low_Fraction];
+      Digits[Index] := Char(Ord('0') + (if Odd(Index) then Pair and 15 else Pair shr 4));
       end;
-
-    // output remaining chars from beginning of Format (f.e. 'abc' if given Format is 'abc0.00')
-    while PFmt >= Section.FmtStart do
-      PutFmtDigit(PFmt, i, j, -1);
-
-    inc(j);
-    if j > high(Buf) then
-      Result := ''
-    else
-      SetString(Result, PChar(@Buf[j]), je-j);
+    Result := FormatDecimalDigits(Format, @Digits[0], BCD.Precision, -BCDScale(BCD), IsBCDNegative(BCD), DefaultFormatSettings);
   end;
 
 {$ifdef additional_routines}

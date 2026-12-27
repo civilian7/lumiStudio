@@ -250,6 +250,18 @@ form's caption), `CaptionButton` with `.minimize` `.maximize` `.close` and
   many times and keeps the input trace (`out\selftest.json.trace.txt`) of
   every failing run.
 
+## While nobody sees the window
+
+With the display off, the screen locked or the window minimized an animation has no one
+to show itself to. A control that asks for its next frame while it paints, or from a
+timer, is then painted about four times a second; the timers and `ProcessMessages` go on
+as usual. `IsUnseen` of a form tells it. Do not count frames to know how much time has
+gone by: ask the clock (`GetTickCount64`).
+
+What changes meanwhile is there when the display comes on. `SaveScreenshot`, `PaintTo` and
+`PrintWindow` give the window's picture with the display off too. A minimized window has
+none.
+
 ## Application services
 
 `TApplication` gives every application the same answers to the same
@@ -350,6 +362,25 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
   `ModalStarted` / `ModalFinished` around a dialog of another library's count it
   too; `ModalLevel` is how many are open. A form's `Monitor` is the monitor it is
   on, before it has a window the one it will open on.
+- **The window a dialog belongs to**: a modal form, a message box and a file
+  dialog belong to the active window and stand over it, also when that one stays
+  on top. While another program is in front none is active: the innermost modal
+  form, else the window the user was last in, else the main form. A minimized
+  window is passed by. `DialogOwnerWindow` gives it for a dialog of Windows' or
+  another library's (`GetActiveWindow` is 0 then, and a dialog of no window goes
+  behind the program's). The units under the VCL - Windows Hello
+  (`TUserConsent`), Windows' credentials (`TWinCred`), `ShellOpen`, a script's
+  `host.alert` - take the same one through `OwnerForDialog` (System.DialogOwner):
+  the window the caller gives, else the VCL's choice, else, without the VCL or
+  on another thread, the active window.
+- **Own controls**: what follows a control's caption, font or color is best
+  kept in `CaptionChanged`, `FontApplied` (`MetricsChanged` in a
+  `TCustomControl`) or `ColorApplied`: they run before `CM_TEXTCHANGED`,
+  `CM_FONTCHANGED` and `CM_COLORCHANGED`, also when a descendant answers the
+  message without `inherited`. While a `.form` is read, a component is
+  `csReading` as long as its properties and children are read (as in Delphi),
+  and `Loaded` runs once, after the form's last file (its base forms' come
+  first).
 - **Administrator rights**: `IsElevated`, `RegisterElevatedTask`,
   `RunElevated` (the same executable, elevated, runs only that task; the UI
   keeps painting; `EElevationCancelled` when the user says no).

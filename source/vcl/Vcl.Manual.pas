@@ -164,6 +164,7 @@ uses
   System.SysUtils,
   System.StrUtils,
   System.IOUtils,
+  System.DialogOwner,
   Winapi.Windows,
   Winapi.Messages,
   Winapi.ShellAPI,
@@ -539,7 +540,7 @@ begin
   begin
     var LArgs := ARequest.ToCommandLine;
 
-    if Winapi.ShellAPI.ShellExecute(0, 'open', PChar(LExe), PChar(LArgs),
+    if Winapi.ShellAPI.ShellExecute(OwnerForDialog, 'open', PChar(LExe), PChar(LArgs),
       PChar(ExtractFileDir(LExe)), SW_SHOWNORMAL) > 32 then
     begin
       Exit;
@@ -574,7 +575,7 @@ begin
   end;
 
   TLog.Instance.Info(SRes(@SManualNoViewerOpenBrowser), 'MANUAL');
-  Winapi.ShellAPI.ShellExecute(0, 'open', PChar(LPath), nil, nil, SW_SHOWNORMAL);
+  Winapi.ShellAPI.ShellExecute(OwnerForDialog, 'open', PChar(LPath), nil, nil, SW_SHOWNORMAL);
 end;
 
 class procedure TManual.Show(const AAnchor: string);

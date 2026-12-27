@@ -31,6 +31,7 @@ Type
     TAlphaColor = Type Cardinal;
     PAlphaColor = ^TAlphaColor;
     TImageIndex = type Integer;
+    TImageName  = type UnicodeString;
 
     { TColorRec }
 

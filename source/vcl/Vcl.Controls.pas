@@ -583,7 +583,7 @@ type
     ///   <para>기본 구현은 다시 그리기만 한다. 배치를 캐시하는 컨트롤은 무효화까지 한다.</para>
     /// </remarks>
     procedure MetricsChanged; virtual;
-    procedure CMFontChanged(var AMsg: TMessage); message CM_FONTCHANGED;
+    procedure FontApplied; override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     /// <summary>캔버스를 이 컨트롤의 배율·글꼴로 맞춘다(재기·그리기 공통).</summary>
     /// <remarks>
@@ -1656,7 +1656,7 @@ type
     ///   <para>기본 구현은 다시 그리기만 한다. 배치를 캐시하는 컨트롤은 무효화까지 한다.</para>
     /// </remarks>
     procedure MetricsChanged; virtual;
-    procedure CMFontChanged(var AMsg: TMessage); message CM_FONTCHANGED;
+    procedure FontApplied; override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     /// <summary>캔버스를 이 컨트롤의 배율·글꼴로 맞춘다(재기·그리기 공통).</summary>
     /// <remarks>
@@ -3317,7 +3317,7 @@ begin
   Result := PaintsChosenColor;
 end;
 
-procedure TCustomControl.CMFontChanged(var AMsg: TMessage);
+procedure TCustomControl.FontApplied;
 begin
   inherited;
 
@@ -6105,7 +6105,7 @@ begin
   MetricsChanged;
 end;
 
-procedure TGraphicControl.CMFontChanged(var AMsg: TMessage);
+procedure TGraphicControl.FontApplied;
 begin
   inherited;
 

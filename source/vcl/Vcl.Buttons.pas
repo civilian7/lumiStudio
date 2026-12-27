@@ -261,11 +261,6 @@ type
     FHoldsOff: Boolean;
     FHeldOffUntil: Cardinal;
     FCancel: Boolean;
-    { 주의: <c>Caption</c> 의 <b>캐시</b>다 — 여기에 직접 쓰지 마라. 값의 주인은
-      <c>TControl.Caption</c>(창의 글자)이고 이 필드는 <see cref="CMTextChanged"/>
-      에서만 갱신된다. 그리기·측정 경로가 프레임마다 <c>WM_GETTEXT</c> 왕복을
-      하지 않게 두는 것이 전부다. }
-    FCaption: string;
     FCommand: TCommand;
     FConfirm: Boolean;
     FConfirmCaption: string;
@@ -290,6 +285,8 @@ type
 
     /// <summary>캡션이 넘치면 <c>PreferredWidth</c> 만큼 넓힌다(줄이지는 않는다).</summary>
     procedure FitCaptionWidth;
+    /// <summary>글이 <c>ACaption</c> 일 때의 <c>PreferredWidth</c></summary>
+    function  WidthFor(const ACaption: string): Integer;
     procedure ConfirmTick(ASender: TObject);
     function  ConfirmText: string;
     function  GetConfirming: Boolean;
@@ -327,7 +324,7 @@ type
     ///   취소 단추는 묻지 않는다. False 면 친 것이 값이 되지 않은 것이라 이번에는 누르지 않는다.
     /// </remarks>
     function  FinishFormEdit: Boolean;
-    /// <summary>캡션이 바뀌면 캐시를 다시 뜨고 폭·그림을 되맞춥니다.</summary>
+    /// <summary>캡션이 바뀌면 폭·그림을 되맞춥니다.</summary>
     /// <remarks>
     ///   주의: 캡션을 누가 바꾸든 — 코드·<c>.dfm</c>·액션·<c>AddControl</c> — 결국 여기로
     ///   모인다. 그래서 「캡션이 바뀌었을 때 할 일」은 <b>여기 한 곳</b>에만 적는다.
@@ -537,9 +534,6 @@ type
   TCustomSpeedButton = class(TFlatButton)
   private
     FAllowAllUp: Boolean;
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c> 이고 갱신은
-      <see cref="CMTextChanged"/> 한 곳뿐이다. 그리기 경로의 <c>WM_GETTEXT</c> 왕복을 아낀다. }
-    FCaption: string;
     FDown: Boolean;
     FGlyph: TBitmap;
     { NumGlyphs 가 2 이상일 때 지금 상태의 조각. 조각 번호가 바뀌거나 Glyph 가 바뀌면 다시 만든다. }
@@ -937,8 +931,6 @@ type
   [ComponentPlatforms(pfidWindows)]
   TIconButton = class(TFlatButton)
   private
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <see cref="CMTextChanged"/> 뿐. }
-    FCaption: string;
     FDescription: string;
     FIconName: string;
     FIconSize: Integer;
@@ -1177,8 +1169,6 @@ type
     FAttachOffsetY: Integer;
     FAttachTo: TControl;
     FBadgeColor: TColor;
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <see cref="CMTextChanged"/> 뿐. }
-    FCaption: string;
     FLangKey: string;
     FSize: TButtonSize;
     FUseAccentColor: Boolean;
@@ -1640,7 +1630,7 @@ end;
 
 function TCustomSpeedButton.ButtonCaption: string;
 begin
-  Result := FCaption;
+  Result := Caption;
 end;
 
 const
@@ -1856,7 +1846,7 @@ begin
 
   var LGap := if LImageKind <> 0 then PictureSpacing else 0;
 
-  if FCaption = '' then
+  if Caption = '' then
   begin
     { 캡션이 없으면 그림을 가로 가운데에(델파이의 그림만 있는 단추) — 왼쪽에 붙으면 넓은 단추에서 치우쳐 보인다.
       Margin 을 정했으면 그림이 있는 쪽 가장자리에서 그만큼 }
@@ -1892,7 +1882,7 @@ begin
           var LPad := Sc(CPadH);
           var LImageX := Width - LX - LImageWidth;
           if (FMargin < 0) and (FSpacing >= 0) then
-            LImageX := Min(LPad + D2D.TextWidth(FCaption) + 2 * SPEED_TEXT_PADDING + LGap, LImageX);
+            LImageX := Min(LPad + D2D.TextWidth(Caption) + 2 * SPEED_TEXT_PADDING + LGap, LImageX);
           LImageX := Max(LImageX, LPad);
           LTextRect := Rect(LPad, 0, if LImageKind <> 0 then LImageX - LGap else Width - LX, Height);
           { Margin holds the picture (without one the caption) at the right edge: the caption goes with it }
@@ -1908,7 +1898,7 @@ begin
       ipTop:
         begin
           { 그림 위·캡션 아래, 둘을 한 덩어리로 세로 가운데 }
-          var LTextHeight := D2D.TextHeight(FCaption);
+          var LTextHeight := D2D.TextHeight(Caption);
           var LGroupTop := if FMargin >= 0 then LX else Max(0, (Height - (LImageHeight + LGap + LTextHeight)) div 2);
           { Spacing = -1: the caption in the middle of what is under the picture }
           if (LImageKind <> 0) and (FSpacing < 0) then
@@ -1940,7 +1930,7 @@ begin
     if LTextDraw then
     begin
       { 옆으로 놓인 캡션은 기본 안쪽 여백(4px) 그대로다. 위아래로 놓일 때만 여백 없이 가운데에 맞춘다 }
-      D2D.DrawTextRect(LTextRect, FCaption, LTextAlign, LTextCol, 1.0, if FIconPosition = ipTop then 0 else SPEED_TEXT_PADDING);
+      D2D.DrawTextRect(LTextRect, Caption, LTextAlign, LTextCol, 1.0, if FIconPosition = ipTop then 0 else SPEED_TEXT_PADDING);
     end;
   end;
 
@@ -2077,7 +2067,6 @@ procedure TCustomSpeedButton.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   Invalidate;
 end;
 
@@ -2174,13 +2163,13 @@ begin
   var LIcon := ItemIcon(ImageSource, PictureIndex, FIconName);
   if LIcon <> nil then
   begin
-    LIconX := if (FCaption = '') and (FMargin < 0) then (Width - Sc(FIconSize)) div 2 else EdgeMargin(CPadH);
+    LIconX := if (Caption = '') and (FMargin < 0) then (Width - Sc(FIconSize)) div 2 else EdgeMargin(CPadH);
     LIconY := (Height - Sc(FIconSize)) div 2;
     LIcon.DrawState(D2D, LIconX, LIconY, Sc(FIconSize), LFg, Enabled);
   end;
 
   { 캡션 (아이콘 오른쪽에 표시) }
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     var LLeft := EdgeMargin(CPadH);
     var LHasPicture := (LIcon <> nil) or (FIconName <> '');
@@ -2188,7 +2177,7 @@ begin
       LLeft := LLeft + Sc(FIconSize) + PictureSpacing;
 
     D2D.SetFont(Font.Name, Font.Size);
-    D2D.DrawTextRect(Rect(LLeft, 0, Width - Sc(CPadH), Height), FCaption, CaptionAlignment(LHasPicture), LFg);
+    D2D.DrawTextRect(Rect(LLeft, 0, Width - Sc(CPadH), Height), Caption, CaptionAlignment(LHasPicture), LFg);
   end;
 
   DrawFocusIndicator(ClientRect, LFg);
@@ -2334,11 +2323,11 @@ begin
   end;
 
   { 캡션 }
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     D2D.SetFont(Font.Name, Font.Size);
     D2D.DrawTextRect(Rect(LX, 0, Width - Sc(CPadH) - Sc(CDropdownArrowW), Height),
-      FCaption, CaptionAlignment(LX > LTextLeft), LFg);
+      Caption, CaptionAlignment(LX > LTextLeft), LFg);
   end;
 
   { 드롭다운 화살표 — 캐스케이드 밖(범위 밖, unify 후보) }
@@ -2841,10 +2830,10 @@ begin
   end;
 
   { 캡션 }
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     D2D.SetFont(Font.Name, Font.Size);
-    D2D.DrawTextRect(Rect(LX, 0, LDropLeft - Sc(2), Height), FCaption, CaptionAlignment(LIcon <> nil), LFg);
+    D2D.DrawTextRect(Rect(LX, 0, LDropLeft - Sc(2), Height), Caption, CaptionAlignment(LIcon <> nil), LFg);
   end;
 
   { 드롭다운 화살표 }
@@ -2907,7 +2896,7 @@ end;
 
 function TIconButton.ButtonCaption: string;
 begin
-  Result := FCaption;
+  Result := Caption;
 end;
 
 procedure TIconButton.DoPaintD2D(ACanvas: TD2DCanvas);
@@ -2961,7 +2950,7 @@ begin
       D2D.FillRoundRect(Rect(1, 1, Width - 1, Height - 1), LOvRadius, LOverlay, 0.5);
   end;
 
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     var LBorderCol: TColor;
     if ResolveStyleColor(LStyle.BorderColor, Theme('border'), LBorderCol) then
@@ -2986,7 +2975,7 @@ begin
   if LUseImages or (LNamedIcon <> nil) then
   begin
     var LIconX: Integer;
-    if FCaption = '' then
+    if Caption = '' then
       LIconX := (Width - LIconPx) div 2
     else
       LIconX := Sc(12);
@@ -3019,7 +3008,7 @@ begin
     D2D.SetFont(Font.Name, Font.Size, True);
     if LCapDraw then
     begin
-      D2D.DrawText(FCaption, LTextLeft, LTextTop, LCapCol);
+      D2D.DrawText(Caption, LTextLeft, LTextTop, LCapCol);
     end;
 
     D2D.SetFont(Font.Name, Font.Size - 1);
@@ -3032,7 +3021,7 @@ begin
     D2D.SetFont(Font.Name, Font.Size);
   end
   else
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     StyleApplyFont(LStyle);
 
@@ -3040,7 +3029,7 @@ begin
     var LCapCol := StyleTextColor(LStyle, LFg, LCapDraw);
     if LCapDraw then
     begin
-      D2D.DrawTextRect(Rect(LTextLeft, 0, Width - Sc(12), Height), FCaption, taLeftJustify, LCapCol);
+      D2D.DrawTextRect(Rect(LTextLeft, 0, Width - Sc(12), Height), Caption, taLeftJustify, LCapCol);
     end;
   end;
 
@@ -3051,7 +3040,6 @@ procedure TIconButton.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   Invalidate;
 end;
 
@@ -3910,7 +3898,7 @@ begin
   end;
 
   // 폭은 (텍스트 + 좌우 패딩), 최소는 높이 — 1자리면 정원, 여러 자리면 알약(pill).
-  var LW := MeasureTextWidth(FCaption) + LPadH * 2;
+  var LW := MeasureTextWidth(Caption) + LPadH * 2;
   if LW < LH then
   begin
     LW := LH;
@@ -3962,7 +3950,7 @@ begin
   end;
 
   { 텍스트 — 폰트/색 스타일 적용(미지정 시 기존 유지) }
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     LD.SetFont(Font.Name, Font.Size);
     StyleApplyFont(LStyle);
@@ -3989,7 +3977,7 @@ begin
         LNudge := Round((LWantTop - LInkTop) * 2);
       end;
 
-      LD.DrawTextRect(Rect(0, LNudge, Width, Height), FCaption, taCenter, LTextCol);
+      LD.DrawTextRect(Rect(0, LNudge, Width, Height), Caption, taCenter, LTextCol);
     end;
   end;
 end;
@@ -4144,7 +4132,6 @@ procedure TBadge.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   AutoSize;
   Invalidate;
 end;
@@ -4954,7 +4941,7 @@ end;
 {$REGION 'TButton'}
 function TCustomButton.TextBaseline: Single;
 begin
-  if FCaption = '' then
+  if Caption = '' then
   begin
     Exit(inherited TextBaseline);
   end;
@@ -5072,7 +5059,6 @@ procedure TCustomButton.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   FitCaptionWidth;
   Invalidate;
 end;
@@ -5166,10 +5152,7 @@ begin
   FConfirmTimer.Enabled := True;
 
   { 안내 글이 단추보다 길면 기다리는 동안만 넓힌다. 오른쪽에 붙은 단추는 왼쪽으로 늘린다. }
-  var LCaption := FCaption;
-  FCaption := ConfirmText;
-  var LNeeded := PreferredWidth;
-  FCaption := LCaption;
+  var LNeeded := WidthFor(ConfirmText);
 
   if LNeeded > Width then
   begin
@@ -5289,7 +5272,7 @@ end;
 
 { 주의: 여기서 <c>&</c> 를 <b>미리 떼면</b> 안 된다.
   그러면 캔버스가 액셀러레이터 표시를 <b>볼 수 없어</b> 밑줄이 영영 그려지지 않는다 —
-  Alt+C 는 듣는데(CMDialogChar 는 원문 FCaption 을 본다) 밑줄만 없는 상태가 된다.
+  Alt+C 는 듣는데(CMDialogChar 는 원문 Caption 을 본다) 밑줄만 없는 상태가 된다.
   '&' 해석은 <see cref="Vcl.Direct2D.TD2DCanvas"/> 의 몫이다(StripAccelerator +
   키보드 큐). 버튼은 원문을 그대로 넘긴다. }
 
@@ -5387,6 +5370,11 @@ end;
 
 function TCustomButton.PreferredWidth: Integer;
 begin
+  Result := WidthFor(Caption);
+end;
+
+function TCustomButton.WidthFor(const ACaption: string): Integer;
+begin
   var LM := ButtonMetrics(Size);
   var LPad := ContentPadding;
 
@@ -5409,7 +5397,7 @@ begin
       작아져, 폭을 넓혔는데도 글자가 잘린다. }
     var LStyle := ResolvedStyle(ssNormal);
 
-    Result := MeasureButtonContentWidth(LCanvas, FDisplay, FIconName, FCaption,
+    Result := MeasureButtonContentWidth(LCanvas, FDisplay, FIconName, ACaption,
       MulDiv(LM.IconSize, FCurrentPPI, 96),
       MulDiv(LM.Gap, FCurrentPPI, 96),
       Rect(PickInt(MulDiv(LStyle.PadLeft, FCurrentPPI, 96), LPad.Left), 0, PickInt(MulDiv(LStyle.PadRight, FCurrentPPI, 96), LPad.Right), 0),
@@ -5668,7 +5656,7 @@ begin
   var LState := ButtonState;
 
   var LVariant := FVariant;
-  var LCaption := FCaption;
+  var LCaption := Caption;
 
   { 다시 누르기를 기다리는 중: 붉은 단추에 안내 글과 남은 초 }
   if FConfirmLeft > 0 then
@@ -5862,7 +5850,7 @@ end;
 
 procedure TCustomButton.CMDialogChar(var AMsg: TCMDialogChar);
 begin
-  if IsAccel(AMsg.CharCode, FCaption) and Enabled and Visible then
+  if IsAccel(AMsg.CharCode, Caption) and Enabled and Visible then
   begin
     { 확정하며 부른 OnChange 가 단추를 껐을 수 있다 }
     if FinishFormEdit and Enabled then
@@ -6015,12 +6003,12 @@ end;
 
 function TCustomButton.UIAAccessKey: string;
 begin
-  Result := UIACaptionAccessKey(FCaption);
+  Result := UIACaptionAccessKey(Caption);
 end;
 
 function TCustomButton.UIAName: string;
 begin
-  Result := UIACaptionName(FCaption);
+  Result := UIACaptionName(Caption);
 end;
 
 function TCustomButton.UIAValue: string;
