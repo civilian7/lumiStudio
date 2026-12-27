@@ -339,6 +339,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                              ('run_deployment.py', 'deployment', 'DEPLOYMENT OK'),
                              ('run_formbases.py', 'form bases', 'FORM BASES OK'),
                              ('run_formpaths.py', 'form paths', 'FORM PATHS OK'),
+                             ('run_formcheck.py', 'form check', 'FORM CHECK OK'),
                              ('run_namedunits.py', 'named units', 'NAMED UNITS OK'),
                              ('run_goneunits.py', 'units whose source is gone', 'GONE UNITS OK'),
                              ('net/client/run_client.py', 'lumi client', 'CLIENT OK')]:

@@ -93,6 +93,15 @@ their source or form file changed; all of them when the compiler or the
 platform library changed (`out\dcu\build.stamp`). After changing platform
 sources, run `lumi lib`; a build without the library stops with `LUMI0006`.
 
+The form check runs the built program for a moment, on a desktop of its own:
+its units are initialized, the forms are checked, and it ends there. No line
+of the program itself runs, no form is made and no finalization - unless the
+program file registers style sheets or form texts (`RegisterAppStyle`,
+`RegisterFormStyle`, `RegisterFormText`): then its lines run up to the first
+form or message box. Code of an `initialization` does run in a build: connect
+to a database or ask the user later than there. A check that takes longer than
+two minutes is stopped (`LUMI0003`).
+
 ## Packages and the IDE
 
 The packages are Delphi's: an IDE (or `lumidesign`, its command-line core)
@@ -389,6 +398,8 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
   `OnShow`. The form is `csLoading` meanwhile; `Loaded` runs for the form
   first, then for each child before its parent. `CreateNew` reads no file and
   calls no `Loaded`.
+- **A form's Components** are the ones the application put there, as in Delphi:
+  the actions of `Commands` are not among them.
 - **Administrator rights**: `IsElevated`, `RegisterElevatedTask`,
   `RunElevated` (the same executable, elevated, runs only that task; the UI
   keeps painting; `EElevationCancelled` when the user says no).

@@ -13,6 +13,7 @@ uses
   System.Generics.Collections,
   System.Generics.Defaults,
   Winapi.Messages,   { TWMKey — 전역 단축키 훅 시그니처 }
+  Vcl.ActionList,
   Vcl.ActnList,
   Vcl.WinControls,      { KeyDataToShiftState }
   Vcl.WinForms,
@@ -72,10 +73,8 @@ type
     ///   여기서 직접 디스패치한다.
     /// </summary>
     /// <remarks>
-    ///   주의: VCL 은 활성 폼이 <b>소유한</b> ActionList 만 훑는다(<c>TCustomWinForm.IsShortCut</c>).
-    ///   폼 스코프 매니저의 ActionList 는 폼이 소유하므로 정상 동작하지만, 전역 스코프의
-    ///   ActionList 는 소유자가 없어 <b>어느 폼의 목록에도 들어가지 않는다</b> — 그래서
-    ///   전역 명령의 단축키는 지금까지 아예 도달하지 않았다.
+    ///   주의: VCL 은 활성 폼의 ActionList(폼이 소유한 것과 그 폼의 명령 — <c>ActionShortCut</c>)만 훑는다.
+    ///   전역 스코프의 ActionList 는 어느 폼의 것도 아니라 거기에 들어가지 않는다.
     /// </remarks>
     class procedure HookShortCut; static;
     /// <summary>단축키 훅을 풀고 이전 핸들러를 되돌린다.</summary>
@@ -84,11 +83,7 @@ type
     class destructor Destroy;
   private
     FActionList: TActionList;
-    /// <summary>ActionList·단축키 액션의 소유자. 디자인타임이면 nil(아래 생성자 주석).</summary>
-    FListOwner: TComponent;
     FOwner: TComponent;
-    /// <summary>단축키 액션(TActionShim)의 소유자 — 폼, 디자인타임이면 ActionList.</summary>
-    function ShimOwner: TComponent;
     /// <summary>명령의 단축키 액션을 지금 단축키에 맞춘다 — 없으면(등록 때 키가 없었으면) 만든다.</summary>
     procedure SyncShim(ACommand: TCommand);
   public
@@ -226,6 +221,9 @@ type
     ///   먼저 확인한다 — 살아 있는 매니저는 <c>FManagers</c> 에 등록돼 있다.
     /// </remarks>
     class function IsAlive(AManager: TCommandManager): Boolean; static;
+
+    /// <summary>AForm 의 명령들의 단축키 액션 목록. 그 폼의 매니저가 없으면 nil.</summary>
+    class function ActionListOf(AForm: TComponent): TCustomActionList; static;
 
     /// <summary>
     ///   살아 있는 모든 스코프의 명령 상태를 다시 계산합니다(유휴 훅이 부릅니다).
@@ -744,8 +742,8 @@ end;
 
 destructor TActionShim.Destroy;
 begin
-  { 명령의 back-ref 를 끊는다 — shim 은 FOwner(폼) 소유라 폼 close 시 inherited(DestroyComponents)가
-    명령(매니저 FItems 소유)보다 먼저 해제한다. 여기서 FCommand.Shim 을 nil 로 만들지 않으면
+  { 명령의 back-ref 를 끊는다 — shim 은 ActionList 소유라 매니저가 풀릴 때
+    명령(매니저 FItems 소유)보다 먼저 해제된다. 여기서 FCommand.Shim 을 nil 로 만들지 않으면
     이후 TCommand.Destroy 가 이미 해제된 shim 을 역참조(UAF)한다. 반대 순서는 TCommand.Destroy 가
     처리하므로, 어느 쪽이 먼저 죽든 안전(순서 무관). }
   if Assigned(FCommand) and (FCommand.Shim = Self) then
@@ -784,19 +782,10 @@ begin
     키맵의 'File.Save' 가 명령 'file.save' 에 조용히 적용되지 않았다. }
   FItems := TObjectDictionary<string, TCommand>.Create([doOwnsValues], TIStringComparer.Ordinal);
 
-  { 주의: 소유자가 없으면(전역 스코프) ActionList 도 우리가 해제해야 한다 — 소유자에게
-    맡기던 코드를 그대로 두면 전역 매니저에서 누수가 된다. }
-  { 주의: 디자인타임(폼 디자이너)에서는 폼이 소유하지 않게 한다. 폼은 <b>소유한 컴포넌트를 전부 DFM 에 쓰므로</b>, 이름 없는
-    ActionList 가 「object TActionList end」로 저장되고 IDE 가 uses 에 System.Actions·Vcl.ActnList 를 넣는다
-    (SC 폼을 디자이너에서 열기만 해도). 런타임에는 폼이 소유해야 한다(TCustomWinForm.IsShortCut 이
-    폼이 소유한 ActionList 로 단축키를 찾는다). }
-  FListOwner := AOwner;
-  if Assigned(AOwner) and (csDesigning in AOwner.ComponentState) then
-  begin
-    FListOwner := nil;
-  end;
-
-  FActionList := TActionList.Create(FListOwner);
+  { 주의: 폼이 소유하지 않는다 — 폼의 Components 에는 앱이 놓은 것만 있어야 한다(델파이와 같다). 소유하면 옮긴 코드의
+    <c>for I := 0 to ComponentCount - 1</c> 에 이름 없는 ActionList 와 단축키 액션이 걸리고, 디자이너는 그것을 폼 파일에
+    쓴다. 폼의 단축키는 <c>CommandActionList</c>(Vcl.ActionList)로 이 목록을 찾는다. }
+  FActionList := TActionList.Create(nil);
 
   FManagers.Add(Self);
 
@@ -815,24 +804,12 @@ begin
     FManagers.Remove(Self);
   end;
 
-  { 소유자가 없으면(전역 스코프·디자인타임) 우리가 해제한다 — 단축키 액션은 ActionList 가 소유해 함께 풀린다. }
-  if not Assigned(FListOwner) then
-  begin
-    FreeAndNil(FActionList);
-  end;
+  { 단축키 액션은 ActionList 가 소유해 함께 풀린다. }
+  FreeAndNil(FActionList);
 
   FItems.Free;
 
   inherited;
-end;
-
-function TCommandManager.ShimOwner: TComponent;
-begin
-  Result := FListOwner;
-  if not Assigned(Result) then
-  begin
-    Result := FActionList;
-  end;
 end;
 
 procedure TCommandManager.Remove(const AName: string);
@@ -987,7 +964,7 @@ begin
       TLog.Instance.Warn(SRes(@SCommandShortcutConflictFormat, [AShortcut, LOwner.Name, AName]), 'CMD');
     end;
 
-    LCmd.Shim := TActionShim.Create(ShimOwner, FActionList, TextToShortCut(AShortcut), LCmd);
+    LCmd.Shim := TActionShim.Create(FActionList, FActionList, TextToShortCut(AShortcut), LCmd);
   end;
 
   Result := LCmd;
@@ -1011,7 +988,7 @@ begin
     눌러도 돌지 않았다(폼 단위 매니저. 전역 매니저는 Application.OnShortCut 이 이름으로 찾아 가려져 있었다). }
   if ACommand.HotkeyAllowed and (LKey <> 0) then
   begin
-    ACommand.Shim := TActionShim.Create(ShimOwner, FActionList, LKey, ACommand);
+    ACommand.Shim := TActionShim.Create(FActionList, FActionList, LKey, ACommand);
   end;
 end;
 
@@ -1115,7 +1092,7 @@ begin
       Continue;
     end;
 
-    TActionShim.Create(ShimOwner, FActionList, LShort, LCmd);
+    TActionShim.Create(FActionList, FActionList, LShort, LCmd);
     Inc(Result);
   end;
 end;
@@ -1360,6 +1337,23 @@ begin
   Result := Assigned(AManager) and Assigned(FManagers) and (FManagers.IndexOf(AManager) >= 0);
 end;
 
+class function TCommandManager.ActionListOf(AForm: TComponent): TCustomActionList;
+begin
+  Result := nil;
+  if not Assigned(AForm) or not Assigned(FManagers) then
+  begin
+    Exit;
+  end;
+
+  for var LManager in FManagers do
+  begin
+    if LManager.FOwner = AForm then
+    begin
+      Exit(LManager.FActionList);
+    end;
+  end;
+end;
+
 class function TCommandManager.Instance: TCommandManager;
 begin
   if not Assigned(FInstance) then
@@ -1399,8 +1393,10 @@ initialization
   CommandManagerResStrings[2].Res := @SCommandShortcutConflictFormat; CommandManagerResStrings[2].Name := 'SCommandShortcutConflictFormat';
   CommandManagerResStrings[3].Res := @SCommandSecondaryShortcutUnresolvedFormat; CommandManagerResStrings[3].Name := 'SCommandSecondaryShortcutUnresolvedFormat';
   RegisterLangStrings('Vcl.CommandManager', CommandManagerResStrings);
+  CommandActionList := TCommandManager.ActionListOf;
 
 finalization
+  CommandActionList := nil;
   UnregisterLangStrings(CommandManagerResStrings);
 
 end.

@@ -266,6 +266,9 @@ function ActionShortCut(AForm: TComponent; AShortCut: TShortCut): Boolean;
 var
   { an action goes: Vcl.WinForms forgets what its updates said (a new action may have the same address) }
   ActionFreedHook: procedure(AAction: Pointer) = nil;
+  { the actions of AForm's commands (Vcl.CommandManager sets it): the form does not own that list, so that its
+    Components are only what the application put there, as in Delphi. nil: it has none }
+  CommandActionList: function(AForm: TComponent): TCustomActionList = nil;
 
 implementation
 
@@ -872,6 +875,12 @@ begin
   Result := False;
   if (AForm = nil) or (AShortCut = 0) then
     Exit;
+  if Assigned(CommandActionList) then
+  begin
+    var Commands := CommandActionList(AForm);
+    if Assigned(Commands) and Commands.IsShortCut(AShortCut) then
+      Exit(True);
+  end;
   for var I := 0 to AForm.ComponentCount - 1 do
     if (AForm.Components[I] is TCustomActionList) and (TCustomActionList(AForm.Components[I]).State = asNormal) and
       TCustomActionList(AForm.Components[I]).IsShortCut(AShortCut) then
