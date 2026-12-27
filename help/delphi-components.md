@@ -330,7 +330,7 @@ A project that has a unit of one of these names itself keeps its own. New code d
 | Delphi | lumi | | |
 |---|---|---|---|
 | TDataSource | TDataSource | automatic |  |
-| TClientDataSet | TMemTable | automatic | its columns are FieldDefs; no Delta, ApplyUpdates or aggregates |
+| TClientDataSet | TMemTable | automatic | its columns are FieldDefs; its changes are in BuildDelta, but only a TQuery has ApplyUpdates |
 | TDataSetProvider |  | none | no provider: the data set edits its query itself |
 
 ## Data Controls
@@ -363,7 +363,7 @@ A project that has a unit of one of these names itself keeps its own. New code d
 | TFDTable | TTable | automatic |  |
 | TFDStoredProc | Data.Sql.Components.TQuery | by hand | a TQuery with the statement that calls it |
 | TFDCommand | Data.Sql.Components.TQuery | by hand | a TQuery with the statement that calls it |
-| TFDMemTable | TMemTable | automatic | its columns are FieldDefs; no Delta, ApplyUpdates or aggregates |
+| TFDMemTable | TMemTable | automatic | its columns are FieldDefs; its changes are in BuildDelta, but only a TQuery has ApplyUpdates |
 | TFDUpdateSQL | Data.Sql.Components.TQuery | by hand | the TQuery's own SQLInsert, SQLUpdate, SQLDelete |
 | TFDScript | Data.Sql.Components.TQuery | by hand | a TQuery with the statement that calls it |
 | TFDManager |  | not needed |  |

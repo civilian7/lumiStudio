@@ -1901,8 +1901,11 @@ begin
       if (FTokens[I].Lower = Name) and ((I = 0) or not FTokens[I - 1].IsWord('.')) then
         if (I > 0) and (FTokens[I - 1].IsWord('(') or FTokens[I - 1].IsWord(',')) and After(I).IsWord(':=') then
           IsArgument := True
+        else if not IsEdited(I) then
+          First := I
         else
-          First := I;
+          { it is out }
+          IsArgument := True;
     if IsArgument and (First < 0) then
       Continue;
     var Kind: string;

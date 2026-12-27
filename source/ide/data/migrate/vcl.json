@@ -233,8 +233,8 @@
     "TSQLTable": {"to": "TTable"},
     "TUniTable": {"to": "TTable"},
     "TZTable": {"to": "TTable"},
-    "TFDMemTable": {"to": "TMemTable", "check": "its columns are FieldDefs; no Delta, ApplyUpdates or aggregates"},
-    "TClientDataSet": {"to": "TMemTable", "check": "its columns are FieldDefs; no Delta, ApplyUpdates or aggregates"},
+    "TFDMemTable": {"to": "TMemTable", "check": "its columns are FieldDefs; its changes are in BuildDelta, but only a TQuery has ApplyUpdates"},
+    "TClientDataSet": {"to": "TMemTable", "check": "its columns are FieldDefs; its changes are in BuildDelta, but only a TQuery has ApplyUpdates"},
     "TFDStoredProc": {"use": "Data.Sql.Components.TQuery", "report": "a TQuery with the statement that calls it"},
     "TADOStoredProc": {"use": "Data.Sql.Components.TQuery", "report": "a TQuery with the statement that calls it"},
     "TSQLStoredProc": {"use": "Data.Sql.Components.TQuery", "report": "a TQuery with the statement that calls it"},
@@ -435,10 +435,11 @@
       "OEMConvert": "drop"
     },
     "TComboBox": {
-      "Style": {"values": {"csDropDown": "cbsDropDown", "csDropDownList": "cbsDropDownList", "csOwnerDrawFixed": "cbsDropDownList;OwnerDraw = true", "csOwnerDrawVariable": "cbsDropDownList;OwnerDraw = true"}, "report": "a simple combo box: a TListBox under a TEdit"},
+      "Style": {"values": {"csDropDown": "cbsDropDown", "csDropDownList": "cbsDropDownList", "csOwnerDrawFixed": "cbsOwnerDrawFixed", "csOwnerDrawVariable": "cbsOwnerDrawVariable"}, "report": "a simple combo box: a TListBox under a TEdit"},
       "ItemHeight": "drop",
       "TextHint": {"to": "Placeholder"},
       "OnDropDown": {"to": "OnDropDown", "params": 2, "check": "its handler has one more parameter, the items"},
+      "OnDrawItem": {"to": "OnOwnerDrawItem"},
       "OnChange": {"check": "called for typing; OnSelect for a choice"}
     },
     "TDBComboBox": {
@@ -848,10 +849,9 @@
       "like": "TFDConnection"
     },
     "TClientDataSet": {
-      "Aggregates": "drop",
+      "Aggregates": {"dropIf": [""], "report": "each has a FieldName and a Kind here, no Expression: write them in the form"},
       "Params": "drop",
       "ProviderName": {"report": "no provider: fill it in code, or use a TQuery"},
-      "IndexDefs": "drop",
       "StoreDefs": "drop",
       "FetchOptions": "drop",
       "FormatOptions": "drop",
@@ -859,8 +859,8 @@
       "UpdateOptions": "drop",
       "Active": {"dropIf": ["False"]},
       "FieldDefs[].Attributes": {"report": "Required"},
-      "IndexFieldNames": {"report": "sort in code"},
-      "AutoCalcFields": "drop"
+      "IndexFieldNames": {"check": "a field that goes down has DESC behind it"},
+      "CreateDataSet": {"code": true, "to": "Open", "check": "makes the table of its FieldDefs; one made before keeps its rows: EmptyTable empties it"}
     },
     "TFDMemTable": {
       "like": "TClientDataSet"

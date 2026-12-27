@@ -42,6 +42,8 @@ type
     procedure PutAfter(AToken: Integer; const AText: string);
     { False: it can not be one, nothing is changed }
     function CommentOut(AFirst, ALast: Integer): Boolean;
+    { something else goes in its place }
+    function IsEdited(AToken: Integer): Boolean;
     function After(AToken: Integer): TToken;
     function Matching(AToken: Integer): Integer;
     function IsStatement(AToken: Integer): Boolean;
@@ -189,6 +191,13 @@ begin
       Exit(At - 1);
     Inc(At);
   end;
+end;
+
+function TSourceText.IsEdited(AToken: Integer): Boolean;
+begin
+  Result := False;
+  for var Edit_ in FEdits do
+    Result := Result or ((FTokens[AToken].Offset >= Edit_.Offset) and (FTokens[AToken].Offset < Edit_.Offset + Edit_.Length));
 end;
 
 { a comment in place of a statement: an empty one is one too }

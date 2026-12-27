@@ -330,7 +330,7 @@ check({'TStringGrid.ColWidths', 'TStringGrid.RowHeights'} <= subjects(result, 't
       'with: members told as after a dot, others left alone', result['migrate']['notes'])
 check('NoNameAtAll' in subjects(result, 'todo') and 'NoMemberOfOurs' not in subjects(result, 'todo'), 'with: a name may be a member of what stands there', subjects(result, 'todo'))
 drawn_by_hand = (WORK / 'with-out' / 'Main.form').read_text('utf-8-sig')
-check('Style = cbsDropDownList' in drawn_by_hand and 'OwnerDraw = true' in drawn_by_hand and 'LUMI1002' not in subjects(result, 'todo'), 'a combo box drawn by hand', (drawn_by_hand, subjects(result, 'todo')))
+check('Style = cbsOwnerDrawFixed' in drawn_by_hand and 'LUMI1002' not in subjects(result, 'todo'), 'a combo box drawn by hand', (drawn_by_hand, subjects(result, 'todo')))
 check('TJPEGImage.Create' in within and 'Vcl.Imaging.jpeg' in within, 'names: a picture class that is here by its own name', within)
 
 code, result = coded_run.result()
@@ -843,6 +843,54 @@ def named_like_checks():
         check(subprocess.run([next((WORK / 'named-like-out').rglob('Like.exe'))], timeout=30).returncode == 42, 'a control that draws itself has its font and its color', written)
 
 
+# a data set in memory: its columns, its indexes and the order; totals are told, for they are said in another way
+@side_by_side
+def data_set_checks():
+    code, result = lumi('migrate', source('data-set', {
+        'Rows.dpr': "program Rows; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Value); end.",
+        'Main.dfm': form('MainForm', "  object Lines: TClientDataSet\n    Aggregates = <\n      item\n        Active = True\n        Expression = 'SUM(Id)'\n      end>\n"
+                                     "    FieldDefs = <\n      item\n        Name = 'Id'\n        DataType = ftInteger\n      end\n      item\n        Name = 'Text'\n        DataType = ftString\n        Size = 20\n      end>\n"
+                                     "    IndexDefs = <\n      item\n        Name = 'ByText'\n        Fields = 'Text'\n      end>\n    IndexFieldNames = 'Id'\n    Params = <>\n    StoreDefs = True\n  end\n"
+                                     "  object Others: TClientDataSet\n    Aggregates = <>\n    Params = <>\n  end\n"),
+        'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, DB, DBClient; type TMainForm = class(TForm) Lines: TClientDataSet; Others: TClientDataSet; public function Value: Integer; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                    "function TMainForm.Value: Integer; begin Lines.CreateDataSet; Lines.AppendRecord([20, 'a']); Lines.AppendRecord([3, 'b']); Lines.First; Result := Lines.FieldByName('Id').AsInteger; Lines.IndexName := 'ByText'; Lines.First; Result := Result + Lines.FieldByName('Id').AsInteger; end; end.\n"}),
+        '--adapters', f'--out={WORK / "data-set-out"}')
+    written = (WORK / 'data-set-out/Main.form').read_text('utf-8-sig')
+    told = [(note['component'], note['subject']) for note in result['migrate']['notes'] if note['grade'] == 'todo']
+    check(told == [('Lines', 'TClientDataSet.Aggregates')], 'a data set in memory: only its totals are left to do', (told, written))
+    code, result = lumi('build', WORK / 'data-set-out')
+    check(code == 0, 'a data set in memory: the project builds', (result['diagnostics'], written))
+    if code == 0:
+        check(subprocess.run([next((WORK / 'data-set-out').rglob('Rows.exe'))], timeout=30).returncode == 23, 'a data set in memory: its indexes put the rows in order')
+
+
+# an MDI main form: what the code asked Windows about the window of the children, the children, a combo box drawn by hand
+@side_by_side
+def mdi_checks():
+    code, result = lumi('migrate', source('mdi', {
+        'Desk.dpr': "program Desk; uses Forms, Main in 'Main.pas' {MainForm}, Sheet in 'Sheet.pas' {SheetForm}, List in 'List.pas' {ListForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Value); end.",
+        'Sheet.dfm': form('SheetForm', "  object Kind: TComboBox\n    Style = csOwnerDrawFixed\n    Left = 1\n    Top = 5\n    Width = 90\n    Height = 21\n    OnDrawItem = KindDrawItem\n  end\n").replace('  ClientHeight', '  FormStyle = fsMDIChild\n  ClientHeight', 1),
+        'List.dfm': form('ListForm').replace('  ClientHeight', '  FormStyle = fsMDIChild\n  ClientHeight', 1),
+        'List.pas': 'unit List; interface uses Forms; type TListForm = class(TForm) end; implementation {$R *.dfm} end.',
+        'Sheet.pas': 'unit Sheet; interface uses Windows, Classes, Controls, Forms, StdCtrls; type TSheetForm = class(TForm) Kind: TComboBox; procedure KindDrawItem(Control: TWinControl; Index: Integer; Rect: TRect; State: TOwnerDrawState); end; '
+                     'implementation {$R *.dfm}\nprocedure TSheetForm.KindDrawItem(Control: TWinControl; Index: Integer; Rect: TRect; State: TOwnerDrawState); begin Kind.Canvas.TextOut(Rect.Left, Rect.Top, Kind.Items[Index]); end; end.',
+        'Main.dfm': form('MainForm').replace('  ClientHeight', '  FormStyle = fsMDIForm\n  ClientHeight', 1),
+        'Main.pas': 'unit Main;\ninterface\nuses Windows, Messages, Classes, Controls, Forms, Sheet, List;\ntype\n  TMainForm = class(TForm)\n  public\n    function Value: Integer;\n  end;\nvar MainForm: TMainForm;\nimplementation\n{$R *.dfm}\n'
+                    'function TMainForm.Value: Integer;\nvar\n  R, Inside: TRect;\n  Child: TForm;\nbegin\n  Result := 1;\n  LockWindowUpdate(ClientHandle);\n  try\n    TSheetForm.Create(Self);\n    TListForm.Create(Self);\n  finally\n    LockWindowUpdate(0);\n  end;\n'
+                    '  GetWindowRect(ClientHandle, R);\n  Windows.GetClientRect(Handle, Inside);\n  GetClientRect(MainForm.ClientHandle, Inside);\n  InvalidateRect(ClientHandle, @R, True);\n'
+                    '  SendMessage(ClientHandle, WM_MDICASCADE, 0, 0);\n  if MDIChildCount = 2 then\n    SendMessage(Self.ClientHandle, WM_MDITILE, MDITILE_VERTICAL, 0)\n  else\n    Exit;\n  SendMessage(ClientHandle, WM_MDINEXT, 0, 0);\n'
+                    '  Child := MDIChildren[1];\n  if Child = ActiveMDIChild then\n    Exit;\n  Child := MainForm.ActiveMDIChild;\n  if (Child <> nil) and (R.Right - R.Left > 0) and (Inside.Right > 0) and (TileMode = tbVertical) then\n    Result := 42;\nend;\nend.\n'}),
+        '--adapters', f'--out={WORK / "mdi-out"}')
+    text = (WORK / 'mdi-out/Main.pas').read_text('utf-8-sig')
+    written = (WORK / 'mdi-out/Sheet.form').read_text('utf-8-sig')
+    check(result['migrate']['todo'] == 0 and 'ClientHandle' not in text.replace('{ migrate: LockWindowUpdate(ClientHandle) }', '') and '{ migrate: LockWindowUpdate(0) }' in text, 'MDI: nothing asks for the window of the children', (result, text))
+    check('Style = cbsOwnerDrawFixed' in written and 'OnOwnerDrawItem = KindDrawItem' in written, 'a combo box drawn by hand: its handler', written)
+    code, result = lumi('build', WORK / 'mdi-out')
+    check(code == 0, 'MDI: the project builds', (result['diagnostics'], text))
+    if code == 0:
+        check(subprocess.run([next((WORK / 'mdi-out').rglob('Desk.exe'))], timeout=30).returncode == 42, 'MDI: the area and the children are there')
+
+
 # Delphi's tool bar, while a unit that the form does not use has a class of the button's name
 @side_by_side
 def tool_bar_checks():
@@ -1062,7 +1110,7 @@ def case_checks():
     listed = (folder / 'Migrate.Cases.pas').read_text(encoding='utf-8')
     texts = {path.stem: path.read_text(encoding='utf-8') for path in folder.glob('Migrate.*.pas')}
     cases = {name for name, text in texts.items() if re.search(r'^initialization\s+Register', text, re.M)}
-    check(len(cases) >= 8, 'the cases: found', sorted(cases))
+    check(len(cases) >= 9, 'the cases: found', sorted(cases))
     check(not [name for name in cases if not re.search(re.escape(name) + r'[,;]', listed)], 'the cases: each is named in Migrate.Cases', sorted(cases))
     orders = [found for text in texts.values() for found in re.findall(r'^  (Register\w+\((?:\w+, )?\d+), \w+\.Create\)', text, re.M)]
     check(len(orders) == len(cases) and len(set(orders)) == len(orders), 'the cases: an order of its own for each', sorted(orders))
