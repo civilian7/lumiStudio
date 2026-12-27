@@ -1,1 +1,1 @@
-{ "main": "PhoneLinkTest.fpr", "paths": ["..\\..\\common"] }
+{ "main": "PhoneLinkTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }

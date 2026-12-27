@@ -1,1 +1,1 @@
-{ "main": "BarcodeScannerTest.fpr", "paths": ["..\\..\\common"] }
+{ "main": "BarcodeScannerTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }

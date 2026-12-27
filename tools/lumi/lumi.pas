@@ -56,7 +56,7 @@ program lumi;
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.RegularExpressions, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, LumiProjectPackages, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiTerms, LumiOrigin, LumiUnitGraph, LumiFormat, LumiTestRun, LumiTestSet, LumiApiChanges, LumiApiClient, LumiCi, LumiCiRun, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiMigrateExtension, LumiAdapters, Migrate.Cases, {$IFDEF LUMI_MIGRATE_EXTENSION}MigrateExtensionUnit,{$ENDIF} Insight.Inspections, Insight.UnitGraph, Insight.Terms, Insight.TermFix, Insight.Format;
 
 type
   TDiag = record
@@ -189,6 +189,13 @@ var
   { lumi tests --hidden: the windows on a desktop of their own; --only, --shuffle: the test program's own options }
   TestsHidden: Boolean;
   TestsOnly, TestsShuffle: string;
+  { --failed: the ones that failed last time; --changed, --changed=commit: the projects a change reaches; --watch: again
+    at each change; --jobs: how many projects at once (0: DefaultJobs) }
+  TestsFailedOnly, TestsChanged, TestsWatch: Boolean;
+  TestsSince: string;
+  TestsJobs: Integer;
+  { their counts, and each project's when there are several (--json) }
+  TestsOutput: TJsonObject;
   { .lumiproj "unitScopes": uses Vcl.Base.Forms as Forms (-FN) }
   UnitScopes: TStringArray;
   { .lumiproj "uses": units every unit of the project uses (--project-uses) }
@@ -706,6 +713,9 @@ end;
 { the project's unit folders (.lumiproj "paths") }
 function ProjectPaths: TStringArray; forward;
 function ProjectSources: TArray<string>; forward;
+function JsonList(const AWords: TArray<string>): TJsonArray; forward;
+function ReadJsonFile(const AFileName: string): TJsonObject; forward;
+procedure Report(const ACommand: string; AOk: Boolean); forward;
 procedure ExplainMissingUnit(var ADiagnostic: TDiag); forward;
 
 procedure ParseCompilerOutput(const AText: string; const ADir: string);
@@ -4954,6 +4964,8 @@ end;
 
 { ---- lumi tests: the test project's unit tests (LumiTests), for the command line and build servers ----
 
+  lumi tests [folder] [--changed[=commit]] [--failed] [--watch] [--jobs=n]
+    several test projects, side by side: LumiTestSet. lumi ci run and the workflow run them all, always
   lumi tests [test project dir] [--only=names] [--shuffle[=seed]] [--hidden] [--coverage] [--junit=file]
     [--cobertura=file] [--format=...] [--json]
   The test project's program (uses LumiTests) built and run; each failed test a message at its line; --coverage runs
@@ -5031,10 +5043,81 @@ begin
   end;
 end;
 
+const
+  { beside the program: the tests that failed when it last ran, for --failed }
+  FailedTestsFile = 'failed-tests.json';
+  { names longer than this together are not put on a command line }
+  LongestOnly = 8000;
+
+type
+  { AEverything: why every test must run, '' they need not }
+  TFailedTests = record
+    Names: TArray<string>;
+    Everything: string;
+  end;
+
+function FailedLastTime: TFailedTests;
+begin
+  Result := Default(TFailedTests);
+  var Known: TJsonObject := nil;
+  if FileExists(OutDir + FailedTestsFile) then
+  begin
+    var Text := autofree TStringList.Create;
+    Text.LoadFromFile(OutDir + FailedTestsFile, TEncoding.UTF8);
+    Known := ParseJsonObject(Text.Text);
+  end;
+  if Known = nil then
+  begin
+    Result.Everything := 'they have not run here yet';
+    Exit;
+  end;
+  try
+    Result.Everything := Known.S['everything'];
+    for var I := 0 to Known.A['failed'].Count - 1 do
+      Result.Names := Result.Names + [Known.A['failed'].S[I]];
+  finally
+    Known.Free;
+  end;
+end;
+
+procedure SaveFailedTests(const AFailed: TFailedTests);
+begin
+  var Known := autofree JsonObjectOf(['everything', AFailed.Everything]);
+  Known.A['failed'] := JsonList(AFailed.Names);
+  ForceDirectories(OutDir);
+  WriteUtf8(OutDir + FailedTestsFile, Known.ToJSON);
+end;
+
 function UnitTests: Boolean;
 var
   Output: string;
 begin
+  var FailedBefore := FailedLastTime;
+  if TestsFailedOnly then
+  begin
+    var Names := string.Join(',', FailedBefore.Names);
+    if FailedBefore.Everything <> '' then
+      Say('  every test: ' + FailedBefore.Everything)
+    else if Names = '' then
+    begin
+      Say('  no test failed last time: none run');
+      TestsOutput := JsonObjectOf(['run', 0, 'failed', 0, 'errors', 0, 'ignored', 0, 'note', 'no test failed last time: none run']);
+      Exit(True);
+    end
+    else if Length(Names) > LongestOnly then
+      Say(Format('  every test: %d failed last time', [Length(FailedBefore.Names)]))
+    else
+    begin
+      Say(Format('  the %d that failed last time', [Length(FailedBefore.Names)]));
+      TestsOnly := Names;
+    end;
+  end;
+  { until this run has told: it may not come to its end }
+  var FailedNow := Default(TFailedTests);
+  FailedNow.Everything := 'the last run did not come to its end';
+  SaveFailedTests(FailedNow);
+  var RanNames: TArray<string> := nil;
+
   Result := Build;
   if not Result then
     Exit;
@@ -5124,6 +5207,9 @@ begin
         var Item := Format('<testcase classname="%s" name="%s" time="%s">', [XmlText(Suite), XmlText(Event.S['method']),
           FloatToStrF(Seconds, ffFixed, 15, 3, TFormatSettings.Invariant)]);
         var Name := Event.S['class'] + '.' + Event.S['method'];
+        RanNames := RanNames + [Name];
+        if (Status = 'fail') or (Status = 'error') then
+          FailedNow.Names := FailedNow.Names + [Name];
         var UnitFile := UnitFileOf(Event.S['unit']);
         var TestLine := 0;
         if UnitFile = '' then
@@ -5190,6 +5276,25 @@ begin
       AddDiag(OutputExe, 0, 0, 'error', 'LUMI0012', 'no tests ran (is this a test project? its program uses LumiTests)');
     CheckForgottenTestUnits;
     TestsFailed := (Failed + Errors > 0) or (Run = 0) or (Unfinished <> '');
+    TestsOutput := JsonObjectOf(['run', Run, 'failed', Failed, 'errors', Errors, 'ignored', Skipped]);
+    if Unfinished <> '' then
+      TestsOutput.S['message'] := Unfinished;
+    if (Unfinished = '') and (Run > 0) then
+    begin
+      FailedNow.Everything := '';
+      { some of them ran: what is known of the others stays }
+      if TestsOnly <> '' then
+      begin
+        FailedNow.Everything := FailedBefore.Everything;
+        var JustRan := autofree TDictionary<string, Boolean>.Create;
+        for var Name in RanNames do
+          JustRan.AddOrSetValue(Name, True);
+        for var Name in FailedBefore.Names do
+          if not JustRan.ContainsKey(Name) then
+            FailedNow.Names := FailedNow.Names + [Name];
+      end;
+      SaveFailedTests(FailedNow);
+    end;
     if JUnitFile <> '' then
     begin
       var Xml := TStringBuilder.Create;
@@ -5271,6 +5376,298 @@ begin
     Suites.Free;
     Cases.Free;
   end;
+end;
+
+{ ---- lumi tests with several projects (LumiTestSet) ---- }
+
+{ the tests of several projects are asked for: a folder with test projects below it, or an option that chooses among
+  them. AProjects: they }
+function IsTestSet(out AProjects: TArray<TTestProject>): Boolean;
+begin
+  AProjects := nil;
+  var Folder := ExcludeTrailingPathDelimiter(ProjectDir);
+  Result := TestsChanged or TestsWatch or (TestsJobs > 0);
+  if not DirectoryExists(Folder) then
+    Exit(False);
+  { one project, as it always was }
+  if HasProjectFile(Folder) and not Result then
+  begin
+    var Text := autofree TStringList.Create;
+    var Json := autofree ReadJsonFile(ProjectFileOf(Folder));
+    var Main := ProjectDir + JStr(Json, 'main');
+    if FileExists(Main) then
+      Text.LoadFromFile(Main);
+    if Pos('lumitests', LowerCase(Text.Text)) > 0 then
+      Exit;
+  end;
+  AProjects := TestProjectsIn(Folder);
+  if (AProjects = nil) and Result then
+    raise Exception.Create('no test project (a program that uses LumiTests) in ' + Folder + ' or below');
+  Result := AProjects <> nil;
+  if not Result then
+    Exit;
+  if CoverageMode then
+    raise Exception.Create('--coverage: one test project at a time');
+  if (TestsOnly <> '') and (Length(AProjects) > 1) then
+    raise Exception.Create('--only names the tests of one project: name its folder');
+end;
+
+{ the results of the projects in one JUnit file; the parts go }
+procedure JoinJUnit(const AFile: string);
+begin
+  var Folder := ExcludeTrailingPathDelimiter(ExtractFilePath(AFile));
+  var Totals: TArray<Integer> := [0, 0, 0, 0];
+  var Suites := autofree TStringBuilder.Create;
+  if DirectoryExists(Folder) then
+    for var Part in TDirectory.GetFiles(Folder, ExtractFileName(AFile) + '.*.part') do
+    begin
+      var Text := autofree TStringList.Create;
+      Text.LoadFromFile(Part, TEncoding.UTF8);
+      for var Line in Text do
+        if Line.StartsWith('<testsuites ') then
+        begin
+          var Pieces := Line.Split(['"']);
+          for var I := 0 to 3 do
+            Totals[I] := Totals[I] + StrToInt(Pieces[I * 2 + 1]);
+        end
+        else if Line.StartsWith('  ') then
+          Suites.Append(Line).Append(#10);
+      DeleteFile(Part);
+    end;
+  WriteUtf8(AFile, '<?xml version="1.0" encoding="UTF-8"?>'#10 + Format('<testsuites tests="%d" failures="%d" errors="%d" skipped="%d">',
+    [Totals[0], Totals[1], Totals[2], Totals[3]]) + #10 + Suites.ToString + '</testsuites>');
+end;
+
+{ AProjects' tests, side by side; False: one of them could not run (its build failed) }
+function RunTestSet(const AProjects: TArray<TTestProject>): Boolean;
+begin
+  var Options: TArray<string> := ['--config=' + ConfigName];
+  if TestsHidden then
+    Options := Options + ['--hidden'];
+  if TestsFailedOnly then
+    Options := Options + ['--failed'];
+  if TestsShuffle <> '' then
+    Options := Options + [TestsShuffle];
+  if TestsOnly <> '' then
+    Options := Options + ['--only=' + TestsOnly];
+  if TestTimeout >= 0 then
+    Options := Options + ['--timeout=' + IntToStr(TestTimeout)];
+  if DebugBuild then
+    Options := Options + ['--debug'];
+  if JUnitFile <> '' then
+  begin
+    ForceDirectories(ExtractFilePath(ExpandFileName(JUnitFile)));
+    Options := Options + ['--junit=' + ExpandFileName(JUnitFile) + '.<round>-<number>.part'];
+  end;
+
+  var AllRan := True;
+  var Counts := TestsOutput;
+  RunTestProjects(AProjects, ParamStr(0), Options, if TestsJobs > 0 then TestsJobs else DefaultJobs,
+    procedure(const AProject: TTestProject; const ARun: TTestSetRun)
+    begin
+      var Answer: TJsonObject := nil;
+      for var Line in ARun.Answer.Split([#10]) do
+        if (Answer = nil) and Line.StartsWith('{"') then
+          Answer := ParseJsonObject(Trim(Line));
+      var Item := JsonObjectOf(['project', AProject.Name, 'folder', AProject.Folder, 'ok', ARun.ExitCode = 0, 'ms', ARun.Milliseconds]);
+      if AProject.Why <> '' then
+        Item.S['why'] := AProject.Why;
+      Counts.A['projects'].Add(Item);
+      var Said := '';
+      if Answer = nil then
+      begin
+        AllRan := False;
+        AddDiag(AProject.Folder, 0, 0, 'error', 'LUMI0012', Format('lumi tests ended with exit code %d and no answer: %s', [ARun.ExitCode,
+          Trim(ARun.Answer)]));
+      end
+      else
+        try
+          for var I := 0 to Answer.A['diagnostics'].Count - 1 do
+          begin
+            var Told := Answer.A['diagnostics'].O[I];
+            var Diagnostic := Default(TDiag);
+            Diagnostic.FileName := Told.S['file'];
+            Diagnostic.Line := Told.I['line'];
+            Diagnostic.Col := Told.I['column'];
+            Diagnostic.Severity := Told.S['severity'];
+            Diagnostic.Code := Told.S['code'];
+            Diagnostic.Message := Told.S['message'];
+            Diags := Diags + [Diagnostic];
+          end;
+          if Answer.Types['tests'] = jdtObject then
+          begin
+            var Its := Answer.O['tests'];
+            for var Name in ['run', 'failed', 'errors', 'ignored'] do
+            begin
+              Item.I[Name] := Its.I[Name];
+              Counts.I[Name] := Counts.I[Name] + Its.I[Name];
+            end;
+            Said := if Its.S['note'] <> '' then Its.S['note'] else Format('%d run', [Its.I['run']]) +
+              (if Its.I['failed'] > 0 then Format(', %d failed', [Its.I['failed']]) else '') +
+              (if Its.I['errors'] > 0 then Format(', %d errors', [Its.I['errors']]) else '') +
+              (if Its.I['ignored'] > 0 then Format(', %d ignored', [Its.I['ignored']]) else '');
+          end
+          else
+            Said := 'not built';
+          { 3: a test failed. Whatever else is not 0 is a build }
+          if ARun.ExitCode = 3 then
+            TestsFailed := True
+          else if ARun.ExitCode <> 0 then
+            AllRan := False;
+        finally
+          Answer.Free;
+        end;
+      Say(Format('  %-6s %s: %s (%.1f s)', [if ARun.ExitCode = 0 then 'ok' else 'FAILED', AProject.Name, Said, ARun.Milliseconds / 1000]));
+      Flush(System.Output);
+    end);
+  if JUnitFile <> '' then
+    JoinJUnit(ExpandFileName(JUnitFile));
+  Result := AllRan;
+end;
+
+{ which of them, told; and their runs }
+function RunChosenTests(const AAll, AChosen: TArray<TTestProject>; const AEverything: string): Boolean;
+begin
+  FreeAndNil(TestsOutput);
+  TestsOutput := JsonObjectOf(['run', 0, 'failed', 0, 'errors', 0, 'ignored', 0, 'found', Length(AAll)]);
+  if AEverything <> '' then
+  begin
+    TestsOutput.S['everything'] := AEverything;
+    Say(Format('  all %d test projects: %s', [Length(AAll), AEverything]));
+  end
+  else if Length(AChosen) < Length(AAll) then
+    Say(Format('  %d of %d test projects', [Length(AChosen), Length(AAll)]))
+  else
+    Say(Format('  %d test projects', [Length(AAll)]));
+  if AEverything = '' then
+    for var Item in AChosen do
+      if Item.Why <> '' then
+        Say(Format('    %s: %s', [Item.Name, Item.Why]));
+  Flush(Output);
+  TestsFailed := False;
+  Result := (AChosen = nil) or RunTestSet(AChosen);
+end;
+
+{ until a file below AFolder changes, and half a second is quiet }
+procedure WaitForChange(const AFolder: string);
+const
+  Quiet = 500;
+begin
+  var Notice := FindFirstChangeNotificationW(PWideChar(AFolder), True, FILE_NOTIFY_CHANGE_FILE_NAME or FILE_NOTIFY_CHANGE_DIR_NAME or
+    FILE_NOTIFY_CHANGE_LAST_WRITE or FILE_NOTIFY_CHANGE_SIZE);
+  if Notice = INVALID_HANDLE_VALUE then
+  begin
+    Sleep(2 * Quiet);
+    Exit;
+  end;
+  try
+    { what changed between two waits is not told: looked at anyway now and then }
+    if WaitForSingleObject(Notice, 5000) <> WAIT_OBJECT_0 then
+      Exit;
+    repeat
+      FindNextChangeNotification(Notice);
+    until WaitForSingleObject(Notice, Quiet) <> WAIT_OBJECT_0;
+  finally
+    FindCloseChangeNotification(Notice);
+  end;
+end;
+
+function TestSet(AProjects: TArray<TTestProject>): Boolean;
+begin
+  var Folder := ExcludeTrailingPathDelimiter(ProjectDir);
+  var Repository := GitFolderOf(Folder);
+  if Repository = '' then
+    Repository := Folder;
+  var Stamps: TFileStamps := nil;
+  if TestsWatch then
+    Stamps := StampsOf(Repository);
+
+  var Chosen := AProjects;
+  var Everything := '';
+  if TestsChanged then
+  begin
+    var Changed := ChangedFiles(Repository, TestsSince, Everything);
+    if Everything = '' then
+      Chosen := ReachedProjects(AProjects, Repository, PlatformDir, Changed, Everything);
+    if (Everything = '') and (Chosen = nil) then
+      Say(if Changed = nil then '  nothing changed' else '  no test project uses what changed');
+  end;
+  Result := RunChosenTests(AProjects, Chosen, Everything);
+  if not TestsWatch then
+    Exit;
+
+  { from now on the projects a saved file reaches, until somebody ends it }
+  TestsFailedOnly := False;
+  { a file that changes while the tests run, run after run, is written by them }
+  var Written := autofree TDictionary<string, Boolean>.Create;
+  var Ignored := autofree TDictionary<string, Boolean>.Create;
+  repeat
+    Report('tests', Result and (ErrorCount = 0));
+    Diags := nil;
+    var After := StampsOf(Repository);
+    var Before := autofree TDictionary<string, Boolean>.Create(Written);
+    Written.Clear;
+    for var FileName in DifferentFiles(Stamps, After) do
+    begin
+      if Before.ContainsKey(FileName) and not Ignored.ContainsKey(FileName) then
+      begin
+        Ignored.Add(FileName, True);
+        Say('  not watched, the tests write it: ' + FileName);
+      end;
+      Written.AddOrSetValue(FileName, True);
+    end;
+    After.Free;
+    Say('  watching ' + Repository + ' (Ctrl+C ends it)');
+    Flush(Output);
+
+    var WatchedChanges := function(ABefore, AAfter: TFileStamps): TArray<string>
+      begin
+        var Names: TArray<string> := nil;
+        for var FileName in DifferentFiles(ABefore, AAfter) do
+          if not Ignored.ContainsKey(FileName) then
+            Names := Names + [FileName];
+        Result := Names;
+      end;
+    var Changed: TArray<string> := nil;
+    repeat
+      After := StampsOf(Repository);
+      Changed := WatchedChanges(Stamps, After);
+      { somebody may still be writing: as it is once two looks see the same }
+      while Changed <> nil do
+      begin
+        Sleep(300);
+        var Later := StampsOf(Repository);
+        var IsStill := WatchedChanges(After, Later) = nil;
+        After.Free;
+        After := Later;
+        Changed := WatchedChanges(Stamps, After);
+        if IsStill then
+          Break;
+      end;
+      Stamps.Free;
+      Stamps := After;
+      if Changed = nil then
+        WaitForChange(Repository);
+    until Changed <> nil;
+    for var FileName in Changed do
+      Say('  changed: ' + ExtractRelativePath(Repository + '\', FileName));
+
+    Everything := '';
+    try
+      AProjects := TestProjectsIn(Folder);
+      Chosen := ReachedProjects(AProjects, Repository, PlatformDir, Changed, Everything);
+      if (Everything = '') and (Chosen = nil) then
+        Say('  no test project uses it');
+      Result := RunChosenTests(AProjects, Chosen, Everything);
+    except
+      { a file that is being written, a project file that is not JSON for now: the next save }
+      on E: Exception do
+      begin
+        AddDiag(Folder, 0, 0, 'error', 'LUMI0000', E.Message);
+        Result := False;
+      end;
+    end;
+  until False;
 end;
 
 // ---- lumi package: the program and what it runs on in out\dist, signed when the project signs, and its Inno Setup
@@ -5785,6 +6182,8 @@ begin
         O.O['terms'] := TermsOutput.Clone;
       if Assigned(PhrasesOutput) then
         O.O['phrases'] := PhrasesOutput.Clone;
+      if Assigned(TestsOutput) then
+        O.O['tests'] := TestsOutput.Clone;
       if Assigned(ManualResults) then
         O.A['results'] := ManualResults.Clone;
       A := O.A['diagnostics'];
@@ -6575,7 +6974,6 @@ begin
   Result := Run.Ok;
 end;
 
-function ReadJsonFile(const AFileName: string): TJsonObject; forward;
 
 { ---- lumi migrate: a Delphi project's forms as the platform's (LumiMigrate; docs\design\delphi-migrate.md) ---- }
 
@@ -8774,6 +9172,22 @@ begin
       end;
     end
     else if (Command = 'tests') and (Arg = '--hidden') then TestsHidden := True
+    else if (Command = 'tests') and (Arg = '--failed') then TestsFailedOnly := True
+    else if (Command = 'tests') and (Arg = '--watch') then TestsWatch := True
+    else if (Command = 'tests') and ((Arg = '--changed') or Arg.StartsWith('--changed=')) then
+    begin
+      TestsChanged := True;
+      TestsSince := Copy(Arg, Length('--changed=') + 1, MaxInt);
+    end
+    else if (Command = 'tests') and Arg.StartsWith('--jobs=') then
+    begin
+      TestsJobs := StrToIntDef(Copy(Arg, Length('--jobs=') + 1, MaxInt), 0);
+      if TestsJobs < 1 then
+      begin
+        WriteLn('--jobs: how many test projects at once, 1 or more');
+        Halt(2);
+      end;
+    end
     else if (Command = 'tests') and Arg.StartsWith('--only=') then TestsOnly := Copy(Arg, Length('--only=') + 1, MaxInt)
     else if (Command = 'tests') and ((Arg = '--shuffle') or Arg.StartsWith('--shuffle=')) then
     begin
@@ -8812,12 +9226,6 @@ begin
         WriteLn('--keep: a number of runs (0: all)');
         Halt(2);
       end;
-    end
-    { a misspelt option is no folder }
-    else if (Command = 'ci') and Arg.StartsWith('--') then
-    begin
-      WriteLn('lumi ci: no option ' + Arg);
-      Halt(2);
     end
     else if (Command = 'migrate') and Assigned(MigrateExtension) and MigrateExtension.TakeOption(Arg) then
     else if (Command = 'migrate') and Arg.StartsWith('--') and not Arg.StartsWith('--out=') and not Arg.StartsWith('--codepage=') and (Arg <> '--list') and
@@ -9055,7 +9463,7 @@ begin
       'lumi lint [project dir|dir|file] [--json] | lumi format [project dir|dir|file] [--check] [--json] | ' +
       'lumi terms find <word>|check [dir|file] [--changed] [--reference]|fix [dir|file] [--dry-run]|import <file.tbx> [--json] | ' +
       'lumi uses [project dir|dir] [--why=Unit] [--check] [--dot [--out=file]] [--json] | ' +
-      'lumi tests [test project dir] [--only=names] [--shuffle[=seed]] [--hidden] [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file] | lumi ide commands|call ... | ' +
+      'lumi tests [test project dir|dir] [--changed[=commit]] [--failed] [--watch] [--jobs=n] [--only=names] [--shuffle[=seed]] [--hidden] [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file] | lumi ide commands|call ... | ' +
       'lumi form schema|check|fmt ... | lumi manual [facts|check|set|accept|rename|page] ... | lumi sqlmapper <folder> [out.xml] | ' +
       'lumi client [service project dir|openapi.json] [--out=file] | ' +
       'lumi package [project dir] [--config=name] [--check] [--eject] [--dist] | ' +
@@ -9063,7 +9471,26 @@ begin
       'lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check] [--adapters] [--codepage=n]' + (if Assigned(MigrateExtension) then MigrateExtension.Usage else '') + ' | lumi migrate --list');
     Halt(2);
   end;
+  if (TestsOnly <> '') and TestsFailedOnly then
+  begin
+    WriteLn('lumi tests: --only or --failed, not both');
+    Halt(2);
+  end;
   try
+    { the tests of several projects: each a lumi of its own }
+    if Command = 'tests' then
+    begin
+      var TestProjects: TArray<TTestProject>;
+      if IsTestSet(TestProjects) then
+      begin
+        Ok := TestSet(TestProjects);
+        Report(Command, Ok and (ErrorCount = 0));
+        { a build that failed goes before a test that did }
+        if not Ok then Halt(1);
+        if TestsFailed then Halt(3);
+        if ErrorCount = 0 then Halt(0) else Halt(1);
+      end;
+    end;
     LoadProject;
     if (Command = 'client') and not IsServiceProject then
       raise Exception.Create('not a service project: its project file names no server ("server": "config/server.json")');

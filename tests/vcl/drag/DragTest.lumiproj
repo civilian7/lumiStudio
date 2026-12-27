@@ -1,1 +1,1 @@
-{ "main": "DragTest.fpr", "paths": ["..\\..\\common"] }
+{ "main": "DragTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }

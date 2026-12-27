@@ -1,1 +1,1 @@
-{ "main": "PdfPrintTest.fpr", "paths": ["..\\..\\common"] }
+{ "main": "PdfPrintTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }

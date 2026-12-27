@@ -1,1 +1,1 @@
-{ "main": "BlobViewerTest.fpr", "paths": ["..\\..\\common"] }
+{ "main": "BlobViewerTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }

@@ -1,1 +1,1 @@
-{ "main": "ParamsTest.fpr", "paths": ["..\\..\\common"] }
+{ "main": "ParamsTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }

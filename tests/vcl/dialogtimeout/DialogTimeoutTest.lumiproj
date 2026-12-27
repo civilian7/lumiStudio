@@ -1,1 +1,1 @@
-{ "main": "DialogTimeoutTest.fpr", "paths": ["..\\..\\common"] }
+{ "main": "DialogTimeoutTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }

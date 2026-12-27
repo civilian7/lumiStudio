@@ -1,1 +1,1 @@
-{ "main": "ImageBoxTest.fpr", "paths": ["..\\..\\common"] }
+{ "main": "ImageBoxTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }

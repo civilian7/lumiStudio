@@ -1,1 +1,1 @@
-{ "main": "HintTest.fpr", "paths": ["..\\..\\common"] }
+{ "main": "HintTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }

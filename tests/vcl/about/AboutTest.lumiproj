@@ -1,1 +1,1 @@
-{ "main": "AboutTest.fpr", "paths": ["..\\..\\common"], "versionInfo": { "version": "1.2.0", "company": "Example Co" } }
+{ "main": "AboutTest.fpr", "parallel": false, "paths": ["..\\..\\common"], "versionInfo": { "version": "1.2.0", "company": "Example Co" } }

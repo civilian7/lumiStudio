@@ -1,1 +1,1 @@
-{ "main": "ShellUnits.fpr" }
+{ "main": "ShellUnits.fpr", "parallel": false }

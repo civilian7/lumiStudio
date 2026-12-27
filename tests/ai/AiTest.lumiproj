@@ -1,1 +1,1 @@
-{ "main": "AiTest.fpr" }
+{ "main": "AiTest.fpr", "parallel": false }

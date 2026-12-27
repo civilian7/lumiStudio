@@ -1,1 +1,1 @@
-{ "main": "SlideShowTest.fpr", "paths": ["..\\..\\common"] }
+{ "main": "SlideShowTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }

@@ -1,1 +1,1 @@
-{ "main": "ReportScreenTest.fpr", "paths": ["..\\..\\common"] }
+{ "main": "ReportScreenTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }

@@ -1,1 +1,1 @@
-{ "main": "MemTableTest.fpr", "paths": ["..\\..\\common"] }
+{ "main": "MemTableTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }

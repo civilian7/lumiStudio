@@ -146,3 +146,32 @@ An exception that a form's event does not handle opens no error window: it is an
 - Real mouse and keyboard input (`SendInput`) does not reach it.
 - When no desktop can be made the run ends with an error. It does not fall back to your screen.
 
+## Several projects, quickly
+
+Give a folder to run every test project below it, side by side.
+
+```console
+lumi tests tests
+lumi tests tests --changed
+lumi tests tests --failed
+lumi tests tests --watch
+```
+
+| Option | What it does |
+|---|---|
+| `--changed` | Runs the projects that use a unit changed since the last commit. `--changed=main` looks at what changed since the branch left `main`. |
+| `--failed` | Runs the tests that failed last time. A project that never ran, or did not run to its end, runs whole. |
+| `--watch` | Runs once, then runs the projects that use a file each time it is saved. `Ctrl+C` ends it. |
+| `--jobs=4` | How many projects run at once. By default half the processors, at most 4. |
+| `--only=TPriceTests.Discounts` | Runs the classes and tests you name. For one project only. |
+| `--shuffle`, `--shuffle=7` | Runs in another order, to find tests that depend on others. Give the number it prints to get the same order again. |
+
+Write `"parallel": false` in the project file of tests that share a window, a port or a file with others. They run one at a time after the rest. So do projects with packages of their own.
+
+`--changed` follows the `uses` clauses and tells why it chose each project. It runs all of them when `uses` cannot tell:
+
+- a file that is not a unit changed, such as a form, a resource or data
+- a unit was deleted or renamed
+- there is no Git repository
+
+A project whose `paths` name a folder outside the repository always runs. When a test starts another program, a change in that program is not seen. Run everything, without options, before a release. `lumi ci run` and GitHub Actions always do.

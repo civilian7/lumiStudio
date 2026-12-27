@@ -1,1 +1,1 @@
-{ "main": "AiChatTest.fpr", "paths": ["..\\..\\common"] }
+{ "main": "AiChatTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }

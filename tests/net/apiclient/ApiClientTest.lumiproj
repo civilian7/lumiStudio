@@ -1,1 +1,1 @@
-{ "main": "ApiClientTest.fpr", "paths": ["..\\..\\common"] }
+{ "main": "ApiClientTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }

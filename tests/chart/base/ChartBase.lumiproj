@@ -1,1 +1,1 @@
-{ "main": "ChartBase.fpr", "paths": ["..\\..\\common"], "runtimePackages": true }
+{ "main": "ChartBase.fpr", "parallel": false, "paths": ["..\\..\\common"], "runtimePackages": true }

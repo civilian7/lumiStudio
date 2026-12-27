@@ -1,1 +1,1 @@
-{ "main": "WizardTest.fpr", "paths": ["..\\..\\common"] }
+{ "main": "WizardTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }

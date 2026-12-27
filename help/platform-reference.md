@@ -54,6 +54,10 @@ bin\lumi tests <test project> [--only=TClass.Method,..] [--shuffle[=seed]] [--hi
                                    limit) is stopped and an error, in the IDE's Test Explorer too. --hidden: the
                                    windows on a desktop of their own, where nothing is painted (a test that reads
                                    the screen fails there). help\unit-testing.md has the attributes and Check
+bin\lumi tests <folder> [--changed[=commit]] [--failed] [--watch] [--jobs=n]
+                                   every test project below it, side by side ("parallel": false in .lumiproj: not
+                                   beside others): the ones a change reaches, the tests that failed last time, again
+                                   at each save. lumi ci run and the workflow always run them all
                                    (--format=msbuild|github|delphi for the messages, on every command)
 bin\lumilsp                         language server (LSP over stdio): the same diagnostics in an editor
 bin\lumidesign palette [--json]     design host: load the design-time packages, list the registered components

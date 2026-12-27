@@ -1,1 +1,1 @@
-{ "main": "HotKeysTest.fpr", "paths": ["..\\..\\common"] }
+{ "main": "HotKeysTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }

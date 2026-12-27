@@ -1,1 +1,1 @@
-{ "main": "RestDataSetTest.fpr", "paths": ["..\\..\\common"] }
+{ "main": "RestDataSetTest.fpr", "parallel": false, "paths": ["..\\..\\common"] }
