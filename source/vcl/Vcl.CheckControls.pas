@@ -1880,6 +1880,11 @@ begin
     if ChosenTextColor(LState, LOwnText) then
     begin
       LStyle.Fg := LOwnText;
+    end
+    else
+    if Enabled then
+    begin
+      KeepTextReadable(LStyle, LParams.BgColor);
     end;
 
     var LTextDraw: Boolean;
