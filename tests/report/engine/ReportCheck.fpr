@@ -30,6 +30,7 @@ uses
   Reporting.Pages,
   Reporting.Pictures,
   Reporting.Engine,
+  Reporting.Bundle,
   Reporting.PdfCrypt,
   Reporting.Pdf,
   Reporting.PdfArchive,
@@ -3535,6 +3536,165 @@ begin
   end;
 end;
 
+type
+  { a template and its rows, for as many engines as are asked for }
+  TSource = class
+    Document: TReportDocument;
+    Rows: TReportData;
+    Made: Integer;
+    constructor Create(const ATemplate, AData: string);
+    destructor Destroy; override;
+    function Maker: TReportEngineMaker;
+  end;
+
+constructor TSource.Create(const ATemplate, AData: string);
+begin
+  inherited Create;
+  Document := TReportDocument.Create;
+  Rows := TReportData.Create;
+  Document.LoadFromText(ATemplate.Replace('''', '"'));
+  Rows.AddJson(AData.Replace('''', '"'));
+end;
+
+destructor TSource.Destroy;
+begin
+  Rows.Free;
+  Document.Free;
+  inherited;
+end;
+
+function TSource.Maker: TReportEngineMaker;
+begin
+  Result :=
+    function: TReportEngine
+    begin
+      Inc(Made);
+      Result := TReportEngine.Create(Document, Rows);
+    end;
+end;
+
+procedure CheckBundle;
+const
+  Numbers = '{''type'':''pageHeader'',''height'':10,''items'':[{''type'':''text'',''width'':60,''height'':10,' +
+    '''text'':''[Page]/[TotalPages] [BundlePage]/[BundlePages]''}]},';
+  Rows = '{''type'':''data'',''table'':''t'',''height'':10,''items'':[{''type'':''text'',''width'':20,''height'':10,' +
+    '''text'':''[n]''}]}';
+  Front = '{''type'':''title'',''height'':10,''items'':[{''type'':''text'',''width'':60,''height'':10,''text'':''[BundleTitle]''}]},' +
+    '{''type'':''data'',''table'':''contents'',''height'':10,''items'':[{''type'':''text'',''width'':60,''height'':10,' +
+    '''text'':''[number] [title] [page] [pages]''}]}';
+  RedDot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
+  BlueDot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC';
+  Picture = ',{''type'':''summary'',''height'':10,''items'':[{''type'':''image'',''width'':10,''height'':10,''data'':''%s''}]}';
+
+  function Said(APages: TReportPages): string;
+  begin
+    Result := APages.ToText.Replace(#13, '').Replace(#10, ';').Replace(#12, '|');
+  end;
+
+begin
+  { two pages of three rows, one of a paper that lies }
+  var First := autofree TSource.Create(Paper(3, Numbers + Rows + Format(Picture, [RedDot]), '''title'':''A'','),
+    '{''t'':[{''n'':1},{''n'':2},{''n'':3}]}');
+  var Second := autofree TSource.Create(Paper(3, Numbers + Rows + Format(Picture, [BlueDot])).Replace(
+    '''paperWidth'':120', '''paperWidth'':200'), '{''t'':[{''n'':7}]}');
+  var Cover := autofree TSource.Create(Paper(5, Front), '{}');
+
+  var Maker := autofree TReportBundleMaker.Create('Both');
+  Maker.SetCover(Cover.Maker, Cover.Rows);
+  Maker.Add(First.Maker);
+  Maker.Add(Second.Maker, 'B');
+  var Pages := Maker.Run;
+  try
+    CheckText('a bundle', Said(Pages),
+      'Both;1 A 1 2;2 B 3 1|1/2 1/3;1;2|2/2 2/3;3|1/1 3/3;7');
+    CheckText('its title', Pages.Title, 'Both');
+    var Lines := '';
+    for var Entry in Pages.Outline do
+      Lines := Lines + Format('%d %s %d;', [Entry.Level, Entry.Caption, Entry.Page]);
+    { a cover without a title of its own has the bundle's }
+    CheckText('its outline', Lines, '0 Both 0;0 A 1;0 B 3;');
+
+    var Shown := '';
+    for var I := 0 to Pages.Count - 1 do
+      for var Mark in Pages[I].Marks do
+        if Mark.Kind = rmImage then
+          Shown := Shown + Format('%d:%d ', [I, Mark.Image]);
+    CheckText('each its picture', Shown, '2:0 3:1 ');
+    Check('each its paper', (Pages[0].Width = 120) and (Pages[3].Width = 200));
+
+    var Book := autofree TMemoryStream.Create;
+    TReportExcel.SaveToStream(Pages, Book);
+    var Zip := autofree TZipFile.Create;
+    Zip.Open(Book, zmRead);
+    Check('a sheet for each', (Zip.IndexOf('xl/worksheets/sheet3.xml') >= 0) and (Zip.IndexOf('xl/worksheets/sheet4.xml') < 0));
+    var Written := autofree TMemoryStream.Create;
+    TReportHwpx.SaveToStream(Pages, Written);
+    var Parts := autofree TZipFile.Create;
+    Parts.Open(Written, zmRead);
+    Check('a section for each', (Parts.IndexOf('Contents/section2.xml') >= 0) and (Parts.IndexOf('Contents/section3.xml') < 0));
+    if OutputFolder <> '' then
+    begin
+      TReportPdf.SaveToFile(Pages, TPath.Combine(OutputFolder, 'bundle.pdf'));
+      TReportHwpx.SaveToFile(Pages, TPath.Combine(OutputFolder, 'bundle.hwpx'));
+      TReportExcel.SaveToFile(Pages, TPath.Combine(OutputFolder, 'bundle.xlsx'));
+    end;
+  finally
+    Pages.Free;
+  end;
+
+  { one count for all; what stands on its own is not made again }
+  var Plain := autofree TSource.Create(Paper(3, Rows), '{''t'':[{''n'':9}]}');
+  var Through := autofree TReportBundleMaker.Create('');
+  Through.Numbering := bnThrough;
+  Through.Add(First.Maker);
+  Through.Add(Plain.Maker);
+  Through.Add(Second.Maker);
+  Pages := Through.Run;
+  try
+    CheckText('numbered through', Said(Pages), '1/4 1/4;1;2|2/4 2/4;3|9|4/4 4/4;7');
+    CheckText('called as the first', Pages.Title, 'A');
+    CheckText('made once', IntToStr(Plain.Made), '1');
+  finally
+    Pages.Free;
+  end;
+
+  { on both sides of the paper }
+  Through.NewSheet := True;
+  Pages := Through.Run;
+  try
+    CheckText('a sheet of its own', Said(Pages), '1/5 1/5;1;2|2/5 2/5;3|9||5/5 5/5;7');
+  finally
+    Pages.Free;
+  end;
+
+  CheckText('alone it counts itself', Said(Run(Paper(3, Numbers + Rows), '{''t'':[{''n'':1}]}')), '1/1 1/1;1');
+
+  { the file }
+  var Kept := Default(TReportBundleFile);
+  Kept.Title := 'A & "B"';
+  Kept.Cover := TPath.Combine(TPath.GetTempPath, 'cover.lumireport');
+  Kept.Numbering := bnThrough;
+  Kept.NewSheet := True;
+  var Part: TReportBundlePart;
+  Part.FileName := TPath.Combine(TPath.GetTempPath, '견적서.lumireport');
+  Part.Title := '견적';
+  Part.Enabled := False;
+  Kept.Parts := [Part];
+  var FileName := TPath.Combine(TPath.GetTempPath, Format('lumi-%d.lumibundle', [TThread.GetTickCount64]));
+  Kept.SaveToFile(FileName);
+  try
+    var Text := TFile.ReadAllText(FileName, TEncoding.UTF8);
+    Check('files beside it are named alone', Text.Contains('file="견적서.lumireport"') and Text.Contains('cover="cover.lumireport"'), Text);
+    var Back: TReportBundleFile;
+    Back.LoadFromFile(FileName);
+    Check('and found again', (Back.Title = Kept.Title) and SameText(Back.Cover, Kept.Cover) and (Back.Numbering = bnThrough) and
+      Back.NewSheet and (Length(Back.Parts) = 1) and SameText(Back.Parts[0].FileName, Part.FileName) and
+      (Back.Parts[0].Title = '견적') and not Back.Parts[0].Enabled, Back.ToText);
+  finally
+    TFile.Delete(FileName);
+  end;
+end;
+
 procedure Section(const ACaption: string; AProcedure: TProcedure);
 begin
   try
@@ -3572,6 +3732,7 @@ begin
   Section('outline', CheckOutline);
   Section('links', CheckLinks);
   Section('cover', CheckCover);
+  Section('bundle', CheckBundle);
   Section('template', CheckTemplate);
   Section('random', CheckRandom);
   Section('pdf', CheckPdf);

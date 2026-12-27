@@ -387,9 +387,10 @@ begin
     Exit;
   end;
 
+  var LInfo := TPrintJob.PageInfoForPage(AContext.Doc, AContext.PageInfo, APageNo);
   var LScale := Max(1, AContext.Dpi) / CLogicalPPI;
-  var LW := Max(1, Round(AContext.PageInfo.PageRect.Width * LScale));
-  var LH := Max(1, Round(AContext.PageInfo.PageRect.Height * LScale));
+  var LW := Max(1, Round(LInfo.PageRect.Width * LScale));
+  var LH := Max(1, Round(LInfo.PageRect.Height * LScale));
 
   Result := TBitmap.Create;
   try
@@ -397,9 +398,6 @@ begin
     Result.SetSize(LW, LH);
     Result.Canvas.Brush.Color := clWhite;
     Result.Canvas.FillRect(Rect(0, 0, LW, LH));
-
-    var LInfo := AContext.PageInfo;
-    LInfo.PageIndex := APageNo;
 
     { 주의: 인쇄와 같은 경로다 — 도장은 여기서 저절로 얹힌다.
       주의: 그리지 못했으면 쪽을 내지 않는다(nil) — 결과를 버리면 GDI 로 칠한 바탕(알파 0)만 남아 완전히 투명한 PNG 가

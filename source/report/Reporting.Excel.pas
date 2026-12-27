@@ -15,8 +15,8 @@ uses
 type
   EReportExcel = class(Exception);
 
-  { xsOne: all pages under each other on one sheet, the headers and footers once. xsPages: a sheet for each page, as it
-    was printed }
+  { xsOne: all pages under each other on one sheet, the headers and footers once - of several reports joined, a sheet for
+    each. xsPages: a sheet for each page, as it was printed }
   TReportExcelSheets = (xsOne, xsPages);
 
   TReportExcel = class
@@ -85,6 +85,8 @@ type
     Name: string;
     Cells, Lines, Pictures: TList<TPiece>;
     Width, Height: Double;
+    { its first page's }
+    PageWidth, PageHeight: Double;
     constructor Create;
     destructor Destroy; override;
   end;
@@ -104,6 +106,8 @@ type
     procedure Put(const AFileName, AText: string);
     procedure Gather(APage: TReportPage; ASheet: TSheet; AShift: Double; const ALeaveOut: array of Boolean);
     procedure MakeSheets(ASheets: TReportExcelSheets);
+    function NewSheet(const ATitle: string; APage: Integer): TSheet;
+    procedure MakeSheet(const ATitle: string; AFirst, ALast: Integer);
     function StyleOf(const ACell: TReportCell; const AGrid: TGridCell; AHasCell: Boolean): Integer;
     procedure WriteSheet(ANumber: Integer);
     function PictureName(const APiece: TPiece): string;
@@ -312,37 +316,75 @@ begin
   end;
 end;
 
+{ no sheet may be called so: a letter of a path, an empty or a long name, one that is there }
+function TWorkbookWriter.NewSheet(const ATitle: string; APage: Integer): TSheet;
+const
+  LongestName = 31;
+begin
+  var Title := '';
+  for var Letter in ATitle do
+    if (Pos(Letter, '[]:*?/\''') = 0) and (Letter >= ' ') then
+      Title := Title + Letter;
+  Title := Trim(Copy(Title, 1, LongestName));
+  if Title = '' then
+    Title := 'Sheet' + IntToStr(FSheets.Count + 1);
+
+  var Name := Title;
+  var Number := 1;
+  var IsTaken := True;
+  while IsTaken do
+  begin
+    IsTaken := False;
+    for var Other in FSheets do
+      IsTaken := IsTaken or SameText(Other.Name, Name);
+    if IsTaken then
+    begin
+      Inc(Number);
+      var Tail := Format(' (%d)', [Number]);
+      Name := Trim(Copy(Title, 1, LongestName - Length(Tail))) + Tail;
+    end;
+  end;
+
+  Result := TSheet.Create;
+  FSheets.Add(Result);
+  Result.Name := Name;
+  Result.PageWidth := if APage < FPages.Count then FPages[APage].Width else 210;
+  Result.PageHeight := if APage < FPages.Count then FPages[APage].Height else 297;
+end;
+
 procedure TWorkbookWriter.MakeSheets(ASheets: TReportExcelSheets);
 begin
   if ASheets = xsPages then
   begin
     for var I := FFirst to FLast do
-    begin
-      var Sheet := TSheet.Create;
-      FSheets.Add(Sheet);
-      Sheet.Name := IntToStr(I + 1);
-      Gather(FPages[I], Sheet, 0, [False, False, False, False, True]);
-    end;
+      Gather(FPages[I], NewSheet(IntToStr(I + 1), I), 0, [False, False, False, False, True]);
     Exit;
   end;
 
-  var Sheet := TSheet.Create;
-  FSheets.Add(Sheet);
-  { no sheet may be called so: a letter of a path, an empty or a long name }
-  var Title := '';
-  for var Letter in FPages.Title do
-    if (Pos(Letter, '[]:*?/\''') = 0) and (Letter >= ' ') then
-      Title := Title + Letter;
-  Title := Trim(Copy(Title, 1, 31));
-  Sheet.Name := if Title = '' then 'Sheet1' else Title;
+  var Next := FFirst;
+  repeat
+    var SectionFirst, SectionLast: Integer;
+    var Title: string;
+    FPages.FindSection(Next, SectionFirst, SectionLast, Title);
+    SectionLast := Min(SectionLast, FLast);
+    MakeSheet(Title, Next, SectionLast);
+    Next := Max(SectionLast, Next) + 1;
+  until Next > FLast;
+end;
 
+procedure TWorkbookWriter.MakeSheet(const ATitle: string; AFirst, ALast: Integer);
+begin
+  { an empty page at the end is not the one with the footer }
+  while (ALast > AFirst) and (FPages[ALast].Marks.Count = 0) do
+    Dec(ALast);
+  var Sheet := NewSheet(ATitle, AFirst);
   var Place: Double := 0;
   { a long title may leave none on the first page }
   var HeaderShown := False;
-  for var I := FFirst to FLast do
+  for var I := AFirst to ALast do
   begin
-    var First := I = FFirst;
-    var Last := I = FLast;
+    var First := I = AFirst;
+    var Last := I = ALast;
     { the page's header at the top, its footer at the end }
     var LeaveOut: array[0..5] of Boolean;
     LeaveOut[Ord(mrContent)] := False;
@@ -615,8 +657,8 @@ begin
               Grid[J, K].Fill := Piece.Mark.Fill;
     end;
 
-    var PageWidth := if FPages.Count > 0 then FPages[0].Width else 210;
-    var PageHeight := if FPages.Count > 0 then FPages[0].Height else 297;
+    var PageWidth := Sheet.PageWidth;
+    var PageHeight := Sheet.PageHeight;
     Xml.Append('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
       'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr ' +
       'fitToPage="1"/></sheetPr><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews>' +

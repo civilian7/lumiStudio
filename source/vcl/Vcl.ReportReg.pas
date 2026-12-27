@@ -19,41 +19,48 @@ uses
   Vcl.FormFile.Design,
   Vcl.Designer,
   Vcl.Report,
+  Vcl.ReportBundle,
   Vcl.ReportViewer,
   Vcl.Report.Design;
 {$ENDREGION}
 
 resourcestring
   SReportDescription = '리포트입니다. 템플릿과 데이터셋으로 쪽을 만들어 미리보기, 인쇄, PDF 로 냅니다.';
+  SReportBundleDescription = '여러 리포트를 표지와 함께 문서 하나로 미리 보고, 인쇄하고, 저장합니다.';
   SReportViewerDescription = '폼에 놓는 리포트 뷰어입니다. Report 의 쪽을 보고, 찾고, 인쇄하고, 파일로 내보냅니다.';
 
 var
-  Descriptions: array[0..1] of TResStringItem;
+  Descriptions: array[0..2] of TResStringItem;
 
 {$embedstr ReportIcon 'icons\Report.svg'}
+{$embedstr ReportBundleIcon 'icons\ReportBundle.svg'}
 {$embedstr ReportViewerIcon 'icons\ReportViewer.svg'}
 
 procedure Register;
 begin
-  RegisterComponents('Report', [Vcl.Report.TReport, Vcl.ReportViewer.TReportViewer]);
+  RegisterComponents('Report', [Vcl.Report.TReport, Vcl.ReportBundle.TReportBundle, Vcl.ReportViewer.TReportViewer]);
 
   RegisterFormClassIcon(Vcl.Report.TReport, DecodeEmbedded(ReportIcon));
+  RegisterFormClassIcon(Vcl.ReportBundle.TReportBundle, DecodeEmbedded(ReportBundleIcon));
   RegisterFormClassIcon(Vcl.ReportViewer.TReportViewer, DecodeEmbedded(ReportViewerIcon));
 
   RegisterComponentEditor(Vcl.Report.TReport, Vcl.Report.Design.TReportComponentEditor);
 
   RegisterComponentDescription(Vcl.Report.TReport, @SReportDescription);
+  RegisterComponentDescription(Vcl.ReportBundle.TReportBundle, @SReportBundleDescription);
   RegisterComponentDescription(Vcl.ReportViewer.TReportViewer, @SReportViewerDescription);
 end;
 
 initialization
   Descriptions[0].Res := @SReportDescription; Descriptions[0].Name := 'SReportDescription';
-  Descriptions[1].Res := @SReportViewerDescription; Descriptions[1].Name := 'SReportViewerDescription';
+  Descriptions[1].Res := @SReportBundleDescription; Descriptions[1].Name := 'SReportBundleDescription';
+  Descriptions[2].Res := @SReportViewerDescription; Descriptions[2].Name := 'SReportViewerDescription';
   RegisterLangStrings('Vcl.ReportReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.Report.TReport);
+  UnregisterComponentDescription(Vcl.ReportBundle.TReportBundle);
   UnregisterComponentDescription(Vcl.ReportViewer.TReportViewer);
   UnregisterLangStrings(Descriptions);
 

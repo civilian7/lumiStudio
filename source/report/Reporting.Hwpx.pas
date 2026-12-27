@@ -88,6 +88,7 @@ type
     FPages: TReportPages;
     { the pages asked for, from 0 }
     FFirst, FLast: Integer;
+    FSectionCount: Integer;
     FZip: TZipFile;
     FFonts: TStringList;
     { their numbers are theirs in the file; the borders' begin at 1 }
@@ -903,7 +904,8 @@ begin
       'widthAdjust="0" textOffsetType="PERCENT" textOffset="50" numFormat="DIGIT" charPrIDRef="4294967295" ' +
       'checkable="0">^%d.</hh:paraHead>', [I, I]);
 
-  Put('Contents/header.xml', '<hh:head ' + XmlSpaces + ' version="1.5" secCnt="1"><hh:beginNum page="1" footnote="1" ' +
+  Put('Contents/header.xml', '<hh:head ' + XmlSpaces + ' version="1.5" secCnt="' + IntToStr(FSectionCount) +
+    '"><hh:beginNum page="1" footnote="1" ' +
     'endnote="1" pic="1" tbl="1" equation="1"/><hh:refList><hh:fontfaces itemCnt="7">' + FontFaces + '</hh:fontfaces>' +
     Numbered(FBorders, 'borderFills', 'borderFill', 1) + Numbered(FLetters, 'charProperties', 'charPr', 0) +
     '<hh:tabProperties itemCnt="1"><hh:tabPr id="0" autoTabLeft="0" autoTabRight="0"/></hh:tabProperties>' +
@@ -932,7 +934,6 @@ const
   end;
 
 begin
-  Measure;
   FZip.Open(AStream, zmWrite);
   { first and as it is: what a program knows the file by }
   FZip.Add(TEncoding.ASCII.GetBytes('application/hwp+zip'), 'mimetype', zcStored);
@@ -940,14 +941,43 @@ begin
     'tagetApplication="WORDPROCESSOR" major="5" minor="1" micro="1" buildNumber="0" os="1" xmlVersion="1.5" ' +
     'application="lumi" appVersion="1"/>', zcStored);
 
-  for var I := FFirst to FLast do
-    WritePage(FPages[I], I = FFirst);
-  if FBody.Length = 0 then
-    FBody.Append('<hp:p id="0" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">').Append(
-      SectionStart).Append('</hp:p>');
+  { a section has one paper and one body: a new one where another report of several begins, or another paper }
+  var LastOfAll := FLast;
+  repeat
+    var SectionFirst, SectionLast: Integer;
+    var Title: string;
+    FPages.FindSection(FFirst, SectionFirst, SectionLast, Title);
+    SectionLast := Min(SectionLast, LastOfAll);
+    FLast := FFirst;
+    while (FLast < SectionLast) and SameValue(FPages[FLast + 1].Width, FPages[FFirst].Width, 0.1) and
+      SameValue(FPages[FLast + 1].Height, FPages[FFirst].Height, 0.1) do
+      Inc(FLast);
+    if FFirst > LastOfAll then
+      FLast := LastOfAll;
+
+    Measure;
+    FBody.Clear;
+    for var I := FFirst to FLast do
+      WritePage(FPages[I], I = FFirst);
+    if FBody.Length = 0 then
+      FBody.Append('<hp:p id="0" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">').Append(
+        SectionStart).Append('</hp:p>');
+    Put(Format('Contents/section%d.xml', [FSectionCount]), '<hs:sec ' + XmlSpaces + '>' + FBody.ToString + '</hs:sec>');
+    Inc(FSectionCount);
+    FFirst := Max(FLast, FFirst) + 1;
+  until FFirst > LastOfAll;
 
   WriteHeader;
-  Put('Contents/section0.xml', '<hs:sec ' + XmlSpaces + '>' + FBody.ToString + '</hs:sec>');
+  var SectionItems := '';
+  var SectionRefs := '';
+  var SectionParts := '';
+  for var I := 0 to FSectionCount - 1 do
+  begin
+    SectionItems := SectionItems + Format('<opf:item id="section%0:d" href="Contents/section%0:d.xml" ' +
+      'media-type="application/xml"/>', [I]);
+    SectionRefs := SectionRefs + Format('<opf:itemref idref="section%d" linear="yes"/>', [I]);
+    SectionParts := SectionParts + Part(Format('Contents/section%d.xml', [I]), 'SectionFile');
+  end;
   FZip.Add(TEncoding.Unicode.GetPreamble + TEncoding.Unicode.GetBytes(FPlain.ToString), 'Preview/PrvText.txt');
   Put('settings.xml', '<ha:HWPApplicationSetting xmlns:ha="http://www.hancom.co.kr/hwpml/2011/app"><ha:CaretPosition ' +
     'listIDRef="0" paraIDRef="0" pos="0"/></ha:HWPApplicationSetting>');
@@ -955,11 +985,11 @@ begin
     '<opf:title>' + ReportXmlText(FPages.Title) + '</opf:title><opf:language>ko</opf:language>' +
     Meta('creator', FPages.Author) + Meta('subject', FPages.Subject) + Meta('keyword', FPages.Keywords) +
     '</opf:metadata><opf:manifest><opf:item id="header" href="Contents/header.xml" media-type="application/xml"/>' +
-    '<opf:item id="section0" href="Contents/section0.xml" media-type="application/xml"/><opf:item id="settings" ' +
-    'href="settings.xml" media-type="application/xml"/>' + FPictureItems + '</opf:manifest><opf:spine><opf:itemref ' +
-    'idref="header" linear="yes"/><opf:itemref idref="section0" linear="yes"/></opf:spine></opf:package>');
+    SectionItems + '<opf:item id="settings" href="settings.xml" media-type="application/xml"/>' + FPictureItems +
+    '</opf:manifest><opf:spine><opf:itemref idref="header" linear="yes"/>' + SectionRefs +
+    '</opf:spine></opf:package>');
   Put('META-INF/container.rdf', '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">' +
-    Part('Contents/header.xml', 'HeaderFile') + Part('Contents/section0.xml', 'SectionFile') + Part('', 'Document') +
+    Part('Contents/header.xml', 'HeaderFile') + SectionParts + Part('', 'Document') +
     '</rdf:RDF>');
   Put('META-INF/container.xml', '<ocf:container xmlns:ocf="urn:oasis:names:tc:opendocument:xmlns:container" ' +
     'xmlns:hpf="http://www.hancom.co.kr/schema/2011/hpf"><ocf:rootfiles><ocf:rootfile full-path="Contents/content.hpf" ' +

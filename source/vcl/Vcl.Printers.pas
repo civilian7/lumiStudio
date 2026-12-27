@@ -307,6 +307,18 @@ type
     function GetPaperSizeMM(out AWidthMM, AHeightMM: Single): Boolean;
   end;
 
+  /// <summary>쪽마다 용지가 다를 수 있는 문서가 함께 구현하는 선택 계약.</summary>
+  /// <remarks>
+  ///   여러 서식을 묶은 문서에서 가로 쪽과 세로 쪽이 섞인다. 미리보기와 그림 내보내기는 그 쪽의 방향으로 지면을 돌린다
+  ///   (<see cref="TPrintJob.PageInfoForPage"/>). 종이로 인쇄할 때는 지면을 바꾸지 않으므로 문서가 돌려 그린다.
+  /// </remarks>
+  IPrintPagePaper = interface
+    ['{B1C7E0A4-3D58-4F2B-9A67-0E5C81D4F326}']
+    /// <summary>한 쪽의 용지 크기(mm).</summary>
+    /// <param name="APageNo">쪽 번호(1부터).</param>
+    function GetPageSizeMM(APageNo: Integer; out AWidthMM, AHeightMM: Single): Boolean;
+  end;
+
   /// <summary>파일로 내보낼 때만 뜻이 있는 선택.</summary>
   TPrintExportOption = (
     /// <summary>쪽을 글자·선이 아니라 <b>그림 한 장</b>으로 넣는다(PDF).</summary>
@@ -533,6 +545,10 @@ type
     class function  PageInfoForDoc(const ADoc: IPrintable;
       const AOptions: TPrintOptions): TPrintPageInfo;
 
+    /// <summary>한 쪽의 지면. 문서가 <see cref="IPrintPagePaper"/> 를 구현하면 그 쪽의 용지를 따른다.</summary>
+    /// <remarks>미리보기는 프린터의 종이를 그 쪽의 방향으로 돌리고, 내보내기는 그 쪽의 크기를 그대로 쓴다.</remarks>
+    class function  PageInfoForPage(const ADoc: IPrintable; const APage: TPrintPageInfo; APageNo: Integer):
+      TPrintPageInfo; static;
     /// <summary>문서가 <see cref="IPrintPaper"/> 로 제 용지를 알리면 그 크기(mm).</summary>
     class function  DocPaper(const ADoc: IPrintable; out AWidthMM, AHeightMM: Single): Boolean;
 
@@ -1445,6 +1461,47 @@ begin
   end;
 
   Result := PageInfoFromPaperMM(PAPER_A4_WIDTH_MM, PAPER_A4_HEIGHT_MM, AOptions);
+end;
+
+class function TPrintJob.PageInfoForPage(const ADoc: IPrintable; const APage: TPrintPageInfo; APageNo: Integer):
+  TPrintPageInfo;
+var
+  LPaper: IPrintPagePaper;
+  LWidthMM, LHeightMM: Single;
+begin
+  Result := APage;
+  Result.PageIndex := APageNo;
+  if not Supports(ADoc, IPrintPagePaper, LPaper) or not LPaper.GetPageSizeMM(APageNo, LWidthMM, LHeightMM) or
+    (LWidthMM <= 0) or (LHeightMM <= 0) then
+  begin
+    Exit;
+  end;
+
+  var LMargins := RectF(APage.ContentRect.Left - APage.PageRect.Left, APage.ContentRect.Top - APage.PageRect.Top,
+    APage.PageRect.Right - APage.ContentRect.Right, APage.PageRect.Bottom - APage.ContentRect.Bottom);
+  if APage.Purpose = ppExport then
+  begin
+    Result.PageRect := RectF(0, 0, LWidthMM / 25.4 * CLogicalPPI, LHeightMM / 25.4 * CLogicalPPI);
+  end
+  else
+  begin
+    if (LWidthMM > LHeightMM) = (APage.PageRect.Width > APage.PageRect.Height) then
+    begin
+      Exit;
+    end;
+    Result.PageRect := RectF(0, 0, APage.PageRect.Height, APage.PageRect.Width);
+    LMargins := RectF(LMargins.Top, LMargins.Left, LMargins.Bottom, LMargins.Right);
+    LWidthMM := APage.PaperHeightMM;
+    LHeightMM := APage.PaperWidthMM;
+  end;
+
+  Result.ContentRect := RectF(LMargins.Left, LMargins.Top, Result.PageRect.Right - LMargins.Right,
+    Result.PageRect.Bottom - LMargins.Bottom);
+  if APage.PaperWidthMM > 0 then
+  begin
+    Result.PaperWidthMM := LWidthMM;
+    Result.PaperHeightMM := LHeightMM;
+  end;
 end;
 
 class function TPrintJob.PageInfoFromPrinter(const AOptions: TPrintOptions): TPrintPageInfo;

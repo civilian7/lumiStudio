@@ -174,7 +174,7 @@ PACKAGES = [
         ('Additional', [('Vcl.Inspector', 'TObjectInspector', 'ValueListEditor')]),
     ]),
     ('vclreport', 'source/vcl/vclreport.fpk', 'Vcl.ReportReg', [
-        ('Report', [('Vcl.Report', 'TReport', 'Report'), ('Vcl.ReportViewer', 'TReportViewer', 'ReportViewer')]),
+        ('Report', [('Vcl.Report', 'TReport', 'Report'), ('Vcl.ReportBundle', 'TReportBundle', 'ReportBundle'), ('Vcl.ReportViewer', 'TReportViewer', 'ReportViewer')]),
     ]),
     ('vclapp', 'source/vcl/vclapp.fpk', 'Vcl.AppReg', [
         ('Windows 10', [('Vcl.NavView', 'TNavView', 'TreeView')]),
@@ -397,6 +397,8 @@ DESCRIPTIONS = {
     'TScheduler': ('일, 주, 월 단위로 일정을 보여 주고 고칩니다.', 'Shows and edits appointments by day, week or month.'),
     'TReportViewer': ('폼에 놓는 리포트 뷰어입니다. Report 의 쪽을 보고, 찾고, 인쇄하고, 파일로 내보냅니다.',
                       'A report viewer on a form: reads, searches, prints and exports the pages of Report.'),
+    'TReportBundle': ('여러 리포트를 표지와 함께 문서 하나로 미리 보고, 인쇄하고, 저장합니다.',
+                      'Joins several reports, with a cover, into one document to preview, print and save.'),
     'TReport': ('리포트입니다. 템플릿과 데이터셋으로 쪽을 만들어 미리보기, 인쇄, PDF 로 냅니다.',
                 'A report: pages from a template and datasets, to preview, print or write as PDF.'),
     'TOrgChart': ('조직도처럼 계층을 상자와 선으로 그립니다.', 'Draws a hierarchy as boxes and lines, as an org chart.'),

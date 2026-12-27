@@ -166,8 +166,16 @@ type
     Top: Double;
   end;
 
+  { where one of several reports joined begins (Reporting.Bundle) }
+  TReportSection = record
+    Title: string;
+    { from 0 }
+    Page: Integer;
+  end;
+
   TReportPages = class
   private
+    FSections: TList<TReportSection>;
     FOutline: TList<TReportOutlineEntry>;
     FPages: TObjectList<TReportPage>;
     FImages: TList<TBytes>;
@@ -187,6 +195,11 @@ type
     procedure ClearPages;
     { the same bytes once }
     function AddImage(const ABytes: TBytes): Integer;
+    { the pages of another report behind these, as a section with a line of its own in the outline; APages keeps none.
+      Both are made with the same Fonts }
+    procedure Append(APages: TReportPages; const ATitle: string);
+    { the first and the last page of the part with APage: a section's, all of them where there are none }
+    procedure FindSection(APage: Integer; out AFirst, ALast: Integer; out ATitle: string);
     { all pages' ToText, a form feed between }
     function ToText: string;
     property Pages: TObjectList<TReportPage> read FPages;
@@ -195,7 +208,11 @@ type
     property Images: TList<TBytes> read FImages;
     { of the group headers and the bands with an Outline, in the order printed }
     property Outline: TList<TReportOutlineEntry> read FOutline;
+    { of several reports, where each begins; empty: one report }
+    property Sections: TList<TReportSection> read FSections;
     property Fonts: TReportFonts read FFonts;
+    { freed with the pages }
+    property OwnsFonts: Boolean read FOwnsFonts write FOwnsFonts;
     property Title: string read FTitle write FTitle;
     { the rest of the document's information, as a PDF keeps it: from the template's meta }
     property Author: string read FAuthor write FAuthor;
@@ -323,6 +340,7 @@ begin
   FPages := TObjectList<TReportPage>.Create;
   FImages := TList<TBytes>.Create;
   FOutline := TList<TReportOutlineEntry>.Create;
+  FSections := TList<TReportSection>.Create;
   FWarnings := TStringList.Create;
   FWarnings.Duplicates := dupIgnore;
   FWarnings.Sorted := True;
@@ -331,6 +349,7 @@ end;
 destructor TReportPages.Destroy;
 begin
   FWarnings.Free;
+  FSections.Free;
   FOutline.Free;
   FImages.Free;
   FPages.Free;
@@ -344,6 +363,7 @@ begin
   FPages.Clear;
   FImages.Clear;
   FOutline.Clear;
+  FSections.Clear;
 end;
 
 function TReportPages.GetCount: Integer;
@@ -362,6 +382,70 @@ begin
     if (Length(FImages[I]) = Length(ABytes)) and CompareMem(@FImages[I][0], @ABytes[0], Length(ABytes)) then
       Exit(I);
   Result := FImages.Add(ABytes);
+end;
+
+procedure TReportPages.Append(APages: TReportPages; const ATitle: string);
+begin
+  if APages.Count = 0 then
+    Exit;
+  Assert(APages.Fonts = Fonts);
+
+  var Section: TReportSection;
+  Section.Title := ATitle;
+  Section.Page := Count;
+  FSections.Add(Section);
+  var Entry: TReportOutlineEntry;
+  Entry.Level := 0;
+  Entry.Caption := ATitle;
+  Entry.Page := Count;
+  Entry.Top := 0;
+  FOutline.Add(Entry);
+  for var Under in APages.Outline do
+  begin
+    Entry := Under;
+    Inc(Entry.Level);
+    Inc(Entry.Page, Section.Page);
+    FOutline.Add(Entry);
+  end;
+
+  var Places: TArray<Integer>;
+  SetLength(Places, APages.Images.Count);
+  for var I := 0 to High(Places) do
+    Places[I] := AddImage(APages.Images[I]);
+  while APages.Count > 0 do
+  begin
+    var Page := APages.Pages.ExtractAt(0);
+    FPages.Add(Page);
+    for var I := 0 to Page.Marks.Count - 1 do
+      if Page.Marks[I].Kind = rmImage then
+      begin
+        var Mark := Page.Marks[I];
+        if (Mark.Image >= 0) and (Mark.Image < Length(Places)) then
+        begin
+          Mark.Image := Places[Mark.Image];
+          Page.Marks[I] := Mark;
+        end;
+      end;
+  end;
+  APages.ClearPages;
+end;
+
+procedure TReportPages.FindSection(APage: Integer; out AFirst, ALast: Integer; out ATitle: string);
+begin
+  AFirst := 0;
+  ALast := Count - 1;
+  ATitle := FTitle;
+  for var Section in FSections do
+    if Section.Page <= APage then
+    begin
+      AFirst := Section.Page;
+      ATitle := Section.Title;
+    end
+    else
+    begin
+      ALast := Section.Page - 1;
+      Break;
+    end;
 end;
 
 function TReportPages.ToText: string;

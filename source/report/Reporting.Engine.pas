@@ -394,6 +394,11 @@ type
     FRepeated: TDictionary<TReportItem, string>;
     FTotalPages: Integer;
     FTotalPagesUsed: Boolean;
+    { among other reports (Reporting.Bundle) }
+    FBundleTitle: string;
+    FPagesBefore, FPagesOfAll: Integer;
+    FCountsThrough: Boolean;
+    FAsksBundle: Boolean;
     FStarted: TDateTime;
     FSeed: Cardinal;
     FSigningKey: TReportSigningKey;
@@ -415,6 +420,7 @@ type
     { the forms being drawn, the innermost last: where their styles and files are, the names they were given }
     FForms: TArray<TFormFrame>;
 
+    function PageNumber: Integer;
     function StyleOf(const AStyleName: string): TReportStyle;
     function BuildForm(AItem: TReportFormItem): TBandImage;
     function ExpressionOf(const ASource: string): TReportExpression;
@@ -623,6 +629,14 @@ type
     { what signs the pages of a template with SignatureCode; the caller's. Without it such a report does not run: a
       document that should be signed never goes out unsigned }
     property SigningKey: TReportSigningKey read FSigningKey write FSigningKey;
+    { one of several reports (Reporting.Bundle): the pages of those before it, and of all of them; 0: it stands alone.
+      The template has them as BundlePage, BundlePages and BundleTitle, and with CountsThrough as Page and TotalPages }
+    property BundleTitle: string read FBundleTitle write FBundleTitle;
+    property PagesBefore: Integer read FPagesBefore write FPagesBefore;
+    property PagesOfAll: Integer read FPagesOfAll write FPagesOfAll;
+    property CountsThrough: Boolean read FCountsThrough write FCountsThrough;
+    { Run read a number that changes with the other reports }
+    property AsksBundle: Boolean read FAsksBundle;
   end;
 
 var
@@ -1391,9 +1405,22 @@ begin
   if SameText(AName, 'Page') then
   begin
     Include(FReads, erPage);
-    AValue := Int64(FPages.Count);
+    AValue := Int64(PageNumber);
   end
-  else if SameText(AName, 'TotalPages') then
+  else if SameText(AName, 'BundlePage') then
+  begin
+    Include(FReads, erPage);
+    FAsksBundle := True;
+    AValue := Int64(FPagesBefore + FPages.Count);
+  end
+  else if (FPagesOfAll > 0) and (SameText(AName, 'BundlePages') or FCountsThrough and SameText(AName, 'TotalPages')) then
+  begin
+    FAsksBundle := True;
+    AValue := Int64(FPagesOfAll);
+  end
+  else if SameText(AName, 'BundleTitle') then
+    AValue := if FPagesOfAll > 0 then FBundleTitle else FDocument.Title
+  else if SameText(AName, 'TotalPages') or SameText(AName, 'BundlePages') then
   begin
     FTotalPagesUsed := True;
     AValue := Int64(FTotalPages);
@@ -5426,7 +5453,7 @@ begin
   var PrintingBefore := FPrinting;
   FPrinting := ABand;
   try
-    var Values: TArray<Variant> := [ABand.Name, BandKindName(ABand), Int64(FPages.Count), AIsRepeated];
+    var Values: TArray<Variant> := [ABand.Name, BandKindName(ABand), Int64(PageNumber), AIsRepeated];
     var Answer: Variant;
     try
       if Fire(ABand.OnAfterPrint, ['name', 'kind', 'page', 'repeated'], 4, Values, Answer) then
@@ -5450,14 +5477,29 @@ begin
     FOnBandPrint(FEventSender, ABand, Result);
 end;
 
+{ as the reader counts }
+function TReportEngine.PageNumber: Integer;
+begin
+  Result := FPages.Count;
+  if FCountsThrough then
+  begin
+    FAsksBundle := True;
+    Inc(Result, FPagesBefore);
+  end;
+end;
+
 procedure TReportEngine.StartPage;
 begin
   FPage := TReportPage.Create(FPageWidth, FPageHeight);
   FPages.Pages.Add(FPage);
-  var PageValues: TArray<Variant> := [Int64(FPages.Count)];
-  var PageAnswer: Variant;
-  if Fire(FDocument.OnStartPage, ['page'], 1, PageValues, PageAnswer) then
-    Inc(FScriptChanges);
+  { asked for the number only by an event: a bundle runs again what read it }
+  if Trim(FDocument.OnStartPage) <> '' then
+  begin
+    var PageValues: TArray<Variant> := [Int64(PageNumber)];
+    var PageAnswer: Variant;
+    if Fire(FDocument.OnStartPage, ['page'], 1, PageValues, PageAnswer) then
+      Inc(FScriptChanges);
+  end;
   FRow := FDocument.MarginTop;
   FSigned := nil;
   FRepeated.Clear;
@@ -6984,6 +7026,7 @@ begin
     FSeed := Cardinal(TThread.GetTickCount64 and $FFFFFFFF);
     FTotalPages := 0;
     FTotalPagesUsed := False;
+    FAsksBundle := False;
     FScriptTime := 0;
     RelateByLinks;
     OpenScript;

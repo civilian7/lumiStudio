@@ -402,6 +402,40 @@ begin
 end;
 ```
 
+## Several reports as one
+
+`TReportBundle` joins several reports into one document to preview, print and save. A cover may come first.
+
+```pascal
+ReportBundle1.Title := 'Papers of December 2026';
+ReportBundle1.Cover := CoverReport;
+ReportBundle1.Reports.Add(QuoteReport);
+ReportBundle1.Reports.Add(LedgerReport, 'Statement');
+ReportBundle1.Reports.Add('C:\work\terms.lumireport');
+ReportBundle1.Print;
+ReportBundle1.ExportPdf('C:\work\december.pdf');
+```
+
+| Property | |
+|---|---|
+| `Reports` | The reports to join, each a `Report` or a `FileName`. `Title` is what the cover's list and the outline say; empty, the template's title. With `Enabled` off a report is left out |
+| `Cover`, `CoverFile` | The report or the template's file for the cover. Empty: no cover |
+| `Numbering` | `bnEach`: every report begins with page 1. `bnThrough`: `Page` and `TotalPages` go through all of them |
+| `NewSheet` | For both sides of the paper: every report begins on a new sheet, after an empty page where the one before has an odd number of pages |
+
+A cover is a template like any other. The bundle fills its table `contents` with the reports, so one data band makes the table of contents. The columns are `number`, `title`, `page` (where the report begins) and `pages` (how many it has). The cover is not counted.
+
+In any of the templates `[BundleTitle]` is the bundle's title, and `[BundlePage]` and `[BundlePages]` are the page and the number of pages in the whole. In a report that stands alone they are the report's own.
+
+- The reports may have papers of different sizes and directions. On a printer a page of the other direction is turned.
+- `Preview` and `Print` ask what the templates ask, one after another. A parameter several have by the same name is asked once. In code, `Parameters` gives a value to every report.
+- The bookmarks of a PDF have a line for each report, with the report's own outline under it. An Excel workbook has a sheet and a Hangul document a section for each.
+- `OnLoadReport` gives data to a report that is read from a file.
+- For a viewer on a form call `ReportViewer1.LoadPages(ReportBundle1.Prepare)`.
+- `LoadFromFile` and `SaveToFile` keep the bundle in a `.lumibundle` file, the one lumiReport makes.
+
+A program without a screen uses `TReportBundleMaker` in `Reporting.Bundle`.
+
 ## Asking the reader
 
 A parameter with `prompt` is asked in a dialog before the report is shown or printed. If the reader cancels, nothing is printed.
@@ -568,7 +602,7 @@ Report1.ExportHwpx('C:\work\ledger.hwpx');
 
 Texts with a frame or a fill become tables and a text alone on its line becomes a paragraph, so what follows moves down when you add to them. A new page of the report begins a new page there. Pictures, seals, charts, barcodes and lines are placed at the same position on the paper. A text that overlaps another is kept as a floating table at its place.
 
-Texts turned by 90 or 270 degrees become vertical text; at other angles they are not turned. Links and watermarks are left out. The paper size is that of the first page.
+Texts turned by 90 or 270 degrees become vertical text; at other angles they are not turned. Links and watermarks are left out. A new section begins where the size or the direction of the paper changes.
 
 ## PDF passwords
 

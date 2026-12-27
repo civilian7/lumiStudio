@@ -31,6 +31,8 @@ const
   REPORT_BARCODE_TRIM = 40;
 
 type
+  TReport = class;
+
   { A page on a canvas. The pictures decoded once are kept: one painter for all the pages of a run }
   TReportPainter = class
   private type
@@ -64,13 +66,28 @@ type
     property BarcodeTrim: Integer read FBarcodeTrim write FBarcodeTrim;
   end;
 
+  { A report's template and rows, ready to be made as often as it is wanted: the queries are run once }
+  TReportRun = class
+  private
+    FReport: TReport;
+    FDocument: TReportDocument;
+    FData: TReportData;
+    FSigningKey: TReportSigningKey;
+  public
+    { ASigningKey: for a report without one. AUseSampleData: the template's sample rows where there are no others }
+    constructor Create(AReport: TReport; ASigningKey: TReportSigningKey = nil; AUseSampleData: Boolean = False);
+    destructor Destroy; override;
+    { over the document and the rows; the caller frees it before this }
+    function NewEngine: TReportEngine;
+    property Document: TReportDocument read FDocument;
+    property Data: TReportData read FData;
+  end;
+
   { The pages as something to print: for TPrintPreviewForm, TPrintJob and TPrintExport }
   IReportPrintable = interface(IPrintable)
     ['{0C3B6E4D-51A7-4B0E-9C55-6B0D3FD0A2E1}']
     function Pages: TReportPages;
   end;
-
-  TReport = class;
 
   TReportDataSetItem = class(TCollectionItem)
   private
@@ -598,7 +615,7 @@ end;
 
 {$REGION 'printing'}
 type
-  TPagesPrintable = class(TInterfacedObject, IPrintable, IReportPrintable, IPrintPaper)
+  TPagesPrintable = class(TInterfacedObject, IPrintable, IReportPrintable, IPrintPaper, IPrintPagePaper)
   private
     FPages: TReportPages;
     FPainter: TReportPainter;
@@ -608,6 +625,7 @@ type
     function PreparePrint(const APage: TPrintPageInfo): Integer;
     procedure PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
     function GetPaperSizeMM(out AWidthMM, AHeightMM: Single): Boolean;
+    function GetPageSizeMM(APageNo: Integer; out AWidthMM, AHeightMM: Single): Boolean;
     function Pages: TReportPages;
   end;
 
@@ -677,6 +695,16 @@ begin
   end;
 end;
 
+function TPagesPrintable.GetPageSizeMM(APageNo: Integer; out AWidthMM, AHeightMM: Single): Boolean;
+begin
+  Result := (APageNo >= 1) and (APageNo <= FPages.Count);
+  if Result then
+  begin
+    AWidthMM := FPages[APageNo - 1].Width;
+    AHeightMM := FPages[APageNo - 1].Height;
+  end;
+end;
+
 procedure TPagesPrintable.PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
 begin
   if (APage.PageIndex < 1) or (APage.PageIndex > FPages.Count) then
@@ -698,13 +726,37 @@ begin
       Origin.Y := APage.ContentRect.Top - Margin;
   end;
 
+  { a page that lies among upright ones, or the other way: a job has one paper, so it is turned on it }
+  var IsTurned := (APage.Purpose = ppPrint) and not SameValue(PaperWidth, PaperHeight, 1) and
+    not SameValue(Page.Width, Page.Height, 1) and ((PaperWidth > PaperHeight) <> (Page.Width > Page.Height));
   { a report larger than the paper in the printer: all of it, smaller }
-  var Scale := Min(PaperWidth / Page.Width, PaperHeight / Page.Height);
+  var Scale := if IsTurned then Min(PaperHeight / Page.Width, PaperWidth / Page.Height) else
+    Min(PaperWidth / Page.Width, PaperHeight / Page.Height);
   if Scale > 0.99 then
     Scale := 1;
   FPainter.PrinterDpi := APage.PPI;
-  FPainter.Paint(ACanvas, Page, Origin, UnitsPerMm * Scale, if APage.Purpose = ppPreview then roPreview else
-    if APage.Purpose = ppExport then roExport else roPrint);
+  var Output := if APage.Purpose = ppPreview then roPreview else if APage.Purpose = ppExport then roExport else roPrint;
+  if not IsTurned then
+  begin
+    FPainter.Paint(ACanvas, Page, Origin, UnitsPerMm * Scale, Output);
+    Exit;
+  end;
+
+  { its top at the paper's left, where a sheaf is bound. From dot to dot, so a barcode's edges stay on the dots }
+  var Dot := 96 / Max(APage.PPI, 1);
+  var Turned := TMatrix.Identity;
+  Turned.M11 := 0;
+  Turned.M12 := -1;
+  Turned.M21 := 1;
+  Turned.M22 := 0;
+  Turned.DX := Round(Origin.X / Dot) * Dot;
+  Turned.DY := Round((Origin.Y + PaperHeight * UnitsPerMm) / Dot) * Dot;
+  ACanvas.PushTransform(Turned);
+  try
+    FPainter.Paint(ACanvas, Page, TPointF.Create(0, 0), UnitsPerMm * Scale, Output);
+  finally
+    ACanvas.PopTransform;
+  end;
 end;
 
 function ReportPrintable(APages: TReportPages; ABarcodeTrim: Integer): IPrintable;
@@ -1187,36 +1239,55 @@ begin
   end;
 end;
 
+constructor TReportRun.Create(AReport: TReport; ASigningKey: TReportSigningKey; AUseSampleData: Boolean);
+begin
+  inherited Create;
+  FReport := AReport;
+  AReport.FIsCancelled := False;
+  FSigningKey := if AReport.FSigningKey <> nil then AReport.FSigningKey else ASigningKey;
+  FDocument := AReport.RunnableDocument;
+  FData := AReport.CreateData(if AUseSampleData then FDocument else nil);
+  { the template's own queries, with what the reader and the application answered }
+  LoadReportSources(FDocument, FData, AReport.FParameters);
+end;
+
+destructor TReportRun.Destroy;
+begin
+  FData.Free;
+  FDocument.Free;
+  inherited;
+end;
+
+function TReportRun.NewEngine: TReportEngine;
+begin
+  Result := TReportEngine.Create(FDocument, FData);
+  for var Pair in FReport.FParameters do
+    Result.SetParameter(Pair.Key, Pair.Value);
+  { the application's handler sees the report, not the engine }
+  Result.OnGetValue := FReport.FOnGetValue;
+  Result.OnBandPrint := FReport.FOnBandPrint;
+  Result.OnScriptLog := FReport.FOnScriptLog;
+  Result.RunScripts := FReport.FRunScripts;
+  var Report := FReport;
+  Result.ShouldStop :=
+    function: Boolean
+    begin
+      Result := Report.FIsCancelled;
+    end;
+  Result.EventSender := FReport;
+  Result.SigningKey := FSigningKey;
+end;
+
 function TReport.Prepare: TReportPages;
 begin
-  FIsCancelled := False;
-  var Document := RunnableDocument;
-  var Data: TReportData := nil;
+  var Run := TReportRun.Create(Self);
   var Engine: TReportEngine := nil;
   try
-    Data := CreateData;
-    { the template's own queries, with what the reader and the application answered }
-    LoadReportSources(Document, Data, FParameters);
-    Engine := TReportEngine.Create(Document, Data);
-    for var Pair in FParameters do
-      Engine.SetParameter(Pair.Key, Pair.Value);
-    { the application's handler sees the report, not the engine }
-    Engine.OnGetValue := FOnGetValue;
-    Engine.OnBandPrint := FOnBandPrint;
-    Engine.OnScriptLog := FOnScriptLog;
-    Engine.RunScripts := FRunScripts;
-    Engine.ShouldStop :=
-      function: Boolean
-      begin
-        Result := FIsCancelled;
-      end;
-    Engine.EventSender := Self;
-    Engine.SigningKey := FSigningKey;
+    Engine := Run.NewEngine;
     Result := Engine.Run;
   finally
     Engine.Free;
-    Data.Free;
-    Document.Free;
+    Run.Free;
   end;
 end;
 

@@ -27,6 +27,7 @@ contains
   Reporting.Pages,
   Reporting.Pictures,
   Reporting.Engine,
+  Reporting.Bundle,
   Reporting.PdfCrypt,
   Reporting.PdfArchive,
   Reporting.Pdf,

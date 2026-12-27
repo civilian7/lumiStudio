@@ -29,6 +29,7 @@ uses
   Vcl.Direct2D,
   Vcl.Printers,
   Vcl.PrintDialog,
+  Vcl.ReportBundle,
   Vcl.PrintExport,
   Vcl.PrintPreview,
   Vcl.Splitter,
@@ -86,6 +87,7 @@ type
   published
     procedure SignedCode_TakesTheReportsKey;
     procedure InkLevel_LightensAndDarkensThePaper;
+    procedure Bundle_TurnsAPageOfTheOtherDirection;
     procedure InkLevel_IsAskedInTheDialog;
     procedure Range_IsAskedInTheDialog;
     procedure Export_OddOrEvenPages;
@@ -319,6 +321,60 @@ begin
   Same([128, 191, 255, 191, 223], Painted(1), 'no lighter than half');
   Same([128, 191, 255, 191, 223], Painted(50, ppPreview), 'the preview shows it');
   Same([0, 128, 255, 128, 192], Painted(50, ppExport), 'a file has none of it');
+end;
+
+{ an upright report and one that lies, each with a black square of 10 mm at 5 mm from its left and top }
+procedure TReportScreenTests.Bundle_TurnsAPageOfTheOtherDirection;
+const
+  Square = '{"report":1,"paper":"custom","paperWidth":%d,"paperHeight":%d,"marginLeft":0,"marginTop":0,"marginRight":0,' +
+    '"marginBottom":0,"bands":[{"type":"title","height":30,"items":[{"type":"shape","left":5,"top":5,"width":10,' +
+    '"height":10,"fill":"#000000","frame":[]}]}]}';
+
+  { is it black at a place of the paper, millimetres }
+  function IsInk(ABitmap: TBitmap; ALeft, ATop: Double): Boolean;
+  begin
+    Result := GetRValue(ColorToRGB(ABitmap.Canvas.Pixels[Round(ALeft * 96 / 25.4), Round(ATop * 96 / 25.4)])) < 64;
+  end;
+
+begin
+  var Upright := autofree TReport.Create(nil);
+  Upright.Template.Text := Format(Square, [50, 80]);
+  var Lying := autofree TReport.Create(nil);
+  Lying.Template.Text := Format(Square, [80, 50]);
+  var Bundle := autofree TReportBundle.Create(nil);
+  Bundle.Reports.Add(Upright, 'one');
+  Bundle.Reports.Add(Lying, 'two');
+  var Pages := autofree Bundle.Prepare;
+  Chk.AreEqual(2, Pages.Count, 'a page of each');
+
+  var Document := ReportPrintable(Pages);
+  var Info := TPrintJob.PageInfoFromPaperMM(50, 80, TPrintOptions.Default);
+  for var Purpose in [ppPrint, ppPreview] do
+  begin
+    var Page := Info;
+    Page.Purpose := Purpose;
+    Page.PageIndex := 2;
+    { the preview turns the sheet, a printer cannot }
+    if Purpose = ppPreview then
+      Page := TPrintJob.PageInfoForPage(Document, Page, 2);
+    var Paper := autofree TBitmap.Create;
+    Paper.PixelFormat := pf32bit;
+    Paper.SetSize(Ceil(Page.PageRect.Width), Ceil(Page.PageRect.Height));
+    Chk.IsTrue(TPrintJob.RenderPageToDC(Document, Page, Paper.Canvas.Handle, 96), 'drawn');
+    if Purpose = ppPreview then
+      Chk.IsTrue((Paper.Width > Paper.Height) and IsInk(Paper, 10, 10) and not IsInk(Paper, 10, 20), 'the sheet lies')
+    else
+      { its top is at the paper's left }
+      Chk.IsTrue(IsInk(Paper, 10, 70) and IsInk(Paper, 6, 74) and IsInk(Paper, 14, 66) and not IsInk(Paper, 10, 10) and
+        not IsInk(Paper, 20, 70) and not IsInk(Paper, 10, 60), 'turned on the paper');
+  end;
+
+  Chk.AreEqual(Info.PageRect.Width, TPrintJob.PageInfoForPage(Document, Info, 1).PageRect.Width, 0.01, 'the first is as the paper');
+
+  var Gone := TReport.Create(nil);
+  Bundle.Reports.Add(Gone);
+  Gone.Free;
+  Chk.IsTrue(Bundle.Reports[2].Report = nil, 'a report that is gone is forgotten');
 end;
 
 procedure TReportScreenTests.InkLevel_IsAskedInTheDialog;

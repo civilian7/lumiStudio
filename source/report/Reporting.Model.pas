@@ -1227,8 +1227,8 @@ const
     TReportStampItem);
   ReportPaperNames: array[0..6] of string = ('A3', 'A4', 'A5', 'B4', 'B5', 'Letter', 'Legal');
   { names every expression knows }
-  ReportSystemNames: array[0..7] of string = ('Page', 'TotalPages', 'Row', 'GroupRow', 'RowCount', 'Now', 'Today',
-    'ReportTitle');
+  ReportSystemNames: array[0..10] of string = ('Page', 'TotalPages', 'Row', 'GroupRow', 'RowCount', 'Now', 'Today',
+    'ReportTitle', 'BundlePage', 'BundlePages', 'BundleTitle');
 
 type
   { Fills AData with the rows of the template's queries. AParameters: the answers by the lower-case name; a

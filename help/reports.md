@@ -402,6 +402,40 @@ begin
 end;
 ```
 
+## 여러 서식 묶기
+
+`TReportBundle`은 여러 리포트를 문서 하나로 이어 미리 보고, 인쇄하고, 저장합니다. 맨 앞에 표지를 둘 수 있습니다.
+
+```pascal
+ReportBundle1.Title := '2026년 12월 거래 서류';
+ReportBundle1.Cover := CoverReport;
+ReportBundle1.Reports.Add(QuoteReport);
+ReportBundle1.Reports.Add(LedgerReport, '거래명세서');
+ReportBundle1.Reports.Add('C:\work\terms.lumireport');
+ReportBundle1.Print;
+ReportBundle1.ExportPdf('C:\work\december.pdf');
+```
+
+| 속성 | |
+|---|---|
+| `Reports` | 묶을 리포트. `Report`나 `FileName` 가운데 하나를 적습니다. `Title`은 표지의 목록과 목차에 나오고, 비우면 템플릿의 제목을 씁니다. `Enabled`를 끄면 빠집니다 |
+| `Cover`, `CoverFile` | 표지로 쓸 리포트나 템플릿 파일. 비우면 표지가 없습니다 |
+| `Numbering` | `bnEach`는 리포트마다 1쪽부터, `bnThrough`는 `Page`와 `TotalPages`를 전체에 이어서 셉니다 |
+| `NewSheet` | 양면으로 인쇄할 때 리포트마다 새 종이에서 시작합니다. 홀수 쪽으로 끝나면 빈 쪽을 하나 넣습니다 |
+
+표지도 보통 템플릿입니다. 묶음이 `contents` 표에 리포트의 목록을 넣어 주므로 데이터 밴드 하나로 목차를 만듭니다. 열은 `number`(순서), `title`(제목), `page`(시작하는 쪽), `pages`(쪽수)입니다. 쪽은 표지를 빼고 셉니다.
+
+어느 템플릿에서나 `[BundleTitle]`은 묶음의 제목, `[BundlePage]`와 `[BundlePages]`는 묶음 전체에서의 쪽 번호와 쪽수입니다. 묶지 않은 리포트에서는 그 리포트의 제목과 쪽을 냅니다.
+
+- 용지의 크기와 방향은 리포트마다 달라도 됩니다. 종이에 인쇄할 때는 방향이 다른 쪽을 돌려 찍습니다.
+- `Preview`와 `Print`는 템플릿이 묻는 조건을 차례로 묻습니다. 이름이 같은 매개변수는 한 번만 묻습니다. 코드에서는 `Parameters`가 모든 리포트에 값을 줍니다.
+- PDF의 책갈피에는 리포트가 한 줄씩 들어가고 각 리포트의 목차는 그 아래에 놓입니다. Excel은 리포트마다 시트 하나, 한글 문서는 구역 하나가 됩니다.
+- 파일에서 읽는 리포트에 데이터를 주려면 `OnLoadReport`를 씁니다.
+- 폼의 뷰어에서 보려면 `ReportViewer1.LoadPages(ReportBundle1.Prepare)`를 부릅니다.
+- `LoadFromFile`과 `SaveToFile`은 묶음을 `.lumibundle` 파일로 주고받습니다. lumiReport에서 만든 묶음도 같은 파일입니다.
+
+화면이 없는 프로그램에서는 `Reporting.Bundle`의 `TReportBundleMaker`를 씁니다.
+
 ## 조건 묻기
 
 매개변수에 `prompt`를 켜면 리포트를 보여 주거나 인쇄하기 전에 대화상자로 값을 묻습니다. 사용자가 취소하면 아무것도 찍지 않습니다.
@@ -568,7 +602,7 @@ Report1.ExportHwpx('C:\work\ledger.hwpx');
 
 테두리나 배경색이 있는 글은 표가 되고 홀로 있는 글은 문단이 되므로, 내용을 늘리면 아래가 따라 내려갑니다. 리포트의 쪽이 바뀌는 곳에서 한글 문서도 쪽이 바뀝니다. 그림, 도장, 차트, 바코드와 선은 종이 위의 같은 자리에 놓입니다. 다른 글과 겹친 글도 그 자리에 뜬 표로 들어갑니다.
 
-90도와 270도로 돌린 글은 세로쓰기가 되고, 다른 각도의 글은 돌리지 않고 넣습니다. 링크와 워터마크는 넣지 않습니다. 용지는 첫 쪽의 크기 하나만 씁니다.
+90도와 270도로 돌린 글은 세로쓰기가 되고, 다른 각도의 글은 돌리지 않고 넣습니다. 링크와 워터마크는 넣지 않습니다. 용지의 크기나 방향이 바뀌는 곳에서 구역을 나눕니다.
 
 ## PDF 암호
 

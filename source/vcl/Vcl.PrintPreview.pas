@@ -1080,6 +1080,8 @@ begin
   FPageInfo.PageCount := FPageCount;
 
   FPageNo := Max(1, Min(FPageNo, Max(1, FPageCount)));
+  { 두 쪽 보기에서는 두 장이 같은 틀에 놓인다 — 방향이 다른 쪽은 문서가 틀에 맞춰 줄여 그린다. }
+  FPageInfo := if FTwoPage then FPageInfo else TPrintJob.PageInfoForPage(FDoc, FPageInfo, FPageNo);
   FPageInfo.PageIndex := FPageNo;
 
   { 100% 로 봤을 때 화면에서 차지할 크기. 종이 크기는 논리(96DPI) 단위이므로 모니터

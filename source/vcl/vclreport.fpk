@@ -26,6 +26,7 @@ contains
   Vcl.PrintPdf,
   Vcl.ReportPdfDialog,
   Vcl.Report,
+  Vcl.ReportBundle,
   Vcl.ReportViewer;
 
 end.
