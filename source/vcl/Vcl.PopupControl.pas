@@ -323,6 +323,13 @@ end;
 
 procedure TPopupControl.WMGetObject(var AMessage: TMessage);
 begin
+  { 안의 컨트롤은 창이 없어 이 창이 대신 알려야 한다 — 플랫폼의 답(컨트롤 나무 전체)이 먼저다. TUIAHost 의 것은 창 하나만
+    알려, 제 창으로 뜬 달력이나 계산기의 단추를 화면 낭독기와 시험이 찾지 못했다. }
+  if Assigned(AutomationGetObject) then
+  begin
+    inherited;
+  end
+  else
   // 소멸 중 가드·루트 판별·프로바이더 생성은 전부 TUIAHost 안에 있다.
   if not FUIAHost.HandleGetObject(Self, AMessage) then
   begin

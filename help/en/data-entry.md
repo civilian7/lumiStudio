@@ -33,9 +33,9 @@ if not edtPrice.IsEmpty then             // an empty box is not a box with 0
 
 **Pasting and copying.** `₩1,234,500원`, `(1,234.50)`, full-width digits and white space around the number are understood. What is not a number leaves the box as it was. A copy has no commas, so it is a number when pasted into Excel; `CopyFormat := ncAsShown` copies what is shown.
 
-**Calculator.** The button, F4 or Alt+Down opens it. It starts with the value of the box; `=` or Enter puts the result in, Esc leaves the old value. `%` has no button but can be typed: `1200+10%=` is 1320.
+**Calculator.** Its button, F4 or Alt+Down opens it. With `ShowCalculator` off only the button goes; the two keys still open it. Turn `AllowCalculator` off to have no calculator at all. It starts with the value of the box; `=` or Enter puts the result in, Esc leaves the old value. `%` has no button but can be typed: `1200+10%=` is 1320.
 
-**Keys.** Up and Down change the value by `Increment`, Page Up and Page Down by `PageIncrement`. The up and down buttons (`ShowSpinButtons`) and the mouse wheel (`UseMouseWheel`) are off by default. `UnitKeys` lets `1.5` and `k` give 1,500.
+**Keys.** Ctrl+Up and Ctrl+Down change the value by `Increment`. Without Ctrl, the arrows, Page Up and Page Down leave the value alone and go to the form, so that a hand on its way to the next box does not change an amount. In a box with the up and down buttons (`ShowSpinButtons`) the arrows change it by `Increment`, Page Up and Page Down by `PageIncrement`. An empty box counts from 0: the first Ctrl+Up gives 1, the first Ctrl+Down -1, or 0 with `AllowNegative` off; a range is kept to. The buttons and the mouse wheel (`UseMouseWheel`) are off by default. `UnitKeys` lets `1.5` and `k` give 1,500.
 
 **The amount in words.** A label set as `ReadingLabel` shows the amount read in Korean; `ReadingHint` shows it as a hint.
 

@@ -98,6 +98,7 @@ type
     type
       TPart = (ptNone, ptUp, ptDown, ptCalculator);
   private
+    FAllowCalculator: Boolean;
     FAllowEmpty: Boolean;
     FAllowNegative: Boolean;
     FCalculator: TCalculator;
@@ -210,6 +211,7 @@ type
     procedure SetPrefix(const AValue: string);
     procedure SetReadingHint(AValue: Boolean);
     procedure SetReadingLabel(AValue: TCustomLabel);
+    procedure SetAllowCalculator(AValue: Boolean);
     procedure SetShowCalculator(AValue: Boolean);
     procedure SetShowSpinButtons(AValue: Boolean);
     procedure SetSuffix(const AValue: string);
@@ -279,6 +281,9 @@ type
     procedure CloseDropdown;
     {$ENDREGION}
 
+    /// <summary>계산기를 쓸지. 끄면 F4, Alt+아래, 단추 모두 없습니다. 단추만 숨기려면 <see cref="ShowCalculator"/> 를
+    ///   끕니다.</summary>
+    property AllowCalculator: Boolean read FAllowCalculator write SetAllowCalculator default True;
     /// <summary>빈 칸을 둘 수 있는지. 끄면 비워도 떠날 때 0 이 됩니다.</summary>
     property AllowEmpty: Boolean read FAllowEmpty write SetAllowEmpty default True;
     /// <summary>사람이 음수를 넣을 수 있는지. 켜져 있으면 <c>-</c> 를 칠 때마다 부호가 뒤집힙니다. 꺼져 있으면 음수를 붙여
@@ -292,9 +297,11 @@ type
     /// <remarks>이보다 긴 소수는 칠 수 없고, 사람이 붙여 넣거나 계산한 값은 <see cref="Rounding"/> 대로 반올림합니다. 코드나
     ///   데이터가 넣은 값은 줄여 보이기만 하고 그대로 담습니다(<see cref="HasHiddenDecimals"/>).</remarks>
     property DecimalPlaces: Integer read FDecimalPlaces write SetDecimalPlaces default -1;
-    /// <summary>위·아래 화살표와 증감 단추가 바꾸는 크기. 0 이면 바꾸지 않습니다.</summary>
+    /// <summary>증감 단추와 Ctrl+위·아래가 바꾸는 크기. 0 이면 바꾸지 않습니다. 빈 칸은 0 에서 시작합니다.</summary>
+    /// <remarks>Ctrl 없는 위·아래 화살표는 증감 단추(<see cref="ShowSpinButtons"/>)가 보이는 칸에서만 값을 바꿉니다. 다음 칸으로
+    ///   가려고 누른 화살표가 금액을 바꾸지 않도록, 단추가 없는 칸은 그 키를 쓰지 않고 폼에 넘깁니다.</remarks>
     property Increment: Double read FIncrement write FIncrement stored IsIncrementStored;
-    /// <summary>PageUp·PageDown 이 바꾸는 크기.</summary>
+    /// <summary>PageUp·PageDown 이 바꾸는 크기. 화살표처럼 증감 단추가 보이는 칸에서만 듣습니다.</summary>
     property PageIncrement: Double read FPageIncrement write FPageIncrement stored IsPageIncrementStored;
     /// <summary>가장 큰 값. 비우면 한도가 없습니다. 소수점은 로캘과 상관없이 <c>.</c> 입니다.</summary>
     property MaxValue: string read FMaxText write SetMaxValue;
@@ -316,9 +323,10 @@ type
     property ReadingLabel: TCustomLabel read FReadingLabel write SetReadingLabel;
     /// <summary>자릿수를 넘는 값의 반올림 방식. 기본은 사사오입.</summary>
     property Rounding: TDecimalRounding read FRounding write FRounding default drHalfUp;
-    /// <summary>계산기를 여는 단추. 끄면 F4 와 Alt+아래도 듣지 않습니다.</summary>
+    /// <summary>계산기를 여는 단추를 보일지. 꺼도 F4 와 Alt+아래로는 열립니다. 계산기를 아예 없애려면
+    ///   <see cref="AllowCalculator"/> 를 끕니다.</summary>
     property ShowCalculator: Boolean read FShowCalculator write SetShowCalculator default True;
-    /// <summary>위·아래 증감 단추.</summary>
+    /// <summary>위·아래 증감 단추. 켜면 위·아래 화살표와 PageUp·PageDown 도 값을 바꿉니다.</summary>
     property ShowSpinButtons: Boolean read FShowSpinButtons write SetShowSpinButtons default False;
     /// <summary>
     ///   수 뒤에 보이는 글(<c>원</c>, <c>%</c>, <c>kg</c>). 값과 복사한 글에는 들지 않습니다.
@@ -357,7 +365,7 @@ type
     procedure SetRange(const AMin, AMax: TDecimal);
     /// <summary>범위를 없앱니다.</summary>
     procedure ClearRange;
-    /// <summary>계산기를 엽니다. 읽기 전용이거나 <c>ShowCalculator</c> 가 꺼져 있으면 아무것도 하지 않습니다.</summary>
+    /// <summary>계산기를 엽니다. 읽기 전용이거나 <c>AllowCalculator</c> 가 꺼져 있으면 아무것도 하지 않습니다.</summary>
     procedure OpenCalculator;
     /// <summary>계산기가 열려 있는지.</summary>
     function  CalculatorOpen: Boolean;
@@ -424,6 +432,7 @@ type
     property NumberKind;
 
     property Alignment default taRightJustify;
+    property AllowCalculator;
     property AllowNegative;
     property CopyFormat;
     property DecimalPlaces;
@@ -463,9 +472,9 @@ uses
   System.Lang,
   System.Math,
   System.Variants,
-  Vcl.ButtonRender,
   Vcl.Color,
   Vcl.Controls,
+  Vcl.Svg,
   Vcl.Themes;
 {$ENDREGION}
 
@@ -478,6 +487,8 @@ const
   { 생성자 기본값 — 이 값이면 폼 파일에 쓰지 않는다. 실수는 default 를 달 수 없어 stored 로 가른다. }
   CDefaultIncrement = 1;
   CDefaultPageIncrement = 10;
+  { 계산기 그림의 크기(96DPI) }
+  CCalculatorIcon = 16;
 
   { 종류마다의 자릿수 한도(정수와 소수를 합쳐) }
   CIntegerDigits = 19;
@@ -529,6 +540,7 @@ begin
   FPageIncrement := CDefaultPageIncrement;
   FPadDecimals := True;
   FRounding := drHalfUp;
+  FAllowCalculator := True;
   FShowCalculator := True;
   FThousandSeparator := True;
 
@@ -1838,7 +1850,7 @@ begin
     end;
   end;
 
-  if FShowCalculator and not IsReadOnly and
+  if FAllowCalculator and not IsReadOnly and
     (((Key = VK_F4) and (Shift = [])) or ((Key = VK_DOWN) and (Shift = [ssAlt]))) then
   begin
     Key := 0;
@@ -1847,7 +1859,9 @@ begin
     Exit;
   end;
 
-  if (Shift = []) and not IsReadOnly then
+  { 증감 단추가 없는 칸의 화살표는 칸을 옮기려는 손이다 — 값을 바꾸지 않고 폼에 넘긴다. Ctrl 은 바꾸겠다는 뜻이 분명하다. }
+  var LPlainStep := (Shift = []) and FShowSpinButtons;
+  if (LPlainStep or (Shift = [ssCtrl])) and not IsReadOnly then
   begin
     var LStep := 0.0;
     case Key of
@@ -1858,10 +1872,10 @@ begin
         LStep := -FIncrement;
 
       VK_PRIOR:
-        LStep := FPageIncrement;
+        LStep := if LPlainStep then FPageIncrement else 0;
 
       VK_NEXT:
-        LStep := -FPageIncrement;
+        LStep := if LPlainStep then -FPageIncrement else 0;
     end;
 
     if LStep <> 0 then
@@ -1991,7 +2005,7 @@ end;
 function TCustomNumberEdit.CalculatorButtonWidth: Integer;
 begin
   { TDropdownEdit 의 단추와 같은 폭 }
-  Result := if FShowCalculator then Height else 0;
+  Result := if FShowCalculator and FAllowCalculator then Height else 0;
 end;
 
 function TCustomNumberEdit.RightReservedWidth: Integer;
@@ -2278,16 +2292,19 @@ begin
 
   var LInset := FrameInset;
 
-  if FShowCalculator then
+  if CalculatorButtonWidth > 0 then
   begin
     var LRect := PartRect(ptCalculator);
     var LCorners: TCornerFlags := if FShowSpinButtons then [] else [cfTopRight, cfBottomRight];
     PaintPartBackground(AD2D, ptCalculator, LRect, LCorners);
 
     var LGlyph: TColor;
-    if ResolveStyleColor(ResolvedPartStyle('button', ssNormal).Fg, Theme('text.secondary'), LGlyph) then
+    if ResolveStyleColor(ResolvedPartStyle('button', if Enabled then ssNormal else ssDisabled).Fg,
+      Theme(if Enabled then 'text' else 'text.disabled'), LGlyph) then
     begin
-      DrawDropChevronAt(AD2D, (LRect.Left + LRect.Right) div 2, Height div 2, LGlyph, CurrentPPI);
+      { 꺾쇠는 고르는 칸으로 보인다 }
+      var LSize := MulDiv(CCalculatorIcon, CurrentPPI, 96);
+      SvgIcons.Draw('calculator', AD2D, (LRect.Left + LRect.Right - LSize) div 2, (Height - LSize) div 2, LSize, LGlyph);
     end;
   end;
 
@@ -2358,7 +2375,7 @@ end;
 
 procedure TCustomNumberEdit.OpenCalculator;
 begin
-  if IsReadOnly or not FShowCalculator or not HandleAllocated or
+  if IsReadOnly or not FAllowCalculator or not HandleAllocated or
     ((FCalculator <> nil) and (FCalculator.Parent <> nil)) then
   begin
     Exit;
@@ -2469,7 +2486,7 @@ end;
 function TCustomNumberEdit.UIAPatterns: TUIAPatterns;
 begin
   Result := inherited UIAPatterns + [upRangeValue];
-  if FShowCalculator then
+  if FAllowCalculator then
   begin
     Include(Result, upExpandCollapse);
   end;
@@ -2690,13 +2707,19 @@ begin
   Invalidate;
 end;
 
-procedure TCustomNumberEdit.SetShowCalculator(AValue: Boolean);
+procedure TCustomNumberEdit.SetAllowCalculator(AValue: Boolean);
 begin
   if not AValue then
   begin
     CloseCalculator;
   end;
 
+  FAllowCalculator := AValue;
+  Invalidate;
+end;
+
+procedure TCustomNumberEdit.SetShowCalculator(AValue: Boolean);
+begin
   FShowCalculator := AValue;
   Invalidate;
 end;

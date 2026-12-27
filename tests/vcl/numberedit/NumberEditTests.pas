@@ -39,6 +39,8 @@ type
     procedure Paste(const AText: string);
     function Copied: string;
     function Seen: string;
+    { True: the box does not use the key, it is the form's }
+    function LetsGo(AKey: Word; AShift: TShiftState = []): Boolean;
   end;
 
   TNumberEditTests = class(TTestCase)
@@ -93,7 +95,11 @@ type
     procedure Range_Clamped;
     procedure Range_ZeroIsALimit;
     procedure Steps;
+    procedure Steps_ArrowsOnlyWithTheButtons;
+    procedure Steps_FromEmpty;
     procedure Calculator_TakesAndGives;
+    procedure Calculator_WithoutItsButton;
+    procedure Calculator_InAWindowOfItsOwn;
     procedure Shown_WhenLeft;
     procedure Empty_IsNotZero;
     procedure Form_KeepsTheValue;
@@ -119,6 +125,13 @@ begin
   PasteText(AText);
 end;
 
+function TOpenEdit.LetsGo(AKey: Word; AShift: TShiftState): Boolean;
+begin
+  var Key := AKey;
+  KeyDown(Key, AShift);
+  Result := Key = AKey;
+end;
+
 function TOpenEdit.Seen: string;
 begin
   Result := ShownText;
@@ -130,7 +143,7 @@ const
     'Typing_DeletesOverACommaAndAPoint,Typing_DecimalPlaces,Typing_TheSign,Typing_OverASelection,Typing_Units,' +
     'Typing_FullWidth,Typing_UndoAndRedo,Locale_German,Locale_French,Locale_ChangedWhileShown,Paste_WhatIsANumber,' +
     'Paste_WhatIsNotOne,Paste_RoundsAsAsked,Paste_InTheMiddle,Copy_WithoutSeparators,Leaving_PadsWithoutAChange,' +
-    'Range_ShownAsAnError,Range_Clamped,Range_ZeroIsALimit,Steps,Calculator_TakesAndGives,Shown_WhenLeft,' +
+    'Range_ShownAsAnError,Range_Clamped,Range_ZeroIsALimit,Steps,Steps_ArrowsOnlyWithTheButtons,Steps_FromEmpty,Calculator_TakesAndGives,Calculator_WithoutItsButton,Calculator_InAWindowOfItsOwn,Shown_WhenLeft,' +
     'Empty_IsNotZero,Changes_AreTold,Field_RulesComeFromItsType,Field_NullAndBcd,Field_LeftAloneStays,Field_Limits,Field_DecimalLoss';
 begin
   if not RanOnOwnDesktop(Self, INPUT_TESTS) then
@@ -690,6 +703,7 @@ end;
 
 procedure TNumberEditTests.Steps;
 begin
+  FEdit.ShowSpinButtons := True;
   FEdit.NumberKind := nkFloat;
   FEdit.Increment := 0.1;
   FEdit.ValueText := '';
@@ -717,10 +731,133 @@ begin
   Chk.AreEqual('10.9', FEdit.ValueText);
 
   { the buttons }
-  FEdit.ShowSpinButtons := True;
   SendMessage(FHost.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(214, 22));
   SendMessage(FHost.Handle, WM_LBUTTONUP, 0, MakeLParam(214, 22));
   Chk.AreEqual('10.8', FEdit.ValueText);
+end;
+
+procedure TNumberEditTests.Steps_ArrowsOnlyWithTheButtons;
+begin
+  { a hand on its way to the next box does not change the amount }
+  FEdit.Value := 5;
+  FChanges := 0;
+  for var Key in TArray<Word>.Create(VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT) do
+  begin
+    Chk.IsTrue(FEdit.LetsGo(Key), IntToStr(Key));
+    Press(Key);
+  end;
+  Chk.AreEqual('5', FEdit.ValueText);
+  FEdit.Clear;
+  Press(VK_DOWN);
+  Chk.IsTrue(FEdit.IsEmpty, 'an empty box stays empty');
+
+  { Ctrl means it, with the buttons and without }
+  FEdit.Value := 5;
+  Chk.IsFalse(FEdit.LetsGo(VK_UP, [ssCtrl]));
+  Chk.AreEqual('6', FEdit.ValueText);
+  FEdit.ShowSpinButtons := True;
+  Chk.IsFalse(FEdit.LetsGo(VK_DOWN, [ssCtrl]));
+  Chk.IsFalse(FEdit.LetsGo(VK_DOWN));
+  Chk.AreEqual('4', FEdit.ValueText);
+  Chk.IsFalse(FEdit.LetsGo(VK_NEXT));
+  Chk.AreEqual('-6', FEdit.ValueText);
+
+  FEdit.Increment := 0;
+  Chk.IsTrue(FEdit.LetsGo(VK_UP));
+  Chk.IsTrue(FEdit.LetsGo(VK_UP, [ssCtrl]));
+end;
+
+procedure TNumberEditTests.Steps_FromEmpty;
+
+  function First(AKey: Word): string;
+  begin
+    FEdit.Clear;
+    FEdit.LetsGo(AKey, [ssCtrl]);
+    Result := FEdit.ValueText;
+  end;
+
+begin
+  { an empty box counts from 0 }
+  Chk.AreEqual('1', First(VK_UP));
+  Chk.AreEqual('-1', First(VK_DOWN));
+  FEdit.AllowNegative := False;
+  Chk.AreEqual('0', First(VK_DOWN));
+  FEdit.SetRange(10, 100);
+  Chk.AreEqual('10', First(VK_UP));
+  Chk.AreEqual('10', First(VK_DOWN));
+end;
+
+procedure TNumberEditTests.Calculator_WithoutItsButton;
+var
+  Opened: Boolean;
+
+  function Opens(AKey: Word; AShift: TShiftState): Boolean;
+  begin
+    Opened := False;
+    TThread.ForceQueue(nil,
+      procedure
+      begin
+        Opened := FEdit.CalculatorOpen;
+        if Opened then
+          Press(VK_ESCAPE);
+      end);
+    FEdit.LetsGo(AKey, AShift);
+    Application.ProcessMessages;
+    Result := Opened;
+  end;
+
+begin
+  { a form of an app that is there already: no button }
+  FEdit.ShowCalculator := False;
+  Chk.IsTrue(Opens(VK_F4, []));
+  Chk.IsTrue(Opens(VK_DOWN, [ssAlt]));
+
+  FEdit.ShowCalculator := True;
+  FEdit.AllowCalculator := False;
+  Chk.IsFalse(Opens(VK_F4, []));
+  Chk.IsTrue(FEdit.LetsGo(VK_F4), 'the key is the form''s');
+  FEdit.OpenCalculator;
+  Chk.IsFalse(FEdit.CalculatorOpen);
+end;
+
+procedure TNumberEditTests.Calculator_InAWindowOfItsOwn;
+var
+  Apart, Left: Boolean;
+
+  { the keys go where the focus is: to the calculator's window }
+  function Calculated(const AKeys: string; ALast: Word = 0): string;
+  begin
+    Apart := False;
+    Left := False;
+    TThread.ForceQueue(nil,
+      procedure
+      begin
+        var Window := GetFocus;
+        Apart := FEdit.CalculatorOpen and (Window <> FHost.Handle);
+        for var Letter in AKeys do
+          SendMessage(Window, WM_CHAR, Ord(Letter), 1);
+        if ALast <> 0 then
+          SendMessage(Window, WM_KEYDOWN, ALast, 1);
+        Left := FEdit.CalculatorOpen;
+        if Left then
+          SendMessage(Window, WM_KEYDOWN, VK_ESCAPE, 1);
+      end);
+    Press(VK_F4);
+    Result := FEdit.ValueText;
+  end;
+
+begin
+  { no room for it in the form }
+  FHost.SetBounds(0, 0, 260, 120);
+  Application.ProcessMessages;
+  FEdit.Value := 1200;
+  Chk.AreEqual('1205', Calculated('+5='));
+  Chk.IsTrue(Apart, 'a window of its own');
+  Chk.IsFalse(Left, 'closed by =');
+  Chk.AreEqual('1210', Calculated('+5'#13));
+  Chk.IsFalse(Left, 'closed by Enter');
+  Chk.AreEqual('1210', Calculated('+5', VK_F4));
+  Chk.IsFalse(Left, 'closed by F4');
 end;
 
 procedure TNumberEditTests.Calculator_TakesAndGives;
@@ -764,9 +901,6 @@ begin
   FEdit.NumberKind := nkDecimal;
   Chk.AreEqual('1', Calculated('/3/3*3='));
 
-  FEdit.ShowCalculator := False;
-  Press(VK_F4);
-  Chk.IsFalse(FEdit.CalculatorOpen);
 end;
 
 procedure TNumberEditTests.Shown_WhenLeft;
@@ -876,6 +1010,8 @@ begin
   Chk.AreEqual(50, Access.UIARange.Value, 0);
   Chk.AreEqual(100, Access.UIARange.Max, 0);
   FEdit.ShowCalculator := False;
+  Chk.IsTrue(upExpandCollapse in Access.UIAPatterns, 'without the button too');
+  FEdit.AllowCalculator := False;
   Chk.IsFalse(upExpandCollapse in Access.UIAPatterns);
   FEdit.ReadOnly := True;
   Access.UIARangeSetValue(60);

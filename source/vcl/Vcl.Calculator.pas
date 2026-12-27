@@ -76,6 +76,7 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     /// <summary><see cref="OnValueChanged"/> 를 발생시킵니다.</summary>
     procedure DoValueChanged; virtual;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure KeyPress(var Key: Char); override;
     procedure Resize; override;
 
@@ -407,13 +408,32 @@ begin
   PressKey(TCalcKey((ASender as TButton).Tag));
 end;
 
+procedure TCalculator.KeyDown(var Key: Word; Shift: TShiftState);
+begin
+  { 칸에 포커스가 남아 있을 때와 같은 키 }
+  if (Key = VK_DELETE) and (Shift = []) then
+  begin
+    PressKey(ckClearEntry);
+    Key := 0;
+  end
+  else
+  if (Key = VK_F4) and (Shift = []) and Assigned(FHost) then
+  begin
+    FHost.CloseDropdown;
+    Key := 0;
+  end;
+
+  if Key <> 0 then
+  begin
+    inherited;
+  end;
+end;
+
 procedure TCalculator.KeyPress(var Key: Char);
 begin
-  if FEngine.PressChar(Key) then
+  { '=' 과 Enter 는 단추와 같이 값을 넘긴다 — 작은 폼에서는 계산기가 제 창으로 떠 포커스가 여기 온다 }
+  if TypeKey(Key) then
   begin
-    SyncDisplay;
-    DoValueChanged;
-
     { 계산기가 먹은 글자는 위로 올리지 않는다. }
     Key := #0;
 
