@@ -236,6 +236,8 @@ function Install-RuntimeData([string]$Dir) {
   $licensesOut = Join-Path $Dir 'licenses'
   New-Item -ItemType Directory -Force $licensesOut | Out-Null
   Copy-Item (Join-Path $Root 'docs\open-source-licenses*.md') $licensesOut -Force
+  # a text whose library is gone must not stay: the installer takes this folder as it is
+  Get-ChildItem $licensesOut -Filter '*.txt' | Where-Object { -not (Test-Path (Join-Path $Root "docs\licenses\$($_.Name)")) } | Remove-Item
   Copy-Item (Join-Path $Root 'docs\licenses\*.txt') $licensesOut -Force
   Copy-Item (Join-Path $Root 'source\ide\data\contributors.json') (Join-Path $Dir 'data\contributors.json') -Force
   # F1 on a Windows API name: its page (tools\win32gen writes the table)
