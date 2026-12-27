@@ -151,6 +151,7 @@ type
   TKeyHintProc = reference to procedure(AShortCut: Word; const ACaption: string);
 
   TValueRestoreEvent = function(AIsUndone: Boolean): Boolean of object;
+  TRefusalEvent = function(out AReason: string): Boolean of object;
 
   TControl = class(TComponent)
   private
@@ -160,6 +161,7 @@ type
     FOnClick, FOnDblClick, FOnMouseEnter, FOnMouseLeave, FOnEnter, FOnExit, FOnResize: TNotifyEvent;
     FValueWriter: TNotifyEvent;
     FValueRestorer: TValueRestoreEvent;
+    FRefusalAsker: TRefusalEvent;
     FOnMouseDown, FOnMouseUp: TMouseEvent;
     FOnMouseMove: TMouseMoveEvent;
     FOnMouseWheel: TMouseWheelEvent;
@@ -434,6 +436,10 @@ type
     { The other way round: shows what is kept again. Called by TakeBackEdit, AIsUndone when UndoEdit had something to put back.
       False: there was nothing that waited to be written either }
     property ValueRestorer: TValueRestoreEvent read FValueRestorer write FValueRestorer;
+    property RefusalAsker: TRefusalEvent read FRefusalAsker write FRefusalAsker;
+    { ValueWriter was refused (a field's OnValidate or CustomConstraint) and would be again: what is shown is not what is
+      kept. A button that accepts the form is held back as by InputUnread }
+    function ValueRefused(out AReason: string): Boolean;
     { Esc in the control: UndoEdit, and a data control has nothing to write any more. Where the field refused the value the
       focus went and came back, so UndoEdit has nothing to go back to; the field has }
     function TakeBackEdit: Boolean;
@@ -1748,6 +1754,12 @@ begin
     Result := FValueRestorer(Result) or Result;
 end;
 procedure TControl.KeepEdit; begin end;
+
+function TControl.ValueRefused(out AReason: string): Boolean;
+begin
+  AReason := '';
+  Result := Assigned(FRefusalAsker) and not (csDestroying in ComponentState) and FRefusalAsker(AReason);
+end;
 
 procedure TControl.WriteValue;
 begin

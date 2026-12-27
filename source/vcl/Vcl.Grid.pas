@@ -24082,10 +24082,18 @@ end;
 
 function TCustomGrid.InputUnread(out AReason: string): Boolean;
 begin
-  { 거부된 편집기는 까닭과 함께 열려 있다. 아니면 치던 셀을 먼저 확정해 본다 }
-  if FEditing and not EditorHasPopup and (FEditErrorText = '') then
+  { 치던 셀을 먼저 확정해 본다. 거부된 셀도 다시 본다 — 그 사이에 고쳤을 수 있다 }
+  if FEditing and not EditorHasPopup then
   begin
-    FinishEdit;
+    try
+      FinishEdit;
+    except
+      { 셀에 들어가지 않으면(필드의 OnValidate) 편집기가 까닭과 함께 남는다 }
+      if not FEditing or (FEditErrorText = '') then
+      begin
+        raise;
+      end;
+    end;
   end;
 
   Result := FEditing and not EditorHasPopup;

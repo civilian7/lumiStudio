@@ -52,6 +52,8 @@ type
     FSource: TDataSource;
     FClosing: TModalResult;
     FTicks: Integer;
+    FRefuses: Boolean;
+    FTold: Integer;
     { the form's OnKeyPress of many older programs: Enter to the next field, by a message or by SelectNext }
     FBySelectNext: Boolean;
     { Enters it was asked for }
@@ -68,6 +70,11 @@ type
     procedure EnterPressesOk(Sender: TObject; var Key: Char);
     { no default button, and EnterGoesOn for the form }
     procedure OldForm;
+    { a field of a record that takes no value while FRefuses, and a text box after it; typed: 25 }
+    function  RefusedBox: TDBNumberEdit;
+    procedure RefuseIt(Sender: TField);
+    procedure Failed(Sender: TObject; E: Exception);
+    procedure Held(ABox: TDBNumberEdit; const AWhy: string);
     function  DateBox: TDateTimePicker;
     function  OpenCell: TGrid;
     function  ClosedWith(AResult: TModalResult): TModalResult;
@@ -89,6 +96,7 @@ type
     procedure Button_PlainAsksItself;
     procedure Form_ClosedByCode;
     procedure Form_Allows;
+    procedure Form_MainFormFreed;
     { which fields }
     procedure Field_Expression;
     procedure Field_Spin;
@@ -112,6 +120,14 @@ type
     procedure Data_DateThatIsNot;
     procedure Data_Mask;
     procedure Data_GridCell;
+    { what a field's OnValidate or condition does not take }
+    procedure Refused_Presses;
+    procedure Refused_LeftBehind;
+    procedure Refused_TrueByNow;
+    procedure Refused_FinishInputs;
+    procedure Refused_Cancel;
+    procedure Refused_Condition;
+    procedure Refused_GridCell;
     { a form that moves on by its OnKeyPress }
     procedure OldForm_NumberStays;
     procedure OldForm_NumberLeftBySelectNext;
@@ -350,6 +366,14 @@ begin
   Chk.AreEqual(mrCancel, ClosedWith(mrCancel));
   Form.AllowsUnreadInput := True;
   Chk.AreEqual(mrOk, ClosedWith(mrOk));
+end;
+
+{ dialogs asked for the owner of a main form that was freed }
+procedure TUnreadInputTests.Form_MainFormFreed;
+begin
+  Application.SetMainForm(Form);
+  FreeAndNil(Form);
+  Chk.IsTrue(Application.MainForm = nil);
 end;
 
 procedure TUnreadInputTests.Form_Allows;
@@ -996,6 +1020,160 @@ begin
   Press(VK_ESCAPE);
   Press(VK_ESCAPE);
   Chk.AreEqual(3, Cancels, 'a cell');
+end;
+
+procedure TUnreadInputTests.RefuseIt(Sender: TField);
+begin
+  if FRefuses then
+    DatabaseError('not that one');
+end;
+
+procedure TUnreadInputTests.Failed(Sender: TObject; E: Exception);
+begin
+  Inc(FTold);
+  Chk.AreEqual('not that one', E.Message);
+end;
+
+function TUnreadInputTests.RefusedBox: TDBNumberEdit;
+begin
+  Application.OnException := Failed;
+  FTold := 0;
+  FRefuses := True;
+  UseData(ftInteger);
+  FData.AppendRecord([1]);
+  FData.FieldByName('Item').OnValidate := RefuseIt;
+  Result := TDBNumberEdit.Create(Form);
+  Result.DataSource := FSource;
+  Result.DataField := 'Item';
+  Place(Result, 0);
+  FOther := TEdit.Create(Form);
+  Place(FOther, 1);
+  Show;
+  Result.SetFocus;
+  Result.SelectAll;
+  Say('25');
+end;
+
+procedure TUnreadInputTests.Held(ABox: TDBNumberEdit; const AWhy: string);
+begin
+  Pump;
+  Chk.AreEqual(0, Oks, AWhy);
+  Chk.IsTrue(ABox.Focused, AWhy + ': the focus');
+  Chk.AreEqual('25', ABox.Text, AWhy);
+  Chk.IsTrue(FData.State in dsEditModes, AWhy + ': not saved');
+end;
+
+procedure TUnreadInputTests.Refused_Presses;
+begin
+  var Box := RefusedBox;
+  Click(Ok);
+  Held(Box, 'mouse');
+  Chk.AreEqual(1, FTold, 'told once');
+  Click(Ok);
+  Held(Box, 'mouse again');
+  Press(VK_RETURN);
+  Held(Box, 'Enter');
+  Ok.Caption := '&Save';
+  Drive('{ALT+S}');
+  Held(Box, 'Alt+S');
+  FRefuses := False;
+  Press(VK_RETURN);
+  Chk.AreEqual(1, Oks);
+  Chk.AreEqual(25, FData.FieldByName('Item').AsInteger);
+end;
+
+procedure TUnreadInputTests.Refused_LeftBehind;
+begin
+  { the program asked for the value itself and went on }
+  var Box := RefusedBox;
+  try
+    Box.FinishEdit;
+  except
+    on EDatabaseError do;
+  end;
+  Box.OnExit := nil;
+  var Reason: string;
+  Chk.IsTrue(Box.ValueRefused(Reason));
+  Chk.AreEqual('not that one', Reason);
+  Chk.IsTrue(FindUnreadInput(Form, Reason) = Box);
+  Chk.AreEqual(mrAbort, ClosedWith(mrOk), 'closed by code');
+end;
+
+procedure TUnreadInputTests.Refused_TrueByNow;
+begin
+  RefusedBox;
+  Click(Ok);
+  FRefuses := False;
+  Click(Ok);
+  Chk.AreEqual(1, Oks, 'asked again');
+  Chk.AreEqual(25, FData.FieldByName('Item').AsInteger);
+  Chk.AreEqual(1, FTold);
+end;
+
+procedure TUnreadInputTests.Refused_FinishInputs;
+begin
+  var Box := RefusedBox;
+  Chk.IsFalse(Form.FinishInputs);
+  Held(Box, 'FinishInputs');
+  Chk.AreEqual(0, FTold, 'shown at the field, not by an exception');
+  FRefuses := False;
+  Chk.IsTrue(Form.FinishInputs);
+end;
+
+procedure TUnreadInputTests.Refused_Cancel;
+begin
+  { as in Delphi the mouse cannot leave the field; Esc takes the value back, and then there is nothing to refuse }
+  var Box := RefusedBox;
+  Click(Cancel);
+  Chk.IsTrue(Box.Focused);
+  Chk.AreEqual(0, Cancels);
+  Press(VK_ESCAPE);
+  Chk.AreEqual(1, Cancels, 'Esc is never held');
+  Form.KeyEntry := keOn;
+  Press(VK_ESCAPE);
+  Chk.AreEqual(1, Cancels, 'the field''s first');
+  Chk.AreEqual('1', Box.Text);
+  Click(Cancel);
+  Chk.AreEqual(2, Cancels);
+end;
+
+procedure TUnreadInputTests.Refused_Condition;
+begin
+  var Box := RefusedBox;
+  FData.FieldByName('Item').OnValidate := nil;
+  FData.FieldByName('Item').CustomConstraint := 'x < 10';
+  FData.FieldByName('Item').ConstraintErrorMessage := 'not that one';
+  Click(Ok);
+  Held(Box, 'a condition');
+  Chk.AreEqual(1, FTold);
+end;
+
+procedure TUnreadInputTests.Refused_GridCell;
+begin
+  Application.OnException := Failed;
+  FTold := 0;
+  FRefuses := True;
+  UseData(ftInteger);
+  FData.AppendRecord([1]);
+  FData.FieldByName('Item').OnValidate := RefuseIt;
+  var Grid := TDBGrid.Create(Form);
+  Grid.Parent := Form;
+  Grid.SetBounds(10, 10, 300, 120);
+  Grid.DataSource := FSource;
+  Show;
+  Grid.SetFocus;
+  Grid.Col := 0;
+  Grid.EditorMode := True;
+  Pump;
+  Say('25');
+  Chk.IsFalse(Form.FinishInputs);
+  Chk.IsTrue(Grid.EditorMode, 'still open');
+  Ok.Click;
+  Chk.AreEqual(0, Oks);
+  FRefuses := False;
+  Ok.Click;
+  Chk.AreEqual(1, Oks, 'asked again');
+  Chk.AreEqual(25, FData.FieldByName('Item').AsInteger);
 end;
 
 initialization
