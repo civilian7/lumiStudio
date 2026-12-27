@@ -1625,18 +1625,21 @@ check('VendorNote_1: TVendorNote' in (made / 'OrderMain.pas').read_text('utf-8-s
 def usual_code_checks():
     lines = ['Said.Layout := tlCenter;', 'Quick.Layout := blGlyphTop;', 'Box.Repaint;', 'Box.SelectNext(Quick, True, True);', 'Notes.Perform(EM_SCROLLCARET, 0, 0);',
              'Shape.Brush.Color := clRed;', 'Application.Title := Said.Caption;', 'Screen.Cursor := crHourGlass;', 'Item.Caption := Said.Caption;',
-             "Item.ShortCut := TextToShortCut('Ctrl+C');", 'if Item.ShortCut = ShortCut(67, [ssCtrl]) then Item.ShortCut := 0;', 'with Item do ShortCut := Other.ShortCut;', 'with TLabel.Create(Self) do begin Parent := Box; Layout := tlBottom; end;']
+             "Item.ShortCut := TextToShortCut('Ctrl+C');", 'if Item.ShortCut = ShortCut(67, [ssCtrl]) then Item.ShortCut := 0;', 'with Item do ShortCut := Other.ShortCut;', 'with TLabel.Create(Self) do begin Parent := Box; Layout := tlBottom; end;',
+             'Root := Menu.Items;', 'Root := Holder.FHeld.Items;', 'if (Item.Parent = Menu.Items) and (Menu.Items.Count > 0) then Menu.Items[0].Tag := 1;', 'for var Each in Menu.Items do Each.Tag := 2;', 'with Menu.Items do Clear;']
     gone = ['Application.NoSuchThing := True;', 'Screen.NoSuchThing := 1;', 'Item.NoSuchThing := nil;', 'Box.NoSuchThing;']
     code, result = lumi('migrate', source('usual', {
         'Usual.dpr': "program Usual; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Application.Run; end.",
         'Main.dfm': form('MainForm', '  object Said: TLabel\n  end\n  object Quick: TSpeedButton\n  end\n  object Box: TPanel\n  end\n  object Notes: TMemo\n  end\n  object Shape: TShape\n  end\n'
                          '  object Menu: TPopupMenu\n    object Item: TMenuItem\n    end\n    object Other: TMenuItem\n    end\n  end\n'),
         'Main.pas': 'unit Main; interface uses Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, StdCtrls, ExtCtrls, Buttons, Menus;\n'
-                    'type TMainForm = class(TForm) Said: TLabel; Quick: TSpeedButton; Box: TPanel; Notes: TMemo; Shape: TShape; Menu: TPopupMenu; Item, Other: TMenuItem; public procedure Go; end;\n'
-                    'var MainForm: TMainForm; implementation {$R *.dfm}\nprocedure TMainForm.Go; begin\n' + '\n'.join(lines) + '\n{$ifdef GONE}\n' + '\n'.join(gone) + '\n{$endif}\nend; end.'}),
+                    'type TMainForm = class(TForm) Said: TLabel; Quick: TSpeedButton; Box: TPanel; Notes: TMemo; Shape: TShape; Menu: TPopupMenu; Item, Other: TMenuItem; public procedure Go; end; THolder = class private FHeld: TPopupMenu; end;\n'
+                    'var MainForm: TMainForm; implementation {$R *.dfm}\nprocedure TMainForm.Go; var Holder: THolder; Root: TMenuItem; begin Holder := nil;\n' + '\n'.join(lines) + '\n{$ifdef GONE}\n' + '\n'.join(gone) + '\n{$endif}\nend; end.'}),
         f'--out={WORK / "usual-out"}')
     check(code in (0, 3) and subjects(result, 'todo') == {'TApplication.NoSuchThing', 'TScreen.NoSuchThing', 'TMenuItem.NoSuchThing', 'TPanel.NoSuchThing'},
           'usual code: what is not there is told, and nothing else', result)
+    text = (WORK / 'usual-out/Main.pas').read_text('utf-8-sig')
+    check('Root := Menu.Items.Root;' in text and 'Root := Holder.FHeld.Items.Root;' in text and '(Item.Parent = Menu.Items.Root) and (Menu.Items.Count > 0)' in text and 'in Menu.Items do' in text and 'with Menu.Items do' in text, 'usual code: a menu\'s Items as an item is its Root', text)
     code, result = lumi('build', WORK / 'usual-out')
     check(code == 0, 'usual code: it builds', result['diagnostics'])
 
