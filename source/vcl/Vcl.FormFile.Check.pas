@@ -424,7 +424,7 @@ begin
       Continue;
     if (Captions[I].Line > 0) and not Captions[I].HasTarget and IsLabel(Captions[I]) then
       Warn(Captions[I], 'LUMI1024', Format('%s: Alt+%s does nothing without a FocusControl; for the character write && ' +
-        'or set ShowAccelChar = False', [Captions[I].Name, Captions[I].Letter]));
+        'or set ShowAccelChar = false', [Captions[I].Name, Captions[I].Letter]));
     if not Counts(Captions[I]) then
       Continue;
     for var J := 0 to I - 1 do

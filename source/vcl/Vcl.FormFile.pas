@@ -913,8 +913,9 @@ begin
       end;
     tkBool:
       if (AProp.Kind <> vkIdent) or ((AProp.Value <> 'true') and (AProp.Value <> 'false')) then
-        Error(AProp.Line, AProp.Col, 'LUMI1003', Format('%s.%s expects true or false, got %s',
-          [Owner, AName, AProp.Value]))
+        Error(AProp.Line, AProp.Col, 'LUMI1003', Format('%s.%s expects true or false, got %s%s',
+          [Owner, AName, AProp.Value, if (AProp.Kind = vkIdent) and (SameText(AProp.Value, 'true') or
+          SameText(AProp.Value, 'false')) then ': write it in lower case, ' + AProp.Value.ToLower else '']))
       else if Apply and Assigned(AInstance) then
         SetOrdProp(AInstance, Info, Ord(AProp.Value = 'true'));
     tkEnumeration:

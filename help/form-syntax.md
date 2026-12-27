@@ -99,13 +99,13 @@ form OrderForm: TOrderForm extends TBaseEditForm {
 |---|---|
 | LUMI1001 | 알 수 없는 컴포넌트 클래스 |
 | LUMI1002 | 그 클래스에 없는 프로퍼티 |
-| LUMI1003 | 값의 꼴이 프로퍼티 형과 맞지 않음 |
+| LUMI1003 | 값의 꼴이 프로퍼티 형과 맞지 않음. `true`·`false` 는 소문자로만 적는다 |
 | LUMI1004 | 열거·집합에 없는 값 |
 | LUMI1005 | 없는 이벤트 처리기(빌드 검사) |
 | LUMI1021 | 이벤트 처리기의 매개변수가 이벤트와 다름(빌드 검사) |
 | LUMI1022 | 자리를 스스로 정하는 컨테이너(`TFieldPanel`, `TFieldBox`) 안의 컨트롤에 `Bounds`·`Left`·`Top`·`Width`·`Height`·`Align` 이 있음(경고, 빌드는 됨) |
 | LUMI1023 | 함께 보이는 두 캡션의 `&` 글자가 같음. Alt+글자는 하나로만 간다(경고, 빌드는 됨) |
-| LUMI1024 | 라벨의 `&` 글자에 `FocusControl` 이 없어 Alt+글자가 아무 일도 하지 않음. 글자 & 를 보이려던 것이면 `&&` 로 적거나 `ShowAccelChar = False` 로 둔다(경고, 빌드는 됨) |
+| LUMI1024 | 라벨의 `&` 글자에 `FocusControl` 이 없어 Alt+글자가 아무 일도 하지 않음. 글자 & 를 보이려던 것이면 `&&` 로 적거나 `ShowAccelChar = false` 로 둔다(경고, 빌드는 됨) |
 | LUMI1025 | 필드에 이은 `TDBCheckGroup` 이 항목의 자리를 비트로 저장하는데 `Sorted` 가 켜져 있음. 항목이 늘면 저장된 값의 뜻이 달라진다. `StoreValues = true` 로 두거나 `Sorted` 를 뺀다(경고, 빌드는 됨) |
 | LUMI1006 | 없는 컴포넌트를 참조 |
 | LUMI1007 | 이름 중복 |

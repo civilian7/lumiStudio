@@ -179,7 +179,7 @@ procedure TKeyHintTests.Letters_Twice;
 begin
   Chk.AreEqual('LUMI1023w3;', Codes('A: TButton { Caption = "&Save" }'#10'B: TButton { Caption = "&send" }'));
   Chk.AreEqual('', Codes('A: TButton { Caption = "&Save" }'#10'B: TButton { Caption = "S&end" }'));
-  Chk.AreEqual('', Codes('A: TButton { Caption = "&Save" }'#10'B: TButton { Caption = "&Send" Visible = False }'));
+  Chk.AreEqual('', Codes('A: TButton { Caption = "&Save" }'#10'B: TButton { Caption = "&Send" Visible = false }'));
 end;
 
 procedure TKeyHintTests.Letters_OnTwoPages;
@@ -198,7 +198,7 @@ end;
 
 procedure TKeyHintTests.Letters_AnAmpersandIsNoLetter;
 begin
-  Chk.AreEqual('', Codes('L: TLabel { Caption = "R&&D" }'#10'M: TLabel { Caption = "R&D" ShowAccelChar = False }'));
+  Chk.AreEqual('', Codes('L: TLabel { Caption = "R&&D" }'#10'M: TLabel { Caption = "R&D" ShowAccelChar = false }'));
 end;
 
 procedure TKeyHintTests.Letters_OfTheBaseForm;

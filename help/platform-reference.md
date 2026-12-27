@@ -325,7 +325,7 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
   `--`). Options are an object's published properties: `[Option('o',
   'output', 'help', 'FILE')]`, `[Required]`, `[Arguments('FILE', 'help')]`
   on a `TStrings`, `[Description]` on the class; `--help` is made from them.
-- **Window state**: `RememberState = True` on a form keeps its place, size,
+- **Window state**: `RememberState = true` on a form keeps its place, size,
   maximized state and DPI in `state.json` (`Paths.StateFile`); a monitor that is gone is
   ignored.
 - **Instances**: `MaxInstances` (one named mutex per slot); a start beyond
@@ -980,7 +980,7 @@ controls (derived from `TOleControl`) are another matter: import the control aga
 | Sources are compiled in unleashed mode; a `{$mode}` directive is an error | `LUMI0001` |
 | A form file names only registered component classes | `LUMI1001` |
 | ... only published properties | `LUMI1002` |
-| ... values of the right kind (integer, number, `'string'`, True/False) | `LUMI1003` |
+| ... values of the right kind (integer, number, `'string'`, `true`/`false` in lower case) | `LUMI1003` |
 | ... enum values that exist | `LUMI1004` |
 | ... event handlers that are published methods of the form | `LUMI1005` |
 | ... event handlers that take the event's parameters | `LUMI1021` |

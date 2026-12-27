@@ -355,4 +355,13 @@ begin
   Check('bundle size', FirstCode('format 1' + sLineBreak + 'form Root: TTestRoot {' + sLineBreak +
     '  First: TTestThing {' + sLineBreak + '    Bounds = (1, 2)' + sLineBreak + '  }' + sLineBreak + '}') = 'LUMI1003@4',
     'two of four');
+  { true and false as Pascal code writes them: refused, and told how }
+  begin
+    var Diags := CheckFormText(TTestRoot, 'format 1' + sLineBreak + 'form Root: TTestRoot {' + sLineBreak +
+      '  First: TTestThing {' + sLineBreak + '    Flag = True' + sLineBreak + '  }' + sLineBreak + '  Second: TTestThing {' +
+      sLineBreak + '    Flag = yes' + sLineBreak + '  }' + sLineBreak + '}', 'bad.form');
+    Check('boolean in lower case', (Length(Diags) = 2) and (Diags[0].Code = 'LUMI1003') and
+      Diags[0].Message.EndsWith('got True: write it in lower case, true') and Diags[1].Message.EndsWith('got yes'),
+      if Length(Diags) > 0 then Diags[0].ToText else 'none');
+  end;
 end.

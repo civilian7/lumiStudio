@@ -367,7 +367,7 @@ check(code == 0 and result.get('ok') and not result.get('diagnostics'), 'form fi
 run = subprocess.run([str(TEST_OUT / 'formfile' / 'FormFileApp.exe')], capture_output=True, timeout=60,
                      creationflags=FLAGS)
 lines = run.stdout.decode('utf-8', 'replace').splitlines()
-check(len(lines) == 29 and all(line.startswith('ok') for line in lines), 'form file: every value kind and diagnostic',
+check(len(lines) == 30 and all(line.startswith('ok') for line in lines), 'form file: every value kind and diagnostic',
       '; '.join(line for line in lines if not line.startswith('ok')) or str(len(lines)))
 # 2e''''. a frameless form's size from its form file is its content's size (the caption bar is added on top)
 code, result = lumi('build', ROOT / 'tests' / 'framelesssize')
