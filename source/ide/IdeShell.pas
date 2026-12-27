@@ -14220,7 +14220,8 @@ begin
     'program ' + Name + ';' + sLineBreak + sLineBreak + '{$APPTYPE GUI}' + sLineBreak + sLineBreak +
     'uses' + sLineBreak + '  Vcl.Styles, Vcl.Base.Forms;' + sLineBreak + sLineBreak +
     '{$embedstr AppStyle ''app.css''}' + sLineBreak + sLineBreak +
-    'begin' + sLineBreak + '  Application.Initialize;' + sLineBreak + '  RegisterAppStyle(AppStyle, ''app.css'');' + sLineBreak +
+    'begin' + sLineBreak + '  Application.Initialize;' + sLineBreak +
+    '  Application.KeyEntry := True;' + sLineBreak + '  RegisterAppStyle(AppStyle, ''app.css'');' + sLineBreak +
     '  Application.Run;' + sLineBreak + 'end.' + sLineBreak);
 end;
 
