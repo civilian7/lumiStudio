@@ -705,6 +705,7 @@ uses
   System.StrUtils,
   System.SysUtils,
   System.Variants,
+  System.Decimals,
   System.Log,
   System.Lang;
 {$ENDREGION}
@@ -749,7 +750,7 @@ begin
     LNumber := AValue;
   end
   else
-  if not TryStrToFloat(Trim(VarToStr(AValue)), LNumber) then
+  if not TryReadNumber(VarToStr(AValue), LNumber) then
   begin
     Exit;
   end;
@@ -768,7 +769,8 @@ begin
     else
     begin
       { 글자는 적힌 금액 그대로 — Double 을 거치면 큰 금액의 소수가 틀어진다 }
-      if not TryStrToCurr(Trim(VarToStr(AValue)), LValue) then
+      var LExact: TDecimal;
+      if not (TryReadNumber(VarToStr(AValue), LExact) and LExact.TryToCurrency(LValue)) then
         LValue := FloatToCurr(LNumber);
     end;
 
@@ -3155,7 +3157,7 @@ end;
 function ComparePivotLabels(const ALeft, ARight: string): Integer;
 begin
   var LLeftNumber, LRightNumber: Double;
-  if TryStrToFloat(ALeft, LLeftNumber) and TryStrToFloat(ARight, LRightNumber) then
+  if TryReadNumber(ALeft, LLeftNumber) and TryReadNumber(ARight, LRightNumber) then
   begin
     Exit(System.Math.CompareValue(LLeftNumber, LRightNumber));
   end;
