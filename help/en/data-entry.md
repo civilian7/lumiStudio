@@ -377,6 +377,20 @@ something else than the stored ones. If the work has to go by the shown amount, 
 also rounds to the decimals of its column without a word: ask `Value.Fits(15, 2)` whether `NUMERIC(15,2)` holds the value
 as it is, or stop with `CheckFits`.
 
+## How many rows `ExecSQL` has changed
+
+`RowsAffected` is the number of rows the last `ExecSQL` has changed. `TMyBatis.Execute` returns the same.
+
+| Statement | Value |
+|---|---|
+| One `INSERT`, `UPDATE`, `DELETE` or `MERGE` | The rows that statement has changed, with a `RETURNING` too |
+| One that only reads rows (`SELECT`, `WITH … SELECT`, `VALUES`, `SHOW`, `FETCH`, `EXPLAIN` and the like) | -1 with every database |
+| `SELECT … INTO new_table`, `CREATE TABLE … AS SELECT` | What the server tells: with PostgreSQL the rows put in the new table, with SQLite 0 |
+| Several statements, a procedure | What the server tells. What it counts depends on the database and the statements |
+
+A PostgreSQL statement that changes rows inside `WITH` and ends in a `SELECT` is -1 as well. To have the count, make the
+outer statement the `INSERT` or `UPDATE`. For the number of rows read, `Open` the query and use `RecordCount`.
+
 ## Amounts that change on the way to the database
 
 A database rounds a value with more decimals than its column, and reports no error. What was stored is no longer what the

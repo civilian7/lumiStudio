@@ -374,6 +374,20 @@ Total.SplitVat(Supply, Tax);                                          // 공급�
 화면에 보일 값으로 셈해야 한다면 먼저 `Round` 하고 그 값을 저장한다. DB 도 열의 자릿수에 맞춰 말없이 반올림하므로,
 `NUMERIC(15,2)` 에 그대로 들어가는지 `Value.Fits(15, 2)` 로 묻거나 `CheckFits` 로 막는다.
 
+## `ExecSQL` 이 바꾼 행 수
+
+`RowsAffected` 는 가장 최근 `ExecSQL` 이 바꾼 행 수다. `TMyBatis.Execute` 가 돌려주는 값도 같다.
+
+| 문장 | 값 |
+|---|---|
+| `INSERT`, `UPDATE`, `DELETE`, `MERGE` 하나 | 그 문장이 바꾼 행 수. `RETURNING` 이 붙어도 같다 |
+| 행을 읽기만 하는 문장 (`SELECT`, `WITH … SELECT`, `VALUES`, `SHOW`, `FETCH`, `EXPLAIN` 등) | 어느 DB 에서나 -1 |
+| `SELECT … INTO 새표`, `CREATE TABLE … AS SELECT` | 서버가 알려 준 수. PostgreSQL 은 새 표에 넣은 행 수, SQLite 는 0 |
+| 여러 문장, 프로시저 | 서버가 알려 준 수. 무엇의 수인지는 DB 와 문장에 따라 다르다 |
+
+`WITH` 안에서 행을 바꾸고 바깥에서 `SELECT` 하는 PostgreSQL 문장도 -1 이다. 바꾼 행 수가 필요하면
+바깥 문장을 `INSERT` 나 `UPDATE` 로 쓴다. 읽은 행 수는 `Open` 한 뒤의 `RecordCount` 로 안다.
+
 ## DB 에 저장하면서 달라지는 금액
 
 DB 는 열의 소수 자리를 넘는 값을 오류 없이 반올림해 저장한다. 프로그램이 셈한 값과 저장된 값이 달라지고, 다음에 그 값을 읽어

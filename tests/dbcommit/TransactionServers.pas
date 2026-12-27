@@ -780,6 +780,24 @@ begin
     Exit(PostgresError('22P02', 'invalid input syntax for type integer: "broken"'));
   end
   else
+  if Text.Contains('TOUCHING ') and (Text.StartsWith('SELECT ') or Text.StartsWith('WITH ') or Text.StartsWith('SHOW ') or
+    Text.StartsWith('CREATE TABLE ')) then
+  begin
+    { as the server does: the tag of a table made of a query is that of the query; that one gives no rows }
+    Tag := 'SELECT ' + IntToStr(RowsTouched(ASql));
+    if Text.StartsWith('SHOW ') then
+      Tag := 'SHOW'
+    else
+    if Text.StartsWith('WITH ') and Text.Contains(') INSERT ') then
+      Tag := 'INSERT 0 ' + IntToStr(RowsTouched(ASql));
+    if not Text.StartsWith('CREATE ') and not Text.Contains(' INTO MADE') then
+    begin
+      Result := PostgresNames(['first']);
+      SetLength(Result, Length(Result) - 14);
+      Exit(Result + PostgresText('C', Tag));
+    end;
+  end
+  else
   if ChangesData(ASql) then
   begin
     Change(ASql);
