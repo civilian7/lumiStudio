@@ -55,6 +55,7 @@ implementation
 {$REGION 'uses'}
 uses
   Data.Sql.BlobLazy,
+  System.Decimals,
   System.Utils;
 {$ENDREGION}
 
@@ -86,6 +87,23 @@ begin
   finally
     LumiSqlite_Finalize(Statement);
   end;
+end;
+
+{ SQLite has no decimal: an amount goes as a Double. A whole number the Double would change (9999999999999999 becomes
+  10000000000000000) goes as an Int64 instead, which is how a NUMERIC column keeps whole numbers anyway: SQLite compares,
+  sorts and adds the two together exactly. It cannot go as a text: a text is greater than any number where no column gives
+  it a type (having sum(x) > :p). }
+function IsWholeBeyondDouble(const AParam: TParamValue; out AWhole: Int64): Boolean;
+const
+  { up to here every whole number is a Double }
+  LastWhole = 9007199254740992.0;
+  Int64Limit = 9223372036854775808.0;
+var
+  Number: TDecimal;
+begin
+  Result := AParam.IsDecimal and (Abs(AParam.FloatValue) >= LastWhole) and (Abs(AParam.FloatValue) <= Int64Limit) and
+    TDecimal.TryParse(AParam.Value, Number) and Number.TryToInt64(AWhole) and
+    ((Abs(AParam.FloatValue) = Int64Limit) or (Trunc(AParam.FloatValue) <> AWhole));
 end;
 
 class function TSQLiteQuery.Execute(ADB: HSQLiteDB; const ASQL: string): TQueryResult;
@@ -317,7 +335,13 @@ begin
           pkInteger, pkBoolean:
             LRC := LumiSqlite_BindInt64(LStmt, LParamIdx, AParams[I].IntValue);
           pkFloat:
-            LRC := LumiSqlite_BindDouble(LStmt, LParamIdx, AParams[I].FloatValue);
+            begin
+              var LWhole: Int64;
+              if IsWholeBeyondDouble(AParams[I], LWhole) then
+                LRC := LumiSqlite_BindInt64(LStmt, LParamIdx, LWhole)
+              else
+                LRC := LumiSqlite_BindDouble(LStmt, LParamIdx, AParams[I].FloatValue);
+            end;
           pkBlob:
             // 주의: 빈 바이트는 NULL 이 아니라 길이 0 인 BLOB 이다(NULL 은 pkNull).
             if Length(AParams[I].BlobData) > 0 then

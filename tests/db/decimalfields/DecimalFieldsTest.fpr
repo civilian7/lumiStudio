@@ -1,6 +1,6 @@
 program DecimalFieldsTest;
 
-{ TDecimal in fields and parameters: AsDecimal keeps every digit or raises.
+{ TDecimal in fields and parameters: AsDecimal keeps every digit or raises; whole numbers of more than 15 digits in SQLite.
   No server is needed. }
 
 {$APPTYPE CONSOLE}
@@ -8,7 +8,8 @@ program DecimalFieldsTest;
 {$REGION 'uses'}
 uses
   LumiTests,
-  AsDecimalTests;
+  AsDecimalTests,
+  SqliteNumberTests;
 {$ENDREGION}
 
 begin
