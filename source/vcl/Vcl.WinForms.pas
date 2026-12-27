@@ -204,6 +204,9 @@ type
     function GetActiveControl: Vcl.Base.Controls.TControl;
     procedure SetActiveControl(AValue: Vcl.Base.Controls.TControl);
     property ActiveControl: Vcl.Base.Controls.TControl read GetActiveControl write SetActiveControl;
+    { Delphi's: when Control, or a control in it, has the form's focus the form has no focused control afterwards.
+      Removing says that the control is going away: that is no different here }
+    procedure DefocusControl(Control: Vcl.Base.Controls.TControl; Removing: Boolean);
     { the form's window is the active one (an MDI child: the active child) }
     function Active: Boolean; virtual;
     { apply CreateParams again: the window's styles and owner (VCL makes a new window) }
@@ -296,23 +299,23 @@ type
 
   TMonitorDefaultTo = (mdNearest, mdNull, mdPrimary);
 
-  TScreen = class
-  private
-    FMonitors: TList;
   { the fonts Windows has for its own parts }
   TScreenFontKind = (sfnMenu, sfnHint, sfnIcon, sfnMessage, sfnCaption);
 
+  TScreen = class
+  private
+    FSystemFonts: array[TScreenFontKind] of TFont;
+    FMonitors: TList;
     FCursor: TCursor;
     FFonts: TStringList;
-    FSystemFonts: array[TScreenFontKind] of TFont;
     FCursors: array of record Cursor: TCursor; Handle: HCURSOR; end;
-    function GetCursorHandle(ACursor: TCursor): HCURSOR;
-    procedure SetCursorHandle(ACursor: TCursor; AHandle: HCURSOR);
-    function GetMonitor(AIndex: Integer): TMonitor;
     function GetSystemFont(AIndex: Integer): TFont;
     procedure ReadSystemFont(AKind: TScreenFontKind);
     { Windows' settings changed: the fonts that were asked for are read again, the same objects }
     procedure ReadSystemFonts;
+    function GetCursorHandle(ACursor: TCursor): HCURSOR;
+    procedure SetCursorHandle(ACursor: TCursor; AHandle: HCURSOR);
+    function GetMonitor(AIndex: Integer): TMonitor;
     function GetMonitorCount: Integer;
     function GetPrimaryMonitor: TMonitor;
     function MonitorFor(AHandle: HMONITOR): TMonitor;
@@ -341,9 +344,6 @@ type
     property MonitorCount: Integer read GetMonitorCount;
     property PrimaryMonitor: TMonitor read GetPrimaryMonitor;
     property Fonts: TStrings read GetFonts;
-    property Width: Integer read GetWidth;
-    property Height: Integer read GetHeight;
-    property WorkAreaRect: TRect read GetWorkAreaRect;
     { Windows' fonts for menus, tooltips and the status bar, the names of icons, message boxes and captions, as large
       as they are at 96 to the inch: controls measure so, the monitor's scale comes when they are drawn. They follow
       Windows' settings. To read, or Assign from: what is written to one of them changes nothing Windows or a
@@ -353,6 +353,9 @@ type
     property IconFont: TFont index Ord(sfnIcon) read GetSystemFont;
     property MessageFont: TFont index Ord(sfnMessage) read GetSystemFont;
     property CaptionFont: TFont index Ord(sfnCaption) read GetSystemFont;
+    property Width: Integer read GetWidth;
+    property Height: Integer read GetHeight;
+    property WorkAreaRect: TRect read GetWorkAreaRect;
     function WorkAreaLeft: Integer;
     function WorkAreaTop: Integer;
     function WorkAreaWidth: Integer;
@@ -497,10 +500,10 @@ var
 implementation
 
 uses
+  Vcl.Styles,
   Vcl.ActionList, Winapi.Imm,
   Win32.UI.WindowsAndMessaging,
   { the tooltip window (themed, simple HTML) registers itself as HintWindowClass: a unit of a package starts only
-  Vcl.Styles,
     when something uses it }
   Vcl.HintWindow,
   Vcl.Ime,
@@ -705,6 +708,17 @@ begin
   begin
     LWindow.ClearFocus;
   end;
+end;
+
+procedure TCustomWinForm.DefocusControl(Control: Vcl.Base.Controls.TControl; Removing: Boolean);
+begin
+  if not Assigned(Control) then
+    Exit;
+  var Inside := GetActiveControl;
+  while Assigned(Inside) and (Inside <> Control) and (Inside <> Self) do
+    Inside := Inside.Parent;
+  if Inside = Control then
+    SetActiveControl(nil);
 end;
 
 function TCustomWinForm.Active: Boolean;
@@ -1271,6 +1285,8 @@ begin
     TObject(FMonitors[I]).Free;
   FMonitors.Free;
   FFonts.Free;
+  for var SystemFont in FSystemFonts do
+    SystemFont.Free;
   inherited Destroy;
 end;
 
@@ -1285,8 +1301,6 @@ end;
 
 function EnumMonitorProc(AMonitor: HMONITOR; ADC: HDC; ARect: PRect; AData: LPARAM): BOOL; stdcall;
 begin
-  for var SystemFont in FSystemFonts do
-    SystemFont.Free;
   TScreen(AData).MonitorFor(AMonitor);
   Result := True;
 end;
@@ -1360,20 +1374,6 @@ begin
   Result := 1;
 end;
 
-function TScreen.GetFonts: TStrings;
-begin
-  if not Assigned(FFonts) then
-  begin
-    FFonts := TStringList.Create;
-    var LogFont := Default(TLogFontW);
-    LogFont.lfCharSet := DEFAULT_CHARSET;
-    var DC := GetDC(0);
-    try
-      EnumFontFamiliesExW(DC, @LogFont, @EnumFontProc, LPARAM(FFonts), 0);
-    finally
-      ReleaseDC(0, DC);
-    end;
-    FFonts.Sort;
 function TScreen.GetSystemFont(AIndex: Integer): TFont;
 begin
   var Kind := TScreenFontKind(AIndex);
@@ -1438,6 +1438,20 @@ begin
     Screen.ReadSystemFonts;
 end;
 
+function TScreen.GetFonts: TStrings;
+begin
+  if not Assigned(FFonts) then
+  begin
+    FFonts := TStringList.Create;
+    var LogFont := Default(TLogFontW);
+    LogFont.lfCharSet := DEFAULT_CHARSET;
+    var DC := GetDC(0);
+    try
+      EnumFontFamiliesExW(DC, @LogFont, @EnumFontProc, LPARAM(FFonts), 0);
+    finally
+      ReleaseDC(0, DC);
+    end;
+    FFonts.Sort;
   end;
   Result := FFonts;
 end;
@@ -2172,6 +2186,11 @@ begin
         Form.BiDiMode := TBiDiMode(AValue)
       else
         AValue := Ord(Form.BiDiMode);
+    3:
+      if AStore then
+        Form.ControlState := StateOfBits(AValue)
+      else
+        AValue := BitsOfState(Form.ControlState);
   end;
 end;
 
@@ -2247,11 +2266,13 @@ end;
 initialization
   HoverHook := SetWindowsHookEx(WH_MOUSE, @HoverHookProc, 0, GetCurrentThreadId);
   Screen := TScreen.Create;
+  AddStyleListener(ReadScreenFonts);
   SurfaceKeyPressHook := FormKeyPress;
   FormSurfaceValueHook := FormSurfaceValue;
   ActionIdleHook := UpdateActionsOnIdle;
 
 finalization
+  RemoveStyleListener(ReadScreenFonts);
   ActionIdleHook := nil;
   FreeAndNil(LiveForms);
   if HoverTimer <> 0 then
@@ -2264,10 +2285,3 @@ finalization
   FreeAndNil(Screen);
 
 end.
-    3:
-      if AStore then
-  AddStyleListener(ReadScreenFonts);
-        Form.ControlState := StateOfBits(AValue)
-      else
-        AValue := BitsOfState(Form.ControlState);
-  RemoveStyleListener(ReadScreenFonts);

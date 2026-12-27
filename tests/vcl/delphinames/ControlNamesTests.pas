@@ -111,6 +111,7 @@ type
     procedure BorderStyle_IsOneType;
     procedure BorderStyle_InTheForm;
     procedure ScreenFonts_AreWindows;
+    procedure DefocusControl_TakesTheFocus;
     procedure ControlState_FollowsTheButton;
     procedure ControlState_WhileItIsCopied;
   end;
@@ -608,6 +609,27 @@ begin
   SendMessage(FForm.Handle, WM_SETTINGCHANGE, 0, 0);
   Chk.IsTrue(MenuFont = Screen.MenuFont, 'the same font');
   Chk.AreEqual(Integer(Metrics.lfMenuFont.lfHeight), MenuFont.Height, 'read again');
+end;
+
+procedure TControlNamesTests.DefocusControl_TakesTheFocus;
+begin
+  var Panel := TPanel.Create(FForm);
+  Panel.Parent := FForm;
+  Panel.SetBounds(0, 0, 200, 100);
+  var Inside := TEdit.Create(FForm);
+  Inside.Parent := Panel;
+  var Outside := TEdit.Create(FForm);
+  Outside.Parent := FForm;
+  Outside.Top := 150;
+  FForm.Show;
+  Inside.SetFocus;
+  FForm.DefocusControl(Outside, False);
+  Chk.IsTrue(FForm.ActiveControl = Inside, 'another control''s stays');
+  FForm.DefocusControl(Panel, False);
+  Chk.IsTrue(FForm.ActiveControl = nil, 'what is in it');
+  Outside.SetFocus;
+  FForm.DefocusControl(Outside, True);
+  Chk.IsTrue(FForm.ActiveControl = nil, 'itself');
 end;
 
 procedure TControlNamesTests.ControlState_FollowsTheButton;
