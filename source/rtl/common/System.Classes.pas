@@ -16131,7 +16131,8 @@ begin
   with IntConstList.LockList do
   try
     for i := 0 to Count - 1 do
-      if TIntConst(Items[i]).IntegerType = AIntegerType then
+      { registered to be read only: another registration may write the names }
+      if (TIntConst(Items[i]).IntegerType = AIntegerType) and Assigned(TIntConst(Items[i]).IntToIdentFn) then
         exit(TIntConst(Items[i]).IntToIdentFn);
     Result := nil;
   finally
@@ -19145,7 +19146,7 @@ const
 var
   PropType: PTypeInfo;
   Value: LongInt;
-{  IdentToIntFn: TIdentToInt; }
+  IdentToIntFn: TIdentToInt;
   Ident: RawByteString;
   Method: TMethod;
   Handled: Boolean;
@@ -19162,10 +19163,16 @@ begin
       if FDriver.NextValue = vaIdent then
       begin
         Ident := ReadIdent;
-        if GlobalIdentToInt(Ident,Value) then
+        { the names of the property's own type (a color is no cursor); a type that has none registered takes any }
+        IdentToIntFn := FindIdentToInt(PropType);
+        if Assigned(IdentToIntFn) then
+          Handled := IdentToIntFn(Ident, Value)
+        else
+          Handled := GlobalIdentToInt(Ident, Value);
+        if Handled then
           SetOrdProp(Instance, PropInfo, Value)
         else
-          raise EReadError.Create(SInvalidPropertyValue);
+          raise EReadError.Create(SInvalidPropertyValue + ': ' + Ident);
       end else
         SetOrdProp(Instance, PropInfo, ReadInteger);
     tkBool:

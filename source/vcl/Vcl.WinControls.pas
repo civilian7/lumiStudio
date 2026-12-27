@@ -31,7 +31,8 @@ interface
 
 uses
   Winapi.Windows, Winapi.Messages, SysUtils, Classes, Types, Math, TypInfo,
-  Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct2D, Win32.Graphics.Dxgi.Common, Vcl.Styles, Vcl.Base.Graphics,
+  System.UIConsts, Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct2D, Win32.Graphics.Dxgi.Common, Vcl.Styles,
+  Vcl.Base.Graphics,
   { after Vcl.Base.Graphics: TColor is Delphi's (BGR, system colors), not the platform's $RRGGBB }
   System.UITypes, Vcl.Graphics, Vcl.CanvasWalk, Vcl.CanvasFrame, Vcl.ActnList,
   export Vcl.Base.Controls;
@@ -2138,64 +2139,31 @@ begin
     RunDrag;
 end;
 
-type
-  TCursorName = record
-    Value: TCursor;
-    Name: string;
-  end;
-
-const
-  CursorNames: array[0..19] of TCursorName = (
-    (Value: crDefault; Name: 'crDefault'), (Value: crArrow; Name: 'crArrow'), (Value: crCross; Name: 'crCross'),
-    (Value: crIBeam; Name: 'crIBeam'), (Value: crSizeNESW; Name: 'crSizeNESW'), (Value: crSizeNS; Name: 'crSizeNS'),
-    (Value: crSizeNWSE; Name: 'crSizeNWSE'), (Value: crSizeWE; Name: 'crSizeWE'), (Value: crUpArrow; Name: 'crUpArrow'),
-    (Value: crHourGlass; Name: 'crHourGlass'), (Value: crDrag; Name: 'crDrag'), (Value: crNoDrop; Name: 'crNoDrop'),
-    (Value: crHSplit; Name: 'crHSplit'), (Value: crVSplit; Name: 'crVSplit'), (Value: crNo; Name: 'crNo'),
-    (Value: crAppStart; Name: 'crAppStart'), (Value: crHelp; Name: 'crHelp'), (Value: crHandPoint; Name: 'crHandPoint'),
-    (Value: crSizeAll; Name: 'crSizeAll'), (Value: crNone; Name: 'crNone'));
-
 procedure GetCursorValues(AProc: TGetStrProc);
 begin
-  for var Entry in CursorNames do
-    AProc(Entry.Name);
+  for var I := 0 to VclCursorNameCount - 1 do
+    AProc(CursorNames[I].Name);
 end;
 
 function CursorToString(ACursor: TCursor): string;
 begin
-  for var Entry in CursorNames do
-    if Entry.Value = ACursor then
-      Exit(Entry.Name);
-  Result := IntToStr(ACursor);
+  Result := System.UIConsts.CursorToString(ACursor);
 end;
 
 function StringToCursor(const S: string): TCursor;
 begin
-  for var Entry in CursorNames do
-    if SameText(Entry.Name, S) then
-      Exit(Entry.Value);
-  Result := TCursor(StrToInt(S));
+  var Value: Longint;
+  Result := TCursor(if IdentToCursor(S, Value) then Value else StrToInt(S));
 end;
 
 function CursorToIdent(ACursor: Longint; var AIdent: string): Boolean;
 begin
-  for var Entry in CursorNames do
-    if Entry.Value = ACursor then
-    begin
-      AIdent := Entry.Name;
-      Exit(True);
-    end;
-  Result := False;
+  Result := System.UIConsts.CursorToIdent(ACursor, AIdent);
 end;
 
 function IdentToCursor(const AIdent: string; var ACursor: Longint): Boolean;
 begin
-  for var Entry in CursorNames do
-    if SameText(Entry.Name, AIdent) then
-    begin
-      ACursor := Entry.Value;
-      Exit(True);
-    end;
-  Result := False;
+  Result := System.UIConsts.IdentToCursor(AIdent, ACursor);
 end;
 
 function IsAccel(AKey: Word; const ACaption: string): Boolean;
@@ -3092,6 +3060,8 @@ begin
 end;
 
 initialization
+  { a form may have crHourGlass; it is written with the number, so there is no function for the name of a value }
+  RegisterIntegerConsts(TypeInfo(TCursor), IdentToCursor, nil);
   ControlCanvasGround := GroundOfControl;
   Mouse := TMouse.Create;
   UnansweredTold := TStringList.Create;

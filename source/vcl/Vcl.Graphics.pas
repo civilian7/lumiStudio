@@ -621,6 +621,10 @@ function ColorToIdent(AColor: Longint; out AIdent: string): Boolean;
 function IdentToColor(const AIdent: string; out AColor: Longint): Boolean;
 { every color name (clBlack ...) to AProc, as Delphi's }
 procedure GetColorValues(AProc: TGetStrProc);
+{ a font's character set and its name (HANGEUL_CHARSET), as Delphi's }
+function CharsetToIdent(ACharset: Longint; var AIdent: string): Boolean;
+function IdentToCharset(const AIdent: string; var ACharset: Longint): Boolean;
+procedure GetCharsetValues(AProc: TGetStrProc);
 { "Description (*.ext)|*.ext" of the formats registered for a graphic class (and its descendants) }
 function GraphicFilter(GraphicClass: TGraphicClass): string;
 { the first registered extension of a graphic class, without the dot }
@@ -667,6 +671,7 @@ var
 implementation
 
 uses
+  System.UIConsts,
   Vcl.CanvasWalk,
   Vcl.FormFile,
   { a TColor property as JSON ("#RRGGBB"): registered with whatever has one }
@@ -708,94 +713,40 @@ function GdiAlphaBlend(hdcDest: HDC; xoriginDest, yoriginDest, wDest, hDest: Int
 function GdiTransparentBlt(hdcDest: HDC; xoriginDest, yoriginDest, wDest, hDest: Integer; hdcSrc: HDC;
   xoriginSrc, yoriginSrc, wSrc, hSrc: Integer; crTransparent: UINT): BOOL; stdcall; external 'gdi32.dll' name 'GdiTransparentBlt';
 
-type
-  TColorName = record
-    Value: TColor;
-    Name: string;
-  end;
-
-const
-  ColorNames: array[0..51] of TColorName = (
-    (Value: clBlack; Name: 'clBlack'),
-    (Value: clMaroon; Name: 'clMaroon'),
-    (Value: clGreen; Name: 'clGreen'),
-    (Value: clOlive; Name: 'clOlive'),
-    (Value: clNavy; Name: 'clNavy'),
-    (Value: clPurple; Name: 'clPurple'),
-    (Value: clTeal; Name: 'clTeal'),
-    (Value: clGray; Name: 'clGray'),
-    (Value: clSilver; Name: 'clSilver'),
-    (Value: clRed; Name: 'clRed'),
-    (Value: clLime; Name: 'clLime'),
-    (Value: clYellow; Name: 'clYellow'),
-    (Value: clBlue; Name: 'clBlue'),
-    (Value: clFuchsia; Name: 'clFuchsia'),
-    (Value: clAqua; Name: 'clAqua'),
-    (Value: clWhite; Name: 'clWhite'),
-    (Value: clMoneyGreen; Name: 'clMoneyGreen'),
-    (Value: clSkyBlue; Name: 'clSkyBlue'),
-    (Value: clCream; Name: 'clCream'),
-    (Value: clMedGray; Name: 'clMedGray'),
-    (Value: clActiveBorder; Name: 'clActiveBorder'),
-    (Value: clActiveCaption; Name: 'clActiveCaption'),
-    (Value: clAppWorkSpace; Name: 'clAppWorkSpace'),
-    (Value: clBackground; Name: 'clBackground'),
-    (Value: clBtnFace; Name: 'clBtnFace'),
-    (Value: clBtnHighlight; Name: 'clBtnHighlight'),
-    (Value: clBtnShadow; Name: 'clBtnShadow'),
-    (Value: clBtnText; Name: 'clBtnText'),
-    (Value: clCaptionText; Name: 'clCaptionText'),
-    (Value: clDefault; Name: 'clDefault'),
-    (Value: clGradientActiveCaption; Name: 'clGradientActiveCaption'),
-    (Value: clGradientInactiveCaption; Name: 'clGradientInactiveCaption'),
-    (Value: clGrayText; Name: 'clGrayText'),
-    (Value: clHighlight; Name: 'clHighlight'),
-    (Value: clHighlightText; Name: 'clHighlightText'),
-    (Value: clHotLight; Name: 'clHotLight'),
-    (Value: clInactiveBorder; Name: 'clInactiveBorder'),
-    (Value: clInactiveCaption; Name: 'clInactiveCaption'),
-    (Value: clInactiveCaptionText; Name: 'clInactiveCaptionText'),
-    (Value: clInfoBk; Name: 'clInfoBk'),
-    (Value: clInfoText; Name: 'clInfoText'),
-    (Value: clMenu; Name: 'clMenu'),
-    (Value: clMenuBar; Name: 'clMenuBar'),
-    (Value: clMenuHighlight; Name: 'clMenuHighlight'),
-    (Value: clMenuText; Name: 'clMenuText'),
-    (Value: clNone; Name: 'clNone'),
-    (Value: clScrollBar; Name: 'clScrollBar'),
-    (Value: cl3DDkShadow; Name: 'cl3DDkShadow'),
-    (Value: cl3DLight; Name: 'cl3DLight'),
-    (Value: clWindow; Name: 'clWindow'),
-    (Value: clWindowFrame; Name: 'clWindowFrame'),
-    (Value: clWindowText; Name: 'clWindowText')
-  );
-
 procedure GetColorValues(AProc: TGetStrProc);
 begin
-  for var Entry in ColorNames do
-    AProc(Entry.Name);
+  System.UIConsts.GetColorValues(AProc);
 end;
 
 function ColorToIdent(AColor: Longint; out AIdent: string): Boolean;
 begin
-  for var Entry in ColorNames do
-    if Entry.Value = AColor then
-    begin
-      AIdent := Entry.Name;
-      Exit(True);
-    end;
-  Result := False;
+  Result := System.UIConsts.ColorToIdent(AColor, AIdent);
 end;
 
 function IdentToColor(const AIdent: string; out AColor: Longint): Boolean;
 begin
-  for var Entry in ColorNames do
-    if SameText(Entry.Name, AIdent) then
-    begin
-      AColor := Entry.Value;
-      Exit(True);
-    end;
-  Result := False;
+  Result := System.UIConsts.IdentToColor(AIdent, AColor);
+end;
+
+function CharsetToIdent(ACharset: Longint; var AIdent: string): Boolean;
+begin
+  Result := System.UIConsts.CharsetToIdent(ACharset, AIdent);
+end;
+
+function IdentToCharset(const AIdent: string; var ACharset: Longint): Boolean;
+begin
+  Result := System.UIConsts.IdentToCharset(AIdent, ACharset);
+end;
+
+procedure GetCharsetValues(AProc: TGetStrProc);
+begin
+  System.UIConsts.GetCharsetValues(AProc);
+end;
+
+{ for the readers: a function of its own, whose address is this package's }
+function ColorOfName(const AIdent: string; var AColor: Longint): Boolean;
+begin
+  Result := System.UIConsts.IdentToColor(AIdent, AColor);
 end;
 
 function ColorToString(AColor: TColor): string;
@@ -3157,6 +3108,10 @@ begin
 end;
 
 initialization
+  { a form may have clRed and HANGEUL_CHARSET (Delphi's do); it is written with the number, so there is no function for
+    the name of a value }
+  RegisterIntegerConsts(TypeInfo(TColor), ColorOfName, nil);
+  RegisterIntegerConsts(TypeInfo(TFontCharset), IdentToCharset, nil);
   RegisterFileValueClass(TPicture, @LoadPictureFileValue);
   RegisterFileValueClass(TBitmap, @LoadBitmapFileValue);
   TPicture.RegisterFileFormat('bmp', 'Bitmaps', TBitmap);
