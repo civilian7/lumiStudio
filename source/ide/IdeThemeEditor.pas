@@ -744,7 +744,7 @@ begin
   Colors.SetBounds(16, 0, 568, Body.ClientHeight);
   Colors.Anchors := [akLeft, akTop, akRight, akBottom];
   Colors.ItemHeight := 26;
-  Colors.OnDrawItem := ColorDraw;
+  Colors.OnPaintItem := ColorDraw;
   Colors.OnSelect := ColorSelect;
   Colors.OnDblClickItem := ColorDblClick;
 end;
@@ -835,7 +835,7 @@ begin
   Place(Contrast, 0, 500, 484, 118);
   Contrast.Anchors := [akLeft, akRight, akBottom];
   Contrast.ItemHeight := 24;
-  Contrast.OnDrawItem := ContrastDraw;
+  Contrast.OnPaintItem := ContrastDraw;
   Contrast.OnSelect := ContrastSelect;
 end;
 

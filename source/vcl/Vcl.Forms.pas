@@ -836,6 +836,16 @@ type
     property KeyPreview;
     property AlphaBlend;
     property AlphaBlendValue;
+    /// <summary>정렬된 자식의 둘레에 비워 두는 폭(DIP). 캡션을 안쪽에 그리는 폼의 캡션 막대는 가장자리에 그대로 붙는다.</summary>
+    /// <remarks>
+    ///   주의: 델파이는 클라이언트 영역의 바깥에 이 폭을 더한다. 여기서는 폼의 <c>Width</c>·<c>Height</c> 안에서 뺀다.
+    ///   정렬하지 않은(<c>alNone</c>) 자식의 자리는 바뀌지 않는다.
+    /// </remarks>
+    property BorderWidth;
+    /// <summary>열릴 모니터. 자리를 스스로 정한 폼(<c>Left</c>·<c>Top</c>, 기억한 자리)은 옮기지 않는다.</summary>
+    property DefaultMonitor;
+    /// <summary><c>ParentShowHint</c> 인 자식들이 따르는 힌트 여부.</summary>
+    property ShowHint default False;
     /// <summary>The state the form is shown in. While designed it is only kept, as in Delphi.</summary>
     property WindowState;
 

@@ -168,6 +168,7 @@ type
     FOverlayHitTest: Boolean;
     FLeft, FTop, FWidth, FHeight: Single;
     FVisible, FEnabled, FTabStop: Boolean;
+    FParentColor, FParentFont: Boolean;
     { it and everything it is in are visible, in a window that is shown - and what ShownChanged told last }
     FShown, FShownTold: Boolean;
     FTabOrder: Integer;
@@ -205,6 +206,15 @@ type
     function GetChildCount: Integer;
     function GetChild(AIndex: Integer): TControl;
   protected
+    function GetParentColor: Boolean; virtual;
+    function GetParentFont: Boolean; virtual;
+    procedure SetParentColor(AValue: Boolean); virtual;
+    procedure SetParentFont(AValue: Boolean); virtual;
+    { Delphi's, for a control of your own to publish (property ParentFont;): the parent's color and font are followed. A
+      control with neither of its own (Vcl.Controls' TCustomControl and TGraphicControl have them) looks as its parent
+      and its style sheet say either way, and only keeps the value }
+    property ParentColor: Boolean read GetParentColor write SetParentColor default True;
+    property ParentFont: Boolean read GetParentFont write SetParentFont default True;
     { a form's is whether it is shown (TForm) }
     function GetVisible: Boolean; virtual;
     procedure SetVisible(AValue: Boolean); virtual;
@@ -349,7 +359,8 @@ type
       Called from any thread (UIA calls come from its own threads): read
       thread-safe properties only. The actions run on the UI thread. }
     function AutomationKind: TAutomationKind; virtual;
-    { whether the control's Hint is shown (a windowed control answers with its ShowHint) }
+    { whether the control's Hint is shown (a windowed control answers with its ShowHint; one without that property, as its
+      parent) }
     function HintShown: Boolean; virtual;
     { The accessible name: a caption, or empty. }
     function AutomationName: string; virtual;
@@ -836,6 +847,8 @@ end;
 constructor TControl.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FParentColor := True;
+  FParentFont := True;
   FChildren := TList.Create;
   FVisible := True;
   FAnchors := [akLeft, akTop];
@@ -1325,6 +1338,26 @@ begin
   Result := False;
 end;
 
+function TControl.GetParentColor: Boolean;
+begin
+  Result := FParentColor;
+end;
+
+function TControl.GetParentFont: Boolean;
+begin
+  Result := FParentFont;
+end;
+
+procedure TControl.SetParentColor(AValue: Boolean);
+begin
+  FParentColor := AValue;
+end;
+
+procedure TControl.SetParentFont(AValue: Boolean);
+begin
+  FParentFont := AValue;
+end;
+
 function TControl.AlignMargins: TRectF;
 begin
   Result := Default(TRectF);
@@ -1773,7 +1806,7 @@ procedure TControl.FocusChanged(AFocused: Boolean); begin end;
 procedure TControl.Tick; begin end;
 
 function TControl.AutomationKind: TAutomationKind; begin Result := akCustom; end;
-function TControl.HintShown: Boolean; begin Result := False; end;
+function TControl.HintShown: Boolean; begin Result := Assigned(FParent) and FParent.HintShown; end;
 function TControl.AutomationName: string; begin Result := ''; end;
 function TControl.AutomationValue(out AValue: string): Boolean; begin AValue := ''; Result := False; end;
 function TControl.AutomationReadOnly: Boolean; begin Result := True; end;

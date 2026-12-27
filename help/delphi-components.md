@@ -45,6 +45,19 @@ These things differ:
 
 Without `--adapters` the grid becomes a `TGrid`, and the report lists the places to change.
 
+## Forms
+
+A form file takes `ShowHint`, `BorderWidth` and `DefaultMonitor` of a form, as Delphi's does.
+
+- **`ShowHint`**: every control on the form with `ParentShowHint` (the usual) shows its `Hint` then, and so does what is in
+  a panel. Setting `ShowHint` of a control ends its `ParentShowHint`.
+- **`BorderWidth`**: the space around the aligned controls, inside the form's `Width` and `Height`; a caption bar the form draws
+  itself stays at the edge. Delphi adds the width around the client area instead, so a control with a place of its own
+  (`alNone`) moved with it there, and does not here.
+- **`DefaultMonitor`**: `dmActiveForm` (the usual), `dmMainForm` and `dmPrimary` open the form on that monitor when it is
+  centered on the screen or Windows chooses the place; `dmDesktop` leaves it where it comes. A form with a place of its own
+  (`Left` and `Top`, a remembered place, `poMainFormCenter`, `poOwnerFormCenter`) is not moved.
+
 ## Delphi's rich edit
 
 lumi has no rich text control of its own. With `--adapters`, a project that uses `TRichEdit` gets the unit
@@ -154,7 +167,41 @@ the items of a menu bar it has no effect. There is no `Handle`: a menu here is n
   the closed box is the control's `Height`. `ItemHeight` does not change it.
 - **Display scale:** `Rect` stays in units of 96 DPI and the canvas scales. Text and lines stay sharp. Code that asks the
   device context for pixels has to take the scale into account.
+- **Events of every combo box:** `OnDropDown`, `OnCloseUp`, `OnSelect` and `OnChange` are Delphi's. `OnSelect` comes when the
+  user picks an item, and `OnChange` comes before it.
+  `OnFillItems` is lumi's: it gets `Items` to fill when the list opens, and again for each letter typed while it is open.
 - `csSimple`, the list that is always open, is not there: use a `TListBox`.
+
+## List boxes that the application draws, and virtual ones
+
+`Style` of `TListBox` and `TDBListBox` is Delphi's: `lbStandard`, `lbOwnerDrawFixed`, `lbOwnerDrawVariable`, `lbVirtual`
+and `lbVirtualOwnerDraw`. It is not the CSS text that `Style` is on other controls. A list takes its CSS from `StyleClass`.
+
+- **Drawing:** `OnDrawItem` has Delphi's parameters and draws on `Canvas` in `Rect`. The colors, the focus rectangle and
+  the display scale are as for a combo box, above. `OnPaintItem` draws with Direct2D, is called with any `Style`, and
+  comes first when both are set.
+- **`State`:** a selected item has `odSelected`. The current item has `odFocused` while the list has the focus. A disabled
+  item, and every item of a disabled list, has `odDisabled`.
+- **Check boxes:** with `ShowCheckBoxes` the list draws the box, and `Rect` starts to the right of it.
+- **Heights:** `OnMeasureItem` is asked for each item of an `lbOwnerDrawVariable` list, and again when the items change. Call
+  `VirtualItemsChanged` when the heights change for another reason.
+- **Group headers and separators** are drawn by the list and not by the handler.
+- **Virtual styles:** set `Count`, and `OnData` gives the text of a row. `OnDataFind` finds a row for typed letters; without
+  it the list asks for the texts one after another. `Strings.Objects[Index]` asks `OnDataObject`. The items of the list are
+  not shown, and adding one raises an `EInvalidOperation`. So does setting `Count` of a list that is not virtual.
+- **More than a text:** `VirtualCount` and `OnGetItem` do the same with icons, descriptions and group headers.
+
+`Columns` of a list box is Delphi's too: the number of columns seen at once. The items go down to the bottom and on in the next
+column, and the list scrolls sideways, by the wheel as well. The left and right arrow keys go to the same line of the column
+beside. Every item is `ItemHeight` high then, so a `lbOwnerDrawVariable` list stays in one column.
+
+## Colors of a calendar
+
+`CalColors` of `TMonthCalendar`, and of `TDateTimePicker` for the calendar it opens, has Delphi's six colors: `BackColor`,
+`TextColor`, `TitleBackColor`, `TitleTextColor`, `MonthBackColor` and `TrailingTextColor`. Each is `clNone` at first, which is
+the theme's color. A color you give stays the same in a dark theme, so give the text one together with its background.
+Windows' own calendar shows only `BackColor` when visual styles are on: a form with colors that never showed there shows them
+here.
 
 ## Labels and tabs that the application draws
 
@@ -163,6 +210,9 @@ black and on white, which tells what is transparent). `GetLabelText` gives anoth
 and a `TPageControl` with `OwnerDraw` call `OnDrawTab` (or a handler of `CN_DRAWITEM`) for each tab;
 `(Control as TPageControl).Pages[TabIndex].Caption` is its text. The event that draws a page's tab with Direct2D is
 `OnPaintTab`.
+
+`TabHeight` and `TabWidth` are Delphi's on both, and 0 is the usual size. The designer writes those of a `TPageControl` as
+`TabBarHeight`, `TabMinWidth` and `TabMaxWidth`. Where a form file has one of these as well, it wins, in any order.
 
 Reading `Handle` of any `Canvas` puts its changed font, brush and pen on the device context, so
 `DrawText(Canvas.Handle, ...)` draws with them.
@@ -209,6 +259,8 @@ A key goes through these in order, and ends at the first that uses it:
   `KeyPreview`.
 - **Border:** `BorderStyle` of an edit is a `TBorderStyle` (`bsNone` or `bsSingle`), as in Delphi. The kind of line, dashed or an
   underline, is `BorderLine`.
+- **`ParentColor` and `ParentFont`** are protected members of `TControl`, so a control of your own can publish them. A control
+  directly on `TControl` has no color or font of its own and looks as its parent does with either value.
 - **What the parent paints:** `StyleServices.DrawParentBackground` with the control's `Handle` draws what the controls behind it
   paint, with their pictures. Other controls lying on them are left out.
 - **A panel's parts:** `tpPanelBackground` and `tpPanelBevel` have the system colors, as the cells of a grid (`tgCell...`) have. They

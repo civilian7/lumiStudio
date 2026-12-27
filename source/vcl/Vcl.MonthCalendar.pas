@@ -219,6 +219,7 @@ type
     FHotDay: TDate;        // 마우스가 얹힌 날짜 칸(0=없음, 월뷰)
     FHotCell12: Integer;   // 마우스가 얹힌 12칸 셀(-1=없음, 년/년대뷰)
     FHotHeader: Integer;   // 마우스가 얹힌 헤더 자리(-1=없음, 0=◀ 1=제목 2=▶)
+    FCalColors: TMonthCalColors;
     FWeekOptions: TCalendarWeekOptions;
     FToday: TDate;
     FView: TCalendarView;
@@ -262,6 +263,8 @@ type
     procedure UpdateHotSpots(AX, AY: Integer);
     /// <summary>모든 호버 표시를 끈다.</summary>
     procedure ClearHotSpots;
+    procedure SetCalColors(AValue: TMonthCalColors);
+    procedure CalColorsChanged(ASender: TObject);
     procedure SetWeekOptions(AValue: TCalendarWeekOptions);
     procedure WeekOptionsChanged(ASender: TObject);
     procedure SetMaxDate(AValue: TDate);
@@ -523,6 +526,8 @@ type
     ///   <c>.dfm</c> 에 <c>WeekOptions.FirstDay = dowMonday</c> 처럼 중첩 표기로 적힌다.
     /// </remarks>
     property WeekOptions: TCalendarWeekOptions read FWeekOptions write SetWeekOptions;
+    /// <summary>달력의 색 — 델파이의 이름이다. <c>clNone</c>(기본)이면 테마 색.</summary>
+    property CalColors: TMonthCalColors read FCalColors write SetCalColors;
     property Align;
     property Anchors;
     property Font;
@@ -788,6 +793,9 @@ begin
   FMarks := TCalendarMarks.Create(Self, TCalendarMark);
   FMarks.OnChange := MarksChanged;
 
+  FCalColors := TMonthCalColors.Create(Self);
+  FCalColors.OnChanged := CalColorsChanged;
+
   FWeekOptions := TCalendarWeekOptions.Create(Self);
   FWeekOptions.OnChanged := WeekOptionsChanged;
 end;
@@ -797,6 +805,8 @@ begin
   { 주의: 알림을 먼저 끊는다 — 해제 중 Changed 가 돌면 이미 사라진 컨트롤을 다시 그리려 한다. }
   FWeekOptions.OnChanged := nil;
   FreeAndNil(FWeekOptions);
+  FCalColors.OnChanged := nil;
+  FreeAndNil(FCalColors);
 
   FMarks.OnChange := nil;
   FreeAndNil(FMarks);
@@ -831,6 +841,16 @@ begin
   end;
 
   Result := IncDay(LFirst, -LBack);
+end;
+
+procedure TMonthCalendar.SetCalColors(AValue: TMonthCalColors);
+begin
+  FCalColors.Assign(AValue);
+end;
+
+procedure TMonthCalendar.CalColorsChanged(ASender: TObject);
+begin
+  Invalidate;
 end;
 
 procedure TMonthCalendar.SetWeekOptions(AValue: TCalendarWeekOptions);
@@ -1685,6 +1705,11 @@ begin
   var LFooterFg: TColor;
   ResolveStyleColor(ResolvedPartStyle('footer', ssNormal).BorderColor, Theme('border'), LFooterBorder);
   ResolveStyleColor(ResolvedPartStyle('footer', ssNormal).Fg, Theme('text'), LFooterFg);
+  if FCalColors.TextColor <> clNone then
+  begin
+    LFooterFg := FCalColors.TextColor;
+  end;
+
   AD2D.DrawHLine(LR.Left, LR.Right, LR.Top, LFooterBorder);
 
   var LColor := LFooterFg;
@@ -1892,10 +1917,35 @@ begin
   var LLunarFg: TColor;
   var LLunarAccent: TColor;
   ResolveStyleColor(ResolvedPartStyle('button', ssNormal).Fg, Theme('text.secondary'), LNavFg);
+  if FCalColors.TitleTextColor <> clNone then
+  begin
+    LNavFg := FCalColors.TitleTextColor;
+  end;
+
   ResolveStyleColor(ResolvedPartStyle('header', ssNormal).Fg, Theme('input.fg'), LHeaderFg);
+  if FCalColors.TitleTextColor <> clNone then
+  begin
+    LHeaderFg := FCalColors.TitleTextColor;
+  end;
+
   ResolveStyleColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LAccessoryFg);
+  if FCalColors.TextColor <> clNone then
+  begin
+    LAccessoryFg := FCalColors.TextColor;
+  end;
+
   ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('input.fg'), LItemFg);
+  if FCalColors.TextColor <> clNone then
+  begin
+    LItemFg := FCalColors.TextColor;
+  end;
+
   ResolveStyleColor(ResolvedPartStyle('item', ssDisabled).Fg, Theme('text.secondary'), LItemDisabledFg);
+  if FCalColors.TrailingTextColor <> clNone then
+  begin
+    LItemDisabledFg := FCalColors.TrailingTextColor;
+  end;
+
   ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('input.border.focus'), LSelBg);
   ResolveStyleColor(ResolvedPartStyle('item', ssChecked).BorderColor, Theme('accent'), LTodayBorder);
   ResolveStyleColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LLunarFg);
@@ -2149,8 +2199,23 @@ begin
   var LSelBg: TColor;
   var LCursorBorder: TColor;
   ResolveStyleColor(ResolvedPartStyle('button', ssNormal).Fg, Theme('text.secondary'), LNavFg);
+  if FCalColors.TitleTextColor <> clNone then
+  begin
+    LNavFg := FCalColors.TitleTextColor;
+  end;
+
   ResolveStyleColor(ResolvedPartStyle('header', ssNormal).Fg, Theme('input.fg'), LHeaderFg);
+  if FCalColors.TitleTextColor <> clNone then
+  begin
+    LHeaderFg := FCalColors.TitleTextColor;
+  end;
+
   ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('input.fg'), LItemFg);
+  if FCalColors.TextColor <> clNone then
+  begin
+    LItemFg := FCalColors.TextColor;
+  end;
+
   ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('input.border.focus'), LSelBg);
   ResolveStyleColor(ResolvedPartStyle('item', ssFocus).BorderColor, Theme('accent'), LCursorBorder);
 
@@ -2227,9 +2292,29 @@ begin
   var LSelBg: TColor;
   var LCursorBorder: TColor;
   ResolveStyleColor(ResolvedPartStyle('button', ssNormal).Fg, Theme('text.secondary'), LNavFg);
+  if FCalColors.TitleTextColor <> clNone then
+  begin
+    LNavFg := FCalColors.TitleTextColor;
+  end;
+
   ResolveStyleColor(ResolvedPartStyle('header', ssNormal).Fg, Theme('input.fg'), LHeaderFg);
+  if FCalColors.TitleTextColor <> clNone then
+  begin
+    LHeaderFg := FCalColors.TitleTextColor;
+  end;
+
   ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('input.fg'), LItemFg);
+  if FCalColors.TextColor <> clNone then
+  begin
+    LItemFg := FCalColors.TextColor;
+  end;
+
   ResolveStyleColor(ResolvedPartStyle('item', ssDisabled).Fg, Theme('text.secondary'), LItemDisabledFg);
+  if FCalColors.TrailingTextColor <> clNone then
+  begin
+    LItemDisabledFg := FCalColors.TrailingTextColor;
+  end;
+
   ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('input.border.focus'), LSelBg);
   ResolveStyleColor(ResolvedPartStyle('item', ssFocus).BorderColor, Theme('accent'), LCursorBorder);
 
@@ -2316,7 +2401,17 @@ begin
   var LStyle := ResolvedStyle(ssNormal);
   var LBgCol: TColor;
   ResolveStyleColor(LStyle.Bg, Theme('bg.input'), LBgCol);
-  D2D.FillRect(ClientRect, LBgCol);
+  D2D.FillRect(ClientRect, if FCalColors.BackColor <> clNone then FCalColors.BackColor else LBgCol);
+
+  if FCalColors.MonthBackColor <> clNone then
+  begin
+    D2D.FillRect(GridRect, FCalColors.MonthBackColor);
+  end;
+
+  if FCalColors.TitleBackColor <> clNone then
+  begin
+    D2D.FillRect(HeaderRect, FCalColors.TitleBackColor);
+  end;
 
   var LBorderCol: TColor;
   ResolveStyleColor(LStyle.BorderColor, Theme('input.border'), LBorderCol);

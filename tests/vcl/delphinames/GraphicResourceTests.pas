@@ -33,6 +33,7 @@ type
     { TImageGraphic (Delphi's TPngImage) had neither (2026-12-27) }
     procedure Png_FromTheGivenModule;
     procedure Jpeg_FromTheGivenModule;
+    procedure Png_DrawsItself;
     procedure Bitmap_ByItsNumber;
     procedure Icon_FromAModule;
     procedure Missing_SaysTheName;
@@ -146,6 +147,24 @@ begin
     CheckRed(Photo, 'a JPEG');
   finally
     Photo.Free;
+  end;
+end;
+
+{ TPngImage's Draw is public in Delphi }
+procedure TGraphicResourceTests.Png_DrawsItself;
+begin
+  var Picture := TImageGraphic.Create;
+  var Drawn := TBitmap.Create;
+  try
+    Picture.LoadFromResourceName(FModule, 'PICTURE');
+    Drawn.PixelFormat := pf32bit;
+    Drawn.SetSize(20, 20);
+    Picture.Draw(Drawn.Canvas, Rect(10, 10, 20, 20));
+    Chk.IsTrue(Drawn.Canvas.Pixels[15, 15] = clRed, 'where it was told');
+    Chk.IsFalse(Drawn.Canvas.Pixels[5, 5] = clRed, 'and nowhere else');
+  finally
+    Drawn.Free;
+    Picture.Free;
   end;
 end;
 

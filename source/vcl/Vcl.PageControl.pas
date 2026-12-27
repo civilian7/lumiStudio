@@ -812,6 +812,8 @@ type
     procedure RebuildRowLayout;
     /// <summary>탭 한 줄의 높이(화면 px, 배율 반영). 멀티라인이어도 한 <b>행</b>의 높이는 이것이다.</summary>
     function  GetTabRowHeight: Integer;
+    { 조상의 탭 줄은 쓰지 않는다 — 자식 자리에서도, 마우스 판정에서도 높이가 없다 }
+    function  EffectiveTabHeight: Integer; override;
     /// <summary><see cref="TabBarHeight"/> 의 읽기 — 설정한 96DPI 논리값 그대로.</summary>
     function  GetTabBarHeightSetting: Integer;
     /// <summary>지금 접혀 있는 행 수. 단일 행이면 1.</summary>
@@ -1066,14 +1068,6 @@ type
     function TabAtPos(AX, AY: Integer): Integer; override;
     /// <summary><see cref="TabScreenRect"/> 와 같다 — 델파이의 이름.</summary>
     function TabRect(AIndex: Integer): TRect; override;
-
-    /// <summary>탭 한 줄의 높이 — 델파이의 이름이다. <see cref="TabBarHeight"/> 와 같은 값이고, 0 을 넣으면 기본 높이가 된다.</summary>
-    property TabHeight: Integer read GetTabBarHeightSetting write SetTabHeight;
-    /// <summary>
-    ///   탭 하나의 고정 폭(96DPI 논리 px) — 델파이의 이름이다. <see cref="TabMinWidth"/> 와 <see cref="TabMaxWidth"/> 를 같은 값으로
-    ///   둔다. 0 이면 글자에 맞춘다.
-    /// </summary>
-    property TabWidth: Integer read GetFixedTabWidth write SetFixedTabWidth;
 
     /// <summary>탭 영역의 오른쪽 끝(클라이언트 x).</summary>
     property TabsAreaRight: Integer read GetTabsAreaRight;
@@ -1460,6 +1454,21 @@ type
     ///   <see cref="TabBarTotalHeight"/> 다.
     /// </remarks>
     property TabBarHeight: Integer read GetTabBarHeightSetting write SetTabBarHeight default 30;
+    /// <summary>탭 한 줄의 높이 — 델파이의 이름이다. <see cref="TabBarHeight"/> 와 같은 값이고, 0 을 넣으면 기본 높이가 된다.</summary>
+    /// <remarks>
+    ///   저장할 때는 <c>TabBarHeight</c> 로만 적힌다. 폼 파일에 둘이 함께 있으면 적힌 순서와 무관하게
+    ///   <c>TabBarHeight</c>(<c>TabOptions.BarHeight</c>)가 이긴다.
+    /// </remarks>
+    property TabHeight: Integer read GetTabBarHeightSetting write SetTabHeight stored False;
+    /// <summary>
+    ///   탭 하나의 고정 폭(96DPI 논리 px) — 델파이의 이름이다. <see cref="TabMinWidth"/> 와 <see cref="TabMaxWidth"/> 를 같은 값으로
+    ///   둔다. 0 이면 글자에 맞춘다.
+    /// </summary>
+    /// <remarks>
+    ///   저장할 때는 <c>TabMinWidth</c> 와 <c>TabMaxWidth</c> 로 적힌다. 폼 파일에 그 가운데 하나가 함께 있으면 적힌 순서와
+    ///   무관하게 그것이 이기고, 없는 쪽만 이 값이 된다.
+    /// </remarks>
+    property TabWidth: Integer read GetFixedTabWidth write SetFixedTabWidth stored False;
     /// <summary>
     ///   탭 바 좌측에 표시할 보조 텍스트(상태 등). taTabRight 정렬 시 비는 좌측 영역에 그려진다.
     /// </summary>
@@ -1655,6 +1664,7 @@ uses
   System.Json,
   System.JsonHelpers,
   Vcl.BitmapRaster,   { FillBitmap32 — GDI 없이 DIB 단색 채우기 }
+  Vcl.FormFile,       { IsAlsoSetByFormFile }
   Vcl.ButtonRender,   { DrawDropChevronAt — 드롭다운 꺾쇠 공용 글리프 }
   System.CrashReport,
   System.Lang,
@@ -2759,9 +2769,6 @@ constructor TPageControl.Create(AOwner: TComponent);
 begin
   inherited;
   ControlStyle := ControlStyle + [csAcceptsControls, csOpaque];
-
-  { 조상의 탭 줄은 쓰지 않는다 — 자식 자리에서도, 마우스 판정에서도 높이가 없다 }
-  inherited TabHeight := 0;
 
   { 표준 TPageControl 과 같이 탭바 자체가 포커스를 받는다 — 켜지 않으면 페이지 안 자식은
     Tab 으로 닿는데 정작 <b>탭을 전환할 키가 없다</b>(Vcl.Controls 는 TabStop 일 때만 클릭으로
@@ -5660,8 +5667,18 @@ begin
   FTabOptions.SetBarHeight(AValue);
 end;
 
+function TPageControl.EffectiveTabHeight: Integer;
+begin
+  Result := 0;
+end;
+
 procedure TPageControl.SetTabHeight(AValue: Integer);
 begin
+  if IsAlsoSetByFormFile(Self, 'TabBarHeight') or IsAlsoSetByFormFile(Self, 'TabOptions.BarHeight') then
+  begin
+    Exit;
+  end;
+
   TabBarHeight := if AValue > 0 then AValue else TAB_BAR_H;
 end;
 
@@ -5672,8 +5689,15 @@ end;
 
 procedure TPageControl.SetFixedTabWidth(AValue: Integer);
 begin
-  TabMinWidth := Max(0, AValue);
-  TabMaxWidth := Max(0, AValue);
+  if not (IsAlsoSetByFormFile(Self, 'TabMinWidth') or IsAlsoSetByFormFile(Self, 'TabOptions.MinWidth')) then
+  begin
+    TabMinWidth := Max(0, AValue);
+  end;
+
+  if not (IsAlsoSetByFormFile(Self, 'TabMaxWidth') or IsAlsoSetByFormFile(Self, 'TabOptions.MaxWidth')) then
+  begin
+    TabMaxWidth := Max(0, AValue);
+  end;
 end;
 
 procedure TPageControl.SetTabBarText(const AValue: string);

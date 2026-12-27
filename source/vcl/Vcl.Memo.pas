@@ -133,6 +133,7 @@ type
     FErrorText: string;       // 비어 있지 않으면 오류 상태 — 테두리를 status.danger 로 + 힌트로 사유
     { 오류가 힌트를 덮어쓰는 동안 보관하는 앱의 원래 힌트 — 오류를 지우면 되돌린다. }
     FSavedHint: string;
+    FSavedParentShowHint: Boolean;
     FSavedShowHint: Boolean;
     FHintSaved: Boolean;
     FRequired: Boolean;       // 필수 입력 — 테두리를 required.border 로, ValidateInput 이 빈 값을 잡는다
@@ -3507,6 +3508,7 @@ begin
     begin
       FSavedHint := Hint;
       FSavedShowHint := ShowHint;
+      FSavedParentShowHint := ParentShowHint;
       FHintSaved := True;
     end;
 
@@ -3518,6 +3520,7 @@ begin
   begin
     Hint := FSavedHint;
     ShowHint := FSavedShowHint;
+    ParentShowHint := FSavedParentShowHint;
     FHintSaved := False;
   end;
 

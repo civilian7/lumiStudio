@@ -147,6 +147,7 @@ type
     FHotPart:     Integer;  // 호버 부위(0=없음, 1=스핀 위, 2=스핀 아래, 3=드롭다운, 4=체크 상자)
     FPressedPart: Integer;  // 버튼 눌림 부위(값 의미는 FHotPart 와 동일)
     FTypeBuf:     string;
+    FCalColors: TMonthCalColors;          // 펼친 달력에 넘길 색
     FWeekOptions: TCalendarWeekOptions;   // 펼친 달력에 넘길 설정
     { UIA 값 변경 통지의 직전 값 — 같은 값을 되풀이해 보내지 않기 위한 기준선. }
     FUIAValueLast: string;
@@ -191,6 +192,7 @@ type
     procedure SetSegValue(AIdx: Integer; AValue: Word);
     procedure SetTime(AValue: TTime);
     procedure SetDroppedDown(AValue: Boolean);
+    procedure SetCalColors(AValue: TMonthCalColors);
     procedure SetWeekOptions(AValue: TCalendarWeekOptions);
     procedure StepSegment(ADelta: Integer);
     procedure ToggleDropdown;
@@ -401,6 +403,8 @@ type
     property MaxDate: TDate read FMaxDate write FMaxDate;
     /// <summary>펼친 달력의 주 시작 요일과 주말·공휴일 표시(<c>TMonthCalendar.WeekOptions</c> 와 같음).</summary>
     property WeekOptions: TCalendarWeekOptions read FWeekOptions write SetWeekOptions;
+    /// <summary>펼친 달력의 색(<c>TMonthCalendar.CalColors</c> 와 같음). 델파이의 이름이다.</summary>
+    property CalColors: TMonthCalColors read FCalColors write SetCalColors;
     /// <summary>PgUp/PgDn 이 한 번에 옮기는 폭. 기본 10.</summary>
     /// <remarks>
     ///   화살표(위/아래)는 1 씩, PgUp/PgDn 은 이 값만큼 <b>지금 선택된 칸</b>을 옮깁니다 —
@@ -614,6 +618,7 @@ begin
   inherited;
 
   FSegments    := TList<TDtSegment>.Create;
+  FCalColors   := TMonthCalColors.Create(Self);
   FWeekOptions := TCalendarWeekOptions.Create(Self);
   FKind        := dtkDate;
   FFormat      := '';
@@ -658,7 +663,13 @@ begin
 
   FreeAndNil(FSegments);
   FreeAndNil(FWeekOptions);
+  FreeAndNil(FCalColors);
   inherited;
+end;
+
+procedure TDateTimePicker.SetCalColors(AValue: TMonthCalColors);
+begin
+  FCalColors.Assign(AValue);
 end;
 
 procedure TDateTimePicker.SetWeekOptions(AValue: TCalendarWeekOptions);
@@ -1349,6 +1360,7 @@ begin
     LCal.MinDate  := FMinDate;
     LCal.MaxDate  := FMaxDate;
     LCal.WeekOptions := FWeekOptions;
+    LCal.CalColors := FCalColors;
     LCal.OnDateSelect := DoCalendarSelect;
 
     // 팝업 생성 — CreatePopup이 Parent/Align 을 설정해 LCal 을 호스팅함.

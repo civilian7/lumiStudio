@@ -74,6 +74,7 @@ contains
   Vcl.Knob,
   Vcl.ItemSearch,
   Vcl.ItemsJson,
+  Vcl.OwnerDraw,
   Vcl.ListBox,
   Vcl.ListView,
   Vcl.MarkdownTypes,
