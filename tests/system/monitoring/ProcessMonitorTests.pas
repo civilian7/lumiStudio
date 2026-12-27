@@ -91,6 +91,9 @@ end;
 
 procedure TProcessMonitorTests.Ended(Sender: TObject; const AProcess: TProcessExit);
 begin
+  { one that ran before the monitor was on (of an earlier test) may end while it is }
+  if not FTrace.Has('+' + AProcess.Process.Pid.ToString) then
+    Exit;
   FEnded := AProcess;
   FTrace.Add('-' + AProcess.Process.Pid.ToString);
 end;
@@ -203,6 +206,7 @@ begin
   try
     Sampler.Update(Starts, Ends);
     var Pid := RunTool(3, 700);
+    var Ended := Default(TProcessExit);
     Sampler.Update(Starts, Ends);
     Chk.AreEqual(1, Length(Starts));
     Chk.AreEqual(Integer(Pid), Integer(Starts[0].Pid));
@@ -211,13 +215,21 @@ begin
     Chk.IsTrue(WaitUntil(
       function: Boolean
       begin
+        { a process of an earlier test may end meanwhile: it has the same name }
         Sampler.Update(Starts, Ends);
-        Result := Ends <> nil;
+        for var Item in Ends do
+        begin
+          if Item.Process.Pid = Pid then
+          begin
+            Ended := Item;
+            Exit(True);
+          end;
+        end;
+        Result := False;
       end));
-    Chk.AreEqual(Integer(Pid), Integer(Ends[0].Process.Pid));
-    Chk.IsTrue(Ends[0].CodeKnown);
-    Chk.AreEqual(3, Integer(Ends[0].ExitCode));
-    Chk.IsTrue(Abs(Ends[0].ExitTime - Now) < 1 / MinsPerDay);
+    Chk.IsTrue(Ended.CodeKnown);
+    Chk.AreEqual(3, Integer(Ended.ExitCode));
+    Chk.IsTrue(Abs(Ended.ExitTime - Now) < 1 / MinsPerDay);
   finally
     Sampler.Free;
   end;
