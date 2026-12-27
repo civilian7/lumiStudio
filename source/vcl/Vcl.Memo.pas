@@ -660,24 +660,15 @@ type
     /// </remarks>
     property TextHint: string read FPlaceholder write SetPlaceholder;
 
+  published
     /// <summary>
-    ///   배경색. <see cref="TCustomControl.UseTheme"/> 를 <c>False</c> 로 둘 때에만 뜻이
-    ///   있습니다 — 그때 스타일이 비워 둔 배경 자리가 이 값으로 채워집니다.
+    ///   배경색. 정하지 않으면 테마의 것이고 폼 파일에 적히지 않는다.
     /// </summary>
     /// <remarks>
-    ///   <para>주의: <c>published</c> 가 아니라 <c>public</c> 이다 — 스트리밍 대상이 늘면 기존 폼의
-    ///   저장 결과가 달라진다. <c>UseTheme := False</c> 와 짝으로 <b>코드에서</b> 지정하는
-    ///   용도만 연다(<see cref="TListBox"/> 와 같은 관례). 색을 칠하는 자리에 얹는
-    ///   인플레이스 편집기가 바탕색을 그대로 이어받아야 할 때 쓴다.</para>
-    ///   <para>주의: <c>UseTheme := False</c> 로 두면 <b>글자색은 <c>Font.Color</c></b> 가 되고,
-    ///   선택 영역 배경도 지정이 없으면 이 <c>Color</c> 로 떨어진다(라이브러리 공통 규칙
-    ///   <c>ApplyNoTheme</c>). 그래서 선택이 배경에 묻히지 않도록 <b>이 컨트롤은 둘이 같아지면
-    ///   선택색만 테마로 되돌린다</b> — 배경만 바꾸려던 것이 글자·선택까지 지우지 않게 하기
-    ///   위해서다.</para>
+    ///   <c>Style</c>·CSS 와의 차례는 <see cref="TCustomControl.ChosenBackground"/> 에 있다. <c>clWindow</c> 는 정하지 않은
+    ///   것과 같다.
     /// </remarks>
     property Color;
-
-  published
     /// <summary>
     ///   글의 가로 정렬(VCL <c>TMemo.Alignment</c> 대응). 기본 <c>taLeftJustify</c>.
     /// </summary>

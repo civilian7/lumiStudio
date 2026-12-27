@@ -339,6 +339,8 @@
     function HasColor: Boolean; virtual;
     { a control that has clWindow while Color is not set (an edit, a list); the others have their parent's color }
     function BornWindowColored: Boolean; virtual;
+    { ParentColor was set to True, not only born so, and there is a parent }
+    function FollowsParentColor: Boolean;
     { the value in Color as it is, for painting: before Color is set it is the one the control was made with }
     property PlainColor: TColor read FColor;
 {$ENDIF}
@@ -964,6 +966,11 @@ end;
 function CONTROL_SURFACE_CLASS.BornWindowColored: Boolean;
 begin
   Result := False;
+end;
+
+function CONTROL_SURFACE_CLASS.FollowsParentColor: Boolean;
+begin
+  Result := FFollowsColor and Assigned(Parent);
 end;
 
 function CONTROL_SURFACE_CLASS.IsColorSet: Boolean;
