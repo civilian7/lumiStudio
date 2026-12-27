@@ -28,6 +28,7 @@ uses
   Vcl.Grid,
   Vcl.TabStyleRenderer,
   Vcl.TabControl,
+  Vcl.Tabs,
   Vcl.PageControl;
 {$ENDREGION}
 
@@ -168,6 +169,15 @@ begin
   Tabs.Tabs.Add('Second tab');
   Tabs.TabIndex := 0;
   Readable('tabs', Contrast(Tabs, Theme('accent')));
+
+  var TabSet := autofree TTabSet.Create(nil);
+  TabSet.Parent := FForm;
+  TabSet.SetBounds(0, 200, 400, 32);
+  TabSet.TabStyle := tsPill;
+  TabSet.Items.Add('First tab');
+  TabSet.Items.Add('Second tab');
+  TabSet.TabIndex := 0;
+  Readable('tab set', Contrast(TabSet, Theme('accent')));
 end;
 
 procedure TTextContrastTests.PillTab_IsReadable;
