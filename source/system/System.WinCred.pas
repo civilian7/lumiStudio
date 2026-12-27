@@ -50,6 +50,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  System.DialogOwner,
   Winapi.ActiveX;
 {$ENDREGION}
 
@@ -182,7 +183,7 @@ begin
   var LInfo: TCredUIInfoW;
   FillChar(LInfo, SizeOf(LInfo), 0);
   LInfo.cbSize := SizeOf(LInfo);
-  LInfo.hwndParent := AWindow;
+  LInfo.hwndParent := OwnerForDialog(AWindow);
   LInfo.pszCaptionText := PWideChar(ACaption);
   LInfo.pszMessageText := PWideChar(AMessage);
 

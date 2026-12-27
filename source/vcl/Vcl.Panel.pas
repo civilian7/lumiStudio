@@ -7,6 +7,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.Style,
   System.SysUtils,
   System.Classes,
   System.Types,
@@ -61,8 +62,6 @@ type
   /// </summary>
   TCustomPanel = class(TCustomContainer)
   private
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <see cref="CMTextChanged"/> 뿐. }
-    FCaption: string;
     FCaptionAlignment: TAlignment;
     FCaptionLayout: TPanelCaptionLayout;
     FUseThemeColor: Boolean;
@@ -88,6 +87,19 @@ type
     function  IsParentColorStored: Boolean;
     function  IsColorStored: Boolean;
     function  IsDoubleBufferedStored: Boolean;
+  private
+    { 델파이의 두 겹 베벨 }
+    FBevelOuter: TBevelCut;
+    FBevelInner: TBevelCut;
+    function  GetBevelOuter: TBevelCut;
+    procedure SetBevelOuter(AValue: TBevelCut);
+    procedure SetBevelInner(AValue: TBevelCut);
+    function  IsBevelOuterStored: Boolean;
+    /// <summary>들어간 면의 그늘 — 사각형의 위와 왼쪽에 어두운 선.</summary>
+    procedure ShadeEdges(const ARect: TRect);
+  strict protected
+    procedure DrawBorder(AState: TControlStyleState = ssNormal); override;
+    procedure AdjustClientRect(var Rect: TRect); override;
   protected
     procedure CreateParams(var Params: TCreateParams); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
@@ -108,6 +120,19 @@ type
     property VerticalAlignment: TVerticalAlignment read GetVerticalAlignment write SetVerticalAlignment stored False;
     /// <summary>False 면 캡션을 그리지 않는다(델파이 <c>ShowCaption</c>). 기본 True.</summary>
     property ShowCaption: Boolean read FShowCaption write SetShowCaption default True;
+    /// <summary>
+    ///   바깥 베벨 — <c>Border</c> 를 켜고 끈다. <c>bvNone</c>(기본, 델파이는 <c>bvRaised</c>)은 테두리 없음, <c>bvRaised</c> 는
+    ///   테두리, <c>bvLowered</c> 는 위·왼쪽이 어두운 테두리, <c>bvSpace</c> 는 선 없이 자리만.
+    /// </summary>
+    /// <remarks>
+    ///   <c>BorderStyle</c> 도 같은 테두리를 켜고 끄므로 둘 다 정하면 나중 것이 이긴다. 색과 모서리는 <c>Border</c> 와
+    ///   스타일시트의 것이다.
+    /// </remarks>
+    property BevelOuter: TBevelCut read GetBevelOuter write SetBevelOuter stored IsBevelOuterStored default bvNone;
+    /// <summary>
+    ///   안쪽 베벨 — 바깥 테두리에서 <c>BorderWidth</c> 만큼 안에 한 줄 더. 기본 <c>bvNone</c>. 자식은 그 안에 놓인다.
+    /// </summary>
+    property BevelInner: TBevelCut read FBevelInner write SetBevelInner default bvNone;
     /// <summary>값만 보관한다 — 패널은 늘 통째로 다시 그린다(Direct2D).</summary>
     property FullRepaint: Boolean read FFullRepaint write FFullRepaint default True;
     /// <summary>값만 보관한다 — 델파이에서는 OLE 제자리 활성화 때 툴바 자리를 내주지 않는다는 표시다(플랫폼에 그 개념이 없다).</summary>
@@ -228,13 +253,16 @@ type
 
   [ComponentPlatforms(pfidWindows)]
   TPanel = class(TCustomPanel)
+  published
+    property BevelInner;
+    property BevelOuter;
+    property ShowCaption;
   end;
 
 implementation
 
 {$REGION 'uses'}
 uses
-  Vcl.Style,
   Vcl.Themes,
   Vcl.UIAProvider;
 {$ENDREGION}
@@ -252,10 +280,94 @@ begin
   FCaptionLayout := pclTop;
   FFullRepaint := True;
   FShowCaption := True;
+  FBevelOuter := bvRaised;
+  FBevelInner := bvNone;
   FUseThemeColor := True;
   inherited Color := Theme('bg');
   Width := 185;
   Height := 41;
+end;
+
+function TCustomPanel.GetBevelOuter: TBevelCut;
+begin
+  { 테두리는 다른 이름으로도 꺼진다: Border.Visible, BorderStyle }
+  Result := if Border.Visible then FBevelOuter else bvNone;
+end;
+
+procedure TCustomPanel.SetBevelOuter(AValue: TBevelCut);
+begin
+  if BevelOuter = AValue then
+  begin
+    Exit;
+  end;
+
+  if AValue <> bvNone then
+  begin
+    FBevelOuter := AValue;
+  end;
+  Border.Visible := AValue <> bvNone;
+  Invalidate;
+end;
+
+function TCustomPanel.IsBevelOuterStored: Boolean;
+begin
+  { bvNone 과 bvRaised 는 Border.Visible 로 적힌다 }
+  Result := Border.Visible and (FBevelOuter <> bvRaised);
+end;
+
+procedure TCustomPanel.SetBevelInner(AValue: TBevelCut);
+begin
+  if FBevelInner <> AValue then
+  begin
+    FBevelInner := AValue;
+    Realign;
+    Invalidate;
+  end;
+end;
+
+procedure TCustomPanel.AdjustClientRect(var Rect: TRect);
+begin
+  inherited;
+
+  if FBevelInner <> bvNone then
+  begin
+    Rect.Inflate(-1, -1);
+  end;
+end;
+
+procedure TCustomPanel.ShadeEdges(const ARect: TRect);
+begin
+  var LShade := Theme('text.secondary');
+  D2D.FillRect(System.Types.Rect(ARect.Left, ARect.Top, ARect.Right, ARect.Top + 1), LShade);
+  D2D.FillRect(System.Types.Rect(ARect.Left, ARect.Top + 1, ARect.Left + 1, ARect.Bottom), LShade);
+end;
+
+procedure TCustomPanel.DrawBorder(AState: TControlStyleState);
+begin
+  if not Border.Visible or (FBevelOuter <> bvSpace) then
+  begin
+    inherited;
+  end;
+
+  if Border.Visible and (FBevelOuter = bvLowered) and (Border.Shape <> bscRounded) then
+  begin
+    ShadeEdges(ClientRect);
+  end;
+
+  if FBevelInner in [bvLowered, bvRaised] then
+  begin
+    var LInner := ClientRect;
+    var LInset := BorderThickness + BorderWidth;
+    LInner.Inflate(-LInset, -LInset);
+    if (LInner.Width > 2) and (LInner.Height > 2) then
+    begin
+      D2D.DrawRect(LInner, if Border.Color <> clNone then Border.Color else Theme('border'));
+      if FBevelInner = bvLowered then
+      begin
+        ShadeEdges(LInner);
+      end;
+    end;
+  end;
 end;
 
 procedure TCustomPanel.CreateParams(var Params: TCreateParams);
@@ -274,7 +386,7 @@ begin
   DrawContainerFrame(D2D);
 
   { 캡션 텍스트 }
-  if FShowCaption and (FCaption <> '') then
+  if FShowCaption and (Caption <> '') then
   begin
     var LStyle := ResolvedStyle(ssNormal);
 
@@ -312,7 +424,7 @@ begin
       if FCaptionLayout in [pclTop, pclBottom] then
       begin
         var LBandPad := MulDiv(4, CurrentPPI, 96);
-        var LBandH := D2D.TextHeight(FCaption) + LBandPad * 2;
+        var LBandH := D2D.TextHeight(Caption) + LBandPad * 2;
 
         if FCaptionLayout = pclTop then
         begin
@@ -324,7 +436,7 @@ begin
         end;
       end;
 
-      D2D.DrawTextRect(LTextRect, FCaption, FCaptionAlignment, LCaptionColor, 1.0, LPad);
+      D2D.DrawTextRect(LTextRect, Caption, FCaptionAlignment, LCaptionColor, 1.0, LPad);
     end;
   end;
 
@@ -338,7 +450,6 @@ procedure TCustomPanel.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   Invalidate;
 end;
 
@@ -347,7 +458,7 @@ begin
   if FShowCaption <> AValue then
   begin
     FShowCaption := AValue;
-    if FCaption <> '' then
+    if Caption <> '' then
     begin
       Invalidate;
     end;
@@ -379,7 +490,7 @@ begin
   if FCaptionLayout <> AValue then
   begin
     FCaptionLayout := AValue;
-    if FCaption <> '' then
+    if Caption <> '' then
     begin
       Invalidate;
     end;
@@ -391,7 +502,7 @@ begin
   if FCaptionAlignment <> AValue then
   begin
     FCaptionAlignment := AValue;
-    if FCaption <> '' then
+    if Caption <> '' then
     begin
       Invalidate;
     end;

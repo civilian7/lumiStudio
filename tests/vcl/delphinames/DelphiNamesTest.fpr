@@ -14,11 +14,13 @@ uses
   UITypesLastTests,
   SystemNamesTests,
   SmallNamesTests,
+  StdMemberTests,
   ControlNamesTests,
   GraphicResourceTests,
   OldCallsTests,
   CheckBoxTests,
   BrushBitmapTests,
+  BrushColorTests,
   BitmapGroundTests,
   ModalEventTests,
   FormMonitorTests,
@@ -31,7 +33,8 @@ uses
   ThemeDrawTests,
   OverriddenDrawTests,
   GridEditorTests,
-  GridMovingTests;
+  GridMovingTests,
+  RecordFormsTests;
 {$ENDREGION}
 
 begin

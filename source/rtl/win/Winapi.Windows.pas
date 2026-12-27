@@ -266,9 +266,13 @@ const
   GMEM_SHARE = $2000;
   GMEM_LOWER = $1000;
 
-function CreateJobObject(lpJobAttributes: PSecurityAttributes; lpName: PWideChar): THandle; stdcall;
+function CreateJobObject(lpJobAttributes: PSecurityAttributes; lpName: PWideChar): THandle; overload; stdcall;
   external kernel32 name 'CreateJobObjectW';
-function CreateJobObjectW(lpJobAttributes: PSecurityAttributes; lpName: PWideChar): THandle; stdcall;
+function CreateJobObject(var lpJobAttributes: TSecurityAttributes; lpName: PWideChar): THandle; overload; stdcall;
+  external kernel32 name 'CreateJobObjectW';
+function CreateJobObjectW(lpJobAttributes: PSecurityAttributes; lpName: PWideChar): THandle; overload; stdcall;
+  external kernel32 name 'CreateJobObjectW';
+function CreateJobObjectW(var lpJobAttributes: TSecurityAttributes; lpName: PWideChar): THandle; overload; stdcall;
   external kernel32 name 'CreateJobObjectW';
 function AssignProcessToJobObject(hJob, hProcess: THandle): BOOL; stdcall; external kernel32 name 'AssignProcessToJobObject';
 function TerminateJobObject(hJob: THandle; uExitCode: UINT): BOOL; stdcall; external kernel32 name 'TerminateJobObject';

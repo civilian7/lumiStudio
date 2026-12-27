@@ -33,7 +33,7 @@ uses
   Winapi.Windows, Winapi.Messages, SysUtils, Classes, Types, Math, TypInfo,
   Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct2D, Win32.Graphics.Dxgi.Common, Vcl.Styles, Vcl.Base.Graphics,
   { after Vcl.Base.Graphics: TColor is Delphi's (BGR, system colors), not the platform's $RRGGBB }
-  System.UITypes, Vcl.Graphics, Vcl.CanvasFrame, Vcl.ActnList,
+  System.UITypes, Vcl.Graphics, Vcl.CanvasWalk, Vcl.CanvasFrame, Vcl.ActnList,
   export Vcl.Base.Controls;
 
 const
@@ -385,6 +385,8 @@ type
     function GetTextLen: Integer;
     { the caption into ABuffer (at most ASize - 1 characters and a #0); the count copied }
     function GetTextBuf(ABuffer: PChar; ASize: Integer): Integer;
+    { the caption, or an edit's text, from a #0 terminated string; nil: none }
+    procedure SetTextBuf(ABuffer: PChar);
     { controls measure in DIPs and the target scales: nothing to do }
     procedure ScaleForPPI(ANewPPI: Integer);
     procedure ScaleForCurrentDPI;
@@ -422,6 +424,9 @@ type
     function GetBiDiMode: TBiDiMode;
     procedure SetBiDiMode(AValue: TBiDiMode);
     property BiDiMode: TBiDiMode read GetBiDiMode write SetBiDiMode;
+    { Delphi's: BiDiMode is one of the right to left ones / is bdRightToLeft }
+    function IsRightToLeft: Boolean;
+    function UseRightToLeftAlignment: Boolean;
     { Delphi's: see the VCL surface's ControlState }
     function GetControlState: TControlState;
     procedure SetControlState(AValue: TControlState);
@@ -687,6 +692,9 @@ type
     property FollowingAction: Boolean read FFollowingAction;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     property ActionLink: TControlActionLink read FActionLink write FActionLink;
+    { the caption is another one, before CM_TEXTCHANGED tells so: for what is made of it elsewhere (a tab's width, a
+      title), also for a descendant that answers the message without inherited }
+    procedure CaptionChanged; virtual;
     { ---- the control's window, in VCL's terms ---- }
     procedure WndProc(var Message: TMessage); virtual;
     procedure CreateParams(var Params: TCreateParams); virtual;
@@ -797,6 +805,7 @@ type
   TCustomHintWindow = class(TCustomWinControl)
   private
     FOverlayHost: Vcl.Base.Controls.TWinControl;
+    FBackColor: TColor;
   protected
     procedure CreateParams(var Params: TCreateParams); override;
     procedure Paint; override;
@@ -816,6 +825,8 @@ type
     procedure ActivateHintData(ARect: TRect; const AHint: string; AData: TCustomData); virtual;
     { the rectangle (at 0, 0) AHint needs, at most AMaxWidth wide }
     function CalcHintRect(AMaxWidth: Integer; const AHint: string; AData: TCustomData): TRect; virtual;
+    { the back Application.HintColor or OnShowHint asked for; clInfoBk: none, the theme's }
+    property BackColor: TColor read FBackColor write FBackColor;
     { hide it and give up its window }
     procedure ReleaseHandle;
     function IsHintMsg(var Msg: TMsg): Boolean; virtual;
@@ -1336,11 +1347,34 @@ begin
   Result := 0;
   if (ABuffer = nil) or (ASize <= 0) then
     Exit;
+  { an edit answers itself }
+  if Perform(WM_GETTEXTLENGTH, 0, 0) > 0 then
+    Exit(Integer(Perform(WM_GETTEXT, WPARAM(ASize), LPARAM(ABuffer))));
   var Text := Caption;
   Result := Min(Length(Text), ASize - 1);
   if Result > 0 then
     Move(PChar(Text)^, ABuffer^, Result * SizeOf(Char));
   ABuffer[Result] := #0;
+end;
+
+procedure TControlHelper.SetTextBuf(ABuffer: PChar);
+begin
+  var Text := string(ABuffer);
+  { an edit answers the message (1); other controls have a caption }
+  if Perform(WM_SETTEXT, 0, LPARAM(PChar(Text))) = 0 then
+    Caption := Text;
+end;
+
+function TControlHelper.IsRightToLeft: Boolean;
+begin
+  Result := BiDiMode <> bdLeftToRight;
+end;
+
+function TControlHelper.UseRightToLeftAlignment: Boolean;
+begin
+  if Self is TCustomWinControl then
+    Exit(TCustomWinControl(Self).UseRightToLeftAlignment);
+  Result := BiDiMode = bdRightToLeft;
 end;
 
 procedure TControlHelper.ScaleForPPI(ANewPPI: Integer);
@@ -1826,7 +1860,9 @@ end;
 
 function TControlHelper.GetTextLen: Integer;
 begin
-  Result := Length(Caption);
+  Result := Integer(Perform(WM_GETTEXTLENGTH, 0, 0));
+  if Result <= 0 then
+    Result := Length(Caption);
 end;
 
 function TControlHelper.ContainsControl(AControl: Vcl.Base.Controls.TControl): Boolean;
@@ -2641,6 +2677,7 @@ constructor TCustomHintWindow.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   Color := clInfoBk;
+  FBackColor := clInfoBk;
   Font.Color := clInfoText;
 end;
 
@@ -2976,11 +3013,16 @@ begin
       Result := DefWindowProcW(FUtilityWindow, Msg, WParam, LParam);
 end;
 
+procedure TCustomWinControl.CaptionChanged;
+begin
+end;
+
 procedure TCustomWinControl.SetCaption(const AValue: TCaption);
 begin
   if FCaption <> AValue then
   begin
     FCaption := AValue;
+    CaptionChanged;
     Perform(CM_TEXTCHANGED, 0, 0);
     Invalidate;
   end;
@@ -3145,7 +3187,14 @@ begin
 end;
 
 
+{ nil: no Canvas yet }
+function GroundOfControl(AControl: Vcl.Base.Controls.TControl): TControlGround;
+begin
+  Result := if AControl is TCustomWinControl then TCustomWinControl(AControl).FCanvasGround else nil;
+end;
+
 initialization
+  ControlCanvasGround := GroundOfControl;
   Mouse := TMouse.Create;
   UnansweredTold := TStringList.Create;
   UnansweredTold.Sorted := True;

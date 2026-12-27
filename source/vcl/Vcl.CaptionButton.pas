@@ -84,8 +84,6 @@ type
     FAppIconBmp: ID2D1Bitmap;
     FAppIconHandle: HICON;
     FAppIconSize: Integer;
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <c>CMTextChanged</c> 뿐. }
-    FCaption: string;
     FDragging: Boolean;
     FDropdown: Boolean;
     FHover: Boolean;
@@ -323,8 +321,6 @@ end;
 procedure TCaptionBarButton.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
-
-  FCaption := Caption;
 
   { 글자가 곧 폭이다 — 다시 그린다. }
   Invalidate;
@@ -740,16 +736,16 @@ begin
     D2D.FillRect(ClientRect, GetHoverColor, LHoverAlpha);
   end;
 
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     D2D.SetFont(Font.Name, 9);
-    var LTextW := D2D.TextWidth(FCaption);
+    var LTextW := D2D.TextWidth(Caption);
     var LTotalW := LTextW;
     if FDropdown then
       Inc(LTotalW, MulDiv(12, CurrentPPI, 96));   { 아래 꺾쇠 자리(5+7)와 같은 배율 }
     LIconX := (Width - LTotalW) div 2;
-    LIconY := (Height - D2D.TextHeight(FCaption)) div 2;
-    D2D.DrawText(FCaption, LIconX, LIconY, GetIconColor);
+    LIconY := (Height - D2D.TextHeight(Caption)) div 2;
+    D2D.DrawText(Caption, LIconX, LIconY, GetIconColor);
 
     if FDropdown then
     begin
@@ -969,7 +965,7 @@ begin
     주의: 종류의 이름을 힌트에서 받지 않는다 — 앱 아이콘 버튼은 힌트가 없어 이름이 비었고, 힌트는 만든 때의 언어로 남는다.
     주의: 아이콘만 있는 사용자 정의 버튼(캡션·힌트 없음)은 아이콘 이름이라도 준다 — 호스트 버튼(TCaptionBar.UIAElements)과
     같은 순서다. 컴포넌트 이름은 UIA 쪽에서 「이름 없음」으로 걸러진다(TUIAProvider.RootName). }
-  Result := UIACaptionName(FCaption);
+  Result := UIACaptionName(Caption);
   if Result = '' then
   begin
     Result := KindName;

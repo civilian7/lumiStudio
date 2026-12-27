@@ -93,8 +93,6 @@ type
     FTickCount: Integer;
 
     { 장식 — TSlider 와 같은 어휘. Vcl.SliderDecor 가 렌더한다. }
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <c>CMTextChanged</c> 뿐. }
-    FCaption: string;
     FCaptionPos: TSliderCaptionPos;
     FLastThumb: TRangeThumb;   { ±버튼이 움직일 대상(마지막으로 만진 핸들) }
     FShowSpinButtons: Boolean;
@@ -388,7 +386,7 @@ end;
 function TRangeSlider.DecorParams: TSliderDecorParams;
 begin
   Result := Default(TSliderDecorParams);
-  Result.Caption := FCaption;
+  Result.Caption := Caption;
   Result.CaptionPos := FCaptionPos;
   Result.ShowValue := FShowValue;
   Result.ValueText := ValueText;
@@ -444,7 +442,6 @@ procedure TRangeSlider.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   Invalidate;
 end;
 

@@ -98,8 +98,6 @@ type
   private
     FActivePopup: TObject;
     FAliveFlag: PBoolean;    // DropDown 모달 루프 중 본체 파괴 감지용 스택 생존 플래그(nil=루프 밖)
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <c>CMTextChanged</c> 뿐. }
-    FCaption: string;
     FDroppedDown: Boolean;
     FIconName: string;
     FImageIndex: Integer;
@@ -1095,7 +1093,7 @@ begin
     { Images/ImageIndex 우선 — 유효하면 해당 아이콘을 직접 전달 }
     var LBtnIcon := ItemIcon(FImagesLink.Images, FImageIndex, FIconName);
     DrawButtonContent(D2D, LContentRect, bdIconText, ipLeft,
-      FIconName, FCaption, '',
+      FIconName, Caption, '',
       LIconSz, LGap, Rect(LPadH, LPadV, LPadH, LPadV), LFg, LFg,
       Font.Name, PickInt(LStyle.FontSize, Font.Size), LBtnIcon, False, False, Enabled);
 
@@ -1142,7 +1140,6 @@ procedure TCustomDropDownButton.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   Invalidate;
 end;
 
@@ -1172,7 +1169,7 @@ end;
 
 function TCustomDropDownButton.UIAName: string;
 begin
-  Result := UIACaptionName(FCaption);
+  Result := UIACaptionName(Caption);
   if Result = '' then
   begin
     Result := Hint;
@@ -1187,7 +1184,7 @@ end;
 function TCustomDropDownButton.UIAValue: string;
 begin
   // 현재 선택을 반영하는 캡션(파생이 DoContentCommit 에서 갱신).
-  Result := FCaption;
+  Result := Caption;
 end;
 
 function TCustomDropDownButton.UIAPatterns: TUIAPatterns;

@@ -283,6 +283,7 @@ type
     procedure HookParentForm;
     procedure UnhookParentForm;
   protected
+    procedure FontApplied; override;
     /// <summary>
     ///   마우스가 이 컨트롤 위에 있으면 휠을 자신에게 돌린다. 처리했으면 True.
     ///   폼 훅(TFormWheelHook)이 등록된 터미널들을 돌며 호출한다.
@@ -306,7 +307,6 @@ type
     { 창 없는 플랫폼: 자기 창의 WM_PAINT 대신 기반이 비트맵 캔버스로 부른다(PaintsWithGdi) }
     procedure Paint; override;
     function PaintsWithGdi: Boolean; override;
-    procedure CMFontChanged(var AMessage: TMessage); message CM_FONTCHANGED;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -1106,7 +1106,7 @@ begin
     rata_session_resize(FSession, LCols, LRows);
 end;
 
-procedure TTerminal.CMFontChanged(var AMessage: TMessage);
+procedure TTerminal.FontApplied;
 begin
   inherited;
   UpdateCellSize;

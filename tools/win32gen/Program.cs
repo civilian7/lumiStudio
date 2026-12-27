@@ -265,11 +265,11 @@ sealed class Config
     /// The type a constant of a metadata type is given instead (NTSTATUS -> Cardinal: Delphi's STATUS_* and
     /// EXCEPTION_* are DWORD, so they compare with a DWORD code); a negative value is written as its bits.
     public Dictionary<string, string> ConstantTypes { get; set; } = new();
-    /// A form of a function Delphi's Winapi.Windows declares beside the SDK's, with a parameter of another type:
-    /// function -> { parameter: type } (EnumFonts' lParam as a pointer, its lpszData: PChar). Made of the pointer
-    /// form, under the function's W name and its unsuffixed one.
-    /// A type with "const" before it is a parameter by reference (EnumEnhMetaFile's lpRect: "const TRect").
-    public Dictionary<string, Dictionary<string, string>> DelphiParamTypes { get; set; } = new();
+    /// Forms of a function Delphi's Winapi.Windows declares beside the SDK's, with parameters of another type:
+    /// function -> [ { parameter: type } ] (EnumFonts' lParam as a pointer, its lpszData: PChar). Each is made of the
+    /// pointer form, under the function's W name and its unsuffixed one.
+    /// A type with "const" or "var" before it is a parameter by reference (EnumEnhMetaFile's lpRect: "const TRect").
+    public Dictionary<string, List<Dictionary<string, string>>> DelphiParamTypes { get; set; } = new();
     /// C's structure tags as Delphi's Winapi units declare them (tagENHMETARECORD, beside ENHMETARECORD and
     /// TEnhMetaRecord). The structure is the one named without "tag"; another one is written behind an equals sign
     /// ("tagEMRSETCOLORSPACE=EMRSELECTCOLORSPACE").
@@ -943,9 +943,9 @@ sealed class Gen
             if (paramTypes != null && p.HasValue && paramTypes.TryGetValue(R.GetString(p.Value.Name), out var givenType))
             {
                 // constref: a record by its address, whatever its size
-                bool byReference = givenType.StartsWith("const ");
-                list.Add((byReference ? "constref " : "") + ParamName(R.GetString(p.Value.Name), used) + ": "
-                    + (byReference ? givenType["const ".Length..] : givenType));
+                var space = givenType.IndexOf(' ');
+                var way = space < 0 ? "" : givenType[..space] == "const" ? "constref " : givenType[..space] + " ";
+                list.Add(way + ParamName(R.GetString(p.Value.Name), used) + ": " + givenType[(space + 1)..]);
             }
             else if (pointerForm && IsDelegate(sig.ParameterTypes[i]))
                 list.Add(ParamName(p.HasValue ? R.GetString(p.Value.Name) : "p" + i, used) + ": Pointer");
@@ -1732,6 +1732,15 @@ sealed class Gen
             else
                 d.Aliases.Add((plain, $"  {plain} = {wide};", new()));
         }
+        List<Dictionary<string, string>> ListedForms(MethodDefinition md)
+        {
+            var listed = R.GetString(md.Name);
+            if (C.DelphiParamTypes.TryGetValue(listed, out var given)) return given;
+            return IsAnsi(md) && listed.EndsWith('A') && C.DelphiParamTypes.TryGetValue(listed[..^1] + "W", out var wide)
+                ? wide.ConvertAll(f => f.ToDictionary(p => p.Key,
+                    p => Regex.Replace(p.Value.Replace("PWideChar", "PAnsiChar"), "(?<=[A-Z])W$", "A")))
+                : null;
+        }
         // the function and, when it differs, Delphi's form beside it (both overload: this unit's name hides the
         // namespace unit's)
         void Both(string declName, MethodDefinition md, MethodSignature<Ty> sig, string tail)
@@ -1758,13 +1767,9 @@ sealed class Gen
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var forms = new List<string> { plainSig, delphiSig, delphiNilSig, pointerSig, mixedSig, mixedNilSig };
             // (listed for the W function: the A one beside it has the form too, with its characters)
-            var listed = R.GetString(md.Name);
-            if (!C.DelphiParamTypes.TryGetValue(listed, out var given) && IsAnsi(md) && listed.EndsWith('A')
-                && C.DelphiParamTypes.TryGetValue(listed[..^1] + "W", out var wide))
-                given = wide.ToDictionary(p => p.Key, p => p.Value.Replace("PWideChar", "PAnsiChar"));
-            if (given != null)
+            foreach (var types in ListedForms(md) ?? new())
             {
-                pointerForm = true; paramTypes = given;
+                pointerForm = true; paramTypes = types;
                 forms.Add(Signature(md, sig, d.Name, false, out _, d.Uses));
                 pointerForm = false; paramTypes = null;
             }
@@ -1802,7 +1807,8 @@ sealed class Gen
             pointerForm = true;
             var pointerSig = Signature(md, sig, d.Name, false, out _, new HashSet<string>());
             pointerForm = false;
-            if ((NoDefaults(plainSig) == NoDefaults(delphiSig) && NoDefaults(plainSig) == NoDefaults(pointerSig) && !constNames.Contains(name))
+            if ((NoDefaults(plainSig) == NoDefaults(delphiSig) && NoDefaults(plainSig) == NoDefaults(pointerSig) && !constNames.Contains(name)
+                && ListedForms(md) == null)
                 || d.Idents.Contains(name)) continue;
             if (constNames.Contains(name)) report.AppendLine($"delphi: {name} declared again (a constant of that name hides it)");
             d.Idents.Add(name);
@@ -1823,7 +1829,8 @@ sealed class Gen
                 pointerForm = true;
                 var wPointer = Signature(md, md.DecodeSignature(M.P, null), d.Name, false, out _, new HashSet<string>());
                 pointerForm = false;
-                if (!(NoDefaults(wSig) == NoDefaults(wDelphi) && NoDefaults(wSig) == NoDefaults(wPointer)) && !d.Idents.Contains(name))
+                if ((ListedForms(md) != null || !(NoDefaults(wSig) == NoDefaults(wDelphi) && NoDefaults(wSig) == NoDefaults(wPointer)))
+                    && !d.Idents.Contains(name))
                 {
                     d.Idents.Add(name);
                     Both(name, md, md.DecodeSignature(M.P, null), "stdcall; " + External(md));

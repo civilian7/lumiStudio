@@ -64,6 +64,7 @@ type
     FMin: Integer;
     FOrientation: TUpDownOrientation;
     FPosition: Integer;
+    FThousands: Boolean;
     FWrap: Boolean;
 
     FOnChanging: TNotifyEvent;
@@ -79,6 +80,9 @@ type
     procedure SetMin(AValue: Integer);
     procedure SetOrientation(AValue: TUpDownOrientation);
     procedure SetPosition(AValue: Integer);
+    procedure SetThousands(AValue: Boolean);
+    /// <summary>붙인 컨트롤에 적는 글.</summary>
+    function  PositionText: string;
     /// <summary>Associate 유무로 탭 스톱을 정한다(<see cref="SetAssociate"/> 주석 참조).</summary>
     procedure UpdateTabStop;
   protected
@@ -159,6 +163,12 @@ type
     property Orientation: TUpDownOrientation read FOrientation write SetOrientation default udoVertical;
     /// <summary>현재 값. 범위를 벗어나면 잘립니다.</summary>
     property Position: Integer read FPosition write SetPosition default 0;
+    /// <summary>붙인 컨트롤에 적는 값을 세 자리마다 끊을지(<c>1,234</c>). 기본 False.</summary>
+    /// <remarks>
+    ///   주의: 델파이의 기본은 True 다. 여기서는 정하지 않은 폼의 글이 달라지지 않게 False 다. 구분 기호는
+    ///   <c>FormatSettings.ThousandSeparator</c> 이고, 칸의 글을 읽을 때는 이 값과 관계없이 받아들인다.
+    /// </remarks>
+    property Thousands: Boolean read FThousands write SetThousands default False;
     /// <summary>끝에서 반대쪽으로 넘어갈지(기본 False).</summary>
     property Wrap: Boolean read FWrap write FWrap default False;
 
@@ -309,7 +319,38 @@ begin
   { 텍스트를 가진 컨트롤이면 값을 그대로 적어 준다 — VCL TUpDown 과 같은 동작. }
   if FAssociate.GetTextLen >= 0 then
   begin
-    FAssociate.Perform(WM_SETTEXT, 0, NativeInt(PChar(IntToStr(FPosition))));
+    var LText := PositionText;
+    FAssociate.Perform(WM_SETTEXT, 0, NativeInt(PChar(LText)));
+  end;
+end;
+
+function TCustomUpDown.PositionText: string;
+begin
+  Result := IntToStr(FPosition);
+  if not FThousands or (FormatSettings.ThousandSeparator = #0) then
+  begin
+    Exit;
+  end;
+
+  var LFirst := if FPosition < 0 then 2 else 1;
+  var LPlace := Length(Result) - 2;
+  while LPlace > LFirst do
+  begin
+    Insert(FormatSettings.ThousandSeparator, Result, LPlace);
+    Dec(LPlace, 3);
+  end;
+end;
+
+procedure TCustomUpDown.SetThousands(AValue: Boolean);
+begin
+  if FThousands <> AValue then
+  begin
+    FThousands := AValue;
+    { 읽는 동안에는 자리만 맞춘다: 칸의 글은 값이 정해진 뒤의 것이다 }
+    if not (csLoading in ComponentState) then
+    begin
+      PushAssociate;
+    end;
   end;
 end;
 
@@ -403,6 +444,11 @@ begin
     begin
       SetLength(LText, LLen + 1);
       SetLength(LText, FAssociate.GetTextBuf(PChar(LText), LLen + 1));
+    end;
+
+    if FormatSettings.ThousandSeparator <> #0 then
+    begin
+      LText := StringReplace(LText, FormatSettings.ThousandSeparator, '', [rfReplaceAll]);
     end;
 
     var LTyped: Integer;

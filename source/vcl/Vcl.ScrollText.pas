@@ -89,8 +89,8 @@ type
     /// <summary>가로 방향용 — 모든 줄을 공백 하나로 이어붙인 한 줄.</summary>
     function  BuildHorizontalText: string;
     /// <summary>폰트 변경 시 콘텐츠 폭/줄높이가 달라지므로 애니메이션을 다시 건다.</summary>
-    procedure CMFontChanged(var AMsg: TMessage); message CM_FONTCHANGED;
   protected
+    procedure MetricsChanged; override;
     procedure Resize; override;
   private
     /// <summary>현재 폰트·DPI 기준으로 한 바퀴 길이(px)를 계산한다. 콘텐츠가 없으면 0.</summary>
@@ -262,7 +262,7 @@ begin
   Result := Result.Trim;
 end;
 
-procedure TScrollText.CMFontChanged(var AMsg: TMessage);
+procedure TScrollText.MetricsChanged;
 begin
   inherited;
 

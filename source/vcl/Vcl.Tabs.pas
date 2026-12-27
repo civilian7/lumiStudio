@@ -113,10 +113,10 @@ type
     ///   가리기만 한다.
     /// </remarks>
     procedure UpdateHotHint;
-    procedure CMFontChanged(var AMsg: TMessage); message CM_FONTCHANGED;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     function  IsItemsStored: Boolean;
   protected
+    procedure MetricsChanged; override;
     /// <summary>디자인 중 그 점의 탭.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
     /// <summary>디자인 중 탭을 누르면 그것으로 넘긴다.</summary>
@@ -830,7 +830,7 @@ begin
   end;
 end;
 
-procedure TTabSet.CMFontChanged(var AMsg: TMessage);
+procedure TTabSet.MetricsChanged;
 begin
   inherited;
   CalcTabWidths;

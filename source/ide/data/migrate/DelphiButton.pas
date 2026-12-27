@@ -67,7 +67,7 @@ type
 implementation
 
 uses
-  System.Math, Vcl.Menus, Vcl.Themes;
+  System.Math, System.Utils, Vcl.Themes;
 
 constructor TBitBtn.Create(AOwner: TComponent);
 begin
@@ -244,7 +244,10 @@ begin
   var Style := ResolvedStyle(ButtonState);
   D2D.SetFont(Font.Name, Font.Size, fsBold in Font.Style, fsItalic in Font.Style);
   StyleApplyFont(Style);
-  var CaptionWidth := if Caption = '' then 0 else D2D.TextWidth(StripHotkey(Caption)) + 2;
+  { as the button shows it: with the letter of "확인(&O)" }
+  var HotkeyAt, HotkeyLength: Integer;
+  var CaptionWidth := if Caption = '' then 0
+    else D2D.TextWidth(StripAccelKeepMnemonic(Caption, HotkeyAt, HotkeyLength)) + 2;
   var CaptionHeight := if Caption = '' then 0 else D2D.TextHeight(Caption);
 
   { along the way picture and caption are lined up }
