@@ -2585,6 +2585,19 @@ begin
     Result := TParamValue.FromFloat(AName, Double(AValue));
 end;
 
+// TFMTBCDField 의 셀 값(메모리에는 1234.5 꼴의 글로 있다) → 파라미터. 글로 보내면 서버가 제 언어 설정으로 읽는
+//   수가 있어(Oracle 은 소수점이 쉼표일 수 있다) 십진수로 보낸다. SQLite 에는 십진수가 없다: 글이면 TEXT 열은 모든
+//   자리를 지키고 숫자 열은 스스로 수로 바꾼다. 행을 쓰고 찾는 문장에만 쓸 것 - 식에서는 글이 수보다 늘 크다.
+function BigNumberParam(const AName: string; const AValue: Variant; ADriver: TDatabaseDriver): TParamValue;
+begin
+  var LText := if VarIsFMTBcd(AValue) then string(BCDToStr(VarToBCD(AValue), TFormatSettings.Invariant)) else VarToStr(AValue);
+  var LNumber: TDecimalNumber;
+  if (ADriver <> dbSQLite) and TryParseDecimal(LText, LNumber) then
+    Result := TParamValue.FromDecimal(AName, LText)
+  else
+    Result := TParamValue.FromText(AName, LText);
+end;
+
 // 실수·통화 필드의 값. 버퍼가 Double 이라 담지 못한 소수는 AsCurrency 만 안다.
 function RealFieldParam(const AName: string; AField: TField): TParamValue;
 begin
@@ -3045,6 +3058,8 @@ function TCustomQuery.CustomModifySQL(ASQL: TStrings; const ADelta: TDeltaRecord
           AParams[LIndex] := TParamValue.FromInt(AParamName, Int64(VarAsType(AValue, varInt64)));
         ftFloat, ftCurrency, ftBCD:
           AParams[LIndex] := NumberParam(AParamName, AValue);
+        ftFMTBcd:
+          AParams[LIndex] := BigNumberParam(AParamName, AValue, FConnection.Driver);
         ftBoolean:
           AParams[LIndex] := TParamValue.FromBool(AParamName, Boolean(AValue));
         ftDate, ftTime, ftDateTime, ftTimeStamp:
@@ -4362,6 +4377,8 @@ var
           LParams[High(LParams)] := TParamValue.FromInt(LPName, Int64(VarAsType(AValue, varInt64)));
         ftFloat, ftCurrency, ftBCD:
           LParams[High(LParams)] := NumberParam(LPName, AValue);
+        ftFMTBcd:
+          LParams[High(LParams)] := BigNumberParam(LPName, AValue, FConnection.Driver);
         ftBoolean:
           LParams[High(LParams)] := TParamValue.FromBool(LPName, Boolean(AValue));
         ftDate, ftTime, ftDateTime, ftTimeStamp:
@@ -5235,6 +5252,8 @@ begin
         LParams[High(LParams)] := TParamValue.FromInt(LPName, Int64(VarAsType(LKeyVal, varInt64)));
       ftFloat, ftCurrency, ftBCD:
         LParams[High(LParams)] := NumberParam(LPName, LKeyVal);
+      ftFMTBcd:
+        LParams[High(LParams)] := BigNumberParam(LPName, LKeyVal, FConnection.Driver);
       ftBoolean:
         LParams[High(LParams)] := TParamValue.FromBool(LPName, Boolean(LKeyVal));
       ftDate, ftTime, ftDateTime, ftTimeStamp:

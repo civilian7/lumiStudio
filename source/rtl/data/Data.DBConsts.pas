@@ -131,6 +131,9 @@ Resourcestring
   SLogParamValue              = 'Parameter "%s" value : "%s"';
   SFieldError                 = 'Field "%s" error: ';
   SInvalidVariant             = 'Invalid variant value';
+  SNumberTooLong              = '%s has too many digits for a BCD value';
+  SNotANumber                 = '"%s" is not a number';
+  SDecimalNotHeld             = '%s has more digits than the field holds';
 
 Implementation
 

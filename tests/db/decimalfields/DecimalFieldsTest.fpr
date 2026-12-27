@@ -1,0 +1,16 @@
+program DecimalFieldsTest;
+
+{ TDecimal in fields and parameters: AsDecimal keeps every digit or raises.
+  No server is needed. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  AsDecimalTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

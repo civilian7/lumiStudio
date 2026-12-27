@@ -134,25 +134,18 @@ function DecimalToBcd(const AValue: TDecimal): TBcd;
 
 implementation
 
-resourcestring
-  SDbNumberTooLong = '%s has too many digits for a BCD value';
-
 type
   { protected 메서드를 부르는 자리 }
   TNumberEditAccess = class(TCustomNumberEdit);
 
 function BcdToDecimal(const AValue: TBcd): TDecimal;
 begin
-  Result := TDecimal.Parse(string(BCDToStr(AValue, TFormatSettings.Invariant)));
+  Result := Data.DB.BcdToDecimal(AValue);
 end;
 
 function DecimalToBcd(const AValue: TDecimal): TBcd;
 begin
-  if (AValue.IntegerDigits + AValue.Decimals > MaxFMTBcdFractionSize) or
-    not TryStrToBCD(AValue.ToString, Result, TFormatSettings.Invariant) then
-  begin
-    raise ERangeError.CreateFmt(SDbNumberTooLong, [AValue.ToString]);
-  end;
+  Result := Data.DB.DecimalToBcd(AValue);
 end;
 
 { 필드의 값. 글 필드가 수가 아니면 False. }
@@ -160,30 +153,9 @@ function ReadField(AField: TField; out AValue: TDecimal): Boolean;
 begin
   Result := True;
 
-  if (AField is TLongintField) or (AField is TLargeintField) or (AField is TLongWordField) then
-  begin
-    AValue := AField.AsLargeInt;
-  end
-  else
-  if AField is TBCDField then
-  begin
-    AValue := AField.AsCurrency;
-  end
-  else
-  if AField is TFMTBCDField then
-  begin
-    AValue := BcdToDecimal(AField.AsBCD);
-  end
-  else
-  if AField is TSingleField then
-  begin
-    { Single 은 일곱 자리다 — 0.1 을 Double 로 옮기면 0.100000001490116 이 된다 }
-    AValue := TDecimal.FromDouble(AField.AsFloat, 7);
-  end
-  else
   if AField is TNumericField then
   begin
-    AValue := AField.AsFloat;
+    AValue := AField.AsDecimal;
   end
   else
   begin
@@ -194,24 +166,9 @@ end;
 
 procedure WriteField(AField: TField; const AValue: TDecimal);
 begin
-  if (AField is TLongintField) or (AField is TLargeintField) or (AField is TLongWordField) then
-  begin
-    AField.AsLargeInt := AValue.ToInt64;
-  end
-  else
-  if AField is TBCDField then
-  begin
-    AField.AsCurrency := AValue.ToCurrency;
-  end
-  else
-  if AField is TFMTBCDField then
-  begin
-    AField.AsBCD := DecimalToBcd(AValue);
-  end
-  else
   if AField is TNumericField then
   begin
-    AField.AsFloat := AValue.ToDouble;
+    AField.AsDecimal := AValue;
   end
   else
   begin

@@ -18,7 +18,7 @@ unit Data.DB;
 
 interface
 
-uses Classes,SysUtils,Variants,FmtBCD,MaskUtils,System.Generics.Collections;
+uses Classes,SysUtils,Variants,FmtBCD,MaskUtils,System.Generics.Collections,System.Decimals;
 
 const
 
@@ -344,6 +344,8 @@ type
     procedure CalcLookupValue;
   protected
     function AccessError(const TypeName: string): EDatabaseError;
+    { AValue is not one this field can hold }
+    procedure DecimalError(const AValue: TDecimal);
     procedure CheckInactive;
     class procedure CheckTypeSize(AValue: Longint); virtual;
     procedure Change; virtual;
@@ -355,6 +357,7 @@ type
     function GetAsBytes: TBytes; virtual;
     function GetAsCurrency: Currency; virtual;
     function GetAsDateTime: TDateTime; virtual;
+    function GetAsDecimal: TDecimal; virtual;
     function GetAsExtended: Extended; virtual;
     function GetAsFloat: Double; virtual;
     function GetAsLargeInt: Largeint; virtual;
@@ -388,6 +391,7 @@ type
     procedure SetAsBytes(const AValue: TBytes); virtual;
     procedure SetAsCurrency(AValue: Currency); virtual;
     procedure SetAsDateTime(AValue: TDateTime); virtual;
+    procedure SetAsDecimal(const AValue: TDecimal); virtual;
     procedure SetAsExtended(AValue: Extended); virtual;
     procedure SetAsFloat(AValue: Double); virtual;
     procedure SetAsLargeInt(AValue: Largeint); virtual;
@@ -430,6 +434,12 @@ type
     property AsBytes: TBytes read GetAsBytes write SetAsBytes;
     property AsCurrency: Currency read GetAsCurrency write SetAsCurrency;
     property AsDateTime: TDateTime read GetAsDateTime write SetAsDateTime;
+    { The number itself, with no Double or Currency on the way; null is 0. Writing raises an EDatabaseError when the
+      field cannot hold the number as it is: a whole number field a fraction, a TBCDField a fifth decimal, a TFloatField
+      more digits than a Double and a Currency have, a text field a number longer than its Size. A text is read as
+      1234.5 first, then in the locale's way; written always as 1234.5. Fields that are no number (dates, Booleans,
+      BLOBs) have none. }
+    property AsDecimal: TDecimal read GetAsDecimal write SetAsDecimal;
     property AsExtended: Extended read GetAsExtended write SetAsExtended;
     property AsFloat: Double read GetAsFloat write SetAsFloat;
     property AsLongint: Longint read GetAsLongint write SetAsLongint;
@@ -505,6 +515,8 @@ type
     FFixedChar     : boolean;
     FTransliterate : Boolean;
   protected
+    function GetAsDecimal: TDecimal; override;
+    procedure SetAsDecimal(const AValue: TDecimal); override;
     class procedure CheckTypeSize(AValue: Longint); override;
     function GetAsBoolean: Boolean; override;
     function GetAsCurrency: Currency; override;
@@ -607,6 +619,8 @@ type
     Procedure SetMinValue (AValue : longint);
     Procedure SetMaxValue (AValue : longint);
   protected
+    function GetAsDecimal: TDecimal; override;
+    procedure SetAsDecimal(const AValue: TDecimal); override;
     function GetAsFloat: Double; override;
     function GetAsInteger: Longint; override;
     function GetAsLongWord: LongWord; override;
@@ -686,6 +700,8 @@ type
     Procedure SetMinValue (AValue : LongWord);
     Procedure SetMaxValue (AValue : LongWord);
   protected
+    function GetAsDecimal: TDecimal; override;
+    procedure SetAsDecimal(const AValue: TDecimal); override;
     function GetAsFloat: Double; override;
     function GetAsInteger: Longint; override;
     function GetAsLargeInt: Largeint; override;
@@ -721,6 +737,8 @@ type
     Procedure SetMinValue (AValue : Largeint);
     Procedure SetMaxValue (AValue : Largeint);
   protected
+    function GetAsDecimal: TDecimal; override;
+    procedure SetAsDecimal(const AValue: TDecimal); override;
     function GetAsFloat: Double; override;
     function GetAsInteger: Longint; override;
     function GetAsLargeInt: Largeint; override;
@@ -756,6 +774,8 @@ type
     procedure SetCurrency(const AValue: Boolean);
     procedure SetPrecision(const AValue: Longint);
   protected
+    function GetAsDecimal: TDecimal; override;
+    procedure SetAsDecimal(const AValue: TDecimal); override;
     function GetAsBCD: TBCD; override;
     function GetAsCurrency: System.Currency; override;
     function GetAsFloat: Double; override;
@@ -805,6 +825,8 @@ type
     FPrecision: Longint;
     procedure SetPrecision(const AValue: Longint);
   protected
+    function GetAsDecimal: TDecimal; override;
+    procedure SetAsDecimal(const AValue: TDecimal); override;
     function GetAsBCD: TBCD; override;
     function GetAsExtended: Extended; override;
     function GetAsFloat: Double; override;
@@ -844,6 +866,8 @@ type
     FPrecision: Longint;
     procedure SetPrecision(const AValue: Longint);
   protected
+    function GetAsDecimal: TDecimal; override;
+    procedure SetAsDecimal(const AValue: TDecimal); override;
     function GetAsBCD: TBCD; override;
     function GetAsSingle: Single; override;
     function GetAsFloat: Double; override;
@@ -989,6 +1013,8 @@ type
     FPrecision  : Longint;
     FCurrency   : boolean;
   protected
+    function GetAsDecimal: TDecimal; override;
+    procedure SetAsDecimal(const AValue: TDecimal); override;
     class procedure CheckTypeSize(AValue: Longint); override;
     function GetAsBCD: TBCD; override;
     function GetAsCurrency: Currency; override;
@@ -1031,6 +1057,8 @@ type
     procedure SetMaxValue(const AValue: string);
     procedure SetMinValue(const AValue: string);
   protected
+    function GetAsDecimal: TDecimal; override;
+    procedure SetAsDecimal(const AValue: TDecimal); override;
     class procedure CheckTypeSize(AValue: Longint); override;
     function GetAsBCD: TBCD; override;
     function GetAsCurrency: Currency; override;
@@ -1119,6 +1147,8 @@ type
   private
     FCodePage: TSystemCodePage;
   protected
+    function GetAsDecimal: TDecimal; override;
+    procedure SetAsDecimal(const AValue: TDecimal); override;
 {$IF SIZEOF(Char)=2}
     function GetAsVariant: Variant; override;
 {$ENDIF}
@@ -1139,6 +1169,8 @@ type
 
   TWideMemoField = class(TBlobField)
   protected
+    function GetAsDecimal: TDecimal; override;
+    procedure SetAsDecimal(const AValue: TDecimal); override;
     function GetAsVariant: Variant; override;
     procedure SetVarValue(const AValue: Variant); override;
     function GetAsString: string; override;
@@ -1427,6 +1459,7 @@ type
     Function GetAsBytes: TBytes;
     Function GetAsCurrency: Currency;
     Function GetAsDateTime: TDateTime;
+    Function GetAsDecimal: TDecimal;
     Function GetAsFloat: Double;
     Function GetAsInteger: Longint;
     Function GetAsLargeInt: LargeInt;
@@ -1451,6 +1484,7 @@ type
     Procedure SetAsCurrency(const AValue: Currency);
     Procedure SetAsDate(const AValue: TDateTime);
     Procedure SetAsDateTime(const AValue: TDateTime);
+    Procedure SetAsDecimal(const AValue: TDecimal);
     Procedure SetAsFloat(const AValue: Double);
     Procedure SetAsInteger(AValue: Longint);
     Procedure SetAsLargeInt(AValue: LargeInt);
@@ -1493,6 +1527,9 @@ type
     Property AsCurrency : Currency read GetAsCurrency write SetAsCurrency;
     Property AsDate : TDateTime read GetAsDateTime write SetAsDate;
     Property AsDateTime : TDateTime read GetAsDateTime write SetAsDateTime;
+    { The number itself, to the last digit (up to 64): the parameter is an ftFMTBcd. AsCurrency and AsBCD keep four
+      decimals, AsFloat about 15 digits. Null is 0. }
+    Property AsDecimal : TDecimal read GetAsDecimal write SetAsDecimal;
     Property AsFloat : Double read GetAsFloat write SetAsFloat;
     Property AsInteger : LongInt read GetAsInteger write SetAsInteger;
     Property AsLargeInt : LargeInt read GetAsLargeInt write SetAsLargeInt;
@@ -2470,6 +2507,16 @@ function SkipComments(var p: PChar; EscapeSlash, EscapeRepeat : Boolean) : boole
 
 operator Enumerator(ADataSet: TDataSet): TDataSetEnumerator;
 
+{ A BCD number as a TDecimal, exactly }
+function BcdToDecimal(const AValue: TBCD): TDecimal;
+{ A TDecimal as a BCD number, exactly; an ERangeError when it has more than 64 digits }
+function DecimalToBcd(const AValue: TDecimal): TBCD;
+{ A Double as the number it stands for: the amount when it is the Double of one (922337203685.4775), a whole number to its
+  last digit, else 15 digits, so that 0.1 + 0.2 is 0.3 }
+function FloatToDecimal(const AValue: Double): TDecimal;
+{ A number of any type, or a text that is one }
+function VarToDecimal(const AValue: Variant): TDecimal;
+
 implementation
 
 uses DBConsts,SysConst,typinfo;
@@ -2477,6 +2524,71 @@ uses DBConsts,SysConst,typinfo;
 { ---------------------------------------------------------------------
     Auxiliary functions
   ---------------------------------------------------------------------}
+
+function BcdToDecimal(const AValue: TBCD): TDecimal;
+begin
+  Result := TDecimal.Parse(string(BCDToStr(AValue, TFormatSettings.Invariant)));
+end;
+
+function DecimalToBcd(const AValue: TDecimal): TBCD;
+begin
+  if (AValue.IntegerDigits + AValue.Decimals > MaxFMTBcdFractionSize) or
+    not TryStrToBCD(AValue.ToString, Result, TFormatSettings.Invariant) then
+    raise ERangeError.CreateFmt(SNumberTooLong, [AValue.ToString]);
+end;
+
+function FloatToDecimal(const AValue: Double): TDecimal;
+const
+  { up to here every whole number is a Double }
+  LastWhole = 9007199254740992.0;
+var
+  Amount: Currency;
+begin
+  if (Abs(AValue) <= LastWhole) and (Frac(AValue) = 0) then
+    Result := Trunc(AValue)
+  else if TryFloatToCurr(AValue, Amount) and (CurrToFloat(Amount) = AValue) then
+    Result := Amount
+  else
+    Result := TDecimal.FromDouble(AValue);
+end;
+
+{ as FloatToDecimal, with the 7 digits of a Single: its 0.1 is 0.1, not 0.100000001490116 }
+function SingleToDecimal(const AValue: Single): TDecimal;
+const
+  LastWhole = 16777216.0;
+begin
+  if (Abs(AValue) <= LastWhole) and (Frac(AValue) = 0) then
+    Result := Trunc(AValue)
+  else
+    Result := TDecimal.FromDouble(AValue, 7);
+end;
+
+function TryTextToDecimal(const AText: string; out AValue: TDecimal): Boolean;
+begin
+  Result := TDecimal.TryParse(Trim(AText), AValue) or TDecimal.TryParse(AText, AValue, DefaultFormatSettings);
+end;
+
+function VarToDecimal(const AValue: Variant): TDecimal;
+begin
+  if VarIsFmtBCD(AValue) then
+    Exit(BcdToDecimal(VarToBCD(AValue)));
+
+  case VarType(AValue) of
+    varCurrency:
+      Result := TVarData(AValue).VCurrency;
+    varDouble:
+      Result := FloatToDecimal(TVarData(AValue).VDouble);
+    varSingle:
+      Result := SingleToDecimal(TVarData(AValue).VSingle);
+    varUInt64:
+      Result := TVarData(AValue).VQWord;
+    varShortInt, varSmallint, varInteger, varInt64, varByte, varWord, varLongWord:
+      Result := Int64(AValue);
+  else
+    if not VarIsStr(AValue) or not TryTextToDecimal(VarToStr(AValue), Result) then
+      raise EConvertError.CreateFmt(SNotANumber, [VarToStr(AValue)]);
+  end;
+end;
 
 Procedure DatabaseError (Const Msg : String);
 
@@ -6012,6 +6124,7 @@ end;
 
 Const
   SBCD = 'BCD';
+  SDecimal = 'Decimal';
   SBoolean = 'Boolean';
   SDateTime = 'TDateTime';
   SFloat = 'Float';
@@ -6167,6 +6280,21 @@ end;
 function TField.GetAsBCD: TBCD;
 begin
   raise AccessError(SBCD);
+end;
+
+function TField.GetAsDecimal: TDecimal;
+begin
+  raise AccessError(SDecimal);
+end;
+
+procedure TField.SetAsDecimal(const AValue: TDecimal);
+begin
+  raise AccessError(SDecimal);
+end;
+
+procedure TField.DecimalError(const AValue: TDecimal);
+begin
+  DatabaseErrorFmt(SFieldError + SDecimalNotHeld, [DisplayName, AValue.ToString]);
 end;
 
 function TField.GetAsBoolean: Boolean;
@@ -7135,6 +7263,31 @@ begin
 end;
 
 
+{ A field that keeps a number as a text: AField's, '' and no number an EConvertError. }
+function TextFieldDecimal(AField: TField): TDecimal;
+begin
+  if AField.IsNull then
+    Exit(0);
+  var Text := AField.AsString;
+  if not TryTextToDecimal(Text, Result) then
+    raise EConvertError.CreateFmt(SFieldError + SNotANumber, [AField.DisplayName, Text]);
+end;
+
+function TStringField.GetAsDecimal: TDecimal;
+begin
+  Result := TextFieldDecimal(Self);
+end;
+
+procedure TStringField.SetAsDecimal(const AValue: TDecimal);
+begin
+  { cut at Size it would be another number }
+  var Text := AValue.ToString;
+  if Length(Text) > Size then
+    DecimalError(AValue);
+  SetAsString(Text);
+end;
+
+
 { ---------------------------------------------------------------------
     TWideStringField
   ---------------------------------------------------------------------}
@@ -7329,6 +7482,20 @@ begin
   FMinRange:=Low(LongInt);
   FMaxRange:=High(LongInt);
   FValidChars:=['+','-','0'..'9'];
+end;
+
+function TLongintField.GetAsDecimal: TDecimal;
+begin
+  Result := GetAsInteger;
+end;
+
+procedure TLongintField.SetAsDecimal(const AValue: TDecimal);
+var
+  Whole: Int64;
+begin
+  if not AValue.TryToInt64(Whole) then
+    DecimalError(AValue);
+  SetAsLargeInt(Whole);
 end;
 
 function TLongintField.GetAsFloat: Double;
@@ -7612,6 +7779,20 @@ begin
   FMaxValue:=AValue
 end;
 
+function TLongWordField.GetAsDecimal: TDecimal;
+begin
+  Result := GetAsLargeInt;
+end;
+
+procedure TLongWordField.SetAsDecimal(const AValue: TDecimal);
+var
+  Whole: Int64;
+begin
+  if not AValue.TryToInt64(Whole) then
+    DecimalError(AValue);
+  SetAsLargeInt(Whole);
+end;
+
 function TLongWordField.GetAsFloat: Double;
 begin
   Result:=GetAsLongWord;
@@ -7728,6 +7909,20 @@ begin
   FMinRange:=Low(Largeint);
   FMaxRange:=High(Largeint);
   FValidChars:=['+','-','0'..'9'];
+end;
+
+function TLargeintField.GetAsDecimal: TDecimal;
+begin
+  Result := GetAsLargeInt;
+end;
+
+procedure TLargeintField.SetAsDecimal(const AValue: TDecimal);
+var
+  Whole: Int64;
+begin
+  if not AValue.TryToInt64(Whole) then
+    DecimalError(AValue);
+  SetAsLargeInt(Whole);
 end;
 
 function TLargeintField.GetAsFloat: Double;
@@ -7922,6 +8117,37 @@ begin
   if FValidating or not Assigned(DataSet) or not DataSet.GetFieldCurrency(Self, Result) then
     Result := FloatToCurr(GetAsFloat);
 end;
+
+function TFloatField.GetAsDecimal: TDecimal;
+var
+  Amount: System.Currency;
+begin
+  if not FValidating and Assigned(DataSet) and DataSet.GetFieldCurrency(Self, Amount) then
+    Result := Amount
+  else
+    Result := FloatToDecimal(GetAsFloat);
+end;
+
+procedure TFloatField.SetAsDecimal(const AValue: TDecimal);
+var
+  Amount: System.Currency;
+  Near: Double;
+begin
+  if AValue.TryToCurrency(Amount) then
+  begin
+    SetAsCurrency(Amount);
+    { a data set that cannot take the amount itself has its Double now }
+    if not CurrFitsFloat(Amount) and (GetAsDecimal <> AValue) then
+      DecimalError(AValue);
+  end
+  else
+  begin
+    if (DataType = ftCurrency) or not AValue.TryToDouble(Near) or (FloatToDecimal(Near) <> AValue) then
+      DecimalError(AValue);
+    SetAsFloat(Near);
+  end;
+end;
+
 
 function TFloatField.GetAsFloat: Double;
 
@@ -8145,6 +8371,21 @@ begin
     Result := 0.0;
 end;
 
+function TExtendedField.GetAsDecimal: TDecimal;
+begin
+  Result := FloatToDecimal(GetAsExtended);
+end;
+
+procedure TExtendedField.SetAsDecimal(const AValue: TDecimal);
+var
+  Near: Double;
+begin
+  if not AValue.TryToDouble(Near) or (FloatToDecimal(Near) <> AValue) then
+    DecimalError(AValue);
+  SetAsExtended(Near);
+end;
+
+
 function TExtendedField.GetAsFloat: Double;
 begin
   Result := GetAsExtended;
@@ -8311,6 +8552,21 @@ begin
   if not GetData(@Result) then
     Result := 0.0;
 end;
+
+function TSingleField.GetAsDecimal: TDecimal;
+begin
+  Result := SingleToDecimal(GetAsSingle);
+end;
+
+procedure TSingleField.SetAsDecimal(const AValue: TDecimal);
+var
+  Near: Double;
+begin
+  if not AValue.TryToDouble(Near) or (Abs(Near) > 3.4028234663852886E+38) or (SingleToDecimal(Near) <> AValue) then
+    DecimalError(AValue);
+  SetAsSingle(Near);
+end;
+
 
 function TSingleField.GetAsFloat: Double;
 begin
@@ -8985,6 +9241,21 @@ begin
     Result:=Null;
 end;
 
+function TBCDField.GetAsDecimal: TDecimal;
+begin
+  Result := GetAsCurrency;
+end;
+
+procedure TBCDField.SetAsDecimal(const AValue: TDecimal);
+var
+  Amount: System.Currency;
+begin
+  if not AValue.TryToCurrency(Amount) then
+    DecimalError(AValue);
+  SetAsCurrency(Amount);
+end;
+
+
 function TBCDField.GetAsFloat: Double;
 
 begin
@@ -9175,6 +9446,23 @@ begin
   else
     Result := Null;
 end;
+
+function TFMTBCDField.GetAsDecimal: TDecimal;
+var bcd: TBCD;
+begin
+  if GetData(@bcd) then
+    Result := BcdToDecimal(bcd)
+  else
+    Result := 0;
+end;
+
+procedure TFMTBCDField.SetAsDecimal(const AValue: TDecimal);
+begin
+  if AValue.IntegerDigits + AValue.Decimals > MAXFMTBcdFractionSize then
+    DecimalError(AValue);
+  SetAsBCD(DecimalToBcd(AValue));
+end;
+
 
 function TFMTBCDField.GetAsFloat: Double;
 var bcd: TBCD;
@@ -9616,6 +9904,17 @@ begin
   SetDataType(ftMemo);
 end;
 
+function TMemoField.GetAsDecimal: TDecimal;
+begin
+  Result := TextFieldDecimal(Self);
+end;
+
+procedure TMemoField.SetAsDecimal(const AValue: TDecimal);
+begin
+  SetAsString(AValue.ToString);
+end;
+
+
 function TMemoField.GetAsAnsiString: AnsiString;
 begin
   Result := inherited GetAsAnsiString;
@@ -9675,6 +9974,17 @@ begin
   inherited Create(AOwner);
   SetDataType(ftWideMemo);
 end;
+
+function TWideMemoField.GetAsDecimal: TDecimal;
+begin
+  Result := TextFieldDecimal(Self);
+end;
+
+procedure TWideMemoField.SetAsDecimal(const AValue: TDecimal);
+begin
+  SetAsString(AValue.ToString);
+end;
+
 
 function TWideMemoField.GetAsString: string;
 begin
@@ -11754,6 +12064,20 @@ begin
   else
     Result:=FValue;
 end;
+
+Function TParam.GetAsDecimal: TDecimal;
+begin
+  if IsNull then
+    Result := 0
+  else
+    Result := VarToDecimal(FValue);
+end;
+
+Procedure TParam.SetAsDecimal(const AValue: TDecimal);
+begin
+  SetAsFMTBCD(DecimalToBcd(AValue));
+end;
+
 
 Function TParam.GetAsFloat: Double;
 begin
