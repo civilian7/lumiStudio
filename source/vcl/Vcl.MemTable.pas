@@ -32,7 +32,13 @@ type
     { the schema FieldDefs give (definitions of no usable type left out), and whether it is the one there }
     function SchemaOfFieldDefs: TArray<TMemoryFieldDef>;
     function SchemaIsCurrent(const ADefs: TArray<TMemoryFieldDef>): Boolean;
+    { makes the table with these fields; the index the form file or the program chose stays }
+    procedure MakeTable(const ADefs: TArray<TMemoryFieldDef>);
+    function GetReadOnly: Boolean;
+    procedure SetReadOnly(AValue: Boolean);
   protected
+    { closed, the fields may still change: an index is looked up when the table opens }
+    function CanResolveIndex: Boolean; override;
     procedure DoAfterOpen; override;
     { FieldDefs are the definitions (the form file's, the field definitions editor's, code's): never rebuilt from
       the schema while they have any; the table opens on them, made again when they changed (Delphi's and FPC's
@@ -47,9 +53,19 @@ type
     /// <remarks>변경 기록도 비운다: 지운 행이 변경으로 남지 않고 되돌릴 수 없다. 되돌리거나 지운 것으로 기록하려면
     ///   행마다 <c>Delete</c> 한다. 자동 증가 번호는 이어진다. <see cref="Rows"/> 는 남아, 빈 채로 닫았다 열면 다시 찬다.</remarks>
     procedure EmptyTable;
-    /// <summary>테이블을 없앤다 — 행과 필드 구성. 닫혀 있어야 한다.</summary>
-    /// <remarks>FieldDefs·인덱스 정의·<see cref="Rows"/> 는 남아, 다시 열면 그 정의로 만들고 Rows 로 채운다. 자동 증가
-    ///   번호는 처음부터 다시 센다.</remarks>
+    /// <summary>테이블을 닫고 없앤다 — 행과 필드 구성. 고치던 행은 버린다.</summary>
+    /// <remarks>
+    ///   주의: 정의는 남는다. FieldDefs·인덱스 정의·<see cref="Rows"/> 로, 다시 열면 그 정의로 만들고 Rows 로 채운다.
+    ///   필드를 다시 정의하려면 먼저 <c>FieldDefs.Clear</c> 를 부른다 — 남은 정의와 같은 이름을 더하면
+    ///   <c>EDatabaseError</c> 다. 자동 증가 번호는 처음부터 다시 센다.
+    ///   <code>
+    ///   Table.DeleteTable;
+    ///   Table.FieldDefs.Clear;
+    ///   Table.FieldDefs.Add('Id', ftInteger);
+    ///   Table.CreateTable;
+    ///   Table.Open;
+    ///   </code>
+    /// </remarks>
     procedure DeleteTable;
     /// <summary>지금 데이터를 Rows 로 되쓴다(필드 정의 순서의 CSV 줄).</summary>
     procedure StoreRows;
@@ -59,7 +75,22 @@ type
     { what the form file and the inspector had on it before (FPC's TMemDataset published them) }
     property Active;
     property FieldDefs;
+    /// <summary>이름 있는 인덱스. IndexName 으로 고른다.</summary>
+    property IndexDefs;
+    /// <summary>정렬할 필드(세미콜론 구분). 필드 뒤에 <c>DESC</c>(내림차순), <c>CIS</c>(대소문자 무시)를 붙일 수 있다.</summary>
+    property IndexFieldNames;
+    property IndexName;
+    property Filter;
+    property FilterOptions default [];
     property Filtered;
+    property MasterSource;
+    property MasterFields;
+    property DetailFields;
+    property Aggregates;
+    property AggregatesActive default False;
+    property AutoCalcFields default True;
+    /// <summary>True 면 화면과 Edit·Insert·Delete 로 고칠 수 없다. AppendRow 와 LoadFrom 계열은 된다.</summary>
+    property ReadOnly: Boolean read GetReadOnly write SetReadOnly default False;
     property BeforeOpen;
     property AfterOpen;
     property BeforeClose;
@@ -81,13 +112,13 @@ type
     property OnNewRecord;
     property OnPostError;
     property OnFilterRecord;
+    property OnCalcFields;
   end;
 
 implementation
 
 {$REGION 'uses'}
 uses
-  System.Math,
   System.Csv;
 {$ENDREGION}
 
@@ -125,7 +156,7 @@ end;
 procedure TMemTable.DoAfterOpen;
 begin
   { 처음 열 때 비어 있으면 Rows 로 채운다(폼 파일에서 읽은 행). 이미 데이터가 있으면(코드로 넣은 것) 그대로. }
-  if (RecordCount = 0) and (FRows.Count > 0) then
+  if (StoredRowCount = 0) and (FRows.Count > 0) then
   begin
     FillFromRows;
     First;
@@ -172,9 +203,45 @@ begin
   Result := True;
 end;
 
+procedure TMemTable.MakeTable(const ADefs: TArray<TMemoryFieldDef>);
+begin
+  var KeptIndex := IndexName;
+  var KeptFields := IndexFieldNames;
+  SetSchema(ADefs);
+  if KeptIndex <> '' then
+    IndexName := KeptIndex
+  else
+    IndexFieldNames := KeptFields;
+end;
+
 procedure TMemTable.CreateTable;
 begin
-  SetSchema(SchemaOfFieldDefs);
+  MakeTable(SchemaOfFieldDefs);
+end;
+
+function TMemTable.CanResolveIndex: Boolean;
+begin
+  Result := Active and inherited;
+end;
+
+function TMemTable.GetReadOnly: Boolean;
+begin
+  Result := not CanModify;
+end;
+
+procedure TMemTable.SetReadOnly(AValue: Boolean);
+begin
+  if AValue = ReadOnly then
+  begin
+    Exit;
+  end;
+
+  if AValue and Active then
+  begin
+    CheckBrowseMode;
+  end;
+
+  CanModify := not AValue;
 end;
 
 procedure TMemTable.EmptyTable;
@@ -184,7 +251,13 @@ end;
 
 procedure TMemTable.DeleteTable;
 begin
+  var KeptIndex := IndexName;
+  var KeptFields := IndexFieldNames;
   InternalDeleteTable;
+  if KeptIndex <> '' then
+    IndexName := KeptIndex
+  else
+    IndexFieldNames := KeptFields;
 end;
 
 procedure TMemTable.InternalInitFieldDefs;
@@ -195,7 +268,7 @@ begin
   begin
     var Defs := SchemaOfFieldDefs;
     if not SchemaIsCurrent(Defs) then
-      SetSchema(Defs);
+      MakeTable(Defs);
   end;
   inherited;
 end;
@@ -208,6 +281,8 @@ begin
   end;
 
   var Records := TCsv.ReadAll(FRows.Text, TCsvOptions.Default);
+  var Kept := ReadOnly;
+  CanModify := True;
   FFilling := True;
   DisableControls;
   try
@@ -219,22 +294,27 @@ begin
         Continue;
       end;
       Append;
-      for var Index := 0 to Min(Length(Values), FieldCount) - 1 do
+      { the values follow the definitions; the fields may be in another order, and calculated ones between them }
+      for var I := 0 to FieldDefs.Count - 1 do
       begin
-        if Values[Index] = '' then
-        begin
-          Fields[Index].Clear;
-        end
-        else
-        begin
-          Fields[Index].AsString := Values[Index];
-        end;
+        var Field := FindField(FieldDefs[I].Name);
+        if Field = nil then
+          Continue;
+
+        var Value := if I < Length(Values) then Values[I] else '';
+        if Value <> '' then
+          Field.AsString := Value
+        else if (I < Length(Values)) or Assigned(MasterSource) then
+          Field.Clear;   { a master's key too: the row says it has none }
       end;
       Post;
     end;
+
+    MergeChangeLog;   { the form's rows are what there is, not changes to it }
   finally
     EnableControls;
     FFilling := False;
+    CanModify := not Kept;
   end;
 end;
 
@@ -246,28 +326,23 @@ begin
   end;
 
   var Records: TArray<TArray<string>> := nil;
-  var Mark := GetBookmark;
-  DisableControls;
+  { another cursor, on all rows: what a filter, a range or a master hides here belongs to the form too }
+  CheckBrowseMode;
+  var AllRows := CloneCursor;
   try
-    First;
-    while not Eof do
+    while not AllRows.Eof do
     begin
       var Values: TArray<string> := nil;
-      SetLength(Values, FieldCount);
-      for var Index := 0 to FieldCount - 1 do
+      SetLength(Values, FieldDefs.Count);
+      for var I := 0 to FieldDefs.Count - 1 do
       begin
-        Values[Index] := if Fields[Index].IsNull then '' else Fields[Index].AsString;
+        Values[I] := AllRows.FieldByName(FieldDefs[I].Name).AsString;
       end;
       Records := Records + [Values];
-      Next;
-    end;
-    if BookmarkValid(Mark) then
-    begin
-      GotoBookmark(Mark);
+      AllRows.Next;
     end;
   finally
-    FreeBookmark(Mark);
-    EnableControls;
+    AllRows.Free;
   end;
 
   FFilling := True;

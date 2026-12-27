@@ -58,7 +58,7 @@ type
     procedure Empty_WhileEditing;
     procedure Empty_HiddenRowsToo;
     procedure Empty_ClonesSeeIt;
-    procedure Delete_NeedsItClosed;
+    procedure Delete_ClosesIt;
     procedure Delete_LeavesTheDefinitions;
   end;
 
@@ -458,13 +458,14 @@ begin
   end;
 end;
 
-procedure TMemEmptyTests.Delete_NeedsItClosed;
+procedure TMemEmptyTests.Delete_ClosesIt;
 begin
   Fill;
-  Chk.WillRaise(procedure begin FTable.DeleteTable; end, EDatabaseError);
-  Chk.AreEqual(4, FTable.RecordCount);
-  FTable.Close;
+  FTable.Edit;
+  FTable.FieldByName('Name').AsString := 'plum';
   FTable.DeleteTable;
+  Chk.IsFalse(FTable.Active);
+  Chk.AreEqual(0, FTable.ChangeCount);
   FTable.AddField('Other', ftInteger);
   FTable.Open;
   Chk.AreEqual(1, FTable.FieldCount);

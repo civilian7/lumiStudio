@@ -1,0 +1,15 @@
+program MemTableTest;
+
+{ TMemTable: what the form file keeps of it, and the rows the form file gives it. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  MemTableTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

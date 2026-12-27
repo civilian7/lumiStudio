@@ -129,6 +129,7 @@ resourcestring
   SLoadFromDataSetAppendSchemaMustMatch = 'LoadFromDataSet: loAppend 시 스키마가 이미 일치해야 합니다';
   SLoadFromDataSetInsertedNeedsLog = 'LoadFromDataSet: loAsInserted 는 loAppend 와 함께, LogChanges 가 켜져 있을 때만 쓸 수 있습니다';
   SLoadOverUnsentChanges = '서버에 보내지 않은 변경이 %d건 있습니다. ApplyUpdates 로 보내거나 CancelUpdates 로 버린 뒤에 읽으십시오';
+  SDetailFieldsCount = 'DetailFields "%s"의 필드 수가 MasterFields "%s"와 다릅니다';
   SKeyNeedsAnIndex = '키로 찾으려면 IndexFieldNames 나 IndexName 을 먼저 정하십시오';
   SKeyFieldNotInIndex = '필드 "%s"은(는) 지금 인덱스에 없어 찾을 값을 넣을 수 없습니다';
   SKeyValueCount = '찾을 값은 1개에서 %d개까지입니다(받은 수: %d)';
@@ -591,6 +592,8 @@ type
     FIndexFieldNames: string;
     FSortKeys: TArray<TDataSetSortKey>;
     FIndexDefs: TIndexDefs;                    // 명명 인덱스 정의 컬렉션(뷰 소유, CDS 표준 — AddIndex/DeleteIndex 로 관리)
+    FIndexPending: Boolean;                    // 이름만 받아 둔 인덱스 — 열 때 푼다
+    FDetailFields: string;
     FIndexName: string;                        // 현재 활성 명명 인덱스 이름('' = IndexFieldNames 경로 또는 미설정, 뷰 상태)
     FAggregates: TAggregates;                // 유지형 집계 항목 컬렉션(뷰 소유 — IndexDefs 와 동일 방침, CloneCursor 참조)
     FAggregatesActive: Boolean;                // True 면 RebuildView/편집 커밋마다 RecalcAggregates 자동 실행
@@ -697,6 +700,11 @@ type
     procedure ApplySort;
     procedure SortRows(ARows: TList<Integer>);
     procedure WriteSnapshot(AStream: TStream; AIncludeDelta: Boolean; ARows: TSaveRows);
+    procedure PostponeIndex(const AIndexName, AFieldNames: string);
+    procedure ResolvePostponedIndex;
+    procedure SetIndexDefs(const AValue: TIndexDefs);
+    function  IsIndexDefsStored: Boolean;
+    procedure SetDetailFields(const AValue: string);
     // 키로 찾기
     procedure ScrollToVisible(AVisibleIdx: Integer);
     procedure StartKey(AClear: Boolean);
@@ -822,6 +830,10 @@ type
     function  CanClearStore: Boolean;
     // 서버로 보낼 변경이 남아 있는지 — 메모리에만 있는 자료에서는 늘 False
     function  HasUnsentChanges: Boolean; virtual;
+    // 인덱스 이름을 지금 필드 구성으로 풀 수 있는지. 아니면 열 때 푼다
+    function  CanResolveIndex: Boolean; virtual;
+    // 보이지 않는 행과 지운 것으로 표시된 행까지 센 행 수
+    function  StoredRowCount: Integer;
     // 메모리 테이블의 EmptyTable·DeleteTable. 주의: 여기서 공개하지 않는다 — TQuery·TTable 에서 부르면 서버의
     //   행이 지워지는 줄 알기 쉽다.
     procedure InternalEmptyTable;
@@ -1569,7 +1581,7 @@ type
     ///   상당). 이 컬렉션 자체는 뷰(커서) 소유 — <see cref="CloneCursor"/> 로 만든 클론은 원본과
     ///   독립된 빈 컬렉션으로 시작한다(정의는 데이터가 아니라 뷰의 부속물).
     /// </summary>
-    property IndexDefs: TIndexDefs read FIndexDefs;
+    property IndexDefs: TIndexDefs read FIndexDefs write SetIndexDefs stored IsIndexDefsStored;
 
     /// <summary>
     ///   현재 활성 명명 인덱스 이름 — <see cref="IndexDefs"/> 에 등록된 이름을 대입하면 그 정의로
@@ -1598,6 +1610,13 @@ type
     ///   시점에 <c>TMasterDataLink</c> 가 검증) 발생.
     /// </exception>
     property MasterFields: string read GetMasterFields write SetMasterFields;
+    /// <summary>
+    ///   <see cref="MasterFields"/> 와 짝이 되는 이 데이터셋의 필드(세미콜론 구분, 같은 순서). 비우면 같은 이름의
+    ///   필드로 잇는다. 이름이 다르면(마스터의 <c>Id</c>, 디테일의 <c>CustomerId</c>) 여기에 적는다.
+    /// </summary>
+    /// <remarks>주의: 델파이의 <c>TClientDataSet</c> 은 IndexFieldNames 의 필드를 순서대로 짝짓는다. 여기서
+    ///   IndexFieldNames 는 정렬만 정한다.</remarks>
+    property DetailFields: string read FDetailFields write SetDetailFields;
 
     /// <summary>
     ///   True(기본값)면 행 상태(FRowStatus)·원본 스냅샷(FOriginal)·변경 저널(FJournal)을 추적하여
@@ -1883,9 +1902,10 @@ type
     /// <remarks>변경 기록도 비운다: 지운 행이 변경으로 남지 않고 되돌릴 수 없다. 되돌리거나 지운 것으로 기록하려면
     ///   행마다 <c>Delete</c> 한다. 자동 증가 번호는 이어진다.</remarks>
     procedure EmptyTable;
-    /// <summary>테이블을 없앤다 — 행과 필드 구성. 닫혀 있어야 한다.</summary>
-    /// <remarks><see cref="Schema"/> 와 인덱스 정의는 남아, 다시 열거나 <see cref="CreateTable"/> 을 부르면 빈 테이블이
-    ///   생긴다. 자동 증가 번호는 처음부터 다시 센다.</remarks>
+    /// <summary>테이블을 닫고 없앤다 — 행과 필드 구성. 고치던 행은 버린다.</summary>
+    /// <remarks>주의: 정의는 남는다 — <see cref="Schema"/> 와 인덱스 정의로, 다시 열거나 <see cref="CreateTable"/> 을
+    ///   부르면 빈 테이블이 생긴다. 다른 필드로 만들려면 먼저 <c>Schema.Clear</c>. 자동 증가 번호는 처음부터 다시
+    ///   센다.</remarks>
     procedure DeleteTable;
 
     /// <summary>
@@ -4578,11 +4598,11 @@ end;
 
 constructor TAggregateItem.Create(ACollection: TCollection);
 begin
-  inherited;
+  // 컬렉션에 붙는 순간 재계산이 돌아 ClearCache 가 불린다 — 캐시가 먼저 있어야 한다.
   FActive := True;
-  FGroupingLevel := 0;
   FScalarValue := Null;
   FGroupValues := TDictionary<string, Variant>.Create;
+  inherited;
 end;
 
 destructor TAggregateItem.Destroy;
@@ -5099,6 +5119,8 @@ end;
 procedure TCustomMemoryDataSet.InternalOpen;
 begin
   InternalInitFieldDefs;
+  var LIndexChanged := FIndexPending;
+  ResolvePostponedIndex;
   // DefaultFields(deprecated) 대체: 디자인타임 영속(persistent) 필드가 없으면 런타임 자동 생성.
   //   Fields.LifeCycles 는 "현재 Fields 컬렉션에 있는 필드들의" 생명주기 집합이므로,
   //   Open 첫 호출 시점(Fields 비어있음)에는 lcAutomatic 검사가 항상 False 로 CreateFields 가
@@ -5121,7 +5143,7 @@ begin
   else
   // Filtered/정렬이 미리 설정된 채 Open 하는 경우 표시 매핑을 재구성한다.
   //   (닫힌 상태의 ApplyFilter 는 보류되므로 여기서 실제 적용)
-  if Filtered or (Length(FSortKeys) > 0) then
+  if Filtered or (Length(FSortKeys) > 0) or LIndexChanged or FAggregatesActive then
   begin
     RebuildView;
   end;
@@ -6820,13 +6842,20 @@ end;
 //   GroupingLevel=0(전체)/N>0(그룹 분할)에 따라 재계산해 각 항목 캐시에 채운다.
 procedure TCustomMemoryDataSet.RecalcAggregates(ARaiseOnLevelExceeded: Boolean);
 begin
+  if not FCursorOpen and (Length(FSchema) = 0) then
+  begin
+    Exit;
+  end;
+
   LockData;
   try
     for var I := 0 to FAggregates.Count - 1 do
     begin
       var LItem := FAggregates.Items[I];
       LItem.ClearCache;
-      if not LItem.Active then
+
+      // 필드를 아직 고르지 않은 항목(컬렉션 편집기에서 막 추가한 것)은 값이 없을 뿐이다.
+      if not LItem.Active or ((LItem.FieldName = '') and not ARaiseOnLevelExceeded) then
       begin
         Continue;
       end;
@@ -6892,6 +6921,11 @@ begin
   end;
 
   FAggregatesActive := AValue;
+  if FAggregatesActive and not FCursorOpen and ((Length(FSchema) = 0) or (csLoading in ComponentState)) then
+  begin
+    Exit;   // 필드 구성이 아직 없다 — 열 때 계산한다
+  end;
+
   if FAggregatesActive then
   begin
     RecalcAggregates(True);   // 즉시 1회 계산 — 필드 미존재/GroupingLevel 초과는 여기서 조기 발견(엄격)
@@ -7318,6 +7352,11 @@ begin
   end;
 
   FLogChanges := AValue;
+end;
+
+function TCustomMemoryDataSet.StoredRowCount: Integer;
+begin
+  Result := FStore.RowCount;
 end;
 
 function TCustomMemoryDataSet.CanClearStore: Boolean;
@@ -8800,6 +8839,61 @@ begin
   end;
 end;
 
+function TCustomMemoryDataSet.CanResolveIndex: Boolean;
+begin
+  Result := (Length(FSchema) > 0) and not (csLoading in ComponentState);
+end;
+
+// 필드 구성이 아직 없을 때 정한 인덱스 — 이름만 적어 두고 열 때 푼다.
+procedure TCustomMemoryDataSet.PostponeIndex(const AIndexName, AFieldNames: string);
+begin
+  FIndexName := AIndexName;
+  FIndexFieldNames := AFieldNames;
+  FSortKeys := nil;
+  FKeyRow := nil;
+  FIndexPending := True;
+end;
+
+procedure TCustomMemoryDataSet.ResolvePostponedIndex;
+begin
+  if not FIndexPending and (FIndexName = '') then
+  begin
+    Exit;
+  end;
+
+  // 이름 있는 인덱스는 닫힌 동안 정의가 바뀌었을 수 있어 열 때마다 다시 푼다.
+  if FIndexName <> '' then
+  begin
+    FSortKeys := BuildSortKeysFromIndexDef(FIndexDefs.Find(FIndexName));
+  end
+  else
+  begin
+    FSortKeys := ParseIndexFieldNames(FIndexFieldNames);
+  end;
+
+  if FIndexPending then
+  begin
+    FRangeActive := False;
+    FRangeStart := [];
+    FRangeEnd := [];
+    FIndexPending := False;
+  end;
+end;
+
+procedure TCustomMemoryDataSet.SetIndexDefs(const AValue: TIndexDefs);
+begin
+  FIndexDefs.Assign(AValue);
+  if FCursorOpen and (FIndexName <> '') then
+  begin
+    ApplySortKeysChange(BuildSortKeysFromIndexDef(FIndexDefs.Find(FIndexName)));
+  end;
+end;
+
+function TCustomMemoryDataSet.IsIndexDefsStored: Boolean;
+begin
+  Result := FIndexDefs.Count > 0;
+end;
+
 procedure TCustomMemoryDataSet.SetIndexFieldNames(const AValue: string);
 begin
   if (FIndexName = '') and (FIndexFieldNames = AValue) then
@@ -8807,9 +8901,16 @@ begin
     Exit;
   end;
 
+  if not CanResolveIndex then
+  begin
+    PostponeIndex('', AValue);
+    Exit;
+  end;
+
   var LSortKeys := ParseIndexFieldNames(AValue);   // 파스 실패 시 기존 상태 유지(예외 전파)
   FIndexName := '';   // 상호 배타 — 문법 기반 정렬로 전환하므로 명명 인덱스는 항상 해제
   FIndexFieldNames := AValue;
+  FIndexPending := False;
   ApplySortKeysChange(LSortKeys);
 end;
 
@@ -8819,6 +8920,14 @@ begin
   begin
     Exit;
   end;
+
+  if not CanResolveIndex then
+  begin
+    PostponeIndex(AValue, '');
+    Exit;
+  end;
+
+  FIndexPending := False;
 
   if AValue = '' then
   begin
@@ -9081,7 +9190,11 @@ end;
 procedure TCustomMemoryDataSet.MasterChanged(Sender: TObject);
 begin
   // 현재 스키마 기준으로 항상 재해석 — SetSchema(Clear) 이후에도 스테일 인덱스가 남지 않는다.
-  FMasterFieldIdx := ResolveMasterFieldIdx(FMasterLink.FieldNames);
+  FMasterFieldIdx := ResolveMasterFieldIdx(if FDetailFields <> '' then FDetailFields else FMasterLink.FieldNames);
+  if (FDetailFields <> '') and (Length(FMasterFieldIdx) <> FMasterLink.Fields.Count) then
+  begin
+    raise EDatabaseError.Create(SRes(@SDetailFieldsCount, [FDetailFields, FMasterLink.FieldNames]));
+  end;
 
   SetLength(FMasterValues, Length(FMasterFieldIdx));
   for var I := 0 to High(FMasterFieldIdx) do
@@ -9142,10 +9255,34 @@ begin
   end;
 
   // 디테일 스키마 검증을 마스터 링크 반영 전에 먼저 수행한다(fail-fast, 부분 반영 방지).
-  ResolveMasterFieldIdx(AValue);
+  //   필드 구성이 아직 없으면 열 때 한다.
+  if CanResolveIndex and (FDetailFields = '') then
+  begin
+    ResolveMasterFieldIdx(AValue);
+  end;
+
   // 마스터측 해석(필드 존재 검증·값 캡처)은 TMasterDataLink 가 담당 — 마스터가 활성 상태면
   //   즉시 OnMasterChange/OnMasterDisable 로 위임되어 RebuildView 까지 이어진다.
   FMasterLink.FieldNames := AValue;
+end;
+
+procedure TCustomMemoryDataSet.SetDetailFields(const AValue: string);
+begin
+  if FDetailFields = AValue then
+  begin
+    Exit;
+  end;
+
+  if CanResolveIndex and (AValue <> '') then
+  begin
+    ResolveMasterFieldIdx(AValue);
+  end;
+
+  FDetailFields := AValue;
+  if Active and FMasterFilterActive then
+  begin
+    MasterChanged(FMasterLink);
+  end;
 end;
 
 function TCustomMemoryDataSet.GetSortField: string;
@@ -9642,7 +9779,7 @@ end;
 
 procedure TCustomMemoryDataSet.InternalDeleteTable;
 begin
-  CheckInactive;
+  Close;
   CheckNoUnsentChanges;
   SetSchema([]);
 end;
