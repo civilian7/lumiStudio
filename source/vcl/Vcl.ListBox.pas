@@ -763,6 +763,8 @@ type
     procedure KeyPress(var AKey: Char); override;
     procedure DblClick; override;
     function  KeepsFontOffsets: Boolean; override;
+    function  PaintsChosenColor: Boolean; override;
+    function  IsDefaultColor(AValue: TColor): Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
@@ -4315,6 +4317,16 @@ begin
     begin
       DrawItem(AIndex, ARect, AState);
     end);
+end;
+
+function TCustomListBox.PaintsChosenColor: Boolean;
+begin
+  Result := True;
+end;
+
+function TCustomListBox.IsDefaultColor(AValue: TColor): Boolean;
+begin
+  Result := inherited IsDefaultColor(AValue) or (AValue = clWindow);
 end;
 
 procedure TCustomListBox.DoPaintD2D(ACanvas: TD2DCanvas);

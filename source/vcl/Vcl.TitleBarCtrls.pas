@@ -446,6 +446,7 @@ uses
 {$ENDREGION}
 
 type
+  TGivenColorAccess = class(TCustomControl);
   TControlAccess = class(TControl);
 
 const
@@ -873,7 +874,15 @@ begin
 
   for var I := 0 to ControlCount - 1 do
   begin
-    TControlAccess(Controls[I]).Color := LBg;
+    { 라이브러리가 주는 색이다 — 앱이 정한 Color 로 바탕을 칠하는 컨트롤(목록·진행 막대)까지 덮어 칠하지 않는다 }
+    if (Controls[I] is TCustomControl) and TGivenColorAccess(Controls[I]).PaintsChosenColor then
+    begin
+      TGivenColorAccess(Controls[I]).GiveColor(LBg);
+    end
+    else
+    begin
+      TControlAccess(Controls[I]).Color := LBg;
+    end;
   end;
 end;
 

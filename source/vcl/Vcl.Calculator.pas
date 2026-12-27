@@ -601,7 +601,7 @@ begin
   { 오류는 색으로도 알린다 — 글자만으로는 눈에 안 들어온다. }
   if FEngine.HasError then
   begin
-    FDisplay.Font.Color := Theme('error');
+    FDisplay.Font.Color := Theme('status.danger');
   end
   else
   begin

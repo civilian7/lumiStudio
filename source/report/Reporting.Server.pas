@@ -317,6 +317,8 @@ begin
   Order.S['RowsPath'] := AQuery.RowsPath;
   if AMaxRows > 0 then
     Order.I['MaxRows'] := AMaxRows;
+  { this client reads them; a server sends others the numbers of before }
+  Order.B['Decimals'] := True;
   AddValues(Order);
   var Answer := autofree SendForJson('POST', ConnectionsPath + TNetEncoding.URL.EncodePath(AQuery.Connection,
     [Ord('/'), Ord('?'), Ord('#'), Ord('%')]) + '/rows', JsonType, TEncoding.UTF8.GetBytes(Order.ToJSON));

@@ -43,6 +43,7 @@ uses
   System.Generics.Collections,
   System.Generics.Defaults,
   Reporting.Model,
+  Reporting.Numbers,
   Reporting.Expressions,
   Reporting.FileParts;
 {$ENDREGION}
@@ -702,7 +703,8 @@ begin
           Xml.Append(Format('<c r="%s" s="%d"><v>%s</v></c>', [Place, Style,
             FloatToStrF(Double(VarToDateTime(Cell.Value)), ffGeneral, 15, 0, TFormatSettings.Invariant)]))
         else if not ReportValueIsNull(Cell.Value) and VarIsNumeric(Cell.Value) and
-          (VarType(Cell.Value) <> varBoolean) then
+          (VarType(Cell.Value) <> varBoolean) and not ReportValueIsLong(Cell.Value) then
+          { a number there keeps fifteen digits; a longer one is written as the text it was printed with }
           Xml.Append(Format('<c r="%s" s="%d"><v>%s</v></c>', [Place, Style,
             if VarIsOrdinal(Cell.Value) then IntToStr(Int64(Cell.Value)) else
             FloatToStrF(Double(Cell.Value), ffGeneral, 17, 0, TFormatSettings.Invariant)]))

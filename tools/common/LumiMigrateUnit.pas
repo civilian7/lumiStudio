@@ -1351,6 +1351,13 @@ begin
     Result := FTokens[At - 1].Text;
     AFirst := At - 1;
   end;
+  { with TLabel.Create(Self) do }
+  if (Result = '') and (At > 2) and FTokens[At - 1].IsWord('Create') and FTokens[At - 2].IsWord('.') and (FTokens[At - 3].Kind = tkIdentifier) and
+    FTokens[At - 3].Text.StartsWith('T') and ((At < 4) or not FTokens[At - 4].IsWord('.')) then
+  begin
+    Result := FTokens[At - 3].Text;
+    AFirst := At - 3;
+  end;
 end;
 
 procedure TUnitMigration.AddUse(var AUse: TUse);

@@ -159,6 +159,9 @@ type
     procedure ActionRuns(Sender: TObject);
     procedure PressKey(Sender: TObject);
     procedure PaintAsksForTheNext(ASender: TObject; ACanvas: TD2DCanvas);
+    procedure PaintSlowly(ASender: TObject; ACanvas: TD2DCanvas);
+    { in the colour of its Tag }
+    procedure PaintPlain(ASender: TObject; ACanvas: TD2DCanvas);
     { a dialog with a list focused, an OK and a Cancel button: what the key closes it with (mrAbort: it did not) }
     function ClosedBy(AFocused: TControlClass; AKey: Word): Integer;
     { events, not tests }
@@ -260,6 +263,8 @@ type
     { a sizable modal form belonged to no window, a dialog over one to the main form: once closed, the main form was in
       front of the dialog that had opened it (2026-12-26) }
     procedure Modal_BelongsToTheWindowItOpensFrom;
+    procedure Modal_OverAFormThatStaysOnTop;
+    procedure Modal_WhileAnotherProgramIsInFront;
     procedure Modal_StaysWhenItsOwnerGoes;
     { ShowActivated False: the active window stays the active one; the first focus comes with the activation (2026-12-24) }
     procedure Form_ShownWithoutActivating;
@@ -311,6 +316,12 @@ type
     procedure Form_DropsAFreedPopupParent;
     procedure PageControl_ToolbarItemDropsAFreedMenu;
     procedure Paint_AskedForWhilePaintingLetsTheRestRun;
+    { a frame that takes longer than a timer's interval was always due again: ProcessMessages did not return }
+    procedure Paint_SlowFramesLetProcessMessagesReturn;
+    { with the display off, or the window minimized or on a locked screen: painted all the same, for PrintWindow, but
+      an animation only some times a second; what changed meanwhile is there afterwards (2026-12-28) }
+    procedure Paint_UnseenWindowIsPrintedAndSaved;
+    procedure Paint_UnseenAnimationIsSlow;
     { the on-screen keyboard composes Korean by itself: its keys pressed one by one }
     procedure VirtualKeyboard_TypesKoreanAndEnglish;
     procedure VirtualKeyboard_MaxLengthAndPassword;
@@ -1767,9 +1778,125 @@ begin
     end;
     Box.OnPaint := nil;
     Chk.IsTrue(Rounds > 10, Format('ProcessMessages comes back (%d rounds)', [Rounds]));
-    Chk.IsTrue(FTicks > 10, Format('the frames go on (%d)', [FTicks]));
+    { some four a second when the tests run with the display off }
+    Chk.IsTrue(FTicks > (if Host.IsUnseen then 1 else 10), Format('the frames go on (%d)', [FTicks]));
     Chk.IsTrue(FRuns > 5, Format('and the timer runs (%d ticks)', [FRuns]));
   finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.PaintSlowly(ASender: TObject; ACanvas: TD2DCanvas);
+begin
+  PaintAsksForTheNext(ASender, ACanvas);
+  Sleep(40);
+end;
+
+procedure TControlsTests.PaintPlain(ASender: TObject; ACanvas: TD2DCanvas);
+begin
+  var Box := TPaintBox(ASender);
+  ACanvas.FillRect(Rect(0, 0, Box.Width, Box.Height), TColor(Box.Tag));
+end;
+
+procedure TControlsTests.Paint_SlowFramesLetProcessMessagesReturn;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 300, 200);
+    var Box := TPaintBox.Create(Host);
+    Box.Parent := Host;
+    Box.Align := alClient;
+    Box.OnPaint := PaintSlowly;
+    Host.Show;
+    FTicks := 0;
+    var Longest: UInt64 := 0;
+    for var I := 1 to 5 do
+    begin
+      var Started := GetTickCount64;
+      Application.ProcessMessages;
+      Longest := Max(Longest, GetTickCount64 - Started);
+    end;
+    Box.OnPaint := nil;
+    Chk.IsTrue(Longest < 1000, Format('ProcessMessages comes back (%d ms)', [Longest]));
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Paint_UnseenWindowIsPrintedAndSaved;
+
+  { Windows prints a window it has just begun to show black now and then }
+  function Printed(AForm: TForm): TColor;
+  begin
+    var Shot := autofree TBitmap.Create;
+    Shot.SetSize(300, 200);
+    for var Attempt := 1 to 5 do
+    begin
+      PrintWindow(AForm.Handle, Shot.Canvas.Handle, PW_CLIENTONLY or PW_RENDERFULLCONTENT);
+      Result := Shot.Canvas.Pixels[250, 150];
+      if Result <> clBlack then
+        Break;
+      Sleep(50);
+    end;
+  end;
+
+begin
+  { beside the screens too }
+  for var Left in [0, -20000] do
+  begin
+    var Host := TForm.CreateNew(nil);
+    try
+      Host.SetBounds(Left, 0, 300, 200);
+      Host.Position := poDesigned;
+      var Box := TPaintBox.Create(Host);
+      Box.Parent := Host;
+      { not all one colour: SaveScreenshot would wait for more }
+      Box.SetBounds(20, 20, 280, 180);
+      Box.OnPaint := PaintPlain;
+      Box.Tag := clRed;
+      DisplayChanged(False);
+      Host.Show;
+      Application.ProcessMessages;
+      Chk.IsTrue(Host.IsUnseen, 'unseen');
+      Chk.AreEqual(Integer(clRed), Integer(Printed(Host)), Format('printed at %d', [Left]));
+      Box.Tag := clLime;
+      Box.Invalidate;
+      Application.ProcessMessages;
+      Chk.AreEqual(Integer(clLime), Integer(Printed(Host)), Format('printed again at %d', [Left]));
+      var Picture := TPath.Combine(TPath.GetTempPath, 'lumi-unseen.bmp');
+      Host.SaveScreenshot(Picture);
+      var Saved := autofree TBitmap.Create;
+      Saved.LoadFromFile(Picture);
+      TFile.Delete(Picture);
+      Chk.AreEqual(Integer(clLime), Integer(Saved.Canvas.Pixels[250, 150]), 'saved');
+      DisplayChanged(True);
+      Application.ProcessMessages;
+      Chk.AreEqual(Integer(clLime), Integer(Printed(Host)), Format('and seen again at %d', [Left]));
+    finally
+      DisplayChanged(True);
+      Host.Free;
+    end;
+  end;
+end;
+
+procedure TControlsTests.Paint_UnseenAnimationIsSlow;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 300, 200);
+    var Box := TPaintBox.Create(Host);
+    Box.Parent := Host;
+    Box.Align := alClient;
+    Box.OnPaint := PaintAsksForTheNext;
+    DisplayChanged(False);
+    Host.Show;
+    Application.PumpUntil(function: Boolean begin Result := False; end, 200);
+    FTicks := 0;
+    Application.PumpUntil(function: Boolean begin Result := False; end, 1000);
+    Chk.IsTrue((FTicks >= 1) and (FTicks <= 6), Format('some four frames a second (%d)', [FTicks]));
+    Box.OnPaint := nil;
+  finally
+    DisplayChanged(True);
     Host.Free;
   end;
 end;
@@ -4011,6 +4138,141 @@ function WindowsInFront: string;
 
 begin
   Result := Format(' (active %s, foreground %s)', [Named(GetActiveWindow), Named(GetForegroundWindow)]);
+end;
+
+{ no window of the program is active, as while another program is in front; ALast is the one the user was last in }
+procedure LeaveProgram(ALast: TForm);
+begin
+  var Gone := TForm.CreateNew(nil);
+  Gone.Show;
+  SetActiveWindow(Gone.Handle);
+  var Others := DisableTaskWindows(Gone.Handle);
+  Gone.Free;
+  { while it is disabled: it does not take the focus then }
+  SendMessage(ALast.Handle, WM_ACTIVATE, WA_ACTIVE, 0);
+  EnableTaskWindows(Others);
+end;
+
+procedure TControlsTests.Modal_OverAFormThatStaysOnTop;
+begin
+  { a form gets its owner when it is shown: Windows leaves it under one that stays on top, seen by nobody }
+  var Under := autofree TForm.CreateNew(nil);
+  Under.SetBounds(0, 0, 100, 100);
+  Under.Show;
+  for var Kind := 0 to 3 do
+  begin
+    var What := Format('case %d: ', [Kind]);
+    var Back := TForm.CreateNew(nil);
+    var Shown: TCustomForm;
+    if Odd(Kind) then
+      Shown := TDialog.CreateNew(nil)
+    else
+      Shown := TForm.CreateNew(nil);
+    try
+      if Kind > 1 then
+        Shown.HandleNeeded;
+      Back.SetBounds(0, 0, 500, 400);
+      Shown.SetBounds(20, 20, 300, 200);
+      Back.FormStyle := fsStayOnTop;
+      Back.Show;
+      SetActiveWindow(Back.Handle);
+      var Over := False;
+      var Steps := autofree TStepper.Create([
+        procedure
+        begin
+          Over := IsAbove(Shown.Handle, Back.Handle);
+          Shown.ModalResult := mrOk;
+        end]);
+      Chk.AreEqual(Integer(mrOk), Shown.ShowModal, What + 'it ends');
+      Chk.IsTrue(Over, What + 'over the one it belongs to');
+      Chk.IsTrue(GetWindowLongPtr(Back.Handle, GWL_EXSTYLE) and WS_EX_TOPMOST <> 0, What + 'that one stays on top');
+      if GetWindow(Shown.Handle, GW_OWNER) = 0 then
+        Chk.IsTrue(GetWindowLongPtr(Shown.Handle, GWL_EXSTYLE) and WS_EX_TOPMOST = 0, What + 'it does not, afterwards');
+    finally
+      Shown.Free;
+      Back.Free;
+    end;
+  end;
+end;
+
+function FindMessageBox(AWindow: HWND; AParam: LPARAM): BOOL; stdcall;
+begin
+  var Name: array[0..31] of WideChar;
+  GetClassNameW(AWindow, Name, Length(Name));
+  Result := string(PWideChar(@Name[0])) <> '#32770';
+  if not Result then
+    PHandle(AParam)^ := AWindow;
+end;
+
+procedure TControlsTests.Modal_WhileAnotherProgramIsInFront;
+begin
+  { no window of ours is active then: a dialog still belongs to one, or it goes behind it }
+  var Back := TForm.CreateNew(nil);
+  var Side := TForm.CreateNew(nil);
+  try
+    Back.SetBounds(0, 0, 500, 400);
+    Side.SetBounds(100, 100, 500, 400);
+    Side.Show;
+    Back.Show;
+    for var Kind := 0 to 3 do
+    begin
+      var What := Format('case %d: ', [Kind]);
+      var Shown: TCustomForm;
+      if Odd(Kind) then
+        Shown := TDialog.CreateNew(nil)
+      else
+        Shown := TForm.CreateNew(nil);
+      try
+        if Kind > 1 then
+          Shown.HandleNeeded;
+        LeaveProgram(Side);
+        Chk.IsTrue(GetActiveWindow = 0, What + 'none is active' + WindowsInFront);
+        Chk.IsTrue(LastActiveWindow = Side.Handle, What + 'the last one');
+        { the second time right after the first, as two errors in a row }
+        for var Turn := 1 to 2 do
+        begin
+          var Owner: HWND := 0;
+          var Over := False;
+          var Steps := autofree TStepper.Create([
+            procedure
+            begin
+              Owner := GetWindow(Shown.Handle, GW_OWNER);
+              Over := IsAbove(Shown.Handle, Side.Handle);
+              Shown.ModalResult := mrOk;
+            end]);
+          Shown.ShowModal;
+          Chk.IsTrue(Owner = Side.Handle, What + Format('belongs to the last one, %d', [Turn]));
+          Chk.IsTrue(Over, What + Format('over it, %d', [Turn]));
+        end;
+      finally
+        Shown.Free;
+      end;
+    end;
+
+    LeaveProgram(Side);
+    var BoxOwner: HWND := 0;
+    var StillUsable := True;
+    var Steps := autofree TStepper.Create([
+      procedure
+      begin
+        var Box: HWND := 0;
+        EnumThreadWindows(GetCurrentThreadId, @FindMessageBox, LPARAM(@Box));
+        BoxOwner := GetWindow(Box, GW_OWNER);
+        StillUsable := IsWindowEnabled(Side.Handle);
+        EndDialog(Box, IDOK);
+      end]);
+    Application.MessageBox('text', 'title', MB_OK);
+    Chk.IsTrue(BoxOwner = Side.Handle, 'the message box too');
+    Chk.IsFalse(StillUsable, 'which is not to be used meanwhile');
+
+    { minimized, it would take the dialog off the screen with it }
+    LeaveProgram(Side);
+    ShowWindow(Side.Handle, SW_SHOWMINNOACTIVE);
+    Chk.IsTrue(DialogOwnerWindow = Back.Handle, 'not a minimized one');
+  finally
+    Side.Free;
+    Back.Free;
+  end;
 end;
 
 procedure TControlsTests.Modal_BelongsToTheWindowItOpensFrom;

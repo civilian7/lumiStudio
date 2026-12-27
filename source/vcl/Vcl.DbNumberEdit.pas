@@ -221,7 +221,8 @@ begin
   var LField := FLink.Field;
   if LField is TFMTBCDField then
   begin
-    Result := LField.Size;
+    { 주의: Size 0 은 소수가 없다는 뜻이 아니다 — sum(amount) 처럼 서버가 자릿수를 알리지 않는 열도 0 이다 }
+    Result := LField.DecimalLimit;
   end
   else
   { 4 는 소수 자릿수를 알 수 없는 통화 필드의 기본값이기도 하다 — 그때는 0 을 채우지 않는다 }

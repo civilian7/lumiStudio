@@ -129,6 +129,8 @@
     function IsShowHintStored: Boolean;
     function GetCurrentPPI: Integer;
     procedure SpacingChanged(Sender: TObject);
+    procedure AssignMargins(AValue: TMargins);
+    procedure AssignPadding(AValue: TPadding);
     procedure SetAlignWithMargins(AValue: Boolean);
     procedure SetImeMode(AValue: TImeMode);
     procedure TurnImeOff(AOff: Boolean);
@@ -321,8 +323,8 @@
 {$IFDEF CONTROL_SURFACE_FORM}
     function IsColorStored: Boolean;
 {$ELSE}
-    { Color is set, to what it was too: before anything else happens }
-    procedure ColorAssigned; virtual;
+    { Color is set to AValue, which may be what it was: before anything else happens }
+    procedure ColorAssigned(AValue: TColor); virtual;
 {$ENDIF}
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); overload; virtual;
     { VCL's two-argument form (a ported control overrides it): the three-argument one calls it }
@@ -367,8 +369,8 @@
 {$IFNDEF CONTROL_SURFACE_FORM}
     property Constraints: TSizeConstraints read FConstraints write SetConstraints;
 {$ENDIF}
-    property Margins: TMargins read FMargins write FMargins;
-    property Padding: TPadding read FPadding write FPadding;
+    property Margins: TMargins read FMargins write AssignMargins;
+    property Padding: TPadding read FPadding write AssignPadding;
     property AlignWithMargins: Boolean read FAlignWithMargins write SetAlignWithMargins default False;
     { the right button's menu, as Delphi's: an SC TPopupMenu (Vcl.Bar), shown by SC's controls; told when
       it goes (FreeNotification) }
@@ -687,10 +689,11 @@ begin
   RestoreIme;
   if Assigned(FCanvas) then
   begin
+    { not Handle: a program may have left another one there }
+    var DC := FCanvasGround.Context;
+    TDrawnCanvas(FCanvas).OwnContext := 0;
     FreeAndNil(FCanvasGround);
     TDrawnCanvas(FCanvas).Ground := nil;
-    var DC := TDrawnCanvas(FCanvas).DeviceContext;
-    FCanvas.Handle := 0;
     DeleteDC(DC);
     FreeAndNil(FCanvas);
   end;
@@ -711,7 +714,7 @@ begin
   begin
     FCanvas := Vcl.Graphics.TCanvas.Create;
     var DC := CreateCompatibleDC(0);
-    FCanvas.Handle := DC;
+    TDrawnCanvas(FCanvas).OwnContext := DC;
     FCanvas.Font.Assign(FFont);
     FCanvasGround := TControlGround.Create(Self, DC);
     TDrawnCanvas(FCanvas).Ground := FCanvasGround;
@@ -888,13 +891,13 @@ begin
     AColor := Default(Vcl.Styles.TStyleColor);
 end;
 {$ELSE}
-procedure CONTROL_SURFACE_CLASS.ColorAssigned;
+procedure CONTROL_SURFACE_CLASS.ColorAssigned(AValue: TColor);
 begin
 end;
 
 procedure CONTROL_SURFACE_CLASS.SetColor(AValue: TColor);
 begin
-  ColorAssigned;
+  ColorAssigned(AValue);
   if FColor <> AValue then
   begin
     FColor := AValue;
@@ -1413,8 +1416,11 @@ begin
   var OuterFrame := Vcl.Graphics.PaintFrameNow(OuterDC);
   FPaintTarget := Target;
   { the control's Canvas.Handle stands for this frame while it paints }
-  var FrameDC := TDrawnCanvas(GetCanvas).DeviceContext;
+  GetCanvas;
+  var FrameDC := FCanvasGround.Context;
   Vcl.Graphics.SetPaintFrame(FrameDC, Target);
+  { as in Delphi Paint begins on the painting's device context, whatever Handle was set to before, and leaves none }
+  var ContextBefore := TDrawnCanvas(FCanvas).BeginContext(FrameDC);
   { and what is drawn on it goes onto the frame }
   var OuterPainting: TPaintingFrame;
   FCanvasGround.BeginFrame(Target, Moved, inherited Width, inherited Height, CanvasOpacity, OuterPainting);
@@ -1422,6 +1428,9 @@ begin
     PaintWindow(0);
   finally
     FCanvasGround.EndFrame(OuterPainting);
+    TDrawnCanvas(FCanvas).EndContext(ContextBefore);
+    if OuterPaint = nil then
+      FCanvas.Handle := 0;
     Vcl.Graphics.SetPaintFrame(OuterDC, OuterFrame);
     FPaintTarget := OuterPaint;
     Target.PopAxisAlignedClip;
@@ -1469,6 +1478,16 @@ begin
     Exclude(FControlState, csAligning);
     FInAlign := False;
   end;
+end;
+
+procedure CONTROL_SURFACE_CLASS.AssignMargins(AValue: TMargins);
+begin
+  FMargins.Assign(AValue);
+end;
+
+procedure CONTROL_SURFACE_CLASS.AssignPadding(AValue: TPadding);
+begin
+  FPadding.Assign(AValue);
 end;
 
 procedure CONTROL_SURFACE_CLASS.SpacingChanged(Sender: TObject);
@@ -1734,12 +1753,11 @@ begin
   end;
 
   var PaintCanvas := GetCanvas;
-  var OldDC := TDrawnCanvas(PaintCanvas).DeviceContext;
-  PaintCanvas.Handle := DC;
+  var ContextBefore := TDrawnCanvas(PaintCanvas).BeginContext(DC);
   try
     Paint;
   finally
-    PaintCanvas.Handle := OldDC;
+    TDrawnCanvas(PaintCanvas).EndContext(ContextBefore);
   end;
 end;
 
@@ -1795,8 +1813,7 @@ begin
   var OldBitmap := SelectObject(MemoryDC, Dib);
   try
     var PaintCanvas := GetCanvas;
-    var OldDC := TDrawnCanvas(PaintCanvas).DeviceContext;
-    PaintCanvas.Handle := MemoryDC;
+    var ContextBefore := TDrawnCanvas(PaintCanvas).BeginContext(MemoryDC);
     try
 {$IFNDEF CONTROL_SURFACE_FORM}
       FPaintDC := MemoryDC;
@@ -1811,7 +1828,7 @@ begin
 {$IFNDEF CONTROL_SURFACE_FORM}
       FPaintDC := 0;
 {$ENDIF}
-      PaintCanvas.Handle := OldDC;
+      TDrawnCanvas(PaintCanvas).EndContext(ContextBefore);
     end;
     GdiFlush;
     { GDI leaves the alpha byte 0: the bitmap ignores it }

@@ -42,7 +42,7 @@ type
     procedure SetFrameColor(AValue: TColor);
     function  IsColorStored: Boolean;
   protected
-    procedure ColorAssigned; override;
+    procedure ColorAssigned(AValue: TColor); override;
     procedure SetParentColor(AValue: Boolean); override;
     function  PaintsColor: Boolean; override;
     procedure CreateParams(var AParams: TCreateParams); override;
@@ -132,7 +132,7 @@ begin
   Font.Color := Theme('text');
 end;
 
-procedure TFrame.ColorAssigned;
+procedure TFrame.ColorAssigned(AValue: TColor);
 begin
   inherited;
   if FTakingTheme then

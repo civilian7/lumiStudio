@@ -4115,7 +4115,14 @@ begin
       end;
     end;
 
-    LFt := StoredTypeFor(FindField(LFieldName), LFt);
+    { SQLite 의 식(sum(amount))은 타입을 알리지 않아 글로 읽는다. 만들어 둔 숫자 필드가 있으면 그 필드의 숫자다. }
+    if (LFt = ftString) and (AQR.Columns[I].DeclType = '') and (FindField(LFieldName) is TNumericField) then
+    begin
+      LFt := StoredTypeFor(FindField(LFieldName), ftFloat);
+      LSize := 0;
+    end
+    else
+      LFt := StoredTypeFor(FindField(LFieldName), LFt);
     if LFt = ftFMTBcd then
     begin
       LSize := DecimalsOfColumn(AQR.Columns[I]);

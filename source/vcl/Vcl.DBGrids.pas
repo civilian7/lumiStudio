@@ -214,7 +214,9 @@ type
     procedure ActiveChanged; override;
     procedure DataSetChanged; override;
     procedure DataSetScrolled(ADistance: Integer); override;
+    procedure EditingChanged; override;
     procedure LayoutChanged; override;
+    procedure UpdateData; override;
   public
     constructor Create(ATreeList: TDBTreeList);
   end;
@@ -227,13 +229,19 @@ type
     { 마지막 구축 때의 레코드 수(-1 = 구축 안 됨) — 달라지면 추가·삭제·필터로 구조가 바뀐 것이다. }
     FBuiltCount: Integer;
     FDataLink: TDBTreeListDataLink;
+    /// <summary>편집(삽입이 아니라) 중인 레코드가 있다 — 끝났을 때 치던 셀의 것인지 본다.</summary>
+    FEditsRecord: Boolean;
     FHierarchyMode: TTreeListHierarchyMode;
     FKeyField: string;
     FLevelField: string;
     FNodeKeys: TDictionary<TTreeListNode, string>;   // 노드 → KeyField 값(재구축 시 상태 복원의 열쇠)
     FOptions: TDBTreeListOptions;
     FParentField: string;
+    /// <summary>데이터셋이 그 레코드를 Post 하는 중에 치던 셀을 넣는다 — 필드에만 쓴다.</summary>
+    FPosting: Boolean;
     FRootValue: Variant;
+    /// <summary>트리 스스로 레코드를 옮기거나 고치는 중 — 그 통지는 치던 셀을 건드리지 않는다.</summary>
+    FWriting: Boolean;
     /// <summary>노드 하나를 만들어 Tag(RecNo)와 키(FNodeKeys)를 적는다.</summary>
     function  AddNodeWithValues(AParent: TTreeListNode; const AValues: TArray<string>; ARecNo: Integer;
       AHasKey: Boolean; const ANodeKey: string): TTreeListNode;
@@ -242,6 +250,8 @@ type
     procedure AssignFieldFromText(AField: TField; AColumnType: TColumnType; const AText: string);
     procedure AutoCreateColumns;
     procedure BuildTree;
+    /// <summary>데이터셋의 현재 레코드가 그 노드의 것인가. 커서를 옮기지 않는다.</summary>
+    function  IsNodeRecord(ANode: TTreeListNode): Boolean;
     /// <summary>데이터셋 커서를 그 노드의 레코드로 옮긴다. 찾지 못하면 False.</summary>
     function  SeekNodeRecord(ANode: TTreeListNode): Boolean;
     procedure BuildTreeLevel;
@@ -267,10 +277,15 @@ type
     procedure SetKeyField(const AValue: string);
     procedure SetLevelField(const AValue: string);
     procedure SetParentField(const AValue: string);
+    /// <summary>노드의 레코드 한 필드를 고쳐 저장한다.</summary>
+    procedure WriteRecord(ANode: TTreeListNode; const AFieldName: string; AColumnType: TColumnType; const AText: string);
   protected
+    procedure BeforeGiveUp; override;
     procedure DataLinkActiveChanged; virtual;
     procedure DataLinkChanged; virtual;
+    procedure DataLinkEditingChanged; virtual;
     procedure DataLinkLayoutChanged; virtual;
+    procedure DataLinkUpdateData; virtual;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     function  ReadCell(ANode: TTreeListNode; ACol: Integer): string; override;
@@ -787,9 +802,19 @@ begin
   //   커서가 움직였다고 다시 읽거나 그릴 것이 없다. 다른 그리드가 스크롤할 때마다 트리 전체를 그렸다.
 end;
 
+procedure TDBTreeListDataLink.EditingChanged;
+begin
+  FTreeList.DataLinkEditingChanged;
+end;
+
 procedure TDBTreeListDataLink.LayoutChanged;
 begin
   FTreeList.DataLinkLayoutChanged;
+end;
+
+procedure TDBTreeListDataLink.UpdateData;
+begin
+  FTreeList.DataLinkUpdateData;
 end;
 
 {$ENDREGION}
@@ -1520,6 +1545,84 @@ begin
   Invalidate;
 end;
 
+function TDBTreeList.IsNodeRecord(ANode: TTreeListNode): Boolean;
+begin
+  var LDs := FDataLink.DataSet;
+  if (ANode = nil) or (LDs = nil) or not LDs.Active then
+  begin
+    Exit(False);
+  end;
+
+  { SeekNodeRecord 와 같은 까닭으로 키가 있으면 키로 본다 }
+  var LKey: string;
+  var LKeyFld: TField := if FKeyField <> '' then LDs.FindField(FKeyField) else nil;
+  if (LKeyFld <> nil) and FNodeKeys.TryGetValue(ANode, LKey) then
+  begin
+    Exit(LKeyFld.AsString = LKey);
+  end;
+
+  Result := LDs.RecNo = ANode.Tag;
+end;
+
+procedure TDBTreeList.DataLinkEditingChanged;
+begin
+  if FDataLink.Editing then
+  begin
+    FEditsRecord := FDataLink.DataSet.State = dsEdit;
+    Exit;
+  end;
+
+  { 취소했다(Post 는 DataLinkUpdateData 가 먼저 셀을 넣는다). 남겨 두면 셀을 떠날 때 취소한 값이 들어간다. 다른 레코드의
+    편집이 끝난 것이면 치던 셀은 그대로 둔다 — 트리는 현재 레코드가 아닌 노드도 고친다. }
+  var LEdited := FEditsRecord;
+  FEditsRecord := False;
+  if LEdited and not FWriting and HoldsTyped and IsNodeRecord(VisibleNode(Row)) then
+  begin
+    RecordCancelled;
+  end;
+end;
+
+procedure TDBTreeList.DataLinkUpdateData;
+begin
+  { Post 직전이다 — TGridDataBinder.DataLinkUpdateData 와 같다. 치던 셀이 다른 레코드의 것이면 이 Post 와 상관없다 }
+  if FWriting or FPosting or not HoldsTyped or not IsNodeRecord(VisibleNode(Row)) then
+  begin
+    Exit;
+  end;
+
+  FPosting := True;
+  try
+    var LReason: string;
+    if InputUnread(LReason) then
+    begin
+      DatabaseError(LReason);
+    end;
+  finally
+    FPosting := False;
+  end;
+end;
+
+procedure TDBTreeList.BeforeGiveUp;
+begin
+  { TGridDataBinder.EditBeforeGiveUp 와 같다: 셀은 떠날 때에야 레코드를 고치기 시작하므로, 먼저 편집 상태로 두어야
+    취소 처리기의 DataSet.Cancel 이 할 일이 있다. 고치던 노드의 레코드로 옮긴다 }
+  var LDs := FDataLink.DataSet;
+  if not (dtEditing in FOptions) or (LDs = nil) or (LDs.State <> dsBrowse) or not EditorChanged then
+  begin
+    Exit;
+  end;
+
+  FWriting := True;
+  try
+    if SeekNodeRecord(VisibleNode(Row)) then
+    begin
+      FDataLink.Edit;
+    end;
+  finally
+    FWriting := False;
+  end;
+end;
+
 procedure TDBTreeList.DataLinkLayoutChanged;
 begin
   if FDataLink.Active then
@@ -1734,6 +1837,30 @@ begin
     Exit;
   end;
 
+  { 데이터셋이 Post 하며 묻는다: 그 Post 가 값을 넣고, 거부되면 그 Post 가 멈춘다 }
+  if FPosting then
+  begin
+    var LPosted := LDs.FindField(LFldName);
+    if LPosted <> nil then
+    begin
+      AssignFieldFromText(LPosted, Columns[ACol].ColumnType, AText);
+    end;
+
+    Exit;
+  end;
+
+  FWriting := True;
+  try
+    WriteRecord(ANode, LFldName, Columns[ACol].ColumnType, AText);
+  finally
+    FWriting := False;
+  end;
+end;
+
+procedure TDBTreeList.WriteRecord(ANode: TTreeListNode; const AFieldName: string; AColumnType: TColumnType;
+  const AText: string);
+begin
+  var LDs := FDataLink.DataSet;
   if not SeekNodeRecord(ANode) then
   begin
     Exit;
@@ -1747,10 +1874,10 @@ begin
   { 주의: 글자를 필드 형으로 바꾸다 실패하거나(숫자 칸에 글자) Post 가 거부되면 편집을 거둔다. 남겨 두면 다음 셀을
     쓸 때의 커서 이동이 이 반쯤 고친 레코드를 확정해 버린다. }
   try
-    var LField := LDs.FindField(LFldName);
+    var LField := LDs.FindField(AFieldName);
     if LField <> nil then
     begin
-      AssignFieldFromText(LField, Columns[ACol].ColumnType, AText);
+      AssignFieldFromText(LField, AColumnType, AText);
     end;
 
     // 노드 셀은 Post 의 통지(DataLinkChanged → RefreshCurrentNode)가 필드의 표시 글자로 고쳐 쓴다.
