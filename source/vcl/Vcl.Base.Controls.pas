@@ -436,6 +436,9 @@ type
     function Focused: Boolean;
     procedure SetFocus; virtual;
     function CanFocus: Boolean;
+    { CanFocus, whether its window is on the screen or not yet (again): a focus given before the window is shown is the
+      control it opens on }
+    function CanFocusOnceShown: Boolean;
     { a mouse press gives it the keyboard focus (when it can take it); a menu bar and a tool bar keep the focus where
       it was, as Windows' do - their keys (F10, Alt, Tab) still reach them (user 2026-12-09: Edit > XML Documentation
       Comment from the menu, the editor did not get what was typed next) }
@@ -1207,6 +1210,19 @@ begin
   begin
     Result := C.FVisible and C.FEnabled;
     C := C.FParent;
+  end;
+end;
+
+function TControl.CanFocusOnceShown: Boolean;
+begin
+  Result := FTabStop or FocusWithoutTabStop;
+  var Around := Self;
+  while Result and Assigned(Around) do
+  begin
+    { the window itself: only whether it is enabled }
+    var IsWindow := (Around is TWinControl) and not Assigned(Around.FParent);
+    Result := Around.FEnabled and (Around.FVisible or IsWindow);
+    Around := Around.FParent;
   end;
 end;
 
@@ -2173,7 +2189,8 @@ begin
   if ((AKey = VK_RETURN) and not (wkEnter in Wants)) or ((AKey = VK_ESCAPE) and not (wkEscape in Wants)) then
   begin
     FTakenKey := AKey;
-    if KeyTakenAround(AKey) or DialogKeyFrom(if Assigned(Receiver) then Receiver else FModalScope, AKey) then
+    if KeyTakenAround(AKey) or DialogKeyFrom(if Assigned(Receiver) then Receiver else if Assigned(FModalScope) then FModalScope
+      else Self, AKey) then
       Exit;
     FTakenKey := 0;
   end;

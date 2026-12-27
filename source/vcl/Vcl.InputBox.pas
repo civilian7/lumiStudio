@@ -85,7 +85,7 @@ var
   LFooter: TDialogFooter;
   LY: Integer;
 begin
-  LDlg := TDialog.CreateNew(Application);
+  LDlg := TReadyDialog.CreateNew(Application);
   try
     LDlg.HandleNeeded;
     // 주의: CreateNew 가 이미 DPI 를 맞춘 창이다 — 여기서 주는 좌표는 스케일되지 않으므로 논리값을 직접 올린다.

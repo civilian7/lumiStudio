@@ -140,6 +140,7 @@ begin
   FBtnOk.Parent := FFooter;
   FBtnOk.SetBounds(Sc(DLG_W) - Sc(BTN_W) * 2 - Sc(MARGIN) * 2, Sc(10), Sc(BTN_W), Sc(BTN_H));
   FBtnOk.Caption := SLangDef('common.ok', '확인');
+  FBtnOk.Default := True;
   FBtnOk.OnClick := DoOk;
 
   FBtnCancel := TButton.Create(Self);

@@ -393,6 +393,7 @@ begin
   FBtnOK.Tag := 1;
   FBtnOK.TabStop := True;
   FBtnOK.TabOrder := 1;
+  FBtnOK.Default := True;
   FBtnOK.OnClick := DoBtnClick;
 
   { 바디 }
@@ -563,6 +564,7 @@ begin
   FBtnOK.Tag := 1;
   FBtnOK.TabStop := True;
   FBtnOK.TabOrder := 4;
+  FBtnOK.Default := True;
   FBtnOK.OnClick := DoBtnClick;
 
   { 바디 — 미리보기 }
