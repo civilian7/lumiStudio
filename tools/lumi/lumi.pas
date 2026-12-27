@@ -3601,6 +3601,41 @@ begin
   end;
 end;
 
+{ The form file (or style sheet) a diagnostic of the form check names: the program knows its name alone (the FORMFILE
+  resource), the file is beside its unit - in one of the project's folders or in a package's of its own. }
+function FormCheckFile(const AName: string): string;
+begin
+  for var Folder in ProjectPaths do
+  begin
+    Result := IncludeTrailingPathDelimiter(Folder) + AName;
+    if FileExists(Result) then
+      Exit(ExpandFileName(Result));
+  end;
+  for var Package in OwnPackages do
+    for var Folder in Package.Folders do
+    begin
+      Result := IncludeTrailingPathDelimiter(Folder) + AName;
+      if FileExists(Result) then
+        Exit(ExpandFileName(Result));
+    end;
+  Result := ProjectDir + AName;
+end;
+
+{ Is this what the build of one of the project's own packages has said? Not when it is an error in this project alone
+  ("warningsAsErrors"). }
+function SaidOfPackage(const AFile: string; ALine, AColumn: Integer; const ACode, AMessage: string): Boolean;
+begin
+  for var Wanted in ProjectWarningsAsErrors do
+    if SameText(Trim(Wanted), ACode) then
+      Exit(False);
+
+  for var Known in PackageDiags do
+    if (Known.Line = ALine) and (Known.Col = AColumn) and (Known.Code = ACode) and (Known.Message = AMessage) and
+      SameText(Known.FileName, AFile) then
+      Exit(True);
+  Result := False;
+end;
+
 { AIsPackage: a package does not run - the design host loads it and checks its forms (lumidesign packagecheck) }
 function FormCheck(AIsPackage: Boolean): Boolean;
 var
@@ -3639,7 +3674,10 @@ begin
     for I := 0 to Data.Count - 1 do
     begin
       O := Data.O[I];
-      AddDiag(ProjectDir + JStr(O, 'file'), JInt(O, 'line'), JInt(O, 'column'), JStr(O, 'severity'),
+      var FormFile := FormCheckFile(JStr(O, 'file'));
+      if SaidOfPackage(FormFile, JInt(O, 'line'), JInt(O, 'column'), JStr(O, 'code'), JStr(O, 'message')) then
+        Continue;
+      AddDiag(FormFile, JInt(O, 'line'), JInt(O, 'column'), JStr(O, 'severity'),
         JStr(O, 'code'), JStr(O, 'message'));
       { an unknown component class: the unit that declares it, added to the
         unit that holds the form file (the program does not link it yet) }
