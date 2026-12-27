@@ -356,7 +356,7 @@ end;
 
 function TOpenDialog.DoExecute(Func: Pointer): Bool;
 begin
-  Result := DoExecute(Func, Win32.Foundation.HWND(GetActiveWindow));
+  Result := DoExecute(Func, Win32.Foundation.HWND(DialogOwnerWindow));
 end;
 
 function TOpenDialog.Execute(ParentWnd: HWND): Boolean;

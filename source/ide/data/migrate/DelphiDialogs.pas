@@ -190,7 +190,7 @@ type
 implementation
 
 uses
-  Winapi.CommDlg, Vcl.CommonDialogs, Vcl.Forms, Vcl.FormFile, Vcl.Printers;
+  Winapi.CommDlg, Vcl.Base.Forms, Vcl.CommonDialogs, Vcl.Forms, Vcl.FormFile, Vcl.Printers;
 
 { TOpenDialog }
 
@@ -241,7 +241,7 @@ end;
 
 function TWindowsDialog.Execute: Boolean;
 begin
-  Result := Execute(GetActiveWindow);
+  Result := Execute(DialogOwnerWindow);
 end;
 
 function TWindowsDialog.Execute(ParentWnd: HWND): Boolean;

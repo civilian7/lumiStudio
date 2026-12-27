@@ -52,6 +52,8 @@ type
     FModalOwner: HWND;
     { the owner it had before, given back when it ends }
     FOwnerBeforeModal: HWND;
+    { made topmost for the time it is modal: its owner is }
+    FTopmostWithOwner: Boolean;
     procedure SetBorderStyle(AValue: TFormBorderStyle);
     procedure SetFormStyle(AValue: TFormStyle);
   private
@@ -110,7 +112,8 @@ type
     procedure SetOnDropFiles(AValue: TDropFilesEvent);
     procedure AcceptDroppedFiles;
     function ShowModalInside(AHost: TWinControl): Integer;
-    procedure BelongToActiveWindow(AActive: HWND);
+    procedure BelongToActiveWindow;
+    procedure StandOverOwner;
     { ShowModal between OnModalBegin and OnModalEnd; AActiveBefore: the window that is active again afterwards }
     function RunModal(AActiveBefore: HWND): Integer;
     procedure GiveOwnerBack;
@@ -719,6 +722,17 @@ var
   too (another program is in front, or the run is unattended). }
 function InnermostModalForm: TForm;
 
+{ The window of this thread the user was last in, while another program is in front (GetActiveWindow is 0 then). 0: it
+  is gone or hidden, or there was none. }
+function LastActiveWindow: HWND;
+
+{ The window a dialog opened now belongs to, for the ones Windows shows (MessageBoxW, a file dialog) as for a modal form:
+  the active one, or the one a popup that is active belongs to; while another program is in front, the innermost modal
+  form, else LastActiveWindow, else the main form, else the topmost form that can be used. A minimized one is passed by.
+  A dialog that belongs to none goes behind the program's windows, and MessageBoxW leaves them all to be used. 0: there
+  is none that is seen. }
+function DialogOwnerWindow: HWND;
+
 { The topmost of this thread's visible platform forms whose client area holds AScreenRect (screen pixels)
   whole, or nil: where something can be shown inside (an overlay). Not by the mouse's place: a window out of
   the mouse's reach (an unattended run) counts too. }
@@ -1073,6 +1087,72 @@ begin
   finally
     UIUnlock;
   end;
+end;
+
+threadvar
+  { see LastActiveWindow }
+  GLastActive: HWND;
+
+function OfThisThread(AWindow: HWND): Boolean;
+begin
+  Result := (AWindow <> 0) and IsWindow(AWindow) and (GetWindowThreadProcessId(AWindow, nil) = GetCurrentThreadId);
+end;
+
+function LastActiveWindow: HWND;
+begin
+  Result := GLastActive;
+  if not OfThisThread(Result) then
+    Exit(0);
+  { a dialog of Windows' own that is open over it }
+  var Popup := GetLastActivePopup(Result);
+  if (Popup <> Result) and OfThisThread(Popup) and IsWindowVisible(Popup) and IsWindowEnabled(Popup) then
+    Result := Popup;
+  if not IsWindowVisible(Result) then
+    Result := 0;
+end;
+
+{ a popup (a dropdown, a menu) goes away: the window it belongs to }
+function UnderPopups(AWindow: HWND): HWND;
+begin
+  Result := AWindow;
+  while (Result <> 0) and (GetWindowLongPtrW(Result, GWL_EXSTYLE) and WS_EX_TOOLWINDOW <> 0) and
+    (GetWindowLongPtrW(Result, GWL_STYLE) and WS_CAPTION <> WS_CAPTION) do
+    Result := GetWindow(Result, GW_OWNER);
+end;
+
+{ EnumThreadWindows goes from the top of the z-order down }
+function FindUsableForm(AWindow: HWND; AParam: LPARAM): BOOL; stdcall;
+begin
+  Result := not IsWindowVisible(AWindow) or not IsWindowEnabled(AWindow) or IsIconic(AWindow) or
+    (UnderPopups(AWindow) <> AWindow) or not Assigned(FormOfWindow(AWindow));
+  if not Result then
+    PHandle(AParam)^ := AWindow;
+end;
+
+function DialogOwnerWindow: HWND;
+
+  { AWindow is seen. Not a minimized one: Windows hides its windows with it. Nor one that was hidden while another
+    program was in front, which stays the active one }
+  function Take(AWindow: HWND): Boolean;
+  begin
+    Result := (AWindow <> 0) and IsWindowVisible(AWindow) and not IsIconic(AWindow);
+    if Result then
+      DialogOwnerWindow := AWindow;
+  end;
+
+begin
+  Result := 0;
+  if Take(UnderPopups(GetActiveWindow)) then
+    Exit;
+  var Outer := InnermostModalForm;
+  if Assigned(Outer) and Take(Outer.FHandle) then
+    Exit;
+  if Take(UnderPopups(LastActiveWindow)) then
+    Exit;
+  if Assigned(Application) and Assigned(Application.MainForm) and OfThisThread(Application.MainForm.FHandle) and
+    Take(Application.MainForm.FHandle) then
+    Exit;
+  EnumThreadWindows(GetCurrentThreadId, @FindUsableForm, LPARAM(@Result));
 end;
 
 function InnermostModalForm: TForm;
@@ -2309,32 +2389,23 @@ begin
   Result := FModalResult;
 end;
 
-{ The window a modal form belongs to: the one that was active - for a popup (a dropdown, a menu), which goes away,
-  the window it belongs to. Without an active one (another program is in front, an unattended run), the modal form
-  this one opens over. 0: neither, or one that would take the form off the screen with it (Windows hides the windows
-  of a minimized one). }
-function ModalOwnerFor(AForm: TForm; AActive: HWND): HWND;
+{ AUpper is above ALower among the windows }
+function IsAbove(AUpper, ALower: HWND): Boolean;
 begin
-  Result := AActive;
-  while (Result <> 0) and (GetWindowLongPtrW(Result, GWL_EXSTYLE) and WS_EX_TOOLWINDOW <> 0) and
-    (GetWindowLongPtrW(Result, GWL_STYLE) and WS_CAPTION <> WS_CAPTION) do
-    Result := GetWindow(Result, GW_OWNER);
-  if Result = 0 then
-  begin
-    var Outer := InnermostModalForm;
-    if Assigned(Outer) then
-      Result := Outer.FHandle;
-  end;
-  if (Result = AForm.FHandle) or not IsWindowVisible(Result) or IsIconic(Result) then
-    Result := 0;
+  var Window := ALower;
+  while (Window <> 0) and (Window <> AUpper) do
+    Window := GetWindow(Window, GW_HWNDPREV);
+  Result := Window <> 0;
 end;
 
-procedure TForm.BelongToActiveWindow(AActive: HWND);
+procedure TForm.BelongToActiveWindow;
 begin
   { the main form belongs to no window, and an embedded one is a child }
   if (FParentWindow <> 0) or (Assigned(Application) and (Application.MainForm = Self)) then
     Exit;
-  FModalOwner := ModalOwnerFor(Self, AActive);
+  FModalOwner := DialogOwnerWindow;
+  if FModalOwner = FHandle then
+    FModalOwner := 0;
   if FModalOwner = 0 then
     Exit;
   { the window is there already (its controls needed it): asked again who owns it - PopupParent and the class's own
@@ -2348,14 +2419,42 @@ begin
     SetWindowLongPtrW(FHandle, GWLP_HWNDPARENT, NativeInt(FModalOwner));
 end;
 
+{ Windows keeps a window over its owner only when it makes it for that owner: one that is given its owner later stays
+  where it is, and one of an owner that stays on top is under it - seen by nobody, with all else disabled }
+procedure TForm.StandOverOwner;
+const
+  Quietly = SWP_NOACTIVATE or SWP_NOMOVE or SWP_NOSIZE;
+begin
+  var Above := GetWindow(FHandle, GW_OWNER);
+  if (Above = 0) or (FParentWindow <> 0) then
+    Exit;
+  if (GetWindowLongPtrW(Above, GWL_EXSTYLE) and WS_EX_TOPMOST <> 0) and
+    (GetWindowLongPtrW(FHandle, GWL_EXSTYLE) and WS_EX_TOPMOST = 0) then
+  begin
+    FTopmostWithOwner := True;
+    SetWindowPos(FHandle, HWND_TOPMOST, 0, 0, 0, 0, Quietly);
+  end;
+  if IsAbove(FHandle, Above) then
+    Exit;
+  { under the window that is over the owner now: this program need not be the one in front for that }
+  var Upper := GetWindow(Above, GW_HWNDPREV);
+  SetWindowPos(FHandle, if Upper <> 0 then Upper else HWND_TOP, 0, 0, 0, 0, Quietly);
+end;
+
 { not left with it: a form kept and shown again would go with a dialog freed meanwhile }
 procedure TForm.GiveOwnerBack;
 begin
-  if FModalOwner = 0 then
-    Exit;
-  FModalOwner := 0;
-  if FHandle <> 0 then
-    SetWindowLongPtrW(FHandle, GWLP_HWNDPARENT, NativeInt(if IsWindow(FOwnerBeforeModal) then FOwnerBeforeModal else 0));
+  if FModalOwner <> 0 then
+  begin
+    FModalOwner := 0;
+    if FHandle <> 0 then
+      SetWindowLongPtrW(FHandle, GWLP_HWNDPARENT, NativeInt(if IsWindow(FOwnerBeforeModal) then FOwnerBeforeModal else 0));
+  end;
+  { not while it still has an owner on top: Windows would take that one down with it }
+  if FTopmostWithOwner and (FHandle <> 0) and
+    (GetWindowLongPtrW(GetWindow(FHandle, GW_OWNER), GWL_EXSTYLE) and WS_EX_TOPMOST = 0) then
+    SetWindowPos(FHandle, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE or SWP_NOMOVE or SWP_NOSIZE);
+  FTopmostWithOwner := False;
 end;
 
 function TForm.ShowModal: Integer;
@@ -2383,7 +2482,8 @@ begin
     Exit(ShowModalInside(Host));
   EnsureDialogTitleBar;
   HandleNeeded;
-  BelongToActiveWindow(GetActiveWindow);
+  BelongToActiveWindow;
+  StandOverOwner;
   AddModalForm(Self);
   var Disabled := DisableTaskWindows(FHandle);
   try
@@ -2396,6 +2496,7 @@ begin
     GModalLoops := GModalLoops + [Self];
     try
       Show;
+      StandOverOwner;
       while Assigned(Application) and not Application.Terminated and not ModalEnded do
         Application.HandleMessage;
       DropTypedWhenCancelled;
@@ -2408,7 +2509,10 @@ begin
       Disabled := nil;
       Hide;
       if (AActiveBefore <> 0) and IsWindowVisible(AActiveBefore) then
-        SetActiveWindow(AActiveBefore);
+        SetActiveWindow(AActiveBefore)
+      else if (GetActiveWindow = FHandle) and IsWindowVisible(GetWindow(FHandle, GW_OWNER)) then
+        { opened while another program was in front: Windows leaves the hidden one active then }
+        SetActiveWindow(GetWindow(FHandle, GW_OWNER));
     end;
   finally
     { not reached above (Show raised before the loop's own finally): the windows are not left disabled }
@@ -2632,6 +2736,8 @@ begin
       end;
     WM_ACTIVATE:
       begin
+        if (LoWord(AWParam) <> WA_INACTIVE) and (FParentWindow = 0) then
+          GLastActive := FHandle;
         if FFocusWhenActive and (LoWord(AWParam) <> WA_INACTIVE) then
         begin
           FFocusWhenActive := False;
@@ -3935,7 +4041,7 @@ begin
     GErrorFramesBox := 0;
     var Config := Default(TASKDIALOGCONFIG);
     Config.cbSize := SizeOf(Config);
-    Config.hwndParent := GetActiveWindow;
+    Config.hwndParent := DialogOwnerWindow;
     { the call stack shown at once (the user: when such an error comes, the call stack has to be seen) }
     Config.dwFlags := TDF_ALLOW_DIALOG_CANCELLATION or TDF_SIZE_TO_CONTENT or TDF_CALLBACK_TIMER;
     Config.pszWindowTitle := PWideChar(WideTitle);
