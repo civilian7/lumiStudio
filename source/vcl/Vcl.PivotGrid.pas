@@ -285,11 +285,12 @@ type
     /// <param name="AHandler">호출될 핸들러.</param>
     procedure AddChangeListener(AHandler: TNotifyEvent);
     /// <summary>
-    ///   현재 표시 내용을 그대로 담은 내보내기 소스를 만든다. 생성 시점에 필요한 문자열을
+    ///   현재 표를 담은 내보내기 소스를 만든다. 집계값은 서식 없는 수로 담는다. 생성 시점에 필요한 문자열을
     ///   전부 복사해 두므로, 내보내는 도중 피벗 구성을 바꿔도 이미 만든 소스는 영향받지 않는다.
     /// </summary>
     /// <returns>행 헤더 1개 + 전체 열 라인 수만큼의 컬럼을 가진 forward-only 소스(스크롤 위치와 무관)</returns>
-    function  CreateExportSource: IExportSource;
+    /// <param name="AShown">True 면 집계값을 화면에 보이는 글(서식을 입힌 글)로 담는다. 사람이 읽을 문서에 쓴다.</param>
+    function  CreateExportSource(AShown: Boolean = False): IExportSource;
 
     /// <summary>
     ///   지금 보이는 피벗 표를 파일로 내보냅니다. 형식은 이름으로 고릅니다.
@@ -389,6 +390,7 @@ uses
   Data.FmtBcd,
   System.Decimals,
   Data.Export.Manager,   { TDataExport — 형식 이름으로 내보내기 }
+  Data.Export.AllFormats,   { 그 형식들을 등록한다 }
   System.Lang,
   System.Log,
   Vcl.Style;
@@ -405,8 +407,9 @@ type
     FColumnNames: TArray<string>;
     FCursor: Integer;
     FRows: TArray<TArray<string>>;
+    FShown: Boolean;
   public
-    constructor Create(AGrid: TPivotGrid);
+    constructor Create(AGrid: TPivotGrid; AShown: Boolean);
     function  ColumnCount: Integer;
     function  ColumnName(AIndex: Integer): string;
     function  ColumnType(AIndex: Integer): TExportColType;
@@ -872,14 +875,14 @@ begin
   Result := Rect(LClip.Left, LTop, LClip.Right, LTop + FHeaderHeight);
 end;
 
-function TPivotGrid.CreateExportSource: IExportSource;
+function TPivotGrid.CreateExportSource(AShown: Boolean): IExportSource;
 begin
-  Result := TPivotExportSource.Create(Self);
+  Result := TPivotExportSource.Create(Self, AShown);
 end;
 
 procedure TPivotGrid.ExportTo(const AFormat, AFileName: string);
 begin
-  TDataExport.ExportFile(CreateExportSource, AFormat, AFileName, TExportOptions.Default);
+  TDataExport.ExportFile(CreateExportSource(SameText(AFormat, 'html')), AFormat, AFileName, TExportOptions.Default);
 end;
 
 procedure TPivotGrid.ExportToCSV(const AFileName: string; ADelimiter: Char = ',');
@@ -892,7 +895,7 @@ end;
 
 procedure TPivotGrid.ExportToHtml(const AFileName: string);
 begin
-  TDataExport.ExportFile(CreateExportSource, 'html', AFileName, TExportOptions.Default);
+  TDataExport.ExportFile(CreateExportSource(True), 'html', AFileName, TExportOptions.Default);
 end;
 
 procedure TPivotGrid.ExportToXlsx(const AFileName: string; const ASheetName: string = 'Sheet1');
@@ -1041,6 +1044,11 @@ begin
     if VarIsType(LValue, varCurrency) then
     begin
       Result := FormatCurr(LFormat, LValue);
+    end
+    else
+    if VarIsType(LValue, varInt64) then
+    begin
+      Result := TDecimal(Int64(LValue)).Format(LFormat);
     end
     else
     if VarIsType(LValue, varDouble) and FEngine.IsExactMeasure(LMeasure) then
@@ -2737,9 +2745,32 @@ end;
 {$ENDREGION}
 
 {$REGION 'TPivotExportSource'}
-constructor TPivotExportSource.Create(AGrid: TPivotGrid);
+{ 집계값을 구분 기호 없는 수로. 수가 아니면 있는 그대로 }
+function PlainPivotValue(const AValue: Variant): string;
+begin
+  if VarIsNull(AValue) or VarIsEmpty(AValue) then
+  begin
+    Exit('');
+  end;
+
+  Result := VarToStr(AValue);
+  var LNumber: TDecimal;
+  if VarIsType(AValue, varCurrency) then
+  begin
+    Result := TDecimal(Currency(AValue)).ToString;
+  end
+  else
+  if (VarIsNumeric(AValue) or VarIsCustom(AValue)) and TryReadNumber(Result, LNumber) then
+  begin
+    Result := LNumber.ToString;
+  end;
+end;
+
+constructor TPivotExportSource.Create(AGrid: TPivotGrid; AShown: Boolean);
 begin
   inherited Create;
+
+  FShown := AShown;
 
   FCursor := -1;
 
@@ -2771,7 +2802,8 @@ begin
 
     for var LCol := 0 to LColCount - 1 do
     begin
-      FRows[LRow][LCol + 1] := AGrid.FormatCellValue(LRow, LCol, LMeasureFields);
+      FRows[LRow][LCol + 1] := if AShown then AGrid.FormatCellValue(LRow, LCol, LMeasureFields)
+        else PlainPivotValue(AGrid.Engine.GetDisplayValue(LRow, LCol));
     end;
   end;
 end;
@@ -2788,9 +2820,8 @@ end;
 
 function TPivotExportSource.ColumnType(AIndex: Integer): TExportColType;
 begin
-  { 값은 이미 서식화된 문자열(천단위 구분·통화 기호 등을 포함할 수 있다)이라 숫자로
-    재해석하면 안 된다 — 전부 텍스트로 내보낸다(TGridExportSource 와 동일한 관례). }
-  Result := ectText;
+  { 첫 열은 행 머리글이다. 서식을 입힌 글(천단위 구분·통화 기호 등)은 수로 되읽지 않는다 }
+  Result := if FShown or (AIndex = 0) then ectText else ectFloat;
 end;
 
 function TPivotExportSource.IsNull(AIndex: Integer): Boolean;

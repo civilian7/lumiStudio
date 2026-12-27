@@ -315,8 +315,8 @@ type
     { IBlinkable }
     procedure BlinkTick(AVisible: Boolean);
   protected
-    procedure FontColorSetAgain; override;
     procedure FontApplied; override;
+    procedure FontColorSetAgain; override;
     { ---- 델파이 TLabel 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다 ---- }
     /// <summary>
     ///   넘치는 글자를 줄이는 방식 — <see cref="Ellipsis"/> 의 델파이 이름. <c>epPathEllipsis</c> 는 <c>lePath</c>,

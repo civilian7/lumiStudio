@@ -93,6 +93,7 @@ type
     { the constructors and the form's file are done (FormBuilt): Visible shows and hides from here on. Before it, and
       while designed or saved, Visible is only a value (FShowWanted) }
     FBuilt: Boolean;
+    FIsFormFileRead: Boolean;
     { what Visible was set to (Show and Hide leave it: a form file is written with it) }
     FShowWanted: Boolean;
     { in Show, its window not on the screen yet }
@@ -169,6 +170,12 @@ type
       file set the form's Width or Height. A form whose window holds more than the designed surface (an own caption
       bar inside the client) widens its size here, so the designed surface is what it keeps for its content }
     procedure FormFileApplied(ASizeFromFile: Boolean); virtual;
+    { reads the form files of its class, once: the library's constructor of a class calls it when what the class makes
+      itself is there (Delphi reads the .dfm in TForm.Create, before the lines after inherited of the application's
+      constructor); a class that does not has it done after its constructors }
+    procedure ReadFormFile;
+    { CreateNew: there is no file to read }
+    procedure SkipFormFile;
     { the form whose actions' shortcuts work here too, after this one's own (a window torn off a main form); nil: none }
     function ShortCutForm: TForm; virtual;
     { the window's styles and owner, from BorderStyle and FormStyle; override
@@ -1324,16 +1331,28 @@ end;
 procedure TForm.AfterConstruction;
 begin
   inherited AfterConstruction;
-  { The declarative part of the form: its .form file, if one is registered
-    for this class. Code in the constructor runs first, the file overrides. }
+  ReadFormFile;
+  DoCreate;
+  FormBuilt;
+end;
+
+procedure TForm.SkipFormFile;
+begin
+  FIsFormFileRead := True;
+end;
+
+procedure TForm.ReadFormFile;
+begin
+  if FIsFormFileRead then
+    Exit;
+  FIsFormFileRead := True;
+  { The declarative part of the form: its .form file, if one is registered for this class }
   var WidthBefore := Width;
   var HeightBefore := Height;
   LoadRegisteredForm(Self);
   { the height a panel of fields gives the form (TFieldPanel.FitForm) is the form file's too }
   SettleLayouts;
   FormFileApplied((Width <> WidthBefore) or (Height <> HeightBefore));
-  DoCreate;
-  FormBuilt;
 end;
 
 procedure TForm.FormBuilt;
@@ -3463,11 +3482,18 @@ begin
   if (FMainForm = nil) and AClass.InheritsFrom(TForm) then
     FMakingMainForm := AClass;
   try
-    Made := AClass.Create(Self);
+    { the variable first, as in Delphi: OnCreate, Loaded and the constructor may use it }
+    Made := TComponent(AClass.NewInstance);
+    TComponent(AReference) := Made;
+    try
+      Made.Create(Self);
+    except
+      TComponent(AReference) := nil;
+      raise;
+    end;
   finally
     FMakingMainForm := nil;
   end;
-  TComponent(AReference) := Made;
   if (FMainForm = nil) and (Made is TForm) then
     FMainForm := TForm(Made);
 end;

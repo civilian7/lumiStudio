@@ -17,19 +17,21 @@ uses
   Vcl.Canvas,
   Vcl.Direct2D,
   Vcl.UIAProvider,
+  Vcl.Graphics,
   Vcl.Color;
 {$ENDREGION}
 
 type
   /// <summary>외곽선 선 종류.</summary>
-  /// <remarks>
-  ///   주의: <b>사각형·둥근사각형에만 적용된다.</b> 타원·다각형은 D2D 쪽에 파선 외곽선을
-  ///   그리는 길이 없어 실선으로 그려진다 — 조용히 무시되는 것이 아니라 여기 적어 둔다.
-  /// </remarks>
+  /// <remarks><c>Pen.Style</c> 의 psSolid … psInsideFrame 과 하나씩 짝을 이룬다. 선은 늘 도형 안쪽에 그려지므로
+  ///   <c>slsInsideFrame</c> 은 실선과 같게 보인다.</remarks>
   TShapeLineStyle = (
     slsSolid,
     slsDash,
-    slsDot
+    slsDot,
+    slsDashDot,
+    slsDashDotDot,
+    slsInsideFrame
   );
 
   /// <summary>
@@ -64,10 +66,11 @@ type
   TShape = class(TCustomControl, IAccessibleControl)
   private
     FShape: TShapeKind;
-    FFillColor: TColor;
-    FLineColor: TColor;
-    FLineStyle: TShapeLineStyle;
-    FLineWidth: Integer;
+    { 색·무늬·선은 이 둘에만 있다. FillColor·LineColor … 는 같은 값을 부르는 다른 이름이다. }
+    FBrush: TBrush;
+    FPen: TPen;
+    { 선을 감춘 동안(psClear) LineStyle 이 기억하는 값. 다시 보이면 이 모양으로 그린다. }
+    FHiddenLineStyle: TShapeLineStyle;
     FCornerRadius: Integer;
 
     /// <summary>
@@ -78,15 +81,32 @@ type
     /// <returns>꼭짓점 배열. 다각형이 아닌 도형이면 빈 배열.</returns>
     function  PolygonOf(const ARect: TRect; AStrokeWidth: Single): TArray<TPoint>;
     procedure SetShape(AValue: TShapeKind);
+    function  GetFillColor: TColor;
     procedure SetFillColor(AValue: TColor);
+    function  GetFillStyle: TBrushStyle;
+    procedure SetFillStyle(AValue: TBrushStyle);
+    function  IsFillStyleStored: Boolean;
+    function  GetLineColor: TColor;
     procedure SetLineColor(AValue: TColor);
+    function  GetLineStyle: TShapeLineStyle;
     procedure SetLineStyle(AValue: TShapeLineStyle);
+    function  GetLineWidth: Integer;
     procedure SetLineWidth(AValue: Integer);
+    procedure SetBrush(AValue: TBrush);
+    procedure SetPen(AValue: TPen);
+
+    /// <summary>타원의 경로를 캔버스에 쌓는다.</summary>
+    procedure PathEllipse(const ARect: TRect; AInset: Single);
+    /// <summary>다각형의 경로를 캔버스에 쌓는다.</summary>
+    procedure PathPolygon(const APoints: TArray<TPoint>);
+    /// <summary>브러시의 무늬(<c>bsCross</c> …)나 비트맵을 도형 안에 그린다. 무늬의 줄 사이는 비친다.</summary>
+    procedure FillPattern(const ARect: TRect; ARadius: Integer; const APoints: TArray<TPoint>; AColor: TColor);
     procedure SetCornerRadius(AValue: Integer);
   protected
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   public
     constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
 
     // IAccessibleControl — UIA 장식용 Pane(도형은 상호작용 요소가 아님).
     function  UIARole: TUIARole;
@@ -113,6 +133,9 @@ type
 
 
   published
+    /// <summary>Brush 나 Pen 이 바뀌었을 때 다시 그린다(델파이의 이름).</summary>
+    procedure StyleChanged(Sender: TObject);
+
     { 상속 프로퍼티 재노출 — public 이 아니라 published 여야 오브젝트 인스펙터에 보이고
       .dfm 에 저장된다(프로퍼티 최대 노출 원칙). }
     property Align;
@@ -132,16 +155,24 @@ type
     property OnMouseUp;
     /// <summary>도형 종류 (기본 sckRectangle).</summary>
     property Shape: TShapeKind read FShape write SetShape default sckRectangle;
-    /// <summary>채우기 색상 (clDefault → Theme('bg.input')).</summary>
-    property FillColor: TColor read FFillColor write SetFillColor default clDefault;
-    /// <summary>외곽선 색상 (clDefault → Theme('border'), clNone → 생략).</summary>
-    property LineColor: TColor read FLineColor write SetLineColor default clDefault;
+    /// <summary>채우기 색상 (clDefault → Theme('bg.input'), clNone → 채우지 않음). <c>Brush.Color</c> 와 같은 값이다.</summary>
+    property FillColor: TColor read GetFillColor write SetFillColor default clDefault;
+    /// <summary>채우는 무늬. <c>Brush.Style</c> 과 같은 값이다. 폼 파일에는 무늬만 적힌다(bsClear 는 FillColor = clNone).</summary>
+    property FillStyle: TBrushStyle read GetFillStyle write SetFillStyle stored IsFillStyleStored default bsSolid;
+    /// <summary>외곽선 색상 (clDefault → Theme('border'), clNone → 생략). <c>Pen.Color</c> 와 같은 값이다.</summary>
+    property LineColor: TColor read GetLineColor write SetLineColor default clDefault;
     /// <summary>외곽선 선 종류(기본 실선). 자세한 것은 <see cref="TShapeLineStyle"/>.</summary>
-    property LineStyle: TShapeLineStyle read FLineStyle write SetLineStyle default slsSolid;
-    /// <summary>외곽선 두께 96DPI 논리값.</summary>
-    property LineWidth: Integer read FLineWidth write SetLineWidth default 1;
+    property LineStyle: TShapeLineStyle read GetLineStyle write SetLineStyle default slsSolid;
+    /// <summary>외곽선 두께 96DPI 논리값. 0 이면 선이 없다. <c>Pen.Width</c> 와 같은 값이다.</summary>
+    property LineWidth: Integer read GetLineWidth write SetLineWidth default 1;
     /// <summary>둥근 모서리 반경 96DPI 논리값 (RoundRect/RoundSquare 전용).</summary>
     property CornerRadius: Integer read FCornerRadius write SetCornerRadius default 8;
+    /// <summary>델파이의 이름. <c>FillColor</c>·<c>FillStyle</c> 과 같은 값이라 폼 파일에는 그쪽 이름으로만 적힌다.</summary>
+    /// <remarks>정하지 않은 <c>Brush.Color</c> 는 clDefault(테마 색)다. <c>Brush.Bitmap</c> 은 폼 파일에 적히지 않는다.</remarks>
+    property Brush: TBrush read FBrush write SetBrush stored False;
+    /// <summary>델파이의 이름. <c>LineColor</c>·<c>LineStyle</c>·<c>LineWidth</c> 와 같은 값이다.</summary>
+    /// <remarks><c>Pen.Mode</c> 는 쓰이지 않는다. 도형은 바탕의 색과 섞지 않고 그린다.</remarks>
+    property Pen: TPen read FPen write SetPen stored False;
   end;
 
 implementation
@@ -156,19 +187,140 @@ uses
 
 {$REGION 'TShape'}
 
+const
+  PenStyles: array[TShapeLineStyle] of TPenStyle = (psSolid, psDash, psDot, psDashDot, psDashDotDot, psInsideFrame);
+
 constructor TShape.Create(AOwner: TComponent);
 begin
   inherited;
 
   FShape        := sckRectangle;
-  FFillColor    := clDefault;
-  FLineColor    := clDefault;
-  FLineStyle    := slsSolid;
-  FLineWidth    := 1;
+  FBrush        := TBrush.Create;
+  FBrush.Color  := clDefault;
+  FBrush.OnChange := StyleChanged;
+  FPen          := TPen.Create;
+  FPen.Color    := clDefault;
+  FPen.OnChange := StyleChanged;
   FCornerRadius := 8;
 
   Width  := 65;
   Height := 65;
+end;
+
+destructor TShape.Destroy;
+begin
+  FreeAndNil(FPen);
+  FreeAndNil(FBrush);
+
+  inherited;
+end;
+
+procedure TShape.StyleChanged(Sender: TObject);
+begin
+  if FPen.Style <> psClear then
+    FHiddenLineStyle := LineStyle;
+
+  Invalidate;
+end;
+
+procedure TShape.PathEllipse(const ARect: TRect; AInset: Single);
+const
+  { 사분원을 베지어 하나로 그릴 때 제어점의 거리 }
+  Arc = 0.5522847;
+begin
+  var CenterX := (ARect.Left + ARect.Right) / 2;
+  var CenterY := (ARect.Top + ARect.Bottom) / 2;
+  var RadiusX := ARect.Width / 2 - AInset;
+  var RadiusY := ARect.Height / 2 - AInset;
+
+  D2D.BeginPath;
+  if (RadiusX <= 0) or (RadiusY <= 0) then
+    Exit;
+
+  D2D.MoveTo(CenterX + RadiusX, CenterY);
+  D2D.BezierTo(CenterX + RadiusX, CenterY + RadiusY * Arc, CenterX + RadiusX * Arc, CenterY + RadiusY, CenterX, CenterY + RadiusY);
+  D2D.BezierTo(CenterX - RadiusX * Arc, CenterY + RadiusY, CenterX - RadiusX, CenterY + RadiusY * Arc, CenterX - RadiusX, CenterY);
+  D2D.BezierTo(CenterX - RadiusX, CenterY - RadiusY * Arc, CenterX - RadiusX * Arc, CenterY - RadiusY, CenterX, CenterY - RadiusY);
+  D2D.BezierTo(CenterX + RadiusX * Arc, CenterY - RadiusY, CenterX + RadiusX, CenterY - RadiusY * Arc, CenterX + RadiusX, CenterY);
+  D2D.ClosePath;
+end;
+
+procedure TShape.PathPolygon(const APoints: TArray<TPoint>);
+begin
+  D2D.BeginPath;
+  if Length(APoints) < 3 then
+    Exit;
+
+  D2D.MoveTo(APoints[0].X, APoints[0].Y);
+  for var I := 1 to High(APoints) do
+    D2D.LineTo(APoints[I].X, APoints[I].Y);
+  D2D.ClosePath;
+end;
+
+procedure TShape.FillPattern(const ARect: TRect; ARadius: Integer; const APoints: TArray<TPoint>; AColor: TColor);
+begin
+  if ARect.IsEmpty then
+    Exit;
+
+  case FShape of
+    sckRectangle, sckSquare:
+      D2D.PushClip(ARect);
+    sckRoundRect, sckRoundSquare:
+      D2D.PushLayer(ARect, ARadius);
+    sckEllipse, sckCircle:
+      begin
+        PathEllipse(ARect, 0);
+        D2D.PushClipPath;
+      end;
+  else
+    PathPolygon(APoints);
+    D2D.PushClipPath;
+  end;
+
+  try
+    if Assigned(FBrush.Bitmap) then
+    begin
+      var TileWidth := Max(1, MulDiv(FBrush.Bitmap.Width, CurrentPPI, 96));
+      var TileHeight := Max(1, MulDiv(FBrush.Bitmap.Height, CurrentPPI, 96));
+      for var I := 0 to (ARect.Height - 1) div TileHeight do
+        for var J := 0 to (ARect.Width - 1) div TileWidth do
+          D2D.DrawBitmap(FBrush.Bitmap, TRect.Create(TPoint.Create(ARect.Left + J * TileWidth, ARect.Top + I * TileHeight),
+            TileWidth, TileHeight));
+      Exit;
+    end;
+
+    { GDI 의 무늬처럼 8 픽셀마다 한 줄 }
+    var Pitch := Max(2, MulDiv(8, CurrentPPI, 96));
+    var LineWidth := Max(1, MulDiv(1, CurrentPPI, 96));
+    var Middle := Pitch div 2;
+
+    if FBrush.Style in [bsHorizontal, bsCross] then
+      for var I := 0 to ARect.Height div Pitch do
+        D2D.FillRect(TRect.Create(TPoint.Create(ARect.Left, ARect.Top + Middle + I * Pitch), ARect.Width, LineWidth), AColor);
+
+    if FBrush.Style in [bsVertical, bsCross] then
+      for var I := 0 to ARect.Width div Pitch do
+        D2D.FillRect(TRect.Create(TPoint.Create(ARect.Left + Middle + I * Pitch, ARect.Top), LineWidth, ARect.Height), AColor);
+
+    var Lines := (ARect.Width + ARect.Height) div Pitch;
+    { \ }
+    if FBrush.Style in [bsFDiagonal, bsDiagCross] then
+      for var I := 0 to Lines do
+      begin
+        var FromX := ARect.Left - ARect.Height + I * Pitch;
+        D2D.DrawLine(FromX, ARect.Top, FromX + ARect.Height, ARect.Bottom, AColor, 1.0, LineWidth);
+      end;
+
+    { / }
+    if FBrush.Style in [bsBDiagonal, bsDiagCross] then
+      for var I := 0 to Lines do
+      begin
+        var FromX := ARect.Left - ARect.Height + I * Pitch;
+        D2D.DrawLine(FromX, ARect.Bottom, FromX + ARect.Height, ARect.Top, AColor, 1.0, LineWidth);
+      end;
+  finally
+    D2D.PopClip;
+  end;
 end;
 
 procedure TShape.DoPaintD2D(ACanvas: TD2DCanvas);
@@ -181,7 +333,7 @@ begin
     엉뚱한 배경과 섞여 가장자리가 거칠고 후광처럼 보인다. }
   D2D.Clear(ParentBgColor);
 
-  var LLW := MulDiv(FLineWidth, CurrentPPI, 96);
+  var LLW := MulDiv(FPen.Width, CurrentPPI, 96);
   var LHalf := LLW div 2;
 
   { 그리기 영역 — 선두께 절반만큼 inset해 선이 잘리지 않도록 }
@@ -208,8 +360,9 @@ begin
   var LSheetLine: TColor;
   ResolveStyleColor(ResolvedStyle(ssNormal).BorderColor, Theme('border'), LSheetLine);
 
-  var LDoFill := ResolveStyleColor(FFillColor, LSheetFill, LFillColor);
-  var LDoLine := ResolveStyleColor(FLineColor, LSheetLine, LLineColor);
+  { 주의: ResolveStyleColor 는 clNone 도 "정하지 않음"으로 보아 테마색을 준다. 비운 것은 여기서 먼저 가린다. }
+  var LDoFill := ResolveStyleColor(FBrush.Color, LSheetFill, LFillColor) and (FBrush.Style <> bsClear);
+  var LDoLine := ResolveStyleColor(FPen.Color, LSheetLine, LLineColor) and (FPen.Style <> psClear);
 
   var LRadius := MulDiv(FCornerRadius, CurrentPPI, 96);
 
@@ -219,7 +372,12 @@ begin
   var LPoly := PolygonOf(LDraw, LLW);
 
   { 채우기 }
-  if LDoFill then
+  if (FBrush.Style > bsClear) or (Assigned(FBrush.Bitmap) and not FBrush.Bitmap.Empty) then
+  begin
+    if LDoFill then
+      FillPattern(LDraw, LRadius, LPoly, LFillColor);
+  end
+  else if LDoFill then
   begin
     case FShape of
       sckRectangle, sckSquare:
@@ -236,30 +394,46 @@ begin
   { 외곽선 }
   if LDoLine and (LLW > 0) then
   begin
-    { 파선·점선은 사각형 계열만 — 그쪽에만 스트로크 스타일을 받는 Ex 판이 있다. }
     var LStroke := SolidStroke;
-    case FLineStyle of
+    var LSolid := LineStyle in [slsSolid, slsInsideFrame];
+    case LineStyle of
       slsDash:
         LStroke := DashStroke([3, 2]);
       slsDot:
         LStroke := DashStroke([1, 2]);
+      slsDashDot:
+        LStroke := DashStroke([3, 2, 1, 2]);
+      slsDashDotDot:
+        LStroke := DashStroke([3, 2, 1, 2, 1, 2]);
     end;
 
     case FShape of
       sckRectangle, sckSquare:
-        if FLineStyle = slsSolid then
+        if LSolid then
           D2D.DrawRect(LDraw, LLineColor, 1.0, LLW)
         else
           D2D.DrawRectEx(LDraw, LLineColor, LStroke, 1.0, LLW);
       sckRoundRect, sckRoundSquare:
-        if FLineStyle = slsSolid then
+        if LSolid then
           D2D.DrawRoundRectOutline(LDraw, LRadius, LLineColor, 1.0, LLW)
         else
           D2D.DrawRoundRectOutlineEx(LDraw, LRadius, LLineColor, LStroke, 1.0, LLW);
       sckEllipse, sckCircle:
-        D2D.DrawEllipse(LDraw, LLineColor, 1.0, LLW);
+        if LSolid then
+          D2D.DrawEllipse(LDraw, LLineColor, 1.0, LLW)
+        else
+        begin
+          PathEllipse(LDraw, LLW / 2);
+          D2D.StrokePathEx(TColorArgb.FromColor(LLineColor), LLW, LStroke);
+        end;
     else
-      D2D.DrawPolygon(LPoly, LLineColor, 1.0, LLW);
+      if LSolid then
+        D2D.DrawPolygon(LPoly, LLineColor, 1.0, LLW)
+      else
+      begin
+        PathPolygon(LPoly);
+        D2D.StrokePathEx(TColorArgb.FromColor(LLineColor), LLW, LStroke);
+      end;
     end;
   end;
 end;
@@ -353,45 +527,89 @@ begin
   end;
 end;
 
+procedure TShape.SetBrush(AValue: TBrush);
+begin
+  FBrush.Assign(AValue);
+end;
+
+procedure TShape.SetPen(AValue: TPen);
+begin
+  FPen.Assign(AValue);
+end;
+
+function TShape.GetFillColor: TColor;
+begin
+  Result := if FBrush.Style = bsClear then clNone else FBrush.Color;
+end;
+
 procedure TShape.SetFillColor(AValue: TColor);
 begin
-  if FFillColor <> AValue then
-  begin
-    FFillColor := AValue;
-    Invalidate;
-  end;
+  if AValue = clNone then
+    FBrush.Style := bsClear
+  else
+    FBrush.Color := AValue;
+end;
+
+function TShape.GetFillStyle: TBrushStyle;
+begin
+  Result := FBrush.Style;
+end;
+
+procedure TShape.SetFillStyle(AValue: TBrushStyle);
+begin
+  FBrush.Style := AValue;
+end;
+
+function TShape.IsFillStyleStored: Boolean;
+begin
+  Result := not (FBrush.Style in [bsSolid, bsClear]);
+end;
+
+function TShape.GetLineColor: TColor;
+begin
+  Result := if FPen.Style = psClear then clNone else FPen.Color;
 end;
 
 procedure TShape.SetLineColor(AValue: TColor);
 begin
-  if FLineColor <> AValue then
+  if AValue = clNone then
   begin
-    FLineColor := AValue;
-    Invalidate;
+    FPen.Style := psClear;
+    Exit;
   end;
+
+  FPen.Color := AValue;
+  if FPen.Style = psClear then
+    FPen.Style := PenStyles[FHiddenLineStyle];
+end;
+
+function TShape.GetLineStyle: TShapeLineStyle;
+begin
+  if FPen.Style = psClear then
+    Exit(FHiddenLineStyle);
+
+  Result := slsSolid;
+  for var Style := Low(TShapeLineStyle) to High(TShapeLineStyle) do
+    if PenStyles[Style] = FPen.Style then
+      Result := Style;
 end;
 
 procedure TShape.SetLineStyle(AValue: TShapeLineStyle);
 begin
-  if FLineStyle <> AValue then
-  begin
-    FLineStyle := AValue;
-    Invalidate;
-  end;
+  { 감춘 선은 모양을 정해도 감춘 채다 }
+  FHiddenLineStyle := AValue;
+  if FPen.Style <> psClear then
+    FPen.Style := PenStyles[AValue];
+end;
+
+function TShape.GetLineWidth: Integer;
+begin
+  Result := FPen.Width;
 end;
 
 procedure TShape.SetLineWidth(AValue: Integer);
 begin
-  if AValue < 0 then
-  begin
-    AValue := 0;
-  end;
-
-  if FLineWidth <> AValue then
-  begin
-    FLineWidth := AValue;
-    Invalidate;
-  end;
+  FPen.Width := Max(0, AValue);
 end;
 
 procedure TShape.SetCornerRadius(AValue: Integer);

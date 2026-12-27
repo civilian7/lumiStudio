@@ -620,12 +620,17 @@ Text := Total.Format('#,##0.00;(#,##0.00);-');   // above zero;below;zero
 
 ### Totals and formats in a grid
 
-The footers of a grid and of its groups add decimal numbers, to the last digit. For whole number, currency and decimal fields
-`TDBGrid` adds the values of the field, not the texts shown: two of 1.40 with the format `#,##0` show 1 and 1, and the total is
-2.8. A grid whose `OnGetCellText` gives texts of its own adds those.
+The footers of a grid and of its groups add decimal numbers, to the last digit. `TDBGrid` adds the values of the field, not the
+texts shown, and shows the total with the `DisplayFormat` of the column: two of 1.4 with the format `#,##0` show 1 and 1, and the
+total is 2.8, shown as 3. Without a format a total has up to two decimals. A grid whose `OnGetCellText` gives texts of its own adds
+those.
 
-A column of a floating point field (`TFloatField`) adds the texts shown as `Double`, and formats with `FormatFloat`. Use a
-decimal field for amounts.
+A floating point field (`TFloatField`) is added as `Double`, and what each addition drops is kept and put back. The error does not
+grow with the number of rows, but the values themselves have 15 digits. Use a decimal field for amounts.
+
+`TDBGrid` and `TDBTreeList` also sort, filter and test conditional formats by the values of the fields. Copies, CSV and Excel get
+the values without a format: a cell that shows `1,234,567` is copied as `1234567`, and a date as `2026-12-28`. HTML gets the texts
+shown. A column whose field gives its text in `OnGetText` is sorted and exported by that text.
 
 In a memory dataset the average (`akAvg`) of a currency or decimal field is a decimal number, not a `Double`. It keeps 15
 digits, or the decimals of the sum when those are more.
@@ -638,4 +643,5 @@ cells out: when a total is needed, put it in from the data. Up to 15 digits it i
 does the same.
 
 The pivot grid works out sums, least and most values and running totals of a `TFMTBCDField` to the last digit. An average has 15
-digits, or as many decimals as the values have when that is more.
+digits, or as many decimals as the values have when that is more. Sums, least and most values and running totals of whole number
+fields are right to the last digit too. A sum that does not fit an `Int64` (about 9.2E18) has 15 digits.

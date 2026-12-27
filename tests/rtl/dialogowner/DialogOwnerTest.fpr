@@ -1,0 +1,15 @@
+program DialogOwnerTest;
+
+{ A program without the VCL that loads vcl.fpl and lets it go: what the VCL hooked in the layer under it. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  DialogOwnerTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

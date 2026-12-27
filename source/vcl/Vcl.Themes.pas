@@ -334,6 +334,10 @@ function ThemeMetric(const AKey: string; ADefault: Integer = 0): Integer;
 /// </summary>
 function ThemeMetricStr(const AKey, ADefault: string): string;
 
+/// <summary>바탕색 위에 놓을 글자색. 흰색이 읽히면(명도 대비 4.5 이상) 흰색이고, 아니면 흰색과 짙은 회색 가운데 더 잘 보이는 쪽이다.</summary>
+/// <param name="ABackground">글자가 놓일 색. 강조색은 Windows 설정을 따르므로 밝을 수 있다.</param>
+function TextColorOn(ABackground: TColor): TColor;
+
 /// <summary>두 색을 선형 혼합한다.</summary>
 /// <remarks>
 ///   주의: 테마에 대응 토큰이 <b>없는</b> 고유색(예: 채팅 말풍선)을 만들 때 쓴다.
@@ -1172,6 +1176,7 @@ uses
   System.Utils,
   Win32.UI.HiDpi,
   Vcl.Style,
+  Vcl.Canvas,
   Vcl.Direct2D;
 {$ENDREGION}
 
@@ -2636,6 +2641,15 @@ end;
 
 // 구현은 Vcl.Color 에 있다. 부르던 코드가 깨지지 않게 여기서 다시 열어 둘 뿐이다 —
 // 주의: 새 코드는 Vcl.Color 를 직접 uses 한다. 그리고 유닛 한정이 없으면 자기를 불러 스택이 터진다.
+function TextColorOn(ABackground: TColor): TColor;
+const
+  Dark = TColor($00242424);
+begin
+  var Ground := TColorArgb.FromColor(ABackground);
+  var OfWhite := Ground.ContrastRatio(TColorArgb.FromColor(clWhite));
+  Result := if (OfWhite >= 4.5) or (OfWhite >= Ground.ContrastRatio(TColorArgb.FromColor(Dark))) then clWhite else Dark;
+end;
+
 function BlendColor(AFrom, ATo: TColor; AT: Single): TColor;
 begin
   Result := Vcl.Color.BlendColor(AFrom, ATo, AT);

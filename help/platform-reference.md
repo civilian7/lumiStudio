@@ -97,7 +97,9 @@ sources, run `lumi lib`; a build without the library stops with `LUMI0006`.
 
 The packages are Delphi's: an IDE (or `lumidesign`, its command-line core)
 loads them while it runs, `LoadPackage`, and installs components without being
-rebuilt.
+rebuilt. A program that calls `LoadPackage` is built with
+`"runtimePackages": true`; one with its own copy of the run-time library gets
+an `EPackageError` that says so.
 
 - **Versioned names.** `src\package.inc` (`{$LIBSUFFIX '_1'}`) puts the
   platform's binary version into every package file name, as `rtl290.bpl` in
@@ -381,6 +383,12 @@ Application.RunElevated('install-service', [Path]);       // UAC, then the task 
   `csReading` as long as its properties and children are read (as in Delphi),
   and `Loaded` runs once, after the form's last file (its base forms' come
   first).
+- **When a form file is read**: as in Delphi 13, inside `inherited Create` of a
+  form, a data module or a frame. The lines after `inherited` find the
+  controls, and what they set wins over the file. Then `OnCreate`, later
+  `OnShow`. The form is `csLoading` meanwhile; `Loaded` runs for the form
+  first, then for each child before its parent. `CreateNew` reads no file and
+  calls no `Loaded`.
 - **Administrator rights**: `IsElevated`, `RegisterElevatedTask`,
   `RunElevated` (the same executable, elevated, runs only that task; the UI
   keeps painting; `EElevationCancelled` when the user says no).

@@ -444,6 +444,8 @@ type
     /// <summary>숫자가 적힌 글을 보탭니다. <see cref="TryReadNumber"/> 로 읽을 수 없으면 False 이고 아무것도 보태지 않습니다.</summary>
     /// <param name="AText">숫자가 적힌 글.</param>
     function  TryAdd(const AText: string): Boolean;
+    /// <summary>따로 센 것을 합칩니다. 하나씩 보탠 것과 같습니다.</summary>
+    procedure Merge(const AOther: TDecimalTotal);
     /// <summary>평균. 자릿수는 <see cref="TDecimal"/> 의 나누기와 같습니다.</summary>
     /// <exception cref="EZeroDivide">보탠 수가 없을 때.</exception>
     property Average: TDecimal read GetAverage;
@@ -451,6 +453,34 @@ type
     property Max: TDecimal read GetMax;
     property Min: TDecimal read GetMin;
     property Sum: TDecimal read GetSum;
+  end;
+
+  /// <summary>실수를 하나씩 보태며 합계, 평균, 최솟값, 최댓값을 셉니다.</summary>
+  /// <remarks>
+  ///   더할 때 떨어져 나간 끝자리를 따로 모아 돌려주므로(Neumaier) 많이 더해도 오차가 쌓이지 않습니다: 0.1 을 열 번 더하면 1 입니다.
+  ///   <para>주의: 레코드라 처음에 <c>Default(TRealTotal)</c> 로 비운다.</para>
+  /// </remarks>
+  TRealTotal = record
+  strict private
+    FCount: Integer;
+    FSum: Double;
+    { FSum 에 담기지 못하고 떨어진 것의 합 }
+    FLost: Double;
+    FMax: Double;
+    FMin: Double;
+    procedure AddToSum(const AValue: Double);
+    function  GetAverage: Double;
+    function  GetSum: Double;
+  public
+    procedure Add(const AValue: Double);
+    /// <summary>따로 센 것을 합칩니다.</summary>
+    procedure Merge(const AOther: TRealTotal);
+    /// <summary>평균. 보탠 수가 없으면 0.</summary>
+    property Average: Double read GetAverage;
+    property Count: Integer read FCount;
+    property Max: Double read FMax;
+    property Min: Double read FMin;
+    property Sum: Double read GetSum;
   end;
 
 { ---- 숫자가 적힌 글 읽기 ---- }
@@ -1537,6 +1567,47 @@ begin
   end;
 end;
 
+procedure TDecimalTotal.Merge(const AOther: TDecimalTotal);
+const
+  CLimit = Int64(4000000000000000000);
+begin
+  if AOther.FCount = 0 then
+  begin
+    Exit;
+  end;
+
+  if FCount = 0 then
+  begin
+    Self := AOther;
+    Exit;
+  end;
+
+  if not FHasRest and not AOther.FHasRest and (FScale = AOther.FScale) and (System.Abs(FWhole) <= CLimit) and
+    (System.Abs(AOther.FWhole) <= CLimit) then
+  begin
+    if AOther.FLow < FLow then
+    begin
+      FLow := AOther.FLow;
+    end;
+
+    if AOther.FHigh > FHigh then
+    begin
+      FHigh := AOther.FHigh;
+    end;
+
+    FWhole := FWhole + AOther.FWhole;
+  end
+  else
+  begin
+    Carry;
+    FMax := TDecimal.Max(FMax, AOther.GetMax);
+    FMin := TDecimal.Min(FMin, AOther.GetMin);
+    FRest := FRest + AOther.GetSum;
+  end;
+
+  FCount := FCount + AOther.FCount;
+end;
+
 function TDecimalTotal.GetAverage: TDecimal;
 begin
   Result := Sum / FCount;
@@ -1571,6 +1642,78 @@ end;
 function TDecimalTotal.GetSum: TDecimal;
 begin
   Result := FRest + ScaledDecimal(FWhole, FScale);
+end;
+
+procedure TRealTotal.AddToSum(const AValue: Double);
+begin
+  var LNext: Double := FSum + AValue;
+  if System.Abs(FSum) >= System.Abs(AValue) then
+  begin
+    FLost := FLost + ((FSum - LNext) + AValue);
+  end
+  else
+  begin
+    FLost := FLost + ((AValue - LNext) + FSum);
+  end;
+
+  FSum := LNext;
+end;
+
+procedure TRealTotal.Add(const AValue: Double);
+begin
+  if (FCount = 0) or (AValue < FMin) then
+  begin
+    FMin := AValue;
+  end;
+
+  if (FCount = 0) or (AValue > FMax) then
+  begin
+    FMax := AValue;
+  end;
+
+  AddToSum(AValue);
+  Inc(FCount);
+end;
+
+procedure TRealTotal.Merge(const AOther: TRealTotal);
+begin
+  if AOther.FCount = 0 then
+  begin
+    Exit;
+  end;
+
+  if (FCount = 0) or (AOther.FMin < FMin) then
+  begin
+    FMin := AOther.FMin;
+  end;
+
+  if (FCount = 0) or (AOther.FMax > FMax) then
+  begin
+    FMax := AOther.FMax;
+  end;
+
+  AddToSum(AOther.FSum);
+  FLost := FLost + AOther.FLost;
+  Inc(FCount, AOther.FCount);
+end;
+
+function TRealTotal.GetAverage: Double;
+begin
+  Result := 0;
+  if FCount > 0 then
+  begin
+    Result := GetSum / FCount;
+  end;
+end;
+
+function TRealTotal.GetSum: Double;
+begin
+  { 합이 무한대로 넘치면 떨어진 것의 합은 수가 아니다 }
+  Result := FSum;
+  if (PInt64(@FLost)^ and $7FF0000000000000) <> $7FF0000000000000 then
+  begin
+    Result := FSum + FLost;
+  end;
 end;
 
 class function TDecimal.Min(const ALeft, ARight: TDecimal): TDecimal;
@@ -1894,8 +2037,39 @@ begin
 end;
 
 function TDecimal.TryToDouble(out AValue: Double): Boolean;
+const
+  { 15자리 정수도 이 10 의 거듭제곱도 Double 에 그대로 담기므로, 한 번 곱하거나 나눈 값이 가장 가까운 Double 이다 }
+  CExactDigits = 15;
+  CPowers: array[0..22] of Double = (1E0, 1E1, 1E2, 1E3, 1E4, 1E5, 1E6, 1E7, 1E8, 1E9, 1E10, 1E11, 1E12, 1E13, 1E14, 1E15,
+    1E16, 1E17, 1E18, 1E19, 1E20, 1E21, 1E22);
 begin
   AValue := 0;
+  if (Length(FDigits) <= CExactDigits) and (FExponent >= -High(CPowers)) and (FExponent <= High(CPowers)) then
+  begin
+    var LWhole: Int64 := 0;
+    for var I := 1 to Length(FDigits) do
+    begin
+      LWhole := LWhole * 10 + Ord(FDigits[I]) - Ord('0');
+    end;
+
+    AValue := LWhole;
+    if FExponent < 0 then
+    begin
+      AValue := AValue / CPowers[-FExponent];
+    end
+    else
+    begin
+      AValue := AValue * CPowers[FExponent];
+    end;
+
+    if FNegative then
+    begin
+      AValue := -AValue;
+    end;
+
+    Exit(True);
+  end;
+
   Result := IsZero or ((GetIntegerDigits <= 309) and
     TryStrToFloat((if FNegative then '-' else '') + FDigits + 'E' + IntToStr(FExponent), AValue,
       TFormatSettings.Invariant));

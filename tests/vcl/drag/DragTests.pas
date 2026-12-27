@@ -11,6 +11,7 @@ uses
   System.UITypes,
   Winapi.Windows,
   Winapi.Messages,
+  OwnDesktop,
   fpcunit,
   testregistry,
   Vcl.WinControls,
@@ -30,6 +31,9 @@ type
     FOnto: TPanel;
     FLog: string;
     FFreeOnDrop: TObject;
+    { what lay over the host where the mouse was: the target of a drag is looked for with WindowFromPoint }
+    FCover: string;
+    procedure NoteCover(const APlace: TPoint);
     procedure Note(const AText: string);
     procedure Started(ASender: TObject; var ADragObject: TDragObject);
     procedure Over(ASender, ASource: TObject; AX, AY: Integer; AState: TDragState; var AAccept: Boolean);
@@ -42,6 +46,8 @@ type
     procedure Mouse(AMsg: Cardinal; AControl: TControl; AX, AY: Integer);
     procedure Key(AKey: Word);
   protected
+    procedure RunBare; override;
+    procedure RunTest; override;
     procedure SetUp; override;
     procedure TearDown; override;
   published
@@ -59,10 +65,51 @@ type
 
 implementation
 
+const
+  ALL_TESTS = 'Drop_TellsBothSides,Click_IsNoDrag,Escape_Cancels,Refused_IsNotDropped,LostMouse_Cancels,Manual_BeginsInMouseDown,' +
+    'List_SelectsAndIsDragged,Source_MayGoInTheDrop,Target_MayGoWhileOver,Editor_MovesItsText';
+
+procedure TDragTests.RunBare;
+begin
+  if not RanOnOwnDesktop(Self, ALL_TESTS) then
+    inherited RunBare;
+end;
+
+{ a failure under another window says so: it is a failure all the same, of the place and maybe not of the code }
+procedure TDragTests.RunTest;
+begin
+  try
+    inherited RunTest;
+  except
+    on E: EAssertionFailedError do
+    begin
+      if FCover <> '' then
+        E.Message := E.Message + ' (' + FCover + ': WindowFromPoint does not find the window of the test under it. ' +
+          'Run it on a desktop of its own: lumi tests --hidden)';
+      raise;
+    end;
+  end;
+end;
+
+procedure TDragTests.NoteCover(const APlace: TPoint);
+begin
+  var Window := WindowFromPoint(APlace);
+  var Owner: DWORD := 0;
+  GetWindowThreadProcessId(Window, @Owner);
+  if (FCover <> '') or (Owner = GetCurrentProcessId) then
+    Exit;
+  var Name: array[0..127] of Char;
+  Name[0] := #0;
+  GetClassName(GetAncestor(Window, GA_ROOT), @Name[0], Length(Name));
+  FCover := Format('a window of another program, class "%s", process %d, lies over it at %d,%d', [string(PChar(@Name[0])), Owner,
+    APlace.X, APlace.Y]);
+end;
+
 procedure TDragTests.SetUp;
 begin
   FLog := '';
   FFreeOnDrop := nil;
+  FCover := '';
   FHost := TForm.CreateNew(nil);
   FHost.FormStyle := fsStayOnTop;
   FHost.SetBounds(100, 100, 600, 300);
@@ -141,6 +188,7 @@ end;
 procedure TDragTests.Mouse(AMsg: Cardinal; AControl: TControl; AX, AY: Integer);
 begin
   var Place := AControl.ClientToScreen(Point(AX, AY));
+  NoteCover(Place);
   Winapi.Windows.ScreenToClient(FHost.Handle, Place);
   SendMessage(FHost.Handle, AMsg, if AMsg = WM_LBUTTONUP then 0 else MK_LBUTTON,
     MakeLParam(Word(Place.X), Word(Place.Y)));

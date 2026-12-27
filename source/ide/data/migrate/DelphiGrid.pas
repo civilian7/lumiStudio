@@ -126,6 +126,9 @@ type
     FGridLineWidth: Integer;
     FDefaultDrawing: Boolean;
     FDrawn: TBitmap;
+    { what the cells look like so far: Paint of a class may call the inherited one again to draw over the first time }
+    FPainted: TBitmap;
+    FPaintCount: Integer;
     FDrawnCol, FDrawnRow: Integer;
     FLastCol, FLastRow: Integer;
     FIsReturning: Boolean;
@@ -203,6 +206,7 @@ type
     procedure SetScrollBars(AValue: TScrollStyle);
     procedure TellText(Sender: TObject; ACol, ADataRow: Integer; const AOldValue, ANewValue: string);
     procedure SetOnDrawCell(AValue: TDrawCellEvent);
+    procedure SetDefaultDrawing(AValue: Boolean);
     procedure SetColWidthsText(const AValue: string);
     procedure SetRowHeightsText(const AValue: string);
   protected
@@ -255,6 +259,8 @@ type
     { Delphi's, for a grid of the project's own that overrides them. Each asks its event }
     function SelectCell(ACol, ARow: Integer): Boolean; virtual;
     procedure DrawCell(ACol, ARow: Integer; ARect: TRect; AState: TGridDrawState); virtual;
+    procedure PaintWindow(DC: HDC); override;
+    procedure Paint; override;
     { after the top row changed: the left column's change is not told }
     procedure TopLeftChanged; virtual;
     { Delphi's: the text the editor of a cell opens with (the cell's, then OnGetEditText's), and the text it
@@ -331,7 +337,7 @@ type
     { ColWidths and RowHeights as the form keeps them: numbers, from the first on }
     property ColWidthsText: string write SetColWidthsText;
     property RowHeightsText: string write SetRowHeightsText;
-    property DefaultDrawing: Boolean read FDefaultDrawing write FDefaultDrawing default True;
+    property DefaultDrawing: Boolean read FDefaultDrawing write SetDefaultDrawing default True;
     { kept: the grid is drawn in the style of the platform whatever it says }
     property DrawingStyle: TGridDrawingStyle read FDrawingStyle write FDrawingStyle default gdsThemed;
     property Options: TGridOptions read FOptions write SetOptions default [goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goRangeSelect];
@@ -634,6 +640,7 @@ destructor TDrawGrid.Destroy;
 begin
   FIsMade := False;
   FDrawn.Free;
+  FPainted.Free;
   inherited;
 end;
 
@@ -860,6 +867,8 @@ begin
     Include(Ours, goGridLinesHorzOnly);
   if FBorderStyle = bsSingle then
     Include(Ours, goBorder);
+  if not FDefaultDrawing then
+    Include(Ours, goHideFocusRect);
   inherited Options := Ours;
   RowResizable := goRowSizing in AValue;
   AllowRowMove := goRowMoving in AValue;
@@ -1611,6 +1620,27 @@ begin
     TopLeftChanged;
 end;
 
+procedure TDrawGrid.SetDefaultDrawing(AValue: Boolean);
+begin
+  if FDefaultDrawing = AValue then
+    Exit;
+  FDefaultDrawing := AValue;
+  SetOptions(FOptions);
+  Invalidate;
+end;
+
+procedure TDrawGrid.PaintWindow(DC: HDC);
+begin
+  FPaintCount := 0;
+  inherited;
+end;
+
+procedure TDrawGrid.Paint;
+begin
+  Inc(FPaintCount);
+  inherited;
+end;
+
 { Delphi's handlers draw on the grid's Canvas: here on a picture of the cell, which goes to the window }
 procedure TDrawGrid.DrawTheCell(Sender: TObject; AD2D: TD2DCanvas; ACol, ARow: Integer; ARect: TRect; var AHandled: Boolean);
 begin
@@ -1638,12 +1668,32 @@ begin
     var Place := Rect(0, 0, ARect.Width, ARect.Height);
     var Target := FDrawn.Canvas;
     Target.Font.Assign(Font);
-    Target.Font.Color := if gdSelected in State then Colors.SelectionFont else Colors.FontColor;
-    Target.Brush.Color := if gdFixed in State then Colors.HeaderBg else if gdSelected in State then Colors.Selection else Colors.Background;
-    Target.FillRect(Place);
     if FDefaultDrawing then
+    begin
+      Target.Font.Color := if gdSelected in State then Colors.SelectionFont else Colors.FontColor;
+      Target.Brush.Color := if gdFixed in State then Colors.HeaderBg else if gdSelected in State then Colors.Selection else Colors.Background;
+      Target.FillRect(Place);
       Target.TextRect(Place, 2, 2, TextOf(ACol, FDrawnRow));
+    end
+    else
+    begin
+      { nothing of a cell is the grid's, as in Delphi }
+      Target.Font.Color := Colors.FontColor;
+      Target.Brush.Color := Colors.Background;
+      if (FPaintCount > 1) and Assigned(FPainted) then
+        Target.CopyRect(Place, FPainted.Canvas, ARect)
+      else
+        Target.FillRect(Place);
+    end;
     DrawCell(ACol, FDrawnRow, Place, State);
+    if not FDefaultDrawing and DrawCellIsOverridden then
+    begin
+      if FPainted = nil then
+        FPainted := TBitmap.Create;
+      if (FPainted.Width < ClientWidth) or (FPainted.Height < ClientHeight) then
+        FPainted.SetSize(Max(FPainted.Width, ClientWidth), Max(FPainted.Height, ClientHeight));
+      FPainted.Canvas.CopyRect(ARect, Target, Place);
+    end;
     AD2D.DrawBitmap(FDrawn, ARect);
   finally
     FDrawnRow := -1;

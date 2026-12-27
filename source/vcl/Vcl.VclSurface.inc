@@ -880,19 +880,19 @@ begin
   TellChildrenFont;
 end;
 
-procedure CONTROL_SURFACE_CLASS.FontColorKept(Sender: TObject);
-begin
-{$IFNDEF CONTROL_SURFACE_FORM}
-  FontColorSetAgain;
-{$ENDIF}
-end;
-
 procedure CONTROL_SURFACE_CLASS.FontApplied;
 begin
 end;
 
 procedure CONTROL_SURFACE_CLASS.ColorApplied;
 begin
+end;
+
+procedure CONTROL_SURFACE_CLASS.FontColorKept(Sender: TObject);
+begin
+{$IFNDEF CONTROL_SURFACE_FORM}
+  FontColorSetAgain;
+{$ENDIF}
 end;
 
 procedure CONTROL_SURFACE_CLASS.SetFont(AValue: TFont);

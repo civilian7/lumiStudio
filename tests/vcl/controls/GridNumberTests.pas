@@ -123,7 +123,8 @@ begin
   Lines.LoadFromFile(FileName, TEncoding.UTF8);
   DeleteFile(FileName);
   var Text := Lines.Text;
-  Chk.IsTrue(Text.Contains(';4,000') and Text.Contains(';6,000'), Text);
+  { a file gets a total as a number }
+  Chk.IsTrue(Text.Contains(';4000') and Text.Contains(';6000'), Text);
 end;
 
 procedure TGridNumberTests.Sort_IsByValue_WordsLast;

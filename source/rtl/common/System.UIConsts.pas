@@ -195,6 +195,12 @@ function ColorToIdent(Color: Longint; var Ident: string): Boolean; inline;
 function IdentToColor(const Ident: string; var Color: LongInt): Boolean; inline;
 procedure RegisterColorIntegerConsts;
 
+{ a font's character set and its name (HANGEUL_CHARSET) }
+
+procedure GetCharsetValues(Proc: TGetStrProc);
+function CharsetToIdent(Charset: Longint; var Ident: string): Boolean;
+function IdentToCharset(const Ident: string; var Charset: Longint): Boolean;
+
 { TAlphaColor string functions }
 
 procedure GetAlphaColorValues(Proc: TGetStrProc);
@@ -222,63 +228,67 @@ function ChangeHSL(const C: TAlphaColor; dH, dS, dL: Single): TAlphaColor;
 
 const
 
-  // Please keep these sorted.
-  CursorNames: array[0..30] of TIdentMapEntry = (
-    (Value: crAppStart;   Name: 'crAppStart'),
+  { Delphi's cursor names in the order a list of them has: the VCL's first, then the others. The one table }
+  VclCursorNameCount = 20;
+  CursorNames: array[0..31] of TIdentMapEntry = (
+    (Value: crDefault;    Name: 'crDefault'),
     (Value: crArrow;      Name: 'crArrow'),
     (Value: crCross;      Name: 'crCross'),
-    (Value: crDefault;    Name: 'crDefault'),
-    (Value: crDrag;       Name: 'crDrag'),
-    (Value: crHandPoint;  Name: 'crHandPoint'),
-    (Value: crHelp;       Name: 'crHelp'),
-    (Value: crHourGlass;  Name: 'crHourGlass'),
-    (Value: crHSplit;     Name: 'crHSplit'),
     (Value: crIBeam;      Name: 'crIBeam'),
-    (Value: crMultiDrag;  Name: 'crMultiDrag'),
+    (Value: crSizeNESW;   Name: 'crSizeNESW'),
+    (Value: crSizeNS;     Name: 'crSizeNS'),
+    (Value: crSizeNWSE;   Name: 'crSizeNWSE'),
+    (Value: crSizeWE;     Name: 'crSizeWE'),
+    (Value: crUpArrow;    Name: 'crUpArrow'),
+    (Value: crHourGlass;  Name: 'crHourGlass'),
+    (Value: crDrag;       Name: 'crDrag'),
     (Value: crNoDrop;     Name: 'crNoDrop'),
+    (Value: crHSplit;     Name: 'crHSplit'),
+    (Value: crVSplit;     Name: 'crVSplit'),
     (Value: crNo;         Name: 'crNo'),
+    (Value: crAppStart;   Name: 'crAppStart'),
+    (Value: crHelp;       Name: 'crHelp'),
+    (Value: crHandPoint;  Name: 'crHandPoint'),
     (Value: crSizeAll;    Name: 'crSizeAll'),
+    (Value: crNone;       Name: 'crNone'),
+    (Value: crMultiDrag;  Name: 'crMultiDrag'),
     (Value: crSizeE;      Name: 'crSizeE'),
     (Value: crSizeNE;     Name: 'crSizeNE'),
-    (Value: crSizeNESW;   Name: 'crSizeNESW'),
     (Value: crSizeN;      Name: 'crSizeN'),
-    (Value: crSizeNS;     Name: 'crSizeNS'),
     (Value: crSizeNW;     Name: 'crSizeNW'),
-    (Value: crSizeNWSE;   Name: 'crSizeNWSE'),
     (Value: crSizeSE;     Name: 'crSizeSE'),
     (Value: crSizeS;      Name: 'crSizeS'),
     (Value: crSizeSW;     Name: 'crSizeSW'),
-    (Value: crSizeWE;     Name: 'crSizeWE'),
     (Value: crSizeW;      Name: 'crSizeW'),
     (Value: crSQLWait;    Name: 'crSQLWait'),
-    (Value: crUpArrow;    Name: 'crUpArrow'),
-    (Value: crVSplit;     Name: 'crVSplit'),
     // These must be last, duplicates!
     (Value: crSize;       Name: 'crSize'),
     (Value: crLow;        Name: 'crLow')
   );
 
-  // Please keep these sorted.
+  { Delphi's color names, in the order a list of them has. The one table: Vcl.Graphics, Vcl.Color, the form files and the
+    object inspector ask here }
   ColorNames: array[0..51] of TIdentMapEntry = (
-    (Value: TColors.Aqua;                       Name: 'clAqua'),
     (Value: TColors.Black;                      Name: 'clBlack'),
-    (Value: TColors.Blue;                       Name: 'clBlue'),
-    (Value: TColors.Cream;                      Name: 'clCream'),
-    (Value: TColors.Fuchsia;                    Name: 'clFuchsia'),
-    (Value: TColors.Gray;                       Name: 'clGray'),
-    (Value: TColors.Green;                      Name: 'clGreen'),
-    (Value: TColors.Lime;                       Name: 'clLime'),
     (Value: TColors.Maroon;                     Name: 'clMaroon'),
-    (Value: TColors.MedGray;                    Name: 'clMedGray'),
-    (Value: TColors.MoneyGreen;                 Name: 'clMoneyGreen'),
-    (Value: TColors.Navy;                       Name: 'clNavy'),
+    (Value: TColors.Green;                      Name: 'clGreen'),
     (Value: TColors.Olive;                      Name: 'clOlive'),
+    (Value: TColors.Navy;                       Name: 'clNavy'),
     (Value: TColors.Purple;                     Name: 'clPurple'),
-    (Value: TColors.Red;                        Name: 'clRed'),
+    (Value: TColors.Teal;                       Name: 'clTeal'),
+    (Value: TColors.Gray;                       Name: 'clGray'),
     (Value: TColors.Silver;                     Name: 'clSilver'),
-    (Value: TColors.SkyBlue;                    Name: 'clSkyBlue'),
-    (Value: TColors.Sys3DDkShadow;              Name: 'cl3DDkShadow'),
-    (Value: TColors.Sys3DLight;                 Name: 'cl3DLight'),
+    (Value: TColors.Red;                        Name: 'clRed'),
+    (Value: TColors.Lime;                       Name: 'clLime'),
+    (Value: TColors.Yellow;                     Name: 'clYellow'),
+    (Value: TColors.Blue;                       Name: 'clBlue'),
+    (Value: TColors.Fuchsia;                    Name: 'clFuchsia'),
+    (Value: TColors.Aqua;                       Name: 'clAqua'),
+    (Value: TColors.White;                      Name: 'clWhite'),
+    (Value: TColors.MoneyGreen;                 Name: 'clMoneyGreen'),
+    (Value: TColors.LegacySkyBlue;              Name: 'clSkyBlue'),
+    (Value: TColors.Cream;                      Name: 'clCream'),
+    (Value: TColors.MedGray;                    Name: 'clMedGray'),
     (Value: TColors.SysActiveBorder;            Name: 'clActiveBorder'),
     (Value: TColors.SysActiveCaption;           Name: 'clActiveCaption'),
     (Value: TColors.SysAppWorkSpace;            Name: 'clAppWorkSpace'),
@@ -300,18 +310,183 @@ const
     (Value: TColors.SysInactiveCaptionText;     Name: 'clInactiveCaptionText'),
     (Value: TColors.SysInfoBk;                  Name: 'clInfoBk'),
     (Value: TColors.SysInfoText;                Name: 'clInfoText'),
+    (Value: TColors.SysMenu;                    Name: 'clMenu'),
     (Value: TColors.SysMenuBar;                 Name: 'clMenuBar'),
     (Value: TColors.SysMenuHighlight;           Name: 'clMenuHighlight'),
-    (Value: TColors.SysMenu;                    Name: 'clMenu'),
     (Value: TColors.SysMenuText;                Name: 'clMenuText'),
     (Value: TColors.SysNone;                    Name: 'clNone'),
     (Value: TColors.SysScrollBar;               Name: 'clScrollBar'),
-    (Value: TColors.SysWindowFrame;             Name: 'clWindowFrame'),
+    (Value: TColors.Sys3DDkShadow;              Name: 'cl3DDkShadow'),
+    (Value: TColors.Sys3DLight;                 Name: 'cl3DLight'),
     (Value: TColors.SysWindow;                  Name: 'clWindow'),
-    (Value: TColors.SysWindowText;              Name: 'clWindowText'),
-    (Value: TColors.Teal;                       Name: 'clTeal'),
-    (Value: TColors.White;                      Name: 'clWhite'),
-    (Value: TColors.Yellow;                     Name: 'clYellow')
+    (Value: TColors.SysWindowFrame;             Name: 'clWindowFrame'),
+    (Value: TColors.SysWindowText;              Name: 'clWindowText')
+  );
+
+  { the web colors: read as a name, never written (a value has more than one name) }
+  WebColorNames: array[0..137] of TIdentMapEntry = (
+    (Value: TColors.Snow; Name: 'clWebSnow'),
+    (Value: TColors.FloralWhite; Name: 'clWebFloralWhite'),
+    (Value: TColors.LavenderBlush; Name: 'clWebLavenderBlush'),
+    (Value: TColors.OldLace; Name: 'clWebOldLace'),
+    (Value: TColors.Ivory; Name: 'clWebIvory'),
+    (Value: TColors.CornSilk; Name: 'clWebCornSilk'),
+    (Value: TColors.Beige; Name: 'clWebBeige'),
+    (Value: TColors.AntiqueWhite; Name: 'clWebAntiqueWhite'),
+    (Value: TColors.Wheat; Name: 'clWebWheat'),
+    (Value: TColors.AliceBlue; Name: 'clWebAliceBlue'),
+    (Value: TColors.GhostWhite; Name: 'clWebGhostWhite'),
+    (Value: TColors.Lavender; Name: 'clWebLavender'),
+    (Value: TColors.Seashell; Name: 'clWebSeashell'),
+    (Value: TColors.LightYellow; Name: 'clWebLightYellow'),
+    (Value: TColors.PapayaWhip; Name: 'clWebPapayaWhip'),
+    (Value: TColors.NavajoWhite; Name: 'clWebNavajoWhite'),
+    (Value: TColors.Moccasin; Name: 'clWebMoccasin'),
+    (Value: TColors.Burlywood; Name: 'clWebBurlywood'),
+    (Value: TColors.Azure; Name: 'clWebAzure'),
+    (Value: TColors.Mintcream; Name: 'clWebMintcream'),
+    (Value: TColors.Honeydew; Name: 'clWebHoneydew'),
+    (Value: TColors.Linen; Name: 'clWebLinen'),
+    (Value: TColors.LemonChiffon; Name: 'clWebLemonChiffon'),
+    (Value: TColors.BlanchedAlmond; Name: 'clWebBlanchedAlmond'),
+    (Value: TColors.Bisque; Name: 'clWebBisque'),
+    (Value: TColors.PeachPuff; Name: 'clWebPeachPuff'),
+    (Value: TColors.Tan; Name: 'clWebTan'),
+    (Value: TColors.Yellow; Name: 'clWebYellow'),
+    (Value: TColors.DarkOrange; Name: 'clWebDarkOrange'),
+    (Value: TColors.Red; Name: 'clWebRed'),
+    (Value: TColors.DarkRed; Name: 'clWebDarkRed'),
+    (Value: TColors.Maroon; Name: 'clWebMaroon'),
+    (Value: TColors.IndianRed; Name: 'clWebIndianRed'),
+    (Value: TColors.Salmon; Name: 'clWebSalmon'),
+    (Value: TColors.Coral; Name: 'clWebCoral'),
+    (Value: TColors.Gold; Name: 'clWebGold'),
+    (Value: TColors.Tomato; Name: 'clWebTomato'),
+    (Value: TColors.Crimson; Name: 'clWebCrimson'),
+    (Value: TColors.Brown; Name: 'clWebBrown'),
+    (Value: TColors.Chocolate; Name: 'clWebChocolate'),
+    (Value: TColors.SandyBrown; Name: 'clWebSandyBrown'),
+    (Value: TColors.LightSalmon; Name: 'clWebLightSalmon'),
+    (Value: TColors.LightCoral; Name: 'clWebLightCoral'),
+    (Value: TColors.Orange; Name: 'clWebOrange'),
+    (Value: TColors.OrangeRed; Name: 'clWebOrangeRed'),
+    (Value: TColors.Firebrick; Name: 'clWebFirebrick'),
+    (Value: TColors.SaddleBrown; Name: 'clWebSaddleBrown'),
+    (Value: TColors.Sienna; Name: 'clWebSienna'),
+    (Value: TColors.Peru; Name: 'clWebPeru'),
+    (Value: TColors.DarkSalmon; Name: 'clWebDarkSalmon'),
+    (Value: TColors.RosyBrown; Name: 'clWebRosyBrown'),
+    (Value: TColors.PaleGoldenrod; Name: 'clWebPaleGoldenrod'),
+    (Value: TColors.LightGoldenrodYellow; Name: 'clWebLightGoldenrodYellow'),
+    (Value: TColors.Olive; Name: 'clWebOlive'),
+    (Value: TColors.ForestGreen; Name: 'clWebForestGreen'),
+    (Value: TColors.GreenYellow; Name: 'clWebGreenYellow'),
+    (Value: TColors.Chartreuse; Name: 'clWebChartreuse'),
+    (Value: TColors.LightGreen; Name: 'clWebLightGreen'),
+    (Value: TColors.Aquamarine; Name: 'clWebAquamarine'),
+    (Value: TColors.SeaGreen; Name: 'clWebSeaGreen'),
+    (Value: TColors.GoldenRod; Name: 'clWebGoldenRod'),
+    (Value: TColors.Khaki; Name: 'clWebKhaki'),
+    (Value: TColors.OliveDrab; Name: 'clWebOliveDrab'),
+    (Value: TColors.Green; Name: 'clWebGreen'),
+    (Value: TColors.YellowGreen; Name: 'clWebYellowGreen'),
+    (Value: TColors.LawnGreen; Name: 'clWebLawnGreen'),
+    (Value: TColors.PaleGreen; Name: 'clWebPaleGreen'),
+    (Value: TColors.MediumAquamarine; Name: 'clWebMediumAquamarine'),
+    (Value: TColors.MediumSeaGreen; Name: 'clWebMediumSeaGreen'),
+    (Value: TColors.DarkGoldenRod; Name: 'clWebDarkGoldenRod'),
+    (Value: TColors.DarkKhaki; Name: 'clWebDarkKhaki'),
+    (Value: TColors.DarkOliveGreen; Name: 'clWebDarkOliveGreen'),
+    (Value: TColors.Darkgreen; Name: 'clWebDarkgreen'),
+    (Value: TColors.LimeGreen; Name: 'clWebLimeGreen'),
+    (Value: TColors.Lime; Name: 'clWebLime'),
+    (Value: TColors.SpringGreen; Name: 'clWebSpringGreen'),
+    (Value: TColors.MediumSpringGreen; Name: 'clWebMediumSpringGreen'),
+    (Value: TColors.DarkSeaGreen; Name: 'clWebDarkSeaGreen'),
+    (Value: TColors.LightSeaGreen; Name: 'clWebLightSeaGreen'),
+    (Value: TColors.PaleTurquoise; Name: 'clWebPaleTurquoise'),
+    (Value: TColors.LightCyan; Name: 'clWebLightCyan'),
+    (Value: TColors.LightBlue; Name: 'clWebLightBlue'),
+    (Value: TColors.LightSkyBlue; Name: 'clWebLightSkyBlue'),
+    (Value: TColors.CornFlowerBlue; Name: 'clWebCornFlowerBlue'),
+    (Value: TColors.DarkBlue; Name: 'clWebDarkBlue'),
+    (Value: TColors.Indigo; Name: 'clWebIndigo'),
+    (Value: TColors.MediumTurquoise; Name: 'clWebMediumTurquoise'),
+    (Value: TColors.Turquoise; Name: 'clWebTurquoise'),
+    (Value: TColors.Cyan; Name: 'clWebCyan'),
+    (Value: TColors.PowderBlue; Name: 'clWebPowderBlue'),
+    (Value: TColors.SkyBlue; Name: 'clWebSkyBlue'),
+    (Value: TColors.RoyalBlue; Name: 'clWebRoyalBlue'),
+    (Value: TColors.MediumBlue; Name: 'clWebMediumBlue'),
+    (Value: TColors.MidnightBlue; Name: 'clWebMidnightBlue'),
+    (Value: TColors.DarkTurquoise; Name: 'clWebDarkTurquoise'),
+    (Value: TColors.CadetBlue; Name: 'clWebCadetBlue'),
+    (Value: TColors.DarkCyan; Name: 'clWebDarkCyan'),
+    (Value: TColors.Teal; Name: 'clWebTeal'),
+    (Value: TColors.DeepskyBlue; Name: 'clWebDeepskyBlue'),
+    (Value: TColors.DodgerBlue; Name: 'clWebDodgerBlue'),
+    (Value: TColors.Blue; Name: 'clWebBlue'),
+    (Value: TColors.Navy; Name: 'clWebNavy'),
+    (Value: TColors.DarkViolet; Name: 'clWebDarkViolet'),
+    (Value: TColors.DarkOrchid; Name: 'clWebDarkOrchid'),
+    (Value: TColors.Magenta; Name: 'clWebMagenta'),
+    (Value: TColors.DarkMagenta; Name: 'clWebDarkMagenta'),
+    (Value: TColors.MediumVioletRed; Name: 'clWebMediumVioletRed'),
+    (Value: TColors.PaleVioletRed; Name: 'clWebPaleVioletRed'),
+    (Value: TColors.BlueViolet; Name: 'clWebBlueViolet'),
+    (Value: TColors.MediumOrchid; Name: 'clWebMediumOrchid'),
+    (Value: TColors.MediumPurple; Name: 'clWebMediumPurple'),
+    (Value: TColors.Purple; Name: 'clWebPurple'),
+    (Value: TColors.DeepPink; Name: 'clWebDeepPink'),
+    (Value: TColors.LightPink; Name: 'clWebLightPink'),
+    (Value: TColors.Violet; Name: 'clWebViolet'),
+    (Value: TColors.Orchid; Name: 'clWebOrchid'),
+    (Value: TColors.Plum; Name: 'clWebPlum'),
+    (Value: TColors.Thistle; Name: 'clWebThistle'),
+    (Value: TColors.HotPink; Name: 'clWebHotPink'),
+    (Value: TColors.Pink; Name: 'clWebPink'),
+    (Value: TColors.LightSteelBlue; Name: 'clWebLightSteelBlue'),
+    (Value: TColors.MediumSlateBlue; Name: 'clWebMediumSlateBlue'),
+    (Value: TColors.LightSlateGray; Name: 'clWebLightSlateGray'),
+    (Value: TColors.White; Name: 'clWebWhite'),
+    (Value: TColors.Lightgrey; Name: 'clWebLightgrey'),
+    (Value: TColors.Gray; Name: 'clWebGray'),
+    (Value: TColors.SteelBlue; Name: 'clWebSteelBlue'),
+    (Value: TColors.SlateBlue; Name: 'clWebSlateBlue'),
+    (Value: TColors.SlateGray; Name: 'clWebSlateGray'),
+    (Value: TColors.WhiteSmoke; Name: 'clWebWhiteSmoke'),
+    (Value: TColors.Silver; Name: 'clWebSilver'),
+    (Value: TColors.DimGray; Name: 'clWebDimGray'),
+    (Value: TColors.MistyRose; Name: 'clWebMistyRose'),
+    (Value: TColors.DarkSlateBlue; Name: 'clWebDarkSlateBlue'),
+    (Value: TColors.DarkSlategray; Name: 'clWebDarkSlategray'),
+    (Value: TColors.Gainsboro; Name: 'clWebGainsboro'),
+    (Value: TColors.DarkGray; Name: 'clWebDarkGray'),
+    (Value: TColors.Black; Name: 'clWebBlack')
+  );
+
+  { a font's character sets; the last is a second name }
+  FontCharsetNames: array[0..19] of TIdentMapEntry = (
+    (Value: 0; Name: 'ANSI_CHARSET'),
+    (Value: 1; Name: 'DEFAULT_CHARSET'),
+    (Value: 2; Name: 'SYMBOL_CHARSET'),
+    (Value: 77; Name: 'MAC_CHARSET'),
+    (Value: 128; Name: 'SHIFTJIS_CHARSET'),
+    (Value: 129; Name: 'HANGEUL_CHARSET'),
+    (Value: 130; Name: 'JOHAB_CHARSET'),
+    (Value: 134; Name: 'GB2312_CHARSET'),
+    (Value: 136; Name: 'CHINESEBIG5_CHARSET'),
+    (Value: 161; Name: 'GREEK_CHARSET'),
+    (Value: 162; Name: 'TURKISH_CHARSET'),
+    (Value: 163; Name: 'VIETNAMESE_CHARSET'),
+    (Value: 177; Name: 'HEBREW_CHARSET'),
+    (Value: 178; Name: 'ARABIC_CHARSET'),
+    (Value: 186; Name: 'BALTIC_CHARSET'),
+    (Value: 204; Name: 'RUSSIAN_CHARSET'),
+    (Value: 222; Name: 'THAI_CHARSET'),
+    (Value: 238; Name: 'EASTEUROPE_CHARSET'),
+    (Value: 255; Name: 'OEM_CHARSET'),
+    (Value: 129; Name: 'HANGUL_CHARSET')
   );
 
   AlphaColorNames: array [0..154] of TIdentMapEntry = (
@@ -489,7 +664,7 @@ end;
 
 function IdentToColor(const Ident: string;var Color: LongInt): Boolean;
 begin
-  Result:=IdentToInt(Ident,Color,ColorNames);
+  Result:=IdentToInt(Ident,Color,ColorNames) or IdentToInt(Ident,Color,WebColorNames);
 end;
 
 
@@ -542,6 +717,30 @@ begin
   if Assigned(FindIntToIdent(TypeInfo(TColor))) then
     exit;
   RegisterIntegerConsts(TypeInfo(TColor),@IdentToColor,@ColorToIdent);
+end;
+
+
+procedure GetCharsetValues(Proc: TGetStrProc);
+
+var
+  C: Integer;
+
+begin
+  // the last is a second name
+  for C:=Low(FontCharsetNames) to High(FontCharsetNames)-1 do
+    Proc(FontCharsetNames[C].Name);
+end;
+
+
+function CharsetToIdent(Charset: Longint; var Ident: string): Boolean;
+begin
+  Result:=IntToIdent(Charset,Ident,FontCharsetNames);
+end;
+
+
+function IdentToCharset(const Ident: string; var Charset: Longint): Boolean;
+begin
+  Result:=IdentToInt(Ident,Charset,FontCharsetNames);
 end;
 
 

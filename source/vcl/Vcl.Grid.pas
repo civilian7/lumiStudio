@@ -298,22 +298,54 @@ type
     ffMin
   );
 
+  /// <summary>칸이 보이는 필드의 값이 무엇인지.</summary>
+  TGridValueKind = (
+    /// <summary>수도 날짜도 아니다 — 칸의 글이 곧 값이다.</summary>
+    gvkText,
+    /// <summary>수나 날짜의 필드인데 비어 있다(Null).</summary>
+    gvkEmpty,
+    /// <summary>정수, 금액, 십진수.</summary>
+    gvkDecimal,
+    /// <summary>실수.</summary>
+    gvkReal,
+    /// <summary>날짜.</summary>
+    gvkDate
+  );
+
+  /// <summary>칸이 보이는 필드의 값. 칸의 글은 서식에 맞춰 반올림되어 있어 셈에 쓸 수 없다.</summary>
+  TGridCellValue = record
+    Kind: TGridValueKind;
+    /// <summary><c>gvkDecimal</c> 의 값.</summary>
+    Exact: TDecimal;
+    /// <summary><c>gvkReal</c> 의 값, 또는 <c>gvkDate</c> 의 <c>TDateTime</c>.</summary>
+    Real: Double;
+    /// <summary>서식을 입힌 글. 비어 있으면 빈 글.</summary>
+    /// <param name="AFormat"><c>FormatFloat</c> 나 <c>FormatDateTime</c> 의 서식.</param>
+    function  Format(const AFormat: string): string;
+    /// <summary>서식 없는 글: 수는 구분 기호 없이, 실수는 유효 숫자 15자리까지, 날짜는 <c>yyyy-mm-dd hh:nn:ss</c>.</summary>
+    /// <param name="ADecimalPoint">소수점. 파일에는 점, 클립보드에는 이 PC 의 것을 쓴다.</param>
+    function  PlainText(ADecimalPoint: Char = '.'): string;
+    /// <summary>견줄 수 있는 수로. 비어 있거나 글이거나 수가 아니면(NaN) False.</summary>
+    function  TryToDouble(out AValue: Double): Boolean;
+  end;
+
   /// <summary>한 열의 합계 — 바닥글과 묶음 소계가 함께 쓴다.</summary>
   /// <remarks>실수 필드만 <c>Double</c> 로 더한다. 나머지는 십진수로 더해 끝자리까지 맞다.</remarks>
   TGridTotal = record
     { 실수 필드의 열 }
     IsReal: Boolean;
-    Reals: Integer;
-    Sum: Double;
-    Min: Double;
-    Max: Double;
+    Reals: TRealTotal;
     { 그 밖의 열 }
     Exact: TDecimalTotal;
     /// <summary>수로 읽지 못한 칸(빈칸은 빼고).</summary>
     Unread: Integer;
-    procedure AddReal(const AValue: Double);
+    /// <summary>따로 센 것을 합친다.</summary>
+    procedure Merge(const AOther: TGridTotal);
     /// <summary>합계·평균·최댓값·최솟값의 글. 센 수가 없으면 빈 글.</summary>
-    function  Text(AFunction: TFooterFunction): string;
+    /// <param name="AFormat">열의 서식. 비어 있으면 천 단위 쉼표와 소수 둘째 자리까지.</param>
+    function  Text(AFunction: TFooterFunction; const AFormat: string): string;
+    /// <summary>합계·평균·최댓값·최솟값. 센 수가 없으면 <c>gvkEmpty</c>.</summary>
+    function  Value(AFunction: TFooterFunction): TGridCellValue;
   end;
 
   /// <summary>
@@ -887,6 +919,7 @@ type
     procedure SetDataField(const AValue: string);
     procedure SetFooterBold(AValue: Boolean);
     procedure SetFooterFunction(AValue: TFooterFunction);
+    procedure SetDisplayFormat(const AValue: string);
     procedure SetFooterText(const AValue: string);
     procedure SetHeaderGroup(const AValue: string);
     procedure SetTitle(const AValue: string);
@@ -1065,7 +1098,7 @@ type
     /// <summary>
     ///   표시 형식 (FormatFloat/FormatDateTime 패턴). 비어있으면 원본 텍스트 사용.
     /// </summary>
-    property DisplayFormat: string read FDisplayFormat write FDisplayFormat;
+    property DisplayFormat: string read FDisplayFormat write SetDisplayFormat;
     /// <summary>
     ///   편집 마스크 (TMaskEdit 형식). 비어있으면 자유 입력.
     /// </summary>
@@ -1793,6 +1826,8 @@ type
     FCollapsedGroups: TDictionary<string, Boolean>;
     { 그룹 요약 — 키=PathKey + #2 + 컬럼인덱스 → 서식화된 집계 문자열. BuildDisplayRows에서 채움 }
     FGroupAggCache: TDictionary<string, string>;
+    { 같은 열쇠 → 서식 없는 집계. 내보내기가 쓴다 }
+    FGroupAggPlain: TDictionary<string, string>;
     FShowGroupSummaries: Boolean;
     FStickyGroupHeaders: Boolean;   // 스크롤 시 현재 그룹 헤더를 상단 고정
     FShowGroupMarkers: Boolean;     // 수직 스크롤바에 그룹 시작 위치 마커 표시
@@ -1836,6 +1871,7 @@ type
     FFilterEvalRow: Integer;                      // 트리 평가 콜백이 지금 보는 행(클로저 재사용용)
     FFilterEvalValueProc: TFilterValueProc;     // 행 루프마다 새로 만들지 않는다 — 최초 1회만 생성
     FFilterEvalKindProc: TFilterColumnKindProc;
+    FFilterEvalNumberProc: TFilterNumberProc;
     FShowFilterPanel: Boolean;
     FFilterPanelClearRect: TRect;
 
@@ -1939,6 +1975,17 @@ type
     function ComputeFooterValue(ACol: Integer; out AUnread: Integer): string;
     function ReadFooter(ACol: Integer; out AUnread: Integer): string;
     procedure AddCellTo(var ATotal: TGridTotal; ACol, ADataRow: Integer);
+    { 합계를 보일 서식: 열의 것, 없으면 필드의 것 }
+    function TotalFormat(ACol: Integer): string;
+    function TotalOf(ACol: Integer): TGridTotal;
+    { 합계 행의 값을 파일에 쓸 글로 }
+    function PlainFooterValue(ACol: Integer): string;
+    { 셈과 견주기에 쓰는 칸의 글: 필드의 값이 있으면 그것을 서식 없이, 없으면 칸의 글 }
+    function CellValueText(ACol, ADataRow: Integer): string;
+    { 수(ADate 면 날짜)의 필드를 보이는 열이면 그 값. 비어 있거나 글을 읽어야 하면 False }
+    function TryGetFieldNumber(ACol, ADataRow: Integer; ADate: Boolean; out AValue: Double): Boolean;
+    { 칸의 수. 글도 읽어 본다 }
+    function TryGetCellNumber(ACol, ADataRow: Integer; out AValue: Double): Boolean;
     /// <summary>내부 데이터나 보기(필터·그룹·열)가 바뀌었음을 표시합니다 — 파생 캐시를 낡게 합니다.</summary>
     /// <remarks>
     ///   주의: <b>행·셀을 바꾸는 경로는 반드시 이것을 부른다.</b> 빠지면 바닥글이 옛 합계를 보인다.
@@ -2879,13 +2926,22 @@ type
     procedure TakeGridKey(var Key: Word; Shift: TShiftState); virtual;
     /// <summary>실수(<c>Double</c>) 필드를 보이는 열인지. 그러면 합계와 표시 서식도 실수로 한다.</summary>
     function IsRealColumn(ACol: Integer): Boolean; virtual;
-    /// <summary>합계에 보탤 칸의 수를 보이는 글이 아닌 곳에서 읽는다. 데이터 그리드는 필드의 값을 준다.</summary>
+    /// <summary>열이 수나 날짜의 필드를 보이면 그 종류. 그러면 정렬, 필터, 복사, 내보내기는 칸의 글이 아니라 값으로 한다.</summary>
+    /// <param name="ACol">열.</param>
+    /// <returns><c>gvkText</c>(기본)면 칸의 글이 곧 값이다. 앱이 글을 정하는 열도 그렇다.</returns>
+    function ColumnValueKind(ACol: Integer): TGridValueKind; virtual;
+    /// <summary>
+    ///   칸이 보이는 필드의 값을 읽는다. 합계와 조건 서식은 늘, 정렬, 필터, 복사, 내보내기는
+    ///   <see cref="ColumnValueKind"/> 가 <c>gvkText</c> 가 아닐 때 쓴다.
+    /// </summary>
     /// <param name="ACol">열.</param>
     /// <param name="ADataRow">데이터 행.</param>
-    /// <param name="AValue">읽은 수.</param>
-    /// <param name="AFound">값이 있으면 True. 빈칸이면 False.</param>
+    /// <param name="AValue">읽은 값.</param>
     /// <returns>False 면(기본) 그리드가 칸의 글을 읽는다.</returns>
-    function ReadCellNumber(ACol, ADataRow: Integer; out AValue: TDecimal; out AFound: Boolean): Boolean; virtual;
+    function ReadCellValue(ACol, ADataRow: Integer; out AValue: TGridCellValue): Boolean; virtual;
+    /// <summary>칸의 글(<c>GetCell</c>)에 이미 입혀진 서식. 데이터 그리드는 필드의 <c>DisplayFormat</c>.</summary>
+    /// <param name="ACol">열.</param>
+    function ShownFormat(ACol: Integer): string; virtual;
     /// <summary>지금 칸의 글자를 고칠 수 있는가. False 면 편집기를 열지 않는다.</summary>
     function CanEdit: Boolean; virtual;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -2986,7 +3042,7 @@ type
     /// <param name="AMenu">항목을 추가할 팝업 메뉴(<c>TPopupMenu</c>).</param>
     procedure AddColumnChooserMenu(AMenu: TObject);
     /// <summary>조건식 하나로 셀 텍스트를 판정합니다.</summary>
-    function MatchesFilterExpr(const AText, AExpr: string; AColumnType: TColumnType): Boolean;
+    function MatchesFilterExpr(const AText, AValueText, AExpr: string; AColumnType: TColumnType): Boolean;
     /// <summary>
     ///   이 컬럼의 셀에서 <b>강조할 글자</b>. 찾기 검색어가 우선이고, 없으면 필터 행에
     ///   걸린 <b>부분일치 조건</b>을 쓴다. 강조할 것이 없으면 빈 문자열.
@@ -3260,6 +3316,8 @@ type
     /// </remarks>
     /// <summary>셀 값을 복사·내보내기로 내보낼 때의 글 — NULL 은 빈 글, 룩업은 명칭.</summary>
     function  CellTransferText(ACol, ADataRow: Integer): string;
+    /// <summary>복사할 때의 글 — 수와 날짜의 필드는 서식 없는 값을, 그 밖은 <c>CellTransferText</c>.</summary>
+    function  CellCopyText(ACol, ADataRow: Integer): string;
     /// <summary>화면에 보이는 열을 화면 차례로 — 줄, 고정 구역(왼쪽·가운데·오른쪽), 왼쪽부터.</summary>
     function  ColumnsInScreenOrder: TArray<Integer>;
     /// <summary>붙여넣은 글을 셀에 둘 값으로 — 룩업 컬럼은 명칭을 코드로 되돌린다.</summary>
@@ -3491,7 +3549,7 @@ type
     /// <summary>
     ///   보이는 컬럼·데이터 행을 FBExport 소스(IExportSource)로 구성합니다.
     ///   TDataExport 로 임의 포맷(csv/tsv/json/xlsx/...)으로 내보낼 수 있습니다.
-    ///   그룹 헤더 행은 제외하며, 셀 값은 표시 텍스트(NULL 은 IsNull 로 판별)입니다.
+    ///   그룹 헤더 행은 제외하며, 수와 날짜의 필드는 서식 없는 값을, 그 밖은 표시 텍스트를 줍니다(NULL 은 IsNull 로 판별).
     ///   소스는 그리드를 직접 순회하는 스트리밍 커서이므로 행을 메모리에 적재하지 않습니다 —
     ///   소스 사용(내보내기 완료) 전에 그리드를 해제하거나 데이터를 변경하지 마십시오.
     /// </summary>
@@ -4701,12 +4759,8 @@ uses
   Vcl.Timers,
   System.Utils,
   Data.Export.Manager,
-  { 공개 ExportToCSV/ExportToXlsx 가 보장하는 포맷의 강제 링크 —
-    아래 유닛은 initialization 자가등록만 하므로, 명시 참조가 없으면
-    정적 링크(스마트 링킹)에서 탈락해 런타임 '미등록 포맷' 오류가 난다. }
-  Data.Export.Csv,
+  Data.Export.AllFormats,   { ExportToCSV·ExportToXlsx 가 쓰는 포맷을 등록한다 }
   Vcl.UIAutomation,   { UIA_SelectionItem_ElementSelectedEventId }
-  Data.Export.Xlsx,
   Data.Excel.Import.Xlsx;
 {$ENDREGION}
 
@@ -4821,6 +4875,8 @@ type
     FTotalsDone: Boolean;
     FViewRow: Integer;
     FVisCols: TArray<Integer>;
+    { 열마다 필드의 값을 쓰는지(룩업 열은 명칭을 쓴다) }
+    FKinds: TArray<TGridValueKind>;
     procedure EnsureRowCache;
     { 지금 가리키는 행이 데이터가 아니면(그룹 머리글·소계) 그 종류. }
     function  CurrentKind: TDisplayRowKind;
@@ -4856,6 +4912,7 @@ begin
   { 보이는 컬럼 인덱스·이름만 스냅샷(가벼움) — 행 데이터는 순회 시점에 그리드에서 직접 읽는다 }
   SetLength(FVisCols, AGrid.Columns.Count);
   SetLength(FColNames, AGrid.Columns.Count);
+  SetLength(FKinds, AGrid.Columns.Count);
   var LN := 0;
   for var I := 0 to AGrid.Columns.Count - 1 do
   begin
@@ -4866,6 +4923,7 @@ begin
 
     FVisCols[LN] := I;
     FColNames[LN] := AGrid.Columns[I].Title;
+    FKinds[LN] := if AGrid.Columns[I].LookupList.Count > 0 then gvkText else AGrid.ColumnValueKind(I);
     Inc(LN);
   end;
 
@@ -4887,7 +4945,14 @@ end;
 function TGridExportSource.ColumnType(AIndex: Integer): TExportColType;
 begin
   // 컬럼 타입을 넘겨야 JSON·SQL 이 숫자를 숫자로 쓴다 — 안 넘기면 전부 텍스트라 "id": "1" 이 나온다.
-  // 라이터는 값이 정규 숫자 표기일 때만 숫자로 쓰므로('00123'·소계 글자는 글자로 남는다) 넘겨도 안전하다.
+  // 라이터는 값이 정규 숫자 표기일 때만 숫자로 쓰므로('00123' 같은 글자는 글자로 남는다) 넘겨도 안전하다.
+  case FKinds[AIndex] of
+    gvkDecimal, gvkReal:
+      Exit(ectFloat);
+    gvkDate:
+      Exit(ectDateTime);
+  end;
+
   case FGrid.Columns[FVisCols[AIndex]].ColumnType of
     ctNumber:
       begin
@@ -4936,6 +5001,14 @@ begin
 
   for var C := 0 to High(FVisCols) do
   begin
+    { 필드의 값을 그대로 — 보이는 글은 서식에 맞춰 반올림되어 있다 }
+    var LCell: TGridCellValue;
+    if (FKinds[C] <> gvkText) and FGrid.ReadCellValue(FVisCols[C], FDataRow, LCell) then
+    begin
+      FRowCache[C] := if LCell.Kind = gvkEmpty then NullMarker else LCell.PlainText;
+      Continue;
+    end;
+
     var LValue := FGrid.GetCell(FVisCols[C], FDataRow);
     if LValue <> NullMarker then
     begin
@@ -4983,11 +5056,11 @@ begin
   var LGR := FGrid.GroupRowAt(FViewRow);
   var LAny := False;
 
-  { 화면이 그리는 것과 같은 캐시를 읽는다 — 집계를 여기서 다시 세면 두 벌이 된다. }
+  { 화면이 그리는 것과 함께 세어 둔 것을 읽는다 — 집계를 여기서 다시 세면 두 벌이 된다. }
   for var C := 0 to High(FVisCols) do
   begin
     var LText := '';
-    if FGrid.FGroupAggCache.TryGetValue(LGR.PathKey + #2 + IntToStr(FVisCols[C]), LText) then
+    if FGrid.FGroupAggPlain.TryGetValue(LGR.PathKey + #2 + IntToStr(FVisCols[C]), LText) then
     begin
       LAny := True;
     end;
@@ -5007,7 +5080,7 @@ procedure TGridExportSource.FillTotalsCache;
 begin
   for var C := 0 to High(FVisCols) do
   begin
-    FRowCache[C] := FGrid.CalcFooterValue(FVisCols[C]);
+    FRowCache[C] := FGrid.PlainFooterValue(FVisCols[C]);
   end;
 end;
 
@@ -5857,6 +5930,16 @@ begin
   end;
 end;
 
+procedure TGridColumn.SetDisplayFormat(const AValue: string);
+begin
+  if FDisplayFormat <> AValue then
+  begin
+    FDisplayFormat := AValue;
+    // 합계의 글도 이 서식이다.
+    Changed(False);
+  end;
+end;
+
 procedure TGridColumn.SetFooterFunction(AValue: TFooterFunction);
 begin
   if FFooterFunction <> AValue then
@@ -6141,6 +6224,7 @@ begin
   FDisplayRows := TList<TDisplayRow>.Create;
   FCollapsedGroups := TDictionary<string, Boolean>.Create;
   FGroupAggCache := TDictionary<string, string>.Create;
+  FGroupAggPlain := TDictionary<string, string>.Create;
   FShowGroupSummaries := True;
   FStickyGroupHeaders := False;
   FShowGroupMarkers := True;
@@ -6322,6 +6406,7 @@ begin
   FDisplayRows.Free;
   FCollapsedGroups.Free;
   FGroupAggCache.Free;
+  FGroupAggPlain.Free;
   FCustomMenuItems.Free;
   FImageCache.Free;
   FCellBlobs.Free;
@@ -7225,50 +7310,82 @@ begin
   end;
 
   { Sum/Average/Max/Min: 숫자 값 필요 }
-  var LTotal := Default(TGridTotal);
-  LTotal.IsReal := IsRealColumn(ACol);
+  var LTotal := TotalOf(ACol);
+  AUnread := LTotal.Unread;
+  Result := LTotal.Text(LFunc, TotalFormat(ACol));
+end;
+
+function TCustomGrid.TotalOf(ACol: Integer): TGridTotal;
+begin
+  Result := Default(TGridTotal);
+  Result.IsReal := IsRealColumn(ACol);
   for var I := 0 to FSortMap.Count - 1 do
   begin
-    AddCellTo(LTotal, ACol, FSortMap[I]);
+    AddCellTo(Result, ACol, FSortMap[I]);
   end;
+end;
 
-  AUnread := LTotal.Unread;
-  Result := LTotal.Text(LFunc);
+function TCustomGrid.TotalFormat(ACol: Integer): string;
+begin
+  Result := if FColumns[ACol].ColumnType = ctNumber then FColumns[ACol].DisplayFormat else '';
+  if Result = '' then
+  begin
+    Result := ShownFormat(ACol);
+  end;
+end;
+
+function TCustomGrid.PlainFooterValue(ACol: Integer): string;
+begin
+  { 앱이 정한 글과 개수는 보이는 그대로, 합계는 서식 없는 수로 }
+  Result := CalcFooterValue(ACol);
+  if (Result <> '') and (FColumns[ACol].FooterText = '') and (FColumns[ACol].FooterFunction <> ffCount) then
+  begin
+    Result := TotalOf(ACol).Value(FColumns[ACol].FooterFunction).PlainText;
+  end;
 end;
 
 procedure TCustomGrid.AddCellTo(var ATotal: TGridTotal; ACol, ADataRow: Integer);
 begin
+  var LValue: TGridCellValue;
+  if ReadCellValue(ACol, ADataRow, LValue) then
+  begin
+    case LValue.Kind of
+      gvkDecimal:
+        ATotal.Exact.Add(LValue.Exact);
+      gvkReal:
+        if IsNan(LValue.Real) then
+        begin
+          Inc(ATotal.Unread);
+        end
+        else
+        begin
+          ATotal.IsReal := True;
+          ATotal.Reals.Add(LValue.Real);
+        end;
+      gvkDate:
+        Inc(ATotal.Unread);
+    end;
+
+    Exit;
+  end;
+
+  var LText := GetCell(ACol, ADataRow);
   if ATotal.IsReal then
   begin
-    var LText := GetCell(ACol, ADataRow);
     var LReal: Double;
     if TryReadNumber(LText, LReal) then
     begin
-      ATotal.AddReal(LReal);
-    end
-    else
-    if not IsBlankCellText(LText) then
-    begin
-      Inc(ATotal.Unread);
+      ATotal.Reals.Add(LReal);
+      Exit;
     end;
-
-    Exit;
-  end;
-
-  var LValue: TDecimal;
-  var LFound: Boolean;
-  if ReadCellNumber(ACol, ADataRow, LValue, LFound) then
+  end
+  else
+  if ATotal.Exact.TryAdd(LText) then
   begin
-    if LFound then
-    begin
-      ATotal.Exact.Add(LValue);
-    end;
-
     Exit;
   end;
 
-  var LCell := GetCell(ACol, ADataRow);
-  if not ATotal.Exact.TryAdd(LCell) and not IsBlankCellText(LCell) then
+  if not IsBlankCellText(LText) then
   begin
     Inc(ATotal.Unread);
   end;
@@ -7279,58 +7396,141 @@ begin
   Result := False;
 end;
 
-function TCustomGrid.ReadCellNumber(ACol, ADataRow: Integer; out AValue: TDecimal; out AFound: Boolean): Boolean;
+function TCustomGrid.ColumnValueKind(ACol: Integer): TGridValueKind;
 begin
-  AValue := TDecimal.Zero;
-  AFound := False;
+  Result := gvkText;
+end;
+
+function TCustomGrid.ReadCellValue(ACol, ADataRow: Integer; out AValue: TGridCellValue): Boolean;
+begin
+  AValue := Default(TGridCellValue);
   Result := False;
 end;
 
-procedure TGridTotal.AddReal(const AValue: Double);
-begin
-  if (Reals = 0) or (AValue < Min) then
-  begin
-    Min := AValue;
-  end;
-
-  if (Reals = 0) or (AValue > Max) then
-  begin
-    Max := AValue;
-  end;
-
-  Sum := Sum + AValue;
-  Inc(Reals);
-end;
-
-function TGridTotal.Text(AFunction: TFooterFunction): string;
-const
-  CFormat = '#,##0.##';
+function TCustomGrid.ShownFormat(ACol: Integer): string;
 begin
   Result := '';
-  if IsReal then
-  begin
-    if Reals > 0 then
-    begin
-      case AFunction of
-        ffSum: Result := FormatFloat(CFormat, Sum);
-        ffAverage: Result := FormatFloat(CFormat, Sum / Reals);
-        ffMax: Result := FormatFloat(CFormat, Max);
-        ffMin: Result := FormatFloat(CFormat, Min);
-      end;
-    end;
+end;
 
+function TCustomGrid.CellValueText(ACol, ADataRow: Integer): string;
+begin
+  var LValue: TGridCellValue;
+  Result := if (ColumnValueKind(ACol) <> gvkText) and ReadCellValue(ACol, ADataRow, LValue) then LValue.PlainText
+    else GetCell(ACol, ADataRow);
+end;
+
+function TCustomGrid.TryGetFieldNumber(ACol, ADataRow: Integer; ADate: Boolean; out AValue: Double): Boolean;
+begin
+  AValue := 0;
+  Result := False;
+  var LKind := ColumnValueKind(ACol);
+  if (LKind = gvkText) or ((LKind = gvkDate) <> ADate) then
+  begin
     Exit;
   end;
 
-  if Exact.Count > 0 then
+  var LValue: TGridCellValue;
+  Result := ReadCellValue(ACol, ADataRow, LValue) and LValue.TryToDouble(AValue);
+end;
+
+function TCustomGrid.TryGetCellNumber(ACol, ADataRow: Integer; out AValue: Double): Boolean;
+begin
+  var LValue: TGridCellValue;
+  Result := if ReadCellValue(ACol, ADataRow, LValue) then (LValue.Kind <> gvkDate) and LValue.TryToDouble(AValue)
+    else TryReadNumber(GetCell(ACol, ADataRow), AValue);
+end;
+
+function TGridCellValue.Format(const AFormat: string): string;
+begin
+  case Kind of
+    gvkDecimal:
+      Result := Exact.Format(AFormat);
+    gvkReal:
+      Result := FormatFloat(AFormat, Real);
+    gvkDate:
+      Result := FormatDateTime(AFormat, Real);
+  else
+    Result := '';
+  end;
+end;
+
+function TGridCellValue.PlainText(ADecimalPoint: Char): string;
+begin
+  Result := '';
+  case Kind of
+    gvkDecimal:
+      Result := Exact.ToText(0, ADecimalPoint);
+    gvkReal:
+      Result := if IsNan(Real) or IsInfinite(Real) then FloatToStr(Real)
+        else TDecimal.FromDouble(Real).ToText(0, ADecimalPoint);
+    gvkDate:
+      begin
+        Result := FormatDateTime('yyyy"-"mm"-"dd', Real);
+        if Frac(Real) <> 0 then
+        begin
+          Result := Result + FormatDateTime(' hh":"nn":"ss', Real);
+          { 초보다 잘게 적힌 시각도 잃지 않는다 }
+          var LFraction := FormatDateTime('zzz', Real);
+          if LFraction <> '000' then
+          begin
+            Result := Result + '.' + LFraction;
+          end;
+        end;
+      end;
+  end;
+end;
+
+function TGridCellValue.TryToDouble(out AValue: Double): Boolean;
+begin
+  AValue := Real;
+  case Kind of
+    gvkDecimal:
+      Result := Exact.TryToDouble(AValue);
+    gvkReal, gvkDate:
+      Result := not IsNan(Real);
+  else
+    Result := False;
+  end;
+end;
+
+procedure TGridTotal.Merge(const AOther: TGridTotal);
+begin
+  IsReal := IsReal or AOther.IsReal;
+  Reals.Merge(AOther.Reals);
+  Exact.Merge(AOther.Exact);
+  Inc(Unread, AOther.Unread);
+end;
+
+function TGridTotal.Value(AFunction: TFooterFunction): TGridCellValue;
+begin
+  Result := Default(TGridCellValue);
+  Result.Kind := gvkEmpty;
+  if IsReal and (Reals.Count > 0) then
   begin
+    Result.Kind := gvkReal;
     case AFunction of
-      ffSum: Result := Exact.Sum.Format(CFormat);
-      ffAverage: Result := Exact.Average.Format(CFormat);
-      ffMax: Result := Exact.Max.Format(CFormat);
-      ffMin: Result := Exact.Min.Format(CFormat);
+      ffSum: Result.Real := Reals.Sum;
+      ffAverage: Result.Real := Reals.Average;
+      ffMax: Result.Real := Reals.Max;
+      ffMin: Result.Real := Reals.Min;
     end;
   end;
+
+  if not IsReal and (Exact.Count > 0) then
+  begin
+    Result.Kind := gvkDecimal;
+    case AFunction of
+      ffSum: Result.Exact := Exact.Sum;
+      ffAverage: Result.Exact := Exact.Average;
+      ffMax: Result.Exact := Exact.Max;
+      ffMin: Result.Exact := Exact.Min;
+    end;
+  end;
+end;
+
+function TGridTotal.Text(AFunction: TFooterFunction; const AFormat: string): string;
+begin
+  Result := Value(AFunction).Format(if AFormat <> '' then AFormat else '#,##0.##');
 end;
 
 function TCustomGrid.FixedRowsTop: Integer;
@@ -9914,9 +10114,13 @@ type
     IsNumber: Boolean;
     Ascending: Boolean;
     Col: Integer;
+    { 필드의 값으로 정렬하는 열에는 없다 }
     Texts: TArray<string>;
     Kinds: TArray<TNumberCellKind>;
     Nums: TArray<Double>;
+    { Double 이 가리지 못할 만큼 긴 수가 있다 — Nums 가 같으면 십진수로 한 번 더 견준다 }
+    HasLong: Boolean;
+    Exacts: TArray<TDecimal>;
   end;
 
 /// <summary>
@@ -9929,6 +10133,8 @@ type
 /// </remarks>
 function BuildSortKeyColumns(AGrid: TCustomGrid; const AKeys: TArray<TSortKey>;
   AMap: TList<Integer>): TArray<TSortKeyColumn>;
+const
+  CDoubleDigits = 15;
 begin
   var LSize := 0;
   for var I := 0 to AMap.Count - 1 do
@@ -9945,8 +10151,20 @@ begin
     var LCol := AKeys[K].ColIndex;
     Result[K].Col := LCol;
     Result[K].Ascending := AKeys[K].Order = soAscending;
-    Result[K].IsNumber := (LCol < AGrid.FColumns.Count) and (AGrid.FColumns[LCol].ColumnType = ctNumber);
-    SetLength(Result[K].Texts, LSize);
+    { 수나 날짜의 필드는 칸의 글이 아니라 값으로 — 글은 서식에 맞춰 반올림되어 있고 날짜는 적힌 순서도 다르다 }
+    var LField := if LCol < AGrid.FColumns.Count then AGrid.ColumnValueKind(LCol) else gvkText;
+    Result[K].IsNumber := (LField <> gvkText) or
+      ((LCol < AGrid.FColumns.Count) and (AGrid.FColumns[LCol].ColumnType = ctNumber));
+    if LField = gvkText then
+    begin
+      SetLength(Result[K].Texts, LSize);
+    end
+    else
+    if LField = gvkDecimal then
+    begin
+      SetLength(Result[K].Exacts, LSize);
+    end;
+
     if Result[K].IsNumber then
     begin
       SetLength(Result[K].Kinds, LSize);
@@ -9961,14 +10179,46 @@ begin
         Continue;
       end;
 
+      if LField <> gvkText then
+      begin
+        var LValue: TGridCellValue;
+        AGrid.ReadCellValue(LCol, LRow, LValue);
+        Result[K].Kinds[LRow] := if LValue.TryToDouble(Result[K].Nums[LRow]) then nckNumber else nckBlank;
+        if LField = gvkDecimal then
+        begin
+          Result[K].Exacts[LRow] := LValue.Exact;
+          Result[K].HasLong := Result[K].HasLong or (LValue.Exact.SignificantDigits > CDoubleDigits);
+        end;
+
+        Continue;
+      end;
+
       var LText := AGrid.GetCell(LCol, LRow);
       Result[K].Texts[LRow] := LText;
       if Result[K].IsNumber then
       begin
         Result[K].Kinds[LRow] := if TryReadNumber(LText, Result[K].Nums[LRow]) then nckNumber else
           if IsBlankCellText(LText) then nckBlank else nckText;
+        Result[K].HasLong := Result[K].HasLong or ((Length(LText) > CDoubleDigits) and (Result[K].Kinds[LRow] = nckNumber));
       end;
     end;
+  end;
+end;
+
+{ Double 로는 같은 두 수를 끝자리까지 }
+function CompareLongNumbers(const AKey: TSortKeyColumn; ALeft, ARight: Integer): Integer;
+begin
+  if AKey.Exacts <> nil then
+  begin
+    Exit(TDecimal.Compare(AKey.Exacts[ALeft], AKey.Exacts[ARight]));
+  end;
+
+  Result := 0;
+  var LLeft, LRight: TDecimal;
+  if (AKey.Texts <> nil) and (AKey.Texts[ALeft] <> AKey.Texts[ARight]) and TryReadNumber(AKey.Texts[ALeft], LLeft) and
+    TryReadNumber(AKey.Texts[ARight], LRight) then
+  begin
+    Result := TDecimal.Compare(LLeft, LRight);
   end;
 end;
 
@@ -9996,8 +10246,13 @@ begin
     end
     else
     begin
-      Result := 0;
+      Result := if AKey.HasLong then CompareLongNumbers(AKey, ALeft, ARight) else 0;
     end;
+  end
+  else
+  if AKey.Texts = nil then
+  begin
+    Result := 0;
   end
   else
   begin
@@ -10179,11 +10434,290 @@ begin
     FOnFilterChanged(Self);
 end;
 
+{ 숫자로 못 읽으면 날짜로 한 번 더 본다 — ctDate 셀은 'yyyy-mm-dd hh:nn:ss' 같은 문자열로
+  들어 있어 TryStrToFloat 만으로는 늘 실패한다(그러면 그 조건이 아무 행도 통과시키지 못한다).
+  셀·기준값·범위 하한상한 모두 이 함수 하나를 거치게 해 규칙을 통일한다.
+  주의: 날짜 폴백은 ctDate 에서만이다 — ctNumber 까지 태우면 품번 '3-5-2024' 가 날짜로 읽힌다
+  (빌더 트리의 EvaluateFilterNode 와 같은 규칙). }
+function TryParseNumericOrDate(const AInput: string; AColumnType: TColumnType; out AValue: Double): Boolean;
+begin
+  // 날짜 열은 날짜로 먼저 — 「> 2024」 가 일련번호로 읽히지 않게(빌더 트리와 같은 규칙).
+  var LDate: TDateTime := 0;
+  if (AColumnType = ctDate) and TryParseFilterDate(AInput, LDate) then
+  begin
+    AValue := LDate;
+    Exit(True);
+  end;
+
+  // 숫자 열 판정(InferColumnType)과 같은 규칙으로 읽는다 — 천 단위 쉼표·점 소수.
+  if TryParseFilterNumber(AInput, AValue) then
+  begin
+    Exit(True);
+  end;
+
+  Result := False;
+
+  if AColumnType <> ctDate then
+  begin
+    Exit;
+  end;
+
+  Result := TryParseFilterDate(AInput, LDate);
+
+  if Result then
+  begin
+    AValue := LDate;
+  end;
+end;
+
+type
+  { 필터 행의 조건식 하나를 읽어 둔 것 — 행마다 다시 읽지 않는다 }
+  TFilterRowTest = record
+    Column: Integer;
+    ColumnType: TColumnType;
+    IsNumeric: Boolean;
+    IsRange: Boolean;
+    Op: string;
+    Rest: string;
+    { 기준값(범위는 하한과 상한)을 읽었는지 }
+    HasReference: Boolean;
+    Low: Double;
+    High: Double;
+    LowText: string;
+    HighText: string;
+    constructor Create(AColumn: Integer; const AExpr: string; AColumnType: TColumnType);
+    { 값이 이미 있어도 글이 있어야 판정할 수 있는지: 글자를 찾거나, Double 로는 기준값과 같아 보일 때 }
+    function NeedsText(const ANumber: Double): Boolean;
+    { AText: 칸의 글, AValueText: 숫자·날짜 열에서 견줄 값의 글. AHasNumber 면 그 값이 ANumber 다 }
+    function Matches(const AText, AValueText: string; AHasNumber: Boolean; const ANumber: Double): Boolean;
+  end;
+
+constructor TFilterRowTest.Create(AColumn: Integer; const AExpr: string; AColumnType: TColumnType);
+begin
+  Self := Default(TFilterRowTest);
+  Column := AColumn;
+  ColumnType := AColumnType;
+  { 숫자·날짜는 비교 연산자를 해석한다. 텍스트는 부분일치가 기본이고 '=' 로 완전일치. }
+  IsNumeric := AColumnType in [ctNumber, ctDate];
+  Rest := Trim(AExpr);
+
+  { 범위 — 10..20 }
+  var LDotPos := Pos('..', Rest);
+  if IsNumeric and (LDotPos > 1) then
+  begin
+    IsRange := True;
+    LowText := Trim(Copy(Rest, 1, LDotPos - 1));
+    HighText := Trim(Copy(Rest, LDotPos + 2));
+    HasReference := TryParseNumericOrDate(LowText, AColumnType, Low) and TryParseNumericOrDate(HighText, AColumnType, High);
+    Exit;
+  end;
+
+  { 연산자 접두어 }
+  for var LCandidate in TArray<string>.Create('>=', '<=', '<>', '>', '<', '=') do
+  begin
+    if Rest.StartsWith(LCandidate) then
+    begin
+      Op := LCandidate;
+      Rest := Trim(Copy(Rest, Length(LCandidate) + 1));
+
+      Break;
+    end;
+  end;
+
+  HasReference := IsNumeric and TryParseNumericOrDate(Rest, AColumnType, Low);
+end;
+
+function TFilterRowTest.NeedsText(const ANumber: Double): Boolean;
+begin
+  Result := not HasReference or ((ColumnType = ctNumber) and
+    (SameValue(ANumber, Low) or (IsRange and SameValue(ANumber, High))));
+end;
+
+function TFilterRowTest.Matches(const AText, AValueText: string; AHasNumber: Boolean; const ANumber: Double): Boolean;
+begin
+  if IsNumeric and not HasReference and IsRange then
+  begin
+    Exit(False);
+  end;
+
+  var LVal: Double := ANumber;
+  var LHasValue := IsNumeric and HasReference and (AHasNumber or TryParseNumericOrDate(AValueText, ColumnType, LVal));
+  if IsRange then
+  begin
+    if not LHasValue then
+    begin
+      Exit(False);
+    end;
+
+    if ColumnType = ctNumber then
+    begin
+      Exit((CompareFilterNumbers(AValueText, LowText, LVal, Low) >= 0) and
+        (CompareFilterNumbers(AValueText, HighText, LVal, High) <= 0));
+    end;
+
+    { 상한이 시각 없는 날짜면 그날 끝까지 포함한다('=' · '<=' 와 같은 규칙). }
+    if (ColumnType = ctDate) and SameValue(Frac(High), 0) then
+    begin
+      Exit((LVal >= Low) and (LVal < High + 1));
+    end;
+
+    Exit((LVal >= Low) and (LVal <= High));
+  end;
+
+  if IsNumeric then
+  begin
+    if not HasReference then
+    begin
+      { 기준값이 숫자가 아니면 사용자가 글자를 찾는 것으로 본다 — 텍스트 비교로 떨어진다. }
+      Exit(ContainsText(AText, Rest));
+    end;
+
+    if not LHasValue then
+    begin
+      { 주의: 기준값은 숫자인데 셀을 못 읽었다(빈 셀·문자 혼입). 어떤 비교도 만족할 수 없지만
+        '같지 않다'는 참이다 — 빈 셀이 섞인 숫자 컬럼에 <> 를 걸면 그 행들이야말로 조건을
+        만족한다. ContainsText 로 떨어뜨리지 않는다(빌더 트리의 EvaluateFilterNode 와 같은 규칙). }
+      Exit(Op = '<>');
+    end;
+
+    if ColumnType = ctNumber then
+    begin
+      var LOrder := CompareFilterNumbers(AValueText, Rest, LVal, Low);
+      if Op = '>=' then
+      begin
+        Exit(LOrder >= 0);
+      end;
+
+      if Op = '<=' then
+      begin
+        Exit(LOrder <= 0);
+      end;
+
+      if Op = '<>' then
+      begin
+        Exit(LOrder <> 0);
+      end;
+
+      if Op = '>' then
+      begin
+        Exit(LOrder > 0);
+      end;
+
+      if Op = '<' then
+      begin
+        Exit(LOrder < 0);
+      end;
+
+      Exit(LOrder = 0);
+    end;
+
+    if Op = '>=' then
+    begin
+      Exit(LVal >= Low);
+    end;
+
+    if Op = '<=' then
+    begin
+      { 시각 없는 날짜의 상한은 그날 끝까지다 — '<=YYYY-MM-DD' 가 그날 13시 행을 빼면 안 된다. }
+      if (ColumnType = ctDate) and SameValue(Frac(Low), 0) then
+      begin
+        Exit(LVal < Low + 1);
+      end;
+
+      Exit(LVal <= Low);
+    end;
+
+    { 주의: 날짜에 시각이 붙어 있으면 '=' 를 값 일치로 보면 안 된다. ctDate 셀은
+      'yyyy-mm-dd hh:nn:ss' 로 들어 있어 =YYYY-MM-DD 가 45514.0 과 45514.54 를 견주게 되고
+      그날 행이 하나도 안 걸린다. 기준값에 시각이 없으면 그날 하루 전체를 뜻하는 것으로 본다. }
+    var LDayWide := (ColumnType = ctDate) and SameValue(Frac(Low), 0);
+
+    if Op = '<>' then
+    begin
+      if LDayWide then
+      begin
+        Exit((LVal < Low) or (LVal >= Low + 1));
+      end;
+
+      Exit(not SameValue(LVal, Low));
+    end;
+
+    if Op = '>' then
+    begin
+      // 시각 없는 날짜보다 「뒤」는 그날이 끝난 뒤다 — 같은 날의 행이 '=' 와 '>' 에 함께 걸리면 안 된다.
+      if LDayWide then
+      begin
+        Exit(LVal >= Low + 1);
+      end;
+
+      Exit(LVal > Low);
+    end;
+
+    if Op = '<' then
+    begin
+      Exit(LVal < Low);
+    end;
+
+    { '=' 또는 연산자 없음 }
+    if LDayWide then
+    begin
+      Exit((LVal >= Low) and (LVal < Low + 1));
+    end;
+
+    Exit(SameValue(LVal, Low));
+  end;
+
+  if Op = '=' then
+  begin
+    Exit(SameText(AText, Rest));
+  end;
+
+  if Op = '<>' then
+  begin
+    Exit(not SameText(AText, Rest));
+  end;
+
+  Result := ContainsText(AText, Rest);
+end;
+
+function TCustomGrid.MatchesFilterExpr(const AText, AValueText, AExpr: string;
+  AColumnType: TColumnType): Boolean;
+begin
+  Result := Trim(AExpr) = '';
+  if not Result then
+  begin
+    var LTest := TFilterRowTest.Create(-1, AExpr, AColumnType);
+    Result := LTest.Matches(AText, AValueText, False, 0);
+  end;
+end;
+
 procedure TCustomGrid.RebuildFilterMap;
 var
   LTotalRows, I: Integer;
   LPass: Boolean;
   LValue: string;
+
+  function MatchesFilterRow(ARow: Integer; const ATest: TFilterRowTest): Boolean;
+  begin
+    { 주의: 숫자·날짜는 저장값으로 견준다(DisplayFormat 의 쉼표·서식이 끼면 숫자로 못 읽는다).
+      그 외에는 화면에 보이는 글자로 — 룩업 컬럼에서 '우수'로 거를 수 있어야 한다. }
+    var LNumber: Double := 0;
+    var LHasNumber := ATest.IsNumeric and TryGetFieldNumber(ATest.Column, ARow, ATest.ColumnType = ctDate, LNumber);
+    if LHasNumber and not ATest.NeedsText(LNumber) then
+    begin
+      Exit(ATest.Matches('', '', True, LNumber));
+    end;
+
+    var LText := GetCell(ATest.Column, ARow);
+    if not ATest.IsNumeric then
+    begin
+      Exit(ATest.Matches(FormatDisplayValue(LText, FColumns[ATest.Column]), '', False, 0));
+    end;
+
+    var LValueText := if ColumnValueKind(ATest.Column) = gvkText then LText else CellValueText(ATest.Column, ARow);
+    Result := ATest.Matches(LText, LValueText, LHasNumber, LNumber);
+  end;
+
 begin
   DataChanged;
 
@@ -10215,6 +10749,18 @@ begin
     EnsureFilterEvalProcs;
   end;
 
+  var LTests: TArray<TFilterRowTest> := nil;
+  if Assigned(FFilterExprs) then
+  begin
+    for var LPair in FFilterExprs do
+    begin
+      if (Trim(LPair.Value) <> '') and (LPair.Key >= 0) and (LPair.Key < FColumns.Count) then
+      begin
+        LTests := LTests + [TFilterRowTest.Create(LPair.Key, LPair.Value, FColumns[LPair.Key].ColumnType)];
+      end;
+    end;
+  end;
+
   for I := 0 to LTotalRows - 1 do
   begin
     LPass := True;
@@ -10233,30 +10779,11 @@ begin
     end;
 
     { 필터 행 조건 — 체크리스트와 AND 로 결합한다. }
-    if LPass and Assigned(FFilterExprs) then
+    if LPass then
     begin
-      for var LPair in FFilterExprs do
+      for var T := 0 to High(LTests) do
       begin
-        if Trim(LPair.Value) = '' then
-        begin
-          Continue;
-        end;
-
-        if (LPair.Key < 0) or (LPair.Key >= FColumns.Count) then
-        begin
-          Continue;
-        end;
-
-        { 주의: 숫자·날짜는 저장값으로 견준다(DisplayFormat 의 쉼표·서식이 끼면 숫자로 못 읽는다).
-          그 외에는 화면에 보이는 글자로 — 룩업 컬럼에서 '우수'로 거를 수 있어야 한다. }
-        var LCellText := GetCell(LPair.Key, I);
-        if not (FColumns[LPair.Key].ColumnType in [ctNumber, ctDate]) then
-        begin
-          LCellText := FormatDisplayValue(LCellText, FColumns[LPair.Key]);
-        end;
-
-        if not MatchesFilterExpr(LCellText, LPair.Value,
-          FColumns[LPair.Key].ColumnType) then
+        if not MatchesFilterRow(I, LTests[T]) then
         begin
           LPass := False;
 
@@ -10303,7 +10830,7 @@ begin
   var LSaved := FFilterEvalRow;
   try
     FFilterEvalRow := ARow;
-    Result := EvaluateFilterNode(FFilterTree, FFilterEvalValueProc, FFilterEvalKindProc);
+    Result := EvaluateFilterNode(FFilterTree, FFilterEvalValueProc, FFilterEvalKindProc, FFilterEvalNumberProc);
   finally
     FFilterEvalRow := LSaved;
   end;
@@ -10316,7 +10843,7 @@ begin
     Exit;
   end;
 
-  { 두 클로저가 캡처하는 것은 Self 뿐이다 — 그리드가 사는 동안 그대로 재사용한다. }
+  { 세 클로저가 캡처하는 것은 Self 뿐이다 — 그리드가 사는 동안 그대로 재사용한다. }
   FFilterEvalValueProc :=
     function(ACol: Integer): string
     begin
@@ -10328,12 +10855,15 @@ begin
       end;
 
       { 주의: 숫자·날짜는 저장값, 그 외는 화면 글자 — 필터 행과 같은 규칙이다. }
-      Result := GetCell(ACol, FFilterEvalRow);
+      Result := if FColumns[ACol].ColumnType in [ctNumber, ctDate] then CellValueText(ACol, FFilterEvalRow)
+        else FormatDisplayValue(GetCell(ACol, FFilterEvalRow), FColumns[ACol]);
+    end;
 
-      if not (FColumns[ACol].ColumnType in [ctNumber, ctDate]) then
-      begin
-        Result := FormatDisplayValue(Result, FColumns[ACol]);
-      end;
+  FFilterEvalNumberProc :=
+    function(ACol: Integer; out AValue: Double): Boolean
+    begin
+      Result := (ACol >= 0) and (ACol < FColumns.Count) and
+        TryGetFieldNumber(ACol, FFilterEvalRow, FColumns[ACol].ColumnType = ctDate, AValue);
     end;
 
   FFilterEvalKindProc :=
@@ -10775,6 +11305,23 @@ begin
 
   if (LFormat = '') or (AValue = '') or (AValue = NullMarker) then
     Exit;
+
+  { 칸의 글에 이미 입혀진 서식이 있으면 그 글을 되읽지 않는다 — 반올림된 자리를 되살릴 수 없다 }
+  if ADataRow >= 0 then
+  begin
+    var LShown := ShownFormat(AColumn.Index);
+    if LShown = LFormat then
+    begin
+      Exit;
+    end;
+
+    var LValue: TGridCellValue;
+    if (LShown <> '') and ReadCellValue(AColumn.Index, ADataRow, LValue) and
+      ((LValue.Kind = gvkDate) = (AColumn.ColumnType = ctDate)) then
+    begin
+      Exit(LValue.Format(LFormat));
+    end;
+  end;
 
   case AColumn.ColumnType of
     ctNumber:
@@ -13119,7 +13666,8 @@ begin
       ResolveStyleColor(LNavBarStyle.Fg, ThemeColorOr('grid.navbar.fg', $AAAAAA), FColors.NavBarText);
       ResolveStyleColor(LNullStyle.Bg, ThemeColorOr('grid.cell.null.bg', $3333CC), FColors.NullBg);
       ResolveStyleColor(LNullStyle.Fg, ThemeColorOr('grid.cell.null.fg', $AAAAFF), FColors.NullFont);
-      FColors.HintFont := ThemeColorOr('text.secondary', $808080);
+      { 앱의 테마가 밝은데 그리드만 어두우면 앱의 흐린 글자색은 이 바탕에서 읽히지 않는다 }
+      FColors.HintFont := if IsThemeStored then TColor($9A9A9A) else ThemeColorOr('text.secondary', $808080);
       ResolveStyleColor(LScrollStyle.Fg, ThemeColorOr('scrollbar.thumb', $555555), FColors.ScrollThumb);
       ResolveStyleColor(LScrollHoverStyle.Fg, ThemeColorOr('scrollbar.thumb.hover', $777777), FColors.ScrollThumbHover);
       ResolveStyleColor(LScrollStyle.Bg, ThemeColorOr('scrollbar.track', $383838), FColors.ScrollTrack);
@@ -13148,7 +13696,7 @@ begin
       ResolveStyleColor(LNavBarStyle.Fg, ThemeColorOr('grid.navbar.fg', $444444), FColors.NavBarText);
       ResolveStyleColor(LNullStyle.Bg, ThemeColorOr('grid.cell.null.bg', $8080FF), FColors.NullBg);
       ResolveStyleColor(LNullStyle.Fg, ThemeColorOr('grid.cell.null.fg', $0000CC), FColors.NullFont);
-      FColors.HintFont := ThemeColorOr('text.secondary', $6E6E6E);
+      FColors.HintFont := if IsThemeStored then TColor($6E6E6E) else ThemeColorOr('text.secondary', $6E6E6E);
       ResolveStyleColor(LScrollStyle.Fg, ThemeColorOr('scrollbar.thumb', $BBBBBB), FColors.ScrollThumb);
       ResolveStyleColor(LScrollHoverStyle.Fg, ThemeColorOr('scrollbar.thumb.hover', $999999), FColors.ScrollThumbHover);
       ResolveStyleColor(LScrollStyle.Bg, ThemeColorOr('scrollbar.track', $E0E0E0), FColors.ScrollTrack);
@@ -14143,6 +14691,7 @@ begin
   FFooterCache.Clear;
   FHeaderCheckCache.Clear;
   FGroupAggCache.Clear;
+  FGroupAggPlain.Clear;
 
   { 컬럼 컬렉션에서 이동 }
   FMovingColumn := True;
@@ -14358,6 +14907,15 @@ begin
   end;
 end;
 
+function TCustomGrid.CellCopyText(ACol, ADataRow: Integer): string;
+begin
+  { 보이는 글을 복사하면 서식이 버린 자리가 붙인 곳에서 사라진다 }
+  var LValue: TGridCellValue;
+  Result := if (FColumns[ACol].LookupList.Count = 0) and (ColumnValueKind(ACol) <> gvkText) and
+    ReadCellValue(ACol, ADataRow, LValue) then
+    LValue.PlainText(FormatSettings.DecimalSeparator) else CellTransferText(ACol, ADataRow);
+end;
+
 function TCustomGrid.ColumnsInScreenOrder: TArray<Integer>;
 begin
   { 주의: 컬럼 인덱스 차례와 화면 차례는 다를 수 있다 — 밴드 그리드는 밴드를 왼쪽·오른쪽에 고정하거나 여러 줄로 놓아 인덱스가
@@ -14549,7 +15107,7 @@ begin
         begin
           if FSelection.Contains(C, R) then
           begin
-            LCells := LCells + [CellTransferText(C, LDataRow)];
+            LCells := LCells + [CellCopyText(C, LDataRow)];
           end;
         end;
 
@@ -14567,7 +15125,7 @@ begin
     { 단일 셀 }
     if (FCol >= 0) and (FCol < FColumns.Count) and (FRow >= 0) and (MapRow(FRow) >= 0) then
     begin
-      Put([[CellTransferText(FCol, MapRow(FRow))]], True);
+      Put([[CellCopyText(FCol, MapRow(FRow))]], True);
     end;
 
     Exit;
@@ -14611,7 +15169,7 @@ begin
     var LCells: TArray<string> := nil;
     for var J in LRowCols do
     begin
-      LCells := LCells + [CellTransferText(J, LDataRow)];
+      LCells := LCells + [CellCopyText(J, LDataRow)];
     end;
 
     LRows := LRows + [LCells];
@@ -15797,180 +16355,6 @@ begin
   Result := 0;
 end;
 
-function TCustomGrid.MatchesFilterExpr(const AText, AExpr: string;
-  AColumnType: TColumnType): Boolean;
-
-  { 숫자로 못 읽으면 날짜로 한 번 더 본다 — ctDate 셀은 'yyyy-mm-dd hh:nn:ss' 같은 문자열로
-    들어 있어 TryStrToFloat 만으로는 늘 실패한다(그러면 그 조건이 아무 행도 통과시키지 못한다).
-    셀·기준값·범위 하한상한 모두 이 함수 하나를 거치게 해 규칙을 통일한다.
-    주의: 날짜 폴백은 ctDate 에서만이다 — ctNumber 까지 태우면 품번 '3-5-2024' 가 날짜로 읽힌다
-    (빌더 트리의 EvaluateFilterNode 와 같은 규칙). }
-  function TryParseNumericOrDate(const AInput: string; out AValue: Double): Boolean;
-  begin
-    // 날짜 열은 날짜로 먼저 — 「> 2024」 가 일련번호로 읽히지 않게(빌더 트리와 같은 규칙).
-    var LDate: TDateTime := 0;
-    if (AColumnType = ctDate) and TryParseFilterDate(AInput, LDate) then
-    begin
-      AValue := LDate;
-      Exit(True);
-    end;
-
-    // 숫자 열 판정(InferColumnType)과 같은 규칙으로 읽는다 — 천 단위 쉼표·점 소수.
-    if TryParseFilterNumber(AInput, AValue) then
-    begin
-      Exit(True);
-    end;
-
-    Result := False;
-
-    if AColumnType <> ctDate then
-    begin
-      Exit;
-    end;
-
-    Result := TryParseFilterDate(AInput, LDate);
-
-    if Result then
-    begin
-      AValue := LDate;
-    end;
-  end;
-
-begin
-  var LExpr := Trim(AExpr);
-  if LExpr = '' then
-  begin
-    Exit(True);
-  end;
-
-  { 숫자·날짜는 비교 연산자를 해석한다. 텍스트는 부분일치가 기본이고 '=' 로 완전일치. }
-  var LNumeric := AColumnType in [ctNumber, ctDate];
-
-  { 범위 — 10..20 }
-  var LDotPos := Pos('..', LExpr);
-  if LNumeric and (LDotPos > 1) then
-  begin
-    { 주의: 인라인 var 에 0.0 을 주면 Extended 로 추론돼 TryStrToFloat(var Double) 과 안 맞는다. }
-    var LLo: Double := 0;
-    var LHi: Double := 0;
-    var LVal: Double := 0;
-    if TryParseNumericOrDate(Trim(Copy(LExpr, 1, LDotPos - 1)), LLo) and
-      TryParseNumericOrDate(Trim(Copy(LExpr, LDotPos + 2)), LHi) and
-      TryParseNumericOrDate(AText, LVal) then
-    begin
-      { 상한이 시각 없는 날짜면 그날 끝까지 포함한다('=' · '<=' 와 같은 규칙). }
-      if (AColumnType = ctDate) and SameValue(Frac(LHi), 0) then
-      begin
-        Exit((LVal >= LLo) and (LVal < LHi + 1));
-      end;
-
-      Exit((LVal >= LLo) and (LVal <= LHi));
-    end;
-
-    Exit(False);
-  end;
-
-  { 연산자 접두어 }
-  var LOp := '';
-  var LRest := LExpr;
-  for var LCandidate in TArray<string>.Create('>=', '<=', '<>', '>', '<', '=') do
-  begin
-    if LExpr.StartsWith(LCandidate) then
-    begin
-      LOp := LCandidate;
-      LRest := Trim(Copy(LExpr, Length(LCandidate) + 1));
-
-      Break;
-    end;
-  end;
-
-  if LNumeric then
-  begin
-    var LVal: Double := 0;
-    var LRef: Double := 0;
-
-    if not TryParseNumericOrDate(LRest, LRef) then
-    begin
-      { 기준값이 숫자가 아니면 사용자가 글자를 찾는 것으로 본다 — 텍스트 비교로 떨어진다. }
-      Exit(ContainsText(AText, LRest));
-    end;
-
-    if not TryParseNumericOrDate(AText, LVal) then
-    begin
-      { 주의: 기준값은 숫자인데 셀을 못 읽었다(빈 셀·문자 혼입). 어떤 비교도 만족할 수 없지만
-        '같지 않다'는 참이다 — 빈 셀이 섞인 숫자 컬럼에 <> 를 걸면 그 행들이야말로 조건을
-        만족한다. ContainsText 로 떨어뜨리지 않는다(빌더 트리의 EvaluateFilterNode 와 같은 규칙). }
-      Exit(LOp = '<>');
-    end;
-
-    if LOp = '>=' then
-    begin
-      Exit(LVal >= LRef);
-    end;
-
-    if LOp = '<=' then
-    begin
-      { 시각 없는 날짜의 상한은 그날 끝까지다 — '<=YYYY-MM-DD' 가 그날 13시 행을 빼면 안 된다. }
-      if (AColumnType = ctDate) and SameValue(Frac(LRef), 0) then
-      begin
-        Exit(LVal < LRef + 1);
-      end;
-
-      Exit(LVal <= LRef);
-    end;
-
-    { 주의: 날짜에 시각이 붙어 있으면 '=' 를 값 일치로 보면 안 된다. ctDate 셀은
-      'yyyy-mm-dd hh:nn:ss' 로 들어 있어 =YYYY-MM-DD 가 45514.0 과 45514.54 를 견주게 되고
-      그날 행이 하나도 안 걸린다. 기준값에 시각이 없으면 그날 하루 전체를 뜻하는 것으로 본다. }
-    var LDayWide := (AColumnType = ctDate) and SameValue(Frac(LRef), 0);
-
-    if LOp = '<>' then
-    begin
-      if LDayWide then
-      begin
-        Exit((LVal < LRef) or (LVal >= LRef + 1));
-      end;
-
-      Exit(not SameValue(LVal, LRef));
-    end;
-
-    if LOp = '>' then
-    begin
-      // 시각 없는 날짜보다 「뒤」는 그날이 끝난 뒤다 — 같은 날의 행이 '=' 와 '>' 에 함께 걸리면 안 된다.
-      if LDayWide then
-      begin
-        Exit(LVal >= LRef + 1);
-      end;
-
-      Exit(LVal > LRef);
-    end;
-
-    if LOp = '<' then
-    begin
-      Exit(LVal < LRef);
-    end;
-
-    { '=' 또는 연산자 없음 }
-    if LDayWide then
-    begin
-      Exit((LVal >= LRef) and (LVal < LRef + 1));
-    end;
-
-    Exit(SameValue(LVal, LRef));
-  end;
-
-  if LOp = '=' then
-  begin
-    Exit(SameText(AText, LRest));
-  end;
-
-  if LOp = '<>' then
-  begin
-    Exit(not SameText(AText, LRest));
-  end;
-
-  Result := ContainsText(AText, LRest);
-end;
 
 function TCustomGrid.CellHighlightText(ACol: Integer): string;
 begin
@@ -20340,7 +20724,6 @@ var
   LRule: TGridStyleRule;
   LRowCount: Integer;
   I: Integer;
-  LVal: string;
   LNum: Double;
   LValues: TList<Double>;
   LArr: TArray<Double>;
@@ -20365,11 +20748,7 @@ begin
   try
     for I := 0 to LRowCount - 1 do
     begin
-      LVal := GetCell(LRule.TestColumn, MapRow(I));
-      if LVal = NullMarker then
-        LVal := '';
-
-      if TryReadNumber(LVal, LNum) then
+      if TryGetCellNumber(LRule.TestColumn, MapRow(I), LNum) then
       begin
         LValues.Add(LNum);
 
@@ -20443,7 +20822,6 @@ var
   I: Integer;
   LRule: TGridStyleRule;
   LStats: TRuleStats;
-  LVal: string;
   LNum: Double;
   LFrac: Single;
   LColor: TColor;
@@ -20472,11 +20850,7 @@ begin
     if not LStats.HasNumeric then
       Continue;
 
-    LVal := GetCell(LRule.TestColumn, ADataRow);
-    if LVal = NullMarker then
-      LVal := '';
-
-    if not TryReadNumber(LVal, LNum) then
+    if not TryGetCellNumber(LRule.TestColumn, ADataRow, LNum) then
       Continue;
 
     { 비율 계산 — min=max 이면 1.0 }
@@ -20627,7 +21001,7 @@ begin
       if not LStats.HasNumeric then
         Continue;
 
-      if not TryReadNumber(LTestVal, LNum) then
+      if not TryGetCellNumber(LRule.TestColumn, ADataRow, LNum) then
         Continue;
 
       var LT: Double;
@@ -20657,7 +21031,7 @@ begin
       if not LStats.HasNumeric then
         Continue;
 
-      if not TryReadNumber(LTestVal, LNum) then
+      if not TryGetCellNumber(LRule.TestColumn, ADataRow, LNum) then
         Continue;
 
       var LTopMatch: Boolean;
@@ -20714,7 +21088,7 @@ begin
     else
     begin
       { 수치 비교 가능하면 수치로, 아니면 문자열 대소문자 무시 비교 }
-      LIsNum := TryReadNumber(LTestVal, LNum) and TryReadNumber(LRule.Value1, LNum1);
+      LIsNum := TryReadNumber(CellValueText(LRule.TestColumn, ADataRow), LNum) and TryReadNumber(LRule.Value1, LNum1);
 
       case LRule.Operator of
         gcoEqual:
@@ -20924,7 +21298,7 @@ begin
     var LMinV := FColumns[ACol].MinValue;
     var LMaxV := FColumns[ACol].MaxValue;
     var LCurV: Double;
-    if not TryReadNumber(LText, LCurV) then
+    if not TryGetCellNumber(ACol, LDataRow, LCurV) then
       LCurV := LMinV;
     LCurV := Max(LMinV, Min(LMaxV, LCurV));
     var LRange := LMaxV - LMinV;
@@ -25075,8 +25449,10 @@ end;
 { 그룹 요약 누적기 — BuildDisplayRows 내부 전용 }
 type
   TGroupAggAcc = class
+    Path: string;
+    Parent: TGroupAggAcc;
     Rows: Integer;        // 그룹 내 데이터행 수
-    Total: TGridTotal;
+    Totals: TArray<TGridTotal>;   // 요약 컬럼마다
   end;
 
 function TCustomGrid.GroupBuildSignature: string;
@@ -25105,16 +25481,17 @@ end;
 procedure TCustomGrid.BuildDisplayRows;
 var
   LGroupCols: TList<TSortKey>;
-  LChildCounts: TDictionary<string, Integer>;
   LComparer: IComparer<Integer>;
   LAggCols: TList<Integer>;
-  LAggs: TObjectDictionary<string, TGroupAggAcc>;
+  LAggs: TDictionary<string, TGroupAggAcc>;
+  LGroups: TObjectList<TGroupAggAcc>;
   LKeys: TArray<TSortKeyColumn>;
 begin
   DataChanged;
 
   FDisplayRows.Clear;
   FGroupAggCache.Clear;
+  FGroupAggPlain.Clear;
   FGroupChildCounts.Clear;
   FGroupBuildSig := '';
   if FGroupColumns.Count = 0 then
@@ -25182,9 +25559,9 @@ begin
     FSortMap.Sort(LComparer);
 
     { 각 그룹 경로별 데이터행 수(ChildCount) + 그룹 요약 집계 사전 계산 }
-    LChildCounts := FGroupChildCounts;
     LAggCols := TList<Integer>.Create;
-    LAggs := TObjectDictionary<string, TGroupAggAcc>.Create([doOwnsValues]);
+    LAggs := TDictionary<string, TGroupAggAcc>.Create;
+    LGroups := TObjectList<TGroupAggAcc>.Create;
     try
       { 요약 대상 컬럼 = FooterFunction<>ffNone 이고 그룹 기준 컬럼이 아닌 것 }
       if FShowGroupSummaries then
@@ -25196,60 +25573,87 @@ begin
         end;
       end;
 
+      { 정렬되어 있어 같은 그룹의 행은 이어진다 — 그룹이 바뀔 때만 경로를 만들어 찾는다. 셀은 가장 안쪽 그룹에 한 번만
+        더하고, 바깥 그룹은 안쪽 것을 합쳐 얻는다. }
+      var LLevels := FGroupColumns.Count;
+      var LOpen: TArray<TGroupAggAcc>;
+      SetLength(LOpen, LLevels);
+      var LLast: TArray<string>;
+      SetLength(LLast, LLevels);
       for var RI := 0 to FSortMap.Count - 1 do
       begin
         var LDataRow := FSortMap[RI];
-        var LPath := '';
-        for var L := 0 to FGroupColumns.Count - 1 do
+        var LChanged := 0;
+        while (LChanged < LLevels) and (LOpen[LChanged] <> nil) and (LKeys[LChanged].Texts[LDataRow] = LLast[LChanged]) do
         begin
-          var LPart := IntToStr(FGroupColumns[L]) + '=' + LKeys[L].Texts[LDataRow];
-          if L = 0 then
-            LPath := LPart
-          else
-            LPath := LPath + #1 + LPart;
+          Inc(LChanged);
+        end;
 
-          var LExist := 0;
-          LChildCounts.TryGetValue(LPath, LExist);
-          LChildCounts.AddOrSetValue(LPath, LExist + 1);
-
-          { 이 레벨 경로의 각 요약 컬럼에 셀값 누적 }
-          for var AC := 0 to LAggCols.Count - 1 do
+        for var L := LChanged to LLevels - 1 do
+        begin
+          LLast[L] := LKeys[L].Texts[LDataRow];
+          var LPath := IntToStr(FGroupColumns[L]) + '=' + LLast[L];
+          if L > 0 then
           begin
-            var LAggCol := LAggCols[AC];
-            var LAggKey := LPath + #2 + IntToStr(LAggCol);
-            var LAcc: TGroupAggAcc;
-            if not LAggs.TryGetValue(LAggKey, LAcc) then
-            begin
-              LAcc := TGroupAggAcc.Create;
-              LAcc.Total.IsReal := IsRealColumn(LAggCol);
-              LAggs.Add(LAggKey, LAcc);
-            end;
+            LPath := LOpen[L - 1].Path + #1 + LPath;
+          end;
 
-            Inc(LAcc.Rows);
-            if FColumns[LAggCol].FooterFunction <> ffCount then
+          var LGroup: TGroupAggAcc;
+          if not LAggs.TryGetValue(LPath, LGroup) then
+          begin
+            LGroup := TGroupAggAcc.Create;
+            LGroups.Add(LGroup);
+            LAggs.Add(LPath, LGroup);
+            LGroup.Path := LPath;
+            LGroup.Parent := if L > 0 then LOpen[L - 1] else nil;
+            SetLength(LGroup.Totals, LAggCols.Count);
+            for var AC := 0 to LAggCols.Count - 1 do
             begin
-              AddCellTo(LAcc.Total, LAggCol, LDataRow);
+              LGroup.Totals[AC].IsReal := IsRealColumn(LAggCols[AC]);
             end;
+          end;
+
+          LOpen[L] := LGroup;
+        end;
+
+        var LInner := LOpen[LLevels - 1];
+        Inc(LInner.Rows);
+        for var AC := 0 to LAggCols.Count - 1 do
+        begin
+          if FColumns[LAggCols[AC]].FooterFunction <> ffCount then
+          begin
+            AddCellTo(LInner.Totals[AC], LAggCols[AC], LDataRow);
           end;
         end;
       end;
 
-      { 누적 → 서식화 문자열로 FGroupAggCache에 저장(경로 × 요약컬럼) }
-      for var LPathPair in LChildCounts do
+      { 안쪽 그룹은 바깥 그룹보다 늘 뒤에 만들어진다 — 뒤에서부터 합친다. }
+      for var I := LGroups.Count - 1 downto 0 do
       begin
+        var LGroup := LGroups[I];
+        FGroupChildCounts.Add(LGroup.Path, LGroup.Rows);
+        if LGroup.Parent <> nil then
+        begin
+          Inc(LGroup.Parent.Rows, LGroup.Rows);
+        end;
+
+        { 경로 × 요약 컬럼마다 보일 글과 내보낼 글 }
         for var AC := 0 to LAggCols.Count - 1 do
         begin
-          var LAggCol := LAggCols[AC];
-          var LAggKey := LPathPair.Key + #2 + IntToStr(LAggCol);
-          var LAcc: TGroupAggAcc;
-          if not LAggs.TryGetValue(LAggKey, LAcc) then
-            Continue;
+          if LGroup.Parent <> nil then
+          begin
+            LGroup.Parent.Totals[AC].Merge(LGroup.Totals[AC]);
+          end;
 
-          var LStr := if FColumns[LAggCol].FooterFunction = ffCount then IntToStr(LAcc.Rows)
-            else LAcc.Total.Text(FColumns[LAggCol].FooterFunction);
-
-          if LStr <> '' then
-            FGroupAggCache.AddOrSetValue(LAggKey, LStr);
+          var LFunction := FColumns[LAggCols[AC]].FooterFunction;
+          var LText := if LFunction = ffCount then IntToStr(LGroup.Rows)
+            else LGroup.Totals[AC].Text(LFunction, TotalFormat(LAggCols[AC]));
+          if LText <> '' then
+          begin
+            var LAggKey := LGroup.Path + #2 + IntToStr(LAggCols[AC]);
+            FGroupAggCache.Add(LAggKey, LText);
+            FGroupAggPlain.Add(LAggKey, if LFunction = ffCount then LText else LGroup.Totals[AC].Value(LFunction).PlainText);
+          end;
         end;
       end;
 
@@ -25257,6 +25661,7 @@ begin
       FGroupEmitFooters := FShowGroupSummaries and (LAggCols.Count > 0);
     finally
       LAggs.Free;
+      LGroups.Free;
       LAggCols.Free;
     end;
   finally

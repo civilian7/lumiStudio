@@ -1,0 +1,15 @@
+program FormLoadedTest;
+
+{ The order in which a form, a frame and a data module are made and told Loaded: Delphi 13's, measured. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  FormLoadedTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.
