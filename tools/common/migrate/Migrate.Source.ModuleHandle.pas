@@ -23,6 +23,10 @@ begin
   if ASource.IsProgram then
     Exit;
   var Tokens := ASource.Tokens;
+  { a parameter or a field of the name in this very unit; one in another unit is nobody's business here }
+  for var I := 1 to High(Tokens) do
+    if Tokens[I].IsWord(':') and Tokens[I - 1].IsWord('HInstance') then
+      Exit;
   var OwnClass := '';
   for var I := 0 to High(Tokens) - 3 do
   begin
@@ -31,8 +35,7 @@ begin
       not Among(Tokens[I + 3].Text, ['of', ';', 'helper']) then
       OwnClass := Tokens[I].Text;
     { the first argument: that is where resources are asked for. A window's class takes it among others }
-    if (I < 2) or (OwnClass = '') or not Tokens[I].IsWord('HInstance') or not Tokens[I - 1].IsWord('(') or not Tokens[I + 1].IsWord(',') or
-      ASource.IsDeclaredByProject('HInstance') then
+    if (I < 2) or (OwnClass = '') or not Tokens[I].IsWord('HInstance') or not Tokens[I - 1].IsWord('(') or not Tokens[I + 1].IsWord(',') then
       Continue;
     ASource.Edit(I, I, 'FindClassHInstance(' + OwnClass + ')');
     ASource.Need('FindClassHInstance');
