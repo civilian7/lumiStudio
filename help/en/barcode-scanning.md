@@ -31,6 +31,7 @@ You change the connection by scanning a setting barcode from the chapter "USB De
 - To begin with, keep the keyboard connection and register the scanner. No setting barcode is needed.
 - If Korean in QR codes or the separators of GS1 codes must be right, or many codes are scanned in quick succession, a serial port or HID POS is better. No keys are involved, so the keyboard layout, the input method and the focus do not matter.
 - If you need the kind of barcode (`Kind`), use HID POS, or let the scanner send AIM identifiers and turn `ReadAim` on.
+- Without a scanner, [use a phone](phone-link.md#scanning-barcodes-with-a-phone). It comes to the same `OnScan`.
 - On a remote desktop, use `Prefix` with a keyboard scanner, or pass the COM port on in the settings of the remote connection and use the serial port.
 
 `TBarcodeScanner.Devices` gives the keyboards, serial ports and HID POS scanners that are connected now, for a settings screen to choose from. `AScan.Device` tells several scanners apart.

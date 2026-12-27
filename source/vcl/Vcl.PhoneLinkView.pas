@@ -132,6 +132,7 @@ resourcestring
   SPhoneLinkViewExpired = '연결 시간이 끝남';
   SPhoneLinkViewPhotos = '사진 %d장';
   SPhoneLinkViewTexts = '글 %d건';
+  SPhoneLinkViewBarcodes = '바코드 %d건';
   SPhoneLinkViewMinutes = '남은 시간 %d분';
   SPhoneLinkViewSeconds = '남은 시간 %d초';
 
@@ -276,6 +277,8 @@ begin
     Result := Result + Separator + SRes(@SPhoneLinkViewPhotos, [FLink.PhotosReceived]);
   if FLink.TextsReceived > 0 then
     Result := Result + Separator + SRes(@SPhoneLinkViewTexts, [FLink.TextsReceived]);
+  if FLink.BarcodesReceived > 0 then
+    Result := Result + Separator + SRes(@SPhoneLinkViewBarcodes, [FLink.BarcodesReceived]);
 end;
 
 function TPhoneLinkView.GetTimeText: string;

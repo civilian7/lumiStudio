@@ -18,37 +18,44 @@ uses
   Vcl.FormFile,
   Vcl.FormFile.Design,
   Net.PhoneLink,
-  Vcl.PhoneLinkView;
+  Vcl.PhoneLinkView,
+  Vcl.PhoneScanner;
 {$ENDREGION}
 
 resourcestring
   SPhoneLinkDescription = '같은 네트워크의 휴대폰 브라우저에서 사진과 글을 받고, 파일과 글을 내줍니다.';
   SPhoneLinkViewDescription = 'TPhoneLink 의 주소를 QR 코드로 보여 주고, 연결과 받은 것을 알립니다.';
+  SPhoneScannerDescription = '휴대폰으로 찍은 바코드를 바코드 스캐너로 찍은 것처럼 받습니다.';
 
 var
-  Descriptions: array[0..1] of TResStringItem;
+  Descriptions: array[0..2] of TResStringItem;
 
 {$embedstr ImageIcon 'icons\Image.svg'}
+{$embedstr PhoneScannerIcon 'icons\PhoneScanner.svg'}
 
 procedure Register;
 begin
-  RegisterComponents('Internet', [Net.PhoneLink.TPhoneLink, Vcl.PhoneLinkView.TPhoneLinkView]);
+  RegisterComponents('Internet', [Net.PhoneLink.TPhoneLink, Vcl.PhoneLinkView.TPhoneLinkView, Vcl.PhoneScanner.TPhoneScanner]);
 
   RegisterFormClassIcon(Vcl.PhoneLinkView.TPhoneLinkView, DecodeEmbedded(ImageIcon));
+  RegisterFormClassIcon(Vcl.PhoneScanner.TPhoneScanner, DecodeEmbedded(PhoneScannerIcon));
 
   RegisterComponentDescription(Net.PhoneLink.TPhoneLink, @SPhoneLinkDescription);
   RegisterComponentDescription(Vcl.PhoneLinkView.TPhoneLinkView, @SPhoneLinkViewDescription);
+  RegisterComponentDescription(Vcl.PhoneScanner.TPhoneScanner, @SPhoneScannerDescription);
 end;
 
 initialization
   Descriptions[0].Res := @SPhoneLinkDescription; Descriptions[0].Name := 'SPhoneLinkDescription';
   Descriptions[1].Res := @SPhoneLinkViewDescription; Descriptions[1].Name := 'SPhoneLinkViewDescription';
+  Descriptions[2].Res := @SPhoneScannerDescription; Descriptions[2].Name := 'SPhoneScannerDescription';
   RegisterLangStrings('Vcl.PhoneLinkReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Net.PhoneLink.TPhoneLink);
   UnregisterComponentDescription(Vcl.PhoneLinkView.TPhoneLinkView);
+  UnregisterComponentDescription(Vcl.PhoneScanner.TPhoneScanner);
   UnregisterLangStrings(Descriptions);
 
 end.

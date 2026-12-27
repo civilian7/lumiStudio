@@ -9,6 +9,7 @@ package phonelink;
 requires
   rtlwin,
   rtl,
+  barcode,
   rtlwinx,
   net,
   nettls,

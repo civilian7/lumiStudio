@@ -33,11 +33,31 @@ li textarea { flex-basis: 100%; }
 a { color: var(--accent); }
 .failed span, p.failed { color: var(--bad); }
 p { margin: 8px 0 0; }
+#read { border: 2px solid var(--line); border-radius: 12px; margin-bottom: 12px; min-height: 104px; overflow-wrap: anywhere; padding: 14px; }
+#read b { display: block; font-size: 24px; line-height: 1.3; }
+#read.good { border-color: #0f7b0f; }
+#read.failed { border-color: var(--bad); }
+#read.failed p { color: var(--bad); }
+#read button { display: block; margin-top: 8px; text-align: left; width: 100%; }
+.line { display: flex; gap: 8px; margin-top: 12px; }
+.line input { background: none; border: 1px solid var(--line); border-radius: 8px; color: inherit; flex: 1; font: inherit;
+  min-width: 0; padding: 10px 12px; }
+.name { align-items: center; display: flex; gap: 8px; margin-top: 16px; }
+.name input { background: none; border: 1px solid var(--line); border-radius: 8px; color: inherit; flex: 1; font: inherit;
+  min-width: 0; padding: 6px 10px; }
 </style>
 </head>
 <body>
 <h1 id="title"></h1>
 <p id="ended" class="failed" hidden></p>
+<section id="barcodes" hidden>
+<div id="read" aria-live="assertive"></div>
+<label class="pick first"><span data-text="barcode"></span><input type="file" id="shoot" accept="image/*" capture="environment"></label>
+<div class="line"><input id="number" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send" maxlength="1000">
+<button id="enter" data-text="enter"></button></div>
+<label class="name"><span data-text="phone"></span><input id="phone" autocomplete="off" maxlength="40"></label>
+<ul id="scans"></ul>
+</section>
 <section id="photos" hidden>
 <label class="pick first"><span data-text="camera"></span><input type="file" id="camera" accept="image/*" capture="environment"></label>
 <label class="pick"><span data-text="album"></span><input type="file" id="album" accept="image/*" multiple></label>
@@ -65,7 +85,10 @@ const texts = {
     offline: 'PC와 연결되지 않습니다.', failed: '보내지 못했습니다.',
     'too-large': '너무 큽니다.', 'not-a-photo': '사진이 아닙니다.', 'photo-format': '받지 않는 사진 형식입니다.', 'limit': '더 받을 수 없습니다.',
     'expired': '연결 시간이 끝났습니다.', 'busy': 'PC가 받지 못했습니다.', 'refused': 'PC가 받지 않았습니다.',
-    'not-text': '글이 아닙니다.'
+    'not-text': '글이 아닙니다.',
+    barcode: '바코드 찍기', number: '바코드 번호', enter: '입력', phone: '이 휴대폰의 이름', reading: '읽는 중', taken: '등록했습니다',
+    'not-read': '바코드를 읽지 못했습니다. 가까이에서 초점을 맞춰 다시 찍으세요.', several: '바코드가 여러 개입니다. 하나를 고르세요.',
+    nobody: 'PC에 바코드를 받을 화면이 열려 있지 않습니다.', again: '다시 보내기'
   },
   en: {
     title: 'Send to PC', camera: 'Take a photo', album: 'Choose from photos', text: 'Text', send: 'Send', offers: 'From the PC',
@@ -73,7 +96,10 @@ const texts = {
     offline: 'Cannot reach the PC.', failed: 'Could not send.',
     'too-large': 'Too large.', 'not-a-photo': 'Not a photo.', 'photo-format': 'This photo format is not accepted.', 'limit': 'No more can be received.',
     'expired': 'The connection time is over.', 'busy': 'The PC could not take it.', 'refused': 'The PC did not accept it.',
-    'not-text': 'Not text.'
+    'not-text': 'Not text.',
+    barcode: 'Scan a barcode', number: 'Barcode number', enter: 'Enter', phone: 'Name of this phone', reading: 'Reading', taken: 'Taken',
+    'not-read': 'No barcode could be read. Take it again, closer and in focus.', several: 'There are several barcodes. Choose one.',
+    nobody: 'No screen on the PC takes barcodes now.', again: 'Send again'
   }
 };
 const language = (navigator.language || 'ko').toLowerCase().startsWith('ko') ? 'ko' : 'en';
@@ -87,6 +113,7 @@ byId('title').textContent = document.title;
 for (const element of document.querySelectorAll('[data-text]')) element.textContent = said[element.dataset.text];
 byId('photos').hidden = !config.photos;
 byId('texts').hidden = !config.text;
+byId('barcodes').hidden = !config.barcodes;
 
 // the answer of the PC: { code, text }; what is not that is a code alone
 async function answerOf(reply) {
@@ -102,18 +129,18 @@ function ended() {
   const note = byId('ended');
   note.textContent = said.expired;
   note.hidden = false;
-  for (const id of ['photos', 'texts', 'offers']) byId(id).hidden = true;
+  for (const id of ['barcodes', 'photos', 'texts', 'offers']) byId(id).hidden = true;
 }
 
 // upright and no longer than the PC asks; a picture the browser cannot draw goes as it is
-async function prepared(file) {
-  if (!config.maxSide) return file;
+async function prepared(file, side) {
+  if (!side) return file;
   const address = URL.createObjectURL(file);
   try {
     const image = new Image();
     image.src = address;
     await image.decode();
-    const scale = Math.min(1, config.maxSide / Math.max(image.naturalWidth, image.naturalHeight));
+    const scale = Math.min(1, side / Math.max(image.naturalWidth, image.naturalHeight));
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(image.naturalWidth * scale);
     canvas.height = Math.round(image.naturalHeight * scale);
@@ -147,7 +174,7 @@ function addPhoto(file) {
     row.classList.remove('failed');
     let problem;
     try {
-      const body = await prepared(file);
+      const body = await prepared(file, config.maxSide);
       if (config.maxPhoto && body.size > config.maxPhoto) {
         problem = said['too-large'];
       } else {
@@ -199,6 +226,144 @@ byId('send').onclick = async () => {
     state.textContent = said.offline;
   }
   byId('send').disabled = false;
+};
+
+// --- barcodes: one at a time, and what the PC said about the last one stays on top
+
+let sound = null;
+
+// a browser lets a page sound only after a touch
+function wakeSound() {
+  try {
+    sound = sound || new (window.AudioContext || window.webkitAudioContext)();
+    sound.resume();
+  } catch (problem) { }
+}
+
+function tell(good) {
+  if (navigator.vibrate) navigator.vibrate(good ? 60 : [120, 80, 120]);
+  if (!sound) return;
+  try {
+    const tone = sound.createOscillator();
+    const volume = sound.createGain();
+    tone.frequency.value = good ? 1800 : 300;
+    volume.gain.value = 0.2;
+    tone.connect(volume).connect(sound.destination);
+    tone.start();
+    tone.stop(sound.currentTime + (good ? 0.1 : 0.4));
+  } catch (problem) { }
+}
+
+function newId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), one => one.toString(16).padStart(2, '0')).join('');
+}
+
+function show(kind, barcode, text) {
+  const read = byId('read');
+  read.className = kind;
+  read.textContent = '';
+  if (barcode) {
+    const number = document.createElement('b');
+    number.textContent = barcode;
+    read.append(number);
+  }
+  const words = document.createElement('p');
+  words.textContent = text;
+  read.append(words);
+  return read;
+}
+
+function buttonIn(place, text, work) {
+  const button = document.createElement('button');
+  button.textContent = text;
+  button.onclick = work;
+  place.append(button);
+}
+
+function note(good, barcode, text) {
+  const row = document.createElement('li');
+  const words = document.createElement('span');
+  words.textContent = (good ? '\u2713 ' : '\u2717 ') + barcode + (text ? ' \u00b7 ' + text : '');
+  if (!good) row.className = 'failed';
+  row.append(words);
+  const list = byId('scans');
+  list.prepend(row);
+  while (list.children.length > 30) list.lastChild.remove();
+}
+
+// id: the same when it is sent again, so that the PC does not count it twice
+let isSending = false;
+
+async function sendBarcode(route, body, id, kind, typed) {
+  if (isSending) return;
+  isSending = true;
+  show('', typed, said.reading);
+  try {
+    const address = base + '/' + route + '?id=' + id + '&phone=' + encodeURIComponent(byId('phone').value.trim())
+      + (kind ? '&kind=' + encodeURIComponent(kind) : '');
+    let answer;
+    let reply;
+    for (let tries = 0; tries < 20; tries++) {
+      reply = await fetch(address, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: body });
+      const words = await reply.text();
+      try { answer = JSON.parse(words); } catch (problem) { answer = { code: words.trim() }; }
+      if (answer.code !== 'reading') break;
+      await new Promise(done => setTimeout(done, 400));
+    }
+    if (answer.code === 'expired') {
+      ended();
+      return;
+    }
+    tell(reply.ok || answer.code === 'several');
+    if (answer.code === 'several') {
+      const place = show('', '', said.several);
+      for (const item of answer.items)
+        buttonIn(place, item.barcode + ' (' + item.kind + ')',
+          () => sendBarcode('typed', new Blob([item.barcode]), newId(), item.kind, item.barcode));
+      return;
+    }
+    const barcode = answer.barcode || typed || '';
+    const place = show(reply.ok ? 'good' : 'failed', barcode,
+      answer.text || (reply.ok ? said.taken : said[answer.code] || said.failed));
+    if (barcode && answer.barcode) note(reply.ok, barcode, answer.text);
+    if (reply.ok && route === 'typed' && !kind) byId('number').value = '';
+    // the PC was busy: nobody has had it
+    if (answer.code === 'busy' || answer.code === 'reading')
+      buttonIn(place, said.again, () => sendBarcode(route, body, id, kind, typed));
+  } catch (failure) {
+    tell(false);
+    buttonIn(show('failed', typed, said.offline), said.again, () => sendBarcode(route, body, id, kind, typed));
+  } finally {
+    isSending = false;
+  }
+}
+
+byId('number').placeholder = said.number;
+byId('number').setAttribute('aria-label', said.number);
+byId('barcodes').addEventListener('pointerdown', wakeSound);
+
+byId('shoot').onchange = async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file || isSending) return;
+  show('', '', said.reading);
+  sendBarcode('barcode', await prepared(file, config.barcodeSide), newId());
+};
+
+function enterNumber() {
+  const number = byId('number').value.trim();
+  if (number) sendBarcode('typed', new Blob([number]), newId(), '', number);
+}
+
+byId('enter').onclick = enterNumber;
+byId('number').onkeydown = event => {
+  if (event.key === 'Enter' && !event.isComposing) enterNumber();
+};
+
+// the browser may not let a page keep anything
+try { byId('phone').value = localStorage.getItem('phone') || ''; } catch (problem) { }
+byId('phone').onchange = () => {
+  try { localStorage.setItem('phone', byId('phone').value.trim()); } catch (problem) { }
 };
 
 function sizeText(bytes) {

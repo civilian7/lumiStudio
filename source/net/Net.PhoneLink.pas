@@ -15,6 +15,10 @@
     is saved under a name made here: the name on the phone is never part of a path;
   - the session ends by itself (SessionMinutes);
   - only what was handed out with OfferFile and OfferText can be read through it.
+
+  Barcodes (plaBarcodes): the phone takes a picture, the PC reads it and says at once what it was; the picture is not
+  kept. TPhoneScanner (vclphonelink) gives them to the form in front as a hand scanner's.
+
   What goes over the network is not encrypted: whoever can listen to that network can read it. }
 
 interface
@@ -24,6 +28,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.SyncObjs,
+  System.Barcode.Reader,
   Net.HttpServer.Base;
 {$ENDREGION}
 
@@ -38,7 +43,7 @@ type
   TPhoneLinkState = (plsStopped, plsListening, plsExpired);
 
   { what a phone may send }
-  TPhoneLinkAccept = (plaPhotos, plaText);
+  TPhoneLinkAccept = (plaPhotos, plaText, plaBarcodes);
   TPhoneLinkAccepts = set of TPhoneLinkAccept;
 
   { ppfHeic, ppfAvif: one kind of file (HEIF) with two codecs. Windows reads both with one decoder, given the codec from
@@ -66,6 +71,28 @@ type
     var AReply: string) of object;
   TPhoneConnectedEvent = procedure(ASender: TObject; const APeerAddress: string) of object;
 
+  TPhoneBarcode = record
+    Text: string;
+    { bkUnknown when it was typed }
+    Kind: TBarcodeKind;
+    { what the phone's user calls it, to tell several apart: a word of theirs, no proof of who it is. '' not given }
+    PhoneName: string;
+    PeerAddress: string;
+    { typed on the phone: a barcode that cannot be read }
+    IsTyped: Boolean;
+  end;
+
+  { AAccept False: the program does not take it (no such product), and the phone says so. AReply: what the phone shows
+    below the barcode, such as the product's name }
+  TPhoneBarcodeEvent = procedure(ASender: TObject; const ABarcode: TPhoneBarcode; var AAccept: Boolean;
+    var AReply: string) of object;
+
+  { pbaNobody: no screen of the program takes barcodes now }
+  TPhoneBarcodeAnswer = (pbaTaken, pbaRefused, pbaNobody);
+  TPhoneLink = class;
+  TPhoneBarcodeTaker = function(ALink: TPhoneLink; const ABarcode: TPhoneBarcode;
+    out AReply: string): TPhoneBarcodeAnswer;
+
   TPhoneOffer = record
     Id: Integer;
     IsFile: Boolean;
@@ -78,7 +105,7 @@ type
   TPhoneLink = class(TComponent)
   private
     type
-      TPhoneRoute = (prNone, prPage, prOffers, prFile, prPhoto, prText);
+      TPhoneRoute = (prNone, prPage, prOffers, prFile, prPhoto, prText, prBarcode, prTyped);
   private
     FHost: string;
     FPort: Integer;
@@ -98,6 +125,9 @@ type
     FKeepToken: Boolean;
     FOnPhotoReceived: TPhonePhotoEvent;
     FOnTextReceived: TPhoneTextEvent;
+    FOnBarcode: TPhoneBarcodeEvent;
+    FBarcodeTaker: TPhoneBarcodeTaker;
+    FBarcodeKinds: TBarcodeKinds;
     FOnConnected: TPhoneConnectedEvent;
     FOnChange: TNotifyEvent;
 
@@ -129,6 +159,11 @@ type
     FTextsTaken: Integer;
     FPhotosReceived: Integer;
     FTextsReceived: Integer;
+    FBarcodesReceived: Integer;
+    { pictures being read }
+    FReading: Integer;
+    { TAnsweredBarcode: the last ones, so that one that is sent again does not count twice }
+    FAnswered: TArray<IInterface>;
     FPhoneConnected: Boolean;
     FPeerAddress: string;
     FEventDepth: Integer;
@@ -146,6 +181,7 @@ type
     procedure SetMaxTextSize(AValue: Integer);
     procedure SetMaxTexts(AValue: Integer);
     procedure SetPhotoMaxSide(AValue: Integer);
+    procedure SetBarcodeKinds(AValue: TBarcodeKinds);
     procedure SetSessionMinutes(AValue: Integer);
     procedure SetSaveFolder(const AValue: string);
     procedure SetLocalNetworkOnly(AValue: Boolean);
@@ -180,6 +216,11 @@ type
     procedure SendOffer(const AResponse: IHttpResponse; const AId: string);
     procedure ReceivePhoto(const ARequest: IHttpRequest; const AResponse: IHttpResponse; const AContent: TBytes);
     procedure ReceiveText(const ARequest: IHttpRequest; const AResponse: IHttpResponse; const AContent: TBytes);
+    { the answer it has had, or that it is being worked on; False: it is new }
+    function AnsweredBefore(const AId: string; const AResponse: IHttpResponse): Boolean;
+    procedure ReceiveBarcode(const ARequest: IHttpRequest; const AResponse: IHttpResponse; const AContent: TBytes);
+    procedure ReceiveTyped(const ARequest: IHttpRequest; const AResponse: IHttpResponse; const AContent: TBytes);
+    procedure SubmitBarcode(const AResponse: IHttpResponse; const AId: string; const ABarcode: TPhoneBarcode);
     { AJob: IPhoneJob }
     procedure Submit(const AJob: IInterface);
     procedure RunJob(const AJob: IInterface);
@@ -226,6 +267,9 @@ type
     property KeepToken: Boolean read FKeepToken write FKeepToken;
     property PhotosReceived: Integer read FPhotosReceived;
     property TextsReceived: Integer read FTextsReceived;
+    property BarcodesReceived: Integer read FBarcodesReceived;
+    { set by TPhoneScanner: takes the barcodes in place of OnBarcode }
+    property BarcodeTaker: TPhoneBarcodeTaker read FBarcodeTaker write FBarcodeTaker;
     { a phone has opened the page since Start }
     property PhoneConnected: Boolean read FPhoneConnected;
     property PeerAddress: string read FPeerAddress;
@@ -250,6 +294,8 @@ type
     property MaxTexts: Integer read FMaxTexts write SetMaxTexts default 100;
     { the phone makes a photo no longer than this (pixels) and sends it as JPEG; 0 as it is }
     property PhotoMaxSide: Integer read FPhotoMaxSide write SetPhotoMaxSide default 0;
+    { of the barcodes on pictures }
+    property BarcodeKinds: TBarcodeKinds read FBarcodeKinds write SetBarcodeKinds default UsualBarcodeKinds;
     { the address is closed so long after Start; 0 it stays until Stop }
     property SessionMinutes: Integer read FSessionMinutes write SetSessionMinutes default 30;
     { photos are saved here, under names made here; '' they are only given to OnPhotoReceived }
@@ -261,6 +307,8 @@ type
     property EventsOnMainThread: Boolean read FEventsOnMainThread write SetEventsOnMainThread default True;
     property OnPhotoReceived: TPhonePhotoEvent read FOnPhotoReceived write FOnPhotoReceived;
     property OnTextReceived: TPhoneTextEvent read FOnTextReceived write FOnTextReceived;
+    { a barcode was read on a picture, or typed on the phone. Not called while a TPhoneScanner has this link }
+    property OnBarcode: TPhoneBarcodeEvent read FOnBarcode write FOnBarcode;
     { a phone opened the page }
     property OnConnected: TPhoneConnectedEvent read FOnConnected write FOnConnected;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
@@ -295,9 +343,10 @@ resourcestring
   SPhoneLinkBadToken = '토큰은 영문자, 숫자, -, _ 로 16자 이상이어야 합니다.';
   SPhoneLinkStopInEvent = 'EventsOnMainThread 가 꺼져 있으면 이벤트 안에서 Stop 을 부를 수 없습니다.';
   SPhoneLinkNoFile = '%s 파일이 없습니다.';
+  SPhoneLinkNoReader = '바코드를 읽을 수 없어 휴대폰을 기다리지 않습니다: %s';
 
 var
-  PhoneLinkResStrings: array[0..6] of TResStringItem;
+  PhoneLinkResStrings: array[0..7] of TResStringItem;
 
 { the page (res\phonelink.html), a byte a character }
 {$embedstr PhoneLinkPage 'res\phonelink.html'}
@@ -311,13 +360,46 @@ const
   LongestSentName = 100;
   { a phone on slow Wi-Fi sends a large photo for a while }
   ReceiveTimeout = 120000;
+  { a barcode's picture is made no longer than this by the phone (pixels): enough for a barcode that fills a third of it,
+    and a tenth of what the camera gives }
+  BarcodeMaxSide = 2400;
+  { pictures read at once; the phones ask again }
+  MostReading = 4;
+  LongestTyped = 4096;
+  LongestPhoneName = 40;
+  MostAnswered = 256;
 
 type
   TPhoneAnswer = record
     Status: Integer;
     Code: string;
     Text: string;
+    { more of the answer, as JSON after a comma }
+    More: string;
     class function Make(AStatus: Integer; const ACode: string; const AText: string = ''): TPhoneAnswer; static;
+  end;
+
+  { one barcode that a phone has sent, by the phone's number for it }
+  IAnsweredBarcode = interface
+    ['{0A6C6C2B-3F0B-4B63-9C55-6C2B0F3E9D41}']
+    function Id: string;
+    { False: it is still being worked on }
+    function IsDone: Boolean;
+    function Answer: TPhoneAnswer;
+    procedure Done(const AAnswer: TPhoneAnswer);
+  end;
+
+  TAnsweredBarcode = class(TInterfacedObject, IAnsweredBarcode)
+  private
+    FId: string;
+    FIsDone: Boolean;
+    FAnswer: TPhoneAnswer;
+  public
+    constructor Create(const AId: string);
+    function Id: string;
+    function IsDone: Boolean;
+    function Answer: TPhoneAnswer;
+    procedure Done(const AAnswer: TPhoneAnswer);
   end;
 
   { a photo or a text between the thread of its request and the thread of the events: whoever comes first has it }
@@ -533,7 +615,8 @@ procedure SendAnswer(const AResponse: IHttpResponse; const AAnswer: TPhoneAnswer
 begin
   AResponse.StatusCode := AAnswer.Status;
   AResponse.ContentType := 'application/json; charset=utf-8';
-  var Body := TEncoding.UTF8.GetBytes('{"code":' + JsonText(AAnswer.Code) + ',"text":' + JsonText(AAnswer.Text) + '}');
+  var Body := TEncoding.UTF8.GetBytes('{"code":' + JsonText(AAnswer.Code) + ',"text":' + JsonText(AAnswer.Text) +
+    AAnswer.More + '}');
   if Assigned(AOnSent) then
     AResponse.Send(Body,
       procedure(const AConnection: IConnection; const ASuccess: Boolean)
@@ -549,6 +632,40 @@ begin
   Result.Status := AStatus;
   Result.Code := ACode;
   Result.Text := AText;
+  Result.More := '';
+end;
+
+{ ',"barcode":"880...","kind":"EAN-13"' }
+function BarcodeJson(const AText: string; AKind: TBarcodeKind): string;
+begin
+  Result := ',"barcode":' + JsonText(AText) + ',"kind":' + JsonText(BarcodeKindName(AKind));
+end;
+
+constructor TAnsweredBarcode.Create(const AId: string);
+begin
+  inherited Create;
+  FId := AId;
+end;
+
+function TAnsweredBarcode.Id: string;
+begin
+  Result := FId;
+end;
+
+function TAnsweredBarcode.IsDone: Boolean;
+begin
+  Result := FIsDone;
+end;
+
+function TAnsweredBarcode.Answer: TPhoneAnswer;
+begin
+  Result := FAnswer;
+end;
+
+procedure TAnsweredBarcode.Done(const AAnswer: TPhoneAnswer);
+begin
+  FAnswer := AAnswer;
+  FIsDone := True;
 end;
 
 {$ENDREGION}
@@ -712,7 +829,7 @@ end;
 
 {$REGION 'TPhoneLink: on the server''s threads'}
 
-{ /token, /token/offers, /token/file/3, /token/photo, /token/text - and nothing else, for nobody else }
+{ /token, /token/offers, /token/file/3, /token/photo, /token/text, /token/barcode, /token/typed - and nothing else, for nobody else }
 function TPhoneLink.RouteOf(const ARequest: IHttpRequest; out ARest: string): TPhoneLink.TPhoneRoute;
 begin
   Result := prNone;
@@ -741,6 +858,10 @@ begin
     Result := prPhoto
   else if Rest = 'text' then
     Result := prText
+  else if Rest = 'barcode' then
+    Result := prBarcode
+  else if Rest = 'typed' then
+    Result := prTyped
   else if Rest.StartsWith('file/') then
   begin
     Result := prFile;
@@ -754,7 +875,7 @@ var
   Rest: string;
 begin
   var Route := RouteOf(ARequest, Rest);
-  if not (Route in [prPhoto, prText]) then
+  if not (Route in [prPhoto, prText, prBarcode, prTyped]) then
   begin
     ADecision.Reject(404, 'not-found');
     Exit;
@@ -772,7 +893,8 @@ begin
     Exit;
   end;
 
-  if ((Route = prPhoto) and not (plaPhotos in FAccepts)) or ((Route = prText) and not (plaText in FAccepts)) then
+  if ((Route = prPhoto) and not (plaPhotos in FAccepts)) or ((Route = prText) and not (plaText in FAccepts)) or
+    ((Route in [prBarcode, prTyped]) and not (plaBarcodes in FAccepts)) then
   begin
     ADecision.Reject(404, 'not-found');
     Exit;
@@ -792,8 +914,10 @@ begin
   end;
 
   var Limit := FMaxTextSize;
-  if Route = prPhoto then
-    Limit := FMaxPhotoSize;
+  if Route in [prPhoto, prBarcode] then
+    Limit := FMaxPhotoSize
+  else if Route = prTyped then
+    Limit := LongestTyped;
   if ARequest.ContentLength > Limit then
   begin
     ADecision.Reject(413, 'too-large');
@@ -831,7 +955,7 @@ begin
   end;
 
   var IsPost := ARequest.Method = 'POST';
-  if (Route in [prPhoto, prText]) <> IsPost then
+  if (Route in [prPhoto, prText, prBarcode, prTyped]) <> IsPost then
   begin
     AResponse.SendStatus(405, 'not-found');
     Exit;
@@ -870,6 +994,13 @@ begin
         ReceiveText(ARequest, AResponse, BodyOf(ARequest))
       else
         AResponse.SendStatus(404, 'not-found');
+    prBarcode, prTyped:
+      if not (plaBarcodes in FAccepts) then
+        AResponse.SendStatus(404, 'not-found')
+      else if Route = prBarcode then
+        ReceiveBarcode(ARequest, AResponse, BodyOf(ARequest))
+      else
+        ReceiveTyped(ARequest, AResponse, BodyOf(ARequest));
   end;
 end;
 
@@ -878,6 +1009,8 @@ begin
   var Config := '{"title":' + JsonText(FTitle)
     + ',"photos":' + LowerCase(BoolToStr(plaPhotos in FAccepts, True))
     + ',"text":' + LowerCase(BoolToStr(plaText in FAccepts, True))
+    + ',"barcodes":' + LowerCase(BoolToStr(plaBarcodes in FAccepts, True))
+    + ',"barcodeSide":' + IntToStr(BarcodeMaxSide)
     + ',"maxSide":' + IntToStr(FPhotoMaxSide)
     + ',"maxPhoto":' + IntToStr(FMaxPhotoSize) + '}';
 
@@ -1071,6 +1204,246 @@ begin
     end));
 end;
 
+function TPhoneLink.AnsweredBefore(const AId: string; const AResponse: IHttpResponse): Boolean;
+begin
+  Result := False;
+  if AId = '' then
+    Exit;
+  var Answer := TPhoneAnswer.Make(503, 'reading');
+  FLock.Enter;
+  try
+    for var Item in FAnswered do
+    begin
+      var Earlier := Item as IAnsweredBarcode;
+      if Earlier.Id <> AId then
+        Continue;
+      Result := True;
+      if Earlier.IsDone then
+        Answer := Earlier.Answer;
+      Break;
+    end;
+  finally
+    FLock.Leave;
+  end;
+  if Result then
+    SendAnswer(AResponse, Answer);
+end;
+
+{ the phone's number for what it sends: the same one when it sends it again }
+function SentId(const ARequest: IHttpRequest): string;
+begin
+  Result := ARequest.Query['id'];
+  if not IsTokenText(Result) or (Length(Result) > 64) then
+    Result := '';
+end;
+
+function SentPhoneName(const ARequest: IHttpRequest): string;
+begin
+  Result := '';
+  for var Letter in ARequest.Query['phone'] do
+    if Letter >= ' ' then
+      Result := Result + Letter;
+  Result := Copy(Result.Trim, 1, LongestPhoneName).Trim;
+end;
+
+procedure TPhoneLink.ReceiveBarcode(const ARequest: IHttpRequest; const AResponse: IHttpResponse;
+  const AContent: TBytes);
+begin
+  if Length(AContent) > FMaxPhotoSize then
+  begin
+    SendAnswer(AResponse, TPhoneAnswer.Make(413, 'too-large'));
+    Exit;
+  end;
+  var Id := SentId(ARequest);
+  if AnsweredBefore(Id, AResponse) then
+    Exit;
+  var Format: TPhonePhotoFormat;
+  if not PhonePhotoFormatOf(AContent, Format) then
+  begin
+    SendAnswer(AResponse, TPhoneAnswer.Make(415, 'not-a-photo'));
+    Exit;
+  end;
+
+  if AtomicIncrement(FReading) > MostReading then
+  begin
+    AtomicDecrement(FReading);
+    SendAnswer(AResponse, TPhoneAnswer.Make(503, 'reading'));
+    Exit;
+  end;
+  var Different: TArray<TBarcodeFound> := nil;
+  try
+    var Reader := TBarcodeReader.Create(nil);
+    try
+      try
+        Reader.Kinds := FBarcodeKinds;
+        for var Found in Reader.ReadImage(AContent) do
+        begin
+          { the same label twice on one shelf is one }
+          var IsNew := Found.Text <> '';
+          for var Earlier in Different do
+            IsNew := IsNew and ((Earlier.Text <> Found.Text) or (Earlier.Kind <> Found.Kind));
+          if IsNew then
+            Different := Different + [Found];
+        end;
+      except
+        { a picture there is no decoder for, or none at all }
+        on EBarcodeReaderError do
+        begin
+          SendAnswer(AResponse, TPhoneAnswer.Make(415, 'photo-format'));
+          Exit;
+        end;
+      end;
+    finally
+      Reader.Free;
+    end;
+  finally
+    AtomicDecrement(FReading);
+  end;
+
+  if Different = nil then
+  begin
+    SendAnswer(AResponse, TPhoneAnswer.Make(422, 'not-read'));
+    Exit;
+  end;
+  { which of them was meant is not guessed: the phone asks }
+  if Length(Different) > 1 then
+  begin
+    var Several := TPhoneAnswer.Make(409, 'several');
+    for var I := 0 to High(Different) do
+      Several.More := Several.More + (if I = 0 then ',"items":[{' else ',{') +
+        Copy(BarcodeJson(Different[I].Text, Different[I].Kind), 2, MaxInt) + '}';
+    Several.More := Several.More + ']';
+    SendAnswer(AResponse, Several);
+    Exit;
+  end;
+
+  var Barcode := Default(TPhoneBarcode);
+  Barcode.Text := Different[0].Text;
+  Barcode.Kind := Different[0].Kind;
+  Barcode.PhoneName := SentPhoneName(ARequest);
+  Barcode.PeerAddress := ARequest.Connection.PeerAddr;
+  SubmitBarcode(AResponse, Id, Barcode);
+end;
+
+{ typed, or chosen from several: then with its kind }
+procedure TPhoneLink.ReceiveTyped(const ARequest: IHttpRequest; const AResponse: IHttpResponse;
+  const AContent: TBytes);
+begin
+  var Id := SentId(ARequest);
+  if AnsweredBefore(Id, AResponse) then
+    Exit;
+  var Barcode := Default(TPhoneBarcode);
+  if Length(AContent) <= LongestTyped then
+    try
+      Barcode.Text := TEncoding.UTF8.GetString(AContent);
+    except
+      on Exception do
+        Barcode.Text := '';
+    end;
+
+  var KindName := ARequest.Query['kind'];
+  if KindName <> '' then
+    for var Kind := Succ(bkUnknown) to High(TBarcodeKind) do
+      if BarcodeKindName(Kind) = KindName then
+        Barcode.Kind := Kind;
+  Barcode.IsTyped := Barcode.Kind = bkUnknown;
+  if Barcode.IsTyped then
+  begin
+    Barcode.Text := Barcode.Text.Trim;
+    for var Letter in Barcode.Text do
+      if Letter < ' ' then
+      begin
+        Barcode.Text := '';
+        Break;
+      end;
+  end;
+  if Barcode.Text = '' then
+  begin
+    SendAnswer(AResponse, TPhoneAnswer.Make(415, 'not-text'));
+    Exit;
+  end;
+
+  Barcode.PhoneName := SentPhoneName(ARequest);
+  Barcode.PeerAddress := ARequest.Connection.PeerAddr;
+  SubmitBarcode(AResponse, Id, Barcode);
+end;
+
+procedure TPhoneLink.SubmitBarcode(const AResponse: IHttpResponse; const AId: string; const ABarcode: TPhoneBarcode);
+begin
+  var Barcode := ABarcode;
+  var Mine: IAnsweredBarcode := TAnsweredBarcode.Create(AId);
+  if AId <> '' then
+  begin
+    { the same one may have come on another connection meanwhile }
+    var IsNew := True;
+    FLock.Enter;
+    try
+      for var Item in FAnswered do
+        IsNew := IsNew and ((Item as IAnsweredBarcode).Id <> AId);
+      if IsNew then
+      begin
+        if Length(FAnswered) >= MostAnswered then
+          Delete(FAnswered, 0, 1);
+        FAnswered := FAnswered + [Mine];
+      end;
+    finally
+      FLock.Leave;
+    end;
+    if not IsNew then
+    begin
+      AnsweredBefore(AId, AResponse);
+      Exit;
+    end;
+  end;
+
+  Submit(TPhoneJob.Create(AResponse,
+    function: TPhoneAnswer
+    begin
+      var Reply := '';
+      var Taken := pbaNobody;
+      if Assigned(FBarcodeTaker) then
+        Taken := FBarcodeTaker(Self, Barcode, Reply)
+      else if Assigned(FOnBarcode) then
+      begin
+        var Accept := True;
+        FOnBarcode(Self, Barcode, Accept, Reply);
+        Taken := if Accept then pbaTaken else pbaRefused;
+      end;
+
+      case Taken of
+        pbaTaken:
+          begin
+            AtomicIncrement(FBarcodesReceived);
+            Result := TPhoneAnswer.Make(200, 'received', Reply);
+            Changed;
+          end;
+        pbaRefused: Result := TPhoneAnswer.Make(422, 'refused', Reply);
+      else
+        Result := TPhoneAnswer.Make(409, 'nobody', Reply);
+      end;
+      Result.More := BarcodeJson(Barcode.Text, Barcode.Kind);
+
+      FLock.Enter;
+      try
+        Mine.Done(Result);
+      finally
+        FLock.Leave;
+      end;
+    end,
+    { nobody has had it: it may be sent again }
+    procedure
+    begin
+      FLock.Enter;
+      try
+        for var I := High(FAnswered) downto 0 do
+          if (FAnswered[I] as IAnsweredBarcode).Id = Mine.Id then
+            Delete(FAnswered, I, 1);
+      finally
+        FLock.Leave;
+      end;
+    end));
+end;
+
 { The server's thread does not wait for the main thread: the job is left for it, and answers when it is run - or is
   given up by the watch when the main thread does not come. }
 procedure TPhoneLink.Submit(const AJob: IInterface);
@@ -1152,6 +1525,7 @@ begin
   FStateLock := TCriticalSection.Create;
   FAccepts := [plaPhotos, plaText];
   FPhotoFormats := [ppfJpeg, ppfPng, ppfWebp, ppfHeic, ppfAvif];
+  FBarcodeKinds := UsualBarcodeKinds;
   FMaxPhotoSize := 20 * 1024 * 1024;
   FMaxPhotos := 100;
   FMaxTextSize := 256 * 1024;
@@ -1291,6 +1665,15 @@ begin
   FPhotoMaxSide := AValue;
 end;
 
+procedure TPhoneLink.SetBarcodeKinds(AValue: TBarcodeKinds);
+begin
+  AValue := AValue - [bkUnknown];
+  if AValue = FBarcodeKinds then
+    Exit;
+  CheckStopped;
+  FBarcodeKinds := AValue;
+end;
+
 procedure TPhoneLink.SetSessionMinutes(AValue: Integer);
 begin
   if AValue = FSessionMinutes then
@@ -1384,6 +1767,10 @@ begin
   if not TIpAddress.TryParse(Address, Parsed) or Parsed.IsUnspecified then
     raise EPhoneLinkError.Create(SRes(@SPhoneLinkAllAddresses, [Address]));
 
+  { now, not when somebody stands in front of the shelf }
+  if (plaBarcodes in FAccepts) and not TBarcodeReader.IsAvailable then
+    raise EPhoneLinkError.Create(SRes(@SPhoneLinkNoReader, [TBarcodeReader.UnavailableReason]));
+
   if FSaveFolder <> '' then
     ForceDirectories(FSaveFolder);
 
@@ -1395,9 +1782,11 @@ begin
     FPhotosTaken := 0;
     FTextsTaken := 0;
     FPending := nil;
+    FAnswered := nil;
   finally
     FLock.Leave;
   end;
+  FBarcodesReceived := 0;
   FPhotosReceived := 0;
   FTextsReceived := 0;
   FPhoneConnected := False;
@@ -1850,6 +2239,7 @@ initialization
   PhoneLinkResStrings[4].Res := @SPhoneLinkBadToken; PhoneLinkResStrings[4].Name := 'SPhoneLinkBadToken';
   PhoneLinkResStrings[5].Res := @SPhoneLinkStopInEvent; PhoneLinkResStrings[5].Name := 'SPhoneLinkStopInEvent';
   PhoneLinkResStrings[6].Res := @SPhoneLinkNoFile; PhoneLinkResStrings[6].Name := 'SPhoneLinkNoFile';
+  PhoneLinkResStrings[7].Res := @SPhoneLinkNoReader; PhoneLinkResStrings[7].Name := 'SPhoneLinkNoReader';
   RegisterLangStrings('Net.PhoneLink', PhoneLinkResStrings);
 
 finalization

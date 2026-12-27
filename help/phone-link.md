@@ -31,7 +31,7 @@ end;
 
 | 속성·이벤트 | 뜻 | 기본값 |
 |---|---|---|
-| `Accepts` | 받을 것. `plaPhotos`, `plaText` | 둘 다 |
+| `Accepts` | 받을 것. `plaPhotos`, `plaText`, `plaBarcodes` | 사진과 글 |
 | `SaveFolder` | 사진을 저장할 폴더. 비우면 저장하지 않고 이벤트에만 넘깁니다. | 비어 있음 |
 | `PhotoFormats` | 받을 사진 형식. JPEG, PNG, WebP, HEIC, AVIF. 받지 않는 형식이면 휴대폰에 그렇게 알립니다. | 모두 |
 | `MaxPhotoSize` | 사진 한 장의 크기 상한(바이트) | 20 MB |
@@ -48,6 +48,38 @@ end;
 `TPhonePhoto`의 `FileName`은 저장한 경로, `Content`는 사진 바이트, `Extension`은 내용으로 판별한 확장자입니다. `SentName`은 휴대폰에서의 파일 이름인데, 화면에 보이는 용도로만 쓰고 경로를 만드는 데 쓰지 마세요.
 
 이벤트는 메인 스레드에서 불립니다. 메시지 루프가 없는 프로그램은 `EventsOnMainThread`를 끄면 서버 스레드에서 한 번에 하나씩 불립니다.
+
+## 휴대폰으로 바코드 찍기
+
+스캐너가 없을 때 휴대폰을 바코드 스캐너로 씁니다. 휴대폰 페이지의 "바코드 찍기"로 사진을 찍으면 PC가 바코드를 읽습니다. 읽은 값과 프로그램의 답은 휴대폰에 바로 나옵니다. 사진은 남기지 않습니다.
+
+1. 폼에 `TPhoneLink`, `TPhoneLinkView`, `TPhoneScanner`를 놓고 뷰와 스캐너의 `Link`에 링크를 연결합니다. 링크의 `Accepts`에 `plaBarcodes`가 더해집니다.
+2. 바코드만 받으려면 `Accepts`에서 `plaPhotos`와 `plaText`를 뺍니다.
+3. `Start`를 부릅니다.
+
+```pascal
+procedure TForm1.PhoneScanner1Scan(ASender: TObject; const AScan: TBarcodeScan;
+  var AAccept: Boolean; var AReply: string);
+begin
+  AAccept := FindProduct(AScan.Text);
+  AReply := if AAccept then ProductName + ', 재고 ' + IntToStr(Stock) else '없는 상품입니다.';
+end;
+```
+
+`OnScan`은 [바코드 스캐너](barcode-scanning.md)의 `TBarcodeScanner`와 같아서 한 처리기를 함께 써도 됩니다. 폼마다 `TPhoneScanner`를 놓고 같은 `Link`를 주면 앞에 있는 폼이 받습니다. 받을 폼이 없으면 휴대폰에 그렇게 알립니다.
+
+- 사진 한 장에 바코드가 여러 개면 휴대폰에 단추로 보여 주고 고르게 합니다. 프로그램에는 고른 것만 옵니다.
+- 읽히지 않는 바코드는 번호를 직접 칩니다. 이때 `AScan.Kind`는 `bkUnknown`입니다.
+- 여러 대가 함께 찍어도 됩니다. 휴대폰 페이지에 적은 이름이 `AScan.Device`로 옵니다. 이름은 찍은 사람이 적은 것이라 본인 확인에는 쓸 수 없습니다.
+- 와이파이가 끊겨 같은 것을 다시 보내도 한 번만 셉니다. 새로 찍으면 새로 셉니다.
+- 링크는 30분 뒤에 닫힙니다. 재고 조사처럼 오래 걸리는 일에는 `SessionMinutes`를 늘리세요.
+- 읽을 종류는 `BarcodeKinds`로 정합니다. 화면이 없는 프로그램은 `TPhoneScanner` 대신 링크의 `OnBarcode`를 씁니다.
+
+카메라를 비추기만 해도 읽는 기능은 없습니다. 휴대폰 브라우저는 HTTPS가 아닌 페이지에 실시간 카메라를 열어 주지 않습니다.
+
+와이파이가 없거나 손님용 와이파이처럼 기기끼리 통신을 막은 곳에서는 윈도우 설정의 "모바일 핫스팟"을 켜고 휴대폰을 그 와이파이에 연결합니다. 그다음 `Host`에 핫스팟의 주소(보통 `192.168.137.1`)를 적습니다.
+
+주고받는 내용은 암호화되지 않습니다. `AReply`에 고객 이름이나 전화번호 같은 개인정보를 넣지 마세요.
 
 ## 내주기
 
@@ -90,6 +122,6 @@ PhoneLink1.OfferText('계좌 123-45-67890', '입금 계좌');
 | 패키지 | 유닛 |
 |---|---|
 | `phonelink` | `Net.PhoneLink`(`TPhoneLink`). 화면이 없습니다. |
-| `vclphonelink` | `Vcl.PhoneLinkView`(`TPhoneLinkView`) |
+| `vclphonelink` | `Vcl.PhoneLinkView`(`TPhoneLinkView`), `Vcl.PhoneScanner`(`TPhoneScanner`) |
 
 앱은 유닛을 `uses`에 적기만 하면 됩니다. 앱을 자기 패키지로 나누어 `requires`를 직접 적는다면, `Net.PhoneLink`를 쓰는 패키지에 `phonelink`를 적습니다. 예전에는 `netserver`에 들어 있었으므로 `netserver`만 적은 패키지는 `LUMI0087` 오류가 납니다. `phonelink`를 더하면 되고, HTTP 서버를 따로 쓰지 않으면 `netserver`는 빼도 됩니다.

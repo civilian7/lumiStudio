@@ -21,7 +21,11 @@ uses
   Vcl.Controls,
   Vcl.Forms,
   Net.SocketAPI,
+  System.Barcode.Reader,
+  System.Barcode.Scan,
   Net.PhoneLink,
+  Vcl.BarcodeScanner,
+  Vcl.PhoneScanner,
   Vcl.PhoneLinkView;
 {$ENDREGION}
 
@@ -36,6 +40,11 @@ type
     FForm: TForm;
     FLink: TShortLink;
     FView: TPhoneLinkView;
+    FScans: string;
+    FLast: TBarcodeScan;
+    procedure Scanned(ASender: TObject; const AScan: TBarcodeScan; var AAccept: Boolean; var AReply: string);
+    { a number typed on the phone }
+    function TypeOnPhone(const AText: string): string;
     procedure Pump(AMilliseconds: Integer);
     function Shoot(const AName: string): string;
     { what the QR code in the picture says; '' none that can be read }
@@ -50,6 +59,10 @@ type
     procedure Phone_ComesAndSends;
     procedure Session_EndsOnTheScreen;
     procedure Link_GoesFirst;
+    procedure Scanner_TakesThePhonesBarcodes;
+    procedure Scanner_OfTheFormInFront;
+    procedure Scanner_NobodyListens;
+    procedure Scanner_LinkIsSetUp;
   end;
 
 implementation
@@ -267,6 +280,102 @@ begin
   Chk.IsNull(FView.Link, 'the view let go of it');
   Chk.AreEqual('꺼져 있음', FView.StatusText, 'off');
   Shoot('gone');
+end;
+
+procedure TPhoneLinkViewTests.Scanned(ASender: TObject; const AScan: TBarcodeScan; var AAccept: Boolean;
+  var AReply: string);
+begin
+  FScans := FScans + TComponent(ASender).Name + '[' + AScan.Text + ']';
+  FLast := AScan;
+  AAccept := AScan.Text <> '0';
+  AReply := 'reply to ' + AScan.Text;
+end;
+
+function TPhoneLinkViewTests.TypeOnPhone(const AText: string): string;
+begin
+  Result := Ask(TEncoding.ASCII.GetBytes(Format('POST /%s/typed?phone=Kim&kind=EAN-13 HTTP/1.1'#13#10
+    + 'Host: 127.0.0.1:%d'#13#10'Connection: close'#13#10'Content-Length: %d'#13#10#13#10'%s',
+    [FLink.Token, FLink.ActivePort, Length(AText), AText])));
+end;
+
+procedure TPhoneLinkViewTests.Scanner_TakesThePhonesBarcodes;
+begin
+  var Scanner := TPhoneScanner.Create(FForm);
+  Scanner.Name := 'First';
+  Scanner.OnScan := Scanned;
+  Scanner.Link := FLink;
+  FLink.Start;
+  FScans := '';
+  var Answer := TypeOnPhone('8801234567893');
+  Chk.AreEqual('First[8801234567893]', FScans, 'as a scanner''s');
+  Chk.IsTrue(FLast.Source = bssPhone, 'from where');
+  Chk.AreEqual('Kim', FLast.Device, 'which phone');
+  Chk.IsTrue(FLast.Kind = bkEan13, 'the kind');
+  Chk.IsTrue(Pos('reply to 8801234567893', Answer) > 0, 'the phone shows the reply');
+  Chk.IsTrue(Pos('HTTP/1.1 422', TypeOnPhone('0')) > 0, 'refused');
+  Chk.AreEqual('휴대폰을 기다리는 중 · 바코드 1건', FView.StatusText, 'on the view');
+end;
+
+procedure TPhoneLinkViewTests.Scanner_OfTheFormInFront;
+begin
+  var Scanner := TPhoneScanner.Create(FForm);
+  Scanner.Name := 'First';
+  Scanner.OnScan := Scanned;
+  Scanner.Link := FLink;
+  var Other := TForm.CreateNew(nil);
+  try
+    Other.SetBounds(50, 50, 200, 200);
+    var Second := TPhoneScanner.Create(Other);
+    Second.Name := 'Second';
+    Second.OnScan := Scanned;
+    Second.Link := FLink;
+    FLink.Start;
+    Other.Show;
+    Pump(200);
+    FScans := '';
+    TypeOnPhone('1');
+    Chk.AreEqual('Second[1]', FScans, 'the form in front');
+  finally
+    Other.Free;
+  end;
+  Pump(100);
+  TypeOnPhone('2');
+  Chk.AreEqual('Second[1]First[2]', FScans, 'and without it the other');
+end;
+
+procedure TPhoneLinkViewTests.Scanner_NobodyListens;
+begin
+  var Scanner := TPhoneScanner.Create(FForm);
+  Scanner.Name := 'First';
+  Scanner.OnScan := Scanned;
+  Scanner.Link := FLink;
+  Scanner.Active := False;
+  FLink.Start;
+  FScans := '';
+  Chk.IsTrue(Pos('"code":"nobody"', TypeOnPhone('1')) > 0, 'the phone is told');
+  Chk.AreEqual('', FScans, 'nothing came');
+  Scanner.Free;
+  Chk.IsFalse(Assigned(FLink.BarcodeTaker), 'OnBarcode is there again');
+end;
+
+procedure TPhoneLinkViewTests.Scanner_LinkIsSetUp;
+begin
+  var Scanner := TPhoneScanner.Create(FForm);
+  Scanner.Link := FLink;
+  Chk.IsTrue(plaBarcodes in FLink.Accepts, 'the link asks for barcodes');
+  Scanner.Link := nil;
+  FLink.Accepts := [plaPhotos];
+  FLink.Start;
+  Chk.WillRaise(
+    procedure
+    begin
+      Scanner.Link := FLink;
+    end, EPhoneLinkError, 'too late: the phone has the page');
+  Chk.IsNull(Scanner.Link, 'not set');
+  FLink.Stop;
+  Scanner.Link := FLink;
+  FreeAndNil(FLink);
+  Chk.IsNull(Scanner.Link, 'let go of it');
 end;
 
 initialization

@@ -31,7 +31,7 @@ Nothing is open before `Start` is called. There is no "on" property that a form 
 
 | Property or event | Meaning | Default |
 |---|---|---|
-| `Accepts` | What is taken: `plaPhotos`, `plaText` | both |
+| `Accepts` | What is taken: `plaPhotos`, `plaText`, `plaBarcodes` | photos and text |
 | `SaveFolder` | The folder photos are saved in. Empty: they are not saved, only given to the event. | empty |
 | `PhotoFormats` | The photo formats that are taken: JPEG, PNG, WebP, HEIC | all four |
 | `MaxPhotoSize` | The largest photo, in bytes | 20 MB |
@@ -48,6 +48,38 @@ Setting `AAccept` to `False` in an event means it was not taken (a saved file is
 In `TPhonePhoto`, `FileName` is where it was saved, `Content` its bytes, and `Extension` the extension found from its content. `SentName` is the file's name on the phone: show it if you like, but do not build a path from it.
 
 The events are called on the main thread. A program without a message loop turns `EventsOnMainThread` off, and they are called on the server's threads, one at a time.
+
+## Scanning barcodes with a phone
+
+Without a hand scanner, a phone can be one. "Scan a barcode" on the phone's page takes a picture, the PC reads the barcode, and the phone shows at once what it was and what the program answered. The picture is not kept.
+
+1. Put a `TPhoneLink`, a `TPhoneLinkView` and a `TPhoneScanner` on the form, and set the `Link` of the view and of the scanner. This adds `plaBarcodes` to the link's `Accepts`.
+2. To take barcodes only, remove `plaPhotos` and `plaText` from `Accepts`.
+3. Call `Start`.
+
+```pascal
+procedure TForm1.PhoneScanner1Scan(ASender: TObject; const AScan: TBarcodeScan;
+  var AAccept: Boolean; var AReply: string);
+begin
+  AAccept := FindProduct(AScan.Text);
+  AReply := if AAccept then ProductName + ', in stock: ' + IntToStr(Stock) else 'No such product.';
+end;
+```
+
+`OnScan` is that of `TBarcodeScanner` ([Barcode scanners](barcode-scanning.md)), so one handler can serve both. Put a `TPhoneScanner` on each form with the same `Link`, and the form in front is told. When no form takes barcodes, the phone says so.
+
+- When there are several barcodes on a picture, the phone shows them as buttons to choose from. The program gets only the chosen one.
+- A barcode that cannot be read is typed in. `AScan.Kind` is `bkUnknown` then.
+- Several phones can scan together. The name given on the phone's page comes as `AScan.Device`. Its user made it up, so it proves nothing about who it is.
+- What is sent again because the Wi-Fi was lost counts once. A new picture counts anew.
+- The link closes after 30 minutes. Raise `SessionMinutes` for long work such as stocktaking.
+- `BarcodeKinds` says which kinds are read. A program without a screen uses the link's `OnBarcode` instead of `TPhoneScanner`.
+
+There is no live scanning by pointing the camera: a phone's browser does not open the camera for a page that is not HTTPS.
+
+Where there is no Wi-Fi, or one that keeps devices apart such as a guest network, turn on "Mobile hotspot" in the Windows settings, connect the phone to it, and set `Host` to the hotspot's address (usually `192.168.137.1`).
+
+What is sent is not encrypted. Do not put personal data such as a customer's name or phone number into `AReply`.
 
 ## Handing out
 
@@ -90,6 +122,6 @@ Some limits remain:
 | Package | Unit |
 |---|---|
 | `phonelink` | `Net.PhoneLink` (`TPhoneLink`), without a screen |
-| `vclphonelink` | `Vcl.PhoneLinkView` (`TPhoneLinkView`) |
+| `vclphonelink` | `Vcl.PhoneLinkView` (`TPhoneLinkView`), `Vcl.PhoneScanner` (`TPhoneScanner`) |
 
 An application only names the unit in its `uses`. If you split an application into packages of its own and write their `requires`, add `phonelink` to the one that uses `Net.PhoneLink`. The unit used to be in `netserver`, so a package that names only `netserver` now stops with `LUMI0087`. Add `phonelink`; `netserver` can go unless the package uses the HTTP server itself.

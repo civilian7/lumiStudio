@@ -13,7 +13,10 @@ uses
   fpcunit,
   testregistry,
   Net.SocketAPI,
+  System.Barcode.Types,
+  System.Barcode.Reader,
   Net.PhoneLink,
+  BarcodePictures,
   TestChk;
 {$ENDREGION}
 
@@ -35,6 +38,8 @@ type
     FRefuse: Boolean;
     FReply: string;
     FStopInEvent: Boolean;
+    FBarcodes: TArray<TPhoneBarcode>;
+    procedure BarcodeCame(ASender: TObject; const ABarcode: TPhoneBarcode; var AAccept: Boolean; var AReply: string);
     procedure PhotoReceived(ASender: TObject; const APhoto: TPhonePhoto; var AAccept: Boolean; var AReply: string);
     procedure TextReceived(ASender: TObject; const AText, APeerAddress: string; var AAccept: Boolean;
       var AReply: string);
@@ -68,6 +73,15 @@ type
     procedure Text_TooLong;
     procedure Text_NotAllowed;
     procedure Offers_AreHandedOut;
+    procedure Barcode_IsReadAndNotKept;
+    procedure Barcode_SentAgainCountsOnce;
+    procedure Barcode_NoneOnThePicture;
+    procedure Barcode_OfSeveralThePhoneChooses;
+    procedure Barcode_Refused;
+    procedure Barcode_NobodyTakesIt;
+    procedure Barcode_Typed;
+    procedure Barcode_NotAskedFor;
+    procedure Barcode_ManyAtOnce;
     procedure Session_Ends;
     procedure Session_EndsWithoutTheMainThread;
     procedure Port_IsKept;
@@ -145,6 +159,16 @@ begin
   end;
 end;
 
+{ barcodes one below the other, as a photo }
+function PhotoOf(const ATexts: TArray<string>): TBytes;
+begin
+  var Page: TGray;
+  Page.Fill(900, 60 + 300 * Length(ATexts));
+  for var I := 0 to High(ATexts) do
+    Page.Put(DrawnText(if Length(ATexts[I]) = 12 then bcsEan13 else bcsQrcode, ATexts[I]), 40, 40 + 300 * I);
+  Result := JpegOf(Page.AsBgra, Page.Width, Page.Height);
+end;
+
 { TShortLink }
 
 procedure TShortLink.EndIn(AMilliseconds: Cardinal);
@@ -167,12 +191,14 @@ begin
   FRefuse := False;
   FReply := '';
   FStopInEvent := False;
+  FBarcodes := nil;
 
   FLink := TShortLink.Create(nil);
   FLink.Host := '127.0.0.1';
   FLink.OnPhotoReceived := PhotoReceived;
   FLink.OnTextReceived := TextReceived;
   FLink.OnConnected := Connected;
+  FLink.OnBarcode := BarcodeCame;
   FLink.OnChange := Changed;
 end;
 
@@ -600,6 +626,179 @@ begin
   FLink.RemoveOffer(FileId);
   Chk.Contains(Get(Format('/%s/file/%d', [FLink.Token, FileId])), 'HTTP/1.1 404', 'taken back');
   System.SysUtils.DeleteFile(FileName);
+end;
+
+procedure TPhoneLinkTests.BarcodeCame(ASender: TObject; const ABarcode: TPhoneBarcode; var AAccept: Boolean;
+  var AReply: string);
+begin
+  FBarcodes := FBarcodes + [ABarcode];
+  AAccept := not FRefuse;
+  AReply := FReply;
+end;
+
+const
+  OneId = '0123456789abcdef0123456789abcdef';
+
+procedure TPhoneLinkTests.Barcode_IsReadAndNotKept;
+begin
+  FLink.Accepts := [plaBarcodes];
+  FLink.SaveFolder := FInbox;
+  FLink.Start;
+  Chk.Contains(Get('/' + FLink.Token), '"barcodes":true', 'the page asks for them');
+  FReply := '삼다수 2L, 재고 24';
+  var Answer := Post('/' + FLink.Token + '/barcode?id=' + OneId + '&phone=%EC%B0%BD%EA%B3%A0', PhotoOf(['880123456789']));
+  Chk.Contains(Answer, 'HTTP/1.1 200', 'taken');
+  Chk.Contains(Answer, '"barcode":"8801234567893"', 'what it was');
+  Chk.Contains(Answer, '"text":"삼다수 2L, 재고 24"', 'what the program says');
+  Chk.AreEqual(1, Length(FBarcodes), 'one');
+  Chk.AreEqual('8801234567893', FBarcodes[0].Text, 'the text');
+  Chk.IsTrue(FBarcodes[0].Kind = bkEan13, 'the kind');
+  Chk.AreEqual('창고', FBarcodes[0].PhoneName, 'whose');
+  Chk.AreEqual('127.0.0.1', FBarcodes[0].PeerAddress, 'from where');
+  Chk.IsFalse(FBarcodes[0].IsTyped, 'read');
+  Chk.AreEqual(1, FLink.BarcodesReceived, 'counted');
+  Chk.AreEqual(0, FLink.PhotosReceived, 'no photo');
+  Chk.AreEqual(0, Length(InboxFiles), 'and none is saved');
+end;
+
+procedure TPhoneLinkTests.Barcode_SentAgainCountsOnce;
+begin
+  FLink.Accepts := [plaBarcodes];
+  FLink.Start;
+  var Photo := PhotoOf(['880123456789']);
+  var Path := '/' + FLink.Token + '/barcode?id=' + OneId;
+  var First := Post(Path, Photo);
+  FReply := 'another answer';
+  Chk.AreEqual(First, Post(Path, Photo), 'the same answer');
+  Chk.AreEqual(1, Length(FBarcodes), 'the network lost the answer, not the barcode');
+  Post('/' + FLink.Token + '/barcode?id=' + StringReplace(OneId, '0', '1', []), Photo);
+  Chk.AreEqual(2, Length(FBarcodes), 'scanned again it counts');
+  Post('/' + FLink.Token + '/barcode', Photo);
+  Post('/' + FLink.Token + '/barcode', Photo);
+  Chk.AreEqual(4, Length(FBarcodes), 'without a number there is no telling');
+end;
+
+procedure TPhoneLinkTests.Barcode_NoneOnThePicture;
+begin
+  FLink.Accepts := [plaBarcodes];
+  FLink.Start;
+  var Path := '/' + FLink.Token + '/barcode';
+  Chk.Contains(Post(Path, PhotoOf([])), '"code":"not-read"', 'nothing on it');
+  Chk.Contains(Post(Path, Jpeg(1000)), '"code":"photo-format"', 'no picture at all');
+  Chk.Contains(Post(Path, TEncoding.ASCII.GetBytes('hello')), '"code":"not-a-photo"', 'a text');
+  Chk.AreEqual(0, Length(FBarcodes), 'nobody is told');
+end;
+
+procedure TPhoneLinkTests.Barcode_OfSeveralThePhoneChooses;
+begin
+  FLink.Accepts := [plaBarcodes];
+  FLink.Start;
+  var Answer := Post('/' + FLink.Token + '/barcode', PhotoOf(['880123456789', 'LOT "7"']));
+  Chk.Contains(Answer, 'HTTP/1.1 409', 'not taken');
+  Chk.Contains(Answer, '"code":"several"', 'the phone asks');
+  Chk.Contains(Answer, '{"barcode":"8801234567893","kind":"EAN-13"}', 'the one');
+  Chk.Contains(Answer, '{"barcode":"LOT \"7\"","kind":"QR', 'the other');
+  Chk.AreEqual(0, Length(FBarcodes), 'none is guessed');
+  Post('/' + FLink.Token + '/typed?kind=EAN-13', TEncoding.ASCII.GetBytes('8801234567893'));
+  Chk.AreEqual(1, Length(FBarcodes), 'the chosen one');
+  Chk.IsTrue(FBarcodes[0].Kind = bkEan13, 'with its kind');
+  Chk.IsFalse(FBarcodes[0].IsTyped, 'which was read');
+
+  Post('/' + FLink.Token + '/barcode', PhotoOf(['880123456789', '880123456789']));
+  Chk.AreEqual(2, Length(FBarcodes), 'the same twice is no question');
+end;
+
+procedure TPhoneLinkTests.Barcode_Refused;
+begin
+  FLink.Accepts := [plaBarcodes];
+  FLink.Start;
+  FRefuse := True;
+  FReply := '없는 상품입니다.';
+  var Answer := Post('/' + FLink.Token + '/barcode', PhotoOf(['880123456789']));
+  Chk.Contains(Answer, 'HTTP/1.1 422', 'refused');
+  Chk.Contains(Answer, '"text":"없는 상품입니다."', 'and why');
+  Chk.AreEqual(0, FLink.BarcodesReceived, 'not counted');
+end;
+
+procedure TPhoneLinkTests.Barcode_NobodyTakesIt;
+begin
+  FLink.Accepts := [plaBarcodes];
+  FLink.OnBarcode := nil;
+  FLink.Start;
+  Chk.Contains(Post('/' + FLink.Token + '/barcode', PhotoOf(['880123456789'])), '"code":"nobody"', 'the phone is told');
+end;
+
+procedure TPhoneLinkTests.Barcode_Typed;
+begin
+  FLink.Accepts := [plaBarcodes];
+  FLink.Start;
+  var Path := '/' + FLink.Token + '/typed';
+  Chk.Contains(Post(Path, TEncoding.ASCII.GetBytes(' 88012346 ')), 'HTTP/1.1 200', 'taken');
+  Chk.AreEqual('88012346', FBarcodes[0].Text, 'without the blanks');
+  Chk.IsTrue(FBarcodes[0].IsTyped, 'typed');
+  Chk.Contains(Post(Path, TEncoding.ASCII.GetBytes('88'#10'01')), 'HTTP/1.1 415', 'no lines');
+  Chk.Contains(Post(Path, TEncoding.ASCII.GetBytes('  ')), 'HTTP/1.1 415', 'nothing');
+  Chk.Contains(Post(Path, Jpeg(5000)), 'HTTP/1.1 413', 'too long');
+  Chk.AreEqual(1, Length(FBarcodes), 'one of them');
+end;
+
+procedure TPhoneLinkTests.Barcode_NotAskedFor;
+begin
+  FLink.Start;
+  Chk.Contains(Get('/' + FLink.Token), '"barcodes":false', 'the page does not offer it');
+  Chk.Contains(Post('/' + FLink.Token + '/barcode', PhotoOf(['880123456789'])), 'HTTP/1.1 404', 'a picture');
+  Chk.Contains(Post('/' + FLink.Token + '/typed', TEncoding.ASCII.GetBytes('1')), 'HTTP/1.1 404', 'a number');
+  Chk.Contains(Post('/0123456789abcdef/barcode', Jpeg(100)), 'HTTP/1.1 404', 'without the token');
+  Chk.AreEqual(0, Length(FBarcodes), 'nobody is told');
+end;
+
+{ several people count together }
+procedure TPhoneLinkTests.Barcode_ManyAtOnce;
+var
+  Workers: array[0..5] of TThread;
+  Taken: Integer;
+
+  function NewPhone(APort: Integer; const APath: string; const APhoto: TBytes): TThread;
+  begin
+    Result := TThread.CreateAnonymousThread(
+      procedure
+      begin
+        for var Scan := 1 to 5 do
+        begin
+          var Request := TEncoding.ASCII.GetBytes(Format('POST %s%d HTTP/1.1'#13#10'Host: 127.0.0.1:%d'#13#10
+            + 'Content-Type: application/octet-stream'#13#10'Content-Length: %d'#13#10'Connection: close'#13#10#13#10,
+            [APath, Scan, APort, Length(APhoto)])) + APhoto;
+          { as the page does }
+          repeat
+            var Answer := Talk(APort, Request);
+            if Pos('"code":"received"', Answer) > 0 then
+              AtomicIncrement(Taken);
+            if Pos('"code":"reading"', Answer) = 0 then
+              Break;
+            Sleep(50);
+          until False;
+        end;
+      end);
+    Result.FreeOnTerminate := False;
+    Result.Start;
+  end;
+
+begin
+  FLink.Accepts := [plaBarcodes];
+  FLink.Start;
+  Taken := 0;
+  var Photo := PhotoOf(['880123456789']);
+  for var I := 0 to High(Workers) do
+    Workers[I] := NewPhone(FLink.ActivePort, Format('/%s/barcode?phone=p%d&id=0123456789abcdef-%d-', [FLink.Token, I, I]),
+      Photo);
+  for var Worker in Workers do
+  begin
+    while not Worker.Finished do
+      CheckSynchronize(5);
+    Worker.Free;
+  end;
+  Chk.AreEqual(30, Taken, 'each was answered');
+  Chk.AreEqual(30, Length(FBarcodes), 'and came once');
 end;
 
 procedure TPhoneLinkTests.Session_Ends;

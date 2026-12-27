@@ -150,7 +150,8 @@ PACKAGES = [
     ]),
     # a phone in the same network: the link (phonelink's, without the screen) and what shows its QR code
     ('vclphonelink', 'source/vcl/vclphonelink.fpk', 'Vcl.PhoneLinkReg', [
-        ('Internet', [('Net.PhoneLink', 'TPhoneLink', None), ('Vcl.PhoneLinkView', 'TPhoneLinkView', 'Image')]),
+        ('Internet', [('Net.PhoneLink', 'TPhoneLink', None), ('Vcl.PhoneLinkView', 'TPhoneLinkView', 'Image'),
+                      ('Vcl.PhoneScanner', 'TPhoneScanner', 'PhoneScanner')]),
     ]),
     ('vclterminal', 'source/vcl/vclterminal.fpk', 'Vcl.TerminalReg', [
         ('System', [('Vcl.Terminal', 'TTerminal', None)]),
@@ -335,6 +336,8 @@ DESCRIPTIONS = {
     # vclai
     'TAiChat': ('AI와 주고받는 대화 창입니다. Provider 에 서비스를 넣으면 됩니다.', 'A chat with an AI service: the one given to Provider.'),
     # vclphonelink
+    'TPhoneScanner': ('휴대폰으로 찍은 바코드를 바코드 스캐너로 찍은 것처럼 받습니다.',
+                      'Takes barcodes photographed with a phone as if a barcode scanner had read them.'),
     'TPhoneLink': ('같은 네트워크의 휴대폰 브라우저에서 사진과 글을 받고, 파일과 글을 내줍니다.',
                    "Receives photos and text from the browser of a phone in the same network, and hands files and text out to it."),
     'TPhoneLinkView': ('TPhoneLink 의 주소를 QR 코드로 보여 주고, 연결과 받은 것을 알립니다.',
