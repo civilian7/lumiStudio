@@ -531,6 +531,15 @@ type
   /// <summary>
   ///   포커스를 받지 않는 플랫 버튼. 테마/다국어/SVG 아이콘 지원.
   /// </summary>
+  /// <remarks>
+  ///   <para>델파이와 같다: 눌러도, <c>SetFocus</c> 를 불러도 포커스는 치던 칸에 그대로 있고 선택도 남는다. 굵게·기울임 같은
+  ///   서식 단추가 이것에 기댄다.</para>
+  ///   <para>주의: 그래서 치던 칸의 <c>OnExit</c> 가 나지 않고, 데이터 칸이면 <b>친 값이 필드에 쓰이기 전에</b> <c>OnClick</c> 이
+  ///   불린다. <c>KeyEntry</c> 를 켠 폼에서는 먼저 확정하고, 받지 않는 값이면 부르지 않는다. 켜지 않은 폼에서 값을 읽는 단추는
+  ///   <c>TButton</c> 으로 두거나 <c>TabStop</c> 을 켠다.</para>
+  ///   <para>주의: 키보드로는 닿지 않는다. 이 단추로만 할 수 있는 일이면 액션의 단축키나 메뉴를 함께 두거나
+  ///   <c>TabStop := True</c> 로 둔다 — 그러면 포커스를 받는다.</para>
+  /// </remarks>
   TCustomSpeedButton = class(TFlatButton)
   private
     FAllowAllUp: Boolean;
@@ -591,6 +600,8 @@ type
     { what PreferredWidth adds on each side of a caption beside its picture: DrawTextRect keeps it free }
     function  CaptionPadding: Integer; virtual;
     function  AcceptsActionPicture: Boolean; override;
+    { SetFocus gives it nothing either, unless TabStop is on }
+    function  FocusWithoutTabStop: Boolean; override;
     /// <summary>그림 하나를 (AX, AY)에 그린다 — AKind: 1 Images, 2 IconName(AIcon), 3 Glyph.</summary>
     procedure DrawSpeedImage(AKind: Integer; AIcon: TSvgIcon; AX, AY, AIconPx: Integer; AFg: TColor);
     /// <summary>그릴 그림: Glyph 전체, 또는 NumGlyphs 로 나눈 것 가운데 지금 상태의 조각.</summary>
@@ -712,7 +723,7 @@ type
   end;
 
   /// <summary>
-  ///   SVG 아이콘 전용 버튼. 포커스 없음. 아이콘 중앙 배치, 선택적 캡션.
+  ///   SVG 아이콘 전용 버튼. Tab 으로 닿는다(<c>TabStop</c> 기본 True). 아이콘 중앙 배치, 선택적 캡션.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TImageButton = class(TSpeedButton)
@@ -726,7 +737,7 @@ type
   end;
 
   /// <summary>
-  ///   메뉴 버튼. 포커스 없음. 클릭 시 팝업 메뉴 표시.
+  ///   메뉴 버튼. Tab 으로 닿는다(<c>TabStop</c> 기본 True). 클릭 시 팝업 메뉴 표시.
   /// </summary>
   /// <remarks>
   ///   구 이름은 TDropDownButton 이었으나, Vcl.DropDownButton 유닛의
@@ -1512,6 +1523,8 @@ begin
   FSpacing := SPEED_SPACING_DEFAULT;
 
   ControlStyle := ControlStyle + [csOpaque];
+  { 델파이처럼: 눌러도 치던 칸의 포커스와 선택이 그대로다 }
+  TabStop := False;
   FIconSize := 16;
   Width := 28;
   Height := 24;
@@ -1559,6 +1572,11 @@ begin
     FGlyphPartIndex := -1;
     PictureChanged;
   end;
+end;
+
+function TCustomSpeedButton.FocusWithoutTabStop: Boolean;
+begin
+  Result := False;
 end;
 
 function TCustomSpeedButton.AcceptsActionPicture: Boolean;
@@ -2135,6 +2153,8 @@ constructor TImageButton.Create(AOwner: TComponent);
 begin
   inherited;
 
+  { 델파이의 TSpeedButton 에는 없는 단추 — 키보드로 닿게 둔다 }
+  TabStop := True;
   FIconSize := 20;
   Width := 32;
   Height := 32;
@@ -2191,6 +2211,8 @@ constructor TMenuButton.Create(AOwner: TComponent);
 begin
   inherited;
 
+  { 델파이의 TSpeedButton 에는 없는 단추 — 키보드로 닿게 둔다 }
+  TabStop := True;
   Width := 40;
   Height := 24;
 end;
@@ -2647,6 +2669,8 @@ constructor TSplitButton.Create(AOwner: TComponent);
 begin
   inherited;
 
+  { 델파이의 TSpeedButton 에는 없는 단추 — 키보드로 닿게 둔다 }
+  TabStop := True;
   Width := 80;
   Height := 28;
   FHotZone := 0;
@@ -4298,12 +4322,13 @@ begin
   { csClickEvents out: MouseUp and KeyUp click it their own way (DoClick); the surface's click after a mouse up would
     send OnClick a second time - as Delphi's buttons, which click by BN_CLICKED }
   ControlStyle := ControlStyle - [csAcceptsControls, csClickEvents];
-  { 주의: <b>TabStop 기본은 True 다</b> — 이 클래스의 파생은 전부 <b>팔레트에 오른 일반 버튼</b>
-    (SpeedButton·IconButton·ImageButton·MenuButton·SplitButton)이라 False 로 두면 다섯 종이
+  { 주의: <b>TabStop 기본은 True 다</b> — 이 클래스의 파생은 <b>팔레트에 오른 일반 버튼</b>
+    (IconButton·ImageButton·MenuButton·SplitButton)이라 False 로 두면 이들이
     통째로 <b>탭 순회에서 빠진다</b>. 게다가 이들은 UIA 로 upInvoke 를 광고하므로, 보조기술은
     <b>조작할 수 있다고 믿는데 키보드로는 닿지 못하게</b> 된다.
     주의: 툴바 장식처럼 <b>정말로</b> 포커스를 받으면 안 되는 자리는 그 자리에서 TabStop := False
-    를 세운다 — 기본이 "받는다" 여야 빠뜨렸을 때 접근성이 무너지지 않는다. }
+    를 세운다 — 기본이 "받는다" 여야 빠뜨렸을 때 접근성이 무너지지 않는다. 델파이에서 포커스를 받지 않는
+    TSpeedButton(과 TToolButton)은 제 생성자에서 끈다. }
   TabStop := True;
   FImageIndex := -1;
 

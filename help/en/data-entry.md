@@ -146,7 +146,7 @@ A button that cancels (`Cancel` is on, or its `ModalResult` is `mrCancel`, `mrCl
 
 - Pressed with the mouse, such a button leaves the focus in the data control. Do not count on its `OnExit` having run before `OnClick`.
 - The record stays in edit. Call `DataSet.Cancel` in the button's handler.
-- A button that takes no focus (`TabStop` off) does not make you leave the field, so `OnClick` runs before the value is written. On a form with `KeyEntry` the value is written first, and `OnClick` does not run when the field refuses it. `TSpeedButton` and `TToolButton` take the focus by default, and are not pressed while the field refuses its value.
+- A button that takes no focus (`TabStop` off) does not make you leave the field, so `OnClick` runs before the value is written. On a form with `KeyEntry` the value is written first, and `OnClick` does not run when the field refuses it. `TSpeedButton` and `TToolButton` take no focus, as in Delphi. The field keeps the focus and the selection, and its `OnExit` does not run. On a form without `KeyEntry`, use a `TButton` or turn `TabStop` on for a button that reads what was typed.
 
 ## Forms filled in by the keyboard
 
