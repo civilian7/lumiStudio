@@ -162,6 +162,7 @@ begin
       try
         Check('a signed page', (BarsOf(Pages, Mark) = 1) and (Pages.Warnings.Count = 0), Pages.Warnings.Text);
         Check('at the foot, left', IsAt(Mark, 10, 257, 30, 30), PlaceOf(Mark));
+        Check('on paper alone', Mark.HiddenOn = [roPreview, roExport]);
         if ParamCount > 0 then
         begin
           SavePicture(Mark, TPath.Combine(ParamStr(1), 'signed.pgm'));
@@ -181,6 +182,73 @@ begin
         '''signatureTop'':120', Key);
       try
         Check('where it is told', (BarsOf(Pages, Mark) = 1) and IsAt(Mark, 80, 120, 30, 30), PlaceOf(Mark));
+      finally
+        Pages.Free;
+      end;
+
+      Pages := RunSigned('''signatureCode'':''qrCode'',''signatureOn'':[''print'',''export'']', Key);
+      try
+        Check('where it is asked for', (BarsOf(Pages, Mark) = 1) and (Mark.HiddenOn = [roPreview]));
+      finally
+        Pages.Free;
+      end;
+
+      { a tick instead of a name: the caption beside the cell, the field, the item's name }
+      Pages := Run(Format(Signed, ['''signatureCode'':''qrCode''']).Replace('`', '\u0027')
+        .Replace('''signAs'':''문서번호''', '''signed'':true,''name'':''No1''').Replace('''text'':''품목''', '''text'':''품 목 :''')
+        .Replace('''signAs'':''품목 코드''', '''signed'':true').Replace('''signAs'':''금액''', '''signed'':true')
+        .Replace('''name'':''No1''}]},', '''name'':''No2''},{''type'':''text'',''top'':34,''width'':9,''height'':4,' +
+        '''text'':''([code]) 귀하'',''signed'':true}]},'), Key);
+      try
+        var Said := '';
+        for var Other in Pages[0].Marks do
+          if (Other.Kind = rmCell) and (Other.Cell[0].SignAs <> '') then
+            Said := Said + Other.Cell[0].SignAs + '=' + Other.Cell[0].Text + ';';
+        Check('names of their own', (BarsOf(Pages, Mark) = 1) and Said.Contains('품목=') and Said.Contains('금액=1,230,000원;') and
+          Said.Contains('Page=2026-1;') and Said.Contains('code=('), Said);
+      finally
+        Pages.Free;
+      end;
+
+      { the report's number, on every page over all the rest }
+      for var Kind in ['code128', 'code39', 'qrCode', 'dataMatrix'] do
+      begin
+        Pages := Run(Format(Template, [30, 'qrcode']).Replace('''bands''', '''serialCode'':''' + Kind +
+          ''',''serialNumber'':''2026-[code]'',''bands'''));
+        try
+          var Bars := 0;
+          var Letters := 0;
+          var Lowest: Double := 0;
+          var Highest: Double := 999;
+          for var Other in Pages[0].Marks do
+            if Other.Role = mrPageHeader then
+            begin
+              Inc(Bars, Ord(Other.Kind = rmBars));
+              if (Other.Kind = rmText) and Other.Text.StartsWith('2026-') then
+                Inc(Letters);
+              if Other.Kind = rmBars then
+              begin
+                Lowest := Max(Lowest, Other.Bounds.Bottom);
+                Check(Kind + ' at the right', (Other.Bounds.Top > 9.99) and (Other.Bounds.Right < 200.01) and
+                  (Other.Bounds.Right > 180), PlaceOf(Other));
+              end;
+            end
+            else
+              Highest := Min(Highest, Other.Bounds.Top);
+          Check(Kind + ' of the number', (Bars = 1) and (Letters = 1) and (Pages.Warnings.Count = 0),
+            Format('%d %d ', [Bars, Letters]) + Pages.Warnings.Text);
+          Check('nothing beside it', Highest > Lowest + 3, Format('%.1f %.1f', [Lowest, Highest]));
+        finally
+          Pages.Free;
+        end;
+      end;
+      Pages := Run(Format(Template, [30, 'qrcode']).Replace('''bands''', '''serialCode'':''code39'',''serialNumber'':''가-1'',''bands'''));
+      try
+        var HasNumber := False;
+        for var Other in Pages[0].Marks do
+          HasNumber := HasNumber or (Other.Kind = rmText) and (Pos('-1', Other.Text) > 0);
+        Check('a number the code can not hold is there in letters, and said', HasNumber and (Pages.Warnings.Count = 1),
+          Pages.Warnings.Text);
       finally
         Pages.Free;
       end;

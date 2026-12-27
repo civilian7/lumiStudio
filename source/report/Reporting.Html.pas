@@ -943,7 +943,8 @@ begin
           Inc(Position, Size);
         end;
 
-        var NextStart := if Position > Length(Text) then Position else if BreakAt > Start then BreakAt else Position;
+        var NextStart := if Position > Length(Text) then Position else if BreakAt > Start then BreakAt else
+          ReportForcedBreak(Text, Start, Position);
         var Stop := NextStart;
         while (Stop > Start) and (Text[Stop - 1] = ' ') do
           Dec(Stop);

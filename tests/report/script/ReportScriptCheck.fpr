@@ -526,9 +526,10 @@ begin
   CheckText('a header kept with its first row', Counted(4, 9, 3, '', Group('')), '9 9 3 0 0');
   CheckText('a group kept together', Counted(5, 9, 3, '', Group(',''keepTogether'':true')), '9 9 3 0 0');
   { six rows on pages of four lines. The fourth is made on the first page, and once more after the header that comes
-    again on the second: the header's onAfterPrint may have changed what the item's function reads }
+    again on the second: the header's onAfterPrint may have changed what the item's function reads. The last goes to the
+    third page with the summary }
   CheckText('a header that comes again', Counted(4, 6, 6, '',
-    Group(',''repeatOnPage'':true,''onAfterPrint'':''after''')), '7 6 2 1 1');
+    Group(',''repeatOnPage'':true,''onAfterPrint'':''after''')), '7 7 3 1 2');
 end;
 
 procedure CheckMeasured;

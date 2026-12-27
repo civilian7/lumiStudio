@@ -58,6 +58,9 @@ type
   { a person's round or oval seal, an office's square one, a company's with its name around }
   { the signed code of a page: none, a square, or a strip along the page's foot }
   TReportSignatureCode = (scNone, scQrCode, scPdf417);
+  { the report's number as a code at the top of each page; the names are the symbologies' }
+  TReportSerialCode = (ecNone, ecCode128, ecCode39, ecQrCode, ecDataMatrix);
+  TReportSerialPlace = (epLeft, epCenter, epRight);
   { a square one's place; spCustom: SignatureLeft and SignatureTop, from the paper's corner }
   TReportSignaturePlace = (spBottomLeft, spBottomCenter, spBottomRight, spTopLeft, spTopCenter, spTopRight, spCustom);
   TReportStampKind = (skRound, skOval, skSquare, skCompany);
@@ -435,6 +438,7 @@ type
     FCanShrink: Boolean;
     FHideRepeated: Boolean;
     FHideZero: Boolean;
+    FSigned: Boolean;
     FSignAs: string;
     FConditions: TStrings;
     procedure SetConditions(AValue: TStrings);
@@ -462,7 +466,10 @@ type
     { blank when the row before on the page printed the same }
     property HideRepeated: Boolean read FHideRepeated write FHideRepeated default False;
     property HideZero: Boolean read FHideZero write FHideZero default False;
-    { the name its printed text has in the page's signed code (SignatureCode); empty: it is not in it }
+    { its printed text is in the page's signed code (SignatureCode) }
+    property Signed: Boolean read FSigned write FSigned default False;
+    { the name it has there; one with a name is in it, Signed or not. Empty: the caption left of the cell, else the field, else
+      the item's name }
     property SignAs: string read FSignAs write FSignAs;
     { a line each: Amount < 0 => color:#C00000; bold:true }
     property Conditions: TStrings read FConditions write SetConditions;
@@ -730,6 +737,7 @@ type
     FTarget: string;
     FColumnSpan: Integer;
     FRowSpan: Integer;
+    FSigned: Boolean;
     FSignAs: string;
     FConditions: TStrings;
     FOnBeforePrint: string;
@@ -790,7 +798,10 @@ type
     property Target: string read FTarget write FTarget;
     property ColumnSpan: Integer read FColumnSpan write FColumnSpan default 1;
     property RowSpan: Integer read FRowSpan write FRowSpan default 1;
-    { the name its printed text has in the page's signed code (SignatureCode); empty: it is not in it }
+    { its printed text is in the page's signed code (SignatureCode) }
+    property Signed: Boolean read FSigned write FSigned default False;
+    { the name it has there; one with a name is in it, Signed or not. Empty: the caption left of the cell, else the field, else
+      the item's name }
     property SignAs: string read FSignAs write FSignAs;
     property Conditions: TStrings read FConditions write SetConditions;
   end;
@@ -1083,6 +1094,12 @@ type
     FSignatureLeft: Double;
     FSignatureTop: Double;
     FSignatureAddress: string;
+    FSignatureOn: TReportOutputs;
+    FSerialCode: TReportSerialCode;
+    FSerialNumber: string;
+    FSerialPlace: TReportSerialPlace;
+    FSerialSize: Double;
+    FSerialText: Boolean;
     FStyles: TObjectList<TReportStyle>;
     FParameters: TObjectList<TReportParam>;
     FConnections: TObjectList<TReportConnection>;
@@ -1206,6 +1223,16 @@ type
     property SignatureTop: Double read FSignatureTop write FSignatureTop;
     { the web address of the page that checks (Reporting.SignaturePage), before the signed values; may be empty }
     property SignatureAddress: string read FSignatureAddress write FSignatureAddress;
+    { where the code is seen: on paper alone unless it says more. Its room is left everywhere, the pages are the same }
+    property SignatureOn: TReportOutputs read FSignatureOn write FSignatureOn default [roPrint];
+    { The report's number as a code above all that is on a page. SerialNumber is a text, with [expression] in it }
+    property SerialCode: TReportSerialCode read FSerialCode write FSerialCode default ecNone;
+    property SerialNumber: string read FSerialNumber write FSerialNumber;
+    property SerialPlace: TReportSerialPlace read FSerialPlace write FSerialPlace default epRight;
+    { millimetres: the height of the bars, the side of a square code; 0: 8 and 15 }
+    property SerialSize: Double read FSerialSize write FSerialSize;
+    { the number in letters under the code }
+    property SerialText: Boolean read FSerialText write FSerialText default True;
     { JavaScript, a line each: its functions answer the expressions' calls, onBand(name, kind) a band before it is
       printed. Run where the application has Reporting.Script; elsewhere the report does not print }
     property Script: TStrings read FScript write SetScript;
@@ -1247,6 +1274,10 @@ function ReportXmlSchema: string;
 { the template's queries into AData; nothing for a template without them }
 procedure LoadReportSources(ADocument: TReportDocument; AData: TReportData; AParameters: TDictionary<string, Variant>;
   const AOnly: TArray<string> = nil);
+
+{ what the text of an item or a cell is called in the signed code; empty: it is not in it }
+function ReportSignedName(AItem: TReportTextItem): string; overload;
+function ReportSignedName(ACell: TReportTableCell; ARow: TReportTableRow): string; overload;
 
 function BandKindName(AKind: TReportBandKind): string;
 { False: not a colour. An empty text gives ADefault }
@@ -1329,8 +1360,9 @@ resourcestring
   SReportFormNoSource = 'form 에 source 가 없습니다';
   SReportFormNotRead = '템플릿을 읽지 못했습니다: %s (%s)';
   SReportFormNoBand = '템플릿 %s 에 없는 밴드입니다: %s';
-  SReportNothingSigned = '서명 코드에 넣을 항목이 없습니다. 항목의 SignAs에 이름을 적으십시오';
-  SReportNoSignatureCode = 'SignAs가 있지만 리포트의 SignatureCode가 없음이라 서명 코드를 찍지 않습니다';
+  SReportNothingSigned = '서명 코드에 넣을 항목이 없습니다. 항목의 Signed를 켜십시오';
+  SReportNoSerialNumber = 'SerialCode를 켰지만 SerialNumber가 비어 있습니다';
+  SReportNoSignatureCode = 'Signed를 켠 항목이 있지만 리포트의 SignatureCode가 없음이라 서명 코드를 찍지 않습니다';
   SReportFormBadValue = '"이름=식" 모양이 아닙니다: %s';
   SReportParamNoChoices = 'choice 매개변수에 choices 나 table 과 valueField 가 있어야 합니다';
 
@@ -3208,6 +3240,9 @@ begin
   FMarginTop := 10;
   FMarginRight := 10;
   FMarginBottom := 10;
+  FSignatureOn := [roPrint];
+  FSerialPlace := epRight;
+  FSerialText := True;
   FFont := TReportDocumentFont.Create(Self);
   FFontName := '맑은 고딕';
   FFontSize := 10;
@@ -3556,6 +3591,51 @@ begin
   Result := Result - FMarginLeft - FMarginRight;
 end;
 
+{ [amount|#,##0]: amount. Empty: there is none, or it is more than a name }
+function OnlyFieldOf(const AText: string): string;
+begin
+  Result := '';
+  try
+    var Template := autofree TReportTextTemplate.Create(AText);
+    for var Part in Template.Parts do
+      if Part.Expression <> nil then
+      begin
+        var Names := autofree TStringList.Create;
+        Part.Expression.Root.CollectNames(Names);
+        if Names.Count > 0 then
+          Exit(Names[0].Substring(Names[0].LastIndexOf('.') + 1));
+      end;
+  except
+    on Error: EReportExpression do
+      Result := '';
+  end;
+end;
+
+function ReportSignedName(AItem: TReportTextItem): string;
+begin
+  if (AItem.SignAs <> '') or not AItem.Signed then
+    Exit(AItem.SignAs);
+  Result := OnlyFieldOf(AItem.Text);
+  if Result = '' then
+    Result := if AItem.Name <> '' then AItem.Name else AItem.TypeName;
+end;
+
+function ReportSignedName(ACell: TReportTableCell; ARow: TReportTableRow): string;
+begin
+  if (ACell.SignAs <> '') or not ACell.Signed then
+    Exit(ACell.SignAs);
+
+  { its caption, without the spaces that stretch it }
+  Result := '';
+  var Place := ARow.Cells.IndexOf(ACell);
+  if (Place > 0) and not ReportTextHasField(ARow.Cells[Place - 1].Text) then
+    Result := ARow.Cells[Place - 1].Text.Replace(' ', '').Replace(#13, '').Replace(#10, '').TrimRight([':', '：']);
+  if Result = '' then
+    Result := OnlyFieldOf(ACell.Text);
+  if Result = '' then
+    Result := Format('%d', [Place + 1]);
+end;
+
 procedure TReportDocument.VisitSigned(const AVisit: TProc<string, string>);
 begin
   VisitBands(
@@ -3564,14 +3644,18 @@ begin
       for var Item in ABand.Items do
         if Item is TReportTextItem then
         begin
-          if TReportTextItem(Item).SignAs <> '' then
-            AVisit(TReportTextItem(Item).SignAs, TReportTextItem(Item).Text);
+          var SignedName := ReportSignedName(TReportTextItem(Item));
+          if SignedName <> '' then
+            AVisit(SignedName, TReportTextItem(Item).Text);
         end
         else if Item is TReportTableItem then
           for var Row in TReportTableItem(Item).Rows do
             for var Cell in Row.Cells do
-              if Cell.SignAs <> '' then
-                AVisit(Cell.SignAs, Cell.Text);
+            begin
+              var SignedName := ReportSignedName(Cell, Row);
+              if SignedName <> '' then
+                AVisit(SignedName, Cell.Text);
+            end;
     end);
 end;
 
@@ -4272,6 +4356,8 @@ begin
     CheckExpression(Band.Expression, Place + '.expression');
     CheckExpression(Band.VisibleIf, Place + '.visibleIf');
     CheckText(Band.Outline, Place + '.outline');
+    if (Band = FBands[0]) and (FSerialCode <> ecNone) then
+      CheckText(FSerialNumber, 'report.serialNumber');
     CheckExpression(Band.Filter, Place + '.filter');
     CheckColor(Band.Fill, Place + '.fill');
     CheckColor(Band.AlternateFill, Place + '.alternateFill');
@@ -4384,6 +4470,8 @@ begin
     AIssues.Report('report.signatureCode', SRes(@SReportNothingSigned), True);
   if (FSignatureCode = scNone) and HasSigned then
     AIssues.Report('report.signatureCode', SRes(@SReportNoSignatureCode), True);
+  if (FSerialCode <> ecNone) and (Trim(FSerialNumber) = '') then
+    AIssues.Report('report.serialNumber', SRes(@SReportNoSerialNumber));
 
   var Names := TStringList.Create;
   try
@@ -4726,7 +4814,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingModelResStrings: array[0..50] of TResStringItem;
+  ReportingModelResStrings: array[0..51] of TResStringItem;
 
 initialization
   ReportingModelResStrings[0].Res := @SReportUnknownProperty; ReportingModelResStrings[0].Name := 'SReportUnknownProperty';
@@ -4780,6 +4868,7 @@ initialization
   ReportingModelResStrings[48].Res := @SReportRowsWanted; ReportingModelResStrings[48].Name := 'SReportRowsWanted';
   ReportingModelResStrings[49].Res := @SReportRowByWanted; ReportingModelResStrings[49].Name := 'SReportRowByWanted';
   ReportingModelResStrings[50].Res := @SReportRepeatApart; ReportingModelResStrings[50].Name := 'SReportRepeatApart';
+  ReportingModelResStrings[51].Res := @SReportNoSerialNumber; ReportingModelResStrings[51].Name := 'SReportNoSerialNumber';
   RegisterLangStrings('Reporting.Model', ReportingModelResStrings);
 
 finalization

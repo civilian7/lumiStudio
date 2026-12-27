@@ -919,11 +919,14 @@ begin
   CheckText('svg in mm', SizeOfSvg('<?xml version="1.0"?><!-- <svg width="1"> --><!DOCTYPE svg><svg width="25.4mm" height="1in"/>'),
     '96.0 x 96.0');
   CheckText('svg of a viewBox', SizeOfSvg('<svg viewBox="0,0 30.5 10"><path d="M0 0"/></svg>'), '30.5 x 10.0');
-  CheckText('svg of a width', SizeOfSvg('<svg width=''61'' height="100%" viewBox="0 0 30.5 10"><textPath/></svg>'), '61.0 x 20.0');
-  CheckText('svg with letters', SizeOfSvg('<svg viewBox="0 0 8 8"><style>a{}</style><text x="1">A</text></svg>'),
-    '8.0 x 8.0 text, style');
-  CheckText('svg with plain links', SizeOfSvg('<svg viewBox="0 0 8 8"><a href="b"/><use href="#r"/></svg>'), '8.0 x 8.0 href');
-  CheckText('svg with links', SizeOfSvg('<svg viewBox="0 0 8 8"><a href="b"/><use xlink:href="#r"/></svg>'), '8.0 x 8.0');
+  CheckText('svg of a width', SizeOfSvg('<svg width=''61'' height="100%" viewBox="0 0 30.5 10"><g/></svg>'), '61.0 x 20.0');
+  { letters are outlines where the program can draw them }
+  CheckText('svg with letters', SizeOfSvg('<svg viewBox="0 0 8 8"><style>text{fill:red}</style><text x="1">A</text></svg>'),
+    '8.0 x 8.0 text');
+  CheckText('svg with a filter', SizeOfSvg('<svg viewBox="0 0 8 8"><filter id="f"/><path d="M0 0h1" filter="url(#f)"/></svg>'),
+    '8.0 x 8.0 filter');
+  CheckText('svg with plain links', SizeOfSvg('<svg viewBox="0 0 8 8"><g id="r"/><a href="b"/><use href="#r"/></svg>'), '8.0 x 8.0');
+  CheckText('svg with links', SizeOfSvg('<svg viewBox="0 0 8 8"><g id="r"/><a href="b"/><use xlink:href="#r"/></svg>'), '8.0 x 8.0');
   CheckText('a page is no svg', SizeOfSvg('<html><svg viewBox="0 0 8 8"/></html>'), 'no');
   CheckText('svg without a size', SizeOfSvg('<svg><path d="M0 0"/></svg>'), 'no');
 
@@ -3536,6 +3539,267 @@ begin
   end;
 end;
 
+{ what may not be parted at the end of a page }
+procedure CheckPageEnds;
+
+  function Band(const AType, AText: string; AHeight: Integer = 10; const AMore: string = ''): string;
+  begin
+    Result := Format('{''type'':''%s'',''height'':%d,%s''items'':[{''type'':''text'',''width'':100,''height'':%d,''text'':''%s''}]',
+      [AType, AHeight, AMore, AHeight, AText]);
+  end;
+
+  { with the bands inside it }
+  function Data(const AInside: string; const AMore: string = ''; const ATable: string = 't'; const AText: string = '[n]'): string;
+  begin
+    Result := Band('data', AText, 10, '''table'':''' + ATable + ''',' + AMore) + ',''bands'':[' + AInside + ']}';
+  end;
+
+  function Rows(ACount: Integer): string;
+  begin
+    Result := '';
+    for var I := 1 to ACount do
+      Result := Result + (if I = 1 then '' else ',') + Format('{''n'':%d,''g'':%d}', [I, (I + 1) div 2]);
+    Result := '{''t'':[' + Result + ']}';
+  end;
+
+  procedure Look(const ACaption, ATemplate, AData, AExpected: string);
+  begin
+    var Pages := autofree Run(ATemplate, AData);
+    CheckText(ACaption, Pages.ToText.Replace(#13, '').Replace(#10, ';').Replace(#12, '|'), AExpected);
+  end;
+
+begin
+  var Sum := Band('dataFooter', 'sum') + '}';
+  var Head := Band('dataHeader', 'head') + '}';
+  Look('a total takes the last row with it', Paper(3, Data(Sum)), Rows(3), '1;2|3;sum');
+  Look('and stays where it fits', Paper(4, Data(Sum)), Rows(3), '1;2;3;sum');
+  Look('the summary too', Paper(4, Data(Sum) + ',' + Band('summary', 'end') + '}'), Rows(3), '1;2|3;sum;end');
+  Look('not where it asks for a page', Paper(4, Data(Sum) + ',' + Band('summary', 'end', 10, '''newPage'':true,') + '}'),
+    Rows(3), '1;2;3;sum|end');
+  Look('a total that no row has room beside', Paper(2, Data(Sum) + ',' + Band('summary', 'end') + '}'), Rows(3),
+    '1;2|3;sum|end');
+  Look('only rows', Paper(3, Data('')), Rows(4), '1;2;3|4');
+
+  var Grouped := Band('groupHeader', 'g[g]', 10, '''expression'':''g'',') + '},' + Band('groupFooter', 'f[g]') + '}';
+  Look('a group''s total', Paper(7, Data(Grouped)), Rows(4), 'g1;1;2;f1;g2;3|4;f2');
+  Look('a header, a group''s and a row', Paper(4, Band('title', 'title', 20) + '},' + Data(Head + ',' + Grouped)), Rows(2),
+    'title|head;g1;1|head;2;f1');
+  Look('a group of one', Paper(5, Data(Grouped, '', 't')), '{''t'':[{''n'':1,''g'':1},{''n'':2,''g'':2}]}',
+    'g1;1;f1|g2;2;f2');
+  Look('a whole group, with the total after it', Paper(5, Data(Grouped.Replace('''expression''', '''keepTogether'':true,''expression''') +
+    ',' + Sum)), '{''t'':[{''n'':1,''g'':1},{''n'':2,''g'':2}]}', 'g1;1;f1|g2;2;f2;sum');
+
+  { each row and those below it }
+  Look('a row with the first below it', Paper(3, Data(Data('', '''link'':''m=n'',', 'd', '[k]'))),
+    '{''t'':[{''n'':1},{''n'':2}],''d'':[{''m'':1,''k'':''a''},{''m'':2,''k'':''b''},{''m'':2,''k'':''c''}]}', '1;a|2;b;c');
+  Look('one without any', Paper(3, Data(Data('', '''link'':''m=n'',', 'd', '[k]'))),
+    '{''t'':[{''n'':1},{''n'':2}],''d'':[{''m'':1,''k'':''a''}]}', '1;a;2');
+  Look('the last of all, with every total', Paper(5, Data(Data(Band('dataFooter', 'below') + '}', '''link'':''m=n'',', 'd', '[k]') +
+    ',' + Sum)), '{''t'':[{''n'':1}],''d'':[{''m'':1,''k'':''a''},{''m'':1,''k'':''b''},{''m'':1,''k'':''c''}]}',
+    '1;a;b|c;below;sum');
+
+  { empty rows leave room for what is under them }
+  Look('a filled page and the summary', Paper(5, Data(Sum, '''fillPage'':true,') + ',' + Band('summary', 'end') + '}'), Rows(2),
+    '1;2;sum;end');
+  Look('the last empty row and the total', Paper(4, Data(Sum, '''minRows'':4,')), Rows(3), '1;2;3|sum');
+
+  { a table's total; its name }
+  const Table = '{''type'':''summary'',''height'':%d,''items'':[%s{''type'':''table'',''top'':%d,''width'':60,''height'':30,''table'':''t'',' +
+    '''columns'':[60],''rows'':[{''kind'':''header'',''height'':10,''cells'':[''head'']},{''height'':10,''cells'':[''[n]'']},' +
+    '{''kind'':''footer'',''height'':10,''cells'':[''sum'']}]}]}';
+  const Name = '{''type'':''text'',''width'':60,''height'':8,''text'':''name''},';
+  Look('a table''s total', Paper(5, Format(Table, [30, '', 0])), Rows(4), 'head;1;2;3|head;4;sum');
+  Look('a table''s name', Paper(5, Band('title', 'title', 25) + '},' + Format(Table, [40, Name, 10])), Rows(9),
+    'title|name;head;1;2;3|head;4;5;6;7|head;8;9;sum');
+
+  { a text of many lines: two at least on either side }
+  for var Lines := 2 to 9 do
+  begin
+    var Text := 'x1';
+    for var I := 2 to Lines do
+      Text := Text + '\nx' + I.ToString;
+    var Pages := autofree Run(Paper(4, Band('title', 'title', 22) + '},' + '{''type'':''summary'',''canSplit'':true,''height'':8,' +
+      '''items'':[{''type'':''text'',''width'':60,''height'':8,''canGrow'':true,''text'':''[v]''}]}'), '{''v'':''' + Text + '''}');
+    var Said := '';
+    var IsRight := True;
+    for var I := 0 to Pages.Count - 1 do
+    begin
+      var Count := 0;
+      for var Mark in Pages[I].Marks do
+        if (Mark.Kind = rmText) and Mark.Text.StartsWith('x') then
+          Inc(Count);
+      Said := Said + Count.ToString + ' ';
+      IsRight := IsRight and (Count <> 1);
+    end;
+    Check(Format('%d lines', [Lines]), IsRight and ((Lines < 6) or (Pages.Count > 1)), Said);
+  end;
+end;
+
+{ Reports made up by chance, the same ones each time: each row is there once and in its order, nothing is under the
+  margin, no page is empty, no header ends a page and no total begins one that has room for a row beside it }
+procedure CheckAnyPageEnds;
+const
+  PageHeight = 60;
+
+  function Band(const AType, AText: string; AHeight: Integer; const AMore: string = ''): string;
+  begin
+    Result := Format('{''type'':''%s'',''height'':%d,%s''items'':[{''type'':''text'',''width'':30,''height'':%d,''text'':''%s''}]',
+      [AType, AHeight, AMore, AHeight, AText]);
+  end;
+
+  function Chance(APercent: Integer): Boolean;
+  begin
+    Result := Random(100) < APercent;
+  end;
+
+  { the row and total of a kind are small enough to be together }
+  function MadeUp(out ARowHeight: Integer): string;
+  begin
+    ARowHeight := 4 + Random(9);
+    var Inside := '';
+    if Chance(50) then
+      Inside := Inside + ',' + Band('dataHeader', 'H', 4 + Random(8)) + '}';
+    if Chance(60) then
+    begin
+      Inside := Inside + ',' + Band('groupHeader', 'H[g]', 4 + Random(8), '''expression'':''g'',' +
+        (if Chance(40) then '''keepTogether'':true,' else '') + (if Chance(15) then '''newPage'':true,' else '')) + '}';
+      if Chance(70) then
+        Inside := Inside + ',' + Band('groupFooter', 'T[g]', 4 + Random(8)) + '}';
+    end;
+    var HasDetail := Chance(40);
+    if HasDetail then
+      Inside := Inside + ',' + Band('data', 'd[k]', 4 + Random(6), '''table'':''d'',''link'':''m=n'',') + ',''bands'':[' +
+        (if Chance(50) then Band('dataHeader', 'H', 4) + '},' else '') + Band('dataFooter', 'T', 4) + '}]}';
+    if Chance(50) then
+      Inside := Inside + ',' + Band('dataFooter', 'T', 4 + Random(8)) + '}';
+    var More := '''table'':''t'',';
+    if not HasDetail and Chance(25) then
+      More := More + '''columnCount'':3,';
+    if Chance(15) then
+      More := More + '''fillPage'':true,';
+    if Chance(15) then
+      More := More + '''minRows'':7,';
+    if Chance(20) then
+      More := More + '''canSplit'':true,';
+    Result := (if Chance(40) then Band('title', 'A', 5 + Random(50)) + '},' else '') +
+      (if Chance(30) then Band('pageHeader', 'P', 5) + '},' else '') +
+      Band('data', 'r[n]', ARowHeight, More) + ',''bands'':[' + Copy(Inside, 2, MaxInt) + ']}' +
+      (if Chance(50) then ',' + Band('summary', 'S', 4 + Random(10)) + '}' else '') +
+      (if Chance(30) then ',' + Band('pageFooter', 'F', 5) + '}' else '');
+  end;
+
+begin
+  RandSeed := 20261227;
+  var Wrong := 0;
+  for var Time := 1 to 400 do
+  begin
+    var RowCount := 1 + Random(14);
+    var Rows := '';
+    var Details := '{''m'':0,''k'':0}';
+    var Expected := '';
+    var DetailNo := 0;
+    for var I := 1 to RowCount do
+    begin
+      Rows := Rows + (if I = 1 then '' else ',') + Format('{''n'':%d,''g'':%d}', [I, I div 4]);
+      Expected := Expected + Format('r%d ', [I]);
+      for var J := 1 to Random(4) do
+      begin
+        Inc(DetailNo);
+        Details := Details + ',' + Format('{''m'':%d,''k'':%d}', [I, DetailNo]);
+      end;
+    end;
+    var RowHeight: Integer;
+    var Bands := MadeUp(RowHeight);
+    var Problem := '';
+    try
+      var Pages := autofree Run(Paper(PageHeight div 10, Bands), '{''t'':[' + Rows + '],''d'':[' + Details + ']}');
+      var Said := '';
+      for var I := 0 to Pages.Count - 1 do
+      begin
+        var Texts: TArray<string>;
+        for var Mark in Pages[I].Marks do
+        begin
+          if Mark.Kind <> rmText then
+            Continue;
+          if Mark.Text.StartsWith('r') then
+            Said := Said + Mark.Text + ' ';
+          if not (Mark.Role in [mrPageHeader, mrPageFooter]) then
+            Texts := Texts + [Mark.Text];
+          if Mark.Bounds.Top > 11 + PageHeight then
+            Problem := 'under the margin';
+        end;
+        { rows without anything in them are no texts; a row that may be cut, a group that must not }
+        var HasEmpty := Bands.Contains('minRows') or Bands.Contains('fillPage');
+        var IsFree := not HasEmpty and not Bands.Contains('keepTogether') and not Bands.Contains('canSplit');
+        if (Texts = nil) and HasEmpty then
+          Continue;
+        if Texts = nil then
+          Problem := Format('page %d is empty', [I + 1])
+        else if (I < Pages.Count - 1) and Texts[High(Texts)].StartsWith('H') then
+          Problem := Format('page %d ends with a header', [I + 1])
+        else if (I > 0) and IsFree and not Bands.Contains('dataHeader') and (Texts[0].StartsWith('T') or (Texts[0] = 'S')) then
+          Problem := Format('page %d begins with a total', [I + 1]);
+      end;
+      if Said <> Expected then
+        Problem := 'rows: ' + Said;
+      if Pages.Count > 60 then
+        Problem := 'too many pages';
+      if Problem <> '' then
+        Problem := Problem + ' | ' + Pages.ToText.Replace(#13, '').Replace(#10, ';').Replace(#12, '|');
+    except
+      on Error: Exception do
+        Problem := Error.ClassName + ' ' + Error.Message;
+    end;
+    if Problem <> '' then
+    begin
+      Inc(Wrong);
+      if Wrong <= 6 then
+        Check(Format('report %d', [Time]), False, Problem + ' // ' + Bands);
+    end;
+  end;
+  Check('of 400 reports', Wrong = 0, Format('%d are wrong', [Wrong]));
+end;
+
+{ where a line of text may end }
+procedure CheckLineEnds;
+
+  function Lines(const AText: string; AWidth: Double; AWrap: TReportWrap = wrWord): string;
+  begin
+    var Fonts := autofree TReportFonts.Create;
+    var Layout := LayoutReportText(Fonts, Fonts.Face('맑은 고딕', False, False), 10, AText, AWidth, AWrap);
+    Result := '';
+    for var Line in Layout.Lines do
+      Result := Result + (if Result = '' then '' else '|') + Line.Text;
+  end;
+
+  function Wide(const AText: string): Double;
+  begin
+    var Fonts := autofree TReportFonts.Create;
+    Result := ReportTextWidth(Fonts, Fonts.Face('맑은 고딕', False, False), 10, AText);
+  end;
+
+begin
+  { at every width: nothing begins with what closes, or ends with what opens; no number is cut that has room }
+  var IsRight := True;
+  var Wrong := '';
+  for var Wrap in [wrWord, wrLetter] do
+    for var I := 0 to 60 do
+    begin
+      var Said := Lines('품목(부가세 포함)의 합계금액은「일금 천원」입니다. 비고：없음。', 12 + I, Wrap);
+      for var Line in Said.Split(['|']) do
+        if (Line <> '') and ((Pos(Line[1], ')」.。：') > 0) or (Pos(Line[Length(Line)], '(「') > 0)) then
+        begin
+          IsRight := False;
+          Wrong := Said;
+        end;
+    end;
+  Check('punctuation', IsRight, Wrong);
+  CheckText('a word that has no place to end', Lines('가나다라.마바', Wide('가나다라') + 0.2), '가나다|라.마바');
+  CheckText('a number is whole', Lines('합계금액1,234,567원', Wide('합계금액1,23') + 0.2), '합계금액|1,234,567원');
+  CheckText('a no-break space', Lines('가 나' + #$A0 + '다', Wide('가 나 ') + 0.2, wrLetter), '가|나' + #$A0 + '다');
+  Check('a letter and its mark', not ReportCanBreak(Ord('가'), $FE0F, wrLetter) and not ReportCanBreak($1112, $1161, wrLetter));
+end;
+
 type
   { a template and its rows, for as many engines as are asked for }
   TSource = class
@@ -3733,6 +3997,9 @@ begin
   Section('links', CheckLinks);
   Section('cover', CheckCover);
   Section('bundle', CheckBundle);
+  Section('page ends', CheckPageEnds);
+  Section('line ends', CheckLineEnds);
+  Section('any page ends', CheckAnyPageEnds);
   Section('template', CheckTemplate);
   Section('random', CheckRandom);
   Section('pdf', CheckPdf);

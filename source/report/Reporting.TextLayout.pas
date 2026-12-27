@@ -73,6 +73,9 @@ function ReportTextWidth(AFonts: TReportFonts; AFace: TReportFace; ASize: Double
 function ReportCodeAt(const AText: string; APosition: Integer; out ALength: Integer): Cardinal;
 { may a line end between the two? }
 function ReportCanBreak(ABefore, AAfter: Cardinal; AWrap: TReportWrap): Boolean;
+{ A word that is wider than the room, from AStart, has to end before APosition: there, or a little earlier so that no
+  line begins or ends with what may not, and no number is cut }
+function ReportForcedBreak(const AText: string; AStart, APosition: Integer): Integer;
 
 implementation
 
@@ -96,8 +99,9 @@ end;
 const
   MmPerPoint = 25.4 / 72;
   { what may not begin a line, and what may not end one }
-  NeverFirst = '.,:;!?)]}%’”、。，．：；！？）］｝〉》」』】〕·…‰℃°';
-  NeverLast = '([{‘“（［｛〈《「『【〔$₩￦￥';
+  NeverFirst = '.,:;!?)]}%’”›»、。，．：；！？）］｝｠〉》」』】〕〗〙〛〞〟·・…‥‰％℃℉°′″¢￠㎜㎝㎞㎡㎥㎎㎏㎖ℓ〜～゠ー々〻ゝゞヽヾ‼⁇⁈⁉' +
+    'ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ';
+  NeverLast = '([{‘“‹«（［｛｟〈《「『【〔〖〘〚〝$€£¥₩＄￦￥￡№＃';
 
 {$REGION 'records'}
 function TReportTextLine.Text: string;
@@ -159,14 +163,81 @@ begin
     (ACode >= $20000) and (ACode <= $3FFFF);
 end;
 
+{ no-break spaces and joiners: nothing ends on either side of them }
+function IsGlue(ACode: Cardinal): Boolean;
+begin
+  Result := (ACode = $A0) or (ACode = $202F) or (ACode = $2060) or (ACode = $FEFF) or (ACode = $200D);
+end;
+
+{ part of the letter before it: a mark over it, a vowel or an end of old Hangul, the colour of a face }
+function IsPartOfLetter(ACode: Cardinal): Boolean;
+begin
+  Result := (ACode >= $300) and (ACode <= $36F) or (ACode >= $1160) and (ACode <= $11FF) or
+    (ACode >= $20D0) and (ACode <= $20F0) or (ACode >= $302A) and (ACode <= $302F) or (ACode = $3099) or
+    (ACode = $309A) or (ACode >= $FE00) and (ACode <= $FE0F) or (ACode >= $1F3FB) and (ACode <= $1F3FF) or
+    (ACode >= $E0100) and (ACode <= $E01EF);
+end;
+
+function IsDigit(ACode: Cardinal): Boolean;
+begin
+  Result := (ACode >= Ord('0')) and (ACode <= Ord('9'));
+end;
+
+{ never between the two, however narrow the room }
+function IsForbidden(ABefore, AAfter: Cardinal): Boolean;
+begin
+  Result := IsGlue(ABefore) or IsGlue(AAfter) or IsPartOfLetter(AAfter) or
+    (AAfter < $10000) and (Pos(Char(AAfter), NeverFirst) > 0) or
+    (ABefore < $10000) and (Pos(Char(ABefore), NeverLast) > 0);
+end;
+
+function ReportForcedBreak(const AText: string; AStart, APosition: Integer): Integer;
+
+  function CodeBefore(APlace: Integer): Cardinal;
+  begin
+    var Size: Integer;
+    if (APlace > AStart + 1) and (AText[APlace - 1] >= #$DC00) and (AText[APlace - 1] <= #$DFFF) then
+      Result := ReportCodeAt(AText, APlace - 2, Size)
+    else
+      Result := Ord(AText[APlace - 1]);
+  end;
+
+  { 1,234.5: from one digit to the next, over the mark between }
+  function InNumber(APlace: Integer): Boolean;
+  begin
+    var Size: Integer;
+    var Before := CodeBefore(APlace);
+    var After := ReportCodeAt(AText, APlace, Size);
+    Result := IsDigit(After) and (IsDigit(Before) or (APlace > AStart + 1) and ((Before = Ord(',')) or (Before = Ord('.'))) and
+      IsDigit(Ord(AText[APlace - 2])));
+  end;
+
+begin
+  Result := APosition;
+  while Result > AStart + 1 do
+  begin
+    var Size: Integer;
+    if not IsForbidden(CodeBefore(Result), ReportCodeAt(AText, Result, Size)) and not InNumber(Result) then
+      Exit;
+    Dec(Result);
+    if (AText[Result] >= #$DC00) and (AText[Result] <= #$DFFF) then
+      Dec(Result);
+  end;
+  { nothing else but these: where the room ends }
+  Result := APosition;
+end;
+
 function ReportCanBreak(ABefore, AAfter: Cardinal; AWrap: TReportWrap): Boolean;
 begin
   if ABefore = 32 then
-    Exit(AAfter <> 32);
+    Exit((AAfter <> 32) and not IsGlue(AAfter) and ((AAfter >= $10000) or (Pos(Char(AAfter), NeverFirst) = 0) or
+      { a decimal without its zero, a name such as .NET }
+      (AAfter = Ord('.'))));
+  if ABefore = $200B then
+    Exit(True);
   if AAfter = 32 then
     Exit(False);
-  if (AAfter < $10000) and (Pos(Char(AAfter), NeverFirst) > 0) or
-    (ABefore < $10000) and (Pos(Char(ABefore), NeverLast) > 0) then
+  if IsForbidden(ABefore, AAfter) then
     Exit(False);
   if (ABefore = Ord('-')) and (AAfter > $FF) then
     Exit(True);
@@ -307,7 +378,7 @@ begin
       if Position > Length(Paragraph) then
         NextStart := Position
       else
-        NextStart := if BreakAt > Start then BreakAt else Position;
+        NextStart := if BreakAt > Start then BreakAt else ReportForcedBreak(Paragraph, Start, Position);
 
       var Line := MakeLine(AFonts, AFace, ASize, TrimRight(Copy(Paragraph, Start, NextStart - Start)));
       Line.EndsParagraph := NextStart > Length(Paragraph);

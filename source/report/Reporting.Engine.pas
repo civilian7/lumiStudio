@@ -252,6 +252,8 @@ type
     Header: TReportBand;
     Footer: TReportBand;
     First, Last: Integer;
+    { kept together, and a page can hold it: nothing in it asks for a new page }
+    IsWhole: Boolean;
   end;
 
   { A data band under way: its rows and the one being printed }
@@ -387,6 +389,11 @@ type
     FFooterTop: Double;
     { what the page printed of the items with SignAs }
     FSigned: TArray<TReportSignedField>;
+    { what the page's number takes at its top }
+    FSerialHeight: Double;
+    { under the page's own headers; and what a new page would have under those that it repeats: see LookAhead }
+    FPageTop: Double;
+    FNextRoom: Double;
     FFooterHeight: Double;
     FColumn: Integer;
     FColumnHeight: Double;
@@ -488,9 +495,11 @@ type
     procedure AddImage(AImage: TBandImage; AItem: TReportImageItem; const ABounds: TReportRect);
     { a cell of Digits places; False: the text has more characters than places, or it is no single line }
     function AddDigits(AImage: TBandImage; AItem: TReportItem; ACell: TReportTableCell; const ABounds: TReportRect;
-      const ALook: TTextLook; const AText: string; AMerged: Boolean): Boolean;
+      const ALook: TTextLook; const AText, ASignAs: string; AMerged: Boolean): Boolean;
     procedure NoteSigned(const AName, AText: string);
     function SignatureRoom: TReportRect;
+    { the report's number at the top of the page; the height it takes, also of a page without one }
+    function AddSerial: Double;
     { AError says why there is none }
     function EncodeCode(const ASymbology, AText: string; const ABounds: TReportRect; out AError: string): TReportBarcodeImage;
     { in the middle of its room; gives back the width of a module }
@@ -537,6 +546,20 @@ type
     procedure StartPage;
     procedure EndPage;
     procedure NewPage;
+    { What may not be parted at the end of a page. Each is the height that has to be there, ABefore of it taken
+      already; what would not fit on a page of its own is not asked for }
+    function PageRoom: Double;
+    function HasFixedHeight(ABand: TReportBand): Boolean;
+    procedure LookAhead;
+    function LeadHeight(ABand: TReportBand; ABefore: Double; out AIsPart: Boolean): Double;
+    function LineHeight(AContext: TRowContext; ALast: Integer): Double;
+    function ClosingHeight(ABefore: Double; ALevel: Integer; AIsFilled: Boolean): Double;
+    function RowNeed(AContext: TRowContext; ABefore: Double): Double;
+    function StartNeed(AContext: TRowContext; ABefore: Double): Double;
+    function DataNeed(ABand: TReportBand; ABefore: Double): Double;
+    function IsPlaced(AContext: TRowContext): Boolean;
+    function SurelyFits(AContext: TRowContext): Boolean;
+    procedure KeepRow(AContext: TRowContext);
     procedure FlushColumns;
     function AtTop: Boolean;
     procedure Emit(AImage: TBandImage; ALeft, ATop: Double);
@@ -701,7 +724,7 @@ resourcestring
   SReportSvgMissing = '%s: SVG에 그릴 수 없는 요소가 있습니다: %s';
   SReportNoCharts = '차트 라이브러리가 연결되지 않아 차트를 그리지 않았습니다';
   SReportNoSigningKey = '서명할 키가 없습니다(SigningKey)';
-  SReportSmallCode = '%s: 코드의 한 칸이 %.2f mm 여서 읽히지 않을 수 있습니다. %.0f mm 이상으로 키우거나 서명할 값을 줄이십시오';
+  SReportSmallCode = '%s: 코드의 한 칸이 %.2f mm 여서 읽히지 않을 수 있습니다. %.0f mm 이상으로 키우거나 넣을 값을 줄이십시오';
   SReportNoBarcodes = '바코드 라이브러리가 연결되지 않아 바코드를 그리지 않았습니다';
 
 const
@@ -2270,10 +2293,13 @@ begin
   else if AVertAlign = vaBottom then
     LineTop := Inner.Bottom - Used;
 
+  { where the line before begins }
+  var TopBefore := LineTop;
   for var I := 0 to Shown - 1 do
   begin
     var Line := ALayout.Lines[I];
     var Extra: Double := 0;
+    var LineStart := LineTop;
     var Room := Inner.Width - Line.Indent;
     var LineHeight := if ALayout.IsRich then Line.Height else ALayout.LineHeight;
     var Baseline := LineTop + (if ALayout.IsRich then Line.Gap + Line.Ascent else ALayout.Ascent);
@@ -2335,8 +2361,10 @@ begin
         Mark.Clip := Box;
       end;
 
+      { a page's end leaves two lines of a text above it and takes two below: the second line stays with the first,
+        the last with the one before }
       if AAngle = 0 then
-        AddMark(AImage, Mark, LineTop, LineTop + LineHeight)
+        AddMark(AImage, Mark, if (I = 1) or (I > 0) and (I = Shown - 1) then TopBefore else LineTop, LineTop + LineHeight)
       else
         AddMark(AImage, Mark, ABounds.Top, ABounds.Bottom);
 
@@ -2346,6 +2374,7 @@ begin
           if Letter = ' ' then
             LineLeft := LineLeft + Extra;
     end;
+    TopBefore := LineStart;
     LineTop := LineTop + LineHeight;
   end;
 end;
@@ -2635,7 +2664,9 @@ begin
   PlaceCode(AImage, AItem, Code, Room, Look.Color);
 end;
 
-{$REGION 'the signed code of a page'}
+{$REGION 'the codes of a page'}
+procedure HideMarks(AImage: TBandImage; AFirstMark, AFirstSection: Integer; AOutputs: TReportOutputs); forward;
+
 procedure TReportEngine.NoteSigned(const AName, AText: string);
 begin
   if (AName = '') or (Trim(AText) = '') or (FDocument.SignatureCode = scNone) then
@@ -2675,7 +2706,7 @@ begin
   Result := if FDocument.SignaturePlace = spCustom then
     TReportRect.Make(FDocument.SignatureLeft, FDocument.SignatureTop, Size, Size)
     else if FDocument.SignaturePlace in [spTopLeft, spTopCenter, spTopRight] then
-    TReportRect.Make(Left, FDocument.MarginTop, Size, Size)
+    TReportRect.Make(Left, FDocument.MarginTop + FSerialHeight, Size, Size)
     else TReportRect.Make(Left, FPageHeight - FDocument.MarginBottom - Size, Size, Size);
 end;
 
@@ -2707,9 +2738,91 @@ begin
     var Warning := SRes(@SReportSmallCode, ['SignatureCode', Module, Code.Width * SmallestModule]);
     if not FDesigning and (Module < SmallestModule) and (FPages.Warnings.IndexOf(Warning) < 0) then
       FPages.Warnings.Add(Warning);
+    if not FDesigning then
+      HideMarks(Image, 0, 0, [roPreview, roPrint, roExport] - FDocument.SignatureOn);
     FRole := mrPageFooter;
     Emit(Image, 0, 0);
     FRole := mrContent;
+  finally
+    Image.Free;
+  end;
+end;
+
+function TReportEngine.AddSerial: Double;
+const
+  Symbologies: array[TReportSerialCode] of string = ('', 'code128', 'code39', 'qrcode', 'datamatrix');
+  { the usual width of a bar, and the letters under it }
+  BarWidth = 0.33;
+  LetterSize = 8;
+begin
+  if FDocument.SerialCode = ecNone then
+    Exit(0);
+  var IsSquare := FDocument.SerialCode in [ecQrCode, ecDataMatrix];
+  var Size := FDocument.SerialSize;
+  if Size <= 0 then
+    Size := if IsSquare then 15 else 8;
+  var Text := if not FDesigning then Trim(TemplateOf(FDocument.SerialNumber).Evaluate(Self, '')) else
+    if ReportTextHasField(FDocument.SerialNumber) then '2026-000123' else FDocument.SerialNumber;
+
+  var Look := Default(TTextLook);
+  Look.Face := FPages.Fonts.Face(FDocument.FontName, False, False);
+  Look.FontName := FDocument.FontName;
+  Look.FontSize := LetterSize;
+  Look.Color := $FF000000;
+  var Layout := LayoutReportText(FPages.Fonts, Look.Face, LetterSize, if Text = '' then '0' else Text, 0, wrNone);
+
+  var Code := Default(TReportBarcodeImage);
+  var Problem := '';
+  if Text <> '' then
+    Code := EncodeCode(Symbologies[FDocument.SerialCode], Text, TReportRect.Make(0, 0, if IsSquare then Size else
+      ContentWidth, Size), Problem);
+  var HasCode := (Text <> '') and (Problem = '');
+  var CodeWidth: Double := 0;
+  if HasCode then
+  begin
+    { never so small that it can not be read }
+    if IsSquare then
+      Size := Max(Size, Max(Code.Width, Code.Height) * SmallestModule);
+    CodeWidth := if IsSquare then Size else Min(Code.Width * BarWidth, ContentWidth);
+  end
+  else if (Text <> '') and not FDesigning then
+  begin
+    var Said := SRes(@SReportItemError, ['SerialCode', Problem]);
+    if FPages.Warnings.IndexOf(Said) < 0 then
+      FPages.Warnings.Add(Said);
+  end;
+
+  { the number is printed where its code is not }
+  var HasLetters := FDocument.SerialText or not HasCode;
+  Result := Size + (if FDocument.SerialText then Layout.LineHeight else 0) + CodeGap;
+  if Text = '' then
+    Exit;
+
+  var Width := Min(Max(CodeWidth, if HasLetters then Layout.Lines[0].Width + 0.2 else 0), ContentWidth);
+  var Left := FDocument.MarginLeft;
+  if FDocument.SerialPlace = epCenter then
+    Left := Left + (ContentWidth - Width) / 2
+  else if FDocument.SerialPlace = epRight then
+    Left := Left + ContentWidth - Width;
+
+  var Image := TBandImage.Create;
+  try
+    var Top := FDocument.MarginTop;
+    if HasCode then
+    begin
+      var Module := PlaceCode(Image, nil, Code, TReportRect.Make(Left + (Width - CodeWidth) / 2, Top, CodeWidth, Size),
+        $FF000000);
+      var Warning := SRes(@SReportSmallCode, ['SerialCode', Module, Code.Width * SmallestModule]);
+      if not FDesigning and (Module < SmallestModule - 0.001) and (FPages.Warnings.IndexOf(Warning) < 0) then
+        FPages.Warnings.Add(Warning);
+      Top := Top + Size;
+    end;
+    if HasLetters then
+      AddTextLines(Image, nil, TReportRect.Make(Left, Top, Width, Layout.LineHeight), Look, Layout, haCenter, vaTop, 0);
+    var RoleBefore := FRole;
+    FRole := mrPageHeader;
+    Emit(Image, 0, 0);
+    FRole := RoleBefore;
   finally
     Image.Free;
   end;
@@ -2808,7 +2921,7 @@ begin
 end;
 
 function TReportEngine.AddDigits(AImage: TBandImage; AItem: TReportItem; ACell: TReportTableCell;
-  const ABounds: TReportRect; const ALook: TTextLook; const AText: string; AMerged: Boolean): Boolean;
+  const ABounds: TReportRect; const ALook: TTextLook; const AText, ASignAs: string; AMerged: Boolean): Boolean;
 begin
   { the places are the thousands' separators }
   var Letters := Trim(AText).Replace(',', '').Replace(' ', '');
@@ -2846,7 +2959,7 @@ begin
     end;
     if I = 0 then
     begin
-      Placed.Mark.Cell[0].SignAs := ACell.SignAs;
+      Placed.Mark.Cell[0].SignAs := ASignAs;
       Placed.Box[0].SignText := Letters;
     end;
     AImage.Marks[AImage.Marks.Count - 1] := Placed;
@@ -4222,7 +4335,8 @@ begin
         if HasPlaces(Cell) and not FDesigning then
         begin
           var FirstPlace := Image.Marks.Count;
-          if AddDigits(Image, AItem, Cell, Area, Looks[I], Texts[I], Place.RowSpan > 1) then
+          if AddDigits(Image, AItem, Cell, Area, Looks[I], Texts[I],
+            ReportSignedName(Cell, AItem.Rows[Place.Row]), Place.RowSpan > 1) then
           begin
             if IsLink then
             begin
@@ -4246,7 +4360,7 @@ begin
         MarkParts(Image, Parts[I]);
         MarkMerged(Image, Place.RowSpan > 1);
         MarkShrunk(Image, Cell, Texts[I], Indents[I]);
-        MarkSigned(Image, Cell.SignAs);
+        MarkSigned(Image, ReportSignedName(Cell, AItem.Rows[Place.Row]));
         if IsLink then
           MarkTarget(Image, TemplateOf(Cell.Target).Evaluate(Self, ''));
         if HasPlaces(Cell) and FDesigning and (Looks[I].Frame <> []) then
@@ -4399,11 +4513,6 @@ begin
       { the last record goes with it }
       if RowTotal > 0 then
         Ends.Add(Bottom);
-      if AItem.KeepTogether and (GroupEnds.Count > 0) then
-      begin
-        GroupEnds[GroupEnds.Count - 1] := Max(GroupEnds.Last, if RowTotal > Context.RecordCount then 0 else Bottom);
-        Section.GroupEnds := GroupEnds.ToArray;
-      end;
       if (FooterHeight > 0) or (HeightOfKind(rkPageHeader) > 0) or AItem.FillPage or (AItem.RowsPerPage > 0) then
       begin
         Run := TTableRun.Create;
@@ -4422,7 +4531,20 @@ begin
       if HeightOfKind(rkFooter) > 0 then
       begin
         WriteKind(rkFooter, 0);
-        Ends.Add(Bottom);
+        { a total is not left without a row: the last one goes with it, where a page can hold them }
+        var LastBegins := if Ends.Count > 1 then Ends[Ends.Count - 2] else Top + Section.HeaderHeight;
+        if (Ends.Count > 0) and (Bottom - LastBegins + Section.HeaderHeight + FooterHeight <= PageRoom) then
+          Ends[Ends.Count - 1] := Bottom
+        else
+          Ends.Add(Bottom);
+      end;
+      if AItem.KeepTogether and (GroupEnds.Count > 0) then
+      begin
+        var LastBegins := if GroupEnds.Count > 1 then GroupEnds[GroupEnds.Count - 2] else Top + Section.HeaderHeight;
+        if (RowTotal <= Context.RecordCount) and ((Ends.Count = 0) or (Ends.Last <= GroupEnds.Last + FooterHeight + Tolerance) or
+          (Bottom - LastBegins + Section.HeaderHeight + FooterHeight <= PageRoom)) then
+          GroupEnds[GroupEnds.Count - 1] := Max(GroupEnds.Last, Bottom);
+        Section.GroupEnds := GroupEnds.ToArray;
       end;
     end;
     Section.Breaks := Ends.ToArray;
@@ -4954,7 +5076,7 @@ begin
         if not FDesigning then
         begin
           MarkParts(Result, Places[I].Parts);
-          MarkSigned(Result, TextItem.SignAs);
+          MarkSigned(Result, ReportSignedName(TextItem));
           MarkStretch(Result, Places[I].Layout.Stretch);
         end;
       end
@@ -5050,10 +5172,22 @@ begin
   end;
 end;
 
+{ nothing in it grows or shrinks: its height is known without making it, and the functions of a script are not called
+  for a look ahead }
+function TReportEngine.HasFixedHeight(ABand: TReportBand): Boolean;
+begin
+  Result := not ABand.CanShrink;
+  for var Item in ABand.Items do
+    Result := Result and not ((Item is TReportTextItem) and TReportTextItem(Item).CanGrow or
+      (Item is TReportCrossTabItem) or (Item is TReportTableItem) or (Item is TReportFormItem));
+end;
+
 function TReportEngine.BandHeight(ABand: TReportBand): Double;
 begin
   if (ABand = nil) or not Shown(ABand) then
     Exit(0);
+  if HasFixedHeight(ABand) then
+    Exit(ABand.Height);
   var Image := BuildBand(ABand, ColumnWidth(ABand));
   try
     Result := Image.Height;
@@ -5540,6 +5674,9 @@ begin
     end;
   end;
 
+  { the first on the page: nothing has to leave room for it }
+  FSerialHeight := AddSerial;
+  FRow := FRow + FSerialHeight;
   FRole := mrContent;
 
   FFooterHeight := 0;
@@ -5574,6 +5711,8 @@ begin
           Exit;
       end;
 
+  var TitleHeight := FRow - TitleTop;
+
   { a title that took the page (a cover): no header under it, and what follows begins on the next page }
   if (FPages.Count = 1) and (FRow > TitleTop + Tolerance) and (FBottom - FRow < 1) then
   begin
@@ -5598,7 +5737,9 @@ begin
   if (FDocument.SignatureCode = scQrCode) and (FDocument.SignaturePlace in [spTopLeft, spTopCenter, spTopRight]) then
     FRow := Max(FRow, SignatureRoom.Bottom + CodeGap);
   FRole := mrContent;
-  FTop := FRow;
+  { a page without the title has that much more room: what needs it goes there }
+  FTop := FRow - TitleHeight;
+  FPageTop := FTop;
   if FBottom - FTop < 1 then
     raise EReportEngine.Create(SRes(@SReportNoRoom));
 end;
@@ -5725,6 +5866,9 @@ begin
     end
   else if AUpper.Box[0].Layout.LineHeight > 0 then
     Above := EnsureRange(Trunc(Room / AUpper.Box[0].Layout.LineHeight + 0.01), 0, Length(Lines));
+  { two lines at least on either side }
+  if (Above > 2) and (Above = High(Lines)) then
+    Dec(Above);
   AUpper.Box[0].Layout.Lines := Copy(Lines, 0, Above);
   ALower.Box[0].Layout.Lines := Copy(Lines, Above, MaxInt);
   { its parts are as they were laid out }
@@ -5872,6 +6016,10 @@ end;
 function TReportEngine.Cut(AImage: TBandImage; ARoom: Double): TBandImage;
 type
   PBandMark = ^TBandMark;
+const
+  { a table's name: how near above it, and how high at most }
+  NameGap = 4;
+  NameHeight = 14;
 begin
   { A table of many pages is cut once a page, and each cut looked at - and copied - every mark that was left:
     16,000 rows took nine seconds, four times as long for twice the rows. Only the marks that can reach the cut
@@ -5922,7 +6070,9 @@ begin
     for var I := 0 to Reach - 1 do
     begin
       var Mark: PBandMark := @Items[I];
-      if not Mark.Divisible and (Mark.Top < Place - Tolerance) and (Mark.Bottom > Place + Tolerance) then
+      { one that is higher than the page and begins it can be nowhere better: the rest is cut without it }
+      if not Mark.Divisible and (Mark.Top < Place - Tolerance) and (Mark.Bottom > Place + Tolerance) and
+        not (AtTop and (Mark.Top < 1) and (Mark.Bottom - Mark.Top > PageRoom)) then
       begin
         Place := Mark.Top;
         Moved := True;
@@ -5966,6 +6116,40 @@ begin
     if (Place > Section.Top + Tolerance) and (Place <= Section.Top + Section.HeaderHeight + Tolerance) and
       (Section.Top > 1) then
       Place := Section.Top;
+
+  { nor the line that names a table without the table }
+  for var Section in AImage.Sections do
+    if (Section.Top > 1) and (Abs(Place - Section.Top) <= Tolerance) then
+    begin
+      var NameTop := Place;
+      for var I := 0 to Reach - 1 do
+        if (Items[I].Bottom <= Place + Tolerance) and (Items[I].Bottom > Section.Top - NameGap) and
+          (Items[I].Top >= Section.Top - NameHeight) then
+          NameTop := Min(NameTop, Items[I].Top);
+      for var Other in AImage.Sections do
+        if (Other.Bottom <= Section.Top + Tolerance) and (Other.Bottom > NameTop + Tolerance) then
+          NameTop := Place;
+      for var I := 0 to Reach - 1 do
+        if not Items[I].Divisible and (Items[I].Top < NameTop - Tolerance) and (Items[I].Bottom > NameTop + Tolerance) then
+          NameTop := Place;
+      if (NameTop >= 1) or not AtTop then
+        Place := NameTop;
+      Break;
+    end;
+
+  { a row between its lines only where no page can hold it, and with two lines of each cell }
+  if not AtTop then
+    for var I := 0 to Reach - 1 do
+      if (Items[I].Box <> nil) and not Items[I].Box[0].Merged and (Items[I].Top < Place - Tolerance) and
+        (Items[I].Bottom > Place + Tolerance) then
+      begin
+        if Items[I].Bottom - Items[I].Top <= PageRoom then
+          Exit(nil);
+        var Layout := Items[I].Box[0].Layout;
+        if (Length(Layout.Lines) > 1) and
+          (Layout.HeightOf(0) + Layout.HeightOf(1) + 2 * Items[I].Box[0].Padding > Place - Items[I].Top + 0.01) then
+          Exit(nil);
+      end;
   if Place < 1 then
   begin
     { not a line of it fits: all of it on the next page }
@@ -6184,6 +6368,17 @@ begin
   FPages.Outline.Add(Entry);
 end;
 
+{ what is left of a band that was cut has nothing to print: no page is begun for it }
+function IsVoid(AImage: TBandImage): Boolean;
+begin
+  Result := AImage.Sections = nil;
+  for var Mark in AImage.Marks do
+    if Mark.Box <> nil then
+      Result := Result and (Mark.Box[0].Layout.Lines = nil) and (Mark.Box[0].Look.Frame = []) and (Mark.Box[0].Look.Fill = 0)
+    else
+      Result := Result and (Mark.Mark.Kind = rmCell) and ((Mark.Mark.Cell = nil) or (Mark.Mark.Cell[0].Text = ''));
+end;
+
 procedure TReportEngine.PrintBand(ABand: TReportBand);
 begin
   if (ABand = nil) or not Allowed(ABand) then
@@ -6218,6 +6413,11 @@ begin
         NewPage;
         Continue;
       end;
+      if IsVoid(Rest) then
+      begin
+        Rest.Free;
+        Break;
+      end;
       try
         if not IsNoted then
           NoteOutline(ABand);
@@ -6247,6 +6447,345 @@ begin
   end;
 end;
 
+function TReportEngine.PageRoom: Double;
+begin
+  Result := FBottom - FTop;
+end;
+
+{ before any of the functions below, while the contexts are as they print }
+procedure TReportEngine.LookAhead;
+begin
+  FNextRoom := FBottom - FPageTop;
+  if AtTop then
+  begin
+    FNextRoom := PageRoom;
+    Exit;
+  end;
+  for var Context in FContexts do
+  begin
+    if Context.Band = nil then
+      Continue;
+    if Context.HeaderShown then
+      for var Band in Context.Band.Bands do
+        if (Band.Kind = rbDataHeader) and Band.RepeatOnPage then
+          FNextRoom := FNextRoom - BandHeight(Band);
+    for var I := 0 to Context.OpenGroups - 1 do
+      if Context.Groups[I].Header.RepeatOnPage then
+        FNextRoom := FNextRoom - BandHeight(Context.Groups[I].Header);
+  end;
+end;
+
+{ a band's height, or of one that will go on over pages its first piece }
+function TReportEngine.LeadHeight(ABand: TReportBand; ABefore: Double; out AIsPart: Boolean): Double;
+begin
+  AIsPart := False;
+  if (ABand = nil) or not Shown(ABand) then
+    Exit(0);
+  if HasFixedHeight(ABand) and (ABand.Height <= PageRoom) and
+    (not ABand.CanSplit or (ABefore + ABand.Height <= FBottom - FRow + Tolerance)) then
+    Exit(ABand.Height);
+  var Image := BuildBand(ABand, ColumnWidth(ABand));
+  try
+    Result := Image.Height;
+    if (Result <= PageRoom) and (not ABand.CanSplit or (ABefore + Result <= FBottom - FRow + Tolerance)) then
+      Exit;
+
+    var Piece := Result;
+    if Image.Sections <> nil then
+    begin
+      if Image.Sections[0].Breaks <> nil then
+        Piece := Max(Image.Sections[0].Breaks[0], Image.Sections[0].Top + Image.Sections[0].HeaderHeight * 3 + Tolerance);
+    end
+    else if ABand.CanSplit then
+    begin
+      { down to the first place where no line or picture is cut }
+      Piece := 0;
+      for var Mark in Image.Marks do
+        if not Mark.Divisible and ((Piece = 0) or (Mark.Bottom < Piece)) then
+          Piece := Mark.Bottom;
+      var HasGrown := Piece > 0;
+      while HasGrown do
+      begin
+        HasGrown := False;
+        for var Mark in Image.Marks do
+          if not Mark.Divisible and (Mark.Top < Piece - Tolerance) and (Mark.Bottom > Piece + Tolerance) then
+          begin
+            Piece := Mark.Bottom;
+            HasGrown := True;
+          end;
+      end;
+      if Piece = 0 then
+        Piece := Result;
+    end;
+    AIsPart := Piece < Result - Tolerance;
+    Result := Min(Result, Piece);
+  finally
+    Image.Free;
+  end;
+end;
+
+{ What comes right after the current row with no other row between: the totals of the groups that end with it, of the
+  data, of the rows it belongs to, the summary. From the group ALevel outwards; AIsFilled: the empty rows are there }
+function TReportEngine.ClosingHeight(ABefore: Double; ALevel: Integer; AIsFilled: Boolean): Double;
+var
+  Total: Double;
+
+  { False: no more after it }
+  function Take(ABand: TReportBand): Boolean;
+  begin
+    var IsPart: Boolean;
+    var Height := LeadHeight(ABand, ABefore + Total, IsPart);
+    Result := ABefore + Total + Height <= FNextRoom + Tolerance;
+    if Result then
+      Total := Total + Height;
+    Result := Result and not IsPart;
+  end;
+
+  { its totals, with the context as they are printed in; False: something else follows it, or no room }
+  function TakeContext(AContext: TRowContext; AGroup: Integer; AIsDone: Boolean): Boolean;
+  begin
+    Result := False;
+    for var I := AGroup downto 0 do
+    begin
+      if AContext.Groups[I].Last <> AContext.Current then
+        Exit;
+      AContext.OpenGroups := I + 1;
+      if not Take(AContext.Groups[I].Footer) then
+        Exit;
+    end;
+    if not AIsDone and ((AContext.Current < High(AContext.Rows)) or (AContext.Band.MinRows > Length(AContext.Rows))) then
+      Exit;
+
+    AContext.OpenGroups := 0;
+    AContext.Current := Max(High(AContext.Rows), 0);
+    for var Child in AContext.Band.Bands do
+      if (Child.Kind = rbDataFooter) and not Take(Child) then
+        Exit;
+
+    { other rows beside these }
+    var IsAfter := False;
+    for var Band in (if AContext.Band.Parent = nil then FDocument.Bands else AContext.Band.Parent.Bands) do
+      if Band = AContext.Band then
+        IsAfter := True
+      else if IsAfter and (Band.Kind = rbData) then
+        Exit;
+    Result := True;
+  end;
+
+begin
+  Total := 0;
+  var Before := FContexts;
+  try
+    for var I := High(Before) downto 0 do
+    begin
+      FContexts := Copy(Before, 0, I + 1);
+      var Context := Before[I];
+      if Context.Band = nil then
+        Exit(Total);
+      var OpenBefore := Context.OpenGroups;
+      var CurrentBefore := Context.Current;
+      var BlankBefore := Context.Blank;
+      Context.Blank := False;
+      try
+        if not TakeContext(Context, if I = High(Before) then ALevel else High(Context.Groups),
+          AIsFilled and (I = High(Before))) then
+          Exit(Total);
+      finally
+        Context.OpenGroups := OpenBefore;
+        Context.Current := CurrentBefore;
+        Context.Blank := BlankBefore;
+      end;
+    end;
+
+    FContexts := nil;
+    for var Band in FDocument.Bands do
+      if (Band.Kind = rbSummary) and (Band.NewPage or not Take(Band)) then
+        Break;
+    Result := Total;
+  finally
+    FContexts := Before;
+  end;
+end;
+
+{ of the rows from the current one to ALast, which are beside each other }
+function TReportEngine.LineHeight(AContext: TRowContext; ALast: Integer): Double;
+begin
+  var Place := AContext.Current;
+  Result := 0;
+  for var I := Place to ALast do
+  begin
+    AContext.Current := I;
+    Result := Max(Result, BandHeight(AContext.Band));
+  end;
+  AContext.Current := Place;
+end;
+
+{ the current row with the first of the rows below it, or with the totals it ends }
+function TReportEngine.RowNeed(AContext: TRowContext; ABefore: Double): Double;
+begin
+  if AContext.Band.ColumnCount > 1 then
+  begin
+    { those beside each other; the last of them with the totals }
+    var Inner := High(AContext.Groups);
+    var LastRow := if Inner >= 0 then AContext.Groups[Inner].Last else High(AContext.Rows);
+    Result := LineHeight(AContext, Min(LastRow, AContext.Current + AContext.Band.ColumnCount - 1));
+    if LastRow - AContext.Current < AContext.Band.ColumnCount then
+    begin
+      var Place := AContext.Current;
+      AContext.Current := LastRow;
+      Result := Result + ClosingHeight(ABefore + Result, Inner, False);
+      AContext.Current := Place;
+    end;
+    Exit;
+  end;
+
+  var IsPart: Boolean;
+  Result := LeadHeight(AContext.Band, ABefore, IsPart);
+  if IsPart then
+    Exit;
+  for var Child in AContext.Band.Bands do
+    if Child.Kind = rbData then
+    begin
+      var Below := DataNeed(Child, ABefore + Result);
+      if Below < 0 then
+        Continue;
+      if ABefore + Result + Below <= FNextRoom + Tolerance then
+        Result := Result + Below;
+      Exit;
+    end;
+  Result := Result + ClosingHeight(ABefore + Result, High(AContext.Groups), False);
+end;
+
+{ the headers of a data band, of the groups its first row begins, and that row }
+function TReportEngine.StartNeed(AContext: TRowContext; ABefore: Double): Double;
+begin
+  var GroupsBefore := Copy(AContext.Groups);
+  var OpenBefore := AContext.OpenGroups;
+  Result := 0;
+  try
+    AContext.OpenGroups := 0;
+    for var Child in AContext.Band.Bands do
+      if Child.Kind = rbDataHeader then
+        Result := Result + BandHeight(Child);
+
+    { within its groups, as it will be printed }
+    var InnerLast := High(AContext.Rows);
+    for var I := 0 to High(AContext.Groups) do
+    begin
+      AContext.OpenGroups := I;
+      InnerLast := GroupEnd(AContext, I, 0, InnerLast);
+      AContext.Groups[I].First := 0;
+      AContext.Groups[I].Last := InnerLast;
+    end;
+    var Whole: Double := 0;
+    if (AContext.Groups <> nil) and AContext.Groups[0].Header.KeepTogether then
+    begin
+      AContext.OpenGroups := 0;
+      Whole := Result + MeasureSpan(AContext, 0, 0, AContext.Groups[0].Last);
+      if ABefore + Whole > FNextRoom then
+        Whole := 0
+      else
+      begin
+        { and with what comes after it, as PrintSpan asks }
+        AContext.Current := AContext.Groups[0].Last;
+        Whole := Whole + ClosingHeight(ABefore + Whole, -1, False);
+        AContext.Current := 0;
+      end;
+    end;
+    for var I := 0 to High(AContext.Groups) do
+    begin
+      AContext.OpenGroups := I;
+      Result := Result + BandHeight(AContext.Groups[I].Header);
+    end;
+    AContext.OpenGroups := Length(AContext.Groups);
+    Result := Max(Result + RowNeed(AContext, ABefore + Result), Whole);
+  finally
+    AContext.OpenGroups := OpenBefore;
+    AContext.Groups := GroupsBefore;
+  end;
+end;
+
+{ of the rows below the current one; -1: there is nothing to print }
+function TReportEngine.DataNeed(ABand: TReportBand; ABefore: Double): Double;
+begin
+  var Context := NewContext(ABand, TableOf(ABand.Table, ABand));
+  var Before := FContexts;
+  try
+    SelectRows(Context, ABand.Link, ABand.Filter, ABand.Sort);
+    var HasEmpty := ABand.PrintIfEmpty or (ABand.MinRows > 0) or ABand.FillPage;
+    if (Context.Rows = nil) and not HasEmpty then
+      Exit(-1);
+    if ABand.NewPage or (Context.Rows = nil) then
+      Exit(0);
+    FindGroups(Context);
+    Push(Context);
+    Result := StartNeed(Context, ABefore);
+  finally
+    FContexts := Before;
+    Context.Free;
+  end;
+end;
+
+{ its place is settled: the first of a group or of the data has been looked at with its header, a group that is kept
+  together as a whole; one that has no room here goes to the next page anyway }
+function TReportEngine.IsPlaced(AContext: TRowContext): Boolean;
+begin
+  var Inner := High(AContext.Groups);
+  Result := AContext.Blank or AtTop or
+    (AContext.Current = (if Inner >= 0 then AContext.Groups[Inner].First else 0)) or
+    not AContext.Band.CanSplit and HasFixedHeight(AContext.Band) and
+    (AContext.Band.Height > FBottom - FRow + Tolerance);
+  for var Context in FContexts do
+    for var Group in Context.Groups do
+      Result := Result or Group.IsWhole;
+end;
+
+{ the row and every total there may be after it have room here, all of them of a height that is known: nothing has to be
+  asked, not even whether they are shown }
+function TReportEngine.SurelyFits(AContext: TRowContext): Boolean;
+begin
+  var Total: Double := AContext.Band.Height;
+  Result := HasFixedHeight(AContext.Band);
+  for var Context in FContexts do
+    if Context.Band <> nil then
+      for var Child in Context.Band.Bands do
+        if Child.Kind in [rbGroupFooter, rbDataFooter] then
+        begin
+          Total := Total + Child.Height;
+          Result := Result and HasFixedHeight(Child);
+        end
+        else if (Child.Kind = rbData) and (Context = AContext) then
+          Result := False;
+  for var Band in FDocument.Bands do
+    if Band.Kind = rbSummary then
+    begin
+      Total := Total + Band.Height;
+      Result := Result and HasFixedHeight(Band);
+    end;
+  Result := Result and (Total <= FBottom - FRow + Tolerance);
+end;
+
+{ A row that would be the last on the page while what belongs to it is on the next goes there with it }
+procedure TReportEngine.KeepRow(AContext: TRowContext);
+begin
+  if IsPlaced(AContext) then
+    Exit;
+
+  var Inner := High(AContext.Groups);
+  var IsAsked := AContext.Current = (if Inner >= 0 then AContext.Groups[Inner].Last else High(AContext.Rows));
+  var HasBelow := False;
+  for var Child in AContext.Band.Bands do
+    HasBelow := HasBelow or (Child.Kind = rbData);
+  if not IsAsked and not HasBelow or SurelyFits(AContext) then
+    Exit;
+  LookAhead;
+  if not HasBelow and (ClosingHeight(0, Inner, False) = 0) then
+    Exit;
+  var Needed := RowNeed(AContext, 0);
+  if (Needed > FBottom - FRow + Tolerance) and (Needed <= FNextRoom + Tolerance) then
+    NewPage;
+end;
+
 procedure TReportEngine.PrintRow(AContext: TRowContext);
 begin
   var Band := AContext.Band;
@@ -6255,6 +6794,20 @@ begin
     if Allowed(Band) then
     begin
       var Width := ColumnWidth(Band);
+      { the last ones beside each other, with the totals under them }
+      if (FColumn = 0) and not IsPlaced(AContext) then
+      begin
+        var Inner := High(AContext.Groups);
+        var LastRow := if Inner >= 0 then AContext.Groups[Inner].Last else High(AContext.Rows);
+        if (LastRow - AContext.Current < Band.ColumnCount) and not SurelyFits(AContext) then
+        begin
+          LookAhead;
+          var Needed := RowNeed(AContext, 0);
+          if (Needed > FBottom - FRow + Tolerance) and (Needed <= FNextRoom + Tolerance) then
+            NewPage;
+        end;
+      end;
+
       var Image := BuildBand(Band, Width);
       try
         if (Image.Height > FBottom - FRow + Tolerance) and not (AtTop and (FColumn = 0)) then
@@ -6271,6 +6824,11 @@ begin
         while Image.Height > FBottom - FRow + Tolerance do
         begin
           var Rest := Cut(Image, FBottom - FRow);
+          if IsVoid(Rest) then
+          begin
+            Rest.Free;
+            Break;
+          end;
           try
             Emit(Image, FDocument.MarginLeft, FRow);
             if not IsNoted then
@@ -6298,7 +6856,10 @@ begin
     end;
   end
   else
+  begin
+    KeepRow(AContext);
     PrintBand(Band);
+  end;
 
   if AContext.Blank then
     Exit;
@@ -6400,6 +6961,11 @@ begin
     AContext.Groups[ALevel].First := First;
     AContext.Groups[ALevel].Last := Last;
     var Header := AContext.Groups[ALevel].Header;
+    LookAhead;
+    var Whole: Double := 0;
+    if Header.KeepTogether then
+      Whole := MeasureSpan(AContext, ALevel, First, Last);
+    AContext.Groups[ALevel].IsWhole := Header.KeepTogether and (Whole <= FNextRoom + Tolerance);
 
     if Header.NewPage and (First > 0) and not AtTop then
       NewPage
@@ -6407,9 +6973,14 @@ begin
     begin
       { the whole group on one page when asked; its header with the first row always }
       var Needed: Double := 0;
-      if Header.KeepTogether then
-        Needed := MeasureSpan(AContext, ALevel, First, Last);
-      if (Needed = 0) or (Needed > FBottom - FTop) then
+      if AContext.Groups[ALevel].IsWhole then
+      begin
+        { and with the totals that come after it }
+        AContext.Current := Last;
+        Needed := Whole + ClosingHeight(Whole, ALevel - 1, False);
+        AContext.Current := First;
+      end
+      else
       begin
         { the groups as they will be when each band is printed: their totals may be in it }
         Needed := BandHeight(Header);
@@ -6423,8 +6994,11 @@ begin
           Needed := Needed + BandHeight(AContext.Groups[Inner].Header);
         end;
         AContext.OpenGroups := Length(AContext.Groups);
-        Needed := Needed + BandHeight(AContext.Band);
+        Needed := Needed + RowNeed(AContext, Needed);
         AContext.OpenGroups := ALevel;
+        { no page holds both: the header where it is }
+        if Needed > FNextRoom + Tolerance then
+          Needed := BandHeight(Header);
       end;
       if Needed > FBottom - FRow + Tolerance then
         NewPage;
@@ -6453,17 +7027,21 @@ begin
   if (Missing <= 0) and not Band.FillPage then
     Exit;
 
-  var FooterHeight: Double := 0;
-  for var Child in Band.Bands do
-    if Child.Kind = rbDataFooter then
-      FooterHeight := FooterHeight + BandHeight(Child);
-
   var Place := AContext.Current;
   AContext.Blank := True;
   try
     AContext.Current := Length(AContext.Rows);
     while Missing > 0 do
     begin
+      { the last one with the totals }
+      if (Missing = 1) and not Band.FillPage and (Band.ColumnCount <= 1) and not AtTop then
+      begin
+        LookAhead;
+        var Needed := BandHeight(Band);
+        Needed := Needed + ClosingHeight(Needed, -1, True);
+        if (Needed > FBottom - FRow + Tolerance) and (Needed <= FNextRoom + Tolerance) then
+          NewPage;
+      end;
       PrintRow(AContext);
       AContext.Current := AContext.Current + 1;
       Dec(Missing);
@@ -6472,6 +7050,9 @@ begin
     if Band.FillPage then
     begin
       var RowHeight := Max(BandHeight(Band), 1);
+      { room for all that comes after them: not a page for a total alone }
+      LookAhead;
+      var FooterHeight := ClosingHeight(RowHeight, -1, True);
       while FRow + RowHeight + FooterHeight <= FBottom + Tolerance do
       begin
         PrintRow(AContext);
@@ -6514,24 +7095,9 @@ begin
     { the headers with the first row }
     if not AtTop and (Context.Rows <> nil) then
     begin
-      { the first row within its groups, as it will be printed }
-      var GroupsBefore := Copy(Context.Groups);
-      var InnerLast := High(Context.Rows);
-      for var I := 0 to High(Context.Groups) do
-      begin
-        Context.OpenGroups := I;
-        InnerLast := GroupEnd(Context, I, 0, InnerLast);
-        Context.Groups[I].First := 0;
-        Context.Groups[I].Last := InnerLast;
-      end;
-      Context.OpenGroups := Length(Context.Groups);
-      var Needed := BandHeight(ABand);
-      Context.OpenGroups := 0;
-      Context.Groups := GroupsBefore;
-      for var Child in ABand.Bands do
-        if Child.Kind = rbDataHeader then
-          Needed := Needed + BandHeight(Child);
-      if (Needed > FBottom - FRow + Tolerance) and (Needed <= FBottom - FTop) then
+      LookAhead;
+      var Needed := StartNeed(Context, 0);
+      if (Needed > FBottom - FRow + Tolerance) and (Needed <= FNextRoom + Tolerance) then
         NewPage;
     end;
     for var Child in ABand.Bands do
@@ -6602,7 +7168,13 @@ begin
     FContexts := nil;
     FDocument.GetPageSize(FPageWidth, FPageHeight);
     FDocument.VisitBands(DesignBand);
-    { after the bands a page of the paper with the signed code alone }
+    { after the bands a page of the paper with the number's code alone, then one with the signed code }
+    if FDocument.SerialCode <> ecNone then
+    begin
+      FPage := TReportPage.Create(FPageWidth, FPageHeight);
+      FPages.Pages.Add(FPage);
+      FSerialHeight := AddSerial;
+    end;
     if FDocument.SignatureCode <> scNone then
     begin
       FPage := TReportPage.Create(FPageWidth, FPageHeight);

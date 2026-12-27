@@ -16,7 +16,7 @@ type
     Text: string;
     { at 96 dots an inch }
     Width, Height: Double;
-    { the elements in it that are not drawn, 'text, style' }
+    { the elements in it that are not drawn, 'filter, textPath' }
     Missing: string;
   end;
 
@@ -33,6 +33,7 @@ implementation
 uses
   System.Classes,
   System.ImageFiles,
+  System.Svg,
   Winapi.Windows,
   Winapi.ActiveX,
   Winapi.Wincodec;
@@ -167,40 +168,7 @@ begin
     Result := 0;
 end;
 
-function HasElement(const AText, AName: string): Boolean;
-begin
-  var Place := Pos('<' + AName, AText);
-  while Place > 0 do
-  begin
-    var After := Place + Length(AName) + 1;
-    if (After <= Length(AText)) and CharInSet(AText[After], Blanks + ['>', '/']) then
-      Exit(True);
-    Place := Pos('<' + AName, AText, After);
-  end;
-  Result := False;
-end;
-
-{ <use href="#a"/>: Direct2D knows xlink:href only }
-function HasPlainLink(const AText: string): Boolean;
-begin
-  var Place := Pos(' href=', AText);
-  while Place > 0 do
-  begin
-    var Start := Place;
-    while (Start > 1) and (AText[Start] <> '<') do
-      Dec(Start);
-    { an <a> is a link to somewhere else }
-    if Copy(AText, Start, 3) <> '<a ' then
-      Exit(True);
-    Place := Pos(' href=', AText, Place + 1);
-  end;
-  Result := False;
-end;
-
 function ReadReportSvg(const ABytes: TBytes; out ASvg: TReportSvg): Boolean;
-const
-  { Direct2D leaves these out }
-  NotDrawn: array[0..7] of string = ('text', 'style', 'symbol', 'filter', 'mask', 'pattern', 'marker', 'foreignObject');
 begin
   Result := False;
   ASvg := Default(TReportSvg);
@@ -296,11 +264,7 @@ begin
   ASvg.Text := Copy(Text, 1, Start + 3) + Others + ' viewBox="' + Box + '"' + (if Tag.EndsWith('/') then '/' else '') +
     Copy(Text, Finish, MaxInt);
 
-  for var Name in NotDrawn do
-    if HasElement(ASvg.Text, Name) then
-      ASvg.Missing := ASvg.Missing + (if ASvg.Missing = '' then '' else ', ') + Name;
-  if HasPlainLink(ASvg.Text) then
-    ASvg.Missing := ASvg.Missing + (if ASvg.Missing = '' then '' else ', ') + 'href';
+  ASvg.Missing := string.Join(', ', SvgNotDrawn(ASvg.Text));
   Result := True;
 end;
 {$ENDREGION}

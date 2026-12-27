@@ -284,7 +284,7 @@ A `stamp` item presses a seal on a name. The text under the ink shows, the ink i
 
 ## Signed codes
 
-Values such as a number, a name or an amount go into a QR code or a PDF417 with the issuer's signature, and whoever has the public key can tell that they are as issued. Give the text items and table cells to be signed a name with `signAs`, and choose the code with the report's `signatureCode`.
+Values such as a number, a name or an amount go into a QR code or a PDF417 with the issuer's signature, and whoever has the public key can tell that they are as issued. Turn on `signed` of the text items and table cells to be signed, and choose the code with the report's `signatureCode`. The code takes its place at the foot of the page by itself and is there on paper only.
 
 ```json
 {"report": 1, "signatureCode": "qrCode", "signaturePlace": "bottomLeft",
@@ -300,6 +300,11 @@ Values such as a number, a name or an amount go into a QR code or a PDF417 with 
 | `signatureLeft`, `signatureTop` | With `custom`: from the paper's corner, in mm. No room is kept free for it then |
 | `signatureSize` | The side of a QR code, the height of a PDF417, in mm. 0: 30 and 14 |
 | `signatureAddress` | The address of the web page that checks. May be empty |
+| `signatureOn` | Where the code is seen: `["print"]` unless set. For documents issued as PDF write `["print", "export"]` |
+
+A preview or a PDF without the code leaves its room free, so the pages end where the printed ones do.
+
+`signAs` is the name of a value. Without one it is the text of the cell to its left in a table (`Name`), elsewhere the name of the field in the text. An item with `signAs` is in the code even when `signed` is off.
 
 The code holds the text just as that page printed it. When certificates of many people are printed at once, each page signs its own. Different texts under one name on a page get numbers, such as `Amount 2`; a page with nothing to sign has no code. The body is shorter by the room of the code.
 
@@ -338,6 +343,24 @@ SaveReportSignaturePage('check.html', 'Hanbit certificates', [PublicKey, OldPubl
 
 Put the file at an https address; at an http one browsers block the check. The code on a forged paper may lead to a forged page, so say on your web site which address checks your documents. After an update of lumi, make the page again and upload it.
 
+## Number barcode
+
+Prints the document's number as a barcode at the top of each page. No item is placed: the report's properties are enough.
+
+```json
+{"report": 1, "serialCode": "code128", "serialNumber": "[no]", "bands": []}
+```
+
+| Property of the report | Meaning |
+|---|---|
+| `serialCode` | `none`, `code128`, `code39`, `qrCode`, `dataMatrix` |
+| `serialNumber` | The number. It may have expressions, such as `No-[no]` |
+| `serialPlace` | `left`, `center`, `right` (the default) |
+| `serialSize` | The height of the bars or the side of a square code, in mm. 0: 8 and 15 |
+| `serialText` | The number in letters under the code. On unless set |
+
+The body begins under the code, so nothing is over it. The number is read from the row the page begins with. `code39` and `code128` hold no Korean letters: a number a code can not hold is printed in letters only and noted in `Pages.Warnings`.
+
 ## Darkness
 
 The printer dialog's **Darkness** goes from 50% (lighter) to 150% (darker). `InkLevel` is where it begins, and the preview shows it too.
@@ -372,7 +395,7 @@ With the picture of a preprinted form set like this, only the values go on the p
 
 PNG, JPEG, GIF and BMP pictures are used as they are. Others that Windows can read, such as WebP, TIFF and icons, become PNG. One that cannot be read is left out, and the result's `Warnings` names the item and the kind of the picture.
 
-An SVG is drawn for the size it is printed at, 600 dots an inch, so a large one is not coarse. It needs a program that uses `Vcl.Report`. The elements `text`, `style` (CSS), `symbol`, `filter`, `mask`, `pattern` and `marker`, and an `href` without `xlink:`, are not drawn; `Warnings` names those that are missing. Save a logo with its letters as outlines and its colors as attributes (`fill="..."`).
+An SVG is drawn for the size it is printed at, 600 dots an inch, so a large one is not coarse. It needs a program that uses `Vcl.Report`. `Warnings` names the elements that can not be drawn, such as `filter` and `textPath`. See [SVG](svg.md) for what is drawn.
 
 ## Shared forms
 
@@ -853,6 +876,18 @@ TFile.WriteAllText('lumireport.xsd', ReportXmlSchema, TEncoding.UTF8);
 The examples elsewhere on this page are the same content written as JSON: the keys are the names of the XML attributes and elements, and a template in JSON is still read. A file whose name ends in `.json` is saved as JSON.
 
 An unknown property or a wrong value is reported with its place (`bands[1].items[0].text`). **Check template** in the designer checks the field names as well.
+
+## Where pages end
+
+These are not parted at the end of a page, without anything to set:
+
+- The headers of the data and of a group are on the page of the first row. A row with rows below it is with the first of those.
+- The footers of a group and of the data and the `summary` band are on the page of the last row: no page has a total alone.
+- A text of several lines leaves two lines or more on either side. One of up to three lines is not divided.
+- Letters, pictures and barcodes are not cut through. Only those higher than a page are.
+- No line begins with a closing bracket or a full stop, or ends with an opening bracket or a currency sign. A number that fits on a line is not divided.
+
+What does not fit on one page together is kept together as far as it does. To keep a whole group on one page turn on its header's `keepTogether`. `newPage` comes before these rules.
 
 ## Limits
 
