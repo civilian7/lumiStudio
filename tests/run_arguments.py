@@ -61,6 +61,10 @@ for words, says in [
         (['test', '--fxi'], ['no option --fxi']),
         (['tests', '--shufle'], ['no option --shufle', 'did you mean --shuffle?']),
         (['package', '--dists'], ['no option --dists', 'did you mean --dist?']),
+        (['imprts', '.'], ['no command imprts', 'did you mean imports?']),
+        (['imports'], ['something is missing']),
+        (['imports', '.', 'other'], ['too much: other']),
+        (['imports', '.', '--json'], ['no option --json']),
         (['client', '--ouput=x'], ['no option --ouput=x']),
         (['lint', '--check'], ['no option --check']),
         (['format', '--chek'], ['no option --chek', 'did you mean --check?']),
@@ -95,6 +99,11 @@ check(code == 2 and text == everything, 'lumi alone: the same, an error', code)
 for words in (['help', 'lib'], ['lib', '--help'], ['lib', 'help'], ['lib', 'add', '-h'], ['lib', '--all', '/?']):
     code, text = lumi(*words)
     check(code == 0 and 'lumi lib list' in text and 'lumi build' not in text, 'lumi ' + ' '.join(words), (code, text))
+
+code, text = lumi('help', 'imports')
+check(code == 0 and text.splitlines()[1:] == ['  lumi imports <folder>'], 'lumi help imports', (code, text))
+code, text = lumi('imports', 'gone')
+check(code == 2 and 'no folder gone' in text, 'lumi imports: a folder that is not there', (code, text))
 
 # ---- lumi lib list ----
 before = ADDED.read_bytes() if ADDED.exists() else None

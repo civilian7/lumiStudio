@@ -9165,9 +9165,10 @@ end;
   there are any. tools\installer\stage.ps1 checks what goes into the installer with it }
 procedure ImportsCommand;
 begin
-  if (ParamCount <> 2) or not DirectoryExists(ParamStr(2)) then
+  { how many words is looked at in LumiArguments }
+  if not DirectoryExists(ParamStr(2)) then
   begin
-    WriteLn('usage: lumi imports <folder>');
+    WriteLn('lumi imports: no folder ' + ParamStr(2));
     Halt(2);
   end;
   var Problems := FolderProblems(ExpandFileName(ParamStr(2)));

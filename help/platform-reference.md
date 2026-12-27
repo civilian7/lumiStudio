@@ -37,6 +37,8 @@ bin\lumi package <project> [--config=name] [--check] [--eject] [--dist]
                                    build, gather out\dist, sign, make the Inno Setup installer (Installers below)
                                    (--dist: out\dist alone, signed, no installer: for another packer, such as
                                    the launcher's publish.ps1)
+bin\lumi imports <folder>          what the programs and libraries there need that a clean Windows does not have (Installers
+                                   below); exit 1 when there is any
 bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    the application's user manual, HTML in the program's data\manual and Markdown in
                                    out\manual (The user's manual below; --no-html: the Markdown alone;
