@@ -160,7 +160,9 @@ the items of a menu bar it has no effect. There is no `Handle`: a menu here is n
 
 A label that overrides `DoDrawText` is drawn and measured by it, with GDI on `Canvas`; it is called twice for a paint (on
 black and on white, which tells what is transparent). `GetLabelText` gives another text than `Caption`. A `TTabControl`
-with `OwnerDraw` calls `OnDrawTab` (or a handler of `CN_DRAWITEM`) for each tab; `TPageControl` has no such event.
+and a `TPageControl` with `OwnerDraw` call `OnDrawTab` (or a handler of `CN_DRAWITEM`) for each tab;
+`(Control as TPageControl).Pages[TabIndex].Caption` is its text. The event that draws a page's tab with Direct2D is
+`OnPaintTab`.
 
 Reading `Handle` of any `Canvas` puts its changed font, brush and pen on the device context, so
 `DrawText(Canvas.Handle, ...)` draws with them.

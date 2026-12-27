@@ -471,7 +471,7 @@ EDITORS = {
                  ('Vcl.Designer.Editors', 'TListItemsEditor', 'Vcl.CheckControls', 'TRadioButtonGroup'),
                  ('Vcl.Designer.Editors', 'TListItemsEditor', 'Vcl.ValEdit', 'TValueListEditor'),
                  ('Vcl.Designer.Editors', 'TListItemsEditor', 'Vcl.GlobalHotKeys', 'TGlobalHotKeys'),
-                 ('Vcl.Designer.Editors', 'TTabsEditor', 'Vcl.TabControl', 'TCustomTabControl'),
+                 ('Vcl.Designer.Editors', 'TTabsEditor', 'Vcl.TabControl', 'TTabControl'),
                  ('Vcl.Designer.Editors', 'TMenuItemsEditor', 'Vcl.Bar', 'TMenuBar'),
                  ('Vcl.Designer.Editors', 'TMenuItemsEditor', 'Vcl.Bar', 'TPopupMenu'),
                  ('Vcl.GridPanel.Design', 'TGridPanelEditor', 'Vcl.GridPanel', 'TCustomGridPanel'),

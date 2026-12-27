@@ -246,7 +246,7 @@ begin
   RegisterComponentEditor(Vcl.CheckControls.TRadioButtonGroup, Vcl.Designer.Editors.TListItemsEditor);
   RegisterComponentEditor(Vcl.ValEdit.TValueListEditor, Vcl.Designer.Editors.TListItemsEditor);
   RegisterComponentEditor(Vcl.GlobalHotKeys.TGlobalHotKeys, Vcl.Designer.Editors.TListItemsEditor);
-  RegisterComponentEditor(Vcl.TabControl.TCustomTabControl, Vcl.Designer.Editors.TTabsEditor);
+  RegisterComponentEditor(Vcl.TabControl.TTabControl, Vcl.Designer.Editors.TTabsEditor);
   RegisterComponentEditor(Vcl.Bar.TMenuBar, Vcl.Designer.Editors.TMenuItemsEditor);
   RegisterComponentEditor(Vcl.Bar.TPopupMenu, Vcl.Designer.Editors.TMenuItemsEditor);
   RegisterComponentEditor(Vcl.GridPanel.TCustomGridPanel, Vcl.GridPanel.Design.TGridPanelEditor);

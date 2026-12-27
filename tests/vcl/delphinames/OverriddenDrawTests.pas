@@ -18,6 +18,7 @@ uses
   Vcl.Controls,
   Vcl.Labels,
   Vcl.Panel,
+  Vcl.PageControl,
   Vcl.TabControl,
   Vcl.GridPanel,
   Vcl.Workbench,
@@ -29,6 +30,7 @@ type
   private
     FForm: TForm;
     FTabs: string;
+    procedure DrawPageTab(Control: TCustomTabControl; TabIndex: Integer; const Rect: TRect; Active: Boolean);
     procedure DrawTab(Control: TCustomTabControl; TabIndex: Integer; const Rect: TRect; Active: Boolean);
     { the points of AControl, painted on yellow, that are AColor }
     function Points(AControl: TCustomWinControl; AColor: TColor): Integer;
@@ -58,6 +60,9 @@ type
     procedure ControlList_IsTold;
     { CM_CONTROLCHANGE was sent by nobody: these two never heard of a child put in while designing (2026-12-27) }
     procedure GridPanel_FollowsItsChildren;
+    { TPageControl had another OnDrawTab and another ancestor (2026-12-27) }
+    procedure PageTabs_AreDrawnByTheApplication;
+    procedure PageControl_KeepsItsTabs;
     procedure Workbench_FollowsItsPanels;
   end;
 
@@ -109,6 +114,8 @@ type
     procedure Paint; override;
     function PaintsWithGdi: Boolean; override;
   end;
+
+  TPagesAccess = class(TPageControl);
 
   TDesigned = class(TForm)
   public
@@ -533,6 +540,76 @@ begin
   FTabs := FTabs + IntToStr(TabIndex) + (if Active then '*' else ' ');
   Control.Canvas.Brush.Color := if Active then clRed else clBlue;
   Control.Canvas.FillRect(Rect);
+end;
+
+procedure TOverriddenDrawTests.DrawPageTab(Control: TCustomTabControl; TabIndex: Integer; const Rect: TRect; Active: Boolean);
+begin
+  FTabs := FTabs + (Control as TPageControl).Pages[TabIndex].Caption + (if Active then '*' else ' ');
+  Control.Canvas.Brush.Color := if Active then clRed else clBlue;
+  Control.Canvas.FillRect(Rect);
+end;
+
+procedure TOverriddenDrawTests.PageTabs_AreDrawnByTheApplication;
+begin
+  var Pages := TPageControl.Create(FForm);
+  Pages.Parent := FForm;
+  Pages.SetBounds(0, 0, 400, 300);
+  Pages.AddTab('one');
+  Pages.AddTab('two');
+  Pages.AddTab('three');
+  Pages.ActiveTabIndex := 1;
+  Pages.OnDrawTab := DrawPageTab;
+  Chk.AreEqual(0, Points(Pages, clRed), 'not asked without OwnerDraw');
+  Chk.AreEqual('', FTabs, 'none');
+
+  Pages.OwnerDraw := True;
+  for var Position in [tpTop, tpBottom, tpLeft, tpRight] do
+  begin
+    Pages.TabPosition := Position;
+    FTabs := '';
+    var Area := Pages.TabRect(1);
+    Chk.IsTrue(Pages.TabAtPos(Area.CenterPoint.X, Area.CenterPoint.Y) = 1, 'where it is hit');
+    Chk.AreEqual(Area.Width * Area.Height, Points(Pages, clRed), 'the active tab');
+    Chk.AreEqual('one two*three ', FTabs, 'each once');
+  end;
+
+  { those scrolled away are cut off at the area of the tabs }
+  Pages.TabPosition := tpTop;
+  for var I := 4 to 30 do
+    Pages.AddTab('more tabs ' + IntToStr(I));
+  Pages.ActiveTabIndex := 0;
+  Chk.IsTrue(Points(Pages, clBlue) <= Pages.TabsAreaWidth * Pages.TabBarTotalHeight, 'only among the tabs');
+end;
+
+procedure TOverriddenDrawTests.PageControl_KeepsItsTabs;
+begin
+  Chk.IsTrue(TPageControl.InheritsFrom(TCustomTabControl) and TTabControl.InheritsFrom(TCustomTabControl), 'one ancestor');
+  var Pages := TPageControl.Create(FForm);
+  Chk.AreEqual(400, Pages.Width, 'its own size');
+  Pages.Parent := FForm;
+  Pages.SetBounds(0, 0, 400, 300);
+  Pages.AddTab('one');
+  Pages.AddTab('two');
+  Pages.ActiveTabIndex := 0;
+  Chk.AreEqual(Pages.TabBarTotalHeight, Pages.Pages[0].Top, 'the page begins right below the tabs');
+  Chk.AreEqual(400, Pages.Pages[0].Width, 'and is as wide');
+  var Second := Pages.TabRect(1).CenterPoint;
+  TPagesAccess(Pages).MouseDown(mbLeft, [ssLeft], Second.X, Second.Y);
+  TPagesAccess(Pages).MouseUp(mbLeft, [], Second.X, Second.Y);
+  Chk.AreEqual(1, Pages.ActiveTabIndex, 'a click');
+  Pages.Perform(CM_MOUSELEAVE, 0, 0);
+  var Key: Word := VK_LEFT;
+  TPagesAccess(Pages).KeyDown(Key, []);
+  Chk.AreEqual(0, Pages.ActiveTabIndex, 'a key moves one tab');
+
+  { the border every bordered control has: the tab control has it now too }
+  var Tabs := TTabControl.Create(FForm);
+  Tabs.Parent := FForm;
+  Tabs.SetBounds(0, 0, 100, 60);
+  Tabs.Border.Color := clRed;
+  Chk.AreEqual(0, Points(Tabs, clRed), 'none until asked for');
+  Tabs.Border.Visible := True;
+  Chk.IsTrue(Points(Tabs, clRed) > 200, 'drawn');
 end;
 
 procedure TOverriddenDrawTests.Tabs_AreDrawnByTheApplication;

@@ -34,6 +34,7 @@ uses
   Vcl.ImgList,
   Vcl.Panel,
   Vcl.ScrollController,
+  Vcl.TabControl,
   Vcl.TabDocument,
   Vcl.Themes,
   Vcl.UIAProvider;
@@ -606,7 +607,7 @@ type
   ///   범용 페이지 컨트롤. 탭 관리와 확장 가능한 우측 도구모음을 제공합니다.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
-  TPageControl = class(TBorderedControl, IAccessibleControl, IRevealHost, ITabMessageTarget)
+  TPageControl = class(TCustomTabControl, IAccessibleControl, IRevealHost, ITabMessageTarget)
   public
     /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
     function TakesEntry: Boolean; override;
@@ -698,7 +699,7 @@ type
 
     FOnAddTabClick: TNotifyEvent;
     FOnBeforeTabClose: TBeforeTabCloseEvent;
-    FOnDrawTab: TTabDrawEvent;
+    FOnPaintTab: TTabDrawEvent;
     FOnTabChange: TPageTabChangeEvent;
     FOnChanging: TTabChangingEvent;
     FOnTabClose: TPageTabChangeEvent;
@@ -850,6 +851,8 @@ type
     /// <summary>탭 줄 전체(탭·단추·도구 항목·기준선·콘텐츠 테두리)를 <b>탭 줄 좌표</b>로 그린다.</summary>
     /// <remarks>세로 띠면 <see cref="DoPaintD2D"/> 가 변환을 씌운 채 부른다.</remarks>
     procedure PaintTabBarArea(ACanvas: TD2DCanvas);
+    { the tabs the application draws, those that show }
+    procedure PaintOwnerTabs(ACanvas: TD2DCanvas);
     procedure PaintTab(AD2D: TD2DCanvas; AIndex, AScreenLeft, ATabW, ATabBarTop: Integer);
     /// <summary>탭 하나를 탭 줄 좌표로 그린다. <see cref="PaintTab"/> 이 왼쪽 띠의 뒤집기를 씌워 부른다.</summary>
     procedure PaintTabBody(AD2D: TD2DCanvas; AIndex, AScreenLeft, ATabW, ATabBarTop: Integer);
@@ -1034,7 +1037,7 @@ type
     /// <returns>현재 DPI 기준 폭(px). <see cref="TabOptions"/> 의 MinWidth/MaxWidth 로 잘립니다.</returns>
     /// <remarks>
     ///   값은 탭마다 캐시되며 캡션·아이콘·<see cref="TPageTabSheet.Modified"/> 가 바뀌면 버려집니다.
-    ///   <c>OnDrawTab</c> 으로 직접 그릴 때 기준 폭을 알아야 하므로 공개합니다.
+    ///   <c>OnPaintTab</c>·<c>OnDrawTab</c> 으로 직접 그릴 때 기준 폭을 알아야 하므로 공개합니다.
     /// </remarks>
     function GetTabWidth(AIndex: Integer): Integer;
     /// <summary>탭 폭 캐시가 지금 배율·글꼴로 잰 것인지 확인하고, 아니면 전부 버린다.</summary>
@@ -1058,7 +1061,9 @@ type
     /// <summary>주어진 점에 있는 탭의 인덱스. 없으면 -1.</summary>
     /// <param name="AX">클라이언트 x.</param>
     /// <param name="AY">클라이언트 y. 주의: 멀티라인에서는 <b>반드시</b> 실제 y 여야 한다.</param>
-    function TabAtPos(AX, AY: Integer): Integer;
+    function TabAtPos(AX, AY: Integer): Integer; override;
+    /// <summary><see cref="TabScreenRect"/> 와 같다 — 델파이의 이름.</summary>
+    function TabRect(AIndex: Integer): TRect; override;
 
     /// <summary>탭 영역의 오른쪽 끝(클라이언트 x).</summary>
     property TabsAreaRight: Integer read GetTabsAreaRight;
@@ -1562,10 +1567,16 @@ type
     /// </summary>
     property OnBeforeTabClose: TBeforeTabCloseEvent read FOnBeforeTabClose write FOnBeforeTabClose;
     /// <summary>
-    ///   탭 owner-draw 이벤트. 탭마다 기본 렌더 직전 호출됩니다. ADone := True 로 설정하면
+    ///   Direct2D 로 탭을 직접 그리는 이벤트. 탭마다 기본 렌더 직전 호출됩니다. ADone := True 로 설정하면
     ///   기본 렌더를 생략하고 사용자 그림만 적용됩니다. <see cref="TTabDrawEvent"/> 참조.
     /// </summary>
-    property OnDrawTab: TTabDrawEvent read FOnDrawTab write FOnDrawTab;
+    property OnPaintTab: TTabDrawEvent read FOnPaintTab write FOnPaintTab;
+    /// <summary>탭을 앱이 GDI 로 그린다. <see cref="OnDrawTab"/> 이 보이는 탭마다 불린다.</summary>
+    /// <remarks>주의: 탭의 글·아이콘·닫기 단추까지 모두 앱의 몫이고, 닫기 단추가 있으면 그 자리는 그대로 눌린다.
+    ///   끄는 동안 커서를 따라가는 그림은 보통 탭이다.</remarks>
+    property OwnerDraw;
+    /// <summary><c>Control</c> 이 이 페이지 컨트롤이다 — <c>(Control as TPageControl).Pages[TabIndex].Caption</c>.</summary>
+    property OnDrawTab;
     /// <summary>
     ///   탭 hover 미리보기 내용 콜백. TabOptions.ShowPreview 가 켜져 있을 때 사용.
     ///   제목/푸터/썸네일을 채웁니다. <see cref="TTabPreviewEvent"/> 참조.
@@ -2734,6 +2745,9 @@ begin
   inherited;
   ControlStyle := ControlStyle + [csAcceptsControls, csOpaque];
 
+  { 조상의 탭 줄은 쓰지 않는다 — 자식 자리에서도, 마우스 판정에서도 높이가 없다 }
+  TabHeight := 0;
+
   { 표준 TPageControl 과 같이 탭바 자체가 포커스를 받는다 — 켜지 않으면 페이지 안 자식은
     Tab 으로 닿는데 정작 <b>탭을 전환할 키가 없다</b>(Vcl.Controls 는 TabStop 일 때만 클릭으로
     포커스를 준다). ←→ 로 전환하는 자리가 여기서 열린다. }
@@ -2974,6 +2988,10 @@ end;
 procedure TPageControl.AdjustClientRect(var Rect: TRect);
 begin
   inherited;
+
+  { 조상의 생성자가 크기를 정하는 중 }
+  if FTabOptions = nil then
+    Exit;
 
   { 콘텐츠 테두리(옵션) 두께만큼 자식을 안쪽으로 인셋 — 그래야 테두리가 자식에 가리지 않는다.
     탭 인접 변은 탭 바 높이 인셋이 대신하므로 나머지 3변(좌·우·탭 반대편)만 1px 인셋. }
@@ -5138,10 +5156,10 @@ begin
   LTabRect := Rect(AScreenLeft, ATabBarTop, AScreenLeft + ATabW, ATabBarTop + GetTabRowHeight);
 
   { OwnerDraw 훅 — ADone := True 로 설정하면 기본 렌더를 건너뛰고 사용자 그림만 적용한다. }
-  if Assigned(FOnDrawTab) then
+  if Assigned(FOnPaintTab) then
   begin
     var LDone := False;
-    FOnDrawTab(Self, AD2D, AIndex, LTabRect, LIsActive, LIsHover, LDone);
+    FOnPaintTab(Self, AD2D, AIndex, LTabRect, LIsActive, LIsHover, LDone);
     if LDone then
     begin
       Exit;
@@ -5562,6 +5580,11 @@ begin
 
   var LBar := ClientToTabBar(TPoint.Create(AX, AY));
   Result := HitTestTab(LBar.X, LBar.Y);
+end;
+
+function TPageControl.TabRect(AIndex: Integer): TRect;
+begin
+  Result := TabScreenRect(AIndex);
 end;
 
 function TPageControl.GetTabBarHeight: Integer;
@@ -7093,10 +7116,26 @@ begin
     end;
   end;
 
+  if OwnerDraw then
+    PaintOwnerTabs(ACanvas);
+
   { 전체 테두리 + 개별 가장자리(A1 공통 규격). Border.Visible 기본 False 이고
     BorderEdges 기본 [] 라 설정하지 않으면 렌더 결과가 종전과 같다(회귀 0). }
   DrawBorder;
   DrawBorderEdges;
+end;
+
+procedure TPageControl.PaintOwnerTabs(ACanvas: TD2DCanvas);
+begin
+  var Top := if FTabOptions.FPosition = tpBottom then Height - GetTabBarHeight else 0;
+  ACanvas.PushClip(TabBarRectToClient(Rect(GetTabsAreaLeft, Top, GetTabsAreaRight, Top + GetTabBarHeight)));
+  try
+    for var I := 0 to FTabs.Count - 1 do
+      if FTabs[I].TabVisible and not (FDragging and (I = FDragTabIndex)) then
+        DrawOwnerTab(I, TabScreenRect(I), I = FActiveTabIndex, FTabs[I].Enabled);
+  finally
+    ACanvas.PopClip;
+  end;
 end;
 
 procedure TPageControl.PaintTabBarArea(ACanvas: TD2DCanvas);
@@ -7308,6 +7347,13 @@ begin
       LD.DrawRect(Rect(LScreenLeft + Sc(2), LTabTop + Sc(4),
         LScreenLeft + LTabW - Sc(2), LTabTop + LRowH - Sc(4)),
         Theme('border'), 0.4);
+      LAbsTabLeft := LAbsTabLeft + LTabW;
+      Continue;
+    end;
+
+    { PaintOwnerTabs 가 돌림 변환 밖에서 그린다 }
+    if OwnerDraw then
+    begin
       LAbsTabLeft := LAbsTabLeft + LTabW;
       Continue;
     end;
@@ -7887,6 +7933,11 @@ end;
 procedure TPageControl.Resize;
 begin
   inherited;
+
+  { 조상의 생성자가 크기를 정하는 중 }
+  if FTabs = nil then
+    Exit;
+
   // 크기 변경(최초 표시 포함) 시 활성 탭이 잘리지 않도록 스크롤을 다시 맞춘다.
   EnsureTabVisible(FActiveTabIndex);
   LayoutHeaderControl;

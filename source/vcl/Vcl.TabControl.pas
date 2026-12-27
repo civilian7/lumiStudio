@@ -87,7 +87,11 @@ type
   /// <summary>
   ///   D2D 탭 컨트롤. 탭 헤더 + 단일 클라이언트 영역 (TTabControl 대체).
   /// </summary>
-  TCustomTabControl = class(TCustomControl, IAccessibleControl, ITabMessageTarget)
+  /// <remarks>
+  ///   <c>TPageControl</c> 의 조상이기도 하다(델파이와 같다) — <c>OnDrawTab</c> 처리기가 <c>Control as TPageControl</c> 로
+  ///   읽는다. 페이지 컨트롤의 탭은 제 시트들이라 여기의 <c>Tabs</c> 는 늘 비어 있고, 탭 줄도 제 것을 그린다.
+  /// </remarks>
+  TCustomTabControl = class(TBorderedControl, IAccessibleControl, ITabMessageTarget)
   public
     /// <summary>False — 값을 넣는 칸이 아니라 Enter 로 칸을 옮길 때 지나친다.</summary>
     function TakesEntry: Boolean; override;
@@ -199,6 +203,8 @@ type
     property OnDrawTab: TDrawTabEvent read FOnDrawTab write FOnDrawTab;
     /// <summary>탭 하나를 그린다. 기본은 <see cref="OnDrawTab"/> 을 부르고, 없으면 바탕만 칠한다.</summary>
     procedure DrawTab(TabIndex: Integer; const Rect: TRect; Active: Boolean); virtual;
+    /// <summary>앱이 그리는 탭 하나를 화면 프레임에 얹는다 — <c>CN_DRAWITEM</c> 을 거쳐 <see cref="DrawTab"/> 으로.</summary>
+    procedure DrawOwnerTab(AIndex: Integer; const ARect: TRect; AActive, AEnabled: Boolean);
 
     /// <summary>포커스 표시를 다시 그리려고 가로챈다.</summary>
     procedure DoEnter; override;
@@ -253,9 +259,11 @@ type
     destructor Destroy; override;
 
     /// <summary>지정 탭의 클라이언트 좌표 사각형(탭 헤더 영역 기준). 범위 밖이면 빈 사각형.</summary>
-    function  TabRect(AIndex: Integer): TRect;
+    function  TabRect(AIndex: Integer): TRect; virtual;
     /// <summary>그 점의 탭. 없으면 -1(TCM_HITTEST).</summary>
-    function  TabAtPos(AX, AY: Integer): Integer;
+    function  TabAtPos(AX, AY: Integer): Integer; virtual;
+
+  protected
 
     /// <summary>지금 보이는(<c>Visible</c>) 탭의 수.</summary>
     /// <remarks>주의: <c>Tabs.Count</c> 는 숨은 것까지 센다. 화면에 몇 개가 있는지는 이쪽이다.</remarks>
@@ -270,7 +278,6 @@ type
     /// </remarks>
     property VisibleTabs[AIndex: Integer]: TTabItem read GetVisibleTab;
 
-  published
     { 주의: Tabs 를 TabIndex 보다 <b>먼저</b> 선언한다. TabIndex 는 탭 개수로 클램프되므로,
       탭이 채워지기 전에 흐르면 항상 잘린다.
       알파벳 순(TabHeight → TabIndex → TabStyle → Tabs)으로 두면 <b>틀린다</b>. }
@@ -333,7 +340,21 @@ type
 
   [ComponentPlatforms(pfidWindows)]
   TTabControl = class(TCustomTabControl)
+  public
+    property VisibleCount;
+    property VisibleTabs;
   published
+    { 순서가 뜻을 가진다: Tabs 가 TabIndex 보다 먼저다(TCustomTabControl 의 주석 참조). }
+    property Tabs;
+    property TabHeight;
+    property TabIndex;
+    property TabPosition;
+    property TabStyle;
+    property ShowCloseButton;
+    property ShowFocusRect;
+    property OnChange;
+    property OnChanging;
+    property OnCloseTab;
     property OwnerDraw;
     property OnDrawTab;
   end;
@@ -913,6 +934,9 @@ begin
   begin
     PaintOwnerTabs;
   end;
+
+  DrawBorder;
+  DrawBorderEdges;
 end;
 
 procedure TCustomTabControl.SetOwnerDraw(AValue: Boolean);
@@ -927,29 +951,33 @@ end;
 procedure TCustomTabControl.PaintOwnerTabs;
 begin
   for var I := 0 to FTabs.Count - 1 do
-  begin
-    var Item := Default(TDrawItemStruct);
-    Item.CtlType := ODT_TAB;
-    Item.itemID := I;
-    Item.itemAction := ODA_DRAWENTIRE;
-    Item.rcItem := TabRect(I);
-    if Item.rcItem.IsEmpty then
-      Continue;
-    if I = FTabIndex then
-      Item.itemState := ODS_SELECTED;
-    if not FTabs[I].Enabled then
-      Item.itemState := Item.itemState or ODS_DISABLED;
+    DrawOwnerTab(I, TabRect(I), I = FTabIndex, FTabs[I].Enabled);
+end;
 
-    DrawGdiOnFrame(PaintTarget, Canvas, Item.rcItem, False, procedure
-      begin
-        Canvas.Font := Font;
-        Canvas.Font.Color := Theme('text');
-        Canvas.Brush.Color := Theme('tab.bar');
-        Canvas.FillRect(Item.rcItem);
-        Item.hDC := Canvas.Handle;
-        Perform(CN_DRAWITEM, 0, LPARAM(@Item));
-      end);
-  end;
+procedure TCustomTabControl.DrawOwnerTab(AIndex: Integer; const ARect: TRect; AActive, AEnabled: Boolean);
+begin
+  if ARect.IsEmpty then
+    Exit;
+
+  var Item := Default(TDrawItemStruct);
+  Item.CtlType := ODT_TAB;
+  Item.itemID := AIndex;
+  Item.itemAction := ODA_DRAWENTIRE;
+  Item.rcItem := ARect;
+  if AActive then
+    Item.itemState := ODS_SELECTED;
+  if not AEnabled then
+    Item.itemState := Item.itemState or ODS_DISABLED;
+
+  DrawGdiOnFrame(PaintTarget, Canvas, ARect, False, procedure
+    begin
+      Canvas.Font := Font;
+      Canvas.Font.Color := Theme('text');
+      Canvas.Brush.Color := Theme('tab.bar');
+      Canvas.FillRect(Item.rcItem);
+      Item.hDC := Canvas.Handle;
+      Perform(CN_DRAWITEM, 0, LPARAM(@Item));
+    end);
 end;
 
 procedure TCustomTabControl.CNDrawItem(var AMsg: TWMDrawItem);
@@ -1289,6 +1317,8 @@ end;
 
 procedure TCustomTabControl.ThemeChanged;
 begin
+  inherited;
+
   Invalidate;
 end;
 
@@ -1296,8 +1326,9 @@ procedure TCustomTabControl.CMHintShow(var AMsg: TCMHintShow);
 begin
   var LIndex := TabAtPos(AMsg.HintInfo.CursorPos.X, AMsg.HintInfo.CursorPos.Y);
 
+  { 페이지 컨트롤의 탭은 FTabs 에 없다 }
   var LHint := '';
-  if LIndex >= 0 then
+  if (LIndex >= 0) and (LIndex < FTabs.Count) then
   begin
     LHint := GetShortHint(FTabs[LIndex].Hint);
   end;
