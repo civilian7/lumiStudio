@@ -39,17 +39,25 @@ resourcestring
   SFilterExprSurplusToken = '식이 끝난 뒤 잉여 토큰이 있습니다';
   SFilterExprUnterminatedString = '문자열 리터럴이 닫히지 않았습니다';
   SFilterExprUnclosedBracket = '"]" 가 닫히지 않았습니다';
-  SFilterExprDigitAfterSign = '부호 다음에는 숫자가 와야 합니다';
-  SFilterExprOperandExpected = '피연산자(필드 또는 리터럴)가 와야 합니다';
+  SFilterExprOperandExpected = '값(필드, 리터럴, 함수, 식)이 와야 합니다';
   SFilterExprCloseParenExpected = '")" 가 필요합니다';
-  SFilterExprIsNullFieldOnly = 'IS NULL 은 필드에만 적용할 수 있습니다';
+  SFilterExprIsNullFieldOnly = 'IS NULL 은 필드가 든 식에만 적용할 수 있습니다';
   SFilterExprIsNotNullExpected = 'IS 다음에는 [NOT] NULL 이 와야 합니다';
-  SFilterExprLikeAfterNot = 'NOT 다음에는 LIKE 가 와야 합니다';
-  SFilterExprLikeLeftField = 'LIKE 좌변은 필드여야 합니다';
+  SFilterExprLikeAfterNot = 'NOT 다음에는 LIKE, IN, BETWEEN 이 와야 합니다';
+  SFilterExprLikeLeftField = 'LIKE 좌변은 필드나 문자열 식이어야 합니다';
   SFilterExprLikePatternString = 'LIKE 패턴은 문자열 리터럴이어야 합니다';
   SFilterExprLikeNestedDataSet = '중첩 데이터셋 필드는 LIKE 에 사용할 수 없습니다';
   SFilterExprCompareOpExpected = '비교 연산자(= <> < <= > >=)가 와야 합니다';
-  SFilterExprFieldToFieldCompare = '필드 간 비교는 지원하지 않습니다';
+  SFilterExprUnexpectedChar = '예상치 못한 문자 "%s"';
+  SFilterExprFieldNotFound = '필드 "%s" 없음';
+  SFilterExprUnknownFunction = '모르는 함수 "%s"';
+  SFilterExprArgumentCount = '%s 의 인수 개수가 맞지 않습니다';
+  SFilterExprTypeMismatch = '타입이 다른 값은 함께 계산하거나 비교할 수 없습니다';
+  SFilterExprNotNumber = '"%s" 은(는) 숫자가 아닙니다';
+  SFilterExprNotDate = '"%s" 은(는) 날짜가 아닙니다';
+  SFilterExprNullInList = 'IN 목록에는 NULL 을 넣을 수 없습니다 — IS NULL 을 쓰십시오';
+  SFilterExprListExpected = 'IN 다음에는 괄호로 묶은 목록이 와야 합니다';
+  SFilterExprBetweenAndExpected = 'BETWEEN 의 두 값 사이에는 AND 가 와야 합니다';
   SFilterExprCompareNeedsField = '비교의 한쪽은 필드여야 합니다';
   SFilterExprCompareNestedDataSet = '중첩 데이터셋 필드는 비교 연산자에 사용할 수 없습니다(IS [NOT] NULL 은 허용)';
   SStringStorageChangeBlockedByRows = 'StringStorage: 행이 있는 상태에서는 변경할 수 없습니다 — Clear 후 변경하세요';
@@ -575,6 +583,11 @@ type
   ///   메모리를 훨씬 덜 쓰고 필터가 빠릅니다.</para>
   ///   <para>편집은 <see cref="ChangeCount"/>·<see cref="BuildDelta"/> 로 추적되고,
   ///   서버 반영이 <b>성공한 뒤</b> <see cref="MergeChangeLog"/> 로 기준선을 옮깁니다.</para>
+  ///   <para><c>Filter</c> 에 쓸 수 있는 것: 비교(필드끼리도), <c>AND OR NOT</c>, <c>[NOT] IN (…)</c>,
+  ///   <c>[NOT] BETWEEN … AND …</c>, <c>[NOT] LIKE</c>, <c>IS [NOT] NULL</c>, 사칙, 괄호, 공백이 든 이름은 <c>[대괄호]</c>.
+  ///   함수는 <c>UPPER LOWER TRIM TRIMLEFT TRIMRIGHT SUBSTRING LENGTH YEAR MONTH DAY HOUR MINUTE SECOND DATE TIME
+  ///   GETDATE</c>. 예: <c>수량 * 단가 &gt; 한도 AND YEAR(일자) = 2026</c>. 금액과 소수는 실수를 거치지 않고 계산하고,
+  ///   NULL 이 든 비교는 맞지 않는 것으로 본다. 타입이 맞지 않는 식은 예외가 난다.</para>
   ///   <para>팔레트에 올라가는 것은 파생 <c>TMemoryDataSet</c> 입니다.</para>
   /// </remarks>
   TCustomMemoryDataSet = class(TDataSet)
@@ -2099,7 +2112,12 @@ type
     ftkIs,
     ftkNull,
     ftkTrue,
-    ftkFalse
+    ftkFalse,
+    ftkPlus,
+    ftkMinus,
+    ftkStar,
+    ftkSlash,
+    ftkComma
   );
 
   TDataSetFilterNodeKind = (
@@ -2108,8 +2126,45 @@ type
     fnNot,
     fnCompare,
     fnLike,
-    fnIsNull
+    fnIsNull,
+    fnCompareValues,   // 조건 — Left 와 Right 는 값
+    fnField,           // 여기부터 값
+    fnLiteral,
+    fnNegate,
+    fnAdd,
+    fnSubtract,
+    fnMultiply,
+    fnDivide,
+    fnCall
   );
+
+  { 식을 읽을 때 정해지는 값의 갈래 — 맞지 않는 계산과 비교를 행을 읽기 전에 막는다 }
+  TFilterValueClass = (vcCondition, vcNull, vcNumber, vcText, vcTime, vcBool, vcOther);
+
+  TFilterFunction = (ffUpper, ffLower, ffTrim, ffTrimLeft, ffTrimRight, ffSubstring, ffLength,
+    ffYear, ffMonth, ffDay, ffHour, ffMinute, ffSecond, ffDate, ffTime, ffGetDate);
+
+  TFilterValueKind = (fvNull, fvWhole, fvExact, fvFloat, fvText, fvTime, fvBool);
+
+  { 식의 값. 수는 정수 → 십진수(BCD) → 실수 차례로 정확한 쪽을 쓴다. 금액은 실수를 거치지 않는다. }
+  TFilterValue = record
+    Kind: TFilterValueKind;
+    Whole: Int64;      // fvWhole, fvBool(0·1)
+    Exact: TBcd;
+    Float: Double;     // fvFloat, fvTime
+    Text: string;
+    class function Empty: TFilterValue; static;
+    class function OfWhole(AValue: Int64): TFilterValue; static;
+    class function OfExact(const AValue: TBcd): TFilterValue; static;
+    class function OfAmount(const AValue: Currency): TFilterValue; static;
+    { 금액으로 옮겨도 같은 수면 십진수로 — 0.1 + 0.2 가 0.3 이 되게 }
+    class function OfFloat(const AValue: Double): TFilterValue; static;
+    class function OfTime(const AValue: TDateTime): TFilterValue; static;
+    class function OfText(const AValue: string): TFilterValue; static;
+    class function OfBool(AValue: Boolean): TFilterValue; static;
+    function ToExact: TBcd;
+    function ToFloat: Double;
+  end;
 
   TFilterCompareOp = (
     fcEq,
@@ -2145,17 +2200,27 @@ type
     FieldType: TFieldType;
     CompareOp: TFilterCompareOp;
     Literal: Variant;
+    LiteralText: string;             // 수 리터럴의 글자
+    Rough: Boolean;                  // Literal 에 그대로 담기지 않은 수 — Value 가 정확하다
     Negate: Boolean;
+    ValueClass: TFilterValueClass;
+    HasField: Boolean;
+    Value: TFilterValue;             // fnLiteral
+    Func: TFilterFunction;
+    Args: TArray<TDataSetFilterNode>;
   end;
 
   /// <summary>
   ///   TDataSet.Filter 문자열 평가기 (Data.MemoryDataSet 전용).
-  ///   지원 문법: 비교(= &lt;&gt; &lt; &lt;= &gt; &gt;=), [NOT] LIKE('%','_' 와일드카드),
-  ///   IS [NOT] NULL, AND/OR/NOT, 괄호, 필드명(bare 또는 [대괄호]),
+  ///   지원 문법: 비교(= &lt;&gt; &lt; &lt;= &gt; &gt;=, 필드끼리도), [NOT] LIKE('%','_' 와일드카드), [NOT] IN (…),
+  ///   [NOT] BETWEEN … AND …, IS [NOT] NULL, AND/OR/NOT, 괄호, 사칙(+ - * /), 필드명(bare 또는 [대괄호]),
   ///   리터럴 = '문자열'('' 이스케이프) / 숫자 / TRUE / FALSE / NULL.
+  ///   함수: UPPER LOWER TRIM TRIMLEFT TRIMRIGHT SUBSTRING(글자, 1부터 시작, 길이) LENGTH, YEAR MONTH DAY HOUR MINUTE
+  ///   SECOND DATE TIME, GETDATE.
   ///   FilterOptions 반영: foCaseInsensitive(문자열 비교 대소문자 무시),
   ///   foNoPartialCompare('abc*' 전방일치 비활성 — 기본은 VCL 관례대로 전방일치 허용).
-  ///   비교는 "필드-리터럴" 형태만 지원(필드 간 비교 미지원). 잘못된 식은 EDatabaseError.
+  ///   NULL 이 든 비교·IN·BETWEEN·LIKE 는 NOT 이 붙어도 맞지 않는다. NULL 이 든 계산과 0 으로 나눈 것은 NULL 이다.
+  ///   금액과 소수는 십진수로 계산한다. 타입이 맞지 않는 식은 행을 읽기 전에 EDatabaseError.
   /// </summary>
   TFilterExpr = class
   strict private
@@ -2163,7 +2228,8 @@ type
     FPos: Integer;                     // 1-based 다음 읽기 위치
     FTokKind: TFilterTokenKind;
     FTokText: string;
-    FTokValue: Variant;
+    FTokBracketed: Boolean;            // [이름] — 예약어나 함수가 아니라 언제나 필드
+    FNow: TDateTime;                   // GETDATE — 한 번 거르는 동안 같은 값
     FTokPos: Integer;                  // 현재 토큰 시작 위치 (오류 메시지용)
     FOptions: TFilterOptions;
     FResolveField: TFunc<string, Integer>;
@@ -2184,9 +2250,28 @@ type
     procedure NextToken;
     function  ParseAnd: TDataSetFilterNode;
     function  ParseNot: TDataSetFilterNode;
-    procedure ParseOperand(out AIsField: Boolean; out AFieldIdx: Integer; out AValue: Variant);
     function  ParseOr: TDataSetFilterNode;
+    { 비교까지 읽는다. 비교가 없으면 값 그대로 돌려준다 }
+    function  ParseComparison: TDataSetFilterNode;
+    function  ParseSum: TDataSetFilterNode;
+    function  ParseProduct: TDataSetFilterNode;
+    function  ParseUnary: TDataSetFilterNode;
     function  ParsePrimary: TDataSetFilterNode;
+    function  ParseCall(const AName: string): TDataSetFilterNode;
+    function  ParseInList(AValue: TDataSetFilterNode; ANegate: Boolean): TDataSetFilterNode;
+    function  IsWord(const AWord: string): Boolean;
+    function  NumberLiteral(const AText: string): TDataSetFilterNode;
+    function  RequireCondition(ANode: TDataSetFilterNode): TDataSetFilterNode;
+    function  RequireValue(ANode: TDataSetFilterNode): TDataSetFilterNode;
+    { 글자 리터럴은 상대의 타입으로 읽는다. 그래도 다르면 오류 }
+    procedure MatchClass(ANode: TDataSetFilterNode; AClass: TFilterValueClass);
+    function  MakeArithmetic(AKind: TDataSetFilterNodeKind; ALeft, ARight: TDataSetFilterNode): TDataSetFilterNode;
+    function  MakeCompare(AOp: TFilterCompareOp; ALeft, ARight: TDataSetFilterNode): TDataSetFilterNode;
+    function  MakePair(AKind: TDataSetFilterNodeKind; ALeft, ARight: TDataSetFilterNode): TDataSetFilterNode;
+    function  EvalValue(ANode: TDataSetFilterNode; AStore: TColumnStore; ARowIdx: Integer): TFilterValue;
+    function  EvalArithmetic(AKind: TDataSetFilterNodeKind; const ALeft, ARight: TFilterValue): TFilterValue;
+    function  EvalCall(ANode: TDataSetFilterNode; AStore: TColumnStore; ARowIdx: Integer): TFilterValue;
+    function  CompileCompareValues(ANode: TDataSetFilterNode): TFilterEvalFn;
   public
     constructor Create(const AText: string; AOptions: TFilterOptions;
       const AResolveField: TFunc<string, Integer>;
@@ -3360,6 +3445,158 @@ begin
   Result := CharInSet(ACh, ['A'..'Z', 'a'..'z', '0'..'9', '_', '.']) or (Ord(ACh) > 127);
 end;
 
+{$REGION 'TFilterValue'}
+class function TFilterValue.Empty: TFilterValue;
+begin
+  Result := Default(TFilterValue);
+end;
+
+class function TFilterValue.OfWhole(AValue: Int64): TFilterValue;
+begin
+  Result := Default(TFilterValue);
+  Result.Kind := fvWhole;
+  Result.Whole := AValue;
+end;
+
+class function TFilterValue.OfExact(const AValue: TBcd): TFilterValue;
+begin
+  Result := Default(TFilterValue);
+  Result.Kind := fvExact;
+  Result.Exact := AValue;
+end;
+
+class function TFilterValue.OfAmount(const AValue: Currency): TFilterValue;
+begin
+  Result := Default(TFilterValue);
+  Result.Kind := fvExact;
+  CurrToBCD(AValue, Result.Exact);
+end;
+
+class function TFilterValue.OfFloat(const AValue: Double): TFilterValue;
+begin
+  if Abs(AValue) < 900000000000000.0 then
+  begin
+    var LAmount := FloatToCurr(AValue);
+    if CurrToFloat(LAmount) = AValue then
+    begin
+      Exit(OfAmount(LAmount));
+    end;
+  end;
+
+  Result := Default(TFilterValue);
+  Result.Kind := fvFloat;
+  Result.Float := AValue;
+end;
+
+class function TFilterValue.OfTime(const AValue: TDateTime): TFilterValue;
+begin
+  Result := Default(TFilterValue);
+  Result.Kind := fvTime;
+  Result.Float := AValue;
+end;
+
+class function TFilterValue.OfText(const AValue: string): TFilterValue;
+begin
+  Result := Default(TFilterValue);
+  Result.Kind := fvText;
+  Result.Text := AValue;
+end;
+
+class function TFilterValue.OfBool(AValue: Boolean): TFilterValue;
+begin
+  Result := Default(TFilterValue);
+  Result.Kind := fvBool;
+  Result.Whole := Ord(AValue);
+end;
+
+function TFilterValue.ToExact: TBcd;
+begin
+  Result := if Kind = fvWhole then StrToBcd(IntToStr(Whole), TFormatSettings.Invariant) else Exact;
+end;
+
+function TFilterValue.ToFloat: Double;
+begin
+  case Kind of
+    fvWhole:
+      Result := Whole;
+    fvExact:
+      Result := BcdToDouble(Exact);
+  else
+    Result := Float;
+  end;
+end;
+
+{ 갈래가 같은 두 값(NULL 이 아님)을 견준다 }
+function CompareFilterValues(const ALeft, ARight: TFilterValue; ACaseInsensitive: Boolean): Integer;
+begin
+  case ALeft.Kind of
+    fvText:
+      Result := if ACaseInsensitive then AnsiCompareText(ALeft.Text, ARight.Text) else AnsiCompareStr(ALeft.Text, ARight.Text);
+    fvBool:
+      Result := CompareValue(ALeft.Whole, ARight.Whole);
+    fvTime:
+      Result := CompareValue(ALeft.Float, ARight.Float);
+  else
+    if (ALeft.Kind = fvWhole) and (ARight.Kind = fvWhole) then
+    begin
+      Result := CompareValue(ALeft.Whole, ARight.Whole);
+    end
+    else
+    if (ALeft.Kind = fvFloat) or (ARight.Kind = fvFloat) then
+    begin
+      Result := CompareValue(ALeft.ToFloat, ARight.ToFloat);
+    end
+    else
+    begin
+      Result := BcdCompare(ALeft.ToExact, ARight.ToExact);
+    end;
+  end;
+end;
+
+function CompareMatches(AOp: TFilterCompareOp; ACompared: Integer): Boolean;
+begin
+  case AOp of
+    fcEq: Result := ACompared = 0;
+    fcNe: Result := ACompared <> 0;
+    fcLt: Result := ACompared < 0;
+    fcLe: Result := ACompared <= 0;
+    fcGt: Result := ACompared > 0;
+  else
+    Result := ACompared >= 0;   // fcGe
+  end;
+end;
+
+type
+  TFilterFunctionInfo = record
+    Name: string;
+    Func: TFilterFunction;
+    MinArgs: Integer;
+    MaxArgs: Integer;
+    ArgClass: TFilterValueClass;      // 첫 인수. 나머지는 수
+    ResultClass: TFilterValueClass;
+  end;
+
+const
+  CFilterFunctions: array[0..15] of TFilterFunctionInfo = (
+    (Name: 'UPPER';     Func: ffUpper;     MinArgs: 1; MaxArgs: 1; ArgClass: vcText; ResultClass: vcText),
+    (Name: 'LOWER';     Func: ffLower;     MinArgs: 1; MaxArgs: 1; ArgClass: vcText; ResultClass: vcText),
+    (Name: 'TRIM';      Func: ffTrim;      MinArgs: 1; MaxArgs: 1; ArgClass: vcText; ResultClass: vcText),
+    (Name: 'TRIMLEFT';  Func: ffTrimLeft;  MinArgs: 1; MaxArgs: 1; ArgClass: vcText; ResultClass: vcText),
+    (Name: 'TRIMRIGHT'; Func: ffTrimRight; MinArgs: 1; MaxArgs: 1; ArgClass: vcText; ResultClass: vcText),
+    (Name: 'SUBSTRING'; Func: ffSubstring; MinArgs: 2; MaxArgs: 3; ArgClass: vcText; ResultClass: vcText),
+    (Name: 'LENGTH';    Func: ffLength;    MinArgs: 1; MaxArgs: 1; ArgClass: vcText; ResultClass: vcNumber),
+    (Name: 'YEAR';      Func: ffYear;      MinArgs: 1; MaxArgs: 1; ArgClass: vcTime; ResultClass: vcNumber),
+    (Name: 'MONTH';     Func: ffMonth;     MinArgs: 1; MaxArgs: 1; ArgClass: vcTime; ResultClass: vcNumber),
+    (Name: 'DAY';       Func: ffDay;       MinArgs: 1; MaxArgs: 1; ArgClass: vcTime; ResultClass: vcNumber),
+    (Name: 'HOUR';      Func: ffHour;      MinArgs: 1; MaxArgs: 1; ArgClass: vcTime; ResultClass: vcNumber),
+    (Name: 'MINUTE';    Func: ffMinute;    MinArgs: 1; MaxArgs: 1; ArgClass: vcTime; ResultClass: vcNumber),
+    (Name: 'SECOND';    Func: ffSecond;    MinArgs: 1; MaxArgs: 1; ArgClass: vcTime; ResultClass: vcNumber),
+    (Name: 'DATE';      Func: ffDate;      MinArgs: 1; MaxArgs: 1; ArgClass: vcTime; ResultClass: vcTime),
+    (Name: 'TIME';      Func: ffTime;      MinArgs: 1; MaxArgs: 1; ArgClass: vcTime; ResultClass: vcTime),
+    (Name: 'GETDATE';   Func: ffGetDate;   MinArgs: 0; MaxArgs: 0; ArgClass: vcTime; ResultClass: vcTime)
+  );
+{$ENDREGION}
+
 {$REGION 'TFilterExpr'}
 constructor TFilterExpr.Create(const AText: string; AOptions: TFilterOptions;
   const AResolveField: TFunc<string, Integer>;
@@ -3372,9 +3609,10 @@ begin
   FResolveField := AResolveField;
   FFieldTypeOf := AFieldTypeOf;
   FNodes := TObjectList<TDataSetFilterNode>.Create(True);
+  FNow := Now;
 
   NextToken;
-  FRoot := ParseOr;
+  FRoot := RequireCondition(ParseOr);
   if FTokKind <> ftkEnd then
   begin
     Fail(SRes(@SFilterExprSurplusToken));
@@ -3444,10 +3682,23 @@ function TFilterExpr.CompileEval(ANode: TDataSetFilterNode): TFilterEvalFn;
     LFieldIdx: Integer;
     LPattern: Variant;
     LNegate: Boolean;
+    LValueNode: TDataSetFilterNode;
   begin
     LFieldIdx := ANode.FieldIdx;
     LPattern := ANode.Literal;
     LNegate := ANode.Negate;
+    LValueNode := ANode.Left;
+    if LValueNode <> nil then
+    begin
+      Result :=
+        function(AStore: TColumnStore; ARowIdx: Integer): Boolean
+        begin
+          var LValue := EvalValue(LValueNode, AStore, ARowIdx);
+          Result := (LValue.Kind = fvText) and (MatchLike(LValue.Text, VarToStr(LPattern)) <> LNegate);
+        end;
+      Exit;
+    end;
+
     Result :=
       function(AStore: TColumnStore; ARowIdx: Integer): Boolean
       var
@@ -3482,9 +3733,21 @@ function TFilterExpr.CompileEval(ANode: TDataSetFilterNode): TFilterEvalFn;
   var
     LFieldIdx: Integer;
     LNegate: Boolean;
+    LValueNode: TDataSetFilterNode;
   begin
     LFieldIdx := ANode.FieldIdx;
     LNegate := ANode.Negate;
+    LValueNode := ANode.Left;
+    if LValueNode <> nil then
+    begin
+      Result :=
+        function(AStore: TColumnStore; ARowIdx: Integer): Boolean
+        begin
+          Result := (EvalValue(LValueNode, AStore, ARowIdx).Kind = fvNull) <> LNegate;
+        end;
+      Exit;
+    end;
+
     Result :=
       function(AStore: TColumnStore; ARowIdx: Integer): Boolean
       var
@@ -3521,6 +3784,8 @@ function TFilterExpr.CompileEval(ANode: TDataSetFilterNode): TFilterEvalFn;
     LLitBoolValid: Boolean;
     LLitBcd: TBcd;
     LLitBcdValid: Boolean;
+    LFloatCompare: TFilterEvalFn;
+    LLitNumber: Variant;
 
     // "= NULL"/"<> NULL" 은 IS [NOT] NULL 의미, 그 외 비교연산자는 항상 매치 실패 — 타입 무관
     //   (원본 EvalCompare 의 ANode.LitIsNull 분기와 동형).
@@ -4013,6 +4278,27 @@ function TFilterExpr.CompileEval(ANode: TDataSetFilterNode): TFilterEvalFn;
             begin
               Result := AStore.GetFloat(ARowIdx, LFieldIdx);
             end, LLitDouble, LLitDoubleValid);
+
+          // Double 에 담기지 않는 금액이 든 셀은 그 금액으로 견준다.
+          if LLitDoubleValid and (VarType(ANode.Literal) in [varInt64, varCurrency]) then
+          begin
+            LFloatCompare := Result;
+            LLitNumber := ANode.Literal;
+            Result :=
+              function(AStore: TColumnStore; ARowIdx: Integer): Boolean
+              begin
+                var LAmount: Currency;
+                if (LFieldIdx < AStore.ColumnCount) and not AStore.IsNull(ARowIdx, LFieldIdx) and
+                   AStore.TryGetExactAmount(ARowIdx, LFieldIdx, LAmount) then
+                begin
+                  Result := CompareMatches(LOp, CompareNumbers(LAmount, LLitNumber));
+                end
+                else
+                begin
+                  Result := LFloatCompare(AStore, ARowIdx);
+                end;
+              end;
+          end;
         end;
       tcDateTime:
         begin
@@ -4045,7 +4331,7 @@ function TFilterExpr.CompileEval(ANode: TDataSetFilterNode): TFilterEvalFn;
       tcBcd:
         begin
           // CompareCellToValue/원본 EvalCompare 동형 — Invariant 로 파싱해 콤마 로케일 오파싱을 방지.
-          LLitStr := VarToStr(ANode.Literal);
+          LLitStr := if ANode.LiteralText <> '' then ANode.LiteralText else VarToStr(ANode.Literal);
           LLitBcdValid := TryStrToBcd(LLitStr, LLitBcd, TFormatSettings.Invariant);
           Result := CompileBcdCompare();
         end;
@@ -4072,6 +4358,8 @@ begin
       Result := CompileLikeNode();
     fnIsNull:
       Result := CompileIsNullNode();
+    fnCompareValues:
+      Result := CompileCompareValues(ANode);
   else
     Result :=
       function(AStore: TColumnStore; ARowIdx: Integer): Boolean
@@ -4171,7 +4459,7 @@ begin
 
   FTokPos := FPos;
   FTokText := '';
-  FTokValue := Null;
+  FTokBracketed := False;
   if FPos > Length(FText) then
   begin
     FTokKind := ftkEnd;
@@ -4266,6 +4554,7 @@ begin
       begin
         // [필드명] — 공백 포함 필드명 허용
         FTokKind := ftkIdent;
+        FTokBracketed := True;
         Inc(FPos);
         LStart := FPos;
         while (FPos <= Length(FText)) and (FText[FPos] <> ']') do
@@ -4281,19 +4570,35 @@ begin
         FTokText := Trim(Copy(FText, LStart, FPos - LStart));
         Inc(FPos);
       end;
-    '0'..'9', '-', '+':
+    '+':
+      begin
+        FTokKind := ftkPlus;
+        Inc(FPos);
+      end;
+    '-':
+      begin
+        FTokKind := ftkMinus;
+        Inc(FPos);
+      end;
+    '*':
+      begin
+        FTokKind := ftkStar;
+        Inc(FPos);
+      end;
+    '/':
+      begin
+        FTokKind := ftkSlash;
+        Inc(FPos);
+      end;
+    ',':
+      begin
+        FTokKind := ftkComma;
+        Inc(FPos);
+      end;
+    '0'..'9':
       begin
         FTokKind := ftkNumber;
         LStart := FPos;
-        if CharInSet(FText[FPos], ['-', '+']) then
-        begin
-          Inc(FPos);
-          if (FPos > Length(FText)) or not CharInSet(FText[FPos], ['0'..'9']) then
-          begin
-            Fail(SRes(@SFilterExprDigitAfterSign));
-          end;
-        end;
-
         var LHasDot := False;
         while (FPos <= Length(FText)) and
               (CharInSet(FText[FPos], ['0'..'9']) or ((FText[FPos] = '.') and not LHasDot)) do
@@ -4306,30 +4611,13 @@ begin
           Inc(FPos);
         end;
 
-        var LNum := Copy(FText, LStart, FPos - LStart);
-        if LHasDot then
-        begin
-          // 소수 넷째 자리까지는 금액으로 — Double 로 읽으면 큰 금액이 틀어진다.
-          var LAmount: Currency;
-          if (Length(LNum) - Pos('.', LNum) <= 4) and TryStrToCurr(LNum, LAmount, TFormatSettings.Invariant) then
-          begin
-            FTokValue := LAmount;
-          end
-          else
-          begin
-            FTokValue := StrToFloat(LNum, TFormatSettings.Invariant);
-          end;
-        end
-        else
-        begin
-          FTokValue := StrToInt64(LNum);
-        end;
+        FTokText := Copy(FText, LStart, FPos - LStart);
       end;
   else
     begin
       if not IsFilterIdentChar(FText[FPos]) then
       begin
-        Fail(Format('예상치 못한 문자 "%s"', [FText[FPos]]));
+        Fail(SRes(@SFilterExprUnexpectedChar, [FText[FPos]]));
       end;
 
       LStart := FPos;
@@ -4386,16 +4674,58 @@ begin
   end;
 end;
 
+function TFilterExpr.IsWord(const AWord: string): Boolean;
+begin
+  Result := (FTokKind = ftkIdent) and not FTokBracketed and SameText(FTokText, AWord);
+end;
+
+function TFilterExpr.RequireCondition(ANode: TDataSetFilterNode): TDataSetFilterNode;
+begin
+  if ANode.ValueClass <> vcCondition then
+  begin
+    Fail(SRes(@SFilterExprCompareOpExpected));
+  end;
+
+  Result := ANode;
+end;
+
+function TFilterExpr.RequireValue(ANode: TDataSetFilterNode): TDataSetFilterNode;
+begin
+  if ANode.ValueClass = vcCondition then
+  begin
+    Fail(SRes(@SFilterExprOperandExpected));
+  end;
+
+  Result := ANode;
+end;
+
+function TFilterExpr.MakePair(AKind: TDataSetFilterNodeKind; ALeft, ARight: TDataSetFilterNode): TDataSetFilterNode;
+begin
+  Result := NewNode(AKind);
+  Result.Left := ALeft;
+  Result.Right := ARight;
+  Result.HasField := ALeft.HasField or ARight.HasField;
+end;
+
+function TFilterExpr.ParseOr: TDataSetFilterNode;
+begin
+  Result := ParseAnd;
+  while FTokKind = ftkOr do
+  begin
+    RequireCondition(Result);
+    NextToken;
+    Result := MakePair(fnOr, Result, RequireCondition(ParseAnd));
+  end;
+end;
+
 function TFilterExpr.ParseAnd: TDataSetFilterNode;
 begin
   Result := ParseNot;
   while FTokKind = ftkAnd do
   begin
+    RequireCondition(Result);
     NextToken;
-    var LNode := NewNode(fnAnd);
-    LNode.Left := Result;
-    LNode.Right := ParseNot;
-    Result := LNode;
+    Result := MakePair(fnAnd, Result, RequireCondition(ParseNot));
   end;
 end;
 
@@ -4404,98 +4734,39 @@ begin
   if FTokKind = ftkNot then
   begin
     NextToken;
+    var LChild := RequireCondition(ParseNot);
     Result := NewNode(fnNot);
-    Result.Left := ParseNot;
+    Result.Left := LChild;
     Exit;
   end;
 
-  Result := ParsePrimary;
+  Result := ParseComparison;
 end;
 
-procedure TFilterExpr.ParseOperand(out AIsField: Boolean; out AFieldIdx: Integer; out AValue: Variant);
-begin
-  AIsField := False;
-  AFieldIdx := -1;
-  AValue := Null;
-  case FTokKind of
-    ftkIdent:
-      begin
-        AFieldIdx := FResolveField(FTokText);
-        if AFieldIdx < 0 then
-        begin
-          Fail(Format('필드 "%s" 없음', [FTokText]));
-        end;
-
-        AIsField := True;
-      end;
-    ftkString:
-      AValue := FTokText;
-    ftkNumber:
-      AValue := FTokValue;
-    ftkNull:
-      AValue := Null;
-    ftkTrue:
-      AValue := True;
-    ftkFalse:
-      AValue := False;
-  else
-    Fail(SRes(@SFilterExprOperandExpected));
-  end;
-
-  NextToken;
-end;
-
-function TFilterExpr.ParseOr: TDataSetFilterNode;
-begin
-  Result := ParseAnd;
-  while FTokKind = ftkOr do
-  begin
-    NextToken;
-    var LNode := NewNode(fnOr);
-    LNode.Left := Result;
-    LNode.Right := ParseAnd;
-    Result := LNode;
-  end;
-end;
-
-function TFilterExpr.ParsePrimary: TDataSetFilterNode;
+function TFilterExpr.ParseComparison: TDataSetFilterNode;
 var
-  LLeftIsField: Boolean;
-  LLeftIdx: Integer;
-  LLeftVal: Variant;
-  LRightIsField: Boolean;
-  LRightIdx: Integer;
-  LRightVal: Variant;
   LOp: TFilterCompareOp;
 begin
-  if FTokKind = ftkLParen then
+  Result := ParseSum;
+  if Result.ValueClass = vcCondition then
   begin
-    NextToken;
-    Result := ParseOr;
-    if FTokKind <> ftkRParen then
-    begin
-      Fail(SRes(@SFilterExprCloseParenExpected));
-    end;
-
-    NextToken;
     Exit;
   end;
 
-  ParseOperand(LLeftIsField, LLeftIdx, LLeftVal);
+  var LLeft := Result;
 
   // IS [NOT] NULL
   if FTokKind = ftkIs then
   begin
-    if not LLeftIsField then
+    if not LLeft.HasField then
     begin
       Fail(SRes(@SFilterExprIsNullFieldOnly));
     end;
 
     NextToken;
-    var LNegate := False;
-    if FTokKind = ftkNot then
+    var LIsNot := FTokKind = ftkNot;
+    if LIsNot then
     begin
-      LNegate := True;
       NextToken;
     end;
 
@@ -4506,18 +4777,22 @@ begin
 
     NextToken;
     Result := NewNode(fnIsNull);
-    Result.FieldIdx := LLeftIdx;
-    Result.Negate := LNegate;
+    Result.FieldIdx := LLeft.FieldIdx;
+    if LLeft.Kind <> fnField then
+    begin
+      Result.Left := LLeft;
+    end;
+
+    Result.Negate := LIsNot;
     Exit;
   end;
 
-  // [NOT] LIKE
-  var LLikeNegate := False;
-  if FTokKind = ftkNot then
+  // [NOT] LIKE · IN · BETWEEN
+  var LNegate := FTokKind = ftkNot;
+  if LNegate then
   begin
-    LLikeNegate := True;
     NextToken;
-    if FTokKind <> ftkLike then
+    if (FTokKind <> ftkLike) and not IsWord('IN') and not IsWord('BETWEEN') then
     begin
       Fail(SRes(@SFilterExprLikeAfterNot));
     end;
@@ -4525,9 +4800,14 @@ begin
 
   if FTokKind = ftkLike then
   begin
-    if not LLeftIsField then
+    if not LLeft.HasField or ((LLeft.Kind <> fnField) and (LLeft.ValueClass <> vcText)) then
     begin
       Fail(SRes(@SFilterExprLikeLeftField));
+    end;
+
+    if (LLeft.Kind = fnField) and (SchemaTypeClass(LLeft.FieldType) = tcDataSet) then
+    begin
+      Fail(SRes(@SFilterExprLikeNestedDataSet));
     end;
 
     NextToken;
@@ -4537,16 +4817,40 @@ begin
     end;
 
     Result := NewNode(fnLike);
-    Result.FieldIdx := LLeftIdx;
-    Result.FieldType := FFieldTypeOf(LLeftIdx);
-    if SchemaTypeClass(Result.FieldType) = tcDataSet then
+    Result.FieldIdx := LLeft.FieldIdx;
+    Result.FieldType := LLeft.FieldType;
+    if LLeft.Kind <> fnField then
     begin
-      Fail(SRes(@SFilterExprLikeNestedDataSet));
+      Result.Left := LLeft;
     end;
 
     Result.Literal := FTokText;
-    Result.Negate := LLikeNegate;
+    Result.Negate := LNegate;
     NextToken;
+    Exit;
+  end;
+
+  if IsWord('IN') then
+  begin
+    NextToken;
+    Exit(ParseInList(LLeft, LNegate));
+  end;
+
+  if IsWord('BETWEEN') then
+  begin
+    NextToken;
+    var LLow := RequireValue(ParseSum);
+    if FTokKind <> ftkAnd then
+    begin
+      Fail(SRes(@SFilterExprBetweenAndExpected));
+    end;
+
+    NextToken;
+    var LHigh := RequireValue(ParseSum);
+    Result := if LNegate then
+        MakePair(fnOr, MakeCompare(fcLt, LLeft, LLow), MakeCompare(fcGt, LLeft, LHigh))
+      else
+        MakePair(fnAnd, MakeCompare(fcGe, LLeft, LLow), MakeCompare(fcLe, LLeft, LHigh));
     Exit;
   end;
 
@@ -4565,50 +4869,687 @@ begin
     ftkGe:
       LOp := fcGe;
   else
-    Fail(SRes(@SFilterExprCompareOpExpected));
-    LOp := fcEq;   // Fail 이 raise 하므로 도달 불가 — 컴파일러 경고 억제용
+    Exit;   // 값 — 조건이 와야 할 자리인지는 부른 쪽이 안다
   end;
 
   NextToken;
-  ParseOperand(LRightIsField, LRightIdx, LRightVal);
+  Result := MakeCompare(LOp, LLeft, RequireValue(ParseSum));
+end;
 
-  if LLeftIsField and LRightIsField then
+function TFilterExpr.ParseInList(AValue: TDataSetFilterNode; ANegate: Boolean): TDataSetFilterNode;
+var
+  LMatches: TArray<TDataSetFilterNode>;
+
+  // 긴 목록도 얕은 나무가 되게 반씩 묶는다.
+  function Join(AFirst, ALast: Integer): TDataSetFilterNode;
   begin
-    Fail(SRes(@SFilterExprFieldToFieldCompare));
+    if AFirst = ALast then
+    begin
+      Exit(LMatches[AFirst]);
+    end;
+
+    var LMiddle := (AFirst + ALast) div 2;
+    Result := MakePair(if ANegate then fnAnd else fnOr, Join(AFirst, LMiddle), Join(LMiddle + 1, ALast));
   end;
 
-  if (not LLeftIsField) and (not LRightIsField) then
+begin
+  if FTokKind <> ftkLParen then
+  begin
+    Fail(SRes(@SFilterExprListExpected));
+  end;
+
+  repeat
+    NextToken;
+    var LItem := RequireValue(ParseSum);
+    if LItem.ValueClass = vcNull then
+    begin
+      Fail(SRes(@SFilterExprNullInList));
+    end;
+
+    LMatches := LMatches + [MakeCompare(if ANegate then fcNe else fcEq, AValue, LItem)];
+  until FTokKind <> ftkComma;
+
+  if FTokKind <> ftkRParen then
+  begin
+    Fail(SRes(@SFilterExprCloseParenExpected));
+  end;
+
+  NextToken;
+  Result := Join(0, High(LMatches));
+end;
+
+function TFilterExpr.ParseSum: TDataSetFilterNode;
+begin
+  Result := ParseProduct;
+  while FTokKind in [ftkPlus, ftkMinus] do
+  begin
+    var LKind := if FTokKind = ftkPlus then fnAdd else fnSubtract;
+    RequireValue(Result);
+    NextToken;
+    Result := MakeArithmetic(LKind, Result, RequireValue(ParseProduct));
+  end;
+end;
+
+function TFilterExpr.ParseProduct: TDataSetFilterNode;
+begin
+  Result := ParseUnary;
+  while FTokKind in [ftkStar, ftkSlash] do
+  begin
+    var LKind := if FTokKind = ftkStar then fnMultiply else fnDivide;
+    RequireValue(Result);
+    NextToken;
+    Result := MakeArithmetic(LKind, Result, RequireValue(ParseUnary));
+  end;
+end;
+
+function TFilterExpr.ParseUnary: TDataSetFilterNode;
+begin
+  if not (FTokKind in [ftkPlus, ftkMinus]) then
+  begin
+    Exit(ParsePrimary);
+  end;
+
+  var LMinus := FTokKind = ftkMinus;
+  NextToken;
+  if FTokKind = ftkNumber then
+  begin
+    // 부호까지 한 수로 — 가장 작은 정수는 부호 없이 담기지 않는다.
+    Result := NumberLiteral((if LMinus then '-' else '') + FTokText);
+    NextToken;
+    Exit;
+  end;
+
+  var LValue := RequireValue(ParseUnary);
+  MatchClass(LValue, vcNumber);
+  if not LMinus then
+  begin
+    Exit(LValue);
+  end;
+
+  Result := NewNode(fnNegate);
+  Result.Left := LValue;
+  Result.ValueClass := vcNumber;
+  Result.HasField := LValue.HasField;
+end;
+
+function TFilterExpr.ParsePrimary: TDataSetFilterNode;
+begin
+  Result := nil;
+  case FTokKind of
+    ftkLParen:
+      begin
+        NextToken;
+        Result := ParseOr;
+        if FTokKind <> ftkRParen then
+        begin
+          Fail(SRes(@SFilterExprCloseParenExpected));
+        end;
+      end;
+    ftkIdent:
+      begin
+        var LName := FTokText;
+        var LBracketed := FTokBracketed;
+        var LNamePos := FTokPos;
+        NextToken;
+        if (FTokKind = ftkLParen) and not LBracketed then
+        begin
+          Exit(ParseCall(LName));
+        end;
+
+        var LFieldIdx := FResolveField(LName);
+        if LFieldIdx < 0 then
+        begin
+          if SameText(LName, 'GETDATE') and not LBracketed then
+          begin
+            Exit(ParseCall(LName));
+          end;
+
+          FTokPos := LNamePos;
+          Fail(SRes(@SFilterExprFieldNotFound, [LName]));
+        end;
+
+        Result := NewNode(fnField);
+        Result.FieldIdx := LFieldIdx;
+        Result.FieldType := FFieldTypeOf(LFieldIdx);
+        Result.HasField := True;
+        case SchemaTypeClass(Result.FieldType) of
+          tcInteger, tcFloat, tcCurrency, tcBcd:
+            Result.ValueClass := vcNumber;
+          tcString, tcMemo:
+            Result.ValueClass := vcText;
+          tcDateTime:
+            Result.ValueClass := vcTime;
+          tcBoolean:
+            Result.ValueClass := vcBool;
+        else
+          Result.ValueClass := vcOther;
+        end;
+
+        Exit;
+      end;
+    ftkNumber:
+      Result := NumberLiteral(FTokText);
+    ftkString:
+      begin
+        Result := NewNode(fnLiteral);
+        Result.ValueClass := vcText;
+        Result.Literal := FTokText;
+        Result.Value := TFilterValue.OfText(FTokText);
+      end;
+    ftkTrue, ftkFalse:
+      begin
+        Result := NewNode(fnLiteral);
+        Result.ValueClass := vcBool;
+        Result.Literal := FTokKind = ftkTrue;
+        Result.Value := TFilterValue.OfBool(FTokKind = ftkTrue);
+      end;
+    ftkNull:
+      begin
+        Result := NewNode(fnLiteral);
+        Result.ValueClass := vcNull;
+      end;
+  else
+    Fail(SRes(@SFilterExprOperandExpected));
+  end;
+
+  NextToken;
+end;
+
+function TFilterExpr.NumberLiteral(const AText: string): TDataSetFilterNode;
+begin
+  var LText := AText.TrimRight(['.']);
+  Result := NewNode(fnLiteral);
+  Result.ValueClass := vcNumber;
+  Result.LiteralText := LText;
+
+  var LWhole: Int64;
+  if TryStrToInt64(LText, LWhole) then
+  begin
+    Result.Literal := LWhole;
+    Result.Value := TFilterValue.OfWhole(LWhole);
+    Exit;
+  end;
+
+  // 소수 넷째 자리까지는 금액으로 — Double 로 읽으면 큰 금액이 틀어진다.
+  var LDot := Pos('.', LText);
+  var LAmount: Currency;
+  if (LDot > 0) and (Length(LText) - LDot <= 4) and TryStrToCurr(LText, LAmount, TFormatSettings.Invariant) then
+  begin
+    Result.Literal := LAmount;
+  end
+  else
+  begin
+    Result.Literal := StrToFloat(LText, TFormatSettings.Invariant);
+    Result.Rough := True;
+  end;
+
+  var LExact: TBcd;
+  Result.Value := if TryStrToBcd(LText, LExact, TFormatSettings.Invariant) then
+      TFilterValue.OfExact(LExact)
+    else
+      TFilterValue.OfFloat(Double(Result.Literal));
+end;
+
+function TFilterExpr.ParseCall(const AName: string): TDataSetFilterNode;
+begin
+  var LFound := -1;
+  for var I := 0 to High(CFilterFunctions) do
+  begin
+    if SameText(CFilterFunctions[I].Name, AName) then
+    begin
+      LFound := I;
+    end;
+  end;
+
+  if LFound < 0 then
+  begin
+    Fail(SRes(@SFilterExprUnknownFunction, [AName]));
+  end;
+
+  Result := NewNode(fnCall);
+  Result.Func := CFilterFunctions[LFound].Func;
+  Result.ValueClass := CFilterFunctions[LFound].ResultClass;
+  if FTokKind = ftkLParen then
+  begin
+    NextToken;
+    while FTokKind <> ftkRParen do
+    begin
+      var LArg := RequireValue(ParseSum);
+      MatchClass(LArg, if Length(Result.Args) = 0 then CFilterFunctions[LFound].ArgClass else vcNumber);
+      Result.Args := Result.Args + [LArg];
+      Result.HasField := Result.HasField or LArg.HasField;
+      if FTokKind = ftkComma then
+      begin
+        NextToken;
+        if FTokKind = ftkRParen then
+        begin
+          Fail(SRes(@SFilterExprOperandExpected));
+        end;
+      end
+      else
+      if FTokKind <> ftkRParen then
+      begin
+        Fail(SRes(@SFilterExprCloseParenExpected));
+      end;
+    end;
+
+    NextToken;
+  end;
+
+  if (Length(Result.Args) < CFilterFunctions[LFound].MinArgs) or (Length(Result.Args) > CFilterFunctions[LFound].MaxArgs) then
+  begin
+    Fail(SRes(@SFilterExprArgumentCount, [CFilterFunctions[LFound].Name]));
+  end;
+end;
+
+procedure TFilterExpr.MatchClass(ANode: TDataSetFilterNode; AClass: TFilterValueClass);
+begin
+  if ANode.ValueClass = AClass then
+  begin
+    Exit;
+  end;
+
+  if (ANode.Kind = fnLiteral) and (ANode.ValueClass = vcText) then
+  begin
+    if AClass = vcNumber then
+    begin
+      var LExact: TBcd;
+      if not TryStrToBcd(Trim(ANode.Value.Text), LExact, TFormatSettings.Invariant) then
+      begin
+        Fail(SRes(@SFilterExprNotNumber, [ANode.Value.Text]));
+      end;
+
+      ANode.Value := TFilterValue.OfExact(LExact);
+      ANode.ValueClass := vcNumber;
+      Exit;
+    end;
+
+    if AClass = vcTime then
+    begin
+      try
+        ANode.Value := TFilterValue.OfTime(VarToDateTime(ANode.Literal));
+      except
+        on E: Exception do
+        begin
+          if not ((E is EVariantError) or (E is EConvertError)) then
+          begin
+            raise;
+          end;
+
+          Fail(SRes(@SFilterExprNotDate, [ANode.Value.Text]));
+        end;
+      end;
+
+      ANode.ValueClass := vcTime;
+      Exit;
+    end;
+  end;
+
+  Fail(SRes(@SFilterExprTypeMismatch));
+end;
+
+function TFilterExpr.MakeArithmetic(AKind: TDataSetFilterNodeKind; ALeft, ARight: TDataSetFilterNode): TDataSetFilterNode;
+begin
+  var LClass := vcNumber;
+  if (AKind = fnAdd) and (ALeft.ValueClass = vcText) and (ARight.ValueClass = vcText) then
+  begin
+    LClass := vcText;   // 잇기
+  end
+  else
+  if (AKind in [fnAdd, fnSubtract]) and (ALeft.ValueClass = vcTime) then
+  begin
+    // 날짜 ± 일수, 날짜 - 날짜 = 일수
+    if (AKind = fnSubtract) and (ARight.ValueClass <> vcNumber) then
+    begin
+      MatchClass(ARight, vcTime);
+    end
+    else
+    begin
+      MatchClass(ARight, vcNumber);
+      LClass := vcTime;
+    end;
+  end
+  else
+  if (AKind = fnAdd) and (ARight.ValueClass = vcTime) then
+  begin
+    MatchClass(ALeft, vcNumber);
+    LClass := vcTime;
+  end
+  else
+  begin
+    MatchClass(ALeft, vcNumber);
+    MatchClass(ARight, vcNumber);
+  end;
+
+  Result := MakePair(AKind, ALeft, ARight);
+  Result.ValueClass := LClass;
+end;
+
+function TFilterExpr.MakeCompare(AOp: TFilterCompareOp; ALeft, ARight: TDataSetFilterNode): TDataSetFilterNode;
+begin
+  if not ALeft.HasField and not ARight.HasField then
   begin
     Fail(SRes(@SFilterExprCompareNeedsField));
   end;
 
-  if not LLeftIsField then
+  for var LSide in [ALeft, ARight] do
   begin
-    // "리터럴 op 필드" → "필드 op' 리터럴" 로 정규화 (부등호 방향 반전)
-    LLeftIdx := LRightIdx;
-    LRightVal := LLeftVal;
-    case LOp of
-      fcLt:
-        LOp := fcGt;
-      fcLe:
-        LOp := fcGe;
-      fcGt:
-        LOp := fcLt;
-      fcGe:
-        LOp := fcLe;
+    if (LSide.Kind = fnField) and (SchemaTypeClass(LSide.FieldType) = tcDataSet) then
+    begin
+      Fail(SRes(@SFilterExprCompareNestedDataSet));
     end;
   end;
 
-  Result := NewNode(fnCompare);
-  Result.FieldIdx := LLeftIdx;
-  Result.FieldType := FFieldTypeOf(LLeftIdx);
-  if SchemaTypeClass(Result.FieldType) = tcDataSet then
+  // "리터럴 op 식" → "식 op' 리터럴" (부등호 방향 반전)
+  if ALeft.Kind = fnLiteral then
   begin
-    Fail(SRes(@SFilterExprCompareNestedDataSet));
+    var LSwap := ALeft;
+    ALeft := ARight;
+    ARight := LSwap;
+    case AOp of
+      fcLt:
+        AOp := fcGt;
+      fcLe:
+        AOp := fcGe;
+      fcGt:
+        AOp := fcLt;
+      fcGe:
+        AOp := fcLe;
+    end;
   end;
 
-  Result.CompareOp := LOp;
-  Result.Literal := LRightVal;
+  // 필드와 리터럴 — 컬럼을 직접 읽는 빠른 길. 리터럴이 정확히 담기지 않는 수면 아래에서 십진수로 견준다.
+  if (ALeft.Kind = fnField) and (ARight.Kind = fnLiteral) and
+     not (ARight.Rough and (SchemaTypeClass(ALeft.FieldType) in [tcInteger, tcCurrency, tcBcd])) then
+  begin
+    Result := NewNode(fnCompare);
+    Result.FieldIdx := ALeft.FieldIdx;
+    Result.FieldType := ALeft.FieldType;
+    Result.CompareOp := AOp;
+    Result.Literal := ARight.Literal;
+    Result.LiteralText := ARight.LiteralText;
+    Exit;
+  end;
+
+  // = NULL, <> NULL 은 IS [NOT] NULL
+  if (ARight.ValueClass = vcNull) and (AOp in [fcEq, fcNe]) then
+  begin
+    Result := NewNode(fnIsNull);
+    Result.Left := ALeft;
+    Result.Negate := AOp = fcNe;
+    Exit;
+  end;
+
+  if ARight.ValueClass <> ALeft.ValueClass then
+  begin
+    if ARight.Kind = fnLiteral then
+    begin
+      MatchClass(ARight, ALeft.ValueClass);
+    end
+    else
+    begin
+      MatchClass(ALeft, ARight.ValueClass);
+    end;
+  end
+  else
+  if ALeft.ValueClass = vcOther then
+  begin
+    Fail(SRes(@SFilterExprTypeMismatch));
+  end;
+
+  Result := MakePair(fnCompareValues, ALeft, ARight);
+  Result.CompareOp := AOp;
+end;
+
+function TFilterExpr.CompileCompareValues(ANode: TDataSetFilterNode): TFilterEvalFn;
+begin
+  var LLeft := ANode.Left;
+  var LRight := ANode.Right;
+  var LOp := ANode.CompareOp;
+  var LCaseInsensitive := foCaseInsensitive in FOptions;
+
+  // 'abc*' 는 앞부분이 같으면 같은 것으로 — 필드와 리터럴의 비교와 같은 규칙
+  var LStem := '';
+  var LIsPrefix := (LRight.Kind = fnLiteral) and (LRight.ValueClass = vcText) and (LOp in [fcEq, fcNe]) and
+    not (foNoPartialCompare in FOptions) and LRight.Value.Text.EndsWith('*');
+  if LIsPrefix then
+  begin
+    LStem := Copy(LRight.Value.Text, 1, Length(LRight.Value.Text) - 1);
+  end;
+
+  Result :=
+    function(AStore: TColumnStore; ARowIdx: Integer): Boolean
+    begin
+      var LLeftValue := EvalValue(LLeft, AStore, ARowIdx);
+      if LLeftValue.Kind = fvNull then
+      begin
+        Exit(False);
+      end;
+
+      if LIsPrefix then
+      begin
+        var LHit := if LCaseInsensitive then StartsText(LStem, LLeftValue.Text) else StartsStr(LStem, LLeftValue.Text);
+        Exit(LHit = (LOp = fcEq));
+      end;
+
+      var LRightValue := EvalValue(LRight, AStore, ARowIdx);
+      Result := (LRightValue.Kind <> fvNull) and
+        CompareMatches(LOp, CompareFilterValues(LLeftValue, LRightValue, LCaseInsensitive));
+    end;
+end;
+
+function TFilterExpr.EvalValue(ANode: TDataSetFilterNode; AStore: TColumnStore; ARowIdx: Integer): TFilterValue;
+begin
+  case ANode.Kind of
+    fnLiteral:
+      Result := ANode.Value;
+    fnField:
+      begin
+        var LFieldIdx := ANode.FieldIdx;
+        Result := TFilterValue.Empty;
+        if (LFieldIdx >= AStore.ColumnCount) or AStore.IsNull(ARowIdx, LFieldIdx) then
+        begin
+          Exit;
+        end;
+
+        case SchemaTypeClass(ANode.FieldType) of
+          tcInteger:
+            Result := TFilterValue.OfWhole(AStore.GetInt(ARowIdx, LFieldIdx));
+          tcCurrency:
+            Result := TFilterValue.OfAmount(AStore.GetCurrency(ARowIdx, LFieldIdx));
+          tcFloat:
+            begin
+              var LAmount: Currency;
+              Result := if AStore.TryGetExactAmount(ARowIdx, LFieldIdx, LAmount) then
+                  TFilterValue.OfAmount(LAmount)
+                else
+                  TFilterValue.OfFloat(AStore.GetFloat(ARowIdx, LFieldIdx));
+            end;
+          tcBcd:
+            begin
+              var LExact: TBcd;
+              if TryStrToBcd(AStore.GetStr(ARowIdx, LFieldIdx), LExact, TFormatSettings.Invariant) then
+              begin
+                Result := TFilterValue.OfExact(LExact);
+              end;
+            end;
+          tcDateTime:
+            Result := TFilterValue.OfTime(AStore.GetFloat(ARowIdx, LFieldIdx));
+          tcBoolean:
+            Result := TFilterValue.OfBool(AStore.GetBool(ARowIdx, LFieldIdx));
+          tcString, tcMemo:
+            Result := TFilterValue.OfText(AStore.GetStr(ARowIdx, LFieldIdx));
+        end;
+      end;
+    fnNegate:
+      Result := EvalArithmetic(fnSubtract, TFilterValue.OfWhole(0), EvalValue(ANode.Left, AStore, ARowIdx));
+    fnAdd, fnSubtract, fnMultiply, fnDivide:
+      Result := EvalArithmetic(ANode.Kind, EvalValue(ANode.Left, AStore, ARowIdx), EvalValue(ANode.Right, AStore, ARowIdx));
+    fnCall:
+      Result := EvalCall(ANode, AStore, ARowIdx);
+  else
+    Result := TFilterValue.Empty;
+  end;
+end;
+
+function TFilterExpr.EvalArithmetic(AKind: TDataSetFilterNodeKind; const ALeft, ARight: TFilterValue): TFilterValue;
+
+  function Within(AValue, ALimit: Int64): Boolean;
+  begin
+    Result := (AValue > -ALimit) and (AValue < ALimit);
+  end;
+
+begin
+  if (ALeft.Kind = fvNull) or (ARight.Kind = fvNull) then
+  begin
+    Exit(TFilterValue.Empty);
+  end;
+
+  if ALeft.Kind = fvText then
+  begin
+    Exit(TFilterValue.OfText(ALeft.Text + ARight.Text));
+  end;
+
+  if (ALeft.Kind = fvTime) or (ARight.Kind = fvTime) then
+  begin
+    if AKind = fnAdd then
+    begin
+      Exit(TFilterValue.OfTime(ALeft.ToFloat + ARight.ToFloat));
+    end;
+
+    var LDifference := ALeft.ToFloat - ARight.ToFloat;
+    Exit(if ARight.Kind = fvTime then TFilterValue.OfFloat(LDifference) else TFilterValue.OfTime(LDifference));
+  end;
+
+  if (ALeft.Kind = fvWhole) and (ARight.Kind = fvWhole) then
+  begin
+    // 넘칠 수 있는 큰 수는 아래에서 십진수로
+    case AKind of
+      fnAdd:
+        if Within(ALeft.Whole, Int64(1) shl 62) and Within(ARight.Whole, Int64(1) shl 62) then
+        begin
+          Exit(TFilterValue.OfWhole(ALeft.Whole + ARight.Whole));
+        end;
+      fnSubtract:
+        if Within(ALeft.Whole, Int64(1) shl 62) and Within(ARight.Whole, Int64(1) shl 62) then
+        begin
+          Exit(TFilterValue.OfWhole(ALeft.Whole - ARight.Whole));
+        end;
+      fnMultiply:
+        if Within(ALeft.Whole, Int64(1) shl 31) and Within(ARight.Whole, Int64(1) shl 31) then
+        begin
+          Exit(TFilterValue.OfWhole(ALeft.Whole * ARight.Whole));
+        end;
+    end;
+  end;
+
+  if (AKind = fnDivide) and (ARight.ToFloat = 0) then
+  begin
+    Exit(TFilterValue.Empty);
+  end;
+
+  if (ALeft.Kind <> fvFloat) and (ARight.Kind <> fvFloat) then
+  begin
+    var LExact: TBcd;
+    try
+      case AKind of
+        fnAdd:
+          BcdAdd(ALeft.ToExact, ARight.ToExact, LExact);
+        fnSubtract:
+          BcdSubtract(ALeft.ToExact, ARight.ToExact, LExact);
+        fnMultiply:
+          BcdMultiply(ALeft.ToExact, ARight.ToExact, LExact);
+      else
+        BcdDivide(ALeft.ToExact, ARight.ToExact, LExact);
+      end;
+
+      Exit(TFilterValue.OfExact(LExact));
+    except
+      on EBcdException do;   // 자릿수가 넘친다 — 실수로
+    end;
+  end;
+
+  var LFloat: Double;
+  case AKind of
+    fnAdd:
+      LFloat := ALeft.ToFloat + ARight.ToFloat;
+    fnSubtract:
+      LFloat := ALeft.ToFloat - ARight.ToFloat;
+    fnMultiply:
+      LFloat := ALeft.ToFloat * ARight.ToFloat;
+  else
+    LFloat := ALeft.ToFloat / ARight.ToFloat;
+  end;
+
+  Result := TFilterValue.OfFloat(LFloat);
+end;
+
+function TFilterExpr.EvalCall(ANode: TDataSetFilterNode; AStore: TColumnStore; ARowIdx: Integer): TFilterValue;
+begin
+  if ANode.Func = ffGetDate then
+  begin
+    Exit(TFilterValue.OfTime(FNow));
+  end;
+
+  var LArg := EvalValue(ANode.Args[0], AStore, ARowIdx);
+  if LArg.Kind = fvNull then
+  begin
+    Exit(LArg);
+  end;
+
+  var LTime := TDateTime(LArg.Float);
+  case ANode.Func of
+    ffUpper:
+      Result := TFilterValue.OfText(AnsiUpperCase(LArg.Text));
+    ffLower:
+      Result := TFilterValue.OfText(AnsiLowerCase(LArg.Text));
+    ffTrim:
+      Result := TFilterValue.OfText(Trim(LArg.Text));
+    ffTrimLeft:
+      Result := TFilterValue.OfText(TrimLeft(LArg.Text));
+    ffTrimRight:
+      Result := TFilterValue.OfText(TrimRight(LArg.Text));
+    ffSubstring:
+      begin
+        var LCount := Length(LArg.Text);
+        var LStart := EvalValue(ANode.Args[1], AStore, ARowIdx);
+        if LStart.Kind = fvNull then
+        begin
+          Exit(LStart);
+        end;
+
+        if Length(ANode.Args) > 2 then
+        begin
+          var LWanted := EvalValue(ANode.Args[2], AStore, ARowIdx);
+          if LWanted.Kind = fvNull then
+          begin
+            Exit(LWanted);
+          end;
+
+          LCount := Trunc(EnsureRange(LWanted.ToFloat, 0, LCount));
+        end;
+
+        Result := TFilterValue.OfText(Copy(LArg.Text, Trunc(EnsureRange(LStart.ToFloat, 1, Length(LArg.Text) + 1.0)), LCount));
+      end;
+    ffLength:
+      Result := TFilterValue.OfWhole(Length(LArg.Text));
+    ffYear:
+      Result := TFilterValue.OfWhole(YearOf(LTime));
+    ffMonth:
+      Result := TFilterValue.OfWhole(MonthOf(LTime));
+    ffDay:
+      Result := TFilterValue.OfWhole(DayOf(LTime));
+    ffHour:
+      Result := TFilterValue.OfWhole(HourOf(LTime));
+    ffMinute:
+      Result := TFilterValue.OfWhole(MinuteOf(LTime));
+    ffSecond:
+      Result := TFilterValue.OfWhole(SecondOf(LTime));
+    ffDate:
+      Result := TFilterValue.OfTime(DateOf(LTime));
+  else
+    Result := TFilterValue.OfTime(TimeOf(LTime));   // ffTime
+  end;
 end;
 
 function TFilterExpr.Evaluate(AStore: TColumnStore; ARawRowIdx: Integer): Boolean;

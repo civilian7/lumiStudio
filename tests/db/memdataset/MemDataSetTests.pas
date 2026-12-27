@@ -94,6 +94,18 @@ type
     procedure Filter_MixedNumbers;
     procedure Filter_Date;
     procedure Filter_BadTextRaises;
+    procedure Filter_FieldToField;
+    procedure Filter_InAndBetween;
+    procedure Filter_InLongList;
+    procedure Filter_Arithmetic;
+    procedure Filter_MinusSign;
+    procedure Filter_ExactNumbers;
+    procedure Filter_LargeNumbersInExpressions;
+    procedure Filter_TextFunctions;
+    procedure Filter_DateFunctions;
+    procedure Filter_NullInExpressions;
+    procedure Filter_NamesLikeKeywords;
+    procedure Filter_MeaninglessRaises;
     procedure Filter_Event;
     procedure Filter_EventReadsCalculatedFields;
     procedure Filter_EditedRowLeaves;
@@ -872,6 +884,165 @@ begin
   Chk.WillRaise(procedure begin IdsFor('Nothing = 1'); end, EDatabaseError);
   FTable.Filtered := False;
   Chk.WillRaise(procedure begin IdsFor('Id = '); end, EDatabaseError);
+end;
+
+procedure TMemFilterTests.Filter_FieldToField;
+begin
+  Add(1, 'a', 10, 10);
+  Add(2, 'b', 10.5, 10);
+  Add(3, 'c', 9, 10);
+  Chk.AreEqual('1', IdsFor('Amount = Big'));
+  Chk.AreEqual('2', IdsFor('Amount > Big'));
+  Chk.AreEqual('1,3', IdsFor('Big >= [Amount]'));
+  Chk.AreEqual('1,2,3', IdsFor('Name = Name'));
+end;
+
+procedure TMemFilterTests.Filter_InAndBetween;
+begin
+  Fill;
+  Chk.AreEqual('1,4', IdsFor('Id in (1, 4, 9)'));
+  Chk.AreEqual('3,2', IdsFor('Id not in (1, 4)'));
+  Chk.AreEqual('3,1', IdsFor('Name IN (''cherry'', ''Apple'')'));
+  Chk.AreEqual('2', IdsFor('Name NOT IN (''cherry'', ''Apple'')'), 'null is in neither');
+  Chk.AreEqual('3,2', IdsFor('Amount between 20 and 30'));
+  Chk.AreEqual('1,4', IdsFor('Amount not between 20 and 30'));
+  Chk.AreEqual('3', IdsFor('Amount between 20 and 30 and Id > 2'));
+  Chk.AreEqual('3,1,2,4', IdsFor('Amount in (Id * 10, 0)'));
+end;
+
+procedure TMemFilterTests.Filter_InLongList;
+begin
+  Fill;
+  var List := '1';
+  for var I := 100 to 5000 do
+    List := List + ',' + IntToStr(I);
+
+  Chk.AreEqual('1', IdsFor('Id in (' + List + ')'));
+end;
+
+procedure TMemFilterTests.Filter_Arithmetic;
+begin
+  Fill;
+  Chk.AreEqual('3,1,2,4', IdsFor('Amount = Id * 10'));
+  Chk.AreEqual('2', IdsFor('Id + 2 * 3 = 8'));
+  Chk.AreEqual('4', IdsFor('(Id + 2) * 3 = 18'));
+  Chk.AreEqual('3', IdsFor('((Id - 1) = 2)'));
+  Chk.AreEqual('1', IdsFor('Id / 2 = 0.5'));
+  Chk.AreEqual('3', IdsFor('9 / Id = 3'));
+  Chk.AreEqual('', IdsFor('Amount / (Id - Id) > 0'), 'division by zero is null');
+  Chk.AreEqual('3,1,2,4', IdsFor('Amount / (Id - Id) is null'));
+end;
+
+procedure TMemFilterTests.Filter_MinusSign;
+begin
+  Add(-1, 'a', 5, Low(Int64));
+  Add(4, 'b', -5, 3);
+  Chk.AreEqual('-1', IdsFor('Id = -1'));
+  Chk.AreEqual('-1', IdsFor('Big = -9223372036854775808'));
+  Chk.AreEqual('4', IdsFor('Id -1 = 3'));
+  Chk.AreEqual('4', IdsFor('Id-1=Big'));
+  Chk.AreEqual('-1', IdsFor('-Id = 1'));
+  Chk.AreEqual('4', IdsFor('-(Amount) = +5'));
+end;
+
+{ what a Double cannot hold }
+procedure TMemFilterTests.Filter_ExactNumbers;
+begin
+  FTable.Close;
+  FTable.AddField('Rate', ftFloat);
+  FTable.AddField('Exact', ftFmtBCD, 10);
+  FTable.Open;
+  FTable.AppendRow([1, 'a', 0.3, 0, 0.1, '0.1000000001']);
+  FTable.AppendRow([2, 'b', 0.3, 0, 0.2, '0.1000000002']);
+  Chk.AreEqual('1', IdsFor('Rate + 0.2 = 0.3'));
+  Chk.AreEqual('1', IdsFor('Rate * 3 = Amount'));
+  Chk.AreEqual('2', IdsFor('Rate + 0.1 = Amount'));
+  Chk.AreEqual('1', IdsFor('Exact = 0.1000000001'));
+  Chk.AreEqual('2', IdsFor('Exact - 0.1000000001 = 0.0000000001'));
+end;
+
+procedure TMemFilterTests.Filter_LargeNumbersInExpressions;
+begin
+  Add(1, 'x', StrToCurr('900719925474099.2501', TFormatSettings.Invariant), 9007199254740992);
+  Add(2, 'x', StrToCurr('900719925474099.2502', TFormatSettings.Invariant), 9007199254740993);
+  Chk.AreEqual('2', IdsFor('Amount + 0.0001 = 900719925474099.2503'));
+  Chk.AreEqual('2', IdsFor('Big + 0 = 9007199254740993'));
+  Chk.AreEqual('2', IdsFor('Big * 4000 = 36028797018963972000'));
+  Chk.AreEqual('1,2', IdsFor('Big < 99999999999999999999'));
+end;
+
+procedure TMemFilterTests.Filter_TextFunctions;
+begin
+  Fill;
+  Add(5, ' pear ', 0);
+  Chk.AreEqual('1', IdsFor('upper(Name) = ''APPLE'''));
+  Chk.AreEqual('1', IdsFor('Lower(Name) like ''app%'''));
+  Chk.AreEqual('5', IdsFor('TRIM(Name) = ''pear'''));
+  Chk.AreEqual('5', IdsFor('TRIMLEFT(Name) = ''pear '' and TRIMRIGHT(Name) = '' pear'''));
+  Chk.AreEqual('2', IdsFor('SUBSTRING(Name, 1, 3) = ''ban'''));
+  Chk.AreEqual('3', IdsFor('SUBSTRING(Name, 3) = ''erry'''));
+  Chk.AreEqual('', IdsFor('SUBSTRING(Name, 99) <> '''''));
+  Chk.AreEqual('1', IdsFor('LENGTH(Name) = 5'));
+  Chk.AreEqual('3', IdsFor('Name + ''!'' = ''cherry!'''));
+  Chk.AreEqual('2', IdsFor('UPPER(Name) = ''BAN*'''), 'the leading part, as with a field');
+  Chk.AreEqual('4', IdsFor('UPPER(Name) is null'));
+end;
+
+procedure TMemFilterTests.Filter_DateFunctions;
+begin
+  FTable.Close;
+  FTable.AddField('Day', ftDateTime);
+  FTable.AddField('Due', ftDate);
+  FTable.Open;
+  FTable.AppendRow([1, 'a', 0, 0, EncodeDate(2026, 1, 31) + EncodeTime(13, 5, 9, 0), EncodeDate(2026, 2, 28)]);
+  FTable.AppendRow([2, 'b', 0, 0, EncodeDate(2025, 2, 1), EncodeDate(2025, 1, 1)]);
+  FTable.AppendRow([3, 'c', 0, 0, Date + 1, Null]);
+  Chk.AreEqual('1', IdsFor('YEAR(Day) = 2026 and Month(Day) = 1 and DAY(Day) = 31'));
+  Chk.AreEqual('1', IdsFor('hour(Day) = 13 and minute(Day) = 5 and second(Day) = 9'));
+  Chk.AreEqual('1', IdsFor('DATE(Day) = ''2026-01-31'''));
+  Chk.AreEqual('1', IdsFor('Day < Due'));
+  Chk.AreEqual('1', IdsFor('Due - DATE(Day) = 28'));
+  Chk.AreEqual('1', IdsFor('DATE(Day) + 28 = Due'));
+  Chk.AreEqual('3', IdsFor('Day > GETDATE()'));
+  Chk.AreEqual('3', IdsFor('Day > getdate'));
+  Chk.AreEqual('2', IdsFor('Day between ''2025-01-01'' and ''2025-12-31'''));
+end;
+
+procedure TMemFilterTests.Filter_NullInExpressions;
+begin
+  Fill;
+  Chk.AreEqual('3,1,2', IdsFor('UPPER(Name) <> ''x'''));
+  Chk.AreEqual('3,1,2', IdsFor('not (UPPER(Name) = null)'));
+  Chk.AreEqual('4', IdsFor('UPPER(Name) = null'));
+end;
+
+procedure TMemFilterTests.Filter_NamesLikeKeywords;
+begin
+  FTable.Close;
+  FTable.AddField('In', ftInteger);
+  FTable.AddField('Year', ftInteger);
+  FTable.AddField('Not', ftInteger);
+  FTable.Open;
+  FTable.AppendRow([1, 'a', 0, 0, 5, 2025, 1]);
+  FTable.AppendRow([2, 'b', 0, 0, 6, 2026, 2]);
+  Chk.AreEqual('2', IdsFor('Year = 2026'));
+  Chk.AreEqual('1', IdsFor('In = 5'));
+  Chk.AreEqual('1', IdsFor('In in (5)'));
+  Chk.AreEqual('2', IdsFor('[Not] = 2'));
+end;
+
+procedure TMemFilterTests.Filter_MeaninglessRaises;
+const
+  Texts: array[0..18] of string = ('Name + 1 = 2', 'Amount = Name', 'Id * ''x'' = 1', 'NOSUCH(Id) = 1', 'UPPER(Id) = ''1''',
+    'UPPER(Name, 1) = ''A''', 'SUBSTRING(Name) = ''A''', 'Id in ()', 'Id in (1', 'Id in 1', 'Id in (1, null)', 'Id between 1', 'Id not 1',
+    'Id', 'Id + 1', '1 = 1', '(Id = 1) + 1 = 2', 'Id = 1 Id', 'not Id');
+begin
+  Fill;
+  for var Text in Texts do
+  begin
+    FTable.Filtered := False;
+    Chk.WillRaise(procedure begin IdsFor(Text); end, EDatabaseError, Text);
+  end;
 end;
 
 procedure TMemFilterTests.Filter_Event;
