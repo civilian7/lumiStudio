@@ -62,7 +62,9 @@ type
     procedure BeforeGiveUp; override;
     function  UIACellEditable(const ARow, ACol: Integer): Boolean; override;
     function  IsRealColumn(ACol: Integer): Boolean; override;
-    function  ReadCellNumber(ACol, ADataRow: Integer; out AValue: TDecimal; out AFound: Boolean): Boolean; override;
+    function  ColumnValueKind(ACol: Integer): TGridValueKind; override;
+    function  ReadCellValue(ACol, ADataRow: Integer; out AValue: TGridCellValue): Boolean; override;
+    function  ShownFormat(ACol: Integer): string; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -151,7 +153,9 @@ type
     procedure BeforeGiveUp; override;
     function  UIACellEditable(const ARow, ACol: Integer): Boolean; override;
     function  IsRealColumn(ACol: Integer): Boolean; override;
-    function  ReadCellNumber(ACol, ADataRow: Integer; out AValue: TDecimal; out AFound: Boolean): Boolean; override;
+    function  ColumnValueKind(ACol: Integer): TGridValueKind; override;
+    function  ReadCellValue(ACol, ADataRow: Integer; out AValue: TGridCellValue): Boolean; override;
+    function  ShownFormat(ACol: Integer): string; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -226,6 +230,12 @@ type
     constructor Create(ATreeList: TDBTreeList);
   end;
 
+  /// <summary>한 레코드에서 읽은 컬럼별 표시 글자와 필드의 값.</summary>
+  TTreeListRecord = record
+    Texts: TArray<string>;
+    Values: TArray<TGridCellValue>;
+  end;
+
   /// <summary>TDataSource 바인딩 data-aware 트리 리스트.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDBTreeList = class(TTreeList)
@@ -248,7 +258,7 @@ type
     /// <summary>트리 스스로 레코드를 옮기거나 고치는 중 — 그 통지는 치던 셀을 건드리지 않는다.</summary>
     FWriting: Boolean;
     /// <summary>노드 하나를 만들어 Tag(RecNo)와 키(FNodeKeys)를 적는다.</summary>
-    function  AddNodeWithValues(AParent: TTreeListNode; const AValues: TArray<string>; ARecNo: Integer;
+    function  AddNodeWithValues(AParent: TTreeListNode; const ARecord: TTreeListRecord; ARecNo: Integer;
       AHasKey: Boolean; const ANodeKey: string): TTreeListNode;
     /// <summary>모든 노드를 전위 순서로 모은다 — 재귀가 아니라 깊은 사슬에서도 스택이 넘치지 않는다.</summary>
     function  AllNodes: TArray<TTreeListNode>;
@@ -269,8 +279,10 @@ type
     function  CaptureKeys(AChecked: Boolean): TArray<string>;
 
     function  GetDataSource: TDataSource;
-    /// <summary>현재 레코드의 컬럼별 표시 글자를 미리 찾아 둔 필드에서 읽는다.</summary>
-    function  ReadRowValues(const AFields: TArray<TField>): TArray<string>;
+    /// <summary>현재 레코드의 컬럼별 표시 글자와 값을 미리 찾아 둔 필드에서 읽는다.</summary>
+    function  ReadRowValues(const AFields: TArray<TField>): TTreeListRecord;
+    /// <summary>컬럼의 필드. 없으면 nil.</summary>
+    function  FieldOfColumn(ACol: Integer): TField;
     /// <summary>현재 레코드의 노드 셀을 라이브 필드 값으로 고쳐 쓴다. 커서는 옮기지 않는다.</summary>
     procedure RefreshCurrentNode;
     /// <summary>컬럼마다 DataField 에 해당하는 필드를 한 번 찾는다(없으면 nil).</summary>
@@ -293,7 +305,11 @@ type
     procedure DataLinkUpdateData; virtual;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
+    function  ColumnValueKind(ACol: Integer): TGridValueKind; override;
+    function  IsRealColumn(ACol: Integer): Boolean; override;
     function  ReadCell(ANode: TTreeListNode; ACol: Integer): string; override;
+    function  ReadNodeValue(ANode: TTreeListNode; ACol: Integer; out AValue: TGridCellValue): Boolean; override;
+    function  ShownFormat(ACol: Integer): string; override;
     procedure WriteCell(ANode: TTreeListNode; ACol: Integer; const AText: string); override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -375,6 +391,8 @@ type
     function  Cursor: IDataCursor;
     /// <summary>행의 <c>DataField</c> 에 대응하는 커서 필드 인덱스. 없으면 -1.</summary>
     function  FieldIndexOfRow(ARow: Integer): Integer;
+    { 행의 필드가 보이는 글을 앱이 정하는지(OnGetText) }
+    function  HasOwnText(ARow: Integer): Boolean;
     function  GetDataSource: TDataSource;
     /// <summary>다중 모드의 값 열 개수를 데이터셋 레코드 수에 맞춘다.</summary>
     procedure RefreshRecordCount;
@@ -392,6 +410,8 @@ type
     procedure BeforeGiveUp; override;
 
     function  GetCellText(ARow, ARecord: Integer): string; override;
+    function  ReadCellValue(ARow, ARecord: Integer; out AValue: TGridCellValue): Boolean; override;
+    function  ShownFormat(ARow: Integer): string; override;
     procedure SetCellText(ARow, ARecord: Integer; const AText: string); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     /// <summary>
@@ -544,9 +564,19 @@ begin
   Result := FBinder.IsRealColumn(ACol);
 end;
 
-function TDBBandGrid.ReadCellNumber(ACol, ADataRow: Integer; out AValue: TDecimal; out AFound: Boolean): Boolean;
+function TDBBandGrid.ColumnValueKind(ACol: Integer): TGridValueKind;
 begin
-  Result := FBinder.ReadNumber(ACol, ADataRow, AValue, AFound);
+  Result := FBinder.ColumnValueKind(ACol);
+end;
+
+function TDBBandGrid.ReadCellValue(ACol, ADataRow: Integer; out AValue: TGridCellValue): Boolean;
+begin
+  Result := FBinder.ReadValue(ACol, ADataRow, AValue);
+end;
+
+function TDBBandGrid.ShownFormat(ACol: Integer): string;
+begin
+  Result := FBinder.ShownFormat(ACol);
 end;
 
 function TDBBandGrid.UIACellEditable(const ARow, ACol: Integer): Boolean;
@@ -727,9 +757,19 @@ begin
   Result := FBinder.IsRealColumn(ACol);
 end;
 
-function TCustomDBGrid.ReadCellNumber(ACol, ADataRow: Integer; out AValue: TDecimal; out AFound: Boolean): Boolean;
+function TCustomDBGrid.ColumnValueKind(ACol: Integer): TGridValueKind;
 begin
-  Result := FBinder.ReadNumber(ACol, ADataRow, AValue, AFound);
+  Result := FBinder.ColumnValueKind(ACol);
+end;
+
+function TCustomDBGrid.ReadCellValue(ACol, ADataRow: Integer; out AValue: TGridCellValue): Boolean;
+begin
+  Result := FBinder.ReadValue(ACol, ADataRow, AValue);
+end;
+
+function TCustomDBGrid.ShownFormat(ACol: Integer): string;
+begin
+  Result := FBinder.ShownFormat(ACol);
 end;
 
 function TCustomDBGrid.UIACellEditable(const ARow, ACol: Integer): Boolean;
@@ -866,18 +906,19 @@ begin
   inherited;
 end;
 
-function TDBTreeList.AddNodeWithValues(AParent: TTreeListNode; const AValues: TArray<string>;
+function TDBTreeList.AddNodeWithValues(AParent: TTreeListNode; const ARecord: TTreeListRecord;
   ARecNo: Integer; AHasKey: Boolean; const ANodeKey: string): TTreeListNode;
 begin
   if AParent = nil then
   begin
-    Result := Nodes.Add(AValues);
+    Result := Nodes.Add(ARecord.Texts);
   end
   else
   begin
-    Result := AParent.AddChild(AValues);
+    Result := AParent.AddChild(ARecord.Texts);
   end;
 
+  Result.Values := ARecord.Values;
   Result.Tag := ARecNo;
 
   { 노드의 <b>정체</b>를 키 값으로 적어 둔다 — Tag(RecNo)는 레코드가 추가·삭제되면 다른
@@ -930,16 +971,69 @@ begin
   end;
 end;
 
-function TDBTreeList.ReadRowValues(const AFields: TArray<TField>): TArray<string>;
+function TDBTreeList.ReadRowValues(const AFields: TArray<TField>): TTreeListRecord;
 begin
-  SetLength(Result, Length(AFields));
+  SetLength(Result.Texts, Length(AFields));
+  SetLength(Result.Values, Length(AFields));
+  var LCursor: IDataCursor := TDataSetCursor.Create(FDataLink.DataSet);
   for var I := 0 to High(AFields) do
   begin
+    Result.Values[I] := Default(TGridCellValue);
     if AFields[I] <> nil then
     begin
-      Result[I] := AFields[I].DisplayText;
+      Result.Texts[I] := AFields[I].DisplayText;
+      { 앱이 글을 정하는 필드는 그 글로 정렬한다 }
+      if not Assigned(AFields[I].OnGetText) then
+      begin
+        Result.Values[I] := CursorCellValue(LCursor, AFields[I].Index);
+      end;
     end;
   end;
+end;
+
+function TDBTreeList.FieldOfColumn(ACol: Integer): TField;
+begin
+  Result := nil;
+  if FDataLink.Active and (ACol >= 0) and (ACol < Columns.Count) and (Columns[ACol].DataField <> '') then
+  begin
+    Result := FDataLink.DataSet.FindField(Columns[ACol].DataField);
+  end;
+end;
+
+function TDBTreeList.ColumnValueKind(ACol: Integer): TGridValueKind;
+begin
+  Result := gvkText;
+  var LField := FieldOfColumn(ACol);
+  if (LField <> nil) and not Assigned(LField.OnGetText) and not Assigned(OnGetCellText) then
+  begin
+    var LCursor: IDataCursor := TDataSetCursor.Create(FDataLink.DataSet);
+    Result := CursorValueKind(LCursor, LField.Index);
+  end;
+end;
+
+function TDBTreeList.IsRealColumn(ACol: Integer): Boolean;
+begin
+  Result := ColumnValueKind(ACol) = gvkReal;
+end;
+
+function TDBTreeList.ShownFormat(ACol: Integer): string;
+begin
+  Result := if Assigned(OnGetCellText) then '' else FieldDisplayFormat(FieldOfColumn(ACol));
+end;
+
+function TDBTreeList.ReadNodeValue(ANode: TTreeListNode; ACol: Integer; out AValue: TGridCellValue): Boolean;
+begin
+  { 편집 중인 레코드는 라이브 필드에서 — ReadCell 과 같다 }
+  var LField := FieldOfColumn(ACol);
+  if (ANode <> nil) and (LField <> nil) and not Assigned(LField.OnGetText) and
+    (LField.DataSet.State in [dsEdit, dsInsert]) and (LField.DataSet.RecNo = ANode.Tag) then
+  begin
+    var LCursor: IDataCursor := TDataSetCursor.Create(LField.DataSet);
+    AValue := CursorCellValue(LCursor, LField.Index);
+    Exit(AValue.Kind <> gvkText);
+  end;
+
+  Result := inherited ReadNodeValue(ANode, ACol, AValue);
 end;
 
 function TDBTreeList.CaptureKeys(AChecked: Boolean): TArray<string>;
@@ -1354,7 +1448,7 @@ begin
   // FNodeKeys 에는 AsString 을 적는다 — 부모 판정용 LKeys(VarToStr(Value))와 갈리는 타입이 있다.
   var LNodeKeys := TList<string>.Create;
   var LParents := TList<string>.Create;
-  var LValues := TList<TArray<string>>.Create;
+  var LValues := TList<TTreeListRecord>.Create;
   var LKeyToRec := TDictionary<string, Integer>.Create;
   try
     LDs.First;
@@ -1766,10 +1860,12 @@ begin
     if LNode.Tag = LRecNo then
     begin
       var LValues := ReadRowValues(ResolveColumnFields);
-      for var I := 0 to High(LValues) do
+      for var I := 0 to High(LValues.Texts) do
       begin
-        LNode.Cells[I] := LValues[I];
+        LNode.Cells[I] := LValues.Texts[I];
       end;
+
+      LNode.Values := LValues.Values;
 
       Exit;
     end;
@@ -2146,6 +2242,51 @@ begin
   LCursor.BeginScan;
   try
     Result := LCursor.GetAsStringAt(ARecord, LFieldIndex);
+  finally
+    LCursor.EndScan;
+  end;
+end;
+
+function TDBVerticalGrid.HasOwnText(ARow: Integer): Boolean;
+begin
+  var LField := FieldIndexOfRow(ARow);
+  Result := (LField >= 0) and Assigned(FDataLink.DataSet.Fields[LField].OnGetText);
+end;
+
+function TDBVerticalGrid.ShownFormat(ARow: Integer): string;
+begin
+  var LField := FieldIndexOfRow(ARow);
+  Result := if LField >= 0 then FieldDisplayFormat(FDataLink.DataSet.Fields[LField]) else '';
+end;
+
+function TDBVerticalGrid.ReadCellValue(ARow, ARecord: Integer; out AValue: TGridCellValue): Boolean;
+begin
+  AValue := Default(TGridCellValue);
+  var LCursor := Cursor;
+  var LField := FieldIndexOfRow(ARow);
+  Result := (CursorValueKind(LCursor, LField) <> gvkText) and not HasOwnText(ARow);
+  if not Result then
+  begin
+    Exit;
+  end;
+
+  { 현재 레코드와 편집 중인 레코드는 옮기지 않고 읽는다 — GetCellText 와 같다 }
+  if (LayoutStyle = vlsSingleRecord) or
+    ((LCursor.State in [dstEdit, dstInsert]) and (LCursor.RecNo = ARecord)) then
+  begin
+    AValue := CursorCellValue(LCursor, LField);
+    Exit;
+  end;
+
+  AValue.Kind := gvkEmpty;
+  if (ARecord < 0) or (ARecord >= LCursor.RecordCount) then
+  begin
+    Exit;
+  end;
+
+  LCursor.BeginScan;
+  try
+    AValue := CursorCellValue(LCursor, LField, ARecord);
   finally
     LCursor.EndScan;
   end;

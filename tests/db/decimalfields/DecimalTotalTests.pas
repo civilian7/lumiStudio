@@ -10,6 +10,7 @@ uses
   System.Classes,
   System.Variants,
   System.Decimals,
+  System.Math,
   Data.DB,
   Data.FmtBcd,
   Data.MemoryDataSet,
@@ -47,7 +48,9 @@ type
     procedure Grid_Footer;
     procedure Grid_Groups;
     procedure Bound_CountsValuesNotTexts;
-    procedure Bound_RealsAsBefore;
+    procedure Bound_Reals;
+    procedure Bound_RealsKeepWhatIsDropped;
+    procedure Bound_TotalHasTheFormatOfTheColumn;
     procedure Bound_WhileEditing;
     procedure Bound_OwnTextIsCounted;
     procedure Pivot_Amounts;
@@ -164,6 +167,13 @@ begin
     Chk.AreEqual(Least.ToString, Texts.Min.ToString);
     Chk.AreEqual(Most.ToString, Texts.Max.ToString);
     Chk.AreEqual(40, Texts.Count);
+    var Both := Total;
+    Both.Merge(Texts);
+    Both.Merge(Default(TDecimalTotal));
+    Chk.AreEqual((Expected + Expected).ToString, Both.Sum.ToString);
+    Chk.AreEqual(Least.ToString, Both.Min.ToString);
+    Chk.AreEqual(Most.ToString, Both.Max.ToString);
+    Chk.AreEqual(80, Both.Count);
     Chk.IsFalse(Texts.TryAdd('-') or Texts.TryAdd('') or Texts.TryAdd('1.2.3') or Texts.TryAdd('.') or Texts.TryAdd('12x'));
     Chk.AreEqual(40, Texts.Count);
   end;
@@ -200,7 +210,8 @@ begin
   var Lines := autofree TStringList.Create;
   Lines.LoadFromFile(FileName, TEncoding.UTF8);
   DeleteFile(FileName);
-  Chk.IsTrue(Lines.Text.Contains(';12,345,678,901,234,567.03'), Lines.Text);
+  { a file gets the number, not the text shown }
+  Chk.IsTrue(Lines.Text.Contains(';12345678901234567.03'), Lines.Text);
   Chk.IsTrue(Lines.Text.Contains(';-7.25'), Lines.Text);
 end;
 
@@ -212,9 +223,9 @@ begin
     FTable := TMemoryDataSet.Create(FForm);
     FSource.DataSet := FTable;
     { shown without decimals, with words around them, negative ones in brackets }
-    Open(Kind, if Kind = ftCurrency then 0 else 2, ['1.40', '1.40', '-0.55', ''], '"₩" #,##0;(#,##0)');
+    Open(Kind, if Kind = ftCurrency then 0 else 2, ['1.40', '1.40', '-0.15', ''], '"₩" #,##0;(#,##0)');
     var Grid := BoundGrid;
-    Chk.AreEqual('2.25', Grid.FooterValue(1), 'type ' + Ord(Kind).ToString);
+    Chk.AreEqual('₩ 3', Grid.FooterValue(1), 'type ' + Ord(Kind).ToString);
     Chk.AreEqual(0, Grid.FooterUnreadCount(1));
     Grid.Free;
   end;
@@ -223,15 +234,65 @@ begin
   FTable := TMemoryDataSet.Create(FForm);
   FSource.DataSet := FTable;
   Open(ftFMTBcd, 2, Longs, '#,##0');
-  Chk.AreEqual('12,345,678,901,234,559.78', BoundGrid.FooterValue(1));
+  Chk.AreEqual('12,345,678,901,234,560', BoundGrid.FooterValue(1));
 end;
 
-procedure TDecimalTotalTests.Bound_RealsAsBefore;
+procedure TDecimalTotalTests.Bound_Reals;
 begin
-  Open(ftFloat, 0, ['0.1', '0.2', '1.005'], '0.00');
+  for var Kind in [ftFloat, ftSingle] do
+  begin
+    FTable.Free;
+    FTable := TMemoryDataSet.Create(FForm);
+    FSource.DataSet := FTable;
+    Open(Kind, 0, ['1.4', '1.4', ''], '#,##0');
+    var Grid := BoundGrid;
+    Chk.AreEqual('3', Grid.FooterValue(1), 'type ' + Ord(Kind).ToString);
+    Grid.Columns[1].FooterFunction := ffAverage;
+    Grid.Columns[1].DisplayFormat := '0.00';
+    Chk.AreEqual('1.40', Grid.FooterValue(1), 'type ' + Ord(Kind).ToString);
+    Grid.Columns[1].FooterFunction := ffMax;
+    Chk.AreEqual('1.40', Grid.FooterValue(1), 'type ' + Ord(Kind).ToString);
+    Grid.Free;
+  end;
+end;
+
+procedure TDecimalTotalTests.Bound_RealsKeepWhatIsDropped;
+begin
+  { plain adding gives 0 }
+  Open(ftFloat, 0, ['1', '1E17', '1', '-1E17']);
+  Chk.AreEqual('2', BoundGrid.FooterValue(1));
+
+  var Total := Default(TRealTotal);
+  for var I := 1 to 1000000 do
+    Total.Add(0.1);
+  Chk.IsTrue(Total.Sum = 100000, Total.Sum.ToString);
+  var Parts := Default(TRealTotal);
+  for var I := 1 to 1000 do
+  begin
+    var Part := Default(TRealTotal);
+    for var J := 1 to 1000 do
+      Part.Add(0.1);
+    Parts.Merge(Part);
+  end;
+  Chk.IsTrue(Parts.Sum = 100000, Parts.Sum.ToString);
+  Chk.AreEqual(1000000, Parts.Count);
+  Total.Add(1.7E308);
+  Total.Add(1.7E308);
+  Chk.IsTrue(IsInfinite(Total.Sum));
+end;
+
+procedure TDecimalTotalTests.Bound_TotalHasTheFormatOfTheColumn;
+begin
+  { the column's own format, the one of the field, none }
+  Open(ftFMTBcd, 2, ['1.10', '2.20'], '0.000');
   var Grid := BoundGrid;
-  { the shown texts, added as Doubles: 0.10 + 0.20 + 1.00 }
-  Chk.AreEqual('1.3', Grid.FooterValue(1));
+  Chk.AreEqual('3.300', Grid.FooterValue(1));
+  Grid.Columns[1].DisplayFormat := '#,##0.0" kg"';
+  Chk.AreEqual('3.3 kg', Grid.FooterValue(1));
+  Grid.Columns[1].DisplayFormat := '';
+  Chk.AreEqual('3.300', Grid.FooterValue(1));
+  TNumericField(FTable.FieldByName('Amount')).DisplayFormat := '';
+  Chk.AreEqual('3.3', BoundGrid.FooterValue(1));
 end;
 
 procedure TDecimalTotalTests.Bound_WhileEditing;
