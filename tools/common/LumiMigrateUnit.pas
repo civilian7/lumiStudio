@@ -741,11 +741,12 @@ begin
       var Keep: Boolean;
       FUsesBefore.Add(LowerCase(Name));
       var Full := UnitName(Name, First, Keep);
+      { two units may be one here: the code can name either }
+      if Keep and not SameText(Full, Name) then
+        FRenamed.AddOrSetValue(LowerCase(Name), Full);
       if Keep and (Seen.IndexOf(LowerCase(Full)) >= 0) then
         Keep := False;
       Seen.Add(LowerCase(Full));
-      if Keep and not SameText(Full, Name) then
-        FRenamed.AddOrSetValue(LowerCase(Name), Full);
       Firsts := Firsts + [First];
       Lasts := Lasts + [Last - 1];
       Written := Written + [if Keep then Full else ''];

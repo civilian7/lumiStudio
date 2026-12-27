@@ -1038,10 +1038,11 @@ def module_handle_checks():
     head = b'\xff\xff\x0a\0' + name
     head += b'\0' * (-len(head) % 4) + struct.pack('<IHHII', 0, 0x30, 0, 0, 0)
     resource = struct.pack('<II', 0, 32) + b'\xff\xff\0\0\xff\xff\0\0' + b'\0' * 16 + struct.pack('<II', 2, 8 + len(head)) + head + b'42\0\0'
-    code, result = lumi('migrate', source('module', {'Module.dpr': "program Module; uses Holder in 'Holder.pas'; begin Halt(Held); end.",
+    code, result = lumi('migrate', source('module', {'Module.dpr': "program Module; uses Holder in 'Holder.pas', Other in 'Other.pas'; begin Halt(Held); end.",
         'Holder.pas': "unit Holder; interface uses Windows, Classes; type THolder = class; THolders = class of THolder; THolder = class end; function Held: Integer; implementation\n{$R Holder.res}\n"
                       "function Held: Integer; var Stream: TResourceStream; Bytes: array[0..1] of AnsiChar; begin Stream := TResourceStream.Create(HInstance, 'OWNDATA', RT_RCDATA); Stream.Read(Bytes, 2); Stream.Free;\n"
                       "Result := Ord(Bytes[0]) - 48; Result := Result * 10 + Ord(Bytes[1]) - 48; if HInstance = 0 then Result := 0; end; end.",
+        'Other.pas': 'unit Other; interface var HInstance: Integer; implementation end.',
         'Holder.res': resource}), f'--out={WORK / "module-out"}')
     unit = (WORK / 'module-out/Holder.pas').read_text('utf-8-sig')
     check('Create(FindClassHInstance(THolder), ' in unit and 'if HInstance = 0' in unit, "a unit's resources: asked of its own module", unit)
