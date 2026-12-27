@@ -55,8 +55,18 @@ begin
   end;
 end;
 
+{ an iterator of SetResourceStrings: the strings of CorePkg in another language }
+function InCapitals(Name: AnsiString; Value: string; Hash: Integer; Arg: Pointer): string;
+begin
+  Result := Value.ToUpper;
+end;
+
 procedure Run;
 begin
+  Check('string constants of a linked package', ShopStates[0] + ' ' + ShopStates[1] + ' ' + ShopWide = 'open closed wide shop',
+    ShopStates[0] + ' ' + ShopStates[1] + ' ' + ShopWide);
+  SetUnitResourceStrings('Shop.Core', InCapitals, nil);
+  Check('they follow the resourcestrings', ShopStates[0] + ' ' + ShopStates[1] = 'OPEN CLOSED', ShopStates[0] + ' ' + ShopStates[1]);
   Check('a unit of a linked package', SameText(ModuleOf(TShopCore), 'CorePkg.fpl'), ModuleOf(TShopCore));
   Check('a resource of a linked package', ShopRates = 'standard=10', ShopRates);
   Check('the program''s own form', MainWindow.Caption = 'Shop', MainWindow.Caption);
@@ -67,6 +77,7 @@ begin
   ShopVisits := 5;
   var Module := LoadPackage('ReportsPkg.fpl');
   try
+    Check('string constants of a loaded package', ShopReportTexts = 'title CLOSED wide report', ShopReportTexts);
     CheckForm('TReportForm', 'Report: layout=wide', 'ReportsPkg.fpl');
     { its form counted one more, in the same CorePkg }
     Check('one CorePkg in the process', ShopVisits = 6, IntToStr(ShopVisits));

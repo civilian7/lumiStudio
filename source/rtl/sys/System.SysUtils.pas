@@ -4389,6 +4389,35 @@ procedure RegisterModuleThreadvars(Module: HMODULE);
 {$endif}
 
 
+{ The string constants of Module's units, before the units are initialized: the values of the WideString ones, which
+  exist only once they are set, and those that follow a resourcestring, which from now on follow SetResourceStrings
+  as the program's do, like the module's resourcestrings themselves. Units the program uses itself are left as they
+  are. The package exports the tables; a toolchain without the routines did not make them. }
+procedure InitializeModuleStrings(Module: HMODULE);
+{$if declared(RegisterResourceStringTables)}
+  begin
+    InitializeWideConstants(GetProcAddress(Module,'FPC_WIDEINITTABLES'));
+    RegisterResourceStringTables(GetProcAddress(Module,'FPC_RESOURCESTRINGTABLES'),
+      GetProcAddress(Module,'FPC_RESSTRINITTABLES'));
+  end;
+{$else}
+  begin
+  end;
+{$endif}
+
+
+{ and after they are finalized: the strings are the image's own again }
+procedure ReleaseModuleStrings(Module: HMODULE);
+{$if declared(RegisterResourceStringTables)}
+  begin
+    UnregisterResourceStringTables(GetProcAddress(Module,'FPC_RESOURCESTRINGTABLES'));
+  end;
+{$else}
+  begin
+  end;
+{$endif}
+
+
 { The exit procedures a going module added (AddExitProc) run now, as its end, and leave the list: left there, the
   program's end called into an image that was gone (a console host that loaded and unloaded a package requiring
   vcl: an access violation as it ended). }
@@ -4414,6 +4443,8 @@ procedure InitializePackage(Module: HMODULE);
   begin
     t:=GetPkgInitFinalTable(Module);
     RegisterModuleThreadvars(Module);
+    if t^.InitCount=0 then
+      InitializeModuleStrings(Module);
     { resume after InitCount so initializing twice is harmless }
     i:=t^.InitCount;
     try
@@ -4445,6 +4476,7 @@ procedure FinalizePackage(Module: HMODULE);
         if assigned(t^.Procs[t^.InitCount+1].FinalProc) then
           t^.Procs[t^.InitCount+1].FinalProc();
       end;
+    ReleaseModuleStrings(Module);
   end;
 
 
@@ -4645,6 +4677,7 @@ procedure InitializeProgramPackage(Module: HMODULE);
       Exit;
     t:=GetPkgInitFinalTable(Module);
     RegisterModuleThreadvars(Module);
+    InitializeModuleStrings(Module);
     if ProgramPackages=nil then
       AddExitProc(@FinalizeProgramPackages);
     at:=Length(ProgramPackages);

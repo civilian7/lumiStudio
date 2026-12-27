@@ -3,12 +3,23 @@ unit Shop.Core;
 
 interface
 
+resourcestring
+  SShopOpen = 'open';
+  SShopClosed = 'closed';
+
+const
+  { typed constants that follow a resourcestring, and a WideString one }
+  ShopStates: array[0..1] of string = (SShopOpen, SShopClosed);
+  ShopWide: WideString = 'wide shop';
+
 type
   TShopCore = class
   end;
 
 var
   ShopVisits: Integer;
+  { what the loaded package's constants were as its unit was initialized }
+  ShopReportTexts: string;
 
 { a text resource (RCDATA) of the package AClass is in }
 function ResourceText(AClass: TClass; const AName: string): string;
