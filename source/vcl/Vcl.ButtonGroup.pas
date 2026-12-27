@@ -13,6 +13,7 @@ uses
   System.Classes,
   System.Types,
   Winapi.Messages,
+  Vcl.Base.Controls,
   Vcl.WinControls,
   Vcl.Controls,
   Vcl.Direct2D,
@@ -694,7 +695,7 @@ begin
 
   if (AKey = VK_SPACE) or (AKey = VK_RETURN) then
   begin
-    if (FFocusIndex >= 0) and FItems[FFocusIndex].Enabled then
+    if (FFocusIndex >= 0) and FItems[FFocusIndex].Enabled and not Vcl.Base.Controls.KeyIsRepeated then
     begin
       { 마우스로 눌렀을 때와 같은 경로 — 토글 모드면 상태를 뒤집고, 어느 모드든 알린다. }
       if FMode <> bgmActions then

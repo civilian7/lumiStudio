@@ -14,6 +14,7 @@ uses
   System.UITypes,
   Winapi.Windows,
   Winapi.Messages,
+  Vcl.Base.Controls,   { 맨 앞: 여기의 TControl·TWinControl 이 뒤 유닛의 것을 가리지 않는다 }
   Vcl.ActnList,     { TCustomAction — ActionChange 재정의 }
   Vcl.WinControls,
   Vcl.Graphics,
@@ -4307,7 +4308,8 @@ procedure TFlatButton.KeyDown(var AKey: Word; AShift: TShiftState);
 begin
   inherited;
 
-  if Enabled and ((AKey = VK_SPACE) or (AKey = VK_RETURN)) then
+  { 누르고 있는 키의 반복으로는 눌리지 않는다 — 앞 칸에서부터 누르고 온 키일 수 있다. }
+  if Enabled and ((AKey = VK_SPACE) or (AKey = VK_RETURN)) and not Vcl.Base.Controls.KeyIsRepeated then
   begin
     FPressed := True;
     Invalidate;
@@ -4712,7 +4714,8 @@ begin
 
   if (AKey = VK_SPACE) or ((AKey = VK_RETURN) and PressesOnEnter) then
   begin
-    if Enabled then
+    { 누르고 있는 키의 반복으로는 눌리지 않는다 — 앞 칸에서부터 누르고 온 키일 수 있다. }
+    if Enabled and not Vcl.Base.Controls.KeyIsRepeated then
     begin
       FPressed := True;
       Invalidate;
@@ -5708,7 +5711,8 @@ begin
   if (AMsg.CharCode = VK_RETURN) and (Focused or FDefault) then
   begin
     { 확정하며 부른 OnChange 가 단추를 껐을 수 있다 }
-    if FinishFormEdit and AcceptsDialogKey then
+    { 누르고 있는 Enter 의 반복은 받아서 버린다 — 저장이 거듭되거나, 이 Enter 로 막 열린 대화상자가 바로 닫힌다. }
+    if not Vcl.Base.Controls.KeyIsRepeated and FinishFormEdit and AcceptsDialogKey then
     begin
       DoClick;
     end;

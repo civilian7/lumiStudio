@@ -7302,7 +7302,7 @@ begin
 
     VK_RETURN, VK_SPACE:
       begin
-        if FFocusIndex >= 0 then
+        if (FFocusIndex >= 0) and not Vcl.Base.Controls.KeyIsRepeated then
         begin
           { 주의: 실행은 UIAElementInvoke 를 그대로 쓴다 — 드롭다운·split 을 커서 위치에
             기대지 않고 결정적으로 처리하는 경로가 이미 거기 있다. }

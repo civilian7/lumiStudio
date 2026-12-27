@@ -4608,7 +4608,7 @@ end;
 
 procedure TTitleBarButton.KeyDown(var AKey: Word; AShift: TShiftState);
 begin
-  if AKey in [VK_RETURN, VK_SPACE] then
+  if (AKey in [VK_RETURN, VK_SPACE]) and not KeyIsRepeated then
     Click;
 end;
 

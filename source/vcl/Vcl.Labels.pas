@@ -8,6 +8,7 @@ uses
   System.Classes,
   System.UITypes,
   Winapi.Messages,
+  Vcl.Base.Controls,
   Vcl.WinControls,
   Vcl.Color,
   Vcl.Controls,
@@ -2094,7 +2095,11 @@ begin
   if Enabled and ((AKey = VK_RETURN) or (AKey = VK_SPACE)) then
   begin
     AKey := 0;
-    Click;
+    { 누르고 있는 키의 반복으로는 거듭 열지 않는다 }
+    if not Vcl.Base.Controls.KeyIsRepeated then
+    begin
+      Click;
+    end;
   end;
 end;
 
