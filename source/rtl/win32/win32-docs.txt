@@ -2219,6 +2219,7 @@ DeleteUrlCacheEntryW	api/wininet/nf-wininet-deleteurlcacheentryw
 DeleteUrlCacheGroup	api/wininet/nf-wininet-deleteurlcachegroup
 DeleteVolumeMountPoint	api/fileapi/nf-fileapi-deletevolumemountpointw
 DeleteVolumeMountPointW	api/fileapi/nf-fileapi-deletevolumemountpointw
+DeploymentAction	api/wuapi/ne-wuapi-deploymentaction
 DequeueUmsCompletionListItems	api/winbase/nf-winbase-dequeueumscompletionlistitems
 DeregisterEventSource	api/winbase/nf-winbase-deregistereventsource
 DeregisterManageableLogClient	api/clfsmgmtw32/nf-clfsmgmtw32-deregistermanageablelogclient
@@ -2273,6 +2274,7 @@ DockPosition	api/uiautomationcore/ne-uiautomationcore-dockposition
 DocumentProperties	printdocs/documentproperties
 DocumentPropertiesW	printdocs/documentproperties
 DosDateTimeToFileTime	api/winbase/nf-winbase-dosdatetimetofiletime
+DownloadPriority	api/wuapi/ne-wuapi-downloadpriority
 DragAcceptFiles	api/shellapi/nf-shellapi-dragacceptfiles
 DragDetect	api/winuser/nf-winuser-dragdetect
 DragFinish	api/shellapi/nf-shellapi-dragfinish
@@ -4191,6 +4193,7 @@ ICancelMethodCalls	api/objidlbase/nn-objidlbase-icancelmethodcalls
 ICatInformation	api/comcat/nn-comcat-icatinformation
 ICatRegister	api/comcat/nn-comcat-icatregister
 ICategorizer	api/shobjidl_core/nn-shobjidl_core-icategorizer
+ICategoryCollection	api/wuapi/nn-wuapi-icategorycollection
 ICategoryProvider	api/shobjidl_core/nn-shobjidl_core-icategoryprovider
 IChannelAudioVolume	api/audioclient/nn-audioclient-ichannelaudiovolume
 IClassActivator	api/objidl/nn-objidl-iclassactivator
@@ -4744,6 +4747,7 @@ IIOCancelInformation	api/shobjidl_core/nn-shobjidl_core-iiocancelinformation
 IIdentityName	api/shobjidl_core/nn-shobjidl_core-iidentityname
 IIdleSettings	api/taskschd/nn-taskschd-iidlesettings
 IIdleTrigger	api/taskschd/nn-taskschd-iidletrigger
+IImageInformation	api/wuapi/nn-wuapi-iimageinformation
 IImageList	api/commoncontrols/nn-commoncontrols-iimagelist
 IImageList2	api/commoncontrols/nn-commoncontrols-iimagelist2
 IImageRecompress	api/shobjidl/nn-shobjidl-iimagerecompress
@@ -4768,6 +4772,7 @@ IInputPanelConfiguration	api/inputpanelconfiguration/nn-inputpanelconfiguration-
 IInputPanelInvocationConfiguration	api/inputpanelconfiguration/nn-inputpanelconfiguration-iinputpanelinvocationconfiguration
 IInsertItem	api/shobjidl/nn-shobjidl-iinsertitem
 IInspectable	api/inspectable/nn-inspectable-iinspectable
+IInstallationBehavior	api/wuapi/nn-wuapi-iinstallationbehavior
 IInternalUnknown	api/objidlbase/nn-objidlbase-iinternalunknown
 IInvokeProvider	api/uiautomationcore/nn-uiautomationcore-iinvokeprovider
 IItemContainerProvider	api/uiautomationcore/nn-uiautomationcore-iitemcontainerprovider
@@ -4929,6 +4934,10 @@ INamedPropertyStore	api/propsys/nn-propsys-inamedpropertystore
 INamespaceWalk	api/shobjidl_core/nn-shobjidl_core-inamespacewalk
 INamespaceWalkCB	api/shobjidl_core/nn-shobjidl_core-inamespacewalkcb
 INamespaceWalkCB2	api/shobjidl_core/nn-shobjidl_core-inamespacewalkcb2
+INetFwPolicy2	api/netfw/nn-netfw-inetfwpolicy2
+INetFwRule	api/netfw/nn-netfw-inetfwrule
+INetFwRules	api/netfw/nn-netfw-inetfwrules
+INetFwServiceRestriction	api/netfw/nn-netfw-inetfwservicerestriction
 INetworkSettings	api/taskschd/nn-taskschd-inetworksettings
 INewMenuClient	api/shobjidl_core/nn-shobjidl_core-inewmenuclient
 INewShortcutHook	api/shlobj/nn-shlobj-inewshortcuthookw
@@ -5185,8 +5194,12 @@ IScheduleCollection	api/pla/nn-pla-ischedulecollection
 IScrollItemProvider	api/uiautomationcore/nn-uiautomationcore-iscrollitemprovider
 IScrollProvider	api/uiautomationcore/nn-uiautomationcore-iscrollprovider
 ISearchBoxInfo	api/shobjidl/nn-shobjidl-isearchboxinfo
+ISearchCompletedCallback	api/wuapi/nn-wuapi-isearchcompletedcallback
+ISearchCompletedCallbackArgs	api/wuapi/nn-wuapi-isearchcompletedcallbackargs
 ISearchContext	api/shlobj_core/nn-shlobj_core-isearchcontext
 ISearchFolderItemFactory	api/shobjidl_core/nn-shobjidl_core-isearchfolderitemfactory
+ISearchJob	api/wuapi/nn-wuapi-isearchjob
+ISearchResult	api/wuapi/nn-wuapi-isearchresult
 ISelectionItemProvider	api/uiautomationcore/nn-uiautomationcore-iselectionitemprovider
 ISelectionProvider	api/uiautomationcore/nn-uiautomationcore-iselectionprovider
 ISelectionProvider2	api/uiautomationcore/nn-uiautomationcore-iselectionprovider2
@@ -5293,6 +5306,7 @@ IStream_Size	api/shlwapi/nf-shlwapi-istream_size
 IStream_Write	api/shlwapi/nf-shlwapi-istream_write
 IStream_WritePidl	api/shlwapi/nf-shlwapi-istream_writepidl
 IStream_WriteStr	api/shlwapi/nf-shlwapi-istream_writestr
+IStringCollection	api/wuapi/nn-wuapi-istringcollection
 IStylesProvider	api/uiautomationcore/nn-uiautomationcore-istylesprovider
 ISubunit	api/devicetopology/nn-devicetopology-isubunit
 ISupportErrorInfo	api/oaidl/nn-oaidl-isupporterrorinfo
@@ -5332,6 +5346,7 @@ ISynchronizeContainer	api/objidlbase/nn-objidlbase-isynchronizecontainer
 ISynchronizeEvent	api/objidlbase/nn-objidlbase-isynchronizeevent
 ISynchronizeHandle	api/objidlbase/nn-objidlbase-isynchronizehandle
 ISynchronizedInputProvider	api/uiautomationcore/nn-uiautomationcore-isynchronizedinputprovider
+ISystemInformation	api/wuapi/nn-wuapi-isysteminformation
 ITEMIDLIST	api/shtypes/ns-shtypes-itemidlist
 ITEMSPACING	api/shlobj_core/ns-shlobj_core-itemspacing
 ITableItemProvider	api/uiautomationcore/nn-uiautomationcore-itableitemprovider
@@ -5496,7 +5511,18 @@ IUnknown_GetWindow	api/shlwapi/nf-shlwapi-iunknown_getwindow
 IUnknown_QueryService	api/shlwapi/nf-shlwapi-iunknown_queryservice
 IUnknown_Set	api/shlwapi/nf-shlwapi-iunknown_set
 IUnknown_SetSite	api/shlwapi/nf-shlwapi-iunknown_setsite
+IUpdate	api/wuapi/nn-wuapi-iupdate
+IUpdateCollection	api/wuapi/nn-wuapi-iupdatecollection
+IUpdateDownloadContentCollection	api/wuapi/nn-wuapi-iupdatedownloadcontentcollection
+IUpdateDownloader	api/wuapi/nn-wuapi-iupdatedownloader
+IUpdateExceptionCollection	api/wuapi/nn-wuapi-iupdateexceptioncollection
+IUpdateHistoryEntry	api/wuapi/nn-wuapi-iupdatehistoryentry
+IUpdateHistoryEntryCollection	api/wuapi/nn-wuapi-iupdatehistoryentrycollection
 IUpdateIDList	api/shobjidl_core/nn-shobjidl_core-iupdateidlist
+IUpdateIdentity	api/wuapi/nn-wuapi-iupdateidentity
+IUpdateInstaller	api/wuapi/nn-wuapi-iupdateinstaller
+IUpdateSearcher	api/wuapi/nn-wuapi-iupdatesearcher
+IUpdateSession	api/wuapi/nn-wuapi-iupdatesession
 IUseToBrowseItem	api/shobjidl/nn-shobjidl-iusetobrowseitem
 IUserAccountChangeCallback	api/shobjidl/nn-shobjidl-iuseraccountchangecallback
 IUserDictionariesRegistrar	api/spellcheck/nn-spellcheck-iuserdictionariesregistrar
@@ -5566,6 +5592,7 @@ IWICProgressCallback	api/wincodec/nn-wincodec-iwicprogresscallback
 IWICProgressiveLevelControl	api/wincodec/nn-wincodec-iwicprogressivelevelcontrol
 IWICStream	api/wincodec/nn-wincodec-iwicstream
 IWICStreamProvider	api/wincodecsdk/nn-wincodecsdk-iwicstreamprovider
+IWSCProductList	api/iwscapi/nn-iwscapi-iwscproductlist
 IWbemCallResult	api/wbemcli/nn-wbemcli-iwbemcallresult
 IWbemClassObject	api/wbemcli/nn-wbemcli-iwbemclassobject
 IWbemContext	api/wbemcli/nn-wbemcli-iwbemcontext
@@ -5574,11 +5601,13 @@ IWbemObjectSink	api/wbemcli/nn-wbemcli-iwbemobjectsink
 IWbemQualifierSet	api/wbemcli/nn-wbemcli-iwbemqualifierset
 IWbemServices	api/wbemcli/nn-wbemcli-iwbemservices
 IWebBrowser2	api/exdisp/nn-exdisp-iwebbrowser2
+IWebProxy	api/wuapi/nn-wuapi-iwebproxy
 IWebWizardExtension	api/shobjidl/nn-shobjidl-iwebwizardextension
 IWeeklyTrigger	api/taskschd/nn-taskschd-iweeklytrigger
 IWindowProvider	api/uiautomationcore/nn-uiautomationcore-iwindowprovider
 IWizardExtension	api/shobjidl/nn-shobjidl-iwizardextension
 IWizardSite	api/shobjidl/nn-shobjidl-iwizardsite
+IWscProduct	api/iwscapi/nn-iwscapi-iwscproduct
 IXpsDocumentPackageTarget	api/xpsobjectmodel_1/nn-xpsobjectmodel_1-ixpsdocumentpackagetarget
 IXpsDocumentPackageTarget3D	api/xpsobjectmodel_2/nn-xpsobjectmodel_2-ixpsdocumentpackagetarget3d
 IXpsOMBrush	api/xpsobjectmodel/nn-xpsobjectmodel-ixpsombrush
@@ -6650,6 +6679,10 @@ NC_ADDRESS	api/shellapi/ns-shellapi-nc_address
 NETRESOURCEA	api/winnetwk/ns-winnetwk-netresourcea
 NET_ADDRESS_FORMAT	api/iphlpapi/ne-iphlpapi-net_address_format
 NET_ADDRESS_INFO	api/iphlpapi/ns-iphlpapi-net_address_info
+NET_FW_ACTION	api/icftypes/ne-icftypes-net_fw_action
+NET_FW_MODIFY_STATE	api/icftypes/ne-icftypes-net_fw_modify_state
+NET_FW_PROFILE_TYPE2	api/icftypes/ne-icftypes-net_fw_profile_type2
+NET_FW_RULE_DIRECTION	api/icftypes/ne-icftypes-net_fw_rule_direction
 NET_IF_ACCESS_TYPE	api/ifdef/ne-ifdef-net_if_access_type
 NET_IF_ADMIN_STATUS	api/ifdef/ne-ifdef-net_if_admin_status
 NET_IF_CONNECTION_TYPE	api/ifdef/ne-ifdef-net_if_connection_type
@@ -7159,6 +7192,7 @@ OpenTransactionManager	api/ktmw32/nf-ktmw32-opentransactionmanager
 OpenTransactionManagerById	api/ktmw32/nf-ktmw32-opentransactionmanagerbyid
 OpenWaitableTimer	api/synchapi/nf-synchapi-openwaitabletimerw
 OpenWaitableTimerW	api/synchapi/nf-synchapi-openwaitabletimerw
+OperationResultCode	api/wuapi/ne-wuapi-operationresultcode
 OrientationType	api/uiautomationcore/ne-uiautomationcore-orientationtype
 OutlineStyles	api/uiautomationcore/ne-uiautomationcore-outlinestyles
 OutputDebugString	api/debugapi/nf-debugapi-outputdebugstringw
@@ -9061,6 +9095,7 @@ SendMessageTimeoutW	api/winuser/nf-winuser-sendmessagetimeoutw
 SendMessageW	api/winuser/nf-winuser-sendmessagew
 SendNotifyMessage	api/winuser/nf-winuser-sendnotifymessagew
 SendNotifyMessageW	api/winuser/nf-winuser-sendnotifymessagew
+ServerSelection	api/wuapicommon/ne-wuapicommon-serverselection
 SetAbortProc	api/wingdi/nf-wingdi-setabortproc
 SetAclInformation	api/securitybaseapi/nf-securitybaseapi-setaclinformation
 SetActiveWindow	api/winuser/nf-winuser-setactivewindow
@@ -9889,6 +9924,7 @@ TOUCHPREDICTIONPARAMETERS	api/winuser/ns-winuser-touchpredictionparameters
 TOUCH_HIT_TESTING_INPUT	api/winuser/ns-winuser-touch_hit_testing_input
 TOUCH_HIT_TESTING_PROXIMITY_EVALUATION	api/winuser/ns-winuser-touch_hit_testing_proximity_evaluation
 TPMPARAMS	api/winuser/ns-winuser-tpmparams
+TPM_DEVICE_INFO	api/tbs/ns-tbs-tpm_device_info
 TRACKMOUSEEVENT_	api/winuser/ns-winuser-trackmouseevent
 TRANSACTION_NOTIFICATION	api/ktmtypes/ns-ktmtypes-transaction_notification
 TRANSACTION_NOTIFICATION_RECOVERY_ARGUMENT	api/ktmtypes/ns-ktmtypes-transaction_notification_recovery_argument
@@ -9958,6 +9994,7 @@ TabbedTextOut	api/winuser/nf-winuser-tabbedtextoutw
 TabbedTextOutW	api/winuser/nf-winuser-tabbedtextoutw
 TaskDialog	api/commctrl/nf-commctrl-taskdialog
 TaskDialogIndirect	api/commctrl/nf-commctrl-taskdialogindirect
+Tbsi_GetDeviceInfo	api/tbs/nf-tbs-tbsi_getdeviceinfo
 TerminateEnclave	api/enclaveapi/nf-enclaveapi-terminateenclave
 TerminateLogArchive	api/clfsw32/nf-clfsw32-terminatelogarchive
 TerminateProcess	api/processthreadsapi/nf-processthreadsapi-terminateprocess
@@ -10176,10 +10213,12 @@ UpdateColors	api/wingdi/nf-wingdi-updatecolors
 UpdateDebugInfoFile	api/imagehlp/nf-imagehlp-updatedebuginfofile
 UpdateDebugInfoFileEx	api/imagehlp/nf-imagehlp-updatedebuginfofileex
 UpdateLayeredWindow	api/winuser/nf-winuser-updatelayeredwindow
+UpdateOperation	api/wuapi/ne-wuapi-updateoperation
 UpdatePanningFeedback	api/uxtheme/nf-uxtheme-updatepanningfeedback
 UpdateProcThreadAttribute	api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute
 UpdateResource	api/winbase/nf-winbase-updateresourcew
 UpdateResourceW	api/winbase/nf-winbase-updateresourcew
+UpdateType	api/wuapi/ne-wuapi-updatetype
 UpdateWindow	api/winuser/nf-winuser-updatewindow
 UploadPrinterDriverPackage	printdocs/uploadprinterdriverpackage
 UploadPrinterDriverPackageW	printdocs/uploadprinterdriverpackage
@@ -10831,6 +10870,10 @@ WSCWriteProviderOrder	api/sporder/nf-sporder-wscwriteproviderorder
 WSCWriteProviderOrder32	api/sporder/nf-sporder-wscwriteproviderorder32
 WSC_PROVIDER_AUDIT_INFO	api/ws2spi/ns-ws2spi-wsc_provider_audit_info
 WSC_PROVIDER_INFO_TYPE	api/ws2spi/ne-ws2spi-wsc_provider_info_type
+WSC_SECURITY_PRODUCT_STATE	api/iwscapi/ne-iwscapi-wsc_security_product_state
+WSC_SECURITY_PROVIDER	api/wscapi/ne-wscapi-wsc_security_provider
+WSC_SECURITY_PROVIDER_HEALTH	api/wscapi/ne-wscapi-wsc_security_provider_health
+WSC_SECURITY_SIGNATURE_STATUS	api/iwscapi/ne-iwscapi-wsc_security_signature_status
 WSPDATA	api/ws2spi/ns-ws2spi-wspdata
 WSPPROC_TABLE	api/ws2spi/ns-ws2spi-wspproc_table
 WSPUPCALLTABLE	api/ws2spi/ns-ws2spi-wspupcalltable
@@ -10918,6 +10961,9 @@ WriteLogRestartArea	api/clfsw32/nf-clfsw32-writelogrestartarea
 WritePrinter	printdocs/writeprinter
 WriteProcessMemory	api/memoryapi/nf-memoryapi-writeprocessmemory
 WriteTapemark	api/winbase/nf-winbase-writetapemark
+WscGetSecurityProviderHealth	api/wscapi/nf-wscapi-wscgetsecurityproviderhealth
+WscRegisterForChanges	api/wscapi/nf-wscapi-wscregisterforchanges
+WscUnRegisterChanges	api/wscapi/nf-wscapi-wscunregisterchanges
 XFORM	api/wingdi/ns-wingdi-xform
 XPS_COLOR	api/xpsobjectmodel/ns-xpsobjectmodel-xps_color
 XPS_COLOR_INTERPOLATION	api/xpsobjectmodel/ne-xpsobjectmodel-xps_color_interpolation

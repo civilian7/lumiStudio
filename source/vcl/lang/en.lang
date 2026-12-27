@@ -4904,6 +4904,15 @@ System.Wmi.SWmiNoClass=WMI on this computer has no such class or property: %s
 System.Wmi.SWmiNoNamespace=WMI on this computer has no such namespace: %s
 System.Wmi.SWmiNoValue=The query returned no such property: %s
 System.Wmi.SWmiTimeout=WMI did not answer within the time limit (%d ms). Check the Windows Management Instrumentation service on this computer.
+System.Firewall.SFirewallFailed=Cannot read Windows Firewall: %s
+System.SecurityStatus.SSecurityBadDrive=Not a drive: %s. Write it as C:.
+System.SecurityStatus.SSecurityFailed=Cannot read the Security Center: %s
+System.SecurityStatus.SSecurityNoProducts=Only antivirus and firewall products are registered.
+System.SecurityStatus.SSecurityNotSupported=This Windows has no Security Center (Windows Server). TFirewall reads the firewall.
+System.Startup.SStartupFailed=Cannot read the startup programs (%s): %s
+System.WindowsUpdates.SUpdatesDisabled=Cannot read Windows Update: its service is disabled.
+System.WindowsUpdates.SUpdatesFailed=Cannot read Windows Update: %s
+System.WindowsUpdates.SUpdatesSearchFailed=The search for updates failed. Check the network connection: %s
 
 # ---- the design packages' component descriptions (tools\dcl\gen_dcl.py writes this block) ----
 Vcl.Reg.SLabelDescription=Shows text; takes no input.

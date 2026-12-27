@@ -88,6 +88,12 @@
     // WMI queries (System.Wmi); the whole namespace is mostly the provider side (MI_*)
     "IWbemLocator", "IWbemServices", "IEnumWbemClassObject", "IWbemClassObject", "WbemLocator",
     "WBEM_GENERIC_FLAG_TYPE", "WBEM_CONDITION_FLAG_TYPE", "WBEM_CONNECT_OPTIONS", "WBEMSTATUS", "CIMTYPE_ENUMERATION",
+    // the state of security and updates, read only (System.SecurityStatus, System.Firewall, System.WindowsUpdates)
+    "Windows.Win32.System.SecurityCenter",
+    "Tbsi_GetDeviceInfo", "TPM_DEVICE_INFO", "TPM_VERSION_12", "TPM_VERSION_20", "TBS_SUCCESS",
+    "INetFwPolicy2", "INetFwRules", "INetFwRule", "NET_FW_PROFILE_TYPE2", "NET_FW_ACTION", "NET_FW_RULE_DIRECTION",
+    "ISystemInformation", "IUpdateSession", "IUpdateSearcher", "ISearchJob", "ISearchResult", "IUpdateCollection", "IUpdate", "IStringCollection",
+    "IUpdateHistoryEntryCollection", "IUpdateHistoryEntry", "ISearchCompletedCallback", "OperationResultCode", "UpdateType", "UpdateOperation",
     // what the RTL (source\rtl\fpc, through winrtl) calls; its ANSI routines call the A functions
     "THREAD_ERROR_MODE",
     "GetFileVersionInfoSizeA", "GetFileVersionInfoA", "GetFileVersionInfoSizeW", "GetFileVersionInfoW",

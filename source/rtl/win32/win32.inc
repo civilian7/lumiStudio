@@ -79,7 +79,9 @@
   Win32.UI.Input,
   Win32.System.Com.Urlmon,
   Win32.Media.Speech,
+  Win32.System.TpmBaseServices,
   Win32.System.TaskScheduler,
+  Win32.System.SecurityCenter,
   Win32.System.Wmi,
   Win32.UI.HiDpi,
   Win32.System.RemoteDesktop,
@@ -89,6 +91,8 @@
   Win32.Devices.HumanInterfaceDevice,
   Win32.Devices.Usb,
   Win32.Graphics.DirectComposition,
+  Win32.NetworkManagement.WindowsFirewall,
   Win32.System.Ioctl,
   Win32.System.Search,
+  Win32.System.UpdateAgent,
   Win32.Macros

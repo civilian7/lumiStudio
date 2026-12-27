@@ -59,6 +59,11 @@ contains
   System.DeviceMonitor,
   System.ProcessMonitor,
   System.PerfCounters,
-  System.Wmi;
+  System.Wmi,
+  System.ComCalls,
+  System.SecurityStatus,
+  System.Firewall,
+  System.Startup,
+  System.WindowsUpdates;
 
 end.

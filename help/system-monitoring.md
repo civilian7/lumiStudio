@@ -142,6 +142,30 @@ Memo1.Text := TSysInfo.ToJson;
 
 `TWmi.Query`(`System.Wmi`)는 `TSysInfo`에 없는 드문 정보를 WMI로 읽습니다. 느리고 답이 없을 수도 있어 시간 한도(기본 15초)가 있으며, 넘으면 `EWmi` 예외가 납니다. 화면이 있는 앱에서는 작업 스레드에서 부르십시오. 조건에 글을 넣을 때는 `TWmi.Quote`를 씁니다. `Win32_Product`는 조회만으로 설치된 프로그램을 검사하고 고치기까지 하므로 쓰지 말고 `TSysInfo.InstalledPrograms`를 쓰십시오.
 
+## 보안 상태와 업데이트
+
+모두 읽기만 합니다. 관리자가 아니어도 되고, 읽지 못하면 빈 목록이 아니라 예외가 납니다.
+
+```pascal
+if TSecurityStatus.Health(saAntivirus) = shPoor then
+  Memo1.Lines.Add('백신을 확인하십시오.');
+if TSecurityStatus.BitLocker('C:') = blOff then
+  Memo1.Lines.Add('C: 드라이브가 암호화되어 있지 않습니다.');
+for var Rule in TFirewall.RulesForPort(8080) do
+  Memo1.Lines.Add(Rule.Name);
+for var Item in TStartupPrograms.List do
+  Memo1.Lines.Add(Item.Name + ' ' + Item.FileName);
+if TWindowsUpdates.RestartRequired then
+  Memo1.Lines.Add('Windows를 다시 시작해야 합니다.');
+```
+
+- `TSecurityStatus`(`System.SecurityStatus`)는 Windows 보안 센터가 보는 백신·방화벽·자동 업데이트의 상태와 등록된 제품, TPM, BitLocker를 읽습니다. 모르는 것은 꺼짐이 아니라 모름(`shUnknown`, `sqUnknown`, `blUnknown`)입니다. Windows Server에는 보안 센터가 없어 `Health`는 늘 모름이고 `Products`는 예외입니다.
+- `TFirewall`(`System.Firewall`)은 네트워크 종류마다의 설정과 규칙을 읽습니다. 허용 규칙이 있어도 막는 규칙, 다른 회사의 방화벽, 공유기가 연결을 막을 수 있습니다.
+- `TStartupPrograms`(`System.Startup`)는 레지스트리의 `Run` 키와 시작 폴더를 읽습니다. 예약 작업, 서비스, 스토어 앱으로 시작하는 것은 나오지 않습니다.
+- `TWindowsUpdates`(`System.WindowsUpdates`)는 다시 시작해야 하는지, 설치 기록, 남은 업데이트를 읽습니다. 남은 업데이트 찾기는 몇 분 걸리기도 하므로 화면이 있는 앱에서는 `SearchAsync`를 쓰고, 창을 닫을 때 `Cancel`을 부르십시오. 내려받거나 설치하지는 않습니다.
+
+이 상태는 지원할 때 참고하는 자료이지 안전하다는 증명이 아닙니다. PC의 관리자는 다르게 보이게 할 수 있으므로, 이것으로 접근을 허용하거나 막지 마십시오.
+
 ## 이벤트가 오는 스레드
 
 감시 컴포넌트의 이벤트는 메인 스레드에서 옵니다. 메시지 루프가 없는 콘솔 프로그램과 서비스에서는 `EventThread := etWorker`로 둡니다. `Active := False`나 해제가 끝난 뒤에는 이벤트가 오지 않고, 이벤트 안에서 끄거나 해제해도 됩니다. 켤 때 실패하면 예외가 나고, 켜진 뒤의 문제는 `OnError`로 옵니다.

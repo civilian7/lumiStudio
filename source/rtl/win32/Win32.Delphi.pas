@@ -10,7 +10,7 @@ unit Win32.Delphi;
 interface
 
 uses
-  System.Internal.SharedTypes, Win32.Devices.Communication, Win32.Devices.DeviceAndDriverInstallation, Win32.Devices.Display, Win32.Devices.Properties, Win32.Foundation, Win32.Globalization, Win32.Graphics.Direct2D, Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct3D, Win32.Graphics.Direct3D11, Win32.Graphics.DirectWrite, Win32.Graphics.Dwm, Win32.Graphics.Dxgi, Win32.Graphics.Dxgi.Common, Win32.Graphics.Gdi, Win32.Graphics.Imaging, Win32.Graphics.Printing, Win32.Media, Win32.Media.Audio, Win32.Media.Speech, Win32.NetworkManagement.IpHelper, Win32.NetworkManagement.Ndis, Win32.NetworkManagement.WNet, Win32.Networking.WinHttp, Win32.Networking.WinInet, Win32.Networking.WinSock, Win32.Security, Win32.Security.Authentication.Identity, Win32.Security.Authorization, Win32.Security.Credentials, Win32.Security.Cryptography, Win32.Security.WinTrust, Win32.Storage.FileSystem, Win32.Storage.Xps, Win32.Storage.Xps.Printing, Win32.System.Com, Win32.System.Com.StructuredStorage, Win32.System.Com.Urlmon, Win32.System.Console, Win32.System.DataExchange, Win32.System.Diagnostics.Debug, Win32.System.Diagnostics.ToolHelp, Win32.System.Environment, Win32.System.EventLog, Win32.System.IO, Win32.System.Kernel, Win32.System.LibraryLoader, Win32.System.Memory, Win32.System.Ole, Win32.System.Performance, Win32.System.Pipes, Win32.System.Power, Win32.System.ProcessStatus, Win32.System.Registry, Win32.System.RemoteDesktop, Win32.System.Services, Win32.System.SystemInformation, Win32.System.SystemServices, Win32.System.TaskScheduler, Win32.System.Threading, Win32.System.Time, Win32.System.Variant, Win32.System.WindowsProgramming, Win32.System.Wmi, Win32.Types, Win32.UI.Accessibility, Win32.UI.Controls, Win32.UI.Controls.Dialogs, Win32.UI.Controls.RichEdit, Win32.UI.HiDpi, Win32.UI.Input, Win32.UI.Input.Ime, Win32.UI.Input.KeyboardAndMouse, Win32.UI.Input.Pointer, Win32.UI.Input.Touch, Win32.UI.Shell, Win32.UI.Shell.Common, Win32.UI.Shell.PropertiesSystem, Win32.UI.WindowsAndMessaging;
+  System.Internal.SharedTypes, Win32.Devices.Communication, Win32.Devices.DeviceAndDriverInstallation, Win32.Devices.Display, Win32.Devices.Properties, Win32.Foundation, Win32.Globalization, Win32.Graphics.Direct2D, Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct3D, Win32.Graphics.Direct3D11, Win32.Graphics.DirectWrite, Win32.Graphics.Dwm, Win32.Graphics.Dxgi, Win32.Graphics.Dxgi.Common, Win32.Graphics.Gdi, Win32.Graphics.Imaging, Win32.Graphics.Printing, Win32.Media, Win32.Media.Audio, Win32.Media.Speech, Win32.NetworkManagement.IpHelper, Win32.NetworkManagement.Ndis, Win32.NetworkManagement.WNet, Win32.Networking.WinHttp, Win32.Networking.WinInet, Win32.Networking.WinSock, Win32.Security, Win32.Security.Authentication.Identity, Win32.Security.Authorization, Win32.Security.Credentials, Win32.Security.Cryptography, Win32.Security.WinTrust, Win32.Storage.FileSystem, Win32.Storage.Xps, Win32.Storage.Xps.Printing, Win32.System.Com, Win32.System.Com.StructuredStorage, Win32.System.Com.Urlmon, Win32.System.Console, Win32.System.DataExchange, Win32.System.Diagnostics.Debug, Win32.System.Diagnostics.ToolHelp, Win32.System.Environment, Win32.System.EventLog, Win32.System.IO, Win32.System.Kernel, Win32.System.LibraryLoader, Win32.System.Memory, Win32.System.Ole, Win32.System.Performance, Win32.System.Pipes, Win32.System.Power, Win32.System.ProcessStatus, Win32.System.Registry, Win32.System.RemoteDesktop, Win32.System.SecurityCenter, Win32.System.Services, Win32.System.SystemInformation, Win32.System.SystemServices, Win32.System.TaskScheduler, Win32.System.Threading, Win32.System.Time, Win32.System.TpmBaseServices, Win32.System.Variant, Win32.System.WindowsProgramming, Win32.System.Wmi, Win32.Types, Win32.UI.Accessibility, Win32.UI.Controls, Win32.UI.Controls.Dialogs, Win32.UI.Controls.RichEdit, Win32.UI.HiDpi, Win32.UI.Input, Win32.UI.Input.Ime, Win32.UI.Input.KeyboardAndMouse, Win32.UI.Input.Pointer, Win32.UI.Input.Touch, Win32.UI.Shell, Win32.UI.Shell.Common, Win32.UI.Shell.PropertiesSystem, Win32.UI.WindowsAndMessaging;
 
 {$PACKRECORDS C}
 
@@ -6756,6 +6756,8 @@ type
   TTOUCH_HIT_TESTING_PROXIMITY_EVALUATION = TOUCH_HIT_TESTING_PROXIMITY_EVALUATION;
   TTOUCHHITTESTINGPROXIMITYEVALUATION = TOUCH_HIT_TESTING_PROXIMITY_EVALUATION;
   TTPMPARAMS = TPMPARAMS;
+  TTPM_DEVICE_INFO = TPM_DEVICE_INFO;
+  TTPMDEVICEINFO = TPM_DEVICE_INFO;
   TTP_CALLBACK_ENVIRON_V3_u_e__Union_s_e__Struct = TP_CALLBACK_ENVIRON_V3_u_e__Union_s_e__Struct;
   TTPCALLBACKENVIRONV3ueUnionseStruct = TP_CALLBACK_ENVIRON_V3_u_e__Union_s_e__Struct;
   TTP_CALLBACK_ENVIRON_V3_u_e__Union = TP_CALLBACK_ENVIRON_V3_u_e__Union;
@@ -7397,6 +7399,8 @@ type
   TWSAVERSION = WSAVERSION;
   TWSA_COMPATIBILITY_MODE = WSA_COMPATIBILITY_MODE;
   TWSACOMPATIBILITYMODE = WSA_COMPATIBILITY_MODE;
+  TWSCDefaultProduct = WSCDefaultProduct;
+  TWSCProductList = WSCProductList;
   TWSC_PROVIDER_AUDIT_INFO = WSC_PROVIDER_AUDIT_INFO;
   TWSCPROVIDERAUDITINFO = WSC_PROVIDER_AUDIT_INFO;
   TWSPDATA = WSPDATA;
@@ -13698,6 +13702,8 @@ type
   PTOUCHHITTESTINGINPUT = ^TOUCH_HIT_TESTING_INPUT;
   PTOUCH_HIT_TESTING_PROXIMITY_EVALUATION = ^TOUCH_HIT_TESTING_PROXIMITY_EVALUATION;
   PTOUCHHITTESTINGPROXIMITYEVALUATION = ^TOUCH_HIT_TESTING_PROXIMITY_EVALUATION;
+  PTPM_DEVICE_INFO = ^TPM_DEVICE_INFO;
+  PTPMDEVICEINFO = ^TPM_DEVICE_INFO;
   PTP_CALLBACK_ENVIRON_V3_u_e__Union_s_e__Struct = ^TP_CALLBACK_ENVIRON_V3_u_e__Union_s_e__Struct;
   PTPCALLBACKENVIRONV3ueUnionseStruct = ^TP_CALLBACK_ENVIRON_V3_u_e__Union_s_e__Struct;
   PTP_CALLBACK_ENVIRON_V3_u_e__Union = ^TP_CALLBACK_ENVIRON_V3_u_e__Union;
@@ -14241,6 +14247,8 @@ type
   PWSASERVICECLASSINFO = ^WSASERVICECLASSINFOW;
   PWSA_COMPATIBILITY_MODE = ^WSA_COMPATIBILITY_MODE;
   PWSACOMPATIBILITYMODE = ^WSA_COMPATIBILITY_MODE;
+  PWSCDefaultProduct = ^WSCDefaultProduct;
+  PWSCProductList = ^WSCProductList;
   PWSC_PROVIDER_AUDIT_INFO = ^WSC_PROVIDER_AUDIT_INFO;
   PWSCPROVIDERAUDITINFO = ^WSC_PROVIDER_AUDIT_INFO;
   PWSPPROCTABLE = ^WSPPROC_TABLE;
@@ -20864,6 +20872,8 @@ function LocalFileTimeToLocalSystemTime(timeZoneInformation: PTIME_ZONE_INFORMAT
 function LocalFileTimeToLocalSystemTime(timeZoneInformation: PTIME_ZONE_INFORMATION; localFileTime: PFileTime; localSystemTime: PSystemTime): BOOL; overload; stdcall; external 'kernel32.dll' name 'LocalFileTimeToLocalSystemTime';
 function LocalSystemTimeToLocalFileTime(timeZoneInformation: PTIME_ZONE_INFORMATION; constref localSystemTime: TSystemTime; out localFileTime: TFileTime): BOOL; overload; stdcall; external 'kernel32.dll' name 'LocalSystemTimeToLocalFileTime';
 function LocalSystemTimeToLocalFileTime(timeZoneInformation: PTIME_ZONE_INFORMATION; localSystemTime: PSystemTime; localFileTime: PFileTime): BOOL; overload; stdcall; external 'kernel32.dll' name 'LocalSystemTimeToLocalFileTime';
+function Tbsi_GetDeviceInfo(aSize: Cardinal; Info: Pointer): Cardinal; overload; stdcall; external 'tbs.dll' name 'Tbsi_GetDeviceInfo';
+function Tbsi_GetDeviceInfo(aSize: Cardinal; var Info): Cardinal; overload; stdcall; external 'tbs.dll' name 'Tbsi_GetDeviceInfo';
 function FileTimeToDosDateTime(constref lpFileTime: TFileTime; out lpFatDate: Word; out lpFatTime: Word): BOOL; overload; stdcall; external 'kernel32.dll' name 'FileTimeToDosDateTime';
 function FileTimeToDosDateTime(lpFileTime: PFileTime; lpFatDate: PWord; lpFatTime: PWord): BOOL; overload; stdcall; external 'kernel32.dll' name 'FileTimeToDosDateTime';
 function DosDateTimeToFileTime(wFatDate: Word; wFatTime: Word; out lpFileTime: TFileTime): BOOL; overload; stdcall; external 'kernel32.dll' name 'DosDateTimeToFileTime';
@@ -21240,6 +21250,12 @@ function GetOverlappedResultEx(hFile: HANDLE; constref lpOverlapped: OVERLAPPED;
 function GetOverlappedResultEx(hFile: HANDLE; lpOverlapped: POVERLAPPED; lpNumberOfBytesTransferred: PCardinal; dwMilliseconds: Cardinal; bAlertable: BOOL): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetOverlappedResultEx';
 function BindIoCompletionCallback(FileHandle: HANDLE; aFunction: LPOVERLAPPED_COMPLETION_ROUTINE; Flags: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'BindIoCompletionCallback';
 function BindIoCompletionCallback(FileHandle: HANDLE; aFunction: Pointer; Flags: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'BindIoCompletionCallback';
+function WscRegisterForChanges(Reserved: Pointer; var phCallbackRegistration: HANDLE; lpCallbackAddress: LPTHREAD_START_ROUTINE; pContext: Pointer): HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscRegisterForChanges';
+function WscRegisterForChanges(Reserved: Pointer; phCallbackRegistration: PHANDLE; lpCallbackAddress: Pointer; pContext: Pointer): HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscRegisterForChanges';
+function WscGetSecurityProviderHealth(Providers: Cardinal; var pHealth: WSC_SECURITY_PROVIDER_HEALTH): HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscGetSecurityProviderHealth';
+function WscGetSecurityProviderHealth(Providers: Cardinal; pHealth: PWSC_SECURITY_PROVIDER_HEALTH): HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscGetSecurityProviderHealth';
+function WscGetAntiMalwareUri(out ppszUri: PWSTR): HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscGetAntiMalwareUri';
+function WscGetAntiMalwareUri(ppszUri: PPWSTR): HRESULT; overload; stdcall; external 'wscapi.dll' name 'WscGetAntiMalwareUri';
 function GetTouchInputInfo(aHTouchInput: HTOUCHINPUT; cInputs: Cardinal; pInputs: PTOUCHINPUT; cbSize: Integer): BOOL; overload; stdcall; external 'user32.dll' name 'GetTouchInputInfo';
 function GetTouchInputInfo(aHTouchInput: HTOUCHINPUT; cInputs: Cardinal; var pInputs: TOUCHINPUT; cbSize: Integer): BOOL; overload; stdcall; external 'user32.dll' name 'GetTouchInputInfo';
 function IsTouchWindow(aHwnd: HWND; pulFlags: PCardinal = nil): BOOL; overload; stdcall; external 'user32.dll' name 'IsTouchWindow';

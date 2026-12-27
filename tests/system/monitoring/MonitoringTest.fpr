@@ -20,7 +20,8 @@ uses
   DeviceMonitorTests,
   ProcessMonitorTests,
   PerfCountersTests,
-  WmiTests;
+  WmiTests,
+  SecurityTests;
 {$ENDREGION}
 
 begin

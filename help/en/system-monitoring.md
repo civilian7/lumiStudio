@@ -142,6 +142,30 @@ Memo1.Text := TSysInfo.ToJson;
 
 `TWmi.Query` (`System.Wmi`) reads through WMI the rare things `TSysInfo` does not have. WMI is slow and may not answer, so there is a time limit (15 seconds by default) and `EWmi` is raised beyond it. Call it on a worker thread in an app with windows. Use `TWmi.Quote` for text in a condition. Do not query `Win32_Product`: the query alone checks and even repairs the installed programs. Use `TSysInfo.InstalledPrograms`.
 
+## Security status and updates
+
+All of these only read. They need no administrator, and what cannot be read raises an exception instead of giving an empty list.
+
+```pascal
+if TSecurityStatus.Health(saAntivirus) = shPoor then
+  Memo1.Lines.Add('Check the antivirus.');
+if TSecurityStatus.BitLocker('C:') = blOff then
+  Memo1.Lines.Add('Drive C: is not encrypted.');
+for var Rule in TFirewall.RulesForPort(8080) do
+  Memo1.Lines.Add(Rule.Name);
+for var Item in TStartupPrograms.List do
+  Memo1.Lines.Add(Item.Name + ' ' + Item.FileName);
+if TWindowsUpdates.RestartRequired then
+  Memo1.Lines.Add('Windows needs a restart.');
+```
+
+- `TSecurityStatus` (`System.SecurityStatus`) reads what the Windows Security Center knows of antivirus, firewall and automatic updates, the products registered there, the TPM and BitLocker. What is not known is unknown (`shUnknown`, `sqUnknown`, `blUnknown`), not off. Windows Server has no Security Center: `Health` is always unknown and `Products` raises an exception.
+- `TFirewall` (`System.Firewall`) reads the settings of each kind of network and the rules. Even with an allowing rule, a blocking one, another vendor's firewall or a router may stop the connection.
+- `TStartupPrograms` (`System.Startup`) reads the `Run` keys of the registry and the startup folders. What starts by a scheduled task, as a service or as a Store app is not listed.
+- `TWindowsUpdates` (`System.WindowsUpdates`) reads whether a restart is needed, the history and the pending updates. Finding those may take minutes: use `SearchAsync` in an app with windows and call `Cancel` when the window closes. Nothing is downloaded or installed.
+
+This is information for support, not proof of safety. An administrator of the computer can make it look different, so do not allow or refuse access by it.
+
 ## The thread of the events
 
 The monitors' events come on the main thread. A console program or a service without a message loop sets `EventThread := etWorker`. After `Active := False` or `Free` returns no event comes; both may be called inside an event. Turning a monitor on raises an exception when it fails; what goes wrong later comes as `OnError`.
