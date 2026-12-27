@@ -16,6 +16,7 @@ uses
   Vcl.WinControls,
   Vcl.Controls,
   Vcl.PopupControl,
+  Vcl.Base.Forms,
   Vcl.ComboBox,
   Vcl.DateTimePicker,
   Vcl.NumberEdit,
@@ -38,6 +39,7 @@ type
     procedure UseCombo(AStyle: TComboStyle = cbsDropDown; ASmall: Boolean = False);
     procedure UseNumber(ASmall: Boolean = False);
     procedure UseDate(ASmall: Boolean = False);
+    procedure GoAfter(Sender: TObject);
     procedure Changed(Sender: TObject);
     procedure Look;
     procedure CheckFocus(AControl: TCustomControl; const AWhat: string);
@@ -65,6 +67,8 @@ type
     procedure Calendar_AltLetter_GoesThere;
     procedure OwnWindow_Calendar_MovedAndTab;
     procedure OwnWindow_Calendar_AltLetter;
+    procedure Combo_OpenedFromElsewhere_HasTheKeys;
+    procedure Combo_PickMovesTheFocus_ItStaysThere;
   end;
 
 implementation
@@ -356,6 +360,45 @@ begin
   Drive('{F4}{RIGHT}{ALT+A}', Look);
   Chk.AreEqual('2026-03-11', FormatDateTime('yyyy-mm-dd', FDate.Date));
   CheckFocus(FAfter, 'where the letter goes');
+end;
+
+{ ShowDropdown by the program while another field has the focus: the arrows and Esc are the list's }
+procedure TPopupKeyTests.Combo_OpenedFromElsewhere_HasTheKeys;
+begin
+  UseCombo(cbsDropDownList);
+  FCombo.ItemIndex := 0;
+  FAfter.SetFocus;
+  Vcl.Base.Forms.Queue(
+    procedure
+    begin
+      FCombo.ShowDropdown;
+    end);
+  Drive('{DOWN}{ENTER}');
+  Chk.AreEqual(1, FCombo.ItemIndex);
+  Chk.IsTrue(FCombo.Focused);
+  FAfter.SetFocus;
+  Vcl.Base.Forms.Queue(
+    procedure
+    begin
+      FCombo.ShowDropdown;
+    end);
+  Drive('{DOWN}{ESC}');
+  Chk.AreEqual(1, FCombo.ItemIndex);
+  Chk.AreEqual(0, Cancels, 'Esc is the list''s');
+end;
+
+procedure TPopupKeyTests.GoAfter(Sender: TObject);
+begin
+  FAfter.SetFocus;
+end;
+
+{ a list of places: what is picked is gone to, and the focus is not brought back }
+procedure TPopupKeyTests.Combo_PickMovesTheFocus_ItStaysThere;
+begin
+  UseCombo(cbsDropDownList);
+  FCombo.OnChange := GoAfter;
+  Drive('{F4}{DOWN}{ENTER}');
+  Chk.IsTrue(FAfter.Focused);
 end;
 
 initialization

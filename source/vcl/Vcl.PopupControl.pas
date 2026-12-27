@@ -563,6 +563,22 @@ end;
 
 procedure TPopupControl.ShowAt(AX, AY: Integer);
 begin
+  { 키보드가 연 컨트롤에 남는 팝업인데 포커스가 다른 데 있으면(코드가 목록을 열었거나, 고른 뒤 편집기로 옮겨 간 콤보를
+    다시 열었을 때) 연 컨트롤에 포커스를 준다 — 그러지 않으면 화살표와 Esc 가 열린 목록이 아니라 거기로 간다. }
+  if FFocusStays and not Assigned(PopupDriver) and Assigned(FOpener) then
+  begin
+    var LWindow := FOpener.WindowControl;
+    if Assigned(LWindow) and FOpener.CanFocus and not FOpener.HoldsControl(LWindow.FocusedControl) then
+    begin
+      FOpener.SetFocus;
+      { 떠난 칸의 OnExit 이 연 컨트롤을 없앴다 }
+      if not Assigned(FOpener) then
+      begin
+        Exit;
+      end;
+    end;
+  end;
+
   var LMonitor := Screen.MonitorFromPoint(Point(AX, AY));
 
   // 주의: 부모 없이 만든 콘텐츠(Create(nil))는 CurrentPPI 가 96 에 머물러, CreatePopup 이 그 배율을
