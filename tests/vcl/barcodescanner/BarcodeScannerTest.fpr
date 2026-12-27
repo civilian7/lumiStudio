@@ -1,0 +1,17 @@
+program BarcodeScannerTest;
+
+{ TBarcodeScanner: scans told from typing (the decision alone, and on forms with posted keys), nothing of a person's
+  typing kept, and scans of a serial port (a named pipe in its place). }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  BarcodeKeysTests,
+  BarcodeScannerTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

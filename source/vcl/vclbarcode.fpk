@@ -20,6 +20,9 @@ contains
   Vcl.Barcode,
   Vcl.DbBarcode,
   { TBarcodeReader (barcode's) on bitmaps and the clipboard }
-  Vcl.BarcodeReader;
+  Vcl.BarcodeReader,
+  { hand scanners }
+  Vcl.BarcodeKeys,
+  Vcl.BarcodeScanner;
 
 end.

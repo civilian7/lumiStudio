@@ -18,6 +18,7 @@ contains
   System.Barcode.Options,
   System.Barcode.Api,
   System.Barcode.Engine,
-  System.Barcode.Reader;
+  System.Barcode.Reader,
+  System.Barcode.Scan;
 
 end.

@@ -109,7 +109,8 @@ PACKAGES = [
     ]),
     ('vclbarcode', 'source/vcl/vclbarcode.fpk', 'Vcl.BarcodeReg', [
         ('Additional', [('Vcl.Barcode', 'TBarcode', 'Image'),
-                        ('System.Barcode.Reader', 'TBarcodeReader', 'BarcodeReader')]),
+                        ('System.Barcode.Reader', 'TBarcodeReader', 'BarcodeReader'),
+                        ('Vcl.BarcodeScanner', 'TBarcodeScanner', 'BarcodeScanner')]),
         ('Data Controls', [('Vcl.DbBarcode', 'TDbBarcode', 'Image')]),
     ]),
     ('vclboards', 'source/vcl/vclboards.fpk', 'Vcl.BoardsReg', [
@@ -386,6 +387,8 @@ DESCRIPTIONS = {
     'TDbBarcode': ('필드 값을 바코드로 보여 줍니다.', "Shows a field's value as a barcode."),
     'TBarcodeReader': ('그림 파일, 비트맵, 클립보드에서 바코드와 QR 코드를 읽습니다.',
                        'Reads barcodes and QR codes from picture files, bitmaps and the clipboard.'),
+    'TBarcodeScanner': ('바코드 스캐너로 찍은 값을 포커스와 관계없이 받습니다.',
+                        'Receives what a barcode scanner reads, wherever the focus is.'),
     # vclboards
     'TGantt': ('작업과 기간을 막대로 보여 주는 간트 차트입니다.', 'A Gantt chart: tasks and their periods as bars.'),
     'TKanban': ('열마다 카드를 늘어놓는 칸반 보드입니다. 카드를 끌어 옮깁니다.',
