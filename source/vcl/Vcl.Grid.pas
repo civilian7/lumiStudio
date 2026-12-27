@@ -1982,7 +1982,6 @@ type
     procedure PaintGroupByBox;
     procedure SetShowGroupByBox(AValue: Boolean);
     procedure SetShowGroupSummaries(AValue: Boolean);
-    function CanEdit: Boolean;
     /// <summary>그 셀의 체크를 눌러 바꿀 수 있는지.</summary>
     /// <remarks>
     ///   주의: <b>편집 가능 여부와 별개</b>다. 고르기용 체크는 편집이 아니라서, 조회 전용
@@ -2852,13 +2851,19 @@ type
     procedure DoExit; override;
     function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    /// <summary>
+    ///   그리드가 키로 하는 일(칸 옮기기·편집 열기·지우기 …). <c>KeyDown</c> 이 <c>OnKeyDown</c> 을 부른 <b>뒤</b>에 온다 — 핸들러가
+    ///   <c>Key</c> 를 0 으로 만들었거나 포커스를 옮겼으면 오지 않는다. 파생 그리드의 제 키도 여기에 둔다.
+    /// </summary>
+    procedure TakeGridKey(var Key: Word; Shift: TShiftState); virtual;
+    /// <summary>지금 칸의 글자를 고칠 수 있는가. False 면 편집기를 열지 않는다.</summary>
+    function CanEdit: Boolean; virtual;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     function  KeepsFontOffsets: Boolean; override;
     procedure Paint; override;
     procedure Resize; override;
-    procedure WndProc(var Message: TMessage); override;
 
     /// <summary>
     ///   현재 행(Row)을 변경합니다. 서브클래스(예: data-aware 그리드)에서
@@ -3085,6 +3090,8 @@ type
     function TakesChildKey(AFrom: Vcl.Base.Controls.TControl; AKey: Word; AShift: TShiftState): Boolean; override;
     { 고치던 칸을 확정한다. False 면 값이 거부되어 편집기가 남았다. }
     function FinishEdit: Boolean; override;
+    /// <summary><see cref="Vcl.Base.Controls.TControl.InputUnread"/> 참조.</summary>
+    function InputUnread(out AReason: string): Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -14490,27 +14497,6 @@ begin
   inherited;
 end;
 
-procedure TCustomGrid.WndProc(var Message: TMessage);
-var
-  LKey: Word;
-  LShift: TShiftState;
-begin
-  { VK_RETURN을 KeyPreview보다 먼저 처리 — OnKeyDown에 전달 }
-  if (Message.Msg = WM_KEYDOWN) and (TWMKeyDown(Message).CharCode = VK_RETURN) then
-  begin
-    if Assigned(OnKeyDown) then
-    begin
-      LKey := TWMKeyDown(Message).CharCode;
-      LShift := KeyDataToShiftState(TWMKeyDown(Message).KeyData);
-      OnKeyDown(Self, LKey, LShift);
-      if LKey = 0 then
-        Exit;
-    end;
-  end;
-
-  inherited;
-end;
-
 procedure TCustomGrid.CMMouseLeave(var AMsg: TMessage);
 begin
   { 주의: <b>우리가 띄운 창은 우리가 감춘다</b> — <c>Application.CancelHint</c> 는 VCL 힌트만
@@ -17382,23 +17368,38 @@ begin
 end;
 
 procedure TCustomGrid.KeyDown(var Key: Word; Shift: TShiftState);
-var
-  LNewRow, LNewCol, LRowCount: Integer;
-  LShift, LCtrl: Boolean;
 begin
   { 글쇠로 고치거나 옮기면 풍선은 걷는다(마우스가 다시 움직이면 다시 뜬다) }
   ShowCellHintAt(-1, -1, '');
 
-  if FEditing then
-  begin
-    inherited;
-    Exit;
-  end;
-
-  if FLoading then
+  if FLoading and not FEditing then
   begin
     Key := 0;
 
+    Exit;
+  end;
+
+  { 주의: 앱의 OnKeyDown 이 먼저, 키 하나에 한 번이다(델파이와 같다). 그리드가 먼저 하면 핸들러는 이미 옮겨 간 줄을 보고,
+    그리드가 쓴 키는 0 으로 온다. }
+  var LHadFocus := Focused;
+  inherited;
+
+  { 핸들러가 다음 칸으로 보냈으면 이 그리드의 키가 아니다 — 편집기를 열면 포커스를 도로 가져온다 }
+  if (Key = 0) or (LHadFocus and not Focused) then
+  begin
+    Exit;
+  end;
+
+  TakeGridKey(Key, Shift);
+end;
+
+procedure TCustomGrid.TakeGridKey(var Key: Word; Shift: TShiftState);
+var
+  LNewRow, LNewCol, LRowCount: Integer;
+  LShift, LCtrl: Boolean;
+begin
+  if FEditing then
+  begin
     Exit;
   end;
 
@@ -17906,11 +17907,8 @@ begin
     DoSelectionChanged;
   end;
 
-  var LPressed := Key;
-  inherited;
-
-  { 앱의 OnKeyDown 이 쓰지 않은 F4·Alt+↓ }
-  if (LPressed <> 0) and (Key = LPressed) and (((Key = VK_F4) and (Shift * [ssShift, ssCtrl, ssAlt] = [])) or
+  { F4·Alt+↓: 칸의 목록을 펼친다 }
+  if (((Key = VK_F4) and (Shift * [ssShift, ssCtrl, ssAlt] = [])) or
     ((Key = VK_DOWN) and (Shift * [ssShift, ssCtrl, ssAlt] = [ssAlt]))) and OpenCellByKey then
   begin
     Key := 0;
@@ -24061,6 +24059,22 @@ begin
   var LKey := AKey;
   EditorKeyDown(AFrom, LKey, AShift);
   Result := LKey = 0;
+end;
+
+function TCustomGrid.InputUnread(out AReason: string): Boolean;
+begin
+  { 거부된 편집기는 까닭과 함께 열려 있다. 아니면 치던 셀을 먼저 확정해 본다 }
+  if FEditing and not EditorHasPopup and (FEditErrorText = '') then
+  begin
+    FinishEdit;
+  end;
+
+  Result := FEditing and not EditorHasPopup;
+  AReason := '';
+  if Result then
+  begin
+    AReason := if FEditErrorText <> '' then FEditErrorText else SLangDef('grid.edit.invalid', '값이 올바르지 않습니다');
+  end;
 end;
 
 function TCustomGrid.FinishEdit: Boolean;

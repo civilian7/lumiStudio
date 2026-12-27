@@ -142,7 +142,7 @@ begin
     ScaleValue(RowHeight));
   FRemove.OnClick := RemoveClicked;
 
-  TDialogFooter.Create(Self, [dbOK, dbCancel]);
+  TDialogFooter.Create(Self, [dbOK, dbCancel]).BtnOK.Default := True;
   OnCloseQuery := CloseAsked;
   ShowState(nil);
 end;

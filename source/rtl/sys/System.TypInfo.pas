@@ -1208,13 +1208,19 @@ Procedure SetEnumProp(Instance: TObject; const PropInfo: PPropInfo;const Value: 
 Function  GetSetProp(Instance: TObject; const PropName: string): string;
 Function  GetSetProp(Instance: TObject; const PropName: string; Brackets: Boolean): string;
 Function  GetSetProp(Instance: TObject; const PropInfo: PPropInfo; Brackets: Boolean): string;
+Function  GetSetProp(Instance: TObject; const PropInfo: PPropInfo): string;
 Procedure SetSetProp(Instance: TObject; const PropName: string; const Value: string);
 Procedure SetSetProp(Instance: TObject; const PropInfo: PPropInfo; const Value: string);
 
-Function  GetStrProp(Instance: TObject; PropInfo : PPropInfo) : Ansistring;
+{ the property's text whatever its type of string is: nothing is lost on the way to or from a UnicodeString }
+Function  GetStrProp(Instance: TObject; PropInfo : PPropInfo) : string;
 Function  GetStrProp(Instance: TObject; const PropName: string): string;
-Procedure SetStrProp(Instance: TObject; const PropName: string; const Value: AnsiString);
-Procedure SetStrProp(Instance: TObject; PropInfo : PPropInfo; const Value : Ansistring);
+Procedure SetStrProp(Instance: TObject; const PropName: string; const Value: string);
+Procedure SetStrProp(Instance: TObject; PropInfo : PPropInfo; const Value : string);
+
+{ the bytes of an AnsiString property as they are; any other string is converted to the system's code page }
+Function  GetAnsiStrProp(Instance: TObject; PropInfo : PPropInfo) : Ansistring;
+Procedure SetAnsiStrProp(Instance: TObject; PropInfo : PPropInfo; const Value : Ansistring);
 
 Function GetWideStrProp(Instance: TObject; PropInfo: PPropInfo): WideString;
 Function GetWideStrProp(Instance: TObject; const PropName: string): WideString;
@@ -1247,6 +1253,7 @@ Procedure SetObjectProp(Instance: TObject; const PropName: string; Value: TObjec
 Procedure SetObjectProp(Instance: TObject; PropInfo: PPropInfo; Value: TObject);
 Function  GetObjectPropClass(Instance: TObject; const PropName: string): TClass;
 Function  GetObjectPropClass(AClass: TClass; const PropName: string): TClass;
+Function  GetObjectPropClass(PropInfo: PPropInfo): TClass;
 
 Function  GetMethodProp(Instance: TObject; PropInfo: PPropInfo) : TMethod;
 Function  GetMethodProp(Instance: TObject; const PropName: string): TMethod;
@@ -3067,6 +3074,12 @@ begin
 end;
 
 
+Function GetSetProp(Instance: TObject; const PropInfo: PPropInfo): string;
+begin
+  Result:=GetSetProp(Instance,PropInfo,False);
+end;
+
+
 Procedure SetSetProp(Instance: TObject; const PropName: string; const Value: string);
 begin
   SetSetProp(Instance,FindPropInfo(Instance,PropName),Value);
@@ -3198,6 +3211,14 @@ end;
 Function  GetObjectPropClass(AClass: TClass; const PropName: string): TClass;
 begin
   Result:=GetTypeData(FindPropInfo(AClass,PropName,[tkClass])^.PropType)^.ClassType;
+end;
+
+
+Function  GetObjectPropClass(PropInfo: PPropInfo): TClass;
+begin
+  if PropInfo^.PropType^.Kind<>tkClass then
+    Raise EPropertyError.CreateFmt(SErrPropertyNotFound, [PropInfo^.Name]);
+  Result:=GetTypeData(PropInfo^.PropType)^.ClassType;
 end;
 
 { ---------------------------------------------------------------------
@@ -3412,7 +3433,46 @@ end;
   String properties
   ---------------------------------------------------------------------}
 
-Function GetStrProp(Instance: TObject; PropInfo: PPropInfo): AnsiString;
+Function GetStrProp(Instance: TObject; PropInfo: PPropInfo): string;
+begin
+  case PropInfo^.PropType^.Kind of
+    tkUString:
+      Result := GetUnicodeStrProp(Instance, PropInfo);
+    tkWString:
+      Result := string(GetWideStrProp(Instance, PropInfo));
+  else
+    Result := string(GetAnsiStrProp(Instance, PropInfo));
+  end;
+end;
+
+
+Procedure SetStrProp(Instance: TObject; PropInfo: PPropInfo; const Value: string);
+var
+  Bytes: RawByteString;
+  CodePage: TSystemCodePage;
+begin
+  case PropInfo^.PropType^.Kind of
+    tkUString:
+      SetUnicodeStrProp(Instance, PropInfo, UnicodeString(Value));
+    tkWString:
+      SetWideStrProp(Instance, PropInfo, WideString(Value));
+    tkAString:
+      begin
+        { in the code page of the property's own type: a UTF8String takes every letter }
+        CodePage := GetTypeData(PropInfo^.PropType)^.CodePage;
+        if (CodePage = CP_ACP) or (CodePage = CP_NONE) then
+          CodePage := DefaultSystemCodePage;
+        Bytes := UTF8Encode(UnicodeString(Value));
+        SetCodePage(Bytes, CodePage, True);
+        SetAnsiStrProp(Instance, PropInfo, Bytes);
+      end;
+  else
+    SetAnsiStrProp(Instance, PropInfo, AnsiString(Value));
+  end;
+end;
+
+
+Function GetAnsiStrProp(Instance: TObject; PropInfo: PPropInfo): AnsiString;
 
 type
   TGetShortStrProcIndex=function(index:longint):ShortString of object;
@@ -3478,7 +3538,7 @@ begin
 end;
 
 
-Procedure SetStrProp(Instance : TObject;PropInfo : PPropInfo; const Value : AnsiString);
+Procedure SetAnsiStrProp(Instance : TObject;PropInfo : PPropInfo; const Value : AnsiString);
 
 type
   TSetShortStrProcIndex=procedure(index:longint;const s:ShortString) of object;
@@ -3549,7 +3609,7 @@ begin
 end;
 
 
-Procedure SetStrProp(Instance: TObject; const PropName: string; const Value: AnsiString);
+Procedure SetStrProp(Instance: TObject; const PropName: string; const Value: string);
 begin
   SetStrProp(Instance,FindPropInfo(Instance,PropName),Value);
 end;

@@ -1116,9 +1116,11 @@ begin
     Exit;
   end;
 
-  if AControl.CanFocus then
+  if AControl.CanFocusOnceShown then
   begin
-    { 아직 뜨지 않은 폼(FormCreate)에서도 준다 — 창이 없어도 포커스는 폼 안의 값이라 예외가 없고, 뜰 때 그 컨트롤이 갖는다. }
+    { 아직 뜨지 않은 폼(FormCreate)에서도 준다 — 창이 없어도 포커스는 폼 안의 값이라 예외가 없고, 뜰 때 그 컨트롤이 갖는다.
+      주의: 대화상자는 뜨기 전과 닫힌 뒤에 자기 Visible 이 False 라 CanFocus 로 물으면 여기서 준 포커스가 버려졌다 —
+        예·아니오 물음에서 「아니오」 대신 먼저 만든 「예」가 포커스를 가졌다. }
     var LForm := GetParentForm(AControl);
     Result := not Assigned(LForm) or LForm.Enabled or (csDesigning in LForm.ComponentState);
     Exit;

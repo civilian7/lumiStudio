@@ -133,6 +133,7 @@ type
     FDensity: TDensity;
     FDispatcher: TLinkDispatcher;
     FKeyEntry: TKeyEntry;
+    FAllowsUnreadInput: Boolean;
     FFieldKeys: TFieldKeys;
     FErrorCode: Integer;
     FErrorMessage: string;
@@ -181,6 +182,8 @@ type
     procedure WMKeyDown(var AMessage: TWMKey); message WM_KEYDOWN;
     procedure WMSysChar(var AMessage: TWMKey); message WM_SYSCHAR;
     function  TellAccelerator(ACharacter: Word): Boolean;
+    { 활성 MDI 자식이 있으면 그 폼 }
+    function  KeyForm: Vcl.Base.Controls.TControl; override;
     procedure MdiChanged(ASender: TObject);
     procedure MdiMoreWindows(ASender: TObject);
     procedure SetMdiOptions(AValue: TMdiOptions);
@@ -623,6 +626,16 @@ type
     /// <returns>전부 통과면 True.</returns>
     function  ValidateInputs: Boolean;
     /// <summary>
+    ///   치던 칸을 확정하고, 읽지 못한 입력(정수 칸의 1234.5)이 남은 칸이 없는지 봅니다. 저장하기 전의 한 줄입니다.
+    /// </summary>
+    /// <remarks>
+    ///   기본 단추와 확인·예 단추는 스스로 이것을 봅니다(<see cref="AllowsUnreadInput"/>). 도구 막대·메뉴·보통 단추의
+    ///   저장에서 부릅니다. 필수와 규칙은 보지 않습니다 — 그것까지는 <see cref="ValidateInputs"/> 입니다.
+    ///   패널 하나만 보려면 <c>Vcl.Validator.FinishInputsIn(패널)</c>, MDI 는 자식 폼의 것을 부릅니다.
+    /// </remarks>
+    /// <returns>저장해도 되면 True. False 면 그 칸에 포커스와 까닭이 가 있습니다.</returns>
+    function  FinishInputs: Boolean;
+    /// <summary>
     ///   받아들이기 전의 검증 전부 — <see cref="ValidateInputs"/>(칸에 선언한 규칙) 다음에
     ///   <see cref="OnValidate"/>(화면 전체의 규칙)를 묻습니다.
     /// </summary>
@@ -834,6 +847,8 @@ type
     property OnMouseMove;
     { KeyPreview 가 부르는 것. 바닥의 OnKeyDown 은 이름만 같고 폼이 먼저 보는 글쇠를 듣지 않는다 }
     property OnKeyDown;
+    property OnKeyPress;
+    property OnKeyUp;
 
     /// <summary>
     ///   캡션바 설정 단추 팝업에 낼 절 — 테마·언어·환경설정. 기본은 셋 다. 빼면 그 절이 팝업에 나오지 않는다.
@@ -863,6 +878,12 @@ type
     ///   <see cref="TCustomControl.EnterAction"/> 을 쓴다.
     /// </remarks>
     property KeyEntry: TKeyEntry read FKeyEntry write FKeyEntry default keApplication;
+    /// <summary>
+    ///   읽지 못한 입력(정수 칸의 1234.5)이 남아 있어도 기본 단추와 확인·예 단추를 받는가. 기본 False — 누르면 그 칸으로
+    ///   돌아가 까닭을 보입니다.
+    /// </summary>
+    /// <remarks>앱이 단추의 <c>OnClick</c> 에서 남은 입력을 직접 다룰 때만 켭니다. 켜면 그런 칸의 값은 앞서 맞았던 것입니다.</remarks>
+    property AllowsUnreadInput: Boolean read FAllowsUnreadInput write FAllowsUnreadInput default False;
 
     /// <summary>지금 <see cref="KeyEntry"/> 가 켜져 있는가. 대입하면 이 폼을 켜거나 끈다.</summary>
     property EnterMovesFocus: Boolean read UsesKeyEntry write SetEnterMovesFocus stored False;
@@ -2394,6 +2415,11 @@ begin
   Result := FValidator;
 end;
 
+function TCustomForm.FinishInputs: Boolean;
+begin
+  Result := FinishInputsIn(Self);
+end;
+
 function TCustomForm.ValidateInputs: Boolean;
 begin
   Result := ValidateInputsIn(Self, Validator);
@@ -2437,6 +2463,11 @@ begin
   { 주의: 받아들이는 결과로 끝날 때만 묻는다 — 취소·닫기(X)·Esc 는 검증에 걸려 창에 갇히면 안 된다.
     주의: 검증이 먼저다 — OnCloseQuery 는 「닫아도 되는가」를 묻는 자리라, 고칠 것이 남은 화면에서 물으면
     (저장할까요?) 답하고 나서 닫히지 않는다. }
+  if AcceptsInput(ModalResult) and not FAllowsUnreadInput and not CheckInputsRead(Self) then
+  begin
+    Exit(False);
+  end;
+
   if (ModalResult in [mrOk, mrYes]) and ValidatesOnAccept and not ValidateAccept then
   begin
     Exit(False);
@@ -2874,7 +2905,6 @@ begin
 
   Font.Name := SLang('system.font');
   Font.Size := 9;
-  KeyPreview := True;
   Position := poDesigned;
   { 폼 자체 스크롤 안 함 — 시스템 스크롤바 번쩍임 차단(CreateParams WS_SCROLL 제거와 함께).
     스크롤이 필요한 콘텐츠는 자식 TScrollBox 가 담당. }
@@ -4392,6 +4422,15 @@ begin
   inherited;
 end;
 
+function TCustomForm.KeyForm: Vcl.Base.Controls.TControl;
+begin
+  Result := inherited KeyForm;
+  if Assigned(FMdiClient) and Assigned(FMdiClient.ActiveFrame) and Assigned(FMdiClient.ActiveFrame.Form) then
+  begin
+    Result := FMdiClient.ActiveFrame.Form;
+  end;
+end;
+
 procedure TCustomForm.WMSysChar(var AMessage: TWMKey);
 begin
   { Windows 의 MDI 글쇠: Alt+- 는 활성 자식 창의 시스템 메뉴 }
@@ -5651,7 +5690,8 @@ begin
     AMsg.Result := 1;
   end
   else
-  if AMsg.CharCode = VK_ESCAPE then
+  { KeyPreview 면 폼의 OnKeyDown·OnKeyPress 가 먼저 본다 — 아무도 쓰지 않으면 그때 닫힌다(UnusedEscape) }
+  if (AMsg.CharCode = VK_ESCAPE) and not LooksAtEscape then
   begin
     ModalResult := mrCancel;
     AMsg.Result := 1;

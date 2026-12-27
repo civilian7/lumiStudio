@@ -5175,7 +5175,7 @@ begin
     tkMethod:
       Result := PropInfo^.PropType^.Name;
     tkString, tkLString, tkAString:
-      Result := GetStrProp(Instance, PropInfo);
+      Result := GetAnsiStrProp(Instance, PropInfo);
     tkWString:
       Result := GetWideStrProp(Instance, PropInfo);
     tkUString:
@@ -5271,9 +5271,9 @@ begin
        SetFloatProp(Instance, PropInfo, Value);
      tkString, tkLString, tkAString:
        if VarIsNull(Value) then
-         SetStrProp(Instance, PropInfo, AnsiString(NullAsStringValue))
+         SetAnsiStrProp(Instance, PropInfo, AnsiString(NullAsStringValue))
        else
-         SetStrProp(Instance, PropInfo, AnsiString(Value));
+         SetAnsiStrProp(Instance, PropInfo, AnsiString(Value));
      tkWString:
        SetWideStrProp(Instance, PropInfo, VarToWideStr(Value));
      tkUString:

@@ -50,7 +50,9 @@ type
     procedure SetDataSource(AValue: TDataSource);
     procedure SetDbOptions(AValue: TDBGridOptions);
   protected
-    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure TakeGridKey(var Key: Word; Shift: TShiftState); override;
+    { dgEditing 을 끈 그리드에서 편집기가 열리면 친 것이 어디에도 들어가지 않는다 }
+    function CanEdit: Boolean; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
@@ -126,7 +128,9 @@ type
     procedure SetDataSource(AValue: TDataSource);
     procedure SetDbOptions(AValue: TDBGridOptions);
   protected
-    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure TakeGridKey(var Key: Word; Shift: TShiftState); override;
+    { dgEditing 을 끈 그리드에서 편집기가 열리면 친 것이 어디에도 들어가지 않는다 }
+    function CanEdit: Boolean; override;
     /// <summary>
     ///   클릭·키 입력으로 선택이 바뀐 뒤 데이터셋 커서를 그 행으로 맞춘다.
     /// </summary>
@@ -317,6 +321,7 @@ type
     procedure DataSetScrolled(ADistance: Integer); override;
     procedure LayoutChanged; override;
     procedure RecordChanged(AField: TField); override;
+    procedure UpdateData; override;
   public
     /// <summary>링크를 만든다.</summary>
     /// <param name="AGrid">통지를 받을 그리드.</param>
@@ -357,6 +362,7 @@ type
     procedure DataLinkChanged; virtual;
     procedure DataLinkLayoutChanged; virtual;
     procedure DataLinkRecordChanged(AField: TField); virtual;
+    procedure DataLinkUpdateData; virtual;
     procedure DataLinkScrolled; virtual;
 
     function  GetCellText(ARow, ARecord: Integer): string; override;
@@ -424,7 +430,12 @@ begin
   Result := FBinder.Options;
 end;
 
-procedure TDBBandGrid.KeyDown(var Key: Word; Shift: TShiftState);
+function TDBBandGrid.CanEdit: Boolean;
+begin
+  Result := (dgEditing in FBinder.Options) and inherited CanEdit;
+end;
+
+procedure TDBBandGrid.TakeGridKey(var Key: Word; Shift: TShiftState);
 begin
   if FBinder.HandleKeyDown(Key, Shift) then
   begin
@@ -583,7 +594,12 @@ begin
   Result := FBinder.Options;
 end;
 
-procedure TCustomDBGrid.KeyDown(var Key: Word; Shift: TShiftState);
+function TCustomDBGrid.CanEdit: Boolean;
+begin
+  Result := (dgEditing in FBinder.Options) and inherited CanEdit;
+end;
+
+procedure TCustomDBGrid.TakeGridKey(var Key: Word; Shift: TShiftState);
 begin
   if FBinder.HandleKeyDown(Key, Shift) then
   begin
@@ -1759,6 +1775,11 @@ begin
   FGrid.DataLinkLayoutChanged;
 end;
 
+procedure TDBVertGridDataLink.UpdateData;
+begin
+  FGrid.DataLinkUpdateData;
+end;
+
 procedure TDBVertGridDataLink.RecordChanged(AField: TField);
 begin
   FGrid.DataLinkRecordChanged(AField);
@@ -2076,6 +2097,21 @@ begin
 
   RefreshRecordCount;
   Invalidate;
+end;
+
+procedure TDBVerticalGrid.DataLinkUpdateData;
+begin
+  if FReadingCells then
+  begin
+    Exit;
+  end;
+
+  { Post 직전이다 — TGridDataBinder.DataLinkUpdateData 와 같다 }
+  var LReason: string;
+  if InputUnread(LReason) then
+  begin
+    DatabaseError(LReason);
+  end;
 end;
 
 procedure TDBVerticalGrid.DataLinkRecordChanged(AField: TField);

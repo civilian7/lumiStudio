@@ -444,8 +444,6 @@ begin
   Height := ScaleValue(276);
   var Footer := TDialogFooter.Create(ContentPanel, [dbOK, dbCancel]);
   Footer.OnClick := FooterClicked;
-  Footer.BtnCancel.Default := False;
-  Footer.BtnOK.Default := True;
   AddLabel(SRes(@SFilterRowsWhere), 8);
   AddLabel(FSubject.Heading, 34);
   var IsDate := FSubject.Kind = colDates;
@@ -532,8 +530,6 @@ begin
   Height := ScaleValue(122);
   var Footer := TDialogFooter.Create(ContentPanel, [dbOK, dbCancel]);
   Footer.OnClick := FooterClicked;
-  Footer.BtnCancel.Default := False;
-  Footer.BtnOK.Default := True;
   var Prompt := TLabel.Create(Self);
   Prompt.Parent := ContentPanel;
   Prompt.AutoSize := False;

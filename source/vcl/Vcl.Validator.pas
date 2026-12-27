@@ -111,6 +111,7 @@ type
     procedure ClearMarks;
     function  FindFailures(const ARules: TArray<TValidationRule>): TList<Integer>;
     procedure PresentFirst(const ARule: TValidationRule);
+    procedure Present(AControl: TWinControl; const AMessage: string);
   public
     constructor Create;
     destructor Destroy; override;
@@ -188,6 +189,38 @@ function ValidateInputsIn(ARoot: TWinControl; AValidator: TValidator): Boolean;
 /// <param name="ARoot">훑기 시작할 컨테이너.</param>
 /// <returns>탭 순서의 실패 목록. 없으면 빈 배열.</returns>
 function CollectInputFailures(ARoot: TWinControl): TArray<TValidationFailure>;
+
+/// <summary><paramref name="ARoot"/> 아래에서 읽지 못한 입력(정수 칸의 1234.5)이 남은 첫 칸. 없으면 nil.</summary>
+/// <remarks>
+///   그런 칸의 값은 화면에 보이는 것이 아니라 앞서 맞았던 것이다. 필수·규칙 검사와 달리 언제나 잘못이다.
+///   <para>숨긴·비활성·읽기 전용 칸은 고칠 수 없으므로 건너뛰고, 다른 탭에 있는 칸은 본다. MDI 자식 폼은 저마다 따로다.</para>
+/// </remarks>
+/// <param name="ARoot">훑기 시작할 컨테이너.</param>
+/// <param name="AReason">사용자에게 보일 까닭(항목 이름 포함).</param>
+/// <returns>고쳐야 할 첫 칸.</returns>
+function FindUnreadInput(ARoot: TWinControl; out AReason: string): TWinControl;
+
+/// <summary>읽지 못한 입력이 남았으면 그 칸을 드러내 포커스와 까닭을 보인다.</summary>
+/// <param name="ARoot">훑기 시작할 컨테이너.</param>
+/// <returns>남은 것이 없으면 True.</returns>
+function CheckInputsRead(ARoot: TWinControl): Boolean;
+
+/// <summary>
+///   치던 칸을 확정하고 <paramref name="ARoot"/> 아래에 읽지 못한 입력이 없는지 본다 — 저장하기 전의 한 줄.
+///   폼 전체는 <c>TCustomForm.FinishInputs</c>.
+/// </summary>
+/// <param name="ARoot">패널·프레임·폼.</param>
+/// <returns>저장해도 되면 True. False 면 그 칸에 포커스와 까닭이 가 있다.</returns>
+function FinishInputsIn(ARoot: TWinControl): Boolean;
+
+/// <summary>입력을 받아들이는 결과인가 — 확인·예·모두·모두 예·계속.</summary>
+/// <param name="AResult"><c>ModalResult</c>.</param>
+/// <returns>받아들이는 결과면 True.</returns>
+function AcceptsInput(AResult: Integer): Boolean;
+/// <summary>입력을 버리는 결과인가 — 취소·닫기·아니요·모두 아니요·중단·무시. 이런 단추는 무엇으로도 막지 않는다.</summary>
+/// <param name="AResult"><c>ModalResult</c>.</param>
+/// <returns>버리는 결과면 True.</returns>
+function RefusesInput(AResult: Integer): Boolean;
 
 implementation
 
@@ -673,6 +706,111 @@ begin
   end;
 end;
 
+procedure TValidator.Present(AControl: TWinControl; const AMessage: string);
+begin
+  var LRule := Default(TValidationRule);
+  LRule.Ctrl := AControl;
+  LRule.Msg := AMessage;
+  LRule.MoveFocus := True;
+  PresentFirst(LRule);
+end;
+
+function FindUnreadInput(ARoot: TWinControl; out AReason: string): TWinControl;
+
+  { 숨긴 것은 고칠 수 없다. 펼치지 않은 페이지는 숨긴 것이 아니다 — 탭이 있으면 연다. }
+  function Reachable(AChild: TControl): Boolean;
+  begin
+    Result := AChild.Enabled and not AChild.KeepsTab;
+    if Result and IsPublishedProp(AChild, 'TabVisible') and Supports(AChild.Parent, IRevealHost) then
+    begin
+      Result := GetOrdProp(AChild, 'TabVisible') <> 0;
+    end
+    else
+    begin
+      Result := Result and AChild.Visible;
+    end;
+  end;
+
+  function FindIn(AParent: TWinControl; out AText: string): TWinControl;
+  begin
+    Result := nil;
+    var I := 0;
+    { 확정하며 부른 앱의 코드가 칸을 없앨 수 있다 }
+    while I < AParent.ControlCount do
+    begin
+      var LChild := AParent.Controls[I];
+      Inc(I);
+      if (LChild is TWinControl) and Reachable(LChild) then
+      begin
+        Result := FindIn(TWinControl(LChild), AText);
+        if not Assigned(Result) and TWinControl(LChild).InputUnread(AText) then
+        begin
+          Result := TWinControl(LChild);
+          AText := InputWithName(Result, AText);
+        end;
+
+        if Assigned(Result) then
+        begin
+          Exit;
+        end;
+      end;
+    end;
+  end;
+
+begin
+  AReason := '';
+  Result := if Assigned(ARoot) then FindIn(ARoot, AReason) else nil;
+end;
+
+var
+  { 까닭을 보이기만 한다. 폼의 것을 쓰면 앱이 더해 둔 규칙이 함께 비워진다 }
+  GUnreadTeller: TValidator;
+
+function AcceptsInput(AResult: Integer): Boolean;
+begin
+  Result := AResult in [mrOk, mrYes, mrAll, mrYesToAll, mrContinue];
+end;
+
+function RefusesInput(AResult: Integer): Boolean;
+begin
+  Result := AResult in [mrCancel, mrClose, mrNo, mrNoToAll, mrAbort, mrIgnore];
+end;
+
+function CheckInputsRead(ARoot: TWinControl): Boolean;
+begin
+  var LReason: string;
+  var LControl := FindUnreadInput(ARoot, LReason);
+  Result := not Assigned(LControl);
+  if Result then
+  begin
+    Exit;
+  end;
+
+  if not Assigned(GUnreadTeller) then
+  begin
+    GUnreadTeller := TValidator.Create;
+  end;
+
+  GUnreadTeller.Present(LControl, LReason);
+end;
+
+function FinishInputsIn(ARoot: TWinControl): Boolean;
+begin
+  Result := True;
+  if not Assigned(ARoot) then
+  begin
+    Exit;
+  end;
+
+  var LForm := GetParentForm(ARoot);
+  if Assigned(LForm) and ARoot.HoldsControl(LForm.ActiveControl) and not LForm.FinishFocusedEdit then
+  begin
+    Exit(False);
+  end;
+
+  Result := CheckInputsRead(ARoot);
+end;
+
 procedure TValidator.PresentFirst(const ARule: TValidationRule);
 begin
   if Assigned(ARule.Ctrl) then
@@ -943,5 +1081,10 @@ begin
     end, nil);
 end;
 {$ENDREGION}
+
+initialization
+
+finalization
+  FreeAndNil(GUnreadTeller);
 
 end.

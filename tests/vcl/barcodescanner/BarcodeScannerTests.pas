@@ -40,6 +40,8 @@ type
     FLast: TBarcodeScan;
     FAccept: Boolean;
     FPressed: Integer;
+    { what the form's OnKeyPress saw }
+    FTyped: string;
     FFound: TScannerKeys;
     FStates: Integer;
     FTold: Integer;
@@ -52,6 +54,7 @@ type
     procedure DoState(ASender: TObject; AConnection: TBarcodeScanSource);
     procedure WaitScans(const AExpected: string);
     procedure DoPress(ASender: TObject);
+    procedure DoFormKeyPress(ASender: TObject; var AKey: Char);
     procedure DoLearned(AFound: TScannerKeys);
     procedure Register(const AId: string);
     procedure Stroke(AVirtualKey: Word; AUp: Boolean);
@@ -66,6 +69,7 @@ type
   published
     procedure Registered_ScanIsNotTyped;
     procedure Registered_WhileComposingKorean;
+    procedure Preview_FormSeesNoScan;
     procedure Registered_AmongTyping;
     procedure Registered_MessageBoxIsNotAnswered;
     procedure Registered_IntoAPasswordIsStillAScan;
@@ -183,6 +187,11 @@ begin
   Inc(FPressed);
 end;
 
+procedure TBarcodeScannerTests.DoFormKeyPress(ASender: TObject; var AKey: Char);
+begin
+  FTyped := FTyped + (if AKey = #13 then '<' else AKey);
+end;
+
 procedure TBarcodeScannerTests.DoLearned(AFound: TScannerKeys);
 begin
   FFound := AFound;
@@ -261,6 +270,29 @@ begin
   Pump(50);
   Chk.AreEqual('[lot47a]', FScans, 'as the barcode has it');
   Chk.AreEqual('', FEdit.Text, 'no Korean letter in the control');
+end;
+
+{ KeyPreview: a scan the component takes is not typing to the form either; what it gives back comes once }
+procedure TBarcodeScannerTests.Preview_FormSeesNoScan;
+begin
+  FTyped := '';
+  FForm.KeyPreview := True;
+  FForm.OnKeyPress := DoFormKeyPress;
+  FScanner.Prefix := '`';
+  TypeText('ab`8801234567893<');
+  Pump(50);
+  Chk.AreEqual('[8801234567893]', FScans, 'by the prefix');
+  Chk.AreEqual('ab', FTyped, 'the typing only');
+  TypeText('`c');
+  Pump(150);
+  Chk.AreEqual('ab`c', FTyped, 'given back, once');
+  Chk.AreEqual('ab`c', FEdit.Text);
+
+  Register(DeviceModel);
+  FAsDevice := True;
+  TypeText('880<');
+  Pump(50);
+  Chk.AreEqual('ab`c', FTyped, 'a registered scanner''s');
 end;
 
 procedure TBarcodeScannerTests.Registered_AmongTyping;

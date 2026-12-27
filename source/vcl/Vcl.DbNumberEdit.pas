@@ -500,7 +500,10 @@ end;
 function TDBNumberEdit.FinishEdit: Boolean;
 begin
   Result := inherited FinishEdit;
-  FLink.Commit;
+  if Result then
+  begin
+    FLink.Commit;
+  end;
 end;
 
 procedure TDBNumberEdit.DoExit;

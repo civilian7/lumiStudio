@@ -1122,13 +1122,6 @@ type
   TRibbonForm = class(TForm)
   private
     FRibbon: TRibbon;
-    { 주의: Alt 를 '단독으로' 눌렀다 떼었는지. Alt+H 처럼 조합이면 False 가 되어
-      Alt 를 떼는 순간 키팁이 꺼지는 일이 없다. }
-    FAltAlone: Boolean;
-  protected
-    procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
-    procedure KeyPress(var AKey: Char); override;
-    procedure KeyUp(var AKey: Word; AShift: TShiftState); override;
   public
     /// <summary>
     ///   <c>.dfm</c> 없이 폼을 만듭니다. 리본과 캡션 병합에 필요한 초기화를 함께 합니다.
@@ -7649,86 +7642,6 @@ begin
     FRibbon.Parent := Self;      { 주의: Parent 를 먼저 — 이후 크기 관련 호출이 안전해진다 }
     FRibbon.Align := alTop;
   end;
-
-  KeyPreview := True;   { Ctrl+F1 을 폼이 먼저 받는다 }
-end;
-
-procedure TRibbonForm.KeyDown(var AKey: Word; AShift: TShiftState);
-begin
-  { Alt 단독 여부 판정 — Alt 가 눌리면 후보로 두고, 다른 키가 오면 취소한다. }
-  if AKey = VK_MENU then
-  begin
-    FAltAlone := True;
-  end
-  else
-  begin
-    FAltAlone := False;
-  end;
-
-  { Office 관례 — Ctrl+F1 로 리본을 접었다 편다. }
-  if (AKey = VK_F1) and (ssCtrl in AShift) and Assigned(FRibbon) then
-  begin
-    FRibbon.Minimized := not FRibbon.Minimized;
-    AKey := 0;
-    Exit;
-  end;
-
-  { 키팁이 떠 있는 동안 Esc 는 한 단계 물러난다 — 2단계면 탭 선택으로, 1단계면 해제. }
-  if (AKey = VK_ESCAPE) and Assigned(FRibbon) and (FRibbon.KeyTipStage <> ktsNone) then
-  begin
-    if FRibbon.KeyTipStage = ktsItems then
-    begin
-      FRibbon.BeginKeyTips;
-    end
-    else
-    begin
-      FRibbon.EndKeyTips;
-    end;
-
-    AKey := 0;
-    Exit;
-  end;
-
-  inherited KeyDown(AKey, AShift);
-end;
-
-procedure TRibbonForm.KeyPress(var AKey: Char);
-begin
-  { 주의: 키팁 2단계 — Alt 를 뗀 뒤에는 '맨 글자'를 키팁으로 받는다.
-    (Alt 를 누른 채 친 글자는 CM_DIALOGCHAR 로 리본이 직접 받는다.) }
-  if Assigned(FRibbon) and (FRibbon.KeyTipStage <> ktsNone) and
-     FRibbon.ProcessKeyTip(AKey) then
-  begin
-    AKey := #0;
-    Exit;
-  end;
-
-  inherited KeyPress(AKey);
-end;
-
-procedure TRibbonForm.KeyUp(var AKey: Word; AShift: TShiftState);
-begin
-  { 주의: Alt 를 단독으로 눌렀다 떼면 키팁 1단계를 시작한다(Office 와 같다).
-    Alt+글자 조합이었다면 그 글자에서 이미 CM_DIALOGCHAR 가 처리했으므로
-    여기 오는 것은 '조합 없는 Alt' 뿐이다. }
-  if (AKey = VK_MENU) and FAltAlone and Assigned(FRibbon) then
-  begin
-    FAltAlone := False;
-
-    if FRibbon.KeyTipStage = ktsNone then
-    begin
-      FRibbon.BeginKeyTips;
-    end
-    else
-    begin
-      FRibbon.EndKeyTips;
-    end;
-
-    AKey := 0;
-    Exit;
-  end;
-
-  inherited KeyUp(AKey, AShift);
 end;
 {$ENDREGION}
 
@@ -7754,8 +7667,6 @@ begin
       FRibbon.Top := CaptionBar.BoundsRect.Bottom;
     end;
   end;
-
-  KeyPreview := True;   { Ctrl+F1 을 폼이 먼저 받는다 }
 end;
 
 procedure TRibbonCaptionForm.CaptionQatClick(ASender: TObject);

@@ -75,6 +75,7 @@ type
     procedure Escape_LeavesTheCell;
     procedure Arrows_GoThroughTheGrid;
     procedure OnKeyDown_MaySwallowAnArrow;
+    procedure OnKeyDown_OnceWhileNothingIsEdited;
     procedure Enter_ClosesOrDoesWhatTheGridSays;
     procedure CanEditShow_KeepsACellShut;
     procedure CanEditModify_KeepsTheText;
@@ -361,6 +362,19 @@ begin
   Press(VK_DOWN);
   Chk.IsTrue(FGrid.EditorMode, 'still edited');
   Chk.AreEqual(1, FGrid.Row, 'not moved');
+end;
+
+procedure TGridEditorTests.OnKeyDown_OnceWhileNothingIsEdited;
+begin
+  FGrid.OnKeyDown := GridKeyDown;
+  FGrid.Row := 1;
+  for var Key in [VK_RETURN, VK_DOWN, VK_F2] do
+  begin
+    FGrid.EditorMode := False;
+    FKeys := '';
+    SendMessage(FGrid.Handle, WM_KEYDOWN, Key, 0);
+    Chk.AreEqual(IntToStr(Key), Trim(FKeys));
+  end;
 end;
 
 procedure TGridEditorTests.Enter_ClosesOrDoesWhatTheGridSays;

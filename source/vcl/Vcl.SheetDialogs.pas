@@ -374,8 +374,6 @@ begin
   Height := ScaleValue(190);
   var Footer := TDialogFooter.Create(ContentPanel, [dbOK, dbCancel]);
   Footer.OnClick := FooterClicked;
-  Footer.BtnCancel.Default := False;
-  Footer.BtnOK.Default := True;
   var Prompt := TLabel.Create(Self);
   Prompt.Parent := ContentPanel;
   Prompt.AutoSize := False;
@@ -989,8 +987,6 @@ begin
   Height := Px(470);
   var Footer := TDialogFooter.Create(ContentPanel, [dbOK, dbCancel]);
   Footer.OnClick := FooterClicked;
-  Footer.BtnCancel.Default := False;
-  Footer.BtnOK.Default := True;
   FPages := TPageControl.Create(Self);
   FPages.Parent := ContentPanel;
   FPages.TabStyle := tsLine;

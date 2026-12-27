@@ -17,6 +17,10 @@ uses
   KeyMouselessTests,
   KeyFastTests,
   KeyHintTests,
+  KeyPreviewTests,
+  DialogKeyTests,
+  UnreadInputTests,
+  GridKeyTests,
   PopupKeyTests;
 {$ENDREGION}
 
