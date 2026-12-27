@@ -923,6 +923,9 @@ type
     /// <summary>저장값으로 아이템을 찾습니다. 똑같은 것이 먼저이고, 없으면 끝의 빈칸, 그다음 대소문자만 다른 것입니다. 없으면 -1.</summary>
     /// <remarks><c>Value</c> 를 주지 않은 항목은 글로 견준다(<c>TListItem.StoredValue</c>). 구분선과 머리글은 건너뛴다.</remarks>
     function IndexOfValue(const AValue: string): Integer;
+    /// <summary>필드가 NULL 일 때 고른 것으로 보일 항목 — 저장값을 <b>빈 글로 준</b> 항목("없음")이다. 없으면 -1.</summary>
+    /// <remarks>저장값을 주지 않은 항목(<c>HasValue = False</c>)은 글이 비어 있어도 해당하지 않는다.</remarks>
+    function IndexOfNullValue: Integer;
     /// <summary>머리글 영역(클라이언트 좌표). <c>ShowHeader</c> 가 False 면 빈 사각형입니다.</summary>
     function HeaderRect: TRect;
     /// <summary>체크된 항목 수. <c>ShowCheckBoxes</c> 와 무관하게 셉니다.</summary>
@@ -2640,6 +2643,18 @@ begin
       Result := not LItem.IsSeparator and not LItem.IsGroupHeader;
       if Result then
         AItemValue := LItem.StoredValue;
+    end);
+end;
+
+function TCustomListBox.IndexOfNullValue: Integer;
+begin
+  Result := FindItemValue(ItemCount, '',
+    function(AIndex: Integer; out AItemValue: string): Boolean
+    begin
+      var LItem := ItemAt(AIndex);
+      Result := LItem.HasValue and not LItem.IsSeparator and not LItem.IsGroupHeader;
+      if Result then
+        AItemValue := LItem.Value;
     end);
 end;
 

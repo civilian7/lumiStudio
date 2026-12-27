@@ -567,6 +567,9 @@ type
     /// </summary>
     /// <returns>찾아서 선택했으면 True. 없으면 False 이고 고른 것은 그대로입니다.</returns>
     function SelectByValue(const AValue: string): Boolean;
+    /// <summary>필드가 NULL 일 때 고른 것으로 보일 항목 — 저장값을 <b>빈 글로 준</b> 항목("없음")이다. 없으면 -1.</summary>
+    /// <remarks>글만 넣은 항목(<c>Items.Add</c>)은 저장값을 준 것이 아니므로 글이 비어 있어도 해당하지 않는다.</remarks>
+    function IndexOfNullValue: Integer;
     /// <summary><c>AText</c> 로 시작하는 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(CB_FINDSTRING).</summary>
     function  FindItem(const AText: string; AStart: Integer = -1): Integer;
     /// <summary>글자가 <c>AText</c> 와 같은 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(CB_FINDSTRINGEXACT).</summary>
@@ -1600,6 +1603,17 @@ begin
   Result := LIndex >= 0;
   if Result then
     ItemIndex := LIndex;
+end;
+
+function TCustomComboBox.IndexOfNullValue: Integer;
+begin
+  Result := FindItemValue(FItems.Count, '',
+    function(AIndex: Integer; out AItemValue: string): Boolean
+    begin
+      Result := FItems.IsOwnData(FItems.Objects[AIndex]);
+      if Result then
+        AItemValue := TComboItemData(FItems.Objects[AIndex]).Value;
+    end);
 end;
 
 procedure TCustomComboBox.LoadFromJson(const AJson, ANameKey, AValueKey, AIconKey: string);

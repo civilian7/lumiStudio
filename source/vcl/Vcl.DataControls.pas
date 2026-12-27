@@ -2012,6 +2012,14 @@ end;
 
 {$ENDREGION}
 
+{ The field is NULL and has no text for it (an OnGetText may give one: then that is looked for as any value). The list, the
+  radio group and the combo box that only picks show the item given an empty value: a database may keep '' as NULL (Oracle),
+  and the item just chosen has to be seen again. }
+function IsNullShown(const ABinding: IFieldBinding): Boolean;
+begin
+  Result := ABinding.IsBound and ABinding.IsNull and (ABinding.GetText = '');
+end;
+
 {$REGION 'TDBComboBox'}
 
 function TDBComboBox.GetOwnerDrawItem: TDrawItemEvent;
@@ -2050,7 +2058,9 @@ begin
   try
     { 주의: 목록에 없는 값이나 NULL 이면 고른 것이 없어야 한다. 그대로 두면 앞 레코드의 선택이 남아
       이 레코드의 값처럼 보인다. }
-    if (not FLink.Binding.IsBound) or FLink.Binding.IsNull or
+    if IsNullShown(FLink.Binding) and PicksOnly then
+      ItemIndex := IndexOfNullValue
+    else if (not FLink.Binding.IsBound) or (FLink.Binding.IsNull and not PicksOnly) or
        not SelectByValue(FLink.Binding.GetText) then
     begin
       ItemIndex := -1;
@@ -2194,7 +2204,8 @@ procedure TDBRadioGroup.DataChange(ASender: TObject);
 begin
   if FLink.Binding.IsBound then
   begin
-    ItemIndex := Items.IndexOfValue(FLink.Binding.GetText);
+    ItemIndex := if IsNullShown(FLink.Binding) then Items.IndexOfNullValue
+      else Items.IndexOfValue(FLink.Binding.GetText);
   end
   else
   begin
@@ -2301,7 +2312,8 @@ begin
   // SelectedIndex 는 세터 없는 단순 필드라 대입만으론 재도색되지 않는다 — 수동 Invalidate 필요.
   if FLink.Binding.IsBound then
   begin
-    SelectedIndex := IndexOfValue(FLink.Binding.GetText);
+    SelectedIndex := if IsNullShown(FLink.Binding) then IndexOfNullValue
+      else IndexOfValue(FLink.Binding.GetText);
   end
   else
   begin

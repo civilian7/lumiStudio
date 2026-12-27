@@ -198,6 +198,19 @@ With `ShowFieldKeys` on, a status bar shows the keys of the current field while 
 
 The build checks the letters after `&`. Two captions seen together with the same letter give `LUMI1023`, a label without a `FocusControl` gives `LUMI1024`; both are warnings. Only what is surely seen together counts: the entries of a menu are compared within one list, and an action counts where a button or a menu entry shows it. Controls on different tabs, controls that overlap to be shown in turns, and those with `Visible = False` are left out.
 
+## Lists, radio groups and check groups on a field
+
+`TDBListBox`, `TDBRadioGroup` and `TDBComboBox` compare the field with the stored value (`Value`) of their items and show the one that has it. For an item without a stored value its text is the value.
+
+Give an item that means "no value" an empty text as its stored value. A NULL field shows it as chosen; without such an item nothing is chosen. The choice is also seen again with a database that returns an empty text as NULL (Oracle).
+
+```pascal
+cboGrade.AddItem('None', '');
+cboGrade.AddItem('Excellent', 'A');
+```
+
+Choosing it writes an empty text to a text field and NULL to a number or a date. Showing it does not change the field. A combo box you type into (`cbsDropDown`) is empty on NULL.
+
 ## A grid combo that commits when you pick
 
 In a combo cell (`ekCombo`, `ekDropDown`) the line picked from the list waits for one more Enter. With the column's `CommitOnPick` on, picking ends the edit.

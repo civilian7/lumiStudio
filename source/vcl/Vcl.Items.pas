@@ -109,6 +109,9 @@ type
     function IndexOf(const ACaption: string): Integer;
     /// <summary>저장값(<c>TItem.StoredValue</c>)으로 아이템을 찾습니다. 똑같은 것이 먼저이고, 없으면 끝의 빈칸, 그다음 대소문자만 다른 것입니다. 없으면 -1.</summary>
     function IndexOfValue(const AValue: string): Integer;
+    /// <summary>필드가 NULL 일 때 고른 것으로 보일 항목 — 저장값을 <b>빈 글로 준</b> 항목("없음")이다. 없으면 -1.</summary>
+    /// <remarks>저장값을 주지 않은 항목(<c>HasValue = False</c>)은 캡션이 비어 있어도 해당하지 않는다.</remarks>
+    function IndexOfNullValue: Integer;
 
     /// <summary>항목을 <c>Caption</c> 가나다순(대소문자 무시)으로 다시 늘어놓는다.</summary>
     /// <remarks>
@@ -346,6 +349,16 @@ begin
     begin
       AItemValue := Items[AIndex].StoredValue;
       Result := True;
+    end);
+end;
+
+function TItems.IndexOfNullValue: Integer;
+begin
+  Result := FindItemValue(Count, '',
+    function(AIndex: Integer; out AItemValue: string): Boolean
+    begin
+      AItemValue := Items[AIndex].Value;
+      Result := Items[AIndex].HasValue;
     end);
 end;
 
