@@ -246,7 +246,7 @@ type
     /// </summary>
     function QueryInt(AConn: IDatabaseConnection; const AStmtId: string; AParams: TMyBatisParams): Int64;
     /// <summary>
-    ///   INSERT/UPDATE/DELETE 를 실행하고 바꾼 행 수를 돌려준다. 파라미터가 없는 여러 문장이면 모두 실행하고 -1(알 수 없음)이다.
+    ///   INSERT/UPDATE/DELETE 를 실행하고 바꾼 행 수를 돌려준다. 파라미터가 없는 여러 문장이면 모두 실행하고 -1(알 수 없음)이다. 행을 읽기만 하는 문장도 -1 이다.
     /// </summary>
     /// <exception cref="EDatabaseError">문장이 실패함</exception>
     function Execute(AConn: IDatabaseConnection; const AStmtId: string; AParams: TMyBatisParams): Int64;
@@ -2264,7 +2264,7 @@ begin
     // 연결은 실패를 예외가 아니라 Success 로 알린다
     if not LQR.Success then
       raise EDatabaseError.Create(LQR.ErrorMessage);
-    Result := LQR.Changes;
+    Result := RowsChangedBy(LSql, LQR.Changes);
   finally
     LQR.Free;
   end;

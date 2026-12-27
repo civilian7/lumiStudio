@@ -406,6 +406,20 @@ Total.SplitVat(Supply, Tax);                                          // 공급�
 화면에 보일 값으로 셈해야 한다면 먼저 `Round` 하고 그 값을 저장한다. DB 도 열의 자릿수에 맞춰 말없이 반올림하므로,
 `NUMERIC(15,2)` 에 그대로 들어가는지 `Value.Fits(15, 2)` 로 묻거나 `CheckFits` 로 막는다.
 
+## `ExecSQL` 이 바꾼 행 수
+
+`RowsAffected` 는 가장 최근 `ExecSQL` 이 바꾼 행 수다. `TMyBatis.Execute` 가 돌려주는 값도 같다.
+
+| 문장 | 값 |
+|---|---|
+| `INSERT`, `UPDATE`, `DELETE`, `MERGE` 하나 | 그 문장이 바꾼 행 수. `RETURNING` 이 붙어도 같다 |
+| 행을 읽기만 하는 문장 (`SELECT`, `WITH … SELECT`, `VALUES`, `SHOW`, `FETCH`, `EXPLAIN` 등) | 어느 DB 에서나 -1 |
+| `SELECT … INTO 새표`, `CREATE TABLE … AS SELECT` | 서버가 알려 준 수. PostgreSQL 은 새 표에 넣은 행 수, SQLite 는 0 |
+| 여러 문장, 프로시저 | 서버가 알려 준 수. 무엇의 수인지는 DB 와 문장에 따라 다르다 |
+
+`WITH` 안에서 행을 바꾸고 바깥에서 `SELECT` 하는 PostgreSQL 문장도 -1 이다. 바꾼 행 수가 필요하면
+바깥 문장을 `INSERT` 나 `UPDATE` 로 쓴다. 읽은 행 수는 `Open` 한 뒤의 `RecordCount` 로 안다.
+
 ## DB 에 저장하면서 달라지는 금액
 
 DB 는 열의 소수 자리를 넘는 값을 오류 없이 반올림해 저장한다. 프로그램이 셈한 값과 저장된 값이 달라지고, 다음에 그 값을 읽어
@@ -536,6 +550,32 @@ Total := Query.FieldByName('total').AsDecimal * 2 + 1;   // TDecimal
 - 정수 변수에 넣으면 `Double` 과 같이 반올림한다. 딱 절반이면 짝수 쪽이다: 1.5 는 2, 2.5 도 2, -1.5 는 -2 다. 사사오입하려면
   `AsDecimal.Round` 를 쓴다. `Integer` 나 `Int64` 에 들어가지 않는 수는 예외가 난다.
 - `VarIsNumeric` 은 True, `VarIsFloat` 는 False 다.
+
+### `Variant` 를 정수로 바꾸기
+
+`VarAsType` 과 `VarCast` 는 그 타입에 들어가지 않는 값에 `EVariantOverflowError` 를 낸다. 델파이와 같다.
+
+```pascal
+Level := VarAsType(Query['level'], varByte);   // 256 이나 -1 이면 예외
+Level := Query['level'];                       // 256 은 0, -1 은 255 가 된다
+```
+
+**짧은 정수 변수에 바로 넣으면 아래 자리만 남는다.** `Byte`, `ShortInt`, `Word`, `SmallInt` 변수에 넣을 때, 매개변수로 넘길 때,
+`Byte(Value)` 로 적을 때가 그렇다. 델파이도 같다. 값이 넘칠 수 있으면 위처럼 `VarAsType` 을 쓰거나 `Integer` 로 받아 견준다.
+
+| 받는 타입 | 들어가지 않는 값 |
+|---|---|
+| `Byte` `ShortInt` `Word` `SmallInt` | `VarAsType`, `VarCast` 는 예외. 변수에 바로 넣으면 아래 자리만 남는다 |
+| `Integer` | 예외 |
+| `Cardinal` | 32비트를 넘으면 예외. `Integer` 범위의 음수는 비트를 그대로 받는다: -1 은 4294967295 |
+| `Int64` | `Double` 이 넘치면 예외. `UInt64` 는 비트를 그대로 받는다 |
+| `UInt64` | 음수는 예외 |
+
+- `Cardinal` 이 음수를 받는 것은 OLE 가 색과 `HRESULT` 를 `Integer` 로 주기 때문이다. 델파이는 변수에 넣을 때만 받고 `VarAsType` 에서는
+  예외를 낸다. 5000000000 처럼 32비트를 넘는 값은 델파이에서 변수에 넣으면 잘리고, 여기서는 예외다.
+- 소수는 반올림한 뒤에 본다. 255.4 는 `Byte` 에 들어가고 255.5 는 256 이 되어 넘친다.
+- `True` 는 모든 비트가 1 이다. `Byte` 로 255, `Integer` 로 -1 이다.
+- `Param.DataType := ftSmallint` 처럼 파라미터의 타입을 바꿀 때도 값이 넘치면 예외가 난다. 숫자가 아닌 글자는 전과 같이 `Null` 이 된다.
 
 ### 엑셀과 피벗에서의 자릿수
 

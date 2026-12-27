@@ -614,7 +614,8 @@ A `TDatabase` keeps one connection while it is open. `SET NOCOUNT ON` stays like
 others. After it `RowsAffected` of `ExecSQL` is still right for one `INSERT`, `UPDATE` or
 `DELETE`: it is the statement's own count, without the rows its triggers change. For
 several statements or a procedure it is 0 whatever has changed: a program that reads that
-0 as "no such row" must send `SET NOCOUNT OFF` first.
+0 as "no such row" must send `SET NOCOUNT OFF` first. A statement that only reads rows,
+such as a `SELECT`, is -1 with every database.
 
 `ApplyUpdates` does not depend on it. It asks for `@@ROWCOUNT` together with each
 delete, so neither `SET NOCOUNT ON` nor the row counts of a trigger make it take a

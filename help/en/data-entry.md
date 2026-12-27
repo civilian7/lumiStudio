@@ -408,6 +408,20 @@ something else than the stored ones. If the work has to go by the shown amount, 
 also rounds to the decimals of its column without a word: ask `Value.Fits(15, 2)` whether `NUMERIC(15,2)` holds the value
 as it is, or stop with `CheckFits`.
 
+## How many rows `ExecSQL` has changed
+
+`RowsAffected` is the number of rows the last `ExecSQL` has changed. `TMyBatis.Execute` returns the same.
+
+| Statement | Value |
+|---|---|
+| One `INSERT`, `UPDATE`, `DELETE` or `MERGE` | The rows that statement has changed, with a `RETURNING` too |
+| One that only reads rows (`SELECT`, `WITH … SELECT`, `VALUES`, `SHOW`, `FETCH`, `EXPLAIN` and the like) | -1 with every database |
+| `SELECT … INTO new_table`, `CREATE TABLE … AS SELECT` | What the server tells: with PostgreSQL the rows put in the new table, with SQLite 0 |
+| Several statements, a procedure | What the server tells. What it counts depends on the database and the statements |
+
+A PostgreSQL statement that changes rows inside `WITH` and ends in a `SELECT` is -1 as well. To have the count, make the
+outer statement the `INSERT` or `UPDATE`. For the number of rows read, `Open` the query and use `RecordCount`.
+
 ## Amounts that change on the way to the database
 
 A database rounds a value with more decimals than its column, and reports no error. What was stored is no longer what the
@@ -544,6 +558,35 @@ Total := Query.FieldByName('total').AsDecimal * 2 + 1;   // TDecimal
 - Assigned to a whole number variable it is rounded as a `Double` is, a half to the even number: 1.5 is 2, 2.5 is 2 as well, -1.5
   is -2. Use `AsDecimal.Round` to round a half up. A number that does not fit the `Integer` or `Int64` raises.
 - `VarIsNumeric` is True, `VarIsFloat` False.
+
+### Making a whole number of a `Variant`
+
+`VarAsType` and `VarCast` raise an `EVariantOverflowError` for a value the type cannot hold, as in Delphi.
+
+```pascal
+Level := VarAsType(Query['level'], varByte);   // 256 or -1 raises
+Level := Query['level'];                       // 256 becomes 0, -1 becomes 255
+```
+
+**Assigned to a short whole number variable, only the low bits are kept.** That goes for a `Byte`, `ShortInt`, `Word` and `SmallInt`
+variable, for a parameter of these types and for `Byte(Value)`. Delphi does the same. When the value may be too long, use
+`VarAsType` as above, or take it into an `Integer` and compare.
+
+| Type | A value that does not fit |
+|---|---|
+| `Byte` `ShortInt` `Word` `SmallInt` | `VarAsType` and `VarCast` raise; assigned, the low bits are kept |
+| `Integer` | raises |
+| `Cardinal` | more than 32 bits raises; a negative number in the range of an `Integer` keeps its bits: -1 is 4294967295 |
+| `Int64` | a `Double` that is too long raises; a `UInt64` keeps its bits |
+| `UInt64` | a negative number raises |
+
+- A `Cardinal` takes negative numbers because OLE hands colors and an `HRESULT` over as an `Integer`. Delphi takes them when
+  assigned and raises in `VarAsType`. A value of more than 32 bits, such as 5000000000, is cut when assigned in Delphi; here it
+  raises.
+- A fraction is rounded first: 255.4 fits a `Byte`, 255.5 becomes 256 and does not.
+- `True` has all bits set: 255 as a `Byte`, -1 as an `Integer`.
+- Changing the type of a parameter, as in `Param.DataType := ftSmallint`, raises too when the value is too long. A text that is no
+  number still becomes `Null`.
 
 ### Digits in Excel and in a pivot
 

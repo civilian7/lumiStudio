@@ -2,9 +2,11 @@ program variant_cardinal_semantic;
 
 { dvl-0061: Delphi converts Variant and OleVariant to Cardinal through the
   unsigned varLongWord domain.  Going through VarToInt first incorrectly
-  raises above High(Integer).  With overflow/range checks disabled Delphi
-  rounds floating values and applies the ordinary Cardinal modulo conversion
-  to wider signed/unsigned values. }
+  raises above High(Integer).  Floating values are rounded, and a negative
+  value in the range of an Integer keeps its bits, as in Delphi.
+  Not as in Delphi: a value of more than 32 bits raises EVariantOverflowError.
+  Delphi keeps its low 32 bits (4294967296 is 0); losing a value without a word
+  is not what the platform wants (tests\rtl\variantrange). }
 
 {$APPTYPE CONSOLE}
 
@@ -57,6 +59,34 @@ begin
       [Name, UInt64(Actual), UInt64(Expected)]);
 end;
 
+procedure CheckTooLong(const Name: string; const V: Variant);
+var
+  O: OleVariant;
+  Actual: Cardinal;
+  Rejected: Boolean;
+begin
+  Rejected := False;
+  try
+    Actual := V;
+  except
+    on EVariantOverflowError do
+      Rejected := True;
+  end;
+  If not Rejected then
+    raise Exception.CreateFmt('%s became %u', [Name, UInt64(Actual)]);
+
+  O := V;
+  Rejected := False;
+  try
+    Actual := O;
+  except
+    on EVariantOverflowError do
+      Rejected := True;
+  end;
+  If not Rejected then
+    raise Exception.CreateFmt('ole %s became %u', [Name, UInt64(Actual)]);
+end;
+
 procedure CheckVariantMatrix;
 var
   V: Variant;
@@ -70,18 +100,18 @@ begin
   V := Int64(-1);               CheckVariant('v int64 -1', V, $ffffffff);
   V := Int64($80000000);        CheckVariant('v int64 edge', V, $80000000);
   V := Int64($ffffffff);        CheckVariant('v int64 max', V, $ffffffff);
-  V := Int64($100000000);       CheckVariant('v int64 modulo', V, 0);
+  V := Int64($100000000);       CheckTooLong('v int64 modulo', V);
   V := UInt64($ffffffff);       CheckVariant('v qword max', V, $ffffffff);
-  V := UInt64($100000000);      CheckVariant('v qword modulo', V, 0);
+  V := UInt64($100000000);      CheckTooLong('v qword modulo', V);
   V := Double(4294967295.0);    CheckVariant('v double max', V, $ffffffff);
-  V := Double(4294967296.0);    CheckVariant('v double modulo', V, 0);
+  V := Double(4294967296.0);    CheckTooLong('v double modulo', V);
   V := Double(-1.0);            CheckVariant('v double -1', V, $ffffffff);
   V := Double(1.5);             CheckVariant('v double round', V, 2);
   V := '4294967295';            CheckVariant('v string max', V, $ffffffff);
-  V := '4294967296';            CheckVariant('v string modulo', V, 0);
+  V := '4294967296';            CheckTooLong('v string modulo', V);
   V := '-1';                    CheckVariant('v string -1', V, $ffffffff);
-  V := '-2147483649';           CheckVariant('v string below int32', V, $7fffffff);
-  V := '18446744073709551615';  CheckVariant('v string qword max', V, 0);
+  V := '-2147483649';           CheckTooLong('v string below int32', V);
+  V := '18446744073709551615';  CheckTooLong('v string qword max', V);
   V := '1.5';                   CheckVariant('v string round', V, 2);
   V := '-1.5';                  CheckVariant('v string negative round', V, $fffffffe);
 end;
@@ -93,7 +123,6 @@ begin
   V := Cardinal($80000000);     CheckOleVariant('ole signed edge', V, $80000000);
   V := Cardinal($ffffffff);     CheckOleVariant('ole max', V, $ffffffff);
   V := Int64(-1);               CheckOleVariant('ole int64 -1', V, $ffffffff);
-  V := Int64($100000000);       CheckOleVariant('ole int64 modulo', V, 0);
   V := Double(4294967295.0);    CheckOleVariant('ole double max', V, $ffffffff);
   V := Double(1.5);             CheckOleVariant('ole double round', V, 2);
   V := '4294967295';            CheckOleVariant('ole string max', V, $ffffffff);
