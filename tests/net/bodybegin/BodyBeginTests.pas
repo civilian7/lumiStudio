@@ -510,7 +510,7 @@ begin
   WaitConnections(0);
 end;
 
-{ over the server's limit: nobody is asked, and the headers are there }
+{ over the server's limit: the program is asked, because it may raise the limit; it does not, and the headers are there }
 procedure TBodyBeginTests.TooLarge_EventSeesTheHeaders;
 begin
   FServer.Options.MaxBodyBytes := 1000;
@@ -518,7 +518,7 @@ begin
   var Client := Dial;
   Client.SendText(UploadHead('Authorization: Bearer t'#13#10'X-Request-Id: r-43'#13#10 + LengthLine(5000)));
   Chk.Contains(Answer(Client), 'HTTP/1.1 413', 'status');
-  Chk.AreEqual(0, FAsked, 'not asked');
+  Chk.AreEqual(1, FAsked, 'asked');
   Chk.AreEqual(413, FRefused.Status, 'its code');
   Chk.IsFalse(FRefused.ByApp, 'the server''s own refusal');
   Chk.AreEqual('r-43', FRefusedRequest.Header('X-Request-Id'), 'the header there');
