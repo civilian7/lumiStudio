@@ -17,6 +17,7 @@ interface
 {$REGION 'uses'}
 uses
   System.Classes,
+  System.Decimals,
   System.SysUtils,
   Winapi.Windows,
   Vcl.WinControls,
@@ -60,6 +61,8 @@ type
     procedure SetRow(AValue: Integer); override;
     procedure BeforeGiveUp; override;
     function  UIACellEditable(const ARow, ACol: Integer): Boolean; override;
+    function  IsRealColumn(ACol: Integer): Boolean; override;
+    function  ReadCellNumber(ACol, ADataRow: Integer; out AValue: TDecimal; out AFound: Boolean): Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -147,6 +150,8 @@ type
     procedure SetRow(AValue: Integer); override;
     procedure BeforeGiveUp; override;
     function  UIACellEditable(const ARow, ACol: Integer): Boolean; override;
+    function  IsRealColumn(ACol: Integer): Boolean; override;
+    function  ReadCellNumber(ACol, ADataRow: Integer; out AValue: TDecimal; out AFound: Boolean): Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -413,7 +418,6 @@ uses
   { TDataSetCursor — 룩업 소스로 데이터셋을 감싸는 커서. }
   Vcl.DataSetBinding,
   Data.MemoryDataSet,
-  System.Decimals,
   Vcl.Glyphs,
   // cgsChecked — 노드 체크 상태 판정(TCheckGlyphState)
   System.Lang,
@@ -533,6 +537,16 @@ begin
   inherited;
 
   FBinder.SyncDataSetToRow;
+end;
+
+function TDBBandGrid.IsRealColumn(ACol: Integer): Boolean;
+begin
+  Result := FBinder.IsRealColumn(ACol);
+end;
+
+function TDBBandGrid.ReadCellNumber(ACol, ADataRow: Integer; out AValue: TDecimal; out AFound: Boolean): Boolean;
+begin
+  Result := FBinder.ReadNumber(ACol, ADataRow, AValue, AFound);
 end;
 
 function TDBBandGrid.UIACellEditable(const ARow, ACol: Integer): Boolean;
@@ -706,6 +720,16 @@ begin
   { 선택 행을 데이터셋의 현재 레코드로 만든다 — 같은 DataSource 에 붙은 편집 컨트롤이
     그리드 선택을 따라오게 하는 지점이다(SyncDataSetToRow 의 remarks 참조). }
   FBinder.SyncDataSetToRow;
+end;
+
+function TCustomDBGrid.IsRealColumn(ACol: Integer): Boolean;
+begin
+  Result := FBinder.IsRealColumn(ACol);
+end;
+
+function TCustomDBGrid.ReadCellNumber(ACol, ADataRow: Integer; out AValue: TDecimal; out AFound: Boolean): Boolean;
+begin
+  Result := FBinder.ReadNumber(ACol, ADataRow, AValue, AFound);
 end;
 
 function TCustomDBGrid.UIACellEditable(const ARow, ACol: Integer): Boolean;

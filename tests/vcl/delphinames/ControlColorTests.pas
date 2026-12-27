@@ -7,6 +7,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.TypInfo,
   System.UITypes,
   fpcunit,
   testregistry,
@@ -19,15 +20,23 @@ uses
   Vcl.Forms,
   Vcl.Edit,
   Vcl.Memo,
+  Vcl.Buttons,
+  Vcl.Panel,
   Vcl.ListBox,
   Vcl.ListView,
+  Vcl.PaintBox,
+  Vcl.Labels,
+  Vcl.ComboBox,
+  Vcl.TreeView,
   Vcl.ScrollBox,
   Vcl.CheckControls,
   Vcl.RadioGroup,
   Vcl.RangeControls,
   Vcl.PageControl,
+  Vcl.FormFile.Design,
   Vcl.StatusBar,
   Vcl.Styles,
+  Vcl.Style,
   Vcl.Themes;
 {$ENDREGION}
 
@@ -53,7 +62,19 @@ type
     procedure Default_GivesItBack;
     procedure ButtonFace_IsTheThemes;
     procedure Window_IsWhatAFieldHas;
-    procedure StyleSheet_GoesOverIt;
+    procedure OwnStyle_TheLaterOneHolds;
+    procedure OwnStyle_ComesBack;
+    procedure OwnStyle_GoesOverTheParentsFont;
+    procedure OwnStyle_StaysWhereColorIsNotPainted;
+    procedure OwnStyle_InAFormFile;
+    procedure StateRule_StaysOverALaterColor;
+    procedure Unset_ReadsAsInDelphi;
+    procedure Unset_IsNotSaved;
+    procedure StyleSheet_IsUnderIt;
+    procedure StateRule_StaysOverIt;
+    procedure Panel_HasTheSameOrder;
+    procedure Form_HasTheSameOrder;
+    procedure FontColor_HasTheSameOrder;
     procedure Children_WithParentColor;
     procedure Sheet_TakesThePageControls;
     procedure Sheet_WithTheThemesColorFollows;
@@ -79,6 +100,7 @@ end;
 procedure TControlColorTests.TearDown;
 begin
   FForm.Free;
+  SetAppStyleText('', 'app.css');
   Scheme(FBefore);
 end;
 
@@ -199,16 +221,263 @@ begin
     end;
 end;
 
-procedure TControlColorTests.StyleSheet_GoesOverIt;
+procedure TControlColorTests.StyleSheet_IsUnderIt;
+begin
+  SetAppStyleText('Edit, Memo, ListBox, ListView, ScrollBox, CheckBox, RadioButton, GroupBox, RadioGroup, ProgressBar, ' +
+    'StatusBar, StatusBar::bar { background-color: #00ff00 }', 'app.css');
+  for var ControlClass in Classes do
+  begin
+    NewControl(ControlClass);
+    var Styled := Shown;
+    TControlAccess(FControl).Color := clYellow;
+    SameColor(clYellow, Shown, 'the color that was set');
+    TControlAccess(FControl).Color := clDefault;
+    SameColor(Styled, Shown, 'taken away again');
+  end;
+end;
+
+procedure TControlColorTests.StateRule_StaysOverIt;
+begin
+  SetAppStyleText('Edit:disabled, Memo:disabled { background-color: #00ff00 } Edit, Memo { background-color: #0000ff }',
+    'app.css');
+  for var ControlClass in [TCustomControlClass(TEdit), TMemo] do
+  begin
+    NewControl(ControlClass);
+    TControlAccess(FControl).Color := clYellow;
+    SameColor(clYellow, Shown, 'enabled');
+    FControl.Enabled := False;
+    SameColor(clLime, Shown, 'the rule for the state');
+  end;
+end;
+
+procedure TControlColorTests.Panel_HasTheSameOrder;
+begin
+  SetAppStyleText('Panel { background-color: #00ff00 }', 'app.css');
+  NewControl(TPanel);
+  SameColor(clLime, Shown, 'the style sheet');
+  TPanel(FControl).Color := clYellow;
+  SameColor(clYellow, Shown, 'the color');
+  FControl.Style := 'background-color: #0000ff';
+  SameColor(clBlue, Shown, 'its own style');
+end;
+
+procedure TControlColorTests.Form_HasTheSameOrder;
+begin
+  { the form itself, where there is no control }
+  NewControl(TPanel);
+  FControl.Visible := False;
+  SetAppStyleText('Form { background-color: #00ff00 }', 'app.css');
+  FForm.Color := clYellow;
+  SameColor(clYellow, Shown, 'the color');
+  FForm.Style := 'background-color: #0000ff';
+  SameColor(clBlue, Shown, 'its own style');
+  FForm.Style := '';
+  SameColor(clYellow, Shown, 'without the style');
+end;
+
+{ the text is asked for, not looked for: letters have few points of the full color }
+procedure TControlColorTests.FontColor_HasTheSameOrder;
+begin
+  SetAppStyleText('Edit, Memo, Button, CheckBox, GroupBox { color: #00ff00 } Edit:focus { color: #ff00ff }', 'app.css');
+  for var ControlClass in [TCustomControlClass(TEdit), TMemo, TButton, TCheckBox, TGroupBox] do
+  begin
+    NewControl(ControlClass);
+    var Text: TColor;
+    Chk.IsFalse(TControlAccess(FControl).ChosenTextColor(ssNormal, Text), string(ControlClass.ClassName) + ' nothing set');
+    TControlAccess(FControl).Font.Color := clRed;
+    Chk.IsTrue(TControlAccess(FControl).ChosenTextColor(ssNormal, Text), string(ControlClass.ClassName));
+    SameColor(clRed, Text, 'over the style sheet');
+    if ControlClass = TEdit then
+      Chk.IsFalse(TControlAccess(FControl).ChosenTextColor(ssFocus, Text), 'the rule for the state');
+    FControl.Style := 'color: #0000ff';
+    Chk.IsFalse(TControlAccess(FControl).ChosenTextColor(ssNormal, Text), string(ControlClass.ClassName) + ' its own style');
+  end;
+
+  { the items of a list }
+  NewControl(TListBox);
+  var Item: TColor;
+  TControlAccess(FControl).Font.Color := clRed;
+  Chk.IsTrue(TControlAccess(FControl).ChosenTextColor(ssNormal, Item, 'item'), 'the items');
+  SameColor(clRed, Item, 'the items');
+  FControl.Style := 'color: #0000ff';
+  Chk.IsTrue(TControlAccess(FControl).ChosenTextColor(ssNormal, Item, 'item'), 'the items with a style');
+  SameColor(clBlue, Item, 'the items with a style');
+end;
+
+procedure TControlColorTests.OwnStyle_TheLaterOneHolds;
 begin
   for var ControlClass in Classes do
   begin
     NewControl(ControlClass);
-    FControl.Style := 'background-color: #00ff00';
+    FControl.Style := 'background-color: #00ff00; color: #0000ff';
     var Styled := Shown;
     TControlAccess(FControl).Color := clYellow;
-    SameColor(Styled, Shown, 'the style is there');
+    SameColor(clYellow, Shown, 'the color after the style');
+    TControlAccess(FControl).Font.Color := clRed;
+    var Text: TColor;
+    Chk.IsTrue(TControlAccess(FControl).ChosenTextColor(ssNormal, Text) and (Text = clRed),
+      string(ControlClass.ClassName) + ' the font''s color after the style');
+    FControl.Style := 'background-color: #00ff00; color: #0000ff';
+    SameColor(Styled, Shown, 'the style after the color');
+    Chk.IsFalse(TControlAccess(FControl).ChosenTextColor(ssNormal, Text), string(ControlClass.ClassName) + ' its color too');
+    TControlAccess(FControl).Color := clYellow;
+    SameColor(clYellow, Shown, 'the same color again');
+    TControlAccess(FControl).Font.Color := clRed;
+    Chk.IsTrue(TControlAccess(FControl).ChosenTextColor(ssNormal, Text) and (Text = clRed),
+      string(ControlClass.ClassName) + ' the font''s same color again');
   end;
+end;
+
+{ a required field turned yellow and back }
+procedure TControlColorTests.OwnStyle_ComesBack;
+begin
+  for var ControlClass in Classes do
+  begin
+    NewControl(ControlClass);
+    FControl.Style := 'background-color: #00ff00; color: #0000ff';
+    var Styled := Shown;
+    var Before := TControlAccess(FControl).Color;
+    TControlAccess(FControl).Color := clYellow;
+    TControlAccess(FControl).Color := Before;
+    SameColor(Styled, Shown, 'the color it had, set again');
+    TControlAccess(FControl).Color := clYellow;
+    TControlAccess(FControl).Color := clDefault;
+    SameColor(Styled, Shown, 'clDefault');
+    TControlAccess(FControl).Color := clYellow;
+    TControlAccess(FControl).ParentColor := True;
+    SameColor(Styled, Shown, 'ParentColor');
+    if (ControlClass = TEdit) or (ControlClass = TMemo) or (ControlClass = TListBox) or (ControlClass = TListView) then
+    begin
+      TControlAccess(FControl).Color := clYellow;
+      TControlAccess(FControl).Color := clWindow;
+      SameColor(Styled, Shown, 'clWindow');
+    end;
+    var Text: TColor;
+    TControlAccess(FControl).Font.Color := clRed;
+    TControlAccess(FControl).Font.Color := clWindowText;
+    Chk.IsFalse(TControlAccess(FControl).ChosenTextColor(ssNormal, Text), string(ControlClass.ClassName) + ' clWindowText');
+  end;
+end;
+
+type
+  TBothForm = class(TForm)
+  published
+    First, Second: TEdit;
+  end;
+
+procedure TControlColorTests.OwnStyle_InAFormFile;
+begin
+  FForm.Free;
+  var Form := TBothForm.CreateNew(nil);
+  FForm := Form;
+  LoadFormText(Form, 'format 1'#10 + 'form Both: TBothForm {'#10 + 'Width = 400'#10 + 'Height = 300'#10 +
+    'First: TEdit {'#10 + 'Left = 20'#10 + 'Top = 20'#10 + 'Width = 200'#10 + 'Height = 60'#10 + 'Color = 65535'#10 +
+    'Style = "background-color: #00ff00"'#10 + '}'#10 +
+    'Second: TEdit {'#10 + 'Left = 20'#10 + 'Top = 100'#10 + 'Width = 200'#10 + 'Height = 60'#10 +
+    'Style = "background-color: #00ff00"'#10 + 'Color = 65535'#10 + '}'#10 + '}', 'both.form');
+  for var Edit in [Form.First, Form.Second] do
+  begin
+    FControl := Edit;
+    SameColor(clLime, Shown, Edit.Name + ' as read');
+    Edit.Color := clYellow;
+    SameColor(clYellow, Shown, Edit.Name + ' set in code');
+  end;
+  FControl := nil;
+end;
+
+{ a button is not painted with its Color: its style's background is not lost by one }
+procedure TControlColorTests.OwnStyle_StaysWhereColorIsNotPainted;
+begin
+  NewControl(TButton);
+  FControl.Style := 'background-color: #00ff00';
+  TControlAccess(FControl).Color := clYellow;
+  SameColor(clLime, Shown, 'its style');
+end;
+
+{ the color a control has from its parent's font was not set for it }
+procedure TControlColorTests.OwnStyle_GoesOverTheParentsFont;
+begin
+  NewControl(TEdit);
+  TControlAccess(FControl).ParentFont := True;
+  FControl.Style := 'color: #0000ff';
+  FForm.Font.Color := clRed;
+  SameColor(clBlue, TControlAccess(FControl).ResolvedStyle(ssNormal).Fg, 'its style');
+end;
+
+procedure TControlColorTests.StateRule_StaysOverALaterColor;
+begin
+  SetAppStyleText('Edit:disabled { background-color: #00ffff }', 'app.css');
+  NewControl(TEdit);
+  FControl.Style := 'background-color: #00ff00';
+  TControlAccess(FControl).Color := clYellow;
+  FControl.Enabled := False;
+  SameColor(clAqua, Shown, 'the rule for the state');
+end;
+
+procedure TControlColorTests.Unset_ReadsAsInDelphi;
+begin
+  FForm.Color := clAqua;
+  for var ControlClass in [TCustomControlClass(TCustomControl), TScrollBox, TGroupBox, TCheckBox, TRadioButton] do
+  begin
+    NewControl(ControlClass);
+    SameColor(clAqua, TControlAccess(FControl).Color, 'its parent''s');
+  end;
+  for var ControlClass in [TCustomControlClass(TEdit), TMemo, TListBox, TComboBox, TListView, TTreeView] do
+  begin
+    NewControl(ControlClass);
+    Chk.AreEqual(Integer(clWindow), Integer(TControlAccess(FControl).Color), string(ControlClass.ClassName));
+  end;
+  var Text := TLabel.Create(FForm);
+  Text.Parent := FForm;
+  Chk.AreEqual(Integer(clAqua), Integer(Text.Color), 'a label');
+
+  { what was set reads as that }
+  Text.Color := clRed;
+  Chk.AreEqual(Integer(clRed), Integer(Text.Color), 'a label with one');
+  for var ControlClass in [TCustomControlClass(TCustomControl), TPageControl, TPanel] do
+  begin
+    NewControl(ControlClass);
+    TControlAccess(FControl).Color := Theme('bg');
+    Chk.AreEqual(Integer(Theme('bg')), Integer(TControlAccess(FControl).Color), string(ControlClass.ClassName));
+  end;
+  NewControl(TPanel);
+  TPanel(FControl).Color := clNone;
+  Chk.AreEqual(Integer(clNone), Integer(TPanel(FControl).Color), 'clNone');
+
+  { through what does not paint a background of its own }
+  NewControl(TPanel);
+  TPanel(FControl).Color := clWhite;
+  var Middle := TCustomControl.Create(FForm);
+  Middle.Parent := FControl;
+  var Inner := TCustomControl.Create(FForm);
+  Inner.Parent := Middle;
+  Chk.AreEqual(Integer(clWhite), Integer(TControlAccess(Inner).Color), 'the panel''s');
+  TPanel(FControl).Color := clRed;
+  Chk.AreEqual(Integer(clRed), Integer(TControlAccess(Inner).Color), 'as it is now');
+end;
+
+procedure TControlColorTests.Unset_IsNotSaved;
+begin
+  FForm.Color := clAqua;
+  var Text := TLabel.Create(FForm);
+  Text.Parent := FForm;
+  Text.Name := 'Text';
+  for var ControlClass in [TControlClass(TEdit), TComboBox, TListView, TTreeView, TPanel, TPageControl, TGroupBox, TScrollBox,
+    TPaintBox] do
+  begin
+    if not Assigned(GetPropInfo(ControlClass, 'Color')) then
+      Continue;
+    var Control := ControlClass.Create(FForm);
+    Control.Parent := FForm;
+    Control.Name := string(ControlClass.ClassName).Substring(1) + '1';
+    Chk.IsFalse(IsStoredProp(Control, 'Color'), string(ControlClass.ClassName));
+    SetOrdProp(Control, 'Color', Integer(clYellow));
+    Chk.IsTrue(IsStoredProp(Control, 'Color'), string(ControlClass.ClassName) + ' set');
+  end;
+  Chk.IsTrue(Assigned(GetPropInfo(TEdit, 'Color')) and Assigned(GetPropInfo(TTreeView, 'Color')));
+  Chk.IsFalse(IsStoredProp(Text, 'Color'), 'TLabel');
+  Text.Color := clYellow;
+  Chk.IsTrue(IsStoredProp(Text, 'Color'), 'TLabel set');
 end;
 
 procedure TControlColorTests.Children_WithParentColor;

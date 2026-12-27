@@ -415,7 +415,7 @@ procedure TFilterEditor.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   D2D.SetFont(Font.Name, Font.Size);
 
-  var LBg := Color;
+  var LBg := PlainColor;
   if (LBg = clNone) or (LBg = clDefault) then
   begin
     LBg := Theme('bg');

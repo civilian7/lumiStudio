@@ -41,6 +41,8 @@ type
     FBar: TMenuBar;
     FWindowItem: TMenuItem;
     FForms: TList<TForm>;
+    { the steps since Start }
+    FDone: TStringList;
     FWin: TWinMdi;
     function  Client: TMdiClient;
     procedure Pump;
@@ -59,6 +61,10 @@ type
     function  InSteps(const APlace: TRect; AStep, AAreaWidth, AAreaHeight: Integer): string;
     procedure Run(const ASteps: array of string);
     procedure Step(const AStep: string);
+    { the step done by Windows alone }
+    procedure WindowsStep(AWindows: TWinMdi; const AStep: string);
+    { everything since Start once more, in a new frame of Windows }
+    function  Replayed: TWinMdi;
     procedure SamePlaces(const AWhat: string);
     procedure SamePlacesInSteps(const AWhat: string; AWinHeight, AOurHeight: Integer);
     procedure ChildClose(ASender: TObject; var Action: TCloseAction);
@@ -112,6 +118,9 @@ type
     procedure ScrollBars_WhenAChildIsOutside;
     { ---- long runs ---- }
     procedure Run_MixedSteps_StaySame;
+    { ---- the yardstick itself ---- }
+    procedure Reference_TakesTheActiveWindowBack;
+    procedure Reference_DisturbedOnce_IsAskedAgain;
   end;
 
 implementation
@@ -143,6 +152,7 @@ procedure TMdiParityTests.SetUp;
 begin
   Vcl.Base.Forms.Application.Unattended := True;
   FForms := TList<TForm>.Create;
+  FDone := TStringList.Create;
 
   FMain := TForm.CreateNew(nil);
   FMain.Caption := 'App';
@@ -169,6 +179,7 @@ begin
   Vcl.Base.Forms.Application.SetMainForm(nil);
   FreeAndNil(FMain);
   FreeAndNil(FForms);
+  FreeAndNil(FDone);
   Pump;
 end;
 
@@ -199,6 +210,7 @@ begin
   SetArea(AWidth, AHeight);
   FreeAndNil(FWin);
   FWin := TWinMdi.Create(AWidth, AHeight, 'App');
+  FDone.Clear;
 end;
 
 procedure TMdiParityTests.ChildClose(ASender: TObject; var Action: TCloseAction);
@@ -210,6 +222,7 @@ procedure TMdiParityTests.NewPair;
 begin
   var Title := 'C' + IntToStr(FForms.Count);
   FWin.Add(Title);
+  FDone.Add('new');
 
   var Child := TForm.CreateNew(FMain);
   Child.Caption := Title;
@@ -225,6 +238,7 @@ procedure TMdiParityTests.NewPairAt(ALeft, ATop, AWidth, AHeight: Integer);
 begin
   var Title := 'C' + IntToStr(FForms.Count);
   FWin.Add(Title, ALeft, ATop, AWidth, AHeight);
+  FDone.Add(Format('newat %d %d %d %d', [ALeft, ATop, AWidth, AHeight]));
 
   var Child := TForm.CreateNew(FMain);
   Child.Caption := Title;
@@ -283,7 +297,7 @@ begin
     (AAreaHeight - APlace.Bottom) / AStep]);
 end;
 
-procedure TMdiParityTests.Step(const AStep: string);
+procedure TMdiParityTests.WindowsStep(AWindows: TWinMdi; const AStep: string);
 begin
   var Words := AStep.Split([' ']);
   var Verb := Words[0];
@@ -292,91 +306,139 @@ begin
     Target := StrToInt(Words[1]);
 
   if Verb = 'new' then
+    AWindows.Add('C' + IntToStr(AWindows.Count))
+  else if Verb = 'newat' then
+    AWindows.Add('C' + IntToStr(AWindows.Count), Target, StrToInt(Words[2]), StrToInt(Words[3]), StrToInt(Words[4]))
+  else if Verb = 'next' then
+    AWindows.Next
+  else if Verb = 'prev' then
+    AWindows.Previous
+  else if Verb = 'act' then
+    AWindows.Activate(AWindows[Target])
+  else if Verb = 'min' then
+    AWindows.Show(AWindows[Target], StateCommand(wsMinimized))
+  else if Verb = 'max' then
+    AWindows.Show(AWindows[Target], StateCommand(wsMaximized))
+  else if Verb = 'nor' then
+    AWindows.Show(AWindows[Target], StateCommand(wsNormal))
+  else if Verb = 'sysmin' then
+    AWindows.SysCommand(AWindows[Target], SC_MINIMIZE)
+  else if Verb = 'sysmax' then
+    AWindows.SysCommand(AWindows[Target], SC_MAXIMIZE)
+  else if Verb = 'sysres' then
+    AWindows.SysCommand(AWindows[Target], SC_RESTORE)
+  else if Verb = 'sysnext' then
+    AWindows.SysCommand(AWindows[Target], SC_NEXTWINDOW)
+  else if Verb = 'del' then
+    AWindows.Remove(AWindows[Target])
+  else if Verb = 'cascade' then
+    AWindows.Cascade
+  else if Verb = 'tileh' then
+    AWindows.TileHorizontal
+  else if Verb = 'tilev' then
+    AWindows.TileVertical
+  else if Verb = 'icons' then
+    AWindows.ArrangeIcons
+  else
+    Fail('no such step: ' + AStep);
+end;
+
+function TMdiParityTests.Replayed: TWinMdi;
+begin
+  Result := TWinMdi.Create(Client.Width, Client.Height, 'App');
+  for var Line in FDone do
+  begin
+    Result.TakeActive;
+    WindowsStep(Result, Line);
+    Result.Pump;
+  end;
+end;
+
+procedure TMdiParityTests.Step(const AStep: string);
+begin
+  { what this thread did in between - a window of ours shown, another program's - may have taken it }
+  FWin.TakeActive;
+  ChildMessages := '';
+
+  var Words := AStep.Split([' ']);
+  var Verb := Words[0];
+  var Target := -1;
+  if Length(Words) > 1 then
+    Target := StrToInt(Words[1]);
+
+  if Verb <> 'new' then
+  begin
+    WindowsStep(FWin, AStep);
+    FDone.Add(AStep);
+  end;
+
+  if Verb = 'new' then
     NewPair
   else if Verb = 'next' then
-  begin
-    FWin.Next;
-    FMain.Next;
-  end
+    FMain.Next
   else if Verb = 'prev' then
-  begin
-    FWin.Previous;
-    FMain.Previous;
-  end
+    FMain.Previous
   else if Verb = 'act' then
   begin
-    FWin.Activate(FWin[Target]);
     { what Delphi's Show and BringToFront do with a child that is already shown }
     FForms[Target].Show;
   end
   else if Verb = 'min' then
-  begin
-    FWin.Show(FWin[Target], StateCommand(wsMinimized));
-    FForms[Target].WindowState := wsMinimized;
-  end
+    FForms[Target].WindowState := wsMinimized
   else if Verb = 'max' then
-  begin
-    FWin.Show(FWin[Target], StateCommand(wsMaximized));
-    FForms[Target].WindowState := wsMaximized;
-  end
+    FForms[Target].WindowState := wsMaximized
   else if Verb = 'nor' then
-  begin
-    FWin.Show(FWin[Target], StateCommand(wsNormal));
-    FForms[Target].WindowState := wsNormal;
-  end
+    FForms[Target].WindowState := wsNormal
   else if Verb = 'sysmin' then
-  begin
-    FWin.SysCommand(FWin[Target], SC_MINIMIZE);
-    FForms[Target].MdiFrame.Command(mcMinimize);
-  end
+    FForms[Target].MdiFrame.Command(mcMinimize)
   else if Verb = 'sysmax' then
-  begin
-    FWin.SysCommand(FWin[Target], SC_MAXIMIZE);
-    FForms[Target].MdiFrame.Command(mcMaximize);
-  end
+    FForms[Target].MdiFrame.Command(mcMaximize)
   else if Verb = 'sysres' then
-  begin
-    FWin.SysCommand(FWin[Target], SC_RESTORE);
-    FForms[Target].MdiFrame.Command(mcRestore);
-  end
+    FForms[Target].MdiFrame.Command(mcRestore)
   else if Verb = 'sysnext' then
-  begin
-    FWin.SysCommand(FWin[Target], SC_NEXTWINDOW);
-    FForms[Target].MdiFrame.Command(mcNext);
-  end
+    FForms[Target].MdiFrame.Command(mcNext)
   else if Verb = 'del' then
   begin
-    FWin.Remove(FWin[Target]);
     FForms[Target].Free;
     FForms.Delete(Target);
   end
   else if Verb = 'cascade' then
-  begin
-    FWin.Cascade;
-    FMain.Cascade;
-  end
+    FMain.Cascade
   else if Verb = 'tileh' then
   begin
-    FWin.TileHorizontal;
     FMain.TileMode := tbHorizontal;
     FMain.Tile;
   end
   else if Verb = 'tilev' then
   begin
-    FWin.TileVertical;
     FMain.TileMode := tbVertical;
     FMain.Tile;
   end
   else if Verb = 'icons' then
-  begin
-    FWin.ArrangeIcons;
-    FMain.ArrangeIcons;
-  end
+    FMain.ArrangeIcons
   else
     Fail('no such step: ' + AStep);
 
   Pump;
-  AssertEquals('after "' + AStep + '"', FWin.Signature, OurSignature);
+  var Theirs := FWin.Signature;
+  var Ours := OurSignature;
+  if Theirs <> Ours then
+  begin
+    { rarely something on the machine activates a child of the reference in the middle of a step. Windows is asked
+      again from the start: an answer it repeats is Windows', one it does not repeat was not the step's }
+    var Seen := ChildMessages;
+    var Again := Replayed;
+    if Again.Signature = Ours then
+    begin
+      Writeln(ErrOutput, Format('MDI reference disturbed at "%s": %s, the second time %s. It had received %s', [AStep, Theirs, Ours, Seen]));
+      FWin.Free;
+      FWin := Again;
+      Theirs := Ours;
+    end
+    else
+      Again.Free;
+  end;
+  AssertEquals('after "' + AStep + '"', Theirs, Ours);
 end;
 
 procedure TMdiParityTests.Run(const ASteps: array of string);
@@ -995,6 +1057,31 @@ begin
   Run(['new', 'new', 'new', 'new', 'new', 'act 2', 'max 2', 'next', 'prev', 'min 4', 'next', 'cascade', 'act 4',
     'sysres 4', 'tilev', 'del 4', 'max 0', 'new', 'next', 'min 1', 'min 2', 'next', 'next', 'icons', 'nor 1', 'del 0',
     'prev', 'sysmax 1', 'del 1', 'next']);
+end;
+
+procedure TMdiParityTests.Reference_TakesTheActiveWindowBack;
+begin
+  Start(800, 600);
+  Run(['new', 'new', 'new']);
+  { without its frame active, Windows minimizes the active child and leaves it active }
+  var Asked := GetActiveWindow;
+  SetActiveWindow(FMain.Handle);
+  var First := FWin.Frame;
+  AssertTrue('the frame has lost it', (Asked = FWin.Frame) and (GetActiveWindow <> FWin.Frame));
+  Run(['min 2', 'next']);
+  AssertTrue('Windows was not asked again', FWin.Frame = First);
+end;
+
+procedure TMdiParityTests.Reference_DisturbedOnce_IsAskedAgain;
+begin
+  Start(800, 600);
+  Run(['new', 'new', 'new', 'min 0']);
+  var First := FWin.Frame;
+  { a child activated by nobody's step }
+  SendMessageW(FWin[0], WM_CHILDACTIVATE, 0, 0);
+  AssertTrue('disturbed', FWin.Signature <> OurSignature);
+  Run(['icons', 'next']);
+  AssertTrue('a new frame of Windows', FWin.Frame <> First);
 end;
 
 initialization

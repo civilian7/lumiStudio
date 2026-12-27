@@ -429,6 +429,12 @@
       "OnMouseWheelUp": {"report": "OnMouseWheel, by the sign of its delta"},
       "OldCreateOrder": {"code": true, "reads": "False"}
     },
+    "TMainMenu": {
+      "Items": {"code": true, "valueAs": "Items.Root"}
+    },
+    "TPopupMenu": {
+      "Items": {"code": true, "valueAs": "Items.Root"}
+    },
     "TMenuItem": {
       "ShortCut": {"code": true, "setAs": "ShortCutToText", "readAs": "TextToShortCut"}
     },

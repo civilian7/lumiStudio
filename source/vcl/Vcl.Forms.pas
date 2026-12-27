@@ -238,6 +238,7 @@ type
     { Color 가 바뀌었다: 콘텐츠 판이 폼의 바탕을 덮고 있으면 판이 그 색이 된다 }
     procedure CMColorChanged(var AMessage: TMessage); message CM_COLORCHANGED;
     procedure ColorContentPanel;
+    procedure StyleTextChanged; override;
     /// <summary>
     ///   Alt 를 누르면 Windows 가 보내는 UI 상태 변경 — 액셀러레이터 밑줄을 켜고 끈다.
     /// </summary>
@@ -857,6 +858,8 @@ type
     property KeyPreview;
     property AlphaBlend;
     property AlphaBlendValue;
+    property TransparentColor;
+    property TransparentColorValue;
     /// <summary>정렬된 자식의 둘레에 비워 두는 폭(DIP). 캡션을 안쪽에 그리는 폼의 캡션 막대는 가장자리에 그대로 붙는다.</summary>
     /// <remarks>
     ///   주의: 델파이는 클라이언트 영역의 바깥에 이 폭을 더한다. 여기서는 폼의 <c>Width</c>·<c>Height</c> 안에서 뺀다.
@@ -1481,6 +1484,7 @@ uses
   Vcl.MdiWindows,
   Vcl.ShortCuts,
   Vcl.Styles,
+  Vcl.StyleBridge,
   Vcl.TopMostGuard,    { 「항상 위」 창 밑에 모달이 깔려 앱이 멈추는 것을 막는다 — SC 폼을 쓰는 앱이면 따로 켜지 않아도 돈다 }
   Winapi.MultiMon,   { MonitorFromRect·GetMonitorInfo — 모니터를 뺀 뒤 창을 데려온다(EnsureOnScreen) }
   System.IOUtils,
@@ -3863,7 +3867,19 @@ begin
   end
   else
   begin
-    FPanelMain.Color := PickColor(ResolvedStyle.Bg, Theme('bg'));
+    { 앱의 CSS 와 폼 자신의 Style 이 준 바탕이 먼저다 }
+    var LStyle := ResolvedStyle;
+    OverlayAuthoredStyle(Self, '', ssNormal, LStyle);
+    FPanelMain.Color := PickColor(LStyle.Bg, Theme('bg'));
+  end;
+end;
+
+procedure TCustomForm.StyleTextChanged;
+begin
+  inherited;
+  if Assigned(FPanelMain) and (ComponentState * [csLoading, csDestroying] = []) then
+  begin
+    ColorContentPanel;
   end;
 end;
 

@@ -43,6 +43,7 @@ type
     function  IsColorStored: Boolean;
   protected
     procedure ColorAssigned(AValue: TColor); override;
+    function  CountsAsColor(AValue: TColor): Boolean; override;
     procedure SetParentColor(AValue: Boolean); override;
     function  PaintsColor: Boolean; override;
     procedure CreateParams(var AParams: TCreateParams); override;
@@ -148,6 +149,11 @@ begin
     Invalidate;
     TellChildrenColor;
   end;
+end;
+
+function TFrame.CountsAsColor(AValue: TColor): Boolean;
+begin
+  Result := not FTakingTheme and inherited CountsAsColor(AValue);
 end;
 
 procedure TFrame.SetParentColor(AValue: Boolean);

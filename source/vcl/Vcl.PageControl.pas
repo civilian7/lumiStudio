@@ -277,6 +277,12 @@ type
     procedure SetModified(AValue: Boolean);
     procedure SetPinned(AValue: Boolean);
     procedure SetTabVisible(AValue: Boolean);
+  private
+    FHighlighted: Boolean;
+    procedure SetHighlighted(AValue: Boolean);
+    procedure SetPageControl(AValue: TPageControl);
+    function  GetPageIndex: Integer;
+    procedure SetPageIndex(AValue: Integer);
   protected
     FFilePath: string;
     FModified: Boolean;
@@ -409,6 +415,8 @@ type
     ///   아무것도 안 보이는 상태로 남지 않는다.</para>
     /// </remarks>
     property TabVisible: Boolean read FTabVisible write SetTabVisible default True;
+    /// <summary>탭을 강조색으로 칠해 눈에 띄게 한다(델파이). 열려 있는지와는 관계없다. 기본 False.</summary>
+    property Highlighted: Boolean read FHighlighted write SetHighlighted default False;
     /// <summary>이 페이지가 활성 탭이 되어 보이게 될 때 발생합니다.</summary>
     /// <remarks>
     ///   주의: 표준 <c>TTabSheet.OnShow</c> 와 같은 자리다 — 페이지를 처음 열 때 데이터를
@@ -438,9 +446,17 @@ type
     /// </summary>
     property Modified: Boolean read FModified write SetModified;
     /// <summary>
-    ///   소속 페이지 컨트롤
+    ///   소속 페이지 컨트롤. 대입하면 그 컨트롤의 마지막 페이지가 됩니다 — 첫 페이지면 열리고, 아니면 열린 페이지는
+    ///   그대로입니다. <c>nil</c> 이면 떼어 냅니다(해제하지 않습니다).
     /// </summary>
-    property PageControl: TPageControl read FPageControl;
+    property PageControl: TPageControl read FPageControl write SetPageControl;
+    /// <summary>
+    ///   페이지 컨트롤 안의 차례(0부터, 감춘 탭도 셉니다). 소속이 없으면 -1. 대입하면 자리를 옮기고 열린 페이지는 그대로입니다.
+    /// </summary>
+    /// <remarks>
+    ///   범위를 벗어난 값은 델파이처럼 <c>EListError</c>. 고정한 탭(<see cref="Pinned"/>)은 늘 왼쪽이라 그 경계는 넘지 않습니다.
+    /// </remarks>
+    property PageIndex: Integer read GetPageIndex write SetPageIndex;
 
   public
     function AutomationKind: TAutomationKind; override;
@@ -2056,6 +2072,9 @@ end;
 {$ENDREGION}
 
 {$REGION 'TPageTabSheet'}
+resourcestring
+  SPageIndexOutOfRangeFormat = 'PageIndex %d 은(는) 0~%d 범위를 벗어났습니다';
+
 constructor TPageTabSheet.Create(AOwner: TComponent);
 begin
   inherited;
@@ -2202,6 +2221,57 @@ begin
   FPageControl.InvalidateTabMetrics;
 end;
 
+procedure TPageTabSheet.SetHighlighted(AValue: Boolean);
+begin
+  if FHighlighted <> AValue then
+  begin
+    FHighlighted := AValue;
+    if Assigned(FPageControl) then
+    begin
+      FPageControl.Invalidate;
+    end;
+  end;
+end;
+
+procedure TPageTabSheet.SetPageControl(AValue: TPageControl);
+begin
+  if FPageControl = AValue then
+  begin
+    Exit;
+  end;
+
+  if Assigned(AValue) then
+  begin
+    { 다른 컨트롤에 있었으면 InsertTabSheet 가 거기서 떼어 온다 }
+    AValue.InsertTabSheet(Self, -1, False);
+  end
+  else
+  begin
+    FPageControl.ExtractTabSheet(Self);
+    Parent := nil;
+  end;
+end;
+
+function TPageTabSheet.GetPageIndex: Integer;
+begin
+  Result := if Assigned(FPageControl) then FPageControl.IndexOfTab(Self) else -1;
+end;
+
+procedure TPageTabSheet.SetPageIndex(AValue: Integer);
+begin
+  if not Assigned(FPageControl) then
+  begin
+    Exit;
+  end;
+
+  if (AValue < 0) or (AValue >= FPageControl.PageCount) then
+  begin
+    raise EListError.CreateFmt(SPageIndexOutOfRangeFormat, [AValue, FPageControl.PageCount - 1]);
+  end;
+
+  FPageControl.MoveTab(PageIndex, AValue);
+end;
+
 procedure TPageTabSheet.SetModified(AValue: Boolean);
 begin
   if FModified <> AValue then
@@ -2222,7 +2292,7 @@ end;
 function TPageTabSheet.PaintedBgColor: TColor;
 begin
   { Paint 와 <b>같은 규칙</b> — 미지정이면 기존 Color 폴백. }
-  if not ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Color, Result) then
+  if not ResolveStyleColor(ResolvedStyle(ssNormal).Bg, PlainColor, Result) then
   begin
     Result := ParentBgColor;
   end;
@@ -2244,7 +2314,7 @@ begin
   inherited;
 
   { 돌려놓는 값이다 — 이 컨트롤은 정하지 않았을 때 Color 가 곧 칠하는 테마 바탕이다 }
-  if (Color = clNone) or (Color = clDefault) then
+  if (PlainColor = clNone) or (PlainColor = clDefault) then
   begin
     GiveColor(Theme('bg'));
   end;
@@ -2260,7 +2330,7 @@ begin
   { 시트 콘텐츠 배경 box — 미지정 시 기존 Color 폴백 = 회귀 0 }
   var LStyle := ResolvedStyle(ssNormal);
   var LBgCol: TColor;
-  if ResolveStyleColor(LStyle.Bg, Color, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, PlainColor, LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;
@@ -2841,7 +2911,7 @@ begin
   FToolbarItems := TToolbarItems.Create(Self);
 
   // ThemeChanged 이전에도 콘텐츠 배경이 흰색이 아니도록 테마 배경으로 초기화.
-  Color := Theme('bg');
+  GiveColor(Theme('bg'));
 
   { 컨텍스트 메뉴 }
   BuildContextMenu;
@@ -5087,7 +5157,7 @@ function TPageControl.PageBackgroundColor: TColor;
 begin
   { Paint 가 콘텐츠 영역을 지울 때 쓰는 것과 <b>같은 해석</b>이다 — 한쪽만 고치면
     탭과 본문 색이 다시 갈라진다. }
-  if not ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Color, Result) then
+  if not ResolveStyleColor(ResolvedStyle(ssNormal).Bg, PlainColor, Result) then
   begin
     Result := Theme('bg');
   end;
@@ -5290,8 +5360,23 @@ begin
     LTabOverlay.Bg := FInactiveTabColor;
   end;
 
-  TTabStyleRenderer.PaintBackground(AD2D, LTabRect, FTabOptions.FStyle,
-    LIsActive, LIsHover, LShape, LTabOverlay);
+  if FTabs[AIndex].Highlighted then
+  begin
+    LTabOverlay.Bg := Theme('accent');
+  end;
+
+  if FTabs[AIndex].Highlighted and (FTabOptions.FStyle in [tsFlat, tsUnderline, tsCard, tsPill]) then
+  begin
+    { 비활성 탭의 바탕을 옅게 칠하거나 칠하지 않는 모양들 — 강조는 그대로 칠한다 }
+    AD2D.FillRoundRect(Rect(LTabRect.Left + Sc(2), LTabRect.Top + Sc(3), LTabRect.Right - Sc(2), LTabRect.Bottom - Sc(3)),
+      Sc(4), LTabOverlay.Bg);
+  end
+  else
+  begin
+    { 강조한 탭은 닫혀 있어도 채운다 }
+    TTabStyleRenderer.PaintBackground(AD2D, LTabRect, FTabOptions.FStyle,
+      LIsActive, LIsHover or FTabs[AIndex].Highlighted, LShape, LTabOverlay);
+  end;
 
   { 텍스트 색상 }
   if LIsActive then
@@ -5309,6 +5394,11 @@ begin
   else
   begin
     ResolveStyleColor(LTabOverlay.Fg, Theme('text.secondary'), LTextColor);
+  end;
+
+  if FTabs[AIndex].Highlighted then
+  begin
+    LTextColor := if TColorArgb.FromColor(ColorToRGB(LTabOverlay.Bg)).IsDark then clWhite else clBlack;
   end;
 
   { 탭 텍스트 }
@@ -7180,7 +7270,7 @@ begin
   inherited;
 
   { 돌려놓는 값이다 — 이 컨트롤은 정하지 않았을 때 Color 가 곧 칠하는 테마 바탕이다 }
-  if (Color = clNone) or (Color = clDefault) then
+  if (PlainColor = clNone) or (PlainColor = clDefault) then
   begin
     GiveColor(Theme('bg'));
   end;
@@ -7199,7 +7289,7 @@ begin
   var LBgCol: TColor;
   { 스타일/Color 미해결(투명 센티넬)이면 테마 배경으로 폴백 — 탭이 없을 때 콘텐츠 영역이
     D2D 타깃 초기값(흰색)으로 남는 것을 방지한다. 항상 Clear 한다. }
-  if not ResolveStyleColor(LStyle.Bg, Color, LBgCol) then
+  if not ResolveStyleColor(LStyle.Bg, PlainColor, LBgCol) then
     LBgCol := Theme('bg');
   ACanvas.Clear(LBgCol);
 

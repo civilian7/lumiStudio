@@ -97,7 +97,7 @@ end;
 
 function TChartControl.GroundColor: TColor;
 begin
-  Result := Color;
+  Result := PlainColor;
 end;
 
 function TChartControl.SurfaceColor: TColor;

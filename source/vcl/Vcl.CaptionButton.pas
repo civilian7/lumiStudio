@@ -334,7 +334,7 @@ begin
   FHover := False;
   FPressed := False;
   FSvgIcon := '';
-  Color := Theme('caption.bg');
+  GiveColor(Theme('caption.bg'));
   ShowHint := True;
   Width := 46;
   Height := 30;
@@ -707,7 +707,7 @@ begin
 
   { 배경 box — 미지정 시 기존 Color 폴백 = 회귀 0 }
   var LBgCol: TColor;
-  if ResolveStyleColor(LStyle.Bg, Color, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, PlainColor, LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;

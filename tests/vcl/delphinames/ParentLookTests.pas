@@ -280,8 +280,17 @@ begin
   Chk.IsFalse(Panel.ParentColor, 'the theme''s again');
 end;
 
-{ the controls as they are made: whatever the form's font and color become, theirs stay }
+{ the controls as they are made: whatever the form's font and color become, theirs stay. A color that was not set reads as
+  what the control is on, so it is looked at where the control has one of its own }
 procedure TParentLookTests.Untouched_NothingFollows;
+  function LookOf(AControl: TControlAccess): string;
+  begin
+    var Color := if AControl.InheritsFrom(TButton) or AControl.InheritsFrom(TSpeedButton) or AControl.InheritsFrom(TGroupBox) or
+      AControl.InheritsFrom(TLabel) then 0 else Integer(AControl.Color);
+    Result := Format('%s %s %d %x %x|', [AControl.ClassName, AControl.Font.Name, AControl.Font.Size,
+      Integer(AControl.Font.Color), Color]);
+  end;
+
 begin
   var Panel := TPanel.Create(FForm);
   Panel.Parent := FForm;
@@ -300,16 +309,14 @@ begin
     var After := '';
     for var I := 0 to Controls.Count - 1 do
       if TControl(Controls[I]) is TCustomWinControl then
-        with TControlAccess(Controls[I]) do
-          Before := Before + Format('%s %s %d %x %x|', [ClassName, Font.Name, Font.Size, Integer(Font.Color), Integer(Color)]);
+        Before := Before + LookOf(TControlAccess(Controls[I]));
     FForm.Font.Name := 'Consolas';
     FForm.Font.Size := 20;
     FForm.Font.Color := clRed;
     FForm.Color := clYellow;
     for var I := 0 to Controls.Count - 1 do
       if TControl(Controls[I]) is TCustomWinControl then
-        with TControlAccess(Controls[I]) do
-          After := After + Format('%s %s %d %x %x|', [ClassName, Font.Name, Font.Size, Integer(Font.Color), Integer(Color)]);
+        After := After + LookOf(TControlAccess(Controls[I]));
     Chk.IsTrue(Before.Contains('TEdit') and Before.Contains('TListBox'));
     Chk.AreEqual(Before, After);
   finally
