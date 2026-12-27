@@ -2518,9 +2518,9 @@ begin
         Exit(DefWindowProcW(FHandle, WM_NCACTIVATE, 1, 0))
       else
         Result := inherited WndProc(AMsg, AWParam, ALParam, AHandled);
-    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_DWMCOLORIZATIONCOLORCHANGED:
+    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED, WM_DWMCOLORIZATIONCOLORCHANGED:
       begin
-        { the accent, a system color or the app theme may have changed }
+        { the accent, a system color, the app theme or the visual styles may have changed }
         var WasDark := DarkScheme;
         StylesChanged;
         ApplyFrameScheme(FHandle);

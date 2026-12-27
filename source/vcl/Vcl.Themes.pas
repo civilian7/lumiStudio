@@ -34,6 +34,8 @@ uses
   System.Classes,
   System.Generics.Collections,
   System.UITypes,
+  Winapi.UxTheme,
+  Vcl.Graphics,
   Vcl.WinForms,
   Vcl.WinControls,
   Winapi.Messages,
@@ -722,19 +724,350 @@ resourcestring
 
 
 type
-  { Delphi's question whether a VCL style draws. None does here - controls draw themselves, from the theme and the style
-    sheets - so code that asks takes its way without styles. What only the other way needs (DrawElement,
-    GetElementDetails, the style's colors) is not here: such code does not compile rather than draw nothing }
+  { the classes of Windows' visual styles. Delphi's list goes on with ones only a VCL style file has (teGrid, teTextLabel,
+    teCategoryButtons...): Windows has no picture for them, so they are not here }
+  TThemedElement = (
+    teButton, teClock, teComboBox, teDatePicker, teEdit, teExplorerBar, teFlyOut, teHeader, teLink, teListView,
+    teMenu, teMenuBand, teMonthCal, teNavigation, tePage, teProgress, teRebar, teScrollBar, teSpin, teStartPanel,
+    teStatus, teTab, teTaskBand, teTaskBar, teTaskDialog, teTextStyle, teToolBar, teToolTip, teTrackBar,
+    teTrayNotify, teTreeview, teWindow);
+
+  { the parts of a button, a check box, a radio button and a group box }
+  TThemedButton = (
+    tbButtonDontCare, tbButtonRoot, tbPushButtonNormal, tbPushButtonHot, tbPushButtonPressed, tbPushButtonDisabled,
+    tbPushButtonDefaulted, tbPushButtonDefaultedAnimating, tbRadioButtonUncheckedNormal, tbRadioButtonUncheckedHot,
+    tbRadioButtonUncheckedPressed, tbRadioButtonUncheckedDisabled, tbRadioButtonCheckedNormal,
+    tbRadioButtonCheckedHot, tbRadioButtonCheckedPressed, tbRadioButtonCheckedDisabled, tbCheckBoxUncheckedNormal,
+    tbCheckBoxUncheckedHot, tbCheckBoxUncheckedPressed, tbCheckBoxUncheckedDisabled, tbCheckBoxCheckedNormal,
+    tbCheckBoxCheckedHot, tbCheckBoxCheckedPressed, tbCheckBoxCheckedDisabled, tbCheckBoxMixedNormal,
+    tbCheckBoxMixedHot, tbCheckBoxMixedPressed, tbCheckBoxMixedDisabled, tbCheckBoxImplicitNormal,
+    tbCheckBoxImplicitHot, tbCheckBoxImplicitPressed, tbCheckBoxImplicitDisabled, tbCheckBoxExcludedNormal,
+    tbCheckBoxExcludedHot, tbCheckBoxExcludedPressed, tbCheckBoxExcludedDisabled, tbGroupBoxNormal,
+    tbGroupBoxDisabled, tbUserButton, tbCommandLinkNormal, tbCommandLinkHot, tbCommandLinkPressed,
+    tbCommandLinkDisabled, tbCommandLinkDefaulted, tbCommandLinkDefaultedAnimating, tbCommandLinkGlyphNormal,
+    tbCommandLinkGlyphHot, tbCommandLinkGlyphPressed, tbCommandLinkGlyphDisabled, tbCommandLinkGlyphDefaulted);
+
+  { the parts of a combo box }
+  TThemedComboBox = (
+    tcComboBoxDontCare, tcComboBoxRoot, tcDropDownButtonNormal, tcDropDownButtonHot, tcDropDownButtonPressed,
+    tcDropDownButtonDisabled, tcBackground, tcTransparentBackgroundNormal, tcTransparentBackgroundHot,
+    tcTransparentBackgroundDisabled, tcTransparentBackgroundFocused, tcBorderNormal, tcBorderHot, tcBorderFocused,
+    tcBorderDisabled, tcReadOnlyNormal, tcReadOnlyHot, tcReadOnlyPressed, tcReadOnlyDisabled,
+    tcDropDownButtonRightNormal, tcDropDownButtonRightHot, tcDropDownButtonRightPressed,
+    tcDropDownButtonRightDisabled, tcDropDownButtonLeftNormal, tcDropDownButtonLeftHot,
+    tcDropDownButtonLeftPressed, tcDropDownButtonLeftDisabled, tcCueBannerNormal, tcCueBannerHot,
+    tcCueBannerPressed, tcCueBannerDisabled);
+
+  { the parts of an edit box }
+  TThemedEdit = (
+    teEditDontCare, teEditRoot, teEditTextNormal, teEditTextHot, teEditTextSelected, teEditTextDisabled,
+    teEditTextFocused, teEditTextReadOnly, teEditTextAssist, teEditCaret, teBackgroundNormal, teBackgroundHot,
+    teBackgroundDisabled, teBackgroundFocused, teBackgroundReadOnly, teBackgroundAssist, tePassword,
+    teBackgroundWithBorderNormal, teBackgroundWithBorderHot, teBackgroundWithBorderDisabled,
+    teBackgroundWithBorderFocused, teEditBorderNoScrollNormal, teEditBorderNoScrollHot,
+    teEditBorderNoScrollFocused, teEditBorderNoScrollDisabled, teEditBorderHScrollNormal, teEditBorderHScrollHot,
+    teEditBorderHScrollFocused, teEditBorderHScrollDisabled, teEditBorderVScrollNormal, teEditBorderVScrollHot,
+    teEditBorderVScrollFocused, teEditBorderVScrollDisabled, teEditBorderHVScrollNormal, teEditBorderHVScrollHot,
+    teEditBorderHVScrollFocused, teEditBorderHVScrollDisabled);
+
+  { the parts of a task panel (the Explorer of Windows XP) }
+  TThemedExplorerBar = (
+    tebExplorerBarDontCare, tebExplorerBarRoot, tebHeaderBackgroundNormal, tebHeaderBackgroundHot,
+    tebHeaderBackgroundPressed, tebHeaderCloseNormal, tebHeaderCloseHot, tebHeaderClosePressed, tebHeaderPinNormal,
+    tebHeaderPinHot, tebHeaderPinPressed, tebHeaderPinSelectedNormal, tebHeaderPinSelectedHot,
+    tebHeaderPinSelectedPressed, tebIEBarMenuNormal, tebIEBarMenuHot, tebIEBarMenuPressed,
+    tebNormalGroupBackground, tebNormalGroupCollapseNormal, tebNormalGroupCollapseHot,
+    tebNormalGroupCollapsePressed, tebNormalGroupExpandNormal, tebNormalGroupExpandHot,
+    tebNormalGroupExpandPressed, tebNormalGroupHead, tebSpecialGroupBackground, tebSpecialGroupCollapseSpecial,
+    tebSpecialGroupCollapseHot, tebSpecialGroupCollapsePressed, tebSpecialGroupExpandSpecial,
+    tebSpecialGroupExpandHot, tebSpecialGroupExpandPressed, tebSpecialGroupHead);
+
+  { the parts of a column header }
+  TThemedHeader = (
+    thHeaderDontCare, thHeaderRoot, thHeaderItemNormal, thHeaderItemHot, thHeaderItemPressed,
+    thHeaderItemLeftNormal, thHeaderItemLeftHot, thHeaderItemLeftPressed, thHeaderItemRightNormal,
+    thHeaderItemRightHot, thHeaderItemRightPressed, thHeaderSortArrowSortedUp, thHeaderSortArrowSortedDown);
+
+  { the parts of a list view }
+  TThemedListview = (
+    tlListviewDontCare, tlListviewRoot, tlListItemNormal, tlListItemHot, tlListItemSelected, tlListItemDisabled,
+    tlListItemSelectedNotFocus, tlListItemHotSelected, tlListGroup, tlListDetail, tlListSortDetail, tlEmptyText,
+    tlGroupHeaderOpen, tlGroupHeaderOpenHot, tlGroupHeaderOpenSelected, tlGroupHeaderOpenSelectedHot,
+    tlGroupHeaderOpenSelectedNotFocused, tlGroupHeaderOpenSelectedNotFocusedHot, tlGroupHeaderOpenMixedSelection,
+    tlGroupHeaderOpenMixedSelectionHot, tlGroupHeaderClose, tlGroupHeaderCloseHot, tlGroupHeaderCloseSelected,
+    tlGroupHeaderCloseSelectedHot, tlGroupHeaderCloseSelectedNotFocused, tlGroupHeaderCloseSelectedNotFocusedHot,
+    tlGroupHeaderCloseMixedSelection, tlGroupHeaderCloseMixedSelectionHot, tlGroupHeaderLineOpen,
+    tlGroupHeaderLineOpenHot, tlGroupHeaderLineOpenSelected, tlGroupHeaderLineOpenSelectedHot,
+    tlGroupHeaderLineOpenSelectedNotFocused, tlGroupHeaderLineOpenSelectedNotFocusedHot,
+    tlGroupHeaderLineOpenMixedSelection, tlGroupHeaderLineOpenMixedSelectionHot, tlGroupHeaderLineClose,
+    tlGroupHeaderLineCloseHot, tlGroupHeaderLineCloseSelected, tlGroupHeaderLineCloseSelectedHot,
+    tlGroupHeaderLineCloseSelectedNotFocused, tlGroupHeaderLineCloseSelectedNotFocusedHot,
+    tlGroupHeaderLineCloseMixedSelection, tlGroupHeaderLineCloseMixedSelectionHot, tlExpandButtonNormal,
+    tlExpandButtonHover, tlExpandButtonPushed, tlCollapseButtonNormal, tlCollapseButtonHover,
+    tlCollapseButtonPushed, tlColumnDetail);
+
+  { the parts of a menu bar and a popup menu }
+  TThemedMenu = (
+    tmMenuDontCare, tmMenuRoot, tmMenuItemNormal, tmMenuItemSelected, tmMenuItemDemoted, tmMenuDropDown,
+    tmMenuBarItem, tmMenuBarDropDown, tmChevron, tmSeparator, tmMenuBarBackgroundActive,
+    tmMenuBarBackgroundInactive, tmMenuBarItemNormal, tmMenuBarItemHot, tmMenuBarItemPushed, tmMenuBarItemDisabled,
+    tmMenuBarItemDisabledHot, tmMenuBarItemDisabledPushed, tmPopupBackground, tmPopupBorders, tmPopupCheckNormal,
+    tmPopupCheckDisabled, tmPopupBulletNormal, tmPopupBulletDisabled, tmPopupCheckBackgroundDisabled,
+    tmPopupCheckBackgroundNormal, tmPopupCheckBackgroundBitmap, tmPopupGutter, tmPopupItemNormal, tmPopupItemHot,
+    tmPopupItemDisabled, tmPopupItemDisabledHot, tmPopupSeparator, tmPopupSubMenuNormal, tmPopupSubMenuDisabled,
+    tmSystemCloseNormal, tmSystemCloseDisabled, tmSystemMaximizeNormal, tmSystemMaximizeDisabled,
+    tmSystemMinimizeNormal, tmSystemMinimizeDisabled, tmSystemRestoreNormal, tmSystemRestoreDisabled);
+
+  { the parts of a progress bar }
+  TThemedProgress = (
+    tpProgressDontCare, tpProgressRoot, tpBar, tpBarVert, tpChunk, tpChunkVert, tpFill, tpFillVert, tpPulseOverlay,
+    tpMoveOverlay, tpPulseOverlayVert, tpMoveOverlayVert, tpTransparentBarNormal, tpTransparentBarPartial,
+    tpTransparentBarVertNormal, tpTransparentBarVertPartial);
+
+  { the parts of a rebar }
+  TThemedRebar = (
+    trRebarDontCare, trRebarRoot, trGripper, trGripperVert, trBand, trChevronNormal, trChevronHot,
+    trChevronPressed, trChevronVertNormal, trChevronVertHot, trChevronVertPressed);
+
+  { the parts of a scroll bar }
+  TThemedScrollBar = (
+    tsScrollBarDontCare, tsScrollBarRoot, tsArrowBtnUpNormal, tsArrowBtnUpHot, tsArrowBtnUpPressed,
+    tsArrowBtnUpDisabled, tsArrowBtnDownNormal, tsArrowBtnDownHot, tsArrowBtnDownPressed, tsArrowBtnDownDisabled,
+    tsArrowBtnLeftNormal, tsArrowBtnLeftHot, tsArrowBtnLeftPressed, tsArrowBtnLeftDisabled, tsArrowBtnRightNormal,
+    tsArrowBtnRightHot, tsArrowBtnRightPressed, tsArrowBtnRightDisabled, tsArrowBtnUpHover, tsArrowBtnDownHover,
+    tsArrowBtnLeftHover, tsArrowBtnRightHover, tsThumbBtnHorzNormal, tsThumbBtnHorzHot, tsThumbBtnHorzPressed,
+    tsThumbBtnHorzDisabled, tsThumbBtnHorzHover, tsThumbBtnVertNormal, tsThumbBtnVertHot, tsThumbBtnVertPressed,
+    tsThumbBtnVertDisabled, tsThumbBtnVertHover, tsLowerTrackHorzNormal, tsLowerTrackHorzHot,
+    tsLowerTrackHorzPressed, tsLowerTrackHorzDisabled, tsLowerTrackHorzHover, tsUpperTrackHorzNormal,
+    tsUpperTrackHorzHot, tsUpperTrackHorzPressed, tsUpperTrackHorzDisabled, tsUpperTrackHorzHover,
+    tsLowerTrackVertNormal, tsLowerTrackVertHot, tsLowerTrackVertPressed, tsLowerTrackVertDisabled,
+    tsLowerTrackVertHover, tsUpperTrackVertNormal, tsUpperTrackVertHot, tsUpperTrackVertPressed,
+    tsUpperTrackVertDisabled, tsUpperTrackVertHover, tsGripperHorzNormal, tsGripperHorzHot, tsGripperHorzPressed,
+    tsGripperHorzDisabled, tsGripperHorzHover, tsGripperVertNormal, tsGripperVertHot, tsGripperVertPressed,
+    tsGripperVertDisabled, tsGripperVertHover, tsSizeBoxRightAlign, tsSizeBoxLeftAlign, tsSizeBoxTopRightAlign,
+    tsSizeBoxTopLeftAlign, tsSizeBoxHalfBottomRightAlign, tsSizeBoxHalfBottomLeftAlign, tsSizeBoxHalfTopRightAlign,
+    tsSizeBoxHalfTopLeftAlign);
+
+  { the parts of an up-down button }
+  TThemedSpin = (
+    tsSpinDontCare, tsSpinRoot, tsUpNormal, tsUpHot, tsUpPressed, tsUpDisabled, tsDownNormal, tsDownHot,
+    tsDownPressed, tsDownDisabled, tsUpHorzNormal, tsUpHorzHot, tsUpHorzPressed, tsUpHorzDisabled,
+    tsDownHorzNormal, tsDownHorzHot, tsDownHorzPressed, tsDownHorzDisabled);
+
+  { the parts of a status bar }
+  TThemedStatus = (
+    tsStatusDontCare, tsStatusRoot, tsPane, tsGripperPane, tsGripper);
+
+  { the parts of tabs }
+  TThemedTab = (
+    ttTabDontCare, ttTabRoot, ttTabItemNormal, ttTabItemHot, ttTabItemSelected, ttTabItemDisabled,
+    ttTabItemFocused, ttTabItemLeftEdgeNormal, ttTabItemLeftEdgeHot, ttTabItemLeftEdgeSelected,
+    ttTabItemLeftEdgeDisabled, ttTabItemLeftEdgeFocused, ttTabItemRightEdgeNormal, ttTabItemRightEdgeHot,
+    ttTabItemRightEdgeSelected, ttTabItemRightEdgeDisabled, ttTabItemRightEdgeFocused, ttTabItemBothEdgeNormal,
+    ttTabItemBothEdgeHot, ttTabItemBothEdgeSelected, ttTabItemBothEdgeDisabled, ttTabItemBothEdgeFocused,
+    ttTopTabItemNormal, ttTopTabItemHot, ttTopTabItemSelected, ttTopTabItemDisabled, ttTopTabItemFocused,
+    ttTopTabItemLeftEdgeNormal, ttTopTabItemLeftEdgeHot, ttTopTabItemLeftEdgeSelected,
+    ttTopTabItemLeftEdgeDisabled, ttTopTabItemLeftEdgeFocused, ttTopTabItemRightEdgeNormal,
+    ttTopTabItemRightEdgeHot, ttTopTabItemRightEdgeSelected, ttTopTabItemRightEdgeDisabled,
+    ttTopTabItemRightEdgeFocused, ttTopTabItemBothEdgeNormal, ttTopTabItemBothEdgeHot,
+    ttTopTabItemBothEdgeSelected, ttTopTabItemBothEdgeDisabled, ttTopTabItemBothEdgeFocused, ttPane, ttBody,
+    ttAeroWizardBody);
+
+  { the parts of a tool bar }
+  TThemedToolBar = (
+    ttbToolBarDontCare, ttbToolBarRoot, ttbButtonNormal, ttbButtonHot, ttbButtonPressed, ttbButtonDisabled,
+    ttbButtonChecked, ttbButtonCheckedHot, ttbDropDownButtonNormal, ttbDropDownButtonHot, ttbDropDownButtonPressed,
+    ttbDropDownButtonDisabled, ttbDropDownButtonChecked, ttbDropDownButtonCheckedHot, ttbSplitButtonNormal,
+    ttbSplitButtonHot, ttbSplitButtonPressed, ttbSplitButtonDisabled, ttbSplitButtonChecked,
+    ttbSplitButtonCheckedHot, ttbSplitButtonDropDownNormal, ttbSplitButtonDropDownHot,
+    ttbSplitButtonDropDownPressed, ttbSplitButtonDropDownDisabled, ttbSplitButtonDropDownChecked,
+    ttbSplitButtonDropDownCheckedHot, ttbSeparatorNormal, ttbSeparatorHot, ttbSeparatorPressed,
+    ttbSeparatorDisabled, ttbSeparatorChecked, ttbSeparatorCheckedHot, ttbSeparatorVertNormal, ttbSeparatorVertHot,
+    ttbSeparatorVertPressed, ttbSeparatorVertDisabled, ttbSeparatorVertChecked, ttbSeparatorVertCheckedHot);
+
+  { the parts of a tool tip (Baloon is how Delphi spells it) }
+  TThemedToolTip = (
+    tttToolTipDontCare, tttToolTipRoot, tttStandardNormal, tttStandardLink, tttStandardTitleNormal,
+    tttStandardTitleLink, tttBaloonNormal, tttBaloonLink, tttBaloonTitleNormal, tttBaloonTitleLink, tttCloseNormal,
+    tttCloseHot, tttClosePressed);
+
+  { the parts of a track bar }
+  TThemedTrackBar = (
+    ttbTrackBarDontCare, ttbTrackBarRoot, ttbTrack, ttbTrackVert, ttbThumbNormal, ttbThumbHot, ttbThumbPressed,
+    ttbThumbFocused, ttbThumbDisabled, ttbThumbBottomNormal, ttbThumbBottomHot, ttbThumbBottomPressed,
+    ttbThumbBottomFocused, ttbThumbBottomDisabled, ttbThumbTopNormal, ttbThumbTopHot, ttbThumbTopPressed,
+    ttbThumbTopFocused, ttbThumbTopDisabled, ttbThumbVertNormal, ttbThumbVertHot, ttbThumbVertPressed,
+    ttbThumbVertFocused, ttbThumbVertDisabled, ttbThumbLeftNormal, ttbThumbLeftHot, ttbThumbLeftPressed,
+    ttbThumbLeftFocused, ttbThumbLeftDisabled, ttbThumbRightNormal, ttbThumbRightHot, ttbThumbRightPressed,
+    ttbThumbRightFocused, ttbThumbRightDisabled, ttbThumbTics, ttbThumbTicsVert);
+
+  { the parts of a tree view }
+  TThemedTreeview = (
+    ttTreeviewDontCare, ttTreeviewRoot, ttItemNormal, ttItemHot, ttItemSelected, ttItemDisabled,
+    ttItemSelectedNotFocus, ttItemHotSelected, ttGlyphClosed, ttGlyphOpened, ttBranch, ttHotGlyphClosed,
+    ttHotGlyphOpen);
+
+  { the parts of a window frame }
+  TThemedWindow = (
+    twWindowDontCare, twWindowRoot, twCaptionActive, twCaptionInactive, twCaptionDisabled, twSmallCaptionActive,
+    twSmallCaptionInactive, twSmallCaptionDisabled, twMinCaptionActive, twMinCaptionInactive, twMinCaptionDisabled,
+    twSmallMinCaptionActive, twSmallMinCaptionInactive, twSmallMinCaptionDisabled, twMaxCaptionActive,
+    twMaxCaptionInactive, twMaxCaptionDisabled, twSmallMaxCaptionActive, twSmallMaxCaptionInactive,
+    twSmallMaxCaptionDisabled, twFrameLeftActive, twFrameLeftInactive, twFrameRightActive, twFrameRightInactive,
+    twFrameBottomActive, twFrameBottomInactive, twSmallFrameLeftActive, twSmallFrameLeftInactive,
+    twSmallFrameRightActive, twSmallFrameRightInactive, twSmallFrameBottomActive, twSmallFrameBottomInactive,
+    twSysButtonNormal, twSysButtonHot, twSysButtonPushed, twSysButtonDisabled, twSysButtonInactive,
+    twMDISysButtonNormal, twMDISysButtonHot, twMDISysButtonPushed, twMDISysButtonDisabled, twMDISysButtonInactive,
+    twMinButtonNormal, twMinButtonHot, twMinButtonPushed, twMinButtonDisabled, twMinButtonInactive,
+    twMDIMinButtonNormal, twMDIMinButtonHot, twMDIMinButtonPushed, twMDIMinButtonDisabled, twMDIMinButtonInactive,
+    twMaxButtonNormal, twMaxButtonHot, twMaxButtonPushed, twMaxButtonDisabled, twMaxButtonInactive,
+    twCloseButtonNormal, twCloseButtonHot, twCloseButtonPushed, twCloseButtonDisabled, twCloseButtonInactive,
+    twSmallCloseButtonNormal, twSmallCloseButtonHot, twSmallCloseButtonPushed, twSmallCloseButtonDisabled,
+    twSmallCloseButtonInactive, twMDICloseButtonNormal, twMDICloseButtonHot, twMDICloseButtonPushed,
+    twMDICloseButtonDisabled, twMDICloseButtonInactive, twRestoreButtonNormal, twRestoreButtonHot,
+    twRestoreButtonPushed, twRestoreButtonDisabled, twRestoreButtonInactive, twMDIRestoreButtonNormal,
+    twMDIRestoreButtonHot, twMDIRestoreButtonPushed, twMDIRestoreButtonDisabled, twMDIRestoreButtonInactive,
+    twHelpButtonNormal, twHelpButtonHot, twHelpButtonPushed, twHelpButtonDisabled, twHelpButtonInactive,
+    twMDIHelpButtonNormal, twMDIHelpButtonHot, twMDIHelpButtonPushed, twMDIHelpButtonDisabled,
+    twMDIHelpButtonInactive, twHorzScrollNormal, twHorzScrollHot, twHorzScrollPushed, twHorzScrollDisabled,
+    twHorzThumbNormal, twHorzThumbHot, twHorzThumbPushed, twHorzThumbDisabled, twVertScrollNormal, twVertScrollHot,
+    twVertScrollPushed, twVertScrollDisabled, twVertThumbNormal, twVertThumbHot, twVertThumbPushed,
+    twVertThumbDisabled, twDialog, twCaptionSizingTemplate, twSmallCaptionSizingTemplate,
+    twFrameLeftSizingTemplate, twSmallFrameLeftSizingTemplate, twFrameRightSizingTemplate,
+    twSmallFrameRightSizingTemplate, twFrameBottomSizingTemplate, twSmallFrameBottomSizingTemplate);
+
+  { the texts GetStyleFontColor knows (Catgeory is how Delphi spells it) }
+  TStyleFont = (
+    sfButtonTextDisabled, sfButtonTextFocused, sfButtonTextHot, sfButtonTextNormal, sfButtonTextPressed,
+    sfCaptionTextInactive, sfCaptionTextNormal, sfCategoryPanelGroupHeaderHot, sfCategoryPanelGroupHeaderNormal,
+    sfCatgeoryButtonsCategoryNormal, sfCatgeoryButtonsCategorySelected, sfCatgeoryButtonsHot,
+    sfCatgeoryButtonsNormal, sfCatgeoryButtonsSelected, sfCheckBoxTextDisabled, sfCheckBoxTextFocused,
+    sfCheckBoxTextHot, sfCheckBoxTextNormal, sfCheckBoxTextPressed, sfComboBoxItemDisabled, sfComboBoxItemFocused,
+    sfComboBoxItemHot, sfComboBoxItemNormal, sfComboBoxItemSelected, sfEditBoxTextDisabled, sfEditBoxTextFocused,
+    sfEditBoxTextHot, sfEditBoxTextNormal, sfEditBoxTextSelected, sfGridItemFixedHot, sfGridItemFixedNormal,
+    sfGridItemFixedPressed, sfGridItemNormal, sfGridItemSelected, sfGroupBoxTextDisabled, sfGroupBoxTextNormal,
+    sfHeaderSectionTextDisabled, sfHeaderSectionTextHot, sfHeaderSectionTextNormal, sfHeaderSectionTextPressed,
+    sfListItemTextDisabled, sfListItemTextFocused, sfListItemTextHot, sfListItemTextNormal, sfListItemTextSelected,
+    sfMenuItemTextDisabled, sfMenuItemTextHot, sfMenuItemTextNormal, sfMenuItemTextSelected, sfPanelTextDisabled,
+    sfPanelTextNormal, sfPopupMenuItemTextDisabled, sfPopupMenuItemTextHot, sfPopupMenuItemTextNormal,
+    sfPopupMenuItemTextSelected, sfRadioButtonTextDisabled, sfRadioButtonTextFocused, sfRadioButtonTextHot,
+    sfRadioButtonTextNormal, sfRadioButtonTextPressed, sfSmCaptionTextInactive, sfSmCaptionTextNormal,
+    sfStatusPanelTextDisabled, sfStatusPanelTextNormal, sfTabTextActiveDisabled, sfTabTextActiveHot,
+    sfTabTextActiveNormal, sfTabTextInactiveDisabled, sfTabTextInactiveHot, sfTabTextInactiveNormal,
+    sfTextLabelTextDisabled, sfTextLabelTextNormal, sfToolItemTextDisabled, sfToolItemTextHot,
+    sfToolItemTextNormal, sfToolItemTextSelected, sfTreeItemTextDisabled, sfTreeItemTextFocused, sfTreeItemTextHot,
+    sfTreeItemTextNormal, sfTreeItemTextSelected, sfWindowTextDisabled, sfWindowTextNormal);
+
+  { one part of a class in one state: what GetElementDetails gives and the drawing takes }
+  TThemedElementDetails = record
+    Element: TThemedElement;
+    Part: Integer;
+    State: Integer;
+  end;
+  PThemedElementDetails = ^TThemedElementDetails;
+
+  TElementColor = (ecBorderColor, ecFillColor, ecTextColor, ecEdgeLightColor, ecEdgeHighLightColor, ecEdgeShadowColor,
+    ecEdgeDkShadowColor, ecEdgeFillColor, ecTransparentColor, ecGradientColor1, ecGradientColor2, ecGradientColor3,
+    ecGradientColor4, ecGradientColor5, ecShadowColor, ecGlowColor, ecTextBorderColor, ecTextShadowColor,
+    ecGlyphTextColor, ecGlyphTransparentColor, ecFillColorHint, ecBorderColorHint, ecAccentColorHint, ecTextColorHint,
+    ecHeading1TextColor, ecHeading2TextColor, ecBodyTextColor);
+  TElementSize = (esMinimum, esActual, esStretch);
+  TElementMargin = (emSizing, emContent, emCaption);
+
+  TStyleTextFlag = (stfTextColor, stfBorderColor, stfBorderSize, stfShadowColor, stfShadowOffset, stfGlowSize);
+  TStyleTextFlags = set of TStyleTextFlag;
+
+  { what DrawText changes of the part's own text: only the fields Flags names }
+  TStyleTextOptions = record
+    Flags: TStyleTextFlags;
+    TextColor: TColor;
+    BorderColor: TColor;
+    BorderSize: Integer;
+    ShadowColor: TColor;
+    ShadowOffset: TPoint;
+    GlowSize: Integer;
+  end;
+
+  { Delphi's way to the pictures of Windows' visual styles (uxtheme), for code that draws a control's parts itself with GDI.
+    There are no VCL styles here - the platform's controls draw themselves, from the theme and the style sheets - so this
+    is always the system style, and what only a style file has is left out.
+
+    Sizes: controls measure and paint in 96 to the inch here (the platform scales the picture), so a DPI of 0 is 96. Pass
+    the DPI when drawing for something else, a bitmap in the monitor's pixels say.
+
+    Dark scheme: the pictures stay the light ones. Windows has no documented dark variant of these classes.
+
+    Every function answers False when it drew or found nothing: the visual styles are off, or the theme has no such part }
   TCustomStyleServices = class
   private
-    function IsNever: Boolean;
     function IsAlways: Boolean;
     function GetName: string;
+    function GetEnabled: Boolean;
+    function GetTheme(Element: TThemedElement): HTHEME;
+    function GetThemeForDPI(Element: TThemedElement; DPI: Integer): HTHEME;
   public
+    { an element, part and state by the name of the picture }
+    function GetElementDetails(Detail: TThemedButton): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedComboBox): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedEdit): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedExplorerBar): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedHeader): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedListview): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedMenu): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedProgress): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedRebar): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedScrollBar): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedSpin): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedStatus): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedTab): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedToolBar): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedToolTip): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedTrackBar): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedTreeview): TThemedElementDetails; overload;
+    function GetElementDetails(Detail: TThemedWindow): TThemedElementDetails; overload;
+    function DrawElement(DC: HDC; const Details: TThemedElementDetails; const R: TRect; ClipRect: PRect = nil;
+      DPI: Integer = 0): Boolean; overload;
+    function DrawElement(DC: HDC; const Details: TThemedElementDetails; const R: TRect; const ClipRect: TRect;
+      DPI: Integer = 0): Boolean; overload;
+    function DrawEdge(DC: HDC; const Details: TThemedElementDetails; const R: TRect; Edge, Flags: Cardinal;
+      ContentRect: PRect = nil; DPI: Integer = 0): Boolean;
+    { the text in the part's font color. AColor other than clNone replaces it; tfCalcRect changes R only }
+    function DrawText(DC: HDC; const Details: TThemedElementDetails; const S: string; var R: TRect; Flags: TTextFormat;
+      AColor: TColor = clNone; DPI: Integer = 0): Boolean; overload;
+    function DrawText(DC: HDC; const Details: TThemedElementDetails; const S: string; var R: TRect; Flags: TTextFormat;
+      const Options: TStyleTextOptions; DPI: Integer = 0): Boolean; overload;
+    { with DrawText's DT_ flags. Flags2 is Windows' DTT_GRAYED (1), which draws in clGrayText }
+    function DrawText(DC: HDC; const Details: TThemedElementDetails; const S: string; const R: TRect;
+      Flags, Flags2: Cardinal; DPI: Integer = 0): Boolean; overload;
+    { the theme's color of the part; clNone and False where it has none }
+    function GetElementColor(const Details: TThemedElementDetails; ElementColor: TElementColor;
+      out AColor: TColor): Boolean;
+    function GetElementSize(DC: HDC; const Details: TThemedElementDetails; ElementSize: TElementSize; out Size: TSize;
+      DPI: Integer = 0): Boolean; overload;
+    function GetElementSize(DC: HDC; const Details: TThemedElementDetails; const R: TRect; ElementSize: TElementSize;
+      out Size: TSize; DPI: Integer = 0): Boolean; overload;
+    function GetElementContentRect(DC: HDC; const Details: TThemedElementDetails; const BoundingRect: TRect;
+      out AContentRect: TRect; DPI: Integer = 0): Boolean;
+    { the same as an answer: the whole BoundingRect where the theme does not know }
+    function ContentRect(DC: HDC; const Details: TThemedElementDetails; const BoundingRect: TRect): TRect;
+    function GetElementMargins(DC: HDC; const Details: TThemedElementDetails; ElementMargin: TElementMargin;
+      out Margins: Winapi.UxTheme.TMargins; DPI: Integer = 0): Boolean;
+    { the outline as a region, which is the caller's to delete }
+    function GetElementRegion(const Details: TThemedElementDetails; const Rect: TRect; out Region: HRGN): Boolean;
+    function GetTextExtent(DC: HDC; const Details: TThemedElementDetails; const AText: string; Flags: TTextFormat;
+      out ExtentRect: TRect; DPI: Integer = 0): Boolean;
+    function HasTransparentParts(const Details: TThemedElementDetails): Boolean;
+    { the system color such a text has }
+    function GetStyleFontColor(Font: TStyleFont): TColor;
     { the color itself: no style replaces the system's }
     function GetSystemColor(AColor: TColor): TColor;
-    property Available: Boolean read IsNever;
-    property Enabled: Boolean read IsNever;
+    { uxtheme's handles, for a call that is not here. They are the services' to close: ask again each time, the ones from
+      before are closed when the theme changes }
+    property Theme[Element: TThemedElement]: HTHEME read GetTheme;
+    property ThemeForDPI[Element: TThemedElement; DPI: Integer]: HTHEME read GetThemeForDPI;
+    { whether Windows draws with visual styles }
+    property Available: Boolean read GetEnabled;
+    property Enabled: Boolean read GetEnabled;
     property IsSystemStyle: Boolean read IsAlways;
     property Name: string read GetName;
   end;
@@ -764,6 +1097,7 @@ uses
   Vcl.Palette,
   System.Settings,
   System.Utils,
+  Win32.UI.HiDpi,
   Vcl.Styles,
   Vcl.Style,
   Vcl.Direct2D;
@@ -2888,19 +3222,287 @@ var
 
 { ---- StyleServices ---- }
 
+type
+  { a run of an enumeration's values: they are the states of one part, one after another from State on }
+  TThemePartRow = record
+    First: Integer;
+    Part: Integer;
+    State: Integer;
+  end;
+
+  TOpenTheme = record
+    Element: TThemedElement;
+    DPI: Integer;
+    Handle: HTHEME;
+  end;
+
+const
+  { parts and states are the ones of the Windows SDK's vsstyle.h }
+  ButtonParts: array[0..6] of TThemePartRow = (
+    (First: Ord(tbPushButtonNormal); Part: 1; State: 1),
+    (First: Ord(tbRadioButtonUncheckedNormal); Part: 2; State: 1),
+    (First: Ord(tbCheckBoxUncheckedNormal); Part: 3; State: 1),
+    (First: Ord(tbGroupBoxNormal); Part: 4; State: 1),
+    (First: Ord(tbUserButton); Part: 5; State: 0),
+    (First: Ord(tbCommandLinkNormal); Part: 6; State: 1),
+    (First: Ord(tbCommandLinkGlyphNormal); Part: 7; State: 1));
+  ComboBoxParts: array[0..7] of TThemePartRow = (
+    (First: Ord(tcDropDownButtonNormal); Part: 1; State: 1),
+    (First: Ord(tcBackground); Part: 2; State: 0),
+    (First: Ord(tcTransparentBackgroundNormal); Part: 3; State: 1),
+    (First: Ord(tcBorderNormal); Part: 4; State: 1),
+    (First: Ord(tcReadOnlyNormal); Part: 5; State: 1),
+    (First: Ord(tcDropDownButtonRightNormal); Part: 6; State: 1),
+    (First: Ord(tcDropDownButtonLeftNormal); Part: 7; State: 1),
+    (First: Ord(tcCueBannerNormal); Part: 8; State: 1));
+  EditParts: array[0..8] of TThemePartRow = (
+    (First: Ord(teEditTextNormal); Part: 1; State: 1),
+    (First: Ord(teEditCaret); Part: 2; State: 0),
+    (First: Ord(teBackgroundNormal); Part: 3; State: 1),
+    (First: Ord(tePassword); Part: 4; State: 0),
+    (First: Ord(teBackgroundWithBorderNormal); Part: 5; State: 1),
+    (First: Ord(teEditBorderNoScrollNormal); Part: 6; State: 1),
+    (First: Ord(teEditBorderHScrollNormal); Part: 7; State: 1),
+    (First: Ord(teEditBorderVScrollNormal); Part: 8; State: 1),
+    (First: Ord(teEditBorderHVScrollNormal); Part: 9; State: 1));
+  ExplorerBarParts: array[0..11] of TThemePartRow = (
+    (First: Ord(tebHeaderBackgroundNormal); Part: 1; State: 1),
+    (First: Ord(tebHeaderCloseNormal); Part: 2; State: 1),
+    (First: Ord(tebHeaderPinNormal); Part: 3; State: 1),
+    (First: Ord(tebIEBarMenuNormal); Part: 4; State: 1),
+    (First: Ord(tebNormalGroupBackground); Part: 5; State: 0),
+    (First: Ord(tebNormalGroupCollapseNormal); Part: 6; State: 1),
+    (First: Ord(tebNormalGroupExpandNormal); Part: 7; State: 1),
+    (First: Ord(tebNormalGroupHead); Part: 8; State: 0),
+    (First: Ord(tebSpecialGroupBackground); Part: 9; State: 0),
+    (First: Ord(tebSpecialGroupCollapseSpecial); Part: 10; State: 1),
+    (First: Ord(tebSpecialGroupExpandSpecial); Part: 11; State: 1),
+    (First: Ord(tebSpecialGroupHead); Part: 12; State: 0));
+  HeaderParts: array[0..3] of TThemePartRow = (
+    (First: Ord(thHeaderItemNormal); Part: 1; State: 1),
+    (First: Ord(thHeaderItemLeftNormal); Part: 2; State: 1),
+    (First: Ord(thHeaderItemRightNormal); Part: 3; State: 1),
+    (First: Ord(thHeaderSortArrowSortedUp); Part: 4; State: 1));
+  ListviewParts: array[0..9] of TThemePartRow = (
+    (First: Ord(tlListItemNormal); Part: 1; State: 1),
+    (First: Ord(tlListGroup); Part: 2; State: 0),
+    (First: Ord(tlListDetail); Part: 3; State: 0),
+    (First: Ord(tlListSortDetail); Part: 4; State: 0),
+    (First: Ord(tlEmptyText); Part: 5; State: 0),
+    (First: Ord(tlGroupHeaderOpen); Part: 6; State: 1),
+    (First: Ord(tlGroupHeaderLineOpen); Part: 7; State: 1),
+    (First: Ord(tlExpandButtonNormal); Part: 8; State: 1),
+    (First: Ord(tlCollapseButtonNormal); Part: 9; State: 1),
+    (First: Ord(tlColumnDetail); Part: 10; State: 0));
+  MenuParts: array[0..20] of TThemePartRow = (
+    (First: Ord(tmMenuItemNormal); Part: 1; State: 1),
+    (First: Ord(tmMenuDropDown); Part: 2; State: 0),
+    (First: Ord(tmMenuBarItem); Part: 3; State: 0),
+    (First: Ord(tmMenuBarDropDown); Part: 4; State: 0),
+    (First: Ord(tmChevron); Part: 5; State: 0),
+    (First: Ord(tmSeparator); Part: 6; State: 0),
+    (First: Ord(tmMenuBarBackgroundActive); Part: 7; State: 1),
+    (First: Ord(tmMenuBarItemNormal); Part: 8; State: 1),
+    (First: Ord(tmPopupBackground); Part: 9; State: 0),
+    (First: Ord(tmPopupBorders); Part: 10; State: 0),
+    (First: Ord(tmPopupCheckNormal); Part: 11; State: 1),
+    (First: Ord(tmPopupBulletNormal); Part: 11; State: 3),
+    (First: Ord(tmPopupCheckBackgroundDisabled); Part: 12; State: 1),
+    (First: Ord(tmPopupGutter); Part: 13; State: 0),
+    (First: Ord(tmPopupItemNormal); Part: 14; State: 1),
+    (First: Ord(tmPopupSeparator); Part: 15; State: 0),
+    (First: Ord(tmPopupSubMenuNormal); Part: 16; State: 1),
+    (First: Ord(tmSystemCloseNormal); Part: 17; State: 1),
+    (First: Ord(tmSystemMaximizeNormal); Part: 18; State: 1),
+    (First: Ord(tmSystemMinimizeNormal); Part: 19; State: 1),
+    (First: Ord(tmSystemRestoreNormal); Part: 20; State: 1));
+  ProgressParts: array[0..11] of TThemePartRow = (
+    (First: Ord(tpBar); Part: 1; State: 0),
+    (First: Ord(tpBarVert); Part: 2; State: 0),
+    (First: Ord(tpChunk); Part: 3; State: 0),
+    (First: Ord(tpChunkVert); Part: 4; State: 0),
+    (First: Ord(tpFill); Part: 5; State: 1),
+    (First: Ord(tpFillVert); Part: 6; State: 1),
+    (First: Ord(tpPulseOverlay); Part: 7; State: 0),
+    (First: Ord(tpMoveOverlay); Part: 8; State: 0),
+    (First: Ord(tpPulseOverlayVert); Part: 9; State: 0),
+    (First: Ord(tpMoveOverlayVert); Part: 10; State: 0),
+    (First: Ord(tpTransparentBarNormal); Part: 11; State: 1),
+    (First: Ord(tpTransparentBarVertNormal); Part: 12; State: 1));
+  RebarParts: array[0..4] of TThemePartRow = (
+    (First: Ord(trGripper); Part: 1; State: 0),
+    (First: Ord(trGripperVert); Part: 2; State: 0),
+    (First: Ord(trBand); Part: 3; State: 0),
+    (First: Ord(trChevronNormal); Part: 4; State: 1),
+    (First: Ord(trChevronVertNormal); Part: 5; State: 1));
+  ScrollBarParts: array[0..16] of TThemePartRow = (
+    (First: Ord(tsArrowBtnUpNormal); Part: 1; State: 1),
+    (First: Ord(tsArrowBtnDownNormal); Part: 1; State: 5),
+    (First: Ord(tsArrowBtnLeftNormal); Part: 1; State: 9),
+    (First: Ord(tsArrowBtnRightNormal); Part: 1; State: 13),
+    (First: Ord(tsArrowBtnUpHover); Part: 1; State: 17),
+    (First: Ord(tsArrowBtnDownHover); Part: 1; State: 18),
+    (First: Ord(tsArrowBtnLeftHover); Part: 1; State: 19),
+    (First: Ord(tsArrowBtnRightHover); Part: 1; State: 20),
+    (First: Ord(tsThumbBtnHorzNormal); Part: 2; State: 1),
+    (First: Ord(tsThumbBtnVertNormal); Part: 3; State: 1),
+    (First: Ord(tsLowerTrackHorzNormal); Part: 4; State: 1),
+    (First: Ord(tsUpperTrackHorzNormal); Part: 5; State: 1),
+    (First: Ord(tsLowerTrackVertNormal); Part: 6; State: 1),
+    (First: Ord(tsUpperTrackVertNormal); Part: 7; State: 1),
+    (First: Ord(tsGripperHorzNormal); Part: 8; State: 1),
+    (First: Ord(tsGripperVertNormal); Part: 9; State: 1),
+    (First: Ord(tsSizeBoxRightAlign); Part: 10; State: 1));
+  SpinParts: array[0..3] of TThemePartRow = (
+    (First: Ord(tsUpNormal); Part: 1; State: 1),
+    (First: Ord(tsDownNormal); Part: 2; State: 1),
+    (First: Ord(tsUpHorzNormal); Part: 3; State: 1),
+    (First: Ord(tsDownHorzNormal); Part: 4; State: 1));
+  StatusParts: array[0..2] of TThemePartRow = (
+    (First: Ord(tsPane); Part: 1; State: 0),
+    (First: Ord(tsGripperPane); Part: 2; State: 0),
+    (First: Ord(tsGripper); Part: 3; State: 0));
+  TabParts: array[0..10] of TThemePartRow = (
+    (First: Ord(ttTabItemNormal); Part: 1; State: 1),
+    (First: Ord(ttTabItemLeftEdgeNormal); Part: 2; State: 1),
+    (First: Ord(ttTabItemRightEdgeNormal); Part: 3; State: 1),
+    (First: Ord(ttTabItemBothEdgeNormal); Part: 4; State: 1),
+    (First: Ord(ttTopTabItemNormal); Part: 5; State: 1),
+    (First: Ord(ttTopTabItemLeftEdgeNormal); Part: 6; State: 1),
+    (First: Ord(ttTopTabItemRightEdgeNormal); Part: 7; State: 1),
+    (First: Ord(ttTopTabItemBothEdgeNormal); Part: 8; State: 1),
+    (First: Ord(ttPane); Part: 9; State: 0),
+    (First: Ord(ttBody); Part: 10; State: 0),
+    (First: Ord(ttAeroWizardBody); Part: 11; State: 0));
+  ToolBarParts: array[0..5] of TThemePartRow = (
+    (First: Ord(ttbButtonNormal); Part: 1; State: 1),
+    (First: Ord(ttbDropDownButtonNormal); Part: 2; State: 1),
+    (First: Ord(ttbSplitButtonNormal); Part: 3; State: 1),
+    (First: Ord(ttbSplitButtonDropDownNormal); Part: 4; State: 1),
+    (First: Ord(ttbSeparatorNormal); Part: 5; State: 1),
+    (First: Ord(ttbSeparatorVertNormal); Part: 6; State: 1));
+  ToolTipParts: array[0..4] of TThemePartRow = (
+    (First: Ord(tttStandardNormal); Part: 1; State: 1),
+    (First: Ord(tttStandardTitleNormal); Part: 2; State: 1),
+    (First: Ord(tttBaloonNormal); Part: 3; State: 1),
+    (First: Ord(tttBaloonTitleNormal); Part: 4; State: 1),
+    (First: Ord(tttCloseNormal); Part: 5; State: 1));
+  TrackBarParts: array[0..9] of TThemePartRow = (
+    (First: Ord(ttbTrack); Part: 1; State: 1),
+    (First: Ord(ttbTrackVert); Part: 2; State: 1),
+    (First: Ord(ttbThumbNormal); Part: 3; State: 1),
+    (First: Ord(ttbThumbBottomNormal); Part: 4; State: 1),
+    (First: Ord(ttbThumbTopNormal); Part: 5; State: 1),
+    (First: Ord(ttbThumbVertNormal); Part: 6; State: 1),
+    (First: Ord(ttbThumbLeftNormal); Part: 7; State: 1),
+    (First: Ord(ttbThumbRightNormal); Part: 8; State: 1),
+    (First: Ord(ttbThumbTics); Part: 9; State: 1),
+    (First: Ord(ttbThumbTicsVert); Part: 10; State: 1));
+  TreeviewParts: array[0..3] of TThemePartRow = (
+    (First: Ord(ttItemNormal); Part: 1; State: 1),
+    (First: Ord(ttGlyphClosed); Part: 2; State: 1),
+    (First: Ord(ttBranch); Part: 3; State: 0),
+    (First: Ord(ttHotGlyphClosed); Part: 4; State: 1));
+  WindowParts: array[0..36] of TThemePartRow = (
+    (First: Ord(twCaptionActive); Part: 1; State: 1),
+    (First: Ord(twSmallCaptionActive); Part: 2; State: 1),
+    (First: Ord(twMinCaptionActive); Part: 3; State: 1),
+    (First: Ord(twSmallMinCaptionActive); Part: 4; State: 1),
+    (First: Ord(twMaxCaptionActive); Part: 5; State: 1),
+    (First: Ord(twSmallMaxCaptionActive); Part: 6; State: 1),
+    (First: Ord(twFrameLeftActive); Part: 7; State: 1),
+    (First: Ord(twFrameRightActive); Part: 8; State: 1),
+    (First: Ord(twFrameBottomActive); Part: 9; State: 1),
+    (First: Ord(twSmallFrameLeftActive); Part: 10; State: 1),
+    (First: Ord(twSmallFrameRightActive); Part: 11; State: 1),
+    (First: Ord(twSmallFrameBottomActive); Part: 12; State: 1),
+    (First: Ord(twSysButtonNormal); Part: 13; State: 1),
+    (First: Ord(twMDISysButtonNormal); Part: 14; State: 1),
+    (First: Ord(twMinButtonNormal); Part: 15; State: 1),
+    (First: Ord(twMDIMinButtonNormal); Part: 16; State: 1),
+    (First: Ord(twMaxButtonNormal); Part: 17; State: 1),
+    (First: Ord(twCloseButtonNormal); Part: 18; State: 1),
+    (First: Ord(twSmallCloseButtonNormal); Part: 19; State: 1),
+    (First: Ord(twMDICloseButtonNormal); Part: 20; State: 1),
+    (First: Ord(twRestoreButtonNormal); Part: 21; State: 1),
+    (First: Ord(twMDIRestoreButtonNormal); Part: 22; State: 1),
+    (First: Ord(twHelpButtonNormal); Part: 23; State: 1),
+    (First: Ord(twMDIHelpButtonNormal); Part: 24; State: 1),
+    (First: Ord(twHorzScrollNormal); Part: 25; State: 1),
+    (First: Ord(twHorzThumbNormal); Part: 26; State: 1),
+    (First: Ord(twVertScrollNormal); Part: 27; State: 1),
+    (First: Ord(twVertThumbNormal); Part: 28; State: 1),
+    (First: Ord(twDialog); Part: 29; State: 0),
+    (First: Ord(twCaptionSizingTemplate); Part: 30; State: 0),
+    (First: Ord(twSmallCaptionSizingTemplate); Part: 31; State: 0),
+    (First: Ord(twFrameLeftSizingTemplate); Part: 32; State: 0),
+    (First: Ord(twSmallFrameLeftSizingTemplate); Part: 33; State: 0),
+    (First: Ord(twFrameRightSizingTemplate); Part: 34; State: 0),
+    (First: Ord(twSmallFrameRightSizingTemplate); Part: 35; State: 0),
+    (First: Ord(twFrameBottomSizingTemplate); Part: 36; State: 0),
+    (First: Ord(twSmallFrameBottomSizingTemplate); Part: 37; State: 0));
+  ThemeClasses: array[TThemedElement] of PWideChar = (
+    'BUTTON', 'CLOCK', 'COMBOBOX', 'DATEPICKER', 'EDIT', 'EXPLORERBAR', 'FLYOUT', 'HEADER', 'LINK', 'LISTVIEW',
+    'MENU', 'MENUBAND', 'MONTHCAL', 'NAVIGATION', 'PAGE', 'PROGRESS', 'REBAR', 'SCROLLBAR', 'SPIN', 'STARTPANEL',
+    'STATUS', 'TAB', 'TASKBAND', 'TASKBAR', 'TASKDIALOG', 'TEXTSTYLE', 'TOOLBAR', 'TOOLTIP', 'TRACKBAR',
+    'TRAYNOTIFY', 'TREEVIEW', 'WINDOW');
+  StyleFontColors: array[TStyleFont] of TColor = (
+    clGrayText, clBtnText, clBtnText, clBtnText, clBtnText, clInactiveCaptionText, clCaptionText, clBtnText,
+    clBtnText, clWindowText, clWindowText, clBtnText, clBtnText, clBtnText, clGrayText, clWindowText, clWindowText,
+    clWindowText, clWindowText, clGrayText, clHighlightText, clHighlightText, clWindowText, clHighlightText,
+    clGrayText, clWindowText, clWindowText, clWindowText, clHighlightText, clBtnText, clBtnText, clBtnText,
+    clWindowText, clHighlightText, clGrayText, clWindowText, clGrayText, clBtnText, clBtnText, clBtnText,
+    clGrayText, clHighlightText, clWindowText, clWindowText, clHighlightText, clGrayText, clHighlightText,
+    clMenuText, clHighlightText, clGrayText, clBtnText, clGrayText, clHighlightText, clMenuText, clHighlightText,
+    clGrayText, clWindowText, clWindowText, clWindowText, clWindowText, clInactiveCaptionText, clCaptionText,
+    clGrayText, clBtnText, clGrayText, clBtnText, clBtnText, clGrayText, clBtnText, clBtnText, clGrayText,
+    clWindowText, clGrayText, clBtnText, clBtnText, clBtnText, clGrayText, clHighlightText, clWindowText,
+    clWindowText, clHighlightText, clGrayText, clWindowText);
+
+  { the properties of vssym32.h: TMT_BORDERCOLOR is the first color, the rest follow as TElementColor does }
+  FirstThemeColor = 3801;
+  ThemeMargins: array[TElementMargin] of Integer = (3601, 3602, 3603);
+
 var
-  NoStyles: TCustomStyleServices;
+  SystemStyle: TCustomStyleServices;
+  { old code draws bitmaps in threads too }
+  OpenThemesLock: TRTLCriticalSection;
+  { also the ones that did not open (Handle 0), not to ask again at every paint }
+  OpenThemes: array of TOpenTheme;
 
 function StyleServices(AControl: TControl): TCustomStyleServices;
 begin
-  if NoStyles = nil then
-    NoStyles := TCustomStyleServices.Create;
-  Result := NoStyles;
+  if SystemStyle = nil then
+    SystemStyle := TCustomStyleServices.Create;
+  Result := SystemStyle;
 end;
 
-function TCustomStyleServices.IsNever: Boolean;
+{ the theme changed (Vcl.Styles' listener): the next drawing opens the new one's }
+procedure CloseOpenThemes;
 begin
-  Result := False;
+  EnterCriticalSection(OpenThemesLock);
+  try
+    for var Theme in OpenThemes do
+      if Theme.Handle <> 0 then
+        CloseThemeData(Theme.Handle);
+    OpenThemes := nil;
+  finally
+    LeaveCriticalSection(OpenThemesLock);
+  end;
+end;
+
+function PartDetails(AElement: TThemedElement; ADetail: Integer; const ARows: array of TThemePartRow): TThemedElementDetails;
+begin
+  Result.Element := AElement;
+  Result.Part := 0;
+  Result.State := 0;
+  for var I := High(ARows) downto 0 do
+    if ADetail >= ARows[I].First then
+    begin
+      Result.Part := ARows[I].Part;
+      Result.State := ARows[I].State + ADetail - ARows[I].First;
+      Break;
+    end;
 end;
 
 function TCustomStyleServices.IsAlways: Boolean;
@@ -2911,6 +3513,312 @@ end;
 function TCustomStyleServices.GetName: string;
 begin
   Result := 'Windows';
+end;
+
+function TCustomStyleServices.GetEnabled: Boolean;
+begin
+  Result := IsThemeActive and IsAppThemed;
+end;
+
+function TCustomStyleServices.GetTheme(Element: TThemedElement): HTHEME;
+begin
+  Result := GetThemeForDPI(Element, 0);
+end;
+
+function TCustomStyleServices.GetThemeForDPI(Element: TThemedElement; DPI: Integer): HTHEME;
+begin
+  if DPI <= 0 then
+    DPI := USER_DEFAULT_SCREEN_DPI;
+  EnterCriticalSection(OpenThemesLock);
+  try
+    for var Theme in OpenThemes do
+      if (Theme.Element = Element) and (Theme.DPI = DPI) then
+        Exit(Theme.Handle);
+    var Added: TOpenTheme;
+    Added.Element := Element;
+    Added.DPI := DPI;
+    Added.Handle := OpenThemeDataForDpi(0, ThemeClasses[Element], DPI);
+    OpenThemes := OpenThemes + [Added];
+    Result := Added.Handle;
+  finally
+    LeaveCriticalSection(OpenThemesLock);
+  end;
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedButton): TThemedElementDetails;
+begin
+  Result := PartDetails(teButton, Ord(Detail), ButtonParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedComboBox): TThemedElementDetails;
+begin
+  Result := PartDetails(teComboBox, Ord(Detail), ComboBoxParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedEdit): TThemedElementDetails;
+begin
+  Result := PartDetails(teEdit, Ord(Detail), EditParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedExplorerBar): TThemedElementDetails;
+begin
+  Result := PartDetails(teExplorerBar, Ord(Detail), ExplorerBarParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedHeader): TThemedElementDetails;
+begin
+  Result := PartDetails(teHeader, Ord(Detail), HeaderParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedListview): TThemedElementDetails;
+begin
+  Result := PartDetails(teListView, Ord(Detail), ListviewParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedMenu): TThemedElementDetails;
+begin
+  Result := PartDetails(teMenu, Ord(Detail), MenuParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedProgress): TThemedElementDetails;
+begin
+  Result := PartDetails(teProgress, Ord(Detail), ProgressParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedRebar): TThemedElementDetails;
+begin
+  Result := PartDetails(teRebar, Ord(Detail), RebarParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedScrollBar): TThemedElementDetails;
+begin
+  Result := PartDetails(teScrollBar, Ord(Detail), ScrollBarParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedSpin): TThemedElementDetails;
+begin
+  Result := PartDetails(teSpin, Ord(Detail), SpinParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedStatus): TThemedElementDetails;
+begin
+  Result := PartDetails(teStatus, Ord(Detail), StatusParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedTab): TThemedElementDetails;
+begin
+  Result := PartDetails(teTab, Ord(Detail), TabParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedToolBar): TThemedElementDetails;
+begin
+  Result := PartDetails(teToolBar, Ord(Detail), ToolBarParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedToolTip): TThemedElementDetails;
+begin
+  Result := PartDetails(teToolTip, Ord(Detail), ToolTipParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedTrackBar): TThemedElementDetails;
+begin
+  Result := PartDetails(teTrackBar, Ord(Detail), TrackBarParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedTreeview): TThemedElementDetails;
+begin
+  Result := PartDetails(teTreeview, Ord(Detail), TreeviewParts);
+end;
+
+function TCustomStyleServices.GetElementDetails(Detail: TThemedWindow): TThemedElementDetails;
+begin
+  Result := PartDetails(teWindow, Ord(Detail), WindowParts);
+end;
+
+function TCustomStyleServices.DrawElement(DC: HDC; const Details: TThemedElementDetails; const R: TRect; ClipRect: PRect;
+  DPI: Integer): Boolean;
+begin
+  var Handle := ThemeForDPI[Details.Element, DPI];
+  Result := (Handle <> 0) and Succeeded(DrawThemeBackground(Handle, DC, Details.Part, Details.State, R, ClipRect));
+end;
+
+function TCustomStyleServices.DrawElement(DC: HDC; const Details: TThemedElementDetails; const R: TRect;
+  const ClipRect: TRect; DPI: Integer): Boolean;
+begin
+  Result := DrawElement(DC, Details, R, PRect(@ClipRect), DPI);
+end;
+
+function TCustomStyleServices.DrawEdge(DC: HDC; const Details: TThemedElementDetails; const R: TRect;
+  Edge, Flags: Cardinal; ContentRect: PRect; DPI: Integer): Boolean;
+begin
+  var Handle := ThemeForDPI[Details.Element, DPI];
+  Result := (Handle <> 0) and Succeeded(DrawThemeEdge(Handle, DC, Details.Part, Details.State, R, DRAWEDGE_FLAGS(Edge),
+    DRAW_EDGE_FLAGS(Flags), ContentRect));
+end;
+
+{ R changes only when the text is measured (DT_CALCRECT) }
+function DrawPartText(AHandle: HTHEME; ADC: HDC; const ADetails: TThemedElementDetails; const AText: string;
+  var R: TRect; AFlags: Cardinal; const AOptions: TStyleTextOptions): Boolean;
+begin
+  if AHandle = 0 then
+    Exit(False);
+  var Drawn := Default(DTTOPTS);
+  Drawn.dwSize := SizeOf(Drawn);
+  var Given: Cardinal := 0;
+  if stfTextColor in AOptions.Flags then
+  begin
+    Given := Given or Cardinal(DTT_TEXTCOLOR);
+    Drawn.crText := ColorToRGB(AOptions.TextColor);
+  end;
+  if stfBorderColor in AOptions.Flags then
+  begin
+    Given := Given or Cardinal(DTT_BORDERCOLOR);
+    Drawn.crBorder := ColorToRGB(AOptions.BorderColor);
+  end;
+  if stfBorderSize in AOptions.Flags then
+  begin
+    Given := Given or Cardinal(DTT_BORDERSIZE);
+    Drawn.iBorderSize := AOptions.BorderSize;
+  end;
+  if stfShadowColor in AOptions.Flags then
+  begin
+    Given := Given or Cardinal(DTT_SHADOWCOLOR);
+    Drawn.crShadow := ColorToRGB(AOptions.ShadowColor);
+  end;
+  if stfShadowOffset in AOptions.Flags then
+  begin
+    { an offset shows nothing without a kind of shadow }
+    Given := Given or Cardinal(DTT_SHADOWOFFSET) or Cardinal(DTT_SHADOWTYPE);
+    Drawn.ptShadowOffset := AOptions.ShadowOffset;
+    Drawn.iTextShadowType := 1 { TST_SINGLE };
+  end;
+  if stfGlowSize in AOptions.Flags then
+  begin
+    Given := Given or Cardinal(DTT_GLOWSIZE);
+    Drawn.iGlowSize := AOptions.GlowSize;
+  end;
+  var Area := R;
+  if AFlags and DT_CALCRECT <> 0 then
+    Given := Given or Cardinal(DTT_CALCRECT);
+  Drawn.dwFlags := DTTOPTS_FLAGS(Given);
+  Result := Succeeded(DrawThemeTextEx(AHandle, ADC, ADetails.Part, ADetails.State, PWideChar(AText), Length(AText),
+    DRAW_TEXT_FORMAT(AFlags), Area, @Drawn));
+  if Result and (AFlags and DT_CALCRECT <> 0) then
+    R := Area;
+end;
+
+function TCustomStyleServices.DrawText(DC: HDC; const Details: TThemedElementDetails; const S: string; var R: TRect;
+  Flags: TTextFormat; AColor: TColor; DPI: Integer): Boolean;
+begin
+  var Options := Default(TStyleTextOptions);
+  if AColor <> clNone then
+  begin
+    Options.Flags := [stfTextColor];
+    Options.TextColor := AColor;
+  end;
+  Result := DrawPartText(ThemeForDPI[Details.Element, DPI], DC, Details, S, R, TextFormatFlags(Flags), Options);
+end;
+
+function TCustomStyleServices.DrawText(DC: HDC; const Details: TThemedElementDetails; const S: string; var R: TRect;
+  Flags: TTextFormat; const Options: TStyleTextOptions; DPI: Integer): Boolean;
+begin
+  Result := DrawPartText(ThemeForDPI[Details.Element, DPI], DC, Details, S, R, TextFormatFlags(Flags), Options);
+end;
+
+function TCustomStyleServices.DrawText(DC: HDC; const Details: TThemedElementDetails; const S: string; const R: TRect;
+  Flags, Flags2: Cardinal; DPI: Integer): Boolean;
+begin
+  var Options := Default(TStyleTextOptions);
+  if Flags2 and 1 <> 0 then
+  begin
+    Options.Flags := [stfTextColor];
+    Options.TextColor := clGrayText;
+  end;
+  var Area := R;
+  Result := DrawPartText(ThemeForDPI[Details.Element, DPI], DC, Details, S, Area, Flags, Options);
+end;
+
+function TCustomStyleServices.GetElementColor(const Details: TThemedElementDetails; ElementColor: TElementColor;
+  out AColor: TColor): Boolean;
+begin
+  AColor := clNone;
+  var Handle := Theme[Details.Element];
+  var Found: COLORREF;
+  Result := (Handle <> 0) and
+    Succeeded(GetThemeColor(Handle, Details.Part, Details.State, FirstThemeColor + Ord(ElementColor), Found));
+  if Result then
+    AColor := TColor(Found);
+end;
+
+function TCustomStyleServices.GetElementSize(DC: HDC; const Details: TThemedElementDetails; ElementSize: TElementSize;
+  out Size: TSize; DPI: Integer): Boolean;
+begin
+  Size := Default(TSize);
+  var Handle := ThemeForDPI[Details.Element, DPI];
+  Result := (Handle <> 0) and
+    Succeeded(GetThemePartSize(Handle, DC, Details.Part, Details.State, nil, THEMESIZE(Ord(ElementSize)), Size));
+end;
+
+function TCustomStyleServices.GetElementSize(DC: HDC; const Details: TThemedElementDetails; const R: TRect;
+  ElementSize: TElementSize; out Size: TSize; DPI: Integer): Boolean;
+begin
+  Size := Default(TSize);
+  var Handle := ThemeForDPI[Details.Element, DPI];
+  Result := (Handle <> 0) and
+    Succeeded(GetThemePartSize(Handle, DC, Details.Part, Details.State, @R, THEMESIZE(Ord(ElementSize)), Size));
+end;
+
+function TCustomStyleServices.GetElementContentRect(DC: HDC; const Details: TThemedElementDetails;
+  const BoundingRect: TRect; out AContentRect: TRect; DPI: Integer): Boolean;
+begin
+  AContentRect := Default(TRect);
+  var Handle := ThemeForDPI[Details.Element, DPI];
+  Result := (Handle <> 0) and
+    Succeeded(GetThemeBackgroundContentRect(Handle, DC, Details.Part, Details.State, BoundingRect, AContentRect));
+end;
+
+function TCustomStyleServices.ContentRect(DC: HDC; const Details: TThemedElementDetails; const BoundingRect: TRect): TRect;
+begin
+  if not GetElementContentRect(DC, Details, BoundingRect, Result) then
+    Result := BoundingRect;
+end;
+
+function TCustomStyleServices.GetElementMargins(DC: HDC; const Details: TThemedElementDetails;
+  ElementMargin: TElementMargin; out Margins: Winapi.UxTheme.TMargins; DPI: Integer): Boolean;
+begin
+  Margins := Default(Winapi.UxTheme.TMargins);
+  var Handle := ThemeForDPI[Details.Element, DPI];
+  Result := (Handle <> 0) and Succeeded(GetThemeMargins(Handle, DC, Details.Part, Details.State,
+    ThemeMargins[ElementMargin], nil, Margins));
+end;
+
+function TCustomStyleServices.GetElementRegion(const Details: TThemedElementDetails; const Rect: TRect;
+  out Region: HRGN): Boolean;
+begin
+  Region := 0;
+  var Handle := Theme[Details.Element];
+  Result := (Handle <> 0) and
+    Succeeded(GetThemeBackgroundRegion(Handle, 0, Details.Part, Details.State, Rect, Region));
+end;
+
+function TCustomStyleServices.GetTextExtent(DC: HDC; const Details: TThemedElementDetails; const AText: string;
+  Flags: TTextFormat; out ExtentRect: TRect; DPI: Integer): Boolean;
+begin
+  ExtentRect := Default(TRect);
+  var Handle := ThemeForDPI[Details.Element, DPI];
+  Result := (Handle <> 0) and Succeeded(GetThemeTextExtent(Handle, DC, Details.Part, Details.State, PWideChar(AText),
+    Length(AText), DRAW_TEXT_FORMAT(TextFormatFlags(Flags)), nil, ExtentRect));
+end;
+
+function TCustomStyleServices.HasTransparentParts(const Details: TThemedElementDetails): Boolean;
+begin
+  var Handle := Theme[Details.Element];
+  Result := (Handle <> 0) and IsThemeBackgroundPartiallyTransparent(Handle, Details.Part, Details.State);
+end;
+
+function TCustomStyleServices.GetStyleFontColor(Font: TStyleFont): TColor;
+begin
+  Result := StyleFontColors[Font];
 end;
 
 function TCustomStyleServices.GetSystemColor(AColor: TColor): TColor;
@@ -3058,6 +3966,8 @@ initialization
   { and by name: with 'SC' dropped from most names (TBevel) a prefix no longer tells them apart }
   RegisterForeignStyleTypeNames('SC', StyleTypeNames);
   AddStyleListener(ApplyPlatformTheme);
+  InitializeCriticalSection(OpenThemesLock);
+  AddStyleListener(CloseOpenThemes);
   ApplyPlatformTheme;
 
 
@@ -3065,7 +3975,10 @@ finalization
   { Vcl.Themes }
 
   RemoveStyleListener(ApplyPlatformTheme);
+  RemoveStyleListener(CloseOpenThemes);
+  CloseOpenThemes;
+  DeleteCriticalSection(OpenThemesLock);
   UnregisterLangStrings(ThemesResStrings);
-  FreeAndNil(NoStyles);
+  FreeAndNil(SystemStyle);
 
 end.

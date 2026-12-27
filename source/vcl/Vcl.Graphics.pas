@@ -528,6 +528,8 @@ function GraphicFilter(GraphicClass: TGraphicClass): string;
 { the first registered extension of a graphic class, without the dot }
 function GraphicExtension(GraphicClass: TGraphicClass): string;
 
+{ TTextFormat as DrawText's DT_ flags }
+function TextFormatFlags(AFormat: TTextFormat): Cardinal;
 { A system color (clBtnFace ...) as its current RGB; other colors unchanged. }
 function ColorToRGB(AColor: TColor): Longint;
 
@@ -1527,19 +1529,24 @@ begin
   Changed;
 end;
 
-procedure TCanvas.TextRect(var Rect: TRect; var Text: string; TextFormat: TTextFormat);
+function TextFormatFlags(AFormat: TTextFormat): Cardinal;
 const
   Flags: array[TTextFormats] of UINT = (DT_BOTTOM, DT_CALCRECT, DT_CENTER, DT_EDITCONTROL,
     DT_END_ELLIPSIS, DT_PATH_ELLIPSIS, DT_EXPANDTABS, DT_EXTERNALLEADING, DT_LEFT, 0 { tfModifyString },
     DT_NOCLIP, DT_NOPREFIX, DT_RIGHT, DT_RTLREADING, DT_SINGLELINE, DT_TOP, DT_VCENTER, DT_WORDBREAK,
     DT_HIDEPREFIX, $00080000 { DT_NOFULLWIDTHCHARBREAK }, DT_PREFIXONLY, DT_TABSTOP, DT_WORD_ELLIPSIS, 0 { tfComposited });
 begin
+  Result := 0;
+  for var Item in AFormat do
+    Result := Result or Flags[Item];
+end;
+
+procedure TCanvas.TextRect(var Rect: TRect; var Text: string; TextFormat: TTextFormat);
+begin
   RequiredState;
   if FHandle = 0 then
     Exit;
-  var Format: UINT := 0;
-  for var Item in TextFormat do
-    Format := Format or Flags[Item];
+  var Format := TextFormatFlags(TextFormat);
   var OldMode := Winapi.Windows.SetBkMode(FHandle, if FBrush.Style = bsClear then TRANSPARENT else OPAQUE);
   Winapi.Windows.DrawTextW(FHandle, PWideChar(UnicodeString(Text)), Length(Text), Rect, Format);
   Winapi.Windows.SetBkMode(FHandle, OldMode);

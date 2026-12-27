@@ -55,7 +55,7 @@ type
     procedure Jpeg_QualityOfTheBitmapWriterCounts;
     procedure Jpeg_IsWhatAPictureLoads;
     procedure GradientFillCanvas_BothWays;
-    procedure StyleServices_AreOff;
+    procedure StyleServices_AreTheSystems;
     procedure EDBEditError_IsRaisedByAnOverride;
     procedure DrawTextBiDiModeFlags_Follow;
     procedure PaintTo_DrawsTheControlAndItsChildren;
@@ -512,12 +512,9 @@ begin
   end;
 end;
 
-procedure TDelphiUnitsTests.StyleServices_AreOff;
+procedure TDelphiUnitsTests.StyleServices_AreTheSystems;
 begin
-  { as Delphi code asks }
-  var Drawn := if StyleServices.Enabled then 'style' else 'plain';
-  Chk.AreEqual('plain', Drawn, 'the way without styles');
-  Chk.IsFalse(StyleServices.Available, 'none to be had');
+  { the drawing is ThemeDrawTests' }
   Chk.IsTrue(StyleServices.IsSystemStyle, 'no style of the program''s');
   Chk.IsTrue(StyleServices.GetSystemColor(clBtnFace) = clBtnFace, 'a color stays');
 end;

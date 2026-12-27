@@ -18,6 +18,7 @@ uses
   BrushBitmapTests,
   ModalEventTests,
   FormMonitorTests,
+  ThemeDrawTests,
   GridEditorTests,
   GridMovingTests;
 {$ENDREGION}
