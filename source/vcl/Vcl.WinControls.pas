@@ -342,6 +342,8 @@ type
     procedure SetShowHint(AValue: Boolean);
     function GetControlStyle: TControlStyle;
     procedure SetControlStyle(AValue: TControlStyle);
+    function GetFont: TFont;
+    procedure SetFont(AValue: TFont);
     function GetAction: TBasicAction;
     procedure SetAction(AValue: TBasicAction);
     function GetActionLink: TBasicActionLink;
@@ -456,10 +458,11 @@ type
     property AlignWithMargins: Boolean read GetAlignWithMargins write SetAlignWithMargins;
     { an SC control's margins; another control's are a scratch object (ignored) }
     function Margins: TMargins;
-    { the same for Padding, Constraints and Font }
+    { the same for Padding and Constraints }
     function Padding: TPadding;
     function Constraints: TSizeConstraints;
-    function Font: TFont;
+    { an SC control's font, and a form's; another control's is a scratch object (ignored) }
+    property Font: TFont read GetFont write SetFont;
     { VCL's background brush: its color is the control's Color }
     function Brush: Vcl.Graphics.TBrush;
     { AControl is this control or sits inside it }
@@ -1708,13 +1711,25 @@ begin
   Result := ScratchConstraints;
 end;
 
-function TControlHelper.Font: TFont;
+function TControlHelper.GetFont: TFont;
 begin
   if Self is TCustomWinControl then
     Exit(TCustomWinControl(Self).Font);
+  { a form's own, as above: until 2026-12-27 every form's Font was the one scratch object }
+  if Self is Vcl.Base.Forms.TForm then
+  begin
+    var Own := FontForChildren;
+    if Own is TFont then
+      Exit(TFont(Own));
+  end;
   if not Assigned(ScratchFont) then
     ScratchFont := TFont.Create;
   Result := ScratchFont;
+end;
+
+procedure TControlHelper.SetFont(AValue: TFont);
+begin
+  GetFont.Assign(AValue);
 end;
 
 function TControlHelper.Brush: Vcl.Graphics.TBrush;

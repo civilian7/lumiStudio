@@ -227,6 +227,9 @@ Reading `Handle` of any `Canvas` puts its changed font, brush and pen on the dev
   underline, is `BorderLine`.
 - **`ParentColor` and `ParentFont`** are protected members of `TControl`, so a control of your own can publish them. A control
   directly on `TControl` has no color or font of its own and looks as its parent does with either value.
+- **`ParentFont` and `ParentColor` set to True** take the parent's font and color, the form's too, and follow them. The controls
+  here begin with a font of their own and the theme's colors, so a form's new `Font` reaches only those with `ParentFont`
+  set. The color of a form is the background its style sheet gives it.
 - **What the parent paints:** `StyleServices.DrawParentBackground` with the control's `Handle` draws what the controls behind it
   paint, with their pictures. Other controls lying on them are left out.
 - **Speed buttons:** `Margin` is counted from the edge the picture is at and `Spacing` lies between picture and caption. With

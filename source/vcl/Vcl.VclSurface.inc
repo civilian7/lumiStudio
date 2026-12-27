@@ -60,6 +60,11 @@
     FColor: TColor;
     FParentFont: Boolean;
     FParentColor: Boolean;
+    { ParentFont, ParentColor were set to True, not only born so: the parent's is taken, and each time it changes. The
+      controls here are born with ParentColor True and the theme's look, which has to stay }
+    FFollowsFont: Boolean;
+    FFollowsColor: Boolean;
+    FTakingFont: Boolean;
     FControlStyle: TControlStyle;
     FControlState: TControlState;
     FShowHint: Boolean;
@@ -110,10 +115,6 @@
     procedure FontChanged(Sender: TObject);
     procedure SetFont(AValue: TFont);
     procedure SetColor(AValue: TColor);
-    function GetParentColor: Boolean; override;
-    function GetParentFont: Boolean; override;
-    procedure SetParentFont(AValue: Boolean); override;
-    procedure SetParentColor(AValue: Boolean); override;
     procedure SetParentShowHint(AValue: Boolean);
     procedure SetShowHint(AValue: Boolean);
     function IsShowHintStored: Boolean;
@@ -303,6 +304,10 @@
     { True: the class paints in VCL's Paint with GDI on Canvas (a port of a VCL
       control that drew on its own window) - the base paints it through a bitmap }
     function PaintsWithGdi: Boolean; virtual;
+    function GetParentColor: Boolean; override;
+    function GetParentFont: Boolean; override;
+    procedure SetParentFont(AValue: Boolean); override;
+    procedure SetParentColor(AValue: Boolean); override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); overload; virtual;
     { VCL's two-argument form (a ported control overrides it): the three-argument one calls it }
     procedure ChangeScale(M, D: Integer); overload; virtual;
@@ -369,6 +374,10 @@
     property Font: TFont read FFont write SetFont;
     property ShowHint: Boolean read HintShown write SetShowHint stored IsShowHintStored;
     function HintShown: Boolean; override;
+    function FontForChildren: TPersistent; override;
+    function ColorForChildren: System.UITypes.TColor; override;
+    procedure ParentFontChanged; override;
+    procedure ParentColorChanged; override;
     property DoubleBuffered: Boolean read FDoubleBuffered write FDoubleBuffered;
     { right-to-left reading (data: the platform lays out left to right); public, as Delphi's }
     property BiDiMode: TBiDiMode read FBiDiMode write FBiDiMode default bdLeftToRight;
@@ -753,9 +762,14 @@ end;
 
 procedure CONTROL_SURFACE_CLASS.FontChanged(Sender: TObject);
 begin
-  FParentFont := False;
+  if not FTakingFont then
+  begin
+    FParentFont := False;
+    FFollowsFont := False;
+  end;
   Perform(CM_FONTCHANGED, 0, 0);
   Invalidate;
+  TellChildrenFont;
 end;
 
 procedure CONTROL_SURFACE_CLASS.SetFont(AValue: TFont);
@@ -769,8 +783,10 @@ begin
   begin
     FColor := AValue;
     FParentColor := False;
+    FFollowsColor := False;
     Perform(CM_COLORCHANGED, 0, 0);
     Invalidate;
+    TellChildrenColor;
   end;
 end;
 
@@ -786,15 +802,54 @@ end;
 
 procedure CONTROL_SURFACE_CLASS.SetParentFont(AValue: Boolean);
 begin
-  if FParentFont <> AValue then
-  begin
-    FParentFont := AValue;
-    if AValue and (Parent is TCustomWinControl) then
-    begin
-      FFont.Assign(TCustomWinControl(Parent).Font);
-      FParentFont := True;
-    end;
+  FParentFont := AValue;
+  FFollowsFont := AValue;
+  if AValue then
+    ParentFontChanged;
+end;
+
+{ the font itself, not what the style sheet makes of it: that is applied to the control as to its parent }
+procedure CONTROL_SURFACE_CLASS.ParentFontChanged;
+begin
+  if not FFollowsFont or not Assigned(Parent) then
+    Exit;
+  var Source := Parent.FontForChildren;
+  if not (Source is TFont) then
+    Exit;
+  FTakingFont := True;
+  try
+    FFont.Assign(Source);
+  finally
+    FTakingFont := False;
   end;
+end;
+
+function CONTROL_SURFACE_CLASS.FontForChildren: TPersistent;
+begin
+  Result := FFont;
+end;
+
+function CONTROL_SURFACE_CLASS.ColorForChildren: System.UITypes.TColor;
+begin
+{$IFDEF CONTROL_SURFACE_FORM}
+  { a form is painted with its style sheet's background; its Color shows only without one }
+  Result := inherited ColorForChildren;
+  if Result = clNone then
+{$ENDIF}
+    Result := FColor;
+end;
+
+procedure CONTROL_SURFACE_CLASS.ParentColorChanged;
+begin
+  if not FFollowsColor or not Assigned(Parent) then
+    Exit;
+  var ParentsColor := Parent.ColorForChildren;
+  if (ParentsColor = clNone) or (ParentsColor = FColor) then
+    Exit;
+  FColor := ParentsColor;
+  Perform(CM_COLORCHANGED, 0, 0);
+  Invalidate;
+  TellChildrenColor;
 end;
 
 function CONTROL_SURFACE_CLASS.HintShown: Boolean;
@@ -823,15 +878,10 @@ end;
 
 procedure CONTROL_SURFACE_CLASS.SetParentColor(AValue: Boolean);
 begin
-  if FParentColor <> AValue then
-  begin
-    FParentColor := AValue;
-    if AValue and (Parent is TCustomWinControl) then
-    begin
-      FColor := TCustomWinControl(Parent).Color;
-      Invalidate;
-    end;
-  end;
+  FParentColor := AValue;
+  FFollowsColor := AValue;
+  if AValue then
+    ParentColorChanged;
 end;
 
 procedure CONTROL_SURFACE_CLASS.MouseButtonDown(AButton: TMouseButton; X, Y: Single; AShift: TShiftState);
