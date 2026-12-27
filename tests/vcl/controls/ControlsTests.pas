@@ -56,6 +56,9 @@ uses
   Vcl.CheckGroup,
   Vcl.GridStyleRules,
   Vcl.Labels,
+  Vcl.Chip,
+  Vcl.Knob,
+  Vcl.InfoBar,
   Vcl.Edit,
   Vcl.GridPanel,
   Vcl.OtpInput,
@@ -337,6 +340,8 @@ type
     { what an application had written for itself (2026-12-25) }
     procedure Grid_ComboPickCommitsAtOnce;
     procedure Grid_ChecksRememberedByKey;
+    { CM_TEXTCHANGED answered without inherited, as old components do: the caption is still theirs }
+    procedure Caption_KnownWithoutTheMessage;
     procedure Print_SavesAPdfWithoutADialog;
     procedure Dialog_ValidatesBeforeItAccepts;
     { a part's own Hint is its tooltip (2026-12-25) }
@@ -9374,6 +9379,99 @@ begin
     List.SetItems([]);
     List.ShowAt(Host, Point(220, 240), 260);
     Chk.IsFalse(List.Visible, 'nothing to show');
+  finally
+    Host.Free;
+  end;
+end;
+
+type
+  TQuietLabel = class(TLabel)
+  private
+    procedure CMTextChanged(var Message: TMessage); message CM_TEXTCHANGED;
+  public
+    Seen: string;
+  end;
+
+  TQuietLinkLabel = class(TLinkLabel)
+  private
+    procedure CMTextChanged(var Message: TMessage); message CM_TEXTCHANGED;
+  public
+    Seen: string;
+  end;
+
+  { takes CM_TEXTCHANGED for itself: the control does not hear of it }
+  TTextSwallower = class
+  public
+    Taken: Integer;
+    Rest: TWndMethod;
+    procedure Take(var Message: TMessage);
+  end;
+
+procedure TQuietLabel.CMTextChanged(var Message: TMessage);
+begin
+  Seen := GetLabelText;
+end;
+
+procedure TQuietLinkLabel.CMTextChanged(var Message: TMessage);
+begin
+  Seen := UIAName;
+end;
+
+procedure TTextSwallower.Take(var Message: TMessage);
+begin
+  if Message.Msg = CM_TEXTCHANGED then
+    Inc(Taken)
+  else
+    Rest(Message);
+end;
+
+procedure TControlsTests.Caption_KnownWithoutTheMessage;
+const
+  Classes: array[0..10] of TControlClass = (TButton, TSpeedButton, TIconButton, TCheckBox, TRadioButton, TGroupBox,
+    TDivider, TChip, TKnob, TInfoBar, TLabel);
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Loud := TLabel.Create(Host);
+    Loud.Parent := Host;
+    var Quiet := TQuietLabel.Create(Host);
+    Quiet.Parent := Host;
+    for var Text in ['One', 'Two and a good deal longer'] do
+    begin
+      Loud.Caption := Text;
+      Quiet.Caption := Text;
+      Chk.AreEqual(Text, Quiet.Seen, 'in the message');
+      Chk.AreEqual(Text, Quiet.GetLabelText, 'after it');
+    end;
+    { the next time it is measured }
+    Loud.Font.Size := 20;
+    Quiet.Font.Size := 20;
+    Chk.AreEqual(Loud.Width, Quiet.Width, 'measured with its text');
+
+    var Link := TQuietLinkLabel.Create(Host);
+    Link.Parent := Host;
+    Link.Caption := 'One';
+    Link.Caption := 'Two';
+    Chk.AreEqual('Two', Link.Seen, 'a label with a window');
+
+    for var ControlClass in Classes do
+    begin
+      var Control := ControlClass.Create(Host);
+      Control.Parent := Host;
+      var Swallower := autofree TTextSwallower.Create;
+      Swallower.Rest := Control.WindowProc;
+      Control.WindowProc := Swallower.Take;
+      try
+        SetStrProp(Control, if IsPublishedProp(Control, 'Caption') then 'Caption' else 'Text', 'Shown text');
+      finally
+        Control.WindowProc := Swallower.Rest;
+      end;
+      Chk.AreEqual(1, Swallower.Taken, Control.ClassName + ' was not told');
+      var Accessible: IAccessibleControl;
+      Chk.IsTrue(Supports(Control, IAccessibleControl, Accessible), Control.ClassName);
+      Chk.IsTrue((Accessible.UIAName = 'Shown text') or (Accessible.UIAValue = 'Shown text'),
+        Control.ClassName + ': ' + Accessible.UIAName);
+    end;
   finally
     Host.Free;
   end;

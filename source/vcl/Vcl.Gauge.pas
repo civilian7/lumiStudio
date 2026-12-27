@@ -144,8 +144,6 @@ type
     FAnimationMs: Integer;
     FCapColor: TColor;
     FCapRadius: Integer;
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <c>CMTextChanged</c> 뿐. }
-    FCaption: string;
     FCaptionOffset: Integer;
     FCaptionPosition: TGaugeTextPos;
     FFace: TGaugeFace;
@@ -740,7 +738,7 @@ end;
 
 function TGauge.UIAName: string;
 begin
-  Result := FCaption;
+  Result := Caption;
 
   if Result = '' then
   begin
@@ -1283,7 +1281,7 @@ end;
 
 procedure TGauge.PaintTexts;
 begin
-  if not FShowValue and (FCaption = '') then
+  if not FShowValue and (Caption = '') then
   begin
     Exit;
   end;
@@ -1348,12 +1346,12 @@ begin
     D2D.DrawText(LTxt, LCX - Round(LTs.cx / 2), LBaseY, LValueC);
   end;
 
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     D2D.SetFont(Font.Name, Font.Size);
-    var LCs := D2D.MeasureText(FCaption);
+    var LCs := D2D.MeasureText(Caption);
 
-    D2D.DrawText(FCaption, LCX - Round(LCs.cx / 2),
+    D2D.DrawText(Caption, LCX - Round(LCs.cx / 2),
       TextBlockTop(LDial, ResolveTextPos(FCaptionPosition, False), FCaptionOffset, LCs.cy),
       Theme('chart.label'));
   end;
@@ -1544,7 +1542,6 @@ procedure TGauge.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   Invalidate;
 end;
 

@@ -51,8 +51,6 @@ type
   /// <summary>마법사의 한 단계. 자식 컨트롤을 올려 화면을 구성합니다.</summary>
   TWizardPage = class(TCustomControl)
   private
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <c>CMTextChanged</c> 뿐. }
-    FCaption: string;
     FDescription: string;
     FIconName: string;
     FPageVisible: Boolean;
@@ -395,7 +393,6 @@ procedure TWizardPage.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
 
   if Assigned(FWizard) then
   begin

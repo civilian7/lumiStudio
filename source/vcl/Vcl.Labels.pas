@@ -64,8 +64,6 @@ type
   ///   (일반 라벨: 부모 배경이 비치는 진짜 투명)이 갈리는데, Delphi 는 단일 상속이라 두 갈래가
   ///   조상을 공유할 수 없다. 같은 이유로 <c>TBorderedControl</c>/<c>TBorderedGraphicControl</c>
   ///   도 쌍으로 존재한다 — 그 선례를 따른다.
-  ///   <para>필드를 <c>protected</c> 로 두는 것은 의도한 것이다. 자손(라벨 본체)이 렌더·측정에서
-  ///   캡션을 자주 만지는데, 프로퍼티 경유로 바꾸면 얻는 것 없이 코드만 길어진다.</para>
   /// </remarks>
   TCustomWindowedLabel = class(TCustomControl)
   protected
@@ -73,11 +71,6 @@ type
     FAutoSize: Boolean;
     { SetBounds 가 AdjustBounds 를 부르는 중 — AdjustBounds 의 SetBounds 가 되돌아오지 않게. }
     FAutoSizing: Boolean;
-    { 주의: <c>Caption</c> 의 <b>캐시</b>다 — 여기에 직접 쓰지 마라(자손도 마찬가지다).
-      값의 주인은 <c>TControl.Caption</c> 이고 갱신은 <see cref="CMTextChanged"/> 한
-      곳뿐이다. 창이 있는 컨트롤은 <c>Caption</c> 읽기가 <c>WM_GETTEXT</c> 왕복이라,
-      렌더·측정이 이 캐시를 읽는다. }
-    FCaption: string;
     FLangKey: string;
 
     procedure SetAlignment(AValue: TAlignment); virtual;
@@ -86,7 +79,7 @@ type
 
     /// <summary>글꼴이 바뀌면 <see cref="AutoSize"/> 폭을 다시 잰다.</summary>
     procedure CMFontChanged(var AMsg: TMessage); message CM_FONTCHANGED;
-    /// <summary>캡션이 바뀌면 캐시를 다시 뜨고 자동 크기·그림을 되맞춘다.</summary>
+    /// <summary>캡션이 바뀌면 자동 크기·그림을 되맞춘다.</summary>
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
 
     procedure StyleTextChanged; override;
@@ -175,8 +168,6 @@ type
     FAutoSizePending: Boolean;
     { AuthoredStyleGeneration of the last measure: the application's CSS may set another font }
     FMeasuredStyles: Integer;
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <see cref="CMTextChanged"/> 뿐. }
-    FCaption: string;
     FLangKey: string;
 
     procedure SetAlignment(AValue: TAlignment); virtual;
@@ -185,7 +176,7 @@ type
 
     /// <summary>글꼴이 바뀌면 <see cref="AutoSize"/> 크기를 다시 잰다.</summary>
     procedure CMFontChanged(var AMsg: TMessage); message CM_FONTCHANGED;
-    /// <summary>캡션이 바뀌면 캐시를 다시 뜨고 자동 크기·그림을 되맞춘다.</summary>
+    /// <summary>캡션이 바뀌면 자동 크기·그림을 되맞춘다.</summary>
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
 
     procedure StyleTextChanged; override;
@@ -815,7 +806,7 @@ end;
 
 function TCustomWindowedLabel.MeasureCaption: string;
 begin
-  Result := FCaption;
+  Result := Caption;
 end;
 
 procedure TCustomWindowedLabel.StyleTextChanged;
@@ -830,7 +821,7 @@ end;
 
 procedure TCustomWindowedLabel.AdjustBounds;
 begin
-  if not FAutoSize or (FCaption = '') then
+  if not FAutoSize or (Caption = '') then
   begin
     Exit;
   end;
@@ -922,7 +913,6 @@ procedure TCustomWindowedLabel.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   if FAutoSize then
   begin
     AdjustBounds;
@@ -986,7 +976,7 @@ end;
 
 function TCustomGraphicLabel.MeasureCaption: string;
 begin
-  Result := FCaption;
+  Result := Caption;
 end;
 
 procedure TCustomGraphicLabel.StyleTextChanged;
@@ -1103,7 +1093,6 @@ procedure TCustomGraphicLabel.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   if FAutoSize then
   begin
     AdjustBounds;
@@ -1198,7 +1187,7 @@ begin
     Exit;
   end;
 
-  if not IsAccel(AMsg.CharCode, FCaption) then
+  if not IsAccel(AMsg.CharCode, Caption) then
   begin
     inherited;
     Exit;
@@ -1840,7 +1829,7 @@ end;
 
 function TCustomLabel.GetLabelText: string;
 begin
-  Result := FCaption;
+  Result := Caption;
 end;
 
 function TCustomLabel.ShownTextColor(out AColor: TColor): Boolean;
@@ -2202,7 +2191,7 @@ begin
   var LTextCol := StyleTextColor(LStyle, LColor, LDraw);
   if LDraw then
   begin
-    D2D.DrawTextRect(ClientRect, FCaption, FAlignment, LTextCol);
+    D2D.DrawTextRect(ClientRect, Caption, FAlignment, LTextCol);
   end;
 
   { 포커스 — 버튼과 같은 표시(글자색 점선). 탭으로 닿게 해 놓고 표시가 없으면
@@ -2269,7 +2258,7 @@ end;
 
 function TCustomLinkLabel.UIAName: string;
 begin
-  Result := FCaption;
+  Result := Caption;
 
   if Result = '' then
   begin

@@ -61,8 +61,6 @@ type
   /// </summary>
   TCustomPanel = class(TCustomContainer)
   private
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <see cref="CMTextChanged"/> 뿐. }
-    FCaption: string;
     FCaptionAlignment: TAlignment;
     FCaptionLayout: TPanelCaptionLayout;
     FUseThemeColor: Boolean;
@@ -274,7 +272,7 @@ begin
   DrawContainerFrame(D2D);
 
   { 캡션 텍스트 }
-  if FShowCaption and (FCaption <> '') then
+  if FShowCaption and (Caption <> '') then
   begin
     var LStyle := ResolvedStyle(ssNormal);
 
@@ -312,7 +310,7 @@ begin
       if FCaptionLayout in [pclTop, pclBottom] then
       begin
         var LBandPad := MulDiv(4, CurrentPPI, 96);
-        var LBandH := D2D.TextHeight(FCaption) + LBandPad * 2;
+        var LBandH := D2D.TextHeight(Caption) + LBandPad * 2;
 
         if FCaptionLayout = pclTop then
         begin
@@ -324,7 +322,7 @@ begin
         end;
       end;
 
-      D2D.DrawTextRect(LTextRect, FCaption, FCaptionAlignment, LCaptionColor, 1.0, LPad);
+      D2D.DrawTextRect(LTextRect, Caption, FCaptionAlignment, LCaptionColor, 1.0, LPad);
     end;
   end;
 
@@ -338,7 +336,6 @@ procedure TCustomPanel.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   Invalidate;
 end;
 
@@ -347,7 +344,7 @@ begin
   if FShowCaption <> AValue then
   begin
     FShowCaption := AValue;
-    if FCaption <> '' then
+    if Caption <> '' then
     begin
       Invalidate;
     end;
@@ -379,7 +376,7 @@ begin
   if FCaptionLayout <> AValue then
   begin
     FCaptionLayout := AValue;
-    if FCaption <> '' then
+    if Caption <> '' then
     begin
       Invalidate;
     end;
@@ -391,7 +388,7 @@ begin
   if FCaptionAlignment <> AValue then
   begin
     FCaptionAlignment := AValue;
-    if FCaption <> '' then
+    if Caption <> '' then
     begin
       Invalidate;
     end;

@@ -253,8 +253,6 @@ type
   /// </summary>
   TPageTabSheet = class(TCustomControl, ITabDocument)
   private
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <c>CMTextChanged</c> 뿐. }
-    FCaption: string;
     FCachedWidth: Integer;
     FColorTag: TColor;
     FTabColor: TColor;
@@ -2055,7 +2053,6 @@ constructor TPageTabSheet.Create(AOwner: TComponent);
 begin
   inherited;
   ControlStyle := ControlStyle + [csAcceptsControls, csOpaque];
-  FCaption := '';
   FColorTag := clNone;
   FTabColor := clNone;
   FImageIndex := -1;
@@ -2078,7 +2075,6 @@ procedure TPageTabSheet.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   FCachedWidth := 0;
   if FPageControl <> nil then
   begin
@@ -2469,7 +2465,7 @@ end;
 
 function TPageTabSheet.GetTitle: string;
 begin
-  Result := FCaption;
+  Result := Caption;
 end;
 
 function TPageTabSheet.GetTabId: string;

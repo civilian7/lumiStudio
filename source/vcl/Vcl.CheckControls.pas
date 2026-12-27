@@ -35,10 +35,6 @@ type
     FAllowGrayed: Boolean;
     FAlignment: TLeftRight;
     FWordWrap: Boolean;
-    { 주의: <c>Caption</c> 의 <b>캐시</b>다 — 여기에 직접 쓰지 마라. 값의 주인은
-      <c>TControl.Caption</c> 이고 갱신은 <see cref="CMTextChanged"/> 한 곳뿐이다.
-      그리기 경로가 프레임마다 <c>WM_GETTEXT</c> 왕복을 하지 않게 두는 것이 전부다. }
-    FCaption: string;
     FFocusBorder: TBorder;
     FLangKey: string;
     FState: TCheckBoxState;
@@ -228,8 +224,6 @@ type
   [ComponentPlatforms(pfidWindows)]
   TRadioButton = class(TButtonControl, IAccessibleControl)
   private
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <see cref="CMTextChanged"/> 뿐. }
-    FCaption: string;
     FChecked: Boolean;
     FAlignment: TLeftRight;
     FWordWrap: Boolean;
@@ -390,8 +384,6 @@ type
   TCustomGroupBox = class(TCustomControl, IAccessibleControl)
   private
     FBorder: TBorder;
-    { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <see cref="CMTextChanged"/> 뿐. }
-    FCaption: string;
     FCaptionAlignment: TAlignment;
     FCaptionHeight: Integer;
     FContentPadding: TPadding;
@@ -647,7 +639,7 @@ const
 
 function TCustomCheckBox.TextBaseline: Single;
 begin
-  if FCaption = '' then
+  if Caption = '' then
   begin
     Exit(inherited TextBaseline);
   end;
@@ -664,11 +656,11 @@ begin
   end;
 
   Result := MulDiv(Result, FCurrentPPI, 96);
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     { 가속키 표시는 그려지지 않는다. 한 픽셀은 잰 폭과 그린 폭의 반올림 차이다. }
     var LPosition: Integer;
-    Result := Result + MulDiv(CHK_TEXT_GAP + 2 * CAPTION_PAD, FCurrentPPI, 96) + D2DMeasureTextWidth(Font, StripAccelerator(FCaption, LPosition), CurrentPPI) + 1;
+    Result := Result + MulDiv(CHK_TEXT_GAP + 2 * CAPTION_PAD, FCurrentPPI, 96) + D2DMeasureTextWidth(Font, StripAccelerator(Caption, LPosition), CurrentPPI) + 1;
   end;
 end;
 
@@ -763,7 +755,6 @@ procedure TCustomCheckBox.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   Invalidate;
 end;
 
@@ -931,7 +922,7 @@ begin
   TGlyphs.DrawCheckBox(D2D, LBoxRect, LGlyphState, Hot, Enabled, FCurrentPPI);
 
   { 캡션 텍스트 — 폰트/색 스타일 적용(미지정 시 기존 유지) }
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     StyleApplyFont(LStyle);
     LTextRect := if FAlignment = taLeftJustify then Rect(0, 0, Width - LBox - LGap, Height) else Rect(LBox + LGap, 0, Width, Height);
@@ -940,7 +931,7 @@ begin
     var LTextCol := StyleTextColor(LStyle, Theme('text'), LTextDraw);
     if LTextDraw then
     begin
-      D2D.DrawTextRect(LTextRect, FCaption, taLeftJustify, LTextCol, 1.0, 4, not FWordWrap);
+      D2D.DrawTextRect(LTextRect, Caption, taLeftJustify, LTextCol, 1.0, 4, not FWordWrap);
     end;
   end;
 
@@ -962,7 +953,7 @@ begin
     LFbR := MulDiv(FFocusBorder.CornerRadius, FCurrentPPI, 96);
   end;
 
-    if FCaption <> '' then
+    if Caption <> '' then
     begin
       var LFocusRect := if FAlignment = taLeftJustify then Rect(1, 1, Width - LBox - LGap + 2, Height - 1) else Rect(LBox + LGap - 2, 1, Width - 1, Height - 1);
       { 주의: 기본(실선 1px)이면 가는 점선 초점 사각으로 그린다 — 키보드로 옮겨 다닐 때 "여기"임을 알리는
@@ -1014,7 +1005,7 @@ begin
 
   if FRequired and not Checked then
   begin
-    var LName := StringReplace(FCaption, '&', '', [rfReplaceAll]);
+    var LName := StringReplace(Caption, '&', '', [rfReplaceAll]);
     if LName = '' then
     begin
       LName := Name;
@@ -1062,7 +1053,7 @@ end;
 
 function TCustomCheckBox.UIAName: string;
 begin
-  Result := UIACaptionName(FCaption);
+  Result := UIACaptionName(Caption);
 end;
 
 function TCustomCheckBox.UIAValue: string;
@@ -1189,7 +1180,7 @@ const
 {$REGION 'TRadioButton'}
 function TRadioButton.TextBaseline: Single;
 begin
-  if FCaption = '' then
+  if Caption = '' then
   begin
     Exit(inherited TextBaseline);
   end;
@@ -1206,11 +1197,11 @@ begin
   end;
 
   Result := MulDiv(Result, FCurrentPPI, 96);
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     { 가속키 표시는 그려지지 않는다. 한 픽셀은 잰 폭과 그린 폭의 반올림 차이다. }
     var LPosition: Integer;
-    Result := Result + MulDiv(RB_TEXT_GAP + 2 * CAPTION_PAD, FCurrentPPI, 96) + D2DMeasureTextWidth(Font, StripAccelerator(FCaption, LPosition), CurrentPPI) + 1;
+    Result := Result + MulDiv(RB_TEXT_GAP + 2 * CAPTION_PAD, FCurrentPPI, 96) + D2DMeasureTextWidth(Font, StripAccelerator(Caption, LPosition), CurrentPPI) + 1;
   end;
 end;
 
@@ -1309,7 +1300,6 @@ procedure TRadioButton.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   Invalidate;
 end;
 
@@ -1442,7 +1432,7 @@ begin
     FChecked, Hot, Enabled, FCurrentPPI);
 
   { 캡션 텍스트 — 폰트/색 스타일 적용(미지정 시 기존 유지) }
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     StyleApplyFont(LStyle);
     LTextRect := if FAlignment = taLeftJustify then Rect(0, 0, Width - LCircle - LGap, Height) else Rect(LCircle + LGap, 0, Width, Height);
@@ -1451,7 +1441,7 @@ begin
     var LTextCol := StyleTextColor(LStyle, Theme('text'), LTextDraw);
     if LTextDraw then
     begin
-      D2D.DrawTextRect(LTextRect, FCaption, taLeftJustify, LTextCol, 1.0, 4, not FWordWrap);
+      D2D.DrawTextRect(LTextRect, Caption, taLeftJustify, LTextCol, 1.0, 4, not FWordWrap);
     end;
   end;
 
@@ -1580,7 +1570,7 @@ end;
 
 function TRadioButton.UIAName: string;
 begin
-  Result := UIACaptionName(FCaption);
+  Result := UIACaptionName(Caption);
 end;
 
 function TRadioButton.UIAValue: string;
@@ -1766,7 +1756,7 @@ begin
     들어가므로 통째로 비우는 것이 맞다. }
   var LBand := FCaptionHeight;
 
-  if (FTitleStyle = gtsNone) or (FCaption = '') then
+  if (FTitleStyle = gtsNone) or (Caption = '') then
   begin
     LBand := 0;
   end
@@ -1864,7 +1854,7 @@ begin
   end;
 
   { 캡션 텍스트 — 폰트/색 스타일 적용 후 공통 렌더러로 }
-  if FCaption <> '' then
+  if Caption <> '' then
   begin
     StyleApplyFont(LStyle);
 
@@ -1881,7 +1871,7 @@ end;
 function TCustomGroupBox.TitleParams: TGroupTitleParams;
 begin
   Result := Default(TGroupTitleParams);
-  Result.Text := FCaption;
+  Result.Text := Caption;
   Result.Style := FTitleStyle;
   Result.Alignment := FCaptionAlignment;
 
@@ -2005,7 +1995,6 @@ procedure TCustomGroupBox.CMTextChanged(var AMsg: TMessage);
 begin
   inherited;
 
-  FCaption := Caption;
   Invalidate;
 end;
 
