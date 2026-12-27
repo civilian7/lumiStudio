@@ -211,6 +211,7 @@ type
     /// </summary>
     procedure DoDrillThrough(const ACell: TPivotCellRef; const ARowIndexes: TArray<Integer>); virtual;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    function  ArrowKeysMoveSelection: Boolean; override;
     /// <summary>
     ///   축 레벨을 행 헤더 안의 화면 열(0-based)로 매핑한다. 압축(Compact) 형식에서는
     ///   모든 레벨이 한 열을 공유하므로 항상 0 이다. 개요(Outline)·테이블(Tabular) 형식을
@@ -1109,11 +1110,23 @@ begin
   Result := (AY >= 0) and (AY < ClientHeight) and (Abs(AX - FRowHeaderWidth) <= LTolerance);
 end;
 
+function TPivotGrid.ArrowKeysMoveSelection: Boolean;
+begin
+  // 이 키들은 현재 칸을 옮긴다 — 아니면 스크롤 기반이 먼저 화면을 굴리는 데 쓴다.
+  Result := True;
+end;
+
 procedure TPivotGrid.KeyDown(var Key: Word; Shift: TShiftState);
 begin
-  { 화살표·PageUp/Down·Home/End·Enter 는 여기서 전부 소비한다(Key := 0) — 그렇지 않으면
-    TScrollControl.KeyDown(베이스)이 같은 키를 뷰포트 스크롤로 먼저 가로챈다. 우리가
-    다루지 않는 키(Tab 등)만 else 절에서 inherited 로 넘긴다. }
+  { 앱의 OnKeyDown 이 먼저다(TCustomGrid.KeyDown 과 같다). }
+  var LHadFocus := Focused;
+  inherited;
+
+  if (Key = 0) or (LHadFocus and not Focused) then
+  begin
+    Exit;
+  end;
+
   case Key of
     VK_UP:
       begin
@@ -1160,10 +1173,6 @@ begin
         ToggleSelectedRow;
         Key := 0;
       end;
-  else
-    begin
-      inherited;
-    end;
   end;
 end;
 

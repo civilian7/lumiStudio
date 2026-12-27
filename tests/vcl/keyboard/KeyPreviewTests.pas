@@ -752,8 +752,7 @@ begin
   FMoving := movNot;
   FTaken := [];
   Press(VK_RETURN);
-  Chk.IsTrue(Pos('form down 13 form press 13 field down 13 ', FLog) = 1, 'left to the grid: ' + FLog);
-  Chk.AreEqual(1, Length(FLog.Split(['form press 13'])) - 1, 'told once');
+  Chk.AreEqual('form down 13 form press 13 field down 13 form up 13 ', FLog, 'left to the grid, each told once');
 end;
 
 procedure TKeyPreviewTests.Korean_CharacterOnce;

@@ -50,7 +50,9 @@ type
     procedure SetDataSource(AValue: TDataSource);
     procedure SetDbOptions(AValue: TDBGridOptions);
   protected
-    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure TakeGridKey(var Key: Word; Shift: TShiftState); override;
+    { dgEditing 을 끈 그리드에서 편집기가 열리면 친 것이 어디에도 들어가지 않는다 }
+    function CanEdit: Boolean; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
@@ -126,7 +128,9 @@ type
     procedure SetDataSource(AValue: TDataSource);
     procedure SetDbOptions(AValue: TDBGridOptions);
   protected
-    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure TakeGridKey(var Key: Word; Shift: TShiftState); override;
+    { dgEditing 을 끈 그리드에서 편집기가 열리면 친 것이 어디에도 들어가지 않는다 }
+    function CanEdit: Boolean; override;
     /// <summary>
     ///   클릭·키 입력으로 선택이 바뀐 뒤 데이터셋 커서를 그 행으로 맞춘다.
     /// </summary>
@@ -426,7 +430,12 @@ begin
   Result := FBinder.Options;
 end;
 
-procedure TDBBandGrid.KeyDown(var Key: Word; Shift: TShiftState);
+function TDBBandGrid.CanEdit: Boolean;
+begin
+  Result := (dgEditing in FBinder.Options) and inherited CanEdit;
+end;
+
+procedure TDBBandGrid.TakeGridKey(var Key: Word; Shift: TShiftState);
 begin
   if FBinder.HandleKeyDown(Key, Shift) then
   begin
@@ -585,7 +594,12 @@ begin
   Result := FBinder.Options;
 end;
 
-procedure TCustomDBGrid.KeyDown(var Key: Word; Shift: TShiftState);
+function TCustomDBGrid.CanEdit: Boolean;
+begin
+  Result := (dgEditing in FBinder.Options) and inherited CanEdit;
+end;
+
+procedure TCustomDBGrid.TakeGridKey(var Key: Word; Shift: TShiftState);
 begin
   if FBinder.HandleKeyDown(Key, Shift) then
   begin

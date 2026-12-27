@@ -192,6 +192,10 @@ A key goes through these in order, and ends at the first that uses it:
 - **Esc in a modal form:** the form closes when no handler of a form with `KeyPreview` makes Esc 0 (`#0`). Esc that closes an open
   list is not told to the form.
 - **Memo, code editor, grid:** Enter that `FormKeyPress` makes `#0` adds no line and moves no row.
+- **`OnKeyDown` of a grid** is called once for a key, before the grid uses it: `Row` is still the row the arrow leaves. A key made 0
+  ends there: the cell is not opened, the row not changed, the record not inserted or deleted. While a cell of a `TGrid` or a
+  `TDBGrid` is edited, the keys are its editor's and the grid's `OnKeyDown` is not called. With Delphi's grids it is, before the
+  text is in the cell, so an Enter that saves would save the old one. `TStringGrid` of `--adapters` calls it, as in Delphi.
 - **Forms of their own:** a main form does not see the keys of its MDI children, and no form those of a dialog shown in it.
 - **Alt:** `FormKeyDown` gets Alt+letter and F10. Made 0, the letter is no access key and the menu does not open. There is no
   `OnKeyPress` with Alt.

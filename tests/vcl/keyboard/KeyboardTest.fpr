@@ -20,6 +20,7 @@ uses
   KeyPreviewTests,
   DialogKeyTests,
   UnreadInputTests,
+  GridKeyTests,
   PopupKeyTests;
 {$ENDREGION}
 

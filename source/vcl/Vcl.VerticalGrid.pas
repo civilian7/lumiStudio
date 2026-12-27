@@ -2326,6 +2326,15 @@ end;
 
 procedure TCustomVerticalGrid.KeyDown(var Key: Word; Shift: TShiftState);
 begin
+  { 앱의 OnKeyDown 이 먼저다(TCustomGrid.KeyDown 과 같다). }
+  var LHadFocus := Focused;
+  inherited;
+
+  if (Key = 0) or (LHadFocus and not Focused) then
+  begin
+    Exit;
+  end;
+
   { 편집 중 키는 편집기가 먼저 받는다 — 여기 오는 것은 편집기 밖의 키다. }
   if (Key = Ord('C')) and (ssCtrl in Shift) then
   begin
@@ -2389,12 +2398,8 @@ begin
     begin
       Key := 0;
       BeginEdit(FRow, FRecordIndex);
-
-      Exit;
     end;
   end;
-
-  inherited;
 end;
 
 procedure TCustomVerticalGrid.MouseDown(AButton: TMouseButton; AShift: TShiftState;
