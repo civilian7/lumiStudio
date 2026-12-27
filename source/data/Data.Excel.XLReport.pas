@@ -442,7 +442,21 @@ begin
     ftLargeint:
       AObj.L[AKey] := AField.AsLargeInt;
 
-    ftFloat, ftCurrency, ftBCD, ftFMTBcd, ftExtended, ftSingle:
+    ftCurrency, ftBCD, ftFMTBcd:
+      begin
+        // JSON 의 수는 Double 로 읽힌다 — 15자리를 넘으면 글로 넘겨 끝자리를 지킨다(엔진은 글자 셀에 적는다).
+        var LValue := TXLValue.FromDecimal(AField.AsDecimal);
+        if LValue.Kind = xvDecimal then
+        begin
+          AObj.S[AKey] := LValue.Str;
+        end
+        else
+        begin
+          AObj.F[AKey] := LValue.Num;
+        end;
+      end;
+
+    ftFloat, ftExtended, ftSingle:
       AObj.F[AKey] := AField.AsFloat;
 
     ftBoolean:

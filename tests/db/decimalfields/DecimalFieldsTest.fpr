@@ -12,7 +12,11 @@ uses
   AsDecimalTests,
   SqliteNumberTests,
   PersistentFieldTests,
-  DecimalLossTests;
+  DecimalLossTests,
+  BcdVariantTests,
+  PivotDecimalTests,
+  EnableBcdTests,
+  TreeCellTests;
 {$ENDREGION}
 
 begin

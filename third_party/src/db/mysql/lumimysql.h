@@ -103,6 +103,8 @@ LUMI_API int __stdcall LumiMysql_ColumnType(HMySQLStmt AStmt, int ACol);
 LUMI_API const wchar_t* __stdcall LumiMysql_ColumnDeclType(HMySQLStmt AStmt, int ACol);
 /* The decimals of a DECIMAL/NUMERIC column of a table; -1 when it is none or what it keeps is not known. */
 LUMI_API int __stdcall LumiMysql_ColumnDecimals(HMySQLStmt AStmt, int ACol);
+/* The digits a decimal column or expression can have, 0 when the server does not say. */
+LUMI_API int __stdcall LumiMysql_ColumnPrecision(HMySQLStmt AStmt, int ACol);
 LUMI_API int64_t __stdcall LumiMysql_ColumnInt64(HMySQLStmt AStmt, int ACol);
 LUMI_API double __stdcall LumiMysql_ColumnDouble(HMySQLStmt AStmt, int ACol);
 LUMI_API const wchar_t* __stdcall LumiMysql_ColumnText(HMySQLStmt AStmt, int ACol);

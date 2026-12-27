@@ -917,6 +917,8 @@ Data.Sql.Components.SParamValueNotSet=Parameter "%s" value not set
 Data.Sql.Components.SValueBeyondField=%s: the value %s is beyond the range of a %s. Use a %s
 Data.Sql.Components.SFractionInIntegerField=%s: the value %s has a fraction and does not fit an integer field (%s). Use a TFMTBCDField
 Data.Sql.Components.SDigitsLostInSqlite=%s: the number %s has more digits than SQLite keeps in a number. Round it first, or store it as a string in a TEXT column
+Data.Sql.Components.SDigitsLostInField=%0:s: the value %1:s becomes %3:s in a %2:s. Turn on TDatabase.EnableBCD or use a TFMTBCDField
+Data.Sql.Components.SNumberTooLongForField=%s: the value %s has more than 64 digits and does not fit a TFMTBCDField. Shorten it with round in the SQL, or make it a string
 Data.Sql.Components.SQueryExecuteFailed=TQuery: query execution failed: %s
 Data.Sql.Components.SQueryFetchAllFalseParamBindingNotSupported=TQuery: FetchAll=False does not support parameter-bound SQL (Params/Macros) — provider QueryResultPaged does not accept parameter binding
 Data.Sql.Components.SQueryRefreshFailed=TQuery: refresh failed: %s

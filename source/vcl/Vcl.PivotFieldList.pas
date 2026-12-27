@@ -796,7 +796,7 @@ begin
   end;
 
   var LSrcField := LSource.Field(LSrcIndex);
-  if LSrcField.Kind in [pfkNumber, pfkCurrency] then
+  if LSrcField.Kind in [pfkNumber, pfkCurrency, pfkDecimal] then
   begin
     { 숫자·통화는 고유값 수·표본이 행/열 판단에 별 도움이 안 된다 — 힌트도 생략한다 }
     Exit;
@@ -867,7 +867,7 @@ end;
 function TPivotFieldList.DefaultAreaOf(AKind: TPivotFieldKind): TPivotArea;
 begin
   { 숫자·통화는 값 영역, 나머지는 행 영역 — 엑셀과 같은 규칙 }
-  if AKind in [pfkNumber, pfkCurrency] then
+  if AKind in [pfkNumber, pfkCurrency, pfkDecimal] then
   begin
     Result := pvaValue;
   end
@@ -1127,7 +1127,7 @@ begin
       { 숫자·통화는 값 영역으로 자동 배치되고 고유값 수가 행/열 판단에 별 도움이
         안 된다 — 프로파일 대상에서 아예 제외한다(BuildFieldHint/AvailableItemHint 도
         같은 기준으로 건너뛴다). }
-      if not (LSrcField.Kind in [pfkNumber, pfkCurrency]) then
+      if not (LSrcField.Kind in [pfkNumber, pfkCurrency, pfkDecimal]) then
       begin
         FProfileQueue.Enqueue(LSrcField.Name);
       end;

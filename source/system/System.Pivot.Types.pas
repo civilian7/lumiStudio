@@ -17,7 +17,9 @@ type
     pfkNumber,
     pfkCurrency,
     pfkDate,
-    pfkBoolean
+    pfkBoolean,
+    /// <summary>십진수(<c>ftFMTBcd</c>). 값은 십진 Variant 이고, 합계·최솟값·최댓값이 끝자리까지 정확합니다.</summary>
+    pfkDecimal
   );
 
   /// <summary>필드가 놓인 영역.</summary>

@@ -451,6 +451,9 @@ Query.FieldByName('tax').AsDecimal := (Amount * Rate).Round(2);   // the code sa
   of Oracle: an expression, but the server tells its decimals.
 - `numeric(5,-2)` of PostgreSQL and `number(5,-2)` of Oracle store 1234 as 1200. That raises too. `Field.ColumnRoundedDigits` is 2
   there, and `ColumnDecimals` 0.
+- Reading is checked too. When the digits of a `DECIMAL` or `NUMERIC` value do not fit its field, `Open` raises, with the name of
+  the field and the value. With `EnableBCD`, below, it does not. For a column or an expression whose digits are not known, only a
+  difference within four decimals raises: `1/3` never ends, and going by its last digit would raise for every query that divides.
 - For a memory data set without a `TDatabase`, turn on `DataSet.RaiseOnDecimalLoss`. It goes by the `Size` of a `TBCDField` and a
   `TFMTBCDField`.
 - When a value typed in a box raises, the text stays, and the box gets the focus back with all of it selected.
@@ -485,8 +488,69 @@ A field that cannot hold the value as it is raises, whatever the setting: a whol
 decimal.
 
 `TQuery` makes a `TFloatField` of a `NUMERIC` column. Values within a `Currency` (15 whole digits, four decimals) are read as they
-are. For a column with longer ones, add a `TFMTBCDField` in the fields editor. A `BIGINT UNSIGNED` of MySQL with a value above
+are. Longer ones are read to the last digit with `TDatabase.EnableBCD` on.
+
+```pascal
+Database.EnableBCD := True;
+Query.Open;
+Total := Query.FieldByName('total').AsDecimal;   // sum(amount): 123456789012345678.91
+```
+
+| Column | Off | On |
+|---|---|---|
+| up to 15 digits, such as `numeric(12,2)` | `TFloatField` | `TFloatField` |
+| 16 digits and more, such as `numeric(20,2)` | `TFloatField` | `TFMTBCDField` |
+| `numeric` without a size, an expression whose digits are not known (`sum`, `avg`) | `TFloatField` | `TFMTBCDField` |
+| `real`, `double` | `TFloatField` | `TFloatField` |
+| a field made in the fields editor or in code | that field | that field |
+
+- It is off at first, so that programs that exist do not change. A `TDatabase` newly put on a form in the designer starts with it
+  on, written to the form file as `EnableBCD = true`.
+- With it on, code that casts to `TFloatField(Field)` has to be changed. Read values with `AsDecimal`, `AsFloat` or `AsString`.
+- The designer's field list and its form maker go by it too.
+- Oracle does not tell the digits of `count(*)` and of a `number` column: they become a `TFMTBCDField`. Read them with `AsInteger`.
+- The name is that of `EnableBCD` in Delphi's ADO data sets. There it is on from the start and makes a `TBCDField`, which has four
+  decimals.
+- With an older driver DLL the digits are not known, and short columns become a `TFMTBCDField` too. The values are exact.
+
+To change one column only, add a `TFMTBCDField` in the fields editor. A `BIGINT UNSIGNED` of MySQL with a value above
 9223372036854775807, the largest `Int64`, raises an error that says so too; with a `TFMTBCDField` for the column it is read.
 
 SQLite has no decimal type. A whole number that fits 64 bits is stored as it is; a fraction with more than 15 digits becomes a
 real number and loses its last ones. `RaiseOnDecimalLoss` tells that too. Store such values with `AsString` in a `TEXT` column.
+
+### Calculating with the value of a decimal field
+
+The `Value` of a `TFMTBCDField` is a `Variant` with a decimal in it. Calculating with it loses no digits. `AsDecimal` is the better
+way when the type should be plain in the code.
+
+```pascal
+Query['total'] := 2 * Query['total'] + 1;
+Total := Query.FieldByName('total').AsDecimal * 2 + 1;   // TDecimal
+```
+
+| Expression | Result |
+|---|---|
+| `+` `-` `*` `/` with a whole number, a `Currency`, a `Double` or a text that is a number, on either side | decimal |
+| with `Null` | `Null` |
+| with a date | date |
+| `div` `mod` `and` `or` `xor` `not` `shl` `shr` | `Int64` |
+| `-Value` | decimal |
+| with a `TDecimal` | does not compile: read the field with `AsDecimal` |
+
+- A `Double` counts as it is shown, with 15 digits: 1.1 is 1.1.
+- A division goes to 64 digits and is rounded there. Dividing by 0 raises an `EBCDException`; it is not infinity, as with a
+  `Double`.
+- Assigned to a whole number variable it is rounded as a `Double` is, a half to the even number: 1.5 is 2, 2.5 is 2 as well, -1.5
+  is -2. Use `AsDecimal.Round` to round a half up. A number that does not fit the `Integer` or `Int64` raises.
+- `VarIsNumeric` is True, `VarIsFloat` False.
+
+### Digits in Excel and in a pivot
+
+A number cell of Excel is a `Double` and shows 15 digits. Of a number of 20 digits typed into it the last five become 0. So
+`TXLReport` writes a decimal or whole number with more than 15 digits as a **text cell**. Every digit shows, but `SUM` leaves text
+cells out: when a total is needed, put it in from the data. Up to 15 digits it is a number cell. The Excel export of `TDataExport`
+does the same.
+
+The pivot grid works out sums, least and most values and running totals of a `TFMTBCDField` to the last digit. An average has 15
+digits, or as many decimals as the values have when that is more.
