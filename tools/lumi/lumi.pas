@@ -2483,6 +2483,13 @@ begin
   for var Folder in [RedistDir, RuntimeDir] do
     for var Extension in ['.fpl', '.dbg'] do
       DeleteFile(Folder + ChangeFileExt(FplName(APackage.Name), Extension));
+  { nor in the list programs are linked by: a program of a folder added again before this one's would ask for it }
+  var Names: TArray<string> := nil;
+  for var Name in KnownLines(LibDir + AddedNamesFile) do
+    if not SameText(Name, APackage.Name) then
+      Names := Names + [Name];
+  if FileExists(LibDir + AddedNamesFile) then
+    WriteUtf8(LibDir + AddedNamesFile, string.Join(LineEnding, Names));
 end;
 
 { every package's place in memory: the platform's, those build-studio.ps1 builds, and those of the folders added. The
@@ -3453,6 +3460,9 @@ begin
   HasOwnForms := False;
   var Units: TArray<string> := nil;
   var Classes: TArray<string> := nil;
+  var UnitsOfPackages: TStringArray := nil;
+  for var Package in OwnPackages do
+    UnitsOfPackages := UnitsOfPackages + PackageUnits(Package.Source);
   for var Dir in ProjectPaths do
   begin
     var Search: TSearchRec;
@@ -3469,6 +3479,10 @@ begin
           Continue;
         var UnitName := ChangeFileExt(ExtractFileName(Declaring), '');
         if (Length(AContained) > 0) and not NameIn(UnitName, AContained) then
+          Continue;
+        { a form of one of its packages: that package registers it, linked or loaded; a program that uses the unit for
+          this alone would have it twice }
+        if (Length(AContained) = 0) and NameIn(UnitName, UnitsOfPackages) then
           Continue;
         if NameIn(FormClass, Classes) then
           Continue;

@@ -140,6 +140,11 @@ edit(app / 'app' / 'ShopApp.lumiproj', '"runtimePackages": true,', '"runtimePack
 code, answer = lumi('build', app / 'app')
 check(code == 0 and built(answer) == [], 'folders of linked packages in "paths"', said(answer))
 run_program('the units are still the packages\'')
+# the folder of a loaded package too: its form is that package's to register, not the program's to use (LUMI0021)
+edit(app / 'app' / 'ShopApp.lumiproj', '"../core", "../sales"]', '"../core", "../sales", "../reports"]')
+code, answer = lumi('build', app / 'app')
+check(code == 0 and built(answer) == [], 'the folder of a loaded package in "paths"', said(answer))
+run_program('a loaded package registers its form')
 
 # ---- a distribution holds the packages
 code, answer = lumi('package', app / 'app', '--dist')
