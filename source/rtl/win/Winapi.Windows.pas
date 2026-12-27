@@ -294,6 +294,105 @@ function GetProcAddress(hModule: HMODULE; lpProcName: PWideChar): Pointer; overl
 function SmallPointToPoint(const P: TSmallPoint): TPoint; inline;
 function PointToSmallPoint(const P: TPoint): TSmallPoint; inline;
 
+{ winuser.h's macros that Delphi has as functions. CreateWindow is CreateWindowEx without an extended style; a dialog's
+  without Param has no initial parameter. A dialog's procedure is a function by its name, or its address }
+type
+  TDlgTemplate = DLGTEMPLATE;
+
+function CreateWindow(lpClassName, lpWindowName: PWideChar; dwStyle: DWORD; X, Y, nWidth, nHeight: Integer;
+  hWndParent: HWND; hMenu: HMENU; hInstance: HINST; lpParam: Pointer): HWND;
+function CreateWindowW(lpClassName, lpWindowName: PWideChar; dwStyle: DWORD; X, Y, nWidth, nHeight: Integer;
+  hWndParent: HWND; hMenu: HMENU; hInstance: HINST; lpParam: Pointer): HWND;
+function CreateWindowA(lpClassName, lpWindowName: PAnsiChar; dwStyle: DWORD; X, Y, nWidth, nHeight: Integer;
+  hWndParent: HWND; hMenu: HMENU; hInstance: HINST; lpParam: Pointer): HWND;
+function CreateDialog(hInstance: HINST; lpTemplateName: PWideChar; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): HWND; overload;
+function CreateDialog(hInstance: HINST; lpTemplateName: PWideChar; hWndParent: HWND;
+  lpDialogFunc: Pointer): HWND; overload;
+function DialogBox(hInstance: HINST; lpTemplateName: PWideChar; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): INT_PTR; overload;
+function DialogBox(hInstance: HINST; lpTemplateName: PWideChar; hWndParent: HWND;
+  lpDialogFunc: Pointer): INT_PTR; overload;
+function CreateDialogW(hInstance: HINST; lpTemplateName: PWideChar; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): HWND; overload;
+function CreateDialogW(hInstance: HINST; lpTemplateName: PWideChar; hWndParent: HWND;
+  lpDialogFunc: Pointer): HWND; overload;
+function DialogBoxW(hInstance: HINST; lpTemplateName: PWideChar; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): INT_PTR; overload;
+function DialogBoxW(hInstance: HINST; lpTemplateName: PWideChar; hWndParent: HWND;
+  lpDialogFunc: Pointer): INT_PTR; overload;
+function CreateDialogA(hInstance: HINST; lpTemplateName: PAnsiChar; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): HWND; overload;
+function CreateDialogA(hInstance: HINST; lpTemplateName: PAnsiChar; hWndParent: HWND;
+  lpDialogFunc: Pointer): HWND; overload;
+function DialogBoxA(hInstance: HINST; lpTemplateName: PAnsiChar; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): INT_PTR; overload;
+function DialogBoxA(hInstance: HINST; lpTemplateName: PAnsiChar; hWndParent: HWND;
+  lpDialogFunc: Pointer): INT_PTR; overload;
+function CreateDialogIndirect(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): HWND; overload;
+function CreateDialogIndirect(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: Pointer): HWND; overload;
+function DialogBoxIndirect(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): INT_PTR; overload;
+function DialogBoxIndirect(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: Pointer): INT_PTR; overload;
+function CreateDialogIndirectW(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): HWND; overload;
+function CreateDialogIndirectW(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: Pointer): HWND; overload;
+function DialogBoxIndirectW(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): INT_PTR; overload;
+function DialogBoxIndirectW(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: Pointer): INT_PTR; overload;
+function CreateDialogIndirectA(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): HWND; overload;
+function CreateDialogIndirectA(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: Pointer): HWND; overload;
+function DialogBoxIndirectA(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): INT_PTR; overload;
+function DialogBoxIndirectA(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: Pointer): INT_PTR; overload;
+
+{ the names a program for the 16 bit Windows used, which the SDK keeps as macros: a task is a thread now (GetWindowTask gives
+  the window's thread's number) }
+function GetWindowTask(hWnd: HWND): THandle;
+function EnumTaskWindows(hTask: THandle; lpfn: Pointer; lParam: LPARAM): BOOL;
+function PostAppMessage(idThread: DWORD; Msg: UINT; wParam: WPARAM; lParam: LPARAM): BOOL;
+function PostAppMessageW(idThread: DWORD; Msg: UINT; wParam: WPARAM; lParam: LPARAM): BOOL;
+function PostAppMessageA(idThread: DWORD; Msg: UINT; wParam: WPARAM; lParam: LPARAM): BOOL;
+function GetNextWindow(hWnd: HWND; uCmd: UINT): HWND;
+function CopyCursor(pcur: HCURSOR): HCURSOR;
+function MakeProcInstance(Proc: Pointer; Instance: THandle): Pointer;
+procedure FreeProcInstance(Proc: Pointer);
+function GlobalDiscard(h: HGLOBAL): HGLOBAL;
+function LocalDiscard(h: HLOCAL): HLOCAL;
+
+{ the user signed off, the computer shut down or started again (EWX_LOGOFF, EWX_SHUTDOWN, EWX_REBOOT ...): ExitWindows is
+  the sign off }
+function ExitWindowsEx(uFlags: UINT; dwReason: DWORD): BOOL; stdcall; external user32 name 'ExitWindowsEx';
+function ExitWindows(dwReserved: DWORD; Code: UINT): BOOL;
+
+{ winnt.h: a locale made of a language and a way to sort, and its parts }
+function MAKELCID(wLanguageID, wSortID: Word): DWORD;
+function MAKESORTLCID(wLanguageID, wSortID, wSortVersion: Word): DWORD;
+function LANGIDFROMLCID(lcid: LCID): Word;
+function SORTIDFROMLCID(lcid: LCID): Word;
+
+{ wingdi.h: a color by its place in a palette or the nearest one in it, one of cyan, magenta, yellow and black, a
+  ternary operation for MaskBlt }
+function PALETTEINDEX(i: Word): COLORREF;
+function PALETTERGB(r, g, b: Byte): COLORREF;
+function CMYK(c, m, y, k: Byte): COLORREF;
+function GetKValue(cmyk: COLORREF): Byte;
+function GetYValue(cmyk: COLORREF): Byte;
+function GetMValue(cmyk: COLORREF): Byte;
+function GetCValue(cmyk: COLORREF): Byte;
+function MAKEROP4(fore, back: DWORD): DWORD;
+
+{ minwinbase.h: the overlapped operation has ended }
+function HasOverlappedIoCompleted(const Overlapped: TOverlapped): BOOL;
+
 {$IFDEF CPUX64}
 const
   { the CONTEXT flags of this processor (the metadata names them per processor) }
@@ -364,6 +463,296 @@ end;
 function InterlockedExchangePointer(var Target: Pointer; Value: Pointer): Pointer;
 begin
   Result := System.InterlockedExchange(Target, Value);
+end;
+
+function CreateWindow(lpClassName, lpWindowName: PWideChar; dwStyle: DWORD; X, Y, nWidth, nHeight: Integer;
+  hWndParent: HWND; hMenu: HMENU; hInstance: HINST; lpParam: Pointer): HWND;
+begin
+  Result := CreateWindowExW(WINDOW_EX_STYLE(0), lpClassName, lpWindowName, WINDOW_STYLE(dwStyle), X, Y, nWidth, nHeight, hWndParent,
+    hMenu, hInstance, lpParam);
+end;
+
+function CreateWindowW(lpClassName, lpWindowName: PWideChar; dwStyle: DWORD; X, Y, nWidth, nHeight: Integer;
+  hWndParent: HWND; hMenu: HMENU; hInstance: HINST; lpParam: Pointer): HWND;
+begin
+  Result := CreateWindowExW(WINDOW_EX_STYLE(0), lpClassName, lpWindowName, WINDOW_STYLE(dwStyle), X, Y, nWidth, nHeight, hWndParent,
+    hMenu, hInstance, lpParam);
+end;
+
+function CreateWindowA(lpClassName, lpWindowName: PAnsiChar; dwStyle: DWORD; X, Y, nWidth, nHeight: Integer;
+  hWndParent: HWND; hMenu: HMENU; hInstance: HINST; lpParam: Pointer): HWND;
+begin
+  Result := CreateWindowExA(WINDOW_EX_STYLE(0), lpClassName, lpWindowName, WINDOW_STYLE(dwStyle), X, Y, nWidth, nHeight, hWndParent,
+    hMenu, hInstance, lpParam);
+end;
+
+function CreateDialog(hInstance: HINST; lpTemplateName: PWideChar; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): HWND;
+begin
+  Result := CreateDialogParamW(hInstance, lpTemplateName, hWndParent, lpDialogFunc, 0);
+end;
+
+function CreateDialog(hInstance: HINST; lpTemplateName: PWideChar; hWndParent: HWND;
+  lpDialogFunc: Pointer): HWND;
+begin
+  Result := CreateDialogParamW(hInstance, lpTemplateName, hWndParent, lpDialogFunc, 0);
+end;
+
+function DialogBox(hInstance: HINST; lpTemplateName: PWideChar; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): INT_PTR;
+begin
+  Result := DialogBoxParamW(hInstance, lpTemplateName, hWndParent, lpDialogFunc, 0);
+end;
+
+function DialogBox(hInstance: HINST; lpTemplateName: PWideChar; hWndParent: HWND;
+  lpDialogFunc: Pointer): INT_PTR;
+begin
+  Result := DialogBoxParamW(hInstance, lpTemplateName, hWndParent, lpDialogFunc, 0);
+end;
+
+function CreateDialogW(hInstance: HINST; lpTemplateName: PWideChar; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): HWND;
+begin
+  Result := CreateDialogParamW(hInstance, lpTemplateName, hWndParent, lpDialogFunc, 0);
+end;
+
+function CreateDialogW(hInstance: HINST; lpTemplateName: PWideChar; hWndParent: HWND;
+  lpDialogFunc: Pointer): HWND;
+begin
+  Result := CreateDialogParamW(hInstance, lpTemplateName, hWndParent, lpDialogFunc, 0);
+end;
+
+function DialogBoxW(hInstance: HINST; lpTemplateName: PWideChar; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): INT_PTR;
+begin
+  Result := DialogBoxParamW(hInstance, lpTemplateName, hWndParent, lpDialogFunc, 0);
+end;
+
+function DialogBoxW(hInstance: HINST; lpTemplateName: PWideChar; hWndParent: HWND;
+  lpDialogFunc: Pointer): INT_PTR;
+begin
+  Result := DialogBoxParamW(hInstance, lpTemplateName, hWndParent, lpDialogFunc, 0);
+end;
+
+function CreateDialogA(hInstance: HINST; lpTemplateName: PAnsiChar; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): HWND;
+begin
+  Result := CreateDialogParamA(hInstance, lpTemplateName, hWndParent, lpDialogFunc, 0);
+end;
+
+function CreateDialogA(hInstance: HINST; lpTemplateName: PAnsiChar; hWndParent: HWND;
+  lpDialogFunc: Pointer): HWND;
+begin
+  Result := CreateDialogParamA(hInstance, lpTemplateName, hWndParent, lpDialogFunc, 0);
+end;
+
+function DialogBoxA(hInstance: HINST; lpTemplateName: PAnsiChar; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): INT_PTR;
+begin
+  Result := DialogBoxParamA(hInstance, lpTemplateName, hWndParent, lpDialogFunc, 0);
+end;
+
+function DialogBoxA(hInstance: HINST; lpTemplateName: PAnsiChar; hWndParent: HWND;
+  lpDialogFunc: Pointer): INT_PTR;
+begin
+  Result := DialogBoxParamA(hInstance, lpTemplateName, hWndParent, lpDialogFunc, 0);
+end;
+
+function CreateDialogIndirect(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): HWND;
+begin
+  Result := CreateDialogIndirectParamW(hInstance, @lpTemplate, hWndParent, Pointer(lpDialogFunc), 0);
+end;
+
+function CreateDialogIndirect(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: Pointer): HWND;
+begin
+  Result := CreateDialogIndirectParamW(hInstance, @lpTemplate, hWndParent, lpDialogFunc, 0);
+end;
+
+function DialogBoxIndirect(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): INT_PTR;
+begin
+  Result := DialogBoxIndirectParamW(hInstance, @lpTemplate, hWndParent, Pointer(lpDialogFunc), 0);
+end;
+
+function DialogBoxIndirect(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: Pointer): INT_PTR;
+begin
+  Result := DialogBoxIndirectParamW(hInstance, @lpTemplate, hWndParent, lpDialogFunc, 0);
+end;
+
+function CreateDialogIndirectW(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): HWND;
+begin
+  Result := CreateDialogIndirectParamW(hInstance, @lpTemplate, hWndParent, Pointer(lpDialogFunc), 0);
+end;
+
+function CreateDialogIndirectW(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: Pointer): HWND;
+begin
+  Result := CreateDialogIndirectParamW(hInstance, @lpTemplate, hWndParent, lpDialogFunc, 0);
+end;
+
+function DialogBoxIndirectW(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): INT_PTR;
+begin
+  Result := DialogBoxIndirectParamW(hInstance, @lpTemplate, hWndParent, Pointer(lpDialogFunc), 0);
+end;
+
+function DialogBoxIndirectW(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: Pointer): INT_PTR;
+begin
+  Result := DialogBoxIndirectParamW(hInstance, @lpTemplate, hWndParent, lpDialogFunc, 0);
+end;
+
+function CreateDialogIndirectA(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): HWND;
+begin
+  Result := CreateDialogIndirectParamA(hInstance, @lpTemplate, hWndParent, Pointer(lpDialogFunc), 0);
+end;
+
+function CreateDialogIndirectA(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: Pointer): HWND;
+begin
+  Result := CreateDialogIndirectParamA(hInstance, @lpTemplate, hWndParent, lpDialogFunc, 0);
+end;
+
+function DialogBoxIndirectA(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: DLGPROC): INT_PTR;
+begin
+  Result := DialogBoxIndirectParamA(hInstance, @lpTemplate, hWndParent, Pointer(lpDialogFunc), 0);
+end;
+
+function DialogBoxIndirectA(hInstance: HINST; const lpTemplate: TDlgTemplate; hWndParent: HWND;
+  lpDialogFunc: Pointer): INT_PTR;
+begin
+  Result := DialogBoxIndirectParamA(hInstance, @lpTemplate, hWndParent, lpDialogFunc, 0);
+end;
+
+function GetWindowTask(hWnd: HWND): THandle;
+begin
+  Result := GetWindowThreadProcessId(hWnd, nil);
+end;
+
+function EnumTaskWindows(hTask: THandle; lpfn: Pointer; lParam: LPARAM): BOOL;
+begin
+  Result := EnumThreadWindows(DWORD(hTask), WNDENUMPROC(lpfn), lParam);
+end;
+
+function PostAppMessage(idThread: DWORD; Msg: UINT; wParam: WPARAM; lParam: LPARAM): BOOL;
+begin
+  Result := PostThreadMessageW(idThread, Msg, wParam, lParam);
+end;
+
+function PostAppMessageW(idThread: DWORD; Msg: UINT; wParam: WPARAM; lParam: LPARAM): BOOL;
+begin
+  Result := PostThreadMessageW(idThread, Msg, wParam, lParam);
+end;
+
+function PostAppMessageA(idThread: DWORD; Msg: UINT; wParam: WPARAM; lParam: LPARAM): BOOL;
+begin
+  Result := PostThreadMessageA(idThread, Msg, wParam, lParam);
+end;
+
+function GetNextWindow(hWnd: HWND; uCmd: UINT): HWND;
+begin
+  Result := GetWindow(hWnd, GET_WINDOW_CMD(uCmd));
+end;
+
+function CopyCursor(pcur: HCURSOR): HCURSOR;
+begin
+  Result := HCURSOR(CopyIcon(HICON(pcur)));
+end;
+
+function MakeProcInstance(Proc: Pointer; Instance: THandle): Pointer;
+begin
+  Result := Proc;
+end;
+
+procedure FreeProcInstance(Proc: Pointer);
+begin
+  { MakeProcInstance made nothing }
+end;
+
+function GlobalDiscard(h: HGLOBAL): HGLOBAL;
+begin
+  Result := GlobalReAlloc(h, 0, GMEM_MOVEABLE);
+end;
+
+function LocalDiscard(h: HLOCAL): HLOCAL;
+begin
+  Result := LocalReAlloc(h, 0, LMEM_MOVEABLE);
+end;
+
+function ExitWindows(dwReserved: DWORD; Code: UINT): BOOL;
+begin
+  Result := ExitWindowsEx(0, $FFFFFFFF);
+end;
+
+function MAKELCID(wLanguageID, wSortID: Word): DWORD;
+begin
+  Result := (DWORD(wSortID) shl 16) or wLanguageID;
+end;
+
+function MAKESORTLCID(wLanguageID, wSortID, wSortVersion: Word): DWORD;
+begin
+  Result := MAKELCID(wLanguageID, wSortID) or (DWORD(wSortVersion) shl 20);
+end;
+
+function LANGIDFROMLCID(lcid: LCID): Word;
+begin
+  Result := Word(lcid);
+end;
+
+function SORTIDFROMLCID(lcid: LCID): Word;
+begin
+  Result := Word((lcid shr 16) and $F);
+end;
+
+function PALETTEINDEX(i: Word): COLORREF;
+begin
+  Result := $01000000 or COLORREF(i);
+end;
+
+function PALETTERGB(r, g, b: Byte): COLORREF;
+begin
+  Result := $02000000 or RGB(r, g, b);
+end;
+
+function CMYK(c, m, y, k: Byte): COLORREF;
+begin
+  Result := k or (COLORREF(y) shl 8) or (COLORREF(m) shl 16) or (COLORREF(c) shl 24);
+end;
+
+function GetKValue(cmyk: COLORREF): Byte;
+begin
+  Result := Byte(cmyk);
+end;
+
+function GetYValue(cmyk: COLORREF): Byte;
+begin
+  Result := Byte(cmyk shr 8);
+end;
+
+function GetMValue(cmyk: COLORREF): Byte;
+begin
+  Result := Byte(cmyk shr 16);
+end;
+
+function GetCValue(cmyk: COLORREF): Byte;
+begin
+  Result := Byte(cmyk shr 24);
+end;
+
+function MAKEROP4(fore, back: DWORD): DWORD;
+begin
+  Result := ((back shl 8) and $FF000000) or fore;
+end;
+
+function HasOverlappedIoCompleted(const Overlapped: TOverlapped): BOOL;
+begin
+  Result := Overlapped.Internal <> STATUS_PENDING;
 end;
 
 end.

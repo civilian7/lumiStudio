@@ -58,6 +58,10 @@ type
     procedure FieldsByDelphisNames;
     { TToolInfo was only TTTTOOLINFO, LPSTR_TEXTCALLBACK was not there (2026-12-27) }
     procedure ToolInfo_InAToolTip;
+    { winuser.h's macros that Delphi has as functions were not there (2026-12-27) }
+    procedure CreateWindow_IsAFunction;
+    procedure Dialogs_WithoutAParameter;
+    procedure MacrosOfTheHeaders;
     { the name without a letter is the W function's still }
     procedure PlainNamesAreWide;
   end;
@@ -517,6 +521,83 @@ begin
   finally
     DestroyWindow(Tip);
   end;
+end;
+
+procedure TWin32NamesTests.CreateWindow_IsAFunction;
+begin
+  var Window := CreateWindow('STATIC', 'the text', WS_POPUP, 1, 2, 30, 40, 0, 0, HInstance, nil);
+  Chk.IsTrue(Window <> 0, 'CreateWindow');
+  try
+    var Buffer: array[0..31] of Char;
+    GetWindowText(Window, @Buffer[0], 32);
+    Chk.AreEqual('the text', string(PChar(@Buffer[0])), 'its text');
+    Chk.AreEqual(GetCurrentThreadId, DWORD(GetWindowTask(Window)), 'GetWindowTask');
+    var Behind := GetNextWindow(Window, GW_HWNDNEXT);
+    Chk.IsTrue(Behind = GetWindow(Window, GW_HWNDNEXT), 'GetNextWindow');
+  finally
+    DestroyWindow(Window);
+  end;
+  Window := CreateWindowA('STATIC', 'ansi', WS_POPUP, 0, 0, 0, 0, 0, 0, HInstance, nil);
+  Chk.IsTrue(Window <> 0, 'CreateWindowA');
+  DestroyWindow(Window);
+end;
+
+function AnswerAtOnce(Dialog: HWND; Msg: UINT; WParam: WPARAM; LParam: LPARAM): INT_PTR; stdcall;
+begin
+  Result := 0;
+  if Msg = WM_INITDIALOG then
+  begin
+    EndDialog(Dialog, 17);
+    Result := 1;
+  end;
+end;
+
+procedure TWin32NamesTests.Dialogs_WithoutAParameter;
+type
+  { a dialog without items: no menu, the usual class, no title }
+  TEmptyDialog = packed record
+    Head: DLGTEMPLATE;
+    Menu, ClassNumber, Title: Word;
+  end;
+begin
+  var Template := Default(TEmptyDialog);
+  Template.Head.style := WS_POPUP;
+  Template.Head.cx := 10;
+  Template.Head.cy := 10;
+  Chk.AreEqual(17, Integer(DialogBoxIndirect(HInstance, Template.Head, 0, @AnswerAtOnce)), 'DialogBoxIndirect');
+  var Dialog := CreateDialogIndirect(HInstance, Template.Head, 0, @AnswerAtOnce);
+  Chk.IsTrue(Dialog <> 0, 'CreateDialogIndirect');
+  DestroyWindow(Dialog);
+  Chk.IsTrue(CreateDialog(HInstance, 'NO_SUCH_DIALOG', 0, @AnswerAtOnce) = 0, 'CreateDialog');
+  Chk.AreEqual(-1, Integer(DialogBox(HInstance, 'NO_SUCH_DIALOG', 0, @AnswerAtOnce)), 'DialogBox');
+end;
+
+procedure TWin32NamesTests.MacrosOfTheHeaders;
+begin
+  Chk.AreEqual($10412, Integer(MAKELCID($0412, 1)), 'MAKELCID');
+  Chk.AreEqual($0412, Integer(LANGIDFROMLCID($10412)), 'LANGIDFROMLCID');
+  Chk.AreEqual(1, Integer(SORTIDFROMLCID($10412)), 'SORTIDFROMLCID');
+  Chk.AreEqual($02030201, Integer(PALETTERGB(1, 2, 3)), 'PALETTERGB');
+  Chk.AreEqual($01000007, Integer(PALETTEINDEX(7)), 'PALETTEINDEX');
+  Chk.AreEqual($01020304, Integer(CMYK(1, 2, 3, 4)), 'CMYK');
+  Chk.AreEqual(1, Integer(GetCValue(CMYK(1, 2, 3, 4))), 'GetCValue');
+  Chk.AreEqual(4, Integer(GetKValue(CMYK(1, 2, 3, 4))), 'GetKValue');
+  Chk.IsTrue(MAKEROP4(SRCCOPY, PATCOPY) = DWORD(((DWORD(PATCOPY) shl 8) and $FF000000) or DWORD(SRCCOPY)), 'MAKEROP4');
+
+  var Pending := Default(TOverlapped);
+  Chk.IsTrue(HasOverlappedIoCompleted(Pending), 'ended');
+  Pending.Internal := STATUS_PENDING;
+  Chk.IsFalse(HasOverlappedIoCompleted(Pending), 'not yet');
+
+  Chk.IsTrue(PostAppMessage(GetCurrentThreadId, WM_APP + 5, 6, 7), 'PostAppMessage');
+  var Msg: TMsg;
+  Chk.IsTrue(PeekMessage(Msg, HWND(-1), WM_APP + 5, WM_APP + 5, PM_REMOVE), 'to the thread');
+  Chk.AreEqual(6, Integer(Msg.wParam), 'its wParam');
+
+  var Block := GlobalAlloc(GMEM_MOVEABLE, 100);
+  Chk.IsTrue(GlobalDiscard(Block) <> 0, 'GlobalDiscard');
+  Chk.AreEqual(0, Integer(GlobalSize(Block)), 'has nothing any more');
+  GlobalFree(Block);
 end;
 
 procedure TWin32NamesTests.Types;
