@@ -10,7 +10,7 @@ unit Win32.Delphi;
 interface
 
 uses
-  System.Internal.SharedTypes, Win32.Devices.Communication, Win32.Devices.DeviceAndDriverInstallation, Win32.Devices.Display, Win32.Devices.Properties, Win32.Foundation, Win32.Globalization, Win32.Graphics.Direct2D, Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct3D, Win32.Graphics.Direct3D11, Win32.Graphics.DirectWrite, Win32.Graphics.Dwm, Win32.Graphics.Dxgi, Win32.Graphics.Dxgi.Common, Win32.Graphics.Gdi, Win32.Graphics.Imaging, Win32.Graphics.Printing, Win32.Media, Win32.Media.Audio, Win32.Media.Speech, Win32.NetworkManagement.IpHelper, Win32.NetworkManagement.Ndis, Win32.NetworkManagement.WNet, Win32.Networking.WinHttp, Win32.Networking.WinInet, Win32.Networking.WinSock, Win32.Security, Win32.Security.Authentication.Identity, Win32.Security.Authorization, Win32.Security.Credentials, Win32.Security.Cryptography, Win32.Security.WinTrust, Win32.Storage.FileSystem, Win32.Storage.Xps, Win32.Storage.Xps.Printing, Win32.System.Com, Win32.System.Com.StructuredStorage, Win32.System.Com.Urlmon, Win32.System.Console, Win32.System.DataExchange, Win32.System.Diagnostics.Debug, Win32.System.Diagnostics.ToolHelp, Win32.System.Environment, Win32.System.EventLog, Win32.System.IO, Win32.System.Kernel, Win32.System.LibraryLoader, Win32.System.Memory, Win32.System.Ole, Win32.System.Performance, Win32.System.Pipes, Win32.System.Power, Win32.System.ProcessStatus, Win32.System.Registry, Win32.System.RemoteDesktop, Win32.System.SecurityCenter, Win32.System.Services, Win32.System.SystemInformation, Win32.System.SystemServices, Win32.System.TaskScheduler, Win32.System.Threading, Win32.System.Time, Win32.System.TpmBaseServices, Win32.System.Variant, Win32.System.WindowsProgramming, Win32.System.Wmi, Win32.Types, Win32.UI.Accessibility, Win32.UI.Controls, Win32.UI.Controls.Dialogs, Win32.UI.Controls.RichEdit, Win32.UI.HiDpi, Win32.UI.Input, Win32.UI.Input.Ime, Win32.UI.Input.KeyboardAndMouse, Win32.UI.Input.Pointer, Win32.UI.Input.Touch, Win32.UI.Shell, Win32.UI.Shell.Common, Win32.UI.Shell.PropertiesSystem, Win32.UI.WindowsAndMessaging;
+  System.Internal.SharedTypes, Win32.Devices.Bluetooth, Win32.Devices.Communication, Win32.Devices.DeviceAndDriverInstallation, Win32.Devices.Display, Win32.Devices.Properties, Win32.Foundation, Win32.Globalization, Win32.Graphics.Direct2D, Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct3D, Win32.Graphics.Direct3D11, Win32.Graphics.DirectWrite, Win32.Graphics.Dwm, Win32.Graphics.Dxgi, Win32.Graphics.Dxgi.Common, Win32.Graphics.Gdi, Win32.Graphics.Imaging, Win32.Graphics.Printing, Win32.Media, Win32.Media.Audio, Win32.Media.Speech, Win32.NetworkManagement.IpHelper, Win32.NetworkManagement.Ndis, Win32.NetworkManagement.WNet, Win32.NetworkManagement.WiFi, Win32.Networking.WinHttp, Win32.Networking.WinInet, Win32.Networking.WinSock, Win32.Security, Win32.Security.Authentication.Identity, Win32.Security.Authorization, Win32.Security.Credentials, Win32.Security.Cryptography, Win32.Security.WinTrust, Win32.Storage.FileSystem, Win32.Storage.Xps, Win32.Storage.Xps.Printing, Win32.System.Com, Win32.System.Com.StructuredStorage, Win32.System.Com.Urlmon, Win32.System.Console, Win32.System.DataExchange, Win32.System.Diagnostics.Debug, Win32.System.Diagnostics.ToolHelp, Win32.System.Environment, Win32.System.EventLog, Win32.System.IO, Win32.System.Kernel, Win32.System.LibraryLoader, Win32.System.Memory, Win32.System.Ole, Win32.System.Performance, Win32.System.Pipes, Win32.System.Power, Win32.System.ProcessStatus, Win32.System.Registry, Win32.System.RemoteDesktop, Win32.System.SecurityCenter, Win32.System.Services, Win32.System.SystemInformation, Win32.System.SystemServices, Win32.System.TaskScheduler, Win32.System.Threading, Win32.System.Time, Win32.System.TpmBaseServices, Win32.System.Variant, Win32.System.WindowsProgramming, Win32.System.Wmi, Win32.Types, Win32.UI.Accessibility, Win32.UI.Controls, Win32.UI.Controls.Dialogs, Win32.UI.Controls.RichEdit, Win32.UI.HiDpi, Win32.UI.Input, Win32.UI.Input.Ime, Win32.UI.Input.KeyboardAndMouse, Win32.UI.Input.Pointer, Win32.UI.Input.Touch, Win32.UI.Shell, Win32.UI.Shell.Common, Win32.UI.Shell.PropertiesSystem, Win32.UI.WindowsAndMessaging;
 
 {$PACKRECORDS C}
 
@@ -410,6 +410,18 @@ type
   TBITMAPV5HEADER = BITMAPV5HEADER;
   TBLENDFUNCTION = BLENDFUNCTION;
   TBLOB = BLOB;
+  TBLUETOOTH_ADDRESS_Anonymous_e__Union = BLUETOOTH_ADDRESS_Anonymous_e__Union;
+  TBLUETOOTHADDRESSAnonymouseUnion = BLUETOOTH_ADDRESS_Anonymous_e__Union;
+  TBLUETOOTH_ADDRESS = BLUETOOTH_ADDRESS;
+  TBLUETOOTHADDRESS = BLUETOOTH_ADDRESS;
+  TBLUETOOTH_DEVICE_INFO = BLUETOOTH_DEVICE_INFO;
+  TBLUETOOTHDEVICEINFO = BLUETOOTH_DEVICE_INFO;
+  TBLUETOOTH_DEVICE_SEARCH_PARAMS = BLUETOOTH_DEVICE_SEARCH_PARAMS;
+  TBLUETOOTHDEVICESEARCHPARAMS = BLUETOOTH_DEVICE_SEARCH_PARAMS;
+  TBLUETOOTH_FIND_RADIO_PARAMS = BLUETOOTH_FIND_RADIO_PARAMS;
+  TBLUETOOTHFINDRADIOPARAMS = BLUETOOTH_FIND_RADIO_PARAMS;
+  TBLUETOOTH_RADIO_INFO = BLUETOOTH_RADIO_INFO;
+  TBLUETOOTHRADIOINFO = BLUETOOTH_RADIO_INFO;
   TBP_ANIMATIONPARAMS = BP_ANIMATIONPARAMS;
   TBPANIMATIONPARAMS = BP_ANIMATIONPARAMS;
   TBP_PAINTPARAMS = BP_PAINTPARAMS;
@@ -1710,6 +1722,12 @@ type
   TDOCINFO3W = DOC_INFO_3W;
   TDOC_INFO_INTERNAL = DOC_INFO_INTERNAL;
   TDOCINFOINTERNAL = DOC_INFO_INTERNAL;
+  TDOT11_ACCESSNETWORKOPTIONS = DOT11_ACCESSNETWORKOPTIONS;
+  TDOT11ACCESSNETWORKOPTIONS = DOT11_ACCESSNETWORKOPTIONS;
+  TDOT11_SSID = DOT11_SSID;
+  TDOT11SSID = DOT11_SSID;
+  TDOT11_VENUEINFO = DOT11_VENUEINFO;
+  TDOT11VENUEINFO = DOT11_VENUEINFO;
   TDPASTREAMINFO = DPASTREAMINFO;
   TDRAGINFOA = DRAGINFOA;
   DRAGINFO = DRAGINFOW;
@@ -7306,6 +7324,20 @@ type
   TWININETPROXYINFOLIST = WININET_PROXY_INFO_LIST;
   TWIN_CERTIFICATE = WIN_CERTIFICATE;
   TWINCERTIFICATE = WIN_CERTIFICATE;
+  TWLAN_ASSOCIATION_ATTRIBUTES = WLAN_ASSOCIATION_ATTRIBUTES;
+  TWLANASSOCIATIONATTRIBUTES = WLAN_ASSOCIATION_ATTRIBUTES;
+  TWLAN_AVAILABLE_NETWORK_LIST_V2 = WLAN_AVAILABLE_NETWORK_LIST_V2;
+  TWLANAVAILABLENETWORKLISTV2 = WLAN_AVAILABLE_NETWORK_LIST_V2;
+  TWLAN_AVAILABLE_NETWORK_V2 = WLAN_AVAILABLE_NETWORK_V2;
+  TWLANAVAILABLENETWORKV2 = WLAN_AVAILABLE_NETWORK_V2;
+  TWLAN_CONNECTION_ATTRIBUTES = WLAN_CONNECTION_ATTRIBUTES;
+  TWLANCONNECTIONATTRIBUTES = WLAN_CONNECTION_ATTRIBUTES;
+  TWLAN_INTERFACE_INFO = WLAN_INTERFACE_INFO;
+  TWLANINTERFACEINFO = WLAN_INTERFACE_INFO;
+  TWLAN_INTERFACE_INFO_LIST = WLAN_INTERFACE_INFO_LIST;
+  TWLANINTERFACEINFOLIST = WLAN_INTERFACE_INFO_LIST;
+  TWLAN_SECURITY_ATTRIBUTES = WLAN_SECURITY_ATTRIBUTES;
+  TWLANSECURITYATTRIBUTES = WLAN_SECURITY_ATTRIBUTES;
   TWNDCLASSA = WNDCLASSA;
   TWNDCLASSEXA = WNDCLASSEXA;
   WNDCLASSEX = WNDCLASSEXW;
@@ -8141,6 +8173,18 @@ type
   PBITMAPFILEHEADER = ^BITMAPFILEHEADER;
   PBITMAPV4HEADER = ^BITMAPV4HEADER;
   PBITMAPV5HEADER = ^BITMAPV5HEADER;
+  PBLUETOOTH_ADDRESS_Anonymous_e__Union = ^BLUETOOTH_ADDRESS_Anonymous_e__Union;
+  PBLUETOOTHADDRESSAnonymouseUnion = ^BLUETOOTH_ADDRESS_Anonymous_e__Union;
+  PBLUETOOTH_ADDRESS = ^BLUETOOTH_ADDRESS;
+  PBLUETOOTHADDRESS = ^BLUETOOTH_ADDRESS;
+  PBLUETOOTH_DEVICE_INFO = ^BLUETOOTH_DEVICE_INFO;
+  PBLUETOOTHDEVICEINFO = ^BLUETOOTH_DEVICE_INFO;
+  PBLUETOOTH_DEVICE_SEARCH_PARAMS = ^BLUETOOTH_DEVICE_SEARCH_PARAMS;
+  PBLUETOOTHDEVICESEARCHPARAMS = ^BLUETOOTH_DEVICE_SEARCH_PARAMS;
+  PBLUETOOTH_FIND_RADIO_PARAMS = ^BLUETOOTH_FIND_RADIO_PARAMS;
+  PBLUETOOTHFINDRADIOPARAMS = ^BLUETOOTH_FIND_RADIO_PARAMS;
+  PBLUETOOTH_RADIO_INFO = ^BLUETOOTH_RADIO_INFO;
+  PBLUETOOTHRADIOINFO = ^BLUETOOTH_RADIO_INFO;
   PBP_ANIMATIONPARAMS = ^BP_ANIMATIONPARAMS;
   PBPANIMATIONPARAMS = ^BP_ANIMATIONPARAMS;
   PBPPAINTPARAMS = ^BP_PAINTPARAMS;
@@ -9270,6 +9314,12 @@ type
   PDOCINFO3W = ^DOC_INFO_3W;
   PDOC_INFO_INTERNAL = ^DOC_INFO_INTERNAL;
   PDOCINFOINTERNAL = ^DOC_INFO_INTERNAL;
+  PDOT11_ACCESSNETWORKOPTIONS = ^DOT11_ACCESSNETWORKOPTIONS;
+  PDOT11ACCESSNETWORKOPTIONS = ^DOT11_ACCESSNETWORKOPTIONS;
+  PDOT11_SSID = ^DOT11_SSID;
+  PDOT11SSID = ^DOT11_SSID;
+  PDOT11_VENUEINFO = ^DOT11_VENUEINFO;
+  PDOT11VENUEINFO = ^DOT11_VENUEINFO;
   PDRAGINFOA = ^DRAGINFOA;
   PDRAGINFO = ^DRAGINFOW;
   PDRAGINFOW = ^DRAGINFOW;
@@ -14178,6 +14228,18 @@ type
   PWININETPROXYINFOLIST = ^WININET_PROXY_INFO_LIST;
   PWIN_CERTIFICATE = ^WIN_CERTIFICATE;
   PWINCERTIFICATE = ^WIN_CERTIFICATE;
+  PWLAN_ASSOCIATION_ATTRIBUTES = ^WLAN_ASSOCIATION_ATTRIBUTES;
+  PWLANASSOCIATIONATTRIBUTES = ^WLAN_ASSOCIATION_ATTRIBUTES;
+  PWLANAVAILABLENETWORKLISTV2 = ^WLAN_AVAILABLE_NETWORK_LIST_V2;
+  PWLAN_AVAILABLE_NETWORK_V2 = ^WLAN_AVAILABLE_NETWORK_V2;
+  PWLANAVAILABLENETWORKV2 = ^WLAN_AVAILABLE_NETWORK_V2;
+  PWLAN_CONNECTION_ATTRIBUTES = ^WLAN_CONNECTION_ATTRIBUTES;
+  PWLANCONNECTIONATTRIBUTES = ^WLAN_CONNECTION_ATTRIBUTES;
+  PWLAN_INTERFACE_INFO = ^WLAN_INTERFACE_INFO;
+  PWLANINTERFACEINFO = ^WLAN_INTERFACE_INFO;
+  PWLANINTERFACEINFOLIST = ^WLAN_INTERFACE_INFO_LIST;
+  PWLAN_SECURITY_ATTRIBUTES = ^WLAN_SECURITY_ATTRIBUTES;
+  PWLANSECURITYATTRIBUTES = ^WLAN_SECURITY_ATTRIBUTES;
   PWNDCLASSA = ^WNDCLASSA;
   PWNDCLASSEXA = ^WNDCLASSEXA;
   PWNDCLASSEX = ^WNDCLASSEXW;
@@ -17721,6 +17783,15 @@ function GetProcessDpiAwareness(hprocess: HANDLE; out value: PROCESS_DPI_AWARENE
 function GetProcessDpiAwareness(hprocess: HANDLE; value: PPROCESS_DPI_AWARENESS): HRESULT; overload; stdcall; external 'api-ms-win-shcore-scaling-l1-1-1.dll' name 'GetProcessDpiAwareness';
 function GetDpiForMonitor(aHmonitor: HMONITOR; dpiType: MONITOR_DPI_TYPE; out dpiX: Cardinal; out dpiY: Cardinal): HRESULT; overload; stdcall; external 'api-ms-win-shcore-scaling-l1-1-1.dll' name 'GetDpiForMonitor';
 function GetDpiForMonitor(aHmonitor: HMONITOR; dpiType: MONITOR_DPI_TYPE; dpiX: PCardinal; dpiY: PCardinal): HRESULT; overload; stdcall; external 'api-ms-win-shcore-scaling-l1-1-1.dll' name 'GetDpiForMonitor';
+function WlanOpenHandle(dwClientVersion: Cardinal; pReserved: Pointer; out pdwNegotiatedVersion: Cardinal; out phClientHandle: HANDLE): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanOpenHandle';
+function WlanOpenHandle(dwClientVersion: Cardinal; pReserved: Pointer; pdwNegotiatedVersion: PCardinal; phClientHandle: PHANDLE): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanOpenHandle';
+function WlanEnumInterfaces(hClientHandle: HANDLE; pReserved: Pointer; ppInterfaceList: PPWLAN_INTERFACE_INFO_LIST): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanEnumInterfaces';
+function WlanEnumInterfaces(hClientHandle: HANDLE; pReserved: Pointer; out ppInterfaceList: PWLAN_INTERFACE_INFO_LIST): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanEnumInterfaces';
+function WlanQueryInterface(hClientHandle: HANDLE; constref pInterfaceGuid: TGUID; OpCode: WLAN_INTF_OPCODE; pReserved: Pointer; out pdwDataSize: Cardinal; out ppData; pWlanOpcodeValueType: PWLAN_OPCODE_VALUE_TYPE = nil): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanQueryInterface';
+function WlanQueryInterface(hClientHandle: HANDLE; constref pInterfaceGuid: TGUID; OpCode: WLAN_INTF_OPCODE; pReserved: Pointer; out pdwDataSize: Cardinal; out ppData; var pWlanOpcodeValueType: WLAN_OPCODE_VALUE_TYPE): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanQueryInterface';
+function WlanQueryInterface(hClientHandle: HANDLE; constref pInterfaceGuid: TGUID; OpCode: WLAN_INTF_OPCODE; pReserved: Pointer; pdwDataSize: PCardinal; out ppData; pWlanOpcodeValueType: PWLAN_OPCODE_VALUE_TYPE = nil): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanQueryInterface';
+function WlanGetAvailableNetworkList2(hClientHandle: HANDLE; constref pInterfaceGuid: TGUID; dwFlags: Cardinal; pReserved: Pointer; ppAvailableNetworkList: PPWLAN_AVAILABLE_NETWORK_LIST_V2): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanGetAvailableNetworkList2';
+function WlanGetAvailableNetworkList2(hClientHandle: HANDLE; constref pInterfaceGuid: TGUID; dwFlags: Cardinal; pReserved: Pointer; out ppAvailableNetworkList: PWLAN_AVAILABLE_NETWORK_LIST_V2): Cardinal; overload; stdcall; external 'wlanapi.dll' name 'WlanGetAvailableNetworkList2';
 function SafeArrayAllocDescriptor(cDims: Cardinal; ppsaOut: PPSAFEARRAY): HRESULT; overload; stdcall; external 'oleaut32.dll' name 'SafeArrayAllocDescriptor';
 function SafeArrayAllocDescriptor(cDims: Cardinal; out ppsaOut: PSAFEARRAY): HRESULT; overload; stdcall; external 'oleaut32.dll' name 'SafeArrayAllocDescriptor';
 function SafeArrayAllocDescriptorEx(vt: VARENUM; cDims: Cardinal; ppsaOut: PPSAFEARRAY): HRESULT; overload; stdcall; external 'oleaut32.dll' name 'SafeArrayAllocDescriptorEx';
@@ -19275,6 +19346,16 @@ function GetNumaAvailableMemoryNodeEx(aNode: Word; out AvailableBytes: UInt64): 
 function GetNumaAvailableMemoryNodeEx(aNode: Word; AvailableBytes: PUInt64): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetNumaAvailableMemoryNodeEx';
 function GetNumaProximityNode(ProximityId: Cardinal; out NodeNumber: Byte): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetNumaProximityNode';
 function GetNumaProximityNode(ProximityId: Cardinal; NodeNumber: PByte): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetNumaProximityNode';
+function BluetoothFindFirstRadio(constref pbtfrp: BLUETOOTH_FIND_RADIO_PARAMS; out phRadio: HANDLE): HBLUETOOTH_RADIO_FIND; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindFirstRadio';
+function BluetoothFindFirstRadio(pbtfrp: PBLUETOOTH_FIND_RADIO_PARAMS; phRadio: PHANDLE): HBLUETOOTH_RADIO_FIND; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindFirstRadio';
+function BluetoothFindNextRadio(hFind: HBLUETOOTH_RADIO_FIND; out phRadio: HANDLE): BOOL; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindNextRadio';
+function BluetoothFindNextRadio(hFind: HBLUETOOTH_RADIO_FIND; phRadio: PHANDLE): BOOL; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindNextRadio';
+function BluetoothGetRadioInfo(hRadio: HANDLE; var pRadioInfo: BLUETOOTH_RADIO_INFO): Cardinal; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothGetRadioInfo';
+function BluetoothGetRadioInfo(hRadio: HANDLE; pRadioInfo: PBLUETOOTH_RADIO_INFO): Cardinal; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothGetRadioInfo';
+function BluetoothFindFirstDevice(constref pbtsp: BLUETOOTH_DEVICE_SEARCH_PARAMS; var pbtdi: BLUETOOTH_DEVICE_INFO): HBLUETOOTH_DEVICE_FIND; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindFirstDevice';
+function BluetoothFindFirstDevice(pbtsp: PBLUETOOTH_DEVICE_SEARCH_PARAMS; pbtdi: PBLUETOOTH_DEVICE_INFO): HBLUETOOTH_DEVICE_FIND; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindFirstDevice';
+function BluetoothFindNextDevice(hFind: HBLUETOOTH_DEVICE_FIND; var pbtdi: BLUETOOTH_DEVICE_INFO): BOOL; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindNextDevice';
+function BluetoothFindNextDevice(hFind: HBLUETOOTH_DEVICE_FIND; pbtdi: PBLUETOOTH_DEVICE_INFO): BOOL; overload; stdcall; external 'bluetoothapis.dll' name 'BluetoothFindNextDevice';
 function ClearCommError(hFile: HANDLE; lpErrors: PCLEAR_COMM_ERROR_FLAGS = nil; lpStat: PCOMSTAT = nil): BOOL; overload; stdcall; external 'kernel32.dll' name 'ClearCommError';
 function ClearCommError(hFile: HANDLE; var lpErrors: CLEAR_COMM_ERROR_FLAGS; lpStat: PCOMSTAT = nil): BOOL; overload; stdcall; external 'kernel32.dll' name 'ClearCommError';
 function GetCommConfig(hCommDev: HANDLE; lpCC: PCOMMCONFIG; lpdwSize: PCardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetCommConfig';
@@ -19310,6 +19391,8 @@ function CM_Get_Device_Interface_PropertyW(pszDeviceInterface: PWSTR; constref a
 function CM_Get_Device_Interface_PropertyW(pszDeviceInterface: PWSTR; constref aPropertyKey: DEVPROPKEY; out PropertyType: DEVPROPTYPE; var PropertyBuffer; var PropertyBufferSize: Cardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_PropertyW';
 function CM_Get_Device_Interface_PropertyW(pszDeviceInterface: PWSTR; aPropertyKey: PDEVPROPKEY; PropertyType: PDEVPROPTYPE; PropertyBuffer: PByte; PropertyBufferSize: PCardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_PropertyW';
 function CM_Get_Device_Interface_PropertyW(pszDeviceInterface: PWSTR; constref aPropertyKey: DEVPROPKEY; out PropertyType: DEVPROPTYPE; PropertyBuffer: PByte; var PropertyBufferSize: Cardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_PropertyW';
+function CM_Get_Parent(out pdnDevInst: Cardinal; dnDevInst: Cardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Parent';
+function CM_Get_Parent(pdnDevInst: PCardinal; dnDevInst: Cardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Parent';
 function CM_Open_DevNode_Key(dnDevNode: Cardinal; samDesired: Cardinal; ulHardwareProfile: Cardinal; Disposition: Cardinal; out phkDevice: HKEY; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Open_DevNode_Key';
 function CM_Open_DevNode_Key(dnDevNode: Cardinal; samDesired: Cardinal; ulHardwareProfile: Cardinal; Disposition: Cardinal; phkDevice: PHKEY; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Open_DevNode_Key';
 function CM_Register_Notification(constref pFilter: CM_NOTIFY_FILTER; pContext: Pointer; pCallback: PCM_NOTIFY_CALLBACK; out pNotifyContext: HCMNOTIFICATION): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Register_Notification';
@@ -22828,6 +22911,12 @@ function SetDefaultCommConfigW(lpszName: PWSTR; lpCC: PCOMMCONFIG; dwSize: Cardi
 function SetDefaultCommConfigW(lpszName: PWSTR; var lpCC: COMMCONFIG; dwSize: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetDefaultCommConfigW';
 function SetDefaultCommConfig(lpszName: PWSTR; lpCC: PCOMMCONFIG; dwSize: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetDefaultCommConfigW';
 function SetDefaultCommConfig(lpszName: PWSTR; var lpCC: COMMCONFIG; dwSize: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetDefaultCommConfigW';
+function CM_Get_Device_ID(dnDevInst: Cardinal; Buffer: PWSTR; BufferLen: Cardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_IDW';
+function CM_Get_Device_ID_List(pszFilter: PWSTR; Buffer: PWSTR; BufferLen: Cardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_ID_ListW';
+function CM_Get_Device_ID_List_SizeW(out pulLen: Cardinal; pszFilter: PWSTR; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_ID_List_SizeW';
+function CM_Get_Device_ID_List_SizeW(pulLen: PCardinal; pszFilter: PWSTR; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_ID_List_SizeW';
+function CM_Get_Device_ID_List_Size(out pulLen: Cardinal; pszFilter: PWSTR; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_ID_List_SizeW';
+function CM_Get_Device_ID_List_Size(pulLen: PCardinal; pszFilter: PWSTR; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_ID_List_SizeW';
 function CM_Get_Device_Interface_List(constref InterfaceClassGuid: TGUID; pDeviceID: PWSTR; Buffer: PWSTR; BufferLen: Cardinal; ulFlags: CM_GET_DEVICE_INTERFACE_LIST_FLAGS): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_ListW';
 function CM_Get_Device_Interface_List_SizeW(out pulLen: Cardinal; constref InterfaceClassGuid: TGUID; pDeviceID: PWSTR; ulFlags: CM_GET_DEVICE_INTERFACE_LIST_FLAGS): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_List_SizeW';
 function CM_Get_Device_Interface_List_SizeW(pulLen: PCardinal; constref InterfaceClassGuid: TGUID; pDeviceID: PWSTR; ulFlags: CM_GET_DEVICE_INTERFACE_LIST_FLAGS): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_List_SizeW';

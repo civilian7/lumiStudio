@@ -94,6 +94,15 @@
     "INetFwPolicy2", "INetFwRules", "INetFwRule", "NET_FW_PROFILE_TYPE2", "NET_FW_ACTION", "NET_FW_RULE_DIRECTION",
     "ISystemInformation", "IUpdateSession", "IUpdateSearcher", "ISearchJob", "ISearchResult", "IUpdateCollection", "IUpdate", "IStringCollection",
     "IUpdateHistoryEntryCollection", "IUpdateHistoryEntry", "ISearchCompletedCallback", "OperationResultCode", "UpdateType", "UpdateOperation",
+    // Wi-Fi, shares, Bluetooth and the tree of USB devices, read only (System.Wifi, System.Shares, System.Bluetooth, System.SysInfo)
+    "WlanOpenHandle", "WlanCloseHandle", "WlanEnumInterfaces", "WlanQueryInterface", "WlanGetAvailableNetworkList2", "WlanFreeMemory",
+    "WLAN_CONNECTION_ATTRIBUTES", "DOT11_AUTH_ALGORITHM", "DOT11_CIPHER_ALGORITHM", "WLAN_INTF_OPCODE",
+    "WLAN_AVAILABLE_NETWORK_CONNECTED", "WLAN_AVAILABLE_NETWORK_HAS_PROFILE",
+    "NetShareEnum", "NetSessionEnum", "NetFileEnum", "NetApiBufferFree", "SHARE_INFO_1", "SHARE_INFO_2", "SESSION_INFO_1", "FILE_INFO_3",
+    "BluetoothFindFirstRadio", "BluetoothFindNextRadio", "BluetoothFindRadioClose", "BluetoothGetRadioInfo",
+    "BluetoothFindFirstDevice", "BluetoothFindNextDevice", "BluetoothFindDeviceClose",
+    "CM_Get_Parent", "CM_Get_Device_IDW", "CM_Get_Device_ID_ListW", "CM_Get_Device_ID_List_SizeW",
+    "CM_GETIDLIST_FILTER_ENUMERATOR", "CM_GETIDLIST_FILTER_PRESENT", "MAX_DEVICE_ID_LEN", "CM_PROB",
     // what the RTL (source\rtl\fpc, through winrtl) calls; its ANSI routines call the A functions
     "THREAD_ERROR_MODE",
     "GetFileVersionInfoSizeA", "GetFileVersionInfoA", "GetFileVersionInfoSizeW", "GetFileVersionInfoW",

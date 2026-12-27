@@ -4913,6 +4913,14 @@ System.Startup.SStartupFailed=Cannot read the startup programs (%s): %s
 System.WindowsUpdates.SUpdatesDisabled=Cannot read Windows Update: its service is disabled.
 System.WindowsUpdates.SUpdatesFailed=Cannot read Windows Update: %s
 System.WindowsUpdates.SUpdatesSearchFailed=The search for updates failed. Check the network connection: %s
+System.Bluetooth.SBluetoothFailed=Cannot read Bluetooth: %s
+System.Bluetooth.SBluetoothNoRadio=This computer has no Bluetooth, or it is off.
+System.Shares.SSharesDenied=Reading the users connected to the shares and the open files needs an administrator.
+System.Shares.SSharesFailed=Cannot read the shares: %s
+System.Shares.SSharesNotRunning=Cannot read the shares: the file sharing service of this computer (LanmanServer) is not running.
+System.Wifi.SWifiFailed=Cannot read Wi-Fi: %s
+System.Wifi.SWifiNoLocation=No permission to read Wi-Fi networks. In Windows Settings, Privacy & security > Location, turn on location access for desktop apps.
+System.Wifi.SWifiNotRunning=Cannot read Wi-Fi. This computer has none, or the WLAN AutoConfig service is not running.
 
 # ---- the design packages' component descriptions (tools\dcl\gen_dcl.py writes this block) ----
 Vcl.Reg.SLabelDescription=Shows text; takes no input.

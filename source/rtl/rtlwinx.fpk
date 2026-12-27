@@ -64,6 +64,10 @@ contains
   System.SecurityStatus,
   System.Firewall,
   System.Startup,
-  System.WindowsUpdates;
+  System.WindowsUpdates,
+  System.SysInfo.Hardware,
+  System.Wifi,
+  System.Shares,
+  System.Bluetooth;
 
 end.

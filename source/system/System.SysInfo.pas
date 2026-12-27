@@ -328,6 +328,43 @@ type
     KernelNonPagedBytes: UInt64;
   end;
 
+  /// <summary>꽂혀 있는 USB 장치나 허브.</summary>
+  TUsbDevice = record
+    Name: string;
+    Manufacturer: string;
+    VendorId: Word;
+    ProductId: Word;
+    IsHub: Boolean;
+    /// <summary>나무에서의 깊이. 루트 허브가 0.</summary>
+    Level: Integer;
+    /// <summary>장치 관리자의 문제 번호(코드 28 등). 문제가 없으면 0.</summary>
+    ProblemCode: Integer;
+    /// <summary>장치 인스턴스 경로. 일련번호가 들어 있기도 하다.</summary>
+    InstanceId: string;
+    /// <summary>꽂힌 허브의 <c>InstanceId</c>. 루트 허브의 것은 목록에 없는 컨트롤러다.</summary>
+    ParentId: string;
+  end;
+
+  /// <summary>소리 장치의 상태.</summary>
+  TAudioEndpointState = (
+    asReady,
+    /// <summary>Windows 의 소리 설정에서 꺼 두었다.</summary>
+    asDisabled,
+    /// <summary>잭에 꽂힌 것이 없다.</summary>
+    asUnplugged
+  );
+
+  /// <summary>스피커나 마이크.</summary>
+  TAudioEndpoint = record
+    Id: string;
+    Name: string;
+    /// <summary>마이크 같은 입력인지. False 면 스피커 같은 출력.</summary>
+    IsInput: Boolean;
+    /// <summary>Windows 의 기본 장치인지. 입력과 출력에 하나씩 있다.</summary>
+    IsDefault: Boolean;
+    State: TAudioEndpointState;
+  end;
+
   /// <summary><see cref="TSysInfo.ToJson"/> 에 넣을 것.</summary>
   TSysInfoPart = (
     sipOS,
@@ -406,6 +443,14 @@ type
     /// <param name="AClassFilter">클래스 이름으로 거릅니다. 빈 문자열이면 전부.</param>
     class function Devices(const AClassFilter: string = ''): TArray<TDeviceInfo>; static;
 
+    /// <summary>꽂혀 있는 USB 허브와 장치. 허브 다음에 거기 꽂힌 것이 오는 차례이고 깊이는 <c>Level</c> 이다.</summary>
+    /// <remarks>꽂고 뽑는 것은 <c>System.DeviceMonitor</c> 가 알린다. 읽지 못하면 예외(<c>EOSError</c>)가 난다.</remarks>
+    class function UsbDevices: TArray<TUsbDevice>; static;
+
+    /// <summary>스피커와 마이크. 꺼 둔 것과 잭이 빈 것도 나온다.</summary>
+    /// <remarks>녹음할 장치를 고르는 것은 <c>TAudio.Microphones</c>(<c>System.Audio</c>)이다. 읽지 못하면 예외(<c>EOSError</c>)가 난다.</remarks>
+    class function AudioDevices: TArray<TAudioEndpoint>; static;
+
     /// <summary>설치된 프로그램들.</summary>
     /// <remarks>
     ///   주의: <b>WMI 의 <c>Win32_Product</c> 를 쓰지 않는다</b> — 조회만으로 설치된 MSI
@@ -448,6 +493,7 @@ uses
   Winapi.IpHlpApi,
   Winapi.WinSpool,
   Win32.NetworkManagement.Ndis,
+  System.SysInfo.Hardware,
   System.Win.RegistryExt;
 {$ENDREGION}
 
@@ -2507,6 +2553,16 @@ begin
     Target.B['removable'] := Info.IsRemovable;
     Personal(Target, 'disks', 'serialNumber', Info.SerialNumber);
   end;
+end;
+
+class function TSysInfo.UsbDevices: TArray<TUsbDevice>;
+begin
+  Result := ReadUsbDevices;
+end;
+
+class function TSysInfo.AudioDevices: TArray<TAudioEndpoint>;
+begin
+  Result := ReadAudioDevices;
 end;
 
 class function TSysInfo.ToJson(AParts: TSysInfoParts; APersonal: Boolean): string;

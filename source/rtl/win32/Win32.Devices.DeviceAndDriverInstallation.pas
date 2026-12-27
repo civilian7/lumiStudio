@@ -268,14 +268,21 @@ const
   CR_INVALID_INDEX = CONFIGRET(58);
   CR_INVALID_STRUCTURE_SIZE = CONFIGRET(59);
   NUM_CR_RESULTS = CONFIGRET(60);
+  MAX_DEVICE_ID_LEN = 200;
   RegDisposition_OpenExisting = 1;
+  CM_GETIDLIST_FILTER_ENUMERATOR = 1;
+  CM_GETIDLIST_FILTER_PRESENT = 256;
   CM_REGISTRY_HARDWARE = 0;
 
+function CM_Get_Device_IDW(dnDevInst: Cardinal; Buffer: PWSTR; BufferLen: Cardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_IDW';
+function CM_Get_Device_ID_ListW(pszFilter: PWSTR; Buffer: PWSTR; BufferLen: Cardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_ID_ListW';
+function CM_Get_Device_ID_List_SizeW(out pulLen: Cardinal; pszFilter: PWSTR; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_ID_List_SizeW';
 function CM_Get_DevNode_PropertyW(dnDevInst: Cardinal; constref aPropertyKey: DEVPROPKEY; out PropertyType: DEVPROPTYPE; PropertyBuffer: PByte; PropertyBufferSize: PCardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_DevNode_PropertyW';
 function CM_Get_DevNode_Status(out pulStatus: CM_DEVNODE_STATUS_FLAGS; out pulProblemNumber: CM_PROB; dnDevInst: Cardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_DevNode_Status';
 function CM_Get_Device_Interface_ListW(constref InterfaceClassGuid: TGUID; pDeviceID: PWSTR; Buffer: PWSTR; BufferLen: Cardinal; ulFlags: CM_GET_DEVICE_INTERFACE_LIST_FLAGS): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_ListW';
 function CM_Get_Device_Interface_List_SizeW(out pulLen: Cardinal; constref InterfaceClassGuid: TGUID; pDeviceID: PWSTR; ulFlags: CM_GET_DEVICE_INTERFACE_LIST_FLAGS): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_List_SizeW';
 function CM_Get_Device_Interface_PropertyW(pszDeviceInterface: PWSTR; constref aPropertyKey: DEVPROPKEY; out PropertyType: DEVPROPTYPE; PropertyBuffer: PByte; PropertyBufferSize: PCardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Device_Interface_PropertyW';
+function CM_Get_Parent(out pdnDevInst: Cardinal; dnDevInst: Cardinal; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Get_Parent';
 function CM_Locate_DevNodeW(out pdnDevInst: Cardinal; pDeviceID: PWSTR; ulFlags: CM_LOCATE_DEVNODE_FLAGS): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Locate_DevNodeW';
 function CM_Open_DevNode_Key(dnDevNode: Cardinal; samDesired: Cardinal; ulHardwareProfile: Cardinal; Disposition: Cardinal; out phkDevice: HKEY; ulFlags: Cardinal): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Open_DevNode_Key';
 function CM_Register_Notification(constref pFilter: CM_NOTIFY_FILTER; pContext: Pointer; pCallback: PCM_NOTIFY_CALLBACK; out pNotifyContext: HCMNOTIFICATION): CONFIGRET; overload; stdcall; external 'cfgmgr32.dll' name 'CM_Register_Notification';

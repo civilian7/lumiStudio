@@ -166,6 +166,22 @@ if TWindowsUpdates.RestartRequired then
 
 이 상태는 지원할 때 참고하는 자료이지 안전하다는 증명이 아닙니다. PC의 관리자는 다르게 보이게 할 수 있으므로, 이것으로 접근을 허용하거나 막지 마십시오.
 
+## Wi-Fi, 공유, 블루투스, USB, 소리
+
+```pascal
+for var Item in TShares.List do
+  Memo1.Lines.Add(Item.Name);
+for var Device in TBluetooth.Devices do
+  Memo1.Lines.Add(Device.Name);
+for var Device in TSysInfo.UsbDevices do
+  Memo1.Lines.Add(StringOfChar(' ', Device.Level * 2) + Device.Name);
+```
+
+- `TWifi`(`System.Wifi`)는 어댑터, 지금의 연결, 보이는 네트워크를 읽습니다. Windows 11 24H2부터 `Connection`과 `Networks`에는 위치 권한이 있어야 하고 처음 부를 때 Windows가 사용자에게 물을 수 있으니, 사용자가 단추를 눌렀을 때처럼 까닭을 알 수 있는 때 부르십시오. 저장된 암호는 읽지 않습니다.
+- `TShares`(`System.Shares`)의 `List`는 누구나 됩니다. 폴더의 경로와 접속 수는 Windows에 따라 관리자에게만 나올 수 있으니 `DetailsKnown`을 보십시오. 접속한 사용자(`Sessions`)와 열린 파일(`OpenFiles`)은 관리자로 실행해야 하고, 아니면 예외가 납니다.
+- `TBluetooth`(`System.Bluetooth`)는 라디오와 짝지은 장치를 읽습니다. 저전력(LE)만 쓰는 장치는 나오지 않습니다.
+- `TSysInfo.UsbDevices`는 허브와 장치를 꽂힌 차례대로, `TSysInfo.AudioDevices`는 스피커와 마이크를 꺼 둔 것까지 돌려줍니다.
+
 ## 이벤트가 오는 스레드
 
 감시 컴포넌트의 이벤트는 메인 스레드에서 옵니다. 메시지 루프가 없는 콘솔 프로그램과 서비스에서는 `EventThread := etWorker`로 둡니다. `Active := False`나 해제가 끝난 뒤에는 이벤트가 오지 않고, 이벤트 안에서 끄거나 해제해도 됩니다. 켤 때 실패하면 예외가 나고, 켜진 뒤의 문제는 `OnError`로 옵니다.

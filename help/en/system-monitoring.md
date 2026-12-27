@@ -166,6 +166,22 @@ if TWindowsUpdates.RestartRequired then
 
 This is information for support, not proof of safety. An administrator of the computer can make it look different, so do not allow or refuse access by it.
 
+## Wi-Fi, shares, Bluetooth, USB and sound
+
+```pascal
+for var Item in TShares.List do
+  Memo1.Lines.Add(Item.Name);
+for var Device in TBluetooth.Devices do
+  Memo1.Lines.Add(Device.Name);
+for var Device in TSysInfo.UsbDevices do
+  Memo1.Lines.Add(StringOfChar(' ', Device.Level * 2) + Device.Name);
+```
+
+- `TWifi` (`System.Wifi`) reads the adapters, the current connection and the networks in sight. From Windows 11 24H2 `Connection` and `Networks` need the permission for the location, and Windows may ask the user at the first call: call them when the user can tell why, such as at a click. Saved passwords are not read.
+- `TShares.List` (`System.Shares`) works for everyone. Depending on Windows the folder paths and the number of connections may be given to an administrator only: see `DetailsKnown`. The connected users (`Sessions`) and the open files (`OpenFiles`) need an administrator and raise an exception otherwise.
+- `TBluetooth` (`System.Bluetooth`) reads the radios and the paired devices. Devices that are Low Energy only are not listed.
+- `TSysInfo.UsbDevices` gives the hubs and devices as they are plugged in, `TSysInfo.AudioDevices` the speakers and microphones, those turned off included.
+
 ## The thread of the events
 
 The monitors' events come on the main thread. A console program or a service without a message loop sets `EventThread := etWorker`. After `Active := False` or `Free` returns no event comes; both may be called inside an event. Turning a monitor on raises an exception when it fails; what goes wrong later comes as `OnError`.
