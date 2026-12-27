@@ -313,6 +313,10 @@ A key goes through these in order, and ends at the first that uses it:
 - **The ground of a `TBitmap`:** as in Delphi a new bitmap is white, or has the color of `Canvas.Brush` when `Canvas` was used before `SetSize`,
   and so has the part that comes with a larger size. For a picture that begins clear, set `Canvas.Brush.Style := bsClear` before `SetSize`: all
   bytes are 0 then. In a `pf32bit` bitmap the white of a new one has the fourth byte 255, and what GDI draws has 0.
+- **Brush and pen:** as in Delphi `Brush.Style := bsClear` forgets `Color`, which reads `clWhite` then, and a `Color` set after it makes the
+  brush solid again, also when it is the same color. Set `Color` first and `Style` last for a brush that fills nothing; a form file has them in
+  that order. Another `Color` or `Style` ends `Brush.Bitmap`, and a bitmap set on the brush makes `Color` white. A pen with `psClear` stays clear
+  when `Color` or `Width` is set.
 - **`Application.ShowException`** opens the error window for an exception, also from a handler of `OnException`. With `Unattended` set
   it goes to the exception report.
 - **`NotifyControls`:** every child gets the message, also after one has answered it. `Broadcast` ends at the first answer.

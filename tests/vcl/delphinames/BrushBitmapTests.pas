@@ -167,11 +167,10 @@ begin
 
   FDrawn.Canvas.Font.Color := clRed;
   FDrawn.Canvas.Brush.Bitmap := FPattern;
-  FDrawn.Canvas.Brush.Color := clYellow;
   Fill;
   Chk.IsTrue(FDrawn.Canvas.Pixels[1, 1] = clRed, 'black: the font''s color');
   Chk.IsTrue(FDrawn.Canvas.Pixels[1 + PatternWidth, 1] = clRed, 'and again');
-  Chk.IsTrue(FDrawn.Canvas.Pixels[0, 0] = clYellow, 'white: the brush''s color');
+  Chk.IsTrue(FDrawn.Canvas.Pixels[0, 0] = clWhite, 'white: the brush''s color, which is white with a bitmap');
 end;
 
 procedure TBrushBitmapTests.OtherShapes_AreFilled;
@@ -188,7 +187,7 @@ begin
   FDrawn.Canvas.Brush.Bitmap := FPattern;
   FDrawn.Canvas.Brush.Bitmap := nil;
   Fill;
-  CheckPlain(clLime, 'the color again');
+  CheckPlain(clWhite, 'a new brush, as Delphi''s');
 end;
 
 procedure TBrushBitmapTests.BitmapFreedFirst;
@@ -206,7 +205,7 @@ begin
     Second.Free;
   end;
   Fill;
-  CheckPlain(clLime, 'the color again');
+  CheckPlain(clWhite, 'a new brush');
 end;
 
 procedure TBrushBitmapTests.BitmapEmpty;
@@ -216,7 +215,7 @@ begin
     FDrawn.Canvas.Brush.Color := clAqua;
     FDrawn.Canvas.Brush.Bitmap := Empty;
     Fill;
-    CheckPlain(clAqua, 'an empty bitmap');
+    CheckPlain(clWhite, 'an empty bitmap');
 
     { filled afterwards: the brush has it }
     Empty.Assign(FPattern);
@@ -272,12 +271,15 @@ end;
 procedure TBrushBitmapTests.ColorAndStyle_SetAfterIt;
 begin
   FDrawn.Canvas.Brush.Bitmap := FPattern;
+  FDrawn.Canvas.Brush.Color := clWhite;
+  FDrawn.Canvas.Brush.Style := bsSolid;
+  Fill;
+  CheckTiled('what it has already');
   FDrawn.Canvas.Brush.Color := clRed;
+  Chk.IsTrue(FDrawn.Canvas.Brush.Bitmap = nil, 'another color ends it');
   Fill;
-  CheckTiled('Color');
+  CheckPlain(clRed, 'Color');
 
-  FDrawn.Canvas.Brush.Bitmap := nil;
-  Fill;
   FDrawn.Canvas.Brush.Bitmap := FPattern;
   FDrawn.Canvas.Brush.Style := bsClear;
   Fill;

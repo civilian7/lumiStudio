@@ -19,6 +19,7 @@ uses
   OldCallsTests,
   CheckBoxTests,
   BrushBitmapTests,
+  BrushColorTests,
   BitmapGroundTests,
   ModalEventTests,
   FormMonitorTests,
