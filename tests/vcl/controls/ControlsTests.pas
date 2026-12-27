@@ -325,6 +325,7 @@ type
     { with the display off, or the window minimized or on a locked screen: painted all the same, for PrintWindow, but
       an animation only some times a second; what changed meanwhile is there afterwards (2026-12-28) }
     procedure Paint_UnseenWindowIsPrintedAndSaved;
+    procedure Paint_FirstUnseenFrameIsNotLost;
     procedure Paint_UnseenAnimationIsSlow;
     { the on-screen keyboard composes Korean by itself: its keys pressed one by one }
     procedure VirtualKeyboard_TypesKoreanAndEnglish;
@@ -1828,6 +1829,36 @@ begin
     Chk.IsTrue(Longest < 1000, Format('ProcessMessages comes back (%d ms)', [Longest]));
   finally
     Host.Free;
+  end;
+end;
+
+{ a window on a desktop that is not shown: Windows throws the frame away and says so after it only. That frame came again
+  250 ms later, and a picture taken before had the bare window (a test of the borders failed now and then) }
+procedure TControlsTests.Paint_FirstUnseenFrameIsNotLost;
+begin
+  var Host := autofree TForm.CreateNew(nil);
+  Host.SetBounds(0, 0, 300, 200);
+  var Box := TPaintBox.Create(Host);
+  Box.Parent := Host;
+  Box.SetBounds(20, 20, 280, 180);
+  Box.OnPaint := PaintPlain;
+  Box.Tag := clRed;
+  Host.Show;
+  for var I := 1 to 60 do
+  begin
+    Application.ProcessMessages;
+    Sleep(10);
+  end;
+
+  var Shot := autofree TBitmap.Create;
+  Shot.SetSize(300, 200);
+  for var I := 1 to 5 do
+  begin
+    { the window counts as seen again: the next frame goes to the screen first }
+    DisplayChanged(False);
+    DisplayChanged(True);
+    PrintWindow(Host.Handle, Shot.Canvas.Handle, PW_CLIENTONLY or PW_RENDERFULLCONTENT);
+    Chk.AreEqual(ColorToString(clRed), ColorToString(Shot.Canvas.Pixels[150, 100]), Format('picture %d', [I]));
   end;
 end;
 
@@ -5700,22 +5731,13 @@ var
   Host: TForm;
   Shot: TBitmap;
 
+  { drawn into the bitmap: what Windows has composed of the window by then does not matter }
   procedure Shoot;
   begin
-    for var I := 1 to 20 do
-    begin
-      Application.ProcessMessages;
-      Sleep(10);
-    end;
-    Shot.SetSize(Host.ClientWidth, Host.ClientHeight);
-    PrintWindow(Host.Handle, Shot.Canvas.Handle, PW_CLIENTONLY or PW_RENDERFULLCONTENT);
-    { it failed once with $006F6F6F, the window's own border color, on a disabled picker: a picture without the controls
-      in it says so (along the edit there is more than one color) }
-    var Colors := 0;
-    for var X := 1 to Shot.Width - 1 do
-      if Shot.Canvas.Pixels[X, 25] <> Shot.Canvas.Pixels[X - 1, 25] then
-        Inc(Colors);
-    Chk.IsTrue(Colors > 0, 'the picture is blank: ' + ColorToString(Shot.Canvas.Pixels[0, 25]));
+    Application.ProcessMessages;
+    Shot.Free;
+    Shot := nil;
+    Shot := Host.GetFormImage;
   end;
 
   { the middle of the left edge }
@@ -5730,8 +5752,8 @@ var
   end;
 
 begin
+  Shot := nil;
   Host := TForm.CreateNew(nil);
-  Shot := TBitmap.Create;
   try
     Host.SetBounds(0, 0, 420, 260);
     var Rest := TButton.Create(Host);
