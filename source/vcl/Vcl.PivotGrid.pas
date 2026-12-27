@@ -387,6 +387,7 @@ uses
   System.Math,
   Vcl.Bar,              { TPopupMenu — 오른쪽 클릭 메뉴 }
   Data.FmtBcd,
+  System.Decimals,
   Data.Export.Manager,   { TDataExport — 형식 이름으로 내보내기 }
   System.Lang,
   System.Log,
@@ -1040,6 +1041,11 @@ begin
     if VarIsType(LValue, varCurrency) then
     begin
       Result := FormatCurr(LFormat, LValue);
+    end
+    else
+    if VarIsType(LValue, varDouble) and FEngine.IsExactMeasure(LMeasure) then
+    begin
+      Result := TDecimal.FromDouble(LValue).Format(LFormat);
     end
     else
     begin

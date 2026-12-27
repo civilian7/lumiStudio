@@ -72,7 +72,10 @@ type
     { AValue 를 AOver 로 나눈 몫을 정수로. 나눗셈을 거쳐 반올림하면 40자리에서 한 번 더 반올림되므로 나머지로 정한다. }
     class function RoundedQuotient(const AValue, AOver: TDecimal; AMode: TDecimalRounding): TDecimal; static;
     class function Make(const ADigits: string; AExponent: Integer; ANegative: Boolean): TDecimal; static;
+    class function TryParsePlain(const AText: string; out AValue: TDecimal): Boolean; static;
     class function WholeQuotient(const ALeft, ARight: TDecimal): TDecimal; static;
+    { 값 = AWhole × 10^-AScale 이면 True }
+    function  TryToScaled(out AWhole: Int64; out AScale: Integer): Boolean;
     function  GetDecimals: Integer;
     function  GetIntegerDigits: Integer;
     function  GetIsNegative: Boolean;
@@ -408,6 +411,46 @@ type
   TDecimalSingleHelper = type helper(TSingleHelper) for Single
     /// <summary>유효 숫자 7자리로 읽습니다. 0.1 은 정확히 0.1 입니다.</summary>
     function ToDecimal: TDecimal;
+  end;
+
+  /// <summary>수를 하나씩 보태며 합계, 평균, 최솟값, 최댓값을 끝자리까지 셉니다.</summary>
+  /// <remarks>
+  ///   18자리 안의 수는 정수로 더하므로 만 줄의 금액을 <c>+</c> 로 더하는 것보다 훨씬 빠릅니다.
+  ///   <para>주의: 레코드라 처음에 <c>Default(TDecimalTotal)</c> 로 비운다.</para>
+  /// </remarks>
+  TDecimalTotal = record
+  strict private
+    FCount: Integer;
+    { 18자리 안의 수는 × 10^-FScale 의 정수로 센다: 합, 최솟값, 최댓값 }
+    FWhole: Int64;
+    FLow: Int64;
+    FHigh: Int64;
+    FScale: Integer;
+    FHasWhole: Boolean;
+    { 그렇게 셀 수 없는 수와, 자릿수가 바뀌거나 합이 커져 옮긴 것 }
+    FHasRest: Boolean;
+    FRest: TDecimal;
+    FMax: TDecimal;
+    FMin: TDecimal;
+    procedure AddRest(const AValue: TDecimal);
+    function  AddWhole(AWhole: Int64; AScale: Integer): Boolean;
+    procedure Carry;
+    function  GetAverage: TDecimal;
+    function  GetMax: TDecimal;
+    function  GetMin: TDecimal;
+    function  GetSum: TDecimal;
+  public
+    procedure Add(const AValue: TDecimal);
+    /// <summary>숫자가 적힌 글을 보탭니다. <see cref="TryReadNumber"/> 로 읽을 수 없으면 False 이고 아무것도 보태지 않습니다.</summary>
+    /// <param name="AText">숫자가 적힌 글.</param>
+    function  TryAdd(const AText: string): Boolean;
+    /// <summary>평균. 자릿수는 <see cref="TDecimal"/> 의 나누기와 같습니다.</summary>
+    /// <exception cref="EZeroDivide">보탠 수가 없을 때.</exception>
+    property Average: TDecimal read GetAverage;
+    property Count: Integer read FCount;
+    property Max: TDecimal read GetMax;
+    property Min: TDecimal read GetMin;
+    property Sum: TDecimal read GetSum;
   end;
 
 { ---- 숫자가 적힌 글 읽기 ---- }
@@ -960,8 +1003,73 @@ begin
   Result := Integer(LHash and $7FFFFFFF);
 end;
 
+{ 대부분의 글: 부호, 숫자, 점 하나. 그리드가 칸마다 부르므로 메모리는 숫자 글 하나만 만든다 }
+class function TDecimal.TryParsePlain(const AText: string; out AValue: TDecimal): Boolean;
+var
+  LBuffer: array[0..63] of Char;
+begin
+  Result := False;
+  AValue := Default(TDecimal);
+  var LLength := Length(AText);
+  if (LLength = 0) or (LLength > Length(LBuffer)) then
+  begin
+    Exit;
+  end;
+
+  var LFirst := if (AText[1] = '-') or (AText[1] = '+') then 2 else 1;
+  var LSeen := False;
+  var LPoint := False;
+  var LCount := 0;      { 앞의 0 을 뺀 숫자 }
+  var LUsed := 0;       { 끝의 0 을 뺀 숫자 }
+  var LDecimals := 0;
+  for var I := LFirst to LLength do
+  begin
+    var LChar := AText[I];
+    if (LChar >= '0') and (LChar <= '9') then
+    begin
+      LSeen := True;
+      if LPoint then
+      begin
+        Inc(LDecimals);
+      end;
+
+      if (LCount > 0) or (LChar <> '0') then
+      begin
+        LBuffer[LCount] := LChar;
+        Inc(LCount);
+        if LChar <> '0' then
+        begin
+          LUsed := LCount;
+        end;
+      end;
+    end
+    else
+    if (LChar = '.') and not LPoint then
+    begin
+      LPoint := True;
+    end
+    else
+    begin
+      Exit;
+    end;
+  end;
+
+  Result := LSeen;
+  if LUsed > 0 then
+  begin
+    SetString(AValue.FDigits, PChar(@LBuffer[0]), LUsed);
+    AValue.FExponent := LCount - LUsed - LDecimals;
+    AValue.FNegative := AText[1] = '-';
+  end;
+end;
+
 class function TDecimal.TryParse(const AText: string; out AValue: TDecimal): Boolean;
 begin
+  if TryParsePlain(AText, AValue) then
+  begin
+    Exit(True);
+  end;
+
   AValue := Default(TDecimal);
   Result := False;
 
@@ -1145,14 +1253,27 @@ begin
   end;
 end;
 
+{ "1,234.5" 처럼 쉼표로 세 자리씩 나누고 점이 소수점인 글에서 쉼표를 걷는다. 다른 꼴(지수, 잘못 나눈 글)은 False }
+function WithoutGroups(const AText: string; out APlain: string): Boolean; forward;
+
 function TryReadNumber(const AText: string; out AValue: TDecimal): Boolean;
 begin
   var LText := AText.Trim;
-  Result := TDecimal.TryParse(LText, AValue) or TDecimal.TryParse(LText, AValue, FormatSettings) or
+  if TDecimal.TryParse(LText, AValue) then
+  begin
+    Exit(True);
+  end;
+
+  var LPlain: string;
+  if (FormatSettings.DecimalSeparator = '.') and (FormatSettings.ThousandSeparator = ',') and WithoutGroups(LText, LPlain) then
+  begin
+    Exit(TDecimal.TryParse(LPlain, AValue));
+  end;
+
+  Result := TDecimal.TryParse(LText, AValue, FormatSettings) or
     TDecimal.TryParse(LText, AValue, TFormatSettings.Invariant);
 end;
 
-{ "1,234.5" 처럼 쉼표로 세 자리씩 나누고 점이 소수점인 글에서 쉼표를 걷는다. 다른 꼴(지수, 잘못 나눈 글)은 False }
 function WithoutGroups(const AText: string; out APlain: string): Boolean;
 begin
   APlain := '';
@@ -1239,6 +1360,217 @@ begin
   var LNumber: TDecimal;
   AValue := 0;
   Result := TryReadNumber(LText, LNumber) and LNumber.TryToDouble(AValue);
+end;
+
+function TDecimal.TryToScaled(out AWhole: Int64; out AScale: Integer): Boolean;
+begin
+  AWhole := 0;
+  AScale := if FExponent < 0 then -FExponent else 0;
+  var LZeros := if FExponent > 0 then FExponent else 0;
+  Result := (Length(FDigits) + LZeros <= 18) and (AScale <= 18);
+  if not Result then
+  begin
+    Exit;
+  end;
+
+  for var I := 1 to Length(FDigits) do
+  begin
+    AWhole := AWhole * 10 + (Ord(FDigits[I]) - Ord('0'));
+  end;
+
+  for var I := 1 to LZeros do
+  begin
+    AWhole := AWhole * 10;
+  end;
+
+  if FNegative then
+  begin
+    AWhole := -AWhole;
+  end;
+end;
+
+function ScaledDecimal(AWhole: Int64; AScale: Integer): TDecimal;
+begin
+  Result := AWhole;
+  if AWhole <> 0 then
+  begin
+    Result.FExponent := Result.FExponent - AScale;
+  end;
+end;
+
+{ 정수로 세던 것을 십진수로 옮긴다 }
+procedure TDecimalTotal.Carry;
+begin
+  FMax := Max;
+  FMin := Min;
+  FRest := Sum;
+  FHasRest := FCount > 0;
+  FHasWhole := False;
+  FWhole := 0;
+end;
+
+procedure TDecimalTotal.AddRest(const AValue: TDecimal);
+begin
+  if not FHasRest or (AValue < FMin) then
+  begin
+    FMin := AValue;
+  end;
+
+  if not FHasRest or (AValue > FMax) then
+  begin
+    FMax := AValue;
+  end;
+
+  FHasRest := True;
+  FRest := FRest + AValue;
+  Inc(FCount);
+end;
+
+{ AWhole × 10^-AScale 을 보탠다. 정수로 셀 수 없으면 False }
+function TDecimalTotal.AddWhole(AWhole: Int64; AScale: Integer): Boolean;
+const
+  CLimit = Int64(4000000000000000000);
+begin
+  if AScale > FScale then
+  begin
+    { 소수가 더 긴 수가 왔다 — 지금까지의 합을 옮기고 그 자릿수로 센다 }
+    Carry;
+    FScale := AScale;
+  end;
+
+  while AScale < FScale do
+  begin
+    if System.Abs(AWhole) > CLimit div 10 then
+    begin
+      Exit(False);
+    end;
+
+    AWhole := AWhole * 10;
+    Inc(AScale);
+  end;
+
+  if System.Abs(FWhole) > CLimit then
+  begin
+    Carry;
+  end;
+
+  if not FHasWhole or (AWhole < FLow) then
+  begin
+    FLow := AWhole;
+  end;
+
+  if not FHasWhole or (AWhole > FHigh) then
+  begin
+    FHigh := AWhole;
+  end;
+
+  FHasWhole := True;
+  FWhole := FWhole + AWhole;
+  Inc(FCount);
+  Result := True;
+end;
+
+procedure TDecimalTotal.Add(const AValue: TDecimal);
+begin
+  var LWhole: Int64;
+  var LScale: Integer;
+  if not (AValue.TryToScaled(LWhole, LScale) and AddWhole(LWhole, LScale)) then
+  begin
+    AddRest(AValue);
+  end;
+end;
+
+function TDecimalTotal.TryAdd(const AText: string): Boolean;
+begin
+  { 대부분의 글(부호, 숫자, 점, 숫자 사이의 쉼표가 없는 18자리까지)은 여기서 끝난다 }
+  var LLength := Length(AText);
+  if (LLength > 0) and (LLength <= 20) then
+  begin
+    var LWhole: Int64 := 0;
+    var LScale := -1;
+    var LDigits := 0;
+    var LFirst := if (AText[1] = '-') or (AText[1] = '+') then 2 else 1;
+    var LPlain := True;
+    for var I := LFirst to LLength do
+    begin
+      var LChar := AText[I];
+      if (LChar >= '0') and (LChar <= '9') and (LDigits < 18) then
+      begin
+        LWhole := LWhole * 10 + (Ord(LChar) - Ord('0'));
+        Inc(LDigits);
+        if LScale >= 0 then
+        begin
+          Inc(LScale);
+        end;
+      end
+      else
+      if (LChar = '.') and (LScale < 0) then
+      begin
+        LScale := 0;
+      end
+      else
+      begin
+        LPlain := False;
+        Break;
+      end;
+    end;
+
+    if LPlain and (LDigits > 0) then
+    begin
+      if AText[1] = '-' then
+      begin
+        LWhole := -LWhole;
+      end;
+
+      if AddWhole(LWhole, if LScale > 0 then LScale else 0) then
+      begin
+        Exit(True);
+      end;
+    end;
+  end;
+
+  var LValue: TDecimal;
+  Result := TryReadNumber(AText, LValue);
+  if Result then
+  begin
+    Add(LValue);
+  end;
+end;
+
+function TDecimalTotal.GetAverage: TDecimal;
+begin
+  Result := Sum / FCount;
+end;
+
+function TDecimalTotal.GetMax: TDecimal;
+begin
+  Result := FMax;
+  if FHasWhole then
+  begin
+    var LHigh := ScaledDecimal(FHigh, FScale);
+    if not FHasRest or (LHigh > FMax) then
+    begin
+      Result := LHigh;
+    end;
+  end;
+end;
+
+function TDecimalTotal.GetMin: TDecimal;
+begin
+  Result := FMin;
+  if FHasWhole then
+  begin
+    var LLow := ScaledDecimal(FLow, FScale);
+    if not FHasRest or (LLow < FMin) then
+    begin
+      Result := LLow;
+    end;
+  end;
+end;
+
+function TDecimalTotal.GetSum: TDecimal;
+begin
+  Result := FRest + ScaledDecimal(FWhole, FScale);
 end;
 
 class function TDecimal.Min(const ALeft, ARight: TDecimal): TDecimal;

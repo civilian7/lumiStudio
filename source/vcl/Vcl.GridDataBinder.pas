@@ -25,6 +25,7 @@ uses
   Data.DB,
   System.Async,
   System.DataBinding,
+  System.Decimals,
   Vcl.Grid;
 {$ENDREGION}
 
@@ -96,6 +97,7 @@ type
     /// 커서가 만들어질 때의 데이터셋(바뀌면 커서를 다시 만든다)
     FCursorDataSet: TDataSet;
     procedure AutoCreateColumns;
+    procedure OpenPaintScan(const ACursor: IDataCursor);
     function  GetDataSource: TDataSource;
     procedure SetDataSource(AValue: TDataSource);
   public
@@ -121,6 +123,12 @@ type
     /// <param name="AText">읽은 문자열. 필드가 없거나 행을 읽을 수 없으면 빈 문자열.</param>
     /// <remarks>주의: 편집·삽입 중에는 다른 행으로 이동할 수 없어 그 행의 셀이 빈 문자열로 표시될 수 있다.</remarks>
     procedure HandleGetCellText(ASender: TObject; ACol, ARow: Integer; var AText: string);
+    /// <summary>이 열이 실수 필드를 보이는지. 그러면 합계와 서식도 실수로 한다.</summary>
+    function  IsRealColumn(ACol: Integer): Boolean;
+    /// <summary>정수, 금액, 십진 필드의 값을 읽는다. 보이는 글은 서식에 맞춰 반올림되어 있어 더할 수 없다.</summary>
+    /// <param name="AFound">값이 있으면 True. Null 이면 False.</param>
+    /// <returns>이 열이 그런 필드를 보이면 True. False 면 그리드가 글을 읽는다.</returns>
+    function  ReadNumber(ACol, ARow: Integer; out AValue: TDecimal; out AFound: Boolean): Boolean;
     /// <summary>편집 가능한 셀의 입력을 필드에 반영하고, 하단 추가 행에 처음 값을 입력하면 새 레코드를 삽입한다.</summary>
     /// <remarks>셀 값을 반영한 뒤에도 데이터셋의 <c>Post</c> 는 행을 벗어날 때까지 미룬다.</remarks>
     procedure HandleSetCellText(ASender: TObject; ACol, ARow: Integer; const AText: string);
@@ -809,13 +817,7 @@ begin
   end;
 
   // 그리는 중의 첫 읽기 — 여기서 스캔을 연다(BeginPaintScan 의 주의 참조).
-  if (FPaintDepth > 0) and not FPaintScanOpen then
-  begin
-    FPaintPrevReading := FReadingCells;
-    FReadingCells := True;
-    FPaintScanOpen := True;
-    LCursor.BeginScan;
-  end;
+  OpenPaintScan(LCursor);
 
   { 페인트 중이면 바깥 스캔이 이미 열려 있어 여기 호출은 카운트만 올린다. 페인트 밖
     (에디터 시작·UIA 조회 등)에서 들어온 경우에만 실제로 열고 닫힌다.
@@ -836,6 +838,66 @@ begin
     end;
 
     FCellCache.AddOrSetValue(LKey, AText);
+  end;
+end;
+
+procedure TGridDataBinder.OpenPaintScan(const ACursor: IDataCursor);
+begin
+  if (FPaintDepth > 0) and not FPaintScanOpen then
+  begin
+    FPaintPrevReading := FReadingCells;
+    FReadingCells := True;
+    FPaintScanOpen := True;
+    ACursor.BeginScan;
+  end;
+end;
+
+function TGridDataBinder.IsRealColumn(ACol: Integer): Boolean;
+begin
+  var LNumbers: IDecimalCursor;
+  Result := Supports(Cursor, IDecimalCursor, LNumbers) and LNumbers.IsRealField(FieldIndexOfColumn(ACol));
+end;
+
+function TGridDataBinder.ReadNumber(ACol, ARow: Integer; out AValue: TDecimal; out AFound: Boolean): Boolean;
+begin
+  AValue := TDecimal.Zero;
+  AFound := False;
+  Result := False;
+
+  { 앱이 글을 따로 주면 보이는 그 글이 값이다 }
+  var LGetText: TGetCellTextEvent := HandleGetCellText;
+  if (TMethod(FGrid.OnGetCellText).Code <> TMethod(LGetText).Code) or (TMethod(FGrid.OnGetCellText).Data <> Pointer(Self)) then
+  begin
+    Exit;
+  end;
+
+  var LCursor := Cursor;
+  var LField := FieldIndexOfColumn(ACol);
+  var LNumbers: IDecimalCursor;
+  if not Supports(LCursor, IDecimalCursor, LNumbers) or not LNumbers.IsDecimalField(LField) then
+  begin
+    Exit;
+  end;
+
+  Result := True;
+  { 편집 중인 행은 이동 없이 읽고, 그동안 다른 행은 읽을 수 없다 — HandleGetCellText 와 같다 }
+  if (LCursor.State in [dstEdit, dstInsert]) and (LCursor.RecNo = ARow) then
+  begin
+    AFound := LNumbers.TryGetDecimal(LField, AValue);
+    Exit;
+  end;
+
+  if (ARow < 0) or (ARow >= LCursor.RecordCount) then
+  begin
+    Exit;
+  end;
+
+  OpenPaintScan(LCursor);
+  LCursor.BeginScan;
+  try
+    AFound := LNumbers.TryGetDecimalAt(ARow, LField, AValue);
+  finally
+    LCursor.EndScan;
   end;
 end;
 
