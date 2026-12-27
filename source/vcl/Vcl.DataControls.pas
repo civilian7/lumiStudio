@@ -506,6 +506,7 @@ type
     procedure SetDataSource(AValue: TDataSource);
     procedure UpdateData(ASender: TObject);
   protected
+    procedure ItemsChanged(Sender: TObject; AItem: TCollectionItem); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     /// <summary>TFieldDataLink 를 생성하고 DataChange/UpdateData 이벤트를 연결하며,
@@ -2233,6 +2234,14 @@ begin
   begin
     FUserOnChange(Self);
   end;
+end;
+
+{ items that came after the record: its value is looked for in them. No edit begins, nothing is written }
+procedure TDbRadioGroup.ItemsChanged(Sender: TObject; AItem: TCollectionItem);
+begin
+  inherited;
+  if (ItemIndex < 0) and not (csDestroying in ComponentState) and FLink.Binding.IsBound then
+    DataChange(Self);
 end;
 
 procedure TDbRadioGroup.Notification(AComponent: TComponent; AOperation: TOperation);

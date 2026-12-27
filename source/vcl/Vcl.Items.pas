@@ -37,6 +37,8 @@ type
     procedure SetIconName(const AValue: string);
     procedure SetImageIndex(AValue: Integer);
     procedure SetValue(const AValue: string);
+  protected
+    procedure SetCollection(AValue: TCollection); override;
   public
     constructor Create(ACollection: TCollection); override;
     procedure Assign(ASource: TPersistent); override;
@@ -86,12 +88,19 @@ type
   /// </summary>
   TItems = class(TControlOwnedCollection)
   private
+    { the item followed (compared by its address only) and where it was last; nil: a number alone, for items yet to come }
+    FFollowed: TItem;
+    FFollowedNumber: Integer;
     FOnChange: TItemsChangeEvent;
 
+    function  GetFollowedIndex: Integer;
+    procedure SetFollowedIndex(AValue: Integer);
+    procedure ItemLeaves(AItem: TItem);
     function GetItem(AIndex: Integer): TItem;
   protected
     procedure Update(AItem: TCollectionItem); override;
   public
+    constructor Create(AOwner: TPersistent; AItemClass: TCollectionItemClass);
     /// <summary>다른 컬렉션을 복사한다. <c>TStrings</c> 를 주면 한 줄이 항목 하나가 된다(객체는 <c>Tag</c> 로).</summary>
     procedure Assign(ASource: TPersistent); override;
     /// <summary>표시 텍스트와 선택적 아이콘 이름을 지정해 컬렉션 끝에 항목을 추가하고 반환한다.</summary>
@@ -111,6 +120,15 @@ type
 
     /// <summary>0부터 시작하는 인덱스로 컬렉션의 항목을 가져온다.</summary>
     property Items[AIndex: Integer]: TItem read GetItem; default;
+
+    /// <summary>
+    ///   컨트롤이 고른 항목의 번호. 항목을 넣고 지우고 옮기고 정렬해도 <b>그 항목</b>을 가리키고, 그 항목을 지우면 -1 이다.
+    /// </summary>
+    /// <remarks>
+    ///   라디오 그룹·체크 그룹이 <c>ItemIndex</c> 를 여기에 둔다. 항목이 아직 없을 때 준 번호는 항목이 오면 그 자리의
+    ///   항목을 가리킨다.
+    /// </remarks>
+    property FollowedIndex: Integer read GetFollowedIndex write SetFollowedIndex;
 
     /// <summary>컬렉션이 갱신될 때 호출된다. 전체 갱신이면 <c>AItem</c> 은 nil.</summary>
     property OnChange: TItemsChangeEvent read FOnChange write FOnChange;
@@ -146,6 +164,14 @@ begin
   end
   else
     inherited;
+end;
+
+{ freed, cleared or moved to another collection: all of them come through here }
+procedure TItem.SetCollection(AValue: TCollection);
+begin
+  if Collection is TItems then
+    TItems(Collection).ItemLeaves(Self);
+  inherited;
 end;
 
 procedure TItem.SetCaption(const AValue: string);
@@ -227,6 +253,33 @@ end;
 {$ENDREGION}
 
 {$REGION 'TItems'}
+
+constructor TItems.Create(AOwner: TPersistent; AItemClass: TCollectionItemClass);
+begin
+  inherited Create(AOwner, AItemClass);
+
+  FFollowedNumber := -1;
+end;
+
+function TItems.GetFollowedIndex: Integer;
+begin
+  if (FFollowed <> nil) and
+     ((FFollowedNumber >= Count) or (Pointer(GetItem(FFollowedNumber)) <> Pointer(FFollowed))) then
+    FFollowedNumber := FFollowed.Index;
+  Result := FFollowedNumber;
+end;
+
+procedure TItems.SetFollowedIndex(AValue: Integer);
+begin
+  FFollowedNumber := AValue;
+  FFollowed := if (AValue >= 0) and (AValue < Count) then GetItem(AValue) else nil;
+end;
+
+procedure TItems.ItemLeaves(AItem: TItem);
+begin
+  if FFollowed = AItem then
+    SetFollowedIndex(-1);
+end;
 
 procedure TItems.Assign(ASource: TPersistent);
 begin
@@ -332,6 +385,10 @@ end;
 procedure TItems.Update(AItem: TCollectionItem);
 begin
   inherited;
+
+  { a number given before there were items: now its item, or none }
+  if (FFollowed = nil) and (FFollowedNumber >= 0) then
+    SetFollowedIndex(if FFollowedNumber < Count then FFollowedNumber else -1);
 
   if Assigned(FOnChange) then
     FOnChange(Self, AItem);

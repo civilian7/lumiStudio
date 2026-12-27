@@ -41,7 +41,6 @@ type
     FCaption: string;
     FCaptionAlignment: TAlignment;
     FItems: TItems;
-    FItemIndex: Integer;
     FColumns: Integer;
     { 검증 — Required 면 아무것도 고르지 않은 상태가 실패다. }
     FErrorText: string;
@@ -78,6 +77,7 @@ type
     function  IsItemsStored: Boolean;
     procedure SetHeaderHeight(AValue: Integer);
     procedure SetColumns(AValue: Integer);
+    function  GetItemIndex: Integer;
     procedure SetItemIndex(AValue: Integer);
     function  GetItemEnabled(AIndex: Integer): Boolean;
     procedure SetItemEnabled(AIndex: Integer; AValue: Boolean);
@@ -139,7 +139,7 @@ type
     procedure ItemsCountChanged; virtual;
 
     /// <summary>포커스(현재) 항목 인덱스. 라디오에서는 곧 선택 항목이다.</summary>
-    property FocusIndex: Integer read FItemIndex write SetItemIndex;
+    property FocusIndex: Integer read GetItemIndex write SetItemIndex;
     /// <summary>마우스가 올라와 있는 항목 인덱스(-1=없음). 글리프의 호버 표현에 쓴다.</summary>
     property HoverIndex: Integer read FHoverIndex;
     /// <summary>항목 목록(파생이 내부에서 쓰는 통로).</summary>
@@ -240,7 +240,7 @@ type
     /// </remarks>
     property Items: TItems read FItems write SetItems stored IsItemsStored;
     /// <summary>선택된 항목 인덱스 (기본 -1 = 없음).</summary>
-    property ItemIndex: Integer read FItemIndex write SetItemIndex default -1;
+    property ItemIndex: Integer read GetItemIndex write SetItemIndex default -1;
     /// <summary>검증 실패 사유(<c>IErrorState</c>). 비어 있지 않으면 테두리가 오류색이 되고 힌트로 사유가 뜹니다.</summary>
     property ErrorText: string read FErrorText write SetErrorText;
     /// <summary>True 면 하나를 골라야 합니다 — <c>ItemIndex = -1</c> 이면 저장 시점 검증에 걸립니다.</summary>
@@ -297,7 +297,6 @@ begin
 
   FItems := TItems.Create(Self, GetItemClass);
   FItems.OnChange := ItemsChanged;
-  FItemIndex  := -1;
   FColumns    := 1;
   FHoverIndex := -1;
   FCaptionAlignment := taLeftJustify;
@@ -349,12 +348,6 @@ end;
 procedure TCustomItemGroup.ItemsChanged(ASender: TObject; AItem: TCollectionItem);
 begin
   { 주의: 항목별 활성 상태를 되돌리지 않는다 — 상태가 항목에 붙어 다니므로 되돌릴 것이 없다. }
-
-  { 인덱스 범위 보정 }
-  if FItemIndex >= FItems.Count then
-  begin
-    FItemIndex := -1;
-  end;
 
   ItemsCountChanged;
   Invalidate;
@@ -510,9 +503,9 @@ end;
 function TCustomItemGroup.UIAValue: string;
 begin
   { 현재 선택된 항목 텍스트 — 스크린 리더가 그룹만 읽어도 상태를 알 수 있게 한다. }
-  if (FItemIndex >= 0) and (FItemIndex < FItems.Count) then
+  if (GetItemIndex >= 0) and (GetItemIndex < FItems.Count) then
   begin
-    Result := FItems[FItemIndex].Caption;
+    Result := FItems[GetItemIndex].Caption;
   end
   else
   begin
@@ -522,7 +515,7 @@ end;
 
 function TCustomItemGroup.UIASelectionKey: NativeInt;
 begin
-  Result := FItemIndex;
+  Result := GetItemIndex;
 end;
 
 function TCustomItemGroup.UIAPatterns: TUIAPatterns;
@@ -607,8 +600,8 @@ begin
     Exit;
   end;
 
-  FPrevIndex := FItemIndex;
-  FItemIndex := AId;
+  FPrevIndex := GetItemIndex;
+  FItems.FollowedIndex := AId;
   ActivateItem(AId);
   Invalidate;
 end;
@@ -807,7 +800,7 @@ function TCustomItemGroup.ValidateInput(out AError: string): Boolean;
 begin
   AError := '';
 
-  if FRequired and (FItemIndex < 0) then
+  if FRequired and (GetItemIndex < 0) then
   begin
     var LName := StringReplace(FCaption, '&', '', [rfReplaceAll]);
     if LName = '' then
@@ -840,7 +833,7 @@ begin
     Exit;
   end;
 
-  LNew := FItemIndex;
+  LNew := GetItemIndex;
 
   case Key of
     VK_UP, VK_LEFT, VK_DOWN, VK_RIGHT:
@@ -874,7 +867,7 @@ begin
 
       if not GetItemEnabled(LNew) then
       begin
-        LNew := FItemIndex;
+        LNew := GetItemIndex;
       end;
     end;
 
@@ -883,9 +876,9 @@ begin
       { 주의: 스페이스로 켠다 — 체크 그룹에서는 이것이 <b>유일한</b> 키보드 토글 수단이다
         (화살표는 포커스만 옮긴다). 라디오에서는 이미 선택된 항목을 다시 눌러도
         아무 일도 일어나지 않는다. }
-      if (FItemIndex >= 0) and (FItemIndex < FItems.Count) and GetItemEnabled(FItemIndex) then
+      if (GetItemIndex >= 0) and (GetItemIndex < FItems.Count) and GetItemEnabled(GetItemIndex) then
       begin
-        ActivateItem(FItemIndex);
+        ActivateItem(GetItemIndex);
         Invalidate;
       end;
 
@@ -900,9 +893,9 @@ begin
     end;
   end;
 
-  if (FItems.Count > 0) and (LNew >= 0) and (LNew < FItems.Count) and (LNew <> FItemIndex) then
+  if (FItems.Count > 0) and (LNew >= 0) and (LNew < FItems.Count) and (LNew <> GetItemIndex) then
   begin
-    FItemIndex := LNew;
+    FItems.FollowedIndex := LNew;
     Invalidate;
 
     { 주의: 라디오는 "옮기면 곧 선택"이고 체크는 "옮기기만" 한다 — 그 차이만 파생이 정한다. }
@@ -934,8 +927,8 @@ begin
   begin
     { 눌린 항목으로 포커스를 옮긴 뒤 파생에게 넘긴다. 주의: 같은 항목을 다시 눌러도 넘긴다 —
       체크 그룹은 그때 꺼져야 한다(라디오만 "이미 선택됨"이면 할 일이 없다). }
-    FPrevIndex := FItemIndex;
-    FItemIndex := LIdx;
+    FPrevIndex := GetItemIndex;
+    FItems.FollowedIndex := LIdx;
     ActivateItem(LIdx);
     Invalidate;
   end;
@@ -1023,6 +1016,11 @@ begin
   FItems.Assign(AValue);
 end;
 
+function TCustomItemGroup.GetItemIndex: Integer;
+begin
+  Result := if Assigned(FItems) then FItems.FollowedIndex else -1;
+end;
+
 procedure TCustomItemGroup.SetItemIndex(AValue: Integer);
 begin
   if AValue < -1 then
@@ -1035,9 +1033,9 @@ begin
     AValue := FItems.Count - 1;
   end;
 
-  if FItemIndex <> AValue then
+  if GetItemIndex <> AValue then
   begin
-    FItemIndex := AValue;
+    FItems.FollowedIndex := AValue;
     Invalidate;
   end;
 end;

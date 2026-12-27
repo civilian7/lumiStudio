@@ -543,20 +543,21 @@ type
   private
     FButtons: TObjectList<TRadioButton>;
     FColumns: Integer;
-    FItemIndex: Integer;
     FItems: TItems;
 
     FOnChange: TNotifyEvent;
 
     procedure ArrangeButtons;
     procedure ButtonClick(Sender: TObject);
-    procedure ItemsChanged(Sender: TObject; AItem: TCollectionItem);
     procedure SetColumns(AValue: Integer);
     procedure SetItems(AValue: TItems);
     function  IsItemsStored: Boolean;
+    function  GetItemIndex: Integer;
     procedure SetItemIndex(AValue: Integer);
     procedure UpdateButtons;
   protected
+    { items came, went, moved or changed; ItemIndex is right already }
+    procedure ItemsChanged(Sender: TObject; AItem: TCollectionItem); virtual;
     procedure Resize; override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -601,7 +602,7 @@ type
     /// <summary>
     ///   선택된 항목 인덱스 (-1이면 선택 없음)
     /// </summary>
-    property ItemIndex: Integer read FItemIndex write SetItemIndex default -1;
+    property ItemIndex: Integer read GetItemIndex write SetItemIndex default -1;
 
     /// <summary>
     ///   선택이 바뀔 때 발생합니다. <see cref="ItemIndex"/> 는 이미 새 값입니다.
@@ -2208,7 +2209,6 @@ begin
 
   FButtons := TObjectList<TRadioButton>.Create(False);
   FColumns := 1;
-  FItemIndex := -1;
   FItems := TItems.Create(Self, TItem);
   FItems.OnChange := ItemsChanged;
   Width := 200;
@@ -2218,7 +2218,7 @@ end;
 destructor TRadioButtonGroup.Destroy;
 begin
   FButtons.Free;
-  FItems.Free;
+  FreeAndNil(FItems);
 
   inherited;
 end;
@@ -2247,6 +2247,11 @@ begin
   FItems.Assign(AValue);
 end;
 
+function TRadioButtonGroup.GetItemIndex: Integer;
+begin
+  Result := if Assigned(FItems) then FItems.FollowedIndex else -1;
+end;
+
 procedure TRadioButtonGroup.SetItemIndex(AValue: Integer);
 begin
   if AValue < -1 then
@@ -2255,11 +2260,11 @@ begin
   if AValue >= FItems.Count then
     AValue := FItems.Count - 1;
 
-  if FItemIndex <> AValue then
+  if GetItemIndex <> AValue then
   begin
-    FItemIndex := AValue;
+    FItems.FollowedIndex := AValue;
     for var I := 0 to FButtons.Count - 1 do
-      FButtons[I].Checked := (I = FItemIndex);
+      FButtons[I].Checked := (I = GetItemIndex);
   end;
 end;
 
@@ -2285,7 +2290,7 @@ begin
     LBtn.Caption := FItems[I].Caption;
     LBtn.Enabled := FItems[I].Enabled;
     LBtn.GroupIndex := 0;
-    LBtn.Checked := (I = FItemIndex);
+    LBtn.Checked := (I = GetItemIndex);
     LBtn.Tag := I;
     LBtn.OnClick := ButtonClick;
     FButtons.Add(LBtn);
@@ -2341,9 +2346,9 @@ var
   LNewIndex: Integer;
 begin
   LNewIndex := (Sender as TRadioButton).Tag;
-  if FItemIndex <> LNewIndex then
+  if GetItemIndex <> LNewIndex then
   begin
-    FItemIndex := LNewIndex;
+    FItems.FollowedIndex := LNewIndex;
     if Assigned(FOnChange) then
       FOnChange(Self);
   end;
@@ -2372,7 +2377,7 @@ end;
 
 function TRadioButtonGroup.UIASelectionKey: NativeInt;
 begin
-  Result := FItemIndex;
+  Result := GetItemIndex;
 end;
 
 function TRadioButtonGroup.UIAPatterns: TUIAPatterns;
