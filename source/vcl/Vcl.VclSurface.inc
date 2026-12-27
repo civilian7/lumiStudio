@@ -30,6 +30,8 @@
     FCtl3D: Boolean;
     FParentCtl3D: Boolean;
     FCanvas: Vcl.Graphics.TCanvas;
+    { what FCanvas draws on: the form's frame }
+    FCanvasGround: TControlGround;
     FParentBiDiMode: Boolean;
     FHelpContext: THelpContext;
     FHelpKeyword: string;
@@ -60,6 +62,15 @@
     FColor: TColor;
     FParentFont: Boolean;
     FParentColor: Boolean;
+    { ParentFont, ParentColor were set to True, not only born so: the parent's is taken, and each time it changes. The
+      controls here are born with ParentColor True and the theme's look, which has to stay }
+    FFollowsFont: Boolean;
+    FFollowsColor: Boolean;
+{$IFDEF CONTROL_SURFACE_FORM}
+    { Color was set: the form is painted with it. Without it the style sheet says what the form is painted with }
+    FColorSet: Boolean;
+{$ENDIF}
+    FTakingFont: Boolean;
     FControlStyle: TControlStyle;
     FControlState: TControlState;
     FShowHint: Boolean;
@@ -109,9 +120,13 @@
     FOnContextPopup: TContextPopupEvent;
     procedure FontChanged(Sender: TObject);
     procedure SetFont(AValue: TFont);
+{$IFDEF CONTROL_SURFACE_FORM}
+    function GetColor: TColor;
+{$ENDIF}
     procedure SetColor(AValue: TColor);
-    procedure SetParentFont(AValue: Boolean);
-    procedure SetParentColor(AValue: Boolean);
+    procedure SetParentShowHint(AValue: Boolean);
+    procedure SetShowHint(AValue: Boolean);
+    function IsShowHintStored: Boolean;
     function GetCurrentPPI: Integer;
     procedure SpacingChanged(Sender: TObject);
     procedure SetAlignWithMargins(AValue: Boolean);
@@ -145,6 +160,7 @@
     function GetHeightI: Integer;
     procedure SetHeightI(AValue: Integer);
     function GetCanvas: Vcl.Graphics.TCanvas;
+    function GetPaintTarget: ID2D1RenderTarget;
     function GetTouch: TTouchManager;
     procedure SetTouch(AValue: TTouchManager);
     { VCL: a drag that began here was not dropped (also a press that never became one) }
@@ -293,26 +309,46 @@
     { DoubleBuffered's. A value: the frame shows a control's painting at once, whatever it says }
     FDoubleBuffered: Boolean;
 {$ENDIF}
-    { a control that paints with GDI (VCL's Paint on Canvas): into a memory
-      bitmap, put onto the platform's D2D frame }
+    { the control through a bitmap (PaintsWithGdi) }
     procedure PaintGdiOnTarget;
-    { True: the class paints in VCL's Paint with GDI on Canvas (a port of a VCL
-      control that drew on its own window) - the base paints it through a bitmap }
+    { Paint may draw on Canvas without it. True: the whole control is painted into a bitmap that begins black and
+      hides what is under it, at 96 DPI - and a WM_PAINT handler of the class is asked for the painting }
     function PaintsWithGdi: Boolean; virtual;
+    function GetParentColor: Boolean; override;
+    function GetParentFont: Boolean; override;
+    procedure SetParentFont(AValue: Boolean); override;
+    procedure SetParentColor(AValue: Boolean); override;
+{$IFDEF CONTROL_SURFACE_FORM}
+    function IsColorStored: Boolean;
+{$ELSE}
+    { Color is set, to what it was too: before anything else happens }
+    procedure ColorAssigned; virtual;
+{$ENDIF}
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); overload; virtual;
     { VCL's two-argument form (a ported control overrides it): the three-argument one calls it }
     procedure ChangeScale(M, D: Integer); overload; virtual;
     { VCL: the control's own area (ClientRect reads it; a ported control overrides it) }
     function GetClientRect: TRect; virtual;
     { the render target while Paint runs (nil otherwise); its transform puts
-      the control's top left at 0, 0 }
-    property PaintTarget: ID2D1RenderTarget read FPaintTarget;
+      the control's top left at 0, 0. What Canvas has drawn so far is on it when this is read: who keeps it and draws
+      with Canvas in between reads it again }
+    property PaintTarget: ID2D1RenderTarget read GetPaintTarget;
+    { what Canvas draws in Paint is put onto the frame with it (1: opaque) }
+    function CanvasOpacity: Single; virtual;
     property ParentFont: Boolean read FParentFont write SetParentFont default True;
     property ParentColor: Boolean read FParentColor write SetParentColor default True;
-    property ParentShowHint: Boolean read FParentShowHint write FParentShowHint default True;
+    { the ShowHint of its parent, whatever that is now. Setting ShowHint ends it }
+    property ParentShowHint: Boolean read FParentShowHint write SetParentShowHint default True;
     property ParentDoubleBuffered: Boolean read FParentDoubleBuffered write FParentDoubleBuffered;
     property ParentBackground: Boolean read FParentBackground write FParentBackground;
+{$IFDEF CONTROL_SURFACE_FORM}
+    { The form's background. Set, it goes over the style sheet and the form's Style, and stays when the theme changes; a
+      system color (clBtnFace, clWindow) is the theme's. clDefault (clNone too) gives it back to the style sheet. Read,
+      it is what was set, or the color the form is painted with }
+    property Color: TColor read GetColor write SetColor stored IsColorStored;
+{$ELSE}
     property Color: TColor read FColor write SetColor;
+{$ENDIF}
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
     property OnDblClick: TNotifyEvent read FOnDblClick write FOnDblClick;
     property OnMouseDown: TMouseEvent read FOnMouseDown write FOnMouseDown;
@@ -345,6 +381,11 @@
     property OnEndDrag: TEndDragEvent read FOnEndDrag write FOnEndDrag;
     property OnStartDrag: TStartDragEvent read FOnStartDrag write FOnStartDrag;
   public
+    procedure Invalidate; override;
+    { what Canvas draws on, for another canvas of the control (TControlCanvas) }
+    function CanvasGround: TControlGround;
+    { the parent was invalidated (Delphi: a control without a window of its own is drawn again with it) }
+    procedure ParentInvalidated; virtual;
     { Delphi's: DrawText's flags for the control's reading direction (BiDiMode) - left and right change places when it
       aligns from the right, DT_RTLREADING when it reads so }
     function DrawTextBiDiModeFlags(AFlags: Longint): Longint;
@@ -362,7 +403,15 @@
       out) and csPaintCopy (PaintTo draws it, with csReplicatable). The others are never set }
     property ControlState: TControlState read FControlState write FControlState;
     property Font: TFont read FFont write SetFont;
-    property ShowHint: Boolean read FShowHint write FShowHint;
+    property ShowHint: Boolean read HintShown write SetShowHint stored IsShowHintStored;
+    function HintShown: Boolean; override;
+    function FontForChildren: TPersistent; override;
+    function ColorForChildren: System.UITypes.TColor; override;
+{$IFDEF CONTROL_SURFACE_FORM}
+    function OwnBackground(out AColor: Vcl.Styles.TStyleColor): Boolean; override;
+{$ENDIF}
+    procedure ParentFontChanged; override;
+    procedure ParentColorChanged; override;
     property DoubleBuffered: Boolean read FDoubleBuffered write FDoubleBuffered;
     { right-to-left reading (data: the platform lays out left to right); public, as Delphi's }
     property BiDiMode: TBiDiMode read FBiDiMode write FBiDiMode default bdLeftToRight;
@@ -638,6 +687,8 @@ begin
   RestoreIme;
   if Assigned(FCanvas) then
   begin
+    FreeAndNil(FCanvasGround);
+    TDrawnCanvas(FCanvas).Ground := nil;
     var DC := TDrawnCanvas(FCanvas).DeviceContext;
     FCanvas.Handle := 0;
     DeleteDC(DC);
@@ -659,10 +710,51 @@ begin
   if not Assigned(FCanvas) then
   begin
     FCanvas := Vcl.Graphics.TCanvas.Create;
-    FCanvas.Handle := CreateCompatibleDC(0);
+    var DC := CreateCompatibleDC(0);
+    FCanvas.Handle := DC;
     FCanvas.Font.Assign(FFont);
+    FCanvasGround := TControlGround.Create(Self, DC);
+    TDrawnCanvas(FCanvas).Ground := FCanvasGround;
   end;
   Result := FCanvas;
+end;
+
+function CONTROL_SURFACE_CLASS.GetPaintTarget: ID2D1RenderTarget;
+begin
+  if CanvasFramesPending <> 0 then
+    SettleCanvasFrames(Pointer(FPaintTarget));
+  Result := FPaintTarget;
+end;
+
+function CONTROL_SURFACE_CLASS.CanvasGround: TControlGround;
+begin
+  GetCanvas;
+  Result := FCanvasGround;
+end;
+
+function CONTROL_SURFACE_CLASS.CanvasOpacity: Single;
+begin
+  Result := 1;
+end;
+
+procedure CONTROL_SURFACE_CLASS.ParentInvalidated;
+begin
+end;
+
+procedure CONTROL_SURFACE_CLASS.Invalidate;
+begin
+  inherited Invalidate;
+  { what was drawn on Canvas outside Paint goes with the next painting }
+  if Assigned(FCanvasGround) then
+    FCanvasGround.Invalidated;
+  if CanvasOverlays = 0 then
+    Exit;
+  for var I := 0 to Vcl.Base.Controls.TControl(Self).ControlCount - 1 do
+  begin
+    var Child := Vcl.Base.Controls.TControl(Self).Controls[I];
+    if Child is TCustomWinControl then
+      TCustomWinControl(Child).ParentInvalidated;
+  end;
 end;
 
 function CONTROL_SURFACE_CLASS.GetCurrentPPI: Integer;
@@ -747,9 +839,14 @@ end;
 
 procedure CONTROL_SURFACE_CLASS.FontChanged(Sender: TObject);
 begin
-  FParentFont := False;
+  if not FTakingFont then
+  begin
+    FParentFont := False;
+    FFollowsFont := False;
+  end;
   Perform(CM_FONTCHANGED, 0, 0);
   Invalidate;
+  TellChildrenFont;
 end;
 
 procedure CONTROL_SURFACE_CLASS.SetFont(AValue: TFont);
@@ -757,41 +854,155 @@ begin
   FFont.Assign(AValue);
 end;
 
+{$IFDEF CONTROL_SURFACE_FORM}
+function CONTROL_SURFACE_CLASS.IsColorStored: Boolean;
+begin
+  Result := FColorSet;
+end;
+
+function CONTROL_SURFACE_CLASS.GetColor: TColor;
+begin
+  Result := if FColorSet then FColor else ColorForChildren;
+end;
+
 procedure CONTROL_SURFACE_CLASS.SetColor(AValue: TColor);
 begin
+  FParentColor := False;
+  FFollowsColor := False;
+  var IsSet := (AValue <> clDefault) and (AValue <> clNone);
+  if (IsSet = FColorSet) and (not IsSet or (AValue = FColor)) then
+    Exit;
+  FColorSet := IsSet;
+  FColor := if IsSet then AValue else clBtnFace;
+  Perform(CM_COLORCHANGED, 0, 0);
+  Invalidate;
+  TellChildrenColor;
+end;
+
+function CONTROL_SURFACE_CLASS.OwnBackground(out AColor: Vcl.Styles.TStyleColor): Boolean;
+begin
+  Result := FColorSet or (FFollowsColor and Assigned(Parent));
+  if Result then
+    AColor := StyleColorOfColor(FColor)
+  else
+    AColor := Default(Vcl.Styles.TStyleColor);
+end;
+{$ELSE}
+procedure CONTROL_SURFACE_CLASS.ColorAssigned;
+begin
+end;
+
+procedure CONTROL_SURFACE_CLASS.SetColor(AValue: TColor);
+begin
+  ColorAssigned;
   if FColor <> AValue then
   begin
     FColor := AValue;
     FParentColor := False;
+    FFollowsColor := False;
     Perform(CM_COLORCHANGED, 0, 0);
     Invalidate;
+    TellChildrenColor;
   end;
+end;
+{$ENDIF}
+
+function CONTROL_SURFACE_CLASS.GetParentColor: Boolean;
+begin
+  Result := FParentColor;
+end;
+
+function CONTROL_SURFACE_CLASS.GetParentFont: Boolean;
+begin
+  Result := FParentFont;
 end;
 
 procedure CONTROL_SURFACE_CLASS.SetParentFont(AValue: Boolean);
 begin
-  if FParentFont <> AValue then
-  begin
-    FParentFont := AValue;
-    if AValue and (Parent is TCustomWinControl) then
-    begin
-      FFont.Assign(TCustomWinControl(Parent).Font);
-      FParentFont := True;
-    end;
+  FParentFont := AValue;
+  FFollowsFont := AValue;
+  if AValue then
+    ParentFontChanged;
+end;
+
+{ the font itself, not what the style sheet makes of it: that is applied to the control as to its parent }
+procedure CONTROL_SURFACE_CLASS.ParentFontChanged;
+begin
+  if not FFollowsFont or not Assigned(Parent) then
+    Exit;
+  var Source := Parent.FontForChildren;
+  if not (Source is TFont) then
+    Exit;
+  FTakingFont := True;
+  try
+    FFont.Assign(Source);
+  finally
+    FTakingFont := False;
   end;
+end;
+
+function CONTROL_SURFACE_CLASS.FontForChildren: TPersistent;
+begin
+  Result := FFont;
+end;
+
+function CONTROL_SURFACE_CLASS.ColorForChildren: System.UITypes.TColor;
+begin
+{$IFDEF CONTROL_SURFACE_FORM}
+  { what the form is painted with: its Color when that was set (OwnBackground), else its style sheet's background }
+  Result := inherited ColorForChildren;
+  if Result = clNone then
+{$ENDIF}
+    Result := FColor;
+end;
+
+procedure CONTROL_SURFACE_CLASS.ParentColorChanged;
+begin
+  if not FFollowsColor or not Assigned(Parent) then
+    Exit;
+  var ParentsColor := Parent.ColorForChildren;
+  if (ParentsColor = clNone) or (ParentsColor = FColor) then
+    Exit;
+  FColor := ParentsColor;
+  Perform(CM_COLORCHANGED, 0, 0);
+  Invalidate;
+  TellChildrenColor;
+end;
+
+function CONTROL_SURFACE_CLASS.HintShown: Boolean;
+begin
+  Result := if FParentShowHint and Assigned(Parent) then Parent.HintShown else FShowHint;
+end;
+
+procedure CONTROL_SURFACE_CLASS.SetShowHint(AValue: Boolean);
+begin
+  FShowHint := AValue;
+  FParentShowHint := False;
+end;
+
+procedure CONTROL_SURFACE_CLASS.SetParentShowHint(AValue: Boolean);
+begin
+  { what it was following stays }
+  if FParentShowHint and not AValue then
+    FShowHint := HintShown;
+  FParentShowHint := AValue;
+end;
+
+function CONTROL_SURFACE_CLASS.IsShowHintStored: Boolean;
+begin
+  Result := not FParentShowHint;
 end;
 
 procedure CONTROL_SURFACE_CLASS.SetParentColor(AValue: Boolean);
 begin
-  if FParentColor <> AValue then
-  begin
-    FParentColor := AValue;
-    if AValue and (Parent is TCustomWinControl) then
-    begin
-      FColor := TCustomWinControl(Parent).Color;
-      Invalidate;
-    end;
-  end;
+{$IFDEF CONTROL_SURFACE_FORM}
+  if AValue and FColorSet then
+    SetColor(clDefault);
+{$ENDIF}
+  FParentColor := AValue;
+  FFollowsColor := AValue;
+  if AValue then
+    ParentColorChanged;
 end;
 
 procedure CONTROL_SURFACE_CLASS.MouseButtonDown(AButton: TMouseButton; X, Y: Single; AShift: TShiftState);
@@ -1204,9 +1415,13 @@ begin
   { the control's Canvas.Handle stands for this frame while it paints }
   var FrameDC := TDrawnCanvas(GetCanvas).DeviceContext;
   Vcl.Graphics.SetPaintFrame(FrameDC, Target);
+  { and what is drawn on it goes onto the frame }
+  var OuterPainting: TPaintingFrame;
+  FCanvasGround.BeginFrame(Target, Moved, inherited Width, inherited Height, CanvasOpacity, OuterPainting);
   try
     PaintWindow(0);
   finally
+    FCanvasGround.EndFrame(OuterPainting);
     Vcl.Graphics.SetPaintFrame(OuterDC, OuterFrame);
     FPaintTarget := OuterPaint;
     Target.PopAxisAlignedClip;
@@ -1328,6 +1543,7 @@ end;
 
 procedure CONTROL_SURFACE_CLASS.SetBorderWidth(AValue: Integer);
 begin
+  AValue := Max(0, AValue);
   if FBorderWidth <> AValue then
   begin
     FBorderWidth := AValue;
@@ -1503,8 +1719,8 @@ end;
 
 procedure CONTROL_SURFACE_CLASS.PaintWindow(DC: HDC);
 begin
-  { SC controls paint D2D on the frame in Paint itself; only a GDI painter
-    goes through a bitmap }
+  { Direct2D and Canvas in Paint go onto the frame as they come; a class that asks for a bitmap of its own
+    (PaintsWithGdi) paints on that }
   if (DC = 0) and Assigned(FPaintTarget) and PaintsWithGdi then
   begin
     PaintGdiOnTarget;

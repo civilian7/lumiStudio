@@ -13,6 +13,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Types,
+  System.TypInfo,
   System.UITypes,
   Winapi.Windows,
   fpcunit,
@@ -60,7 +61,11 @@ type
     procedure MeasureItem(Control: TWinControl; Index: Integer; var Height: Integer);
     procedure PaintItem(ASender: TObject; AD2D: TD2DCanvas; AIndex: Integer; const ARect: TRect;
       ASelected, AHover: Boolean; var AHandled: Boolean);
+    procedure DroppedDown(ASender: TObject);
+    procedure ClosedUp(ASender: TObject);
     procedure Filled(ASender: TObject; AItems: TStrings);
+    procedure Picked(ASender: TObject);
+    procedure Changed(ASender: TObject);
     { AControl painted into a bitmap, a pixel for each of its units }
     function Paint(AControl: TControl): Vcl.Graphics.TBitmap;
     { what was drawn while AControl is painted }
@@ -85,6 +90,8 @@ type
     procedure Style_IsForPickingOnly;
     procedure Ported_VirtualsAreCalled;
     procedure Opening_RaisesOnDropDownOnce;
+    procedure Select_IsAnItemPickedByTheUser;
+    procedure Events_HaveDelphisTypes;
   end;
 
 implementation
@@ -170,7 +177,7 @@ begin
   FCombo.Items.Add('second');
   FCombo.Items.Add('third');
   FCombo.Style := csOwnerDrawFixed;
-  FCombo.OnOwnerDrawItem := DrawItem;
+  FCombo.OnDrawItem := DrawItem;
   FCombo.ItemIndex := 1;
   FForm.Show;
   FOther.SetFocus;
@@ -219,7 +226,28 @@ end;
 
 procedure TOwnerDrawComboTests.Filled(ASender: TObject; AItems: TStrings);
 begin
+  FDrawn.Add('OnFillItems ' + IntToStr(AItems.Count));
+end;
+
+procedure TOwnerDrawComboTests.DroppedDown(ASender: TObject);
+begin
   FDrawn.Add('OnDropDown');
+  FCombo.Items.Add('fourth');
+end;
+
+procedure TOwnerDrawComboTests.ClosedUp(ASender: TObject);
+begin
+  FDrawn.Add('OnCloseUp');
+end;
+
+procedure TOwnerDrawComboTests.Picked(ASender: TObject);
+begin
+  FDrawn.Add('OnSelect ' + FCombo.Text);
+end;
+
+procedure TOwnerDrawComboTests.Changed(ASender: TObject);
+begin
+  FDrawn.Add('OnChange');
 end;
 
 function TOwnerDrawComboTests.Paint(AControl: TControl): Vcl.Graphics.TBitmap;
@@ -282,7 +310,7 @@ end;
 
 procedure TOwnerDrawComboTests.ClosedCell_WhatIsDrawnIsThere;
 begin
-  FCombo.OnOwnerDrawItem := DrawHalves;
+  FCombo.OnDrawItem := DrawHalves;
   var Picture := Paint(FCombo);
   try
     AssertEquals('left', IntToHex(clBlue), IntToHex(Picture.Canvas.Pixels[4, 13]));
@@ -308,7 +336,7 @@ begin
   Inner.Zoom := 1.5;
   Inner.Show;
   Application.ProcessMessages;
-  FCombo.OnOwnerDrawItem := DrawHalves;
+  FCombo.OnDrawItem := DrawHalves;
   FForm.SetBounds(0, 0, 500, 300);
 
   var Picture := Paint(FForm);
@@ -377,7 +405,7 @@ end;
 
 procedure TOwnerDrawComboTests.Default_DrawsTheText;
 begin
-  FCombo.OnOwnerDrawItem := nil;
+  FCombo.OnDrawItem := nil;
   FCombo.ParentFont := False;
   FCombo.Font.Color := clRed;
   var Picture := Paint(FCombo);
@@ -400,7 +428,7 @@ procedure TOwnerDrawComboTests.Canvas_HasTheColorsAndTheFont;
 begin
   FCombo.Font.Size := 14;
   FCombo.SetFocus;
-  FCombo.OnOwnerDrawItem := DrawHalves;
+  FCombo.OnDrawItem := DrawHalves;
   Paint(FCombo).Free;
   AssertEquals('the font', 14, FCombo.Canvas.Font.Size);
   AssertEquals('the text on a selected item', IntToHex(clHighlightText), IntToHex(FCombo.Canvas.Font.Color));
@@ -411,7 +439,7 @@ end;
 
 procedure TOwnerDrawComboTests.PaintEvent_ComesFirst;
 begin
-  FCombo.OnDrawItem := PaintItem;
+  FCombo.OnPaintItem := PaintItem;
   AssertEquals('it drew the item', 'paint', DrawnBy(FCombo));
   FCombo.ItemIndex := 2;
   AssertEquals('it did not', 'paint|2 edit', DrawnBy(FCombo));
@@ -469,16 +497,47 @@ end;
 
 procedure TOwnerDrawComboTests.Opening_RaisesOnDropDownOnce;
 begin
-  FCombo.OnDropDown := Filled;
+  FCombo.Style := csDropDownList;
+  FCombo.OnDropDown := DroppedDown;
+  FCombo.OnFillItems := Filled;
+  FCombo.OnCloseUp := ClosedUp;
+  FDrawn.Clear;
+  var Lines := 0;
+  WithList(procedure(AList: TListBox)
+    begin
+      Lines := AList.Count;
+    end);
+  AssertEquals('OnDropDown|OnFillItems 4|OnCloseUp', string.Join('|', FDrawn.ToStringArray));
+  AssertEquals('what the event added is in the list', 4, Lines);
+end;
+
+procedure TOwnerDrawComboTests.Select_IsAnItemPickedByTheUser;
+begin
+  FCombo.Style := csDropDown;
+  FCombo.OnSelect := Picked;
+  FCombo.OnChange := Changed;
+  FCombo.SetFocus;
+  FDrawn.Clear;
+  FCombo.SelectAll;
+  FCombo.SelStart := 1;
+  AssertEquals('the text marked', '', string.Join('|', FDrawn.ToStringArray));
+  FCombo.ItemIndex := 0;
+  AssertEquals('by code', '', string.Join('|', FDrawn.ToStringArray));
+  var Key: Word := VK_DOWN;
+  TComboAccess(TCustomComboBox(FCombo)).KeyDown(Key, []);
+  AssertEquals('by a key', 'OnChange|OnSelect second', string.Join('|', FDrawn.ToStringArray));
   FDrawn.Clear;
   WithList(procedure(AList: TListBox)
     begin
+      TListAccess(AList).MouseDown(mbLeft, [], 20, AList.ItemHeight * 2 + 5);
     end);
-  var Times := 0;
-  for var Line in FDrawn do
-    if Line = 'OnDropDown' then
-      Inc(Times);
-  AssertEquals('OnDropDown once for an opening', 1, Times);
+  AssertEquals('in the list', 'OnChange|OnSelect third', string.Join('|', FDrawn.ToStringArray));
+end;
+
+procedure TOwnerDrawComboTests.Events_HaveDelphisTypes;
+begin
+  for var EventName in ['OnChange', 'OnClick', 'OnCloseUp', 'OnDropDown', 'OnEnter', 'OnExit', 'OnSelect'] do
+    AssertEquals(EventName, 'TNotifyEvent', string(GetPropInfo(FCombo, EventName)^.PropType^.Name));
 end;
 
 initialization

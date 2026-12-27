@@ -918,7 +918,7 @@ begin
     FD2D.PPI := CurrentPPI;
   end;
 
-  if not FD2D.BeginDraw(Canvas.Handle, ClientRect) then
+  if not FD2D.BeginDraw(Canvas, ClientRect) then
   begin
     Exit;
   end;

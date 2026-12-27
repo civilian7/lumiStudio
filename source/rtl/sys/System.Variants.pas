@@ -201,6 +201,8 @@ type
     procedure Copy(var Dest: TVarData; const Source: TVarData; const Indirect: Boolean); virtual; abstract;
     procedure BinaryOp(var Left: TVarData; const Right: TVarData; const Operation: TVarOp); virtual;
     procedure UnaryOp(var Right: TVarData; const Operation: TVarOp); virtual;
+    { whether the value is a number to VarIsNumeric }
+    function IsNumeric(const V: TVarData): Boolean; virtual;
     function CompareOp(const Left, Right: TVarData; const Operation: TVarOp): Boolean; virtual;
     procedure Compare(const Left, Right: TVarData; var Relationship: TVarCompareResult); virtual;
     property VarType: TVarType read FVarType;
@@ -2160,9 +2162,13 @@ begin
 end;
 
 procedure DoVarNegComplex(var v: TVarData);
+var
+  Handler: TCustomVariantType;
 begin
-  { custom variants? }
-  VarInvalidOp(v.vType, opNegate);
+  if FindCustomVariantType(v.vType, Handler) then
+    Handler.UnaryOp(v, opNegate)
+  else
+    VarInvalidOp(v.vType, opNegate);
 end;
 
 procedure sysvarneg(var v: Variant);
@@ -2362,9 +2368,13 @@ begin
 end;
 
 procedure DoVarNotComplex(var v: TVarData);
+var
+  Handler: TCustomVariantType;
 begin
-  { custom variant support ?}
-  VarInvalidOp(v.vType, opNot);
+  if FindCustomVariantType(v.vType, Handler) then
+    Handler.UnaryOp(v, opNot)
+  else
+    VarInvalidOp(v.vType, opNot);
 end;
 
 procedure sysvarnot(var v: Variant);
@@ -2805,37 +2815,41 @@ begin
       if (vType = varNull) and NullStrictConvert then
         VarCastError(varNull, aVarType);
 
-      case aVarType of
-        varEmpty, varNull: begin
-          DoVarClearIfComplex(aDest);
-          aDest.vType := aVarType;
-        end;
-        varSmallInt: SysVarFromInt(Variant(aDest), VariantToSmallInt(aSource), -2);
-        varInteger:  SysVarFromInt(Variant(aDest), VariantToLongInt(aSource), -4);
-        varSingle:   SysVarFromSingle(Variant(aDest), VariantToSingle(aSource));
-        varDouble:   SysVarFromDouble(Variant(aDest), VariantToDouble(aSource));
-        varCurrency: SysVarFromCurr(Variant(aDest), VariantToCurrency(aSource));
-        varDate:     SysVarFromTDateTime(Variant(aDest), VariantToDate(aSource));
-        varOleStr:   DoVarCastWStr(aDest, aSource);
-        varUString:  begin
-          DoVarClearIfComplex(aDest);
-          aDest.vType := aVarType;
-          UnicodeString(aDest.vustring) := VariantToUnicodeString(aSource);
-        end;
-        varBoolean:  SysVarFromBool(Variant(aDest), VariantToBoolean(aSource));
-        varShortInt: SysVarFromInt(Variant(aDest), VariantToShortInt(aSource), -1);
-        varByte:     SysVarFromInt(Variant(aDest), VariantToByte(aSource), 1);
-        varWord:     SysVarFromInt(Variant(aDest), VariantToLongInt(aSource), 2);
-        varLongWord: SysVarFromInt(Variant(aDest), Integer(VariantToCardinal(aSource)), 4);
-        varInt64:    SysVarFromInt64(Variant(aDest), VariantToInt64(aSource));
-        varQWord:    SysVarFromWord64(Variant(aDest), VariantToQWord(aSource));
+      try
+        case aVarType of
+          varEmpty, varNull: begin
+            DoVarClearIfComplex(aDest);
+            aDest.vType := aVarType;
+          end;
+          varSmallInt: SysVarFromInt(Variant(aDest), VariantToSmallInt(aSource), -2);
+          varInteger:  SysVarFromInt(Variant(aDest), VariantToLongInt(aSource), -4);
+          varSingle:   SysVarFromSingle(Variant(aDest), VariantToSingle(aSource));
+          varDouble:   SysVarFromDouble(Variant(aDest), VariantToDouble(aSource));
+          varCurrency: SysVarFromCurr(Variant(aDest), VariantToCurrency(aSource));
+          varDate:     SysVarFromTDateTime(Variant(aDest), VariantToDate(aSource));
+          varOleStr:   DoVarCastWStr(aDest, aSource);
+          varUString:  begin
+            DoVarClearIfComplex(aDest);
+            aDest.vType := aVarType;
+            UnicodeString(aDest.vustring) := VariantToUnicodeString(aSource);
+          end;
+          varBoolean:  SysVarFromBool(Variant(aDest), VariantToBoolean(aSource));
+          varShortInt: SysVarFromInt(Variant(aDest), VariantToShortInt(aSource), -1);
+          varByte:     SysVarFromInt(Variant(aDest), VariantToByte(aSource), 1);
+          varWord:     SysVarFromInt(Variant(aDest), VariantToWord(aSource), 2);
+          varLongWord: SysVarFromInt(Variant(aDest), Integer(VariantToCardinal(aSource)), 4);
+          varInt64:    SysVarFromInt64(Variant(aDest), VariantToInt64(aSource));
+          varQWord:    SysVarFromWord64(Variant(aDest), VariantToQWord(aSource));
 
-        varDispatch: DoVarCastDispatch(aDest, aSource);
-        varUnknown:  DoVarCastInterface(aDest, aSource);
-        varString:   DoVarCastLStr(aDest, aSource);
-        varAny:      VarCastError(vType, varAny);
-        else
-          DoVarCastComplex(aDest, aSource, aVarType);
+          varDispatch: DoVarCastDispatch(aDest, aSource);
+          varUnknown:  DoVarCastInterface(aDest, aSource);
+          varString:   DoVarCastLStr(aDest, aSource);
+          varAny:      VarCastError(vType, varAny);
+          else
+            DoVarCastComplex(aDest, aSource, aVarType);
+        end;
+      except
+        HandleConversionException(vType, aVarType);
       end;
     end;
 
@@ -3406,8 +3420,11 @@ end;
 
 
 function VarIsNumeric(const V: Variant): Boolean;
+var
+  Handler: TCustomVariantType;
 begin
-  Result:=(TVarData(V).vType and varTypeMask) in (OrdinalVarTypes + FloatVarTypes);
+  Result:=((TVarData(V).vType and varTypeMask) in (OrdinalVarTypes + FloatVarTypes)) or
+    (FindCustomVariantType(TVarData(V).vType,Handler) and Handler.IsNumeric(TVarData(V)));
 end;
 
 
@@ -4044,6 +4061,9 @@ procedure DynArrayFromVariant(var DynArray: Pointer; const V: Variant; TypeInfo:
         if not iter.AtEnd then
         repeat
           temp:=VarArrayGet(V,Slice(iter.Coords^,VarArrayDims));
+          { an array of Variants: an element too long for the type raises, where the assignments below take its low bits }
+          if (dynarrvartype in [varShortInt,varByte,varSmallInt,varWord,varLongWord]) and (TVarData(temp).vType<>dynarrvartype) then
+            DoVarCast(TVarData(temp),TVarData(temp),dynarrvartype);
           case dynarrvartype of
             varSmallInt:
               PSmallInt(dynarriter.data)^:=temp;
@@ -4525,6 +4545,13 @@ procedure TCustomVariantType.UnaryOp(var Right: TVarData; const Operation: TVarO
 
 begin
   RaiseInvalidOp;
+end;
+
+
+function TCustomVariantType.IsNumeric(const V: TVarData): Boolean;
+
+begin
+  Result:=False;
 end;
 
 

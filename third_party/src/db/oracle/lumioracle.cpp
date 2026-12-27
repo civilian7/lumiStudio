@@ -737,6 +737,7 @@ static int SetupSelectDefines(OracleStmt* ASt)
     ASt->colNames = new std::wstring[ASt->colCount];
     ASt->colDeclTypes = new std::wstring[ASt->colCount];
     ASt->colRounded.assign(ASt->colCount, 0);
+    ASt->colPrecision.assign(ASt->colCount, 0);
     ASt->rowTexts = new std::wstring[ASt->colCount];
     /* NOTE: new OraColDef[n] value-initializes each element via NSDMI — never
        memset (the struct contains std::vector). */
@@ -780,6 +781,9 @@ static int SetupSelectDefines(OracleStmt* ASt)
         ASt->defines[i].ociType = LOCIType;
         ASt->defines[i].csForm = LCsForm;
         ASt->colDeclTypes[i] = MapDeclType(LOCIType, (int)LScale, (int)LPrecision);
+        /* a scale of -127 is a FLOAT, whose precision counts bits */
+        if (LOCIType == SQLT_NUM && LPrecision > 0 && LScale != -127)
+            ASt->colPrecision[i] = (int)LPrecision;
         if (LOCIType == SQLT_NUM && LPrecision > 0 && LScale < 0 && LScale != -127)
             ASt->colRounded[i] = -(int)LScale;
         if (LOCIType == SQLT_CLOB && LCsForm == SQLCS_NCHAR)
@@ -866,6 +870,11 @@ static int EnsureExecuted(OracleStmt* ASt)
 
     auto* LDB = ASt->db;
     OCIStmt* LStmt = ASt->stmt;
+
+    /* a query changes nothing, and neither does what fails: not the count of the statement before */
+    AcquireSRWLockExclusive(&LDB->stateLock);
+    LDB->lastAffectedRows = 0;
+    ReleaseSRWLockExclusive(&LDB->stateLock);
 
     ASt->interrupts = LDB->interrupts;
     if (ASt->stmtType == OCI_STMT_SELECT)
@@ -1195,6 +1204,15 @@ int __stdcall LumiOracle_ColumnRoundedDigits(HOracleStmt AStmt, int ACol)
     EnsureExecuted(LSt);
     if (ACol < 0 || ACol >= LSt->colCount || ACol >= (int)LSt->colRounded.size()) return 0;
     return LSt->colRounded[ACol];
+}
+
+int __stdcall LumiOracle_ColumnPrecision(HOracleStmt AStmt, int ACol)
+{
+    if (!AStmt) return 0;
+    auto* LSt = static_cast<OracleStmt*>(AStmt);
+    EnsureExecuted(LSt);
+    if (ACol < 0 || ACol >= LSt->colCount || ACol >= (int)LSt->colPrecision.size()) return 0;
+    return LSt->colPrecision[ACol];
 }
 
 int64_t __stdcall LumiOracle_ColumnInt64(HOracleStmt AStmt, int ACol)

@@ -638,6 +638,7 @@ int __stdcall LumiMysql_Execute(HMySQLDB ADB, const wchar_t* ASQL)
     if (!ADB || !ASQL) return LumiMysql_MISUSE;
     auto* LDB = static_cast<MySQLDB*>(ADB);
     auto LSQL = WideToUtf8(ASQL);
+    LDB->lastAffectedRows = 0;
 
     if (mysql_real_query(LDB->worker, LSQL.c_str(), (unsigned long)LSQL.size()) != 0)
     {
@@ -747,11 +748,19 @@ static void SetupStmtResultBinds(MySQLStmt* LSt)
 
         MYSQL_FIELD* LFields = mysql_fetch_fields(LSt->metaResult);
         LSt->colDecimals.assign(LSt->colCount, -1);
+        LSt->colPrecision.assign(LSt->colCount, 0);
         for (int i = 0; i < LSt->colCount; i++)
         {
             /* an expression has decimals too, but belongs to no table */
             if (LFields[i].type == MYSQL_TYPE_NEWDECIMAL && LFields[i].org_table_length > 0 && LFields[i].org_name_length > 0)
                 LSt->colDecimals[i] = (int)LFields[i].decimals;
+
+            /* the length counts the point and the sign too; a DECIMAL has 65 digits at most */
+            if (LFields[i].type == MYSQL_TYPE_NEWDECIMAL)
+            {
+                long LDigits = (long)LFields[i].length - (LFields[i].decimals > 0 ? 1 : 0) - ((LFields[i].flags & UNSIGNED_FLAG) ? 0 : 1);
+                LSt->colPrecision[i] = (LDigits > 0 && LDigits <= 65) ? (int)LDigits : 0;
+            }
 
             LSt->colNames[i] = Utf8ToWide(LFields[i].name, (int)LFields[i].name_length);
 
@@ -825,6 +834,42 @@ static void SetupStmtResultBinds(MySQLStmt* LSt)
     }
 }
 
+/* 문을 실행한다. 파라미터가 있든 없든, 행 수는 여기서 남긴다. */
+static int ExecuteStmt(MySQLStmt* LSt)
+{
+    LSt->db->lastAffectedRows = 0;
+    LSt->finished = false;
+    if (mysql_stmt_execute(LSt->stmt) != 0)
+    {
+        SetErrorFromStmt(LSt->db, LSt->stmt);
+        return LumiMysql_ERROR;
+    }
+
+    /* prepare 때 읽은 열은 파라미터의 타입을 모르고 한 말이다 — execute 가 알린 것으로 바꾼다 */
+    SetupStmtResultBinds(LSt);
+    LSt->db->lastAffectedRows = (int64_t)mysql_stmt_affected_rows(LSt->stmt);
+    return LumiMysql_OK;
+}
+
+/* 행을 다 읽은 뒤: CALL 은 결과마다 답을 보내고 마지막에 프로시저의 답을 보낸다. 행 수는 그 마지막 답에 있고, 첫 SELECT
+   뒤의 문이 실패한 것도 여기서야 온다 — 읽지 않으면 실패한 프로시저가 성공으로 보인다. */
+static int ReadRest(MySQLStmt* LSt)
+{
+    LSt->finished = true;
+    while (mysql_stmt_more_results(LSt->stmt))
+    {
+        if (mysql_stmt_next_result(LSt->stmt) > 0)
+        {
+            LSt->db->lastAffectedRows = 0;
+            SetErrorFromStmt(LSt->db, LSt->stmt);
+            return LumiMysql_ERROR;
+        }
+        if (mysql_stmt_field_count(LSt->stmt) == 0)
+            LSt->db->lastAffectedRows = (int64_t)mysql_stmt_affected_rows(LSt->stmt);
+    }
+    return LumiMysql_DONE;
+}
+
 int __stdcall LumiMysql_Prepare(HMySQLDB ADB, const wchar_t* ASQL, HMySQLStmt* AOutStmt)
 {
     if (!ADB || !ASQL || !AOutStmt) return LumiMysql_MISUSE;
@@ -832,6 +877,8 @@ int __stdcall LumiMysql_Prepare(HMySQLDB ADB, const wchar_t* ASQL, HMySQLStmt* A
 
     auto* LDB = static_cast<MySQLDB*>(ADB);
     auto LSQL = WideToUtf8(ASQL);
+    /* 실패한 문이 앞 문의 행 수를 말하지 않게 */
+    LDB->lastAffectedRows = 0;
 
     MYSQL_STMT* LStmt = mysql_stmt_init(LDB->worker);
     if (!LStmt)
@@ -873,16 +920,14 @@ int __stdcall LumiMysql_Prepare(HMySQLDB ADB, const wchar_t* ASQL, HMySQLStmt* A
     /* 무파라미터: 기존처럼 메타데이터 구성 후 즉시 실행 (스트리밍 SELECT 경로 무변경) */
     SetupStmtResultBinds(LSt);
 
-    if (mysql_stmt_execute(LStmt) != 0)
+    if (ExecuteStmt(LSt) != LumiMysql_OK)
     {
-        SetErrorFromStmt(LDB, LStmt);
         FreeStmtBuffers(LSt);
         mysql_stmt_close(LStmt);
         delete LSt;
         return LumiMysql_ERROR;
     }
     LSt->executed = true;
-    SetupStmtResultBinds(LSt);
 
     /* Streaming mode: do NOT call mysql_stmt_store_result.
        mysql_stmt_fetch() will stream rows from server on demand. */
@@ -925,17 +970,7 @@ static int ExecuteDeferredStmt(MySQLStmt* LSt)
         return LumiMysql_ERROR;
     }
 
-    if (mysql_stmt_execute(LSt->stmt) != 0)
-    {
-        SetErrorFromStmt(LSt->db, LSt->stmt);
-        return LumiMysql_ERROR;
-    }
-
-    /* prepare 때 읽은 열은 파라미터의 타입을 모르고 한 말이다 — execute 가 알린 것으로 바꾼다 */
-    SetupStmtResultBinds(LSt);
-
-    LSt->db->lastAffectedRows = (int64_t)mysql_stmt_affected_rows(LSt->stmt);
-    return LumiMysql_OK;
+    return ExecuteStmt(LSt);
 }
 
 int __stdcall LumiMysql_Step(HMySQLStmt AStmt)
@@ -952,7 +987,7 @@ int __stdcall LumiMysql_Step(HMySQLStmt AStmt)
             return LumiMysql_ERROR;
     }
 
-    if (LSt->colCount == 0)
+    if (LSt->colCount == 0 || LSt->finished)
         return LumiMysql_DONE;  /* Non-SELECT */
 
     int LRC = mysql_stmt_fetch(LSt->stmt);
@@ -1002,7 +1037,7 @@ int __stdcall LumiMysql_Step(HMySQLStmt AStmt)
         return LumiMysql_ROW;
     }
     if (LRC == MYSQL_NO_DATA)
-        return LumiMysql_DONE;
+        return ReadRest(LSt);
 
     SetErrorFromStmt(LSt->db, LSt->stmt);
     return LumiMysql_ERROR;
@@ -1040,11 +1075,8 @@ int __stdcall LumiMysql_Reset(HMySQLStmt AStmt)
     else if (LSt->executed)
     {
         /* 무파라미터 stmt 는 재실행해 커서를 처음으로 되감는다(스트리밍은 rewind 불가). */
-        if (mysql_stmt_execute(LSt->stmt) != 0)
-        {
-            SetErrorFromStmt(LSt->db, LSt->stmt);
+        if (ExecuteStmt(LSt) != LumiMysql_OK)
             return LumiMysql_ERROR;
-        }
     }
     LSt->rowFetched = false;
     return LumiMysql_OK;
@@ -1120,6 +1152,14 @@ int __stdcall LumiMysql_ColumnDecimals(HMySQLStmt AStmt, int ACol)
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
     if (ACol < 0 || ACol >= LSt->colCount || ACol >= (int)LSt->colDecimals.size()) return -1;
     return LSt->colDecimals[ACol];
+}
+
+int __stdcall LumiMysql_ColumnPrecision(HMySQLStmt AStmt, int ACol)
+{
+    if (!AStmt) return 0;
+    auto* LSt = static_cast<MySQLStmt*>(AStmt);
+    if (ACol < 0 || ACol >= LSt->colCount || ACol >= (int)LSt->colPrecision.size()) return 0;
+    return LSt->colPrecision[ACol];
 }
 
 int64_t __stdcall LumiMysql_ColumnInt64(HMySQLStmt AStmt, int ACol)

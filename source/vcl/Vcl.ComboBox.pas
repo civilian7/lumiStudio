@@ -37,7 +37,7 @@ uses
 
 type
   /// <summary>
-  ///   드롭다운이 열리기 직전 목록을 채우는 이벤트 — <c>AItems</c> 를 그 자리에서 바꿀 수 있다.
+  ///   목록을 채우는 이벤트(<see cref="TCustomComboBox.OnFillItems"/>) — <c>AItems</c> 를 그 자리에서 바꿀 수 있다.
   /// </summary>
   TComboDropDownEvent = procedure(Sender: TObject; AItems: TStrings) of object;
 
@@ -256,7 +256,7 @@ type
     FColumnSeparator: Char;
     FDropDownCount: Integer;
     FDropDownItemHeight: Integer;   // 96DPI 논리 px, 0 = 목록의 기본
-    FFillingList: Boolean;    // OnDropDown 이 도는 중이거나, 그것을 부르지 않고 펼친 목록만 다시 채우는 중
+    FFillingList: Boolean;    // OnDropDown·OnFillItems 가 도는 중이거나, 그것을 부르지 않고 펼친 목록만 다시 채우는 중
     FFilterOnShow: Boolean;   // True 인 동안(타이핑 오픈)만 ShowDropdown 이 Text 로 필터
     FImagesLink: TImageListLink;
     FItems: TComboStrings;
@@ -269,9 +269,9 @@ type
     { 고치기 전에 고른 항목 }
     FBeforeIndex: Integer;
 
-    FOnOwnerDrawItem: TDrawItemEvent;
+    FOnDrawItem: TDrawItemEvent;
     FOnMeasureItem: TMeasureItemEvent;
-    FOnDropDown: TComboDropDownEvent;
+    FOnFillItems: TComboDropDownEvent;
 
     /// <summary>내장 목록에서 고른 항목을 에디트에 적고 팝업을 닫는다.</summary>
     procedure ListSelect(ASender: TObject; AIndex: Integer);
@@ -359,7 +359,6 @@ type
     /// <summary>고르기 전용인가 — <c>cbsDropDown</c> 이 아닌 모든 방식.</summary>
     function  PicksOnly: Boolean;
   protected
-    { 공개하는 클래스가 OnDrawItem 이라는 이름으로 낸다(TComboBox, TDBComboBox) }
     FOnPaintItem: TComboDrawItemEvent;
     { ---- 델파이 TComboBox 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다 ---- }
     /// <summary>목록 한 줄의 높이 — <see cref="DropDownItemHeight"/> 의 델파이 이름(96DPI 논리 px, 0 = 기본).</summary>
@@ -370,19 +369,27 @@ type
     /// </summary>
     property OnMeasureItem: TMeasureItemEvent read FOnMeasureItem write FOnMeasureItem;
     /// <summary>
-    ///   델파이 타입의 그리기 이벤트 — <see cref="DrawItem"/> 이 부른다. <see cref="TComboBox"/> 는 같은 이름으로
-    ///   D2D 캔버스를 받는 이벤트를 공개하므로, 거기서는 이것이 <c>OnOwnerDrawItem</c> 이다.
+    ///   항목을 <c>Canvas</c> 에 직접 그린다 — <c>Style</c> 이 <c>csOwnerDrawFixed</c>·<c>csOwnerDrawVariable</c> 일 때
+    ///   펼친 목록의 줄마다, 그리고 닫힌 칸에. <see cref="DrawItem"/> 이 부른다.
+    ///   <see cref="OnPaintItem"/> 이 그 항목을 그렸으면(<c>AHandled</c>) 나지 않는다.
+    ///   <para>주의: 0.4 까지 이 이름은 <see cref="OnPaintItem"/> 이었고, 이것은 <c>OnOwnerDrawItem</c> 이었다.</para>
     /// </summary>
-    property OnDrawItem: TDrawItemEvent read FOnOwnerDrawItem write FOnOwnerDrawItem;
+    property OnDrawItem: TDrawItemEvent read FOnDrawItem write FOnDrawItem;
+    /// <summary>펼친 목록과 닫힌 칸의 항목을 Direct2D 로 직접 그린다. <c>Style</c> 과 상관없이 난다.</summary>
+    property OnPaintItem: TComboDrawItemEvent read FOnPaintItem write FOnPaintItem;
     { the messages no one took: a derived class's message method (CB_ADDSTRING ...) comes before the combo's answer,
       its inherited leads here }
     procedure DefaultHandler(var AMessage); override;
     procedure SetStyle(AValue: TComboStyle); virtual;
-    /// <summary>목록이 열리기 직전, 여는 한 번에 한 번 — 기본은 <see cref="OnDropDown"/> 을 낸다.</summary>
+    /// <summary>목록이 열리기 직전, 여는 한 번에 한 번 — 기본은 <see cref="OnDropDown"/> 과 <see cref="OnFillItems"/> 를 낸다.</summary>
     /// <remarks>
-    ///   여기서 <c>Items</c> 를 채우면 그것이 펼쳐진다. 열린 채로 타이핑해 목록을 다시 거를 때는 이벤트만 난다.
+    ///   여기서 <c>Items</c> 를 채우면 그것이 펼쳐진다. 열린 채로 타이핑해 목록을 다시 거를 때는 <c>OnFillItems</c> 만 난다.
     /// </remarks>
     procedure DropDown; virtual;
+    { 베이스가 여는 때는 목록이 이미 채워진 뒤다 — DropDown 이 먼저 냈다 }
+    procedure DoDropDown; override;
+    { 콤보의 OnSelect 는 델파이처럼 항목을 골랐을 때다 — 칸 안 글자의 선택이 바뀐 것은 알리지 않는다 }
+    procedure DoSelect; override;
     /// <summary>펼칠 높이를 정한다 — 앞의 <see cref="DropDownCount"/> 줄이 보이는 높이. 목록을 채운 뒤에 불린다.</summary>
     procedure AdjustDropDown; virtual;
     /// <summary>
@@ -517,6 +524,8 @@ type
     ///   것과 같은 함정). 그래서 베이스의 통지만 부른다.
     /// </remarks>
     procedure NotifyPicked;
+    { 사람이 항목을 골랐다: OnChange 다음에 OnSelect }
+    procedure NotifyItemPicked;
     /// <summary>WM_SETTEXT — 목록에서만 고르는 콤보는 이름이 같은 항목을 고른다.</summary>
     procedure SetMessageText(const AValue: string); override;
     /// <summary><see cref="LoadFromJson"/> 이 목록을 바꿀 때 칸의 글을 그대로 둘지. <c>AItemIndex</c> 는 바꾸기 전에 고른 항목이다.</summary>
@@ -744,28 +753,31 @@ type
     /// </remarks>
     property OwnerDraw: Boolean read FOwnerDraw write SetOwnerDraw default False;
     /// <summary>
-    ///   드롭다운 표시 직전 이벤트
+    ///   <c>AItems</c>(= <see cref="Items"/>)를 채울 자리. 목록이 열리기 직전 <see cref="OnDropDown"/> 다음에, 그리고 열린
+    ///   채로 타이핑해 목록을 다시 거를 때마다 난다.
     /// </summary>
-    property OnDropDown: TComboDropDownEvent read FOnDropDown write FOnDropDown;
+    /// <remarks>
+    ///   여는 것만 알면 되면 델파이와 같은 <see cref="OnDropDown"/> 을 쓴다. 주의: 0.4 까지는 이 이벤트의 이름이
+    ///   <c>OnDropDown</c> 이었다.
+    /// </remarks>
+    property OnFillItems: TComboDropDownEvent read FOnFillItems write FOnFillItems;
+    /// <summary>
+    ///   사용자가 항목을 골랐을 때 — 목록·화살표·휠·글자 키. <see cref="OnChange"/> 다음에 난다. 코드가 바꾼
+    ///   <see cref="ItemIndex"/> 와 직접 친 글에는 나지 않는다.
+    /// </summary>
+    property OnSelect;
     property OnClick;
   end;
 
   [ComponentPlatforms(pfidWindows)]
   TComboBox = class(TCustomComboBox)
   published
-    /// <summary>
-    ///   드롭다운 목록과 닫힌 칸의 항목을 직접 그리는 핸들러(D2D). 델파이 타입의 이벤트는 <see cref="OnOwnerDrawItem"/> 이다.
-    /// </summary>
-    property OnDrawItem: TComboDrawItemEvent read FOnPaintItem write FOnPaintItem;
-    /// <summary>
-    ///   델파이의 <c>OnDrawItem</c> — <c>Style</c> 이 <c>csOwnerDrawFixed</c>·<c>csOwnerDrawVariable</c> 일 때 <c>Canvas</c> 에
-    ///   그린다. <see cref="OnDrawItem"/> 이 그 항목을 그렸으면(<c>AHandled</c>) 나지 않는다.
-    /// </summary>
-    property OnOwnerDrawItem: TDrawItemEvent read FOnOwnerDrawItem write FOnOwnerDrawItem;
+    property OnPaintItem;
+    property OnDrawItem;
     property OnMeasureItem;
   end;
 
-/// <summary>람다를 <see cref="TComboDropDownEvent"/>(<c>OnDropDown</c>) 로 바꾼다.</summary>
+/// <summary>람다를 <see cref="TComboDropDownEvent"/>(<c>OnFillItems</c>) 로 바꾼다.</summary>
 /// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 콤보 자신. 주인이 해제될 때 람다도 풀린다.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
@@ -778,6 +790,7 @@ uses
   System.Hangul,
   System.Math,
   Vcl.InputStyle,
+  Vcl.OwnerDraw,
   Vcl.Style,
   Vcl.ControlEvents;   { MapEventCheckOwner }
 {$ENDREGION}
@@ -789,9 +802,6 @@ const
   FIELD_FRAME  = 6;
 
 type
-  { the device context as it is, Font, Brush and Pen not put on it }
-  TDrawnCanvas = class(Vcl.Graphics.TCanvas);
-
   { 람다 하나를 쥐고 TComboDropDownEvent 로 내놓는 어댑터 — Vcl.ControlEvents.MapEvent 와 같은 짜임(주인과 함께 해제). }
   TComboDropDownAdapter = class(TComponent)
   public
@@ -1134,7 +1144,7 @@ begin
 
   { 목록 항목 그리기를 <b>언제나</b> 우리 쪽으로 돌린다 — OwnerDraw 와 무관하다.
     핸들러가 없으면 ListDrawItem 이 AHandled 를 False 로 두고 돌아가 기본 렌더가 그대로 돈다. }
-  FListBox.OnDrawItem := ListDrawItem;
+  FListBox.OnPaintItem := ListDrawItem;
 end;
 
 destructor TCustomComboBox.Destroy;
@@ -1144,7 +1154,7 @@ begin
   begin
     FListBox.OnSelect := nil;
     FListBox.OnCancel := nil;
-    FListBox.OnDrawItem := nil;
+    FListBox.OnPaintItem := nil;
   end;
 
   { 베이스가 FDropdownControl(= FListBox) 을 참조하기 전에 먼저 nil 로 제거.
@@ -1670,7 +1680,7 @@ begin
   ItemsReloaded;
   Invalidate;
 
-  { an open list shows the new items; while OnDropDown runs it is about to be filled anyway. OnDropDown is not raised:
+  { an open list shows the new items; while OnFillItems runs it is about to be filled anyway. The event is not raised:
     one that asks a server and loads the answer would ask again for ever }
   if ListOpen and not FFillingList then
   begin
@@ -1780,7 +1790,7 @@ begin
     휠 한 칸에 이름은 B 카메라로 바뀌는데 A 카메라가 계속 송출됐다). }
   if LOld <> Text then
   begin
-    NotifyPicked;
+    NotifyItemPicked;
   end;
 
   DoConfirm;
@@ -2100,7 +2110,7 @@ begin
 
   if LOldText <> Text then
   begin
-    NotifyPicked;
+    NotifyItemPicked;
     DoConfirm;
   end;
 end;
@@ -2148,7 +2158,7 @@ begin
     EndUserChange;
   end;
 
-  NotifyPicked;
+  NotifyItemPicked;
   DoConfirm;
 end;
 
@@ -2391,138 +2401,38 @@ end;
 
 procedure TCustomComboBox.PaintOwnerItem(AD2D: TD2DCanvas; AIndex: Integer; const ARect: TRect; AState: TOwnerDrawState);
 begin
-  var LTarget := AD2D.CurrentTarget;
-  if (LTarget = nil) or ARect.IsEmpty then
+  var LStyle := ResolvedStyle(ssNormal);
+  ApplyOwnColors(ssNormal, LStyle);
+  var LVisual := ResolveInputVisual(InputStateOf(Enabled, False, False), False);
+  var LLook: TOwnerItemLook;
+  LLook.Font := Font;
+  if not ResolveStyleColor(LStyle.Bg, LVisual.BgColor, LLook.BackColor) then
   begin
-    Exit;
+    LLook.BackColor := clWindow;
   end;
 
-  { 그릴 자리를 모니터의 화소로: 비트맵은 그 화소 하나에 점 하나라 배율이 있어도 늘어나지 않는다 }
-  var LMatrix: TD2D1Matrix3x2F;
-  LTarget.GetTransform(LMatrix);
-  var LDpiX, LDpiY: Single;
-  LTarget.GetDpi(LDpiX, LDpiY);
-  var LScaleX := LMatrix.m11 * LDpiX / 96;
-  var LScaleY := LMatrix.m22 * LDpiY / 96;
-  if (LScaleX <= 0) or (LScaleY <= 0) then
+  if not ResolveStyleColor(LStyle.Fg, LVisual.TextColor, LLook.TextColor) then
   begin
-    Exit;
+    LLook.TextColor := clWindowText;
   end;
 
-  var LMoveX := LMatrix.dx * LDpiX / 96;
-  var LMoveY := LMatrix.dy * LDpiY / 96;
-  var LPixels := Rect(Round(ARect.Left * LScaleX + LMoveX), Round(ARect.Top * LScaleY + LMoveY),
-    Round(ARect.Right * LScaleX + LMoveX), Round(ARect.Bottom * LScaleY + LMoveY));
-  if LPixels.IsEmpty then
+  var LDraw: TProc := nil;
+  if (AIndex >= 0) and (AIndex < Count) then
   begin
-    Exit;
-  end;
-
-  var LInfo := Default(TBitmapInfo);
-  LInfo.bmiHeader.biSize := SizeOf(LInfo.bmiHeader);
-  LInfo.bmiHeader.biWidth := LPixels.Width;
-  LInfo.bmiHeader.biHeight := -LPixels.Height;
-  LInfo.bmiHeader.biPlanes := 1;
-  LInfo.bmiHeader.biBitCount := 32;
-  LInfo.bmiHeader.biCompression := BI_RGB;
-  var LBits: Pointer := nil;
-  var LDib := CreateDIBSection(0, LInfo, DIB_RGB_COLORS, LBits, 0, 0);
-  if LDib = 0 then
-  begin
-    Exit;
-  end;
-
-  var LMemory := CreateCompatibleDC(0);
-  var LOldBitmap := SelectObject(LMemory, LDib);
-  try
-    { 핸들러는 ARect 의 좌표로 그린다 — 배율과 자리는 DC 의 변환이 맡는다 }
-    SetGraphicsMode(LMemory, GM_ADVANCED);
-    var LWorld := Default(TXForm);
-    LWorld.eM11 := LScaleX;
-    LWorld.eM22 := LScaleY;
-    LWorld.eDx := LMoveX - LPixels.Left;
-    LWorld.eDy := LMoveY - LPixels.Top;
-    SetWorldTransform(LMemory, LWorld);
-
-    var LStyle := ResolvedStyle(ssNormal);
-    ApplyOwnColors(ssNormal, LStyle);
-    var LVisual := ResolveInputVisual(InputStateOf(Enabled, False, False), False);
-    var LBack: TColor;
-    if not ResolveStyleColor(LStyle.Bg, LVisual.BgColor, LBack) then
-    begin
-      LBack := clWindow;
-    end;
-
-    var LFore: TColor;
-    if not ResolveStyleColor(LStyle.Fg, LVisual.TextColor, LFore) then
-    begin
-      LFore := clWindowText;
-    end;
-
-    var LCanvas := Canvas;
-    var LOldHandle := TDrawnCanvas(LCanvas).DeviceContext;
-    LCanvas.Handle := LMemory;
-    try
-      LCanvas.Font := Font;
-      LCanvas.Font.Color := LFore;
-      LCanvas.Brush.Style := bsSolid;
-      LCanvas.Brush.Color := LBack;
-      { 핸들러가 다 칠하지 않아도 남는 자리가 검지 않게 }
-      LCanvas.FillRect(ARect);
-
-      if (AIndex >= 0) and (AIndex < Count) then
+    LDraw := procedure
       begin
-        if odSelected in AState then
-        begin
-          LCanvas.Brush.Color := clHighlight;
-          LCanvas.Font.Color := clHighlightText;
-        end;
-
         DrawItem(AIndex, ARect, AState);
       end;
-
-      if odFocused in AState then
-      begin
-        { 핸들러가 바꾼 색으로 점선이 달라지지 않게(XOR) }
-        SetTextColor(LMemory, 0);
-        SetBkColor(LMemory, $FFFFFF);
-        Winapi.Windows.DrawFocusRect(LMemory, ARect);
-      end;
-    finally
-      LCanvas.Handle := LOldHandle;
-    end;
-
-    GdiFlush;
-    var LProps := Default(TD2D1BitmapProperties);
-    { GDI 는 알파를 0 으로 남긴다 }
-    LProps.pixelFormat := D2D1PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE);
-    LProps.dpiX := 96;
-    LProps.dpiY := 96;
-    var LSize := Default(TD2D1SizeU);
-    LSize.width := LPixels.Width;
-    LSize.height := LPixels.Height;
-    var LBitmap: ID2D1Bitmap := nil;
-    if Succeeded(LTarget.CreateBitmap(LSize, LBits, LPixels.Width * 4, LProps, LBitmap)) then
-    begin
-      var LPlace := Default(TD2D1RectF);
-      LPlace.left := (LPixels.Left - LMoveX) / LScaleX;
-      LPlace.top := (LPixels.Top - LMoveY) / LScaleY;
-      LPlace.right := (LPixels.Right - LMoveX) / LScaleX;
-      LPlace.bottom := (LPixels.Bottom - LMoveY) / LScaleY;
-      LTarget.DrawBitmap(LBitmap, @LPlace, 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, nil);
-    end;
-  finally
-    SelectObject(LMemory, LOldBitmap);
-    DeleteDC(LMemory);
-    DeleteObject(LDib);
   end;
+
+  PaintOwnerDrawn(AD2D, Canvas, ARect, ARect, AState, LLook, LDraw);
 end;
 
 procedure TCustomComboBox.DrawItem(AIndex: Integer; ARect: TRect; AState: TOwnerDrawState);
 begin
-  if Assigned(FOnOwnerDrawItem) then
+  if Assigned(FOnDrawItem) then
   begin
-    FOnOwnerDrawItem(Self, AIndex, ARect, AState);
+    FOnDrawItem(Self, AIndex, ARect, AState);
     Exit;
   end;
 
@@ -2543,10 +2453,25 @@ end;
 
 procedure TCustomComboBox.DropDown;
 begin
-  if Assigned(FOnDropDown) then
+  inherited DoDropDown;
+  if Assigned(FOnFillItems) then
   begin
-    FOnDropDown(Self, FItems);
+    FOnFillItems(Self, FItems);
   end;
+end;
+
+procedure TCustomComboBox.DoDropDown;
+begin
+end;
+
+procedure TCustomComboBox.DoSelect;
+begin
+end;
+
+procedure TCustomComboBox.NotifyItemPicked;
+begin
+  NotifyPicked;
+  inherited DoSelect;
 end;
 
 procedure TCustomComboBox.AdjustDropDown;
@@ -2686,7 +2611,7 @@ begin
       if I <> ItemIndex then
       begin
         ItemIndex := I;
-        NotifyPicked;
+        NotifyItemPicked;
         DoConfirm;
       end;
 
@@ -2704,15 +2629,15 @@ function TCustomComboBox.PopulateList(AOpening: Boolean): Boolean;
 begin
   Result := False;
 
-  { OnDropDown 에서 Items 동적 갱신 }
-  if (AOpening or Assigned(FOnDropDown)) and not FFillingList then
+  { 이벤트가 Items 를 갱신한다 }
+  if (AOpening or Assigned(FOnFillItems)) and not FFillingList then
   begin
     FFillingList := True;
     try
       if AOpening then
         DropDown
       else
-        FOnDropDown(Self, FItems);
+        FOnFillItems(Self, FItems);
     finally
       FFillingList := False;
     end;
@@ -2821,7 +2746,7 @@ begin
   // 글자가 같아도 다른 항목을 골랐으면 값이 바뀐 것이다.
   if (LOld <> Text) or (LOldIndex <> CurrentItemIndex) then
   begin
-    NotifyPicked;
+    NotifyItemPicked;
   end;
 
   { 선택 확정 통지 — 타이핑 중에는 호출되지 않고, 목록에서 값을 고른 시점에만 호출된다 }

@@ -64,8 +64,8 @@ end;
 
 destructor TLinkDataModule.Destroy;
 begin
-  if not (csDesigning in ComponentState) then
-    TLinkManager.Unregister(Self);
+  { 만든 뒤에 디자인 상태가 된 모듈도 생성자에서 등록되어 있다 — 상태를 묻지 않고 뺀다 }
+  TLinkManager.Unregister(Self);
 
   FDispatcher.Free;
 

@@ -165,6 +165,7 @@ type
   /// </summary>
   TSavedHint = record
     Hint: string;
+    ParentShowHint: Boolean;
     ShowHint: Boolean;
     Saved: Boolean;
   end;
@@ -711,6 +712,8 @@ type
     ///   약속이다. 같은 이름에 다른 약속을 얹으면 옮겨 적을 때 틀린다.</para>
     /// </remarks>
     procedure DoPaintD2D(ACanvas: TD2DCanvas); virtual;
+    /// <summary>Canvas 로 그린 것에도 Opacity 를 준다.</summary>
+    function CanvasOpacity: Single; override;
     /// <summary>cursor 가 스타일시트에 있고 Cursor 속성을 정하지 않았으면 그 모양(pointer, text, ...).</summary>
     function CursorAt(X, Y: Single): TCursor; override;
     /// <summary>마우스 캡처를 잃었다 — 끌고 있던 것(항목·손잡이·경계)을 내린다.</summary>
@@ -1648,6 +1651,8 @@ type
     /// <param name="ACanvas">이미 열린 D2D 캔버스(<see cref="D2D"/> 와 같다).</param>
     /// <remarks>주의: <c>Exit</c> 로 일찍 나가도 된다 — 닫기는 베이스의 <c>finally</c> 가 한다.</remarks>
     procedure DoPaintD2D(ACanvas: TD2DCanvas); virtual;
+    /// <summary>부모가 다시 그려지면 <c>Paint</c> 밖에서 Canvas 로 그린 것도 지워진다(델파이와 같다).</summary>
+    procedure ParentInvalidated; override;
     /// <summary>
     ///   <see cref="DoPaintD2D"/> 를 재정의했으면 프레임을 열어 그것을 부르고 반드시 닫는다. 아니면 <see cref="DoPaint"/>.
     /// </summary>
@@ -2484,6 +2489,9 @@ end;
 {$ENDREGION}
 
 
+type
+  THintAccess = class(TCustomWinControl);
+
 procedure ApplyErrorHint(AControl: TControl; const AError: string; var ASaved: TSavedHint);
 begin
   if not Assigned(AControl) then
@@ -2497,6 +2505,7 @@ begin
     begin
       ASaved.Hint := AControl.Hint;
       ASaved.ShowHint := AControl.ShowHint;
+      ASaved.ParentShowHint := (AControl is TCustomWinControl) and THintAccess(AControl).ParentShowHint;
       ASaved.Saved := True;
     end;
 
@@ -2508,6 +2517,11 @@ begin
   begin
     AControl.Hint := ASaved.Hint;
     AControl.ShowHint := ASaved.ShowHint;
+    if ASaved.ParentShowHint then
+    begin
+      THintAccess(AControl).ParentShowHint := True;
+    end;
+
     ASaved.Saved := False;
   end;
 end;
@@ -3251,6 +3265,12 @@ procedure TCustomControl.CMFontChanged(var AMsg: TMessage);
 begin
   inherited;
 
+  { 부모의 글꼴을 받은 것은 앱이 정한 크기다 — 밀도가 제 크기로 되돌리지 않게 한다 }
+  if ParentFont then
+  begin
+    FBaseFontSize := 0;
+  end;
+
   MetricsChanged;
 end;
 
@@ -3881,6 +3901,11 @@ begin
     FD2DCanvas.FadeBaseColor := clNone;
   end;
   Result := True;
+end;
+
+function TCustomControl.CanvasOpacity: Single;
+begin
+  Result := FOpacity / 255;
 end;
 
 procedure TCustomControl.DoPaintD2D(ACanvas: TD2DCanvas);
@@ -5415,10 +5440,6 @@ begin
   RenderBorderStyle(D2D, ARect, ABorderStyle, LColor, LWidth, LRadius, CurrentPPI, Focused);
 end;
 
-type
-  // 부모 컨트롤의 protected Color 에 접근하기 위한 캐스트 액세서.
-  TColorAccess = class(TControl);
-
 function TCustomControl.PaintedBgColor: TColor;
 begin
   Result := Color;
@@ -5456,7 +5477,7 @@ begin
     end
     else
     begin
-      Result := TColorAccess(Parent).Color;
+      Result := Parent.ColorForChildren;
     end;
   end;
 
@@ -5666,7 +5687,7 @@ begin
   { 주의: DPI 변경이면 TFont.ScaleForDPI 가 Height 와 PixelsPerInch 를 함께 바꿔 Size 가
     보존되므로 기준값도 그대로 유효하다. 반면 ScaleBy(ZoomPercent 등)는 Height 만 바꿔
     Size 가 달라지므로, 그대로 두면 "개발자가 폰트를 정했다"로 오인된다. }
-  if not isDpiChange then
+  if not isDpiChange and not ParentFont then
   begin
     FBaseFontSize := Font.Size;
   end;
@@ -6086,7 +6107,7 @@ begin
     end
     else
     begin
-      Result := TColorAccess(Parent).Color;
+      Result := Parent.ColorForChildren;
     end;
   end;
 
@@ -6210,6 +6231,11 @@ begin
   finally
     MeasureEnd;
   end;
+end;
+
+procedure TGraphicControl.ParentInvalidated;
+begin
+  Invalidate;
 end;
 
 procedure TGraphicControl.DoPaintD2D(ACanvas: TD2DCanvas);

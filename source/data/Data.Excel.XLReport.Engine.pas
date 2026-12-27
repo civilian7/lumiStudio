@@ -32,6 +32,7 @@ uses
   System.Classes,
   System.Generics.Collections,
   Data.DB,
+  System.Decimals,
   System.Json,
   Data.Excel.XLReport.Types;
 {$ENDREGION}
@@ -44,7 +45,7 @@ resourcestring
   SXLRSaveFailed = '결과 파일을 쓸 수 없습니다: %s (%s)';
 
 type
-  TXLValueKind = (xvNull, xvBool, xvInt, xvFloat, xvStr, xvDate, xvBytes);
+  TXLValueKind = (xvNull, xvBool, xvInt, xvFloat, xvStr, xvDate, xvBytes, xvDecimal);
 
   /// <summary>자리표시자에 들어갈 값 하나.</summary>
   TXLValue = record
@@ -53,6 +54,7 @@ type
     Int: Int64;
     /// <summary>xvFloat 값, xvDate 의 TDateTime.</summary>
     Num: Double;
+    /// <summary>xvStr 값, xvDecimal 의 숫자(소수점은 점).</summary>
     Str: string;
     /// <summary>xvBytes 값 — 그림 자리표시자({{img:이름}})에 넣을 그림 파일 내용.</summary>
     Bytes: TBytes;
@@ -60,6 +62,9 @@ type
     class function FromStr(const AValue: string): TXLValue; static;
     class function FromInt(AValue: Int64): TXLValue; static;
     class function FromFloat(AValue: Double): TXLValue; static;
+    /// <summary>십진수. 유효 숫자가 15자리 이하면 xvFloat, 넘으면 xvDecimal 이다.</summary>
+    /// <remarks>엑셀의 숫자 셀은 Double 이고 15자리까지만 보여 준다. 더 긴 수는 글자 셀에 적어 자릿수를 지킨다.</remarks>
+    class function FromDecimal(const AValue: TDecimal): TXLValue; static;
     class function FromBool(AValue: Boolean): TXLValue; static;
     class function FromDate(AValue: TDateTime): TXLValue; static;
     class function FromBytes(const AValue: TBytes): TXLValue; static;
@@ -136,6 +141,8 @@ uses
 const
   MAX_ROW = 1048576;
   MAX_COL = 16384;
+  // 엑셀은 숫자 셀을 열 때 유효 숫자 15자리 뒤를 0 으로 바꿔 보여 준다.
+  MAX_CELL_DIGITS = 15;
 
 {$REGION 'TXLValue'}
 
@@ -163,6 +170,18 @@ begin
   Result := Default(TXLValue);
   Result.Kind := xvFloat;
   Result.Num := AValue;
+end;
+
+class function TXLValue.FromDecimal(const AValue: TDecimal): TXLValue;
+begin
+  if AValue.SignificantDigits <= MAX_CELL_DIGITS then
+  begin
+    Exit(FromFloat(AValue.ToDouble));
+  end;
+
+  Result := Default(TXLValue);
+  Result.Kind := xvDecimal;
+  Result.Str := AValue.ToString;
 end;
 
 class function TXLValue.FromBool(AValue: Boolean): TXLValue;
@@ -311,7 +330,9 @@ begin
       AValue := TXLValue.FromStr(AItem.Value);
     jdtInt, jdtLong:
       AValue := TXLValue.FromInt(AItem.LongValue);
-    jdtULong, jdtFloat:
+    jdtULong:
+      AValue := TXLValue.FromDecimal(AItem.ULongValue);
+    jdtFloat:
       AValue := TXLValue.FromFloat(AItem.FloatValue);
     jdtBool:
       AValue := TXLValue.FromBool(AItem.BoolValue);
@@ -447,7 +468,9 @@ begin
   case AField.DataType of
     ftSmallint, ftInteger, ftWord, ftAutoInc, ftShortint, ftByte, ftLongWord, ftLargeint:
       Result := TXLValue.FromInt(AField.AsLargeInt);
-    ftFloat, ftCurrency, ftBCD, ftFMTBcd, ftExtended, ftSingle:
+    ftCurrency, ftBCD, ftFMTBcd:
+      Result := TXLValue.FromDecimal(AField.AsDecimal);
+    ftFloat, ftExtended, ftSingle:
       Result := TXLValue.FromFloat(AField.AsFloat);
     ftBoolean:
       Result := TXLValue.FromBool(AField.AsBoolean);
@@ -2495,7 +2518,7 @@ begin
       Result := AValue.Int <> 0;
     xvFloat:
       Result := (AValue.Num <> 0) and not IsNan(AValue.Num);
-    xvStr:
+    xvStr, xvDecimal:
       Result := AValue.Str <> '';
     xvDate:
       Result := True;
@@ -2578,7 +2601,7 @@ begin
       Result := IntToStr(AValue.Int);
     xvFloat:
       Result := XlsxFormatG15(AValue.Num);
-    xvStr:
+    xvStr, xvDecimal:
       Result := AValue.Str;
     xvDate:
       if Frac(AValue.Num) = 0 then
@@ -2881,6 +2904,16 @@ begin
       if FBook.IsDateStyle(ACell.Style) and TryParseIsoDate(LValue.Str, LDate) then
       begin
         LValue := TXLValue.FromDate(LDate);
+      end;
+    end;
+
+    // 15자리를 넘는 정수(긴 번호)를 숫자 셀에 쓰면 엑셀이 끝자리를 0 으로 바꾼다 — 아래의 글자 셀로 내려간다.
+    if LValue.Kind = xvInt then
+    begin
+      var LWhole: TDecimal := LValue.Int;
+      if LWhole.SignificantDigits > MAX_CELL_DIGITS then
+      begin
+        LValue := TXLValue.FromDecimal(LWhole);
       end;
     end;
 

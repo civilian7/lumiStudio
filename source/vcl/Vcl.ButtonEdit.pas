@@ -395,6 +395,8 @@ type
     ///   FDropdownControl 이 팝업(TPopupControl)에 호스팅 중이면 True — CloseDropdown 이
     ///   쓰던 것과 동일한 판별 기준을 재사용한다(중복 로직 방지).
     /// </summary>
+    { OnDropDown 을 낸다. 목록을 먼저 채우는 파생(콤보)은 채우기 전에 내야 해서 때를 스스로 정한다 }
+    procedure DoDropDown; virtual;
     function  IsDropdownOpen: Boolean;
     /// <summary><c>DroppedDown := True</c> 로 열기로 했고 아직 열리지 않았다.</summary>
     function  IsDropdownOpening: Boolean;
@@ -489,7 +491,7 @@ type
     property DropdownWidth: Integer read FDropdownWidth write FDropdownWidth default 0;
 
     /// <summary>드롭다운이 열리기 <b>직전</b>에 발생합니다. 목록을 채울 자리입니다.</summary>
-    property OnDropdown: TNotifyEvent read FOnDropdown write FOnDropdown;
+    property OnDropDown: TNotifyEvent read FOnDropdown write FOnDropdown;
     /// <summary>드롭다운이 닫힌 뒤에 발생합니다 — 골랐든 그냥 닫았든.</summary>
     property OnCloseUp: TNotifyEvent read FOnCloseUp write FOnCloseUp;
   end;
@@ -1706,6 +1708,14 @@ begin
   end;
 end;
 
+procedure TDropdownEdit.DoDropDown;
+begin
+  if Assigned(FOnDropdown) then
+  begin
+    FOnDropdown(Self);
+  end;
+end;
+
 procedure TDropdownEdit.ShowDropdown;
 begin
   if FDropdownControl = nil then
@@ -1713,10 +1723,7 @@ begin
     Exit;
   end;
 
-  if Assigned(FOnDropdown) then
-  begin
-    FOnDropdown(Self);
-  end;
+  DoDropDown;
 
   var LPopupW := FDropdownWidth;
   if LPopupW <= 0 then

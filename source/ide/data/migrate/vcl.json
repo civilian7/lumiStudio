@@ -371,7 +371,7 @@
     "TStatusBar": {"Panels[].Width": "50"}
   },
   "ownPaint": ["TFontDialog", "TColorDialog", "TPageSetupDialog"],
-  "form": ["Name", "Tag", "Left", "Top", "Width", "Height", "Visible", "Enabled", "Hint", "Cursor", "StyleClass", "Style", "Caption", "Constraints", "BorderStyle", "BorderIcons", "KeyPreview", "AlphaBlend", "AlphaBlendValue", "WindowState", "FormStyle", "WindowMenuName", "StartPosition", "OnClick", "OnDblClick", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseEnter", "OnMouseLeave", "OnMouseWheel", "OnKeyDown", "OnKeyUp", "OnKeyPress", "OnResize", "OnContextPopup", "OnCreate", "OnShow", "OnClose", "OnCloseQuery", "OnDestroy", "OnHide", "OnActivate", "OnDeactivate"],
+  "form": ["Name", "Tag", "Left", "Top", "Width", "Height", "Visible", "Enabled", "Hint", "Cursor", "StyleClass", "Style", "Caption", "Constraints", "BorderStyle", "BorderIcons", "KeyPreview", "AlphaBlend", "AlphaBlendValue", "BorderWidth", "DefaultMonitor", "ShowHint", "WindowState", "FormStyle", "WindowMenuName", "StartPosition", "OnClick", "OnDblClick", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseEnter", "OnMouseLeave", "OnMouseWheel", "OnKeyDown", "OnKeyUp", "OnKeyPress", "OnResize", "OnContextPopup", "OnCreate", "OnShow", "OnClose", "OnCloseQuery", "OnDestroy", "OnHide", "OnActivate", "OnDeactivate"],
   "props": {
     "*": {
       "Ctl3D": "drop",
@@ -474,15 +474,14 @@
       "Style": {"values": {"csDropDown": "cbsDropDown", "csDropDownList": "cbsDropDownList", "csOwnerDrawFixed": "cbsOwnerDrawFixed", "csOwnerDrawVariable": "cbsOwnerDrawVariable"}, "report": "a simple combo box: a TListBox under a TEdit"},
       "ItemHeight": "drop",
       "TextHint": {"to": "Placeholder"},
-      "OnDropDown": {"to": "OnDropDown", "params": 2, "check": "its handler has one more parameter, the items"},
-      "OnDrawItem": {"to": "OnOwnerDrawItem"},
-      "OnChange": {"check": "called for typing; OnSelect for a choice"}
+      "OnChange": {"check": "called for a choice too, before OnSelect"}
     },
     "TDBComboBox": {
       "like": "TComboBox"
     },
     "TListBox": {
-      "Style": {"dropIf": ["lbStandard"], "report": "owner drawing: OnDrawItem or OnDrawItemText"},
+      "Style": {"dropIf": ["lbStandard"]},
+      "OnDrawItem": {"to": "OnDrawItem"},
       "ItemHeight": {"dropIf": ["13", "15", "16", "17"]},
       "BorderStyle": {"dropIf": ["bsSingle", "bsNone"]},
       "IntegralHeight": "drop",
@@ -490,6 +489,9 @@
       "OnClick": {"check": "a choice by the keyboard too: OnSelect"},
       "ItemIndex": {"to": "SelectedIndex"},
       "Items": {"code": true, "to": "Strings", "set": "Strings.Assign"}
+    },
+    "TDBListBox": {
+      "like": "TListBox"
     },
     "TCheckBox": {
       "Color": {"dropIf": ["clBtnFace"], "style": "background-color"}
@@ -560,8 +562,8 @@
     "TPageControl": {
       "Style": {"dropIf": ["tsTabs"], "to": "TabStyle", "values": {"tsButtons": "tsButton", "tsFlatButtons": "tsFlat"}},
       "HotTrack": "drop",
-      "TabHeight": {"dropIf": ["0"], "to": "TabBarHeight"},
-      "TabWidth": {"dropIf": ["0"], "to": "TabMinWidth"},
+      "TabHeight": {"dropIf": ["0"]},
+      "TabWidth": {"dropIf": ["0"]},
       "ActivePageIndex": {"to": "ActiveTabIndex"}
     },
     "TStatusBar": {

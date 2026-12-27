@@ -421,6 +421,20 @@ Total.SplitVat(Supply, Tax);                                          // 공급�
 화면에 보일 값으로 셈해야 한다면 먼저 `Round` 하고 그 값을 저장한다. DB 도 열의 자릿수에 맞춰 말없이 반올림하므로,
 `NUMERIC(15,2)` 에 그대로 들어가는지 `Value.Fits(15, 2)` 로 묻거나 `CheckFits` 로 막는다.
 
+## `ExecSQL` 이 바꾼 행 수
+
+`RowsAffected` 는 가장 최근 `ExecSQL` 이 바꾼 행 수다. `TMyBatis.Execute` 가 돌려주는 값도 같다.
+
+| 문장 | 값 |
+|---|---|
+| `INSERT`, `UPDATE`, `DELETE`, `MERGE` 하나 | 그 문장이 바꾼 행 수. `RETURNING` 이 붙어도 같다 |
+| 행을 읽기만 하는 문장 (`SELECT`, `WITH … SELECT`, `VALUES`, `SHOW`, `FETCH`, `EXPLAIN` 등) | 어느 DB 에서나 -1 |
+| `SELECT … INTO 새표`, `CREATE TABLE … AS SELECT` | 서버가 알려 준 수. PostgreSQL 은 새 표에 넣은 행 수, SQLite 는 0 |
+| 여러 문장, 프로시저 | 서버가 알려 준 수. 무엇의 수인지는 DB 와 문장에 따라 다르다 |
+
+`WITH` 안에서 행을 바꾸고 바깥에서 `SELECT` 하는 PostgreSQL 문장도 -1 이다. 바꾼 행 수가 필요하면
+바깥 문장을 `INSERT` 나 `UPDATE` 로 쓴다. 읽은 행 수는 `Open` 한 뒤의 `RecordCount` 로 안다.
+
 ## DB 에 저장하면서 달라지는 금액
 
 DB 는 열의 소수 자리를 넘는 값을 오류 없이 반올림해 저장한다. 프로그램이 셈한 값과 저장된 값이 달라지고, 다음에 그 값을 읽어
@@ -463,6 +477,9 @@ Query.FieldByName('tax').AsDecimal := (Amount * Rate).Round(2);   // 반올림�
   3 이다.
 - PostgreSQL 의 `numeric(5,-2)` 와 Oracle 의 `number(5,-2)` 는 1234 를 1200 으로 저장한다. 이것도 예외로 알린다.
   `Field.ColumnRoundedDigits` 가 2 이고 `ColumnDecimals` 는 0 이다.
+- 조회할 때도 본다. `DECIMAL`·`NUMERIC` 값의 숫자가 필드에 다 들어가지 않으면 `Open` 에서 필드 이름과 값을 알리는 예외가 난다.
+  아래의 `EnableBCD` 를 켜면 나지 않는다. 자릿수를 모르는 열과 식은 소수 넷째 자리까지가 달라질 때만 알린다. `1/3` 은 끝이 없는
+  소수라 끝자리까지 견주면 나눗셈이 든 조회마다 예외가 나기 때문이다.
 - `TDatabase` 없이 쓰는 메모리 데이터셋은 `DataSet.RaiseOnDecimalLoss` 를 켠다. `TBCDField` 와 `TFMTBCDField` 의 `Size` 와 견준다.
 - 입력 칸에서 친 값이 예외를 내면 친 글은 그대로 남고, 포커스가 그 칸으로 돌아가 글 전체가 선택된다.
   격자(`TDBGrid`)의 셀에서 친 값은 취소되고 셀이 앞의 값으로 돌아간다.
@@ -495,8 +512,90 @@ Rate := Query.FieldByName('rate').AsDecimal;
 필드가 그 값을 그대로 담지 못하면 설정과 상관없이 예외가 난다. 정수 필드의 소수, `TBCDField` 의 소수 다섯째 자리가 그렇다.
 
 `TQuery` 는 `NUMERIC` 열을 `TFloatField` 로 만든다. `Currency` 의 범위(정수 15자리, 소수 넷째 자리) 안이면 그대로 읽힌다. 그보다 긴
-값을 읽을 열에는 필드 편집기에서 `TFMTBCDField` 를 만들어 둔다. MySQL 의 `BIGINT UNSIGNED` 도 `Int64` 를 넘는 값(9223372036854775807
-초과)이 있으면 오류가 나고 `TFMTBCDField` 를 쓰라고 알린다. 그 열에 만들어 두면 읽힌다.
+값은 `TDatabase.EnableBCD` 를 켜야 끝자리까지 읽힌다.
+
+```pascal
+Database.EnableBCD := True;
+Query.Open;
+Total := Query.FieldByName('total').AsDecimal;   // sum(amount): 123456789012345678.91
+```
+
+| 열 | 꺼짐 | 켜짐 |
+|---|---|---|
+| `numeric(12,2)` 처럼 15자리까지 | `TFloatField` | `TFloatField` |
+| `numeric(20,2)` 처럼 16자리부터 | `TFloatField` | `TFMTBCDField` |
+| 자릿수 없는 `numeric`, 자릿수를 모르는 식(`sum`, `avg`) | `TFloatField` | `TFMTBCDField` |
+| `real`, `double` | `TFloatField` | `TFloatField` |
+| 필드 편집기나 코드로 만들어 둔 필드 | 그 필드 | 그 필드 |
+
+- 있던 프로그램이 달라지지 않게 처음에는 꺼져 있다. 디자이너에서 폼에 새로 놓은 `TDatabase` 는 켜진 채로 시작한다. 폼 파일에
+  `EnableBCD = true` 로 적힌다.
+- 켜면 `TFloatField(Field)` 로 형을 바꾸는 코드는 고쳐야 한다. 값은 `AsDecimal`, `AsFloat`, `AsString` 으로 읽는다.
+- 디자이너의 필드 목록과 화면 만들기도 이 설정을 따른다.
+- Oracle 의 `count(*)` 와 `number` 열은 서버가 자릿수를 알리지 않아 `TFMTBCDField` 가 된다. `AsInteger` 로 읽으면 된다.
+- 이름은 델파이 ADO 데이터셋의 `EnableBCD` 와 같다. 델파이에서는 처음부터 켜져 있고 소수 넷째 자리까지인 `TBCDField` 를 만든다.
+- 드라이버 DLL 이 옛것이면 자릿수를 알 수 없어, 짧은 열도 `TFMTBCDField` 가 된다. 값은 정확하다.
+
+열 하나만 바꾸려면 필드 편집기에서 `TFMTBCDField` 를 만들어 둔다. MySQL 의 `BIGINT UNSIGNED` 도 `Int64` 를 넘는 값
+(9223372036854775807 초과)이 있으면 오류가 나고 `TFMTBCDField` 를 쓰라고 알린다. 그 열에 만들어 두면 읽힌다.
 
 SQLite 에는 십진수가 없다. 64비트 정수에 드는 수는 그대로 저장되지만, 유효 숫자가 15자리를 넘는 소수는 실수로 바뀌며 끝자리를 잃는다.
 `RaiseOnDecimalLoss` 를 켜면 이것도 예외로 알린다. 그런 값은 `TEXT` 열에 `AsString` 으로 저장한다.
+
+### 십진수 필드의 값으로 셈하기
+
+`TFMTBCDField` 의 `Value` 는 십진수가 든 `Variant` 다. 그대로 셈해도 숫자를 잃지 않는다. 형을 정해 두고 셈하려면 `AsDecimal` 이 낫다.
+
+```pascal
+Query['total'] := 2 * Query['total'] + 1;
+Total := Query.FieldByName('total').AsDecimal * 2 + 1;   // TDecimal
+```
+
+| 식 | 결과 |
+|---|---|
+| 정수, `Currency`, `Double`, 숫자로 읽히는 글자와의 `+` `-` `*` `/` (어느 쪽에 있어도) | 십진수 |
+| `Null` 과의 셈 | `Null` |
+| 날짜와의 셈 | 날짜 |
+| `div` `mod` `and` `or` `xor` `not` `shl` `shr` | `Int64` |
+| `-Value` | 십진수 |
+| `TDecimal` 과의 셈 | 컴파일 오류. `AsDecimal` 로 읽어 셈한다 |
+
+- `Double` 은 보이는 값(유효 숫자 15자리)으로 셈한다. 1.1 은 1.1 이다.
+- 나눗셈은 64자리까지 구하고 반올림한다. 0 으로 나누면 `EBCDException` 이다. `Double` 처럼 무한대가 되지 않는다.
+- 정수 변수에 넣으면 `Double` 과 같이 반올림한다. 딱 절반이면 짝수 쪽이다: 1.5 는 2, 2.5 도 2, -1.5 는 -2 다. 사사오입하려면
+  `AsDecimal.Round` 를 쓴다. `Integer` 나 `Int64` 에 들어가지 않는 수는 예외가 난다.
+- `VarIsNumeric` 은 True, `VarIsFloat` 는 False 다.
+
+### `Variant` 를 정수로 바꾸기
+
+`VarAsType` 과 `VarCast` 는 그 타입에 들어가지 않는 값에 `EVariantOverflowError` 를 낸다. 델파이와 같다.
+
+```pascal
+Level := VarAsType(Query['level'], varByte);   // 256 이나 -1 이면 예외
+Level := Query['level'];                       // 256 은 0, -1 은 255 가 된다
+```
+
+**짧은 정수 변수에 바로 넣으면 아래 자리만 남는다.** `Byte`, `ShortInt`, `Word`, `SmallInt` 변수에 넣을 때, 매개변수로 넘길 때,
+`Byte(Value)` 로 적을 때가 그렇다. 델파이도 같다. 값이 넘칠 수 있으면 위처럼 `VarAsType` 을 쓰거나 `Integer` 로 받아 견준다.
+
+| 받는 타입 | 들어가지 않는 값 |
+|---|---|
+| `Byte` `ShortInt` `Word` `SmallInt` | `VarAsType`, `VarCast` 는 예외. 변수에 바로 넣으면 아래 자리만 남는다 |
+| `Integer` | 예외 |
+| `Cardinal` | 32비트를 넘으면 예외. `Integer` 범위의 음수는 비트를 그대로 받는다: -1 은 4294967295 |
+| `Int64` | `Double` 이 넘치면 예외. `UInt64` 는 비트를 그대로 받는다 |
+| `UInt64` | 음수는 예외 |
+
+- `Cardinal` 이 음수를 받는 것은 OLE 가 색과 `HRESULT` 를 `Integer` 로 주기 때문이다. 델파이는 변수에 넣을 때만 받고 `VarAsType` 에서는
+  예외를 낸다. 5000000000 처럼 32비트를 넘는 값은 델파이에서 변수에 넣으면 잘리고, 여기서는 예외다.
+- 소수는 반올림한 뒤에 본다. 255.4 는 `Byte` 에 들어가고 255.5 는 256 이 되어 넘친다.
+- `True` 는 모든 비트가 1 이다. `Byte` 로 255, `Integer` 로 -1 이다.
+- `Param.DataType := ftSmallint` 처럼 파라미터의 타입을 바꿀 때도 값이 넘치면 예외가 난다. 숫자가 아닌 글자는 전과 같이 `Null` 이 된다.
+
+### 엑셀과 피벗에서의 자릿수
+
+엑셀의 숫자 셀은 `Double` 이고 15자리까지만 보여 준다. 20자리 숫자를 치면 뒤의 다섯 자리가 0 이 된다. 그래서 `TXLReport` 는 유효 숫자가
+15자리를 넘는 십진수와 정수를 **글자 셀**로 적는다. 숫자는 그대로 보이지만 `SUM` 은 글자 셀을 더하지 않는다. 합계가 필요하면
+데이터에서 셈해 넣는다. 15자리까지는 숫자 셀이다. `TDataExport` 의 엑셀 내보내기도 같다.
+
+피벗 그리드는 `TFMTBCDField` 의 합계·최솟값·최댓값·누계를 끝자리까지 셈한다. 평균은 15자리까지, 값의 소수 자리가 더 길면 그 자리까지다.

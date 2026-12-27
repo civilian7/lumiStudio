@@ -36,6 +36,7 @@ contains
   Vcl.Container,
   Vcl.Controls,
   Vcl.ControlEvents,
+  Vcl.CanvasFrame,
   Vcl.WinControls,
   Vcl.Direct2D,
   Vcl.SvgText,

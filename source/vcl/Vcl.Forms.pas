@@ -91,6 +91,9 @@ type
 
   IDesignerHook = interface;
 
+  /// <summary>폼을 인쇄하는 크기(<c>TCustomForm.PrintScale</c>).</summary>
+  TPrintScale = (poNone, poProportional, poPrintToFit);
+
   /// <summary>
   ///   프레임리스 커스텀 폼 베이스. DWM 통합, 테마를 제공합니다.
   ///   캡션바/frameless 인프라는 TFramelessForm 이 담당합니다.
@@ -124,6 +127,8 @@ type
     { 테두리(1px 마진) 전용 캐시 붓 — 지우기 색이 본문 바탕으로 갈린 뒤에도 테두리는 남긴다. }
     FBorderBrush: HBRUSH;
     FBorderBrushColor: COLORREF;
+    { 콘텐츠 판 둘레 1px 의 색(window.border). 폼의 Color 가 아니다 — 그것은 앱이 정하는 바탕이다. }
+    FEdgeColor: TColor;
     FCaptionBarHeight: Integer;
     FCaptionLanguage: string;
     FCaptionSettingsSections: TCaptionSettingsSections;
@@ -133,6 +138,7 @@ type
     FDensity: TDensity;
     FDispatcher: TLinkDispatcher;
     FKeyEntry: TKeyEntry;
+    FPrintScale: TPrintScale;
     FAllowsUnreadInput: Boolean;
     FFieldKeys: TFieldKeys;
     FErrorCode: Integer;
@@ -229,6 +235,9 @@ type
     function  FindDefaultButton: TWinControl;
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
     procedure WMEraseBkgnd(var AMessage: TWMEraseBkgnd); message WM_ERASEBKGND;
+    { Color 가 바뀌었다: 콘텐츠 판이 폼의 바탕을 덮고 있으면 판이 그 색이 된다 }
+    procedure CMColorChanged(var AMessage: TMessage); message CM_COLORCHANGED;
+    procedure ColorContentPanel;
     /// <summary>
     ///   Alt 를 누르면 Windows 가 보내는 UI 상태 변경 — 액셀러레이터 밑줄을 켜고 끈다.
     /// </summary>
@@ -368,6 +377,16 @@ type
     property Designer: IDesignerHook read GetDesignerHook;
 
     constructor Create(AOwner: TComponent); override;
+
+    /// <summary>클라이언트 영역의 그림(<c>ClientWidth</c> x <c>ClientHeight</c>)을 새 비트맵으로. 부르는 쪽이 해제한다.</summary>
+    /// <remarks>화면에 보이지 않거나 다른 창에 가려 있어도 된다.</remarks>
+    function GetFormImage: Vcl.Graphics.TBitmap;
+    /// <summary><see cref="GetFormImage"/> 를 한 쪽에 인쇄한다. 크기는 <see cref="PrintScale"/>.</summary>
+    /// <remarks>
+    ///   앱이 <c>Vcl.Printers</c> 를 쓰면 <c>Printer</c> 가 고른 프린터로, 아니면 기본 프린터로 간다. 델파이처럼 묻지 않고
+    ///   바로 인쇄한다.
+    /// </remarks>
+    procedure Print;
 
     /// <summary>생성이 끝난 뒤 <see cref="CreateControls"/> 를 한 번 부릅니다.</summary>
     procedure AfterConstruction; override;
@@ -836,6 +855,23 @@ type
     property KeyPreview;
     property AlphaBlend;
     property AlphaBlendValue;
+    /// <summary>정렬된 자식의 둘레에 비워 두는 폭(DIP). 캡션을 안쪽에 그리는 폼의 캡션 막대는 가장자리에 그대로 붙는다.</summary>
+    /// <remarks>
+    ///   주의: 델파이는 클라이언트 영역의 바깥에 이 폭을 더한다. 여기서는 폼의 <c>Width</c>·<c>Height</c> 안에서 뺀다.
+    ///   정렬하지 않은(<c>alNone</c>) 자식의 자리는 바뀌지 않는다.
+    /// </remarks>
+    property BorderWidth;
+    /// <summary>열릴 모니터. 자리를 스스로 정한 폼(<c>Left</c>·<c>Top</c>, 기억한 자리)은 옮기지 않는다.</summary>
+    property DefaultMonitor;
+    /// <summary>
+    ///   폼의 바탕. 정하면 스타일시트와 <c>Style</c> 보다 먼저고, 테마가 바뀌어도 그대로다. <c>clBtnFace</c>·
+    ///   <c>clWindow</c> 같은 시스템 색은 테마의 같은 뜻의 색이다. 정하지 않은 폼은 폼 파일에 적히지 않고, 읽으면 지금 칠하는
+    ///   색을 준다. <c>clDefault</c> 를 주면 정하지 않은 폼으로 돌아간다.
+    /// </summary>
+    /// <remarks>MDI 메인 폼의 작업 영역은 제 색이 있다 — 그 둘레만 칠한다.</remarks>
+    property Color;
+    /// <summary><c>ParentShowHint</c> 인 자식들이 따르는 힌트 여부.</summary>
+    property ShowHint default False;
     /// <summary>The state the form is shown in. While designed it is only kept, as in Delphi.</summary>
     property WindowState;
 
@@ -878,6 +914,9 @@ type
     ///   <see cref="TCustomControl.EnterAction"/> 을 쓴다.
     /// </remarks>
     property KeyEntry: TKeyEntry read FKeyEntry write FKeyEntry default keApplication;
+    /// <summary><see cref="Print"/> 의 크기: 화면에서와 같은 크기(<c>poProportional</c>), 종이에 맞춤
+    ///   (<c>poPrintToFit</c>), 픽셀 그대로(<c>poNone</c>).</summary>
+    property PrintScale: TPrintScale read FPrintScale write FPrintScale default poProportional;
     /// <summary>
     ///   읽지 못한 입력(정수 칸의 1234.5)이 남아 있어도 기본 단추와 확인·예 단추를 받는가. 기본 False — 누르면 그 칸으로
     ///   돌아가 까닭을 보입니다.
@@ -1408,16 +1447,25 @@ resourcestring
   SFormAccValueEmpty = '비어 있음';
   SFormCaptionButtonsUnsupportedFormat = 'TForm(%s) 은 OS 캡션이라 CaptionButtons 를 표시할 수 없습니다 — TFramelessForm/TMainForm 을 조상으로 쓰십시오.';
 
+{ 인쇄할 자리(장치 픽셀): 폼 그림의 크기와 그 PPI, 종이의 크기와 PPI 에서 }
+function FormPrintArea(AScale: TPrintScale; AWidth, AHeight, APPI, APageWidth, APageHeight, APagePPIX, APagePPIY: Integer): TRect;
+
+var
+  { TCustomForm.Print 의 인쇄: 문서를 열어 그 장치로 한 쪽을 그리게 한다. Vcl.Printers 가 자기 Printer 로 건다 }
+  FormPrintHook: procedure(const ATitle: string; const APage: TProc<HDC>) = nil;
+
 implementation
 
 {$REGION 'uses'}
 uses
+  Winapi.WinSpool,
   Vcl.ActionList,
   Vcl.Buttons,
   Vcl.Commands,
   Vcl.DialogFooter,
   Vcl.MdiWindows,
   Vcl.ShortCuts,
+  Vcl.Styles,
   Vcl.TopMostGuard,    { 「항상 위」 창 밑에 모달이 깔려 앱이 멈추는 것을 막는다 — SC 폼을 쓰는 앱이면 따로 켜지 않아도 돈다 }
   Winapi.MultiMon,   { MonitorFromRect·GetMonitorInfo — 모니터를 뺀 뒤 창을 데려온다(EnsureOnScreen) }
   System.IOUtils,
@@ -2396,6 +2444,108 @@ begin
     inherited FormBuilt;
 end;
 
+function FormPrintArea(AScale: TPrintScale; AWidth, AHeight, APPI, APageWidth, APageHeight, APagePPIX, APagePPIY: Integer): TRect;
+begin
+  case AScale of
+    poPrintToFit:
+      begin
+        Result := Rect(0, 0, APageWidth, MulDiv(AHeight, APageWidth, AWidth));
+        if Result.Bottom > APageHeight then
+          Result := Rect(0, 0, MulDiv(AWidth, APageHeight, AHeight), APageHeight);
+      end;
+    poProportional:
+      Result := Rect(0, 0, MulDiv(AWidth, APagePPIX, APPI), MulDiv(AHeight, APagePPIY, APPI));
+  else
+    Result := Rect(0, 0, AWidth, AHeight);
+  end;
+end;
+
+{ 앱이 Vcl.Printers 를 쓰지 않는다 — 프린터를 고른 적이 없으니 기본 프린터다 }
+procedure PrintOnDefaultPrinter(const ATitle: string; const APage: TProc<HDC>);
+begin
+  var LName: array[0..511] of WideChar;
+  var LLength: Cardinal := Length(LName);
+  if not GetDefaultPrinterW(@LName[0], LLength) then
+    RaiseLastOSError;
+  var LDevice := CreateDCW(nil, @LName[0], nil, nil);
+  if LDevice = 0 then
+    RaiseLastOSError;
+  try
+    var LInfo := Default(TDocInfoW);
+    LInfo.cbSize := SizeOf(LInfo);
+    LInfo.lpszDocName := PWideChar(ATitle);
+    if StartDocW(LDevice, @LInfo) <= 0 then
+      RaiseLastOSError;
+    try
+      StartPage(LDevice);
+      APage(LDevice);
+      EndPage(LDevice);
+      EndDoc(LDevice);
+    except
+      AbortDoc(LDevice);
+      raise;
+    end;
+  finally
+    DeleteDC(LDevice);
+  end;
+end;
+
+function TCustomForm.GetFormImage: Vcl.Graphics.TBitmap;
+begin
+  HandleNeeded;
+  Result := Vcl.Graphics.TBitmap.Create;
+  try
+    Result.PixelFormat := pf32bit;
+    Result.SetSize(ClientWidth, ClientHeight);
+    Result.Canvas.Brush.Color := Color;
+    Result.Canvas.FillRect(Rect(0, 0, Result.Width, Result.Height));
+    if (Result.Width > 0) and (Result.Height > 0) then
+      PaintControlTo(Self, Result.Canvas.Handle, 0, 0);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+procedure TCustomForm.Print;
+begin
+  var LImage := GetFormImage;
+  try
+    if (LImage.Width = 0) or (LImage.Height = 0) then
+      Exit;
+
+    var LTitle := Caption;
+    if LTitle = '' then
+      LTitle := Application.Title;
+    if LTitle = '' then
+      LTitle := Name;
+
+    var LPage: TProc<HDC> := procedure(ADevice: HDC)
+      begin
+        var LArea := FormPrintArea(PrintScale, LImage.Width, LImage.Height, USER_DEFAULT_SCREEN_DPI,
+          GetDeviceCaps(ADevice, HORZRES), GetDeviceCaps(ADevice, VERTRES),
+          GetDeviceCaps(ADevice, LOGPIXELSX), GetDeviceCaps(ADevice, LOGPIXELSY));
+        var LInfo := Default(TBitmapInfo);
+        LInfo.bmiHeader.biSize := SizeOf(LInfo.bmiHeader);
+        LInfo.bmiHeader.biWidth := LImage.Width;
+        LInfo.bmiHeader.biHeight := LImage.Height;
+        LInfo.bmiHeader.biPlanes := 1;
+        LInfo.bmiHeader.biBitCount := 32;
+        SetStretchBltMode(ADevice, HALFTONE);
+        { 비트맵은 아래에서 위로다 — 마지막 줄이 앞이다 }
+        if StretchDIBits(ADevice, 0, 0, LArea.Width, LArea.Height, 0, 0, LImage.Width, LImage.Height,
+          LImage.ScanLine[LImage.Height - 1], LInfo, DIB_RGB_COLORS, SRCCOPY) <= 0 then
+          RaiseLastOSError;
+      end;
+    if Assigned(FormPrintHook) then
+      FormPrintHook(LTitle, LPage)
+    else
+      PrintOnDefaultPrinter(LTitle, LPage);
+  finally
+    LImage.Free;
+  end;
+end;
+
 constructor TCustomForm.Create(AOwner: TComponent);
 begin
   inherited;
@@ -2562,7 +2712,8 @@ begin
     다른 유닛들과 같은 길이다. }
   FUIAHost.Release;
 
-  { 링크 레지스트리에서 해제. 만든 뒤에 디자인 상태가 된 폼도 등록되어 있다 — 남겨 두면 끝날 때 없는 폼을 부른다 }
+  { 링크 레지스트리에서 해제. 디자인 상태인지는 묻지 않는다 — 만든 뒤에 디자인 상태가 된 폼(폼 디자이너의 폼)은
+    생성자에서 이미 등록되어 있어, 여기서 빼지 않으면 사라진 폼의 주소가 남는다 }
   TLinkManager.Unregister(Self);
 
   FreeAndNil(FDispatcher);
@@ -2902,6 +3053,7 @@ begin
     (Create → InitializeNewForm, CreateNew → inherited → InitializeNewForm) }
   RegisterThemeObserver(Self);
 
+  FPrintScale := poProportional;
   Font.Name := SLang('system.font');
   Font.Size := 9;
   Position := poDesigned;
@@ -2913,10 +3065,9 @@ begin
   FZoomPercent := 100;
 
   { 첫 페인트 전에 폼 배경을 현재 테마 색으로 미리 지정 — 흰색 플래시 방지.
-    ApplyFormTheme 은 Handle 생성 이후에야 호출되지만, 이 시점에 Color 만 설정해두면
-    Windows 가 배경을 지울 때 VCL Brush 가 이미 어두운 색을 사용. }
+    ApplyFormTheme 은 Handle 생성 이후에야 호출된다. }
   DoubleBuffered := True;
-  Color := Theme('window.border');
+  FEdgeColor := Theme('window.border');
 
   { 설정 팝업 섹션 기본값 — 모두 표시 }
   FCaptionSettingsSections := [cssThemes, cssLanguages, cssSettings];
@@ -3267,17 +3418,12 @@ begin
 
   { 주의: <b>옛 이름으로 등록을 먼저 뺀다.</b> 이름을 바꾼 뒤에 빼면 레지스트리가 새 키를 찾아
     엉뚱한 곳을 뒤지고, 옛 키에는 죽은 참조가 남는다. }
-  { 등록 조건은 생성자(:879)·소멸자(:580)와 <b>같은 것</b>을 본다 — 여기만 다르게 판단하면
-    디자이너에서 레지스트리에 유령이 남는다. }
-  var LWasLinked := not (csDesigning in ComponentState);
-  if LWasLinked then
-  begin
-    TLinkManager.Unregister(Self);
-  end;
+  TLinkManager.Unregister(Self);
 
   FLinkName := AValue;
 
-  if LWasLinked then
+  { 디자인 중인 폼은 등록하지 않는다(생성자와 같다) }
+  if not (csDesigning in ComponentState) then
   begin
     TLinkManager.Register(Self);
   end;
@@ -3509,7 +3655,7 @@ begin
     LRect := ClientRect;
 
     { 주의: <b>테두리 색이 아니라 <u>본문 바탕</u>으로 지운다</b>.
-      <c>Color</c> 는 <c>window.border</c> 다 — 콘텐츠 판 둘레 1px 을 테두리로 보이게 하려고
+      <c>FEdgeColor</c> 는 <c>window.border</c> 다 — 콘텐츠 판 둘레 1px 을 테두리로 보이게 하려고
       쓰는 색이라 <b>라이트 테마에서도 짙은 회색</b>(#6F6F6F)이다. 창을 늘리면 새로 드러난
       자리가 그 색으로 한 번 칠해졌다가 곧 흰 본문이 덮으므로, 테두리 색으로 지우면 크기를 바꾸는 내내
       <b>짙은 띠가 번쩍인다</b>.
@@ -3523,7 +3669,7 @@ begin
     end
     else
     begin
-      LRGB := ColorToRGB(Color);
+      LRGB := ColorToRGB(ColorForChildren);
     end;
 
     if (FBgBrush = 0) or (LRGB <> FBgBrushColor) then
@@ -3537,9 +3683,9 @@ begin
 
     { 주의: 테두리는 <b>다시 그린다</b> — 지우기 색을 본문 바탕으로 바꾼 탓에 1px 마진이 함께
       희어졌다. 프레임리스 폼의 좌·우·하 1px 이 그 자리다(Margins.SetBounds(1,0,1,1)). }
-    if Assigned(FPanelMain) and (ColorToRGB(Color) <> LRGB) then
+    if Assigned(FPanelMain) and (ColorToRGB(FEdgeColor) <> LRGB) then
     begin
-      var LEdge := ColorToRGB(Color);
+      var LEdge := ColorToRGB(FEdgeColor);
 
       if (FBorderBrush = 0) or (LEdge <> FBorderBrushColor) then
       begin
@@ -3666,29 +3812,49 @@ begin
   var LStyle := ResolvedStyle;
 
   { 주의: <b>콘텐츠 판이 없으면 여기서 나간다.</b> 프레임리스가 아닌 폼(OS 캡션 대화상자)의
-    배경을 여기서 칠하지 않는다 — <c>Color</c> 만 바꾸면
-    <b>그래픽 자식(TLabel 류)이 통째로 안 보이게</b> 된다. 창을 가진 자식(단추·입력칸·
-    뷰어)은 멀쩡한데 그래픽 라벨만 사라지므로 「글자가 없어졌다」로 보인다.
-    주의: 고치려면 자식들의 색까지 함께 옮겨야 하고, 그 영향 범위가 모든 SC 대화상자다 —
-    이 자리에서 한 줄로 끝낼 일이 아니다. }
+    배경은 스타일시트가 칠한다. 앱이 <c>Color</c> 를 정했으면 그 색이고, 테마가 바뀌어도 그대로다. }
   if FPanelMain = nil then
   begin
+    { 폼의 배경은 스타일시트가 칠한다 — 시트가 바뀌었으니 ParentColor 를 정한 자식이 새 색을 받는다 }
+    TellChildrenColor;
     Exit;
   end;
 
   { 폼 배경(1px 마진이 테두리로 보임) = border-color 우선, 아니면 window.border.
     폼은 투명 무의미하므로 PickColor 로 단순 폴백. }
-  Color := PickColor(LStyle.BorderColor, Theme('window.border'));
+  FEdgeColor := PickColor(LStyle.BorderColor, Theme('window.border'));
   Font.Color := Theme('text');
 
   ApplyDwmTheme;
 
   { 콘텐츠 배경 = background 우선, 아니면 bg. }
-  FPanelMain.Color := PickColor(LStyle.Bg, Theme('bg'));
+  ColorContentPanel;
 
   { 자식 컨트롤 IThemeable 모두 ApplyTheme 호출 — TEdit 상속 컨트롤 (TEdit 등)은
     자동 옵저버 등록이 안 되어 있어 폼 측에서 일괄 처리 필요. }
   ApplyToChildren(Self);
+end;
+
+procedure TCustomForm.ColorContentPanel;
+begin
+  var LOwn: Vcl.Styles.TStyleColor;
+  if OwnBackground(LOwn) then
+  begin
+    FPanelMain.Color := ColorForChildren;
+  end
+  else
+  begin
+    FPanelMain.Color := PickColor(ResolvedStyle.Bg, Theme('bg'));
+  end;
+end;
+
+procedure TCustomForm.CMColorChanged(var AMessage: TMessage);
+begin
+  inherited;
+  if Assigned(FPanelMain) then
+  begin
+    ColorContentPanel;
+  end;
 end;
 
 procedure TCustomForm.ApplyLanguage;
@@ -4766,6 +4932,8 @@ begin
   { 콘텐츠 패널 }
   FPanelMain := TPanel.Create(Self);
   FPanelMain.Parent := Self;
+  { 폼의 글꼴이 판을 지나 ParentFont 인 자식에게 간다 }
+  FPanelMain.ParentFont := True;
   FPanelMain.Align := alClient;
   FPanelMain.AlignWithMargins := True;
   FPanelMain.Margins.SetBounds(1, 0, 1, 1);
@@ -5268,6 +5436,8 @@ begin
     BuildFramelessUI 대신 콘텐츠 패널(FPanelMain)만 생성. }
   FPanelMain := TPanel.Create(Self);
   FPanelMain.Parent := Self;
+  { 폼의 글꼴이 판을 지나 ParentFont 인 자식에게 간다 }
+  FPanelMain.ParentFont := True;
   FPanelMain.Align := alClient;
 
   SetContentPadding(FContentPadding);

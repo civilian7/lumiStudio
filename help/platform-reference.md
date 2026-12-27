@@ -614,7 +614,8 @@ A `TDatabase` keeps one connection while it is open. `SET NOCOUNT ON` stays like
 others. After it `RowsAffected` of `ExecSQL` is still right for one `INSERT`, `UPDATE` or
 `DELETE`: it is the statement's own count, without the rows its triggers change. For
 several statements or a procedure it is 0 whatever has changed: a program that reads that
-0 as "no such row" must send `SET NOCOUNT OFF` first.
+0 as "no such row" must send `SET NOCOUNT OFF` first. A statement that only reads rows,
+such as a `SELECT`, is -1 with every database.
 
 `ApplyUpdates` does not depend on it. It asks for `@@ROWCOUNT` together with each
 delete, so neither `SET NOCOUNT ON` nor the row counts of a trigger make it take a
@@ -1036,12 +1037,12 @@ controls (derived from `TOleControl`) are another matter: import the control aga
 | No unit is in two packages of an application, or in the program and in a package | `LUMI0021` |
 | A package requires the packages whose units it uses, and contains every unit of its own | `LUMI0087` |
 | The packages a project names (`"packages"`, `"loadedPackages"`) can be built | `LUMI0088` |
-| A unit the main source names with its file is built from that file, not from another one `"paths"` finds first (a warning) | `LUMI0089` |
 
 Form files are checked when the application is built, not when a form opens.
 
-A unit the main source names with its file, `SalesU in 'sales\SalesU.pas'`, is found from the folder of that source: its
-folder does not have to be in `"paths"`.
+A unit named with its file, `SalesU in 'sales\SalesU.pas'`, in the main source or in a unit, is found from the folder of
+the source that names it: its folder does not have to be in `"paths"`, and another file of that name in `"paths"` is not
+taken for it.
 
 ## Service projects
 

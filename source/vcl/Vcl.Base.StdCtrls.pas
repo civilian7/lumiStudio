@@ -19,7 +19,9 @@ type
     FProportional: Boolean;
     FParentShowHint: Boolean;
     FShowHint: Boolean;
+    function IsShowHintStored: Boolean;
     procedure SetPicture(AValue: TPicture);
+    procedure SetShowHint(AValue: Boolean);
     procedure SetProportional(AValue: Boolean);
     procedure PictureChanged(Sender: TObject);
   protected
@@ -30,9 +32,9 @@ type
   published
     property Picture: TPicture read FPicture write SetPicture;
     property Proportional: Boolean read FProportional write SetProportional default True;
-    { Delphi's: the Hint shows when ShowHint is set (ParentShowHint is kept for the form file) }
+    { Delphi's: the Hint shows when ShowHint is set, here or - with ParentShowHint - on the parent }
     property ParentShowHint: Boolean read FParentShowHint write FParentShowHint default True;
-    property ShowHint: Boolean read FShowHint write FShowHint default False;
+    property ShowHint: Boolean read HintShown write SetShowHint stored IsShowHintStored;
 
   public
     function AutomationKind: TAutomationKind; override;
@@ -110,7 +112,18 @@ end;
 
 function TImage.HintShown: Boolean;
 begin
-  Result := FShowHint;
+  Result := if FParentShowHint then inherited HintShown else FShowHint;
+end;
+
+function TImage.IsShowHintStored: Boolean;
+begin
+  Result := not FParentShowHint;
+end;
+
+procedure TImage.SetShowHint(AValue: Boolean);
+begin
+  FShowHint := AValue;
+  FParentShowHint := False;
 end;
 
 initialization

@@ -66,11 +66,13 @@ uses
 function KindOfFieldType(AType: TFieldType): TPivotFieldKind;
 begin
   case AType of
-    { 주의: ftFMTBcd 는 숫자로 다룬다 — 드라이버가 Currency(소수 4자리·약 92경)에 안 들어가는 값에 고르는
-      형이라, 통화로 합산하면 NUMERIC(18,6) 이 소수 4자리로 잘리고 큰 합계는 넘쳐 큐브 생성이 실패한다. }
     ftSmallint, ftInteger, ftWord, ftLargeint, ftFloat, ftSingle, ftExtended,
-    ftLongWord, ftShortint, ftByte, ftAutoInc, ftFMTBcd:
+    ftLongWord, ftShortint, ftByte, ftAutoInc:
       Result := pfkNumber;
+    { 주의: ftFMTBcd 는 Currency(소수 4자리·약 92경)에 안 들어가는 값의 형이다 — 통화로 합산하면 NUMERIC(18,6) 이
+      소수 4자리로 잘리고 큰 합계는 넘친다. Double 로 합산하면 15자리 뒤가 달라진다. }
+    ftFMTBcd:
+      Result := pfkDecimal;
     ftCurrency, ftBCD:
       Result := pfkCurrency;
     ftDate, ftTime, ftDateTime, ftTimeStamp, ftTimeStampOffset, ftOraTimeStamp:

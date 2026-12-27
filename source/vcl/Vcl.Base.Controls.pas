@@ -178,6 +178,7 @@ type
     FOverlayHitTest: Boolean;
     FLeft, FTop, FWidth, FHeight: Single;
     FVisible, FEnabled, FTabStop: Boolean;
+    FParentColor, FParentFont: Boolean;
     { it and everything it is in are visible, in a window that is shown - and what ShownChanged told last }
     FShown, FShownTold: Boolean;
     FTabOrder: Integer;
@@ -215,6 +216,17 @@ type
     function GetChildCount: Integer;
     function GetChild(AIndex: Integer): TControl;
   protected
+    function GetParentColor: Boolean; virtual;
+    function GetParentFont: Boolean; virtual;
+    procedure SetParentColor(AValue: Boolean); virtual;
+    procedure SetParentFont(AValue: Boolean); virtual;
+    procedure TellChildrenFont;
+    procedure TellChildrenColor;
+    { Delphi's, for a control of your own to publish (property ParentFont;): the parent's color and font are followed. A
+      control with neither of its own (Vcl.Controls' TCustomControl and TGraphicControl have them) looks as its parent
+      and its style sheet say either way, and only keeps the value }
+    property ParentColor: Boolean read GetParentColor write SetParentColor default True;
+    property ParentFont: Boolean read GetParentFont write SetParentFont default True;
     { a form's is whether it is shown (TForm) }
     function GetVisible: Boolean; virtual;
     procedure SetVisible(AValue: Boolean); virtual;
@@ -351,6 +363,8 @@ type
     { What the style sheets say for this control, or for its part APart
       (Grid::header). UI thread (painting). }
     function ComputedStyle(const APart: string = ''): TStyle;
+    { A background said in code (a form's Color): it goes over what the style sheets say. False: there is none }
+    function OwnBackground(out AColor: TStyleColor): Boolean; virtual;
     { What the application's and the form's sheets and the control's own Style say of it (or of its part APart) in
       the states AStates, and which properties they set (AAuthored) - the default sheet left out. For a control that
       draws with another style system: those properties go over that system's. UI thread. }
@@ -359,7 +373,15 @@ type
       Called from any thread (UIA calls come from its own threads): read
       thread-safe properties only. The actions run on the UI thread. }
     function AutomationKind: TAutomationKind; virtual;
-    { whether the control's Hint is shown (a windowed control answers with its ShowHint) }
+    { What a child with ParentFont, ParentColor takes: this control's font (Vcl.Graphics' TFont; nil: there is none) and the
+      color it shows behind its children (SysNone: none). A control without its own answers with its parent's. }
+    function FontForChildren: TPersistent; virtual;
+    function ColorForChildren: System.UITypes.TColor; virtual;
+    { the parent's font, color is another one, or the parent is: taken where ParentFont, ParentColor was asked for }
+    procedure ParentFontChanged; virtual;
+    procedure ParentColorChanged; virtual;
+    { whether the control's Hint is shown (a windowed control answers with its ShowHint; one without that property, as its
+      parent) }
     function HintShown: Boolean; virtual;
     { The accessible name: a caption, or empty. }
     function AutomationName: string; virtual;
@@ -555,6 +577,8 @@ type
   TWinControl = class(TControl)
   private
     FTarget: ID2D1HwndRenderTarget;
+    { FTarget has a whole frame }
+    FFramePainted: Boolean;
     FCanvas: TCanvas;
     FFocused: TControl;
     { the innermost control told that the focus came into it (it and those around it are entered); the one told that the
@@ -645,6 +669,10 @@ type
       onto a device context, ABounds being AControl's coordinates and the device context's too. Also while the window is
       painted. False: nothing was drawn, the window has not been painted yet }
     function PaintGroundTo(AControl: TControl; ADC: HDC; const ABounds: TRect): Boolean;
+    { the target this window is painted on, with its last frame: nil before the first and while it is painted }
+    function PaintedTarget: ID2D1RenderTarget;
+    { ATarget is this window's own, not a bitmap's (PaintControlTo) }
+    function PaintsOn(const ATarget: ID2D1RenderTarget): Boolean;
     { device pixels per control unit (DPI / 96) }
     function Scale: Single;
     { The design host's hook; nil in an application. }
@@ -879,6 +907,8 @@ end;
 constructor TControl.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FParentColor := True;
+  FParentFont := True;
   FChildren := TList.Create;
   FVisible := True;
   FAnchors := [akLeft, akTop];
@@ -1035,6 +1065,11 @@ begin
     Left_.ChildRemoved(Self);
   if Assigned(FParent) then
     FParent.ChildInserted(Self);
+  if Assigned(FParent) then
+  begin
+    ParentFontChanged;
+    ParentColorChanged;
+  end;
   { first placed in a tree: the size it was given before (see SetBounds) }
   if Placed and ((FWidth > 0) or (FHeight > 0)) then
     SizeChanged;
@@ -1370,6 +1405,26 @@ end;
 function TControl.OverlayOutsidePress: Boolean;
 begin
   Result := False;
+end;
+
+function TControl.GetParentColor: Boolean;
+begin
+  Result := FParentColor;
+end;
+
+function TControl.GetParentFont: Boolean;
+begin
+  Result := FParentFont;
+end;
+
+procedure TControl.SetParentColor(AValue: Boolean);
+begin
+  FParentColor := AValue;
+end;
+
+procedure TControl.SetParentFont(AValue: Boolean);
+begin
+  FParentFont := AValue;
 end;
 
 function TControl.AlignMargins: TRectF;
@@ -1892,7 +1947,58 @@ procedure TControl.FocusChanged(AFocused: Boolean); begin end;
 procedure TControl.Tick; begin end;
 
 function TControl.AutomationKind: TAutomationKind; begin Result := akCustom; end;
-function TControl.HintShown: Boolean; begin Result := False; end;
+function TControl.OwnBackground(out AColor: TStyleColor): Boolean;
+begin
+  AColor := Default(TStyleColor);
+  Result := False;
+end;
+
+function TControl.FontForChildren: TPersistent;
+begin
+  Result := if Assigned(FParent) then FParent.FontForChildren else nil;
+end;
+
+function TControl.ColorForChildren: System.UITypes.TColor;
+begin
+  var Background := ComputedStyle.Background;
+  if Background.A > 0 then
+    { $RRGGBB to the VCL's $00BBGGRR }
+    Exit(System.UITypes.TColor(((Background.Rgb and $FF) shl 16) or (Background.Rgb and $FF00) or
+      ((Background.Rgb shr 16) and $FF)));
+  Result := if Assigned(FParent) then FParent.ColorForChildren else TColorRec.SysNone;
+end;
+
+{ a control without a font of its own lets its parent's through }
+procedure TControl.ParentFontChanged;
+begin
+  TellChildrenFont;
+end;
+
+procedure TControl.ParentColorChanged;
+begin
+  TellChildrenColor;
+end;
+
+{ from the last: a child may leave while it is told }
+procedure TControl.TellChildrenFont;
+begin
+  if not Assigned(FChildren) then
+    Exit;
+  for var I := FChildren.Count - 1 downto 0 do
+    if I < FChildren.Count then
+      TControl(FChildren[I]).ParentFontChanged;
+end;
+
+procedure TControl.TellChildrenColor;
+begin
+  if not Assigned(FChildren) then
+    Exit;
+  for var I := FChildren.Count - 1 downto 0 do
+    if I < FChildren.Count then
+      TControl(FChildren[I]).ParentColorChanged;
+end;
+
+function TControl.HintShown: Boolean; begin Result := Assigned(FParent) and FParent.HintShown; end;
 function TControl.AutomationName: string; begin Result := ''; end;
 function TControl.AutomationValue(out AValue: string): Boolean; begin AValue := ''; Result := False; end;
 function TControl.AutomationReadOnly: Boolean; begin Result := True; end;
@@ -1980,6 +2086,9 @@ begin
   Result := CascadedStyle(APart);
   if APart <> '' then
     Exit;
+  var Own: TStyleColor;
+  if OwnBackground(Own) then
+    Result.Background := Own;
   if (Result.TransitionColor <= 0) and (Result.TransitionBackground <= 0) and (Result.TransitionBorder <= 0) then
   begin
     FTransitionKnown := False;
@@ -2903,6 +3012,16 @@ begin
   end;
 end;
 
+function TWinControl.PaintedTarget: ID2D1RenderTarget;
+begin
+  Result := if FRendering or not FFramePainted then nil else FTarget;
+end;
+
+function TWinControl.PaintsOn(const ATarget: ID2D1RenderTarget): Boolean;
+begin
+  Result := Pointer(ATarget) = Pointer(FTarget);
+end;
+
 { the window onto its screen; with AOnly, that control onto ADC instead }
 procedure TWinControl.RenderInto(AOnly: TControl; ADC: HDC; AX, AY: Integer);
 
@@ -3064,6 +3183,7 @@ begin
     HProps.pixelSize.width := R.Right - R.Left;
     HProps.pixelSize.height := R.Bottom - R.Top;
     HProps.presentOptions := D2D1_PRESENT_OPTIONS_NONE;
+    FFramePainted := False;
     HR := D2DFactory.CreateHwndRenderTarget(Props, HProps, FTarget);
     if Failed(HR) then
     begin
@@ -3125,6 +3245,7 @@ begin
     finally
       FRendering := False;
       HR := FTarget.EndDraw(nil, nil);
+      FFramePainted := Succeeded(HR);
     end;
   finally
     UIUnlock;

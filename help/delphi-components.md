@@ -45,6 +45,19 @@ These things differ:
 
 Without `--adapters` the grid becomes a `TGrid`, and the report lists the places to change.
 
+## Forms
+
+A form file takes `ShowHint`, `BorderWidth` and `DefaultMonitor` of a form, as Delphi's does.
+
+- **`ShowHint`**: every control on the form with `ParentShowHint` (the usual) shows its `Hint` then, and so does what is in
+  a panel. Setting `ShowHint` of a control ends its `ParentShowHint`.
+- **`BorderWidth`**: the space around the aligned controls, inside the form's `Width` and `Height`; a caption bar the form draws
+  itself stays at the edge. Delphi adds the width around the client area instead, so a control with a place of its own
+  (`alNone`) moved with it there, and does not here.
+- **`DefaultMonitor`**: `dmActiveForm` (the usual), `dmMainForm` and `dmPrimary` open the form on that monitor when it is
+  centered on the screen or Windows chooses the place; `dmDesktop` leaves it where it comes. A form with a place of its own
+  (`Left` and `Top`, a remembered place, `poMainFormCenter`, `poOwnerFormCenter`) is not moved.
+
 ## Delphi's rich edit
 
 lumi has no rich text control of its own. With `--adapters`, a project that uses `TRichEdit` gets the unit
@@ -142,10 +155,9 @@ the items of a menu bar it has no effect. There is no `Handle`: a menu here is n
 `Style` takes `csOwnerDrawFixed` and `csOwnerDrawVariable`. In a form file they are written `cbsOwnerDrawFixed` and
 `cbsOwnerDrawVariable`. The handler draws on `Canvas` in `Rect`, as in Delphi:
 
-- **The event:** on `TComboBox` and `TDBComboBox` Delphi's `OnDrawItem` is called `OnOwnerDrawItem`. `OnDrawItem` there is
-  lumi's, which draws with Direct2D and comes first when both are set. A class of your own on `TCustomComboBox` has
-  `OnDrawItem` with Delphi's parameters, and overrides `DrawItem`, `MeasureItem`, `SetStyle`, `DropDown` and
-  `AdjustDropDown`.
+- **The events:** `OnDrawItem` has Delphi's parameters. `OnPaintItem` is lumi's: it draws with Direct2D, is called with any
+  `Style`, and comes first when both are set. A class of your own on `TCustomComboBox` publishes either, and overrides
+  `DrawItem`, `MeasureItem`, `SetStyle`, `DropDown` and `AdjustDropDown`.
 - **`State`:** the closed box has `odComboBoxEdit`, and with the focus `odSelected` and `odFocused` too. The current line of
   the open list has `odSelected` and `odFocused`. A disabled box has `odDisabled`, and so does an item that cannot be chosen.
 - **Colors and focus:** `Canvas` comes with the font and the background of the box, or with `clHighlight` and
@@ -154,7 +166,41 @@ the items of a menu bar it has no effect. There is no `Handle`: a menu here is n
   the closed box is the control's `Height`. `ItemHeight` does not change it.
 - **Display scale:** `Rect` stays in units of 96 DPI and the canvas scales. Text and lines stay sharp. Code that asks the
   device context for pixels has to take the scale into account.
+- **Events of every combo box:** `OnDropDown`, `OnCloseUp`, `OnSelect` and `OnChange` are Delphi's. `OnSelect` comes when the
+  user picks an item, and `OnChange` comes before it.
+  `OnFillItems` is lumi's: it gets `Items` to fill when the list opens, and again for each letter typed while it is open.
 - `csSimple`, the list that is always open, is not there: use a `TListBox`.
+
+## List boxes that the application draws, and virtual ones
+
+`Style` of `TListBox` and `TDBListBox` is Delphi's: `lbStandard`, `lbOwnerDrawFixed`, `lbOwnerDrawVariable`, `lbVirtual`
+and `lbVirtualOwnerDraw`. It is not the CSS text that `Style` is on other controls. A list takes its CSS from `StyleClass`.
+
+- **Drawing:** `OnDrawItem` has Delphi's parameters and draws on `Canvas` in `Rect`. The colors, the focus rectangle and
+  the display scale are as for a combo box, above. `OnPaintItem` draws with Direct2D, is called with any `Style`, and
+  comes first when both are set.
+- **`State`:** a selected item has `odSelected`. The current item has `odFocused` while the list has the focus. A disabled
+  item, and every item of a disabled list, has `odDisabled`.
+- **Check boxes:** with `ShowCheckBoxes` the list draws the box, and `Rect` starts to the right of it.
+- **Heights:** `OnMeasureItem` is asked for each item of an `lbOwnerDrawVariable` list, and again when the items change. Call
+  `VirtualItemsChanged` when the heights change for another reason.
+- **Group headers and separators** are drawn by the list and not by the handler.
+- **Virtual styles:** set `Count`, and `OnData` gives the text of a row. `OnDataFind` finds a row for typed letters; without
+  it the list asks for the texts one after another. `Strings.Objects[Index]` asks `OnDataObject`. The items of the list are
+  not shown, and adding one raises an `EInvalidOperation`. So does setting `Count` of a list that is not virtual.
+- **More than a text:** `VirtualCount` and `OnGetItem` do the same with icons, descriptions and group headers.
+
+`Columns` of a list box is Delphi's too: the number of columns seen at once. The items go down to the bottom and on in the next
+column, and the list scrolls sideways, by the wheel as well. The left and right arrow keys go to the same line of the column
+beside. Every item is `ItemHeight` high then, so a `lbOwnerDrawVariable` list stays in one column.
+
+## Colors of a calendar
+
+`CalColors` of `TMonthCalendar`, and of `TDateTimePicker` for the calendar it opens, has Delphi's six colors: `BackColor`,
+`TextColor`, `TitleBackColor`, `TitleTextColor`, `MonthBackColor` and `TrailingTextColor`. Each is `clNone` at first, which is
+the theme's color. A color you give stays the same in a dark theme, so give the text one together with its background.
+Windows' own calendar shows only `BackColor` when visual styles are on: a form with colors that never showed there shows them
+here.
 
 ## Labels and tabs that the application draws
 
@@ -163,6 +209,9 @@ black and on white, which tells what is transparent). `GetLabelText` gives anoth
 and a `TPageControl` with `OwnerDraw` call `OnDrawTab` (or a handler of `CN_DRAWITEM`) for each tab;
 `(Control as TPageControl).Pages[TabIndex].Caption` is its text. The event that draws a page's tab with Direct2D is
 `OnPaintTab`.
+
+`TabHeight` and `TabWidth` are Delphi's on both, and 0 is the usual size. The designer writes those of a `TPageControl` as
+`TabBarHeight`, `TabMinWidth` and `TabMaxWidth`. Where a form file has one of these as well, it wins, in any order.
 
 Reading `Handle` of any `Canvas` puts its changed font, brush and pen on the device context, so
 `DrawText(Canvas.Handle, ...)` draws with them.
@@ -209,12 +258,29 @@ A key goes through these in order, and ends at the first that uses it:
   `KeyPreview`.
 - **Border:** `BorderStyle` of an edit is a `TBorderStyle` (`bsNone` or `bsSingle`), as in Delphi. The kind of line, dashed or an
   underline, is `BorderLine`.
+- **`ParentColor` and `ParentFont`** are protected members of `TControl`, so a control of your own can publish them. A control
+  directly on `TControl` has no color or font of its own and looks as its parent does with either value.
+- **`ParentFont` and `ParentColor` set to True** take the parent's font and color, the form's too, and follow them. The controls
+  here begin with a font of their own and the theme's colors, so a form's new `Font` reaches only those with `ParentFont`
+  set.
+- **`Color` of a form and a frame** is its background, in code and in the form file:
+  - A form whose `Color` is not set shows what its style sheet and the theme give it, and a frame lets its parent show through.
+    Reading `Color` gives that color. The form file has no `Color` then.
+  - `Color` goes over a `background-color` in `Style` or in a style sheet, whichever was set later. `Color := clDefault` takes
+    it away again.
+  - A color stays when the theme changes. `clBtnFace`, `clWindow` and the other system colors are the theme's own, so they
+    change with it. To follow the theme, use one of these or set nothing.
+  - Controls on it follow with `ParentColor` set. The others keep the theme's colors.
+- **`Font` of a form** is not in the Object Inspector: it reaches only the controls with `ParentFont` set. For all of a form's
+  text set `font-family` and `font-size` in its `Style`.
 - **What the parent paints:** `StyleServices.DrawParentBackground` with the control's `Handle` draws what the controls behind it
   paint, with their pictures. Other controls lying on them are left out.
 - **A panel's parts:** `tpPanelBackground` and `tpPanelBevel` have the system colors, as the cells of a grid (`tgCell...`) have. They
   are there with the visual styles off too.
-- **Buffered painting:** `BeginBufferedPaint` works on the `Canvas.Handle` of a bitmap and in the `Paint` of a control that draws with
-  GDI (`PaintsWithGdi`). In a `pf32bit` bitmap that keeps
+- **`Paint` and `Canvas`:** what an overridden `Paint` draws on `Canvas` or `Canvas.Handle` shows, before and after
+  `inherited Paint`. Nothing has to be declared for it; `PaintsWithGdi` is for a class that handles `WM_PAINT` itself. Drawing on
+  `Canvas` outside `Paint` stays until the control is invalidated. `help\en\canvas-painting.md` has the rules.
+- **Buffered painting:** `BeginBufferedPaint` works on the `Canvas.Handle` of a bitmap and in the `Paint` of a control. In a `pf32bit` bitmap that keeps
   its alpha, call `BufferedPaintMakeOpaque` before `EndBufferedPaint`, as in Delphi.
 - **`NotifyControls`:** every child gets the message, also after one has answered it. `Broadcast` ends at the first answer.
 - **`GetStrProp` and `SetStrProp`:** they keep every letter of a `string` property. The bytes of an `AnsiString` property come with

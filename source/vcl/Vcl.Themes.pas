@@ -35,6 +35,7 @@ uses
   System.Generics.Collections,
   System.UITypes,
   Winapi.UxTheme,
+  Vcl.Styles,
   Vcl.Graphics,
   Vcl.WinForms,
   Vcl.WinControls,
@@ -238,6 +239,15 @@ type
 ///   현재 테마에서 색상을 반환합니다.
 /// </summary>
 function Theme(const AKey: string): TColor;
+
+/// <summary>
+///   시스템 색을 지금 테마의 같은 뜻의 색으로 바꾼다 — <c>clBtnFace</c> 는 폼의 바탕(<c>panel.bg</c>), <c>clWindow</c> 는
+///   내용의 바탕(<c>bg</c>). 테마에 짝이 없는 시스템 색은 Windows 의 RGB, 시스템 색이 아니면 그대로다.
+/// </summary>
+function ThemedColor(AColor: TColor): TColor;
+
+/// <summary>칠할 색(<see cref="ThemedColor"/>)을 CSS 쪽의 형식으로 준다.</summary>
+function StyleColorOfColor(AColor: TColor): Vcl.Styles.TStyleColor;
 
 /// <summary>
 ///   로드된 테마가 키를 명시적으로 정의했으면 그 색을, 아니면 ADefault 를 반환.
@@ -1141,7 +1151,6 @@ uses
   System.Settings,
   System.Utils,
   Win32.UI.HiDpi,
-  Vcl.Styles,
   Vcl.Style,
   Vcl.Direct2D;
 {$ENDREGION}
@@ -2490,6 +2499,30 @@ begin
   end;
 
   Result := LManager.GetColor(AKey);
+end;
+
+function ThemedColor(AColor: TColor): TColor;
+begin
+  Result := case AColor of
+    clBtnFace, clMenu, clMenuBar, cl3DLight: Theme('panel.bg');
+    clWindow, clBtnHighlight: Theme('bg');
+    clWindowText, clBtnText, clMenuText, clCaptionText: Theme('text');
+    clGrayText, clInactiveCaptionText: Theme('text.disabled');
+    clHighlight, clMenuHighlight: Theme('selection');
+    clHighlightText: Theme('selection.text');
+    clBtnShadow, clWindowFrame, clActiveBorder, clInactiveBorder: Theme('border');
+    cl3DDkShadow: Theme('border.strong');
+    clHotLight: Theme('text.link');
+    clAppWorkSpace: Theme('bg.tertiary');
+    clScrollBar: Theme('scrollbar.track');
+  else
+    TColor(ColorToRGB(AColor));
+end;
+
+function StyleColorOfColor(AColor: TColor): Vcl.Styles.TStyleColor;
+begin
+  var Rgb := Cardinal(ThemedColor(AColor));
+  Result := StyleColorOf(((Rgb and $FF) shl 16) or (Rgb and $FF00) or ((Rgb shr 16) and $FF));
 end;
 
 function ThemeColorTokenNames: TArray<string>;

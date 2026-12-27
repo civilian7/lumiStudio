@@ -33,7 +33,7 @@ uses
   Winapi.Windows, Winapi.Messages, SysUtils, Classes, Types, Math, TypInfo,
   Win32.Graphics.Direct2D.Common, Win32.Graphics.Direct2D, Win32.Graphics.Dxgi.Common, Vcl.Styles, Vcl.Base.Graphics,
   { after Vcl.Base.Graphics: TColor is Delphi's (BGR, system colors), not the platform's $RRGGBB }
-  System.UITypes, Vcl.Graphics, Vcl.ActnList,
+  System.UITypes, Vcl.Graphics, Vcl.CanvasFrame, Vcl.ActnList,
   export Vcl.Base.Controls;
 
 const
@@ -342,6 +342,8 @@ type
     procedure SetShowHint(AValue: Boolean);
     function GetControlStyle: TControlStyle;
     procedure SetControlStyle(AValue: TControlStyle);
+    function GetFont: TFont;
+    procedure SetFont(AValue: TFont);
     function GetAction: TBasicAction;
     procedure SetAction(AValue: TBasicAction);
     function GetActionLink: TBasicActionLink;
@@ -464,10 +466,11 @@ type
     property AlignWithMargins: Boolean read GetAlignWithMargins write SetAlignWithMargins;
     { an SC control's margins; another control's are a scratch object (ignored) }
     function Margins: TMargins;
-    { the same for Padding, Constraints and Font }
+    { the same for Padding and Constraints }
     function Padding: TPadding;
     function Constraints: TSizeConstraints;
-    function Font: TFont;
+    { an SC control's font, and a form's; another control's is a scratch object (ignored) }
+    property Font: TFont read GetFont write SetFont;
     { VCL's background brush: its color is the control's Color }
     function Brush: Vcl.Graphics.TBrush;
     { AControl is this control or sits inside it }
@@ -745,9 +748,9 @@ type
     property WindowProc: TWndMethod read FWindowProc write FWindowProc;
   end;
 
-  { Delphi's canvas of a control. The controls have no window to draw on outside their painting, so the canvas
-    makes a screen-compatible memory DC when it needs one: text measures as on the control, and what is drawn
-    without a Handle given (a painting handler's DC) is not shown anywhere. }
+  { Delphi's canvas of a control: draws where the control's own Canvas does, with a font, a brush and a pen of its own.
+    Until Control is one (or a form) that has a Canvas it is on a device context that shows nothing: text measures
+    as on the control. }
   TControlCanvas = class(Vcl.Graphics.TCanvas)
   private
     FControl: Vcl.Base.Controls.TControl;
@@ -923,7 +926,7 @@ var
   NewStyleControls: Boolean = True;
   { DoKeyPress for the controls that are not a TCustomWinControl (Vcl.WinForms' forms) }
   SurfaceKeyPressHook: function(AControl: Vcl.Base.Controls.TControl; var Message: TWMKey): Boolean = nil;
-  { a form's HelpContext (AKind 0), DoubleBuffered (1), BiDiMode (2) and ControlState (3) for the helper, which cannot
+  { a form's HelpContext (AKind 0), DoubleBuffered (1), BiDiMode (2), ControlState (3) and Color (4) for the helper, which cannot
     see Vcl.WinForms: False when AControl is not such a form }
   FormSurfaceValueHook: function(AControl: Vcl.Base.Controls.TControl; AKind: Integer; AStore: Boolean;
     var AValue: Integer): Boolean = nil;
@@ -956,6 +959,10 @@ const
   bkTile = TBevelKind.bkTile;
   bkSoft = TBevelKind.bkSoft;
   bkFlat = TBevelKind.bkFlat;
+
+var
+  { the ground of a form's Canvas (Vcl.WinForms) }
+  FormCanvasGround: function(AForm: Vcl.Base.Controls.TControl): TControlGround = nil;
 
 implementation
 
@@ -1769,13 +1776,25 @@ begin
   Result := ScratchConstraints;
 end;
 
-function TControlHelper.Font: TFont;
+function TControlHelper.GetFont: TFont;
 begin
   if Self is TCustomWinControl then
     Exit(TCustomWinControl(Self).Font);
+  { a form's own, as above: until 2026-12-27 every form's Font was the one scratch object }
+  if Self is Vcl.Base.Forms.TForm then
+  begin
+    var Own := FontForChildren;
+    if Own is TFont then
+      Exit(TFont(Own));
+  end;
   if not Assigned(ScratchFont) then
     ScratchFont := TFont.Create;
   Result := ScratchFont;
+end;
+
+procedure TControlHelper.SetFont(AValue: TFont);
+begin
+  GetFont.Assign(AValue);
 end;
 
 function TControlHelper.Brush: Vcl.Graphics.TBrush;
@@ -2252,6 +2271,9 @@ function TControlHelper.GetColor: TColor;
 begin
   if Self is TCustomWinControl then
     Exit(TCustomWinControl(Self).Color);
+  var FormColor := 0;
+  if Assigned(FormSurfaceValueHook) and FormSurfaceValueHook(Self, 4, False, FormColor) then
+    Exit(TColor(FormColor));
   { a platform control: the background its style sheet gives it (CSS), else
     what shows through it - its parent's }
   var Control: Vcl.Base.Controls.TControl := Self;
@@ -2269,7 +2291,12 @@ end;
 procedure TControlHelper.SetColor(AValue: TColor);
 begin
   if Self is TCustomWinControl then
-    TCustomWinControl(Self).Color := AValue;
+    TCustomWinControl(Self).Color := AValue
+  else if Assigned(FormSurfaceValueHook) then
+  begin
+    var FormColor := Integer(AValue);
+    FormSurfaceValueHook(Self, 4, True, FormColor);
+  end;
 end;
 
 function TControlHelper.GetShowHint: Boolean;
@@ -3017,6 +3044,16 @@ end;
 
 procedure TControlCanvas.CreateHandle;
 begin
+  var Shared: TControlGround := nil;
+  if FControl is TCustomWinControl then
+    Shared := TCustomWinControl(FControl).CanvasGround
+  else if Assigned(FControl) and Assigned(FormCanvasGround) then
+    Shared := FormCanvasGround(FControl);
+  if Assigned(Shared) then
+  begin
+    Shared.Join(Self);
+    Exit;
+  end;
   if FOwnHandle = 0 then
     FOwnHandle := CreateCompatibleDC(0);
   Handle := FOwnHandle;
@@ -3024,6 +3061,9 @@ end;
 
 procedure TControlCanvas.FreeHandle;
 begin
+  { a control that went before the canvas has let go of it }
+  if Assigned(Ground) then
+    TControlGround(Ground).Leave(Self);
   if FOwnHandle = 0 then
     Exit;
   if HandleAllocated and (Handle = FOwnHandle) then

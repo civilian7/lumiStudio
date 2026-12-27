@@ -346,8 +346,8 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
-for project in ['ai', 'testing/attributes', 'testing/windows', 'testing/insight', 'net/adopt', 'net/bodybegin', 'net/pipe', 'net/params', 'net/phonelink', 'system/objectjson', 'system/decimals', 'system/mathexpr', 'system/barcodereader', 'system/serialport', 'system/barcodechannel', 'system/monitoring', 'system/speech', 'system/urlprotocol', 'sheet', 'rtl/logrelay', 'rtl/imagefiles', 'db/jsondataset', 'db/decimalfields', 'db/memdataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/currency', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
-                'vcl/cssbridge', 'vcl/hint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/pdfprint', 'vcl/mdi', 'vcl/htmltext', 'vcl/aichat',
+for project in ['ai', 'testing/attributes', 'testing/windows', 'testing/insight', 'net/adopt', 'net/bodybegin', 'net/pipe', 'net/params', 'net/phonelink', 'system/objectjson', 'system/decimals', 'system/mathexpr', 'system/barcodereader', 'system/serialport', 'system/barcodechannel', 'system/monitoring', 'system/speech', 'system/urlprotocol', 'sheet', 'rtl/logrelay', 'rtl/imagefiles', 'db/jsondataset', 'db/decimalfields', 'db/memdataset', 'db/restdataset', 'win32/names', 'tools/places', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/hangul', 'rtl/currency', 'rtl/variantrange', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
+                'vcl/cssbridge', 'vcl/hint', 'vcl/canvaspaint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/pdfprint', 'vcl/mdi', 'vcl/htmltext', 'vcl/aichat',
                 'vcl/photos', 'vcl/imagebox', 'vcl/slideshow', 'vcl/systemicons', 'vcl/wizard', 'vcl/about', 'vcl/edits', 'vcl/drag', 'vcl/fields', 'vcl/hotkeys', 'vcl/blobviewer', 'vcl/numberedit', 'vcl/keyboard', 'vcl/dialogtimeout', 'vcl/memtable', 'vcl/svg', 'vcl/combomenu', 'vcl/barcodereader', 'vcl/barcodescanner', 'vcl/itemsjson', 'chart/base', 'chart/render',
                 'report/screen']:
     run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'tests', str(ROOT / 'tests' / project)], capture_output=True,
@@ -518,7 +518,7 @@ check(code == 0 and result.get('ok') and not result.get('diagnostics'), 'designe
 designer_report = Path(tempfile.mkdtemp(prefix='designer-', dir=TEST_OUT)) / 'report.txt'
 run = subprocess.run([str(TEST_OUT / 'designer' / 'DesignerApp.exe'), str(designer_report)], timeout=120, creationflags=FLAGS)
 designer_lines = designer_report.read_text(encoding='utf-8-sig').splitlines() if designer_report.exists() else []
-check(run.returncode == 0 and len(designer_lines) == 35 and all(line.startswith('ok') for line in designer_lines),
+check(run.returncode == 0 and len(designer_lines) == 36 and all(line.startswith('ok') for line in designer_lines),
       'designer: editing a form, saving it', '; '.join(l for l in designer_lines if not l.startswith('ok')) or 'exit %d, %d lines' % (run.returncode, len(designer_lines)))
 # 2e''''''''. a component the designer added: the build reports the missing field with its fix, --fix adds
 #   the field to the form class and the type's unit to uses

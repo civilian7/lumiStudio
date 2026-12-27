@@ -21,6 +21,7 @@ uses
   Vcl.WinControls,
   Vcl.WinForms,
   Vcl.Controls,
+  Vcl.StdCtrls,           { TListBoxStyle }
   Vcl.Direct2D,
   Vcl.Canvas,          { TCanvasBase — IPrintable.PrintPage 의 캔버스 }
   Vcl.Glyphs,          { TCheckGlyphState — 머리글 전체선택 상자의 3-상태 }
@@ -37,6 +38,24 @@ uses
 {$ENDREGION}
 
 type
+  { Delphi's Vcl.StdCtrls.TListBoxStyle, here too: a unit with a list has this unit and not always that one }
+  TListBoxStyle = Vcl.StdCtrls.TListBoxStyle;
+
+const
+  lbStandard = Vcl.StdCtrls.lbStandard;
+  lbOwnerDrawFixed = Vcl.StdCtrls.lbOwnerDrawFixed;
+  lbOwnerDrawVariable = Vcl.StdCtrls.lbOwnerDrawVariable;
+  lbVirtual = Vcl.StdCtrls.lbVirtual;
+  lbVirtualOwnerDraw = Vcl.StdCtrls.lbVirtualOwnerDraw;
+
+type
+  /// <summary>델파이 가상 목록의 <c>OnData</c> — <c>Index</c> 번째 줄의 글자를 <c>Data</c> 에 넣는다.</summary>
+  TLBGetDataEvent = procedure(Control: TWinControl; Index: Integer; var Data: string) of object;
+  /// <summary>델파이 가상 목록의 <c>OnDataObject</c> — <c>Strings.Objects[Index]</c> 로 줄 객체를 넣는다.</summary>
+  TLBGetDataObjectEvent = procedure(Control: TWinControl; Index: Integer; var DataObject: TObject) of object;
+  /// <summary>델파이 가상 목록의 <c>OnDataFind</c> — <c>FindString</c> 으로 시작하는 줄의 번호. 없으면 -1.</summary>
+  TLBFindDataEvent = function(Control: TWinControl; FindString: string): Integer of object;
+
   /// <summary>
   ///   항목을 직접 그릴 때 쓰는 이벤트. <c>AHandled := True</c> 로 두면 기본 렌더를 건너뜁니다.
   /// </summary>
@@ -401,6 +420,7 @@ type
     FSelectionColor: TColor;  // 선택 배경(clNone=Theme('accent') 알파 0.5)
     FImagesLink: TImageListLink;
     FItemHeight: Integer;
+    FColumns: Integer;       // 보이는 열의 수(0 = 한 열, 세로로 굴린다)
     FScrollWidth: Integer;   // 항목 폭(물리 px, 0 = 목록의 폭)
     FTextPadding: Integer;   // 96DPI 논리 px
     { 항목 윗변의 누적 높이(콘텐츠 좌표). [I] = 항목 I 의 윗변, [Count] = 전체 높이.
@@ -416,10 +436,16 @@ type
     FShowCheckMarks: Boolean;
     FCheckStyle: TListCheckStyle;
     FOnCheckClick: TListBoxItemEvent;
-    { 델파이 호환 — 값만 보관한다(선언부 주석 참조) }
+    { 앞의 둘은 값만 보관한다(선언부 주석 참조) }
     FExtendedSelect: Boolean;
     FIntegralHeight: Boolean;
     FOnMeasureItem: TMeasureItemEvent;
+    FOnDrawItem: TDrawItemEvent;
+    FOnData: TLBGetDataEvent;
+    FOnDataFind: TLBFindDataEvent;
+    FOnDataObject: TLBGetDataObjectEvent;
+    FStyle: TListBoxStyle;
+    FMeasuring: Boolean;     // OnMeasureItem 이 도는 중
     FSeparatorColor: TColor;
     FSeparatorEvery: Integer;
     FSeparatorMode: TListSeparatorMode;
@@ -449,9 +475,23 @@ type
     FOnHeaderButton: TListHeaderButtonEvent;
     FOnDeleting: TListBoxAllowEvent;
     FOnItemMoved: TListBoxItemEvent;
-    FOnDrawItem: TListDrawItemEvent;
+    FOnPaintItem: TListDrawItemEvent;
     FOnDrawItemText: TListDrawItemEvent;
     FOnSelect: TListBoxItemEvent;
+    { 줄의 내용을 앱이 준다 — VirtualCount 이거나 Style 이 가상 목록이다 }
+    function  VirtualMode: Boolean;
+    { 가상 줄에 글자뿐이다(OnGetItem 이 없다) — 높이·아이콘·구분선을 줄마다 물을 것이 없다 }
+    function  OnlyTexts: Boolean;
+    function  OwnerDrawStyle: Boolean;
+    function  DataFind(const AText: string): Integer;
+    function  ItemObject(AIndex: Integer): TObject;
+    { 지금 고른 줄로 그릴 항목인가 }
+    function  ShownSelected(AIndex: Integer; AItem: TListItem): Boolean;
+    procedure PaintCheck(AIndex: Integer; AItem: TListItem; ATop, AShift: Integer; ATextColor: TColor);
+    procedure PaintOwnerItem(AIndex: Integer; const ARect: TRect; AState: TOwnerDrawState; ABack, AFore: TColor);
+    procedure SetCount(AValue: Integer);
+    procedure SetOnDrawItem(const AValue: TDrawItemEvent);
+    procedure SetOnMeasureItem(const AValue: TMeasureItemEvent);
     procedure SetIconSize(AValue: Integer);
     procedure SetItemHeight(AValue: Integer);
     procedure SetTextPadding(AValue: Integer);
@@ -567,6 +607,18 @@ type
     procedure SetLineHeight(AValue: Integer);
     function  GetScrollWidth: Integer;
     procedure SetScrollWidth(AValue: Integer);
+    procedure SetColumns(AValue: Integer);
+    /// <summary>항목이 여러 열로 놓이는가. 높이가 항목마다 다른 목록(<c>lbOwnerDrawVariable</c>)은 한 열이다.</summary>
+    function  InColumns: Boolean;
+    /// <summary>열이 놓이는 자리의 크기 — 머리글·바닥글과 가로 막대의 자리를 뺀다.</summary>
+    function  ColumnArea: TPoint;
+    /// <summary>한 열에 놓이는 항목 수.</summary>
+    function  ColumnRows: Integer;
+    function  ColumnWidth: Integer;
+    /// <summary>모든 열의 폭.</summary>
+    function  ColumnsExtent: Integer;
+    /// <summary>항목의 오른쪽 끝에 붙는 것(삭제 단추·스위치)의 끝.</summary>
+    function  RowRight(AIndex: Integer): Integer;
     function  SetVirtualItemCount(AValue: Integer): Boolean;
     { 항목을 그 자리에 넣고 지운다 — 고른 항목은 번호가 밀려도 그 항목이고, 지워지면 선택이 없다 }
     procedure InsertItemAt(AIndex: Integer; const ACaption: string);
@@ -587,10 +639,25 @@ type
     property ExtendedSelect: Boolean read FExtendedSelect write FExtendedSelect default True;
     /// <summary>값만 보관한다 — 목록 높이를 줄 높이의 배수로 맞추지 않는다.</summary>
     property IntegralHeight: Boolean read FIntegralHeight write FIntegralHeight default False;
+    procedure SetStyle(AValue: TListBoxStyle); virtual;
     /// <summary>
-    ///   값만 보관한다 — 줄 높이는 <c>ItemHeight</c> 와 항목의 <c>Height</c> 로 정한다. 이 이벤트로 묻지 않는다.
+    ///   <c>lbOwnerDrawFixed</c>·<c>lbOwnerDrawVariable</c>·<c>lbVirtualOwnerDraw</c> 의 항목 하나를 <c>Canvas</c>(GDI)에
+    ///   그린다. 기본은 <see cref="OnDrawItem"/> 을 내고, 핸들러가 없으면 바탕을 칠하고 글자를 쓴다.
     /// </summary>
-    property OnMeasureItem: TMeasureItemEvent read FOnMeasureItem write FOnMeasureItem;
+    /// <param name="ARect">
+    ///   그릴 자리(컨트롤 좌표, 96DPI 논리 px). 화면 배율은 캔버스가 곱한다. 체크 상자가 있으면 그 자리는 빠져 있고
+    ///   상자는 목록이 그린다.
+    /// </param>
+    /// <param name="AState">
+    ///   고른 줄은 <c>odSelected</c>, 글쇠가 놓인 줄은 목록에 포커스가 있을 때 <c>odFocused</c>. 쓸 수 없으면 <c>odDisabled</c>.
+    /// </param>
+    /// <remarks>
+    ///   부르기 전에 캔버스의 글꼴과 붓을 목록의 것으로, <c>odSelected</c> 면 <c>clHighlight</c>·<c>clHighlightText</c> 로
+    ///   맞춰 둔다. <c>odFocused</c> 면 그린 뒤에 포커스 점선을 겹친다.
+    /// </remarks>
+    procedure DrawItem(AIndex: Integer; ARect: TRect; AState: TOwnerDrawState); virtual;
+    /// <summary><c>lbOwnerDrawVariable</c> 에서 항목 하나의 높이를 묻는다. 기본은 <see cref="OnMeasureItem"/> 을 낸다.</summary>
+    procedure MeasureItem(AIndex: Integer; var AHeight: Integer); virtual;
     /// <summary>
     ///   사용자가 체크를 바꿨을 때 <c>OnCheckClick</c> 직전에 부른다 — 델파이 <c>TCheckListBox.ClickCheck</c>.
     ///   옮긴 코드가 재정의한다.
@@ -698,6 +765,7 @@ type
     function  KeepsFontOffsets: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
+    function  DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
@@ -742,8 +810,7 @@ type
     /// </remarks>
     property Selected[AIndex: Integer]: Boolean read GetSelected write SetSelected;
     /// <summary>
-    ///   실제로 보여 줄 항목 수 — <see cref="VirtualCount"/> 가 0 보다 크면 그 값, 아니면
-    ///   <c>Items.Count</c>.
+    ///   실제로 보여 줄 항목 수 — 가상 모드면 <see cref="VirtualCount"/>, 아니면 <c>Items.Count</c>.
     /// </summary>
     function  ItemCount: Integer;
     /// <summary>
@@ -767,9 +834,12 @@ type
     ///   받은 값을 그대로 넘기면 됩니다.
     ///   <para>주의: <b>드래그앤드롭에서 "놓은 자리"를 알아내라고 연 것이다</b> — 파생 클래스
     ///   hack(<c>class(TListBox)</c>)으로 뚫지 말고 이것을 쓴다. 화면 좌표는 <c>ScreenToClient</c> 로 먼저 옮겨 넣는다.</para>
-    ///   <para>주의: X 는 보지 않는다 — 줄 전체가 항목이므로 가로 위치는 판정에 쓰이지 않는다.</para>
+    ///   <para>주의: X 는 보지 않는다. 여러 열(<see cref="Columns"/>)이면 맨 왼쪽에 보이는 열의 항목이다 —
+    ///   <see cref="ItemAtPoint"/> 를 쓴다.</para>
     /// </remarks>
     function  ItemAtY(AY: Integer): Integer;
+    /// <summary>그 점의 항목(클라이언트 좌표). 여러 열(<see cref="Columns"/>)이면 X 도 본다. 없으면 -1.</summary>
+    function  ItemAtPoint(AX, AY: Integer): Integer;
     /// <summary><c>AText</c> 로 시작하는 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(LB_FINDSTRING).</summary>
     function  FindItem(const AText: string; AStart: Integer = -1): Integer;
     /// <summary>글자가 <c>AText</c> 와 같은 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(LB_FINDSTRINGEXACT).</summary>
@@ -806,7 +876,7 @@ type
     ///   <see cref="DeleteSelected"/> 가 모두 이 하나를 본다.
     /// </summary>
     /// <remarks>
-    ///   주의: 가상 모드(<see cref="VirtualCount"/> &gt; 0)는 항목을 컨트롤이 소유하지 않아
+    ///   주의: 가상 모드(<see cref="VirtualCount"/> &gt; 0 이거나 <see cref="Style"/> 이 가상 목록)는 항목을 컨트롤이 소유하지 않아
     ///   지우거나 옮길 대상이 <b>없다</b>. 그런데 판정이 없어서 삭제 단추가 그대로 그려졌고
     ///   끌기도 시작됐다 — 누르거나 놓는 순간 <c>FItems</c>(가상 모드에서는 <b>비어 있다</b>)
     ///   를 인덱싱해 <b>예외로 터졌다</b>.
@@ -843,8 +913,12 @@ type
     /// </remarks>
     function  Strings: TStrings;
 
-    /// <summary>항목 수(VCL <c>TListBox.Count</c> 대응). <c>Items.Count</c> 와 같습니다.</summary>
-    function  Count: Integer;
+    /// <summary>항목 수(VCL <c>TListBox.Count</c> 대응).</summary>
+    /// <remarks>
+    ///   대입은 가상 목록(<see cref="Style"/> 이 <c>lbVirtual</c>·<c>lbVirtualOwnerDraw</c> 이거나 <see cref="OnGetItem"/> 을
+    ///   단 것)에서만 된다. 다른 목록에서는 <c>EInvalidOperation</c>. 같은 수를 넣으면 내용을 다시 묻는다.
+    /// </remarks>
+    property Count: Integer read ItemCount write SetCount;
 
     /// <summary>선택된 항목 수(VCL <c>SelCount</c> 대응). 단일 선택이면 0 또는 1.</summary>
     function  SelectedCount: Integer;
@@ -1005,6 +1079,16 @@ type
     /// </remarks>
     property Sorted: Boolean read FSorted write SetSorted default False;
     /// <summary>
+    ///   델파이의 <c>TListBox.Style</c>. 기본 <c>lbStandard</c>.
+    /// </summary>
+    /// <remarks>
+    ///   <c>lbOwnerDrawFixed</c> 는 줄마다 <see cref="OnDrawItem"/>, <c>lbOwnerDrawVariable</c> 은 거기에 높이도
+    ///   <see cref="OnMeasureItem"/> 으로 묻는다. <c>lbVirtual</c>·<c>lbVirtualOwnerDraw</c> 는 줄 수를 <see cref="Count"/> 로
+    ///   받고 글자를 <see cref="OnData"/> 로 묻는다 — <see cref="Items"/> 는 보이지 않는다.
+    ///   <para>주의: 다른 컨트롤의 <c>Style</c>(CSS 선언)이 아니다. 목록의 CSS 는 <c>StyleClass</c> 로 준다.</para>
+    /// </remarks>
+    property Style: TListBoxStyle read FStyle write SetStyle default lbStandard;
+    /// <summary>
     ///   <b>가상 모드</b> — 항목 객체를 만들지 않고 이 개수만큼의 줄을 그립니다.
     ///   <c>0</c>(기본)이면 보통 모드(<c>Items</c> 를 씁니다).
     /// </summary>
@@ -1022,6 +1106,18 @@ type
     /// <remarks>주의: <paramref name="AItem"/> 은 <b>재사용되는 임시 객체</b>입니다 — 보관하지 말고
     ///   필요한 값을 매번 채우십시오(안 채운 값은 <b>직전 줄의 것이 남습니다</b>).</remarks>
     property OnGetItem: TListBoxGetItemEvent read FOnGetItem write FOnGetItem;
+    /// <summary>
+    ///   가상 목록에서 한 줄의 글자를 묻는다(델파이와 같은 타입). 아이콘·설명처럼 글자 말고도 줄 것이 있으면
+    ///   <see cref="OnGetItem"/> 을 쓴다 — 둘 다 달면 이것이 먼저다.
+    /// </summary>
+    property OnData: TLBGetDataEvent read FOnData write FOnData;
+    /// <summary>
+    ///   가상 목록에서 글자를 쳐서 찾을 때와 <see cref="FindItem"/> 에서 줄을 묻는다. 달지 않으면 줄마다
+    ///   글자를 물어 찾는다.
+    /// </summary>
+    property OnDataFind: TLBFindDataEvent read FOnDataFind write FOnDataFind;
+    /// <summary>가상 목록에서 <c>Strings.Objects[Index]</c> 를 읽을 때 줄 객체를 묻는다.</summary>
+    property OnDataObject: TLBGetDataObjectEvent read FOnDataObject write FOnDataObject;
     /// <summary>
     ///   항목 한 줄의 높이(96DPI 기준 논리 px). <c>Description</c> 이 있는 항목은
     ///   이보다 높아집니다.
@@ -1058,6 +1154,15 @@ type
     ///   (<c>lcsSwitch</c>)이면 듣지 않는다(스위치가 목록의 오른쪽 끝에 붙는다).
     /// </remarks>
     property ScrollWidth: Integer read FScrollWidth write SetScrollWidth default 0;
+    /// <summary>
+    ///   한 번에 보이는 열의 수. 0(기본)이면 한 열이고 세로로 굴린다. 1 이상이면 항목이 아래까지 찬 뒤 다음 열로 이어지고
+    ///   가로로 굴린다(델파이의 <c>Columns</c>, LBS_MULTICOLUMN).
+    /// </summary>
+    /// <remarks>
+    ///   주의: 항목의 높이는 모두 <c>ItemHeight</c> 다. 그래서 항목의 설명(<c>Description</c>)과 제 높이는 보이지 않고,
+    ///   <c>lbOwnerDrawVariable</c> 이면 듣지 않는다. <see cref="ScrollWidth"/> 는 한 열일 때의 것이다.
+    /// </remarks>
+    property Columns: Integer read FColumns write SetColumns default 0;
 
     /// <summary>
     ///   항목 앞에 체크 상자를 보여 줍니다. 기본 False.
@@ -1251,15 +1356,29 @@ type
     /// </summary>
     property OnDblClickItem: TListBoxItemEvent read FOnDblClickItem write FOnDblClickItem;
     /// <summary>
-    ///   항목을 직접 그리고 싶을 때 지정합니다(owner draw). <c>AHandled := True</c> 면
-    ///   기본 렌더(배경·아이콘·텍스트)를 건너뜁니다.
+    ///   항목을 Direct2D 로 직접 그립니다. <c>AHandled := True</c> 면 기본 렌더(배경·아이콘·텍스트)를 건너뜁니다.
+    ///   <see cref="Style"/> 과 무관하게 불리고, <see cref="OnDrawItem"/> 보다 먼저입니다.
+    /// </summary>
+    /// <remarks>구분선·그룹 머리글에는 발생하지 않습니다 — 그 둘은 항목이 아니라 구획 표시다.</remarks>
+    property OnPaintItem: TListDrawItemEvent read FOnPaintItem write FOnPaintItem;
+    /// <summary>
+    ///   델파이의 <c>OnDrawItem</c> — <see cref="Style"/> 이 <c>lbOwnerDrawFixed</c>·<c>lbOwnerDrawVariable</c>·
+    ///   <c>lbVirtualOwnerDraw</c> 일 때 항목을 <c>Canvas</c> 에 그립니다.
     /// </summary>
     /// <remarks>
-    ///   구분선·그룹 머리글에는 발생하지 않습니다 — 그 둘은 항목이 아니라 구획 표시다.
-    ///   주의: 디자이너에서 붙을 수 있도록 published 다 — VCL <c>TListBox.OnDrawItem</c>
-    ///   을 <c>.dfm</c> 에 걸어 두던 폼을 그대로 옮길 수 있어야 한다.
+    ///   <c>Control</c> 이 이 목록이다 — <c>(Control as TListBox).Canvas</c>. 구분선·그룹 머리글에는 발생하지 않습니다.
+    ///   <para>주의: 이 이름이 0.4 까지는 <see cref="OnPaintItem"/> 이었다.</para>
     /// </remarks>
-    property OnDrawItem: TListDrawItemEvent read FOnDrawItem write FOnDrawItem;
+    property OnDrawItem: TDrawItemEvent read FOnDrawItem write SetOnDrawItem;
+    /// <summary>
+    ///   줄의 높이를 정합니다 — <see cref="Style"/> 이 <c>lbOwnerDrawVariable</c> 일 때 항목마다 묻습니다.
+    /// </summary>
+    /// <remarks>
+    ///   <c>Height</c> 에는 <see cref="ItemHeight"/> 가 들어 있습니다. 항목이나 목록의 크기가 바뀌면 다시 묻고,
+    ///   그 밖의 까닭으로 높이가 달라졌으면 <see cref="VirtualItemsChanged"/> 를 부릅니다. 자기 <c>Height</c> 가 있는
+    ///   항목과 구분선·그룹 머리글은 묻지 않습니다.
+    /// </remarks>
+    property OnMeasureItem: TMeasureItemEvent read FOnMeasureItem write SetOnMeasureItem;
     /// <summary>
     ///   항목의 <b>글자만</b> 직접 그릴 때 지정합니다 — 배경·체크 상자·아이콘은 목록이 그립니다.
     ///   <c>ARect</c> 는 글자가 놓일 자리이고, <c>AHandled := True</c> 면 기본 글자를 그리지 않습니다.
@@ -1288,12 +1407,14 @@ uses
   Vcl.RichText,        { 조각 렌더 계약 — 항목 설명을 HTML 로 그린다 }
   System.Lang,            { SLangDef — 확인 문구, SLang — 고정폭 글꼴 이름 }
   Vcl.MessageDialog,   { TMessageDialog.Confirm — 삭제 확인 }
+  Vcl.OwnerDraw,
   Vcl.UIAutomation,   { UIA_SelectionItem_ElementSelectedEventId }
   Vcl.Style;
 {$ENDREGION}
 
 resourcestring
-  SListBoxVirtualItems = '가상 모드(VirtualCount)의 목록에는 항목을 넣을 수 없습니다';
+  SListBoxVirtualItems = '가상 모드(VirtualCount, lbVirtual)의 목록에는 항목을 넣을 수 없습니다';
+  SListBoxCountNotVirtual = 'Count 는 가상 목록(Style = lbVirtual, lbVirtualOwnerDraw)에서만 0 이상으로 정할 수 있습니다';
 
 {$REGION 'TListItem'}
 
@@ -1593,7 +1714,7 @@ end;
 procedure TCustomListBox.Follow(var ARow: TFollowedRow; ANumber: Integer);
 begin
   ARow.Number := ANumber;
-  ARow.Item := if (FVirtualCount = 0) and (ANumber >= 0) and (ANumber < FItems.Count) then FItems[ANumber] else nil;
+  ARow.Item := if not VirtualMode and (ANumber >= 0) and (ANumber < FItems.Count) then FItems[ANumber] else nil;
 end;
 
 procedure TCustomListBox.ItemLeaves(AItem: TListItem);
@@ -2045,17 +2166,20 @@ end;
 
 function TListBoxStrings.Get(AIndex: Integer): string;
 begin
-  Result := FOwner.Items[AIndex].Caption;
+  { 가상 목록의 줄은 앱에게 묻는다. 없는 번호는 컬렉션이 예외로 답한다 }
+  Result := if FOwner.VirtualMode and (AIndex >= 0) and (AIndex < FOwner.ItemCount) then
+    FOwner.ItemAt(AIndex).Caption else FOwner.Items[AIndex].Caption;
 end;
 
 function TListBoxStrings.GetCount: Integer;
 begin
-  Result := FOwner.Items.Count;
+  Result := FOwner.ItemCount;
 end;
 
 function TListBoxStrings.GetObject(AIndex: Integer): TObject;
 begin
-  Result := FOwner.Items[AIndex].Data;
+  Result := if FOwner.VirtualMode and (AIndex >= 0) and (AIndex < FOwner.ItemCount) then
+    FOwner.ItemObject(AIndex) else FOwner.Items[AIndex].Data;
 end;
 
 procedure TListBoxStrings.Put(AIndex: Integer; const AValue: string);
@@ -2084,6 +2208,11 @@ end;
 procedure TListBoxStrings.Clear;
 begin
   FOwner.Items.Clear;
+  if FOwner.VirtualMode then
+  begin
+    FOwner.VirtualCount := 0;
+  end;
+
   FOwner.Invalidate;
 end;
 
@@ -2094,12 +2223,23 @@ end;
 
 function TListBoxStrings.Add(const AValue: string): Integer;
 begin
+  { 넣어도 보이지 않는다 — 조용히 받지 않는다 }
+  if not FOwner.CanModifyItems then
+  begin
+    raise EInvalidOperation.Create(SListBoxVirtualItems);
+  end;
+
   Result := FOwner.Items.Add(AValue).Index;
   FOwner.Invalidate;
 end;
 
 procedure TListBoxStrings.Insert(AIndex: Integer; const AValue: string);
 begin
+  if not FOwner.CanModifyItems then
+  begin
+    raise EInvalidOperation.Create(SListBoxVirtualItems);
+  end;
+
   FOwner.InsertItemAt(AIndex, AValue);
 end;
 {$ENDREGION}
@@ -2132,7 +2272,7 @@ end;
 
 function TCustomListBox.ItemCount: Integer;
 begin
-  if FVirtualCount > 0 then
+  if VirtualMode then
   begin
     Result := FVirtualCount;
   end
@@ -2144,7 +2284,7 @@ end;
 
 function TCustomListBox.ItemAt(AIndex: Integer): TListItem;
 begin
-  if FVirtualCount <= 0 then
+  if not VirtualMode then
   begin
     { 보통 모드 — FItems 를 그대로 쓴다. }
     if (AIndex >= 0) and (AIndex < FItems.Count) then
@@ -2170,13 +2310,20 @@ begin
   FScratchItem.Enabled := True;
   FScratchItem.Locked := False;
   FScratchItem.Height := 0;
+  FScratchItem.Data := nil;
 
   { 선택·체크는 컨트롤이 들고 있는 값이다 — 이벤트가 덮어써도 다음 호출에 다시 세운다. }
   FScratchItem.Selected := (AIndex >= 0) and (AIndex <= High(FVirtSelected)) and FVirtSelected[AIndex];
   FScratchItem.Checked := (AIndex >= 0) and (AIndex <= High(FVirtChecked)) and FVirtChecked[AIndex];
 
-  if (FVirtualCount > 0) and (AIndex >= 0) and (AIndex < FVirtualCount) and
-    Assigned(FOnGetItem) then
+  if (AIndex >= 0) and (AIndex < FVirtualCount) and Assigned(FOnData) then
+  begin
+    var LText := '';
+    FOnData(Self, AIndex, LText);
+    FScratchItem.Caption := LText;
+  end;
+
+  if (AIndex >= 0) and (AIndex < FVirtualCount) and Assigned(FOnGetItem) then
   begin
     FOnGetItem(Self, AIndex, FScratchItem);
 
@@ -2188,9 +2335,122 @@ begin
   Result := FScratchItem;
 end;
 
+function TCustomListBox.VirtualMode: Boolean;
+begin
+  Result := (FVirtualCount > 0) or (FStyle in [lbVirtual, lbVirtualOwnerDraw]);
+end;
+
+function TCustomListBox.OnlyTexts: Boolean;
+begin
+  Result := VirtualMode and not Assigned(FOnGetItem);
+end;
+
+function TCustomListBox.OwnerDrawStyle: Boolean;
+begin
+  Result := FStyle in [lbOwnerDrawFixed, lbOwnerDrawVariable, lbVirtualOwnerDraw];
+end;
+
+procedure TCustomListBox.SetStyle(AValue: TListBoxStyle);
+begin
+  if FStyle = AValue then
+  begin
+    Exit;
+  end;
+
+  var LWasVirtual := FStyle in [lbVirtual, lbVirtualOwnerDraw];
+  FStyle := AValue;
+  if LWasVirtual <> (FStyle in [lbVirtual, lbVirtualOwnerDraw]) then
+  begin
+    if LWasVirtual then
+    begin
+      VirtualCount := 0;
+    end;
+
+    { 다른 목록이 보인다 — 번호가 남으면 남의 줄을 가리킨다 }
+    if (FVirtualCount = 0) and not (csLoading in ComponentState) then
+    begin
+      CurrentRow := -1;
+      AnchorRow := -1;
+    end;
+  end;
+
+  UpdateContentSize;
+  Invalidate;
+end;
+
+procedure TCustomListBox.SetCount(AValue: Integer);
+begin
+  if AValue = FVirtualCount then
+  begin
+    if VirtualMode then
+    begin
+      VirtualItemsChanged;
+      Exit;
+    end;
+  end;
+
+  if not SetVirtualItemCount(AValue) then
+  begin
+    raise EInvalidOperation.Create(SListBoxCountNotVirtual);
+  end;
+end;
+
+procedure TCustomListBox.SetOnDrawItem(const AValue: TDrawItemEvent);
+begin
+  FOnDrawItem := AValue;
+  Invalidate;
+end;
+
+procedure TCustomListBox.SetOnMeasureItem(const AValue: TMeasureItemEvent);
+begin
+  FOnMeasureItem := AValue;
+  UpdateContentSize;
+end;
+
+function TCustomListBox.DataFind(const AText: string): Integer;
+begin
+  Result := FOnDataFind(Self, AText);
+  if (Result < 0) or (Result >= ItemCount) then
+  begin
+    Result := -1;
+  end;
+end;
+
+function TCustomListBox.ItemObject(AIndex: Integer): TObject;
+begin
+  Result := ItemAt(AIndex).Data;
+  if VirtualMode and Assigned(FOnDataObject) and (AIndex >= 0) and (AIndex < FVirtualCount) then
+  begin
+    FOnDataObject(Self, AIndex, Result);
+  end;
+end;
+
+procedure TCustomListBox.DrawItem(AIndex: Integer; ARect: TRect; AState: TOwnerDrawState);
+begin
+  if Assigned(FOnDrawItem) then
+  begin
+    FOnDrawItem(Self, AIndex, ARect, AState);
+    Exit;
+  end;
+
+  Canvas.FillRect(ARect);
+  if (AIndex >= 0) and (AIndex < ItemCount) then
+  begin
+    Canvas.TextOut(ARect.Left + 2, ARect.Top, ItemAt(AIndex).Caption);
+  end;
+end;
+
+procedure TCustomListBox.MeasureItem(AIndex: Integer; var AHeight: Integer);
+begin
+  if Assigned(FOnMeasureItem) then
+  begin
+    FOnMeasureItem(Self, AIndex, AHeight);
+  end;
+end;
+
 procedure TCustomListBox.SetItemSelected(AIndex: Integer; AValue: Boolean);
 begin
-  if FVirtualCount > 0 then
+  if VirtualMode then
   begin
     if (AIndex >= 0) and (AIndex <= High(FVirtSelected)) then
     begin
@@ -2208,7 +2468,7 @@ end;
 
 procedure TCustomListBox.SetItemChecked(AIndex: Integer; AValue: Boolean);
 begin
-  if FVirtualCount > 0 then
+  if VirtualMode then
   begin
     if (AIndex >= 0) and (AIndex <= High(FVirtChecked)) then
     begin
@@ -2330,7 +2590,7 @@ end;
 function TCustomListBox.CanModifyItems: Boolean;
 begin
   { 가상 모드는 항목을 앱이 들고 있다 — 컨트롤이 지우거나 옮길 수 없다. }
-  Result := FVirtualCount = 0;
+  Result := not VirtualMode;
 end;
 
 procedure TCustomListBox.SelectAll;
@@ -2419,11 +2679,6 @@ begin
   end;
 
   Invalidate;
-end;
-
-function TCustomListBox.Count: Integer;
-begin
-  Result := ItemCount;
 end;
 
 function TCustomListBox.SelectedCount: Integer;
@@ -2696,6 +2951,11 @@ end;
 procedure TCustomListBox.Clear;
 begin
   FItems.Clear;
+  if FStyle in [lbVirtual, lbVirtualOwnerDraw] then
+  begin
+    VirtualCount := 0;
+  end;
+
   FHoverIndex := -1;
   ChangeHotPart(NO_PART);
   CurrentRow := -1;
@@ -2735,6 +2995,24 @@ begin
     로 죽는다. 표준 TListBox 처럼 부모 없이도 항목·선택을 다룰 수 있어야 한다(선택 세터가 이 길을 탄다). }
   if not HandleAllocated and (not Assigned(Parent)) and (ParentWindow = 0) then
   begin
+    Exit;
+  end;
+
+  if InColumns then
+  begin
+    { 늘어난 폭을 먼저 알린다 — 알리지 않은 자리로는 굴러가지 않는다 }
+    EnsureItemTops;
+    var LCell := ItemClientRect(AIndex);
+    if LCell.Left < 0 then
+    begin
+      ScrollLeft := ScrollLeft + LCell.Left;
+    end
+    else
+    if LCell.Right > ColumnArea.X then
+    begin
+      ScrollLeft := ScrollLeft + LCell.Right - ColumnArea.X;
+    end;
+
     Exit;
   end;
 
@@ -2783,7 +3061,7 @@ begin
   var LPad := MulDiv(FTextPadding, CurrentPPI, 96);
 
   { 스크롤바가 보이면 그 안쪽에 둔다 — 겹치면 버튼을 누를 수 없다. }
-  var LRight := ScrollViewportRect.Right - LPad;
+  var LRight := RowRight(AIndex) - LPad;
 
   Result := Rect(LRight - LSize, LTop + (FItemHeight - LSize) div 2,
     LRight, LTop + (FItemHeight + LSize) div 2);
@@ -2791,6 +3069,11 @@ end;
 
 function TCustomListBox.GetContentHeight: Integer;
 begin
+  if InColumns then
+  begin
+    Exit(System.Math.Min(ColumnRows * FItemHeight, ColumnArea.Y));
+  end;
+
   { 주의: 항목 높이만 센다 — 머리글·바닥글은 ScrollViewportRect 가 이미 뷰포트에서 덜어 냈다.
     여기서 또 더하면 두 번 세는 셈이라 끝까지 내려도 빈 자리가 남는다. }
   if EnsureItemTops then
@@ -2907,9 +3190,14 @@ end;
 function TCustomListBox.CheckableCount: Integer;
 begin
   // 보통 모드는 컬렉션이 유지하는 값. 가상 모드는 구분선 여부를 이벤트가 정하므로 센다.
-  if FVirtualCount <= 0 then
+  if not VirtualMode then
   begin
     Exit(FItems.FCheckableCount);
+  end;
+
+  if OnlyTexts then
+  begin
+    Exit(ItemCount);
   end;
 
   // 바닥글이 그릴 때마다 묻는다 — 누적 높이와 같은 주기로 한 번만 센다(HasAnyIcon 의 주의 참조).
@@ -3077,15 +3365,15 @@ end;
 
 function TCustomListBox.CheckedCount: Integer;
 begin
-  if FVirtualCount <= 0 then
+  if not VirtualMode then
   begin
     Exit(FItems.FCheckedCount);
   end;
 
   Result := 0;
-  for var I := 0 to ItemCount - 1 do
+  for var I := 0 to High(FVirtChecked) do
   begin
-    if ItemAt(I).Checked then
+    if FVirtChecked[I] then
     begin
       Inc(Result);
     end;
@@ -3178,7 +3466,7 @@ begin
   var LTop := ItemClientRect(AIndex).Top;
 
   { 주의: 삭제(x) 단추와 같은 오른쪽 끝을 쓴다(DeleteButtonRect) — 둘 다 켜졌으면 x 가 바깥이다. }
-  var LRight := ScrollViewportRect.Right - MulDiv(FTextPadding, CurrentPPI, 96);
+  var LRight := RowRight(AIndex) - MulDiv(FTextPadding, CurrentPPI, 96);
   if FShowDeleteButton and CanModifyItems then
   begin
     LRight := LRight - MulDiv(14 + CIconGapLogical, CurrentPPI, 96);
@@ -3209,7 +3497,12 @@ begin
     (항목 10만 개면 마우스를 한 번 움직일 때마다 10만 번). 가상 항목의 아이콘 유무가 달라지면 높이와 마찬가지로
     VirtualItemsChanged 로 알린다. 누적 높이를 다시 짤 때 이 캐시도 함께 버려진다.
     항목은 한 번만 꺼낸다(ItemAt 이 OnGetItem 을 부르므로 두 번 꺼내면 이벤트도 두 번 돈다). }
-  if FVirtualCount > 0 then
+  if OnlyTexts then
+  begin
+    Exit(False);
+  end;
+
+  if VirtualMode then
   begin
     EnsureItemTops;
   end;
@@ -3246,31 +3539,60 @@ begin
     Exit(FItemHeight);
   end;
 
-  { 항목이 자기 높이를 지정했으면 그것이 종류·설명보다 먼저다. }
-  if ItemAt(AIndex).Height > 0 then
+  if OnlyTexts or FMeasuring or InColumns then
   begin
-    Exit(MulDiv(ItemAt(AIndex).Height, CurrentPPI, 96));
+    Exit(FItemHeight);
+  end;
+
+  { 이미 물은 높이 — 그릴 때마다 줄마다 다시 묻지 않는다 }
+  if (FStyle = lbOwnerDrawVariable) and FItemTopsValid and (Length(FItemTops) = ItemCount + 1) and
+    (FItemTopsHeight = FItemHeight) and (FItemTopsPPI = CurrentPPI) then
+  begin
+    Exit(FItemTops[AIndex + 1] - FItemTops[AIndex]);
+  end;
+
+  { 가상 모드의 ItemAt 은 이벤트다 — 한 줄에 한 번만 묻는다 }
+  var LItem := ItemAt(AIndex);
+
+  { 항목이 자기 높이를 지정했으면 그것이 종류·설명보다 먼저다. }
+  if LItem.Height > 0 then
+  begin
+    Exit(MulDiv(LItem.Height, CurrentPPI, 96));
   end;
 
   { 구분선만 얇다. 묶음 머리글은 글자가 있으니 보통 줄 높이다 — 구분선 높이로 두면 글자 위쪽이 잘린다.
     머리글은 캡션만 그리므로 설명이 있어도 한 줄이다. }
-  if ItemAt(AIndex).IsSeparator then
+  if LItem.IsSeparator then
   begin
     Exit(MulDiv(CSeparatorHLogical, CurrentPPI, 96));
   end;
 
-  if ItemAt(AIndex).IsGroupHeader then
+  if LItem.IsGroupHeader then
   begin
     Exit(FItemHeight);
+  end;
+
+  if FStyle = lbOwnerDrawVariable then
+  begin
+    var LHeight := MulDiv(FItemHeight, 96, CurrentPPI);
+    { 핸들러가 항목의 자리를 물어도 다시 들어오지 않게 }
+    FMeasuring := True;
+    try
+      MeasureItem(AIndex, LHeight);
+    finally
+      FMeasuring := False;
+    end;
+
+    Exit(MulDiv(Max(1, LHeight), CurrentPPI, 96));
   end;
 
   Result := FItemHeight;
 
   { 설명이 있는 항목만 그만큼 높아진다 — 목록이 항목마다 높이를 물어 누적하므로
     한 목록 안에 한 줄짜리와 여러 줄짜리가 섞여 있어도 된다. }
-  if ItemAt(AIndex).Description <> '' then
+  if LItem.Description <> '' then
   begin
-    Inc(Result, DescLineCount(ItemAt(AIndex).Description) *
+    Inc(Result, DescLineCount(LItem.Description) *
       MulDiv(CDescHeightLogical, CurrentPPI, 96));
   end;
 end;
@@ -3328,6 +3650,11 @@ begin
     Exit(-1);
   end;
 
+  if InColumns then
+  begin
+    Exit(ItemAtPoint(0, AY));
+  end;
+
   { 화면 Y → 콘텐츠 Y 로 변환. 누적 높이로 항목 인덱스 산출. }
   var LContentY := AY - ContentTop;
   if EnsureItemTops then
@@ -3346,6 +3673,99 @@ begin
   end;
 
   Result := -1;
+end;
+
+function TCustomListBox.ItemAtPoint(AX, AY: Integer): Integer;
+begin
+  if not InColumns then
+  begin
+    Exit(ItemAtY(AY));
+  end;
+
+  var LTop := EffectiveHeaderHeight;
+  if (AX < 0) or (AX >= ColumnArea.X) or (AY < LTop) or (AY >= LTop + ColumnRows * FItemHeight) or (AY >= ContentBottom) then
+  begin
+    Exit(-1);
+  end;
+
+  Result := ((AX + ScrollLeft) div ColumnWidth) * ColumnRows + (AY - LTop) div FItemHeight;
+  if Result >= ItemCount then
+  begin
+    Result := -1;
+  end;
+end;
+
+function TCustomListBox.InColumns: Boolean;
+begin
+  Result := (FColumns > 0) and (FStyle <> lbOwnerDrawVariable) and (FItemHeight > 0);
+end;
+
+function TCustomListBox.ColumnArea: TPoint;
+begin
+  { 주의: 창을 만들 수 없는 동안 ClientWidth 를 물으면 「no parent window」다 — PushContentSize 와 같은 까닭 }
+  if HandleAllocated or Assigned(Parent) or (ParentWindow <> 0) then
+  begin
+    Result := Point(ClientWidth, ContentBottom - EffectiveHeaderHeight);
+  end
+  else
+  begin
+    Result := Point(Width, Height - EffectiveHeaderHeight - EffectiveFooterHeight);
+  end;
+
+  { 주의: HasHScroll 을 묻지 않는다 — 그 답이 내용의 폭에서 오고, 내용의 폭은 여기서 온다 }
+  if not FScrollBarOverlay and (ItemCount > System.Math.Max(1, Result.Y div FItemHeight) * FColumns) then
+  begin
+    Dec(Result.Y, EffectiveScrollBarWidth);
+  end;
+end;
+
+function TCustomListBox.ColumnRows: Integer;
+begin
+  Result := System.Math.Max(1, ColumnArea.Y div FItemHeight);
+end;
+
+function TCustomListBox.ColumnWidth: Integer;
+begin
+  Result := System.Math.Max(1, ColumnArea.X div FColumns);
+end;
+
+function TCustomListBox.ColumnsExtent: Integer;
+begin
+  var LColumns := (ItemCount + ColumnRows - 1) div ColumnRows;
+  { 다 보이면 굴릴 것이 없다 — 나누고 남은 폭도 }
+  Result := if LColumns <= FColumns then ColumnArea.X else LColumns * ColumnWidth;
+end;
+
+function TCustomListBox.RowRight(AIndex: Integer): Integer;
+begin
+  Result := if InColumns then ItemClientRect(AIndex).Right else ScrollViewportRect.Right;
+end;
+
+procedure TCustomListBox.SetColumns(AValue: Integer);
+begin
+  AValue := System.Math.Max(0, AValue);
+  if FColumns = AValue then
+  begin
+    Exit;
+  end;
+
+  FColumns := AValue;
+  { SetScrollWidth 와 같다 — 목록은 세로 막대만 켠 채로 태어난다 }
+  if (FColumns > 0) and (ScrollBarVisible = sbvVertical) then
+  begin
+    ScrollBarVisible := sbvBoth;
+  end
+  else
+  if (FColumns = 0) and (FScrollWidth = 0) and (ScrollBarVisible = sbvBoth) then
+  begin
+    ScrollBarVisible := sbvVertical;
+  end;
+
+  ScrollTop := 0;
+  ScrollLeft := 0;
+  FItemTopsValid := False;
+  UpdateContentSize;
+  Invalidate;
 end;
 
 function TCustomListBox.ArrowKeysMoveSelection: Boolean;
@@ -3400,6 +3820,24 @@ begin
   end;
 
   case AKey of
+    VK_LEFT, VK_RIGHT:
+      { 옆 열의 같은 줄. 거기에 항목이 없으면(마지막 열) 맨 끝 항목 }
+      if InColumns and (ItemCount > 0) then
+      begin
+        var LIdx := if CurrentRow < 0 then 0
+          else if AKey = VK_LEFT then CurrentRow - ColumnRows else CurrentRow + ColumnRows;
+        if (LIdx >= ItemCount) and (CurrentRow div ColumnRows < (ItemCount - 1) div ColumnRows) then
+        begin
+          LIdx := ItemCount - 1;
+        end;
+
+        if IsPickable(LIdx) then
+        begin
+          PickByKey(LIdx, AShift);
+        end;
+
+        AKey := 0;
+      end;
     VK_UP:
       begin
         var LIdx := CurrentRow - 1;
@@ -3474,6 +3912,11 @@ begin
           LPage := System.Math.Max(1, ScrollViewportRect.Height div LRowHeight - 1);
         end;
 
+        if InColumns then
+        begin
+          LPage := ColumnRows * FColumns;
+        end;
+
         var LDirection := 1;
         if AKey = VK_PRIOR then
         begin
@@ -3525,7 +3968,7 @@ begin
   { 오른쪽 단추: 그 줄을 고른다(윈도우 목록의 표준 — 문맥 메뉴가 그 줄을 대상으로). 고르기만 하고 끌기·확인란은 없음. }
   if (AButton = mbRight) and not (FShowHeader and (AY < EffectiveHeaderHeight)) then
   begin
-    var LRight := ItemAtY(AY);
+    var LRight := ItemAtPoint(AX, AY);
     if (LRight >= 0) and (LRight < ItemCount) and not ItemAt(LRight).IsSeparator and
       not ItemAt(LRight).IsGroupHeader and ItemAt(LRight).Enabled and (LRight <> CurrentRow) then
     begin
@@ -3566,7 +4009,7 @@ begin
     Exit;
   end;
 
-  var LIndex := ItemAtY(AY);
+  var LIndex := ItemAtPoint(AX, AY);
 
   { 체크 상자가 선택보다 우선한다 — 상자를 눌렀으면 <b>체크만</b> 바뀌고 선택은 그대로다.
     여러 개를 고르는 도중 선택이 따라다니면 방해가 된다. }
@@ -3577,7 +4020,7 @@ begin
   end
   else
   begin
-    LOnCheck := AX + ContentShift < MulDiv(FTextPadding, CurrentPPI, 96) + CheckBoxWidth;
+    LOnCheck := AX - (if InColumns then ItemClientRect(LIndex).Left else -ContentShift) < MulDiv(FTextPadding, CurrentPPI, 96) + CheckBoxWidth;
   end;
 
   if FShowCheckBoxes and LOnCheck and (LIndex >= 0) and (LIndex < ItemCount) and
@@ -3658,6 +4101,18 @@ begin
   end;
 end;
 
+function TCustomListBox.DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean;
+begin
+  { 여러 열은 가로로만 굴러간다 — 바퀴 하나로 }
+  if InColumns then
+  begin
+    EnsureItemTops;
+    Include(AShift, ssShift);
+  end;
+
+  Result := inherited DoMouseWheel(AShift, AWheelDelta, AMousePos);
+end;
+
 procedure TCustomListBox.MouseMove(AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
@@ -3681,7 +4136,7 @@ begin
 
     if FIsDragging then
     begin
-      var LDrop := ItemAtY(AY);
+      var LDrop := ItemAtPoint(AX, AY);
       if LDrop < 0 then
       begin
         LDrop := ItemCount - 1;
@@ -3711,7 +4166,7 @@ begin
     end;
   end;
 
-  var LNewHover := ItemAtY(AY);
+  var LNewHover := ItemAtPoint(AX, AY);
   if (LNewHover < 0) or (LNewHover >= ItemCount) or ItemAt(LNewHover).IsSeparator or ItemAt(LNewHover).IsGroupHeader
      or not ItemAt(LNewHover).Enabled then
   begin
@@ -3746,7 +4201,7 @@ end;
 { an item, and not where the press already moves it in its list }
 function TCustomListBox.CanDragFrom(X, Y: Integer): Boolean;
 begin
-  Result := inherited CanDragFrom(X, Y) and (FDragIndex < 0) and (ItemAtY(Y) >= 0);
+  Result := inherited CanDragFrom(X, Y) and (FDragIndex < 0) and (ItemAtPoint(X, Y) >= 0);
 end;
 
 procedure TCustomListBox.CancelPointerTracking;
@@ -3804,6 +4259,64 @@ begin
   Result := True;
 end;
 
+function TCustomListBox.ShownSelected(AIndex: Integer; AItem: TListItem): Boolean;
+begin
+  Result := if FMultiSelect then AItem.Selected else AIndex = CurrentRow;
+end;
+
+{ 체크 상자 — 제목 줄 기준 세로 가운데(아이콘과 같은 규칙) }
+procedure TCustomListBox.PaintCheck(AIndex: Integer; AItem: TListItem; ATop, AShift: Integer; ATextColor: TColor);
+begin
+  if FShowCheckBoxes and (FCheckStyle = lcsSwitch) and not AItem.IsGroupHeader then
+  begin
+    TGlyphs.DrawSwitch(D2D, SwitchRect(AIndex), AItem.Checked, AIndex = FHoverIndex,
+      AItem.Enabled, CurrentPPI);
+  end
+  else
+  if FShowCheckBoxes and not AItem.IsGroupHeader then
+  begin
+    var LChkSize := MulDiv(16, CurrentPPI, 96);
+    var LChkRect := Rect(
+      MulDiv(FTextPadding, CurrentPPI, 96) - AShift,
+      ATop + (FItemHeight - LChkSize) div 2,
+      MulDiv(FTextPadding, CurrentPPI, 96) + LChkSize - AShift,
+      ATop + (FItemHeight + LChkSize) div 2);
+
+    var LChkState := cgsUnchecked;
+    if AItem.Checked then
+    begin
+      LChkState := cgsChecked;
+    end;
+
+    TGlyphs.DrawCheckBox(D2D, LChkRect, LChkState, AIndex = FHoverIndex,
+      AItem.Enabled, CurrentPPI);
+  end
+  else
+  if FShowCheckMarks and AItem.Checked and not AItem.IsGroupHeader then
+  begin
+    // 체크 표시 — 상자를 그리지 않는다(하나만 켜지는 목록의 그림이다).
+    var LMarkSize := MulDiv(16, CurrentPPI, 96);
+    var LMarkCx := MulDiv(FTextPadding, CurrentPPI, 96) + LMarkSize div 2 - AShift;
+    var LMarkCy := ATop + FItemHeight div 2;
+
+    D2D.DrawCheckmark(LMarkCx, LMarkCy, MulDiv(10, CurrentPPI, 96), ATextColor);
+  end;
+end;
+
+procedure TCustomListBox.PaintOwnerItem(AIndex: Integer; const ARect: TRect; AState: TOwnerDrawState; ABack, AFore: TColor);
+begin
+  var LLook: TOwnerItemLook;
+  LLook.Font := Font;
+  LLook.BackColor := ABack;
+  { 목록에 글자색을 따로 주었으면 그 색이다(입력 칸과 같다) }
+  LLook.TextColor := if not ParentFont and (Font.Color <> clNone) and (Font.Color <> clWindowText) then Font.Color else AFore;
+  PaintOwnerDrawn(D2D, Canvas, ARect, TRect.Create(0, EffectiveHeaderHeight, ClientWidth, ContentBottom), AState, LLook,
+    procedure
+    begin
+      DrawItem(AIndex, ARect, AState);
+    end);
+end;
+
 procedure TCustomListBox.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { 콘텐츠 크기 갱신 — 베이스가 뷰포트/PPI 동기화 }
@@ -3817,13 +4330,15 @@ begin
   { background-color: transparent (said, not left unset): nothing painted - what is under the list shows (About's
     picture behind its packages) }
   if LStyle.Bg = STYLE_TRANSPARENT then
+    LBgCol := Theme('bg')
   else if ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol) then
   begin
     D2D.FillRect(ClientRect, LBgCol);
   end
   else
   begin
-    D2D.Clear(Theme('bg'));
+    LBgCol := Theme('bg');
+    D2D.Clear(LBgCol);
   end;
 
   var LSepStyle := ResolvedPartStyle('separator', ssNormal);
@@ -3866,7 +4381,7 @@ begin
   end;
 
   { 가로로 굴린 만큼 항목의 내용이 왼쪽으로 간다. 배경·선택·구분선은 늘 보이는 폭이다. }
-  var LShift := ContentShift;
+  var LShift := if InColumns then 0 else ContentShift;
   var LTextLeft := GetTextLeft - LShift;
 
   { 아이템 영역 우측 끝 — 뷰포트에서 가져온다. 오버레이면 클라이언트 끝과 같고,
@@ -3910,9 +4425,34 @@ begin
     LY := ContentTop + FItemTops[LFirst];
   end;
 
+  { 여러 열: 줄마다 제 칸의 왼쪽과 오른쪽으로 바꿔 그린다. 한 열이면 처음 값 그대로다 }
+  var LColumns := InColumns;
+  var LCellLeft := 0;
+  if LColumns then
+  begin
+    LFirst := (ScrollLeft div ColumnWidth) * ColumnRows;
+  end;
+
   for var I := LFirst to ItemCount - 1 do
   begin
     var LItemH := ItemHeightAt(I);
+
+    if LColumns then
+    begin
+      var LCell := ItemClientRect(I);
+      if LCell.Left >= ClientWidth then
+      begin
+        Break;
+      end;
+
+      LY := LCell.Top;
+      LTextLeft := LTextLeft + LCell.Left - LCellLeft;
+      LIconLeft := LIconLeft + LCell.Left - LCellLeft;
+      LCellLeft := LCell.Left;
+      LShift := -LCell.Left;
+      LContentRight := LCell.Right - MulDiv(1, CurrentPPI, 96);
+      LRowRight := LContentRight;
+    end;
 
     { 뷰포트 밖이면 스킵 — 머리글 뒤로 완전히 들어간 행도 그리지 않는다. }
     if LY + LItemH <= LHdrH then
@@ -3945,7 +4485,7 @@ begin
       end;
 
       var LMid := LY + LItemH div 2;
-      D2D.FillRect(Rect(LSepLeft, LMid, LContentRight - LSepRight, LMid + 1), LItemSep);
+      D2D.FillRect(Rect(LCellLeft + LSepLeft, LMid, LContentRight - LSepRight, LMid + 1), LItemSep);
       LY := LY + LItemH;
       Continue;
     end;
@@ -3963,16 +4503,46 @@ begin
 
     { owner draw — 앱이 직접 그리겠다고 하면 기본 렌더를 통째로 건너뛴다.
       구분선·그룹 머리글에는 발생하지 않는다(항목이 아니라 구획 표시라서). }
-    if Assigned(FOnDrawItem) then
+    var LSelected := ShownSelected(I, LItem);
+    if Assigned(FOnPaintItem) then
     begin
       var LHandled := False;
-      FOnDrawItem(Self, D2D, I, Rect(1 - LShift, LY, LRowRight, LY + LItemH),
-        I = CurrentRow, I = FHoverIndex, LHandled);
+      FOnPaintItem(Self, D2D, I, Rect(1 - LShift, LY, LRowRight, LY + LItemH),
+        LSelected, I = FHoverIndex, LHandled);
       if LHandled then
       begin
         LY := LY + LItemH;
         Continue;
       end;
+
+      { 핸들러가 다른 줄을 물었으면 가상 모드의 임시 항목이 그 줄로 바뀌어 있다 }
+      LItem := ItemAt(I);
+    end;
+
+    { 델파이의 직접 그리기 — 체크 상자만 목록이 그린다(델파이의 TCheckListBox 와 같다) }
+    if OwnerDrawStyle then
+    begin
+      var LState: TOwnerDrawState := [];
+      if LSelected then
+      begin
+        Include(LState, odSelected);
+      end;
+
+      if Focused and (I = CurrentRow) then
+      begin
+        Include(LState, odFocused);
+      end;
+
+      if not (Enabled and LItem.Enabled) then
+      begin
+        Include(LState, odDisabled);
+      end;
+
+      PaintCheck(I, LItem, LY, LShift, LItemFg);
+      var LLeft := if CheckBoxWidth > 0 then MulDiv(FTextPadding, CurrentPPI, 96) + CheckBoxWidth else 1;
+      PaintOwnerItem(I, Rect(LLeft - LShift, LY, LRowRight - SwitchReserveWidth, LY + LItemH), LState, LBgCol, LItemFg);
+      LY := LY + LItemH;
+      Continue;
     end;
 
     { 교차 행 배경(A7 공통 규격) — 선택/호버보다 <b>먼저</b> 깔아 강조가 위에 얹히게 한다.
@@ -3980,22 +4550,22 @@ begin
     var LAltBg := AlternateRows.ColorFor(I, clNone, LAltDefault);
     if LAltBg <> clNone then
     begin
-      D2D.FillRect(Rect(1, LY, LContentRight, LY + LItemH), LAltBg);
+      D2D.FillRect(Rect(LCellLeft + 1, LY, LContentRight, LY + LItemH), LAltBg);
     end;
 
     { 선택/호버 배경 — 비활성 아이템은 호버/선택 무시 }
     if LItem.Enabled then
     begin
       { 색은 프로퍼티 우선(B 축) — clNone 이면 기존 accent + 알파 렌더 그대로. }
-      if I = CurrentRow then
+      if LSelected then
       begin
         if FSelectionColor <> clNone then
         begin
-          D2D.FillRect(Rect(1, LY, LContentRight, LY + LItemH), FSelectionColor, LSelFade);
+          D2D.FillRect(Rect(LCellLeft + 1, LY, LContentRight, LY + LItemH), FSelectionColor, LSelFade);
         end
         else
         begin
-          D2D.FillRect(Rect(1, LY, LContentRight, LY + LItemH), LSelBg, 0.5 * LSelFade);
+          D2D.FillRect(Rect(LCellLeft + 1, LY, LContentRight, LY + LItemH), LSelBg, 0.5 * LSelFade);
         end;
       end
       else
@@ -4007,11 +4577,11 @@ begin
         begin
           if FHoverColor <> clNone then
           begin
-            D2D.FillRect(Rect(1, LY, LContentRight, LY + LItemH), FHoverColor, LHoverT);
+            D2D.FillRect(Rect(LCellLeft + 1, LY, LContentRight, LY + LItemH), FHoverColor, LHoverT);
           end
           else
           begin
-            D2D.FillRect(Rect(1, LY, LContentRight, LY + LItemH), LHoverBg, 0.25 * LHoverT);
+            D2D.FillRect(Rect(LCellLeft + 1, LY, LContentRight, LY + LItemH), LHoverBg, 0.25 * LHoverT);
           end;
         end;
       end;
@@ -4020,7 +4590,7 @@ begin
     { 아이템 색상 바 (호버/선택 위에 그려야 보임) }
     if LItem.Color <> clNone then
     begin
-      D2D.FillRect(Rect(LColorBarL, LY + LColorBarPY, LColorBarR, LY + LItemH - LColorBarPY), LItem.Color);
+      D2D.FillRect(Rect(LCellLeft + LColorBarL, LY + LColorBarPY, LCellLeft + LColorBarR, LY + LItemH - LColorBarPY), LItem.Color);
     end;
 
     { 비활성 시 텍스트/아이콘 알파 감소 }
@@ -4033,40 +4603,7 @@ begin
     end;
 
     { 체크 상자 — 제목 줄 기준 세로 가운데(아이콘과 같은 규칙). }
-    if FShowCheckBoxes and (FCheckStyle = lcsSwitch) and not LItem.IsGroupHeader then
-    begin
-      TGlyphs.DrawSwitch(D2D, SwitchRect(I), LItem.Checked, I = FHoverIndex,
-        LItem.Enabled, CurrentPPI);
-    end
-    else
-    if FShowCheckBoxes and not LItem.IsGroupHeader then
-    begin
-      var LChkSize := MulDiv(16, CurrentPPI, 96);
-      var LChkRect := Rect(
-        MulDiv(FTextPadding, CurrentPPI, 96) - LShift,
-        LY + (FItemHeight - LChkSize) div 2,
-        MulDiv(FTextPadding, CurrentPPI, 96) + LChkSize - LShift,
-        LY + (FItemHeight + LChkSize) div 2);
-
-      var LChkState := cgsUnchecked;
-      if LItem.Checked then
-      begin
-        LChkState := cgsChecked;
-      end;
-
-      TGlyphs.DrawCheckBox(D2D, LChkRect, LChkState, I = FHoverIndex,
-        LItem.Enabled, CurrentPPI);
-    end
-    else
-    if FShowCheckMarks and LItem.Checked and not LItem.IsGroupHeader then
-    begin
-      // 체크 표시 — 상자를 그리지 않는다(하나만 켜지는 목록의 그림이다).
-      var LMarkSize := MulDiv(16, CurrentPPI, 96);
-      var LMarkCx := MulDiv(FTextPadding, CurrentPPI, 96) + LMarkSize div 2 - LShift;
-      var LMarkCy := LY + FItemHeight div 2;
-
-      D2D.DrawCheckmark(LMarkCx, LMarkCy, MulDiv(10, CurrentPPI, 96), LTextColor);
-    end;
+    PaintCheck(I, LItem, LY, LShift, LTextColor);
 
     { 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
     var LIcon := ItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName);
@@ -4100,7 +4637,7 @@ begin
     if Assigned(FOnDrawItemText) then
     begin
       FOnDrawItemText(Self, D2D, I, Rect(LTextLeft + LTextInset, LY, LRowRight - LTextRPad, LY + LTitleH),
-        I = CurrentRow, I = FHoverIndex, LTextDrawn);
+        LSelected, I = FHoverIndex, LTextDrawn);
     end;
     if not LTextDrawn then
     begin
@@ -4116,7 +4653,7 @@ begin
 
     { 설명 — 주의: HTML 렌더러로 그린다. 태그를 쓸 수 있어야 한다는 요구이고, 색·굵기가
       섞인 짧은 부연을 한 줄에 담기에 맞는다. 글자는 제목보다 한 단계 작고 흐리게. }
-    if LItem.Description <> '' then
+    if (LItem.Description <> '') and not LColumns then
     begin
       var LDescRect := Rect(LTextLeft + LTextInset, LY + FItemHeight,
         LRowRight - LTextRPad, LY + LItemH);
@@ -4163,7 +4700,7 @@ begin
     { 드래그 삽입 표시선 — 놓을 자리를 알려 준다. }
     if FIsDragging and (I = FDropIndex) then
     begin
-      D2D.FillRect(Rect(1, LY, LContentRight, LY + MulDiv(2, CurrentPPI, 96)), Theme('accent'));
+      D2D.FillRect(Rect(LCellLeft + 1, LY, LContentRight, LY + MulDiv(2, CurrentPPI, 96)), Theme('accent'));
     end;
 
     { 항목 사이 구분선 — 배경·선택 위, 다음 항목 앞. 마지막 줄에는 긋지 않는다. }
@@ -4182,7 +4719,7 @@ begin
       주의: Focused 로 막는다 — 포커스가 없는데 점선이 남으면 되레 헷갈린다. }
     if Focused and (I = CurrentRow) then
     begin
-      D2D.DrawFocusRect(Rect(2, LY + 1, LContentRight - 1, LY + LItemH - 1), LTextColor, 0.55);
+      D2D.DrawFocusRect(Rect(LCellLeft + 2, LY + 1, LContentRight - 1, LY + LItemH - 1), LTextColor, 0.55);
     end;
 
     LY := LY + LItemH;
@@ -4378,7 +4915,7 @@ end;
 
 function TCustomListBox.GetMessageItemData(AIndex: Integer): NativeInt;
 begin
-  Result := NativeInt(Pointer(ItemAt(AIndex).Data));
+  Result := NativeInt(Pointer(ItemObject(AIndex)));
 end;
 
 procedure TCustomListBox.SetMessageItemData(AIndex: Integer; AValue: NativeInt);
@@ -4434,6 +4971,11 @@ end;
 function TCustomListBox.IsItemShown(AIndex: Integer): Boolean;
 begin
   var LRow := ItemClientRect(AIndex);
+  if InColumns then
+  begin
+    Exit((LRow.Right > 0) and (LRow.Left < ColumnArea.X));
+  end;
+
   Result := (LRow.Bottom > EffectiveHeaderHeight) and (LRow.Top < ContentBottom);
 end;
 
@@ -4442,7 +4984,16 @@ begin
   var LFirst := EffectiveHeaderHeight;
   var LLast := ContentBottom - 1;
   AInside := (AX >= 0) and (AX < ClientWidth) and (AY >= LFirst) and (AY <= LLast);
-  Result := ItemAtY(Max(LFirst, Min(AY, LLast)));
+  if InColumns then
+  begin
+    LLast := LFirst + ColumnRows * FItemHeight - 1;
+    Result := ItemAtPoint(Max(0, Min(AX, ColumnArea.X - 1)), Max(LFirst, Min(AY, LLast)));
+  end
+  else
+  begin
+    Result := ItemAtY(Max(LFirst, Min(AY, LLast)));
+  end;
+
   if Result < 0 then
   begin
     AInside := False;
@@ -4462,7 +5013,7 @@ end;
 
 function TCustomListBox.SetVirtualItemCount(AValue: Integer): Boolean;
 begin
-  Result := (AValue >= 0) and ((FVirtualCount > 0) or Assigned(FOnGetItem));
+  Result := (AValue >= 0) and (VirtualMode or Assigned(FOnGetItem));
   if Result then
     VirtualCount := AValue;
 end;
@@ -4504,7 +5055,7 @@ begin
   if (FScrollWidth > 0) and (ScrollBarVisible = sbvVertical) then
     ScrollBarVisible := sbvBoth
   else
-  if (FScrollWidth = 0) and (ScrollBarVisible = sbvBoth) then
+  if (FScrollWidth = 0) and (FColumns = 0) and (ScrollBarVisible = sbvBoth) then
     ScrollBarVisible := sbvVertical;
   UpdateContentSize;
   Invalidate;
@@ -4512,6 +5063,11 @@ end;
 
 function TCustomListBox.ContentExtent: Integer;
 begin
+  if InColumns then
+  begin
+    Exit(ColumnsExtent);
+  end;
+
   Result := if FShowCheckBoxes and (FCheckStyle = lcsSwitch) then 0 else FScrollWidth;
 end;
 
@@ -4538,7 +5094,7 @@ begin
   end;
 
   // 누적 높이를 다시 짠다 — 같은 주기로 드는 가상 모드의 캐시(아이콘 유무·셀 수 있는 항목 수)도 버린다.
-  if FVirtualCount > 0 then
+  if VirtualMode then
   begin
     FHasIconValid := False;
     FVirtCheckableValid := False;
@@ -4575,7 +5131,7 @@ begin
     LWidth := ClientWidth;
   end;
 
-  SetContentSize(Max(LWidth, ContentExtent), FItemTops[High(FItemTops)]);
+  SetContentSize(Max(LWidth, ContentExtent), if InColumns then GetContentHeight else FItemTops[High(FItemTops)]);
 end;
 
 function TCustomListBox.ItemIndexAtContentY(AContentY: Integer): Integer;
@@ -4657,6 +5213,11 @@ end;
 
 function TCustomListBox.FindItem(const AText: string; AStart: Integer): Integer;
 begin
+  if VirtualMode and Assigned(FOnDataFind) then
+  begin
+    Exit(DataFind(AText));
+  end;
+
   Result := FindItemText(ItemCount, AStart, AText, False,
     function(AIndex: Integer): string
     begin
@@ -4724,6 +5285,12 @@ end;
 
 function TCustomListBox.GetTopIndex: Integer;
 begin
+  if InColumns then
+  begin
+    { 맨 왼쪽에 다 보이는 열의 첫 항목 }
+    Exit(Min(Max(0, ItemCount - 1), ((ScrollLeft + ColumnWidth - 1) div ColumnWidth) * ColumnRows));
+  end;
+
   EnsureItemTops;
   Result := Max(0, ItemIndexAtContentY(ScrollTop));
 end;
@@ -4732,6 +5299,13 @@ procedure TCustomListBox.SetTopIndex(AValue: Integer);
 begin
   if (AValue < 0) or (AValue >= ItemCount) then
   begin
+    Exit;
+  end;
+
+  if InColumns then
+  begin
+    EnsureItemTops;
+    ScrollLeft := (AValue div ColumnRows) * ColumnWidth;
     Exit;
   end;
 
@@ -4745,6 +5319,13 @@ begin
   if (AIndex < 0) or (AIndex >= ItemCount) then
   begin
     Exit;
+  end;
+
+  if InColumns then
+  begin
+    var LLeft := (AIndex div ColumnRows) * ColumnWidth - ScrollLeft;
+    var LCellTop := EffectiveHeaderHeight + (AIndex mod ColumnRows) * FItemHeight;
+    Exit(Rect(LLeft, LCellTop, LLeft + ColumnWidth, LCellTop + FItemHeight));
   end;
 
   var LTop := ContentTop;
@@ -4868,13 +5449,24 @@ begin
   end;
 
   var LFound := -1;
-  for var I := 0 to ItemCount - 1 do
+  { 앱이 찾아 주면 줄마다 묻지 않는다. 바로 다음 줄도 맞으면 그 줄이 먼저다 — 앱은 늘 첫 줄을 답한다 }
+  var LAsksApp := VirtualMode and Assigned(FOnDataFind);
+  for var I := 0 to if LAsksApp then 0 else ItemCount - 1 do
   begin
     var LIdx := (LStart + I) mod ItemCount;
     if IsPickable(LIdx) and SameText(Copy(ItemAt(LIdx).Caption, 1, Length(LPrefix)), LPrefix) then
     begin
       LFound := LIdx;
       Break;
+    end;
+  end;
+
+  if LAsksApp and (LFound < 0) then
+  begin
+    LFound := DataFind(LPrefix);
+    if (LFound >= 0) and not IsPickable(LFound) then
+    begin
+      LFound := -1;
     end;
   end;
 
@@ -5010,16 +5602,9 @@ begin
     Exit;
   end;
 
-  { 선택 항목의 Y — UIAElements 와 같은 누적식(머리글·스크롤 반영). }
-  var LY := ContentTop;
-  for var I := 0 to CurrentRow - 1 do
-  begin
-    LY := LY + ItemHeightAt(I);
-  end;
-
-  var LItemH := ItemHeightAt(CurrentRow);
-  var LTopLeft := ClientToScreen(Point(0, LY));
-  var LBotRight := ClientToScreen(Point(ClientWidth, LY + LItemH));
+  var LRow := ItemClientRect(CurrentRow);
+  var LTopLeft := ClientToScreen(LRow.TopLeft);
+  var LBotRight := ClientToScreen(LRow.BottomRight);
 
   SetLength(Result, 1);
   Result[0] := Default(TUIAElement);
@@ -5067,19 +5652,24 @@ begin
         Continue;
       end;
 
+      if InColumns and not LEmitAll and not IsItemShown(I) then
+      begin
+        Continue;
+      end;
+
       // 뷰포트 밖(위/아래)은 스킵 — 머리글에 가린 행도 보이지 않는 것으로 친다.
-      if not LEmitAll and (LY + LItemH <= LHdrH) then
+      if not InColumns and not LEmitAll and (LY + LItemH <= LHdrH) then
       begin
         LY := LY + LItemH;
         Continue;
       end;
 
-      if not LEmitAll and (LY >= ContentBottom) then
+      if not InColumns and not LEmitAll and (LY >= ContentBottom) then
       begin
         Break;
       end;
 
-      var LClientRect := Rect(0, LY, ClientWidth, LY + LItemH);
+      var LClientRect := if InColumns then ItemClientRect(I) else Rect(0, LY, ClientWidth, LY + LItemH);
       var LTopLeft := ClientToScreen(LClientRect.TopLeft);
       var LBotRight := ClientToScreen(LClientRect.BottomRight);
 
@@ -5092,7 +5682,7 @@ begin
       LElement.Patterns := [upSelectionItem, upInvoke];
       LElement.Row := -1;
       LElement.Col := -1;
-      LElement.Selected := (I = CurrentRow);
+      LElement.Selected := ShownSelected(I, ItemAt(I));
       LElement.Enabled := ItemAt(I).Enabled;
       LElement.Level := -1;
       LElement.ParentId := -1;

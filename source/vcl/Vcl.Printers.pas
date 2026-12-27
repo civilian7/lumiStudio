@@ -757,6 +757,7 @@ uses
   Winapi.D3DCommon,
   Vcl.Wic,
   Vcl.Base.Forms,
+  Vcl.Forms,
   System.DllLoader;
 {$ENDREGION}
 
@@ -1009,6 +1010,25 @@ begin
     RaiseLastOSError;
   FPrinting := True;
   StartPage(FHandle);
+end;
+
+{ TCustomForm.Print's }
+procedure PrintForm(const ATitle: string; const APage: TProc<HDC>);
+begin
+  var Before := Printer.Title;
+  Printer.Title := ATitle;
+  try
+    Printer.BeginDoc;
+    try
+      APage(Printer.Handle);
+    except
+      Printer.Abort;
+      raise;
+    end;
+    Printer.EndDoc;
+  finally
+    Printer.Title := Before;
+  end;
 end;
 
 procedure TPrinter.NewPage;
@@ -2456,6 +2476,7 @@ initialization
   { 주의: 방향을 뒤집어 등록한다 — Vcl.Printers 가 이 유닛을 uses 하면 순환이 된다.
     이 유닛이 링크되기만 하면 라이브러리 전체의 인쇄가 벡터 우선이 된다. }
   TPrintJob.RegisterVectorBackend(VectorPrintBackend);
+  FormPrintHook := PrintForm;
 
 
 finalization
@@ -2463,6 +2484,7 @@ finalization
 
   TDllLoader.UninstallFallbackAt(pfnDliFailureHook);
   TPrintJob.RegisterVectorBackend(nil);
+  FormPrintHook := nil;
 
   { Vcl.Printers }
 

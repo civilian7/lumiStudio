@@ -61,7 +61,12 @@ begin
       Query.FetchAll := AWay <> 'Open in parts';
       Query.SQL.Text := ASql;
       if AWay = 'ExecSQL' then
-        Query.ExecSQL
+      begin
+        Query.ExecSQL;
+        { a query has changed nothing }
+        if Query.RowsAffected <> -1 then
+          Exit(Format('%d rows changed', [Query.RowsAffected]));
+      end
       else
       begin
         Query.Open;
@@ -356,6 +361,30 @@ begin
   Database.RaiseOnDecimalLoss := False;
 end;
 
+{ which columns become decimal fields }
+procedure CheckDigits;
+
+  function Classes: string;
+  begin
+    var Query := autofree TQuery.Create(nil);
+    Query.Database := Database;
+    Query.SQL.Text := 'select digits';
+    Query.Open;
+    Result := '';
+    for var I := 0 to Query.Fields.Count - 1 do
+      Result := Result + Query.Fields[I].ClassName + (if Query.Fields[I] is TFMTBCDField then
+        Format('(%d,%d)', [TFMTBCDField(Query.Fields[I]).Precision, Query.Fields[I].Size]) else '') + ' ';
+  end;
+
+begin
+  var Told := Classes;
+  Check(Told = 'TFloatField TFloatField TFloatField ', 'EnableBCD off: number(20,2), number(12,2) and number', Told);
+  Database.EnableBCD := True;
+  Told := Classes;
+  Check(Told = 'TFMTBCDField(20,2) TFloatField TFMTBCDField(-1,0) ', 'EnableBCD on: number(20,2), number(12,2) and number', Told);
+  Database.EnableBCD := False;
+end;
+
 { a table and its columns by the names an SQL statement may give them }
 procedure CheckNames;
 
@@ -595,6 +624,7 @@ begin
     CheckEnds;
     CheckKeys;
     CheckRounded;
+    CheckDigits;
     CheckNames;
     CheckTableKeys;
   finally
