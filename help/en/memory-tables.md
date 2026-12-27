@@ -28,6 +28,8 @@ The database is asked for the primary key once, at the first save. For a table w
 
 A field of a new row that was given no value is left out of the INSERT statement. The column gets its default (`DEFAULT`) from the database, and the row shows it after the save. To save NULL, clear the field on purpose, as in `FieldByName('qty').Clear`; `OnNewRecord` is a good place for it. With an `SQLInsert` of your own, the parameter of a field without a value is NULL.
 
+On SQL Server and MySQL, reading the defaults takes one more `SELECT` for every new row. A program that imports many rows and does not look at them again should turn off `FetchDefaults` of the `TQuery` or `TTable`. The database still puts the defaults in; only the fields of the row look empty. Key fields and the numbers the server gives are read all the same. On PostgreSQL, Oracle, SQLite and MariaDB 10.5 or later the `INSERT` statement returns the defaults itself, so there is little reason to turn it off.
+
 An identity, serial or `AUTO_INCREMENT` column that is left empty is numbered by the server. A value you put there is saved as it is.
 
 | Call | When a row cannot be saved |

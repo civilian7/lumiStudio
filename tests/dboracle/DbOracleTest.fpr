@@ -521,6 +521,37 @@ begin
   end;
   Check(Got('INSERT INTO "HR"."PAY" ("ID") VALUES (DEFAULT) RETURNING "ID" INTO :'), 'a row nobody touched', Statements);
 
+  { the defaults come back with the INSERT from the second row on, as texts no NLS setting changes }
+  var Many := autofree TMemoryDataSet.Create(nil);
+  Many.AddField('id', ftInteger);
+  Many.AddField('name', ftString, 20);
+  Many.AddField('price', ftFloat);
+  Many.AddField('made', ftDateTime);
+  Many.Open;
+  for var I := 1 to 2 do
+  begin
+    Many.Append;
+    Many.FieldByName('id').AsInteger := I;
+    Many.Post;
+  end;
+  var Quick := autofree TQuery.Create(nil);
+  Quick.Database := Database;
+  Quick.TableName := 'pay';
+  Quick.KeyFields := 'id';
+  TableColumns := ['ID', 'NAME', 'PRICE', 'MADE'];
+  Statements := '';
+  var Failed := '';
+  try
+    Quick.ApplyDelta(Many);
+  except
+    on E: Exception do
+      Failed := E.Message;
+  end;
+  Check((Failed = '') and Got('SELECT "NAME", "PRICE", "MADE" FROM "PAY" WHERE "ID" = ') and
+    Got('INSERT INTO "PAY" ("ID") VALUES (:1) RETURNING "NAME", TO_CHAR("PRICE", ''TM9'', ''NLS_NUMERIC_CHARACTERS=''''.,''''''), ' +
+      'TO_CHAR(CAST("MADE" AS TIMESTAMP), ''YYYY-MM-DD HH24:MI:SS.FF9'') INTO :2, :3, :4'),
+    'the defaults come back with the INSERT', Failed + ' / ' + Statements);
+
   { a blank number that is no key: Oracle 12c tells its identity columns, 11g has no such dictionary and saves as before }
   for var Known in [True, False] do
   begin

@@ -1269,8 +1269,9 @@ begin
           Statement := TEncoding.UTF8.GetString(Body, 1, Size - 1);
           if Statement.Contains('die') then
             Exit;
-          { the driver asks for the version this way when it connects and goes on without it }
-          if Statement.Contains('VERSION()') then
+          { the driver asks for the version this way when it connects and goes on without it, unless Answers has one }
+          var Listed: TArray<string>;
+          if Statement.Contains('VERSION()') and not FServer.Answer(Statement, Listed) then
           begin
             SendBytes(MySqlError(1295, 'HY000', 'not here'));
             Continue;

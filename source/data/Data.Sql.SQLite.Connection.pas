@@ -29,7 +29,7 @@ type
   /// <summary>
   ///   SQLite IDatabaseConnection 구현
   /// </summary>
-  TSQLiteConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable)
+  TSQLiteConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbInsertReturning)
   private
     FDatabase: TSQLiteDatabase;
     FOwnsDatabase: Boolean;
@@ -96,6 +96,8 @@ type
     procedure Rollback; override;
     /// <summary>풀로 돌아갈 때 — 남은 트랜잭션을 되돌리고 쓰기 문을 놓는다.</summary>
     procedure ResetForReuse; override;
+    { IDbInsertReturning }
+    function  ReturnsInserted: Boolean;
     constructor Create(ADatabase: TSQLiteDatabase; AOwnsDatabase: Boolean = False);
     destructor Destroy; override;
     /// <summary>프로바이더가 데이터베이스를 해제하기 직전 — 커서를 닫고 데이터베이스 참조를 끊는다.</summary>
@@ -265,6 +267,11 @@ begin
   begin
     ReleaseWriteGate;
   end;
+end;
+
+function TSQLiteConnection.ReturnsInserted: Boolean;
+begin
+  Result := True;
 end;
 
 constructor TSQLiteConnection.Create(ADatabase: TSQLiteDatabase; AOwnsDatabase: Boolean);

@@ -28,6 +28,8 @@ if GoodsTable.ChangeCount > 0 then
 
 새 행에서 값을 넣지 않은 필드는 INSERT 문에 쓰지 않습니다. 그 열에는 데이터베이스의 기본값(`DEFAULT`)이 들어가고, 저장한 뒤 행에도 보입니다. NULL을 저장하려면 `FieldByName('qty').Clear`처럼 일부러 비웁니다. `OnNewRecord`에서 비워도 됩니다. `SQLInsert`를 직접 적었으면 값을 넣지 않은 필드의 파라미터는 NULL입니다.
 
+SQL Server와 MySQL에서는 기본값을 읽는 `SELECT`가 새 행마다 하나씩 더 나갑니다. 많은 행을 넣고 다시 보지 않는 가져오기 프로그램에서는 `TQuery`나 `TTable`의 `FetchDefaults`를 끄십시오. 데이터베이스에는 기본값이 그대로 들어가고, 행의 그 필드만 비어 보입니다. 키 필드와 서버가 매긴 번호는 꺼도 읽습니다. PostgreSQL, Oracle, SQLite, MariaDB 10.5 이상에서는 `INSERT` 문이 기본값을 함께 돌려주므로 끌 필요가 거의 없습니다.
+
 identity, serial, `AUTO_INCREMENT` 열은 값을 넣지 않으면 서버가 번호를 매깁니다. 값을 넣으면 그 값을 저장합니다.
 
 | 부르는 법 | 저장하지 못한 행이 있으면 |

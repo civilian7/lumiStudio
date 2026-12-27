@@ -574,6 +574,14 @@ type
     function DbmsName: string;
   end;
 
+  /// <summary>INSERT 가 넣은 행을 결과로 돌려줄 수 있는 연결의 옵션 인터페이스(<c>INSERT … RETURNING 열, …</c>).</summary>
+  /// <remarks>Oracle 은 결과 행이 아니라 OUT 파라미터로 받으므로 여기에 들지 않는다.</remarks>
+  IDbInsertReturning = interface
+    ['{7E3C2B94-51D8-4A0F-8C66-0B9E4F21D7A3}']
+    /// <summary>이 서버가 <c>RETURNING</c> 을 아는지. MariaDB 는 10.5 부터이고 MySQL 은 모른다.</summary>
+    function ReturnsInserted: Boolean;
+  end;
+
   /// <summary>바꾼 행 수로 판단할 문장(0 이면 「그 행이 이미 없다」)을 실행하는 연결의 옵션 인터페이스.</summary>
   IDbChangeCount = interface
     ['{B5C1E1F2-3C0B-4B57-9A43-6D0B7C2E51A8}']

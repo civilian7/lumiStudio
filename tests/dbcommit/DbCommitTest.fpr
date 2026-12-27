@@ -427,7 +427,7 @@ begin
       AName + ': a number the program gave is saved', Told + ' / ' + AServer.Seen);
 
     { a field nobody touched is not the same as one that was cleared: it is left out, so that its default counts }
-    var IsMySql := AName.StartsWith('MySQL');
+    var IsMySql := AName.StartsWith('MySQL') or AName.StartsWith('MariaDB');
     for var IsCleared in [False, True] do
     begin
       Rows.Append;
@@ -452,6 +452,50 @@ begin
         Check(Seen.Contains('price FROM ') and Seen.Contains(' WHERE shelf = ') and
           (AName.StartsWith('PostgreSQL') = (AServer.Count('SAVEPOINT lumi_given') = 2)), AName + ': and its value is read again', AServer.Seen);
     end;
+
+    { many rows: a server that can gives the defaults back with the INSERT }
+    var ReturnsThem := AName.StartsWith('PostgreSQL') or AName.StartsWith('MariaDB');
+    var HadAnswers := AServer.Answers;
+    AServer.Answers := AServer.Answers + ['RETURNING|7.5', 'price|7.5', 'PRICE|7.5'];
+    var Quick := autofree TQuery.Create(nil);
+    Quick.Database := ADatabase;
+    Quick.TableName := ATable;
+    Quick.KeyFields := 'shelf;box';
+    var Many := autofree TMemoryDataSet.Create(nil);
+    Many.AddField('box', ftInteger);
+    Many.AddField('shelf', ftString, 20);
+    Many.AddField('price', ftFloat);
+    Many.Open;
+    for var IsRead in [True, False] do
+    begin
+      Quick.FetchDefaults := IsRead;
+      Many.EmptyDataSet;
+      for var I := 1 to 10 do
+      begin
+        Many.Append;
+        Many.FieldByName('box').AsInteger := I;
+        Many.FieldByName('shelf').AsString := 'm';
+        Many.Post;
+      end;
+      AServer.Forget;
+      Told := '';
+      try
+        Quick.ApplyDelta(Many);
+      except
+        on E: Exception do
+          Told := E.Message;
+      end;
+      Seen := AServer.Seen.Replace('"', '').Replace('`', '').Replace('[', '').Replace(']', '');
+      var Questions := 0;
+      for var Column in ['"price"', '`price`', '[price]'] do
+        Questions := Questions + AServer.Count('SELECT ' + Column + ' FROM');
+      Check((Told = '') and (AServer.Count('INSERT INTO') = 10) and (Questions = (if not IsRead then 0 else if ReturnsThem then 2 else 10)) and
+        (AServer.Count('RETURNING') = (if IsRead and ReturnsThem then 9 else 0)) and
+        (Many.FieldByName('price').AsString = (if IsRead then '7.5' else '')),
+        Format('%s: ten rows, FetchDefaults = %s, %d questions', [AName, BoolToStr(IsRead, True), Questions]), Told + ' / ' +
+        Many.FieldByName('price').AsString + ' / ' + AServer.Seen);
+    end;
+    AServer.Answers := HadAnswers;
 
     Rows.Append;
     Rows.Post;
@@ -1758,8 +1802,30 @@ begin
   CheckUnknownKeys(ADatabase, 'MySQL, a table with a key of bytes', ['A', '\"'], 'pictures_binary');
 end;
 
+{ MariaDB has had INSERT ... RETURNING since 10.5; MySQL has none }
+procedure CheckMariaDb;
+begin
+  for var Version in ['5.5.5-10.4.34-MariaDB', '11.4.2-MariaDB'] do
+  begin
+    var Server := TTransactionServer.Create(TMySqlSession);
+    try
+      Server.Answers := ['VERSION()|' + Version];
+      var Database := Connect(dbMySQL, Format('mysql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]));
+      try
+        CheckServerKeys(Server, Database, (if Version.StartsWith('11') then 'MariaDB ' else 'MySQL as MariaDB ') + Version, 'goods', 'KEY_COLUMN_USAGE',
+          'auto_increment', 'k.TABLE_SCHEMA = DATABASE() AND k.TABLE_NAME = ''goods''');
+      finally
+        Database.Free;
+      end;
+    finally
+      Server.Free;
+    end;
+  end;
+end;
+
 procedure CheckMySql;
 begin
+  CheckMariaDb;
   var Server := TTransactionServer.Create(TMySqlSession);
   try
     var Database := Connect(dbMySQL, Format('mysql://tester:x@127.0.0.1:%d/standin?sslmode=disable', [Server.Port]));

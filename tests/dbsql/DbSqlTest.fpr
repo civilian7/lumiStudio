@@ -2075,6 +2075,39 @@ begin
   Goods.ApplyDelta(Mixed);
   IsRow('the refused row, corrected', 300, 'twice|new|5|m|NULL');
 
+  { from the second row on the INSERT itself gives the defaults back. What a trigger writes after it, it does not }
+  for var HasTrigger in [False, True] do
+  begin
+    if HasTrigger then
+      Execute(Database, 'CREATE TRIGGER fills AFTER INSERT ON goods BEGIN UPDATE goods SET memo = ''t'' || new.id WHERE id = new.id; END');
+    var Many := autofree TQuery.Create(nil);
+    Many.Database := Database;
+    Many.TableName := 'goods';
+    Many.SQL.Text := 'SELECT * FROM goods WHERE id > 1000';
+    Many.Open;
+    for var I := 1 to 5 do
+    begin
+      Many.Append;
+      Many.FieldByName('name').AsString := 'many';
+      if I = 4 then
+        Many.FieldByName('status').AsString := 'old';
+      Many.Post;
+      Check((Shown(Many) = 'many|' + (if I = 4 then 'old' else 'new') + '|5|' + (if HasTrigger then 't' + Many.FieldByName('id').AsString else 'm') + '|NULL') and
+        (Many.FieldByName('id').AsInteger > 0) and (Row(Many.FieldByName('id').AsInteger) = Shown(Many)),
+        Format('defaults: row %d, a trigger: %s (%s, %s)', [I, BoolToStr(HasTrigger, True), Many.FieldByName('id').AsString, Shown(Many)]));
+    end;
+  end;
+  Execute(Database, 'DROP TRIGGER fills');
+
+  { not asked for: the number still comes }
+  Goods.FetchDefaults := False;
+  Goods.Append;
+  Goods.FieldByName('name').AsString := 'quick';
+  Goods.Post;
+  Check((Shown(Goods) = 'quick|NULL|NULL|NULL|NULL') and (Row(Goods.FieldByName('id').AsInteger) = 'quick|new|5|m|NULL'),
+    'defaults: FetchDefaults = False (' + Goods.FieldByName('id').AsString + ', ' + Shown(Goods) + ')');
+  Goods.FetchDefaults := True;
+
   { a key with a default, and columns that are not the table's }
   Execute(Database, 'CREATE TABLE lines (doc TEXT, line INTEGER DEFAULT 1, name TEXT DEFAULT ''-'', PRIMARY KEY (doc, line))');
   var Lines := autofree TQuery.Create(nil);
@@ -2090,6 +2123,14 @@ begin
   Lines.FieldByName('name').AsString := 'pen';
   Lines.Post;
   Check(CountRows(Database, 'SELECT COUNT(*) FROM lines WHERE doc = ''a'' AND line = 1 AND name = ''pen''') = 1, 'defaults: and finds the row');
+  Lines.FetchDefaults := False;
+  for var Doc in ['b', 'c', 'd'] do
+  begin
+    Lines.Append;
+    Lines.FieldByName('doc').AsString := Doc;
+    Lines.Post;
+    Check((Lines.FieldByName('line').AsInteger = 1) and Lines.FieldByName('name').IsNull, 'defaults: a part of the key comes without FetchDefaults too, ' + Doc);
+  end;
 
   { rolled back: the row is as it was, and saved again with the defaults }
   Goods.CachedUpdates := True;

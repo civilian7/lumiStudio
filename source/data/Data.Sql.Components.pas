@@ -672,6 +672,14 @@ type
       KeyValue: Variant;
       Given: TArray<TPair<Integer, Variant>>;   // INSERT 에서 뺀 열에 서버가 넣은 값
     end;
+    // INSERT 하나를 보내고 안 것
+    TInsertedRow = record
+      KeyFound: Boolean;                        // KeyValue 를 받았다(NULL 이어도)
+      KeyValue: Variant;
+      LeftOut: TArray<Integer>;                 // 서버가 채우게 INSERT 에서 뺀 열
+      Returned: TArray<Integer>;                // 그 가운데 INSERT 가 돌려준 열
+      Values: TArray<TPair<Integer, Variant>>;  // 돌려준 값(NULL 과 키는 빠진다)
+    end;
   strict private
     FDeltaSource: TCustomMemoryDataSet;   // ApplyDelta 가 저장하는 동안의 소스
     type
@@ -707,8 +715,12 @@ type
     FNumberedKnown: Boolean;
     // INSERT 에서 뺐더니 NULL 이 된 열: 기본값이 없으므로 다시 묻지 않는다
     FPlainColumns: TArray<string>;
-    // 저장한 뒤 읽어 본 열: 다시 읽어도 실패하지 않는다
+    // 저장한 뒤 읽어 본 열: 다시 읽어도 실패하지 않는다. 그래서 다음 행부터는 INSERT 가 바로 돌려주게 한다
     FGivenColumns: TArray<string>;
+    // INSERT 가 돌려준 값이 저장된 값과 같았던 열. 저장한 뒤에 트리거가 고치는 테이블에서는 다르다(FReturnsOther)
+    FReturnedColumns: TArray<string>;
+    FReturnsOther: Boolean;
+    FFetchDefaults: Boolean;
     FMasterSource: TDataSource;
     FMasterKey: string;          // 지금 행들을 읽을 때 마스터에서 가져온 값. 비면 마스터에 매이지 않았다
     FMasterKeyChanged: Boolean;  // 보내지 않은 변경 때문에 마스터를 따라가지 못했다 — 보내거나 버리면 읽는다
@@ -829,15 +841,21 @@ type
     //   그 경우 AGenKeyFound=True/AGenKeyValue=회수값. 그 외(비-Oracle/대상 없음)에는 기존
     //   AConn.QueryResult 경로 그대로 실행하고 AGenKeyFound=False — 호출자가 기존
     //   TryFetchLastInsertId 폴백을 그대로 수행한다(무회귀).
-    //   ALeftOut 은 서버가 채우게 INSERT 에서 뺀 열이다.
     procedure ExecuteOneDelta(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord;
-      const AKeyFields: TArray<string>; out AGenKeyFound: Boolean; out AGenKeyValue: Variant; out ALeftOut: TArray<Integer>);
+      const AKeyFields: TArray<string>; out AInserted: TInsertedRow);
     // INSERT 에서 뺀 열에 서버가 넣은 값을 키로 찾아 읽는다. 읽지 못해도 저장은 된 것이다.
     //   AKeyIndex/AKeyValue 는 방금 받은 키(-1 = 없음).
     function  ReadGiven(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AKeyFields: TArray<string>;
-      const ALeftOut: TArray<Integer>; AKeyIndex: Integer; const AKeyValue: Variant; AInTransaction: Boolean): TArray<TPair<Integer, Variant>>;
-    procedure ReadGivenRow(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord; const ARow: TArray<Variant>;
-      const AKeyFields: TArray<string>; const AShown: TArray<Integer>; var AFound: TArray<TPair<Integer, Variant>>);
+      const AInserted: TInsertedRow; AKeyIndex: Integer; const AKeyValue: Variant; AInTransaction: Boolean): TArray<TPair<Integer, Variant>>;
+    // INSERT 에서 뺀 열 가운데 저장한 뒤 값을 알아야 하는 것
+    function  WantedColumns(const ADelta: TDeltaRecord; const AKeyFields: TArray<string>; const ALeftOut: TArray<Integer>): TArray<Integer>;
+    // INSERT 가 AWanted 를 모두 돌려주게 할 수 있는지
+    function  CanReturn(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord; const AWanted: TArray<Integer>): Boolean;
+    // 결과의 셀 → 델타의 그 열의 값
+    function  GivenDef(AIndex: Integer): TMemoryFieldDef;
+    function  GivenValue(AQR: TQueryResult; ACol, AIndex: Integer): Variant;
+    function  ReadGivenRow(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord; const ARow: TArray<Variant>;
+      const AKeyFields: TArray<string>; const AShown: TArray<Integer>; var AFound: TArray<TPair<Integer, Variant>>): Boolean;
     // 현재 스키마 컬럼 이름 배열(델타 FieldNames 용). 행 Variant 배열과 인덱스 정렬이 일치한다.
     function  SchemaFieldNames: TArray<string>;
     // 행 Variant 배열 깊은 복사. nil 행(insert 원본/delete 새값)은 빈 배열을 돌려준다.
@@ -1217,6 +1235,13 @@ type
     ///   </code>
     /// </remarks>
     property CachedUpdates: Boolean read FCachedUpdates write SetCachedUpdates default False;
+    /// <summary>값을 넣지 않은 필드에 데이터베이스가 넣은 기본값을 저장한 뒤 행에 읽어 오는지. 기본은 True 이다.</summary>
+    /// <remarks>
+    ///   PostgreSQL, SQLite, MariaDB 10.5 이상, Oracle 에서는 <c>INSERT</c> 가 함께 돌려주어 문장이 늘지 않는다(셋째 행부터).
+    ///   SQL Server 와 MySQL 에서는 새 행마다 <c>SELECT</c> 하나가 더 나간다. 많은 행을 넣고 다시 보지 않는 가져오기에서는
+    ///   False 로 둔다. 그때 행의 그 필드는 비어 보인다. 키 필드와 새 번호는 False 여도 읽는다.
+    /// </remarks>
+    property FetchDefaults: Boolean read FFetchDefaults write FFetchDefaults default True;
     /// <summary>이 질의가 쓸 데이터베이스. 지정하지 않으면 열 수 없습니다.</summary>
     property Database: TDatabase read FConnection write SetConnection;
     /// <summary>
@@ -1371,6 +1396,7 @@ type
     property Description;
     property DetailDelay;
     property FetchAll;
+    property FetchDefaults;
     property FetchRows;
     property FieldLabels;
     property Filter;
@@ -1431,6 +1457,7 @@ type
     property Description;
     property DetailDelay;
     property FetchAll;
+    property FetchDefaults;
     property FetchRows;
     property FieldLabels;
     property Filter;
@@ -3160,6 +3187,7 @@ begin
 
   // 전량 적재가 기본 — 아직 Open 되지 않은 상태에서도 "로드분=전체" 로 취급한다.
   FFetchAll := True;
+  FFetchDefaults := True;
   FAllFetched := True;
 end;
 
@@ -4694,12 +4722,10 @@ begin
 
   // ExecuteOneDelta 가 Success 검사·실패 시 raise — 예외는 그대로 전파되어
   //   엔진(InternalPost/InternalDelete)이 행을 변형하기 전에 편집이 중단된다.
-  var LGenKeyFound: Boolean;
-  var LGenKeyValue: Variant;
+  var LInserted: TInsertedRow;
   var LKeys := SaveKeys(LConn, LDialect);
   ReadNumberedColumns(LConn, LDialect, LDelta, LKeys);
-  var LLeftOut: TArray<Integer>;
-  ExecuteOneDelta(LConn, LDialect, LDelta, LKeys, LGenKeyFound, LGenKeyValue, LLeftOut);
+  ExecuteOneDelta(LConn, LDialect, LDelta, LKeys, LInserted);
 
   // 즉시 반영 성공 — 마지막 write-through 가 영향 준 행 1건을 기록한다.
   FRowsAffected := 1;
@@ -4713,10 +4739,10 @@ begin
     var LNewKey: Variant := Null;
     if LKeyIdx >= 0 then
     begin
-      if LGenKeyFound then
+      if LInserted.KeyFound then
       begin
-        // Oracle RETURNING 경로 — ExecuteOneDelta 가 INSERT 와 동시에 이미 회수했다.
-        ANewRow[LKeyIdx] := LGenKeyValue;
+        // RETURNING 경로 — ExecuteOneDelta 가 INSERT 와 동시에 이미 회수했다.
+        ANewRow[LKeyIdx] := LInserted.KeyValue;
       end
       else
       begin
@@ -4730,7 +4756,7 @@ begin
       LNewKey := ANewRow[LKeyIdx];
     end;
 
-    for var LGiven in ReadGiven(LConn, LDialect, LDelta, LKeys, LLeftOut, LKeyIdx, LNewKey, FConnection.InTransaction) do
+    for var LGiven in ReadGiven(LConn, LDialect, LDelta, LKeys, LInserted, LKeyIdx, LNewKey, FConnection.InTransaction) do
     begin
       ANewRow[LGiven.Key] := LGiven.Value;
     end;
@@ -4738,7 +4764,7 @@ begin
 end;
 
 procedure TCustomQuery.ExecuteOneDelta(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord;
-  const AKeyFields: TArray<string>; out AGenKeyFound: Boolean; out AGenKeyValue: Variant; out ALeftOut: TArray<Integer>);
+  const AKeyFields: TArray<string>; out AInserted: TInsertedRow);
 
   function IsKey(const AName: string): Boolean;
   begin
@@ -4830,6 +4856,75 @@ var
   // 그 행의 열 이름이 NEW_IDENTITY_COL 이어야 한다(SQL Server). 아니면 트리거가 SELECT 한 행이다.
   LNamesRow: Boolean;
   GeneratedKind: TParamKind;
+  // 생성키의 자리(-1 = 없다)와, INSERT 가 돌려주는 열
+  LKeyIndex: Integer;
+  LReturned: TArray<Integer>;
+
+  // INSERT 가 돌려준 행을 AInserted 에 담는다
+  procedure TakeReturned(AQR: TQueryResult);
+  begin
+    if (AQR.RowCount <> 1) or (Length(AQR.Rows[0]) < Length(LReturned)) then
+    begin
+      Exit;
+    end;
+
+    AInserted.Returned := LReturned;
+    for var I := 0 to High(LReturned) do
+    begin
+      var LValue := GivenValue(AQR, I, LReturned[I]);
+      if LReturned[I] = LKeyIndex then
+      begin
+        AInserted.KeyFound := True;
+        AInserted.KeyValue := LValue;
+      end
+      else
+      if not VarIsNull(LValue) then
+      begin
+        AInserted.Values := AInserted.Values + [TPair<Integer, Variant>.Create(LReturned[I], LValue)];
+      end;
+    end;
+  end;
+
+  // Oracle 이 OUT 파라미터에 글자로 줄 열. 세션의 NLS 설정을 거치지 않게 한다
+  function TextForOracle(AIndex: Integer): string;
+  begin
+    Result := SavedColumn(AConn, ADialect, ADelta.FieldNames[AIndex]);
+    case FieldTypeOf(ADelta.FieldNames[AIndex]) of
+      ftDate, ftTime, ftDateTime, ftTimeStamp:
+        Result := 'TO_CHAR(CAST(' + Result + ' AS TIMESTAMP), ''YYYY-MM-DD HH24:MI:SS.FF9'')';
+      ftString, ftWideString, ftFixedChar, ftFixedWideChar, ftGuid:
+        ;
+    else
+      Result := 'TO_CHAR(' + Result + ', ''TM9'', ''NLS_NUMERIC_CHARACTERS=''''.,'''''')';
+    end;
+  end;
+
+  // Oracle: LReturned 를 OUT 파라미터로 받으며 실행한다
+  procedure InsertReturningInto;
+  begin
+    var LTexts := '';
+    var LNames := '';
+    var LBound := LParams;
+    for var I := 0 to High(LReturned) do
+    begin
+      var LOutName := 'given' + I.ToString;
+      LTexts := LTexts + (if I > 0 then ', ' else '') + TextForOracle(LReturned[I]);
+      LNames := LNames + (if I > 0 then ', ' else '') + ':' + LOutName;
+      LBound := LBound + [TParamValue.FromOut(LOutName, pkText)];
+    end;
+
+    AConn.ExecuteBound(LSQL + ' RETURNING ' + LTexts + ' INTO ' + LNames, LBound);
+
+    var LRow: TArray<string> := nil;
+    for var I := Length(LParams) to High(LBound) do
+    begin
+      LRow := LRow + [if LBound[I].IsNull then NULL_MARKER else LBound[I].Value];
+    end;
+
+    var LQR := autofree TQueryResult.Create;
+    LQR.Rows.Add(LRow);
+    TakeReturned(LQR);
+  end;
 
   // 값은 인라인 리터럴로 조립하지 않고 :pN 파라미터로 바인딩한다.
   // dialect 별 이스케이프 차이(MySQL 백슬래시 등)와 SQL 인젝션을 원천 차단.
@@ -4851,9 +4946,11 @@ begin
   ReturnsRow := False;
   LNamesRow := False;
   GeneratedKind := pkText;
-  AGenKeyFound := False;
-  AGenKeyValue := Null;
-  ALeftOut := nil;
+  AInserted := Default(TInsertedRow);
+  AInserted.KeyValue := Null;
+  LKeyIndex := -1;
+  // RETURNING 이 처음이라 믿을 수 없을 때, 안 되면 대신 보낼 문장
+  var LPlainSQL := '';
 
   if Assigned(FOnUpdateRecord) then
   begin
@@ -4910,23 +5007,23 @@ begin
             if (TArray.IndexOf<Integer>(LGenerated, I) >= 0) or
               (I <= High(ADelta.UnsetFields)) and ADelta.UnsetFields[I] and IsBlankValue(ADelta, I) then
             begin
-              ALeftOut := ALeftOut + [I];
+              AInserted.LeftOut := AInserted.LeftOut + [I];
             end;
           end;
 
           var LDefaults := '';
-          if Length(ALeftOut) = Length(ADelta.FieldNames) then
+          if Length(AInserted.LeftOut) = Length(ADelta.FieldNames) then
           begin
             LDefaults := InsertOfDefaults;
             if LDefaults = '' then
             begin
-              ALeftOut := nil;
+              AInserted.LeftOut := nil;
             end;
           end;
 
           for var I := 0 to High(ADelta.FieldNames) do
           begin
-            if TArray.IndexOf<Integer>(ALeftOut, I) >= 0 then
+            if TArray.IndexOf<Integer>(AInserted.LeftOut, I) >= 0 then
               Continue;
 
             LName := ADelta.FieldNames[I];
@@ -4944,6 +5041,45 @@ begin
           LSQL := 'INSERT INTO ' + SavedTable(AConn, ADialect) +
             (if LDefaults <> '' then LDefaults else Format(' (%s) VALUES (%s)', [LCols, LVals]));
 
+          // 뺀 열을 앞 행에서 읽어 보았으면 INSERT 가 새 번호와 함께 돌려주게 한다 — 행마다 다시 묻지 않는다.
+          LKeyIndex := LRetKeyIdx;
+          var LWanted := WantedColumns(ADelta, AKeyFields, AInserted.LeftOut);
+          if (LKeyIndex >= 0) and (TArray.IndexOf<Integer>(LWanted, LKeyIndex) < 0) then
+          begin
+            LWanted := LWanted + [LKeyIndex];
+          end;
+
+          if CanReturn(AConn, ADialect, ADelta, LWanted) then
+          begin
+            LReturned := LWanted;
+            for var LIndex in LWanted do
+            begin
+              if not MatchText(ADelta.FieldNames[LIndex], FReturnedColumns) then
+              begin
+                LPlainSQL := LSQL;
+              end;
+            end;
+
+            // PostgreSQL 은 실패한 문장이 트랜잭션을 깨므로 다시 보내지 못한다.
+            if ADialect.DialectName = 'postgresql' then
+            begin
+              LPlainSQL := '';
+            end;
+
+            if ADialect.DialectName = 'oracle' then
+            begin
+              LUseReturning := True;
+            end
+            else
+            begin
+              LSQL := LSQL + ' RETURNING ';
+              for var I := 0 to High(LReturned) do
+              begin
+                LSQL := LSQL + (if I > 0 then ', ' else '') + SavedColumn(AConn, ADialect, ADelta.FieldNames[LReturned[I]]);
+              end;
+            end;
+          end
+          else
           // 회수 대상 생성키가 있고 방언이 RETURNING 을 지원(Oracle)하면 INSERT 뒤에 붙여
           //   ExecuteBound + OUT 파라미터('ret_key' — dialect 와 이름 고정 계약)로 INSERT 와
           //   동시에 회수한다. 미지원(비-Oracle) 방언은 BuildInsertReturning 이 '' 를 돌려주므로
@@ -5079,6 +5215,37 @@ begin
     Exit;
   end;
 
+  if LUseReturning and (LReturned <> nil) then
+  begin
+    try
+      InsertReturningInto;
+      Exit;
+    except
+      on E: Exception do
+      begin
+        if LPlainSQL = '' then
+        begin
+          raise;
+        end;
+
+        TLog.Instance.Warn(Format('%s: INSERT 가 기본값을 돌려주지 못함: %s', [FTableName, E.Message]), 'DB');
+      end;
+    end;
+
+    // 기본값을 돌려받지 않고, 새 번호만 받는다
+    FReturnsOther := True;
+    LReturned := nil;
+    if LKeyIndex >= 0 then
+    begin
+      LSQL := LSQL + ADialect.BuildInsertReturning(FTableName, SavedColumnName(AConn, ADialect, ADelta.FieldNames[LKeyIndex]));
+      LParams := LParams + [TParamValue.FromOut('ret_key', ParamKindOfFieldType(FieldTypeOf(ADelta.FieldNames[LKeyIndex])))];
+    end
+    else
+    begin
+      LUseReturning := False;
+    end;
+  end;
+
   if LUseReturning then
   begin
     // Oracle RETURNING 경로 — ExecuteBound 로 INSERT 실행과 동시에 생성키를 회수한다(별도
@@ -5089,14 +5256,14 @@ begin
     var LOutParam := LParams[High(LParams)];
     if not LOutParam.IsNull then
     begin
-      AGenKeyFound := True;
+      AInserted.KeyFound := True;
       case LOutParam.Kind of
         pkInteger:
-          AGenKeyValue := LOutParam.IntValue;
+          AInserted.KeyValue := LOutParam.IntValue;
         pkFloat:
-          AGenKeyValue := LOutParam.FloatValue;
+          AInserted.KeyValue := LOutParam.FloatValue;
       else
-        AGenKeyValue := LOutParam.Value;
+        AInserted.KeyValue := LOutParam.Value;
       end;
     end;
 
@@ -5116,6 +5283,15 @@ begin
   else
     LQR := AConn.QueryResult(LSQL);
 
+  if (LReturned <> nil) and (LPlainSQL <> '') and (LQR <> nil) and not LQR.Success then
+  begin
+    TLog.Instance.Warn(Format('%s: INSERT 가 기본값을 돌려주지 못함: %s', [FTableName, LQR.ErrorMessage]), 'DB');
+    FreeAndNil(LQR);
+    FReturnsOther := True;
+    LReturned := nil;
+    LQR := if LParams <> nil then AConn.QueryResult(LPlainSQL, LParams) else AConn.QueryResult(LPlainSQL);
+  end;
+
   try
     // 프로바이더는 예외 대신 Success=False/ErrorMessage 로 실패를 보고한다. 미검사 시
     //   UNIQUE 위반/오컬럼 등이 성공 처리돼 델타가 폐기된다(무통보 데이터 손실).
@@ -5131,20 +5307,25 @@ begin
       end;
     end;
 
+    if LReturned <> nil then
+    begin
+      TakeReturned(LQR);
+    end
+    else
     if ReturnsRow then
     begin
       // 값이 NULL 이어도 회수는 끝난 것이다(호출측이 세션 조회로 넘어가지 않게).
-      AGenKeyFound := True;
+      AInserted.KeyFound := True;
       if (LQR.RowCount = 1) and (LQR.Rows[0][0] <> NULL_MARKER) and (not LNamesRow or (LQR.Columns[0].Name = NEW_IDENTITY_COL)) then
       begin
         var Text := LQR.Rows[0][0];
         var Number: Int64;
         if (GeneratedKind = pkInteger) and TryStrToInt64(Text, Number) then
-          AGenKeyValue := Number
+          AInserted.KeyValue := Number
         else if GeneratedKind = pkFloat then
-          AGenKeyValue := StrToFloat(Text, TFormatSettings.Invariant)
+          AInserted.KeyValue := StrToFloat(Text, TFormatSettings.Invariant)
         else
-          AGenKeyValue := Text;
+          AInserted.KeyValue := Text;
       end;
     end;
 
@@ -5260,6 +5441,8 @@ begin
   FNumberedColumns := nil;
   FPlainColumns := nil;
   FGivenColumns := nil;
+  FReturnedColumns := nil;
+  FReturnsOther := False;
   inherited;
 end;
 
@@ -5279,6 +5462,8 @@ begin
     FNumberedColumns := nil;
     FPlainColumns := nil;
     FGivenColumns := nil;
+    FReturnedColumns := nil;
+    FReturnsOther := False;
   end;
 end;
 
@@ -5719,11 +5904,9 @@ begin
           end;
 
           try
-            var LGenKeyFound: Boolean;
-            var LGenKeyValue: Variant;
-            var LLeftOut: TArray<Integer>;
+            var LInserted: TInsertedRow;
             try
-              ExecuteOneDelta(LConn, LDialect, ADelta[I], LKeyArr, LGenKeyFound, LGenKeyValue, LLeftOut);
+              ExecuteOneDelta(LConn, LDialect, ADelta[I], LKeyArr, LInserted);
             except
               if LGuarded then
               begin
@@ -5751,10 +5934,10 @@ begin
               if LKeyIdx >= 0 then
               begin
                 var LId: Int64;
-                if LGenKeyFound then
+                if LInserted.KeyFound then
                 begin
                   ADone[I].KeyIndex := LKeyIdx;
-                  ADone[I].KeyValue := LGenKeyValue;
+                  ADone[I].KeyValue := LInserted.KeyValue;
                 end
                 else
                 if TakesLastInsertId(ADelta[I].FieldNames[LKeyIdx]) and TryFetchLastInsertId(LConn, LDialect, True, LId) then
@@ -5764,7 +5947,7 @@ begin
                 end;
               end;
 
-              ADone[I].Given := ReadGiven(LConn, LDialect, ADelta[I], LKeyArr, LLeftOut, ADone[I].KeyIndex, ADone[I].KeyValue, True);
+              ADone[I].Given := ReadGiven(LConn, LDialect, ADelta[I], LKeyArr, LInserted, ADone[I].KeyIndex, ADone[I].KeyValue, True);
             end;
           except
             on E: Exception do
@@ -6096,9 +6279,75 @@ begin
   Result := not FNumberedKnown and (DeltaFieldType(AName) in NumberTypes);
 end;
 
-procedure TCustomQuery.ReadGivenRow(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord;
-  const ARow: TArray<Variant>; const AKeyFields: TArray<string>; const AShown: TArray<Integer>; var AFound: TArray<TPair<Integer, Variant>>);
+function TCustomQuery.WantedColumns(const ADelta: TDeltaRecord; const AKeyFields: TArray<string>;
+  const ALeftOut: TArray<Integer>): TArray<Integer>;
 begin
+  Result := nil;
+  for var LIndex in ALeftOut do
+  begin
+    var LName := ADelta.FieldNames[LIndex];
+    // 키를 모르면 이 행을 다시 찾지 못한다
+    if (FFetchDefaults or MatchText(LName, AKeyFields)) and not MatchText(LName, FPlainColumns) then
+    begin
+      Result := Result + [LIndex];
+    end;
+  end;
+end;
+
+function TCustomQuery.CanReturn(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord;
+  const AWanted: TArray<Integer>): Boolean;
+begin
+  Result := False;
+  var LIsOracle := ADialect.DialectName = 'oracle';
+  var LReturning: IDbInsertReturning;
+  if (AWanted = nil) or FReturnsOther or
+    not (LIsOracle or Supports(AConn, IDbInsertReturning, LReturning) and LReturning.ReturnsInserted) then
+  begin
+    Exit;
+  end;
+
+  for var LIndex in AWanted do
+  begin
+    var LName := ADelta.FieldNames[LIndex];
+    if not MatchText(LName, FGivenColumns) then
+    begin
+      Exit;
+    end;
+
+    // BLOB 과 긴 글은 드라이버가 SELECT 에서만 따로 읽는다.
+    var LType := DeltaFieldType(LName);
+    if LType in [ftBlob, ftBytes, ftVarBytes, ftGraphic, ftMemo, ftWideMemo, ftDataSet] then
+    begin
+      Exit;
+    end;
+
+    // OUT 파라미터의 글은 4000 자까지다.
+    if LIsOracle and (LType in [ftString, ftWideString, ftFixedChar, ftFixedWideChar]) and (GivenDef(LIndex).Size > 4000) then
+    begin
+      Exit;
+    end;
+  end;
+
+  Result := True;
+end;
+
+function TCustomQuery.GivenDef(AIndex: Integer): TMemoryFieldDef;
+begin
+  var LSource: TCustomMemoryDataSet := if FDeltaSource <> nil then FDeltaSource else Self;
+  Result := TMemoryDataSetAccess(LSource).SchemaDefs[AIndex];
+end;
+
+function TCustomQuery.GivenValue(AQR: TQueryResult; ACol, AIndex: Integer): Variant;
+begin
+  var LSource: TCustomMemoryDataSet := if FDeltaSource <> nil then FDeltaSource else Self;
+  var LDef := GivenDef(AIndex);
+  Result := StoredCellValue(AQR, ACol, LDef, LSource.FindField(LDef.Name));
+end;
+
+function TCustomQuery.ReadGivenRow(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord;
+  const ARow: TArray<Variant>; const AKeyFields: TArray<string>; const AShown: TArray<Integer>; var AFound: TArray<TPair<Integer, Variant>>): Boolean;
+begin
+  Result := False;
   var LColumns := '';
   for var LIndex in AShown do
   begin
@@ -6126,8 +6375,7 @@ begin
       Exit;
     end;
 
-    var LSource: TCustomMemoryDataSet := if FDeltaSource <> nil then FDeltaSource else Self;
-    var LDefs := TMemoryDataSetAccess(LSource).SchemaDefs;
+    Result := True;
     for var I := 0 to High(AShown) do
     begin
       if LQR.Rows[0][I] = NULL_MARKER then
@@ -6136,8 +6384,7 @@ begin
       end
       else
       begin
-        AFound := AFound + [TPair<Integer, Variant>.Create(AShown[I],
-          StoredCellValue(LQR, I, LDefs[AShown[I]], LSource.FindField(LDefs[AShown[I]].Name)))];
+        AFound := AFound + [TPair<Integer, Variant>.Create(AShown[I], GivenValue(LQR, I, AShown[I]))];
       end;
     end;
   finally
@@ -6146,12 +6393,34 @@ begin
 end;
 
 function TCustomQuery.ReadGiven(AConn: IDatabaseConnection; ADialect: ISQLDialect; const ADelta: TDeltaRecord;
-  const AKeyFields: TArray<string>; const ALeftOut: TArray<Integer>; AKeyIndex: Integer; const AKeyValue: Variant;
+  const AKeyFields: TArray<string>; const AInserted: TInsertedRow; AKeyIndex: Integer; const AKeyValue: Variant;
   AInTransaction: Boolean): TArray<TPair<Integer, Variant>>;
 const
   SAVEPOINT_NAME = 'lumi_given';
 var
   LFound: TArray<TPair<Integer, Variant>>;
+  LHasRow: Boolean;
+
+  procedure Remember(const AIndexes: TArray<Integer>; var ANames: TArray<string>);
+  begin
+    for var LIndex in AIndexes do
+    begin
+      if not MatchText(ADelta.FieldNames[LIndex], ANames) then
+      begin
+        ANames := ANames + [ADelta.FieldNames[LIndex]];
+      end;
+    end;
+  end;
+
+  // INSERT 가 돌려준 것이 지금 저장되어 있는 것과 같은지
+  function IsAsReturned: Boolean;
+  begin
+    Result := Length(LFound) = Length(AInserted.Values);
+    for var I := 0 to High(AInserted.Values) do
+    begin
+      Result := Result and (LFound[I].Key = AInserted.Values[I].Key) and SameFieldValue(LFound[I].Value, AInserted.Values[I].Value);
+    end;
+  end;
 
   // 오류의 글, '' = 되었다. AShown = nil: 테이블의 열 이름을 읽는다. PostgreSQL 은 실패한 문장이 트랜잭션을 깬다.
   function Attempt(const ARow: TArray<Variant>; const AKnown: TArray<string>; const AShown: TArray<Integer>): string;
@@ -6177,13 +6446,11 @@ var
         ReadStoredColumns(AConn, ADialect)
       else
       begin
-        ReadGivenRow(AConn, ADialect, ADelta, ARow, AKnown, AShown, LFound);
-        for var LIndex in AShown do
+        LHasRow := ReadGivenRow(AConn, ADialect, ADelta, ARow, AKnown, AShown, LFound);
+        Remember(AShown, FGivenColumns);
+        for var LName in AKnown do
         begin
-          if not MatchText(ADelta.FieldNames[LIndex], FGivenColumns) then
-          begin
-            FGivenColumns := FGivenColumns + [ADelta.FieldNames[LIndex]];
-          end;
+          Remember([DeltaFieldIndex(ADelta, LName)], FGivenColumns);
         end;
       end;
     except
@@ -6220,10 +6487,25 @@ var
 begin
   Result := nil;
   LFound := nil;
-  var LAsked: TArray<Integer> := nil;
-  for var LIndex in ALeftOut do
+  LHasRow := False;
+  if AInserted.Returned <> nil then
   begin
-    if ((LIndex <> AKeyIndex) or VarIsNull(AKeyValue)) and not MatchText(ADelta.FieldNames[LIndex], FPlainColumns) then
+    var LIsKnown := True;
+    for var LIndex in AInserted.Returned do
+    begin
+      LIsKnown := LIsKnown and MatchText(ADelta.FieldNames[LIndex], FReturnedColumns);
+    end;
+
+    if LIsKnown then
+    begin
+      Exit(AInserted.Values);
+    end;
+  end;
+
+  var LAsked: TArray<Integer> := nil;
+  for var LIndex in WantedColumns(ADelta, AKeyFields, AInserted.LeftOut) do
+  begin
+    if (LIndex <> AKeyIndex) or VarIsNull(AKeyValue) then
     begin
       LAsked := LAsked + [LIndex];
     end;
@@ -6284,6 +6566,16 @@ begin
     end;
 
     TLog.Instance.Warn(Format('%s: 저장한 행의 기본값을 읽지 못함: %s', [FTableName, LFailure]), 'DB');
+  end;
+
+  // 처음 돌려받았을 때 한 번 견주어 본다. 저장한 뒤에 트리거가 고친 값은 돌아오지 않는다.
+  if LHasRow and (AInserted.Returned <> nil) then
+  begin
+    FReturnsOther := not IsAsReturned;
+    if not FReturnsOther then
+    begin
+      Remember(AInserted.Returned, FReturnedColumns);
+    end;
   end;
 
   Result := LFound;

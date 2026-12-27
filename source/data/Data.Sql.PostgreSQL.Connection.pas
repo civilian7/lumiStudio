@@ -46,7 +46,7 @@ type
   /// <summary>
   ///   PostgreSQL IDatabaseConnection 구현
   /// </summary>
-  TPgConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbSessionRenewal, IPgBulkCopySupport, IBulkCopy)
+  TPgConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbInsertReturning, IDbSessionRenewal, IPgBulkCopySupport, IBulkCopy)
   private
     FDatabase: TPgDatabase;
     FOwnsDatabase: Boolean;
@@ -102,6 +102,8 @@ type
     function TransactionLost: Boolean; override;
     function TouchesOf(const ASQL: string): TSessionTouches; override;
   public
+    { IDbInsertReturning }
+    function  ReturnsInserted: Boolean;
     constructor Create(ADatabase: TPgDatabase; AOwnsDatabase: Boolean = False);
     destructor Destroy; override;
     /// <summary>프로바이더가 데이터베이스를 해제하기 직전 — 커서를 닫고 데이터베이스 참조를 끊는다.</summary>
@@ -170,6 +172,11 @@ uses
 {$ENDREGION}
 
 {$REGION 'TPgConnection'}
+
+function TPgConnection.ReturnsInserted: Boolean;
+begin
+  Result := True;
+end;
 
 constructor TPgConnection.Create(ADatabase: TPgDatabase; AOwnsDatabase: Boolean);
 begin

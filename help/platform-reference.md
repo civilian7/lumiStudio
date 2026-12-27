@@ -703,8 +703,12 @@ it:
   `Open`. Without a primary key an update or a delete, and `ApplyUpdates`, raises before
   anything is written, and says to set `KeyFields`; a unique index is not taken instead.
 - An INSERT names only the columns that were given a value; the others get the default of the
-  database, which is read back into the row (one SELECT by the key; a column that came back
-  NULL is not asked for again until the dataset is reopened). `Clear` and `Value := Null` are
+  database, which is read back into the row (by a SELECT with the key; a column that came back
+  NULL is not asked for again until the dataset is reopened). PostgreSQL, Oracle, SQLite and
+  MariaDB 10.5 return it with the INSERT (`RETURNING`): the first row is read by a SELECT, the
+  second by both, and when they agree the rest by the INSERT alone. They do not agree when a
+  trigger changes the row after it was inserted; such a table keeps the SELECT. SQL Server and
+  MySQL always take it. `FetchDefaults := False` reads the key and the new number only. `Clear` and `Value := Null` are
   values: NULL is sent. A delta carries the difference: `TDeltaRecord.UnsetFields`, `unset` in
   the JSON of a change. A delta without it, from an older version, sends every column.
 - `ApplyUpdates` needs every column of the key in the row. With a part of the key only,

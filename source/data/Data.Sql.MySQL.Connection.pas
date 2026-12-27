@@ -30,7 +30,7 @@ type
   /// <summary>
   ///   MySQL IDatabaseConnection 구현
   /// </summary>
-  TMySQLConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbSessionRenewal)
+  TMySQLConnection = class(TBaseConnection, IDatabaseConnection, IDbDetachable, IDbInsertReturning, IDbSessionRenewal)
   private
     FDatabase: TMySQLDatabase;
     FOwnsDatabase: Boolean;
@@ -104,6 +104,8 @@ type
     function  TransactionLost: Boolean; override;
     function  TouchesOf(const ASQL: string): TSessionTouches; override;
   public
+    { IDbInsertReturning }
+    function  ReturnsInserted: Boolean;
     constructor Create(ADatabase: TMySQLDatabase; AOwnsDatabase: Boolean = False);
     destructor Destroy; override;
     /// <summary>프로바이더가 데이터베이스를 해제하기 직전 — 커서를 닫고 데이터베이스 참조를 끊는다.</summary>
@@ -160,6 +162,11 @@ uses
 {$ENDREGION}
 
 {$REGION 'TMySQLConnection'}
+function TMySQLConnection.ReturnsInserted: Boolean;
+begin
+  Result := FDatabase.IsMariaDB and FDatabase.VersionAtLeast(10, 5, 0);
+end;
+
 constructor TMySQLConnection.Create(ADatabase: TMySQLDatabase; AOwnsDatabase: Boolean);
 begin
   inherited Create;
