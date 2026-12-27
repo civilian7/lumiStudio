@@ -2235,6 +2235,7 @@ type
     { 편집기가 치던 것을 값으로 확정한다(FinishEdit) }
     function  FinishEditor: Boolean;
     procedure EditorKeyPress(Sender: TObject; var Key: Char);
+    procedure NamedEditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure MemoEditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     function  GetEffectiveEditorKind(ACol: Integer): TEditorKind;
 
@@ -10786,6 +10787,15 @@ begin
   Result := (FActiveEditor <> nil) and FActiveEditor.IsModalActive;
 end;
 
+procedure TCustomGrid.NamedEditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  { 다른 키는 그 편집기의 것이다(목록을 넘기는 화살표). Enter·Esc 는 스스로 알리거나 TakesChildKey 로 온다. }
+  if Key = VK_TAB then
+  begin
+    EditorKeyDown(Sender, Key, Shift);
+  end;
+end;
+
 procedure TCustomGrid.MemoEditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
   if EditorHasPopup then
@@ -11032,6 +11042,13 @@ begin
         if Supports(Result, IGridEditorHostAware, LAware) then
         begin
           LAware.SetEditorHost(Self);
+        end;
+
+        { 편집을 열 때 이 편집기의 Tab 을 달라고 한다(ShowEditor). 받을 곳이 없으면 삼켜져 칸에 갇힌다. }
+        var LEditorObject := Result as TObject;
+        if (LEditorObject is TCustomEdit) and not Assigned(TEdit(LEditorObject).OnKeyDown) then
+        begin
+          TEdit(LEditorObject).OnKeyDown := NamedEditorKeyDown;
         end;
       end;
 
@@ -12668,6 +12685,20 @@ begin
   begin
     LAccepted := True;
     LNewValue := LEditor.GetValue(LAccepted);
+
+    { 편집기가 까닭을 대며 값을 내놓지 않는다(숫자 칸의 틀린 식). 닫으면 친 것이 말없이 사라지므로 앱의 검증이
+      거부했을 때처럼 열어 둔다. }
+    var LState: IErrorState;
+    if not LAccepted and not (csDestroying in ComponentState) and Supports(LEditor, IErrorState, LState) and
+      (LState.GetErrorText <> '') then
+    begin
+      FEditing := True;
+      FEditErrorText := LState.GetErrorText;
+      RefocusEditor;
+      Invalidate;
+
+      Exit;
+    end;
 
     { 주의: 손대지 않고 닫은 편집은 아무것도 쓰지 않는다. 편집기는 셀 값을 제 표현으로 바꿔 든다 — 못 읽은 날짜는
       오늘, 빈 숫자는 최솟값, 범위 밖 숫자는 잘린 값, NULL 은 빈 글자, 서식 있는 날짜는 그 서식. 그대로 받아들이면
@@ -17953,8 +17984,20 @@ end;
 
 procedure TCustomGrid.KeyHints(const AAdd: Vcl.Base.Controls.TKeyHintProc);
 begin
-  if not OpensByKey or (FColumns[FCol].EditorName <> '') then
+  if not OpensByKey then
   begin
+    Exit;
+  end;
+
+  if FColumns[FCol].EditorName <> '' then
+  begin
+    { 칸에서 누른 F4 는 편집기를 열어 그 편집기에 전해진다 }
+    var LEditor := ResolveInplaceEditor(FCol) as TObject;
+    if LEditor is Vcl.Base.Controls.TControl then
+    begin
+      Vcl.Base.Controls.TControl(LEditor).KeyHints(AAdd);
+    end;
+
     Exit;
   end;
 

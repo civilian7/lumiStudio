@@ -209,6 +209,20 @@ Grid1.Columns[2].CommitOnPick := True;
 
 목록이 닫힌 채 방향키로 값을 넘기는 것은 확정이 아닙니다.
 
+## 그리드의 숫자 칸
+
+컬럼의 `EditorName`을 `'number'`로 두고 `Vcl.GridEditorAdapters`를 `uses`에 넣으면 그 열을 `TNumberEdit`로 고칩니다. 치는 동안 쉼표가 붙고 `=1200*3` 같은 식을 받으며 F4가 계산기를 엽니다. Enter, Tab, Esc, 화살표는 글자 칸과 같습니다.
+
+```pascal
+Grid1.Columns[3].EditorName := 'number';
+Grid1.Columns[3].DisplayFormat := '#,##0.00';   // 소수는 두 자리까지
+```
+
+- 소수 자릿수는 `DisplayFormat`을 따릅니다. 비어 있으면 막지 않습니다.
+- 셀에는 쉼표 없이 `1234.5`처럼 적힙니다. 숫자가 아닌 셀은 빈 칸으로 열리고, 고치지 않으면 그대로입니다.
+- 틀린 식은 다른 칸을 눌러도 닫히지 않고 까닭을 보입니다. Esc로 버립니다.
+- `MinValue`와 `MaxValue`는 보지 않습니다. 범위는 `OnValidateEdit`에서 봅니다.
+
 ## 그리드 체크를 키로 기억
 
 체크 열(`ekCheckBox`)의 체크는 셀 값이라 다시 조회하면 사라집니다. 컬럼의 `CheckKeyColumn`에 키가 든 컬럼의 번호를 주면 체크를 그 행의 키로 기억합니다. 행을 모두 다시 채워도 같은 키의 행은 체크된 채 나옵니다.

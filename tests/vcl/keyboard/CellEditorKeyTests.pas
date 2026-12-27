@@ -35,6 +35,10 @@ type
     FPanel: TGridPanel;
     procedure OpenGrid(AKind: TEditorKind; const AText: string);
     procedure OpenPanel(const AEditor, AText: string);
+    { the first column edited as numbers, the cell opened }
+    function OpenNumber(const AText: string; const AFormat: string = ''): TGridNumberInplaceEdit;
+    { opens the calculator of the cell, then the keys; True when it was open before the last of them }
+    function InCalculator(const AKeys: string): Boolean;
   published
     procedure GridDate_EnterTakesIt;
     procedure GridDate_HalfTypedIsTaken;
@@ -51,9 +55,25 @@ type
     procedure VerticalDate_EnterAndEsc;
     procedure Dialog_EscIsTheCells;
     procedure CellNotEdited_EscCancels;
+    procedure Number_KeysAsInATextCell;
+    procedure Number_StartedByTyping;
+    procedure Number_Expression;
+    procedure Number_WrongExpressionStays;
+    procedure Number_WrongExpressionAndTheMouse;
+    procedure Number_LeftAloneStays;
+    procedure Number_PlacesOfTheFormat;
+    procedure Number_CellInAnotherLocale;
+    procedure Number_Calculator;
+    procedure Number_HintOfTheCell;
+    procedure Font_TabGoesOn;
   end;
 
 implementation
+
+{$REGION 'uses'}
+uses
+  Vcl.PopupControl;
+{$ENDREGION}
 
 procedure TCellEditorKeyTests.OpenGrid(AKind: TEditorKind; const AText: string);
 begin
@@ -260,6 +280,251 @@ begin
   Press(VK_ESCAPE);
   Press(VK_ESCAPE);
   Chk.AreEqual(1, Cancels);
+end;
+
+function TCellEditorKeyTests.OpenNumber(const AText, AFormat: string): TGridNumberInplaceEdit;
+begin
+  if FGrid = nil then
+  begin
+    OpenGrid(ekText, '');
+    FGrid.EditorMode := False;
+    FGrid.Columns[0].EditorName := 'number';
+  end;
+  FGrid.EditorMode := False;
+  FGrid.Columns[0].DisplayFormat := AFormat;
+  FGrid.Cells[0, 0] := AText;
+  FGrid.Row := 0;
+  FGrid.Col := 0;
+  FGrid.SetFocus;
+  FGrid.EditorMode := True;
+  Pump;
+  Chk.IsTrue(Form.ActiveControl is TGridNumberInplaceEdit, 'edited as a number');
+  Result := TGridNumberInplaceEdit(Form.ActiveControl);
+end;
+
+procedure TCellEditorKeyTests.Number_KeysAsInATextCell;
+
+  { where a key leads from the cell with 5 typed over 70, and what is in it then }
+  function After(const AEditor: string; AKey: Word; AShift: Boolean; ACol, ARow: Integer): string;
+  begin
+    FGrid.EditorMode := False;
+    FGrid.Columns[0].EditorName := AEditor;
+    FGrid.Columns[1].EditorName := AEditor;
+    FGrid.Cells[ACol, ARow] := '70';
+    FGrid.SetFocus;
+    FGrid.Col := ACol;
+    FGrid.Row := ARow;
+    FGrid.EditorMode := True;
+    Pump;
+    Say('5');
+    HoldKey(VK_SHIFT, AShift);
+    Press(AKey);
+    HoldKey(VK_SHIFT, False);
+    Result := Format('%s %d,%d %s', [FGrid.Cells[ACol, ARow], FGrid.Col, FGrid.Row, BoolToStr(FGrid.EditorMode, True)]);
+  end;
+
+begin
+  OpenGrid(ekText, '');
+  for var KeyEntry in [keOff, keOn] do
+  begin
+    Form.KeyEntry := KeyEntry;
+    for var Key in [VK_RETURN, VK_TAB, VK_ESCAPE, VK_UP, VK_DOWN] do
+      for var Shifted in [False, True] do
+        for var Column := 0 to 1 do
+          Chk.AreEqual(After('', Key, Shifted, Column, 1), After('number', Key, Shifted, Column, 1),
+            Format('key %d shift %s column %d', [Integer(Key), BoolToStr(Shifted, True), Column]));
+  end;
+  Chk.AreEqual('5 1,1 False', After('number', VK_TAB, False, 0, 1), 'and it is what a cell should do');
+  Chk.AreEqual('70 0,1 False', After('number', VK_ESCAPE, False, 0, 1));
+  Chk.AreEqual(0, Oks + Cancels);
+end;
+
+procedure TCellEditorKeyTests.Number_StartedByTyping;
+begin
+  OpenNumber('70');
+  FGrid.EditorMode := False;
+  FGrid.SetFocus;
+  Say('1234');
+  Chk.AreEqual('1,234', TGridNumberInplaceEdit(Form.ActiveControl).Text);
+  Press(VK_RETURN);
+  Chk.AreEqual('1234', FGrid.Cells[0, 0], 'the cell without separators');
+  Chk.AreEqual(1, FGrid.Row);
+end;
+
+procedure TCellEditorKeyTests.Number_Expression;
+begin
+  OpenNumber('70');
+  FGrid.EditorMode := False;
+  FGrid.SetFocus;
+  Say('=1200*3+500');
+  Press(VK_RETURN);
+  Chk.AreEqual('4100', FGrid.Cells[0, 0]);
+  OpenNumber('70');
+  Say('=0.1+0.2');
+  Press(VK_TAB);
+  Chk.AreEqual('0.3', FGrid.Cells[0, 0]);
+  Chk.AreEqual(1, FGrid.Col);
+  OpenNumber('70');
+  Say('=2*3');
+  FGrid.Row := 2;
+  Chk.AreEqual('6', FGrid.Cells[0, 0], 'left in another way');
+end;
+
+procedure TCellEditorKeyTests.Number_WrongExpressionStays;
+begin
+  var Number := OpenNumber('70');
+  Say('=12*');
+  for var Key in [VK_RETURN, VK_TAB, VK_DOWN] do
+  begin
+    Press(Key);
+    Chk.IsTrue(FGrid.EditorMode, IntToStr(Key));
+    Chk.AreEqual('=12*', Number.Text);
+    Chk.AreEqual('70', FGrid.Cells[0, 0]);
+    Chk.AreNotEqual('', Number.ErrorText);
+  end;
+  Press(VK_ESCAPE);
+  Chk.IsFalse(FGrid.EditorMode);
+  Chk.AreEqual('70', FGrid.Cells[0, 0]);
+  Chk.AreEqual(0, Oks + Cancels);
+  Number := OpenNumber('80');
+  Chk.AreEqual('80', Number.Text);
+  Chk.AreEqual('', Number.ErrorText, 'nothing is left of it');
+end;
+
+procedure TCellEditorKeyTests.Number_WrongExpressionAndTheMouse;
+begin
+  var Number := OpenNumber('70');
+  var Field := TEdit.Create(Form);
+  Place(Field, 7);
+  Say('=12*');
+  Field.SetFocus;
+  Pump;
+  Chk.IsTrue(FGrid.EditorMode, 'still open with what was typed');
+  Chk.IsTrue(Number.Focused);
+  Chk.AreEqual('=12*', Number.Text);
+  Press(VK_END);
+  Say('2');
+  Field.SetFocus;
+  Pump;
+  Chk.AreEqual('24', FGrid.Cells[0, 0]);
+  Chk.IsTrue(Field.Focused);
+end;
+
+procedure TCellEditorKeyTests.Number_LeftAloneStays;
+begin
+  for var Text in ['1,234', '1.50', 'n/a', '', '123456789012345678901234567890.12'] do
+  begin
+    OpenNumber(Text, '#,##0');
+    Press(VK_RETURN);
+    Chk.AreEqual(Text, FGrid.Cells[0, 0]);
+  end;
+end;
+
+procedure TCellEditorKeyTests.Number_PlacesOfTheFormat;
+const
+  FORMATS: array[0..5] of string = ('', '#,##0', '#,##0.00', '0.0##', '0.0%', '#,##0.0;(#,##0.00)');
+  PLACES: array[0..5] of Integer = (-1, 0, 2, 3, -1, 1);
+  SHOWN: array[0..5] of string = ('1,234.5', '1,235', '1,234.50', '1234.5', '1234.5', '1,234.5');
+begin
+  for var I := 0 to High(FORMATS) do
+  begin
+    var Number := OpenNumber('1', FORMATS[I]);
+    Chk.AreEqual(PLACES[I], Number.DecimalPlaces, FORMATS[I]);
+    Say('=1234.5');
+    Chk.IsTrue(Number.FinishEdit);
+    Chk.AreEqual(SHOWN[I], Number.Text, FORMATS[I]);
+  end;
+end;
+
+procedure TCellEditorKeyTests.Number_CellInAnotherLocale;
+begin
+  var Saved := FormatSettings;
+  try
+    FormatSettings.DecimalSeparator := ',';
+    FormatSettings.ThousandSeparator := '.';
+    var Number := OpenNumber('1234.5');
+    Chk.AreEqual('1.234,5', Number.Text);
+    Say('=1,5*2');
+    Press(VK_RETURN);
+    Chk.AreEqual('3', FGrid.Cells[0, 0]);
+    OpenNumber('70');
+    Say('2,5');
+    Press(VK_RETURN);
+    Chk.AreEqual('2.5', FGrid.Cells[0, 0], 'the cell is written the same everywhere');
+  finally
+    FormatSettings := Saved;
+  end;
+end;
+
+function TCellEditorKeyTests.InCalculator(const AKeys: string): Boolean;
+var
+  Seen: Boolean;
+begin
+  Seen := False;
+  Application.Unattended := False;
+  Drive(AKeys,
+    procedure
+    begin
+      Seen := HasActivePopupControl;
+    end);
+  Result := Seen;
+end;
+
+procedure TCellEditorKeyTests.Number_Calculator;
+begin
+  OpenNumber('70');
+  Chk.IsTrue(InCalculator('{F4}+5{ENTER}'));
+  Chk.IsTrue(FGrid.EditorMode, 'in the cell still');
+  Press(VK_RETURN);
+  Chk.AreEqual('75', FGrid.Cells[0, 0]);
+
+  { from the cell, not edited yet }
+  OpenNumber('70');
+  FGrid.EditorMode := False;
+  FGrid.SetFocus;
+  Chk.IsTrue(InCalculator('{F4}+6{TAB}'));
+  Pump;
+  Chk.AreEqual('76', FGrid.Cells[0, 0], 'Tab takes it and goes on');
+  Chk.AreEqual(1, FGrid.Col);
+
+  OpenNumber('70');
+  Chk.IsTrue(InCalculator('{ALT+DOWN}+7{ESC}'));
+  Chk.IsTrue(FGrid.EditorMode, 'Esc was the calculator''s');
+  Press(VK_ESCAPE);
+  Chk.AreEqual('70', FGrid.Cells[0, 0]);
+  Chk.AreEqual(0, Oks + Cancels);
+end;
+
+procedure TCellEditorKeyTests.Number_HintOfTheCell;
+begin
+  OpenNumber('70');
+  FGrid.EditorMode := False;
+  var Keys := 0;
+  FGrid.KeyHints(
+    procedure(AKey: TShortCut; const ACaption: string)
+    begin
+      if AKey = VK_F4 then
+        Inc(Keys);
+    end);
+  Chk.AreEqual(1, Keys, 'F4 is told of before the cell is edited');
+end;
+
+procedure TCellEditorKeyTests.Font_TabGoesOn;
+begin
+  OpenGrid(ekText, '10');
+  for var Editor in ['font', 'fontsize'] do
+  begin
+    FGrid.EditorMode := False;
+    FGrid.Columns[0].EditorName := Editor;
+    FGrid.SetFocus;
+    FGrid.Col := 0;
+    FGrid.EditorMode := True;
+    Pump;
+    Chk.IsTrue(FGrid.EditorMode, Editor);
+    Press(VK_TAB);
+    Chk.IsFalse(FGrid.EditorMode, Editor);
+    Chk.AreEqual(1, FGrid.Col, Editor);
+  end;
 end;
 
 initialization

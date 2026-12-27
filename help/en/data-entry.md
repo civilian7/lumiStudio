@@ -209,6 +209,20 @@ Grid1.Columns[2].CommitOnPick := True;
 
 Stepping through the values with the arrow keys while the list is closed does not commit.
 
+## Number cells of a grid
+
+With `EditorName` of a column set to `'number'` and `Vcl.GridEditorAdapters` in the `uses` clause, the column is edited with a `TNumberEdit`: separators appear while you type, an expression such as `=1200*3` is accepted, and F4 opens the calculator. Enter, Tab, Esc and the arrows do what they do in a text cell.
+
+```pascal
+Grid1.Columns[3].EditorName := 'number';
+Grid1.Columns[3].DisplayFormat := '#,##0.00';   // up to two decimals
+```
+
+- The decimals follow `DisplayFormat`; when it is empty they are not limited.
+- The cell is written without separators, as `1234.5`. A cell that is no number opens empty and stays as it is unless you change it.
+- A wrong expression stays open and says why, even when another cell is clicked. Esc drops it.
+- `MinValue` and `MaxValue` are not used; check a range in `OnValidateEdit`.
+
 ## Grid checks remembered by key
 
 A check in a check column (`ekCheckBox`) is the cell's value, so it is gone after a reload. Give the column's `CheckKeyColumn` the index of the column that holds the key, and the check is remembered by the row's key. Fill all the rows again and the rows with the same keys come back checked.

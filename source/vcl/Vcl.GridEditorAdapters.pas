@@ -12,6 +12,7 @@
 ///       (<c>clRed</c> 또는 <c>$00RRGGBB</c>)</item>
 ///     <item><c>font</c> — <c>TFontComboBox</c>. 셀 값은 글꼴 이름</item>
 ///     <item><c>fontsize</c> — <c>TFontSizeComboBox</c>. 셀 값은 크기(숫자)</item>
+///     <item><c>number</c> — <c>TNumberEdit</c>. 셀 값은 로캘과 무관한 숫자 글자(<c>1234.5</c>)</item>
 ///   </list>
 ///
 ///   <para>주의: <b>새 편집기를 직접 만들려면</b> <see cref="IGridInplaceEditor"/> 를 구현한
@@ -38,6 +39,7 @@ uses
   Vcl.ComboBox,
   Vcl.FontComboBox,
   Vcl.Grid,
+  Vcl.NumberEdit,
   Vcl.Color;
 {$ENDREGION}
 
@@ -127,13 +129,50 @@ type
     function  IsModalActive: Boolean;
   end;
 
+  /// <summary>숫자 셀 편집기 — 치는 동안 쉼표가 붙고, <c>=1200*3</c> 같은 식을 받고, F4 로 계산기를 연다.</summary>
+  /// <remarks>
+  ///   소수 자릿수와 쉼표는 컬럼의 <c>DisplayFormat</c> 을 따른다(<c>#,##0.00</c> 은 두 자리). 비어 있으면 자릿수를
+  ///   막지 않는다. 값은 <c>TDecimal</c> 로 다루므로 긴 수도 그대로다.
+  ///   <para>주의: 컬럼의 <c>MinValue</c>·<c>MaxValue</c> 는 보지 않는다 — 스핀 편집기의 것이고 기본값이 0 과 100 이라,
+  ///   따르면 정하지 않은 컬럼이 100 까지만 받는다. 범위는 그리드의 <c>OnValidateEdit</c> 에서 본다.</para>
+  ///   <para>숫자로 읽을 수 없는 셀은 빈 칸으로 열리고, 손대지 않고 닫으면 셀은 그대로다.</para>
+  /// </remarks>
+  TGridNumberInplaceEdit = class(TNumberEdit, IGridInplaceEditor, IGridEditorHostAware)
+  private
+    FHost: IGridEditorHost;
+    procedure UseFormat(const AFormat: string);
+  protected
+    procedure DoExit; override;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+  public
+    constructor Create(AOwner: TComponent); override;
+
+    /// <summary>편집 확정을 알릴 그리드 호스트를 저장한다.</summary>
+    procedure SetEditorHost(const AHost: IGridEditorHost);
+
+    /// <summary>셀의 숫자를 칸에 넣고 모두 선택한 채 셀 위치에 표시해 포커스를 준다.</summary>
+    procedure Activate(const ACellRect: TRect; const AContext: TInplaceEditContext;
+      const AText: string);
+    /// <summary>계산기는 F4 나 Alt+아래로 연다.</summary>
+    procedure PostActivate;
+    /// <summary>로캘과 무관한 숫자 글자를 반환한다. 빈 칸은 빈 글자다. 치던 식이 틀렸으면 <c>AAccepted</c> 가 False 다.</summary>
+    function  GetValue(out AAccepted: Boolean): string;
+    /// <summary>셀 위에 표시한 숫자 칸을 숨긴다.</summary>
+    procedure Deactivate;
+    /// <summary>계산기가 열린 동안 True를 반환해 그리드가 편집을 유지하게 한다.</summary>
+    function  IsModalActive: Boolean;
+  end;
+
 implementation
 
 {$REGION 'uses'}
 uses
   System.SysUtils,
   System.Math,
-  Winapi.Windows;
+  System.Decimals,
+  Winapi.Windows,
+  Vcl.Controls,
+  Vcl.Edit;
 {$ENDREGION}
 
 { 셀 문자열을 색으로 읽는다. 읽을 수 없으면 ADefault.
@@ -461,6 +500,149 @@ end;
 
 {$ENDREGION}
 
+{$REGION 'TGridNumberInplaceEdit'}
+
+constructor TGridNumberInplaceEdit.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+
+  if AOwner is TWinControl then
+  begin
+    Parent := TWinControl(AOwner);
+  end;
+
+  Visible := False;
+  Standalone := False;
+  ShowClearButton := False;
+  ShowCalculator := False;    // 단추만 없다 — F4 와 Alt+아래로 열린다
+  NumberKind := nkDecimal;
+  { Enter·Esc 가 폼의 기본·취소 단추로 가지 않게 한다 }
+  SpecialKeys := [eskReturn, eskEscape];
+end;
+
+procedure TGridNumberInplaceEdit.SetEditorHost(const AHost: IGridEditorHost);
+begin
+  FHost := AHost;
+end;
+
+procedure TGridNumberInplaceEdit.UseFormat(const AFormat: string);
+begin
+  { 양수의 서식만 본다 }
+  var LFormat := AFormat;
+  var LEnd := LFormat.IndexOf(';');
+  if LEnd >= 0 then
+  begin
+    LFormat := LFormat.Substring(0, LEnd);
+  end;
+
+  ThousandSeparator := (LFormat = '') or LFormat.Contains(',');
+
+  { % 는 값과 보이는 수가 다르다 — 자릿수를 옮겨 올 수 없다 }
+  if (LFormat.IndexOfAny(['0', '#']) < 0) or LFormat.Contains('%') then
+  begin
+    DecimalPlaces := -1;
+
+    Exit;
+  end;
+
+  var LPlaces := 0;
+  var LPad := True;
+  var LPoint := LFormat.IndexOf('.');
+  if LPoint >= 0 then
+  begin
+    for var LChar in LFormat.Substring(LPoint + 1) do
+    begin
+      if not CharInSet(LChar, ['0', '#']) then
+      begin
+        Break;
+      end;
+
+      Inc(LPlaces);
+      LPad := LPad and (LChar = '0');
+    end;
+  end;
+
+  DecimalPlaces := LPlaces;
+  PadDecimals := LPad;
+end;
+
+procedure TGridNumberInplaceEdit.Activate(const ACellRect: TRect;
+  const AContext: TInplaceEditContext; const AText: string);
+begin
+  if Parent is TCustomControl then
+  begin
+    Font.Assign(TCustomControl(Parent).Font);
+    BaseFontSize := Font.Size;   // 그리드의 글꼴을 기준으로 다시 삼는다
+  end;
+
+  Alignment := AContext.Alignment;
+  Increment := AContext.Increment;
+  Clear;
+  UseFormat(Trim(AContext.DisplayFormat));
+
+  { 셀의 숫자는 로캘과 무관하게 적힌다. 사람의 표기로 적어 둔 셀(1.234,5)도 읽는다. }
+  var LValue: TDecimal;
+  if (Trim(AText) <> '') and (TDecimal.TryParse(Trim(AText), LValue) or ReadText(AText, LValue)) then
+  begin
+    Value := LValue;
+  end;
+
+  ErrorText := '';
+  SetBounds(ACellRect.Left, ACellRect.Top, ACellRect.Width + 1, ACellRect.Height + 1);
+  SelectAll;
+  Visible := True;
+  SetFocus;
+end;
+
+procedure TGridNumberInplaceEdit.PostActivate;
+begin
+end;
+
+function TGridNumberInplaceEdit.GetValue(out AAccepted: Boolean): string;
+begin
+  AAccepted := FinishExpression(False);
+  Result := ValueText;
+end;
+
+procedure TGridNumberInplaceEdit.Deactivate;
+begin
+  Visible := False;
+end;
+
+function TGridNumberInplaceEdit.IsModalActive: Boolean;
+begin
+  Result := CalculatorOpen;
+end;
+
+procedure TGridNumberInplaceEdit.DoExit;
+begin
+  inherited;
+
+  if not CalculatorOpen and Assigned(FHost) then
+  begin
+    FHost.EditorCommit;
+  end;
+end;
+
+procedure TGridNumberInplaceEdit.KeyDown(var Key: Word; Shift: TShiftState);
+begin
+  { 글자 칸과 같다: Enter 는 확정하고 다음 칸, Esc 는 취소, 화살표는 확정하고 윗줄·아랫줄. Tab 은 그리드가 건
+    OnKeyDown 으로 간다. }
+  var LForGrid := (Key = VK_RETURN) or (Key = VK_ESCAPE) or
+    (((Key = VK_UP) or (Key = VK_DOWN)) and ([ssCtrl, ssAlt] * Shift = []));
+  if LForGrid and not CalculatorOpen and (Parent is TCustomGrid) and
+    TCustomGrid(Parent).TakesChildKey(Self, Key, Shift) then
+  begin
+    Key := 0;
+
+    Exit;
+  end;
+
+  inherited;
+end;
+
+{$ENDREGION}
+
 initialization
   TGridEditors.Register('color',
     function(AOwner: TWinControl): IGridInplaceEditor
@@ -478,6 +660,12 @@ initialization
     function(AOwner: TWinControl): IGridInplaceEditor
     begin
       Result := TGridFontSizeInplaceEdit.Create(AOwner);
+    end);
+
+  TGridEditors.Register('number',
+    function(AOwner: TWinControl): IGridInplaceEditor
+    begin
+      Result := TGridNumberInplaceEdit.Create(AOwner);
     end);
 
 end.
