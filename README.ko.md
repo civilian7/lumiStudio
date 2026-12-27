@@ -113,4 +113,4 @@ python -I tests\run_tests.py      회귀 테스트 실행
 
 ## 라이선스
 
-플랫폼은 [MIT 라이선스](LICENSE)로 공개합니다. 다만 `System.Utils` 유닛은 Delphi-Cross-Socket에서 나온 것이라 LGPL-3.0을 유지합니다. 설치 파일에 들어 있는 컴파일러는 MoonCompiler(GPL-2.0 이상, 런타임 라이브러리는 정적 링크 예외가 붙은 LGPL-2.1)입니다. 서드파티 컴포넌트와 라이선스는 [docs/open-source-licenses.md](docs/open-source-licenses.md) 에 정리되어 있습니다.
+플랫폼은 [MIT 라이선스](LICENSE)로 공개합니다. 설치 파일에 들어 있는 컴파일러는 MoonCompiler(GPL-2.0 이상, 런타임 라이브러리는 정적 링크 예외가 붙은 LGPL-2.1)입니다. 서드파티 컴포넌트와 라이선스는 [docs/open-source-licenses.md](docs/open-source-licenses.md) 에 정리되어 있습니다.

@@ -22,6 +22,5 @@ SOFTWARE.
 
 Third-party code and libraries that this repository includes keep their own
 licenses: see docs/open-source-licenses.en.md (Korean: docs/open-source-licenses.md)
-and the texts in docs/licenses/. The unit source/system/System.Utils.pas
-(adapted from Delphi-Cross-Socket) is LGPL-3.0, and the Free Pascal run-time units
-under source/rtl are LGPL-2.1 with the static linking exception; their headers say so.
+and the texts in docs/licenses/. The Free Pascal run-time units under source/rtl
+are LGPL-2.1 with the static linking exception; their headers say so.

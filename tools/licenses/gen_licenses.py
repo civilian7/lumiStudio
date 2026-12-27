@@ -64,8 +64,6 @@ FIXED = [
      (MOON / 'doc' / 'LICENSING.md', r'UNICODE LICENSE V3', r'authorization of the copyright holder')),
     ('JsonDataObjects', 'System.Json', 'MIT', 'rtl.fpl', 'jsondataobjects.txt',
      'https://github.com/ahausladen/JsonDataObjects', LUMIMD / 'jsondataobjects.txt'),
-    ('Delphi-Cross-Socket (WiNDDRiVER)', 'System.Utils (TUtils)', 'LGPL-3.0', 'rtl.fpl', 'delphi-cross-socket-LGPL-3.0.txt',
-     'https://github.com/winddriver/Delphi-Cross-Socket', Path(__file__).resolve().parent / 'upstream' / 'Delphi-Cross-Socket-LICENSE.txt'),
     ('TTextEditor', 'fork (Vcl.TextEditor.*)', 'MIT', 'vcleditor*.fpl', 'texteditor.txt',
      'https://github.com/TextEditorPro/TTextEditor', LUMIMD / 'texteditor.txt'),
     ('HashLib4Pascal', '465c0c7 (System.Hash.*)', 'MIT', 'rtl.fpl', 'hashlib4pascal.txt',

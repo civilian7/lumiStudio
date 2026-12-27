@@ -259,9 +259,6 @@ function PrincipalFromClaims(const AClaims: TJsonObject): IAuthPrincipal;
 ///   대문자로 내면 규격 클라이언트와 값이 영원히 달라져 <b>인증이 성립하지 않는다</b>.
 ///   눈으로는 보이지 않고 <b>시험값으로만</b> 드러나므로 RFC 2617 §3.5 의 값으로 고정해 두었다
 ///   (<c>tests\TestNet.HttpAuth.pas</c>).
-///   주의: <c>TUtils.BytesToHex</c> 는 소문자를 낸다(<c>System.Utils</c> 의 자체 표 <c>'a'..'f'</c> —
-///   RTL <c>System.Classes.BinToHex</c> 와 다르다). <c>LowerCase</c> 는 그 사실에 기대지 않기
-///   위한 안전장치다.
 ///   주의: <c>AQop</c> 에는 <b>클라이언트가 보낸 값</b>을 넘긴다. <c>auth</c> 로 박으면
 ///   <c>qop</c> 없이 오는 RFC 2069 클라이언트와 값이 어긋난다.
 /// </remarks>
@@ -354,11 +351,10 @@ begin
 end;
 
 // 주의: Digest 는 소문자 16진을 쓴다(RFC 7616).
-//   TUtils.BytesToHex 도 소문자를 내지만(System.Utils 의 자체 표 'a'..'f'), 그 사실에 기대지
-//   않는다 — 이 알고리즘은 대소문자가 곧 다른 입력이라 조용히 어긋나면 원인을 찾기 어렵다.
+//   이 알고리즘은 대소문자가 곧 다른 입력이다. THashIO.ToHex 는 소문자를 낸다.
 function HexLower(const ABytes: TBytes): string; inline;
 begin
-  Result := LowerCase(TUtils.BytesToHex(ABytes));
+  Result := THashIO.ToHex(ABytes);
 end;
 
 function HttpDigestResponse(const AUser, ARealm, APassword, AMethod, AUri,
@@ -863,7 +859,7 @@ begin
   // 프로세스마다 새 비밀(서명 키). 재시작 시 발급된 nonce 는 모두 무효 — 의도된 동작.
   // 주의: 시각 + Random 을 MD5 한 값은 추측 가능하다(시각은 공개, RandSeed 는 32비트) — 비밀이 새면
   //   누구나 유효한 nonce 를 위조한다. 그래서 CSPRNG 에서 바로 뽑는다.
-  LSecret := TUtils.BytesToHex(TCrypt.RandomBytes(32));
+  LSecret := THashIO.ToHex(TCrypt.RandomBytes(32));
   Result :=
     procedure(AContext: THttpContext)
     var
@@ -914,7 +910,7 @@ begin
             var LNow := DateTimeToUnix(Now, False);
             if (Abs(LNow - LTs) <= NONCE_TTL_SEC) then
             begin
-              var LExpect := TUtils.BytesToHex(
+              var LExpect := THashIO.ToHex(
                 THashIO.DigestString(daMD5, IntToStr(LTs) + ':' + LSecret));
               // 주의: <b>이 서명도 비밀(<c>LSecret</c>)에서 나온 값</b>이라 상수 시간으로 비교한다.
               //   짧게 끊기는 비교면 nonce 서명을 한 글자씩 알아내 <b>임의 nonce 를 위조</b>할
@@ -983,7 +979,7 @@ begin
       begin
         // IssueNonce 인라인: ts$sig 발급.
         var LTs := DateTimeToUnix(Now, False);
-        var LSig := TUtils.BytesToHex(
+        var LSig := THashIO.ToHex(
           THashIO.DigestString(daMD5, IntToStr(LTs) + ':' + LSecret));
         LNonce := IntToStr(LTs) + '$' + LSig;
         AContext.Reply.Headers['WWW-Authenticate'] := Format('Digest realm="%s", qop=auth, nonce="%s"', [LRealm, LNonce]);
