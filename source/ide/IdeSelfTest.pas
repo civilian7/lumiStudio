@@ -1595,6 +1595,21 @@ procedure TestLanguageEditor;
     end;
   end;
 
+  { the window's picture as it is and in the dark theme (out: <name>.bmp, <name>-dark.bmp) }
+  procedure ShootInThemes(ADialog: Vcl.WinForms.TWinForm; const AName: string);
+  begin
+    var Pictures := ExtractFilePath(ExpandFileName(ParamStr(1))) + AName;
+    ADialog.SaveScreenshot(Pictures + '.bmp');
+    var ThemeBefore := Shell.Options.Theme;
+    Shell.Options.Theme := 'dark';
+    Shell.ApplyColorScheme;
+    Pump;
+    ADialog.SaveScreenshot(Pictures + '-dark.bmp');
+    Shell.Options.Theme := ThemeBefore;
+    Shell.ApplyColorScheme;
+    Pump;
+  end;
+
 const
   { file.open's caption, a text with a placeholder, one without a translation }
   MenuKey = 'IdeMenus.SCmdFile';
@@ -1696,7 +1711,7 @@ begin
     try
       Phrases.Dialog.Show;
       Pump;
-      Phrases.Dialog.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'phrases.bmp');
+      ShootInThemes(Phrases.Dialog, 'phrases');
       Phrases.Search('재고 음수');
       Told := IntToStr(Length(Phrases.Shown));
       Phrases.Insert;
@@ -1724,7 +1739,7 @@ begin
     try
       Phrases.Dialog.Show;
       Pump;
-      Phrases.Dialog.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'glossary.bmp');
+      ShootInThemes(Phrases.Dialog, 'glossary');
       Told := BoolToStr(Length(Phrases.Terms.Rows) > 50, True);
       var OwnTerm := Default(TTermEntry);
       OwnTerm.Use := '거래처';
