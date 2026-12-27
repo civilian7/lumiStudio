@@ -3480,14 +3480,18 @@ begin
       begin
         { 1px 안쪽으로 채우므로 반지름도 1 줄여야 테두리 곡선과 나란히 간다. }
         FillSegment(I, Rect(LR.Left + 1, LR.Top + 1, LR.Right - 1, LR.Bottom - 1),
-          LSelFill, 0.6, LRadius - 1);
-      end;
+          LSelFill, 1.0, LRadius - 1);
+      end
+      else
+        LSelFill := LBgCol;
 
+      { 비치게 칠하지 않는다. 옅어지면 위의 흰 글자가 읽히지 않는다. }
+      var LSelFg := TextColorOn(LSelFill);
       var LSelTextDraw: Boolean;
-      LFg := StyleTextColor(LStyleSel, $FFFFFF, LSelTextDraw);
+      LFg := StyleTextColor(LStyleSel, LSelFg, LSelTextDraw);
       if not LSelTextDraw then
       begin
-        LFg := $FFFFFF;
+        LFg := LSelFg;
       end;
     end
     else

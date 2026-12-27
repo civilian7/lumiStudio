@@ -564,7 +564,8 @@ begin
         begin
           var LBg: TColor;
           ResolveStyleColor(AOverlay.Bg, Theme('accent'), LBg);
-          AD2D.FillRoundRect(LR, (LR.Bottom - LR.Top) div 2, LBg, 0.8);
+          { 비치게 칠하지 않는다. 옅어지면 위의 흰 글자가 읽히지 않는다. }
+          AD2D.FillRoundRect(LR, (LR.Bottom - LR.Top) div 2, LBg);
         end
         else
         if AHover then
