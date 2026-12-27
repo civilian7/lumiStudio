@@ -39,11 +39,11 @@ Type
     function GetTotalSeconds: Double;
     function GetTotalMilliseconds: Double;
     class function GetScaledInterval(Value: Double; Scale: Integer): TTimeSpan; static;
-    { not class vars: the compiler overflows its stack on assigning a record that has a managed field and a
-      field of a type with class vars of that same type }
-    class function GetMaxValue: TTimeSpan; static;
-    class function GetMinValue: TTimeSpan; static;
-    class function GetZero: TTimeSpan; static;
+    class constructor Create;
+  strict private class var
+    FMinValue: TTimeSpan;
+    FMaxValue: TTimeSpan;
+    FZero: TTimeSpan;
   strict private const
     MillisecondsPerTick = 0.0001;
     SecondsPerTick = 1e-07;
@@ -110,9 +110,9 @@ Type
     property TotalMinutes: Double read GetTotalMinutes;
     property TotalSeconds: Double read GetTotalSeconds;
     property TotalMilliseconds: Double read GetTotalMilliseconds;
-    class property MinValue: TTimeSpan read GetMinValue;
-    class property MaxValue: TTimeSpan read GetMaxValue;
-    class property Zero: TTimeSpan read GetZero;
+    class property MinValue: TTimeSpan read FMinValue;
+    class property MaxValue: TTimeSpan read FMaxValue;
+    class property Zero: TTimeSpan read FZero;
   end;
 
 implementation
@@ -181,19 +181,11 @@ begin //
   result.FTicks:=round(value*scale);
 end;
 
-class function TTimeSpan.GetMaxValue: TTimeSpan;
+class constructor TTimeSpan.Create;
 begin
-  Result.FTicks := $7FFFFFFFFFFFFFFF;
-end;
-
-class function TTimeSpan.GetMinValue: TTimeSpan;
-begin
-  Result.FTicks := -9223372036854775808;
-end;
-
-class function TTimeSpan.GetZero: TTimeSpan;
-begin
-  Result.FTicks := 0;
+  FMinValue.FTicks:= -9223372036854775808;
+  FMaxValue.FTicks:= $7FFFFFFFFFFFFFFF;
+  fzero.fticks:=0;
 end;
 
 constructor TTimeSpan.Create(ATicks: Int64);
